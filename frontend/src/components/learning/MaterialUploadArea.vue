@@ -56,22 +56,19 @@
         <div class="mat-upload__picker-list">
           <!-- 2026-11-22 去歧义：列表默认只显示**本次已挂载**的资料；资料库要点「从资料库选择」才展开——
                没传、没选，弹层就是空的，不会让人误以为路径已经带着资料 -->
-          <label
+          <MkCheckbox
             v-for="item in pickerRows"
             :key="item.id"
             class="mat-upload__picker-row"
             :class="{ 'mat-upload__picker-row--attached': isAttached(item.id) }"
+            :model-value="isAttached(item.id)"
+            :disabled="!isAttached(item.id) && attached.length >= PATH_LIMIT"
+            @update:model-value="toggle(item)"
           >
-            <input
-              type="checkbox"
-              :checked="isAttached(item.id)"
-              :disabled="!isAttached(item.id) && attached.length >= PATH_LIMIT"
-              @change="toggle(item)"
-            />
             <i class="mat-upload__chip-ext" aria-hidden="true">{{ extOf(item.name) }}</i>
             <span class="mat-upload__picker-name" :title="item.name">{{ item.name }}</span>
             <span class="mat-upload__picker-desc">{{ describe(item) }}</span>
-          </label>
+          </MkCheckbox>
           <p v-if="!pickerRows.length" class="mat-upload__picker-empty">
             {{ libraryExpanded && !libraryItems.length
               ? '资料库暂无文件。'
@@ -95,6 +92,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue';
+import MkCheckbox from '@/components/mk/MkCheckbox.vue';
 import {
   getMaterialLibrary,
   uploadMaterial,
@@ -439,8 +437,7 @@ defineExpose({ refresh, openPicker, addFiles });
 }
 
 .mat-upload__picker-row {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
   gap: var(--wf-space-2);
   padding: 8px 8px;
@@ -448,6 +445,22 @@ defineExpose({ refresh, openPicker, addFiles });
   cursor: pointer;
   font-size: var(--mk-fs-micro);
   color: var(--ink);
+}
+
+/* 2026-12-16：原生 checkbox → MkCheckbox（根是 label，内为 [方框][文字槽]）。
+   行布局从 4 列 grid 改为 flex；槽内仍是 扩展名 / 名称 / 描述 三段，用 :deep 把槽恢复成一行。
+   选择器带 .mat-upload__picker-list 以压过 MkCheckbox 根 .mk-checkbox 的 inline-flex（等权重顺序不定）。 */
+.mat-upload__picker-list .mat-upload__picker-row {
+  display: flex;
+}
+.mat-upload__picker-row :deep(.mk-checkbox__label) {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--wf-space-2);
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .mat-upload__picker-row:hover {
@@ -459,6 +472,7 @@ defineExpose({ refresh, openPicker, addFiles });
 }
 
 .mat-upload__picker-name {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -467,6 +481,7 @@ defineExpose({ refresh, openPicker, addFiles });
 }
 
 .mat-upload__picker-desc {
+  flex: 0 0 auto;
   color: var(--muted);
 }
 

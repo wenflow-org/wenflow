@@ -552,7 +552,8 @@ html, body {
        「开始学习」是 8px 圆角，两颗同名按钮两个形状。设计系统里按钮本就属
        「控件」档（ADMIN_VISUAL_LAYER_SPEC 圆角阶梯 4/6/8/12/16/999），
        胶囊是给标签/头像/进度条的，主按钮回 8px 才与 .btn-ghost 同档。
-       大幅 CTA（--lg）仍保留胶囊，那是另一个尺寸角色，不与控件档混排。 */
+     · 2026-12-16 设计契约首批：大幅 CTA（--lg）也收回控件档 8px，不再保留胶囊；
+       --block 同为 8px。两者只保留高度/字号/内边距的尺寸角色。 */
   height: 32px;
   padding: 0 14px;
   border: 0;
@@ -573,17 +574,18 @@ html, body {
   transition: transform 0.2s ease, background 0.2s ease;
 }
 /* 独立尺寸角色不吃上面的紧凑档：
-   --block 是表单全宽提交键（认证页 12px 内边距 / 14.5px 字），保留 16px 圆角；
-   --lg 是大幅 CTA（13px 26px / 15px 字），同样收成胶囊。 */
+   --block 是表单全宽提交键（认证页 12px 内边距 / 14.5px 字）；
+   --lg 是大幅 CTA（13px 26px / 15px 字）。
+   2026-12-16 设计契约首批：两者都是按钮 → 统一控件档 8px 圆角，不再用 16px / 胶囊。 */
 :is(.v2-page, .v2-portal) .btn-primary--block,
 :is(.v2-page, .v2-portal) .btn-primary--lg {
   height: auto;
 }
 :is(.v2-page, .v2-portal) .btn-primary--block {
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-md);
 }
 :is(.v2-page, .v2-portal) .btn-primary--lg {
-  border-radius: var(--wf-radius-pill);
+  border-radius: var(--wf-radius-md);
 }
 :is(.v2-page, .v2-portal) .btn-primary:not(:disabled):hover {
   background: var(--wf-color-primary-dark);

@@ -263,7 +263,8 @@ describe('学习状态：单日折线图与卡头紧凑化', () => {
   it('窗口切换器是 26px 紧凑分段控件（不再换行独占一行）', () => {
     const item = ruleOf(state, '.seg__item');
     expect(has(item, /min-height:\s*26px/)).toBe(true);
-    expect(cssPx(declOf(item, 'border-radius'))).toBe(6);
+    // 2026-12-16 设计契约：分段器项走控件档 8px（原 6px，26px 紧凑高度保留）。
+    expect(cssPx(declOf(item, 'border-radius'))).toBe(8);
     expect(has(item, /font-size:\s*calc\(12px \* var\(--mk-fs-scale\)\)/)).toBe(true);
   });
 
@@ -295,10 +296,13 @@ describe('学习状态：单日折线图与卡头紧凑化', () => {
 });
 
 describe('学习历史：Tab 栏、双栏与格子', () => {
-  it('分段器 fit-content 左对齐（8px 圆角 / 36 高档），右侧有页面级插槽', () => {
+  it('分段器 fit-content 左对齐（外轨 12px / 分段项 8px / 36 高档），右侧有页面级插槽', () => {
     const seg = ruleOf(shell, '.uc__seg');
     expect(has(seg, /display:\s*inline-grid/)).toBe(true);
-    expect(cssPx(declOf(seg, 'border-radius'))).toBe(8);
+    /* 2026-12-16 设计契约首批：分段器外轨 12px、分段项 8px（原 8 / 6） */
+    expect(cssPx(declOf(seg, 'border-radius'))).toBe(12);
+    const segBtn = ruleOf(shell, '.uc__seg__btn');
+    expect(cssPx(declOf(segBtn, 'border-radius'))).toBe(8);
     expect(strip(shell)).toContain('<slot name="seg-right" />');
   });
 

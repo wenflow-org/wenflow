@@ -97,9 +97,26 @@ describe('achievement statistics', () => {
         .map(item => item.name);
 
     expect(unlockedAt(2)).toEqual([]);
-    expect(unlockedAt(3)).toEqual(['知识小成']);
-    expect(unlockedAt(5)).toEqual(['知识小成', '知识大成']);
-    expect(unlockedAt(10)).toEqual(['知识小成', '知识大成', '知识宗师']);
+    expect(unlockedAt(3)).toEqual(['知识积累']);
+    expect(unlockedAt(5)).toEqual(['知识积累', '知识进阶']);
+    expect(unlockedAt(10)).toEqual(['知识积累', '知识进阶', '知识深耕']);
+  });
+
+  it('去游戏化改名：五个成就保留 id / 解锁条件 / xpReward，只把展示名改为中性表述', () => {
+    const renamed = ACHIEVEMENTS.filter(item =>
+      ['task_50', 'streak_30', 'ktl_5', 'ktl_7', 'ktl_9'].includes(item.id)
+    );
+    expect(renamed.map(item => [item.id, item.name, item.xpReward, item.requirement])).toEqual([
+      ['task_50', '学习进阶', 200, { type: 'task_count', value: 50 }],
+      ['streak_30', '月度坚持', 500, { type: 'streak_days', value: 30 }],
+      ['ktl_5', '知识积累', 100, { type: 'mastered_concepts', value: 3 }],
+      ['ktl_7', '知识进阶', 300, { type: 'mastered_concepts', value: 5 }],
+      ['ktl_9', '知识深耕', 1000, { type: 'mastered_concepts', value: 10 }],
+    ]);
+    const names = ACHIEVEMENTS.map(item => item.name);
+    for (const oldName of ['学习达人', '月度冠军', '知识小成', '知识大成', '知识宗师']) {
+      expect(names).not.toContain(oldName);
+    }
   });
 
   it('掌握类成就进度用知识点计数，不用高=坏的 KTL 数值', () => {

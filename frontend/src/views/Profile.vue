@@ -14,7 +14,8 @@
       </div>
 
       <template v-if="!profileLoading && !profileLoadError">
-        <!-- 资料卡（原型 2026-09-30 wf-profile）：头像 + 名字 + 身份行，XP 收进身份行不再单独立卡 -->
+        <!-- 资料卡（原型 2026-09-30 wf-profile）：头像 + 名字 + 身份行。2026-12-16 去游戏化：
+             身份行不再展示等级与奖励数值，改为中性的「学习者 · 个人学习档案」。 -->
         <article class="uc-card profile-hero">
           <div class="profile-identity">
             <span class="profile-avatar" aria-hidden="true">{{ user.name?.charAt(0) || '用' }}</span>
@@ -47,7 +48,7 @@
                   >编辑</button>
                 </template>
               </div>
-              <span class="profile-identity__role">学习者 · Lv.{{ user.level || 1 }} · {{ user.xp || 0 }} XP</span>
+              <span class="profile-identity__role">学习者 · 个人学习档案</span>
               <!-- 2026-11-24 走查：邮箱 / 注册 / 最近登录三段各占一行——原来用「·」连成一句，
                    窄屏会在日期中间断行，读起来像一句话被切碎。 -->
               <p class="profile-meta">
@@ -204,8 +205,6 @@ async function loadKpis() {
 const user = ref({
   name: '',
   email: '',
-  xp: 0,
-  level: 1,
   role: 'user',
   createdAt: '',
   lastLoginAt: null as string | null
@@ -247,8 +246,6 @@ async function loadUserProfile() {
     user.value = {
       name: userStore.user.name,
       email: userStore.user.email,
-      xp: userStore.user.xp,
-      level: userStore.user.level,
       role: (userStore.user as any).role || 'user',
       createdAt: (userStore.user as any).createdAt || '',
       lastLoginAt: (userStore.user as any).lastLoginAt || null
@@ -365,7 +362,7 @@ async function handleSaveName() {
   max-width: 100%;
 }
 
-/* 身份行（原型：学习者 · Lv.4 · 240 XP） */
+/* 身份行（2026-12-16 去游戏化：不再展示等级与奖励数值，改为中性的「学习者 · 个人学习档案」） */
 .profile-identity__role {
   font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--faint);

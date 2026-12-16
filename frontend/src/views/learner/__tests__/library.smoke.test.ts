@@ -123,14 +123,46 @@ describe('V2Library', () => {
 
     expect(w.text()).toContain('公司合规手册.md');
     expect(w.text()).toContain('联网指南.md');
-    expect(w.text()).toContain('我上传 1');
-    expect(w.text()).toContain('联网采集 1');
+    // 2026-12-16：来源页签改 MkSubTabs（count 走 __count 小角标，文案不再带空格）。
+    expect(w.findAll('.library__tools .mk-subtab').map((tab) => tab.text())).toEqual(['全部2', '我上传1', '联网采集1']);
     expect(w.text()).toContain('健康管理师备考路径');
     expect(w.text()).toContain('引用 2 处');
 
     await w.find('input[type="search"]').setValue('合规');
     expect(w.text()).toContain('公司合规手册.md');
     expect(w.text()).not.toContain('联网指南.md');
+  });
+
+  it('来源页签走 MkSubTabs：点击/方向键切换过滤，aria 关联结果 tabpanel', async () => {
+    mockLibrary.mockResolvedValue(
+      libraryOf([
+        baseItem(),
+        baseItem({ id: 'w1', name: '联网指南.md', origin: 'web', brief: null, anchors: [] }),
+      ]),
+    );
+    const w = mount(V2Library, { global: mountGlobal });
+    await flushPromises();
+
+    const tabs = () => w.findAll('.library__tools .mk-subtab');
+    expect(tabs().length).toBe(3);
+    expect(tabs()[1].attributes('aria-selected')).toBe('false');
+    expect(tabs()[1].attributes('aria-controls')).toBe('library-filter-panel-upload');
+    expect(w.find('#library-filter-panel-all').exists()).toBe(true);
+    expect(w.find('#library-filter-panel-all').attributes('role')).toBe('tabpanel');
+
+    await tabs()[1].trigger('click');
+    await flushPromises();
+    expect(tabs()[1].attributes('aria-selected')).toBe('true');
+    expect(w.text()).toContain('公司合规手册.md');
+    expect(w.text()).not.toContain('联网指南.md');
+    expect(w.find('#library-filter-panel-upload').exists()).toBe(true);
+
+    // 方向键在同一行页签间移动并切换（MkSubTabs 键盘契约），切到「联网采集」。
+    await tabs()[1].trigger('keydown', { key: 'ArrowRight' });
+    await flushPromises();
+    expect(tabs()[2].attributes('aria-selected')).toBe('true');
+    expect(w.text()).not.toContain('公司合规手册.md');
+    expect(w.text()).toContain('联网指南.md');
   });
 
   it('预览读取正文并展示摘要/原文', async () => {

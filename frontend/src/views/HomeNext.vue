@@ -420,7 +420,8 @@ main {
   justify-content: center;
   min-height: 44px;
   padding: 0 18px;
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约首批：主 CTA 走控件档 8px（原 pill）；高度/内边距/字号不变 */
+  border-radius: var(--wf-radius-md);
   font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 800;
   text-decoration: none;
@@ -759,7 +760,8 @@ main {
 .hn-stage__go {
   display: inline-flex;
   padding: 9px 15px;
-  border-radius: var(--mk-radius-pill);
+  /* 演示卡里的伪按钮（视觉/命中同按钮）→ 2026-12-16 设计契约首批：控件档 8px */
+  border-radius: var(--wf-radius-md);
   font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--text-on-primary);

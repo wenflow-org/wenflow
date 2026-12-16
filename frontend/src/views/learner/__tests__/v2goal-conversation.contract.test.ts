@@ -948,7 +948,8 @@ describe('目标规划页：用户侧视觉走查四条修复', () => {
  *  ① 视觉顺序 = 标题/副标题 → 输入大卡 → 灵感胶囊 → 最近会话（回访降为次级）；
  *  ② 标题居中且抬到 24px（全站桌面比例档上限），副标题 14px 居中；
  *  ③ 桌面档输入框升级 110px 多行面板（textarea 独占一行 + 底部动作行）；
- *  ④ 示例方向降为 32px 透明胶囊（圆角 999），与输入卡形成 ~3:1 体量差；
+ *  ④ 示例方向降为 36px 透明选择 chip（2026-12-16 设计契约：>28px 可点 chip 走 8px 控件档），
+ *     与输入卡形成 ~3:1 体量差；
  *  ⑤ 旧的「3 列小方卡 / 行尾 › / 卡片灰底」整层退役（不留死样式）。
  */
 describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-07 走查）', () => {
@@ -1026,14 +1027,14 @@ describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-0
     expect(decl(entry, 'justify-content'), 'space-evenly 又把输入框与胶囊撑到两端（图2 的 180px 白洞）').toBe('center');
   });
 
-  it('④ 示例方向是 32px 透明胶囊（不再是同宽同底色的卡片）', () => {
+  it('④ 示例方向是 36px 透明选择 chip（8px 控件档，不再是同宽同底色的卡片）', () => {
     const row = ruleOf(allStyles, '.entry__cards');
     expect(decl(row, 'display'), '胶囊行退回 grid 三列').toBe('flex');
     expect(decl(row, 'flex-wrap')).toBe('wrap');
     expect(decl(row, 'justify-content'), '胶囊行没居中').toBe('center');
     const card = ruleOf(allStyles, '.scene-card');
     expect(decl(card, 'height'), 'lt36 预算恒为 0：胶囊盒子不许低于 36px').toBe('36px');
-    expect(cssPx(decl(card, 'border-radius')), '没做成胶囊（999）').toBe(999);
+    expect(cssPx(decl(card, 'border-radius')), '圆角没收到 8px 控件档').toBe(8);
     expect(decl(card, 'background'), '胶囊不该有实底：会和输入框抢材质').toBe('transparent');
     expect(decl(card, 'font-size')).toBe('calc(13px * var(--mk-fs-scale))');
     // 池子里的图标是 18px 的 svg，字号必须落在 svg 上

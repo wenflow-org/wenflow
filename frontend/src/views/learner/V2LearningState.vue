@@ -2237,14 +2237,15 @@ function loadGuidance() {
 /* 42/90 天窗口切换 → 原型 wf-filter 胶囊语言（841-846）：白底 + 1px line 描边，
    选中态去描边 + 蓝 12% 底，不再用灰底轨道 + 内嵌投影（那是分段控件的老语法） */
 /* 窗口切换器（2026-11-06 走查）：36px 大胶囊在移动端换行独占一行。收成 26px 紧凑分段
-   控件（用户给档：26 高 / 6px 圆角 / 12px 字号），与卡片标题同一行右侧，省一整行高度。
+   控件（用户给档：26 高 / 12px 字号），与卡片标题同一行右侧，省一整行高度。
+   2026-12-16 设计契约：分段器项走控件档 8px（不再 6px）。
    （标题行 band__head 是 flex-wrap，同一行放得下就不再折行。） */
 .seg { display: inline-flex; gap: var(--wf-space-1); }
 .seg__item {
   min-height: 26px; padding: 2px 10px;
   display: inline-flex; align-items: center;
   border: 1px solid var(--line); background: var(--surface);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--mk-radius-md);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted); cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }

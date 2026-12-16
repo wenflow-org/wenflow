@@ -1947,7 +1947,8 @@ onUnmounted(() => {
 
 /* 折叠开关（2026-11-06 走查）：此前是卡内一根 100% 满宽、亮蓝描边的长条按钮——比页面任何
    按钮都抢戏，而且和卡头那颗静态「N 条记录」胶囊说的是同一件事。现在合并进卡头右上角，
-   做成一颗轻量小胶囊（数量即入口）。选择器带卡片类是因为 v2 的按钮 reset
+   做成一颗轻量小按钮（数量即入口；2026-12-16 设计契约：按钮走 8px 控件档，不再 pill）。
+   选择器带卡片类是因为 v2 的按钮 reset
    （.v2-page button:where(...)，权重 0-1-1）比单类选择器更高。 */
 .evaluation-transcript-card .evaluation-transcript-toggle {
   display: inline-flex;
@@ -1957,7 +1958,7 @@ onUnmounted(() => {
   min-height: 30px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-md);
   background: var(--surface);
   color: var(--ink);
   font-size: calc(12.5px * var(--mk-fs-scale));

@@ -38,7 +38,7 @@
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   color: var(--muted);
   text-decoration: none;
-  padding: 4px 11px; border-radius: var(--mk-radius-pill);
+  padding: 4px 11px; border-radius: var(--mk-radius-md);
   border: 1px solid var(--line);
   background: var(--surface);
   transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
@@ -370,10 +370,12 @@
   color: var(--amber-ink);
   font-weight: 700;
 }
-/* 视图切换（列表/图谱）：轻量分段控件，走既有 token（mk token 深浅主题自动跟随，2026-09-25 深色修复） */
-.learn .kp__views { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--mk-radius-pill); background: var(--mk-surface-2); align-self: flex-start; }
+/* 视图切换（列表/图谱）：左对齐 fit-content 紧凑分段器（2026-12-16 设计契约：外轨 12 / 项 8 / 总高 36）。
+   走既有 token（mk token 深浅主题自动跟随，2026-09-25 深色修复）；选中态逻辑不变。 */
+.learn .kp__views { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: var(--mk-radius-lg); background: var(--mk-surface-2); align-self: flex-start; }
 .learn .kp__view {
-  border: 0; background: transparent; cursor: pointer; padding: 3px 10px; border-radius: var(--mk-radius-pill); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint);
+  display: inline-flex; align-items: center; height: 30px;
+  border: 0; background: transparent; cursor: pointer; padding: 0 12px; border-radius: var(--mk-radius-md); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint);
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .learn .kp__view:hover:not(.kp__view--on) { color: var(--ink); }
@@ -464,7 +466,7 @@
 .learn .msg__material-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .learn .msg__material-collapse { border: 0; background: transparent; color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); cursor: pointer; padding: 0; }
 .learn .msg__material-collapse:hover { color: var(--blue-deep); }
-.learn .msg__material-toggle { display: inline-flex; align-items: center; width: fit-content; align-self: flex-start; margin-top: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: var(--mk-radius-pill); background: var(--surface); color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.4; font-weight: 500; cursor: pointer; transition: border-color .15s, color .15s; }
+.learn .msg__material-toggle { display: inline-flex; align-items: center; width: fit-content; align-self: flex-start; margin-top: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: var(--mk-radius-md); background: var(--surface); color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.4; font-weight: 500; cursor: pointer; transition: border-color .15s, color .15s; }
 .learn .msg__material-toggle:hover { border-color: color-mix(in srgb, var(--blue) 40%, var(--line)); color: var(--blue-deep); }
 
 /* 断网提示条：网络断开时固定在对话区顶部 */
@@ -512,7 +514,7 @@
   display: inline-flex; align-items: center; gap: 6px;
   border: 0; background: var(--blue); color: var(--text-on-primary);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
-  padding: 5px 14px; border-radius: var(--mk-radius-pill); cursor: pointer;
+  padding: 5px 14px; border-radius: var(--mk-radius-md); cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .learn .tutor__resume-go:hover { background: color-mix(in srgb, var(--blue-deep) 85%, var(--blue)); }
@@ -523,7 +525,7 @@
   background: var(--surface);
   color: var(--blue-deep);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
-  padding: 4px 12px; border-radius: var(--mk-radius-pill); cursor: pointer;
+  padding: 4px 12px; border-radius: var(--mk-radius-md); cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .learn .tutor__resume-restart:hover { background: color-mix(in srgb, var(--blue) 10%, transparent); }
@@ -716,7 +718,7 @@
   /* z-index 5 → 9（2026-11-06 走查）：浮标此前与滚动内容同层，底下的白色气泡文字
      从胶囊上透出来读成重影；抬到消息层之上 + 实色底 + 明确描边/投影，彻底不透字 */
   z-index: 9;
-  padding: 7px 14px; border: 1px solid var(--line); border-radius: var(--mk-radius-pill);
+  padding: 7px 14px; border: 1px solid var(--line); border-radius: var(--mk-radius-md);
   background: var(--surface); color: var(--muted);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   cursor: pointer;
@@ -804,7 +806,7 @@
 .learn .msg__edit-cancel {
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   padding: 5px 14px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-md);
   cursor: pointer;
   /* 触控下沿 36（2026-12-05 视觉复核）：编辑态的两个出口实测 28–29px，
      低于本仓 lt36=0 的硬线。它们挂在 span 上（role=button），没有表单控件的
@@ -1154,7 +1156,8 @@
   flex: 0 0 auto;
   width: 32px; height: 32px; padding: 0;
   display: grid; place-items: center;
-  border: 0; border-radius: 50%;
+  /* 2026-12-16 设计契约：发送是主操作，走 8px 控件档（不再 32 圆形图标钮）。 */
+  border: 0; border-radius: var(--mk-radius-md);
   color: var(--text-on-primary); background: var(--blue);
   cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -1171,7 +1174,8 @@
 .learn .peerfab {
   position: fixed; right: 22px; bottom: 22px; z-index: 59;
   min-width: 52px; height: 52px; padding: 0 14px 0 12px;
-  border: 0; border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约：52px 带文字标签的悬浮操作钮属操作按钮档 → 8px；小圆形纯图标钮才保留 50%。 */
+  border: 0; border-radius: var(--mk-radius-md);
   background: var(--blue);
   /* 原 0 14px 32px rgba(239,125,31,.4) 橙色发光改为 overlay 中性档：
      FAB 常驻压在滚动内容之上，确实需要抬升才能读出来，这是规范允许的例外；
@@ -1317,7 +1321,7 @@
 .learn .kp-btn {
   display: inline-flex; align-items: center; gap: 6px;
   min-height: 40px; padding: 0 16px;
-  border-radius: var(--mk-radius-pill); border: 1px solid transparent;
+  border-radius: var(--mk-radius-md); border: 1px solid transparent;
   font: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700;
   cursor: pointer; transition: transform 0.15s ease, background 0.15s ease;
 }
@@ -1507,10 +1511,9 @@
    .v2-page :is(...):focus-visible 的 (0,3,0)。 */
 .learn .composer__box .composer__textarea:focus-visible { outline: none; }
 .learn .composer__send {
-  /* 32×32 正圆（2026-11-06 走查）：原先 42×42/r12 是「大方块」，生成中的停止态同尺寸但
-     显色更重，看起来比盒子还大一圈；发送与停止现在完全同形，只换底色。
-     触屏档在 ≤900 媒体块里回到 40（触控下沿）。 */
-  width: 32px; height: 32px; border-radius: 50%;
+  /* 32×32 / 8px 控件档（2026-12-16 设计契约）：发送是主操作，不再圆形化；
+     生成中的停止态同尺寸同圆角，只换底色。触屏档在 ≤900 媒体块里回到 44（触控下沿）。 */
+  width: 32px; height: 32px; border-radius: var(--mk-radius-md);
   display: grid; place-items: center;
   /* 实色 --blue（蓝渐变与 28% 发光一并退役） */
   background: var(--blue);
@@ -1728,7 +1731,7 @@
 .learn .gate__gaps { color: var(--amber-ink); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; }
 .learn .gate__actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .learn .gate__go {
-  border: 0; border-radius: var(--mk-radius-pill); padding: 7px 12px;
+  border: 0; border-radius: var(--mk-radius-md); padding: 7px 12px;
   background: var(--mk-amber-fill); color: var(--mk-on-fill);
   font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
   transition: filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -1739,7 +1742,7 @@
    主路径仍是先回答。与「返回」类次级动作同口径，不用第二颗实心块抢注意力。 */
 .learn .gate__still {
   border: 1px solid var(--wf-color-warning-border);
-  border-radius: var(--mk-radius-pill); padding: 6px 11px;
+  border-radius: var(--mk-radius-md); padding: 6px 11px;
   background: transparent;
   color: var(--ink); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -1749,7 +1752,7 @@
 /* 持久出口「结束学习（不计入完成）」：所有门禁同一颗，描边中性色，低于「去回答」主路径。 */
 .learn .gate__end {
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill); padding: 6px 11px;
+  border-radius: var(--mk-radius-md); padding: 6px 11px;
   background: transparent;
   color: var(--muted); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -1810,7 +1813,7 @@
      留 16px 防 iOS 聚焦缩放，只能压 placeholder——与目标对话页同款口径。 */
   .learn .composer__textarea::placeholder { font-size: calc(15px * var(--mk-fs-scale)); }
   .learn .composer__attach { margin-top: 4px; }
-  .learn .composer__send { width: 44px; height: 44px; } /* 触屏 hit area 44（桌面 32 圆形） */
+  .learn .composer__send { width: 44px; height: 44px; } /* 触屏 hit area 44（桌面 32，8px 控件档） */
   .learn .composer__img-btn { width: 44px; height: 44px; } /* 同上：图片入口触屏 hit area 44 */
   /* 顶栏三颗控件视觉仍保持 32/36 的紧凑档，热区外扩到 44：390 下同时放返回、
      标题、完成、知识点、菜单，直接放大盒子会把标题挤没（2026-12-11 C 端移动走查）。 */
@@ -2093,7 +2096,7 @@
   margin-left: 8px; padding: 2px 8px;
   color: var(--red-ink); font-weight: 800; text-decoration: none;
   cursor: pointer; border: 1px solid color-mix(in srgb, var(--red) 28%, var(--line));
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-md);
   background: color-mix(in srgb, var(--red) 7%, transparent);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale));
 }
@@ -2897,7 +2900,7 @@
   min-height: 28px;
   padding: 3px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-md);
   background: var(--surface);
   color: var(--ink);
   font-size: calc(12px * var(--mk-fs-scale));

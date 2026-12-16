@@ -510,11 +510,11 @@ describe('伴学浮窗「问流伴学」：去掉重复标签，控件与主界�
     expect(source, '缺 ↳ 前缀，追问又读成消息气泡').toContain(".peerdock__follow::before { content: '↳'");
   });
 
-  it('发送键内嵌输入条右端、32 圆形图标钮', () => {
+  it('发送键内嵌输入条右端、32px / 8px 控件档主操作钮（2026-12-16 契约）', () => {
     const send = ruleOf('.peerdock__send');
     expect(has(send, /width:\s*32px/)).toBe(true);
     expect(has(send, /height:\s*32px/)).toBe(true);
-    expect(has(send, /border-radius:\s*50%/)).toBe(true);
+    expect(has(send, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
     const input = ruleOf('.peerdock__input');
     expect(has(input, /align-items:\s*center/)).toBe(true);
     /* 发送键必须是输入条的直接子节点（外挂椭圆文字钮已退役） */
@@ -798,11 +798,11 @@ describe('输入区细节', () => {
     expect(has(ruleOf('.composer__hint--single'), /justify-content:\s*center/)).toBe(true);
   });
 
-  it('发送与停止同一颗 32 圆形', () => {
+  it('发送与停止同一颗 32px / 8px 控件档主操作钮（2026-12-16 契约：不再 50% 圆形）', () => {
     const send = ruleOf('.composer__send');
     expect(has(send, /width:\s*32px/)).toBe(true);
     expect(has(send, /height:\s*32px/)).toBe(true);
-    expect(has(send, /border-radius:\s*50%/)).toBe(true);
+    expect(has(send, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
     expect(source, '停止态只换底色，不另设尺寸').not.toMatch(/\.composer__send--stop\s*\{[^}]*width:/);
   });
 });

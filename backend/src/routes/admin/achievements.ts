@@ -18,6 +18,12 @@ import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/
 import { logger } from '../../utils/logger';
 import { buildNonVirtualUserWhere } from '../../utils/test-account';
 import { ACHIEVEMENTS } from '../../services/achievements/achievement-system';
+import {
+  achievementRecordId,
+  achievementTitleAliases,
+  canonicalAchievementTitle,
+  countUnlocksByDefinition,
+} from '../../services/achievements/achievement-compat';
 import achievementService from '../../services/achievements/achievement.service';
 import { withTransaction } from '../../utils/with-transaction';
 import {
@@ -73,10 +79,8 @@ router.get('/definitions', async (req: Request, res: Response, next) => {
     // 口径与下方解锁记录表一致（都排除虚拟学习者）：定义卡「已解锁 N 人」若把虚拟
     // 学习者算进去，切换页签就会看到两个数，谁也说不清哪个是真的。
     const unlockCounts = await groupAchievementUnlockCounts({ users: await buildNonVirtualUserWhere() });
-    const countMap = new Map<string, number>();
-    for (const g of unlockCounts) {
-      countMap.set(`${g.type}-${g.title}`, g._count._all);
-    }
+    // 2026-12-16 去游戏化改名兼容：旧 title 记录（知识小成等）归到当前定义 id 计数。
+    const countMap = countUnlocksByDefinition(unlockCounts);
 
     res.json({
       success: true,
@@ -88,7 +92,7 @@ router.get('/definitions', async (req: Request, res: Response, next) => {
         icon: a.icon,
         xpReward: a.xpReward,
         requirement: a.requirement,
-        unlockCount: countMap.get(`${a.type}-${a.name}`) || 0,
+        unlockCount: countMap.get(a.id) || 0,
       })) satisfies AchievementDefWire[],
     });
   } catch (error) {
@@ -159,7 +163,8 @@ router.get('/records', async (req: Request, res: Response, next) => {
           id: r.id,
           userId: r.userId,
           type: r.type,
-          title: r.title,
+          // 2026-12-16 去游戏化改名兼容：旧记录 title 仍是旧名，列表按当前规范名展示。
+          title: canonicalAchievementTitle(r.type, r.title),
           description: r.description,
           iconUrl: r.iconUrl,
           xpReward: r.xpReward,
@@ -201,7 +206,10 @@ router.post('/grant', validateBody(achievementGrantBodySchema), async (req: Requ
     const user = await findUserGrantTarget(userId);
     if (!user) throw new NotFoundError('用户不存在');
 
-    const existing = await findUserAchievementOfType(userId, def.type, def.name);
+    // 去重兼容：优先稳定记录 id（ach_{userId}_{achievementId}），再按 type + [当前名, 旧名] 兜底。
+    const existing =
+      (await findAchievementRecord(achievementRecordId(userId, def.id))) ??
+      (await findUserAchievementOfType(userId, def.type, def.name, achievementTitleAliases(def)));
     if (existing) {
       throw new ConflictError(`该用户已解锁「${def.name}」`);
     }
@@ -210,7 +218,7 @@ router.post('/grant', validateBody(achievementGrantBodySchema), async (req: Requ
     const record = await withTransaction(async (tx) => {
       const created = await tx.achievements.create({
         data: {
-          id: `ach_${userId}_${def.id}`,
+          id: achievementRecordId(userId, def.id),
           userId,
           type: def.type,
           title: def.name,

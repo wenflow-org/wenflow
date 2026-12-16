@@ -28,6 +28,8 @@ export interface AchievementDefinition {
 }
 
 // 成就定义列表
+// 2026-12-16：C 端去游戏化，五个成就只改展示名（保留 id / type / requirement / xpReward）。
+// 旧 title 解锁记录由 achievement-compat.ts 的别名表在读取 / 判重 / 计数时兼容，不做库迁移。
 export const ACHIEVEMENTS: AchievementDefinition[] = [
   // ===== 里程碑成就 =====
   {
@@ -55,7 +57,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'task_50',
     type: 'milestone',
-    name: '学习达人',
+    name: '学习进阶',
     description: '完成 50 个任务',
     xpReward: 200,
     requirement: {
@@ -101,7 +103,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'streak_30',
     type: 'streak',
-    name: '月度冠军',
+    name: '月度坚持',
     description: '连续 30 天学习',
     xpReward: 500,
     requirement: {
@@ -142,7 +144,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'ktl_5',
     type: 'mastery',
-    name: '知识小成',
+    name: '知识积累',
     description: '掌握 3 个知识点',
     xpReward: 100,
     requirement: {
@@ -153,7 +155,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'ktl_7',
     type: 'mastery',
-    name: '知识大成',
+    name: '知识进阶',
     description: '掌握 5 个知识点',
     xpReward: 300,
     requirement: {
@@ -164,7 +166,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'ktl_9',
     type: 'mastery',
-    name: '知识宗师',
+    name: '知识深耕',
     description: '掌握 10 个知识点',
     xpReward: 1000,
     requirement: {

@@ -1,0 +1,92 @@
+import { ACHIEVEMENTS, type AchievementDefinition } from './achievement-system';
+
+/**
+ * 成就改名后的旧标题兼容（2026-12-16，C 端去游戏化）。
+ *
+ * 五个成就只改了展示名，id / type / requirement / xpReward 不变；历史 achievements 行
+ * 仍是旧 title（通常 id 仍是 ach_${userId}_${achievementId}）。这里在读取、判重、计数时
+ * 把旧 title 当作同一成就的别名，避免：
+ *  - 旧解锁记录被当成未解锁（earnedAt 丢失）；
+ *  - checkAndUnlockAchievements / 手动发放把旧记录当新成就再发一次 XP；
+ *  - 管理端 /definitions 的 unlockCount 漏算旧名记录。
+ * 只做读取路径归一，不迁移数据库（旧行保留原 title 与 earnedAt）。
+ */
+export const LEGACY_ACHIEVEMENT_TITLES: Readonly<Record<string, readonly string[]>> = {
+  task_50: ['学习达人'],
+  streak_30: ['月度冠军'],
+  ktl_5: ['知识小成'],
+  ktl_7: ['知识大成'],
+  ktl_9: ['知识宗师'],
+};
+
+/** 成就解锁记录的稳定主键（历史与现在的写入都用它）。 */
+export function achievementRecordId(userId: string, achievementId: string): string {
+  return `ach_${userId}_${achievementId}`;
+}
+
+/** 当前名 + 历史旧名（去重；当前名永远在首位）。 */
+export function achievementTitleAliases(
+  achievement: Pick<AchievementDefinition, 'id' | 'name'>
+): string[] {
+  const legacy = LEGACY_ACHIEVEMENT_TITLES[achievement.id] ?? [];
+  return [achievement.name, ...legacy.filter((title) => title !== achievement.name)];
+}
+
+/** 按 type + title（含旧名别名）找到当前成就定义；找不到返回 undefined。 */
+export function resolveAchievementDefinitionByRecord(
+  type: string | null | undefined,
+  title: string
+): AchievementDefinition | undefined {
+  return ACHIEVEMENTS.find(
+    (achievement) =>
+      (type == null || achievement.type === type) &&
+      achievementTitleAliases(achievement).includes(title)
+  );
+}
+
+/** 管理端解锁记录展示：旧 title 归一为当前规范名；不认识的 title 原样返回。 */
+export function canonicalAchievementTitle(type: string | null | undefined, title: string): string {
+  return resolveAchievementDefinitionByRecord(type, title)?.name ?? title;
+}
+
+/** 一条解锁记录是否属于该成就：优先稳定记录 id，再按 type + 当前名/旧名匹配。 */
+export function recordMatchesAchievement(
+  record: { id?: string | null; type?: string | null; title?: string | null },
+  definition: Pick<AchievementDefinition, 'id' | 'type' | 'name'>,
+  userId?: string
+): boolean {
+  if (userId && record.id === achievementRecordId(userId, definition.id)) return true;
+  if ((record.type ?? null) !== definition.type) return false;
+  return achievementTitleAliases(definition).includes(record.title ?? '');
+}
+
+/** 在一批用户解锁记录里定位成就对应行：优先稳定 id，再按 type + 当前名/旧名。 */
+export function findAchievementRecordForDefinition<
+  T extends { id: string; type?: string | null; title?: string | null }
+>(
+  records: readonly T[],
+  userId: string,
+  definition: Pick<AchievementDefinition, 'id' | 'type' | 'name'>
+): T | undefined {
+  const stableId = achievementRecordId(userId, definition.id);
+  const byStableId = records.find((record) => record.id === stableId);
+  if (byStableId) return byStableId;
+  return records.find((record) => recordMatchesAchievement(record, definition, userId));
+}
+
+/** 管理端 /definitions：把 groupBy(type,title) 的计数归到当前定义 id（旧名算给新定义）。 */
+export function countUnlocksByDefinition(
+  groups: ReadonlyArray<{
+    type: string | null;
+    title: string;
+    _count: { _all?: number | null };
+  }>
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const group of groups) {
+    const definition = resolveAchievementDefinitionByRecord(group.type, group.title);
+    if (!definition) continue;
+    counts.set(definition.id, (counts.get(definition.id) ?? 0) + (group._count._all ?? 0));
+  }
+  return counts;
+}

@@ -1,16 +1,19 @@
 /**
- * V2Achievements 掌握类成就口径回归测试：
- * 条件描述直接展示已掌握知识点数，不再把 KTL（学习负荷）包装成掌握水平。
+ * V2Achievements 掌握类成就口径 + 去游戏化回归测试（2026-12-16 设计契约）：
+ * ① 条件描述直接展示已掌握知识点数，不再把 KTL（学习负荷）包装成掌握水平；
+ * ② C 端不再出现 XP / Lv. / 经验值奖励文案：概览条只讲解锁进度，已解锁状态为「已解锁」，
+ *    分享文案不带奖励值；成就卡保持 1px 边框、0 阴影。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
 import V2Achievements from '../V2Achievements.vue';
-import { useUserStore } from '@/stores/user';
 
 const getMock = vi.hoisted(() => vi.fn());
 
-// 组件经 userStore 间接引用 api 模块的命名导出（会话键/会话判断），mock 需齐备
+// 组件经 api 模块取数据（会话键/会话判断的命名导出保持齐备）
 vi.mock('@/utils/api', () => ({
   default: { get: getMock },
   USER_SESSION_KEY: 'wenflow_session',
@@ -19,6 +22,9 @@ vi.mock('@/utils/api', () => ({
 
 // 页面已收进个人中心壳：壳负责导航/页头/页脚，测试只关心页面内容，用透传 slot 的桩替掉
 vi.mock('@/components/user/CapabilityShell.vue', () => ({ default: { template: '<div><slot /></div>' } }));
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(resolve(here, '../V2Achievements.vue'), 'utf8');
 
 function achievement(description: string) {
   return {
@@ -41,12 +47,6 @@ async function mountAch(descriptions: string[]) {
 }
 
 describe('V2Achievements 掌握类成就口径', () => {
-  beforeEach(() => {
-    // 组件 setup 读 userStore（XP 口径），裸驱动需 active pinia
-    setActivePinia(createPinia());
-    getMock.mockReset();
-  });
-
   it('直接展示已掌握知识点数，不再出现 KTL', async () => {
     const w = await mountAch(['掌握 3 个知识点', '掌握 5 个知识点', '掌握 10 个知识点']);
     const texts = w.findAll('.ach-card__desc').map((n) => n.text());
@@ -64,25 +64,75 @@ describe('V2Achievements 掌握类成就口径', () => {
   });
 });
 
-describe('V2Achievements 经验值口径（与账号页同源）', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia());
+describe('V2Achievements 去游戏化（2026-12-16 设计契约）', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
     getMock.mockReset();
   });
 
-  it('已获得经验值显示账号权威 user.xp，成就贡献以「成就贡献 N XP · 总计 M XP」标明归属（P3-46，设计评审 4.3-46：原「其中成就 N」归属含糊）', async () => {
-    // 一条已解锁成就（+10）；账号另有任务完成奖励 50 → user.xp = 60
+  function mountMixed() {
     getMock.mockResolvedValue({
       success: true,
-      data: [{ ...achievement('掌握 3 个知识点'), unlocked: true, xpReward: 10 }]
+      data: [
+        { ...achievement('掌握 3 个知识点'), id: 'u1', name: '知识积累', unlocked: true },
+        { ...achievement('掌握 5 个知识点'), id: 'l1', name: '知识进阶', unlocked: false, progress: { current: 2, total: 5, percentage: 40 } }
+      ]
     });
-    const w = mount(V2Achievements);
-    await flushPromises();
-    useUserStore().user = { id: 'u1', name: 't', xp: 60, level: 1 } as never;
+    return mount(V2Achievements);
+  }
+
+  it('概览条只保留解锁进度，不再输出奖励数值行', async () => {
+    const w = mountMixed();
     await flushPromises();
 
     const kpi = w.find('.ov-line');
-    expect(kpi.text()).toContain('60');
-    expect(kpi.text()).toContain('成就贡献 10 XP · 总计 60 XP');
+    expect(kpi.text()).toContain('1 / 2');
+    expect(kpi.text()).toContain('个成就已解锁');
+    expect(kpi.find('.ov-line__xp').exists()).toBe(false);
+    expect(kpi.text()).not.toMatch(/\bXP\b/);
+    expect(kpi.text()).not.toContain('10');
+    expect(w.text()).not.toMatch(/Lv\./);
+    w.unmount();
+  });
+
+  it('已解锁状态只写「已解锁」，未解锁仍保留进度读数', async () => {
+    const w = mountMixed();
+    await flushPromises();
+
+    const states = w.findAll('.ach-card__state').map((n) => n.text());
+    expect(states).toContain('已解锁');
+    expect(states).toContain('未解锁 · 2 / 5');
+    expect(w.text()).not.toContain('+100');
+    expect(w.text()).not.toMatch(/\bXP\b/);
+    expect(w.text()).not.toContain('经验');
+    w.unmount();
+  });
+
+  it('分享文案为「我在问流解锁了成就「name」」，不带奖励值', async () => {
+    const share = vi.fn(async (_payload: { title: string; text: string }) => {});
+    vi.stubGlobal('navigator', { share });
+    getMock.mockResolvedValue({
+      success: true,
+      data: [{ ...achievement('掌握 3 个知识点'), name: '知识积累', unlocked: true }]
+    });
+    const w = mount(V2Achievements);
+    await flushPromises();
+
+    await w.find('.ach-share').trigger('click');
+    expect(share).toHaveBeenCalledTimes(1);
+    const payload = share.mock.calls[0][0];
+    expect(payload).toEqual({ title: '知识积累', text: '我在问流解锁了成就「知识积累」' });
+    expect(payload.text).not.toMatch(/XP|经验/);
+    w.unmount();
+  });
+
+  it('成就卡 1px 边框、0 阴影；概览奖励行与账户经验值死代码已清', () => {
+    const card = source.match(/\.card\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(card).toContain('border: 1px solid var(--line)');
+    expect(card).not.toContain('box-shadow');
+    expect(source).not.toContain('.ov-line__xp');
+    expect(source).not.toContain('totalXp');
+    expect(source).not.toContain('useUserStore');
+    expect(source).not.toContain('fetchProfile');
   });
 });

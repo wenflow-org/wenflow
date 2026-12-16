@@ -223,7 +223,8 @@
   height: 36px; padding: 0 12px;
   background: transparent;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill); /* 胶囊档 */
+  /* 2026-12-16 设计契约：36px 可点场景选择 chip（>28px）按控件档 8px，不再全圆胶囊。 */
+  border-radius: var(--mk-radius-md);
   /* 2026-12-05 走查：芯片文字与图标统一用 --muted，不再逐条继承场景色（c.ink）。
      此前同一行里抽到 amber 的那颗是暖黄、另两颗是冷色，看着像「一颗被选中了」；
      场景色只在 hover 时通过 --sc-bg 露一次，静止态三颗同材质。 */
@@ -346,9 +347,10 @@
    外层的 .composer__box:focus-within 会亮起规范里「全站唯一一圈」的 --mk-focus-ring，
    环跟随大卡自身的 12/16px 圆角。会话态底条同款受益。 */
 .goal .composer__textarea:focus-visible { outline: none; }
-/* 44→42：原型 .wf-composer__send 42px 方键（移动端媒体查询仍保留 44 的触控档） */
+/* 44→42：原型 .wf-composer__send 42px 方键（移动端媒体查询仍保留 44 的触控档）；
+   2026-12-16 设计契约：发送是主操作 → 8px 控件档（不再用 16px 大圆角）。 */
 .goal .composer__send {
-  width: 42px; height: 42px; border-radius: var(--mk-radius-xl);
+  width: 42px; height: 42px; border-radius: var(--mk-radius-md);
   display: grid; place-items: center;
   /* 实色 --blue（蓝渐变 + 30% 发光一并退役）；按压反馈 scale(.98) */
   background: var(--blue);
@@ -709,7 +711,8 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
   display: inline-flex; align-items: center; gap: 5px;
   min-height: 36px; padding: 0 13px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约：回到底部是按钮 → 8px 控件档。 */
+  border-radius: var(--mk-radius-md);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   color: var(--muted);

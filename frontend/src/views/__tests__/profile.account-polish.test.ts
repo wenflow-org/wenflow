@@ -75,6 +75,18 @@ describe('账户页：空值与入口', () => {
     expect(source).toContain('title="修改显示名称"');
   });
 
+  it('身份行用中性的「学习者 · 个人学习档案」，不再展示等级与经验值（2026-12-16 去游戏化）', async () => {
+    const w = mount(Profile);
+    await flushPromises();
+
+    expect(w.find('.profile-identity__role').text()).toBe('学习者 · 个人学习档案');
+    expect(w.text()).not.toMatch(/Lv\.|\bXP\b/);
+    expect(source).not.toMatch(/Lv\.|\bXP\b/);
+    // 下方三个学习概览 KPI 与原有功能仍然保留
+    expect(w.findAll('.profile-kpi').length).toBe(3);
+    w.unmount();
+  });
+
   it('两行快捷入口的箭头与整行一起响应悬停，且调用日志入口默认受开关收起', async () => {
     expect(css).toMatch(/\.profile-menu__item:hover \{[^}]*background:/);
     expect(css).toMatch(/\.profile-menu__item:hover \.profile-menu__chev \{[^}]*transform:\s*translateX/);

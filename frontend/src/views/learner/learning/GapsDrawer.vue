@@ -92,7 +92,8 @@ defineEmits<{
 .gaps-drawer__btn {
   min-height: 28px;
   padding: 3px 10px;
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约：动作按钮走 8px 控件档；上方 .gaps-drawer__chip 是轻量 tag，继续 pill。 */
+  border-radius: var(--mk-radius-md);
   border: 1px solid color-mix(in srgb, var(--blue) 35%, var(--line));
   background: var(--surface);
   color: var(--blue-deep);

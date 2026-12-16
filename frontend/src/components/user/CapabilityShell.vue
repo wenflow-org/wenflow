@@ -5,6 +5,7 @@
     <main class="uc__main">
       <!-- 页头分段器（原型 wf-seg 同构）。2026-11-06 走查：整宽四等分把 2 个字的 tab
            拉成 ~270px 宽的「巨型跑道」，改 fit-content 左对齐（36 高 / 8px 圆角）；
+           2026-12-16 设计契约首批：外轨 12px、分段项 8px、高 36px；
            右侧插槽放页面级总计量（学习历史页的「累计 N 天 · N 次 · N 分钟」），
            同行排布不再单独占一行。 -->
       <div class="uc__segrow">
@@ -133,7 +134,8 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   gap: 3px;
   padding: 3px;
   background: color-mix(in srgb, var(--line) 45%, transparent);
-  border-radius: var(--mk-radius-md);
+  /* 2026-12-16 设计契约首批：紧凑分段器外轨 12px（--wf-radius-lg），不再 8px */
+  border-radius: var(--wf-radius-lg);
 }
 
 .uc__seg__btn {
@@ -142,7 +144,8 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--mk-radius-sm);
+  /* 2026-12-16 设计契约首批：分段项 8px（--wf-radius-md）；padding/字号/36px 高保持不变 */
+  border-radius: var(--wf-radius-md);
   font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
@@ -243,11 +246,11 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   font-weight: 700;
 }
 
-/* 扩展覆盖：design-system 的 .btn 系（999px）收敛到 12px */
+/* 扩展覆盖：design-system 的 .btn 系（999px）收敛到控件档 8px（2026-12-16 设计契约首批；原 12px） */
 .uc__body :deep(.btn),
 .uc__body :deep(.btn--primary),
 .uc__body :deep(.btn--ghost) {
-  border-radius: var(--mk-radius-lg) !important;
+  border-radius: var(--wf-radius-md) !important;
 }
 
 @media (max-width: 1100px) {

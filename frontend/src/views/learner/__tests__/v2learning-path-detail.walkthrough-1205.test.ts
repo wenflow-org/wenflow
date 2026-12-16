@@ -182,10 +182,13 @@ describe('路径详情页走查（2026-12-05）', () => {
   it('⑥ 主按钮回标准控件档圆角（不再同屏一胶囊一 8px）', () => {
     const primary = ruleOf(bareCss, ':is(.v2-page, .v2-portal) .btn-primary');
     expect(decl(primary, 'border-radius'), '主按钮又变成胶囊了：与课表里的同名按钮两形状').toBe('var(--mk-radius-md)');
-    // 大幅 CTA 仍可保留胶囊（不同尺寸角色）
+    // 2026-12-16 设计契约首批：大幅 CTA 与表单全宽提交键也收回控件档 8px，不再保留胶囊/16px
     expect(
       decl(ruleOf(bareCss, ':is(.v2-page, .v2-portal) .btn-primary--lg', 'border-radius'), 'border-radius'),
-    ).toBe('var(--wf-radius-pill)');
+    ).toBe('var(--wf-radius-md)');
+    expect(
+      decl(ruleOf(bareCss, ':is(.v2-page, .v2-portal) .btn-primary--block', 'border-radius'), 'border-radius'),
+    ).toBe('var(--wf-radius-md)');
   });
 
   /* ---------- ⑦ 阶段快捷条 ---------- */

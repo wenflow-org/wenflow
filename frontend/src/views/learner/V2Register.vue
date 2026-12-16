@@ -229,7 +229,8 @@ onMounted(loadStatus);
 .field__input {
   width: 100%;
   border: 1px solid var(--mk-input-line);
-  border-radius: var(--mk-radius-xl);
+  /* 2026-12-16 设计契约首批：输入框统一 8px 控件档（原 16px） */
+  border-radius: var(--wf-radius-md);
   padding: 11px 14px;
   font: inherit; font-size: calc(14px * var(--mk-fs-scale));
   color: var(--ink);

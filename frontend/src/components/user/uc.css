@@ -11,6 +11,15 @@
  *   现口径：16px 实色卡 + 8px 控件圆角 + 16px 弹层圆角 + 999px 药丸
  *          + 纯色主按钮 + 中性三档投影。
  *
+ * 2026-12-16（设计契约首批）圆角再对齐：
+ *   · 控件（按钮/输入/下拉/分段项）8px（--wf-radius-md）；
+ *   · 徽章/状态标签 4px（--wf-radius-xs，不再 pill）；
+ *   · 分段器外轨 12px（--wf-radius-lg），分段项 8px；
+ *   · 卡片 16px 平面；弹层/模态保留既有 shadow；
+ *   · 轻量 tag/chip（≤28px）、头像、开关、进度条继续 pill。
+ *   现口径：16px 实色卡 + 8px 控件圆角 + 12px 分段器外轨 + 16px 弹层圆角
+ *          + 纯色主按钮 + 中性三档投影（999px 仅限轻量 tag/头像/开关/进度条）。
+ *
  * 颜色一律走令牌层（--wf-* 为唯一事实源，--mk-* 为别名）；
  * 仅少量 v2 独有档沿用 --ink/--muted/--faint/--line/--canvas/--surface 别名，
  * 它们在 v2.css 里已全部指向 --mk-*。
@@ -70,7 +79,8 @@
   justify-content: center;
   gap: 6px;
   padding: 10px 18px;
-  border-radius: var(--mk-radius-xl);
+  /* 2026-12-16 设计契约首批：按钮属控件档 8px（原 16px） */
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
@@ -129,7 +139,8 @@
 .uc-btn--sm {
   padding: 6px 12px;
   font-size: calc(12.5px * var(--mk-fs-scale));
-  border-radius: var(--mk-radius-lg);
+  /* 2026-12-16 设计契约首批：小按钮同为控件档 8px（原 12px），高度下限 36 不变 */
+  border-radius: var(--wf-radius-md);
   /* 桌面档触控下沿（走查 2026-10-08 发现 #49）：6px 上下内边距 + 12.5px 字只有 32px 高，
      调用日志页头的「导出 JSON / 导出 CSV / 复制排查信息」与筛选区的「查询 / 重置」
      实测 88×32 / 79×32 / 99×32 / 49×31 / 50×32，低于仓库「可点元素不得低于 36px」硬线。
@@ -173,7 +184,8 @@
 .uc-field__input {
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  /* 2026-12-16 设计契约首批：输入框/下拉触发器统一 8px 控件档（原 16px） */
+  border-radius: var(--wf-radius-md);
   padding: 10px 14px;
   font: inherit;
   font-size: calc(14px * var(--mk-fs-scale));
@@ -288,7 +300,8 @@ select.uc-field__input {
   align-items: center;
   gap: 4px;
   padding: 3px 10px;
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约首批：徽章/状态标签 4px（--wf-radius-xs），不再 pill */
+  border-radius: var(--wf-radius-xs);
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   line-height: 1.5;

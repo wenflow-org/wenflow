@@ -32,21 +32,14 @@
       </div>
 
       <div v-if="items.length" class="library__tools">
-        <div class="library__tabs" role="tablist" aria-label="资料筛选" @keydown="onFilterKeydown">
-          <button
-            v-for="tab in tabs"
-            :key="tab.key"
-            type="button"
-            role="tab"
-            class="library__tab"
-            :class="{ 'library__tab--active': filter === tab.key }"
-            :aria-selected="filter === tab.key"
-            :tabindex="filter === tab.key ? 0 : -1"
-            @click="filter = tab.key"
-          >
-            {{ tab.label }} <b>{{ tab.count }}</b>
-          </button>
-        </div>
+        <!-- 2026-12-16 设计契约：资料筛选页签统一走 MkSubTabs 下划线式（键盘 roving/方向键由原语承担）。 -->
+        <MkSubTabs
+          :tabs="tabs"
+          :model-value="filter"
+          id-base="library-filter"
+          aria-label="资料筛选"
+          @update:model-value="onFilterChange"
+        />
 
         <label class="library__search">
           <Search :size="15" :stroke-width="1.75" aria-hidden="true" />
@@ -65,76 +58,83 @@
         </label>
       </div>
 
-      <div v-if="loading" class="library__loading">
-        <SkeletonLoader variant="list" :count="4" />
-      </div>
+      <div
+        :id="`library-filter-panel-${filter}`"
+        class="library__panel"
+        role="tabpanel"
+        :aria-labelledby="`library-filter-tab-${filter}`"
+      >
+        <div v-if="loading" class="library__loading">
+          <SkeletonLoader variant="list" :count="4" />
+        </div>
 
-      <V2ResultState
-        v-else-if="loadError"
-        tone="error"
-        title="资料库加载失败"
-        description="网络或服务暂时不可用。"
-        action-text="重试"
-        @action="load"
-      />
-
-      <template v-else-if="!items.length">
         <V2ResultState
-          tone="empty"
-          title="资料库还是空的"
-          description="支持 PDF / Word / PPT / Excel / TXT / Markdown / CSV。"
-          action-text="上传资料"
-          :busy="uploading"
-          @action="openPicker"
+          v-else-if="loadError"
+          tone="error"
+          title="资料库加载失败"
+          description="网络或服务暂时不可用。"
+          action-text="重试"
+          @action="load"
         />
-      </template>
 
-      <p v-else-if="!visible.length" class="library__no-match">
-        没有匹配的资料。
-        <button type="button" class="library__link" @click="resetFilters">清空筛选</button>
-      </p>
+        <template v-else-if="!items.length">
+          <V2ResultState
+            tone="empty"
+            title="资料库还是空的"
+            description="支持 PDF / Word / PPT / Excel / TXT / Markdown / CSV。"
+            action-text="上传资料"
+            :busy="uploading"
+            @action="openPicker"
+          />
+        </template>
 
-      <div v-else class="library__list">
-        <article v-for="item in visible" :key="item.id" class="lib-card">
-          <div class="lib-card__main">
-            <span class="lib-card__ext" aria-hidden="true">{{ extOf(item) }}</span>
-            <div class="lib-card__body">
-              <h2 class="lib-card__title" :title="item.name">{{ item.name }}</h2>
-              <p class="lib-card__meta">{{ metaOf(item) }}</p>
-              <p v-if="item.brief?.overview" class="lib-card__brief">{{ item.brief.overview }}</p>
-              <p v-else-if="headingsOf(item).length" class="lib-card__brief lib-card__brief--muted">
-                章节：{{ headingsOf(item).join(' · ') }}
-              </p>
-              <!-- 正常态隐身、异常态显形（2026-11-29 用户走查）：
-                   「已解析 / 有摘要」是每份资料都成立的常态，不再逐行占一条；
-                   来源已写在 meta 行（「联网采集」），也不重复挂徽章。
-                   这里只留真正需要用户注意的解析提示。 -->
-              <div v-if="item.warnings?.length" class="lib-card__badges">
-                <span class="lib-badge lib-badge--warn">{{ item.warnings.length }} 条解析提示</span>
+        <p v-else-if="!visible.length" class="library__no-match">
+          没有匹配的资料。
+          <button type="button" class="library__link" @click="resetFilters">清空筛选</button>
+        </p>
+
+        <div v-else class="library__list">
+          <article v-for="item in visible" :key="item.id" class="lib-card">
+            <div class="lib-card__main">
+              <span class="lib-card__ext" aria-hidden="true">{{ extOf(item) }}</span>
+              <div class="lib-card__body">
+                <h2 class="lib-card__title" :title="item.name">{{ item.name }}</h2>
+                <p class="lib-card__meta">{{ metaOf(item) }}</p>
+                <p v-if="item.brief?.overview" class="lib-card__brief">{{ item.brief.overview }}</p>
+                <p v-else-if="headingsOf(item).length" class="lib-card__brief lib-card__brief--muted">
+                  章节：{{ headingsOf(item).join(' · ') }}
+                </p>
+                <!-- 正常态隐身、异常态显形（2026-11-29 用户走查）：
+                     「已解析 / 有摘要」是每份资料都成立的常态，不再逐行占一条；
+                     来源已写在 meta 行（「联网采集」），也不重复挂徽章。
+                     这里只留真正需要用户注意的解析提示。 -->
+                <div v-if="item.warnings?.length" class="lib-card__badges">
+                  <span class="lib-badge lib-badge--warn">{{ item.warnings.length }} 条解析提示</span>
+                </div>
+                <p
+                  v-if="item.usage?.pathCount"
+                  class="lib-card__usage"
+                  :title="usageHint(item)"
+                >
+                  用于
+                  <router-link :to="`/learning-path/${item.usage.paths[0].pathId}`">{{ item.usage.paths[0].pathTitle }}</router-link>
+                  <template v-if="item.usage.pathCount > 1">等 {{ item.usage.pathCount }} 条路径</template>
+                  <span v-if="item.usage.refCount" class="lib-card__usage-ref">· 引用 {{ item.usage.refCount }} 处</span>
+                </p>
               </div>
-              <p
-                v-if="item.usage?.pathCount"
-                class="lib-card__usage"
-                :title="usageHint(item)"
-              >
-                用于
-                <router-link :to="`/learning-path/${item.usage.paths[0].pathId}`">{{ item.usage.paths[0].pathTitle }}</router-link>
-                <template v-if="item.usage.pathCount > 1">等 {{ item.usage.pathCount }} 条路径</template>
-                <span v-if="item.usage.refCount" class="lib-card__usage-ref">· 引用 {{ item.usage.refCount }} 处</span>
-              </p>
             </div>
-          </div>
-          <div class="lib-card__actions">
-            <button type="button" class="lib-action" @click="openPreview(item)">
-              <Eye :size="15" :stroke-width="1.75" aria-hidden="true" />
-              预览
-            </button>
-            <button type="button" class="lib-action lib-action--danger" @click="askDelete(item)">
-              <Trash2 :size="15" :stroke-width="1.75" aria-hidden="true" />
-              删除
-            </button>
-          </div>
-        </article>
+            <div class="lib-card__actions">
+              <button type="button" class="lib-action" @click="openPreview(item)">
+                <Eye :size="15" :stroke-width="1.75" aria-hidden="true" />
+                预览
+              </button>
+              <button type="button" class="lib-action lib-action--danger" @click="askDelete(item)">
+                <Trash2 :size="15" :stroke-width="1.75" aria-hidden="true" />
+                删除
+              </button>
+            </div>
+          </article>
+        </div>
       </div>
     </main>
 
@@ -192,8 +192,8 @@ import V2Nav from './V2Nav.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
 import MkSelect from '@/components/mk/MkSelect.vue';
+import MkSubTabs from '@/components/mk/MkSubTabs.vue';
 import { useEscape } from '@/views/admin/useEscape';
-import { onTabRowKeydown } from '@/utils/rovingTablist';
 import {
   getMaterialLibrary,
   readMaterial,
@@ -280,12 +280,9 @@ const preview = reactive<{
 const pendingDelete = ref<UploadedMaterial | null>(null);
 const deleting = ref(false);
 
-/** 资料筛选页签：方向键在行内切换并移动焦点 */
-function onFilterKeydown(e: KeyboardEvent): void {
-  onTabRowKeydown(e, (i) => {
-    const t = tabs.value[i]
-    if (t) filter.value = t.key
-  })
+/** MkSubTabs 只回传 string，这里收窄回 FilterKey（方向键 / Home / End 由原语内部承担）。 */
+function onFilterChange(key: string): void {
+  filter.value = key as FilterKey
 }
 
 const tabs = computed<Array<{ key: FilterKey; label: string; count: number }>>(() => [
@@ -600,7 +597,7 @@ onMounted(load);
   min-height: 38px;
   padding: 0 14px;
   border: 0;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-md);
   background: var(--blue);
   color: var(--mk-on-fill);
   font-family: inherit;
@@ -625,39 +622,6 @@ onMounted(load);
   flex-wrap: wrap;
 }
 
-.library__tabs {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.library__tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill);
-  background: var(--surface);
-  color: var(--muted);
-  font-family: inherit;
-  font-size: calc(12.5px * var(--mk-fs-scale));
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.library__tab b {
-  color: inherit;
-  font-weight: 800;
-}
-
-.library__tab--active {
-  border-color: color-mix(in srgb, var(--blue) 35%, transparent);
-  background: color-mix(in srgb, var(--blue) 8%, var(--surface));
-  color: var(--blue-deep);
-}
-
 .library__search {
   flex: 1 1 220px;
   max-width: 420px;
@@ -667,7 +631,7 @@ onMounted(load);
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-md);
   background: var(--surface);
   color: var(--faint);
 }
@@ -707,6 +671,13 @@ onMounted(load);
 
 .library__loading {
   padding: 8px 0;
+}
+
+/* 结果区（tabpanel）：沿用页面原来的纵向节奏（原为 .library__main 的直系 grid 子项）。 */
+.library__panel {
+  display: grid;
+  gap: var(--wf-space-4);
+  min-width: 0;
 }
 
 .library__list {
@@ -1110,7 +1081,6 @@ onMounted(load);
     padding-left: 14px;
     padding-right: 14px;
   }
-  .library__tab,
   .lib-action {
     min-height: 36px;
   }

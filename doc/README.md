@@ -45,6 +45,7 @@
 | [SKILL_DEVELOPMENT_GUIDE.md](guides/SKILL_DEVELOPMENT_GUIDE.md) | 活规范 | 新建 / 改造 Skill 指南 |
 | [PROMPT_ADJUSTMENT_GUIDE.md](guides/PROMPT_ADJUSTMENT_GUIDE.md) | 活规范 | 提示词调整操作指南 |
 | [PROMPT_CACHE_OPTIMIZATION.md](guides/PROMPT_CACHE_OPTIMIZATION.md) | 活规范 | Prompt 缓存与稳定前缀优化 |
+| [DESIGN_SYSTEM_CONTRACT.md](guides/DESIGN_SYSTEM_CONTRACT.md) | 活规范 | B/C 共享设计语法契约：圆角、控件原语、卡片层级与 C 端文案红线 |
 | [DEV_SCRIPTS.md](guides/DEV_SCRIPTS.md) | 活规范 | 脚本目录、跑批链路与工具索引 |
 | [GATE_REGISTRY.md](guides/GATE_REGISTRY.md) | 活规范 | 门禁登记、状态与执行强度、新增门禁流程 |
 | [PIPELINE_MAP.md](PIPELINE_MAP.md) | 生成物 | 场景 → Agent → Prompt 全管线索引（`pipeline:map` 生成，勿手改；机器可读版为 [pipeline-map.json](pipeline-map.json)） |

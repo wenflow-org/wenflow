@@ -336,7 +336,7 @@
 .detail .structural-edit-bar__done {
   flex: none; height: 30px; padding: 0 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 28%, transparent);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-md);
   background: var(--surface); color: var(--blue-deep);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
 }
@@ -634,7 +634,7 @@
   display: inline-flex; align-items: center; gap: 5px;
   min-height: 30px; padding: 0 10px; margin-left: -10px;
   border: 1px solid transparent;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-md);
   background: color-mix(in srgb, var(--ink) 4%, transparent);
   font: inherit;
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; letter-spacing: 0.03em; color: var(--faint);
@@ -1297,4 +1297,3 @@
   .reader .reader__head { padding: 14px 14px 10px; }
   .reader .reader__body { padding: 14px 14px 24px; }
 }
-

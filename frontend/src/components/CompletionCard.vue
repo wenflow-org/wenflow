@@ -724,7 +724,7 @@ const tagClass = (type: string) => ({
 .status-tag--efficient { background: var(--color-efficient-bg); color: var(--color-efficient-dark); border: 1px solid var(--color-efficient-border); }
 
 /* 第一方按钮：视觉对齐原 el-button 及其全局 EP 覆写（tremor-theme / design-system） */
-.completion-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; white-space: nowrap; vertical-align: middle; cursor: pointer; font-family: inherit; line-height: 1; border: 1px solid transparent; border-radius: var(--mk-radius-pill); transition: all 180ms ease; }
+.completion-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; white-space: nowrap; vertical-align: middle; cursor: pointer; font-family: inherit; line-height: 1; border: 1px solid transparent; border-radius: var(--mk-radius-md); transition: all 180ms ease; }
 /* 2026-09-25 移动框架：这是「保持原计划/查看调整建议/确认调整」一类主决策钮，
    桌面 24→36、≤640 44（原 34 仍低于 HIG 触控下限） */
 .completion-btn--small { height: 36px; padding: 5px 13px; font-size: calc(12px * var(--mk-fs-scale)); }

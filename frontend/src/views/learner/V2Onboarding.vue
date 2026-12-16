@@ -713,7 +713,8 @@ async function goGoal() {
   /* 实色 --blue（原蓝渐变 + 25% 发光一并退役） */
   background: var(--blue);
   border: 0;
-  border-radius: var(--mk-radius-xl);
+  /* 2026-12-16 设计契约首批：主 CTA 收回控件档 8px（原 16px）；高度/内边距/字号不变 */
+  border-radius: var(--wf-radius-md);
   cursor: pointer;
   transition: transform 0.18s, background 0.18s;
 }
@@ -795,7 +796,7 @@ async function goGoal() {
   .ob__cta {
     padding: 9px 18px;
     font-size: calc(14px * var(--mk-fs-scale));
-    border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
+    /* 圆角与基档同为控件档 8px（--wf-radius-md），此处不再重复声明 */
     /* 原此处还有一档移动端专用蓝色发光（0 5px 14px / 22%），随主 CTA 一并退役 */
   }
   /* 第 1 步只有 CTA 一个动作，原来的「空 span + space-between」把它顶到右下角，

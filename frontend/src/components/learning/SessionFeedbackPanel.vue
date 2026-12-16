@@ -521,7 +521,8 @@ onMounted(load)
   padding: 8px 15px;
   font-size: calc(14px * var(--mk-fs-scale));
   border: 1px solid transparent;
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约：提交反馈是主操作 → 8px 控件档（各断点原就已是 md）。 */
+  border-radius: var(--mk-radius-md);
   transition: all var(--transition-fast);
 }
 

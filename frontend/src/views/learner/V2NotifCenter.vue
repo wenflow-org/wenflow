@@ -1040,7 +1040,8 @@ onBeforeUnmount(() => {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent);
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约：重试是操作按钮 → 8px；圆形铃铛图标钮 .nc__bell 保持 50%。 */
+  border-radius: var(--mk-radius-md);
   min-height: 36px;
   padding: 5px 14px;
   cursor: pointer;

@@ -68,10 +68,13 @@
                 @click="level = opt.value"
               >{{ opt.label }}</button>
             </div>
-            <label class="mk-ge__check">
-              <input type="checkbox" :checked="!hideIsolated" @change="onIsolatedChange" />
+            <MkCheckbox
+              class="mk-ge__check"
+              :model-value="!hideIsolated"
+              @update:model-value="(v) => (hideIsolated = !v)"
+            >
               孤立概念<template v-if="unassessedIsolatedCount"> ({{ unassessedIsolatedCount }})</template>
-            </label>
+            </MkCheckbox>
           </div>
         </div>
 
@@ -299,6 +302,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import MkGraph, { relationStyleOf } from './MkGraph.vue'
 import MkSelect from './MkSelect.vue'
+import MkCheckbox from './MkCheckbox.vue'
 import { useIsDark } from '@/composables/useIsDark'
 import type { MkGraphConceptFacts, MkGraphEdge, MkGraphNode } from './MkGraph.vue'
 import { CONCEPT_BAND_LABEL, type ConceptBandKey } from '@/utils/conceptBands'
@@ -704,10 +708,6 @@ const graphLayout = computed<'layered' | 'force'>(() =>
   listNodes.value.length <= 24 ? 'layered' : 'force'
 )
 
-function onIsolatedChange(event: Event) {
-  hideIsolated.value = !(event.target as HTMLInputElement).checked
-}
-
 function onRetry() {
   emit('retry')
 }
@@ -825,7 +825,6 @@ function onPractice() {
   align-items: center;
   gap: var(--mk-space-3);
 }
-input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 .mk-ge__seg {
   display: inline-flex;
   overflow: hidden;
@@ -849,13 +848,19 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   color: inherit;
   font-weight: 600;
 }
-.mk-ge__check {
+/* 2026-12-16：孤立概念勾选改用 MkCheckbox 原语（根 label，内部保留原生 input）。
+   文字/计数仍在默认插槽；行内只保留颜色/字号与窄屏热区约束。 */
+.mk-ge__controls .mk-ge__check {
   display: inline-flex;
   align-items: center;
   gap: var(--mk-space-1);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   cursor: pointer;
+}
+.mk-ge__controls .mk-ge__check :deep(.mk-checkbox__label) {
+  font-size: var(--mk-fs-micro);
+  line-height: 1.4;
 }
 .mk-ge__body {
   position: relative;
@@ -1362,7 +1367,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
     align-items: center;
     padding: 0 var(--mk-space-3);
   }
-  /* 「显示无关系的概念」是一行 label + 原生 18px checkbox：点 label 任意处都能切换，
+  /* 「显示无关系的概念」是一行 MkCheckbox（根 label，含真实原生 input）：点 label 任意处都能切换，
      所以手势目标是 label 本身——它原来只有 ~19px 高，补齐到 36（mobile:spec 按 label 量） */
   .mk-ge__check { min-height: 36px; }
   /* 节点详情主 CTA 桌面 32px（§1 卡内按钮档），触屏抬回 36（mobile:spec lt36 硬下沿） */

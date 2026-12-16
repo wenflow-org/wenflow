@@ -118,7 +118,8 @@ describe('V2Login.vue', () => {
 
     await wrapper.find('#login-name').setValue('newbie');
     await wrapper.find('#login-password').setValue('secret123');
-    await wrapper.find('.remember-cb').setValue(true);
+    // 2026-12-16 设计契约首批：原生 .remember-cb 已换成 MkCheckbox（真实 input 仍在 DOM 里）
+    await wrapper.find('.remember-row input[type="checkbox"]').setValue(true);
     await wrapper.find('form').trigger('submit.prevent');
     await flushPromises();
 

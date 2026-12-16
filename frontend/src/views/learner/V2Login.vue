@@ -52,10 +52,8 @@
         <span v-if="errors.password" id="login-password-error" class="field__error">{{ errors.password }}</span>
       </label>
 
-      <label class="remember-row">
-        <input type="checkbox" v-model="remember" class="remember-cb" />
-        <span>记住我</span>
-      </label>
+      <!-- 2026-12-16 设计契约首批：原生 checkbox → MkCheckbox 原语（根为 label，保留整行热区） -->
+      <MkCheckbox v-model="remember" class="remember-row">记住我</MkCheckbox>
 
       <button type="submit" class="btn-primary btn-primary--block" :disabled="loading">
         <span v-if="loading" class="spinner spinner--sm" aria-hidden="true"></span>
@@ -86,6 +84,7 @@ import { useUserStore } from '@/stores/user';
 import { localStorageSafe } from '@/utils/storage';
 import { authAPI } from '@/api/auth';
 import V2AuthLayout from './V2AuthLayout.vue';
+import MkCheckbox from '@/components/mk/MkCheckbox.vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -229,7 +228,8 @@ onMounted(() => {
 .field__input {
   width: 100%;
   border: 1px solid var(--mk-input-line);
-  border-radius: var(--mk-radius-xl);
+  /* 2026-12-16 设计契约首批：输入框统一 8px 控件档（原 16px） */
+  border-radius: var(--wf-radius-md);
   padding: 11px 14px;
   font: inherit; font-size: calc(14px * var(--mk-fs-scale));
   color: var(--ink);
@@ -295,6 +295,9 @@ onMounted(() => {
   text-decoration: underline;
 }
 
+/* 2026-12-16 设计契约首批：原生 checkbox 换成 MkCheckbox 原语（18px 方框 / 4px 圆角 /
+   真实 input 保留键盘与读屏）。根节点就是 <label class="mk-checkbox remember-row">，
+   这里只保留「记住我」整行 44px 点击热区与字号/配色，不再手写 .remember-cb。 */
 .remember-row {
   display: flex;
   align-items: center;
@@ -306,33 +309,10 @@ onMounted(() => {
   min-height: 44px;
   margin-bottom: 4px;
 }
-.remember-cb {
-  appearance: none;
-  -webkit-appearance: none;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-  /* 深色下 --line(#36373c) 对卡面 #202124 只有 1.36:1，勾选框里没有任何内容、
-     边界就是它全部的可见信息，于是几乎看不见（走查 2026-10-08 #28）。
-     改用 --ink 与灰阶的派生：亮 2.61:1 / 暗 3.91:1，与 main.css 的卡片描边补丁
-     （--mk-card-line 3.25:1）同一层级；不写死颜色，两档自动翻转。 */
-  border: 1.5px solid color-mix(in srgb, var(--ink) 30%, var(--wf-border-dark));
-  border-radius: var(--mk-radius-sm);
-  background: var(--surface);
-  cursor: pointer;
-  position: relative;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-.remember-cb:hover { border-color: color-mix(in srgb, var(--blue) 50%, transparent); }
-.remember-cb:checked { background: var(--blue); border-color: var(--blue); }
-.remember-cb:checked::after {
-  content: '';
-  position: absolute;
-  left: 7px; top: 3px;
-  width: 6px; height: 11px;
-  border: solid var(--wf-text-on-primary);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
+/* MkCheckbox 的文字槽默认 13px/1.5，登录页这里统一走继承的 13px 档。 */
+.remember-row :deep(.mk-checkbox__label) {
+  font-size: inherit;
+  line-height: inherit;
 }
 @media (prefers-reduced-motion: no-preference) {
   .errorbar, .notice, .field__error { animation: login-alert-in 0.18s var(--mk-ease-out) both; }

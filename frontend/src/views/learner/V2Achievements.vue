@@ -15,7 +15,8 @@
       </div>
 
       <template v-else>
-        <!-- 概览（原型 wf-ovline 835-839 / 2072-2076）：三行——大数字 → 进度条 → 蓝色 XP 行 -->
+        <!-- 概览（原型 wf-ovline 835-839 / 2072-2076）：两行——大数字 → 进度条。
+             2026-12-16 去游戏化：原蓝色奖励行已撤，概览只讲已解锁进度。 -->
         <section class="card ov-line" aria-label="成就概览">
           <div class="ov-line__top">
             <strong>{{ unlockedCount }} / {{ items.length }}</strong>
@@ -25,12 +26,6 @@
           </div>
           <div class="ov-line__bar" role="img" :aria-label="`解锁进度 ${unlockPct}%`">
             <i :style="{ width: unlockPct + '%' }"></i>
-          </div>
-          <!-- P3-46：「1360 XP · 其中成就 260」归属含糊——改「成就贡献 260 XP · 总计 1360 XP」
-               （两值相等时无需区分归属，回到单一 XP 数） -->
-          <div class="ov-line__xp">
-            <template v-if="totalXpAll !== totalXp">成就贡献 {{ totalXp }} XP · 总计 {{ totalXpAll }} XP</template>
-            <template v-else>{{ totalXpAll }} XP</template>
           </div>
         </section>
 
@@ -140,7 +135,6 @@ import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import { unwrapArray } from './unwrap';
 import { achIconMeta } from '@/views/admin/achievementIcons';
-import { useUserStore } from '@/stores/user';
 
 interface Achievement {
   id: string;
@@ -149,7 +143,8 @@ interface Achievement {
   /** 后端历史字段（曾放 emoji）。**界面不再渲染它**——emoji 各系统渲染不一致，
       改按 type 给「色块 + 字标」，与管理端 AchIcon.vue 同一套做法。 */
   icon?: string;
-  xpReward: number;
+  /** 接口仍返回的历史奖励值；2026-12-16 去游戏化后界面不再展示。 */
+  xpReward?: number;
   type: string;
   unlocked: boolean;
   progress?: { current: number; total: number; percentage: number };
@@ -223,23 +218,17 @@ const typeFilters = computed(() => {
 });
 
 const unlockedCount = computed(() => items.value.filter((a) => a.unlocked).length);
-const totalXp = computed(() => items.value.filter((a) => a.unlocked).reduce((s, a) => s + (a.xpReward ?? 0), 0));
-
-/* XP 口径：user.xp 是账号权威经验值（成就奖励 + 任务完成奖励，addXp 唯一写入口），
-   账号页与等级都用它。本页概览条与账号页同源显示总数，成就贡献作子注——
-   此前本页只累加成就奖励（如 10），与账号页的 60 对不上，像两个体系。 */
-const userStore = useUserStore();
-const totalXpAll = computed(() => userStore.user?.xp || 0);
 
 /* 解锁进度（原型 wf-bar--lg 的 i 宽度） */
 const unlockPct = computed(() =>
   items.value.length ? Math.round((unlockedCount.value / items.value.length) * 100) : 0
 );
 
-/* 卡片第四行：已解锁 → 「已解锁 · +10 XP」绿字；未解锁 → 「未解锁 · 6 / 10」faint
+/* 卡片第四行：已解锁 → 「已解锁」绿字（2026-12-16 去游戏化：不再展示奖励值）；
+   未解锁 → 「未解锁 · 6 / 10」faint
    （原型 wf-ach__state 865-867；状态药丸与虚线 foot 随卡头徽章一起撤掉） */
 function stateText(a: Achievement): string {
-  if (a.unlocked) return `已解锁 · +${a.xpReward} XP`;
+  if (a.unlocked) return '已解锁';
   const p = progressOf(a);
   return `未解锁 · ${fmtNum(p.current)} / ${fmtNum(p.total)}`;
 }
@@ -295,7 +284,7 @@ function showToast(msg: string) {
 }
 
 function shareAchievement(a: Achievement) {
-  const text = `我在问流解锁了成就「${a.name}」，+${a.xpReward} XP`
+  const text = `我在问流解锁了成就「${a.name}」`
   if (navigator.share) {
     navigator.share({ title: a.name, text }).catch(() => {})
   } else if (navigator.clipboard) {
@@ -322,11 +311,8 @@ async function load() {
   }
 }
 
-/* XP 为账号权威值：SPA 内完成会话（+50）后 store 可能是登录时旧值，
-   与账号页保持一致，挂载时刷新档案 */
 onMounted(() => {
   load();
-  userStore.fetchProfile().catch(() => {});
 });
 </script>
 
@@ -341,15 +327,12 @@ onMounted(() => {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--mk-radius-modal);
-  box-shadow: var(--shadow-sm);
 }
 
-/* 概览条（原型 wf-ovline 835-839 / 2072-2076）：三行——大数字 → 进度条 → 蓝色 XP 行 */
+/* 概览条（原型 wf-ovline 835-839 / 2072-2076）：两行——大数字 → 进度条 */
 .ov-line { padding: 14px 18px; display: grid; gap: 10px; }
 .ov-line__top { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 .ov-line__top strong { font-size: calc(20px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.ov-line__xp { font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep); }
-.ov-line__xp span { font-weight: 500; color: var(--faint); }
 .ov-line__bar { height: 8px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--line, #eef0f4) 60%, transparent); overflow: hidden; }
 /* 原为纯紫 --accent（旧强调色语言）→ 原型 wf-bar 填充：蓝→青 */
 .ov-line__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width 0.4s ease; }

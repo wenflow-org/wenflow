@@ -155,7 +155,9 @@ onUnmounted(() => {
   [data-theme='dark'] & {
     --link-row-bg: color-mix(in srgb, var(--blue) 8%, transparent);
   }
-  /* 与学习端同一套壳：页首透明、滚动后实底；只有中间导航组进白胶囊，
+  /* 与学习端同一套壳：页首透明、滚动后实底；中间导航组是紧凑分段器
+     （2026-12-16 设计契约首批：外轨 12px / 项 8px / 高约 36px；这是全站顶栏品牌导航，
+     非页内二级导航，保留三区居中布局与既有 shadow，不改左对齐），
      logo/操作仍贴正文左右轴线（shell 与首页/愿景正文同宽）。 */
   position: sticky;
   top: 0;
@@ -205,16 +207,21 @@ onUnmounted(() => {
   justify-self: center;
   display: flex;
   gap: 2px;
-  padding: 4px;
+  /* 高约 36px = 30px 项 + 2px 上下内衬 + 1px 上下边框；外轨 12px、分段项 8px */
+  padding: 2px;
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-lg);
   box-shadow: var(--wf-shadow-raised);
 }
 .mknav__link {
-  padding: 9px 14px;
-  /* 外层是白胶囊，内层选中态也用 pill，避免「胶囊里再套圆角方块」的层级噪音 */
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约首批：页内导航项 8px（外轨 12px），不再用 pill */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 14px;
+  border-radius: var(--wf-radius-md);
   font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
@@ -264,7 +271,8 @@ onUnmounted(() => {
   justify-content: center;
   min-height: 44px;
   padding: 0 18px;
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约首批：顶栏 CTA 走控件档 8px（原 pill），高度/内边距/字号不变 */
+  border-radius: var(--wf-radius-md);
   font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 800;
   text-decoration: none;

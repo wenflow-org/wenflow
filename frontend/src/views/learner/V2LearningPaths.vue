@@ -779,12 +779,13 @@ onBeforeUnmount(() => {
    删除后由全局统一定档，本页只留自己的变体（如 .proposal__foot 的定宽比例）。 */
 
 /* 状态筛选 chip 行（Vue 侧新增功能）：视觉压到原型 chip 语言——
-   1px line 描边 + surface 底 + muted 字；选中态 border 透明 + blue 12% 底 + blue-deep 字 */
+   1px line 描边 + surface 底 + muted 字；选中态 border 透明 + blue 12% 底 + blue-deep 字。
+   2026-12-16 设计契约：36px 高可点筛选钮超过 ≤28px 轻量 tag 例外 → 走 8px 控件档（不再 pill）。 */
 .filters { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 .filter {
   min-height: 36px; padding: 7px 14px;
   border: 1px solid var(--line); background: var(--surface);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-md);
   font: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
   cursor: pointer; transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
 }
@@ -1177,7 +1178,8 @@ onBeforeUnmount(() => {
   min-height: 44px;
   display: flex; align-items: center; gap: 10px;
   padding: 7px 14px;
-  border: 1px solid var(--line); border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约：底部筛选面板的选项是整行 44px 操作项 → 8px（顶部 .filter 筛选钮同档收紧）。 */
+  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
   background: var(--surface);
   font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 600; font-family: inherit;
   color: var(--muted);

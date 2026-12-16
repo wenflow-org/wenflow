@@ -7,6 +7,12 @@ import { dayKeyOf, addDaysToDayKey } from '../time/day-boundary';
 import type { Prisma } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import AchievementSystem, { ACHIEVEMENTS, type AchievementDefinition } from './achievement-system';
+import {
+  achievementRecordId,
+  achievementTitleAliases,
+  canonicalAchievementTitle,
+  findAchievementRecordForDefinition,
+} from './achievement-compat';
 import { computeEffectiveDurationMinutes, hasLearnerTurn } from '../ai-teaching/teaching-session-views';
 import { loadTeachingMessagesForIds } from '../ai-teaching/teaching-session-message-store';
 
@@ -23,10 +29,6 @@ interface UserStats {
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 「已掌握」判定：与 profile-learner-model-agent/profile-aggregator 同口径（masteryScore 0-1）。 */
 const MASTERED_SCORE_THRESHOLD = 0.8;
-
-function achievementRecordId(userId: string, achievementId: string): string {
-  return `ach_${userId}_${achievementId}`;
-}
 
 export function calculateCurrentStreak(endTimes: Date[], now = new Date()): number {
   // 连击按**应用时区本地日**（与 task-completion 的 streakDays 同口径；此前 UTC 切日会错一天）
@@ -97,11 +99,17 @@ class AchievementService {
       const newAchievements: AchievementDefinition[] = [];
 
       for (const achievement of unlocked) {
+        const recordId = achievementRecordId(userId, achievement.id);
+        // 2026-12-16 去游戏化改名兼容：旧记录的 title 仍是旧名（如「知识小成」）。
+        // 先认稳定主键 ach_{userId}_{achievementId}，再按 type + [新名, 旧名] 兜底；
+        // 命中即视为已解锁，不重建记录、不重复 addXp（不做库迁移）。
         const exists = await prisma.achievements.findFirst({
           where: {
             userId,
-            type: achievement.type,
-            title: achievement.name
+            OR: [
+              { id: recordId },
+              { type: achievement.type, title: { in: achievementTitleAliases(achievement) } }
+            ]
           }
         });
 
@@ -112,7 +120,7 @@ class AchievementService {
           await withTransaction(async (tx) => {
             await tx.achievements.create({
               data: {
-                id: achievementRecordId(userId, achievement.id),
+                id: recordId,
                 userId,
                 type: achievement.type,
                 title: achievement.name,
@@ -170,7 +178,8 @@ class AchievementService {
       return achievements.map(a => ({
         id: a.id,
         type: a.type ?? 'milestone',
-        title: a.title,
+        // 2026-12-16 去游戏化改名兼容：历史旧 title 在读取路径归一为当前规范名。
+        title: canonicalAchievementTitle(a.type, a.title),
         description: a.description ?? '',
         iconUrl: a.iconUrl,
         xpReward: a.xpReward ?? 0,
@@ -212,21 +221,19 @@ class AchievementService {
         where: { userId }
       });
 
-      let unlockedSet = new Set(
-        userAchievements.map(a => `${a.type}-${a.title}`)
-      );
-
       // 获取用户统计
       const stats = await this.getUserStats(userId);
 
       const buildRows = () =>
         ACHIEVEMENTS.map(achievement => {
-          const key = `${achievement.type}-${achievement.name}`;
-          const unlocked = unlockedSet.has(key);
-
-          const userAchievement = userAchievements.find(
-            a => a.type === achievement.type && a.title === achievement.name
+          // 2026-12-16 去游戏化改名兼容：旧 title 记录仍算已解锁（优先稳定记录 id，
+          // 再按 type + 当前名/旧名别名）；earnedAt 沿用旧行，缺失时退回 unlockedAt。
+          const userAchievement = findAchievementRecordForDefinition(
+            userAchievements,
+            userId,
+            achievement
           );
+          const unlocked = Boolean(userAchievement);
 
           // 计算进度
           const progress = AchievementSystem.getAchievementProgress(
@@ -243,14 +250,16 @@ class AchievementService {
             type: achievement.type,
             unlocked,
             progress,
-            earnedAt: userAchievement?.earnedAt
+            earnedAt: userAchievement
+              ? (userAchievement.earnedAt ?? userAchievement.unlockedAt ?? null)
+              : undefined
           };
         });
 
       let rows = buildRows();
 
       // 自愈补授（2026-11-05 UX 审计 P1 state/iphone/9）：解锁复评此前只挂在
-      // task_completed 事件——概念掌握达标（mastered_concepts 类，如「知识小成」3/3）
+      // task_completed 事件——概念掌握达标（mastered_concepts 类，如「知识积累」3/3）
       // 不触发复评，成就页出现「未解锁 · 3 / 3」、学习台周节奏卡同步显示
       // 「即将解锁 · 进度 3/3」（unlocked 取持久化集合 vs progress 实时计算，两处口径脱节）。
       // 读取时发现「实时已达标但未持久化解锁」就跑一次既有检测链补授（幂等：
@@ -264,9 +273,6 @@ class AchievementService {
         userAchievements = await prisma.achievements.findMany({
           where: { userId }
         });
-        unlockedSet = new Set(
-          userAchievements.map(a => `${a.type}-${a.title}`)
-        );
         rows = buildRows();
       }
 
