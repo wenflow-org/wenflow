@@ -9,6 +9,7 @@ import { SkillDefinition, SkillExecutionResult } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
 import { JSON_OUTPUT_RETRY_STRATEGY } from '../json-output-retry';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
+import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
 
 // File-as-Truth：从编译产物加载 systemPrompt，避免代码内嵌第二份 prompt 导致双源漂移
 const LESSON_KNOWLEDGE_ENRICHER_PROMPT = loadPromptFile('skill:profile-lesson-enrich')?.systemPrompt || '';
@@ -389,8 +390,12 @@ export async function lessonKnowledgeEnricher(input: LessonKnowledgeEnricherInpu
     retryStrategy: JSON_OUTPUT_RETRY_STRATEGY,
     // 2026-12-13 前缀缓存键序归一：路径/任务稳定上下文前置，结构化状态居中，长文本对话/事件后置。
     buildUserPayload: (payload) => {
-      if (!payload || typeof payload !== 'object' || process.env.PAYLOAD_STABLE_PREFIX === '0') {
-        return payload;
+      // T7-01 / D-03：wrapup / lessonReport / sessionEvidence / classroomEventHistory / 可见对话 /
+      // 知识看板均可能携带学习者原话或模型对上轮原话的转述（复盘与画像字段）。只围栏模型可见副本：
+      // 命中注入信号才转义并包 UNTRUSTED 边界；正常文本 identity（键序/字节不变），不改 payload 与落库。
+      const fenced = fenceUntrustedValue(payload);
+      if (!fenced || typeof fenced !== 'object' || process.env.PAYLOAD_STABLE_PREFIX === '0') {
+        return fenced;
       }
       const {
         taskContext,
@@ -403,7 +408,7 @@ export async function lessonKnowledgeEnricher(input: LessonKnowledgeEnricherInpu
         classroomEventHistory,
         visibleDialogueContext,
         ...rest
-      } = payload as unknown as Record<string, unknown>;
+      } = fenced as unknown as Record<string, unknown>;
       return {
         ...(taskContext !== undefined ? { taskContext } : {}),
         ...(transferGoal !== undefined ? { transferGoal } : {}),

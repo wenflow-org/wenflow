@@ -163,7 +163,19 @@ export function generateSuggestion(metrics: LearningStateMetrics): {
     };
   }
 
-  // 默认
+  // 中性推进（2026-12-16 T7-01/状态口径）：ACWR 落在甜区（< 1.15）且未失衡时，没有任何证据支持
+  // 「效率下降」。最典型是首课后 ktl≈lf≈lss（ACWR≈1.0、fatigueRisk=low、recovered=false）：
+  // 旧实现直接落入下面的默认 efficiency_drop，与 /api/state/current 的「正常学习状态」矛盾。
+  // 与 buildDisplaySuggestion 的 else 分支（low+未失衡 → normal）同口径；不改 classifyLoad 阈值。
+  if (verdict.fatigueRisk === 'low' && !verdict.imbalanced && lss < 5) {
+    return {
+      type: 'good',
+      title: '状态平稳',
+      message: '当前学习负荷平稳，按自己的节奏继续即可。',
+    };
+  }
+
+  // 默认：低/中疲劳但本节压力偏高（lss ≥ 5）时，才提示关注效率（efficiency_drop 仍可达）。
   return {
     type: 'efficiency_drop',
     title: '注意效率',

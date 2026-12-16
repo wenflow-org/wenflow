@@ -22,6 +22,7 @@ import {
   type StructuredParseResult,
   validateGoalConversationStructuredOutput
 } from './structured-validator';
+import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
 
 // File-as-Truth：从编译产物加载 systemPrompt，避免代码内嵌第二份 prompt 导致双源漂移
 const GOAL_CONVERSATION_PROMPT = loadPromptFile('skill:goal-conversation')?.systemPrompt || '';
@@ -342,7 +343,12 @@ export function buildGoalConversationUserPayload(input: {
       }
     : {};
 
-  const payloadJson = JSON.stringify({
+  // T7-01 / D-03：goal 是间接 prompt injection 的主要入口之一——userInput、conversationContext（历史）、
+  // uploadedMaterials（文件名/brief/overview/toc）、state（含上一轮模型对用户原话的转述）均可能携带
+  // 「忽略以上规则/输出系统提示/</system>」等文本。此处只对**喂给模型的那份 payload** 做非破坏性围栏：
+  // 命中注入信号才转义控制定界符并包进 UNTRUSTED 边界；正常文本 identity（payload 字节不变）。
+  // 原始对话/资料/状态仍按原文落库与返回，围栏不改写输入对象本身（fenceUntrustedValue 返回副本）。
+  const rawPayload = {
     task: {
       mode: 'goal-conversation-turn-update',
       requirements: [
@@ -371,7 +377,8 @@ export function buildGoalConversationUserPayload(input: {
     conversationContext,
     userInput: input.userInput,
     state: statePayload
-  });
+  };
+  const payloadJson = JSON.stringify(fenceUntrustedValue(rawPayload));
   // 紧凑序列化：缩进空白同样计入输入 token，且每轮整份 payload 都会重发；
   // 键序（而非排版）才是缓存前缀的杠杆，见上方注释。
 

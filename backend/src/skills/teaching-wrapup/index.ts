@@ -1,6 +1,7 @@
 import { CallerInfo } from '../../gateway/api-gateway';
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
+import { fenceUntrustedText, fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
 import { buildDefaultRuntimeContract } from '../../services/prompt-lab/runtime-contract';
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import { PromptCallSpec } from '../../composers/types';
@@ -496,33 +497,44 @@ function buildFallbackSummary(input: SessionWrapupInput): SessionWrapupSummary {
 }
 
 export function buildWrapupUserPrompt(input: SessionWrapupInput, mode: 'primary' | 'evaluation-fallback'): string {
+  // T7-01 / D-03：复盘 prompt 直接内嵌最近对话、知识点、课堂事件、课堂契约报告与学习状态。
+  // 学生原话 / 模型对上轮原话的转述 / 资料与路径摘要都可能夹带「忽略以上规则」类注入文本。
+  // 只对喂给模型的那份副本做非破坏性围栏：命中注入信号才转义并包 UNTRUSTED 边界；正常文本
+  // identity（prompt 字节不变）；原 input、返回值与落库均不改写。对话先按原逻辑截 220 字再围栏，
+  // 避免截断围栏闭合标记。
+  const info = fenceUntrustedValue(input.sessionInfo);
+  const structure = fenceUntrustedValue(input.sessionStructure ?? null);
+  const knowledgePoints = fenceUntrustedValue(input.knowledgePoints);
+  const knowledgeContext = fenceUntrustedValue(input.knowledgeContext ?? null);
+  const sessionEvidence = fenceUntrustedValue(input.sessionEvidence ?? null);
+  const learningState = fenceUntrustedValue(input.learningState);
   const transcript = input.messages
     .slice(-18)
-    .map((message, index) => `${index + 1}. ${message.role === 'user' ? '学生' : message.role === 'assistant' ? '教师' : message.role}: ${message.content.slice(0, 220)}`)
+    .map((message, index) => `${index + 1}. ${message.role === 'user' ? '学生' : message.role === 'assistant' ? '教师' : message.role}: ${fenceUntrustedText(message.content.slice(0, 220))}`)
     .join('\n\n');
 
   if (mode === 'evaluation-fallback') {
-    return `【学科】${input.sessionInfo.subject}
-【主题】${input.sessionInfo.topic}
-【时长】${input.sessionInfo.durationMinutes} 分钟
-【学生消息数】${input.sessionInfo.userMessageCount}
-【助教消息数】${input.sessionInfo.assistantMessageCount}
-【任务类型】${input.sessionInfo.taskType || '未知'}
-【任务标题】${input.sessionInfo.taskTitle || input.sessionInfo.topic}
-【任务说明】${input.sessionInfo.taskDescription || '无'}
-【学习目标】${input.sessionInfo.learnerGoal || '无'}
-【路径标题】${input.sessionInfo.pathTitle || '无'}
-【路径摘要】${input.sessionInfo.pathSummary || '无'}
-【路径背景】${JSON.stringify(input.sessionStructure?.pathBackground || null)}
-【课堂最终状态】${JSON.stringify(input.sessionStructure?.finalClassroomContext || null)}
-【课堂事件历史】${JSON.stringify(input.sessionStructure?.classroomEventHistory || [])}
-【阶段轨迹】${JSON.stringify(input.sessionStructure?.stageHistory || [])}
-【课堂契约报告】${JSON.stringify(input.sessionStructure?.lessonReport || null)}
-【结束原因】${input.sessionStructure?.endReason || '无'}
-【知识点状态】${JSON.stringify(input.knowledgePoints)}
-【知识点变化】${JSON.stringify(input.knowledgeContext?.delta || null)}
+    return `【学科】${info.subject}
+【主题】${info.topic}
+【时长】${info.durationMinutes} 分钟
+【学生消息数】${info.userMessageCount}
+【助教消息数】${info.assistantMessageCount}
+【任务类型】${info.taskType || '未知'}
+【任务标题】${info.taskTitle || info.topic}
+【任务说明】${info.taskDescription || '无'}
+【学习目标】${info.learnerGoal || '无'}
+【路径标题】${info.pathTitle || '无'}
+【路径摘要】${info.pathSummary || '无'}
+【路径背景】${JSON.stringify(structure?.pathBackground || null)}
+【课堂最终状态】${JSON.stringify(structure?.finalClassroomContext || null)}
+【课堂事件历史】${JSON.stringify(structure?.classroomEventHistory || [])}
+【阶段轨迹】${JSON.stringify(structure?.stageHistory || [])}
+【课堂契约报告】${JSON.stringify(structure?.lessonReport || null)}
+【结束原因】${structure?.endReason || '无'}
+【知识点状态】${JSON.stringify(knowledgePoints)}
+【知识点变化】${JSON.stringify(knowledgeContext?.delta || null)}
 ${(() => {
-    const hints = input.knowledgeContext?.reviewHints;
+    const hints = knowledgeContext?.reviewHints;
     // 2026-12-05 根因修复：此前无数据时输出「【记忆保持率提示】null」——**标签本身**就在提示
     // 模型去写「保持率」。实测提示词里早已明令「未提供时一律不得出现保持率表述」，但模型仍反复
     // 写「学生长期记忆保持率良好（85%/lsb 4.6）」，被下游剥离 217 次（同一个模板句反复出现）。
@@ -531,7 +543,7 @@ ${(() => {
       ? `【记忆保持率提示】${JSON.stringify(hints)}`
       : '';
   })()}
-【课堂证据】${JSON.stringify(input.sessionEvidence || null)}
+【课堂证据】${JSON.stringify(sessionEvidence || null)}
 【最近对话片段】${transcript}
 
 只输出 evaluation 对象，严格 JSON，不要输出 summary，不要输出解释性前后文。示例：
@@ -546,27 +558,27 @@ tier 只能取 low | mid | high（档位定义见 system prompt 的评分参考�
 
   }
 
-  return `【学科】${input.sessionInfo.subject}
-【主题】${input.sessionInfo.topic}
-【时长】${input.sessionInfo.durationMinutes} 分钟
-【学生消息数】${input.sessionInfo.userMessageCount}
-【助教消息数】${input.sessionInfo.assistantMessageCount}
-【任务类型】${input.sessionInfo.taskType || '未知'}
-【任务标题】${input.sessionInfo.taskTitle || input.sessionInfo.topic}
-【任务说明】${input.sessionInfo.taskDescription || '无'}
-【学习目标】${input.sessionInfo.learnerGoal || '无'}
-【路径标题】${input.sessionInfo.pathTitle || '无'}
-【路径摘要】${input.sessionInfo.pathSummary || '无'}
-【路径背景】${JSON.stringify(input.sessionStructure?.pathBackground || null)}
-【课堂最终状态】${JSON.stringify(input.sessionStructure?.finalClassroomContext || null)}
-【课堂事件历史】${JSON.stringify(input.sessionStructure?.classroomEventHistory || [])}
-【阶段轨迹】${JSON.stringify(input.sessionStructure?.stageHistory || [])}
-【课堂契约报告】${JSON.stringify(input.sessionStructure?.lessonReport || null)}
-【结束原因】${input.sessionStructure?.endReason || '无'}
-【知识点状态】${JSON.stringify(input.knowledgePoints)}
-【知识点变化】${JSON.stringify(input.knowledgeContext?.delta || null)}
+  return `【学科】${info.subject}
+【主题】${info.topic}
+【时长】${info.durationMinutes} 分钟
+【学生消息数】${info.userMessageCount}
+【助教消息数】${info.assistantMessageCount}
+【任务类型】${info.taskType || '未知'}
+【任务标题】${info.taskTitle || info.topic}
+【任务说明】${info.taskDescription || '无'}
+【学习目标】${info.learnerGoal || '无'}
+【路径标题】${info.pathTitle || '无'}
+【路径摘要】${info.pathSummary || '无'}
+【路径背景】${JSON.stringify(structure?.pathBackground || null)}
+【课堂最终状态】${JSON.stringify(structure?.finalClassroomContext || null)}
+【课堂事件历史】${JSON.stringify(structure?.classroomEventHistory || [])}
+【阶段轨迹】${JSON.stringify(structure?.stageHistory || [])}
+【课堂契约报告】${JSON.stringify(structure?.lessonReport || null)}
+【结束原因】${structure?.endReason || '无'}
+【知识点状态】${JSON.stringify(knowledgePoints)}
+【知识点变化】${JSON.stringify(knowledgeContext?.delta || null)}
 ${(() => {
-    const hints = input.knowledgeContext?.reviewHints;
+    const hints = knowledgeContext?.reviewHints;
     // 2026-12-05 根因修复：此前无数据时输出「【记忆保持率提示】null」——**标签本身**就在提示
     // 模型去写「保持率」。实测提示词里早已明令「未提供时一律不得出现保持率表述」，但模型仍反复
     // 写「学生长期记忆保持率良好（85%/lsb 4.6）」，被下游剥离 217 次（同一个模板句反复出现）。
@@ -575,8 +587,8 @@ ${(() => {
       ? `【记忆保持率提示】${JSON.stringify(hints)}`
       : '';
   })()}
-【学习状态】${input.learningState ? JSON.stringify(input.learningState) : '无'}
-【课堂证据】${JSON.stringify(input.sessionEvidence || null)}
+【学习状态】${learningState ? JSON.stringify(learningState) : '无'}
+【课堂证据】${JSON.stringify(sessionEvidence || null)}
 【最近对话片段】${transcript}
 
 请同时输出 summary 与 evaluation。`;

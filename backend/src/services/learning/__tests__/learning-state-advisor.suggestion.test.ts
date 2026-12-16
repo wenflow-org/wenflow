@@ -41,4 +41,15 @@ describe('generateSuggestion · 与 classifyLoad 同源', () => {
   it('恢复良好 + 本节压力低 → 状态良好', () => {
     expect(generateSuggestion(metrics(3, 6, 3)).type).toBe('good');
   });
+
+  it('首课后 ktl≈lf≈lss（ACWR≈1.0、低疲劳、未失衡、压力低）→ 中性「状态平稳」，不再误报 efficiency_drop', () => {
+    const suggestion = generateSuggestion(metrics(3.125, 3.125, 3.125));
+    expect(suggestion.type).toBe('good');
+    expect(suggestion.title).toBe('状态平稳');
+    expect(suggestion.type).not.toBe('efficiency_drop');
+  });
+
+  it('本节压力偏高（lss ≥ 5）时仍保留 efficiency_drop 提示（默认分支可达）', () => {
+    expect(generateSuggestion(metrics(6, 6, 3)).type).toBe('efficiency_drop');
+  });
 });

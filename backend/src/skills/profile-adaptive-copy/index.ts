@@ -12,6 +12,7 @@ import { JSON_OUTPUT_RETRY_STRATEGY } from '../json-output-retry';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import type { GuidanceView } from './views';
 import { GUIDANCE_VIEWS, isGuidanceView } from './views';
+import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
 
 export { GUIDANCE_VIEWS, isGuidanceView } from './views';
 export type { GuidanceView } from './views';
@@ -118,24 +119,34 @@ function safeText(value: unknown): string {
 }
 
 function buildPrompt(input: AdaptiveGuidanceCopyInput): string {
+  // T7-01 / D-03：learnerSnapshot / learningState / path / sessionWrapup / advisory 均含学习者原话
+  // 或模型对上轮原话的转述（画像/复盘字段），可能夹带「忽略以上规则」类文本。只对模型可见副本做围栏：
+  // 命中注入信号才转义并包 UNTRUSTED 边界；正常文本 identity，不改入参对象、不改落库字段。
+  const fencedInput = {
+    learnerSnapshot: fenceUntrustedValue(input.learnerSnapshot),
+    learningState: fenceUntrustedValue(input.learningState),
+    path: fenceUntrustedValue(input.path),
+    sessionWrapup: fenceUntrustedValue(input.sessionWrapup),
+    advisory: fenceUntrustedValue(input.advisory),
+  };
   // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：view/path 逐次稳定，前置；
   // learner/learningState/wrapup/advisory 每次变化，后置
   const ordered = process.env.PAYLOAD_STABLE_PREFIX !== '0'
     ? {
         view: input.view,
-        path: input.path,
-        learner: input.learnerSnapshot,
-        learningState: input.learningState,
-        wrapup: input.sessionWrapup,
-        advisory: input.advisory,
+        path: fencedInput.path,
+        learner: fencedInput.learnerSnapshot,
+        learningState: fencedInput.learningState,
+        wrapup: fencedInput.sessionWrapup,
+        advisory: fencedInput.advisory,
       }
     : {
         view: input.view,
-        learner: input.learnerSnapshot,
-        learningState: input.learningState,
-        path: input.path,
-        wrapup: input.sessionWrapup,
-        advisory: input.advisory,
+        learner: fencedInput.learnerSnapshot,
+        learningState: fencedInput.learningState,
+        path: fencedInput.path,
+        wrapup: fencedInput.sessionWrapup,
+        advisory: fencedInput.advisory,
       };
   return process.env.PAYLOAD_COMPACT_JSON === '0'
     ? JSON.stringify(ordered, null, 2)

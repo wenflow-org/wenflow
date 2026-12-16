@@ -16,6 +16,7 @@ import { JSON_OUTPUT_RETRY_STRATEGY } from '../json-output-retry';
 import { parseAssessmentQuestion, type AssessmentQuestion } from '../../utils/assessment-question';
 import { currentTeachingSessionId } from '../../services/ai-teaching/teaching-session-context';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
+import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
 import type { PromptCallContext, PromptRetryStrategy, PromptValidationResult } from '../../composers/types';
 import type { SkillDefinition, SkillExecutionResult } from '../protocol';
 import { agentConfigService } from '../../services/agents/agent-config.service';
@@ -198,7 +199,10 @@ async function runAux<TDomain extends object, TOutput>(
       ...(opts.prepareSystemPrompt
         ? { prepareSystemPrompt: (systemPrompt: string) => Promise.resolve(opts.prepareSystemPrompt!(systemPrompt, domain)) }
         : {}),
-      buildUserPayload: () => opts.buildUserPayload(domain),
+      // T7-01 / D-03：aux skill（含 profile-state-review 画像复盘、profile-concept-consolidate 概念归并、
+      // 保留探针等）的 domain 可能携带学习者原话或模型转述。统一在喂给模型前对 domain 做非破坏性围栏：
+      // 命中注入信号才转义并包 UNTRUSTED 边界；正常文本 identity。normalize 仍用原始 domain，落库不变。
+      buildUserPayload: () => opts.buildUserPayload(fenceUntrustedValue(domain)),
       normalizeOutput: (parsed) => opts.normalize(parsed, domain, callerFallback),
       ...(opts.coerceParse
         ? { coerceParsedForContract: (parsed: unknown) => opts.coerceParse!(parsed) }
