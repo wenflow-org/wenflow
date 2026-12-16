@@ -2,6 +2,67 @@
 // 工作台 / 字段路由 / 拓扑 / API 配置 / 模型供应商 / 基础设施模型 / Prompt 运营与工作台。
 import { AI_REQUEST_TIMEOUT } from '@/utils/api';
 import { adminAxios } from './client';
+// 共享 DTO 单源在 @wenflow/contracts；本模块只保留请求封装，类型同名重导出保持调用方 import 不变。
+import type {
+  AdminSkillListQuery,
+  ApiConfigTestRequest,
+  ApiConfigUpdateRequest,
+  FieldRoutingPatchRequest,
+  InfraModelKind,
+  InfraModelsPullRequest,
+  InfraModelsTestRequest,
+  InfraModelsUpdateInput,
+  ModelProviderCreateRequest,
+  ModelProviderTestRequest,
+  ModelProviderUpdateRequest,
+  NetworkPolicyUpdateRequest,
+  PromptOpsRunEvalRequest,
+  PromptVersionListQuery,
+  PromptWorkbenchCompileRequest,
+  PromptWorkbenchPublishRequest,
+  PromptWorkbenchVariantCreateRequest,
+  SkillFieldAddRequest,
+  SkillFieldUpdateRequest,
+  SkillModelConfigBulkApplyRequest,
+  SkillModelConfigUpdateRequest,
+  SkillReconciliationReport,
+  SkillTrialRequest,
+} from '@wenflow/contracts';
+
+export type {
+  SkillCompletionGateDetail,
+  SkillCompletionItem,
+  SkillCompletion,
+  SkillWorkbenchMeta,
+  SkillReconciliationRow,
+  SkillReconciliationReport,
+  FieldRoutingPatchRequest,
+  ApiConfigUpdateRequest,
+  ApiConfigTestRequest,
+  NetworkPolicyUpdateRequest,
+  ModelProviderCreateRequest,
+  ModelProviderUpdateRequest,
+  ModelProviderTestRequest,
+  InfraModelKind,
+  InfraProviderView,
+  InfraModelEntryView,
+  InfraModelsView,
+  InfraModelsUpdateInput,
+  InfraModelsTestRequest,
+  InfraModelsPullRequest,
+  AdminSkillListQuery,
+  SkillModelConfigUpdateRequest,
+  SkillModelConfigBulkApplyRequest,
+  SkillTrialRequest,
+  PromptOpsAdhocCase,
+  PromptOpsRunEvalRequest,
+  PromptVersionListQuery,
+  PromptWorkbenchCompileRequest,
+  PromptWorkbenchPublishRequest,
+  PromptWorkbenchVariantCreateRequest,
+  SkillFieldAddRequest,
+  SkillFieldUpdateRequest,
+} from '@wenflow/contracts';
 
 // ============================================================
 // V3 字段路由（AGENT_IO_DESIGN_V3 §3）
@@ -13,51 +74,6 @@ import { adminAxios } from './client';
  * 完成度扩展：completion 字段；不在 manifest 但户口簿有登记的
  * skill 降级返回 draft 态（data.draft=true + completion + displayName/description），不再 404。
  */
-export interface SkillCompletionGateDetail {
-  ok: boolean;
-  detail: string;
-}
-
-export interface SkillCompletionItem {
-  id: string;
-  label: string;
-  ok: boolean | null;
-  hint?: string;
-}
-
-export interface SkillCompletion {
-  status: 'draft' | 'handler-ready' | 'core-ready' | 'fields-synced' | 'live';
-  gates: {
-    draft: SkillCompletionGateDetail;
-    handlerReady: SkillCompletionGateDetail;
-    coreReady: SkillCompletionGateDetail;
-    fieldsSynced: SkillCompletionGateDetail;
-    live: SkillCompletionGateDetail;
-  };
-  items: SkillCompletionItem[];
-  warnings: string[];
-}
-
-export interface SkillWorkbenchMeta {
-  skill?: {
-    id: string;
-    name: string;
-    description: string;
-    category: string;
-    aliases: string[];
-    ioContractVersion?: string;
-    noPromptFile: boolean;
-  };
-  parentAgent?: { id: string; name: string; monitoringGroup?: string } | null;
-  completion?: SkillCompletion;
-  /** 404 降级分支：不在 manifest 但户口簿有登记的 skill */
-  draft?: boolean;
-  displayName?: string;
-  description?: string | null;
-  activePromptId?: string | null;
-  [key: string]: unknown;
-}
-
 export const adminSkillWorkbenchApi = {
   getMeta: async (skillId: string) => {
     const canonicalSkillId = skillId.startsWith('skill:') ? skillId : `skill:${skillId}`;
@@ -121,14 +137,7 @@ export const adminFieldRoutingsApi = {
    * （render/handoff/internal/accumulate/visibilityPreset/notes），
    * 后端会同步回写编排文件（File-as-Truth 单源化保持）并写审计。
    */
-  patchRouting: async (agentId: string, fieldId: string, data: {
-    render?: 'visible' | 'hidden';
-    handoff?: string[];
-    internal?: boolean;
-    accumulate?: boolean;
-    visibilityPreset?: string | null;
-    notes?: string | null;
-  }) =>
+  patchRouting: async (agentId: string, fieldId: string, data: FieldRoutingPatchRequest) =>
     adminAxios.patch(
       `/admin/prompts/field-routings/routings/${encodeURIComponent(agentId)}/${encodeURIComponent(fieldId)}`,
       data
@@ -152,15 +161,7 @@ export const adminApiConfigApi = {
     return adminAxios.get('/admin/models/api-config');
   },
 
-  updateConfig: async (data: {
-    apiUrl: string;
-    apiKey: string;
-    availableModels: string | string[];
-    defaultModel: string;
-    defaultEvaluationModel: string;
-    defaultThinkingMode?: string;
-    defaultReasoningEffort?: string;
-  }) => {
+  updateConfig: async (data: ApiConfigUpdateRequest) => {
     return adminAxios.put('/admin/models/api-config', data);
   },
 
@@ -172,16 +173,11 @@ export const adminApiConfigApi = {
     return adminAxios.post('/admin/models/api-config/reset');
   },
 
-  testConnection: async (data: { apiUrl: string; apiKey: string }) => {
+  testConnection: async (data: ApiConfigTestRequest) => {
     return adminAxios.post('/admin/models/api-config/test', data);
   },
 
-  updateNetworkPolicy: async (data: {
-    adminAccessMode: 'loopback' | 'private' | 'any';
-    adminAllowedIps: string[];
-    allowPrivateNetwork: boolean;
-    privateNetworkHosts: string[];
-  }) => {
+  updateNetworkPolicy: async (data: NetworkPolicyUpdateRequest) => {
     return adminAxios.put('/admin/models/api-config/network-policy', data);
   },
 
@@ -214,27 +210,9 @@ export const adminModelProvidersApi = {
   /** 注册表原始条目（供应商 + 模型）+ 密钥摘要（尾部 4 位）+ 文件是否可写 */
   get: async () => adminAxios.get('/admin/models/providers'),
 
-  create: async (data: {
-    id: string;
-    name?: string;
-    description?: string;
-    enabled?: boolean;
-    baseUrl: string;
-    apiKeyEnv?: string;
-    apiKey?: string;
-    /** null = 未声明（按端点来源推导） */
-    supportsSystemRole?: boolean | null;
-  }) => adminAxios.post('/admin/models/providers', data),
+  create: async (data: ModelProviderCreateRequest) => adminAxios.post('/admin/models/providers', data),
 
-  update: async (providerId: string, data: {
-    name?: string;
-    description?: string;
-    enabled?: boolean;
-    baseUrl?: string;
-    apiKey?: string;
-    /** null = 清除声明，回到按端点来源推导 */
-    supportsSystemRole?: boolean | null;
-  }) => adminAxios.patch(`/admin/models/providers/${encodeURIComponent(providerId)}`, data),
+  update: async (providerId: string, data: ModelProviderUpdateRequest) => adminAxios.patch(`/admin/models/providers/${encodeURIComponent(providerId)}`, data),
 
   remove: async (providerId: string) => adminAxios.delete(`/admin/models/providers/${encodeURIComponent(providerId)}`),
 
@@ -252,64 +230,9 @@ export const adminModelProvidersApi = {
     adminAxios.delete(`/admin/models/providers/${encodeURIComponent(providerId)}/models/${encodeURIComponent(modelId)}`),
 
   /** 真实调用一次（用该供应商自己的地址与密钥），回显原文与耗时 */
-  test: async (providerId: string, data: { modelId?: string; prompt?: string }) =>
+  test: async (providerId: string, data: ModelProviderTestRequest) =>
     adminAxios.post(`/admin/models/providers/${encodeURIComponent(providerId)}/test`, data)
 };
-
-export type InfraModelKind = 'embedding' | 'rerank' | 'decision';
-export type InfraProviderView = 'bge' | 'startlux' | 'custom';
-
-export interface InfraModelEntryView {
-  kind: InfraModelKind;
-  provider: InfraProviderView;
-  connectionMode: 'inherit' | 'own';
-  endpoint: string;
-  /** 当前启用的模型（运行时只认这一个）；空串 = 尚未选择 */
-  model: string;
-  /** 已配置的模型池（含启用项）：一条连接可配多个，⋯ 里切换启用 / 删除 */
-  models: string[];
-  /** 模型显示名称（id → 名称，2026-11-05）：与对话模型的「显示名称」同一件事，没起名就只显示 id */
-  labels: Record<string, string>;
-  apiKeyEnv: string;
-  timeoutMs: number;
-  batchSize: number | null;
-  dimensions: number | null;
-  /** 仅 decision 的自建 SystemOne 端点使用 */
-  authStyle?: 'bearer' | 'raw' | 'header';
-  /** decision 恒为 false（可选能力） */
-  required: boolean;
-  configured: boolean;
-  configSource: 'db' | 'env';
-  keySource: 'db' | 'env' | 'inherit' | 'platform' | 'none';
-  keyHint: string | null;
-}
-
-export interface InfraModelsView {
-  required: boolean;
-  /** 平台通道地址（沿用连接时展示「复用主通道」） */
-  platformBaseUrl: string;
-  embedding: InfraModelEntryView;
-  rerank: InfraModelEntryView;
-  /** 可选：未配置不影响平台主链 */
-  decision: InfraModelEntryView;
-  warnings: string[];
-}
-
-export interface InfraModelsUpdateInput {
-  embedding?: Partial<Omit<InfraModelEntryView, 'kind' | 'required' | 'configured' | 'configSource' | 'keySource' | 'keyHint'>> & {
-    apiKey?: string;
-    clearKey?: boolean;
-  };
-  rerank?: Partial<Omit<InfraModelEntryView, 'kind' | 'required' | 'configured' | 'configSource' | 'keySource' | 'keyHint'>> & {
-    apiKey?: string;
-    clearKey?: boolean;
-  };
-  decision?: Partial<Omit<InfraModelEntryView, 'kind' | 'required' | 'configured' | 'configSource' | 'keySource' | 'keyHint'>> & {
-    apiKey?: string;
-    clearKey?: boolean;
-  };
-  required?: boolean;
-}
 
 /**
  * 基础设施模型（embedding / rerank / decision）：平台模型能力，不随插件启停。
@@ -320,11 +243,11 @@ export const adminInfraModelsApi = {
   update: async (data: InfraModelsUpdateInput) => adminAxios.put('/admin/models/infra', data),
   /** 测试连通性：传 model 就测那一行（模型池里逐行测），不传测当前启用项 */
   test: async (kind: InfraModelKind, model?: string) =>
-    adminAxios.post('/admin/models/infra/test', model ? { kind, model } : { kind }),
+    adminAxios.post('/admin/models/infra/test', (model ? { kind, model } : { kind }) as InfraModelsTestRequest),
   /** 用这条能力的连接向上游拉模型清单（P1 2026-11-04）：向量 / 重排不必手打模型 ID。
    *  独立服务可带草稿连接：填地址与密钥后直接拉，不必先保存一次。
    *  决策端点是 SystemOne 协议，不走这里。 */
-  pull: async (data: { kind: 'embedding' | 'rerank'; endpoint?: string; apiKey?: string }) =>
+  pull: async (data: InfraModelsPullRequest) =>
     adminAxios.post('/admin/models/infra/pull', data)
 };
 
@@ -335,7 +258,7 @@ export const adminAgentPromptsApi = {
   /**
    * 获取 Prompt 版本列表
    */
-  getPromptVersions: async (params?: { agentId?: string; status?: string }) => {
+  getPromptVersions: async (params?: PromptVersionListQuery) => {
     return adminAxios.get('/admin/prompts/agent-prompts', { params });
   },
 
@@ -351,7 +274,7 @@ export const adminAgentPromptsApi = {
  * Skill 模型配置 API
  */
 export const adminSkillsApi = {
-  getSkills: async (params?: { range?: 'all' | '24h' | '7d' | '30d' }) => {
+  getSkills: async (params?: AdminSkillListQuery) => {
     return adminAxios.get('/admin/prompts/skills', { params });
   },
 
@@ -359,16 +282,7 @@ export const adminSkillsApi = {
     return adminAxios.get(`/admin/models/skill-configs/${skillId}`);
   },
 
-  updateSkillModelConfig: async (skillId: string, data: {
-    tier?: string;
-    model?: string | null;
-    thinkingMode?: string;
-    reasoningEffort?: string;
-    paramOverrides?: Record<string, number> | null;
-    requestTimeoutMs?: number | null;
-    maxLogicalRetries?: number | null;
-    enabled?: boolean;
-  }) => {
+  updateSkillModelConfig: async (skillId: string, data: SkillModelConfigUpdateRequest) => {
     return adminAxios.put(`/admin/models/skill-configs/${skillId}`, data);
   },
 
@@ -378,16 +292,7 @@ export const adminSkillsApi = {
   },
 
   /** 批量套用同一份通道/模型/参数配置到多个 skill（2026-11-04 起不再有备用链字段） */
-  bulkApplySkillModelConfig: async (data: {
-    skillIds: string[];
-    endpoint?: string;
-    apiKey?: string;
-    model?: string;
-    tier?: string;
-    paramOverrides?: Record<string, number> | null;
-    /** 只清空模型覆盖（改为跟随平台默认），其余字段保持不变；与套用字段互斥 */
-    clearModel?: boolean;
-  }) => {
+  bulkApplySkillModelConfig: async (data: SkillModelConfigBulkApplyRequest) => {
     return adminAxios.post('/admin/models/skill-configs/bulk-apply', data);
   },
 
@@ -402,7 +307,7 @@ export const adminSkillsApi = {
   /** 试跑（带临时参数覆盖）：overrides 只作用于本次执行，不写线上配置（2026-12-03） */
   trialSkill: async (
     skillId: string,
-    body: { input: unknown; overrides?: { model?: string; temperature?: number; maxTokens?: number } }
+    body: SkillTrialRequest
   ) => {
     return adminAxios.post(`/admin/prompts/skills/${encodeURIComponent(skillId)}/trial`, body);
   },
@@ -430,42 +335,6 @@ export const adminSkillsApi = {
   },
 };
 
-export interface SkillReconciliationRow {
-  skillId: string;
-  kind: 'mainline' | 'aux' | 'handler-only';
-  displayName: string | null;
-  stage: string | null;
-  parentAgent: string | null;
-  book: boolean;
-  manifest: boolean;
-  registered: boolean;
-  active: boolean;
-  noPromptFile: boolean;
-  registrationExempt: boolean;
-  /** 注册点（豁免徽章的悬停说明用）：agents / platform-direct / none / skillHandlers… */
-  registrationPoint?: string | null;
-  diff: 'unregistered' | 'active-missing' | null;
-  completion: SkillCompletion;
-}
-
-export interface SkillReconciliationReport {
-  generatedAt: string;
-  summary: {
-    total: number;
-    registered: number;
-    active: number;
-    byStatus: Record<string, number>;
-    unregistered: number;
-    activeMissing: number;
-    orphanRegistrations: number;
-    /** 退役技能注册行（「不动历史数据」保留、不计异常，与健康中心 zombieRegistration 同口径） */
-    orphanRetiredExempt?: number;
-  };
-  items: SkillReconciliationRow[];
-  orphanRegistrations: Array<{ name: string }>;
-  orphanRetiredExempt?: Array<{ name: string }>;
-}
-
 // ============================================================
 // V3.6 · Prompt 运营开发与评估中心
 // ============================================================
@@ -492,23 +361,7 @@ export const adminPromptOpsApi = {
   },
 
   // ===== 评估运行（run-eval） =====
-  runEval: async (payload: {
-    agentId: string;
-    promptVersionId?: string | null;
-    promptVersion?: number | null;
-    customPrompt?: string;
-    model?: string;
-    repeatCount?: number;
-    caseIds?: string[];
-    adhocCases?: Array<{
-      id?: string;
-      name?: string;
-      messages: Array<{ role: string; content: string }>;
-      previousState?: unknown;
-      inputPayload?: unknown;
-      expectations?: unknown;
-    }>;
-  }) => {
+  runEval: async (payload: PromptOpsRunEvalRequest) => {
     // 评估需真实调用 LLM，单次常 >30s；若不覆盖 adminAxios 默认 30s 超时会在后端已成功时误报失败（QA ISSUE-004）
     return adminAxios.post('/admin/prompts/ops/run-eval', payload, { timeout: AI_REQUEST_TIMEOUT });
   },
@@ -538,17 +391,11 @@ export const adminPromptWorkbenchApi = {
     return adminAxios.put(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}`, { mode: 'form', core });
   },
 
-  compileCore: async (payload: { skillId: string; semanticJudge?: boolean; confirmUncertain?: boolean }) => {
+  compileCore: async (payload: PromptWorkbenchCompileRequest) => {
     return adminAxios.post('/admin/prompts/lab/compile-core', payload);
   },
 
-  publishCore: async (payload: {
-    skillId: string;
-    confirmUncertain?: boolean;
-    developerApproval?: { reference: string };
-    /** A/B：把本次 core.yaml 新内容直接发布为实验臂（不替换基线、不写 skill.md） */
-    asVariant?: { variant: string; weight: number };
-  }) => {
+  publishCore: async (payload: PromptWorkbenchPublishRequest) => {
     return adminAxios.post('/admin/prompts/lab/publish-core', payload);
   },
 
@@ -564,7 +411,7 @@ export const adminPromptWorkbenchApi = {
   getPromptVariants: async (skillId: string) => {
     return adminAxios.get(`/admin/prompts/lab/variants/${encodeURIComponent(skillId)}`);
   },
-  createPromptVariant: async (skillId: string, payload: { variant: string; weight: number; sourceVersion?: number }) => {
+  createPromptVariant: async (skillId: string, payload: PromptWorkbenchVariantCreateRequest) => {
     return adminAxios.post(`/admin/prompts/lab/variants/${encodeURIComponent(skillId)}`, payload);
   },
   updatePromptVariantWeight: async (id: string, weight: number) => {
@@ -586,21 +433,7 @@ export const adminPromptWorkbenchApi = {
    * core.yaml fields + 编排 fields/routings 双写 + 落库 + fields-sync 复检 + 审计。
    * 409 = 重名（去既有编辑面）；422 = 校验/复检违规（后端中文 message 直接展示）。
    */
-  addSkillField: async (skillId: string, payload: {
-    name: string;
-    type: string;
-    role?: string;
-    render?: string;
-    handoff?: string[];
-    internal?: boolean;
-    accumulate?: boolean;
-    turn?: boolean;
-    visibilityPreset?: string;
-    locked?: 'system' | 'structure';
-    desc: string;
-    persistKey?: string;
-    pathInRawOutput?: string;
-  }) => {
+  addSkillField: async (skillId: string, payload: SkillFieldAddRequest) => {
     return adminAxios.post(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}/field`, payload);
   },
 
@@ -609,20 +442,7 @@ export const adminPromptWorkbenchApi = {
    * 双文件联动修改 + sync 全量对账落库（managedByCode=false 行跳过报告）+ 审计 + 复检。
    * 幂等：无变化 → changed=false。404 = 字段不存在；409 = systemLocked / 消费中。
    */
-  updateSkillField: async (skillId: string, name: string, payload: {
-    type?: string;
-    role?: string;
-    render?: string;
-    handoff?: string[];
-    internal?: boolean;
-    accumulate?: boolean;
-    turn?: boolean;
-    visibilityPreset?: string;
-    locked?: 'system' | 'structure' | '';
-    desc?: string;
-    persistKey?: string;
-    pathInRawOutput?: string;
-  }) => {
+  updateSkillField: async (skillId: string, name: string, payload: SkillFieldUpdateRequest) => {
     return adminAxios.patch(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}/field/${encodeURIComponent(name)}`, payload);
   },
 

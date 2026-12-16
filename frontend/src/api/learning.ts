@@ -2,55 +2,23 @@
 import api, { AI_REQUEST_TIMEOUT } from '../utils/api';
 // 共享 DTO 单源在 @wenflow/contracts；本模块只保留运行时归一化与请求封装。
 import type {
-  GenerationLifecycle,
-  GenerationPhase,
-  GenerationRunStatus,
-  LearningProgressDTO,
-  DesignProgressDTO,
-  GenerationLifecycleDTO,
-  LearningPath,
-  LearningGoal,
-  LearningPathOverviewItem,
-  Week,
-  Task,
-  LearningStats,
-  AdaptiveGuidancePayload,
-  PathReplanRequest,
-  PathReplanResponse,
-  ReplanSnapshotSummary,
-  ReplanRollbackResult,
-  StructuralEditRequest,
-  StructuralEditResult,
+  AbandonOpenSessionsOptions, AbandonOpenSessionsResponse, AdaptiveGuidancePayload, CompleteTaskRequest,
+  CreateLearningGoalRequest, DesignProgressDTO, GenerateLearningPathRequest, GenerateLearningPathResponse,
+  GenerationLifecycle, GenerationLifecycleDTO, GenerationPhase, GenerationRunStatus, LearningActionResponse,
+  LearningGoal, LearningPath, LearningPathOverviewItem, LearningProgressDTO, LearningStats, PathReplanRequest,
+  PathReplanResponse, RegenerateLearningPathOptions, RegenerateLearningPathResponse, ReplanRollbackResult,
+  ReplanSnapshotSummary, StructuralEditRequest, StructuralEditResult, Task,
 } from '@wenflow/contracts';
 
 export type {
-  StructuralEditRequest,
-  StructuralEditResult,
-  GenerationLifecycle,
-  GenerationPhase,
-  GenerationRunStatus,
-  GenerationRetryType,
-  LearningProgressDTO,
-  DesignProgressDTO,
-  GenerationLifecycleDTO,
-  LearningGoal,
-  LearningPathMaterial,
-  LearningPathOverviewItem,
-  LearningPath,
-  Week,
-  Stage,
-  Task,
-  LearningStats,
-  AdaptiveGuidanceCopy,
-  LearnerStateSummary,
-  LearnerStateReviewDiagnosis,
-  LearnerStateReview,
-  AdaptiveGuidancePayload,
-  ReplanSignalDTO,
-  PathReplanRequest,
-  PathReplanResponse,
-  ReplanSnapshotSummary,
-  ReplanRollbackResult,
+  AbandonOpenSessionsOptions, AbandonOpenSessionsResponse, AdaptiveGuidanceCopy, AdaptiveGuidancePayload,
+  CompleteTaskRequest, CreateLearningGoalRequest, DesignProgressDTO, GenerateLearningPathRequest,
+  GenerateLearningPathResponse, GenerationLifecycle, GenerationLifecycleDTO, GenerationPhase, GenerationRetryType,
+  GenerationRunStatus, LearnerStateReview, LearnerStateReviewDiagnosis, LearnerStateSummary, LearningActionResponse,
+  LearningGoal, LearningPath, LearningPathGenerationProfile, LearningPathMaterial, LearningPathOverviewItem,
+  LearningProgressDTO, LearningStats, PathReplanRequest, PathReplanResponse, RegenerateLearningPathOptions,
+  RegenerateLearningPathResponse, ReplanRollbackResult, ReplanSignalDTO, ReplanSnapshotSummary, Stage,
+  StructuralEditRequest, StructuralEditResult, Task, Week,
 } from '@wenflow/contracts';
 
 const lifecycleValues = new Set<GenerationLifecycle>([
@@ -365,7 +333,7 @@ export const mergeGenerationLifecycle = (
 
 export const learningAPI = {
   // 创建学习目标
-  async createGoal(data: { description: string; subject?: string }): Promise<LearningGoal> {
+  async createGoal(data: CreateLearningGoalRequest): Promise<LearningGoal> {
     const response = await api.post('/learning/goals', data);
     return response.data;
   },
@@ -377,15 +345,7 @@ export const learningAPI = {
   },
 
   // 生成学习路径
-  async generatePath(data: {
-    description: string;
-    subject?: string;
-    userProfile?: {
-      skillLevel?: string;
-      learningStyle?: string;
-      timePerDay?: string;
-    };
-  }): Promise<{ learningPath: LearningPath; weeks: Week[]; totalTasks: number }> {
+  async generatePath(data: GenerateLearningPathRequest): Promise<GenerateLearningPathResponse> {
     const response = await api.post('/learning/paths/generate', data, { timeout: AI_REQUEST_TIMEOUT });
     return response.data;
   },
@@ -462,8 +422,8 @@ export const learningAPI = {
   async regeneratePath(
     pathId: string,
     adjustments?: string,
-    options?: { mode?: 'rebuild-all'; fromStageNumber?: number; clearedSessionIds?: string[] }
-  ): Promise<{ message?: string; data?: unknown }> {
+    options?: RegenerateLearningPathOptions
+  ): Promise<RegenerateLearningPathResponse> {
     const response = await api.post(
       `/learning/paths/${pathId}/regenerate`,
       adjustments || options
@@ -479,7 +439,7 @@ export const learningAPI = {
     return response.data;
   },
 
-  async retryPathEnrichment(pathId: string): Promise<{ message?: string }> {
+  async retryPathEnrichment(pathId: string): Promise<LearningActionResponse> {
     const response = await api.post(`/learning/paths/${pathId}/retry-stage-design`, undefined, { timeout: AI_REQUEST_TIMEOUT });
     return response.data;
   },
@@ -487,8 +447,8 @@ export const learningAPI = {
   /** 一键清场：把路径调整范围内未结束课堂按放弃收尾；返回 cleared/failed/remaining */
   async abandonOpenSessions(
     pathId: string,
-    options?: { fromStageNumber?: number; stageNumber?: number; sessionIds?: string[] }
-  ): Promise<{ success: boolean; data?: unknown; message?: string; error?: unknown }> {
+    options?: AbandonOpenSessionsOptions
+  ): Promise<AbandonOpenSessionsResponse> {
     const response = await api.post(
       `/learning/paths/${pathId}/abandon-open-sessions`,
       options || {},
@@ -497,17 +457,13 @@ export const learningAPI = {
     return response.data;
   },
 
-  async retryPathGeneration(pathId: string): Promise<{ message?: string }> {
+  async retryPathGeneration(pathId: string): Promise<LearningActionResponse> {
     const response = await api.patch(`/learning/paths/${pathId}/retry`, undefined, { timeout: AI_REQUEST_TIMEOUT });
     return response.data;
   },
 
   // 完成任务
-  async completeTask(taskId: string, data: {
-    actualMinutes?: number;
-    subjectiveDifficulty?: number;
-    notes?: string;
-  }): Promise<Task> {
+  async completeTask(taskId: string, data: CompleteTaskRequest): Promise<Task> {
     const response = await api.post(`/learning/tasks/${taskId}/complete`, data);
     return response.data;
   },

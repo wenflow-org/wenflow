@@ -7,6 +7,80 @@ import {
   getOrCreateBlackboxCommandKey,
   isRetryableBlackboxCommandError,
 } from './session';
+// 共享 DTO 单源在 @wenflow/contracts；本模块只保留请求封装，类型同名重导出保持调用方 import 不变。
+import type {
+  GeneratePersonaRequest,
+  VirtualLearnerListQuery,
+  CreateProjectionTokenRequest,
+  DraftVirtualLearnerStoriesRequest,
+  StartVirtualLearnerStoryGenerationRequest,
+  UpdateVirtualLearnerStoryRequest,
+  UpdateVirtualLabSettingsRequest,
+  CreateVirtualLearnerRequest,
+  StartVirtualSessionRequest,
+  VirtualSessionAutoRequest,
+  VirtualSessionDayTimelineQuery,
+  StartVirtualLearningRequest,
+  VirtualSessionAutoLearningRequest,
+  AutopilotStartRequest,
+  UpdateSessionSimulationConfigRequest,
+  ResetVirtualSessionClockRequest,
+  AdvanceVirtualSessionDayRequest,
+  TerminateVirtualSessionsRequest,
+  ReclaimStaleVirtualSessionsRequest,
+  VirtualLearnerCleanupCandidatesQuery,
+  VirtualLearnerCardsValidateRequest,
+  VirtualLearnerCardsImportRequest,
+  VirtualLearnerCardsLibraryLoadOptions,
+  VirtualLearnerCardsCleanupScope,
+  VirtualLearnerCardsCloneRequest,
+} from '@wenflow/contracts';
+
+export type {
+  SimulationFrictionBudget,
+  StartVirtualSessionAutopilot,
+  ProjectionTokenScope,
+  VirtualLearnerCardFormat,
+  VirtualLearnerCardsCleanupScope,
+  AutopilotTarget,
+  SimulationExperimentArm,
+  SimulationAdvisoryResponse,
+  GeneratePersonaRequest,
+  VirtualLearnerListQuery,
+  CreateProjectionTokenRequest,
+  DraftVirtualLearnerStoriesRequest,
+  StartVirtualLearnerStoryGenerationRequest,
+  VirtualLearnerProblemKnowledge,
+  VirtualLearnerStoryBudget,
+  UpdateVirtualLearnerStoryRequest,
+  VirtualLabDateSimulationSettings,
+  UpdateVirtualLabSettingsRequest,
+  VirtualLearnerProfileInput,
+  VirtualLearnerPersonalityTraits,
+  CreateVirtualLearnerRequest,
+  StartVirtualSessionRequest,
+  VirtualSessionAutoRequest,
+  VirtualSessionDayTimelineQuery,
+  StartVirtualLearningRequest,
+  VirtualSessionAutoLearningRequest,
+  AutopilotStartRequest,
+  SimulationClockConfig,
+  UpdateSessionSimulationConfigRequest,
+  ResetVirtualSessionClockRequest,
+  AdvanceVirtualSessionDayRequest,
+  TerminateVirtualSessionsRequest,
+  ReclaimStaleVirtualSessionsRequest,
+  BatchDeleteVirtualLearnersRequest,
+  VirtualLearnerCleanupCandidatesQuery,
+  VirtualLearnerCardsValidateRequest,
+  VirtualLearnerCardsImportRequest,
+  VirtualLearnerCardsLibraryLoadOptions,
+  VirtualLearnerCardsCleanupRequest,
+  VirtualLearnerCardsBatchDeleteRequest,
+  VirtualLearnerCardsCloneItem,
+  VirtualLearnerCardsCloneRequest,
+  SessionAuditsListQuery,
+} from '@wenflow/contracts';
 
 /** 黑盒写命令统一发送：同一逻辑命令复用同一 Idempotency-Key，直到命令终态 */
 async function sendBlackboxCommand(
@@ -38,18 +112,12 @@ function blackboxActionCommandKey(action: Record<string, unknown>): string {
 }
 
 export const adminVirtualLearnersApi = {
-  generatePersona: async (data?: {
-    preferredLevels?: string[];
-    candidatePersonas?: string[];
-    existingPersonaSeed?: Record<string, unknown>;
-    /** 样本类型：'student' 生成传统学生样本（课纲/考试节点/学期节奏/家长同伴环境） */
-    sampleType?: string;
-  }) => {
+  generatePersona: async (data?: GeneratePersonaRequest) => {
     // LLM 上游调用（persona-designer skill）：上游慢/限流时 30s 默认超时不够，放宽到 AI 请求超时
     return adminAxios.post('/admin/virtual-learners/generate-persona', data || {}, { timeout: AI_REQUEST_TIMEOUT });
   },
 
-  getVirtualLearners: async (params?: { page?: number; limit?: number }) => {
+  getVirtualLearners: async (params?: VirtualLearnerListQuery) => {
     return adminAxios.get('/admin/virtual-learners', { params });
   },
 
@@ -65,25 +133,17 @@ export const adminVirtualLearnersApi = {
     return adminAxios.get(`/admin/virtual-learners/${id}/memory`);
   },
 
-  createProjectionToken: async (id: string, data?: { storyId?: string; virtualSessionId?: string; scope?: 'dashboard' | 'full' }) => {
+  createProjectionToken: async (id: string, data?: CreateProjectionTokenRequest) => {
     return adminAxios.post(`/admin/virtual-learners/${id}/projection-token`, data || {});
   },
 
-  draftVirtualLearnerStories: async (id: string, data?: {
-    /** 样本类型：'student' 生成传统学生故事 */
-    sampleType?: string;
-    /** 生成方向（可选）：具体学科 / 考试节点 / 情境，后端转成 scenario-designer 约束 */
-    direction?: string;
-  }) => {
+  draftVirtualLearnerStories: async (id: string, data?: DraftVirtualLearnerStoriesRequest) => {
     // LLM 上游调用（scenario-designer skill）：放宽到 AI 请求超时
     return adminAxios.post(`/admin/virtual-learners/${id}/draft-stories`, data || {}, { timeout: AI_REQUEST_TIMEOUT });
   },
 
   /** 后台生成一条故事（2026-12-01）：立即 202，服务端跑 LLM；前端轮询卡片的 storyGenerationStatus */
-  startVirtualLearnerStoryGeneration: async (id: string, data?: {
-    sampleType?: string;
-    direction?: string;
-  }) => {
+  startVirtualLearnerStoryGeneration: async (id: string, data?: StartVirtualLearnerStoryGenerationRequest) => {
     return adminAxios.post(`/admin/virtual-learners/${id}/generate-story`, data || {}, { timeout: 15000 });
   },
 
@@ -91,25 +151,7 @@ export const adminVirtualLearnersApi = {
     return adminAxios.delete(`/admin/virtual-learners/${profileId}/stories/${storyIndex}`);
   },
 
-  updateStory: async (profileId: string, storyIndex: number, data: {
-    title?: string;
-    storyOutline?: string;
-    storyTriggerEvent?: string;
-    visibleOpening?: string;
-    pressurePoints?: string[];
-    problemKnowledge?: {
-      domainFamiliarity?: 'low' | 'medium' | 'high';
-      knownConcepts?: string[];
-      struggleConcepts?: string[];
-      hiddenGaps?: string[];
-      selfAssessment?: string;
-    };
-    /** 故事级预算覆盖（可选，缺省继承角色级） */
-    budget?: {
-      maxRetriesPerStep?: number;
-      maxRetriesTotal?: number;
-    };
-  }) => {
+  updateStory: async (profileId: string, storyIndex: number, data: UpdateVirtualLearnerStoryRequest) => {
     return adminAxios.put(`/admin/virtual-learners/${profileId}/stories/${storyIndex}`, data);
   },
 
@@ -121,49 +163,11 @@ export const adminVirtualLearnersApi = {
     return adminAxios.get('/admin/virtual-learners/settings');
   },
 
-  updateVirtualLabSettings: async (data: {
-    virtualLearnerRpmLimit?: number;
-    autopilotConcurrencyLimit?: number;
-    dateSimulation?: {
-      enabled?: boolean;
-      timezone?: string;
-      defaultPaceDaysPerAdvance?: number;
-      maxSimulatedDays?: number;
-      pauseOnIntervention?: boolean;
-      autoAdvanceEnabled?: boolean;
-    };
-  }) => {
+  updateVirtualLabSettings: async (data: UpdateVirtualLabSettingsRequest) => {
     return adminAxios.put('/admin/virtual-learners/settings', data);
   },
 
-  createVirtualLearner: async (data: {
-    name: string;
-    learningGoal?: string;
-    knowledgeLevel?: string;
-    profile?: {
-      age?: number;
-      occupation?: string;
-      education?: string;
-      background?: string;
-      corePersonality?: string;
-      emotionalBaseline?: string;
-      helpSeekingPattern?: string;
-      adversarialPattern?: string;
-      metacognitiveProfile?: string;
-      cognitiveLoadTolerance?: string;
-      memoryRepairPattern?: string;
-    };
-    simulationTemperature?: number;
-    personalityTraits?: {
-      verbosity?: string;
-      enthusiasm?: string;
-      confusionStyle?: string;
-      patience?: string;
-      questionStyle?: string;
-      emotionalRange?: string;
-    };
-    notes?: string;
-  }) => {
+  createVirtualLearner: async (data: CreateVirtualLearnerRequest) => {
     return adminAxios.post('/admin/virtual-learners', data);
   },
 
@@ -175,21 +179,11 @@ export const adminVirtualLearnersApi = {
     return adminAxios.delete(`/admin/virtual-learners/${id}`);
   },
 
-  startVirtualSession: async (profileId: string, data?: {
-    storyId?: string;
-    storyIndex?: number;
-    frictionBudget?: 'none' | 'low' | 'normal' | 'high' | 'stress_test';
-    autopilot?: 'off' | 'final';
-  }) => {
+  startVirtualSession: async (profileId: string, data?: StartVirtualSessionRequest) => {
     return adminAxios.post(`/admin/virtual-learners/${profileId}/start-session`, data || {});
   },
 
-  startBlackboxVirtualSession: async (profileId: string, data?: {
-    storyId?: string;
-    storyIndex?: number;
-    frictionBudget?: 'none' | 'low' | 'normal' | 'high' | 'stress_test';
-    autopilot?: 'off' | 'final';
-  }) => {
+  startBlackboxVirtualSession: async (profileId: string, data?: StartVirtualSessionRequest) => {
     return adminAxios.post(`/admin/virtual-learners/${profileId}/start-blackbox-session`, data || {});
   },
 
@@ -233,7 +227,7 @@ export const adminVirtualLearnersApi = {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/blackbox-rerun`, {});
   },
 
-  virtualSessionAuto: async (sessionId: string, data?: { maxRounds?: number }) => {
+  virtualSessionAuto: async (sessionId: string, data?: VirtualSessionAutoRequest) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/auto`, data);
   },
 
@@ -267,12 +261,12 @@ export const adminVirtualLearnersApi = {
   /** 会话按天时间线（日期模拟，只读聚合）：负担/状态/干预/难度调整/温故额度/记忆 */
   getVirtualSessionDayTimeline: async (
     sessionId: string,
-    params: { from?: number; to?: number; baseDate?: string } = {},
+    params: VirtualSessionDayTimelineQuery = {},
   ) => {
     return adminAxios.get(`/admin/virtual-learners/sessions/${sessionId}/day-timeline`, { params });
   },
 
-  startVirtualLearning: async (sessionId: string, data?: { taskId?: string }) => {
+  startVirtualLearning: async (sessionId: string, data?: StartVirtualLearningRequest) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/start-learning`, data);
   },
 
@@ -280,12 +274,12 @@ export const adminVirtualLearnersApi = {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/teaching-step`);
   },
 
-  virtualSessionAutoLearning: async (sessionId: string, data?: { maxMilestones?: number; maxTurns?: number }) => {
+  virtualSessionAutoLearning: async (sessionId: string, data?: VirtualSessionAutoLearningRequest) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/auto-learning`, data);
   },
 
   /** 全自动模式：target='stage' 阶段级（推进完当前阶段即停）/ 'final' 全局级（直达 Path 全部完成，默认） */
-  autopilotStart: async (sessionId: string, data?: { target?: 'stage' | 'final'; maxTurns?: number }) => {
+  autopilotStart: async (sessionId: string, data?: AutopilotStartRequest) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/autopilot/start`, data || {});
   },
   autopilotStop: async (sessionId: string) => {
@@ -304,28 +298,18 @@ export const adminVirtualLearnersApi = {
 
   updateSessionSimulationConfig: async (
     sessionId: string,
-    data: {
-      frictionBudget?: 'none' | 'low' | 'normal' | 'high' | 'stress_test';
-      model?: string | null;
-      simulationClock?: { baseDate?: string; enabled?: boolean; autoAdvance?: boolean };
-      /** #85 双臂标签；null 清除 */
-      experimentArm?: 'A' | 'B' | null;
-      /** 延伸学探针（#124）；null 清除 */
-      extensionProbe?: boolean | null;
-      /** 建议处置采样；null 清除 */
-      advisoryResponse?: 'keep' | 'later' | 'preview' | null;
-    }
+    data: UpdateSessionSimulationConfigRequest
   ) => {
     return adminAxios.put(`/admin/virtual-learners/sessions/${sessionId}/simulation-config`, data);
   },
 
   /** 重置会话日期模拟进度（dayIndex=0、清空 history；可选重设 baseDate） */
-  resetVirtualSessionClock: async (sessionId: string, data: { baseDate?: string } = {}) => {
+  resetVirtualSessionClock: async (sessionId: string, data: ResetVirtualSessionClockRequest = {}) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/simulation-clock/reset`, data);
   },
 
   /** 推进日期模拟：按课表向前推进 days 个"上课日"（跳过非上课日）；runTasks=true 时在该模拟日真实跑课 */
-  advanceVirtualSessionDay: async (sessionId: string, data: { days?: number; runTasks?: boolean } = {}) => {
+  advanceVirtualSessionDay: async (sessionId: string, data: AdvanceVirtualSessionDayRequest = {}) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/advance-day`, data);
   },
 
@@ -333,7 +317,7 @@ export const adminVirtualLearnersApi = {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/restart-path`);
   },
 
-  restartVirtualLearning: async (sessionId: string, data?: { taskId?: string }) => {
+  restartVirtualLearning: async (sessionId: string, data?: StartVirtualLearningRequest) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/restart-learning`, data);
   },
 
@@ -363,12 +347,12 @@ export const adminVirtualLearnersApi = {
    * A1 批量终止：非终态会话统一标记 abandoned（dryRun 默认 true 只报告）。
    * sessionIds 与 profileIds 至少其一（profileIds = 该虚拟人全部非终态会话）。
    */
-  terminateVirtualSessions: async (data: { sessionIds?: string[]; profileIds?: string[]; dryRun?: boolean }) => {
+  terminateVirtualSessions: async (data: TerminateVirtualSessionsRequest) => {
     return adminAxios.post('/admin/virtual-learners/sessions/terminate', data);
   },
 
   /** P0-2/A2 僵尸会话回收：dryRun 默认 true（干跑确认清单）；profileIds 提供时只回收选中虚拟人 */
-  reclaimStaleVirtualSessions: async (data: { dryRun?: boolean; profileIds?: string[] }) => {
+  reclaimStaleVirtualSessions: async (data: ReclaimStaleVirtualSessionsRequest) => {
     return adminAxios.post('/admin/virtual-learners/sessions/reclaim-stale', data);
   },
 
@@ -382,17 +366,17 @@ export const adminVirtualLearnersApi = {
    * 年龄 > keepDays 且当前没有在推进的会话的实例全集；`exempt.running` / `exempt.withinKeepWindow`
    * 由服务端按实例总数算出（此前前端只算当前载入页，超过一页的实例被静默漏删）。
    */
-  getVirtualLearnerCleanupCandidates: async (params: { keepDays: number }) => {
+  getVirtualLearnerCleanupCandidates: async (params: VirtualLearnerCleanupCandidatesQuery) => {
     return adminAxios.get('/admin/virtual-learners/cleanup/candidates', { params });
   },
 
   /** 学习者卡库：校验卡文档（不落库，返回逐卡 errors/warnings） */
-  cardsValidate: async (data: { content: string; format?: 'yaml' | 'json' }) => {
+  cardsValidate: async (data: VirtualLearnerCardsValidateRequest) => {
     return adminAxios.post('/admin/virtual-learners/cards/validate', data);
   },
 
   /** 学习者卡库：导入卡文档（一张卡 = 纯档案 + 故事池，不建账号；enrich 走 persona-designer 富化） */
-  cardsImport: async (data: { content: string; format?: 'yaml' | 'json'; enrich?: boolean; update?: boolean }) => {
+  cardsImport: async (data: VirtualLearnerCardsImportRequest) => {
     // enrich=true 时逐卡调用 persona-designer skill，上游慢：放宽到 AI 请求超时
     return adminAxios.post('/admin/virtual-learners/cards/import', data, { timeout: AI_REQUEST_TIMEOUT });
   },
@@ -412,9 +396,24 @@ export const adminVirtualLearnersApi = {
     return adminAxios.get('/admin/virtual-learners/cards/library');
   },
 
-  /** 加载内置卡库（幂等补缺：已有的卡跳过，不覆盖运营改过的卡） */
-  cardsLibraryLoad: async () => {
-    return adminAxios.post('/admin/virtual-learners/cards/library/load');
+  /** 加载内置卡库（默认幂等补缺；update=true 时覆盖刷新已存在卡） */
+  cardsLibraryLoad: async (opts?: VirtualLearnerCardsLibraryLoadOptions) => {
+    return adminAxios.post('/admin/virtual-learners/cards/library/load', opts ? { update: !!opts.update } : undefined);
+  },
+
+  /** 卡库清理干跑预览（all=清空全部无实例卡 / stale_bundled=旧版已退场合成卡 / synthetic / custom） */
+  cardsCleanupPreview: async (scope: VirtualLearnerCardsCleanupScope) => {
+    return adminAxios.get('/admin/virtual-learners/cards/cleanup/preview', { params: { scope } });
+  },
+
+  /** 执行卡库清理/清空 */
+  cardsCleanup: async (scope: VirtualLearnerCardsCleanupScope) => {
+    return adminAxios.post('/admin/virtual-learners/cards/cleanup', { scope });
+  },
+
+  /** 批量删除选中的身份卡 */
+  cardsBatchDelete: async (profileIds: string[]) => {
+    return adminAxios.post('/admin/virtual-learners/cards/batch-delete', { profileIds });
   },
 
   /** 卡详情（卡墙点卡抽屉）：人设/故事池/预算/资料/来源/账号全字段 */
@@ -448,7 +447,7 @@ export const adminVirtualLearnersApi = {
   },
 
   /** 卡 → 虚拟学习者（2026-10-16 卡=身份模板）：批量派生出新账号 + 新档案，故事池只带勾选的任务 */
-  cardsClone: async (items: Array<{ profileId: string; storyIds?: string[] }>, note?: string) => {
+  cardsClone: async (items: VirtualLearnerCardsCloneRequest['items'], note?: string) => {
     return adminAxios.post('/admin/virtual-learners/cards/clone', { items, note });
   },
 };

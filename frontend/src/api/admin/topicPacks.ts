@@ -1,6 +1,18 @@
 // Admin 管理 API — 平台方向（开放专题包）
 // 方向 CRUD / 三源资料池 / 入口口令 / 验课 / 导入导出。
 import { adminAxios } from './client';
+// 共享 DTO 单源在 @wenflow/contracts；本模块只保留请求封装，类型同名重导出保持调用方 import 不变。
+import type {
+  TopicPackListQuery,
+  TopicPackSyncMcpRequest,
+  TopicPackStartValidationRequest,
+} from '@wenflow/contracts';
+
+export type {
+  TopicPackListQuery,
+  TopicPackSyncMcpRequest,
+  TopicPackStartValidationRequest,
+} from '@wenflow/contracts';
 
 /**
  * 开放专题包管理（运营中心 → 平台方向）
@@ -9,7 +21,7 @@ import { adminAxios } from './client';
  * 所有同步端点返回 `{ added, updated, removed, failed[] }`，前端按此展示逐文件结果。
  */
 export const adminTopicPacksApi = {
-  list: async (params: { page?: number; limit?: number; status?: string; keyword?: string } = {}) => {
+  list: async (params: TopicPackListQuery = {}) => {
     return adminAxios.get('/admin/topic-packs', { params });
   },
   stats: async () => {
@@ -49,7 +61,7 @@ export const adminTopicPacksApi = {
       timeout: 120_000,
     });
   },
-  syncMcp: async (id: string, data: { toolId: string; params?: Record<string, unknown>; titlePrefix?: string }) => {
+  syncMcp: async (id: string, data: TopicPackSyncMcpRequest) => {
     return adminAxios.post(`/admin/topic-packs/${encodeURIComponent(id)}/materials/sync-mcp`, data, {
       timeout: 120_000,
     });
@@ -66,7 +78,7 @@ export const adminTopicPacksApi = {
     return adminAxios.get(`/admin/topic-packs/${encodeURIComponent(id)}/sessions`);
   },
   /** 启动验课（异步）：立即返回 runId，随后用 validationRun 轮询。 */
-  startValidation: async (id: string, data: { profileIds?: string[]; count?: number } = {}) => {
+  startValidation: async (id: string, data: TopicPackStartValidationRequest = {}) => {
     return adminAxios.post(`/admin/topic-packs/${encodeURIComponent(id)}/validate`, data);
   },
   validationRun: async (id: string, runId: string) => {

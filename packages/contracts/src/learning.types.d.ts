@@ -489,6 +489,75 @@ export interface ReplanSnapshotSummary {
   taskCount: number;
 }
 
+/* ---------- 请求 / 动作响应 ---------- */
+
+/** 创建学习目标请求（POST /learning/goals）。 */
+export interface CreateLearningGoalRequest {
+  description: string;
+  subject?: string;
+}
+
+/** 生成路径请求中的学习者画像（最小可选字段集）。 */
+export interface LearningPathGenerationProfile {
+  skillLevel?: string;
+  learningStyle?: string;
+  timePerDay?: string;
+}
+
+/** 生成学习路径请求（POST /learning/paths/generate）。 */
+export interface GenerateLearningPathRequest {
+  description: string;
+  subject?: string;
+  userProfile?: LearningPathGenerationProfile;
+}
+
+/** 生成学习路径响应。 */
+export interface GenerateLearningPathResponse {
+  learningPath: LearningPath;
+  weeks: Week[];
+  totalTasks: number;
+}
+
+/** 重新生成路径选项（POST /learning/paths/:pathId/regenerate）。 */
+export interface RegenerateLearningPathOptions {
+  mode?: 'rebuild-all';
+  fromStageNumber?: number;
+  clearedSessionIds?: string[];
+}
+
+/** 重新生成路径响应（业务数据形态由后端决定，保持 open）。 */
+export interface RegenerateLearningPathResponse {
+  message?: string;
+  data?: unknown;
+}
+
+/** 路径动作的轻量消息响应（重试阶段设计 / 重试生成）。 */
+export interface LearningActionResponse {
+  message?: string;
+}
+
+/** 一键清场请求参数（POST /learning/paths/:pathId/abandon-open-sessions）。 */
+export interface AbandonOpenSessionsOptions {
+  fromStageNumber?: number;
+  stageNumber?: number;
+  sessionIds?: string[];
+}
+
+/** 一键清场响应（cleared/failed/remaining 等明细在 open 的 data 内）。 */
+export interface AbandonOpenSessionsResponse {
+  success: boolean;
+  data?: unknown;
+  message?: string;
+  error?: unknown;
+}
+
+/** 完成任务请求（POST /learning/tasks/:taskId/complete）。 */
+export interface CompleteTaskRequest {
+  actualMinutes?: number;
+  subjectiveDifficulty?: number;
+  notes?: string;
+}
+
 /** 重排回退结果。 */
 export interface ReplanRollbackResult {
   enabled: boolean;

@@ -8,6 +8,24 @@ import type {
   AchievementRecord,
   LearningPathRow,
   LearningContentStats,
+  AdminUsersQuery,
+  AdminCreateUserRequest,
+  AdminUpdateUserRequest,
+  AdminDeletedUsersQuery,
+  AdminReliabilitySettingsUpdateRequest,
+  AdminLearnerModelsQuery,
+  AdminLearnerModelDetailQuery,
+  AdminLearnerModelRecomputeRequest,
+  AdminLearnerModelEvidenceQuery,
+  AdminLearnerModelPredictionsQuery,
+  AdminMemoryTracesQuery,
+  AdminMemoryReviewOverviewQuery,
+  AdminMemoryReviewDetailQuery,
+  AdminMemoryReviewApplyOptions,
+  AdminMemoryReviewRejectRequest,
+  AdminTeachingSessionsQuery,
+  AdminAgentLogsQuery,
+  AdminRuntimePromptCallLogsQuery,
 } from '@wenflow/contracts';
 
 export type {
@@ -16,6 +34,24 @@ export type {
   AchievementRecord,
   LearningPathRow,
   LearningContentStats,
+  AdminUsersQuery,
+  AdminCreateUserRequest,
+  AdminUpdateUserRequest,
+  AdminDeletedUsersQuery,
+  AdminReliabilitySettingsUpdateRequest,
+  AdminLearnerModelsQuery,
+  AdminLearnerModelDetailQuery,
+  AdminLearnerModelRecomputeRequest,
+  AdminLearnerModelEvidenceQuery,
+  AdminLearnerModelPredictionsQuery,
+  AdminMemoryTracesQuery,
+  AdminMemoryReviewOverviewQuery,
+  AdminMemoryReviewDetailQuery,
+  AdminMemoryReviewApplyOptions,
+  AdminMemoryReviewRejectRequest,
+  AdminTeachingSessionsQuery,
+  AdminAgentLogsQuery,
+  AdminRuntimePromptCallLogsQuery,
 } from '@wenflow/contracts';
 
 
@@ -71,15 +107,7 @@ export const adminPlatformSettingsApi = {
     return adminAxios.get('/admin/settings/reliability');
   },
 
-  updateReliabilitySettings: async (data: {
-    maxUpstreamAttempts: number;
-    maxTransportRetries: number;
-    maxLogicalRetries: number;
-    defaultRequestTimeoutMs: number;
-    retryBaseDelayMs: number;
-    maxRetryAfterMs: number;
-    jitterEnabled: boolean;
-  }) => {
+  updateReliabilitySettings: async (data: AdminReliabilitySettingsUpdateRequest) => {
     return adminAxios.put('/admin/settings/reliability', data);
   }
 };
@@ -91,11 +119,7 @@ export const adminUsersApi = {
   /**
    * 获取用户列表
    */
-  getUsers: async (params?: {
-    page?: number; limit?: number; search?: string; role?: string; status?: string;
-    includeTest?: boolean;
-    /** 保留参数（口径开关已退役，2026-10-21）：默认 = 全部非虚拟账号 */
-  }) => {
+  getUsers: async (params?: AdminUsersQuery) => {
     return adminAxios.get('/admin/users', { params });
   },
 
@@ -106,15 +130,7 @@ export const adminUsersApi = {
     return adminAxios.get(`/admin/users/${userId}`);
   },
 
-  createUser: async (data: {
-    email: string;
-    password: string;
-    name: string;
-    role?: 'user' | 'admin';
-    currentLevel?: string;
-    xp?: number;
-    isAdmin?: boolean;
-  }) => {
+  createUser: async (data: AdminCreateUserRequest) => {
     return adminAxios.post('/admin/users', data);
   },
 
@@ -128,14 +144,7 @@ export const adminUsersApi = {
 
   updateUser: async (
     userId: string,
-    data: {
-      name?: string;
-      email?: string;
-      isAdmin?: boolean;
-      currentLevel?: string;
-      xp?: number;
-      password?: string;
-    }
+    data: AdminUpdateUserRequest
   ) => {
     return adminAxios.patch(`/admin/users/${userId}`, data);
   },
@@ -154,60 +163,29 @@ export const adminUsersApi = {
 };
 
 export const adminLearnerModelsApi = {
-  list: async (params?: {
-    userId?: string;
-    pathId?: string;
-    staleOnly?: boolean;
-    riskOnly?: boolean;
-    /** 数据范围（2026-12-05）：real=真实（默认）/ test=只看测试审计 / all=全部非虚拟。 */
-    scope?: 'real' | 'test' | 'all';
-    /** 旧参数：默认 true 排除测试/审计账号。scope 给了就以 scope 为准。 */
-    excludeTest?: boolean;
-    includeTest?: boolean;
-    page?: number;
-    limit?: number;
-  }) => {
+  list: async (params?: AdminLearnerModelsQuery) => {
     return adminAxios.get('/admin/profile-learner-models', { params });
   },
 
-  getDetail: async (userId: string, params?: {
-    pathId?: string;
-    mode?: 'global' | 'path' | 'teaching';
-    includeTest?: boolean;
-  }) => {
+  getDetail: async (userId: string, params?: AdminLearnerModelDetailQuery) => {
     return adminAxios.get(`/admin/profile-learner-models/${userId}`, { params });
   },
 
-  recompute: async (userId: string, data?: {
-    pathId?: string;
-    scope?: 'global' | 'path' | 'teaching';
-  }) => {
+  recompute: async (userId: string, data?: AdminLearnerModelRecomputeRequest) => {
     return adminAxios.post(`/admin/profile-learner-models/${userId}/recompute`, data || {});
   },
 
-  getEvidence: async (userId: string, params?: {
-    pathId?: string;
-    limit?: number;
-    includeTest?: boolean;
-  }) => {
+  getEvidence: async (userId: string, params?: AdminLearnerModelEvidenceQuery) => {
     return adminAxios.get(`/admin/profile-learner-models/${userId}/evidence`, { params });
   },
 
-  getPredictions: async (userId: string, params?: {
-    includeTest?: boolean;
-  }) => {
+  getPredictions: async (userId: string, params?: AdminLearnerModelPredictionsQuery) => {
     return adminAxios.get(`/admin/profile-learner-models/${userId}/predictions`, { params });
   }
 };
 
 export const adminMemoryTracesApi = {
-  list: async (params?: {
-    userId?: string;
-    limit?: number;
-    includeVirtual?: boolean;
-    /** 保留参数（口径开关已退役，2026-10-21）：只看非虚拟账号 */
-    testOnly?: boolean;
-  }) => {
+  list: async (params?: AdminMemoryTracesQuery) => {
     return adminAxios.get('/admin/memory-traces', { params });
   }
 };
@@ -221,22 +199,14 @@ export const adminMemoryTracesApi = {
 export const adminMemoryReviewApi = {
   /** 跨用户总览。sort/order = 服务端排序（name / traces / due / weak / strength / lastReviewed），
    *  在切片之前生效（分页列表只在当前页排会误导）。 */
-  overview: async (params?: {
-    limit?: number; offset?: number;
-    includeVirtual?: boolean;
-    /** 数据范围（2026-12-05）：real=真实（默认）/ test=只看测试审计 / all=全部非虚拟。 */
-    scope?: 'real' | 'test' | 'all';
-    /** 旧参数：默认 true 排除测试/审计账号。scope 给了就以 scope 为准。 */
-    excludeTest?: boolean;
-    sort?: string; order?: 'asc' | 'desc';
-  }) => {
+  overview: async (params?: AdminMemoryReviewOverviewQuery) => {
     return adminAxios.get('/admin/memory-review', { params });
   },
   /**
    * 单用户明细。dueSort/dueOrder = 到期清单预览的排序（记忆强度 / 掌握 / 提取次数 / 到期），
    * **由后端在截断前生效**（卡片只发前 20 条，客户端排序只会在那 20 条里换序）。
    */
-  detail: async (userId: string, params?: { dueSort?: string; dueOrder?: 'asc' | 'desc' }) => {
+  detail: async (userId: string, params?: AdminMemoryReviewDetailQuery) => {
     return adminAxios.get(`/admin/memory-review/${userId}`, { params });
   },
   /* 重观察会逐条过记忆痕迹（LLM 归并审计），真实账号 18 条痕迹实测约 35s——超过
@@ -266,13 +236,7 @@ export const adminMemoryReviewApi = {
   apply: async (
     userId: string,
     canonicals: string[],
-    options?: {
-      includeNeedsReview?: boolean;
-      /** 确认执行的「需人工确认」对（a ← b） */
-      ambiguous?: Array<{ a: string; b: string }>;
-      /** 确认清理的散键（dropCandidates.conceptKey） */
-      drops?: string[];
-    }
+    options?: AdminMemoryReviewApplyOptions
   ) => {
     return adminAxios.post(`/admin/memory-review/${userId}/apply`, {
       canonicals,
@@ -288,14 +252,7 @@ export const adminMemoryReviewApi = {
    */
   reject: async (
     userId: string,
-    payload: {
-      /** 驳回的归并建议（proposals.canonical） */
-      canonicals?: string[];
-      /** 驳回的「需人工确认」对（ambiguous 的 a/b） */
-      ambiguous?: Array<{ a: string; b: string }>;
-      /** 驳回的散键清理建议（dropCandidates.conceptKey） */
-      drops?: string[];
-    }
+    payload: AdminMemoryReviewRejectRequest
   ) => {
     return adminAxios.post(`/admin/memory-review/${userId}/reject`, payload);
   },
@@ -310,25 +267,7 @@ export const adminMemoryReviewApi = {
 };
 
 export const adminTeachingSessionsApi = {
-  list: async (params?: {
-    page?: number;
-    limit?: number;
-    userId?: string;
-    /** 按路径收窄（学习者详情页的路径作用域选择器）：teaching_sessions.learningPathId 单列直连 */
-    pathId?: string;
-    status?: string;
-    /** 课堂类型：tutor=正课 / review=复习课 / extension=延伸课（后两者不结算任务） */
-    mode?: 'tutor' | 'review' | 'extension';
-    onlyWithAdvisory?: boolean;
-    onlyMissingWrapup?: boolean;
-    includeTest?: boolean;
-    /** 数据范围（2026-12-05）：real=真实（默认）/ test=只看测试审计 / all=全部非虚拟。 */
-    scope?: 'real' | 'test' | 'all';
-    /** 旧参数：默认 true 排除测试/审计账号。scope 给了就以 scope 为准。 */
-    excludeTest?: boolean;
-    testOnly?: boolean;
-    qaOnly?: boolean;
-  }) => {
+  list: async (params?: AdminTeachingSessionsQuery) => {
     return adminAxios.get('/admin/teaching-sessions', { params });
   }
 };
@@ -337,30 +276,7 @@ export const adminAgentsApi = {
   /**
    * 获取 Agent 日志
    */
-  getLogs: async (params?: {
-    page?: number;
-    limit?: number;
-    agentName?: string;
-    agentId?: string;
-    traceId?: string;
-    sessionId?: string;
-    /** failed = 未成功（含超时，平台口径的「失败」）；error = 非超时的失败；timeout = 仅超时 */
-    status?: 'success' | 'failed' | 'error' | 'timeout';
-    keyword?: string;
-    timeRange?: 'today' | 'yesterday' | 'week' | 'month' | 'all';
-    sourceEntry?: string;
-    startTime?: string;
-    endTime?: string;
-    errorCategory?: string;
-    /** 服务端排序：白名单列（agent_call_logs 自身列）；默认 calledAt desc */
-    sort?: 'calledAt' | 'durationMs';
-    order?: 'asc' | 'desc';
-    /** 按上游 providerId 精确过滤（如 skill:<id>）：网关行 agentId 恒为 api-gateway，
-        取某 Skill 的模型名 / Token 只能走这条通道（2026-12-05 Skill 详情「最近调用」） */
-    providerId?: string;
-    /** 按执行层过滤（api-gateway / skill / agent） */
-    executionLayer?: string;
-  }) => {
+  getLogs: async (params?: AdminAgentLogsQuery) => {
     return adminAxios.get('/admin/agents/logs', { params });
   },
 
@@ -380,14 +296,7 @@ export const adminRuntimeDefinitionsApi = {
   },
 
 
-  getPromptCallLogs: async (params?: {
-    limit?: number;
-    agentId?: string;
-    pathId?: string;
-    traceId?: string;
-    parentExecutionId?: string;
-    status?: 'success' | 'error' | 'drift';
-  }) => {
+  getPromptCallLogs: async (params?: AdminRuntimePromptCallLogsQuery) => {
     return adminAxios.get('/admin/runtime-definitions/prompt-call-logs', { params });
   },
 
@@ -406,7 +315,7 @@ export const restoreUser = async (userId: string) => {
 };
 
 /** 已删用户列表（status=deleted 反转软删筛选，供「已删除」筛选 pill 使用） */
-export const getDeletedUsers = async (params?: { page?: number; limit?: number; search?: string }) => {
+export const getDeletedUsers = async (params?: AdminDeletedUsersQuery) => {
   return adminAxios.get('/admin/users', { params: { ...params, status: 'deleted' } });
 };
 
