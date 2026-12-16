@@ -20,7 +20,7 @@
 
 ### 2.1 单一事实源与加载顺序
 
-`frontend/src/styles/tokens.css` 是 `--wf-*` 令牌的唯一事实源，与 `WenFlow-Design-System` 保持一致。`design-system.css`、`admin-surface.css` 与 `mk-primitives.css` 中的 `--mk-*`、`--color-*`、`--neutral-*`、`--radius-*`、`--shadow-*` 均为指向 `--wf-*` 的别名。
+`frontend/src/styles/tokens.css` 是 `--wf-*` 令牌的唯一事实源，与 `WenFlow-Design-System` 保持一致。`design-system.css`、`main.css`（2026-12-16 吸收原 `admin-surface.css` 的体系 B 兼容映射）与 `mk-primitives.css` 中的 `--mk-*`、`--color-*`、`--neutral-*`、`--radius-*`、`--shadow-*` 均为指向 `--wf-*` 的别名。
 
 `frontend/src/styles/main.css` 顶行导入 `tokens.css`，确保后续样式表的别名引用正确解析。任何包含静态字面量的样式文件均需同时提供 `[data-theme="dark"], .dark` 暗色块以匹配主题切换机制。
 

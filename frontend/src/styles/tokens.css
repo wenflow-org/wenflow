@@ -10,7 +10,7 @@
    2026-10-02 之前，全仓并存四套并行令牌语言：
      ① styles/design-system.css  --color-* / --neutral-* / --radius-* / --shadow-*（Fluent 2.0 亚克力系）
      ② styles/main.css           --mk-*（admin-redesign 唯一 token 源，约 300 个）
-     ③ styles/admin-surface.css  --bg-* / --text-* / --border-*（兼容映射层）
+     ③ styles/admin-surface.css  --bg-* / --text-* / --border-*（兼容映射层；2026-12-16 已吸收进 main.css 并删文件）
      ④ views/learner/v2.css           --ink / --muted / --blue（用户侧别名）
    四套语言各自演进，导致同一个"次级表面"在四处有四个值。本层把**设计语言本身**
    （色 / 圆角 / 阴影 / 字体 / 间距 / 控件高度 / 动效 / 层级）收敛成一套 --wf-* 令牌，
@@ -18,9 +18,9 @@
 
    加载顺序
    --------
-   本文件由 main.css 第一行 @import 引入，必须早于 design-system.css / admin-surface.css /
-   main.css 自身块：别名要指向已定义的令牌。CSS 变量在同层级按源码顺序覆盖，
-   所以「先定义令牌层、后声明别名」是唯一正确顺序。
+   本文件由 main.css 第一行 @import 引入，必须早于 design-system.css / learning-components.css /
+   main.css 自身块（含 2026-12-16 吸收的体系 B 兼容映射）：别名要指向已定义的令牌。
+   CSS 变量在同层级按源码顺序覆盖，所以「先定义令牌层、后声明别名」是唯一正确顺序。
 
    本文件**只声明令牌，不含任何组件样式**
    --------------------------------------

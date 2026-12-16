@@ -59,6 +59,7 @@ C 端主界面禁用以下游戏化表达：
   - 半径族旧令牌全量退场：全前端 180 个文件 / 1066 处 `var(--mk-radius-*)` → `var(--wf-radius-*)`（`--mk-radius-modal` → `--wf-radius-overlay`），并删除 `styles/main.css` 中的 7 个 `--mk-radius-*` 别名定义；`design-system.css` 的 `--radius-sm/md/lg/full` 改为直连 `--wf-radius-*`。契约 5 守卫禁止 `--mk-radius-*` 回流。
 - 2026-12-16 第三批（已落地）：**B 端管理壳侧栏去严肃化 / 呼吸感改版**（`views/admin/Shell.vue`）——侧栏宽 `clamp(212px, 14vw, 236px)`，品牌加「教学运营工作台」副标，组名去微缩大写并加品牌蓝圆点，裸线性图标着柔和品牌蓝，顶部加 7% 品牌蓝渐变暖场；展开态行高/组间距按视口高度分档（行高 36/34/32/28/26/24，900/1000 档不再为「一屏硬塞」压到 25px），折叠轨 72/80/96 与移动抽屉、暗色均保持可用；9 个常用视口实测 18 项无滚动条、无裁切。规范同步 `doc/admin/ADMIN_VISUAL_LAYER_SPEC.md` §2.5。
 - 2026-12-16 第四批（已落地）：**阴影 / 动效旧令牌全量退场**——全前端 77 个文件 / 628 处 `--mk-shadow-sm/pop/drawer/modal`、`--mk-dur-fast/dur/ease-out` 改为直连 `--wf-shadow-raised/overlay/modal`、`--wf-duration-fast/normal`、`--wf-ease-out`（drawer 并入 overlay，慢档直接用 `--wf-duration-slow`）；删除 `styles/main.css` 9 个别名定义，契约守卫禁止回流；`ADMIN_VISUAL_LAYER_SPEC` 阴影阶梯表同步规范名。
+- 2026-12-16 Phase 3 首步（独立分支 `refactor/phase3-css-transition-exit`）：`styles/admin-surface.css` 与 `styles/admin-theme.css` 的现行规则吸收进 `styles/main.css`（前者在顶部 import 之后、后者在文件末尾），两文件删除；`main.ts` 不再单独 import `admin-theme.css`；`scripts/wf-token-probe.mjs` 级联模型同步，吸收前后令牌快照 0 变化（亮色 464 项 / 暗色 467 项）。
 - 不在本批：其余 `--mk-*`（间距/字号/色彩/表面等）/ `--ink` / `.uc-*` 全面退场；`V2LearningState.vue`（约 166KB，含多段 scoped 内联样式）、`V2Dashboard.vue`、`LearningEvaluationPage.vue` 等大 SFC 的样式抽取与拆包；`main.css`（约 57KB）拆包；管理端原生 checkbox 批量迁移；营销页整体视觉重做。
 
 ---
