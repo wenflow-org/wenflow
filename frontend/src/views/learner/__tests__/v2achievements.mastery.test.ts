@@ -129,7 +129,8 @@ describe('V2Achievements 去游戏化（2026-12-16 设计契约）', () => {
   it('成就卡 1px 边框、0 阴影；概览奖励行与账户经验值死代码已清', () => {
     const card = source.match(/\.card\s*\{([^}]*)\}/)?.[1] ?? '';
     expect(card).toContain('border: 1px solid var(--line)');
-    expect(card).not.toContain('box-shadow');
+    // 显式清零全局 .v2-page .card 的 --shadow-sm；只写「本地没提阴影」会在实机上仍带阴影。
+    expect(card).toContain('box-shadow: none;');
     expect(source).not.toContain('.ov-line__xp');
     expect(source).not.toContain('totalXp');
     expect(source).not.toContain('useUserStore');

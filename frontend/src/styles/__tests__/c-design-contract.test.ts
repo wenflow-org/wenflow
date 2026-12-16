@@ -249,10 +249,12 @@ describe('契约 3：C 端文案红线', () => {
 });
 
 describe('契约 4：成就卡片平面化与共享规范文档', () => {
-  it('成就页卡片 1px 边框、去掉卡片阴影', () => {
+  it('成就页卡片 1px 边框、显式清零全局卡片阴影', () => {
     const card = ruleBody(read('views/learner/V2Achievements.vue'), '.card');
     expect(card).toContain('border: 1px solid var(--line);');
-    expect(card).not.toContain('box-shadow');
+    // 只写「本页规则里没有 box-shadow」不够：v2 的 .v2-page .card 带 --shadow-sm，
+    // 必须在同权重后载的本地规则里显式 box-shadow: none 才真的平面。
+    expect(card).toContain('box-shadow: none;');
   });
 
   it('共享设计契约文档存在并登记测试守卫路径', () => {
@@ -371,5 +373,40 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
     visit(SRC);
     expect(hits, '仍在引用阴影/动效旧令牌：' + hits.slice(0, 6).join(', ')).toEqual([]);
     expect(readFileSync(resolve(SRC, 'components/AnnouncementBanner.vue'), 'utf8')).toContain('var(--wf-shadow-raised)');
+  });
+});
+
+describe('契约 1.2/1.3：控件单一化与数字排版（2026-12-16 核对）', () => {
+  it('统计数字统一等宽：body 继承 tabular-nums，样式不用 normal/proportional 关回', () => {
+    const body = ruleBody(read('styles/main.css'), 'body', 'font-variant-numeric');
+    expect(decl(body, 'font-variant-numeric')).toBe('tabular-nums');
+    const hits: string[] = [];
+    const visit = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'node_modules') visit(full);
+        } else if (/\.(vue|css)$/.test(entry.name)) {
+          if (/font-variant-numeric\s*:\s*(?:normal|proportional)/.test(stripComments(readFileSync(full, 'utf8')))) {
+            hits.push(full.slice(SRC.length + 1));
+          }
+        }
+      }
+    };
+    visit(SRC);
+    expect(hits, '仍有 normal/proportional 覆写：' + hits.slice(0, 6).join(', ')).toEqual([]);
+  });
+
+  it('提示/错误条走平面 1px 边，不用粗彩色左竖条（1.2）', () => {
+    const cases = [
+      ['views/LearningEvaluationPage.vue', '.evaluation-degraded'],
+      ['views/LearningEvaluationPage.vue', '.evaluation-transcript-peer'],
+      ['components/learning/SessionFeedbackPanel.vue', '.session-feedback__error'],
+    ];
+    for (const [rel, sel] of cases) {
+      const rule = ruleBody(read(rel), sel, 'border');
+      expect(rule, sel + ' 又出现左竖条').not.toMatch(/border-left\s*:/);
+      expect(rule, sel + ' 应为 1px 平面边').toMatch(/border:\s*1px solid/);
+    }
   });
 });

@@ -814,6 +814,9 @@ body {
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* 1.2 数字排版：所有统计数值、时长、百分比统一等宽数字（保留 tabular-nums 继承；
+     各页局部规则可继续声明同一属性，不再用 normal/proportional 回退）。 */
+  font-variant-numeric: tabular-nums;
   min-height: 100vh;
   transition: background-color var(--transition-normal), 
               color var(--transition-normal);

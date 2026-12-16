@@ -327,6 +327,9 @@ onMounted(() => {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-overlay);
+  /* 1.2：成就页卡片是平面 + 1px 边；全局 .v2-page .card 有 --shadow-sm，
+     这里必须显式清零（同权重 + 本 SFC 后载），否则契约测试只看本地规则会假绿。 */
+  box-shadow: none;
 }
 
 /* 概览条（原型 wf-ovline 835-839 / 2072-2076）：两行——大数字 → 进度条 */

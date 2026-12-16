@@ -426,7 +426,9 @@ onMounted(load)
   gap: var(--wf-space-3);
   margin-top: 18px;
   padding: 10px 12px;
-  border-left: 3px solid var(--color-danger);
+  /* 1.2：错误提示走平面淡底 + 1px 边，不再用 3px 危险色左竖条。 */
+  border: 1px solid color-mix(in srgb, var(--wf-color-danger) 38%, var(--line));
+  border-radius: var(--wf-radius-md);
   /* 2026-10-02：--color-danger-bg 不存在（全仓零定义，规则 8 扩面查出；此前靠
      兜底 rgba(239,117,120,.08) 静默渲染）。规范令牌层有 --wf-color-danger-bg，
      语义相同（危险态 10% 淡底），且自带明暗两档 —— 这里必须用规范名而不是

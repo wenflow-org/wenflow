@@ -1445,9 +1445,8 @@ onUnmounted(() => {
 
 .evaluation-degraded {
   padding: 14px 18px;
-  /* ≤1100 密度在下方媒体块覆写 */
+  /* ≤1100 密度在下方媒体块覆写；1.2：平面 1px 提示，不做 4px 琥珀左条。 */
   border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--line));
-  border-left: 4px solid var(--amber);
   border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--amber) 8%, var(--surface));
   color: var(--ink);
@@ -2084,11 +2083,11 @@ onUnmounted(() => {
 }
 
 /* 伴学在老师回合里的插话：挂在老师主文下方，不另起一条对话计数 */
+/* 1.2：伴学插话保留蓝色淡底 + 1px 边区分来源，不做 3px 左竖条装饰。 */
 .evaluation-transcript-peer {
   margin-top: 2px;
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 18%, var(--line));
-  border-left: 3px solid var(--blue);
   border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--blue) 6%, var(--surface));
 }
