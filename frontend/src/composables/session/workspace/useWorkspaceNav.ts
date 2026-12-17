@@ -21,7 +21,7 @@ export function useWorkspaceNav(deps: {
   route: ReturnType<typeof useRoute>
   router: ReturnType<typeof useRouter>
 }) {
-  const { sessionId, session, isRealMode, isBlackbox, isTerminal, hasTraceFlows, route, router } = deps
+  const { sessionId, session, isRealMode, hasTraceFlows, route, router } = deps
 
   /** 执行日志（按 sessionId 归组）：真实会话在列表里只有只读座舱，异常排查面放在座舱里 */
   function goExecLogs() {
@@ -90,9 +90,8 @@ export function useWorkspaceNav(deps: {
     }
   }
   function selectStageTab(st: StageKey) {
-    /* 黑盒运行中锁页签：阶段正文不渲染，切了只会看到同一张盲盒卡；
-       终态放开，读者要复盘目标对话 / 路径 / 课程时不再被锁死（2026-12-10）。 */
-    if (isBlackbox.value && !isTerminal.value) return
+    /* 2026-12-18：黑盒运行态卡归右栏后，左侧恢复真实阶段内容，运行中也可切换页签
+       （此前正文不渲染所以锁页签；终态放开只是临时方案）。 */
     activeTab.value = st
     /* 同步内存落点：从座舱进学习者详情再返回时（subPage.from.stage）仍落同一阶段 */
     if (subPage.value && subPage.value.stage !== st) {
@@ -102,9 +101,9 @@ export function useWorkspaceNav(deps: {
   }
 
   /* URL 阶段 ↔ 页签（刷新/深链/前进后退）：stage 合法就落该阶段；显式传了非法值（?stage=xxx）
-     回落到目标阶段，不让一个拼错的分享链接停在任意页。阶段缺席时保留初始化/自动跟随结果。 */
-  function syncActiveTabFromQuery(raw: string | undefined, blackbox: boolean) {
-    if (blackbox) return
+     回落到目标阶段，不让一个拼错的分享链接停在任意页。阶段缺席时保留初始化/自动跟随结果。
+     黑盒页签也已解锁，因此不再对黑盒跳过（2026-12-18）。 */
+  function syncActiveTabFromQuery(raw: string | undefined) {
     const st = asSubPageStage(raw)
     if (st) {
       if (activeTab.value !== st) activeTab.value = st
@@ -122,7 +121,6 @@ export function useWorkspaceNav(deps: {
       与 roving tabindex（未选中项 tabindex=-1 已由模板承担），键盘用户不必 Tab 走过四页签。
       焦点随后移到新选中页签（tab 元素本身）。 */
   function onStepKeydown(e: KeyboardEvent) {
-    if (isBlackbox.value) return
     const idx = stageFlow.indexOf(activeTab.value)
     if (idx < 0) return
     let next = -1

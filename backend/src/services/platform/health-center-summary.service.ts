@@ -2,7 +2,7 @@
  * 巡检聚合服务（G1 一页式巡检工作台后端，ADMIN_RECONSTRUCTION_MASTERPLAN 阶段 2）
  *
  * GET /api/admin/health-center/summary —— 一次请求返回巡检需要的全部数据：
- * - health：健康检查 13 项全量（含 base/semantics 语义，与 /health-center 同一实现）
+ * - health：健康检查 14 项全量（含 base/semantics 语义，与 /health-center 同一实现；另追加 2 项运行时观测）
  * - drift：漂移分维度计数（契约漂移 / W4 哈希漂移 / 运行时漂移）
  * - reconciliation：对账摘要（W1-W5 简版：缺注册/幽灵注册/缺 ACTIVE/幽灵 ACTIVE/接线差集）
  * - completion：各 skill 完成度五档分布计数（明细仍走 /skills/reconciliation）
@@ -37,7 +37,7 @@ import { getDeadOutboxSummary } from '../../events/outbox.worker';
 export interface HealthDriftSummary {
   /** 契约漂移（编排契约声明 vs DB，health item field-routing-contract） */
   contract: number;
-  /** W4 哈希漂移（core → 产物 → DB 哈希，health item w4-corehash） */
+  /** W4 哈希漂移（core.yaml ↔ DB 两方 coreHash，health item w4-corehash） */
   hash: number;
   /** 运行时漂移（遥测 promptDrift 观测，health item runtime-prompt） */
   runtime: number;
@@ -168,7 +168,7 @@ export async function buildHealthCenterSummaryReport(
     cause: 'domain_event_outbox.status=dead（重试耗尽）',
     okNote: '没有投递失败的事件（死信队列为空）',
     action: 'none',
-    fixHint: '到运营中心 → 运维工具查看死信；先修根因再重放（毒丸默认拦截，确认后可 force）',
+    fixHint: '到系统设置 → 运维工具查看死信；先修根因再重放（毒丸默认拦截，确认后可 force）',
     source: 'domain_event_outbox',
   });
 

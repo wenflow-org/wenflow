@@ -136,7 +136,7 @@ describe('pathActionText（HTTP path → 中文动作，兜底老审计行）', 
     expect(pathActionText('/api/admin/system/capabilities/probe')).toBe('探测模型能力');
     expect(pathActionText('/api/admin/virtual-learners/abc/projection-token')).toBe('生成虚拟投影令牌');
     expect(pathActionText('/api/admin/virtual-learners/sessions/s1/start-learning')).toBe('开始虚拟会话学习');
-    expect(pathActionText('/api/admin/virtual-learners/sessions/s1/autopilot/stop')).toBe('暂停虚拟会话自动驾驶');
+    expect(pathActionText('/api/admin/virtual-learners/sessions/s1/autopilot/stop')).toBe('暂停虚拟会话自动运行');
   });
 
   it('需要区分方法的通用资源路径按 method 映射', () => {

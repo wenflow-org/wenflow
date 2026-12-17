@@ -6,6 +6,9 @@
  * - 提交成功 → 恰好一次，参数是本轮真实载荷：revision = 提交前 + 1、历史 = 提交前消息
  * - 恢复续讲 / 检查点作答回合把各自的标记带给服务，由服务决定跳过
  */
+
+// 真实 processStudentMessage 多回合链路；单条 2–6s，默认 10s 在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn();
 const mockCommitTurnState = jest.fn();
 const mockReleaseOperation = jest.fn();

@@ -250,7 +250,7 @@
 
       <!-- 整页空态（加载失败 / 筛选无匹配）：min 吃掉卡内剩余高度并居中 -->
       <MkEmptyState
-        v-if="skillsError && !cards.length"
+        v-if="skillsError && !cards.length" tone="error"
         min
         :title="SKILLS_LOAD_FAIL_TITLE"
         :description="skillsError"

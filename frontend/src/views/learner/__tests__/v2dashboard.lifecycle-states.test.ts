@@ -132,15 +132,16 @@ describe('学习台全生命周期状态检查', () => {
     expect(w.find('.week__state').exists()).toBe(false);
   });
 
-  it('1. 刚注册新手态：渲染新手引导卡、不显示 0 天、无虚假 10 分钟门禁、无最近学习块', async () => {
+  it('1. 刚注册新手态：渲染新手引导卡、不显示 0 天、无占位说明与空路径入口', async () => {
     const w = await mountDashboard({ paths: [], sessions: [] });
 
     expect(w.find('.dash--empty').exists()).toBe(true);
     expect(w.find('.action--empty').exists()).toBe(true);
-    // 0 天不占位：汇总行只在有数据时出现
+    // 0 天不占位：汇总行只在有数据时才出现
     expect(w.find('.week__stats').exists()).toBe(false);
     expect(w.text()).not.toContain('连续 0 天');
-    expect(w.find('.week__note').text()).toContain('规划好第一个目标并开始学习后');
+    expect(w.text()).not.toContain('规划好第一个目标并开始学习后');
+    expect(w.text()).not.toContain('先看看路径长什么样');
     expect(w.text()).not.toContain('学满 10 分钟');
     expect(w.find('.recent').exists()).toBe(false);
     expect(w.find('.cal__grid').exists()).toBe(true);

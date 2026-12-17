@@ -323,6 +323,42 @@ describe('card-import：卡墙索引映射（buildCardWallEntries，2026-10-05 �
     expect(p.preset).toBe(true);
   });
 
+  /* 2026-12-17：分诊守门哨兵（故事 goalSeed.expectPlan=false）在卡面标 triage，卡墙据此排除。
+     导入后的画像没有顶层 eval（或为 null），可靠判据是 storyPool[].goalSeed.expectPlan。 */
+  it('triage 字段：故事池任一条 goalSeed.expectPlan=false 即 true；普通卡 false', () => {
+    const normal = buildCardWallEntries([row()])[0];
+    expect(normal.triage).toBe(false);
+    const normalExplicit = buildCardWallEntries([row({
+      profile: JSON.stringify({
+        personaSeed: { nameHint: '普通卡' },
+        storyPool: [{ id: 'story-1', title: 'A', goalSeed: { expectPlan: true } }],
+      }),
+    })])[0];
+    expect(normalExplicit.triage).toBe(false);
+    const triage = buildCardWallEntries([row({
+      profile: JSON.stringify({
+        eval: null,
+        personaSeed: { nameHint: '分诊哨兵', scenarioCard: { expectPlan: false } },
+        storyPool: [{ id: 'story-1', title: '哨兵故事', goalSeed: { expectPlan: false } }],
+      }),
+    })])[0];
+    expect(triage.triage).toBe(true);
+    // 顶层 eval 显式 triage 也认（兜底）；多故事任一条为哨兵即整卡视为 triage
+    const byEval = buildCardWallEntries([row({
+      profile: JSON.stringify({ eval: { expect: 'triage' }, storyPool: [] }),
+    })])[0];
+    expect(byEval.triage).toBe(true);
+    const multi = buildCardWallEntries([row({
+      profile: JSON.stringify({
+        storyPool: [
+          { id: 'story-1', title: '普通', goalSeed: { expectPlan: true } },
+          { id: 'story-2', title: '哨兵', goalSeed: { expectPlan: false } },
+        ],
+      }),
+    })])[0];
+    expect(multi.triage).toBe(true);
+  });
+
   /* 2026-10-29 卡库不是账号：模板卡 userId=null、users 关联为 null，展示名不得依赖账号 */
   it('users=null 的纯档案卡：展示链走 nickname → nameHint → cardKey，userId 原样为 null', () => {
     const [byNickname] = buildCardWallEntries([row({

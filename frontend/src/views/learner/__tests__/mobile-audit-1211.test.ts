@@ -67,11 +67,17 @@ describe('目标规划：计数、入口顶栏与触控', () => {
     expect(goal).toContain('.goal:not(.goal--entry) .v2nav-bar');
   });
 
-  it('灵感胶囊与换一批抬到 44，并补文字标签', () => {
+  it('灵感胶囊与换一批保持 44，图标按钮不再显示文字标签', () => {
     expect(goal).toMatch(/\.scene-card \{ height: 44px/);
     expect(goal).toMatch(/\.cards-nav__btn \{[^}]*height: 44px/);
-    expect(goal).toContain('cards-nav__label');
-    expect(goal).toContain('composer__attach-label');
+    expect(goal).toMatch(/\.goal \.composer__attach-label \{ display: none;/);
+    expect(goal).toMatch(/\.goal \.cards-nav__label \{ display: none;/);
+    expect(goal).not.toMatch(/\.composer__attach-label \{ display: inline/);
+    expect(goal).not.toMatch(/\.cards-nav__label \{ display: inline/);
+  });
+
+  it('入口输入框与灵感胶囊之间的距离在移动端也拉开', () => {
+    expect(goal).toMatch(/@media \(max-width: 1100px\) \{[^}]*?\.goal \.entry__cards \{ margin-top: 24px; \}/);
   });
 
   it('手机档「换一批」脱离胶囊行，标签/三颗胶囊/换一批同一中轴', () => {
@@ -96,8 +102,9 @@ describe('方案确认：窄屏按钮与空标题', () => {
 });
 
 describe('课堂与引导：密度、热区与时序', () => {
-  it('手机档阶段条只留已完成与当前，隐藏不可点的未来项', () => {
-    expect(learningPage).toContain('.lessonbar__step:not(.is-done):not(.is-current) { display: none; }');
+  it('手机档阶段步收进要点浮层后全部可见，不再在顶部隐藏未来项', () => {
+    expect(learningPage).not.toContain('.lessonbar__step:not(.is-done):not(.is-current) { display: none; }');
+    expect(learningPage).toContain('class="lessonbar__steps kp__phase-steps"');
   });
 
   it('课堂发送键与入口顶栏热区到 44', () => {

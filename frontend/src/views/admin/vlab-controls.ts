@@ -60,11 +60,11 @@ export interface VsControlDef {
 export const VS_STATE_META: Record<VsLifecycleState, VsStateMeta> = {
   idle:      { label: '未运行', hint: '尚无会话或全部会话已结束。可用「发起实验」开一轮', tone: 'muted' },
   created:   { label: '创建中', hint: '会话已创建，尚未开始推进（目标阶段起点）', tone: 'warn' },
-  running:   { label: '运行中', hint: '学习推进中（目标 / 路径 / 教学）。可暂停或进入座舱', tone: 'ok' },
+  running:   { label: '运行中', hint: '学习推进中（目标 / 路径 / 教学）。可暂停或打开运行详情', tone: 'ok' },
   paused:    { label: '已暂停', hint: '管理员冻结：自动推进已停止，暂停期间没有新记录属正常，可继续或终止', tone: 'warn' },
   failed:    { label: '已失败', hint: '可重试：从第一个未完成课程续传，已完成进度保留', tone: 'bad' },
   abandoned: { label: '已终止', hint: '已被终止或回收。可重试续传或删除', tone: 'bad' },
-  completed: { label: '已完成', hint: '学习路径全部完成。可进入座舱查看', tone: 'ok' }
+  completed: { label: '已完成', hint: '学习路径全部完成。可打开运行详情查看', tone: 'ok' }
 }
 
 /** 操作定义（唯一来源；页面按状态过滤后渲染） */
@@ -94,7 +94,7 @@ export const VS_CONTROL_DEFS: Record<VsControlKey, VsControlDef> = {
   auto: {
     key: 'auto',
     label: '自动',
-    hint: '自动推进当前会话（推进一个阶段还是推进到底，请到会话座舱选择）',
+    hint: '自动推进当前会话（推进一个阶段还是推进到底，请在运行详情中选择）',
     tone: 'primary'
   },
   stop: {
@@ -137,8 +137,8 @@ export const VS_CONTROL_DEFS: Record<VsControlKey, VsControlDef> = {
   },
   cockpit: {
     key: 'cockpit',
-    label: '座舱 →',
-    hint: '进入会话座舱查看细粒度控制与对话'
+    label: '查看运行 →',
+    hint: '打开运行详情查看细粒度控制与过程'
   }
 }
 

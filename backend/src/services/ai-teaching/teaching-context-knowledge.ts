@@ -7,10 +7,13 @@ import { conceptRegistryService } from '../learner/concept-registry.service';
 import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 import { sanitizeUserFacingText } from '../learning/user-facing-text';
 import type { PathSceneFraming } from '../learning/learning.types';
-import type { TeachingScenarioContext } from './teaching-context-types';
+import { normalizeTruthCard } from '../../core/truth-card';
+import type { TeachingPathAnchor, TeachingScenarioContext, TeachingTaskKc } from './teaching-context-types';
 
 interface CognitiveCoreSection {
   coreConcepts?: unknown;
+  bigQuestion?: unknown;
+  skeleton?: unknown;
   [key: string]: unknown;
 }
 
@@ -66,11 +69,7 @@ interface KcGraphRecord {
   edges?: unknown;
 }
 
-interface ResolvedTaskKc {
-  kcId: string;
-  name: string;
-  taxonomy: string;
-}
+export type ResolvedTaskKc = TeachingTaskKc;
 
 export function parseJsonSafe(raw: unknown): unknown {
   if (!raw) return null;
@@ -142,6 +141,56 @@ function parsePathPromptTemplateCore(path: TeachingPathLike | null | undefined):
   return promptTemplate?.cognitiveCore || null;
 }
 
+/**
+ * 整条路径的大问题 / 答案骨架（P1）：读 `aiPromptTemplate.cognitiveCore.bigQuestion/skeleton`。
+ * 旧路径没有这两个键（或载荷脏）时返回 `{ bigQuestion: null, skeleton: [] }`，不抛错、不臆造。
+ */
+export function resolvePathAnchorFromPath(path: TeachingPathLike | null | undefined): TeachingPathAnchor {
+  const cognitiveCore = parsePathPromptTemplateCore(path);
+  const bigQuestion = normalizeConcept(cognitiveCore?.bigQuestion);
+  const skeleton = (Array.isArray(cognitiveCore?.skeleton) ? cognitiveCore.skeleton : [])
+    .map((item) => normalizeConcept(typeof item === 'string' ? item : null))
+    .filter((item): item is string => !!item)
+    .slice(0, 5);
+  return { bigQuestion, skeleton };
+}
+
+interface ConceptKcRecord {
+  conceptId?: unknown;
+  kcId?: unknown;
+  name?: unknown;
+  shortLabel?: unknown;
+  claim?: unknown;
+  taxonomy?: unknown;
+  truthCard?: unknown;
+  [key: string]: unknown;
+}
+
+/**
+ * 按 kcId 索引 `kcAnnotation.conceptKcs[].kcs[]`（P1 truthCard 的权威来源）。
+ * - conceptId 优先取父组 `conceptKcs[].conceptId`，缺失再取 KC 自身；
+ * - 兼容旧 v1 扁平形态（conceptKcs 项本身即 KC 对象，无 kcs[]）。
+ */
+function indexConceptKcs(annotation: { conceptKcs?: unknown }): Map<string, ConceptKcRecord> {
+  const out = new Map<string, ConceptKcRecord>();
+  for (const group of Array.isArray(annotation.conceptKcs) ? annotation.conceptKcs : []) {
+    if (!group || typeof group !== 'object') continue;
+    const groupRecord = group as ConceptKcRecord & { kcs?: unknown };
+    const groupConceptId = normalizeConcept(groupRecord.conceptId);
+    const kcs = Array.isArray(groupRecord.kcs)
+      ? groupRecord.kcs
+      : (typeof groupRecord.kcId === 'string' ? [groupRecord] : []);
+    for (const kc of kcs) {
+      if (!kc || typeof kc !== 'object') continue;
+      const kcRecord = kc as ConceptKcRecord;
+      const kcId = normalizeConcept(kcRecord.kcId);
+      if (!kcId || out.has(kcId)) continue;
+      out.set(kcId, { ...kcRecord, conceptId: groupConceptId || normalizeConcept(kcRecord.conceptId) });
+    }
+  }
+  return out;
+}
+
 /** 从 kcAnnotation.taskKcLinks 解析当前任务的细粒度知识组件（KC）列表（path-kc-mapping 下游激活 3b） */
 export function resolveTaskKcsFromPath(
   task: TeachingTaskLike,
@@ -188,16 +237,43 @@ export function resolveTaskKcsFromPath(
     if (linkedKcIds.length === 0) return [];
     const kcGraph = annotation.kcGraph as KcGraphRecord | null | undefined;
     const kcGraphNodes: unknown[] = Array.isArray(kcGraph?.nodes) ? kcGraph.nodes : [];
+    const kcDefs = indexConceptKcs(annotation as { conceptKcs?: unknown });
     const resolved = linkedKcIds.map((kcId) => {
+      const normalizedKcId = normalizeConcept(kcId) || String(kcId || '');
       const node = kcGraphNodes.find((candidate) => {
         const record = candidate as { kcId?: unknown } | null | undefined;
         return normalizeConcept(record?.kcId) === normalizeConcept(kcId);
       });
-      const nodeRecord = node as { name?: unknown; taxonomy?: unknown } | null | undefined;
+      const nodeRecord = node as { name?: unknown; shortLabel?: unknown; claim?: unknown; taxonomy?: unknown } | null | undefined;
+      const def = kcDefs.get(normalizedKcId);
+      // truthCard 身份由父组 conceptId + KC kcId 收口；未知/损坏的卡不进课堂，也不降级成假卡。
+      const truthCard = def
+        ? normalizeTruthCard(def.truthCard, {
+            conceptId: normalizeConcept(def.conceptId),
+            kcId: normalizedKcId,
+          })
+        : null;
+      const name = normalizeConcept(nodeRecord?.name)
+        || normalizeConcept(def?.name)
+        || normalizeConcept(truthCard?.name)
+        || '';
+      const taxonomy = normalizeConcept(nodeRecord?.taxonomy) || normalizeConcept(def?.taxonomy) || '';
+      const shortLabel = normalizeConcept(nodeRecord?.shortLabel)
+        || normalizeConcept(def?.shortLabel)
+        || normalizeConcept(truthCard?.shortLabel);
+      const claim = normalizeConcept(nodeRecord?.claim)
+        || normalizeConcept(def?.claim)
+        || normalizeConcept(truthCard?.claim);
+      // 只在有效 truthCard 存在时暴露 conceptId：旧路径（无 truthCard）保持原返回形状不变。
+      const conceptId = normalizeConcept(truthCard?.conceptId);
       return {
-        kcId: normalizeConcept(kcId) || String(kcId || ''),
-        name: normalizeConcept(nodeRecord?.name) || '',
-        taxonomy: normalizeConcept(nodeRecord?.taxonomy) || '',
+        kcId: normalizedKcId,
+        ...(conceptId ? { conceptId } : {}),
+        name,
+        ...(shortLabel ? { shortLabel } : {}),
+        ...(claim ? { claim } : {}),
+        taxonomy,
+        ...(truthCard ? { truthCard } : {}),
       };
     }).filter((item) => item.kcId);
 
@@ -451,5 +527,3 @@ export function determineTaskMode(
 
 /** 真实侧长间隔阈值（天）：距上一节课达到该天数即视为"保留率下降"的长间隔回归。 */
 export const DEFAULT_TEMPORAL_LONG_GAP_DAYS = 14;
-
-

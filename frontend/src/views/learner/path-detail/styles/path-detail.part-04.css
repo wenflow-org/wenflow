@@ -1,0 +1,152 @@
+/* 学习路径详情 · 2026-12-17 走查重设计（追加分片，入口 path-detail.css 最后引入）
+ * 1) Hero 交付物与「路径说明」收敛成一个入口：标签 / 入口同排，正文在下面；
+ * 2) 路径说明弹层改为内容优先的纵向分区：学完这条路径 → 想解决的问题 →
+ *    为什么这样安排 → 学习安排 → 学习资料 → 调整历史（仅确有调整）；去掉目录式副标、
+ *    「还没有调整过」占位说明和弹层内嵌套折叠卡；
+ * 3) 课程安排：工具条新增全部展开 / 全部收起；阶段头加 hover / focus / open 态、
+ *    箭头收进 24px 小圆角盒；本课目标的展开 / 收起也给出同一套开态。 */
+
+/* ---------- 1. Hero：学完这条路径 = 路径说明入口 ---------- */
+.detail .hero__deliverable {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-items: start;
+  margin-top: 14px; padding: 10px 12px 11px; min-width: 0; max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
+  border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--blue) 3.5%, transparent);
+}
+.detail .hero__deliverable-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0;
+}
+.detail .hero__deliverable-tag { flex: none; color: var(--blue-deep); }
+.detail .hero__deliverable-more {
+  display: inline-flex; align-items: center; gap: 2px; flex: none;
+  min-height: 28px; margin: -4px -4px -4px 0; padding: 0 4px;
+  border: 0; border-radius: var(--wf-radius-md); background: transparent;
+  color: var(--blue-deep); font: inherit; font-size: calc(12.5px * var(--mk-fs-scale));
+  font-weight: 700; cursor: pointer;
+}
+.detail .hero__deliverable-more:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.detail .hero__deliverable-more:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.detail .hero__deliverable-line {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin: 0; min-width: 0; color: var(--ink);
+  font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.55; white-space: normal;
+}
+.detail .hero__deliverable-line--expanded { display: block; overflow: visible; -webkit-line-clamp: none; }
+.detail .hero__deliverable > .hero__desc-toggle { justify-self: start; margin-top: 0; padding: 2px 0; }
+
+/* ---------- 2. 路径说明弹层 ---------- */
+.detail-portal .detail-note {
+  width: min(720px, 100%); padding: 22px 24px 22px; gap: 0; overflow: auto;
+}
+.detail-portal .detail-note__head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.detail-portal .detail-note__title {
+  margin: 0; font-size: calc(17px * var(--mk-fs-scale)); font-weight: 700;
+  line-height: 1.4; letter-spacing: -0.01em; color: var(--ink);
+}
+.detail-portal .detail-note__body { display: grid; gap: 0; margin-top: 4px; }
+.detail-portal .detail-note__section {
+  display: grid; gap: 7px; min-width: 0; padding: 14px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.detail-portal .detail-note__section:last-child { border-bottom: 0; padding-bottom: 0; }
+.detail-portal .detail-note__section--outcome {
+  margin-top: 14px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--blue) 20%, var(--line));
+  border-radius: var(--wf-radius-lg); background: color-mix(in srgb, var(--blue) 5%, transparent);
+}
+.detail-portal .detail-note__label {
+  margin: 0; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
+  letter-spacing: .04em; line-height: 1.4; color: var(--muted);
+}
+.detail-portal .detail-note__section--outcome .detail-note__label { color: var(--blue-deep); }
+.detail-portal .detail-note__outcome {
+  margin: 0; font-size: calc(16px * var(--mk-fs-scale)); font-weight: 600;
+  line-height: 1.65; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.detail-portal .detail-note__text {
+  margin: 0; font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.7;
+  color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.detail-portal .detail-note__text--lead { color: var(--ink); font-size: calc(14px * var(--mk-fs-scale)); font-weight: 600; }
+.detail-portal .detail-note__meta { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.detail-portal .detail-note__meta-item { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.detail-portal .detail-note__meta-item dt { flex: none; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); }
+.detail-portal .detail-note__meta-item dd { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.55; color: var(--ink); overflow-wrap: anywhere; }
+.detail-portal .detail-note__meta--block { display: grid; gap: 7px; }
+.detail-portal .detail-note__meta--block .detail-note__meta-item {
+  display: grid; grid-template-columns: calc(64px * var(--mk-fs-scale)) minmax(0, 1fr);
+  align-items: start; gap: 10px;
+}
+.detail-portal .detail-note__materials { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.detail-portal .detail-note__material { display: grid; gap: 5px; min-width: 0; }
+.detail-portal .detail-note__material + .detail-note__material { padding-top: 10px; border-top: 1px dashed var(--line); }
+.detail-portal .detail-note__material-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.detail-portal .detail-note__material-name { font-size: calc(14px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.5; color: var(--ink); }
+.detail-portal .detail-note__material-count { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.detail-portal .detail-note__more {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 30px; margin-left: auto; padding: 0 6px;
+  border: 0; border-radius: var(--wf-radius-md); background: transparent;
+  color: var(--blue-deep); font: inherit; font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
+}
+.detail-portal .detail-note__more:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.detail-portal .detail-note__more:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.detail-portal .detail-note__more-chev { display: inline-block; font-size: 11px; transition: transform .16s ease; }
+.detail-portal .detail-note__more-chev--open { transform: rotate(180deg); }
+.detail-portal .detail-note__chapters {
+  display: grid; gap: 5px; margin: 0; padding: 6px 0 2px 12px; list-style: none;
+  border-left: 2px solid color-mix(in srgb, var(--blue) 25%, var(--line));
+}
+.detail-portal .detail-note__chapters li { font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.55; color: var(--muted); }
+.detail-portal .detail-note__preview {
+  display: grid; gap: 8px; margin-top: 2px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md); background: var(--canvas);
+}
+.detail-portal .detail-note__preview-head { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); }
+.detail-portal .detail-note__preview .materials-note { margin: 0; }
+.detail-portal .detail-note__preview-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ---------- 3. 课程安排展开 / 折叠态 ---------- */
+.detail .stages__toggle-all {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px;
+  border: 0; border-radius: var(--wf-radius-md); background: transparent;
+  color: var(--blue-deep); font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
+}
+.detail .stages__toggle-all:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.detail .stages__toggle-all:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.detail .stages__toggle-chev { display: inline-block; font-size: 11px; transition: transform .16s ease; }
+.detail .stages__toggle-chev--open { transform: rotate(180deg); }
+.detail .stage { transition: border-color .18s ease; }
+.detail .stage--open { border-color: color-mix(in srgb, var(--blue) 25%, var(--line)); }
+.detail .stage__head { transition: background .16s ease; }
+.detail .stage__head:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.detail .stage--open .stage__head { background: color-mix(in srgb, var(--blue) 4%, transparent); }
+.detail .stage--open .stage__head:hover { background: color-mix(in srgb, var(--blue) 7%, transparent); }
+.detail .stage__head:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.detail .stage__chev {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md); background: var(--surface); color: var(--muted);
+  transition: transform .18s ease, border-color .16s ease, background .16s ease, color .16s ease;
+}
+.detail .stage--open .stage__chev { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 30%, var(--line)); background: color-mix(in srgb, var(--blue) 7%, var(--surface)); }
+.detail .task__goal-toggle { gap: 4px; border-radius: var(--wf-radius-md); }
+.detail .task__goal-toggle:hover, .detail .task__goal-toggle--open {
+  border-color: color-mix(in srgb, var(--blue) 28%, var(--line)); background: color-mix(in srgb, var(--blue) 7%, transparent);
+}
+.detail .task__goal-chev { display: inline-block; font-size: 10px; line-height: 1; transition: transform .16s ease; }
+.detail .task__goal-toggle--open .task__goal-chev { transform: rotate(180deg); }
+
+@media (max-width: 1100px) {
+  .detail .hero__deliverable { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 10px 12px 11px; }
+  .detail .hero__deliverable-line { grid-column: 1; }
+  .detail .hero__deliverable > .hero__desc-toggle { grid-column: 1; justify-self: start; min-height: 40px; padding: 6px 0 0; }
+  .detail .hero__deliverable-more { min-height: 40px; }
+  .detail .stages__toggle-all { min-height: 40px; }
+  .detail .stage__head { grid-template-columns: 30px minmax(0, 1fr) 24px; }
+  .detail-portal .detail-note { padding: 18px 16px; }
+  .detail-portal .detail-note__outcome { font-size: calc(15px * var(--mk-fs-scale)); }
+  .detail-portal .detail-note__meta--block .detail-note__meta-item { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .detail-portal .detail-note__more { min-height: 40px; }
+}

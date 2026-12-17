@@ -5,6 +5,7 @@
  * 完成信号与终检处理结果。所有判定仍是确定性代码，不含 LLM 调用。
  */
 import { logger } from '../../utils/logger';
+import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
 import type { TeachingTurnOutput } from '../../skills/teaching-turn';
 import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
 import type { TeachingSessionRecord, TeachingSessionMessage } from './TeachingSessionRepository';
@@ -31,8 +32,9 @@ import {
   normalizeStudentNeed,
   resolveBranchDecision,
 } from './lesson-contract';
-import { shouldDeferCompletionForClosure } from './teaching-closure';
+import type { ClosureGateDecision } from './teaching-closure';
 import { COMPLETION_TURNS_BACKSTOP } from './teaching-session-views';
+import { completionHoldReason } from './lesson-phase';
 import { buildCheckpointCodeArbitration } from './teaching-checkpoint';
 import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveDialogueEvidence } from './checkpoint-shared';
 import {
@@ -64,7 +66,7 @@ export interface TeachingTurnEvaluation {
   completionReady: boolean;
   forcedCompletionLoopBreak: boolean;
   closureRepeatStreak: number;
-  closureGate: ReturnType<typeof shouldDeferCompletionForClosure>;
+  closureGate: ClosureGateDecision;
   exitTicketState: ExitTicket | null;
   exitTicketHistory: ExitTicket[];
   dialogueEvidence: DialogueSemanticEvidence[];
@@ -105,6 +107,8 @@ export interface TeachingTurnEvaluationParams {
   turnRuntimeEnvelope: { businessState?: { phase?: string | null; isTerminal?: boolean } } | null;
   /** 本轮前置结构信号（决策模型；未启用/超时为 null）。用于判断学员是否仍在求助/困惑。 */
   precheck?: import('../../skills/teaching-turn').TeachingPrecheck | null;
+  /** 学员本轮明确表达结束意图（由引擎传入）；收束 hold 不拦这种退出。 */
+  endIntent?: boolean;
 }
 
 export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams): Promise<TeachingTurnEvaluation> {
@@ -114,7 +118,10 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     message, updatedMessages, submittedCheckpoint, checkpointId, checkpointJudgement,
     exitTicketGradedThisTurn, exitTicketAttempts, exitTicketFormatMiss,
     phaseView, boardForTurn, taughtSoFar, turnRuntimeEnvelope, precheck,
+    endIntent,
   } = params;
+  // A/B 隔离：v2 试点不把教学模型 ktEstimate 自述算成独立证据；baseline 保持原行为。
+  const evidenceV2 = resolveEvidenceV2Assignment({ userId: session.userId, pathId: session.learningPathId }).enabled;
   let exitTicketState = params.exitTicketState;
   const exitTicketHistory = [...params.exitTicketHistory];
   // 没有模型产出就没有可评估的输出：下方 reconcileTeachingKnowledgeState 会直接读 output.knowledge，
@@ -278,8 +285,10 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   const dialogueEvidence: DialogueSemanticEvidence[] = [...resolveDialogueEvidence(previousTeachingState, sessionArtifacts)];
   const isDialogueLesson = phaseView?.state.profile === 'dialogue';
   const substantiveStudentTurn = String(message || '').replace(/[^\p{L}\p{N}]/gu, '').length >= 8;
-  const oralMasteryClaim = precheck?.masteryClaim === true;
-  if (isDialogueLesson && substantiveStudentTurn && !oralMasteryClaim) {
+  // 2026-12-18：删除 oralMasteryClaim 对 dialogueEvidence 的一票否决。它来自 precheck 的语义分类；
+  // 真实课堂里一句 32 字实质总结被标成“掌握宣称”，整轮 evidence 被丢掉（kc-2a 0.78 → 误判缺 KC）。
+  // 口头掌握仍由 turn-move.lockMasteryPromotion 锁“掌握状态晋升”，不再用第二个语义判断吞课堂证据。
+  if (isDialogueLesson && substantiveStudentTurn && !evidenceV2) {
     const rawConceptMastery = teachingOutput.analysis?.ktEstimate?.conceptMastery;
     const conceptMastery = Array.isArray(rawConceptMastery) ? rawConceptMastery : [];
     const nowIso = new Date().toISOString();
@@ -317,7 +326,8 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
       ...currentCheckpointRows,
     ],
     exitTickets: exitTicketState ? [exitTicketState] : [],
-    dialogueEvidence,
+    // v2 只认独立 judge 的 quote-anchored evidence；教学模型自述即使入库，也只是诊断 artifact。
+    dialogueEvidence: evidenceV2 ? [] : dialogueEvidence,
     knowledgeState: mergedKnowledge,
     teachingTurns,
     // 阶段协议下，收束之前看板证据要过「点名门」：这个 KC 全课一次没被提到，不算已覆盖。
@@ -334,16 +344,15 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   // 只有「建课时已落库」的契约才作为完成硬门（旧会话/单测夹具没有契约 → 保持旧完成口径）；
   // 引擎补建的契约仅用于提示词与观测，不改变完成率。
   const persistedContract = sessionArtifacts.lessonContract as LessonContract | undefined;
-  const contractEnforced = !!persistedContract
+  // evidence-v2 试点：契约报告照常计算（met/covered/independent 仍如实落库），
+  // 但不再把「独立证据数」当完成硬门去否决 LLM 的完成信号；baseline 仍按旧门。
+  const contractGateActive = !!persistedContract
     && persistedContract.coreKcs?.length > 0
-    && process.env.LESSON_CONTRACT_ENFORCE !== '0';
-  // 复核收窄（2026-12-16）：过载不是无条件 met —— 用同一最低门槛（≥1 个独立证据 + 达到 minTurns，
-  // 忽略 missingKcs/终检）。overload + 0 独立证据仍被 contractBlocked 拦住；exit ticket 仍按过载不强制发。
-  const overloadRelaxedMet = overloadRelaxedForContract
-    ? evaluateOverloadRelaxedContract({ contract: lessonContract, evaluation: contractEvaluation, teachingTurns }).met
-    : false;
-  const effectiveContractMet = contractEvaluation.met || overloadRelaxedMet;
-  const contractBlocked = contractEnforced && !effectiveContractMet;
+    && process.env.LESSON_CONTRACT_ENFORCE !== '0'
+    && !evidenceV2;
+  // 2026-12-18（用户口径）：契约 met 只做报告，不再拦完成/收束。
+  // 证据是否“够”是语义判断；用它当硬门会在真实课堂造成 close 后无法下课的僵局（尤其无题卡的 dialogue）。
+  // contractEvaluation / overload 放宽仍如实写入 lessonReport；完成由教师完成提议 + 学员确认。
 
   // 课末独立终检（2026-11-19）：收束信号出现时，先过一道与课内检查点分离的终检题；
   // - 未发过/上一题失败 → 生成新题（每题都是新情境），本轮不完成；
@@ -361,7 +370,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     exitTicketBlocked = true;
   }
   // 认知对话模式（dialogue profile）不强制弹出课末选择题终检；exam/full/compact 保持原终检流程。
-  if (contractEnforced && rawCompletionSignal && !isDialogueLesson && !overloadRelaxedForContract) {
+  if (contractGateActive && rawCompletionSignal && !isDialogueLesson && !overloadRelaxedForContract) {
     if (exitTicketPending) {
       exitTicketBlocked = true;
     } else if (!exitTicketPassed && exitTicketAttempts < MAX_EXIT_TICKET_ATTEMPTS) {
@@ -411,45 +420,14 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     // 引擎永远不发 completionCandidate，与 report/finalize 口径分裂。终检失败本身不冒充
     // 证据，是否达成统一交给 contractBlocked（contractEvaluation.met）把关。
   }
-  if (contractBlocked && rawCompletionSignal) {
-    logger.info('[AITeaching] 课堂契约未达成：完成信号暂缓', {
-      sessionId: session.id,
-      covered: contractEvaluation.coveredKcs,
-      missing: contractEvaluation.missingKcs,
-      independent: `${contractEvaluation.independentCount}/${contractEvaluation.requiredIndependent}`,
-      reasons: contractEvaluation.reasons,
-    });
-  }
-  // 只有「本轮本来会发完成信号」时，收口门禁才有意义。此前无论是否会完成，
-  // 只要回复带问号就 +1，长课里前 6 个普通提问就把绝对上限/唯一宽限消耗光，
-  // 课末真正的新末问反而被直接收掉（外部独立评审 P0）。
-  const wouldComplete = completionSignal
-    && !contractBlocked
-    && !exitTicketBlocked;
-  const closureGate = wouldComplete
-    ? shouldDeferCompletionForClosure({
-        reply: teachingOutput.reply || '',
-        pendingCheckpoint: previousTeachingState.pendingCheckpoint,
-        checkpointEmittedThisTurn: !!teachingOutput.control?.checkpoint,
-        awaitingLearnerResponse: teachingOutput.control?.awaitingLearnerResponse === true,
-        emittedCheckpointQuestion: typeof teachingOutput.control?.checkpoint?.question === 'string'
-          ? teachingOutput.control.checkpoint.question
-          : null,
-        priorDeferrals: Number(previousTeachingState.completionDeferrals) || 0,
-        previousDeferredQuestion: typeof previousTeachingState.completionDeferralQuestion === 'string'
-          ? previousTeachingState.completionDeferralQuestion
-          : null,
-        priorDeferralsForSameQuestion: Number(previousTeachingState.completionDeferralQuestionCount) || 0,
-        capGraceUsed: previousTeachingState.completionCapGraceUsed === true,
-      })
-    : { defer: false, reason: null as null, questionKey: null as string | null };
-  // 收尾循环打断（2026-11-13 u07 实证）：内容讲完后老师连续多轮重发近同构收尾话术、
-  // 学员只会「好/收到/回去练」，完成信号却因软进度地板/模型信号未齐而永不落地——
-  // 10 分钟被同义重复占满，黑盒侧 confirm_complete 一直可点但实验被循环拖到 abandon。
-  // 循环信号 = 老师连续收尾（收尾话术或模型自报完成候选）且学员无新问题；连续 ≥3 轮
-  // 且知识面已冻结、无 pending 检查点时，绕过软条件强制放行完成信号，让完成确认面板
-  // 出现。finalize 门禁按 closureLoopBreakReleased 同步放行（#164 两门禁同源纪律）。
-  const priorClosureRepeatStreak = Number(previousTeachingState.closureRepeatStreak) || 0;
+  // 第一性原理（2026-12-17 真人走查后简化）：完成信号是老师发出的「这一节可以结了」的**提议**，
+  // 平台给学员一张收束确认卡（事实清单 + 完成并结算 / 再练一会儿），由真人拍板；若卡上点
+  // 「完成并结算」，就是明确的收尾确认（前端带 confirmOpenQuestion）。
+  // 2026-12-17 晚：**只留一个机械 hold**——老师本轮 control.awaitingLearnerResponse === true
+  // 时，不把收束卡和未答问题贴在同一轮。它不是语义判断，不能证明学会/想结束；
+  // 上一版试过用关键词/studentNeed 猜语义，已撤回（用户口径：代码不做第二语义法官）。
+  // 真正的「课是否成立」由 criteria 证据/独立 judge 决定，见 REVERSE-AUDIT-20261217.md。
+  // 收束卡点 = close 且 phaseTurns>=CLOSE_TURN_CAP；该轮若仍 awaiting 就再压一轮，到 cap+1 放行（liveness）。
   // 学员是否仍在求助/困惑：只认结构化信号（precheck 判定 + 模型本轮 analysis），不再用
   // 「消息里有没有问号 / 有没有祈使句」猜。旧口径会把「我还是不懂」「卡住了」当成没有新问题，
   // 助推下面 streak 把课强行收掉。
@@ -460,6 +438,34 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     || teachingOutput.analysis?.studentNeed === 'deeper'
     || teachingOutput.analysis?.studentNeed === 'prerequisite_gap'
     || (Array.isArray(teachingOutput.analysis?.confusionPoints) && teachingOutput.analysis.confusionPoints.length > 0);
+  const wouldComplete = completionSignal && !exitTicketBlocked;
+  const closureGate: ClosureGateDecision = { defer: false, reason: null, questionKey: null };
+  const phaseTurns = Number((phaseView?.state as { phaseTurns?: unknown } | undefined)?.phaseTurns) || 0;
+  const completionHold = completionHoldReason({
+    awaitingLearnerResponse: teachingOutput.control?.awaitingLearnerResponse === true,
+    exitTicketJustPassed,
+    endIntent: endIntent === true,
+    phase: phaseView?.state.phase ?? null,
+    phaseTurns,
+  });
+  let completionReady = wouldComplete && completionHold === null;
+  if (wouldComplete && completionHold !== null) {
+    logger.info('[AITeaching] 收束提议先压一轮（结构 hold）', {
+      sessionId: session.id,
+      reason: completionHold,
+      phase: phaseView?.state.phase ?? null,
+      phaseTurns,
+      awaitingLearnerResponse: teachingOutput.control?.awaitingLearnerResponse === true,
+      completionDue: phaseView?.completionDue === true,
+    });
+  }
+  // 收尾循环打断（2026-11-13 u07 实证）：内容讲完后老师连续多轮重发近同构收尾话术、
+  // 学员只会「好/收到/回去练」，完成信号却因软进度地板/模型信号未齐而永不落地——
+  // 10 分钟被同义重复占满，黑盒侧 confirm_complete 一直可点但实验被循环拖到 abandon。
+  // 循环信号 = 老师连续收尾（收尾话术或模型自报完成候选）且学员无新问题；连续 ≥3 轮
+  // 且知识面已冻结、无 pending 检查点时，绕过软条件强制放行完成信号，让完成确认面板
+  // 出现。finalize 门禁按 closureLoopBreakReleased 同步放行（#164 两门禁同源纪律）。
+  const priorClosureRepeatStreak = Number(previousTeachingState.closureRepeatStreak) || 0;
   // 循环信号：只认模型自报完成候选（结构化）。低增量重复只打遥测，不再驱动强制完成
   // （2026-12-07：它曾与 streak 相乘，把「老师换着说法重讲同一处」误判成收尾循环）。
   const adjacentRepetition = assessAdjacentRepetition(
@@ -480,13 +486,13 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   const learnerShortAckStreak = computeLearnerShortAckStreak(updatedMessages);
   const shortAckInstructionLoopBreak = closureRepeatStreak >= 2
     && learnerShortAckStreak >= 2;
-  let completionReady = wouldComplete && !closureGate.defer;
   let forcedCompletionLoopBreak = false;
   // 2026-12-07 真人测试（校内学业 场景三）：本分支此前只看 contractBlocked，漏了 exitTicketBlocked——
   // 同一轮里「强制放行完成信号」与「课末终检已发出」同时成立（同一 traceId 1796648460464-h31qc7oz3：
   // 学员看到的是一句话宣布这节课结束，紧接着又弹出一道终检题）。终检是独立证据通道，题目还没答，
   // 本轮不能算完成：补 !exitTicketBlocked，把「宣布完成」与「发新题」钉成互斥。
-  if (!completionReady && !extensionMode && !contractBlocked && !exitTicketBlocked
+  if (!completionReady && !extensionMode && !exitTicketBlocked
+    && completionHold === null
     && ((targetsFrozenBefore && noPendingPoints && closureRepeatStreak >= 3) || shortAckInstructionLoopBreak)) {
     completionReady = true;
     forcedCompletionLoopBreak = true;
@@ -497,13 +503,6 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
       learnerShortAckStreak,
       loopBreakKind: shortAckInstructionLoopBreak ? 'short-ack-instruction-loop' : 'frozen-targets',
       avgTargetProgress: Number(avgTargetProgress?.toFixed?.(3) ?? avgTargetProgress),
-    });
-  }
-  if (closureGate.defer) {
-    logger.info('[AITeaching] 收口闭合门禁：完成信号延迟一轮（末问未答，先让学员作答）', {
-      sessionId: session.id,
-      reason: closureGate.reason,
-      deferrals: (Number(previousTeachingState.completionDeferrals) || 0) + 1,
     });
   }
   const envelopeCompletionSignal =

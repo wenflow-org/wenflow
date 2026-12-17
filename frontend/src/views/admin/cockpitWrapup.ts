@@ -134,10 +134,10 @@ export function useCockpitWrapup(
   })
   const wrapupEmptyHint = computed(() =>
     // 2026-10-12 总结页纯化后，本页的「总结」= 终局总结 + 单课总结两族；
-    // 空态把两者的出现时机一次说清，免得「看不到总结」再问一遍
+    // 2026-12-18 用户走查：空态标题统一走 MkEmptyState「还没有学习总结」，这里只补一句出现时机。
     isRealMode.value
-      ? '尚无可显示的总结：单课总结在每节课完成后出现，终局总结在全部课程完成后生成。'
-      : '尚无学习总结。产生进度后点击「生成总结」，单课总结在每节课完成后出现。'
+      ? '单课总结在每节课完成后出现，终局总结在全部课程完成后生成。'
+      : '单课总结在每节课完成后出现；有学习进度后，可在总结页生成终局总结。'
   )
   return {
     hasWrapup, wrapupObject, wrapupSections, wrapupFieldCards,

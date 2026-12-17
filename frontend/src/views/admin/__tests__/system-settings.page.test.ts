@@ -2,11 +2,12 @@
  * 系统设置页（2026-11-01 用户「这四个拆出来，和模型与接入作为一个页面，
  * 但是模型与接入要改名字了」）。
  *
- * 合并后的形状：一个宿主 + 四个并列页签（模型与外部接入 / 数据导出 / 会话安全 / 访问与安全）。
+ * 合并后的形状：一个宿主 + 五个并列页签（模型与外部接入 / 数据导出 / 会话安全 / 访问与安全 / 运维工具）。
  * 2026-12-06：插件页签下线，联网搜索并入「模型与外部接入」。
- * 2026-11-11：运维工具页签下线，事件投递处置并入健康中心（?tab=tools 由路由改投 /admin/health-center）。
+ * 2026-11-11：运维工具页签一度下线，事件投递处置并入健康中心。
+ * 2026-12-17：运维工具从侧栏收起，暂放回系统设置最后一个页签（?tab=tools；旧 /admin/ops-tools 改投）。
  * 本文件守住四件容易在后续改动中走形的事：
- *  1) 四个页签都在位，且默认落在「模型与外部接入」；
+ *  1) 五个页签都在位，且默认落在「模型与外部接入」；
  *  2) ?tab= 是宿主自己的键：只做成员校验、不认识的回落首页签且不改写地址栏；
  *  3) 「模型与外部接入」面板懒挂载 + v-show 常驻——它在切页签时**不能**被销毁，
  *     否则未保存的接入配置会静默丢掉（它的 onBeforeRouteLeave 拦不住同 route 的 ?tab= 变化）；
@@ -38,6 +39,15 @@ const apiObject = vi.hoisted(() => {
       list: vi.fn(async () => ok({ tools: [] })),
       listMcpTools: vi.fn(async () => ok({ tools: [] })),
     },
+    // 2026-12-17：运维工具页签（embedded OpsTools）的读取 API
+    adminBackgroundJobsApi: {
+      list: vi.fn(async () => ok({ items: [], counts: { pending: 0, running: 0, completed: 0, failed: 0, cancelled: 0 }, limit: 50 })),
+      requeue: vi.fn(async () => ok({})),
+      cancel: vi.fn(async () => ok({})),
+    },
+    adminSessionRecoveryApi: {
+      retryFinalization: vi.fn(async () => ok({})),
+    },
   }
 })
 
@@ -51,6 +61,8 @@ vi.mock('@/api/adminApi', async (importOriginal) => {
     adminLearningContentApi: apiObject.adminLearningContentApi,
     adminPluginsApi: apiObject.adminPluginsApi,
     adminMcpApi: apiObject.adminMcpApi,
+    adminBackgroundJobsApi: apiObject.adminBackgroundJobsApi,
+    adminSessionRecoveryApi: apiObject.adminSessionRecoveryApi,
   }
 })
 vi.mock('../live', async () => {
@@ -101,6 +113,7 @@ import ApiConfig from '../ApiConfig.vue'
 import DataExportPanel from '../DataExportPanel.vue'
 import SessionSecurity from '../SessionSecurity.vue'
 import AccessControl from '../AccessControl.vue'
+import OpsTools from '../OpsTools.vue'
 
 async function mountHost(route = '/admin/system-settings') {
   const router = createRouter({
@@ -116,13 +129,13 @@ async function mountHost(route = '/admin/system-settings') {
   return { wrapper, router }
 }
 
-describe('系统设置宿主：四个页签', () => {
+describe('系统设置宿主：五个页签', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('页签依次是 模型与外部接入 / 数据导出 / 会话安全 / 访问与安全，且不挂计数角标', async () => {
+  it('页签依次是 模型与外部接入 / 数据导出 / 会话安全 / 访问与安全 / 运维工具，且不挂计数角标', async () => {
     const { wrapper } = await mountHost()
     const tabs = wrapper.findAll('.tabs .tab').map((t) => t.text())
-    expect(tabs).toEqual(['模型与外部接入', '数据导出', '会话安全', '访问与安全'])
+    expect(tabs).toEqual(['模型与外部接入', '数据导出', '会话安全', '访问与安全', '运维工具'])
     expect(wrapper.findAll('.tab__count')).toHaveLength(0)
     wrapper.unmount()
   })
@@ -139,6 +152,7 @@ describe('系统设置宿主：四个页签', () => {
     ['export', DataExportPanel, '#ss-panel-export'],
     ['security', SessionSecurity, '#ss-panel-security'],
     ['access', AccessControl, '#ss-panel-access'],
+    ['tools', OpsTools, '#ss-panel-tools'],
   ])('?tab=%s 渲染对应面板', async (key, comp, sel) => {
     const { wrapper } = await mountHost(`/admin/system-settings?tab=${key}`)
     expect(wrapper.findComponent(comp as never).exists()).toBe(true)
@@ -172,7 +186,7 @@ describe('系统设置宿主：四个页签', () => {
       wrapper.unmount()
       return has
     }
-    for (const t of ['api', 'export', 'security', 'access']) {
+    for (const t of ['api', 'export', 'security', 'access', 'tools']) {
       expect(await at(t), `tab=${t} 不该出现页面级刷新注册表`).toBe(false)
     }
   })
@@ -223,6 +237,7 @@ describe('切页签不得丢掉未保存的接入配置', () => {
       ['export', DataExportPanel, '#ss-panel-export'],
       ['security', SessionSecurity, '#ss-panel-security'],
       ['access', AccessControl, '#ss-panel-access'],
+      ['tools', OpsTools, '#ss-panel-tools'],
     ] as const
     for (const [key, comp, sel] of cases) {
       await router.push(`/admin/system-settings?tab=${key}`)

@@ -139,7 +139,9 @@
   }
   /* 宽屏板书已常驻在左栏：阶段条右侧的「板书」弹层入口是重复动作，
      而且未按状态（空心方框）容易被读成「没勾选」——板课时隐藏。 */
-  .learn__body--with-board .lessonbar__board { display: none; }
+  /* 2026-12-18：补 .learn 抬一级权重——part-06 的 .learn .lessonbar__board{display:inline-flex}
+     同权重更晚注入，之前这条隐藏被压掉，宽屏左栏已常驻板书、右上角还多一颗重复按钮。 */
+  .learn .learn__body--with-board .lessonbar__board { display: none; }
   /* 阶段条通栏：它自己就是滚动区的顶栏，不能被内容列的 880 上限截成一条缝。 */
   .learn__body--with-board .tutor__scroll > .lessonbar { max-width: none; }
   .learn__body--with-board .tutor { height: 100%; min-height: 0; }
@@ -184,8 +186,6 @@
     overflow: hidden;
     overscroll-behavior: contain;
   }
-  /* 同一块板不在聊天流里重复一次：宽屏以常驻区为准 */
-  .learn__body--with-board .board-inline { display: none; }
   /* 宽屏材料已固定在左栏，不在开场聊天气泡里再占一屏 */
   .learn__body--with-board .msg__material,
 .learn__body--with-board .msg__material-toggle { display: none; }
@@ -438,8 +438,10 @@
 }
 /* 有阶段条/板书时，顶部留白交给 .tutor，而不是滚动区自己的 padding：
    sticky 条按 scrollport 顶部吸附，滚动区 padding 会在条上方留一条透明带，
-   滚过去的正文就从缝里露出半行字（2026-11-26 目检）。 */
-.learn .tutor--phase { padding-top: 10px; }
+   滚过去的正文就从缝里露出半行字（2026-11-26 目检）。
+   2026-12-18 用户走查「PC 要点上方怎么还空了一行」：这 10px 顶留白正落在
+   要点条上方、读成一整行空白；sticky 条本身有实色底，直接贴卡片上沿，改 0。 */
+.learn .tutor--phase { padding-top: 0; }
 /* 两节写满：≤640 档的 `.tutor__scroll { padding: 14px }` 在文件后面，单类名压不住它。 */
 .learn .tutor .tutor__scroll--phase { padding-top: 0; }
 /* 消息从上方开始、向下生长：桌面**刻意不做贴底**（同目标对话页）。

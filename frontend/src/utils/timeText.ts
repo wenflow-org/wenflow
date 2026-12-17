@@ -8,11 +8,15 @@
 const PSEUDO_TIME_PATTERNS: RegExp[] = [
   /每[次天]\s*约?\s*\d+\s*分钟[，,。；;]?\s*/g,
   /每[次天]\s*约?\s*[一二三四五六七八九十两]+[来多]?\s*分钟[，,。；;]?\s*/g,
+  /* 2026-12-17 文案优化：路径摘要里常见的生成腔尾句「，按平台默认节奏单次约 25 分钟推进。」
+     一并剥掉——「按平台默认节奏」不是学习者给的时间约束，也和「单次约 N 分钟」重复。 */
+  /[，,]\s*按平台默认节奏[^。；;]*?推进[，,。；;]?\s*/g,
+  /按平台默认节奏[^。；;]*?推进[，,。；;]?\s*/g,
 ];
 
 export function stripPseudoTime(text: string | null | undefined): string {
   if (!text) return '';
   let out = text;
   for (const pattern of PSEUDO_TIME_PATTERNS) out = out.replace(pattern, '');
-  return out.replace(/[ \t]{2,}/g, ' ').trim();
+  return out.replace(/[ \t]{2,}/g, ' ').replace(/[，,；;]\s*$/, '').trim();
 }

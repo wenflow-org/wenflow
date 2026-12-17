@@ -11,6 +11,7 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
+import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
 import { enqueueProfileStateReviewRefreshJob } from '../jobs/followup-tasks';
 import { assembleLearningState } from './assemble-learning-state';
 import { learnerProjectionService, type ReviewProjection } from './LearnerProjectionService';
@@ -83,6 +84,8 @@ export interface LearnerStateReviewPayload {
    * 落进本评审投影（`learner_projections` scope=review），可审计、可回溯；无诊断时为 null。
    */
   truthDiscovery?: ConceptTruthAdjudication[] | null;
+  /** A/B 标识：v2 试点走 evidence-digest、BKT 不由 review LLM 写入；缺省 legacy。 */
+  evidenceMode?: 'v2';
 }
 
 export function reviewProjectionKey(userId: string, pathId?: string | null): string {
@@ -212,14 +215,20 @@ class LearnerStateReviewService {
     const insights = learningDecisionFeedService.build({ paths, sessions, learnerSnapshot, summary });
     const projection = learnerProjectionService.toReviewProjection(learnerSnapshot);
 
-    const { source, diagnosis } = await runModelDiagnosis(learnerSnapshot, projection, userId, primaryPath.id);
+    // A/B 隔离（evidence-v2）：review 只拿 evidence 行 digest，不再用 recentEvidence signal 投票；
+    // BKT 也不在这里由 LLM 的 conceptAssessments 推进。
+    const evidenceV2 = resolveEvidenceV2Assignment({ userId, pathId: primaryPath.id }).enabled;
+    const reviewRecentEvidence = evidenceV2
+      ? await buildEvidenceV2Digest(userId, primaryPath.id)
+      : buildRecentEvidence(learnerSnapshot);
+    const { source, diagnosis } = await runModelDiagnosis(learnerSnapshot, projection, userId, primaryPath.id, reviewRecentEvidence);
 
     // 3a：用诊断观测做 BKT 时序更新（零训练），并把信念摘要附入评审载荷。
     // Q7 接线：观测不再直接采用 LLM 的 mastered/not，而是把 LLM 推断与**代码裁决锚题**等
     // 多源主张交给 truth-discovery 融合——代码裁决优先，LLM/自评不静默覆盖（来源拆解留痕）。
     let beliefs: Record<string, number> | null = null;
     let truthDiscovery: ConceptTruthAdjudication[] | null = null;
-    if (diagnosis?.conceptAssessments?.length) {
+    if (!evidenceV2 && diagnosis?.conceptAssessments?.length) {
       const conceptKeys = diagnosis.conceptAssessments.map((item) => item.conceptKey);
       // 难度档位来自 concept-load 的 LLM 判定（**只读缓存**，不在此处调 LLM）；
       // 缺档位即走 medium，行为与旧版一致。
@@ -249,10 +258,20 @@ class LearnerStateReviewService {
       }
     }
 
+    if (evidenceV2) {
+      // 先读现有信念显示；不因 review LLM 的 conceptAssessments 再写观察。evidence 驱动的更新留给
+      // evidence writer/aggregator 接入后按 evidence 行应用（本阶段不消费任何 LLM 语义 VETO）。
+      const existingBeliefs = await conceptBeliefService.getBeliefs(userId, primaryPath.id).catch(() => null);
+      if (existingBeliefs) {
+        const entries = Object.entries(existingBeliefs.beliefs) as Array<[string, { pKnowL: number }]>;
+        beliefs = Object.fromEntries(entries.map(([key, value]) => [key, value.pKnowL]));
+      }
+    }
+
     const generatedAt = new Date().toISOString();
 
     // 3b：先结算历史待核对断言，再把本次诊断断言入账，最后取可信度
-    const recentEvidenceDigest = buildRecentEvidence(learnerSnapshot);
+    const recentEvidenceDigest = reviewRecentEvidence;
     const opportunityAt = learnerSnapshot?.freshness?.basedOn?.latestTaskCompletionAt
       || learnerSnapshot?.freshness?.basedOn?.latestTeachingSessionAt
       || null;
@@ -323,6 +342,7 @@ class LearnerStateReviewService {
       calibration,
       claimCalibration,
       truthDiscovery,
+      ...(evidenceV2 ? { evidenceMode: 'v2' as const } : {}),
     };
 
     await prisma.learner_projections.upsert({
@@ -366,12 +386,13 @@ async function runModelDiagnosis(
   projection: ReviewProjection,
   userId: string,
   pathId: string,
+  recentEvidenceForReview: Array<{ id: string; signal: string; concepts: string[]; at: string }>,
 ): Promise<{ source: 'rules' | 'model'; diagnosis: LearnerStateReviewDiagnosis | null }> {
   try {
     const result = await executeSkillWithResult(auxSkillDefinitionMap['profile-state-review'], {
       learnerDigest: projection.learnerDigest,
       knowledgeDigest: projection.knowledgeDigest,
-      recentEvidence: buildRecentEvidence(learnerSnapshot),
+      recentEvidence: recentEvidenceForReview,
       // 上一轮评审的洞察回注（此前硬编码 []）：让模型能"接着上次说"，而不是每轮都从零开始（审计 §3.19 P0④）
       priorInsights: await learnerStateReviewService
         .getActiveInsights(userId, pathId, { limit: 5 })
@@ -478,6 +499,36 @@ function conceptsForClaimText(claim: string, snapshot: LearnerSnapshot): string[
     if (text.includes(normIdentity) || normIdentity.includes(text)) candidates.add(identity);
   }
   return Array.from(candidates).slice(0, 3);
+}
+
+/** v2：review 只读 learner_evidence 的 transfer 行；不再从任务/摘要 signal 生成投票清单。 */
+async function buildEvidenceV2Digest(
+  userId: string,
+  pathId: string,
+): Promise<Array<{ id: string; signal: string; concepts: string[]; at: string }>> {
+  const rows = await prisma.learner_evidence.findMany({
+    where: { userId, pathId, evidenceType: 'transfer:evidence' },
+    orderBy: { occurredAt: 'desc' },
+    take: 10,
+    select: { id: true, payload: true, occurredAt: true },
+  });
+  return rows
+    .map((row) => {
+      const payload = parseJsonSafe<Record<string, unknown>>(row.payload) || {};
+      if (payload.status === 'superseded') return null;
+      const name = typeof payload.kcName === 'string' && payload.kcName.trim()
+        ? payload.kcName.trim()
+        : (typeof payload.kcId === 'string' ? payload.kcId : '');
+      const level = typeof payload.level === 'string' ? payload.level : 'unknown';
+      const independence = typeof payload.independence === 'string' ? payload.independence : 'unknown';
+      return {
+        id: row.id,
+        signal: `${level}/${independence}`,
+        concepts: name ? [name] : [],
+        at: row.occurredAt ? new Date(row.occurredAt).toISOString() : '',
+      };
+    })
+    .filter((row): row is { id: string; signal: string; concepts: string[]; at: string } => row !== null);
 }
 
 /** 从快照取最近证据，赋予稳定引用 id（诊断输出的 evidenceRefs 引用它）。 */

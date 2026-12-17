@@ -16,6 +16,7 @@ import { executeSkill } from '../../../skills';
 import { recordKcMappingDegradation } from './kc-mapping-degradation';
 import { runWithPathGenerationContext } from './generation-request-context';
 import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
+import { applyTruthCardAcceptanceToStageOutputs } from './truth-card-acceptance';
 import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import {
   applyGranularityBoundsToHints,
@@ -938,6 +939,12 @@ async function enrichLearningPathWithAndersonInner(
         pathId,
         error: error instanceof Error ? error.message : String(error),
       });
+    }
+
+    // P1：KC 映射产出 truthCard 后，把 truthCard.criteria 写回任务验收（旧路径无 truthCard 则不动）。
+    const truthCardAcceptance = applyTruthCardAcceptanceToStageOutputs(stageDesignOutputs, kcAnnotation);
+    if (truthCardAcceptance.tasksUpdated > 0) {
+      logger.info('[stage-enrichment] truthCard criteria 已写回任务验收', { pathId, ...truthCardAcceptance });
     }
 
     ctxState.kcAnnotation = kcAnnotation;

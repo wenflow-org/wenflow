@@ -218,7 +218,7 @@ async function openPlatformSettings(wrapper: Awaited<ReturnType<typeof mountApiC
  */
 async function openConnSettings(wrapper: Awaited<ReturnType<typeof mountApiConfig>>) {
   if (!wrapper.find('.ac-conn-dlg').exists()) {
-    await wrapper.findAll('button').find((b) => b.text() === '配置接口')!.trigger('click');
+    await wrapper.findAll('button').find((b) => b.text() === '配置')!.trigger('click');
     await nextTick();
     await flushPromises();
   }
@@ -558,8 +558,9 @@ describe('ApiConfig P1 修复批', () => {
     wrapper.unmount();
   });
 
-  /* 2026-12-13：按「01 主通道连接 → 02 模型能力（对话模型主卡 + 向量/重排/决策三列引擎）→ 03 外部增强」排列。 */
-  it('单页：01 主通道 + 02 对话模型主卡与三列专项引擎 + 03 外部增强常驻', async () => {
+  /* 2026-12-17 用户走查：01/02/03/04 步骤号与「有的在卡里、有的在卡外」的容器语言撤掉，
+     四段统一为同一张 mk-card + 标准卡头；所有「配置」入口统一为同一枚 mk-btn--sm。 */
+  it('单页：四段统一为 mk-card，无 01–04 步骤号；对话模型主卡 + 三列专项引擎 + 外部增强常驻', async () => {
     const wrapper = await mountApiConfig();
     await flushPromises();
     // 一级页签已撤；供应商面板与调用策略同屏
@@ -571,10 +572,21 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.ac-topbar').exists()).toBe(true);
     expect(wrapper.find('.ac-conn').exists()).toBe(false);
     expect(wrapper.find('#mpp-platform-panel-conn').exists()).toBe(false);
-    // 2026-12-13 降噪四步：01 顶部单行接口卡 + 02 教学对话模型卡 + 03 知识检索与辅助模型（三列）+ 04 联网查资料单行卡
-    expect(wrapper.findAll('.ac-step-num, .xsp__step').map((el) => el.text())).toEqual(['01', '02', '03', '04']);
+    // 四段是并列 mk-card 子卡：接口 / 教学对话模型 / 知识检索与辅助模型 / 联网查资料
+    expect(wrapper.findAll('.ac-step-num, .xsp__step')).toHaveLength(0);
+    expect(wrapper.findAll('.ac-conn-body > .mk-card')).toHaveLength(4);
     expect(wrapper.find('.ac-slot-card').exists()).toBe(false);
-    expect(wrapper.findAll('.mpp-eng')).toHaveLength(3);
+    // 03 的节头在卡内，三列槽位是同一张卡的分区，不再各自起 mk-card
+    expect(wrapper.find('.ac-infra > .mk-card__head').text()).toContain('知识检索与辅助模型');
+    expect(wrapper.findAll('.ac-infra .mpp-eng')).toHaveLength(3);
+    expect(wrapper.findAll('.ac-infra .mpp-eng.mk-card')).toHaveLength(0);
+    // 「配置」按钮统一：01 接口 / 02 每模型 / 03 每槽位 / 04 联网资料，全部同一枚 mk-btn--sm，文案一致
+    const configButtons = wrapper.findAll('button').filter((b) => b.text() === '配置');
+    expect(configButtons.length).toBeGreaterThanOrEqual(4);
+    for (const b of configButtons) {
+      expect(b.classes()).toContain('mk-btn');
+      expect(b.classes()).toContain('mk-btn--sm');
+    }
     expect(wrapper.find('.mpp #mpp-platform-panel-models').exists()).toBe(true);
     expect(wrapper.find('.mpp-config').exists()).toBe(false);
     // 单列：正文只剩模型清单一块

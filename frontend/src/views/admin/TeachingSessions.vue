@@ -9,7 +9,7 @@
       </template>
     </MkPageHead>
 
-    <!-- 会话 KPI：需关注 / 异常 / 缺总结 / 有建议 / 完结率。
+    <!-- 会话 KPI（空态也保留同一排 KPI，与学习业务其余四页一致）：需关注 / 异常 / 缺总结 / 有建议 / 完结率。
          2026-10-27 用户「去掉这个 pill，综合设计 KPI 面板和筛选」：KPI 是读数的唯一出处，
          也是可点即筛的快捷入口；卡头不再常驻任何 chip——
          · 需关注（派生视图）→ 点卡筛选，卡头只出现「已应用」可移除胶囊；
@@ -20,7 +20,7 @@
     <!-- 2026-11-22 审计 P2：「有建议」是服务端过滤，生效时 KPI 分母随之换掉。
          2026-11-29 正文降噪：口径改挂 KPI 区 title，不再常驻提示条。 -->
     <section
-      v-if="!embedded && rows.length"
+      v-if="!embedded && (rows.length || !refreshing)"
       class="mk-kpi-grid"
       aria-label="教学会话运维关注量"
       :title="onlyAdvisory ? '当前只统计「有建议」的会话' : undefined"
@@ -370,8 +370,8 @@
       <MkEmptyState
         v-else-if="!loadFailed || isFiltered"
         min
-        :title="isFiltered ? '当前筛选无课堂' : '暂无教学会话'"
-        :description="isFiltered ? '' : '教学会话由学习者在端内发起'"
+        :title="isFiltered ? '当前筛选无教学会话' : '暂无教学会话'"
+        :description="isFiltered ? '当前筛选条件下没有教学会话，清除筛选可查看全部。' : '教学会话由学习者在端内发起。'"
         :action-text="isFiltered ? '清除筛选' : '查看学习者'"
         @action="isFiltered ? clearFilters() : goLearners()"
       />

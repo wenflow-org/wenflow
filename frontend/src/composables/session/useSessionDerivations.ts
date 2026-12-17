@@ -19,13 +19,13 @@ import type { SessionTimeline } from './useSessionTimeline'
 export function useSessionDerivations(ws: SessionWorkspace, tl: SessionTimeline) {
   const {
     session, sessionId, shortId, isRealMode, realKind, isBlackbox, isTerminal, terminalStatus,
-    isInterruptedTerminal, isPaused, manualStopped, teachingTimedOut,
-    autopilot, autopilotRunning, autopilotQueued, autopilotStopping, runLifecycleState,
+    isPaused, manualStopped, teachingTimedOut,
+    autopilot, autopilotRunning, runLifecycleState,
     pathLifecycleStatus, lessonLifecycleStatus, pathDetailTitle, pathGeneratedOrReady, hasPath,
     bindings, teachingDetail, selectedTeachingSessionId, learnLessons, lessonNumber,
     wrapupObject, lessonTree,
     pathMilestonesView, viewedLesson, stageDone, stageActive, lessonContentPending,
-    wrapupProgressState, blackboxStatusWord, learner, goalConversationMessages,
+    wrapupProgressState, blackboxStatusWord, blackboxRunPhase, learner, goalConversationMessages,
     pathProgressText, timelineEntries, pathStatusPath, stageResults
   } = ws
 
@@ -362,12 +362,8 @@ export function useSessionDerivations(ws: SessionWorkspace, tl: SessionTimeline)
   const heroStatusTone = computed(() => {
     if (!session.value) return 'muted'
     if (isBlackbox.value) {
-      // 2026-12-05：跑着是常态，同样不用绿实心块；只有中断才上红
-      if (autopilotRunning.value) return 'muted'
-      if (autopilotQueued.value || autopilotStopping.value) return 'warn'
-      if (isInterruptedTerminal.value) return 'bad'
-      if (terminalStatus.value === 'completed') return 'muted'
-      if (isPaused.value) return 'warn'
+      if (blackboxRunPhase.value === 'interrupted') return 'bad'
+      if (['queued', 'stopping', 'paused'].includes(blackboxRunPhase.value)) return 'warn'
       return 'muted'
     }
     // 路径域徽章映射给的是完整类名（mk-badge--ok），本页 pill 只拼后缀 → 去掉前缀
@@ -395,6 +391,11 @@ export function useSessionDerivations(ws: SessionWorkspace, tl: SessionTimeline)
 
   const statusTitle = computed(() => {
     if (!session.value) return '加载中…'
+    if (isBlackbox.value) return ({
+      running: '黑盒自动运行中（可暂停或终止）', stopping: '正在暂停：等当前回合返回后停住',
+      queued: '正在排队等待运行名额', paused: '已暂停 · 黑盒自动推进已停止（可继续或终止）',
+      interrupted: '黑盒实验已中断', completed: '黑盒实验已完成', idle: '黑盒实验尚未运行'
+    } as Record<string, string>)[blackboxRunPhase.value] || '黑盒实验尚未运行'
     // pill 改报路径状态时（H1 是路径名），悬停说明也必须说同一个对象，不能仍写「课堂已完成」
     if (heroUsesPathStatus.value) return `路径${PATH_STATUS_TEXT[pathLifecycleStatus.value] || statusText(pathLifecycleStatus.value)}`
     // 徽章改报课堂终态时（P1-3），悬停同样按课堂状态说，不能仍拿目标对话的终态冒充
@@ -440,8 +441,8 @@ export function useSessionDerivations(ws: SessionWorkspace, tl: SessionTimeline)
   /** 当前业务进度的文字徽标（2026-11-30）：与「正在查看的 Tab」分离，
       蓝色边框/底色只表达 activeTab，进度状态只在格内这枚小徽标里说。 */
   function stepStatusLabel(st: StageKey): string {
-    /* 黑盒：阶段格与标题同词（2026-12-04）。黑盒不渲染阶段正文，四格只是流程刻度，
-       写「进行中/中断」会与标题的「启动中/已中断」打架。 */
+    /* 黑盒：阶段格与标题同词（2026-12-04）。运行中的阶段格沿用运行态词（启动中 / 自动运行中等），
+       与标题/状态卡一致；2026-12-18 起黑盒也有阶段正文可看，但状态词仍按运行态读。 */
     if (isBlackbox.value) {
       if (stageDone(st)) return '已完成'
       if (stageActive(st) || isCurrentStage(st)) return blackboxStatusWord.value
@@ -472,12 +473,11 @@ export function useSessionDerivations(ws: SessionWorkspace, tl: SessionTimeline)
     return ws.stageProgressParts(st)
   }
   /** 阶段瓦片的悬停说明（2026-11-11）：1280 宽下阶段名/读数可能被省略号截断，
-   *  瓦片本身必须能悬停读全；黑盒下同时说明为何不可切换。 */
+   *  瓦片本身必须能悬停读全；2026-12-18 起黑盒运行中也允许切页签，不再写「不可手动切换」。 */
   function stepTileTitle(st: StageKey) {
     const status = stepStatusLabel(st)
     const metric = stepMeta(st)
     const body = `${ws.stageLabel(st)} · ${status}${metric ? ` · ${metric}` : ''}`
-    if (isBlackbox.value && !isTerminal.value) return `黑盒模式下阶段不可手动切换（${body}）`
     return `查看「${ws.stageLabel(st)}」阶段 · ${body}。阶段完成＝全部课程学完（课堂已收尾或已出总结）`
   }
   /* 2026-11-04：页头「路径 任务 x/y」徽章与「阶段推进」Path 瓦片副标同源同串，

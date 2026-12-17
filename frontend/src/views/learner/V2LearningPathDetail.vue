@@ -82,28 +82,23 @@
             @insert-task-after="insertTaskAfter"
             @insert-task-at-stage-end="insertTaskAtStageEnd"
             @delete-task="deleteTask"
+            @toggle-all-stages="toggleAllStages"
           />
           <PathSideModal
             :side-open="sideOpen"
             :side-zoom="sideZoom"
+            :final-deliverable="finalDeliverable"
             :path-materials="pathMaterials"
             :material-chapters="materialChapters"
             v-model:open-material="openMaterial"
             :material-preview="materialPreview"
-            :scene-summary="sceneSummary"
             :scene-summary-title="sceneSummaryTitle"
             :scene-rows="sceneRows"
-            v-model:intent-open="intentOpen"
-            v-model:bg-expanded="bgExpanded"
-            :intent-preview="intentPreview"
             :scene-problem-background="sceneProblemBackground"
             :lineage-has-adjustment="lineageHasAdjustment"
             :latest-replan-snapshot="latestReplanSnapshot"
-            v-model:lineage-open="lineageOpen"
             :lineage-rows="lineageRows"
-            :lineage-preview="lineagePreview"
             :lineage-source-path-id="lineageSourcePathId"
-            :lineage-created-at="lineageCreatedAt"
             @close="closeSideModal"
             @open-material-reader="openMaterialReader"
             @close-material-preview="closeMaterialPreview"
@@ -213,11 +208,8 @@ const {
   latestReplanSnapshot,
   refreshRollbackAvailability,
   confirmRollback,
-  lineageOpen,
   lineageHasAdjustment,
-  lineageCreatedAt,
   lineageRows,
-  lineagePreview,
   lineageSourcePathId,
   retryCopy,
   doRetry,
@@ -246,6 +238,7 @@ const {
   currentTask,
   currentStageNo,
   toggleStage,
+  toggleAllStages,
   expandedTaskGoalIds,
   toggleTaskGoal,
   lessonCount,
@@ -271,18 +264,14 @@ const {
   openMaterialRef,
   closeMaterialReader,
   openMaterialReader,
-  sceneSummary,
   sceneSummaryTitle,
   sceneRows,
-  bgExpanded,
-  intentOpen,
   sideOpen,
   sideZoom,
   hasSideInfo,
   openSideModal,
   closeSideModal,
   sceneProblemBackground,
-  intentPreview,
 } = side;
 
 function closeMaterialPreview() {

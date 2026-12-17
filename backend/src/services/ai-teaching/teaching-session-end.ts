@@ -10,6 +10,7 @@ import type { ReviewPlan } from '../memory/review-plan.service';
 import { createDomainEvent } from '../../events/contracts';
 import { enqueueDomainEvent } from '../../events/outbox.repository';
 import { now } from '../../core/clock';
+import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
 import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
 import { classifyFinalizationError } from './FinalizationErrors';
 import { hasReliableSessionEvaluation, getSessionFinalizationState, mergeFinalTeachingState } from './SessionFinalizationPolicy';
@@ -232,6 +233,10 @@ export async function endSession(
   // 最后一轮的解法尝试恰恰是整合期最需要的；mode=off 时没有在途任务，零等待。
   await flushPendingObservations(sessionId);
   const sessionEvidence = computeSessionEvidence(session);
+  // evidence-v2 试点：以下三处都是代码对 wrapup LLM 语义的二次改写（负证据降档 /
+  // 证据不足降档 / 剥离「无据」建议）；v2 按用户口径不走这些守卫，保留 LLM 原文，
+  // 把审计留给 evidence ledger / 人工复核。baseline 仍按旧路径。
+  const evidenceV2 = resolveEvidenceV2Assignment({ userId: session.userId, pathId: session.learningPathId }).enabled;
   // #52 P-26 ①：终评必须在收束时刻重算学习快照，不能复用本轮「判是否可完成」时读到的缓存
   // （getLatest 有 5 分钟内存 + 10 分钟投影陈旧窗口）。终评写回的掌握度与判完成看到的必须是同一时点。
   const context = await buildTeachingScenarioContext(session.userId, session.taskId, session, null, {
@@ -294,6 +299,7 @@ export async function endSession(
         // 覆盖边界诚实（修复批 32-①）：wrapup 需要学习目标做范围对照，
         // 否则任务/目标要求 > 课堂覆盖时无法声明「本次未覆盖 X」（reeval27 F_001×5 实证）
         learnerGoal: wrapupLearnerGoal,
+        ...(evidenceV2 ? { evidenceMode: 'v2' as const } : {}),
       },
       learningState: context.learningState ? {
         ...context.learningState,
@@ -370,7 +376,7 @@ export async function endSession(
   // 的点必须核对课内客观反面记录——该概念的检查点未通过/跳过（其后无更晚通过）或有误解记录
   // → 降档（mastered→learning，封顶 79）。证据回链闸只看「学员说过点什么」，拦不住
   // 「说过但被纠过错」（病历单：收束标 mastered/100，同一收束自认工时判断一度混档）。
-  {
+  if (!evidenceV2) {
     // 误解台账（修复批 6 补强）：对话纠错是病历单的主形态（「工时判断一度混档要教师纠正」，
     // 课内没有正式检查点失败记录可对）。模型逐轮上报的误解入 misconception_ledger
     // （lastSessionId 锚定本课）；status != 'addressed' = 本课出现且未被后续正确表现化解。

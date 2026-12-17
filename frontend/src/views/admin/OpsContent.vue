@@ -118,6 +118,14 @@
         action-busy-text="重试中…"
         @action="reload(true)"
       />
+      <MkEmptyState
+        v-else-if="!filtered.length"
+        min
+        :title="emptyStateTitle"
+        :description="emptyStateDescription"
+        :action-text="isFiltered ? '清除筛选' : '去目标对话'"
+        @action="isFiltered ? clearFilters() : goGoalConversations()"
+      />
       <div v-else class="mk-table-scroll">
         <!-- 固定列宽（2026-10-22 与教学会话/目标对话同判例）：自动布局下路径/用户两列按当页
              最长文本分宽，翻页整表跳动；改 fixed + 逐列表头宽度，余量按权重摊开。
@@ -257,21 +265,6 @@
             </tr>
           </tbody>
         </table>
-        <!-- 空态长在表格内部：筛到 0 条时整张表连同表头一起消失，两态之间列宽与列上下文
-             全断（2026-11-02 评审 R12）。compact 而非 min——min 的视口高常量会在
-             滚动容器里撑出一整屏空白。 -->
-        <MkEmptyState
-          v-if="!filtered.length"
-          compact
-          :title="emptyStateTitle"
-          :description="emptyStateDescription"
-          :action-text="isFiltered ? '清除筛选' : '去目标对话'"
-          @action="isFiltered ? clearFilters() : goGoalConversations()"
-        >
-          <!-- 图标用线性图标而不是「◌」字符：字体缺 U+25CC 时只剩两笔几乎看不见的短线，
-               读作"图标没加载出来"（2026-11-02 评审 R11）。 -->
-          <template #icon><Inbox :size="22" :stroke-width="1.7" /></template>
-        </MkEmptyState>
       </div>
 
       <!-- 翻页器常驻（判例 GoalConversations/TeachingSessions）：0 行时也保留页码与条数，
@@ -294,7 +287,6 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue'
-import { Inbox } from 'lucide-vue-next'
 import { timeAgo, errMsg, isPageCacheFresh, liveRefreshSeq, markPageFetched } from './live'
 import { intent, openSubPage } from './store'
 import { adminLearningContentApi, type LearningContentStats, type LearningPathRow } from '@/api/adminApi'
@@ -490,7 +482,7 @@ const isFiltered = computed(() => !!keyword.value.trim() || statusFilter.value !
    选中后就只剩一句「当前筛选无匹配」——运营分不清是这类路径真的没有、还是和别的条件没交集。
    单状态筛选且该档为 0 时，把档名写进标题；档名与下拉同源，避免两处用词不一致。 */
 const emptyStateTitle = computed(() => {
-  if (!isFiltered.value) return '没有学习路径'
+  if (!isFiltered.value) return '暂无学习路径'
   if (statusFilter.value !== 'all') {
     const name = ocStatusPills.value.find((p) => p.key === statusFilter.value)?.name
     if (name) return `当前没有「${name}」的学习路径`
@@ -503,7 +495,7 @@ const emptyStateTitle = computed(() => {
 const emptyStateDescription = computed(() =>
   isFiltered.value
     ? '当前状态或搜索条件下没有路径，可清除筛选查看全部。'
-    : '还没有路径，去「目标对话」查看生成链路。'
+    : '学习者确认目标方案后，生成的路径会汇总在这里。'
 )
 function clearFilters() {
   keyword.value = ''

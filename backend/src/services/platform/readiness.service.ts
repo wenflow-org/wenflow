@@ -1,7 +1,8 @@
 import { decryptSecret } from '../../utils/secret-crypto';
 import { isPlaceholderApiKey } from '../../utils/api-key-placeholder';
-import { FIELD_ROUTING_SEED_MANIFEST, detectFieldRoutingDrift } from '../field-routing/field-routing-bootstrap.service';
+import { buildFieldRoutingSeedManifest, detectFieldRoutingDrift } from '../field-routing/field-routing-bootstrap.service';
 import { checkSkillsReadiness } from '../skill-registry/skills-readiness.service';
+import { loadOrchestrationFiles } from '../field-routing/orchestration-file';
 import { logger } from '../../utils/logger';
 import { access, readdir } from 'fs/promises';
 import path from 'path';
@@ -166,6 +167,8 @@ export class ReadinessService {
 
   private async checkSystemDatabase(checks: ReadinessResult['checks']) {
     try {
+      // 编排文件会热重载：每次就绪检查现读声明，避免拿启动时的旧清单误判字段路由数量。
+      const fieldManifest = buildFieldRoutingSeedManifest(loadOrchestrationFiles());
       const [activePrompts, contractCount, fieldCount, routingCount, agentCount, skillCount, platformConfig] = await Promise.all([
         this.systemDatabase.agent_prompts.findMany({
           where: {
@@ -175,16 +178,16 @@ export class ReadinessService {
           select: { agentId: true }
         }),
         this.systemDatabase.agent_contracts.count({
-          where: { agentId: { in: FIELD_ROUTING_SEED_MANIFEST.contractAgentIds } }
+          where: { agentId: { in: fieldManifest.contractAgentIds } }
         }),
       this.systemDatabase.field_definitions.count({
         // 数量判据按 (stage, fieldId) 复合键计（#125）：展平 fieldIds 的 in 计数会被「字段换阶段后的
         // 残留旧行」抬高（实测 156 vs 清单 148 → /readyz 恒 503），也分不清行落在哪个 stage；
         // 复合键只认声明内的行，残留行不计入（旧行由启动对账清理）。
-        where: { OR: FIELD_ROUTING_SEED_MANIFEST.fieldKeys.map((key) => ({ stage: key.stage, fieldId: key.fieldId })) }
+        where: { OR: fieldManifest.fieldKeys.map((key) => ({ stage: key.stage, fieldId: key.fieldId })) }
       }),
         this.systemDatabase.agent_field_routings.count({
-          where: { OR: FIELD_ROUTING_SEED_MANIFEST.routings }
+          where: { OR: fieldManifest.routings }
         }),
         this.systemDatabase.agent_registrations.count(),
         this.systemDatabase.skill_registrations.count(),
@@ -197,9 +200,9 @@ export class ReadinessService {
       const activePromptIds = new Set(activePrompts.map(prompt => prompt.agentId));
       checks.corePrompts = CRITICAL_PROMPT_IDS.every(agentId => activePromptIds.has(agentId)) ? 'ok' : 'failed';
       checks.aiConfiguration = this.hasValidAIConfiguration(platformConfig) ? 'ok' : 'warning';
-      checks.fieldRouting = contractCount === FIELD_ROUTING_SEED_MANIFEST.contractAgentIds.length
-        && fieldCount === FIELD_ROUTING_SEED_MANIFEST.fieldKeys.length
-        && routingCount === FIELD_ROUTING_SEED_MANIFEST.routings.length
+      checks.fieldRouting = contractCount === fieldManifest.contractAgentIds.length
+        && fieldCount === fieldManifest.fieldKeys.length
+        && routingCount === fieldManifest.routings.length
         ? 'ok' : 'failed';
       checks.gatewayRegistry = agentCount > 0 && skillCount > 0 ? 'ok' : 'failed';
 

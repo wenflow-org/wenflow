@@ -14,7 +14,7 @@
       </div>
     </template>
 
-    <p v-else-if="!error && !detail" class="mr__sub mr-panels__empty">该学习者暂无可复盘的记忆数据。</p>
+    <p v-else-if="!error && !detail" class="mk-empty--line">该学习者暂无可复盘的记忆数据。</p>
 
     <template v-else-if="detail">
 
@@ -102,7 +102,7 @@
             </span>
           </div>
         </template>
-        <p v-else class="mr__sub">暂无温故计划：该学习者名下还没有可安排的记忆痕迹。</p>
+        <p v-else class="mk-empty--line">暂无温故计划：该学习者名下还没有可安排的记忆痕迹。</p>
       </section>
 
       <!-- 嵌入「记忆与调度」页签（compactAudit）：概念归并审计与同族重复压缩为单行轻量状态条，
@@ -309,7 +309,7 @@
             </tbody>
           </table>
           </div>
-          <p v-else class="mr__sub">本次没有达到置信度阈值的归并建议。</p>
+          <p v-else class="mk-empty--line">本次没有达到置信度阈值的归并建议。</p>
 
           <!-- 2026-11-02「让布局自己说话」：撤掉 h4 里那枚副标「置信度不足，需人工确认」——
                它与上级标题「需人工确认」逐字重复（同级「归并建议」「未归类记忆清理」两组也都没有
@@ -371,7 +371,7 @@
             </tbody>
           </table>
           </div>
-          <p v-else class="mr__sub">没有待人工确认项。</p>
+          <p v-else class="mk-empty--line">没有待人工确认项。</p>
 
           <!-- 2026-11-02 冗余副文清理：撤掉副标「误提取的无用概念，确认后清理」——释义与上级
                标题括号逐字重复；「确认后」由本组表格的操作列（确认 / 驳回）自明 -->
@@ -426,7 +426,7 @@
             </tbody>
           </table>
           </div>
-          <p v-else class="mr__sub">没有待清理的未归类记忆。</p>
+          <p v-else class="mk-empty--line">没有待清理的未归类记忆。</p>
 
           <!-- 已执行历史（R7 任务书 B：mode=apply 审计一个入口可见——卡头「已执行历史」开关；
                默认展开保持既有可达性）。含破坏性归并凭据与 alias 式归并凭据两族。
@@ -452,7 +452,7 @@
             </tbody>
           </table>
           </div>
-          <p v-else class="mr__sub">没有可回滚的归并。</p>
+          <p v-else class="mk-empty--line">没有可回滚的归并。</p>
           <p v-if="legacyWindowOnlyMerges.length" class="mr__sub">
             另有 {{ legacyWindowOnlyMerges.length }} 条早期归并：已超出可回滚保留期，页面内暂不支持回滚，如需回滚请联系管理员——
             {{ legacyWindowOnlyMerges.map((m) => m.canonical).slice(0, 3).join('、') }}
@@ -480,7 +480,7 @@
             </tbody>
           </table>
           </div>
-          <p v-else class="mr__sub">没有可回滚的别名归并。</p>
+          <p v-else class="mk-empty--line">没有可回滚的别名归并。</p>
           <p v-if="appliedAliasLegacy.length" class="mr__sub">
             另有 {{ appliedAliasLegacy.length }} 条早期别名归并：已超出可回滚保留期，页面内暂不支持回滚。
           </p>
@@ -489,7 +489,7 @@
             {{ appliedAliasRolledBack.map((m) => m.canonical).slice(0, 3).join('、') }}
           </p>
           </template>
-          <p v-else class="mr__sub">已执行的归并 / 别名归并：暂无记录。</p>
+          <p v-else class="mk-empty--line">已执行的归并 / 别名归并：暂无记录。</p>
           </template>
         </template>
       </section>

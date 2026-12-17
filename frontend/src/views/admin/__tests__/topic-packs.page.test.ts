@@ -207,13 +207,13 @@ describe('方向列表', () => {
     w.unmount()
   })
 
-  it('列表卡头报全量计数，页面不渲染页级读数带', async () => {
-    // 2026-12-05 运营中心方案 A：页签栏不被页级读数卡顶下去
+  it('列表卡头不再显示「共…已启用…有入口」汇总，页面不渲染页级读数带', async () => {
+    // 2026-12-17 用户：平台方向列表头的「共 N 个 · 已启用 N · 有入口 N」描述不要了
     const w = await mountPage()
     expect(w.find('.mk-kpi-grid').exists()).toBe(false)
-    const meta = w.find('.mk-card__head .mk-card__meta').text()
-    expect(meta).toContain('启用 1')
-    expect(meta).toContain('有入口 1')
+    expect(w.find('.mk-card__head .mk-card__meta').exists()).toBe(false)
+    expect(w.find('.mk-card__head').text()).not.toContain('有入口')
+    expect(w.find('.mk-card__head').text()).not.toContain('已启用')
     w.unmount()
   })
 
@@ -223,6 +223,19 @@ describe('方向列表', () => {
     expect(w.text()).toContain('还没有方向')
     expect(w.text()).not.toContain('方向加载失败')
     w.unmount()
+  })
+
+  it('空态只保留一个「新建方向」出口：页头、卡头、主方向提示不重复给', async () => {
+    primeList([], 0)
+    mocks.stats.mockResolvedValue({ data: { data: { total: 0, active: 0, entryOpen: 0, materialTotal: 0, defaultTopicSlug: '' } } })
+    for (const embedded of [false, true]) {
+      const w = mount(TopicPacks, { attachTo: document.body, props: { embedded } })
+      await flushPromises()
+      const createButtons = w.findAll('button').filter((b) => b.text().trim() === '新建方向')
+      expect(createButtons, embedded ? '嵌入运营中心' : '独立页').toHaveLength(1)
+      expect(createButtons[0].classes()).toContain('mk-empty__action')
+      w.unmount()
+    }
   })
 
   it('列表接口失败显示失败态，不伪装成空列表', async () => {
@@ -336,8 +349,8 @@ describe('主方向（页面只围绕一个方向组织）', () => {
     mocks.stats.mockRejectedValue(new Error('boom'))
     const w = await mountPage()
     expect(w.find('[role="alert"]').text()).toContain('无法确定主方向')
-    // 读数失败时不把 0 写成「启用 0 个」
-    expect(w.find('.mk-card__head .mk-card__meta').text()).not.toContain('启用')
+    // 卡头不再显示「共…已启用…有入口」汇总，读数失败也不会把 0 写成正常读数
+    expect(w.find('.mk-card__head .mk-card__meta').exists()).toBe(false)
     expect(w.find('.tp-row').exists()).toBe(true)
     w.unmount()
   })
@@ -690,6 +703,7 @@ describe('工作台：分区页签 / 上线检查 / ⋯ 菜单 / 导入入口', 
     await flushPromises()
     expect(w.find('.mk-pagehead').exists()).toBe(false)
     expect(w.find('.mk-card__head').text()).toContain('导入方向')
+    expect(w.findAll('button').filter((b) => b.text().trim() === '新建方向')).toHaveLength(1)
 
     await openFirstRow(w)
     const topbar = w.find('.tp-topbar').text()
@@ -702,6 +716,7 @@ describe('工作台：分区页签 / 上线检查 / ⋯ 菜单 / 导入入口', 
     const w = await mountPage()
     expect(w.find('.mk-pagehead').text()).toContain('导入方向')
     expect(w.find('.mk-card__head').text()).not.toContain('导入方向')
+    expect(w.findAll('button').filter((b) => b.text().trim() === '新建方向')).toHaveLength(1)
     w.unmount()
   })
 
@@ -741,7 +756,7 @@ describe('工作台：分区页签 / 上线检查 / ⋯ 菜单 / 导入入口', 
 describe('新建方向弹层', () => {
   it('名称为空时不提交，给出中文提示', async () => {
     const w = await mountPage()
-    await w.find('.mk-card__head .mk-btn--primary').trigger('click')
+    await w.find('.mk-pagehead .mk-btn--primary').trigger('click')
     await flushPromises()
     const panel = document.body.querySelector('.tp-modal')
     expect(panel).toBeTruthy()
@@ -757,7 +772,7 @@ describe('新建方向弹层', () => {
   it('填齐名称与标识后提交并刷新列表', async () => {
     mocks.create.mockResolvedValue({ data: { data: { ...PACK, id: 'pack-2', status: 'draft' } } })
     const w = await mountPage()
-    await w.find('.mk-card__head .mk-btn--primary').trigger('click')
+    await w.find('.mk-pagehead .mk-btn--primary').trigger('click')
     await flushPromises()
     const panel = document.body.querySelector('.tp-modal') as HTMLElement
     // 按 label 文案定位两个字段（占位符文案会随文案调整漂移，label 是稳定契约）
@@ -1277,7 +1292,7 @@ describe('合并后走查回归（口令入口链接 / 验课批级错误 / 换�
   it('范围超过 20 条或单条超过 200 字：保存前拦住，不静默让服务端截断', async () => {
     mocks.create.mockResolvedValue({ data: { data: { ...PACK, id: 'pack-3' } } })
     const w = await mountPage()
-    await w.find('.mk-card__head .mk-btn--primary').trigger('click')
+    await w.find('.mk-pagehead .mk-btn--primary').trigger('click')
     await flushPromises()
     const panel = document.body.querySelector('.tp-modal') as HTMLElement
     const fieldInput = (label: string) => {

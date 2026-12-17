@@ -109,7 +109,7 @@ export function runReadingsTitle(r: RunItem): string {
   lines.push('时长 = 从开始到最后一次活动')
   /* 2026-10-31 三轮评审 P1：推进 = 自动驾驶步数，与消息条数/发言数不同义——
      此前「6 回合」撞上座舱「学习者发言 5」，同屏数不同名同 */
-  lines.push('推进 = 自动驾驶推进步数，与消息条数不同义')
+  lines.push('推进 = 自动运行推进步数，与消息条数不同义')
   return lines.filter(Boolean).join(String.fromCharCode(10))
 }
 

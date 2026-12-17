@@ -118,7 +118,7 @@
               :class="activeSigTab === 'blocked' ? 'ld-fnd__item--bad' : 'ld-fnd__item--ok'"
             >{{ c }}</li>
           </ul>
-          <p v-if="activeSigCount === 0" class="ld-sig-empty ld-sig-empty--inline">该分组暂无记录</p>
+          <p v-if="activeSigCount === 0" class="mk-empty mk-empty--line">该分组暂无记录</p>
           <button
             v-if="activeSigCount > SIG_COL_PREVIEW"
             type="button"
@@ -127,7 +127,7 @@
           >{{ sigTabExpanded ? '收起' : `展开全部 ${activeSigCount} 条` }}</button>
         </div>
         <p v-if="signalTierFoot" class="ld-sig-sec__foot">{{ signalTierFoot }}</p>
-        <p v-else-if="!conceptEvidenceRows.length && !foundations.reusable.length && !foundations.blocked.length && !recurringConfusions.length" class="ld-sig-empty">暂无可复用基础、被驳基础或反复出现记录</p>
+        <p v-else-if="!conceptEvidenceRows.length && !foundations.reusable.length && !foundations.blocked.length && !recurringConfusions.length" class="mk-empty mk-empty--line">暂无可复用基础、被驳基础或反复出现记录</p>
       </div>
     </section>
 
@@ -139,11 +139,7 @@
         <div class="mk-card__head">
           <h3 class="mk-card__title">预测校准</h3>
         </div>
-        <div class="ld-none" role="alert">
-          预测校准数据读取失败
-          <span class="ld-none__hint">{{ predictionCalib.loadError }}</span>
-          <button type="button" class="mk-btn mk-btn--ghost" @click="emit('reload-prediction')">重试</button>
-        </div>
+        <MkEmptyState tone="error" compact title="预测校准数据读取失败" :description="predictionCalib.loadError" action-text="重试" @action="emit('reload-prediction')" />
       </section>
       <section v-else-if="predictionCalib && (predictionCalib.stats.total > 0 || predictionCalib.recent.length)" class="mk-card">
         <div class="mk-card__head">
@@ -248,7 +244,7 @@
                     </span>
                   </div>
                 </div>
-                <p v-else class="ld-cal__empty">最近预测暂未回写结果。</p>
+                <p v-else class="mk-empty mk-empty--line">最近预测暂未回写结果。</p>
               </section>
             </div>
           </details>
@@ -258,7 +254,7 @@
         <div class="mk-card__head">
           <h3 class="mk-card__title">预测校准</h3>
         </div>
-        <div class="ld-none">
+        <div class="mk-empty mk-empty--line">
           尚未产生预测记录
         </div>
       </section>
@@ -398,11 +394,11 @@
               </div>
             </div>
             </div>
-            <p v-else-if="evidence.length" class="ld-none ld-ev-filterempty">
+            <p v-else-if="evidence.length" class="mk-empty mk-empty--line ld-ev-filterempty">
               没有与「{{ evidenceConcept }}」关联的证据
               <button type="button" class="mk-link" @click="emit('clear-concept')">查看全部事件</button>
             </p>
-            <p v-else class="ld-none">
+            <p v-else class="mk-empty mk-empty--line">
               {{ '暂无证据记录' }}
             </p>
           </div>
@@ -511,9 +507,9 @@
                   </tbody>
                 </table>
               </div>
-              <p v-else class="ld-none">该类型暂无记录</p>
+              <p v-else class="mk-empty mk-empty--line">该类型暂无记录</p>
             </div>
-            <p v-else class="ld-none">
+            <p v-else class="mk-empty mk-empty--line">
               {{ '暂无校准记录' }}
             </p>
           </div>
@@ -542,6 +538,7 @@ import {
 } from '@/views/admin/evidence'
 import MkHint from '@/views/admin/MkHint.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
+import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import { timeAgo } from '@/views/admin/live'
 import {
   CALIB_META_TITLE, CALIB_RATING_ZH, EVIDENCE_CONCLUSION_TITLE, EVIDENCE_LIST_TITLE,
@@ -696,8 +693,6 @@ function filterEvidenceByConcept(label: string) {
    8 条事件（≈800px）在 1080 视口内自然展开，30 条校准明细仍然内滚不铺满整屏；
    配合 .ld-ev-grid 的 align-items: start 取消无意义拉伸。 */
 .ld-ev-scroll { max-height: min(80vh, 900px); overflow-y: auto; }
-.ld-none { margin: 0; padding: 18px 16px; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
-.ld-none__hint { display: block; margin-top: 4px; font-size: var(--mk-fs-micro); opacity: 0.9; }
 /* 概念信号与背景（证据页签）：三档分段占比条 + 基础清单（清单式降噪，外部评审采纳项） */
 .ld-sigbody { padding: 14px 16px 16px; display: grid; gap: var(--wf-space-4); }
 /* 三组常驻（2026-10-11 用户走查：撤堆条与折叠）——组标题沿用分区头语法（细线衬底） */
@@ -782,7 +777,6 @@ function filterEvidenceByConcept(label: string) {
 .ld-sig-list { max-height: none; overflow: visible; padding-right: 6px; }
 .ld-sig-list--expanded { max-height: 300px; overflow-y: auto; }
 .ld-sig-list__more { justify-self: start; font-size: var(--mk-fs-micro); }
-.ld-sig-empty--inline { margin: 0; }
 .ld-sig-list::-webkit-scrollbar { width: 4px; }
 .ld-sig-list::-webkit-scrollbar-track { background: transparent; }
 .ld-sig-list::-webkit-scrollbar-thumb {
@@ -793,7 +787,6 @@ function filterEvidenceByConcept(label: string) {
 /* 脚注（2026-11-02 P1-6）：只在有标签落在卡头概念清单外时出现，点名它们去哪儿了。
    四档加总自检已不印给用户（实现侧的验证，不是读者要的信息） */
 .ld-sig-sec__foot { margin: 6px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.ld-sig-empty { margin: 4px 16px 16px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 反复困惑行（2026-10-11 外部评审二轮）：概念加粗句首、说明降一档灰、频次改右侧轻徽标 */
 .ld-fnd--rc .ld-fnd__item { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .ld-fnd__item--warn::before { content: '↻'; color: var(--mk-amber); }
@@ -1110,7 +1103,6 @@ function filterEvidenceByConcept(label: string) {
 .ld-cal__verdict.is-high,
 .ld-cal__verdict.is-low { color: var(--mk-amber); }
 .ld-cal__verdict.is-pending { color: var(--mk-faint); }
-.ld-cal__empty { margin: 0; padding: 10px 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 @media (max-width: 1100px) {
   .ld-ev-grid { grid-template-columns: 1fr; }
   /* 窄屏同样不锁高度：证据时间线整块展开（2026-12-05 与宽档一致，撤 440px 内滚） */
@@ -1155,35 +1147,26 @@ function filterEvidenceByConcept(label: string) {
   .ld-ev__signal { font-size: var(--mk-fs-micro); }
   .ld-ev__conf em { font-size: var(--mk-fs-micro); }
   .ld-ev__src { font-size: var(--mk-fs-micro); }
-  .ld-none { padding: 21px 19px; }
-  .ld-none__hint { font-size: var(--mk-fs-micro); }
-  .ld-none { font-size: var(--mk-fs-body); }
   .ld-ev { padding: 12px 18px; gap: var(--wf-space-3); }
   .ld-ev__dot { width: 9px; height: 9px; }
 }
 @media (min-width: 2800px) {
-  .ld-none { font-size: var(--mk-fs-body); }
   .ld-ev__main strong { font-size: var(--mk-fs-body); }
   .ld-ev__main span { font-size: var(--mk-fs-micro); }
   .ld-ev__time { font-size: var(--mk-fs-micro); }
   .ld-ev__signal { font-size: var(--mk-fs-micro); }
   .ld-ev__conf em { font-size: var(--mk-fs-micro); }
   .ld-ev__src { font-size: var(--mk-fs-micro); }
-  .ld-none { padding: 25px 22px; }
-  .ld-none__hint { font-size: var(--mk-fs-micro); }
   .ld-ev { padding: 14px 21px; gap: var(--wf-space-4); }
   .ld-ev__dot { width: 11px; height: 11px; }
 }
 @media (min-width: 3600px) {
-  .ld-none { font-size: var(--mk-fs-emphasis); }
   .ld-ev__main strong { font-size: var(--mk-fs-emphasis); }
   .ld-ev__main span { font-size: var(--mk-fs-emphasis); }
   .ld-ev__time { font-size: var(--mk-fs-body); }
   .ld-ev__signal { font-size: var(--mk-fs-body); }
   .ld-ev__conf em { font-size: var(--mk-fs-body); }
   .ld-ev__src { font-size: var(--mk-fs-body); }
-  .ld-none { padding: 29px 26px; }
-  .ld-none__hint { font-size: var(--mk-fs-emphasis); }
   .ld-ev { padding: 16px 25px; gap: 19px; }
   .ld-ev__dot { width: 13px; height: 13px; }
 }

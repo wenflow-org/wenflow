@@ -1,5 +1,9 @@
 <template>
       <aside class="cp-sidebar">
+        <!-- 2026-12-18 用户走查：黑盒运行态卡归位右栏（黑盒状态 = 控制台信息，不是主内容）。
+             由座舱通过具名插槽塞进来，避免把黑盒那 18 个只读 prop 再抄进右栏。
+             左侧主区留给真实阶段内容：目标对话 / 路径 / 课堂 / 总结。 -->
+        <slot name="blackbox" />
         <!-- Goal 阶段卡：预生成 Path（左对话 / 右提案 两列语义） -->
         <section v-if="!isRealMode && !isBlackbox && activeTab === 'goal'" class="mk-card">
           <div class="mk-card__head">
@@ -41,9 +45,9 @@
             <!-- 已接受后动作行整行撤下（2026-10-31 五轮评审 P6）：此前「评审/接受」按钮与
                  已接受徽章同屏复读 4 遍；决策未落定时才渲染操作 -->
             <div v-if="pathReviewDecision !== 'accept'" class="cp-review-panel__actions">
-              <button type="button" class="cp-btn cp-btn--sm" :disabled="reviewPathDisabled" :title="reviewPathTitle" @click="act('reviewPath')">评审</button>
-              <button v-if="acceptPathVisible" type="button" class="cp-btn cp-btn--primary cp-btn--sm" :disabled="acceptPathDisabled" :title="acceptPathTitle" @click="act('acceptPath')">接受</button>
-              <button v-if="replanPathVisible" type="button" class="cp-btn cp-btn--primary cp-btn--sm" :disabled="replanPathDisabled" :title="replanPathTitle" @click="act('replanPath')">按意见重规划</button>
+              <button type="button" class="mk-btn mk-btn--sm" :disabled="reviewPathDisabled" :title="reviewPathTitle" @click="act('reviewPath')">评审</button>
+              <button v-if="acceptPathVisible" type="button" class="mk-btn mk-btn--primary mk-btn--sm" :disabled="acceptPathDisabled" :title="acceptPathTitle" @click="act('acceptPath')">接受</button>
+              <button v-if="replanPathVisible" type="button" class="mk-btn mk-btn--primary mk-btn--sm" :disabled="replanPathDisabled" :title="replanPathTitle" @click="act('replanPath')">按意见重规划</button>
             </div>
             <div v-if="pathReviewStatus" class="cp-review">
               <div class="cp-review__badges">
@@ -116,14 +120,20 @@
           </div>
         </section>
 
-        <!-- 运行状态（非 Learn tab 时保留为折叠运维面板） -->
-        <div v-if="!isRealMode && activeTab !== 'learning'" class="cp-sidebar__section">
-          <button type="button" class="cp-sidebar__toggle" :class="{ 'is-open': runOpen }" @click="runOpen = !runOpen">
-            <span class="cp-sidebar__toggle-icon">{{ runOpen ? '▾' : '▸' }}</span>
-            <span>运行状态</span>
+        <!-- 运行状态（非 Learn tab 时保留为折叠运维面板）
+             2026-12-17 面板归一：改用与其余右栏卡相同的 .mk-card 壳 + .cp-aside-body 内衬；
+             折叠头也按 .mk-card__head 的 12px/16px 与卡题 13px/600 对齐，不再自带一套小号卡头。 -->
+        <!-- 黑盒下阶段卡（上面三张）都不渲染，这里要始终保留阶段读数；
+             辅助模式仍按原口径：Learn 页签已有上方「运行状态」卡，不重复。 -->
+        <section v-if="!isRealMode && (activeTab !== 'learning' || isBlackbox)" class="mk-card cp-sidebar__section">
+          <button type="button" class="cp-sidebar__toggle" :class="{ 'is-open': runOpen }" :aria-expanded="runOpen" @click="runOpen = !runOpen">
+            <span class="cp-sidebar__toggle-title">
+              <span class="cp-sidebar__toggle-icon" aria-hidden="true">{{ runOpen ? '▾' : '▸' }}</span>
+              <span>运行状态</span>
+            </span>
             <span v-if="!isTerminal" class="cp-sidebar__toggle-hint">{{ sessionStatusLabel }}</span>
           </button>
-          <div v-if="runOpen" class="cp-sidebar__body">
+          <div v-if="runOpen" class="cp-aside-body cp-sidebar__body">
             <!-- 同一份内芯（审核 #73 去重）；阶段行恒渲染——本宿主外层已排除 real 模式，
                  原第二处 stages 上的 v-if="!isRealMode" 是恒真冗余，随抽取删除 -->
             <RunStatusPanel
@@ -153,7 +163,7 @@
               @save-flags="saveSimFlags"
             />
           </div>
-        </div>
+        </section>
 
       </aside>
 </template>
@@ -244,7 +254,7 @@ const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisor
 .cp-aside-dot.is-warn { background: var(--mk-amber); }
 .cp-aside-dot.is-bad { background: var(--mk-red); }
 .cp-aside-dot.is-muted { background: var(--mk-faint); }
-.cp-aside-body { padding: 12px 14px; }
+.cp-aside-body { padding: 14px 16px 16px; }
 
 /* 阶段卡内的状态块（空态/就绪/进行中） */
 .cp-aside-state {
@@ -256,7 +266,7 @@ const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisor
   display: inline-flex;
   color: var(--mk-faint);
 }
-.cp-aside-state strong { font-size: var(--mk-fs-body); font-weight: 800; }
+.cp-aside-state strong { font-size: var(--mk-admin-fs-body); font-weight: 600; }
 .cp-aside-state p { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
 .cp-aside-state--ok strong { color: var(--mk-green); }
 .cp-aside-state--ok .cp-aside-state__icon { color: var(--mk-green); }
@@ -285,33 +295,31 @@ const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisor
   max-height: calc((100vh - 100px) / var(--admin-zoom, 1));
   overflow-y: auto;
 }
-.cp-sidebar__section {
-  border: 1px solid var(--mk-line);
-  border-radius: var(--wf-radius-xl);
-  background: var(--mk-surface);
-  overflow: hidden;
-}
+/* 折叠运维面板与其余右栏卡共用 .mk-card（圆角 / 描边 / 表面 / 阴影全同源），
+   这里只剩“折叠头 = 卡头”的排版。 */
+.cp-sidebar__section { min-width: 0; }
 .cp-sidebar__toggle {
   display: flex;
   align-items: center;
-  gap: var(--wf-space-1);
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
-  padding: 10px 14px;
+  padding: 12px 16px;
   border: none;
+  border-bottom: 1px solid transparent;
   background: transparent;
   font: inherit;
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
   color: var(--mk-ink);
   cursor: pointer;
   transition: background 0.1s ease;
   text-align: left;
 }
-.cp-sidebar__toggle:hover { background: rgba(0,0,0,0.02); }
-.cp-sidebar__toggle.is-open { border-bottom: 1px solid var(--mk-line); }
-.cp-sidebar__toggle-icon { font-size: var(--mk-fs-micro); color: var(--mk-faint); width: 14px; flex-shrink: 0; }
-.cp-sidebar__toggle-hint { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 400; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
-.cp-sidebar__body { padding: 10px 14px 14px; display: grid; gap: var(--wf-space-2); }
+.cp-sidebar__toggle:hover { background: color-mix(in srgb, var(--mk-ink) 4%, transparent); }
+.cp-sidebar__toggle.is-open { border-bottom-color: var(--mk-line); }
+.cp-sidebar__toggle-title { display: inline-flex; align-items: center; gap: var(--wf-space-1); min-width: 0; font-size: var(--mk-admin-fs-body); font-weight: 600; line-height: 1.4; }
+.cp-sidebar__toggle-icon { font-size: var(--mk-fs-micro); color: var(--mk-faint); width: 14px; flex-shrink: 0; text-align: center; }
+.cp-sidebar__toggle-hint { font-size: var(--mk-admin-fs-aux); color: var(--mk-faint); font-weight: 400; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+.cp-sidebar__body { display: grid; gap: var(--wf-space-2); }
 
 /* ----- Review in sidebar ----- */
 .cp-review-panel__actions { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -330,27 +338,7 @@ const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisor
 .cp-review__changes { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-review__replan { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-blue-text); }
 
-.cp-btn {
-  padding: 7px 14px;
-  border-radius: var(--wf-radius-sm);
-  border: 1px solid var(--mk-line);
-  background: var(--mk-surface);
-  color: var(--mk-ink);
-  font: inherit;
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-.cp-btn--sm { padding: 5px 10px; font-size: var(--mk-fs-micro); border-radius: var(--wf-radius-sm); }
-.cp-btn:hover:not(:disabled) { border-color: rgba(47, 106, 224, 0.4); color: var(--mk-blue-text); }
-.cp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-/* 禁用主钮灰化（2026-10-31 四轮评审 R2）：半透明蓝仍读作「可点的主操作」，
-   与 mk-btn 的禁用语义对齐——教学已在进行中时「启动教学」不再像引导态 */
-.cp-btn--primary:disabled { background: var(--mk-surface-3); border-color: var(--mk-line); color: var(--mk-faint); opacity: 1; }
-.cp-btn--primary { background: var(--mk-blue); border-color: var(--mk-blue); color: var(--mk-on-fill); }
-.cp-btn--primary:hover:not(:disabled) { color: var(--mk-on-fill); opacity: 0.9; }
-/* 危险动作按钮改用 mk 原语 .mk-btn--danger（hero 动作区）；原 .cp-danger-btn 已删 */
+/* 按钮统一走 mk 原语（2026-12-17 面板 / 控件归一），右栏不再自带第二套按钮 */
 
 .cp-none { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 /* 跨切面规则（原在主文件共享区 / 响应式 / 暗色 / fill 壳；随组件搬迁保持同序） */
@@ -359,16 +347,12 @@ const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisor
   .cp.mk-page--fill .cp-sidebar { position: static; max-height: none; }
 }
 @media (min-width: 2000px) {
-  .cp-btn { font-size: var(--mk-fs-body); padding: 9px 16px; }
-  .cp-btn--sm { font-size: var(--mk-fs-micro); padding: 6px 12px; }
   .cp-none { font-size: var(--mk-fs-body); }
-  .cp-sidebar__toggle { font-size: var(--mk-fs-body); }
+  .cp-sidebar__toggle-title { font-size: var(--mk-fs-body); }
 }
 @media (min-width: 2800px) {
-  .cp-btn { font-size: var(--mk-fs-body); padding: 11px 20px; }
-  .cp-btn--sm { font-size: var(--mk-fs-micro); padding: 7px 14px; }
   .cp-none { font-size: var(--mk-fs-body); }
-  .cp-sidebar__toggle { font-size: var(--mk-fs-body); }
+  .cp-sidebar__toggle-title { font-size: var(--mk-fs-body); }
 }
 html[data-theme='dark'] {
   .cp-sidebar__toggle:hover { background: #252627; }

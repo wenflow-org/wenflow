@@ -6,6 +6,7 @@
       :stage-progress="stageProgress"
       :hypothetical-active="hypotheticalActive"
       :initing="initing"
+      :has-side-rail="initing || hasSideRail"
       :can-complete-lesson="canCompleteLesson"
       :show-ready-banner="showReadyBanner"
       :closure-visible="closureVisible"
@@ -18,7 +19,6 @@
       :completed="completed"
       :extension-mode="extensionMode"
       :web-supplement-allowed="webSupplementAllowed"
-      :has-side-rail="hasSideRail"
       @back="goBack"
       @complete="completeAndSettle()"
       @pause="pauseAndLeave"
@@ -123,6 +123,7 @@
       />
       <LearningBoardRail
         :has-side-rail="hasSideRail"
+        :board-wide="viewportWidth >= 1200"
         :current-board="currentBoard"
         :opening-material="openingMaterial"
         :material-rail-expanded="materialRailExpanded"
@@ -249,7 +250,7 @@ const {
 /* ---------- 模板绑定：阶段 / 契约 / 检查点 ---------- */
 const {
   formatMessage, scrollEl, introLayout, updateNearBottom, nearBottom, jumpToBottom, scrollToPhase,
-  vvh, highlightedMsgId, htmlFor, onCodeCopy, confusionDeltas,
+  vvh, viewportWidth, highlightedMsgId, htmlFor, onCodeCopy, confusionDeltas,
   kpOpen, kpLeft, kpView, toggleKp, gapsOpen, mistakesOpen, graphNodes, graphEdges, graphMeta,
   graphLoading, graphError, kpSelected, kpGraphTheme, kpHighlightIds, onKpViewKeydown,
   switchKpToGraph, gapKcSet,

@@ -280,7 +280,7 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
     { entry: 'views/learner/goal-conversation/goal-conversation.css', dir: 'views/learner/goal-conversation/styles', parts: 4, marker: '.goal .chat__jump' },
     { entry: 'styles/mk-primitives.css', dir: 'styles/mk-primitives', parts: 5, marker: '.mk-pillselect__txt' },
     { entry: 'views/admin/learner-detail/learner-detail.css', dir: 'views/admin/learner-detail/styles', parts: 3, marker: '.ld-ev__dot.is-bad' },
-    { entry: 'views/learner/path-detail/path-detail.css', dir: 'views/learner/path-detail/styles', parts: 3, marker: '.adjust-form__hint-group' },
+    { entry: 'views/learner/path-detail/path-detail.css', dir: 'views/learner/path-detail/styles', parts: 4, marker: '.adjust-form__hint-group' },
     { entry: 'views/learner/v2.css', dir: 'views/learner/styles', parts: 2, marker: '.btn-primary--block' },
   ];
 

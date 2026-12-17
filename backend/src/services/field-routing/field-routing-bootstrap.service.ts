@@ -15,21 +15,28 @@ const contractGroups = ORCHESTRATION_STAGES.map((stage) => stage.contracts);
 const fieldGroups = ORCHESTRATION_STAGES.map((stage) => stage.fields);
 const routingGroups = ORCHESTRATION_STAGES.map((stage) => stage.routings);
 
-export const FIELD_ROUTING_SEED_MANIFEST = {
-  contractAgentIds: contractGroups.flat().map(item => item.agentId),
+export function buildFieldRoutingSeedManifest(stages: OrchestrationStage[]) {
+  const contractGroups = stages.map((stage) => stage.contracts);
+  const fieldGroups = stages.map((stage) => stage.fields);
+  const routingGroups = stages.map((stage) => stage.routings);
+  return {
+    contractAgentIds: contractGroups.flat().map(item => item.agentId),
   /**
    * 全局展平 fieldId：仅供 `fieldId in (...)` 形态的查询兼容；数量判据一律用 fieldKeys（见下）。
    * 注意：展平列表把跨 stage 同名各数一次，与 DB 行数的相等关系只在「库中无残留行」时成立——
    * 残留行（字段换阶段后的旧 stage 行）会把 in 计数抬高（#125 实测 156 vs 148）。
    */
-  fieldIds: fieldGroups.flat().map(item => item.fieldId),
+    fieldIds: fieldGroups.flat().map(item => item.fieldId),
   /**
    * (stage, fieldId) 复合键清单——与 field_definitions 的唯一约束同口径（#125）。
    * 计数只认声明内的行：残留行不计入、缺行即暴露，跨 stage 同名（teaching/simulation 的 reply）天然区分。
    */
-  fieldKeys: ORCHESTRATION_STAGES.flatMap(stage => stage.fields.map(f => ({ stage: stage.stage, fieldId: f.fieldId }))),
-  routings: routingGroups.flat().map(item => ({ agentId: item.agentId, fieldId: item.fieldId }))
-};
+    fieldKeys: stages.flatMap(stage => stage.fields.map(f => ({ stage: stage.stage, fieldId: f.fieldId }))),
+    routings: routingGroups.flat().map(item => ({ agentId: item.agentId, fieldId: item.fieldId }))
+  };
+}
+
+export const FIELD_ROUTING_SEED_MANIFEST = buildFieldRoutingSeedManifest(ORCHESTRATION_STAGES);
 
 function assertUnique(values: string[], label: string) {
   if (new Set(values).size !== values.length) throw new Error(`${label} seed 定义存在重复键`);
@@ -719,10 +726,15 @@ function normalizeDriftValue(value: unknown): unknown {
   return value;
 }
 
-export async function detectFieldRoutingDrift(systemDb: SystemDbLike): Promise<FieldRoutingDriftReport> {
+export async function detectFieldRoutingDrift(
+  systemDb: SystemDbLike,
+  options?: { stages?: OrchestrationStage[] },
+): Promise<FieldRoutingDriftReport> {
+  // 每次现读编排文件（缓存按 mtime 失效）：热重载后不再拿模块加载时的旧声明做对账。
+  const stages = options?.stages ?? loadOrchestrationFiles();
   const [declaredContracts, declaredRoutings] = [
-    contractGroups.flat(),
-    routingGroups.flat(),
+    stages.flatMap((s) => s.contracts),
+    stages.flatMap((s) => s.routings),
   ];
   const [dbContracts, dbFields, dbRoutings] = await Promise.all([
     systemDb.agent_contracts.findMany(),
@@ -746,7 +758,7 @@ export async function detectFieldRoutingDrift(systemDb: SystemDbLike): Promise<F
   }
 
   // 字段按 (stage, fieldId) 复合键对账：跨 stage 同名时互不覆盖（2026-08 单源化收尾）
-  const declaredFieldRows = ORCHESTRATION_STAGES.flatMap((s) =>
+  const declaredFieldRows = stages.flatMap((s) =>
     s.fields.map((f) => ({ stage: s.stage, ...f })),
   );
   const dbFieldMap = new Map(dbFields.map((row) => [`${row.stage}\0${row.fieldId}`, row]));

@@ -1,6 +1,7 @@
 <template>
   <div v-if="detailError" class="mk-page vp">
     <MkEmptyState
+      tone="error"
       title="画像加载失败"
       description="暂时无法获取该虚拟学习者的画像与故事池。"
       action-text="重试"
@@ -48,7 +49,7 @@
             class="mk-btn mk-btn--primary"
             :disabled="!stories.length"
             :title="stories.length
-              ? '发起一次新的实验：选一个故事，建会话并进入座舱（不影响已有会话）'
+              ? '发起一次新的实验：选一个故事开始运行，并打开运行详情（不影响已有会话）'
               : '先生成故事才能发起实验：到「故事池」生成或导入故事'"
             @click="openLaunch()"
           >发起实验</button>
@@ -56,9 +57,9 @@
             v-if="activeSessionId"
             type="button"
             class="mk-btn"
-            title="进入当前会话座舱"
+            title="打开当前运行详情"
             @click="goCockpit()"
-          >进入座舱</button>
+          >查看运行</button>
           <div class="mk-menu vp-hero__more">
             <button
               type="button"
@@ -226,7 +227,6 @@
                     v-else
                     title="暂无学习状态读数"
                     description="完成一次实验运行后，这里会出现该学习者的能力维度读数。"
-                    compact
                   />
                 </div>
               </section>
@@ -278,9 +278,9 @@
                       v-if="latestRun.sessionId"
                       type="button"
                       class="mk-link vp-lastrun__cockpit"
-                      title="进入这次运行的座舱"
+                      title="打开这次运行的详情"
                       @click="openSessionCockpit(String(latestRun.sessionId))"
-                    >进入座舱</button>
+                    >查看运行</button>
                     <p v-if="runSummary" class="vp-lastrun__summary" :title="runSummaryTitle">{{ runSummary }}</p>
                   </div>
                 </div>
@@ -664,14 +664,14 @@ const tabs = computed(() => {
     // 画像紧随概览（2026-12-01 对齐真用户侧「概览 / 画像 / …」）：回答「这个人是谁」，是读故事前的第一层
     { key: 'profile', label: '画像', title: '人物背景、长期倾向与画像字段' },
     // 角标取故事总数，不跟随筛选变化；筛选命中数在故事池的筛选 pills 里单独给
-    { key: 'stories', label: '故事池', count: stories.value.length, title: '故事决定这一轮模拟的学习需求' },
-    { key: 'runs', label: '运行记录', count: (d.value?.runs || []).length, title: '每次运行的阶段、结果与座舱入口' },
+    { key: 'stories', label: '故事池', count: stories.value.length, title: '故事决定这一轮模拟的学习需求；每个故事可单独设置预算' },
+    { key: 'runs', label: '运行记录', count: (d.value?.runs || []).length, title: '每次运行的阶段、结果与查看入口' },
     { key: 'timeline', label: '模拟日程', title: '按模拟日历推进并查看每日负荷' },
     // 与真用户侧「记忆与调度」同名同序（2026-12-01 走查）；角标与卡头同口径（#76）
     { key: 'memory', label: '记忆与调度', count: memoryPoolRows.value.length, title: '这个虚拟学习者记住了什么' },
     /* 运行预算（2026-10-21 用户「不放在画像里面，单独开一个 tab」）：配置是"下次跑用什么默认值"，
        与画像（这个人是谁）不是一件事。已下线虚拟学习者没有可跑的会话，不显示该页签。 */
-    ...(isLive.value ? [{ key: 'budget' as const, label: '运行预算', title: '新运行的默认重试、回合与对抗度' }] : [])
+    ...(isLive.value ? [{ key: 'budget' as const, label: '默认预算', title: '单个故事未单独设置时的默认重试、回合与对抗度' }] : [])
   ]
   return list
 })

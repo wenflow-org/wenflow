@@ -1,19 +1,15 @@
 <template>
-  <!-- 发起实验：角色详情与列表共用。这是一次「选故事 + 选运行档」的决定，但故事单选卡
-       与运行档说明要竖着铺开（2026-12-05 用户走查：480px 居中弹窗把三条结构压成
-       两块、更多设置两列还错位）。改用右侧抽屉（与「维护」同宽度档），
-       标题/故事列表/更多设置在一列里自上而下读。 -->
+  <!-- 发起实验：角色详情与列表共用。多数画像只有 1–2 个故事，右侧抽屉大半屏是空的；
+       2026-12-17 改为 680px 居中弹窗，故事摘要、运行流程与设置收在一列，底部两个出口说清去向。 -->
   <Teleport v-if="render" to="body">
-  <div v-if="launchTarget" class="mk-drawer">
-    <div ref="launchMaskRef" class="mk-drawer__mask"></div>
-    <aside ref="launchPanelRef" class="mk-drawer__panel vl-launch" role="dialog" aria-label="发起实验">
-      <header class="mk-drawer__head">
-        <div class="mk-drawer__heading">
-          <h3 class="mk-drawer__title">发起实验 · {{ launchTarget.name }}</h3>
-        </div>
-        <button type="button" class="mk-drawer__close" aria-label="关闭" @click="launchTarget = null">✕</button>
-      </header>
-      <div class="mk-drawer__body">
+  <div v-if="launchTarget" ref="launchMaskRef" class="mk-modal">
+    <div ref="launchPanelRef" class="mk-modal__panel vl-launch" role="dialog" aria-modal="true" aria-label="发起实验">
+      <div class="mk-modal__head">
+        <h3 class="mk-modal__title">发起实验 · {{ launchTarget.name }}</h3>
+        <button type="button" class="mk-modal__close" aria-label="关闭" @click="launchTarget = null">✕</button>
+      </div>
+      <div class="mk-modal__body vl-launch__body">
+        <p class="vl-launch__lead">选一个故事开始运行；开始后会自动推进，可随时在运行详情里暂停或继续。</p>
         <!-- 故事 ≤5 时直接平铺单选卡：标题 + 背景摘要 + 已跑次数，扫一眼就能定位。 -->
         <div
           v-if="launchStories.length && launchStories.length <= 5"
@@ -51,6 +47,11 @@
           />
         </label>
 
+        <div class="vl-launch-plan" aria-label="本次运行流程">
+          <span class="vl-launch-plan__label">本次运行</span>
+          <span class="vl-launch-plan__steps">{{ planStepsText }}</span>
+        </div>
+
         <details class="vl-launch-more">
           <summary>更多设置</summary>
           <!-- 单列：两列时短字段（运行模式）与长说明并排，另一列只剩一个下拉，
@@ -83,23 +84,23 @@
           </div>
         </details>
       </div>
-      <footer class="mk-drawer__foot">
-        <!-- 「取消」撤掉（2026-12-09 抽屉审计）：页头 ✕、Esc、点遮罩三条关闭路径已经在，
-             底栏再来一枚取消是第四处，还把两个主操作往右挤成换行。 -->
+      <div class="mk-modal__foot">
         <button
           type="button"
           class="mk-btn"
           :disabled="launchBusy || !launchForm.storyId"
+          title="开始运行，但不打开运行详情；稍后可在「运行记录」查看"
           @click="startLaunch('background')"
-        >{{ launchBusy && launchAction === 'background' ? '正在提交…' : '后台自动运行' }}</button>
+        >{{ launchBusy && launchAction === 'background' ? '正在提交…' : '后台运行' }}</button>
         <button
           type="button"
           class="mk-btn mk-btn--primary"
           :disabled="launchBusy || !launchForm.storyId"
+          title="开始运行，并打开运行详情查看实时进度"
           @click="startLaunch('cockpit')"
-        >{{ launchBusy && launchAction === 'cockpit' ? '正在进入…' : '发起并进入座舱' }}</button>
-      </footer>
-    </aside>
+        >{{ launchBusy && launchAction === 'cockpit' ? '正在打开…' : '开始运行并查看' }}</button>
+      </div>
+    </div>
   </div>
   </Teleport>
 </template>
@@ -139,6 +140,13 @@ interface LaunchTarget {
 const launchTarget = ref<LaunchTarget | null>(null)
 /** 两处入口（打开前/加载后）同一句提示，写成常量避免同文件复读 */
 const NO_STORY_HINT = '还没有故事，先去画像页生成'
+/** 分诊守门故事（triage / expectPlan=false）只用于评测，不生成学习路径；
+ *  不能出现在普通「发起实验」里——否则用户会拿到一张「已完成但未生成路径」的空结果页。 */
+const NO_RUNNABLE_STORY_HINT = '该学习者只有分诊评测故事，不会生成学习路径，不能作为普通实验运行'
+function isRunnableStory(st: Record<string, unknown>): boolean {
+  const gs = (st.goalSeed && typeof st.goalSeed === 'object' ? st.goalSeed : {}) as Record<string, unknown>
+  return gs.expectPlan !== false
+}
 const launchForm = ref({
   storyId: '',
   mode: 'blackbox' as 'assisted' | 'blackbox',
@@ -166,6 +174,12 @@ const launchStoryPlaceholder = computed(() => {
   return launchStories.value.length ? '请选择故事' : '暂无故事，请先在画像页生成'
 })
 
+/** 本次运行流程：与运行模式的执行范围同词，收起「更多设置」时也能看到将发生什么。 */
+const planStepsText = computed(() =>
+  launchForm.value.mode === 'assisted'
+    ? '目标对话 → 路径规划 → 教学课堂（快速模拟，不生成评审报告）'
+    : '目标对话 → 路径规划 → 教学课堂 → 课后评估 → 复习')
+
 const launchPanelRef = ref<HTMLElement | null>(null)
 const launchMaskRef = ref<HTMLElement | null>(null)
 useOverlay(computed(() => !!launchTarget.value), launchPanelRef)
@@ -186,7 +200,10 @@ async function open(s: LaunchTarget, presetStoryId = '') {
   try {
     const res = await adminVirtualLearnersApi.getVirtualLearnerStories(s.id)
     const body = res.data?.data ?? res.data ?? {}
-    const list = Array.isArray(body.stories) ? body.stories : []
+    const rawList = Array.isArray(body.stories) ? body.stories : []
+    /* 2026-12-17：内置卡库曾把 4 张分诊哨兵（expectPlan=false）混进普通学习者。
+       普通发起流程只展示可生成路径的学习故事；分诊样例仅留给 golden-eval 显式评测。 */
+    const list = rawList.filter((st: Record<string, unknown>) => isRunnableStory(st))
     launchStories.value = list.map((st: Record<string, unknown>, index: number) => {
       const stats = (st.stats || {}) as Record<string, unknown>
       const latest = (st.latestRun || {}) as Record<string, unknown>
@@ -194,16 +211,17 @@ async function open(s: LaunchTarget, presetStoryId = '') {
       return {
         id: String(st.storyId || st.id || st.key || `story-${index}`),
         title: String(st.storyTitle || st.title || `故事 ${index + 1}`),
-        outline: String(st.outline || st.summary || st.description || ''),
+        outline: String(st.storyOutline || st.outline || st.summary || st.description || ''),
         runCount: Number(stats.totalRuns ?? 0),
         pathCount: Number(stats.pathCount ?? 0),
         pathId: bindings.learningPathId ? String(bindings.learningPathId) : null
       }
     })
     if (!launchStories.value.length) {
-      toast.error(NO_STORY_HINT)
+      const triageOnly = rawList.length > 0
+      toast.error(triageOnly ? NO_RUNNABLE_STORY_HINT : NO_STORY_HINT)
       launchTarget.value = null
-      openSubPage('virtual', s.id)
+      if (!triageOnly) openSubPage('virtual', s.id)
       return
     }
     const preset = launchStories.value.find((st) => st.id === presetStoryId)
@@ -245,19 +263,19 @@ async function startLaunch(action: LaunchAction) {
     const autopilotState = String(session.autopilot || '')
     launchTarget.value = null
     if (action === 'cockpit') {
-      if (autopilotState === 'queued') toast.success(`已发起「${storyTitle}」，并发已满已排队，进入座舱可看排队位次`)
-      else if (autopilotState === 'failed') toast.warning(`已创建「${storyTitle}」，后台启动失败`)
-      else toast.success(`已发起「${storyTitle}」，已开始运行，正在进入座舱`)
+      if (autopilotState === 'queued') toast.success(`已发起「${storyTitle}」，自动运行名额已满，已排队；打开运行详情可看排队位次`)
+      else if (autopilotState === 'failed') toast.warning(`已创建「${storyTitle}」，自动运行启动失败`)
+      else toast.success(`已发起「${storyTitle}」，已开始运行，正在打开运行详情`)
     } else if (autopilotState === 'started') {
       toast.success(`已开始运行「${storyTitle}」`)
     } else if (autopilotState === 'queued') {
-      toast.success(`并发已满，「${storyTitle}」已排队，轮到即自动开跑`)
+      toast.success(`自动运行名额已满，「${storyTitle}」已排队，轮到即自动运行`)
     } else if (autopilotState === 'failed') {
-      toast.warning(`已创建「${storyTitle}」的会话，自动驾驶启动失败`)
+      toast.warning(`已创建「${storyTitle}」的会话，自动运行启动失败`)
     } else if (autopilotState === 'off') {
       toast.info(`已创建「${storyTitle}」的会话，尚未启动`)
     } else {
-      toast.info(`已创建「${storyTitle}」的会话，未确认自动驾驶启动`)
+      toast.info(`已创建「${storyTitle}」的会话，未确认自动运行启动`)
     }
     emit('started', session, action)
     void refreshLiveVirtuals()
@@ -272,8 +290,13 @@ defineExpose({ open })
 </script>
 
 <style scoped>
-/* 抽屉正文：故事卡与更多设置在一列里自上而下读 */
-.vl-launch :deep(.mk-drawer__body) { display: grid; gap: var(--wf-space-4); align-content: start; }
+/* 居中弹窗：故事摘要、运行流程与更多设置在一列里自上而下读 */
+.mk-modal__panel.vl-launch { width: min(680px, 100%); }
+.vl-launch__body { gap: var(--wf-space-3); }
+.vl-launch__lead { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.65; color: var(--mk-muted); }
+.vl-launch-plan { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-md); background: var(--mk-surface-2); }
+.vl-launch-plan__label { flex: none; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
+.vl-launch-plan__steps { font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-ink); }
 /* 必填标记走全局 .mk-field__req（原页内 .vl-req 蓝色是另一套「必填」语言） */
 .vl-launch-story { min-width: 0; }
 /* 故事标题是这条下拉的决策依据：弹层里允许折行读全，不做省略号截断 */
@@ -307,17 +330,14 @@ defineExpose({ open })
   color: var(--mk-muted);
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   overflow: hidden;
 }
-/* 间距由抽屉正文的 gap 统一给（2026-12-09 抽屉审计）：原先这里再挂 16px margin-top，
-   叠在 body 的 gap:16 上成了 32px，同屏其他块间隔都是 16——节拍断在这里。 */
 .vl-launch-more { margin-top: 0; }
 .vl-launch-more > summary { cursor: pointer; font-size: var(--mk-fs-micro); color: var(--mk-muted); list-style: none; }
 .vl-launch-more > summary::-webkit-details-marker { display: none; }
 .vl-launch-more > summary::before { content: '▸'; margin-right: 6px; color: var(--mk-faint); }
 .vl-launch-more[open] > summary::before { content: '▾'; }
-/* 单列上下排：左列说明再长也不会把右列下拉顶到半空（2026-12-05 走查）。 */
 .vl-launch-more__body { display: grid; gap: var(--wf-space-4); margin-top: 10px; align-items: start; }
 .vl-launch-mode-hint { display: block; margin-top: 5px; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); }
 </style>

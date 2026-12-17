@@ -9,6 +9,7 @@ import {
   type CheckpointRecord, type LearnTimelineEntry
 } from '@/views/admin/cockpitFormat'
 import { normalizeGoalProposal } from '@/components/goal/goalProposal'
+import { resolveGoalStageLabel, summarizeGoalUnderstanding } from '@/components/goal/goalUnderstanding'
 import type { SessionWorkspace } from './useSessionWorkspace'
 
 /** 检查点记录（题目/判分/理解度）。检查点是结构化通道，题目不进聊天逐字稿——
@@ -20,7 +21,7 @@ export function useSessionTimeline(ws: SessionWorkspace) {
   const {
     session, isRealMode, realKind, teachingDetail,
     conversations, activeTab, learnConversationMessages, goalConversationMessages,
-    goalConverged
+    goalConverged, hasPath, pathGenerationInProgress
   } = ws
 
   /* 目标理解摘要（2026-10-28 数据审计）：session-console 的 goal.understanding 新增视图——
@@ -69,6 +70,26 @@ export function useSessionTimeline(ws: SessionWorkspace) {
   const goalPanelStateText = computed(() => {
     if (!goalConfirmed.value) return '预览中 · 待确认'
     return goalConfirmRound.value ? `已确认 · 第 ${goalConfirmRound.value} 轮确认` : '已确认'
+  })
+  /* C 端「已了解的情况」对照（2026-12-17）：管理台右栏除了目标确认方案，还要显示学习者当时看到的
+     7 项学情画像（4/7、已确认 / 导师先按默认安排 / 当时未收集与阶段状态字）。后端 goal.learnerProfile
+     透传 C 端同源的原始 understanding / collected / stage，这里复用 components/goal/goalUnderstanding
+     的字段读取与三态判定（与 C 端左栏同一份口径），不另写第二套字段。 */
+  const goalUnderstood = computed(() => {
+    const profile = asRecord(asRecord(session.value?.goal).learnerProfile)
+    if (!Object.keys(profile).length) return null
+    const u = asRecord(profile.understanding)
+    const c = asRecord(profile.collected)
+    const stage = firstText(profile.stage, asRecord(session.value?.goal).stage)
+    const summary = summarizeGoalUnderstanding(u, c, stage, { isCompleted: goalConverged.value })
+    return {
+      ...summary,
+      stageLabel: resolveGoalStageLabel(summary, stage, {
+        generating: pathGenerationInProgress.value,
+        isCompleted: goalConverged.value,
+        hasPath: hasPath.value
+      })
+    }
   })
   const learnerOnly = ref(false)
 
@@ -201,7 +222,7 @@ export function useSessionTimeline(ws: SessionWorkspace) {
 
   return {
     goalUnderstanding, goalProposal, goalConfirmed, goalConfirmRound,
-    goalProposalAnchorIndex, goalConfirmAnchorIndex, goalPanelStateText, learnerOnly,
+    goalProposalAnchorIndex, goalConfirmAnchorIndex, goalPanelStateText, goalUnderstood, learnerOnly,
     lessonCheckpoints, checkpointGroups, learnTimeline, learnStageByKey,
     checkpointJudgedByLabel, checkpointAnswerText, checkpointTypeLabel, isPickedOption,
     msgStamp, msgClock, turnRows, turnRowsShown, turnRowsHaveTime

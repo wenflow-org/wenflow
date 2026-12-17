@@ -138,8 +138,36 @@ const MAX_ADVANCES = 64;
 export const LESSON_PHASE_TURN_CAP = 30;
 /** 一段最多讲几个教师回合（学生持续追问时不无限停留） */
 const BUILD_SEGMENT_TURN_CAP = 3;
-/** 收束阶段最多等几轮学生总结 */
-const CLOSE_TURN_CAP = 3;
+/** 收束阶段最多走几轮（机械上限；不再用“总结”语义猜时机，2026-12-17） */
+export const CLOSE_TURN_CAP = 3;
+
+export type CompletionHoldReason = 'awaiting-learner';
+
+/**
+ * 收束卡的结构 hold（2026-12-17 晚）。
+ *
+ * 这是机械的「老师本轮 control.awaitingLearnerResponse === true（明确还在等回答）」情况：
+ * 不在同一轮贴「这一节可以结了」，免得收束卡和未答问题同屏。它**不是**语义判断，
+ * 不猜学员懂没懂、是不是总结；也不作为课程合格的依据（2026-12-17 用户口径：代码不做
+ * 第二语义法官）。真正的「课有没有学会」要看 criteria 证据 / 独立 judge（P2），见
+ * REVERSE-AUDIT-20261217.md。
+ * 收束卡点现在是 close 且 phaseTurns>=CLOSE_TURN_CAP；若该轮老师仍 awaiting，再压这一轮
+ * （phaseTurns<=CLOSE_TURN_CAP），到 CLOSE_TURN_CAP+1 放行，保留 liveness 兜底。
+ * 终检刚通过（exitTicketJustPassed）或学员明确结束（endIntent）不压。
+ */
+export function completionHoldReason(input: {
+  awaitingLearnerResponse?: boolean;
+  exitTicketJustPassed?: boolean;
+  endIntent?: boolean;
+  phase?: string | null;
+  phaseTurns?: number;
+}): CompletionHoldReason | null {
+  if (input.exitTicketJustPassed === true || input.endIntent === true) return null;
+  if (input.phase !== 'close') return null;
+  if ((Number(input.phaseTurns) || 0) > CLOSE_TURN_CAP) return null;
+  if (input.awaitingLearnerResponse === true) return 'awaiting-learner';
+  return null;
+}
 
 const FULL_SEQUENCE: LessonPhase[] = ['orient', 'build', 'integrate', 'transfer', 'audit', 'close'];
 const COMPACT_SEQUENCE: LessonPhase[] = ['orient', 'build', 'transfer', 'close'];
@@ -388,7 +416,7 @@ export interface LessonPhaseTurnView {
    * skeleton 只有行列名 / partial 露到某一段 / full 全图
    */
   boardReveal: 'none' | 'whole' | 'skeleton' | 'partial' | 'full';
-  /** 收束阶段学生已给出总结：本轮进入课末终检 / 完成判定 */
+  /** 收束阶段走满 CLOSE_TURN_CAP 轮：本轮进入课末终检 / 完成判定 */
   completionDue: boolean;
   /** 给老师的阶段指令（注入本轮载荷尾部） */
   directive: string;
@@ -462,10 +490,9 @@ function nextPhaseOf(state: LessonPhaseState, phase: LessonPhase): LessonPhase {
   return sequence[Math.min(sequence.length - 1, at + 1)];
 }
 
-function isSubstantiveSummary(message: string): boolean {
-  const text = String(message || '').replace(/[^\p{L}\p{N}]/gu, '');
-  return text.length >= 12;
-}
+// 2026-12-17 晚（逆序调查后）：原 `isSubstantiveSummary` 长度>=12 哨兵已删除。
+// 它不判语义，却驱动 transfer→close 与 completionDue；现在两个推进都只看机械的回合上限，
+// 不再根据学员一句话的长度猜“总结/想结束”。真正的完成语义由教师 control / 独立 judge（P2）负责。
 
 /**
  * 本轮检查考核哪个核心知识点：契约缺口里**还没考过**的第一个（按契约顺序）。
@@ -648,7 +675,7 @@ export function resolveLessonPhaseTurn(
         if (state.totalTurns >= LESSON_PHASE_TURN_CAP) {
           state = enterPhase(state, 'close', state.segments.length);
           advanceReason = 'turn_cap';
-        } else if (!ctx.isResume && (state.phaseTurns >= 2 || (state.phaseTurns >= 1 && isSubstantiveSummary(ctx.studentMessage)))) {
+      } else if (!ctx.isResume && state.phaseTurns >= 2) {
           advanceReason = 'segment_done';
           state = advanceFrom('transfer');
         }
@@ -715,9 +742,9 @@ export function resolveLessonPhaseTurn(
           ? 'full'
           : 'partial';
 
-  const completionDue = state.phase === 'close'
-    && (state.phaseTurns >= CLOSE_TURN_CAP
-      || (state.phaseTurns >= 1 && !ctx.isResume && isSubstantiveSummary(ctx.studentMessage)));
+  // 只有机械的收束轮数上限：close 阶段走满 CLOSE_TURN_CAP 轮才 completionDue。
+  // 不再从学员消息长度推导“已经给出总结”。
+  const completionDue = state.phase === 'close' && state.phaseTurns >= CLOSE_TURN_CAP;
 
   const directive = buildDirective(state, {
     inCheck,
@@ -980,7 +1007,7 @@ function buildDirective(
   if (completionDue) {
     return [
       head,
-      '学生已经给出总结：用 1–2 句回应（点出最扎实的一处、最该再练的一处），然后照系统安排进行结课（如附带终检题，不要再追加别的问题）；不要自己宣布任务完成。',
+      '收束阶段已到：用 1–2 句回应（点出最扎实的一处、最该再练的一处），然后照系统安排进行结课（如附带终检题，不要再追加别的问题）；不要自己宣布任务完成。',
     ].join('\n');
   }
   // 学生要离开（结束意图）：不要再要求总结/作答（2026-11-26 A5 实录：学生说「今天就到这里，谢谢」，

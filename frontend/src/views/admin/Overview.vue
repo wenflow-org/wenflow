@@ -399,9 +399,7 @@
             description="近 24 小时的动态没有读到，不代表没有事件发生。"
             action-text="重试"
             @action="retryOverview"
-          >
-            <template #icon><Inbox :size="22" :stroke-width="1.7" aria-hidden="true" /></template>
-          </MkEmptyState>
+          />
           <!-- 2026-10-24 用户「最近事件设计有问题」：此前 feed 容器无条件渲染并 flex:1 撑满，
                0 行时那条「暂无动态」小字被顶到卡片最底部（卡头之下两百多像素空白）。
                现改为有事件才渲染 feed 容器，无事件走卡内居中空态（骨架：图标 + 为什么空 + 下一步）。 -->
@@ -433,16 +431,12 @@
               <span v-if="f.tone === 'bad' || f.tone === 'warn'" class="feedrow__act" aria-hidden="true">日志 →</span>
             </div>
           </div>
-          <!-- 图标走 #icon 插槽（2026-11-02 评审 R7）：原来传字符「◌」，19px 字号在 46px 圆角块里
-               只剩一个几乎看不见的点，读成图标没渲染。线性图标按同页空态惯例给 22px。 -->
           <MkEmptyState
             v-else
             class="ov-card__empty"
             :title="data.feed.length ? '动态均来自测试 / 模拟账号' : '近 24h 暂无动态'"
             :description="data.feed.length ? '按真实视角已隐藏' : ''"
-          >
-            <template #icon><Inbox :size="22" :stroke-width="1.7" aria-hidden="true" /></template>
-          </MkEmptyState>
+          />
         </div>
       </div>
     </div>
@@ -464,7 +458,6 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue';
-import { Inbox } from 'lucide-vue-next';
 import { investigateTodayFailures, intent, dataSource, openSubPage } from './store';
 import {
   liveOverviewFull, overviewHideTest, refreshLiveOverview, liveLoading, liveRefreshing,
@@ -1039,19 +1032,19 @@ const vlTiles = computed<MkStatItem[]>(() => {
     {
       label: '在跑运行',
       value: vlValue(String(s.running)),
-      /* 2026-12-08 走查：这一格和右边「自动驾驶并发 0/10」并排时会被读成矛盾
+      /* 2026-12-08 走查：这一格和右边「自动运行名额 0/10」并排时会被读成矛盾
          （1 个在跑、并发却是 0）。两者是不同计数：这里是**当前真的在跑的会话数**
-         （含人工手动发起的），并发名额只约束**自动驾驶**拉起的那些。写进 title，
+         （含人工手动发起的），并发名额只约束**自动运行**拉起的那些。写进 title，
          可见位仍只放数字，不加解释型长文。 */
-      title: '当前真正在跑的会话数，含人工手动发起的。「自动驾驶并发」只数自动拉起的那部分，两个数不一样是正常的'
+      title: '当前真正在跑的会话数，含人工手动发起的。「自动运行名额」只统计系统自动推进的运行，两个数不一样是正常的'
     },
     {
-      label: '自动驾驶并发',
+      label: '自动运行名额',
       value: vlValue(`${c.used}/${c.limit}`),
       tone: ready && c.used >= c.limit ? 'warn' : '',
       title: c.used >= c.limit
-        ? `自动驾驶名额已满（${c.used}/${c.limit}），排队 ${c.queued ?? 0} 个。空位后自动启动，排队期间不占模型调用`
-        : `自动驾驶已用 ${c.used} 个名额，上限 ${c.limit}，排队 ${c.queued ?? 0} 个。只数自动拉起的运行，不含人工手动发起`
+        ? `自动运行名额已满（${c.used}/${c.limit}），排队 ${c.queued ?? 0} 个。空位后自动启动，排队期间不占模型调用`
+        : `自动运行名额已用 ${c.used} 个，上限 ${c.limit}，排队 ${c.queued ?? 0} 个。只统计系统自动推进的运行，不含人工手动发起`
     },
     {
       /* 与虚拟学习者页 KPI 同源（都读 staleCount）：此前这里叫「无响应运行」、

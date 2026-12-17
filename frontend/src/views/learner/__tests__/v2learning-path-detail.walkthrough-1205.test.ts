@@ -145,14 +145,15 @@ describe('路径详情页走查（2026-12-05）', () => {
     // 有重排快照但无 replanLineage 时也要出卡（快照兜底，2026-12-14 E2E）
     expect(barePage).toContain('v-if="lineageHasAdjustment || latestReplanSnapshot"');
     // 时间行只在确有调整时给，且不再借 createdAt 冒充
-    const rows = page.slice(page.indexOf('const lineageRows'), page.indexOf('const lineagePreview'));
+    const rows = barePage.slice(barePage.indexOf('const lineageRows'), barePage.indexOf('const lineageSourcePathId'));
     expect(rows, '时间行仍无条件挂 createdAt').not.toMatch(/const createdAt = formatLineageTime/);
     expect(rows, '时间行没跟「确有调整」绑').toContain('if (rows.length && adjustedAt)');
   });
 
-  it('③ 没调整过时给一句"初始创建于"，不出空态卡', () => {
-    expect(page).toContain('sidecard__lineage-none');
-    expect(page).toContain('这条路径还没有调整过，初始创建于');
+  it('③ 没调整过时整段不渲染，也不再写"初始创建于"占位说明（2026-12-17）', () => {
+    expect(barePage, '旧的「还没有调整过」占位条又回来了').not.toContain('class="sidecard__lineage-none"');
+    expect(barePage, '占位说明文案又回来了').not.toContain('这条路径还没有调整过，初始创建于');
+    expect(barePage).toContain('v-if="lineageHasAdjustment || latestReplanSnapshot"');
   });
 
   /* ---------- ④ 路径说明：居中 + 去嵌套折叠 ---------- */
@@ -162,10 +163,15 @@ describe('路径详情页走查（2026-12-05）', () => {
     expect(decl(mask, 'align-items'), '仍是 flex-start：弹层会顶贴顶部导航').toBe('safe center');
   });
 
-  it('④ 弹层内「问题背景」不再套第二层折叠', () => {
-    const block = page.slice(page.indexOf('class="sidecard__bg"'), page.indexOf('</section>', page.indexOf('class="sidecard__bg"')));
-    expect(block, '折叠按钮在弹层里还在').toMatch(/v-if="!sideOpen"/);
-    expect(block, '正文没跟着 sideOpen 平铺').toContain('v-if="bgExpanded || sideOpen"');
+  it('④ 弹层内容直接平铺：问题背景不再套第二层折叠，设计意图折叠卡/目录副标已移除', () => {
+    expect(barePage, '弹层里还有旧的问题背景折叠块').not.toContain('class="sidecard__bg"');
+    expect(barePage, '弹层里还有 v-if="!sideOpen" 的折叠头').not.toContain('v-if="!sideOpen"');
+    expect(barePage, '弹层里还有 bgExpanded/sideOpen 的折叠正文').not.toContain('v-if="bgExpanded || sideOpen"');
+    expect(barePage, '旧的「设计意图」折叠卡头又回来了').not.toContain('class="sidecard__head"');
+    expect(barePage, '设计意图预览占位又回来了').not.toContain('class="sidecard__preview"');
+    expect(barePage).toContain('class="detail-note__body"');
+    expect(barePage).toContain('v-if="sceneProblemBackground"');
+    expect(barePage).not.toContain('<p>设计依据、学习资料与调整历史</p>');
   });
 
   /* ---------- ⑤ 课次目标展开不复读 ---------- */

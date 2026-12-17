@@ -5,7 +5,8 @@
         <button type="button" class="mk-btn mk-btn--sm" :disabled="importing" @click="pickImportFile">
           {{ importing ? '导入中…' : '导入方向' }}
         </button>
-        <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" @click="openCreate">新建方向</button>
+        <!-- 有行时只有一个新建出口：独立页归页头、嵌入态归卡头；空态归空态 CTA。 -->
+        <button v-if="rows.length" type="button" class="mk-btn mk-btn--sm mk-btn--primary" @click="openCreate">新建方向</button>
       </template>
     </MkPageHead>
     <!-- 导入入口的文件选择框：页头、列表工具栏和工作区顶栏的「导入方向」都触发它（共建包是 JSON 文件） -->
@@ -21,7 +22,6 @@
     </div>
     <div v-else-if="!inWorkspace && mainState === 'none'" class="mk-alert mk-alert--info mk-alert--row" role="status">
       <span class="mk-alert__msg">还没有设置主方向：学习者端不启用任何方向。新建一个方向后，在部署配置 <code>DEFAULT_TOPIC_PACK_SLUG</code> 里填它的标识，它就成为全平台的主方向。</span>
-      <span class="mk-alert__act"><button type="button" class="mk-alert__btn" @click="openCreate">新建方向</button></span>
     </div>
     <div v-else-if="!inWorkspace && mainState === 'missing'" class="mk-alert mk-alert--row" role="alert">
       <span class="mk-alert__msg">主方向配置指向 <code>{{ stats.defaultTopicSlug }}</code>，但没有找到这个方向（可能已被删除或改名）。请检查部署配置 <code>DEFAULT_TOPIC_PACK_SLUG</code>。</span>
@@ -45,17 +45,12 @@
           />
         </div>
         <span class="mk-card__head-right">
-          <!-- 读数没回来（或失败）时只报列表自己的总数，不把 0 写成「已启用 0 个」 -->
-          <span v-if="!loadError" class="mk-card__meta">
-            共 {{ total }} 个
-            <template v-if="mainState !== 'unknown'"> · 已启用 {{ stats.active }} · 有入口 {{ stats.entryOpen }}</template>
-          </span>
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 标识 / 简介" @update:model-value="onSearch" />
           <!-- 嵌入在运营中心时没有页头，导入入口只能挂在这里；独立页由页头给，不重复 -->
           <button v-if="embedded" type="button" class="mk-btn mk-btn--sm" :disabled="importing" @click="pickImportFile">
             {{ importing ? '导入中…' : '导入方向' }}
           </button>
-          <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" @click="openCreate">新建方向</button>
+          <button v-if="embedded && rows.length" type="button" class="mk-btn mk-btn--sm mk-btn--primary" @click="openCreate">新建方向</button>
         </span>
       </div>
 
@@ -414,7 +409,7 @@
             </table>
           </div>
           <p v-else-if="materialsError" class="tp-sec__empty tp-sec__empty--error tp-card__body">资料加载失败，请刷新重试（不要据此判断方向里没有资料）。</p>
-          <p v-else class="tp-sec__empty tp-card__body">还没有资料。上传文件、挂载目录或从 MCP 同步都可以。</p>
+          <p v-else class="mk-empty--line tp-card__body">还没有资料。上传文件、挂载目录或从 MCP 同步都可以。</p>
         </section>
 
         <!-- ===== 分区二：验课 =====

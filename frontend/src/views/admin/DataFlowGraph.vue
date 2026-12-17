@@ -372,6 +372,6 @@ useEscape(() => !!peek.value, () => { peek.value = null })
 useEscape(() => !!gateDetail.value, () => { gateDetail.value = null })
 </script>
 
-<style scoped src="./dataFlowGraph/dfg-shell.css"></style>
-<style scoped src="./dataFlowGraph/dfg-cards.css"></style>
-<style scoped src="./dataFlowGraph/dfg-tail.css"></style>
+<style src="./dataFlowGraph/dfg-shell.css"></style>
+<style src="./dataFlowGraph/dfg-cards.css"></style>
+<style src="./dataFlowGraph/dfg-tail.css"></style>

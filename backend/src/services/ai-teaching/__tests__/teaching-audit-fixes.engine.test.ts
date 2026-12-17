@@ -26,7 +26,7 @@ jest.mock('../../../utils/logger', () => ({
 jest.mock('../../../skills', () => ({
   executeSkill: (...args: unknown[]) => mockTurnSkill(...args),
   executeSkillWithResult: jest.fn(),
-  auxSkillDefinitionMap: {},
+  auxSkillDefinitionMap: { 'teaching-exit-ticket': { name: 'teaching-exit-ticket' } },
   peerAgentDefinition: {},
 }))
 jest.mock('../../../skills/teaching-turn', () => {
@@ -126,6 +126,9 @@ import { isDuplicateCheckpointQuestion, judgeCheckpointAnswer } from '../teachin
 import { evaluateSessionClosable } from '../teaching-closure'
 import { normalizeLessonPhaseState } from '../lesson-phase'
 import { evaluateLessonContractGate, type LessonContract } from '../lesson-contract'
+
+// 真实 processStudentMessage 链路的用例每条约 2–4s；10s 默认上限在 CI/并跑时偶发超时。
+jest.setTimeout(30000);
 
 const CHECKPOINT = {
   id: 'cp-1',
@@ -313,55 +316,34 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
     expect(committed.lessonPhase?.passedPhases).toContain('transfer')
   })
 
-  it('P0-6：同题延迟到顶 2 次 → 引擎 completionReady=true 且 completionGateRelease=same-question-cap 落 teachingState；evaluateSessionClosable 含 pendingCheckpoint 也同源通过', async () => {
-    const pending = {
-      id: 'cp-late',
-      title: '理解检查',
-      type: 'short_answer' as const,
-      question: '为什么先算括号里的？',
-      expectedKeywords: ['括号|优先'],
-    }
-    const summary = '这节课的主线是糖酵解、柠檬酸循环和氧化磷酸化，我用自己的话讲清了场所和产物。'
+  it('提前收束防护：close 阶段本轮老师仍 awaiting 回答 → 先压一轮，不挂收束卡', async () => {
+    const summary = '这节课我最大的收获是：先看哪一句回应把对方点着，再看人被情绪占住时为什么听不进道理；我还会用侄子写作业和老师点名两个例子来判断。'
     const session = sessionRecord({
-      messages: [
-        ...MESSAGES_WITH_ANALYSIS,
-        { role: 'assistant', content: '最后把这三段用一句话串起来。', timestamp: new Date().toISOString(), analysis: { understanding: 0.8, engagement: 0.7 } },
-      ],
+      messages: MESSAGES_WITH_ANALYSIS,
       teachingState: {
-        pendingCheckpoint: pending,
+        pendingCheckpoint: null,
         checkpointHistory: [],
         classroomContext: { stage: { current: 'teaching' } },
-        lessonPhase: phaseState('close', { phaseTurns: 1, totalTurns: 8 }),
-        completionDeferrals: 3,
-        completionDeferralQuestion: pending.question,
-        completionDeferralQuestionCount: 2,
-        awaitingLearnerResponse: true,
+        // phaseTurns=3 → completionDue=true；本轮老师仍 awaiting → 结构 hold 应挡住收束卡
+        lessonPhase: phaseState('close', { phaseTurns: 3, totalTurns: 10 }),
+        awaitingLearnerResponse: false,
         sessionArtifacts: {},
       },
     })
     mockClaimOperation.mockResolvedValue(claim(session))
-    mockTurnSkill.mockResolvedValue(turnSkillResult('这节课你总结得很完整，先到这儿。', { awaitingLearnerResponse: true }))
+    mockTurnSkill.mockResolvedValue(turnSkillResult('下面这道题帮你把这一步再走一遍：老师先做哪一步，最可能让这场对话往下走？', { awaitingLearnerResponse: true }))
 
-    const result = await processStudentMessage('sess-1', summary, {
-      operationClaim: claim(session) as never,
-    })
+    await processStudentMessage('sess-1', summary, { operationClaim: claim(session) as never })
 
-    const committed = committedAt(0).teachingState as Record<string, unknown>
-    // 完成信号已放行（旧实现 completionCandidate=false 且无 release 键）
-    expect(committed.completionCandidate).toBe(true)
-    expect(committed.completionGateRelease).toBe('same-question-cap')
-    expect(committed.completionCandidate).toBe(true)
-    // 旧实现：这里只有 completionDeferrals/completionCapGraceUsed 门槛；3 次同题放行不被认账 → 409 FINALIZATION_PENDING_CHECKPOINT
-    const decision = evaluateSessionClosable({
-      messages: committedAt(0).messages as Array<{ role?: string; content?: string }>,
-      teachingState: committed,
-    })
-    expect(decision).toEqual({ closable: true })
-    // 反例：没有 release（只把 deferral 计数改小）仍按 pendingCheckpoint 拦 409
-    expect(evaluateSessionClosable({
-      messages: committedAt(0).messages as Array<{ role?: string; content?: string }>,
-      teachingState: { ...committed, completionGateRelease: undefined },
-    }).code).toBe('FINALIZATION_PENDING_CHECKPOINT')
+    const committed = committedAt(0).teachingState as Record<string, unknown> & {
+      completionCandidate?: boolean
+      closureProposal?: unknown
+      awaitingLearnerResponse?: boolean
+    }
+    // 老师本轮回复确实在等学员回答；不能同时把「这一节可以结了」挂出来。
+    expect(committed.awaitingLearnerResponse).toBe(true)
+    expect(committed.completionCandidate).toBe(false)
+    expect(committed.closureProposal ?? null).toBeNull()
   })
 
   it('P1-7：终检失败次数耗尽（第 2 张也失败）+ 契约已达成 → 引擎 completionReady=true（不再 exitTicketBlocked），report.met 与 finalize 契约门同源', async () => {
@@ -400,7 +382,7 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
           conceptName: kcName, answeredAt: '2026-12-15T00:00:00.000Z',
         }],
         classroomContext: { stage: { current: 'teaching' } },
-        lessonPhase: phaseState('close', { phaseTurns: 1, totalTurns: 8 }),
+        lessonPhase: phaseState('close', { phaseTurns: 3, totalTurns: 10 }),
         sessionArtifacts: {
           lessonContract: contract,
           exitTicket: failedTicket(2),
@@ -453,7 +435,7 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
         classroomContext: { stage: { current: 'teaching' } },
         // 系统此前已判定过载：full → compact。此时只有 1/2 独立证据，原始 evaluation.met=false。
         lessonPhase: phaseState('close', {
-          profile: 'compact', phaseTurns: 1, totalTurns: 8, checksInPhase: 1,
+          profile: 'compact', phaseTurns: 3, totalTurns: 10, checksInPhase: 1,
           overloadDowngraded: true, contractRepairUsed: false, passedPhases: ['transfer'],
         }),
         sessionArtifacts: { lessonContract: contract },
@@ -487,7 +469,7 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
     expect(evaluateLessonContractGate(committed)).toMatchObject({ enforced: true, met: true })
   })
 
-  it('P1-7 复核：过载 + 0 独立证据 → 不放宽；completionCandidate=false、report met=false、gate 仍拦（终检也不强发）', async () => {
+  it('P1-7 复核（2026-12-18）：过载 + 0 独立证据 → met 仍 false，但只报告，不再拦收束；completionCandidate=true（终检仍不强发）', async () => {
     const contract: LessonContract = {
       version: 1,
       coreKcs: [
@@ -509,7 +491,7 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
         checkpointHistory: [], // 0 独立证据 → 过载也不能 met
         classroomContext: { stage: { current: 'teaching' } },
         lessonPhase: phaseState('close', {
-          profile: 'compact', phaseTurns: 1, totalTurns: 8, checksInPhase: 1,
+          profile: 'compact', phaseTurns: 3, totalTurns: 10, checksInPhase: 1,
           overloadDowngraded: true, contractRepairUsed: false, passedPhases: ['transfer'],
         }),
         sessionArtifacts: { lessonContract: contract },
@@ -527,56 +509,17 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
         exitTicket?: unknown;
       };
     }
-    expect(committed.completionCandidate).toBe(false)
+    // 2026-12-18：met=false 只做诚实报告，不再作为完成/收束硬门；由教师提议 + 学员确认。
+    expect(committed.completionCandidate).toBe(true)
     expect(committed.sessionArtifacts?.lessonReport).toMatchObject({
       met: false, overloadDowngraded: true, effectiveRequiredIndependent: 1,
       independentCount: 0, requiredIndependent: 2,
     })
     expect(committed.sessionArtifacts?.lessonReport?.relaxedByOverload).not.toBe(true)
-    // 过载下不强制发终检，但 0 证据仍被原始完成门拦住
+    // 过载下不强制发终检；没有证据也不影响收束卡出现。
     expect(committed.sessionArtifacts?.exitTicket ?? null).toBeNull()
+    // evaluateLessonContractGate 仍可用于 VL/审计的只读事实；human finalize 不再拿它当 409 门。
     expect(evaluateLessonContractGate(committed)).toMatchObject({ enforced: true, met: false })
-  })
-
-  it('P0-6：全会话绝对上限（6 次 + 宽限已用）→ completionGateRelease=absolute-cap 落库，evaluateSessionClosable 含 pendingCheckpoint 同源通过', async () => {
-    const pending = {
-      id: 'cp-late-abs',
-      title: '理解检查',
-      type: 'short_answer' as const,
-      question: '为什么先算括号里的？',
-      expectedKeywords: ['括号|优先'],
-    }
-    const summary = '这节课的主线是糖酵解、柠檬酸循环和氧化磷酸化，我用自己的话讲清了场所和产物。'
-    const session = sessionRecord({
-      messages: [
-        ...MESSAGES_WITH_ANALYSIS,
-        { role: 'assistant', content: '最后把这三段用一句话串起来。', timestamp: new Date().toISOString(), analysis: { understanding: 0.8, engagement: 0.7 } },
-      ],
-      teachingState: {
-        pendingCheckpoint: pending,
-        checkpointHistory: [],
-        classroomContext: { stage: { current: 'teaching' } },
-        lessonPhase: phaseState('close', { phaseTurns: 1, totalTurns: 8 }),
-        completionDeferrals: 6,
-        completionCapGraceUsed: true,
-        completionDeferralQuestion: pending.question,
-        completionDeferralQuestionCount: 0,
-        awaitingLearnerResponse: true,
-        sessionArtifacts: {},
-      },
-    })
-    mockClaimOperation.mockResolvedValue(claim(session))
-    mockTurnSkill.mockResolvedValue(turnSkillResult('这节课你总结得很完整，先到这儿。', { awaitingLearnerResponse: true }))
-
-    await processStudentMessage('sess-1', summary, { operationClaim: claim(session) as never })
-
-    const committed = committedAt(0).teachingState as Record<string, unknown>
-    expect(committed.completionCandidate).toBe(true)
-    expect(committed.completionGateRelease).toBe('absolute-cap')
-    expect(evaluateSessionClosable({
-      messages: committedAt(0).messages as Array<{ role?: string; content?: string }>,
-      teachingState: committed,
-    })).toEqual({ closable: true })
   })
 
   it('P0-6：收尾循环打断（连续 3 轮收尾 + 学员无新问题）→ closureLoopBreakReleased + completionGateRelease=forced-loop-break，收束入口同源放行末问待答', async () => {
@@ -610,3 +553,85 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
     })).toEqual({ closable: true })
   })
 })
+
+describe('三课型结课 & 终检矩阵（full / compact / dialogue，真实 processStudentMessage）', () => {
+  const kcName = '识别糖酵解场所';
+  const contract: LessonContract = {
+    version: 1,
+    coreKcs: [{ kcId: 'kc-1', name: kcName }],
+    minIndependentEvidence: 1,
+    minTurns: 3,
+    timeBudgetMin: null,
+    branchBudgets: { examplePerKc: 1, deeperTurns: 3, prerequisitePatches: 1, offTopicInClassTurns: 1 },
+  };
+  const summary = '这节课的主线是糖酵解，我用自己的话讲清了它在细胞质基质里发生以及为什么缺氧也能少量供能。';
+
+  it.each(['full', 'compact', 'dialogue'] as const)('%s：只有非 dialogue 在收束时发课末终检；dialogue 直接收束', async (profile) => {
+    mockTurnSkill.mockReset();
+    mockTurnSkill.mockImplementation((definition: { name?: string } | null) => {
+      if (definition?.name === 'teaching-exit-ticket') {
+        return {
+          success: true,
+          output: {
+            question: '缺氧条件下，糖酵解还能少量供能的关键原因是什么？',
+            type: 'short_answer',
+            expectedKeywords: ['糖酵解|无氧'],
+            conceptName: kcName,
+          },
+        };
+      }
+      return turnSkillResult('这节课的重点已经收齐，缺氧时糖酵解仍能供给少量 ATP。', {});
+    });
+
+    const session = sessionRecord({
+      messages: [
+        ...MESSAGES_WITH_ANALYSIS,
+        { role: 'assistant', content: '最后把这条主线用一句话串起来。', timestamp: new Date().toISOString(), analysis: { understanding: 0.85, engagement: 0.7 } },
+      ],
+      teachingState: {
+        pendingCheckpoint: null,
+        checkpointHistory: [{
+          checkpointId: 'cp-1', question: '糖酵解发生在哪里？', passed: true, judgedBy: 'code', attempts: 1,
+          conceptName: kcName, answeredAt: '2026-12-15T00:00:00.000Z',
+        }],
+        classroomContext: { stage: { current: 'teaching' } },
+        lessonPhase: phaseState('close', {
+          profile,
+          phaseTurns: 3,
+          totalTurns: 10,
+          segments: profile === 'compact' ? [SEGMENTS[0]] : SEGMENTS,
+          ...(profile === 'full' ? { passedPhases: ['integrate', 'transfer', 'audit'], checksInPhase: 3 }
+            : profile === 'compact' ? { passedPhases: ['transfer'], checksInPhase: 1 } : {}),
+        }),
+        awaitingLearnerResponse: false,
+        sessionArtifacts: { lessonContract: contract },
+      },
+    });
+    mockClaimOperation.mockResolvedValue(claim(session));
+
+    await processStudentMessage('sess-1', summary, { operationClaim: claim(session) as never });
+
+    const committed = committedAt(0).teachingState as Record<string, unknown> & {
+      completionCandidate?: boolean;
+      closureProposal?: unknown;
+      sessionArtifacts?: { exitTicket?: { status?: string; conceptName?: string } | null; lessonReport?: { met?: boolean } };
+    };
+    const ticketCalls = mockTurnSkill.mock.calls.filter(([definition]) => (definition as { name?: string } | null)?.name === 'teaching-exit-ticket');
+
+    if (profile === 'dialogue') {
+      // 认知对话：不出检查点，也不强发课末终检；contract 已 met → 直接 completionCandidate + 收束卡
+      expect(ticketCalls).toHaveLength(0);
+      expect(committed.sessionArtifacts?.exitTicket ?? null).toBeNull();
+      expect(committed.completionCandidate).toBe(true);
+      expect(committed.closureProposal).toBeTruthy();
+      expect(committed.sessionArtifacts?.lessonReport?.met).toBe(true);
+    } else {
+      // exam/full 与 compact：收束时先生成课末终检（pending），本轮不完成、不挂收束卡
+      expect(ticketCalls).toHaveLength(1);
+      expect(committed.sessionArtifacts?.exitTicket).toMatchObject({ status: 'pending', conceptName: kcName });
+      expect(committed.completionCandidate).toBe(false);
+      expect(committed.closureProposal ?? null).toBeNull();
+      expect(committed.sessionArtifacts?.lessonReport?.met).not.toBe(true);
+    }
+  });
+});

@@ -311,7 +311,7 @@ describe('ModelProvidersPanel', () => {
     /* 模型行的写入口（设为默认 / 配置 / 删除）一并禁用；「测试」是只读动作，仍可用。
        2026-11-07 用户「设为默认从 ⋯ 里提出来，平铺成 设为默认 / 配置 / 测试 / 删除」：
        四枚都是行内链接，不再有 ⋯ 二级菜单。 */
-    const rowBtn = (text: string) => w.findAll('.mpp-rowacts .mk-link').find((b) => b.text() === text)!
+    const rowBtn = (text: string) => w.findAll('.mpp-rowacts button').find((b) => b.text() === text)!
     expect(rowBtn('配置').attributes('disabled')).toBeDefined()
     expect(rowBtn('测试').attributes('disabled')).toBeUndefined()
     await w.find('.mpp-rowacts .mk-menu__btn').trigger('click')
@@ -345,7 +345,7 @@ describe('ModelProvidersPanel', () => {
     ])
     // 批量引入不自动弹配置弹层：要改能力得自己点该行的「配置」
     expect(w.find('.med-modal').exists()).toBe(false)
-    expect(w.findAll('.mpp-rowacts .mk-link').map((b) => b.text())).toContain('配置')
+    expect(w.findAll('.mpp-rowacts .mk-btn').map((b) => b.text())).toContain('配置')
   })
 
   it('单选「引入并配置」：先按预设引入，成功后直接打开该模型配置', async () => {
@@ -377,7 +377,7 @@ describe('ModelProvidersPanel', () => {
     updateModelMock.mockResolvedValue({ data: { success: true, warnings: [] } })
     const w = await mountPanel()
     const row = modelRows(w)[0]
-    await row.findAll('.mpp-rowacts .mk-link').find((b) => b.text() === '配置')!.trigger('click')
+    await row.findAll('.mpp-rowacts .mk-btn').find((b) => b.text() === '配置')!.trigger('click')
     await nextTick()
     const labelField = w.findAll('.med-modal label').find((l) => l.text().includes('显示名称'))!
     await labelField.find('input').setValue('平台模型 · 保存回执')
@@ -558,7 +558,7 @@ describe('ModelProvidersPanel', () => {
     it('默认行不渲染「设为默认」；删除收进 ⋯ 且置灰', async () => {
       const w = await mountPanel({ defaultModel: 'deepseek-v4-flash' })
       const firstRow = modelRows(w)[0]
-      const acts = firstRow.findAll('.mpp-rowacts .mk-link').map((b) => b.text())
+      const acts = firstRow.findAll('.mpp-rowacts .mk-link, .mpp-rowacts .mk-btn').map((b) => b.text())
       // 已是默认 → 「设为默认」没有可做的事，直接不渲染；删除不再平铺。
       expect(acts).toEqual(['配置', '测试'])
       await firstRow.find('.mk-menu__btn').trigger('click')

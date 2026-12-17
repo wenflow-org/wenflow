@@ -11,6 +11,7 @@ export {
 
 export {
   goalUnderstandingView,
+  goalLearnerProfileView,
   goalProposalView,
   knowledgePointStates,
   evaluationView,

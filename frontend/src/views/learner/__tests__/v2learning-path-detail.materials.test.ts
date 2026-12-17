@@ -93,7 +93,7 @@ describe('资料引用：同一章节只渲染一次', () => {
     expect(source, '章节数又回去数 sections.length 了').not.toContain('{{ material.sections.length }} 个章节');
     expect(source).toContain('materialChapters(material).length');
     expect(source).toContain('materialHeadingListOf(material?.chapterHeadings)');
-    expect(source).toContain('查看章节');
+    expect(source).toContain('查看目录');
   });
 });
 

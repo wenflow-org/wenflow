@@ -98,6 +98,11 @@ function resolveClosureQuestionKey(reply: string | undefined, pendingCheckpoint:
   return lastSentence ? normalizeQuestionKey(lastSentence) : null;
 }
 
+/**
+ * @deprecated 2026-12-17 第一性原理修正：生产路径不再调用。模型完成信号已变为
+ * 「这一节可以结了」的收束卡提议，由真人确认；不再用同题/绝对上限/宽限计数去压完成。
+ * 该纯函数与相关预算状态只留给历史单测；evaluateSessionClosable 仍保留给真人主动完成结算。
+ */
 export function shouldDeferCompletionForClosure(input: ClosureGateInput): ClosureGateDecision {
   const priorDeferrals = Number(input.priorDeferrals) || 0;
   const questionKey = resolveClosureQuestionKey(input.reply, input.pendingCheckpoint, input.emittedCheckpointQuestion);

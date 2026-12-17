@@ -16,6 +16,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   buildHealthCenterReport,
+  collectHealthCenterScan,
   getHealthCenterReport,
   resetHealthCenterCache,
   runHealthCenterFix,
@@ -323,6 +324,24 @@ describe('健康中心一键修复（POST /fix 分支）', () => {
     expect(deps.ensureCoreAgentPromptsSync).not.toHaveBeenCalled();
     expect(deps.syncAllFieldRoutings).not.toHaveBeenCalled();
     expect(db.node_config_changes.create).not.toHaveBeenCalled();
+  });
+
+  it('ACTIVE 查询只取基线行（variant: null），不吃 A/B 实验臂行', async () => {
+    await collectHealthCenterScan(EMPTY_DB);
+    expect(EMPTY_DB.agent_prompts.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'ACTIVE', variant: null },
+    }));
+  });
+
+  it('全部 manual 项都返回 409 + 人工指引（含 orchestration-steps）', async () => {
+    for (const id of ['contract-parity', 'orchestration-steps', 'yaml-crosscheck', 'params-consistency', 'fields-sync', 'w1-active', 'w2-registration', 'w3-wiring']) {
+      const result = await runHealthCenterFix({ db: EMPTY_DB, id, deps: makeDeps(), backupsRoot: tempBackupRoot() });
+      expect(result.ok).toBe(false);
+      if (result.ok === false) {
+        expect(result.status).toBe(409);
+        expect(result.fixHint).toBeTruthy();
+      }
+    }
   });
 
   it('consistency 项（fields-sync/w1/w2/w3）→ 409 + 人工指引', async () => {

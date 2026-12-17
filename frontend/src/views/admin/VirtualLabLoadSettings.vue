@@ -3,7 +3,7 @@
        卡片外壳与「保存」由宿主承担——三项是同一份设置接口，分开保存会让「改了两项只按一个」
        的另一项悄悄没生效，脏态也只跟着改过的那一项走。 -->
   <div class="vl-settings">
-    <p class="vl-settings__intro" title="出站速率、自动驾驶并发与模拟日历。保存后对下一次运行生效，不影响真实学习者。">只作用于虚拟学习者跑批</p>
+    <p class="vl-settings__intro" title="出站速率、自动运行并发与模拟日历。保存后对下一次运行生效，不影响真实学习者。">只作用于虚拟学习者跑批</p>
     <div class="vl-settings__limits">
     <div class="vl-settings__block">
       <div class="vl-settings__label">最高 RPM</div>
@@ -34,14 +34,14 @@
           max="200"
           step="1"
           class="mk-field__input vl-rpm__input"
-          aria-label="自动驾驶最高并发上限"
+          aria-label="自动运行最高并发上限"
           :disabled="loadFailed"
           @input="concurrencyDirty = true"
         />
         <span class="vl-rpm__unit">个会话 · 1–200</span>
         <span class="vl-settings__read">{{ concurrencyReadout }}</span>
       </div>
-      <span class="vl-settings__blockhint">自动驾驶同时推进的会话数，超出的运行会排队。</span>
+      <span class="vl-settings__blockhint">自动运行同时推进的会话数，超出的运行会排队。</span>
     </div>
     </div>
     <!-- 2026-10-28 用户「rpm 全站共享，虚拟学习者单独设置最高 rpm 就行了」：
@@ -78,7 +78,7 @@ import { errMsg } from './live'
 import SimulatedDaySettings from './SimulatedDaySettings.vue'
 
 const props = withDefaults(defineProps<{
-  /** 自动驾驶并发读数（used/limit/queued）：与最高并发输入行同源 */
+  /** 自动运行并发读数（used/limit/queued）：与最高并发输入行同源 */
   concurrency?: { used: number; limit: number; queued: number }
   concurrencyUnavailable?: boolean
   /** 最高出站速率读数（在途 / 排队） */
@@ -102,7 +102,7 @@ const emit = defineEmits<{
 /* 最高 RPM（0 = 不限）：与全站共享 RPM 是两条同时生效的上限 */
 const rpmInput = ref(0)
 const rpmDirty = ref(false)
-/* 最高并发（自动驾驶全局并发上限，1–200） */
+/* 最高并发（自动运行全局并发上限，1–200） */
 const concurrencyInput = ref(1)
 const concurrencyDirty = ref(false)
 /** 设置未加载位：getVirtualLabSettings 失败时置位——写控件禁用，禁止拿初始值覆盖服务端配置 */

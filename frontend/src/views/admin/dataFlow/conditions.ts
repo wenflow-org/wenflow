@@ -18,7 +18,7 @@ const CONDITION_TEXT: Record<string, string> = {
   'when a pending checkpoint is returned': '返回待处理检查点时',
   'when completion is ready and the end-of-lesson exit ticket has not passed': '课程可结课、且课后出口测验尚未通过时',
   'when control.shouldTriggerPeer = true': '控制信号要求同伴强化时',
-  'legacy assisted mode only': '仅旧版 assisted 座舱手动「路径评审」触发（黑盒主链不调用，自动入口已关闭）',
+  'legacy assisted mode only': '仅旧版 assisted 运行详情手动「路径评审」触发（黑盒主链不调用，自动入口已关闭）',
   'external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）': '外部触发：调用 /api/admin/session-audits（仅黑盒 API 会话）',
 }
 export function conditionText(raw: string | null | undefined): string {

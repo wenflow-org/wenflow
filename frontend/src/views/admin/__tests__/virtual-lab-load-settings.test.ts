@@ -62,13 +62,13 @@ describe('VirtualLabLoadSettings（容量与实验环境）', () => {
 
   it('加载：最高并发回填对应输入框', async () => {
     const w = await mountBlock();
-    const limit = w.find('input[aria-label="自动驾驶最高并发上限"]').element as HTMLInputElement;
+    const limit = w.find('input[aria-label="自动运行最高并发上限"]').element as HTMLInputElement;
     expect(limit.value).toBe('25');
   });
 
   it('卡级保存：一次提交三项（RPM / 并发 / 日期模拟），越界夹紧', async () => {
     const w = await mountBlock();
-    const limit = w.find('input[aria-label="自动驾驶最高并发上限"]');
+    const limit = w.find('input[aria-label="自动运行最高并发上限"]');
     const rpm = w.find('input[aria-label="虚拟学习者最高出站 RPM"]');
     await limit.setValue(999);
     await rpm.setValue(120);
@@ -98,7 +98,7 @@ describe('VirtualLabLoadSettings（容量与实验环境）', () => {
   it('设置未加载：写控件禁用、保存不触发', async () => {
     getSettingsMock.mockRejectedValue(new Error('boom'));
     const w = await mountBlock();
-    const limit = w.find('input[aria-label="自动驾驶最高并发上限"]');
+    const limit = w.find('input[aria-label="自动运行最高并发上限"]');
     expect((limit.element as HTMLInputElement).disabled).toBe(true);
     expect(w.find('.vl-rpm__failed').exists()).toBe(true);
     expect(w.emitted('failed')?.at(-1)).toEqual([true]);

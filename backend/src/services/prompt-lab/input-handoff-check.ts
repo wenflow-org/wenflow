@@ -191,6 +191,16 @@ export const RULE_KEY_SOURCES: Readonly<Record<string, readonly RuleKeySource[]>
   ],
   'teaching-opening': [
     {
+      key: 'lessonAnchor',
+      owner: 'payload:lessonAnchor（teaching-opening 的课堂锚对象；bigQuestion/skeleton/sourceStatus/criteria 随对象透传）',
+      evidence: 'backend/src/services/ai-teaching/teaching-turn-preparation.ts（generateOpening lessonAnchor 扩展）；backend/src/services/ai-teaching/lesson-anchor.ts（anchor.criteria）',
+    },
+    {
+      key: 'truthCard',
+      owner: 'taskKcs[].truthCard（lessonAnchor.criteria 来源）',
+      evidence: 'backend/src/services/ai-teaching/teaching-context-knowledge.ts（resolveTaskKcsFromPath truthCard）；prompts/core/teaching-opening.yaml 规则',
+    },
+    {
       key: 'lastLessonRecap',
       owner: 'payload:lastLessonRecap（编排注入顶层键）',
       evidence: 'backend/src/services/ai-teaching/teaching-turn-engine.ts:221',
@@ -213,6 +223,11 @@ export const RULE_KEY_SOURCES: Readonly<Record<string, readonly RuleKeySource[]>
     },
   ],
   'teaching-turn': [
+    {
+      key: 'truthCard',
+      owner: 'scenario.taskKcs[].truthCard',
+      evidence: 'backend/src/services/ai-teaching/teaching-turn-shared.ts（taskKcs 透传）；backend/src/services/ai-teaching/teaching-context-knowledge.ts（resolveTaskKcsFromPath truthCard）',
+    },
     {
       // 课堂材料本体（2026-11-18，2026-11-19 审计修正）：装配点在 buildTeachingTurnInput，
       // scenario.taskMaterial ← TeachingContextBuilder.taskMaterialPayload（任务级材料 sidecar）。

@@ -84,6 +84,15 @@
       ref="accessRef"
       embedded
     />
+    <!-- 运维工具（2026-12-17）：从「观测排查」侧栏收起，暂放系统设置最后一个低频页签。
+         面板自己 watch liveRefreshSeq 重拉队列；embedded 时不渲染自己的页头。 -->
+    <OpsTools
+      v-if="tab === 'tools'"
+      id="ss-panel-tools"
+      role="tabpanel"
+      aria-labelledby="ss-tab-tools"
+      embedded
+    />
   </div>
 </template>
 
@@ -91,8 +100,9 @@
 /* 系统设置（2026-11-01）：模型与接入 + 运营中心原「系统运维」三页签合并成一个宿主。
    页签键沿用旧页签名（export / security / access），老深链的含义原样保留；
    首页签用 api 而不是 api-config，因为它只是本页的一格视图，不再是独立场景。
-   2026-11-11：运维工具页签下线，事件投递处置并入健康中心；旧的 ?tab=tools 与
-   /admin/devtools 在路由层改投 /admin/health-center。
+   2026-11-11：运维工具页签一度下线，事件投递处置并入健康中心；2026-12-17 用户要求
+   把运维工具从侧栏收起、暂放回本页（?tab=tools，旧 /admin/ops-tools 与 /admin/devtools
+   在路由层改投 ?tab=tools），因此 tools 重新成为合法成员。
    旧键（/admin/api-config?tab=addons|virtual|security 等）的改投**全部收在路由层**，
    本页只做成员校验——见下方说明。 */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -103,9 +113,10 @@ import ApiConfig from './ApiConfig.vue'
 import DataExportPanel from './DataExportPanel.vue'
 import SessionSecurity from './SessionSecurity.vue'
 import AccessControl from './AccessControl.vue'
+import OpsTools from './OpsTools.vue'
 import { liveRefreshSeq } from './live'
 
-/** 页签顺序即渲染顺序：接入配置在前（本页最常来的目的），运维三件在后 */
+/** 页签顺序即渲染顺序：接入配置在前（本页最常来的目的），运维与安全收在最后；运维工具最低频，放末位 */
 const SS_TABS = [
   { key: 'api', label: '模型与外部接入' },
   // 2026-12-06：插件页签下线。联网搜索并入「模型与外部接入」，
@@ -115,7 +126,10 @@ const SS_TABS = [
   // 2026-11-29：注册限制并入本页，页签从「网络与安全」扩为「访问与安全」——
   // 三块正好回答「谁能建号 / 谁能进管理台 / 后端能连哪」。
   // 页签键保留 access，老深链 / 书签不受影响。
-  { key: 'access', label: '访问与安全' }
+  { key: 'access', label: '访问与安全' },
+  // 2026-12-17：运维工具从侧栏「观测排查」收起，暂放系统设置最后一个低频页签；
+  // 旧 /admin/ops-tools 与 /admin/devtools 由路由改投 ?tab=tools，会话座舱重试入口也指向这里。
+  { key: 'tools', label: '运维工具' }
 ] as const
 
 type SsTab = (typeof SS_TABS)[number]['key']
@@ -209,7 +223,8 @@ defineExpose({ pageLabel })
    ③ 模型与接入（.ac-host 嵌入态）——由它自己的 .ac-tab-body 内滚，宿主只给高度。
    少任何一条，对应面板在高屏下都会退化成整页滚动或直接被裁。 */
 .ss-host > .mk-page--fill { flex: 1 1 auto; min-height: 0; }
-.ss-host > .exp-body {
+.ss-host > .exp-body,
+.ss-host > .ot-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -224,6 +239,7 @@ defineExpose({ pageLabel })
 @media (max-width: 900px) {
   .ss-host > .mk-page--fill,
   .ss-host > .exp-body,
+  .ss-host > .ot-body,
   .ss-host > .acl-host--embedded { flex: none; min-height: 0; overflow: visible; }
 }
 </style>

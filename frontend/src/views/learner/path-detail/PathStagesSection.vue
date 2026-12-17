@@ -12,8 +12,20 @@
       <div v-if="stages.length" class="stages__toolbar">
         <span class="stages__toolbar-title">
           课程安排
-          <small>{{ stages.length }} 个阶段</small>
+          <small>共 {{ stages.length }} 个阶段</small>
         </span>
+        <!-- 2026-12-17 展开 / 折叠态优化：工具条给出全局「全部展开 / 全部收起」，
+             与单张阶段头共用 openStages；逐条微调时隐藏，避免与微调时强制展开冲突。 -->
+        <button
+          v-if="stages.length > 1 && !structuralEditMode"
+          type="button"
+          class="stages__toggle-all"
+          :aria-label="allStagesOpen ? '全部收起阶段' : '全部展开阶段'"
+          @click="emit('toggle-all-stages')"
+        >
+          {{ allStagesOpen ? '全部收起' : '全部展开' }}
+          <span class="stages__toggle-chev" :class="{ 'stages__toggle-chev--open': allStagesOpen }" aria-hidden="true">▾</span>
+        </button>
       </div>
       <section v-if="!stages.length" class="stages__empty card">
         <!-- kicker「路径准备中」+ 主行「还没有阶段与任务」已是完整结论；原第三行
@@ -23,7 +35,7 @@
         <strong>还没有阶段与任务</strong>
       </section>
       <section v-for="(stage, si) in stages" :id="`stage-${si}`" :key="stage.id || si" class="stage card" :class="[`stage--${stageStatus(stage, si)}`, { 'stage--open': openStages.includes(si) }]">
-        <button type="button" class="stage__head" :aria-expanded="openStages.includes(si)" @click="emit('toggle-stage', si)">
+        <button type="button" class="stage__head" :aria-expanded="openStages.includes(si)" :aria-controls="`stage-body-${si}`" @click="emit('toggle-stage', si)">
           <span class="stage__no" :class="`stage__no--${stageStatus(stage, si)}`">
             <svg v-if="stageStatus(stage, si) === 'done'" viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
             <template v-else>{{ stageNo(stage, si) }}</template>
@@ -33,10 +45,12 @@
             <small>{{ stageSubtitle(stage) }}</small>
           </span>
           <span class="stage__prog">{{ stageTasks(stage).length ? `${stageDoneCount(stage)} / ${stageTasks(stage).length}` : '待解锁' }}</span>
-          <span class="stage__chev" :class="{ 'stage__chev--open': openStages.includes(si) }">⌄</span>
+          <span class="stage__chev" :class="{ 'stage__chev--open': openStages.includes(si) }" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"></path></svg>
+          </span>
         </button>
 
-        <div class="stage__body" :class="{ 'stage__body--open': openStages.includes(si) }">
+        <div :id="`stage-body-${si}`" class="stage__body" :class="{ 'stage__body--open': openStages.includes(si) }">
           <div class="stage__body-inner">
             <ul v-if="objectivesOf(stage).length" class="objectives">
               <li v-for="(o, oi) in objectivesOf(stage)" :key="oi">{{ o }}</li>
@@ -99,9 +113,10 @@
                   v-if="hasTaskGoalDetail(task) && taskCls(task) !== 'locked'"
                   type="button"
                   class="task__goal-toggle"
+                  :class="{ 'task__goal-toggle--open': expandedTaskGoalIds.has(task.id) }"
                   :aria-expanded="expandedTaskGoalIds.has(task.id)"
                   @click="emit('toggle-task-goal', task.id)"
-                >{{ expandedTaskGoalIds.has(task.id) ? '收起目标' : '看本课目标' }}</button>
+                >{{ expandedTaskGoalIds.has(task.id) ? '收起本课目标' : '查看本课目标' }}<span class="task__goal-chev" aria-hidden="true">▾</span></button>
                 <!-- 引用签（v-for 走 materialRefsOf：后端按 sectionId|quote 去重，
                      同一章节的不同引文会并存 → 不去重就连排三颗同名签） -->
                 <!-- 待解锁任务不展示资料签：锁着却亮着「答案与提示」会误导点击 -->
@@ -136,7 +151,7 @@
               class="task__edit-lock"
             >微调中</span>
             <button type="button" v-else-if="task.id === currentTask?.id && canLearn" class="task__cta" @click="emit('start-learning', task.id)">
-              {{ task.status === 'in_progress' ? '继续学习' : '开始学习' }}
+              {{ task.status === 'in_progress' || hasProgress ? '继续学习' : '开始学习' }}
             </button>
             <button type="button" v-else-if="task.status === 'completed'" class="task__done-label" @click="emit('view-feedback', task)">查看反馈</button>
             <span v-else-if="taskCls(task) === 'locked'" class="task__lock-label">{{ taskLockReason(task) }}</span>
@@ -293,6 +308,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'toggle-stage', si: number): void;
+  (e: 'toggle-all-stages'): void;
   (e: 'toggle-task-goal', taskId: string): void;
   (e: 'start-learning', taskId: string): void;
   (e: 'view-feedback', task: PathTaskRow): void;
@@ -309,6 +325,9 @@ function stageStatus(stage: PathStageRow, si: number) {
 }
 
 const allTasks = computed(() => props.stages.flatMap((stage) => stageTasks(stage)));
+/** 路径已有学习痕迹（完成过 / 正在学）：当前课次的按钮说「继续学习」，不再从零开始。 */
+const hasProgress = computed(() => allTasks.value.some((t) => t.status === 'completed' || t.status === 'in_progress'));
+const allStagesOpen = computed(() => props.stages.length > 0 && props.stages.every((_, i) => props.openStages.includes(i)));
 
 function taskCls(task: PathTaskRow): TaskVisualClass {
   return taskClsOf(task, {

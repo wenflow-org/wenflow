@@ -99,6 +99,20 @@ describe('blackbox launch 自动驾驶契约', () => {
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { ...session, autopilot: 'started' } });
   });
 
+  it('allowTriageStory 透传给 createSessionForProfile（golden-eval 显式评测）', async () => {
+    await launch({ autopilot: 'off', allowTriageStory: true });
+    expect(mockCreateSession).toHaveBeenCalledWith('p1', {
+      storyId: undefined, storyIndex: undefined, frictionBudget: undefined,
+      blackboxOperatorId: 'admin1', allowTriageStory: true,
+    });
+    expect(mockStart).not.toHaveBeenCalled();
+  });
+
+  it('未传 allowTriageStory 时不给 createSessionForProfile 放行标记（默认拒绝 triage）', async () => {
+    await launch({ autopilot: 'off' });
+    expect(mockCreateSession.mock.calls[0][1]).not.toHaveProperty('allowTriageStory');
+  });
+
   it('并发满返回 queued，不误报 started', async () => {
     mockStart.mockResolvedValue({ queued: true, position: 1 });
     const res = await launch({ autopilot: 'final' });

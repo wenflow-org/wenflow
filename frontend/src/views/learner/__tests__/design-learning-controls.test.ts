@@ -145,7 +145,7 @@ describe('学习页：主操作 / 门禁 / 分段器圆角（8 / 12）', () => {
       '.learn .msg__supplement-tag',
       '.learn .kp__need',
       '.learn__menu-switch',
-      '.learn .stage-skel__lessonbar i',
+      '.learn .stage-skel__composer-line',
       '.learn .lessonbar__step',
       '.learn .lessonbar__kp',
       '.learn .lessonbar__gaps',
@@ -239,7 +239,7 @@ describe('学习状态 / 目标对话 / 路径 / 课后总结 / 通知控件圆�
     expect(ruleOf(paths, '.filter')).not.toMatch(/radius-pill/);
     expect(radiusOf(paths, '.pcard__bar')).toBe(999);
     expect(radiusOf(pathDetail, '.detail .structural-edit-bar__done')).toBe(8);
-    expect(radiusOf(pathDetail, '.detail-portal .sidecard__bg-head')).toBe(8);
+    expect(radiusOf(pathDetail, '.detail-portal .detail-note__more')).toBe(8);
     expect(radiusOf(pathDetail, '.detail .task__kc')).toBe(999);
   });
 });

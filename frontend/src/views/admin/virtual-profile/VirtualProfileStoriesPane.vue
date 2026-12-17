@@ -6,6 +6,7 @@
       <h3 class="mk-card__title">故事池 · {{ vp.stories.length }}
         <span v-if="vp.storyFilter" class="mk-card__meta">命中 {{ vp.displayStories.length }}</span>
       </h3>
+      <span class="vp-stories__budget-rule" title="故事单独设置的预算优先于默认运行预算；留空的字段沿用默认值">预算规则：故事单独设置优先，留空按默认预算</span>
     </div>
     <!-- 2026-12-09 文案降噪：原有一句「故事决定这一轮模拟的学习需求。行内「运行此故事」会预选该故事，
          发起后可在「运行记录」看阶段与结果。」——它把行内按钮的行为与页签去向整段说明了一遍，
@@ -20,8 +21,8 @@
       </label>
       <template v-if="vp.selectedStoryKeys.size">
         <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="vp.running" title="为每个勾选的故事启动一次新的实验运行" @click="vp.batchRunStories()">批量发起实验</button>
-        <button type="button" class="mk-btn mk-btn--sm" :disabled="vp.storyBusy" title="对勾选故事的最新运行开启自动驾驶（不新建运行，已运行的自动跳过）" @click="vp.batchAutopilotStories('start')">开启自动驾驶</button>
-        <button type="button" class="mk-btn mk-btn--sm" :disabled="vp.storyBusy" title="停止勾选故事最新运行的自动驾驶（学习进度保留）" @click="vp.batchAutopilotStories('stop')">停止自动驾驶</button>
+        <button type="button" class="mk-btn mk-btn--sm" :disabled="vp.storyBusy" title="对勾选故事的最新运行开启自动运行（不新建运行，已运行的自动跳过）" @click="vp.batchAutopilotStories('start')">开启自动运行</button>
+        <button type="button" class="mk-btn mk-btn--sm" :disabled="vp.storyBusy" title="停止勾选故事最新运行的自动运行（学习进度保留）" @click="vp.batchAutopilotStories('stop')">停止自动运行</button>
         <button type="button" class="mk-btn mk-btn--sm mk-btn--danger" :disabled="vp.storyBusy" title="删除勾选的故事（不可恢复）" @click="vp.batchRemoveStories()">批量删除</button>
       </template>
     </div>
@@ -79,7 +80,7 @@
                 role="button"
                 tabindex="0"
                 :aria-pressed="vp.selectedStoryId === (s.id || String(i))"
-                :title="s.latestRun?.sessionId ? '进入该故事最新运行座舱' : '选中该故事。还没有运行，可用「运行此故事」开一次实验'"
+                :title="s.latestRun?.sessionId ? '打开该故事最新运行的详情' : '选中该故事。还没有运行，可用「运行此故事」开一次实验'"
                 @click="vp.selectStory(s, i)"
                 @keydown.enter.prevent="vp.selectStory(s, i)"
                 @keydown.space.prevent="vp.selectStory(s, i)"
@@ -90,7 +91,7 @@
               <span v-if="!s.latestRun && storyStatusMeta(s).text" class="mk-badge" :class="storyStatusMeta(s).cls">
                 {{ storyStatusMeta(s).text }}
               </span>
-              <span v-if="storyBudgetBadge(s)" class="vp-story__budget-badge" :title="'故事级预算：' + storyBudgetBadge(s) + '。留空字段按角色级取值'">预算自定义</span>
+              <span v-if="storyBudgetBadge(s)" class="vp-story__budget-badge" :title="'故事单独预算：' + storyBudgetBadge(s) + '；优先于默认运行预算（留空字段按默认）'">已设故事预算</span>
             </div>
             <p class="vp-story__outline" :title="s.outline || undefined">
               {{ s.outline || '还没有概述。' }}
@@ -127,10 +128,10 @@
               v-if="['running', 'paused'].includes(vp.storyRunState(s)) && s.latestRun?.sessionId"
               type="button"
               class="mk-btn mk-btn--sm"
-              :title="vp.storyRunState(s) === 'paused' ? '该故事最新运行已暂停：进入座舱查看进度或继续' : '该故事最新运行仍在进行：进入其座舱查看实时进度'"
+              :title="vp.storyRunState(s) === 'paused' ? '打开运行详情查看进度或继续' : '打开运行详情查看实时进度'"
               @click="vp.openSessionCockpit(String(s.latestRun.sessionId))"
-            >进入座舱</button>
-            <button v-else type="button" class="mk-btn mk-btn--sm" :disabled="vp.running" :title="'用这个故事发起一次新实验：抽屉里已预选该故事'" @click="vp.runStory(s, i)">
+            >查看运行</button>
+            <button v-else type="button" class="mk-btn mk-btn--sm" :disabled="vp.running" :title="'用这个故事发起一次新实验：弹窗里已预选该故事'" @click="vp.runStory(s, i)">
               {{ vp.running ? '进行中…' : '运行此故事' }}
             </button>
             <!-- 低频操作收进 ⋯ 菜单：卡片只留上面这一颗主操作 -->
@@ -144,7 +145,7 @@
                 @click.stop="menu.toggleMenu(`story-${storyKey(s, i)}`)"
               >⋯</button>
               <div v-if="menu.openMenu === `story-${storyKey(s, i)}`" class="mk-menu__pop" :style="menu.popStyle" @click.stop>
-                <button type="button" class="mk-menu__item" :disabled="vp.storyBusy" title="编辑故事：标题、概述、故事级预算（留空按角色级取值）" @click="vp.openEditStory(i, poolIndex(s, i)); menu.closeMenu()">编辑</button>
+                <button type="button" class="mk-menu__item" :disabled="vp.storyBusy" title="编辑故事：标题、概述、本故事单独预算（留空按默认运行预算）" @click="vp.openEditStory(i, poolIndex(s, i)); menu.closeMenu()">编辑</button>
                 <!-- 场景诊断（#73）：scenario-designer 的隐藏字段此前直接铺在行内（含原始 JSON），
                      每行都多一块噪声；收进弹窗，列表只留标题/概述/运行态 -->
                 <button v-if="hasStoryDiagnostics(s)" type="button" class="mk-menu__item" title="查看场景设计诊断：易误诊、隐藏细节、行为钩子、目标种子与披露计划" @click="vp.openStoryDiag(s); menu.closeMenu()">场景诊断</button>
@@ -207,6 +208,7 @@ const menu = reactive(props.menu)
 </script>
 
 <style scoped>
+.vp-stories__budget-rule { margin-left: auto; max-width: 58%; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); text-align: right; }
 /* 批量条：全选与下面的行复选框同一条左基线（2026-12-01 走查） */
 .vp-stories__bulk {
   display: flex;

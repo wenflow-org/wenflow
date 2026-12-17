@@ -121,16 +121,8 @@
           :figure="f"
           :focus-segment="null"
         />
-        <button
-          v-if="inlineFigures(m, mi).some((item) => item.board)"
-          type="button"
-          class="board-inline board-inline-card"
-          @click="emit('open-board')"
-        >
-          <span class="board-inline-card__badge">本课板书</span>
-          <span class="board-inline-card__title">{{ currentSegmentTitle || inlineFigures(m, mi).find((item) => item.board)?.caption || '查看结构板书' }}</span>
-          <span class="board-inline-card__cta">打开完整板书 ›</span>
-        </button>
+        <!-- 2026-12-18 用户走查：对话里不再贴板书提醒卡——宽屏左栏已经常显，
+             窄屏统一用右上角「板书」入口（有新板时亮蓝点）；同一块板不在对话里再占一行。 -->
         <!-- 教师补充材料卡片（批次 E）：主线之外的公开网络资料，点开看原文窗口 -->
         <button
           v-if="m.supplement?.materialId"
@@ -189,7 +181,6 @@ defineProps<{
   railShowsMaterial: boolean;
   isShortOpeningMaterial: boolean;
   isLongOpeningMaterial: boolean;
-  currentSegmentTitle: string;
   typing: boolean;
   checkpointStreaming: boolean;
   streamingBubbleIndex: number;
@@ -215,7 +206,6 @@ const emit = defineEmits<{
   (e: 'bubble-enter', id: string): void;
   (e: 'bubble-leave'): void;
   (e: 'code-copy', event: MouseEvent): void;
-  (e: 'open-board'): void;
   (e: 'open-supplement', supplement: ChatSupplement): void;
   (e: 'copy-message', text: string): void;
   (e: 'regenerate', m: ChatMsg): void;

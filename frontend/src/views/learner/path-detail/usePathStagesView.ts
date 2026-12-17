@@ -33,8 +33,12 @@ export function usePathStagesView(
   const allTasks = computed<PathTaskRow[]>(() => stages.value.flatMap((s) => stageTasks(s)));
   /** 路径简介：2026-11-25 去时间化——生成期写入的「每次约 N 分钟 / 每天约 N 分钟」
    *  不再上屏；真实外部截止（deadlineText）仍由 hero 指标单独承载。 */
-  const heroDescription = computed(() => stripPseudoTime(path.value?.summary)
-    || stripPseudoTime(path.value?.description));
+  const heroDescription = computed(() => {
+    const raw = stripPseudoTime(path.value?.summary) || stripPseudoTime(path.value?.description);
+    if (!raw) return '';
+    // 2026-12-17 文案优化：剥掉「按平台默认节奏…推进」尾句后可能只剩半句，补全句号。
+    return /[。！？.!?…]$/.test(raw) ? raw : `${raw}。`;
+  });
   const finalDeliverable = computed(() => {
     // 2026-11-20：顶栏「完成本路径后」要读末阶段 goal，而不是 goal 层最初确认的
     // firstDeliverable——后者是路径级最早可见成果，路径生成后可能与末阶段验收脱节
@@ -125,6 +129,13 @@ export function usePathStagesView(
     else openStages.value.push(si);
   }
 
+  /** 课程安排工具条的「全部展开 / 全部收起」：与单张阶段头操作同一个 openStages 源，
+   *  不另存一份状态。全部展开后每张卡都能从折叠态一次展开（待解锁阶段仍按空课表提示）。 */
+  function toggleAllStages() {
+    const allOpen = stages.value.length > 0 && stages.value.every((_, i) => openStages.value.includes(i));
+    openStages.value.splice(0, openStages.value.length, ...(allOpen ? [] : stages.value.map((_, i) => i)));
+  }
+
   const expandedTaskGoalIds = ref<Set<string>>(new Set());
   function toggleTaskGoal(taskId: string) {
     const next = new Set(expandedTaskGoalIds.value);
@@ -209,6 +220,7 @@ export function usePathStagesView(
     currentTask,
     currentStageNo,
     toggleStage,
+    toggleAllStages,
     expandedTaskGoalIds,
     toggleTaskGoal,
     stageStatusOf,

@@ -384,8 +384,8 @@ await this.writeState(sessionId, {
         queuePosition: null,
         completedAt: terminal ? (ap.completedAt || new Date().toISOString()) : ap.completedAt,
         lastError: terminal
-          ? `会话已 ${sessionStatus}，自动驾驶不可能仍在运行（对账收敛）`
-          : '进程重启，自动驾驶已中断（可重新启动）'
+          ? `会话已 ${sessionStatus}，自动运行不可能仍在运行（对账收敛）`
+          : '进程重启，自动运行已中断（可重新启动）'
       }
       await prisma.virtual_sessions.update({
         where: { id: s.id },

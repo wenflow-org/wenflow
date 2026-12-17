@@ -58,6 +58,18 @@ export function validateVisualCanvasHtml(html: string): { ok: true } | { ok: fal
   return { ok: true };
 }
 
+/**
+ * visual-canvas 的 interactive 必须由真实控件推导，不能信模型自报（board.md P0）。
+ * 要求同时存在「可操作控件」与「绑定行为」：只有 raw.interactive=true 或只有静态 SVG 都判 false；
+ * 只有 script 也没有可操作控件，同样判 false（避免“脚本在画但用户没有可操作入口”的假交互）。
+ */
+export function hasRealInteractiveControls(html: string): boolean {
+  const source = String(html || '');
+  const hasControl = /<\s*(?:input\b(?=[^>]*\btype\s*=\s*["']?(?:range|checkbox|radio)["']?)|button\b|select\b)/i.test(source);
+  const hasBehavior = /<\s*script\b|\bon(?:input|change|click|pointerdown|pointermove|mousedown|mousemove|touchstart|touchmove|keydown)\s*=/i.test(source);
+  return hasControl && hasBehavior;
+}
+
 export interface VisualCanvasGeometryIssue {
   code: 'svg-text-overflow-rect' | 'svg-text-clip' | 'svg-path-overlaps-text' | 'svg-label-overlap';
   message: string;
@@ -478,9 +490,8 @@ export function normalizeVisualCanvasSpec(
   const summaryRaw = String(raw.visualSummary ?? raw.summary ?? '').trim().slice(0, VISUAL_CANVAS_SUMMARY_MAX);
   const visualSummary = summaryRaw || title;
 
-  const interactive = raw.interactive === true
-    || /<\s*script\b/i.test(htmlRaw)
-    || /<\s*(?:button|select|input)\b/i.test(htmlRaw);
+  // board.md P0-③：interactive 只由 HTML 中的真实控件 + 行为推导，不再采信 raw.interactive。
+  const interactive = hasRealInteractiveControls(htmlRaw);
   const mode: 'grow' | 'replace' = raw.mode === 'grow' ? 'grow' : 'replace';
 
   return {

@@ -1,5 +1,5 @@
 /**
- * 全自动/自动驾驶域（SessionCockpit.vue 拆分）：
+ * 全自动/自动运行域（SessionCockpit.vue 拆分）：
  * stageResults.autopilot 状态族 + 启动可用性 + 结果文案 + 「运行状态」卡健康档
  */
 import { computed, type ComputedRef, type Ref } from 'vue'
@@ -13,7 +13,7 @@ export function useCockpitAutopilot(
   isTerminal: ComputedRef<boolean>,
   isPaused: ComputedRef<boolean>,
   runLifecycleState: ComputedRef<string>,
-  /** 会话是否已有关联学习路径（2026-12-05）：没有路径时自动驾驶不可能「跑完全部任务」，
+  /** 会话是否已有关联学习路径（2026-12-05）：没有路径时自动运行不可能「跑完全部任务」，
      同一屏再配「路径尚未生成」就是自相矛盾的两句话。 */
   hasLearningPath?: ComputedRef<boolean>
 ) {
@@ -32,7 +32,7 @@ export function useCockpitAutopilot(
     heartbeatAt?: string | null
   })
   // stopRequested=true 表示已请求停止（可能主循环已死未消费）：视为未运行，
-  // 否则会出现「已停止却仍显示停止自动驾驶按钮」的悬挂态（按钮点了没反应）
+  // 否则会出现「已停止却仍显示停止自动运行按钮」的悬挂态（按钮点了没反应）
   const autopilotRunning = computed(() => autopilot.value.status === 'running' && autopilot.value.stopRequested !== true)
   const autopilotStopping = computed(() => autopilot.value.status === 'running' && autopilot.value.stopRequested === true)
   const autopilotQueued = computed(() => autopilot.value.status === 'queued')
@@ -40,12 +40,13 @@ export function useCockpitAutopilot(
     if (!session.value) return true
     if (busy.value) return true
     if (isTerminal.value) return true
-    return autopilotRunning.value || autopilotQueued.value
+    return autopilotRunning.value || autopilotQueued.value || autopilotStopping.value
   })
   const autopilotStartTitle = computed(() => {
     if (!session.value) return '会话仍在加载'
     if (isTerminal.value) return '会话已结束，无需启动全自动'
     if (autopilotRunning.value) return '全自动正在进行中'
+    if (autopilotStopping.value) return '正在暂停：等当前回合返回后停住，稍后可继续运行'
     if (autopilot.value.status === 'stopped') return '从当前断点继续推进（已完成的目标 / 路径 / 课程不会重跑）'
     return '持续跑到全部任务完成，可随时暂停，进度保留'
   })
@@ -74,17 +75,19 @@ export function useCockpitAutopilot(
         : '已暂停：进度与对话保留，点「继续运行」从断点续跑'
     }
     if (st === 'queued') return `已排队（第 ${autopilot.value.queuePosition || 1} 位），有空位自动启动`
-    if (st === 'running' && autopilot.value.stopRequested === true) return '已请求停止自动驾驶（等待确认）'
+    // 暂停请求中的唯一说明由 driver 行（「正在暂停 · 等待当前回合收口」）承担，这里不再复读旧词。
+    if (st === 'running' && autopilot.value.stopRequested === true) return ''
     return ''
   })
 
   /**
-   * 「运行状态」卡状态点：自动驾驶终态优先，无自动驾驶状态时回到会话生命周期。
+   * 「运行状态」卡状态点：自动运行终态优先，无自动运行状态时回到会话生命周期。
    * 失败 / 未完成（疑似卡死）/ 收尾失败 必须落到 bad —— 与同一张卡里
    * .cp-run__autopilot-result--bad 的判定保持一致，不再显示灰点。
    */
   const autopilotHealthState = computed<string | null>(() => {
     if (autopilotRunning.value) return 'running'
+    if (autopilotStopping.value) return 'paused'
     if (isPaused.value) return 'paused'
     const st = String(autopilot.value.status || '').toLowerCase()
     if (st === 'stopped') return 'paused'
@@ -139,19 +142,19 @@ export function autopilotDriverLine(
     return {
       text: `排队中 · 第 ${ap.queuePosition || 1} 位`,
       tone: 'warn',
-      title: '自动驾驶并发名额已满，出现空位后自动启动。排队期间不占用模型调用'
+      title: '自动运行并发名额已满，出现空位后自动启动。排队期间不占用模型调用'
     }
   }
   if (st !== 'running') return null
   if (ap.stopRequested === true) {
-    return { text: '已请求停止，等待当前回合收口', tone: 'muted', title: '后台会在当前回合结束后停止推进，学习进度保留' }
+    return { text: '正在暂停 · 等待当前回合收口', tone: 'warn', title: '已请求暂停：后台会在当前回合结束后停止推进，进度与对话保留' }
   }
   const activityMs = parseTime(ap.lastActivityAt)
   const heartbeatMs = parseTime(ap.heartbeatAt)
   const useActivity = activityMs != null && (heartbeatMs == null || activityMs > heartbeatMs)
   const reference = useActivity ? activityMs : heartbeatMs
   if (reference == null) {
-    return { text: '自动推进中', tone: 'ok', title: '会话正在被自动驾驶推进。这一轮还没有写回心跳时间' }
+    return { text: '自动推进中', tone: 'ok', title: '会话正在被自动运行推进。这一轮还没有写回心跳时间' }
   }
   const ageMs = Math.max(0, now - reference)
   const label = useActivity ? '最近活动' : '最后心跳'

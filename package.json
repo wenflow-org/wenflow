@@ -11,6 +11,7 @@
     "env:setup": "node scripts/setup-env.mjs",
     "env:edit": "node scripts/setup-env.mjs --edit",
     "doctor": "node scripts/doctor.mjs",
+    "stack:status": "node scripts/stack-status.mjs",
     "health:fresh": "node scripts/check-fresh-health.mjs",
     "vl:e2e": "npm --prefix backend run vl:e2e --",
     "vl:batch-path": "node scripts/vl-batch-path.mjs",

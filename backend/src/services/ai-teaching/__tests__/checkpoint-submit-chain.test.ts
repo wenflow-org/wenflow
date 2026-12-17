@@ -10,6 +10,9 @@
  *
  * 只 mock 外部协作者（LLM/上下文/观测），检查点判定与消费决策走真实实现。
  */
+
+// 该 suite 走真实 processStudentMessage 多回合链路；默认 10s 上限在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()

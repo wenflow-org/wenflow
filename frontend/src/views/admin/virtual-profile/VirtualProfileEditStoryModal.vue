@@ -56,19 +56,20 @@
             <input v-model="vp.editStoryForm.problemKnowledge.selfAssessment" class="mk-field__input" />
           </label>
         </div>
-        <!-- 故事级预算覆盖（可选）：缺省按角色级预算取值 -->
+        <!-- 本故事单独预算：只覆盖当前故事，优先于默认运行预算；留空字段沿用默认值 -->
         <div class="vp-pk">
-          <span class="mk-field__label">故事级预算</span>
+          <span class="mk-field__label">本故事单独预算</span>
+          <p class="vp-pk__hint">只对当前故事生效，优先于「默认预算」；留空字段沿用默认运行预算。故事可单独覆盖单步重试与单次调用上限。</p>
           <label class="mk-field" :class="{ 'mk-field--error': vp.storyBudgetErrors.maxRetriesPerStep }">
             <span class="mk-field__label">单步最大重试</span>
-            <input v-model="vp.editStoryForm.budget.maxRetriesPerStep" type="number" min="1" max="20" class="mk-field__input" placeholder="留空按角色级取值（默认 8）" />
+            <input v-model="vp.editStoryForm.budget.maxRetriesPerStep" type="number" min="1" max="20" class="mk-field__input" placeholder="留空用默认预算（默认 8）" />
             <span v-if="vp.storyBudgetErrors.maxRetriesPerStep" class="mk-field__err">{{ vp.storyBudgetErrors.maxRetriesPerStep }}</span>
           </label>
           <label class="mk-field" :class="{ 'mk-field--error': vp.storyBudgetErrors.maxRetriesTotal }">
             <span class="mk-field__label">{{ BUDGET_TOTAL_LABEL }}</span>
-            <input v-model="vp.editStoryForm.budget.maxRetriesTotal" type="number" min="1" max="1000" class="mk-field__input" placeholder="留空按角色级取值（默认 600）" />
+            <input v-model="vp.editStoryForm.budget.maxRetriesTotal" type="number" min="1" max="1000" class="mk-field__input" placeholder="留空用默认预算（默认 600）" />
             <span v-if="vp.storyBudgetErrors.maxRetriesTotal" class="mk-field__err">{{ vp.storyBudgetErrors.maxRetriesTotal }}</span>
-            <span class="mk-field__hint">单个会话累计 AI 调用（含重试）达到上限即终止，防本故事无限跑</span>
+            <span class="mk-field__hint">本故事单次运行累计 AI 调用（含重试）达到上限即停止</span>
           </label>
         </div>
       </div>
@@ -121,5 +122,6 @@ useMaskClose(storyMaskRef, () => { if (!vp.storySaving) vp.editStoryOpen = false
   background: var(--mk-surface-2);
 }
 .vp-pk > .mk-field__label { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 700; }
+.vp-pk__hint { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
 .vp-pk .mk-field { margin-bottom: 0; }
 </style>

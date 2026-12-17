@@ -310,6 +310,35 @@ describe('范围绑定（Scope）：阶段概念必须落在学习范围内', ()
     const parsed = build(['任何概念'], ['任何阶段']);
     expect(validateScopeBinding(parsed, null).valid).toBe(true);
   });
+
+  it('2026-12-18 真实新目标误杀：阶段 coreConcept 直接绑定范围条目 id（标题用同义表述、未逐字出现 term）→ 通过', () => {
+    // 飞机升力目标被判进「高中物理·力学」；模型按提示给了三个合法 id，但 m1/m3 的标题只写“伯努利/环量/动量变化”，
+    // 没重复“受力/牛顿/动量定理”。旧校验只看标题/描述/goal 文本 → 1/3 → SCOPE_UNBOUND → 整条路径生成失败。
+    const parsed = {
+      name: '升力机制辨析与路程长谬误拆解',
+      totalMilestones: 3,
+      cognitiveCore: { coreConcepts: [
+        { id: 'force-analysis', name: '机翼表面压强分布与受力图对应关系', role: 'supporting' },
+        { id: 'momentum-theorem', name: '气流偏转的动量变化与机翼受力因果链', role: 'hub' },
+        { id: 'newton-3', name: '气流与机翼间作用力反作用力配对', role: 'supporting' },
+      ] },
+      milestones: [
+        { stageNumber: 1, title: '拆解路程长与流速快之间的因果缺口', description: '检查伯努利方程没有解释流速差的来源', goal: '能指出「路程长所以流速快」的因果缺口', coreConcept: 'force-analysis' },
+        { stageNumber: 2, title: '用迎角偏转气流追踪动量变化与反作用力', description: '机翼把来流向下偏转', goal: '能用动量定理与牛顿第三定律说明升力', coreConcept: 'momentum-theorem' },
+        { stageNumber: 3, title: '用环量把流速差、压强差与下洗串成自洽链条', description: '绕机翼的环量造成上下表面速度不同', goal: '能讲清迎角、环量、下洗的共同图景', coreConcept: 'newton-3' },
+      ],
+    };
+    expect(validateScopeBinding(parsed, scope)).toEqual({ valid: true });
+  });
+
+  it('范围外的 coreConcept id 仍不算命中（不是无条件放行）', () => {
+    const parsed = {
+      name: 'x', totalMilestones: 1,
+      cognitiveCore: { coreConcepts: [{ id: 'not-in-scope', name: '元认知复盘', role: 'hub' }] },
+      milestones: [{ stageNumber: 1, title: '自我复盘', description: '整理自己的错误类型', goal: '复盘', coreConcept: 'not-in-scope' }],
+    };
+    expect(validateScopeBinding(parsed, scope)).toEqual({ valid: false, failureReason: 'PATH_PLANNING_SCOPE_UNBOUND' });
+  });
 });
 
 describe('subject 拓扑：单元透镜互异', () => {

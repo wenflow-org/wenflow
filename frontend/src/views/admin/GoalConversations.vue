@@ -134,6 +134,14 @@
         action-text="重试"
         @action="load(true)"
       />
+      <MkEmptyState
+        v-else-if="!filtered.length"
+        min
+        :title="emptyTitle"
+        :description="emptyDescription"
+        :action-text="isFiltered ? '清除筛选' : '查看学习者'"
+        @action="isFiltered ? clearFilters() : goLearners()"
+      />
       <div v-else class="mk-table-scroll">
       <!-- 固定列宽（2026-10-22 与教学会话同判例）：自动布局下摘要/用户两列按当页最长文本分宽，
            翻页整表跳动（摘要 303↔325、用户 241↔219）；改 fixed + 逐列表头宽度，余量按权重摊开。
@@ -300,18 +308,6 @@
           </tr>
         </tbody>
       </table>
-      <!-- 空态长在表格内部：筛到 0 条时整张表连同表头一起消失，读者当场失去列上下文
-           （2026-11-02 评审 R5）。表头常驻，空态紧接在表头下方；compact 而非 min，
-           否则视口高常量会在滚动容器里撑出一整屏空白。 -->
-      <MkEmptyState
-        v-if="!filtered.length"
-        compact
-        :title="emptyTitle"
-        :action-text="isFiltered ? '清除筛选' : '查看学习者'"
-        @action="isFiltered ? clearFilters() : goLearners()"
-      >
-        <template #icon><Inbox :size="22" :stroke-width="1.7" /></template>
-      </MkEmptyState>
       </div>
       <!-- 客户端分页常驻（2026-10-26）：0 行时也渲染「共 0 条 · 第 1 / 1 页」，否则整页像数据没了 -->
       <Pagination
@@ -328,7 +324,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Inbox, X } from 'lucide-vue-next'
+import { X } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import { isLive, openSubPage } from './store'
 import { useListQueryState } from './learner-profile'
@@ -766,6 +762,10 @@ const emptyTitle = computed(() => {
   if (truncated.value) return `最近 1000 条里没有「${pill.label}」，可能不在窗口内`
   return onlyStatus ? `没有「${pill.label}」的目标对话` : `当前筛选里没有「${pill.label}」的目标对话`
 })
+/** 统一空态说明：无数据讲来源，筛选无命中讲下一步。 */
+const emptyDescription = computed(() => isFiltered.value
+  ? '当前筛选条件下没有目标对话，清除筛选可查看全部。'
+  : '学习者在端内发起目标规划后，对话会汇总在这里。')
 function clearFilters() {
   keyword.value = ''
   statusFilter.value = ''

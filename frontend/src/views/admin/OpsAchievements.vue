@@ -103,7 +103,7 @@
         </div>
       </div>
       <MkEmptyState
-        v-else-if="defsFailed"
+        v-else-if="defsFailed" tone="error"
         title="成就定义加载失败"
         description="无法读取成就定义清单，读数可能不完整。"
         action-text="重试"

@@ -457,8 +457,8 @@ export function errorCategoryText(s: string | null | undefined): string {
 
 /* 长动作名跨表单源：ACTION_TEXT（审计 action 枚举）与 PATH_ACTION_RULES（HTTP path 规则）
    指向同一动作时共用一份中文，改文案只动这里（R6 复读单源化）。 */
-export const ACT_AUTOPILOT_START = '启动虚拟会话自动驾驶'
-export const ACT_AUTOPILOT_STOP = '暂停虚拟会话自动驾驶'
+export const ACT_AUTOPILOT_START = '启动虚拟会话自动运行'
+export const ACT_AUTOPILOT_STOP = '暂停虚拟会话自动运行'
 export const ACT_PROMPT_EVAL_RUN = '运行 Prompt 评估'
 export const ACT_PROMPT_COMPILE_CORE = '编译 Prompt 核心'
 export const ACT_PROMPT_PUBLISH_CORE = '发布 Prompt 核心'

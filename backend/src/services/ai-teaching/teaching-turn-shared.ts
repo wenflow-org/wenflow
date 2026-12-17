@@ -226,6 +226,8 @@ export async function buildTeachingTurnInput(
     // 让 knowledge.points 对齐到 KC 粒度」——此前 context 里算了（TeachingContextBuilder:1567）
     // 却没有装配进 scenario，规则运行时被静默剥离（实测 8/14）。此处补齐装配点。
     taskKcs: context.taskKcs,
+    // P1 整条路径框架：大问题 + 答案骨架（旧路径为 null/[]）。truthCard 随 taskKcs 条目下发。
+    ...(context.pathAnchor ? { pathAnchor: context.pathAnchor } : {}),
     pathBackgroundContext: buildPathBackgroundContext(context),
     learningSignal: context.learningSignal,
     lastLessonRecap: context.lastLessonRecap,

@@ -80,7 +80,7 @@ export function useLearnerSessions(options: {
   /* 空态分流：窗口空 / 当前视角空（提示切视角） / 视角内阶段筛选空 */
   const ldSessEmptyTitle = computed(() => (rows.value.length ? '当前视角无课堂' : '暂无课堂'))
   const ldSessEmptyDesc = computed(() => {
-    if (!rows.value.length) return ''
+    if (!rows.value.length) return '该学习者还没有教学会话，完成目标对话并开始上课后会出现在这里。'
     if (!ldSessViewRows.value.length) {
       return view.value === 'active'
         ? `窗口内 ${ldSessDiscardedRows.value.length} 节已重置，切「已废弃」或「窗口全部」查看。`

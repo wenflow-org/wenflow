@@ -11,19 +11,19 @@
     <button type="button" class="mk-batchbar__primary" :disabled="batchActionBusy" :title="'为每个选中的虚拟学习者启动其全部故事的实验会话（一个故事一个会话）'" @click="batchLaunchAllStories">
       批量发起实验
     </button>
-    <button type="button" class="mk-batchbar__btn" :disabled="batchActionBusy" :title="'对选中虚拟人全部故事的最新会话开启自动驾驶（不新建会话，已运行的自动跳过）'" @click="batchAutopilotStart">
-      开启自动驾驶
+    <button type="button" class="mk-batchbar__btn" :disabled="batchActionBusy" :title="'对选中虚拟人全部故事的最新会话开启自动运行（不新建会话，已运行的自动跳过）'" @click="batchAutopilotStart">
+      开启自动运行
     </button>
     <button
       type="button"
       class="mk-batchbar__btn"
       :disabled="batchActionBusy || !hasRunningSession"
       :title="hasRunningSession
-        ? '停止选中虚拟人全部故事最新会话的自动驾驶（学习进度保留，可随时再启动）'
-        : '选中项没有正在推进的会话，无需停止自动驾驶'"
+        ? '停止选中虚拟人全部故事最新会话的自动运行（学习进度保留，可随时再启动）'
+        : '选中项没有正在推进的会话，无需停止自动运行'"
       @click="batchAutopilotStop"
     >
-      停止自动驾驶
+      停止自动运行
     </button>
     <!-- 全局维护性质的「清理无响应」只在勾选行里真有卡死会话时才出现（2026-11-08 用户：
          旧版对「已停止」的行也常驻这颗按钮，点了什么都不会发生，读作误操作） -->
@@ -78,12 +78,12 @@ const emit = defineEmits<{
   (e: 'summary', value: { tone: 'ok' | 'warn' | 'bad'; text: string }): void
 }>()
 
-/* 批量操作互斥标志：删除/清理/自动驾驶等共用 */
+/* 批量操作互斥标志：删除/清理/自动运行等共用 */
 const batchActionBusy = ref(false)
-/* 逐人循环进度（(i/n)）：批量启动/自动驾驶要串行打几十个请求，无进度会像卡死 */
+/* 逐人循环进度（(i/n)）：批量启动/自动运行要串行打几十个请求，无进度会像卡死 */
 const batchProgress = ref('')
 
-/** 批量域「故事列表拉取失败」日志前缀（R6 单源：批量启动/自动驾驶/停止三处同用一句） */
+/** 批量域「故事列表拉取失败」日志前缀（R6 单源：批量启动/自动运行/停止三处同用一句） */
 const storyListFailLog = (name: string) => `获取「${name}」故事列表失败:`
 
 /** 人级结果读数：批量命令栏消失后，父页仍要能读出「影响了几个人、失败几人」。 */
@@ -102,8 +102,8 @@ const stalledSelectedCount = computed(() =>
 )
 
 /* 按选中项的**实际状态**决定批量动作是否可用（2026-12-01 走查）：
-   选中 1 条从没跑过的记录时，「停止自动驾驶 / 终止」此前也亮着可点，点了什么都不会发生。
-   - 停止自动驾驶：至少一条有在推进的会话（runningCount > 0）
+   选中 1 条从没跑过的记录时，「停止自动运行 / 终止」此前也亮着可点，点了什么都不会发生。
+   - 停止自动运行：至少一条有在推进的会话（runningCount > 0）
    - 终止会话：至少一条还有未结束会话（运行 + 暂停 + 停滞） */
 const selectedSamples = computed(() => props.samples.filter((s) => props.selected.includes(s.id)))
 const hasRunningSession = computed(() => selectedSamples.value.some((s) => (Number(s.runningCount) || 0) > 0))
@@ -114,7 +114,7 @@ const hasUnfinishedSession = computed(() =>
 )
 
 /** 批量启动全部故事：为每个选中的虚拟学习者启动其全部故事的实验会话（一个故事一个会话），
- *  并自动开启自动驾驶（target=final 直达 Path 全部完成），无需手动逐个启动 */
+ *  并自动开启自动运行（target=final 直达 Path 全部完成），无需手动逐个启动 */
 async function batchLaunchAllStories() {
   const ids = [...props.selected]
   if (!ids.length || batchActionBusy.value) return
@@ -129,8 +129,8 @@ async function batchLaunchAllStories() {
     return
   }
   const ok = await askConfirm({
-    title: '启动全部故事（含自动驾驶）',
-    message: `将为选中的 ${ids.length} 个虚拟学习者启动其全部故事的实验会话，共约 ${totalStories} 个会话，并自动开启自动驾驶（直达路径全部完成）。\n注意：并发多个自动驾驶对 LLM 压力较大，建议分批（每批 1-2 人）。`,
+    title: '启动全部故事（含自动运行）',
+    message: `将为选中的 ${ids.length} 个虚拟学习者启动其全部故事的实验会话，共约 ${totalStories} 个会话，并自动开启自动运行（直达路径全部完成）。\n注意：并发多个自动运行对 LLM 压力较大，建议分批（每批 1-2 人）。`,
     confirmText: `启动 ${totalStories} 个会话`,
     danger: false
   })
@@ -160,14 +160,14 @@ async function batchLaunchAllStories() {
           if (sid) {
             launched++
             okPeople.add(id)
-            // 创建后自动开启自动驾驶（target=final：直达 Path 全部完成）
+            // 创建后自动开启自动运行（target=final：直达 Path 全部完成）
             try {
               await adminVirtualLearnersApi.autopilotStart(sid, { target: 'final' })
               autopiloted++
             } catch (e) {
               failed++
               failPeople.add(id)
-              console.error(`「${s.name}」故事 ${storyId} 自动驾驶启动失败:`, e)
+              console.error(`「${s.name}」故事 ${storyId} 自动运行启动失败:`, e)
             }
           }
         } catch (e) {
@@ -186,9 +186,9 @@ async function batchLaunchAllStories() {
   batchProgress.value = ''
   const people = peopleText(ids.length, okPeople, failPeople)
   if (launched > 0) {
-    const text = `上次批量启动故事：${people} · 启动 ${launched} 个会话，自动驾驶 ${autopiloted} 个${failed ? `，会话级失败 ${failed} 次` : ''}`
+    const text = `上次批量启动故事：${people} · 启动 ${launched} 个会话，自动运行 ${autopiloted} 个${failed ? `，会话级失败 ${failed} 次` : ''}`
     reportSummary(failed ? 'warn' : 'ok', text)
-    toast.success(`已启动 ${launched} 个会话并开启自动驾驶 ${autopiloted} 个（失败 ${failed}）`)
+    toast.success(`已启动 ${launched} 个会话并开启自动运行 ${autopiloted} 个（失败 ${failed}）`)
     emit('update:selected', [])
     void loadLiveData()
   } else {
@@ -197,7 +197,7 @@ async function batchLaunchAllStories() {
   }
 }
 
-/** 批量启动自动驾驶：对选中虚拟人全部故事的最新会话开启自动驾驶（不新建会话；已运行的自动跳过） */
+/** 批量启动自动运行：对选中虚拟人全部故事的最新会话开启自动运行（不新建会话；已运行的自动跳过） */
 async function batchAutopilotStart() {
   const ids = [...props.selected]
   if (!ids.length || batchActionBusy.value) return
@@ -220,9 +220,9 @@ async function batchAutopilotStart() {
     return
   }
   const ok = await askConfirm({
-    title: '批量启动自动驾驶',
-    message: `将为选中的 ${ids.length} 个虚拟学习者、约 ${candidates} 个最新会话开启自动驾驶（直达路径全部完成）。\n已在运行自动驾驶的会话会自动跳过，不会重复启动。`,
-    confirmText: `启动 ${candidates} 个会话的自动驾驶`,
+    title: '批量启动自动运行',
+    message: `将为选中的 ${ids.length} 个虚拟学习者、约 ${candidates} 个最新会话开启自动运行（直达路径全部完成）。\n已在运行自动运行的会话会自动跳过，不会重复启动。`,
+    confirmText: `启动 ${candidates} 个会话的自动运行`,
     danger: false
   })
   if (!ok) return
@@ -252,7 +252,7 @@ async function batchAutopilotStart() {
           if (String(errMsg(e)).includes('已有全自动运行')) { skipped++; continue }
           failed++
           failPeople.add(id)
-          console.error(`「${s?.name || id}」会话 ${sid.slice(0, 8)} 自动驾驶启动失败:`, e)
+          console.error(`「${s?.name || id}」会话 ${sid.slice(0, 8)} 自动运行启动失败:`, e)
         }
       }
     } catch (e) {
@@ -265,24 +265,24 @@ async function batchAutopilotStart() {
   batchProgress.value = ''
   const people = peopleText(ids.length, okPeople, failPeople)
   if (started > 0 || skipped > 0) {
-    const text = `上次批量启动自动驾驶：${people} · 启动 ${started} 个${skipped ? `，跳过 ${skipped} 个` : ''}${failed ? `，会话级失败 ${failed} 次` : ''}`
+    const text = `上次批量启动自动运行：${people} · 启动 ${started} 个${skipped ? `，跳过 ${skipped} 个` : ''}${failed ? `，会话级失败 ${failed} 次` : ''}`
     reportSummary(failed ? 'warn' : 'ok', text)
-    toast.success(`已启动自动驾驶 ${started} 个${skipped ? `（跳过 ${skipped}）` : ''}${failed ? `，失败 ${failed}` : ''}`)
+    toast.success(`已启动自动运行 ${started} 个${skipped ? `（跳过 ${skipped}）` : ''}${failed ? `，失败 ${failed}` : ''}`)
     emit('update:selected', [])
     void loadLiveData()
   } else {
-    reportSummary('bad', `上次批量启动自动驾驶：${people} · 没有启动任何会话（失败 ${failed} 次）`)
+    reportSummary('bad', `上次批量启动自动运行：${people} · 没有启动任何会话（失败 ${failed} 次）`)
     toast.error(`启动失败：${failed} 个（请检查故事会话状态）`)
   }
 }
 
-/** 批量停止自动驾驶：停止选中虚拟人全部故事最新会话的自动驾驶（学习进度保留） */
+/** 批量停止自动运行：停止选中虚拟人全部故事最新会话的自动运行（学习进度保留） */
 async function batchAutopilotStop() {
   const ids = [...props.selected]
   if (!ids.length || batchActionBusy.value) return
   const ok = await askConfirm({
-    title: '批量停止自动驾驶',
-    message: `将停止选中的 ${ids.length} 个虚拟学习者全部故事最新会话的自动驾驶。\n学习进度与对话保留，可随时再次启动。`,
+    title: '批量停止自动运行',
+    message: `将停止选中的 ${ids.length} 个虚拟学习者全部故事最新会话的自动运行。\n学习进度与对话保留，可随时再次启动。`,
     confirmText: `停止 ${ids.length} 人`,
     danger: false
   })
@@ -325,13 +325,13 @@ async function batchAutopilotStop() {
   batchProgress.value = ''
   const people = peopleText(ids.length, okPeople, failPeople)
   if (stopped > 0 || skipped > 0) {
-    const text = `上次批量停止自动驾驶：${people} · 停止 ${stopped} 个${skipped ? `，跳过 ${skipped} 个` : ''}${failed ? `，会话级失败 ${failed} 次` : ''}`
+    const text = `上次批量停止自动运行：${people} · 停止 ${stopped} 个${skipped ? `，跳过 ${skipped} 个` : ''}${failed ? `，会话级失败 ${failed} 次` : ''}`
     reportSummary(failed ? 'warn' : 'ok', text)
-    toast.success(`已停止自动驾驶 ${stopped} 个${skipped ? `（跳过 ${skipped}）` : ''}${failed ? `，失败 ${failed}` : ''}`)
+    toast.success(`已停止自动运行 ${stopped} 个${skipped ? `（跳过 ${skipped}）` : ''}${failed ? `，失败 ${failed}` : ''}`)
     emit('update:selected', [])
     void loadLiveData()
   } else {
-    reportSummary('bad', `上次批量停止自动驾驶：${people} · 没有停止任何会话（失败 ${failed} 次）`)
+    reportSummary('bad', `上次批量停止自动运行：${people} · 没有停止任何会话（失败 ${failed} 次）`)
     toast.error(`停止失败：${failed} 个（请检查故事会话状态）`)
   }
 }

@@ -369,7 +369,7 @@
     >
       <!-- 图标走 #icon 插槽（2026-11-02 评审：原 ◌ 字形在这个尺寸下几乎看不见，像图标没渲染）。
            线性图标是全站既有语汇，此处只是避开那个过小的字符字形。 -->
-      <template #icon><FileQuestionMark :size="22" aria-hidden="true" /></template>
+      <template #icon><FileQuestionMark :size="24" :stroke-width="1.5" aria-hidden="true" /></template>
     </MkEmptyState>
   </div>
 

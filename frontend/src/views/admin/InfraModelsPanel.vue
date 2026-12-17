@@ -11,7 +11,7 @@
       <section
         v-for="g in groups"
         :key="g.kind"
-        class="mk-card mpp-eng"
+        class="mpp-eng"
       >
         <div class="mpp-eng__head">
           <div class="mpp-eng__id">
@@ -75,7 +75,7 @@
             >{{ isTesting(g.kind, g.entry.model) ? '测试中…' : '测试' }}</button>
             <button
               type="button"
-              class="mk-link"
+              class="mk-btn mk-btn--sm"
               @click="openDrawer(g.kind, g.entry.model ? 'models' : 'connection')"
             >配置</button>
           </div>
@@ -1209,25 +1209,23 @@ defineExpose({ load, openDrawer, testAllActive })
 </script>
 
 <style scoped>
-/* 两张卡各自一条模型池：卡头一块、下面一行一个模型。
-   2026-11-05 模型池上线后不再有「单例只有一行」的前提，行与行之间给发丝线。
-   2026-11-07 曾按用户要求宽屏并排；2026-11-29 因整页收窄改回纵向堆叠；
-   2026-11-29 晚些恢复全宽后再次左右并排（用户明确要求），窄屏才退回单列。 */
-/* 2026-12-03：主推理引擎 + 3 列辅助运行时。三张卡等宽，窄屏单列；
-   决策模型不再是「2+1」里的那一行，和两张必需卡同级。 */
-/* 专项辅助引擎（向量 / 重排 / 决策）：固定 3 列齐整，所有桌面分辨率（1440 / 1920 / 2560 / 3840）结构一致 */
-.mpp-infra { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--wf-space-3); align-items: stretch; }
+/* 专项辅助引擎（向量 / 重排 / 决策）：固定 3 列齐整，所有桌面分辨率结构一致。
+   2026-12-17：它们不再是三张独立 mk-card——外层「知识检索与辅助模型」一张卡，
+   三列是卡内分区（竖线分隔），与同页其它三张卡统一「一张卡 = 一个主题」的容器语言。 */
+.mpp-infra { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; align-items: stretch; }
+.mpp-infra__state { margin: 0; padding: 14px 16px; color: var(--mk-muted); font-size: var(--mk-fs-micro); grid-column: 1 / -1; }
+.mpp-eng { display: flex; flex-direction: column; flex: none; height: 100%; min-width: 0; padding: 14px 16px; }
+.mpp-eng + .mpp-eng { border-left: 1px solid var(--mk-line); }
 @media (max-width: 959.98px) {
   .mpp-infra { grid-template-columns: minmax(0, 1fr); }
+  .mpp-eng + .mpp-eng { border-left: 0; border-top: 1px solid var(--mk-line); }
 }
-.mpp-infra__state { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
-.mpp-eng { display: flex; flex-direction: column; flex: none; height: 100%; }
 .mpp-eng__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--wf-space-2);
-  padding: 14px 18px 0;
+  padding: 0;
 }
 .mpp-eng__id { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .mpp-eng__hint { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -1242,7 +1240,7 @@ defineExpose({ load, openDrawer, testAllActive })
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 18px 14px;
+  padding: 10px 0 0;
   flex: 1 1 auto;
 }
 .mpp-eng__current { display: flex; align-items: center; min-width: 0; }

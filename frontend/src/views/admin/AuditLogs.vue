@@ -404,8 +404,8 @@
       @action="emptyAction"
     >
       <template #icon>
-        <KeyRound v-if="tab === 'login'" :size="26" :stroke-width="1.75" style="opacity:.85" />
-        <Lock v-else :size="26" :stroke-width="1.75" style="opacity:.85" />
+        <KeyRound v-if="tab === 'login'" :size="24" :stroke-width="1.5" />
+        <Lock v-else :size="24" :stroke-width="1.5" />
       </template>
     </MkEmptyState>
     </div>
@@ -650,7 +650,7 @@ const PATH_MODULE_TEXT: Record<string, string> = {
   'runtime-definitions': '运行时定义',
   users: '用户账号',
   sessions: '会话',
-  'session-console': '会话座舱',
+  'session-console': '运行详情',
   announcements: '公告',
   notifications: '站内通知',
   mcp: 'MCP 服务',

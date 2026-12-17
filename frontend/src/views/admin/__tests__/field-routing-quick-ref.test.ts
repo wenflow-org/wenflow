@@ -74,7 +74,9 @@ describe('「必填性」改称「字段角色」', () => {
   it('筛选 aria-label 与默认档、表头、帮助文案统一', () => {
     const board = read('src/views/admin/StageFlowBoard.vue');
     expect(board).toMatch(/aria-label="按字段角色筛选"/);
-    expect(board).toMatch(/label: '全部角色'/);
+    expect(board).toMatch(/<MkPillSelect[\s\S]{0,220}label="角色"/);
+    expect(board).toMatch(/label: '全部'/);
+    expect(board).not.toMatch(/<MkSelect/);
     expect(board).toMatch(/产出方、字段角色、类型/);
     const table = read('src/views/admin/StageFieldTable.vue');
     expect(table).toMatch(/>字段角色<\/th>/);

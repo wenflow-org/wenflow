@@ -110,7 +110,6 @@
         :rail-shows-material="railShowsMaterial"
         :is-short-opening-material="isShortOpeningMaterial"
         :is-long-opening-material="isLongOpeningMaterial"
-        :current-segment-title="currentSegmentTitle"
         :typing="typing"
         :checkpoint-streaming="checkpointStreaming"
         :streaming-bubble-index="streamingBubbleIndex"
@@ -130,7 +129,6 @@
         @bubble-enter="emit('bubbleEnter', $event)"
         @bubble-leave="emit('bubbleLeave')"
         @code-copy="emit('codeCopy', $event)"
-        @open-board="emit('update:boardOpen', true)"
         @open-supplement="emit('openSupplement', $event)"
         @copy-message="emit('copyMessage', $event)"
         @regenerate="emit('regenerateMessage', $event)"
@@ -314,11 +312,11 @@
     <Transition name="gate-pop">
       <ReadyBanner
         v-if="showReadyBanner"
-        :blocked="false"
-        :title="allKpMastered ? '本节知识点已全部掌握' : '本节目标已达成'"
-        text=""
+        :blocked="lessonReport?.met === false"
+        :title="lessonReport?.met === false ? '本节已到收束，仍可完成并结算' : (allKpMastered ? '本节知识点已全部掌握' : '本节目标已达成')"
+        :text="lessonReport?.met === false ? finishBlockedText : ''"
         action-label="完成本节"
-        @action="emit('completeAndSettle')"
+        @action="lessonReport?.met === false ? emit('settleAnyway') : emit('completeAndSettle')"
       />
     </Transition>
 

@@ -493,14 +493,17 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     w.unmount();
   });
 
-  it('空态：没路径时给「去目标对话」出口（不再有教学第二句）', async () => {
+  it('空态：没路径时走统一 min 空态，说明来源并给「去目标对话」出口', async () => {
     listMock.mockResolvedValue({ data: { data: { paths: [], pagination: { total: 0, page: 1, limit: 100 } } } });
     const w = mount(OpsContent, { props: { embedded: true } });
     await flushPromises();
     await nextTick();
     const empty = w.find('.mk-empty');
-    expect(empty.text()).toContain('没有学习路径');
-    expect(empty.text()).not.toContain('还没有生成过学习路径');
+    expect(empty.classes()).toContain('mk-empty--min');
+    expect(empty.classes()).not.toContain('mk-empty--compact');
+    expect(empty.text()).toContain('暂无学习路径');
+    expect(empty.text()).toContain('学习者确认目标方案后，生成的路径会汇总在这里。');
+    expect(w.find('.oc-table').exists()).toBe(false);
     expect(empty.findAll('button').some((b) => b.text() === '去目标对话')).toBe(true);
     // 分页器自隐（2026-10-31 三轮评审）：0 行不再挂「共 0 条 · 第 1 / 1 页」
     expect(w.find('.mk-pagination').exists()).toBe(false);

@@ -33,6 +33,8 @@ const startBlackboxSessionBodySchema = z.object({
   storyIndex: z.number().optional(),
   frictionBudget: z.string().optional(),
   autopilot: z.unknown().optional(),
+  /** 分诊守门哨兵显式放行（仅 golden-eval / 手工评测）：普通黑盒启动不得传 true。 */
+  allowTriageStory: z.boolean().optional(),
 }).passthrough().prefault({});
 
 /** POST /sessions/:sessionId/blackbox-action：动作字段 + 幂等键/期望轨迹数。 */
@@ -66,7 +68,7 @@ const terminateSessionsBodySchema = z.object({
 export function registerAssistedBlackboxRoutes(router: Router): void {
 router.post('/:id/start-blackbox-session', validateBody(startBlackboxSessionBodySchema), async (req: Request, res, next) => {
   try {
-    const { storyId, storyIndex, frictionBudget, autopilot: autopilotOption } = req.body || {};
+    const { storyId, storyIndex, frictionBudget, autopilot: autopilotOption, allowTriageStory } = req.body || {};
     if (frictionBudget && !SIMULATION_FRICTION_BUDGETS.includes(frictionBudget)) {
       return next(new BadRequestError('frictionBudget 不合法'));
     }
@@ -79,7 +81,8 @@ router.post('/:id/start-blackbox-session', validateBody(startBlackboxSessionBody
       storyId,
       storyIndex,
       frictionBudget,
-      blackboxOperatorId: requireUser(req).userId
+      blackboxOperatorId: requireUser(req).userId,
+      ...(allowTriageStory === true ? { allowTriageStory: true } : {}),
     });
     if (!session) return next(new NotFoundError('虚拟用户不存在'));
     const autopilot = await startSessionAutopilot(session.id, autopilotChoice.skip);
@@ -129,6 +132,8 @@ router.post('/sessions/:sessionId/blackbox-rerun', async (req: Request, res, nex
     if (!SIMULATION_FRICTION_BUDGETS.includes(frictionBudget)) {
       return next(new BadRequestError('frictionBudget 不合法'));
     }
+    // 重跑沿用源快照 story（可能含分诊哨兵 goalSeed.expectPlan=false）：显式 allowTriageStory 才放行
+    const allowTriageStory = req.body?.allowTriageStory === true;
     const rerun = await createSessionForProfile(source.virtualProfileId, {
       frictionBudget,
       blackboxOperatorId: requireUser(req).userId,
@@ -137,7 +142,8 @@ router.post('/sessions/:sessionId/blackbox-rerun', async (req: Request, res, nex
       actorProfileOverride: snapshot.actorProfile,
       storyContextOverride: snapshot.story ?? null,
       hasStoryContextOverride: true,
-      experimentSnapshotOverride: snapshot
+      experimentSnapshotOverride: snapshot,
+      ...(allowTriageStory ? { allowTriageStory: true } : {}),
     });
     if (!rerun) return next(new NotFoundError('虚拟用户不存在'));
     res.json({ success: true, data: rerun });

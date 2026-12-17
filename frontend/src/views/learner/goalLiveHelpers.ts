@@ -1,17 +1,7 @@
 // 目标规划会话的纯辅助逻辑（从 useGoalLive.ts 抽出，控制单文件体积棘轮）。
 import type { GoalConversationEnvelope } from '@/api/goalConversation';
 
-const INVALID_PATTERN = /^(?:待确认|待收集|未知|尚未(?:确定|提供)?|不确定|暂无|没有发现|未提供|unknown|n\/?a)[\s。.!！?？]*$/i;
-
-export function pickText(...candidates: unknown[]): string {
-  for (const c of candidates) {
-    if (typeof c === 'string') {
-      const t = c.trim();
-      if (t && !INVALID_PATTERN.test(t)) return t;
-    }
-  }
-  return '';
-}
+export { pickText } from '@/components/goal/goalUnderstanding';
 
 export function classifyFailure(error: unknown): 'configuration' | 'transport' | 'timeout' | '' {
   const e = error as { serverError?: boolean; transport?: boolean; message?: string; response?: { data?: { error?: { message?: string } | string } } } | null;

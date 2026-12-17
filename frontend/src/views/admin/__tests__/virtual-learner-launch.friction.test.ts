@@ -15,8 +15,8 @@ const { storiesMock } = vi.hoisted(() => ({
     data: {
       data: {
         stories: [
-          { storyId: 's1', storyTitle: '函数补差', stats: { totalRuns: 0, pathCount: 0 } },
-          { storyId: 's2', storyTitle: '立体几何', stats: { totalRuns: 2, pathCount: 1 } }
+          { storyId: 's1', storyTitle: '函数补差', storyOutline: '函数补差：从月考失分点开始的一次真实学习。', stats: { totalRuns: 0, pathCount: 0 } },
+          { storyId: 's2', storyTitle: '立体几何', storyOutline: '立体几何：把空间想象落到题型里。', stats: { totalRuns: 2, pathCount: 1 } }
         ]
       }
     }
@@ -86,26 +86,29 @@ async function pickStory(w: ReturnType<typeof mount>, title: string) {
 /** 页脚两个出口：顺序为 后台自动运行 / 发起并进入座舱
  *  （2026-12-09 抽屉审计：关闭只留页头 ✕，「取消」从页脚撤掉） */
 function footBtn(w: ReturnType<typeof mount>, which: 'background' | 'cockpit') {
-  const btns = w.findAll('.mk-drawer__foot button');
+  const btns = w.findAll('.mk-modal__foot button');
   return btns[which === 'background' ? 0 : 1];
 }
 
-describe('发起实验弹窗：故事单选 + 双出口，低频调参折进更多设置', () => {
-  it('弹窗形态：标题/页脚双出口，故事 ≤5 时平铺单选', async () => {
+describe('发起实验弹窗：故事摘要 + 运行流程 + 双出口，低频调参折进更多设置', () => {
+  it('弹窗形态：680px 居中弹窗，故事 ≤5 时平铺单选并显示摘要，页脚两个出口说清去向', async () => {
     const w = await openLaunch();
-    // 2026-12-05 用户走查：故事单选卡 + 运行档说明要竖着读，480px 居中弹窗把
-    // 「更多设置」两列挤成错位；改用与「维护」同档的右侧抽屉。
-    const panel = document.body.querySelector('.mk-drawer__panel')!;
-    expect(panel, '发起实验应为右侧抽屉').toBeTruthy();
-    expect(document.body.querySelector('.mk-modal')).toBeNull();
-    expect(panel.querySelector('.mk-drawer__title')!.textContent).toContain('发起实验');
+    // 2026-12-17：多数画像只有 1–2 个故事，右侧抽屉大半屏是空的；改回 680px 居中弹窗。
+    const panel = document.body.querySelector('.mk-modal__panel')!;
+    expect(panel, '发起实验应为居中弹窗').toBeTruthy();
+    expect(document.body.querySelector('.mk-modal')).toBeTruthy();
+    expect(panel.querySelector('.mk-modal__title')!.textContent).toContain('发起实验');
+    expect(panel.querySelector('.vl-launch__lead')!.textContent).toContain('运行详情');
     expect(panel.querySelectorAll('.vl-story-option')).toHaveLength(2);
     expect(panel.querySelector('.vl-story-option.is-selected')).toBeNull();
+    expect(panel.querySelector('.vl-story-option__outline')!.textContent).toContain('月考失分点');
+    expect(panel.querySelector('.vl-launch-plan__steps')!.textContent).toContain('目标对话 → 路径规划 → 教学课堂 → 课后评估 → 复习');
 
-    const foot = document.body.querySelector('.mk-drawer__foot')!;
-    expect(foot.textContent).toContain('后台自动运行');
-    expect(foot.textContent).toContain('发起并进入座舱');
-    // 2026-12-09 抽屉审计：关闭只留页头 ✕，页脚不再有「取消」
+    const foot = document.body.querySelector('.mk-modal__foot')!;
+    expect(foot.textContent).toContain('后台运行');
+    expect(foot.textContent).toContain('开始运行并查看');
+    expect(foot.textContent).not.toContain('座舱');
+    // 关闭只留页头 ✕，页脚不再有「取消」
     expect(foot.textContent).not.toContain('取消');
 
     const more = document.body.querySelector('.vl-launch-more')!;
@@ -132,7 +135,7 @@ describe('发起实验弹窗：故事单选 + 双出口，低频调参折进更�
 });
 
 describe('发起实验弹窗：两个出口与模式说明', () => {
-  it.each(['assisted', 'blackbox'] as const)('%s「后台自动运行」显式请求 final；仅 started 回执报告已开始', async (mode) => {
+  it.each(['assisted', 'blackbox'] as const)('%s「后台运行」显式请求 final；仅 started 回执报告已开始', async (mode) => {
     const w = await openLaunch();
     await pickStory(w, '函数补差');
     await chooseMkSelect(w, '运行模式', mode);
@@ -143,29 +146,29 @@ describe('发起实验弹窗：两个出口与模式说明', () => {
     expect(toast.success).toHaveBeenCalledWith('已开始运行「函数补差」');
     expect(w.emitted('started')?.[0]?.[0]).toMatchObject({ id: 'sess-1', autopilot: 'started' });
     expect(refreshLiveVirtuals).toHaveBeenCalledTimes(1);
-    expect(w.find('.mk-drawer').exists()).toBe(false);
+    expect(w.find('.mk-modal').exists()).toBe(false);
     w.unmount();
   });
 
-  /* 2026-12-04 座舱盲盒修复：此前进座舱档传 autopilot=off，会话建出来没有任何驱动，
-     日志空白、主区全黑（吴之遥实证）。进舱即跑，暂停/继续交给座舱操作栏。 */
-  it('「发起并进入座舱」也直接开跑（autopilot=final），不再是只建会话', async () => {
+  /* 2026-12-04 盲盒修复：直接进入运行档若传 autopilot=off，会话建出来没有任何驱动；
+     打开即跑，暂停/继续交给运行详情操作栏。 */
+  it('「开始运行并查看」也直接开跑（autopilot=final），不再是只建会话', async () => {
     const w = await openLaunch();
     await pickStory(w, '函数补差');
     await footBtn(w, 'cockpit').trigger('click');
     await flushPromises();
     expect(adminVirtualLearnersApi.startBlackboxVirtualSession).toHaveBeenCalledWith('p1', { storyId: 's1', frictionBudget: 'normal', autopilot: 'final' });
-    expect(toast.success).toHaveBeenCalledWith('已发起「函数补差」，已开始运行，正在进入座舱');
+    expect(toast.success).toHaveBeenCalledWith('已发起「函数补差」，已开始运行，正在打开运行详情');
     expect(w.emitted('started')?.[0]?.[1]).toBe('cockpit');
     w.unmount();
   });
 
   it.each([
-    { autopilot: 'queued', channel: 'success', message: '并发已满，「函数补差」已排队，轮到即自动开跑' },
-    { autopilot: 'failed', channel: 'warning', message: '已创建「函数补差」的会话，自动驾驶启动失败' },
+    { autopilot: 'queued', channel: 'success', message: '自动运行名额已满，「函数补差」已排队，轮到即自动运行' },
+    { autopilot: 'failed', channel: 'warning', message: '已创建「函数补差」的会话，自动运行启动失败' },
     { autopilot: 'off', channel: 'info', message: '已创建「函数补差」的会话，尚未启动' },
-    { autopilot: undefined, channel: 'info', message: '已创建「函数补差」的会话，未确认自动驾驶启动' },
-    { autopilot: 'unexpected', channel: 'info', message: '已创建「函数补差」的会话，未确认自动驾驶启动' },
+    { autopilot: undefined, channel: 'info', message: '已创建「函数补差」的会话，未确认自动运行启动' },
+    { autopilot: 'unexpected', channel: 'info', message: '已创建「函数补差」的会话，未确认自动运行启动' },
   ] as const)('$autopilot 不假报已开始，保留已创建会话供继续/查看', async ({ autopilot, channel, message }) => {
     vi.mocked(adminVirtualLearnersApi.startBlackboxVirtualSession).mockResolvedValueOnce({
       data: { data: { id: 'sess-1', status: 'created', ...(autopilot ? { autopilot } : {}) } },
@@ -216,4 +219,39 @@ describe('用人设模拟试跑：对抗度同一套中文词', () => {
     expect(mkSelectLabels(w as never, '学习者对抗度')).toEqual(EXPECTED_LABELS);
     w.unmount();
   });
+
+describe('发起实验：分诊哨兵故事不进普通运行（2026-12-17 F99 走查）', () => {
+  const triage = {
+    storyId: 's-triage', storyTitle: '企业微信接口权限申请',
+    storyOutline: '权限合规分诊负样本', goalSeed: { expectPlan: false },
+    stats: { totalRuns: 0, pathCount: 0 }
+  };
+  const normal = {
+    storyId: 's-normal', storyTitle: '函数补差',
+    storyOutline: '函数补差：从月考失分点开始的一次真实学习。',
+    stats: { totalRuns: 0, pathCount: 0 }
+  };
+
+  it('混有普通故事与分诊哨兵时，只把普通故事列进可选故事', async () => {
+    storiesMock.mockResolvedValueOnce({ data: { data: { stories: [triage, normal] } } });
+    const w = await openLaunch();
+    expect(document.body.querySelectorAll('.vl-story-option')).toHaveLength(1);
+    expect(document.body.querySelector('.vl-story-option')!.textContent).toContain('函数补差');
+    expect(document.body.textContent).not.toContain('企业微信接口权限申请');
+    w.unmount();
+  });
+
+  it('只有分诊哨兵：不打开弹窗、不发启动请求，并说明不会生成学习路径', async () => {
+    storiesMock.mockResolvedValueOnce({ data: { data: { stories: [triage] } } });
+    const w = mount(VirtualLearnerLaunch, mountOpts);
+    await (w.vm as unknown as { open: (s: unknown) => Promise<void> }).open({ id: 'p1', name: '小朱', storyCount: 1 });
+    await flushPromises();
+    expect(document.body.querySelector('.mk-modal')).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith('该学习者只有分诊评测故事，不会生成学习路径，不能作为普通实验运行');
+    expect(adminVirtualLearnersApi.startVirtualSession).not.toHaveBeenCalled();
+    expect(adminVirtualLearnersApi.startBlackboxVirtualSession).not.toHaveBeenCalled();
+    w.unmount();
+  });
+});
+
 });

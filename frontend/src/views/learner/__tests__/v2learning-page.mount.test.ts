@@ -492,6 +492,9 @@ describe('V2LearningPage 挂载回归', () => {
     await w.find('.closure .btn-primary').trigger('click');
     await flushPromises();
     expect(api.finalizeSessionReliably).toHaveBeenCalled();
+    // 收束卡上的「完成并结算」本身就是学员的明确确认：不再让服务端二次弹 409 门禁卡。
+    const payload = api.finalizeSessionReliably.mock.calls.at(-1)?.[1] as Record<string, unknown> | undefined;
+    expect(payload).toMatchObject({ action: 'complete_task', confirmOpenQuestion: true });
 
     w.unmount();
   });

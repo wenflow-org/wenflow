@@ -5,12 +5,8 @@
          生命周期筛选迁卡头工具栏 chips（该计数唯一来源）；「已截断」警示并进卡头 meta。 -->
     <MkPageHead title="虚拟学习者">
       <template #actions>
-        <!-- 2026-10-25 口径收口（用户「不播种，都派生」）：本页不再直接建号。
-             身份一律在卡库里生产（导入卡 / 平台生产 / 预置一键加载），本页只负责把身份卡派生成
-             实例并运行 → 主操作「从卡库派生」在本页弹层里选卡（2026-10-26：原跳卡库会把
-             创建完的人留在卡墙，还得自己找回来）。 -->
-        <!-- 2026-12-08（外部走查）：卡库索引要打一圈后端，慢网下 await 期间零反馈，
-             按钮看着像点了没动。补忙碌态：禁用 + 文案变「加载卡库…」。 -->
+        <!-- 2026-10-25 口径：本页不直接建号，身份卡在卡库生产；主操作「派生学习者」在同页弹层选卡。 -->
+        <!-- 2026-12-08：卡库索引慢时按钮给忙碌态（禁用 + 加载卡库…）。 -->
         <button
           type="button"
           class="mk-btn mk-btn--sm mk-btn--primary"
@@ -119,19 +115,19 @@
       </section>
     </div>
 
-    <!-- 学习者列表（「批量实验」2026-10-04 下线：批量发起与运行监控统一收在本页，
-         资产输入归「学习者卡库」；旧 /admin/batch-experiments 深链重定向到本页） -->
-    <!-- 正在运行：仅在同时有多条活跃会话时才有「切换查看」价值；单条时行内状态已足够 -->
+    <!-- 派生结果条（2026-12-17）：列表高亮只留 4 秒；给一条常驻入口，直接打开刚派生的画像。 -->
+    <div v-if="lastDerivedProfiles.length" class="mk-alert mk-alert--ok vl-derived-result" role="status">
+      <span>已派生 {{ lastDerivedProfiles.length }} 个学习者</span>
+      <button v-for="c in lastDerivedProfiles.slice(0, 3)" :key="c.profileId" type="button" class="mk-link" @click="openSubPage('virtual', c.profileId)">打开「{{ c.name }}」→</button>
+    </div>
+
+    <!-- 学习者列表；「正在运行」仅多条活跃会话时给「切换查看」。 -->
     <VirtualLearnerRunningBar
       v-if="runningSamples.length > 1 && isLive"
       :running-samples="runningSamples"
     />
 
-    <!-- 2026-11-09 审计 C：卡片此前恒挂 mk-card--fill，flex:1 把卡片撑到视口底——
-         只有 5 行时下半张卡是一大片空暗区（「黑洞」），分页条也被顶到视口外。
-         现用 vl-cardwrap（flex:1 占满页面剩余高度）+ vl-card（flex:0 1 auto + max-height:100%）：
-         行数少 → 卡片随内容增高、分页条紧贴内容，无黑洞；行数多 → 卡片封顶在可用高度，
-         表格区内滚、分页条恒在卡尾可见。mk-card--fill 保留（它提供 flex 列骨架）。 -->
+    <!-- 2026-11-09 审计 C：行数少时卡片随内容增高（不再撑到视口底），行多时卡内滚、分页条恒在卡尾。 -->
     <div class="vl-cardwrap">
     <div class="mk-card mk-card--fill vl-card">
       <div class="mk-card__head">
@@ -316,9 +312,9 @@
                 <span
                   v-if="s.activeError"
                   class="vl-abn vl-abn--stall"
-                  :title="`自动驾驶最近错误：${s.activeError}`"
-                  :aria-label="`自动驾驶错误：${s.activeError}`"
-                >自动驾驶错误</span>
+                  :title="`自动运行最近错误：${s.activeError}`"
+                  :aria-label="`自动运行错误：${s.activeError}`"
+                >自动运行错误</span>
               </template>
               <span v-else class="mk-na">—</span>
             </td>
@@ -478,7 +474,7 @@ const STATS_RETRY_TITLE = '运行统计拉取失败：点击重试'
 const STATS_UNAVAILABLE_HINT = '统计不可用 · 点击重试'
 /* 列头口径（表头 title 与「列」菜单共用同一句，避免同页两处漂移） */
 const SESSIONS_COL_TITLE = '累计运行数（全部运行，含终态）'
-const ABNORMAL_COL_TITLE = '系统失败的运行数 + 当前无响应的运行数 + 自动驾驶最近故障。人为终止不计入'
+const ABNORMAL_COL_TITLE = '系统失败的运行数 + 当前无响应的运行数 + 自动运行最近故障。人为终止不计入'
 /** 创建列文案：近 30 天用相对时间（悬停给绝对时间），更早直接给 `YYYY-MM-DD HH:mm`。
  *  live.ts 的 timeAgo 对 >30 天回退 `toLocaleDateString('zh-CN')`，会出「2026/10/01」——
  *  共享文件不在本域内，调用侧先按全站口径兜住（该回退问题已报给主代理）。 */
@@ -530,10 +526,10 @@ type RowAction = { key: 'launch' | 'pause' | 'resume'; label: string; title: str
 function rowActionOf(s: Sample): RowAction {
   const phase = runPhaseOf(s)
   if (phase === 'running') {
-    return { key: 'pause', label: '暂停', title: '暂停自动驾驶，进度与对话保留', disabled: false }
+    return { key: 'pause', label: '暂停', title: '暂停自动运行，进度与对话保留', disabled: false }
   }
   if (phase === 'paused' || phase === 'stalled') {
-    return { key: 'resume', label: '继续', title: '重新开启自动驾驶，从上次的进度继续', disabled: false }
+    return { key: 'resume', label: '继续', title: '重新开启自动运行，从上次的进度继续', disabled: false }
   }
   const noStory = Number(s.storyCount) === 0
   return {
@@ -573,7 +569,7 @@ async function onRowAction(s: Sample) {
     }
     if (result.done || result.failed) {
       void refreshLiveVirtuals()
-      /* 相位刷新要等自动驾驶自己写回 stopped（循环下一轮才检查 stopRequested），
+      /* 相位刷新要等自动运行自己写回 stopped（循环下一轮才检查 stopRequested），
          立刻拉一次拿到的仍是旧相位。补两次延迟刷新，避免「已暂停」提示与
          「运行中」徽标同屏打架；页面 30s 轮询只在 running>0 时跑，指望不上它。 */
       schedulePhaseResync()
@@ -587,7 +583,7 @@ async function onRowAction(s: Sample) {
   }
 }
 
-/** 暂停/继续后补拉几次相位：等自动驾驶把 autopilot=stopped/running 写回库 */
+/** 暂停/继续后补拉几次相位：等自动运行把 autopilot=stopped/running 写回库 */
 const phaseResyncTimers: ReturnType<typeof setTimeout>[] = []
 function schedulePhaseResync() {
   for (const t of phaseResyncTimers.splice(0)) clearTimeout(t)
@@ -675,7 +671,7 @@ function runPhaseTitle(s: Sample): string {
     const within = t ? `超过回收阈值（${t}）无新写入` : '超过回收阈值无新写入'
     return paused > 0 ? `${stalled} 条${within} · ${paused} 条已暂停` : `${stalled} 条${within}`
   }
-  if (phase === 'paused') return `${paused} 条会话已暂停自动驾驶`
+  if (phase === 'paused') return `${paused} 条会话已暂停自动运行`
   return Number(s.sessions) > 0 ? '没有运行中的会话' : '没有运行过'
 }
 
@@ -711,7 +707,7 @@ const abnormalSelect = computed<string>({
   set: (v) => { onlyAbnormal.value = v === 'abnormal' }
 })
 const abnormalOptions = computed(() => {
-  /* 与 filtered 的异常谓词同源：失败 + 卡死 + 自动驾驶故障（activeError），
+  /* 与 filtered 的异常谓词同源：失败 + 卡死 + 自动运行故障（activeError），
      只数前两项会让「只在目标阶段炸过」的行在 N 之外 */
   const n = samples.value.filter((s) => s.failedCount > 0 || s.stalledCount > 0 || !!s.activeError).length
   return [
@@ -758,7 +754,7 @@ const { toggle: toggleVlSort, sortState: vlSortState, sortRows: sortVlRows } = u
     sessions: (s) => s.sessions,
     /* 「运行状态」列按活跃总数排序（运行 + 暂停），避免暂停多的行被排到已停止区 */
     running: (s) => s.runningCount + (s.pausedCount ?? 0),
-    /* 「异常」= 失败运行数 + 当前无响应会话数 + 有自动驾驶故障：都是问题信号，合计排序让有事的行冒头。
+    /* 「异常」= 失败运行数 + 当前无响应会话数 + 有自动运行故障：都是问题信号，合计排序让有事的行冒头。
        activeError 必须计入（2026-11-09）：目标/路径阶段的会话失败时不进 failedCount（那是终态计数），
        只剩这一枚信号——不计入的话「只看有异常」会把唯一能报错的行筛掉。 */
     abnormal: (s) => s.failedCount + s.stalledCount + (s.activeError ? 1 : 0),
@@ -776,7 +772,7 @@ const filtered = computed(() => {
   if (sf === 'running' || sf === 'paused' || sf === 'stalled' || sf === 'stopped') {
     list = list.filter((s) => runPhaseOf(s) === sf)
   }
-  /* 「有异常」与异常列同源：失败 + 无响应 + 自动驾驶故障（activeError）
+  /* 「有异常」与异常列同源：失败 + 无响应 + 自动运行故障（activeError）
      ——只看前两项会让「只在目标阶段炸过」的行被漏掉（2026-11-09 口径对齐）。 */
   if (onlyAbnormal.value) list = list.filter((s) => s.failedCount > 0 || s.stalledCount > 0 || !!s.activeError)
   return sortVlRows(list)
@@ -926,6 +922,8 @@ const deriveRef = ref<InstanceType<typeof CardDeriveDialog> | null>(null)
 const deriveCards = ref<Array<{ profileId: string; name: string; goal?: string; summary?: string; cardKey?: string; tags?: string[]; preset?: boolean; sourceKind?: string | null }>>([])
 /** 刚创建的实例 id（短暂高亮） */
 const freshIds = ref<string[]>([])
+/** 刚派生的实例（常驻结果条；高亮会消失，入口不消失） */
+const lastDerivedProfiles = ref<Array<{ profileId: string; name: string }>>([])
 /** 卡库索引在途（2026-12-08）：慢网下按钮无反馈会被当成死按钮 */
 const deriving = ref(false)
 
@@ -966,7 +964,8 @@ async function openDerivePicker() {
 
 /** 创建成功：清筛选让新实例可见（列表按创建时间倒序，新行在最前），并标记高亮 */
 let freshTimer: ReturnType<typeof setTimeout> | null = null
-function onDerived(created: Array<{ profileId: string }>) {
+function onDerived(created: Array<{ profileId: string; name: string }>) {
+  lastDerivedProfiles.value = created
   freshIds.value = created.map((c) => c.profileId)
   clearFilters()
   page.value = 1
@@ -989,7 +988,7 @@ onMounted(() => {
     void nextTick(() => settingsDrawerRef.value?.open())
   }
 })
-/* 运行中每 30s 轻刷（2026-10-31 三轮评审 P1）：自动驾驶在后台推进，页面停留时
+/* 运行中每 30s 轻刷（2026-10-31 三轮评审 P1）：自动运行在后台推进，页面停留时
    「今日调用」/运行状态/正在运行 chips 若只靠进页取一次，读数会长期停滞在启动前。
    2026-11-22 审计：原裸 setInterval 后台标签页也持续打接口（同文件 RPM 轮询早已
    useSafePolling）——收敛到同一 composable，隐藏时跳过 + 失败退避断路。 */
@@ -1039,7 +1038,7 @@ watch(
   { immediate: true }
 )
 
-/** 自动驾驶并发配额（读数列进「容量与实验环境」的并发输入行：used/limit/queued） */
+/** 自动运行并发配额（读数列进「容量与实验环境」的并发输入行：used/limit/queued） */
 const concurrency = computed(() => ({
   used: Number(liveAutopilotConcurrency.value?.used ?? 0),
   limit: Math.max(1, Number(liveAutopilotConcurrency.value?.limit ?? 5)),
@@ -1237,7 +1236,7 @@ const allChecked = computed(() => pageSelectable.value.length > 0 && pageSelecta
 const headerIndeterminate = computed(() => !allChecked.value && pageSelectable.value.some((s) => selected.value.includes(s.id)))
 
 /* 选中集合随筛选与数据刷新收敛（审核 #57）：先勾选再筛掉后，批量条不得继续按
-   视口外的旧集合执行批量终止/删除/自动驾驶——筛选条件一变即清空选中。 */
+   视口外的旧集合执行批量终止/删除/自动运行——筛选条件一变即清空选中。 */
 watch([keyword, stateFilter, onlyAbnormal], () => {
   selected.value = []
 })
@@ -1270,6 +1269,7 @@ function onBatchReclaim(ids: string[]) {
 </script>
 
 <style scoped>
+.vl-derived-result { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
 /* 卡片高度（2026-11-10 用户裁决，改回「列表到底」）：
    .vl-cardwrap 占满页面剩余高度（.mk-page--fill 的 flex 列），卡片 flex:1 —— 行少时卡片
    仍然长到页面底部，表格区吃满剩余高度（短表的空留在卡内、分页贴卡底），与目标对话一致。

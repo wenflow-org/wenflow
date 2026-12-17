@@ -74,8 +74,7 @@
   overflow: hidden;
 }
 .detail .hero__desc--expanded { display: block; overflow: visible; }
-.detail .hero__desc-toggle,
-.detail-portal .sidecard__intent-toggle {
+.detail .hero__desc-toggle {
   margin-top: 4px;
   padding: 0;
   border: 0;

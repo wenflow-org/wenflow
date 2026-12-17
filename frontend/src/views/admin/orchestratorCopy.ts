@@ -225,7 +225,7 @@ export const PHASE_META: Record<string, { label: string; repeat: string; hint: s
   plan: {
     label: '陪跑规划',
     repeat: '一次',
-    hint: '目标收敛后跑 02 路径规划；legacy 路径评审只在旧版 assisted 座舱里触发',
+    hint: '目标收敛后跑 02 路径规划；legacy 路径评审只在旧版 assisted 运行详情里触发',
   },
   teach: {
     label: '陪跑教学',

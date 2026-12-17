@@ -13,7 +13,7 @@ import { liveGetVirtualDetail, liveVirtuals } from '@/views/admin/live'
 import { adminVirtualLearnersApi, adminLearnerModelsApi } from '@/api/adminApi'
 import { personaDisplayName, knowledgeLevelText, stripTemplateBackground } from '@/views/admin/cardDisplay'
 import { RUNS_TAB_WINDOW } from '@/views/admin/vlab'
-import { extractLearningState, mapStoryItem, parseSessionStory } from '@/views/admin/virtual-profile/mapping'
+import { extractLearningState, isTriageStory, mapStoryItem, parseSessionStory } from '@/views/admin/virtual-profile/mapping'
 import { runTimeText } from '@/views/admin/virtual-profile/format'
 import type { Detail, RunItem, StoryItem } from '@/views/admin/virtual-profile/types'
 
@@ -120,11 +120,13 @@ export function useVirtualProfileDetail() {
       const storiesBody = storiesRes?.data?.data ?? storiesRes?.data ?? null
       const apiStories = Array.isArray(storiesBody?.stories) ? storiesBody.stories as Record<string, unknown>[] : null
       if (apiStories) {
-        stories.value = apiStories.map((s, i) => mapStoryItem(s, i))
+        /* 分诊哨兵（expectPlan=false）只留给评测：普通画像页不列、不发起、不批量；
+           否则点「开始运行」会得到一张永远不会生成路径的空座舱（2026-12-17 F99 实证）。 */
+        stories.value = apiStories.map((s, i) => mapStoryItem(s, i)).filter((s) => !isTriageStory(s))
         storiesLoadFailed.value = false
       } else {
         const storyPool = (p.storyPool || raw.storyPool || raw.stories || []) as Record<string, unknown>[]
-        stories.value = storyPool.map((s, i) => mapStoryItem(s, i))
+        stories.value = storyPool.map((s, i) => mapStoryItem(s, i)).filter((s) => !isTriageStory(s))
         // 仅「故事接口确实失败且故事池也空」才算失败态：详情接口给了 storyPool 时列表仍有内容
         storiesLoadFailed.value = storiesRequestFailed && stories.value.length === 0 && !storyPool.length
       }

@@ -1,10 +1,10 @@
 /**
  * v4 coreHash 独立维度对账（SKILL_PROTOCOL_V4 §6.2/§6.3）
  *
- * 对声明了 coreHash 的 prompt 文件（v4 编译产物）做三项检查：
+ * 对内存编译得到的权威 prompt 文件（core.yaml 编译，不再落盘产物）做检查：
  * 1. 核心文件存在且 schema 合法（core-file-missing / invalid-core-file）
- * 2. 漂移：computeCoreHash(core) === 文件 frontmatter coreHash —— 手改 prompt 绕过核心文件即 drift
- * 3. 同步：DB ACTIVE 行锚点（列优先，metadata.promptLab 兜底）与文件一致 —— 否则 db-mismatch
+ * 2. 漂移：computeCoreHash(core) === 内存文件 coreHash —— 旧产物层已删除，drift 分支只保留给注入测试/历史数据
+ * 3. 同步：DB ACTIVE 基线行（variant: null；列优先，metadata.promptLab 兜底）与文件一致 —— 否则 db-mismatch
  *
  * 未声明 coreHash 的 v2 文件记 not-declared，不影响现有 21/21 对账。
  * 纯函数分析 + 依赖注入，测试不连 DB 不读真实文件（对标 runtime-contract parity 测试模式）。
@@ -127,7 +127,7 @@ export function analyzeCoreHashParity(input: {
         agentId: file.agentId,
         filePath: file.filePath,
         status: 'drift',
-        detail: `手改痕迹：frontmatter coreHash=${file.coreHash.slice(0, 12)}… ≠ 核心文件实际哈希=${expectedHash.slice(0, 12)}…，须回补核心文件后重新编译`,
+        detail: `旧产物手改痕迹：coreHash=${file.coreHash.slice(0, 12)}… ≠ 核心文件实际哈希=${expectedHash.slice(0, 12)}…；应回补 core.yaml 后执行同步（产物层已删除）`,
       });
       continue;
     }

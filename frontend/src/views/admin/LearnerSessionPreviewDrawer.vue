@@ -102,7 +102,7 @@
             </template>
             <!-- 空态两行原本同义复读（「暂无总结 / 暂无课后总结」），第二行改成说清
                  为什么没有——这一栏的空缺在 completed 课堂上是异常，在未终态时是正常的 -->
-            <p v-else-if="!degraded" class="ld-sess-empty">
+            <p v-else-if="!degraded" class="mk-empty mk-empty--line">
               {{ '该课堂暂无总结' }}
               <span class="ld-sess-empty__hint">{{ wrapupEmptyHint }}</span>
             </p>
@@ -120,7 +120,7 @@
                 <span v-if="m.time" class="ld-sess-msg__time">{{ fmtTime(m.time) }}</span>
               </div>
             </div>
-            <p v-else class="ld-sess-empty">{{ '该课堂暂未记录可展示消息' }}</p>
+            <p v-else class="mk-empty mk-empty--line">{{ '该课堂暂未记录可展示消息' }}</p>
           </section>
         </template>
       </div>
@@ -399,7 +399,6 @@ useMaskClose(maskRef, () => emit('close'))
 .ld-sess-sum { display: grid; gap: 2px; }
 .ld-sess-sum__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); }
 .ld-sess-sum__text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ld-sess-empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-sess-empty__hint { display: block; margin-top: 2px; color: var(--mk-faint); line-height: 1.6; }
 .ld-sess-takeaways { margin: 0; padding-left: 18px; display: grid; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; }
 

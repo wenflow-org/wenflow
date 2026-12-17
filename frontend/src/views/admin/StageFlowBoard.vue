@@ -13,10 +13,10 @@
 <template>
   <div class="sfb">
     <!-- 一条工具栏（2026-12-05 收尾第 3 轮）：此前「字段表 | 连线图」+ 居中浮着的
-         `N 条字段路由 · M 个数据族` + 右端「查看编排文件」占一行，下面再一行搜索 + 两个筛选，
+         `N 条字段路由 · M 个数据族` + 右端「查看编排文件」占一行，下面再一行搜索 + 三个筛选，
          页头还有第三个搜索框——四层横向控件叠着，左缘对不齐。
          现在：视图切换在最左，紧接唯一一个搜索框（阶段内筛选 + 跨阶段命中都在这一框里），
-         然后两个筛选；统计读数并进筛选行右侧，不再独占一行居中漂浮。
+         然后三个筛选；统计读数并进筛选行右侧，不再独占一行居中漂浮。
          「查看编排文件」上移到页头 actions（它与「看数据」无关，属于页面级只读入口）。 -->
     <div class="sfb__bar">
       <div class="sfb__views" role="tablist" aria-label="流转视图形态" @keydown="onViewKeydown">
@@ -68,33 +68,34 @@
       <!-- 筛选只在表格视图有意义：连线图有自己的搜索（高亮画布里的芯片）与「只看学习者可见」，
            这一行的控件搬到那边会形成两套筛选，读者又得分辨哪个作用于哪块。 -->
       <template v-if="view === 'table'">
-        <!-- 2026-12-09：两处原生 <select> 换 MkSelect——原生控件在 Windows 上弹的是
-             系统蓝底菜单，与本页其余控件两套观感（共享原语 MkSelect 就是为此存在的）。 -->
+        <!-- 2026-12-17 全站筛选归一：三枚筛选由表单语的 MkSelect 换成卡头同款 MkPillSelect（维度名+当前值+激活清除）。 -->
         <!-- 数据族筛选（2026-12-10 各司其职）：连线图退成「形状」视图后，族的视角必须在这张表里补齐，
              否则「只看某一个族」这件唯一按族聚合的事就没人做了。 -->
-        <MkSelect
+        <MkPillSelect
           v-model="familyFilter"
           class="sfb__select"
-          size="sm"
+          label="数据族"
+          :active="!!familyFilter"
           :options="familySelectOptions"
           aria-label="按数据族筛选"
         />
-        <MkSelect
+        <MkPillSelect
           v-model="roleFilter"
           class="sfb__select"
-          size="sm"
+          label="角色"
+          :active="!!roleFilter"
           :options="roleSelectOptions"
           aria-label="按字段角色筛选"
         />
-        <MkSelect
+        <MkPillSelect
           v-model="producerFilter"
           class="sfb__select"
-          size="sm"
+          label="产出方"
+          :active="!!producerFilter"
           :options="producerSelectOptions"
           aria-label="按产出方筛选"
         />
         <button v-if="filterActive" type="button" class="mk-btn mk-btn--sm" @click="resetFilters">清除筛选</button>
-        <span v-if="filterActive" class="sfb__hit">{{ filteredChips.length }} / {{ chipCount }} 条</span>
       </template>
 
       <!-- 读数靠右但不居中漂浮：它是这组控件的注脚，不是标题 -->
@@ -177,7 +178,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import StageFieldTable from './StageFieldTable.vue'
-import MkSelect from '@/components/mk/MkSelect.vue'
+import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import DataFlowGraph from './DataFlowGraph.vue'
 import type { FlowChip } from './dataFlow'
 import { familyZh } from './orchestratorCopy'
@@ -319,18 +320,19 @@ const roleOptions = computed(() => {
 
 const producerOptions = computed(() => [...new Set(props.chips.map((c) => c.agentId))].sort())
 
-/* MkSelect 的 options 形态（含「全部」空值档）；原生 <option value=""> 的等价物 */
+/* 筛选 options（含「全部」空值档）：维度名由 MkPillSelect 的 label 承担，
+   选项里不再复读「全部角色 / 全部数据族」。 */
 const roleSelectOptions = computed(() => [
-  { value: '', label: '全部角色' },
+  { value: '', label: '全部' },
   ...roleOptions.value.map((r) => ({ value: r.id, label: r.label }))
 ])
 const producerSelectOptions = computed(() => [
-  { value: '', label: '全部产出方' },
+  { value: '', label: '全部' },
   ...producerOptions.value.map((p) => ({ value: p, label: p }))
 ])
 /* 族名显示中文（familyZh），原值进 title 备查——与画布上的族名同一套口径 */
 const familySelectOptions = computed(() => [
-  { value: '', label: '全部数据族' },
+  { value: '', label: '全部' },
   ...[...new Set(props.chips.map((c) => c.family))].sort().map((f) => ({ value: f, label: familyZh(f) })),
 ])
 
@@ -578,13 +580,11 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 .sfb__cross-item:hover { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
 .sfb__cross-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sfb__cross-meta { color: var(--mk-faint); white-space: nowrap; }
-
-/* 筛选下拉（2026-12-09 换 MkSelect）：高度/描边/字号全部交回原语自己的令牌，
-   页面只收窄最小宽度——原生 select 时代这里写死 28px，与工具条其它控件（--mk-ctrl-h）不同高。
-   用 :deep 是因为 class 落在子组件的触发器 button 上，scoped 属性只到根节点。 */
-.sfb__select :deep(.mk-select__trigger),
-:deep(.sfb__select) { min-width: 96px; }
-.sfb__hit { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
+/* 2026-12-17 全站筛选归一：卡头同款 MkPillSelect（AdminFilterSelect），不再用表单语 MkSelect。
+   MkSelect 原本跟随 --mk-ctrl-h（4K 档 40）把工具条从 30 撑到 38，切到连线图又落回 30；
+   这里统一钉到 --sfb-ctl-h，与视图切换 / 搜索 / 连线图工具条同高。 */
+.sfb__bar :deep(.sfb__select) { min-width: 0; }
+.sfb__bar :deep(.sfb__select .mk-pill) { height: var(--sfb-ctl-h); }
 /* 工具栏内的 .mk-btn--sm 也取同一高度：它在 ≤900 时仍是 32，而下拉已被触控规则抬到 36 */
 .sfb__bar .mk-btn--sm { height: var(--sfb-ctl-h); }
 /* 放在基础规则之后：同特异度下后写的赢，窄屏触控档才能真正覆盖 30 → 36 */

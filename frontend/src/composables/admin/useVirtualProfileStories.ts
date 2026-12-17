@@ -2,9 +2,9 @@
  * 从 frontend/src/views/admin/VirtualProfile.vue 拆出（2026-12-14 结构拆分）。
  * 职责边界：「故事池」页签的单实例交互状态——
  * - 视角筛选胶囊与命中谓词（与计数逐字同源）、单选运行目标、多选批量集合；
- * - 批量发起实验 / 自动驾驶启停 / 批量删除、单条删除、行内「运行此故事」；
+ * - 批量发起实验 / 自动运行启停 / 批量删除、单条删除、行内「运行此故事」；
  * - 故事编辑表单（回填与保存）、生成故事（样本/方向/数量，依次调用）、场景诊断弹窗状态；
- * - 故事行运行态合成（含自动驾驶停机的跨引用）与进行中会话的静默轮询。
+ * - 故事行运行态合成（含自动运行停机的跨引用）与进行中会话的静默轮询。
  * 故事池「数据装载」仍在详情组合式函数里（loadDetail 同时映射故事接口）；此处只读它给出的 refs。
  */
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
@@ -25,7 +25,7 @@ export interface UseVirtualProfileStoriesDeps {
   storiesLoadFailed: Ref<boolean>
   /** 单选运行目标（详情加载时会按池内容复位，故仍由详情组合式函数持有） */
   selectedStoryId: Ref<string | null>
-  /** 自动驾驶已停机的会话 id 集（会话组合式函数派生） */
+  /** 自动运行已停机的会话 id 集（会话组合式函数派生） */
   pausedSessionIds: ComputedRef<Set<string>>
   loadDetail: (id?: string, quiet?: boolean) => Promise<void>
   retryStories: () => void
@@ -53,7 +53,7 @@ export function useVirtualProfileStories(deps: UseVirtualProfileStoriesDeps) {
   /* ===== 筛选 / 选择 ===== */
   const storyFilter = ref('')
   /** 「进行中」统一判据（计数与筛选共用）：created/queued/running 都算在跑，
-   *  自动驾驶停机的算已暂停——与列表页 runPhaseOf 同语义（2026-12-01 走查）。 */
+   *  自动运行停机的算已暂停——与列表页 runPhaseOf 同语义（2026-12-01 走查）。 */
   function storyIsRunning(s: StoryItem): boolean {
     if (s.latestRun?.sessionId && pausedSessionIds.value.has(s.latestRun.sessionId)) return false
     const st = String(s.latestRun?.status || '').toLowerCase()
@@ -154,7 +154,7 @@ export function useVirtualProfileStories(deps: UseVirtualProfileStoriesDeps) {
     if (!targets.length) { toast.error('请先勾选要运行的故事'); return }
     const id = subPage.value?.id
     if (!id || running.value) return
-    // 与批量自动驾驶/删除保持一致：批量会话会为每个故事各建一个真实 LLM 会话，
+    // 与批量自动运行/删除保持一致：批量会话会为每个故事各建一个真实 LLM 会话，
     // 属于高成本、难回滚的操作，先让用户确认数量与预算消耗，避免误点批量勾选
     const ok = await askConfirm({
       title: '批量发起实验',
@@ -182,7 +182,7 @@ export function useVirtualProfileStories(deps: UseVirtualProfileStoriesDeps) {
       await loadDetail(id, true)
     }
   }
-  /** 批量启动/停止自动驾驶：对勾选故事的最新会话开启/停止 autopilot（不新建会话；已运行/已停止的自动跳过） */
+  /** 批量启动/停止自动运行：对勾选故事的最新会话开启/停止 autopilot（不新建会话；已运行/已停止的自动跳过） */
   async function batchAutopilotStories(action: 'start' | 'stop') {
     const list = displayStories.value
     const targets = list
@@ -198,10 +198,10 @@ export function useVirtualProfileStories(deps: UseVirtualProfileStoriesDeps) {
       toast.error(action === 'start' ? '勾选的故事都没有运行，请先「批量发起实验」创建运行' : '勾选的故事都没有运行，无需停止')
       return
     }
-    const verb = action === 'start' ? '启动自动驾驶' : '停止自动驾驶'
+    const verb = action === 'start' ? '启动自动运行' : '停止自动运行'
     const ok = await askConfirm({
       title: `批量${verb}`,
-      message: `将${action === 'start' ? '为' : '停止'}勾选的 ${withSession.length} 个故事的最新运行${action === 'start' ? '开启自动驾驶（自动完成路径全部任务），已运行的自动跳过' : '的自动驾驶，学习进度保留'}`,
+      message: `将${action === 'start' ? '为' : '停止'}勾选的 ${withSession.length} 个故事的最新运行${action === 'start' ? '开启自动运行（自动完成路径全部任务），已运行的自动跳过' : '的自动运行，学习进度保留'}`,
       confirmText: verb,
       danger: false
     })
@@ -396,7 +396,7 @@ export function useVirtualProfileStories(deps: UseVirtualProfileStoriesDeps) {
     if (stepRaw) {
       const v = Math.round(Number(stepRaw))
       if (!Number.isFinite(v) || v < 1 || v > 20) {
-        storyBudgetErrors.value.maxRetriesPerStep = '单步重试须为 1–20 的整数（或留空按角色级取值）'
+        storyBudgetErrors.value.maxRetriesPerStep = '单步重试须为 1–20 的整数（或留空用默认运行预算）'
         return
       }
       budget.maxRetriesPerStep = v
@@ -404,7 +404,7 @@ export function useVirtualProfileStories(deps: UseVirtualProfileStoriesDeps) {
     if (totalRaw) {
       const v = Math.round(Number(totalRaw))
       if (!Number.isFinite(v) || v < 1 || v > 1000) {
-        storyBudgetErrors.value.maxRetriesTotal = '运行调用上限须为 1–1000 的整数（或留空按角色级取值）'
+        storyBudgetErrors.value.maxRetriesTotal = '运行调用上限须为 1–1000 的整数（或留空用默认运行预算）'
         return
       }
       budget.maxRetriesTotal = v
@@ -526,7 +526,7 @@ export function useVirtualProfileStories(deps: UseVirtualProfileStoriesDeps) {
     const st = String(s.latestRun?.status || '').toLowerCase()
     /* 终态优先（2026-10-31 四轮评审：停机后被回收为已放弃的会话不得再标「已暂停」） */
     if (['completed', 'incomplete', 'failed', 'abandoned', 'paused', 'timeout', 'cancelled'].includes(st)) return st
-    /* 2026-10-31 四轮评审 R1：会话未完结但自动驾驶已停机 = 已暂停——latestRun 自身不带
+    /* 2026-10-31 四轮评审 R1：会话未完结但自动运行已停机 = 已暂停——latestRun 自身不带
        stageResults，跨引用画像会话流水的停机 id 集（与列表页同判据） */
     if (s.latestRun?.sessionId && pausedSessionIds.value.has(s.latestRun.sessionId)) return 'paused'
     if ((s.runningCount || 0) > 0 && st === 'running') return 'running'

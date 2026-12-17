@@ -73,12 +73,25 @@ export function isPidAlive(pid: number): boolean {
   }
 }
 
-/** 主库数据源 → 锁键：`file:` 相对路径锚定 backend 包根解析（与启动目录无关）；其它协议用原串。 */
+/**
+ * 主库数据源 → 锁键：与 Prisma 的真实落点一致，`file:` 相对路径锚定 backend/prisma；
+ * 兼容历史 `file:./prisma/dev.db` 写法（仍解析到 backend/prisma/dev.db），其它协议用原串。
+ *
+ * 之前这里一律锚 backend 包根，导致 .env 的 `file:./dev.db` 被锁成 backend/dev.db，
+ * 而 Prisma 实际打开的是 backend/prisma/dev.db（锁文件内容里的 key 与真实库不一致）。
+ */
 export function resolveLockKey(databaseUrl: string): string {
   const raw = String(databaseUrl || '').trim();
   if (raw.startsWith('file:')) {
     const filePath = raw.slice('file:'.length).split('?')[0];
-    return path.resolve(BACKEND_ROOT, filePath);
+    const normalized = filePath.replace(/\\/g, '/');
+    const legacy = path.resolve(BACKEND_ROOT, filePath);
+    // 旧写法：显式带 prisma/（运行时 validateRuntimeDatabaseUrls 已不建议新配置再用，但单测/旧锁仍在用）
+    if (normalized === 'prisma' || normalized.startsWith('prisma/') || normalized.startsWith('./prisma/')) return legacy;
+    const prismaPath = path.resolve(BACKEND_ROOT, 'prisma', filePath);
+    if (fs.existsSync(prismaPath)) return prismaPath;
+    if (fs.existsSync(legacy)) return legacy;
+    return prismaPath;
   }
   return raw;
 }

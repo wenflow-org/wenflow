@@ -729,6 +729,36 @@ describe('SessionFinalizationService', () => {
     expect(mockEndSession).not.toHaveBeenCalled()
   })
 
+  it('complete_task 是学员显式确认（2026-12-18）：未答末问不再 409，照常收束并完成', async () => {
+    const activeSession = {
+      ...completedSession(),
+      status: 'active',
+      wrapup: null,
+      revision: 4,
+      teachingState: { awaitingLearnerResponse: true },
+      messages: [{ role: 'assistant', content: '最后问你一句：这算不算教育？' }],
+    }
+    mockRepository.assertOwnership
+      .mockResolvedValueOnce(activeSession)
+      .mockResolvedValueOnce({ ...activeSession, status: 'completed', wrapup: { status: 'complete' }, revision: 5 })
+    mockEndSession.mockResolvedValue({ status: 'completed', operationId: 'auto-end-op', revision: 5 })
+    mockRepository.claimFinalization.mockResolvedValue({
+      status: 'claimed', operationId: 'task-op', leaseOwner: 'lease-1',
+      session: { ...activeSession, status: 'completed', wrapup: { status: 'complete' }, revision: 5 },
+    })
+    mockCompleteTask.mockResolvedValue({ alreadyCompleted: false })
+    mockRepository.completeFinalizationStep.mockResolvedValue({
+      ...activeSession, status: 'completed', wrapup: { status: 'complete' }, revision: 5,
+      teachingState: { finalization: { taskCompletion: 'completed' } },
+    })
+    const result = await service.finalize({
+      sessionId: 'session-1', userId: 'user-1', action: 'complete_task', operationId: 'task-op', revision: 4, endReason: 'learner-abandoned',
+    })
+    expect(result.status).toBe('completed')
+    expect(mockEndSession).toHaveBeenCalled()
+    expect(mockCompleteTask).toHaveBeenCalled()
+  })
+
   // #239 回归：幽灵课（<2 条学生回合且 <60s）按设计把 wrapup 留 NULL，但状态机已闭合到
   // completed。旧的 auto-end 后置校验要求「completed + wrapup」，于是自动关课成功后自己
   // 409 FINALIZATION_SESSION_NOT_CLOSED，而此刻 /end、/messages、/continue 全已不可用。

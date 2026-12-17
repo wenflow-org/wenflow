@@ -49,7 +49,7 @@ describe('VirtualLearnerBatchBar · 按选中项状态置灰', () => {
     const w = mount(VirtualLearnerBatchBar, {
       props: { selected: ['s1'], samples: [sample()] as never },
     })
-    const stop = button(w, '停止自动驾驶')!
+    const stop = button(w, '停止自动运行')!
     const terminate = button(w, '终止')!
     expect(stop.attributes('disabled')).toBeDefined()
     expect(stop.attributes('title')).toContain('没有正在推进的会话')
@@ -62,7 +62,7 @@ describe('VirtualLearnerBatchBar · 按选中项状态置灰', () => {
     const w = mount(VirtualLearnerBatchBar, {
       props: { selected: ['s1'], samples: [sample({ runningCount: 1, sessions: 1 })] as never },
     })
-    expect(button(w, '停止自动驾驶')!.attributes('disabled')).toBeUndefined()
+    expect(button(w, '停止自动运行')!.attributes('disabled')).toBeUndefined()
     expect(button(w, '终止')!.attributes('disabled')).toBeUndefined()
     w.unmount()
   })
@@ -71,7 +71,7 @@ describe('VirtualLearnerBatchBar · 按选中项状态置灰', () => {
     const w = mount(VirtualLearnerBatchBar, {
       props: { selected: ['s1'], samples: [sample({ pausedCount: 1, sessions: 1 })] as never },
     })
-    expect(button(w, '停止自动驾驶')!.attributes('disabled')).toBeDefined()
+    expect(button(w, '停止自动运行')!.attributes('disabled')).toBeDefined()
     expect(button(w, '终止')!.attributes('disabled')).toBeUndefined()
     w.unmount()
   })

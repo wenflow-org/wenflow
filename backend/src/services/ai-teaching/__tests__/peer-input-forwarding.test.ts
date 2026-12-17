@@ -12,6 +12,9 @@
  *  ② model-control（老师显式要求、且不在等作答）时伴学可触发，peerHistory 已转发；
  *     老师等作答时 model-control 也被压掉（2026-12-07）。
  */
+
+// 该 suite 走真实 processStudentMessage 多回合链路，单条 3–6s；默认 10s 上限易在并跑时误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn();
 const mockCommitTurnState = jest.fn();
 const mockReleaseOperation = jest.fn();

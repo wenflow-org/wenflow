@@ -252,13 +252,13 @@ export function useSessionComposer(ws: SessionWorkspace) {
         })
         if (!ok) return
       }
-      /* D9（2026-10-22 拍板 A）：自动驾驶会一直跑到路径完成或触发成本护栏，
+      /* D9（2026-10-22 拍板 A）：自动运行会一直跑到路径完成或触发成本护栏，
          单会话可能持续消耗大量 AI 调用；启动前先把终点、回合上限与预算口径说清。 */
       if (kind === 'autopilotStart') {
         const ok = await askConfirm({
-          title: '启动自动驾驶',
+          title: '启动自动运行',
           message: `将以「路径全部完成」为终点持续运行，不会逐课停下等你确认。\n每课回合上限 ${clampLearnAutoTurnCap()}。会话配置了成本护栏时达到上限会自动停止，未配置则可能持续产生较多 AI 调用。\n运行期间可随时停止，学习进度与对话保留。`,
-          confirmText: '启动自动驾驶',
+          confirmText: '启动自动运行',
           danger: false
         })
         if (!ok) return
@@ -329,7 +329,7 @@ export function useSessionComposer(ws: SessionWorkspace) {
           await adminVirtualLearnersApi.restartVirtualLearning(id)
           break
         case 'abandon':
-          /* 2026-12-12 走查：自动驾驶单步 2–5 分钟，终止请求会排在当前步之后；
+          /* 2026-12-12 走查：自动运行单步 2–5 分钟，终止请求会排在当前步之后；
              途中轨迹继续前移，旧契约按 expectedTraceCount 直接 409，运营点了「终止实验」
              却什么都没发生。先请求暂停，让主循环在当前步结束时收口，再发终止。 */
           if (autopilotRunning.value || autopilotQueued.value) {

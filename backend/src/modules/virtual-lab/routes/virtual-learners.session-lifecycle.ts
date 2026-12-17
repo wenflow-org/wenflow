@@ -118,6 +118,8 @@ const startSessionBodySchema = z.object({
   storyIndex: z.number().optional(),
   frictionBudget: z.string().optional(),
   autopilot: z.unknown().optional(),
+  /** 分诊守门哨兵显式放行（仅 golden-eval / 手工评测）：普通开始运行不得传 true。 */
+  allowTriageStory: z.boolean().optional(),
 }).passthrough().prefault({});
 
 export function registerSessionLifecycleRoutes(router: Router): void {
@@ -820,7 +822,7 @@ router.delete('/:id', async (req: Request, res, next) => {
 router.post('/:id/start-session', validateBody(startSessionBodySchema), async (req: Request, res, next) => {
   try {
     const { id } = req.params;
-    const { storyId, storyIndex, frictionBudget, autopilot: autopilotOption } = req.body || {};
+    const { storyId, storyIndex, frictionBudget, autopilot: autopilotOption, allowTriageStory } = req.body || {};
     if (frictionBudget && !SIMULATION_FRICTION_BUDGETS.includes(frictionBudget)) {
       throw new BadRequestError('frictionBudget 不合法');
     }
@@ -828,7 +830,12 @@ router.post('/:id/start-session', validateBody(startSessionBodySchema), async (r
     if (autopilotChoice.error) {
       throw new BadRequestError(autopilotChoice.error);
     }
-    const session = await createSessionForProfile(id, { storyId, storyIndex, frictionBudget });
+    const session = await createSessionForProfile(id, {
+      storyId,
+      storyIndex,
+      frictionBudget,
+      ...(allowTriageStory === true ? { allowTriageStory: true } : {}),
+    });
     if (!session) {
       throw new NotFoundError('虚拟用户不存在');
     }

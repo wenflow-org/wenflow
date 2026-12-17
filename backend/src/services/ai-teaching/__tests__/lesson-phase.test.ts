@@ -10,6 +10,7 @@
  *  6) 存量课堂（协议上线前已上过若干轮）不半路换课型。
  */
 import {
+  completionHoldReason,
   gapKcsFromEvaluation,
   isLessonPhase,
   lessonPhaseSummary,
@@ -101,7 +102,7 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
       state = settleLessonPhase(view.state, { segmentDone: false, checkpointEmitted: false, isSubmission: true, verdictPassed: true, checkpointVoided: false });
     }
 
-    // 收束：学生给出总结后才 completionDue
+    // 收束：不再按消息长度猜总结；走满 CLOSE_TURN_CAP=3 个 close 回合才 completionDue
     view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
     expect(view.state.phase).toBe('close');
     seen.push('close');
@@ -112,7 +113,13 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
       teachingTurns: state.totalTurns,
       studentMessage: '这节课的主线是：三个阶段各有场所，CO₂ 在第二阶段产生，[H] 前两阶段产生第三阶段消耗。',
     }))!;
-    expect(view.completionDue).toBe(true);
+    expect(view.completionDue).toBe(false); // 长度不是总结信号：第一轮 close 不完成
+    state = settleLessonPhase(view.state, { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false });
+    view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns, studentMessage: '我再想一下。' }))!;
+    expect(view.completionDue).toBe(false); // 第二轮 close 仍不完成
+    state = settleLessonPhase(view.state, { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false });
+    view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns, studentMessage: '嗯。' }))!;
+    expect(view.completionDue).toBe(true); // 第三轮 close：机械上限到
     expect(seen.join('>')).toBe('orient>build1>build2>build3>integrate>transfer>audit>close');
   });
 
@@ -339,6 +346,7 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
     const view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: 12, studentMessage: '嗯' }))!;
     expect(view.completionDue).toBe(true);
   });
+
 });
 
 describe('lesson-phase：单段小课（compact）与存量课堂', () => {
@@ -787,15 +795,136 @@ describe('lesson-phase 认知对话模式（dialogue profile）', () => {
     expect(normalized.profile).toBe('dialogue');
     expect(normalized.phase).toBe('transfer');
 
-    // 学生实质性回应后自然收束到 close
+    // 不再按“长短/像总结”在 transfer 第一轮就收：transfer 需要 phaseTurns>=2
     state = settleLessonPhase(view.state, plain);
     view = resolveLessonPhaseTurn(state, baseContext({
       dialogueMode: true,
       teachingTurns: state.totalTurns,
       studentMessage: '如果换到职场协作场景，我也容易先假设对方态度不好，其实先看事实再问原因会更稳妥。',
     }))!;
+    expect(view.state.phase).toBe('transfer');
+    state = settleLessonPhase(view.state, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, teachingTurns: state.totalTurns }))!;
     expect(view.state.phase).toBe('close');
     expect(view.emitCheckpoint).toBe(false);
     expect(view.directive).toContain('认知对话·自然收束');
+  });
+});
+
+
+describe('lesson-phase 三课型矩阵（full / compact / dialogue）：阶段、出题与收束一致覆盖', () => {
+  const plain = { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false };
+  type Profile = 'full' | 'compact' | 'dialogue';
+
+  function contextFor(profile: Profile, teachingTurns: number, overrides: Partial<LessonPhaseTurnContext> = {}): LessonPhaseTurnContext {
+    const segments = profile === 'compact' ? [SEGMENTS[0]] : SEGMENTS;
+    return baseContext({ segments, dialogueMode: profile === 'dialogue', teachingTurns, ...overrides });
+  }
+
+  function runProfile(profile: Profile) {
+    const seen: string[] = [];
+    const checkpointPhases: string[] = [];
+
+    // 点名：所有课型一轮后进入建构，不给检查点
+    let view = resolveLessonPhaseTurn(null, contextFor(profile, 0))!;
+    expect(view.state.profile).toBe(profile);
+    expect(view.state.phase).toBe('orient');
+    expect(view.emitCheckpoint).toBe(false);
+    seen.push('orient');
+    let state = settle(view, plain);
+
+    // 建构：每个 segment 讲完一轮后推进；所有课型在 build 都不出题
+    const segmentCount = state.segments.length;
+    for (let seg = 1; seg <= segmentCount; seg += 1) {
+      view = resolveLessonPhaseTurn(state, contextFor(profile, state.totalTurns))!;
+      expect(view.state).toMatchObject({ profile, phase: 'build', segment: seg });
+      expect(view.emitCheckpoint).toBe(false);
+      seen.push(`build${seg}`);
+      state = settle(view, { ...plain, segmentDone: true });
+    }
+
+    // 检查阶段：full 三个检查槽，compact 只有 transfer 一槽，dialogue 没有检查槽
+    const checkPhases: string[] = profile === 'full' ? ['integrate', 'transfer', 'audit'] : profile === 'compact' ? ['transfer'] : [];
+    for (const phase of checkPhases) {
+      view = resolveLessonPhaseTurn(state, contextFor(profile, state.totalTurns))!;
+      expect(view.state.phase).toBe(phase);
+      expect(view.emitCheckpoint).toBe(true);
+      checkpointPhases.push(phase);
+      seen.push(phase);
+      state = settle(view, { ...plain, checkpointEmitted: true });
+      // 反馈轮：仍留在本阶段、不出题；学生答对后的下一轮才推进
+      view = resolveLessonPhaseTurn(state, contextFor(profile, state.totalTurns, { isSubmission: true, verdictPassed: true }))!;
+      expect(view.state.phase).toBe(phase);
+      expect(view.emitCheckpoint).toBe(false);
+      state = settle(view, { ...plain, isSubmission: true, verdictPassed: true });
+    }
+
+    if (profile === 'dialogue') {
+      // dialogue 的 transfer 不弹题卡、不判卷；至少走两轮才进 close
+      for (let turn = 1; turn <= 2; turn += 1) {
+        view = resolveLessonPhaseTurn(state, contextFor(profile, state.totalTurns))!;
+        expect(view.state.phase).toBe('transfer');
+        expect(view.emitCheckpoint).toBe(false);
+        if (turn === 1) seen.push('transfer');
+        state = settle(view, plain);
+      }
+    }
+
+    // 收束：三种课型都必须走满 CLOSE_TURN_CAP=3 个 close 回合；长消息不能提前收束
+    view = resolveLessonPhaseTurn(state, contextFor(profile, state.totalTurns, { studentMessage: '这节课的主线是：三个阶段各有场所，CO₂ 在第二阶段产生，[H] 前两阶段产生第三阶段消耗；我的收获是把这些连起来。' }))!;
+    expect(view.state.phase).toBe('close');
+    expect(view.emitCheckpoint).toBe(false);
+    expect(view.completionDue).toBe(false);
+    seen.push('close');
+    state = settle(view, plain);
+
+    view = resolveLessonPhaseTurn(state, contextFor(profile, state.totalTurns, { studentMessage: '我再想一下。' }))!;
+    expect(view.state.phase).toBe('close');
+    expect(view.completionDue).toBe(false);
+    state = settle(view, plain);
+
+    view = resolveLessonPhaseTurn(state, contextFor(profile, state.totalTurns, { studentMessage: '嗯。' }))!;
+    expect(view.state.phase).toBe('close');
+    expect(view.completionDue).toBe(false);
+    state = settle(view, plain);
+
+    view = resolveLessonPhaseTurn(state, contextFor(profile, state.totalTurns, { studentMessage: '嗯。' }))!;
+    expect(view.state.phase).toBe('close');
+    expect(view.completionDue).toBe(true);
+    expect(view.emitCheckpoint).toBe(false);
+
+    return { seen, checkpointPhases };
+  }
+
+  it('full：六阶段、三个检查槽都出题，close 三轮后才 completionDue', () => {
+    const result = runProfile('full');
+    expect(result.seen).toEqual(['orient', 'build1', 'build2', 'build3', 'integrate', 'transfer', 'audit', 'close']);
+    expect(result.checkpointPhases).toEqual(['integrate', 'transfer', 'audit']);
+  });
+
+  it('compact：四阶段、只有 transfer 一个检查槽，close 三轮后才 completionDue', () => {
+    const result = runProfile('compact');
+    expect(result.seen).toEqual(['orient', 'build1', 'transfer', 'close']);
+    expect(result.checkpointPhases).toEqual(['transfer']);
+  });
+
+  it('dialogue：四阶段、零检查槽，transfer 两轮后 close，仍需 close 三轮才 completionDue', () => {
+    const result = runProfile('dialogue');
+    expect(result.seen).toEqual(['orient', 'build1', 'build2', 'build3', 'transfer', 'close']);
+    expect(result.checkpointPhases).toEqual([]);
+  });
+
+  it('三种课型共用同一个 awaiting hold：close 满 3 轮仍 awaiting 压一轮，cap+1 放行', () => {
+    for (let i = 0; i < 3; i += 1) {
+      expect(completionHoldReason({ phase: 'close', phaseTurns: 3, awaitingLearnerResponse: true })).toBe('awaiting-learner');
+      expect(completionHoldReason({ phase: 'close', phaseTurns: 4, awaitingLearnerResponse: true })).toBeNull();
+      expect(completionHoldReason({ phase: 'close', phaseTurns: 3, awaitingLearnerResponse: false })).toBeNull();
+    }
+  });
+
+  it('课型由入口决定：非 exam 是 dialogue；exam 按 KC 段数分 compact / full', () => {
+    expect(resolveLessonPhaseTurn(null, baseContext({ dialogueMode: true }))!.state.profile).toBe('dialogue');
+    expect(resolveLessonPhaseTurn(null, baseContext({ segments: [SEGMENTS[0]] }))!.state.profile).toBe('compact');
+    expect(resolveLessonPhaseTurn(null, baseContext({ segments: SEGMENTS }))!.state.profile).toBe('full');
   });
 });

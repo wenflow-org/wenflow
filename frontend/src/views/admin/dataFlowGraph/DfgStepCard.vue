@@ -65,7 +65,7 @@
       <span v-else class="dfg-step__badge dfg-step__badge--svc" title="该 Skill 已注册，但没有声明任何字段的产出与输入（产出直接进会话消息，不走字段路由）">无字段路由</span>
       <span v-if="step.unresolved" class="dfg-step__badge dfg-step__badge--warn" :title="UNRESOLVED_HINT">未解析</span>
       <span v-if="isRetired(step)" class="dfg-step__badge dfg-step__badge--svc" title="编排里仍保留这条声明，但自动入口已关闭">已停用</span>
-      <span v-else-if="isLegacy(step)" class="dfg-step__badge dfg-step__badge--legacy" title="只在旧版 assisted 座舱接入；blackbox 主链不调用这一步">仅 assisted</span>
+      <span v-else-if="isLegacy(step)" class="dfg-step__badge dfg-step__badge--legacy" title="只在旧版 assisted 运行详情接入；blackbox 主链不调用这一步">仅 assisted</span>
       <span class="dfg-step__spacer"></span>
       <!-- 阶段名是中文，等宽只留给 agentId 这类机器串 -->
       <button v-if="step.fromStage" type="button" class="dfg-step__stage" @click="$emit('switch-stage', step.fromStage!)" title="跳到该阶段">→ {{ stageZh(step.fromStage) }}</button>

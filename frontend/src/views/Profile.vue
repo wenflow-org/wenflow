@@ -84,11 +84,6 @@
             </div>
           </template>
         </div>
-        <!-- 口径说明：连续天数为 0 时，今天新开始、尚未产生学习时长的任务会让用户误读成
-             「今天白学了」（2026-10-15 走查 #42）。给 0 值补一行可见口径，不用悬停提示。 -->
-        <p v-if="!kpiLoading && kpi.streak === 0" class="profile-kpis__note">
-          产生有效学习时长后计入连续天数。
-        </p>
         <!-- 「—」不能既表示 0 又表示没加载出来：失败时给明确说明与重试入口 -->
         <p v-if="!kpiLoading && kpiFailed" class="profile-kpis__note profile-kpis__note--warn" role="status">
           部分统计暂时不可用。

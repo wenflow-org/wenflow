@@ -40,6 +40,33 @@ describe('字段流转：字段表 / 连线图', () => {
     expect(table).toContain('grid-template-rows: minmax(0, 1fr)')
   })
 
+  it('字段表筛选与全站同款胶囊筛选，且工具条高度不随宽屏字号层级被撑高', () => {
+    // 2026-12-17 用户走查：字段表三枚表单语 MkSelect 在 4K 档长到 38px，
+    // 把工具条（其余控件 30px）整体撑高；切到连线图又落回 30px，页面高度一跳一跳。
+    // 统一走卡头同款 MkPillSelect，并把胶囊高度钉回工具条的 --sfb-ctl-h。
+    expect(board).toContain("import MkPillSelect from '@/components/mk/MkPillSelect.vue'")
+    expect(board).not.toMatch(/<MkSelect/)
+    expect(board.match(/<MkPillSelect/g)?.length).toBe(3)
+    expect(board).toMatch(/label="数据族"/)
+    expect(board).toMatch(/label="角色"/)
+    expect(board).toMatch(/label="产出方"/)
+    expect(board).toMatch(/\.sfb__bar :deep\(\.sfb__select \.mk-pill\) \{ height: var\(--sfb-ctl-h\); \}/)
+    // 激活筛选后右缘只报一次命中数（原 sfb__hit 与 sfb__count 同屏复读）
+    expect(board).not.toContain('sfb__hit')
+  })
+
+  it('字段列 sticky 底色跟随表体画布 --mk-bg，不因更亮的卡面 --mk-surface 变成浅色块', () => {
+    // 2026-12-17 用户走查：暗色下字段列是一整条 rgb(22,27,34)，其余列为透明露出的页面 rgb(13,17,23)。
+    expect(table).toContain('.ft__row { --ft-row-bg: var(--mk-bg); }')
+    expect(table).toContain('.ft__row:hover { --ft-row-bg: color-mix(in srgb, var(--mk-blue) 5%, var(--mk-bg)); }')
+    expect(table).toContain('.ft__row.is-drift { --ft-row-bg: color-mix(in srgb, var(--mk-amber) 7%, var(--mk-bg)); }')
+    expect(table).toContain('.ft__row.is-flash { --ft-row-bg: color-mix(in srgb, var(--mk-amber) 14%, var(--mk-bg)); }')
+    expect(table).toContain('.ft__row:hover td { background: color-mix(in srgb, var(--mk-blue) 5%, var(--mk-bg)); }')
+    expect(table).toContain('.ft__row.is-drift td { background: color-mix(in srgb, var(--mk-amber) 7%, var(--mk-bg)); }')
+    expect(table).not.toContain('--ft-row-bg: var(--mk-surface)')
+    expect(table).not.toContain('7%, var(--mk-surface)')
+  })
+
   it('来回切视图保留表内阅读位置，定位跳转不被旧位置覆盖', () => {
     expect(table).toContain('defineExpose({ getScrollTop, setScrollTop })')
     expect(board).toContain('tableRef.value?.getScrollTop?.()')

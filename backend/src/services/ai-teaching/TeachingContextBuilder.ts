@@ -37,6 +37,7 @@ import {
   normalizeConcept,
   parsePathSummary,
   pickPrerequisiteConcepts,
+  resolvePathAnchorFromPath,
   resolveTaskConceptFromPath,
   resolveTaskKcsFromPath,
 } from './teaching-context-knowledge';
@@ -345,6 +346,11 @@ async function buildTeachingScenarioContextImpl(
   const taskKcs = frozenTeachingPrefix && 'taskKcs' in frozenTeachingPrefix && Array.isArray(frozenTeachingPrefix.taskKcs)
     ? frozenTeachingPrefix.taskKcs
     : resolveTaskKcsFromPath(task, path);
+  // P1 整条路径框架：bigQuestion/skeleton 从 path.aiPromptTemplate.cognitiveCore 读取；
+  // 旧路径缺字段时稳定回落 null/[]（同一路径每轮解析结果一致，不破坏前缀缓存）。
+  const resolvedPathAnchor = resolvePathAnchorFromPath(path);
+  // 旧路径没有 bigQuestion/skeleton 时保持 undefined，避免给旧场景注入空壳 pathAnchor。
+  const pathAnchor = resolvedPathAnchor.bigQuestion || resolvedPathAnchor.skeleton.length > 0 ? resolvedPathAnchor : undefined;
   const supportingConcepts = dedupeConcepts([
     ...cognitiveFrame.neighboringConcepts,
     ...prerequisiteConcepts,
@@ -508,6 +514,7 @@ async function buildTeachingScenarioContextImpl(
       supportingConcepts,
     },
     taskKcs,
+    pathAnchor,
     taskKnowledgeSeeds,
     taskProfile,
     currentTaskContext: {
@@ -1015,4 +1022,3 @@ export async function fetchBehavioralProfile(
     };
   } catch { return null; }
 }
-

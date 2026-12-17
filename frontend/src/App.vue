@@ -4,16 +4,12 @@
     <OfflineBanner />
     <AnnouncementBanner />
     <div id="app-main" tabindex="-1">
-      <!-- 2026-10-10 走查修复（b25ff5d6/780dfd27 族未治净的残余）：
-           旧实现是 Vue <transition mode="out-in" :duration="200">。显式 duration 只除掉了
-           transitionend 依赖；Vue 的进入/离开类推进本身排在 double-rAF 里，whenTransitionEnds
-           也在那个 rAF 回调里才被排定——渲染停帧（窗口遮挡/后台化、IAB 失焦面板）时 rAF 不
-           出帧，out-in 的"旧页面先离场"永远不 done，新页面永不挂载：URL 已变、视图不换、
-           后续导航全死。且停帧时进入类残留（enter-from 常驻）。
-           现改为纯 CSS 关键帧入场动画：组件在路由变化时立即挂载，动画只作视觉装饰，
-           不参与任何"挂载时机"门控；停帧时最坏只是省掉动画，导航永不冻结。 -->
+      <!-- 2026-10-10 走查修复：去掉会卡死导航的 <transition mode="out-in">，路由组件立即挂载。
+           2026-12-17 用户走查「切换路径屏幕会闪烁一下」：此后补的 .route-fade-in 会在每次路由
+           变化时把整页从 opacity:0 / translateY(4px) 淡入 140ms（叠加详情页自己的 loading），
+           切换学习路径时整屏先变暗再亮回——现已整段移除，路由切页直接以最终态出现。 -->
       <RouterView v-slot="{ Component }">
-        <component :is="Component" class="route-fade-in" />
+        <component :is="Component" />
       </RouterView>
     </div>
     <ToastHost />
@@ -110,29 +106,5 @@ onBeforeUnmount(() => {
   transform: translateY(0);
   opacity: 1;
   visibility: visible;
-}
-</style>
-
-<style>
-/* 路由切换 fade-in 微动效（2026-10-10 起为纯 CSS 关键帧：不参与挂载门控，见模板注释） */
-.route-fade-in {
-  animation: route-fade-in 140ms ease;
-}
-
-@keyframes route-fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .route-fade-in {
-    animation: none;
-  }
 }
 </style>

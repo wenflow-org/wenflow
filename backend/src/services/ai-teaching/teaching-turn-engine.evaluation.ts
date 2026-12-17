@@ -142,6 +142,7 @@ export async function evaluateTurnPostSkill(ctx: Record<string, unknown>): Promi
     taughtSoFar,
     turnRuntimeEnvelope,
     precheck: promptPrecheck,
+    endIntent: endIntent.isEndIntent,
   });
   let { teachingOutput, effectiveTeachingOutput } = evaluation;
   const {

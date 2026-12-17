@@ -62,7 +62,8 @@ describe('check-core-hash-parity：analyzeCoreHashParity', () => {
       activeRows: [{ agentId: 'skill:goal-conversation', coreHash: 'tampered-hash' }],
     });
     expect(report.results[0].status).toBe('drift');
-    expect(report.results[0].detail).toContain('回补核心文件');
+    expect(report.results[0].detail).toContain('应回补 core.yaml 后执行同步');
+    expect(report.results[0].detail).toContain('产物层已删除');
     expect(report.hasErrors).toBe(true);
   });
 

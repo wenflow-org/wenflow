@@ -115,13 +115,13 @@ describe('页头 KPI 区（教学三页统一形态）', () => {
     w.unmount();
   });
 
-  it('教学会话独立页：KPI 面板 = 需关注/异常/缺总结/有建议/完结率（v-if 有行才渲染）', async () => {
+  it('教学会话独立页：KPI 面板 = 需关注/异常/缺总结/有建议/完结率（空态也保留同一排 KPI）', async () => {
     const { router, ready } = mockRouter('/admin/teaching-sessions');
     await ready;
     const w = mount(TeachingSessions, { global: { plugins: [router] } });
     await settle();
-    // 本用例 mock 空响应（0 行）：KPI 面板 v-if rows.length 不渲染；有行时的值见 progress 测试
-    expect(kpiLabels(w)).toEqual([]);
+    // 2026-12-17 空态统一：教学会话与学习业务其余四页同口径，0 行也保留同一排 KPI；有行时的值见 progress 测试
+    expect(kpiLabels(w)).toEqual(['需关注', '异常', '缺总结', '有建议', '完结率']);
     expect(w.find('.mk-status').exists(), '本页状态条已退役').toBe(false);
     // 口径开关已退役（2026-10-21「没有测试，测试只是备注」）：页头不再有视角控件
     expect(w.find('.ds-toggle').exists()).toBe(false);

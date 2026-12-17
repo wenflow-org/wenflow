@@ -589,9 +589,9 @@ defineExpose({ getScrollTop, setScrollTop })
 </script>
 
 <style scoped>
-/* 定位高亮：琥珀底 + 左侧 2px 竖条，1.6s 后自动退场（不改变行高） */
+/* 定位高亮：琥珀底 + 左侧 2px 竖条，1.6s 后自动退场；底色取表体所在的 --mk-bg（用 --mk-surface 会让 sticky 字段列成浅色块，2026-12-17） */
 .ft__row.is-flash td {
-  background: color-mix(in srgb, var(--mk-amber) 14%, transparent);
+  background: color-mix(in srgb, var(--mk-amber) 14%, var(--mk-bg));
   box-shadow: inset 0 0 0 0 transparent;
 }
 .ft__row.is-flash td:first-child {
@@ -738,14 +738,14 @@ defineExpose({ getScrollTop, setScrollTop })
   line-height: 1.45;
 }
 .ft__row:last-child td { border-bottom: none; }
-/* 行状态色写成变量：sticky 首列必须有不透明底色，否则横向滚动时内容从底下穿过。
-   把「hover / 漂移 / 定位闪烁」统一到 --ft-row-bg，首列与其他列同色，不各写一遍。 */
-.ft__row { --ft-row-bg: var(--mk-surface); }
-.ft__row:hover { --ft-row-bg: color-mix(in srgb, var(--mk-blue) 5%, var(--mk-surface)); }
-.ft__row.is-drift { --ft-row-bg: color-mix(in srgb, var(--mk-amber) 7%, var(--mk-surface)); }
-.ft__row.is-flash { --ft-row-bg: color-mix(in srgb, var(--mk-amber) 14%, var(--mk-surface)); }
-.ft__row:hover td { background: color-mix(in srgb, var(--mk-blue) 5%, var(--mk-surface)); }
-.ft__row.is-drift td { background: color-mix(in srgb, var(--mk-amber) 7%, var(--mk-surface)); }
+/* 行状态色写成变量：sticky 首列必须不透明，否则横向滚动时内容从底下穿过；hover / 漂移 / 闪烁统一到 --ft-row-bg。
+   底色取 --mk-bg（表体所在的页面画布），不取更亮的 --mk-surface：普通单元格透明露出画布，字段列若用卡面色会成浅色块。 */
+.ft__row { --ft-row-bg: var(--mk-bg); }
+.ft__row:hover { --ft-row-bg: color-mix(in srgb, var(--mk-blue) 5%, var(--mk-bg)); }
+.ft__row.is-drift { --ft-row-bg: color-mix(in srgb, var(--mk-amber) 7%, var(--mk-bg)); }
+.ft__row.is-flash { --ft-row-bg: color-mix(in srgb, var(--mk-amber) 14%, var(--mk-bg)); }
+.ft__row:hover td { background: color-mix(in srgb, var(--mk-blue) 5%, var(--mk-bg)); }
+.ft__row.is-drift td { background: color-mix(in srgb, var(--mk-amber) 7%, var(--mk-bg)); }
 
 .ft__field, .ft__producer { min-width: 0; }
 .ft__name { display: block; font-weight: 600; color: var(--mk-ink); line-height: 1.4; }

@@ -516,15 +516,15 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     expect(w.text()).toContain('已选 1 项');
     // 命名统一（2026-12-06）：主动作与列表行/详情页同词，批量前缀只出现一次
     expect(w.text()).toContain('批量发起实验');
-    expect(w.text()).toContain('开启自动驾驶');
-    expect(w.text()).toContain('停止自动驾驶');
+    expect(w.text()).toContain('开启自动运行');
+    expect(w.text()).toContain('停止自动运行');
     expect(w.text()).toContain('终止');
     expect(w.text()).not.toContain('批量启动');
     const del = findBtn(w, '删除');
     expect((del.element as HTMLButtonElement).disabled).toBe(false);
     // 色彩语义：正向主操作用 primary 档，终止/删除各用危险档，常规动作用中性档
     expect(findBtn(w, '批量发起实验').classes()).toContain('mk-batchbar__primary')
-    expect(findBtn(w, '开启自动驾驶').classes()).toContain('mk-batchbar__btn')
+    expect(findBtn(w, '开启自动运行').classes()).toContain('mk-batchbar__btn')
     expect(findBtn(w, '终止').classes()).toContain('mk-batchbar__danger-ghost')
     expect(del.classes()).toContain('mk-batchbar__danger')
     // 命令栏嵌进卡头（inline 档），不再固定悬浮在视口底部
@@ -753,6 +753,14 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     expect(cardsCloneMock).toHaveBeenCalledWith([{ profileId: 'p1', storyIds: ['story-1'] }], undefined);
     // 创建成功后回刷列表（实例不在这面卡墙上，创建完要能在本页看到）
     expect(refreshLiveVirtuals).toHaveBeenCalled();
+    // 2026-12-17：4 秒高亮会消失；常驻结果条给出新画像直达入口，不再让运营自己在列表里找
+    const result = w.find('.vl-derived-result')
+    expect(result.exists()).toBe(true)
+    expect(result.text()).toContain('已派生 1 个学习者')
+    const openNew = result.findAll('button').find((b) => b.text().includes('打开「n」'))
+    expect(openNew, '结果条应提供新画像直达入口').toBeTruthy()
+    await openNew!.trigger('click')
+    expect(openSubPageMock).toHaveBeenCalledWith('virtual', 'new-p1')
     w.unmount();
   });
 

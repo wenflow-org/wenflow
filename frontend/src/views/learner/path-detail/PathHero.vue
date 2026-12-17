@@ -25,22 +25,40 @@
         <!-- 生成中/失败态：阶段与课程都还没备好，此时展示「N/N 当前阶段」「— 已备好」
              会与横幅的「正在准备阶段任务」自相矛盾（EG24）——此态只报「准备中」，
              两个指标待 lifecycle ready 再出；失败态由横幅承担，指标一并隐去。 -->
-        <span v-if="lifecyclePreparing && !lifecycleFailed" class="metric"><b>准备中</b>课程与任务</span>
+        <!-- 2026-12-17 文案优化：指标统一「小标签在前、读数在后」，读作「当前阶段 1 / 4」
+             「已生成 3 节课」，不再倒装成「1 / 4 当前阶段」「3 节课 已生成」。 -->
+        <span v-if="lifecyclePreparing && !lifecycleFailed" class="metric"><span>课程与任务</span><b>准备中</b></span>
         <template v-else-if="!lifecyclePreparing">
-          <span class="metric"><b>{{ currentStageNo }} / {{ stageCount || '?' }}</b>当前阶段</span>
+          <span class="metric"><span>当前阶段</span><b>{{ currentStageNo }} / {{ stageCount || '?' }}</b></span>
           <!-- 2026-12-12 复查：写「全路径已备好」会被读成三个阶段都排好了，
                下面却明明写着「课表待解锁·学完上一阶段后自动生成」。只陈述已生成的事实。 -->
-          <span class="metric" title="全路径范围内已生成的课数（含后续阶段）；未解锁阶段的课会随进度继续生成"><b>{{ lessonCount ? `${lessonCount} 节课` : '—' }}</b>已生成</span>
+          <span class="metric" title="全路径范围内已生成的课数（含后续阶段）；未解锁阶段的课会随进度继续生成"><span>已生成</span><b>{{ lessonCount ? `${lessonCount} 节课` : '—' }}</b></span>
         </template>
-        <span v-if="deadlineText" class="metric"><b>{{ deadlineText }}</b>目标周期</span>
-        <span v-if="designActive && canLearn" class="metric"><b>后续</b>课程正在准备</span>
+        <span v-if="deadlineText" class="metric"><span>目标周期</span><b>{{ deadlineText }}</b></span>
+        <span v-if="designActive && canLearn" class="metric"><span>后续课程</span><b>正在准备</b></span>
       </div>
-      <!-- 终局交付物（2026-11-18 方向五）：把「上课打卡」讲成「攒成果」。
-           取用户确认方案时定下的 firstDeliverable；旧路径没有该字段时不显示。 -->
-      <!-- 交付物收紧成一行（2026-11-25 走查）：原大框 + 「N 个阶段都朝这份成果收口」
-           与右栏「设计意图 · 预计产出」重复；现在只留标题行，完整值进 title。 -->
+      <!-- 终局交付物（2026-11-18 方向五）：把「上课打卡」讲成「攒成果」。取规划层合成的
+           pathDeliverable；旧路径没有该字段时不显示。
+           2026-12-17 用户走查「学完这条路径，和路径说明重设计一下，看看是收敛进来」：
+           交付物与「路径说明」收成同一个入口——这块不再只是一行散字，顶行左边是标签、
+           右边是唯一的「路径说明 ›」入口（actions 里不再重复一颗同名按钮），点开弹层
+           第一段就是完整交付物 + 原始目标 / 设计思路 / 学习资料。仍保留 2 行预览与
+           溢出时的「展开全文」，行数阈值继续交给实测，不猜断点。 -->
       <div v-if="finalDeliverable" class="hero__deliverable">
-        <span class="hero__deliverable-tag">学完这条路径</span>
+        <div class="hero__deliverable-head">
+          <span class="hero__deliverable-tag">学完这条路径</span>
+          <button
+            v-if="hasSideInfo"
+            type="button"
+            class="hero__deliverable-more"
+            aria-haspopup="dialog"
+            aria-label="查看路径说明"
+            @click="emit('open-side')"
+          >
+            路径说明
+            <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"></path></svg>
+          </button>
+        </div>
         <p
           ref="deliverableRef"
           class="hero__deliverable-line"
@@ -65,7 +83,7 @@
           @click="emit('start-learning', currentTask.id)"
         >
           <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
-          {{ currentTask.status === 'in_progress' ? '继续当前任务' : '开始学习' }}
+          {{ currentTask.status === 'in_progress' || displayPercent > 0 ? '继续学习' : '开始学习' }}
         </button>
         <button
           v-if="canLearn"
@@ -76,12 +94,13 @@
         >
           调整路径
         </button>
+        <!-- 有交付物时「路径说明」入口已并入上面的交付物块；仅旧路径没有交付物时，
+             这里才补一颗独立按钮，保证同一屏只有一个同名入口。 -->
         <button
-          v-if="hasSideInfo"
-          ref="sideTriggerRef"
+          v-if="hasSideInfo && !finalDeliverable"
           type="button"
           class="btn-ghost"
-          title="查看设计依据、学习资料与调整历史"
+          title="查看路径说明"
           @click="emit('open-side')"
         >
           路径说明
@@ -101,7 +120,7 @@
              状态被画成控件（原则 5）。改成状态说明 + 一个有去处的文字链；
              「调整路径」仍是次按钮（已完成路径上它用于续写/重排，不是主行动）。 -->
         <span v-if="allDone" class="hero__done">
-          <span class="hero__done-state">全部 {{ totalTasks }} 个任务已完成</span>
+          <span class="hero__done-state">{{ totalTasks }} 个任务已全部完成</span>
           <router-link to="/user/learning-history" class="hero__done-link">查看学习记录 ›</router-link>
         </span>
       </div>

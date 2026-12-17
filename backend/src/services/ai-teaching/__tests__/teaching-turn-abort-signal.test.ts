@@ -8,6 +8,9 @@
  * 本用例跑真实引擎链（只 mock 外部协作者），让教学回合的 executeSkill 永不 resolve 模拟模型挂起，
  * 断言：超时后传给 executeSkill 的 abortSignal 为 aborted，且 releaseOperation 发生时底层已取消。
  */
+
+// 真实 processStudentMessage 多回合链路；单条 2–6s，默认 10s 在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()
@@ -200,6 +203,8 @@ describe('教学回合超时取消（175-3）', () => {
     });
     const rejection = expect(pending).rejects.toThrow('TEACHING_TURN_TIMEOUT');
     // 阈值 300s（对齐 defaultRequestTimeoutMs）
+    await jest.advanceTimersByTimeAsync(300_001);
+    // 进入 withTimeoutSignal 前的真实异步准备可能在该轮 fake-clock 推进后才结束；再推进一轮让 300s 计时器真正触发
     await jest.advanceTimersByTimeAsync(300_001);
     await rejection;
 

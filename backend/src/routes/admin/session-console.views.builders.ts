@@ -69,6 +69,21 @@ export function goalUnderstandingView(conversation: { collectedData: string | nu
 }
 
 /**
+ * C 端「已了解的情况」原始输入（2026-12-17）：管理台目标页右栏要对照 C 端学情画像
+ * （7 项三态、已了解 N/7 与阶段状态字），但 goalUnderstandingView 是给运营看的裁剪视图
+ * （只保留 R8/R5 等几类），缺 surface_goal / pain_points / motivation 等画像字段。
+ * 与 goalProposalView 同判例：后端透传 C 端同源的原始 understanding / collected 与 stage，
+ * 字段读取与三态判定由前端 components/goal/goalUnderstanding.ts 单源完成，后端不复制。
+ */
+export function goalLearnerProfileView(conversation: { collectedData: string | null; stage?: string | null }) {
+  const data = parseJsonSafe<Record<string, unknown>>(conversation.collectedData, {});
+  const u = isRecord(data?.understanding) ? data.understanding : {};
+  const c = isRecord(data?.collected) ? data.collected : {};
+  if (!Object.keys(u).length && !Object.keys(c).length) return null;
+  return { stage: conversation.stage ?? null, understanding: u, collected: c };
+}
+
+/**
  * 目标确认面板：把 C 端确认弹窗同源的原始提案（collectedData.confirmedProposal）与
  * 确认计量（lastConfirmation）透给管理台。归一化在前端 goalProposal.ts 单源完成，
  * 后端不另做一套字段裁剪，避免两端结构漂移。

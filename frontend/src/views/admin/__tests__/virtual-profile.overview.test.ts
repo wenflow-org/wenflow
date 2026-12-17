@@ -73,9 +73,8 @@ describe('VirtualProfile 概览 · 零运行画像', () => {
     const lesson = w.findAllComponents(MkEmptyState).find((c) => c.props('title') === '暂无学习状态读数')
     expect(lesson, '全 0 读数应渲染空态').toBeTruthy()
     /* 2026-12-05 走查 P1：本页四个空态此前是「四张脸」——有的居中带图标、有的挂 --line 贴左裸字。
-       现在统一走默认居中形态（图标 + 标题 + 一句说明），故不再要求说明为空；
-       断言锁「统一口径」（有说明、非 --line 贴左形态），而不是某一句具体文案。 */
-    expect(lesson!.props('compact')).toBe(true)
+       2026-12-17 起与学习业务五页同口径：完整图标 + 标题 + 说明，不再用 compact 砍掉图标。 */
+    expect(lesson!.props('compact')).toBe(false)
     expect(String(lesson!.props('description')).length).toBeGreaterThan(0)
     expect(lesson!.classes()).not.toContain('mk-empty--line')
     w.unmount()

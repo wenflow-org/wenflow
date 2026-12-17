@@ -331,8 +331,8 @@
         <MkEmptyState
           v-else
           min
-          :title="isFiltered ? '没有匹配的学习者' : '暂无学习者快照'"
-          :description="isFiltered ? '' : '账号已建立但尚无学习证据时这里为空'"
+          :title="isFiltered ? '当前筛选无学习者' : '暂无学习者快照'"
+          :description="isFiltered ? '当前筛选条件下没有学习者，清除筛选可查看全部。' : '账号已建立但尚无学习证据时这里为空。'"
           :action-text="isFiltered ? '清除筛选' : '查看用户账号'"
           @action="isFiltered ? clearFilters() : goPeople()"
         />

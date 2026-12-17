@@ -621,25 +621,20 @@
   .goal .composer__attach svg { width: 14px; height: 14px; }
   .goal .composer__send { width: 44px; height: 44px; }
   .goal .composer__send:not(.composer__send--stop) svg { width: 15px; height: 15px; }
-  /* 入口态纯图标入口补文字与 44 触控高：回形针和「换一批」不再靠猜。 */
+  /* 入口态纯图标入口 / 换一批保持 44 触控高；2026-12-17 移动端不再补文字标签，
+     按钮自带 aria-label 与 title，图标已能自解释。 */
   .goal .entry .composer--entry .composer__attach {
-    width: auto;
+    width: 44px;
     min-width: 44px;
-    padding: 0 9px;
-    gap: 4px;
+    padding: 0;
   }
-  .goal .entry .composer--entry .composer__attach-label { display: inline; }
-  /* 灵感胶囊 36 → 44（HIG 触控下限）；「换一批」同时显示文字。 */
+  /* 灵感胶囊 36 → 44（HIG 触控下限）；「换一批」保持 44×44 图标键。 */
   .goal .scene-card { height: 44px; padding: 0 14px; }
   .goal .cards-nav__btn {
-    width: auto;
-    min-width: 44px;
+    width: 44px;
     height: 44px;
-    padding: 0 10px;
-    gap: 5px;
-    font-size: calc(12px * var(--mk-fs-scale));
+    padding: 0;
   }
-  .goal .cards-nav__label { display: inline; }
   /* 会话态底条比入口态更紧凑：入口态是首屏 hero 输入，保留 44 触控档（它也是 mobile:spec
      的量测态，改动会动到门禁口径）；会话态是常驻底条，控件收到 36 后输入盒由 61 收到 ≈49，
      盒子贴着单行文字，不再被回形针撑出一圈死白，红色停止键也不再是整条最重的一块。 */

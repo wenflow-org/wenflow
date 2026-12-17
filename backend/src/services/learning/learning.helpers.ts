@@ -544,9 +544,22 @@ export function parsePathCognitiveDesign(raw: string | null): PathCognitiveDesig
       return null;
     }
 
+    // 路径大问题 / 答案骨架（P1）：与 domainAnchors/topology 同为读回白名单字段；
+    // 旧模板没有这两个键时不凭空造键，保留「未提供」语义。
+    const bigQuestion = typeof candidate.bigQuestion === 'string' && candidate.bigQuestion.trim()
+      ? candidate.bigQuestion.trim()
+      : null;
+    const skeleton: string[] = Array.isArray(candidate.skeleton)
+      ? (candidate.skeleton as unknown[])
+          .map((item) => (typeof item === 'string' ? item.trim() : ''))
+          .filter((item) => item.length > 0)
+      : [];
+
     return {
       cognitiveDomain,
       coreConcepts,
+      ...(bigQuestion ? { bigQuestion } : {}),
+      ...(skeleton.length > 0 ? { skeleton } : {}),
       // loadProfile 已退役（2026-12-05）：path-planning 自贴的负荷序数标签不再落库、不再下发。
       ...(candidate.prerequisiteTree !== undefined ? { prerequisiteTree: candidate.prerequisiteTree } : {}),
       // 2026-11-19 端到端审计：本函数是「落库后读回 cognitiveCore」的唯一入口。白名单漏字段，

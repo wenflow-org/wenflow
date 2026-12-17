@@ -343,7 +343,7 @@ describe('虚拟学习者：自动驾驶故障（activeError）是异常列的�
     await flushPromises()
     await nextTick()
     const badge = rowByName(w, '只在目标阶段炸过').find('.vl-abn')
-    expect(badge.text()).toBe('自动驾驶错误')
+    expect(badge.text()).toBe('自动运行错误')
     expect(badge.attributes('title')).toContain(apError)
     // 干净的行整格「—」不出声
     expect(rowByName(w, '一切正常').find('.vl-abn').exists()).toBe(false)

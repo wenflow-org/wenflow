@@ -81,8 +81,6 @@
    按 min-content 撑开，卡片跟着长到 873px、被 .mk-page 裁掉，而 .mk-table-scroll
    自身宽度也是 872——横向滚动条永远不出现，右侧列直接消失。轨道必须可收缩。 */
 .ld-tabpage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4); align-content: start; }
-.ld-none { margin: 0; padding: 18px 16px; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
-.ld-none__hint { display: block; margin-top: 4px; font-size: var(--mk-fs-micro); opacity: 0.9; }
 /* 最近会话行已统一为全局原语 MkRowList/MkRow（components/mk），本页不再私有行样式 */
 
 /* 主区双栏（左 2fr 主内容 · 右 1fr 侧栏） */

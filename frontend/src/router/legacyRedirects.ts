@@ -128,15 +128,20 @@ export const legacyRedirects: RouteRecordRaw[] = [
       const tab = typeof to.query.tab === 'string' ? to.query.tab : '';
       const rest = { ...to.query };
       delete rest.tab;
-      if (tab === 'export' || tab === 'security' || tab === 'access') {
+      if (tab === 'export' || tab === 'security' || tab === 'access' || tab === 'tools') {
         return { path: '/admin/system-settings', query: { ...rest, tab } };
       }
       return { path: '/admin/health-center', query: rest };
     },
   },
   {
+    // 运维工具 2026-12-17 放回系统设置 tools 页签：旧独立页 / 旧 devtools 统一改投该页签
+    path: '/admin/ops-tools',
+    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'tools' } }),
+  },
+  {
     path: '/admin/devtools',
-    redirect: (to) => ({ path: '/admin/health-center', query: to.query }),
+    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'tools' } }),
   },
   {
     path: '/admin/export-data',

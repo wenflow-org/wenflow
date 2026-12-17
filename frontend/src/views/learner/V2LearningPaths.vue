@@ -119,11 +119,8 @@
         <!-- 卡片列表 -->
         <div v-if="visibleCards.length" class="cards">
           <article
-            v-for="card in visibleCards"
-            :key="card.id"
-            class="pcard"
-            :class="`pcard--${card.kind}`"
-            @click="openPath(card)"
+            v-for="card in visibleCards" :key="card.id" class="pcard" :class="`pcard--${card.kind}`"
+            @click="openPath(card)" @mouseenter="prefetchPathDetail(card.id).catch(() => {})" @focusin="prefetchPathDetail(card.id).catch(() => {})" @pointerdown="prefetchPathDetail(card.id).catch(() => {})"
           >
             <div class="pcard__head">
               <div class="pcard__head-main">
@@ -259,6 +256,7 @@ import { MoreHorizontal, Plus, RotateCcw, Search, Trash2 } from 'lucide-vue-next
 import request, { AI_REQUEST_TIMEOUT } from '@/utils/api';
 import { toast } from '@/utils/toast';
 import { learningAPI } from '@/api/learning';
+import { prefetchPathDetail } from './path-detail/pathDetailCache';
 import V2Nav from './V2Nav.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import V2Footer from './V2Footer.vue';
@@ -547,7 +545,8 @@ async function doDelete(card: PathCard) {
 
 const countOf = (k: CardKind) => cards.value.filter((c) => c.kind === k).length;
 
-/** 整卡可点击：进入路径详情页 */
+/** 整卡可点击：进入路径详情页。卡片 hover/focus/pointerdown 已预热详情缓存（见模板）；
+    路由守卫还会兜底 await 一次预取；两者命中同一缓存，点开即完整内容、不闪整页 loading。 */
 function openPath(card: PathCard) {
   router.push(`/learning-path/${card.id}`);
 }

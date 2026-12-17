@@ -41,6 +41,30 @@ describe('visual-canvas-guard & board-state integration', () => {
     expect(result.spec?.interactive).toBe(true);
   });
 
+  it('does not trust self-reported interactive without real controls', () => {
+    const result = normalizeVisualCanvasSpec({
+      title: '静态三轴图',
+      visualSummary: '模型自称可拖动，但 HTML 里没有任何控件。',
+      interactive: true,
+      html: '<div class="wf-canvas"><svg viewBox="0 0 600 240"><circle cx="120" cy="120" r="40" /><circle cx="480" cy="120" r="40" /></svg></div>',
+    });
+    expect(result.spec).not.toBeNull();
+    expect(result.spec?.interactive).toBe(false);
+  });
+
+  it('does not call a static button or script-only canvas interactive', () => {
+    const buttonOnly = normalizeVisualCanvasSpec({
+      title: '静态按钮',
+      html: '<div><button>切换视角</button><svg viewBox="0 0 600 240"><circle cx="300" cy="120" r="40" /></svg></div>',
+    });
+    const scriptOnly = normalizeVisualCanvasSpec({
+      title: '脚本绘制',
+      html: '<div><script>document.body.dataset.ready="1";</script><svg viewBox="0 0 600 240"><circle cx="300" cy="120" r="40" /></svg></div>',
+    });
+    expect(buttonOnly.spec?.interactive).toBe(false);
+    expect(scriptOnly.spec?.interactive).toBe(false);
+  });
+
   it('rejects external URLs, network APIs, host escape, storage access, and text quiz inputs', () => {
     const cases: Array<[string, string]> = [
       ['external-url', '<div><img src="https://evil.example/a.png" /><svg></svg></div>'],

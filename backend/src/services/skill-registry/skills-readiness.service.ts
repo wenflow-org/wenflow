@@ -377,8 +377,8 @@ export function analyzeW4(book: SkillsBook, parityReport: CoreHashParityReport):
   const items: ReadinessWarningItem[] = drifted.map((agentId) => ({
     code: 'W4' as const,
     skillId: skillIdOf(agentId),
-    message: '哈希漂移（W4）：核心文件与编译产物、DB ACTIVE 版本三方哈希不一致，文件改了但没"编译+同步"',
-    hint: '回补 prompts/core/<id>.yaml 后重新编译核心文件并同步数据库（详见哈希漂移对账明细）',
+    message: '哈希漂移（W4）：core.yaml 与 DB ACTIVE 的 coreHash 不一致（已无落盘编译产物），文件改了但没同步数据库',
+    hint: '回补 prompts/core/<id>.yaml 后执行同步（prompts:sync-core 或启动自动 sync；详见哈希漂移对账明细）',
   }));
 
   return { ok: items.length === 0, scanned: inScope.length, drifted, items };

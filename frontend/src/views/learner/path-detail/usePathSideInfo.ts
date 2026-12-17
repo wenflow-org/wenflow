@@ -180,6 +180,11 @@ export function usePathSideInfo(deps: SideInfoDeps) {
     return typeof s === 'string' ? s : (s.title || s.summary || s.intent || '');
   });
 
+  /** 时间文案排版：生成值常见「每次25分钟」「每天1小时」，上屏补成「每次 25 分钟」。 */
+  function formatTimeCopy(raw: string): string {
+    return raw.replace(/(\d+)\s*(分钟|小时|天|周|个月)/g, ' $1 $2 ').replace(/\s+/g, ' ').trim();
+  }
+
   const sceneRows = computed(() => {
     const s = sceneSummary.value;
     if (!s || typeof s === 'string') return [];
@@ -187,15 +192,12 @@ export function usePathSideInfo(deps: SideInfoDeps) {
     // 2026-11-25 走查：删掉「预计产出」（与 hero「完成本路径后」同源）和「目标状态」
     // （同一件事的第三种说法）——首屏不再复读三遍；设计意图只保留原始问题与背景约束。
     // 规划焦点（confirmedProposal.keyStages）与阶段列表重复，也不再展示。
-    if (s.timeBudget) rows.push({ label: '时间预算', value: String(s.timeBudget) });
-    if (s.timeHorizon) rows.push({ label: '时间跨度', value: String(s.timeHorizon) });
+    // 2026-12-17 文案优化：说人话的「学习节奏 / 时间投入 / 学习周期」，不再用预算、跨度等词。
+    if (s.timeBudget) rows.push({ label: '时间投入', value: formatTimeCopy(String(s.timeBudget)) });
+    if (s.timeHorizon) rows.push({ label: '学习周期', value: formatTimeCopy(String(s.timeHorizon)) });
     return rows;
   });
 
-  /** 问题背景（问题原文 realProblem）：默认折叠；标题已是同一段时不再重复展示 */
-  const bgExpanded = ref(false);
-  /** 设计意图卡：默认仍收起（列表页预览态可读）；打开「路径说明」弹层时自动展开。 */
-  const intentOpen = ref(false);
   /** 「路径说明」弹层（2026-11-25 单栏化）：默认关闭，主列不再常驻右栏。 */
   const sideOpen = ref(false);
   /** 记录打开弹层前的焦点元素：关闭时归还，键盘用户不会落回 body。 */
@@ -229,23 +231,6 @@ export function usePathSideInfo(deps: SideInfoDeps) {
     return bg && bg !== sceneSummaryTitle.value ? bg : '';
   });
 
-  watch(sceneProblemBackground, () => { bgExpanded.value = false; });
-  /** 弹层是「路径说明」的次级入口：打开时直接展示设计意图正文，不让用户再点一次。 */
-  watch(sideOpen, (open) => {
-    if (open) {
-      intentOpen.value = true;
-      bgExpanded.value = false;
-    }
-  });
-
-  /* 收起态摘要（2026-11-11 走查）：只复述已有内容，不写「点击展开」这类操作说明。
-     有结构化字段时报字段名；只有标题/背景时退回标题本身。 */
-  const intentPreview = computed(() => {
-    const labels = sceneRows.value.map((row) => row.label);
-    if (labels.length) return `设计依据：${labels.join('、')}`;
-    return sceneSummaryTitle.value || '';
-  });
-
   return {
     pathMaterials,
     materialChapters,
@@ -266,8 +251,6 @@ export function usePathSideInfo(deps: SideInfoDeps) {
     sceneSummary,
     sceneSummaryTitle,
     sceneRows,
-    bgExpanded,
-    intentOpen,
     sideOpen,
     sideZoom,
     syncSideZoom,
@@ -275,7 +258,6 @@ export function usePathSideInfo(deps: SideInfoDeps) {
     openSideModal,
     closeSideModal,
     sceneProblemBackground,
-    intentPreview,
   };
 }
 

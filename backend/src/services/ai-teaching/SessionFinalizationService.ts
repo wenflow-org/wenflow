@@ -21,7 +21,6 @@ import { applyWarmupExtractionForSession, enqueueReviewCompletedEvent } from './
 import { isAbnormalSessionClosure } from './teaching-session-lifecycle';
 import { recordDistressAbandonEvidence } from '../learner/distress-signal';
 import { evaluateSessionClosable } from './teaching-closure';
-import { evaluateLessonContractGate } from './lesson-contract';
 import { computeEffectiveDurationMinutes, hasLearnerTurn } from './teaching-session-views';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
@@ -195,33 +194,27 @@ export type { WarmupReviewItem } from './warmup-writeback';
 export class SessionFinalizationService {
   async finalize(input: FinalizeSessionInput) {
     const session = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
-    // 课堂契约门（2026-11-19）：完成结算不能绕过契约——模型/前端/手动点击都必须等
-    // 「核心 KC 有证据 + 独立证据达标 + 回合数够」。退出（end_only）与复习课不走此门。
-    // 2026-12-16：与 VL / learning.helpers 等结算入口共用 evaluateLessonContractGate 同一口径，
-    // 不再各读一份 report.met。enforced 仍只认建课时冻结契约 + LESSON_CONTRACT_ENFORCE≠0；
-    // 过载降级（lessonPhase.overloadDowngraded=true）是系统主动放宽负荷的合法信号，门内按
-    // 契约放宽认账（含修复前已落库的旧报告）；复习课仍不走此门，错误码/文案保持原样。
-    const contractGate = evaluateLessonContractGate(session.teachingState);
-    if (input.action === 'complete_task' && session.mode !== 'review' && contractGate.enforced && !contractGate.met) {
-      const error = new Error(
-        `本课还有目标没完成：${contractGate.reasons.join('；') || '还没有足够的课堂表现'}。可以继续作答或查看检查点，也可以提前结束（不计入完成）。`,
-      );
-      (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
-      (error as { status?: number }).status = 409;
-      throw error;
-    }
+    // 2026-12-18（用户口径，真实课堂走查）：契约 met 只做报告，不再作为完成结算的硬门。
+    // 证据是否“够”属于语义判断；用代码再判一次会让 close 后缺一个 KC 的课永远无法下课
+    // （dialogue 无题卡/终检，尤其没有补救路径）。complete_task 只由学员显式确认触发；
+    // lessonReport.met / reasons 仍原样保留在报告里。结构性的待答检查点仍由 evaluateSessionClosable 把守。
+    // 完成声明不能由客户端自己填 reason=learner-abandoned 绕过收束门：
+    // 只有非 complete_task 的结束通道才看客户端 endReason；任务完成走 task-completed 的既有结算语义。
+    // （第一性原理：结束方式由 action 表达，不由 request body 的字符串决定义务是否存在。）
+    const closureEndReason = input.action === 'complete_task' ? undefined : input.endReason;
     // #51 P-25：机械收束门禁——末问未答 / 检查点未闭合时先拒绝结算（放弃/异常终态豁免）
     const closable = evaluateSessionClosable({
       messages: session.messages,
       teachingState: session.teachingState,
-      endReason: input.endReason,
+      endReason: closureEndReason,
       // 复习课有界收束：截断的正是教师下一问，允许带着未答问题/未答检查点收课
       //（未答复习点按「本次无观测」跳过，不写假数据）。
       // end_only = 主动退出（结束学习，不计入完成）：退出通道不该被「先答题」挡住，
       // 否则真人只能关页走 abandoned 豁免（2026-10-21）。
       allowOpenQuestion: input.action === 'complete_review' || input.action === 'end_only',
-      // 学员明确确认（页内门禁卡上的第二颗按钮）→ 只放行末问，客观待答仍拦
-      waiveOpenQuestion: input.confirmOpenQuestion === true,
+      // 2026-12-18：显式 complete_task 本身就是学员的收课决定——未答末问只记入待验证，不再用
+      // awaitingLearnerResponse 语义旗标拦完成（仍保留 pendingCheckpoint 的结构门）。
+      waiveOpenQuestion: input.confirmOpenQuestion === true || input.action === 'complete_task',
       // 课堂已闭合（status='completed'）后再结算：待答/末答判据已不可满足（重进课堂是新建一节，
       // 不是恢复原会话），继续拦会把「完成任务」变成死路（2026-12-07 真人测试 P0）。
       // 契约门在下方 complete_task 分支独立把守。

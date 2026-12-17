@@ -3,30 +3,9 @@
        知识点入口保留在页头右侧「知识点 N/M」浮窗里，首屏只留开场白。 -->
   <!-- 课堂阶段条（课堂阶段协议，2026-11-26）：课走到哪一步 + 板书入口。
        板书只随版本变化重发（同一版不重复下发），往下聊几轮就滚出视野——这里给一个常驻入口。 -->
-  <div v-if="lessonPhase || currentBoard || sessionMistakes.length || knowledgePoints.length" class="lessonbar">
-    <ol v-if="lessonPhase" class="lessonbar__steps" aria-label="课堂进度">
-      <li
-        v-for="step in phaseSteps"
-        :key="step.phase"
-        class="lessonbar__step"
-        :class="{ 'is-done': step.done, 'is-current': step.current, 'is-skipped': step.skipped, 'is-clickable': step.done || step.current }"
-        :aria-current="step.current ? 'step' : undefined"
-        :aria-label="step.skipped ? `${step.label}：未进行` : undefined"
-        @click="(step.done || step.current) && emit('scroll-to-phase', step.phase)"
-      >
-        <span class="lessonbar__dot" aria-hidden="true"></span>
-        <span class="lessonbar__name">{{ step.label }}</span>
-        <!-- 当前段标题挂成「学习 2/2」的悬停说明（2026-12-05 课堂走查）：
-             同一句「当前段：说出情绪信号是从哪个词看出来的」原来在左栏标题、
-             阶段条、续课卡各写一遍。全屏只留这一处，且不再常驻占一行——
-             想知道现在在讲哪一段，鼠标停到进度数字上就有。 -->
-        <span
-          v-if="step.current && step.detail"
-          class="lessonbar__detail"
-          :title="currentSegmentTitle ? `当前段：${currentSegmentTitle}` : undefined"
-        >{{ step.detail }}</span>
-      </li>
-    </ol>
+  <div v-if="phaseModeBadge || currentBoard || sessionMistakes.length || knowledgePoints.length" class="lessonbar">
+    <!-- 2026-12-18 用户走查：课堂环节进度不再占顶部一行（≤520 时会被挤成整行「进入」，
+         带板宽屏又和「要点」抢同一行）——收进「本节要点」浮层，复用阶段步样式。 -->
     <span
       v-if="phaseModeBadge"
       class="lessonbar__badge"
@@ -63,12 +42,14 @@
       v-if="currentBoard"
       type="button"
       class="lessonbar__board"
+      :class="{ 'lessonbar__board--unread': boardUnread }"
       aria-haspopup="dialog"
-      aria-label="板书"
-      @click="emit('open-board')"
+      :aria-label="boardUnread ? '板书（有新内容）' : '板书'"
+      @click="openBoard"
     >
       <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 5.5h16v11H4zM8 20h8M12 16.5V20"/></svg>
       <span class="lessonbar__board-text">板书</span>
+      <i v-if="boardUnread" class="lessonbar__board-dot" aria-hidden="true"></i>
     </button>
     <!-- 知识点浮窗：2026-12-12 头部收口后，入口搬进阶段条，浮窗跟着搬进来——
          阶段条 position:sticky 本身就是定位框，浮窗吊在整条下方、右对齐；
@@ -91,6 +72,29 @@
         </span>
       </button>
       <div class="kp__body">
+        <!-- 课堂环节进度（原顶部一行）：放进要点浮层，复用阶段步的圆点/当前态/点击回看。 -->
+        <div v-if="phaseSteps.length" class="kp__phase" aria-label="课堂进度">
+          <span class="kp__phase-label">课堂进度</span>
+          <ol class="lessonbar__steps kp__phase-steps">
+            <li
+              v-for="step in phaseSteps"
+              :key="step.phase"
+              class="lessonbar__step kp__phase-step"
+              :class="{ 'is-done': step.done, 'is-current': step.current, 'is-skipped': step.skipped, 'is-clickable': step.done || step.current }"
+              :aria-current="step.current ? 'step' : undefined"
+              :aria-label="step.skipped ? `${step.label}：未进行` : undefined"
+              @click="jumpPhase(step)"
+            >
+              <span class="lessonbar__dot" aria-hidden="true"></span>
+              <span class="lessonbar__name">{{ step.label }}</span>
+              <span
+                v-if="step.current && step.detail"
+                class="lessonbar__detail"
+                :title="currentSegmentTitle ? `当前段：${currentSegmentTitle}` : undefined"
+              >{{ step.detail }}</span>
+            </li>
+          </ol>
+        </div>
         <div v-if="lessonAnchor" class="kp__anchor">
           <span class="kp__anchor-label">本节聚焦</span>
           <p class="kp__anchor-q">{{ lessonAnchor.mainQuestion }}</p>
@@ -182,7 +186,7 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { defineAsyncComponent, ref, watch } from 'vue';
 import MkLoading from '@/components/mk/MkLoading.vue';
 import type { MkGraphEdge, MkGraphNode } from '@/components/mk/MkGraph.vue';
 import type { LessonPhaseName, LessonPhaseSummary } from '@/api/aiTeaching';
@@ -211,7 +215,7 @@ type MistakeShape = {
 
 const MkGraph = defineAsyncComponent(() => import('@/components/mk/MkGraph.vue'));
 
-defineProps<{
+const props = defineProps<{
   lessonPhase: LessonPhaseSummary | null;
   currentBoard: TeachingFigurePayload | null;
   sessionMistakes: MistakeShape[];
@@ -263,4 +267,28 @@ const emit = defineEmits<{
   (e: 'open-board'): void;
   (e: 'gaps-send', text: string): void;
 }>();
+
+/* 移动端不再在对话里贴板书提醒：有新板书时给右上角「板书」入口点一个蓝点；
+   点开灯箱即消；宽屏左栏常显板书时不重复提醒。 */
+const boardUnread = ref(false);
+watch(
+  () => props.currentBoard,
+  (board) => {
+    if (!board) { boardUnread.value = false; return; }
+    const wide = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(min-width: 1200px)').matches;
+    boardUnread.value = !wide;
+  },
+  { immediate: true },
+);
+function openBoard() {
+  boardUnread.value = false;
+  emit('open-board');
+}
+function jumpPhase(step: { phase: LessonPhaseName; done: boolean; current: boolean }) {
+  if (!step.done && !step.current) return;
+  emit('scroll-to-phase', step.phase);
+  if (props.kpOpen) props.toggleKp();
+}
 </script>

@@ -1,8 +1,9 @@
 /**
- * V2LearningPathDetail 调整策略门控 + 调整历史（replanLineage）回归：
+ * V2LearningPathDetail 调整策略门控 + 调整记录（replanLineage）回归：
  * - 调整弹窗三场景按 path.adjustmentPolicy.allowedModes 门控：不在集合内的入口禁用并给原因；
  *   旧路径无策略（undefined/null）= 全放行；recommendedMode 默认选中并给「推荐」引导标记。
- * - 侧栏「调整历史」折叠卡只在 replanLineage 有内容时渲染（无 lineage 不出空态卡）。
+ * - 路径说明弹层里的「调整记录」只在确有调整（replanLineage 或重排快照）时渲染；
+ *   没有调整记录时整段不出现，也不写「还没有调整过 / 初始创建于」占位说明（2026-12-17）。
  * 口径：后端 learning.helpers.parsePathAdjustmentPolicy（无策略 null = 不限制；数组即允许集合）。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -164,39 +165,45 @@ describe('V2LearningPathDetail 调整策略门控', () => {
   });
 });
 
-describe('V2LearningPathDetail 调整历史（replanLineage）', () => {
+describe('V2LearningPathDetail 调整记录（replanLineage）', () => {
   beforeEach(() => {
     getPathDetail.mockReset();
     for (const key of Object.keys(routeQuery)) delete routeQuery[key];
   });
 
-  it('无 lineage 的存量路径：不渲染调整历史卡（不出空态卡）', async () => {
+  it('无 lineage 的存量路径：不渲染调整记录段（不出空态段）', async () => {
     const w = await mountDetail();
-    const lineageCard = w.findAll('.sidecard').find((c) => c.text().includes('调整历史'));
-    expect(lineageCard).toBeUndefined();
+    const lineageSection = w.findAll('.detail-note__section').find((c) => c.text().includes('调整记录'));
+    expect(lineageSection).toBeUndefined();
   });
 
-  it('从未调整过（后端 lineage 恒下发全 null 对象）：不出「调整历史」假壳卡', async () => {
+  it('从未调整过：不出「调整记录」段，也不写「还没有调整过 / 初始创建于」占位说明', async () => {
     /* 2026-12-05 走查：后端 replanLineage 恒下发对象，全 null 也是对象。此前只判
-       「有没有对象」，新建路径点开也是一张「调整历史」卡，展开只有一行「调整时间」。
-       这里给一条 sceneSummary 让「路径说明」入口出现（全无侧栏信息时该入口本就隐藏）。 */
+       「有没有对象」，新建路径点开也是一张「调整记录」卡，展开只有一行「调整时间」。
+       2026-12-17 走查：连「这条路径还没有调整过，初始创建于 …」这句说明也删掉——
+       没有调整记录就整段不出现；给一条 finalDeliverable + sceneSummary 让「路径说明」入口出现。 */
     const w = await mountDetail({
       createdAt: '2026-12-04T11:58:00.000Z',
+      firstDeliverable: '能把一整笔报销从提交跟到打款',
       sceneSummary: { title: '一次把报销流程走通' },
       replanLineage: { sourcePathId: null, replanMode: null, triggerSource: null, reason: null },
     });
-    const lineageCard = w.findAll('.sidecard').find((c) => c.text().includes('调整历史'));
-    expect(lineageCard, '没调整过却出了「调整历史」卡：初始创建被冒充成一次调整').toBeUndefined();
-    // 初始创建时间改由弹层里一句事实说明承担
-    await w.find('.hero__actions .btn-ghost[title^="查看设计依据"]').trigger('click');
+    const lineageSection = w.findAll('.detail-note__section').find((c) => c.text().includes('调整记录'));
+    expect(lineageSection, '没调整过却出了「调整记录」段：初始创建被冒充成一次调整').toBeUndefined();
+    await w.find('.hero__deliverable-more').trigger('click');
     await flushPromises();
-    expect(w.find('.sidecard__lineage-none').text()).toContain('还没有调整过');
-    expect(w.find('.sidecard__lineage-none').text()).toContain('12月4日');
+    const modal = w.find('.detail-note');
+    expect(modal.text()).not.toContain('调整记录');
+    expect(modal.text(), '「还没有调整过」占位说明又回来了').not.toContain('还没有调整过');
+    expect(modal.text(), '「初始创建于」占位说明又回来了').not.toContain('初始创建于');
+    expect(modal.find('.detail-note__section--outcome').text()).toContain('能把一整笔报销从提交跟到打款');
   });
 
-  it('有 lineage：折叠卡默认收起，展开后展示人话方式/时间/来源/原因，源路径不同才给链接', async () => {
+  it('有 lineage：调整记录直接展示人话方式/时间/来源/原因，源路径不同才给链接', async () => {
     const w = await mountDetail({
       createdAt: '2026-11-29T04:01:38.027Z',
+      firstDeliverable: '能把一整笔报销从提交跟到打款',
+      sceneSummary: { title: '一次把报销流程走通' },
       replanLineage: {
         sourcePathId: 'lp_prev',
         replanMode: 'overwrite',
@@ -204,28 +211,28 @@ describe('V2LearningPathDetail 调整历史（replanLineage）', () => {
         reason: '第二阶段太难，先补基础再推进',
       },
     });
-    const card = w.findAll('.sidecard').find((c) => c.text().includes('调整历史'));
-    expect(card).toBeDefined();
-    const body = card!.find('.sidecard__body');
-    // 默认折叠（v-show → 内联 display:none）
-    expect(body.attributes('style')).toContain('none');
-    await card!.find('.sidecard__head').trigger('click');
+    await w.find('.hero__deliverable-more').trigger('click');
     await flushPromises();
-    // Teleport stub 下卡片 wrapper 不会就地刷新，重新查询一次再断言展开态
-    const cardAfter = w.findAll('.sidecard').find((c) => c.text().includes('调整历史'))!;
-    expect(cardAfter.find('.sidecard__body').attributes('style') || '').not.toContain('none');
-    expect(card!.text()).toContain('整条路径重新生成');
-    expect(card!.text()).toContain('11月29日');
-    expect(card!.text()).toContain('根据课堂表现调整');
-    expect(card!.text()).toContain('第二阶段太难');
-    expect(card!.text(), '后台审计词「覆盖原路径」又回来了').not.toContain('覆盖原路径');
-    const link = card!.find('.lineage-link');
+    const modal = w.find('.detail-note');
+    const section = modal.findAll('.detail-note__section').find((c) => c.text().includes('调整记录'));
+    expect(section, '有调整记录却没渲染「调整记录」段').toBeDefined();
+    // 弹层里直接平铺，不再需要点开折叠头
+    expect(section!.find('.sidecard__head').exists()).toBe(false);
+    const text = section!.text();
+    expect(text).toContain('整条路径重新生成');
+    expect(text).toContain('11月29日');
+    expect(text).toContain('根据课堂表现调整');
+    expect(text).toContain('第二阶段太难');
+    expect(text, '后台审计词「覆盖原路径」又回来了').not.toContain('覆盖原路径');
+    const link = section!.find('.lineage-link');
     expect(link.exists()).toBe(true);
     expect(link.attributes('to')).toBe('/learning-path/lp_prev');
   });
 
   it('overwrite 自指（sourcePathId=当前路径）：不给「查看来源」链接，通用重建原因不再复读', async () => {
     const w = await mountDetail({
+      firstDeliverable: '能把一整笔报销从提交跟到打款',
+      sceneSummary: { title: '一次把报销流程走通' },
       replanLineage: {
         sourcePathId: 'lp_test',
         replanMode: 'overwrite',
@@ -233,12 +240,13 @@ describe('V2LearningPathDetail 调整历史（replanLineage）', () => {
         reason: '用户选择整条重建',
       },
     });
-    const card = w.findAll('.sidecard').find((c) => c.text().includes('调整历史'));
-    expect(card).toBeDefined();
-    await card!.find('.sidecard__head').trigger('click');
-    expect(card!.find('.lineage-link').exists()).toBe(false);
-    expect(card!.text()).toContain('你在页面上调整');
-    expect(card!.text(), '通用重建原因与调整方式重复').not.toContain('调整原因');
-    expect(card!.text()).not.toContain('页面操作');
+    await w.find('.hero__deliverable-more').trigger('click');
+    await flushPromises();
+    const section = w.find('.detail-note').findAll('.detail-note__section').find((c) => c.text().includes('调整记录'));
+    expect(section).toBeDefined();
+    expect(section!.find('.lineage-link').exists()).toBe(false);
+    expect(section!.text()).toContain('你在页面上调整');
+    expect(section!.text(), '通用重建原因与调整方式重复').not.toContain('调整原因');
+    expect(section!.text()).not.toContain('页面操作');
   });
 });

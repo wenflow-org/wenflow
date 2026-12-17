@@ -239,7 +239,6 @@
             </div>
             <div class="action__footer">
               <router-link to="/goal-conversation" class="btn-primary">开始规划目标</router-link>
-              <router-link to="/learning-paths" class="link-muted">先看看路径长什么样</router-link>
             </div>
           </section>
 
@@ -394,6 +393,7 @@ import { pickCurrentTask, useCurrentTask } from '@/composables/useCurrentTask';
 import { useSafePolling } from '@/composables/useSafePolling';
 import { unwrapArray } from './unwrap';
 import { aiTeachingAPI, type RetentionProbeDueItem } from '@/api/aiTeaching';
+import { GOAL_STARTERS } from './goal-conversation/useGoalScenes';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -414,12 +414,8 @@ const dateText = computed(() => {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]}`;
 });
 
-/* 起步示例（长学习、提升认知、纯文本模型可完整闭环，无物理交互） */
-const examples = [
-  { text: '读懂公司财报与基本面', seed: '我想系统学会看懂上市公司财报，不只是背几个财务指标，而是能从利润表、资产负债表和现金流量表的勾稽关系里，判断一家公司的商业模式和真实盈利质量' },
-  { text: '用博弈论看清策略与激励', seed: '我平时看商业竞争和制度设计总停留在表面现象，想系统学习博弈论和机制设计的核心框架，学会从参与方激励、信息结构和均衡演化的角度分析复杂决策问题' },
-  { text: '建立概率与贝叶斯思维', seed: '我发现自己看数据报告和新闻结论时很容易被幸存者偏差和相关性误导，想系统学习概率思维、贝叶斯更新和因果推断的基础框架，训练自己在不确定性下做严谨判断' },
-];
+/* 起步示例：与目标规划入口共用同一份精选 starter（持续学习 / 认知升级口径同源） */
+const examples = GOAL_STARTERS;;
 
 /* ================= 数据加载 ================= */
 const reviewDue = ref<Array<{ conceptKey: string; label: string; retention: number; reason: string; estimatedMinutes: number }>>([]);
@@ -1057,10 +1053,10 @@ function sessionLocalDate(s: { startTime?: string | null }): string {
 }
 const todayStr = localDateKey(new Date());
 
-/** 激励行（原 side-stack mini 卡内容压平）：天数已在问候栏 pill，这里只给行动建议 */
+/** 激励行：空态不写占位说明（2026-12-17 用户走查）；有学习记录时才给行动建议 */
 const streakNote = computed(() => {
   if (streakDays.value > 0) return todayMinutes.value > 0 ? '连续学习已保持' : '今日尚未记录 · 学习后即可延续连续学习';
-  if (pageState.value === 'empty') return '规划好第一个目标并开始学习后，这里会记录你的学习节奏';
+  if (pageState.value === 'empty') return '';
   /* 2026-12-05 走查：原句把没学过的人当成欠了一笔「记录」，火焰图标又加一层催办感；
      2026-12-16 去游戏化把该处旧措辞统一改为「连续学习」。连续天数只是读数的副产品，
      不是任务；这里只说「什么时候都可以开始」，也不断言近 7 天一条记录都没有
@@ -1496,23 +1492,18 @@ onMounted(() => {
 .action__control b { color: var(--blue-deep); font-weight: 800; white-space: nowrap; }
 .action__today-bar { flex: 1; min-width: 0; height: 6px; border-radius: var(--wf-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
 .action__today-bar i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--wf-ease-out); }
-.action__examples { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
-/* 快捷示例（空态卡的点击建议）：2026-11-07 用户走查两处——
-   ① 虚线边框（dashed）在 UI 语言里是「未添加 / 拖拽上传占位」，不是「可点的快捷入口」，
-      改实线细边 + 淡蓝底；
-   ② 高度 32 → 36：check-mobile-spec 的 lt36 预算恒为 0，芯片类走本文件登记的
-      「紧凑芯片 36-40」档（v2.css 的移动端 44px 兜底只覆盖 .btn-primary/.btn-ghost，
-      明确不含芯片），32px 在新手态手机上会当场越阈。
-   2026-12-09：行尾那颗 ↗ 撤了——芯片是站内跳转，不是外链。 */
+.action__examples { display: flex; gap: 4px 18px; flex-wrap: wrap; }
+/* 快捷示例（空态卡的点击建议）：2026-12-17 用户走查——蓝描边芯片与主 CTA 抢视觉，
+   改为无框文字入口（36px 热区不变）；点击仍带 seed 直达目标规划。 */
 .example {
   display: inline-flex; align-items: center; gap: 6px;
-  height: 36px; padding: 0 12px; border-radius: var(--wf-radius-md);
-  border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line));
-  background: color-mix(in srgb, var(--blue) 6%, transparent);
-  color: var(--blue-deep); font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  height: 36px; padding: 0 2px; border-radius: var(--wf-radius-md);
+  border: 0;
+  background: transparent;
+  color: var(--muted); font-size: calc(13px * var(--mk-fs-scale)); font-weight: 500; cursor: pointer;
+  transition: color 0.15s ease;
 }
-.example:hover { border-color: color-mix(in srgb, var(--blue) 45%, transparent); background: color-mix(in srgb, var(--blue) 10%, transparent); }
+.example:hover { color: var(--blue-deep); }
 .example svg { flex: none; opacity: .7; }
 
 /* ---------- 路径进度卡 ---------- */

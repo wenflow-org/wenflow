@@ -26,7 +26,12 @@ import {
 // 气泡时间标签单一实现（nowTime / formatMsgTime 同源），见 learningChat.ts 注释
 import { nowTime, formatMsgTime } from './learningChat';
 import { createStreamingDeltaBatcher } from '@/utils/streamingDeltaBatcher';
-import { pickText, classifyFailure, isFailedEnvelope } from './goalLiveHelpers';
+import { classifyFailure, isFailedEnvelope } from './goalLiveHelpers';
+import { GOAL_FIELD_DEFS, buildGoalUnderstandingFields } from '@/components/goal/goalUnderstanding';
+
+// 2026-12-17：字段读取与三态判定抽到 components/goal/goalUnderstanding，C 端与管理台共用。
+// 旧测试仍从本模块导入这两个纯函数，保留同名再导出。
+export { normalizeFieldValue, resolveFieldStatus } from '@/components/goal/goalUnderstanding';
 
 export interface LiveMessage {
   role: 'user' | 'ai';
@@ -137,74 +142,13 @@ const attachedMaterialIds = ref<string[] | undefined>([]);
  */
 const topicEntryRef = ref<{ slug: string; code?: string } | null>(null);
 
-const FIELD_DEFS: Array<{ key: string; label: string; read: (u: GoalUnderstanding, c: Record<string, unknown>) => string }> = [
-  // 「想解决的问题」给用户看的必须是用户自己的诉求，不是内部 real_problem 诊断：
-  // 2026-11-18 用户走查——弹窗与左栏都不该出现「未预设用途与深度」这类病历式第三人称。
-  { key: 'real_problem', label: '想解决的问题', read: (u, c) => pickText(u.surface_goal, c.surface_goal, u.real_problem, u.pain_points, c.real_problem, c.problem) },
-  { key: 'motivation', label: '学习动机', read: (u, c) => pickText(u.motivation, c.motivation) },
-  // 背景经验优先展示具体做过什么/证据；水平自评信息量低，仅在无证据时作为兜底
-  { key: 'background_experience', label: '背景经验', read: (u, c) => pickText(u.background_experience, u.current_baseline?.evidence, u.background?.current_level, u.current_baseline?.level, c.level) },
-  { key: 'pain_points', label: '过往卡点', read: (u, c) => pickText(Array.isArray(u.pain_points) ? u.pain_points.join('、') : u.pain_points, c.obstacle) },
-  { key: 'time_horizon', label: '期望周期', read: (u, c) => pickText(u.success_criteria?.time_window, u.background?.expected_time, u.available_resources?.time_horizon, c.expected_time) },
-  { key: 'time_per_session', label: '可用时间', read: (u, c) => pickText(u.background?.available_time, u.available_resources?.time_per_session, u.available_resources?.time_budget, c.timePerDay) },
-  { key: 'success_criteria', label: '成功标准', read: (u) => pickText(u.success_criteria?.observable_result, u.success_criteria?.acceptance_check) }
-];
-
-/** 模型偶发把未知字段原样写成 "unknown"（boundary-test-2026-09-26 A4）——展示层归一为空，回退「待补充」。 */
-export function normalizeFieldValue(raw: unknown): string {
-  const s = String(raw ?? '').trim();
-  return s.toLowerCase() === 'unknown' ? '' : s;
-}
-
 /* 打字确认的前端白名单与后端语义裁决均已退役（2026-11-08 确认动作减重，2026-12-07 收口）：
    键入文本一律走普通 reply，由模型正常接住；确认只认界面「查看并确认」按钮。
    前端不再维护确认词表，也不再有第二确认通道。 */
 
-/**
- * 学情画像三态（2026-11-17 真机 gc_1794926822072_rpp3pu7）：
- * 旧逻辑「有值=已收集」把系统默认/脑补也打绿勾，首轮就能显示 5/7。
- * 现在只有用户明确给出（或从用户回答可靠推出）的才是 done；系统默认/推断标 default，
- * 既不算进「已确认」进度，也不隐藏——用户能看到「当前按什么默认在规划」。
- */
-export function resolveFieldStatus(
-  key: string,
-  value: string,
-  u: GoalUnderstanding,
-  currentStage: string
-): LiveField['status'] {
-  if (!value) return 'todo';
-  switch (key) {
-    case 'real_problem':
-      // 面板优先展示 surface_goal（用户原话）；有原话就是用户已给出的问题，标 done。
-      // 只有缺少原话、退回系统诊断时，才按 focused/场景证据判断；仍无证据则标 default。
-      if (String(u.surface_goal || '').trim()) return 'done';
-      return u.entry_state === 'focused' || String(u.scenario || '').trim() ? 'done' : 'default';
-    case 'background_experience': {
-      const level = String(u.current_baseline?.level || '').trim();
-      return level && level !== 'unknown' ? 'done' : 'default';
-    }
-    case 'time_per_session':
-      // sessionsLengthSource=default 是平台静默落档的 25 分钟，不是用户给的时间
-      return u.time_dimensions?.sessionsLengthSource === 'default' ? 'default' : 'done';
-    case 'success_criteria':
-      // 成功标准由系统提案，用户确认方案（ready/completed）后才算确认
-      return currentStage === 'ready' || currentStage === 'completed' ? 'done' : 'default';
-    default:
-      return 'done';
-  }
-}
-
 const fields = computed<LiveField[]>(() =>
-  FIELD_DEFS.map((def) => {
-    const value = normalizeFieldValue(def.read(understanding.value, collected.value));
-    return {
-      key: def.key,
-      label: def.label,
-      value,
-      status: resolveFieldStatus(def.key, value, understanding.value, stage.value),
-      fresh: freshKeys.value.includes(def.key)
-    };
-  })
+  buildGoalUnderstandingFields(understanding.value, collected.value, stage.value)
+    .map((f) => ({ ...f, fresh: freshKeys.value.includes(f.key) }))
 );
 
 const filledCount = computed(() => fields.value.filter((f) => f.status === 'done').length);
@@ -708,7 +652,7 @@ export function useGoalLive() {
     filledCount,
     defaultCount,
     missingCount,
-    totalFields: FIELD_DEFS.length,
+    totalFields: GOAL_FIELD_DEFS.length,
     quickReplies,
     proposal,
     learningPath,

@@ -1,11 +1,12 @@
 <template>
-  <!-- 运维工具（2026-12-16，D-02 / B-07+B-08）：后端已有运维 API 但管理台无消费面。
-       两个人工处置面板同页：
+  <!-- 运维工具（2026-12-16，D-02 / B-07+B-08）：两个人工处置面板同页：
        ① 后台任务队列：看状态计数/最近错误，重排 failed/cancelled、取消 pending；
        ② 结算失败重试：按会话 ID 重驱同一 finalize，409/404 业务门禁原样展示。
-       入口挂「观测排查」组（manifest 单源），会话座舱 finalization_failed 可直接带 ?sessionId= 进来。 -->
-  <div class="ot mk-page">
-    <MkPageHead title="运维工具" />
+       2026-12-17：从「观测排查」侧栏收起，暂放「系统设置」的 tools 页签（embedded）；
+       旧 /admin/ops-tools 路由改投 /admin/system-settings?tab=tools，会话座舱带 ?sessionId= 进来。
+       解释说明占位段已去掉：操作边界由按钮 title / 确认弹窗 / 错误原文就地说明。 -->
+  <div :class="embedded ? 'ot ot-body' : 'ot mk-page'">
+    <MkPageHead v-if="!embedded" title="运维工具" />
 
     <!-- ===== ① 后台任务队列（B-07） ===== -->
     <section id="ot-jobs" class="mk-card ot-card" aria-labelledby="ot-jobs-title">
@@ -24,10 +25,6 @@
           >待执行 {{ counts.pending }}</span>
         </div>
       </div>
-      <p class="ot-note">
-        失败与已取消的任务可重新排队（重试次数归零、清空最近错误）；待执行任务可取消；执行中的任务不在此处打断，等租约过期后由系统回收。读取与操作均走管理端权限。
-      </p>
-
       <div class="ot-filters">
         <div class="ot-counts" role="group" aria-label="按状态筛选后台任务">
           <button
@@ -93,9 +90,12 @@
       </div>
       <MkEmptyState
         v-else-if="!jobsError && jobsLoaded && jobs.length === 0"
-        title="当前筛选没有后台任务"
+        :title="hasJobFilters ? '当前筛选没有后台任务' : '暂无后台任务'"
         :description="emptyDescription"
-        compact
+        :action-text="hasJobFilters ? '清除筛选' : '刷新队列'"
+        :action-busy="jobsLoading"
+        action-busy-text="刷新中…"
+        @action="hasJobFilters ? clearFilters() : loadJobs(true)"
       />
       <template v-else-if="jobs.length">
         <div class="mk-table-scroll" :aria-busy="jobsLoading">
@@ -166,9 +166,6 @@
           <h3 id="ot-settlement-title" class="mk-card__title">结算失败重试</h3>
         </div>
       </div>
-      <p class="ot-note">
-        仅支持存在失败结算步骤的课堂会话：按持久化的失败步骤重驱同一 finalize（收束课堂 / 完成任务结算 / 评审结算），沿用原有弃课等结束语义，不绕过契约门。没有可恢复失败或契约未达标时会原样返回 409 及原因，会话不存在返回 404。
-      </p>
       <form class="ot-retryform" @submit.prevent="retryFinalization">
         <label class="mk-field__label ot-retryform__label" for="ot-session-id">会话 ID</label>
         <input
@@ -230,6 +227,9 @@ import type {
 } from '@/api/adminApi'
 import { askConfirm } from './useConfirm'
 import { liveRefreshSeq, shortId, timeAgo } from './live'
+
+/** 2026-12-17：系统设置宿主内嵌时不再渲染自己的 MkPageHead / 页面内衬；独立旧入口仍可整页渲染。 */
+withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 /* ===== 后端契约（见 backend/src/routes/admin/background-jobs.ts 与 session-finalization-recovery.ts） =====
    列表只回排障列（不含 payloadJson）；重排仅 failed/cancelled，取消仅 pending；
@@ -355,8 +355,9 @@ function normalizeCounts(raw: unknown): AdminBackgroundJobCounts {
   }
 }
 
+const hasJobFilters = computed(() => !!(statusFilter.value || jobTypeFilter.value))
 const emptyDescription = computed(() =>
-  statusFilter.value || jobTypeFilter.value
+  hasJobFilters.value
     ? '当前状态或任务类型筛选下没有记录；可切换状态或清除筛选后再看。'
     : '队列里目前没有后台任务记录。')
 
@@ -568,15 +569,6 @@ watch(liveRefreshSeq, () => { void loadJobs() })
 .ot-card { min-width: 0; }
 .ot-card__head { align-items: center; }
 .ot-card__titlewrap { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
-
-/* 用途/边界说明：紧跟卡头，读屏与视觉同源 */
-.ot-note {
-  margin: 0 16px 12px;
-  color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
-  line-height: 1.65;
-}
-
 /* ----- 状态计数筛选（按 status 即时重查） ----- */
 .ot-filters {
   display: flex;
@@ -612,13 +604,11 @@ watch(liveRefreshSeq, () => { void loadJobs() })
 .ot-count__num { font-variant-numeric: tabular-nums; }
 .ot-count--alert .ot-count__num { color: var(--mk-red); }
 .ot-count--alert.ot-count--on { border-color: color-mix(in srgb, var(--mk-red) 45%, var(--mk-line)); }
-
 /* ----- 任务类型筛选 ----- */
 .ot-typeform { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; margin-left: auto; }
 .ot-typeform__label { white-space: nowrap; }
 .ot-typeform__input { width: 240px; max-width: 100%; }
 .ot-typeform .mk-link:disabled { opacity: 0.55; cursor: not-allowed; }
-
 /* ----- 卡内提示条 ----- */
 .ot-card .mk-alert { margin: 0 16px 12px; }
 .ot-err-meta {
@@ -629,7 +619,6 @@ watch(liveRefreshSeq, () => { void loadJobs() })
   white-space: nowrap;
 }
 .ot-loading { padding: 8px 16px 18px; }
-
 /* ----- 队列表 ----- */
 .ot-table { width: 100%; }
 .ot-job { display: grid; gap: 2px; /* token-literal-ok */ min-width: 0; }

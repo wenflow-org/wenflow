@@ -29,11 +29,10 @@
         <button type="button" class="mk-alert__btn" @click="retryAll">重试</button>
       </div>
 
-      <!-- 01 AI 服务接口：单行紧凑卡，一步打通默认 API 地址与密钥 -->
-      <section class="mk-card ac-topbar" aria-label="第一步：接入 AI 服务接口">
+      <!-- AI 服务接口：单行紧凑卡；与下面三张卡同用一张 mk-card + 标准卡头，不再另起步骤号 -->
+      <section class="mk-card mk-card__head ac-topbar" aria-label="AI 服务接口">
         <div class="ac-topbar__main">
           <div class="ac-topbar__title-group">
-            <span class="ac-step-num mono">01</span>
             <h3 class="mk-card__title" title="模型服务商的默认 API 地址与密钥">AI 服务接口</h3>
           </div>
           <span class="ac-topbar__sep" aria-hidden="true"></span>
@@ -52,7 +51,7 @@
             :title="connectionState === 'missing' ? '请先配置接口地址与密钥' : '检测接口地址与密钥能否连通，不消耗模型额度'"
             @click="testConn"
           >{{ testing ? '检测中…' : '测试连接' }}</button>
-          <button type="button" class="mk-btn mk-btn--sm" @click="openConnDialog">配置接口</button>
+          <button type="button" class="mk-btn mk-btn--sm" title="配置接口地址、密钥与调用策略" @click="openConnDialog">配置</button>
           <button
             v-if="!embedded"
             type="button"
@@ -246,7 +245,7 @@
         </template>
       </AdminDetailDrawer>
 
-      <!-- 02 教学对话模型：单卡一体，步骤号直接融入卡头，零双层标题 -->
+      <!-- 教学对话模型：单卡一体，标准卡头，不再编步骤号 -->
       <ModelProvidersPanel
         id="ac-llm-library"
         ref="providersRef"
@@ -268,9 +267,6 @@
         @remove-model="onModelRemoved"
         @changed="persistCatalogSilently"
       >
-        <template #head-prefix>
-          <span class="ac-step-num mono">02</span>
-        </template>
         <template #head-status>
           <span
             v-if="configUnknown || !connReady"
@@ -304,14 +300,15 @@
         </template>
       </ModelProvidersPanel>
 
-      <!-- 03 知识检索与辅助模型：轻节头 + 三列极简槽位卡 -->
-      <section class="ac-stage" aria-label="第三步：知识检索与辅助模型">
-        <div class="ac-stage__head">
-          <span class="ac-step-num mono">03</span>
-          <h3 class="ac-stage__title">知识检索与辅助模型</h3>
-          <span class="ac-stage__desc">默认复用第 1 步接口</span>
+      <!-- 知识检索与辅助模型：与接口 / 教学对话模型 / 联网查资料同一张卡语言——标准卡头在外层卡内，
+           三个专项槽位是这张卡里的分区（不再外层裸节头、里面再套三张 mk-card）。 -->
+      <section class="mk-card ac-infra" aria-label="知识检索与辅助模型">
+        <div class="mk-card__head">
+          <div class="ac-infra__id">
+            <h3 class="mk-card__title">知识检索与辅助模型</h3>
+            <span class="ac-infra__desc">默认复用 AI 服务接口</span>
+          </div>
         </div>
-
         <InfraModelsPanel
           ref="infraRef"
           :suppress-error="panelFailure"
@@ -320,8 +317,8 @@
         />
       </section>
 
-      <!-- 04 联网查资料：单行紧凑卡，步骤号直接融入卡内 -->
-      <ExternalSearchPanel ref="searchRef" step-num="04" />
+      <!-- 联网查资料：单行紧凑卡，标准卡头 -->
+      <ExternalSearchPanel ref="searchRef" />
 
     </div>
   </div>
@@ -1642,42 +1639,15 @@ async function resetConfig() {
 /* 置顶告警（接入域读取失败）横跨全部列，不占卡位把卡片挤换行 */
 .ac-conn-body > .mk-alert { grid-column: 1 / -1; }
 
-/* 极简步骤号：融入卡片头或轻节头，视觉低调但流程 01 → 04 一目了然 */
-.ac-step-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: var(--wf-radius-xs);
-  background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
-  color: var(--mk-blue-text);
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  flex: none;
-}
-
-.ac-stage {
-  display: grid;
-  gap: 10px;
-  align-content: start;
-  min-width: 0;
-}
-.ac-stage__head {
+/* 知识检索与辅助模型：一张 mk-card，三列槽位在卡内由 InfraModelsPanel 用竖线分区 */
+.ac-infra__id {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 2px 2px 0;
+  min-width: 0;
 }
-.ac-stage__title {
-  margin: 0;
-  font-size: var(--mk-fs-body);
-  font-weight: 700;
-  color: var(--mk-ink);
-}
-.ac-stage__desc {
+.ac-infra__desc {
   font-size: var(--mk-fs-micro);
   color: var(--mk-faint);
 }
@@ -1690,14 +1660,12 @@ async function resetConfig() {
 .ac-llm-default__v { color: var(--mk-ink); font-weight: 600; margin-left: 4px; }
 .ac-llm-probe { margin-left: 2px; }
 
-/* 01 顶部单行接口栏 */
+/* 顶部单行接口栏：挂在标准 mk-card__head 上，只补换行与无正文时的无边线 */
 .ac-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--wf-space-4);
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
-  padding: 13px 18px;
+  padding: 12px 16px;
+  border-bottom: 0;
 }
 .ac-topbar__main {
   display: flex;

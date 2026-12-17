@@ -39,8 +39,10 @@
         <pre class="boardrail__material-body">{{ openingMaterial.text }}</pre>
       </div>
     </div>
-    <!-- 下方：常驻白板 -->
-    <template v-if="currentBoard">
+    <!-- 下方：常驻白板（仅宽屏 ≥1200 挂载：窄屏下 .boardrail 是 display:none，
+         仍挂载会白跑 VisualCanvasSandbox iframe，零宽 watchdog 反复重挂，手机板书加载被拖慢；
+         窄屏统一走右上角「板书」灯箱，只渲染一份 iframe） -->
+    <template v-if="currentBoard && boardWide">
       <p v-if="boardPhaseHint" class="boardrail__hint">{{ boardPhaseHint }}</p>
       <div class="boardrail__body">
         <div v-if="!!checkpoint && !boardQuizExpanded" class="boardrail__quiz-pause">
@@ -68,6 +70,7 @@ import type { TeachingFigure as TeachingFigurePayload } from '@/views/learner/le
 
 defineProps<{
   hasSideRail: boolean;
+  boardWide: boolean;
   currentBoard: TeachingFigurePayload | null;
   openingMaterial: { title?: string; text: string } | null;
   materialRailExpanded: boolean;

@@ -271,7 +271,7 @@ function buildItem(
 }
 
 /**
- * 单次扫描的中间产物：健康中心 13 项报告与巡检聚合报告共用的数据底座。
+ * 单次扫描的中间产物：健康中心 14 项报告与巡检聚合报告共用的数据底座。
  * 一次请求只做一次 fs 扫描 + 一次 DB 查询 + 一轮纯函数分析（YAML 解析走 yaml-file-cache）。
  */
 export interface HealthCenterScanData {
@@ -314,12 +314,14 @@ export async function collectHealthCenterScan(
   const orchestrationStages = loadOrchestrationFiles();
 
   const [activeRows, registrations, driftReport, parityActiveRows, overrideRows, runtimeDriftRows] = await Promise.all([
+    // 只取基线行（variant: null），与 W4/core-hash-parity、skills-readiness 同一口径；
+    // A/B 实验臂行不参与基线对账，漏过滤会被当成基线误报 db-mismatch。
     db.agent_prompts.findMany({
-      where: { status: 'ACTIVE' },
+      where: { status: 'ACTIVE', variant: null },
       select: { agentId: true, metadata: true, coreHash: true, coreVersion: true },
     }),
     db.skill_registrations.findMany({ select: { name: true, updatedAt: true } }),
-    detectFieldRoutingDrift(db),
+    detectFieldRoutingDrift(db, { stages: orchestrationStages }),
     queryActivePromptRuntimeContractMetadataRows(
       db,
       collectDeclaredPromptRuntimeContractAgentIdCandidates(scan.files),
@@ -423,7 +425,7 @@ function groupRuntimeDriftRows(rows: { agentId: string; createdAt?: string | Dat
     .map(([agent, g]) => `${agent} ×${g.count}${g.latestIso ? ` @ ${g.latestIso}` : ''}`)
 }
 
-/** 纯组装：由单次扫描中间产物装配 13 项健康清单（健康中心与巡检聚合共用同一实现） */
+/** 纯组装：由单次扫描中间产物装配 14 项健康清单（健康中心与巡检聚合共用同一实现） */
 export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCenterItem[] {
   const {
     driftReport,
@@ -586,17 +588,17 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       source: 'generate-agent-snapshots.ts',
     }),
     buildItem('yaml-crosscheck', {
-      label: 'YAML 交叉校验（参数双写检查）',
+      label: 'YAML 交叉校验（词表 / 参数 / 失败策略）',
       base: 'file:core.yaml',
       semantics: 'baseline-drift',
       severity: yamlCheck.ok ? 'ok' : 'error',
       status: yamlCheck.ok ? 'clean' : 'drifted',
       count: yamlCheck.errors.length,
       detail: truncateDetailWithNote(yamlCheck.errors, 20),
-      cause: '核心文件的运行参数（温度/token/失败策略）与契约文件的镜像声明不一致：同一参数写了两份',
-      okNote: '核心文件与契约文件的运行参数镜像一致',
+      cause: 'core / manifest / 编排 YAML 的词表或参数自检不通过：失败策略映射、core 参数必填、valueType / visibilityPreset / acceptableAgentIds 等（C1–C5）',
+      okNote: 'core / manifest / 编排 YAML 词表与参数自检通过（C1–C5）',
       action: 'manual',
-      fixHint: '需开发处理：以核心文件为准对齐契约文件后重新生成；长期建议按 DRIFT_BASELINE_SURVEY §5.1 消除这份手写镜像',
+      fixHint: '需开发处理：按报错项修 core / manifest / 编排 YAML 中对应的词表或参数声明',
       source: 'check-yaml-vocabulary.ts',
     }),
     buildItem('params-consistency', {
@@ -629,7 +631,7 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       cause: '模型参数（temperature/maxTokens）在核心文件与代码声明（definition.ts）两处不一致：同一条参数有两个值',
       okNote: '模型参数在核心文件与代码声明两处逐条一致',
       action: 'manual',
-      fixHint: '需开发处理：统一两处声明后重新生成（definition.ts 是代码，不可一键修；长期建议按 DRIFT_BASELINE_SURVEY §5.1 改为从 core 派生）',
+      fixHint: '需开发处理：统一 core.yaml 与 definition.ts 两处声明后重启/同步生效（definition.ts 是代码，不可一键修；长期建议按 DRIFT_BASELINE_SURVEY §5.1 改为从 core 派生）',
       source: 'core-file-loader.ts + coordinators/definitions-registry.ts',
     }),
     // ============ consistency（一致性偏差，双向对等，人工决策） ============
@@ -672,7 +674,7 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       cause: '技能注册表里的活跃技能与数据库 ACTIVE 版本对不上：有技能缺"当前生效版"，或数据库残留已下架技能',
       okNote: '技能注册表里的每个活跃技能，在数据库里都有且只有一个生效版本',
       action: 'manual',
-      fixHint: '需开发处理：执行"编译+同步"补缺侧，或登记/清理残留侧',
+      fixHint: '需开发处理：执行同步（prompts:sync-core 或启动自动 sync）补缺侧，或登记/清理残留侧',
       source: 'skills-readiness.service.ts',
     }),
     buildItem('w2-registration', {
@@ -722,7 +724,7 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       cause: 'admin 在后台手工改过的配置行清单：覆盖权高于文件基准，对账时自动跳过',
       okNote: '当前没有被手工改过的配置行（字段/路由/契约三表都是代码托管）',
       action: 'none',
-      fixHint: '只读展示：当前 0 条覆盖行；如需撤销覆盖，需开发将行恢复为代码托管后重新对账',
+      fixHint: `只读展示：当前 ${overrideRowsAll.length} 条覆盖行；如需撤销覆盖，需开发将行恢复为代码托管后重新对账`,
       source: 'field-routing-bootstrap.service.ts（三表 where managedByCode=false）',
     }),
     // ============ runtime-info（运行时观测，info 只读） ============
@@ -806,10 +808,11 @@ export const HEALTH_CENTER_FIXABLE_IDS: readonly string[] = [
 
 export const HEALTH_CENTER_MANUAL_GUIDANCE: Record<string, string> = {
   'contract-parity': '需开发处理：定位契约差异后执行契约同步（DB 从 manifest 收敛），或经 w4 一键修复的数据库同步后复查',
-  'yaml-crosscheck': '需开发处理：以核心文件为准对齐契约文件后重新生成（manifest 为手写镜像，改 core 需同批改 manifest）',
-  'params-consistency': '需开发处理：definition.ts 是代码声明，不可一键修——人工统一核心文件参数 ↔ skills/<skill>/definition.ts 两处后重新生成',
+  'orchestration-steps': '需开发处理：核对编排步骤引用的 agent / v4 辅助技能是否在名册内；缺登记则补名册，引用错误则改编排 YAML',
+  'yaml-crosscheck': '需开发处理：按报错项修 core / manifest / 编排 YAML 中对应的词表或参数声明',
+  'params-consistency': '需开发处理：definition.ts 是代码声明，不可一键修——人工统一 core.yaml 参数 ↔ skills/<skill>/definition.ts 两处后重启生效',
   'fields-sync': 'fields-sync 属一致性偏差（无单方基准）：需开发决策——补编排路由、登记豁免，或明确接受存量孤儿',
-  'w1-active': 'W1 属一致性偏差：执行"编译+同步"补缺侧，或登记/清理残留侧',
+  'w1-active': 'W1 属一致性偏差：执行同步（prompts:sync-core）补缺侧，或登记/清理残留侧',
   'w2-registration': 'W2 属一致性偏差：在 skills/index.ts 补注册片段后重启，或清理幽灵行',
   'w3-wiring': 'W3 属一致性偏差（两边各维护一份）：在 coordinator 定义里补 steps，或登记豁免、移除引用',
 };
@@ -945,7 +948,7 @@ export async function runHealthCenterFix(input: HealthCenterFixInput): Promise<H
   if (!HEALTH_CENTER_FIXABLE_IDS.includes(id)) {
     const manualHint = HEALTH_CENTER_MANUAL_GUIDANCE[id];
     if (manualHint !== undefined) {
-      return { ok: false, id, status: 409, error: `${id} 属人工决策类（semantics=baseline-drift 但 action=manual），不支持一键修复`, fixHint: manualHint };
+      return { ok: false, id, status: 409, error: `${id} 属人工决策类（action=manual），不支持一键修复`, fixHint: manualHint };
     }
     const readonlyHint = HEALTH_CENTER_READONLY_GUIDANCE[id];
     if (readonlyHint !== undefined) {

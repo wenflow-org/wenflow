@@ -12,6 +12,9 @@
  *  ② revision 递增（真的换板）必须照常下发；
  *  ③ 本轮模型自己出了图时不得二次挂板（既有行为，不得修过头）。
  */
+
+// 该 suite 走真实 processStudentMessage 多回合链路，单条 3–6s；默认 10s 上限易在并跑时误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()

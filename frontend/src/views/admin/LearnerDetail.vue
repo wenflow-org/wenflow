@@ -18,7 +18,7 @@
       <MkSkeleton variant="cards" :count="4" :h="140" :cols="2" :radius="12" />
     </div>
   </div>
-  <div v-else-if="d" class="mk-page ld" :class="{ 'ld--fit': tab === 'graph' }">
+  <div v-else-if="d" class="mk-page ld" :class="{ 'ld--fit': tab === 'graph' && (graphLoading || graphError || graphViewNodes.length > 0) }">
     <!-- 同一学习者切路径作用域失败：保留上次数据，但常驻标旧，不能只靠会消失的 toast -->
     <div v-if="softReloadFailed" class="mk-alert mk-alert--row" role="alert">
       <span class="mk-alert__msg">当前路径数据读取失败，以下为上次结果</span>
@@ -151,7 +151,7 @@
             <p v-if="milestoneTasks" class="ld-progress__task">当前里程碑：已完成 {{ milestoneTasks.done }}/{{ milestoneTasks.total }} 个任务</p>
           </div>
           <!-- 无路径时不画 0% 进度条（2026-12-02）：全宽空进度条会被读成「有一个刚开始的路径」 -->
-          <p v-else class="ld-none">{{ '尚未开始学习' }}</p>
+          <p v-else class="mk-empty mk-empty--line">{{ '尚未开始学习' }}</p>
 
           <!-- 学习路径卡片组（2026-11-11 P1）：原先路径切换只藏在页签行的下拉里，
                读者看不见名下还有别的路径、也读不到各自的里程碑/任务/最近活动。
@@ -244,7 +244,7 @@
             class="mk-link ld-concepts__more"
             @click="tab = 'graph'"
           >去图谱逐个查看 →</button>
-          <p v-else class="ld-none">
+          <p v-else class="mk-empty mk-empty--line">
             {{ '暂无概念掌握数据' }}
           </p>
         </section>
@@ -335,7 +335,7 @@
               class="ld-session"
               :class="{ 'ld-session--clickable': s.clickable }"
               :type="s.clickable ? 'button' : undefined"
-              :title="s.clickable ? (s.preview ? '打开这条会话的只读预览' : '打开这条目标对话的只读座舱') : undefined"
+              :title="s.clickable ? (s.preview ? '打开这条会话的只读预览' : '打开这条目标对话的运行详情') : undefined"
               @click="s.clickable && s.sessionId ? (s.preview ? openSessionPreview(s.sessionId) : openSessionCockpit(s.sessionId)) : undefined"
             >
               <span class="ld-session__dot" :class="`is-${s.tone}`"></span>
@@ -350,7 +350,7 @@
             </component>
           </div>
           <!-- 两个小节都空、也没有加载/失败：这一条路径确实没有任何目标与路径事件 -->
-          <p v-else-if="!recentGoalRows.length" class="ld-none">{{ '暂无目标与路径事件' }}</p>
+          <p v-else-if="!recentGoalRows.length" class="mk-empty mk-empty--line">{{ '暂无目标与路径事件' }}</p>
         </section>
 
         <!-- 「学习者画像」kv 卡已撤（2026-10-11 走查）：邮箱与 hero 重复、层级/路径数/注册时间
@@ -432,7 +432,7 @@
           </div>
           <!-- 无日记录时卡仍在（原证据页那张卡也这样）：整块不渲染会让概览右栏
                在零课量账号下少一块，读者分不清「没有数据」还是「页面坏了」。 -->
-          <p v-else class="ld-none">{{ '暂无压力记录' }}</p>
+          <p v-else class="mk-empty mk-empty--line">{{ '暂无压力记录' }}</p>
         </section>
 
         <!-- 2026-11-09 页签裁并：原「账号与许可」页签（UserAccountPane）的账户基础字段并入概览右栏，
@@ -1162,7 +1162,6 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
    按 min-content 撑开，卡片跟着长到 873px、被 .mk-page 裁掉，而 .mk-table-scroll
    自身宽度也是 872——横向滚动条永远不出现，右侧列直接消失。轨道必须可收缩。 */
 .ld-tabpage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4); align-content: start; }
-.ld-none { margin: 0; padding: 18px 16px; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 
 /* 主区双栏（左 2fr 主内容 · 右 1fr 侧栏） */
 .ld-grid {

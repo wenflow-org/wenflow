@@ -50,10 +50,10 @@ describe('autopilotDriverLine', () => {
     expect(autopilotDriverLine({ status: 'running', heartbeatAt: ago(AUTOPILOT_STALE_MS) }, NOW)!.tone).toBe('ok')
   })
 
-  it('已请求停止 → muted，且不再报心跳（此刻「不动」是预期）', () => {
+  it('已请求暂停 → warn，且不再报心跳（2026-12-18 与「正在暂停」相位同词）', () => {
     const line = autopilotDriverLine({ status: 'running', stopRequested: true, heartbeatAt: ago(60_000) }, NOW)!
-    expect(line.text).toBe('已请求停止，等待当前回合收口')
-    expect(line.tone).toBe('muted')
+    expect(line.text).toBe('正在暂停 · 等待当前回合收口')
+    expect(line.tone).toBe('warn')
   })
 
   it('心跳缺失或不可解析 → 退回「自动推进中」，不编造时间', () => {
@@ -135,5 +135,30 @@ describe('useCockpitAutopilot · 完成结论与路径口径', () => {
 
   it('未知路径（未传该判据）→ 保持原文案，不误改成「未生成」', () => {
     expect(view('completed', null).autopilotResultText.value).toBe('全部完成：所有任务已跑完')
+  })
+})
+
+/**
+ * 正在暂停（running + stopRequested）的相位一致性（2026-12-18 用户走查）：
+ * 驱动还没停住 ≠ 已暂停；此时不可再启动/继续，结果行让位给 driver，健康点回到暂停档。
+ */
+describe('useCockpitAutopilot · 正在暂停相位', () => {
+  it('stopRequested=true：不可开始/继续、健康档转 paused、结果行不复读', () => {
+    const stageResults = ref<Record<string, unknown>>({
+      autopilot: { status: 'running', stopRequested: true, steps: 3 }
+    })
+    const ap = useCockpitAutopilot(
+      computed(() => stageResults.value),
+      ref({ id: 's1' }),
+      ref(false),
+      computed(() => false),
+      computed(() => false),
+      computed(() => 'running')
+    )
+    expect(ap.autopilotStopping.value).toBe(true)
+    expect(ap.autopilotRunning.value).toBe(false)
+    expect(ap.autopilotStartDisabled.value).toBe(true)
+    expect(ap.autopilotHealthState.value).toBe('paused')
+    expect(ap.autopilotResultText.value).toBe('')
   })
 })

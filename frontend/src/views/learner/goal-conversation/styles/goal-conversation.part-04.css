@@ -150,3 +150,30 @@
 @media (max-width: 1100px) {
   .goal.goal:not(.goal--entry) > .v2nav-bar { top: 0; }
 }
+
+/* 2026-12-17 PC 入口态呼吸感（用户走查「PC 太紧凑、压迫感足」）：
+   1) 加大标题—输入框—灵感胶囊三段之间的留白：entry 30 / 标题下 16 / 提示行 12 / 胶囊上 30；
+   2) 主标题、输入框、胶囊在桌面档整体抬一档：30px 标题、80px 输入大卡、40px 胶囊；
+   3) 只在 ≥1101 生效，≤1100 的多行面板与手机单列布局不动。 */
+@media (min-width: 1101px) {
+  .goal .entry { gap: 30px; }
+  .goal .entry__hero { margin-bottom: 16px; }
+  .goal .entry__hero-text { gap: 14px; }
+  .goal .entry__hero h1 { font-size: clamp(27px, 2vw, 30px); }
+  .goal .entry__hero p { font-size: calc(15px * var(--mk-fs-scale)); line-height: 1.75; }
+  .goal .entry .composer--entry { gap: 12px; }
+  .goal .entry .composer--entry .composer__box { min-height: 78px; padding: 14px 18px; }
+  .goal .entry .composer--entry .composer__textarea { min-height: 50px; padding: 11px 0; font-size: calc(16px * var(--mk-fs-scale)); }
+  .goal .entry__cards { margin-top: 30px; gap: var(--wf-space-3); }
+  .goal .entry__cards-title { font-size: calc(13px * var(--mk-fs-scale)); }
+  .goal .entry__cards .scene-card { height: 40px; padding: 0 14px; font-size: calc(14px * var(--mk-fs-scale)); }
+  .goal .entry__cards .scene-card__body strong { font-size: calc(14px * var(--mk-fs-scale)); }
+  .goal .entry__cards .scene-card__icon svg { width: 16px; height: 16px; }
+  .goal .entry__cards .cards-nav__btn { width: 40px; height: 40px; }
+}
+
+/* 2026-12-17 移动端入口态：输入框与「试试这些」拉开距离（原来 20px，现在 42px）；
+   按钮只留图标，文字标签在 ≤1100 不再显示（见 part-03 的移动档）。 */
+@media (max-width: 1100px) {
+  .goal .entry__cards { margin-top: 24px; }
+}

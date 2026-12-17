@@ -225,11 +225,14 @@ describe('系统设置对齐与开关开态辨识度', () => {
   const xspSource = readFileSync(resolve(process.cwd(), 'src/views/admin/ExternalSearchPanel.vue'), 'utf8')
   const switchSource = readFileSync(resolve(process.cwd(), 'src/components/mk/MkSwitch.vue'), 'utf8')
 
-  it('联网搜索卡头不挂独立图标，单行内衬与全页卡片齐平', () => {
+  it('联网搜索卡头不挂独立图标，并与全页卡片共用 mk-card__head 的 12px 16px 内衬', () => {
     expect(xspSource).not.toContain('xsp__glyph')
     expect(xspSource).not.toContain('lucide-vue-next')
+    expect(xspSource).not.toContain('xsp__step')
     expect(xspSource).toContain('.xsp { padding: 0; }')
-    expect(xspSource).toContain('padding: 13px 18px;')
+    expect(xspSource).toContain('class="xsp__row mk-card__head"')
+    expect(xspSource).toContain('padding: 12px 16px;')
+    expect(xspSource).not.toContain('padding: 13px 18px;')
   })
 
   it('开态轨道绿色占比不低于 50%，不再读成浅灰', () => {
@@ -241,11 +244,15 @@ describe('系统设置对齐与开关开态辨识度', () => {
   })
 })
 
-describe('模型槽位卡内衬与卡头同宽', () => {
+describe('模型槽位内衬与卡头同宽', () => {
   const infraSource = readFileSync(resolve(process.cwd(), 'src/views/admin/InfraModelsPanel.vue'), 'utf8')
-  it('槽位卡正文左右 18px，与卡头标题同一左缘', () => {
+  it('三列槽位是外层卡的内部分区（不再是三张 mk-card），左右 16px 与卡头标题同一左缘', () => {
+    expect(infraSource).toContain('v-for="g in groups"') // 保留三组渲染
+    expect(infraSource).toContain('class="mpp-eng"')
+    expect(infraSource).not.toContain('class="mk-card mpp-eng"')
     const face = infraSource.match(/\.mpp-eng__face \{[\s\S]*?\}/)
     expect(face).not.toBeNull()
-    expect(face![0]).toContain('padding: 10px 18px 14px;')
+    expect(face![0]).toContain('padding: 10px 0 0;')
+    expect(infraSource).toContain('padding: 14px 16px;')
   })
 })

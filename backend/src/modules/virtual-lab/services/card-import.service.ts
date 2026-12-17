@@ -168,6 +168,33 @@ export interface CardWallEntry {
   /** 后台首故事生成状态（2026-12-01）：卡片已入库、故事仍在服务端生成时卡面挂轻标识 */
   storyGenerationStatus: 'idle' | 'generating' | 'failed';
   storyGenerationError: string | null;
+  /**
+   * 分诊守门哨兵（2026-12-17）：故事池任一条 `goalSeed.expectPlan === false`（或评测标注 eval.expect=triage）。
+   * 这类卡不生成学习路径，只供 golden-eval / 手工评测：卡墙不展示，启动默认拒绝。
+   */
+  triage: boolean;
+}
+
+/**
+ * 分诊守门哨兵判据（纯函数，画像形态）：优先看 storyPool 各条 `goalSeed.expectPlan === false`
+ * （导入时 cardToProfile 原样写进故事池，可靠）；顶层 eval 可能为 null / 已被剥离，仅作兜底，
+ * 再兜底 personaSeed.scenarioCard.expectPlan=false。
+ */
+export function isTriageCardProfile(profile: Record<string, unknown>): boolean {
+  const pool = Array.isArray(profile.storyPool) ? (profile.storyPool as Array<Record<string, unknown>>) : [];
+  if (pool.some((story) => {
+    const gs = story && typeof story === 'object' ? (story.goalSeed as Record<string, unknown> | undefined) : undefined;
+    return !!gs && gs.expectPlan === false;
+  })) return true;
+  const evalField = profile.eval && typeof profile.eval === 'object' ? (profile.eval as Record<string, unknown>) : null;
+  if (evalField?.expect === 'triage') return true;
+  const seed = profile.personaSeed && typeof profile.personaSeed === 'object'
+    ? (profile.personaSeed as Record<string, unknown>)
+    : null;
+  const sc = seed?.scenarioCard && typeof seed.scenarioCard === 'object'
+    ? (seed.scenarioCard as Record<string, unknown>)
+    : null;
+  return sc?.expectPlan === false;
 }
 
 /**
@@ -201,8 +228,10 @@ export function buildCardWallEntries(
     let firstTaskTitle: string | null = null;
     let storyGenerationStatus: 'idle' | 'generating' | 'failed' = 'idle';
     let storyGenerationError: string | null = null;
+    let triage = false;
     try {
       const p = JSON.parse(r.profile || '{}') as Record<string, unknown>;
+      triage = isTriageCardProfile(p);
       const generation = readStoryGeneration(p);
       storyGenerationStatus = generation.status;
       storyGenerationError = generation.error;
@@ -246,12 +275,15 @@ export function buildCardWallEntries(
       firstTaskTitle,
       storyGenerationStatus,
       storyGenerationError,
+      triage,
     };
   });
 }
 
 /** 卡墙索引聚合（GET /cards/index 数据源）：身份卡列表 + 预置/自建分计。
- *  2026-10-24 层级收口：卡库＝身份池，只列未派生的身份卡（克隆实例归虚拟学习者列表）；derived 仍披露实例数。 */
+ *  2026-10-24 层级收口：卡库＝身份池，只列未派生的身份卡（克隆实例归虚拟学习者列表）；derived 仍披露实例数。
+ *  2026-12-17：分诊守门哨兵（triage）不上卡墙——cards 与 summary 全部排除，避免被当普通卡派生/启动；
+ *  derived 只数非 triage 实例（否则 4 张哨兵模板会被 all − cards 误算成「已派生」）。 */
 export async function getCardWallIndex() {
   const rows = await findProfilesForCardWall();
   const all = buildCardWallEntries(rows);
@@ -273,17 +305,19 @@ export async function getCardWallIndex() {
     derivedCountBySource.set(srcId, (derivedCountBySource.get(srcId) || 0) + 1);
   }
   const cards = all
-    .filter((c) => !c.isInstance)
+    .filter((c) => !c.isInstance && !c.triage)
     .map((c) => ({ ...c, derivedCount: derivedCountBySource.get(c.profileId) || 0 }));
+  /* 已创建实例：derivedFrom ∪ origin 两类实例（与列表侧 INSTANCE_PROFILE_WHERE 同判据）。
+     此前只按 derivedFrom 排除，批量实验实例既上墙又不在 KPI 里，两个数永远差一截。
+     分诊哨兵实例同样不计入 summary（与 cards 排除口径一致）。 */
+  const derived = all.filter((c) => c.isInstance && !c.triage).length;
   return {
     cards,
     summary: {
       total: cards.length,
       builtin: cards.filter((c) => c.preset).length,
       custom: cards.filter((c) => !c.preset).length,
-      /* 已创建实例：all − 身份卡 = derivedFrom ∪ origin 两类实例（与列表侧 INSTANCE_PROFILE_WHERE 同判据）。
-         此前只按 derivedFrom 排除，批量实验实例既上墙又不在 KPI 里，两个数永远差一截。 */
-      derived: all.length - cards.length,
+      derived,
     },
   };
 }
@@ -408,6 +442,12 @@ export async function cloneCardsToLearners(items: CloneCardItem[], note?: string
     }
     try {
       const [entry] = buildCardWallEntries([row]);
+      /* 2026-12-17：分诊哨兵只给评测，不能派生为普通虚拟学习者。卡墙已隐藏，这里再兜住
+         直接 API / 旧前端缓存里的派生请求：不建账号、不建档案，按部分失败逐项回报。 */
+      if (entry.triage) {
+        failed.push({ profileId: sourceId, reason: '分诊守门样例不会生成学习路径，不能派生为普通虚拟学习者' });
+        continue;
+      }
       const source = (() => {
         try {
           return JSON.parse(row.profile || '{}') as Record<string, unknown>;

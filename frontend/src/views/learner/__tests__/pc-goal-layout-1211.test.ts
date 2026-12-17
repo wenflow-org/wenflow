@@ -19,6 +19,12 @@ describe('PC 目标规划：输入卡与确认面板对齐', () => {
     expect(page).toMatch(/\.entry \.composer--entry \.composer__textarea \{[\s\S]*?order: 1;[\s\S]*?min-height: 44px;/);
   });
 
+  it('PC 入口态呼吸感：标题/输入框/胶囊间留白与字号抬一档', () => {
+    expect(page).toContain('.goal .entry { gap: 30px; }');
+    expect(page).toContain('.goal .entry__hero h1 { font-size: clamp(27px, 2vw, 30px); }');
+    expect(page).toContain('.goal .entry .composer--entry .composer__box { min-height: 78px; padding: 14px 18px; }');
+    expect(page).toContain('.goal .entry__cards { margin-top: 30px; gap: var(--wf-space-3); }');
+  });
   it('确认面板与输入框同宽，仍保持视口居中（不再右移贴聊天列）', () => {
     expect(page).toMatch(/\.overlay \.proposal\.proposal--confirm \{[\s\S]*?--gc-proposal-w: 760px;[\s\S]*?width: min\(var\(--gc-proposal-w\), calc\(100vw - 48px\)\);/);
     expect(page).not.toMatch(/\.overlay \.proposal\.proposal--confirm \{[^}]*left: 154px/);

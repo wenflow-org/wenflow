@@ -13,6 +13,11 @@ jest.mock('../../../gateway/api-gateway', () => ({
 import { stageDesigner } from '../index';
 import type { PromptMaterial } from '../../../services/materials/material-prompt-projection';
 
+// 本文件的语义判定用例走 mockGatewayExecute 的回退模型路径。统一判定层决策模型若本地已配置，
+// 会先于回退路径直接裁决，让用例随本机模型配置红绿；显式关掉该 judge。
+process.env.JUDGE_STAGE_MATERIAL_COMPLETENESS_DECISION_MODE = 'off';
+afterAll(() => { delete process.env.JUDGE_STAGE_MATERIAL_COMPLETENESS_DECISION_MODE; });
+
 const materials: PromptMaterial[] = [
   {
     title: '公司合规手册',

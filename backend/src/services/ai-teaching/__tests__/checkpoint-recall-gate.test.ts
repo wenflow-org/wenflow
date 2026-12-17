@@ -9,6 +9,9 @@
  *
  * 只 mock 外部协作者（LLM/上下文/观测），复述判定与出题闸走真实实现。
  */
+
+// 真实 processStudentMessage 多回合链路；单条 2–6s，默认 10s 在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()

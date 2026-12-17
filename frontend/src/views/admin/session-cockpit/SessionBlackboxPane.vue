@@ -1,8 +1,7 @@
 <template>
         <section
           v-if="isBlackbox"
-          role="tabpanel"
-          :id="`cp-tabpanel-blackbox`"
+          aria-label="黑盒运行"
           class="mk-card cp-bbstate"
           :class="`cp-bbstate--${blackboxRunTone}`"
         >
@@ -24,7 +23,7 @@
               <span class="cp-bbstate__value mono">{{ blackboxElapsedText }}</span>
             </div>
             <div class="cp-bbstate__row">
-              <span class="cp-bbstate__label">{{ isTerminal ? '结束于' : '心跳' }}</span>
+              <span class="cp-bbstate__label">{{ isTerminal ? '结束于' : blackboxRunPhase === 'paused' ? '最后活动' : '心跳' }}</span>
               <span class="cp-bbstate__value">{{ isTerminal ? blackboxEndedText : blackboxHeartbeatText }}</span>
             </div>
             <!-- 终态摘要（2026-12-10 终态分叉）：结束后只剩「跑出了什么」这个问题，
@@ -45,14 +44,6 @@
             <p v-else-if="blackboxIdleHint" class="cp-bbstate__idle">{{ blackboxIdleHint }}</p>
             <div class="cp-bbstate__actions">
               <button
-                v-if="blackboxCanStart"
-                type="button"
-                class="mk-btn mk-btn--primary"
-                :disabled="busy"
-                title="后台自动推进：目标 → 路径 → 课堂全部跑完"
-                @click="act('autopilotStart')"
-              >开始运行</button>
-              <button
                 type="button"
                 class="mk-btn"
                 title="本页抽屉：逐轮课堂事件 + 白板快照 + 路径/证据事件"
@@ -72,14 +63,16 @@
 <script setup lang="ts">
 /**
  * 黑盒运行态卡（从 SessionCockpit.vue 拆出，职责边界）：
- * 「在不在跑 / 跑到哪 / 卡没卡」四行读数 + 终态摘要，以及开始运行 / 课堂记录 / 执行日志三个出口。
- * 纯展示 + 动作回传（act / openLogsDrawer / goExecLogs），不持有会话状态。
+ * 「在不在跑 / 跑到哪 / 卡没卡」四行读数 + 终态摘要，以及课堂记录 / 执行日志两个只读出口。
+ * 2026-12-18 生命周期统一：开始/暂停/继续只由顶部控制台（blackboxRunPhase 相位机）承载，
+ * 侧栏卡不再重复长一颗生命周期按钮；纯展示 + 只读出口，不持有会话状态。
  */
 defineProps<{
   isBlackbox: boolean
   blackboxRunTone: string
   isTerminal: boolean
   blackboxRunStageText: string
+  blackboxRunPhase: string
   blackboxFailureText: string
   blackboxStepText: string
   blackboxElapsedText: string
@@ -90,16 +83,14 @@ defineProps<{
   blackboxTraceCount: number
   blackboxStalled: boolean
   blackboxIdleHint: string
-  blackboxCanStart: boolean
-  busy: boolean
-  act: (kind: string) => void
   openLogsDrawer: (tab?: 'logs' | 'trace') => void
   goExecLogs: () => void
 }>()
 </script>
 
 <style scoped>
-/* 黑盒运行态卡（2026-12-04）：左栏不再是一片黑，四行读数回答「在不在跑 / 跑到哪 / 卡没卡」 */
+/* 黑盒运行态卡：2026-12-18 用户走查后从左侧主区归位右栏——状态/控制台信息属于右列；
+   左栏恢复真实阶段内容。四行读数仍回答「在不在跑 / 跑到哪 / 卡没卡」。 */
 .cp-bbstate { border-left: 3px solid var(--mk-line); }
 .cp-bbstate--ok { border-left-color: var(--mk-green, #2f9e63); }
 .cp-bbstate--warn { border-left-color: var(--mk-amber, #b87612); }

@@ -12,6 +12,7 @@ import { askConfirm } from '@/views/admin/useConfirm';
 import { retryOnceOnTransient } from '@/utils/retry';
 import { buildGenerationProgress, buildGenerationRetryCopy, isDesignPollingActive } from '@/views/learner/learningPathProgress';
 import { stageStatusRaw, stageTasks } from '@/views/learner/path-detail/pathDetailView';
+import { takePrefetchedPathDetail } from './pathDetailCache';
 import type { PathDetailRecord, PathReplanLineage, PathStageRow, ReplanSnapshot } from '@/views/learner/path-detail/types';
 
 const REPLAN_MODE_LABELS: Record<string, string> = {
@@ -65,15 +66,19 @@ export function usePathDetailData() {
   const router = useRouter();
   const pathId = ref(String(route.params.id || ''));
 
-  const path = ref<PathDetailRecord | null>(null);
-  const lifecycle = ref<import('@/api/learning').GenerationLifecycleDTO | null>(null);
+  /* 路由守卫/列表悬停预取会先把详情放进短 TTL 缓存；setup 里 take 走它，首帧直接进入
+     有数据的正常态（loading=false），后续 onMounted 的 load() 只做静默刷新。
+     2026-12-17 用户走查：此前这里恒为 null + loading=true，切换路径必然先闪一帧整页 loading。 */
+  const initialPath = takePrefetchedPathDetail(pathId.value);
+  const path = ref<PathDetailRecord | null>(initialPath);
+  const lifecycle = ref<import('@/api/learning').GenerationLifecycleDTO | null>(initialPath?.generationLifecycle ?? null);
   /* 生成条副行的「最近一次进展 X 前」需要一个会走的时钟：#112 剩余半——阶段数满后原本文案
      会停 4 分钟，加心跳年龄后用户能看出进程还活着。每次轮询（5s）推进一次，不额外起定时器。 */
   const genNowTick = ref(Date.now());
   const genProgress = computed(() =>
     lifecycle.value ? buildGenerationProgress(lifecycle.value, genNowTick.value) : null
   );
-  const loading = ref(true);
+  const loading = ref(!initialPath);
   const loadError = ref(false);
   const retrying = ref(false);
   const openStages = ref<number[]>([]);
@@ -121,6 +126,16 @@ export function usePathDetailData() {
     const list = path.value?.milestones || path.value?.weeks || [];
     return [...list].sort((a, b) => (a.stageNumber ?? a.weekNumber ?? 0) - (b.stageNumber ?? b.weekNumber ?? 0));
   });
+
+  /** 默认展开：当前未完成且有课表的阶段（含上一个有课阶段作上下文）。
+      2026-11-29 用户走查：待解锁阶段（课表还没生成）展开后只有一条与其它阶段
+      一模一样的「按表现解锁」灰条，既重复又拉长页面；这类空阶段默认折叠。 */
+  function applyDefaultOpenStages() {
+    const idx = stages.value.findIndex((s) => stageStatusRaw(s) !== 'done');
+    const candidates = idx >= 0 ? [Math.max(0, idx - 1), idx] : stages.value.map((_, i) => i);
+    openStages.value = [...new Set(candidates)].filter((i) => stageTasks(stages.value[i]).length > 0);
+  }
+  if (initialPath) applyDefaultOpenStages();
 
   const lifecycleFailed = computed(() => lifecycle.value && (lifecycle.value.status === 'failed' || lifecycle.value.status === 'stale'));
   /** 后续设计 run 真正在 queued/processing（只在这时轮询；已有阶段可学也不影响） */
@@ -188,7 +203,6 @@ export function usePathDetailData() {
   /* ---------- 调整历史（replanLineage） ----------
      后端只投影上一跳（sourcePathId/replanMode/triggerSource[/reason]），非链状 → 单条行展示；
      旧路径无 lineage（null/全空）时整卡不渲染，不出空态卡。 */
-  const lineageOpen = ref(false);
   const lineage = computed<PathReplanLineage | null>(() => (path.value?.replanLineage ?? null));
   /** 这次路径是否真的被调整过：后端 replanLineage 恒下发对象（全 null 也是对象），
    *  所以「有 lineage」不等于「调整过」。只有 replanMode / triggerSource / reason /
@@ -201,10 +215,6 @@ export function usePathDetailData() {
     const reason = typeof ln.reason === 'string' && ln.reason.trim();
     return !!(mode || trigger || reason || lineageSourcePathId.value);
   });
-
-  /** 初始创建时间：没有调整记录时，用它回答「这条路径是什么时候建的」，
-   *  而不是把创建时间写成一行「调整时间」——那会把初始创建冒充成一次调整。 */
-  const lineageCreatedAt = computed(() => formatLineageTime(path.value?.createdAt));
 
   const lineageRows = computed(() => {
     const ln = lineage.value;
@@ -242,15 +252,13 @@ export function usePathDetailData() {
     }
     /* 时间只在确有调整时给，并标成「调整时间」（2026-12-05 走查）：
        此前无条件把路径创建时间写成「调整时间」，新路径点开「调整历史」看到的是
-       一条「调整时间 12月4日 19:58」——明明没调过。没有调整记录时改用
-       lineageCreatedAt 一句「初始创建于 …」，见模板的空态分支。 */
+       一条「调整时间 12月4日 19:58」——明明没调过。没有调整记录时整段不渲染；
+       2026-12-17 走查起也不再补「还没有调整过，初始创建于 …」占位说明。 */
     const adjustedAt = formatLineageTime(path.value?.updatedAt ?? path.value?.createdAt)
       || formatLineageTime(latestReplanSnapshot.value?.createdAt);
     if (rows.length && adjustedAt) rows.push({ label: '调整时间', value: adjustedAt });
     return rows;
   });
-  /** 收起态摘要：调整方式 · 触发来源（有原因时附后），避免整卡只显示标题像空态 */
-  const lineagePreview = computed(() => lineageRows.value.map((row) => row.value).join(' · '));
   /** 覆盖式重建（overwrite）的 sourcePathId 就是当前路径自身，自指时不出「查看来源」链接 */
   const lineageSourcePathId = computed(() => {
     const src = typeof lineage.value?.sourcePathId === 'string' ? String(lineage.value.sourcePathId) : '';
@@ -311,11 +319,17 @@ export function usePathDetailData() {
   const adjustQueryRequested = ref(false);
 
   async function load(silent = false) {
-    if (!silent) loading.value = true;
+    const id = pathId.value;
+    /* 已有当前路径数据（预取缓存 / 上一次加载）时不再清空页面切到整页 loading：
+       切换路径、静默刷新都直接在新内容上替换，只有真正的冷启动才出 loading。 */
+    const hasCurrent = !!path.value && path.value.id === id;
+    if (!silent && !hasCurrent) loading.value = true;
     loadError.value = false;
     try {
       // 启动/重启窗口内的 5xx 会自己好（走查 N3）：静默重试一次再报错
-      const p = await retryOnceOnTransient(() => learningAPI.getPathDetail(pathId.value)) as unknown as PathDetailRecord;
+      const p = await retryOnceOnTransient(() => learningAPI.getPathDetail(id)) as unknown as PathDetailRecord;
+      // 切换路径时旧请求晚到：不能拿旧路径覆盖新路径。
+      if (pathId.value !== id) return;
       path.value = p;
       genNowTick.value = Date.now();
       lifecycle.value = p.generationLifecycle ?? null;
@@ -324,12 +338,7 @@ export function usePathDetailData() {
           schedulePoll();
         }
       }
-      // 默认展开：当前未完成且有课表的阶段（含上一个有课阶段作上下文）。
-      // 2026-11-29 用户走查：待解锁阶段（课表还没生成）展开后只有一条与其它阶段
-      // 一模一样的「按表现解锁」灰条，既重复又拉长页面；这类空阶段默认折叠。
-      const idx = stages.value.findIndex((s) => stageStatusRaw(s) !== 'done');
-      const candidates = idx >= 0 ? [Math.max(0, idx - 1), idx] : stages.value.map((_, i) => i);
-      openStages.value = [...new Set(candidates)].filter((i) => stageTasks(stages.value[i]).length > 0);
+      applyDefaultOpenStages();
       // 回退可用性：有重排快照才显示「回退上次调整」（静默，失败不拦截页面）
       void refreshRollbackAvailability();
       // 学习状态页调控卡「查看建议」直达（2026-09-27）：?adjust=ai 打开调整弹窗的 AI 诊断场景，
@@ -339,21 +348,35 @@ export function usePathDetailData() {
         void router.replace({ query: { ...route.query, adjust: undefined } }).catch(() => {});
       }
     } catch {
-      if (!silent) loadError.value = true;
+      // 预取已经显示当前路径时，后台刷新失败不把已有内容换成整页错误态。
+      if (!silent && !hasCurrent) loadError.value = true;
     } finally {
-      loading.value = false;
+      if (pathId.value === id) loading.value = false;
     }
+  }
+
+  /** 路由复用（/learning-path/a → /learning-path/b）时消费守卫预取的 B；取到就立即
+      换成 B 的内容（loading 不置 true），再静默刷新。取不到才走原来的 loading + 拉取。 */
+  function applyPrefetchedPath(next: PathDetailRecord) {
+    path.value = next;
+    lifecycle.value = next.generationLifecycle ?? null;
+    loadError.value = false;
+    loading.value = false;
+    applyDefaultOpenStages();
+    void load(true);
   }
 
   // 同一路由组件在 /learning-path/a → /learning-path/b 间复用时重新加载
   watch(
     () => route.params.id,
     (next) => {
-      if (typeof next === 'string' && next !== pathId.value) {
-        pathId.value = next;
-        openStages.value = [];
-        load();
-      }
+      if (typeof next !== 'string' || next === pathId.value) return;
+      pathId.value = next;
+      path.value = null;
+      openStages.value = [];
+      const prefetched = takePrefetchedPathDetail(next);
+      if (prefetched) applyPrefetchedPath(prefetched);
+      else void load();
     }
   );
 
@@ -384,12 +407,9 @@ export function usePathDetailData() {
     latestReplanSnapshot,
     refreshRollbackAvailability,
     confirmRollback,
-    lineageOpen,
     lineage,
     lineageHasAdjustment,
-    lineageCreatedAt,
     lineageRows,
-    lineagePreview,
     lineageSourcePathId,
     retryCopy,
     doRetry,

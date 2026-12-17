@@ -121,9 +121,7 @@
       <MkEmptyState
         v-else-if="!ldSessLoading && !ldSessError"
         :title="ldSessEmptyTitle" :description="ldSessEmptyDesc"
-      >
-        <template #icon><Inbox :size="22" :stroke-width="1.7" /></template>
-      </MkEmptyState>
+      />
     </section>
   </div>
 </template>
@@ -133,7 +131,6 @@
  * 学习者详情「教学会话」页签（来源：views/admin/LearnerDetail.vue，2026-12 拆分）。
  * 视角 / 阶段筛选与空态由 useLearnerSessions 派生，本组件只渲染并抛出切换事件。
  */
-import { Inbox } from 'lucide-vue-next'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import {

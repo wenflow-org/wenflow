@@ -15,7 +15,7 @@
       </template>
     </template>
     <template #actions>
-      <button v-if="linkedVirtualProfile" type="button" class="mk-btn" title="同一账号的仿真档案视图（故事池 / 运行 / 运行预算）" @click="emit('open-virtual-profile')">
+      <button v-if="linkedVirtualProfile" type="button" class="mk-btn" title="同一账号的仿真档案视图（故事池 / 运行 / 默认预算）" @click="emit('open-virtual-profile')">
         虚拟档案 →
       </button>
       <!-- 2026-11-11（困惑测试 #15）：按钮无说明，读者不知道重算什么、会不会覆盖画像。 -->

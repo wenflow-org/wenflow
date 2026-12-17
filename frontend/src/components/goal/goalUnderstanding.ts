@@ -1,0 +1,158 @@
+/**
+ * 目标规划『已了解的情况』字段口径（C 端左栏 + 管理台右栏共用）。
+ *
+ * 2026-12-17 从 views/learner/useGoalLive.ts 抽出：管理台复盘目标对话时，右侧要能对照
+ * C 端看到的同一份 7 项学情画像（已确认 / 由导师先按默认安排 / 当时未收集），
+ * 不能另写一套字段读取与三态判定，否则两端计数会漂移。
+ *
+ * 字段读取顺序、默认/未收集判定与 2026-11-18 / 2026-12-11 的 C 端口径逐字一致。
+ */
+import type { GoalUnderstanding } from '@wenflow/contracts';
+
+export type GoalFieldStatus = 'done' | 'default' | 'todo';
+export type GoalEntryState = '' | 'focused' | 'exploratory';
+
+export interface GoalUnderstandingField {
+  key: string;
+  label: string;
+  value: string;
+  status: GoalFieldStatus;
+}
+
+export interface GoalUnderstandingSummary {
+  fields: GoalUnderstandingField[];
+  doneFields: GoalUnderstandingField[];
+  defaultFields: GoalUnderstandingField[];
+  todoFields: GoalUnderstandingField[];
+  filledCount: number;
+  defaultCount: number;
+  missingCount: number;
+  totalFields: number;
+  stageIndex: number;
+  todoHeadLabel: string;
+  entryState: GoalEntryState;
+}
+
+/** 模型偶发把未知字段原样写成 "unknown"——展示层归一为空，回退「待补充」。 */
+const INVALID_PATTERN = /^(?:待确认|待收集|未知|尚未(?:确定|提供)?|不确定|暂无|没有发现|未提供|unknown|n\/?a)[\s。.!！?？]*$/i;
+
+/** 占位值必须整值是占位符才过滤，不误伤正文里的普通词（C 端 / 管理台共用）。 */
+export function pickText(...candidates: unknown[]): string {
+  for (const c of candidates) {
+    if (typeof c === 'string') {
+      const t = c.trim();
+      if (t && !INVALID_PATTERN.test(t)) return t;
+    }
+  }
+  return '';
+}
+
+export function normalizeFieldValue(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  return s.toLowerCase() === 'unknown' ? '' : s;
+}
+
+type AnyRecord = Record<string, any>;
+type FieldReader = (u: AnyRecord, c: AnyRecord) => unknown;
+export interface GoalFieldDef { key: string; label: string; read: FieldReader }
+
+const text = (...xs: unknown[]): string => pickText(...xs);
+
+export const GOAL_FIELD_DEFS: GoalFieldDef[] = [
+  // 「想解决的问题」给用户看的必须是用户自己的诉求，不是内部 real_problem 诊断（2026-11-18 走查）。
+  { key: 'real_problem', label: '想解决的问题', read: (u, c) => text(u.surface_goal, c.surface_goal, u.real_problem, u.pain_points, c.real_problem, c.problem) },
+  { key: 'motivation', label: '学习动机', read: (u, c) => text(u.motivation, c.motivation) },
+  // 背景经验优先展示具体做过什么/证据；水平自评信息量低，仅在无证据时作为兜底。
+  { key: 'background_experience', label: '背景经验', read: (u, c) => text(u.background_experience, u.current_baseline?.evidence, u.background?.current_level, u.current_baseline?.level, c.level) },
+  { key: 'pain_points', label: '过往卡点', read: (u, c) => text(Array.isArray(u.pain_points) ? u.pain_points.join('、') : u.pain_points, c.obstacle) },
+  { key: 'time_horizon', label: '期望周期', read: (u, c) => text(u.success_criteria?.time_window, u.background?.expected_time, u.available_resources?.time_horizon, c.expected_time) },
+  { key: 'time_per_session', label: '可用时间', read: (u, c) => text(u.background?.available_time, u.available_resources?.time_per_session, u.available_resources?.time_budget, c.timePerDay) },
+  { key: 'success_criteria', label: '成功标准', read: (u) => text(u.success_criteria?.observable_result, u.success_criteria?.acceptance_check) }
+];
+
+/**
+ * 学情画像三态（2026-11-17 真机 gc_1794926822072_rpp3pu7）：
+ * 只有用户明确给出（或从用户回答可靠推出）的才是 done；系统默认/推断标 default，
+ * 既不算进「已确认」进度，也不隐藏——用户能看到「当前按什么默认在规划」。
+ */
+export function resolveFieldStatus(
+  key: string,
+  value: string,
+  u: GoalUnderstanding | Record<string, unknown>,
+  currentStage: string
+): GoalFieldStatus {
+  if (!value) return 'todo';
+  const uu = u as AnyRecord;
+  switch (key) {
+    case 'real_problem':
+      // 面板优先展示 surface_goal（用户原话）；有原话就是用户已给出的问题，标 done。
+      if (String(uu.surface_goal || '').trim()) return 'done';
+      return uu.entry_state === 'focused' || String(uu.scenario || '').trim() ? 'done' : 'default';
+    case 'background_experience': {
+      const level = String(uu.current_baseline?.level || '').trim();
+      return level && level !== 'unknown' ? 'done' : 'default';
+    }
+    case 'time_per_session':
+      // sessionsLengthSource=default 是平台静默落档的 25 分钟，不是用户给的时间
+      return uu.time_dimensions?.sessionsLengthSource === 'default' ? 'default' : 'done';
+    case 'success_criteria':
+      // 成功标准由系统提案，用户确认方案（ready/completed）后才算确认
+      return currentStage === 'ready' || currentStage === 'completed' ? 'done' : 'default';
+    default:
+      return 'done';
+  }
+}
+
+export function buildGoalUnderstandingFields(understanding: unknown, collected: unknown, stage: string): GoalUnderstandingField[] {
+  const u = (understanding && typeof understanding === 'object' ? understanding : {}) as AnyRecord;
+  const c = (collected && typeof collected === 'object' ? collected : {}) as AnyRecord;
+  return GOAL_FIELD_DEFS.map((def) => {
+    const value = normalizeFieldValue(def.read(u, c));
+    return { key: def.key, label: def.label, value, status: resolveFieldStatus(def.key, value, u, stage) };
+  });
+}
+
+export function goalStageIndexOf(stage: string, isCompleted: boolean): number {
+  if (stage === 'completed' || stage === 'ready' || isCompleted) return 3;
+  if (stage === 'proposing') return 2;
+  return 1;
+}
+
+/** 三态分组 + 计数 + 阶段状态字；管理台只读展示直接用，C 端 useGoalLive 取 fields 同源。 */
+export function summarizeGoalUnderstanding(
+  understanding: unknown,
+  collected: unknown,
+  stage: string,
+  opts: { isCompleted?: boolean } = {}
+): GoalUnderstandingSummary {
+  const u = (understanding && typeof understanding === 'object' ? understanding : {}) as AnyRecord;
+  const fields = buildGoalUnderstandingFields(u, collected, stage);
+  const doneFields = fields.filter((f) => f.status === 'done');
+  const defaultFields = fields.filter((f) => f.status === 'default');
+  const todoFields = fields.filter((f) => f.status === 'todo');
+  const isCompleted = opts.isCompleted === true;
+  const stageIndex = goalStageIndexOf(stage, isCompleted);
+  const todoHeadLabel = stage === 'completed' || isCompleted ? '当时未收集' : stageIndex >= 2 ? '可选补充' : '待补充';
+  const entryState: GoalEntryState = u.entry_state === 'exploratory' ? 'exploratory' : u.entry_state === 'focused' ? 'focused' : '';
+  return {
+    fields, doneFields, defaultFields, todoFields,
+    filledCount: doneFields.length, defaultCount: defaultFields.length, missingCount: todoFields.length,
+    totalFields: fields.length, stageIndex, todoHeadLabel, entryState,
+  };
+}
+
+/** 阶段状态字：与 C 端 useGoalStageNav 的 2026-12-11 / 2026-11-17 两轮判据逐字一致。 */
+export function resolveGoalStageLabel(
+  summary: Pick<GoalUnderstandingSummary, 'missingCount' | 'defaultCount' | 'stageIndex'>,
+  stage: string,
+  opts: { generating?: boolean; isCompleted?: boolean; hasPath?: boolean } = {}
+): string {
+  if (opts.generating) return '生成中…';
+  if (stage === 'completed' || opts.isCompleted) return opts.hasPath ? '路径已创建' : '本次未生成路径';
+  if (summary.stageIndex === 3) return '可生成路径';
+  if (summary.stageIndex === 2) return '方案确认中';
+  if (summary.missingCount > 0 && summary.defaultCount > 0) return `还差 ${summary.missingCount} 项 · ${summary.defaultCount} 项默认`;
+  if (summary.missingCount > 0) return `还差 ${summary.missingCount} 项关键信息`;
+  if (summary.defaultCount > 0) return `${summary.defaultCount} 项默认待校准`;
+  return '关键信息已收齐';
+}

@@ -273,4 +273,86 @@ describe('LearnerStateReviewService (Slice 2a)', () => {
       expect(keys).toEqual(expect.arrayContaining([reviewProjectionKey('u1', 'lp-a'), reviewProjectionKey('u1', 'lp-b')]))
     })
   })
+  describe('evidence-v2 隔离试点（review 不再用 LLM/recentEvidence 投票）', () => {
+    const ENV_KEYS = ['EVIDENCE_V2_DISABLED', 'EVIDENCE_V2_PATH_IDS', 'EVIDENCE_V2_USER_IDS', 'EVIDENCE_V2_PERCENT', 'EVIDENCE_V2_SALT'];
+    const savedEnv: Record<string, string | undefined> = {};
+    beforeEach(() => {
+      for (const k of ENV_KEYS) {
+        savedEnv[k] = process.env[k];
+        delete process.env[k];
+      }
+      process.env.EVIDENCE_V2_PATH_IDS = 'lp1';
+      findUnique.mockResolvedValue(null);
+    });
+    afterEach(() => {
+      for (const k of ENV_KEYS) {
+        if (savedEnv[k] === undefined) delete process.env[k];
+        else process.env[k] = savedEnv[k];
+      }
+    });
+
+    function masteredDiagnosis() {
+      (executeSkillWithResult as jest.Mock).mockResolvedValue({
+        success: true,
+        output: {
+          insights: [],
+          conceptAssessments: [{ conceptKey: 'c1', observed: 'mastered', masteryBand: 'high', rationale: '', evidenceRefs: [] }],
+          falsifiableClaims: [],
+          narrative: 'n',
+        },
+      });
+    }
+
+    it('v2 忽略 review LLM 的 conceptAssessments 对 BKT 的写入，并改读 transfer evidence digest', async () => {
+      masteredDiagnosis();
+      learnerEvidenceFindMany.mockResolvedValue([]);
+
+      const payload = await learnerStateReviewService.refresh('u1', 'lp1');
+
+      expect(payload?.evidenceMode).toBe('v2');
+      // LLM 仍可给洞察，但不允许把它的 mastered/not 当 observation 写 BKT。
+      expect(payload?.beliefs?.c1).toBeUndefined();
+      expect(payload?.truthDiscovery).toBeNull();
+      expect(learnerEvidenceFindMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ userId: 'u1', pathId: 'lp1', evidenceType: 'transfer:evidence' }),
+      }));
+      const input = (executeSkillWithResult as jest.Mock).mock.calls.at(-1)![1] as { recentEvidence: unknown[] };
+      expect(input.recentEvidence).toEqual([]);
+    });
+
+    it('v2 的 review 输入只映射 transfer:evidence 行（带 evidence id / 枚举信号），不带旧 signal 列表', async () => {
+      masteredDiagnosis();
+      learnerEvidenceFindMany.mockResolvedValue([
+        {
+          id: 'lev1',
+          payload: JSON.stringify({ kcName: 'c1', level: 'far', independence: 'spontaneous', status: 'active' }),
+          occurredAt: new Date('2026-12-17T01:00:00.000Z'),
+        },
+        {
+          id: 'lev-old',
+          payload: JSON.stringify({ kcName: 'c1', level: 'near', independence: 'told', status: 'superseded' }),
+          occurredAt: new Date('2026-12-16T01:00:00.000Z'),
+        },
+      ]);
+
+      const payload = await learnerStateReviewService.refresh('u1', 'lp1');
+
+      expect(payload?.evidenceMode).toBe('v2');
+      const input = (executeSkillWithResult as jest.Mock).mock.calls.at(-1)![1] as {
+        recentEvidence: Array<{ id: string; signal: string; concepts: string[]; at: string }>;
+      };
+      expect(input.recentEvidence).toEqual([
+        { id: 'lev1', signal: 'far/spontaneous', concepts: ['c1'], at: '2026-12-17T01:00:00.000Z' },
+      ]);
+    });
+
+    it('baseline（未配置 v2）仍走旧路径并保留 evidenceMode 缺省', async () => {
+      delete process.env.EVIDENCE_V2_PATH_IDS;
+      masteredDiagnosis();
+      const payload = await learnerStateReviewService.refresh('u1', 'lp1');
+      expect(payload?.evidenceMode).toBeUndefined();
+      expect(payload?.beliefs?.c1).toBeGreaterThan(0.3);
+    });
+  });
+
 })

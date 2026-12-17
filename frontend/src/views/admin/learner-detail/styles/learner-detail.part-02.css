@@ -34,7 +34,7 @@
 .ld-lsm__cell[data-tone='bad'] .ld-lsm__band { color: var(--mk-red); }
 .ld-lsm__cell[data-tone='warn'] .ld-lsm__band { color: var(--mk-amber); }
 /* 缺观测空态（2026-11-11 困惑测试 #11）：横跨两列 */
-.ld-lsm__empty { grid-column: 1 / -1; margin: 2px 0 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
+.ld-lsm__empty { grid-column: 1 / -1; margin: 2px 0 0; font-size: var(--mk-admin-fs-body); line-height: 1.6; color: var(--mk-muted); }
 /* 四线趋势（2026-12-05 从证据页底部迁入）：独立成卡后只是一层内衬 + 图例间距。
    卡头右组已由 .mk-card__head 的 flex 排布承接区间胶囊与区间状态标。 */
 .ld-lsm__trend-body { display: grid; gap: var(--wf-space-2); padding: 4px 16px 14px; }
@@ -343,7 +343,6 @@
 .ld-sig-list { max-height: none; overflow: visible; padding-right: 6px; }
 .ld-sig-list--expanded { max-height: 300px; overflow-y: auto; }
 .ld-sig-list__more { justify-self: start; font-size: var(--mk-fs-micro); }
-.ld-sig-empty--inline { margin: 0; }
 .ld-sig-list::-webkit-scrollbar { width: 4px; }
 .ld-sig-list::-webkit-scrollbar-track { background: transparent; }
 .ld-sig-list::-webkit-scrollbar-thumb {
@@ -354,7 +353,6 @@
 /* 脚注（2026-11-02 P1-6）：只在有标签落在卡头概念清单外时出现，点名它们去哪儿了。
    四档加总自检已不印给用户（实现侧的验证，不是读者要的信息） */
 .ld-sig-sec__foot { margin: 6px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.ld-sig-empty { margin: 4px 16px 16px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 反复困惑行（2026-10-11 外部评审二轮）：概念加粗句首、说明降一档灰、频次改右侧轻徽标 */
 .ld-fnd--rc .ld-fnd__item { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .ld-fnd__item--warn::before { content: '↻'; color: var(--mk-amber); }

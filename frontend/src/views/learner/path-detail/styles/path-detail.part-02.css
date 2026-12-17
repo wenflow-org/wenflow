@@ -96,41 +96,6 @@
   padding: 20px 22px 22px; display: grid; gap: 14px;
   animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
 }
-.detail-portal .side-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3); }
-.detail-portal .side-modal__head p { margin: 4px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint); }
-.detail-portal .side-modal__body { display: grid; gap: var(--wf-space-3); }
-.detail-portal .side-modal .side { position: static; }
-.detail-portal .side-modal .sidecard { background: var(--canvas); }
-.detail-portal .side { display: grid; gap: var(--wf-space-3); position: sticky; top: 16px; }
-.detail-portal .sidecard { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
-.detail-portal .sidecard strong { font-size: calc(15px * var(--mk-fs-scale)); line-height: 1.5; }
-.detail-portal .sidecard p { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
-/* 侧栏折叠头（设计意图，2026-09-25）：与问题背景的 bg-head 同款箭头语言 */
-.detail-portal .sidecard__head {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
-  min-height: 44px;
-  border: 0; background: transparent; padding: 0; margin: 0; font: inherit;
-  color: inherit; cursor: pointer; text-align: left;
-}
-.detail-portal .sidecard__chev { display: inline-block; color: var(--faint); transition: transform 0.16s ease; }
-/* 展开方向与阶段卡（.stage__chev--open）一致：rotate(180deg) 朝上；
-   原 rotate(90deg) 把「▾」转成朝左，看不出是展开态（2026-10-08 走查 #77）。 */
-.detail-portal .sidecard__chev--open { transform: rotate(180deg); }
-.detail-portal .sidecard__body { display: grid; gap: 10px; align-content: start; }
-/* 折叠态摘要：一行真实内容，避免收起后只剩「设计意图 + 箭头」像空卡 */
-.detail-portal .sidecard .sidecard__preview {
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: calc(12px * var(--mk-fs-scale));
-  line-height: 1.5;
-  color: var(--faint);
-  overflow-wrap: anywhere;
-}
-/* 卡内子分区（接下来 / 原文预览）：与主 kicker 同语言、低一档 */
-.detail-portal .sidecard__sub { display: grid; gap: 6px; align-content: start; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px; }
-.detail-portal .sidecard__sub-head { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); }
 .detail-portal .materials-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .detail-portal .materials-list > li { display: flex; flex-direction: column; gap: var(--wf-space-1); }
 .detail-portal .materials-list strong { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); }
@@ -192,58 +157,7 @@
 }
 :is(.detail, .detail-portal) .tag--blue { background: color-mix(in srgb, var(--blue) 9%, transparent); color: var(--blue-deep); }
 /* .next-list 随「接下来」卡片一并删除（2026-11-06 走查 图1/2/3） */
-.detail-portal .sidecard__sum { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 9px; }
-.detail-portal .sidecard__text { font-size: calc(13px * var(--mk-fs-scale)); }
-.detail-portal .sidecard__intent-title {
-  font-size: calc(14px * var(--mk-fs-scale));
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.detail-portal .sidecard__intent-title--expanded { display: block; overflow: visible; }
-.detail-portal .sidecard__rows { margin: 0; display: grid; gap: var(--wf-space-2); }
-.detail-portal .sidecard__row { display: grid; gap: 2px; }
-.detail-portal .sidecard__row dt { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); letter-spacing: 0.03em; }
-.detail-portal .sidecard__row dd { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
-.detail-portal .sidecard__bg { border-top: 1px dashed var(--line); padding-top: 8px; }
-/* 调整历史卡：来源路径链接 + 与快照回退区的互引说明 */
 .detail-portal .lineage-link { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--blue); text-decoration: underline; }
-/* 「还没调整过 + 初始创建时间」：不是卡，是一句事实说明，与两家依据信息同栏。 */
-.detail-portal .sidecard__lineage-none {
-  margin: 0;
-  padding: 0 4px;
-  font-size: calc(12px * var(--mk-fs-scale));
-  line-height: 1.6;
-  color: var(--faint);
-}
-/* 2026-11-30 走查：这是原生 button，之前只写了 display/font/color，浏览器默认边框
-   在软阴影卡片里露出一圈直角硬框。收成统一轻按钮：圆角胶囊 + 极浅中性底 + 无描边。 */
-.detail-portal .sidecard__bg-head {
-  display: inline-flex; align-items: center; gap: 5px;
-  min-height: 30px; padding: 0 10px; margin-left: -10px;
-  border: 1px solid transparent;
-  border-radius: var(--wf-radius-md);
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
-  font: inherit;
-  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; letter-spacing: 0.03em; color: var(--faint);
-  cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
-}
-.detail-portal .sidecard__bg-head:hover {
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
-  border-color: color-mix(in srgb, var(--line) 65%, transparent);
-  color: var(--blue-deep);
-}
-.detail-portal .sidecard__bg-head:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
-.detail-portal .sidecard__bg-chev { font-size: calc(12px * var(--mk-fs-scale)); transition: transform 0.15s ease; }
-.detail-portal .sidecard__bg-chev--open { transform: rotate(180deg); }
-.detail-portal .sidecard__bg-text { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); white-space: pre-wrap; }
-/* 弹层内平铺时的段名（2026-12-05）：折叠按钮撤掉了，仍需一个「问题背景」标签定位，
-   否则那段正文接在字段表后面看不出是新的一节。 */
-.detail-portal .sidecard__bg-label { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; letter-spacing: 0.03em; color: var(--faint); }
-
 @media (max-width: 1100px) {
   .detail__main { padding: 14px 14px 32px; }
   .detail__grid { grid-template-columns: 1fr; }

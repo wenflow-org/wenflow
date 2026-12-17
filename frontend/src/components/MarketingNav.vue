@@ -215,8 +215,9 @@ const {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  padding: 0 18px;
+  --mk-nav-btn-h: 44px; --mk-nav-btn-px: 18px;
+  min-height: var(--mk-nav-btn-h);
+  padding: 0 var(--mk-nav-btn-px);
   /* 2026-12-16 设计契约首批：顶栏 CTA 走控件档 8px（原 pill），高度/内边距/字号不变 */
   border-radius: var(--wf-radius-md);
   font-size: calc(15px * var(--mk-fs-scale));
@@ -241,6 +242,9 @@ const {
 .mknav__btn--primary {
   color: var(--wf-text-on-primary);
   background: var(--blue);
+  /* 光学补偿：实心蓝视觉外扩；主 CTA 比同排描边钮矮/窄一档（相对约 8% 高、6% 宽），按断点变量自动缩放 */
+  min-height: calc(var(--mk-nav-btn-h) - 3px);
+  padding-inline: calc(var(--mk-nav-btn-px) - 3px);
 }
 /* 悬停改用 darker 蓝档（--blue-deep 即 --wf-color-primary-dark），不给投影 */
 .mknav__btn--primary:hover {
@@ -250,8 +254,7 @@ const {
    否则会和中间导航的当前选中态撞脸（2026-11-30 用户走查）。 */
 @media (min-width: 1024px) {
   .mknav__acts .mknav__btn {
-    min-height: 38px;
-    padding: 0 14px;
+    --mk-nav-btn-h: 38px; --mk-nav-btn-px: 14px;
     font-size: calc(14px * var(--mk-fs-scale));
   }
 }
@@ -377,6 +380,7 @@ const {
   /* 两颗 CTA 并排各占半格：次级 ghost 在左、主 primary 在右（与页头同序） */
   .mknav__cta-row {
     display: grid;
+    align-items: center;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--wf-space-2);
   }
@@ -396,8 +400,7 @@ const {
     gap: var(--wf-space-2);
   }
   .mknav__btn {
-    min-height: 40px;
-    padding: 0 14px;
+    --mk-nav-btn-h: 40px; --mk-nav-btn-px: 14px;
     font-size: calc(14px * var(--mk-fs-scale));
   }
 }
@@ -442,8 +445,7 @@ const {
     padding: 10px 18px;
   }
   .mknav__btn {
-    min-height: 48px;
-    padding: 0 20px;
+    --mk-nav-btn-h: 48px; --mk-nav-btn-px: 20px;
     font-size: calc(16px * var(--mk-fs-scale));
   }
 }

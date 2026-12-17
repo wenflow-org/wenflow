@@ -1,4 +1,5 @@
 import { logger } from '../../utils/logger';
+import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
 import { enqueueTeachingMaterialSupplementJob } from '../jobs/handlers/teaching-material.jobs';
 import { } from './KnowledgeStateService';
 import {
@@ -111,6 +112,9 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
   // 报告 met 按放宽口径落库；否则 lessonReport.met=false 会继续让 finalize 契约门 409。
   const overloadDowngraded = isOverloadRelaxedLessonPhase(phaseView?.state)
     || isOverloadRelaxedLessonPhase(previousTeachingState.lessonPhase);
+  const evidenceMode = resolveEvidenceV2Assignment({ userId: session.userId, pathId: session.learningPathId }).enabled
+    ? 'v2' as const
+    : undefined;
   const lessonReport = buildLessonReport({
     contract: lessonContract,
     evaluation: contractEvaluation,
@@ -119,6 +123,7 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
     teachingTurns,
     exitTicket: exitTicketState,
     overloadDowngraded,
+    ...(evidenceMode ? { evidenceMode } : {}),
   });
 
   const persistedMessages = [...updatedMessages, assistantMessage];

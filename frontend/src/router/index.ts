@@ -250,7 +250,7 @@ const router = createRouter({
   }
 });
 
-router.beforeEach(async (to, _from, next) => {
+router.beforeEach(async (to, from, next) => {
   /* 退役 tab 老深链（健康检查/漂移/对账）→ 健康中心独立页。
      此前改投写在 Skills.vue 的 query watch 里，要等控制台首屏启动完、Skills 场景挂载后才发生，
      实测 3-5s 内用户先看到的是目标错误的页面；路由级在导航瞬间完成改投（2026-09-29 功能走查）。 */
@@ -276,16 +276,15 @@ router.beforeEach(async (to, _from, next) => {
   /* 运营中心的系统页签 2026-11-01 迁入「系统设置」：老深链（含站外书签、健康中心与
      审计日志里写死的地址）一律路由级改投，别等 OpsHub 挂载后用 watch 兜——那样用户会先
      看到一个已经不存在这些页签的运营中心。?user= 等定位参数原样带走。
-     2026-11-11：运维工具页签下线，?tab=tools 与 /admin/system-settings?tab=tools 改投健康中心。
+     2026-11-11：运维工具页签一度下线；2026-12-17 起放回系统设置 tools 页签（旧 /admin/ops-tools 改投）。
      2026-12-06：插件页签下线；/admin/addons、/admin/external-capabilities 与
      /admin/api-config?tab=addons 在别名区直接改投 /admin/system-settings?tab=api。
      注意 /admin/api-config?tab=addons|virtual|security 的改投**不在这里**：
      它们走别名区的函数式 redirect，进 beforeEach 时 path 早已不是 api-config。 */
   if (to.path === '/admin/ops-hub' && typeof to.query.tab === 'string') {
     if (to.query.tab === 'tools') {
-      const query = { ...to.query };
-      delete query.tab;
-      next({ path: '/admin/health-center', query, replace: true });
+      // 2026-12-17：运维工具放回「系统设置」页签（原 11-11 曾并回健康中心）
+      next({ path: '/admin/system-settings', query: to.query });
       return;
     }
     const moved: Record<string, string> = { export: 'export', security: 'security', access: 'access' };
@@ -302,13 +301,6 @@ router.beforeEach(async (to, _from, next) => {
       next({ path: '/admin/ops-hub', query, replace: true });
       return;
     }
-  }
-  /* 旧书签直接指向已下线的运维工具页签：改投健康中心（事件投递卡在那里） */
-  if (to.path === '/admin/system-settings' && to.query.tab === 'tools') {
-    const query = { ...to.query };
-    delete query.tab;
-    next({ path: '/admin/health-center', query, replace: true });
-    return;
   }
   /* 复习积压的单用户明细（?userId=）落在学习者详情的「记忆与复习」页签：
      复习积压列表读的是 FSRS 普查（记忆痕迹 / 待复习 / 记忆强度），与同名页签同源；
@@ -473,6 +465,14 @@ router.beforeEach(async (to, _from, next) => {
     return;
   }
   
+  /* 2026-12-17 切换路径防闪：站内进入/切换路径详情前，先等详情预取（≤1.2s，失败放行），
+     新页挂载即有数据，不再先闪一帧整页 loading；首次直达仍由详情页自己的 loading 承接。 */
+  if (to.name === 'V2LearningPathDetail' && typeof to.params.id === 'string' && to.params.id && from.matched.length > 0) {
+    try {
+      const { waitForPathDetailPrefetch } = await import('@/views/learner/path-detail/pathDetailCache');
+      await waitForPathDetailPrefetch(to.params.id);
+    } catch { /* 预取失败不拦导航 */ }
+  }
   next();
 });
 

@@ -25,15 +25,21 @@ describe('课堂准备态：与正文同列的全高工作台', () => {
     expect(page).toContain('.learn__stage--terminal { justify-content: center; align-items: center;');
   });
 
-  it('加载态骨架与正文同构：阶段条 + 气泡 + 板书 + 输入栏', () => {
-    expect(page).toContain('.stage-card--loading');
-    expect(page).toContain('class="stage-skel__lessonbar"');
+  it('加载态骨架与正文同构（2026-12-18）：同一套 learn__body / boardrail / tutor / composer 壳——宽屏左板书 440 + 右 tutor，不再自定义「聊天左·板书右」窄单卡', () => {
+    expect(page).toContain('class="learn__stage learn__stage--loading"');
+    expect(page).toContain('class="learn__body learn__body--with-board"');
+    expect(page).toContain('class="boardrail stage-skel__rail"');
+    expect(page).toContain('class="tutor stage-skel__tutor"');
     expect(page).toContain('class="stage-skel__msg stage-skel__msg--ai"');
     expect(page).toContain('class="stage-skel__msg stage-skel__msg--user"');
-    expect(page).toContain('class="stage-skel__composer"');
-    expect(page).toMatch(/\.stage-skel__main \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) minmax\(220px, 300px\);/);
-    expect(page).toMatch(/\.stage-board \{[\s\S]*?border: 1px solid var\(--line\)/);
-    expect(page).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.stage-board \{ display: none; \}/);
+    expect(page).toContain('class="composer stage-skel__composer"');
+    expect(page).toContain('class="composer__box stage-skel__composer-box"');
+    expect(page).toMatch(/\.v2-page\.learn \.learn__stage--loading \{[\s\S]*?max-width: 880px;/);
+    expect(page).toMatch(/@media \(min-width: 1200px\) \{\s*\.v2-page\.learn \.learn__stage--loading \{ max-width: 1520px; \}/);
+    expect(page).toMatch(/\.v2-page\.learn \.learn__stage--loading > \.learn__body \{[\s\S]*?padding: 0;/);
+    expect(page).not.toContain('stage-skel__main');
+    expect(page).not.toContain('stage-board__canvas');
+    expect(page).not.toContain('.learn .stage-board {');
   });
 
   it('加载态只报状态，不写等待说明', () => {

@@ -276,7 +276,7 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     await flushPromises();
     // 创建结果改用卡墙顶部持久结果条（toast 3 秒消失，而实例不在这面墙上）
     expect(w.find('.vlc-created').text()).toContain('已派生 1 个学习者');
-    expect(w.find('.vlc-created').text()).toContain('去虚拟学习者');
+    expect(w.find('.vlc-created').text()).toContain('查看这个学习者');
     const failed = document.body.querySelector('.cdd-failed');
     expect(failed?.textContent).toContain('英语复读生');
     expect(failed?.textContent).toContain('未勾选任何任务');

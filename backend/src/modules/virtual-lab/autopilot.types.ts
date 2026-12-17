@@ -113,7 +113,7 @@ export class AutopilotQueueFullError extends Error {
   readonly statusCode = 409
 
   constructor(used: number, limit: number) {
-    super(`自动驾驶并发已达上限（${used}/${limit}），请先暂停部分会话或稍后重试`)
+    super(`自动运行名额已达上限（${used}/${limit}），请先暂停部分会话或稍后重试`)
     this.name = 'AutopilotQueueFullError'
   }
 }

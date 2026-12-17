@@ -185,6 +185,8 @@ export interface LessonContractEvaluation {
 }
 
 export interface LessonReport extends LessonContractEvaluation {
+  /** A/B 标识：v2 试点（停用 ktEstimate 自述独立证据）；缺省即 legacy。 */
+  evidenceMode?: 'v2';
   generatedAt: string;
   teachingTurns: number;
   evidence: LessonEvidence[];
@@ -745,6 +747,7 @@ export function buildLessonReport(input: {
   exitTicket?: ExitTicket | null;
   /** 系统已因过载降级（persisted lessonPhase.overloadDowngraded / 本轮 phaseView）：契约门按合法放宽处理 */
   overloadDowngraded?: boolean;
+  evidenceMode?: 'v2';
   now?: string;
 }): LessonReport {
   const ticket = input.exitTicket && typeof input.exitTicket === 'object' ? input.exitTicket : null;
@@ -801,6 +804,7 @@ export function buildLessonReport(input: {
       examplesUsed: Object.values(input.branchState.exampleUsedByKc).reduce((sum, value) => sum + (Number(value) || 0), 0),
     },
     parkingLot: input.branchState.parkingLot.slice(-20),
+    ...(input.evidenceMode ? { evidenceMode: input.evidenceMode } : {}),
     ...(ticketAsked
       ? {
           exitTicket: {
@@ -943,10 +947,14 @@ export function evaluateLessonContractGate(
   const artifacts = parseSessionArtifacts(teachingState);
   const contract = artifacts.lessonContract as LessonContract | undefined;
   const report = artifacts.lessonReport as LessonReport | undefined;
+  // evidence-v2 试点：报告仍写 met=false 与原因，但不再把该数值汇总当硬门拦截
+  // 完成/结算。baseline 报告没有 evidenceMode，行为不变。
+  const evidenceV2 = report?.evidenceMode === 'v2';
   const enforced = !!contract
     && Array.isArray(contract.coreKcs)
     && contract.coreKcs.length > 0
-    && process.env.LESSON_CONTRACT_ENFORCE !== '0';
+    && process.env.LESSON_CONTRACT_ENFORCE !== '0'
+    && !evidenceV2;
   // 2026-12-16：过载降级是系统主动放宽课内负荷的合法信号；直接读 lessonPhase 而不是只信旧报告，
   // 这样修复前已落库（report.met=false、无 overload 字段）的过载课也能按同一最低门槛结算。
   // 复核收窄：旧报告 fallback 不再无条件 met —— 0 独立证据/未达 minTurns 仍必须拦；enforced 语义不变。

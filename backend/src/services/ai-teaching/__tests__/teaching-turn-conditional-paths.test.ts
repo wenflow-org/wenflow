@@ -63,6 +63,11 @@ const SKELETON = {
 
 const SESSION_BARE = { id: 'sess-bare', userId: 'user-1', mode: 'learn', messages: [], knowledgeState: [], teachingState: {} } as never;
 
+const PATH_ANCHOR = {
+  bigQuestion: '追及问题为什么要看速度差？',
+  skeleton: ['先看清谁追谁', '再找路程差与速度差', '最后列式并检验'],
+};
+
 const SESSION_RICH = {
   id: 'sess-rich',
   userId: 'user-1',
@@ -90,6 +95,7 @@ const CONTEXT_RICH = {
   priorLearningContext: { adjacent: { unresolvedPoints: [] }, sameTask: null, priorMilestoneMastery: [] },
   learnerInsights: [{ type: 'pacing', claim: '示例之后更顺', action: '先给例子再提问' }],
   taskKcs: [{ kcId: 'KC-1', name: '区分速度和与速度差' }],
+  pathAnchor: PATH_ANCHOR,
   teachingStrategyGuidance: {
     explanationStyle: 'worked-example',
     interactionPattern: 'guided',
@@ -252,5 +258,35 @@ describe('条件条款路径 ↔ 真实装配对账（teaching-turn.yaml 的 〔
     ).map((rule) => rule.when);
     expect(phase).toContain('lessonPhase');
     expect(phase).not.toContain('!lessonPhase');
+  });
+
+  it('P1：scenario 装配 pathAnchor，taskKcs 的 truthCard 随条目下发；旧上下文不注入 pathAnchor', async () => {
+    const built = await buildTeachingTurnInput(
+      SESSION_RICH,
+      {
+        ...(CONTEXT_RICH as unknown as Record<string, unknown>),
+        taskKcs: [{
+          kcId: 'KC-1',
+          name: '区分速度和与速度差',
+          taxonomy: 'conceptual',
+          truthCard: {
+            claim: '追及问题的关键是速度差',
+            criteria: [{ id: 'KC-1.c1', text: '能说出先找速度差' }],
+            sourceStatus: 'draft',
+          },
+        }],
+      } as never,
+      {},
+    );
+    const scenario = built.scenario as {
+      pathAnchor?: { bigQuestion: string | null; skeleton: string[] };
+      taskKcs?: Array<{ truthCard?: { claim?: string; criteria?: Array<{ id: string }> } }>;
+    };
+    expect(scenario.pathAnchor).toEqual(PATH_ANCHOR);
+    expect(scenario.taskKcs?.[0]?.truthCard?.claim).toBe('追及问题的关键是速度差');
+    expect(scenario.taskKcs?.[0]?.truthCard?.criteria?.[0]?.id).toBe('KC-1.c1');
+
+    const legacy = await buildTeachingTurnInput(SESSION_BARE, SKELETON as never, {});
+    expect(legacy.scenario).not.toHaveProperty('pathAnchor');
   });
 });

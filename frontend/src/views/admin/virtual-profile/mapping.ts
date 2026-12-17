@@ -19,6 +19,12 @@ export function sanitizeStoryTitle(raw: unknown, index: number): string {
   return title
 }
 
+/** 分诊守门故事（eval.expect=triage ⇔ story.goalSeed.expectPlan=false）只用于评测，
+ *  不会生成学习路径：普通画像/故事池/发起流程一律不展示，避免又跑出「已完成但空路径」。 */
+export function isTriageStory(s: Pick<StoryItem, 'goalSeed'> | { goalSeed?: Record<string, unknown> | null }): boolean {
+  return !!s.goalSeed && s.goalSeed.expectPlan === false
+}
+
 export function mapStoryItem(s: Record<string, unknown>, index: number): StoryItem {
   const stats = (s.stats || {}) as Record<string, unknown>
   const latestRunRaw = (s.latestRun || null) as Record<string, unknown> | null

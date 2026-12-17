@@ -286,8 +286,12 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(card.exists()).toBe(true);
     expect(card.text()).toContain('尚未运行');
     expect(card.text()).toContain('已运行');
-    // 未运行 → 主操作是「开始运行」，且不发请求前只渲染入口
-    expect(card.findAll('button').map((b) => b.text())).toContain('开始运行');
+    // 2026-12-18 生命周期统一：主操作「开始运行」只在顶部控制台出现一次；
+    // 侧栏卡只留状态读数与课堂记录/执行日志两个只读出口，不再重复长一颗开始钮。
+    const consoleBtns = w.findAll('.cp-console__actions button').map((b) => b.text());
+    expect(consoleBtns).toEqual(['开始运行', '终止实验']);
+    expect(card.findAll('button').map((b) => b.text())).toEqual(['课堂记录', '执行日志']);
+    expect(w.find('.mk-hero__pills .mk-badge').text()).toBe('尚未运行');
     w.unmount();
   });
 
@@ -308,8 +312,36 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(card.text()).toContain('运行中');
     expect(card.text()).toContain('已推进 6 步');
     expect(card.text()).toContain('心跳');
-    // 运行中仍锁页签：黑盒不渲染阶段正文，切了只会看到同一张卡
-    expect(w.findAll('.cp-steptab').every((t) => t.attributes('disabled') !== undefined)).toBe(true);
+    // 2026-12-18 用户走查：黑盒运行态卡归右栏；左主区恢复真实阶段内容，运行中也能切页签
+    expect(w.find('.cp-sidebar .cp-bbstate').exists(), '黑盒运行态卡应在右栏').toBe(true);
+    expect(w.find('.cp-main .cp-bbstate').exists(), '黑盒运行态卡不应再占左侧主区').toBe(false);
+    const tabs = w.findAll('.cp-steptab');
+    expect(tabs.length).toBe(4);
+    expect(tabs.every((t) => t.attributes('disabled') === undefined), '运行中页签应可切换').toBe(true);
+    // 2026-12-18 用户补充：空数据的页签也要能切换；切过去统一用 MkEmptyState（图标盘 + 标题 + 说明，
+    // 居中、吃满卡片），不再各自手写 cp-none / cp-stage-empty 小字（「空态设计不对，参考其他的空态设计」）
+    const tabsToTry: Array<[string, string, string]> = [
+      ['目标', 'cp-tabpanel-goal', '尚未产生目标对话'],
+      ['路径', 'cp-tabpanel-path', '尚未生成学习路径'],
+      ['学习', 'cp-tabpanel-learning', '学习者尚未开始首节课'],
+      ['总结', 'cp-tabpanel-wrapup', '还没有课后总结'],
+    ];
+    for (const [label, panelId, emptyTitle] of tabsToTry) {
+      const tab = w.findAll('.cp-steptab').find((t) => t.text().includes(label))!;
+      await tab.trigger('click');
+      await settle();
+      expect(tab.attributes('aria-selected'), `点「${label}」后应选中`).toBe('true');
+      const panel = w.find(`#${panelId}`);
+      expect(panel.exists(), `空数据也应切到「${label}」页`).toBe(true);
+      const empty = panel.find('.mk-empty');
+      expect(empty.exists(), `「${label}」空态应走共享 MkEmptyState`).toBe(true);
+      expect(empty.find('.mk-empty__icon svg').exists(), `「${label}」空态应带图标盘`).toBe(true);
+      expect(empty.find('strong').text()).toBe(emptyTitle);
+      expect(empty.classes()).not.toContain('mk-empty--compact');
+      expect(panel.find('.cp-none,.cp-stage-empty,.cp-learn-empty').exists(), '不应退回私有空态样式').toBe(false);
+      expect(w.find('.cp-sidebar .cp-bbstate').exists()).toBe(true);
+      expect(w.find('.cp-main .cp-bbstate').exists()).toBe(false);
+    }
     // 运行中主操作是「暂停」；终止仍在，重跑禁用
     const btns = w.findAll('.cp-console__actions button').map((b) => b.text());
     expect(btns).toContain('暂停');
@@ -418,17 +450,22 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('黑盒进程控制：继续运行 + 按原输入重跑 + 终止实验；辅助模式不出现', async () => {
-    // 进行中黑盒：进程控制三颗齐（2026-12-04 座舱盲盒修复：已跑过轨迹 → 「继续运行」），
-    // 终止可用、重跑禁用（后端契约：只有终态实验可按原输入重跑）
+  it('黑盒进程控制：已暂停给继续运行 + 终止实验；重跑只在终态 hero；辅助模式不出现', async () => {
+    // 2026-12-18 生命周期统一：默认黑盒 fixture 已有公开轨迹且驱动未跑 → 相位=已暂停；
+    // 主操作只有「继续运行」+「终止实验」，禁用态重跑从控制台撤掉（终态 hero 才出现）。
     stableVirtualApi.getVirtualSession.mockResolvedValue(blackboxPayload('active'));
-    const running = await mountCockpit('session', 'vs_bb_1');
-    const runningBtns = running.findAll('.cp-console__actions button');
-    expect(runningBtns.map((b) => b.text())).toEqual(['继续运行', '按原输入重跑', '终止实验']);
-    expect(runningBtns.find((b) => b.text() === '继续运行')!.attributes('disabled')).toBeUndefined();
-    expect(runningBtns.find((b) => b.text() === '终止实验')!.attributes('disabled')).toBeUndefined();
-    expect(runningBtns.find((b) => b.text() === '按原输入重跑')!.attributes('disabled')).toBeDefined();
-    running.unmount();
+    const paused = await mountCockpit('session', 'vs_bb_1');
+    const pausedBtns = paused.findAll('.cp-console__actions button');
+    expect(pausedBtns.map((b) => b.text())).toEqual(['继续运行', '终止实验']);
+    expect(pausedBtns.find((b) => b.text() === '继续运行')!.attributes('disabled')).toBeUndefined();
+    expect(pausedBtns.find((b) => b.text() === '终止实验')!.attributes('disabled')).toBeUndefined();
+    expect(paused.find('.cp-console__actions').text()).not.toContain('按原输入重跑');
+    expect(paused.find('.cp-bbstate').text()).toContain('已暂停（可继续运行）');
+    expect(paused.find('.cp-bbstate').text()).toContain('已暂停：点「继续运行」从断点续跑');
+    expect(paused.find('.cp-bbstate').text()).toContain('最后活动');
+    expect(paused.findAll('.cp-bbstate button').map((b) => b.text())).toEqual(['课堂记录', '执行日志']);
+    expect(paused.find('.mk-hero__pills .mk-badge').text()).toBe('已暂停');
+    paused.unmount();
 
     // 终态黑盒：重跑可点 —— 会新建会话 + 重新消耗 AI 调用，故先二次确认（2026-10-19 运营走查）
     stableVirtualApi.getVirtualSession.mockResolvedValue(blackboxPayload('completed'));
@@ -462,8 +499,49 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     assisted.unmount();
   });
 
+  it('黑盒生命周期统一：正在暂停 / 排队中 各只有一张控制面与一套状态词', async () => {
+    // 2026-12-18 用户「暂停后控制区很奇怪，不同生命周期要统一」：
+    // 正在暂停（stopRequested=true、主循环仍可能在收尾）不给继续/开始/重跑，
+    // 侧栏只读状态；「已暂停」只能等真正停住后出现。
+    stableVirtualApi.getVirtualSession.mockResolvedValue(blackboxPayload('running', {
+      stageResults: {
+        autopilot: { status: 'running', stopRequested: true, steps: 3, startedAt: '2026-12-04T08:30:00.000Z', heartbeatAt: '2026-12-04T08:40:00.000Z' },
+      },
+    }));
+    const stopping = await mountCockpit('session', 'vs_bb_stopping');
+    expect(stopping.find('.mk-hero__pills .mk-badge').text()).toBe('正在暂停');
+    const stoppingBtns = stopping.findAll('.cp-console__actions button');
+    expect(stoppingBtns.map((b) => b.text())).toEqual(['正在暂停（等待当前回合返回）…', '终止实验']);
+    expect(stoppingBtns[0].attributes('disabled')).toBeDefined();
+    expect(stopping.find('.cp-console__actions').text()).not.toContain('按原输入重跑');
+    expect(stopping.find('.cp-console__actions').text()).not.toContain('继续运行');
+    expect(stopping.find('.cp-console__note').text()).toContain('正在等待当前回合收尾');
+    const stoppingCard = stopping.find('.cp-bbstate');
+    expect(stoppingCard.classes()).toContain('cp-bbstate--warn');
+    expect(stoppingCard.find('.mk-card__meta').text()).toBe('正在暂停');
+    expect(stoppingCard.text()).toContain('正在暂停：等当前回合返回后停住');
+    expect(stoppingCard.text()).toContain('正在等待当前回合收尾');
+    expect(stoppingCard.text()).not.toContain('已暂停：点「继续运行」');
+    expect(stoppingCard.findAll('button').map((b) => b.text())).toEqual(['课堂记录', '执行日志']);
+    expect(stopping.find('.cp-run').text()).toContain('正在暂停 · 等待当前回合收口');
+    expect(stopping.find('.cp-run').text()).not.toContain('已请求停止自动运行');
+    stopping.unmount();
+
+    // 排队中：唯一主操作是取消排队；hero / 卡片 / 运行状态同读「排队中」。
+    stableVirtualApi.getVirtualSession.mockResolvedValue(blackboxPayload('running', {
+      stageResults: { autopilot: { status: 'queued', queuePosition: 2 } },
+    }));
+    const queued = await mountCockpit('session', 'vs_bb_queued');
+    expect(queued.find('.mk-hero__pills .mk-badge').text()).toBe('排队中');
+    expect(queued.findAll('.cp-console__actions button').map((b) => b.text()))
+      .toEqual(['取消排队（第 2 位）', '终止实验']);
+    expect(queued.find('.cp-bbstate .mk-card__meta').text()).toBe('排队中');
+    expect(queued.find('.cp-console__note').text()).toContain('正在排队等待运行名额');
+    queued.unmount();
+  });
+
   it.each(['timeout', 'finalization_failed', 'discarded', 'superseded'])(
-    '异常终态 %s 也按终态处理：当前阶段读数挂「中断」，自动驾驶按钮禁用（D8 扩展）',
+    '异常终态 %s 也按终态处理：当前阶段读数挂「中断」，自动运行按钮禁用（D8 扩展）',
     async (status) => {
       const payload = virtualLearningPayload();
       payload.data.status = status;
@@ -477,8 +555,8 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
       const steps = w.findAll('.cp-steptab');
       expect(steps[1].classes()).toContain('cp-steptab--active');
       expect(steps[1].find('.cp-steptab__num').text()).toContain('中断');
-      const ap = w.findAll('button').find((b) => b.text() === '自动驾驶');
-      expect(ap, '终态会话不再提供可点的自动驾驶').toBeTruthy();
+      const ap = w.findAll('button').find((b) => b.text() === '自动运行');
+      expect(ap, '终态会话不再提供可点的自动运行').toBeTruthy();
       expect(ap!.attributes('disabled')).toBeDefined();
       w.unmount();
     }
@@ -513,15 +591,15 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('自动驾驶启动前二次确认：说清终点/回合上限/预算，取消则不调用后端（D9）', async () => {
+  it('自动运行启动前二次确认：说清终点/回合上限/预算，取消则不调用后端（D9）', async () => {
     stableVirtualApi.getVirtualSession.mockResolvedValue(virtualLearningPayload());
     const w = await mountCockpit('session', 'vs_1');
-    const btn = w.findAll('.cp-console__actions button').find((b) => b.text() === '自动驾驶')!;
+    const btn = w.findAll('.cp-console__actions button').find((b) => b.text() === '自动运行')!;
     expect(btn).toBeTruthy();
     await btn.trigger('click');
     await settle();
     expect(confirmState.open).toBe(true);
-    expect(confirmState.title).toBe('启动自动驾驶');
+    expect(confirmState.title).toBe('启动自动运行');
     expect(confirmState.message).toContain('路径全部完成');
     expect(confirmState.message).toContain('成本护栏');
     expect(stableVirtualApi.autopilotStart).not.toHaveBeenCalled();
@@ -550,7 +628,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('顶栏按钮簇与状态徽章同源（2026-10-19 运营走查；五轮 P7 收紧）：自动驾驶已停的会话不再给「暂停/继续」', async () => {
+  it('顶栏按钮簇与状态徽章同源（2026-10-19 运营走查；五轮 P7 收紧）：自动运行已停的会话不再给「暂停/继续」', async () => {
     // 复现原缺陷：会话 status 仍是 running、autopilot.status 已是 stopped。
     // 修前 lifeStateCockpit 只看 status+isPaused → 判 running → 顶栏给「暂停」，
     // 而同屏状态徽章/运行状态卡按 runLifecycleState 判 paused → 一个会话两个状态词。
@@ -561,8 +639,8 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
     const w = await mountCockpit('session', 'vs_1');
     const heroBtns = w.find('.cp-hero, .mk-hero, .cp').findAll('.mk-btn').map((b) => b.text());
-    // 2026-10-31 五轮评审 P7：自动驾驶停机（会话未冻结）时 hero「继续」与操作栏主钮
-    // 「自动驾驶」同义——hero 只留 终止，恢复推进统一走操作栏「自动驾驶」
+    // 2026-10-31 五轮评审 P7：自动运行停机（会话未冻结）时 hero「继续」与操作栏主钮
+    // 「自动运行」同义——hero 只留 终止，恢复推进统一走操作栏「自动运行」
     expect(heroBtns).not.toContain('继续');
     expect(heroBtns).not.toContain('暂停');
     w.unmount();
@@ -581,7 +659,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
 
   it('辅助模式暂停：徽章与运行状态卡同读「已暂停」，主操作改「继续运行」', async () => {
     // 2026-12-10 启停走查：会话 status 仍是 running、autopilot.status=stopped 时，
-    // 修前 hero 写「进行中」、卡 meta 也写「进行中」，与右栏「已停止自动驾驶」互相打架。
+    // 修前 hero 写「进行中」、卡 meta 也写「进行中」，与右栏「已停止自动运行」互相打架。
     const payload = virtualLearningPayload();
     payload.data.status = 'running';
     payload.data.runtime.status = 'running';
@@ -593,11 +671,11 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(cardMeta).toContain('已暂停');
     const actionTexts = w.findAll('.cp-console__actions button').map((b) => b.text());
     expect(actionTexts).toContain('继续运行');
-    expect(actionTexts).not.toContain('自动驾驶');
+    expect(actionTexts).not.toContain('自动运行');
     w.unmount();
   });
 
-  it('辅助模式运行中：主操作写「暂停」而不是「停止自动驾驶」', async () => {
+  it('辅助模式运行中：主操作写「暂停」而不是「停止自动运行」', async () => {
     const payload = virtualLearningPayload();
     payload.data.status = 'running';
     payload.data.runtime.status = 'running';
@@ -606,13 +684,13 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     const w = await mountCockpit('session', 'vs_1');
     const actionTexts = w.findAll('.cp-console__actions button').map((b) => b.text());
     expect(actionTexts).toContain('暂停');
-    expect(actionTexts).not.toContain('停止自动驾驶');
+    expect(actionTexts).not.toContain('停止自动运行');
     w.unmount();
   });
 
   it('终止走会话级终止（dryRun=false），不再只停教学循环', async () => {
     // 2026-12-10 启停走查：goal/path 阶段点「终止」原先调 stop-learning，只落 manualStop，
-    // 会话仍 running，顶栏却同时出现「重试/终止/删除」与「自动驾驶」。
+    // 会话仍 running，顶栏却同时出现「重试/终止/删除」与「自动运行」。
     const payload = virtualLearningPayload();
     payload.data.status = 'running';
     payload.data.currentStage = 'goal';
@@ -635,7 +713,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('运行状态面板接线：自动驾驶排队时给出位次（驱动器行；纯函数另有专测）', async () => {
+  it('运行状态面板接线：自动运行排队时给出位次（驱动器行；纯函数另有专测）', async () => {
     const payload = virtualLearningPayload();
     payload.data.stageResults.autopilot = { status: 'queued', queuePosition: 2 };
     stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
@@ -877,12 +955,56 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(panel.find('.mk-badge').text()).toBe('已确认 · 第 5 轮确认');
     // 对话仍在左栏
     expect(grid.find('.cp-goal-convo .cp-transcripts').exists()).toBe(true);
+    // 2026-12-18 用户走查：左栏顶部「N 条对话 · 已确认」口径行撤掉——对话本身、目标页签轮数、
+    // 右栏确认徽章已把同一信息说清，不再在左栏顶贴一行占位复读。
+    expect(grid.find('.cp-goal-convo .cp-stage-meta').exists()).toBe(false);
+    expect(grid.find('.cp-goal-convo').text()).not.toContain('条对话');
     // 事件锚点：展示面板落在确认前最近一条助手消息后，确认落在用户确认消息后
     expect(grid.findAll('.cp-goal-event').map((n) => n.text())).toEqual([
       '── 向学习者展示了目标确认面板 · 同步至方案预览 ──',
       '── 学习者已确认方案，进入路径生成 ──'
     ]);
 
+    w.unmount();
+  });
+
+  it('目标页右栏：C 端已了解的情况（4/7 三态）与目标确认方案同时显示，只读不重复 C 端动作', async () => {
+    const payload = realTeachingPayload();
+    payload.data.goal.stage = 'completed';
+    payload.data.goal.status = 'completed';
+    payload.data.goal.learnerProfile = {
+      stage: 'completed',
+      understanding: {
+        surface_goal: '对 AI 为什么会涌现、为什么会产生幻觉一直停留在科普层面',
+        pain_points: ['对 AI 为什么会涌现、为什么会产生幻觉一直停留在科普层面', '不想只学提示词技巧'],
+        background_experience: '日常高频使用 AI；了解科普层面的涌现与幻觉说法',
+        available_resources: { time_per_session: '25分钟' },
+        success_criteria: { observable_result: '能用训练目标与下一 token 预测机制解释涌现与幻觉的成因' }
+      },
+      collected: { surface_goal: '对 AI 为什么会涌现、为什么会产生幻觉一直停留在科普层面', motivation: null, expected_time: null }
+    };
+    payload.data.goal.proposal = {
+      proposal: { real_problem: '对 AI 为什么会涌现、为什么会产生幻觉一直停留在科普层面', first_deliverable: '能解释涌现与幻觉的成因', plannedMilestones: 2 },
+      confirmation: { at: '2026-09-30T08:35:00.000Z', channel: 'chat' }
+    };
+    stableVirtualApi.getRealSessionConsole.mockResolvedValue(payload);
+    const w = await mountCockpit('session-real', 'ts_re_1');
+    await w.findAll('.cp-steptab')[0].trigger('click');
+    await settle();
+
+    const side = w.find('.cp-goal-side');
+    expect(side.find('.cp-goal-understood').exists()).toBe(true);
+    expect(side.find('.cp-goal-understood__title').text()).toContain('C 端已了解的情况');
+    expect(side.find('.cp-goal-understood__count').text().replace(/\s+/g, '')).toBe('4/7');
+    expect(side.find('.cp-goal-understood__stage').text().trim()).not.toBe('');
+    expect(side.findAll('.up-field--done')).toHaveLength(4);
+    expect(side.findAll('.up-field--default')).toHaveLength(1);
+    expect(side.findAll('.up-tag').map((n) => n.text())).toEqual(['○学习动机', '○期望周期']);
+    // 目标确认方案仍在右侧，不被新面板顶掉
+    expect(side.find('.cp-goal-panel').exists()).toBe(true);
+    expect(side.find('.cp-goal-panel__title').text()).toContain('目标确认方案');
+    // 只读对照：不出现 C 端专属操作
+    expect(side.find('.cp-goal-understood').text()).not.toContain('开始新规划');
     w.unmount();
   });
 
@@ -967,4 +1089,52 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(learners.every((el) => !el.classes().includes('is-real-learner'))).toBe(true);
     w.unmount();
   });
+
+  it('面板归一：头部 / 左主区 / 右栏同一套 mk-card 壳，空目标态不再重复「暂无记录」', async () => {
+    const payload = virtualLearningPayload();
+    payload.data.status = 'running';
+    payload.data.currentStage = 'goal';
+    payload.data.stageResults = {
+      goal: { stage: 'in-progress', ready: false },
+      path: null,
+      teaching: {},
+      autopilot: { status: 'running', steps: 0, mode: 'assisted' }
+    };
+    payload.data.runtime = {
+      status: 'running',
+      currentStage: 'goal',
+      stageStatus: { goal: {}, path: {}, learning: {} },
+      bindings: { goalConversationId: 'gc_v1' }
+    };
+    payload.data.conversations.goal.messages = [];
+    stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
+    const w = await mountCockpit('session', 'vs_empty_goal');
+
+    // 1) 头部：hero + 控制台在同一张 mk-card 里（2026-12-17 前是裸 hero + 独立圆角控制条）
+    const head = w.find('.cp-headpanel');
+    expect(head.exists()).toBe(true);
+    expect(head.classes()).toContain('mk-card');
+    expect(head.find('.cp-hero').exists()).toBe(true);
+    expect(head.find('.cp-console').exists()).toBe(true);
+    expect(w.find('.cp-headpanel > .cp-console').exists()).toBe(true);
+    // 2) 右栏：预生成路径卡与折叠的运行状态是同一套 mk-card / 卡头 / cp-aside-body；
+    //    运行状态不再用私有 cp-sidebar__section 自画描边圆角
+    expect(w.findAll('.cp-sidebar > .mk-card').length).toBeGreaterThanOrEqual(2);
+    expect(w.find('.cp-sidebar__section').classes()).toContain('mk-card');
+    expect(w.find('.cp-sidebar__section .cp-aside-body').exists()).toBe(true);
+    // 3) 控件：本页不再混用第二套 .cp-btn；控制台、hero、右栏全部走 mk-btn
+    expect(w.find('.cp-console').findAll('.cp-btn')).toHaveLength(0);
+    expect(w.find('.cp-console').findAll('.mk-btn').length).toBeGreaterThan(0);
+    // 4) 虚拟学习者头像与画像页同语义（tone=learner → 紫），不再默认蓝
+    expect(w.find('.mk-hero__avatar').classes()).toContain('mk-hero__avatar--learner');
+    // 5) 空目标态：不再先挂「暂无记录」再挂「尚未产生目标对话」；统一用标准 MkEmptyState
+    expect(w.find('.cp-stage-meta').exists()).toBe(false);
+    const empty = w.find('.cp-goal-convo .mk-empty');
+    expect(empty.exists()).toBe(true);
+    expect(empty.text()).toContain('尚未产生目标对话');
+    expect(empty.text()).toContain('自动运行开始后');
+    expect(empty.classes()).not.toContain('mk-empty--compact');
+    w.unmount();
+  });
+
 });

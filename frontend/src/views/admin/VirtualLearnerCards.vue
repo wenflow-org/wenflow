@@ -151,14 +151,12 @@
         </div>
       </div>
 
-      <!-- 创建成功后的持久结果条（toast 3 秒消失，而实例不在这面墙上）：一句结果 + 一个出口 -->
-      <div v-if="lastCreated" class="vlc-created mk-alert mk-alert--ok" role="status">
-        <span>已派生 {{ lastCreated }} 个学习者</span>
-        <!-- 真路由跳转用 RouterLink（2026-11-02）：此前是 href="#" + @click.prevent，假地址——
-             中键打不开新标签、悬停看不到落点、读屏读到的是「#」 -->
-        <RouterLink to="/admin/virtual-learners" class="mk-link">去虚拟学习者 →</RouterLink>
+      <!-- 创建成功的持久结果条：单个直接去新学习者，多个去列表；不再让运营再找人 -->
+      <div v-if="lastCreatedProfiles.length" class="vlc-created mk-alert mk-alert--ok" role="status">
+        <span>已派生 {{ lastCreatedProfiles.length }} 个学习者</span>
+        <RouterLink :to="lastCreatedProfiles.length === 1 ? `/admin/virtual-learners/${lastCreatedProfiles[0].profileId}` : '/admin/virtual-learners'" class="mk-link">{{ lastCreatedProfiles.length === 1 ? '查看这个学习者 →' : `查看全部 ${lastCreatedProfiles.length} 个 →` }}</RouterLink>
       </div>
-      <!-- 卡库总数多于内置卡库总数时（如老库仍留着 100 张旧卡，现行内置仅 60 张），提示可一键清理旧版退场卡并同步 -->
+      <!-- 卡库总数多于内置卡库总数时（如老库仍留着 100 张旧卡，现行内置仅 56 张可运行卡），提示可一键清理旧版退场卡并同步 -->
       <div v-if="hasExtraStaleNotice" class="vlc-created mk-alert mk-alert--info" role="status">
         <span>当前库内共 {{ summary?.total }} 张卡，现行内置卡库为 {{ libraryInfo?.total }} 张（可能留有旧版退场卡）。</span>
         <span class="vlc-stale-acts">
@@ -1102,9 +1100,9 @@ async function doBatchDelete() {
   }
 }
 
-const lastCreated = ref(0)
-function onDerived(created: Array<{ profileId: string }>) {
-  lastCreated.value = created.length
+const lastCreatedProfiles = ref<Array<{ profileId: string; name: string }>>([])
+function onDerived(created: Array<{ profileId: string; name: string }>) {
+  lastCreatedProfiles.value = created
   clearPick()
   void loadIndex()
 }

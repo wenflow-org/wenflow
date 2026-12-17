@@ -53,6 +53,8 @@ export interface SessionWrapupInput {
     pathTitle?: string | null;
     learnerGoal?: string | null;
     pathSummary?: string | null;
+    /** evidence-v2 A/B 标记：v2 不再让代码二次改写 wrapup 的语义结论。 */
+    evidenceMode?: 'v2';
   };
   learningState?: {
     lss: number;
@@ -772,6 +774,7 @@ export class SessionWrapupAgent {
       // P1-11 确定性剥离兜底：corrective retry 用尽后仍带无数据支撑的保持率断言时，
       // 按小句剥离（不落回 fallback，尽量保住其余内容），保证"编造量化记忆状态"不渲染给学生。
       let summary = rawSummary;
+      const evidenceV2 = input.sessionInfo.evidenceMode === 'v2';
       // 内容正确性第二刀：文本要点算式复算，命中要点剔除（其余保留），只打标不阻塞结课。
       {
         const arithmeticStripped = stripArithmeticMismatchItems(rawSummary);
@@ -791,7 +794,7 @@ export class SessionWrapupAgent {
           });
         }
       }
-      if (!hasReviewHints(input)) {
+      if (!evidenceV2 && !hasReviewHints(input)) {
         const stripped = stripUnsupportedRetentionClaims(summary, false);
         if (stripped.removed.length > 0) {
           summary = stripped.summary;
@@ -802,7 +805,8 @@ export class SessionWrapupAgent {
         }
       }
       // #52 第④例：证据回链——编造的学习证据不得把点推到 mastered
-      {
+      // evidence-v2：这是典型的「代码按原话子串再判 LLM 语义」，v2 跳过；baseline 仍保留。
+      if (!evidenceV2) {
         const verified = verifyKnowledgeEvidence(summary, input.messages);
         if (verified.unverified > 0) {
           summary = verified.summary;

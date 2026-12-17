@@ -296,10 +296,8 @@
    44px 的触屏档更宽松，两档均 ≥36。 */
 @media (max-width: 1100px) {
   .detail .crumbs__back { padding: 9px 0; min-height: 44px; display: inline-flex; align-items: center; }
-  .detail .hero__desc-toggle,
-  .detail-portal .sidecard__intent-toggle { padding: 7px 0; }  /* 19 → 33 */
+  .detail .hero__desc-toggle { padding: 7px 0; }  /* 19 → 33 */
   /* 轻按钮在触屏要保住热区；现在是浅底胶囊，不能再退回透明小字。 */
-  .detail-portal .sidecard__bg-head { min-height: 40px; padding: 0 12px; margin-left: 0; }
 }
 
 
@@ -379,8 +377,6 @@
     .detail .task__goal-label { line-height: 1.4; }
   }
   .detail .stages__empty { padding: 20px 16px; }
-  .detail-portal .sidecard { padding: 12px 14px; }
-  .detail-portal .sidecard strong { font-size: calc(14px * var(--mk-fs-scale)); }
   .detail .stage__title strong { font-size: calc(14px * var(--mk-fs-scale)); }
   .detail__loading { padding: 32px 0; }
   .detail .genbar { padding: 12px 14px; flex-wrap: wrap; }
@@ -402,8 +398,7 @@
   .detail-portal .adjust-dialog__close { width: 36px; height: 36px; }
   /* 「展开全文 / 收起」纯文字链在 375 实测 50×36，低于触屏 40 下限（LY17）：
      抬到 40（仍不动字号） */
-  .detail .hero__desc-toggle,
-  .detail-portal .sidecard__intent-toggle {
+  .detail .hero__desc-toggle {
     min-height: 40px;
     display: inline-flex;
     align-items: center;

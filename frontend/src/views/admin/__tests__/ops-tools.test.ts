@@ -5,7 +5,8 @@
  * 3. 结算失败重试：输入/深链 ?sessionId= 预填、成功结果（动作/结束语义/operationId）、
  *    404 会话不存在与 409 契约门（LESSON_CONTRACT_NOT_SET 等）原文与错误码展示且可修正重试；
  * 4. API 模块：endpoint、encodeURIComponent 与参数传递；
- * 5. 座舱入口源码守卫：仅 finalization_failed 露出「结算重试」，跳运维工具并带 sessionId。
+ * 5. 座舱入口源码守卫：仅 finalization_failed 露出「结算重试」，跳系统设置 tools 页签并带 sessionId；
+ * 6. 2026-12-17：从观测排查侧栏收起（系统设置 tools 页签内嵌）；解释说明占位段落已去掉。
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -131,7 +132,7 @@ async function settle() {
   await flushPromises()
 }
 
-async function mountTools(path = '/admin/ops-tools', attach = false) {
+async function mountTools(path = '/admin/system-settings?tab=tools', attach = false, props: Record<string, unknown> = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/admin/:page?', component: { template: '<div />' } }],
@@ -141,6 +142,7 @@ async function mountTools(path = '/admin/ops-tools', attach = false) {
   const wrapper = mount(OpsTools, {
     global: { plugins: [router] },
     ...(attach ? { attachTo: document.body } : {}),
+    props,
   })
   await settle()
   return { wrapper, router }
@@ -170,6 +172,28 @@ beforeEach(() => {
   h.axiosPost.mockReset()
   h.list.mockResolvedValue(listResponse())
   h.askConfirm.mockResolvedValue(true)
+})
+
+describe('运维工具 · 内嵌形态与文案收敛（2026-12-17）', () => {
+  it('embedded：不渲染自己的 MkPageHead，根节点带 ot-body 供系统设置宿主滚动；独立形态仍有页头', async () => {
+    const embedded = await mountTools('/admin/system-settings?tab=tools', false, { embedded: true })
+    expect(embedded.wrapper.find('.mk-pagehead').exists()).toBe(false)
+    expect(embedded.wrapper.find('.ot-body').exists()).toBe(true)
+    embedded.wrapper.unmount()
+    const standalone = await mountTools()
+    expect(standalone.wrapper.find('.mk-pagehead__title').text()).toBe('运维工具')
+    standalone.wrapper.unmount()
+  })
+
+  it('不再铺解释说明占位段落：两张卡直接从卡头进入操作区', async () => {
+    const { wrapper } = await mountTools()
+    expect(wrapper.find('.ot-note').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('失败与已取消的任务可重新排队')
+    expect(wrapper.text()).not.toContain('仅支持存在失败结算步骤的课堂会话')
+    expect(wrapper.find('.ot-filters').exists()).toBe(true)
+    expect(wrapper.find('.ot-retryform').exists()).toBe(true)
+    wrapper.unmount()
+  })
 })
 
 describe('运维工具 · 后台任务队列（B-07）', () => {
@@ -250,11 +274,16 @@ describe('运维工具 · 后台任务队列（B-07）', () => {
     wrapper.unmount()
   })
 
-  it('空队列给空态说明；顶栏刷新（liveRefreshSeq）重拉当前筛选', async () => {
+  it('空队列走标准空态（图标 + 标题 + 说明 + 刷新出口）；顶栏刷新（liveRefreshSeq）重拉当前筛选', async () => {
     h.list.mockResolvedValueOnce(listResponse({ items: [], counts: { pending: 0, running: 0, completed: 0, failed: 0, cancelled: 0 } }))
     const { wrapper } = await mountTools()
-    expect(wrapper.find('.mk-empty').exists()).toBe(true)
-    expect(wrapper.text()).toContain('当前筛选没有后台任务')
+    const empty = wrapper.find('.mk-empty')
+    expect(empty.exists()).toBe(true)
+    expect(empty.classes()).not.toContain('mk-empty--compact')
+    expect(empty.find('.mk-empty__icon').exists()).toBe(true)
+    expect(empty.text()).toContain('暂无后台任务')
+    expect(empty.text()).toContain('队列里目前没有后台任务记录。')
+    expect(empty.find('.mk-empty__action').text()).toBe('刷新队列')
     expect(wrapper.find('.ot-table').exists()).toBe(false)
     // 无失败时卡头不挂失败徽标
     expect(wrapper.find('#ot-jobs .ot-card__head .mk-badge--bad').exists()).toBe(false)
@@ -265,6 +294,22 @@ describe('运维工具 · 后台任务队列（B-07）', () => {
     await settle()
     expect(h.list).toHaveBeenCalledTimes(2)
     expect(wrapper.findAll('.ot-table tbody tr')).toHaveLength(4)
+    wrapper.unmount()
+  })
+
+  it('筛选为空：空态标题说明筛选，出口「清除筛选」清空条件并重拉', async () => {
+    const { wrapper } = await mountTools()
+    h.list.mockResolvedValueOnce(listResponse({ items: [], counts: { pending: 0, running: 0, completed: 0, failed: 0, cancelled: 0 } }))
+    await countButton(wrapper, '失败').trigger('click')
+    await settle()
+    const empty = wrapper.find('.mk-empty')
+    expect(empty.text()).toContain('当前筛选没有后台任务')
+    expect(empty.find('.mk-empty__action').text()).toBe('清除筛选')
+    h.list.mockResolvedValueOnce(listResponse())
+    await empty.find('.mk-empty__action').trigger('click')
+    await settle()
+    expect(wrapper.findAll('.ot-table tbody tr')).toHaveLength(4)
+    expect(countButton(wrapper, '全部').attributes('aria-pressed')).toBe('true')
     wrapper.unmount()
   })
 
@@ -541,7 +586,7 @@ describe('运维工具 · 结算失败重试（B-08）', () => {
   })
 
   it('?sessionId= 深链预填并聚焦输入框，但不自动提交重试；query 变化同步预填', async () => {
-    const { wrapper, router } = await mountTools('/admin/ops-tools?sessionId=sess_from_cockpit', true)
+    const { wrapper, router } = await mountTools('/admin/system-settings?tab=tools&sessionId=sess_from_cockpit', true)
     try {
       const input = wrapper.find('#ot-session-id')
       expect((input.element as HTMLInputElement).value).toBe('sess_from_cockpit')
@@ -551,7 +596,7 @@ describe('运维工具 · 结算失败重试（B-08）', () => {
       expect(wrapper.find('.ot-retry-result').exists()).toBe(false)
       expect(wrapper.find('.ot-retry-error').exists()).toBe(false)
 
-      await router.push('/admin/ops-tools?sessionId=sess_next')
+      await router.push('/admin/system-settings?tab=tools&sessionId=sess_next')
       await settle()
       expect((wrapper.find('#ot-session-id').element as HTMLInputElement).value).toBe('sess_next')
       expect(h.retryFinalization).not.toHaveBeenCalled()
@@ -593,8 +638,8 @@ describe('座舱结算重试入口（源码守卫）', () => {
     expect(SessionCockpitSource).toContain('@click="goFinalizationRetry"')
     expect(SessionCockpitSource).toContain(">结算重试</button>")
     expect(SessionCockpitSource).toContain("const retryableFinalization = computed(() => String(session.value?.status || '') === 'finalization_failed')")
-    expect(SessionCockpitSource).toContain("path: '/admin/ops-tools'")
-    expect(SessionCockpitSource).toContain('query: { sessionId: id }')
+    expect(SessionCockpitSource).toContain("path: '/admin/system-settings'")
+    expect(SessionCockpitSource).toContain("query: { tab: 'tools', ...(id ? { sessionId: id } : {}) }")
     // 入口不自动写：只导航预填，重试仍由运维工具面板明确提交
     expect(SessionCockpitSource).not.toContain('adminSessionRecoveryApi')
   })

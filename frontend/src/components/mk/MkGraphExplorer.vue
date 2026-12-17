@@ -1,18 +1,17 @@
 <template>
   <div class="mk-ge">
-    <!-- 整屏三态（原型知识图谱屏 wf-view--loading / --empty / --error）：状态视图整体替换
-         「路径筛选轨 + 图卡」，结构与用户侧 V2ResultState 的整屏用法一致（组件本体不动）。
-         动作按钮按宿主接线渲染：V2KnowledgeMap 传入文案并监听事件；admin 未接线 → 只读说明。 -->
+    <!-- 整屏三态：错误 / 加载 / 空态；空态可由宿主用 #empty 插槽换成自己的空态（admin 用 MkEmptyState）。 -->
     <div v-if="error" class="mk-ge__state">
-      <V2ResultState
-        tone="error"
-        title="图谱加载失败"
-        :description="error"
-        :action-text="errorActionText"
-        @action="onRetry"
-      />
+      <slot name="error" :message="error" :action-text="errorActionText">
+        <V2ResultState
+          tone="error"
+          title="图谱加载失败"
+          :description="error"
+          :action-text="errorActionText"
+          @action="onRetry"
+        />
+      </slot>
     </div>
-    <!-- 骨架三段：短条 + 与画布同高的占位块 + 长条（原型 wf-skel 的 bar / bar--xl / bar--lg） -->
     <div v-else-if="loading" class="mk-ge__state" role="status">
       <p class="visually-hidden">图谱加载中…</p>
       <SkeletonLoader variant="lines" :count="1" />
@@ -20,18 +19,19 @@
       <SkeletonLoader variant="lines" :count="1" />
     </div>
     <div v-else-if="!nodes.length" class="mk-ge__state">
-      <V2ResultState
-        tone="empty"
-        title="图谱还是空的"
-        :description="emptyHint"
-        :action-text="emptyActionText"
-        @action="onEmptyAction"
-      />
+      <slot name="empty" :hint="emptyHint" :action-text="emptyActionText">
+        <V2ResultState
+          tone="empty"
+          title="图谱还是空的"
+          :description="emptyHint"
+          :action-text="emptyActionText"
+          @action="onEmptyAction"
+        />
+      </slot>
     </div>
 
     <template v-else>
-      <!-- 图卡：卡壳（border / radius / padding 10px 10px 4px）由宿主出——
-           页面走 .km__card :deep(.mk-ge__card)，admin 嵌在 .mk-card 里不再套一层 -->
+      <!-- 图卡：卡壳由宿主出；页面走 .km__card :deep(.mk-ge__card)，admin 嵌在 .mk-card 里不再套一层 -->
       <div class="mk-ge__card">
         <!-- 工具条：左路径切换、中统计、右视图筛选。统计口径与画布着色一致，四档名见 utils/conceptBands。
              路径切换（§5 2026-11-06 定稿）：原先图卡上方独立的平铺胶囊轨 + 右侧「更多（N）」浮层

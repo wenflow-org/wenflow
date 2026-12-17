@@ -58,7 +58,7 @@ vi.mock('@/api/adminApi', () => ({
   adminAchievementsApi: apiObject(),
   adminLearningContentApi: apiObject(),
   adminDevtoolsApi: apiObject(),
-  // 2026-12-16（D-02）：运维工具场景消费后台任务队列与结算失败重试 API
+  // 2026-12-16（D-02）：运维工具面板（2026-12-17 起为系统设置 tools 页签）消费后台任务队列与结算失败重试 API
   adminBackgroundJobsApi: apiObject(),
   adminSessionRecoveryApi: apiObject(),
   adminApi: apiObject(),

@@ -264,7 +264,8 @@ export function reportBudgetConservation(
 export const PATH_OUTPUT_SKELETON = '{"name":"…","summary":"…","pathDeliverable":"…","totalMilestones":N,"estimatedHours":N,'
   + '"topology":"builder",'
   + '"milestones":[{"stageNumber":1,"title":"…","description":"…","goal":"…","coreConcept":"concept-1"}],'
-  + '"cognitiveCore":{"coreConcepts":[{"id":"concept-1","name":"…","role":"hub","description":"…"},'
+  + '"cognitiveCore":{"bigQuestion":"…","skeleton":["…","…"],'
+  + '"coreConcepts":[{"id":"concept-1","name":"…","role":"hub","description":"…"},'
   + '{"id":"concept-2","name":"…","role":"supporting","description":"…"}],'
   // 重试轮同样受「必须产出拓扑与学科基准锚」约束：骨架漏字段会让首次校验失败的路径
   // 在修复轮丢掉 topology/domainAnchors（2026-11-19 审计）。
@@ -339,10 +340,18 @@ export function validateScopeBinding(parsed: unknown, scope: SubjectScope | null
   const parsedRecord = parsed as { milestones?: unknown } | null | undefined;
   const milestones = Array.isArray(parsedRecord?.milestones) ? parsedRecord.milestones : [];
   if (!milestones.length) return { valid: true as const };
-  // 用短词（term）判命中：阶段标题写的是自然语言，不会逐字复述标签全称
+  // 用短词（term）判命中：阶段标题写的是自然语言，不会逐字复述标签全称。
   const terms = scope.entries.map((entry) => entry.term).filter(Boolean);
+  // 2026-12-18 真实新目标（飞机为什么能飞）暴露的误杀：提示词明确要求“coreConcept 只能从清单里选（可用 id）”，
+  // 模型照做，给 m1/m3 绑了 force-analysis / newton-3；但这里此前只拿标题文本去匹配 term，不看 coreConcept。
+  // 结果 3 阶段里只有 m2 的 goal 恰好写了“动量定理”，1/3 被判 SCOPE_UNBOUND，整条路径生成失败。
+  // 绑定到范围条目 id（或该条目的 label/term）本身就是“落在范围内”的强证据，不应再要求标题重复同一词。
+  const byId = new Set(scope.entries.map((entry) => entry.id));
+  const byLabelOrTerm = new Set(scope.entries.flatMap((entry) => [entry.label, entry.term].filter(Boolean)));
   const namesEntity = (milestone: unknown) => {
-    const entry = milestone as { title?: unknown; description?: unknown; goal?: unknown } | null | undefined;
+    const entry = milestone as { title?: unknown; description?: unknown; goal?: unknown; coreConcept?: unknown } | null | undefined;
+    const coreConcept = typeof entry?.coreConcept === 'string' ? entry.coreConcept.trim() : '';
+    if (coreConcept && (byId.has(coreConcept) || byLabelOrTerm.has(coreConcept))) return true;
     const text = [String(entry?.title || ''), String(entry?.description || ''), String(entry?.goal || '')].join(' ');
     return terms.some((term) => text.includes(term));
   };
@@ -671,6 +680,21 @@ export function renderPreviousPlanForPrompt(plan: unknown): string {
     : [];
   if (coreConcepts.length > 0) lines.push(`- 原核心概念：${coreConcepts.slice(0, 10).join('、')}`);
 
+  // 路径大问题 / 答案骨架（P1）：重调时让模型看到上一版的锚，避免无声改写或丢失。
+  const bigQuestion = typeof coreRecord.bigQuestion === 'string' && coreRecord.bigQuestion.trim()
+    ? coreRecord.bigQuestion.trim()
+    : null;
+  if (bigQuestion) lines.push(`- 原路径大问题：${bigQuestion}`);
+  const skeleton = Array.isArray(coreRecord.skeleton)
+    ? coreRecord.skeleton
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter(Boolean)
+        .slice(0, 5)
+    : [];
+  if (skeleton.length > 0) {
+    lines.push(`- 原答案骨架：\n${skeleton.map((item, index) => `  ${index + 1}. ${item}`).join('\n')}`);
+  }
+
   const milestones = Array.isArray(source.milestones) ? source.milestones : [];
   if (milestones.length > 0) {
     const rendered = milestones.slice(0, 12).map((m, index: number) => {
@@ -750,6 +774,8 @@ export interface PathOutput {
   estimatedWeeks?: number | null;
   cognitiveCore?: {
     cognitiveDomain?: string;
+    bigQuestion?: string;
+    skeleton?: string[];
     coreConcepts?: Array<{
       id?: string;
       name?: string;
@@ -759,6 +785,8 @@ export interface PathOutput {
   };
   cognitiveDesign?: {
     cognitiveDomain?: string;
+    bigQuestion?: string;
+    skeleton?: string[];
     coreConcepts?: Array<{
       id?: string;
       name?: string;

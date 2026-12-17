@@ -40,7 +40,6 @@
          到期总量在 KPI「当前到期」，逐用户到期量在「待复习」列且列表本就按到期倒序；
          200 条痕迹窗口的六档分桶只够说明「哪几天有几个点」，不值得占一整行。
          附带收益：页面不再额外拉一次最近 200 条痕迹（原来只为这条带）。 -->
-
     <div class="mk-card mk-card--fill">
       <div class="mk-card__head">
         <!-- 无卡题（2026-10-16 用户走查「其他地方表格都是没有表名称，用户列表几个字去掉」）：
@@ -104,7 +103,7 @@
         v-else-if="!loading && !rows.length"
         min
         title="暂无记忆痕迹数据"
-        description=""
+        description="学习者完成学习并留下记忆痕迹后，这里会汇总待复习内容。"
         action-text="查看教学会话"
         @action="goTeachingSessions"
       />
@@ -313,6 +312,7 @@
         v-else
         min
         title="没有符合条件的学习者"
+        description="当前筛选条件下没有学习者，清除筛选可查看全部。"
         action-text="显示全部"
         @action="clearFilters"
       />

@@ -4,6 +4,26 @@ import type { ActiveTaskMaterialExcerpt } from '../materials/material-sections';
 import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import type { BranchState, LessonContract } from './lesson-contract';
+import type { TruthCardV1 } from '../../core/truth-card';
+
+/** 本课细粒度知识组件（path-kc-mapping 产出）：truthCard 为 P1 课堂知识主张的单一事实源。 */
+export interface TeachingTaskKc {
+  kcId: string;
+  /** 本 KC 的 canonical 概念身份（truthCard 归一化时由父组/KC 补齐）。 */
+  conceptId?: string;
+  name: string;
+  shortLabel?: string;
+  claim?: string;
+  taxonomy: string;
+  truthCard?: TruthCardV1;
+}
+
+/** 整条路径的大问题与答案骨架（path.aiPromptTemplate.cognitiveCore；旧路径缺省为 null/[]）。 */
+export interface TeachingPathAnchor {
+  bigQuestion: string | null;
+  skeleton: string[];
+}
+
 export interface TeachingScenarioContext {
   userId: string;
   taskId: string;
@@ -20,7 +40,9 @@ export interface TeachingScenarioContext {
     supportingConcepts: string[];
   };
   /** 本课细粒度知识组件（path-kc-mapping 产出，含 kcId）：教学提示词按 KC 粒度对齐 knowledge.points 的依据 */
-  taskKcs: Array<{ kcId: string; name: string; taxonomy: string }>;
+  taskKcs: TeachingTaskKc[];
+  /** 整条路径的大问题/答案骨架：开场与回合据此建立 whole-path frame（旧路径为 null/[]）。 */
+  pathAnchor?: TeachingPathAnchor;
   taskKnowledgeSeeds: TeachingKnowledgePointState[];
   taskProfile: {
     knowledgeType: 'factual' | 'conceptual' | 'procedural' | 'metacognitive' | null;
@@ -303,4 +325,3 @@ export interface TeachingTemporalGap {
   /** 是否达到长间隔阈值（`>= thresholdDays`） */
   isLongGap: boolean;
 }
-

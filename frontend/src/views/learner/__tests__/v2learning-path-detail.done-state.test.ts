@@ -49,10 +49,13 @@ const payload = {
       ],
     },
   ],
+  firstDeliverable: '能独立排出一个不炸班的班表',
   sceneSummary: {
     title: '把客流排班这件事拆开',
+    problemBackground: '周末客流峰值靠拍脑袋，排班总是前松后紧。',
     firstDeliverable: '一份下周排班表',
     targetState: '能独立排班',
+    timeBudget: '每天 1 小时',
   },
 };
 
@@ -80,7 +83,7 @@ describe('路径详情 · 已完成态不是禁用按钮（走查 #5）', () => 
 
   it('状态说明 + 学习记录链，不再有「全部任务已完成」的 btn-ghost', async () => {
     const w = await mountDetail();
-    expect(w.find('.hero__done').text()).toContain('全部 1 个任务已完成');
+    expect(w.find('.hero__done').text()).toContain('1 个任务已全部完成');
     expect(w.find('.hero__done-link').text()).toContain('查看学习记录');
     expect(w.find('.hero__actions span.btn-ghost').exists()).toBe(false);
     const ghostTexts = w.findAll('.hero__actions .btn-ghost').map((el) => el.text());
@@ -94,7 +97,7 @@ describe('路径详情 · 已完成态不是禁用按钮（走查 #5）', () => 
   });
 });
 
-describe('路径详情 · 设计意图收起态给内容摘要（走查 #6）', () => {
+describe('路径详情 · 路径说明弹层直接呈现内容（2026-12-17 走查）', () => {
   afterEach(() => {
     mounted?.unmount();
     mounted = null;
@@ -105,17 +108,24 @@ describe('路径详情 · 设计意图收起态给内容摘要（走查 #6）', 
     listPathReplanSnapshots.mockClear();
   });
 
-  it('收起时显示目标标题，展开后由正文接管、不再复述', async () => {
+  it('弹层内容直接平铺：交付物 / 问题背景 / 时间投入可见，不再有折叠预览或空态占位', async () => {
     const w = await mountDetail();
-    const preview = w.find('.sidecard__preview');
-    expect(preview.exists(), '收起态又只剩「设计意图 + 箭头」').toBe(true);
-    expect(preview.text()).toBe('把客流排班这件事拆开');
-
-    const body = w.find('.sidecard__body');
-    expect(body.attributes('style') || '').toContain('display: none');
-
-    await w.find('.sidecard__head').trigger('click');
-    expect(w.find('.sidecard__preview').exists()).toBe(false);
-    expect(w.find('.sidecard__body').attributes('style') || '').not.toContain('display: none');
+    const modal = w.find('.detail-note');
+    expect(modal.exists()).toBe(true);
+    // 旧的「设计意图」折叠头 + 单行预览占位不再存在
+    expect(modal.find('.sidecard__head').exists()).toBe(false);
+    expect(modal.find('.sidecard__preview').exists()).toBe(false);
+    expect(modal.find('.sidecard__body').exists()).toBe(false);
+    // 真正的信息全部直接展示
+    expect(modal.find('.detail-note__outcome').text()).toContain('能独立排出一个不炸班的班表');
+    expect(modal.find('.detail-note__text--lead').text()).toBe('把客流排班这件事拆开');
+    const bg = modal.findAll('.detail-note__section').find((n) => n.text().includes('为什么这样安排'))!;
+    expect(bg.text()).toContain('周末客流峰值靠拍脑袋');
+    expect(modal.find('.detail-note__meta').text()).toContain('时间投入');
+    expect(modal.find('.detail-note__meta').text()).toContain('每天 1 小时');
+    // 没调整过：不出现「调整历史」空壳，也不出现「还没有调整过 / 初始创建于」占位说明
+    expect(modal.text()).not.toContain('调整历史');
+    expect(modal.text()).not.toContain('还没有调整过');
+    expect(modal.text()).not.toContain('初始创建于');
   });
 });

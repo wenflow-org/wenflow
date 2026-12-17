@@ -982,6 +982,12 @@ describe('课堂阶段条 / 恢复条 / 停止键（2026-12-12 走查）', () =>
     throw new Error('声明块不配平');
   };
 
+  it('刷新还原阶段状态时保留 dialogue 形态：头部不会从 4 步变 6 步、冒出「待自测」', () => {
+    const fn = bare.slice(bare.indexOf('function phaseFromTeachingState'), bare.indexOf('const shouldAskSelfAssess'));
+    expect(fn).toContain("state?.profile === 'dialogue' ? 'dialogue'");
+    expect(fn, '还原时又把 dialogue 折成 full/compact').not.toMatch(/profile: state\?\.profile === 'compact' \|\| count <= 1/);
+  });
+
   it('恢复条用学员阶段名，不直出内部「分段建构」', () => {
     expect(bare).toContain('PHASE_LABELS.find((item) => item.phase === summary.phase)?.label');
     expect(bare, 'resumeWhere 又直接用后端 label（build=分段建构）').not.toMatch(/return seg && total > 1 \? `\$\{summary\.label\}/);
@@ -1006,11 +1012,10 @@ describe('课堂阶段条 / 恢复条 / 停止键（2026-12-12 走查）', () =>
     expect(fn, '又在替学生发「继续上次进度」').not.toContain('继续上次进度');
   });
 
-  it('隐藏未来阶段的断点收窄到 520：630 宽仍完整显示六步', () => {
-    const narrow = [...bare.matchAll(/@media \(max-width: 520px\) \{/g)].map((m) => blockAt(m.index!));
-    expect(narrow.some((b) => b.includes('.lessonbar__step:not(.is-done):not(.is-current) { display: none; }'))).toBe(true);
-    const mobile = [...bare.matchAll(/@media \(max-width: 640px\) \{/g)].map((m) => blockAt(m.index!));
-    expect(mobile.some((b) => b.includes('.lessonbar__step:not(.is-done):not(.is-current)')), '≤640 又开始隐藏未来阶段（630 平板档会缺一段）').toBe(false);
+  it('课堂进度收进要点浮层后，手机档也完整显示所有阶段（不再隐藏未来步 / 整行阶段步）', () => {
+    expect(bare, '旧顶部阶段步对未来阶段的隐藏规则还残留').not.toContain('.lessonbar__step:not(.is-done):not(.is-current)');
+    expect(bare).toContain('.learn .kp__phase .lessonbar__steps { flex-wrap: wrap; overflow: visible; row-gap: 2px; }');
+    expect(bare).toContain('class="lessonbar__steps kp__phase-steps"');
   });
 
   it('恢复条窄屏单行：短句 + nowrap，320 档隐去文字', () => {
@@ -1097,11 +1102,11 @@ describe('课堂阶段条 / 恢复条 / 停止键（2026-12-12 走查）', () =>
     expect(bare).not.toContain('通常需要 10–60 秒');
   });
 
-  it('手机档阶段条不再五件并排：段号让位、板书只剩图标', () => {
+  it('手机档顶部条不再有五件并排 / 整行阶段步：要点与板书一左一右，320 档板书只剩图标', () => {
     const small = [...bare.matchAll(/@media \(max-width: 520px\) \{/g)].map((m) => blockAt(m.index!));
-    expect(small.some((b) => b.includes('.lessonbar__detail { display: none; }')), '≤520 仍把「2/3 段」挤在阶段条里').toBe(true);
-    expect(small.some((b) => b.includes('.lessonbar { flex-wrap: wrap;')), '390 宽阶段步与状态胶囊仍挤一行，末尾阶段被截字').toBe(true);
-    expect(small.some((b) => b.includes('.lessonbar__steps { flex: 1 1 100%; }')), '阶段步没有独占一行').toBe(true);
+    expect(small.some((b) => b.includes('.lessonbar { flex-wrap: wrap; row-gap: 4px; }')), '390 宽多枚入口仍需要允许换行').toBe(true);
+    expect(small.some((b) => b.includes('.lessonbar__steps { flex: 1 1 100%; }')), '旧的顶部阶段步整行规则应随阶段步移除').toBe(false);
+    expect(small.some((b) => b.includes('.lessonbar__detail { display: none; }')), '要点浮层里的段号说明不该再被手机档藏掉').toBe(false);
     const tiny = [...bare.matchAll(/@media \(max-width: 360px\) \{/g)].map((m) => blockAt(m.index!));
     expect(tiny.some((b) => b.includes('.lessonbar__board-text { display: none; }')), '320 档「板书」二字没有让位').toBe(true);
   });

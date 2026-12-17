@@ -10,7 +10,7 @@ import {
 } from '../services/learning/learning-routes.repo';
 import learningService from '../services/learning/learning.service';
 import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
-import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contract';
+import { evaluateSessionClosable } from '../services/ai-teaching/teaching-closure';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
 import { logger } from '../utils/logger';
@@ -275,16 +275,10 @@ export const resolveTaskCompletionSource = (req: express.Request): TaskCompletio
 };
 
 /**
- * 任务结算的课堂契约门（2026-11-19）：与 `SessionFinalizationService.finalize(complete_task)`
- * **同源同口径**——都走 `evaluateLessonContractGate`。
- *
- * 背景：本端点原先直接 `completeTask`，程序化调用方（learning-api / 脚本 / blackbox）可以在
- * 契约未达成时把任务刷成完成，绕开课堂里的 409 门。完成权威必须只有一个：未达成 → 409。
- *
- * 判定对象：
- * - 请求带 `teachingSessionId`（blackbox 补记通道）→ 用该课堂；
- * - 未带 → 用本任务最近一节**正课**（tutor）；复习/延伸课不是任务完成课，不参与判定。
- * - 无课堂（纯路径任务）或旧会话无持久化契约 → 不阻断（enforced=false）。
+ * 任务结算前的课堂校验（2026-12-18 用户口径）：
+ * - 课堂归属 / 任务匹配仍校验；
+ * - `met` 只做报告，不再作为 `LESSON_CONTRACT_NOT_MET` 硬门（语义判断不做第二法官）；
+ * - 仍走 evaluateSessionClosable 的结构性待答检查点门。
  */
 export async function assertLessonContractMetForTaskCompletion(input: {
   userId: string;
@@ -294,17 +288,36 @@ export async function assertLessonContractMetForTaskCompletion(input: {
   const session = input.teachingSessionId
     ? await teachingSessionRepository.getById(input.teachingSessionId)
     : await teachingSessionRepository.findLatestTutorSession(input.userId, input.taskId);
+  // 带 sessionId 时，必须是本人的、本任务的课堂：旧实现遇到他人/不匹配会静默 return 放行。
+  if (input.teachingSessionId) {
+    if (!session) {
+      throw new AppError('课堂会话不存在', { status: 404, code: 'TEACHING_SESSION_NOT_FOUND' });
+    }
+    if (session.userId !== input.userId) {
+      throw new AppError('无权访问该课堂会话', { status: 403, code: 'TEACHING_SESSION_FORBIDDEN' });
+    }
+    if (session.taskId !== input.taskId) {
+      throw new AppError('课堂会话与当前任务不匹配', { status: 409, code: 'TEACHING_SESSION_TASK_MISMATCH' });
+    }
+  }
   if (!session) return;
-  if (session.userId !== input.userId) return;
   if (session.mode === 'review' || session.mode === 'extension') return;
-  const gate = evaluateLessonContractGate(session.teachingState as Record<string, unknown> | null);
-  if (!gate.enforced || gate.met) return;
-  const error = new Error(
-    `本课还有目标没完成：${gate.reasons.join('；') || '还没有足够的课堂表现'}。可以继续作答或查看检查点，也可以提前结束（不计入完成）。`
-  );
-  (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
-  (error as { status?: number }).status = 409;
-  throw error;
+  // 与 SessionFinalizationService.finalize(complete_task) 同一道收束门：
+  // 这条直接完成任务的旁路也要先看末问/检查点/末次检查，不能让未闭合课堂静默结算。
+  // endReason 不由客户端 body 决定（complete_task 的异常原因只会来自服务端状态）。
+  const closable = evaluateSessionClosable({
+    messages: session.messages,
+    teachingState: session.teachingState as Record<string, unknown> | null,
+    allowOpenQuestion: false,
+    // 显式任务完成即学员确认；未答末问留待 wrapup 审计，不再以语义旗标拦完成。
+    waiveOpenQuestion: true,
+    sessionAlreadyClosed: session.status === 'completed',
+  });
+  if (!closable.closable) {
+    const error = new Error(closable.message || '课堂还有未完成的问答');
+    (error as { code?: string; status?: number }).code = closable.code;
+    (error as { status?: number }).status = 409;
+    throw error;
+  }
 }
-
 // 完成任务

@@ -64,6 +64,21 @@ describe('顶栏搜索 · 页签关键词直达', () => {
     wrapper.unmount();
   });
 
+  it.each([
+    ['运维工具', 'tools'],
+    ['后台任务', 'tools'],
+    ['任务队列', 'tools'],
+    ['重排', 'tools'],
+    ['结算', 'tools'],
+    ['重试', 'tools'],
+  ])('搜「%s」→ 系统设置 ?tab=%s（运维工具 2026-12-17 收进系统设置）', async (query, tab) => {
+    const wrapper = await mountShell();
+    const last = await searchAndClick(wrapper, query, '系统设置');
+    expect(last[0]).toBe('system-settings');
+    expect(last[1]).toEqual({ tab });
+    wrapper.unmount();
+  });
+
   it('只登记了「待办」这类非页签名时仍落默认页签（不乱猜 tab）', async () => {
     const wrapper = await mountShell();
     const last = await searchAndClick(wrapper, '待办', '运营中心');

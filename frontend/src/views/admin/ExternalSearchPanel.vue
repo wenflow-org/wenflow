@@ -3,10 +3,9 @@
        单列一张卡：能力说明、启停、当前搜索 / 抓取服务与配置入口都在同一处，
        这里只配置外部 provider 的密钥与入口，不碰 Skill 的 LLM 模型绑定。 -->
   <section class="mk-card xsp" aria-label="联网查资料">
-    <div class="xsp__row">
+    <div class="xsp__row mk-card__head">
       <div class="xsp__main">
         <div class="xsp__head">
-          <span v-if="stepNum" class="xsp__step mono">{{ stepNum }}</span>
           <h3 class="mk-card__title" :title="group.description">联网查资料</h3>
           <span class="xsp__opt">可选</span>
           <span v-if="stateFailed" class="mk-badge mk-badge--warn">启停状态未读取</span>
@@ -185,8 +184,6 @@ import { useOverlay, useMaskClose } from './useOverlay'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import MkSwitch from '@/components/mk/MkSwitch.vue'
 import { toast } from '@/utils/toast'
-
-withDefaults(defineProps<{ stepNum?: string }>(), { stepNum: '' })
 
 const group = PLUGIN_GROUPS[0]
 
@@ -539,18 +536,14 @@ defineExpose({ refresh })
 </script>
 
 <style scoped>
-/* 内衬归 .mk-card__head（2026-12-12 对齐走查）：
-   本卡原来自带 16px 18px 左右内衬，叠加卡头的 12px 16px 后，标题落在 x=34、
-   正文落在 x=18——同页「对话模型」等卡标题与正文同在 x=16，只有这张卡缩进不一致。
-   卡片自身只留下内衬，左右交给卡头/正文各自的 16px，三者才对齐。 */
+/* 与同页三张卡统一：卡头使用共享 .mk-card__head（12px 16px），正文同 16px 左缘；
+   本卡是单行紧凑卡，无正文时去掉卡头底边线。2026-12-17 去掉「04」编号，编号体系整体退场。 */
 .xsp { padding: 0; }
 .xsp__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px 20px;
   flex-wrap: wrap;
-  padding: 13px 18px;
+  padding: 12px 16px;
+  border-bottom: 0;
 }
 .xsp__main {
   display: flex;
@@ -567,22 +560,8 @@ defineExpose({ refresh })
   flex-wrap: wrap;
   min-width: 0;
 }
-.xsp__step {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: var(--wf-radius-xs);
-  background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
-  color: var(--mk-blue-text);
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  flex: none;
-}
 .xsp__opt { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.xsp__error { margin: 0 18px 12px; }
+.xsp__error { margin: 0 16px 12px; }
 .xsp__facts { display: flex; gap: 16px; flex-wrap: wrap; margin: 0; }
 .xsp__facts > div { display: flex; align-items: baseline; gap: 6px; }
 .xsp__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -600,7 +579,7 @@ defineExpose({ refresh })
 /* 卡面直测结果：与卡片正文同左缘，成功绿 / 失败红；长错误在 60em 内折行 */
 .xsp__probe {
   margin: 0;
-  padding: 0 18px 12px;
+  padding: 0 16px 12px;
   max-width: 60em;
   font-size: var(--mk-fs-micro);
   line-height: 1.5;

@@ -225,15 +225,15 @@ fields:
   - fieldId: conceptKcs
     promptRole: hidden-inference
     valueType: array<object>
-    description: 概念级 KC 分解 [{conceptId, kcs[{kcId, name, taxonomy(factual|conceptual|procedural|metacognitive), prerequisiteKCs}]}]；每个 coreConcept 2-5 个 KC
+    description: 概念级 KC 分解 [{conceptId, kcs[{kcId, name(claim 型学科主张), shortLabel, taxonomy(factual|conceptual|procedural|metacognitive), prerequisiteKCs, truthCard(truthCard/v1)}]}]；每个 coreConcept 1-3 个 KC（至多 4）；truthCard 为 claim/criteria/mechanism/边界案例/误区/来源的唯一事实源，默认 sourceStatus=draft、reviewedBy=null
   - fieldId: taskKcLinks
     promptRole: hidden-inference
     valueType: array<object>
-    description: 任务↔KC 关联 [{taskKey, taskTitle, linkedKCs[]}]；taskKey 必须与 subtasks[].taskKey 逐字一致（2026-11 起，标题只作可读备份）；每个 subtask 至少关联 1 个 KC
+    description: 任务↔KC 关联 [{taskKey, taskTitle, linkedKCs[]}]；taskKey 必须与 subtasks[].taskKey 逐字一致（2026-11 起，标题只作可读备份）；每个 subtask 关联 1-2 个主测 KC，primary 在前（linkedKCs[0]），不挂 hub
   - fieldId: kcGraph
     promptRole: derived-presentation
     valueType: object
-    description: KC 前置依赖图 {nodes[{kcId,name,taxonomy}], edges[{from,to,relation=prerequisite}]}——**不接受模型输出**，由后端 deriveKcGraph 从 conceptKcs[].prerequisiteKCs 确定性派生（知识依赖非讲授顺序、无环），物化为概念图供前置闭包查询
+    description: KC 前置依赖图 {nodes[{kcId,name,taxonomy,conceptId?,shortLabel?,claim?,truthCardVersion?}], edges[{from,to,relation=prerequisite}]}——**不接受模型输出**，由后端 deriveKcGraph 从 conceptKcs[].prerequisiteKCs 确定性派生（知识依赖非讲授顺序、无环）；完整 truthCard 只在 conceptKcs[].kcs[].truthCard，不复制到节点；物化为概念图供前置闭包查询
 
 routings:
   # path-agent（确定性定帧）→ path-planning + path-task-design

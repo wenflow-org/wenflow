@@ -66,7 +66,6 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     extensionMode,
   } = rt;
 
-
   /* ---------- 基础 ---------- */
 
   /** 本节在当前阶段的序号（「第 N / M 节」）。数据来自任务详情自带的 milestones.subtasks，
@@ -306,7 +305,7 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
       : null;
     return {
       phase,
-      profile: state?.profile === 'compact' || count <= 1 ? 'compact' : 'full',
+      profile: state?.profile === 'dialogue' ? 'dialogue' : state?.profile === 'compact' || count <= 1 ? 'compact' : 'full',
       segment: state?.segment,
       segmentCount: count,
       ...(count ? { segments } : {}),
@@ -347,7 +346,8 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     if (!closureProposal.value) return;
     const action = isReviewMode.value ? 'complete_review' : 'complete_task';
     closureProposal.value = null;
-    void links.finish(action);
+    // 收束卡「完成并结算」= 学员确认现在收课；带 confirmOpenQuestion 避免服务端二次弹 409，仍有待答 checkpoint 时服务端仍会拒绝。
+    void links.finish(action, { confirmOpenQuestion: true });
   }
   function declineClosure() {
     if (closureProposal.value) closureDeclinedRevision.value = closureProposal.value.revision;
@@ -500,6 +500,10 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
      两条语义分开——完成=已学完并计入进度，结束=不结算。 */
   const canCompleteLesson = computed(() => {
     if (!session.value || completed.value || extensionMode.value) return false
+    /* 2026-12-18（真实课堂回执）：到了 close 阶段，完成入口可用，met 只做报告，不再由它决定
+       能不能下课。以前 dialogue 在 close 后缺一个 KC 证据就既没有完成按钮、也没有回头教的阶段，
+       只剩“继续练习”和隐藏的“提前结束”。学员点完成仍走服务端结构门（待答检查点/末问确认）。 */
+    if (lessonPhase.value?.phase === 'close') return true
     /* lessonReport 是后端契约的权威口径：它把「课末终检」也算进 met。
        只看知识点会在终检未通过时误放「完成本节」，点下去必被 409 拒绝
        （2026-11-20 用户实测：4/4 知识点 + 终检作答空 → 还差几步才能完成）。 */
@@ -513,6 +517,7 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
      但知识点停在 1/2、契约缺独立证据时，旧口径不显示任何缺口卡，学员只能去 ⋯ 菜单
      选「结束学习（不计完成）」。缺口卡要把「还差哪几条 + 继续练习」给到学员。 */
   const showFinishBlocked = computed(() =>
+    !canCompleteLesson.value &&
     shouldShowFinishGapBanner({
       hasLessonReport: !!lessonReport.value,
       contractMet: lessonReport.value?.met,
@@ -560,6 +565,9 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
   const finishBlockedText = computed(() => {
     const items = finishMissingItems.value;
     if (!items.length) return '继续完成课堂要求的检查后即可完成本节。';
+    if (canCompleteLesson.value) {
+      return `${items.join('，')}。你可以继续补充，也可以直接点「完成本节」并确认结算；缺口会如实留在报告里。`;
+    }
     return `${items.join('，')}。完成这些就可以结束本节。`;
   })
   /* 结束提示（2026-11-20 用户走查）：满足完课条件后只在页头多一颗「完成」，

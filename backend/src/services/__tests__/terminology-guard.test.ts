@@ -48,8 +48,8 @@ describe('前端术语单源守卫（阶段 1D）', () => {
     const expected: Array<[string, string]> = [
       ["driftContract: '不一致'", '主叫法（文件↔DB）'],
       ["driftContractQualified: '文件与线上不一致'", '限定词（编排契约↔线上）'],
-      ["driftHash: '编译产物不一致'", '编译产物不一致（W4 哈希）'],
-      ["driftHashQualified: '哈希不一致'", '哈希不一致限定词'],
+      ["driftHash: '哈希不一致'", 'W4 两方哈希不一致'],
+      ["driftHashQualified: 'W4 哈希不一致'", 'W4 哈希不一致限定词'],
       ["driftRuntime: '运行时不一致'", '运行时不一致（遥测）'],
       ["driftTab: '不一致与审计'", '不一致与审计 tab'],
       ["syncToDb: '同步到 DB'", '同步按钮（文件→DB 生效动作）'],

@@ -22,7 +22,14 @@
         height="100%"
         :concept-facts="conceptFacts"
         empty-hint="这位学习者还没有概念图数据，路径生成后会自动补齐前置依赖并生成图谱。"
-      />
+      >
+        <template #empty="{ hint }">
+          <MkEmptyState title="图谱还是空的" :description="hint" />
+        </template>
+        <template #error="{ message }">
+          <MkEmptyState tone="error" title="图谱加载失败" :description="message" />
+        </template>
+      </MkGraphExplorer>
     </section>
   </div>
 </template>
@@ -33,6 +40,7 @@
  * 画布 / 缩放 / 标签行宽等读数口径全部留在 MkGraphExplorer 内部，本宿主只传数据与高度链。
  */
 import MkGraphExplorer from '@/components/mk/MkGraphExplorer.vue'
+import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import type { MkGraphConceptFacts, MkGraphEdge, MkGraphNode } from '@/components/mk/MkGraph.vue'
 import { GRAPH_TRUNCATED_NOTE } from '@/composables/admin/learnerDetailShared'
 

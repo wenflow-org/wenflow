@@ -3,11 +3,11 @@ import { errMsg } from './live'
 
 /**
  * 一个人的运行控制单点（2026-10-21 逻辑重整）：
- * 「暂停 / 继续」是自动驾驶的开关（进度与对话保留），「终止」才是结束会话。
+ * 「暂停 / 继续」是自动运行的开关（进度与对话保留），「终止」才是结束会话。
  * 行内按钮、批量条、画像页都应从这一处取语义，避免同一个"停"在页面上有三种解释。
  */
 
-/** 一个人每条故事的最新会话（自动驾驶只作用于最新会话） */
+/** 一个人每条故事的最新会话（自动运行只作用于最新会话） */
 export interface LatestRunRef {
   storyId: string
   title: string
@@ -40,7 +40,7 @@ export interface RunControlResult {
   failed: number
 }
 
-/** 暂停：停止这个人所有故事最新会话的自动驾驶（学习进度与对话保留，可再继续） */
+/** 暂停：停止这个人所有故事最新会话的自动运行（学习进度与对话保留，可再继续） */
 export async function pauseAutopilotOf(profileId: string): Promise<RunControlResult> {
   const out: RunControlResult = { done: 0, skipped: 0, failed: 0 }
   for (const run of await latestRunsOf(profileId)) {
@@ -53,13 +53,13 @@ export async function pauseAutopilotOf(profileId: string): Promise<RunControlRes
       out.done++
     } catch (e) {
       out.failed++
-      console.error(`会话 ${run.sessionId.slice(0, 8)} 停止自动驾驶失败:`, errMsg(e))
+      console.error(`会话 ${run.sessionId.slice(0, 8)} 停止自动运行失败:`, errMsg(e))
     }
   }
   return out
 }
 
-/** 继续：给这个人所有故事的最新会话重新开启自动驾驶（已在跑的不重复启动） */
+/** 继续：给这个人所有故事的最新会话重新开启自动运行（已在跑的不重复启动） */
 export async function resumeAutopilotOf(profileId: string): Promise<RunControlResult> {
   const out: RunControlResult = { done: 0, skipped: 0, failed: 0 }
   for (const run of await latestRunsOf(profileId)) {
@@ -69,7 +69,7 @@ export async function resumeAutopilotOf(profileId: string): Promise<RunControlRe
     }
     let resumed = false
     try {
-      /* 先清课堂内暂停标志，再启自动驾驶（2026-11-09 运营流程核查）：
+      /* 先清课堂内暂停标志，再启自动运行（2026-11-09 运营流程核查）：
          teaching.paused 是自动循环的停止信号——只调 autopilotStart 时，循环第一轮就
          markStopped，界面报「已继续」但一行不动。非教学阶段（goal/path 的 created 会话）
          没有这个标志，resume 会 409「仅运行中可恢复」，按「无需清理」吞掉。 */
@@ -89,7 +89,7 @@ export async function resumeAutopilotOf(profileId: string): Promise<RunControlRe
         continue
       }
       out.failed++
-      console.error(`会话 ${run.sessionId.slice(0, 8)} 启动自动驾驶失败:`, errMsg(e))
+      console.error(`会话 ${run.sessionId.slice(0, 8)} 启动自动运行失败:`, errMsg(e))
     }
   }
   return out

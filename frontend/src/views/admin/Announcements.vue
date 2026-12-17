@@ -156,7 +156,7 @@
         min
         @action="isFiltered ? clearFilters() : openCreate()"
       >
-        <template #icon><Megaphone :size="22" aria-hidden="true" /></template>
+        <template #icon><Megaphone :size="24" :stroke-width="1.5" aria-hidden="true" /></template>
       </MkEmptyState>
       <!-- 客户端分页（T1 硬约束「列表必须分页」）：筛选后按页切片，卡内尾部吸底 -->
       <Pagination

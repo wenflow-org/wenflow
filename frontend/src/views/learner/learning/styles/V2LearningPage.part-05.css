@@ -475,132 +475,76 @@
   text-align: center;
   overflow: auto;
 }
-/* 加载态：顶部状态行 + 与正文同构的课堂骨架（阶段条 / 气泡 / 板书 / 输入栏） */
-.learn .stage-card--loading {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  align-content: stretch;
-  justify-items: stretch;
-  gap: 20px;
-  text-align: left;
+/* 加载态（2026-12-18 用户走查「骨架结构很奇怪，和真实的有点对不上」）：
+   直接复用正文 .learn__body（≥1200：440 左板书 + 右对话）、.boardrail / .tutor / .composer
+   的几何与皮肤，只把内容换成骨架条；不再自制「窄单卡 + 聊天左 / 板书右」的第二套布局。 */
+.v2-page.learn .learn__stage--loading {
+  max-width: 880px; width: 100%; padding: 14px 16px 18px;
+  display: flex; flex-direction: column; gap: 0;
 }
-.learn .stage-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 10px 14px;
-  min-width: 0;
-  text-align: left;
+@media (min-width: 1024px) {
+  .v2-page.learn .learn__stage--loading { padding: 22px 30px 36px; }
 }
-.learn .stage-status .spinner {
-  width: 28px;
-  height: 28px;
-  border-width: 3px;
-  flex: 0 0 auto;
+@media (min-width: 1200px) {
+  .v2-page.learn .learn__stage--loading { max-width: 1520px; }
 }
-.learn .stage-status h2 {
-  margin: 0;
-  font-size: calc(17px * var(--mk-fs-scale));
-  font-weight: 600;
+.v2-page.learn .learn__stage--loading > .learn__body {
+  flex: 1; min-height: 0; max-width: none; width: 100%; margin: 0; padding: 0;
 }
-.learn .stage-card--loading .stage-card__actions {
-  justify-content: flex-start;
-  margin-top: 0;
-  margin-left: auto;
+.learn .stage-skel__rail { min-height: 0; }
+.learn .stage-skel__railhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; }
+.learn .stage-skel__rail-title { width: 36px; height: 10px; border-radius: var(--wf-radius-sm); }
+.learn .stage-skel__rail-btn { width: 38px; height: 22px; border-radius: var(--wf-radius-sm); }
+.learn .stage-skel__board { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 2px 0 0; }
+.learn .stage-skel__board-head { width: 58%; height: 16px; border-radius: var(--wf-radius-sm); }
+.learn .stage-skel__board-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start; }
+.learn .stage-skel__board-card {
+  display: grid; gap: 8px; padding: 12px;
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--surface) 72%, var(--blue) 4%);
 }
-/* 骨架三行：阶段条 / 主区（气泡 + 板书）/ 输入栏 */
-.learn .stage-skel {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 14px;
-  min-height: 0;
+.learn .stage-skel__board-card i { height: 9px; border-radius: var(--wf-radius-sm); }
+.learn .stage-skel__board-card i:nth-child(1) { width: 72%; }
+.learn .stage-skel__board-card i:nth-child(2) { width: 94%; }
+.learn .stage-skel__board-card i:nth-child(3) { width: 56%; }
+/* 顶栏占真实 lessonbar 的位置（同下边框、同左右内衬 / 高约 48） */
+.learn .stage-skel__tutor > .stage-status {
+  flex: none; min-height: 48px; padding: 9px 20px 10px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+  justify-content: flex-start; text-align: left; border-bottom: 1px solid var(--line);
 }
-.learn .stage-skel__lessonbar { display: flex; align-items: center; gap: 10px; }
-.learn .stage-skel__lessonbar i { width: 74px; height: 10px; border-radius: var(--wf-radius-pill); }
-.learn .stage-skel__lessonbar i:nth-child(1) { width: 46px; }
-.learn .stage-skel__lessonbar span {
-  width: 92px; height: 22px; margin-left: auto;
-  border-radius: var(--wf-radius-pill);
-}
-.learn .stage-skel__main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
-  gap: 18px;
-  min-height: 0;
-}
-.learn .stage-skel__chat {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-  padding: 2px 0;
-}
+.learn .stage-skel__tutor > .stage-status .spinner { width: 26px; height: 26px; border-width: 3px; flex: 0 0 auto; }
+.learn .stage-skel__tutor > .stage-status h2 { margin: 0; font-size: calc(17px * var(--mk-fs-scale)); font-weight: 600; }
+.learn .stage-skel__tutor > .stage-status .stage-card__hint { max-width: 36em; margin: 0; font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7; }
+.learn .stage-skel__tutor > .stage-status .stage-card__actions { justify-content: flex-start; margin-top: 0; margin-left: auto; }
+.learn .stage-skel__scroll { padding: 18px 20px 20px; }
+.learn .stage-skel__chat { display: flex; flex-direction: column; gap: 13px; width: 100%; }
 .learn .stage-skel__msg {
-  display: grid;
-  gap: 8px;
-  width: min(88%, 520px);
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--wf-radius-md) var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xl);
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  display: grid; gap: 8px; padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: var(--wf-radius-xs) var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xl);
+  background: color-mix(in srgb, var(--surface) 72%, var(--blue) 4%);
 }
+.learn .stage-skel__msg--ai { width: 94%; }
 .learn .stage-skel__msg--user {
-  align-self: flex-end;
-  width: min(60%, 340px);
+  align-self: flex-end; width: 76%;
   border-radius: var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xs) var(--wf-radius-xl);
-  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+  border-color: color-mix(in srgb, var(--blue) 26%, transparent);
+  background: color-mix(in srgb, var(--blue) 10%, var(--surface));
 }
 .learn .stage-skel__msg i { height: 10px; border-radius: var(--wf-radius-sm); }
-.learn .stage-skel__composer { display: flex; align-items: center; gap: 10px; }
-.learn .stage-skel__composer i {
-  flex: 1;
-  height: 42px;
-  border: 1px solid var(--line);
-  border-radius: var(--wf-radius-pill);
-  background: color-mix(in srgb, var(--surface) 62%, transparent);
-}
-.learn .stage-skel__composer b { width: 42px; height: 42px; border-radius: var(--wf-radius-md); }
-.learn .stage-board {
-  align-self: stretch;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--wf-radius-lg);
-  background: var(--canvas);
-}
-.learn .stage-skel__lessonbar i,
-.learn .stage-skel__lessonbar span,
+.learn .stage-skel__msg i:last-child { justify-self: start; }
+.learn .stage-skel__composer-box { cursor: default; }
+.learn .stage-skel__composer-line { flex: 1; height: 10px; border-radius: var(--wf-radius-pill); }
+.learn .stage-skel__composer-send { flex: none; width: 32px; height: 32px; border-radius: var(--wf-radius-md); }
+.learn .stage-skel__rail-title,
+.learn .stage-skel__rail-btn,
+.learn .stage-skel__board-head,
+.learn .stage-skel__board-card i,
 .learn .stage-skel__msg i,
-.learn .stage-skel__composer b,
-.learn .stage-board__eyebrow,
-.learn .stage-board__title,
-.learn .stage-board__rows i {
-  border-radius: var(--wf-radius-sm);
+.learn .stage-skel__composer-line,
+.learn .stage-skel__composer-send {
   background: linear-gradient(90deg, var(--mk-surface-2) 25%, var(--surface) 50%, var(--mk-surface-2) 75%);
   background-size: 200% 100%;
   animation: v2lp-stage-shimmer 1.4s ease infinite;
-}
-.learn .stage-board__eyebrow { width: 44px; height: 8px; border-radius: var(--wf-radius-sm); }
-.learn .stage-board__title { width: 72%; height: 14px; border-radius: var(--wf-radius-sm); }
-.learn .stage-board__canvas {
-  flex: 1;
-  min-height: 120px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  border: 1px dashed color-mix(in srgb, var(--line) 82%, var(--blue) 18%);
-  border-radius: var(--wf-radius-lg);
-  background: color-mix(in srgb, var(--surface) 62%, transparent);
-}
-.learn .stage-board__canvas i {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--line) 70%, var(--blue) 30%);
-  background: color-mix(in srgb, var(--blue) 4%, var(--surface));
 }

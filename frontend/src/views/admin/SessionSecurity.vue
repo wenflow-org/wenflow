@@ -175,7 +175,7 @@
         :action-text="hasFilter ? '清除筛选' : ''"
         @action="clearFilters"
       >
-        <template #icon><Lock :size="22" aria-hidden="true" /></template>
+        <template #icon><Lock :size="24" :stroke-width="1.5" aria-hidden="true" /></template>
       </MkEmptyState>
 
       <Pagination

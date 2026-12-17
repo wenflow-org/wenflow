@@ -108,7 +108,7 @@ function makeReport(overrides: Partial<HealthCenterSummaryReport> = {}): HealthC
   // base 分配 = manifest(error items0/1) → core.yaml(warn item2) → 双向 ok（items3 起）→
   // runtime(warn item12 runtime-prompt)：ok 卡插入序先于 warn 卡，排序后必须反超。
   base.health.items[0].base = 'file:manifest';
-  base.health.items[0].fixHint = '点此一键修复：自动重新编译产物并同步数据库；若产物是代码库跟踪文件，完成后需提交代码';
+  base.health.items[0].fixHint = '点此一键修复：自动把 core.yaml 同步到数据库；完成后需提交代码';
   base.health.items[1].base = 'file:manifest';
   base.health.items[2].base = 'file:core.yaml';
   base.health.items[2].fixHint = '需开发处理：定位差异后执行契约同步';
@@ -225,7 +225,7 @@ describe('健康中心（G1）', () => {
        改用术语表的限定词；两类条数（原副行「契约 N + 哈希 M」的人话版）进长释。 */
     expect(cards[1].text()).toContain('契约与哈希不一致');
     expect(cards[1].find('.mk-kpi__hint').exists()).toBe(false);
-    expect(title(1)).toContain('文件与线上 1 条、编译产物 2 条');
+    expect(title(1)).toContain('文件与线上 1 条、W4 哈希 2 条');
     expect(cards[2].text()).toContain('3');                              // 对账异常：登记缺项 1 + 无生效版本 2 + 失效注册 0
     expect(cards[2].find('.mk-kpi__hint').exists()).toBe(false);
     expect(title(2)).toContain('登记总数 8 项');

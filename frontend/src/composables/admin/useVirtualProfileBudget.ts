@@ -86,7 +86,7 @@ export function useVirtualProfileBudget(deps: UseVirtualProfileBudgetDeps) {
       budgetDirty.value = false
       await loadDetail(id, true)
       budgetSavedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-      toast.success('运行预算已保存')
+      toast.success('默认运行预算已保存')
     } catch (e) {
       toast.error(`保存失败：${errMsg(e)}`)
     } finally {

@@ -8,6 +8,9 @@
  * 本测试用 mock 让 `commitTurnState` 抛错，断言三条证据写一次都没发生；
  * 正对照（提交成功）再断言三处都写了、且调用顺序在 commit 之后。
  */
+
+// 真实 processStudentMessage 多回合链路；单条 2–6s，默认 10s 在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()

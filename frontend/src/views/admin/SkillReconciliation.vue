@@ -50,7 +50,7 @@
     </div>
 
     <MkEmptyState
-      v-if="recError"
+      v-if="recError" tone="error"
       title="一致性核查数据加载失败"
       :description="recError"
       action-text="重试"

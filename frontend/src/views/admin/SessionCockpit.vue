@@ -1,9 +1,12 @@
 <template>
   <div class="mk-page mk-page--fill cp">
+    <!-- 头部面板（2026-12-17 面板归一）：hero + 运行时横幅 + 控制台收进同一张 mk-card，
+         与左侧主卡、右侧状态卡同一套壳；控制台从独立描边条变为卡内工具行。 -->
+    <section class="mk-card cp-headpanel">
     <!-- ===== hero（原型 renderSessionDetail）：会话身份 + 状态/阶段 pills + 真实能力动作 =====
          主标题传会话主题（2026-10-04 全站评审 P2-7：截断裸会话 ID 做 24px/700 主标题不可读，
          人类可读主题此前缩在 12.5px 副行）；无主题回退 shortId。会话 ID 降为 pills 行 meta。 -->
-    <MkDetailHero class="cp-hero" :avatar="heroAvatar" :title="heroTitle" :sub="heroSub">
+    <MkDetailHero class="cp-hero" :avatar="heroAvatar" :title="heroTitle" :sub="heroSub" :tone="isRealMode ? 'default' : 'learner'">
       <template #pills>
         <!-- 状态 pill：生命周期合成态（与原顶栏徽章同源，原型 statusPill 位） -->
         <span class="mk-badge" :class="`mk-badge--${heroStatusTone}`" :title="statusTitle">{{ heroStatusText }}</span>
@@ -15,15 +18,15 @@
           :title="`路径进度按子任务统计（与「阶段推进」步点同源）：${pathProgressText}`"
         >路径 {{ pathProgressText }}</span>
         <!-- 运行上下文（2026-12-10 用户「这不重复吗」）：原先单独一条 cp-topbar 承载
-             模式 / 自动驾驶 / 模拟日 / AI 预算，与壳层面包屑、hero 标题和状态条同屏重复。
+             模式 / 自动运行 / 模拟日 / AI 预算，与壳层面包屑、hero 标题和状态条同屏重复。
              现在折成 pills：页面只保留壳层一条头，唯一读数不丢，身份类重复项（仿真操控台
              标题、截断 ID、返回钮）撤掉——返回由壳层面包屑/返回箭头承担。 -->
         <span v-if="!isRealMode" class="mk-badge mk-badge--muted" :title="`仿真操控台 · 会话 ${sessionId}`">{{ modeText }}</span>
         <span
           v-if="!isRealMode && autopilotRunning"
           class="mk-badge mk-badge--info"
-          :title="`自动驾驶进行中：已推进 ${Number(autopilot.steps || 0)} 步（暂停入口在下方控制台）`"
-        >自动驾驶 · {{ Number(autopilot.steps || 0) }} 步</span>
+          :title="`自动运行进行中：已推进 ${Number(autopilot.steps || 0)} 步（暂停入口在下方控制台）`"
+        >自动运行 · {{ Number(autopilot.steps || 0) }} 步</span>
         <span
           v-if="!isRealMode && simClock"
           class="mk-badge mk-badge--muted cp-simday"
@@ -209,54 +212,54 @@
 
     <!-- ===== 统一控制台：该阶段操作（原阶段 tab 导航已收敛进「阶段推进」stepper，操作能力原样保留） =====
          v-if="!isRealMode"（2026-10-11 走查）：条内每个分支都以 !isRealMode 为前提
-         （① 自动驾驶 / ② 阶段操作 / ③′ 黑盒入口），真实会话下恒无内容 → 此前只剩一条
+         （① 自动运行 / ② 阶段操作 / ③′ 黑盒入口），真实会话下恒无内容 → 此前只剩一条
          18px 空带带 1px 下边框，像一条无来由的分隔线；无内容就不渲染。 -->
     <div v-if="!isRealMode && !(isBlackbox && isTerminal)" class="cp-console">
       <div class="cp-console__actions">
-        <!-- ① 执行推进（跨阶段：自动驾驶（全流程后台）/ 停止自动驾驶；黑盒与真实会话不提供） -->
+        <!-- ① 执行推进（跨阶段：自动运行（全流程后台）/ 停止自动运行；黑盒与真实会话不提供） -->
         <template v-if="!isRealMode && !isBlackbox">
           <template v-if="autopilotQueued">
-            <button type="button" class="cp-btn" :disabled="busy" title="自动驾驶运行名额已满，正在排队等待" @click="act('autopilotStop')">取消排队（第 {{ autopilot.queuePosition || 1 }} 位）</button>
+            <button type="button" class="mk-btn" :disabled="busy" title="自动运行运行名额已满，正在排队等待" @click="act('autopilotStop')">取消排队（第 {{ autopilot.queuePosition || 1 }} 位）</button>
           </template>
           <template v-else-if="!autopilotRunning">
-            <button v-if="!autopilotStopping" type="button" class="cp-btn cp-btn--primary" :disabled="autopilotStartDisabled" :title="autopilotStartTitle" @click="act('autopilotStart')">{{ assistedAutopilotLabel }}</button>
-            <button v-else type="button" class="cp-btn" disabled title="已请求暂停：等当前回合返回后停住，进度与对话保留" @click="act('autopilotStart')">正在暂停（等待当前轮返回）…</button>
+            <button v-if="!autopilotStopping" type="button" class="mk-btn mk-btn--primary" :disabled="autopilotStartDisabled" :title="autopilotStartTitle" @click="act('autopilotStart')">{{ assistedAutopilotLabel }}</button>
+            <button v-else type="button" class="mk-btn" disabled title="已请求暂停：等当前回合返回后停住，进度与对话保留" @click="act('autopilotStart')">正在暂停（等待当前回合返回）…</button>
           </template>
-          <button v-else type="button" class="cp-btn" :disabled="busy" title="当前回合结束后暂停，进度与对话保留；点「继续运行」从断点续跑" @click="act('autopilotStop')">暂停</button>
+          <button v-else type="button" class="mk-btn" :disabled="busy" title="当前回合结束后暂停，进度与对话保留；点「继续运行」从断点续跑" @click="act('autopilotStop')">暂停</button>
           <span class="cp-console__sep"></span>
         </template>
 
         <!-- ② 阶段操作（随当前页签切换） -->
         <template v-if="!isRealMode && !isBlackbox && activeTab === 'goal'">
-          <button type="button" class="cp-btn" :disabled="goalStepDisabled" :title="goalStepTitle" @click="act('step')">推进一步</button>
-          <button type="button" class="cp-btn" :disabled="goalAutoDisabled" :title="goalAutoTitle" @click="act('auto')">自动推进目标</button>
-          <button type="button" class="cp-btn" :disabled="advancePathDisabled" :title="advancePathTitle" @click="act('advancePath')">生成路径</button>
-          <button v-if="goalConverged" type="button" class="cp-btn" @click="selectStageTab('path')">前往路径 →</button>
+          <button type="button" class="mk-btn" :disabled="goalStepDisabled" :title="goalStepTitle" @click="act('step')">推进一步</button>
+          <button type="button" class="mk-btn" :disabled="goalAutoDisabled" :title="goalAutoTitle" @click="act('auto')">自动推进目标</button>
+          <button type="button" class="mk-btn" :disabled="advancePathDisabled" :title="advancePathTitle" @click="act('advancePath')">生成路径</button>
+          <button v-if="goalConverged" type="button" class="mk-btn" @click="selectStageTab('path')">前往路径 →</button>
         </template>
         <template v-if="!isRealMode && !isBlackbox && activeTab === 'path'">
-          <button type="button" class="cp-btn" :disabled="advancePathDisabled" :title="advancePathTitle" @click="act('advancePath')">生成路径</button>
+          <button type="button" class="mk-btn" :disabled="advancePathDisabled" :title="advancePathTitle" @click="act('advancePath')">生成路径</button>
           <!-- 教学已启动后本页不再挂「待启动」引导态（2026-10-31 四轮评审 R2）：
                课堂已在「学习」页签推进（甚至已完成第 1 课），主位让给「进入课堂」；
                启动教学只在真正未开始时出现 -->
-          <button v-if="hasLearningProgress" type="button" class="cp-btn cp-btn--primary" title="教学已在「学习」页签进行中" @click="selectStageTab('learning')">进入课堂 →</button>
-          <button v-else type="button" class="cp-btn cp-btn--primary" :disabled="startLearningDisabled" :title="startLearningTitle" @click="act('startLearning')">启动教学</button>
-          <button type="button" class="cp-btn" :disabled="resetPathDisabled" :title="resetPathTitle" @click="act('resetPath')">重建路径</button>
+          <button v-if="hasLearningProgress" type="button" class="mk-btn mk-btn--primary" title="教学已在「学习」页签进行中" @click="selectStageTab('learning')">进入课堂 →</button>
+          <button v-else type="button" class="mk-btn mk-btn--primary" :disabled="startLearningDisabled" :title="startLearningTitle" @click="act('startLearning')">启动教学</button>
+          <button type="button" class="mk-btn" :disabled="resetPathDisabled" :title="resetPathTitle" @click="act('resetPath')">重建路径</button>
         </template>
         <template v-if="!isRealMode && !isBlackbox && activeTab === 'learning'">
-          <button v-if="!hasLearningProgress" type="button" class="cp-btn cp-btn--primary" :disabled="startLearningDisabled" :title="startLearningTitle" @click="act('startLearning')">启动教学</button>
+          <button v-if="!hasLearningProgress" type="button" class="mk-btn mk-btn--primary" :disabled="startLearningDisabled" :title="startLearningTitle" @click="act('startLearning')">启动教学</button>
           <template v-else>
-            <button type="button" class="cp-btn" :disabled="learnStepDisabled" :title="learnStepTitle" @click="act('step')">推进一步</button>
-            <button type="button" class="cp-btn cp-btn--primary" :disabled="learnAutoDisabled" :title="learnAutoTitle" @click="act('auto')">自动推进本课</button>
+            <button type="button" class="mk-btn" :disabled="learnStepDisabled" :title="learnStepTitle" @click="act('step')">推进一步</button>
+            <button type="button" class="mk-btn mk-btn--primary" :disabled="learnAutoDisabled" :title="learnAutoTitle" @click="act('auto')">自动推进本课</button>
             <label class="cp-turn-cap-label" title="本屏临时值，只作用于接下来这一次推进">
               每课回合上限
               <input v-model.number="learnAutoTurnCap" type="number" min="1" max="100" class="cp-turn-cap" title="本屏临时值，超出 1–100 时按 1 或 100 处理" aria-label="每课回合上限" @change="learnAutoTurnCap = clampLearnAutoTurnCap()" />
             </label>
             <!-- 进行中重开本课（失败后的「重试」由生命周期区统一承载，不重复；失败终态也不再给） -->
-            <button v-if="!isInterruptedTerminal" type="button" class="cp-btn" :disabled="resetLearningDisabled" :title="resetLearningTitle" @click="act('resetLearn')">重开本课</button>
+            <button v-if="!isInterruptedTerminal" type="button" class="mk-btn" :disabled="resetLearningDisabled" :title="resetLearningTitle" @click="act('resetLearn')">重开本课</button>
           </template>
         </template>
         <template v-if="!isRealMode && !isBlackbox && activeTab === 'wrapup'">
-          <button v-if="!hasWrapup" type="button" class="cp-btn" :disabled="wrapupDisabled" :title="wrapupTitle" @click="act('wrapup')">生成终局总结</button>
+          <button v-if="!hasWrapup" type="button" class="mk-btn" :disabled="wrapupDisabled" :title="wrapupTitle" @click="act('wrapup')">生成终局总结</button>
         </template>
 
         <!-- ③ 会话生命周期已迁至 hero 动作区（原型 hero 右侧动作位），此处不再重复 -->
@@ -264,37 +267,35 @@
              「黑盒」禁的是人工替学习者写回复/跳步，不禁止对实验进程做 启动/暂停/继续。
              此前这里只有 终止 + 重跑，黑盒会话建出来后没有任何「开始跑」的入口——
              会话停在 created、日志空白、主区全黑，运营只能干等（吴之遥 2026-12-04 实证）。
-             暂停/继续复用自动驾驶的协作式语义：暂停=当前回合结束即停，继续=从断点续跑。 -->
+             暂停/继续复用自动运行的协作式语义：暂停=当前回合结束即停，继续=从断点续跑。 -->
+        <!-- 黑盒生命周期控制（2026-12-18 统一）：单一状态机 blackboxRunPhase 决定唯一主操作——
+             尚未运行=开始运行；运行中=暂停；正在暂停=只读等待（不再给「继续/开始」）；
+             已暂停=继续运行；排队中=取消排队。重跑只属于终态，已并入 hero，不在控制台占禁用位。 -->
         <template v-if="!isRealMode && isBlackbox">
           <template v-if="!isTerminal">
-            <template v-if="autopilotQueued">
-              <button type="button" class="cp-btn" :disabled="busy" title="运行名额已满，正在排队等待" @click="act('autopilotStop')">取消排队（第 {{ autopilot.queuePosition || 1 }} 位）</button>
+            <template v-if="blackboxRunPhase === 'queued'">
+              <button type="button" class="mk-btn" :disabled="busy" title="运行名额已满，正在排队等待" @click="act('autopilotStop')">取消排队（第 {{ autopilot.queuePosition || 1 }} 位）</button>
             </template>
-            <template v-else-if="autopilotStopping">
-              <button type="button" class="cp-btn" disabled title="当前回合结束后停住，数据完整">正在暂停（等待当前轮返回）…</button>
+            <template v-else-if="blackboxRunPhase === 'stopping'">
+              <button type="button" class="mk-btn" disabled title="已请求暂停：等当前回合返回后停住，进度与对话保留">正在暂停（等待当前回合返回）…</button>
             </template>
-            <template v-else-if="autopilotRunning">
-              <button type="button" class="cp-btn cp-btn--primary" :disabled="busy" title="当前回合结束后暂停，可随时继续" @click="act('autopilotStop')">暂停</button>
+            <template v-else-if="blackboxRunPhase === 'running'">
+              <button type="button" class="mk-btn mk-btn--primary" :disabled="busy" title="当前回合结束后暂停，可随时继续" @click="act('autopilotStop')">暂停</button>
             </template>
-            <template v-else>
-              <button type="button" class="cp-btn cp-btn--primary" :disabled="busy" :title="blackboxStartTitle" @click="act('autopilotStart')">{{ blackboxStartLabel }}</button>
+            <template v-else-if="blackboxRunPhase === 'paused' || blackboxRunPhase === 'idle'">
+              <button type="button" class="mk-btn mk-btn--primary" :disabled="!blackboxCanStart" :title="blackboxStartTitle" @click="act('autopilotStart')">{{ blackboxStartLabel }}</button>
             </template>
-            <!-- 重跑只对终态开放：进行中那颗常态禁用，title 说明「实验结束后才能重跑」，
-                 避免运营以为能在一轮跑到一半时再开一轮 -->
-            <button v-if="!autopilotRunning && !autopilotQueued" type="button" class="cp-btn" :disabled="busy || !isTerminal" :title="blackboxRerunTitle" @click="act('rerun')">按原输入重跑</button>
             <span class="cp-console__sep"></span>
             <!-- 终止只在未终态出现：终态还给「终止」会让已经停下的实验看起来还能再停一次 -->
-            <button type="button" class="cp-btn cp-btn--danger" :disabled="busy" title="终止当前黑盒实验：公开轨迹与评估保留，不可撤销" @click="act('abandon')">终止实验</button>
+            <button type="button" class="mk-btn mk-btn--danger" :disabled="busy" title="终止当前黑盒实验：公开轨迹与评估保留，不可撤销" @click="act('abandon')">终止实验</button>
           </template>
         </template>
-        <!-- 黑盒模式声明（2026-10-04 全站评审 P3#13）：真实会话的「只读监控」声明已并入
-             顶栏模式 chip（modeText 单源），此处不再对真实会话重复一遍。
-             2026-12-04：措辞限定在「对话内容」，避免被读成「连进程都不能控制」。 -->
-        <span v-if="isBlackbox" class="cp-console__note">
-          黑盒模式：不代写回复，可暂停 / 继续 / 终止
-        </span>
+        <!-- 黑盒模式声明与当前相位提示同源（2026-12-18）：不再写死「可暂停 / 继续 / 终止」 -->
+        <span v-if="isBlackbox && !isTerminal" class="cp-console__note">{{ blackboxControlNote }}</span>
       </div>
     </div>
+
+    </section>
 
     <!-- ===== 阶段推进（2026-11-09 紧凑化重构）：本质是控制下方内容区的四步分段 Tab，
          此前被画成「大卡片套大卡片」——外层 mk-card 边框 + 卡头（标题 / 「阶段已推进 N/4」/
@@ -334,7 +335,6 @@
         :aria-controls="`cp-tabpanel-${st}`"
         :tabindex="activeTab === st ? 0 : -1"
         :title="stepTileTitle(st)"
-        :disabled="isBlackbox && !isTerminal"
         @click="selectStageTab(st)"
       >
         <!-- 生命周期标记：只表达「走到哪一步」，不再是一枚彩色胶囊。
@@ -359,7 +359,7 @@
            路径的「全部折叠」由 PathJourneyPanel 经 data-stage-tools 挂到这里（2026-12-06），
            与目标页的「仅看学习者」同一条右缘；不再挂在路径卡头顶、悬在右栏上方。 -->
       <div class="cp-steptabs__aside">
-        <label v-if="activeTab === 'goal' && goalConversationMessages.length && (!isBlackbox || isTerminal)" class="cp-steptabs__check">
+        <label v-if="activeTab === 'goal' && goalConversationMessages.length" class="cp-steptabs__check">
           <input
             type="checkbox"
             :checked="learnerOnly"
@@ -380,38 +380,14 @@
           <p class="cp-degrade">会话数据加载失败 <button type="button" class="mk-link" @click="refresh">重试</button></p>
         </section>
 
-        <!-- 黑盒运行态（2026-12-04 座舱盲盒修复）：黑盒会话不渲染四条阶段正文，
-             此前主区整片空白，看不出后台到底在不在跑。这里给一块「一秒知生死」的状态卡：
-             当前步骤 + 已运行时长 + 最近心跳 + 失败/中断原因，超时无推进再降级为告警。 -->
-        <SessionBlackboxPane
-          v-if="isBlackbox"
-          :is-blackbox="isBlackbox"
-          :blackbox-run-tone="blackboxRunTone"
-          :is-terminal="isTerminal"
-          :blackbox-run-stage-text="blackboxRunStageText"
-          :blackbox-failure-text="blackboxFailureText"
-          :blackbox-step-text="blackboxStepText"
-          :blackbox-elapsed-text="blackboxElapsedText"
-          :blackbox-heartbeat-text="blackboxHeartbeatText"
-          :blackbox-ended-text="blackboxEndedText"
-          :blackbox-outcome-text="blackboxOutcomeText"
-          :goal-round-text="goalRoundText"
-          :blackbox-trace-count="blackboxTraceCount"
-          :blackbox-stalled="blackboxStalled"
-          :blackbox-idle-hint="blackboxIdleHint"
-          :blackbox-can-start="blackboxCanStart"
-          :busy="busy"
-          :act="act"
-          :open-logs-drawer="openLogsDrawer"
-          :go-exec-logs="goExecLogs"
-        />
+        <!-- 2026-12-18 用户走查：黑盒运行态卡移到右栏（SessionSidebar #blackbox），主区恢复阶段正文。 -->
 
         <!-- 学习路径（Path 页签 = 路径内容本体，2026-10-12 拍板）：独立路径详情页已退役，
              路径内容（阶段折叠/任务行/资料引用/治理动作）长在座舱这一页（PathJourneyPanel）。
              2026-12-05：卡头标题「关联学习路径」撤掉（Tab 栏已写「路径」），
              只留右缘的治理动作条，做成贴合内容顶部的细行而不是整块卡头。 -->
-        <section v-if="(!isBlackbox || isTerminal) && activeTab === 'path'" role="tabpanel" :id="`cp-tabpanel-path`" :aria-labelledby="`cp-tab-path`" class="mk-card">
-          <div class="cp-stage-meta cp-stage-meta--tools">
+        <section v-if="activeTab === 'path'" role="tabpanel" :id="`cp-tabpanel-path`" :aria-labelledby="`cp-tab-path`" class="mk-card">
+          <div v-if="hasPath && pathId" class="cp-stage-meta cp-stage-meta--tools">
             <!-- 右组只留面板治理动作（⋯）。路径难度/体量/截止已收敛到「目标」页：
                  难度 unknown 对运营没有信息量，体量与截止在目标确认方案里已有同源读数。
                  「全部折叠」2026-12-06 已移进上方 Tab 栏右缘（与「仅看学习者」同一列）。 -->
@@ -443,28 +419,21 @@
               @select-task="openPathLesson"
               @open-material="openPathMaterial"
             />
-            <div v-else class="cp-cardbody">
-              <p v-if="pathStatusFailed" class="cp-degrade">路径状态获取失败 <button type="button" class="mk-link" @click="loadPathStatus">重试</button></p>
-              <p v-else-if="pathGenerationInProgress" class="cp-none">路径课程仍在生成，稍后自动刷新。</p>
-              <p v-else class="cp-none">{{ pathEmptyHint }}</p>
-            </div>
+            <CockpitEmpty v-else-if="pathStatusFailed" tone="error" title="路径状态获取失败" description="路径状态没有读回来，请重试一次。" action-text="重试" @action="loadPathStatus" />
+            <CockpitEmpty v-else-if="pathGenerationInProgress" title="路径正在生成" description="路径课程仍在生成，稍后会自动刷新，不需要手动操作。" />
+            <CockpitEmpty v-else title="尚未生成学习路径" :description="pathEmptyHint" />
           </template>
         </section>
 
-        <!-- Goal 对话（2026-12-05：卡头标题撤掉——上方 Tab 栏已经写着「目标」，
-             这里再复读一遍「目标对话」纯属套壳。只留一条紧贴内容的轻量口径行，
-             「仅看学习者」已上移到 Tab 栏右端，不再在同一屏出现第二个同义开关。） -->
-        <section v-if="(!isBlackbox || isTerminal) && activeTab === 'goal'" role="tabpanel" :id="`cp-tabpanel-goal`" :aria-labelledby="`cp-tab-goal`" class="mk-card">
-          <div v-if="session" class="cp-stage-meta">
-            <span>{{ goalConversationMessages.length ? `${goalConversationMessages.length} 条对话` : '暂无记录' }}</span>
-            <template v-if="goalConverged"> · 已确认</template>
-          </div>
+        <!-- Goal 对话（2026-12-05：卡头标题撤掉；2026-12-18：连「N 条对话 · 已确认」口径行也撤掉——
+             对话本身、目标页签轮数与右栏确认态已经说清，不再在左栏顶贴一行占位复读。） -->
+        <section v-if="activeTab === 'goal'" role="tabpanel" :id="`cp-tabpanel-goal`" :aria-labelledby="`cp-tab-goal`" class="mk-card">
           <!-- 目标页宽屏两栏（2026-11-30 用户走查 4K 留白）：左 60% 完整对话，右 40% 结构化
                目标确认方案。对话不再把整卡内容锁在 760px 左缘；右侧面板桌面端 sticky，复盘时
                「左看过程 → 右核结论」不必上下翻。窄屏 <1024px 自动回落上下单栏。 -->
           <!-- 右栏只要有内容（目标方案 或 学习者资料）就保留 320px 一列；
                两者都没有时才收成单栏，避免留一条空黑边。 -->
-          <div class="cp-goal-grid" :class="{ 'cp-goal-grid--solo': !goalUnderstanding && !goalProposal && !realMaterials.length }">
+          <div class="cp-goal-grid" :class="{ 'cp-goal-grid--solo': !goalUnderstanding && !goalProposal && !goalUnderstood && !realMaterials.length }">
             <div class="cp-goal-convo">
               <!-- 目标对话自然生长（2026-10-31 四轮评审 R10）：固定高度滚动容器把第 9 条消息
                    削掉大半、12 条只露出 8 条——对话是本卡主体，去掉内部滚动让整卡随页面走，
@@ -508,18 +477,18 @@
                   </template>
                   <MkEmptyState
                     v-if="!goalConversationMessages.length"
-                    compact
                     title="尚未产生目标对话"
-                    
+                    description="自动运行开始后，学习者与目标助手的对话会出现在这里。"
                   />
                 </template>
               </div>
             </div>
 
-            <!-- 右侧：目标确认方案 + 学习者资料。
-                 2026-12-05：资料从「对话下方整块横向大卡」搬进右栏折叠项。两块**各自独立**——
+            <!-- 右侧：C 端已了解的情况 + 目标确认方案 + 学习者资料（2026-12-17）。
+                 2026-12-05：资料从「对话下方整块横向大卡」搬进右栏折叠项。三块**各自独立**——
                  资料不依赖目标方案是否存在（此前挂在 aside 里，没生成方案时资料整块凭空消失）。 -->
-            <div v-if="goalProposal || goalUnderstanding || realMaterials.length" class="cp-goal-side">
+            <div v-if="goalProposal || goalUnderstanding || goalUnderstood || realMaterials.length" class="cp-goal-side">
+              <GoalUnderstoodPanel v-if="goalUnderstood" :summary="goalUnderstood" />
               <aside v-if="goalProposal || goalUnderstanding" class="cp-goal-panel" aria-label="目标确认方案">
                 <div class="cp-goal-panel__head">
                   <span class="cp-goal-panel__title">目标确认方案</span>
@@ -540,7 +509,7 @@
               </aside>
 
               <!-- 学习者资料：默认折叠，需要核对时才展开。未绑定任何资料时整块不渲染。 -->
-              <details v-if="realMaterials.length" class="cp-goal-mats" :class="{ 'cp-goal-mats--solo': !goalProposal && !goalUnderstanding }">
+              <details v-if="realMaterials.length" class="cp-goal-mats" :class="{ 'cp-goal-mats--solo': !goalProposal && !goalUnderstanding && !goalUnderstood }">
                 <summary class="cp-goal-mats__summary">
                   <span class="cp-goal-mats__title">学习者资料</span>
                   <span class="cp-goal-mats__count">{{ materialMetaText }}</span>
@@ -613,22 +582,24 @@
              它此前是对话下方的一整块横向大卡，把阅读主线下推近一屏。资料是背景信息，
              不该和对话抢主轴——现在默认收起，需要核对时才展开。 -->
 
-
         <!-- Learn 课堂（2026-12-05：卡头标题「教学课堂」撤掉，Tab 栏已写「学习」） -->
-        <section v-if="(!isBlackbox || isTerminal) && activeTab === 'learning'" role="tabpanel" :id="`cp-tabpanel-learning`" :aria-labelledby="`cp-tab-learning`" class="mk-card">
+        <section v-if="activeTab === 'learning'" role="tabpanel" :id="`cp-tabpanel-learning`" :aria-labelledby="`cp-tab-learning`" class="mk-card">
           <!-- 未进入（○ 阶段还没走到）：不给灰掉不可点的课表树 + 右侧死黑空栏。
                那两样并排只会读成「这里有课但你打不开」，而实际是「还没开课」。
                2026-12-05 用户走查：一块居中轻空态说清事实即可。 -->
-          <div v-if="stepState('learning') === 'idle'" class="cp-stage-empty">
-            <p class="cp-stage-empty__title">学习者尚未开始首节课</p>
-            <p class="cp-stage-empty__desc">开课后显示课堂实录与作答回放</p>
-          </div>
+          <CockpitEmpty
+            v-if="stepState('learning') === 'idle'"
+            title="学习者尚未开始首节课"
+            description="开课后，这里会显示课堂实录与作答回放。"
+          />
           <!-- 无课程且无课堂数据时整卡收敛为单一空态（2026-10-31 三轮评审 P1：原左右两栏各渲染
                各的空态文字，左右错位并列读作两句话打架）。真实会话可能只有课堂转录/检查点而没有
                建课树（里程碑未建课）——此时不能藏掉课堂数据，对话独占整行展示。 -->
-          <div v-else-if="!lessonTree.length && !learnTimeline.length" class="cp-learn-empty">
-            <p class="cp-none">尚未生成课程，请先生成学习路径并启动教学。</p>
-          </div>
+          <CockpitEmpty
+            v-else-if="!lessonTree.length && !learnTimeline.length"
+            title="尚未生成课程"
+            :description="isRealMode ? '该真实会话暂无关联课程，生成学习路径并启动教学后会显示在这里。' : isBlackbox && isTerminal ? '本次黑盒运行已结束，未生成课程。' : isBlackbox ? '运行进入学习阶段后，课程目录与课堂实录会显示在这里。' : '生成学习路径并启动教学后，课程目录与课堂实录会显示在这里。'"
+          />
           <!-- 双栏：左侧课程树 + 右侧对话；无树有数据时对话独占整行 -->
           <div v-else class="cp-learn-grid" :class="{ 'cp-learn-grid--notree': !lessonTree.length }">
             <!-- 左侧：里程碑 → 课程树（与总结页共用同一组件，2026-12-03） -->
@@ -810,7 +781,7 @@
              那句「学习者资料在目标页」也一并删：资料已收进目标页右侧折叠项，
              不再需要跨页指路；指向一个「本来就在同屏」的东西只会让读者多跳一次）。 -->
         <SessionWrapupPane
-          v-if="(!isBlackbox || isTerminal) && activeTab === 'wrapup'"
+          v-if="activeTab === 'wrapup'"
           :step-state="stepState"
           :lesson-tree="lessonTree"
           :selected-wrapup-lesson="selectedWrapupLesson"
@@ -907,7 +878,30 @@
         :save-friction="saveFriction"
         :save-model="saveModel"
         :save-sim-flags="saveSimFlags"
-      />
+      >
+        <template #blackbox>
+          <SessionBlackboxPane
+            v-if="isBlackbox"
+            :is-blackbox="isBlackbox"
+            :blackbox-run-tone="blackboxRunTone"
+            :is-terminal="isTerminal"
+            :blackbox-run-stage-text="blackboxRunStageText"
+            :blackbox-run-phase="blackboxRunPhase"
+            :blackbox-failure-text="blackboxFailureText"
+            :blackbox-step-text="blackboxStepText"
+            :blackbox-elapsed-text="blackboxElapsedText"
+            :blackbox-heartbeat-text="blackboxHeartbeatText"
+            :blackbox-ended-text="blackboxEndedText"
+            :blackbox-outcome-text="blackboxOutcomeText"
+            :goal-round-text="goalRoundText"
+            :blackbox-trace-count="blackboxTraceCount"
+            :blackbox-stalled="blackboxStalled"
+            :blackbox-idle-hint="blackboxIdleHint"
+            :open-logs-drawer="openLogsDrawer"
+            :go-exec-logs="goExecLogs"
+          />
+        </template>
+      </SessionSidebar>
     </div>
 
     <!-- 会话日志 / 诊断轨迹抽屉（2026-11-30）：原 340px 常驻右栏在「学习」页签把
@@ -973,8 +967,10 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import TeachingDiagram from '@/components/TeachingDiagram.vue'
 import TeachingFigure from '@/components/TeachingFigure.vue'
 import GoalProposalPanel from '@/components/goal/GoalProposalPanel.vue'
+import GoalUnderstoodPanel from './session-cockpit/GoalUnderstoodPanel.vue'
 import PathJourneyPanel from './PathJourneyPanel.vue'
 import CockpitLessonTree from './CockpitLessonTree.vue'
+import CockpitEmpty from './session-cockpit/CockpitEmpty.vue'
 import SessionBlackboxPane from './session-cockpit/SessionBlackboxPane.vue'
 import SessionWrapupPane from './session-cockpit/SessionWrapupPane.vue'
 import SessionSidebar from './session-cockpit/SessionSidebar.vue'
@@ -996,8 +992,8 @@ const cmp = useSessionComposer(ws)
 const {
    activeTab, advisoryResponse, assistedAutopilotLabel, autopilot, autopilotDriver, autopilotHealth,
    autopilotQueued, autopilotResultText, autopilotRunning, autopilotStartDisabled, autopilotStartTitle,
-   autopilotStopping, blackboxCanStart, blackboxElapsedText, blackboxEndedText, blackboxFailureText,
-   blackboxHeartbeatText, blackboxIdleHint, blackboxOutcomeText, blackboxRerunTitle, blackboxRunStageText,
+   autopilotStopping, blackboxCanStart, blackboxControlNote, blackboxElapsedText, blackboxEndedText, blackboxFailureText,
+   blackboxHeartbeatText, blackboxIdleHint, blackboxOutcomeText, blackboxRerunTitle, blackboxRunPhase, blackboxRunStageText,
    blackboxRunTone, blackboxStalled, blackboxStartLabel, blackboxStartTitle, blackboxStepText,
    blackboxTraceCount, budgetBadgeCls, budgetUsage, busy, closeLogsDrawer, closeMaterialView,
    closeRaw, copyRawJson, experimentArm, extensionProbe, filteredLogs, frictionBudget,
@@ -1028,7 +1024,8 @@ const retryableFinalization = computed(() => String(session.value?.status || '')
 
 function goFinalizationRetry() {
   const id = String(sessionId.value || '').trim()
-  const target = { path: '/admin/ops-tools', ...(id ? { query: { sessionId: id } } : {}) }
+  // 2026-12-17：运维工具收进系统设置 tools 页签；旧 /admin/ops-tools 仍有路由改投，这里走新地址
+  const target = { path: '/admin/system-settings', query: { tab: 'tools', ...(id ? { sessionId: id } : {}) } }
   const router = (componentInstance?.appContext.config.globalProperties as {
     $router?: { push: (to: typeof target) => Promise<unknown> }
   } | undefined)?.$router
@@ -1038,7 +1035,7 @@ function goFinalizationRetry() {
 
 const {
    checkpointAnswerText, checkpointJudgedByLabel, checkpointTypeLabel, goalConfirmAnchorIndex, goalConfirmed,
-   goalPanelStateText, goalProposal, goalProposalAnchorIndex, goalUnderstanding, isPickedOption,
+   goalPanelStateText, goalProposal, goalProposalAnchorIndex, goalUnderstanding, goalUnderstood, isPickedOption,
    learnStageByKey, learnTimeline, learnerOnly, msgClock, msgStamp, turnRowsHaveTime, turnRowsShown,
 } = tl
 
@@ -1105,17 +1102,26 @@ const {
 /* 课时健康读数条（P1#7）：发丝线分隔、label faint、读数 mono 等宽 */
 .cp-advisory .mk-badge { flex: none; }
 
+.cp-headpanel {
+  flex: 0 0 auto;
+  margin: 0 0 2px;
+  padding: 16px 20px;
+}
+/* 有控制台时卡片底部由控制台自带的 8px 内衬收口（工具行全宽、上发丝线） */
+.cp-headpanel:has(> .cp-console) { padding-bottom: 0; }
+.cp-headpanel > .cp-hero { margin: 0; }
+/* 控制台原先是独立圆角描边条（与 hero、左卡、右卡三层壳）；2026-12-17 归一后
+   并入头部面板，成为同卡内的全宽工具行：只留上发丝线，不再自带外框。 */
 .cp-console {
   display: flex;
   align-items: center;
   gap: var(--wf-space-3);
   flex-wrap: wrap;
-  padding: 8px 12px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--wf-radius-xl);
-  background: var(--mk-surface);
+  margin: 12px -20px 0;
+  padding: 8px 20px;
+  border-top: 1px solid var(--mk-line);
+  background: transparent;
   box-shadow: none;
-  margin-top: 12px;
 }
 .cp-console__actions { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .cp-console__sep { width: 1px; height: 18px; background: var(--mk-line); flex-shrink: 0; }
@@ -1131,7 +1137,7 @@ const {
 .cp-hero__id { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-muted); }
 /* 学习者徽章兼入口（2026-11-09 合并）：徽章外形不变，可点后补悬停/焦点反馈 */
 /* 卡体（mk-card 头下内容衬距；mk 原语无 .mk-card__body，用本页局部类） */
-.cp-cardbody { padding: 12px 14px 16px; }
+.cp-cardbody { padding: 14px 16px 16px; }
 /* 路径卡头右组：meta 与面板治理动作同排；面板 Teleport 进来的 ⋯ 就落在这里 */
 .cp-path-head-right { display: inline-flex; align-items: center; gap: var(--wf-space-2); }
 .cp-path-acts { display: inline-flex; align-items: center; }
@@ -1180,9 +1186,9 @@ const {
 }
 .cp-steptab:disabled { cursor: default; }
 .cp-steptab:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; border-radius: var(--wf-radius-sm); }
-.cp-steptab:not(:disabled):hover { color: var(--mk-ink); }
+.cp-steptab:not(:disabled):hover, .cp-steptab--idle:not(:disabled):hover .cp-steptab__name { color: var(--mk-ink); } .cp-steptab--idle:not(:disabled):hover .cp-steptab__mark { color: var(--mk-muted); }
 /* 当前查看阶段：纯白 600 + 底部 2px 主题蓝。只有这一种蓝，不另有蓝框/蓝底。 */
-.cp-steptab--current { color: var(--mk-ink); font-weight: 600; }
+.cp-steptab--current, .cp-steptab--idle.cp-steptab--current .cp-steptab__name { color: var(--mk-ink); font-weight: 600; }
 .cp-steptab--current::after {
   content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px;
   height: 2px; background: var(--mk-blue);
@@ -1212,7 +1218,7 @@ const {
 .cp-steptab--done .cp-steptab__mark { color: var(--mk-muted); }
 .cp-steptab--active .cp-steptab__mark { color: var(--mk-blue); }
 /* 未进入：标记退到几乎看不见，阶段名也压低一档，一眼能和「已走过」区分开 */
-.cp-steptab--idle .cp-steptab__mark { color: var(--mk-line); }
+.cp-steptab--idle .cp-steptab__mark { color: var(--mk-line); } .cp-steptab--idle.cp-steptab--current .cp-steptab__mark { color: var(--mk-blue); }
 .cp-steptab--idle .cp-steptab__name { color: var(--mk-faint); }
 .cp-steptab__name { flex: none; }
 /* 读数：等宽数字、比阶段名再淡一档，且不换行 —— 它是「推进到哪」的附注，不是标题。
@@ -1254,7 +1260,7 @@ const {
    它只报「这一阶段有几条东西」和右缘治理动作，不再复读阶段名。 */
 .cp-stage-meta {
   display: flex; align-items: center; gap: var(--wf-space-2);
-  padding: 10px 16px 0;
+  padding: 12px 16px 0;
   font-size: var(--mk-fs-micro); color: var(--mk-faint);
 }
 .cp-stage-meta--tools { justify-content: flex-end; padding-top: 6px; padding-bottom: 0; }
@@ -1273,14 +1279,6 @@ const {
 }
 .cp-adv-ptr__btn:hover { color: var(--mk-ink); }
 .cp-adv-ptr__status { color: var(--mk-amber); }
-/* 未进入阶段的居中轻空态：不给灰课表树，也不给死黑空栏 */
-.cp-stage-empty {
-  display: grid; gap: var(--wf-space-2); place-items: center; text-align: center;
-  padding: 56px 24px;
-}
-.cp-stage-empty__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-muted); }
-.cp-stage-empty__desc { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-
 /* 右栏容器（2026-12-05）：目标确认方案与学习者资料两块各自独立堆叠。
    此前资料挂在方案 aside 内部，没生成方案时资料会跟着一起消失——那是错耦合。 */
 .cp-goal-side {
@@ -1372,30 +1370,13 @@ const {
 
 
 
-/* ===== Shared components ===== */
-.cp-btn {
-  padding: 7px 14px;
-  border-radius: var(--wf-radius-sm);
-  border: 1px solid var(--mk-line);
-  background: var(--mk-surface);
-  color: var(--mk-ink);
-  font: inherit;
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-.cp-btn--sm { padding: 5px 10px; font-size: var(--mk-fs-micro); border-radius: var(--wf-radius-sm); }
-.cp-btn:hover:not(:disabled) { border-color: rgba(47, 106, 224, 0.4); color: var(--mk-blue-text); }
-.cp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-/* 禁用主钮灰化（2026-10-31 四轮评审 R2）：半透明蓝仍读作「可点的主操作」，
-   与 mk-btn 的禁用语义对齐——教学已在进行中时「启动教学」不再像引导态 */
-.cp-btn--primary:disabled { background: var(--mk-surface-3); border-color: var(--mk-line); color: var(--mk-faint); opacity: 1; }
-.cp-btn--primary { background: var(--mk-blue); border-color: var(--mk-blue); color: var(--mk-on-fill); }
-.cp-btn--primary:hover:not(:disabled) { color: var(--mk-on-fill); opacity: 0.9; }
-/* 危险动作按钮改用 mk 原语 .mk-btn--danger（hero 动作区）；原 .cp-danger-btn 已删 */
+/* ===== Shared components =====
+   按钮统一走 mk 原语（2026-12-17 面板 / 控件归一）：控制台、hero、右栏同一套高度、
+   圆角与字重；本页原先另有一套 .cp-btn，与 hero 的 .mk-btn 并排时一大一小。 */
+/* 危险动作按钮统一走 mk-btn--danger；原 .cp-danger-btn 已删 */
 .cp-turn-cap {
-  width: 56px; padding: 5px 6px; border-radius: var(--wf-radius-sm); border: 1px solid var(--mk-line);
+  width: 56px; height: calc(var(--mk-ctrl-h) + 2px); box-sizing: border-box; padding: 0 6px;
+  border-radius: var(--wf-radius-md); border: 1px solid var(--mk-line);
   background: var(--mk-surface); color: var(--mk-ink); font: inherit; font-size: var(--mk-fs-micro);
 }
 .cp-turn-cap-label { display: inline-flex; align-items: center; gap: 5px; font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
@@ -1428,7 +1409,10 @@ const {
   .cp-goal-grid:not(.cp-goal-grid--solo) { grid-template-columns: minmax(0, 1fr) minmax(360px, 420px); }
 }
 .cp-goal-grid--solo { grid-template-columns: minmax(0, 1fr); }
-.cp-goal-convo { min-width: 0; padding: 16px 20px 20px; }
+/* 左主卡正文与右栏卡身同一水平内衬（16px）；空态时把 MkEmptyState 垂直居中 */
+.cp-goal-convo { min-width: 0; display: flex; flex-direction: column; padding: 16px 16px 20px; }
+.cp-goal-convo > .cp-transcripts { flex: 1 1 auto; align-content: start; }
+.cp-goal-convo > .cp-transcripts:has(> .mk-empty) { align-content: center; }
 /* 2026-12-06 用户走查（高分屏）：对话正文原先硬锁 720px，左栏 1100px+ 时右半边整片死黑、
    轮次分隔线也只画到一半。现在正文吃满左栏；仅在 ≥2560 的超宽屏给一个 1200px 上限，
    避免一行拉到 1400+（超长行同样读不下去），其余档位一律 w-full。 */
@@ -1489,10 +1473,9 @@ const {
   flex-wrap: wrap;
 }
 .cp-goal-panel__title {
-  font-size: var(--mk-fs-micro);
-  font-weight: 800;
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 600;
   color: var(--mk-ink);
-  letter-spacing: 0.02em;
 }
 .cp-goal-panel__stats {
   display: grid;
@@ -1768,14 +1751,6 @@ const {
    max-height calc(100vh - 100px) 是同一把）：下限 560 保证矮屏上仍是一块可用工作区，
    上限 1100 防 4K/超高的屏把整页撑成一张卡。两列同高（只给一处口径，避免再各写一半）——
    口径变量定义在页根 .cp，这里只消费。 */
-/* 无课程时的整卡单一空态：替代原左右两栏各自为政的空态文字（2026-10-31 三轮评审） */
-.cp-learn-empty {
-  display: grid;
-  place-items: center;
-  min-height: 160px;
-  padding: 24px 16px;
-}
-.cp-learn-empty .cp-none { margin: 0; }
 .cp-learn-grid {
   display: grid;
   /* 分课组（学习 / 总结）共用同一副骨架：240px 固定左目录 + 1fr 主区（2026-12-03 收口） */
@@ -1944,8 +1919,6 @@ const {
 
   .cp-stp__name { font-size: var(--mk-fs-body); }
   .cp-stp__meta { font-size: var(--mk-fs-micro); }
-  .cp-btn { font-size: var(--mk-fs-body); padding: 9px 16px; }
-  .cp-btn--sm { font-size: var(--mk-fs-micro); padding: 6px 12px; }
   .cp-none { font-size: var(--mk-fs-body); }
   .cp-sidebar__toggle { font-size: var(--mk-fs-body); }
 
@@ -1993,8 +1966,6 @@ const {
 
   .cp-stp__name { font-size: var(--mk-fs-body); }
   .cp-stp__meta { font-size: var(--mk-fs-micro); }
-  .cp-btn { font-size: var(--mk-fs-body); padding: 11px 20px; }
-  .cp-btn--sm { font-size: var(--mk-fs-micro); padding: 7px 14px; }
   .cp-none { font-size: var(--mk-fs-body); }
   .cp-sidebar__toggle { font-size: var(--mk-fs-body); }
 
@@ -2103,9 +2074,7 @@ html[data-theme='dark'] {
    页面一条、正文一条，鼠标停进正文后滚到底不再把滚动交给页面（课堂最后一屏被视口底边硬切）。
    改为：目标 / 路径维持原样（这两页本来就跑得顺），学习 / 总结改走整页单层滚动。 */
 .cp.mk-page--fill { gap: 0; padding-bottom: 16px; }
-.cp.mk-page--fill > .cp-hero,
-.cp.mk-page--fill > .cp-advisory,
-.cp.mk-page--fill > .cp-console,
+.cp.mk-page--fill > .cp-headpanel,
 .cp.mk-page--fill > .cp-steptabs { flex: 0 0 auto; }
 .cp.mk-page--fill .cp-body {
   flex: 1 1 auto;
@@ -2195,5 +2164,9 @@ html[data-theme='dark'] {
   .cp-lesson-wrapup__kp-name { flex: 1 1 100%; }
   .cp-lesson-wrapup__kp-status { margin-left: auto; }
   .cp-lesson-wrapup__kp-bar { flex: 0 0 96px; width: 96px; }
+  /* 头部面板窄屏收内衬，控制台的反向内衬跟着改，保持全宽工具行不被裁 */
+  .cp-headpanel { padding: 14px 16px; }
+  .cp-headpanel:has(> .cp-console) { padding-bottom: 0; }
+  .cp-console { margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px; }
 }
 </style>

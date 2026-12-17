@@ -4,6 +4,7 @@ import {
   FIELD_ROUTING_SEED_MANIFEST,
 } from '../field-routing/field-routing-bootstrap.service'
 import { loadOrchestrationFiles, type OrchestrationStage } from '../field-routing/orchestration-file'
+import * as orchestrationFile from '../field-routing/orchestration-file'
 
 // 字段路由声明源：编排文件（seed TS 已退役）
 const ORCHESTRATION_STAGES: OrchestrationStage[] = loadOrchestrationFiles()
@@ -37,6 +38,13 @@ function buildDatabase(overrides: {
 }
 
 describe('detectFieldRoutingDrift', () => {
+  it('每次对账都重新读取编排文件（热重载后不吃模块加载时的旧快照）', async () => {
+    const spy = jest.spyOn(orchestrationFile, 'loadOrchestrationFiles')
+    await detectFieldRoutingDrift(buildDatabase())
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
   it('编排文件声明与 DB 一致时不报告漂移', async () => {
     const contracts = CONTRACTS
       .map((c) => ({ agentId: c.agentId, displayName: c.displayName, description: c.description, stage: 'goal', managedByCode: true }))

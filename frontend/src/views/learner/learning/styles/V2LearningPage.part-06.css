@@ -1,10 +1,5 @@
 /* 分片来源：frontend/src/views/learner/learning/V2LearningPage.css（拆分前原始顺序段；课堂页样式（V2LearningPage）） */
 
-.learn .stage-board__canvas i:nth-child(2) { width: 56px; height: 56px; }
-.learn .stage-board__rows { display: grid; gap: 8px; }
-.learn .stage-board__rows i { height: 8px; }
-.learn .stage-board__rows i:nth-child(2) { width: 78%; }
-.learn .stage-board__rows i:nth-child(3) { width: 56%; }
 /* 终态（失败/锁课）：回到一张完整四边描边的居中卡，不假装课堂已经搭好 */
 .learn__stage--terminal { justify-content: center; align-items: center; padding-bottom: 22px; }
 .learn .stage-card--terminal {
@@ -89,16 +84,10 @@
     border-bottom: 1px solid var(--line);
     box-shadow: none; /* 1.2 一致性：手机档阶段卡平面 0 阴影 */
   }
-  .learn .stage-card--loading {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 16px;
-    text-align: left;
-  }
-  .learn .stage-status { justify-content: flex-start; }
-  .learn .stage-card--loading .stage-card__actions { flex-basis: 100%; margin-left: 0; }
-  .learn .stage-skel__main { grid-template-columns: minmax(0, 1fr); }
-  .learn .stage-board { display: none; }
+  .learn .stage-skel__tutor > .stage-status { padding: 8px 14px 10px; }
+  .learn .stage-skel__tutor > .stage-status .stage-card__actions { flex-basis: 100%; margin-left: 0; }
+  .learn .stage-skel__scroll { padding: 14px; }
+  .learn .stage-skel__scroll > .stage-skel__chat { margin-top: 0; }
   /* 状态卡标题收档：占位卡/完成卡是页级标题 → 18px 档；续读卡是卡内标题 → 14px 档
      （2026-09-24 课堂移动端走查；.stage-card__warn 的「!」是装饰字形不动） */
   .learn .stage-card h2 { font-size: calc(18px * var(--mk-fs-scale)); }
@@ -386,14 +375,9 @@
 @media (max-width: 520px) {
   /* 2026-12-13 视觉回顾：390 宽时阶段步、待自测、要点、板书挤在同一行，
      最后一步「梳理」被截成半个字。让阶段步独占一行、状态胶囊换到下一行。 */
+  /* 阶段步已收进「本节要点」浮层（2026-12-18）：顶部条只剩要点 / 板书等入口，
+     窄屏可按需换行，不再有占用整行的空阶段行；浮层里所有阶段都可见可点。 */
   .learn .lessonbar { flex-wrap: wrap; row-gap: 4px; }
-  .learn .lessonbar__steps { flex: 1 1 100%; }
-  /* 未来阶段不可点，也不再占一行小字：手机档只留「已完成 + 当前」，
-     把 7 个 12px 标签的密度降下来（2026-12-11 C 端移动走查）。 */
-  .learn .lessonbar__step:not(.is-done):not(.is-current) { display: none; }
-  /* 段号在页头已有「第 2/3 节」；这里再挤一个「2/3 段」既重复又被截半截
-     （2026-12-12 用户截图：进入/学习/待自测/要点/板书 全挤在一行）。 */
-  .learn .lessonbar__detail { display: none; }
 }
 @media (max-width: 360px) {
   /* 320 档：再让「板书」二字让位给图标（aria-label 仍在），把待自测与要点完整留下 */
@@ -495,41 +479,26 @@
   color: var(--blue-deep);
   text-decoration: underline;
 }
-.learn .board-inline-card {
-  display: flex;
-  align-items: center;
-  gap: var(--wf-space-2);
-  width: 100%;
-  margin-top: 8px;
-  padding: 9px 12px;
-  border-radius: var(--wf-radius-lg);
-  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
-  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+/* 课堂环节进度收进「本节要点」浮层（2026-12-18 用户走查）：顶部不再为阶段步单独留行；
+   复用圆点/当前态/可点回看的阶段步样式，在要点里用现有徽章语言排一行。 */
+.learn .kp__phase {
+  display: grid; gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
 }
-.learn .board-inline-card__badge {
-  flex: none;
-  font-size: calc(11.5px * var(--mk-fs-scale));
-  font-weight: 700;
-  color: var(--blue-deep);
-}
-.learn .board-inline-card__title {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: calc(12.5px * var(--mk-fs-scale));
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.learn .board-inline-card__cta {
-  flex: none;
-  font-size: calc(12px * var(--mk-fs-scale));
-  font-weight: 600;
-  color: var(--blue-deep);
+.learn .kp__phase-label { font-size: calc(11.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+.learn .kp__phase .lessonbar__steps { flex-wrap: wrap; overflow: visible; row-gap: 2px; }
+.learn .kp__phase .lessonbar__step { padding: 3px 5px; }
+/* 移动端板书提醒：不再在对话里贴卡，改在右上角「板书」入口点一个蓝点；点开即消。 */
+.learn .lessonbar__board { position: relative; }
+.learn .lessonbar__board--unread { border-color: color-mix(in srgb, var(--blue) 45%, var(--line)); color: var(--blue-deep); }
+.learn .lessonbar__board-dot {
+  position: absolute; top: -2px; right: -2px;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 0 2px var(--surface);
 }
 .learn .lessonbar__badge,
 .learn .lessonbar__gaps {

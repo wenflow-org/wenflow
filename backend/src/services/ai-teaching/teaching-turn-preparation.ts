@@ -267,6 +267,19 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
     recentTrend: runtimeSignals.recentTrend,
     recommendedPacing: runtimeSignals.recommendedPacing,
   });
+  // P1：把本课 truthCard 的来源状态汇总进 opening 的 lessonAnchor（不新增载荷通道）；
+  // 只有全部 verified 才算 verified，含 disputed 记 disputed，其余（含混合）保守记 draft。
+  const truthCardStatuses = (Array.isArray(context.taskKcs) ? context.taskKcs : [])
+    .map((kc) => kc?.truthCard?.sourceStatus)
+    .filter((status): status is 'verified' | 'draft' | 'disputed' =>
+      status === 'verified' || status === 'draft' || status === 'disputed');
+  const truthCardSourceStatus = truthCardStatuses.length === 0
+    ? null
+    : truthCardStatuses.includes('disputed')
+      ? 'disputed'
+      : truthCardStatuses.every((status) => status === 'verified')
+        ? 'verified'
+        : 'draft';
   const openingInput = {
     subject: context.subject,
     topic: context.topic,
@@ -310,6 +323,10 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
           criteria: anchor.criteria.map((c) => c.text),
           learnerBaseline: anchor.learnerBaseline,
           baselineNote: anchor.baselineNote,
+          // P1：整条路径框架（旧路径缺省这两个键，保持原载荷）
+          ...(context.pathAnchor?.bigQuestion ? { bigQuestion: context.pathAnchor.bigQuestion } : {}),
+          ...(context.pathAnchor?.skeleton?.length ? { skeleton: context.pathAnchor.skeleton } : {}),
+          ...(truthCardSourceStatus ? { sourceStatus: truthCardSourceStatus } : {}),
         },
         scopeGuard: '开场只聚焦本节 taskTitle 与 lessonAnchor 要解决的问题，不要把所属阶段的宏大主题或后面几节课才讲的内容承诺进本节开场。',
         // #181：开场生成器此前不在输入白名单里带预测 ⇒ 预测对「学生第一印象/首轮节奏」

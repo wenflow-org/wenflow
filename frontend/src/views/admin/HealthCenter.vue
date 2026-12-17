@@ -329,7 +329,7 @@ const completionCardTitle = computed(() => {
 const driftCardTitle = computed(() => {
   const parts = [`需处理：${driftActionable.value} 项（配置改后未同步/发布生效）`]
   // 2026-10-19 用户走查「KPI hint 在报读数」：两类可行动不一致的条数从副行下沉到本长释
-  if (driftActionable.value > 0) parts.push(`其中文件与线上 ${drift.value.contract} 条、编译产物 ${drift.value.hash} 条`)
+  if (driftActionable.value > 0) parts.push(`其中文件与线上 ${drift.value.contract} 条、W4 哈希 ${drift.value.hash} 条`)
   if (drift.value.runtime > 0) parts.push(`另 ${drift.value.runtime} 条运行观测记录为只读参考，不计入需处理`)
   return parts.join('；')
 })
@@ -1098,7 +1098,7 @@ defineExpose({ refresh })
 .hc-check__row { display: flex; align-items: center; gap: var(--wf-space-2); padding: 10px 0; min-width: 0; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; }
 /* 计数 + 语义两格定宽：语义词长短不一（正常 / 基准不一致 / 运行时观测），
    用 flex 右对齐会让数字随语义词宽度左右漂移；改成「34px 数字槽 + 剩余语义槽」，
-   13 行检查的数字落在同一条竖线上（三态对齐）。 */
+   16 项检查的数字落在同一条竖线上（三态对齐）。 */
 .hc-check__metrics {
   display: grid;
   grid-template-columns: calc(44px * var(--mk-fs-scale)) minmax(0, 1fr);

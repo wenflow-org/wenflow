@@ -236,6 +236,24 @@ describe('evaluateLessonContractGate（结算入口共用门）', () => {
     expect(evaluateLessonContractGate(teachingState(false)).enforced).toBe(false);
   });
 
+  it('evidence-v2 的 met=false 只记账：不再启用完成/结算硬门', () => {
+    const gate = evaluateLessonContractGate({
+      sessionArtifacts: {
+        lessonContract: contract,
+        lessonReport: {
+          met: false,
+          independentCount: 0,
+          requiredIndependent: contract.minIndependentEvidence,
+          teachingTurns: contract.minTurns,
+          reasons: ['还要 1 次独立作答（提示和支线不算，当前 0/1）'],
+          evidenceMode: 'v2',
+        },
+      },
+    });
+    expect(gate).toMatchObject({ enforced: false, met: false });
+    expect(gate.reasons[0]).toContain('独立作答');
+  });
+
   it('过载旧报告 fallback：有足够独立证据 + 足够回合 → 放宽 met（兼容修复前落库，保留原始 reasons）', () => {
     const gate = evaluateLessonContractGate({
       ...teachingState(false, { independentCount: 1, requiredIndependent: 2, teachingTurns: 5 }),

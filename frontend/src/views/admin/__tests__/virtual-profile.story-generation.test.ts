@@ -292,3 +292,44 @@ describe('故事菜单 → 真实前台（2026-10-24 用户「对应的功能无
     w.unmount()
   })
 })
+
+describe('故事预算与默认运行预算的关系（2026-12-17）', () => {
+  it('故事池卡头直接写明：故事单独设置优先，留空按默认预算', async () => {
+    const w = await mountStories()
+    const rule = w.find('.vp-stories__budget-rule')
+    expect(rule.exists()).toBe(true)
+    expect(rule.text()).toBe('预算规则：故事单独设置优先，留空按默认预算')
+    expect(rule.attributes('title')).toContain('优先于默认运行预算')
+    w.unmount()
+  })
+
+  it('页签改为「默认预算」，pane 标题与说明回答和故事预算的优先级', async () => {
+    const w = await mountStories()
+    const budgetTab = w.findAll('.tab-stub').find((b) => b.text().includes('默认预算'))
+    expect(budgetTab, '应出现「默认预算」页签').toBeTruthy()
+    await budgetTab!.trigger('click')
+    await nextTick()
+    await flushPromises()
+    expect(w.find('.vp-budget-note').text()).toContain('故事池 → 编辑故事')
+    expect(w.find('.vp-budget-note').text()).toContain('优先')
+    expect(w.find('.vp-budget-note').text()).toContain('留空的字段沿用这里的默认值')
+    w.unmount()
+  })
+
+  it('编辑故事弹窗：写明本故事单独预算、只对当前故事生效，留空沿用默认运行预算', async () => {
+    const w = await mountStories()
+    await w.findAll('.vp-story .mk-menu__btn')[0].trigger('click')
+    await nextTick()
+    const edit = w.findAll('.mk-menu__pop .mk-menu__item').find((b) => b.text() === '编辑')!
+    await edit.trigger('click')
+    await nextTick()
+    await flushPromises()
+    const modal = w.find('[role="dialog"][aria-label="编辑故事"]')
+    expect(modal.exists()).toBe(true)
+    expect(modal.text()).toContain('本故事单独预算')
+    expect(modal.text()).toContain('只对当前故事生效，优先于「默认预算」')
+    expect(modal.text()).toContain('留空字段沿用默认运行预算')
+    expect(modal.text()).toContain('故事可单独覆盖单步重试与单次调用上限')
+    w.unmount()
+  })
+})

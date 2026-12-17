@@ -147,7 +147,7 @@ export function useWorkspacePath(deps: {
     /* 终态黑盒：运行已经在目标阶段结束，再说「目标未确认」会和阶段条 ✓ / 右栏
        「目标澄清已结束」打架——只陈述事实：这次没有生成路径。 */
     if (isBlackbox.value && isTerminal.value) return '本次黑盒运行在目标阶段结束，未生成路径。'
-    return goalConverged.value ? '尚无路径。' : '尚无路径：目标未确认。'
+    return goalConverged.value ? '目标已确认，路径生成后会显示在这里。' : '目标确认后，这里会显示阶段安排与课程。'
   })
 
   const pathReviewAccepted = computed(() => {

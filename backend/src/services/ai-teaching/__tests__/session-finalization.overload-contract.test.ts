@@ -1,7 +1,7 @@
 /**
- * 2026-12-16 契约联动回归：SessionFinalizationService.finalize 的契约门改为复用
- * evaluateLessonContractGate 后，过载降级的合法放宽（含修复前只落库 lessonPhase 标记的旧报告）
- * 必须能结算；没有过载标记的旧报告仍必须 409 LESSON_CONTRACT_NOT_MET。
+ * 2026-12-18（用户口径）：met 只做报告，不再作为 SessionFinalizationService.finalize 的硬门。
+ * 过载/非过载 met=false 的 complete_task 均不再 409；结构性的 pendingCheckpoint 仍硬拦。
+ * 原 2026-12-16 只允许 overload 放宽的 409 断言是旧语义，已替换。
  */
 const mockRepository = {
   assertOwnership: jest.fn(),
@@ -114,7 +114,7 @@ describe('SessionFinalizationService：契约门过载放宽（2026-12-16）', (
     expect(mockRepository.claimFinalization).toHaveBeenCalledTimes(1)
   })
 
-  it('过载降级但 0 独立证据 → 仍 409 LESSON_CONTRACT_NOT_MET（旧报告 fallback 不能无条件放宽）', async () => {
+  it('过载降级 + 0 独立证据 → met=false 照实报告，但 complete_task 不再 409；进入 claim', async () => {
     const session = completedSession({
       teachingState: {
         sessionArtifacts: { lessonContract: CONTRACT, lessonReport: ZERO_EVIDENCE_REPORT },
@@ -122,17 +122,15 @@ describe('SessionFinalizationService：契约门过载放宽（2026-12-16）', (
       },
     })
     mockRepository.assertOwnership.mockResolvedValue(session)
-    await expect(service.finalize({
-      sessionId: 'session-1', userId: 'user-1', action: 'complete_task',
-    })).rejects.toMatchObject({
-      code: 'LESSON_CONTRACT_NOT_MET',
-      status: 409,
-      message: expect.stringContaining('当前 0/2'),
+    mockRepository.claimFinalization.mockResolvedValue({
+      status: 'completed', session, operationId: 'op-complete', result: { taskCompletion: { alreadyCompleted: true } },
     })
-    expect(mockRepository.claimFinalization).not.toHaveBeenCalled()
+    const result = await service.finalize({ sessionId: 'session-1', userId: 'user-1', action: 'complete_task' })
+    expect(result.status).toBe('completed')
+    expect(mockRepository.claimFinalization).toHaveBeenCalledTimes(1)
   })
 
-  it('过载降级 + 1 独立证据但回合未达 minTurns → 仍 409（同一最低门槛）', async () => {
+  it('过载降级 + 1 独立证据但回合未达 minTurns → 仍只报告 met=false，不再 409', async () => {
     const session = completedSession({
       teachingState: {
         sessionArtifacts: {
@@ -143,13 +141,15 @@ describe('SessionFinalizationService：契约门过载放宽（2026-12-16）', (
       },
     })
     mockRepository.assertOwnership.mockResolvedValue(session)
-    await expect(service.finalize({
-      sessionId: 'session-1', userId: 'user-1', action: 'complete_task',
-    })).rejects.toMatchObject({ code: 'LESSON_CONTRACT_NOT_MET', status: 409 })
-    expect(mockRepository.claimFinalization).not.toHaveBeenCalled()
+    mockRepository.claimFinalization.mockResolvedValue({
+      status: 'completed', session, operationId: 'op-complete', result: { taskCompletion: { alreadyCompleted: true } },
+    })
+    const result = await service.finalize({ sessionId: 'session-1', userId: 'user-1', action: 'complete_task' })
+    expect(result.status).toBe('completed')
+    expect(mockRepository.claimFinalization).toHaveBeenCalledTimes(1)
   })
 
-  it('同一份未达成报告但没有过载降级标记 → 仍 409 LESSON_CONTRACT_NOT_MET，不进入 claim', async () => {
+  it('baseline met=false（无过载标记）→ 不再 409 LESSON_CONTRACT_NOT_MET；由学员显式 complete_task 确认', async () => {
     const session = completedSession({
       teachingState: {
         sessionArtifacts: { lessonContract: CONTRACT, lessonReport: UNMET_REPORT },
@@ -157,12 +157,26 @@ describe('SessionFinalizationService：契约门过载放宽（2026-12-16）', (
       },
     })
     mockRepository.assertOwnership.mockResolvedValue(session)
-    await expect(service.finalize({
-      sessionId: 'session-1', userId: 'user-1', action: 'complete_task',
-    })).rejects.toMatchObject({
-      code: 'LESSON_CONTRACT_NOT_MET',
-      status: 409,
-      message: expect.stringContaining('本课还有目标没完成：还要 1 次独立作答'),
+    mockRepository.claimFinalization.mockResolvedValue({
+      status: 'completed', session, operationId: 'op-complete', result: { taskCompletion: { alreadyCompleted: true } },
+    })
+    const result = await service.finalize({ sessionId: 'session-1', userId: 'user-1', action: 'complete_task' })
+    expect(result.status).toBe('completed')
+    expect(mockRepository.claimFinalization).toHaveBeenCalledTimes(1)
+  })
+
+  it('结构门的待答检查点仍保留：met=false 不再拦，但 pendingCheckpoint 仍然 409（不是语义判断）', async () => {
+    const session = completedSession({
+      status: 'paused',
+      teachingState: {
+        pendingCheckpoint: { id: 'cp-1', type: 'single_choice', question: '选一个' },
+        sessionArtifacts: { lessonContract: CONTRACT, lessonReport: UNMET_REPORT },
+        lessonPhase: { phase: 'close', profile: 'compact', overloadDowngraded: false },
+      },
+    })
+    mockRepository.assertOwnership.mockResolvedValue(session)
+    await expect(service.finalize({ sessionId: 'session-1', userId: 'user-1', action: 'complete_task' })).rejects.toMatchObject({
+      code: 'FINALIZATION_PENDING_CHECKPOINT', status: 409,
     })
     expect(mockRepository.claimFinalization).not.toHaveBeenCalled()
   })

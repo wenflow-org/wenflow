@@ -71,6 +71,11 @@ export interface CreateSessionForProfileOptions {
    * 专题注入路径（边界声明 + 包内资料全集），而不是另开一条「验课专用」分支。
    */
   topicPackId?: string | null;
+  /**
+   * 分诊守门哨兵显式放行（2026-12-17）：故事 `goalSeed.expectPlan === false` 默认拒绝启动，
+   * 只有 golden-eval / 手工评测等显式传 true 才允许（这类故事不会生成学习路径）。
+   */
+  allowTriageStory?: boolean;
 }
 
 export interface CreatedVirtualSession extends VirtualSessionRow {
@@ -261,6 +266,16 @@ export function createStorySelectionError(
 }
 
 /**
+ * 分诊守门哨兵故事判据（纯函数）：`goalSeed.expectPlan === false`。
+ * 这类故事只走分诊/转介，不生成学习路径；普通运行默认拒绝启动，显式 allowTriageStory 才放行。
+ */
+export function isTriageStory(story: Record<string, unknown> | null | undefined): boolean {
+  if (!story || typeof story !== 'object') return false;
+  const goalSeed = story.goalSeed;
+  return !!goalSeed && typeof goalSeed === 'object' && (goalSeed as Record<string, unknown>).expectPlan === false;
+}
+
+/**
  * 纯档案卡的 owner 惰性补建（2026-12-04 座舱盲盒修复的连带缺陷）。
  *
  * 2026-10-29 拍板「卡库不是账号，只是档案」：卡导入只建 `virtual_learner_profiles`（userId=null），
@@ -356,6 +371,15 @@ export async function createSessionForProfile(
     throw createStorySelectionError(
       '指定的故事不存在，请从该虚拟人的故事池中选择',
       'STORY_NOT_FOUND'
+    );
+  }
+  /* 2026-12-17 启动兜底：分诊守门哨兵（story.goalSeed.expectPlan=false）不生成学习路径。
+     卡墙/内置卡库已排除它们，但历史派生实例、直接 API 调用仍可能指定哨兵故事——
+     默认 400 拒绝，避免又跑出 learningPathId=null 的空路径会话；golden-eval / 手工评测显式放行。 */
+  if (isTriageStory(story as Record<string, unknown> | null | undefined) && options.allowTriageStory !== true) {
+    throw createStorySelectionError(
+      '这个故事是分诊守门样例，不会生成学习路径，不能作为普通实验运行',
+      'TRIAGE_STORY_NOT_RUNNABLE'
     );
   }
   const storyBudget = !hasStoryOverride && story && story.budget && typeof story.budget === 'object'

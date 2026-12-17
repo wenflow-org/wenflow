@@ -207,7 +207,7 @@
           :total-usd="costUsd ?? 0"
           @config-pricing="goModelConfig"
         />
-        <p v-else class="mk-card__note">暂无数据。</p>
+        <p v-else class="mk-empty--line">暂无数据。</p>
       </section>
       </div>
 
@@ -290,7 +290,7 @@
             </span>
           </div>
         </div>
-        <p v-else class="mk-card__note tc-card__note">暂无数据。</p>
+        <p v-else class="mk-empty--line">暂无数据。</p>
       </section>
 
       <!-- 第 3 层（2026-12-04）：全宽用户排行。搜索框从卡内次行移进卡头右组，
@@ -335,7 +335,7 @@
           :share-by="shareBy"
           :total-usd="costUsd ?? 0"
         />
-        <p v-else class="mk-card__note">{{ userQuery ? `没有匹配「${userQuery}」的用户` : '暂无数据。' }}</p>
+        <p v-else class="mk-empty--line">{{ userQuery ? `没有匹配「${userQuery}」的用户` : '暂无数据。' }}</p>
       </section>
       </template>
     </template>

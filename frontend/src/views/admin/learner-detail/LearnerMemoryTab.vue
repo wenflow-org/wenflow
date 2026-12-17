@@ -76,7 +76,7 @@
                   <span class="ld-metric__bar"><i :data-tone="r.masteryTone" :style="{ width: r.mastery + '%' }"></i></span>
                   <em class="ld-metric__val" :class="{ 'ld-metric__val--low': r.mastery < 40 }">{{ r.mastery }}%</em>
                 </span>
-                <span v-else class="ld-none">—</span>
+                <span v-else class="mk-na">—</span>
               </td>
               <td class="ld-memtable__num">
                 <!-- 记忆强度：只出右对齐等宽数字（2026-12-05 Quiet UI）。
@@ -85,7 +85,7 @@
                   v-if="r.strength != null" class="ld-metric__val ld-metric__val--solo"
                   :class="{ 'ld-metric__val--low': r.strength < 40 }" :title="r.strengthTitle"
                 >{{ r.strength }}%</em>
-                <span v-else class="ld-none">—</span>
+                <span v-else class="mk-na">—</span>
               </td>
               <td class="ld-sub" :class="{ 'ld-due--overdue': r.overdue }" :title="r.dueAbs || undefined">{{ r.due }}</td>
               <td class="ld-sub" :title="r.seenAbs || undefined">{{ r.extract }}</td>

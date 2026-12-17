@@ -437,7 +437,7 @@ describe('模型与接入 · UI 配置流程检查', () => {
     const w = mountPage({ embedded: true, active: true })
     await flushPromises()
 
-    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '配置接口')!.trigger('click')
+    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '配置')!.trigger('click')
     await flushPromises()
     expect(w.find('.ac-conn-dlg').exists()).toBe(true)
 
@@ -462,7 +462,7 @@ describe('模型与接入 · UI 配置流程检查', () => {
     liveFetchModelsMock.mockResolvedValue({ models: ['a', 'b'], types: {} })
     const w = mountPage({ embedded: true, active: true })
     await flushPromises()
-    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '配置接口')!.trigger('click')
+    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '配置')!.trigger('click')
     await flushPromises()
 
     const testBtn = w.find('.ac-conn-dlg').findAll('button').find((b) => b.text() === '测试当前配置')!
@@ -571,7 +571,7 @@ describe('模型与接入 · YAML 配置检查', () => {
     const w = mountPage({ embedded: false, active: true })
     await flushPromises()
 
-    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '配置接口')!.trigger('click')
+    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '配置')!.trigger('click')
     await flushPromises()
     await w.find('.ac-conn-dlg input').setValue('https://dirty.example/v1')
     await flushPromises()

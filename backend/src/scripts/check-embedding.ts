@@ -10,6 +10,7 @@
 
 import 'dotenv/config';
 import { embedTexts, rerankDocuments, cosineSimilarity, EmbeddingError } from '../services/embedding';
+import { loadInfraModelConfig } from '../services/embedding/infra-config.service';
 
 function readArgs(): { query: string; documents: string[] } {
   const positional = process.argv.slice(2).filter((arg) => !arg.startsWith('-'));
@@ -22,6 +23,8 @@ function readArgs(): { query: string; documents: string[] } {
 }
 
 async function main(): Promise<void> {
+  // 独立脚本不经过服务启动的预加载：先水合 DB 里的基础设施模型配置，再读运行时快照
+  await loadInfraModelConfig();
   const { query, documents } = readArgs();
 
   const embedStartedAt = Date.now();

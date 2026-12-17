@@ -1,0 +1,125 @@
+{
+  "schema": "truthCard/v1",
+  "truthCardVersion": "truthCard/v1@2026-12-17.1",
+  "conceptId": "cpt_psy_kc1a_attribution",
+  "kcId": "kc-1a",
+  "name": "归因三维度的可观察判据",
+  "shortLabel": "归因三维度",
+  "claim": "失败归因可以沿内在/外在、稳定/不稳定、普遍/具体三条轴观察（Abramson, Seligman & Teasdale, 1978）；可控性是 Weiner 归因理论中的独立因果属性，不能由这三条轴直接推出，也不能把「懒」直接等同于习得性无助。",
+  "criteria": [
+    {
+      "id": "kc-1a.c1",
+      "text": "能用内在/外在、稳定/不稳定、普遍/具体三条轴标注一个失败归因，并为每条轴引用原话依据"
+    },
+    {
+      "id": "kc-1a.c2",
+      "text": "能说明「三维度」与「可控性」不是同一维度，指出「内在+稳定+普遍=不可控」的推断错在哪里"
+    },
+    {
+      "id": "kc-1a.c3",
+      "text": "能依据「是否预期努力无效、是否跨情境放弃」区分习得性无助与一次不投入（日常说的「懒」），不凭单次行为下结论"
+    }
+  ],
+  "mechanism": "归因不是单一标签：先分别定位内在/外在、稳定/不稳定、普遍/具体三条轴，再看这些归因是否支撑「努力—结果无关联」的预期；可控性另按 Weiner 的因果属性判断（如努力一般可控、能力一般不可控），不能由前三条轴直接推出。越稳定、越普遍的失败归因，越容易把一次失败推广为「以后也不行」，从而减少尝试。",
+  "coreContrasts": [
+    "内在/外在、稳定/不稳定、普遍/具体（Abramson 等的三条归因轴） vs 可控/不可控（Weiner 的独立因果属性）",
+    "习得性无助：预期努力无效 → 减少尝试 vs 懒：一次不投入的日常评价",
+    "能力归因（通常被视为稳定、不可控） vs 努力归因（通常被视为不稳定、可控）"
+  ],
+  "boundaryCases": [
+    {
+      "caseId": "b1",
+      "text": "小安数学考试不及格：「这次题太难了，我再怎么复习也考不好。」",
+      "kind": "in",
+      "why": "把失败归于任务难度（外在）并延伸到「再努力也没用」的稳定预期，属于需要按无助式归因链检查的案例；还要看是否跨情境",
+      "sourceRef": "a1"
+    },
+    {
+      "caseId": "b2",
+      "text": "小彤没交作业，同学说：「她就是懒。」",
+      "kind": "contested",
+      "why": "「懒」是日常标签；若只是这次选择不投入、并不认为努力无效，则不是习得性无助；若已预期努力无效并放弃，才按无助链理解",
+      "sourceRef": "a1"
+    },
+    {
+      "caseId": "b3",
+      "text": "小彤忘交作业：「这次没提前确认截止时间，下次设个提醒就行。」",
+      "kind": "out",
+      "why": "外在、不稳定、具体的归因，且可控（确认时间）；没有稳定/普遍的「努力无效」预期，不属于习得性无助",
+      "sourceRef": "a2"
+    },
+    {
+      "caseId": "b4",
+      "text": "小宇说：「这次我没复习所以没考好，下次多练几套题。」",
+      "kind": "out",
+      "why": "内在但可变的努力归因，指向未来可改变的策略；既不能判为不可控，也不构成无助式的稳定、普遍归因",
+      "sourceRef": "a2"
+    }
+  ],
+  "commonMisconceptions": [
+    {
+      "label": "三维度=可控性",
+      "claim": "内在+稳定+普遍就是不可控，所以标完三条轴就知道可不可控了。",
+      "correction": "三条轴（内在/外在、稳定/不稳定、普遍/具体）与可控性不是同一维度；Weiner 把可控性作为独立的因果属性。一个人的归因可以内在、稳定、普遍，却仍可能被视为可控或不可控，必须单独判断，不能由三条轴直接推出。",
+      "teacherInduced": true
+    },
+    {
+      "label": "懒=习得性无助",
+      "claim": "学生不交作业、说「我就是懒」，就说明他已经习得性无助。",
+      "correction": "「懒」是日常评价，习得性无助的核心是经历不可控结果后形成「努力无效」的预期并在多个情境中减少尝试；一次不投入或一句自我标签不足以判定，需要看是否预期努力无效、是否跨情境放弃。"
+    },
+    {
+      "label": "稳定=不可控",
+      "claim": "稳定的原因一定不可控（如能力），不稳定的原因一定可控（如运气）。",
+      "correction": "稳定性与可控性是分开判断的属性：不稳定的运气通常不可控，稳定的能力通常不可控，但稳定/不稳定本身并不等于可控/不可控；需要分别问「这个原因会持续吗」和「这个原因能被谁改变」。"
+    }
+  ],
+  "caseBank": [
+    {
+      "caseId": "c1",
+      "text": "小安数学考试不及格：「这次题太难了，我再怎么复习也考不好。」",
+      "role": "near"
+    },
+    {
+      "caseId": "c2",
+      "text": "小彤忘交作业：「这次没提前确认截止时间，下次设个提醒就行。」",
+      "role": "near"
+    },
+    {
+      "caseId": "c3",
+      "text": "小宇说：「我这次没考好是因为没复习；下次多练几套题。」——内在归因就一定不可控吗？",
+      "role": "counterexample"
+    }
+  ],
+  "masteryAction": "对未见失败案例分别标注内在/外在、稳定/不稳定、普遍/具体三条轴并引原话；单独判断可控性，指出「三维度=可控性」的推断错在哪；用「是否预期努力无效、是否跨情境放弃」区分日常说的「懒」与习得性无助。",
+  "transferProbeSeeds": [
+    "小陈竞选班委落选后说：「我天生就不适合在大家面前说话，以后也别试了。」请标出内在/外在、稳定/不稳定、普遍/具体三条轴，并说明还需要什么信息才能判断他是否形成「努力无效」的预期。",
+    "小许说：「这次实验没做好，是因为我操作步骤记错了；下次照着清单做。」请分别判断三条轴与可控性，并说明为什么不能由「内在」直接推出「不可控」。",
+    "有同学说：「一个人只要把失败归因为内在、稳定、普遍，就一定不可控。」请举一个反例，或说明需要补充哪条信息才能判断可控性。"
+  ],
+  "authorityRefs": [
+    {
+      "refId": "a1",
+      "sourceType": "paper",
+      "citation": "Abramson, L. Y., Seligman, M. E. P., & Teasdale, J. D. (1978). Learned helplessness in humans: Critique and reformulation. Journal of Abnormal Psychology, 87(1), 49–74.",
+      "quote": "According to the reformulation, once people perceive noncontingency, they attribute their helplessness to a cause. This cause can be stable or unstable, global or specific, and internal or external. The attribution chosen influences whether expectation of future helplessness will be chronic or acute, broad or narrow, and whether helplessness will lower self-esteem or not.",
+      "locator": "Abstract（APA PsycINFO 记录，Ovid 转载）；pp. 49–74，页码待核",
+      "url": "https://doi.org/10.1037/0021-843X.87.1.49",
+      "verifiedBy": null,
+      "verifiedAt": null
+    },
+    {
+      "refId": "a2",
+      "sourceType": "paper",
+      "citation": "Weiner, B. (1985). An attributional theory of achievement motivation and emotion. Psychological Review, 92(4), 548–573.",
+      "quote": "The perceived causes of success and failure share three common properties: locus, stability, and controllability, with intentionality and globality as other possible causal structures.",
+      "locator": "Abstract（APA PsycINFO 记录）；pp. 548–573，页码待核",
+      "url": "https://doi.org/10.1037/0033-295X.92.4.548",
+      "verifiedBy": null,
+      "verifiedAt": null
+    }
+  ],
+  "sourceStatus": "draft",
+  "reviewedBy": null,
+  "halfLifeTier": "core"
+}

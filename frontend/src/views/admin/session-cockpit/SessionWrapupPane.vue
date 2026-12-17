@@ -1,10 +1,7 @@
 <template>
         <section role="tabpanel" :id="`cp-tabpanel-wrapup`" :aria-labelledby="`cp-tab-wrapup`" class="mk-card">
-          <!-- 未进入：同 Learn 页，不给灰课表树 + 死黑空栏 -->
-          <div v-if="stepState('wrapup') === 'idle'" class="cp-stage-empty">
-            <p class="cp-stage-empty__title">还没有课后总结</p>
-            <p class="cp-stage-empty__desc">课堂收尾后生成评估与总结</p>
-          </div>
+          <!-- 未进入：与其它页签共用 MkEmptyState 空态，不再手写两行小字（2026-12-18 用户走查） -->
+          <CockpitEmpty v-if="stepState('wrapup') === 'idle'" title="还没有课后总结" description="课堂收尾后，这里会生成评估与总结。" />
           <template v-else>
 
           <!-- 2026-11-30 用户「顶部横排课表撑不住多课」：复用「学习」页签的左课表 / 右正文双栏。
@@ -183,13 +180,13 @@
                     </div>
                   </div>
                 </div>
-            <p v-else-if="teachingDetailFailed" class="cp-none">该课总结获取失败，请稍后重试。</p>
-            <p v-else class="cp-none">该课暂无可显示的总结。</p>
+            <CockpitEmpty v-else-if="teachingDetailFailed" tone="error" title="该课总结获取失败" description="请稍后重试。" />
+            <CockpitEmpty v-else title="该课暂无可显示的总结" description="这节课的课后总结尚未生成，稍后会显示在这里。" />
           </div>
 
           <!-- 会话未加载先骨架；空态仅在确实加载完（session 存在）后给（2026-10-06 审核 #47） -->
           <div v-if="!session" class="cp-cardbody"><MkSkeleton variant="rows" :count="3" :h="12" :radius="4" /></div>
-          <p v-else-if="!summaryLessonWrapup && !wrapupLessonRows.length" class="cp-none" style="padding: 24px 16px;">{{ wrapupEmptyHint }}</p>
+          <CockpitEmpty v-else-if="!summaryLessonWrapup && !wrapupLessonRows.length" title="还没有学习总结" :description="wrapupEmptyHint" />
             </div>
           </div>
           </template>
@@ -204,6 +201,7 @@
  * 纯展示：选课经 select 事件回传工作区。
  */
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
+import CockpitEmpty from './CockpitEmpty.vue'
 import CockpitLessonTree from '../CockpitLessonTree.vue'
 import type { LearnLesson } from '@/views/admin/cockpitLessons'
 import type { StageKey } from '@/views/admin/cockpitStages'
@@ -720,12 +718,7 @@ defineProps<{
   color: var(--mk-muted);
 }
 .cp-know-state[data-tone='warn'] { color: var(--mk-amber); }
-.cp-stage-empty {
-  display: grid; gap: var(--wf-space-2); place-items: center; text-align: center;
-  padding: 56px 24px;
-}
-.cp-stage-empty__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-muted); }
-.cp-stage-empty__desc { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.cp-wrapup-pane > .cp-emptyfill { grid-column: 1 / -1; min-height: 320px; }
 .cp.mk-page--fill .cp-wrapup-layout { align-items: start; }
 .cp.mk-page--fill .cp-wrapup-tree {
   position: sticky;

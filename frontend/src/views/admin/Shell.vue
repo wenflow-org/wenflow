@@ -15,10 +15,9 @@
         <!-- 展开：长方形全 logo（图标 + 问流）；折叠：正方形图标。
              暗色用深色版资产（深墨字标→浅色，保留品牌蓝），而非 CSS 提亮滤镜。
              折叠开关不在这里——原型把「收起导航」放在侧栏底部（见 .mshell__foot），
-             品牌行只承担品牌。2026-12-16 加「教学运营工作台」副标，给侧栏一点温度。 -->
+             品牌行只承担品牌。 -->
         <div class="mshell__brand-lockup">
           <img :src="theme === 'dark' ? '/logo-dark.png' : '/logo.png'" alt="问流" class="mshell__logo-full" />
-          <span class="mshell__brand-tag" aria-hidden="true">教学运营工作台</span>
         </div>
         <img :src="theme === 'dark' ? '/favicon-dark.png' : '/favicon.png'" alt="问流" class="mshell__logo-mark" />
       </div>
@@ -561,6 +560,21 @@ const SEARCH_TAB_TARGETS: Record<string, Array<{ keyword: string; tab: string }>
     { keyword: '平台方向', tab: 'topic' },
     { keyword: '专题包', tab: 'topic' },
   ],
+  // 2026-12-17：运维工具收进系统设置（?tab=tools），检索词挂在 system-settings 上；
+  // 搜「后台任务 / 结算 / 重试 / 运维工具」命中后必须带 ?tab=tools，不能只落默认 api 页签。
+  'system-settings': [
+    { keyword: '运维工具', tab: 'tools' },
+    { keyword: '后台任务', tab: 'tools' },
+    { keyword: '任务队列', tab: 'tools' },
+    { keyword: '队列', tab: 'tools' },
+    { keyword: '重排', tab: 'tools' },
+    { keyword: '重新排队', tab: 'tools' },
+    { keyword: '取消任务', tab: 'tools' },
+    { keyword: '结算', tab: 'tools' },
+    { keyword: '重试', tab: 'tools' },
+    { keyword: 'finalization', tab: 'tools' },
+    { keyword: 'retry', tab: 'tools' },
+  ],
 }
 function searchGo(scene: AdminSceneDef, keyword = '') {
   closeSearch()
@@ -936,17 +950,6 @@ const groupedScenes = computed(() => {
   height: 34px;
   width: 34px;
 }
-/* 副标：给侧栏一点温和的身份说明（纯装饰、不抢导航层级）；折叠态与短视口收起。 */
-.mshell__brand-tag {
-  padding-left: 2px;
-  font-size: var(--mk-fs-micro);
-  line-height: 1.15;
-  letter-spacing: 0.02em;
-  color: var(--mk-muted);
-  white-space: nowrap;
-  user-select: none;
-}
-
 /* 组间距 8px：组标题自带 padding-top，原 14px gap 叠加后组间隔 ≈28px 过散（用户反馈 2026-09-29）；
    对齐原型后组间隔由 .mshell__group 的 margin-top 统一表达，容器 gap 收到 4px */
 .mshell__nav {
@@ -1605,8 +1608,7 @@ const groupedScenes = computed(() => {
 .mshell[data-collapsed='true'] .mshell__item-glyph svg { display: inline-flex; width: 20px; height: 20px; }
 .mshell[data-collapsed='true'] .mshell__logo-full { display: none; }
 .mshell[data-collapsed='true'] .mshell__logo-mark { display: block; }
-.mshell[data-collapsed='true'] .mshell__brand-lockup,
-.mshell[data-collapsed='true'] .mshell__brand-tag { display: none; }
+.mshell[data-collapsed='true'] .mshell__brand-lockup { display: none; }
 .mshell[data-collapsed='true'] .mshell__brand { justify-content: center; padding: 2px 0 0; min-height: 44px; }
 /* 不要在这里写 justify-content:center：置顶区是 grid，center 会把自动列收到图标的 24px，
    按钮跟着只剩 24 宽（组内区没有这条，所以一直是整条可点）。居中交给按钮自己的
@@ -1676,7 +1678,6 @@ const groupedScenes = computed(() => {
 }
 @media (max-height: 880px) {
   .mshell { gap: var(--wf-space-2); --mshell-item-py: 4px; --mshell-cap-pt: 2px; --mshell-cap-pb: 0px; --mshell-group-mt: 4px; --mshell-nav-gap: 0px; --mshell-pinned-pb: 4px; }
-  .mshell__brand-tag { display: none; }
   .mshell__brand { min-height: 44px; }
   .mshell__foot { padding-top: var(--wf-space-2); }
   .mshell[data-collapsed='true'] .mshell__item { padding-top: 5px; padding-bottom: 5px; }
@@ -1747,7 +1748,6 @@ html[data-theme='dark'] {
   .mshell[data-collapsed='true'] .mshell__item { justify-content: flex-start; padding: var(--mshell-item-py, 8px) var(--wf-space-3); }
   .mshell[data-collapsed='true'] .mshell__group-body .mshell__item { padding-left: var(--wf-space-3); }
   .mshell[data-collapsed='true'] .mshell__brand-lockup { display: flex; }
-  .mshell[data-collapsed='true'] .mshell__brand-tag { display: block; }
   .mshell[data-collapsed='true'] .mshell__logo-full { display: block; }
   .mshell[data-collapsed='true'] .mshell__logo-mark { display: none; }
   .mshell[data-collapsed='true'] .mshell__collapse-label { display: inline; }

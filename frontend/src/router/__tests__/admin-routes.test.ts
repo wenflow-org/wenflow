@@ -117,9 +117,10 @@ describe('Admin 路由重定向', () => {
       // 2026-12-06：插件页签下线，联网搜索并入「模型与外部接入」（下面单独断言旧路径改投 tab=api）。
       // 2026-11-01：运维工具/数据导出/会话安全/访问与注册 从运营中心迁入「系统设置」
       ['/admin/session-security', '/admin/system-settings', 'security'],
-      // 2026-11-11：运维工具页签下线，旧入口改投健康中心（事件投递卡在那里）
+      // 2026-12-17：运维工具放回系统设置 tools 页签；ops-center 默认无 tab 仍落健康中心
       ['/admin/ops-center', '/admin/health-center', undefined],
-      ['/admin/devtools', '/admin/health-center', undefined],
+      ['/admin/devtools', '/admin/system-settings', 'tools'],
+      ['/admin/ops-tools', '/admin/system-settings', 'tools'],
       ['/admin/export-data', '/admin/system-settings', 'export'],
     ];
     for (const [from, toPath, tab] of cases) {
@@ -185,19 +186,23 @@ describe('Admin 路由重定向', () => {
     expect(router.currentRoute.value.query.tab).toBe('api');
   });
 
-  it('运营中心系统页签的老深链改投（2026-11-01 拆页；2026-11-11 运维工具并入健康中心）', async () => {
+  it('运营中心系统页签的老深链改投（2026-11-01 拆页；2026-12-17 运维工具暂放系统设置 tools 页签）', async () => {
     for (const t of ['export', 'security', 'access']) {
       await router.push(`/admin/ops-hub?tab=${t}`);
       expect(router.currentRoute.value.path, `tab=${t}`).toBe('/admin/system-settings');
       expect(router.currentRoute.value.query.tab, `tab=${t}`).toBe(t);
     }
     await router.push('/admin/ops-hub?tab=tools');
-    expect(router.currentRoute.value.path).toBe('/admin/health-center');
-    expect(router.currentRoute.value.query.tab).toBeUndefined();
-    // 旧书签直接指向已下线的设置页签，同样改投健康中心
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('tools');
+    // 旧书签 /admin/system-settings?tab=tools 现在就是运维工具页签本体（不再改投健康中心）
     await router.push('/admin/system-settings?tab=tools');
-    expect(router.currentRoute.value.path).toBe('/admin/health-center');
-    expect(router.currentRoute.value.query.tab).toBeUndefined();
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('tools');
+    // 旧独立页 /admin/ops-tools 改投 tools 页签，并保留 sessionId 等定位参数
+    await router.push('/admin/ops-tools?sessionId=sess_1&foo=bar');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query).toMatchObject({ tab: 'tools', sessionId: 'sess_1', foo: 'bar' });
     // 内容运营四页签仍留在运营中心（2026-11-09 空壳「运营待办」下线后为四个）
     for (const t of ['feedback', 'achievements', 'announce', 'inapp']) {
       await router.push(`/admin/ops-hub?tab=${t}`);

@@ -1,6 +1,6 @@
 /**
  * 课堂会话工作区（从 SessionCockpit.vue 拆出，职责边界）：
- * 会话身份 / 双模式载荷加载 / 轮询 / 路径与单课详情 / 阶段与课表状态机 / 自动驾驶 / 生命周期动作 /
+ * 会话身份 / 双模式载荷加载 / 轮询 / 路径与单课详情 / 阶段与课表状态机 / 自动运行 / 生命周期动作 /
  * 排障抽屉与弹层的**状态与动作**（DOM 与开合四件套留在对应子组件）。
  * 单一实例：由主 SFC 调用一次，子组件经 props 消费，不各自重建。
  *
@@ -75,7 +75,7 @@ export function useSessionWorkspace() {
   } = useCockpitLogs()
 
   const busy = ref(false)
-  /** 自动驾驶驱动器行读秒节拍：refresh 成功时打点（由加载域写入） */
+  /** 自动运行驱动器行读秒节拍：refresh 成功时打点（由加载域写入） */
   const clockTick = ref(Date.now())
 
   /** 会话所属学习者（真实会话载荷 learner 块；缺用户为 null，不拿会话 id 冒充）。 */
@@ -166,7 +166,7 @@ export function useSessionWorkspace() {
   })
 
   /**
-   * 「运行状态」卡状态点：自动驾驶终态优先，无自动驾驶状态时回到会话生命周期。
+   * 「运行状态」卡状态点：自动运行终态优先，无自动运行状态时回到会话生命周期。
    * 失败 / 未完成（疑似卡死）/ 收尾失败 必须落到 bad —— 与同一张卡里
    * .cp__autopilot-result--bad 的判定保持一致，不再显示灰点。
    */
@@ -180,10 +180,10 @@ export function useSessionWorkspace() {
   )
 
   /** 辅助模式启动/恢复按钮（2026-12-10 启停走查）：暂停后同一颗按钮写「继续运行」。
-      此前写死「自动驾驶」，读者得自己把「刚停过一次」和「可以续跑」拼起来；
+      此前写死「自动运行」，读者得自己把「刚停过一次」和「可以续跑」拼起来；
       黑盒档已有同义标签，两档在这里对齐。 */
   const assistedAutopilotLabel = computed(() =>
-    !isTerminal.value && autopilot.value.status === 'stopped' ? '继续运行' : '自动驾驶'
+    !isTerminal.value && autopilot.value.status === 'stopped' ? '继续运行' : '自动运行'
   )
 
   /** 驱动器行（2026-10-19 运营走查）：排队位置与心跳年龄——「在跑」与「在跑但不动」的唯一区分证据。
@@ -199,12 +199,12 @@ export function useSessionWorkspace() {
     clockTick.value
   ))
 
-  /* 黑盒运行态读数：自动驾驶实例装配后创建 */
+  /* 黑盒运行态读数：自动运行实例装配后创建 */
   const {
     cockpitNow, blackboxCanStart, blackboxStartLabel, blackboxStartTitle, blackboxFailureText,
     blackboxStepText, blackboxElapsedText, blackboxHeartbeatText, blackboxEndedText,
     blackboxOutcomeText, blackboxStalled, blackboxIdleHint, blackboxRunTone, blackboxRunStageText,
-    blackboxRerunTitle, blackboxStatusWord
+    blackboxRerunTitle, blackboxStatusWord, blackboxRunPhase, blackboxControlNote
   } = useWorkspaceBlackbox({
     session, stageResults, isTerminal, isInterruptedTerminal, isPaused, terminalStatus,
     blackboxTraceCount, autopilot, autopilotRunning, autopilotStopping, autopilotQueued, busy,
@@ -281,7 +281,7 @@ export function useSessionWorkspace() {
     /* 与 hero 徽章、右栏状态卡同源（2026-12-10 启停走查）：暂停/终止后不再回读原始 status；
        否则「已暂停」的运行状态卡旁边还写「进行中」。 */
     if (runLifecycleState.value === 'paused') return '已暂停'
-    if (autopilotRunning.value) return '自动驾驶'
+    if (autopilotRunning.value) return '自动运行'
     // 状态词一律走全局字典（单源）：running → 进行中，不再在页内另写一套同义词
     return statusText(String(session.value?.status ?? ''))
   })
@@ -318,7 +318,7 @@ export function useSessionWorkspace() {
      回落到目标阶段，不让一个拼错的分享链接停在任意页。阶段缺席时保留初始化/自动跟随结果。 */
   watch(
     () => (typeof route?.query?.stage === 'string' ? route.query.stage : undefined),
-    (raw) => { syncActiveTabFromQuery(raw, isBlackbox.value) }
+    (raw) => { syncActiveTabFromQuery(raw) }
   )
 
   /* 顶栏「刷新真实数据」的广播接住点：loadLiveData(true) 只重拉 live 域，本页会话载荷取自
@@ -380,7 +380,7 @@ export function useSessionWorkspace() {
     cockpitNow, blackboxCanStart, blackboxStartLabel, blackboxStartTitle, blackboxFailureText,
     blackboxStepText, blackboxElapsedText, blackboxHeartbeatText, blackboxEndedText,
     blackboxOutcomeText, blackboxStalled, blackboxIdleHint, blackboxRunTone, blackboxRunStageText,
-    blackboxRerunTitle,
+    blackboxRerunTitle, blackboxRunPhase, blackboxControlNote,
     // lifecycle / pause / autopilot
     manualStopped, teachingTimedOut, isPaused, runLifecycleState,
     autopilot, autopilotRunning, autopilotStopping, autopilotQueued,

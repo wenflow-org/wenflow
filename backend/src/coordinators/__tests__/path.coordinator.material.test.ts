@@ -51,6 +51,12 @@ import { collectMaterialForGoal } from '../../skills/path-material-collect'
 import { isPluginEnabledSync } from '../../services/plugins/plugin-states.service'
 import { logger } from '../../utils/logger'
 
+// 绝对适配门（material-fit）在统一判定层配置好时会真的打决策模型，结果随网络波动，导致
+// 「自动扫库/附件注入」用例时红时绿。本文件是资料接线单测（全 mock），文件级关掉 fit gate，
+// 只验证选择→注入链路；rerank 闸在自动扫库用例里单独关。
+process.env.MATERIAL_FIT_GATE_DISABLED = '1';
+afterAll(() => { delete process.env.MATERIAL_FIT_GATE_DISABLED; });
+
 type PreviewInput = Parameters<typeof pathOrchestrator.previewNormalizedGoalInput>[0]
 
 const collectMock = collectMaterialForGoal as jest.Mock

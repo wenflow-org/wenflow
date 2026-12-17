@@ -199,7 +199,7 @@ export const SIG_TIER_NOTE = '概念信号按概念清单的掌握度分档（�
 export const EVIDENCE_CONCLUSION_TITLE =
   '学习事件＝教学类（课堂 / 任务 / 总结 / 评估）与目标·路径类事件合并后的时间线。' +
   '接口教学类只取近 20 条、目标路径类全量并入，故是「最近」而非「共」。低置信计数仅供参考，不构成「证据不足」判定'
-export const EVIDENCE_LIST_TITLE = '教学类事件接口侧只取近 20 条，目标与路径类事件全量并入，带会话的行可进只读座舱'
+export const EVIDENCE_LIST_TITLE = '教学类事件接口侧只取近 20 条，目标与路径类事件全量并入，带会话的行可查看运行详情'
 export const CALIB_META_TITLE = '预测与实际情况的吻合率（非学习者自评）'
 export const INSIGHT_RATE_TITLE = '分母是真正产生过可核对建议归因的课次，不是全部预测记录。'
   + '两类读数样本不同，所以 1/8 与 9/12 不能直接相减或相加。'

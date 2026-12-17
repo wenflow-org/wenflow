@@ -196,7 +196,7 @@
                 >设为默认</button>
                 <button
                   type="button"
-                  class="mk-link"
+                  class="mk-btn mk-btn--sm"
                   :disabled="busy || registry?.readOnly"
                   title="配置这个模型的生成参数、能力、限额与价格"
                   @click="modelEditor?.openWith({ providerId: selected.id, model: m })"
@@ -792,13 +792,12 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
    2026-11-04 用户「还是不要左右结构了，把链接做到这个卡片右上角吧」：连接上移卡头右组后，
    正文回到单列——只有模型清单一块，独占整卡宽度。 */
 .mpp { display: flex; flex-direction: column; flex: none; }
-.mpp-head { padding: 12px 18px; }
+.mpp-head { padding: 12px 16px; }
 .mpp-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--wf-space-3);
-  border-top: 1px solid var(--mk-line);
-  padding: 12px 18px 14px;
+  padding: 12px 16px 14px;
   flex: 1 1 auto;
   min-height: 0;
 }
@@ -828,13 +827,13 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 }
 /* 对话模型列表：全宽下的标准四列表（2026-11-29 用户走查）。
    ID / 能力 / 状态 / 操作 各自成列，比例固定；动作列只吃内容宽。 */
-.mpp-models__list { display: grid; margin: 0 -18px; }
+.mpp-models__list { display: grid; margin: 0 -16px; }
 .mpp-models__head {
   display: grid;
   grid-template-columns: minmax(260px, 1.6fr) minmax(170px, 1.1fr) minmax(150px, 0.8fr) 188px;
   gap: var(--wf-space-4);
   align-items: center;
-  padding: 0 18px 8px;
+  padding: 0 16px 8px;
   border-bottom: 1px solid var(--mk-line);
   color: var(--mk-faint);
   font-size: var(--mk-fs-micro);
@@ -847,7 +846,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
   align-items: center;
   gap: var(--wf-space-4);
   min-height: 46px;
-  padding: 10px 18px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--mk-line);
   transition: background 0.12s var(--wf-ease-out);
 }

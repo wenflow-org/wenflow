@@ -172,6 +172,57 @@ describe('POST blackbox-rerun', () => {
     }))
   })
 
+  it('triage 快照默认拒绝重跑；显式 allowTriageStory=true 才放行（golden-eval / 手工评测）', async () => {
+    const triageSnapshot = {
+      ...runtimeSnapshot,
+      story: { title: '分诊故事', goalSeed: { expectPlan: false } },
+    }
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({
+      id: 'triage-session',
+      virtualProfileId: 'profile-1',
+      status: 'completed',
+      stageResults: JSON.stringify({
+        experiment: { mode: 'blackbox-api', experimentId: 'exp-1', runId: 'run-1' },
+        experimentSnapshot: triageSnapshot
+      })
+    })
+    const handler = getPostHandler('/sessions/:sessionId/blackbox-rerun')
+
+    const denied = createResponse()
+    await handler({
+      params: { sessionId: 'triage-session' },
+      user: { userId: 'admin-new' },
+      body: {}
+    }, denied)
+    expect(denied.status).toHaveBeenCalledWith(400)
+    expect(denied.json).toHaveBeenCalledWith({
+      success: false,
+      error: '这个故事是分诊守门样例，不会生成学习路径，不能作为普通实验运行',
+      code: 'TRIAGE_STORY_NOT_RUNNABLE',
+    })
+    expect(mockPrisma.virtual_sessions.create).not.toHaveBeenCalled()
+
+    const allowed = createResponse()
+    await handler({
+      params: { sessionId: 'triage-session' },
+      user: { userId: 'admin-new' },
+      body: { allowTriageStory: true }
+    }, allowed)
+    expect(mockPrisma.virtual_sessions.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        virtualProfileId: 'profile-1',
+        status: 'created',
+        currentStage: 'goal'
+      })
+    })
+    expect(allowed.json).toHaveBeenCalledWith(expect.objectContaining({
+      success: true,
+      data: expect.objectContaining({
+        experiment: expect.objectContaining({ experimentId: 'exp-1', runId: 'run-new' })
+      })
+    }))
+  })
+
   it('旧 Run 缺少完整运行时快照时拒绝伪同配置重跑', async () => {
     mockPrisma.virtual_sessions.findUnique.mockResolvedValue({
       id: 'legacy-session',

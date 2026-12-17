@@ -110,6 +110,11 @@ export async function completeTaskHandler(
     if (readErrorCode(error) === 'LESSON_CONTRACT_NOT_MET') {
       return next(new AppError(message, { status: 409, code: 'LESSON_CONTRACT_NOT_MET' }));
     }
+    // 收束门（末问 / 待答检查点 / 末次检查）：与 finalize complete_task 同码同 409。
+    const closureCode = readErrorCode(error);
+    if (closureCode === 'FINALIZATION_PENDING_CHECKPOINT' || closureCode === 'FINALIZATION_OPEN_QUESTION' || closureCode === 'FINALIZATION_LAST_CHECKPOINT_FAILED') {
+      return next(new AppError(message, { status: 409, code: closureCode }));
+    }
 
     const conflictError = toPathMutationConflictError(error);
     if (conflictError) return next(conflictError);

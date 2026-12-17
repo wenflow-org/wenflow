@@ -289,6 +289,10 @@ export interface PathDomainAnchors {
 export interface PathCognitiveDesign {
   cognitiveDomain?: string | null;
   coreConcepts?: PathCognitiveConcept[];
+  /** 整条路径要回答的核心大问题（1 句；path-planning 产出，旧路径可缺省） */
+  bigQuestion?: string;
+  /** 整条路径的答案骨架（2–5 条平实人话要点；不是阶段标题复述，旧路径可缺省） */
+  skeleton?: string[];
   /** 学科基准锚（可选，path-planning 产出；milestone 必须至少引用一个） */
   domainAnchors?: PathDomainAnchors;
   /** 路径拓扑（可选，随 cognitiveCore 一起落库；reviewer/task-design 沿用） */

@@ -247,7 +247,11 @@ async function runOne(spec: Spec, state: RunState): Promise<void> {
 
   // 2) 开会话（autopilot='off'：评测只需要路径就绪，绝不触发 teaching 循环烧额度）
   if (!entry.sessionId) {
-    const started = await api('POST', `/api/admin/virtual-learners/${entry.profileId}/start-session`, { autopilot: 'off' });
+    const started = await api('POST', `/api/admin/virtual-learners/${entry.profileId}/start-session`, {
+      autopilot: 'off',
+      // 仅 triage 负样本显式放行分诊守门哨兵（story.goalSeed.expectPlan=false）；普通样本不传
+      ...(isTriage ? { allowTriageStory: true } : {}),
+    });
     const d = rec(started.body?.data ?? started.body);
     entry.sessionId = String(d.id ?? '');
     if (!entry.sessionId) { entry.phase = 'start-failed'; entry.note = JSON.stringify(started.body).slice(0, 200); log(`${key} 开会话失败 ${entry.note}`); saveState(state); return; }

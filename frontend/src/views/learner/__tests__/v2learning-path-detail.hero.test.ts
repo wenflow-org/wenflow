@@ -70,7 +70,7 @@ describe('V2LearningPathDetail Hero', () => {
     });
     const w = mount(V2LearningPathDetail, { global: { stubs: { teleport: true } } });
     await flushPromises();
-    expect(w.find('.hero__desc').text()).toBe('兜底描述');
+    expect(w.find('.hero__desc').text()).toBe('兜底描述。');
   });
 
   it('Hero 不再出现 AI 提示，页脚保留全站统一那条', async () => {
@@ -79,39 +79,54 @@ describe('V2LearningPathDetail Hero', () => {
     expect(w.find('.detail__ai-note .ai-note').exists()).toBe(true);
   });
 
-  it('设计意图卡片标题渲染 sceneSummary.title，并带折叠类（长文不糊屏）', async () => {
+  it('学完这条路径与路径说明收敛成一个入口：交付物块里带「路径说明」触发，actions 不再重复同名按钮', async () => {
     getPathDetail.mockResolvedValue({
       id: 'lp_test',
       title: '二战在家备考偏离重启入门',
       summary: SUMMARY,
       description: RAW_DESCRIPTION,
-      sceneSummary: {
-        title: RAW_DESCRIPTION,
-        firstDeliverable: '第一阶段产出示例',
-        targetState: '目标状态示例',
-      },
+      firstDeliverable: '能用一张重启卡把偏离后的第一步接上',
+      sceneSummary: { title: '二战在家备考不崩', timeBudget: '每天 1 小时' },
       milestones: [],
     });
     const w = mount(V2LearningPathDetail, { global: { stubs: { teleport: true } } });
     await flushPromises();
-    const title = w.find('.sidecard__intent-title');
-    expect(title.exists()).toBe(true);
-    expect(title.text()).toContain('最小重启标准');
-    expect(title.classes()).toContain('sidecard__intent-title');
-    expect(title.classes()).not.toContain('sidecard__intent-title--expanded');
+    const box = w.find('.hero__deliverable');
+    expect(box.exists()).toBe(true);
+    expect(box.find('.hero__deliverable-tag').text()).toBe('学完这条路径');
+    expect(box.find('.hero__deliverable-line').text()).toContain('能用一张重启卡把偏离后的第一步接上');
+    const trigger = box.find('.hero__deliverable-more');
+    expect(trigger.exists(), '交付物块里没有路径说明入口').toBe(true);
+    expect(trigger.text()).toContain('路径说明');
+    expect(trigger.attributes('aria-haspopup')).toBe('dialog');
+    expect(w.findAll('.hero__actions button').map((b) => b.text().trim())).not.toContain('路径说明');
   });
 
-  it('设计意图卡：标题用短目标，问题背景折叠，且不再重复「规划焦点」', async () => {
+  it('旧路径没有交付物时保留独立的「路径说明」按钮，不出现空交付物块', async () => {
+    getPathDetail.mockResolvedValue({
+      id: 'lp_test', title: '测试路径', summary: SUMMARY, description: RAW_DESCRIPTION,
+      sceneSummary: { title: '一次把报销流程走通' }, milestones: [],
+    });
+    const w = mount(V2LearningPathDetail, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    expect(w.find('.hero__deliverable').exists()).toBe(false);
+    const fallback = w.findAll('.hero__actions .btn-ghost').find((b) => b.text().trim() === '路径说明');
+    expect(fallback).toBeTruthy();
+    expect(fallback!.attributes('title')).toBe('查看路径说明');
+  });
+
+  it('路径说明弹层内容优先：学完这条路径 → 你最初的问题 → 为什么这样安排 → 学习节奏；无目录式副标', async () => {
     getPathDetail.mockResolvedValue({
       id: 'lp_test',
       title: '二战在家备考偏离重启入门',
       summary: SUMMARY,
       description: RAW_DESCRIPTION,
+      firstDeliverable: '能用一张重启卡把偏离后的第一步接上',
       sceneSummary: {
         title: '二战在家备考不崩',
         problemBackground: RAW_DESCRIPTION,
-        firstDeliverable: '一张重启卡',
-        targetState: '当天不崩',
+        firstDeliverable: '第一阶段产出示例',
+        targetState: '目标状态示例',
         planningFocus: ['阶段一：做卡', '阶段二：跑闭环'],
         timeBudget: '每天 1 小时',
       },
@@ -119,19 +134,32 @@ describe('V2LearningPathDetail Hero', () => {
     });
     const w = mount(V2LearningPathDetail, { global: { stubs: { teleport: true } } });
     await flushPromises();
-    expect(w.find('.sidecard__intent-title').text()).toBe('二战在家备考不崩');
-    expect(w.find('.sidecard__rows').text()).not.toContain('规划焦点');
-    // 2026-11-25 去重：预计产出/目标状态与 hero「完成本路径后」重复，不再在设计意图里复读
-    expect(w.find('.sidecard__rows').text()).not.toContain('预计产出');
-    expect(w.find('.sidecard__rows').text()).not.toContain('目标状态');
-    expect(w.find('.sidecard__rows').text()).toContain('时间预算');
-    // 问题背景默认折叠，点击后展开
-    expect(w.find('.sidecard__bg-text').exists()).toBe(false);
-    await w.find('.sidecard__bg-head').trigger('click');
-    expect(w.find('.sidecard__bg-text').text()).toContain('最小重启标准');
+    const modal = w.find('.detail-note');
+    expect(modal.exists()).toBe(true);
+    expect(modal.find('.detail-note__title').text()).toBe('路径说明');
+    expect(modal.text(), '目录式解释副标又回来了').not.toContain('设计依据、学习资料与调整历史');
+    expect(modal.text(), '设计意图折叠卡/旧标签又回来了').not.toContain('设计意图');
+    expect(modal.findAll('.detail-note__label').map((n) => n.text())).toEqual([
+      '学完这条路径', '你最初的问题', '为什么这样安排', '学习节奏'
+    ]);
+    const outcome = modal.find('.detail-note__section--outcome');
+    expect(outcome.text()).toContain('能用一张重启卡把偏离后的第一步接上');
+    expect(modal.find('.detail-note__text--lead').text()).toBe('二战在家备考不崩');
+    const bg = modal.findAll('.detail-note__section').find((n) => n.text().includes('为什么这样安排'))!;
+    expect(bg.text()).toContain(RAW_DESCRIPTION);
+    expect(modal.find('.detail-note__meta').text()).toContain('时间投入');
+    expect(modal.find('.detail-note__meta').text()).toContain('每天 1 小时');
+    // 2026-11-25 已去重的「预计产出 / 目标状态 / 规划焦点」不再回来
+    expect(modal.text()).not.toContain('预计产出');
+    expect(modal.text()).not.toContain('目标状态');
+    expect(modal.text()).not.toContain('规划焦点');
+    // 内容直接平铺：不再有折叠头 / 单行预览占位
+    expect(modal.find('.sidecard__head').exists()).toBe(false);
+    expect(modal.find('.sidecard__preview').exists()).toBe(false);
+    expect(modal.findAll('.detail-note__section--outcome').length).toBe(1);
   });
 
-  it('设计意图卡：问题背景与标题相同时不重复展示', async () => {
+  it('路径说明：问题背景与标题相同时不重复展示「为什么这样安排」', async () => {
     getPathDetail.mockResolvedValue({
       id: 'lp_test',
       title: '测试路径',
@@ -142,6 +170,11 @@ describe('V2LearningPathDetail Hero', () => {
     });
     const w = mount(V2LearningPathDetail, { global: { stubs: { teleport: true } } });
     await flushPromises();
-    expect(w.find('.sidecard__bg').exists()).toBe(false);
+    const modal = w.find('.detail-note');
+    expect(modal.text()).toContain('你最初的问题');
+    expect(modal.findAll('.detail-note__label').map((n) => n.text())).not.toContain('为什么这样安排');
+    // 标题与背景同一段只出现一次（正文 / 标签各一处计数仍为 1 个正文节点）
+    expect(modal.findAll('.detail-note__text').length).toBe(1);
   });
+
 });

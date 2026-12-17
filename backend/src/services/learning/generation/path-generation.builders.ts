@@ -228,11 +228,22 @@ export function normalizeCognitiveDesign(
       : (index === hubIndex ? 'hub' : 'supporting');
   });
 
+  // 路径大问题 / 答案骨架（P1）：可选字段；旧输出缺省时不注入空壳键。
+  // 只做 trim + 去空项，不改写内容、不按条数截断（2–5 条是 prompt 约束，不是校验门）。
+  const bigQuestion = typeof candidate?.bigQuestion === 'string' ? candidate.bigQuestion.trim() : '';
+  const skeleton = Array.isArray(candidate?.skeleton)
+    ? candidate.skeleton
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter((item) => item.length > 0)
+    : [];
+
   return {
     cognitiveDomain: typeof candidate?.cognitiveDomain === 'string' && candidate.cognitiveDomain.trim()
       ? candidate.cognitiveDomain.trim()
       : fallbackDomain,
     coreConcepts: normalizedConcepts,
+    ...(bigQuestion ? { bigQuestion } : {}),
+    ...(skeleton.length > 0 ? { skeleton } : {}),
     ...(candidate?.prerequisiteTree ? { prerequisiteTree: candidate.prerequisiteTree } : {}),
     ...(candidate?.domainAnchors ? { domainAnchors: candidate.domainAnchors } : {}),
     ...(candidate?.topology ? { topology: candidate.topology } : {}),
@@ -316,6 +327,8 @@ export function buildPathCognitiveDesign(data: GeneratePathData, analysis: PathR
     ? generatedCognitiveDesignRaw as {
         coreConcepts?: unknown;
         cognitiveDomain?: unknown;
+        bigQuestion?: unknown;
+        skeleton?: unknown;
         prerequisiteTree?: unknown;
         domainAnchors?: unknown;
         topology?: unknown;
@@ -365,6 +378,8 @@ export function buildPathCognitiveDesign(data: GeneratePathData, analysis: PathR
         ? generatedCognitiveDesign.cognitiveDomain.trim()
         : getSceneFramingFallbackDomain(sceneFraming) || analysis?.subject || data.description,
       coreConcepts: generatedCoreConcepts,
+      bigQuestion: typeof generatedCognitiveDesign?.bigQuestion === 'string' ? generatedCognitiveDesign.bigQuestion : undefined,
+      skeleton: Array.isArray(generatedCognitiveDesign?.skeleton) ? generatedCognitiveDesign.skeleton as string[] : undefined,
       prerequisiteTree: generatedCognitiveDesign?.prerequisiteTree ?? undefined,
       domainAnchors: normalizeDomainAnchors(generatedCognitiveDesign?.domainAnchors),
       topology: normalizePathTopology(generatedCognitiveDesign?.topology) ?? undefined,
@@ -507,4 +522,3 @@ export function readPathSchoolAnchor(data: GeneratePathData): { textbook?: strin
   if (!anchor || typeof anchor !== 'object') return null;
   return anchor as { textbook?: string | null };
 }
-

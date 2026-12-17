@@ -12,7 +12,7 @@
     <!-- 空态统一（2026-12-05 走查 P1）：此前这里是「图居中、文字贴左」的错位布局——
          MkEmptyState 默认把图标居中，但挂了 LINE_EMPTY 后文字块被改成 text-align:left。
          两个方向相反的规则叠在同一个节点上，就成了半张脸。现在空态一律走默认居中形态。 -->
-    <MkEmptyState v-if="!vp.allRuns.length" title="还没有运行记录" description="用「发起实验」开一次模拟，运行过程与结果会出现在这里。" />
+    <MkEmptyState v-if="!vp.allRuns.length" title="还没有运行记录" description="用「发起实验」开始一次运行，运行过程与结果会出现在这里。" />
     <MkEmptyState v-else-if="!vp.runRows.length" title="当前筛选无运行" description="换一个筛选条件，或查看全部运行记录。">
       <button type="button" class="mk-link" @click="vp.runsFilter = ''">查看全部</button>
     </MkEmptyState>
@@ -37,7 +37,7 @@
             :show-task-text="false"
           />
           <div v-if="isLive && r.sessionId" class="vp-run-row__ops">
-            <button type="button" class="mk-link" title="进入该次运行的座舱" @click="vp.openSessionCockpit(r.sessionId)">进入座舱</button>
+            <button type="button" class="mk-link" title="打开这次运行的详情" @click="vp.openSessionCockpit(r.sessionId)">查看运行</button>
             <button v-if="vp.isAuditableRun(r)" type="button" class="mk-link" title="打开评审报告" @click="vp.openSessionAudit(r.sessionId)">评审报告</button>
             <!-- 危险动作收进 ⋯：删除与「进入座舱」只隔 12px 时误点成本太高；
                  运行中禁用（终态才可删），不再把红字常驻在行尾。 -->

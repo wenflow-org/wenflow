@@ -16,6 +16,9 @@
  * 单测层面的接线（spec 硬/软校验分工）见 skills/teaching-turn/__tests__/board-deixis-guard.test.ts；
  * 本文件补的是「spec + composer + 引擎」这条真实链路。
  */
+
+// 真实 processStudentMessage 多回合链路；单条 2–6s，默认 10s 在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()

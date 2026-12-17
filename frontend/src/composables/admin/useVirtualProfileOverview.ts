@@ -117,8 +117,8 @@ export function useVirtualProfileOverview(deps: UseVirtualProfileOverviewDeps) {
     if (activeSessionId.value) {
       return {
         state: latest?.tone === 'bad' ? '最近运行失败' : '有运行在进行',
-        hint: '先去座舱看进度或排障；继续、暂停、终止都在那里。',
-        label: '进入座舱',
+        hint: '打开运行详情查看进度或排查；继续、暂停、终止都在那里。',
+        label: '查看运行',
         action: () => goCockpit()
       }
     }
@@ -133,8 +133,8 @@ export function useVirtualProfileOverview(deps: UseVirtualProfileOverviewDeps) {
     if (!latest) {
       return {
         state: '未运行',
-        hint: '故事已就绪；跑一次后，运行记录、模拟日程与记忆数据会开始积累。',
-        label: '发起实验',
+        hint: '故事已就绪。选一个故事开始第一次运行，运行记录、模拟日程与记忆数据会开始积累。',
+        label: '开始第一次运行',
         action: () => openLaunch()
       }
     }

@@ -91,13 +91,13 @@ export type HealthCompletionState = 'draft' | 'handler-ready' | 'core-ready' | '
 export interface HealthDriftSummary {
   /** 契约漂移（编排契约声明 vs DB，health item field-routing-contract） */
   contract: number;
-  /** W4 哈希漂移（core → 产物 → DB 哈希，health item w4-corehash） */
+  /** W4 哈希漂移（core.yaml ↔ DB 两方 coreHash，health item w4-corehash） */
   hash: number;
   /** 运行时漂移（遥测 promptDrift 观测，health item runtime-prompt） */
   runtime: number;
 }
 
-/** 对账摘要：W1-W5 简版计数（与 skills-readiness 同一报告派生） */
+/** 对账摘要：W1-W3 简版计数（与 skills-readiness 同一报告派生） */
 export interface HealthReconciliationSummary {
   /** 户口簿活跃 skill 总数（对账对象） */
   total: number;
