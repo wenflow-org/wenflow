@@ -52,14 +52,15 @@ function scrollChildren(): TplNode[] {
   const { descriptor, errors } = parse(source);
   expect(errors).toEqual([]);
   const root = descriptor.template?.ast as unknown as TplNode | undefined;
-  let found: TplNode | null = null;
+  const found: TplNode[] = [];
   const walk = (n: TplNode) => {
-    if (n.type === 1 && classOf(n).split(/\s+/).includes('tutor__scroll')) found = n;
+    const classes = classOf(n).split(/\s+/);
+    if (n.type === 1 && classes.includes('tutor__scroll') && !classes.includes('stage-skel__scroll')) found.push(n);
     (n.children || []).forEach(walk);
   };
   walk(root as TplNode);
-  expect(found, '没找到 .tutor__scroll').toBeTruthy();
-  return ((found as TplNode).children || []).filter((c) => c.type === 1).flatMap(flatten);
+  expect(found, '没找到 .tutor__scroll').toHaveLength(1);
+  return (found[0].children || []).filter((c) => c.type === 1).flatMap(flatten);
 }
 
 function mediaBlock(minWidth: number): string {
