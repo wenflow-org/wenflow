@@ -2127,7 +2127,7 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
 }
 .tp-field__hint { font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-amber); }
 .tp-main-none { display: grid; gap: 2px; }
-.tp-main-help { font-size: var(--mk-admin-fs-aux, 12px); font-weight: 500; }
+.tp-main-help { font-size: var(--mk-admin-fs-aux, 12px); }
 .tp-main-help > summary { width: fit-content; cursor: pointer; font-weight: 600; }
 .tp-main-help > p { margin: 4px 0 0; }
 .tp-main-help code { font-family: var(--mk-mono); }
