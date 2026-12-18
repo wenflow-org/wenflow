@@ -5,7 +5,7 @@ import { adminAuthApi, clearAdminSession, hasAdminSession, markAdminSession } fr
 import { getProjectionToken } from '../utils/projection';
 import { applyDocumentTheme, readTheme } from '../utils/theme';
 import { sessionStorageSafe } from '../utils/storage';
-import { legacyRedirects } from './legacyRedirects';
+import { legacyHealthTabRedirect, legacyRedirects } from './legacyRedirects';
 import { adminLegacyDetailRedirect, adminRoutes } from './adminRoutes';
 import { detailPathOf } from '@/views/admin/admin-shell/detailPaths';
 
@@ -251,12 +251,18 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to, from, next) => {
-  /* 退役 tab 老深链（健康检查/漂移/对账）→ 健康中心独立页。
+  // 2026-12-18：健康中心单页化 / 技能核查并入 Skill 目录，旧 ?tab= 链接的改投（含 query 清理）统一走 helper。
+  const healthTabRedirect = legacyHealthTabRedirect(to);
+  if (healthTabRedirect) {
+    next(healthTabRedirect);
+    return;
+  }
+  /* 退役 tab 老深链（健康检查/漂移）→ 健康中心独立页。
      此前改投写在 Skills.vue 的 query watch 里，要等控制台首屏启动完、Skills 场景挂载后才发生，
      实测 3-5s 内用户先看到的是目标错误的页面；路由级在导航瞬间完成改投（2026-09-29 功能走查）。 */
   if (to.path === '/admin/skills') {
     const tab = typeof to.query.tab === 'string' ? to.query.tab : '';
-    if (tab === 'health' || tab === 'drift' || tab === 'recon') {
+    if (tab === 'health' || tab === 'drift') {
       const query = { ...to.query };
       delete query.tab;
       next({ path: '/admin/health-center', query });

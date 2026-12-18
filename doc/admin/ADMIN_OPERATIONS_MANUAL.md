@@ -79,7 +79,7 @@
 
 ### 2.5 观测排查
 
-- **健康中心（`/admin/health-center`）**：每 60s 自动巡检服务可用性、文件与DB 契约与编译哈希一致性、技能对账及完成度，并提供「事件投递失败」重发入口。支持对 `w4-corehash`、`field-routing`、`field-routing-contract`、`snapshots` 四项可修复检查执行备份后一键修复。
+- **健康中心（`/admin/health-center`）**：单页巡检，每 60s 自动巡检服务可用性、文件与 DB 契约与编译哈希一致性、技能注册/生效/接线（W1/W2/W3）异常，并提供「事件投递失败」重发入口。支持对 `w4-corehash`、`field-routing`、`field-routing-contract`、`snapshots` 四项可修复检查执行备份后一键修复。技能完整对账与完成度明细在 Skill 目录（`/admin/skills`）。
 - **执行日志（`/admin/execution-logs`）**：提供日志列表与 Trace 链路双视图，支持按时间窗、Skill、状态、错误类别、Trace ID、Session ID 与关键词检索，支持 URL 参数（`agent/status/cat/range/q/trace/session/test/from/to`）直达现场。
 - **成本分析（`/admin/token-cost`）**：支持 7 / 30 / 90 天时间窗，展示调用成本、已定价调用、总 Token 与失败数，提供按 Skill、按用户（支持搜索）、按模型排行及 CSV 导出。
 
@@ -141,7 +141,7 @@
 
 1. 在 `/admin/overview` 观察顶部结论条与教学闭环状态；若成功率下降或教学会话异常，跳转 `/admin/teaching-sessions` 点击「异常」或「缺总结」KPI 卡定位问题会话。
 2. 点击异常会话进入只读座舱，随后跳转 `/admin/execution-logs` 按 `sessionId` 查看完整调用链路与 `errorCategory`（终态缺总结按节点 `teaching-wrapup` + 失败态排查）。
-3. 若怀疑配置与数据库不同步，打开 `/admin/health-center` 查看四张概要卡：可自动修复项直接执行「修复」（自动备份并记审计日志），手动项点击「查看 →」前往字段流转页同步或前往 Skill 详情「协议」页签发布。
+ 3. 若怀疑配置与数据库不同步，打开 `/admin/health-center` 查看两张概要卡（检查异常 / 契约与哈希不一致）：可自动修复项直接执行「修复」（自动备份并记审计日志），手动项点击「查看 →」前往字段流转页同步或前往 Skill 详情「协议」页签发布。
 4. 若存在后台任务（画像更新、成就发放等）未送达，在健康中心的「事件投递失败」区核对范围后重发。
 
 ### 3.2 SOP-2 模型接入、切换与成本排查

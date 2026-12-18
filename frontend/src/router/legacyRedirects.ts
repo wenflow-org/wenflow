@@ -1,6 +1,40 @@
 import type { RouteRecordRaw } from 'vue-router';
 import { detailPathOf } from '@/views/admin/admin-shell/detailPaths';
 
+/** 去掉指定 query 键；保留 refresh / focus 等无关定位参数 */
+function withoutLegacyKeys(query: Record<string, unknown>, keys: string[]): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  for (const [key, value] of Object.entries(query)) {
+    if (keys.includes(key) || value == null) continue;
+    out[key] = Array.isArray(value) ? value.map(String) : String(value);
+  }
+  return out;
+}
+
+/**
+ * 健康中心 2026-12-18 收成单页（不再有页签）、技能核查并入 Skill 目录：
+ * - /admin/health-center?tab=recon|completion → /admin/skills（清掉旧对账定位键）
+ * - /admin/health-center?tab=health|drift → 停留在健康中心单页，只抹掉 tab 键
+ * - /admin/skills?tab=recon|completion → 留在 Skill 目录，清掉旧对账键（不再改投健康中心）
+ */
+export function legacyHealthTabRedirect(to: {
+  path: string;
+  query: Record<string, unknown>;
+}): { path: string; query: Record<string, string | string[]>; replace: true } | null {
+  const tab = typeof to.query.tab === 'string' ? to.query.tab : '';
+  if (!tab) return null;
+  const isRecon = tab === 'recon' || tab === 'completion';
+  const reconKeys = ['tab', 'recon', 'diff', 'check'];
+  if (to.path === '/admin/skills' && isRecon) {
+    return { path: '/admin/skills', query: withoutLegacyKeys(to.query, reconKeys), replace: true };
+  }
+  if (to.path !== '/admin/health-center') return null;
+  if (isRecon) {
+    return { path: '/admin/skills', query: withoutLegacyKeys(to.query, reconKeys), replace: true };
+  }
+  return { path: '/admin/health-center', query: withoutLegacyKeys(to.query, ['tab']), replace: true };
+}
+
 /** 拆页重定向用：去掉 query 里的 tab 键（tab 已映射为目标页面路径） */
 function stripTab(to: { query: Record<string, unknown> }): Record<string, unknown> {
   const q: Record<string, unknown> = { ...to.query };

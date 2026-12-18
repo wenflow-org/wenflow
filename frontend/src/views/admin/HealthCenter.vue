@@ -85,50 +85,14 @@
           :title="driftCardTitle"
           @click="goDriftCheck"
         />
-        <MkKpi
-          label="一致性核查异常"
-          :value="reconAbnormal"
-          :tone="reconAbnormal > 0 ? 'warn' : 'ok'"
-          clickable
-          :title="reconCardTitleWithTotal"
-          @click="goReconDiff"
-        />
-        <MkKpi
-          label="完成度未达标"
-          :value="global.abnormalSkills"
-          :tone="global.abnormalSkills > 0 ? 'warn' : 'ok'"
-          clickable
-          :title="completionCardTitle"
-          @click="goReconUnmet"
-        />
       </AdminKpiStrip>
 
-      <!-- 四域页签（2026-10-04 用户拍板：区块平铺改页签）——与概要 KPI 四卡一一对应：
-           卡=各域「需处理数」裁决且常驻页首（不因切页签消失，规避 2026-09-29 tab 时代
-           「刀口切错、异常域藏在没打开的页签里」的旧问题），点卡=切页签（原锚点滚动退役）；
-           页签本体只承载域内明细。?tab= 深链可刷新/分享还原
-           键盘契约（审核 #78）：role=tablist/tab 兑现 roving tabindex + 左右方向键循环切换，
-           每个页签 aria-controls 到对应 role=tabpanel 的内容容器 -->
-      <div class="tabs hc-tabs" role="tablist" aria-label="健康中心视图切换" @keydown="onTabKeydown">
-        <button
-          v-for="(t, i) in HC_TABS"
-          :key="t.id"
-          :id="`hc-tab-${t.id}`"
-          :ref="(el) => setTabRef(el, i)"
-          type="button"
-          role="tab"
-          class="tab"
-          :aria-selected="hcTab === t.id"
-          :aria-controls="`hc-panel-${t.id}`"
-          :tabindex="hcTab === t.id ? 0 : -1"
-          @click="switchTab(t.id)"
-        >{{ t.label }}</button>
-      </div>
-
-      <div v-if="hcTab === 'health'" id="hc-panel-health" role="tabpanel" aria-labelledby="hc-tab-health" class="hc-panel">
+      <!-- 2026-12-18 用户拍板：技能核查页签并入 Skill 目录，健康中心收成单页（不再有页签栏）。
+           只保留健康检查（含 W1/W2/W3 对账异常行）与事件投递处置。 -->
+      <div class="hc-panel">
 
       <!-- 检查明细：按基准真源分域，异常域默认展开、全正常域折叠。
-           页首 4 张 KPI 是唯一全局读数，卡内不再复读同一批数字。 -->
+           页首 2 张 KPI 是唯一全局读数，卡内不再复读同一批数字。 -->
       <section class="mk-card" id="hc-health">
         <div class="mk-card__head">
           <h3 class="mk-card__title">检查明细</h3>
@@ -136,7 +100,7 @@
             {{ onlyAbnormal ? '显示全部检查项' : '只看异常' }}
           </button>
         </div>
-        <!-- 最近修复：修复后的证据就地留在本卡一行，不再整卡插到页签顶部 -->
+        <!-- 最近修复：修复后的证据就地留在本卡一行，不再整卡插到页顶 -->
         <div v-if="recentFixes.length" id="hc-fixlog" class="hc-fixlog">
           <span class="hc-fixlog__label">最近修复</span>
           <div v-for="f in recentFixes" :key="f.key" class="hc-fixlog__row">
@@ -255,14 +219,6 @@
            只有死信数 > 0 时才挂处置面板；列表位置不变，异常出现即就位。 -->
       <ServerToolsPanel v-if="outboxDeadCount > 0" id="hc-outbox" />
       </div>
-
-      <!-- 技能核查 + 完成度：完成度即对账 completion 列的汇总，与对账表同页 -->
-      <div v-else id="hc-panel-recon" role="tabpanel" aria-labelledby="hc-tab-recon" class="hc-panel">
-        <section>
-        <!-- @openSkill 此前未绑定 → 对账行点击无反应（审计 附 A #5）。绑定到全局 skill 抽屉。 -->
-        <SkillReconciliation @openSkill="openSkillDrawer" />
-        </section>
-      </div>
     </template>
   </div>
 </template>
@@ -274,19 +230,16 @@ import { toast } from '@/utils/toast'
 import { errMsg, liveRefreshSeq, timeAgo } from './live'
 import { askConfirm } from './useConfirm'
 import { useSafePolling } from '@/composables/useSafePolling'
-import { isLive, openSkillDrawer } from './store'
+import { isLive } from './store'
 import {
   adminHealthCenterApi,
   type HealthCenterItem,
   type HealthCenterItemId,
   type HealthCenterSummaryReport,
   type HealthDriftSummary,
-  type HealthGlobalSummary,
-  type HealthReconciliationSummary,
 } from '@/api/adminApi'
 import { SEMANTICS_META } from './glossaryMeta'
 import { TERMS } from './terms'
-import { EXTRA_CAPABILITY_SKILLS } from './capabilityCatalog'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
@@ -294,37 +247,10 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
 import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import { useEscape } from './useEscape'
-import SkillReconciliation from './SkillReconciliation.vue'
 import ServerToolsPanel from './ServerToolsPanel.vue'
-
-/* 对账报告只由 SkillReconciliation 自取：AdminConsole 的 <component :is> 不传 props，
-   页面声明 prop 分支只会得到一份永远为空的报告。 */
-
-/** 外部能力 Skill 数（联网搜索/抓取/资料采集）：登记总数含它们，Skill 运行页不含——口径标注用 */
-const extraCapabilityCount = EXTRA_CAPABILITY_SKILLS.length
 
 /** 只读观测不计入「需处理」：漂移卡仅统计契约漂移 + W4 哈希漂移 */
 const driftActionable = computed(() => (displayReport.value?.drift?.contract || 0) + (displayReport.value?.drift?.hash || 0))
-/** 对账异常口径：只计「对账」页签内可定位的异常——登记缺项（表内 diff=unregistered 行）+
-    无生效版本（表内 diff=active-missing 行）+ 失效注册（页内「失效注册残留」块/卡头 pill，同 zombieRegistration）。
-    2026-10-07 F6-3 修正：原口径把 zombieActive（失效生效版本）与 unwired（接线不一致）计入，但这两类
-    对应对账页签内**没有**任何行/pill 可定位（失效生效版本的 skill 已不在户口簿活跃集，对账表不收录），
-    造成 KPI 亮 2 而「仅看异常」0 行、卡头 pill 只写「失效注册 1」的同屏互斥口径。
-    现两类剔出 KPI，改由 title 如实披露并指向各自可定位的健康检查行（w1-active / w3-wiring）。
-    2026-10-09 从零走查 F2 收口：对账接口的 orphanRegistrations 补上与 zombieRegistration 同源的
-    退役豁免（isRetiredSkill），两处失效注册口径现已一致（退役行单列 orphanRetiredExempt 注记）。 */
-const reconAbnormal = computed(() => {
-  const r = reconciliation.value
-  return r.missingRegistration + r.missingActive + r.zombieRegistration
-})
-const completionLive = computed(() => displayReport.value?.completion?.live || 0)
-/** 第 4 卡（完成度未达标）title：value=未达标数（需处理语义，0=好），达成数（已上线 N/M）下沉 hint；
-    阈值/口径在 title 披露——live 为完成度最高档，登记总数含外部能力 */
-const completionCardTitle = computed(() => {
-  const total = reconciliation.value.total
-  return `未完成上线的技能 ${global.value.abnormalSkills} 个，已上线 ${completionLive.value}/${total}（含外部能力）`
-})
-
 /** 概要卡 tooltip：解释口径，避免红色数字误读 */
 const driftCardTitle = computed(() => {
   const parts = [`需处理：${driftActionable.value} 项（配置改后未同步/发布生效）`]
@@ -332,25 +258,6 @@ const driftCardTitle = computed(() => {
   if (driftActionable.value > 0) parts.push(`其中文件与线上 ${drift.value.contract} 条、W4 哈希 ${drift.value.hash} 条`)
   if (drift.value.runtime > 0) parts.push(`另 ${drift.value.runtime} 条运行观测记录为只读参考，不计入需处理`)
   return parts.join('；')
-})
-/** 一致性核查卡 title：三项细分 + 登记总数（原副行「登记 N 项」的落点，2026-10-19 下沉） */
-const reconCardTitleWithTotal = computed(() => `${reconCardTitle.value}。登记总数 ${reconciliation.value.total} 项`)
-const reconCardTitle = computed(() => {
-  const r = reconciliation.value
-  const parts = [
-    `登记缺项 ${r.missingRegistration}`,
-    `无生效版本 ${r.missingActive}`,
-    `失效注册 ${r.zombieRegistration}`,
-  ]
-  // 2026-10-07 F6-3：未计入本卡的两类如实披露并指路——它们在「对账」页签内没有可定位的行/pill，
-  // 各自的可定位项住在健康检查页签的对应行，不并入本卡以免「KPI 亮 N 而筛选 0 行」
-  const excluded: string[] = []
-  if (r.zombieActive > 0) excluded.push(`失效生效版本 ${r.zombieActive}（不计入完成度统计）`)
-  if (r.unwired > 0) excluded.push(`接线不一致 ${r.unwired}（见健康检查「接线一致性核查 W3」一行）`)
-  const exclNote = excluded.length ? `。另有未计入本卡：${excluded.join('、')}` : ''
-  const note = r.zombieSkillActive > 0 ? `（另有 ${r.zombieSkillActive} 条失效生效版本，与健康检查「生效版本检查」是同一批数据，不重复计数）` : ''
-  const scope = extraCapabilityCount > 0 ? `（登记总数含 ${extraCapabilityCount} 个外部能力，Skill 运行页不含）` : ''
-  return parts.join(' · ') + exclNote + note + scope
 })
 /** 页头注记只报报告新鲜度；相对时间为主口径，绝对时间放 title（全站时间口径） */
 const refreshNote = computed(() => {
@@ -363,23 +270,12 @@ const refreshNoteTitle = computed(() => {
   return iso ? `报告生成于 ${fmtAbsolute(iso)}` : ''
 })
 
-/** 概要卡落点：检查异常 / 契约与哈希不一致定位到具体检查行，两张核查卡落到对应筛选 */
+/** 概要卡落点：检查异常 / 契约与哈希不一致定位到具体检查行 */
 function goAbnormalCheck() {
   focusCheck(firstAbnormalCheckId())
 }
 function goDriftCheck() {
   focusCheck(drift.value.contract > 0 ? 'field-routing-contract' : 'w4-corehash')
-}
-function goReconDiff() {
-  goReconFilter('abnormal')
-}
-function goReconUnmet() {
-  goReconFilter('unmet')
-}
-function goReconFilter(diff: 'abnormal' | 'unmet') {
-  hcTab.value = 'recon'
-  // 落核查页时清掉检查行深链，否则 60s 轮询刷新 items 会把页签拉回健康检查
-  void router.replace({ query: { ...omitQuery(['check']), tab: 'recon', diff } })
 }
 /** 首个异常检查项：没有异常时落在「检查明细」卡头 */
 function firstAbnormalCheckId(): HealthCenterItemId | null {
@@ -391,16 +287,18 @@ function focusCheck(id: HealthCenterItemId | null) {
     document.getElementById('hc-health')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     return
   }
-  hcTab.value = 'health'
   if (deepCheckId.value === id) {
     void locateCheck(id)
     return
   }
-  void router.replace({ query: { ...omitQuery(['diff', 'recon']), tab: 'health', check: id } })
+  const query = { ...route.query }
+  delete query.tab
+  delete query.diff
+  delete query.recon
+  void router.replace({ query: { ...query, check: id } })
 }
 /** 事件投递卡片就在本页：入口只把视线送过去，不再跨页去系统设置 */
 function focusOutbox() {
-  hcTab.value = 'health'
   void nextTick(() => {
     document.getElementById('hc-outbox')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   })
@@ -409,23 +307,9 @@ function focusOutbox() {
 const router = useRouter()
 const route = useRoute()
 
-/* ---------- 两域页签（2026-10-14 页签收敛）----------
-   原四页签（健康检查 / 漂移 / 对账 / 完成度）与概要 KPI 四卡一一对应，实测后两页签只有
-   一卡孤零零两行跳转（漂移 186px 卡 + 下方 244px 死区）、一卡五根横线（完成度 196px），
-   属「为了对齐 KPI 卡数而拆页签」的架构病。收敛依据：
-   - 漂移本就是健康检查项的一个子集（w4-corehash / field-routing-contract / field-routing /
-     runtime-prompt 四项的 semantics=baseline-drift|runtime-info），具体漂移行与明细一直在
-     健康检查列表里；漂移卡独有的只是三个跨页跳转 → 收进对应检查行的动作区（DRIFT_JUMPS），
-     不再单开一页（同一批计数已在 KPI 卡说过一次，不在第三处复读）。
-   - 完成度分布是「对账表完成度列」的汇总（SkillReconciliation 自己的注释即此口径）→ 并入对账页。
-   结果：健康与漂移（服务卡 + 检查列表） / 对账与完成度（完成度构成带 + 对账表），两页都有实内容。
-   ?tab= 深链照旧可刷新/分享还原，旧键 drift→health、completion→recon 走别名不 404。 */
-type HcTab = 'health' | 'recon'
-const HC_TABS: Array<{ id: HcTab; label: string }> = [
-  { id: 'health', label: '健康检查' },
-  { id: 'recon', label: '技能核查' },
-]
-const hcTab = ref<HcTab>('health')
+/* 2026-12-18 用户拍板：技能核查并入 Skill 目录（`/admin/skills` 已共用同一份读对账数据），
+   健康中心收成单页——不再有页签栏 / `?tab=` 切换；老 `?tab=recon|completion` 深链由路由层
+   改投 `/admin/skills`（router/index.ts），本组件不再消费 tab query。 */
 /**
  * 健康页默认只看异常（2026-12-01）：全量检查项铺开时页面 5000+ 字、正常项把异常淹没。
  * 但不是一刀切：异常少（<6）时全量也就一屏，保留完整清单更利于巡检；
@@ -437,55 +321,6 @@ function toggleOnlyAbnormal() {
   onlyAbnormalChosen.value = true
   onlyAbnormal.value = !onlyAbnormal.value
 }
-function switchTab(t: HcTab) {
-  if (hcTab.value === t) return
-  hcTab.value = t
-  const query = t === 'recon'
-    ? omitQuery(['check'])
-    : omitQuery(['diff', 'recon'])
-  query.tab = t
-  // 页签与深链定位参数一一对应：切走时丢掉另一页签的定位键，避免 URL 与屏幕互相矛盾
-  if (route.query.tab !== t || Object.keys(query).length !== Object.keys(route.query).length) {
-    void router.replace({ query })
-  }
-}
-function omitQuery(keys: string[]): Record<string, string | string[]> {
-  const out: Record<string, string | string[]> = {}
-  for (const [k, v] of Object.entries(route.query)) {
-    if (keys.includes(k) || v == null) continue
-    out[k] = Array.isArray(v) ? v.map(String) : String(v)
-  }
-  return out
-}
-/* 页签键盘契约（审核 #78）：roving tabindex（仅选中项可 Tab 进入）+ 左右方向键循环切换并移动焦点，
-   兑现 role=tablist/role=tab 的 ARIA tabs 语义（此前四页签全在 Tab 序、方向键无反应，属半套契约） */
-const hcTabEls = ref<(HTMLButtonElement | null)[]>([])
-function setTabRef(el: unknown, i: number) {
-  hcTabEls.value[i] = (el as HTMLButtonElement) || null
-}
-function onTabKeydown(e: KeyboardEvent) {
-  const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End']
-  if (!keys.includes(e.key)) return
-  const n = HC_TABS.length
-  const cur = HC_TABS.findIndex((t) => t.id === hcTab.value)
-  const from = cur >= 0 ? cur : 0
-  let next = from
-  if (e.key === 'ArrowRight') next = (from + 1) % n
-  else if (e.key === 'ArrowLeft') next = (from - 1 + n) % n
-  else if (e.key === 'Home') next = 0
-  else next = n - 1
-  e.preventDefault()
-  switchTab(HC_TABS[next].id)
-  // 切换后把焦点移到新选中页签（ARIA tabs 惯例）；等 DOM 的 tabindex 更新后再聚焦
-  void nextTick(() => hcTabEls.value[next]?.focus())
-}
-/* 旧深链键别名（2026-10-14 页签收敛）：drift 域并入健康检查页、completion 域并入对账页，
-   书签/分享链照常落地，不静默回默认页（与 ApiConfig TAB_ALIAS 同一处置） */
-const HC_TAB_ALIAS: Record<string, HcTab> = { drift: 'health', completion: 'recon' }
-watch(() => route.query.tab, (t) => {
-  const v = HC_TABS.find((x) => x.id === t)?.id ?? HC_TAB_ALIAS[String(t ?? '')]
-  if (v && v !== hcTab.value) hcTab.value = v
-}, { immediate: true })
 
 const report = ref<HealthCenterSummaryReport | null>(null)
 const loading = ref(false)
@@ -512,18 +347,8 @@ const sortedHealthItems = computed(() => {
     经 :class 绑定引用，避免设计守卫把字面量误判为「页面手写 .mk-empty 结构」） */
 const LINE_EMPTY = 'mk-empty--line'
 
-const global = computed<HealthGlobalSummary>(
-  () => displayReport.value?.global || { total: 0, aux: 0, mainline: 0, handlerOnly: 0, abnormalSkills: 0 },
-)
 const drift = computed<HealthDriftSummary>(
   () => displayReport.value?.drift || { contract: 0, hash: 0, runtime: 0 },
-)
-const reconciliation = computed<HealthReconciliationSummary>(
-  () =>
-    displayReport.value?.reconciliation || {
-      total: 0, missingRegistration: 0, zombieRegistration: 0,
-      missingActive: 0, zombieActive: 0, zombieSkillActive: 0, unwired: 0,
-    },
 )
 const healthAbnormal = computed(() => {
   return displayReport.value?.health.abnormal ?? 0
@@ -679,8 +504,7 @@ watch([deepCheckId, () => displayReport.value?.health.items], async ([cid, items
   await locateCheck(cid)
 }, { immediate: true })
 async function locateCheck(id: string) {
-  hcTab.value = 'health'
-  /* 页首 KPI 的「契约与哈希不一致 0」「完成度未达标 0」也是深链入口：目标多是正常项，
+  /* 页首 KPI 的「契约与哈希不一致 0」也是深链入口：目标多是正常项，
      而默认/手动「只看异常」会把它从分组里滤掉——此前照常展开+滚动，DOM 里却没有这一行，
      点了 KPI 页面毫无反应（2026-12-12 走查）。深链优先：先退出异常过滤，再把目标滚进视野。 */
   const target = displayReport.value?.health.items.find((i) => i.id === id)
@@ -922,8 +746,7 @@ function jump(id: HealthCenterItemId) {
   else if (id === 'orchestration-steps') void router.push('/admin/orchestrator?tab=journey')
   else if (id === 'yaml-crosscheck' || id === 'params-consistency') void router.push(workbenchPath(id))
   else {
-    // 域内定位（2026-10-04 平铺改页签）：先切到健康检查页签，再展开目标行并滚动定位
-    hcTab.value = 'health'
+    // 单页内定位：展开目标行并滚动过去
     if (!detailOpen(id)) toggleDetail(id)
     openGroupOf(id)
     void nextTick().then(() => {
@@ -1008,7 +831,7 @@ onMounted(() => {
   if (isLive.value) void refresh(force)
   startPolling()
 })
-// 顶栏刷新：本页报告与对账都随 liveRefreshSeq 重拉（轮询页自身没有刷新钮）
+// 顶栏刷新：本页报告随 liveRefreshSeq 重拉（轮询页自身没有刷新钮）
 watch(liveRefreshSeq, () => { if (isLive.value) void refresh(true) })
 /* ?focus=outbox：从运营中心待办跳来时，等报告把卡片渲染出来再滚到它 */
 watch(
@@ -1023,8 +846,8 @@ defineExpose({ refresh })
 </script>
 
 <style scoped>
-/* 页签内容容器（审核 #78：role=tabpanel）：原 <template> 不产生 DOM，卡片直接是 .mk-page 的
-   grid 子项吃页面 gap；包一层 div 后需自持同款堆叠节拍与 min-width:0，避免卡间距塌陷/横向溢出 */
+/* 单页内容容器：卡片直接是 .mk-page 的 grid 子项吃页面 gap；包一层 div 后需自持同款堆叠节拍与
+   min-width:0，避免卡间距塌陷/横向溢出 */
 /* 2026-12-09 多分辨率走查：隐式列宽取内容的 min-content，明细里一条长串会把这一列
    撑到 940px+，在 390 / 768 下整张卡被 .mk-page 的 overflow:hidden 裁掉（实测卡宽 943、视口 768）。
    显式声明 minmax(0, 1fr)，列宽跟随面板、内容各自收缩或滚动。 */
@@ -1033,10 +856,6 @@ defineExpose({ refresh })
 /* 首载骨架（R3）：形状由 MkSkeleton 提供，本类只补占位布局与间距 */
 .hc-skel__kpi { display: grid; gap: var(--wf-space-2); align-content: start; }
 .hc-skel__rows { padding: 12px 16px 14px; }
-/* 滚动锚点（技能对账外层：组件自身即卡，这里只留定位不留卡盒） */
-/* 四域页签（2026-10-04 平铺改页签）：样式 2026-10-05 CM1 收敛到全局
-   .tabs/.tab（mk-primitives.css），本页不再私持拷贝。 */
-/* 漂移页签一致空态（2026-10-04：页签常驻，无漂移显 ok 空态卡而非隐匿整段） */
 
 /* 检查明细分域组（2026-10-21：服务瓦片退役，每组一个可折叠标题行；
    组内检查行沿用 .hc-check 文法，组头与行同一条 16px 内衬轴） */

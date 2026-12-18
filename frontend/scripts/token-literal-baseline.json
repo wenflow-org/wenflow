@@ -84,7 +84,6 @@
   "src/views/admin/skill-design/versions-tab.vue": 5,
   "src/views/admin/SkillDetail.vue": 5,
   "src/views/admin/SkillModelCoverage.vue": 1,
-  "src/views/admin/SkillReconciliation.vue": 5,
   "src/views/admin/StageFieldTable.vue": 1,
   "src/views/admin/StageFlowBoard.vue": 2,
   "src/views/admin/StageMechanismCards.vue": 5,

@@ -1313,7 +1313,7 @@ html[data-theme='dark'] {
   .tc-more:hover { background: rgba(91, 141, 239, 0.14); }
 }
 
-/* 首载骨架：KPI 卡 / 趋势图 / 排行行 占位（skeleton shimmer 对齐 SkillReconciliation sk-rec__skeleton 手法） */
+/* 首载骨架：KPI 卡 / 趋势图 / 排行行 占位（skeleton shimmer 对齐历史对账面板的骨架手法） */
 .tc-skel-kpi { display: grid; gap: var(--wf-space-2); }
 /* 刷新失败但保留上次结果时的提示条（#72）：与教学会话页同一形态 */
 .tc-error { margin: 0 0 12px; }

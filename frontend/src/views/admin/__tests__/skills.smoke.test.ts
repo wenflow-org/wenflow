@@ -1,16 +1,13 @@
 /**
  * Skills.vue P1 修复批冒烟：
  * 1. 对账 completion 只喂「已上线」KPI（列表的完成度列 2026-10-24 已撤：实测全 live，零区分度）
- * 2. 对账面板「仅看异常」切换（未注册/缺 ACTIVE 行过滤；完成度非 live 归「完成度」域，不再并入对账异常）
- * 3. 折叠 pill 口径标注（户口簿全量 vs 目录排除外挂能力）
+ * 2. 健康中心技能核查页签下线后：老 ?tab=recon|completion 留在本目录，health|drift 仍改投健康中心
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import { nextTick } from 'vue';
 import Skills from '../Skills.vue';
-import { chooseFilter, filterOption } from './filter-controls';
-import SkillReconciliation from '../SkillReconciliation.vue';
 import { dataSource, liveSkillStatsMap } from '../store';
 import { liveSkillProfiles } from '../live';
 import type { SkillCompletion, SkillReconciliationReport } from '@/api/adminApi';
@@ -138,22 +135,6 @@ async function mountSkills() {
   return wrapper;
 }
 
-/* 对账面板本体在 SkillReconciliation（HealthCenter 内嵌）；仅看异常/口径 pill 属该组件契约 */
-async function mountRecon() {
-  dataSource.value = 'live';
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/admin/:page?', component: { template: '<div />' } }],
-  });
-  await router.push('/admin/health-center');
-  await router.isReady();
-  const wrapper = mount(SkillReconciliation, { global: { plugins: [router] } });
-  await flushPromises();
-  await nextTick();
-  await flushPromises();
-  return wrapper;
-}
-
 describe('Skill 目录 P1 修复批', () => {
   beforeEach(() => {
     getReconciliationMock.mockReset();
@@ -187,62 +168,6 @@ describe('Skill 目录 P1 修复批', () => {
     wrapper.unmount();
   });
 
-  it('对账面板口径徽章：「已上线 X / 总数」并列标注（户口簿全量口径）', async () => {
-    getReconciliationMock.mockResolvedValue({ data: { success: true, data: makeReport() } });
-    const wrapper = await mountRecon();
-    // 对账面板（HealthCenter 内嵌的 SkillReconciliation）头部口径读数
-    // 2026-11-05 去胶囊化：非交互读数从 .mk-pill（筛选触发器）改回 .mk-badge
-    const badge = wrapper.find('.sk-rec__pills .mk-badge');
-    expect(badge.text()).toContain('已上线 2 / 4');
-    // 异常计数徽章：未注册 1
-    expect(wrapper.text()).toContain('未注册 1');
-    wrapper.unmount();
-  });
-
-  it('对账面板「仅看异常」：过滤后仅剩未注册/无生效版本行，live 与草稿行隐藏', async () => {
-    getReconciliationMock.mockResolvedValue({ data: { success: true, data: makeReport() } });
-    const wrapper = await mountRecon();
-    // 整卡折叠已退役（2026-10-05，details 包壳撤）：面板常开，无需展开步骤
-    await flushPromises();
-    expect(filterOption(wrapper as never, '范围', '仅看异常')).toBeTruthy();
-    const rowsBefore = wrapper.findAll('.sk-rec-table tbody tr.sk-row').length;
-    expect(rowsBefore).toBeGreaterThan(2);
-    // 点击「仅看异常」→ 仅保留 diff 行（未注册/无生效版本）；live 行与「非 live 但无差集」的草稿行都隐藏
-    // （2026-10-07 F6-3：完成度非 live 归「完成度」页签/第 4 张 KPI，不再并入对账异常口径）
-    await chooseFilter(wrapper as never, '范围', '仅看异常');
-    await nextTick();
-    await flushPromises();
-    const rowsAfter = wrapper.findAll('.sk-rec-table tbody tr.sk-row').length;
-    expect(rowsAfter).toBeLessThan(rowsBefore);
-    const recRowTexts = wrapper.findAll('.sk-rec-table tbody tr.sk-row').map((r) => r.text());
-    expect(recRowTexts.some((t) => t.includes('live-a'))).toBe(false);
-    expect(recRowTexts.some((t) => t.includes('draft-c'))).toBe(false); // 非 live 但无差集 → 不属对账异常
-    expect(wrapper.findAll('.sk-rec-table tbody tr.sk-row').some((r) => r.text().includes('未注册'))).toBe(true);
-    wrapper.unmount();
-  });
-
-  it('F6-3：仅剩失效注册残留时，空态如实披露（不写「全部对账一致」）', async () => {
-    // 全部 live 且无 diff 行，只有 1 条失效注册残留（对应真实 /skills/reconciliation：36 行 diff 全 null + triage-judge 残留）
-    const report = makeReport();
-    report.summary = { ...report.summary, total: 2, unregistered: 0, activeMissing: 0, orphanRegistrations: 1 };
-    report.items = [makeRow('live-a'), makeRow('live-b')];
-    report.orphanRegistrations = [{ name: 'triage-judge' }];
-    getReconciliationMock.mockResolvedValue({ data: { success: true, data: report } });
-    const wrapper = await mountRecon();
-    await flushPromises();
-    // 卡头 pill 报「失效注册 1」，残留块可定位
-    expect(wrapper.text()).toContain('失效注册 1');
-    expect(wrapper.find('.sk-rec-orphans').text()).toContain('triage-judge');
-    // 点「仅看异常」→ 0 行（残留无户口簿行），空态必须披露残留而非「全部对账一致」
-    await chooseFilter(wrapper as never, '范围', '仅看异常');
-    await nextTick();
-    await flushPromises();
-    expect(wrapper.findAll('.sk-rec-table tbody tr.sk-row').length).toBe(0);
-    const empty = wrapper.find('.mk-empty').text();
-    expect(empty).toContain('另有 1 条失效注册残留');
-    expect(empty).not.toMatch(/^无异常技能：2 项全部对账一致$/);
-    wrapper.unmount();
-  });
 });
 
 /* 2026-09-29 用户拍板：健康检查/漂移/对账三 tab 退役——三者本是同一份报表的三刀，
@@ -290,14 +215,18 @@ describe('Skills 页 tab 收敛（健康中心独立成页）', () => {
     wrapper.unmount();
   });
 
-  it('老深链 ?tab=health|drift|recon 改投 /admin/health-center（?refresh 等定位参数带走）', async () => {
-    for (const retired of ['health', 'drift', 'recon']) {
+  it('老深链 ?tab=health|drift 改投健康中心；?tab=recon 留在技能目录（query 清理由路由守卫负责）', async () => {
+    for (const retired of ['health', 'drift']) {
       const { wrapper, router } = await mountHost(`/admin/skills?tab=${retired}&refresh=1`);
       expect(router.currentRoute.value.path, `tab=${retired} 应改投健康中心`).toBe('/admin/health-center');
       expect(router.currentRoute.value.query.tab).toBeUndefined();
       expect(router.currentRoute.value.query.refresh).toBe('1');
       wrapper.unmount();
     }
+    // 真实路由层 beforeEach 会把 /admin/skills?tab=recon 的 tab/diff/recon 清掉、留在本页（见 admin-routes.test）
+    const { wrapper, router } = await mountHost('/admin/skills?tab=recon&refresh=1');
+    expect(router.currentRoute.value.path).toBe('/admin/skills');
+    wrapper.unmount();
   });
 
   it('页头「批量模型配置」打开覆盖矩阵弹窗（原「模型路由」页签的替代落点）', async () => {

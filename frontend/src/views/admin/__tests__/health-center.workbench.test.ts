@@ -1,10 +1,10 @@
 /**
  * 健康中心（巡检工作台 G1）冒烟测试：
  * 1. 组件挂载（live 模式）：不请求真实后端（2026-10-04 状态条退役，页头仅剩轮询注记）
- * 2. live 模式 + summary mock：概要卡四张 / 四域页签 / 健康检查高亮分组 + 正常折叠组 / 行内明细展开 / 漂移 / 对账 / 完成度
+ * 2. live 模式 + summary mock：概要卡两张 / 单页健康检查高亮分组 + 正常折叠组 / 行内明细展开 / 漂移；技能核查已移出
  * 3. 计数口径：漂移卡只计「需处理」（契约 + W4），运行时遥测为只读观测不计入
  * 4. 网络失败降级：wb-failed + 重试可恢复
- * 5. ?refresh=1 深链强制刷新；?tab= 深链直达对应域页签
+ * 5. ?refresh=1 深链强制刷新；W1/W2/W3 异常在同一页的健康检查行可定位
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
@@ -12,16 +12,14 @@ import { createRouter, createMemoryHistory } from 'vue-router';
 import { nextTick } from 'vue';
 import HealthCenter from '../HealthCenter.vue';
 import HealthCenterSource from '../HealthCenter.vue?raw';
-import { filterValue } from './filter-controls';
 import { dataSource } from '../store';
 import type {
   HealthCenterItem,
   HealthCenterSummaryReport,
 } from '@/api/adminApi';
 
-const { getSummaryMock, getReconciliationMock } = vi.hoisted(() => ({
+const { getSummaryMock } = vi.hoisted(() => ({
   getSummaryMock: vi.fn(),
-  getReconciliationMock: vi.fn(),
 }));
 
 vi.mock('@/api/adminApi', () => ({
@@ -30,31 +28,12 @@ vi.mock('@/api/adminApi', () => ({
     getSummary: getSummaryMock,
     fix: vi.fn(),
   },
-  // 健康中心内嵌「技能核查」子组件自取对账报告
-  adminSkillsApi: {
-    getReconciliation: getReconciliationMock,
-  },
   // 2026-11-11 事件投递处置并入本页：内嵌面板自取死信清单
   adminDevtoolsApi: {
     getOutboxDead: vi.fn(async () => ({ data: { data: { deadCount: 0, items: [] } } })),
     requeueOutboxDead: vi.fn(async () => ({ data: { data: { requeued: 0 } } })),
   },
 }));
-
-function makeReconReport() {
-  const row = (skillId: string, status: string, diff: 'unregistered' | 'active-missing' | null) => ({
-    skillId, kind: 'mainline' as const, displayName: null, stage: null, parentAgent: 'goal-agent',
-    book: true, manifest: diff !== 'unregistered', registered: true, active: status === 'live',
-    noPromptFile: false, registrationExempt: false, diff,
-    completion: { status, gates: { draft: { ok: true }, handlerReady: { ok: true }, coreReady: { ok: true }, fieldsSynced: { ok: true }, live: { ok: status === 'live' } } },
-  });
-  return {
-    generatedAt: '2026-08-13T08:00:00.000Z',
-    summary: { total: 3, registered: 3, active: 1, byStatus: { live: 1 }, unregistered: 1, activeMissing: 0, orphanRegistrations: 0 },
-    items: [row('live-a', 'live', null), row('draft-b', 'draft', null), row('ghost-c', 'draft', 'unregistered')],
-    orphanRegistrations: [],
-  };
-}
 
 function makeItem(
   id: HealthCenterItem['id'],
@@ -137,8 +116,6 @@ async function mountWorkbench() {
 describe('健康中心（G1）', () => {
   beforeEach(() => {
     getSummaryMock.mockReset();
-    getReconciliationMock.mockReset();
-    getReconciliationMock.mockResolvedValue({ data: { data: makeReconReport() } });
     dataSource.value = 'live';
   });
 
@@ -194,26 +171,23 @@ describe('健康中心（G1）', () => {
     wrapper.unmount();
   });
 
-  it('live + summary mock：概要卡四张 + 计数口径 + 健康检查分组', async () => {
+  it('live + summary mock：概要卡两张 + 计数口径 + 健康检查分组（单页无页签）', async () => {
     getSummaryMock.mockResolvedValue({ data: { success: true, data: makeReport() } });
     const wrapper = await mountWorkbench();
     expect(getSummaryMock).toHaveBeenCalledTimes(1);
     expect(getSummaryMock).toHaveBeenCalledWith(false);
 
-    // 2026-10-04 状态条退役（原断言读全局条「技能 8 / 异常 6」）：条下线后技能总数并入完成度卡
-    // hint、异常计数由概要 KPI 承载（检查异常 4 + 完成度未达标 2 = 原徽章「异常 6」同源拆解）、
-    // 「更新于」并入页头注记；「上线」旧用词不回归（统一「已上线」，见下方 cards[3] 断言）
+    // 2026-12-18：技能核查页签移出健康中心，概要 KPI 由 4 张收为 2 张（检查异常 / 契约与哈希不一致）
     expect(wrapper.find('.mk-status').exists(), '本页状态条已退役').toBe(false);
     /* 2026-12-05 页头统一：「更新于 刚刚」= 数据新鲜度事实，从页头动作区挪到副文
        （动作区只放能点的东西；总览的「数据截至」、成本页的「统计截至」同判例）。 */
     expect(wrapper.find('.mk-pagehead__sub').text()).toContain('更新于');
 
-    /* 概要 KPI 四张（P1#30 语义统一：value = 需处理数（0=好），
-       tone 只挂真正异常卡——修复「登记总数 8 被着成警示琥珀」）。
-       2026-10-19 用户走查「KPI hint 在报读数」：总数/达成数这一步再往下沉一级——
-       副行只留口径短语，数字进各卡 title 长释（仍在，只是不进卡面副行）。 */
+    /* 概要 KPI 两张（P1#30 语义统一：value = 需处理数（0=好），
+       2026-10-19 用户走查「KPI hint 在报读数」：数字进各卡 title 长释、不进卡面副行。 */
     const cards = wrapper.findAll('.mk-kpi');
-    expect(cards.length).toBe(4);
+    expect(cards.length).toBe(2);
+    expect(cards.map((c) => c.find('.mk-kpi__label').text())).toEqual(['检查异常', '契约与哈希不一致']);
     const title = (i: number) => cards[i].attributes('title') || '';
     /* 2026-10-21 用户「除了 kpi 面板，其他地方也有这种文案」：方法说明型副行
        （按健康检查清单逐项判定 / 按登记册逐项比对）已撤，卡面只留 label + 读数 */
@@ -226,16 +200,6 @@ describe('健康中心（G1）', () => {
     expect(cards[1].text()).toContain('契约与哈希不一致');
     expect(cards[1].find('.mk-kpi__hint').exists()).toBe(false);
     expect(title(1)).toContain('文件与线上 1 条、W4 哈希 2 条');
-    expect(cards[2].text()).toContain('3');                              // 对账异常：登记缺项 1 + 无生效版本 2 + 失效注册 0
-    expect(cards[2].find('.mk-kpi__hint').exists()).toBe(false);
-    expect(title(2)).toContain('登记总数 8 项');
-    expect(cards[3].text()).toContain('2');                              // 完成度未达标
-    expect(cards[3].find('.mk-kpi__hint').exists()).toBe(false);
-    expect(title(3)).toContain('已上线 2/8');                             // 达成数进长释
-    // 2026-10-06 审核 #102：本卡 hint 的「共 N 个技能」与相邻对账卡 hint「登记 N 项」同值同屏
-    // 复读且两种叫法，已撤（登记总数单源住在页头注记 title 与对账卡 title）。
-    expect(cards[3].text()).not.toContain('共 8 个技能');
-    expect(title(3)).toContain('未完成上线');
 
     // 健康检查 13 行全部渲染；分域成组，异常组默认展开、全正常组折叠
     const rows = wrapper.findAll('.hc-check__row');
@@ -262,11 +226,14 @@ describe('健康中心（G1）', () => {
     expect(groups[3].text()).toContain('无覆盖');
     expect(groups[3].text()).not.toContain('观测');
 
-    // 两域页签（2026-10-14 收敛：原四页签与 KPI 四卡一一对应，实测漂移/完成度两页只有
-    // 一卡孤行 + 半屏死区；漂移并入健康检查、完成度并入对账，深链旧键走别名）
-    const tabs = wrapper.findAll('.hc-tabs .tab');
-    expect(tabs.map((t) => t.text())).toEqual(['健康检查', '技能核查']);
-    expect(tabs[0].attributes('aria-selected')).toBe('true');
+    // 2026-12-18：技能核查页签 + 对账表 + 完成度 KPI 已移出，健康中心是单页（无 tablist）
+    expect(wrapper.find('.hc-tabs').exists()).toBe(false);
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false);
+    expect(wrapper.find('#hc-panel-recon').exists()).toBe(false);
+    expect(wrapper.find('.sk-rec').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('技能核查');
+    expect(wrapper.text()).not.toContain('一致性核查异常');
+    expect(wrapper.text()).not.toContain('完成度未达标');
 
     // 漂移入口落到检查行（原漂移页签撤除）：W4 行给「去发布 →」，运行时遥测行给「执行日志 →」；
     // 契约漂移两项本就有「查看 →」跳编排图漂移面板，故不重复出现跳转钮
@@ -276,13 +243,6 @@ describe('健康中心（G1）', () => {
     expect(wrapper.find('.hc-drift__item').exists(), '漂移页签卡片已撤').toBe(false);
     expect(wrapper.find('#hc-feed').exists(), '告警与事件卡已撤（与健康检查逐字重复）').toBe(false);
 
-    // 点概要卡「漂移」→ 落在健康与漂移页（卡片与页签多对一）
-    await cards[1].trigger('click');
-    await nextTick();
-    expect(wrapper.find('.hc-tabs .tab[aria-selected="true"]').text()).toBe('健康检查');
-
-    // 对账卡 tooltip 说明同一批数据不重复计数（2026-10-14 读者视角批次：「同源」改人话）
-    expect(cards[2].attributes('title')).toContain('是同一批数据');
   });
 
   it('无漂移时不给跨页跳转钮（入口只在真有数时出现，不悬空）', async () => {
@@ -294,51 +254,6 @@ describe('健康中心（G1）', () => {
     expect(jumpLabels).not.toContain('去发布 →');
     expect(jumpLabels).not.toContain('执行日志 →');
     wrapper.unmount();
-  });
-
-  it('「完成度分布」构成带卡已下线（2026-10-19 用户「下线，不要了」）；结论仍在 KPI 与对账表', async () => {
-    getSummaryMock.mockResolvedValue({ data: { success: true, data: makeReport() } });
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/admin/:page?', component: { template: '<div />' } }],
-    });
-    await router.push('/admin/health-center?tab=recon');
-    await router.isReady();
-    const wrapper = mount(HealthCenter, { global: { plugins: [router] } });
-    await flushPromises();
-    await nextTick();
-    expect(wrapper.find('#hc-completion').exists()).toBe(false);
-    expect(wrapper.find('.stageband').exists()).toBe(false);
-    expect(wrapper.find('.hc-fold').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain('完成度分布');
-    // 信息没净丢：完成度的结论在页首 KPI（读数）与卡 title（已上线 N/N），逐条明细在下方对账表
-    const kpi = wrapper.findAll('.mk-kpi').find((k) => k.find('.mk-kpi__label').text().includes('完成度未达标'));
-    expect(kpi?.exists()).toBe(true);
-    expect(kpi!.attributes('title')).toContain('已上线');
-    expect(wrapper.find('#hc-panel-recon .sk-rec').exists()).toBe(true);
-    wrapper.unmount();
-  });
-
-  it('?tab= 深链直达对应域页签（刷新/分享可还原）+ 旧键 drift/completion 走别名', async () => {
-    getSummaryMock.mockResolvedValue({ data: { success: true, data: makeReport() } });
-    dataSource.value = 'live';
-    for (const [q, expected] of [
-      ['recon', '技能核查'],
-      ['completion', '技能核查'], // 旧键（2026-10-14 前是独立页签）
-      ['drift', '健康检查'],        // 旧键
-    ] as const) {
-      const router = createRouter({
-        history: createMemoryHistory(),
-        routes: [{ path: '/admin/:page?', component: { template: '<div />' } }],
-      });
-      await router.push(`/admin/health-center?tab=${q}`);
-      await router.isReady();
-      const wrapper = mount(HealthCenter, { global: { plugins: [router] } });
-      await flushPromises();
-      await nextTick();
-      expect(wrapper.find('.hc-tabs .tab[aria-selected="true"]').text(), `?tab=${q}`).toBe(expected);
-      wrapper.unmount();
-    }
   });
 
   it('事件投递处置卡只在有死信时出现，健康态不重复底卡（2026-12-01 去重）', async () => {
@@ -416,7 +331,7 @@ describe('健康中心（G1）', () => {
     expect(labels).toContain('事件投递 →');
   });
 
-  it('概要卡点击落到具体项：异常行定位 / 核查异常与未达标落到对应筛选', async () => {
+  it('概要卡点击落到具体项：异常行定位 / 契约漂移行，单页不跳页签', async () => {
     getSummaryMock.mockResolvedValue({ data: { success: true, data: makeReport() } });
     const router = createRouter({
       history: createMemoryHistory(),
@@ -430,41 +345,56 @@ describe('健康中心（G1）', () => {
     await flushPromises();
     const cards = wrapper.findAll('.mk-kpi');
 
-    // 已在健康页签：点「检查异常」不再空转，落到首个异常行（w4-corehash）
+    // 单页：点「检查异常」不再空转，落到首个异常行（w4-corehash）
     await cards[0].trigger('click');
     await flushPromises();
     await nextTick();
     expect(router.currentRoute.value.query.check).toBe('w4-corehash');
-    expect(wrapper.find('.hc-tabs .tab[aria-selected="true"]').text()).toBe('健康检查');
+    expect(wrapper.find('.hc-tabs').exists()).toBe(false);
 
     // 「契约与哈希不一致」按行名同词，点击定位契约漂移行
     await cards[1].trigger('click');
     await flushPromises();
     await nextTick();
     expect(router.currentRoute.value.query.check).toBe('field-routing-contract');
-
-    // 「一致性核查异常」→ 技能核查页 + 仅看异常
-    await cards[2].trigger('click');
-    await flushPromises();
-    await nextTick();
-    expect(wrapper.find('.hc-tabs .tab[aria-selected="true"]').text()).toBe('技能核查');
-    expect(router.currentRoute.value.query.diff).toBe('abnormal');
-    expect(filterValue(wrapper as never, '范围')).toBe('abnormal');
-
-    // 「完成度未达标」→ 技能核查页 + 仅看未达标
-    await cards[3].trigger('click');
-    await flushPromises();
-    await nextTick();
-    expect(router.currentRoute.value.query.diff).toBe('unmet');
-    expect(filterValue(wrapper as never, '范围')).toBe('unmet');
-    // 未达标档排除已上线行
-    const rows = wrapper.findAll('.sk-rec-table tbody tr.sk-row').map((r) => r.text());
-    expect(rows.some((t) => t.includes('live-a'))).toBe(false);
-    expect(rows.some((t) => t.includes('draft-b'))).toBe(true);
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(wrapper.findAll('.mk-kpi')).toHaveLength(2);
     wrapper.unmount();
   });
 
-  /* 2026-12-12 走查：页首 KPI 的 0 值卡（契约与哈希 / 完成度）会带 ?check=<正常项>，
+  it('W1/W2/W3 异常都在健康检查行里可定位（技能核查页签移出后异常不丢）', async () => {
+    const report = makeReport();
+    const details = {
+      'w1-active': ['W1 ghost-skill：数据库有「当前生效」版本，但技能注册表里已没有这个技能（残留记录）'],
+      'w2-registration': ['W2 missing-skill：技能注册表有登记，但系统注册表里没有对应行（启动注册时被跳过）'],
+      'w3-wiring': ['W3 goal-agent → ghost-skill：coordinator 定义里的步骤引用了不存在的技能'],
+    } as const;
+    for (const [id, lines] of Object.entries(details)) {
+      const at = report.health.items.findIndex((i) => i.id === id);
+      expect(at, `夹具缺少 ${id}`).toBeGreaterThan(-1);
+      report.health.items[at] = { ...report.health.items[at], severity: 'warn', status: 'drifted', count: lines.length, detail: [...lines] };
+    }
+    getSummaryMock.mockResolvedValue({ data: { success: true, data: report } });
+    const wrapper = await mountWorkbench();
+    for (const [id, needle] of [
+      ['w1-active', 'ghost-skill'],
+      ['w2-registration', 'missing-skill'],
+      ['w3-wiring', 'goal-agent → ghost-skill'],
+    ] as const) {
+      const row = wrapper.find(`#hc-check-${id}`);
+      expect(row.exists(), `${id} 的异常应有健康检查行`).toBe(true);
+      expect(row.text()).toContain(needle);
+      const detail = row.find('.hc-check__detail');
+      expect(detail.exists(), `${id} 异常应默认展开明细`).toBe(true);
+      expect(detail.text()).toContain(needle);
+    }
+    // 回归：健康中心仍是单页（无原技能核查 tab 可切走）
+    expect(wrapper.find('.hc-tabs').exists()).toBe(false);
+    expect(wrapper.find('#hc-panel-recon').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  /* 2026-12-12 走查：页首 KPI 的 0 值卡（契约与哈希）会带 ?check=<正常项>，
      但「只看异常」把目标行滤掉了，点击后页面毫无反应。深链必须先退出异常过滤。 */
   it('?check= 深链指向正常项时先退出「只看异常」', () => {
     expect(HealthCenterSource).toMatch(/const target = displayReport\.value\?\.health\.items\.find\(\(i\) => i\.id === id\)/)

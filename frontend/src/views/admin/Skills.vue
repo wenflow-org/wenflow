@@ -371,8 +371,8 @@ function openVersions(id: string) {
   openSubPage('skill', id, { tab: 'versions' })
 }
 
-/** 退役 tab 的老深链（健康检查/漂移/对账）改投独立页 */
-const RETIRED_TABS = new Set(['health', 'drift', 'recon'])
+/** 退役 tab 的老深链（健康检查/漂移）改投健康中心；对账已归本页（健康中心 2026-12-18 单页化） */
+const RETIRED_TABS = new Set(['health', 'drift'])
 /** 旧「模型路由」页签 → 页头弹窗（旧书签/旧文档链接不失效） */
 const LEGACY_ROUTING_TAB = 'model-routing'
 const bulkOpen = ref(false)
@@ -1204,7 +1204,7 @@ const primaryCoverageText = computed(() =>
 .sk-dot--ok { background: var(--mk-green); }
 .sk-dot--idle { background: var(--mk-faint); }
 /* P2（2026-10-04 全站评审）：琥珀「有失败」中间档（errors>0 但成功率 ≥90%）；
-   红档才闪——闪键帧此前引用 SkillReconciliation scoped 编译名，本页从未生效（死动画），补本地定义 */
+   红档才闪——闪键帧此前引用旧对账组件 scoped 编译名，本页从未生效（死动画），补本地定义 */
 .sk-dot--warn { background: var(--mk-amber); }
 .sk-dot--error { background: var(--mk-red); animation: sk-blink 1.2s ease infinite; }
 @keyframes sk-blink {

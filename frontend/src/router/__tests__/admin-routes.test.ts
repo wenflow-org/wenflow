@@ -322,6 +322,50 @@ describe('Admin 主路由解析', () => {
     expect(router.currentRoute.value.query.refresh).toBe('1');
   });
 
+  /* 2026-12-18：技能核查页签并入 Skill 目录，健康中心收成单页。*/
+  it('/admin/health-center?tab=recon|completion → /admin/skills（清掉旧对账键，保留 refresh）', async () => {
+    for (const tab of ['recon', 'completion']) {
+      await router.push(`/admin/health-center?tab=${tab}&diff=abnormal&recon=1&check=w1-active&refresh=1`);
+      const route = router.currentRoute.value;
+      expect(route.path, `tab=${tab} 应改投技能目录`).toBe('/admin/skills');
+      expect(route.meta.sceneId).toBe('skills');
+      expect(route.query.tab).toBeUndefined();
+      expect(route.query.diff).toBeUndefined();
+      expect(route.query.recon).toBeUndefined();
+      expect(route.query.check).toBeUndefined();
+      expect(route.query.refresh).toBe('1');
+    }
+  });
+
+  it('/admin/health-center?tab=health|drift → 单页（抹掉 tab，保留 check / refresh）', async () => {
+    await router.push('/admin/health-center?tab=health&check=w4-corehash&refresh=1');
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(router.currentRoute.value.query.tab).toBeUndefined();
+    expect(router.currentRoute.value.query.check).toBe('w4-corehash');
+    expect(router.currentRoute.value.query.refresh).toBe('1');
+    await router.push('/admin/health-center?tab=drift');
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(router.currentRoute.value.query.tab).toBeUndefined();
+  });
+
+  it('/admin/skills?tab=recon|completion 留在技能目录（不再改投健康中心）', async () => {
+    for (const tab of ['recon', 'completion']) {
+      await router.push(`/admin/skills?tab=${tab}&diff=unmet&recon=1&refresh=1`);
+      const route = router.currentRoute.value;
+      expect(route.path, `tab=${tab} 应留在 /admin/skills`).toBe('/admin/skills');
+      expect(route.meta.sceneId).toBe('skills');
+      expect(route.query.tab).toBeUndefined();
+      expect(route.query.diff).toBeUndefined();
+      expect(route.query.recon).toBeUndefined();
+      expect(route.query.refresh).toBe('1');
+    }
+    // 健康检查 / 漂移仍照旧改投健康中心
+    await router.push('/admin/skills?tab=health&refresh=1');
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(router.currentRoute.value.query.tab).toBeUndefined();
+    expect(router.currentRoute.value.query.refresh).toBe('1');
+  });
+
   it('/admin/batch-experiments → /admin/virtual-learners（批量实验 2026-10-04 下线，旧深链兼容）', async () => {
     await router.push('/admin/batch-experiments?includeTest=true');
     expect(router.currentRoute.value.path).toBe('/admin/virtual-learners');

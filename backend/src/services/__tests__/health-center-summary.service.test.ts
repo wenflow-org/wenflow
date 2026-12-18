@@ -131,6 +131,13 @@ describe('巡检聚合（health-center/summary）', () => {
     expect(summary.reconciliation.unwired).toBe(
       readiness.checks.W3.stepWithoutBook.length + readiness.checks.W3.bookWithoutStep.length,
     );
+    /* 2026-12-18：技能核查页签从健康中心移出后，W1/W2/W3 的异常必须都能在健康检查行定位。
+       count 取 readiness.items 全量（W1 = missingActive + zombieActive；W2 = missingRegistration +
+       zombieRegistration；W3 = stepWithoutBook + bookWithoutStep），不能沿用只统计可定位子集的旧口径。 */
+    const healthById = new Map(summary.health.items.map((item) => [item.id, item]));
+    expect(healthById.get('w1-active')!.count).toBe(readiness.checks.W1.items.length);
+    expect(healthById.get('w2-registration')!.count).toBe(readiness.checks.W2.items.length);
+    expect(healthById.get('w3-wiring')!.count).toBe(readiness.checks.W3.items.length);
   });
 
   it('漂移摘要与健康清单对应项 count 一致（同一检测口径）', async () => {
