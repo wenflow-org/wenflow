@@ -1,5 +1,5 @@
 <template>
-  <div class="mk-page mk-page--fill cp">
+  <div class="mk-page mk-page--fill cp" :class="{ 'cp--stage-flow': activeTab === 'learning' || activeTab === 'wrapup' }">
     <!-- 头部面板（2026-12-17 面板归一）：hero + 运行时横幅 + 控制台收进同一张 mk-card，
          与左侧主卡、右侧状态卡同一套壳；控制台从独立描边条变为卡内工具行。 -->
     <section class="mk-card cp-headpanel">
@@ -2103,6 +2103,14 @@ html[data-theme='dark'] {
 .cp.mk-page--fill .cp-main > .mk-card > .cp-goal-grid { flex: 1 1 auto; min-height: 0; }
 /* 路径页滚动发生在 PathJourneyPanel 的左/右两栏内部；卡片与 .pjp 本身不再滚动 */
 .cp.mk-page--fill .cp-main > .mk-card > .pjp { overflow: hidden; }
+
+/* 2026-12-18 用户反馈「无法滚动」：fill 壳把 .cp 锁在视口高，.cp-body/.cp-main/.mk-card 的 flex:1 + min-height:0
+   把学习/总结两页也撑成与视口同高；长对话/长总结又被 .mk-card 的 overflow:clip 裁掉，于是 .cp 的
+   scrollHeight === clientHeight，一条滚动条都没有。只在这两个内容自然增高的阶段取消拉伸，让卡片
+   按内容长高、由 .cp 根这一条滚动条滚动（目标/路径仍保留原来的各自内滚）。 */
+.cp.mk-page--fill.cp--stage-flow .cp-body { flex: 0 0 auto; }
+.cp.mk-page--fill.cp--stage-flow .cp-main { flex: 0 0 auto; align-self: start; min-height: 0; }
+.cp.mk-page--fill.cp--stage-flow .cp-main > .mk-card { flex: 0 0 auto; min-height: 0; }
 
 /* 目标：左对话与右栏各自内滚，卡片本身不滚。
    2026-12-12 走查：右栏此前只有方案栏自己 overflow-y:auto，资料折叠项在方案栏外，
