@@ -283,9 +283,13 @@
   }
   .detail .hero__main { display: contents; }
   .detail .hero__tags { grid-column: 1; grid-row: 1; }
-  .detail .hero h1 { grid-column: 1; grid-row: 2; font-size: calc(18px * var(--mk-fs-scale)); align-self: center; }
+  /* 2026-12-19 C 端移动走查（C-MOBILE-04）：标题原先只占左列 226px（右列是 84px 进度环），
+     18px 字号一行 12–13 字 → 出现单字孤行（「界」「正」）并词中断行（「方/程」「幻/觉」）。
+     移动档让标题跨两列吃满 324px，环只占第 1 行（标签行）；配合 text-wrap: balance，
+     19 字的已完成标题也均分两行不再掉孤字；词内用 auto-phrase 优先按短语断行（渐进增强）。 */
+  .detail .hero h1 { grid-column: 1 / -1; grid-row: 2; font-size: calc(17px * var(--mk-fs-scale)); align-self: center; text-wrap: balance; word-break: auto-phrase; }
   .detail .hero__ring {
-    grid-column: 2; grid-row: 1 / span 2;
+    grid-column: 2; grid-row: 1;
     align-self: center;
     width: 84px; height: 84px;
   }

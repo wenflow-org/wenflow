@@ -388,7 +388,32 @@
   font-size: calc(13px * var(--mk-fs-scale));
   color: var(--ink);
 }
+/* C-STATES-04：标签允许按词均衡换行；右侧日期列不参与压缩、不折成两行。 */
+.evaluation-review-plan__list li > span:first-child {
+  min-width: 0;
+  text-wrap: pretty;
+}
 .evaluation-review-plan__date {
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--blue-deep);
   font-size: calc(12.5px * var(--mk-fs-scale));
+}
+
+/* C-STATES-04/05（390 评估页）：「待巩固知识点」标签与日期改上下两行、日期不折；
+   本节表现 3 项指标从 3 列降为 2 列（末项占满整行），标签与 ⓘ 不再互相挤压。 */
+@media (max-width: 640px) {
+  .evaluation-review-plan__list li {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .evaluation-shell :deep(.metrics-grid--three) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--wf-space-2);
+  }
+
+  .evaluation-shell :deep(.metrics-grid--three > .metric-card:last-child:nth-child(odd)) {
+    grid-column: 1 / -1;
+  }
 }

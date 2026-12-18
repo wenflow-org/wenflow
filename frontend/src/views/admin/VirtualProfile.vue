@@ -809,16 +809,10 @@ watch(liveRefreshSeq, () => {
 .vp-next__body { display: grid; gap: var(--wf-space-2); justify-items: start; }
 .vp-next__hint { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-body); line-height: 1.55; }
 
-/* 教学闭环条（复刻 Overview.vue 的 .loop，原型 loopStrip index.html:1708-1722）。
-   概览左栏约 650px 时要放下 5 环：项可收缩（min-width:0）+ 小间距，
-   避免固定 138px 把容器撑到 814px、压到右侧栏下面；实在放不下才横滚。 */
+/* 教学闭环条（复刻 Overview.vue 的 .loop）：宽屏 5 环可收缩；≤700 竖向整卡（同 Overview B-F3）。 */
 .loop { display: flex; align-items: stretch; gap: 6px; overflow-x: auto; padding: 4px 0; min-width: 0; }
 .loop__arrow { display: grid; place-items: center; flex: none; color: var(--mk-faint); font-size: var(--mk-fs-emphasis); }
-.loop__step {
-  flex: 1 1 0; min-width: 0; display: grid; gap: var(--wf-space-1);
-  padding: 10px 11px; border: 1px solid var(--mk-line);
-  border-radius: var(--wf-radius-xl); background: var(--mk-surface);
-}
+.loop__step { flex: 1 1 0; min-width: 0; display: grid; gap: var(--wf-space-1); padding: 10px 11px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-xl); background: var(--mk-surface); }
 .loop__step--active { border-color: var(--mk-blue); background: var(--mk-blue-bg); }
 .loop__step--done { border-color: color-mix(in srgb, var(--mk-green) 34%, var(--mk-line)); }
 .loop__step--alert { border-color: color-mix(in srgb, var(--mk-amber) 42%, var(--mk-line)); background: var(--mk-amber-bg); }
@@ -828,6 +822,12 @@ watch(liveRefreshSeq, () => {
 .loop__name { font-weight: 700; font-size: var(--mk-fs-emphasis); color: var(--mk-ink); }
 .loop__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.45; overflow-wrap: anywhere; text-wrap: balance; }
 .loop__val { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mk-ink); }
+/* 2026-12-18 B-MOBILE-02：390 下 5 环挤成 42px 竖条 → 与 Overview 同口径竖向整卡，箭头转 90° 指向下一环。 */
+@media (max-width: 700px) {
+  .loop { flex-direction: column; overflow-x: visible; }
+  .loop__step { flex: 0 0 auto; }
+  .loop__arrow { width: 22px; height: 22px; align-self: center; transform: rotate(90deg); }
+}
 
 /* 概览「最近运行」：故事 + 终态徽章一行，读数第二行（文案与运行页签同源） */
 .vp-lastrun { display: grid; gap: var(--wf-space-2); min-width: 0; }

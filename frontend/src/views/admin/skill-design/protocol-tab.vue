@@ -50,9 +50,9 @@
                 <tbody>
                   <tr v-for="(f, i) in readInputs" :key="`in-${f.ref}-${i}`">
                     <td class="mono sdp-tbl__name" :title="f.name || f.ref">{{ f.name || '—' }}</td>
-                    <td class="mono sdp-tbl__type">{{ f.type || '—' }}</td>
-                    <td v-if="!inputsUniformSource" class="sdp-tbl__src" :title="`来源声明：${f.ref || '—'}`">{{ refSourceLabel(f.ref) }}</td>
-                    <td class="sdp-tbl__desc" :title="cleanDesc(f.desc || f.note || '')">{{ cleanDesc(f.desc || f.note || '—') }}</td>
+                    <td class="mono sdp-tbl__type" data-label="类型">{{ f.type || '—' }}</td>
+                    <td v-if="!inputsUniformSource" class="sdp-tbl__src" data-label="来源" :title="`来源声明：${f.ref || '—'}`">{{ refSourceLabel(f.ref) }}</td>
+                    <td class="sdp-tbl__desc" data-label="说明" :title="cleanDesc(f.desc || f.note || '')">{{ cleanDesc(f.desc || f.note || '—') }}</td>
                   </tr>
                 </tbody>
               </table>
@@ -108,11 +108,11 @@
                       <span>{{ row.field.name || '—' }}</span>
                       <span v-if="row.hasChildren" class="sdp-tree-count">{{ row.childCount }} 项</span>
                     </td>
-                    <td class="mono sdp-tbl__type">
+                    <td class="mono sdp-tbl__type" data-label="类型">
                       <span>{{ row.field.type || '—' }}</span>
                       <span v-if="row.field.enumValues?.length" class="sdp-enum-count">枚举 {{ row.field.enumValues.length }}</span>
                     </td>
-                    <td class="sdp-tbl__desc sdp-tbl__desc--full" :title="cleanDesc(row.field.desc || '')">
+                    <td class="sdp-tbl__desc sdp-tbl__desc--full" data-label="说明" :title="cleanDesc(row.field.desc || '')">
                       <div>{{ cleanDesc(row.field.desc || '—') }}</div>
                       <div v-if="row.field.enumValues?.length" class="sdp-enum-list">
                         <span
@@ -540,21 +540,9 @@ watch(
   gap: 14px;
   align-items: start;
 }
-.sdp-pw__region {
-  margin: 0 0 8px;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
-  line-height: 1.6;
-}
+.sdp-pw__region { margin: 0 0 8px; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.6; }
 /* 0 行字段流向的归因：一句灰字，不再占一整张卡 */
-.sdp-pw__note {
-  margin: 12px 0 0;
-  padding-top: 10px;
-  border-top: 1px solid var(--mk-line);
-  font-size: var(--mk-fs-micro);
-  line-height: 1.6;
-  color: var(--mk-faint);
-}
+.sdp-pw__note { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--mk-line); font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-faint); }
 .sdp-pw__body {
   display: grid;
   gap: 14px;
@@ -767,6 +755,17 @@ watch(
 @media (max-width: 760px) {
   .sdp-flow { grid-template-columns: minmax(0, 1fr); }
   .sdp-flowrow { grid-template-columns: minmax(0, 1fr); }
+  /* 2026-12-18 B-MOBILE-03：契约表在手机卡内硬挤 3 列会腰斩 camelCase 字段名、截断说明。
+     ≤760 改逐字段卡片：字段名 + 类型/来源同行，说明整行在下并显示全文；桌面三/四列表格不变。 */
+  .sdp-tbl__scroll { overflow-x: visible; } .sdp-tbl { display: block; }
+  .sdp-tbl colgroup, .sdp-tbl thead { display: none; } .sdp-tbl tbody { display: grid; gap: 8px; }
+  .sdp-tbl tbody tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 9px 10px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-lg); background: var(--mk-surface); }
+  .sdp-tbl tbody tr.sdp-tbl__row--nested { background: color-mix(in srgb, var(--mk-line) 12%, transparent); }
+  .sdp-tbl tbody td { display: block; padding: 0; border-bottom: 0; }
+  .sdp-tbl tbody td.sdp-tbl__name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .sdp-tbl tbody td.sdp-tbl__type, .sdp-tbl tbody td.sdp-tbl__src { flex: 0 0 auto; }
+  .sdp-tbl tbody td.sdp-tbl__desc { flex: 1 1 100%; display: block; -webkit-line-clamp: unset; overflow: visible; }
+  .sdp-tbl tbody td[data-label]::before { content: attr(data-label); margin-right: 5px; font-weight: 400; color: var(--mk-faint); }
 }
 @media (min-width: 2000px) {
   .sdp-codehl__pre { font-size: var(--mk-fs-micro); }

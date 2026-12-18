@@ -569,7 +569,7 @@ function closeCreate() {
   void (async () => {
     const ok = await askConfirm({
       title: '放弃未保存的公告改动',
-      message: '标题 / 正文 / 级别 / 过期时间的改动尚未保存。',
+      message: '标题 / 级别 / 受众 / 正文 / 过期时间的改动尚未保存。',
       confirmText: '放弃修改',
       danger: true
     })

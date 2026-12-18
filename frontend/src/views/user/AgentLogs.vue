@@ -1054,7 +1054,8 @@ const copyText = async (text: string, successMessage: string) => {
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--wf-space-3) var(--wf-space-4);
+  /* 2026-12-18 C-DESKTOP-01：列间距 16→12，给加宽后的日期输入让位，1440 仍单行不折行。 */
+  gap: var(--wf-space-3);
   align-items: flex-end;
 }
 
@@ -1081,7 +1082,8 @@ const copyText = async (text: string, successMessage: string) => {
 }
 
 .filter-dates input {
-  width: 130px;
+  /* 130px 下 Chromium 原生 date 占位符被截成 yyyy/mm/c；156px 容得下完整 yyyy/mm/dd + 日历钮。 */
+  width: 156px;
   height: 42px;
 }
 /* 日期输入的日历钮是浏览器自绘：压到与其它图标同一灰度，悬停再提亮；
@@ -1254,12 +1256,10 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   overflow: hidden;
 }
 
-/* 2026-11-04 走查：弹窗体是 display:grid，三个折叠节被均分压扁（「输出 (output)」块可见 0px，
-   body 又因内容被裁而无滚动余量）。min-height:min-content 让节拒绝被压到内容以下——
-   总高超出弹窗时由 .uc-dialog__body 的 overflow-y 兜底滚动，输入/输出永远可达。 */
-.detail-collapse {
-  min-height: min-content;
-}
+/* 2026-12-18 C-STATES-01：共享 .uc-dialog__body 是 display:grid，折叠节会被均分压扁并互相覆盖。
+   detail 弹窗改为纵向 flex：子项 flex:none 按内容高度排开，总高超出时由 body 的 overflow-y 滚动。 */
+.uc-dialog--detail .uc-dialog__body { display: flex; flex-direction: column; }
+.uc-dialog--detail .uc-dialog__body > * { flex: none; }
 
 .detail-collapse summary {
   padding: 10px 14px;

@@ -129,6 +129,10 @@ describe('列表与首页：可读性与演示节奏', () => {
     expect(home).toContain('[2, 320]');
     expect(home).not.toContain('[2, 550]');
   });
+
+  it('多列卡片为标题预留两行高度，避免首行卡片进度条上方空带（2026-12-18 BC 视觉走查）', () => {
+    expect(paths).toMatch(/@media \(min-width: 1024px\) \{[\s\S]*?\.pcard__title \{ min-height: 2\.8em; \}/);
+  });
 });
 
 describe('知识图谱：窄屏建议区', () => {

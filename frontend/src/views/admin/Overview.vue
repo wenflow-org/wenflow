@@ -2021,16 +2021,15 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(odd)) { border-left: 1px solid var(--mk-line); }
   .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:first-child) { border-left: 0; }
 }
-/* ≤700 手机：单列后卡片内宽仍只有 ~300px，同样扣不动 264px 定宽列。
-   收起占比条（纯视觉辅助，名次与调用数已编码差距），并把两列数字收到表头四字宽；
-   名称列回到 ~150px。 */
+/* ≤700 手机：2026-12-18 390 走查——名称列原只剩 ~112px，5 行调用方全被省略。
+   数据行改两行网格：第一行「名次 + 调用方」用满可用宽（可换行、不再省略），第二行三个读数右对齐。 */
 @media (max-width: 700px) {
-  .rankrow__bar { display: none; }
-  .rankrow__calls { width: 60px; }
-  .rankrow__failed,
-  .rankrow__rate,
-  .rankrow__col-failed,
-  .rankrow__col-rate { width: 48px; }
+  .rankrow:not(.rankrow--todo) { display: grid; grid-template-columns: 20px minmax(0, 1fr) 68px 56px 56px; column-gap: var(--wf-space-2); row-gap: 2px; }
+  .rankrow:not(.rankrow--todo) .rankrow__bar { display: none; }
+  .rankrow:not(.rankrow--todo) .rankrow__grow { grid-column: 2 / -1; grid-row: 1; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .rankrow:not(.rankrow--todo) .rankrow__calls { grid-column: 3; grid-row: 2; }
+  .rankrow:not(.rankrow--todo) .rankrow__failed, .rankrow:not(.rankrow--todo) .rankrow__col-failed { grid-column: 4; grid-row: 2; }
+  .rankrow:not(.rankrow--todo) .rankrow__rate, .rankrow:not(.rankrow--todo) .rankrow__col-rate { grid-column: 5; grid-row: 2; }
   /* 教学闭环改竖向（2026-12-03 多分辨率走查 P3-5）：三张阶段卡 min-width 138px + 两个 22px
      箭头在 390 宽下共 ~510px，横向被裁掉「阶段 2」，而横滚没有提示（卡内不是表格，没有
      渐变遮罩）。竖向后三阶段全部可见，指向箭头转 90° 继续表达「下一环」。 */

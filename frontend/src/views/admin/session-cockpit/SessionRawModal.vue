@@ -49,7 +49,8 @@ useEscape(() => props.rawOpen, () => props.closeRaw())
 /* Raw data */
 /* 原始数据弹层（2026-11-30）：入口从每页签底部的数据包横条收进页头，弹层放宽加高——
    15,000+ 字符的整包 JSON 在旧 900px / 33 行窗口里只能看几行。 */
-.cp-rawview.mk-modal__panel { width: min(1120px, 96vw); max-width: none; }
+/* 2026-12-18 390 走查：96vw 会越过 .mk-modal 的 20px 内衬（374.4 > 350）→ 按可用宽 100% 取上限。 */
+.cp-rawview.mk-modal__panel { width: min(1120px, 100%); }
 .cp-rawview .mk-modal__body { min-height: 0; display: flex; }
 .cp-rawview__head { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
 .cp-rawview__meta { color: var(--mk-faint); font-size: var(--mk-fs-micro); }

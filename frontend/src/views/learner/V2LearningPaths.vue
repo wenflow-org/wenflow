@@ -890,6 +890,7 @@ onBeforeUnmount(() => {
   text-wrap: balance;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+/* 2026-12-18 BC 视觉走查：多列首行被第 3 张 2 行标题撑高（186 vs 164），其余卡 foot 的 auto 上边距堆出空带 → 桌面/平板统一预留 2 行标题 */ @media (min-width: 1024px) { .pcard__title { min-height: 2.8em; } }
 .pcard__title a {
   color: inherit; text-decoration: none;
   /* 负边距外扩触诊区（视觉不变、不占布局）；不能用 min-height 撑 44——

@@ -223,14 +223,17 @@
 .mk-modal__body { padding: 16px 18px; display: grid; gap: var(--wf-space-4); overflow-y: auto; min-height: 0; }
 .mk-modal__foot {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 18px 16px;
   border-top: 1px solid var(--mk-line, #e1e8f2);
   flex-shrink: 0;
 }
-/* 置灰主按钮的缺项提示（2026-12-12 走查）：靠 margin-right:auto 贴左，动作仍右对齐。
-   只在必填未齐时渲染，可提交/提交中时页脚与原来完全一样。 */
+/* 2026-12-18 390 走查：页脚按钮不参与收缩，标签不再被按字折成「取/消」「创建并发/布」。 */
+.mk-modal__foot > .mk-btn { flex: none; white-space: nowrap; }
+/* 置灰主按钮的缺项提示（2026-12-12 走查）：margin-right:auto 贴左、动作右对齐；仅必填未齐时渲染。 */
 .mk-modal__need {
   margin-right: auto;
   align-self: center;
@@ -241,7 +244,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 /* 表单字段 */
 .mk-field { display: grid; gap: var(--wf-space-1); }
 /* 横向布局：标签与控件同行（紧凑行，原 ApiConfig ac-field--row） */
@@ -326,26 +328,18 @@
   -webkit-text-fill-color: currentColor;
 }
 textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: vertical; }
-
 /* 按钮 */
 .mk-btn {
-  /* 高度显式声明（2026-12-06 全站走查）：此前只有 padding + 行高，高度是「算出来的」——
-     基准 34px 看着没问题，但行高随 --mk-fs-body 抬档（2560 → 16px、3400 → 20px）时
-     自己长到 55px，而同排 .mk-btn--sm / .mk-pill 是 40/46：同一条 hero 动作区里
-     差出 9px，且这 9px 是算出来的、没人能预期。
-     改取令牌 +2（34 / 42 / 48），与 .mk-btn--sm（令牌 0）、页头动作区（令牌 -4）
-     构成固定的三档；inline-flex 垂直居中，文字不再依赖行高撑盒。 */
+  /* 高度显式声明（2026-12-06 全站走查）：随字号抬档时 padding+行高会自己长到 55px，
+     与同排 40/46 的按钮错位。取令牌 +2（34 / 42 / 48）成固定三档；inline-flex 居中。 */
   height: calc(var(--mk-ctrl-h) + 2px);
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 5px 14px;
-  /* 圆角 8px = 原型 .btn（--r-md）：按钮与输入框/搜索框同档（都是 8px），
-     原先 6px 让按钮在一排控件里显得比输入框「小一号」。
-     字重 600 = 原型；字号保留 14px 是**有意偏离**——原型 .btn 与 .btn--sm 同为 12px，
-     字号在那里不承载层级，高度（34/28）才是；我们保留 14/12 让两级按钮多一维区分，
-     且 12px 中文按钮标签在密集管理台里偏小。 */
+  /* 圆角 8px = 原型 .btn（--r-md）；字重 600、字号保留 14px 是有意偏离原型 12px：
+     两级按钮多一维区分，12px 中文在密集管理台偏小。 */
   border-radius: var(--wf-radius-md);
   border: 1px solid var(--mk-line, #e1e8f2);
   background: var(--mk-surface, #fff);
@@ -589,6 +583,12 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   /* 窄屏仍满宽满高：浮层语义下留缝会窄到不可用（保留原判例） */
   .mk-drawer { padding: 0; }
   .mk-drawer__panel { width: 100%; border-radius: 0; }
+}
+
+/* 2026-12-18 390 走查：窄屏页脚缺项提示独占一行不省略，按钮按可用宽均分、放不下自动换行。 */
+@media (max-width: 560px) {
+  .mk-modal__foot > .mk-btn { flex: 1 1 auto; }
+  .mk-modal__need { flex: 1 0 100%; white-space: normal; overflow: visible; text-overflow: clip; }
 }
 
 /* ----- 抽屉内的「事实栅格」（2026-09-29 收敛）-----

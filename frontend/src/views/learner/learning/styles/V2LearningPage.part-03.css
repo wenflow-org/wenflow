@@ -264,16 +264,17 @@
   .learn .peerdock__bubble { padding: 7px 10px; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.55; }
   .learn .peerdock__follow { padding: 3px 8px; }
   .learn .peerdock__input { padding: 6px 8px; }
-  .learn .peerfab { right: 12px; bottom: calc(104px + env(safe-area-inset-bottom, 0px)); height: 44px; min-width: 44px; padding: 0 12px 0 9px; z-index: 79; }
+  /* 2026-12-19 C 端移动走查（C-MOBILE-01）：伴学入口在手机上改停靠输入区底部预留带
+     （见 part-06 末尾 ≤640 档），不再 fixed 压在消息气泡上；这里只保留形状与层级。 */
+  .learn .peerfab { right: 12px; height: 44px; min-width: 44px; padding: 0 12px 0 9px; z-index: 79; }
   /* 小测待答时不再让悬浮球抢卡片宽度：入口收进小测操作行（问伴学），
      卡片恢复满宽，桌面端仍保留右下角浮窗入口 */
   .learn .peerfab--quiz { display: none; }
   /* 结算门禁常驻在输入区上方，右下角悬浮球会压住「继续学习」按钮（2026-11-20 移动端走查）。
      门禁是阻塞操作，收起伴学球；关掉提示后它会自动回来。 */
   .learn .peerfab--gate { display: none; }
-  /* 结束提示条同样占据输入区上方，悬浮球原地会压住「完成本节」；
-     抬到提示条之上而不是收起——收课后伴学入口仍需可用 */
-  .learn .peerfab--ready { bottom: calc(190px + env(safe-area-inset-bottom, 0px)); }
+  /* 结束提示条（.ready）在输入区上方；伴学入口已落进输入区底部带，不会再压到它，
+     原先抬到 190px 的避让规则随之退役（收课后入口仍常驻）。 */
   /* 与「提交」同高（2026-11-20 用户反馈「一大一小」）：
      移动端全局把 .btn-primary 抬到 44 触控档，这里若仍留 36 就会在并排时矮一截。 */
   .learn .checkpoint__actions .checkpoint__peer {

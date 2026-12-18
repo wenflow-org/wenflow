@@ -249,9 +249,8 @@ body.admin-route code {
 body.admin-route pre { border: 0; }
 
 /* ----- 回到顶部浮动按钮（滚动规范 #9：真正下滚 >400px 才出现；Shell 挂载，全局可用） -----
-   2026-12-06 列表页走查：原文字胶囊（↑ 回到顶部）在短页上仍常驻、压住分页器与批量条。
-   现在：36×36 纯图标、bottom 抬到 68px 让出分页栏；可见性由 Shell 按 scrollTop > 400 控制，
-   短页（内容不满一屏）永远不出现。 */
+   2026-12-06 列表页走查：原文字胶囊在短页常驻压分页器；现 36×36 纯图标、bottom 68 让出分页栏，短页不出现。
+   2026-12-18 390 走查：窄屏无右侧安全区，滚动中会压住数值列/卡头按钮/事件行 → ≤720 隐藏（触屏可上滑回顶）。 */
 .mk-backtop {
   position: fixed;
   right: 22px;
@@ -284,6 +283,7 @@ body.admin-route pre { border: 0; }
 .mk-backtop--show { opacity: 1; pointer-events: auto; transform: none; }
 .mk-backtop:hover { color: var(--mk-blue, #2f6ae0); border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
 .mk-backtop__icon { line-height: 1; }
+@media (max-width: 720px) { .mk-backtop { display: none; } }
 
 /* 减少动态偏好：全局关闭动画/过渡（无障碍底线，抽屉/弹窗等覆盖层同样生效） */
 @media (prefers-reduced-motion: reduce) {

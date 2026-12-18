@@ -403,4 +403,26 @@ onMounted(async () => {
     padding: var(--mk-space-2) 14px var(--mk-space-4);
   }
 }
+/* 2026-12-19 C 端移动走查（C-MOBILE-02）：≤720 手机档把画布右下角缩放/图例工具条
+   从 absolute（钉在画布底部，首屏落在底部 dock 后面：三颗 44px 缩放钮只露 20px 顶边、
+   hit-test 命中 dock）改成随 .km 滚区吸底的 sticky 工具条：首屏完整悬在 dock 上方 10px，
+   滚动中始终可点；画布为控件预留的底部 104px 取景内边距不变，不会压到节点标签。
+   sticky 元素进入文档流后会在画布末尾占 44px，这是让吸底有可滚动范围的必要条件。 */
+@media (max-width: 720px) {
+  /* v2.css 给 .km 的 84px 底部呼吸位从滚动容器 padding 挪到 main 的 padding：
+     sticky 的 bottom 以滚动容器内容盒下沿为基准，留在 .km 上会让工具条停在 dock 上方
+     94px、压进画布里。挪到 main 后吸底位置正好是 dock 上沿上方 10px；滚到底时
+     仍有同样的 84px 呼吸位。 */
+  html .v2-page.km { padding-bottom: 0; }
+  .km__main { padding-bottom: calc(84px + var(--mk-space-4)); }
+  .km__card :deep(.mk-ge__canvas-tools) {
+    position: sticky;
+    right: auto;
+    bottom: 10px;
+    width: fit-content;
+    margin-left: auto;
+    margin-right: 10px;
+    z-index: 12;
+  }
+}
 </style>

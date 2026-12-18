@@ -1750,7 +1750,9 @@ async function resetConfig() {
 /* 危险动作贴左端（2026-11-29 修正：原 margin-left:auto 把整组推到右侧，
    重置与取消/保存紧挨着）；右侧留给取消 + 保存。 */
 .ac-conn__danger { margin-right: auto; white-space: nowrap; }
-.ac-conn-dlg { width: min(580px, 96vw); }
+/* 2026-12-18 390 走查：96vw 超出 .mk-modal 的内衬（390 时 374.4 > 350，右缘被裁 4.4px）；
+   面板宽度必须按 .mk-modal 的可用内容宽取 100%，由 20px 内衬自然留出左右安全区。 */
+.ac-conn-dlg { width: min(580px, 100%); }
 .ac-conn-dlg__head { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .ac-conn-dlg__body { display: grid; gap: var(--wf-space-3); }
 

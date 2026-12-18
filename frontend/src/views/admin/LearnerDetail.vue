@@ -1171,11 +1171,11 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
   align-items: start;
 }
 .ld-col { display: grid; gap: var(--wf-space-4); align-content: start; }
-/* 2026-12-02：右栏是「用户全局（总）」区，左栏再长也要跟着视线走——桌面双栏时吸顶。
-   单栏堆叠（≤1100）不启用，否则右侧会钉在视口里压住左栏内容。 */
-@media (min-width: 1101px) {
-  .ld-col--sticky { position: sticky; top: 16px; align-self: start; }
-}
+/* 2026-12-02：桌面双栏时右栏吸顶；≤1100 落单列不启用，否则会钉在视口里压住左栏。 */
+@media (min-width: 1101px) { .ld-col--sticky { position: sticky; top: 16px; align-self: start; } }
+/* 2026-12-18 B-MOBILE-01：外部 learner-detail.css 的 1100 单列规则被本 SFC 的 scoped .ld-grid 压过，
+   390 下右栏被挤到 ~110px；在这里同断点落单列（轨道 0 下限，避免宽内容撑破）。 */
+@media (max-width: 1100px) { .ld-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* 页签 + 路径作用域同一行（2026-10-24 用户「这个切换位置换一下」）。
    页签 flex 撑满，下划线从页签一直画到作用域左侧；作用域靠右、与页签垂直居中。

@@ -583,8 +583,8 @@
      （本页 height:100dvh 不随文档滚动，iOS 上链式滚动会把底部导航一起拽动）。
      padding 16/20→10/16、消息间距 18→16（2026-11-05 屏效比）：对话区首屏多装半轮问答 */
   .goal .chat__scroll { min-height: 0; overscroll-behavior: contain; padding: 16px 16px 16px; gap: var(--wf-space-4); }
-  /* 移动档输入坞更矮（under-hint 隐藏、控件 36），浮标随之上移；触控抬到 44 */
-  .goal .chat__jump { bottom: 84px; min-height: 44px; }
+  /* 2026-12-19 C 端移动走查（C-MOBILE-03）：回到底部胶囊改 .chat 普通 flex 子项，独占滚动区与输入坞之间一行（居中），不再压历史气泡文字；桌面 >1100 保留 absolute 浮标。 */
+  .goal .chat__jump { position: static; align-self: center; transform: none; flex: 0 0 auto; margin: 4px 0 8px; min-height: 44px; }
   /* AI 头像左列撤除（2026-11-05 屏效比）：30px 圆 + 10px gap 把整段回复推开 40px 宽，
      同样字数多折 2~3 行；品牌已由顶栏承载，气泡不再需要逐条自报家门 */
   .goal .msg--ai { max-width: 100%; }

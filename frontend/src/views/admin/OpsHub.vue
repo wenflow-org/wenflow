@@ -338,6 +338,16 @@ watch(
    2026-11-09 原「运营待办」页签的 .oh-body 内滚容器与行动队列样式一并撤除——
    空壳页签下线后本页只剩嵌入子页，滚动由子页自己管。 */
 .oh-host > .mk-page--fill { flex: 1 1 auto; min-height: 0; }
+/* 2026-12-18 B-DESKTOP-02：空态页签（公告 / 平台方向；站内通知窄卡不受影响）的 .mk-empty--min
+   原先在 ~650px 高 fill 卡里 place-content:center，工具条下留 250–300px 空白带。
+   宽屏改为顶部对齐 + 紧凑上内距；有数据的页签不渲染空态，不受影响。 */
+@media (min-width: 901px) {
+  .oh-host :deep(.mk-card--fill > .mk-empty--min) {
+    flex: 0 0 auto;
+    place-content: start center;
+    padding-top: 28px;
+  }
+}
 /* 公告 / 站内通知页签此前各有一行 .oh-tabbar 只放主操作（2026-10-26 撤除：
    整行一颗钮夹在页签条与卡片之间，既不属于页头也不属于卡；主操作已归位到子页卡头右组）。 */
 /* 页签栏与页头之间不再有读数带，四个 Tab 的顶边保持同一位置（2026-12-05 方案 A）；

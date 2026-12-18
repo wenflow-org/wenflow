@@ -509,6 +509,19 @@ function ruleOf(selector: string): string {
 const decl = (rule: string, prop: string): string | null =>
   new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`).exec(rule)?.[1]?.trim() ?? null;
 
+/** 从 @media 起点取一个按大括号配平的整块（含嵌套 @media）。 */
+function mediaBlockAt(at: number): string {
+  let depth = 0;
+  for (let i = css.indexOf('{', at); i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(at, i + 1);
+    }
+  }
+  throw new Error('@media 块不配平');
+}
+
 describe('目标规划：回到底部', () => {
   it('只在离开底部时渲染，带可读文案与 aria-label', () => {
     expect(source).toContain('v-if="!atBottom"');
@@ -518,15 +531,25 @@ describe('目标规划：回到底部', () => {
     expect(source).toContain('atBottom.value = pinToBottom');
   });
 
-  it('浮标钉在输入坞上方、不参与滚动区高度', () => {
+  it('桌面档浮标钉在输入坞上方、不参与滚动区高度', () => {
     const rule = ruleOf('.chat__jump');
     expect(decl(rule, 'position')).toBe('absolute');
     expect(decl(rule, 'bottom'), '浮标没有抬高，会压住输入框').not.toBeNull();
     expect(decl(rule, 'z-index')).not.toBeNull();
   });
 
-  it('移动档抬到触控高度并随更矮的输入坞上移', () => {
-    expect(css).toContain('.chat__jump { bottom: 84px; min-height: 44px; }');
+  it('移动档改为独占一行（不压历史消息文字），触控仍 44 高', () => {
+    /* C-MOBILE-03（2026-12-19）：≤1100 的 .chat__jump 不再是悬浮胶囊，而是 .chat 的
+       普通 flex 子项——滚动区与输入坞之间单独一行；逐字 Range 命中由 14 字降为 0。 */
+    const mobile = [...css.matchAll(/@media \(max-width: 1100px\) \{/g)]
+      .map((m) => mediaBlockAt(m.index!))
+      .find((b) => b.includes('.goal .chat__jump {'));
+    expect(mobile, '≤1100 没有回到底部胶囊的移动档规则').toBeTruthy();
+    const rule = /\.goal \.chat__jump \{([^}]*)\}/.exec(mobile!)![1];
+    expect(rule).toContain('position: static');
+    expect(rule).toContain('align-self: center');
+    expect(rule).toContain('min-height: 44px');
+    expect(rule, '又变回 absolute 悬浮会压住气泡文字').not.toContain('position: absolute');
   });
 });
 }

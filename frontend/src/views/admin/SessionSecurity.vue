@@ -134,7 +134,7 @@
                   <span class="mk-cell-sub">{{ deviceOf(s).os || '未知系统' }}<template v-if="s.remember"> · 记住我</template></span>
                 </div>
               </td>
-              <td class="ss-ip mono" :title="s.ip || ''">{{ ipText(s.ip) }}</td>
+              <td class="ss-ip mono" :title="s.ip || ''"><span class="ss-ip__addr">{{ ipAddr(s.ip) }}</span><span v-if="isLocalIp(s.ip)" class="ss-ip__tag">（本机）</span></td>
               <td class="ss-time mono" :title="fmtFull(s.issuedAt)">{{ fmtDateTime(s.issuedAt) }}</td>
               <td class="ss-time mono" :title="lastSeenTitle(s)">
                 <span
@@ -215,6 +215,10 @@ const AUDIT_LINK_LABEL = '审计日志 · 登录审计 →'
    登录尝试含失败，两页计数因此不同源——读到两处数字不等时先看这条，别当成丢数据。 */
 const DEEPLINK_SCOPE_HINT = '仅列登录成功产生的会话（审计日志的登录尝试含失败，两页计数不同源）'
 const CURRENT_TAB_HINT = '当前登录标签页的会话，不可下线'
+
+/* 2026-12-18 B-DESKTOP-01：IP 列把地址与「（本机）」拆成两段各自不换行——地址不再被末位折断。 */
+function ipAddr(ip?: string | null): string { return ipText(ip).replace('（本机）', '') }
+function isLocalIp(ip?: string | null): boolean { return ipText(ip).endsWith('（本机）') }
 
 /** admin_sessions 行（与后端 Prisma 模型一致 + adminName/adminEmail 联查字段） */
 interface AdminSessionRow {
@@ -680,16 +684,10 @@ onMounted(async () => {
 .ss-dot--android { background: var(--mk-purple); }
 .ss-dot--ios { background: var(--mk-muted); }
 .ss-dot--other { background: var(--mk-badge-virtual-line); }
-/* IP 与「（本机）」标记整体换行（2026-11-03 视觉走查）：地址列宽 130px 与
-   「127.0.0.1（本机）」等宽，默认的中日韩逐字断行会把它拆成「127.0.0.1（本」/「机）」，
-   读起来像两个坏值。keep-all 禁止逐字断行，整段跟着换行；overflow-wrap:anywhere 兜底——
-   真遇上放不下的长 IPv6 时按任意位置断，而不是撑出列外。 */
-.ss-ip {
-  color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
-  word-break: normal;
-  overflow-wrap: break-word;
-}
+/* 2026-12-18 B-DESKTOP-01：地址与「（本机）」各自不换行（旧版 106px 列把 192.168.66.42 末位折断）。
+   两段 inline-block：放不下时「（本机）」整段换行，地址不腰斩；长 IPv6 仍由 break-word 兜底。 */
+.ss-ip { color: var(--mk-muted); font-size: var(--mk-fs-micro); overflow-wrap: break-word; }
+.ss-ip__addr, .ss-ip__tag { display: inline-block; white-space: nowrap; }
 .ss-time {
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;
@@ -727,7 +725,7 @@ onMounted(async () => {
   .ss-table { min-width: 1000px; }
   .ss-col--account { width: 170px; }
   .ss-col--device { width: 180px; }
-  .ss-col--ip { width: 106px; }
+  .ss-col--ip { width: 150px; }
   .ss-col--time { width: 132px; }
   .ss-col--status { width: 80px; }
   .ss-col--act { width: 96px; }

@@ -60,7 +60,7 @@
           </span>
           <div class="field__body">
             <div class="field__label">{{ f.label }}</div>
-            <div v-if="f.value" class="field__value" :title="f.value">{{ f.value }}</div>
+            <GoalFieldValue v-if="f.value" :value="f.value" />
           </div>
         </li>
       </ul>
@@ -80,7 +80,7 @@
             <span class="field__mark field__mark--default" aria-hidden="true">·</span>
             <div class="field__body">
               <div class="field__label">{{ f.label }}</div>
-              <div v-if="f.value" class="field__value" :title="f.value">{{ f.value }}</div>
+              <GoalFieldValue v-if="f.value" :value="f.value" />
             </div>
           </li>
         </ul>
@@ -105,6 +105,7 @@
 </template>
 
 <script setup lang="ts">
+import GoalFieldValue from './GoalFieldValue.vue';
 import type { LiveField, useGoalLive } from '@/views/learner/useGoalLive';
 
 defineProps<{

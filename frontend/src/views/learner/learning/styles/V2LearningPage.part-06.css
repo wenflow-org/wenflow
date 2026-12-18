@@ -607,3 +607,15 @@
   .learn .composer { gap: var(--wf-space-1); padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
   .learn .composer__box { min-height: 48px; }
 }
+
+/* 2026-12-19 C 端移动走查（C-MOBILE-01）：390 下伴学球 fixed 定位压住消息气泡文字
+   （默认首屏 3 字、40%/60% 滚位 1–2 字），下沿还压住 composer 上沿 8px。手机上把它
+  停靠进输入区底部预留带：composer 底内边距留出 48px，球贴右下（bottom 10px）落在带内，
+   与提示行/输入盒/滚动区都不相交；滚动区不再需要为它留 78px（仅 ≤640 生效，
+   641–900 的球仍是 fixed，保留上一条 78px 规则）。
+   必须放在文件末尾：压过 ≤900 档与 max-height:520 档的 .composer 内边距简写。 */
+@media (max-width: 640px) {
+  .learn .composer { padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px)); }
+  .learn .peerfab { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .learn .tutor__scroll { padding-bottom: 14px; }
+}

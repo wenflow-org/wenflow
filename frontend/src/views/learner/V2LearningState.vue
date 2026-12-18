@@ -145,6 +145,7 @@
                    键盘补 tabindex + 方向键（EG22）：读屏/键盘用户此前无法切换日期，
                    aria-live 播报区永不触发；方向键移动 hoverDay，Home/End 跳到首/末。 -->
               <div
+                ref="chartRootRef"
                 class="ff-chart"
                 role="img"
                 :aria-label="trendAriaLabel"
@@ -214,7 +215,7 @@
                 </div>
                 <!-- 悬停读数（2026-11-29）：原先常驻图下的一整行说明已删——只在 hover/触摸/
                      方向键切日时浮出，主画面回到「曲线 + 柱」本身。 -->
-                <div v-if="hoverDay" class="ff-tip" :style="{ left: `${tipLeft}%` }" aria-hidden="true">
+                <div v-if="hoverDay" ref="tipRef" class="ff-tip" :style="tipStyle" aria-hidden="true">
                   <b>{{ hoverDay.label }}</b>
                   <span v-if="hoverDay.date <= todayKey">时长 {{ !sessionsOk ? '未读取' : `${hoverDay.minutes} 分钟` }}</span>
                   <span v-if="hoverDay.ktl !== null || hoverDay.lf !== null || hoverDay.lsb !== null" class="ff-tip__metrics">
@@ -597,7 +598,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { getActivePinia } from 'pinia';
 import { useRoute, useRouter } from 'vue-router';
 import request from '@/utils/api';
@@ -1148,14 +1149,23 @@ const latestDay = computed<TrendPoint | null>(() => {
 });
 const hoverDay = ref<TrendPoint | null>(null);
 const displayDay = computed<TrendPoint | null>(() => hoverDay.value ?? latestDay.value);
-
-/** 悬停浮层贴边收口：靠左右壁时不超过 14%~86%，避免气泡被卡片裁掉 */
-const tipLeft = computed(() => {
+/** 悬停浮层贴边收口（C-STATES-03）：left:0 量自然宽（不被 left 挤压），translateX 定位并夹在图内两侧各 8px */
+const chartRootRef = ref<HTMLElement | null>(null);
+const tipRef = ref<HTMLElement | null>(null);
+const tipLeftPx = ref<number | null>(null);
+const tipStyle = computed(() => (tipLeftPx.value === null ? {} : { left: '0px', transform: `translateX(${tipLeftPx.value}px)` }));
+function placeTip() {
   const d = hoverDay.value;
-  if (!d) return 50;
-  return Math.min(86, Math.max(14, (d.x / chartW) * 100));
-});
-
+  const chart = chartRootRef.value;
+  const tip = tipRef.value;
+  if (!d || !chart || !tip) { tipLeftPx.value = null; return; }
+  tip.style.left = '0px'; tip.style.transform = 'none'; // 先解除 left 对可用宽的挤压再量自然宽
+  const cw = chart.clientWidth, w = tip.offsetWidth;
+  const rawLeft = (d.x / chartW) * cw - w / 2;
+  const x = Math.round(Math.max(8, Math.min(cw - w - 8, rawLeft)));
+  tip.style.transform = `translateX(${x}px)`; tipLeftPx.value = x;
+}
+watch(hoverDay, () => nextTick(placeTip));
 /** 读屏播报（视觉读数只在 hover 时浮出；键盘/读屏用户仍能听到当天读数） */
 const srDayText = computed(() => {
   const d = displayDay.value;
@@ -2013,6 +2023,7 @@ const guidanceLoadFailed = ref(false);
 const guidanceLoading = ref(false);
 
 onMounted(() => {
+  window.addEventListener('resize', placeTip);
   // 各数据源独立并发，互不阻塞（skill 引导最慢，不应拖住其他区块）
   void loadTrends();
   void loadSessions();
@@ -2037,6 +2048,7 @@ onMounted(() => {
 
   void loadGuidance();
 });
+onBeforeUnmount(() => window.removeEventListener('resize', placeTip));
 
 /**
  * 拉取 skill 引导文案（最慢的一个数据源，独立于其他区块）。
@@ -2739,14 +2751,14 @@ function loadGuidance() {
 /* 悬停读数浮层（2026-11-29）：跟随 hover 日期浮在图表顶部，离开即消失 */
 .ff-tip {
   position: absolute;
-  top: 4px;
+  top: 4px; left: 50%;
   transform: translateX(-50%);
   z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 10px;
-  max-width: min(340px, 88%);
+  max-width: min(340px, 88%); /* C-STATES-03：placeTip 按实测宽夹边，先 left:0 量宽再 translateX 定位 */
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-md);
