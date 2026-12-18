@@ -103,9 +103,10 @@
    2026-11-11：运维工具页签一度下线，事件投递处置并入健康中心；2026-12-17 用户要求
    把运维工具从侧栏收起、暂放回本页（?tab=tools，旧 /admin/ops-tools 与 /admin/devtools
    在路由层改投 ?tab=tools），因此 tools 重新成为合法成员。
-   旧键（/admin/api-config?tab=addons|virtual|security 等）的改投**全部收在路由层**，
-   本页只做成员校验——见下方说明。 */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+   2026-12-18（B-F2）：已下线的插件页签 ?tab=addons 与其它未知/缺失值同样收敛为 ?tab=api，
+   并改写地址栏（不再「页面是 api、URL 还留着 addons」）；合法页签键表与规范化函数
+   抽到 ./systemSettingsTabs.ts，路由守卫与本页共用一份。 */
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTablistKeyboard } from '@/composables/useTablistKeyboard'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
@@ -115,26 +116,18 @@ import SessionSecurity from './SessionSecurity.vue'
 import AccessControl from './AccessControl.vue'
 import OpsTools from './OpsTools.vue'
 import { liveRefreshSeq } from './live'
+import {
+  DEFAULT_SYSTEM_SETTINGS_TAB,
+  SYSTEM_SETTINGS_PATH,
+  SYSTEM_SETTINGS_TABS as SS_TABS,
+  SYSTEM_SETTINGS_TAB_KEYS as TAB_KEYS,
+  canonicalSystemSettingsTab,
+  isSystemSettingsPath,
+  type SystemSettingsTab as SsTab
+} from './systemSettingsTabs'
 
 /** 页签顺序即渲染顺序：接入配置在前（本页最常来的目的），运维与安全收在最后；运维工具最低频，放末位 */
-const SS_TABS = [
-  { key: 'api', label: '模型与外部接入' },
-  // 2026-12-06：插件页签下线。联网搜索并入「模型与外部接入」，
-  // 生图下线，MCP 本机文件读取收回系统原生文件解析。
-  { key: 'export', label: '数据导出' },
-  { key: 'security', label: '会话安全' },
-  // 2026-11-29：注册限制并入本页，页签从「网络与安全」扩为「访问与安全」——
-  // 三块正好回答「谁能建号 / 谁能进管理台 / 后端能连哪」。
-  // 页签键保留 access，老深链 / 书签不受影响。
-  { key: 'access', label: '访问与安全' },
-  // 2026-12-17：运维工具从侧栏「观测排查」收起，暂放系统设置最后一个低频页签；
-  // 旧 /admin/ops-tools 与 /admin/devtools 由路由改投 ?tab=tools，会话座舱重试入口也指向这里。
-  { key: 'tools', label: '运维工具' }
-] as const
-
-type SsTab = (typeof SS_TABS)[number]['key']
-const TAB_KEYS = SS_TABS.map((t) => t.key) as readonly SsTab[]
-const DEFAULT_TAB: SsTab = 'api'
+const DEFAULT_TAB: SsTab = DEFAULT_SYSTEM_SETTINGS_TAB
 
 const route = useRoute()
 const router = useRouter()
@@ -148,18 +141,24 @@ const apiMounted = ref(false)
 
 const { setTabRef, onTabKeydown } = useTablistKeyboard(TAB_KEYS, tab, switchTab)
 
-/* URL → tab。只做成员校验：不认识的 ?tab= 回落首页签，但**不改写地址栏**——
-   与运营中心同款（那里也是静默回落、URL 不追改）。旧键的改投在路由层已完成，
-   本页不再持有任何别名表：组件自己删/改 ?tab= 会把宿主当前合法的页签冲掉。 */
-watch(
-  () => route?.query?.tab,
-  (t) => {
-    const v = typeof t === 'string' && (TAB_KEYS as readonly string[]).includes(t) ? (t as SsTab) : null
-    if (v && v !== tab.value) tab.value = v
-    else if (!v && tab.value !== DEFAULT_TAB) tab.value = DEFAULT_TAB
-  },
-  { immediate: true }
-)
+/* URL → tab + 规范化回写（2026-12-18 B-F2）：
+   - 合法页签 api | export | security | access | tools 原样保留；
+   - 已下线的插件页签 ?tab=addons 及任何未知值、缺失 ?tab= 一律收敛为 ?tab=api；
+   - 用 replace 把规范值写回地址（保留 focus / user / sessionId 等其他 query 与 hash）；
+     条件用「raw 还不是规范值」判断：写回后下一次触发 raw === canonical，不会自激/回环；
+   - 只在 route 真正落在本页时才改写（2026-11-02 修）：本组件挂载可能早于导航落定，
+     不带 path 的 replace 会把 ?tab= 写到上一页。 */
+function syncTabFromRoute() {
+  if (!route || !router) return
+  const raw = route.query?.tab
+  const canonical = canonicalSystemSettingsTab(raw)
+  if (canonical !== tab.value) tab.value = canonical
+  if (!isSystemSettingsPath(route.path)) return
+  if (raw === canonical && route.path === SYSTEM_SETTINGS_PATH) return
+  const query = { ...route.query, tab: canonical }
+  void router.replace({ path: SYSTEM_SETTINGS_PATH, query, hash: route.hash })
+}
+watch(() => [route?.path, route?.query?.tab] as const, syncTabFromRoute, { immediate: true })
 
 /* 懒挂载锁：任一进入路径（点页签 / ?tab= 深链 / 路由改投）到达即永久挂载 */
 watch(tab, (t) => { if (t === 'api') apiMounted.value = true }, { immediate: true })
@@ -184,32 +183,6 @@ async function refreshActive() {
     refreshing.value = false
   }
 }
-
-onMounted(() => {
-  /* 页面挂载后把首个 tab 的 ?tab= 对齐一次：直接输 /admin/system-settings 时地址栏没有 tab，
-     补上它，之后的后退/前进才有正确的历史锚点。
-     **必须确认当前 route 就是本页**（2026-11-02 修）：本组件是由 scene 驱动挂载的，早于
-     AdminConsole 那条「scene → URL」push 落定；此刻 route 还停在上一个页面，这里不带 path 的
-     replace 会把 ?tab= 写到**那个页面**的地址上，并把在途的 push 顶掉——表现为屏上是系统设置、
-     地址栏却停在前一页（如 /admin/people?tab=api），刷新一次就落到别的页面。 */
-  void nextTick(() => {
-    if (!route || !router) return
-    if (route.params.page !== 'system-settings') return
-    if (!route.query.tab) void router.replace({ query: { ...route.query, tab: tab.value } })
-  })
-})
-
-/* 上一条只在挂载那一刻成立；本组件挂载早于 push 落定，那时 route 还不是本页，于是「补锚点」
-   那一次被守卫挡掉、之后没人再补。这里在 route 真正落到本页、且地址栏没有 ?tab= 时补一次。
-   条件里带 ?tab= 的存在性判断，补完即不再满足，不会自激。 */
-watch(
-  () => [route?.params.page, route?.query.tab] as const,
-  () => {
-    if (!route || !router) return
-    if (route.params.page !== 'system-settings') return
-    if (!route.query.tab) void router.replace({ query: { ...route.query, tab: tab.value } })
-  }
-)
 
 const pageLabel = computed(() => SS_TABS.find((t) => t.key === tab.value)?.label || '系统设置')
 defineExpose({ pageLabel })

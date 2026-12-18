@@ -124,6 +124,7 @@ jest.mock('../teaching-checkpoint', () => {
 
 import { processStudentMessage } from '../teaching-turn-engine'
 import { openBoard, type BoardState } from '../board-state'
+import { logger } from '../../../utils/logger'
 
 const BOARD_FIGURE = {
   kind: 'concept-map',
@@ -411,10 +412,14 @@ describe('#244 看板指代守卫：引擎真实入参', () => {
 
 describe('visual-canvas 引擎接线（BOARD_VISUAL_CANVAS=1）', () => {
   const original = process.env.BOARD_VISUAL_CANVAS
+  const originalTimeout = process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS
 
   afterEach(() => {
+    jest.useRealTimers()
     if (original === undefined) delete process.env.BOARD_VISUAL_CANVAS
     else process.env.BOARD_VISUAL_CANVAS = original
+    if (originalTimeout === undefined) delete process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS
+    else process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS = originalTimeout
   })
 
   it('设计结果 figure → 本轮 assistant 挂上 visual-canvas 板，task 带 verifiedFacts', async () => {
@@ -495,5 +500,75 @@ describe('visual-canvas 引擎接线（BOARD_VISUAL_CANVAS=1）', () => {
     }
     expect(input.previousBoard).toMatchObject({ title: '旧板', html: '<div>old</div>' })
     expect(assistant.figures?.some((f) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
+  })
+
+  // LLM-F1（2026-12-18）：旧实现 15s 到点 Promise.race 就 fail-open，回合随即结束、响应关闭，
+  // 请求级 abortSignal 又把仍在途的 board-design 调用掐成 CALLER_ABORTED（6/7 次、2/3 会话无板）。
+  // 这里用假时钟把设计耗时推到 16s（> 旧 15s、< 新默认 45s）：引擎必须继续等并正常挂板。
+  it('LLM-F1：设计耗时 16s（> 旧 15s、< 新默认 45s）→ 不 fail-open，正常挂板', async () => {
+    process.env.BOARD_VISUAL_CANVAS = '1'
+    delete process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'performance', 'hrtime', 'queueMicrotask', 'Date'] })
+    let designStarted = false
+    mockDesignVisualCanvasBoard.mockImplementation(() => {
+      designStarted = true
+      return new Promise((resolve) => {
+        setTimeout(() => resolve({
+          outcome: 'figure',
+          action: 'replace',
+          figure: {
+            engine: 'visual-canvas',
+            kind: 'visual-canvas',
+            caption: null,
+            spec: { title: '慢但正常', visualSummary: '等 16s 才回来的板', html: '<div>slow ok</div>' },
+          },
+          summary: '白板已更新',
+          reason: 'ok',
+        }), 16_000)
+      })
+    })
+    const session = sessionRecord(boardAt(1), [
+      { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
+    ])
+    ;(session.teachingState as { sessionArtifacts?: unknown }).sessionArtifacts = {}
+
+    const turnPromise = runTurn(session, '光反应给暗反应送什么？')
+    // 异步准备链（全部 mock）在推进到设计调用前可能还没跑完：先小步 flush 到设计真正发起，
+    // 否则设计计时器会以「推进后的假时钟」为起点，16s 的等待被顺延。
+    for (let i = 0; i < 300 && !designStarted; i += 1) {
+      await jest.advanceTimersByTimeAsync(100)
+    }
+    expect(designStarted).toBe(true)
+    // 旧实现 15s 已 fail-open 并提交（无板）；新实现 15.5s 时仍在等正常设计。
+    await jest.advanceTimersByTimeAsync(15_500)
+    expect(mockCommitTurnState).not.toHaveBeenCalled()
+    // 设计在 16s 完成；余下收尾（提交/落库）可能还要推进若干假时钟。
+    let turnSettled = false
+    void turnPromise.then(() => { turnSettled = true }, () => { turnSettled = true })
+    for (let i = 0; i < 100 && !turnSettled; i += 1) {
+      await jest.advanceTimersByTimeAsync(100)
+    }
+    const { assistant } = await turnPromise
+
+    expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(1)
+    expect(assistant.figures?.some((f) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
+    expect(logger.info).toHaveBeenCalledWith('[AITeaching] 生成式知识可视化白板已更新', expect.objectContaining({ elapsedMs: expect.any(Number) }))
+  })
+
+  it('LLM-F1：超过配置上限仍 fail-open —— 设计挂起时回合照常提交、不挂板', async () => {
+    process.env.BOARD_VISUAL_CANVAS = '1'
+    process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS = '1200'
+    mockDesignVisualCanvasBoard.mockImplementation(() => new Promise(() => undefined))
+    const session = sessionRecord(boardAt(1), [
+      { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
+    ])
+    ;(session.teachingState as { sessionArtifacts?: unknown }).sessionArtifacts = {}
+
+    const startedAt = Date.now()
+    const { assistant } = await runTurn(session, '光反应给暗反应送什么？')
+
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1100)
+    expect(assistant.figures).toBeUndefined()
+    expect(logger.warn).toHaveBeenCalledWith('[AITeaching] 生成式白板未产出（fail-open，保持原状）', expect.objectContaining({ reason: 'visual-canvas-timeout-1200ms', timeoutMs: 1200 }))
   })
 })

@@ -67,6 +67,8 @@ export default defineConfig(({ mode }) => {
     host: devHost,
     port: 5173,
     strictPort: true,
+    // 测试/校验进程会在工作区生成 .tmpdir；Windows 下文件句柄被占用会让 Vite watch 触发 EBUSY 崩溃。
+    watch: { ignored: ['**/*.tmpdir/**', '**/node_modules/**', '**/.git/**'] },
     proxy: {
       '/api': {
         target: devApiTarget,

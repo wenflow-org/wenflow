@@ -43,6 +43,27 @@ function payload() {
 
 let mounted: ReturnType<typeof mount> | null = null;
 
+/** C-04 回归夹具：复刻旧路径的锁定分布——阶段 2 有 3 节锁定课，阶段 3/4 只有空课表。 */
+function lockedPayload() {
+  return {
+    ...payload(),
+    id: 'lp_locked', title: '锁定态文案测试', name: '锁定态文案测试',
+    milestones: [
+      { id: 'm1', stageNumber: 1, title: '阶段一 · 已开始', description: '阶段一说明', status: 'active', subtasks: [
+        { id: 't1', title: '任务一', description: '任务一说明', status: 'completed' },
+        { id: 't2', title: '任务二', description: '任务二说明', status: 'in_progress' },
+        { id: 't3', title: '任务三', description: '任务三说明', status: 'todo' },
+      ] },
+      { id: 'm2', stageNumber: 2, title: '阶段二 · 待解锁', description: '阶段二说明', status: 'locked', subtasks: [
+        { id: 't4', title: '任务四', description: '任务四说明', status: 'todo' },
+        { id: 't5', title: '任务五', description: '任务五说明', status: 'todo' },
+      ] },
+      { id: 'm3', stageNumber: 3, title: '阶段三 · 待生成', description: '阶段三说明', status: 'locked', subtasks: [] },
+      { id: 'm4', stageNumber: 4, title: '阶段四 · 待生成', description: '阶段四说明', status: 'locked', subtasks: [] },
+    ],
+  };
+}
+
 async function mountDetail() {
   getPathDetail.mockResolvedValue(payload());
   mounted = mount(V2LearningPathDetail, { global: { stubs: { 'router-link': true, teleport: true } } });
@@ -84,6 +105,53 @@ describe('路径详情 · 展开 / 折叠态（2026-12-17）', () => {
     expect(w.findAll('.stage__chev--open').length).toBe(2);
     await w.find('.stages__toggle-all').trigger('click');
     expect(w.findAll('.stage__chev--open').length).toBe(3);
+  });
+
+  /* 2026-12-18 C-04：锁定态原先三层复读（阶段体「课表待解锁/学完上一阶段后自动生成」、
+     逐任务「完成上一阶段后开放」、进度「待解锁」）。现在每个锁定阶段只留一层阶段级提示，
+     锁定任务行只留锁图标，原因文字以 visually-hidden 保留给读屏器。 */
+  it('C-04 锁定态：阶段级只留一层提示，锁定任务行只留锁图标 + 读屏原因', async () => {
+    getPathDetail.mockResolvedValue(lockedPayload());
+    mounted = mount(V2LearningPathDetail, { global: { stubs: { 'router-link': true, teleport: true } } });
+    await flushPromises();
+    const w = mounted;
+    await w.find('.stages__toggle-all').trigger('click');
+
+    // 有课表但整阶段锁定的阶段 2：解锁条件只出现一次，且位于阶段级提示
+    expect(w.findAll('.stage__lock-hint')).toHaveLength(1);
+    expect(w.find('#stage-1 .stage__lock-hint').text()).toBe('完成上一阶段后开放');
+    expect(w.find('#stage-0 .stage__lock-hint').exists()).toBe(false);
+
+    // 无课表的未来阶段：进度不再写可见「待解锁」，只用锁图标 + 读屏文字
+    for (const si of [2, 3]) {
+      const prog = w.find(`#stage-${si} .stage__prog`);
+      expect(prog.find('.stage__prog-lock').exists()).toBe(true);
+      expect(prog.find('.visually-hidden').text()).toBe('待解锁');
+      expect(prog.text().replace('待解锁', '').trim()).toBe('');
+    }
+    // 有课表的阶段仍显示进度数字
+    expect(w.find('#stage-0 .stage__prog').text()).toBe('1 / 3');
+    expect(w.find('#stage-1 .stage__prog').text()).toBe('0 / 2');
+
+    // 未来阶段 pending 只剩一行解锁条件；「课表待解锁」不再出现
+    expect(w.findAll('.stage__pending-copy').map((e) => e.text())).toEqual([
+      '学完上一阶段后自动生成',
+      '学完上一阶段后自动生成',
+    ]);
+    expect(w.text()).not.toContain('课表待解锁');
+
+    // 逐任务原因不再可见，但文字仍以 visually-hidden 保留，读屏器照样能读到
+    const lockLabels = w.findAll('.task__lock-label');
+    expect(lockLabels).toHaveLength(3);
+    expect(lockLabels.every((e) => e.classes().includes('visually-hidden'))).toBe(true);
+    expect(w.findAll('.task__lock-label:not(.visually-hidden)')).toHaveLength(0);
+    expect(lockLabels.map((e) => e.text())).toEqual([
+      '完成当前课次后开放',
+      '完成上一阶段后开放',
+      '完成上一阶段后开放',
+    ]);
+    // 锁图标仍在：阶段 2 的 2 节锁定课仍以锁图标表达不可点
+    expect(w.findAll('#stage-1 .task--locked .task__icon svg')).toHaveLength(2);
   });
 
   it('「查看本课目标」展开态带 --open 类与箭头，收起后复位', async () => {

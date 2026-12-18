@@ -16,6 +16,7 @@ import {
   buildGenerationRunStatus,
   getSafeGenerationErrorMessage,
   isGenerationRunStale,
+  isMootProgressiveStageDesignFailure,
   isProgressivePathTemplate,
   needsProgressiveStageDesign,
   resolveGenerationRetry,
@@ -210,6 +211,24 @@ export async function getLearningPath(pathId: string) {
       summary: parsePathSummary(path.aiPromptTemplate),
       generationStatus: accessState.generationStatus,
       generationRun: buildGenerationRunStatus(activeRun),
+      // H-01：详情页此前只拿到 generationStatus/generationRun，由前端自行推导 lifecycle，
+      // 与 /generation-status 的权威判定（渐进式门禁 / #241 空阶段 / H-01 陈旧失败对账）不一致：
+      // generation-status 说 ready，详情却仍按 generationRun failed 弹红色「课程准备失败」。
+      // 这里直接下发与 /generation-status 同源的 lifecycle，前端 normalize 优先采用它。
+      generationLifecycle: buildPathGenerationLifecycleView({
+        status: path.status,
+        aiGenerated: path.aiGenerated,
+        aiPromptTemplate: path.aiPromptTemplate,
+        activeGenerationRunId: path.activeGenerationRunId,
+        totalMilestones: path.totalMilestones,
+        updatedAt: path.updatedAt,
+        activeGenerationRun: activeRun,
+        milestones: path.milestones.map((milestone) => ({
+          stageNumber: milestone.stageNumber,
+          status: milestone.status,
+          subtasks: (milestone.subtasks || []).map((task) => ({ id: task.id, status: task.status })),
+        })),
+      }),
       sceneSummary: getPathSceneSummary(path.aiPromptTemplate, normalized.milestones),
       cognitiveDesign: parsePathCognitiveDesign(path.aiPromptTemplate),
       // 路径拓扑（2026-11-18）：前端展示拓扑徽标；旧路径缺省时不显示。
@@ -307,12 +326,25 @@ export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now 
   // （如 stage N 解锁时 triggerNextStageDesign 入队丢失 / 旧 completed 幂等键挡住）。
   // 此时生命周期不得报 ready，否则前端重试条（仅 phase !== 'ready' 且 failed/stale）被隐藏。
   const progressiveNeedsDesign = progressive && needsProgressiveStageDesign(path.milestones);
+  // H-01：渐进式无待设计缺口时，上一轮 stageDesign 的 failed / 租约过期只是历史失败，
+  // 不应把可学路径长期挂成 failed（红条「课程准备失败」）——按 ready 收口；
+  // 重试入口仍可通过「对账」清掉陈旧失败（见 retryPathEnrichment / getPathGenerationRetry）。
+  const progressiveStageDesignFailureMoot = isMootProgressiveStageDesignFailure({
+    progressive,
+    needsDesign: progressiveNeedsDesign,
+    canStartLearning: accessState.canStartLearning,
+    generationStatus: legacy,
+    activeRun: run,
+    pathUpdatedAt: path.updatedAt,
+    now
+  });
   // 与 getPathGenerationRetry 共用同一渐进式门禁：没有待设计目标时不得对外报可重试
   // （否则 PATCH /retry 先放行、retryPathEnrichment 却 400「已准备完成」）。
   const retry = applyProgressiveStageDesignRetryGate(
     resolveGenerationRetry(path.status, legacy, run, path.updatedAt, now, hasEmptyMilestones || progressiveNeedsDesign),
     progressive,
-    progressiveNeedsDesign
+    progressiveNeedsDesign,
+    progressiveStageDesignFailureMoot
   );
 
   let phase: 'core' | 'stage_design' | 'ready' = 'ready';
@@ -365,6 +397,12 @@ export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now 
   if (progressiveNeedsDesign && phase === 'ready') {
     phase = 'stage_design';
     status = 'stale';
+  }
+
+  // H-01：无待设计缺口 + 已有可学阶段 → 陈旧 stageDesign 失败按 ready 收口（errorMessage 随之为 null）。
+  if (progressiveStageDesignFailureMoot) {
+    phase = 'ready';
+    status = 'ready';
   }
 
   const lifecycle = phase === 'ready'

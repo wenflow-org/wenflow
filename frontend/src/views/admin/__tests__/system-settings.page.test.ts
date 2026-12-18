@@ -8,7 +8,7 @@
  * 2026-12-17：运维工具从侧栏收起，暂放回系统设置最后一个页签（?tab=tools；旧 /admin/ops-tools 改投）。
  * 本文件守住四件容易在后续改动中走形的事：
  *  1) 五个页签都在位，且默认落在「模型与外部接入」；
- *  2) ?tab= 是宿主自己的键：只做成员校验、不认识的回落首页签且不改写地址栏；
+ *  2) ?tab= 是宿主自己的键：合法页签原样保留；addons（已下线）与未知/缺失值收敛为 ?tab=api 并改写地址栏（B-F2）；
  *  3) 「模型与外部接入」面板懒挂载 + v-show 常驻——它在切页签时**不能**被销毁，
  *     否则未保存的接入配置会静默丢掉（它的 onBeforeRouteLeave 拦不住同 route 的 ?tab= 变化）；
  *  4) 页头保持干净——「刷新注册表」已收进那张卡的右上图标钮（2026-11-03 用户
@@ -160,22 +160,38 @@ describe('系统设置宿主：五个页签', () => {
     wrapper.unmount()
   })
 
-  it('插件旧页签键不再作为宿主页签：?tab=addons 静默回落首页签', async () => {
+  it('插件旧页签键 ?tab=addons 收敛为规范 ?tab=api，并改写地址栏（2026-12-18 B-F2）', async () => {
     const { wrapper, router } = await mountHost('/admin/system-settings?tab=addons')
     await flushPromises()
     expect(wrapper.find('#ss-panel-api').exists()).toBe(true)
-    expect(router.currentRoute.value.query.tab).toBe('addons')
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings')
+    expect(router.currentRoute.value.query.tab).toBe('api')
     wrapper.unmount()
   })
 
-  it('不认识的 ?tab= 回落首页签，但不改写地址栏（与运营中心同款：静默回落）', async () => {
+  it('?tab=addons 规范化时保留其它定位参数与 hash', async () => {
+    const { wrapper, router } = await mountHost('/admin/system-settings?tab=addons&focus=web#models')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({ tab: 'api', focus: 'web' })
+    expect(router.currentRoute.value.hash).toBe('#models')
+    wrapper.unmount()
+  })
+
+  it('不认识的 ?tab= 也收敛为 ?tab=api（地址栏不再保留脏参数）', async () => {
     const { wrapper, router } = await mountHost('/admin/system-settings?tab=nonsense')
     await flushPromises()
     const sel = wrapper.findAll('.tab').map((t) => t.attributes('aria-selected'))
     // 第一个页签选中
     expect(sel[0]).toBe('true')
     expect(wrapper.find('#ss-panel-api').exists()).toBe(true)
-    expect(router.currentRoute.value.query.tab).toBe('nonsense')
+    expect(router.currentRoute.value.query.tab).toBe('api')
+    wrapper.unmount()
+  })
+
+  it.each(['api', 'export', 'security', 'access', 'tools'])('合法 ?tab=%s 原样保留，不被规范化改写', async (key) => {
+    const { wrapper, router } = await mountHost(`/admin/system-settings?tab=${key}`)
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe(key)
     wrapper.unmount()
   })
 

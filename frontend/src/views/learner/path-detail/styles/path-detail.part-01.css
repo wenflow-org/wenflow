@@ -165,10 +165,13 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-/* 2026-11-30 走查：待解锁阶段折叠态只留标题 + 待解锁；
-   整行满宽灰字说明收进展开态，折叠卡不再铺半屏小字。 */
+/* 2026-11-30 走查：待解锁阶段折叠态只留标题 + 锁定标记；
+   整行满宽灰字说明收进展开态，折叠卡不再铺半屏小字。
+   2026-12-18 C-04：锁定标记由「待解锁」文字改为锁图标（读屏文字保留 visually-hidden），
+   不再与阶段体提示、逐任务原因三处复读。 */
 .detail .stage--todo:not(.stage--open) .stage__title > small { display: none; }
-.detail .stage__prog { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--muted); }
+.detail .stage__prog { display: inline-flex; align-items: center; gap: 4px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--muted); }
+.detail .stage__prog-lock { display: block; flex: 0 0 auto; opacity: .72; }
 .detail .stage--current .stage__prog { color: var(--blue-deep); }
 .detail .stage__chev { color: var(--faint); font-size: calc(15px * var(--mk-fs-scale)); transition: transform .18s ease; justify-self: end; }
 .detail .stage__chev--open { transform: rotate(180deg); }
@@ -410,8 +413,9 @@
 }
 .detail .stages__toolbar-title small { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 500; color: var(--faint); }
 /* 空课表占位（2026-12-11 走查）：原先一行灰字从卡片左缘 26px 起排，比任务标题还靠左，
-   读起来像掉出内容区。现在给图标槽 + 两级文案，文字起点与任务标题对齐（约 57px），
-   锁 / 准备中的语义也由图标先承接。 */
+   读起来像掉出内容区。现在给图标槽 + 文案，文字起点与任务标题对齐（约 57px），
+   锁 / 准备中的语义也由图标先承接。2026-12-18 C-04：未来阶段只留一行「学完上一阶段后
+   自动生成」，不再叠「课表待解锁」；准备中的阶段保留两行。 */
 .detail .stage__pending {
   display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 11px;
   margin: 6px 2px 2px; padding: 11px 12px;

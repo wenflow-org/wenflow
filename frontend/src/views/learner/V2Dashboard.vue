@@ -308,7 +308,8 @@
                  有学习天数同一行；三项都是同一组节奏指标，不再拆两颗彩色胶囊。 -->
             <div v-if="hasAnyMinutes || streakDays > 0" class="week__stats">
               <template v-if="hasAnyMinutes">
-                <span>{{ RECENT_WINDOW_LABEL }} <b>{{ weekTotalParts.value }}</b> {{ weekTotalParts.unit }}</span>
+                <!-- C-07（2026-12-18 文案去重）：窗口词已在卡题「近 7 天节奏」，读数不再重复前缀。 -->
+                <span><b>{{ weekTotalParts.value }}</b> {{ weekTotalParts.unit }}</span>
                 <span><b>{{ weekActiveDays }}</b> 天有学习</span>
               </template>
               <span v-if="streakDays > 0">连续 <b>{{ streakDays }}</b> 天</span>

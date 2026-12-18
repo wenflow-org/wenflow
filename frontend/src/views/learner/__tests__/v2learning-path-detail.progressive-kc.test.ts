@@ -1,6 +1,7 @@
 /**
  * 路径页三件套（2026-11-18 方向三/五）：
- * ① 渐进式课表：未来阶段只有骨架 → 阶段体显示「课表待解锁」，进度显示「待解锁」；
+ * ① 渐进式课表：未来阶段只有骨架 → 阶段体只留一行「学完上一阶段后自动生成」，
+ *   阶段头以锁图标表达锁定（不再叠「课表待解锁」/进度「待解锁」）；
  * ② KC 胶囊：每节课标题下透出 path-kc-mapping 算出的能力单元；
  * ③ 极速模式 + 终局交付物卡：flexible 课可隐藏，成果锚点常驻。
  *
@@ -13,13 +14,18 @@ import { pathDetailBundle } from '../../../test-utils/pathDetailBundle';
 const { source } = pathDetailBundle;
 
 describe('V2LearningPathDetail 渐进式课表与 KC 胶囊', () => {
-  it('空任务的未来阶段显示「课表待解锁」，不渲染成空壳', () => {
+  it('空任务的未来阶段只留一行解锁条件，不再叠「课表待解锁」与进度「待解锁」', () => {
     expect(source).toContain('v-if="!stageTasks(stage).length"');
-    expect(source).toContain('课表待解锁');
-    expect(source).toContain(": '待解锁'");
+    expect(source).toContain('学完上一阶段后自动生成');
+    // 旧模板字面量已删（注释里仍会提到旧文案，所以锁字符串字面量而不是裸词）
+    expect(source).not.toContain("'课表待解锁'");
+    expect(source).not.toContain(": '待解锁'");
+    // 折叠态仍能看出锁定：阶段头用锁图标 + 读屏文字「待解锁」，不靠可见文字复读
+    expect(source).toContain('class="stage__prog-lock"');
+    expect(source).toContain('<span v-else-if="si > 0" class="visually-hidden">待解锁</span>');
   });
 
-  it('空课表占位用图标槽 + 两级文案，文字起点与任务标题对齐', () => {
+  it('空课表占位用图标槽 + 单行解锁提示，文字起点与任务标题对齐', () => {
     expect(source).toContain('class="stage__pending-icon"');
     expect(source).toContain('class="stage__pending-copy"');
     expect(source).toContain('学完上一阶段后自动生成');

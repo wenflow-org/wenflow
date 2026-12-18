@@ -155,6 +155,7 @@
 | `AI_REQUEST_TIMEOUT_MS` | backend/src/services/agentRequestTimeout.service.ts |
 | `BOARD_DESIGN_DISABLED` | backend/src/services/ai-teaching/teaching-turn-engine.visuals.ts |
 | `BOARD_DESIGNER_MODEL` | backend/src/services/ai-teaching/teaching-board-design.service.ts |
+| `BOARD_VISUAL_CANVAS_TIMEOUT_MS` | backend/src/services/ai-teaching/visual-canvas-timeout.ts |
 | `DASHSCOPE_API_KEY`（仅脚本） | backend/src/scripts/eval-goal-material/answerability.ts<br>backend/src/scripts/eval-goal-material/gate.ts |
 | `LLM_GENERATE_MAX_PER_HOUR` | backend/src/routes/learning.helpers.ts |
 | `LLM_PROVIDERS_CONFIG` | backend/src/config/models.config.ts |

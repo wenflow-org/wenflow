@@ -94,6 +94,8 @@ describe('learning path public route contract', () => {
       activeGenerationRun: { id: 'run-1' },
       activeGenerationRunId: 'run-1',
       generationRun: { id: 'run-0' },
+      // H-01：详情下发与 /generation-status 同源的 lifecycle，路由不得把它当内部字段剥掉。
+      generationLifecycle: { lifecycle: 'ready', phase: 'ready', status: 'ready' },
     });
     const handler = getRouteHandler('/paths/:pathId');
     const res = createResponse();
@@ -126,6 +128,7 @@ describe('learning path public route contract', () => {
           stageDesign: { status: 'completed', count: 3 },
           updatedAt: '2026-07-25T10:00:00.000Z',
         },
+        generationLifecycle: { lifecycle: 'ready', phase: 'ready', status: 'ready' },
       },
     });
     expect(next).not.toHaveBeenCalled();

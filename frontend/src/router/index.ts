@@ -5,7 +5,7 @@ import { adminAuthApi, clearAdminSession, hasAdminSession, markAdminSession } fr
 import { getProjectionToken } from '../utils/projection';
 import { applyDocumentTheme, readTheme } from '../utils/theme';
 import { sessionStorageSafe } from '../utils/storage';
-import { legacyHealthTabRedirect, legacyRedirects } from './legacyRedirects';
+import { legacyHealthTabRedirect, legacySystemSettingsTabRedirect, legacyRedirects } from './legacyRedirects';
 import { adminLegacyDetailRedirect, adminRoutes } from './adminRoutes';
 import { detailPathOf } from '@/views/admin/admin-shell/detailPaths';
 
@@ -251,10 +251,13 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to, from, next) => {
-  // 2026-12-18：健康中心单页化 / 技能核查并入 Skill 目录，旧 ?tab= 链接的改投（含 query 清理）统一走 helper。
-  const healthTabRedirect = legacyHealthTabRedirect(to);
-  if (healthTabRedirect) {
-    next(healthTabRedirect);
+  /* 2026-12-18：健康中心单页化 / 技能核查并入 Skill 目录的旧 ?tab= 改投（含 query 清理）走
+     legacyHealthTabRedirect；系统设置 ?tab= 规范化（B-F2）走 legacySystemSettingsTabRedirect——
+     已下线的 addons、未知/缺失 tab 一律 replace 成 ?tab=api；合法五键原样保留，其它 query/hash 不动；
+     规范化后 raw === canonical 不再改写，无回环。 */
+  const tabRedirect = legacyHealthTabRedirect(to) || legacySystemSettingsTabRedirect(to);
+  if (tabRedirect) {
+    next(tabRedirect);
     return;
   }
   /* 退役 tab 老深链（健康检查/漂移）→ 健康中心独立页。

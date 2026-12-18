@@ -314,12 +314,19 @@ describe('主方向（页面只围绕一个方向组织）', () => {
     w.unmount()
   })
 
-  it('未配主方向：列表上方说明怎么配，列表照常可用', async () => {
+  it('未配主方向：主提示只说状态，部署配置名收进折叠说明，列表照常可用', async () => {
     const w = await mountPage()
     const note = w.find('.mk-alert')
     expect(note.exists()).toBe(true)
-    expect(note.text()).toContain('还没有设置主方向')
-    expect(note.text()).toContain('DEFAULT_TOPIC_PACK_SLUG')
+    // B-F4：运营首屏主提示不再直接暴露环境变量名
+    const lead = note.find('.tp-main-none__lead')
+    expect(lead.text()).toBe('还没有设置主方向：学习者端不启用任何方向。')
+    expect(lead.text()).not.toContain('DEFAULT_TOPIC_PACK_SLUG')
+    const help = note.find('.tp-main-help')
+    expect(help.exists()).toBe(true)
+    expect(help.attributes('open')).toBeUndefined()
+    expect(help.find('summary').text()).toBe('如何设置主方向')
+    expect(help.text()).toContain('DEFAULT_TOPIC_PACK_SLUG')
     expect(w.find('.tp-row').exists()).toBe(true)
     w.unmount()
   })
@@ -769,8 +776,12 @@ describe('新建方向弹层', () => {
     w.unmount()
   })
 
-  it('填齐名称与标识后提交并刷新列表', async () => {
-    mocks.create.mockResolvedValue({ data: { data: { ...PACK, id: 'pack-2', status: 'draft' } } })
+  it('填齐名称与标识后提交：刷新列表并直接进入新方向工作台（B-F4）', async () => {
+    const created = { ...PACK, id: 'pack-2', slug: 'new-topic', title: '新方向', status: 'draft', entryEnabled: false, materialCount: 0 }
+    mocks.create.mockResolvedValue({ data: { data: created } })
+    mocks.detail.mockImplementation(async (id: string) => ({
+      data: { data: { ...(id === 'pack-2' ? created : PACK), scopeInclude: [], scopeExclude: [], hasAccessCode: false } },
+    }))
     const w = await mountPage()
     await w.find('.mk-pagehead .mk-btn--primary').trigger('click')
     await flushPromises()
@@ -799,6 +810,60 @@ describe('新建方向弹层', () => {
     await flushPromises()
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ title: '新方向', slug: 'new-topic' }))
     expect(mocks.list.mock.calls.length).toBeGreaterThan(before)
+    // 创建成功后不用再回列表找新行：直接进入刚建好的方向工作台
+    expect(mocks.detail).toHaveBeenLastCalledWith('pack-2')
+    expect(w.find('.tp-workspace').exists()).toBe(true)
+    expect(w.find('.tp-workspace .mk-hero__title').text()).toBe('新方向')
+    expect(w.find('.tp-row').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('已配主方向时新建其它方向：进入新方向工作台，不被主方向抢走（B-F4）', async () => {
+    const created = { ...PACK, id: 'pack-2', slug: 'new-topic', title: '新方向', status: 'draft', entryEnabled: false, materialCount: 0 }
+    mocks.stats.mockResolvedValue({ data: { data: { total: 2, active: 1, entryOpen: 1, materialTotal: 9, defaultTopicSlug: 'quadratic' } } })
+    mocks.create.mockResolvedValue({ data: { data: created } })
+    mocks.detail.mockImplementation(async (id: string) => ({
+      data: { data: { ...(id === 'pack-2' ? created : PACK), scopeInclude: [], scopeExclude: [], hasAccessCode: false } },
+    }))
+    const w = await mountPage()
+    // 进页面先落在主方向工作台
+    expect(w.find('.tp-workspace .mk-hero__title').text()).toBe('二次函数方向')
+    await w.find('.mk-pagehead .mk-btn--primary').trigger('click')
+    await flushPromises()
+    const panel = document.body.querySelector('.tp-modal') as HTMLElement
+    const fields = Array.from(panel.querySelectorAll('.tp-field')) as HTMLElement[]
+    const input = (label: string) => fields
+      .find((f) => f.querySelector('.tp-field__label')?.textContent?.trim() === label)
+      ?.querySelector('input') as HTMLInputElement
+    const titleInput = input('方向名称')
+    const slugInput = input('入口标识')
+    titleInput.value = '新方向'
+    titleInput.dispatchEvent(new Event('input', { bubbles: true }))
+    slugInput.value = 'new-topic'
+    slugInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    Array.from(panel.querySelectorAll('button'))
+      .find((b) => /保存/.test(b.textContent || ''))!
+      .dispatchEvent(new Event('click', { bubbles: true }))
+    await flushPromises()
+    expect(mocks.detail).toHaveBeenLastCalledWith('pack-2')
+    expect(w.find('.tp-workspace .mk-hero__title').text()).toBe('新方向')
+    expect(w.find('.tp-workspace .mk-hero__pills').text()).not.toContain('主方向')
+    w.unmount()
+  })
+
+  it('范围与排除项的条数/字数上限只提示一次，且不再说「服务端会截断」（B-F5）', async () => {
+    const w = await mountPage()
+    await w.find('.mk-pagehead .mk-btn--primary').trigger('click')
+    await flushPromises()
+    const panel = document.body.querySelector('.tp-modal') as HTMLElement
+    const text = panel.textContent || ''
+    expect((text.match(/最多 20 条/g) || []).length).toBe(1)
+    expect(text).toContain('每条不超过 200 字')
+    expect(text).toContain('超出时保存前会提示修改，不会提交')
+    expect(text).not.toContain('服务端会截断')
+    // 排除项的语义提示保留，只是不再复读条数/字数限制
+    expect(text).toContain('路径生成不得把这里的内容写进任何里程碑或任务')
     w.unmount()
   })
 })

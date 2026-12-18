@@ -72,6 +72,8 @@ async function mountDash(sessions: unknown[]) {
 const weekCells = (w: Awaited<ReturnType<typeof mountDash>>) =>
   w.findAll('.cal__grid .cal__min').map((e) => e.text());
 const statsText = (w: Awaited<ReturnType<typeof mountDash>>) => w.find('.week__stats').text();
+/** C-07：窗口词只在卡题「近 7 天节奏」出现一次，读数里不再重复「近 7 天」。 */
+const weekTitle = (w: Awaited<ReturnType<typeof mountDash>>) => w.find('.card.week .card-head strong').text();
 
 beforeEach(() => {
   setActivePinia(createPinia());
@@ -106,7 +108,8 @@ describe('学习台近 7 天：含今天的滚动窗口', () => {
       session('edge', atDaysAgo(6), 20),
     ]);
     expect(weekCells(w)[0]).toBe('20分');
-    expect(statsText(w)).toContain('近 7 天 20 分钟');
+    expect(statsText(w)).toContain('20 分钟');
+    expect(statsText(w)).not.toContain('近 7 天');
     expect(statsText(w)).not.toContain('60');
   });
 
@@ -126,7 +129,8 @@ describe('学习台近 7 天：含今天的滚动窗口', () => {
     ]);
     expect(weekCells(w)[0]).toBe('30分');
     expect(weekCells(w)[6]).toBe('30分');
-    expect(statsText(w)).toContain('近 7 天 60 分钟');
+    expect(statsText(w)).toContain('60 分钟');
+    expect(statsText(w)).not.toContain('近 7 天');
   });
 
   it('同一天内多次会话：格子累加分钟、次数按会话数', async () => {
@@ -140,7 +144,7 @@ describe('学习台近 7 天：含今天的滚动窗口', () => {
     expect(today.find('.cal__min').text()).toBe('45分');
     expect(today.attributes('aria-label')).toContain('45 分钟');
     expect(today.attributes('aria-label')).toContain('3 次');
-    expect(statsText(w)).toContain('近 7 天 45 分钟');
+    expect(statsText(w)).toContain('45 分钟');
   });
 
   it('今天没学、昨天学了：连续天数仍显示（当天宽限），不显示 0', async () => {
@@ -160,7 +164,17 @@ describe('学习台近 7 天：含今天的滚动窗口', () => {
       params: { limit: 500, fields: 'calendar' },
     });
     // 横条只画 7 天，但连续天数仍按完整会话记录推算
-    expect(statsText(w)).toContain('近 7 天 70 分钟');
+    expect(statsText(w)).toContain('70 分钟');
     expect(statsText(w)).toContain('连续 120 天');
+  });
+
+  it('C-07：窗口词只在卡题出现一次，读数不重复「近 7 天」', async () => {
+    freezeAt(2026, 10, 7, 12);
+    const w = await mountDash([session('a', atDaysAgo(0, 9), 20)]);
+    expect(weekTitle(w)).toBe('近 7 天节奏');
+    expect(statsText(w)).toContain('20 分钟');
+    expect(statsText(w)).not.toContain('近 7 天');
+    // 整张节奏卡里窗口词只出现一次（卡题）：标题 + 读数 = 1 次，不再 2 次
+    expect((w.find('.card.week').text().match(/近 7 天/g) || []).length).toBe(1);
   });
 });

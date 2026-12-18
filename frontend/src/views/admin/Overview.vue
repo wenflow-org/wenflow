@@ -1104,9 +1104,13 @@ const wrapupIssue = computed(() => {
   if (w.summaryFallback > 0) parts.push(`${w.summaryFallback} 次总结为备用生成`);
   if (w.evaluationFailed > 0) parts.push(`${w.evaluationFailed} 次评估未生成`);
   if (!parts.length) return null;
+  /* 2026-12-18 B-01：窗口名与「课后总结」口径已在闭环阶段 4「课后评估」卡出现，
+     待处理事项行不再复读「最近 N 次课后总结：」；窗口保留在 title 里供悬停/读屏取用。 */
+  const detailText = parts.join(' · ');
   return {
     tone: w.evaluationFailed > 0 ? 'bad' : 'warn',
-    text: `最近 ${w.sampleSize} 次课后总结：${parts.join(' · ')}`,
+    text: detailText,
+    title: `最近 ${w.sampleSize} 次课后总结：${detailText}`,
   };
 });
 
@@ -1455,6 +1459,7 @@ const todoItems = computed<TodoItem[]>(() => {
       key: 'wrapup',
       text: w.text,
       main: w.text,
+      title: w.title,
       tone: w.tone as Tone,
       actLabel: '教学会话',
       action: () => openSceneWith('teaching-sessions', {

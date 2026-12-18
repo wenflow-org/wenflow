@@ -44,7 +44,17 @@
             <strong><span class="stage__title-prefix">阶段 {{ stageNo(stage, si) }} · </span>{{ stage.title }}</strong>
             <small>{{ stageSubtitle(stage) }}</small>
           </span>
-          <span class="stage__prog">{{ stageTasks(stage).length ? `${stageDoneCount(stage)} / ${stageTasks(stage).length}` : '待解锁' }}</span>
+          <!-- C-04（2026-12-18 文案去重）：进度只在有课表时给数字；锁定阶段用锁图标表达，
+               「待解锁」只留给读屏器，不再和阶段体提示、任务行逐条重复。 -->
+          <span class="stage__prog">
+            <svg
+              v-if="stageStatus(stage, si) === 'todo' || stageLocked(stage)"
+              class="stage__prog-lock"
+              viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"
+            ><path fill="currentColor" d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-6h-1V9a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zM9 9a3 3 0 0 1 6 0v2H9V9z"/></svg>
+            <template v-if="stageTasks(stage).length">{{ stageDoneCount(stage) }} / {{ stageTasks(stage).length }}</template>
+            <span v-else-if="si > 0" class="visually-hidden">待解锁</span>
+          </span>
           <span class="stage__chev" :class="{ 'stage__chev--open': openStages.includes(si) }" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"></path></svg>
           </span>
@@ -59,16 +69,29 @@
                  它与每个任务自己的引用签是同一批（实测阶段 1 的 2 个任务都挂同一个「公文种类」），
                  同屏读作上下复读机；引用已经挂在任务行上，阶段头再报一遍没有新增信息。 -->
             <!-- 渐进式课表（2026-11-18 方向三）：未来阶段只出骨架，课表等上一阶段学完再生成。
-                 第 1 阶段没有「上一阶段」（单阶段路径更是如此，2026-12-05 起合法）：空课表只说正在准备。 -->
+                 第 1 阶段没有「上一阶段」（单阶段路径更是如此，2026-12-05 起合法）：空课表只说正在准备。
+                 2026-12-18 C-04：未来阶段只留一行解锁条件（锁图标承接状态），不再叠「课表待解锁」
+                 与进度「待解锁」；准备中的阶段仍保留两行说明。 -->
             <div v-if="!stageTasks(stage).length" class="stage__pending" :class="{ 'stage__pending--preparing': si === 0 }">
               <span class="stage__pending-icon" aria-hidden="true">
                 <svg v-if="si === 0" viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.6V6h-2v7.4l5.2 3.1 1-1.7-4.2-2.2z"/></svg>
                 <svg v-else viewBox="0 0 24 24" width="12" height="12"><path fill="currentColor" d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-6h-1V9a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zM9 9a3 3 0 0 1 6 0v2H9V9z"/></svg>
               </span>
               <span class="stage__pending-copy">
-                <strong>{{ si === 0 ? '课表正在准备' : '课表待解锁' }}</strong>
-                <small>{{ si === 0 ? '稍后回来即可开始' : '学完上一阶段后自动生成' }}</small>
+                <template v-if="si === 0">
+                  <strong>课表正在准备</strong>
+                  <small>稍后回来即可开始</small>
+                </template>
+                <strong v-else>学完上一阶段后自动生成</strong>
               </span>
+            </div>
+            <!-- 已有课表但整阶段锁定（C-04）：解锁条件只在阶段级说一次；下面锁定任务行
+                 只留锁图标，原因仍以 visually-hidden 的 .task__lock-label 留给读屏器。 -->
+            <div v-else-if="stageLocked(stage)" class="stage__lock-hint">
+              <span class="stage__lock-hint-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="12" height="12"><path fill="currentColor" d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-6h-1V9a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zM9 9a3 3 0 0 1 6 0v2H9V9z"/></svg>
+              </span>
+              <span>完成上一阶段后开放</span>
             </div>
             <template v-for="task in stageTasks(stage)" :key="task.id">
             <div
@@ -139,13 +162,15 @@
                 </template>
               </span>
               <div class="task__ops">
-            <!-- 逐条微调中不给「开始学习 / 继续学习」（2026-12-05 走查）：
+              <!-- 逐条微调中不给「开始学习 / 继续学习」（2026-12-05 走查）：
                  编辑态的主操作是「排课」，此时留一颗进入课堂的按钮，点一下就会带着
                  未保存的编辑意图跳出本页。改用一条静态说明，退出编辑后按钮自动回来。
                  2026-12-05 视觉复核：这条说明此前无条件顶掉课次自身状态，右侧四条
                  课次一律写「微调中」——其中三条是锁定课次，实际一个微调入口都没有，
                  学生反而看不到「完成当前课次后开放」这条唯一可用的进度线索。
-                 现在只在「常规态本来会给进入课堂按钮」的行上替换，锁定/已完成照旧。 -->
+                  现在只在「常规态本来会给进入课堂按钮」的行上替换，锁定/已完成照旧。
+                  2026-12-18 C-04：锁定行不再渲染可见的逐任务原因（阶段级已说一次），只保留
+                  锁图标与读屏可读的 .task__lock-label（visually-hidden）。 -->
             <span
               v-if="structuralEditMode && canLearn && task.status !== 'completed' && taskCls(task) !== 'locked'"
               class="task__edit-lock"
@@ -154,7 +179,7 @@
               {{ task.status === 'in_progress' || hasProgress ? '继续学习' : '开始学习' }}
             </button>
             <button type="button" v-else-if="task.status === 'completed'" class="task__done-label" @click="emit('view-feedback', task)">查看反馈</button>
-            <span v-else-if="taskCls(task) === 'locked'" class="task__lock-label">{{ taskLockReason(task) }}</span>
+            <span v-else-if="taskCls(task) === 'locked'" class="task__lock-label visually-hidden">{{ taskLockReason(task) }}</span>
             <!-- 未锁且未完成的课次都得有入口（2026-11-03 真人走查根因修复）：
                  此前只给「当前任务」一颗 CTA，其余未完成课次落到不可点的「未开始」文案上——
                  一门已解锁、未开始的课在路径页没有任何进入方式。
@@ -271,6 +296,7 @@ import {
   hasTaskGoalDetail,
   objectivesOf,
   stageDoneCount,
+  stageLockedOfStage,
   stageNo,
   stageSubtitle,
   stageTasks,
@@ -322,6 +348,10 @@ const emit = defineEmits<{
 
 function stageStatus(stage: PathStageRow, si: number) {
   return stageStatusOf(props.stages, stage, si);
+}
+
+function stageLocked(stage: PathStageRow): boolean {
+  return stageLockedOfStage(stage);
 }
 
 const allTasks = computed(() => props.stages.flatMap((stage) => stageTasks(stage)));

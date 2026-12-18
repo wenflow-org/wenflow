@@ -11,6 +11,7 @@ import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorre
 import { applyBoardOp } from './board-controller';
 import { BOARD_DESIGN_BASE_INSTRUCTION, decideBoardAttachment, isDegenerateFirstBoard, openBoard, type BoardState } from './board-state';
 import { designBoard, designVisualCanvasBoard, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
+import { awaitVisualCanvasDesign, resolveVisualCanvasTimeoutMs } from './visual-canvas-timeout';
 import { applyBoardPresenceGate, resolveTeachingPrecheckMode, type TeachingPrecheck } from './teaching-precheck.service';
 import { resolveEndIntent, resolveSkipExplanationRequest } from './student-intent';
 import {
@@ -531,7 +532,10 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
   // 2026-12-14 耗时审计优化：此前每轮无条件同步重绘整块 HTML 白板，实测在正文输出完后额外阻塞
   // 10s～47s（「本回合仍在生成…」卡死输入框），且重绘内容常与老师正文指代错位。
   // 改为：① 遵循「一块板管一节课」——已有白板时默认不每轮同步重绘（仅非 dialogue 模式且模型显式
-  // visualIntent.need=true 时才增量更新）；② 首次生成/显式更新加 15s 超时保护（fail-open），绝不卡死回合。
+  // visualIntent.need=true 时才增量更新）；② 首次生成/显式更新加超时保护（fail-open），绝不卡死回合。
+  // 2026-12-18 LLM-F1：上限从写死的 15s 抬到默认 45s（BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调）——
+  // 15s 切在正常设计耗时中间，超时后回合结束、响应关闭又会 abort 请求级信号，把在途设计直接
+  // 掐成 CALLER_ABORTED（6/7 次、2/3 会话整节无板）。根因与取值见 visual-canvas-timeout.ts。
   const isDialogueProfile = phaseView?.state.profile === 'dialogue';
   const prevSpec = board?.figure?.kind === 'visual-canvas'
     ? (board.figure.maskedSpec as Record<string, unknown>)
@@ -543,7 +547,9 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
     && (!prevSpec || (!isDialogueProfile && teacherExplicitVisual));
 
   if (shouldRunVisualCanvas) {
-    const VISUAL_CANVAS_TIMEOUT_MS = 15_000;
+    // 2026-12-18 LLM-F1：默认上限 45s（旧 15s 的 3 倍），BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调；超时仍 fail-open。
+    const visualCanvasTimeoutMs = resolveVisualCanvasTimeoutMs();
+    const designStartedAt = Date.now();
     const designPromise = designVisualCanvasBoard({
       task: {
         title: context.taskTitle,
@@ -576,15 +582,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
       turnIndex: Math.max(1, session.messages.filter((m: TeachingSessionMessage) => m.role === 'assistant').length + 1),
     }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
 
-    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-    const designed = await Promise.race([
-      designPromise,
-      new Promise<{ outcome: 'skip'; reason: string }>((resolve) => {
-        timeoutHandle = setTimeout(() => resolve({ outcome: 'skip', reason: 'visual-canvas-timeout-15s' }), VISUAL_CANVAS_TIMEOUT_MS);
-      }),
-    ]).finally(() => {
-      if (timeoutHandle) clearTimeout(timeoutHandle);
-    });
+    const designed = await awaitVisualCanvasDesign(designPromise, visualCanvasTimeoutMs);
 
     if (designed.outcome === 'figure') {
       board = board
@@ -596,18 +594,22 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
         action: designed.action,
         revision: board.revision,
         interactive: Boolean((designed.figure.spec as Record<string, unknown> | undefined)?.interactive),
+        elapsedMs: Date.now() - designStartedAt,
       });
     } else if (designed.outcome === 'keep') {
       logger.info('[AITeaching] 生成式白板本轮保持不变', {
         sessionId,
         taskId: session.taskId,
         reason: designed.reason,
+        elapsedMs: Date.now() - designStartedAt,
       });
     } else {
       logger.warn('[AITeaching] 生成式白板未产出（fail-open，保持原状）', {
         sessionId,
         taskId: session.taskId,
         reason: designed.reason,
+        timeoutMs: visualCanvasTimeoutMs,
+        elapsedMs: Date.now() - designStartedAt,
       });
     }
   }

@@ -17,6 +17,7 @@ import {
   PATH_GENERATION_LEASE_OWNER,
   assertGenerationRunFence,
   createAndClaimPathGenerationRun,
+  isGenerationRunStale,
   type PathGenerationRollbackSnapshotV1,
   type PathGenerationPhase,
   type PathGenerationRetryType,
@@ -372,6 +373,69 @@ export async function resetGenerationRunFenceForRetry(
     });
     return false;
   }
+}
+
+/**
+ * H-01：渐进式「无待设计缺口」的陈旧 stageDesign 失败对账（只在用户重试时触发）。
+ *
+ * 语义：当前阶段已有任务、未来阶段留空是渐进式正常态；上一轮 stageDesign run 的失败
+ * 没有任何真实缺口可补，不能为它设计未来阶段。这里只把模板状态对账为 succeeded、
+ * 清掉 lastError，并释放指向 failed / cancelled / 过期 run 的 active 指针（run 行保留作审计）。
+ *
+ * CAS 守卫（事务内）：
+ *  - 路径 activeGenerationRunId 仍等于调用方读到的 expectedActiveRunId；
+ *  - 指针非空时，该 run 仍属于本路径、phase=stageDesign，且确实是 failed/cancelled/stale；
+ *  - 写路径行时带 where activeGenerationRunId：被新 run 接管则 count=0 → false。
+ * 返回 false 表示状态已被并发改变（调用方不得宣称 accepted）。
+ */
+export async function reconcileMootProgressiveStageDesignFailure(
+  pathId: string,
+  expectedActiveRunId: string | null
+): Promise<boolean> {
+  const now = new Date();
+  return withTransaction(async (tx) => {
+    const path = await tx.learning_paths.findUnique({
+      where: { id: pathId },
+      select: { id: true, activeGenerationRunId: true, aiPromptTemplate: true }
+    });
+    if (!path || path.activeGenerationRunId !== expectedActiveRunId) return false;
+
+    if (expectedActiveRunId) {
+      const run = await tx.path_generation_runs.findFirst({
+        where: { id: expectedActiveRunId, learningPathId: pathId },
+        select: { phase: true, status: true, leaseExpiresAt: true }
+      });
+      if (!run || run.phase !== 'stageDesign') return false;
+      const releasable = run.status === 'failed'
+        || run.status === 'cancelled'
+        || isGenerationRunStale(run, now.getTime());
+      if (!releasable) return false;
+    }
+
+    const template = parsePathPromptTemplate(path.aiPromptTemplate);
+    const currentGeneration = template._generation && typeof template._generation === 'object'
+      ? template._generation as Record<string, unknown>
+      : {};
+    if (!expectedActiveRunId && currentGeneration.stageDesign === 'succeeded') return false;
+
+    const updated = await tx.learning_paths.updateMany({
+      where: { id: pathId, activeGenerationRunId: expectedActiveRunId },
+      data: {
+        activeGenerationRunId: null,
+        aiPromptTemplate: JSON.stringify({
+          ...template,
+          _generation: {
+            ...currentGeneration,
+            stageDesign: 'succeeded',
+            lastError: null,
+            updatedAt: now.toISOString()
+          }
+        }),
+        updatedAt: now
+      }
+    });
+    return updated.count === 1;
+  }, { label: 'learning.reconcileMootProgressiveStageDesign' });
 }
 
 export async function updatePathGenerationStatus(

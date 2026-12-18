@@ -1,5 +1,10 @@
 import type { RouteRecordRaw } from 'vue-router';
 import { detailPathOf } from '@/views/admin/admin-shell/detailPaths';
+import {
+  SYSTEM_SETTINGS_PATH,
+  canonicalSystemSettingsTab,
+  isSystemSettingsPath,
+} from '@/views/admin/systemSettingsTabs';
 
 /** 去掉指定 query 键；保留 refresh / focus 等无关定位参数 */
 function withoutLegacyKeys(query: Record<string, unknown>, keys: string[]): Record<string, string | string[]> {
@@ -33,6 +38,43 @@ export function legacyHealthTabRedirect(to: {
     return { path: '/admin/skills', query: withoutLegacyKeys(to.query, reconKeys), replace: true };
   }
   return { path: '/admin/health-center', query: withoutLegacyKeys(to.query, ['tab']), replace: true };
+}
+
+/**
+ * 系统设置 ?tab= 规范化（2026-12-18 B-F2；配合 B-END-BROWSER §3.2 / B-END-FRICTION F2）：
+ * - 已下线的插件页签 ?tab=addons 与任何未知/缺失的 ?tab= → 规范首页签 ?tab=api；
+ * - 合法页签 api | export | security | access | tools 原样保留；
+ * - 其它 query（focus / user / sessionId 等）与 hash 原样带走，路径归一为无尾斜杠；
+ * - 只在「当前值不是规范值」时返回 replace 目标：规范后 raw === canonical 直接放行，
+ *   重入本函数不会再次改写（无重定向回环）。
+ * 与 SystemSettings.vue 的页内 watcher 共用 canonicalSystemSettingsTab 这一份判定。
+ */
+export function legacySystemSettingsTabRedirect(to: {
+  path: string
+  query: Record<string, unknown>
+  hash?: string
+}): { path: string; query: Record<string, string | string[]>; hash?: string; replace: true } | null {
+  if (!isSystemSettingsPath(to.path)) return null
+  const raw = to.query.tab
+  const canonical = canonicalSystemSettingsTab(raw)
+  if (raw === canonical && to.path === SYSTEM_SETTINGS_PATH) return null
+  // 原地替换 tab（保持其它 query 的先后顺序）；缺失 tab 时补在末尾。
+  const query: Record<string, string | string[]> = {}
+  for (const [key, value] of Object.entries(to.query)) {
+    if (value == null) continue
+    if (key === 'tab') {
+      query.tab = canonical
+      continue
+    }
+    query[key] = Array.isArray(value) ? value.map(String) : String(value)
+  }
+  if (!('tab' in query)) query.tab = canonical
+  return {
+    path: SYSTEM_SETTINGS_PATH,
+    query,
+    ...(to.hash ? { hash: to.hash } : {}),
+    replace: true,
+  }
 }
 
 /** 拆页重定向用：去掉 query 里的 tab 键（tab 已映射为目标页面路径） */

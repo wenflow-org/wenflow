@@ -126,6 +126,33 @@ describe('normalizeGenerationLifecycle · 设计进度', () => {
   });
 });
 
+describe('normalizeGenerationLifecycle · 详情同时带权威 lifecycle 与历史 generationRun（H-01）', () => {
+  it('嵌套 generationLifecycle=ready 优先于 generationRun=failed，不再把历史 stageDesign 失败当红条', () => {
+    const lc = normalizeGenerationLifecycle({
+      status: 'active',
+      canStartLearning: true,
+      generationStatus: { core: 'succeeded', stageDesign: 'failed', updatedAt: '2026-12-18T05:05:01.789Z' },
+      generationRun: {
+        runId: 'run-h01', phase: 'stageDesign', status: 'failed', retryAllowed: true,
+        retryType: 'stageDesign', error: 'GENERATION_LEASE_EXPIRED', progress: 50,
+      },
+      generationLifecycle: {
+        lifecycle: 'ready', phase: 'ready', status: 'ready', retryAllowed: true,
+        retryType: 'stage_design', canStartLearning: true, errorMessage: null,
+        completedStages: 2, totalStages: 4,
+      },
+      milestones: stages,
+    });
+
+    expect(lc.lifecycle).toBe('ready');
+    expect(lc.phase).toBe('ready');
+    expect(lc.status).toBe('ready');
+    expect(lc.errorMessage).toBeNull();
+    expect(lc.canStartLearning).toBe(true);
+    expect(lc.design.active).toBe(false);
+  });
+});
+
 describe('mergeGenerationLifecycle · 渐进式失败不吞学习进度', () => {
   it('可学路径后续设计失败：路径仍 active，清掉 learningBlockedReason', () => {
     const merged = mergeGenerationLifecycle(

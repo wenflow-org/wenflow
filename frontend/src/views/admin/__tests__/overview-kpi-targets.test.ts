@@ -277,4 +277,28 @@ describe('总览：待办与闭环失败带目标页预筛（2026-10-26）', () 
     // 不能再出现「N 次降级总结」这种把维度说成总结的写法
     expect(txt).not.toContain('次降级总结');
   });
+
+  /* 2026-12-18 B-01：同一统计窗口名「最近 N 次课后总结」原先在闭环阶段 4 与待办行
+     各写一遍。待办行只留问题读数，窗口与口径放回悬停 title；阶段 4 卡面保留完整口径。 */
+  it('B-01：待办行不再复读「最近 N 次课后总结」，同一窗口名在正文只出现一次', async () => {
+    const { w } = await mountWithRouter();
+    const base = liveOverviewFull.value!;
+    liveOverviewFull.value = {
+      ...base,
+      wrapup: { ...base.wrapup, sampleSize: 50, summaryFallback: 31, evaluationFailed: 31 },
+    };
+    await nextTick();
+
+    const row = w.findAll('.rankrow--todo').find((t) => t.text().includes('总结为备用生成'))!;
+    expect(row, '课后总结质量待办行存在').toBeTruthy();
+    const textEl = row.find('.todo-text');
+    expect(textEl.text()).toBe('31 次总结为备用生成 · 31 次评估未生成');
+    expect(textEl.text()).not.toContain('最近 50 次课后总结');
+    // 窗口与口径仍可悬停/读屏取到，不是把信息删掉
+    expect(textEl.attributes('title')).toContain('最近 50 次课后总结');
+    // 全页可见正文里窗口名只剩闭环阶段 4「课后评估」卡这一处
+    const evalStage = w.findAll('.loop__step').find((s) => s.text().includes('课后评估'))!;
+    expect(evalStage.text()).toContain('最近 50 次课后总结');
+    expect((w.text().match(/最近 50 次课后总结/g) || []).length).toBe(1);
+  });
 });

@@ -9,6 +9,7 @@ import {
   claimExpiredGenerationRun,
   findProgressiveDesignTarget,
   isGenerationRunStale,
+  isMootProgressiveStageDesignFailure,
   isProgressivePathTemplate,
   isStageDesignStale,
   resolveGenerationRetry,
@@ -38,6 +39,7 @@ import {
 } from './learning.helpers';
 import {
   createAndClaimGenerationRun as createAndClaimGenerationRunImpl,
+  reconcileMootProgressiveStageDesignFailure,
   restorePathAfterMutationConflict as restorePathAfterMutationConflictImpl,
   getActiveGenerationRun,
   updatePathGenerationStatus as updatePathGenerationStatusImpl,
@@ -857,6 +859,35 @@ class LearningService {
     if (progressive) {
       const target = await this.progressiveDesignTarget(path.id);
       if (!target || !target.needsDesign) {
+        // H-01：当前阶段已有任务（无待设计缺口）时，上一轮 stageDesign 的 failed / 租约过期
+        // 只是针对未来阶段的历史失败。不能为它设计未来阶段（违反渐进语义），也不能永远 400：
+        // 对账为 succeeded / 清 lastError / 释放失败 run 指针后返回 accepted，随后轮询即 ready。
+        const progressiveFailureMoot = isMootProgressiveStageDesignFailure({
+          progressive,
+          needsDesign: target?.needsDesign === true,
+          canStartLearning: path.status === 'active' && generationStatus?.core !== 'failed',
+          generationStatus,
+          activeRun,
+          pathUpdatedAt: path.updatedAt,
+        });
+        if (progressiveFailureMoot) {
+          const reconciled = await reconcileMootProgressiveStageDesignFailure(path.id, path.activeGenerationRunId ?? null);
+          if (reconciled) {
+            logger.info('渐进式路径无待设计缺口：已对账陈旧阶段设计失败', {
+              pathId: path.id,
+              runId: activeRun?.id ?? null,
+            });
+            return {
+              accepted: true,
+              retryType: 'stageDesign' as const,
+              mode: 'reconciled' as const,
+              retryCount: generationStatus?.stageDesignRetryCount || 0,
+              runId: activeRun?.id ?? null,
+            };
+          }
+          // 并发改变（例如新 run 已接管 / 另一请求刚完成对账）：不宣称 accepted。
+          throw new Error('阶段任务仍在生成中，请稍后查看');
+        }
         throw new Error('阶段任务已经准备完成，无需重试');
       }
       progressiveTargetId = target.id;
@@ -935,7 +966,22 @@ class LearningService {
     );
     // 渐进式没有待设计目标时（当前阶段已有任务/全部完成），不对外报 stageDesign 可重试；
     // 否则 PATCH /retry 会先放行再被 retryPathEnrichment 抛「阶段任务已经准备完成」→ 400。
-    const effectiveDecision = applyProgressiveStageDesignRetryGate(decision, progressive, progressiveNeedsDesign);
+    // H-01 例外：确有 failed/stale 的阶段设计失败且无在途设计 → 允许重试去「对账」，
+    // 否则红色失败态与两个重试入口会不一致（POST 对账 200、PATCH 却 400）。
+    const progressiveFailureMoot = isMootProgressiveStageDesignFailure({
+      progressive,
+      needsDesign: progressiveNeedsDesign,
+      canStartLearning: path.status === 'active' && generationStatus?.core !== 'failed',
+      generationStatus,
+      activeRun,
+      pathUpdatedAt: path.updatedAt,
+    });
+    const effectiveDecision = applyProgressiveStageDesignRetryGate(
+      decision,
+      progressive,
+      progressiveNeedsDesign,
+      progressiveFailureMoot
+    );
     return {
       ...effectiveDecision,
       expectedActiveGenerationRunId: path.activeGenerationRunId

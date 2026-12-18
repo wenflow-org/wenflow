@@ -12,6 +12,15 @@
 .detail .stage__pending--preparing .stage__pending-icon {
   background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep);
 }
+/* 阶段已锁定但已有课表（2026-12-18 C-04）：解锁条件只在阶段级说一次；
+   下方锁定任务行只留锁图标，原因文字以 visually-hidden 留给读屏器。 */
+.detail .stage__lock-hint {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 11px;
+  margin: 2px 2px 4px; padding: 4px 12px;
+  font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint);
+}
+.detail .stage__lock-hint-icon { display: grid; place-items: center; width: 24px; height: 24px; color: var(--faint); }
+.detail .stage__lock-hint-icon svg { display: block; }
 .detail .task__body strong { display: block; font-size: calc(13.5px * var(--mk-fs-scale)); }
 .detail .task__body small { display: block; margin-top: 2px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .detail .task__cta {

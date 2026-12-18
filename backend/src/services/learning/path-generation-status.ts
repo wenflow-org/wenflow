@@ -132,12 +132,61 @@ export function needsProgressiveStageDesign(
 export function applyProgressiveStageDesignRetryGate(
   decision: RetryDecision,
   progressive: boolean,
-  progressiveNeedsDesign: boolean
+  progressiveNeedsDesign: boolean,
+  // H-01：无待设计缺口、但确有陈旧 stageDesign 失败 → 放行到「对账」而非 400。
+  progressiveFailureMoot = false
 ): RetryDecision {
-  if (progressive && decision.allowed && decision.retryType === 'stageDesign' && !progressiveNeedsDesign) {
+  if (!progressive) return decision;
+  // 无待设计缺口的陈旧失败：无论 run 的 retryAllowed 是什么，都允许「对账」收敛（不设计未来阶段）。
+  if (progressiveFailureMoot) {
+    return { allowed: true, retryType: 'stageDesign', reason: 'stale' };
+  }
+  if (!decision.allowed || decision.retryType !== 'stageDesign') return decision;
+  if (!progressiveNeedsDesign) {
     return { allowed: false, retryType: null, reason: 'completed' };
   }
   return decision;
+}
+
+/**
+ * H-01：渐进式「无待设计缺口时的陈旧 stageDesign 失败」判定。
+ *
+ * 渐进语义是「到哪设计哪」：只要最早未完成阶段已有任务（needsDesign=false），
+ * 后续阶段留空就是正常状态，不存在任何待设计缺口。此时上一轮 stageDesign run 的
+ * failed / 租约过期（或遗留的 legacy stageDesign=failed）只是一次针对未来阶段的历史失败，
+ * 不代表当前学习受阻：
+ *  - 不得长期挂红色「课程准备失败」横幅（lifecycle 应按 ready 收口）；
+ *  - 重试入口不得永久 400：只做对账（stageDesign→succeeded / 清 lastError / 释放失败 run
+ *    指针），不设计任何未来阶段；
+ *  - 真出现缺口（needsDesign=true）或设计在途时绝不走此分支。
+ */
+export function isMootProgressiveStageDesignFailure(input: {
+  progressive: boolean;
+  needsDesign: boolean;
+  canStartLearning: boolean;
+  generationStatus: StageDesignGenerationStatus | null | undefined;
+  activeRun: PersistedPathGenerationRun | null | undefined;
+  pathUpdatedAt: Date;
+  now?: number;
+}): boolean {
+  if (!input.progressive || input.needsDesign || !input.canStartLearning) return false;
+  const now = input.now ?? Date.now();
+  const run = input.activeRun;
+  const runInFlight = !!run
+    && (run.status === 'queued' || run.status === 'processing')
+    && !isGenerationRunStale(run, now);
+  const legacyStatus = input.generationStatus ?? null;
+  const legacyInFlight = (legacyStatus?.stageDesign === 'processing' || legacyStatus?.stageDesign === 'pending')
+    && !isStageDesignStale(legacyStatus, input.pathUpdatedAt, now);
+  if (runInFlight || legacyInFlight) return false;
+
+  // 只有确实存在 failed/stale 的阶段设计信号才需要「对账」；健康路径（succeeded）仍由原门禁拒绝。
+  const runFailedOrStale = !!run
+    && run.phase === 'stageDesign'
+    && (run.status === 'failed' || isGenerationRunStale(run, now));
+  const legacyFailedOrStale = legacyStatus?.stageDesign === 'failed'
+    || isStageDesignStale(legacyStatus, input.pathUpdatedAt, now);
+  return runFailedOrStale || legacyFailedOrStale;
 }
 
 export interface PathGenerationRollbackSnapshotV1 {

@@ -172,9 +172,13 @@ describe('总览 · 决策信息设计（2026-12-02）', () => {
     expect(todos[0].text()).toContain('近 7 天 8 次');
     expect(todos[0].classes().some((c) => c === 'rankrow--todo--bad' || c === 'rankrow--todo--warn')).toBe(true);
     // 总结质量仍是独立一条，动作落到教学会话
-    const wrap = todos.find((t) => t.text().includes('课后总结'));
+    // B-01：待办行不再复读「最近 N 次课后总结」，按内容里的维度词定位（不再是窗口名）
+    const wrap = todos.find((t) => t.text().includes('总结为备用生成'));
     expect(wrap).toBeTruthy();
     expect(wrap!.text()).toContain('教学会话');
+    expect(wrap!.text()).toContain('2 次总结为备用生成');
+    expect(wrap!.text()).not.toContain('最近 5 次课后总结');
+    expect(wrap!.find('.todo-text').attributes('title')).toContain('最近 5 次课后总结');
     w.unmount();
   });
 

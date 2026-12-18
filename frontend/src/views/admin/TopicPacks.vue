@@ -21,7 +21,10 @@
       <span class="mk-alert__act"><button type="button" class="mk-alert__btn" @click="backToMain">打开主方向</button></span>
     </div>
     <div v-else-if="!inWorkspace && mainState === 'none'" class="mk-alert mk-alert--info mk-alert--row" role="status">
-      <span class="mk-alert__msg">还没有设置主方向：学习者端不启用任何方向。新建一个方向后，在部署配置 <code>DEFAULT_TOPIC_PACK_SLUG</code> 里填它的标识，它就成为全平台的主方向。</span>
+      <div class="mk-alert__msg tp-main-none">
+        <span class="tp-main-none__lead">还没有设置主方向：学习者端不启用任何方向。</span>
+        <details class="tp-main-help"><summary>如何设置主方向</summary><p>新建一个方向后，在部署配置 <code>DEFAULT_TOPIC_PACK_SLUG</code> 里填它的标识，它就成为全平台的主方向。</p></details>
+      </div>
     </div>
     <div v-else-if="!inWorkspace && mainState === 'missing'" class="mk-alert mk-alert--row" role="alert">
       <span class="mk-alert__msg">主方向配置指向 <code>{{ stats.defaultTopicSlug }}</code>，但没有找到这个方向（可能已被删除或改名）。请检查部署配置 <code>DEFAULT_TOPIC_PACK_SLUG</code>。</span>
@@ -171,7 +174,6 @@
                 rows="3"
                 placeholder="每行一条，如：二次函数图像与性质"
               />
-              <span class="tp-field__hint">最多 20 条，每条不超过 200 字（超出部分服务端会截断）。</span>
             </label>
             <label class="tp-field">
               <span class="tp-field__label">明确排除项（硬边界）</span>
@@ -181,8 +183,9 @@
                 rows="3"
                 placeholder="每行一条，如：竞赛题、三角函数"
               />
-              <span class="tp-field__hint">路径生成不得把这里的内容写进任何里程碑或任务。最多 20 条，每条不超过 200 字。</span>
+              <span class="tp-field__hint">路径生成不得把这里的内容写进任何里程碑或任务。</span>
             </label>
+            <p class="tp-form__hint tp-scope-limit">两项均为最多 20 条、每条不超过 200 字；超出时保存前会提示修改，不会提交。</p>
             <p v-if="formError" class="tp-form__error">{{ formError }}</p>
           </div>
           <footer class="mk-modal__foot">
@@ -1478,19 +1481,24 @@ async function saveForm() {
     scopeInclude,
     scopeExclude,
   }
+  let createdId = ''
   try {
     if (editingId.value) {
       await adminTopicPacksApi.update(editingId.value, payload)
       toast.success('方向已更新')
     } else {
-      await adminTopicPacksApi.create({ ...payload, slug: form.slug.trim().toLowerCase() })
+      const res = await adminTopicPacksApi.create({ ...payload, slug: form.slug.trim().toLowerCase() })
+      const created = res?.data?.data || res?.data || null
+      createdId = typeof created?.id === 'string' ? created.id : ''
       toast.success('方向已创建')
     }
     formOpen.value = false
+    // B-F4：创建成功直接进入新方向工作台；先记 pickedId 防止 loadStats 的主方向解析抢走页面。
+    if (createdId) { pickedId.value = createdId; stayOnList.value = false }
     await Promise.all([reload(), loadStats()])
     if (editingId.value && detail.value?.id === editingId.value) {
       await openDetail(editingId.value)
-    }
+    } else if (createdId) await openFromList(createdId)
   } catch (error) {
     formError.value = errorMessage(error, '保存失败')
   } finally {
@@ -2117,19 +2125,15 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
   font-size: var(--mk-admin-fs-aux, 12px);
   color: var(--mk-muted);
 }
-.tp-field__hint {
-  font-size: var(--mk-admin-fs-aux, 12px);
-  color: var(--mk-amber);
-}
-.tp-form {
-  display: grid;
-  gap: 12px;
-}
-.tp-form__error {
-  margin: 0;
-  font-size: var(--mk-admin-fs-aux, 12px);
-  color: var(--mk-red);
-}
+.tp-field__hint { font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-amber); }
+.tp-main-none { display: grid; gap: 2px; }
+.tp-main-help { font-size: var(--mk-admin-fs-aux, 12px); font-weight: 500; }
+.tp-main-help > summary { width: fit-content; cursor: pointer; font-weight: 600; }
+.tp-main-help > p { margin: 4px 0 0; }
+.tp-main-help code { font-family: var(--mk-mono); }
+.tp-form__hint { margin: -4px 0 0; font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-amber); }
+.tp-form { display: grid; gap: 12px; }
+.tp-form__error { margin: 0; font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-red); }
 .tp-textarea {
   resize: vertical;
   min-height: 56px;

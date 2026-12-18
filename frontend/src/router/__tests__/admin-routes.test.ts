@@ -143,6 +143,39 @@ describe('Admin 路由重定向', () => {
     expect(router.currentRoute.value.query.focus).toBe('web');
   });
 
+  it('系统设置 ?tab= 规范化（2026-12-18 B-F2）：addons/未知/缺失 → ?tab=api，合法五键原样保留', async () => {
+    // 旧插件页签：URL 与内容一致地收敛为 api，其它定位参数原样带走
+    await router.push('/admin/system-settings?tab=addons&focus=web');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query).toMatchObject({ tab: 'api', focus: 'web' });
+
+    // 未知 tab 同样清脏；带尾斜杠的旧地址也归一到无尾斜杠的规范路径
+    await router.push('/admin/system-settings?tab=nonsense');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('api');
+    await router.push('/admin/system-settings/?tab=addons');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('api');
+
+    // 裸地址补默认 api
+    await router.push('/admin/overview');
+    await router.push('/admin/system-settings');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('api');
+
+    // 五个合法页签（含 2026-12-17 放回的 tools）原样保留，不被写脏
+    for (const tab of ['export', 'security', 'access', 'tools', 'api']) {
+      await router.push(`/admin/system-settings?tab=${tab}&user=admin`);
+      expect(router.currentRoute.value.path, `tab=${tab}`).toBe('/admin/system-settings');
+      expect(router.currentRoute.value.query.tab, `tab=${tab}`).toBe(tab);
+      expect(router.currentRoute.value.query.user, `tab=${tab}`).toBe('admin');
+    }
+
+    // 规范化结果稳定：再推同一条旧深链（再次点旧书签）仍落 api，不回环
+    await router.push('/admin/system-settings?tab=addons');
+    expect(router.currentRoute.value.query.tab).toBe('api');
+  });
+
   it('退役场景深链保留业务 query（会话安全 ?user= 透传）', async () => {
     await router.push('/admin/session-security?user=admin');
     expect(router.currentRoute.value.path).toBe('/admin/system-settings');
