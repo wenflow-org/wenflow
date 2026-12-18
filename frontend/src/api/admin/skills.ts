@@ -328,7 +328,7 @@ export const adminSkillsApi = {
 
   /**
    * 技能四向对账：户口簿 / manifest / gateway 注册 / ACTIVE prompt
-   * 全量逐 skill 状态 + 完成度投影 + 差集标记（Skills.vue 对账面板数据源）。
+ * 全量逐 skill 状态 + 完成度投影 + 差集标记（Skills.vue「已上线」KPI / 批量模型配置数据源；健康中心 2026-12-18 起不再内嵌展示）。
    */
   getReconciliation: async () => {
     return adminAxios.get<{ success: boolean; data: SkillReconciliationReport }>('/admin/prompts/skills/reconciliation');

@@ -194,7 +194,7 @@ export function registerSkillWorkbenchRoutes(router: Router): void {
    *
    * 技能四向对账：户口簿 / manifest / gateway 注册 / ACTIVE prompt
    * 全量逐 skill 状态 + 完成度状态机投影 + 差集标记（unregistered / active-missing），
-   * 另附注册表幽灵残留（户口簿无登记）清单。前端 Skills.vue 对账面板唯一数据源。
+ * 另附注册表幽灵残留（户口簿无登记）清单。Skills.vue「已上线」KPI / 批量模型配置唯一数据源（健康中心 2026-12-18 起不再内嵌对账面板）。
    */
   router.get('/reconciliation', async (req: Request, res: Response, next: NextFunction) => {
     try {

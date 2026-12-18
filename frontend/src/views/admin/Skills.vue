@@ -876,7 +876,7 @@ watch(bulkOpen, (open) => {
 const recStatusText = (status: string) =>
   completionMetaOf(status)?.label || status
 
-/** 对账完成度数据源：复用对账面板 completion（live 模式一次拉取合并加载），
+/** 对账完成度数据源：复用对账数据 completion（live 模式一次拉取合并加载），
     skillId → SkillCompletion。列表不再渲染该列，仍供「已上线」KPI 与批量模型配置弹窗的
     completion 投影（那个弹窗按 Skill 列完成度徽标） */
 const recCompletionOf = computed(() => {
