@@ -166,7 +166,7 @@ describe('学习状态：读者能回答「今天该学还是该休息」', () =
     w.unmount();
   });
 
-  it('短历史下 30 天不再铺满空轴：横轴按实际观测收紧并给出提示', async () => {
+  it('短历史下 30 天不再铺满空轴：横轴按实际观测收紧（说明收进 ⓘ）', async () => {
     const w = mount(V2LearningState, { global: { stubs: { 'router-link': true } } });
     await flushPromises();
 
@@ -178,23 +178,26 @@ describe('学习状态：读者能回答「今天该学还是该休息」', () =
     };
 
     // 2026-11-30 用户走查：trends() 只有 7 天数据时，30 天档不再把曲线挤到最右端；
-    // 横轴贴最早观测，并在卡内说明“已按实际范围收紧”。
+    // 横轴贴最早观测；说明收进 ⓘ，卡面不再有一行解释文案。
     expect(firstLabel()).toBe(dayLabel(6));
-    expect(w.find('.trend__range-note').text()).toContain('近 30 天窗口');
+    expect(w.find('.trend__range-note').exists(), '卡面不再常驻范围解释').toBe(false);
+    expect(w.find('.band__help .legend__range-note').text()).toContain('近 30 天窗口');
     await w.findAll('.seg__item')[0].trigger('click');
     await flushPromises();
     expect(firstLabel()).toBe(dayLabel(6));
-    expect(w.find('.trend__range-note').exists()).toBe(false);
+    expect(w.find('.band__help .legend__range-note').exists()).toBe(false);
     w.unmount();
   });
 
-  it('只有 1 天状态读数：明确说明折线为何没画，且触底点不贴 SVG 底边被裁', async () => {
+  it('只有 1 天状态读数：ⓘ 里说明为何没画折线，且触底点不贴 SVG 底边被裁', async () => {
     mockApi({ sparseTrend: true });
     const w = mount(V2LearningState, { global: { stubs: { 'router-link': true } } });
     await flushPromises();
 
-    expect(w.find('.trend__sparse-note').text()).toContain('相邻 2 天');
-    expect(w.find('.trend__range-note').text()).toContain('其中 1 天有状态读数');
+    expect(w.find('.trend__sparse-note').exists(), '卡面不再常驻稀疏数据解释').toBe(false);
+    expect(w.find('.trend__range-note').exists()).toBe(false);
+    expect(w.find('.band__help .legend__sparse-note').text()).toContain('相邻 2 天');
+    expect(w.find('.band__help .legend__range-note').text()).toContain('其中 1 天有状态读数');
     const lineDs = w.findAll('.ff-line').map((p) => p.attributes('d') ?? '');
     expect(lineDs).toHaveLength(3);
     expect(lineDs.every((d) => d && !d.includes('L')), '单日读数不造假折线').toBe(true);

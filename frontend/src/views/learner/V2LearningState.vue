@@ -62,6 +62,8 @@
                     <!-- 两种尺度（2026-11-22 UI 走查，2026-11-23 补单位；2026-11-29 走查修正）：
                          2026-12-16 设计契约·人话化：不再向用户解释 −100~+100 / 0–100 量纲，只提示看各自趋势、不做横向比较。 -->
                     <li><b class="dot dot--purple"></b>各指标刻度不同，看各自的变化趋势即可，不必横向比较</li>
+                    <li v-if="rangeClamped" class="legend__plain legend__range-note">近 {{ effectiveRange }} 天窗口里只有 {{ observedDayCount }} 天有记录<template v-if="stateDayCount < observedDayCount">（其中 {{ stateDayCount }} 天有状态读数）</template>，横轴已按实际范围收紧。</li>
+                    <li v-if="stateDayCount > 0 && !(ktlLineD.includes('L') || lfLineD.includes('L') || lsbLineD.includes('L'))" class="legend__plain legend__sparse-note">状态折线需要相邻 2 天都有读数；当前有 {{ stateDayCount }} 天有状态读数，图中只显示读数点。</li>
                   </ul>
                 </details>
                 <!-- 「近 N 天」实画跨度小字已删（2026-11-06 走查）：右侧就是 [近7天|近30天] 切换器，
@@ -82,10 +84,6 @@
             </div>
 
             <div class="band__body">
-            <!-- 长窗口但观测不足时说明横轴为何收紧；不改变所选窗口，只避免误读 -->
-            <p v-if="rangeClamped" class="trend__range-note">
-              近 {{ effectiveRange }} 天窗口里只有 {{ observedDayCount }} 天有记录<template v-if="stateDayCount < observedDayCount">（其中 {{ stateDayCount }} 天有状态读数）</template>，横轴已按实际范围收紧。
-            </p>
             <!-- 空态（无任何学习状态数据）：不渲染「当前状态四项」与图例——它们是为一张还没画出来的图
                  准备的注脚，先摆出来只会让人以为下面有图（2026-10-15 走查）。空态只留一块说明。
                  当前状态四项（原体检卡 vitals：整体状态主指标 + 学习压力/学习负荷/疲劳程度）：
@@ -232,7 +230,6 @@
               <!-- 2026-12-02 走查：背景柱只在 hover 浮层/读屏口径里说明，图上没有任何常驻
                    图例，第一次看会把那根亮蓝柱误读成第四条指标线。补一句常驻说明。 -->
               <p class="ff-barhint">柱＝当日学习时长</p>
-              <p v-if="stateDayCount > 0 && !(ktlLineD.includes('L') || lfLineD.includes('L') || lsbLineD.includes('L'))" class="ff-barhint trend__sparse-note">状态折线需要相邻 2 天都有读数；当前有 {{ stateDayCount }} 天有状态读数，图中只显示读数点。</p>
               <!-- 读屏出口：SVG 本体 aria-hidden，切日时 polite 播报（视觉读数走 .ff-tip） -->
               <p class="visually-hidden" aria-live="polite">{{ srDayText }}</p>
             </template>
@@ -2188,14 +2185,6 @@ function loadGuidance() {
 .vitals__verdict--blue { background: color-mix(in srgb, var(--blue-deep) 9%, var(--surface)); color: var(--blue-deep); }
 .vitals__verdict--amber { background: color-mix(in srgb, var(--amber-ink) 11%, var(--surface)); color: var(--amber-ink); }
 .vitals__verdict--red { background: color-mix(in srgb, var(--red-ink) 10%, var(--surface)); color: var(--red-ink); }
-
-/* 长窗口 + 短数据：横轴收紧的唯一提示位（不占卡头，避免与 [近7天|近30天] 打架） */
-.trend__range-note {
-  margin: 0 0 8px;
-  font-size: calc(12px * var(--mk-fs-scale));
-  line-height: 1.6;
-  color: var(--faint);
-}
 
 /* ---------- 单列流（原型 924 + wf-screen）：主列 880px 居中，原 1fr + 300px 侧栏栅格撤掉 ---------- */
 .state__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4); align-items: start; }
