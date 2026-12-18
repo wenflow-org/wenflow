@@ -200,9 +200,10 @@ describe('路径详情页走查（2026-12-05）', () => {
 
   /* ---------- ⑦ 阶段快捷条 ---------- */
 
-  it('⑦ 阶段 ≤3 时不出快捷条（与下方课程安排逐条重名）', () => {
-    expect(barePage).toContain('v-if="stages.length > 3"');
-    expect(barePage, '旧的「有阶段就出」条件还在').not.toContain('<PathStageStrip v-if="stages.length" ');
+  it('⑦ 阶段快捷条一律不渲染（2026-12-18 用户：先不显示，不好看）', () => {
+    const main = readFileSync(resolve(here, '../V2LearningPathDetail.vue'), 'utf8');
+    expect(main, '阶段快捷条又回到路径详情页了').not.toContain('PathStageStrip');
+    expect(main, '快捷条阶段数据/跳转函数不再被页面消费').not.toContain('stageStripItems');
   });
 
   it('⑦ 阶段少时单项等分吃满，不再右空 60% 又各自截断', () => {

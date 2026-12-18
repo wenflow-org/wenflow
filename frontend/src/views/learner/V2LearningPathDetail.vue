@@ -51,7 +51,6 @@
           @open-side="openSideModal"
           @rollback="confirmRollback"
         />
-        <PathStageStrip v-if="stages.length > 3" :stages="stageStripItems" @select="jumpToStage" />
         <div class="detail__grid">
           <PathStagesSection
             :stages="stages"
@@ -168,7 +167,6 @@ import { onBeforeUnmount, onMounted, watch } from 'vue';
 import V2Nav from './V2Nav.vue';
 import V2Footer from './V2Footer.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
-import PathStageStrip from '@/components/learning/PathStageStrip.vue';
 import PathGenerationBar from './path-detail/PathGenerationBar.vue';
 import PathHero from './path-detail/PathHero.vue';
 import PathStagesSection from './path-detail/PathStagesSection.vue';
@@ -243,8 +241,6 @@ const {
   toggleTaskGoal,
   lessonCount,
   hasLearningProgress,
-  stageStripItems,
-  jumpToStage,
   badgeText,
   badgeCls,
 } = view;
