@@ -430,6 +430,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
           const detail = await aiTeachingAPI.getSessionDetail(s.sessionId);
           if (detail) {
             let restoredCount = 0;
+            const hasLearnerTurn = Array.isArray(detail.messages) && detail.messages.some((m) => m.role === 'user' && !m.peer);
             if (Array.isArray(detail.messages)) {
               // 主对话历史（user/assistant 非 peer 标记）
               const restored = detail.messages
@@ -535,16 +536,15 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
             // 长回归（≥30min）才出重定向卡，recap 那时才有真实价值。取不到最后消息时间时
             // 保持原行为（出卡），不做猜测。
             if (openingScene.value && restoredCount > 0 && Array.isArray(detail.messages)) {
-              const RESUME_SILENT_GAP_MS = 30 * 60 * 1000;
               const lastMsg = [...detail.messages].reverse().find((m) => m?.timestamp);
               const gapMs = lastMsg ? Date.now() - new Date(String(lastMsg.timestamp)).getTime() : NaN;
-              if (Number.isFinite(gapMs) && gapMs >= 0 && gapMs < RESUME_SILENT_GAP_MS) {
+              // 仅开场白（学员尚未开口）不算上次进度；短中断(<30min)也静默恢复。
+              if (!hasLearnerTurn || (Number.isFinite(gapMs) && gapMs >= 0 && gapMs < 30 * 60 * 1000)) {
                 openingScene.value = null;
               }
             }
-            // 有可续历史才显示恢复横幅（附「接着讲」与「重新开始」出口）；全新无历史则不必打扰。
-            // 大卡在场时横幅仍让位（长回归场景卡片已含恢复信息与重新开始出口），避免重复提示
-            resumedNotice.value = restoredCount > 0 && !openingScene.value;
+            // 有可续历史才显示恢复横幅；仅开场白/全新无历史不必打扰。
+            resumedNotice.value = hasLearnerTurn && restoredCount > 0 && !openingScene.value;
             if (detail.pendingCheckpoint) {
               checkpoint.value = detail.pendingCheckpoint;
               checkpointFeedback.value = '';

@@ -9,7 +9,7 @@
        class="resume-line">
     <span class="resume-line__where">
       <template v-if="resumeWhere">上次停在「{{ resumeWhere }}」</template>
-      <template v-else>接着上次继续</template>
+      <template v-else>上次还没学完</template>
     </span>
     <button type="button" class="resume-line__go" :disabled="typing || actionBusy" @click="emit('start')">
       <span v-if="typing" class="spinner spinner--sm"></span>

@@ -221,6 +221,34 @@ describe('V2LearningPage 挂载回归', () => {
     w.unmount();
   });
 
+  it('恢复续课：历史只有老师开场白（学员尚未发言）时不显示「接着上次继续」，直接呈现开场白', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_opened_only',
+      revision: 1,
+      mode: 'resumed',
+      scene: { kind: 'resume', title: '接着上次的作用域' },
+    });
+    api.getSessionDetail.mockResolvedValue({
+      revision: 1,
+      messages: [
+        {
+          role: 'assistant',
+          content: '先看一段模型输出：这是一条只有老师开场白、学员还没发言的旧会话。',
+          timestamp: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        },
+      ],
+    });
+
+    const w = await mountPage();
+
+    // 开场白照常回填；但「没有学员发言」不算上次学过的进度，续课条/恢复条都不出现。
+    expect(w.findAll('.msg--ai').length).toBeGreaterThan(0);
+    expect(w.find('.resume-line').exists()).toBe(false);
+    expect(w.find('.tutor__resume').exists()).toBe(false);
+    expect(w.find('.oscene').exists()).toBe(false);
+    w.unmount();
+  });
+
   it('检查点题干里的 Markdown 加粗渲染为 strong，不出现原始星号', async () => {
     api.startSession.mockResolvedValue({
       sessionId: 's_resumed_markdown',
