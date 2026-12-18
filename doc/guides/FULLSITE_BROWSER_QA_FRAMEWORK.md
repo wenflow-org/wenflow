@@ -153,9 +153,9 @@
 - 路由：C 端 28 个具体 URL × 1440/390 = **56/56 PASS**；B 端 48 路 × 1440 = **48/48 PASS**，移动 390 抽检 10 页（并修/复测总览教学闭环）。
 - 真实交互：C 端浏览器内真实课堂消息（首字 7.6s、稳定 25.7s，rev 8→9、messages 1→3）PASS；B 端 2 类 8 步真实写操作 PASS（19 击 / 7,125ms，清理干净）；HTTP 真实 LLM 两链 26/26、25/25 PASS（36 成功调用 / 315,577 tokens，endpointHost 真实、0 mock 供应商）。
 - 本轮修复并复测：C-01 学习台同屏两条 AI 减量建议（tip 在场时不再显示 actionReason）；C-02 失败横幅复述标题/按钮（只留进度保留）；C-05 评估页「下次重练安排」无排期标题；C-06 「点星评分」占位改「未评分」；B-F1 仅管理员公告仍写全站可见（按受众生成确认/Toast）；B-F3 ≤700px 管理总览教学闭环 16px 坍缩（390/700/701 已复测）。
-- **同日追修（2026-12-18 晚，`audit-reports/followup-fixes-20261218/README.md`）**：① H-01 已修——渐进路径「可对账的陈旧 stageDesign 失败」重试改对账（不再 400），详情与 generation-status 同源下发 ready；真实 GET/POST/浏览器复测红条消失、`stageDesign→succeeded`。② LLM-F1 已修——板书视觉节点超时 15s→默认 45s，`BOARD_VISUAL_CANVAS_TIMEOUT_MS` 可配；真实长课 25/25，两节最终均有 visual-canvas 板书（仍有 5 次设计尝试中 3 次打满 45s 的观察项）。③ B-F2 已修——`?tab=addons` 规范化 `?tab=api`，路由矩阵更新为现行 40 条 admin 路由。④ C-04/C-07/B-01/B-F4/B-F5 已修。
+- **同日追修（2026-12-18 晚，`audit-reports/followup-fixes-20261218/README.md`）**：① H-01 已修——渐进路径「可对账的陈旧 stageDesign 失败」重试改对账（不再 400），详情与 generation-status 同源下发 ready；真实 GET/POST/浏览器复测红条消失、`stageDesign→succeeded`。② LLM-F1 已修——板书视觉节点超时 15s→45s→**90s**（`BOARD_VISUAL_CANVAS_TIMEOUT_MS` 可配 1–180s）；45s 真实长课 25/25 但 5 次设计尝试 3 次打满，用户确认「板书是 LLM 生成时间问题，可适当放宽」后默认调到 90s；重跑真实长课 25/25，2/2 次板书设计成功（8.05s、7.39s），两节均有 visual-canvas 板书。③ B-F2 已修——`?tab=addons` 规范化 `?tab=api`，路由矩阵更新为现行 40 条 admin 路由。④ C-04/C-07/B-01/B-F4/B-F5 已修。
 - 其余未改的低优/产品判断：C-03 内容性长文、B-F6 首屏耗时未复测、B-F7 视觉噪音、O-01 LLM 承接风格、B/C 档位用词、学习压力缺 ⓘ；见总报告与追修报告 §3。
-- **结论**：验收框架 v1.0 预备封板成立（口径可复用）；全站质量 **可封板（附 1 项观察）**：Blocker = 0；H-01/B-F2/文案项均已修复复测；LLM-F1 45s 修复后最终无板书问题消失，但上游偶发慢调用仍可能打满 45s（可把 `BOARD_VISUAL_CANVAS_TIMEOUT_MS` 提至 60s 再评估或另开异步补板）。
+- **结论**：验收框架 v1.0 预备封板成立（口径可复用）；全站质量 **可封板**：Blocker = 0；H-01/B-F2/文案项均已修复复测；LLM-F1 上限放宽到 90s 后真实长课 25/25、两节均有板书。低优观察项（C-03、B-F6 等）不阻断封板。
 
 ## 相关文档
 

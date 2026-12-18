@@ -10,11 +10,14 @@
  * （无板时下回合还会重试，再次 15s 被掐）。
  *
  * 实测正常设计耗时：长课第一课 6.68s 成功；失败调用全部 = 超时值 + ~30ms 收尾；
- * 旧版整课同步板设计在正文后额外阻塞 10s～47s。把默认上限抬到 45s（旧值 3 倍，低于
- * 开场/配图 60s 的同级上限；给 2 次设计尝试留出余量），到点仍 fail-open，绝不卡死回合。
+ * 旧版整课同步板设计在正文后额外阻塞 10s～47s。
+ *
+ * 2026-12-18 晚：45s 默认下真实长课 5 次设计仍有 3 次打满 45s（随后回合成功、两节最终有板）。
+ * 用户确认「板书是 LLM 生成时间问题，可适当放宽」→ 默认再抬到 90s（旧 15s 的 6 倍，仍低于
+ * 网关默认 600s 请求超时与 env 上限 180s）；到点仍 fail-open，绝不卡死回合。
  * 可用 BOARD_VISUAL_CANVAS_TIMEOUT_MS 覆盖（1s–180s），测试可缩短。
  */
-export const DEFAULT_VISUAL_CANVAS_TIMEOUT_MS = 45_000;
+export const DEFAULT_VISUAL_CANVAS_TIMEOUT_MS = 90_000;
 export const MIN_VISUAL_CANVAS_TIMEOUT_MS = 1_000;
 export const MAX_VISUAL_CANVAS_TIMEOUT_MS = 180_000;
 

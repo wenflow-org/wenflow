@@ -3,7 +3,7 @@
  *
  * 全站验收里 7 次 `skill:teaching-board-design` 有 6 次停在 15.03s（CALLER_ABORTED），
  * 2/3 课堂 `sessionArtifacts.board=null`。这里锁定两件事：
- *  ① 新默认上限（45s）能让 > 旧 15s、< 45s 的正常设计拿到结果（不再被 fail-open 丢掉）；
+ *  ① 新默认上限（90s）能让 > 旧 15s / 旧 45s、< 90s 的正常设计拿到结果（不再被 fail-open 丢掉）；
  *  ② 到点仍 fail-open，返回 skip + 明确的毫秒级 reason；env 覆盖可配且夹在 [1s, 180s]。
  */
 import {
@@ -15,11 +15,11 @@ import {
 } from '../visual-canvas-timeout';
 
 describe('visual-canvas 等待上限配置（LLM-F1）', () => {
-  it('默认 45s：旧 15s 的 3 倍，低于开场/配图 60s 的同级上限', () => {
-    expect(DEFAULT_VISUAL_CANVAS_TIMEOUT_MS).toBe(45_000);
-    expect(resolveVisualCanvasTimeoutMs(undefined)).toBe(45_000);
-    expect(resolveVisualCanvasTimeoutMs('')).toBe(45_000);
-    expect(resolveVisualCanvasTimeoutMs('   ')).toBe(45_000);
+  it('默认 90s：旧 15s 的 6 倍（45s 时真实长课仍有 3/5 次超时，用户允许适当放宽）', () => {
+    expect(DEFAULT_VISUAL_CANVAS_TIMEOUT_MS).toBe(90_000);
+    expect(resolveVisualCanvasTimeoutMs(undefined)).toBe(90_000);
+    expect(resolveVisualCanvasTimeoutMs('')).toBe(90_000);
+    expect(resolveVisualCanvasTimeoutMs('   ')).toBe(90_000);
   });
 
   it('env 覆盖：合法正数生效，越界夹到 [1s, 180s]，非法/非正回退默认', () => {
@@ -56,19 +56,19 @@ describe('awaitVisualCanvasDesign：fail-open 竞速（LLM-F1 回归）', () => 
     jest.useRealTimers();
   });
 
-  it('设计耗时 16s（> 旧 15s 上限）但 < 45s 新上限 → 正常拿到结果，不 fail-open', async () => {
+  it('设计耗时 65s（> 旧 15s 与 45s 上限）但 < 90s 新上限 → 正常拿到结果，不 fail-open', async () => {
     const figureResult = { outcome: 'figure' as const, action: 'replace' as const, reason: 'ok' as const };
     let designSettled = false;
     const design = new Promise<typeof figureResult>((resolve) => {
       setTimeout(() => {
         designSettled = true;
         resolve(figureResult);
-      }, 16_000);
+      }, 65_000);
     });
     const pending = awaitVisualCanvasDesign(design, DEFAULT_VISUAL_CANVAS_TIMEOUT_MS);
 
-    await jest.advanceTimersByTimeAsync(15_999);
-    // 旧实现这里早已 fail-open（15s）；新实现必须还在等正常设计。
+    await jest.advanceTimersByTimeAsync(64_999);
+    // 旧实现这里早已 fail-open（15s/45s）；新实现必须还在等正常设计。
     expect(designSettled).toBe(false);
 
     await jest.advanceTimersByTimeAsync(1);
@@ -76,7 +76,7 @@ describe('awaitVisualCanvasDesign：fail-open 竞速（LLM-F1 回归）', () => 
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('超过新上限仍 fail-open：45s 到点返回 skip，reason 带超时毫秒值', async () => {
+  it('超过新上限仍 fail-open：90s 到点返回 skip，reason 带超时毫秒值', async () => {
     const design = new Promise<{ outcome: 'figure' }>(() => undefined);
     const pending = awaitVisualCanvasDesign(design, DEFAULT_VISUAL_CANVAS_TIMEOUT_MS);
     let settled = false;
@@ -84,13 +84,13 @@ describe('awaitVisualCanvasDesign：fail-open 竞速（LLM-F1 回归）', () => 
       settled = true;
     });
 
-    await jest.advanceTimersByTimeAsync(44_999);
+    await jest.advanceTimersByTimeAsync(89_999);
     expect(settled).toBe(false);
 
     await jest.advanceTimersByTimeAsync(1);
     await expect(pending).resolves.toEqual({
       outcome: 'skip',
-      reason: 'visual-canvas-timeout-45000ms',
+      reason: 'visual-canvas-timeout-90000ms',
     });
     expect(jest.getTimerCount()).toBe(0);
   });
@@ -115,7 +115,7 @@ describe('awaitVisualCanvasDesign：fail-open 竞速（LLM-F1 回归）', () => 
   });
 
   it('设计 promise 拒绝时照常抛出，不会被竞速吞掉', async () => {
-    await expect(awaitVisualCanvasDesign(Promise.reject(new Error('design exploded')), 45_000))
+    await expect(awaitVisualCanvasDesign(Promise.reject(new Error('design exploded')), 90_000))
       .rejects.toThrow('design exploded');
   });
 });

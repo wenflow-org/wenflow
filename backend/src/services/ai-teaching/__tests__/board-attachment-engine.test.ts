@@ -504,8 +504,8 @@ describe('visual-canvas 引擎接线（BOARD_VISUAL_CANVAS=1）', () => {
 
   // LLM-F1（2026-12-18）：旧实现 15s 到点 Promise.race 就 fail-open，回合随即结束、响应关闭，
   // 请求级 abortSignal 又把仍在途的 board-design 调用掐成 CALLER_ABORTED（6/7 次、2/3 会话无板）。
-  // 这里用假时钟把设计耗时推到 16s（> 旧 15s、< 新默认 45s）：引擎必须继续等并正常挂板。
-  it('LLM-F1：设计耗时 16s（> 旧 15s、< 新默认 45s）→ 不 fail-open，正常挂板', async () => {
+  // 这里用假时钟把设计耗时推到 16s（> 旧 15s、< 当前默认 90s）：引擎必须继续等并正常挂板。
+  it('LLM-F1：设计耗时 16s（> 旧 15s、< 当前默认 90s）→ 不 fail-open，正常挂板', async () => {
     process.env.BOARD_VISUAL_CANVAS = '1'
     delete process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'performance', 'hrtime', 'queueMicrotask', 'Date'] })

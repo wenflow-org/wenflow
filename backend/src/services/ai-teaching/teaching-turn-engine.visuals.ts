@@ -533,7 +533,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
   // 10s～47s（「本回合仍在生成…」卡死输入框），且重绘内容常与老师正文指代错位。
   // 改为：① 遵循「一块板管一节课」——已有白板时默认不每轮同步重绘（仅非 dialogue 模式且模型显式
   // visualIntent.need=true 时才增量更新）；② 首次生成/显式更新加超时保护（fail-open），绝不卡死回合。
-  // 2026-12-18 LLM-F1：上限从写死的 15s 抬到默认 45s（BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调）——
+  // 2026-12-18 LLM-F1：上限从写死的 15s 抬到默认 45s→90s（BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调）——
   // 15s 切在正常设计耗时中间，超时后回合结束、响应关闭又会 abort 请求级信号，把在途设计直接
   // 掐成 CALLER_ABORTED（6/7 次、2/3 会话整节无板）。根因与取值见 visual-canvas-timeout.ts。
   const isDialogueProfile = phaseView?.state.profile === 'dialogue';
@@ -547,7 +547,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
     && (!prevSpec || (!isDialogueProfile && teacherExplicitVisual));
 
   if (shouldRunVisualCanvas) {
-    // 2026-12-18 LLM-F1：默认上限 45s（旧 15s 的 3 倍），BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调；超时仍 fail-open。
+    // 2026-12-18 LLM-F1：默认上限 90s（旧 15s 的 6 倍；45s 时真实长课仍有 3/5 次超时），BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调；超时仍 fail-open。
     const visualCanvasTimeoutMs = resolveVisualCanvasTimeoutMs();
     const designStartedAt = Date.now();
     const designPromise = designVisualCanvasBoard({
