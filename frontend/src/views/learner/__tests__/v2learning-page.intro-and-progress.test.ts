@@ -7,6 +7,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const api = vi.hoisted(() => ({
   requestGet: vi.fn(),
@@ -105,6 +107,17 @@ describe('课堂首屏：目标卡、快选标签与课次进度', () => {
     const sent = api.streamSendMessage.mock.calls[0];
     expect(sent?.[1]).toBe('先讲这一回合');
     expect(String(sent?.[1])).not.toMatch(/…|\.{3}/);
+    w.unmount();
+  });
+
+  it('有要点条的 intro 布局不再在要点上方留 28px 空行（2026-12-18 二次走查）', async () => {
+    const w = mount(V2LearningPage, { global: { stubs: { 'router-link': true } } });
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('.tutor__scroll--intro').exists()).toBe(true);
+    expect(w.find('.lessonbar').exists()).toBe(true);
+    const css = readFileSync(resolve(process.cwd(), 'src/views/learner/learning/styles/V2LearningPage.part-01.css'), 'utf8');
+    expect(css).toContain('.learn .tutor__scroll--intro:has(> .lessonbar) { padding-top: 0; }');
     w.unmount();
   });
 
