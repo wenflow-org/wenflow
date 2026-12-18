@@ -45,8 +45,9 @@ export function buildGenerationRetryCopy(retryType?: string | null, errorMessage
   const title = courses ? '课程准备失败' : '路径生成失败';
   const action = courses ? '重新准备课程' : '重新生成路径';
   const error = String(errorMessage || '').trim();
+  // 标题与右侧按钮已经说了失败与动作，正文不再复述；只保留新增信息（2026-12-18 文案审计 C-02）。
   const reason = !error || error === '学习路径生成失败，请先重新生成路径。'
-    ? `${title}，可以${action}。已完成的学习进度会保留。`
+    ? '已完成的学习进度会保留。'
     : error;
   return {
     title,

@@ -15,6 +15,7 @@
 | 新建或改造一个 Skill | 2.2 的 SKILL_DEVELOPMENT_GUIDE | 2.1 的 AGENT_SKILL_MANUAL、SKILL_PROTOCOL_V4 |
 | 调整提示词 | 2.2 的 PROMPT_ADJUSTMENT_GUIDE | 2.2 的 PROMPT_CACHE_OPTIMIZATION、2.1 的 MODEL_GATEWAY_DESIGN |
 | 改门禁 / 加校验 | 2.2 的 GATE_REGISTRY | 2.2 的 DEV_SCRIPTS、[贡献指南](../CONTRIBUTING.md) |
+| 用学习端 / 给学习者做支持 | 2.2 的 USER_MANUAL（学习者使用手册） | 2.3 的 ADMIN_OPERATIONS_MANUAL |
 | 懂教学链路与学习者模型 | 2.1 的 LEARNER_MODEL_ARCHITECTURE | 2.1 的 LEARNER_STATE_AND_EVALUATION、GOAL_PATH_CLARIFICATION_CONTRACT |
 | 改管理后台 | 2.3 的 ADMIN_OPERATIONS_MANUAL | 2.3 的 ADMIN_VISUAL_LAYER_SPEC、ADMIN_TERMINOLOGY |
 | 查环境变量 | 2.3 的 ENVIRONMENT_VARIABLES | [部署指南](../DEPLOYMENT.md) |
@@ -43,10 +44,12 @@
 
 | 文档 | 类型 | 说明 |
 |---|---|---|
+| [USER_MANUAL.md](guides/USER_MANUAL.md) | 活规范 | C 端学习者使用手册：目标规划、学习路径、课堂、课后反馈、学习状态与个人中心 |
 | [SKILL_DEVELOPMENT_GUIDE.md](guides/SKILL_DEVELOPMENT_GUIDE.md) | 活规范 | 新建 / 改造 Skill 指南 |
 | [PROMPT_ADJUSTMENT_GUIDE.md](guides/PROMPT_ADJUSTMENT_GUIDE.md) | 活规范 | 提示词调整操作指南 |
 | [PROMPT_CACHE_OPTIMIZATION.md](guides/PROMPT_CACHE_OPTIMIZATION.md) | 活规范 | Prompt 缓存与稳定前缀优化 |
 | [DESIGN_SYSTEM_CONTRACT.md](guides/DESIGN_SYSTEM_CONTRACT.md) | 活规范 | B/C 共享设计语法契约：圆角、控件原语、卡片层级与 C 端文案红线 |
+| [FULLSITE_BROWSER_QA_FRAMEWORK.md](guides/FULLSITE_BROWSER_QA_FRAMEWORK.md) | 活规范 | 全站真实浏览器验收框架：L0–L3 分层、路由矩阵、真实读写 / LLM 边界与封板判定 |
 | [DEV_SCRIPTS.md](guides/DEV_SCRIPTS.md) | 活规范 | 脚本目录、跑批链路与工具索引 |
 | [GATE_REGISTRY.md](guides/GATE_REGISTRY.md) | 活规范 | 门禁登记、状态与执行强度、新增门禁流程 |
 | [PIPELINE_MAP.md](PIPELINE_MAP.md) | 生成物 | 场景 → Agent → Prompt 全管线索引（`pipeline:map` 生成，勿手改；机器可读版为 [pipeline-map.json](pipeline-map.json)） |
@@ -149,7 +152,7 @@ doc/                设计文档索引（本目录）
 
 核心学习流：注册 / 登录 → `/onboarding` 引导 → `/goal-conversation` 澄清目标 → 用户确认后生成路径 → `/learning-paths` → `/learning-path/:id` 路径详情 → `/learn/:taskId` 回合式学习 → `/learn/:taskId/evaluation/:sessionId` 课后评估。
 
-个人中心在 `/user/*`：账户、设置（含 API 接入）、调用日志、成就、学习历史；页内还可进「资料库」（`/library`，上传学某课 / 学某书的资料供课堂引用）。
+个人中心在 `/user/*`：账户、成就、学习历史、设置（账号安全：修改密码、停用账号）；头像菜单与账户页还可进「资料库」（`/library`，上传学习资料供目标规划挂载与课堂引用）。学员端不提供 API 接入、MCP 工具与调用日志入口。
 
 ### 5.2 管理端
 

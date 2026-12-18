@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { pathDetailBundle } from '../../../test-utils/pathDetailBundle';
-import { buildGenerationProgress, formatWaited, HEARTBEAT_NOTICE_MS } from '../learningPathProgress';
+import { buildGenerationProgress, buildGenerationRetryCopy, formatWaited, HEARTBEAT_NOTICE_MS } from '../learningPathProgress';
 import {
   buildPathActivityAnchor,
   formatLocalDateTime,
@@ -18,6 +18,20 @@ import {
 } from '../learningPathProgress';
 
 const detailSource = pathDetailBundle.source;
+
+describe('buildGenerationRetryCopy 默认原因（2026-12-18 C-02 去重）', () => {
+  it('标题与按钮已表达失败/重试，正文不再复述，只留进度保留', () => {
+    const courses = buildGenerationRetryCopy('stage_design');
+    expect(courses.title).toBe('课程准备失败');
+    expect(courses.action).toBe('重新准备课程');
+    expect(courses.reason).toBe('已完成的学习进度会保留。');
+    expect(courses.reason).not.toContain('课程准备失败');
+    expect(courses.reason).not.toContain('重新准备课程');
+    const core = buildGenerationRetryCopy('core');
+    expect(core.reason).toBe('已完成的学习进度会保留。');
+    expect(buildGenerationRetryCopy('core', '自定义失败原因').reason).toBe('自定义失败原因');
+  });
+});
 
 const NOW = Date.parse('2026-10-18T08:00:00.000Z');
 const ago = (ms: number) => new Date(NOW - ms).toISOString();

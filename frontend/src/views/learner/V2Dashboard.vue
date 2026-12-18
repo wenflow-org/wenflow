@@ -64,7 +64,7 @@
               </div>
               <h2 class="action__title">{{ actionTitle }}</h2>
               <p v-if="actionDesc" class="action__desc action__desc--task">{{ actionDesc }}</p>
-              <p v-if="actionReason" class="action__reason">
+              <p v-if="actionReason && !tipVisible" class="action__reason">
                 <Sparkles :size="13" :stroke-width="1.75" />
                 <span>{{ actionReason }}</span>
               </p>
@@ -913,7 +913,8 @@ const pendingControl = computed<Record<string, any> | null>(() => {
   return list.find((d: Record<string, any>) => d?.kind === 'path-adjust' && !dismissed.includes(d?.id)) || null;
 });
 
-/* 今日行动依据：为什么是这节课（来自学习者快照的推荐动作，无信号则不显示） */
+/* 今日行动依据：为什么是这节课（来自学习者快照的推荐动作，无信号则不显示）。
+   提示条在场时不再显示：两者常来自同一 slow-down/varning 信号，会变成同屏两条 AI「今天减量」建议。 */
 const actionReason = computed(() => {
   if (!todayTask.value) return '';
   const rec = guidanceSummary.value?.path?.recommendedAction;

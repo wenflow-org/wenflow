@@ -190,7 +190,7 @@
             </li>
           </ul>
           <div v-if="reviewScheduleItems.length" class="evaluation-review-plan">
-            <p class="evaluation-review-plan__title">待巩固知识点与下次重练安排</p>
+            <p class="evaluation-review-plan__title">待巩固知识点</p>
             <ul class="evaluation-review-plan__list">
               <li v-for="item in reviewScheduleItems" :key="item.label">
                 <span>{{ item.label }}</span>

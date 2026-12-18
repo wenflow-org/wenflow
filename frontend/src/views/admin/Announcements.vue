@@ -299,9 +299,10 @@ import {
   liveFailures,
   liveLoading,
   timeAgo,
-  errMsg
+  errMsg,
+  type AnnouncementAudience
 } from './live'
-import type { AnnouncementAudience } from './live'
+import { announcementPublishedToast, archiveAnnouncementMessage, publishAnnouncementMessage } from './announcementAudienceCopy'
 import { adminAnnouncementsApi } from '@/api/adminApi'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
@@ -317,7 +318,6 @@ import MkDateTime from '@/components/mk/MkDateTime.vue'
 import Pagination from './Pagination.vue'
 import { Megaphone } from 'lucide-vue-next'
 import { NOTICE_TITLE_MAX } from '@/utils/noticeTitle'
-
 /** 嵌入模式：作为「通知与公告」页「公告」tab 渲染（仅去掉外层壳，状态条/新建/编辑弹窗保留）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
@@ -496,7 +496,7 @@ function menuRemove(r: Row) {
 async function publish(r: Row) {
   const ok = await askConfirm({
     title: '发布公告',
-    message: `确认发布公告「${r.title}」？\n发布后全站用户立即可见。`,
+    message: publishAnnouncementMessage(r.title, r.audience),
     confirmText: '发布',
     /* 发布是正向动作（撤回即有对应反向动作），不该吃默认红底危险样式 */
     danger: false,
@@ -506,7 +506,7 @@ async function publish(r: Row) {
   r.busy = true
   try {
     await livePublishAnnouncement(r.id)
-    toast.success(`「${r.title}」已发布，用户端立即可见`)
+    toast.success(announcementPublishedToast(r.title, r.audience))
     doneConfirm()
   } catch (e) {
     toast.error(`发布失败：${errMsg(e)}`)
@@ -519,7 +519,7 @@ async function publish(r: Row) {
 async function archive(r: Row) {
   const ok = await askConfirm({
     title: '下线公告',
-    message: `确认下线公告「${r.title}」？\n下线后用户端将不再展示该公告。`,
+    message: archiveAnnouncementMessage(r.title, r.audience),
     confirmText: '下线',
     busy: true
   })

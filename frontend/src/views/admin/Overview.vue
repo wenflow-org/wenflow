@@ -2030,6 +2030,8 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
      箭头在 390 宽下共 ~510px，横向被裁掉「阶段 2」，而横滚没有提示（卡内不是表格，没有
      渐变遮罩）。竖向后三阶段全部可见，指向箭头转 90° 继续表达「下一环」。 */
   .loop { flex-direction: column; overflow-x: visible; }
+  /* 2026-12-18 B 端验收 F3：竖向时 flex-basis:0 变高度基准，阶段卡被压成 16px；改回内容高度。 */
+  .loop__step { flex: 0 0 auto; }
   .loop__arrow { width: 22px; height: 22px; align-self: center; transform: rotate(90deg); }
 }
 </style>

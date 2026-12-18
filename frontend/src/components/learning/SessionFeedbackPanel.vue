@@ -35,7 +35,7 @@
               <path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z" fill="currentColor" />
             </svg>
           </button>
-          <span class="rating-stars__label" :class="{ 'is-placeholder': !(hoverRating || rating) }">{{ (hoverRating || rating) ? ratingLabels[(hoverRating || rating) - 1] : '点星评分' }}</span>
+          <span class="rating-stars__label" :class="{ 'is-placeholder': !(hoverRating || rating) }">{{ (hoverRating || rating) ? ratingLabels[(hoverRating || rating) - 1] : '未评分' }}</span>
         </div>
       </fieldset>
 

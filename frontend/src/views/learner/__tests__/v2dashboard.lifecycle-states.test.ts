@@ -122,6 +122,16 @@ describe('学习台全生命周期状态检查', () => {
     expect(w.find('.tip').exists()).toBe(false);
   });
 
+  it('真实告警在场时，不再并列显示 AI 减量依据（2026-12-18 C-01 文案去重）', async () => {
+    const w = await mountDashboard({
+      paths: [makePath()],
+      stats: { state: { ktl: 26.1 }, suggestion: { level: 'warning', message: '疲劳偏高，建议降低难度' } },
+      guidance: { summary: { path: { recommendedAction: 'slow-down' } } },
+    });
+    expect(w.find('.tip').text()).toContain('疲劳偏高');
+    expect(w.find('.action__reason').exists()).toBe(false);
+  });
+
   it('真实告警仍走通栏，且不重复正向状态链接', async () => {
     const w = await mountDashboard({
       paths: [makePath()],

@@ -42,7 +42,7 @@
 
 ### 1.3 二级详情页与隐藏页面
 
-- **二级详情页**（经 `?view=<type>&id=<实体ID>` 寻址，支持刷新与分享；可附带 `includeTest=true` 查看测试/虚拟账号明细）：
+- **二级详情页**（挂在场景路由下的子路径，支持刷新与分享；如 `/admin/people/:id` 学习者详情、`/admin/skills/:id` Skill 详情、`/admin/virtual-learners/sessions/:id` 会话座舱；可附带 `includeTest=true` 查看测试/虚拟账号明细）。旧 `?view=<type>&id=<实体ID>` 与 `?skill=` 深链由路由层改投新路径，并保留 `includeTest` / `stage` / `tab` / `skdTab` / `from*` 等伴随参数：
   - `learner` / `user`：学习者详情（`LearnerDetail.vue`，含概览与账号信息、证据、预测校准、学习路径、教学会话、记忆与复习、记忆调度）。
   - `virtual`：虚拟学习者画像（`VirtualProfile.vue`，故事池、运行记录与会话控制）。
   - `session` / `session-real`：会话座舱（`SessionCockpit.vue`，虚拟会话控制台 / 真实会话只读监控）。
@@ -75,11 +75,11 @@
 ### 2.4 引擎编排
 
 - **字段流转（`/admin/orchestrator`）**：展示顶层 Agent 在总览及五个阶段内的数据流转、字段旅程与字段路由关系。
-- **Skill 目录（`/admin/skills`）**：展示全部 Skill 的上线状态、成功率、平均耗时与需关注项；页头提供「批量模型配置」弹窗，点击单条进入 Skill 详情页维护协议、提示词与运行时参数。
+- **Skill 目录（`/admin/skills`）**：展示全部 Skill 的上线状态与「已上线」读数、成功率、平均耗时与需关注项；页头提供「批量模型配置」弹窗，点击单条进入 Skill 详情页（四个页签：运行概览 / 指令与字段 / 在线试跑 / 版本与信息；详情页签用 `?skdTab=` 深链）维护协议、提示词与运行时参数。健康中心不再单列技能核查页签，对账异常见 §2.5。
 
 ### 2.5 观测排查
 
-- **健康中心（`/admin/health-center`）**：单页巡检，每 60s 自动巡检服务可用性、文件与 DB 契约与编译哈希一致性、技能注册/生效/接线（W1/W2/W3）异常，并提供「事件投递失败」重发入口。支持对 `w4-corehash`、`field-routing`、`field-routing-contract`、`snapshots` 四项可修复检查执行备份后一键修复。技能完整对账与完成度明细在 Skill 目录（`/admin/skills`）。
+- **健康中心（`/admin/health-center`）**：单页巡检（无页签），顶部 2 张概要卡（检查异常 / 契约与哈希不一致），「检查明细」共 16 项、按基准真源分域（异常域默认展开）。每 60s 自动巡检服务可用性、文件与 DB 契约与编译哈希一致性、技能注册/生效/接线（W1/W2/W3）异常，并提供「事件投递失败」重发入口（有死信时才出现）。支持对 `w4-corehash`、`field-routing`、`field-routing-contract`、`snapshots` 四项可修复检查执行备份后一键修复。健康中心不再有「技能核查」页签、也不再单列完成度；旧 `?tab=recon|completion` 深链改投 `/admin/skills`，`?tab=health|drift` 留在健康中心并清掉 `tab`。Skill 目录的「已上线」统计与批量模型配置的完成度徽标仍使用同一份对账数据。
 - **执行日志（`/admin/execution-logs`）**：提供日志列表与 Trace 链路双视图，支持按时间窗、Skill、状态、错误类别、Trace ID、Session ID 与关键词检索，支持 URL 参数（`agent/status/cat/range/q/trace/session/test/from/to`）直达现场。
 - **成本分析（`/admin/token-cost`）**：支持 7 / 30 / 90 天时间窗，展示调用成本、已定价调用、总 Token 与失败数，提供按 Skill、按用户（支持搜索）、按模型排行及 CSV 导出。
 
@@ -92,6 +92,7 @@
   - **数据导出（`export`）**：只读导出账号与学习、运营与对话、日志与审计六张业务表（不含密码哈希、API Key 等敏感字段）。
   - **会话安全（`security`）**：查看管理员活跃与历史会话，支持单条或批量吊销活跃会话及清理历史记录。
   - **访问与安全（`access`）**：配置后台来源访问策略（`loopback` / `private` / `any` + IP 白名单）、出站网络策略及用户注册开关。
+  - 旧地址 `?tab=addons` 会兼容落到「模型与外部接入」（`api`），不会出现独立插件页签；以页签内容为准。
   - **运维工具（`tools`）**：两个人工处置面板同页——① **后台任务队列**：按状态筛选与计数，查看最近错误，`failed`/`cancelled` 可重排（重试次数归零、清空最近错误），`pending` 可取消，`running` 不在此处打断（等租约过期回收）；② **结算失败重试**：按会话 ID 重驱同一 finalize，后端 404/409 业务门禁文案原样展示。会话座舱的 `finalization_failed` 状态可直接带 `?sessionId=` 跳入本页签重试。页面不再铺说明占位段落。
 
 ### 2.7 平台方向（`/admin/ops-hub?tab=topic`，`TopicPacks.vue`）
@@ -174,6 +175,7 @@
 
 1. 新用户排查：在 `/admin/people` 按昵称、邮箱或 ID 检索账号状态与角色，点击行进入学习者详情确认其目标对话、路径与学习行为。
 2. 运营触达：在 `/admin/ops-hub` 依次处理用户反馈、维护成就规则、发布平台公告或下发站内通知。
+   - 公告受众分「全部用户 / 仅学习者 / 仅管理员」：选「仅管理员」后只出现在管理员端，发布确认与 Toast 会明确写「仅管理员可见」，不会展示给学习者；发布/下线前先核对受众。发布后可下线或从行内菜单删除（删除不可撤销）。
 3. 平台方向：`/admin/ops-hub?tab=topic`，流程是「配方向（范围与边界 + 资料）→ 验课 → 启用并开放入口 → 收集反馈共建」，详见 §2.7。
 
 ## 4. 高风险与破坏性操作清单
