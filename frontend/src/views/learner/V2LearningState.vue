@@ -84,7 +84,7 @@
             <div class="band__body">
             <!-- 长窗口但观测不足时说明横轴为何收紧；不改变所选窗口，只避免误读 -->
             <p v-if="rangeClamped" class="trend__range-note">
-              近 {{ effectiveRange }} 天窗口里只有 {{ observedDayCount }} 天有记录，横轴已按实际范围收紧。
+              近 {{ effectiveRange }} 天窗口里只有 {{ observedDayCount }} 天有记录<template v-if="stateDayCount < observedDayCount">（其中 {{ stateDayCount }} 天有状态读数）</template>，横轴已按实际范围收紧。
             </p>
             <!-- 空态（无任何学习状态数据）：不渲染「当前状态四项」与图例——它们是为一张还没画出来的图
                  准备的注脚，先摆出来只会让人以为下面有图（2026-10-15 走查）。空态只留一块说明。
@@ -189,9 +189,9 @@
                   />
                   <!-- 单日/单点数据画不出折线，但至少要把点画出来；否则图例三种状态、图内只有柱子 -->
                   <template v-for="p in points" :key="`pt-${p.date}`">
-                    <circle v-if="p.ky !== null" class="ff-pt ff-pt--fitness" :cx="p.x" :cy="p.ky" r="2.5" />
-                    <circle v-if="p.ly !== null" class="ff-pt ff-pt--fatigue" :cx="p.x" :cy="p.ly" r="2.5" />
-                    <circle v-if="p.sy !== null" class="ff-pt ff-pt--lsb" :cx="p.x" :cy="p.sy" r="2.5" />
+                    <circle v-if="p.ky !== null" class="ff-pt ff-pt--fitness" :cx="p.x" :cy="p.ky" r="3" />
+                    <circle v-if="p.ly !== null" class="ff-pt ff-pt--fatigue" :cx="p.x" :cy="p.ly" r="3" />
+                    <circle v-if="p.sy !== null" class="ff-pt ff-pt--lsb" :cx="p.x" :cy="p.sy" r="3" />
                   </template>
                   <path v-if="lsbLineD" :d="lsbLineD" class="ff-line ff-line--lsb" />
                   <path v-if="ktlLineD" :d="ktlLineD" class="ff-line ff-line--fitness" />
@@ -232,6 +232,7 @@
               <!-- 2026-12-02 走查：背景柱只在 hover 浮层/读屏口径里说明，图上没有任何常驻
                    图例，第一次看会把那根亮蓝柱误读成第四条指标线。补一句常驻说明。 -->
               <p class="ff-barhint">柱＝当日学习时长</p>
+              <p v-if="stateDayCount > 0 && !(ktlLineD.includes('L') || lfLineD.includes('L') || lsbLineD.includes('L'))" class="ff-barhint trend__sparse-note">状态折线需要相邻 2 天都有读数；当前有 {{ stateDayCount }} 天有状态读数，图中只显示读数点。</p>
               <!-- 读屏出口：SVG 本体 aria-hidden，切日时 polite 播报（视觉读数走 .ff-tip） -->
               <p class="visually-hidden" aria-live="polite">{{ srDayText }}</p>
             </template>
@@ -910,6 +911,8 @@ const observedDayCount = computed(() => {
   return days.size;
 });
 
+const stateDayCount = computed(() => stateTrends.value.filter((t) => t.ktl !== null || t.lf !== null || t.lsb !== null).length);
+
 const windowStartOffset = computed(() => {
   /* 2026-11-30：30 天档只有 4–5 天记录时，左侧 80% 是空白、曲线全挤在右端。
      现在所有档位都按「最早有效观测」收紧，但不超过所选窗口；下限 6 =
@@ -956,6 +959,9 @@ const hasAnyLoad = computed(() => stateTrends.value.some((t) => t.lsb !== null))
 
 const chartW = 760;
 const chartH = 240;
+/* 上下各留 10 单位绘图内边距：读数为 0（如整体状态触底）或顶格时，点/柱不贴 SVG 边缘被裁掉。 */
+const Y_PAD = 10;
+const plotH = chartH - Y_PAD * 2;
 const chartPad = 8;
 /* 右缘内边距（2026-11-06 走查）：原来 8px，单日数据时唯一的柱和三个点直接贴死图表右边框。
    36px 让最末数据点与右壁之间始终有呼吸位（用户给的 32~48px 档取中）。 */
@@ -986,17 +992,10 @@ const activeSeries = computed(() => {
   return days;
 });
 
-/* 量程与刻度（2026-11-05 用户定稿「Y 轴整十刻度 + 0 基准线」；2026-11-06 审计 §5 复核）：
-   旧版把量程 5 等分取整，间隔 17.5 的 -26/-8/9/27/44 刻度谁也读不懂，0 基准还没线。
-   现在先挑步长（5/10/20/40/50/100 里取能覆盖量程且 ≤5 段的最小档），再把上下界吸附到
-   步长整倍数——刻度、网格线、0 基线全部落在同一坐标系上。
-   步长候选里剔除 25（2026-11-06 审计 §5「整十刻度」）：25 的倍数（-25/25/75）不是整十数，
-   量程恰好落在 100~125 时会画出 -50/-25/0/25/50/75 这种刻度；40 顶替它，
-   倍数全是整十。5/10/20/40/50/100 的倍数无一例外都是整十。
-   ① 下界强制含 0（rawLo ≤ 0）：时长背景柱的正数从 0 基线往上长，不再从负数轴底冒出来；
-   ② 2026-11-29：不再强制把上界撑到 40。旧版为了让「40 精力充沛」阈值线贴顶恒可见，
-      把量程锁成至少 0–40，低负荷学习者的曲线被压在下半张图里，顶刻度 40 又紧贴图例。
-      阈值线随相对量分档撤除后，量程交给真实读数（仍保留 10 分的最小上界避免空图）。 */
+/* 量程与刻度（2026-11-05 定稿，2026-11-06 审计 §5 复核）：
+   步长取 5/10/20/40/50/100 中能覆盖量程且 ≤5 段的最小档（剔除 25，保证整十刻度），
+   上下界吸附到步长整倍数；下界含 0（背景柱从 0 基线往上长），上界不再锁 40（2026-11-29），
+   量程交给真实读数（保留 10 分最小上界）。 */
 const valueDomain = computed<{ lo: number; hi: number; step: number }>(() => {
   let lo = Infinity;
   let hi = -Infinity;
@@ -1009,8 +1008,8 @@ const valueDomain = computed<{ lo: number; hi: number; step: number }>(() => {
   }
   if (!Number.isFinite(lo)) return { lo: 0, hi: 10, step: 5 };
   const pad = Math.max(4, (hi - lo) * 0.12);
-  /* 全部读数都非负时下界直接落在 0（不再为 padding 多画一格负数），
-     0 基线贴着绘图区底边，时长柱从底边长出。 */
+  /* 全部读数都非负时下界直接落在 0（不再为 padding 多画一格负数）；
+     0 基线在 Y_PAD 内边距上方，时长柱/读数点不贴 SVG 底边被裁。 */
   const rawLo = lo >= 0 ? 0 : Math.min(lo - pad, 0);
   const rawHi = Math.max(hi + pad, 10);
   const step = [5, 10, 20, 40, 50, 100].find((s) => (rawHi - rawLo) / s <= 5) ?? 100;
@@ -1026,7 +1025,7 @@ const zeroY = computed<number | null>(() => {
   const { lo, hi } = valueDomain.value;
   if (lo > 0 || hi < 0) return null;
   const span = hi - lo || 1;
-  return chartH - ((0 - lo) / span) * chartH;
+  return chartH - Y_PAD - ((0 - lo) / span) * plotH;
 });
 
 const maxMinutes = computed(() => Math.max(10, ...activeSeries.value.map((d) => d.minutes)));
@@ -1058,15 +1057,15 @@ const points = computed<TrendPoint[]>(() => {
   const step = n > 1 ? usableW / (n - 1) : 0;
   const { lo, hi } = valueDomain.value;
   const span = hi - lo || 1;
-  const yOf = (v: number) => chartH - ((v - lo) / span) * chartH;
-  const barCap = chartH * 0.28;
+  const yOf = (v: number) => chartH - Y_PAD - ((v - lo) / span) * plotH;
+  const barCap = plotH * 0.28;
   return activeSeries.value.map((d, i) => {
     /* 只有一天数据时点画在绘图区中央（2026-11-06 走查）：贴左或贴右都像渲染故障 */
     const x = n === 1 ? plotX0 + POINT_INSET + usableW / 2 : plotX0 + POINT_INSET + step * i;
     const bh = Math.min(barCap, (d.minutes / maxMinutes.value) * barCap);
     // 背景柱锚在 0 基线（2026-11-05 用户定稿）：此前从量程下界（可能是 -26）往上长，
     // 正数柱画在负数区间里读不懂。量程被强制含 0，所以 y0 恒存在。
-    const y0 = zeroY.value ?? chartH;
+    const y0 = zeroY.value ?? chartH - Y_PAD;
     return {
       ...d,
       x,
@@ -1101,7 +1100,7 @@ const yTicks = computed(() => {
   const count = Math.max(1, Math.round(span / step));
   return Array.from({ length: count + 1 }, (_, i) => {
     const v = hi - step * i;
-    return { v, top: ((hi - v) / span) * 100, text: String(v) };
+    return { v, top: ((Y_PAD + ((hi - v) / span) * plotH) / chartH) * 100, text: String(v) };
   });
 });
 
@@ -2743,7 +2742,7 @@ function loadGuidance() {
 .ff-line--fatigue { stroke: var(--accent); }
 .ff-line--lsb { stroke: var(--wf-color-success); }
 .ff-cursor { stroke: color-mix(in srgb, var(--ink) 20%, transparent); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.ff-pt { stroke: #fff; stroke-width: 2; /* 负荷图数据点白描边：钉在语义色点上，双主题恒白（无对应令牌，登记保留） */ }
+.ff-pt { stroke: #fff; stroke-width: 1.5; /* 负荷图数据点白描边：钉在语义色点上，双主题恒白（无对应令牌，登记保留） */ }
 .ff-pt--fitness { fill: var(--blue); }
 .ff-pt--fatigue { fill: var(--accent); }
 .ff-pt--lsb { fill: var(--wf-color-success); }

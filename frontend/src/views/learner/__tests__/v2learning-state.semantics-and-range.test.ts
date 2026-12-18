@@ -54,16 +54,29 @@ function trends(days = 7) {
   return out;
 }
 
-function mockApi() {
+function mockApi(opts: { sparseTrend?: boolean } = {}) {
   getMock.mockImplementation((url: string) => {
     const u = String(url);
     if (u.includes('/users/me/sessions')) {
-      return Promise.resolve({ success: true, data: [{ startTime: new Date().toISOString(), durationMinutes: 64 }] });
+      const today = new Date();
+      const data: Array<{ startTime: string; durationMinutes: number }> = [{ startTime: today.toISOString(), durationMinutes: 64 }];
+      if (opts.sparseTrend) {
+        const yesterday = new Date(today);
+        yesterday.setDate(yesterday.getDate() - 1);
+        data.push({ startTime: yesterday.toISOString(), durationMinutes: 46 });
+      }
+      return Promise.resolve({ success: true, data });
     }
     if (u.includes('/learning/concept-graph')) {
       return Promise.resolve({ success: true, data: { nodes: [{ stability: 'learning', masteryScore: 0.2 }] } });
     }
-    if (u.includes('/state/trends')) return Promise.resolve({ success: true, data: { trends: trends(), range: 'recent' } });
+    if (u.includes('/state/trends')) {
+      const list = trends();
+      const data = opts.sparseTrend
+        ? list.map((t, i) => (i === list.length - 1 ? t : { ...t, ktl: null, lf: null, lsb: null }))
+        : list;
+      return Promise.resolve({ success: true, data: { trends: data, range: 'recent' } });
+    }
     if (u.includes('/state/warnings')) return Promise.resolve({ success: true, data: { warnings: [] } });
     if (u.includes('/ai-teaching/review/due')) return Promise.resolve({ success: true, data: { items: [] } });
     if (u.includes('/ai-teaching/review/plan')) return Promise.resolve({ success: true, data: { items: [] } });
@@ -172,6 +185,24 @@ describe('学习状态：读者能回答「今天该学还是该休息」', () =
     await flushPromises();
     expect(firstLabel()).toBe(dayLabel(6));
     expect(w.find('.trend__range-note').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('只有 1 天状态读数：明确说明折线为何没画，且触底点不贴 SVG 底边被裁', async () => {
+    mockApi({ sparseTrend: true });
+    const w = mount(V2LearningState, { global: { stubs: { 'router-link': true } } });
+    await flushPromises();
+
+    expect(w.find('.trend__sparse-note').text()).toContain('相邻 2 天');
+    expect(w.find('.trend__range-note').text()).toContain('其中 1 天有状态读数');
+    const lineDs = w.findAll('.ff-line').map((p) => p.attributes('d') ?? '');
+    expect(lineDs).toHaveLength(3);
+    expect(lineDs.every((d) => d && !d.includes('L')), '单日读数不造假折线').toBe(true);
+    const lsb = w.find('.ff-pt--lsb');
+    expect(lsb.exists()).toBe(true);
+    const cy = Number(lsb.attributes('cy'));
+    expect(cy, '读数 0 的点仍画在 SVG 里，不再贴底裁半颗').toBeLessThan(240);
+    expect(cy).toBeGreaterThan(0);
     w.unmount();
   });
 });
