@@ -197,6 +197,7 @@
                     >
                       <div class="nc__task-row">
                         <span class="nc__task-label">{{ ev.label }}</span>
+                        <span v-if="ev.count" class="nc__task-count">{{ ev.count }} 次</span>
                         <span v-if="ev.subject" class="nc__task-subject">{{ ev.subject }}</span>
                         <span v-if="ev.tone === 'err'" class="nc__task-state">已中断</span>
                         <span class="nc__task-time" :title="absoluteTime(ev.rawTime)">{{ ev.time }}</span>
@@ -254,7 +255,7 @@ import { learningAPI } from '@/api/learning';
 import { isDesignPollingActive } from './learningPathProgress';
 import { aiTeachingAPI, type ActiveSessionInfo } from '@/api/aiTeaching';
 import { getAgentLogs } from '@/api/userCustom';
-import { agentLabelOf } from './agent-labels';
+import { toFeed, unwrapLogs, type FeedEvent } from './v2NotifCenter.feed';
 import { onTabRowKeydown } from '@/utils/rovingTablist';
 import { SHOW_USER_AGENT_LOGS } from '@/views/user/settings-features';
 import { absoluteTime, openSessionDetail, idleSessionDetail } from './v2NotifCenter.helpers';
@@ -266,14 +267,6 @@ interface NotifItem {
   link: string | null; isRead: boolean; createdAt: string;
 }
 interface BusyItem { key: string; title: string; detail?: string }
-interface FeedEvent {
-  key: string; label: string; subject?: string;
-  time: string; tone: 'ok' | 'err' | 'muted'; rawTime: number;
-  /** 有明确业务对象时给站内深链（路径/任务/目标对话）；没有就保持纯信息行，不做假可点 */
-  link?: string;
-  /** 路径行按 pathId 回填主题名（metadata 本身不带 subject） */
-  pathId?: string;
-}
 interface FeedGroup { key: 'failed' | 'done'; label: string; items: FeedEvent[] }
 
 /* ---------- 面板状态 ---------- */
@@ -401,49 +394,6 @@ const FAST_MS = 12_000;
 const feedTruncated = computed(() => feedAll.length > feed.value.length);
 
 
-interface AgentLog {
-  id: string; agentId: string; success: boolean; durationMs?: number;
-  calledAt: string; errorCode?: string | null; metadata?: string | null;
-}
-function unwrapLogs(payload: unknown): AgentLog[] {
-  const body = payload as { data?: { logs?: AgentLog[] } } | null;
-  return Array.isArray(body?.data?.logs) ? body!.data!.logs! : [];
-}
-function toFeed(logs: AgentLog[]): FeedEvent[] {
-  return logs
-    .filter((log) => !dismissed.has(log.id || `${log.calledAt}-${log.agentId}`))
-    .map((log) => {
-      const meta = (() => {
-        try { return log.metadata ? JSON.parse(log.metadata) : {}; }
-        catch { return {}; }
-      })() as Record<string, unknown>;
-      const label = agentLabelOf(log.agentId, (log as unknown as { phase?: string | null }).phase);
-      const subject = (meta.subject || meta.taskTitle || meta.title) as string | undefined;
-      /* 目标对象只从元数据里取（pathId 由 path-agent 行写入、taskId 由课堂/任务行写入、
-         conversationId 由目标澄清行写入）；取不到就不造链接。 */
-      const pathId = String(meta.pathId || '').trim();
-      const taskId = String(meta.taskId || '').trim();
-      const conversationId = String(meta.conversationId || meta.sessionId || '').trim();
-      const link = pathId
-        ? `/learning-path/${encodeURIComponent(pathId)}`
-        : taskId
-          ? `/learn/${encodeURIComponent(taskId)}`
-          : log.agentId === 'skill:goal-conversation' && conversationId
-            ? `/goal-conversation/${encodeURIComponent(conversationId)}`
-            : '';
-      return {
-        key: log.id || `${log.calledAt}-${log.agentId}`,
-        label,
-        ...(subject ? { subject } : {}),
-        ...(pathId ? { pathId } : {}),
-        time: timeAgo(log.calledAt),
-        tone: log.success ? 'ok' : 'err',
-        rawTime: new Date(log.calledAt).getTime() || 0,
-        ...(link ? { link } : {})
-      };
-    });
-}
-
 /** 路径行补主题名：metadata 只有 pathId，标题从 paths 列表回填；没有就保持原样 */
 function withPathSubject(ev: FeedEvent): FeedEvent {
   if (ev.subject || !ev.pathId) return ev;
@@ -552,7 +502,7 @@ async function feedRefresh() {
   feedLoading.value = true;
   try {
     const res = await getAgentLogs({ limit: 30, includeSystem: false });
-    feedAll = toFeed(unwrapLogs(res));
+    feedAll = toFeed(unwrapLogs(res), dismissed);
     feedApplyWindow();
     feedError.value = false;
   } catch {
@@ -901,6 +851,7 @@ onBeforeUnmount(() => {
   color: var(--ink);
   white-space: nowrap;
 }
+.nc__task-count { flex: none; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .nc__task-subject {
   min-width: 0;
   font-size: calc(12px * var(--mk-fs-scale));

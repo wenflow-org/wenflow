@@ -20,7 +20,6 @@ vi.mock('@/api/learning', () => ({ learningAPI: learning }));
 vi.mock('@/api/aiTeaching', () => ({ aiTeachingAPI: aiTeaching }));
 vi.mock('@/api/userCustom', () => ({ getAgentLogs }));
 vi.mock('@/views/admin/live', () => ({ timeAgo: () => '刚刚' }));
-vi.mock('./../agent-labels', () => ({ agentLabelOf: () => '智能体' }));
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>();
   return { ...actual, useRouter: () => ({ push: vi.fn() }) };
@@ -257,5 +256,79 @@ describe('V2NotifCenter 通知行与默认页签', () => {
     expect(w.find('.nc__panel').exists()).toBe(false);
     outside.remove();
     w.unmount();
+  });
+
+  it('同一任务的多次课堂回合合并成一条并标次数，不再一屏 8 条同名记录', async () => {
+    const turns = Array.from({ length: 8 }, (_, i) => ({
+      id: `T${i}`, agentId: 'skill:teaching-turn', success: true,
+      calledAt: new Date(Date.UTC(2026, 10, 11, 7, i)).toISOString(),
+      metadata: JSON.stringify({ taskId: 'st_shared', sessionId: 'sess-1' }),
+    }));
+    getAgentLogs.mockResolvedValue({ data: { logs: turns } });
+    const w = await mountCenter();
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    await w.findAll('.nc__tab')[1].trigger('click');
+    await flushPromises();
+
+    const rows = w.findAll('.nc__feed .nc__task');
+    expect(rows, '8 条同任务回合应只为 1 条').toHaveLength(1);
+    expect(rows[0].text()).toContain('课堂互动处理');
+    expect(rows[0].find('.nc__task-count').text()).toBe('8 次');
+    expect(rows[0].find('.nc__task-content').attributes('href')).toBe('/learn/st_shared');
+    expect(w.text()).toContain('已完成 · 1 条');
+  });
+
+  it('不同任务分开合并；失败回合仍逐条留在「未完成」里', async () => {
+    const turn = (id: string, taskId: string, success: boolean) => ({
+      id, agentId: 'skill:teaching-turn', success, calledAt: '2026-11-11T07:00:00Z',
+      metadata: JSON.stringify({ taskId, sessionId: 'sess-1' }),
+    });
+    getAgentLogs.mockResolvedValue({ data: { logs: [
+      turn('A1', 'st_a', true), turn('A2', 'st_a', true),
+      turn('B1', 'st_b', true), turn('B2', 'st_b', true), turn('B3', 'st_b', true),
+      turn('A3', 'st_a', false),
+    ] } });
+    const w = await mountCenter();
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    await w.findAll('.nc__tab')[1].trigger('click');
+    await flushPromises();
+
+    const labels = w.findAll('.nc__section-label').map((e) => e.text());
+    expect(labels).toContain('未完成 · 1 条');
+    expect(labels).toContain('已完成 · 2 条');
+    const rows = w.findAll('.nc__feed .nc__task');
+    expect(rows).toHaveLength(3);
+    expect(rows.filter((r) => r.text().includes('已中断'))).toHaveLength(1);
+    const doneCounts = rows
+      .filter((r) => !r.text().includes('已中断'))
+      .map((r) => r.find('.nc__task-count').text())
+      .sort();
+    expect(doneCounts).toEqual(['2 次', '3 次']);
+  });
+
+  it('移除合并后的课堂记录后，重开面板（重新拉日志）也不再出现', async () => {
+    getAgentLogs.mockResolvedValue({ data: { logs: [
+      { id: 'C1', agentId: 'skill:teaching-turn', success: true, calledAt: '2026-11-11T07:00:00Z', metadata: JSON.stringify({ taskId: 'st_c' }) },
+      { id: 'C2', agentId: 'skill:teaching-turn', success: true, calledAt: '2026-11-11T07:01:00Z', metadata: JSON.stringify({ taskId: 'st_c' }) },
+    ] } });
+    const w = await mountCenter();
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    await w.findAll('.nc__tab')[1].trigger('click');
+    await flushPromises();
+    expect(w.findAll('.nc__feed .nc__task')).toHaveLength(1);
+    await w.find('.nc__task-dismiss').trigger('click');
+    await flushPromises();
+    expect(w.findAll('.nc__feed .nc__task')).toHaveLength(0);
+    await w.find('.nc__bell').trigger('click');
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    if (w.findAll('.nc__tab').length && !w.findAll('.nc__tab')[1].classes().includes('nc__tab--on')) {
+      await w.findAll('.nc__tab')[1].trigger('click');
+      await flushPromises();
+    }
+    expect(w.findAll('.nc__feed .nc__task')).toHaveLength(0);
   });
 });
