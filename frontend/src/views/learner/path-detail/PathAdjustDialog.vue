@@ -130,7 +130,7 @@
           将替换当前安排，已完成记录仍保留在学习历史。
         </p>
 
-        <!-- reshape 调整范围：仅当前阶段（老行为） / 当前及之后 / 自选起始阶段 -->
+        <!-- reshape 调整范围：分段选择范围 + 指定起点用完整阶段列表（2026-12-18 重做，替掉大卡片 + 下拉） -->
         <div v-if="adjustMode === 'reshape' && !aiAdvice && reshapeScopeUsable" class="adjust-scope">
           <!-- 只有 1 个可选范围时不出单选卡（2026-12-05 走查）：一颗孤零零亮着蓝框的
                「只改当前阶段」既不像选项、又在暗示「还有别的可选」；直接一句说明，
@@ -144,57 +144,61 @@
           </template>
           <template v-else>
           <p class="adjust-scope__label">调整范围</p>
-          <div class="adjust-scope__opts">
+          <div class="adjust-scope__seg" role="group" aria-label="调整范围">
             <button
               type="button"
-              class="adjust-scope__opt"
+              class="adjust-scope__seg-btn"
               :class="{ 'is-on': adjustScope === 'next' }"
+              :aria-pressed="adjustScope === 'next'"
               @click="emit('update:adjustScope', 'next'); emit('update:adjustFromStage', null)"
-            >
-              <strong>只改当前阶段</strong>
-              <small>后续阶段不变</small>
-            </button>
+            >只改当前阶段</button>
             <button
               v-if="!restScopeEqualsRebuild"
               type="button"
-              class="adjust-scope__opt"
+              class="adjust-scope__seg-btn"
               :class="{ 'is-on': adjustScope === 'rest' }"
+              :aria-pressed="adjustScope === 'rest'"
               @click="emit('update:adjustScope', 'rest'); emit('update:adjustFromStage', null)"
-            >
-              <strong>从当前阶段改到末尾</strong>
-              <small>从第 {{ firstOpenStageNo || '?' }} 阶段起全部重排</small>
-            </button>
-            <!-- 切到 from 即取第一个可选项：select 所见第一项而 v-model 仍为 null 时，
-                 提交判空会静默降级成「仅当前阶段」，与用户所见错配。
-                 第 1 阶段零进度时唯一可选起点就是 1，与整条重建重复，故一并收起。 -->
+            >当前阶段到末尾</button>
             <button
               v-if="!restScopeEqualsRebuild"
               type="button"
-              class="adjust-scope__opt"
+              class="adjust-scope__seg-btn"
               :class="{ 'is-on': adjustScope === 'from' }"
+              :aria-pressed="adjustScope === 'from'"
               @click="emit('update:adjustScope', 'from'); emit('update:adjustFromStage', adjustFromStage ?? reshapeFromOptions[0]?.stageNumber ?? null)"
-            >
-              <strong>从指定阶段改到末尾</strong>
-              <small>选定起点，之前不变</small>
-            </button>
+            >指定阶段起</button>
           </div>
-          <div v-if="adjustScope === 'from'" class="adjust-scope__picker">
-            <span>从第</span>
-            <div class="adjust-scope__select">
-              <MkSelect
-                :model-value="adjustFromStage"
-                :options="reshapeFromStageOptions"
-                aria-label="起始阶段"
-                block
-                @update:model-value="emit('update:adjustFromStage', $event)"
-              />
+          <p class="adjust-scope__summary" aria-live="polite">{{ adjustScopeSummary }}</p>
+          <div
+            v-if="adjustScope === 'from' && reshapeFromOptions.length"
+            class="adjust-stagepick"
+            role="radiogroup"
+            aria-label="起始阶段"
+          >
+            <p class="adjust-stagepick__label">从哪一阶段开始</p>
+            <div class="adjust-stagepick__list">
+              <button
+                v-for="s in reshapeFromOptions"
+                :key="s.stageNumber"
+                type="button"
+                role="radio"
+                :aria-checked="adjustFromStage === s.stageNumber"
+                class="adjust-stagepick__item"
+                :class="{ 'is-on': adjustFromStage === s.stageNumber }"
+                @click="emit('update:adjustFromStage', s.stageNumber)"
+              >
+                <span class="adjust-stagepick__no">第 {{ s.stageNumber }} 阶段</span>
+                <span v-if="stageChoiceTitle(s)" class="adjust-stagepick__title">{{ stageChoiceTitle(s) }}</span>
+                <span class="adjust-stagepick__tick" aria-hidden="true">✓</span>
+              </button>
             </div>
-            <span>阶段起，调整到路径结束</span>
           </div>
           <p v-if="adjustScope !== 'next' && !reshapeFromOptions.length" class="adjust-form__warn">
             当前路径没有可调整的未学阶段了。
           </p>
           </template>
+
         </div>
 
         <!-- AI 诊断结果：建议卡（auto 场景诊断完成后展示，确认后才执行） -->
@@ -271,9 +275,8 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import type { ReplanSignalDTO } from '@/api/learning';
-import MkSelect from '@/components/mk/MkSelect.vue';
 import type { BlockingSession } from './usePathAdjust';
 
 type AdjustMode = 'rebuild' | 'reshape' | 'auto' | null;
@@ -331,6 +334,22 @@ const emit = defineEmits<{
 }>();
 
 const dialogEl = ref<HTMLElement | null>(null);
+
+/** 起始阶段列表标题：没有独立标题（与「第 N 阶段」重名）时只显示序号，避免「第 1 阶段 第 1 阶段」。 */
+function stageChoiceTitle(stage: { stageNumber: number; title: string }): string {
+  const fallback = `第 ${stage.stageNumber} 阶段`;
+  return stage.title && stage.title !== fallback ? stage.title : '';
+}
+
+/** 范围说明：一段人话讲清「从哪改到哪」，替代原先「从第 [select] 阶段起」的截断句子。 */
+const adjustScopeSummary = computed(() => {
+  const no = props.firstOpenStageNo;
+  if (props.adjustScope === 'next') return no ? `只调整第 ${no} 阶段，后续阶段保持原样。` : '只调整当前阶段，后续阶段保持原样。';
+  if (props.adjustScope === 'rest') return '从当前阶段到路径末尾，全部重新安排。';
+  const picked = props.reshapeFromOptions.find((s) => s.stageNumber === props.adjustFromStage);
+  if (!picked) return '先选一个起始阶段：从那里到路径末尾重新安排，之前的不变。';
+  return `从第 ${picked.stageNumber} 阶段「${picked.title}」起，到路径末尾重新安排；之前的阶段保持原样。`;
+});
 
 /** 打开即移焦到弹窗（原来由父级的 adjustDialogRef 完成）。 */
 watch(() => props.adjustDialogOpen, (open) => {

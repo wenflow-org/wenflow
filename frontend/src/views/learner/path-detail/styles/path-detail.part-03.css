@@ -120,64 +120,30 @@
   border-radius: var(--wf-radius-md);
 }
 
-/* reshape 调整范围选择 */
-.detail-portal .adjust-scope {
-  margin-bottom: 12px;
-}
-.detail-portal .adjust-scope__label {
-  margin: 0 0 6px;
-  font-size: calc(12px * var(--mk-fs-scale));
-  font-weight: 600;
-  color: var(--muted);
-}
-/* 只有一个可选范围时的静默说明（2026-12-05）：不出单选卡，也不抢成「提示条」——
-   一行正文即可，语气是告知而不是选项。 */
-.detail-portal .adjust-scope__single {
-  margin: 0;
-  padding: 9px 12px;
-  border-radius: var(--wf-radius-lg);
-  background: color-mix(in srgb, var(--ink) 3%, transparent);
-  font-size: calc(12.5px * var(--mk-fs-scale));
-  line-height: 1.6;
-  color: var(--mk-muted);
-}
-.detail-portal .adjust-scope__opts {
-  display: grid;
-  gap: 6px;
-}
-.detail-portal .adjust-scope__opt {
-  display: grid;
-  gap: 2px;
-  text-align: left;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--wf-radius-lg);
-  background: var(--surface);
-  cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-.detail-portal .adjust-scope__opt strong { font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--ink); }
-.detail-portal .adjust-scope__opt small { font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint); }
-.detail-portal .adjust-scope__opt:hover { border-color: color-mix(in srgb, var(--blue) 20%, var(--line)); }
-.detail-portal .adjust-scope__opt.is-on {
-  border-color: color-mix(in srgb, var(--blue) 55%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 12%, transparent);
-}
-.detail-portal .adjust-scope__opt.is-on strong { color: var(--blue-deep); }
-.detail-portal .adjust-scope__picker {
-  margin-top: 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: calc(12px * var(--mk-fs-scale));
-  color: var(--muted);
-}
-/* 包裹层只限宽，按钮视觉由 MkSelect 承担（2026-10-27 自绘下拉） */
-.detail-portal .adjust-scope__select {
-  max-width: 300px;
-  min-width: 0;
-}
+/* reshape 调整范围：分段条 + 起始阶段列表（2026-12-18 重做，替代原先大卡片 + 下拉短句） */
+.detail-portal .adjust-scope { margin-bottom: 12px; }
+.detail-portal .adjust-scope__label { margin: 0 0 7px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted); }
+/* 只有一个可选范围时的静默说明（2026-12-05）：不出单选卡，也不抢成「提示条」——一行正文，语气是告知而不是选项。 */
+.detail-portal .adjust-scope__single { margin: 0; padding: 9px 12px; border-radius: var(--wf-radius-lg); background: color-mix(in srgb, var(--ink) 3%, transparent); font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.6; color: var(--mk-muted); }
+.detail-portal .adjust-scope__seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: var(--wf-radius-lg); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.detail-portal .adjust-scope__seg-btn { min-height: 36px; padding: 6px 4px; border: 0; border-radius: var(--wf-radius-md); background: transparent; color: var(--muted); font: inherit; font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.35; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
+.detail-portal .adjust-scope__seg-btn:hover { color: var(--ink); }
+.detail-portal .adjust-scope__seg-btn.is-on { background: var(--surface); color: var(--blue-deep); box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 12%, transparent); }
+.detail-portal .adjust-scope__seg-btn:focus-visible,
+.detail-portal .adjust-stagepick__item:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.detail-portal .adjust-scope__summary { margin: 8px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.55; color: var(--muted); }
+.detail-portal .adjust-stagepick { margin-top: 9px; padding: 9px; border: 1px solid var(--line); border-radius: var(--wf-radius-lg); background: color-mix(in srgb, var(--ink) 2.5%, transparent); }
+.detail-portal .adjust-stagepick__label { margin: 0 0 6px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); }
+.detail-portal .adjust-stagepick__list { display: grid; gap: 4px; max-height: 216px; overflow-y: auto; }
+.detail-portal .adjust-stagepick__item { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px 9px; border: 1px solid transparent; border-radius: var(--wf-radius-md); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
+.detail-portal .adjust-stagepick__item:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.detail-portal .adjust-stagepick__item.is-on { background: color-mix(in srgb, var(--blue) 10%, transparent); border-color: color-mix(in srgb, var(--blue) 32%, transparent); }
+.detail-portal .adjust-stagepick__no { flex: 0 0 auto; padding-top: 1px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); white-space: nowrap; }
+.detail-portal .adjust-stagepick__item.is-on .adjust-stagepick__no { color: var(--blue-deep); }
+.detail-portal .adjust-stagepick__title { flex: 1 1 auto; min-width: 0; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; overflow-wrap: anywhere; }
+.detail-portal .adjust-stagepick__tick { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 1px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; font-size: 11px; line-height: 1; color: transparent; }
+.detail-portal .adjust-stagepick__item.is-on .adjust-stagepick__tick { border-color: var(--blue); background: var(--blue); color: var(--wf-text-on-primary); }
+
 /* AI 建议卡的嵌套面板（2026-11-06 §1）：与弹窗内层同档 12px，不同档于外层弹窗 */
 .detail-portal .ai-advice {
   display: grid;
@@ -283,7 +249,6 @@
 }
 /* 弹窗内文字已全部令牌化（--muted/--faint/--amber-ink/--ink），随主题自动翻转，暗色逐条覆写退役 */
 [data-theme='dark'] .detail-portal .adjust-form__warn { color: var(--amber-ink); }
-[data-theme='dark'] .detail-portal .adjust-scope__picker,
 [data-theme='dark'] .detail-portal .clear-sessions__hint,
 [data-theme='dark'] .detail-portal .ai-advice__chip-label,
 [data-theme='dark'] .detail-portal .ai-advice__meta { color: var(--mk-muted); }
