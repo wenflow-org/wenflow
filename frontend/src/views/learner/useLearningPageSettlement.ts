@@ -53,7 +53,7 @@ export function useLearningPageSettlement(
     checkpoint, checkpointPassed, checkpointPending,
   } = stage;
   const {
-    syncRevisionFromServer, startSettleProgress, stopSettleProgress, onFinalizeProgress,
+    syncRevisionFromServer, startSettleProgress, onFinalizeProgress,
     scheduleEvaluationRedirect, cancelEvaluationRedirect, resetPeer, boot,
   } = page;
 
@@ -154,7 +154,6 @@ export function useLearningPageSettlement(
     } finally {
       // 成功/失败/门禁三条路都收浮层：成功由 completed 接管，失败回对话态解锁发送
       finalizing.value = false;
-      stopSettleProgress();
     }
   }
 

@@ -25,7 +25,6 @@
             <span v-if="s.state === 'active'" class="settle__state">进行中</span>
           </li>
         </ol>
-        <p class="settle__meta" role="status">已等待 {{ settleElapsedText }}<template v-if="settleSlowHint"> · {{ settleSlowHint }}</template></p>
       </div>
     </div>
   </Transition>
@@ -35,7 +34,5 @@
 defineProps<{
   finalizing: boolean;
   settleSteps: Array<{ key: string; label: string; state: 'done' | 'active' | 'pending' }>;
-  settleElapsedText: string;
-  settleSlowHint: string;
 }>();
 </script>

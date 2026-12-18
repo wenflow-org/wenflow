@@ -3,11 +3,11 @@
  * - 一轮教学回合的发送链路（流式优先 + 传输失败回退非流式 + 停滞看门狗/自动重试）；
  * - 在途消息留痕（sessionStorage）与「以数据库为准」的对账；
  * - composer 图片附件（压缩、待发 chips、粘贴/选择文件、坏图占位）；
- * - 结算进度浮层状态（阶段/计时/文案）与结算后自动进入反馈的倒计时。
+ * - 结算进度浮层状态（阶段/文案）与结算后自动进入反馈的倒计时。
  * 会话启动（boot）、恢复续讲（continueFromScene）与结算动作（finish）因页面级门禁
  * 与契约测试仍留在主 SFC；本文件只通过参数接收它们的回调/ref，不改变任何请求时序。
  */
-import { computed, ref, type Ref } from 'vue';
+import { ref, type Ref } from 'vue';
 import type { Router } from 'vue-router';
 import {
   aiTeachingAPI,
@@ -569,28 +569,11 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
   /** end_only（结束学习、不计入完成）没有任务结算步；模型判定完课不自动进反馈 */
   const settleMode = ref<'complete' | 'end'>('complete');
   const settleAutoEnter = ref(true);
-  const settleElapsedSec = ref(0);
-  let settleTickTimer = 0;
-  const settleElapsedText = computed(() => {
-    const s = settleElapsedSec.value;
-    return s >= 60 ? `${Math.floor(s / 60)} 分 ${s % 60} 秒` : `${s} 秒`;
-  });
-  const settleSlowHint = computed(() =>
-    settleElapsedSec.value >= 60
-      ? '仍在处理，请稍候'
-      : settleElapsedSec.value >= 30 ? '总结生成中' : ''
-  );
+  /* 2026-12-18：用户要求撤除「已等待 N 秒」计时显示，连秒表与慢提示一起删，只留阶段步骤。 */
   function startSettleProgress(mode: 'complete' | 'end', autoEnter: boolean) {
     settleMode.value = mode;
     settleAutoEnter.value = autoEnter;
     settleStage.value = 'closure';
-    settleElapsedSec.value = 0;
-    window.clearInterval(settleTickTimer);
-    settleTickTimer = window.setInterval(() => { settleElapsedSec.value += 1 }, 1000);
-  }
-  function stopSettleProgress() {
-    window.clearInterval(settleTickTimer);
-    settleTickTimer = 0;
   }
   /** 轮询到的服务端状态：taskCompletion=processing/completed 或会话已完结 → 进入第二阶段。
       阶段只前进不回退（轮询偶发拿回旧状态时不把进度倒放）。 */
@@ -642,8 +625,8 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
     // 在途留痕（boot 恢复历史时使用）
     markInflight, clearInflight, readInflight, restoreInflightSend,
     // 结算进度 / 自动进反馈
-    settleElapsedText, settleSlowHint, settleStage, settleMode,
-    startSettleProgress, stopSettleProgress, onFinalizeProgress,
+    settleStage, settleMode,
+    startSettleProgress, onFinalizeProgress,
     evaluationRedirectLeft, cancelEvaluationRedirect, scheduleEvaluationRedirect,
   };
 }

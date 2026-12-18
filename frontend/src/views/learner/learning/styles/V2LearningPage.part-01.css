@@ -461,10 +461,10 @@
 
 /* 首屏开场构图：顶部自然起排并让开场白、材料卡与快选按钮对齐同一阅读列，消除左偏错位。 */
 .learn .tutor__scroll--intro { justify-content: flex-start; padding-top: 28px; }
-/* 2026-12-18 二次走查「要点上方怎么还是空了一行」：只有开场白（intro 布局）+ 要点条、
-   但无 lessonPhase/board（.tutor--phase 不命中）时，28px 顶留白又落在「要点」上方；
-   有 lessonbar 时直接贴顶（条自身已有 6px 内衬）。 */
-.learn .tutor__scroll--intro:has(> .lessonbar) { padding-top: 0; }
+/* 2026-12-18 二/三次走查「要点上方怎么还是空了一行」：只要滚动区第一个孩子是要点条
+   （intro，或 review / 续课 / 重学等没有 lessonPhase 的场景态），基础/窄屏顶留白都会
+   落在要点上方；有 lessonbar 时直接贴顶（条自身已有内衬）。 */
+.learn .tutor__scroll:has(> .lessonbar) { padding-top: 0; }
 .learn .tutor__scroll--intro .msg--ai,
 .learn .tutor__scroll--intro .replies { max-width: 840px; width: 100%; margin-left: auto; margin-right: auto; }
 .learn .tutor__scroll--intro .msg--ai .msg__content { width: 100%; }

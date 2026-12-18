@@ -97,7 +97,7 @@
         :scene-lead="sceneLead" :scene-mastery-warn="sceneMasteryWarn" :scene-primary-text="scenePrimaryText"
         :scene-summary="sceneSummary" :scene-tag="sceneTag" :scene-unresolved="sceneUnresolved"
         :selected-options="selectedOptions" :session-mistakes="sessionMistakes" :settle-block="settleBlock"
-        :settle-elapsed-text="settleElapsedText" :settle-slow-hint="settleSlowHint" :settle-steps="settleSteps"
+        :settle-steps="settleSteps"
         :should-ask-self-assess="shouldAskSelfAssess" :show-finish-blocked="showFinishBlocked"
         :show-ready-banner="showReadyBanner" :streaming-bubble-index="streamingBubbleIndex"
         :supplement-published-label="supplementPublishedLabel" :switch-kp-to-graph="switchKpToGraph"
@@ -280,7 +280,7 @@ const registerScrollEl = (el: unknown) => { scrollEl.value = el instanceof HTMLE
 const { boot, toggleWebSupplement, send, sendDirect, retryLast, streamingBubbleIndex, supplementSearching,
   registerPeerScrollEl, registerImageInputEl,
   supplementPublishedLabel, pendingImages, isImgBroken, markImgBroken, removePendingImage,
-  pickImages, onPickImageFiles, onComposerPaste, settleSteps, settleElapsedText, settleSlowHint,
+  pickImages, onPickImageFiles, onComposerPaste, settleSteps,
   evaluationRedirectLeft, cancelEvaluationRedirect, startExtension, onGapsSend, submitCheckpointFromUi,
   peerOpen, peerUnread, peerItems, peerInput, peerSending, peerHeadline, openPeerByUser, minimizePeer,
   sendPeer, sendPeerDirect,

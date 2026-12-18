@@ -334,8 +334,6 @@
     <LearningSettleOverlay
       :finalizing="finalizing"
       :settle-steps="settleSteps"
-      :settle-elapsed-text="settleElapsedText"
-      :settle-slow-hint="settleSlowHint"
     />
 
     <LearningComposer
@@ -497,8 +495,7 @@ defineProps<{
   scenePrimaryText: PageValues['scenePrimaryText']; sceneSummary: PageValues['sceneSummary'];
   sceneTag: PageValues['sceneTag']; sceneUnresolved: PageValues['sceneUnresolved'];
   selectedOptions: PageValues['selectedOptions']; sessionMistakes: PageValues['sessionMistakes'];
-  settleBlock: PageValues['settleBlock']; settleElapsedText: PageValues['settleElapsedText'];
-  settleSlowHint: PageValues['settleSlowHint']; settleSteps: PageValues['settleSteps'];
+  settleBlock: PageValues['settleBlock']; settleSteps: PageValues['settleSteps'];
   shouldAskSelfAssess: PageValues['shouldAskSelfAssess'];
   showFinishBlocked: PageValues['showFinishBlocked'];
   showReadyBanner: PageValues['showReadyBanner'];

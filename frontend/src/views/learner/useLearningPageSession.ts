@@ -179,8 +179,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     pendingImages, imageInputEl, brokenImages, isImgBroken, markImgBroken,
     removePendingImage, pickImages, onPickImageFiles, onComposerPaste,
     clearInflight, readInflight, restoreInflightSend,
-    settleElapsedText, settleSlowHint, settleStage, settleMode,
-    startSettleProgress, stopSettleProgress, onFinalizeProgress,
+    settleStage, settleMode, startSettleProgress, onFinalizeProgress,
     evaluationRedirectLeft, cancelEvaluationRedirect, scheduleEvaluationRedirect,
   } = useTeachingSession({
     session, msgs, typing, input, completed, finalizing, resumedNotice,
@@ -646,8 +645,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     pendingImages, imageInputEl, brokenImages, isImgBroken, markImgBroken,
     removePendingImage, pickImages, onPickImageFiles, onComposerPaste,
     clearInflight, readInflight, restoreInflightSend,
-    settleElapsedText, settleSlowHint, settleStage, settleMode,
-    startSettleProgress, stopSettleProgress, onFinalizeProgress,
+    settleStage, settleMode, startSettleProgress, onFinalizeProgress,
     evaluationRedirectLeft, cancelEvaluationRedirect, scheduleEvaluationRedirect,
     /* 延伸课 */
     extensionMode, startExtension,

@@ -110,14 +110,16 @@ describe('课堂首屏：目标卡、快选标签与课次进度', () => {
     w.unmount();
   });
 
-  it('有要点条的 intro 布局不再在要点上方留 28px 空行（2026-12-18 二次走查）', async () => {
+  it('有要点条的滚动区都不在要点上方留顶空行（intro 与 review 等场景态；2026-12-18 二/三次走查）', async () => {
     const w = mount(V2LearningPage, { global: { stubs: { 'router-link': true } } });
     await flushPromises();
     await flushPromises();
     expect(w.find('.tutor__scroll--intro').exists()).toBe(true);
     expect(w.find('.lessonbar').exists()).toBe(true);
     const css = readFileSync(resolve(process.cwd(), 'src/views/learner/learning/styles/V2LearningPage.part-01.css'), 'utf8');
-    expect(css).toContain('.learn .tutor__scroll--intro:has(> .lessonbar) { padding-top: 0; }');
+    expect(css).toContain('.learn .tutor__scroll:has(> .lessonbar) { padding-top: 0; }');
+    const mobileCss = readFileSync(resolve(process.cwd(), 'src/views/learner/learning/styles/V2LearningPage.part-04.css'), 'utf8');
+    expect(mobileCss).toContain('.learn .tutor__scroll > .lessonbar:first-child { margin-top: 0; }');
     w.unmount();
   });
 

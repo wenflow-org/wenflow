@@ -230,7 +230,6 @@
 .learn .settle__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
 .learn .settle__label { flex: 1 1 auto; min-width: 0; }
 .learn .settle__state { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--blue); flex: none; }
-.learn .settle__meta { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); font-variant-numeric: tabular-nums; }
 .learn .settle__note {
   margin: 0; padding-top: 10px; border-top: 1px dashed var(--line);
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7;
@@ -398,6 +397,9 @@
   /* 消息区贴底（窄屏专属）：首个子项吃满剩余空间，短会话下最新一条与下方快捷块/检查点
      紧贴输入框——手机上的视线与拇指都不用上下跑。桌面不适用：对话要从上往下长。 */
   .learn .tutor__scroll > :first-child { margin-top: auto; }
+  /* 2026-12-18 移动端走查：要点条在首个子项时不能被贴底规则吃掉——review 等短内容会把
+     要点条推到屏幕中部，上方空一大片（10-review 390 宽实测）；显式归零让要点贴顶。 */
+  .learn .tutor__scroll > .lessonbar:first-child { margin-top: 0; }
   /* intro 构图走居中而非贴底：auto 上边距会让「本节要掌握」单独沉到底部 */
   .learn .tutor__scroll--intro > :first-child { margin-top: 0; }
   /* 快捷块瘦身见文件末尾的媒体块：.replies/.reply 的基础规则在本文件靠后的 style 块里，

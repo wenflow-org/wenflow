@@ -43,7 +43,7 @@ export function useLearningPageLifecycle(
     openingMaterial, checkpointFeedback, checkpointPending, pushMsg,
   } = stage;
   const {
-    boot, startSessionByMode, reconcileFromServer, stopSettleProgress, cancelEvaluationRedirect,
+    boot, startSessionByMode, reconcileFromServer, cancelEvaluationRedirect,
     resetPeer, abortPeer,
   } = page;
   const { goBack } = settlement;
@@ -251,7 +251,6 @@ export function useLearningPageLifecycle(
     window.visualViewport?.removeEventListener('scroll', onVisualViewportResize);
     disposeMermaid();
     window.clearTimeout(rt.initStuckTimer);
-    stopSettleProgress();
     cancelEvaluationRedirect();
     rt.streamAbort?.abort();
     abortPeer();

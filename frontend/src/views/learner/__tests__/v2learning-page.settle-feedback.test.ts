@@ -106,7 +106,7 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     document.body.innerHTML = '';
   });
 
-  it('结算期间展示阶段与计时，轮询推进到结算任务；成功后倒计时自动进入学习反馈', async () => {
+  it('结算期间展示阶段（不显示已等待计时），轮询推进到结算任务；成功后倒计时自动进入学习反馈', async () => {
     let resolveFinalize!: (v: unknown) => void;
     let onProgress: ((state: unknown) => void) | null = null;
     api.finalizeSessionReliably.mockImplementation(
@@ -120,12 +120,13 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     const w = await mountPage();
     await clickCompleteAndSettle(w);
 
-    // 浮层出现：第一步进行中，已开始计时
+    // 浮层出现：第一步进行中；2026-12-18 用户要求撤除「已等待 N 秒」
     expect(w.find('.settle').exists(), '结算期间必须有可见进度浮层').toBe(true);
     expect(w.find('.settle__card').text()).toContain('正在完成课堂结算');
     expect(w.find('.settle__card').text()).toContain('关闭课堂并生成本次总结');
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(w.find('.settle__meta').text()).toContain('已等待 2 秒');
+    expect(w.find('.settle__meta').exists()).toBe(false);
+    expect(w.find('.settle__card').text()).not.toContain('已等待');
 
     // 服务端轮询：任务结算步进入 processing → 阶段推进到第二步
     onProgress!({ session: { status: 'completed' }, finalization: { taskCompletion: 'processing' } });
