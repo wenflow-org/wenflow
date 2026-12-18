@@ -13,6 +13,7 @@ const mockRecordCheckpointAttemptEvidence = jest.fn(async () => undefined)
 const mockRecordAnchorProbeResult = jest.fn(async () => undefined)
 const mockResolveAnchorTarget = jest.fn(async () => null)
 const mockRecordDegradation = jest.fn()
+const mockResolveTeachingPrecheckForTurn = jest.fn()
 
 import { stripAffirmationsOnFailedVerdict } from '../checkpoint-feedback-guard'
 
@@ -90,6 +91,16 @@ jest.mock('../../memory/memory-trace.service', () => ({
 jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
 }))
+/* 测试不得依赖本机是否配置了判定模型网关：CI 没有 judge 配置（precheck=null），
+   本地有配置时会真的调模型（P0-6 的 endIntent 此前只在本地碰巧为 true）。
+   默认返回 null，需要意图门的用例在用例内显式注入判定。 */
+jest.mock('../teaching-precheck.service', () => {
+  const actual = jest.requireActual('../teaching-precheck.service')
+  return {
+    ...actual,
+    resolveTeachingPrecheckForTurn: (...args: unknown[]) => mockResolveTeachingPrecheckForTurn(...args),
+  }
+})
 jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
 }))
@@ -236,6 +247,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockCommitTurnState.mockResolvedValue(undefined);
   mockTurnSkill.mockResolvedValue(turnSkillResult());
+  mockResolveTeachingPrecheckForTurn.mockResolvedValue(null);
 })
 
 const SEGMENTS = [
@@ -539,6 +551,8 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
     })
     mockClaimOperation.mockResolvedValue(claim(session))
     mockTurnSkill.mockResolvedValue(turnSkillResult('今天就到这儿，回去把这套拆解方法练一遍。', { isCompletionCandidate: true, awaitingLearnerResponse: true }))
+    // 学员已明确表示回去练（结束本课）：显式注入意图门判定，不依赖本机 judge 网关。
+    mockResolveTeachingPrecheckForTurn.mockResolvedValue({ endLessonRequest: true, endLessonConfidence: 0.99 })
 
     await processStudentMessage('sess-1', '好的，我回去练。', { operationClaim: claim(session) as never })
 

@@ -133,9 +133,17 @@ function makeContext(overrides: Partial<TeachingScenarioContext> = {}): Teaching
   } as TeachingScenarioContext;
 }
 
-function lastOpeningInput(): Record<string, any> {
-  const calls = mockExecuteSkillWithResult.mock.calls;
-  return calls[calls.length - 1][1] as Record<string, any>;
+interface OpeningSkillInput {
+  lessonAnchor: {
+    criteria?: string[];
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+function lastOpeningInput(): OpeningSkillInput {
+  const calls = mockExecuteSkillWithResult.mock.calls as unknown[][];
+  return calls[calls.length - 1][1] as OpeningSkillInput;
 }
 
 describe('generateOpening · P1 truthCard / pathAnchor 传递', () => {

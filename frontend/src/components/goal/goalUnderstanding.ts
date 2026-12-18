@@ -52,7 +52,15 @@ export function normalizeFieldValue(raw: unknown): string {
   return s.toLowerCase() === 'unknown' ? '' : s;
 }
 
-type AnyRecord = Record<string, any>;
+/* 用户输入/模型返回都是松结构；只声明会继续下钻的四个对象键，其余按 unknown 交给 text() 归一。 */
+type AnyRecord = {
+  [key: string]: unknown;
+  current_baseline?: AnyRecord;
+  background?: AnyRecord;
+  available_resources?: AnyRecord;
+  success_criteria?: AnyRecord;
+  time_dimensions?: AnyRecord;
+};
 type FieldReader = (u: AnyRecord, c: AnyRecord) => unknown;
 export interface GoalFieldDef { key: string; label: string; read: FieldReader }
 

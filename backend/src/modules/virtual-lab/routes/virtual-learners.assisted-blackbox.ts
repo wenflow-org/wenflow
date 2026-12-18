@@ -46,6 +46,11 @@ const blackboxActionRequestBodySchema = blackboxActionBodySchema.extend({
 /** POST /sessions/:sessionId/blackbox-step|observe：只读幂等键与期望轨迹数。 */
 const blackboxCommandRequestBodySchema = blackboxCommandBodySchema.prefault({});
 
+/** POST /sessions/:sessionId/blackbox-rerun 请求体：只有显式 allowTriageStory 才放行分诊哨兵，其余原样透传。 */
+const blackboxRerunBodySchema = z.object({
+  allowTriageStory: z.boolean().optional(),
+}).passthrough().prefault({});
+
 /** POST /sessions/:sessionId/autopilot/start：target 缺省 final，maxTurns 由 handler 钳制。 */
 const autopilotStartBodySchema = z.object({
   target: z.string().optional(),
@@ -99,7 +104,7 @@ router.post('/:id/start-blackbox-session', validateBody(startBlackboxSessionBody
   }
 });
 
-router.post('/sessions/:sessionId/blackbox-rerun', async (req: Request, res, next) => {
+router.post('/sessions/:sessionId/blackbox-rerun', validateBody(blackboxRerunBodySchema), async (req: Request, res, next) => {
   try {
     const source = await findSessionById(req.params.sessionId);
     if (!source) return next(new NotFoundError('模拟会话不存在'));

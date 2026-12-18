@@ -495,27 +495,18 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     return Math.min(total, Math.max(masteredCount.value, verifiedCount));
   });
   const allKpMastered = computed(() => knowledgePoints.value.length > 0 && displayMasteredCount.value >= knowledgePoints.value.length);
-  /* 完课入口不提前摆在页头（2026-11-20 用户走查：0/4 知识点时就给「完成」读作催进度/可随时结课）：
-     知识点全部掌握或课堂契约已达标后才出现；想提前离开走 ⋯ 菜单的「结束学习（不计入完成）」，
-     两条语义分开——完成=已学完并计入进度，结束=不结算。 */
+  /* 完课入口不提前摆页头（2026-11-20 走查）；想提前离开走 ⋯「结束学习」；完成=已学完并计入进度，结束=不结算。 */
   const canCompleteLesson = computed(() => {
     if (!session.value || completed.value || extensionMode.value) return false
-    /* 2026-12-18（真实课堂回执）：到了 close 阶段，完成入口可用，met 只做报告，不再由它决定
-       能不能下课。以前 dialogue 在 close 后缺一个 KC 证据就既没有完成按钮、也没有回头教的阶段，
-       只剩“继续练习”和隐藏的“提前结束”。学员点完成仍走服务端结构门（待答检查点/末问确认）。 */
+    /* 2026-12-18：到 close 阶段完成入口即可用（met 只做报告，不再决定能否下课）；服务端结构门仍在。 */
     if (lessonPhase.value?.phase === 'close') return true
-    /* lessonReport 是后端契约的权威口径：它把「课末终检」也算进 met。
-       只看知识点会在终检未通过时误放「完成本节」，点下去必被 409 拒绝
-       （2026-11-20 用户实测：4/4 知识点 + 终检作答空 → 还差几步才能完成）。 */
+    /* lessonReport 是后端契约权威口径（含课末终检）；没有报告时按知识点全部掌握兜底。 */
     if (lessonReport.value) return lessonReport.value.met === true
     if (knowledgePoints.value.length === 0) return true
     return allKpMastered.value
   });
-  /* 知识点已学完但契约还没过（最常见就是课末终检没作答/没通过）：
-     在输入区上方说明还差什么，不能继续摆一颗点了必被拒的「完成本节」。
-     2026-12-04 外部深测 P1-6：判据扩到「课堂已进入收束」——老师已收尾（phase=close）
-     但知识点停在 1/2、契约缺独立证据时，旧口径不显示任何缺口卡，学员只能去 ⋯ 菜单
-     选「结束学习（不计完成）」。缺口卡要把「还差哪几条 + 继续练习」给到学员。 */
+  /* 知识点已学完但契约还没过（如课末终检未作答）：在输入区说明还差什么，不能继续摆必被拒的「完成本节」；
+     判据含「老师已收尾（phase=close）」，缺口卡要给出「还差哪几条 + 继续练习」。 */
   const showFinishBlocked = computed(() =>
     !canCompleteLesson.value &&
     shouldShowFinishGapBanner({

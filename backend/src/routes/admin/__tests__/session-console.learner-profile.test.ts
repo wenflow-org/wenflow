@@ -1,4 +1,3 @@
-// @ts-nocheck -- 纯视图函数测试，构造最小 collectedData 记录。
 import { goalLearnerProfileView } from '../session-console.builders';
 
 /**

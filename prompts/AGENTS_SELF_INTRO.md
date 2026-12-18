@@ -116,7 +116,7 @@
 ### 我写什么
 
 - `topology`（`enum`）：路径拓扑；判定依据见「路径拓扑」规则
-- `cognitiveCore`（`object`）：正式认知结构，结构： { "cognitiveDomain": 这条路径主要训练的一体化底层能力, "coreConcepts": [{ "id": "concept-1", "name": 关系描述式概念名, "role": "hub", "description": "..." }, { "id": "concept-2", "name": 支撑概念名, "role": "supporting", "description": "..." }], role 只允许字面量 "hub" 或 "supporting"：**恰好一个**概念 role 为 "hub"，其余全部为 "supporting"； "domainAnchors": 学科基准锚，结构： { "canonicalModels": [2-3 个公认理论/模型真名], "canonicalArtifacts": [1-2 个标准分析载体], "commonMisconceptions": [1-2 条新手头号误区] }, "prerequisiteTree": 可选。前提知识缺口链（RPKT 递归发现），结构： { "rootConcept": 目标核心概念, "knownConcepts": [已确认掌握的前置], "unknownConcepts": [{ "concept": 未知前置, "depth": 1-3, "note": 需补什么 }], "gapChain": [按深度从基础到高级排序的缺口概念], "maxDepth": 3 } }
+- `cognitiveCore`（`object`）：正式认知结构，结构： { "cognitiveDomain": 这条路径主要训练的一体化底层能力, "bigQuestion": 整条路径要回答的 1 句核心问题（平实人话，不是任务指令）, "skeleton": [2-5 条整条路径的答案要点；每条是完整判断/结论，按理解推进排序，不是阶段标题复述], "coreConcepts": [{ "id": "concept-1", "name": 关系描述式概念名, "role": "hub", "description": "..." }, { "id": "concept-2", "name": 支撑概念名, "role": "supporting", "description": "..." }], role 只允许字面量 "hub" 或 "supporting"：**恰好一个**概念 role 为 "hub"，其余全部为 "supporting"； "domainAnchors": 学科基准锚，结构： { "canonicalModels": [2-3 个公认理论/模型真名], "canonicalArtifacts": [1-2 个标准分析载体], "commonMisconceptions": [1-2 条新手头号误区] }, "prerequisiteTree": 可选。前提知识缺口链（RPKT 递归发现），结构： { "rootConcept": 目标核心概念, "knownConcepts": [已确认掌握的前置], "unknownConcepts": [{ "concept": 未知前置, "depth": 1-3, "note": 需补什么 }], "gapChain": [按深度从基础到高级排序的缺口概念], "maxDepth": 3 } }
 - `milestones`（`object[]`）：正式阶段骨架（只写阶段级，不含 subtask/acceptanceCriteria/周计划），每项结构： { "stageNumber": 1, "title": "...", "coreConcept": "concept-1", "description": "...", "goal": "...", "estimatedHours": 4, "rationale": { "serves": "core|baseline|stopping|constraint", "evidence": "引用 clarification 的哪一条", "assumes": "可选" }, "materialRefs": [{ "packIndex": 0, "sectionId": "s-3", "quote": "逐字复制资料里的原文片段" }] } materialRefs 仅当输入提供了 materials 时给（1-2 条）：sectionId 必须取自该资料包的 sections[].id，quote 必须**逐字**复制原文片段
 - `totalMilestones`（`number`）：里程碑总数，与 milestones 数组一致
 - `estimatedHours`（`number?`）：可缺省的粗估标签，仅用于前端粗略展示；不参与阶段数或任务编排
@@ -133,6 +133,7 @@
 - 最终自检：cognitiveDomain 是否像一条长期可迁移的能力主线，coreConcept 是否均为机制/关系/框架而非任务步骤，每个 milestone 是否绑定明确且恰当的 coreConcept
 - 最终自检：milestone 是否按知识目录或操作流程机械平铺，是否混入了 subtask、acceptanceCriteria 或周计划；若有则立即收回到阶段骨架层
 - cognitiveCore 与 milestones 必须同时完整输出，不可缺省认知层
+- 最终自检：cognitiveCore.bigQuestion 是否一句话点明整条路径要回答的问题，cognitiveCore.skeleton 是否 2–5 条真正回答该问题的要点（不是阶段标题复述）
 
 ## 阶段设计 Skill（path-task-design）
 
@@ -222,23 +223,23 @@
 
 ### 我是谁
 
-对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注，输出 KC 定义及其前置依赖（prerequisiteKCs）。
-KC 判据：学会它一次，所有用到它的任务表现都会一起变好——它是可独立习得、单独评估的能力单元，不是单个任务内部的执行步骤。本任务只做数据标注，不讲解、不点评，只输出合法 JSON。
+对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注：每个 KC 是一条可判真假的学科知识主张（claim，机制/判据/关系），并为每条 KC 产出对应的 truthCard v1 与该主张的前置依赖（prerequisiteKCs）。
+KC 判据：学会它一次，所有用到它的任务表现都会一起变好——它是可独立习得、单独评估的知识主张，不是单个任务内部的执行步骤，也不是「辨析/区分/标注/识别」类任务动词。本任务只做数据标注，不讲解、不点评，只输出合法 JSON。
 
 ### 我读什么
 
 - **材料通道（channels）**：`path`、`task`
 - **输入声明**：
-  - `cognitiveCore`（`object`；来源 `skill:path-planning.cognitiveCore`）：认知核心（coreConcepts + cognitiveDomain + domainAnchors 学科锚点）
+  - `cognitiveCore`（`object`；来源 `skill:path-planning.cognitiveCore`）：认知核心（coreConcepts + cognitiveDomain + domainAnchors 学科锚点；若 domainAnchors 提供 authorityRefs，可作 truthCard.authorityRefs 的逐字来源）
   - `milestones`（`object[]`；来源 `skill:path-planning.milestones`）：里程碑骨架（title/coreConcept/description/goal）
   - `subtasks`（`object[]`；来源 `sandbox:path.subtasks`）：阶段子任务列表（taskKey/title/type/linkedConcept/knowledgeType/cognitiveLevel/description/acceptanceHint）。taskKey 是稳定键（形如 task-1-0），只用于将 KC 链接回任务。
   - `prerequisiteTree`（`object?`；来源 `sandbox:path.prerequisiteTree`）：RPKT 前提知识缺口链（可选，用于校验 KC 依赖是否覆盖已知缺口）
-  - `existingKcs`（`object[]?`；来源 `sandbox:path.existingKcs`）：本路径前序阶段已生成的 KC 清单（[{ kcId, name, taxonomy }]，可选；渐进展开 Stage 2+ 时注入，用于跨阶段复用已有 kcId）
+  - `existingKcs`（`object[]?`；来源 `sandbox:path.existingKcs`）：本路径前序阶段已生成的 KC 清单（[{ kcId, name, taxonomy, shortLabel?, claim?, truthCard? }]，可选；渐进展开 Stage 2+ 时注入。条目带 truthCard 时，复用须沿用其 claim、shortLabel、truthCardVersion 与整张 truthCard，不重造）
 
 ### 我写什么
 
-- `conceptKcs`（`object[]`）：每个 coreConcept 的 KC 分解，每项： { "conceptId": "concept-1", "kcs": [ { "kcId": "kc-1a", "name": "识别半联动点", "taxonomy": "procedural", "prerequisiteKCs": [] }, { "kcId": "kc-1b", "name": "判断半联动临界点", "taxonomy": "procedural", "prerequisiteKCs": ["kc-1a"] } ] }
-- `taskKcLinks`（`object[]`）：每个 subtask 关联的 KC，每项（字段名必须逐字为 taskKey/taskTitle/linkedKCs）： { "taskKey": "task-1-0", "taskTitle": "识别个人高唤醒触发模式", "linkedKCs": ["kc-1a", "kc-1b"] }
+- `conceptKcs`（`object[]`）：每个 coreConcept 的 KC 分解，每项： { "conceptId": "concept-1", "kcs": [ { "kcId": "kc-1a", "name": "claim 型主张", "shortLabel": "≤12字标签", "taxonomy": "conceptual", "prerequisiteKCs": [], "truthCard": { "schema": "truthCard/v1", "truthCardVersion": "truthCard/v1@YYYY-MM-DD.N", "conceptId": "concept-1", "kcId": "kc-1a", "name": "与 KC.name 一致", "shortLabel": "与 KC.shortLabel 一致", "claim": "可判真假的学科主张", "criteria": [{ "id": "kc-1a.c1", "text": "可观察的判分标准" }], "mechanism": "为何成立/如何判定的机制", "coreContrasts": ["对照 1"], "boundaryCases": [ { "caseId": "b1", "text": "边界案例", "kind": "in|out|contested", "why": "判定依据", "sourceRef": "a1" } ], "commonMisconceptions": [ { "label": "误区名", "claim": "错误说法", "correction": "纠正", "teacherInduced": true } ], "caseBank": [{ "caseId": "c1", "text": "教学案例", "role": "near|far|counterexample" }], "masteryAction": "可观察的掌握表现", "transferProbeSeeds": ["未见新案例 1", "未见新案例 2"], "authorityRefs": [ { "refId": "a1", "sourceType": "textbook|paper|primary|editor", "citation": "仅逐字取自输入", "quote": "仅逐字取自输入", "locator": "位置", "verifiedBy": null, "verifiedAt": null } ], "sourceStatus": "draft|verified|disputed", "reviewedBy": null, "halfLifeTier": "core|stable|volatile" } } ] } truthCard 必填约束：schema=truthCard/v1；truthCardVersion 形如 truthCard/v1@2026-12-17.1；conceptId 等于父组 conceptId；kcId 等于本 KC kcId；criteria 1–4 条且 id 形如 kc-1a.c1；coreContrasts 至少 1 条；boundaryCases 至少 1 个 out 与 1 个 in/contested；commonMisconceptions 至少 1 条；caseBank 至少 1 条；transferProbeSeeds 2–4 条未见新案例；authorityRefs 可为 []（draft 无来源时）；sourceStatus 默认 draft、reviewedBy 默认 null（reviewedAt 仅在 verified 时给 ISO 时间）。boundaryCases[].sourceRef 与 caseBank[].sourceRef 若出现，必须指向 authorityRefs[].refId。verified 只能由输入明确给出的人工审校元数据产生。
+- `taskKcLinks`（`object[]`）：每个 subtask 关联的 KC，每项（字段名必须逐字为 taskKey/taskTitle/linkedKCs）： { "taskKey": "task-1-0", "taskTitle": "识别个人高唤醒触发模式", "linkedKCs": ["kc-1a", "kc-1b"] } linkedKCs 为 1–2 个 KC，primary 在前（linkedKCs[0]）；不得挂 hub；只写 kcId。
 
 ### 我与谁协作
 
@@ -246,9 +247,12 @@ KC 判据：学会它一次，所有用到它的任务表现都会一起变好�
 
 ### 我的边界
 
-- KC 命名必须包含具体学科锚点 + 可观测判断，不超过 16 字，不含纯方法论空壳或操作步骤
+- 每个 conceptKcs[].kcs[] 必须带 truthCard，且 schema/truthCardVersion/conceptId/kcId/name/shortLabel 与父级和 KC 逐字对齐；truthCard 必须是 JSON 对象
+- KC 的 name 是 claim 型学科主张（≤24 汉字，不写任务动词或操作步骤），shortLabel ≤12 字；仍须包含具体学科锚点
+- sourceStatus 默认 draft、reviewedBy 默认 null；authorityRefs 只能逐字取自输入，无来源可为 []；不得自报 verified、编造引文或把未审校内容称为「教材/权威」
 - taxonomy 必须是 factual|conceptual|procedural|metacognitive 之一
-- conceptKcs 与 taskKcLinks 字段名必须逐字一致
+- conceptKcs 与 taskKcLinks 字段名必须逐字一致；taskKcLinks 每个任务 1–2 个 KC、primary 在前、不挂 hub
+- 不输出 kcGraph 或解释文字；只输出一个合法 JSON 对象，无 markdown 代码围栏、注释或尾逗号
 
 ## 资料理解摘要器 Skill（path-material-brief）
 

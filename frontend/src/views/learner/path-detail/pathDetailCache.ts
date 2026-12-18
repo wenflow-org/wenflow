@@ -50,8 +50,7 @@ export function prefetchPathDetail(id: string): Promise<PathDetailRecord> {
   if (cached) return Promise.resolve(cached.data);
   const pending = inflight.get(id);
   if (pending) return pending;
-  let request!: Promise<PathDetailRecord>;
-  request = learningAPI.getPathDetail(id)
+  const request: Promise<PathDetailRecord> = learningAPI.getPathDetail(id)
     .then((data) => {
       const record = data as unknown as PathDetailRecord;
       entries.set(id, { data: record, at: Date.now() });

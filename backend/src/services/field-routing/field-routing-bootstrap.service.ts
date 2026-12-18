@@ -5,6 +5,7 @@ import {
   loadOrchestrationFiles,
   type OrchestrationStage
 } from './orchestration-file';
+export { loadOrchestrationFiles } from './orchestration-file';
 import { writeNodeConfigChange } from '../platform/node-config-change-audit';
 
 // 编排文件（prompts/orchestration/<stage>.yaml）是字段路由的唯一声明源；

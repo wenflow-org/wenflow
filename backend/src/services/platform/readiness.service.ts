@@ -1,8 +1,7 @@
 import { decryptSecret } from '../../utils/secret-crypto';
 import { isPlaceholderApiKey } from '../../utils/api-key-placeholder';
-import { buildFieldRoutingSeedManifest, detectFieldRoutingDrift } from '../field-routing/field-routing-bootstrap.service';
+import { buildFieldRoutingSeedManifest, detectFieldRoutingDrift, loadOrchestrationFiles } from '../field-routing/field-routing-bootstrap.service';
 import { checkSkillsReadiness } from '../skill-registry/skills-readiness.service';
-import { loadOrchestrationFiles } from '../field-routing/orchestration-file';
 import { logger } from '../../utils/logger';
 import { access, readdir } from 'fs/promises';
 import path from 'path';
