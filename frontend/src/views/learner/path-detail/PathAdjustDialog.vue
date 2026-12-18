@@ -169,14 +169,12 @@
               @click="emit('update:adjustScope', 'from'); emit('update:adjustFromStage', adjustFromStage ?? reshapeFromOptions[0]?.stageNumber ?? null)"
             >指定阶段起</button>
           </div>
-          <p class="adjust-scope__summary" aria-live="polite">{{ adjustScopeSummary }}</p>
           <div
             v-if="adjustScope === 'from' && reshapeFromOptions.length"
             class="adjust-stagepick"
             role="radiogroup"
             aria-label="起始阶段"
           >
-            <p class="adjust-stagepick__label">从哪一阶段开始</p>
             <div class="adjust-stagepick__list">
               <button
                 v-for="s in reshapeFromOptions"
@@ -275,7 +273,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import type { ReplanSignalDTO } from '@/api/learning';
 import type { BlockingSession } from './usePathAdjust';
 
@@ -340,16 +338,6 @@ function stageChoiceTitle(stage: { stageNumber: number; title: string }): string
   const fallback = `第 ${stage.stageNumber} 阶段`;
   return stage.title && stage.title !== fallback ? stage.title : '';
 }
-
-/** 范围说明：一段人话讲清「从哪改到哪」，替代原先「从第 [select] 阶段起」的截断句子。 */
-const adjustScopeSummary = computed(() => {
-  const no = props.firstOpenStageNo;
-  if (props.adjustScope === 'next') return no ? `只调整第 ${no} 阶段，后续阶段保持原样。` : '只调整当前阶段，后续阶段保持原样。';
-  if (props.adjustScope === 'rest') return '从当前阶段到路径末尾，全部重新安排。';
-  const picked = props.reshapeFromOptions.find((s) => s.stageNumber === props.adjustFromStage);
-  if (!picked) return '先选一个起始阶段：从那里到路径末尾重新安排，之前的不变。';
-  return `从第 ${picked.stageNumber} 阶段「${picked.title}」起，到路径末尾重新安排；之前的阶段保持原样。`;
-});
 
 /** 打开即移焦到弹窗（原来由父级的 adjustDialogRef 完成）。 */
 watch(() => props.adjustDialogOpen, (open) => {

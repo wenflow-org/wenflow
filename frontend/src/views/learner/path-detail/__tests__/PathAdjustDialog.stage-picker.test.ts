@@ -65,7 +65,9 @@ describe('PathAdjustDialog 指定阶段起', () => {
     expect(items[0].attributes('aria-checked')).toBe('true')
     expect(items[0].text()).toContain('第 2 阶段')
     expect(items[0].text()).toContain('拆解下一 token 预测目标与似然')
-    expect(wrapper.text()).toContain('从第 2 阶段「拆解下一 token 预测目标与似然」起，到路径末尾重新安排；之前的阶段保持原样。')
+    expect(wrapper.find('.adjust-scope__summary').exists(), '分段条与阶段列表已表达范围，不再复读解释句').toBe(false)
+    expect(wrapper.find('.adjust-stagepick__label').exists(), '不再用提问句当可见标题').toBe(false)
+    expect(wrapper.find('.adjust-stagepick').attributes('aria-label')).toBe('起始阶段')
   })
 
   it('直接点选阶段行即发出新的起点，不用打开下拉', async () => {
@@ -75,14 +77,14 @@ describe('PathAdjustDialog 指定阶段起', () => {
     expect(wrapper.emitted('update:adjustFromStage')?.at(-1)).toEqual([3])
   })
 
-  it('切回只改当前阶段时列表收起，范围说明同步', async () => {
+  it('切回只改当前阶段时列表收起，也不再渲染范围说明', async () => {
     const wrapper = mountDialog()
     await wrapper.findAll('.adjust-scope__seg-btn')[0].trigger('click')
     expect(wrapper.emitted('update:adjustScope')?.at(-1)).toEqual(['next'])
     expect(wrapper.emitted('update:adjustFromStage')?.at(-1)).toEqual([null])
     const next = mountDialog({ adjustScope: 'next', adjustFromStage: null })
     expect(next.find('.adjust-stagepick').exists()).toBe(false)
-    expect(next.text()).toContain('只调整第 2 阶段，后续阶段保持原样。')
+    expect(next.find('.adjust-scope__summary').exists()).toBe(false)
   })
 
   it('从其他范围切到指定阶段起时默认选中第一个可选阶段', async () => {

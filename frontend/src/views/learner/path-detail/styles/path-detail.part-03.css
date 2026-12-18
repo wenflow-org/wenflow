@@ -131,9 +131,7 @@
 .detail-portal .adjust-scope__seg-btn.is-on { background: var(--surface); color: var(--blue-deep); box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 12%, transparent); }
 .detail-portal .adjust-scope__seg-btn:focus-visible,
 .detail-portal .adjust-stagepick__item:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
-.detail-portal .adjust-scope__summary { margin: 8px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.55; color: var(--muted); }
 .detail-portal .adjust-stagepick { margin-top: 9px; padding: 9px; border: 1px solid var(--line); border-radius: var(--wf-radius-lg); background: color-mix(in srgb, var(--ink) 2.5%, transparent); }
-.detail-portal .adjust-stagepick__label { margin: 0 0 6px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); }
 .detail-portal .adjust-stagepick__list { display: grid; gap: 4px; max-height: 216px; overflow-y: auto; }
 .detail-portal .adjust-stagepick__item { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px 9px; border: 1px solid transparent; border-radius: var(--wf-radius-md); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
 .detail-portal .adjust-stagepick__item:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
