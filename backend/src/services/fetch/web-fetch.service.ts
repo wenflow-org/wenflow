@@ -1,14 +1,13 @@
 /**
  * 网页抓取编排服务（外挂能力 web-fetch 的运行时入口）。
  *
- * 职责：校验入参 → 按 FETCH_PROVIDER 顺序逐个 provider 尝试 → 失败自动降级 →
- * 返回统一结构（含实际命中的 provider 与尝试链）。
+ * 职责：校验入参 → 按 FETCH_PROVIDER（平台配置单档只有一家）逐个 provider 尝试 →
+ * 失败时按传入顺序继续 → 返回统一结构（含实际命中的 provider 与尝试链）。
  *
- * 降级语义与 services/search 的关键差异：
+ * 多 provider 编排语义（内部能力仍可注入尝试顺序；平台界面已单档）：
  * search 是「整体成功/失败」，而 fetch 在 provider 内部就是「部分成功」——
  * 某条 URL 失败不影响其余。因此这里把「一条都没抓到」视为该 provider 未达成目标，
- * 继续尝试下一个 provider（不同 provider 的抓取能力确实不同），
- * 并把最后一次的部分失败明细作为错误细节带出，而不是静默返回空结果。
+ * 继续尝试下一个 provider，并把最后一次的部分失败明细作为错误细节带出。
  */
 
 import { logger } from '../../utils/logger';
@@ -88,7 +87,7 @@ export async function fetchWeb(request: FetchRequest, options: FetchWebOptions =
       // 可选优化参数（缓存 ttl / 单 URL 超时）不被支持 ≠ 抓取能力不匹配：剥掉参数在同一 provider
       // 上重试一次，而不是把整个 provider 踢出降级链。
       // （2026-09-26 真实数据：TinyFish fetch 上游不可用时，Tavily 因 ttl 直接拒跑，降级链上
-      // 再无 provider → 抓取全链断，联网采集全体退化为 not_found。）
+ // 再无 provider → 抓取失败，联网采集全体退化为 not_found。）
       if (
         error instanceof FetchError &&
         error.code === 'FETCH_PROVIDER_UNSUPPORTED' &&

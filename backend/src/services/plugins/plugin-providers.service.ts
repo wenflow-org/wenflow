@@ -86,7 +86,7 @@ export interface PluginChannelView {
   /** true = 顺序由代码固定，界面上不给排（见 PluginChannelDef.orderFixed） */
   orderFixed: boolean;
   /**
-   * true = 不做链式降级（搜索 / 决策，2026-11-10）：运行时只取 order[0]，
+   * true = 不做链式降级（搜索 / 决策 2026-11-10，抓取 2026-12-18）：运行时只取 order[0]，
    * 界面只留「用哪一家」。保存时也只落第一个。
    */
   single: boolean;

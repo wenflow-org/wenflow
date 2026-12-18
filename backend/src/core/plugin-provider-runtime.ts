@@ -119,7 +119,7 @@ export function resolveOrder(
         .filter((id) => known.has(id))
     : [];
   const resolved = (stored?.length ? [...stored] : (envOrder.length ? envOrder : [...channel.defaultOrder]));
-  /* 不做链式降级的通道（搜索 / 决策，2026-11-10）：只留第一个。
+  /* 不做链式降级的通道（搜索 / 决策 2026-11-10，抓取 2026-12-18）：只留第一个。
      这样调用侧拿到的顺序长度恒为 1，失败即报错，不会再自动换下一家。 */
   return channel.single ? resolved.slice(0, 1) : resolved;
 }

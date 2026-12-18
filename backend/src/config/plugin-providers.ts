@@ -57,6 +57,7 @@ export interface PluginChannelDef {
    * 不做链式降级（2026-11-10 用户「搜索，决策，都不做链式降级了」）：
    * 运行时只取顺序里的第一个 provider，失败就报错，不再换下一家；
    * 界面上也不再给「备用 / 排序」，只留一个「用哪家」的选择。
+   * 2026-12-18 用户「抓取为什么还来主用？」：抓取也改单档，界面不再出现主用 / 备用。
    */
   single?: boolean;
 }
@@ -93,6 +94,7 @@ export const PLUGIN_CONFIGS: readonly PluginConfigDef[] = [
         label: '抓取',
         orderEnv: 'FETCH_PROVIDER',
         defaultOrder: ['tinyfish', 'tavily', 'exa'],
+        single: true,
       },
     ],
     providers: [

@@ -1,12 +1,12 @@
 /**
  * 网页抓取 Skill（外挂能力，handler-only / 无 LLM prompt）。
  *
- * 定位：把 backend/src/services/fetch 的 provider 抽象（TinyFish / Tavily / Exa + 降级链）
+ * 定位：把 backend/src/services/fetch 的 provider 抽象（TinyFish / Tavily / Exa，单选一家）
  * 暴露为统一的 Skill 入口，供 Capability Runtime / 平台工具调用。
  *
  * 与 web-search 的分工：search 负责"找到"（返回 URL 列表与摘要），
  * fetch 负责"读到"（给定 URL 返回正文）。二者并列，不合并——
- * 入参契约不同（query vs urls），且搜索与抓取的降级链是两套。
+ * 入参契约不同（query vs urls），且搜索与抓取各自选一家服务。
  *
  * 配置：backend/.env 的 FETCH_PROVIDER / FETCH_API_KEY（TinyFish Fetch 免费，缺省复用 SEARCH_API_KEY）。
  */

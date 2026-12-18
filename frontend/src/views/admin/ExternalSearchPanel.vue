@@ -25,16 +25,16 @@
         <button
           type="button"
           class="mk-link"
-          :disabled="cardTesting || loading || !primaryProbeTargets.length"
-          title="用已保存的密钥与地址，实测当前主用的搜索 / 抓取服务；不写库"
-          @click="testPrimaryProviders"
+          :disabled="cardTesting || loading || !probeTargets.length"
+          title="用已保存的密钥与地址，实测当前选择的搜索 / 抓取服务；不写库"
+          @click="testProviders"
         >{{ cardTesting ? '测试中…' : '测试' }}</button>
         <button type="button" class="mk-btn mk-btn--sm" @click="openConfig">配置</button>
         <MkSwitch
           :model-value="enabled"
           :state-text="enabled ? (health.bad ? '待配置' : '启用') : '停用'"
           :tone="enabled && health.bad ? 'warn' : 'default'"
-          :title="enabled && health.bad ? '允许先开后配：调用会失败，补齐主用服务密钥后自动恢复' : undefined"
+          :title="enabled && health.bad ? '允许先开后配：调用会失败，补齐搜索 / 抓取服务密钥后自动恢复' : undefined"
           :busy="toggling"
           aria-label="联网搜索开关"
           @update:model-value="toggleEnabled"
@@ -59,48 +59,17 @@
           <div class="mk-modal__body xsp-config">
             <section class="xsp-sec">
               <h4 class="mk-section__title">服务</h4>
-              <p class="xsp-sec__hint">搜索只选一家；抓取按顺序回退——主用失败时自动试下一家。</p>
               <div v-for="channel in configTarget?.channels ?? []" :key="channel.id" class="xsp-row">
                 <span class="xsp-row__k">{{ channel.label }}</span>
                 <div class="xsp-row__ctrl">
-                  <template v-if="channel.single">
-                    <MkSelect
-                      :model-value="orderOf(channel.id)[0] || ''"
-                      :options="providerOptions()"
-                      :aria-label="`选择${channel.label}服务`"
-                      @update:model-value="setSingleProvider(channel.id, $event)"
-                    />
-                  </template>
-                  <template v-else>
-                    <span
-                      v-for="(pid, i) in orderOf(channel.id)"
-                      :key="pid"
-                      class="xsp-prio"
-                      :title="providerConfiguredOf(pid) ? '已配置' : '缺少密钥'"
-                    >
-                      <span class="xsp-prio__rank">{{ i === 0 ? '主用' : `备用 ${i}` }}</span>
-                      <strong class="xsp-prio__name">{{ providerLabelOf(pid) }}</strong>
-                      <span v-if="orderOf(channel.id).length > 1" class="xsp-prio__ops">
-                        <button type="button" class="xsp-prio__op" aria-label="上移" :disabled="i === 0"
-                                @click="moveInOrder(channel.id, i, -1)">↑</button>
-                        <button type="button" class="xsp-prio__op" aria-label="下移"
-                                :disabled="i === orderOf(channel.id).length - 1"
-                                @click="moveInOrder(channel.id, i, 1)">↓</button>
-                        <button type="button" class="xsp-prio__op" aria-label="移出链"
-                                @click="removeFromOrder(channel.id, i)">✕</button>
-                      </span>
-                    </span>
-                    <MkSelect
-                      v-if="availableOf(channel.id).length"
-                      :model-value="''"
-                      :options="addOptionsOf(channel.id)"
-                      placeholder="＋ 加入备用"
-                      :aria-label="`把 provider 加入${channel.label}备用`"
-                      @change="onAddToOrder(channel.id, $event)"
-                    />
-                  </template>
+                  <MkSelect
+                    :model-value="orderOf(channel.id)[0] || ''"
+                    :options="providerOptions()"
+                    :aria-label="`选择${channel.label}服务`"
+                    @update:model-value="setSingleProvider(channel.id, $event)"
+                  />
                 </div>
-                <span v-if="channel.single && !providerConfiguredOf(orderOf(channel.id)[0])" class="xsp-row__state">
+                <span v-if="!providerConfiguredOf(orderOf(channel.id)[0])" class="xsp-row__state">
                   <span class="mk-badge mk-badge--sm mk-badge--warn">缺少密钥</span>
                 </span>
               </div>
@@ -110,20 +79,12 @@
               <h4 class="mk-section__title">密钥与地址</h4>
               <!-- 测试语义（2026-12-13 用户「联网这块不顺手」）：探测走的是**已保存**的
                    provider 配置；刚改完密钥就点「测试」测到的仍是旧值，必须先保存。 -->
-              <p class="xsp-sec__hint">测试使用已保存的密钥与地址；改完请先保存再测试。</p>
-              <div v-for="provider in chainProviders" :key="provider.id" class="xsp-provider">
+              <div v-for="provider in selectedProviders" :key="provider.id" class="xsp-provider">
                 <header class="xsp-provider__head">
                   <strong class="xsp-provider__name">{{ provider.label }}</strong>
                   <span v-if="provider.configured" class="mk-badge mk-badge--sm mk-badge--ok">已配置</span>
                   <span v-else class="mk-badge mk-badge--sm mk-badge--warn">缺少密钥</span>
                   <span class="xsp-provider__spacer"></span>
-                  <button
-                    v-if="hasChainChannel && inFetchChain(provider.id) && !isPrimaryOf(provider.id)"
-                    type="button"
-                    class="mk-link"
-                    title="把这个服务提到抓取链首位（搜索主用在上面单独选）；密钥可以保存时一起补"
-                    @click="setPrimaryOf(provider.id)"
-                  >设为主用</button>
                   <button
                     type="button"
                     class="mk-link mk-link--hold"
@@ -218,7 +179,7 @@ const stateFailed = ref(false)
 const toggling = ref(false)
 /* 卡面直测（2026-12-13）：此前只有打开配置弹窗才能知道服务通不通，
    而弹窗里的「测试」读的是已保存配置，与卡面看到的是同一份。
-   卡面给一条测试入口，用已保存的主用服务实测搜索 + 抓取，结果就地显示。 */
+   卡面给一条测试入口，用已保存的搜索 / 抓取服务实测，结果就地显示。 */
 const cardProbe = ref<{ ok: boolean; text: string } | null>(null)
 const cardTesting = ref(false)
 
@@ -237,14 +198,14 @@ function summaryOf(cfg: PluginConfig): Array<{ k: string; v: string }> {
     lines.push({ k: '搜索', v: search.map(providerLabel).join(' · ') })
   }
   if (fetch.length && fetch.join(',') !== search.join(',')) {
-    lines.push({ k: '抓取', v: fetch.map(providerLabel).join(' → ') })
+    lines.push({ k: '抓取', v: fetch.map(providerLabel).join(' · ') })
   }
   return lines
 }
 
 const summary = computed(() => (config.value ? summaryOf(config.value) : []))
 
-/** 只判各通道链首：备选缺密钥不影响当前调用，不算「跑不起来」 */
+/** 只判各通道当前选择：选中的服务缺密钥才算「跑不起来」 */
 const health = computed<{ bad: boolean; label: string }>(() => {
   const cfg = config.value
   if (!cfg) return { bad: false, label: '' }
@@ -256,17 +217,17 @@ const health = computed<{ bad: boolean; label: string }>(() => {
   return { bad: missing.length > 0, label: missing.map((p) => p.label).join(' / ') }
 })
 
-/** 卡面测试只测两条链的链首（搜索单档 / 抓取主用），去重后逐个实测 */
-const primaryProbeTargets = computed<Array<{ id: string; label: string }>>(() => {
+/** 卡面测试只测搜索 / 抓取当前选中的服务，去重后逐个实测 */
+const probeTargets = computed<Array<{ id: string; label: string }>>(() => {
   const cfg = config.value
   if (!cfg) return []
   const ids = [...new Set(cfg.channels.map((ch) => ch.order[0]).filter((id): id is string => !!id))]
   return ids.map((id) => ({ id, label: cfg.providers.find((p) => p.id === id)?.label || id }))
 })
 
-async function testPrimaryProviders() {
+async function testProviders() {
   if (cardTesting.value) return
-  const targets = primaryProbeTargets.value
+  const targets = probeTargets.value
   if (!targets.length) {
     toast.error('还没有配置搜索服务')
     return
@@ -382,42 +343,14 @@ function closeConfig() {
 function orderOf(channelId: string): string[] {
   return orderDraft.value[channelId] ?? []
 }
-function setOrder(channelId: string, next: string[]) {
-  orderDraft.value = { ...orderDraft.value, [channelId]: next }
-}
 function setSingleProvider(channelId: string, id: string) {
-  if (id) setOrder(channelId, [id])
-}
-function providerLabelOf(providerId: string): string {
-  return configTarget.value?.providers.find((p) => p.id === providerId)?.label || providerId
+  if (id) orderDraft.value = { ...orderDraft.value, [channelId]: [id] }
 }
 function providerConfiguredOf(providerId: string): boolean {
   return configTarget.value?.providers.find((p) => p.id === providerId)?.configured ?? false
 }
 function providerOptions() {
   return (configTarget.value?.providers ?? []).map((p) => ({ value: p.id, label: p.label }))
-}
-function availableOf(channelId: string) {
-  const used = new Set(orderOf(channelId))
-  return (configTarget.value?.providers ?? []).filter((p) => !used.has(p.id))
-}
-function addOptionsOf(channelId: string) {
-  return availableOf(channelId).map((p) => ({ value: p.id, label: p.label }))
-}
-function moveInOrder(channelId: string, index: number, delta: number) {
-  const list = [...orderOf(channelId)]
-  const target = index + delta
-  if (target < 0 || target >= list.length) return
-  ;[list[index], list[target]] = [list[target], list[index]]
-  setOrder(channelId, list)
-}
-function removeFromOrder(channelId: string, index: number) {
-  const list = orderOf(channelId)
-  if (list.length <= 1) return
-  setOrder(channelId, list.filter((_, i) => i !== index))
-}
-function onAddToOrder(channelId: string, id: string) {
-  if (id) setOrder(channelId, [...orderOf(channelId), id])
 }
 function fieldPlaceholder(field: ProviderField): string {
   return field.secret ? '留空则不修改' : field.placeholder
@@ -429,30 +362,8 @@ function toggleClearKey(providerId: string) {
   clearKeys.value = { ...clearKeys.value, [providerId]: !clearKeys.value[providerId] }
 }
 
-const hasChainChannel = computed(() => (configTarget.value?.channels ?? []).some((ch) => !ch.single))
-function isPrimaryOf(providerId: string): boolean {
-  const chains = (configTarget.value?.channels ?? [])
-    .filter((ch) => !ch.single && orderOf(ch.id).includes(providerId))
-  return chains.length > 0 && chains.every((ch) => orderOf(ch.id)[0] === providerId)
-}
-/** 「设为主用」只作用于抓取链：搜索是单档选择，不该出现一枚点了没反应的按钮 */
-function inFetchChain(providerId: string): boolean {
-  return (configTarget.value?.channels ?? []).some(
-    (ch) => !ch.single && orderOf(ch.id).includes(providerId),
-  )
-}
-function setPrimaryOf(providerId: string) {
-  const next: Record<string, string[]> = { ...orderDraft.value }
-  for (const channel of configTarget.value?.channels ?? []) {
-    if (channel.single) continue
-    const list = orderOf(channel.id)
-    if (!list.includes(providerId)) continue
-    next[channel.id] = [providerId, ...list.filter((id) => id !== providerId)]
-  }
-  orderDraft.value = next
-}
-
-const chainProviders = computed<Provider[]>(() => {
+/** 当前已选服务（搜索 / 抓取并集）的密钥与地址卡 */
+const selectedProviders = computed<Provider[]>(() => {
   const ids: string[] = []
   for (const channel of configTarget.value?.channels ?? []) {
     for (const id of orderOf(channel.id)) if (!ids.includes(id)) ids.push(id)
@@ -509,7 +420,7 @@ async function saveConfig() {
     if (Object.keys(patch).length) providers[provider.id] = patch
   }
   const orders = ordersDirty.value
-    ? Object.fromEntries(cfg.channels.map((ch) => [ch.id, ch.single ? orderOf(ch.id).slice(0, 1) : orderOf(ch.id)]))
+    ? Object.fromEntries(cfg.channels.map((ch) => [ch.id, orderOf(ch.id).slice(0, 1)]))
     : undefined
   if (!Object.keys(providers).length && !orders) {
     closeConfig()
@@ -591,35 +502,10 @@ defineExpose({ refresh })
 .xsp-config { display: flex; flex-direction: column; gap: 18px; }
 .xsp-sec { display: flex; flex-direction: column; gap: var(--wf-space-3); }
 .xsp-sec + .xsp-sec { padding-top: 18px; border-top: 1px solid var(--mk-line); }
-.xsp-sec__hint { margin: calc(-1 * var(--wf-space-1)) 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.5; }
 .xsp-row { display: flex; align-items: center; gap: var(--wf-space-3); }
 .xsp-row__k { flex: none; width: 42px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .xsp-row__ctrl { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; flex: 1 1 auto; }
 .xsp-row__state { flex: none; }
-.xsp-prio {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--wf-radius-md);
-  background: var(--mk-surface-2);
-}
-.xsp-prio__rank { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.xsp-prio__name { font-size: var(--mk-fs-micro); color: var(--mk-ink); font-weight: 600; }
-.xsp-prio__ops { display: inline-flex; align-items: center; gap: 2px; margin-left: 2px; }
-.xsp-prio__op {
-  border: 0;
-  background: none;
-  padding: 2px 3px;
-  border-radius: var(--wf-radius-xs);
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-muted);
-  cursor: pointer;
-}
-.xsp-prio__op:hover:not(:disabled) { background: var(--mk-hover-surface); color: var(--mk-ink); }
-.xsp-prio__op:disabled { opacity: 0.35; cursor: not-allowed; }
 .xsp-provider {
   display: flex;
   flex-direction: column;

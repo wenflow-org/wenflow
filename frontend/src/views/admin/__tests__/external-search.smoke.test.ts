@@ -41,13 +41,12 @@ function webConfig() {
     ({ key: 'apiKey', label: '密钥', type: 'password', value: '', placeholder, secret: true })
   const apiUrl = (key: string, label: string, placeholder: string) =>
     ({ key, label, type: 'text', value: '', placeholder, secret: false })
-  const order = ['tinyfish', 'tavily', 'exa']
   return {
     id: 'web',
     label: '联网',
     channels: [
-      { id: 'search', label: '搜索', order: [order[0]], single: true },
-      { id: 'fetch', label: '抓取', order },
+      { id: 'search', label: '搜索', order: ['tinyfish'], single: true },
+      { id: 'fetch', label: '抓取', order: ['tinyfish'], single: true },
     ],
     providers: [
       {
@@ -111,8 +110,9 @@ describe('外部检索面板', () => {
     const facts = wrapper.find('.xsp__facts').text()
     expect(facts).toContain('搜索')
     expect(facts).toContain('TinyFish')
-    expect(facts).toContain('抓取')
-    expect(facts).toContain('Tavily → Exa')
+    // 搜索 / 抓取选同一家时只在搜索行报一次，不重复挂一条抓取
+    expect(facts).not.toContain('抓取')
+    expect(facts).not.toContain('→')
     expect(wrapper.text()).not.toContain('生图')
     expect(wrapper.text()).not.toContain('MCP')
     expect(wrapper.find('.mk-switch').exists()).toBe(true)
@@ -136,7 +136,7 @@ describe('外部检索面板', () => {
     wrapper.unmount()
   })
 
-  it('卡面直接测主用服务：按链首去重、成功给绿色读数', async () => {
+  it('卡面直接测当前服务：按通道选择去重、成功给绿色读数', async () => {
     const wrapper = await mountPanel()
     const testBtn = wrapper.findAll('.xsp__foot button').find((b) => b.text() === '测试')!
     await testBtn.trigger('click')
@@ -161,7 +161,7 @@ describe('外部检索面板', () => {
     wrapper.unmount()
   })
 
-  it('配置弹窗：搜索单档、抓取可排主备，密钥排第一列', async () => {
+  it('配置弹窗：搜索 / 抓取都单档，无说明文字与主备标签，密钥排第一列', async () => {
     const wrapper = await mountPanel()
     await wrapper.find('.xsp__foot .mk-btn').trigger('click')
     await flushPromises()
@@ -169,39 +169,46 @@ describe('外部检索面板', () => {
     expect(dialog.exists()).toBe(true)
     expect(dialog.text()).toContain('联网搜索 · 服务配置')
     expect(dialog.findAll('.xsp-row')).toHaveLength(2)
-    expect(dialog.findAll('.xsp-row')[0].text()).not.toContain('备用')
-    expect(dialog.findAll('.xsp-row')[0].findAll('.mk-select')).toHaveLength(1)
-    expect(dialog.findAll('.xsp-row')[1].text()).toContain('主用')
+    for (const row of dialog.findAll('.xsp-row')) {
+      expect(row.findAll('.mk-select')).toHaveLength(1)
+      expect(row.text()).not.toContain('主用')
+      expect(row.text()).not.toContain('备用')
+    }
+    // 2026-12-18 用户：不要解释说明文字，也不要抓取「主用 / 备用」
+    expect(dialog.findAll('.xsp-sec__hint')).toHaveLength(0)
+    expect(dialog.text()).not.toContain('搜索只选一家')
+    expect(dialog.text()).not.toContain('测试使用已保存的密钥与地址')
+    expect(dialog.text()).not.toContain('设为主用')
     const cards = dialog.findAll('.xsp-provider')
-    expect(cards.map((c) => c.find('.xsp-provider__name').text())).toEqual(['TinyFish', 'Tavily', 'Exa'])
+    // 当前搜索 / 抓取都选 TinyFish → 只展开它的密钥与地址；改抓取为 Tavily 时才多出 Tavily 卡
+    expect(cards.map((c) => c.find('.xsp-provider__name').text())).toEqual(['TinyFish'])
     expect(cards.every((c) => c.findAll('input').length === 3)).toBe(true)
     expect(cards[0].findAll('input')[0].attributes('type')).toBe('password')
-    expect((cards[1].findAll('input')[1].element as HTMLInputElement).value).toBe('https://api.tavily.com/search')
+    expect((cards[0].findAll('input')[1].element as HTMLInputElement).value).toBe('https://api.search.tinyfish.ai')
     expect(cards[0].find('.mk-link').exists()).toBe(true) // 测试按钮
-    /* 2026-12-13：探测读的是已保存配置，弹窗里必须说清；「设为主用」只出现在抓取链成员上
-       （搜索是单档选择，链首不该出现一枚点了没反应的按钮）。 */
-    expect(dialog.text()).toContain('测试使用已保存的密钥与地址')
-    const setPrimary = cards.map((c) => c.findAll('button').some((b) => b.text() === '设为主用'))
-    expect(setPrimary).toEqual([false, true, true])
     wrapper.unmount()
   })
 
-  it('改端点、设为主用一起提交（搜索单档只提交选中那家）', async () => {
+  it('抓取也选一家：切换抓取服务、改端点后一起提交单档顺序', async () => {
     const wrapper = await mountPanel()
     await wrapper.find('.xsp__foot .mk-btn').trigger('click')
     await flushPromises()
     const dialog = () => wrapper.find('[role="dialog"][aria-label="联网搜索服务配置"]')
-    const tavily = () => dialog().findAll('.xsp-provider')[1]
-    await tavily().findAll('input')[1].setValue('https://proxy.example/search')
-    await tavily().findAll('button').find((b) => b.text() === '设为主用')!.trigger('click')
+    const fetchSelect = dialog().findAll('.xsp-row')[1].find('.mk-select')
+    await fetchSelect.find('button.mk-select__trigger').trigger('click')
+    const tavilyOpt = fetchSelect.findAll('.mk-listbox-opt').find((o) => o.text() === 'Tavily')!
+    await tavilyOpt.trigger('click')
+    await nextTick()
     await flushPromises()
-    expect(dialog().findAll('.xsp-row')[1].find('.xsp-prio__name').text()).toBe('Tavily')
+    const cards = dialog().findAll('.xsp-provider')
+    expect(cards.map((c) => c.find('.xsp-provider__name').text())).toEqual(['TinyFish', 'Tavily'])
+    await cards[1].findAll('input')[1].setValue('https://proxy.example/search')
     await dialog().findAll('button').find((b) => b.text() === '保存')!.trigger('click')
     await flushPromises()
     expect(saveMock).toHaveBeenCalledWith(
       'web',
       { tavily: { searchEndpoint: 'https://proxy.example/search' } },
-      { search: ['tinyfish'], fetch: ['tavily', 'tinyfish', 'exa'] },
+      { search: ['tinyfish'], fetch: ['tavily'] },
     )
     wrapper.unmount()
   })

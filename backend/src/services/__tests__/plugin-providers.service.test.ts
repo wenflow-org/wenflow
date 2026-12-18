@@ -97,12 +97,12 @@ describe('plugin-providers（插件外部服务配置）', () => {
        2026-11-04 写死的顺序恢复可排，优先级回到「平台保存 → 通道环境变量 → 目录默认」。
        本用例设了 SEARCH_PROVIDER=tinyfish,tavily，所以 exa 不在链上。 */
     expect(view.channels.every((c) => c.orderFixed)).toBe(false);
-    /* 2026-11-10 用户「搜索，决策，都不做链式降级了」：搜索通道 single，
-       环境变量给了两家人也只取第一家；抓取仍是降级链，两家都在。 */
+    /* 2026-11-10 用户「搜索，决策，都不做链式降级了」：搜索通道 single；
+       2026-12-18 用户「抓取为什么还来主用？」：抓取也改单档——环境变量给了两家人也只取第一家。 */
     expect(view.channels[0].single).toBe(true);
     expect(view.channels[0].order).toEqual(['tinyfish']);
-    expect(view.channels[1].single).toBe(false);
-    expect(view.channels[1].order).toEqual(['tinyfish', 'tavily']);
+    expect(view.channels[1].single).toBe(true);
+    expect(view.channels[1].order).toEqual(['tinyfish']);
     const tinyfish = view.providers.find((p) => p.id === 'tinyfish');
     expect(tinyfish?.configured).toBe(true);
     expect(tinyfish?.keySource).toBe('env');
@@ -151,12 +151,13 @@ describe('plugin-providers（插件外部服务配置）', () => {
   /* ---------- 通道优先级（2026-10-26 用户「用户可以自己配置优先级」） ----------
      联网的搜索 / 抓取 2026-11-04 起顺序内置，这里改用决策通道（仍可排）验证同一套机制。 */
 
-  it('通道优先级：保存后平台顺序优先，并随视图下发（用抓取链验证，搜索/决策已改单档）', async () => {
+  it('抓取不再做链式降级：保存多家只留第一家，运行时与视图同口径', async () => {
     await loadPluginProviderConfig();
     await savePluginProviderConfig('web', { orders: { fetch: ['exa', 'tavily'] } });
-    expect(readPluginChannelOrder('web', 'fetch')).toEqual(['exa', 'tavily']);
+    expect(readPluginChannelOrder('web', 'fetch')).toEqual(['exa']);
     const view = await getPluginProviderConfig('web');
-    expect(view.channels.find((c) => c.id === 'fetch')?.order).toEqual(['exa', 'tavily']);
+    expect(view.channels.find((c) => c.id === 'fetch')?.order).toEqual(['exa']);
+    expect(view.channels.find((c) => c.id === 'fetch')?.single).toBe(true);
   });
 
   it('搜索不做链式降级：保存多家只留第一家', async () => {
@@ -174,21 +175,21 @@ describe('plugin-providers（插件外部服务配置）', () => {
     await savePluginProviderConfig('web', { orders: { fetch: ['exa'] } });
     expect(readPluginChannelOrder('web', 'fetch')).toEqual(['exa']);
     await savePluginProviderConfig('web', { orders: { fetch: [] } });
-    // 空数组 = 删覆盖，回落到环境变量 FETCH_PROVIDER=tinyfish,tavily
-    expect(readPluginChannelOrder('web', 'fetch')).toEqual(['tinyfish', 'tavily']);
+    // 空数组 = 删覆盖，回落到环境变量 FETCH_PROVIDER=tinyfish,tavily → 单档只取 tinyfish
+    expect(readPluginChannelOrder('web', 'fetch')).toEqual(['tinyfish']);
   });
 
-  it('通道优先级：重复 provider 只算一次', async () => {
+  it('抓取通道：重复 provider 只算一次，仍只留第一位', async () => {
     await loadPluginProviderConfig();
     await savePluginProviderConfig('web', { orders: { fetch: ['exa', 'exa', 'tavily'] } });
-    expect(readPluginChannelOrder('web', 'fetch')).toEqual(['exa', 'tavily']);
+    expect(readPluginChannelOrder('web', 'fetch')).toEqual(['exa']);
   });
 
   it('保留平台原样顺序供迁移自检，运行时仍过滤未知 provider', async () => {
     ordersValue = JSON.stringify({ web: { fetch: ['alibaba'] } });
     await loadPluginProviderConfig();
 
-    expect(readPluginChannelOrder('web', 'fetch')).toEqual(['tinyfish', 'tavily']);
+    expect(readPluginChannelOrder('web', 'fetch')).toEqual(['tinyfish']);
     expect(readRawPluginChannelOrder('web', 'fetch')).toEqual(['alibaba']);
   });
 
