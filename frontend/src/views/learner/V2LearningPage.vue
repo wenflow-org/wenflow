@@ -84,7 +84,7 @@
         :kp-left="kpLeft" v-model:kp-open="kpOpen" v-model:kp-selected="kpSelected" v-model:kp-view="kpView"
         :last-ai-index="lastAiIndex" :lesson-anchor="lessonAnchor" :lesson-contract="lessonContract"
         :lesson-phase="lessonPhase" :lesson-report="lessonReport" v-model:mistakes-open="mistakesOpen"
-        :msgs="msgs" :near-bottom="nearBottom" :on-kp-view-keydown="onKpViewKeydown" :online="online"
+        :msgs="msgs" :near-bottom="nearBottom" :on-kp-view-keydown="onKpViewKeydown"
         :opening-material="openingMaterial" v-model:opening-material-expanded="openingMaterialExpanded"
         :opening-question="openingQuestion" :opening-scene="openingScene" :opening-scene-done="openingSceneDone"
         :option-letter="optionLetter" :path-id="pathId" :peer-open="peerOpen" :pending-images="pendingImages"

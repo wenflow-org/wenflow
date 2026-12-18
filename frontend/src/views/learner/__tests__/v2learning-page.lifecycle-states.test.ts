@@ -3,7 +3,7 @@
  * 1. restart() 彻底清理上一局 lessonReport / knowledgePoints / lessonPhase / settleBlock，不亮出虚假「完成本节」
  * 2. mode === 'resumed' 恢复历史消息中持久化的 supplementaryMaterial 补充资料卡及 branchState
  * 3. finalizing 结算进行中禁用底部输入框与选图按钮，禁止并发提交
- * 4. 网络断开/恢复时显隐 .tutor__offline 提示条
+ * 4. 断网提示由全站 OfflineBanner 统一承担；课堂不再重复局部 .tutor__offline（要点区不再变通知区）
  * 5. ⋯ 菜单里的闭卷/联网补充开关明确标示「下节生效」
  * 6. 同路由切课（route.params.taskId 变化）自动重新执行 boot() 初始化新课堂
  */
@@ -220,7 +220,7 @@ describe('V2LearningPage 课堂生命周期状态回归', () => {
     expect(w.find('.finish').exists()).toBe(true);
   });
 
-  it('4. 断网与联网切换时显隐离线提示条，且闭卷模式文案明示「下节生效」', async () => {
+  it('4. 断网提示只在全站层（课堂不再重复局部条），且闭卷模式文案明示「下节生效」', async () => {
     mockStartSession.mockResolvedValue({
       sessionId: 's-net',
       revision: 1,
@@ -235,8 +235,9 @@ describe('V2LearningPage 课堂生命周期状态回归', () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
     window.dispatchEvent(new Event('offline'));
     await nextTick();
-    expect(w.find('.tutor__offline').exists()).toBe(true);
-    expect(w.find('.tutor__offline').text()).toContain('当前网络已断开');
+    // 2026-12-18 用户走查：全站 OfflineBanner 已在顶部提示；课堂正文不能再冒一条压在要点上方的通知条。
+    expect(w.find('.tutor__offline').exists()).toBe(false);
+    expect(w.text()).not.toContain('当前网络已断开');
 
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
     window.dispatchEvent(new Event('online'));

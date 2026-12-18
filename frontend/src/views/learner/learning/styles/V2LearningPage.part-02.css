@@ -2,23 +2,9 @@
 
 .learn .msg__material-toggle:hover { border-color: color-mix(in srgb, var(--blue) 40%, var(--line)); color: var(--blue-deep); }
 
-/* 断网提示条：网络断开时固定在对话区顶部 */
-.learn .tutor__offline {
-  display: flex;
-  align-items: center;
-  gap: var(--wf-space-2);
-  margin: 10px 14px 0;
-  padding: 8px 14px;
-  border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, transparent);
-  border-radius: var(--wf-radius-xl);
-  /* 2026-12-02 走查：原 transparent 底在消息滚过时会透出正文；吸顶提示条必须不透明。 */
-  background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface));
-  color: var(--amber-ink, #92400e);
-  font-size: calc(12.5px * var(--mk-fs-scale));
-  font-weight: 600;
-  flex: 0 0 auto;
-}
-.learn .tutor__offline-text { flex: 1; }
+/* 断网提示统一由全站 components/ui/OfflineBanner.vue 承担（fixed 顶部一条）；
+   课堂旧的局部 .tutor__offline 已移除（2026-12-18 用户走查：它落在要点条上方，
+   与全站提示重复，让要点区看起来像通知区）。 */
 
 /* 恢复进度提示：2026-12-12 头部收口——从页头下的独立大卡降为正文顶部细条，
    随对话滚走，顶部不再有三块堆叠。 */
@@ -445,7 +431,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .learn .msg { animation: v2lp-msg-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both; }
   .learn__finishbtn,
-.learn .tutor__offline,
 .learn .tutor__resume,
 .learn .oscene,
 .learn .opening-line,

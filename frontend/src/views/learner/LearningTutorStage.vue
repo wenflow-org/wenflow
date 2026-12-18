@@ -1,8 +1,5 @@
 <template>
   <section class="tutor" :class="{ 'tutor--phase': !!(lessonPhase || currentBoard) }">
-    <div v-if="!online" class="tutor__offline" role="alert">
-      <span class="tutor__offline-text">当前网络已断开</span>
-    </div>
     <!-- 课堂契约卡（2026-11-19）只留管理端/结算逻辑。
          2026-11-25 学生端撤除：支线额度、已验证券、独立答对数都是内部状态机遥测，
          对来学哲学的人是考核压力，不是课堂内容。 -->
@@ -479,7 +476,7 @@ defineProps<{
   lessonContract: PageValues['lessonContract']; lessonPhase: PageValues['lessonPhase'];
   lessonReport: PageValues['lessonReport']; mistakesOpen: PageValues['mistakesOpen'];
   msgs: PageValues['msgs']; nearBottom: PageValues['nearBottom'];
-  onKpViewKeydown: PageValues['onKpViewKeydown']; online: PageValues['online'];
+  onKpViewKeydown: PageValues['onKpViewKeydown'];
   openingMaterial: PageValues['openingMaterial'];
   openingMaterialExpanded: PageValues['openingMaterialExpanded'];
   openingQuestion: PageValues['openingQuestion']; openingScene: PageValues['openingScene'];

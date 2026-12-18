@@ -141,7 +141,6 @@
      拿不到上面那条 720 上限——否则检查点/快捷引导会铺满整张聊天卡，同一屏两套宽度。 */
   .learn .tutor > .oscene,
 .learn .tutor > .resume-line,
-.learn .tutor > .tutor__offline,
 .learn .tutor__scroll > .tutor__resume,
 .learn .tutor > .replies,
 .learn .tutor > .gate,
@@ -183,7 +182,6 @@
 .learn .composer__box { max-width: 720px; }
   .learn .tutor > .oscene,
 .learn .tutor > .resume-line,
-.learn .tutor > .tutor__offline,
 .learn .tutor__scroll > .tutor__resume,
 .learn .tutor > .replies,
 .learn .tutor > .gate,
