@@ -96,13 +96,10 @@
 }
 .learn .oscene--compact .oscene__tag { flex: 0 0 auto; }
 .learn .oscene__compact-title {
-  flex: 0 0 auto; max-width: 42%;
-  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.learn .oscene__compact-note {
+  /* 2026-12-18 用户走查「内容重叠」：折叠行不再塞「上次待巩固：…」长串（悬停 title / 展开详情看全量），
+     只留 tag + 标题 + 展开；标题可伸缩、省略号收口，任何宽度都不会和展开键挤在一起。 */
   flex: 1 1 auto; min-width: 0;
-  font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .learn .oscene__expand {

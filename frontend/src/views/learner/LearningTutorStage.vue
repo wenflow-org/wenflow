@@ -4,26 +4,6 @@
          2026-11-25 学生端撤除：支线额度、已验证券、独立答对数都是内部状态机遥测，
          对来学哲学的人是考核压力，不是课堂内容。 -->
 
-    <LearningOpeningScene
-      :opening-scene="openingScene"
-      :opening-scene-done="openingSceneDone"
-      :scene-collapsed="sceneCollapsed"
-      :resume-where="resumeWhere"
-      :scene-primary-text="scenePrimaryText"
-      :scene-tag="sceneTag"
-      :scene-default-title="sceneDefaultTitle"
-      :scene-unresolved="sceneUnresolved"
-      :lesson-anchor="lessonAnchor"
-      :scene-lead="sceneLead"
-      :scene-summary="sceneSummary"
-      :scene-mastery-warn="sceneMasteryWarn"
-      :typing="typing"
-      :action-busy="actionBusy"
-      @start="emit('start')"
-      @restart="emit('restart')"
-      @update:scene-collapsed="emit('update:sceneCollapsed', $event)"
-    />
-
     <div :ref="registerScrollEl" class="tutor__scroll" :class="{ 'tutor__scroll--intro': introLayout, 'tutor__scroll--phase': !!(lessonPhase || currentBoard) }" @scroll="emit('updateNearBottom')">
       <LearningLessonBar
         :lesson-phase="lessonPhase"
@@ -73,6 +53,28 @@
         @update:kp-selected="emit('update:kpSelected', $event)"
         @open-board="emit('update:boardOpen', true)"
         @gaps-send="emit('gapsSend', $event)"
+      />
+
+      <!-- 2026-12-18 用户走查：开场景 / 续课条放在滚动区、要点条之后——要点条始终置顶，
+           不再被 relearn / recap / 续课提示把上方区域撑开；场景随正文一起滚动。 -->
+      <LearningOpeningScene
+        :opening-scene="openingScene"
+        :opening-scene-done="openingSceneDone"
+        :scene-collapsed="sceneCollapsed"
+        :resume-where="resumeWhere"
+        :scene-primary-text="scenePrimaryText"
+        :scene-tag="sceneTag"
+        :scene-default-title="sceneDefaultTitle"
+        :scene-unresolved="sceneUnresolved"
+        :lesson-anchor="lessonAnchor"
+        :scene-lead="sceneLead"
+        :scene-summary="sceneSummary"
+        :scene-mastery-warn="sceneMasteryWarn"
+        :typing="typing"
+        :action-busy="actionBusy"
+        @start="emit('start')"
+        @restart="emit('restart')"
+        @update:scene-collapsed="emit('update:sceneCollapsed', $event)"
       />
 
       <!-- 恢复进度提示：2026-12-12 头部收口——不再占页头下第三块卡片，

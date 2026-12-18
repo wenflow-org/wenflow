@@ -321,8 +321,6 @@
     padding: 8px 10px 10px;
     gap: 10px;
   }
-  .learn .oscene__compact-title { max-width: 58%; }
-  .learn .oscene__compact-note { display: none; }
   /* 触屏档返回钮 36×36（触控下沿），形状仍是桌面那枚 8px 小圆角方块 —
      不再单独换成圆形（同一颗按钮在两档两种长相，正是本次走查要收的问题） */
   .learn__back {

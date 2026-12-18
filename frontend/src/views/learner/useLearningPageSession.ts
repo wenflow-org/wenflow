@@ -447,10 +447,9 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
                   ...(m.supplementaryMaterial?.materialId ? { supplement: { ...m.supplementaryMaterial, excerpt: m.supplementaryMaterial.excerpt ?? '' } } : {}),
                 }));
               restoredCount = restored.length;
-              /* 学员还没开口（历史里只有老师的开场白）时不贴底、停在顶部：续课 / 刷新后滚动区
-                 若比开场白矮（手机横屏只剩 ~140px），贴底会把第一段话的开头藏到折线以上，
-                 学员从句子中间读起（2026-12-03 多分辨率走查 P1-3）。有过对话仍贴底看最新一句。 */
-              if (restored.some((m) => m.role === 'user')) scrollDown();
+              /* 学员还没开口（只有开场白）时不贴底：否则滚动区比开场白矮时，第一段开头会被藏到折线以上（2026-12-03 多分辨率走查 P1-3）。
+                 2026-12-18：场景/续课条移入滚动区；有 openingScene 停顶部，无场景或有待答检查点才贴底看最新一句。 */
+              if (restored.some((m) => m.role === 'user') && (!openingScene.value || detail.pendingCheckpoint)) scrollDown();
               /* 开场引导的恢复对位（2026-11-02）：question/quickReplies 是面板上方那行的原料，
                  落库时与开场白分开存（见后端 messages[0].analysis）。只有当学习者还没开口
                  （历史里只有那条开场白）时才摆回面板——与直播时的形态逐字一致；

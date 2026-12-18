@@ -669,3 +669,42 @@ describe('开场引导恢复对位', () => {
     w.unmount();
   });
 });
+
+describe('开场景与要点条的层级（2026-12-18 走查）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTaskInfo();
+    api.getLatestTaskEvaluation.mockResolvedValue({});
+  });
+
+  it('重学卡在要点条之后、滚动区内；折叠行只留 tag/标题/展开，待巩固进悬停', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_relearn_order', revision: 7, mode: 'resumed',
+      scene: { kind: 'relearn', title: '上次没完全掌握的这次补上', recap: { unresolved: ['知识点A', '知识点B'] } },
+      knowledgePoints: [{ name: '知识点A', status: 'learning', progress: 30 }],
+    });
+    api.getSessionDetail.mockResolvedValue({
+      revision: 7,
+      messages: [
+        { role: 'user', content: '上次的问题', timestamp: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString() },
+        { role: 'assistant', content: '上次的回答', timestamp: new Date(Date.now() - 3 * 60 * 60 * 1000 + 1000).toISOString() },
+      ],
+      knowledgePoints: [{ name: '知识点A', status: 'learning', progress: 30 }],
+      state: {},
+    });
+
+    const w = await mountPage();
+    const kids = Array.from(w.find('.tutor__scroll').element.children) as HTMLElement[];
+    const barIdx = kids.findIndex((el) => el.classList.contains('lessonbar'));
+    const sceneIdx = kids.findIndex((el) => el.classList.contains('oscene'));
+    expect(barIdx).toBeGreaterThanOrEqual(0);
+    expect(sceneIdx).toBeGreaterThan(barIdx);
+    expect(w.find('.tutor > .oscene').exists()).toBe(false);
+    expect(w.find('.oscene--compact').exists()).toBe(true);
+    expect(w.find('.oscene__compact-note').exists()).toBe(false);
+    const title = w.find('.oscene__compact-title');
+    expect(title.attributes('title')).toContain('上次待巩固：知识点A、知识点B');
+    expect(title.text()).toContain('上次没完全掌握的这次补上');
+    w.unmount();
+  });
+});

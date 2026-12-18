@@ -139,8 +139,8 @@
   .learn .composer__box { max-width: 720px; width: 100%; margin-left: auto; margin-right: auto; }
   /* 滚动区之外的「行动台」同属这一列内容，必须与消息同宽：它们不是 .tutor__scroll 的孩子，
      拿不到上面那条 720 上限——否则检查点/快捷引导会铺满整张聊天卡，同一屏两套宽度。 */
-  .learn .tutor > .oscene,
-.learn .tutor > .resume-line,
+  .learn .tutor__scroll > .oscene,
+.learn .tutor__scroll > .resume-line,
 .learn .tutor__scroll > .tutor__resume,
 .learn .tutor > .replies,
 .learn .tutor > .gate,
@@ -180,8 +180,8 @@
   .learn__body { max-width: 960px; }
   .learn .tutor__scroll > *,
 .learn .composer__box { max-width: 720px; }
-  .learn .tutor > .oscene,
-.learn .tutor > .resume-line,
+  .learn .tutor__scroll > .oscene,
+.learn .tutor__scroll > .resume-line,
 .learn .tutor__scroll > .tutor__resume,
 .learn .tutor > .replies,
 .learn .tutor > .gate,

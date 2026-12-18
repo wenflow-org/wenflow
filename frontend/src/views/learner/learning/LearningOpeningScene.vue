@@ -20,8 +20,7 @@
   <div v-else-if="openingScene && !openingSceneDone && sceneCollapsed"
        class="oscene oscene--compact" :class="`oscene--${openingScene.kind || 'first'}`">
     <span class="oscene__tag">{{ sceneTag }}</span>
-    <span class="oscene__compact-title">{{ openingScene.title || sceneDefaultTitle }}</span>
-    <span v-if="sceneUnresolved.length" class="oscene__compact-note">上次待巩固：{{ sceneUnresolved.join('、') }}</span>
+    <span class="oscene__compact-title" :title="sceneUnresolved.length ? `上次待巩固：${sceneUnresolved.join('、')}` : undefined">{{ openingScene.title || sceneDefaultTitle }}</span>
     <button type="button" class="oscene__expand" @click="emit('update:sceneCollapsed', false)">展开详情 ▾</button>
   </div>
   <div v-else-if="openingScene && !openingSceneDone"
