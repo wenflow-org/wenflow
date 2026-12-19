@@ -1,5 +1,6 @@
 import telemetryPrisma from '../../config/telemetry-database';
 import systemPrisma from '../../config/system-database';
+import prisma from '../../config/database';
 import { Prisma } from '@prisma/client';
 import { getAPIGateway } from '../../gateway/api-gateway';
 import {
@@ -490,7 +491,11 @@ function declaredInputNames(skillId: string): Set<string> | null {
  * 取材优先级：
  *  1. **真实成功调用**的 userPayload —— 这是该 Skill 在生产里实际吃过的载荷，形状一定对。
  *     只取未被遥测瘦身（__slim）的那几条；JSON.parse 失败也跳过（旧行可能是文本）。
- *  2. 一条都没有时回落 null，由前端用输入契约生成的骨架兜底（已有行为）。
+ *  2. 最近 20 条成功调用全被瘦身（正常体量 teaching-turn 载荷 30–40KB 必被 4096 阈值
+ *     瘦成 __slim，2026-12-19 真实试跑实测点「填入示例输入」只得全 {} 骨架 → 422）时，
+ *     回退到 admin_audit_logs 里该 Skill 最近一次成功「在线试跑」的 requestJson（管理员
+ *     试跑的样例载荷通常 <4KB，审计原文未瘦身；同校输入契约形状；仅 admin 试跑写此表）。
+ *  3. 都没有时才回落 null，由前端用输入契约生成的骨架兜底（已有行为）。
  *
  * **形状校验（2026-11-09 走查修复）**：库里的 demo/演示行不是"真实调用"——例如
  * `seedpcl_*` 那批把 `{"seed":true,"step":N}` 写在 `skill:goal-conversation` 名下，
@@ -524,6 +529,35 @@ export async function getSkillSampleInput(skillId: string): Promise<SkillSampleI
         // 只接受对象载荷：数组/标量不是可编辑的输入形状
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
         // 形状对不上（demo 行、串了 agentId 的载荷）→ 继续找下一条
+        if (declared && !Object.keys(parsed).some((k) => declared.has(k))) continue;
+        return { json: JSON.stringify(parsed, null, 2), origin: 'real-call', calledAt: row.createdAt };
+      } catch {
+        continue;
+      }
+    }
+  } catch {
+    /* prompt_call_logs 查询失败也不阻断裂变回退 */
+  }
+  /* 回退源：admin_audit_logs 的成功试跑 requestJson（与 /test 端点同一份输入）。
+     只接受同 Skill、POST、success、/test 动作；形状仍按 declaredInputNames 校验。 */
+  try {
+    const audits = await prisma.admin_audit_logs.findMany({
+      where: {
+        success: true,
+        method: 'POST',
+        targetId: short,
+        action: { contains: `/prompts/skills/${short}/test` }
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: { requestJson: true, createdAt: true }
+    });
+    for (const row of audits ?? []) {
+      const raw = typeof row.requestJson === 'string' ? row.requestJson.trim() : '';
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
         if (declared && !Object.keys(parsed).some((k) => declared.has(k))) continue;
         return { json: JSON.stringify(parsed, null, 2), origin: 'real-call', calledAt: row.createdAt };
       } catch {

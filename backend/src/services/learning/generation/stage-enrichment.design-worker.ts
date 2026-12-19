@@ -206,19 +206,34 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
       // 全局位次（渐进/追加下 stageIndex 恒从 0 起）：末阶段、前序阶段、阶段地图都按全量路径算。
       const globalStageIndex = Math.max(0, allMilestones.findIndex((item: { id: string }) => item.id === milestone.id));
       const stageStartedAt = new Date();
-      const stageItemId = createGenerationId('pgsi');
-      inFlightStageItemIds.add(stageItemId);
-      await prisma.path_generation_stage_items.create({
-        data: {
-          id: stageItemId,
+      /* 2026-12-19 vlab 真实运行：backend 重启后 job 用同一 runId 重试，上一轮的 stage item
+         仍在（processing）→ create 撞 (runId, stageNumber) 唯一约束 P2002，重试全失败。
+         按唯一键 upsert：首次插新行；重试复用同一行并重置 processing 状态，才能续跑。 */
+      const newStageItemId = createGenerationId('pgsi');
+      const stageItem = await prisma.path_generation_stage_items.upsert({
+        where: { runId_stageNumber: { runId, stageNumber: milestone.stageNumber } },
+        create: {
+          id: newStageItemId,
           runId,
           milestoneId: milestone.id,
           stageNumber: milestone.stageNumber,
           status: 'processing',
           heartbeatAt: stageStartedAt,
           startedAt: stageStartedAt
+        },
+        update: {
+          milestoneId: milestone.id,
+          status: 'processing',
+          heartbeatAt: stageStartedAt,
+          startedAt: stageStartedAt,
+          finishedAt: null,
+          errorCode: null,
+          errorMessage: null,
+          taskCount: 0
         }
       });
+      const stageItemId = stageItem.id;
+      inFlightStageItemIds.add(stageItemId);
       const previousMilestone = globalStageIndex > 0 ? allMilestones[globalStageIndex - 1] : null;
       // 逐阶段任务锚（2026-09-28 去等分）：按本阶段实际学时反推 targetSubtasksForStage，
       // 替换共享 baseInput 里的全局 planningHints（全局锚按总学时均摊 + 「恰好 N 课」规则

@@ -1,5 +1,6 @@
 const mockPromptGroupBy = jest.fn()
 const mockPromptFindMany = jest.fn()
+const mockAdminAuditFindMany = jest.fn()
 const mockAgentQueryRaw = jest.fn()
 const mockPromptFindFirst = jest.fn()
 const mockResolveRoute = jest.fn()
@@ -12,6 +13,9 @@ jest.mock('../../config/database', () => ({
     prompt_call_logs: {
       groupBy: (...args: unknown[]) => mockPromptGroupBy(...args),
       findMany: (...args: unknown[]) => mockPromptFindMany(...args),
+    },
+    admin_audit_logs: {
+      findMany: (...args: unknown[]) => mockAdminAuditFindMany(...args),
     },
     // 2026-09-30 性能批：归属统计改走 $queryRaw（json_extract 单扫），tagged template 直接收 (strings, ...values)
     $queryRaw: (...args: unknown[]) => mockAgentQueryRaw(...args),
@@ -401,6 +405,32 @@ describe('skill-runtime-contract.service', () => {
     it('查询抛错时返回 null，不把便利功能变成新的错误面', async () => {
       mockPromptFindMany.mockRejectedValue(new Error('db down'))
       expect(await getSkillSampleInput('path-task-design')).toBeNull()
+    })
+
+    it('正常体量成功载荷被 __slim 后，回退到 admin_audit_logs 的成功试跑 requestJson', async () => {
+      mockPromptFindMany.mockResolvedValue([
+        { userPayload: '{"__slim":true,"bytes":32554,"sha256":"abc"}', createdAt: new Date() },
+      ])
+      mockAdminAuditFindMany.mockResolvedValue([
+        { requestJson: '{"messages":[{"role":"assistant","content":"真实试跑"}],"scenario":{"title":"trial"}}', createdAt: new Date('2026-12-19') },
+      ])
+      const sample = await getSkillSampleInput('teaching-turn')
+      expect(sample?.origin).toBe('real-call')
+      expect(JSON.parse(sample!.json)).toEqual({ messages: [{ role: 'assistant', content: '真实试跑' }], scenario: { title: 'trial' } })
+      const where = mockAdminAuditFindMany.mock.calls[0][0].where
+      expect(where).toMatchObject({ success: true, method: 'POST', targetId: 'teaching-turn' })
+      expect(where.action.contains).toContain('/prompts/skills/teaching-turn/test')
+    })
+
+    it('审计回退同样按输入契约形状校验：demo 形状/非法 JSON 跳过，成功则用同 Skill 的试跑输入', async () => {
+      mockPromptFindMany.mockResolvedValue([])
+      mockAdminAuditFindMany.mockResolvedValue([
+        { requestJson: '{"seed":true,"step":1}', createdAt: new Date('2026-12-18') },
+        { requestJson: 'not json', createdAt: new Date('2026-12-17') },
+        { requestJson: '{"messages":[{"role":"user","content":"审计样本"}],"scenario":{"title":"audit"}}', createdAt: new Date('2026-12-16') },
+      ])
+      const sample = await getSkillSampleInput('teaching-turn')
+      expect(JSON.parse(sample!.json)).toEqual({ messages: [{ role: 'user', content: '审计样本' }], scenario: { title: 'audit' } })
     })
 
     /* 2026-11-09 走查修复：库里存在「演示/探针行」——`seedpcl_*` 把 {"seed":true,"step":N}

@@ -187,7 +187,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     checkpointFeedback, selectedOptions, answerText, checkpointWalkedPast,
     postQuizReplies, assessTarget, confirmCheck, quickReplies, openingQuestion,
     knowledgePoints, settleBlock, evaluationUrl, router, nearBottom,
-    pushMsg, scrollDown, collapseOpeningScene,
+    pushMsg, scrollDown, collapseOpeningScene: () => { collapseOpeningScene(); if (openingScene.value?.kind === 'resume') openingSceneDone.value = true; }, // LLM-CLASS-01：直接发送也收起 resume 提示
     applyTurnResult: (r, aiMsg) => links.applyTurnResult(r, aiMsg),
     startSessionByMode,
     getStreamAbort: () => rt.streamAbort,
