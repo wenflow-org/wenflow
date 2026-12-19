@@ -548,3 +548,27 @@
   background-size: 200% 100%;
   animation: v2lp-stage-shimmer 1.4s ease infinite;
 }
+
+/* ---------- 2026-12-19 课堂完成浮层降噪（覆盖 part-04 的旧密度） ---------- */
+.learn .finish__card { width: min(440px, 100%); padding: 30px 32px 24px; gap: 12px; }
+.learn .finish__ring { width: 46px; height: 46px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--wf-color-success) 7%, transparent); }
+.learn .finish__card h2 { font-size: calc(21px * var(--mk-fs-scale)); letter-spacing: 0.01em; }
+.learn .finish__lede { max-width: 34em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
+.learn .finish__facts { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 14px; max-width: 100%; padding: 8px 14px; border-radius: 12px; background: color-mix(in srgb, var(--canvas) 55%, transparent); }
+.learn .finish__stats { gap: 12px; font-size: calc(12.5px * var(--mk-fs-scale)); }
+.learn .finish__stats b { font-size: calc(14px * var(--mk-fs-scale)); }
+.learn .finish__facts .finish__contract { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.45; }
+.learn .finish__actions { width: 100%; align-items: center; justify-content: center; gap: 10px; margin-top: 2px; }
+.learn .finish__primary { min-width: 156px; justify-content: center; }
+.learn .finish__link { border: 0; background: none; padding: 7px 4px; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--blue); cursor: pointer; }
+.learn .finish__link:hover { color: var(--blue-deep); }
+.learn .finish__auto { margin-top: 0; font-size: calc(12.5px * var(--mk-fs-scale)); }
+.learn .finish__auto-sep { color: var(--faint); }
+
+/* 1440 桌面 ⋯ 菜单：脱离页头拥挤区，宽 320 / 行高 42 / 更松内距；窄屏沿用原紧凑尺寸 */
+@media (min-width: 901px) {
+  .learn__head-right .imm-menu__pop { width: 320px; padding: 10px; gap: 4px; top: calc(100% + 10px); right: 0; }
+  .learn__head-right .learn__menu-group { min-width: 0; gap: 3px; }
+  .learn__head-right .learn__menu-item { min-height: 42px; padding: 9px 12px; gap: 16px; }
+  .learn__head-right .learn__menu-group--sep { margin-top: 6px; padding-top: 6px; }
+}
