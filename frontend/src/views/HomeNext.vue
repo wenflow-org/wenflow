@@ -1203,7 +1203,7 @@ main {
     --mk-fs-emphasis: 17.25px;
   }
   .hn-shell {
-    width: min(1560px, calc(100% - 64px));
+    width: min(clamp(1560px, 52vw, 1960px), calc(100% - 96px)); /* C-06：4K 随视口放宽（3400→1768、3840→1960），不再 41% 小岛 */
   }
   .hn-btn {
     min-height: 48px;

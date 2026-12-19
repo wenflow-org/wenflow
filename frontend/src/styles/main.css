@@ -29,3 +29,6 @@
 @import './main/part-01.css';
 @import './main/part-02.css';
 @import './main/part-03.css';
+
+/* 2026-12-19 HIGHRES-B-04：≥3400 4K 字级档的文本截断/列宽修复（仅 admin 五页作用域，≤3399 不生效）。 */
+@import './admin-4k-text-fit.css';

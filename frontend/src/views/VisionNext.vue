@@ -226,7 +226,7 @@ onUnmounted(() => {
 }
 @media (min-width: 2000px) {
   .vn-shell {
-    width: min(1560px, calc(100% - 64px));
+    width: min(clamp(1560px, 52vw, 1960px), calc(100% - 96px)); /* C-06：与首页同节奏放宽，4K 占 ~51% */
   }
 }
 
@@ -655,7 +655,6 @@ main {
 .vn-status__links a:hover {
   text-decoration: underline;
 }
-
 /* 内容块只占 320 + 64 + 600 = 984，必须在页面里居中；
    否则 1180/1560 的外框会把整块阅读内容推到左侧（1920 下尤其明显）。 */
 .vn-hero,
@@ -671,7 +670,7 @@ main {
   .vn-problem,
   .vn-cap,
   .vn-status {
-    max-width: 1180px;
+    max-width: clamp(1560px, 52vw, 1960px); /* C-06：内容块与页头/页脚同宽（3400→1768、3840→1960） */
   }
   /* 2K 下内容块从 984 放宽到 1180，但正文仍保持 600px 阅读宽度。
      左栏同步从 320 让到 516（516 + 64 + 600 = 1180），
@@ -679,7 +678,8 @@ main {
   .vn-problem,
   .vn-cap,
   .vn-status {
-    grid-template-columns: 516px minmax(0, 1fr);
+    grid-template-columns: clamp(516px, 19vw, 760px) minmax(0, 1fr); /* C-06：4K 左栏随版心放宽，避免右侧空白墙 */
+  .vn-hero__body, .vn-hero__body > p, .vn-problem__body, .vn-problem__note, .vn-cap__list p, .vn-status__body p { max-width: min(100%, clamp(600px, 30vw, 1000px)); } /* C-06：4K 阅读宽随版心放宽，2560 仍 600 */
   }
 }
 

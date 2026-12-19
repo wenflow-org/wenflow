@@ -197,6 +197,15 @@ watch(liveRefreshSeq, () => { void loadList() });
   vertical-align: bottom;
 }
 
+/* HIGHRES-B-04（2026-12-19）：≥3400 字级档（--mk-admin-fs-body 20px）下，20px 等宽字体把
+   profile-concept-consolidate 等 skill id 撑到 316px，超过 280px 上限被截成单省略号。
+   首列列宽 ~984px 有大量余量，本档解除 max-width 上限，完整显示 skill id（≤3399 不变）。 */
+@media (min-width: 3400px) {
+  .pw-table td:first-child code {
+    max-width: none;
+  }
+}
+
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3） ========== */
 @media (min-width: 2000px) {
     .pw-hash { font-size: var(--mk-fs-micro); }
