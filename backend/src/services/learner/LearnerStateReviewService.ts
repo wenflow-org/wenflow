@@ -15,6 +15,7 @@ import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
 import { enqueueProfileStateReviewRefreshJob } from '../jobs/followup-tasks';
 import { assembleLearningState } from './assemble-learning-state';
 import { learnerProjectionService, type ReviewProjection } from './LearnerProjectionService';
+import { learnerKnowledgeMemoryService } from './LearnerKnowledgeMemoryService';
 import { learnerStateSummaryService, type LearnerStateSummaryOutput } from './LearnerStateSummaryService';
 import { learningDecisionFeedService, type LearningDecisionCard } from './LearningDecisionFeedService';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
@@ -90,6 +91,30 @@ export interface LearnerStateReviewPayload {
 
 export function reviewProjectionKey(userId: string, pathId?: string | null): string {
   return `profile-state-review-v1:${userId}:${pathId || 'global'}`;
+}
+
+/** 完成态 review 的 currentPath 投影：进度取学习态 8/8，位置取最后一个里程碑/任务。 */
+function buildCompletedPathContext(primaryPath: any, learningState: any): any {
+  const milestones = primaryPath?.milestones || [];
+  const lastMilestone = milestones[milestones.length - 1] || null;
+  const tasks = lastMilestone?.subtasks || [];
+  const lastTask = tasks[tasks.length - 1] || null;
+  return {
+    learningPathId: primaryPath.id,
+    pathTitle: primaryPath.title ?? primaryPath.name ?? '已完成路径',
+    progress: {
+      totalTasks: learningState?.tasks?.total ?? 0,
+      completedTasks: learningState?.tasks?.completed ?? 0,
+    },
+    currentPosition: {
+      milestoneId: lastMilestone?.id,
+      stageNumber: lastMilestone?.stageNumber,
+      milestoneTitle: lastMilestone?.title,
+      taskId: lastTask?.id,
+      taskTitle: lastTask?.title,
+    },
+    prerequisiteGaps: [],
+  };
 }
 
 class LearnerStateReviewService {
@@ -201,27 +226,60 @@ class LearnerStateReviewService {
     // 不再把 pathId 当「快照锚点」单独传（assembleLearningState 的 #205 语义）：非 active 的 pathId
     // 会把锚点打回 global，而评审其余部分仍按默认主路径——一份评审两套口径。指定主路径后
     // 锚点自然跟随（active 才生效），下方全部读写也就都落在 primaryPath 这一条路径上。
-    const assembled = await assembleLearningState(userId, { snapshotScope: 'path', primaryPathId: pathId ?? null });
+    // 2026-12-18：刚走完的路径在结算后 status='completed'，不再属于 active；不开启 allowCompletedPrimaryPath
+    // 时这里会静默退回别的 active 路径（已完成路径的 review 永远停在 7/8，还容易带上别的路径的 carryover）。
+    // 只允许明确指定的本用户 completed 路径作 summary/review 口径；快照锚点仍不锚 completed（#205）。
+    const assembled = await assembleLearningState(userId, {
+      snapshotScope: 'path',
+      primaryPathId: pathId ?? null,
+      allowCompletedPrimaryPath: true,
+    });
     if (!assembled || !assembled.primaryPath) return null;
 
     const { paths, sessions, primaryPath, learnerSnapshot, learningState, warnings } = assembled;
 
+    // 完成态 review：assemble 允许 completed 路径做 summary 口径，但快照按 #205 不锚 completed，
+    // snapshot.currentPath 可能还是别的 active 路径（或空）。这里只在 review 用的快照副本里把
+    // currentPath 指向这条刚走完的路径，让 summary.path=100%、LLM 诊断看到的是这节课；
+    // 不改快照持久层、不产生 continue-learning（summary 侧已抑制）。
+    let snapshotForReview = learnerSnapshot;
+    if (primaryPath.status === 'completed') {
+      // 用 KnowledgeMemory 按这条 completed 路径重建完整 currentPath（含 recentEvidence、
+      // conceptStates），否则只有空 currentPath：review 没有本路径证据，LLM 会拿旧路径去编。
+      const completedMemory = await learnerKnowledgeMemoryService
+        .build({ userId, learningPathId: primaryPath.id })
+        .catch(() => null);
+      const completedCurrentPath = completedMemory?.currentPath
+        ?? buildCompletedPathContext(primaryPath, learningState);
+      snapshotForReview = {
+        ...learnerSnapshot,
+        knowledgeMemory: {
+          ...learnerSnapshot.knowledgeMemory,
+          currentPath: completedCurrentPath,
+        },
+      } as typeof learnerSnapshot;
+    }
+
     const summary = learnerStateSummaryService.build({
-      learnerSnapshot,
+      learnerSnapshot: snapshotForReview,
       learningState,
       path: primaryPath,
       warningCount: warnings.length,
     });
-    const insights = learningDecisionFeedService.build({ paths, sessions, learnerSnapshot, summary });
-    const projection = learnerProjectionService.toReviewProjection(learnerSnapshot);
+    const insights = learningDecisionFeedService.build({ paths, sessions, learnerSnapshot, summary, primaryPathId: primaryPath.id });
+    const projection = learnerProjectionService.toReviewProjection(snapshotForReview);
 
     // A/B 隔离（evidence-v2）：review 只拿 evidence 行 digest，不再用 recentEvidence signal 投票；
     // BKT 也不在这里由 LLM 的 conceptAssessments 推进。
     const evidenceV2 = resolveEvidenceV2Assignment({ userId, pathId: primaryPath.id }).enabled;
     const reviewRecentEvidence = evidenceV2
       ? await buildEvidenceV2Digest(userId, primaryPath.id)
-      : buildRecentEvidence(learnerSnapshot);
-    const { source, diagnosis } = await runModelDiagnosis(learnerSnapshot, projection, userId, primaryPath.id, reviewRecentEvidence);
+      : buildRecentEvidence(snapshotForReview);
+    // 完成态 review 不注入 priorInsights：旧实现可能给这条路径写过别的路径的评审，继续回注只会把错诊断带下去。
+    const priorInsights = primaryPath.status === 'completed'
+      ? []
+      : await learnerStateReviewService.getActiveInsights(userId, primaryPath.id, { limit: 5 }).catch(() => []);
+    const { source, diagnosis } = await runModelDiagnosis(snapshotForReview, projection, userId, primaryPath.id, reviewRecentEvidence, priorInsights);
 
     // 3a：用诊断观测做 BKT 时序更新（零训练），并把信念摘要附入评审载荷。
     // Q7 接线：观测不再直接采用 LLM 的 mastered/not，而是把 LLM 推断与**代码裁决锚题**等
@@ -387,6 +445,7 @@ async function runModelDiagnosis(
   userId: string,
   pathId: string,
   recentEvidenceForReview: Array<{ id: string; signal: string; concepts: string[]; at: string }>,
+  priorInsights: Array<{ type: string; claim: string; action: string }> = [],
 ): Promise<{ source: 'rules' | 'model'; diagnosis: LearnerStateReviewDiagnosis | null }> {
   try {
     const result = await executeSkillWithResult(auxSkillDefinitionMap['profile-state-review'], {
@@ -394,9 +453,7 @@ async function runModelDiagnosis(
       knowledgeDigest: projection.knowledgeDigest,
       recentEvidence: recentEvidenceForReview,
       // 上一轮评审的洞察回注（此前硬编码 []）：让模型能"接着上次说"，而不是每轮都从零开始（审计 §3.19 P0④）
-      priorInsights: await learnerStateReviewService
-        .getActiveInsights(userId, pathId, { limit: 5 })
-        .catch(() => []),
+      priorInsights,
     });
     const output = (result as { output?: StateReviewModelOutput | null } | null)?.output;
     // 2026-11-21 修复：此前只输出 falsifiableClaims（无 insights/assessments/narrative）时整份

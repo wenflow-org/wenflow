@@ -16,7 +16,7 @@ import { now } from '../../core/clock';
 import { dayKeyOf, startOfDay, dayDiffInDays, DAY_BOUNDARY_DAY_MS } from '../time/day-boundary';
 import { replayDailyPmc } from './learning-load-pmc.service';
 import { loadLatestCheckpoint, maybeWriteCheckpoint } from './learning-pmc-checkpoint';
-import { classifyLoad } from './learning-load-verdict';
+import { classifyLoad, isAbsoluteFatigueHigh } from './learning-load-verdict';
 import {
   AGGREGATION_ACTIVE_WINDOW_DAYS,
   type AggregatedLearningState,
@@ -478,6 +478,7 @@ export class LearningStateReadService {
       if (!this.hasUsableDisplayMetrics(displayMetrics)) return null;
       // 相对量判据与 /state/warnings 同源：未成熟的适应基座不做「严重疲劳」判定。
       const verdict = classifyLoad({ ktl: metrics.ktl, lf: metrics.lf });
+      const absoluteFatigueHigh = isAbsoluteFatigueHigh(metrics.lf);
       return {
         lss: displayMetrics.lss,
         ktl: displayMetrics.ktl,
@@ -488,8 +489,8 @@ export class LearningStateReadService {
         verdict: {
           form: verdict.form,
           acwr: verdict.acwr,
-          fatigueRisk: verdict.fatigueRisk,
-          pacing: verdict.pacing,
+          fatigueRisk: absoluteFatigueHigh ? 'high' : verdict.fatigueRisk,
+          pacing: absoluteFatigueHigh ? 'slow' : verdict.pacing,
           imbalanced: verdict.imbalanced,
           mature: verdict.mature,
         },
@@ -693,8 +694,28 @@ export class LearningStateReadService {
           item.lss !== null && item.ktl !== null && item.lf !== null && item.lsb !== null
       );
 
+      // 绝对疲劳安全阀与页面 verdict / suggestion / 课堂同口径。
+      // 注意：trends 是展示 0-100 刻度（toDisplayMetrics），LF 的原始值被 ×10 并封顶；
+      // 因此这里用 lf/10 判断内部 >8.5，而不是直接对展示值用 8.5。
+      const latestLfTrend = [...trends].reverse().find((item) => item.lf !== null);
+      const absoluteFatigueHighNow = latestLfTrend != null
+        ? isAbsoluteFatigueHigh(Number(latestLfTrend.lf) / 10)
+        : false;
+      const pushAbsoluteFatigueWarning = () => {
+        if (warnings.some((warning) => warning.type === 'fatigue')) return;
+        warnings.push({
+          type: 'fatigue',
+          level: 'critical',
+          title: '学习疲劳预警',
+          message: '你当前的学习疲劳已到「过高」档，今天优先休息，或只做轻量复习。',
+          suggestion: '建议暂停新任务，先做轻量复习或休息，等疲劳降下来再加量。'
+        });
+      };
+
       if (validTrends.length < 2) {
-        return warnings; // 数据不足，不产生预警
+        // 数据不足不做连续趋势判断，但当前已经到绝对过高档时必须有预警。
+        if (absoluteFatigueHighNow) pushAbsoluteFatigueWarning();
+        return warnings;
       }
 
       // 1. 连续高疲劳：用 PMC 相对量（ACWR/form），不再用绝对 LF>70。
@@ -709,6 +730,8 @@ export class LearningStateReadService {
           suggestion: '建议暂停学习1-2天，做一些轻松的事情恢复精力，后续降低学习强度。'
         });
       }
+      // 连续 3 天相对量判据之外，当前绝对过高也必须让 /state/warnings 与 critical 建议一致。
+      if (absoluteFatigueHighNow) pushAbsoluteFatigueWarning();
 
       // 2. 检查负荷失衡（form<0 且适应基座已成熟；冷启动爬升期不算）——与上一条共用同一组 verdict
       if (recentVerdicts.length >= 2 && recentVerdicts.slice(-2).every((v) => v.imbalanced)) {

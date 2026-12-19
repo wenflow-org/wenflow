@@ -172,6 +172,7 @@ class LearningStateGuidanceService {
         sessions,
         learnerSnapshot,
         summary,
+        primaryPathId: primaryPath?.id ?? null,
       });
 
       const generatedAt = new Date().toISOString();

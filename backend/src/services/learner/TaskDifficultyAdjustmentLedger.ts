@@ -19,7 +19,7 @@ import learningStateService from '../learning/learning-state.service';
 import type { TaskDifficultyAdjustment } from './TaskDifficultyAdjustmentService';
 import { LOAD_BASED_DECREASE_REASONS } from './TaskDifficultyAdjustmentService';
 import { SESSION_LSS_HIGH_THRESHOLD } from '../learning/session-evaluation-scale';
-import { classifyLoad } from '../learning/learning-load-verdict';
+import { classifyLoad, isAbsoluteFatigueHigh } from '../learning/learning-load-verdict';
 
 export const ADJUSTMENT_EVIDENCE_TYPE = 'task:difficulty:adjustment';
 export const ADJUSTMENT_EVIDENCE_KEY = 'difficulty-adjustment';
@@ -157,11 +157,12 @@ export function metricReasonsFromState(input: {
     // 2026-11-23 复核：与判定器同阈值——mid 的中点=6 不是高压，门槛取 high 档 7.5。
     if (input.pathState.lss >= SESSION_LSS_HIGH_THRESHOLD) reasons.push('lesson_stress_high');
     const pv = classifyLoad({ ktl: input.pathState.ktl, lf: input.pathState.lf });
-    if (pv.fatigueRisk === 'high' || pv.imbalanced) reasons.push('path_load_unbalanced');
+    if (pv.fatigueRisk === 'high' || pv.imbalanced || isAbsoluteFatigueHigh(input.pathState.lf)) reasons.push('path_load_unbalanced');
   }
   if (input.globalLf != null) {
     const fatigueHigh = typeof input.globalKtl === 'number'
       ? classifyLoad({ ktl: input.globalKtl, lf: input.globalLf }).fatigueRisk === 'high'
+        || isAbsoluteFatigueHigh(input.globalLf)
       : input.globalLf >= 6; // 旧行无 ktl → 绝对口径回落
     if (fatigueHigh) reasons.push('fatigue_high');
   }

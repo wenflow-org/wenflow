@@ -9,7 +9,7 @@
  */
 import prisma from '../../../config/database';
 import learningStateService, { computeDayLoadFatigueBonus } from '../../learning/learning-state.service';
-import { derivePacing, deriveLearningControlState, deriveReplanSignal } from '../LearnerSnapshotService';
+import { deriveFatigueRisk, derivePacing, deriveLearningControlState, deriveReplanSignal } from '../LearnerSnapshotService';
 import { replayDailyPmc } from '../../learning/learning-load-pmc.service';
 import type { LearningStateCommittedSnapshot } from '../../learning/learning-state-types';
 import type {
@@ -188,6 +188,20 @@ describe('deriveReplanSignal（层级对齐：加速资格不看"任一路径最
     expect(signal.reasonCodes).toContain('lsb_negative');
     expect(derivePacing(5, 4)).toBe('moderate'); // 节奏只看累积负荷/疲劳，不重复消费失衡
   });
+
+  it('绝对疲劳安全阀：ktl=lf=10.7（ACWR=1.0）→ fatigue_high + slow_down，不能 keep 或 accelerate', () => {
+    const signal = deriveReplanSignal({
+      dynamicState: {
+        metrics: { lss: 2.5, ktl: 10.7, lf: 10.7, lsb: 0 },
+        recentTrend: 'stable', fatigueRisk: 'low',
+      } as unknown as LearnerDynamicState,
+      learningControlState: { paceMode: 'recover' } as unknown as LearnerLearningControlState,
+      knowledgeMemory,
+    });
+    expect(signal.shouldSuggest).toBe(true);
+    expect(signal.recommendation).toBe('slow_down');
+    expect(signal.reasonCodes).toContain('fatigue_high');
+  });
 });
 
 describe('derivePacing（相对量判据：ACWR 甜区不减速，超载才减速）', () => {
@@ -347,6 +361,25 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
     });
     expect(control.paceMode).toBe('recover');
     expect(control.challengeLevelCap).toBe('low');
+  });
+
+  it('绝对疲劳安全阀：ACWR=1.0 但 lf=10.7 → 课内 recover / low，不能仍按正常节奏', () => {
+    const control = deriveLearningControlState({
+      dynamicState: dynamicState({ metrics: { lss: 2.5, ktl: 10.7, lf: 10.7, lsb: 0 }, fatigueRisk: 'low' }),
+      knowledgeMemory: knowledgeMemory(),
+      lessonMetrics: { lss: 2.5, ktl: 7.5, lf: 7.5, lsb: 0 },
+    });
+    expect(control.paceMode).toBe('recover');
+    expect(control.challengeLevelCap).toBe('low');
+    expect(control.conceptLoad).toBe('low');
+    expect(control.shouldAvoidNewConcepts).toBe(true);
+  });
+
+  it('deriveFatigueRisk / derivePacing 同用绝对安全阀，低于阈值仍按 ACWR', () => {
+    expect(deriveFatigueRisk(10.7, 10.7)).toBe('high');
+    expect(derivePacing(10.7, 10.7)).toBe('slow');
+    expect(derivePacing(8.4, 8.4)).toBe('moderate');
+    expect(deriveFatigueRisk(8.4, 8.4)).toBe('low');
   });
 
   it('近期弃课/崩溃硬信号 → 即使指标很好也强制 recover（P0-2）', () => {

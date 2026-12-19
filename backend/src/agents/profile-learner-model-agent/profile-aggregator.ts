@@ -30,7 +30,7 @@ import {
   ConfidenceLevel
 } from './types';
 import { logger } from '../../utils/logger';
-import { classifyLoad } from '../../services/learning/learning-load-verdict';
+import { classifyLoadWithSafety } from '../../services/learning/learning-load-verdict';
 
 /** 入参里「真的有值」的字段名：null/undefined/空串不算（画像 merge 也按这个判空回落默认常量）。
  *  behavioral 走的是 `data.x || DEFAULT.x`，0 同样会落默认，故单独开 truthyOnly。 */
@@ -587,7 +587,7 @@ export class ProfileAggregator {
 
     const { ktl = 0, lf = 0 } = profile.learning;
     const { metacognitionLevel } = profile.cognitive;
-    const verdict = classifyLoad({ ktl, lf });
+    const verdict = classifyLoadWithSafety({ ktl, lf });
 
     if (verdict.pacing === 'slow' || metacognitionLevel === 'low') return 'easy';
     if (verdict.pacing === 'fast' && metacognitionLevel === 'high') return 'hard';
@@ -604,7 +604,7 @@ export class ProfileAggregator {
       parts.push('增加正向反馈和小目标');
     }
     // 与 fatigueRisk 同口径（ACWR ≥ 1.5 才算高疲劳）；旧的 `lf > 5` 会把相对甜区误判成过载。
-    if (profile.learning && classifyLoad(profile.learning).fatigueRisk !== 'low') {
+    if (profile.learning && classifyLoadWithSafety(profile.learning).fatigueRisk !== 'low') {
       parts.push('注意休息，降低学习强度');
     }
     
@@ -699,7 +699,7 @@ export class ProfileAggregator {
             ? '容易被术语和前置定义挡住，需要先把术语降维成可理解的判断动作。'
           // 2026-11-09 口径统一（收尾）：这里原先是绝对阈值 `lf > 5`，与 fatigueRisk 的
           // ACWR 判据不同源，会出现「画像说高负荷、dynamicState.fatigueRisk 说 low」。
-          : classifyLoad(profile.learning).fatigueRisk !== 'low'
+          : classifyLoadWithSafety(profile.learning).fatigueRisk !== 'low'
             ? '高负荷时理解质量会下降，应避免单次引入过多新概念。'
             : '';
     const effectiveTeachingPattern = !hasTheoryVsPractice
@@ -715,7 +715,7 @@ export class ProfileAggregator {
     const taskGranularityNote = !(hasSessionLength || hasLf)
       ? ''
       // 同口径（收尾）：原为绝对阈值 `lf > 4`，与 curriculumControls 的 ACWR 判据不一致。
-      : profile.preferences.sessionLength === 'short' || classifyLoad(profile.learning).fatigueRisk !== 'low'
+      : profile.preferences.sessionLength === 'short' || classifyLoadWithSafety(profile.learning).fatigueRisk !== 'low'
         ? '按知识结构与概念完整度自然推进，不强行按固定分钟数切碎内容，节奏由学习者实际掌握情况决定。'
         : '';
 
@@ -748,7 +748,7 @@ export class ProfileAggregator {
        全仓零功能消费且名不副实（课程结构实际由 CLT 契约 + 体量真值表控制，复习节奏归 FSRS），
        按外审拍板退役不再推导；progressionStrategyNote 是活字段（进课堂 promptEnhancement），
        判据从原三档条件直接收缩为 classifyLoad 两分支。 */
-    const verdict = classifyLoad(profile.learning);
+    const verdict = classifyLoadWithSafety(profile.learning);
 
     const progressionStrategyNote = verdict.pacing === 'slow' || verdict.fatigueRisk !== 'low'
       ? '先用小任务建立连续完成感，再逐步串成完整阶段。'
@@ -764,7 +764,7 @@ export class ProfileAggregator {
     const risks: string[] = [];
     
     // 与 dynamicState.fatigueRisk 同口径（ACWR ≥ 1.5）；旧的 `lf > 7` 是绝对量、尺度相关。
-    if (profile.learning && classifyLoad(profile.learning).fatigueRisk === 'high') {
+    if (profile.learning && classifyLoadWithSafety(profile.learning).fatigueRisk === 'high') {
       risks.push('疲劳度过高，可能影响学习效果');
     }
     if (profile.emotional?.confidenceLevel === 'anxious') {
@@ -787,8 +787,8 @@ export class ProfileAggregator {
       strengths.push('元认知能力强，善于自我反思');
     }
     // 「积累扎实」= 适应基座已成熟且当前无高疲劳；旧的 `ktl > 6` 是绝对量，PMC 口径下会误判。
-    if (profile.learning && classifyLoad(profile.learning).mature
-      && classifyLoad(profile.learning).fatigueRisk === 'low'
+    if (profile.learning && classifyLoadWithSafety(profile.learning).mature
+      && classifyLoadWithSafety(profile.learning).fatigueRisk === 'low'
       && profile.learning.recentProgress !== 'declining') {
       strengths.push('学习积累扎实');
     }

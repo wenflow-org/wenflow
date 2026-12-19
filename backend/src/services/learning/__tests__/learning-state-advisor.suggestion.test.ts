@@ -49,6 +49,10 @@ describe('generateSuggestion · 与 classifyLoad 同源', () => {
     expect(suggestion.type).not.toBe('efficiency_drop');
   });
 
+  it('绝对疲劳安全阀：ktl=lf=10.7（ACWR=1.0）仍提示需要休息，不再说状态平稳', () => {
+    expect(generateSuggestion(metrics(2.5, 10.7, 10.7)).type).toBe('fatigue');
+  });
+
   it('本节压力偏高（lss ≥ 5）时仍保留 efficiency_drop 提示（默认分支可达）', () => {
     expect(generateSuggestion(metrics(6, 6, 3)).type).toBe('efficiency_drop');
   });

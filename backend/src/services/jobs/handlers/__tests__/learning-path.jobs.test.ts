@@ -10,6 +10,7 @@ const mockResetFence = jest.fn(async (..._args: unknown[]) => true);
 const mockCreateRun = jest.fn(async (..._args: unknown[]) => ({ id: 'run-new' }));
 const mockUpdateStatus = jest.fn(async (..._args: unknown[]) => undefined);
 const mockPathFindUnique = jest.fn();
+const mockReviewRefreshInBackground = jest.fn();
 
 jest.mock('../../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -41,6 +42,10 @@ jest.mock('../../../learning/generation/run-lifecycle', () => ({
   resetGenerationRunFenceForRetry: (...args: unknown[]) => mockResetFence(...args),
   createAndClaimGenerationRun: (...args: unknown[]) => mockCreateRun(...args),
   updatePathGenerationStatus: (...args: unknown[]) => mockUpdateStatus(...args),
+}));
+jest.mock('../../../learner/LearnerStateReviewService', () => ({
+  __esModule: true,
+  learnerStateReviewService: { refreshInBackground: (...args: unknown[]) => mockReviewRefreshInBackground(...args) },
 }));
 
 import {
@@ -178,5 +183,28 @@ describe('P0-2：learning-path job handler 失败/重试语义', () => {
       null,
       expect.objectContaining({ appendOnly: true, progressive: true, restrictMilestoneIds: ['ms-2'] }),
     );
+    expect(mockReviewRefreshInBackground).not.toHaveBeenCalled();
+  });
+
+  it('stage-design-next 成功后入队状态评审刷新，补掉阶段切换时停在旧进度的 review', async () => {
+    mockPathFindUnique.mockResolvedValue({
+      description: '目标',
+      title: '目标',
+      name: '目标',
+      subject: '数学',
+      userId: 'user-1',
+      activeGenerationRunId: 'run-old',
+    });
+    const handler = mockHandlers.get(STAGE_DESIGN_NEXT_JOB_TYPE)!;
+
+    await handler({
+      pathId: 'lp-1',
+      userId: 'user-1',
+      nextMilestoneId: 'ms-2',
+      nextStageNumber: 2,
+      previousStageNumber: 1,
+    }, job(STAGE_DESIGN_NEXT_JOB_TYPE, 1));
+
+    expect(mockReviewRefreshInBackground).toHaveBeenCalledWith('user-1', 'lp-1');
   });
 });

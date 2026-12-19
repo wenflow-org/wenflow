@@ -27,7 +27,7 @@ import {
   type LessonPhaseTurnView,
   type LessonSegment,
 } from './lesson-phase';
-import { classifyLoad } from '../learning/learning-load-verdict';
+import { classifyLoadWithSafety } from '../learning/learning-load-verdict';
 import type { TeachingPrecheck } from './teaching-precheck.service';
 
 export interface TurnPhaseResolution {
@@ -100,7 +100,7 @@ export function deriveScaffoldFaded(params: {
 
   const pushPace = projection?.learningControlState?.paceMode === 'push';
   const loadAccelerate = params.context.learningState
-    ? classifyLoad({ ktl: params.context.learningState.ktl, lf: params.context.learningState.lf }).accelerateReady
+    ? classifyLoadWithSafety({ ktl: params.context.learningState.ktl, lf: params.context.learningState.lf }).accelerateReady
     : false;
   const difficultyReasons = (projection as { taskDifficulty?: { reasons?: unknown } } | null | undefined)?.taskDifficulty?.reasons;
   const difficultyAccelerate = Array.isArray(difficultyReasons) && difficultyReasons.includes('ready_to_accelerate');

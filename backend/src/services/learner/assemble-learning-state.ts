@@ -129,13 +129,18 @@ export interface AssembleLearningStateOptions {
    * 教学侧才会按同一条路径读到它（见 LearnerStateReviewService.refresh）。
    */
   primaryPathId?: string | null;
+  /**
+   * 仅用于「给已完成路径补一份完成态 review」：允许 primaryPathId 指向本用户的 completed 路径。
+   * 默认 false（active-only）；completed 路径不进入快照锚点（#205），只用作 summary/review 的路径口径。
+   */
+  allowCompletedPrimaryPath?: boolean;
 }
 
 export async function assembleLearningState(
   userId: string,
   options: AssembleLearningStateOptions = {}
 ): Promise<AssembledLearningState | null> {
-  const { snapshotScope = 'global', pathId = null, pathsTake, primaryPathId = null } = options;
+  const { snapshotScope = 'global', pathId = null, pathsTake, primaryPathId = null, allowCompletedPrimaryPath = false } = options;
 
   const [user, fetchedPaths, subtasks, sessions, timeSessions] = await Promise.all([
     prisma.users.findUnique({
@@ -217,14 +222,42 @@ export async function assembleLearningState(
   const messagesById = await loadTeachingMessagesForIds(timeSessions.map((s) => s.id));
   const timeSessionsHydrated = timeSessions.map((s) => ({ ...s, messages: messagesById.get(s.id) ?? s.messages ?? [] }));
 
-  let primaryPath: AssembledPath | null = pickPrimaryPath(paths) || paths[0] || null;
+  const activePrimaryPath: AssembledPath | null = pickPrimaryPath(paths, sessions) || paths[0] || null;
+  let primaryPath: AssembledPath | null = activePrimaryPath;
+  let primaryIsActive = Boolean(activePrimaryPath);
   // 指定的主路径只在本次查到的 active 路径里认（paths 已按 userId + status:'active' 过滤，
   // 所以别人的路径、已归档/已完成的路径都匹配不上；pathsTake 截断后不在结果里的同样不认）。
+  // 例外：review 为「刚走完的路径」补完成态评审时显式开启 allowCompletedPrimaryPath，
+  // 只按 userId + id + status='completed' 精确取这一条；快照锚点仍不锚到 completed（#205）。
   if (primaryPathId) {
-    primaryPath = paths.find((path) => path.id === primaryPathId) || primaryPath;
+    const activeHit = paths.find((path) => path.id === primaryPathId);
+    if (activeHit) {
+      primaryPath = activeHit;
+      primaryIsActive = true;
+    } else if (allowCompletedPrimaryPath) {
+      const completedHit = await prisma.learning_paths.findFirst({
+        where: { id: primaryPathId, userId, status: 'completed' },
+        include: {
+          milestones: {
+            orderBy: { stageNumber: 'asc' },
+            include: {
+              subtasks: {
+                orderBy: { order: 'asc' },
+                select: { id: true, title: true, status: true, estimatedMinutes: true, completedAt: true },
+              },
+            },
+          },
+        },
+      });
+      if (completedHit) {
+        primaryPath = completedHit;
+        primaryIsActive = false;
+        paths.push(completedHit);
+      }
+    }
   }
-  // paths 查询已带 status:'active'，故 primaryPath 非空 ⇔ 存在 active 路径。
-  const hasActivePath = Boolean(primaryPath);
+  // paths 查询已带 status:'active'；completedHit 只服务 review，不算「有 active 路径」。
+  const hasActivePath = Boolean(activePrimaryPath);
   if (!primaryPath) {
     // #155：无 active 路径（路径已完成/归档）时，用户级画像不再整体清零。这里回退到该用户最近的
     // 非 abandoned 路径，让 dashboard / learning-state-guidance 仍有路径可展示、结构口径自洽
@@ -271,7 +304,7 @@ export async function assembleLearningState(
   // continue-learning（复核第二轮点名：显式 pathId 逃生口仍能重现 #205）。非 active 一律走 global
   // 口径：globalSignals / globalBackground 仍非空（LearnerKnowledgeMemoryService #155 按 userId 聚合），
   // currentPath 留空、不伪造。
-  let anchorPathId: string | undefined = hasActivePath ? primaryPath.id : undefined;
+  let anchorPathId: string | undefined = hasActivePath && primaryIsActive ? primaryPath.id : undefined;
   if (pathId) {
     const requestedActive = await prisma.learning_paths.findFirst({
       where: { id: pathId, userId, status: 'active' },
@@ -396,10 +429,41 @@ export async function assembleLearningState(
   };
 }
 
-/** 选主路径：有可做任务（非 completed 的 subtask）的 active 路径优先，否则第一个 */
-export function pickPrimaryPath(paths: AssembledPath[]): AssembledPath | null {
+/**
+ * 选主路径：有可做任务（非 completed 的 subtask）的 active 路径优先；多条时选**最近上过课**的那条。
+ * 2026-12-18：仅按 updatedAt 会被「另一条路径刚被 replan/改任务」抢走——刚学完的路径 updatedAt
+ * 只到结算，而别的 active 路径改一下更新就更晚。以该路径最近一节课的 endTime/updatedAt 为准，
+ * 让「当前学习路径」跟学习行为走；都没上过课时保持原顺序（updatedAt 倒序）。
+ */
+export function pickPrimaryPath(
+  paths: AssembledPath[],
+  sessions: Array<{ learningPathId?: string | null; status?: string | null; endTime?: Date | string | null; updatedAt?: Date | string | null }> = []
+): AssembledPath | null {
   const activePaths = paths.filter((path) => path.status === 'active');
-  return activePaths.find((path) => Boolean(getPrimaryActionTask(path))) || activePaths[0] || null;
+  const withAction = activePaths.filter((path) => Boolean(getPrimaryActionTask(path)));
+  const candidates = withAction.length ? withAction : activePaths;
+  if (candidates.length <= 1 || sessions.length === 0) return candidates[0] || null;
+  const latestByPath = new Map<string, number>();
+  for (const session of sessions) {
+    const pathId = session.learningPathId;
+    if (!pathId) continue;
+    const at = session.endTime
+      ? new Date(session.endTime).getTime()
+      : session.status === 'completed' && session.updatedAt
+        ? new Date(session.updatedAt).getTime()
+        : 0;
+    if (Number.isFinite(at) && at > (latestByPath.get(pathId) || 0)) latestByPath.set(pathId, at);
+  }
+  let best = candidates[0];
+  let bestAt = latestByPath.get(best.id) || 0;
+  for (const candidate of candidates.slice(1)) {
+    const at = latestByPath.get(candidate.id) || 0;
+    if (at > bestAt) {
+      best = candidate;
+      bestAt = at;
+    }
+  }
+  return best;
 }
 
 function getPrimaryActionTask(path: AssembledPath): AssembledMilestoneSubtask | null {

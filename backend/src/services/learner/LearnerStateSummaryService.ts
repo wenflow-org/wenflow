@@ -1,6 +1,6 @@
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
 import type { AssembledLearningState } from './assemble-learning-state';
-import { classifyLoad } from '../learning/learning-load-verdict';
+import { classifyLoad, isAbsoluteFatigueHigh } from '../learning/learning-load-verdict';
 
 export interface LearnerGuidanceActionSummary {
   type: 'continue-learning' | 'learning-state' | 'achievements' | 'create-goal' | 'path-detail';
@@ -49,9 +49,15 @@ class LearnerStateSummaryService {
     const snapshot = input.learnerSnapshot;
     const metrics = snapshot.dynamicState.metrics;
     const warningCount = Math.max(0, Number(input.warningCount || 0));
-    const fatigueLevel = snapshot.dynamicState.fatigueRisk;
+    // 绝对疲劳安全阀（lf > 8.5，页面 > 85）与 ACWR 同口径：否则页面“疲劳过高”、
+    // summary 仍 low / pacing moderate，copy 会写出“负荷不高”的相反建议。
+    const loadVerdict = classifyLoad({ ktl: metrics.ktl, lf: metrics.lf });
+    const fatigueHigh = snapshot.dynamicState.fatigueRisk === 'high'
+      || loadVerdict.fatigueRisk === 'high'
+      || isAbsoluteFatigueHigh(metrics.lf);
+    const fatigueLevel = fatigueHigh ? 'high' : snapshot.dynamicState.fatigueRisk;
     const trendLevel = snapshot.dynamicState.recentTrend;
-    const pacingLevel = snapshot.dynamicState.recommendedPacing;
+    const pacingLevel = fatigueHigh ? 'slow' : snapshot.dynamicState.recommendedPacing;
 
     const pressureLevel: LearnerGlobalStateSummary['pressureLevel'] = metrics.lss >= 7
       ? 'high'
@@ -64,9 +70,8 @@ class LearnerStateSummaryService {
        把这种「正在建立适应」判成 recover 会让下游固定产出「近 7 天疲劳度持续高于健康度」的
        伪疲劳断言。改用 classifyLoad 的 imbalanced（form<0 且 ktl 达标）作为唯一失衡判据；
        其余档位仍按 lsb 分带，保持既有 reading。 */
-    const loadVerdict = classifyLoad({ ktl: metrics.ktl, lf: metrics.lf });
     const lsb = Number.isFinite(metrics.lsb) ? metrics.lsb : loadVerdict.form;
-    const stateLevel: LearnerGlobalStateSummary['stateLevel'] = loadVerdict.imbalanced
+    const stateLevel: LearnerGlobalStateSummary['stateLevel'] = (fatigueHigh || loadVerdict.imbalanced)
       ? 'recover'
       : lsb < 2
         ? 'caution'
@@ -86,12 +91,16 @@ class LearnerStateSummaryService {
        是否存在，于是画像回退把 archived/completed 路径当 primaryPath 传进来时，summary 仍广告
        'continue-learning'。改为：显式 path 只有 status='active'（或未带 status，兼容既有调用/测试）
        才算可继续；否则退回快照的 currentPath 判据（非 active 路径不再产生 currentPath）。 */
-    const pathContinuable = Boolean(input.path?.id) && (!input.path?.status || input.path.status === 'active');
-    const primaryAction: LearnerGlobalStateSummary['primaryAction'] = stateLevel === 'recover'
-      ? 'learning-state'
-      : pathContinuable || snapshot.knowledgeMemory.currentPath?.learningPathId
-        ? 'continue-learning'
-        : 'create-goal';
+  const pathContinuable = Boolean(input.path?.id) && (!input.path?.status || input.path.status === 'active');
+  // 显式给了 path（尤其是 completed 的完成态 review）时，不再拿 snapshot.currentPath 兜底：
+  // 完成态 review 会把 currentPath 合成到该 completed 路径上以便 summary.path=100%，但它是
+  // 「已经走完的路径」，不能因此广告 continue-learning（#205）。
+  const snapshotContinuable = !input.path?.id && Boolean(snapshot.knowledgeMemory.currentPath?.learningPathId);
+  const primaryAction: LearnerGlobalStateSummary['primaryAction'] = stateLevel === 'recover'
+    ? 'learning-state'
+    : pathContinuable || snapshotContinuable
+      ? 'continue-learning'
+      : 'create-goal';
 
     const currentPath = snapshot.knowledgeMemory.currentPath;
     const pathSummary: LearnerPathStateSummary | null = currentPath ? {

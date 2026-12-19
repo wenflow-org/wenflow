@@ -5,7 +5,7 @@
  * （布鲁姆分类法关键词启发式 + 静态建议文案）。服务类保留同名薄委托，既有调用方不受影响。
  */
 import { type LearningStateMetrics } from './learning-state-types';
-import { classifyLoad } from './learning-load-verdict';
+import { classifyLoad, isAbsoluteFatigueHigh } from './learning-load-verdict';
 
 // 认知层级
 export enum CognitiveLevel {
@@ -128,7 +128,7 @@ export function generateSuggestion(metrics: LearningStateMetrics): {
   const verdict = classifyLoad({ ktl, lf });
 
   // 高疲劳（ACWR 高档）
-  if (verdict.fatigueRisk === 'high') {
+  if (verdict.fatigueRisk === 'high' || isAbsoluteFatigueHigh(lf)) {
     return {
       type: 'fatigue',
       title: '需要休息',
@@ -167,7 +167,7 @@ export function generateSuggestion(metrics: LearningStateMetrics): {
   // 「效率下降」。最典型是首课后 ktl≈lf≈lss（ACWR≈1.0、fatigueRisk=low、recovered=false）：
   // 旧实现直接落入下面的默认 efficiency_drop，与 /api/state/current 的「正常学习状态」矛盾。
   // 与 buildDisplaySuggestion 的 else 分支（low+未失衡 → normal）同口径；不改 classifyLoad 阈值。
-  if (verdict.fatigueRisk === 'low' && !verdict.imbalanced && lss < 5) {
+  if (verdict.fatigueRisk === 'low' && !verdict.imbalanced && lss < 5 && !isAbsoluteFatigueHigh(lf)) {
     return {
       type: 'good',
       title: '状态平稳',

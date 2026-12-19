@@ -127,6 +127,47 @@ describe('LearningDecisionFeedService', () => {
     expect(card!.action).toContain('优先巩固')
   })
 
+  it('最新一节 stillLearning 为空时，不把更早一节的未掌握点说成「上节课」', () => {
+    const input = baseInput()
+    // 顺序按真实查询：updatedAt 倒序；最新一节已全部掌握，较早一节还有未掌握点
+    input.sessions = [
+      {
+        endTime: new Date('2026-07-26T10:00:00Z'),
+        updatedAt: new Date('2026-07-26T10:00:00Z'),
+        wrapup: JSON.stringify({ progress: { stillLearning: [], newlyMastered: ['函数定义'] } })
+      },
+      {
+        endTime: new Date('2026-07-26T09:00:00Z'),
+        updatedAt: new Date('2026-07-26T09:00:00Z'),
+        wrapup: JSON.stringify({ progress: { stillLearning: ['函数定义'] } })
+      }
+    ]
+
+    const cards = service.build(input)
+    expect(cards.some((c) => c.kind === 'kp-carryover')).toBe(false)
+  })
+
+  it('按结束时间取最新一节，而不是信任数组顺序；最新一节有未掌握点时用它', () => {
+    const input = baseInput()
+    input.sessions = [
+      {
+        endTime: new Date('2026-07-26T09:00:00Z'),
+        wrapup: JSON.stringify({ progress: { stillLearning: ['旧概念'] } })
+      },
+      {
+        endTime: new Date('2026-07-26T10:00:00Z'),
+        wrapup: JSON.stringify({ progress: { stillLearning: ['新概念'] } })
+      }
+    ]
+
+    const cards = service.build(input)
+    const card = cards.find((c) => c.kind === 'kp-carryover')
+    expect(card).toBeDefined()
+    expect(card!.captured).toContain('新概念')
+    expect(card!.captured).not.toContain('旧概念')
+    expect(card!.at).toBe('2026-07-26T10:00:00.000Z')
+  })
+
   it('有 path-adjust 时不再重复产出 kp-carryover', () => {
     const input = baseInput()
     input.sessions = [{
@@ -142,6 +183,42 @@ describe('LearningDecisionFeedService', () => {
     expect(cards.some((c) => c.kind === 'kp-carryover')).toBe(false)
   })
 
+  it('指定 primaryPathId 时 kp-carryover 只看本路径的课，别的路径的未掌握点不搬过来', () => {
+    const input = baseInput()
+    input.sessions = [
+      {
+        learningPathId: 'p-other',
+        endTime: new Date('2026-07-26T11:00:00Z'),
+        wrapup: JSON.stringify({ progress: { stillLearning: ['别的路径概念'] } })
+      },
+      {
+        learningPathId: 'p-main',
+        endTime: new Date('2026-07-26T10:00:00Z'),
+        wrapup: JSON.stringify({ progress: { stillLearning: ['本路径概念'] } })
+      }
+    ]
+
+    const cards = service.build({ ...input, primaryPathId: 'p-main' })
+    const card = cards.find((c) => c.kind === 'kp-carryover')
+    expect(card).toBeDefined()
+    expect(card!.captured).toContain('本路径概念')
+    expect(card!.captured).not.toContain('别的路径概念')
+  })
+
+  it('本路径没有上过课、但别的路径有未掌握课时，不产出 kp-carryover', () => {
+    const input = baseInput()
+    input.sessions = [
+      {
+        learningPathId: 'p-other',
+        endTime: new Date('2026-07-26T11:00:00Z'),
+        wrapup: JSON.stringify({ progress: { stillLearning: ['别的路径概念'] } })
+      }
+    ]
+
+    const cards = service.build({ ...input, primaryPathId: 'p-new-without-lessons' })
+    expect(cards.some((c) => c.kind === 'kp-carryover')).toBe(false)
+  })
+
   it('状态需要恢复且疲劳确实偏高时产出 pace 卡', () => {
     const input = baseInput()
     input.summary = {
@@ -152,8 +229,42 @@ describe('LearningDecisionFeedService', () => {
     const card = cards.find((c) => c.kind === 'pace')
     expect(card).toBeDefined()
     // #41：文案必须与真正验证过的判据一致，不再声称未经核对的「近 7 天」
-    expect(card!.captured).toBe('当前疲劳度高于知识积累')
+    expect(card!.captured).toBe('当前学习疲劳度偏高')
     expect(card!.captured).not.toContain('7 天')
+  })
+
+  it('指定 primaryPathId 时，别的路径的 path-replanned / path-adjust 也不串进当前路径', () => {
+    const input = baseInput()
+    input.paths = [
+      { id: 'p-main', title: '当前路径', updatedAt: new Date('2026-07-26T10:00:00Z') },
+      {
+        id: 'p-other',
+        title: '别的路径',
+        replanReason: '另一条路径刚被重排',
+        replanMode: 'overwrite',
+        replanTriggerSource: 'profile-learner-model-agent',
+        updatedAt: new Date('2026-07-26T11:00:00Z')
+      }
+    ] as unknown as DecisionFeedInput['paths']
+    input.sessions = [
+      {
+        learningPathId: 'p-other',
+        endTime: new Date('2026-07-26T11:00:00Z'),
+        advisory: JSON.stringify({ shouldSuggest: true, priority: 'low', rationale: 'r', ui: { title: 't' } }),
+        wrapup: JSON.stringify({ progress: { stillLearning: ['别的路径概念'] } })
+      },
+      {
+        learningPathId: 'p-main',
+        endTime: new Date('2026-07-26T10:00:00Z'),
+        advisory: null,
+        wrapup: JSON.stringify({ progress: { stillLearning: [] } })
+      }
+    ]
+
+    const cards = service.build({ ...input, primaryPathId: 'p-main' })
+    expect(cards.some((c) => c.kind === 'path-replanned')).toBe(false)
+    expect(cards.some((c) => c.kind === 'path-adjust')).toBe(false)
+    expect(cards.some((c) => c.kind === 'kp-carryover')).toBe(false)
   })
 
   it('冷启动（stateLevel=recover 但 fatigueLevel=low）不产出 pace 卡', () => {

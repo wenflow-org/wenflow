@@ -7,7 +7,7 @@
  */
 import { now } from '../../core/clock';
 import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
-import { classifyLoad } from '../learning/learning-load-verdict';
+import { classifyLoadWithSafety } from '../learning/learning-load-verdict';
 import { SESSION_LSS_HIGH_THRESHOLD } from '../learning/session-evaluation-scale';
 import type { TeachingSessionMessage, TeachingKnowledgePointState } from './TeachingSessionRepository';
 import type { TeachingScenarioContext } from './TeachingContextBuilder';
@@ -148,7 +148,8 @@ export function deriveTeachingRuntimeSignals(context: TeachingScenarioContext) {
   const lf = Number(context.learningState?.lf ?? 0);
   const lsb = Number(context.learningState?.lsb ?? 0);
   // 相对量判据（尺度无关）：疲劳由 ACWR 定、恢复由 form 定——绝对 `lf>=6` 在 PMC 日负荷口径下失效
-  const verdict = classifyLoad({ ktl, lf });
+  // 与页面 verdict / LearnerSnapshot 同一口径：绝对疲劳安全阀也必须影响开场与控场信号。
+  const verdict = classifyLoadWithSafety({ ktl, lf });
 
   const recommendedPacing: 'slow' | 'moderate' | 'fast' = verdict.fatigueRisk === 'high' || lss >= SESSION_LSS_HIGH_THRESHOLD
     ? 'slow'

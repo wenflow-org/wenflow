@@ -119,6 +119,28 @@ async function runEnrichmentJob(
   }
 }
 
+/**
+ * 阶段设计成功后补刷一次状态评审。
+ *
+ * review 是 LLM 评审产物，不在快照失效白名单里；阶段 2 结束、阶段 3 任务尚未生成的
+ * 窗口里若已经刷过 review，会留下「5/5 完成」和旧 kp-carryover。等阶段任务落库后
+ * 再入队一次，让 review 的进度、insights 与补生成的阶段对齐。失败只记日志，不阻断。
+ */
+async function refreshStateReviewAfterStageDesign(userId: string | null | undefined, pathId: string, jobId: string): Promise<void> {
+  if (!userId) return;
+  try {
+    const { learnerStateReviewService } = await import('../../learner/LearnerStateReviewService');
+    learnerStateReviewService.refreshInBackground(userId, pathId);
+  } catch (error) {
+    logger.warn('[background-jobs] 阶段设计完成后状态评审刷新入队失败（fail-open）', {
+      jobId,
+      pathId,
+      userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 const handlePathEnrichment: BackgroundJobHandler<PathEnrichmentJobPayload> = async (
   payload,
   job
@@ -170,6 +192,7 @@ const handlePathEnrichment: BackgroundJobHandler<PathEnrichmentJobPayload> = asy
       )
     )
   );
+  await refreshStateReviewAfterStageDesign(payload.data?.userId, payload.pathId, job.jobId);
   logger.info('[background-jobs] 路径阶段设计完成', {
     jobId: job.jobId,
     jobType: job.jobType,
@@ -250,6 +273,7 @@ const handleStageDesignNext: BackgroundJobHandler<StageDesignNextJobPayload> = a
       )
     );
   });
+  await refreshStateReviewAfterStageDesign(userId, pathId, job.jobId);
   logger.info('[background-jobs] 下一阶段设计完成', {
     jobId: job.jobId,
     pathId,

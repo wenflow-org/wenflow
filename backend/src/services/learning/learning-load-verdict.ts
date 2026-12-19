@@ -45,6 +45,40 @@ export const LOAD_VERDICT_THRESHOLDS = {
   minKtlForRatio: 2.5,
 } as const;
 
+/**
+ * 绝对疲劳安全阀（2026-12-18 统一）：内部 0-10 刻度的 lf > 8.5（页面 0-100 的 lf > 85）。
+ *
+ * ACWR 是适应形态的主判据，但连日多课会让 KTL 与 LF 同步升到高位（ACWR≈1.0、form≈0），
+ * 纯比值此时给 low/normal，和同屏“疲劳过高”打架。页面已有绝对安全阀，却只作用于页面文案；
+ * 这里把它抽成单一口径，快照/控制面/summary/建议共用，避免「页面说过高、课堂仍按正常节奏」。
+ * 只覆写疲劳与节奏，不改变 ACWR 相对量本身的分类（classifyLoad 仍保持尺度无关）。
+ */
+export const ABSOLUTE_FATIGUE_SAFETY_LF = 8.5;
+
+export function isAbsoluteFatigueHigh(lf: number | null | undefined): boolean {
+  return typeof lf === 'number' && Number.isFinite(lf) && lf > ABSOLUTE_FATIGUE_SAFETY_LF;
+}
+
+/**
+ * 消费者统一入口：相对量分类 + 绝对疲劳安全阀。
+ *
+ * 页面 verdict/suggestion、LearnerSnapshot、任务难度和课堂必须用同一套结论；
+ * 否则会出现「学习状态页说疲劳过高/今天先休息，开场与预测器仍 confident/fast」。
+ * 绝对阀只覆写疲劳与节奏相关的结论，不改变 ACWR/form 本身的数值（时长与量纲仍可审计）。
+ */
+export function classifyLoadWithSafety(snapshot: LoadSnapshot): LoadVerdict {
+  const verdict = classifyLoad(snapshot);
+  if (!isAbsoluteFatigueHigh(snapshot.lf)) return verdict;
+  return {
+    ...verdict,
+    fatigueRisk: 'high',
+    pacing: 'slow',
+    ramping: true,
+    recovered: false,
+    accelerateReady: false,
+  };
+}
+
 export interface LoadSnapshot {
   ktl: number;
   lf: number;

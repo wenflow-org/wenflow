@@ -7,7 +7,7 @@
  * 关键语义：PMC 口径下冷启动期（KTL 基座未成熟）form<0 是「正在建立适应」，不是疲劳；
  * 因此状态建议必须走 classifyLoad 的 mature 判定，不能再用绝对 LSB 分档。
  */
-import { classifyLoad } from './learning-load-verdict';
+import { classifyLoad, isAbsoluteFatigueHigh } from './learning-load-verdict';
 import type { LearningStateDisplayMetrics } from './learning-state.service';
 
 export interface LearningStateDisplaySuggestion {
@@ -70,7 +70,7 @@ export function buildDisplaySuggestion(metrics: LearningStateDisplayMetrics): Le
     };
     mainMessage = '状态正在建立';
     mainAction = '保持稳定节奏，完成更多课程后再评估';
-  } else if (lf > 85) {
+  } else if (isAbsoluteFatigueHigh(lf / 10)) {
     /* 绝对疲劳安全阀（2026-12-10 C 端走查）：负荷/疲劳都 100 时 ACWR 恰好 1.0，
        纯比值会给出「正常学习状态」，与同屏「疲劳过高」正面打架。绝对疲劳先于比值。 */
     level = 'critical';
@@ -163,7 +163,7 @@ export function buildDisplaySuggestion(metrics: LearningStateDisplayMetrics): Le
       status: 'warning',
       message: '近期急性负荷明显高于适应基座，注意劳逸结合'
     };
-  } else if (lf > 85) {
+  } else if (isAbsoluteFatigueHigh(lf / 10)) {
     durationAdvice = {
       status: 'warning',
       message: '疲劳已到「过高」档，今天优先休息，别再加时长'

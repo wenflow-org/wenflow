@@ -182,6 +182,7 @@ class DashboardGuidanceSnapshotService {
         sessions,
         learnerSnapshot,
         summary,
+        primaryPathId: primaryPath.id,
       });
 
       // 呈现层投影：裁剪与文案无关的大字段（path 整行 / knowledgeMemory 明细），避免上下文膨胀

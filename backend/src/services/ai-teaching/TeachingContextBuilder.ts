@@ -12,7 +12,7 @@ import { teachingStrategyConfig } from '../../config/pedagogy.config';
 import type { TeachingKnowledgePointState, TeachingSessionRecord } from './TeachingSessionRepository';
 import { learnerProjectionService } from '../learner/LearnerProjectionService';
 import { decideTaskDifficulty, resolveBaselineLevel } from '../learner/TaskDifficultyAdjustmentService';
-import { classifyLoad } from '../learning/learning-load-verdict';
+import { classifyLoadWithSafety } from '../learning/learning-load-verdict';
 import { resolveSuccessBandVerdict, type SuccessBandVerdict } from '../learner/independent-success-band.service';
 import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
 import { executeSkill } from '../../skills';
@@ -609,7 +609,7 @@ async function buildTeachingScenarioContextImpl(
     paceMode: (learnerSnapshot.learningControlState as { paceMode?: 'recover' | 'push' | 'steady' } | null | undefined)?.paceMode,
   };
   const predictionCall = () => buildLearnerPrediction(userId, path.id, task.id, milestone?.id, previousSession?.id, {
-    fatigueSignal: learningState ? classifyLoad({ ktl: learningState.ktl, lf: learningState.lf }).fatigueRisk : undefined,
+    fatigueSignal: learningState ? classifyLoadWithSafety({ ktl: learningState.ktl, lf: learningState.lf }).fatigueRisk : undefined,
     // issue #194：摘要取自本次教学上下文已加载的画像快照，与 conceptLedger 等同一数据源；
     // 预测器不再自己查 learner_evidence（旧行为见 fetchLatestKnowledgeSummary 已删除）。
     knowledgeStateSummary: learnerSnapshot.knowledgeMemory.globalBackground.knowledgeStateSummary,

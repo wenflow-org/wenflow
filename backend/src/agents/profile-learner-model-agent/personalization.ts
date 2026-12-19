@@ -8,7 +8,7 @@ import {
   LearnerModelProfile,
   LearnerPersonalizationConfig
 } from './types';
-import { classifyLoad } from '../../services/learning/learning-load-verdict';
+import { classifyLoadWithSafety } from '../../services/learning/learning-load-verdict';
 
 export class PersonalizationEngine {
   
@@ -42,7 +42,7 @@ export class PersonalizationEngine {
     if (learning.recentProgress === 'improving' && cognitive.metacognitionLevel === 'high') {
       challengeFrequency = 'high';
     // 口径统一（收尾 2026-11-09）：原为绝对阈值 `learning.lf > 5`，与 fatigueRisk 的 ACWR 判据冲突。
-    } else if (emotional.confidenceLevel === 'anxious' || classifyLoad(learning).fatigueRisk !== 'low') {
+    } else if (emotional.confidenceLevel === 'anxious' || classifyLoadWithSafety(learning).fatigueRisk !== 'low') {
       challengeFrequency = 'low';
     }
     if (narrativeInsights.supportStyleNote.includes('避免连续追问')) {

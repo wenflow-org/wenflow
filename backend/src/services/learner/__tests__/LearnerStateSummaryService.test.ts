@@ -46,6 +46,16 @@ describe('LearnerStateSummaryService（#41 冷启动门）', () => {
     expect(learnerStateSummaryService.build({ learnerSnapshot: snapshotOf({ ktl: 6, lf: 1, lsb: 5 }) }).global.stateLevel).toBe('strong')
   })
 
+  it('绝对疲劳安全阀：ktl=lf=10.7（ACWR=1.0）→ recover + 高疲劳 + 慢节奏，不再说“负荷不高”', () => {
+    const out = learnerStateSummaryService.build({
+      learnerSnapshot: snapshotOf({ ktl: 10.7, lf: 10.7, lsb: 0 })
+    })
+    expect(out.global.fatigueLevel).toBe('high')
+    expect(out.global.pacingLevel).toBe('slow')
+    expect(out.global.stateLevel).toBe('recover')
+    expect(out.global.primaryAction).toBe('learning-state')
+  })
+
   /* #205（复核第二轮）：'continue-learning' 不得对「已下线/已完成」路径广告。
      画像回退把 archived/completed 路径当 primaryPath 传进来时，primaryAction 必须回落 create-goal。 */
   it('传入非 active（archived）路径：不再给 continue-learning', () => {
@@ -63,6 +73,24 @@ describe('LearnerStateSummaryService（#41 冷启动门）', () => {
       path: { id: 'p-done', status: 'completed' },
     })
     expect(out.global.primaryAction).toBe('create-goal')
+  })
+
+  it('completed 路径的完成态 review 即使快照 currentPath 合成到该路径（8/8），也不广告 continue-learning', () => {
+    const snapshot = snapshotOf({ ktl: 6, lf: 4, lsb: 2 });
+    (snapshot as any).knowledgeMemory.currentPath = {
+      learningPathId: 'p-done',
+      pathTitle: '已完成路径',
+      progress: { totalTasks: 8, completedTasks: 8 },
+      currentPosition: { milestoneTitle: '阶段 3', taskTitle: '最后任务' },
+      prerequisiteGaps: [],
+    };
+    const out = learnerStateSummaryService.build({
+      learnerSnapshot: snapshot,
+      path: { id: 'p-done', status: 'completed' },
+    });
+    expect(out.global.primaryAction).toBe('create-goal');
+    expect(out.path?.progressPercent).toBe(100);
+    expect(out.path?.pathId).toBe('p-done');
   })
 
   it('传入 active 路径：仍给 continue-learning（行为不变）', () => {
