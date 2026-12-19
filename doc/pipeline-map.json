@@ -679,9 +679,9 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 15,
-          "ruleCount": 64,
+          "ruleCount": 65,
           "constraintCount": 19,
-          "conditionalRuleCount": 47,
+          "conditionalRuleCount": 48,
           "phases": [
             "turn-generated",
             "checkpoint-pending",
@@ -801,7 +801,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 12,
+          "ruleCount": 13,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -2081,9 +2081,9 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 15,
-      "ruleCount": 64,
+      "ruleCount": 65,
       "constraintCount": 19,
-      "conditionalRuleCount": 47,
+      "conditionalRuleCount": 48,
       "phases": [
         "turn-generated",
         "checkpoint-pending",
@@ -3011,7 +3011,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 12,
+      "ruleCount": 13,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -3289,6 +3289,42 @@
       ],
       "contextMode": "snapshot-context",
       "usedInStages": []
+    },
+    {
+      "skillId": "final-alignment-reviewer",
+      "stage": null,
+      "agentId": null,
+      "kind": "handler-only",
+      "displayName": "最终导向对齐评审器",
+      "description": "学习路径最终导向对齐的独立评审（原始 goal 契约 vs 最终课堂证据）",
+      "coreFile": "prompts/core/final-alignment-reviewer.yaml",
+      "manifestFile": "prompts/manifests/final-alignment-reviewer.yaml",
+      "hasCore": true,
+      "hasManifest": true,
+      "baseVersion": 1,
+      "channels": [
+        "path"
+      ],
+      "identity": "独立的学习路径最终对齐评审（final-alignment reviewer）。你不是路径规划者也不是授课者。",
+      "inputs": 1,
+      "outputs": 6,
+      "params": {
+        "temperature": 0.2,
+        "maxTokens": 64000,
+        "failurePolicy": "propagate"
+      },
+      "executionMode": "llm",
+      "artifactKind": "extraction",
+      "interactionMode": "snapshot",
+      "contractFields": 0,
+      "ruleCount": 7,
+      "constraintCount": 3,
+      "conditionalRuleCount": 0,
+      "phases": [
+        "path-final-aligned"
+      ],
+      "contextMode": "snapshot-context",
+      "usedInStages": []
     }
   ],
   "orphanPrompts": [],
@@ -3332,15 +3368,15 @@
     }
   ],
   "counts": {
-    "skills": 38,
+    "skills": 39,
     "byKind": {
       "mainline": 20,
-      "handler-only": 10,
+      "handler-only": 11,
       "aux": 8
     },
-    "prompts": 32,
+    "prompts": 33,
     "mainline": 20,
     "aux": 8,
-    "handlerOnly": 10
+    "handlerOnly": 11
   }
 }

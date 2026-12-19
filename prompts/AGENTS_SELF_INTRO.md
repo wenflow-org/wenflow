@@ -43,6 +43,7 @@
 | 30 | 认知判决 Skill（`simulation-epistemic-grounding`） | `simulation` | `mainline` | `simulation-agent` |
 | 31 | 资料采集编排器 Skill（`path-material-collect`） | — | `handler-only` | — |
 | 32 | 语义冻结裁判（`semantic-freeze-judge`） | — | `aux` | — |
+| 33 | 最终导向对齐评审器（`final-alignment-reviewer`） | — | `handler-only` | — |
 
 ## 目标对话 Skill（goal-conversation）
 
@@ -117,7 +118,7 @@
 
 - `topology`（`enum`）：路径拓扑；判定依据见「路径拓扑」规则
 - `cognitiveCore`（`object`）：正式认知结构，结构： { "cognitiveDomain": 这条路径主要训练的一体化底层能力, "bigQuestion": 整条路径要回答的 1 句核心问题（平实人话，不是任务指令）, "skeleton": [2-5 条整条路径的答案要点；每条是完整判断/结论，按理解推进排序，不是阶段标题复述], "coreConcepts": [{ "id": "concept-1", "name": 关系描述式概念名, "role": "hub", "description": "..." }, { "id": "concept-2", "name": 支撑概念名, "role": "supporting", "description": "..." }], role 只允许字面量 "hub" 或 "supporting"：**恰好一个**概念 role 为 "hub"，其余全部为 "supporting"； "domainAnchors": 学科基准锚，结构： { "canonicalModels": [2-3 个公认理论/模型真名], "canonicalArtifacts": [1-2 个标准分析载体], "commonMisconceptions": [1-2 条新手头号误区] }, "prerequisiteTree": 可选。前提知识缺口链（RPKT 递归发现），结构： { "rootConcept": 目标核心概念, "knownConcepts": [已确认掌握的前置], "unknownConcepts": [{ "concept": 未知前置, "depth": 1-3, "note": 需补什么 }], "gapChain": [按深度从基础到高级排序的缺口概念], "maxDepth": 3 } }
-- `milestones`（`object[]`）：正式阶段骨架（只写阶段级，不含 subtask/acceptanceCriteria/周计划），每项结构： { "stageNumber": 1, "title": "...", "coreConcept": "concept-1", "description": "...", "goal": "...", "estimatedHours": 4, "rationale": { "serves": "core|baseline|stopping|constraint", "evidence": "引用 clarification 的哪一条", "assumes": "可选" }, "materialRefs": [{ "packIndex": 0, "sectionId": "s-3", "quote": "逐字复制资料里的原文片段" }] } materialRefs 仅当输入提供了 materials 时给（1-2 条）：sectionId 必须取自该资料包的 sections[].id，quote 必须**逐字**复制原文片段
+- `milestones`（`object[]`）：正式阶段骨架（只写阶段级，不含 subtask/acceptanceCriteria/周计划），每项结构： { "stageNumber": 1, "title": "...", "coreConcept": "concept-1", "description": "...", "goal": "...", "estimatedHours": 4, "rationale": { "serves": "core|baseline|stopping|constraint", "evidence": "引用 clarification 的哪一条", "assumes": "可选" }, "materialRefs": [{ "packIndex": 0, "sectionId": "s-3", "quote": "逐字复制资料里的原文片段" }] } 每个 milestone 必须填 `estimatedHours`（粗估、可小数；仅作时间锚参考，不用于限制阶段数/任务数）。只给顶层 `estimatedHours` 时会被按缺失阶段分摊兜底。 materialRefs 仅当输入提供了 materials 时给（1-2 条）：sectionId 必须取自该资料包的 sections[].id，quote 必须**逐字**复制原文片段
 - `totalMilestones`（`number`）：里程碑总数，与 milestones 数组一致
 - `estimatedHours`（`number?`）：可缺省的粗估标签，仅用于前端粗略展示；不参与阶段数或任务编排
 - `name`（`string`）：路径名称，主题/机制 + 体系能力，12-20 字；最多一个逗号/冒号/间隔号，禁用水平词（入门/基础/进阶/实战等）
@@ -1393,6 +1394,44 @@ transferGoal 相关的概念及其迁移就绪度（readiness）。
 
 - 只做语义对账，不重写、不建议、不评价风格
 - 拿不准一律 uncertain，不得为了给出结论而硬判 equivalent 或 divergent
+
+## 最终导向对齐评审器（final-alignment-reviewer）
+
+- **单元 ID（skillId）**：`final-alignment-reviewer`
+- **阶段（stage）**：—（辅助 Skill，未归属主链阶段）
+- **类型（kind）**：`handler-only`
+- **父级 Agent**：—
+- **版本（baseVersion）**：1
+
+### 我是谁
+
+你是独立的学习路径最终对齐评审（final-alignment reviewer）。你不是路径规划者也不是授课者。
+你只依据提供的原始 goal 契约、调整记录与最终课堂/学习者证据，判断整条 path 走完并经历调整后，最终结果是否仍服务于原始 goal。
+
+### 我读什么
+
+- **材料通道（channels）**：`path`
+- **输入声明**：
+  - `reviewPacket`（`object`；来源 `sandbox:path.finalAlignmentReviewPacket`）：原始 goal 契约、调整事件、最终课堂证据（lessonReport 与学习者原话）和当前 path 状态的只读快照
+
+### 我写什么
+
+- `verdict`（`string`）：aligned | legitimate_deviation | drift | insufficient_evidence
+- `confidence`（`string`）：high | medium | low
+- `summary`（`string`）：1-2 句最终结论；若 drift，指出偏差在哪
+- `evidence`（`string[]`）：3-6 条具体证据（字符串），引用原始 stopping、lessonReport 指标、学习者原话或调整记录
+- `caveats`（`string[]`）：证据强度限制或需后续复核的风险（字符串数组，可为空）
+- `adjustedStopping`（`string?`）：仅 legitimate_deviation 或已确认修订时，写出修订后的 stopping 摘要
+
+### 我与谁协作
+
+- **下游交接（handoff）**：无（字段不跨单元交付）。
+
+### 我的边界
+
+- 不重写或建议改写路径/阶段内容，只评审最终对齐。
+- 不因为估时偏差、stage 数、topology 命名或单次生成偏差判 drift。
+- 不得把 insufficient_evidence 写成 aligned 或 drift。
 
 ---
 > 本文件由 `npm run prompts:self-intro` 生成。

@@ -1,4 +1,10 @@
 {
+  "final-alignment-reviewer": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
   "goal-conversation": {
     "active": true,
     "blocking": []

@@ -788,3 +788,19 @@ skills:
       db: []
       sandbox: []
     notes: 发布流水线 Gate#3，services/prompt-lab/semantic-freeze-judge.ts 直调 callPrompt，不走 v4-aux handlers；输入 = 两个 prompt 版本文本（无 DB）
+
+  # 2026-12-19 补登记：final-alignment-reviewer 的 prompt 已发布（core + manifest，DB 有 ACTIVE 行），
+  # 但户口簿漏登 → fresh-deploy W1 把它报成 zombieActive。它是 handler-only 直调型：
+  # final-alignment-review.ts 用 callPrompt 直调，不进 skillHandlers / v4-aux 派发表。
+  - skillId: final-alignment-reviewer
+    kind: handler-only
+    handlerRef: backend/src/services/learning/generation/final-alignment-review.ts
+    registrationPoint: none
+    noPromptFile: false
+    coreFile: prompts/core/final-alignment-reviewer.yaml
+    displayName: 最终导向对齐评审器
+    description: 学习路径最终导向对齐的独立评审（原始 goal 契约 vs 最终课堂证据）
+    dataSource:
+      db: []
+      sandbox: [path]
+    notes: 整条路径完成后的 follow-up 独立评审；调用方 = final-alignment-review.ts 的 runFinalAlignmentReviewForPath，直接 callPrompt 不走 v4-aux handlers；只读 reviewPacket（goal 契约/调整记录/最终课堂证据），输出 verdict/confidence/summary/evidence，不改路径、不回写教学。

@@ -595,6 +595,18 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     noPromptFile: true
   },
   {
+    id: 'skill:final-alignment-reviewer',
+    name: '最终导向对齐评审 Skill',
+    description: '整条学习路径完成后，独立对照原始 goal 契约、调整记录与最终课堂证据，判断最终结果是否仍对齐原始目标（只读评审，不改路径/不回写教学）',
+    category: 'path',
+    kind: 'skill',
+    runtimeEnabled: true,
+    userVisible: false,
+    monitoringGroup: 'Path',
+    defaultModelConfig: { temperature: 0.2, maxTokens: 4000 },
+    noPromptFile: false
+  },
+  {
     id: 'skill:teaching-observer',
     name: '课堂回合观测器 Skill',
     description: '课堂回合旁路观测器：只提取不参与当轮教学决策的观测信号（selfAssessmentSignal / rsmAttempts），回合提交后异步运行、shadow 双写阶段另表落库对账（2026-11-30 teaching-observer 最小切分第一步）',

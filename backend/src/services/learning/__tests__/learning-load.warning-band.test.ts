@@ -55,7 +55,7 @@ describe('绝对疲劳预警带（60–85）· 跨日恢复尾', () => {
     const display = buildDisplaySuggestion({ lss: 11.3, ktl: 100, lf: 69, lsb: 31 } as never);
     expect(display.level).toBe('warning');
     expect(display.message).toBe('疲劳累积，建议减量');
-    const advice = generateSuggestion({ lss: RECOVERY_TAIL.lss, ktl: RECOVERY_TAIL.ktl, lf: RECOVERY_TAIL.lf });
+    const advice = generateSuggestion({ lss: RECOVERY_TAIL.lss, ktl: RECOVERY_TAIL.ktl, lf: RECOVERY_TAIL.lf } as never);
     expect(advice.type).toBe('fatigue');
     expect(advice.title).toBe('需要减量');
   });

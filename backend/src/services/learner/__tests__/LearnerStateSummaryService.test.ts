@@ -77,7 +77,7 @@ describe('LearnerStateSummaryService（#41 冷启动门）', () => {
 
   it('completed 路径的完成态 review 即使快照 currentPath 合成到该路径（8/8），也不广告 continue-learning', () => {
     const snapshot = snapshotOf({ ktl: 6, lf: 4, lsb: 2 });
-    (snapshot as any).knowledgeMemory.currentPath = {
+    (snapshot as unknown as { knowledgeMemory: { currentPath: unknown } }).knowledgeMemory.currentPath = {
       learningPathId: 'p-done',
       pathTitle: '已完成路径',
       progress: { totalTasks: 8, completedTasks: 8 },

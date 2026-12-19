@@ -93,8 +93,30 @@ export function reviewProjectionKey(userId: string, pathId?: string | null): str
   return `profile-state-review-v1:${userId}:${pathId || 'global'}`;
 }
 
+interface CompletedPathSource {
+  id: string;
+  title?: string | null;
+  name?: string | null;
+  milestones?: Array<{
+    id?: string;
+    title?: string | null;
+    stageNumber?: number;
+    subtasks?: Array<{ id?: string; title?: string | null }>;
+  }>;
+}
+
+interface CompletedPathLearningState {
+  tasks?: { total?: number; completed?: number } | null;
+}
+
 /** 完成态 review 的 currentPath 投影：进度取学习态 8/8，位置取最后一个里程碑/任务。 */
-function buildCompletedPathContext(primaryPath: any, learningState: any): any {
+function buildCompletedPathContext(primaryPath: CompletedPathSource, learningState: CompletedPathLearningState | null): {
+  learningPathId: string;
+  pathTitle: string;
+  progress: { totalTasks: number; completedTasks: number };
+  currentPosition: { milestoneId?: string; stageNumber?: number; milestoneTitle?: string; taskId?: string; taskTitle?: string };
+  prerequisiteGaps: [];
+} {
   const milestones = primaryPath?.milestones || [];
   const lastMilestone = milestones[milestones.length - 1] || null;
   const tasks = lastMilestone?.subtasks || [];

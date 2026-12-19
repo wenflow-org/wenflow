@@ -1,4 +1,36 @@
 {
+  "final-alignment-reviewer": {
+    "adjustedStopping": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "caveats": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "confidence": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "evidence": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "summary": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "verdict": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    }
+  },
   "goal-conversation": {
     "clarification": {
       "type": "object",

@@ -343,10 +343,7 @@
               有 {{ pendingAdjust.length }} 条待确认调整，请逐条查看。
             </p>
             <div v-else-if="hasKpiData && hasAdvisoryAction && !pendingAdjust.length && guideActions[0]" class="advisory__actions">
-              <!-- 有疲劳预警时主按钮不能是「继续学习」：高疲劳卡里刚说今天先休息/减量，
-                   下面却给一个亮蓝继续学习入口，会直接抵消预警。改为去调整安排。 -->
-              <router-link v-if="!fatigueWarningActive" class="adv-btn adv-btn--primary" :to="guideActions[0].resolved">{{ guideActions[0].action }}</router-link>
-              <router-link v-else class="adv-btn adv-btn--primary" to="/learning-paths">去调整学习安排</router-link>
+              <router-link class="adv-btn adv-btn--primary" :to="warnings.some((w) => w.type === 'fatigue') ? '/learning-paths' : guideActions[0].resolved">{{ warnings.some((w) => w.type === 'fatigue') ? '去调整学习安排' : guideActions[0].action }}</router-link>
             </div>
             <!-- 回执行（原型 wf-advisory__done）：采用 / 保持成功后就地播报，不靠 toast 一次性带过 -->
             <p v-if="advisoryDone" class="advisory__done" role="status">{{ advisoryDone }}</p>
@@ -1970,8 +1967,6 @@ const warningRows = computed(() =>
     };
   })
 );
-/** 页面已有疲劳预警（critical=过高，warning=累积）→ 撤下「继续学习」主按钮，改去调整。 */
-const fatigueWarningActive = computed(() => warnings.value.some((w) => w.type === 'fatigue'));
 const svgBulb = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M9 21a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1H9v1zm3-19a7 7 0 0 0-4 12.74c.6.52 1 1.31 1 2.26v1h6v-1c0-.95.4-1.74 1-2.26A7 7 0 0 0 12 2z"/></svg>';
 const svgWarn = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 2 1 21h22L12 2zm0 6 7 12H5l7-12zm-1 4v3h2v-3h-2zm0 4v2h2v-2h-2z"/></svg>';
 
