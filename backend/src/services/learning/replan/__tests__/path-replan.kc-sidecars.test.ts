@@ -12,7 +12,7 @@
 const mockTx = {
   learning_paths: { findUnique: jest.fn(), update: jest.fn(async () => ({})) },
   subtasks: { deleteMany: jest.fn(async () => ({})), create: jest.fn(async () => ({})), findMany: jest.fn(async () => []) },
-  milestones: { update: jest.fn(async () => ({})), findMany: jest.fn(async () => []) },
+  milestones: { update: jest.fn(async () => ({})), findMany: jest.fn(async () => []), findUnique: jest.fn() },
   path_generation_runs: { update: jest.fn(async () => ({})) },
 };
 const mockPrisma = { learning_paths: { findUnique: jest.fn() } };
@@ -178,6 +178,7 @@ beforeEach(() => {
   mockTx.subtasks.create.mockResolvedValue({});
   mockTx.subtasks.findMany.mockResolvedValue([]);
   mockTx.milestones.findMany.mockResolvedValue([]);
+  mockTx.milestones.findUnique.mockResolvedValue(makePath().milestones[0]);
   mockResolveMany.mockResolvedValue(new Map([[normalizeConceptKey('光合作用'), 'kc_photo']]));
   mockMaterializePathGraph.mockResolvedValue({});
   mockExecuteSkill.mockResolvedValue({
@@ -227,6 +228,11 @@ describe('#168 replan 重建任务同步 conceptId / sidecar / KC 标注', () =>
     const newId = created.id;
 
     const template = writtenTemplate();
+
+    // ①b 调整后快照：replan 事务写入 append-only replanAfterSnapshots（独立于回退快照）
+    expect(Array.isArray(template.replanAfterSnapshots)).toBe(true);
+    expect(template.replanAfterSnapshots).toHaveLength(1);
+    expect(template.replanAfterSnapshots[0].stageNumber).toBe(1);
 
     // ② 任务级 sidecar：按新 subtaskId 落库，旧键清掉，其他键保留
     expect(template.materialRefs.byTask[newId]).toEqual([{ materialId: 'm-1', sectionRef: '1.1' }]);

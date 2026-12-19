@@ -254,6 +254,35 @@ export function reportBudgetConservation(
 }
 
 /**
+ * 兜底缺失的里程碑粗估：当 path-planning 模型只给顶层 estimatedHours、漏写各阶段
+ * estimatedHours 时，把顶层粗估按缺失阶段分摊，避免后续 stage-enrichment 把路径总学时
+ * 写成「只有第一阶段任务分钟」的 0.8h。只是时间锚参考，不参与阶段/任务数控制。
+ */
+export function fillMissingMilestoneEstimatedHours(
+  milestones: unknown,
+  pathEstimatedHours: unknown,
+): unknown[] {
+  const list = Array.isArray(milestones) ? milestones : [];
+  const pathHours = Number(pathEstimatedHours);
+  if (!Number.isFinite(pathHours) || pathHours <= 0 || list.length === 0) return list;
+  const missingIndexes: number[] = [];
+  let existing = 0;
+  list.forEach((item, index) => {
+    const v = Number((item as { estimatedHours?: unknown } | null)?.estimatedHours);
+    if (Number.isFinite(v) && v > 0) existing += v;
+    else missingIndexes.push(index);
+  });
+  if (missingIndexes.length === 0) return list;
+  const remaining = Math.max(0, pathHours - existing);
+  const each = Math.round(((remaining > 0 ? remaining : pathHours) / missingIndexes.length) * 10) / 10;
+  if (!(each > 0)) return list;
+  const missing = new Set(missingIndexes);
+  return list.map((item, index) => (missing.has(index)
+    ? { ...(item as Record<string, unknown>), estimatedHours: each }
+    : item));
+}
+
+/**
  * 校验失败 → **针对性**修复提示（只用于重试那一轮）。
  *
  * 为什么需要它：通用提示（"请输出合法 JSON"）对"缺 hub""带了 subtasks"这类结构性违规
@@ -263,7 +292,7 @@ export function reportBudgetConservation(
  */
 export const PATH_OUTPUT_SKELETON = '{"name":"…","summary":"…","pathDeliverable":"…","totalMilestones":N,"estimatedHours":N,'
   + '"topology":"builder",'
-  + '"milestones":[{"stageNumber":1,"title":"…","description":"…","goal":"…","coreConcept":"concept-1"}],'
+  + '"milestones":[{"stageNumber":1,"title":"…","description":"…","goal":"…","coreConcept":"concept-1","estimatedHours":4}],'
   + '"cognitiveCore":{"bigQuestion":"…","skeleton":["…","…"],'
   + '"coreConcepts":[{"id":"concept-1","name":"…","role":"hub","description":"…"},'
   + '{"id":"concept-2","name":"…","role":"supporting","description":"…"}],'
@@ -335,7 +364,11 @@ export function buildPathValidationRepairNotice(failureReason: string): string {
  * 但它从头到尾没有出现过任何一个物理实体——这种路径不是课，是自我复盘。
  * 反面样本（分布式课）三个阶段都点名了共识/多数派/任期/日志，判定通过。
  */
-export function validateScopeBinding(parsed: unknown, scope: SubjectScope | null) {
+export function validateScopeBinding(
+  parsed: unknown,
+  scope: SubjectScope | null,
+  options: { blocking?: boolean } = {},
+) {
   if (!scope) return { valid: true as const };
   const parsedRecord = parsed as { milestones?: unknown } | null | undefined;
   const milestones = Array.isArray(parsedRecord?.milestones) ? parsedRecord.milestones : [];
@@ -359,6 +392,11 @@ export function validateScopeBinding(parsed: unknown, scope: SubjectScope | null
   // 半数以上阶段必须点名实体；一个都没有时一定失败
   const enough = named * 2 >= milestones.length;
   if (enough) return { valid: true as const };
+  // 2026-12-19：LLM 输出不稳定；范围词命中是启发式，不能一刀切阻断整条路径生成。
+  // 生成链路以 blocking:false 调用 → 只打 telemetry/warn；纯函数默认严格，供诊断与单测。
+  if (options.blocking === false) {
+    return { valid: true as const, flagged: true as const, failureReason: 'PATH_PLANNING_SCOPE_UNBOUND' };
+  }
   return { valid: false as const, failureReason: 'PATH_PLANNING_SCOPE_UNBOUND' };
 }
 

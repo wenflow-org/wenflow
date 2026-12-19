@@ -107,6 +107,7 @@ fields:
       { "stageNumber": 1, "title": "...", "coreConcept": "concept-1", "description": "...", "goal": "...", "estimatedHours": 4,
         "rationale": { "serves": "core|baseline|stopping|constraint", "evidence": "引用 clarification 的哪一条", "assumes": "可选" },
         "materialRefs": [{ "packIndex": 0, "sectionId": "s-3", "quote": "逐字复制资料里的原文片段" }] }
+      每个 milestone 必须填 `estimatedHours`（粗估、可小数；仅作时间锚参考，不用于限制阶段数/任务数）。只给顶层 `estimatedHours` 时会被按缺失阶段分摊兜底。
       materialRefs 仅当输入提供了 materials 时给（1-2 条）：sectionId 必须取自该资料包的 sections[].id，quote 必须**逐字**复制原文片段
   - name: totalMilestones
     type: number

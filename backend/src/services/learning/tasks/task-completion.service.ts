@@ -17,7 +17,7 @@ import achievementService from '../../achievements/achievement.service';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import { learnerStateReviewService } from '../../learner/LearnerStateReviewService';
 import { conceptConsolidatorService } from '../../learner/ConceptConsolidatorService';
-import { enqueueLearnerSnapshotTaskCompletedJob } from '../../jobs/followup-tasks';
+import { enqueueLearnerSnapshotTaskCompletedJob, enqueuePathFinalAlignmentReviewJob } from '../../jobs/followup-tasks';
 import { learnerProgressService } from '../../learner/LearnerProgressService';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
@@ -446,6 +446,21 @@ export async function completeTask(data: CompleteTaskData) {
         : null;
       return { task: updatedTask, alreadyCompleted: false, nextUnlockedMilestone };
     });
+
+    // 整条路径完成 → 自动排独立 final-alignment reviewer（followup 泳道；失败不阻断任务结算）。
+    if (pathId) {
+      try {
+        const pathState = await prisma.learning_paths.findUnique({ where: { id: pathId }, select: { status: true } });
+        if (pathState?.status === 'completed') {
+          await enqueuePathFinalAlignmentReviewJob({ pathId, userId: data.userId });
+        }
+      } catch (error) {
+        logger.warn('[learning] 最终对齐评审任务入队失败（fail-open）', {
+          pathId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
 
     const subtask = completionResult.task;
     const updatedSubtask = completionResult.task;

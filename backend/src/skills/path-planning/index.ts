@@ -58,6 +58,7 @@ import {
   readMilestonesForRationaleAudit,
   coercePathPlanningParsed,
   reportBudgetConservation,
+  fillMissingMilestoneEstimatedHours,
   buildPathValidationRepairNotice,
   validateScopeBinding,
   buildPromptFriendlyNormalizedInput,
@@ -765,6 +766,11 @@ ${replan ? renderReplanSection(replan) : ''}
       // 扭曲（内容原样、标签被硬压）。学时是展示用粗估，不参与阶段数/课数/任务编排；
       // 参考预算只进对账报告（budgetConservation）供复盘。
       const hints = inputNormalizedInput?.planningHints || null;
+      // 模型偶尔只给顶层 estimatedHours、漏写每阶段 estimatedHours；先用顶层粗估补齐，
+      // 否则 stage-enrichment 会按已生成阶段的任务分钟回写，路径总学时被压成 0.8h 之类。
+      if (Array.isArray(pathData.milestones)) {
+        pathData.milestones = fillMissingMilestoneEstimatedHours(pathData.milestones, pathData.estimatedHours) as typeof pathData.milestones;
+      }
       const conservation = reportBudgetConservation(pathData.milestones, hints);
       const estimatedHours = conservation.totalAfter > 0
         ? Math.round(conservation.totalAfter * 10) / 10
@@ -855,11 +861,25 @@ ${replan ? renderReplanSection(replan) : ''}
           };
         }
       }
-      const scoped = validateScopeBinding(parsed, learningScope);
-      // 范围绑定通过时，把阶段数软提示一并带回（上面已经记过日志，这里保证不丢给调用方）。
-      return scoped.valid && Array.isArray(base.warnings) && base.warnings.length
-        ? { ...scoped, warnings: base.warnings }
-        : scoped;
+      const scoped = validateScopeBinding(parsed, learningScope, { blocking: false });
+      if ('flagged' in scoped && scoped.flagged) {
+        logger.warn('[path-planning] 范围绑定观测（flagged-only，不重调、不阻断）', {
+          failureReason: scoped.failureReason,
+          milestones: Array.isArray(parsedRecord.milestones) ? parsedRecord.milestones.length : 0,
+        });
+        recordDegradation({
+          source: 'skills/path-planning',
+          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+          severity: 'P3_NOTICE',
+          impactedDimensions: ['path.scopeBinding'],
+          mitigationApplied: 'flagged-only',
+          rootCauseMessage: scoped.failureReason,
+        });
+      }
+      // 范围绑定只作观测，不阻断生成（2026-12-19 非学科 builder 误杀实证）；保留阶段数软提示。
+      return Array.isArray(base.warnings) && base.warnings.length
+        ? { ...base, warnings: base.warnings }
+        : base;
     },
     // 来源诚实（2026-11-12）：无材料时 summary/milestone 不得宣称「真实/公开记录」——
     // goal 层的口头承诺（「都是公开日志能查到的」）不得被抄进路径合同当事实。

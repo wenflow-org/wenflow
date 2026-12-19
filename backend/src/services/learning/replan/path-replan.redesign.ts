@@ -34,6 +34,7 @@ import {
   latestReplanSnapshot,
   readReplanSnapshots,
 } from './path-replan-snapshot';
+import { appendReplanAfterSnapshot } from './path-replan-history';
 import type { PathReplanRequest } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
@@ -468,6 +469,30 @@ export async function redesignMilestoneTasks(
     const pathHoursFromTasks = allPathTasks.length > 0 ? taskMinutesToDisplayHours(pathTotalMinutes) : 0;
     const pathHours = Math.round((pathHoursFromTasks + undesignedHours) * 10) / 10;
 
+    // 调整后内容快照（append-only）：与回退用 replanSnapshots 分开，不影响回退语义。
+    // 同事务内从刚写入的 stage 任务构建，供 before/after 审计。
+    const afterMilestone = await tx.milestones.findUnique({
+      where: { id: milestone.id },
+      include: { subtasks: { orderBy: { order: 'asc' } } },
+    });
+    const afterSnapshot = afterMilestone
+      ? {
+          ...buildReplanContentSnapshot({
+            pathId: path.id,
+            milestones: [afterMilestone as unknown as Record<string, unknown>],
+            reason: data.reason || null,
+            triggerSource: data.triggerSource || null,
+            mode: data.mode || 'overwrite',
+            fromStageNumber: milestone.stageNumber,
+            pathEstimatedHours: pathHours ?? null,
+          }),
+          runId,
+          stageNumber: milestone.stageNumber,
+          capturedAt: new Date().toISOString(),
+        }
+      : null;
+    const templateForWrite = afterSnapshot ? appendReplanAfterSnapshot(txParsed, afterSnapshot) : txParsed;
+
     // 可调整性 sidecar 合并：保留已完成任务的标注，清掉被本次重排删除任务的旧键
     const staleAdjustabilityIds = (milestone.subtasks || [])
       .filter((task) => task.status !== 'completed')
@@ -495,7 +520,7 @@ export async function redesignMilestoneTasks(
         replanTriggerSource: data.triggerSource || 'api',
         replanReason: data.reason || null,
         aiPromptTemplate: JSON.stringify({
-          ...txParsed,
+          ...templateForWrite,
           stageDesigns: {
             ...(txParsed?.stageDesigns && typeof txParsed.stageDesigns === 'object' ? txParsed.stageDesigns : {}),
             [`stage-${milestone.stageNumber}`]: {

@@ -201,6 +201,7 @@ sandbox:goal-agent.understanding.time_dimensions
 sandbox:path-agent.allPreviousStageTasks
 sandbox:path-agent.cognitiveCore
 sandbox:path-agent.existingKcs
+sandbox:path-agent.finalAlignmentReviewPacket
 sandbox:path-agent.materials
 sandbox:path-agent.milestones
 sandbox:path-agent.milestones.goal

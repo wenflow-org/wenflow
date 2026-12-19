@@ -306,6 +306,17 @@ describe('范围绑定（Scope）：阶段概念必须落在学习范围内', ()
     expect(result.failureReason).toBe('PATH_PLANNING_SCOPE_UNBOUND');
   });
 
+  it('blocking:false → 范围未命中只 flagged，不阻断生成（2026-12-19）', () => {
+    const parsed = build(
+      ['解题中途不确定感的可观察信号化', '方向性错误与计算性错误的分类判别'],
+      ['标出卡壳时刻', '归类错误类型'],
+    );
+    const result = validateScopeBinding(parsed, scope, { blocking: false });
+    expect(result.valid).toBe(true);
+    expect((result as { flagged?: boolean }).flagged).toBe(true);
+    expect(result).toMatchObject({ failureReason: 'PATH_PLANNING_SCOPE_UNBOUND' });
+  });
+
   it('没有范围（未命中注册表）→ 不做约束，保持旧行为', () => {
     const parsed = build(['任何概念'], ['任何阶段']);
     expect(validateScopeBinding(parsed, null).valid).toBe(true);

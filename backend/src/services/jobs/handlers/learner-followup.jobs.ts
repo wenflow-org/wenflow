@@ -13,6 +13,7 @@ import {
   PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE,
   RETENTION_PROBE_SCHEDULE_JOB_TYPE,
   STORY_CHAPTER_JOB_TYPE,
+  PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE,
 } from '../background-job.constants';
 import type {
   DashboardGuidanceRefreshJobPayload,
@@ -22,6 +23,7 @@ import type {
   ProfileStateReviewRefreshJobPayload,
   RetentionProbeScheduleJobPayload,
   StoryChapterJobPayload,
+  PathFinalAlignmentReviewJobPayload,
 } from '../followup-tasks';
 import { retentionProbeService } from '../../learner/retention-probe.service';
 import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
@@ -30,6 +32,7 @@ import { learnerStateReviewService } from '../../learner/LearnerStateReviewServi
 import { conceptConsolidatorService } from '../../learner/ConceptConsolidatorService';
 import { lessonPrepService } from '../../ai-teaching/lesson-prep.service';
 import { runWithTeachingSession } from '../../ai-teaching/teaching-session-context';
+import { runFinalAlignmentReviewForPath } from '../../learning/generation/final-alignment-review';
 
 /**
  * 课后跟进泳道的 handler（Phase 2.4 收尾）。
@@ -193,6 +196,22 @@ const handleLessonPrepNextLesson: BackgroundJobHandler<LessonPrepNextLessonJobPa
   });
 };
 
+const handlePathFinalAlignmentReview: BackgroundJobHandler<PathFinalAlignmentReviewJobPayload> = async (
+  payload
+) => {
+  await runWithBackgroundJobContext(payload.context, async () => {
+    try {
+      await runFinalAlignmentReviewForPath(payload.pathId);
+    } catch (error) {
+      logger.warn('[background-jobs] 最终对齐评审失败（交给队列重试）', {
+        pathId: payload.pathId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    }
+  });
+};
+
 /** 由 bootstrap 调用；未注册时 worker 对对应 jobType 直接落 failed（宁可显式失败）。 */
 export function registerFollowupBackgroundJobHandlers(): void {
   registerFollowupBackgroundJobHandler(RETENTION_PROBE_SCHEDULE_JOB_TYPE, handleRetentionProbeSchedule);
@@ -218,4 +237,5 @@ export function registerFollowupBackgroundJobHandlers(): void {
     handleProfileConceptConsolidate
   );
   registerFollowupBackgroundJobHandler(LESSON_PREP_NEXT_LESSON_JOB_TYPE, handleLessonPrepNextLesson);
+  registerFollowupBackgroundJobHandler(PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE, handlePathFinalAlignmentReview);
 }

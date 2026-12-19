@@ -108,6 +108,10 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     // （前序阶段已建好的 KC 清单，渐进展开 Stage 2+ 时由编排层注入）；未登记会让
     // contract-closure / 沙盘 ref 对账判「声明与装配脱节」。
     'existingKcs',
+    // 最终对齐评审输入（2026-12-19）：final-alignment-reviewer 的只读 reviewPacket
+    // （原始 goal 契约 + 调整事件 + 最终课堂证据），由 final-alignment-review service
+    // 直接构建后送给 prompt，不是 path-agent 常规路由；在此登记以通过 sandbox ref 对账。
+    'finalAlignmentReviewPacket',
   ],
   'teaching-agent': [
     'session.messages',

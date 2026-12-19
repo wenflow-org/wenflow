@@ -10,6 +10,7 @@ import {
   PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE,
   RETENTION_PROBE_SCHEDULE_JOB_TYPE,
   STORY_CHAPTER_JOB_TYPE,
+  PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE,
 } from './background-job.constants';
 import { currentTeachingSessionId } from '../ai-teaching/teaching-session-context';
 import type { ScheduleRetentionProbesInput } from '../learner/retention-probe.service';
@@ -43,6 +44,25 @@ export function enqueueRetentionProbeScheduleJob(input: Omit<ScheduleRetentionPr
       }),
     } as RetentionProbeScheduleJobPayload,
     dedupeKey: `retention-probe.schedule:${input.sessionId}`,
+    maxAttempts: 2,
+  });
+}
+
+export interface PathFinalAlignmentReviewJobPayload {
+  pathId: string;
+  userId: string;
+  context?: BackgroundJobTraceContext;
+}
+
+/** 路径完成后异步跑独立最终对齐评审；dedupeKey 按 path 幂等，不阻塞任务完成。 */
+export function enqueuePathFinalAlignmentReviewJob(input: { pathId: string; userId: string }) {
+  return enqueueBackgroundJob({
+    jobType: PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE,
+    payload: {
+      ...input,
+      context: captureBackgroundJobContext({ userId: input.userId, pathId: input.pathId }),
+    } as PathFinalAlignmentReviewJobPayload,
+    dedupeKey: `path.final-alignment-review:${input.pathId}`,
     maxAttempts: 2,
   });
 }

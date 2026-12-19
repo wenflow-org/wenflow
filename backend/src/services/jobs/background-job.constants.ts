@@ -18,6 +18,7 @@ export const BACKGROUND_JOB_FOLLOWUP_TYPES = [
   'profile-concept-consolidate.observe',
   'lesson-prep.next-lesson',
   'virtual-lab.admin-generate-story',
+  'path.final-alignment-review',
 ] as const;
 
 export type BackgroundJobFollowupType = (typeof BACKGROUND_JOB_FOLLOWUP_TYPES)[number];
@@ -34,6 +35,8 @@ export const PROFILE_CONCEPT_CONSOLIDATE_JOB_TYPE: BackgroundJobFollowupType =
 export const LESSON_PREP_NEXT_LESSON_JOB_TYPE: BackgroundJobFollowupType = 'lesson-prep.next-lesson';
 export const ADMIN_GENERATE_STORY_JOB_TYPE: BackgroundJobFollowupType =
   'virtual-lab.admin-generate-story';
+export const PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE: BackgroundJobFollowupType =
+  'path.final-alignment-review';
 
 /** 学习路径主泳道（路径生成/恢复/重排）：与阶段设计同一条串行链。 */
 export const LEARNING_PATH_CORE_RECOVERY_JOB_TYPE = 'learning.path.core-recovery';

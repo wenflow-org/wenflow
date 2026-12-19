@@ -245,6 +245,28 @@ export function mergeStageDesignSnapshots(params: {
   return { ...previous, ...params.incomingStageDesigns };
 }
 
+const STAGE_DESIGN_REVIEW_KEYS = ['pathReview', 'pathReviewHistory', 'pathReviewExperiment', 'finalAlignmentReview', 'finalAlignmentReviewHistory'] as const;
+
+/**
+ * stageDesign 与 path-review 并发时，stageDesign 通常拿着评审前的 parsedTemplate；
+ * 写前重读最新 aiPromptTemplate，把评审字段合并回来，避免 pathReview 被旧 _generation 覆盖。
+ */
+export function mergeLatestReviewGeneration(
+  previousGeneration: unknown,
+  latestGeneration: unknown
+): Record<string, unknown> {
+  const base = previousGeneration && typeof previousGeneration === 'object' && !Array.isArray(previousGeneration)
+    ? { ...previousGeneration as Record<string, unknown> }
+    : {};
+  const latest = latestGeneration && typeof latestGeneration === 'object' && !Array.isArray(latestGeneration)
+    ? latestGeneration as Record<string, unknown>
+    : {};
+  for (const key of STAGE_DESIGN_REVIEW_KEYS) {
+    if (latest[key] !== undefined) base[key] = latest[key];
+  }
+  return base;
+}
+
 /**
  * P1-3③：_generation 的自动重试/追加预算原为全路径累计且永不重置——
  * 3 次 append 预算耗尽后，后续阶段不再自动恢复。阶段设计成功即清零，
@@ -633,6 +655,15 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
         });
       }
 
+      // 评审回写与 stageDesign 并发：parsedTemplate 可能在评审完成前读取；写前重读最新评审字段。
+      const latestTemplateBeforeWrite = parsePathPromptTemplate(
+        (await tx.learning_paths.findUnique({ where: { id: learningPath.id }, select: { aiPromptTemplate: true } }))?.aiPromptTemplate || null
+      );
+      const latestGenerationBeforeWrite = latestTemplateBeforeWrite?._generation;
+      const previousGenerationForStageDesign = mergeLatestReviewGeneration(
+        parsedTemplate?._generation,
+        latestGenerationBeforeWrite
+      );
       const priorKcMapping = parsedTemplate?._generation?.kcMapping;
       // 只有本阶段真的降级才覆盖；「本轮无任务而 skipped」不能把前一轮的 degraded 洗白。
       const nextKcMapping: 'succeeded' | 'degraded' | 'skipped' = ctxState.kcAnnotation
@@ -713,7 +744,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
                   },
                 }
               : {}),
-            _generation: buildStageDesignSuccessGeneration(parsedTemplate?._generation, {
+            _generation: buildStageDesignSuccessGeneration(previousGenerationForStageDesign, {
               stageDesign: 'succeeded',
               kcMapping: nextKcMapping,
               ...(kcMappingDegraded ? { kcMappingError, kcMappingAt: new Date().toISOString() } : { kcMappingError: null }),

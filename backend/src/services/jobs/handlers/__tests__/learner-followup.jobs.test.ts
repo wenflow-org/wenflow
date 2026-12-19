@@ -66,6 +66,7 @@ import {
   PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE,
   RETENTION_PROBE_SCHEDULE_JOB_TYPE,
   STORY_CHAPTER_JOB_TYPE,
+  PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE,
 } from '../../background-job.constants';
 import {
   enqueueDashboardGuidanceRefreshJob,
@@ -273,13 +274,13 @@ describe('handlers', () => {
     });
   });
 
-  it('P1-9：ENABLE_VIRTUAL_LAB=false 时不注册故事续章 handler（6 个其余 followup 照常）', async () => {
+  it('P1-9：ENABLE_VIRTUAL_LAB=false 时不注册故事续章 handler（7 个其余 followup 照常）', async () => {
     process.env.ENABLE_VIRTUAL_LAB = 'false';
     await registerFollowupBackgroundJobHandlers();
     const registered = mockRegisterFollowup.mock.calls.map((call) => call[0]);
     expect(registered).not.toContain(STORY_CHAPTER_JOB_TYPE);
     expect(registered).toContain(RETENTION_PROBE_SCHEDULE_JOB_TYPE);
-    expect(registered).toHaveLength(6);
+    expect(registered).toHaveLength(7);
   });
 
   it('P1-9：已注册的故事续章 handler 在开关关闭后仍安全跳过（不加载/不调用 VL 服务）', async () => {
@@ -368,7 +369,7 @@ describe('handlers', () => {
     expect(mockConceptConsolidate).toHaveBeenCalledWith('u1', { mode: 'observe' });
   });
 
-  it('注册 7 个 followup jobType', async () => {
+  it('注册 8 个 followup jobType', async () => {
     await registerFollowupBackgroundJobHandlers();
     const registered = mockRegisterFollowup.mock.calls.map((call) => call[0]);
     expect(registered).toEqual(
@@ -380,8 +381,9 @@ describe('handlers', () => {
         PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE,
         PROFILE_CONCEPT_CONSOLIDATE_JOB_TYPE,
         LESSON_PREP_NEXT_LESSON_JOB_TYPE,
+        PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE,
       ])
     );
-    expect(registered).toHaveLength(7);
+    expect(registered).toHaveLength(8);
   });
 });
