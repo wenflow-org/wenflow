@@ -84,6 +84,7 @@ function makeDeps(overrides: Partial<RetentionProbeDeps> = {}) {
       passedReviews.push(probe.conceptKey);
       return { totalItems: 1, appliedItems: 1, skippedDuplicateItems: 0, skippedNegativeInterval: 0 };
     },
+    pathExists: async () => true,
     now: () => T0,
     ...overrides,
   };
@@ -428,5 +429,41 @@ describe('toRetentionProbePublicView', () => {
     const view = toRetentionProbePublicView(base);
     expect(view.question.options).toEqual([{ id: 'A', text: '对' }, { id: 'B', text: '错' }]);
     expect(JSON.stringify(view)).not.toContain('correctOptionIds');
+  });
+});
+
+
+describe('listDue：孤儿题与同概念重复过滤（2026-12-19 学习台走查）', () => {
+  const lessonReport = (name: string) => ({ independentKcs: [name] }) as unknown as LessonReport;
+
+  it('已删路径的探针不占到期前排；正常路径题正常返回并带来源', async () => {
+    const { deps } = makeDeps({ pathExists: async (pathId) => pathId === 'live-path' });
+    const service = new RetentionProbeService(deps);
+    await service.scheduleForSession({ userId: 'u1', sessionId: 's-orphan', pathId: 'deleted-path', subject: '旧课', lessonReport: lessonReport('孤儿概念'), lessonAt: T0 });
+    await service.scheduleForSession({ userId: 'u1', sessionId: 's-live', pathId: 'live-path', subject: '空气动力学中的升力产生机制', lessonReport: lessonReport('升力概念'), lessonAt: T0 });
+    const views = await service.listDue('u1', { now: new Date(T0.getTime() + 72 * HOUR), limit: 3 });
+    expect(views.map((v) => v.label)).toEqual(['升力概念']);
+    expect(views[0].subject).toBe('空气动力学中的升力产生机制');
+  });
+
+  it('同概念已有待答探针时，下一节不再重复排', async () => {
+    const { deps, rows } = makeDeps();
+    const service = new RetentionProbeService(deps);
+    const first = await service.scheduleForSession({ userId: 'u1', sessionId: 's-a', pathId: 'p1', lessonReport: lessonReport('动量定理把气流下偏转为升力'), lessonAt: T0 });
+    const second = await service.scheduleForSession({ userId: 'u1', sessionId: 's-b', pathId: 'p1', lessonReport: lessonReport('动量定理把气流下偏转为升力'), lessonAt: T0 });
+    expect(first.scheduled).toBe(1);
+    expect(second.scheduled).toBe(0);
+    expect(rows.size).toBe(1);
+  });
+
+  it('同一概念在多个 session 各排一条时只露最早到期的 1 条', async () => {
+    const { deps } = makeDeps();
+    const service = new RetentionProbeService(deps);
+    for (const sessionId of ['s-a', 's-b', 's-c']) {
+      await service.scheduleForSession({ userId: 'u1', sessionId, pathId: 'p1', lessonReport: lessonReport('动量定理把气流下偏转为升力'), lessonAt: T0 });
+    }
+    const views = await service.listDue('u1', { now: new Date(T0.getTime() + 72 * HOUR), limit: 3 });
+    expect(views).toHaveLength(1);
+    expect(views[0].label).toBe('动量定理把气流下偏转为升力');
   });
 });

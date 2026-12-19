@@ -199,7 +199,7 @@ export function deleteLearningPath(id: string) {
     await tx.virtual_sessions.updateMany({ where: { learningPathId: id }, data: { learningPathId: null } });
     // #176-3：path 级学习事实随路径删除；用户级记忆保留（memory_traces 只置空 pathId）。
     const cleaned = await cleanupPathLearningData(tx, id);
-    if (cleaned.evidenceDeleted || cleaned.evidenceDetached || cleaned.projectionsDeleted || cleaned.tracesDetached || cleaned.pathEdgesDeleted) {
+    if (cleaned.evidenceDeleted || cleaned.evidenceDetached || cleaned.projectionsDeleted || cleaned.retentionProbesDeleted || cleaned.tracesDetached || cleaned.pathEdgesDeleted) {
       logger.info('[learning-content] 删除路径：已清理该路径的学习事实', { pathId: id, ...cleaned });
     }
     return tx.learning_paths.delete({ where: { id } });

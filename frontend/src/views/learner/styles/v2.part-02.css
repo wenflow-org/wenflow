@@ -490,3 +490,9 @@ html[data-theme='dark'] .nc__panel { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45)
   :is(.v2-page, .v2-portal) .btn-ghost:not(.btn-ghost--block):not(.btn-ghost--sm) { height: var(--mk-ctrl-h); }
   .v2-page .mk-select:where(:not(.mk-select--sm)) .mk-select__trigger { height: var(--mk-ctrl-h); }
 }
+
+/* 2026-12-19 学习台宽屏走查：≥2200 时学习台把容器收在 1480（导航/页脚/主列同一根轴），
+   不跟着全站 1920 版心铺开导致题面/行动标题过长；≤1920 原样。 */
+@media (min-width: 2200px) {
+  .v2-page.dash { --vp-container: 1480px; }
+}

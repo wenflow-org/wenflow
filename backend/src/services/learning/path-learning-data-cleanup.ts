@@ -30,6 +30,8 @@ export interface PathLearningDataCleanupResult {
   evidenceDetached: number;
   /** 删除的 learner_projections 行数（pathId = 该路径且 scope = 'path'）。 */
   projectionsDeleted: number;
+  /** 删除的孤儿延迟保持探针（scope = 'retention-probe' 且 pathId = 该路径）行数。 */
+  retentionProbesDeleted: number;
   /** 置空 pathId 的 memory_traces 行数（保留行本身，用户级记忆不随路径消失）。 */
   tracesDetached: number;
   /** 删除的 concept_edges 行数（scope = 'path' 且 pathId = 该路径）。 */
@@ -61,6 +63,11 @@ export async function cleanupPathLearningData(
   const projections = await tx.learner_projections.deleteMany({
     where: { pathId, scope: 'path' }
   });
+  // 延迟保持探针虽然按用户列出，但每条 pathId 指向来源路径；路径删了还留着，
+  // 就会以「孤儿题」占到期清单前排（2026-12-19 学习台走查）。随路径一并清理。
+  const retentionProbes = await tx.learner_projections.deleteMany({
+    where: { pathId, scope: 'retention-probe' }
+  });
 
   // learner_evidence：复习历史属用户级记忆事实（review-plan / 质量指标按 userId 读），
   // 只置空 pathId 保留；其余 path 级证据随路径删除。
@@ -76,6 +83,7 @@ export async function cleanupPathLearningData(
     evidenceDeleted: evidence.count,
     evidenceDetached: reviewHistory.count,
     projectionsDeleted: projections.count,
+    retentionProbesDeleted: retentionProbes.count,
     tracesDetached: traces.count,
     pathEdgesDeleted: pathEdges.count
   };

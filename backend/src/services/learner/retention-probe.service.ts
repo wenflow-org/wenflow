@@ -87,6 +87,9 @@ export interface RetentionProbePublicView {
   id: string;
   conceptKey: string;
   label: string;
+  /** 来源课程 / 任务，供学习台标出处（多路径混排时不再像凭空冒出的题）。 */
+  subject?: string;
+  taskTitle?: string;
   scheduledAt: string;
   windowEndsAt: string;
   attempts: number;
@@ -147,6 +150,8 @@ export interface RetentionProbeDeps {
   refreshAfterReview?: (probe: RetentionProbeRecord, occurredAt: Date) => Promise<void>;
   /** 简答题异构复核入口（缺省走 resolveCheckpointJudgement：Decision → Rubric LLM → code 兜底） */
   judgeShortAnswer?: typeof resolveCheckpointJudgement;
+  /** 来源路径是否仍存在；缺省时由 defaultDeps 查库，测试不注入则不启用孤儿过滤。 */
+  pathExists?: (pathId: string) => Promise<boolean>;
   now: () => Date;
 }
 
@@ -254,6 +259,8 @@ export function toRetentionProbePublicView(probe: RetentionProbeRecord): Retenti
     id: probe.id,
     conceptKey: probe.conceptKey,
     label: probe.label,
+    ...(probe.subject ? { subject: probe.subject } : {}),
+    ...(probe.taskTitle ? { taskTitle: probe.taskTitle } : {}),
     scheduledAt: probe.scheduledAt,
     windowEndsAt: probe.windowEndsAt,
     attempts: probe.attempts,
@@ -330,6 +337,10 @@ const defaultDeps: RetentionProbeDeps = {
   loadLessonQuestions: async (sessionId, userId) => {
     const lesson = await prisma.teaching_sessions.findFirst({ where: { id: sessionId, userId }, select: { teachingState: true } });
     return readLessonQuestions(lesson?.teachingState ?? null);
+  },
+  pathExists: async (pathId) => {
+    const path = await prisma.learning_paths.findUnique({ where: { id: pathId }, select: { id: true } });
+    return !!path;
   },
   generateQuestion: async (input) => {
     const definition = auxSkillDefinitionMap['teaching-retention-probe'];
@@ -513,6 +524,18 @@ export class RetentionProbeService {
       lessonReport: input.lessonReport || null,
       knowledgeState: input.knowledgeState || null,
     });
+    // 同一概念在用户级只保留一条待答探针：多节课各排一条会让到期清单出现同题三连，
+    // 答完一条又立刻冒下一条（2026-12-19 学习台走查）。答完/过期后不占位，可再次排。
+    const pendingConcepts = new Set<string>();
+    try {
+      const pendingRows = await this.deps.listProjections(input.userId);
+      for (const row of pendingRows) {
+        const pending = parsePayload(row.payload);
+        if (pending?.status === 'pending') pendingConcepts.add(normalizeConceptKey(pending.conceptKey || pending.label));
+      }
+    } catch {
+      /* 读不到既有待答时退回按 session+concept 幂等，不阻断排期 */
+    }
     let scheduled = 0;
     let skipped = 0;
     for (const label of concepts) {
@@ -520,6 +543,10 @@ export class RetentionProbeService {
       const probeId = retentionProbeIdFor(input.sessionId, conceptKey);
       const projectionKey = projectionKeyFor(probeId);
       try {
+        if (pendingConcepts.has(conceptKey)) {
+          skipped += 1;
+          continue;
+        }
         const existing = await this.deps.findProjection(projectionKey, input.userId);
         if (existing) {
           skipped += 1;
@@ -556,6 +583,7 @@ export class RetentionProbeService {
           pathId: input.pathId ?? null,
           payload: JSON.stringify(probe),
         });
+        pendingConcepts.add(conceptKey);
         scheduled += 1;
       } catch (error) {
         skipped += 1;
@@ -600,9 +628,19 @@ export class RetentionProbeService {
       }
       if (isRetentionProbeDue(probe, now)) due.push(probe);
     }
-    due.sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+    // 读侧兜底：已删路径留下的探针不再占到期前排（写侧 cleanupPathLearningData 已同步清理）。
+    // 同一概念在多节课堂各排一条时，只露最早到期的一条，避免同题三连。
+    const seenConcepts = new Set<string>();
+    const candidates: RetentionProbeRecord[] = [];
+    for (const probe of due.sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())) {
+      if (probe.pathId && this.deps.pathExists && !(await this.deps.pathExists(probe.pathId))) continue;
+      const conceptKey = probe.conceptKey || probe.label;
+      if (seenConcepts.has(conceptKey)) continue;
+      seenConcepts.add(conceptKey);
+      candidates.push(probe);
+    }
     const views: RetentionProbePublicView[] = [];
-    for (const probe of due.slice(0, limit)) {
+    for (const probe of candidates.slice(0, limit)) {
       const ready = await this.ensureQuestion(probe, now);
       if (ready) views.push(toRetentionProbePublicView(ready));
     }

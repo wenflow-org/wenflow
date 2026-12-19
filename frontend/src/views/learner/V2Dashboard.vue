@@ -117,51 +117,8 @@
               </div>
           </section>
 
-          <!-- 隔日小测（外部评审 P1.2，2026-11-22）：24–72h 延迟保持探针此前只有 API 没有真人
-               入口，延迟保持测量一直缺真人数据。有到期题才出现，不占空态主流程；
-               作答就地反馈对错与一句话解析，答完即收。
-               2026-11-24 走查：本卡插在行动卡与失败/生成/新手三态之间，把 v-if 链接断了——
-               行动中学员会同时看到「今日行动」和「先说说想解决的事」。三态改各自 v-if。 -->
-          <section v-if="pageState !== 'attention' && probeCardVisible" class="card probe">
-            <div class="action__eyebrow">
-              <span>隔日小测</span>
-              <span class="action__from">检验近期所学，答错不影响进度</span>
-            </div>
-            <template v-if="probeError">
-              <p class="probe__error" role="alert">到期小测暂时取不到，稍后再来。</p>
-              <button type="button" class="link-muted" @click="loadProbes">重试</button>
-            </template>
-            <template v-else>
-              <div v-for="(p, i) in probeItems" :key="p.id" class="probe__item">
-                <template v-if="probeResults[i]">
-                  <p class="probe__verdict" :class="probeResults[i].passed ? 'probe__verdict--ok' : 'probe__verdict--miss'">
-                    {{ probeResults[i].passed ? '还记得：' : '这次没答对：' }}{{ probeResults[i].detail }}
-                  </p>
-                </template>
-                <template v-else>
-                  <p class="probe__q"><b>{{ p.label }}</b>：{{ p.question.question }}</p>
-                  <div v-if="p.question.type !== 'short_answer'" class="probe__options">
-                    <button
-                      v-for="opt in (p.question.options || [])" :key="opt.id" type="button"
-                      class="probe__opt" :disabled="probeSubmitting" @click="answerProbe(p, opt.id, i)"
-                    >{{ opt.text }}</button>
-                  </div>
-                  <div v-else class="probe__answer">
-                    <input
-                      v-model="probeAnswers[i]" class="probe__input"
-                      placeholder="写下你的答案…" :disabled="probeSubmitting"
-                      @keydown.enter="answerProbe(p, probeAnswers[i], i)"
-                    />
-                    <button
-                      type="button" class="btn-primary" :disabled="probeSubmitting || !(probeAnswers[i] || '').trim()"
-                      @click="answerProbe(p, probeAnswers[i], i)"
-                    >提交</button>
-                  </div>
-                  <p v-if="p.attempts > 0" class="probe__meta" title="以最新一次作答为准">第 {{ p.attempts + 1 }} 次作答</p>
-                </template>
-              </div>
-            </template>
-          </section>
+          <!-- 隔日小测：延迟保持探针的到期题。折叠入口 + 一次一题 + 来源课程，避免把周节奏栏拉出空洞。 -->
+          <RetentionProbeCard v-if="pageState !== 'attention'" />
 
           <!-- 路径读取失败：与「真的没有路径」分开呈现。旧实现把失败读成空态，
                有路径的用户会看到新手引导卡，误以为自己还没规划过。 -->
@@ -384,6 +341,7 @@ import V2Footer from './V2Footer.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
+import RetentionProbeCard from './learning/RetentionProbeCard.vue';
 import { localDateKey, localDateKeyFromIso } from '@/utils/date';
 import { RECENT_WINDOW_DAYS, RECENT_WINDOW_LABEL, recentDays } from '@/utils/recentWindow';
 import { describeRequestError } from '@/utils/httpError';
@@ -393,7 +351,6 @@ import { buildGenerationRetryCopy, isDesignPollingActive } from './learningPathP
 import { pickCurrentTask, useCurrentTask } from '@/composables/useCurrentTask';
 import { useSafePolling } from '@/composables/useSafePolling';
 import { unwrapArray } from './unwrap';
-import { aiTeachingAPI, type RetentionProbeDueItem } from '@/api/aiTeaching';
 import { GOAL_STARTERS } from './goal-conversation/useGoalScenes';
 
 const router = useRouter();
@@ -469,40 +426,6 @@ function buildDashboardSnapshot() {
   };
 }
 let dashboardSnapshot: ReturnType<typeof buildDashboardSnapshot> | null = null;
-
-/* ---------- 隔日小测（延迟保持探针，外部评审 P1.2） ----------
-   后端到期清单不含答案键，作答走服务端裁决；「无到期/读取中」不渲染卡片，
-   读取失败给重试——不把「取不到」说成「没有到期」。 */
-const probeItems = ref<RetentionProbeDueItem[]>([]);
-const probeError = ref(false);
-const probeAnswers = ref<Record<number, string>>({});
-const probeResults = ref<Record<number, { passed: boolean; detail: string }>>({});
-const probeSubmitting = ref(false);
-const probeCardVisible = computed(() => probeError.value || probeItems.value.length > 0);
-
-async function loadProbes() {
-  probeError.value = false;
-  try {
-    probeItems.value = await aiTeachingAPI.getRetentionProbesDue();
-  } catch {
-    probeError.value = true;
-    probeItems.value = [];
-  }
-}
-
-async function answerProbe(p: RetentionProbeDueItem, answer: string, index: number) {
-  const text = String(answer || '').trim();
-  if (!text || probeSubmitting.value) return;
-  probeSubmitting.value = true;
-  try {
-    const result = await aiTeachingAPI.answerRetentionProbe(p.id, text);
-    probeResults.value = { ...probeResults.value, [index]: { passed: result.passed, detail: result.detail } };
-  } catch (e) {
-    toast.error(describeRequestError(e));
-  } finally {
-    probeSubmitting.value = false;
-  }
-}
 
 async function loadAll() {
   const currentUserId = userStore.user?.id ?? null;
@@ -1153,27 +1076,10 @@ const weekTotalParts = computed(() => minutesParts(weekTotal.value));
 
 onMounted(() => {
   void loadAll();
-  void loadProbes();
 });
 </script>
 
 <style scoped>
-/* ---------- 隔日小测卡 ---------- */
-.probe__error { margin: 4px 0 8px; color: var(--red-ink, #b42318); font-size: calc(13px * var(--mk-fs-scale)); }
-.probe__item { padding: 8px 0; }
-.probe__item + .probe__item { border-top: 1px solid var(--line, #e5e7eb); }
-.probe__q { margin: 0 0 8px; font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.6; }
-.probe__q b { font-weight: 600; }
-.probe__options { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); }
-.probe__opt { padding: 6px 12px; border: 1px solid var(--line, #e5e7eb); border-radius: var(--wf-radius-md); background: transparent; font-size: calc(13px * var(--mk-fs-scale)); cursor: pointer; }
-.probe__opt:hover:not(:disabled) { border-color: var(--blue, #2563eb); color: var(--blue, #2563eb); }
-.probe__opt:disabled { opacity: .6; cursor: default; }
-.probe__answer { display: flex; gap: var(--wf-space-2); }
-.probe__input { flex: 1 1 auto; min-width: 0; padding: 6px 10px; border: 1px solid var(--line, #e5e7eb); border-radius: var(--wf-radius-md); font-size: calc(13px * var(--mk-fs-scale)); }
-.probe__meta { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint, #6b7280); }
-.probe__verdict { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6; }
-.probe__verdict--ok { color: var(--green-ink, #15803d); }
-.probe__verdict--miss { color: var(--amber-ink, #b45309); }
 /* ---------- 布局 ---------- */
 /* 页面宽度对齐原型：≥1024 档 1140、≥1440 档 1260（newui 921-935） */
 .dash__main {
@@ -1558,7 +1464,7 @@ onMounted(() => {
   .greet { grid-row: 1; }
   .tip { grid-row: 2; }
   .dash__left { grid-column: 1; grid-row: 3; align-self: stretch; align-items: stretch; }
-  .week { grid-column: 2; grid-row: 3; align-self: stretch; align-content: space-between; }
+  .week { grid-column: 2; grid-row: 3; align-self: start; align-content: start; }
   .pathrail { grid-column: 1 / -1; grid-row: 4; }
 }
 
@@ -1707,6 +1613,7 @@ a.btn-primary { text-decoration: none; }
   }
 }
 .dash__main { width: 100%; }
+
 </style>
 
 <style scoped>

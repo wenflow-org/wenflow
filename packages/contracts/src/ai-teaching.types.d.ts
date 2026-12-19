@@ -156,6 +156,9 @@ export interface RetentionProbeDueItem {
   id: string;
   conceptKey: string;
   label: string;
+  /** 来源课程 / 任务（跨路径混排时在题目下标注出处）。 */
+  subject?: string;
+  taskTitle?: string;
   scheduledAt: string;
   windowEndsAt: string;
   attempts: number;

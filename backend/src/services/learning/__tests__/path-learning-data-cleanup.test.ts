@@ -59,6 +59,11 @@ describe('cleanupPathLearningData：复习历史保留（P1-10）', () => {
       where: { pathId: 'lp-1', evidenceType: { notIn: [...REVIEW_HISTORY_EVIDENCE_TYPES] } },
     });
 
+    expect(tx.learner_projections.deleteMany).toHaveBeenCalledWith({
+      where: { pathId: 'lp-1', scope: 'retention-probe' },
+    });
+    expect(result.retentionProbesDeleted).toBe(2);
+
     expect(result.evidenceDetached).toBe(2);
     expect(result.evidenceDeleted).toBe(1);
     expect(evidence).toHaveLength(3);

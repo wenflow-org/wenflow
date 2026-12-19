@@ -404,6 +404,11 @@ describe('高分屏：连续容器上限 + 学习台纵向填充（2026-12-02）
     expect(dash).toContain('grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr)');
   });
 
+  it('学习台 ≥2200 收口 1480 容器（导航/页脚/主列同轴），不跟全站 1920 拉散；周节奏不再被拉高', () => {
+    expect(v2css).toMatch(/@media \(min-width: 2200px\) \{[\s\S]*?\.v2-page\.dash \{ --vp-container: 1480px; \}/);
+    expect(dash).toContain('.week { grid-column: 2; grid-row: 3; align-self: start; align-content: start; }');
+  });
+
   it('大屏页脚仍吸底：不把页脚提到内容末尾造成下方空洞', () => {
     expect(dash, '页脚吸底被移除，会悬在内容末尾').toContain('.dash__foot {');
     expect(dash).toMatch(/\.dash__foot \{\s*margin-top: auto;/);

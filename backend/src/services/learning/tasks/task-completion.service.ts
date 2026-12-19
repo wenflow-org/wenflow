@@ -176,7 +176,7 @@ export async function deleteLearningPath(pathId: string, userId: string) {
       // #176-3：证据/投影的 pathId 也是无 FK 普通列，读侧只按现存路径取数——不清理会留下
       // 「永久读不到但仍占库」的孤儿行。path 级学习事实随路径删除，用户级记忆保留（traces 只置空）。
       const cleaned = await cleanupPathLearningData(tx, pathId);
-      if (cleaned.evidenceDeleted || cleaned.evidenceDetached || cleaned.projectionsDeleted || cleaned.tracesDetached || cleaned.pathEdgesDeleted) {
+      if (cleaned.evidenceDeleted || cleaned.evidenceDetached || cleaned.projectionsDeleted || cleaned.retentionProbesDeleted || cleaned.tracesDetached || cleaned.pathEdgesDeleted) {
         logger.info('删除学习路径：已清理该路径的学习事实', { pathId, ...cleaned });
       }
       await tx.learning_paths.delete({
