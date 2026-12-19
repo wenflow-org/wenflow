@@ -35,6 +35,7 @@ vi.mock('../live', async () => {
     liveLoading: ref(false),
     liveRefreshSeq: ref(0),
     refreshLiveSkills: vi.fn(async () => {}),
+    loadLiveData: vi.fn(async () => {}),
     errMsg: (e: unknown) => String(e),
     totalPagesOf: (total: number, pageSize: number) => Math.max(1, Math.ceil(total / Math.max(1, pageSize)))
   };

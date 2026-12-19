@@ -556,7 +556,7 @@ const showCol = (key: string) =>
 
 /** live 用户域拉取失败（且列表为空）→ 错误态；空态只在真正无数据时展示 */
 const loadFailed = computed(
-  () => !isDeletedView.value && isLive.value && !liveLoading.value && !!liveFailures.value.users && !liveUsers.value.length
+  () => !isDeletedView.value && isLive.value && !liveLoading.value && !!(liveFailures.value.users || liveFailures.value.spans) && !liveUsers.value.length
 )
 function retryLoad() {
   void loadLiveData()

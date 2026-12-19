@@ -821,7 +821,7 @@ function clearFilters() {
 
 /** live 学习者域拉取失败（且列表为空）→ 错误态；空态只在真正无数据时展示 */
 const loadFailed = computed(
-  () => isLive.value && !liveLoading.value && !!liveFailures.value.learners && !liveLearners.value.length
+  () => isLive.value && !liveLoading.value && !!(liveFailures.value.learners || liveFailures.value.spans) && !liveLearners.value.length
 )
 /** 取数失败时读数转「—」：0 是「没人」，— 是「没读到」，两者不能同版面；
  *  首载尚未返回时同样显「—」，不把「还没读到」渲染成 0。 */

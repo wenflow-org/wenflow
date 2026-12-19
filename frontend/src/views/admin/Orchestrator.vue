@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="mk-page mk-page--fill">
     <!-- 页头（newui/admin pagehead）：页名与侧栏条目一致（2026-10-26 走查：侧栏已改
          「字段流转」——看的是字段在 Skill 间怎么流，不是一张拓扑图；页头却还叫「编排图」）。
@@ -406,7 +406,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { dataSource } from './store'
-import { liveTopoNodes, liveSkillCatalog, liveSkillProfiles, liveLoading, liveFailures, reloadLiveTopology, liveRefreshSeq } from './live'
+import { liveTopoNodes, liveSkillCatalog, liveSkillProfiles, liveLoading, liveFailures, liveRefreshSeq, loadLiveData } from './live'
 import { adminRuntimeDefinitionsApi, adminFieldRoutingsApi } from '@/api/adminApi'
 import FieldRoutingTable from './FieldRoutingTable.vue'
 import StageFlowBoard from './StageFlowBoard.vue'
@@ -1314,15 +1314,10 @@ const skillKpiTitle = computed(() =>
 )
 const current = computed<Stage | undefined>(() => stages.value.find((s) => s.id === active.value) || stages.value[0])
 const pageLoading = computed(() => liveLoading.value && !stages.value.length)
-const topoFailure = computed(() => liveFailures.value.topology || '')
+const topoFailure = computed(() => liveFailures.value.topology || liveFailures.value.spans || '')
 
 async function retryStages() {
-  await Promise.all([
-    loadStages(),
-    reloadLiveTopology()
-      .then(() => { delete liveFailures.value.topology })
-      .catch(() => undefined)
-  ])
+  await Promise.all([loadStages(), loadLiveData(true)])
 }
 
 const FAMILY_ZH: Record<string, string> = {

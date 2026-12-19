@@ -332,7 +332,7 @@ import { useEscape } from './useEscape'
 import { useMaskClose, useOverlay } from './useOverlay'
 import { useRoute, useRouter } from 'vue-router'
 import { skillStatOf, isLive, intent, investigateAgent, openSubPage } from './store'
-import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, refreshLiveSkills, liveFailures, liveLoading, errMsg, liveRefreshSeq } from './live'
+import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, refreshLiveSkills, liveFailures, liveLoading, errMsg, liveRefreshSeq, loadLiveData } from './live'
 import { completionMetaOf } from './glossaryMeta'
 import { formatTime } from './cockpitFormat'
 import { RATE_THRESHOLD_NOTE, successRateOf, successRateText, successRateTone, rateToneOf } from './rate-utils'
@@ -551,16 +551,15 @@ watch(statsRange, async () => {
   }
 })
 
-/** live 拉取失败：初始装载失败（liveFailures.skills）或窗口切换/重试失败（本地） */
+/** live 拉取失败：域失败或 boot 门闩提前退出（spans 失败时后台域未启动），以及窗口切换/重试失败（本地） */
 const liveSkillsError = ref('')
-const skillsError = computed(() => liveSkillsError.value || liveFailures.value.skills || '')
+const skillsError = computed(() => liveSkillsError.value || liveFailures.value.skills || liveFailures.value.spans || '')
 
 async function retrySkills() {
   liveSkillsError.value = ''
   try {
-    await refreshLiveSkills()
+    await loadLiveData(true)
     appliedRange.value = statsRange.value
-    if (liveFailures.value.skills) delete liveFailures.value.skills
   } catch (e) {
     liveSkillsError.value = errMsg(e)
   }
