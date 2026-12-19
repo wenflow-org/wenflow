@@ -20,6 +20,7 @@ vi.mock('@/api/learning', () => ({
   },
 }));
 vi.mock('@/api/aiTeaching', () => ({ aiTeachingAPI: {} }));
+vi.mock('@/api/metrics', () => ({ metricsAPI: { getCurrentState: vi.fn(async () => null) } }));
 vi.mock('@/utils/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('@/views/admin/useConfirm', () => ({ askConfirm: vi.fn(async () => true) }));
 vi.mock('vue-router', () => ({

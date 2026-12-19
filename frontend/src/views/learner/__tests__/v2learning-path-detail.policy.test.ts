@@ -21,6 +21,7 @@ vi.mock('@/api/learning', () => ({
 }));
 
 vi.mock('@/api/aiTeaching', () => ({ aiTeachingAPI: {} }));
+vi.mock('@/api/metrics', () => ({ metricsAPI: { getCurrentState: vi.fn(async () => null) } }));
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'lp_test' }, query: routeQuery }),
