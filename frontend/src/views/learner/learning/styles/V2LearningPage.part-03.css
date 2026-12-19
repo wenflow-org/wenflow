@@ -494,3 +494,6 @@
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 96%, transparent);
 }
+@media (min-width: 2560px) { /* HIGHRES-C-04：伴学 FAB/浮窗锚到放宽后的课堂列右外缘，不孤悬视口右下 */
+  .learn .peerfab, .learn .peerdock { right: max(22px, calc((100vw - var(--learn-col-w, 1120px)) / 2 - 112px)); }
+}

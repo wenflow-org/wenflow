@@ -1462,9 +1462,9 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   .detail-facts {
     grid-template-columns: 1fr;
   }
-
   .detail-fact--wide {
     grid-column: auto;
   }
 }
+@media (min-width: 2560px) { .filter-dates input { width: max(156px, 10.75em); } .filter-select { width: max(150px, 8.8em); } .filter-actions .uc-btn--sm { min-height: var(--mk-ctrl-h); } } /* HIGHRES-C-01：3400 字 19.83px 时 156px 吞 dd → em 随字号，2560 前原尺寸 */
 </style>

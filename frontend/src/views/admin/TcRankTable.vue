@@ -456,4 +456,13 @@ function rowTitle(r: RankRow): string {
   .tc-share__num { font-size: var(--mk-admin-fs-body); }
   .mk-ava { width: 32px; height: 32px; font-size: var(--mk-admin-fs-aux); }
 }
+/* HIGHRES-B-01（2026-12-19 高分屏走查）：3400+ 字重 20px 时缓存命中列（100px）与占比列（200px）
+   的 nowrap 读数溢出压到相邻列；按实测 sw 121/214 给足 136/236px 并加宽百分比数字槽。 */
+@media (min-width: 3400px) {
+  .tc-table__head,
+  .tc-table__row {
+    grid-template-columns: minmax(160px, 1fr) 96px 118px 92px 136px 92px 146px 236px;
+  }
+  .tc-c--share { grid-template-columns: minmax(0, 1fr) 64px; }
+}
 </style>

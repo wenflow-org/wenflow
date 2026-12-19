@@ -1122,7 +1122,6 @@ main {
 .hn-foot__links a:hover {
   color: var(--blue-deep);
 }
-
 @media (max-width: 1023px) {
   .hn-hero {
     grid-template-columns: 1fr;
@@ -1171,7 +1170,6 @@ main {
     display: none;
   }
 }
-
 @media (max-width: 640px) {
   .hn-shell {
     width: min(100% - 28px, 1180px);
@@ -1188,7 +1186,6 @@ main {
     padding: 10px 8px;
   }
 }
-
 /* ---------- 超大屏（2K/4K）：随视口放大容器与字号，避免整页缩在中间 ---------- */
 /* 超大屏档（≥2000）。字号纪律见 ADMIN_VISUAL_LAYER_SPEC §7.5 与守卫规则 13：
    文本只有三个角色 token（micro 12 / body 14 / emphasis 15），档位块**只覆写 token**，
@@ -1216,6 +1213,9 @@ main {
     min-height: 56px;
     padding: 0 28px;
   }
+  /* HIGHRES-C-03（2026-12-19 高分屏走查）：3400/3840 档 22.67px 时 200px 定宽把「从一个问题开始」
+     折成「从一个问题开 / 始」；放宽为内容宽 + 240 最小宽（两键仍等宽同排、不折行）。 */
+  .hn-hero__cta .hn-btn { width: auto; min-width: 240px; white-space: nowrap; }
   /* hero 超大屏档：随新口径（基础档 64/52 + clamp(34,5vw,58)）等比放大，不再有 120px 顶部让位 */
   .hn-hero {
     grid-template-columns: minmax(0, 1fr) minmax(400px, 560px);

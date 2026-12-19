@@ -64,4 +64,52 @@ describe('popPositionOf 弹层定位', () => {
     expect(left + 148).toBeLessThanOrEqual(3840 - 8);
     expect(left).toBeGreaterThan(0);
   });
+
+  it('填满表格的滚动盒：下方放不下时翻到触发钮上方，且整项落在滚动盒内（390 公告删除项不再被切）', () => {
+    // 390 实测：滚动盒 y325..450，触发钮 y?（行内 ⋯）；菜单高 83，视口本身还很高
+    const style = popPositionOf({
+      popWidth: 148,
+      popHeight: 83,
+      zoom: 1,
+      trigger: { left: 317, top: 374, right: 353, bottom: 410 },
+      viewportWidth: 390,
+      viewportHeight: 844,
+      viewportLeft: 21,
+      viewportRight: 369,
+      viewportTop: 325,
+      viewportBottom: 450
+    });
+    const top = parseFloat(style.top);
+    const left = parseFloat(style.left);
+    expect(top + 83).toBeLessThanOrEqual(450);
+    expect(top).toBeGreaterThanOrEqual(325);
+    expect(left).toBeGreaterThanOrEqual(21);
+    expect(left + 148).toBeLessThanOrEqual(369);
+    expect(top).toBeLessThan(374);
+  });
+
+  it('滚动盒边界下仍优先翻转而非压住触发钮；默认不传边界时行为不变', () => {
+    const bounded = popPositionOf({
+      popWidth: 148,
+      popHeight: 60,
+      zoom: 1,
+      trigger: { left: 300, top: 400, right: 336, bottom: 436 },
+      viewportWidth: 390,
+      viewportHeight: 844,
+      viewportLeft: 21,
+      viewportRight: 369,
+      viewportTop: 325,
+      viewportBottom: 450
+    });
+    expect(parseFloat(bounded.top)).toBeLessThan(400);
+    const viewport = popPositionOf({
+      popWidth: 148,
+      popHeight: 60,
+      zoom: 1,
+      trigger: { left: 300, top: 400, right: 336, bottom: 436 },
+      viewportWidth: 390,
+      viewportHeight: 844
+    });
+    expect(parseFloat(viewport.top)).toBe(440);
+  });
 });

@@ -539,6 +539,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
               // 仅开场白（学员尚未开口）不算上次进度；短中断(<30min)也静默恢复。
               if (!hasLearnerTurn || (Number.isFinite(gapMs) && gapMs >= 0 && gapMs < 30 * 60 * 1000)) {
                 openingScene.value = null;
+                void scrollDown(); /* REAL-C-LLM-02：清开场场景后补贴底，刷新才看得到最新 AI 回复 */
               }
             }
             // 有可续历史才显示恢复横幅；仅开场白/全新无历史不必打扰。

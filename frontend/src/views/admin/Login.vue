@@ -279,7 +279,7 @@ onMounted(() => {
 
 .auth__main {
   position: relative;
-  min-height: calc(100vh - 56px);
+  min-height: 0; /* HIGHRES-B-03：footer 在 3400 档 58.5px，原减 56 猜高会纵溢 3px；由 flex 分配 */
   display: grid;
   justify-items: center;
   align-content: center;
@@ -666,11 +666,11 @@ onMounted(() => {
     min-height: calc(100vh - 52px);
   }
 }
-
 /* 审核 #35（2026-10-06）：登录页带 .v2-page 类，继承了 v2.css「为底部 dock 留白 72px」的规则，
    而 /admin/login 不渲染 V2Nav（底部 dock）——390 视口下文档比视口高 71px、页脚之下凭空多出
    一条可滚动空白带。scoped 选择器特异性高于 v2.css 的 .v2-page，就地还给真正有 dock 的页面。 */
 @media (max-width: 1023.98px) {
   .auth { padding-bottom: 0; }
 }
+@media (min-width: 2800px) { .auth.v2-page .auth__card { width: min(1080px, 100%); } } /* HIGHRES-B-03：2800+ 保持 1080，别比 2560 窄 */
 </style>

@@ -726,7 +726,7 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
       domain: [],
       loadCurve: [
         { date: dayKey(1), lss: 27.9, ktl: 41.3, lf: 100, lsb: -62.5 },
-        { date: dayKey(0), lss: 28.1, ktl: 42.5, lf: 99, lsb: -60 },
+        { date: dayKey(0), lss: 28.1, ktl: 42.5, lf: 99, lsb: 5 },
       ],
     });
     const w = await mountLd([]);
@@ -746,6 +746,30 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     const lsbMap = option.visualMap.find((v) => v.seriesIndex === 3)!;
     expect(lsbMap.pieces.some((p) => p.gte === 0)).toBe(true);
     expect(lsbMap.pieces.some((p) => p.lt === 0)).toBe(true);
+  });
+
+  it('HIGHRES-B-02：每个有限点都落在同一 piece 时不挂 visualMap（否则 ECharts 空 stops 抛错、LSB 缺线），改走桶色兜底', async () => {
+    getLearnerEvidence.mockResolvedValue({
+      items: [],
+      domain: [],
+      loadCurve: [
+        { date: dayKey(1), lss: 25.5, ktl: 100, lf: 100, lsb: 0 },
+        { date: dayKey(0), lss: 20.5, ktl: 100, lf: 100, lsb: 89.25 },
+      ],
+    });
+    const w = await mountLd([]);
+    const option = w.findComponent({ name: 'MkChart' }).props('option') as {
+      series: Array<{ name: string; data: Array<number | null>; lineStyle: { color: string } }>
+      visualMap: unknown[]
+    };
+    // 四条都只占一个桶 → 全部不挂 visualMap（以前 hasSegment 只看有限点≥2，四条都会挂 → 崩）
+    expect(option.visualMap).toEqual([]);
+    const by = (key: string) => option.series.find((s) => s.name.includes(key))!;
+    expect(by('LSB').data).toEqual([0, 89.25]);
+    // 兜底色仍按桶：LSB 全正=绿（同 LSS 低负荷绿）；KTL 全 >70 与 LF 100 同为红
+    expect(by('LSB').lineStyle.color).toBe(by('LSS').lineStyle.color);
+    expect(by('KTL').lineStyle.color).toBe(by('LF').lineStyle.color);
+    expect(by('LSS').lineStyle.color).not.toBe(by('LF').lineStyle.color);
   });
 
   it('90 天档真正拉满 90 个横轴刻度（2026-12-03 用户反馈「90 天不延伸」的回归）', async () => {

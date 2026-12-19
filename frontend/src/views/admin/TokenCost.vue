@@ -1204,7 +1204,6 @@ const trendCols = computed(() => trend.value.map((d) => {
   gap: var(--wf-space-2);
   width: 100%;
 }
-
 @media (max-width: 1599px) {
   /* 1280 档卡内容宽 968：九列固定宽合计 874 + 8×10 间隙 = 954，Skill 列吃剩下的 ~154，
      整表正好放满、不产生横滚（此前八列定宽 182 时合计 956，同样贴着卡宽）。 */
@@ -1304,19 +1303,20 @@ const trendCols = computed(() => trend.value.map((d) => {
   padding-left: 14px;
 }
 .tc-st__pct { color: var(--mk-table-secondary); font-weight: 400; }
-
 /* 4K 档 tc-trend 规则随 MkChart 迁移移除（批D）；MkChart 高度如需 4K 放大走其组件内档位 */
-
 /* 暗色模式（D1 补完）：Token 成本 */
 html[data-theme='dark'] {
   /* tc-trend 柱暗色渐变已随 MkChart 迁移移除（批D），图表暗色走 MK_CHART_PALETTES.dark */
   .tc-more:hover { background: rgba(91, 141, 239, 0.14); }
 }
-
 /* 首载骨架：KPI 卡 / 趋势图 / 排行行 占位（skeleton shimmer 对齐历史对账面板的骨架手法） */
 .tc-skel-kpi { display: grid; gap: var(--wf-space-2); }
 /* 刷新失败但保留上次结果时的提示条（#72）：与教学会话页同一形态 */
 .tc-error { margin: 0 0 12px; }
 /* 骨架内边距（形状由 MkSkeleton 提供） */
 .tc-skel-pad { padding: 12px 16px 16px; }
+@media (min-width: 3400px) { /* HIGHRES-B-01：20px 字重排，cached 150 / share 260 */
+  .tc-skilltable__head, .tc-skilltable__row { grid-template-columns: minmax(200px, 1fr) 108px 128px 105px 164px 105px 112px 160px 260px; }
+  .tc-st__share { grid-template-columns: minmax(0, 1fr) 64px; }
+}
 </style>

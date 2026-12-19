@@ -469,3 +469,15 @@ html[data-theme='dark'] .pcard__menu { box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4
 html[data-theme='dark'] .seg__item--on { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
 html[data-theme='dark'] .v2nav__menu { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); }
 html[data-theme='dark'] .nc__panel { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); }
+
+/* HIGHRES-C-04（2026-12-19 高分屏走查）：课堂阅读列在 2560+ 仍 1120（3840 仅 29%），
+   伴学 FAB/浮窗 fixed 贴视口右下离列 1000px+。按已拓宽的 goal/evaluation 同节奏放宽列宽，
+   并让伴学入口贴近列右外缘（≥2560 生效，≤1920 原样）。 */
+@media (min-width: 2560px) {
+  .v2-page.learn { --learn-col-w: 1400px; }
+  .v2-page.learn .learn__body { max-width: 1400px; }
+}
+@media (min-width: 3400px) {
+  .v2-page.learn { --learn-col-w: 1560px; }
+  .v2-page.learn .learn__body { max-width: 1560px; }
+}

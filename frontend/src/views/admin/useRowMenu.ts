@@ -30,20 +30,32 @@ export function popPositionOf(input: {
   zoom: number
   viewportWidth: number
   viewportHeight: number
+  /** 最近的 .mk-table-scroll 可视盒（物理 CSS 像素）；不传时退回整窗边界。
+   *  fixed 弹层会被 fill 表格的滚动容器裁切（390 公告行菜单实测：滚动盒 bottom=450，
+   *  菜单 420..503 的「删除」整项被切掉、elementFromPoint 命中分页器）。
+   *  以滚动盒为边界做上下翻转/左右夹边，弹层始终落在当前可见的表格区域内。 */
+  viewportLeft?: number
+  viewportRight?: number
+  viewportTop?: number
+  viewportBottom?: number
 }): Record<string, string> {
   const { trigger, popWidth, popHeight, zoom, viewportWidth, viewportHeight } = input
   const physicalW = popWidth * zoom
+  const leftBound = input.viewportLeft ?? VIEWPORT_MARGIN
+  const rightBound = input.viewportRight ?? viewportWidth - VIEWPORT_MARGIN
+  const topBound = input.viewportTop ?? VIEWPORT_MARGIN
+  const bottomBound = input.viewportBottom ?? viewportHeight - VIEWPORT_MARGIN
   // 右缘对齐触发钮右缘（.mk-menu__pop 的 right:0 就是这个意思）；越出视口右缘回移，越出左缘贴边
   let left = trigger.right / zoom - popWidth
-  if (left * zoom + physicalW > viewportWidth - VIEWPORT_MARGIN) {
-    left = (viewportWidth - physicalW - VIEWPORT_MARGIN) / zoom
+  if (left * zoom + physicalW > rightBound) {
+    left = (rightBound - physicalW) / zoom
   }
-  if (left < VIEWPORT_MARGIN) left = VIEWPORT_MARGIN
+  if (left * zoom < leftBound) left = leftBound / zoom
   let top = trigger.bottom / zoom + MENU_GAP
-  if (top * zoom + popHeight * zoom > viewportHeight - VIEWPORT_MARGIN) {
+  if (top * zoom + popHeight * zoom > bottomBound) {
     top = trigger.top / zoom - popHeight - MENU_GAP
   }
-  if (top < VIEWPORT_MARGIN) top = VIEWPORT_MARGIN
+  if (top * zoom < topBound) top = topBound / zoom
   /* right:'auto' 是必需的：CSS 的 .mk-menu__pop { right: 0 } 会与内联 left 同时生效，
      fixed + width:auto 下拉成两锚点间的横条——实测账号页签 ⋯ 在 x=1037 时菜单宽 871px
      （应为 148px）；只有触发钮贴视口右缘（表格最右列 x≈1845）时宽度恰好等于 148px，
@@ -147,6 +159,18 @@ export function useRowMenu() {
     if (!openMenu.value || !popEl || !triggerEl) return
     const ac = document.querySelector('.ac')
     const zoom = ac ? parseFloat((getComputedStyle(ac) as any).zoom || '') || 1 : 1
+    /* fill 表格的滚动盒会把 fixed 行菜单裁在可视区里（见 popPositionOf 注释）。
+       以它在当前视口内的交集为边界，空间不足时向上翻转、左右夹边。 */
+    const scroller = triggerEl.closest<HTMLElement>('.mk-table-scroll')
+    const scrollerRect = scroller?.getBoundingClientRect()
+    const bounds = scrollerRect && scrollerRect.width > 0 && scrollerRect.height > 0
+      ? {
+          viewportLeft: Math.max(0, scrollerRect.left),
+          viewportRight: Math.min(window.innerWidth, scrollerRect.right),
+          viewportTop: Math.max(0, scrollerRect.top),
+          viewportBottom: Math.min(window.innerHeight, scrollerRect.bottom)
+        }
+      : {}
     popStyle.value = popPositionOf({
       trigger: triggerEl.getBoundingClientRect(),
       // 自然宽高必须在切 fixed 之前读：切完之后宽度会受 left/right 约束影响
@@ -154,7 +178,8 @@ export function useRowMenu() {
       popHeight: popEl.offsetHeight || 132,
       zoom,
       viewportWidth: window.innerWidth,
-      viewportHeight: window.innerHeight
+      viewportHeight: window.innerHeight,
+      ...bounds
     })
   }
 

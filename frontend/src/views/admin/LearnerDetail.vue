@@ -793,13 +793,11 @@ const {
   stageFilter: ldStageFilter,
   scopePathId,
 })
-
 /* 压力趋势派生（ECharts option 仍在下方主文件：源码契约锁定了参考线配色字面量） */
 const { latestLoadPoint, loadSeries, hasLoad, loadDisplayDay, loadZoneChip } = useLearnerLoadCurve({
   loadCurveRaw: core.loadCurveRaw,
   loadRange,
 })
-
 /* 画像卡片数据 */
 const {
   profile, dynamicState, cognitiveRows, preferenceRows, behaviorRows, historyRows,
@@ -813,7 +811,6 @@ const {
   evidence: liveEvidence,
   scopePathId,
 })
-
 /* 概念 / 信号 / 图谱对齐 */
 const {
   conceptBars, conceptBandSummary, conceptBandSegments, conceptScopeMeta, conceptScopeTitle,
@@ -829,7 +826,6 @@ const {
   learnerCurrentPathId: core.learnerCurrentPathId,
   pathOptions,
 })
-
 /* 记忆与调度普查表 */
 const {
   memoryPaneRows, memoryRowsFiltered, memView, memViews, memSortState,
@@ -845,10 +841,8 @@ const {
   pathOptions,
   allPathsScope,
 })
-
 /** 证据记录：后端 profile-learner-models 证据接口 */
 const evidence = computed(() => liveEvidence.value)
-
 /** 是否有「可出分」的指标观测（2026-12-02）：sources.learning 有记录，或日记录里存在非零读数。
     全 0 的日记录（0 课量账号也会生成一行默认值）不算观测——否则右栏一边写
     「暂无足够课量，四项指标暂不出分」、四格一边显示 0.0 与「持平」，同屏自相矛盾。 */
@@ -858,11 +852,9 @@ const metricsScored = computed(() => {
   if (!point) return false
   return ['lss', 'ktl', 'lf', 'lsb'].some((key) => Number(point[key] ?? 0) !== 0)
 })
-
 const trendText = computed(() => (d.value?.trend === 'up' ? '↗ 上升' : d.value?.trend === 'down' ? '↘ 下降' : '→ 稳定'))
 const trendBadge = computed(() => (d.value?.trend === 'up' ? 'mk-badge--ok' : d.value?.trend === 'down' ? 'mk-badge--bad' : 'mk-badge--muted'))
 const fatigueBadge = computed(() => (d.value?.fatigue === '高' ? 'mk-badge--bad' : d.value?.fatigue === '中' ? 'mk-badge--warn' : 'mk-badge--ok'))
-
 /* ---------- 学习状态汇总（右栏用户全局区） ----------
    与证据 tab 指标卡同源（dynamicState.metrics / 最新一条 learning_metrics）。
    2026-11-30 左分右总：本卡是跨路径的「总」，固定放右栏顶部；不随页级路径范围切换。 */
@@ -903,7 +895,6 @@ const learningStateRows = computed(() => {
   }
   return [row('lss'), row('ktl'), row('lf'), row('lsb')]
 })
-
 /* ---------- 总览：路径卡状态徽章 ----------
    路径状态徽章以 learning_paths.status 为准（active→学习中），不再只由任务完成率推导。 */
 const pathStatus = computed<{ text: string; tone: 'ok' | 'info' | 'bad' | 'muted' }>(() => {
@@ -920,7 +911,6 @@ const pathStatus = computed<{ text: string; tone: 'ok' | 'info' | 'bad' | 'muted
   if (p.pct > 0) return { text: '进行中', tone: 'info' }
   return { text: '未开始', tone: 'muted' }
 })
-
 /* ---------- 概览活动时间线 ---------- */
 /** 最近动态连续合并（2026-10-11 用户拍板）：相邻且同概念+同结果的事件折叠为一条——
     每轮课会成对产出「教学会话」+「总结」两条事件，逐条列出读感重复；合并后类型并排
@@ -938,7 +928,6 @@ const recentActivityMerged = computed(() => {
   }
   return out
 })
-
 /** 路径与目标事件（2026-11-29 去重）：左栏已经有「最近课堂」「最近目标对话」两个对象轴列表，
     右栏不再合并同一批课堂/目标。本卡只保留**不在这两个列表里的路径/目标域事件**
     （路径创建、路径生成、目标澄清等），与左侧对象轴明确分工。
@@ -968,7 +957,6 @@ const activityFeed = computed<ActivityEntry[]>(() => {
   }
   return items.sort((a, b) => b.at - a.at).slice(0, ACTIVITY_FEED_LIMIT)
 })
-
 /* ---------- 证据页：概念筛选 / 校准展开（状态在主 composable，事件回写） ---------- */
 function filterEvidenceByConcept(label: string) {
   evidenceConcept.value = label
@@ -986,7 +974,6 @@ function toggleCalibBasis(key: string) {
 function onMemView(v: string) {
   memView.value = v as typeof memView.value
 }
-
 /* ---------- 学习压力曲线（健康度/疲劳度 EWMA，风格对齐用户侧 V2LearningState） ---------- */
 const LOAD_ZONE_LSS = `${learnerMetric('lss').label}（0-100，越高越累）`
 const LOAD_ZONE_KTL = `${learnerMetric('ktl').label}（慢速均值，越高累积越久）`
@@ -996,7 +983,6 @@ const LOAD_ZONE_LF = `${learnerMetric('lf').label}（0-100，≥60 警戒）`
 const LOAD_ZONE_LSB = learnerMetric('lsb').label
 // 2026-11-29 正文降噪：计算式从图例可见行移到这里（图例只报指标名 + 单位口径）。
 const LOAD_ZONE_LSB_TITLE = '整体状态＝学习负荷 − 学习疲劳。负值表示疲劳已超过负荷。'
-
 /* ECharts option：四条读数共用一把尺，但尺子按当前窗口极值自适应（下限 0，上限保底 50）。
    2026-12-03 用户走查：固定 −100…100 把 20~40 的常态读数压成贴地线，下半区整片浪费；
    改为 25 的整数倍收敛，窄幅数据也能占满图高，有负值（LSB）时才向下扩。
@@ -1009,11 +995,30 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
   const ktl = loadSeries.value.map((p) => p.ktl)
   const lf = loadSeries.value.map((p) => p.lf)
   const lsb = loadSeries.value.map((p) => p.lsb)
-  /* 单点窗口没有“折线段”：ECharts 的 pieces visualMap 会在 getVisualGradient 里
-     读不到 coord 并抛错（2026-12-10 审计：7 个宽度档均复现）。只有该序列至少 2 个
-     有限点时才挂 visualMap；单点继续用 lineStyle/itemStyle 的兜底色。 */
-  const hasSegment = (series: Array<number | null>) =>
-    series.filter((v) => v != null && Number.isFinite(v)).length >= 2
+  /* HIGHRES-B-02（2026-12-19）：ECharts 6 的 pieces visualMap 在「所有有限点都落进
+     同一个 piece」时生成空 stops，getVisualGradient 读 colorStopsInRange[0].coord 直接抛
+     TypeError；12-18/19 两天 LSS 20.5~25.5、KTL/LF 100、LSB 0~89.25 都同片，导致每次加载
+     报错且 LSB 缺线。只有跨至少 2 个 piece 才挂 visualMap；单桶改用同桶兜底色
+     （全 >70 的 KTL 仍红、LSB 全正仍绿），不再依赖单点 guard。 */
+  const lssBucket = (v: number) => (v <= 40 ? 0 : v <= 70 ? 1 : 2)
+  const lfBucket = (v: number) => (v <= 40 ? 0 : v < 60 ? 1 : 2)
+  const lsbBucket = (v: number) => (v >= 0 ? 1 : 0)
+  const finiteVals = (series: Array<number | null>) =>
+    series.filter((v): v is number => v != null && Number.isFinite(v))
+  const hasSegment = (series: Array<number | null>, bucket: (v: number) => number) =>
+    new Set(finiteVals(series).map(bucket)).size >= 2
+  const singleBucketColor = (
+    series: Array<number | null>,
+    bucket: (v: number) => number,
+    palette: string[],
+  ) => {
+    const buckets = new Set(finiteVals(series).map(bucket))
+    return buckets.size === 1 ? palette[[...buckets][0]] ?? palette[0] : palette[0]
+  }
+  const lssFallback = singleBucketColor(lss, lssBucket, [pal.success, pal.warn, pal.danger])
+  const ktlFallback = singleBucketColor(ktl, lssBucket, [pal.success, pal.warn, pal.danger])
+  const lfFallback = singleBucketColor(lf, lfBucket, [pal.success, pal.warn, pal.danger])
+  const lsbFallback = singleBucketColor(lsb, lsbBucket, [pal.danger, pal.success])
   return {
     animationDuration: 400,
     grid: { left: 34, right: 16, top: 18, bottom: 26 },
@@ -1066,16 +1071,16 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
       }
     })(),
     visualMap: [
-      ...(hasSegment(lss) ? [{ show: false, seriesIndex: 0, dimension: 1, pieces: [
+      ...(hasSegment(lss, lssBucket) ? [{ show: false, seriesIndex: 0, dimension: 1, pieces: [
         { lte: 40, color: pal.success }, { gt: 40, lte: 70, color: pal.warn }, { gt: 70, color: pal.danger },
       ] }] : []),
-      ...(hasSegment(ktl) ? [{ show: false, seriesIndex: 1, dimension: 1, pieces: [
+      ...(hasSegment(ktl, lssBucket) ? [{ show: false, seriesIndex: 1, dimension: 1, pieces: [
         { lte: 40, color: pal.success }, { gt: 40, lte: 70, color: pal.warn }, { gt: 70, color: pal.danger },
       ] }] : []),
-      ...(hasSegment(lf) ? [{ show: false, seriesIndex: 2, dimension: 1, pieces: [
+      ...(hasSegment(lf, lfBucket) ? [{ show: false, seriesIndex: 2, dimension: 1, pieces: [
         { lte: 40, color: pal.success }, { gt: 40, lt: 60, color: pal.warn }, { gte: 60, color: pal.danger },
       ] }] : []),
-      ...(hasSegment(lsb) ? [{ show: false, seriesIndex: 3, dimension: 1, pieces: [
+      ...(hasSegment(lsb, lsbBucket) ? [{ show: false, seriesIndex: 3, dimension: 1, pieces: [
         { gte: 0, color: pal.success }, { lt: 0, color: pal.danger },
       ] }] : []),
     ],
@@ -1089,8 +1094,8 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         symbolSize: 4,
         connectNulls: false,
         // 分段色由 visualMap 覆盖；兜底色与当前 KPI 同源（低压力=绿）
-        lineStyle: { width: 2, color: pal.success },
-        itemStyle: { color: pal.success },
+        lineStyle: { width: 2, color: lssFallback },
+        itemStyle: { color: lssFallback },
       },
       {
         name: learnerMetric('ktl').label,
@@ -1101,8 +1106,8 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         symbolSize: 4,
         connectNulls: false,
         // KTL 在 40–70 的常态档是琥珀，和 KPI 的 is-mid 一致
-        lineStyle: { width: 2, color: pal.warn },
-        itemStyle: { color: pal.warn },
+        lineStyle: { width: 2, color: ktlFallback },
+        itemStyle: { color: ktlFallback },
       },
       {
         name: learnerMetric('lf').label,
@@ -1112,8 +1117,8 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         symbol: 'circle',
         symbolSize: 4,
         connectNulls: false,
-        lineStyle: { width: 2, color: pal.danger },
-        itemStyle: { color: pal.danger },
+        lineStyle: { width: 2, color: lfFallback },
+        itemStyle: { color: lfFallback },
       },
       {
         name: learnerMetric('lsb').label,
@@ -1124,8 +1129,8 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         symbolSize: 4,
         connectNulls: false,
         // 负值必须红；visualMap 会按 0 分界逐段着色，兜底用红避免「负值画绿」复现
-        lineStyle: { width: 2, color: pal.danger },
-        itemStyle: { color: pal.danger },
+        lineStyle: { width: 2, color: lsbFallback },
+        itemStyle: { color: lsbFallback },
       },
       /* 参考线：LSB=0 平衡线（灰虚）与 LF=60 疲劳警戒线（红虚）。
          2026-12-13 对比度复核：原先两条 rgba 写死亮色，暗色卡面上只有约 1.1:1；
@@ -1162,7 +1167,6 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
    按 min-content 撑开，卡片跟着长到 873px、被 .mk-page 裁掉，而 .mk-table-scroll
    自身宽度也是 872——横向滚动条永远不出现，右侧列直接消失。轨道必须可收缩。 */
 .ld-tabpage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4); align-content: start; }
-
 /* 主区双栏（左 2fr 主内容 · 右 1fr 侧栏） */
 .ld-grid {
   display: grid;
@@ -1176,7 +1180,6 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
 /* 2026-12-18 B-MOBILE-01：外部 learner-detail.css 的 1100 单列规则被本 SFC 的 scoped .ld-grid 压过，
    390 下右栏被挤到 ~110px；在这里同断点落单列（轨道 0 下限，避免宽内容撑破）。 */
 @media (max-width: 1100px) { .ld-grid { grid-template-columns: minmax(0, 1fr); } }
-
 /* 页签 + 路径作用域同一行（2026-10-24 用户「这个切换位置换一下」）。
    页签 flex 撑满，下划线从页签一直画到作用域左侧；作用域靠右、与页签垂直居中。
    窄屏放不下时作用域整组换行并右对齐（不压缩 select 到不可读）。 */
@@ -1210,10 +1213,8 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
   font-size: var(--mk-fs-micro); color: var(--mk-red); white-space: nowrap;
 }
 .ld-scope__error .mk-link { font-size: var(--mk-fs-micro); }
-
 /* 源码契约测试锁定：记忆未初始化行必须走实色 faint，不得用容器 opacity 弱化。 */
 .ld-memrow--uninit > td { color: var(--mk-faint); }
-
 /* ---- 图谱页签「一屏」（2026-11-10 用户走查：这一页也做成一屏） ----
    上面那套 --ld-graph-h 是「视口 − 固定 chrome」的估算，窗口高度或缩放档一变就差几十像素：
    1920×1080 实测卡底离视口底还差 121px（空一截），4K 缩放档则反过来被裁。

@@ -388,6 +388,7 @@ onMounted(load)
   background: color-mix(in srgb, var(--color-primary) 9%, transparent);
   color: var(--color-primary-dark);
 }
+html[data-theme='dark'] :is(.fit-option, .reason-option):is(:hover, .is-active) { color: var(--wf-color-primary-light); } /* DARK-BC-01：原 #1f57cc 2.50:1 → light */
 
 .fit-option:active,
 .reason-option:active {
@@ -668,7 +669,6 @@ onMounted(load)
     font-size: calc(13px * var(--mk-fs-scale));
   }
 }
-
 @media (prefers-reduced-motion: reduce) {
   .rating-option,
   .fit-option,

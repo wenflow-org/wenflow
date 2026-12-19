@@ -803,11 +803,12 @@ onBeforeUnmount(() => {
    「乡土社会结构：概念界定与篇目共读」在 1477/1920/2363 都是一行，到 2954/3840
    被迫折成「乡土社会结构：概 / 念界定与篇目共读」（8 + 10 字），首行断在词中间。
    乘上 --mk-fs-scale 后：2954 落 4 列 454px、3840 同档 4 列 454px，上述标题恢复单行。 */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(320px * var(--mk-fs-scale, 1)), 1fr)); gap: var(--wf-space-4); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(320px * var(--mk-fs-scale, 1)), 1fr)); gap: var(--wf-space-4); min-width: 0; }
 /* 卡片＝原型两段式窄列表卡（wf-pathcard / wf-pathitem）：16px 内边距、16 圆角、无缩略图方块、
    无描述段落、无 hover 抬升（原型 wf-card 只靠光标示意可点，状态由常驻徽章承担） */
 .pcard {
   position: relative;
+  min-width: 0; /* MOBILE360-BC-01：360 生成中卡 min-content 撑宽 352；pcard 可收缩后长提示句走省略号 */
   background: var(--surface);
   /* 2026-12-16 1.2 一致性：卡片统一平面 1px solid var(--line) + 0 阴影；
      hover 只变边框色，不再投影/抬升。 */
@@ -1208,4 +1209,3 @@ onBeforeUnmount(() => {
   .paths__new-goal:hover { border-color: transparent; background: var(--blue-deep); color: var(--text-on-primary); }
 }
 </style>
-

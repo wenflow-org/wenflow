@@ -596,7 +596,6 @@ html, body {
   /* 禁用态不参与抬升：主按钮的 --wf-shadow-raised 在这里收回 */
   box-shadow: none;
 }
-
 :is(.v2-page, .v2-portal) .btn-ghost {
   /* SPEC §1 控件档：次级按钮与主按钮同档 —— 32px 高 / 0 14px 内边距 / 8px 圆角 / 13px 字。
      inline-flex + 居中：与主按钮同一基线，图标与文字不再各自漂移。 */
@@ -625,7 +624,6 @@ html, body {
 :is(.v2-page, .v2-portal) .btn-ghost:not(:disabled):active {
   transform: scale(0.98);
 }
-
 .v2-page .errorbar {
   display: flex;
   align-items: center;
@@ -638,7 +636,6 @@ html, body {
   font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
 }
-
 .v2-page .errorbar__retry {
   background: none;
   border: 0;
@@ -653,4 +650,7 @@ html, body {
      min-height 不改视觉密度，只把手指目标抬够；负 margin 保持原占位，错误条高度不变。 */
   min-height: 36px;
   display: inline-flex; align-items: center;
+}
+@media (min-width: 2560px) { /* HIGHRES-C-01/C-07：≥2560 筛选行跟 --mk-field-h；≤1920 的 36px 基线不变 */
+  .v2-page .filter-select .mk-select__trigger, .v2-page .filter-dates input.uc-field__input { height: var(--mk-field-h); }
 }
