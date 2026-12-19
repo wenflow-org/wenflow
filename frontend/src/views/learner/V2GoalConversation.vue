@@ -144,6 +144,11 @@
                   <button type="button" class="msg__retry" @click="doRetry">重试</button>
                 </div>
               </div>
+              <!-- GOAL-01（2026-12-19）：终态下确认入口与结果面板都已收起，最后一条 AI 回复里的
+                   「点旁边『查看并确认』」已失效；补一句状态注，避免用户回头找不存在的按钮。 -->
+              <p v-if="terminalLocked && km.key === lastAiMessageKey" class="msg__terminal-note" role="note">
+                这是确认前的历史回复；确认入口已收起，路径已创建，可查看我的路径继续学习。
+              </p>
             </div>
           </template>
 
@@ -211,6 +216,17 @@
              坞本身透明无边框无分割线：层次由留白与卡片边界表达。
              2026-11-20：路径生成进度统一收进右上角通知中心（AI 任务），坞里不再放生成 pill。 -->
         <div class="chat__dock">
+        <!-- GOAL-01（2026-12-19）：重进已完成会话（或关闭完成面板）后，确认入口与结果面板都已收起，
+             坞里原先没有去路径的入口——旧 AI 气泡却还让你点「查看并确认」。终态且路径已创建时
+             给一条常驻「查看我的路径」入口（版式沿用 .proposal-invite 的坞内条）。 -->
+        <div v-if="terminalLocked && live.learningPath && !showProposal" class="path-ready">
+          <span class="path-ready__doc" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></span>
+          <div class="path-ready__text">
+            <strong class="path-ready__title">学习路径已创建</strong>
+            <span class="path-ready__sub">本会话已结束，可继续学习已生成的路径</span>
+          </div>
+          <button type="button" class="btn-primary path-ready__btn" @click="goPaths">查看我的路径</button>
+        </div>
         <!-- 方案协商入口（2026-11-18 用户复选：保持在输入框上方）：
              确认动作与输入区同组，不随消息流滚走；方案正文与调整快选仍在上方对话里。
              入口只负责打开方案卡，确认动作发生在卡内。 -->
@@ -371,6 +387,7 @@ const {
   stageLabel, stageMark, stageCls,
   scrollEl, atBottom, jumpToLatest, onScrollPin,
   keyedMessages, repliesActive, editingMsgId, editingText, canEditMessage,
+  lastAiMessageKey,
   startEdit, cancelEdit, saveEdit, formatMessage, messageHtml,
   doneGenNote, isGeneratingRecent, displayScenes, shuffleScenes,
   visibleRecentGoals, resumeTitle, openRecentGoal, removeRecentGoal, recentTime,

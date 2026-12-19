@@ -12,6 +12,27 @@ import type { RecentGoalEntry } from '@/utils/recentGoals';
 
 type GoalPhase = 'preview' | 'generating' | 'done';
 
+/**
+ * 完成弹层副文（GOAL-04，2026-12-19）：phase=ready 只表示本轮设计已收敛，不等于整条路径
+ * 的课时都已就绪。渐进式路径在 designedStages < totalPathStages 时只设计了前 N 个阶段，
+ * 其余阶段按设计要等学完上一阶段后再生成；此时还说「生成完成。」会被读成整条路径都齐了。
+ * 数字只取 generation-status 的 design 字段，缺数字时回退旧句（不凭空猜阶段数）。
+ */
+export function buildDoneGenNote(lc: GenerationLifecycleDTO | null | undefined): string {
+  if (!lc) return '路径已创建，正在确认生成进度…';
+  if (lc.status === 'failed' || lc.status === 'stale') return '生成没有完成，可在学习路径里重试。';
+  if (lc.phase === 'ready') {
+    const design = lc.design;
+    const designed = design?.designedStages ?? 0;
+    const total = design?.totalPathStages ?? 0;
+    if (design?.progressive && designed > 0 && total > designed) {
+      return `已就绪 ${designed}/${total} 个阶段；其余阶段会在学完上一阶段后自动生成。`;
+    }
+    return '生成完成。';
+  }
+  return '阶段与课时仍在生成';
+}
+
 export function useGoalGenerationTracking(
   live: ReturnType<typeof useGoalLive>,
   recentGoalsUserId: Ref<string | null>,
@@ -120,13 +141,9 @@ export function useGoalGenerationTracking(
       分诊硬阻断终局不走本句：阻断卡有自己的说明（见模板 hardBlocked 分支）。 */
   const doneGenNote = computed(() => {
     if (live.hardBlocked || live.reopenableTerminal) return '';
-    const lc = genTrack.value?.lc;
     /* 2026-11-24 走查：恢复旧会话时 genTrack 刚建立、状态尚未应答，原句直接断言「还在生成中」，
        对早已生成完的路径是假状态。未拿到状态只报「正在确认」，等轮询落地再说事实。 */
-    if (!lc) return '路径已创建，正在确认生成进度…';
-    if (lc.status === 'failed' || lc.status === 'stale') return '生成没有完成，可在学习路径里重试。';
-    if (lc.phase === 'ready') return '生成完成。';
-    return '阶段与课时仍在生成';
+    return buildDoneGenNote(genTrack.value?.lc);
   });
 
   return {

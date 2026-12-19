@@ -351,6 +351,7 @@ export function useGoalConversation() {
     onScrollPin: chatScroll.onScrollPin,
     keyedMessages: editing.keyedMessages,
     repliesActive: editing.repliesActive,
+    lastAiMessageKey: editing.lastAiMessageKey,
     editingMsgId: editing.editingMsgId,
     editingText: editing.editingText,
     canEditMessage: editing.canEditMessage,

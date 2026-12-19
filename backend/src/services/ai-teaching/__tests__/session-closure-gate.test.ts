@@ -385,6 +385,55 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
     expect(audit.openQuestion).toBe(false)
     expect(audit.question).toBeNull()
   })
+
+  // LLM-CLASS-03（2026-12-19）：老师常以连续问句收尾；旧实现只取最后一句，把
+  // 「或者还有哪块想接着问？」这种缺前句语境的续问拍成「下一步建议」首条。
+  it('结尾连续问句 → 待验证合并完整问句，不再截出续问碎句', () => {
+    const closing = '对，你这一步把 TypeScript 的判断口径说透了。\n\n'
+      + '这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？'
+    const audit = buildClosureAudit({
+      messages: [{ role: 'user', content: '能过。' }, { role: 'assistant', content: closing }],
+      teachingState: { awaitingLearnerResponse: true },
+    })
+    expect(audit.question).toBe('这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？')
+    const summary = { actionPlan: ['下节课开场先判这个现场。'], topicSummary: 'x' }
+    const once = appendClosureFollowUp(summary, audit)
+    expect(once.actionPlan[0]).toBe('待验证：这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？')
+    expect(once.actionPlan[0]).not.toContain('待验证：或者还有哪块想接着问？')
+    // 原本正常的建议不丢
+    expect(once.actionPlan[1]).toBe('下节课开场先判这个现场。')
+  })
+
+  it('只有孤立续问碎句（无前句可补）→ audit.question=null，待验证落通用说明而非碎句', () => {
+    const audit = buildClosureAudit({
+      messages: [{ role: 'user', content: '嗯' }, { role: 'assistant', content: '或者还有哪块想接着问？' }],
+      teachingState: { awaitingLearnerResponse: true },
+    })
+    expect(audit.openQuestion).toBe(true)
+    expect(audit.question).toBeNull()
+    const once = appendClosureFollowUp({ actionPlan: ['继续练习'], topicSummary: 'x' }, audit)
+    expect(once.actionPlan[0]).toBe('待验证：最后提出的问题尚未得到学员回答')
+    expect(once.actionPlan.join('')).not.toContain('或者还有哪块想接着问')
+  })
+
+  it('旧调用方直接传入碎句 audit 也兜底：不把碎句写进 actionPlan', () => {
+    const once = appendClosureFollowUp(
+      { actionPlan: ['继续练习'], topicSummary: 'x' },
+      { openQuestion: true, code: 'FINALIZATION_OPEN_QUESTION', question: '或者还有哪块想接着问？', deferredTimes: 0 },
+    )
+    expect(once.actionPlan[0]).toBe('待验证：最后提出的问题尚未得到学员回答')
+    expect(once.actionPlan[1]).toBe('继续练习')
+  })
+
+  it('独立单问句 / 请学员提交的要求仍原样保留（不误伤）', () => {
+    const single = buildClosureAudit({
+      messages: [{ role: 'user', content: '做完了' }, { role: 'assistant', content: '算得不错。那这一步为什么要先乘？' }],
+      teachingState: { awaitingLearnerResponse: true },
+    })
+    expect(single.question).toBe('那这一步为什么要先乘？')
+    const excerpt = appendClosureFollowUp({ actionPlan: ['继续练习'] }, single)
+    expect(excerpt.actionPlan[0]).toBe('待验证：那这一步为什么要先乘？')
+  })
 })
 
 /**

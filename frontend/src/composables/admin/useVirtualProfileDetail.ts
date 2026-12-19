@@ -13,6 +13,7 @@ import { liveGetVirtualDetail, liveVirtuals } from '@/views/admin/live'
 import { adminVirtualLearnersApi, adminLearnerModelsApi } from '@/api/adminApi'
 import { personaDisplayName, knowledgeLevelText, stripTemplateBackground } from '@/views/admin/cardDisplay'
 import { RUNS_TAB_WINDOW } from '@/views/admin/vlab'
+import { isRunPausedByAutopilot } from '@/views/admin/vlab-controls'
 import { extractLearningState, isTriageStory, mapStoryItem, parseSessionStory } from '@/views/admin/virtual-profile/mapping'
 import { runTimeText } from '@/views/admin/virtual-profile/format'
 import type { Detail, RunItem, StoryItem } from '@/views/admin/virtual-profile/types'
@@ -179,7 +180,7 @@ export function useVirtualProfileDetail() {
           let sr: Record<string, unknown> | null = null
           try { sr = typeof s.stageResults === 'string' ? JSON.parse(s.stageResults || '{}') : (s.stageResults || null) } catch { sr = null }
           const srView = (sr || {}) as {
-            autopilot?: { status?: string; heartbeatAt?: string | null } | null
+            autopilot?: { status?: string; heartbeatAt?: string | null; lastError?: string | null } | null
             teaching?: { paused?: boolean } | null
             experiment?: { mode?: string } | null
           }
@@ -205,8 +206,10 @@ export function useVirtualProfileDetail() {
               /* 2026-10-31 四轮评审 R1：自动驾驶停机（进度保留）也算已暂停——与列表页
                  pausedSessionIds 同一判据（live.ts stageResults.autopilot.status==='stopped'），
                  否则列表灰点「已暂停」、详情满屏绿「进行中」两套状态打架 */
-              if (srView.autopilot?.status === 'stopped') return true
-              return !!srView.teaching?.paused
+              /* VLAB-01：进程重启中断的会话（新对账 stopped + 进程重启已中断…；旧对账 idle + 进程重启…）
+                 同样是「已暂停/可继续」，否则运行记录仍显示「进行中」，与座舱/列表打架。
+                 判据收敛到 vlab-controls#isRunPausedByAutopilot，与座舱/列表同源。 */
+              return isRunPausedByAutopilot(srView)
             })(),
             mode: srView.experiment?.mode ? String(srView.experiment.mode) : 'assisted',
             sessionId: String(s.id || s.sessionId || ''),

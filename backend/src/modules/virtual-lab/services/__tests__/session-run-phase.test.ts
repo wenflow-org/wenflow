@@ -3,7 +3,7 @@
  * 背景：列表曾用 session.status 判断，但新会话在 goal/path 阶段是 created，
  * 即使自动驾驶正在推进也会被报成「已停止」；同一批 created 会话放久了又被算成「无响应」。
  */
-import { classifySessionRunPhase, readAutopilotError, collectAutopilotErrors } from '../session-run-phase'
+import { classifySessionRunPhase, readAutopilotError, collectAutopilotErrors, isRestartInterruptedAutopilot } from '../session-run-phase'
 
 const NOW = new Date('2026-10-21T12:00:00.000Z')
 const THRESHOLD = new Date('2026-10-21T11:00:00.000Z') // 一小时前
@@ -29,6 +29,21 @@ describe('classifySessionRunPhase', () => {
   it('autopilot stopped 或课堂暂停 → paused（不是无响应）', () => {
     expect(classifySessionRunPhase({ status: 'running', stageResults: state('stopped'), updatedAt: stale }, THRESHOLD)).toBe('paused')
     expect(classifySessionRunPhase({ status: 'running', stageResults: state('running', true), updatedAt: stale }, THRESHOLD)).toBe('paused')
+  })
+
+  /* VLAB-01：重启对账把非终态收敛为 stopped + 进程重启已中断…；旧版对账/线上已有数据
+     是 idle + 进程重启…。两者都必须读成 paused（可继续），不能把旧数据读成未运行/进行中。 */
+  it('进程重启中断（stopped 或旧对账的 idle + lastError 进程重启…）→ paused', () => {
+    const stoppedRestart = JSON.stringify({ autopilot: { status: 'stopped', lastError: '进程重启已中断，可继续运行' } })
+    const legacyIdleRestart = JSON.stringify({ autopilot: { status: 'idle', lastError: '进程重启，自动运行已中断（可重新启动）' } })
+    expect(classifySessionRunPhase({ status: 'running', stageResults: stoppedRestart, updatedAt: stale }, THRESHOLD)).toBe('paused')
+    expect(classifySessionRunPhase({ status: 'running', stageResults: legacyIdleRestart, updatedAt: stale }, THRESHOLD)).toBe('paused')
+    // 普通 idle（没跑过 / 正常结束）仍不是 paused
+    const plainIdle = JSON.stringify({ autopilot: { status: 'idle' } })
+    expect(classifySessionRunPhase({ status: 'running', stageResults: plainIdle, updatedAt: fresh }, THRESHOLD)).toBe('idle')
+    expect(isRestartInterruptedAutopilot({ status: 'idle', lastError: '进程重启，自动运行已中断（可重新启动）' })).toBe(true)
+    expect(isRestartInterruptedAutopilot({ status: 'running', lastError: '进程重启' })).toBe(false)
+    expect(isRestartInterruptedAutopilot({ status: 'failed', lastError: '进程重启' })).toBe(false)
   })
 
   it('没有自动驾驶（idle/completed/failed）或已终态 → idle（列表显示已停止）', () => {

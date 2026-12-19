@@ -7,6 +7,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, type ComputedRef, type Ref } from 'vue'
 import { firstText, formatTime, normalized, stageLabel } from '@/views/admin/cockpitFormat'
 import { AUTOPILOT_STALE_MS } from '@/views/admin/cockpitAutopilot'
+import { isAutopilotInterrupted } from '@/views/admin/vlab-controls'
 import { stageFlow, type StageKey } from '@/views/admin/cockpitStages'
 
 /** 本域需要的自动驾驶字段子集（结构上兼容 useCockpitAutopilot 的 computed 状态） */
@@ -79,7 +80,9 @@ export function useWorkspaceBlackbox(deps: {
     if (autopilotStopping.value) return 'stopping'
     if (autopilotRunning.value) return 'running'
     if (autopilotQueued.value) return 'queued'
-    if (isPaused.value || autopilot.value.status === 'stopped' || blackboxTraceCount.value > 0) return 'paused'
+    // 进程重启中断（stopped 或旧对账 idle + 进程重启…）同样落「已暂停（可继续运行）」
+    if (isPaused.value || autopilot.value.status === 'stopped' || blackboxTraceCount.value > 0
+      || isAutopilotInterrupted(autopilot.value.status, autopilot.value.lastError)) return 'paused'
     return 'idle'
   })
   /** 只有「尚未运行 / 已暂停」可开始或继续；正在暂停、排队、运行、终态一律不给启动钮。 */
@@ -173,7 +176,11 @@ export function useWorkspaceBlackbox(deps: {
 
   const blackboxIdleHint = computed(() => {
     if (blackboxRunPhase.value === 'stopping') return '正在等待当前回合收尾；停住后可以继续运行，进度与对话保留。'
-    if (blackboxRunPhase.value === 'paused') return '已暂停：点「继续运行」从断点续跑，已完成部分不会重跑。'
+    if (blackboxRunPhase.value === 'paused') {
+      return isAutopilotInterrupted(autopilot.value.status, autopilot.value.lastError)
+        ? '进程重启已中断，可继续运行：点「继续运行」从断点续跑，已完成部分不会重跑。'
+        : '已暂停：点「继续运行」从断点续跑，已完成部分不会重跑。'
+    }
     if (blackboxRunPhase.value === 'idle') return '尚未开始推进：点「开始运行」让后台从目标阶段开跑。'
     return ''
   })
@@ -192,7 +199,9 @@ export function useWorkspaceBlackbox(deps: {
       case 'queued': return '黑盒模式：不代写回复；正在排队等待运行名额，出现空位会自动开始，也可取消排队。'
       case 'stopping': return '黑盒模式：不代写回复；正在等待当前回合收尾，停住后可继续或终止，进度与对话保留。'
       case 'running': return '黑盒模式：不代写回复；暂停会在当前回合结束后生效。'
-      case 'paused': return '黑盒模式：不代写回复；已暂停，进度与对话保留，点「继续运行」从断点续跑。'
+      case 'paused': return isAutopilotInterrupted(autopilot.value.status, autopilot.value.lastError)
+        ? '黑盒模式：不代写回复；进程重启已中断，可继续运行，进度与对话保留，点「继续运行」从断点续跑。'
+        : '黑盒模式：不代写回复；已暂停，进度与对话保留，点「继续运行」从断点续跑。'
       case 'idle': return '黑盒模式：不代写回复；开始后自动推进目标 → 路径 → 课堂，可暂停或终止。'
       default: return ''
     }

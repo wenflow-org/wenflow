@@ -822,7 +822,6 @@ const systemPromptText = computed(() => String(prompt.value?.prompt?.systemPromp
 
 /* ===== 统计口径（运行时页签说明行）：指标数值来自 liveSkillStatsMap（随 Skill 列表「统计窗口」切换），
    此前照抄 meta.stats.range 造成「口径写全量、数字是 7 天窗口」的失真 → 说明对齐真实窗口 ===== */
-
 /* ===== 指标（运行时页签 KPI 卡；0 与未知分开；阈值/精度走 rate-utils 单点） ===== */
 /** 成功率 tone → MkKpi 的 tone prop（'muted' 无数据档已由 MkKpi 支持 → 直通） */
 const rateTone = computed<'ok' | 'warn' | 'bad' | 'muted' | ''>(() => successRateTone(stat.value.calls, stat.value.errors))
@@ -836,7 +835,7 @@ interface RoutingRow { agentId: string; fieldId: string; render: string; handoff
 interface RoleMeta { id: string; label: string; hint?: string }
 interface RoutingsData {
   stage?: string
-  agentId?: string
+  agentId?: string; notApplicable?: boolean // LLM-TRIAL-02：无阶段归属 → 200 下发「不适用」
   routings: RoutingRow[]
   fields: FieldRow[]
   promptRoleMeta?: RoleMeta[]
@@ -950,7 +949,7 @@ const hasMaskedCol = computed(() => routingRows.value.some((r) => typeof r.maske
 const hasHandoffCol = computed(() => routingRows.value.some((r) => r.handoffText && r.handoffText !== '—'))
 const renderAllHidden = computed(() => routingRows.value.length > 0 && routingRows.value.every((r) => r.render === 'hidden'))
 const hasAttrCol = computed(() => routingRows.value.some((r) => r.internal || r.accumulate))
-/** 422 + 「无编排阶段归属（kind=aux）」= 辅助类技能不适用字段路由，而非加载失败（EG15） */
+/** 兼容旧后端 422「无编排阶段归属」= 不适用（EG15）；新后端 200+notApplicable 走正常分支。 */
 function isRoutingsNotApplicable(e: unknown): boolean {
   const err = e as { response?: { status?: number; data?: { error?: { message?: string } | string } } } | undefined
   if (err?.response?.status !== 422) return false
@@ -977,8 +976,8 @@ const routingEmptyText = computed(() => {
 /** 0 行时整张「字段流向」卡不出（2026-12-05 用户「留一张空卡片解释它不在主干流转，占一整块版面」）：
     这句归因收进契约卡角落，读一次就够。 */
 const routingHasRows = computed(() => routingRows.value.length > 0)
-const routingZeroNote = computed(() =>
-  !routingsLoading.value && !routingsFailed.value && !routingHasRows.value ? routingEmptyText.value : ''
+const routingZeroNote = computed(() => (routingsLoading.value || routingsFailed.value || routingHasRows.value) ? ''
+  : routingsNotApplicable.value ? '该 Skill 无编排阶段归属（handler-only / 外挂辅助类），字段路由不适用。' : routingEmptyText.value
 )
 /** 跳「字段流转」页并自动按本 Skill 过滤（2026-12-05 用户「右上角放查看全部 N 项 → 跳去专页」）。
     带 stage 落该阶段、tab=routing 落到字段路由视图、routingSkill 让专页搜框预填本 Skill id。
@@ -1058,6 +1057,7 @@ async function load(force = false) {
         const res = await adminFieldRoutingsApi.getSkillRoutings(id)
         if (!guard(true)) return
         routings.value = (res.data?.data ?? res.data ?? null) as RoutingsData | null
+        routingsNotApplicable.value = !!routings.value?.notApplicable // LLM-TRIAL-02：200 notApplicable 是正常态
       } catch (e) {
         if (!guard(true)) return
         routings.value = null

@@ -5,6 +5,7 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
 import { asRecord, firstText } from './cockpitFormat'
 import { runHealthTone } from './statusText'
+import { isAutopilotInterrupted } from './vlab-controls'
 
 export function useCockpitAutopilot(
   stageResults: ComputedRef<Record<string, unknown>>,
@@ -47,6 +48,7 @@ export function useCockpitAutopilot(
     if (isTerminal.value) return '会话已结束，无需启动全自动'
     if (autopilotRunning.value) return '全自动正在进行中'
     if (autopilotStopping.value) return '正在暂停：等当前回合返回后停住，稍后可继续运行'
+    if (isAutopilotInterrupted(autopilot.value.status, autopilot.value.lastError)) return '进程重启已中断：从当前断点继续推进（已完成的目标 / 路径 / 课程不会重跑）'
     if (autopilot.value.status === 'stopped') return '从当前断点继续推进（已完成的目标 / 路径 / 课程不会重跑）'
     return '持续跑到全部任务完成，可随时暂停，进度保留'
   })
@@ -67,6 +69,12 @@ export function useCockpitAutopilot(
     }
     if (st === 'failed') return `运行失败：${firstText(autopilot.value.lastError) || '未知原因'}`
     if (st === 'incomplete') return `未完成：${firstText(autopilot.value.lastError) || '无进展'}`
+    /* VLAB-01：进程重启中断（新对账 stopped；旧对账 idle）——明示原因与可继续，不冒充运行中/未运行。 */
+    if (isAutopilotInterrupted(st, autopilot.value.lastError)) {
+      return isTerminal.value
+        ? '会话已结束'
+        : '进程重启已中断，可继续运行：进度与对话保留，点「继续运行」从断点续跑'
+    }
     /* 2026-12-10 启停走查：辅助模式与黑盒同口径——「停止」容易被读成终态，
        而这里会话还在、进度保留，写「已暂停」并给出续跑入口；会话真结束时不冒充暂停。 */
     if (st === 'stopped') {
@@ -91,6 +99,7 @@ export function useCockpitAutopilot(
     if (isPaused.value) return 'paused'
     const st = String(autopilot.value.status || '').toLowerCase()
     if (st === 'stopped') return 'paused'
+    if (isAutopilotInterrupted(st, autopilot.value.lastError)) return 'paused'
     if (st === 'incomplete' || st === 'failed' || st === 'finalization_failed') return 'failed'
     if (st) return st
     return session.value ? runLifecycleState.value : null

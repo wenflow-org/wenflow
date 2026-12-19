@@ -50,7 +50,7 @@ export interface StageResultsShape {
   goal?: { converged?: unknown; finalStage?: unknown; stage?: unknown }
   path?: { success?: unknown }
   teaching?: { teachingSessionId?: unknown }
-  autopilot?: { status?: unknown }
+  autopilot?: { status?: unknown; lastError?: unknown }
   [key: string]: unknown
 }
 
@@ -66,7 +66,12 @@ export function parseStageResults(raw: unknown): StageResultsShape {
 
 /** 管理员暂停了自动驾驶（autopilot.status=stopped）：会话仍属 running，但不算「在跑」 */
 export function isAutopilotPaused(session: VirtualRunSession): boolean {
-  return parseStageResults(session.stageResults)?.autopilot?.status === 'stopped'
+  const ap = parseStageResults(session.stageResults)?.autopilot
+  if (!ap) return false
+  if (ap.status === 'stopped') return true
+  // 与 session-run-phase 同口径：旧对账遗留的 idle + 进程重启… 也属于「已暂停/可继续」
+  // （VLAB-01 现有 session）。否则 activeRuns 会把这条说成 running，和 runningCount/pausedCount 打架。
+  return ap.status === 'idle' && /进程重启/.test(String(ap.lastError || ''))
 }
 
 /** 单条会话的 Goal/Path/Learn 累计进度（历史行与活跃行共用，避免两套判据） */

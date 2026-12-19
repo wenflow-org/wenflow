@@ -54,6 +54,9 @@ describe('deriveRunProgress', () => {
 
   it('autopilot=stopped 判为暂停；teaching.paused 不影响（那是课程内暂停，不是自动驾驶暂停）', () => {
     expect(isAutopilotPaused(session({ stageResults: '{"autopilot":{"status":"stopped"}}' }))).toBe(true);
+    // VLAB-01：旧对账遗留的 idle + 进程重启… 同样是「已暂停/可继续」，activeRuns 不得说成 running
+    expect(isAutopilotPaused(session({ stageResults: '{"autopilot":{"status":"idle","lastError":"进程重启，自动运行已中断（可重新启动）"}}' }))).toBe(true);
+    expect(isAutopilotPaused(session({ stageResults: '{"autopilot":{"status":"idle"}}' }))).toBe(false);
     expect(isAutopilotPaused(session({ stageResults: '{"teaching":{"paused":true}}' }))).toBe(false);
   });
 });

@@ -154,6 +154,7 @@ import { useIsDark } from '@/composables/useIsDark'
 import { conceptBandOf, hasMasterySignal } from '@/utils/graphSemantics'
 import { wrapGraphLabel } from '@/utils/graphLabel'
 import { fitLayeredView, layeredGraphPositions } from '@/utils/graphLayout'
+import { graphLabelFontSize } from '@/utils/graphTypography'
 import * as echarts from 'echarts/core'
 import { GraphChart } from 'echarts/charts'
 import { TooltipComponent } from 'echarts/components'
@@ -471,15 +472,13 @@ function fitGraphView(padding = 48, maxZoom = 1.5) {
     const chartLike = chart as unknown as { getWidth?: () => number; getHeight?: () => number }
     const viewW = rect?.width || chartLike.getWidth?.() || 0
     const viewH = rect?.height || chartLike.getHeight?.() || 0
-    /* 有取景盒就按盒内铺满算缩放；读不到时退化为 1（力导向本身在盒内收敛，
-       只居中、不缩放，也远好于缩在角落）。
+    /* 有取景盒就按盒内铺满算缩放；读不到时退化为 1（力导向本身在盒内收敛，只居中、不缩放，也远好于缩在角落）。
        ⚠ 取景盒已经是 series 扣掉 graphInsets（top/bottom/left/right）后的可画区域，
        节点包围盒也已外扩 NODE_EXTENT 给标签留位；这里再减 padding 等于把留白扣两遍。
        2026-12-13 390 宽首屏实测：rect 241×270，再减 96 后 zoom 只剩 0.334，
        节点缩成画布中间一小团、标签也全在阈值下不显示。取景盒存在时直接按盒宽高比取小；
        只有退回整张画布（无 rect）时才需要自己补 padding。
-       2026-12-05 走查：小图（≤8 节点）只有 4 个点时，1.5 上限仍把它压成画布正中一小团、
-       标签 12px 在暗色下读不动；小图放宽上限到 2.4，节点与标签一起放大。 */
+       2026-12-05 走查：小图（≤8 节点）只有 4 个点时，1.5 上限仍把它压成画布正中一小团、标签 12px 在暗色下读不动；小图放宽上限到 2.4，节点与标签一起放大。 */
     /* 没有取景盒时退回整张画布，只能自己补留白；但留白上限 48：
        松散回退档传 96 是为宽屏两侧长标签留的，341px 窄画布上 96×2 会吃掉 56% 宽度，
        把 9 个节点压成 0.334 档（2026-12-13 手机首屏实测）。 */
@@ -617,6 +616,8 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
      未选中节点的名字看不清；抬到 #d8dbe0（仍是 muted 档，不与高亮的 #ffe08a 抢）。
      亮色同批微调，保持「比正文浅、比占位深」的层级。 */
   const textColor = dark ? '#d8dbe0' : '#343a43'
+  /* 标签字号跟全站字号阶梯（--mk-fs-scale）：4K 档 12px 不再比 20px 正文小一截 */
+  const labelFontSize = graphLabelFontSize()
   const RELATION_LABEL: Record<string, string> = { prerequisite: '前置依赖', part_of: '属于' }
   /* 标签分级（2026-11-29 用户走查）：
      - 小图（<60 节点）：常显名字，压字交给 labelLayout.hideOverlap；
@@ -707,7 +708,9 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
     layeredInsets = fitLayeredView(
       { width: maxX - minX, height: maxY - minY },
       { width: availW, height: availH },
-      baseInsets
+      baseInsets,
+      /* HIGHRES-C-02：≥2560 的稀疏分层图放大取景盒（仍等比），不再恒 468×233 缩在中央 */
+      canvasW >= 1700 ? (window.innerWidth >= 3400 ? 2.4 : 2.0) : 1
     )
   }
   const layered = !!layeredPositions
@@ -784,16 +787,13 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
         layout: layered ? 'none' : 'force',
         roam: true,
         draggable: true,
-        // 约 8% 的留白：力导向只按节点符号收敛，标签（尤其右侧长概念名）会伸出画布。
-        // 缩小 viewport 让最外圈节点离边留出标签宽度，避免被 canvas 裁掉。
+        // 约 8% 的留白：力导向只按节点符号收敛，标签（尤其右侧长概念名）会伸出画布；缩小 viewport 让最外圈节点离边留出标签宽度，避免被 canvas 裁掉。
         // 课堂浮窗有高亮节点时整体左移 4%：本节知识点标签在右侧，避免贴边被裁。
         zoom: initialZoom,
         center: viewState?.center
           ?? ((layered ? ['50%', '50%'] : [highlightSet.size ? '46%' : '50%', '50%']) as [string, string]),
-        // 布局盒留边：四边都要给节点半径 + 底部标签留空间，否则力导向收边时
-        // 最外圈节点会贴住画布边缘，底部标签被 canvas 的 overflow:clip 切掉。
-        // 2026-11-05 知识图谱页走查（P2）：narrow 档余量不够两行标签——12px 字号 ×
-        // lineHeight 16 的两行标签 ≈37px 高（distance 5 + 32 文字），bottom 36 仍把
+        // 布局盒留边：四边都要给节点半径 + 底部标签留空间，否则力导向收边时最外圈节点会贴住画布边缘，底部标签被 canvas 的 overflow:clip 切掉。
+        // 2026-11-05 知识图谱页走查（P2）：narrow 档余量不够两行标签——12px 字号 × lineHeight 16 的两行标签 ≈37px 高（distance 5 + 32 文字），bottom 36 仍把
         // 「第二个动词的角色判定」第二行拦腰截断；left 28 放不下以节点为中心的
         // 6 字行半宽（36px），首字左半被裁。抬到 top 44 / bottom 46 / left 44。
         // 分层布局的留白由取景盒承担（坐标从 0 铺到可用宽高，见 graphLayout 注释）。
@@ -811,8 +811,8 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           color: textColor,
           // 画布内文字统一 12px（仓库文本下限）；窄画布不再靠缩字号塞标签，
           // 大图全览直接不常显标签（见 labelsOnAt）。
-          fontSize: 12,
-          lineHeight: 16,
+          fontSize: labelFontSize,
+          lineHeight: 16 * (labelFontSize / 12),
           /* 2026-11-29：不再铺不透明底衬——白色背景块盖在相邻节点上，会把方块
              「切掉一大块」（用户实拍：10 个节点里 4 个被削平/只剩底边）。改成与画布
              同色的文字描边（textBorder）只避让字形边缘，节点保持完整。 */

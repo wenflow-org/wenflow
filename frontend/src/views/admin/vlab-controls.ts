@@ -185,6 +185,29 @@ export function vlabControlsFor(
  *  ④ 自动驾驶 stopped（驱动停了、会话还在 → 同属「已暂停」）；
  *  ⑤ created / running；
  *  ⑥ 其余（含未加载）→ idle。 */
+/**
+ * 进程重启把自动运行打断（VLAB-01）：新对账写 `stopped` + lastError=进程重启已中断…；
+ * 旧对账/历史数据写 `idle` + lastError=进程重启…。两种都表示「已暂停（可继续运行）」，
+ * 不能把 idle 形态读成未运行——否则座舱/列表/画像运行记录三处状态打架。
+ */
+export function isAutopilotInterrupted(status?: string | null, lastError?: string | null): boolean {
+  const st = String(status || '')
+  return (st === 'stopped' || st === 'idle') && /进程重启/.test(String(lastError || ''))
+}
+
+/**
+ * 画像「运行记录」行是否按「已暂停（可继续）」展示：自动驾驶 stopped / 进程重启中断
+ * （含旧对账的 idle + 进程重启…）/ 课堂内暂停。与后端 classifySessionRunPhase 同一口径。
+ */
+export function isRunPausedByAutopilot(run: {
+  autopilot?: { status?: string | null; lastError?: string | null } | null
+  teaching?: { paused?: boolean | null } | null
+} | null | undefined): boolean {
+  if (!run) return false
+  const st = String(run.autopilot?.status || '')
+  return st === 'stopped' || isAutopilotInterrupted(st, run.autopilot?.lastError) || run.teaching?.paused === true
+}
+
 export function deriveVsLifecycleState(input: {
   status?: string | null
   teachingPaused?: boolean
@@ -192,11 +215,14 @@ export function deriveVsLifecycleState(input: {
   manualStopped?: boolean
   /** 自动驾驶状态：stopped = 驱动器停了（会话未结束），展示为「已暂停」 */
   autopilotStatus?: string | null
+  /** 进程重启中断（含旧对账的 idle 形态）：同样落「已暂停/可继续」，不是未运行 */
+  autopilotInterrupted?: boolean
 }): VsLifecycleState {
   const st = String(input.status || '')
   if (st === 'completed' || st === 'failed' || st === 'abandoned') return st
   if (input.manualStopped) return 'abandoned'
   if (input.teachingPaused) return 'paused'
+  if (input.autopilotInterrupted) return 'paused'
   if (String(input.autopilotStatus || '') === 'stopped') return 'paused'
   if (st === 'created') return 'created'
   if (st === 'running') return 'running'

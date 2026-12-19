@@ -35,6 +35,25 @@ function tailSentences(reply: string, count = 2): string[] {
   return splitSentences(reply).slice(-count);
 }
 
+/** 依存前句才能成立的续问开头（「或者还有哪块想接着问？」）；不是独立题面。 */
+const TRAILING_FRAGMENT_OPENER = /^(?:或者|还是|还有|另外|以及|然后|同时|顺便|对了|除此之外|再说|此外)/;
+const QUESTION_ENDING = /[？?]\s*$/;
+
+function isQuestionSentence(sentence: string): boolean {
+  return QUESTION_ENDING.test(String(sentence || '').trim());
+}
+
+/**
+ * 是否为「缺上下文就语义残缺」的续问碎句（LLM-CLASS-03）。
+ * 判定保守：只有以续问词开头且去标点后 ≤24 字的短句才算；完整长问句 / 独立题面不动。
+ */
+export function isDanglingQuestionFragment(text: string): boolean {
+  const compact = String(text ?? '').replace(/[\s，,。.!！?？…、；;：:]+/g, '');
+  if (!compact) return true;
+  if (!TRAILING_FRAGMENT_OPENER.test(compact)) return false;
+  return compact.length <= 24;
+}
+
 export interface ClosureGateInput {
   /** 本回合老师的回复文本（只用于延迟题面去重键，不参与判定） */
   reply?: string;
@@ -328,6 +347,12 @@ export interface ClosureAudit {
 /**
  * 末条教师消息的收尾句（只做标点切分，**不判是否提问**）。
  * 用途仅限收口审计的「待验证」留痕文案；是否还有未闭合问答由结构化状态决定。
+ *
+ * LLM-CLASS-03（2026-12-19）：老师常以**连续多个问句**收尾（「最让你觉得…的是哪一处？或者还有哪块
+ * 想接着问？」）。旧实现只取最后一句，把依存前句的续问拍成「待验证：或者还有哪块想接着问？」——语义残缺、
+ * 还被摆成「下一步建议」。这里确定性取「结尾连续问句组」：从末句起把紧邻的问句一并纳入；若组首仍是
+ * 续问碎句，再把前一句（非问句也收）作为上下文并入。仍无法脱离上下文时返回 null（由 appendClosureFollowUp
+ * 落通用说明，绝不把碎句当建议）。
  */
 export function lastTeacherUtterance(messages: Array<{ role?: string; content?: string }> | null | undefined): string | null {
   const list = Array.isArray(messages) ? messages : [];
@@ -337,9 +362,17 @@ export function lastTeacherUtterance(messages: Array<{ role?: string; content?: 
     if (message?.role !== 'assistant') continue;
     const text = String(message.content || '').trim();
     if (!text) continue;
-    const sentences = splitSentences(text);
-    const last = sentences[sentences.length - 1] || text;
-    const question = last.replace(/\s+/g, ' ').trim();
+    const sentences = splitSentences(text).map((sentence) => sentence.trim()).filter(Boolean);
+    if (sentences.length === 0) return null;
+    let start = sentences.length - 1;
+    if (isQuestionSentence(sentences[start])) {
+      // 结尾连续问句组：同一段收尾里一口气抛出的几个问句视为同一道「末问」
+      while (start > 0 && isQuestionSentence(sentences[start - 1])) start -= 1;
+      // 组首仍是缺上下文的续问（依赖前一句），把前一句并回来补全题面
+      if (start > 0 && isDanglingQuestionFragment(sentences[start])) start -= 1;
+    }
+    const question = sentences.slice(start).join('').replace(/\s+/g, ' ').trim();
+    if (!question || isDanglingQuestionFragment(question)) return null;
     return question.length > 240 ? question.slice(0, 240) + '…' : question;
   }
   return null;
@@ -387,7 +420,10 @@ export function appendClosureFollowUp<T extends Record<string, unknown> | null |
 ): T {
   if (!audit.openQuestion) return summary;
   const source = (summary || {}) as Record<string, unknown>;
-  const note = `待验证：${audit.question || '最后提出的问题尚未得到学员回答'}`;
+  // LLM-CLASS-03：绝不把缺上下文的续问碎句写进「下一步建议」（旧调用方传进来的 audit 也再兜一道）
+  const rawQuestion = String(audit.question || '').trim();
+  const question = rawQuestion && !isDanglingQuestionFragment(rawQuestion) ? rawQuestion : '';
+  const note = `待验证：${question || '最后提出的问题尚未得到学员回答'}`;
   const plan = Array.isArray(source.actionPlan)
     ? source.actionPlan.filter((item) => !String(item || '').startsWith('待验证'))
     : [];

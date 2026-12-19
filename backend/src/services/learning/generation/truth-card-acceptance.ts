@@ -5,6 +5,10 @@
  * 因此 KC 映射完成后，若某任务的 linkedKCs 带 truthCard，就把 truthCard.criteria 写回任务的
  * acceptanceHint（最终落 subtasks.acceptanceCriteria）。这只做字段搬运/拼接，不重判内容：
  * criteria 是 truthCard 自己声明的可判定主张，代码不增删语义。旧路径无 truthCard 时原样保留。
+ *
+ * 2026-12-19（GOAL-03）：此前用 KC criteria 并集「整体覆盖」acceptanceHint，同阶段共用 KC 的
+ * task1/task2 最终逐字相同，path-task-design 为本节课写的动手/分析专属验收被抹掉。现在改为
+ * 「保留原 hint，追加尚未出现的 KC criteria」：KC 判据仍全部在场，任务专属结果也不再丢。
  */
 import { validateTruthCard, type TruthCardV1 } from '../../../core/truth-card';
 import type { KcAnnotation } from './kc-annotation';
@@ -23,6 +27,11 @@ interface StageOutputLike {
 
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+/** 拼接前收掉句末标点，避免出现「……。；……」这种双重断句（原 hint 多以句号收尾）。 */
+function trimTrailingPunctuation(value: string): string {
+  return value.replace(/[。；;.！!？?\s]+$/u, '');
 }
 
 function linkedKcIdsOf(link: Record<string, unknown>): string[] {
@@ -53,7 +62,8 @@ export function truthCardsByKcId(annotation: KcAnnotation | null | undefined): M
 }
 
 /**
- * 用 truthCard.criteria 覆盖匹配任务的 acceptanceHint。
+ * 把 truthCard.criteria 写回匹配任务的 acceptanceHint：保留原 hint，追加尚未在 hint 中出现的
+ * criteria（逐字去重），两者以「；」连接；原 hint 为空时行为与旧版一致（仅 criteria 并集）。
  * 匹配顺序：taskKey（稳定）→ taskTitle 原文（旧标注回退）。只改有 criteria 的任务。
  */
 export function applyTruthCardAcceptanceToStageOutputs(
@@ -81,7 +91,12 @@ export function applyTruthCardAcceptanceToStageOutputs(
       const criteria = ids.flatMap((kcId) => (cards.get(kcId) ? cards.get(kcId)!.criteria.map((c) => c.text.trim()).filter(Boolean) : []));
       const unique = [...new Set(criteria)];
       if (unique.length === 0) continue;
-      const next = unique.join('；');
+      const legacyHint = textOf(task.acceptanceHint);
+      // 原 hint 里已经逐字写到的判据不重复追加（同一 criteria 组被多 KC 引用时也已 unique）。
+      const appended = unique.filter((text) => !legacyHint.includes(text));
+      const next = appended.length === 0
+        ? legacyHint
+        : [trimTrailingPunctuation(legacyHint), ...appended.map(trimTrailingPunctuation)].filter(Boolean).join('；');
       if (textOf(task.acceptanceHint) !== next) {
         task.acceptanceHint = next;
         tasksUpdated += 1;

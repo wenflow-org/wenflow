@@ -19,6 +19,7 @@ import { signProjectionToken } from '../../../utils/projection-token';
 import { autopilotService } from '../../../modules/virtual-lab/autopilot.service';
 import { parseSessionAutopilotOption, startSessionAutopilot } from '../../../modules/virtual-lab/session-autopilot';
 import { classifySessionRunPhase, collectAutopilotErrors } from '../services/session-run-phase';
+import { countSessionAiCalls, mergeSessionAiCalls, teachingSessionIdsFromStageResults } from '../services/session-ai-calls';
 import { virtualSessionReclaimService } from '../../../modules/virtual-lab/session-reclaim.service';
 import { simulatedDayService } from '../services/simulated-day.service';
 import { resolveSessionBudget } from '../../../modules/virtual-lab/session-budget';
@@ -167,6 +168,31 @@ router.get('/sessions/:sessionId', async (req: Request, res, next) => {
       stageResults = JSON.parse(session.stageResults || '{}');
     } catch {
       // ignore malformed stageResults payload
+    }
+
+    /* VLAB-03：黑盒自动运行不经 consumeAiCall 记账，runtimeStats.aiCalls 恒为 0，
+       顶栏「AI 调用 0/不限」与真实 agent_call_logs 严重不符。详情响应按真实遥测
+       （api-gateway 汇总行，按 sessionId / goalConversationId / 课堂 id / metadata.pathId 归属）
+       投影出累计调用数；只读派生，不回写 stageResults，失败则保留原值不阻断详情。 */
+    try {
+      const aiCalls = await countSessionAiCalls({
+        id: session.id,
+        userId: session.userId,
+        goalConversationId: session.goalConversationId,
+        learningPathId: session.learningPathId,
+        teachingSessionIds: teachingSessionIdsFromStageResults(stageResults),
+        since: session.createdAt,
+      });
+      const runtimeStats = (stageResults.runtimeStats || {}) as Record<string, unknown>;
+      const merged = mergeSessionAiCalls(runtimeStats.aiCalls, aiCalls);
+      if (merged !== (Number(runtimeStats.aiCalls) || 0)) {
+        stageResults.runtimeStats = { ...runtimeStats, aiCalls: merged };
+      }
+    } catch (error) {
+      logger.warn('[virtual-learners] 会话 AI 调用次数对账失败（回退 stageResults 原值）', {
+        sessionId: session.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
 
     let goalConversation: goal_conversations | null = null;

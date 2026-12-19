@@ -481,3 +481,12 @@ html[data-theme='dark'] .nc__panel { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45)
   .v2-page.learn { --learn-col-w: 1560px; }
   .v2-page.learn .learn__body { max-width: 1560px; }
 }
+
+/* ===== HIGHRES-C-07（2026-12-19）：≥3400 工具栏/主次按钮与下拉跟 --mk-ctrl-h(46px) =====
+   只抬桌面控件档：排除 --lg/--block/--sm 独立尺寸角色、--sm 下拉与 .uc-field 表单下拉；
+   ≤2560 的 32/34/36 基线完全不动（2560 既有观感已验收）。 */
+@media (min-width: 3400px) {
+  :is(.v2-page, .v2-portal) .btn-primary:not(.btn-primary--lg):not(.btn-primary--block):not(.btn-primary--sm) { height: var(--mk-ctrl-h); }
+  :is(.v2-page, .v2-portal) .btn-ghost:not(.btn-ghost--block):not(.btn-ghost--sm) { height: var(--mk-ctrl-h); }
+  .v2-page .mk-select:where(:not(.mk-select--sm)) .mk-select__trigger { height: var(--mk-ctrl-h); }
+}

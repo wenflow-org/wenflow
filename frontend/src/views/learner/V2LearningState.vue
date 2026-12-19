@@ -2078,7 +2078,6 @@ function loadGuidance() {
    （暗色同算法 3.93:1），低于 AA 正文 4.5:1；同页其他 12px 灰字（如「系统建议」）都没叠透明度、5.07:1。
    去掉透明度后回到 --faint 本色，与本页其余 12px 灰字同档，字号维持 12px 下限。 */
 .state__ai-note :deep(.ai-note) { font-size: calc(12px * var(--mk-fs-scale)); }
-
 /* 原型 924：非学习台屏幕统一 880px 居中。原 1080px + `1fr + 300px` 侧栏栅格已撤——
    原型该屏是单列流，侧栏卡并入主列（见模板 .side 注释） */
 .state__main {
@@ -2847,4 +2846,5 @@ function loadGuidance() {
   .band__title strong { white-space: nowrap; }
   .band__extra { margin-left: auto; }
 }
+@media (min-width: 3400px) { .review__toggle { min-height: var(--mk-ctrl-h); } } /* HIGHRES-C-07：3400/3840 按钮跟 46 令牌 */
 </style>

@@ -1,0 +1,92 @@
+/* 2026-12-19 REAL-B-WRITES-02（390 公告列表移动可用性）
+ *
+ * 根因：公告 8 列按桌面横排（.ann-c-title min-width:220 + 表级 nowrap），390 下表格宽
+ * 876–981px，而滚动口只有 348px；状态 / 发布 / 编辑 / ⋯ 全在屏外。列宽还随状态与操作文字
+ * 自动变化：用户滚到操作列后，发布 / 下线又会让 ⋯ 重新漂出可视区（known B-MOBILE-06 写后状态）。
+ *
+ * 修法：≤760px 把每条公告变成一张卡片——隐藏表头，标题 / 正文整行可读并可换行，其余列用
+ * data-label 逐行回显；发布 / 编辑 / ⋯ 固定在卡片底部整行、36px 触控热区。桌面 1440 的
+ * 8 列表格与既有列宽（含 ≥2000px 比例定宽）完全不变。样式独立成文件以守住
+ * Announcements.vue 的 filesize 冻结（保持 902 行）。
+ */
+@media (max-width: 760px) {
+  /* 卡片列不再横溢：关掉 .mk-table-scroll 的右缘 / 底部渐隐（fill 布局在 ≤900 已退回整页滚动，
+     这层 mask 会把最后一张卡片的操作行渐隐掉），也不再有横向滚动口。 */
+  .mk-card--fill > .mk-table-scroll.an-list {
+    overflow-x: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: none;
+  }
+  .an-list .ann-table,
+  .an-list .ann-table tbody { display: block; width: 100%; }
+  .an-list .ann-table thead { display: none; }
+  .an-list .ann-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 14px;
+    margin-bottom: 10px;
+    padding: 12px;
+    border: 1px solid var(--mk-line);
+    border-radius: var(--wf-radius-lg);
+    background: var(--mk-surface);
+  }
+  .an-list .ann-table tbody tr:last-child { margin-bottom: 0; }
+  .an-list .ann-table tbody td {
+    display: block;
+    flex: 0 0 auto;
+    width: auto;
+    height: auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* 标题 + 正文预览：整行置顶，标题取消桌面省略号，长标题在卡片内换行完整可读。 */
+  .an-list .ann-table tbody td:first-child {
+    flex: 1 1 100%;
+    margin-bottom: 4px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--mk-line);
+  }
+  .an-list .ann-table tbody td:first-child .notice-title {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+  .an-list .ann-table tbody td:first-child .an-body { max-width: none; }
+  /* 其余列：label 由 data-label 回显，值与徽章横向跟随，宽度不够自动换行。 */
+  .an-list .ann-table tbody td[data-label] {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .an-list .ann-table tbody td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--mk-muted);
+    font-size: var(--mk-fs-micro);
+    font-weight: 400;
+  }
+  /* 操作固定在卡片尾部整行：发布 / 编辑 / ⋯ 始终可见、可点，不再依赖横向滚动与滚动位置。 */
+  .an-list .ann-table tbody td.an-td-actions {
+    flex: 1 1 100%;
+    align-items: center;
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--mk-line);
+  }
+  .an-list .ann-table .mk-actions {
+    justify-content: flex-start;
+    min-width: 0;
+    gap: 12px;
+  }
+  .an-list .ann-table .mk-actions .mk-link {
+    padding: 8px 10px;
+    font-size: var(--mk-admin-fs-body);
+  }
+  .an-list .ann-table .mk-menu__btn { width: 36px; height: 36px; }
+}

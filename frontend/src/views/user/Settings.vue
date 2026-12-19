@@ -1002,7 +1002,6 @@ const handleDeactivate = async () => {
   gap: var(--wf-space-4);
   min-width: 0;
 }
-
 /* P2-32（设计评审 4.2）：移动端顶栏已承载页名（meta.title「设置」），页内 deeptitle H1 同屏复读——
    ≤1023.98px 撤视觉呈现（sr-only 保读屏大纲，对齐壳层 .uc__vh 惯例）；桌面顶栏不显标题，
    deeptitle 仍是唯一可见页名，保留 */
@@ -1464,4 +1463,5 @@ const handleDeactivate = async () => {
   line-height: 1.7;
 }
 .uc-btn--sm { height: 36px; padding: 0 12px; font-size: calc(12px * var(--mk-fs-scale)); }
+@media (min-width: 2560px) { .user-settings-page { margin-inline: auto; width: 100%; max-width: 720px; } } /* HIGHRES-C-05：4K 保 720 窄列、在版心内居中，不再贴左成小岛 */
 </style>

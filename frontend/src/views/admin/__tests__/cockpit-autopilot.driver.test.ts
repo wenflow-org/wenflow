@@ -162,3 +162,48 @@ describe('useCockpitAutopilot · 正在暂停相位', () => {
     expect(ap.autopilotResultText.value).toBe('')
   })
 })
+
+/**
+ * VLAB-01：进程重启中断的会话（新对账 stopped；旧对账/历史数据 idle + 进程重启…）必须在座舱
+ * 「运行状态」卡明示「进程重启已中断，可继续运行」，不能再空文案/运行中；健康点回暂停档。
+ */
+describe('useCockpitAutopilot · 进程重启中断', () => {
+  function interrupted(autopilot: Record<string, unknown>, isTerminal = false) {
+    return useCockpitAutopilot(
+      computed(() => ({ autopilot })),
+      ref({ id: 's1' }),
+      ref(false),
+      computed(() => isTerminal),
+      computed(() => false),
+      computed(() => (isTerminal ? 'failed' : 'paused'))
+    )
+  }
+
+  it('stopped + 进程重启已中断… → 明示原因与可继续，健康档 paused', () => {
+    const ap = interrupted({ status: 'stopped', lastError: '进程重启已中断，可继续运行' })
+    const text = ap.autopilotResultText.value
+    expect(text).toContain('进程重启已中断，可继续运行')
+    expect(text).toContain('继续运行')
+    expect(ap.autopilotHealthState.value).toBe('paused')
+    expect(ap.autopilotStartDisabled.value).toBe(false) // 可继续
+    expect(ap.autopilotStartTitle.value).toContain('进程重启已中断')
+  })
+
+  it('旧对账遗留 idle + 进程重启… → 同样提示（不再落空文案）', () => {
+    const ap = interrupted({ status: 'idle', lastError: '进程重启，自动运行已中断（可重新启动）' })
+    expect(ap.autopilotResultText.value).toContain('进程重启已中断，可继续运行')
+    expect(ap.autopilotHealthState.value).toBe('paused')
+    expect(ap.autopilotRunning.value).toBe(false)
+  })
+
+  it('普通 stopped（运营暂停）文案保持原样：已暂停：…从断点续跑', () => {
+    const ap = interrupted({ status: 'stopped', lastError: 'stopRequested / 已暂停 / 手动停止' })
+    expect(ap.autopilotResultText.value).toBe('已暂停：进度与对话保留，点「继续运行」从断点续跑')
+  })
+
+  it('终态会话即使带重启 lastError 也不提示「可继续运行」', () => {
+    const ap = interrupted({ status: 'idle', lastError: '进程重启已中断，可继续运行' }, true)
+    expect(ap.autopilotResultText.value).toBe('会话已结束')
+    expect(ap.autopilotStartDisabled.value).toBe(true)
+  })
+})

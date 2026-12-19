@@ -229,8 +229,22 @@ export async function getSkill(req: Request, res: Response, next: NextFunction):
     if (!entry) {
       throw new NotFoundError(`skills.yaml 无该 skill 登记：${skillId}`);
     }
+    // LLM-TRIAL-02（2026-12-19）：handler-only / 无编排归属的辅助类 Skill 只是「字段路由不适用」，
+    // 不是客户端或服务错误。返回 200 + notApplicable，页面正常呈现「不适用」且不再产生 422 控制台噪音。
     if (!entry.stage) {
-      throw new AppError(`skill ${skillId} 无编排阶段归属（kind=${entry.kind}）`, { status: 422 });
+      res.json({
+        success: true,
+        data: {
+          skillId,
+          agentId: `skill:${skillId}`,
+          kind: entry.kind,
+          notApplicable: true,
+          reason: `skill ${skillId} 无编排阶段归属（kind=${entry.kind}）`,
+          routings: [],
+          fields: [],
+        },
+      });
+      return;
     }
     const stageName = entry.stage;
     const filePath = resolveOrchestrationFile(stageName);

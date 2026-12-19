@@ -286,8 +286,11 @@
   /* 2026-12-19 C 端移动走查（C-MOBILE-04）：标题原先只占左列 226px（右列是 84px 进度环），
      18px 字号一行 12–13 字 → 出现单字孤行（「界」「正」）并词中断行（「方/程」「幻/觉」）。
      移动档让标题跨两列吃满 324px，环只占第 1 行（标签行）；配合 text-wrap: balance，
-     19 字的已完成标题也均分两行不再掉孤字；词内用 auto-phrase 优先按短语断行（渐进增强）。 */
-  .detail .hero h1 { grid-column: 1 / -1; grid-row: 2; font-size: calc(17px * var(--mk-fs-scale)); align-self: center; text-wrap: balance; word-break: auto-phrase; }
+     19 字的已完成标题也均分两行不再掉孤字；词内用 auto-phrase 优先按短语断行（渐进增强）。
+     2026-12-19 MOBILE360-BC-02：360 下 auto-phrase 未保护音译术语「伯努利」，balance 按 10/10 仍拆成「伯|努利」。
+     极窄档改 keep-all 优先在「：」等标点处断行（「机翼升力机制：」/「从伯努利方程到环量与下洗」）；
+     overflow-wrap:anywhere 兜底超长无标点标题，不产生溢出。390 单行不受影响。 */
+  .detail .hero h1 { grid-column: 1 / -1; grid-row: 2; font-size: calc(17px * var(--mk-fs-scale)); align-self: center; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
   .detail .hero__ring {
     grid-column: 2; grid-row: 1;
     align-self: center;

@@ -573,4 +573,5 @@ async function handleSaveName() {
   .profile-kpi { padding: 8px 6px; }
   .profile-kpi strong { font-size: calc(16px * var(--mk-fs-scale)); }
 }
+@media (min-width: 2560px) { .profile-page { margin-inline: auto; width: 100%; } } /* HIGHRES-C-05：4K 保 820 窄列、在版心内居中，不再贴左成小岛 */
 </style>

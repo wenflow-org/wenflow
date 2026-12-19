@@ -359,13 +359,24 @@ await this.writeState(sessionId, {
    *
    * 进程内正在跑的会话（runningSessions / pendingQueue）一律跳过——因此可安全周期执行。
    * 返回收敛数量。
+    *
+    * 2026-12-19 VLAB-01：`startup=true`（启动恢复调用，此时已持单实例锁、runningSessions 必为空）
+    * 表示 DB 里的非终态 running/queued 只可能属于上一进程，立即收敛，不再等 10 分钟心跳阈值
+    * ——旧实现按心跳新鲜度跳过，重启后整整 10 分钟仍显示「运行中」。多实例调试
+    * （WENFLOW_ALLOW_MULTI_INSTANCE=1）仍走心跳陈旧判定，避免掀翻另一实例。
+    *
+    * 非终态收敛落 `stopped`（已暂停/可继续）而不是 `idle`：列表 classifySessionRunPhase、
+    * 画像运行记录只看 `stopped` 才认「已暂停」，写 idle 会让座舱「已暂停」、列表「未运行」、
+    * 画像「进行中」三处打架（VLAB-01）。`stopped` 可被 start()/继续运行直接拉起。
    */
-  async reconcileStaleRuns(): Promise<number> {
+  async reconcileStaleRuns(options: { startup?: boolean } = {}): Promise<number> {
     const sessions = await prisma.virtual_sessions.findMany({
       select: { id: true, status: true, stageResults: true }
     })
     let reconciled = 0
     const now = Date.now()
+    // 启动恢复时已持实例锁（单实例）：上一进程的循环一定已死，心跳再新鲜也是孤儿。
+    const trustSingleInstanceAtStartup = options.startup === true && process.env.WENFLOW_ALLOW_MULTI_INSTANCE !== '1'
     for (const s of sessions) {
       if (this.runningSessions.has(s.id) || this.isQueued(s.id)) continue
       const stageResults = parseStageResults(s.stageResults)
@@ -376,16 +387,16 @@ await this.writeState(sessionId, {
       // 多进程护栏（报告 #58）：非终态的 running/queued 可能是**另一进程**正在跑的循环——
       // 本进程内存看不到它，但它的心跳在前进。只有心跳陈旧（持有者已死）才允许收敛，
       // 否则会掀翻活循环、并让随后 stop 因状态被写成 idle 而返回 accepted:false。
-      if (!terminal && !isStaleAutopilotRun(ap.heartbeatAt, now)) continue
+      if (!terminal && !trustSingleInstanceAtStartup && !isStaleAutopilotRun(ap.heartbeatAt, now)) continue
       stageResults.autopilot = {
         ...ap,
-        status: terminal ? autopilotStatusForTerminalSession(sessionStatus) : 'idle',
+        status: terminal ? autopilotStatusForTerminalSession(sessionStatus) : 'stopped',
         stopRequested: false,
         queuePosition: null,
         completedAt: terminal ? (ap.completedAt || new Date().toISOString()) : ap.completedAt,
         lastError: terminal
           ? `会话已 ${sessionStatus}，自动运行不可能仍在运行（对账收敛）`
-          : '进程重启，自动运行已中断（可重新启动）'
+          : '进程重启已中断，可继续运行'
       }
       await prisma.virtual_sessions.update({
         where: { id: s.id },
@@ -394,7 +405,7 @@ await this.writeState(sessionId, {
       reconciled += 1
     }
     if (reconciled > 0) {
-      logger.info('[autopilot] 对账：收敛僵尸自动驾驶状态', { reconciled })
+      logger.info('[autopilot] 对账：收敛僵尸自动驾驶状态', { reconciled, startup: options.startup === true })
     }
     return reconciled
   }

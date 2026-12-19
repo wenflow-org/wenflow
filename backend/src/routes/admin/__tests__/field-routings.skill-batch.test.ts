@@ -53,6 +53,9 @@ skills:
     stage: goal
     handlerRef: backend/src/skills/zz-fixture-goal-aux.ts
     coreFile: prompts/core/zz-fixture-goal-aux.yaml
+  - skillId: zz-fixture-handler-only
+    kind: handler-only
+    handlerRef: backend/src/skills/zz-fixture-handler-only.ts
 `;
 
 const GOAL_YAML = `stage: goal
@@ -318,6 +321,48 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
     await handler({ query: { stage: 'broken' } }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(422);
+    expect(res.json.mock.calls[0][0].success).toBe(false);
+  });
+});
+
+describe('GET /skill/:skillId（LLM-TRIAL-02：无编排阶段归属 → 200 notApplicable）', () => {
+  it('handler-only 无 stage → 200 + notApplicable（不再 422），且不下发假路由/字段', async () => {
+    const handler = getRouteHandler('/skill/:skillId');
+    const res = createResponse();
+    await handler({ params: { skillId: 'zz-fixture-handler-only' } }, res, res.next);
+
+    expect(res.status).not.toHaveBeenCalled();
+    const body = res.json.mock.calls[0][0];
+    expect(body.success).toBe(true);
+    expect(body.data).toMatchObject({
+      skillId: 'zz-fixture-handler-only',
+      agentId: 'skill:zz-fixture-handler-only',
+      kind: 'handler-only',
+      notApplicable: true,
+      routings: [],
+      fields: [],
+    });
+    expect(String(body.data.reason)).toContain('无编排阶段归属');
+  });
+
+  it('有 stage 的 Skill 仍返回正常投影（不误标 notApplicable）', async () => {
+    const handler = getRouteHandler('/skill/:skillId');
+    const res = createResponse();
+    await handler({ params: { skillId: 'zz-fixture-goal-a' } }, res, res.next);
+
+    expect(res.status).not.toHaveBeenCalled();
+    const data = res.json.mock.calls[0][0].data;
+    expect(data.stage).toBe('goal');
+    expect(data.notApplicable).toBeUndefined();
+    expect(data.routings.map((r: { fieldId: string }) => r.fieldId)).toEqual(['reply', 'milestone']);
+  });
+
+  it('未知 skillId 仍是 404（不把登记缺失误当作「不适用」）', async () => {
+    const handler = getRouteHandler('/skill/:skillId');
+    const res = createResponse();
+    await handler({ params: { skillId: 'ghost-skill' } }, res, res.next);
+
+    expect(res.status).toHaveBeenCalledWith(404);
     expect(res.json.mock.calls[0][0].success).toBe(false);
   });
 });

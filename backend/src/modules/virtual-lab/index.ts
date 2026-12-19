@@ -31,7 +31,7 @@ export interface VirtualLabReclaimServiceLike {
 /** 自动驾驶服务中启动恢复/周期对账所需的最小契约。 */
 export interface VirtualLabAutopilotLike {
   clearOrphanedLeases(): Promise<unknown>;
-  reconcileStaleRuns(): Promise<unknown>;
+  reconcileStaleRuns(options?: { startup?: boolean }): Promise<unknown>;
   startReconcileScheduler(): void;
   stopReconcileScheduler(): void;
 }
@@ -158,7 +158,9 @@ export async function runVirtualLabStartupRecovery(
       error: err instanceof Error ? err.message : String(err),
     });
   });
-  await autopilot.reconcileStaleRuns().catch((err) => {
+  // startup=true：已持单实例锁、本进程 runningSessions 为空，DB 里残留的 running/queued 只可能是
+  // 上一进程的僵尸——立即收敛为「已暂停/可继续」，不等 10 分钟心跳阈值（VLAB-01）。
+  await autopilot.reconcileStaleRuns({ startup: true }).catch((err) => {
     logger.warn('[startup] 自动驾驶僵尸状态对账失败（不阻断启动）', {
       error: err instanceof Error ? err.message : String(err),
     });

@@ -10,6 +10,8 @@ import {
   VS_STATE_META,
   deriveVsLifecycleState,
   deriveVsLifecycleStateFromRuns,
+  isAutopilotInterrupted,
+  isRunPausedByAutopilot,
   vlabControlsFor
 } from '../vlab-controls'
 
@@ -39,6 +41,21 @@ describe('deriveVsLifecycleState（状态推导）', () => {
     // 终态优先于驱动状态：跑完的会话即使留了 stopped 也不该被读成「已暂停」
     expect(deriveVsLifecycleState({ status: 'completed', autopilotStatus: 'stopped' })).toBe('completed')
   })
+  /* VLAB-01：重启对账后非终态收敛为 stopped + 进程重启已中断…；旧对账/历史数据是 idle + 进程重启…。
+     两种形态在座舱/列表/画像运行记录都必须是「已暂停（可继续）」，不能读成 running / 未运行。 */
+  it('进程重启中断 → paused（含旧对账的 idle 形态）；普通 idle 仍是 running', () => {
+    expect(deriveVsLifecycleState({ status: 'running', autopilotStatus: 'stopped', autopilotInterrupted: true })).toBe('paused')
+    expect(deriveVsLifecycleState({ status: 'running', autopilotStatus: 'idle', autopilotInterrupted: true })).toBe('paused')
+    // 没有中断标记的 idle + running：保持原语义（不把刚建会话/其它 idle 误判为暂停）
+    expect(deriveVsLifecycleState({ status: 'running', autopilotStatus: 'idle' })).toBe('running')
+    // 终态优先：已结束的会话不能被中断标记说成可继续
+    expect(deriveVsLifecycleState({ status: 'failed', autopilotStatus: 'idle', autopilotInterrupted: true })).toBe('failed')
+    expect(isAutopilotInterrupted('stopped', '进程重启已中断，可继续运行')).toBe(true)
+    expect(isAutopilotInterrupted('idle', '进程重启，自动运行已中断（可重新启动）')).toBe(true)
+    expect(isAutopilotInterrupted('idle', null)).toBe(false)
+    expect(isAutopilotInterrupted('running', '进程重启')).toBe(false)
+    expect(isAutopilotInterrupted('failed', '进程重启')).toBe(false)
+  })
   it('优先级：终态 > 紧急停止 > 管理员暂停 > 自动驾驶停止', () => {
     expect(deriveVsLifecycleState({
       status: 'abandoned', manualStopped: true, teachingPaused: true, autopilotStatus: 'stopped'
@@ -49,6 +66,23 @@ describe('deriveVsLifecycleState（状态推导）', () => {
     expect(deriveVsLifecycleState({
       status: 'running', teachingPaused: true, autopilotStatus: 'stopped'
     })).toBe('paused')
+  })
+})
+
+/* VLAB-01：画像「运行记录」行的 paused 判据（与座舱/列表同源）。sessions 里本会话是
+   running + autopilot idle/stopped；不认中断标记就会一直显示「进行中」。 */
+describe('isRunPausedByAutopilot（画像运行记录 paused）', () => {
+  it('stopped / 进程重启中断（含旧对账 idle 形态）/ teaching.paused → true', () => {
+    expect(isRunPausedByAutopilot({ autopilot: { status: 'stopped' } })).toBe(true)
+    expect(isRunPausedByAutopilot({ autopilot: { status: 'stopped', lastError: '进程重启已中断，可继续运行' } })).toBe(true)
+    expect(isRunPausedByAutopilot({ autopilot: { status: 'idle', lastError: '进程重启，自动运行已中断（可重新启动）' } })).toBe(true)
+    expect(isRunPausedByAutopilot({ autopilot: { status: 'running' }, teaching: { paused: true } })).toBe(true)
+  })
+  it('普通 idle / running / 空值 → false（不误伤进行中与已结束）', () => {
+    expect(isRunPausedByAutopilot({ autopilot: { status: 'idle' } })).toBe(false)
+    expect(isRunPausedByAutopilot({ autopilot: { status: 'running' } })).toBe(false)
+    expect(isRunPausedByAutopilot({ autopilot: { status: 'failed', lastError: '进程重启' } })).toBe(false)
+    expect(isRunPausedByAutopilot(null)).toBe(false)
   })
 })
 

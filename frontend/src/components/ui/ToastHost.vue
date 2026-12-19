@@ -87,6 +87,19 @@ const runAction = (item: ToastItem) => {
   pointer-events: none;
 }
 
+/* 2026-12-19 REAL-B-WRITES-03：管理端顶栏固定 56px（≤560 折两行约 70px），原 top:20 会压住顶栏按钮
+   （1440 还盖搜索框右段），连续两条时第二条盖住页面 H1。admin 路由（body.admin-route 由路由守卫挂）
+   下把 toast 让到顶栏之下；窄屏 340 宽卡片放顶部仍会盖 H1，故改贴底部。用户侧 C 端保持原位。 */
+body.admin-route .toast-host {
+  top: calc(68px + env(safe-area-inset-top, 0px));
+}
+@media (max-width: 560px) {
+  body.admin-route .toast-host {
+    top: auto;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .toast-item {
   display: flex;
   align-items: center;

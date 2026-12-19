@@ -26,10 +26,23 @@ export interface SessionRunInput {
 const TERMINAL_SESSION_STATUS = new Set(['completed', 'failed', 'abandoned'])
 const LIVE_AUTOPILOT = new Set(['queued', 'running'])
 
+/**
+ * 进程重启把自动运行打断后的 autopilot 状态（VLAB-01）。
+ * 新对账写 `stopped` + lastError=进程重启已中断…；旧对账写的是 `idle` + 进程重启…（线上已有数据）。
+ * 两种形态都表示「已暂停、可继续运行」，不能读成未运行（idle）——否则列表/画像与座舱三处口径分裂。
+ */
+export function isRestartInterruptedAutopilot(
+  autopilot: { status?: string | null; lastError?: string | null } | null | undefined
+): boolean {
+  if (!autopilot) return false
+  const status = String(autopilot.status || '')
+  return (status === 'stopped' || status === 'idle') && /进程重启/.test(String(autopilot.lastError || ''))
+}
+
 export function classifySessionRunPhase(session: SessionRunInput, staleBefore: Date): SessionRunPhase {
   if (TERMINAL_SESSION_STATUS.has(String(session.status || ''))) return 'idle'
   const parsed = safeJsonParse<{
-    autopilot?: { status?: string; stopRequested?: boolean }
+    autopilot?: { status?: string; stopRequested?: boolean; lastError?: string | null }
     teaching?: { paused?: boolean }
   }>(
     String(session.stageResults || ''),
@@ -37,6 +50,8 @@ export function classifySessionRunPhase(session: SessionRunInput, staleBefore: D
   )
   const autopilot = String(parsed?.autopilot?.status || '')
   if (autopilot === 'stopped') return 'paused'
+  // 旧对账遗留：idle + lastError=进程重启… 也是「已暂停/可继续」，不是未运行（VLAB-01 现有 session）。
+  if (isRestartInterruptedAutopilot(parsed?.autopilot)) return 'paused'
   if (parsed?.teaching?.paused === true) return 'paused'
   if (!LIVE_AUTOPILOT.has(autopilot)) return 'idle'
   /* 2026-12-10：已请求停止但循环还没走到安全点（最长一个 pause 间隔）时，仍报 running

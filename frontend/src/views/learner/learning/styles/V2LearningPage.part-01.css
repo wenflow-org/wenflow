@@ -287,7 +287,8 @@
      实际开合时由 kpLeft 贴着入口按钮并夹在阶段条内容列内（2026-12-13 用户截图走查）。 */
   left: var(--tutor-pad-x, 14px);
   z-index: 70;
-  width: min(380px, calc(100vw - 28px));
+  /* REAL-C-LLM-03：宽度也不能超过阶段条内容列（left=pad 起算），否则隐藏态就撑出 .tutor__scroll 横向 3px。 */
+  width: min(380px, calc(100vw - 28px), calc(100% - var(--tutor-pad-x, 14px) * 2));
   /* 浮窗挂在滚动容器里，高度还要扣掉页头 + 阶段条（~140），否则矮视口底部会被滚区裁掉 */
   max-height: min(72dvh, 620px, calc(100dvh - 150px));
   display: flex;

@@ -260,9 +260,9 @@ body.admin-route pre { border: 0; }
      回顶按钮若更高会在展开的行/列菜单之上盖住菜单，故降到 40 */
   z-index: 40;
   display: inline-grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
+  place-items: center; /* 2026-12-19 HIGHRES-B-05：基线 36；≥2560 跟 --mk-ctrl-h（40/46）同源抬，4K 不再停在 36。 */
+  width: max(36px, var(--mk-ctrl-h));
+  height: max(36px, var(--mk-ctrl-h));
   padding: 0;
   border: 1px solid var(--mk-line, #e6ebf4);
   border-radius: var(--wf-radius-md);

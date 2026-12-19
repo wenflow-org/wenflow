@@ -54,7 +54,6 @@ import {
   resolvePersonalityTraitsFromProfile,
   staleThresholdAt,
   isTeachingPausedSession,
-  isAutopilotStoppedSession,
   clampBudgetValue,
   registerVirtualLearnerSessionViewRoutes,
 } from './virtual-learners.session-views';
@@ -336,19 +335,15 @@ router.get('/', async (req: Request, res, next) => {
       const storyPool = Array.isArray(profileData?.storyPool) ? profileData.storyPool : [];
       // 运行中信号：列表一屏回答「谁在跑、跑到哪个阶段」（阶段仍取会话样本，计数已全量聚合）
       const sessionSample = Array.isArray(p.sessions) ? p.sessions : [];
-      const autopilotStoppedIds = new Set(
-        sessionSample
-          .filter((s) => {
-            try {
-              return JSON.parse(String(s.stageResults || '{}'))?.autopilot?.status === 'stopped';
-            } catch {
-              return false;
-            }
-          })
-          .map((s) => s.id)
-      );
-      const runningSessions = sessionSample.filter((s) => s.status === 'running' && !autopilotStoppedIds.has(s.id));
-      const pausedSessions = sessionSample.filter((s) => s.status === 'running' && autopilotStoppedIds.has(s.id));
+      /* 活跃/暂停样本直接沿用上面逐会话分类（phaseBySessionId，与 runningCount/pausedCount 全量聚合同源）。
+         不能再自己按 `autopilot.status==='stopped'` 判：重启对账（VLAB-01）后非终态收敛为 stopped，
+         历史数据还有旧对账的 idle + 进程重启…，两者都是「已暂停/可继续」。自判会让 runningSessionIds/
+         pausedSessionIds 与计数两套口径（计数 paused=1、样本却即不在 running 也不在 paused）。 */
+      const runningSessions = sessionSample.filter((s) => {
+        const phase = phaseBySessionId.get(s.id);
+        return phase === 'running' || phase === 'stalled';
+      });
+      const pausedSessions = sessionSample.filter((s) => phaseBySessionId.get(s.id) === 'paused');
       /* 2026-10-31 五轮评审 P8：活跃会话自动驾驶最后一次错误（如僵尸会话自动回收）透传列表，
          「异常」列与座舱日志同源；进程重启导致的「自动驾驶已中断」是预期态不算异常。
          2026-11-09：判据从「样本里的 running 会话」换成「非终态会话全集」——见 liveErrorByProfile。 */
@@ -863,4 +858,3 @@ router.post('/:id/start-session', validateBody(startSessionBodySchema), async (r
 
 registerVirtualLearnerSessionViewRoutes(router);
 }
-

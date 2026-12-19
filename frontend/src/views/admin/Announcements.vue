@@ -10,7 +10,6 @@
       <span class="mk-status__meta">已下线 {{ archivedCount }}</span>
     </div>
 
-
     <!-- .mk-card--fill：列表区（.mk-table-scroll）接管高度与纵向滚动、Pagination 卡内吸底；
          与 Feedback/Notifications 同口径（原 .an-list 的 calc(100dvh - Npx) 撑高已删，T1 禁令） -->
     <div class="mk-card mk-card--fill">
@@ -112,18 +111,18 @@
                 <span class="mk-cell-sub an-body" :title="r.body">{{ r.body }}</span>
               </div>
             </td>
-            <td><span class="mk-badge" :class="audienceBadge(r.audience)">{{ audienceText(r.audience) }}</span></td>
-            <td><span class="mk-badge" :class="severityBadge(r.severity)">{{ severityText(r.severity) }}</span></td>
-            <td>
+            <td data-label="受众"><span class="mk-badge" :class="audienceBadge(r.audience)">{{ audienceText(r.audience) }}</span></td>
+            <td data-label="级别"><span class="mk-badge" :class="severityBadge(r.severity)">{{ severityText(r.severity) }}</span></td>
+            <td data-label="状态">
               <span class="mk-badge" :class="statusBadge(r)">{{ statusText(r) }}</span>
             </td>
-            <td :class="{ 'mk-na': !r.publishedAt }" :title="r.publishedAt ? timeAgo(r.publishedAt) : ''">{{ r.publishedAt ? fmtDate(r.publishedAt) : '—' }}</td>
-            <td :class="[r.expiresAt ? expiresTone(r.expiresAt) : 'mk-na']" :title="r.expiresAt ? expiresTitle(r.expiresAt) : ''">{{ r.expiresAt ? fmtDate(r.expiresAt) : '不过期' }}</td>
-            <td>
+            <td data-label="发布" :class="{ 'mk-na': !r.publishedAt }" :title="r.publishedAt ? timeAgo(r.publishedAt) : ''">{{ r.publishedAt ? fmtDate(r.publishedAt) : '—' }}</td>
+            <td data-label="过期" :class="[r.expiresAt ? expiresTone(r.expiresAt) : 'mk-na']" :title="r.expiresAt ? expiresTitle(r.expiresAt) : ''">{{ r.expiresAt ? fmtDate(r.expiresAt) : '不过期' }}</td>
+            <td data-label="创建人">
               <span v-if="r.createdBy" class="mono an-author" :title="r.createdBy">{{ r.createdBy }}</span>
               <span v-else class="mk-na">—</span>
             </td>
-            <td>
+            <td data-label="操作" class="an-td-actions">
               <div class="mk-actions">
                 <button v-if="r.status !== 'published'" type="button" class="mk-link" :disabled="r.busy" @click="publish(r)">发布</button>
                 <button type="button" class="mk-link" :disabled="r.busy" @click="openEdit(r)">编辑</button>
@@ -899,3 +898,4 @@ function expiresLabel(iso: string): string {
 .an-exp--soon { color: var(--mk-amber); font-weight: 600; }
 .an-exp--stale { color: var(--mk-faint); }
 </style>
+<style scoped src="./announcements/ann-mobile.css"></style>

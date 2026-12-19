@@ -157,7 +157,9 @@ describe('modules/virtual-lab 公开入口', () => {
       expect(ran).toBe(true);
       expect(autopilot.clearOrphanedLeases).toHaveBeenCalledTimes(1);
       expect(failOrphanedProcessingReceipts).toHaveBeenCalledTimes(1);
+      // VLAB-01：启动恢复必须标记 startup=true，立即收敛上一进程遗留的 running（不等 10 分钟心跳）
       expect(autopilot.reconcileStaleRuns).toHaveBeenCalledTimes(1);
+      expect(autopilot.reconcileStaleRuns).toHaveBeenCalledWith({ startup: true });
       expect(autopilot.startReconcileScheduler).toHaveBeenCalledTimes(1);
       expect(runFastReclaimOnce).toHaveBeenCalledTimes(1);
 

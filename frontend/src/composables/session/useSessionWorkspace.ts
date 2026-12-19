@@ -18,6 +18,7 @@ import { useCockpitLogs } from '@/views/admin/useCockpitLogs'
 import { useCockpitTraces } from '@/views/admin/cockpitTraces'
 import { useCockpitStages } from '@/views/admin/cockpitStages'
 import { useCockpitAutopilot, autopilotDriverLine } from '@/views/admin/cockpitAutopilot'
+import { isAutopilotInterrupted } from '@/views/admin/vlab-controls'
 import { useWorkspaceStatus } from './workspace/useWorkspaceStatus'
 import { useWorkspaceBlackbox } from './workspace/useWorkspaceBlackbox'
 import { useWorkspaceNav } from './workspace/useWorkspaceNav'
@@ -183,7 +184,8 @@ export function useSessionWorkspace() {
       此前写死「自动运行」，读者得自己把「刚停过一次」和「可以续跑」拼起来；
       黑盒档已有同义标签，两档在这里对齐。 */
   const assistedAutopilotLabel = computed(() =>
-    !isTerminal.value && autopilot.value.status === 'stopped' ? '继续运行' : '自动运行'
+    !isTerminal.value && (autopilot.value.status === 'stopped'
+      || isAutopilotInterrupted(autopilot.value.status, autopilot.value.lastError)) ? '继续运行' : '自动运行'
   )
 
   /** 驱动器行（2026-10-19 运营走查）：排队位置与心跳年龄——「在跑」与「在跑但不动」的唯一区分证据。

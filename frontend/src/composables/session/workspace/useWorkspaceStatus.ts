@@ -5,7 +5,7 @@
  */
 import { computed, type ComputedRef, type Ref } from 'vue'
 import { asRecord, normalized } from '@/views/admin/cockpitFormat'
-import { deriveVsLifecycleState } from '@/views/admin/vlab-controls'
+import { deriveVsLifecycleState, isAutopilotInterrupted } from '@/views/admin/vlab-controls'
 
 export function useWorkspaceStatus(deps: {
   session: Ref<Record<string, unknown> | null>
@@ -99,12 +99,19 @@ export function useWorkspaceStatus(deps: {
 
   /* 双轴状态（与一/二级页同源）：生命周期合成态 + 阶段条输入。
      派生本体在 vlab-controls（单一实现，画像页与这里共用同一套优先级）；本计算只把字段喂进去。 */
+  /* 进程重启中断（含旧对账遗留的 idle + 进程重启…）：落「已暂停/可继续」，不是 running/未运行。
+     与后端 classifySessionRunPhase / 画像 runs.paused 同一判据（VLAB-01）。 */
+  const autopilotInterrupted = computed(() => {
+    const ap = asRecord(stageResults.value.autopilot)
+    return isAutopilotInterrupted(String(ap.status || ''), String(ap.lastError || ''))
+  })
   const runLifecycleState = computed(() =>
     deriveVsLifecycleState({
       status: normalized(session.value?.status),
       teachingPaused: isPaused.value,
       manualStopped: manualStopped.value,
-      autopilotStatus: getAutopilotStatus()
+      autopilotStatus: getAutopilotStatus(),
+      autopilotInterrupted: autopilotInterrupted.value
     })
   )
 

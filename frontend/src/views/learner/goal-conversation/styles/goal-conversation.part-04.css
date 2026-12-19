@@ -177,3 +177,41 @@
 @media (max-width: 1100px) {
   .goal .entry__cards { margin-top: 24px; }
 }
+
+/* ---------- 已完成会话：常驻「查看我的路径」入口（GOAL-01，2026-12-19） ----------
+   重进已完成会话、或从完成面板点「留在本页」后，方案入口与 done 面板都已收起，
+   坞里原先没有去路径的入口（旧 AI 气泡却还让点「查看并确认」）。终态且路径已创建时
+   在输入区上方给一条常驻入口；版式沿用 .proposal-invite（同宽、同对齐、同 36px 按钮档）。 */
+.goal .path-ready {
+  flex: 0 0 auto; width: 100%; max-width: 760px; margin: 0 auto;
+  padding: 6px 10px 6px 12px; display: flex; align-items: center; gap: 10px;
+  border: 1px solid color-mix(in srgb, var(--blue) 34%, transparent);
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--blue) 8%, var(--surface));
+}
+@media (min-width: 1800px) { .goal .path-ready { max-width: 900px; } }
+@media (min-width: 2200px) { .goal .path-ready { max-width: 960px; } }
+@media (min-width: 2800px) { .goal .path-ready { max-width: 1040px; } }
+.goal .path-ready__doc {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px;
+  border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue-deep);
+}
+.goal .path-ready__text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.goal .path-ready__title {
+  font-size: calc(14px * var(--mk-fs-scale)); line-height: 1.35; font-weight: 800; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.goal .path-ready__sub {
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.35; color: var(--mk-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.goal.v2-page .path-ready__btn {
+  flex: 0 0 auto; min-height: 36px; height: 36px; padding: 0 12px;
+  border-radius: var(--wf-radius-md); font-size: calc(12px * var(--mk-fs-scale));
+}
+/* 终态下给最后一条 AI 历史回复补的状态注（其「点旁边查看并确认」指引已失效）。 */
+.goal .msg__terminal-note {
+  margin: 0; padding-left: 2px;
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--mk-muted);
+}

@@ -5,7 +5,7 @@ import { logger } from '../../utils/logger';
 import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import type { SessionWrapupArtifact, SessionWrapupResult } from '../../skills/teaching-wrapup';
-import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence, stripUnfoundedProblemAdvice } from '../../skills/teaching-wrapup';
+import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence, stripUnfoundedProblemAdvice, alignKnowledgeSummaryToPlatformState } from '../../skills/teaching-wrapup';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { createDomainEvent } from '../../events/contracts';
 import { enqueueDomainEvent } from '../../events/outbox.repository';
@@ -501,6 +501,20 @@ export async function endSession(
         rootCauseMessage: `problem-framing advice without any lesson negative evidence: ${adviceAdjusted.stripped.join(' ｜ ').slice(0, 200)}`,
       });
     }
+  }
+  // LLM-CLASS-02（2026-12-19）：wrapup.summary.knowledgeItems 与平台知识看板（session.knowledgeState）统一口径。
+  // 平台看板是「x/y 已学会」、wrapup.progress 与后续课堂的单一事实源；模型自报 mastered 而平台仍 learning
+  // （如 88% 未达晋升阈值）时，页面会同屏出现「0/1 已学会」与「已学会」。落库前把条目按平台状态/进度对齐
+  // （同名保留模型证据，看板外的幽灵点移出列表），knowledgeSummary 由对齐后的条目重建。
+  const knowledgeAligned = alignKnowledgeSummaryToPlatformState(wrapupResult.summary, session.knowledgeState);
+  if (knowledgeAligned.changed) {
+    wrapupResult.summary = knowledgeAligned.summary;
+    if (wrapupArtifact.summary) wrapupArtifact.summary = knowledgeAligned.summary;
+    logger.warn('[AITeaching] wrapup 知识点口径与平台看板不一致，已按平台对齐', {
+      sessionId,
+      corrected: knowledgeAligned.corrected,
+      dropped: knowledgeAligned.dropped,
+    });
   }
   const wrapupRuntimeEnvelope = wrapupOutput?.runtimeEnvelope
     || wrapupResult?.runtimeEnvelope

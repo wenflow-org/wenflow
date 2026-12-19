@@ -17,6 +17,15 @@ export function useGoalMessageEditing(live: ReturnType<typeof useGoalLive>) {
   const repliesActive = computed(
     () => live.messages.length > 0 && live.messages[live.messages.length - 1]?.role === 'ai'
   );
+  /** GOAL-01（2026-12-19）：终态下最后一条 AI 回复是「确认前」的方案回复，其中
+   *  「点旁边『查看并确认』」的指引已随方案入口一起收起。模板按这个 key 给它补状态注。 */
+  const lastAiMessageKey = computed(() => {
+    for (let i = live.messages.length - 1; i >= 0; i -= 1) {
+      const m = live.messages[i];
+      if (m.role === 'ai') return m.id ?? `i_${i}`;
+    }
+    return '';
+  });
 
   /* ---------- 用户消息内联编辑（仅最后一条用户消息可编辑） ---------- */
   const editingMsgId = ref<string | null>(null);
@@ -90,6 +99,7 @@ export function useGoalMessageEditing(live: ReturnType<typeof useGoalLive>) {
   return {
     keyedMessages,
     repliesActive,
+    lastAiMessageKey,
     editingMsgId,
     editingText,
     canEditMessage,

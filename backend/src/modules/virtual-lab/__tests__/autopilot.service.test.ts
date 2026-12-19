@@ -266,7 +266,7 @@ describe('AutopilotService 全自动模式', () => {
     expect(service.getConcurrencyStats().queued).toBe(0)
   })
 
-  it('启动对账：复位进程重启后残留的 running/queued 僵尸自动驾驶状态', async () => {
+  it('启动对账：把进程重启后残留的 running/queued 僵尸状态收敛为 stopped（已暂停/可继续）', async () => {
     mockSessionFindMany.mockResolvedValue([
       { id: 'z1', stageResults: JSON.stringify({ autopilot: { status: 'running', stopRequested: false } }) },
       { id: 'z2', stageResults: JSON.stringify({ autopilot: { status: 'queued', queuePosition: 2 } }) },
@@ -275,11 +275,12 @@ describe('AutopilotService 全自动模式', () => {
     ])
     const reconciled = await service.reconcileStaleRuns()
     expect(reconciled).toBe(2)
-    // 复位为 idle 且带中断说明
+    // VLAB-01：非终态收敛为 stopped（列表/画像认它才是「已暂停/可继续」），不能再写 idle（会读成未运行）
     expect(mockSessionUpdate).toHaveBeenCalledTimes(2)
     const firstPatch = JSON.parse((mockSessionUpdate.mock.calls[0][0] as { data: { stageResults: string } }).data.stageResults)
-    expect(firstPatch.autopilot.status).toBe('idle')
-    expect(String(firstPatch.autopilot.lastError)).toContain('进程重启')
+    expect(firstPatch.autopilot.status).toBe('stopped')
+    expect(String(firstPatch.autopilot.lastError)).toContain('进程重启已中断')
+    expect(String(firstPatch.autopilot.lastError)).toContain('可继续运行')
   })
 
   it('对账：终态会话残留的 autopilot=running/queued 收敛为匹配终态（旧实现排除了终态会话，永久残留）', async () => {
@@ -331,7 +332,7 @@ describe('AutopilotService 全自动模式', () => {
     expect(mockSessionUpdate).not.toHaveBeenCalled()
   })
 
-  it('对账：心跳陈旧（含旧版无心跳数据）的非终态残留仍收敛为 idle', async () => {
+  it('周期对账：心跳陈旧（含旧版无心跳数据）的非终态残留收敛为 stopped（已暂停/可继续）', async () => {
     mockSessionFindMany.mockResolvedValue([
       {
         id: 'dead-run',
@@ -348,8 +349,49 @@ describe('AutopilotService 全自动模式', () => {
 
     expect(reconciled).toBe(2)
     const patch = JSON.parse((mockSessionUpdate.mock.calls[0][0] as { data: { stageResults: string } }).data.stageResults)
-    expect(patch.autopilot.status).toBe('idle')
+    expect(patch.autopilot.status).toBe('stopped')
     expect(String(patch.autopilot.lastError)).toContain('进程重启')
+  })
+
+  /* VLAB-01 根因：重启后 10 分钟仍显示运行中。启动恢复发生在拿到单实例锁之后、本进程
+     runningSessions 必为空——DB 里心跳仅 16s 的 running 也只可能属于上一进程，必须立即收敛。
+     多实例调试（WENFLOW_ALLOW_MULTI_INSTANCE=1）仍按心跳保护，避免掀翻另一实例的活循环。 */
+  it('启动对账（startup=true）：心跳新鲜的 running 也立即收敛，不等 10 分钟阈值', async () => {
+    mockSessionFindMany.mockResolvedValue([
+      {
+        id: 'fresh-zombie',
+        status: 'running',
+        stageResults: JSON.stringify({
+          autopilot: { status: 'running', heartbeatAt: new Date(Date.now() - 16 * 1000).toISOString() }
+        })
+      }
+    ])
+    const reconciled = await service.reconcileStaleRuns({ startup: true })
+    expect(reconciled).toBe(1)
+    const patch = JSON.parse((mockSessionUpdate.mock.calls[0][0] as { data: { stageResults: string } }).data.stageResults)
+    expect(patch.autopilot.status).toBe('stopped')
+    expect(String(patch.autopilot.lastError)).toContain('进程重启已中断，可继续运行')
+  })
+
+  it('启动对账（startup=true）在 WENFLOW_ALLOW_MULTI_INSTANCE=1 时不吃新鲜心跳（保护别的实例）', async () => {
+    const original = process.env.WENFLOW_ALLOW_MULTI_INSTANCE
+    process.env.WENFLOW_ALLOW_MULTI_INSTANCE = '1'
+    try {
+      mockSessionFindMany.mockResolvedValue([
+        {
+          id: 'foreign-live',
+          status: 'running',
+          stageResults: JSON.stringify({
+            autopilot: { status: 'running', heartbeatAt: new Date(Date.now() - 16 * 1000).toISOString() }
+          })
+        }
+      ])
+      expect(await service.reconcileStaleRuns({ startup: true })).toBe(0)
+      expect(mockSessionUpdate).not.toHaveBeenCalled()
+    } finally {
+      if (original === undefined) delete process.env.WENFLOW_ALLOW_MULTI_INSTANCE
+      else process.env.WENFLOW_ALLOW_MULTI_INSTANCE = original
+    }
   })
 
   it('stop：跨进程活运行只写停止标志、不就地收口（报告 #58）', async () => {

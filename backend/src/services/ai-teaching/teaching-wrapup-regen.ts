@@ -17,6 +17,7 @@
  */
 import prisma from '../../config/database';
 import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
+import { alignKnowledgeSummaryToPlatformState } from '../../skills/teaching-wrapup';
 import type { AgentOutput } from '../../agents/protocol';
 import type { SessionWrapupArtifact, SessionWrapupResult } from '../../skills/teaching-wrapup';
 import type { Prisma } from '@prisma/client';
@@ -155,6 +156,18 @@ async function runWrapupRegeneration(
     const result = ext?.result;
     const artifact = ext?.artifact;
     if (!result || !artifact) return { regenerated: false, error: 'wrapup 技能未产出结果（ext 缺失）' };
+
+    // LLM-CLASS-02：重生成路径与首次收束同口径——知识点状态/进度/分母以平台知识看板为单一事实源
+    const knowledgeAligned = alignKnowledgeSummaryToPlatformState(result.summary, session.knowledgeState);
+    if (knowledgeAligned.changed) {
+      result.summary = knowledgeAligned.summary;
+      artifact.summary = knowledgeAligned.summary;
+      logger.warn('[wrapup-regen] 知识点口径与平台看板不一致，已按平台对齐', {
+        sessionId,
+        corrected: knowledgeAligned.corrected,
+        dropped: knowledgeAligned.dropped,
+      });
+    }
 
     // 指标补写：原退化会话 scoreInput=null 从未写 learning_metrics；评估可靠时补一次
     // （与 completeWithEvent 的 metric 块同语义：revision 守卫 + sourceKey deleteMany/create）

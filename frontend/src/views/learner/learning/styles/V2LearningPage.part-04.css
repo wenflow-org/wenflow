@@ -382,7 +382,7 @@
   }
   .learn__title small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* 知识点浮窗仅绝对定位，不占用头部/消息区布局高度；窄屏保持视口内滚动。 */
-  .learn .kp { width: min(380px, calc(100vw - 28px)); max-height: min(72dvh, 620px); }
+  .learn .kp { width: min(380px, calc(100vw - 28px), calc(100% - var(--tutor-pad-x, 14px) * 2)); max-height: min(72dvh, 620px); }
   .learn__head-right { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 6px; flex-shrink: 0; position: relative; }
   .learn__live,
 .learn__state-link { white-space: nowrap; flex-shrink: 0; }
