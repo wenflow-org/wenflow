@@ -26,8 +26,13 @@ describe('generateSuggestion · 与 classifyLoad 同源', () => {
     expect(generateSuggestion(metrics(5, 3, 7)).type).toBe('fatigue');
   });
 
-  it('负荷失衡（form<0 且基座成熟）→ 状态不佳', () => {
-    expect(generateSuggestion(metrics(5, 6, 8)).type).toBe('lsb_negative');
+  it('负荷失衡且 LF 落在 60–85 预警带 → 先报疲劳减量（与页面 warning 同优先级）', () => {
+    expect(generateSuggestion(metrics(5, 6, 8)).type).toBe('fatigue');
+    expect(generateSuggestion(metrics(5, 6, 8)).title).toBe('需要减量');
+  });
+
+  it('负荷失衡且 LF 已离开预警带（<6）→ 状态不佳', () => {
+    expect(generateSuggestion(metrics(5, 5.5, 5.8)).type).toBe('lsb_negative');
   });
 
   it('冷启动（ktl<3）lsb<0 不再误报「状态不佳」（PMC 爬升期属正常）', () => {

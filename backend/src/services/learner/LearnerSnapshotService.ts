@@ -13,7 +13,7 @@ import type {
 import { learnerKnowledgeMemoryService } from './LearnerKnowledgeMemoryService';
 import { loadRecentDistressSignal } from './distress-signal';
 // 相对量判据（ACWR/form）单一真理源——把"疲劳/节奏/可加速"从绝对阈值迁到尺度无关的判据上。
-import { classifyLoad, isAbsoluteFatigueHigh, LOAD_VERDICT_THRESHOLDS } from '../learning/learning-load-verdict';
+import { classifyLoad, classifyLoadWithSafety, isAbsoluteFatigueHigh, LOAD_VERDICT_THRESHOLDS } from '../learning/learning-load-verdict';
 // 会话 LSS 高压门槛的唯一来源（mid 的中点=6 不是高压，见 session-evaluation-scale）。
 import { SESSION_LSS_HIGH_THRESHOLD } from '../learning/session-evaluation-scale';
 
@@ -40,9 +40,8 @@ function parseJsonSafe(raw: string | null | undefined): unknown {
  * 但 acwr≈1（稳态）；绝对 `lf>=6` 会把他永久判成"高疲劳"。相对量尺度无关。
  */
 export function deriveFatigueRisk(ktl: number, lf: number): 'low' | 'medium' | 'high' {
-  // 绝对疲劳安全阀与 ACWR 相对量并列；见 learning-load-verdict 注释（页面/快照/控制面同口径）。
-  if (isAbsoluteFatigueHigh(lf)) return 'high';
-  return classifyLoad({ ktl, lf }).fatigueRisk;
+  // 绝对疲劳安全阀 + 预警带与 ACWR 相对量并列；见 learning-load-verdict 注释（页面/快照/控制面同口径）。
+  return classifyLoadWithSafety({ ktl, lf }).fatigueRisk;
 }
 
 /**
@@ -53,16 +52,14 @@ export function deriveFatigueRisk(ktl: number, lf: number): 'low' | 'medium' | '
  *   重排信号（减速/补强）各司其职。节奏只回答"该快还是该慢"。
  */
 export function derivePacing(lf: number, ktl: number): 'slow' | 'moderate' | 'fast' {
-  if (isAbsoluteFatigueHigh(lf)) return 'slow';
-  return classifyLoad({ ktl, lf }).pacing;
+  return classifyLoadWithSafety({ ktl, lf }).pacing;
 }
 
 /** 本节质量（**相对量判据**）：恢复良好 → strong；爬升过快 → weak；否则 mixed。 */
 function deriveSessionQuality(ktl: number, lf: number): 'strong' | 'mixed' | 'weak' {
-  if (isAbsoluteFatigueHigh(lf)) return 'weak';
-  const v = classifyLoad({ ktl, lf });
-  if (v.recovered) return 'strong';
+  const v = classifyLoadWithSafety({ ktl, lf });
   if (v.fatigueRisk === 'high') return 'weak';
+  if (v.recovered) return 'strong';
   return 'mixed';
 }
 
@@ -103,6 +100,7 @@ export function deriveLearningControlState(input: {
   const overloaded = lessonVerdict.fatigueRisk === 'high'
     || lessonVerdict.imbalanced
     || dynamicState.fatigueRisk === 'high'
+    || dynamicState.fatigueRisk === 'medium'
     || globalVerdict.fatigueRisk === 'high'
     || absoluteFatigueHigh;
 

@@ -16,7 +16,7 @@ import { now } from '../../core/clock';
 import { dayKeyOf, startOfDay, dayDiffInDays, DAY_BOUNDARY_DAY_MS } from '../time/day-boundary';
 import { replayDailyPmc } from './learning-load-pmc.service';
 import { loadLatestCheckpoint, maybeWriteCheckpoint } from './learning-pmc-checkpoint';
-import { classifyLoad, isAbsoluteFatigueHigh } from './learning-load-verdict';
+import { classifyLoad, classifyLoadWithSafety, isAbsoluteFatigueHigh, isAbsoluteFatigueWarning } from './learning-load-verdict';
 import {
   AGGREGATION_ACTIVE_WINDOW_DAYS,
   type AggregatedLearningState,
@@ -476,9 +476,8 @@ export class LearningStateReadService {
       if (!metrics) return null;
       const displayMetrics = this.deps.toDisplayMetrics(metrics);
       if (!this.hasUsableDisplayMetrics(displayMetrics)) return null;
-      // 相对量判据与 /state/warnings 同源：未成熟的适应基座不做「严重疲劳」判定。
-      const verdict = classifyLoad({ ktl: metrics.ktl, lf: metrics.lf });
-      const absoluteFatigueHigh = isAbsoluteFatigueHigh(metrics.lf);
+      // 相对量判据 + 绝对安全阀/预警带，与 /state/warnings、页面 suggestion、课堂同源。
+      const verdict = classifyLoadWithSafety({ ktl: metrics.ktl, lf: metrics.lf });
       return {
         lss: displayMetrics.lss,
         ktl: displayMetrics.ktl,
@@ -489,8 +488,8 @@ export class LearningStateReadService {
         verdict: {
           form: verdict.form,
           acwr: verdict.acwr,
-          fatigueRisk: absoluteFatigueHigh ? 'high' : verdict.fatigueRisk,
-          pacing: absoluteFatigueHigh ? 'slow' : verdict.pacing,
+          fatigueRisk: verdict.fatigueRisk,
+          pacing: verdict.pacing,
           imbalanced: verdict.imbalanced,
           mature: verdict.mature,
         },
@@ -701,6 +700,9 @@ export class LearningStateReadService {
       const absoluteFatigueHighNow = latestLfTrend != null
         ? isAbsoluteFatigueHigh(Number(latestLfTrend.lf) / 10)
         : false;
+      const absoluteFatigueWarningNow = latestLfTrend != null
+        ? isAbsoluteFatigueWarning(Number(latestLfTrend.lf) / 10)
+        : false;
       const pushAbsoluteFatigueWarning = () => {
         if (warnings.some((warning) => warning.type === 'fatigue')) return;
         warnings.push({
@@ -711,10 +713,21 @@ export class LearningStateReadService {
           suggestion: '建议暂停新任务，先做轻量复习或休息，等疲劳降下来再加量。'
         });
       };
+      const pushFatigueAccumulationWarning = () => {
+        if (warnings.some((warning) => warning.type === 'fatigue')) return;
+        warnings.push({
+          type: 'fatigue',
+          level: 'warning',
+          title: '学习疲劳提醒',
+          message: '你近期的疲劳已累积到偏高区间，建议今天降低强度、减少新内容，优先巩固已学。',
+          suggestion: '今天安排轻量复习或难度较低的任务，等疲劳回落后再恢复节奏。'
+        });
+      };
 
       if (validTrends.length < 2) {
         // 数据不足不做连续趋势判断，但当前已经到绝对过高档时必须有预警。
         if (absoluteFatigueHighNow) pushAbsoluteFatigueWarning();
+        else if (absoluteFatigueWarningNow) pushFatigueAccumulationWarning();
         return warnings;
       }
 
@@ -732,6 +745,7 @@ export class LearningStateReadService {
       }
       // 连续 3 天相对量判据之外，当前绝对过高也必须让 /state/warnings 与 critical 建议一致。
       if (absoluteFatigueHighNow) pushAbsoluteFatigueWarning();
+      else if (absoluteFatigueWarningNow) pushFatigueAccumulationWarning();
 
       // 2. 检查负荷失衡（form<0 且适应基座已成熟；冷启动爬升期不算）——与上一条共用同一组 verdict
       if (recentVerdicts.length >= 2 && recentVerdicts.slice(-2).every((v) => v.imbalanced)) {

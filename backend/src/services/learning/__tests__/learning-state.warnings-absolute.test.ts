@@ -39,4 +39,21 @@ describe('checkWarnings：绝对疲劳安全阀', () => {
     const warnings = await service.checkWarnings('u1');
     expect(warnings.some((w) => w.type === 'fatigue')).toBe(false);
   });
+
+  it('跨日恢复尾 LF=69（raw 6.9，ACWR 已低）→ warning 疲劳提醒，非 critical', async () => {
+    const service = new LearningStateService();
+    overrideTrends(service, [trend(22, 100, 100), trend(23, 100, 69)]);
+    const warnings = await service.checkWarnings('u1');
+    const fatigue = warnings.find((w) => w.type === 'fatigue');
+    expect(fatigue).toBeDefined();
+    expect(fatigue?.level).toBe('warning');
+    expect(fatigue?.title).toBe('学习疲劳提醒');
+  });
+
+  it('LF=60（刚好出预警带）不报疲劳预警，避免继续误报', async () => {
+    const service = new LearningStateService();
+    overrideTrends(service, [trend(22, 100, 60), trend(23, 100, 60)]);
+    const warnings = await service.checkWarnings('u1');
+    expect(warnings.some((w) => w.type === 'fatigue')).toBe(false);
+  });
 });

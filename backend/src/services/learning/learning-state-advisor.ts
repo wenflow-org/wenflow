@@ -5,7 +5,7 @@
  * （布鲁姆分类法关键词启发式 + 静态建议文案）。服务类保留同名薄委托，既有调用方不受影响。
  */
 import { type LearningStateMetrics } from './learning-state-types';
-import { classifyLoad, isAbsoluteFatigueHigh } from './learning-load-verdict';
+import { classifyLoad, classifyLoadWithSafety, isAbsoluteFatigueHigh, isAbsoluteFatigueWarning } from './learning-load-verdict';
 
 // 认知层级
 export enum CognitiveLevel {
@@ -125,7 +125,7 @@ export function generateSuggestion(metrics: LearningStateMetrics): {
   message: string;
 } {
   const { lss, ktl, lf } = metrics;
-  const verdict = classifyLoad({ ktl, lf });
+  const verdict = classifyLoadWithSafety({ ktl, lf });
 
   // 高疲劳（ACWR 高档）
   if (verdict.fatigueRisk === 'high' || isAbsoluteFatigueHigh(lf)) {
@@ -133,6 +133,15 @@ export function generateSuggestion(metrics: LearningStateMetrics): {
       type: 'fatigue',
       title: '需要休息',
       message: '你的学习疲劳度较高，建议休息后再继续。',
+    };
+  }
+
+  // 绝对疲劳预警带（lf>6）：页面显示「疲劳累积，建议减量」；建议器不能同时说「状态良好」。
+  if (isAbsoluteFatigueWarning(lf)) {
+    return {
+      type: 'fatigue',
+      title: '需要减量',
+      message: '近期疲劳已累积，建议降低强度、减少新内容，优先巩固已学。',
     };
   }
 

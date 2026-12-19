@@ -375,11 +375,13 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
     expect(control.shouldAvoidNewConcepts).toBe(true);
   });
 
-  it('deriveFatigueRisk / derivePacing 同用绝对安全阀，低于阈值仍按 ACWR', () => {
+  it('deriveFatigueRisk / derivePacing 同用绝对安全阀：绝对高→high/slow，60–85 预警带→medium/moderate，以下仍按 ACWR', () => {
     expect(deriveFatigueRisk(10.7, 10.7)).toBe('high');
     expect(derivePacing(10.7, 10.7)).toBe('slow');
+    expect(deriveFatigueRisk(8.4, 8.4)).toBe('medium');
     expect(derivePacing(8.4, 8.4)).toBe('moderate');
-    expect(deriveFatigueRisk(8.4, 8.4)).toBe('low');
+    expect(deriveFatigueRisk(5.9, 5.9)).toBe('low');
+    expect(derivePacing(5.9, 5.9)).toBe('moderate');
   });
 
   it('近期弃课/崩溃硬信号 → 即使指标很好也强制 recover（P0-2）', () => {

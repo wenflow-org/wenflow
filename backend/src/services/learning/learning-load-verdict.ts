@@ -60,6 +60,19 @@ export function isAbsoluteFatigueHigh(lf: number | null | undefined): boolean {
 }
 
 /**
+ * 绝对疲劳预警带：内部 6–8.5（页面 60–85），与状态页既有 `lf > 60`「疲劳累积，建议减量」同阈值。
+ *
+ * 2026-12-19 跨日复核：高账在恢复日 raw lf 从 9.86 衰减到 6.9（display 69）时，页面仍报 warning，
+ * 但相对量 ACWR 已 0.25（recovered）→ 课堂会 fast/confident/improving、控制面可能 push。
+ * 预警带同样是安全语义：不进入 fast/push，而是 medium/moderate；不改变 ACWR/form 数值。
+ */
+export const ABSOLUTE_FATIGUE_WARNING_LF = 6;
+
+export function isAbsoluteFatigueWarning(lf: number | null | undefined): boolean {
+  return typeof lf === 'number' && Number.isFinite(lf) && lf > ABSOLUTE_FATIGUE_WARNING_LF;
+}
+
+/**
  * 消费者统一入口：相对量分类 + 绝对疲劳安全阀。
  *
  * 页面 verdict/suggestion、LearnerSnapshot、任务难度和课堂必须用同一套结论；
@@ -68,15 +81,26 @@ export function isAbsoluteFatigueHigh(lf: number | null | undefined): boolean {
  */
 export function classifyLoadWithSafety(snapshot: LoadSnapshot): LoadVerdict {
   const verdict = classifyLoad(snapshot);
-  if (!isAbsoluteFatigueHigh(snapshot.lf)) return verdict;
-  return {
-    ...verdict,
-    fatigueRisk: 'high',
-    pacing: 'slow',
-    ramping: true,
-    recovered: false,
-    accelerateReady: false,
-  };
+  if (isAbsoluteFatigueHigh(snapshot.lf)) {
+    return {
+      ...verdict,
+      fatigueRisk: 'high',
+      pacing: 'slow',
+      ramping: true,
+      recovered: false,
+      accelerateReady: false,
+    };
+  }
+  if (isAbsoluteFatigueWarning(snapshot.lf)) {
+    return {
+      ...verdict,
+      fatigueRisk: verdict.fatigueRisk === 'low' ? 'medium' : verdict.fatigueRisk,
+      pacing: verdict.pacing === 'fast' ? 'moderate' : verdict.pacing,
+      recovered: false,
+      accelerateReady: false,
+    };
+  }
+  return verdict;
 }
 
 export interface LoadSnapshot {
