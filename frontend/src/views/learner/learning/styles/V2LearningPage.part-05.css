@@ -572,3 +572,30 @@
   .learn__head-right .learn__menu-item { min-height: 42px; padding: 9px 12px; gap: 16px; }
   .learn__head-right .learn__menu-group--sep { margin-top: 6px; padding-top: 6px; }
 }
+
+/* ---------- 2026-12-19 开场头部降噪（接着学/今日复习共用） ---------- */
+.learn .oscene { gap: 8px; }
+.learn .oscene__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.learn .oscene__heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; flex: 1 1 200px; min-width: 0; }
+.learn .oscene__title { flex: 1 1 auto; line-height: 1.4; }
+.learn .oscene__actions { margin: 0 0 0 auto; flex: 0 0 auto; gap: 8px; }
+.learn .oscene__actions .btn-primary { flex: 0 0 auto; white-space: nowrap; }
+.learn .oscene__summary { padding: 0 0 0 10px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.learn .oscene__chips { gap: 5px 6px; }
+.learn .oscene__warn { font-size: calc(12px * var(--mk-fs-scale)); }
+@media (max-width: 640px) {
+  .learn .oscene { padding: 11px 12px; gap: 7px; }
+  .learn .oscene__head { gap: 6px 8px; }
+  .learn .oscene__heading { flex-basis: 150px; gap: 4px 6px; }
+  .learn .oscene__actions .btn-primary { padding: 7px 12px; min-height: 38px; }
+}
+
+/* 2026-12-19 手机伴学入口移入输入区提示行：不再用 48px 独立底带 */
+.learn .composer__peer-inline { display: none; }
+.learn .composer__peer-inline-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--red); margin-left: 1px; }
+@media (max-width: 640px) {
+  .learn .composer__hint--single { width: 100%; justify-content: space-between; gap: 8px; }
+  .learn .composer__peer-inline { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; border: 0; background: none; padding: 4px 0 4px 8px; min-height: 28px; font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue); cursor: pointer; white-space: nowrap; }
+  .learn .composer__peer-inline:hover { color: var(--blue-deep); }
+  .learn .composer__peer-inline:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+}

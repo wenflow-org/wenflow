@@ -598,7 +598,8 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
             session.value.revision = typeof detail.revision === 'number' ? detail.revision : session.value.revision;
           }
         } catch { /* 历史回填失败不阻断上课 */ }
-      } else if (s.mode === 'new') {
+      } else if (s.mode === 'new' && !isReviewMode.value && !wantsExtension()) {
+        // 复习 / 延伸不是「本课已学过、重新开始」——只在普通重开时提示。
         aiTeachingAPI.getLatestTaskEvaluation(taskId.value)
           .then((latest) => {
             if (latest?.sessionId) toast.info('本课已学过，本次将重新开始');

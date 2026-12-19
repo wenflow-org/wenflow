@@ -60,22 +60,28 @@ function mediaBlocks(css: string, query: string): string[] {
 
 /* ---------------- C-MOBILE-01 · 课堂伴学 FAB ---------------- */
 
-describe('C-MOBILE-01 课堂伴学入口在手机上停靠输入区底部带，不压消息与输入区', () => {
+describe('C-MOBILE-01 课堂伴学入口在手机上进输入区提示行，不再占独立底带', () => {
   const learningStyles = readLearningPageStyles();
   const rawBlocks = mediaBlocks(learningStyles, '@media (max-width: 640px) {');
   const raw = rawBlocks.find(
-    (b) => /\.learn \.peerfab \{[^}]*bottom:\s*calc\(10px/.test(b) && b.includes('.learn .composer {'),
+    (b) => /\.learn \.peerfab \{[^}]*display:\s*none;/.test(b) && b.includes('.learn .composer {'),
   );
   const flat = raw ? stripComments(raw).replace(/\s+/g, ' ') : '';
+  const composer = readFileSync(resolve(learnerDir, 'learning/LearningComposer.vue'), 'utf8');
 
-  it('≤640 把 FAB 放进 composer 底部预留带（48px），并收回原 78px 滚动底距', () => {
-    expect(raw, '找不到停靠伴学球的 ≤640 规则（应含 .composer 与 .peerfab 的 bottom: calc(10px...)）').toBeTruthy();
-    expect(flat).toContain('.learn .composer { padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px)); }');
-    expect(flat).toContain('.learn .peerfab { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }');
+  it('≤640 取消 48px 独立底带：composer 回到 10px、FAB 隐藏、滚动区只留 14px', () => {
+    expect(raw, '找不到取消伴学底带的 ≤640 规则（.peerfab display:none + .composer）').toBeTruthy();
+    expect(flat).toContain('.learn .composer { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }');
+    expect(flat).toContain('.learn .peerfab { display: none; }');
     expect(flat).toContain('.learn .tutor__scroll { padding-bottom: 14px; }');
-    /* 几何：FAB 44 高、bottom 10 → 顶边距视口底 54；composer 高 138 时内容底 48，
-       hint 行底距 FAB 顶还有 4px；FAB 底 10 = tutor 底（body padding-bottom 10）。 */
-    expect(flat).toMatch(/\.learn \.peerfab \{[^}]*bottom:\s*calc\(10px/);
+    expect(flat).not.toContain('padding-bottom: calc(48px');
+  });
+
+  it('伴学入口在输入区提示行右侧：内联按钮、可发出 open-peer，不新增一行', () => {
+    expect(composer).toContain('class="composer__peer-inline"');
+    expect(composer).toContain("emit('open-peer')");
+    expect(learningStyles).toMatch(/\.learn \.composer__peer-inline \{[^}]*display: inline-flex/);
+    expect(learningStyles).toContain('.learn .composer__hint--single { width: 100%; justify-content: space-between;');
   });
 
   it('该块位于 ≤900 / max-height:520 的 .composer/.tutor__scroll 旧规则之后（级联成立）', () => {
@@ -84,7 +90,7 @@ describe('C-MOBILE-01 课堂伴学入口在手机上停靠输入区底部带，�
     expect(at, '找不到该 ≤640 块在样式表中的位置').toBeGreaterThan(-1);
     const last78 = learningStyles.lastIndexOf('padding: 14px var(--tutor-pad-x) 78px;');
     expect(last78, '≤900 的 .tutor__scroll 78px 规则不见了').toBeGreaterThan(-1);
-    expect(at, '≤640 停靠规则写在 ≤900 的 78px 规则之前会被整条覆盖').toBeGreaterThan(last78);
+    expect(at, '≤640 规则写在 ≤900 的 78px 规则之前会被整条覆盖').toBeGreaterThan(last78);
     const shortViewport = learningStyles.indexOf('@media (max-height: 520px) {');
     expect(shortViewport, 'max-height:520 的 composer 简写不见了').toBeGreaterThan(-1);
     expect(at, '≤640 规则必须先压过 max-height:520 的 .composer padding-bottom 简写').toBeGreaterThan(shortViewport);

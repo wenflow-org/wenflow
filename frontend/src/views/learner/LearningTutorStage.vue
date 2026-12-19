@@ -346,6 +346,7 @@
       :checkpoint-pending="checkpointPending"
       :checkpoint="checkpoint"
       :exit-ticket="exitTicket"
+      :peer-unread="peerUnread"
       :register-image-input-el="registerImageInputEl"
       :register-composer-el="registerComposerEl"
       @send="emit('send')"
@@ -354,6 +355,7 @@
       @pick-image-files="emit('pickImageFiles', $event)"
       @paste="emit('composerPaste', $event)"
       @remove-pending-image="emit('removePendingImage', $event)"
+      @open-peer="emit('openPeerByUser')"
     />
 
     <LearningFinishOverlay
@@ -481,7 +483,7 @@ defineProps<{
   openingMaterialExpanded: PageValues['openingMaterialExpanded'];
   openingQuestion: PageValues['openingQuestion']; openingScene: PageValues['openingScene'];
   openingSceneDone: PageValues['openingSceneDone']; optionLetter: PageValues['optionLetter'];
-  pathId: PageValues['pathId']; peerOpen: PageValues['peerOpen'];
+  pathId: PageValues['pathId']; peerOpen: PageValues['peerOpen']; peerUnread: PageValues['peerUnread'];
   pendingImages: PageValues['pendingImages']; phaseModeBadge: PageValues['phaseModeBadge'];
   phaseSteps: PageValues['phaseSteps']; postQuizReplies: PageValues['postQuizReplies'];
   quickReplies: PageValues['quickReplies']; railShowsMaterial: PageValues['railShowsMaterial'];

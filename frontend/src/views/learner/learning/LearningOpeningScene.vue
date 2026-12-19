@@ -1,10 +1,7 @@
 <template>
-  <!-- 开场景卡片：resumed / 接续 / 重学 / 复习 的结构化开场（取代模板双气泡的空转重复）。
+  <!-- 开场景卡片：resumed / 接续 / 重学 / 复习的结构化开场（取代模板双气泡的空转重复）。
        学员一旦开始互动/进入小测，大卡折叠成 40px 摘要条，把垂直空间还给对话流。 -->
-  <!-- 续课（resume）压成一行轻提示（2026-12-05 课堂走查）：
-       原来那张六行卡里有三处在复读或剧透——`继续上次` 与 `从上次离开的地方接着学` 同义；
-       `本节要解决：…` 照抄顶部大标题；带括号举例的 criteria 既和「本节要点」重复，
-       又把答案先说了。真正只有一条信息有用：上次停在哪。 -->
+  <!-- 续课（resume）压成一行轻提示（2026-12-05 课堂走查） -->
   <div v-if="openingScene && !openingSceneDone && openingScene.kind === 'resume'"
        class="resume-line">
     <span class="resume-line__where">
@@ -23,46 +20,35 @@
     <span class="oscene__compact-title" :title="sceneUnresolved.length ? `上次待巩固：${sceneUnresolved.join('、')}` : undefined">{{ openingScene.title || sceneDefaultTitle }}</span>
     <button type="button" class="oscene__expand" @click="emit('update:sceneCollapsed', false)">展开详情 ▾</button>
   </div>
+  <!-- 2026-12-19 头部降噪：标签+标题+主按钮并成一行；摘要最多两行；待巩固与基础提醒合成一块；
+       去掉重复的 lead（有摘要时不再多说一句）与长 criteria 列表，把首屏还给老师正文。 -->
   <div v-else-if="openingScene && !openingSceneDone"
        class="oscene" :class="`oscene--${openingScene.kind || 'first'}`">
       <div class="oscene__head">
-        <div class="oscene__tag">{{ sceneTag }}</div>
-        <h3 class="oscene__title">{{ openingScene.title || sceneDefaultTitle }}</h3>
+        <div class="oscene__heading">
+          <div class="oscene__tag">{{ sceneTag }}</div>
+          <h3 class="oscene__title">{{ displayTitle }}</h3>
+        </div>
+        <div class="oscene__actions">
+          <button type="button" class="btn-primary" :disabled="typing || actionBusy" @click="emit('start')">
+            <span v-if="typing" class="spinner spinner--sm"></span>
+            {{ scenePrimaryText }}
+          </button>
+        </div>
       </div>
-      <div v-if="lessonAnchor?.mainQuestion" class="oscene__anchor">
-        <p class="oscene__anchor-q"><b>本节要解决：</b>{{ lessonAnchor.mainQuestion }}</p>
-        <ul v-if="lessonAnchor.criteria?.length" class="oscene__anchor-list">
-          <li v-for="c in lessonAnchor.criteria.slice(0, 3)" :key="c.id">{{ c.text }}</li>
-        </ul>
-      </div>
-      <p v-if="sceneLead" class="oscene__lead">{{ sceneLead }}</p>
+      <p v-if="sceneLead && !sceneSummary && openingScene.kind !== 'review'" class="oscene__lead">{{ sceneLead }}</p>
       <p v-if="sceneSummary" class="oscene__summary">{{ sceneSummary }}</p>
-      <div v-if="sceneUnresolved.length" class="oscene__chips">
-        <span class="oscene__chip-label">上次待巩固</span>
+      <div v-if="sceneUnresolved.length || sceneMasteryWarn" class="oscene__chips">
+        <span class="oscene__chip-label">待巩固</span>
         <span v-for="(u, ui) in sceneUnresolved" :key="ui" class="oscene__chip">{{ u }}</span>
-      </div>
-      <div v-if="sceneMasteryWarn.length" class="oscene__warn">
-        <span>前序基础提醒：</span>{{ sceneMasteryWarn }}
-      </div>
-      <!-- 主行动与弱出口同一行：破坏性的「重新开始」仍降级为文字链接，
-           但不再孤零零掉到卡片左下角（2026-11-20 恢复卡走查）。 -->
-      <div class="oscene__actions">
-        <button type="button" class="btn-primary" :disabled="typing || actionBusy" @click="emit('start')">
-          <span v-if="typing" class="spinner spinner--sm"></span>
-          {{ scenePrimaryText }}
-        </button>
-        <button
-          v-if="openingScene.kind === 'resume'"
-          type="button"
-          class="oscene__restart"
-          :disabled="typing || actionBusy"
-          @click="emit('restart')"
-        >重新开始</button>
+        <span v-if="sceneMasteryWarn && !sceneUnresolved.length" class="oscene__warn"><span>基础提醒：</span>{{ sceneMasteryWarn }}</span>
       </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
+
 type OpeningSceneShape = {
   kind?: string;
   title?: string;
@@ -72,7 +58,7 @@ type LessonAnchorShape = {
   criteria?: Array<{ id: string; text: string }>;
 };
 
-defineProps<{
+const props = defineProps<{
   openingScene: OpeningSceneShape | null;
   openingSceneDone: boolean;
   sceneCollapsed: boolean;
@@ -94,4 +80,13 @@ const emit = defineEmits<{
   (e: 'restart'): void;
   (e: 'update:sceneCollapsed', value: boolean): void;
 }>();
+
+/* 今日复习：后端标题自带「今日复习 ·」前缀，与标签重复；展示层去掉，只留主题。 */
+const displayTitle = computed(() => {
+  const raw = String(props.openingScene?.title || props.sceneDefaultTitle || '').trim();
+  if (props.openingScene?.kind === 'review') {
+    return raw.replace(/^今日复习\s*[·・\-—:：]\s*/, '') || '回捞快忘的知识点';
+  }
+  return raw;
+});
 </script>

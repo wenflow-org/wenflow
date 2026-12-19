@@ -614,8 +614,11 @@
    与提示行/输入盒/滚动区都不相交；滚动区不再需要为它留 78px（仅 ≤640 生效，
    641–900 的球仍是 fixed，保留上一条 78px 规则）。
    必须放在文件末尾：压过 ≤900 档与 max-height:520 档的 .composer 内边距简写。 */
+/* 2026-12-19 走查二改：手机上伴学不再停进 composer 底部 48px 独立带（那条带让输入区
+   白白高三成）。入口改到输入区提示行右侧（LearningComposer 的 .composer__peer-inline），
+   桌面/平板仍用右下浮球；滚动区保持 14px 底距，不再需要为浮球留 78px。 */
 @media (max-width: 640px) {
-  .learn .composer { padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px)); }
-  .learn .peerfab { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .learn .composer { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .learn .peerfab { display: none; }
   .learn .tutor__scroll { padding-bottom: 14px; }
 }

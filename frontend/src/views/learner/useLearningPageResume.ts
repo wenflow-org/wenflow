@@ -74,7 +74,10 @@ export function useLearningPageResume(
     const seg = stage.boardFocusSegment.value;
     const total = Number(summary.segmentCount) || 0;
     // 「段」是这里唯一没被别的数字占用的量词：课次在页头（第 2/3 节），要点在右侧（0/2）
-    return seg && total > 1 ? `${friendly} · 第 ${seg}/${total} 段` : friendly;
+    if (seg && total > 1) return `${friendly} · 第 ${seg}/${total} 段`;
+    // 只有阶段词（「进入」「学习」）时它不是「停在哪」——『上次停在「进入」』读不成句，
+    // 交给模板的「上次还没学完」兜底。
+    return ['进入', '学习', '梳理', '应用', '检查', '完成', '探讨', '迁移', '收束'].includes(friendly) ? '' : friendly;
   });
 
   /**

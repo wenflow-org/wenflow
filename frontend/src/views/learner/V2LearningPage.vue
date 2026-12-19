@@ -87,7 +87,7 @@
         :msgs="msgs" :near-bottom="nearBottom" :on-kp-view-keydown="onKpViewKeydown"
         :opening-material="openingMaterial" v-model:opening-material-expanded="openingMaterialExpanded"
         :opening-question="openingQuestion" :opening-scene="openingScene" :opening-scene-done="openingSceneDone"
-        :option-letter="optionLetter" :path-id="pathId" :peer-open="peerOpen" :pending-images="pendingImages"
+        :option-letter="optionLetter" :path-id="pathId" :peer-open="peerOpen" :peer-unread="peerUnread" :pending-images="pendingImages"
         :phase-mode-badge="phaseModeBadge" :phase-steps="phaseSteps" :post-quiz-replies="postQuizReplies"
         :quick-replies="quickReplies" :rail-shows-material="railShowsMaterial"
         :register-checkpoint-el="registerCheckpointEl" :register-composer-el="registerComposerEl"
