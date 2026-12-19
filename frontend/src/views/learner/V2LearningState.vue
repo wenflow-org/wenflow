@@ -16,9 +16,12 @@
         <!-- 全空态整卡（2026-11-06 走查）：趋势 / AI 建议 / 复习 / 掌握此前四张卡各说一遍
              「完成第一次学习后…」，PC 双栏还因 advisory order:-1 提前产生两处空洞；
              真新用户（无趋势数据且三 KPI 全 0）收成一张卡说完状态 + 唯一出口 -->
-        <section v-if="stateLoading" class="state__hero chart__loading" role="status">
-          <p>正在读取你的学习记录…</p>
+        <section v-if="stateLoading || stateReloading" class="state__hero chart__loading" role="status">
+          <p>{{ stateReloading ? '正在重新读取你的学习记录…' : '正在读取你的学习记录…' }}</p>
           <SkeletonLoader variant="lines" :count="2" />
+        </section>
+        <section v-else-if="stateAllFailed" class="state__hero">
+          <V2ResultState tone="error" title="学习状态加载失败" description="网络或服务暂时不可用，请稍后再试。" action-text="重新加载" :busy="stateReloading" @action="reloadAll" />
         </section>
         <section v-else-if="stateEmpty" class="state__hero">
           <V2ResultState
@@ -31,10 +34,7 @@
         </section>
         <template v-else>
         <div class="state__col">
-          <div v-if="sessionsLoaded && !sessionsOk" class="card chart__empty" role="alert">
-            <strong>学习时长与连续天数暂时无法读取</strong>
-            <button type="button" class="chart__retry" @click="loadSessions">重新读取</button>
-          </div>
+          <LearningStateErrorBlock v-if="sessionsLoaded && !sessionsOk" class="card state__inline-error" title="学习时长与连续天数暂时无法读取" @retry="loadSessions" />
           <!-- 趋势图（PC 满宽：图表吃满容器，下方再切 60/40 双栏） -->
           <section class="card band state__trend">
             <div class="band__head">
@@ -121,11 +121,7 @@
             >{{ statusVerdict.text }}</p>
 
             <div v-if="trendLoading" class="chart__loading"><SkeletonLoader variant="lines" :count="3" /></div>
-            <div v-else-if="trendError" class="chart__empty" role="alert">
-              <strong>学习趋势暂时无法读取</strong>
-              <p>{{ NETWORK_UNAVAILABLE_MSG }}</p>
-              <button type="button" class="chart__retry" @click="loadTrends">重新读取</button>
-            </div>
+            <LearningStateErrorBlock v-else-if="trendError" title="学习趋势暂时无法读取" @retry="loadTrends" />
             <div v-else-if="!hasAnyLoad" class="chart__empty chart__empty--first">
               <span class="chart__empty-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -250,13 +246,10 @@
             </div>
             <!-- 加载失败常显（收起也不许吞掉错误，P1 口径）：guidance 失败可见提示、可原地重试，
                  不再冒充"没有数据" -->
-            <div v-if="guidanceLoadFailed" class="chart__empty" role="alert">
-              AI 建议暂时取不到。
-              <button type="button" class="guide-retry" :disabled="guidanceLoading" @click="loadGuidance">
-                {{ guidanceLoading ? '重试中…' : '重试' }}
-              </button>
-            </div>
-            <div class="advisory__body">
+            <LearningStateErrorBlock v-if="guidanceLoadFailed" title="AI 建议暂时无法读取" :busy="guidanceLoading" @retry="retryAdvisory">
+              <template v-if="warningsLoadFailed">预警数据也未能读取。</template>
+            </LearningStateErrorBlock>
+            <div v-if="!guidanceLoadFailed" class="advisory__body">
             <!-- 数据量与 KPI 同口径：三张 KPI 全 0（hasKpiData=false）时不渲染 skill
                  生成的建议——否则会出现「KPI 全 0」与「你已投入大量时间/有些疲劳」同屏自相矛盾
                  （2026-10-15 走查 #41；2026-10-20 起用 KPI 口径取代会被后向填充的 hasAnyLoad）。
@@ -299,10 +292,8 @@
 
             <!-- 静态规则兜底块 -->
             <template v-else>
-              <div v-if="!hasKpiData || !suggestionCards.length" class="chart__empty">
-                {{ guidanceLoadFailed
-                  ? 'AI 建议暂时取不到，可重新加载。'
-                  : (hasKpiData ? '当前没有特别建议，保持节奏就好。' : '完成第一次学习后，这里会出现 AI 建议。') }}
+              <div v-if="!guidanceLoadFailed && (!hasKpiData || !suggestionCards.length)" class="chart__empty">
+                {{ !sessionsOk || !masteryOk ? '部分学习数据暂时无法读取，建议稍后再看。' : (hasKpiData ? '当前没有特别建议，保持节奏就好。' : '完成第一次学习后，这里会出现 AI 建议。') }}
               </div>
               <div v-else class="suggest__list">
                 <article v-for="(s, i) in suggestionCards" :key="i" class="sug" :class="`sug--${s.level}`">
@@ -320,13 +311,11 @@
             </div><!-- /advisory__body：预警常显，与正文同层 -->
 
             <!-- 预警（数据告警，两种模式都展示；空态/0 KPI 由 hasKpiData 拦下） -->
-            <div v-if="warningsLoadFailed" class="chart__empty" role="alert">
-              预警数据加载失败，请刷新页面重试。
-            </div>
+            <LearningStateErrorBlock v-if="warningsLoadFailed && !guidanceLoadFailed" title="预警数据暂时无法读取" :busy="warningsLoading" @retry="loadWarnings" />
             <!-- 2026-11-06 审计 §3：预警的在场不与 guidance 文案冲突——guidance 取不到时
                  预警仍由下方静态兜底块（suggestionCards 含 warnings）呈现，这里再挂一次
                  就是同屏两遍同一条预警；故仍按 guidanceCopy 在场渲染（每条预警只出一处）。 -->
-            <div v-if="guidanceCopy && hasKpiData && warningRows.length" class="suggest__list suggest__list--warnings">
+            <div v-if="hasKpiData && warningRows.length && !warningsLoadFailed && (guidanceCopy || guidanceLoadFailed)" class="suggest__list suggest__list--warnings">
               <article v-for="(w, i) in warningRows" :key="i" class="sug" :class="`sug--${w.level}`">
                 <span class="sug__icon" :style="{ background: w.bg, color: w.ink }" v-html="w.icon"></span>
                 <div class="sug__body">
@@ -351,7 +340,7 @@
             <!-- 次级区块：学习调控（原型外整块 → 降级进建议卡，功能与按钮原样保留，不删）：
                  待你确认 / 已自动处理 / 已执行的调整。原「AI 决策记录」是纯日志；
                  现在待确认卡带 pathId + advisory 摘要，本页成为完课卡之外的第二确认入口。 -->
-            <div v-if="hasKpiData" class="advisory__sub">
+            <div v-if="hasKpiData && !guidanceLoadFailed" class="advisory__sub">
               <!-- 区块头「学习调控」已撤（2026-11-05 用户定稿）：各小节标签自带语义与计数，
                    头部那行只是又一层包装 -->
               <!-- P3-41（设计评审）：子块改纯语义「待我处理」，计数跟在标签后。
@@ -488,11 +477,7 @@
             <!-- 有内容/在加载/失败才开 body：纯空态不再垫一层内衬 -->
             <div v-if="reviewLoading || reviewLoadFailed || reviewRows.length" class="band__body">
               <div v-if="reviewLoading" class="chart__loading"><SkeletonLoader variant="lines" :count="3" /></div>
-              <div v-else-if="reviewLoadFailed" class="chart__empty" role="alert">
-                <strong>复习清单暂时取不到</strong>
-                <p>{{ NETWORK_UNAVAILABLE_MSG }}</p>
-                <button type="button" class="chart__retry" @click="loadReviews">重试</button>
-              </div>
+              <LearningStateErrorBlock v-else-if="reviewLoadFailed" title="复习清单暂时无法读取" @retry="loadReviews" />
               <ul v-else class="rlist__rows">
                 <li v-for="r in reviewRows" :key="r.key" class="rlist__row">
                   <span class="rlist__name">{{ r.name }}</span>
@@ -527,11 +512,7 @@
             </div>
             <div class="band__body">
               <div v-if="!masteryLoaded" class="chart__loading"><SkeletonLoader variant="lines" :count="3" /></div>
-              <div v-else-if="!masteryOk" class="chart__empty" role="alert">
-                <strong>掌握分布暂时取不到</strong>
-                <p>{{ NETWORK_UNAVAILABLE_MSG }}</p>
-                <button type="button" class="chart__retry" @click="loadMastery">重试</button>
-              </div>
+              <LearningStateErrorBlock v-else-if="!masteryOk" title="掌握分布暂时无法读取" @retry="loadMastery" />
               <div v-else-if="!masteryBuckets.total" class="chart__empty">
                 <strong>还没有知识点数据</strong>
                 <!-- 空态精简（2026-11-06 审计 §7.3）：三档名称下方图例已列全，这里不再复述 -->
@@ -562,9 +543,8 @@
             </div>
           </section>
           <!-- P1 修复：learnerCenter 失败提示 -->
-          <section v-if="learnerCenterLoadFailed" class="card sidecard" role="alert">
-            <span class="kicker">学习记录</span>
-            <p class="chart__empty">学习记录加载失败，请刷新页面重试。</p>
+          <section v-if="learnerCenterLoadFailed" class="card sidecard">
+            <LearningStateErrorBlock title="学习记录暂时无法读取" :busy="learnerCenterLoading" @retry="loadLearnerCenter" />
           </section>
           <!-- 学习偏好默认折叠（2026-11-05 屏效比）：相对固定的用户画像每次展开 6 行很占地方——
                默认一行摘要（值的前两项 + 「等 N 项」），点开看全部（details 原生可达） -->
@@ -604,7 +584,6 @@ import { useRoute, useRouter } from 'vue-router';
 import request from '@/utils/api';
 import { toast } from '@/utils/toast';
 import { localStorageSafe } from '@/utils/storage';
-import { metricsAPI } from '@/api/metrics';
 import { learningAPI } from '@/api/learning';
 import { aiTeachingAPI } from '@/api/aiTeaching';
 import { useUserStore } from '@/stores/user';
@@ -621,6 +600,8 @@ import AiContentNote from '@/components/AiContentNote.vue';
 import V2Footer from './V2Footer.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
+import LearningStateErrorBlock from './LearningStateErrorBlock.vue';
+import { useLearningStateAuxLoads } from './useLearningStateAuxLoads';
 import { localDateKeyFromIso } from '@/utils/date';
 import { RECENT_WINDOW_DAYS, RECENT_WINDOW_LABEL, recentDays } from '@/utils/recentWindow';
 import { computeStreakDays } from './streak';
@@ -699,11 +680,6 @@ function fmtMetric(v: unknown): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-/* 图表/台账加载失败共用文案（此前三处各抄一份，改文案时容易漏改） */
-const NETWORK_UNAVAILABLE_MSG = '网络或服务暂时不可用，稍后再试。';
-
-const current = ref<Record<string, any> | null>(null);
-const warnings = ref<Array<Record<string, any>>>([]);
 const trendLoading = ref(true);
 const trendError = ref(false);
 /* 趋势窗口（2026-11-05 用户定稿）：近 7 天 / 近 30 天 / 近 90 天三档。
@@ -1367,6 +1343,10 @@ const stateReadFailed = computed(() =>
 const stateReading = computed(() => trendLoading.value || kpiLoading.value || reviewLoading.value);
 const stateLoading = computed(() => !hasStateRecords.value && !stateReadFailed.value && stateReading.value);
 const stateEmpty = computed(() => !hasStateRecords.value && !stateReadFailed.value && !stateReading.value);
+/* 四个主数据源全部失败（断网/后端不可用）：整页只留一张失败卡 + 一个重试，不再摊开 7 块碎片告警。 */
+const stateAllFailed = computed(() => sessionsLoaded.value && !sessionsOk.value
+  && masteryLoaded.value && !masteryOk.value && !trendLoading.value && trendError.value
+  && !reviewLoading.value && reviewLoadFailed.value);
 
 /* ---------- 复习台账（既有 GET /ai-teaching/review/due + /review/plan，学习台同源） ----------
    due = 全部到期清单（上限 20），retention 0-1 就是条宽与百分比；
@@ -1430,7 +1410,7 @@ const reviewMeta = computed(() => {
 
 const masteryMeta = computed(() => {
   if (!masteryLoaded.value) return '读取中';
-  if (!masteryOk.value) return '读取失败';
+  if (!masteryOk.value) return '';
   const { mastered, total } = masteryBuckets.value;
   return total ? `${mastered} / ${total} 个知识点` : '暂无知识点';
 });
@@ -1949,7 +1929,7 @@ const guideActions = computed(() => {
     空态下按钮点了没有落点，只会让用户怀疑“点了没反应”。
     诊断自报无证据时一并撤下（state/iphone/6）：无证据支撑的调整不该被「采用」。 */
 const hasAdvisoryAction = computed(() =>
-  !reviewLacksEvidence.value
+  !guidanceLoadFailed.value && !reviewLacksEvidence.value
   && (pendingAdjust.value.length > 0 || guideActions.value.length > 0)
 );
 
@@ -2014,13 +1994,30 @@ const preferenceSummary = computed(() => {
   return items.length > 2 ? `${head} 等 ${items.length} 项` : head;
 });
 
-const learnerCenter = ref<Record<string, any> | null>(null);
+/* 辅助数据源（当前状态/预警/学习记录）连同失败标记抽进 composable：本地文件超 500 行只许降。 */
+const {
+  current, warnings, learnerCenter, currentLoadFailed, warningsLoadFailed,
+  learnerCenterLoadFailed, warningsLoading, learnerCenterLoading, stateReloading,
+  loadCurrentState, loadWarnings, loadLearnerCenter
+} = useLearningStateAuxLoads();
 // P1 修复：各数据源失败标记（此前 .catch 吞错 → 错误伪装成无数据）
-const currentLoadFailed = ref(false);
-const warningsLoadFailed = ref(false);
-const learnerCenterLoadFailed = ref(false);
 const guidanceLoadFailed = ref(false);
 const guidanceLoading = ref(false);
+async function retryAdvisory() {
+  await Promise.allSettled([loadGuidance(), loadWarnings()]);
+}
+async function reloadAll() {
+  if (stateReloading.value) return;
+  stateReloading.value = true;
+  try {
+    await Promise.allSettled([
+      loadTrends(), loadSessions(), loadReviews(), loadMastery(),
+      loadGuidance(), loadWarnings(), loadLearnerCenter(), loadCurrentState()
+    ]);
+  } finally {
+    stateReloading.value = false;
+  }
+}
 
 onMounted(() => {
   window.addEventListener('resize', placeTip);
@@ -2030,22 +2027,9 @@ onMounted(() => {
   // 复习台账 / 掌握分布 / 顶部「已掌握知识点」共用这两个既有接口
   void loadReviews();
   void loadMastery();
-
-  metricsAPI.getCurrentState()
-    .then((v) => { current.value = v as Record<string, any> | null; })
-    .catch(() => { currentLoadFailed.value = true; });
-
-  request.get('/state/warnings')
-    .then((r) => {
-      const w = unwrap<{ warnings?: Array<Record<string, any>> }>(r);
-      warnings.value = w?.warnings ?? (Array.isArray(w) ? (w as unknown as Array<Record<string, any>>) : []);
-    })
-    .catch(() => { warningsLoadFailed.value = true; });
-
-  request.get('/users/me/learner-center', { params: { scope: 'global' } })
-    .then((r) => { learnerCenter.value = unwrap(r) as Record<string, any>; })
-    .catch(() => { learnerCenterLoadFailed.value = true; });
-
+  void loadCurrentState();
+  void loadWarnings();
+  void loadLearnerCenter();
   void loadGuidance();
 });
 onBeforeUnmount(() => window.removeEventListener('resize', placeTip));
@@ -2216,6 +2200,8 @@ function loadGuidance() {
   }
   .state__col { display: contents; }
   .state__trend { grid-column: 1 / -1; }
+  /* 会话读取失败条在双栏下占整行：此前 auto-place 只占左栏，右半屏空出一大块（2026-12-19 错误态走查）。 */
+  .state__inline-error { grid-column: 1 / -1; }
   /* 全空态整卡横贯双栏（不占格子，避免 auto-placement 把 side 顶下去留两处空洞） */
   .state__hero { grid-column: 1 / -1; }
   /* 用 state__adv 这个放置专用类别名，不写第二处 `.advisory {`：

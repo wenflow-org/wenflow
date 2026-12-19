@@ -162,7 +162,7 @@ describe('学习状态页数据门（#41）', () => {
     expect(w.find('.kpis').exists()).toBe(false);
   });
 
-  it('读取失败（各数据源拒绝）：不出「正在积累中」空态，给可重试的失败提示', async () => {
+  it('四个主数据源全失败：整页收成一张失败态（一个重试），不摊开碎片告警', async () => {
     getMock.mockImplementation((url: string) => {
       const u = String(url);
       if (u.includes('/state/trends')) return Promise.reject(new Error('boom'));
@@ -174,10 +174,136 @@ describe('学习状态页数据门（#41）', () => {
     const w = mount(V2LearningState);
     await flushPromises();
 
+    // 2026-12-19 错误态走查：此前同屏 7 块碎片告警 + 5 个不同文案的重试按钮；
+    // 现在四个主数据源全失败时只留 V2ResultState 一张整卡、一个「重新加载」。
+    expect(w.find('.state__hero').exists()).toBe(true);
+    expect(w.find('.v2result--error').exists()).toBe(true);
+    expect(w.text()).toContain('学习状态加载失败');
+    expect(w.text()).toContain('网络或服务暂时不可用，请稍后再试。');
+    expect(w.text()).toContain('重新加载');
+    expect(w.text()).not.toContain('正在积累中');
+    expect(w.text()).not.toContain('学习趋势暂时无法读取');
+    expect(w.text()).not.toContain('AI 建议暂时无法读取');
+    expect(w.text()).not.toContain('复习清单暂时无法读取');
+    expect(w.find('.chart__empty').exists()).toBe(false);
+    expect(w.findAll('main button')).toHaveLength(1);
+
+    // 原地重试会重拉全部主数据源（不是只重拉某一块）
+    const sessionCalls = () => getMock.mock.calls.filter(([u]) => String(u).includes('/users/me/sessions')).length;
+    const before = sessionCalls();
+    await w.find('.v2result__action').trigger('click');
+    await flushPromises();
+    expect(sessionCalls()).toBe(before + 1);
+    expect(w.find('.v2result--error').exists()).toBe(true);
+  });
+
+  it('局部失败：内联错误统一「暂时无法读取」+ 统一说明/重试，不再出现旧碎片文案', async () => {
+    getMock.mockImplementation((url: string) => {
+      const u = String(url);
+      if (u.includes('/state/trends')) return Promise.reject(new Error('boom'));
+      if (u.includes('/ai-teaching/review/due')) return Promise.reject(new Error('boom'));
+      if (u.includes('/users/me/sessions')) {
+        return Promise.resolve({ success: true, data: [{ startTime: new Date().toISOString(), durationMinutes: 30 }] });
+      }
+      if (u.includes('/learning/concept-graph')) return Promise.resolve({ success: true, data: { nodes: [] } });
+      if (u.includes('/state/warnings')) return Promise.resolve({ success: true, data: { warnings: [] } });
+      if (u.includes('/adaptive-guidance/copy')) {
+        return Promise.resolve({ success: true, data: { copy: { ...FATIGUE_COPY, todayActions: [] }, decisions: [] } });
+      }
+      return Promise.resolve({ success: true, data: { items: [] } });
+    });
+    const w = mount(V2LearningState);
+    await flushPromises();
+
     expect(w.find('.state__hero').exists()).toBe(false);
-    expect(w.text()).toContain('学习时长与连续天数暂时无法读取');
-    expect(w.text()).toContain('重新读取');
-    expect(w.find('.chart__empty').exists()).toBe(true);
+    expect(w.text()).toContain('学习趋势暂时无法读取');
+    expect(w.text()).toContain('复习清单暂时无法读取');
+    expect(w.text()).not.toContain('暂时取不到');
+    expect(w.text()).not.toContain('加载失败，请刷新页面重试');
+    const retryBtns = w.findAll('main button.chart__retry');
+    expect(retryBtns.length).toBeGreaterThanOrEqual(2);
+    expect(retryBtns.every((b) => b.text() === '重新读取')).toBe(true);
+    // 每个内联错误块都带同一句说明
+    const errorBlocks = w.findAll('main .chart__empty').filter((b) => b.text().includes('暂时无法读取'));
+    expect(errorBlocks).toHaveLength(2);
+    expect(errorBlocks.every((b) => b.text().includes('网络或服务暂时不可用，稍后再试。'))).toBe(true);
+  });
+
+  it('调控建议 + 预警同时读取失败：合成一块错误提示（含两个数据源），不再三连重复', async () => {
+    const base = {
+      sessions: [{ startTime: new Date().toISOString(), durationMinutes: 30 }],
+      nodes: [],
+      warnings: []
+    };
+    mockApi(base);
+    const prev = getMock.getMockImplementation()!;
+    getMock.mockImplementation((url: string) => {
+      const u = String(url);
+      if (u.includes('/adaptive-guidance/copy')) return Promise.reject(new Error('boom'));
+      if (u.includes('/state/warnings')) return Promise.reject(new Error('boom'));
+      return prev(url);
+    });
+    const w = mount(V2LearningState);
+    await flushPromises();
+
+    expect(w.find('.state__hero').exists()).toBe(false);
+    expect(w.text()).toContain('AI 建议暂时无法读取');
+    expect(w.text()).toContain('预警数据也未能读取');
+    expect(w.findAll('main .chart__empty').filter((b) => b.text().includes('AI 建议暂时无法读取'))).toHaveLength(1);
+    expect(w.text()).not.toContain('AI 建议暂时取不到');
+    expect(w.text()).not.toContain('可重新加载');
+    expect(w.text()).not.toContain('当前没有特别建议');
+    expect(w.find('.advisory__sub').exists()).toBe(false);
+
+    // 该块的「重新读取」同时重拉 guidance 与 warnings
+    const guidanceCalls = () => getMock.mock.calls.filter(([u]) => String(u).includes('/adaptive-guidance/copy')).length;
+    const warningCalls = () => getMock.mock.calls.filter(([u]) => String(u).includes('/state/warnings')).length;
+    const g0 = guidanceCalls(); const w0 = warningCalls();
+    await w.find('main .chart__empty button').trigger('click');
+    await flushPromises();
+    expect(guidanceCalls()).toBe(g0 + 1);
+    expect(warningCalls()).toBe(w0 + 1);
+  });
+
+  it('仅会话接口失败：错误条占整行（state__inline-error），建议区不冒充新用户空态', async () => {
+    mockApi({
+      sessions: [{ startTime: new Date().toISOString(), durationMinutes: 30 }],
+      nodes: []
+    });
+    const prev = getMock.getMockImplementation()!;
+    getMock.mockImplementation((url: string) => {
+      if (String(url).includes('/users/me/sessions')) return Promise.reject(new Error('boom'));
+      return prev(url);
+    });
+    const w = mount(V2LearningState);
+    await flushPromises();
+
+    const inline = w.find('.state__inline-error');
+    expect(inline.exists()).toBe(true);
+    expect(inline.text()).toContain('学习时长与连续天数暂时无法读取');
+    expect(inline.text()).toContain('网络或服务暂时不可用，稍后再试。');
+    expect(inline.find('button').text()).toBe('重新读取');
+    expect(w.text()).not.toContain('完成第一次学习后，这里会出现 AI 建议。');
+    expect(w.text()).toContain('部分学习数据暂时无法读取，建议稍后再看。');
+    expect(w.find('.state__hero').exists()).toBe(false);
+  });
+
+  it('学习记录接口失败：显示统一错误块与可重试按钮（不再只叫用户刷新整页）', async () => {
+    mockApi({ sessions: [{ startTime: new Date().toISOString(), durationMinutes: 30 }], nodes: [] });
+    const prev = getMock.getMockImplementation()!;
+    getMock.mockImplementation((url: string) => {
+      if (String(url).includes('/users/me/learner-center')) return Promise.reject(new Error('boom'));
+      return prev(url);
+    });
+    const w = mount(V2LearningState);
+    await flushPromises();
+
+    const side = w.find('.side');
+    expect(side.text()).toContain('学习记录暂时无法读取');
+    expect(side.text()).toContain('网络或服务暂时不可用，稍后再试。');
+    expect(side.text()).not.toContain('加载失败，请刷新页面重试');
+    const block = side.findAll('.chart__empty').find((b) => b.text().includes('学习记录暂时无法读取'))!;
+    expect(block.find('button').text()).toBe('重新读取');
   });
 
   it('近 7 天有真实分钟：正常渲染 skill 文案与自动处理块', async () => {
