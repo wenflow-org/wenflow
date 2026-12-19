@@ -344,3 +344,124 @@ describe('学习台路径读取失败不得伪装成空态（2026-12-08 审计�
     expect(w.find('.action--empty').exists()).toBe(false);
   });
 });
+
+describe('学习台会话读取失败（2026-12-19 状态矩阵走查）', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    userState.user = { id: 'u-fail-sessions', name: '老同学' };
+    localStorage.clear();
+    getMock.mockReset();
+    getStats.mockReset();
+    getPaths.mockReset();
+    getAdaptiveGuidance.mockReset();
+    getRetentionProbesDue.mockReset();
+  });
+
+  it('sessions 失败：不说今日已学 0 分钟 / 还没开始学习；点重试恢复后错误要消失', async () => {
+    let sessionsFail = true;
+    getStats.mockResolvedValue({});
+    getPaths.mockResolvedValue([makePath()]);
+    getAdaptiveGuidance.mockResolvedValue(null);
+    getRetentionProbesDue.mockResolvedValue([]);
+    getMock.mockImplementation((url: string) => {
+      const u = String(url);
+      if (u.includes('/users/me/sessions')) {
+        if (sessionsFail) return Promise.reject(new Error('boom'));
+        return Promise.resolve({ data: [{ startTime: new Date().toISOString(), durationMinutes: 30 }] });
+      }
+      if (u.includes('/ai-teaching/review/plan')) return Promise.resolve({ data: { items: [] } });
+      if (u.includes('/ai-teaching/review/due')) return Promise.resolve({ data: { items: [] } });
+      if (u.includes('/achievements/all')) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: {} });
+    });
+    const w = mount(V2Dashboard, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+
+    const err = w.find('.dash__source-fail');
+    expect(err.exists()).toBe(true);
+    expect(err.attributes('role')).toBe('alert');
+    expect(err.text()).toContain('学习记录加载失败，节奏暂不可用。');
+    // 失败时不能把空数组当成「今天 0 分钟」「还没开始学习」
+    expect(w.find('.action__today').text()).toContain('今日学习时长暂时无法读取');
+    expect(w.find('.action__today').text()).not.toContain('今日已学 0 分钟');
+    expect(w.text()).not.toContain('还没开始学习，随时可以从第一小节切入');
+    expect(w.find('.week__stats').exists()).toBe(false);
+    expect(w.find('.week__notes').exists()).toBe(false);
+
+    // 局部失败恢复后点原地重试：sourceFailed.week 必须清掉，否则数据回来了错误条还赖着
+    sessionsFail = false;
+    await w.find('.dash__source-retry').trigger('click');
+    await flushPromises();
+    expect(w.find('.dash__source-fail').exists()).toBe(false);
+    expect(w.text()).not.toContain('学习记录加载失败');
+    expect(w.find('.action__today').text()).toContain('今日已学 30 分钟');
+    expect(w.find('.week__stats').exists()).toBe(true);
+  });
+
+  it('sessions 失败且今天有进行中任务：时长不冒 0，保留任务进度语义', async () => {
+    userState.user = { id: 'u-fail-sessions-2', name: '老同学2' };
+    getStats.mockResolvedValue({});
+    getPaths.mockResolvedValue([
+      makePath({
+        milestones: [
+          {
+            title: '阶段一',
+            subtasks: [{ id: 'task-1', title: '第 1 节', status: 'in_progress', estimatedMinutes: 25 }],
+          },
+        ],
+      }),
+    ]);
+    getAdaptiveGuidance.mockResolvedValue(null);
+    getRetentionProbesDue.mockResolvedValue([]);
+    getMock.mockImplementation((url: string) => {
+      if (String(url).includes('/users/me/sessions')) return Promise.reject(new Error('boom'));
+      if (String(url).includes('/achievements/all')) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: { items: [] } });
+    });
+    const w = mount(V2Dashboard, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+
+    const today = w.find('.action__today').text();
+    expect(today).toContain('今日学习时长暂时无法读取');
+    expect(today).toContain('继续上次进度');
+    expect(today).not.toContain('今日已学');
+    expect(w.find('.dash__source-fail').exists()).toBe(true);
+  });
+});
+
+describe('学习台 guidance 读取失败时的主路径回退（2026-12-19 状态矩阵走查）', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    localStorage.clear();
+    getMock.mockReset();
+    getStats.mockReset();
+    getPaths.mockReset();
+    getAdaptiveGuidance.mockReset();
+    getRetentionProbesDue.mockReset();
+  });
+
+  it('guidance 不可用：回退到 updatedAt 最近的可学路径，而不是数组第一条', async () => {
+    userState.user = { id: 'u-guidance-fallback', name: '多路径同学' };
+    const recentlyStudied = makePath({ id: 'lp-recent', title: '最近在学的路径', updatedAt: '2026-12-19T10:10:00.000Z' });
+    const newerButStale = makePath({ id: 'lp-stale', title: '新建但很久没动的路径', updatedAt: '2026-12-19T06:05:29.000Z' });
+    const w = await mountDashboard({ paths: [newerButStale, recentlyStudied], guidance: null });
+    // 正常 guidance 在场时本来会指向最近在学的路径；guidance 失败不能悄悄换成另一条
+    expect(w.find('.action__from').text()).toContain('最近在学的路径');
+    expect(w.find('.action__from').text()).not.toContain('新建但很久没动的路径');
+  });
+
+  it('guidance 可用：仍以 summary.path.pathId 为准，不被 updatedAt 抢走', async () => {
+    userState.user = { id: 'u-guidance-guided', name: '多路径同学2' };
+    const recentlyUpdated = makePath({ id: 'lp-recent-2', title: '最近更新的路径', updatedAt: '2026-12-19T10:10:00.000Z' });
+    const guided = makePath({ id: 'lp-guided-2', title: 'guidance 指定的路径', updatedAt: '2026-12-19T01:00:00.000Z' });
+    const w = await mountDashboard({
+      paths: [recentlyUpdated, guided],
+      guidance: { summary: { path: { pathId: 'lp-guided-2' } } },
+    });
+    expect(w.find('.action__from').text()).toContain('guidance 指定的路径');
+  });
+});

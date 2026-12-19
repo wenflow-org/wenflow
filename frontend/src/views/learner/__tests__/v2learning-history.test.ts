@@ -60,7 +60,7 @@ const SESSIONS = [
   { id: 's5', taskId: 't5', taskTitle: '任务五', status: 'discarded', startTime: '2026-09-14T08:00:00Z', durationMinutes: 93 },
 ];
 
-async function mountHistory(sessions: unknown[] = SESSIONS, paths: unknown[] = []) {
+async function mountHistory(sessions: unknown[] = SESSIONS, paths: unknown[] = [], monthFailure?: { fail: boolean }) {
   getMock.mockImplementation((url: string, config?: { params?: { limit?: number } }) => {
     if (String(url).includes('/learning/paths/overview')) {
       return Promise.resolve({ data: paths });
@@ -70,6 +70,7 @@ async function mountHistory(sessions: unknown[] = SESSIONS, paths: unknown[] = [
     }
     if (String(url).includes('/users/me/sessions')) {
       if (config?.params?.limit === 1) return Promise.resolve({ data: [], total: sessions.length });
+      if (monthFailure?.fail && config?.params?.limit === 500) return Promise.reject(new Error('boom'));
       return Promise.resolve({ data: sessions, total: sessions.length });
     }
     return Promise.resolve({ data: {} });
@@ -259,6 +260,54 @@ describe('V2LearningHistory', () => {
     expect(w.find('.v2result__action').text()).toBe('去学习台');
     expect(w.text()).toContain('去规划一个目标');
     expect(w.find('.history__empty-goal').exists()).toBe(true);
+  });
+
+  it('整月接口失败：不把清空当本月 0 分钟，显示错误与重新读取，重试成功后才恢复月卡', async () => {
+    const monthFailure = { fail: true };
+    const w = await mountHistory(SESSIONS, [], monthFailure);
+    const failLine = w.find('.month__fail');
+    expect(failLine.exists()).toBe(true);
+    expect(failLine.attributes('role')).toBe('alert');
+    expect(failLine.text()).toContain('学习节奏暂时无法读取');
+    expect(failLine.text()).toContain('重新读取');
+    // 失败不得显示「本月 0 分钟 / 0 天有学习 / 0 次会话」和空白格子
+    const monthCard = w.find('.history__month');
+    expect(monthCard.text()).not.toContain('0 分钟');
+    expect(monthCard.text()).not.toContain('0 天有学习');
+    expect(monthCard.text()).not.toContain('0 次会话');
+    expect(w.find('.month__grid').exists()).toBe(false);
+
+    monthFailure.fail = false;
+    await failLine.find('button').trigger('click');
+    await flushPromises();
+    expect(w.find('.month__fail').exists()).toBe(false);
+    expect(w.find('.month__grid').exists()).toBe(true);
+    expect(w.find('.month__meta').text()).toContain('9月');
+  });
+
+  it('首屏列表与整月都失败：点一次「重新加载」同时恢复列表和月卡（不留二级错误）', async () => {
+    let fail = true;
+    getMock.mockImplementation((url: string, config?: { params?: { limit?: number } }) => {
+      if (String(url).includes('/learning/paths/overview')) return Promise.resolve({ data: [] });
+      if (String(url).includes('/users/me/sessions')) {
+        if (fail) return Promise.reject(new Error('boom'));
+        if (config?.params?.limit === 500) return Promise.resolve({ data: SESSIONS, total: SESSIONS.length });
+        return Promise.resolve({ data: SESSIONS, total: SESSIONS.length });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    await flushPromises();
+    expect(w.find('.errorbar').exists()).toBe(true);
+    expect(w.find('.history__month').exists()).toBe(false);
+
+    fail = false;
+    await w.find('.errorbar__retry').trigger('click');
+    await flushPromises();
+    expect(w.find('.errorbar').exists()).toBe(false);
+    expect(w.find('.history__month').exists()).toBe(true);
+    expect(w.find('.month__fail').exists()).toBe(false);
+    expect(w.find('.month__grid').exists()).toBe(true);
   });
 
   it('已有学习路径但没有会话：不再误报「还没有目标？」，改给查看学习路径入口', async () => {

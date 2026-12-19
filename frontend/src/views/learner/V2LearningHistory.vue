@@ -32,10 +32,10 @@
             @click="setDayFilter('')"
           >查看全部</button>
         </div>
-
         <!-- P2-33（设计评审）：三统计全部加「本月」限定——与顶部「累计」口径分家，不再同词不同值。
              2026-11-24：月份已在卡头「2026年11月」写明，后两项不再复读「本月」。 -->
-        <div class="month__meta">
+        <p v-if="monthFailed" class="month__meta month__empty month__fail" role="alert">{{ monthScopeLabel }}学习节奏暂时无法读取。<button type="button" class="month__clear" @click="loadMonth">重新读取</button></p>
+        <div v-if="!monthFailed" class="month__meta">
           <span>{{ monthScopeLabel }} <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}</span>
           <span><b>{{ monthTotals.days }}</b> 天有学习</span>
           <span><b>{{ monthTotals.sessions }}</b> 次会话</span>
@@ -55,7 +55,7 @@
           {{ monthLabel }}暂无记录<template v-if="prevMonthCount !== null"> · 上月 {{ prevMonthCount }} 项</template>
         </p>
 
-        <div class="month__grid">
+        <div v-if="!monthFailed" class="month__grid">
           <span v-for="w in weekdayLabels" :key="w" class="month__wd">{{ w }}</span>
           <button
             v-for="(c, i) in monthCells"
@@ -71,13 +71,13 @@
             @click="toggleDay(c)"
           >{{ c.dayNum }}</button>
         </div>
-        <p v-if="selectedDate" class="month__filter">只看 {{ dayDate(selectedDate) }} 的记录。</p>
+        <p v-if="selectedDate && !monthFailed" class="month__filter">只看 {{ dayDate(selectedDate) }} 的记录。</p>
       </section>
 
       <!-- 错误 -->
       <div v-if="loadError" class="errorbar" role="alert">
         {{ loadError }}
-        <button type="button" class="errorbar__retry" @click="load(true)">重新加载</button>
+        <button type="button" class="errorbar__retry" @click="retryHistory">重新加载</button>
       </div>
 
       <!-- 加载 -->
@@ -776,13 +776,13 @@ function syncMonthCursorToLatestRecord() {
   monthCursor.value = { year: d.getFullYear(), month: d.getMonth() };
 }
 
-onMounted(async () => {
-  // 顺序即契约：列表分页请求必须先发（回归测试锁 listCalls[0] = {page:1,limit:30}），整月日历随后。
-  // P2-33②：先等列表首屏回来，把月游标定位到最近有记录的月份，再拉整月
+/** 首屏加载与整页「重新加载」共用：先列表（回归锁 listCalls[0]），定月游标后再拉整月（重试也要重拉月卡）。 */
+async function retryHistory() {
   await load(true);
   syncMonthCursorToLatestRecord();
-  void loadMonth();
-});
+  await loadMonth();
+}
+onMounted(() => { void retryHistory(); });
 </script>
 
 <style scoped>

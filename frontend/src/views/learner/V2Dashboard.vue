@@ -124,7 +124,7 @@
 
           <!-- 路径读取失败：与「真的没有路径」分开呈现。旧实现把失败读成空态，
                有路径的用户会看到新手引导卡，误以为自己还没规划过。 -->
-          <section v-if="!primaryPath && sourceFailed.paths" class="card action action--alert">
+          <section v-if="!primaryPath && sourceFailed.paths" class="card action action--alert" role="alert">
             <div class="action__eyebrow action__eyebrow--alert">
               <span>数据读取失败</span>
             </div>
@@ -237,7 +237,7 @@
                    「跳去学习历史」，归档本身只在个人中心维护。 -->
               <router-link to="/user/learning-history" class="link-muted">全部历史 ›</router-link>
             </div>
-            <div v-if="sourceFailed.week" class="dash__source-fail">学习记录加载失败，节奏暂不可用。<button type="button" class="dash__source-retry" @click="loadAll">重试</button></div>
+            <div v-if="sourceFailed.week" class="dash__source-fail" role="alert">学习记录加载失败，节奏暂不可用。<button type="button" class="dash__source-retry" @click="loadAll">重试</button></div>
             <!-- 7 天打卡条常驻（2026-11-07 用户走查 图3/图4）：原先 0 分钟时整条日历被
                  换成「完成第一次学习后，这里会显示每日时长」的虚线空框——今天依然是
                  11月7日周六，把日历藏起来只让首页像个没数据的毛坯房，还让 PC 双栏的
@@ -265,7 +265,7 @@
             </div>
             <!-- 节奏汇总（2026-11-29 定稿）：连续天数从页头胶囊并进来，与近 7 天分钟、
                  有学习天数同一行；三项都是同一组节奏指标，不再拆两颗彩色胶囊。 -->
-            <div v-if="hasAnyMinutes || streakDays > 0" class="week__stats">
+            <div v-if="(hasAnyMinutes || streakDays > 0) && !sourceFailed.week" class="week__stats">
               <template v-if="hasAnyMinutes">
                 <!-- C-07（2026-12-18 文案去重）：窗口词已在卡题「近 7 天节奏」，读数不再重复前缀。 -->
                 <span><b>{{ weekTotalParts.value }}</b> {{ weekTotalParts.unit }}</span>
@@ -273,7 +273,7 @@
               </template>
               <span v-if="streakDays > 0">连续 <b>{{ streakDays }}</b> 天</span>
             </div>
-            <div v-if="(streakNote && streakDays === 0) || nearestAchievement" class="week__notes">
+            <div v-if="!sourceFailed.week && ((streakNote && streakDays === 0) || nearestAchievement)" class="week__notes">
               <p v-if="streakNote && streakDays === 0" class="week__note">
                 <span>{{ streakNote }}</span>
               </p>
@@ -472,10 +472,8 @@ async function loadAll() {
   }
   const [statsR, pathsR, sessionsR, achR, dueR, planR] = fastGroup;
   if (statsR.status === 'fulfilled') stats.value = statsR.value as Record<string, any>;
-  if (pathsR.status === 'fulfilled') paths.value = pathsR.value as unknown as Array<Record<string, any>>;
-  else sourceFailed.value.paths = true; // 路径失败不得被读成「没有路径」
-  if (sessionsR.status === 'fulfilled') sessions.value = sessionsR.value;
-  else sourceFailed.value.week = true; // 近 7 天节奏依赖 sessions
+  if (pathsR.status === 'fulfilled') { paths.value = pathsR.value as unknown as Array<Record<string, any>>; sourceFailed.value.paths = false; } else sourceFailed.value.paths = true; // 路径失败不得被读成「没有路径」
+  if (sessionsR.status === 'fulfilled') { sessions.value = sessionsR.value; sourceFailed.value.week = false; } else sourceFailed.value.week = true; // 近 7 天节奏依赖 sessions
   if (achR.status === 'fulfilled') achievements.value = unwrapArray(achR.value);
   /* 复习数据失败不再单区块报错：提醒已收成行动卡一行，取不到就安静地不显示 */
   if (dueR.status === 'fulfilled') {
@@ -525,10 +523,18 @@ const primaryPath = computed<PathView | null>(() => {
   const guided = guidedId ? paths.value.find((x) => x.id === guidedId) : undefined;
   // 渐进式路径在「后续阶段设计」时 phase 可能仍是 stage_design，但 canStartLearning=true：
   // 这类路径必须继续作为主路径展示（不能被当成还在生成而让看板停在 generating/attention）。
-  const p = guided ?? paths.value.find((x) => {
+  // 2026-12-19：guidance 读取失败时不能按数组/创建时间乱挑第一条（会把「今日行动」换成另一条旧路径），
+  // 回退到最近有变动（updatedAt 最新）的可学路径；没有 updatedAt 时保持原数组顺序。
+  const candidates = paths.value.filter((x) => {
     const lc = x.generationLifecycle;
     return x.status !== 'completed' && (lc?.canStartLearning === true || lc?.phase === 'ready');
-  }) ?? paths.value[0];
+  });
+  const mostRecent = [...candidates].sort((a, b) => {
+    const ta = Date.parse(String(a.updatedAt || ''));
+    const tb = Date.parse(String(b.updatedAt || ''));
+    return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+  })[0];
+  const p = guided ?? mostRecent ?? paths.value[0];
   return toPathView(p);
 });
 
@@ -791,6 +797,10 @@ const todayBarPct = computed(() => {
 });
 /* 进度文案只报真实已学分钟；今日任务状态单独说，不再造「今日目标 25 分钟」。 */
 const todayProgressText = computed(() => {
+  if (sourceFailed.value.week) {
+    const suffix = !todayTask.value ? '' : todayTaskDone.value ? ' · 今天这节课已完成' : todayTaskStatus.value === 'in_progress' ? ' · 继续上次进度' : ' · 这节课还没开始';
+    return `今日学习时长暂时无法读取${suffix}`;
+  }
   const done = todayMinutes.value;
   const learned = `今日已学 ${done} 分钟`;
   if (!todayTask.value) return learned;
@@ -986,6 +996,7 @@ const todayStr = localDateKey(new Date());
 
 /** 激励行：空态不写占位说明（2026-12-17 用户走查）；有学习记录时才给行动建议 */
 const streakNote = computed(() => {
+  if (sourceFailed.value.week) return '';
   if (streakDays.value > 0) return todayMinutes.value > 0 ? '连续学习已保持' : '今日尚未记录 · 学习后即可延续连续学习';
   if (pageState.value === 'empty') return '';
   /* 2026-12-05 走查：原句把没学过的人当成欠了一笔「记录」，火焰图标又加一层催办感；
