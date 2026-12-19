@@ -7,6 +7,7 @@ import type { EndIntentVerdict } from './student-intent';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
 import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import type { ArbitratedTeachingKnowledgePointState } from './KnowledgeStateService';
+import { mainAssistantMessages } from './teaching-main-transcript';
 
 type TeachingStateContext = {
   pendingCheckpoint?: TeachingCheckpoint;
@@ -112,9 +113,8 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
     // 按设计是复述——不参与判定、也不留标记（无标记的历史行天然当不了「上一问复述」）。
     const candidateRecallOnLabeled = checkpointCandidate && !anchorTarget
       ? isCheckpointAnswerAlreadyGiven(checkpointCandidate, [
-        ...updatedMessages
-          .filter((m: TeachingSessionMessage) => m?.role === 'assistant')
-          .map((m: TeachingSessionMessage) => String((m as { content?: unknown }).content ?? '')),
+        ...mainAssistantMessages(updatedMessages)
+          .map((m) => String((m as { content?: unknown }).content ?? '')),
         teachingOutput.reply,
         // 布题轮板书面（修复批 10-D1，交流体验评审 §19.2#1 答案提前暴露）：本轮随消息下发的
         // 板面/配图也算「教师已贴标签的面」——u04 实证板书挂「净占用现金 830」而教师四轮追问
@@ -483,6 +483,15 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
       const emittedConcept = checkpointEmittedThisTurn
         ? String(teachingState.pendingCheckpoint?.conceptName ?? '').trim()
         : '';
+      // 2026-12-19 证据缺口收束：按“独立证据数是否增长”记连续无进展轮次；
+      // dialogue profile 连续 EVIDENCE_GAP_CLOSE_TURNS 轮无新独立证据时，下一回合由
+      // resolveLessonPhaseTurn 转入 close（到 close 上限后走普通完成确认/待验证收口，
+      // 不伪造 lessonReport.met，也不把证据当硬完成闸门）。
+      const previousReport = previousLessonReport as { independentKcs?: unknown } | null | undefined;
+      const previousIndependentCount = Array.isArray(previousReport?.independentKcs) ? previousReport.independentKcs.length : 0;
+      const currentIndependentCount = Array.isArray(contractEvaluation?.independentKcs) ? contractEvaluation.independentKcs.length : 0;
+      const previousGapTurns = Math.max(0, Number(phaseView.state.evidenceGapTurns) || 0);
+      const evidenceGapTurns = currentIndependentCount > previousIndependentCount ? 0 : previousGapTurns + 1;
       teachingState.lessonPhase = {
         ...settleLessonPhase(phaseView.state, {
           segmentDone: teachingOutput.control?.segmentDone === true && phaseView.state.phase === 'build',
@@ -500,6 +509,7 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
         gapKcs: lessonContract
           ? gapKcsFromEvaluation(lessonContract, contractEvaluation)
           : phaseView.gapKcs,
+        evidenceGapTurns,
       };
     }
   Object.assign(ctx, { checkpointEmittedThisTurn, checkpointResolution, voidedPendingCheckpoint, pendingBeforeTurn, checkpointCandidate });

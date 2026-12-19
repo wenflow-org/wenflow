@@ -30,6 +30,7 @@ import {
 } from './teaching-checkpoint';
 import { buildTeachingStateWithArtifacts } from './teaching-classroom-flow';
 import { cloneKnowledgePoints, type KnowledgePointStatus } from './teaching-knowledge-state';
+import { lastMainAssistantMessage } from './teaching-main-transcript';
 import type { ExitTicket, LessonContract, LessonReport } from './lesson-contract';
 import { computeEffectiveDurationMinutes, hasLearnerTurn, pickPeerStrategy, projectWrapupForStudent } from './teaching-session-views';
 import { reconcileWrapupForRead } from './wrapup-read-reconcile';
@@ -883,7 +884,8 @@ export async function processPeerMessage(
     loadIndex?: unknown;
     emotionalState?: unknown;
   };
-  const lastAssistantReply = [...session.messages].reverse().find((item) => item.role === 'assistant')?.content || '';
+  // 老师最近一句：跳过伴学的 assistant（peer:true），否则下一轮伴学会把上一句伴学当老师口径。
+  const lastAssistantReply = lastMainAssistantMessage(session.messages)?.content || '';
   const peerResult = (await executeSkill(peerAgentDefinition, {
     input: {
       topic: session.topic,

@@ -1,4 +1,5 @@
 import type { TeachingImage, TeachingSessionMessage } from './TeachingSessionRepository';
+import { withoutPeerSideChat } from './teaching-main-transcript';
 
 // 压缩窗口默认 1M token（百万上下文模型按 80% = 800k token 触发）；
 // 保留最近 12 条、按 4 条块对齐；均可用 env 覆盖。
@@ -56,8 +57,9 @@ function estimateMessagesTokens(messages: Array<{ content: string; images?: Teac
 }
 
 function buildRecap(historicalMessages: TeachingSessionMessage[]): string {
-  const userMessages = historicalMessages.filter((message) => message.role === 'user');
-  const assistantMessages = historicalMessages.filter((message) => message.role === 'assistant');
+  const mainMessages = withoutPeerSideChat(historicalMessages);
+  const userMessages = mainMessages.filter((message) => message.role === 'user');
+  const assistantMessages = mainMessages.filter((message) => message.role === 'assistant');
   const recentAnalyses = assistantMessages
     .map((message) => message.analysis as Record<string, unknown> | undefined)
     .filter((analysis): analysis is Record<string, unknown> => Boolean(analysis))
@@ -68,13 +70,13 @@ function buildRecap(historicalMessages: TeachingSessionMessage[]): string {
   )).slice(0, 5);
 
   const summaryParts = [
-    `此前课堂已进行 ${historicalMessages.length} 条历史消息。`,
+    `此前课堂已进行 ${mainMessages.length} 条历史消息。`,
     userMessages.length > 0 ? `学生已表达 ${userMessages.length} 次观点或问题。` : null,
     assistantMessages.length > 0 ? `教师已进行 ${assistantMessages.length} 次讲解或反馈。` : null,
     confusionPoints.length > 0 ? `历史高频困惑点：${confusionPoints.join('；')}。` : null,
   ].filter(Boolean);
 
-  const highlights = historicalMessages
+  const highlights = mainMessages
     .filter((message) => message.role !== 'system')
     .slice(-6)
     .map((message) => `${message.role === 'user' ? '学生' : '教师'}：${message.content.replace(/\s+/g, ' ').slice(0, 120)}`);

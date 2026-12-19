@@ -9,6 +9,7 @@ import {
 import type { LessonPhaseTurnView } from './lesson-phase';
 import { judgeWarmupRecallByDecisionModel } from './teaching-turn-decision.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
+import { lastMainAssistantMessage } from './teaching-main-transcript';
 import {
   type SupplementSlot,
 } from './teaching-supplement.service';
@@ -154,7 +155,7 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
     const targetItem = pickWarmupRecoveryTarget(persistedWarmupPlan, updatedMessages);
     const learnerReplyText = String(effectiveLearnerMessage || message || '').trim();
     if (targetItem?.conceptKey && learnerReplyText) {
-      const lastAssistant = [...updatedMessages].reverse().find((m) => m?.role === 'assistant');
+      const lastAssistant = lastMainAssistantMessage(updatedMessages);
       const recoveredRecall = await judgeWarmupRecallByDecisionModel({
         conceptName: String(targetItem.label || targetItem.conceptKey),
         teacherPrompt: String(lastAssistant?.content || ''),

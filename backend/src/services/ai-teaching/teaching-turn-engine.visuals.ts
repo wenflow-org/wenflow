@@ -1,5 +1,6 @@
 import { logger } from '../../utils/logger';
 import { } from './KnowledgeStateService';
+import { countPreviousTeachingAssistantTurns, countTeachingAssistantTurns, mainAssistantMessages } from './teaching-main-transcript';
 import {
   hasPrematureNextStepLanguage,
 } from './teaching-knowledge-state';
@@ -116,9 +117,8 @@ export async function prepareTurnBoardContext(ctx: Record<string, unknown>): Pro
   // 首轮先建板、再把「板上真实有什么」送进老师输入；后续轮老师先说、同轮刷新板（方案 A）。
   // 开课消息（analysis.openingMode）是系统欢迎语，不是教学回合：首课首轮时它已经在历史里，
   // 按「assistant 消息数 === 0」判首轮会永远不成立，白板整节课都建不起来。
-  const previousTeachingAssistantCount = session.messages.filter(
-    (m: TeachingSessionMessage) => m.role === 'assistant' && !(m.analysis as { openingMode?: unknown } | undefined)?.openingMode,
-  ).length;
+  // 伴学消息带 peer:true 与主课堂同表落库，但不是教学回合；不得让首轮前用过伴学被判成“存量课堂”而禁用 lessonPhase。
+  const previousTeachingAssistantCount = countPreviousTeachingAssistantTurns(session.messages);
   const storedBoard = (sessionArtifacts as { board?: BoardState | null }).board ?? null;
   const taskChanged = !!storedBoard && storedBoard.taskId !== String(session.taskId);
   let board: BoardState | null = storedBoard && !taskChanged ? storedBoard : null;
@@ -579,7 +579,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
       lessonAnchor: lessonContract.anchor
         ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c: LessonAnchorCriterion) => c.text) }
         : null,
-      turnIndex: Math.max(1, session.messages.filter((m: TeachingSessionMessage) => m.role === 'assistant').length + 1),
+      turnIndex: Math.max(1, countTeachingAssistantTurns(session.messages) + 1),
     }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
 
     const designed = await awaitVisualCanvasDesign(designPromise, visualCanvasTimeoutMs);
@@ -679,7 +679,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
           // ?（答案不上板纪律：让学习者按教师口径填，不错着抄）。绑定取最近 6 条教师发言。
           const numberBindings = extractTeacherNumberBindings([
             teachingOutput.reply,
-            ...session.messages.filter((m: TeachingSessionMessage) => m.role === 'assistant').slice(-6).map((m: TeachingSessionMessage) => String(m.content || '')),
+            ...mainAssistantMessages(session.messages).slice(-6).map((m: TeachingSessionMessage) => String(m.content || '')),
           ]);
           const numberGuard = maskMismatchedBoardNumberLabels(designed.figure, numberBindings);
           if (numberGuard.masked.length > 0) {
@@ -728,7 +728,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
           // ?（答案不上板纪律：让学习者按教师口径填，不错着抄）。绑定取最近 6 条教师发言。
           const numberBindings = extractTeacherNumberBindings([
             teachingOutput.reply,
-            ...session.messages.filter((m: TeachingSessionMessage) => m.role === 'assistant').slice(-6).map((m: TeachingSessionMessage) => String(m.content || '')),
+            ...mainAssistantMessages(session.messages).slice(-6).map((m: TeachingSessionMessage) => String(m.content || '')),
           ]);
           const numberGuard = maskMismatchedBoardNumberLabels(designed.figure, numberBindings);
           if (numberGuard.masked.length > 0) {

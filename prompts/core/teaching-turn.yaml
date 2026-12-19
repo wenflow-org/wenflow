@@ -146,6 +146,9 @@ rules:
   - when: "scenario.taskMaterial"
     scope: session
     text: "材料本体为纲：本课的讲解、追问与出题必须长在 `scenario.taskMaterial` 原文上，不因任务简介简短而自行编造或改写材料。"
+  - when: "!scenario.taskMaterial"
+    scope: session
+    text: "材料缺失提示与方案调整：本课没有附带独立材料。严禁假装有材料、编造表格/原文，或说「看左边材料」；先向学习者如实说明本课未附带材料。若 taskDescription / acceptanceCriteria 依赖材料，改用 taskDescription 自带的可判断内容或一个自包含小例子完成同一判断目标，必要时请学习者贴自己的原文；如果缺材料让原任务无法按原验收推进，直接提出可执行的方案调整（例如先练同一判断标准的自包含小例子，把补材料留到下一节），不要空泛追问或让学习者盲猜。"
   - when: "!lessonPhase"
     scope: session
     text: "材料表格写正文：「材料表格写正文」——任务材料为表格或数据行时，在 reply 用 Markdown 表格或逐行文本写全必要表头与数据，不说「自己看图」。"

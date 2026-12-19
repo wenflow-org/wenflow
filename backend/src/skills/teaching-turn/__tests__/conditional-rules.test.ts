@@ -393,7 +393,13 @@ const ARTIFACT = splitConditionalRules(teachingTurnPromptSpec.defaultSystemPromp
 
 /** 编译产物里条件命中 fragment 的条款（用于断言注入与否，不锁提示词正文）。 */
 function rulesForWhen(fragment: string): ConditionalRule[] {
-  const found = ARTIFACT.rules.filter((rule) => String(rule.when ?? '').includes(fragment));
+  const found = ARTIFACT.rules.filter((rule) => {
+    const when = String(rule.when ?? '');
+    // 2026-12-19：`!scenario.taskMaterial` 也是 `scenario.taskMaterial` 的子串；
+    // 正/负条件必须分开取，否则“材料存在”用例会误把缺材料规则当正条款。
+    if (!fragment.startsWith('!') && when.startsWith('!')) return false;
+    return when.includes(fragment);
+  });
   expect(found.length).toBeGreaterThan(0);
   return found;
 }
@@ -465,6 +471,18 @@ describe('条件规则接线（真实编译产物）', () => {
     expect(stripped).toContain('## 边界约束');
     // 剥掉的量 ≈ 条件条款总量（黄金海拔瘦身后约 4k+ 字）
     expect(original.length - stripped.length).toBeGreaterThan(3000);
+  });
+
+  it('scenario.taskMaterial 缺失时，缺材料如实提示+方案调整规则进入本轮载荷', async () => {
+    const { payload } = await capture({
+      ...INPUT,
+      scenario: { ...INPUT.scenario, taskMaterial: undefined },
+    } as never);
+    const missingRules = ARTIFACT.rules.filter((rule) => rule.when === '!scenario.taskMaterial');
+    expect(missingRules.length).toBeGreaterThan(0);
+    for (const rule of missingRules) {
+      expect(payload.conditionalRules).toContain(rule.text);
+    }
   });
 
   it('scenario.taskMaterial 存在时，材料本体规则进入本轮载荷（键位与装配一致）', async () => {

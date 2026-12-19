@@ -25,6 +25,7 @@ import { logger } from '../../utils/logger';
 import { teachingSessionRepository, type TeachingSessionRecord } from './TeachingSessionRepository';
 import { buildTeachingScenarioContext } from './TeachingContextBuilder';
 import { parseSessionArtifacts } from './checkpoint-shared';
+import { countTeachingAssistantTurns } from './teaching-main-transcript';
 import { deriveTeachingRuntimeSignals } from './teaching-classroom-flow';
 import { computeKnowledgeDelta } from './teaching-knowledge-state';
 import { computeEffectiveDurationMinutes, computeSessionEvidence, hasLearnerTurn } from './teaching-session-views';
@@ -110,7 +111,7 @@ async function runWrapupRegeneration(
             topic: session.topic,
             durationMinutes,
             userMessageCount: session.messages.filter((m) => m.role === 'user').length,
-            assistantMessageCount: session.messages.filter((m) => m.role === 'assistant').length,
+            assistantMessageCount: countTeachingAssistantTurns(session.messages),
             taskType: session.taskType,
             taskTitle: context.taskTitle,
             taskDescription: context.taskDescription,

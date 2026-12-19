@@ -33,6 +33,7 @@ import {
 // 判分上下文的板面描述复用老师看到的那一份（describeBoardForTeacher），避免两套说法。
 // board-state 不 import 本模块，无循环依赖。
 import { describeBoardForTeacher, markSupersededBoardFigures } from './board-state';
+import { countTeachingAssistantTurns, isMainTeachingAssistantMessage, lastMainAssistantMessage } from './teaching-main-transcript';
 
 /** 检查点历史行的松散存储形状（JSON 列，字段按写入时实际可能缺省） */
 type CheckpointHistoryRow = {
@@ -182,9 +183,10 @@ export function shouldEmitCheckpoint(  session: {
   // 首个教学回合不出题（2026-11-08 p-π案例外评实证：学生选了「先讲要点，再拿例子练」，
   // 第一条教师回复就被编排层要求出题，学生什么都没学到先挨两道审讯题）。结构事实：
   // 除开场欢迎语外教师还没有任何一条教学回复时，本节尚无可考的内容——出题节奏顺延。
-  const assistantCount = session.messages.filter((message) => message?.role === 'assistant').length;
+  const assistantCount = countTeachingAssistantTurns(session.messages);
   if (assistantCount <= 1) return false;
-  const lastAnalysis = [...session.messages].reverse().find((message) => message?.analysis)?.analysis;
+  const lastAnalysis = [...session.messages].reverse()
+    .find((message) => isMainTeachingAssistantMessage(message) && message.analysis)?.analysis;
   // 一条可依据的观测都没有（还没产生过 analysis）→ 不出题（沿用旧行为）。
   if (!lastAnalysis) return false;
   // ── 2026-11-11 第二刀：显性小测降频为「单焦点通关守门员」 ──
@@ -193,7 +195,7 @@ export function shouldEmitCheckpoint(  session: {
   // 新口径：每个当前焦点最多出 1 道「通关证明」，且只在上一轮已基本走通、准备收口时出；
   // 过程验证交给隐性对话互动（co-create 判对即推进看板，见 teaching-turn 回合意图三分）。
   const understanding = resolveUnderstandingReading(asRecord(lastAnalysis)?.understanding);
-  const lastAssistant = [...session.messages].reverse().find((message) => message?.role === 'assistant');
+  const lastAssistant = lastMainAssistantMessage(session.messages);
   const points = Array.isArray(lastAssistant?.knowledgePoints) ? lastAssistant.knowledgePoints : [];
   const focusPoint = points.length > 0 ? points[points.length - 1] : null;
   const focusName = typeof focusPoint?.name === 'string'

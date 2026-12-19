@@ -170,12 +170,13 @@ export function assessAdjacentRepetition(
  * 无教师回复（首轮）返回 null。
  */
 export function findPreviousAssistantReply(
-  messages: ReadonlyArray<{ role?: string | null; content?: unknown }> | null | undefined,
+  messages: ReadonlyArray<{ role?: string | null; content?: unknown; peer?: unknown }> | null | undefined,
 ): string | null {
   if (!Array.isArray(messages)) return null;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message?.role !== 'assistant') continue;
+    // 伴学 assistant 不是老师上一句；用它做相邻重复比较会错位。
+    if (message?.role !== 'assistant' || message.peer === true) continue;
     const content = typeof message.content === 'string' ? message.content.trim() : '';
     if (content) return content;
   }

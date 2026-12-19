@@ -232,12 +232,13 @@ describe('条件条款路径 ↔ 真实装配对账（teaching-turn.yaml 的 〔
     expect(isConditionMet('controls.emitCheckpoint === true', emitInput)).toBe(true);
   });
 
-  it('真实装配的空载回合：正向条件只剩「无板回合」「自由流模式」与「任务上下文恒在」三类', async () => {
+  it('真实装配的空载回合：正向条件为「无板回合」「自由流模式」「任务上下文恒在」与「缺材料提示」', async () => {
     const input = await buildTeachingTurnInput(SESSION_BARE, SKELETON as never, {});
 
     const met = WHENS.filter((when) => isConditionMet(when, input));
     // `boardPresent !== true` 在空载回合恒成立：本轮屏幕上没有板书，文本自足规则本就该下发。
     expect(met.filter((when) => when !== '!lessonPhase').sort()).toEqual([
+      '!scenario.taskMaterial',
       'boardPresent !== true',
       'scenario.currentTaskContext.description || scenario.currentTaskContext.acceptanceCriteria',
     ]);

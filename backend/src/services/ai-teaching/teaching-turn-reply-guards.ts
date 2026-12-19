@@ -21,6 +21,7 @@ import type { TeachingScenarioContext } from './TeachingContextBuilder';
 import { findArithmeticMismatches } from './teaching-arithmetic-guard';
 import { findUnfurnishedChoiceQuestion, isCheckpointVerdictTrustedForReplyGate, type TeachingCheckpoint } from './teaching-checkpoint';
 import { parseSessionArtifacts } from './checkpoint-shared';
+import { mainAssistantMessages } from './teaching-main-transcript';
 import { collectSpecTextFragments, findUnmatchedBoardReferences, findDanglingBoardPositionReferences, referencesBoardWithoutBoardAvailable } from './board-intent';
 import type { BoardState } from './board-state';
 import { fixBoardAxisDeixis } from './board-lesson';
@@ -117,8 +118,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
       0,
       { matrixCells: true },
     ).join(' ');
-    const priorTeacherText = updatedMessages
-      .filter((m) => m?.role === 'assistant')
+    const priorTeacherText = mainAssistantMessages(updatedMessages)
       .map((m) => String((m as { content?: unknown }).content ?? ''))
       .join('\n');
     const priorBoardText = (parseSessionArtifacts(session.teachingState).boardHistory as

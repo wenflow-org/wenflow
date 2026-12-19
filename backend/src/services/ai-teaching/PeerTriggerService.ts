@@ -5,6 +5,7 @@ import { resolveUnderstandingReading } from './checkpoint-shared';
 import { resolveHelpRequest } from './student-intent';
 import type { TeachingPrecheck } from './teaching-precheck.service';
 import { logger } from '../../utils/logger';
+import { isMainTeachingAssistantMessage } from './teaching-main-transcript';
 
 export type PeerTriggerReason = 'model-control' | 'help-intent' | 'low-understanding-window';
 
@@ -71,7 +72,7 @@ export class PeerTriggerService {
 
     const windowSize = peerTriggerConfig.analysisWindowSize;
     const recentAnalyses = session.messages
-      .filter((message) => message.role === 'assistant' && message.analysis)
+      .filter((message) => isMainTeachingAssistantMessage(message) && message.analysis)
       .slice(-windowSize)
       .flatMap((message) => (message.analysis ? [message.analysis] : []));
 
@@ -97,7 +98,7 @@ export class PeerTriggerService {
   private isInCooldown(session: TeachingSessionRecord): boolean {
     const window = Math.max(1, peerTriggerConfig.cooldownAssistantTurns ?? 2);
     const recentAssistant = session.messages
-      .filter((message) => message.role === 'assistant')
+      .filter((message) => isMainTeachingAssistantMessage(message))
       .slice(-window);
     return recentAssistant.some((message) => Boolean(message.peerMessage));
   }

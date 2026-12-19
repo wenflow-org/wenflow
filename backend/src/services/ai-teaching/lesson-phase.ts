@@ -69,13 +69,14 @@ export type LessonAdvanceReason =
   | 'end_intent'
   | 'forced_close'
   | 'overload_downgrade'
+  | 'evidence_gap_cap'
   | 'scaffold_faded'
   | 'scaffold_reclaimed'
   | 'contract_repair';
 
 const ADVANCE_REASONS: readonly LessonAdvanceReason[] = [
   'orient_done', 'orient_cap', 'learner_skip', 'segment_done', 'segment_cap',
-  'check_passed', 'check_attempted', 'turn_cap', 'end_intent', 'forced_close',
+  'check_passed', 'check_attempted', 'turn_cap', 'end_intent', 'forced_close', 'evidence_gap_cap',
   'overload_downgrade', 'scaffold_faded', 'scaffold_reclaimed', 'contract_repair',
 ];
 
@@ -117,6 +118,8 @@ export interface LessonPhaseState {
    * 只放在回合响应里的话，刷新后阶段条能还原、「待验证 N 个」却消失（2026-12-12 走查）。
    */
   gapKcs?: string[];
+  /** 连续多少个主教学回合没有新增“独立证据 KC”（2026-12-19，用于证据缺口收束）；新证据到来时清零 */
+  evidenceGapTurns?: number;
   /** 本课各原因推进的累计次数 */
   advanceCounts: Partial<Record<LessonAdvanceReason, number>>;
   /** 最近一次推进；没推进过为 null */
@@ -140,6 +143,12 @@ export const LESSON_PHASE_TURN_CAP = 30;
 const BUILD_SEGMENT_TURN_CAP = 3;
 /** 收束阶段最多走几轮（机械上限；不再用“总结”语义猜时机，2026-12-17） */
 export const CLOSE_TURN_CAP = 3;
+/**
+ * 2026-12-19 证据缺口收束：dialogue 课堂连续这么多主教学回合没有新增独立证据 KC 时，
+ * 下一回合结束前由阶段机转入 close（不伪造 met；进入 close 后最多再走 CLOSE_TURN_CAP 轮）。
+ * 只对 dialogue profile 启用——full/compact 有检查点/终检的显式补证通道，不因此提前收束。
+ */
+export const EVIDENCE_GAP_CLOSE_TURNS = 8;
 
 export type CompletionHoldReason = 'awaiting-learner';
 
@@ -307,6 +316,7 @@ export function normalizeLessonPhaseState(raw: unknown): LessonPhaseState | null
     advanceCounts: normalizeAdvanceCounts(record.advanceCounts),
     lastAdvance: normalizeLastAdvance(record.lastAdvance),
     advances: normalizeAdvances(record.advances),
+    evidenceGapTurns: Math.max(0, Number(record.evidenceGapTurns) || 0),
     overloadDowngraded: record.overloadDowngraded === true,
     scaffoldFaded: record.scaffoldFaded === true,
     scaffoldReclaimed: record.scaffoldReclaimed === true,
@@ -460,6 +470,7 @@ function initialLessonPhaseState(
     advanceCounts: shouldFade ? { scaffold_faded: 1 } : {},
     lastAdvance: initialAdvance,
     advances: initialAdvance ? [initialAdvance] : [],
+    evidenceGapTurns: 0,
     overloadDowngraded: false,
     scaffoldFaded: shouldFade,
     scaffoldReclaimed: false,
@@ -595,6 +606,17 @@ export function resolveLessonPhaseTurn(
   } else if (!ctx.isResume && ctx.endIntent && state.phase !== 'close') {
     state = enterPhase(state, 'close', state.segment);
     advanceReason = 'end_intent';
+  } else if (
+    !ctx.isResume
+    && state.profile === 'dialogue'
+    && state.phase !== 'close'
+    && gapKcs.length > 0
+    && (Number(state.evidenceGapTurns) || 0) >= EVIDENCE_GAP_CLOSE_TURNS
+  ) {
+    // 证据缺口专用收束（2026-12-19）：dialogue 用对话独立证据；连续多轮没有新增证据时不无限聊，
+    // 转入 close 由老师做“待验证点 + 下节怎么办”的收束。met 仍由合同如实计算，绝不伪造。
+    state = enterPhase(state, 'close', state.segment);
+    advanceReason = 'evidence_gap_cap';
   } else {
     if (!ctx.isResume && ctx.inSessionOverload === true && state.profile === 'full' && !state.overloadDowngraded) {
       state = { ...state, profile: 'compact', overloadDowngraded: true };

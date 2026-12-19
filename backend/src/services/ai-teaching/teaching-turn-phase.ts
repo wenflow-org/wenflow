@@ -17,6 +17,7 @@ import {
   type LessonContract,
 } from './lesson-contract';
 import { parseSessionArtifacts, resolveDialogueEvidence } from './checkpoint-shared';
+import { isMainTeachingAssistantMessage } from './teaching-main-transcript';
 import { isExitTicketFormatMiss } from './teaching-turn-preparation';
 import {
   resolveLessonPhaseTurn,
@@ -113,8 +114,9 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
     previousTeachingState, previousCheckpointRows, endIntentIsEnd, learnerSkipRequested, message, exitTicketState, precheck,
   } = params;
 
+  // 主课堂教师已教内容：排除开课 welcome 与伴学（peer:true）对话，避免伴学内容被当作“老师已讲”。
   const taughtSoFar = session.messages
-    .filter((m) => m.role === 'assistant' && !(m.analysis as { openingMode?: unknown } | undefined)?.openingMode)
+    .filter((m) => isMainTeachingAssistantMessage(m, { excludeOpening: true }))
     .map((m) => String(m.content || ''))
     .join('\n');
   const boardSegments = board ? segmentsFromBoard(board.figure?.maskedSpec) : [];

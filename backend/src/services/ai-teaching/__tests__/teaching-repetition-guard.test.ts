@@ -147,6 +147,15 @@ describe('findPreviousAssistantReply 取上一轮教师回复', () => {
     expect(findPreviousAssistantReply(messages)).toBe('第二轮讲解');
   });
 
+  it('跳过伴学 assistant（peer:true），不让它当“老师上一句”', () => {
+    const messages = [
+      { role: 'assistant', content: '老师第一句' },
+      { role: 'user', content: '问伴学', peer: true },
+      { role: 'assistant', content: '伴学的类比', peer: true },
+    ];
+    expect(findPreviousAssistantReply(messages)).toBe('老师第一句');
+  });
+
   it('跳过教师空内容行；无教师回复/非数组入参返回 null', () => {
     expect(findPreviousAssistantReply([{ role: 'assistant', content: '   ' }, { role: 'user', content: 'x' }])).toBeNull();
     expect(findPreviousAssistantReply([])).toBeNull();

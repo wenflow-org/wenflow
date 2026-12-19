@@ -24,6 +24,7 @@ import { generateImages } from '../image';
 import { looksLikeNumericTaskMaterial } from './teaching-material-shape';
 import { ImageError, type ImageErrorCode, type ImageRatio } from '../image/types';
 import type { TeachingImage, TeachingSessionMessage } from './TeachingSessionRepository';
+import { lastMainAssistantMessage } from './teaching-main-transcript';
 
 /** 老师请求的配图（teaching-turn 输出的可选顶层块 `visual`）。 */
 export interface TeachingVisualRequest {
@@ -211,7 +212,7 @@ import {
 export * from './teaching-visual.cues';
 
 function lastAssistantHasFigure(messages: TeachingSessionMessage[]): boolean {
-  const lastAssistant = [...messages].reverse().find((message) => message?.role === 'assistant');
+  const lastAssistant = lastMainAssistantMessage(messages);
   return Boolean(lastAssistant && Array.isArray(lastAssistant.figures) && lastAssistant.figures.length);
 }
 
@@ -589,7 +590,7 @@ export function shouldEmitTeachingFigure(  messages: TeachingSessionMessage[] | 
 
 /** 上一轮已经出过任何视觉产物（figure 或 mermaid diagram）——模型做过选择了，本轮不再反复提示。 */
 function lastAssistantHasVisual(messages: TeachingSessionMessage[]): boolean {
-  const lastAssistant = [...messages].reverse().find((message) => message?.role === 'assistant');
+  const lastAssistant = lastMainAssistantMessage(messages);
   if (!lastAssistant) return false;
   return Boolean(
     (Array.isArray(lastAssistant.figures) && lastAssistant.figures.length) ||
@@ -622,7 +623,7 @@ export function buildVisualOpportunity(
   if (options?.explicitVisualNeed === false) return null;
 
   const list = Array.isArray(messages) ? messages : [];
-  const lastAssistant = [...list].reverse().find((message) => message?.role === 'assistant');
+  const lastAssistant = lastMainAssistantMessage(list);
   const figureCount = countTeachingFigures(list);
   const figureCapReached = figureCount >= resolveFigureMaxPerSession();
   const lastHasFigure = lastAssistantHasFigure(list);

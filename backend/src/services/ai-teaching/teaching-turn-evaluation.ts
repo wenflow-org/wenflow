@@ -42,7 +42,8 @@ import {
   pendingWarmupForModel,
   stripWarmupPoints,
 } from './teaching-warmup';
-import { reconcileTeachingKnowledgeState, normalizeFrozenKnowledgeState } from './teaching-knowledge-state';
+import { reconcileTeachingKnowledgeState, normalizeFrozenKnowledgeState, promoteIndependentKcsMastery } from './teaching-knowledge-state';
+import { countTeachingAssistantTurns } from './teaching-main-transcript';
 import { knowledgeStateService, COMPLETION_TARGET_PROGRESS_FLOOR } from './KnowledgeStateService';
 import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
 
@@ -203,7 +204,8 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   // 目标点达到 mastered 或进度≥阈值即视为可收束。envelope phase 仍仅作观测 soft 信号。
   const frozenTargetsBefore = parseSessionArtifacts(previousTeachingState).completionTargets;
   const targetsFrozenBefore = Array.isArray(frozenTargetsBefore) && frozenTargetsBefore.length > 0;
-  const teachingTurns = session.messages.filter((message) => message.role === 'assistant').length;
+  // 伴学消息（peer:true）不是教学回合；此前它们也会被加到 teachingTurns，影响契约最少轮次/报告/背板阈值。
+  const teachingTurns = countTeachingAssistantTurns(session.messages);
   // 范围外点排除（scope-out，实现与判据见 resolveCompletionScope 注释）
   const declaredThisTurn = (teachingOutput.knowledge?.points || [])
     .map((point) => String(point?.name || ''));
@@ -341,6 +343,15 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     evidence: lessonEvidence,
     teachingTurns,
   });
+  // 2026-12-19 口径打通：合同最终承认的独立证据（含 dialogue-semantic）同步到 knowledgeState，
+  // 不能再出现「lessonReport met / 顶部已掌握 2/2，但知识看板与 wrapup 仍在学」的分叉。
+  // 仍由 knowledgeStateService.merge 的 code 负证据仲裁在后续回合负责降级；本处只做合同事实回写。
+  if (contractEvaluation.independentKcs.length > 0) {
+    const promoted = promoteIndependentKcsMastery(mergedKnowledge, contractEvaluation.independentKcs);
+    if (promoted.some((point, index) => point !== mergedKnowledge[index])) {
+      mergedKnowledge.splice(0, mergedKnowledge.length, ...promoted);
+    }
+  }
   // 只有「建课时已落库」的契约才作为完成硬门（旧会话/单测夹具没有契约 → 保持旧完成口径）；
   // 引擎补建的契约仅用于提示词与观测，不改变完成率。
   const persistedContract = sessionArtifacts.lessonContract as LessonContract | undefined;

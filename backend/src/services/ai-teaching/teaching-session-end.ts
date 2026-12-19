@@ -30,6 +30,7 @@ import { runWithTeachingSession } from './teaching-session-context';
 import { buildTeachingScenarioContext, type TeachingScenarioContext } from './TeachingContextBuilder';
 import { flushPendingObservations } from './teaching-observer.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
+import { countTeachingAssistantTurns } from './teaching-main-transcript';
 import {
   buildClassroomEvent,
   buildLearnerStateContext,
@@ -290,7 +291,7 @@ export async function endSession(
         topic: session.topic,
         durationMinutes,
         userMessageCount: session.messages.filter((message: TeachingSessionMessage) => message.role === 'user').length,
-        assistantMessageCount: session.messages.filter((message: TeachingSessionMessage) => message.role === 'assistant').length,
+        assistantMessageCount: countTeachingAssistantTurns(session.messages),
         taskType: session.taskType,
         taskTitle: context.taskTitle,
         taskDescription: context.taskDescription,
@@ -634,7 +635,7 @@ export async function endSession(
           sourceTaskId: session.taskId,
           sourcePathId: session.learningPathId || null,
           observedAt: new Date().toISOString(),
-          turnCount: session.messages.filter((message: TeachingSessionMessage) => message.role === 'assistant').length,
+          turnCount: countTeachingAssistantTurns(session.messages),
           sessionLss: evaluationResult?.evaluation?.sessionLss ?? null,
           sessionLf: evaluationResult?.evaluation?.sessionLf ?? null,
           // 本课已掌握的知识点（延伸段学到的内容也在此状态里），供后续与路径比对

@@ -15,6 +15,7 @@ import {
   MAX_EXIT_TICKET_ATTEMPTS,
 } from './lesson-contract';
 import { fenceLearnerMessagesForModel, fenceUntrustedValue } from './input-fence';
+import { withoutPeerSideChat } from './teaching-main-transcript';
 import {
   fetchSupplementMaterialSync,
   supplementStatusForScenario,
@@ -112,7 +113,9 @@ export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<voi
       : {}),
     // B2/Q14：喂给模型前对学习者消息做输入围栏（正常文本原样；疑似注入被打标为不可信数据）。
     // 落库消息保持原文（见上方 updatedMessages），因此这里传的是围栏后的浅拷贝。
-    messages: fenceLearnerMessagesForModel(updatedMessages),
+    // 伴学是独立于导师的 side-chat（peer:true）：落库/回放都保留，但主导师模型输入不能把它当
+    // 学员主回答或自己的历史回复（否则老师可能误读“学生已答/自己已问”，并污染教学轮次）。
+    messages: fenceLearnerMessagesForModel(withoutPeerSideChat(updatedMessages)),
     // 模型可见的看板投影（F1 修复轮 b）：evidenceSource 是服务端权威标注，只落库不进提示词
     //（提示词载荷与修复前逐字节一致，也避免模型回显该字段）。
     knowledgeState: frozenKnowledgeState.map((point: TeachingKnowledgePointState) => ({
