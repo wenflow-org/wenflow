@@ -25,14 +25,13 @@ import type {
   StoryChapterJobPayload,
   PathFinalAlignmentReviewJobPayload,
 } from '../followup-tasks';
-import { retentionProbeService } from '../../learner/retention-probe.service';
 import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import { learnerStateReviewService } from '../../learner/LearnerStateReviewService';
 import { conceptConsolidatorService } from '../../learner/ConceptConsolidatorService';
 import { lessonPrepService } from '../../ai-teaching/lesson-prep.service';
 import { runWithTeachingSession } from '../../ai-teaching/teaching-session-context';
-import { runFinalAlignmentReviewForPath } from '../../learning/generation/final-alignment-review';
+import { getFollowupJobAction } from '../../../core/followup-job-actions';
 
 /**
  * 课后跟进泳道的 handler（Phase 2.4 收尾）。
@@ -50,10 +49,9 @@ const handleRetentionProbeSchedule: BackgroundJobHandler<RetentionProbeScheduleJ
 ) => {
   await runWithBackgroundJobContext(payload.context, async () => {
     try {
-      await retentionProbeService.scheduleForSession({
-        ...payload,
-        lessonAt: new Date(payload.lessonAt),
-      });
+      const action = getFollowupJobAction('retentionProbeSchedule');
+      if (!action) throw new Error('retentionProbeSchedule 动作未注入（bootstrap 未安装）');
+      await action(payload);
     } catch (error) {
       logger.warn('[background-jobs] 保持探针排期失败（fail-open）', {
         sessionId: payload.sessionId,
@@ -201,7 +199,9 @@ const handlePathFinalAlignmentReview: BackgroundJobHandler<PathFinalAlignmentRev
 ) => {
   await runWithBackgroundJobContext(payload.context, async () => {
     try {
-      await runFinalAlignmentReviewForPath(payload.pathId);
+      const action = getFollowupJobAction('pathFinalAlignmentReview');
+      if (!action) throw new Error('pathFinalAlignmentReview 动作未注入（bootstrap 未安装）');
+      await action(payload);
     } catch (error) {
       logger.warn('[background-jobs] 最终对齐评审失败（交给队列重试）', {
         pathId: payload.pathId,

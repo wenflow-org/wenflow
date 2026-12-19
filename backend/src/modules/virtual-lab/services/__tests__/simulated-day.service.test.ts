@@ -227,6 +227,18 @@ describe('buildDayEntry / buildDayTimeline（注入 deps）', () => {
     expect(entry.signals).toEqual([]);
   });
 
+  it('绝对高疲劳（lf>8.5 但 ACWR 不高）模拟日也报 fatigue_high 且节奏 slow，与课堂/状态页同口径', async () => {
+    const entry = await buildDayEntry('u1', '2026-09-16', 0, makeDeps({
+      getAggregatedState: jest.fn(async () => ({
+        metrics: { lss: 4, ktl: 10, lf: 9, lsb: 1, timestamp: new Date('2026-09-16T00:00:00Z') } as unknown as AggregatedLearningState['metrics'],
+        perPath: [], activePathIds: ['p1'], dayLoad: { lessons: 2, minutes: 60, fatigueBonus: 0 },
+        latestAt: new Date('2026-09-16T00:00:00Z'),
+      })),
+    }), NOW);
+    expect(entry.signals).toContain('fatigue_high');
+    expect(entry.pacing).toBe('slow');
+  });
+
   it('buildDayTimeline：from/to 夹紧，逐日展开', async () => {
     const timeline = await buildDayTimeline({ userId: 'u1', baseDate: '2026-09-16', fromDay: 0, toDay: 2 }, makeDeps(), NOW);
     expect(timeline.days.map((d) => d.simulatedDay)).toEqual(['2026-09-16', '2026-09-17', '2026-09-18']);

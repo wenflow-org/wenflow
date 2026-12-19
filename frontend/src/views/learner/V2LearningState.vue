@@ -669,7 +669,7 @@ function stateBandOf(ktl?: number | null, lf?: number | null, mature?: boolean):
   return {
     key: 'optimal', tone: 'blue', color: 'var(--blue-deep)', kpiNote: '最优训练区',
     zone: { cls: 'optimal', label: '最优训练区' },
-    verdict: '整体状态在最优训练区，适合常规学习。'
+    verdict: '整体状态在最优训练区（整体状态 0 分是负荷与疲劳平衡，不是低分），适合常规学习。'
   };
 }
 
@@ -749,7 +749,7 @@ function toneOf(key: MetricKey, v: number, mature?: boolean, ktl?: number | null
 }
 
 const METRIC_TIPS: Record<MetricKey, string> = {
-  lsb: '综合近期疲劳与长期负荷分为三档：精力充沛、最优训练区、需要减量，并给出当天安排建议',
+  lsb: '整体状态 = 学习负荷 − 学习疲劳，0 分代表两者平衡、不是低分；按近期疲劳与长期负荷分为精力充沛、最优训练区、需要减量三档',
   lss: '近期学习安排带来的压力；分数越高，说明近期安排越紧',
   ktl: '长期学习压力的累积，越高说明负荷越重，变化平缓',
   lf: '近期学习累积的疲劳；分数越高，说明越需要休息'
@@ -763,8 +763,15 @@ const metricCards = computed(() =>
     }
     const v = current.value?.[m.key];
     const t = toneOf(m.key, v, current.value?.mature, current.value?.ktl, current.value?.lf);
+    // 相对量（ACWR/form）已判高疲劳时，学习疲劳 KPI 不能仍按绝对分报「较低」；
+    // 以服务端 verdict 同源，否则「疲劳 51 分 较低」与同屏「疲劳过高」打架。
+    const risk = current.value?.verdict?.fatigueRisk;
+    const relativeTone = m.key === 'lf' && risk === 'high'
+      ? { tone: 'red', color: 'var(--red-ink)', note: '过高' }
+      : m.key === 'lf' && risk === 'medium' && t.tone === 'green'
+        ? { tone: 'amber', color: 'var(--amber-ink)', note: '偏高' } : t;
     // 单位统一为「分」：此前整体状态不写单位、其余三项写「分」，同一行四个分数两套口径
-    return { ...m, value: fmtMetric(v), unit: '分', ...t, tip: METRIC_TIPS[m.key] };
+    return { ...m, value: fmtMetric(v), unit: '分', ...relativeTone, tip: METRIC_TIPS[m.key] };
   })
 );
 /* 一句话结论（2026-11-11 语义走查）：四项指标各自报分档后，读者仍要自己把

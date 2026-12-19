@@ -54,4 +54,14 @@ describe('checkWarnings：相对量判据', () => {
     const warnings = await service.checkWarnings('u1');
     expect(warnings.some((warning) => warning.type === 'lsb_negative')).toBe(false);
   });
+
+  it('单日 ACWR≥1.5 急性超载（未连续 3 天）也报高疲劳，与 critical 建议一致', async () => {
+    const service = new LearningStateService();
+    overrideTrends(service, [
+      trend(1, 3, 3), trend(2, 3, 3), trend(3, 3.35, 5.1),
+    ]);
+
+    const warnings = await service.checkWarnings('u1');
+    expect(warnings.some((warning) => warning.type === 'fatigue' && warning.level === 'critical')).toBe(true);
+  });
 });

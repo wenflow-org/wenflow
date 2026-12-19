@@ -13,6 +13,7 @@ import { applyBoardOp } from './board-controller';
 import { BOARD_DESIGN_BASE_INSTRUCTION, decideBoardAttachment, isDegenerateFirstBoard, openBoard, type BoardState } from './board-state';
 import { designBoard, designVisualCanvasBoard, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
 import { awaitVisualCanvasDesign, resolveVisualCanvasTimeoutMs } from './visual-canvas-timeout';
+import { resolvePredictionWaitMs, waitWithinBudget } from './prediction-budget';
 import { applyBoardPresenceGate, resolveTeachingPrecheckMode, type TeachingPrecheck } from './teaching-precheck.service';
 import { resolveEndIntent, resolveSkipExplanationRequest } from './student-intent';
 import {
@@ -119,6 +120,8 @@ export async function prepareTurnBoardContext(ctx: Record<string, unknown>): Pro
   // 按「assistant 消息数 === 0」判首轮会永远不成立，白板整节课都建不起来。
   // 伴学消息带 peer:true 与主课堂同表落库，但不是教学回合；不得让首轮前用过伴学被判成“存量课堂”而禁用 lessonPhase。
   const previousTeachingAssistantCount = countPreviousTeachingAssistantTurns(session.messages);
+  // 软预测不再挡住关键路径：最多等预算（默认 4s），超时继续；后台预测完成可供下轮复用。
+  const predictionWithinBudget = waitWithinBudget(predictionReady, resolvePredictionWaitMs());
   const storedBoard = (sessionArtifacts as { board?: BoardState | null }).board ?? null;
   const taskChanged = !!storedBoard && storedBoard.taskId !== String(session.taskId);
   let board: BoardState | null = storedBoard && !taskChanged ? storedBoard : null;
@@ -186,7 +189,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, unknown>): Pro
         + (lessonPhaseEnabled ? BOARD_LESSON_PLAN_INSTRUCTION : ''),
     }, { userId: session.userId, sessionId: session.id, taskId: session.taskId }, { lessonPlan: lessonPhaseEnabled });
     // 首轮本就要花约 10s 画板：预测藏在这段时间里，不再额外占学生等待
-    const designed = await Promise.all([designedPromise, predictionReady]).then(([result]) => result);
+    const designed = await Promise.all([designedPromise, predictionWithinBudget]).then(([result]) => result);
     if (boardRetryDue) {
       logger.info('[AITeaching] 首轮板书未生成，阶段协议下重试设计', {
         sessionId,
@@ -218,7 +221,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, unknown>): Pro
       });
     }
   }
-  await predictionReady;
+  await predictionWithinBudget;
 
   // 学生意图（结束本课 / 跳过讲解）要在算阶段视图之前定下来。前置判定在进板书准备前就起跑了，
   // 板书设计、学习预测这段时间它一直在并行跑，这里等到它为止。意图门现在只认模型判定

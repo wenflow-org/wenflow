@@ -52,6 +52,9 @@ jest.mock('../../../ai-teaching/lesson-prep.service', () => ({
 jest.mock('../../../../modules/virtual-lab/services/story-chapter.service', () => ({
   onTeachingSessionCompleted: (...args: unknown[]) => mockStoryCompleted(...args),
 }));
+jest.mock('../../../learning/generation/final-alignment-review', () => ({
+  runFinalAlignmentReviewForPath: jest.fn(async () => undefined),
+}));
 jest.mock('../../../ai-teaching/teaching-session-context', () => ({
   currentTeachingSessionId: () => mockCurrentTeachingSessionId(),
   runWithTeachingSession: (sessionId: string, fn: () => unknown) =>
@@ -81,6 +84,7 @@ import {
   type StoryChapterJobPayload,
 } from '../../followup-tasks';
 import { registerFollowupBackgroundJobHandlers } from '../learner-followup.jobs';
+import { installFollowupJobActions } from '../../../../bootstrap/followup-job-actions';
 
 const CONTEXT = {
   jobId: 'job-1',
@@ -94,6 +98,7 @@ const ORIGINAL_VIRTUAL_LAB = process.env.ENABLE_VIRTUAL_LAB;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  installFollowupJobActions();
   // 默认按开关开启运行；需要关闭隔离的用例在本用例内显式置 false。
   delete process.env.ENABLE_VIRTUAL_LAB;
   mockEnqueue.mockResolvedValue({ id: 'job-row' });

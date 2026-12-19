@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16",
+  "generatedAt": "2026-12-19",
   "note": "services 域间 runtime import 计数冻结表（领域 A -> 领域 B）；只许下降，新增领域对或计数上涨失败。--update 仅允许收缩。",
   "edges": {
     "achievements -> ai-teaching": 2,
@@ -40,8 +40,8 @@
     "field-routing -> platform": 1,
     "gates -> decision": 1,
     "jobs -> ai-teaching": 5,
-    "jobs -> learner": 6,
-    "jobs -> learning": 4,
+    "jobs -> learner": 5,
+    "jobs -> learning": 3,
     "learner -> ai-teaching": 4,
     "learner -> decision": 1,
     "learner -> gates": 2,

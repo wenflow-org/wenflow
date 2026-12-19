@@ -65,6 +65,7 @@ import {
   hasLearnerTurn,
 } from './teaching-session-views';
 import { generateOpening } from './teaching-turn-engine';
+import { resolvePredictionWaitMs, waitWithinBudget } from './prediction-budget';
 import { buildLessonContract, type LessonContract, type LessonReport } from './lesson-contract';
 import { AI_TEACHING_AGENT_ID, requireTeachingRevision } from './teaching-turn-shared';
 import { conceptConsolidatorService } from '../learner/ConceptConsolidatorService';
@@ -308,7 +309,12 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
   lessonContract?: LessonContract | null;
   scene?: SessionOpeningScene;
 }> {
-  const context = await buildTeachingScenarioContext(input.userId, input.taskId, null);
+  // 预测只是开场软提示：不再在 startSession 里同步等满 15s；只给一个软预算，超时照常开场。
+  const context = await buildTeachingScenarioContext(input.userId, input.taskId, null, undefined, { deferPrediction: true });
+  const predictionWithinBudget = waitWithinBudget(
+    (context as typeof context & { pendingLearnerPrediction?: Promise<void> }).pendingLearnerPrediction ?? Promise.resolve(),
+    resolvePredictionWaitMs(),
+  );
   const seededKnowledgeState = cloneKnowledgePoints(context.taskKnowledgeSeeds);
   // 课堂契约（2026-11-19）：建课时冻结「最低必须完成集」，模型之后不能改。
   const lessonContract: LessonContract = buildLessonContract(context);
@@ -412,7 +418,7 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
     try {
       const previousSession = claim.session;
       const sessionArtifacts = parseSessionArtifacts(previousSession.teachingState);
-      const resumedContext = await buildTeachingScenarioContext(input.userId, input.taskId, previousSession);
+      const resumedContext = await buildTeachingScenarioContext(input.userId, input.taskId, previousSession, undefined, { deferPrediction: true });
       const effectiveInitialKnowledgeState = cloneKnowledgePoints(
         Array.isArray(sessionArtifacts.initialKnowledgeState) && sessionArtifacts.initialKnowledgeState.length > 0
           ? sessionArtifacts.initialKnowledgeState
@@ -481,6 +487,7 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
   const initLeaseGuard = new TeachingOperationLeaseGuard(sessionId, operationId);
   initLeaseGuard.start();
   try {
+    await predictionWithinBudget;
     const opening = await generateOpening(context);
     const welcomeMessage = composeWelcome(opening);
     /* 开场白落库**只存 message 正文，不再把 question 拼进去**（2026-11-02 走查实锤）：
@@ -624,5 +631,4 @@ export { endSession } from './teaching-session-end';
 
 import { loadRetrievabilityHints } from './retention-hints';
 export { loadRetrievabilityHints };
-
 

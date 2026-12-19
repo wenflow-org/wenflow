@@ -36,7 +36,7 @@ import { getSimulatedAsOf } from './simulation-clock-context';
 import { getVirtualSessionMode } from '../session-mode';
 import learningStateService, { type AggregatedLearningState } from '../../../services/learning/learning-state.service';
 import { derivePacing } from '../../../services/learner/LearnerSnapshotService';
-import { classifyLoad } from '../../../services/learning/learning-load-verdict';
+import { classifyLoadWithSafety } from '../../../services/learning/learning-load-verdict';
 import {
   reviewQuotaService,
   type ReviewDailyState,
@@ -339,10 +339,10 @@ export async function buildDayEntry(
     : null;
 
   // 信号判据改**相对量**（ACWR/form）——绝对 lf≥6 在 PMC 日负荷口径下失效（量随课量放大）。
-  // 与 LearnerSnapshotService / TaskDifficultyAdjustmentService 同源（classifyLoad），不各写一套。
+  // 与 LearnerSnapshotService / 课堂统一用 classifyLoadWithSafety：绝对高疲劳同样生效，不各写一套。
   const signals: string[] = [];
   if (metrics) {
-    const verdict = classifyLoad({ ktl: metrics.ktl, lf: metrics.lf });
+    const verdict = classifyLoadWithSafety({ ktl: metrics.ktl, lf: metrics.lf });
     if (verdict.fatigueRisk === 'high') signals.push('fatigue_high');
     if (verdict.imbalanced) signals.push('lsb_negative');
   }

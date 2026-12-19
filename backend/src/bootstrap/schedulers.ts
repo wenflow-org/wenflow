@@ -40,6 +40,7 @@ import {
 import { registerLearningPathBackgroundJobHandlers } from '../services/jobs/handlers/learning-path.jobs';
 import { registerTeachingMaterialBackgroundJobHandlers } from '../services/jobs/handlers/teaching-material.jobs';
 import { registerFollowupBackgroundJobHandlers } from '../services/jobs/handlers/learner-followup.jobs';
+import { installFollowupJobActions } from './followup-job-actions';
 import { registerMaterialCollectionBackgroundJobHandlers } from '../coordinators/path.coordinator.materials';
 import { registerPathGenerationBackgroundJobHandlers } from '../coordinators/path-generation.jobs';
 import { registerCoreRecoveryBackgroundJobHandlers } from '../services/learning/generation/core-recovery.jobs';
@@ -63,6 +64,7 @@ export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): voi
   registerCoreRecoveryBackgroundJobHandlers();
   registerDownstreamReplanBackgroundJobHandlers();
   registerVirtualLabBackgroundJobHandlers();
+  installFollowupJobActions();
   registerFollowupBackgroundJobHandlers();
   // P1-8：队列 worker 不能在初始化前启动（Prompt seed/网关未就绪），改由 startOutboxWorker()
   // 在 initializeGateway 之后调 startBackgroundJobWorkers()。

@@ -37,6 +37,7 @@
           :current-stage-no="currentStageNo"
           :design-active="designActive"
           :can-learn="canLearn"
+          :fatigue-blocked="fatigueBlocked"
           :final-deliverable="finalDeliverable"
           :all-done="allDone"
           :total-tasks="totalTasks"
@@ -57,6 +58,7 @@
             :open-stages="openStages"
             :current-task="currentTask"
             :can-learn="canLearn"
+            :fatigue-blocked="fatigueBlocked"
             :structural-edit-mode="structuralEditMode"
             :editing-task-id="editingTaskId"
             v-model:insert-title="insertTitle"
@@ -163,7 +165,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { metricsAPI } from '@/api/metrics';
 import V2Nav from './V2Nav.vue';
 import V2Footer from './V2Footer.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
@@ -365,6 +368,9 @@ watch(adjustQueryRequested, (requested) => {
 
 const { goLearn, viewFeedback } = usePathNavigation(data.pathId, path);
 
+/** critical 疲劳时路径详情不再把用户直接送进新课；只隐藏开始/继续入口，已学反馈仍可看。加载失败 fail-open。 */
+const fatigueBlocked = ref(false);
+
 /** 4K 档位切换/窗口拉伸时，弹层的补偿缩放要跟着页面走（弹层开着才需要） */
 function onWindowResize() {
   if (sideOpen.value) side.syncSideZoom();
@@ -372,6 +378,12 @@ function onWindowResize() {
 
 onMounted(() => {
   void load();
+  void metricsAPI.getCurrentState()
+    .then((state) => {
+      const s = state as { suggestion?: { level?: string }; verdict?: { fatigueRisk?: string } } | null;
+      fatigueBlocked.value = s?.suggestion?.level === 'critical' || s?.verdict?.fatigueRisk === 'high';
+    })
+    .catch(() => { /* 读取失败不阻断入口 */ });
   window.addEventListener('resize', onWindowResize);
 });
 onBeforeUnmount(() => window.removeEventListener('resize', onWindowResize));

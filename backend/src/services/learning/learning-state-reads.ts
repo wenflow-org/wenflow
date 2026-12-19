@@ -743,6 +743,17 @@ export class LearningStateReadService {
           suggestion: '建议暂停学习1-2天，做一些轻松的事情恢复精力，后续降低学习强度。'
         });
       }
+      // 单日急性超载（ACWR≥1.5）也必须与 critical 建议同屏：不等连续 3 天才报，
+      // 否则急性爬升日会出现「建议已 critical、/state/warnings 却为空」的断层。
+      if (recentVerdicts[recentVerdicts.length - 1]?.fatigueRisk === 'high' && !warnings.some((warning) => warning.type === 'fatigue')) {
+        warnings.push({
+          type: 'fatigue',
+          level: 'critical',
+          title: '学习疲劳预警',
+          message: '你当前的急性负荷明显高于适应基座（ACWR ≥ 1.5），是突然加量带来的高疲劳。',
+          suggestion: '建议先休息 1–2 天或只做轻量复习，等急性负荷回落再加量。'
+        });
+      }
       // 连续 3 天相对量判据之外，当前绝对过高也必须让 /state/warnings 与 critical 建议一致。
       if (absoluteFatigueHighNow) pushAbsoluteFatigueWarning();
       else if (absoluteFatigueWarningNow) pushFatigueAccumulationWarning();
