@@ -286,8 +286,8 @@
               v-model="deactivatePassword"
               type="password"
               class="uc-field__input"
-              placeholder="输入当前密码确认注销"
-              aria-label="当前密码（确认注销）"
+              placeholder="输入当前密码确认停用"
+              aria-label="当前密码（确认停用）"
               :disabled="deactivating"
               autocomplete="current-password"
               @keyup.enter="handleDeactivate"
@@ -296,7 +296,7 @@
               type="button"
               class="uc-btn uc-btn--danger"
               :disabled="!deactivatePassword || deactivating"
-              :title="deactivatePassword ? '永久注销此账号' : '输入当前密码后可注销'"
+              :title="deactivatePassword ? '停用此账号（可联系管理员恢复）' : '输入当前密码后可停用'"
               @click="handleDeactivate"
             >
               {{ deactivating ? '停用中…' : '停用账号' }}
@@ -964,7 +964,7 @@ const deactivating = ref(false);
 
 const handleDeactivate = async () => {
   if (!deactivatePassword.value) {
-    toast.error('请输入当前密码以确认注销');
+    toast.error('请输入当前密码以确认停用');
     return;
   }
   const ok = await askConfirm({
@@ -987,7 +987,7 @@ const handleDeactivate = async () => {
     await router.replace('/login');
     doneConfirm();
   } catch (error: any) {
-    toast.error(secErrorText(error, '注销失败，请稍后重试'));
+    toast.error(secErrorText(error, '停用失败，请稍后重试'));
     failConfirm();
   } finally {
     deactivating.value = false;

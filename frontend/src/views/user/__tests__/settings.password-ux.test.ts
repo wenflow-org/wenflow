@@ -166,7 +166,8 @@ describe('设置页：停用账号危险区', () => {
     const dangerButton = w.findAll('button').find((b) => b.text().includes('停用账号'))!;
     expect(dangerButton.attributes('disabled')).toBeDefined();
 
-    const dangerInput = w.find('input[aria-label="当前密码（确认注销）"]');
+    const dangerInput = w.find('input[aria-label="当前密码（确认停用）"]');
+    expect(dangerInput.attributes('placeholder')).toBe('输入当前密码确认停用');
     await dangerInput.setValue('oldpass');
     expect(dangerButton.attributes('disabled')).toBeUndefined();
     w.unmount();
@@ -177,6 +178,11 @@ describe('设置页：停用账号危险区', () => {
     expect(template).not.toContain('不可撤销');
     expect(source).toMatch(/\.uc-card--danger \{[^}]*background:\s*color-mix/);
     expect(source).toMatch(/\.uc-card--danger \.uc-card__head h3 \{[^}]*color:\s*var\(--red-ink\)/);
+    // 整张危险区的动词统一为「停用」，不能标题停用、输入框/悬停/报错仍写「注销」。
+    expect(template).not.toContain('确认注销');
+    expect(template).not.toContain('永久注销');
+    expect(source).not.toContain('确认注销');
+    expect(source).not.toContain('注销失败');
   });
 
   it('账号安全分区有可见标题', () => {

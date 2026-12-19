@@ -97,9 +97,7 @@
           action-text="去学习台"
           @action="goLearn"
         />
-        <p class="history__empty-alt">
-          还没有目标？<router-link to="/goal-conversation" class="history__empty-goal">去规划一个目标 ›</router-link>
-        </p>
+        <HistoryEmptyAlt />
       </div>
 
       <!-- 按日期分组的会话列表（2026-09-27 重排：按「日期 → 任务」聚合，
@@ -204,6 +202,7 @@ import { useRoute, useRouter } from 'vue-router';
 import request from '@/utils/api';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
+import HistoryEmptyAlt from './HistoryEmptyAlt.vue';
 import { localDateKey, localDateKeyFromIso } from '@/utils/date';
 import { unwrap } from './unwrap';
 
@@ -758,6 +757,7 @@ async function load(reset = false) {
 function loadMore() {
   void load(false);
 }
+
 
 /** P2-33②（设计评审）：日历默认定位最近有记录的月份——原默认渲染当前月，记录全在上月时
     首屏第一大卡是全灰空月，与下方「9月22日 N 项」脱节。取已加载会话的最新时间戳归月，

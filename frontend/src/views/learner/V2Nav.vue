@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <!-- ===== 顶栏：品牌居左 · 胶囊导航居中 · 操作居右（原型 2026-09-30 版 wf-appbar：桌面无侧栏）=====
        data-notitle：顶栏标题隐藏集合（学习台 + 知识图谱——页内已有可见 H1，见 script titleHidden），
        窄屏左槽亮品牌 logo 与学习台先例一致 -->
@@ -204,13 +204,13 @@ function publishDockHeight() {
 
 /* 图标统一走 lucide（1.75 线宽与全站一致）；逐项对齐原型 2026-09-30 版顶栏：
    学习台=House、目标规划=圆角气泡 MessageCircle（原型对话气泡，非方框带线）、
-   学习路径=两层叠 Layers2（原型双层，非三层）、知识图谱=Waypoints、学习状态=Activity */
+   学习路径=两层叠 Layers2（原型双层，非三层）、知识图谱=Waypoints、学习状态=Activity、资料库=Library */
 const items: Array<{ to: string; label: string; match: string[]; icon: Component }> = [
   { to: '/dashboard', label: '学习台', match: ['/dashboard'], icon: House },
   { to: '/goal-conversation', label: '目标规划', match: ['/goal-conversation'], icon: MessageCircle },
   { to: '/learning-paths', label: '学习路径', match: ['/learning-paths', '/learning-path'], icon: Layers2 },
   { to: '/knowledge-map', label: '知识图谱', match: ['/knowledge-map'], icon: Waypoints },
-  { to: '/learning-state', label: '学习状态', match: ['/learning-state'], icon: Activity }
+  { to: '/learning-state', label: '学习状态', match: ['/learning-state'], icon: Activity }, { to: '/library', label: '资料库', match: ['/library'], icon: Library }
 ];
 /* 「成就」「学习历史」不进主导航（2026-09-24 用户拍板收进个人中心分段），
    头像菜单保留两条捷径（原型 wf-user-menu 同款五项） */
@@ -568,15 +568,15 @@ onUnmounted(() => {
 </style>
 
 <style scoped>
-/* ===== 底部导航（<1024）：5 列 dock，课堂等沉浸页不挂本组件 ===== */
+/* ===== 底部导航（<1024）：6 列 dock，课堂等沉浸页不挂本组件 ===== */
 .v2nav__dock { display: none; }
 
 @media (max-width: 1023.98px) {
   .v2nav__dock {
     display: grid;
-    /* 列数必须与 items 数量一致，否则多出的 tab 换行把导航撑成两行。
+    /* 列数必须与 items 数量一致（6 个），否则多出的 tab 换行把导航撑成两行。
        minmax(0,1fr)：1fr 的下限是 min-content，标签变长会把整页撑出横向滚动。 */
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     position: fixed;
     left: 0; right: 0; bottom: 0;
     z-index: 40;
@@ -603,10 +603,10 @@ onUnmounted(() => {
   .v2nav__dock-item--active { color: var(--blue-deep); }
   .v2nav__dock-item--active .v2nav__dock-icon { opacity: 1; }
   .v2nav__dock-item:active { background: color-mix(in srgb, var(--blue) 8%, transparent); }
-  /* ≤360px 窄屏：5 列每列仍有 ~72px，4 字标签放得下，只去左右内边距 */
+  /* ≤360px 窄屏：6 列每列 ~59px，4 字标签在 360 会逼近宽度，只去左右内边距并略收标签字号。 */
   @media (max-width: 360px) {
     .v2nav__dock { padding-left: 0; padding-right: 0; }
-    .v2nav__dock-item { padding-left: 0; padding-right: 0; }
+    .v2nav__dock-item { padding-left: 0; padding-right: 0; } .v2nav__dock-label { font-size: calc(11px * var(--mk-fs-scale)); }
   }
 }
 </style>

@@ -60,8 +60,11 @@ const SESSIONS = [
   { id: 's5', taskId: 't5', taskTitle: '任务五', status: 'discarded', startTime: '2026-09-14T08:00:00Z', durationMinutes: 93 },
 ];
 
-async function mountHistory(sessions: unknown[] = SESSIONS) {
+async function mountHistory(sessions: unknown[] = SESSIONS, paths: unknown[] = []) {
   getMock.mockImplementation((url: string, config?: { params?: { limit?: number } }) => {
+    if (String(url).includes('/learning/paths/overview')) {
+      return Promise.resolve({ data: paths });
+    }
     if (String(url).includes('/learning/stats')) {
       return Promise.resolve({ data: { time: { totalMinutes: 120, activeLearningDays: 3 } } });
     }
@@ -256,6 +259,14 @@ describe('V2LearningHistory', () => {
     expect(w.find('.v2result__action').text()).toBe('去学习台');
     expect(w.text()).toContain('去规划一个目标');
     expect(w.find('.history__empty-goal').exists()).toBe(true);
+  });
+
+  it('已有学习路径但没有会话：不再误报「还没有目标？」，改给查看学习路径入口', async () => {
+    const w = await mountHistory([], [{ id: 'lp-active', title: '路径', status: 'active' }]);
+    expect(w.find('.history__empty-alt').text()).toContain('已有学习路径');
+    expect(w.text()).not.toContain('还没有目标');
+    expect(w.text()).not.toContain('去规划一个目标');
+    expect(w.find('.history__empty-goal').text()).toContain('查看学习路径');
   });
 });
 

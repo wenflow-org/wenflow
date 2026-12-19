@@ -17,6 +17,19 @@ const PSEUDO_TIME_PATTERNS: RegExp[] = [
 export function stripPseudoTime(text: string | null | undefined): string {
   if (!text) return '';
   let out = text;
+  /* 2026-12-19 漏变量修复：只剥「每次 25 分钟」会把「按每次 25 分钟左右的节奏推进」
+     削成「按左右的节奏推进」。先连同「按…的节奏（推进）」整段剥掉，再走通用分钟剥离；
+     句末句号保留（A，按…节奏推进。 → A。），逗号衔接由后面的清理收口。 */
+  out = out.replace(
+    /按\s*(?:平台默认|每[次天]\s*约?\s*(?:\d+|[一二三四五六七八九十两]+[来多]?)\s*分钟\s*(?:左右)?)\s*的?节奏\s*(?:推进)?(?=\s*(?:[，,。；;]|$))\s*([，,。；;]?)/g,
+    (_match, post: string) => (post === '。' || post === '；' || post === ';' ? post : '')
+  );
   for (const pattern of PSEUDO_TIME_PATTERNS) out = out.replace(pattern, '');
-  return out.replace(/[ \t]{2,}/g, ' ').replace(/[，,；;]\s*$/, '').trim();
+  return out
+    .replace(/[，,]\s*([。！？.!?])/g, '$1')
+    .replace(/。{2,}/g, '。')
+    .replace(/([，,]){2,}/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[，,；;]\s*$/, '')
+    .trim();
 }

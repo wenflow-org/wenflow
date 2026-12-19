@@ -56,4 +56,13 @@ describe('V2Nav 用户兜底名（P3-1）', () => {
     const w = await mountNav();
     expect(w.find('.v2nav__name').text()).toBe('小明');
   });
+
+  it('资料库常驻顶栏与底部 dock（不再只藏头像菜单），dock 列数跟 6 项一致', async () => {
+    const w = await mountNav();
+    expect(w.find('.v2nav-topnav').text()).toContain('资料库');
+    expect(w.findAll('.v2nav__dock-item').length).toBe(6);
+    expect(w.find('.v2nav__dock').text()).toContain('资料库');
+    // 头像菜单里的旧捷径保留，不加第二份实现
+    expect(w.find('.v2nav__menu').text()).toContain('资料库');
+  });
 });
