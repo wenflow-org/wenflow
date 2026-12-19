@@ -17,7 +17,7 @@
  */
 import prisma from '../../config/database';
 import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
-import { alignKnowledgeSummaryToPlatformState } from '../../skills/teaching-wrapup';
+import { alignKnowledgeSummaryToPlatformState } from '../../utils/wrapup-knowledge-alignment';
 import type { AgentOutput } from '../../agents/protocol';
 import type { SessionWrapupArtifact, SessionWrapupResult } from '../../skills/teaching-wrapup';
 import type { Prisma } from '@prisma/client';

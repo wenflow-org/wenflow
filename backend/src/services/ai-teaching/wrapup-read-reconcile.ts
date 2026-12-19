@@ -1,4 +1,11 @@
-import { alignKnowledgeSummaryToPlatformState, type SessionWrapupSummary } from '../../skills/teaching-wrapup';
+import { alignKnowledgeSummaryToPlatformState } from '../../utils/wrapup-knowledge-alignment';
+
+type WrapupSummaryLike = {
+  knowledgeItems: Array<{ name: string; status: string; progress: number; evidence: string }>;
+  knowledgeSummary: string;
+  actionPlan: string[];
+  [key: string]: unknown;
+};
 import { isDanglingQuestionFragment, lastTeacherUtterance } from './teaching-closure';
 
 /**
@@ -18,7 +25,7 @@ export function reconcileWrapupForRead<T extends Record<string, unknown> | null 
 ): T {
   if (!wrapup || typeof wrapup !== 'object' || Array.isArray(wrapup)) return wrapup;
   const source = wrapup as Record<string, unknown>;
-  let summary = source.summary as SessionWrapupSummary | undefined;
+  let summary = source.summary as WrapupSummaryLike | undefined;
   let changed = false;
   if (summary && typeof summary === 'object' && Array.isArray(summary.knowledgeItems)) {
     const aligned = alignKnowledgeSummaryToPlatformState(
@@ -42,9 +49,9 @@ export function reconcileWrapupForRead<T extends Record<string, unknown> | null 
 }
 
 function repairLegacyClosureFollowUp(
-  summary: SessionWrapupSummary,
+  summary: WrapupSummaryLike,
   messages: Array<{ role?: string; content?: string }>,
-): SessionWrapupSummary | null {
+): WrapupSummaryLike | null {
   const items = summary.actionPlan;
   if (!Array.isArray(items) || !items.some((item) => typeof item === 'string' && item.startsWith('待验证：'))) return null;
   const rebuilt = lastTeacherUtterance(messages);
