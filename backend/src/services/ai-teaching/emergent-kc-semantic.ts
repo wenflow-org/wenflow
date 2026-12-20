@@ -73,6 +73,10 @@ export interface SemanticExtractResult {
   candidates: SemanticEmergentCandidate[];
   model?: string | null;
   error?: string;
+  /** 模型原始返回的 candidates 条数（用于区分「显式空判决」与「有候选但全部校验失败」）。 */
+  rawCandidateCount?: number;
+  /** 原始候选被结构/出处/枚举校验丢弃的条数。 */
+  droppedCandidateCount?: number;
 }
 
 export const EMERGENT_KC_EXTRACT_SKILL_ID = 'emergent-kc-extract';
@@ -115,18 +119,18 @@ function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** callPrompt 的硬校验钩子（与原 aux runAux 的 validate/coerce/normalize 同口径）。 */
+/** callPrompt 的硬校验钩子：只有显式 candidates 数组才算模型给出了判决；缺失/null/非数组走重试/失败，不再由代码补 []。 */
 function validateExtractParsedOutput(parsed: unknown): PromptValidationResult {
-  return isRecord(parsed)
-    ? { valid: true }
-    : { valid: false, failureReason: 'EMERGENT_KC_EXTRACT_OUTPUT_NOT_OBJECT' };
+  if (!isRecord(parsed)) return { valid: false, failureReason: 'EMERGENT_KC_EXTRACT_OUTPUT_NOT_OBJECT' };
+  if (!Array.isArray(parsed.candidates)) {
+    return { valid: false, failureReason: 'EMERGENT_KC_EXTRACT_CANDIDATES_ARRAY_REQUIRED' };
+  }
+  return { valid: true };
 }
 
-/** 契约容错：模型省略 candidates / 给 null 时收敛为 []（语义上等于没给出候选），不整轮失败。 */
+/** 契约校验前不改写模型输出：缺 candidates/null/非数组必须被 validate 拦下重试，不能替模型宣布「无候选」。 */
 function coerceExtractContractOutput(parsed: unknown): unknown {
-  if (!isRecord(parsed)) return parsed;
-  if (Array.isArray(parsed.candidates)) return parsed;
-  return { ...parsed, candidates: [] };
+  return parsed;
 }
 
 function normalizeExtractOutput(parsed: unknown): EmergentKcExtractCallOutput {
@@ -310,7 +314,10 @@ function normalizeCandidate(raw: unknown, ctx: NormalizeContext): SemanticEmerge
 
   // 先按完整 quote 核验、再截断到上限（截断后的前缀仍是原文的连续子串）。
   const quote = truncateChars(rawQuote, MAX_EMERGENT_QUOTE_CHARS);
-  const claim = truncateChars(asTrimmedString(raw.claim) || label, MAX_EMERGENT_CLAIM_CHARS);
+  // claim 是模型必须给出的完整断言；缺失时不能由代码用 label 顶替（不做语义默认）。
+  const rawClaim = asTrimmedString(raw.claim);
+  if (!rawClaim) return null;
+  const claim = truncateChars(rawClaim, MAX_EMERGENT_CLAIM_CHARS);
 
   // 语义字段必须由模型给出合法枚举原文；任一缺失/非法 → 丢弃整条候选。
   // 代码不再从 role/relation/kind 派生，也不再用 partial/low 等默认值兜底（代码不做语义判断）。
@@ -397,13 +404,10 @@ function buildExtractPayload(input: SemanticExtractInput, limit: number): Record
   };
 }
 
-/** 成功输出解包：null/undefined/{} → []；非对象 / candidates 非数组 → null（按解析异常处理）。 */
+/** 成功输出解包：只接受显式 candidates 数组；null/undefined/缺字段/非数组 → null（按解析异常处理）。 */
 function readRawCandidates(output: unknown): unknown[] | null {
-  if (output === null || output === undefined) return [];
-  if (!isRecord(output)) return null;
-  const raw = output.candidates;
-  if (raw === null || raw === undefined) return [];
-  return Array.isArray(raw) ? raw : null;
+  if (!isRecord(output) || !Array.isArray(output.candidates)) return null;
+  return output.candidates;
 }
 
 function readModel(result: unknown): string | null {
@@ -457,7 +461,13 @@ export async function extractEmergentKcCandidatesSemantically(
       return { ok: false, candidates: [], error: 'EMERGENT_KC_EXTRACT_OUTPUT_INVALID' };
     }
     const candidates = finalizeCandidates(rawCandidates, input, limit);
-    return { ok: true, candidates, ...(model ? { model } : {}) };
+    return {
+      ok: true,
+      candidates,
+      rawCandidateCount: rawCandidates.length,
+      droppedCandidateCount: Math.max(0, rawCandidates.length - candidates.length),
+      ...(model ? { model } : {}),
+    };
   } catch (error) {
     return { ok: false, candidates: [], error: error instanceof Error ? error.message : String(error) };
   }

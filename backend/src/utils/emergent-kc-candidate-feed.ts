@@ -97,22 +97,13 @@ export function parseEmergentKcCandidatePayload(payload: unknown): EmergentKcCan
   }
 }
 
-/** 设计输入只收带可追溯原话（quote≥8 字）的候选；无 quote 的候选不喂给下游。 */
-export function buildEmergentCandidateFeed(
-  rows: Array<{ payload: unknown; taskId?: string | null }>,
-  cap = MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
-): EmergentKcCandidateFeedItem[] {
-  const out: EmergentKcCandidateFeedItem[] = [];
-  const seen = new Set<string>();
-  for (const row of rows) {
-    const candidate = parseEmergentKcCandidatePayload(row.payload);
-    if (!candidate) continue;
-    const quote = candidate.provenance.quote;
-    if (typeof quote !== 'string' || quote.trim().length < 8) continue;
-    const key = normalizeCandidateLabel(candidate.label);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    out.push({
+/** 从一行 ledger payload 投影成 feed item；只做结构/quote 出处门槛，不做任何语义判断。 */
+function projectEmergentCandidateFeedRow(row: { payload: unknown; taskId?: string | null }): EmergentKcCandidateFeedItem | null {
+  const candidate = parseEmergentKcCandidatePayload(row.payload);
+  if (!candidate) return null;
+  const quote = candidate.provenance.quote;
+  if (typeof quote !== 'string' || quote.trim().length < 8) return null;
+  return {
       candidateId: candidate.candidateId,
       label: candidate.label,
       claim: candidate.claim,
@@ -129,7 +120,23 @@ export function buildEmergentCandidateFeed(
       ...(candidate.confidence !== undefined ? { confidence: candidate.confidence } : {}),
       ...(candidate.rationale !== undefined ? { rationale: candidate.rationale } : {}),
       ...(candidate.extractionMethod ? { extractionMethod: candidate.extractionMethod } : {}),
-    });
+  };
+}
+
+/** 设计输入只收带可追溯原话（quote≥8 字）的候选；无 quote 的候选不喂给下游。 */
+export function buildEmergentCandidateFeed(
+  rows: Array<{ payload: unknown; taskId?: string | null }>,
+  cap = MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
+): EmergentKcCandidateFeedItem[] {
+  const out: EmergentKcCandidateFeedItem[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const item = projectEmergentCandidateFeedRow(row);
+    if (!item) continue;
+    const key = normalizeCandidateLabel(item.label);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
     if (out.length >= cap) break;
   }
   return out;
@@ -142,6 +149,20 @@ export function isEmergentKcCandidateEvidenceType(evidenceType: string): boolean
 export interface EmergentFeedSelectionResult {
   candidates: EmergentKcCandidateFeedItem[];
   dropped: Array<{ label: string; reason: 'semantic_untriaged' | 'semantic_already_covered' | 'semantic_restatement' | 'semantic_misconception' | 'semantic_relevance' }>;
+}
+
+/** 与 feed 选择同口径的资格判定：只读 LLM 三类分诊字段，缺省/未分诊/非法一律 false。 */
+export function isEmergentCandidateFeedEligible(fields: {
+  novelty?: EmergentCandidateNovelty | string | null;
+  relation?: EmergentCandidateRelation | string | null;
+  relevance?: EmergentCandidateRelevance | string | null;
+}): boolean {
+  const novelty = fields.novelty ?? 'unreviewed';
+  const relation = fields.relation ?? 'unreviewed';
+  const relevance = fields.relevance ?? 'unknown';
+  return (novelty === 'novel' || novelty === 'partial')
+    && (relation === 'new_claim' || relation === 'extension' || relation === 'boundary' || relation === 'open_question')
+    && (relevance === 'next_stage' || relevance === 'next_lesson');
 }
 
 /**
@@ -184,4 +205,32 @@ export function selectEmergentCandidatesForFeed(
     kept.push(candidate);
   }
   return { candidates: kept, dropped };
+}
+
+/**
+ * 运输顺序：先按模型分诊字段过滤 relevance/novelty/relation，再做 label 身份去重，最后才按上限截断。
+ * 不能先 cap 再过滤——那会让高排位的 next_lesson/未分诊候选挤掉后面的 next_stage 候选（2026-12-20 调研实测
+ * 6078 stage2 4→6、stage3 3→4、1cm3vfo stage1 4→6）。label 去重也放在过滤之后，避免先出现的低相关同名项
+ * 挤掉后面的 next_stage 项；仍只是 identity 去重，不是语义合并。
+ */
+export function selectEmergentCandidatesForFeedFromRows(
+  rows: Array<{ payload: unknown; taskId?: string | null }>,
+  options: { allowedRelevance?: readonly EmergentCandidateRelevance[]; limit?: number } = {},
+): EmergentFeedSelectionResult {
+  const projected: EmergentKcCandidateFeedItem[] = [];
+  for (const row of rows) {
+    const item = projectEmergentCandidateFeedRow(row);
+    if (item) projected.push(item);
+  }
+  const selected = selectEmergentCandidatesForFeed(projected, { allowedRelevance: options.allowedRelevance });
+  const seen = new Set<string>();
+  const deduped: EmergentKcCandidateFeedItem[] = [];
+  for (const candidate of selected.candidates) {
+    const key = normalizeCandidateLabel(candidate.label);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(candidate);
+  }
+  const limit = options.limit ?? MAX_EMERGENT_KC_CANDIDATES_IN_FEED;
+  return { candidates: deduped.slice(0, Math.max(0, limit)), dropped: selected.dropped };
 }

@@ -21,8 +21,7 @@ import { ownerContextOverride } from './owner-context';
 import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
 import { parseSessionArtifacts } from '../../ai-teaching/checkpoint-shared';
 import {
-  buildEmergentCandidateFeed,
-  selectEmergentCandidatesForFeed,
+  selectEmergentCandidatesForFeedFromRows,
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
   type EmergentKcCandidateFeedItem,
 } from '../../../utils/emergent-kc-candidate-feed';
@@ -213,7 +212,7 @@ export async function buildPreviousStageOutcome(
             mode: 'tutor',
           },
           orderBy: { endTime: 'desc' },
-          take: 20,
+          take: 40,
           select: { id: true, taskId: true, wrapup: true, teachingState: true },
         })
       : [];
@@ -250,9 +249,10 @@ export async function buildPreviousStageOutcome(
           take: 20,
           select: { payload: true, taskId: true },
         });
-        // 只按模型写入的分诊字段运输/过滤（novelty/relation/relevance）；代码不做字面相似去重。
-        const noveltyFiltered = selectEmergentCandidatesForFeed(buildEmergentCandidateFeed(candidateRows), {
+        // 先按模型分诊字段过滤 relevance，再 label 身份去重，最后 cap 5；代码不做字面相似去重。
+        const noveltyFiltered = selectEmergentCandidatesForFeedFromRows(candidateRows, {
           allowedRelevance: ['next_stage'],
+          limit: 5,
         });
         emergentKcCandidates = noveltyFiltered.candidates;
         droppedEmergentCandidates = noveltyFiltered.dropped;

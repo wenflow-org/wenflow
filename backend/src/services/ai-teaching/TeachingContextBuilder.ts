@@ -25,7 +25,7 @@ import { getActiveForConcepts } from '../learner/misconception-ledger.service';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { buildMasteredLastSeenAtMap } from './anchor-probe-emit';
 import { logger } from '../../utils/logger';
-import { buildEmergentCandidateFeed, selectEmergentCandidatesForFeed, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from '../../utils/emergent-kc-candidate-feed';
+import { selectEmergentCandidatesForFeedFromRows, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from '../../utils/emergent-kc-candidate-feed';
 import { conceptRegistryService } from '../learner/concept-registry.service';
 import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 // 2026-10-24 架构优化批 1 拆分：类型与纯助手迁至 teaching-context-* 四模块；此处再导出保持既有导入路径
@@ -430,14 +430,15 @@ async function buildTeachingScenarioContextImpl(
         const candidateRows = await prisma.learner_evidence.findMany({
           where: { userId, pathId: path.id, evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY },
           orderBy: { occurredAt: 'desc' },
-          take: 10,
+          take: 30,
           select: { payload: true, taskId: true },
         });
-        // 只按模型写入的分诊字段（novelty/relation/relevance）运输/过滤；代码不做字面相似去重。
-        const filtered = selectEmergentCandidatesForFeed(buildEmergentCandidateFeed(candidateRows, 5), {
+        // 先按模型分诊字段（novelty/relation/relevance）过滤，再 label 身份去重，最后取 3；代码不做字面相似去重。
+        const filtered = selectEmergentCandidatesForFeedFromRows(candidateRows, {
           allowedRelevance: ['next_stage', 'next_lesson'],
+          limit: 3,
         });
-        emergentCandidates = filtered.candidates.slice(0, 3);
+        emergentCandidates = filtered.candidates;
       } catch (error) {
         logger.warn('[teaching-context] 上一课涌现候选读取失败（best-effort）', {
           userId, pathId: path.id, error: error instanceof Error ? error.message : String(error),

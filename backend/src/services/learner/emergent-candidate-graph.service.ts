@@ -20,6 +20,7 @@ import prisma from '../../config/database';
 import {
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
   EMERGENT_KC_CANDIDATE_SCHEMA,
+  isEmergentCandidateFeedEligible,
   parseEmergentKcCandidatePayload,
 } from '../../utils/emergent-kc-candidate-feed';
 
@@ -111,23 +112,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 /** 归一：trim + 小写 + 去掉全部空白（与 feed 的 normalizeCandidateLabel 同口径；仅用于 anchorKc 精确映射与旧 id）。 */
 function normalizeAnchorText(value: unknown): string {
   return String(value ?? '').trim().toLowerCase().replace(/\s+/g, '');
-}
-
-/**
- * `feedEligible` 只读 LLM 写进 payload 的语义分诊字段，代码不做字面/规则语义判断：
- * - novelty 必须属于 {novel, partial}（already_covered / untriaged / unreviewed / 缺省 = false）；
- * - relation 不能是 restatement / misconception，也不能未分诊（unreviewed / untriaged / 缺省 = false）；
- * - relevance 不能是 low / unknown，也不能未分诊（unreviewed / untriaged / 缺省 = false）。
- * 旧确定性 payload 缺这些字段 → 映射默认 unreviewed/unreviewed/unknown → false。
- */
-const FEED_ELIGIBLE_NOVELTIES: ReadonlySet<string> = new Set(['novel', 'partial']);
-const FEED_INELIGIBLE_RELATIONS: ReadonlySet<string> = new Set(['restatement', 'misconception', 'unreviewed', 'untriaged']);
-const FEED_INELIGIBLE_RELEVANCES: ReadonlySet<string> = new Set(['low', 'unknown', 'unreviewed', 'untriaged']);
-
-function isEmergentCandidateFeedEligible(fields: { novelty: string; relation: string; relevance: string }): boolean {
-  return FEED_ELIGIBLE_NOVELTIES.has(fields.novelty)
-    && !FEED_INELIGIBLE_RELATIONS.has(fields.relation)
-    && !FEED_INELIGIBLE_RELEVANCES.has(fields.relevance);
 }
 
 /**

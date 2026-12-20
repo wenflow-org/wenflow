@@ -23,6 +23,7 @@ import {
   MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
   buildEmergentCandidateFeed,
   selectEmergentCandidatesForFeed,
+  selectEmergentCandidatesForFeedFromRows,
   isEmergentKcCandidateEvidenceType,
   parseEmergentKcCandidatePayload,
   type EmergentCandidateQuoteSource,
@@ -49,6 +50,7 @@ export {
   MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
   buildEmergentCandidateFeed,
   selectEmergentCandidatesForFeed,
+  selectEmergentCandidatesForFeedFromRows,
   isEmergentKcCandidateEvidenceType,
   parseEmergentKcCandidatePayload,
   type EmergentCandidateQuoteSource,
@@ -91,6 +93,10 @@ export interface CaptureEmergentKcCandidatesResult {
   extractionMethod: 'llm' | 'unavailable';
   model: string | null;
   extractionRunId: string | null;
+  /** 运输层判决：accepted 有候选 / empty 显式空判决 / all_dropped 有原始候选但全未过校验 / unavailable 模型不可用。 */
+  extractionStatus: 'accepted' | 'empty' | 'all_dropped' | 'unavailable';
+  rawCandidateCount: number;
+  droppedCandidateCount: number;
 }
 
 export interface CaptureEmergentKcCandidatesOptions {
@@ -120,14 +126,6 @@ function uniqueStrings(...values: unknown[]): string[] {
 
 /** 给语义抽取/去重提供「已存在的学习信号」；只读，不决定候选，也不写账本。 */
 function buildSemanticBaselineSignals(args: ExtractEmergentCandidatesArgs): EmergentCandidateBaselineSignals {
-  const knowledgeStill = (args.knowledgeState ?? [])
-    .filter((point) => {
-      const status = String(point?.status ?? '').toLowerCase();
-      const progress = typeof point?.progress === 'number' ? point.progress : null;
-      const mastered = status === 'mastered' || status === 'met' || status === 'completed' || status === 'stable';
-      return !mastered && (progress === null || progress < 0.8);
-    })
-    .map((point) => String(point?.name ?? '').trim());
   let wrapupStill: unknown = [];
   try {
     const w = (args.wrapup ?? null) as { progress?: { stillLearning?: unknown }; summary?: { progress?: { stillLearning?: unknown } } } | null;
@@ -141,7 +139,9 @@ function buildSemanticBaselineSignals(args: ExtractEmergentCandidatesArgs): Emer
       (args.context?.taskKcs ?? []).map((item) => item?.name),
       args.baselineSignals?.coreKcNames,
     ),
-    stillLearning: uniqueStrings(args.baselineSignals?.stillLearning, wrapupStill, knowledgeStill),
+    // 不做 status/progress<0.8 的代码语义推断：只运输上游已判定的 stillLearning（wrapup/caller baselineSignals）；
+    // 原始 knowledgeState 会原样进入 prompt，由模型自己判断「仍待学」。
+    stillLearning: uniqueStrings(args.baselineSignals?.stillLearning, wrapupStill),
     parkingLotTopics: uniqueStrings(args.baselineSignals?.parkingLotTopics, (args.parkingLot ?? []).map((item) => item?.topic)),
     fragileConcepts: uniqueStrings(args.baselineSignals?.fragileConcepts),
     strugglingConcepts: uniqueStrings(args.baselineSignals?.strugglingConcepts),
@@ -170,11 +170,11 @@ function payloadFromSemanticCandidate(
   extractionRunId: string,
 ): EmergentKcCandidatePayload | null {
   const label = String(candidate.label ?? '').trim().slice(0, 80);
-  const claim = String(candidate.claim ?? '').trim().slice(0, 200) || label;
+  const claim = String(candidate.claim ?? '').trim().slice(0, 200);
   const key = normalizeConceptName(label);
   const quote = candidate.quote && candidate.quote.trim() ? candidate.quote.trim().slice(0, 280) : null;
   // 语义候选必须带可核对原话；无 quote 的不入账（证据链优先于数量）。
-  if (!label || !key || !quote) return null;
+  if (!label || !key || !quote || !claim) return null;
   const messageId = typeof candidate.evidenceMessageId === 'number' && Number.isFinite(candidate.evidenceMessageId)
     ? candidate.evidenceMessageId
     : null;
@@ -227,6 +227,9 @@ export async function captureEmergentKcCandidatesForSession(
   let extractionMethod: 'llm' | 'unavailable' = 'unavailable';
   let model: string | null = null;
   let extractionRunId: string | null = null;
+  let rawCandidateCount = 0;
+  let droppedCandidateCount = 0;
+  let extractionStatus: CaptureEmergentKcCandidatesResult['extractionStatus'] = 'unavailable';
   const candidates: EmergentKcCandidatePayload[] = [];
   if (semanticEnabled) {
     let semanticResult: SemanticExtractResult;
@@ -240,6 +243,12 @@ export async function captureEmergentKcCandidatesForSession(
       extractionMethod = 'llm';
       model = semanticResult.model ?? null;
       extractionRunId = options.extractionRunId ?? randomUUID();
+      rawCandidateCount = typeof semanticResult.rawCandidateCount === 'number'
+        ? semanticResult.rawCandidateCount
+        : semanticResult.candidates.length;
+      droppedCandidateCount = typeof semanticResult.droppedCandidateCount === 'number'
+        ? semanticResult.droppedCandidateCount
+        : 0;
       const seen = new Set<string>();
       for (const candidate of semanticResult.candidates) {
         const payload = payloadFromSemanticCandidate(args, candidate, model, occurredAtIso, extractionRunId);
@@ -248,6 +257,7 @@ export async function captureEmergentKcCandidatesForSession(
         candidates.push(payload);
         if (candidates.length >= MAX_EMERGENT_KC_CANDIDATES_PER_SESSION) break;
       }
+      extractionStatus = candidates.length > 0 ? 'accepted' : rawCandidateCount === 0 ? 'empty' : 'all_dropped';
     } else {
       logger.warn('[emergent-kc] 语义抽取不可用（本次不产生候选；不回退规则抽取）', {
         sessionId: args.session.id,
@@ -257,7 +267,19 @@ export async function captureEmergentKcCandidatesForSession(
   }
   let written = 0;
   const candidateIds: string[] = candidates.map((candidate) => candidate.candidateId);
-  if (candidates.length > 0) {
+  // 显式空判决（raw=0, accepted=0）也是模型给出的有效语义结论：清掉该 session 旧候选，避免旧脉冲继续进 feed。
+  // 有原始候选但全部未过校验（all_dropped）或模型不可用 → 不删旧集（保留上一次成功集，fail-open）。
+  if (extractionStatus === 'empty') {
+    await prisma.$transaction(async (tx) => {
+      await tx.learner_evidence.deleteMany({
+        where: {
+          userId: args.session.userId,
+          sessionId: args.session.id,
+          evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
+        },
+      });
+    });
+  } else if (candidates.length > 0) {
     const rows = candidates.map((candidate) => {
       const eventId = `kcc:${args.session.id}:${candidate.candidateId}`;
       const rowId = 'lev_kcc_' + createHash('sha1').update(eventId, 'utf8').digest('hex').slice(0, 24);
@@ -269,8 +291,8 @@ export async function captureEmergentKcCandidatesForSession(
           create: {
             id: rowId, eventId, evidenceKey: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
             userId: args.session.userId, pathId: args.session.learningPathId ?? null, taskId: args.session.taskId ?? null, sessionId: args.session.id,
-            evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY, actorType: 'system', sourceType: 'dialogue', scorerType: 'deterministic', measurementType: 'kc-candidate',
-            payload, confidence: candidate.confidence ?? 0.5, occurredAt,
+            evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY, actorType: 'system', sourceType: 'dialogue', scorerType: 'llm-extraction', measurementType: 'kc-candidate',
+            payload, confidence: candidate.confidence ?? 0, occurredAt,
           },
           update: { payload, occurredAt },
         },
@@ -304,5 +326,8 @@ export async function captureEmergentKcCandidatesForSession(
     extractionMethod,
     model,
     extractionRunId,
+    extractionStatus,
+    rawCandidateCount,
+    droppedCandidateCount,
   };
 }

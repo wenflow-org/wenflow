@@ -975,8 +975,8 @@ export async function endSession(
               parkingLot: sessionArtifacts.lessonReport?.parkingLot,
               messages: candidateMessages,
             });
-            if (candidateOutcome.candidates > 0) {
-              logger.info('[emergent-kc] 课后候选已记录（只读候选层，不影响课堂 gate）', {
+            if (candidateOutcome.extractionMethod !== 'unavailable') {
+              logger.info('[emergent-kc] 课后候选语义判决（只读候选层，不影响课堂 gate）', {
                 sessionId: session.id,
                 candidates: candidateOutcome.candidates,
                 written: candidateOutcome.written,
@@ -984,6 +984,9 @@ export async function endSession(
                 extractionMethod: candidateOutcome.extractionMethod,
                 model: candidateOutcome.model,
                 extractionRunId: candidateOutcome.extractionRunId,
+                extractionStatus: candidateOutcome.extractionStatus,
+                rawCandidateCount: candidateOutcome.rawCandidateCount,
+                droppedCandidateCount: candidateOutcome.droppedCandidateCount,
               });
             }
           }

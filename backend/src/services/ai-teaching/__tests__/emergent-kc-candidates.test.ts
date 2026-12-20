@@ -2,6 +2,7 @@ import {
   buildEmergentCandidateFeed,
   captureEmergentKcCandidatesForSession,
   selectEmergentCandidatesForFeed,
+  selectEmergentCandidatesForFeedFromRows,
   EMERGENT_KC_CANDIDATE_SCHEMA,
   type ExtractEmergentCandidatesArgs,
 } from '../emergent-kc-candidates';
@@ -59,6 +60,9 @@ describe('emergent KC candidates — semantic capture (2026-12-20)', () => {
     expect(result.candidates).toBe(1);
     expect(semanticExtractor).toHaveBeenCalledTimes(1);
     expect(semanticExtractor.mock.calls[0][0].baselineSignals).toMatchObject({ coreKcNames: ['原计划KC'] });
+    // 代码不再用 status/progress<0.8 推导 stillLearning；原始 knowledgeState 原样交给模型。
+    expect(semanticExtractor.mock.calls[0][0].baselineSignals.stillLearning).toEqual([]);
+    expect(semanticExtractor.mock.calls[0][0].knowledgeState).toEqual([{ name: '原计划KC', status: 'learning' }]);
     expect(upsert).toHaveBeenCalledTimes(1);
     const payload = JSON.parse(upsert.mock.calls[0][0].create.payload);
     expect(payload).toMatchObject({
@@ -83,14 +87,28 @@ describe('emergent KC candidates — semantic capture (2026-12-20)', () => {
     expect(upsert).toHaveBeenCalledTimes(1);
   });
 
-  it('语义成功但空结果：保留合法空，不触发规则抽取', async () => {
-    const semanticExtractor = jest.fn().mockResolvedValue({ ok: true, candidates: [] });
+  it('显式空判决（raw=0,accepted=0）是合法语义结论：清掉该 session 旧候选、不写新行', async () => {
+    const semanticExtractor = jest.fn().mockResolvedValue({ ok: true, candidates: [], rawCandidateCount: 0, droppedCandidateCount: 0 });
     const args = baseArgs({ knowledgeState: [{ name: '新知识点A', status: 'learning' }], messages: [{ id: 11, role: 'user', content: '最受启发的是：新知识点A的关键是看边界条件，而不是套公式。' }] });
-    const result = await captureEmergentKcCandidatesForSession(args, { semanticExtractor });
+    const result = await captureEmergentKcCandidatesForSession(args, { semanticExtractor, extractionRunId: 'run-empty' });
     expect(result.extractionMethod).toBe('llm');
+    expect(result.extractionStatus).toBe('empty');
+    expect(result.extractionRunId).toBe('run-empty');
     expect(result.candidates).toBe(0);
     expect(upsert).not.toHaveBeenCalled();
+    expect(deleteMany).toHaveBeenCalledTimes(1);
+    expect(deleteMany.mock.calls[0][0].where).toEqual({ userId: 'u-1', sessionId: 'sess-1', evidenceType: 'kc:emergent-candidate' });
+  });
+
+  it('有原始候选但全部被校验丢弃（all_dropped）：不当作空判决、不删旧集', async () => {
+    const semanticExtractor = jest.fn().mockResolvedValue({ ok: true, candidates: [], rawCandidateCount: 2, droppedCandidateCount: 2 });
+    const result = await captureEmergentKcCandidatesForSession(baseArgs({ messages: [{ id: 501, role: 'user', content: '最受启发的是：先有迎角改变流场，速度差和压强差才跟着出现。' }] }), { semanticExtractor });
+    expect(result.extractionStatus).toBe('all_dropped');
+    expect(result.rawCandidateCount).toBe(2);
+    expect(result.droppedCandidateCount).toBe(2);
+    expect(result.candidates).toBe(0);
     expect(deleteMany).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
   });
 
   it('语义抽取失败：本次不产生候选、不回退规则抽取（设计原理：代码不做语义判断）', async () => {
@@ -101,6 +119,7 @@ describe('emergent KC candidates — semantic capture (2026-12-20)', () => {
     });
     const result = await captureEmergentKcCandidatesForSession(args, { semanticExtractor });
     expect(result.extractionMethod).toBe('unavailable');
+    expect(result.extractionStatus).toBe('unavailable');
     expect(result.candidates).toBe(0);
     expect(result.written).toBe(0);
     expect(upsert).not.toHaveBeenCalled();
@@ -147,15 +166,25 @@ describe('emergent KC candidates — semantic capture (2026-12-20)', () => {
     expect(payload.extractionRunId).toBe('run-new');
   });
 
-  it('语义失败/空结果不删除该 session 已有候选（fail-open，不覆盖上一次成功集）', async () => {
+  it('已有候选后：显式空判决清空旧集；all_dropped/失败保留旧集（fail-open）', async () => {
     const args = baseArgs({ messages: [{ id: 501, role: 'user', content: '最受启发的是：先有迎角改变流场，速度差和压强差才跟着出现。' }] });
-    const empty = jest.fn().mockResolvedValue({ ok: true, model: 'm', candidates: [] });
-    await captureEmergentKcCandidatesForSession(args, { semanticExtractor: empty });
-    expect(deleteMany).not.toHaveBeenCalled();
+    const seed = jest.fn().mockResolvedValue({ ok: true, model: 'm', candidates: [semanticCandidate()] });
+    await captureEmergentKcCandidatesForSession(args, { semanticExtractor: seed, extractionRunId: 'run-seed' });
+    expect(upsert).toHaveBeenCalledTimes(1);
+    upsert.mockClear(); deleteMany.mockClear();
+    const empty = jest.fn().mockResolvedValue({ ok: true, model: 'm', candidates: [], rawCandidateCount: 0, droppedCandidateCount: 0 });
+    const emptyRes = await captureEmergentKcCandidatesForSession(args, { semanticExtractor: empty, extractionRunId: 'run-empty' });
+    expect(emptyRes.extractionStatus).toBe('empty');
+    expect(deleteMany).toHaveBeenCalledTimes(1);
     expect(upsert).not.toHaveBeenCalled();
     deleteMany.mockClear();
+    const dropped = jest.fn().mockResolvedValue({ ok: true, model: 'm', candidates: [], rawCandidateCount: 1, droppedCandidateCount: 1 });
+    const droppedRes = await captureEmergentKcCandidatesForSession(args, { semanticExtractor: dropped, extractionRunId: 'run-drop' });
+    expect(droppedRes.extractionStatus).toBe('all_dropped');
+    expect(deleteMany).not.toHaveBeenCalled();
     const failed = jest.fn().mockRejectedValue(new Error('timeout'));
-    await captureEmergentKcCandidatesForSession(args, { semanticExtractor: failed });
+    const failedRes = await captureEmergentKcCandidatesForSession(args, { semanticExtractor: failed });
+    expect(failedRes.extractionStatus).toBe('unavailable');
     expect(deleteMany).not.toHaveBeenCalled();
     expect(upsert).not.toHaveBeenCalled();
   });
@@ -220,5 +249,40 @@ describe('emergent KC candidates — triage-field-only feed selection (no code s
     ]);
     expect(result.candidates.map((c) => c.label)).toEqual(['下节候选']);
     expect(result.dropped[0]).toMatchObject({ reason: 'semantic_relevance' });
+  });
+});
+
+describe('emergent KC candidates — filter-then-cap transport order (2026-12-20 research)', () => {
+  const row = (label: string, relevance: 'next_stage' | 'next_lesson', candidateId: string) => ({
+    payload: JSON.stringify({
+      schema: EMERGENT_KC_CANDIDATE_SCHEMA, candidateId, label, claim: label, kind: 'new_knowledge_point', source: 'learner_summary', actor: 'learner',
+      status: 'candidate', reviewStatus: 'unreviewed', createdAt: '2026-12-20T00:00:00Z', relation: 'boundary', novelty: 'partial', relevance,
+      provenance: { sessionId: 's', messageId: 1, quote: '这是一句足够长的学习者原话引用', quoteSource: 'learner_message', quoteSha: 'x' },
+    }),
+    taskId: 't',
+  });
+
+  it('先按 relevance 过滤，再 label 身份去重，最后才 cap；前 5 条 next_lesson 不再挤掉后面的 next_stage', () => {
+    const rows = [
+      ...Array.from({ length: 5 }, (_, i) => row('下节候选' + i, 'next_lesson', 'kcc_l' + i)),
+      row('同名候选', 'next_lesson', 'kcc_same_lesson'),
+      row('同名候选', 'next_stage', 'kcc_same_stage'),
+      row('后置 next_stage', 'next_stage', 'kcc_stage'),
+    ];
+    const result = selectEmergentCandidatesForFeedFromRows(rows, { allowedRelevance: ['next_stage'], limit: 2 });
+    expect(result.candidates.map((c) => c.label)).toEqual(['同名候选', '后置 next_stage']);
+    expect(result.candidates[0].candidateId).toBe('kcc_same_stage');
+  });
+
+  it('默认上限 5，且 dropped 保留语义过滤原因', () => {
+    const rows = [
+      ...Array.from({ length: 4 }, (_, i) => row('阶段候选' + i, 'next_stage', 'kcc_s' + i)),
+      row('下节候选', 'next_lesson', 'kcc_l'),
+      row('阶段候选4', 'next_stage', 'kcc_s4'),
+    ];
+    const result = selectEmergentCandidatesForFeedFromRows(rows, { allowedRelevance: ['next_stage'] });
+    expect(result.candidates).toHaveLength(5);
+    expect(result.candidates.map((c) => c.label)).toEqual(['阶段候选0', '阶段候选1', '阶段候选2', '阶段候选3', '阶段候选4']);
+    expect(result.dropped).toEqual([{ label: '下节候选', reason: 'semantic_relevance' }]);
   });
 });
