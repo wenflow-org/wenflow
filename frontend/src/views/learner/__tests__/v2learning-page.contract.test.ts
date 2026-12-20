@@ -168,7 +168,9 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
 
   it('结课浮层展示契约达成与停车区', () => {
     expect(source).toContain('class="finish__contract"');
-    expect(source).toContain('本课重点：独立完成');
+    // P2（2026-12-20）：contractCoveredCount 是覆盖口径，不再冒充「独立完成」；独立证据另列。
+    expect(source).toContain('本课重点：已覆盖');
+    expect(source).not.toContain('本课重点：独立完成');
     expect(source).toContain('课后待探索');
   });
 

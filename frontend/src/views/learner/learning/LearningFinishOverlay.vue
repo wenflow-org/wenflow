@@ -16,9 +16,11 @@
           <div v-if="durationStat" class="finish__stats">
             <span><b>{{ durationStat.value }}</b>{{ durationStat.label }}</span>
           </div>
-          <!-- 课堂契约报告：保留「本课重点/独立证据」核心两项，其余长尾说明放学习反馈，减少浮层噪点。 -->
+          <!-- 课堂契约报告：保留「本课重点（覆盖）/独立证据」核心两项，其余长尾说明放学习反馈，减少浮层噪点。
+               2026-12-20 P2：contractCoveredCount 是 coveredKcs 计数，只能叫「覆盖」，不得再冒充「独立完成」；
+               独立证据另由 independentProgressLabel 按 independentCount/requiredIndependent 单列。 -->
           <p v-if="lessonContract && contractCoreKcs.length" class="finish__contract">
-            本课重点：独立完成 {{ contractCoveredCount }}/{{ contractCoreKcs.length }}
+            本课重点：已覆盖 {{ contractCoveredCount }}/{{ contractCoreKcs.length }}
             <template v-if="lessonReport"> · 独立证据：{{ independentProgressLabel }}</template>
             <template v-if="lessonReport?.overloadDowngraded"> · 已按负荷保护放宽完成要求</template>
             <template v-if="contractParkingLot.length"> · 课后待探索 {{ contractParkingLot.length }} 个问题</template>

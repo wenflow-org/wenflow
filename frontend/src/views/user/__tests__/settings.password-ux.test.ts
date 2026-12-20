@@ -86,6 +86,9 @@ describe('设置页：修改密码', () => {
     await flushPromises();
 
     expect(w.text()).toContain('新密码至少 8 位');
+    expect(w.find('#pwd-new-error').attributes('role')).toBe('alert');
+    expect(inputs[1].attributes('aria-invalid')).toBe('true');
+    expect(inputs[1].attributes('aria-describedby')).toBe('pwd-new-error');
     expect(document.activeElement).toBe(inputs[1].element);
     expect(post).not.toHaveBeenCalled();
     w.unmount();
@@ -115,6 +118,9 @@ describe('设置页：修改密码', () => {
     await flushPromises();
 
     expect(w.text()).toContain('两次输入的新密码不一致');
+    expect(w.find('#pwd-confirm-error').attributes('role')).toBe('alert');
+    expect(inputs[2].attributes('aria-invalid')).toBe('true');
+    expect(inputs[2].attributes('aria-describedby')).toBe('pwd-confirm-error');
     expect(document.activeElement).toBe(inputs[2].element);
     expect(post).not.toHaveBeenCalled();
     w.unmount();
@@ -156,6 +162,7 @@ describe('设置页：修改密码', () => {
     await flushPromises();
 
     expect(w.text()).toContain('当前密码不正确');
+    expect(w.find('.uc-card--pwd [role="alert"]').text()).toContain('当前密码不正确');
     w.unmount();
   });
 });
