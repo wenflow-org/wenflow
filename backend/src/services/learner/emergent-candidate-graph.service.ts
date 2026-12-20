@@ -7,7 +7,10 @@
  * - 只读 `learner_evidence`（不写库、不改主图/掌握度，主图仍由 concept-graph.service 计算）；
  * - 按 userId + 可选 pathId 取最近候选，`candidateId` 去重保留最新一条；
  * - 兼容旧确定性 payload（缺 relation/novelty/relevance/anchorKc/confidence/rationale）；
- * - 将候选锚定到主图 view.nodes（优先 anchorKc 归一匹配，其次 label bigram 覆盖率）；
+ * - 锚定**只运输 LLM 输出的 anchorKc**：归一后与 view.nodes.label 精确匹配；不做
+ *   candidate.label 的 bigram/包含/相似度匹配（字面匹配不具备语义理解，代码不猜语义）；
+ * - `feedEligible` 同样只读 LLM 写进 payload 的分诊字段（novelty/relation/relevance），
+ *   不在代码里另做语义判断；
  * - 失败由调用方决定 fail-open（本服务不吞 DB 错误，便于 handler 记 warn 后降级为空列表）。
  *
  * 契约字段固定为 `EmergentCandidateGraphItem`（前端 overlay 直接消费），不要增删字段。
@@ -24,8 +27,6 @@ import {
 export const EMERGENT_CANDIDATE_GRAPH_DEFAULT_LIMIT = 30;
 /** 单次扫描的最近证据行上限（去重前；同一 candidate 的多次 upsert 会占多行）。 */
 export const EMERGENT_CANDIDATE_GRAPH_SCAN_LIMIT = 80;
-/** candidate.label 与概念节点 label 的 bigram 覆盖率阈值（含边界）。 */
-export const EMERGENT_CANDIDATE_ANCHOR_MIN_COVERAGE = 0.34;
 
 export interface EmergentCandidateAnchorNode {
   id: string;
@@ -107,68 +108,48 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   }
 }
 
-/** 归一：trim + 小写 + 去掉全部空白（与 feed 的 normalizeCandidateLabel 同口径）。 */
+/** 归一：trim + 小写 + 去掉全部空白（与 feed 的 normalizeCandidateLabel 同口径；仅用于 anchorKc 精确映射与旧 id）。 */
 function normalizeAnchorText(value: unknown): string {
   return String(value ?? '').trim().toLowerCase().replace(/\s+/g, '');
 }
 
-function bigramSet(text: string): Set<string> {
-  const chars = Array.from(text);
-  const out = new Set<string>();
-  for (let i = 0; i < chars.length - 1; i += 1) out.add(chars[i] + chars[i + 1]);
-  return out;
-}
+/**
+ * `feedEligible` 只读 LLM 写进 payload 的语义分诊字段，代码不做字面/规则语义判断：
+ * - novelty 必须属于 {novel, partial}（already_covered / untriaged / unreviewed / 缺省 = false）；
+ * - relation 不能是 restatement / misconception，也不能未分诊（unreviewed / untriaged / 缺省 = false）；
+ * - relevance 不能是 low / unknown，也不能未分诊（unreviewed / untriaged / 缺省 = false）。
+ * 旧确定性 payload 缺这些字段 → 映射默认 unreviewed/unreviewed/unknown → false。
+ */
+const FEED_ELIGIBLE_NOVELTIES: ReadonlySet<string> = new Set(['novel', 'partial']);
+const FEED_INELIGIBLE_RELATIONS: ReadonlySet<string> = new Set(['restatement', 'misconception', 'unreviewed', 'untriaged']);
+const FEED_INELIGIBLE_RELEVANCES: ReadonlySet<string> = new Set(['low', 'unknown', 'unreviewed', 'untriaged']);
 
-function bigramCoverage(candidateGrams: Set<string>, targetGrams: Set<string>): number {
-  if (candidateGrams.size === 0) return 0;
-  let hits = 0;
-  for (const gram of candidateGrams) if (targetGrams.has(gram)) hits += 1;
-  return hits / candidateGrams.size;
+function isEmergentCandidateFeedEligible(fields: { novelty: string; relation: string; relevance: string }): boolean {
+  return FEED_ELIGIBLE_NOVELTIES.has(fields.novelty)
+    && !FEED_INELIGIBLE_RELATIONS.has(fields.relation)
+    && !FEED_INELIGIBLE_RELEVANCES.has(fields.relevance);
 }
 
 /**
- * 把候选锚定到主图节点：
- * 1. payload.anchorKc 归一（lower + 去空白）后与 anchorNodes[].label 归一值**精确**匹配；
- * 2. 否则用 candidate.label 与节点 label 做 bigram 覆盖率，>=0.34 或互相包含，取覆盖率最高者；
- * 3. 都未命中 → anchorNodeId=null；anchorNodeLabel 回落为原始 payload.anchorKc（无则 null）。
+ * 把候选锚定到主图节点：**只采用 LLM 输出的 anchorKc**，归一（trim + lower + 去空白）后与
+ * anchorNodes[].label 的归一值做**精确**匹配。
  *
- * anchorNodeLabel 语义（与前端 graph-ui 对齐）：解析到节点时用**节点 canonical label**（便于分组），
- * 未解析到时保留 payload.anchorKc 原文，避免有锚点的候选被误归进「未挂接」分组。
+ * 不用 candidate.label 做 bigram / 包含 / 相似度匹配——代码字面匹配没有语义理解，不能替模型
+ * 猜锚点；模型没给 anchorKc 或给的值精确对不上主图节点时不兜底：anchorNodeId=null，
+ * anchorNodeLabel 回落 payload.anchorKc 原文（无则 null），避免有锚点的候选被前端误归入未挂接组。
+ * 精确匹配成功时 anchorNodeLabel 用节点 canonical label（便于前端按真实概念分组）。
  */
 export function resolveEmergentCandidateAnchor(
-  candidate: { label: string; anchorKc?: string | null },
+  candidate: { label?: string; anchorKc?: string | null },
   anchorNodes: EmergentCandidateAnchorNode[] = [],
 ): { anchorNodeId: string | null; anchorNodeLabel: string | null } {
   const nodes = Array.isArray(anchorNodes) ? anchorNodes : [];
-  const anchorKc = nonEmptyString(candidate.anchorKc);
-  if (anchorKc) {
-    const anchorKey = normalizeAnchorText(anchorKc);
-    const exact = nodes.find((node) => normalizeAnchorText(node.label) === anchorKey);
-    if (exact) return { anchorNodeId: exact.id, anchorNodeLabel: exact.label };
-  }
-  const candidateKey = normalizeAnchorText(candidate.label);
-  if (candidateKey) {
-    const candidateGrams = bigramSet(candidateKey);
-    let best: { node: EmergentCandidateAnchorNode; score: number; keyLength: number } | null = null;
-    for (const node of nodes) {
-      const nodeKey = normalizeAnchorText(node.label);
-      if (!nodeKey) continue;
-      const contained = candidateKey.length >= 2 && nodeKey.length >= 2
-        && (candidateKey.includes(nodeKey) || nodeKey.includes(candidateKey));
-      // 精确同名 > 包含 > bigram 覆盖率；并列时偏向更长的（更具体的）节点 label。
-      const score = candidateKey === nodeKey
-        ? 2
-        : contained
-          ? 1
-          : bigramCoverage(candidateGrams, bigramSet(nodeKey));
-      if (score < EMERGENT_CANDIDATE_ANCHOR_MIN_COVERAGE) continue;
-      if (!best || score > best.score || (score === best.score && nodeKey.length > best.keyLength)) {
-        best = { node, score, keyLength: nodeKey.length };
-      }
-    }
-    if (best) return { anchorNodeId: best.node.id, anchorNodeLabel: best.node.label };
-  }
-  return { anchorNodeId: null, anchorNodeLabel: anchorKc };
+  const anchorKc = nonEmptyString(candidate?.anchorKc);
+  if (!anchorKc) return { anchorNodeId: null, anchorNodeLabel: null };
+  const anchorKey = normalizeAnchorText(anchorKc);
+  const exact = nodes.find((node) => normalizeAnchorText(node.label) === anchorKey);
+  if (!exact) return { anchorNodeId: null, anchorNodeLabel: anchorKc };
+  return { anchorNodeId: exact.id, anchorNodeLabel: exact.label };
 }
 
 /** 旧 payload 没有 candidateId 时，用 sessionId + 归一 label 合成稳定 id（便于跨行去重）。 */
@@ -226,7 +207,10 @@ function resolveLimit(value: number | undefined): number {
  * - `where`: userId + evidenceType + 可选 pathId；`orderBy.occurredAt desc`，`take` 80；
  * - 旧 payload 默认：relation/novelty='unreviewed'、relevance='unknown'、confidence=null、
  *   rationale=null、kind='new_knowledge_point'、quote=''、quoteSource='none'；
- * - `feedEligible = novelty !== 'already_covered' && relation !== 'restatement'`；
+ * - `feedEligible` 只读 LLM 分诊字段：novelty ∈ {novel, partial} 且 relation 不是
+ *   restatement/misconception/unreviewed/untriaged 且 relevance 不是 low/unknown/unreviewed/untriaged；
+ *   旧 payload 默认（unreviewed/unknown）恒为 false；
+ * - anchor 只由 LLM 的 anchorKc 归一精确匹配 view.nodes.label 决定，不用 candidate.label 相似度兜底；
  * - `limit` 默认 30（先取最近 80 行再去重、截断）。
  *
  * DB 异常不在此吞掉：handler catch 后记 warn 并 fail-open 返回空 overlay。
@@ -278,7 +262,7 @@ export async function listEmergentCandidateGraph(
     const novelty = nonEmptyString(raw.novelty) ?? 'unreviewed';
     const relevance = nonEmptyString(raw.relevance) ?? 'unknown';
     const anchorKc = nonEmptyString(raw.anchorKc);
-    const anchor = resolveEmergentCandidateAnchor({ label: decoded.label, anchorKc }, anchorNodes);
+    const anchor = resolveEmergentCandidateAnchor({ anchorKc }, anchorNodes);
     const quote = typeof provenance.quote === 'string' ? provenance.quote.trim() : '';
 
     items.push({
@@ -301,7 +285,7 @@ export async function listEmergentCandidateGraph(
       taskId: nonEmptyString(row.taskId),
       pathId: nonEmptyString(row.pathId),
       createdAt: nonEmptyString(decoded.createdAt) ?? dateString(row.occurredAt) ?? '',
-      feedEligible: novelty !== 'already_covered' && relation !== 'restatement',
+      feedEligible: isEmergentCandidateFeedEligible({ novelty, relation, relevance }),
     });
   }
   return items;

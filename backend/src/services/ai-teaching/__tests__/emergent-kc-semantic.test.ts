@@ -295,7 +295,7 @@ describe('quote / evidenceMessageId 防幻觉核验', () => {
     });
   });
 
-  it('quote 为空/仅标点的候选丢弃；锚点与枚举字段的非法值不导致整批失败', async () => {
+  it('quote 为空/仅标点的候选丢弃；其他合法候选不受影响', async () => {
     mockSuccess([
       rawCandidate({ label: '空引文', quote: '   ' }),
       rawCandidate({ label: '仅标点引文', quote: '。！？' }),
@@ -308,14 +308,42 @@ describe('quote / evidenceMessageId 防幻觉核验', () => {
 });
 
 describe('枚举白名单 / anchorKc / confidence / 长度 / 去重 / 截断', () => {
-  it('非法枚举值回落到白名单内的安全默认（不产出白名单外的值）', async () => {
-    mockSuccess([rawCandidate({
-      kind: 'bogus_kind', source: 'bogus_source', actor: 'bogus_actor',
-      relation: 'bogus_relation', novelty: 'bogus_novelty', relevance: 'bogus_relevance',
-    })]);
+  it('非法枚举值整条丢弃；其他合法候选不受影响（不产出白名单外的值）', async () => {
+    mockSuccess([
+      rawCandidate({
+        label: '非法枚举候选',
+        kind: 'bogus_kind', source: 'bogus_source', actor: 'bogus_actor',
+        relation: 'bogus_relation', novelty: 'bogus_novelty', relevance: 'bogus_relevance',
+      }),
+      rawCandidate({ label: '合法候选' }),
+    ]);
     const result = await extractEmergentKcCandidatesSemantically(baseInput());
-    expect(result.candidates).toHaveLength(1);
-    const candidate = result.candidates[0];
+    expect(result.ok).toBe(true);
+    expect(result.candidates.map((candidate) => candidate.label)).toEqual(['合法候选']);
+  });
+
+  it('六个语义枚举缺失/为空/非法/大小写不符 → 丢弃该候选（不由 role/relation 派生，不默认 partial/low）', async () => {
+    const semanticFields = ['kind', 'source', 'actor', 'relation', 'novelty', 'relevance'] as const;
+    for (const field of semanticFields) {
+      for (const badValue of [undefined, '', 'INVALID']) {
+        mockSuccess([rawCandidate({ [field]: badValue })]);
+        const dropped = await extractEmergentKcCandidatesSemantically(baseInput());
+        expect(dropped.ok).toBe(true);
+        expect(dropped.candidates).toEqual([]);
+      }
+    }
+    // 大小写必须与枚举原文一致（不折叠）
+    mockSuccess([rawCandidate({ kind: 'OPEN_QUESTION', relation: 'open_question' })]);
+    expect((await extractEmergentKcCandidatesSemantically(baseInput())).candidates).toEqual([]);
+    // 全部为合法枚举值时保留（含 open_question / partial / low / misconception 等合法取值）
+    mockSuccess([rawCandidate({
+      kind: 'open_question', relation: 'open_question', novelty: 'partial', relevance: 'low',
+      source: 'parking_lot', actor: 'mixed',
+      quote: '为什么上表面路程长就一定更快？', evidenceMessageId: null,
+    })]);
+    const kept = await extractEmergentKcCandidatesSemantically(baseInput());
+    expect(kept.candidates).toHaveLength(1);
+    const candidate = kept.candidates[0];
     expect(EMERGENT_CANDIDATE_KINDS).toContain(candidate.kind);
     expect(EMERGENT_CANDIDATE_SOURCES).toContain(candidate.source);
     expect(EMERGENT_CANDIDATE_ACTORS).toContain(candidate.actor);
@@ -323,8 +351,8 @@ describe('枚举白名单 / anchorKc / confidence / 长度 / 去重 / 截断', (
     expect(EMERGENT_CANDIDATE_NOVELTIES).toContain(candidate.novelty);
     expect(EMERGENT_CANDIDATE_RELEVANCES).toContain(candidate.relevance);
     expect(candidate).toMatchObject({
-      kind: 'new_knowledge_point', relation: 'new_claim', source: 'learner_understanding',
-      actor: 'learner', novelty: 'partial', relevance: 'low',
+      kind: 'open_question', relation: 'open_question', novelty: 'partial', relevance: 'low',
+      source: 'parking_lot', actor: 'mixed', quoteSource: 'parking_lot', evidenceMessageId: null,
     });
   });
 

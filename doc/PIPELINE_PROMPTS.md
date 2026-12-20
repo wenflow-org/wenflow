@@ -3595,7 +3595,7 @@ outputMedia: json
 
 - 场景：跨阶段/工具 ｜ Agent：— ｜ 类型：handler-only
 - 正文：`prompts/core/emergent-kc-extract.yaml` ｜ 参数：temperature=0.2 / maxTokens=64000 / failurePolicy=propagate ｜ baseVersion：1
-- 规则：14 条（其中条件规则 0 条）｜ 约束：6 条
+- 规则：15 条（其中条件规则 0 条）｜ 约束：6 条
 
 ````yaml
 # v4 核心文件：emergent-kc-extract（SKILL_PROTOCOL_V4 §2）
@@ -3654,6 +3654,7 @@ rules:
   - 语义去重优先于数量：逐条对照 baselineSignals 的 coreKcNames、stillLearning、parkingLotTopics、fragileConcepts、strugglingConcepts，再对照 coreKcs、taskKcs、knowledgeState、wrapup。凡只是换词、缩写、上位泛化、举例复述或同义改写已有信号的，都不算新候选，不要输出。
   - 只输出「契约外」的增量：候选不能与 coreKcs 或 taskKcs 的名字同义，也不能是对 knowledgeState 或 wrapup 条目的复述。若一条理解其实是本课契约内已教内容的另一种说法，丢弃。
   - 只收两类候选：新理解（kind=new_knowledge_point，relation=new_claim|extension|boundary）或开放问题（kind=open_question，relation=open_question）。restatement（复述）与 already_covered（已覆盖）不是候选，不要输出；misconception（错误理解）也不作为新候选输出（若看到误解，忽略，不要把它包装成新知识）。
+  - 语义字段必须由你明确判断并填写：kind、source、actor、relation、novelty、relevance 逐字取自 fields 列出的枚举值（区分大小写，不留空、不写同义词或中文释义）。任一字段缺失或不在枚举内，整条候选就不要输出（不要用相近值或 partial、low 等默认值硬凑）；服务端会直接丢弃枚举不合法的候选。
   - quote 必须是 messages 中某一条 content 的逐字连续摘录：不改写、不补字、不拼接两条消息、不用省略号代替原文。evidenceMessageId 必须是该条消息的 id。quote 过长时截取能支撑 claim 的连续片段（不超过 280 字）。
   - 找不到逐字原话时不要编造：优先换一条能找到原话的候选；确实没有就省略该候选。仅当 source=parking_lot 且原话只存在于 parkingLot.studentWords（或 topic）时，quote 可逐字取自它并把 evidenceMessageId 置为 null。
   - source 按实际出处填写：learner_summary（学习者对整节课的总结性表述）、learner_understanding（学习者表达理解的原话）、teacher_supplement（教师补充且未进契约）、knowledge_state_new（knowledgeState 里新出现的点）、wrapup_knowledge_item（wrapup 里新出现的条目）、parking_lot（停车场里的开放问题）。拿不准时按 quote 的角色：学生原话优先 learner_summary 或 learner_understanding，教师原话用 teacher_supplement。
@@ -3670,12 +3671,12 @@ fields:
     type: object[]
     desc: >-
       契约外、非复述的新理解或开放问题数组（可为空）。每项为对象，字段为：
-      label（≤80 字）、claim（≤200 字）、kind（new_knowledge_point|open_question）、
-      source（learner_summary|learner_understanding|teacher_supplement|knowledge_state_new|wrapup_knowledge_item|parking_lot）、
-      actor（learner|teacher|mixed|system）、evidenceMessageId（quote 所在消息 id，整数或 null）、
+      label（≤80 字）、claim（≤200 字）、kind（new_knowledge_point|open_question；必填，逐字取枚举）、
+      source（learner_summary|learner_understanding|teacher_supplement|knowledge_state_new|wrapup_knowledge_item|parking_lot；必填，逐字取枚举）、
+      actor（learner|teacher|mixed|system；必填，逐字取枚举）、evidenceMessageId（quote 所在消息 id，整数或 null）、
       quote（≤280 字，逐字来自该消息 content；parking_lot 原话例外）、
-      relation（new_claim|extension|boundary|restatement|open_question|misconception）、
-      novelty（novel|partial|already_covered）、relevance（next_stage|next_lesson|low）、
+      relation（new_claim|extension|boundary|restatement|open_question|misconception；必填，逐字取枚举）、
+      novelty（novel|partial|already_covered；必填，逐字取枚举）、relevance（next_stage|next_lesson|low；必填，逐字取枚举）、
       anchorKc（coreKcs/taskKcs 的 name 原文或 null）、confidence（0 到 1 的数字或 null）、
       rationale（≤240 字或 null）。quoteSource 由服务端按证据消息 role 派生，无需输出。
 constraints:

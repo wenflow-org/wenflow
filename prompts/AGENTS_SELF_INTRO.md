@@ -1466,7 +1466,7 @@ parkingLot，以及已经存在的学习信号 baselineSignals，你要找出这
 
 ### 我写什么
 
-- `candidates`（`object[]`）：契约外、非复述的新理解或开放问题数组（可为空）。每项为对象，字段为： label（≤80 字）、claim（≤200 字）、kind（new_knowledge_point|open_question）、 source（learner_summary|learner_understanding|teacher_supplement|knowledge_state_new|wrapup_knowledge_item|parking_lot）、 actor（learner|teacher|mixed|system）、evidenceMessageId（quote 所在消息 id，整数或 null）、 quote（≤280 字，逐字来自该消息 content；parking_lot 原话例外）、 relation（new_claim|extension|boundary|restatement|open_question|misconception）、 novelty（novel|partial|already_covered）、relevance（next_stage|next_lesson|low）、 anchorKc（coreKcs/taskKcs 的 name 原文或 null）、confidence（0 到 1 的数字或 null）、 rationale（≤240 字或 null）。quoteSource 由服务端按证据消息 role 派生，无需输出。
+- `candidates`（`object[]`）：契约外、非复述的新理解或开放问题数组（可为空）。每项为对象，字段为： label（≤80 字）、claim（≤200 字）、kind（new_knowledge_point|open_question；必填，逐字取枚举）、 source（learner_summary|learner_understanding|teacher_supplement|knowledge_state_new|wrapup_knowledge_item|parking_lot；必填，逐字取枚举）、 actor（learner|teacher|mixed|system；必填，逐字取枚举）、evidenceMessageId（quote 所在消息 id，整数或 null）、 quote（≤280 字，逐字来自该消息 content；parking_lot 原话例外）、 relation（new_claim|extension|boundary|restatement|open_question|misconception；必填，逐字取枚举）、 novelty（novel|partial|already_covered；必填，逐字取枚举）、relevance（next_stage|next_lesson|low；必填，逐字取枚举）、 anchorKc（coreKcs/taskKcs 的 name 原文或 null）、confidence（0 到 1 的数字或 null）、 rationale（≤240 字或 null）。quoteSource 由服务端按证据消息 role 派生，无需输出。
 
 ### 我与谁协作
 

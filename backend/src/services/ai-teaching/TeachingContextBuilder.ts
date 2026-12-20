@@ -433,11 +433,10 @@ async function buildTeachingScenarioContextImpl(
           take: 10,
           select: { payload: true, taskId: true },
         });
-        const filtered = selectEmergentCandidatesForFeed(buildEmergentCandidateFeed(candidateRows, 5), [
-          ...(recap.unresolvedPoints ?? []),
-          recap.topicSummary,
-          recap.retrievalCue,
-        ], { allowedRelevance: ['next_stage', 'next_lesson'] });
+        // 只按模型写入的分诊字段（novelty/relation/relevance）运输/过滤；代码不做字面相似去重。
+        const filtered = selectEmergentCandidatesForFeed(buildEmergentCandidateFeed(candidateRows, 5), {
+          allowedRelevance: ['next_stage', 'next_lesson'],
+        });
         emergentCandidates = filtered.candidates.slice(0, 3);
       } catch (error) {
         logger.warn('[teaching-context] 上一课涌现候选读取失败（best-effort）', {

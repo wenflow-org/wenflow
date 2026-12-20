@@ -233,20 +233,6 @@ export async function buildPreviousStageOutcome(
 
     const lessonReportSignals = extractLessonReportSignals(stageSessions);
     const learnerSignals = extractLearnerSignals(knowledgeMemory, wrapup);
-    // 候选是「增量线索」而不是 duplicated signal：和上一阶段已有 stillLearning/parkingLot/gaps 重合的不再喂，
-    // 否则会重复已有信号、甚至把任务设计带偏（2026-12-20 A/B：6078 stage2 重复候选 baseline 全胜）。
-    const baselineSignalTexts = [
-      ...learnerSignals.fragileConcepts,
-      ...learnerSignals.strugglingConcepts,
-      ...learnerSignals.prerequisiteGaps,
-      ...learnerSignals.stillLearning,
-      ...(lessonReportSignals.contractGaps ?? []),
-      ...(lessonReportSignals.weakKcs ?? []),
-      ...(lessonReportSignals.exitTicketGaps ?? []),
-      ...(lessonReportSignals.parkingLotTopics ?? []),
-      ...(lessonReportSignals.prerequisitePatches ?? []),
-    ];
-
     // 课堂涌现候选回流（2026-12-20）：只读 kc:emergent-candidate ledger，按上一阶段各课候选聚合，
     // 仅带原话 quote 的条目进入设计输入；不读本课 coreKcs / 不改任何 gate 事实。
     let emergentKcCandidates: EmergentKcCandidateFeedItem[] = [];
@@ -264,8 +250,8 @@ export async function buildPreviousStageOutcome(
           take: 20,
           select: { payload: true, taskId: true },
         });
-        // 先采信语义分诊字段（模型判断 novelty/relation），未分诊的旧候选回退字面去重。
-        const noveltyFiltered = selectEmergentCandidatesForFeed(buildEmergentCandidateFeed(candidateRows), baselineSignalTexts, {
+        // 只按模型写入的分诊字段运输/过滤（novelty/relation/relevance）；代码不做字面相似去重。
+        const noveltyFiltered = selectEmergentCandidatesForFeed(buildEmergentCandidateFeed(candidateRows), {
           allowedRelevance: ['next_stage'],
         });
         emergentKcCandidates = noveltyFiltered.candidates;

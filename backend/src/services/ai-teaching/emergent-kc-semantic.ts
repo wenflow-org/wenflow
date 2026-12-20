@@ -3,11 +3,12 @@
  *
  * 用户明确要求：涌现候选的抽取/语义去重不能是正则/关键词/标准化代码能替代的——
  * 这里走 handler-only 直调 prompt `emergent-kc-extract`（模型语义判断：契约外、非复述、关系/新颖度/关联 KC），
- * 代码只做**服务端防幻觉核验**与确定性兜底，不替模型下语义结论：
+ * 代码只做**服务端完整性/出处核验**与运输组装，不替模型下语义结论：
  * - quote 必须能在 messages 的某条 content 里逐字定位（允许 trim/标点/空白差异的严格包含）；
  *   evidenceMessageId 对不上时按原文搜索其他消息并回填；都找不到则丢弃（或 parkingLot 原话例外）；
  * - quoteSource 由证据消息 role 派生（user→learner_message / assistant→teacher_message）；
- * - kind/source/actor/relation/novelty/relevance 白名单；confidence clamp 0-1；
+ * - kind/source/actor/relation/novelty/relevance 必须为模型给出的合法枚举原文，缺失/非法整条丢弃（代码不派生、不默认）；
+ *   confidence clamp 0-1；
  * - anchorKc 只能取 coreKcs/taskKcs 的 name 原文或 null；字段按上限截断（label≤80 / claim≤200 / quote≤280 / rationale≤240）；
  * - 归一 label 去重 → confidence 降序 → 截断 maxCandidates（默认 5）。
  *
@@ -108,10 +109,6 @@ export const EMERGENT_CANDIDATE_RELEVANCES = ['next_stage', 'next_lesson', 'low'
 
 type JsonRecord = Record<string, unknown>;
 type EmergentKcExtractCallOutput = { candidates: JsonRecord[] };
-type CandidateKind = SemanticEmergentCandidate['kind'];
-type CandidateSource = SemanticEmergentCandidate['source'];
-type CandidateActor = SemanticEmergentCandidate['actor'];
-type CandidateRelation = SemanticEmergentCandidate['relation'];
 type CandidateQuoteSource = SemanticEmergentCandidate['quoteSource'];
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -152,9 +149,14 @@ function truncateChars(text: string, maxChars: number): string {
   return chars.length > maxChars ? chars.slice(0, maxChars).join('') : text;
 }
 
-function pickWhitelisted<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
-  const text = asTrimmedString(value).toLowerCase();
-  return (allowed as readonly string[]).includes(text) ? (text as T) : fallback;
+/**
+ * 严格读取模型给出的语义枚举值：只接受枚举原文（仅 trim 容忍，不做大小写折叠、同义改写或默认兜底）。
+ * 缺失/非法返回 null → 调用方丢弃整条候选。语义字段由模型负责，代码不做语义决断。
+ */
+function pickModelEnum<T extends string>(value: unknown, allowed: readonly T[]): T | null {
+  const text = asTrimmedString(value);
+  if (!text || !(allowed as readonly string[]).includes(text)) return null;
+  return text as T;
 }
 
 /** 归一 label：与下游 feed 的 normalizeCandidateLabel 同口径（trim + 小写 + 去空白）。 */
@@ -310,23 +312,15 @@ function normalizeCandidate(raw: unknown, ctx: NormalizeContext): SemanticEmerge
   const quote = truncateChars(rawQuote, MAX_EMERGENT_QUOTE_CHARS);
   const claim = truncateChars(asTrimmedString(raw.claim) || label, MAX_EMERGENT_CLAIM_CHARS);
 
-  const rawKind = asTrimmedString(raw.kind).toLowerCase();
-  const rawRelation = asTrimmedString(raw.relation).toLowerCase();
-  const relation: CandidateRelation = (EMERGENT_CANDIDATE_RELATIONS as readonly string[]).includes(rawRelation)
-    ? (rawRelation as CandidateRelation)
-    : rawKind === 'open_question' ? 'open_question' : 'new_claim';
-  const kind: CandidateKind = (EMERGENT_CANDIDATE_KINDS as readonly string[]).includes(rawKind)
-    ? (rawKind as CandidateKind)
-    : relation === 'open_question' ? 'open_question' : 'new_knowledge_point';
-
-  const derivedSource: CandidateSource = match.quoteSource === 'teacher_message'
-    ? 'teacher_supplement'
-    : match.quoteSource === 'parking_lot' ? 'parking_lot' : 'learner_understanding';
-  const source = pickWhitelisted<CandidateSource>(raw.source, EMERGENT_CANDIDATE_SOURCES, derivedSource);
-  const derivedActor: CandidateActor = match.role === 'assistant' ? 'teacher' : 'learner';
-  const actor = pickWhitelisted<CandidateActor>(raw.actor, EMERGENT_CANDIDATE_ACTORS, derivedActor);
-  const novelty = pickWhitelisted(raw.novelty, EMERGENT_CANDIDATE_NOVELTIES, 'partial');
-  const relevance = pickWhitelisted(raw.relevance, EMERGENT_CANDIDATE_RELEVANCES, 'low');
+  // 语义字段必须由模型给出合法枚举原文；任一缺失/非法 → 丢弃整条候选。
+  // 代码不再从 role/relation/kind 派生，也不再用 partial/low 等默认值兜底（代码不做语义判断）。
+  const kind = pickModelEnum(raw.kind, EMERGENT_CANDIDATE_KINDS);
+  const source = pickModelEnum(raw.source, EMERGENT_CANDIDATE_SOURCES);
+  const actor = pickModelEnum(raw.actor, EMERGENT_CANDIDATE_ACTORS);
+  const relation = pickModelEnum(raw.relation, EMERGENT_CANDIDATE_RELATIONS);
+  const novelty = pickModelEnum(raw.novelty, EMERGENT_CANDIDATE_NOVELTIES);
+  const relevance = pickModelEnum(raw.relevance, EMERGENT_CANDIDATE_RELEVANCES);
+  if (!kind || !source || !actor || !relation || !novelty || !relevance) return null;
 
   const rawAnchor = asTrimmedString(raw.anchorKc);
   const anchorKc = rawAnchor ? (ctx.anchorIndex.get(normalizeLabelKey(rawAnchor)) ?? null) : null;

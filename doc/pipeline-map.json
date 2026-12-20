@@ -3356,7 +3356,7 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 14,
+      "ruleCount": 15,
       "constraintCount": 6,
       "conditionalRuleCount": 0,
       "phases": [

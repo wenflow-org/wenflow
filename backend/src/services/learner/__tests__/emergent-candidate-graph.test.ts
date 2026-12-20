@@ -1,8 +1,9 @@
 /**
- * 涌现候选 overlay 服务单测（task-12）
+ * 涌现候选 overlay 服务单测（task-12 / task-14 去代码语义化）
  *
- * 覆盖：查询条件 / pathId 过滤、candidateId 去重取最新、旧 payload 默认值、anchor 解析、
- * feedEligible、limit（默认 30 / 扫描 80）、坏 payload 跳过、契约字段集合与顺序。
+ * 覆盖：查询条件 / pathId 过滤、candidateId 去重取最新、旧 payload 默认值、
+ * anchor 只认 LLM anchorKc 精确映射（不做 label 相似匹配）、feedEligible 只读 LLM 分诊字段、
+ * limit（默认 30 / 扫描 80）、坏 payload 跳过、契约字段集合与顺序。
  */
 const mockFindMany = jest.fn();
 
@@ -16,7 +17,6 @@ import {
   EMERGENT_KC_CANDIDATE_SCHEMA,
 } from '../../../utils/emergent-kc-candidate-feed';
 import {
-  EMERGENT_CANDIDATE_ANCHOR_MIN_COVERAGE,
   EMERGENT_CANDIDATE_GRAPH_DEFAULT_LIMIT,
   EMERGENT_CANDIDATE_GRAPH_SCAN_LIMIT,
   listEmergentCandidateGraph,
@@ -162,10 +162,10 @@ describe('listEmergentCandidateGraph · 字段映射与契约', () => {
     });
   });
 
-  it('旧确定性 payload 缺语义字段/claim/kind/createdAt 时回落默认值', async () => {
+  it('旧确定性 payload 缺语义字段/claim/kind/createdAt 时回落默认值，且 label 与节点同名也不自动 anchor、feedEligible=false', async () => {
     const legacy = makePayload({
       candidateId: 'kcc_old',
-      label: '循环不变量',
+      label: '循环结构', // 与 ANCHORS 中 cpt_loop 完全同名：旧 payload 没有 anchorKc，仍不得锚定
       provenance: { sessionId: 'sess_old' },
     });
     delete legacy.claim;
@@ -183,8 +183,8 @@ describe('listEmergentCandidateGraph · 字段映射与契约', () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toEqual({
       candidateId: 'kcc_old',
-      label: '循环不变量',
-      claim: '循环不变量',
+      label: '循环结构',
+      claim: '循环结构',
       kind: 'new_knowledge_point',
       relation: 'unreviewed',
       novelty: 'unreviewed',
@@ -201,7 +201,7 @@ describe('listEmergentCandidateGraph · 字段映射与契约', () => {
       taskId: null,
       pathId: 'path_old',
       createdAt: '2026-12-18T01:02:03.000Z',
-      feedEligible: true,
+      feedEligible: false,
     });
   });
 
@@ -227,7 +227,7 @@ describe('listEmergentCandidateGraph · 字段映射与契约', () => {
         { occurredAt: new Date('2026-12-20T12:00:00.000Z') },
       ),
       makeRow(
-        makePayload({ candidateId: 'kcc_2', label: '循环不变量', relation: 'extension', novelty: 'novel' }),
+        makePayload({ candidateId: 'kcc_2', label: '循环不变量', relation: 'extension', novelty: 'novel', relevance: 'next_lesson' }),
         { occurredAt: new Date('2026-12-20T11:00:00.000Z') },
       ),
       makeRow(
@@ -245,36 +245,72 @@ describe('listEmergentCandidateGraph · 字段映射与契约', () => {
     expect(items[1].feedEligible).toBe(true);
   });
 
-  it('anchor 集成：anchorKc 精确匹配优先；否则 candidate.label 相似匹配；未命中保留 anchorKc 原文', async () => {
+  it('anchor 集成：只认 LLM anchorKc 精确匹配；label 同名/包含/相似都不锚定；anchored 仅 1 条', async () => {
     mockFindMany.mockResolvedValue([
       makeRow(makePayload({ candidateId: 'kcc_exact', label: '二进制小数怎么表示', anchorKc: '  循环 结构 ' })),
-      makeRow(makePayload({ candidateId: 'kcc_fuzzy', label: '二进制小数怎么表示', anchorKc: '未出现在图中的锚点' })),
-      makeRow(makePayload({ candidateId: 'kcc_none', label: '完全无关的主题', anchorKc: '未出现在图中的锚点' })),
-      makeRow(makePayload({ candidateId: 'kcc_null', label: '完全无关的主题' })),
+      makeRow(makePayload({ candidateId: 'kcc_no_anchor_same_label', label: '二进制小数表示' })),
+      makeRow(makePayload({ candidateId: 'kcc_anchor_unmatched', label: '循环结构', anchorKc: '未出现在图中的锚点' })),
+      makeRow(makePayload({ candidateId: 'kcc_similar_only', label: '二进制小数怎么表示' })),
     ]);
     const items = await listEmergentCandidateGraph('u1', { anchorNodes: ANCHORS });
     expect(items[0]).toMatchObject({ anchorKc: '循环 结构', anchorNodeId: 'cpt_loop', anchorNodeLabel: '循环结构' });
-    expect(items[1]).toMatchObject({ anchorKc: '未出现在图中的锚点', anchorNodeId: 'cpt_binary', anchorNodeLabel: '二进制小数表示' });
+    // 无 anchorKc：即使 label 与节点完全同名，也不锚定
+    expect(items[1]).toMatchObject({ anchorKc: null, anchorNodeId: null, anchorNodeLabel: null });
+    // anchorKc 对不上：即使 label 与节点完全同名，也不兜底；anchorNodeLabel 保留锚点原文
     expect(items[2]).toMatchObject({ anchorKc: '未出现在图中的锚点', anchorNodeId: null, anchorNodeLabel: '未出现在图中的锚点' });
+    // 仅 label 相似：不锚定
     expect(items[3]).toMatchObject({ anchorKc: null, anchorNodeId: null, anchorNodeLabel: null });
+    // anchored 数量变化：4 条候选里只有 anchorKc 精确命中的 kcc_exact 被锚定
+    expect(items.filter((item) => item.anchorNodeId !== null).map((item) => item.candidateId)).toEqual(['kcc_exact']);
   });
 
-  it('feedEligible：novelty=already_covered 或 relation=restatement 任一命中为 false，其余为 true', async () => {
-    const cases = [
-      { candidateId: 'kcc_a', novelty: 'novel', relation: 'extension', expected: true },
-      { candidateId: 'kcc_b', novelty: 'already_covered', relation: 'extension', expected: false },
-      { candidateId: 'kcc_c', novelty: 'novel', relation: 'restatement', expected: false },
-      { candidateId: 'kcc_d', novelty: 'already_covered', relation: 'restatement', expected: false },
-      { candidateId: 'kcc_e', novelty: 'partial', relation: 'boundary', expected: true },
+  it('feedEligible 只读 LLM 字段：novel|partial 且 relation 非 restatement/misconception/unreviewed、relevance 非 low/unknown；untriaged/unreviewed 均 false', async () => {
+    const cases: Array<{
+      candidateId: string;
+      novelty?: string;
+      relation?: string;
+      relevance?: string;
+      expected: boolean;
+    }> = [
+      { candidateId: 'kcc_ok_novel', novelty: 'novel', relation: 'extension', relevance: 'next_lesson', expected: true },
+      { candidateId: 'kcc_ok_partial', novelty: 'partial', relation: 'new_claim', relevance: 'next_stage', expected: true },
+      { candidateId: 'kcc_ok_boundary', novelty: 'novel', relation: 'boundary', relevance: 'next_stage', expected: true },
+      { candidateId: 'kcc_ok_open_question', novelty: 'novel', relation: 'open_question', relevance: 'next_lesson', expected: true },
+      // novelty：只有 novel / partial 有资格（already_covered / untriaged / unreviewed / 缺省 = false）
+      { candidateId: 'kcc_nov_already', novelty: 'already_covered', relation: 'extension', relevance: 'next_lesson', expected: false },
+      { candidateId: 'kcc_nov_unreviewed', novelty: 'unreviewed', relation: 'extension', relevance: 'next_lesson', expected: false },
+      { candidateId: 'kcc_nov_untriaged', novelty: 'untriaged', relation: 'extension', relevance: 'next_lesson', expected: false },
+      { candidateId: 'kcc_nov_missing', relation: 'extension', relevance: 'next_lesson', expected: false },
+      // relation：restatement / misconception / 未分诊均 false
+      { candidateId: 'kcc_rel_restatement', novelty: 'novel', relation: 'restatement', relevance: 'next_lesson', expected: false },
+      { candidateId: 'kcc_rel_misconception', novelty: 'novel', relation: 'misconception', relevance: 'next_lesson', expected: false },
+      { candidateId: 'kcc_rel_unreviewed', novelty: 'novel', relation: 'unreviewed', relevance: 'next_lesson', expected: false },
+      { candidateId: 'kcc_rel_untriaged', novelty: 'novel', relation: 'untriaged', relevance: 'next_lesson', expected: false },
+      { candidateId: 'kcc_rel_missing', novelty: 'novel', relevance: 'next_lesson', expected: false },
+      // relevance：low / unknown / 未分诊均 false
+      { candidateId: 'kcc_relev_low', novelty: 'novel', relation: 'extension', relevance: 'low', expected: false },
+      { candidateId: 'kcc_relev_unknown', novelty: 'novel', relation: 'extension', relevance: 'unknown', expected: false },
+      { candidateId: 'kcc_relev_unreviewed', novelty: 'novel', relation: 'extension', relevance: 'unreviewed', expected: false },
+      { candidateId: 'kcc_relev_untriaged', novelty: 'novel', relation: 'extension', relevance: 'untriaged', expected: false },
+      { candidateId: 'kcc_relev_missing', novelty: 'novel', relation: 'extension', expected: false },
     ];
-    mockFindMany.mockResolvedValue(cases.map((item) => makeRow(makePayload({
-      candidateId: item.candidateId,
-      novelty: item.novelty,
-      relation: item.relation,
-    }))));
+    mockFindMany.mockResolvedValue(cases.map((item) => {
+      const overrides: Record<string, unknown> = { candidateId: item.candidateId };
+      if (item.novelty !== undefined) overrides.novelty = item.novelty;
+      if (item.relation !== undefined) overrides.relation = item.relation;
+      if (item.relevance !== undefined) overrides.relevance = item.relevance;
+      return makeRow(makePayload(overrides));
+    }));
     const items = await listEmergentCandidateGraph('u1');
-    expect(items.map((item) => [item.candidateId, item.novelty, item.relation, item.feedEligible]))
-      .toEqual(cases.map((item) => [item.candidateId, item.novelty, item.relation, item.expected]));
+    expect(items.map((item) => [item.candidateId, item.feedEligible]))
+      .toEqual(cases.map((item) => [item.candidateId, item.expected]));
+    // 缺省字段仍按旧契约默认：novelty/relation='unreviewed'、relevance='unknown'，且 feedEligible=false
+    expect(items.find((item) => item.candidateId === 'kcc_nov_missing'))
+      .toMatchObject({ novelty: 'unreviewed', relation: 'extension', relevance: 'next_lesson', feedEligible: false });
+    expect(items.find((item) => item.candidateId === 'kcc_rel_missing'))
+      .toMatchObject({ relation: 'unreviewed', relevance: 'next_lesson', feedEligible: false });
+    expect(items.find((item) => item.candidateId === 'kcc_relev_missing'))
+      .toMatchObject({ relation: 'extension', relevance: 'unknown', feedEligible: false });
   });
 
   it('坏 payload / 不合法 schema / 缺 label / 缺 provenance 的行跳过，不影响其它候选', async () => {
@@ -332,8 +368,8 @@ describe('listEmergentCandidateGraph · limit', () => {
   });
 });
 
-describe('resolveEmergentCandidateAnchor（纯函数）', () => {
-  it('anchorKc 归一（lower + 去空白）精确匹配 label，且优先于 candidate.label 的相似匹配', () => {
+describe('resolveEmergentCandidateAnchor（纯函数：只做 LLM anchorKc 归一精确映射）', () => {
+  it('anchorKc 归一（lower + 去空白）后与 view.nodes.label 精确匹配', () => {
     const nodes: EmergentCandidateAnchorNode[] = [
       { id: 'n_binary', label: 'Floating Point Precision' },
       { id: 'n_loop', label: '循环结构' },
@@ -342,41 +378,48 @@ describe('resolveEmergentCandidateAnchor（纯函数）', () => {
       { label: '二进制小数怎么表示', anchorKc: '  FLOATINGpoint  precision ' },
       nodes,
     )).toEqual({ anchorNodeId: 'n_binary', anchorNodeLabel: 'Floating Point Precision' });
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '循环 结构' }, nodes))
+      .toEqual({ anchorNodeId: 'n_loop', anchorNodeLabel: '循环结构' });
   });
 
-  it('candidate.label 精确同名 > 包含 > 部分 bigram 覆盖，并取覆盖率最高者', () => {
+  it('没有 anchorKc 时，candidate.label 同名/包含/相似都不自动锚定（已删除 label bigram/包含匹配）', () => {
     const nodes: EmergentCandidateAnchorNode[] = [
       { id: 'n_short', label: '浮点数精度' },
       { id: 'n_long', label: '浮点数精度丢失' },
       { id: 'n_loop', label: '循环结构' },
     ];
+    // 与节点完全同名
     expect(resolveEmergentCandidateAnchor({ label: '浮点数精度丢失' }, nodes))
-      .toEqual({ anchorNodeId: 'n_long', anchorNodeLabel: '浮点数精度丢失' });
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
+    // 包含节点名
     expect(resolveEmergentCandidateAnchor({ label: '循环结构的嵌套' }, nodes))
-      .toEqual({ anchorNodeId: 'n_loop', anchorNodeLabel: '循环结构' });
-    // 与两个节点都只有部分 bigram 覆盖：n_long=4/8=0.5 > n_short=3/8=0.375
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
+    // 高 bigram 覆盖率（旧实现会锚定）：现在也不猜
     expect(resolveEmergentCandidateAnchor({ label: '浮点数的精度会丢失' }, nodes))
-      .toEqual({ anchorNodeId: 'n_long', anchorNodeLabel: '浮点数精度丢失' });
-  });
-
-  it('bigram 覆盖率阈值 0.34：>= 阈值命中、< 阈值不命中', () => {
-    const nodes: EmergentCandidateAnchorNode[] = [{ id: 'n_abx', label: 'ABX' }];
-    expect(EMERGENT_CANDIDATE_ANCHOR_MIN_COVERAGE).toBe(0.34);
-    // ABC：命中 1/2 = 0.5 -> 命中
-    expect(resolveEmergentCandidateAnchor({ label: 'ABC' }, nodes))
-      .toEqual({ anchorNodeId: 'n_abx', anchorNodeLabel: 'ABX' });
-    // ABCD：命中 1/3 ≈ 0.333 < 0.34 -> 不命中
-    expect(resolveEmergentCandidateAnchor({ label: 'ABCD' }, nodes))
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
+    // 旧阈值边界样例同样不再命中
+    expect(resolveEmergentCandidateAnchor({ label: 'ABC' }, [{ id: 'n_abx', label: 'ABX' }]))
       .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
   });
 
-  it('未命中时 anchorNodeId=null，anchorNodeLabel 回落原始 anchorKc；无 anchorKc 则 null', () => {
+  it('anchorKc 精确匹配不上时不做任何 label 兜底：anchorNodeId=null，anchorNodeLabel 回落 anchorKc 原文', () => {
     const nodes: EmergentCandidateAnchorNode[] = [{ id: 'n_loop', label: '循环结构' }];
-    expect(resolveEmergentCandidateAnchor({ label: '完全无关主题', anchorKc: '  未在图中  ' }, nodes))
+    expect(resolveEmergentCandidateAnchor({ label: '循环结构', anchorKc: '  未在图中  ' }, nodes))
       .toEqual({ anchorNodeId: null, anchorNodeLabel: '未在图中' });
-    expect(resolveEmergentCandidateAnchor({ label: '完全无关主题' }, nodes))
+    expect(resolveEmergentCandidateAnchor({ label: '循环结构', anchorKc: '未在图中' }, []))
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: '未在图中' });
+    // 仅部分重合的 anchorKc 不算命中，也不回退到 label 相似
+    expect(resolveEmergentCandidateAnchor({ label: '循环结构', anchorKc: '循环' }, nodes))
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: '循环' });
+  });
+
+  it('无 anchorKc（null / 缺失 / 空白）时 anchorNodeId=null、anchorNodeLabel=null', () => {
+    const nodes: EmergentCandidateAnchorNode[] = [{ id: 'n_loop', label: '循环结构' }];
+    expect(resolveEmergentCandidateAnchor({ label: '循环结构' }, nodes))
       .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
-    expect(resolveEmergentCandidateAnchor({ label: '循环结构', anchorKc: '未知锚点' }, []))
-      .toEqual({ anchorNodeId: null, anchorNodeLabel: '未知锚点' });
+    expect(resolveEmergentCandidateAnchor({ label: '循环结构', anchorKc: null }, nodes))
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '   ' }, nodes))
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
   });
 });
