@@ -83,6 +83,11 @@ import {
   deleteLearningPath,
   completeTask,
 } from './tasks/task-completion.service';
+import {
+  updateLearningPathForUser,
+  type UpdateLearningPathInput,
+  type UpdatedLearningPathSummary,
+} from './path-user-actions.service';
 
 export { normalizePathHoursFromTasks } from './learning.helpers';
 
@@ -1018,6 +1023,15 @@ class LearningService {
   // 删除学习路径
   async deleteLearningPath(pathId: string, userId: string) {
     return deleteLearningPath(pathId, userId);
+  }
+
+  /** 用户级路径操作：重命名 / 置顶 / 归档（归属校验与状态边界见 path-user-actions.service） */
+  async updateLearningPath(
+    pathId: string,
+    userId: string,
+    input: UpdateLearningPathInput,
+  ): Promise<UpdatedLearningPathSummary> {
+    return updateLearningPathForUser(pathId, userId, input);
   }
 
   async requestPathReplan(data: PathReplanRequest) {

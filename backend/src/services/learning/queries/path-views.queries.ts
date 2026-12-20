@@ -23,6 +23,7 @@ import {
   type PersistedPathGenerationRun,
 } from '../path-generation-status';
 import { getActiveGenerationRun } from '../generation/run-lifecycle';
+import { sortPathsPinnedFirst } from './path-list-order';
 import { dayKeyOf } from '../../time/day-boundary';
 import {
   buildSceneSummaryFromFraming,
@@ -520,6 +521,8 @@ export async function getUserLearningPathOverview(userId: string) {
         activeGenerationRunId: true,
         totalMilestones: true,
         updatedAt: true,
+        createdAt: true,
+        pinnedAt: true,
         activeGenerationRun: {
         select: {
           id: true, phase: true, status: true, retryType: true, retryAllowed: true,
@@ -535,11 +538,11 @@ export async function getUserLearningPathOverview(userId: string) {
           },
           orderBy: { stageNumber: 'asc' }
         }
-      },
-      orderBy: { createdAt: 'desc' }
+      }
     });
 
-    return paths.map((path) => ({
+    // 置顶优先（pinnedAt 倒序）→ 其余按 createdAt 倒序；内存排序规避 NULLS FIRST/LAST 方言差异
+    return sortPathsPinnedFirst(paths).map((path) => ({
       id: path.id,
       title: path.title,
       status: path.status,
@@ -571,6 +574,7 @@ export async function getUserLearningPaths(userId: string) {
         estimatedHours: true,
         totalMilestones: true,
         completedMilestones: true,
+        pinnedAt: true,
         aiGenerated: true,
         aiPromptTemplate: true,
         createdAt: true,
@@ -614,11 +618,11 @@ export async function getUserLearningPaths(userId: string) {
             }
           }
         }
-      },
-      orderBy: { createdAt: 'desc' }
+      }
     });
 
-    return paths.map(path => {
+    // 置顶路径恒在最前；其余保持原「新建在前」口径（用户级置顶/取消置顶即时生效）
+    return sortPathsPinnedFirst(paths).map(path => {
       const allTasks = path.milestones.flatMap((m) => m.subtasks || []);
       const totalTaskCount = allTasks.length;
       const completedTaskCount = allTasks.filter((t) => t.status === 'completed').length;

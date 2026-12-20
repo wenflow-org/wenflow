@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { findLearningPathById } from '../services/learning/learning-routes.repo';
 import learningService from '../services/learning/learning.service';
 import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../core/app-error';
+import { parseInput } from '../core/validation';
 import pathOrchestrator from '../coordinators/path.coordinator';
 import { resolveGoalTriageEvidenceForUser } from '../services/learning/goal-triage-evidence';
 import { conceptGraphService } from '../services/learner/concept-graph.service';
@@ -310,6 +311,46 @@ export async function deleteLearningPathHandler(
     const conflictError = toPathMutationConflictError(error);
     if (conflictError) return next(conflictError);
 
+    next(error);
+  }
+}
+
+/**
+ * PATCH /api/learning/paths/:pathId —— 用户级重命名 / 置顶 / 归档。
+ * 校验：归属（403）、存在性（404）、标题 1-120 字（trim 后）、字段类型/未知字段（400）、
+ * 状态边界（409：已归档不可改 / 生成中仅可置顶）。成功返回更新后的最小路径摘要。
+ */
+const patchLearningPathBodySchema = z.object({
+  title: z.string().trim().min(1, '路径标题不能为空').max(120, '路径标题不能超过 120 个字符').optional(),
+  pinned: z.boolean().optional(),
+  archived: z.boolean().optional(),
+}).strict()
+  .refine((value) => value.title !== undefined || value.pinned !== undefined || value.archived !== undefined, {
+    message: '至少提供一个要修改的字段',
+  })
+  .refine((value) => value.archived !== true || (value.title === undefined && value.pinned === undefined), {
+    message: '归档时不能同时修改标题或置顶状态',
+  });
+
+export async function updateLearningPathHandler(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  try {
+    const userId = requireUser(req).userId;
+    const input = parseInput(patchLearningPathBodySchema, req.body);
+    const updated = await learningService.updateLearningPath(req.params.pathId, userId, input);
+    const message = updated.status === 'archived'
+      ? '学习路径已归档'
+      : (input.title !== undefined && input.pinned !== undefined
+          ? '学习路径已更新'
+          : (input.title !== undefined
+              ? '路径标题已更新'
+              : (input.pinned === true ? '路径已置顶' : '已取消置顶')));
+    res.json({ success: true, data: updated, message });
+  } catch (error) {
+    // parseInput 的 ValidationError 与服务层 AppError（归属/状态冲突）原样交给全局错误信封；未知错误保持 500。
     next(error);
   }
 }

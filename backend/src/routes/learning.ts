@@ -30,6 +30,7 @@ import {
   retryPathKcHandler,
   getPathGenerationStatusHandler,
   deleteLearningPathHandler,
+  updateLearningPathHandler,
   retryStageDesignHandler,
 } from './learning.paths.handlers';
 import { getTaskDetailHandler, completeTaskHandler } from './learning.tasks.handlers';
@@ -72,6 +73,9 @@ router.get('/concept-graph', getConceptGraphHandler);
 
 // 获取学习路径详情
 router.get('/paths/:pathId', getLearningPathDetailHandler);
+
+// 用户级路径操作：重命名 / 置顶 / 归档（归属校验 + 状态边界在 handler/service 内）
+router.patch('/paths/:pathId', updateLearningPathHandler);
 
 // 补全知识图谱（2026-12-01）：KC 映射失败后路径仍可学，但图/复习不完整。
 router.post('/paths/:pathId/kc-retry', retryPathKcHandler);

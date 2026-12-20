@@ -478,6 +478,8 @@ model learning_paths {
   description           String?
   subject               String?
   status                String                  @default("active")
+  /// 用户置顶时间（NULL=未置顶）：列表排序 pinned 优先；归档时清空
+  pinnedAt              DateTime?
   difficulty            String                  @default("beginner")
   estimatedHours        Float?
   totalMilestones       Int                     @default(0)
@@ -501,6 +503,7 @@ model learning_paths {
   @@index([userId])
   @@index([status])
   @@index([userId, status])
+  @@index([userId, pinnedAt])
 }
 
 model path_generation_runs {

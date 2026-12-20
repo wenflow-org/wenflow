@@ -128,6 +128,10 @@
                   <!-- 标题是真链接：键盘 Tab/读屏由此进入详情（整卡点击只是鼠标便利，批18） -->
                   <router-link :to="'/learning-path/' + card.id" @click.stop>{{ card.title }}</router-link>
                 </h3>
+                <!-- 置顶标记：列表已按置顶优先排好，这里再给一个可读状态，避免「为什么它在最前」无从判断 -->
+                <p v-if="card.pinned" class="pcard__pinned">
+                  <Pin :size="12" aria-hidden="true" />已置顶
+                </p>
                 <!-- 副行按原型 wf-pathitem__sub（12px faint）：课时 · 时长；后端没有目标日期字段，不编造 -->
                 <p v-if="card.sub" class="pcard__sub">{{ card.sub }}</p>
                 <!-- 时间锚点（2026-11-11 走查）：四张卡都写「已完成 / 100%」时分不出新旧。
@@ -140,33 +144,22 @@
                 <!-- 正常态隐身（2026-11-30）：进行中不再每卡顶一颗蓝胶囊；
                      只有生成中 / 待重试 / 已完成才亮标签，满屏不再被重复蓝斑抢视线。 -->
                 <span v-if="card.kind !== 'ready'" class="pcard__badge" :class="badgeCls(card)">{{ statusLabel(card) }}</span>
-                <span class="pcard__more-wrap">
-                  <button
-                    type="button"
-                    class="pcard__more"
-                    :class="{ 'is-open': menuFor === card.id }"
-                    title="更多操作"
-                    aria-label="更多操作"
-                    aria-haspopup="menu"
-                    :aria-expanded="menuFor === card.id ? 'true' : 'false'"
-                    @click.stop="menuFor = menuFor === card.id ? '' : card.id"
-                  >
-                    <MoreHorizontal :size="17" aria-hidden="true" />
-                  </button>
-                  <!-- 防误触（2026-09-27）：菜单开着时全屏透明遮罩把「关菜单的那一tap」吃掉，
-                       不让它落到「删除路径」或卡片导航上（卡片已无 hover transform，fixed 遮罩直接铺满视口） -->
-                  <div v-if="menuFor === card.id" class="pcard__menu-scrim" @click.stop="menuFor = ''"></div>
-                  <div v-if="menuFor === card.id" class="pcard__menu" role="menu" @click.stop>
-                    <button type="button" v-if="card.kind === 'failed'" class="pcard__menu-item" role="menuitem" @click="doRetry(card)">
-                      <RotateCcw :size="15" aria-hidden="true" />{{ card.retryLabel }}
-                    </button>
-                    <div v-if="card.kind === 'failed'" class="pcard__menu-sep" role="separator"></div>
-                    <button type="button" class="pcard__menu-item pcard__menu-item--danger" role="menuitem" @click="askDelete(card)">
-                      <Trash2 :size="15" aria-hidden="true" />删除路径
-                    </button>
-                  </div>
-                </span>
+                <PathCardMenu
+                  :card="card"
+                  @retry="doRetry(card)"
+                  @pin="togglePin(card)"
+                  @rename="openRename(card)"
+                  @archive="askArchive(card)"
+                  @delete="askDelete(card)"
+                />
               </div>
+            </div>
+
+            <!-- 归档确认：复用卡内确认条（防误触：实体按钮 + 后果说明）；如实写明从列表隐藏且无自助恢复入口 -->
+            <div v-if="archiving === card.id" class="pcard__confirm" role="group" aria-label="确认归档路径" @click.stop>
+              <span>{{ CONFIRM_ARCHIVE_PATH_MSG }}</span>
+              <button type="button" class="pcard__confirm-yes pcard__confirm-yes--archive" :disabled="archiveBusy" @click="doArchive(card)">归档</button>
+              <button type="button" class="pcard__confirm-no" :disabled="archiveBusy" @click="archiving = ''">取消</button>
             </div>
 
             <!-- ready/completed：原型 wf-pathcard__foot 两段式——分隔线 + 8px 进度条 + 两端数字 -->
@@ -239,6 +232,15 @@
       </template>
     </main>
 
+    <PathRenameDialog
+      :open="!!renameTarget"
+      :initial-title="renameTarget?.title ?? ''"
+      :busy="renameBusy"
+      :error="renameError"
+      @submit="submitRename"
+      @cancel="closeRename(true)"
+    />
+
     <!-- AI 生成提示 + 页脚：一起沉底 -->
     <div class="paths__foot">
       <div class="paths__ai-note">
@@ -250,12 +252,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { MoreHorizontal, Plus, RotateCcw, Search, Trash2 } from 'lucide-vue-next';
+import { Pin, Plus, Search } from 'lucide-vue-next';
 import request, { AI_REQUEST_TIMEOUT } from '@/utils/api';
 import { toast } from '@/utils/toast';
 import { learningAPI } from '@/api/learning';
+import { updateLearningPath } from '@/api/learningPathActions';
 import { prefetchPathDetail } from './path-detail/pathDetailCache';
 import V2Nav from './V2Nav.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
@@ -263,37 +266,15 @@ import V2Footer from './V2Footer.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
 import MkSelect from '@/components/mk/MkSelect.vue';
-import { buildGenerationRetryCopy, buildPathActivityAnchor, isDesignPollingActive } from './learningPathProgress';
-import { stripPseudoTime } from '@/utils/timeText';
-
-type CardKind = 'ready' | 'generating' | 'failed' | 'completed';
+import PathCardMenu from './PathCardMenu.vue';
+import PathRenameDialog from './PathRenameDialog.vue';
+import { normalizePathCard, phaseTextOf, type CardKind, type PathCard } from './learningPathCardModel';
+import { buildGenerationRetryCopy, isDesignPollingActive } from './learningPathProgress';
 
 /* 复读单源化：删除确认在卡片模板出现两份，生成结果 toast 在轮询/手动刷新两条路径各一份 */
 const CONFIRM_DELETE_PATH_MSG = '确认删除这条路径？删除后不可自行恢复。';
+const CONFIRM_ARCHIVE_PATH_MSG = '归档后将从列表隐藏（暂不支持自助恢复），学习记录会保留。';
 const GEN_DONE_TAIL = '已生成，可以开始了';
-interface PathCard {
-  id: string;
-  title: string;
-  desc: string;
-  /** 副行（原型 wf-pathitem__sub）：已生成的课数 · 阶段数；只存展示文案，desc 仍供搜索 */
-  sub: string;
-  kind: CardKind;
-  stages: number;
-  stageDone: number;
-  percent: number;
-  /** 已组好的课数（2026-09-29 口径修正：呈现「已生成什么」，不呈现「预计你要投入多少」） */
-  lessons?: number;
-  retryType: 'core' | 'stage_design' | null;
-  retryLabel: string;
-  phaseText: string;
-  errorText: string;
-  status?: string;
-  /** 时间锚点（最近学习 / 更新于 / 创建于）：可见相对时间 + 绝对时间 title */
-  anchorText?: string;
-  anchorTitle?: string;
-  /** 渐进式：已有阶段可学，后续阶段设计 run 真正在 queued/processing（继续轮询） */
-  designActive?: boolean;
-}
 
 const route = useRoute();
 const router = useRouter();
@@ -316,124 +297,38 @@ const SORT_OPTIONS: ReadonlyArray<{ value: PathSortKey; label: string }> = [
 ];
 const sort = ref<PathSortKey>('default');
 const retrying = ref('');
-const menuFor = ref('');
 const deleting = ref('');
 /** 生成状态轮询连续失败计数（超过阈值停止空转） */
 const pollFailCount = ref(0);
 
 const deleteBusy = ref(false);
+/** 归档确认/提交状态 */
+const archiving = ref('');
+const archiveBusy = ref(false);
+/** 置顶乐观更新在途卡 id（防连点/并发） */
+const pinning = ref('');
+/** 重命名弹层状态（标题草稿/焦点圈定在 PathRenameDialog 内） */
+const renameTarget = ref<PathCard | null>(null);
+const renameError = ref('');
+const renameBusy = ref(false);
 
-/** 生成中卡片的进度文案（唯一来源）：首屏渲染（normalize）与轮询刷新（pollOnce）必须一字不差。
-    2026-10-08 走查 #15：这两处原先各写一份，轮询一跑就把「主结构生成中，一般 1-2 分钟内完成…」
-    换成「主结构生成中…」，那句用户最需要的时长承诺整段消失（手机档实测只剩短句，
-    且本屏 docH=视口高、没有滚动可达的后半段）。抽成一处后不可能再各自漂移。 */
-const CORE_PHASE_TEXT = '路径生成中…';
-function phaseTextOf(lc: { phase?: string | null; completedStages?: number | null; totalStages?: number | null }) {
-  if (lc.phase === 'core') return CORE_PHASE_TEXT;
-  // 阶段数已满但整体未 ready：这是「任务正在写入」而不是 100% 卡死（#112）
-  const done = lc.completedStages ?? 0;
-  const total = lc.totalStages ?? 0;
-  if (total > 0 && done >= total) return '课时正在写入…';
-  return `课程准备中（${done}/${lc.totalStages ?? '?'}）…`;
-}
-
-/** 原型副行（wf-pathitem__sub）：「已生成 24 节课 · 4 个阶段」；
-    2026-11-25 去时间化：不再用任务分钟折算「约 N 小时」——那是估算，不是用户给的约束。
-    2026-12-12 复查：「已备好」会被读成整条路径的课都排好了，实际后续阶段是随进度生成的；
-    只陈述当前已生成的数量。
-    数据不全回退「共 N 阶段」，一个字段都没有就留空（不编造「目标日期」——后端无此字段） */
-function buildSub(stages: number, lessons?: number) {
-  const parts: string[] = [];
-  if (lessons) parts.push(`已生成 ${lessons} 节课`);
-  if (stages) parts.push(`${stages} 个阶段`);
-  return parts.join(' · ');
-}
-
-function normalize(p: Record<string, any>): PathCard {
-  const lc = p.generationLifecycle;
-  const title = p.title || p.name || '未命名路径';
-  // AI 生成的简短摘要优先（path-planning summary），旧数据回退用户目标原文；
-  // 摘要只剩伪时间时继续回退，避免整段描述被剥空。
-  const desc = stripPseudoTime(p.summary) || stripPseudoTime(p.description);
-  // 2026-11-04 走查：阶段数以路径自身为准（阶段列表 / totalStages），不再优先 generationLifecycle.totalStages——
-  // 后者取自生成 run 的 totalItems（渐进式 core run 恒为 1），会把 4 阶段的路径在列表卡显示成「第 1 / 1 阶段」，
-  // 与同 id 详情页 hero 的「1 / 4 当前阶段」自相矛盾（详情页取路径阶段列表长度）。
-  const ownStages: number = p.milestones?.length ?? p.weeks?.length ?? 0;
-  const stages: number = ownStages || p.totalStages || lc?.totalStages || 0;
-  // 设计阶段真正在跑（queued/processing）才需要轮询；失败/暂停/就绪都停。
-  const designActive = isDesignPollingActive(lc);
-
-  if (lc && lc.phase !== 'ready') {
-    // 只有「不可学」的失败/生成态才占满整张卡。
-    // 渐进式后续阶段设计进行中/失败但已有阶段可学 → 继续走下面的学习进度卡，
-    // 不能让设计阶段把学习进度（百分比/阶段数）整块盖成 0。
-    const canStillLearn = lc.canStartLearning === true && stages > 0;
-    if ((lc.status === 'failed' || lc.status === 'stale') && !canStillLearn) {
-      return {
-        id: p.id, title, desc, sub: buildSub(stages), kind: 'failed', stages, stageDone: lc.completedStages ?? 0,
-        percent: 0, retryType: lc.retryType,
-        retryLabel: buildGenerationRetryCopy(lc.retryType).action,
-        phaseText: '', errorText: lc.errorMessage || '', designActive: false
-      };
-    }
-    if (!canStillLearn) {
-      const phaseText = phaseTextOf(lc);
-      return {
-        id: p.id, title, desc, sub: buildSub(stages), kind: 'generating', stages, stageDone: lc.completedStages ?? 0,
-        percent: 0, retryType: null, retryLabel: '', phaseText, errorText: '', designActive
-      };
-    }
+/** 拉取最新列表并归一为卡片（不切 loading/loadError）；供首屏、轮询与卡片操作后刷新共用 */
+async function refreshCards(): Promise<boolean> {
+  try {
+    const list = await learningAPI.getPaths();
+    cards.value = (list as unknown as Array<Record<string, any>>).map(normalizePathCard);
+    schedulePolling();
+    return true;
+  } catch {
+    return false;
   }
-
-  // ready
-  const weeks = p.milestones || p.weeks || [];
-  let totalTasks = 0;
-  let doneTasks = 0;
-  let stageDone = 0;
-  for (const w of weeks) {
-    const tasks = w.subtasks || w.tasks || [];
-    let stageAllDone = tasks.length > 0;
-    for (const t of tasks) {
-      totalTasks += 1;
-      if (t.status === 'completed') doneTasks += 1;
-      else stageAllDone = false;
-    }
-    if (stageAllDone) stageDone += 1;
-  }
-  // 权威学习进度：优先用后端/规范化后的 learningProgress（只数真实任务），
-  // 旧数据才回退到前端按任务状态现算。设计进度永远不冒充这里的百分比。
-  const learningProgress = lc?.learningProgress ?? p.learningProgress ?? null;
-  const lessonCount = learningProgress?.totalTasks ?? totalTasks;
-  const percent = learningProgress
-    ? Math.max(0, Math.min(100, Math.round(learningProgress.percent)))
-    : (totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0);
-  const kind: CardKind = p.status === 'completed' ? 'completed' : 'ready';
-  const totalStages = learningProgress?.totalStages || stages || weeks.length;
-  const stageDoneCount = learningProgress?.completedStages ?? stageDone;
-  /* 时间锚点：完成时间 > 路径更新时间 > 创建时间（口径见 learningPathProgress） */
-  const anchor = buildPathActivityAnchor({
-    createdAt: p.createdAt,
-    updatedAt: p.updatedAt,
-    tasks: weeks.flatMap((w: Record<string, any>) => w.subtasks || w.tasks || [])
-  });
-  return {
-    id: p.id, title, desc,
-    sub: buildSub(totalStages, lessonCount),
-    kind, stages: totalStages, stageDone: stageDoneCount,
-    percent, lessons: totalTasks, retryType: null, retryLabel: '', phaseText: '', errorText: '', status: p.status,
-    anchorText: anchor?.text, anchorTitle: anchor?.title, designActive
-  };
 }
 
 async function load() {
   loading.value = true;
   loadError.value = false;
   try {
-    const list = await learningAPI.getPaths();
-    cards.value = (list as unknown as Array<Record<string, any>>).map(normalize);
-    schedulePolling();
-  } catch {
-    loadError.value = true;
+    if (!(await refreshCards())) loadError.value = true;
   } finally {
     loading.value = false;
   }
@@ -504,7 +399,6 @@ async function doRetry(card: PathCard) {
   // 手动重试：重置断路器计数（用户主动重试应重新计数）
   pollFailCount.value = 0;
   retrying.value = card.id;
-  menuFor.value = '';
   try {
     if (card.retryType === 'stage_design') {
       await learningAPI.retryPathEnrichment(card.id);
@@ -524,7 +418,7 @@ async function doRetry(card: PathCard) {
 }
 
 function askDelete(card: PathCard) {
-  menuFor.value = '';
+  archiving.value = '';
   deleting.value = card.id;
 }
 
@@ -542,6 +436,109 @@ async function doDelete(card: PathCard) {
     deleting.value = '';
   }
 }
+
+/* ---------- 置顶 / 重命名 / 归档（PATCH /learning/paths/:pathId） ---------- */
+
+function apiErrorMessage(error: unknown, fallback: string): string {
+  const message = (error as { message?: unknown } | null)?.message;
+  return typeof message === 'string' && message.trim() ? message.trim() : fallback;
+}
+
+function patchCard(id: string, patch: Partial<Pick<PathCard, 'title' | 'pinned'>>) {
+  cards.value = cards.value.map((c) => (c.id === id ? { ...c, ...patch } : c));
+}
+
+function focusCardActionsTrigger(cardId: string) {
+  const trigger = Array.from(document.querySelectorAll<HTMLElement>('[data-path-actions-trigger]'))
+    .find((el) => el.dataset.pathActionsTrigger === cardId);
+  trigger?.focus({ preventScroll: true });
+}
+
+async function togglePin(card: PathCard) {
+  if (pinning.value) return;
+  const nextPinned = !card.pinned;
+  pinning.value = card.id;
+  // 乐观更新：先落置顶标记给即时反馈；失败还原并提示，成功后按服务端顺序刷新列表。
+  patchCard(card.id, { pinned: nextPinned });
+  try {
+    await updateLearningPath(card.id, { pinned: nextPinned });
+    toast.success(nextPinned ? `已置顶「${card.title}」` : `已取消置顶「${card.title}」`);
+    if (!(await refreshCards())) toast.warning('操作已保存，但列表刷新失败，请稍后刷新页面');
+  } catch (error) {
+    patchCard(card.id, { pinned: !nextPinned });
+    toast.error(apiErrorMessage(error, nextPinned ? '置顶失败，请稍后再试' : '取消置顶失败，请稍后再试'));
+  } finally {
+    pinning.value = '';
+  }
+}
+
+function openRename(card: PathCard) {
+  archiving.value = '';
+  deleting.value = '';
+  renameError.value = '';
+  renameTarget.value = card;
+}
+
+async function closeRename(restoreFocus: boolean) {
+  if (renameBusy.value) return;
+  const cardId = renameTarget.value?.id ?? '';
+  renameTarget.value = null;
+  renameError.value = '';
+  if (restoreFocus && cardId) {
+    await nextTick();
+    focusCardActionsTrigger(cardId);
+  }
+}
+
+async function submitRename(title: string) {
+  const card = renameTarget.value;
+  if (!card || renameBusy.value) return;
+  renameBusy.value = true;
+  renameError.value = '';
+  try {
+    const updated = await updateLearningPath(card.id, { title });
+    const savedTitle = updated?.title || title;
+    patchCard(card.id, { title: savedTitle });
+    toast.success(`已重命名为「${savedTitle}」`);
+    renameBusy.value = false;
+    await closeRename(true);
+    if (!(await refreshCards())) toast.warning('重命名已保存，但列表刷新失败，请稍后刷新页面');
+  } catch (error) {
+    renameBusy.value = false;
+    // 失败不关闭弹层、不改本地标题：原值保留，错误在弹层内 + toast 同时提示。
+    const message = apiErrorMessage(error, '重命名失败，请稍后再试');
+    renameError.value = message;
+    toast.error(message);
+  }
+}
+
+function askArchive(card: PathCard) {
+  deleting.value = '';
+  archiving.value = card.id;
+}
+
+async function doArchive(card: PathCard) {
+  if (archiveBusy.value) return;
+  archiveBusy.value = true;
+  const before = cards.value;
+  // 乐观隐藏：确认后立刻从列表消失；失败用服务端/原快照还原并提示。
+  cards.value = cards.value.filter((c) => c.id !== card.id);
+  archiving.value = '';
+  try {
+    await updateLearningPath(card.id, { archived: true });
+    toast.success(`已归档「${card.title}」，已从列表隐藏`);
+    if (!(await refreshCards())) toast.warning('归档已保存，但列表刷新失败，请稍后刷新页面');
+  } catch (error) {
+    if (!(await refreshCards())) cards.value = before;
+    toast.error(apiErrorMessage(error, '归档失败，请稍后再试'));
+  } finally {
+    archiveBusy.value = false;
+  }
+}
+
+watch(renameTarget, (target) => {
+  document.body.style.overflow = target ? 'hidden' : '';
+});
 
 const countOf = (k: CardKind) => cards.value.filter((c) => c.kind === k).length;
 
@@ -656,33 +653,14 @@ function badgeCls(card: PathCard) {
   return 'pcard__badge--red';
 }
 
-function onMenuKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') menuFor.value = '';
-}
-function onWindowClick() {
-  menuFor.value = '';
-}
-/* 滚动即收起「⋯」菜单：它悬在卡片之上，滚动后停留位置不可预期，
-   是「删除路径」误触的主要来源（2026-09-27 用户反馈容易误触）。
-   #20 后窄屏滚动发生在 .v2-page 内部（它成了滚动容器），scroll 事件不冒泡到 window——
-   用 document 捕获阶段监听，桌面（window 滚动）与窄屏（容器滚动）都能收到。 */
-function onPageScroll() {
-  menuFor.value = '';
-}
-
 onMounted(() => {
   load();
-  window.addEventListener('keydown', onMenuKey);
-  window.addEventListener('click', onWindowClick);
-  document.addEventListener('scroll', onPageScroll, { passive: true, capture: true });
 });
 
 onBeforeUnmount(() => {
   filterSheetOpen.value = false;
   window.clearTimeout(pollTimer);
-  window.removeEventListener('keydown', onMenuKey);
-  window.removeEventListener('click', onWindowClick);
-  document.removeEventListener('scroll', onPageScroll, { capture: true });
+  document.body.style.overflow = '';
 });
 </script>
 
@@ -862,21 +840,6 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--cyan) 22%, transparent);
 }
 .pcard__badge--red { color: var(--red-ink); background: color-mix(in srgb, var(--red) 12%, transparent); }
-/* 2026-09-27 防误触：⋯ 从裸文本字形升级成实体幽灵按钮——有边界、有 hover/open 态。
-   2026-10-08 走查 #59/#71：原来桌面档 32×32，低于仓库自设的 36px 触控硬线
-   （移动端可点热区一律 ≥36px，任何可点元素都不许低于 36px），
-   而它一按就弹「删除路径」，是本屏唯一的破坏性入口，却比同屏同类按钮小一圈。
-   两档统一 36×36（视觉盒给足，自动化量测读到的就是可点区）；窄屏再叠 ::before 外扩。 */
-.pcard__more {
-  position: relative;
-  width: 36px; height: 36px; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 0; border-radius: var(--wf-radius-md);
-  background: none; color: var(--faint); cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-.pcard__more:hover,
-.pcard__more.is-open { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .pcard__title {
   margin: 0; font-size: calc(15px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
   min-width: 0;
@@ -903,6 +866,11 @@ onBeforeUnmount(() => {
 .pcard__sub {
   margin: 3px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 置顶标记（P2 路径卡片菜单）：紧随标题的 12px 蓝字，不抢状态徽章的位置 */
+.pcard__pinned {
+  margin: 3px 0 0; display: inline-flex; align-items: center; gap: 3px;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.5; color: var(--blue-deep);
 }
 /* 时间锚点：与副行同档 12px，单独一行，窄卡单行省略；精确时间在 title 里 */
 .pcard__anchor {
@@ -960,51 +928,10 @@ onBeforeUnmount(() => {
   .paths__main { padding: 16px 14px 32px; }
   /* 触诊/单列规则挪到 ≤1023（移动总档）：≥1024 是桌面档，工具栏控件统一 34–36px、
      卡片回 auto-fill 多列（v2.css 断点刻度；§2「解决单列硬拉宽」） */
-  /* ⋯ 触发器桌面档已是 36×36（见基座规则），窄屏只在 36 的盒上再外扩热区到 50+：
-     它贴在卡片右上角、周边没有别的手势目标，扩热区无副作用 */
-  .pcard__more::before { content: ''; position: absolute; inset: -8px -7px; }
 }
 </style>
 
 <style scoped>
-.pcard__more-wrap { position: relative; }
-.pcard__menu-scrim {
-  position: fixed; inset: 0; z-index: 9;
-  background: transparent;
-  cursor: default;
-}
-.pcard__menu {
-  /* 与触发器隔开 6px 空隙：指尖停在 ⋯ 上时不在任何菜单项里；
-     原来贴着（top 40 = 触发器下沿）是误触的另一来源 */
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 10;
-  background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--wf-radius-xl); padding: 6px;
-  box-shadow: var(--shadow-md);
-  display: grid; min-width: 152px;
-  transform-origin: top right;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .pcard__menu { animation: pcard-menu-in var(--wf-duration-fast, 120ms) var(--wf-ease-out, ease) both; }
-}
-@keyframes pcard-menu-in {
-  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
-  to { opacity: 1; transform: none; }
-}
-.pcard__menu-item {
-  /* 2026-09-27 防误触重设计：两个操作原来是贴着的 33px 文本行，「重新生成」
-     一下没点中就落到「删除路径」。加高到 40（移动 44）、拉开间距、加分隔线、
-     配 lucide 图标，让两个操作在触觉上就不是一个量级的操作。 */
-  min-height: 40px; padding: 0 11px; border-radius: var(--wf-radius-md);
-  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
-  cursor: pointer; white-space: nowrap;
-  text-align: left;
-  display: flex; align-items: center; gap: var(--wf-space-2);
-  transition: background 0.15s ease, color 0.15s ease;
-}
-.pcard__menu-sep { height: 1px; background: var(--line); margin: 5px 4px; }
-.pcard__menu-item:hover { background: color-mix(in srgb, var(--surface) 96%, var(--ink)); color: var(--ink); }
-.pcard__menu-item--danger { color: var(--red); }
-.pcard__menu-item--danger:hover { background: color-mix(in srgb, var(--red) 8%, transparent); color: var(--red); }
 .pcard__confirm {
   display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap;
   font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
@@ -1033,6 +960,10 @@ onBeforeUnmount(() => {
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 .pcard__confirm-no:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
+/* 归档≠删除：确认主按钮用品牌蓝（数据保留、仅从列表隐藏），与红色的删除区分 */
+.pcard__confirm-yes--archive { background: var(--blue-deep); }
+.pcard__confirm-yes:disabled,
+.pcard__confirm-no:disabled { opacity: 0.6; cursor: not-allowed; }
 .paths__loading { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .paths__main { width: 100%; }
 </style>
@@ -1081,13 +1012,6 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--blue) 6%, transparent);
   border-color: color-mix(in srgb, var(--blue) 35%, transparent);
   color: var(--blue-deep);
-}
-@media (max-width: 1100px) {
-  /* 菜单项进 44 触控带：弹出层是悬浮的，点偏了没有 hover 兜底 */
-  .pcard__menu { min-width: 168px; }
-  .pcard__menu-item { min-height: 44px; }
-  /* 删除确认按钮的抬高档不在这里：1024–1100 已是桌面档，必须与同卡 32px 的内嵌按钮同档，
-     见下方 ≤1023 移动总档 */
 }
 
 /* ---------- 移动模式（≤1023，v2.css 的移动总档）----------
