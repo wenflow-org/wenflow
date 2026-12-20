@@ -1,6 +1,7 @@
 import {
   buildEmergentCandidateFeed,
   extractEmergentKcCandidates,
+  filterNovelEmergentCandidates,
   EMERGENT_KC_CANDIDATE_SCHEMA,
   type ExtractEmergentCandidatesArgs,
 } from '../emergent-kc-candidates';
@@ -131,5 +132,43 @@ describe('emergent KC candidates — feed projection', () => {
 
   it('坏 payload 跳过不抛错', () => {
     expect(buildEmergentCandidateFeed([{ payload: 'not-json' }, { payload: '{}' }, { payload: null }])).toEqual([]);
+  });
+});
+
+
+describe('novel emergent candidate filter — baseline-aware feed dedupe', () => {
+  const item = (label: string) => ({
+    candidateId: 'kcc_' + label.length, label, claim: label, kind: 'new_knowledge_point' as const, source: 'learner_summary' as const,
+    quote: '这是一句足够长的学习者原话引用', messageId: 1, sessionId: 's', taskId: null,
+  });
+
+  it('drops exact duplicates, paraphrase overlap and control-volume duplicate; keeps genuinely new candidates', () => {
+    const baseline = [
+      '机翼先改变流场的因果顺序',
+      '用控制体看进出的动量，把机翼对气流的力和气流对机翼的反作用算成一笔账，比先盯表面压强直观得多',
+    ];
+    const labels = [
+      '机翼先改变流场的因果顺序',
+      '速度差不是升力的原因，而是机翼先改变流场之后的结果',
+      '用控制体看进出的动量，把机翼对气流的力和气流对机翼的反作用算成一笔账，比先盯表面压强直观得多',
+      '图上只画了「下偏更大、压强差更大」，并没有量上表面路程，也没有测流速',
+      'WebP 质量从 80 调到 95 体积会升到接近 PNG，所以不能只看扩展名就说 WebP 一定省',
+    ];
+    const result = filterNovelEmergentCandidates(labels.map(item), baseline);
+    expect(result.candidates.map((c) => c.label)).toEqual([
+      '图上只画了「下偏更大、压强差更大」，并没有量上表面路程，也没有测流速',
+      'WebP 质量从 80 调到 95 体积会升到接近 PNG，所以不能只看扩展名就说 WebP 一定省',
+    ]);
+    expect(result.dropped).toHaveLength(3);
+    expect(result.dropped.map((d) => d.reason)).toEqual(['exact', 'overlap', 'exact']);
+  });
+
+  it('keeps all candidates when there is no baseline signal; dedupe is case/punctuation insensitive', () => {
+    const all = filterNovelEmergentCandidates([item('一个新候选点')], []);
+    expect(all.candidates).toHaveLength(1);
+    expect(all.dropped).toEqual([]);
+    const exact = filterNovelEmergentCandidates([item('新候选：含标点与空格 Test')], ['新候选含标点与空格test']);
+    expect(exact.candidates).toEqual([]);
+    expect(exact.dropped[0]).toMatchObject({ reason: 'exact' });
   });
 });

@@ -22,6 +22,7 @@ import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefr
 import { parseSessionArtifacts } from '../../ai-teaching/checkpoint-shared';
 import {
   buildEmergentCandidateFeed,
+  filterNovelEmergentCandidates,
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
   type EmergentKcCandidateFeedItem,
 } from '../../../utils/emergent-kc-candidate-feed';
@@ -231,10 +232,25 @@ export async function buildPreviousStageOutcome(
     }
 
     const lessonReportSignals = extractLessonReportSignals(stageSessions);
+    const learnerSignals = extractLearnerSignals(knowledgeMemory, wrapup);
+    // 候选是「增量线索」而不是 duplicated signal：和上一阶段已有 stillLearning/parkingLot/gaps 重合的不再喂，
+    // 否则会重复已有信号、甚至把任务设计带偏（2026-12-20 A/B：6078 stage2 重复候选 baseline 全胜）。
+    const baselineSignalTexts = [
+      ...learnerSignals.fragileConcepts,
+      ...learnerSignals.strugglingConcepts,
+      ...learnerSignals.prerequisiteGaps,
+      ...learnerSignals.stillLearning,
+      ...(lessonReportSignals.contractGaps ?? []),
+      ...(lessonReportSignals.weakKcs ?? []),
+      ...(lessonReportSignals.exitTicketGaps ?? []),
+      ...(lessonReportSignals.parkingLotTopics ?? []),
+      ...(lessonReportSignals.prerequisitePatches ?? []),
+    ];
 
     // 课堂涌现候选回流（2026-12-20）：只读 kc:emergent-candidate ledger，按上一阶段各课候选聚合，
     // 仅带原话 quote 的条目进入设计输入；不读本课 coreKcs / 不改任何 gate 事实。
     let emergentKcCandidates: EmergentKcCandidateFeedItem[] = [];
+    let droppedEmergentCandidates: Array<{ label: string }> = [];
     if (stageSessions.length > 0) {
       try {
         const candidateRows = await prisma.learner_evidence.findMany({
@@ -248,7 +264,9 @@ export async function buildPreviousStageOutcome(
           take: 20,
           select: { payload: true, taskId: true },
         });
-        emergentKcCandidates = buildEmergentCandidateFeed(candidateRows);
+        const noveltyFiltered = filterNovelEmergentCandidates(buildEmergentCandidateFeed(candidateRows), baselineSignalTexts);
+        emergentKcCandidates = noveltyFiltered.candidates;
+        droppedEmergentCandidates = noveltyFiltered.dropped;
       } catch (error) {
         logger.warn('[progressive-design] 涌现候选读取失败（best-effort，其他信号照常）', {
           pathId,
@@ -262,7 +280,7 @@ export async function buildPreviousStageOutcome(
     const outcome: PreviousStageOutcome = {
       source: 'learner-snapshot',
       previousStageNumber,
-      ...extractLearnerSignals(knowledgeMemory, wrapup),
+      ...learnerSignals,
       // 课堂契约回流（2026-11-19）：未达成 KC / 独立证据缺口 / 终检未过 / 停车区先修补丁
       // 都作为「已发生的学习事实」进入下一阶段设计输入；无 lessonReport 的旧课不产生这些键。
       ...lessonReportSignals,
@@ -315,6 +333,7 @@ export async function buildPreviousStageOutcome(
       parkingLot: outcome.parkingLotTopics?.length || 0,
       prerequisitePatches: outcome.prerequisitePatches?.length || 0,
       emergentKcCandidates: outcome.emergentKcCandidates?.length || 0,
+      emergentDropped: droppedEmergentCandidates.length,
     });
     return outcome;
   } catch (error) {
