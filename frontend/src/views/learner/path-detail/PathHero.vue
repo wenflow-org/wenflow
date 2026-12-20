@@ -76,9 +76,8 @@
         >{{ deliverableClamp.expanded.value ? '收起' : '展开全文' }}</button>
       </div>
       <div class="hero__actions">
-        <router-link v-if="fatigueBlocked && canLearn" to="/learning-state" class="btn-primary">查看学习状态</router-link>
         <button
-          v-if="currentTask && canLearn && !fatigueBlocked"
+          v-if="currentTask && canLearn"
           type="button"
           class="btn-primary"
           @click="emit('start-learning', currentTask.id)"
@@ -165,7 +164,6 @@ const props = defineProps<{
   currentStageNo: number;
   designActive: boolean;
   canLearn: boolean;
-  fatigueBlocked: boolean;
   finalDeliverable: string;
   allDone: boolean;
   totalTasks: number;

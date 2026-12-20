@@ -103,15 +103,13 @@
                   <!-- 主 CTA 独大（2026-09-27 信噪比重设计）：学习台的职责是分发「现在做什么」，
                        导览出口（学习状态/成就/全部路径）各有导航与快捷入口，不再挤主 CTA 的位置 -->
                   <template v-if="skillActions.length">
-                    <router-link v-if="!fatigueRecover" :to="skillActions[0].to" class="btn-primary">
+                    <router-link :to="skillActions[0].to" class="btn-primary">
                       <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
                       {{ skillActions[0].label }}
                     </router-link>
-                    <router-link v-else to="/learning-state" class="btn-primary">查看学习状态</router-link>
                   </template>
                   <template v-else>
-                    <router-link v-if="fatigueRecover" to="/learning-state" class="btn-primary">查看学习状态</router-link>
-                    <button type="button" v-else-if="todayTask" class="btn-primary" @click="goLearn">
+                    <button v-if="todayTask" type="button" class="btn-primary" @click="goLearn">
                       <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
                       {{ todayTaskStatus === 'in_progress' ? '继续学习' : '开始学习' }}
                     </button>
@@ -893,10 +891,6 @@ const tipTone = computed(() => {
   return 'normal';
 });
 
-/** 状态建议 critical（含绝对/相对高疲劳）时，首页主 CTA 不再把用户直接送进新任务。
-    今日行动卡仍展示任务与原因，主按钮改为去学习状态页看建议/调整。 */
-const fatigueRecover = computed(() => tipTone.value === 'recover');
-
 const BENIGN_PACE_HINTS = new Set([
   '当前节奏稳定，继续保持。',
   '当前节奏正常，可以继续推进。',
@@ -931,6 +925,8 @@ const tipText = computed(() => {
      不再用暖橙 Alert 占一条通栏（2026-11-29 用户走查）。 */
   if (tipTone.value === 'normal') return '';
   if (POSITIVE_STATE_RE.test(text)) return '';
+  // 2026-12-20：压力/疲劳读数只作节奏建议，不再作为学习入口的封锁条件。
+  if (tipTone.value === 'recover') text = `${text}（仅作节奏建议，不限制继续学习）`;
   return text;
 });
 

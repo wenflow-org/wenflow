@@ -3,7 +3,6 @@ import { createPinia } from 'pinia';
 
 import App from './App.vue';
 import router from './router';
-import { installFatigueNavigationGuard } from './router/fatigueGuard';
 import { vReveal } from './directives/reveal';
 import { installRafStallFallback } from './utils/raf-stall-fallback';
 import {
@@ -187,7 +186,6 @@ const app = createApp(App);
 const pinia = createPinia();
 
 app.use(pinia);
-installFatigueNavigationGuard(router);
 app.use(router);
 // 第一方指令注册（用户侧已无 Element Plus 组件用法）
 app.directive('reveal', vReveal);

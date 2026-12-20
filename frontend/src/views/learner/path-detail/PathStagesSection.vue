@@ -175,12 +175,11 @@
               v-if="structuralEditMode && canLearn && task.status !== 'completed' && taskCls(task) !== 'locked'"
               class="task__edit-lock"
             >微调中</span>
-            <button type="button" v-else-if="task.id === currentTask?.id && canLearn && !fatigueBlocked" class="task__cta" @click="emit('start-learning', task.id)">
+            <button type="button" v-else-if="task.id === currentTask?.id && canLearn" class="task__cta" @click="emit('start-learning', task.id)">
               {{ task.status === 'in_progress' || hasProgress ? '继续学习' : '开始学习' }}
             </button>
             <button type="button" v-else-if="task.status === 'completed'" class="task__done-label" @click="emit('view-feedback', task)">查看反馈</button>
             <span v-else-if="taskCls(task) === 'locked'" class="task__lock-label visually-hidden">{{ taskLockReason(task) }}</span>
-            <span v-else-if="fatigueBlocked && canLearn" class="task__todo-label" title="当前学习疲劳过高，先休息或只做轻量复习">今日先休息</span>
             <!-- 未锁且未完成的课次都得有入口（2026-11-03 真人走查根因修复）：
                  此前只给「当前任务」一颗 CTA，其余未完成课次落到不可点的「未开始」文案上——
                  一门已解锁、未开始的课在路径页没有任何进入方式。
@@ -319,7 +318,6 @@ const props = defineProps<{
   openStages: number[];
   currentTask: PathTaskRow | null;
   canLearn: boolean;
-  fatigueBlocked: boolean;
   structuralEditMode: boolean;
   editingTaskId: string | null;
   structuralEditBusy: boolean;
