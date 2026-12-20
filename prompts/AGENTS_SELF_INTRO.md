@@ -164,7 +164,7 @@
   - `schoolAnchor`（`object?`；来源 `sandbox:path.schoolAnchor`）：校内锚（学习者在读某套教材/考试体系时由服务层确定性抽取）：{textbook, examScope, schoolPace, evidence}。出现时阶段目标与课标题必须引用其中的册次/单元/考试范围，不得编造学习者没说过的教材细节；无该键则不做任何校内假设
   - `pathStageMap`（`object?`；来源 `sandbox:path.pathStageMap`）：全路径阶段地图（服务层注入）：{stageCount, currentStageNumber, stages[{stageNumber,title,coreConceptName}]}。出现时用它对位次、全路径分工与阶段概念边界；无该键则按 milestone 标题判断后序概念
   - `allPreviousStageTasks`（`object[]?`；来源 `sandbox:path.allPreviousStageTasks`）：全部前序阶段的真实任务标题（服务层注入）：[{stageNumber, tasks[标题...]}]，是跨阶段去重的**完整事实源**（previousMilestone.tasks 只有紧邻上一阶段）
-  - `previousStageOutcome`（`object?`；来源 `sandbox:path.previousStageOutcome`）：上一阶段真实学习结果（动态规划信号）：{source, previousStageNumber, fragileConcepts[], strugglingConcepts[], prerequisiteGaps[], stillLearning[], recommendation?, reasonCodes?, fatigueRisk?, paceMode?, contractGaps[]?, weakKcs[]?, exitTicketGaps[]?, parkingLotTopics[]?, prerequisitePatches[]?}。这是**已发生的学习事实**而非建议
+  - `previousStageOutcome`（`object?`；来源 `sandbox:path.previousStageOutcome`）：上一阶段真实学习结果（动态规划信号）：{source, previousStageNumber, fragileConcepts[], strugglingConcepts[], prerequisiteGaps[], stillLearning[], recommendation?, reasonCodes?, fatigueRisk?, paceMode?, contractGaps[]?, weakKcs[]?, exitTicketGaps[]?, parkingLotTopics[]?, prerequisitePatches[]?, emergentKcCandidates[]?}。`emergentKcCandidates` 是上一阶段课堂涌现的**未验证候选**（label/claim/source/quote/messageId），不是已掌握事实；其余字段是**已发生的学习事实**而非建议
 
 ### 我写什么
 
@@ -531,7 +531,7 @@ KC 判据：学会它一次，所有用到它的任务表现都会一起变好�
   - `taskProfile`（`object`；来源 `sandbox:teaching.task.profile`）：本课任务画像（learningObjectives=本课学习目标/核心概念清单，coreConcept=本课核心概念名）
   - `taskMaterial`（`string?`；来源 `sandbox:teaching.task.material`）：本课材料本体（题面/日志/样本值/表格式数据/原文片段）；taskDescription 只是 1-2 句简介，涉及具体数/表/原文时必须从这里取。缺省表示本课无独立材料
   - `learnerPrediction`（`object`；来源 `sandbox:teaching.learnerPrediction`）：任务前学习表现预测（profile-learning-predict 产出：stallRisk/predictedTone/toneDetail/suggestedDepth/depthDetail/reliability）；evidence（string[]，确定性硬证据来源清单：contract_gaps/checkpoint_evidence/retention_hints/pace_mode）由编排层代码附加装配，不由预测器输出——可靠性双轨口径见下方规则；null 或缺省表示未预测
-  - `lastLessonRecap`（`object`；来源 `sandbox:teaching.lastLessonRecap`）：上一课摘要（topicSummary/unresolvedPoints/retrievalCue/relation/sameTaskHistory）；缺省表示无可核验的上一课记录，开场不得断言上一课经历
+  - `lastLessonRecap`（`object`；来源 `sandbox:teaching.lastLessonRecap`）：上一课摘要（topicSummary/unresolvedPoints/retrievalCue/relation/sameTaskHistory/emergentCandidates?）；emergentCandidates 是上一课涌现的未验证候选（含 quote），不是已掌握事实；缺省表示无可核验的上一课记录，开场不得断言上一课经历
   - `priorLearningContext`（`object`；来源 `sandbox:teaching.priorLearningContext`）：结构化前序（adjacent 紧邻前序 / sameTask 同任务重学史 / priorMilestoneMastery 前序掌握汇总）；缺省时按首课处理
   - `learningSignal`（`string`；来源 `sandbox:teaching.learningSignal`）：学习者在目标阶段流露的交付形式偏好（自由文本）；缺省时忽略
   - `singleBoardPlanned`（`boolean?`；来源 `sandbox:teaching.singleBoardPlanned`）：该课是否走整课板书 + 课堂阶段协议（lessonPhase）；为 true 时一手承载材料、开场只做定位（见「阶段协议下收薄开场」），默认缺省表示不适用
