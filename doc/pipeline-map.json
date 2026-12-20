@@ -19,8 +19,8 @@
         "skill:goal-conversation",
         "goal-agent"
       ],
-      "fieldCount": 52,
-      "routingCount": 91,
+      "fieldCount": 55,
+      "routingCount": 97,
       "codeEntry": [
         {
           "label": "真实用户 Goal 对话（多轮状态机）",
