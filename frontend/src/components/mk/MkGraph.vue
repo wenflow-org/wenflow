@@ -153,7 +153,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useIsDark } from '@/composables/useIsDark'
 import { conceptBandOf, hasMasterySignal } from '@/utils/graphSemantics'
 import { wrapGraphLabel } from '@/utils/graphLabel'
-import { lowerLinkLayer, resolveGraphLabelWrap } from './graphRuntime'
+import { bandColorOf, lowerLinkLayer, resolveGraphLabelWrap } from './graphRuntime'
 import { fitLayeredView, layeredGraphPositions } from '@/utils/graphLayout'
 import { graphLabelFontSize } from '@/utils/graphTypography'
 import * as echarts from 'echarts/core'
@@ -322,18 +322,16 @@ const visibleNodes = computed<MkGraphNode[]>(() => {
   return kept.length > 0 ? kept : props.nodes
 })
 
-/** 掌握度 → 语义色（亮/暗各一套；未评估走中性灰）。
- *  2026-10-31 外部评审 P2-4：原实现漏了「进行中」的琥珀分支——在学节点落到末行橄榄灰，
- *  读成灰/待学习，图例却承诺黄色（🟡进行中 1 画布上永远找不到黄点）。补琥珀档，
- *  色值与图例 --mk-amber 同族（亮 #b45309 系 / 暗 #fbbf24 系，做柔化与红/绿拉开）。 */
+/** 运行时读 <html> 上的 CSS token（主题切换后重取）；取不到返回空串走 fallback */
+function readCssToken(name: string): string {
+  if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') return ''
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+}
+
+/** 掌握度 → 语义色：与 MkGraphExplorer 图例同一 token（--mk-green/amber/red/line）。
+ *  旧暗色写死 #6f8f86 灰绿 vs 图例 #4ade80 亮绿（2026-12-20 暗色实测色差）；现运行时取 token。 */
 function colorOf(node: MkGraphNode, dark: boolean): string {
-  /* 分档走 conceptBandOf（单一判据）；这里只负责「档 → 色」 */
-  switch (conceptBandOf(node)) {
-    case 'unknown': return dark ? '#5b5f66' : '#a8adb7'
-    case 'fragile': return dark ? '#c2726a' : '#b4544a'
-    case 'stable': return dark ? '#6f8f86' : '#4f7d70'
-    default: return dark ? '#d09a3e' : '#b08020'
-  }
+  return bandColorOf(conceptBandOf(node), dark, readCssToken)
 }
 
 /**
@@ -356,7 +354,7 @@ function labelSurface(dark: boolean): string {
     const v = getComputedStyle(document.documentElement).getPropertyValue('--mk-surface').trim()
     if (v) return v
   }
-  return dark ? '#2a2c30' : '#ffffff'
+  return dark ? '#161b22' : '#ffffff'
 }
 
 /** tooltip formatter 输出的是 HTML：label 来自概念名（课程/用户数据），

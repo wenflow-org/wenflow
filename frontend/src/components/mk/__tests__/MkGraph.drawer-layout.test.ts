@@ -90,9 +90,13 @@ describe('P2 虚线不穿节点文字：连线层序 + 不透明底衬', () => {
     expect(lineAt).toBeGreaterThan(symbolAt)
   })
 
-  it('MkGraph 把连线组的 z2 降到 -1（画在节点/标签之下）并在每次 setOption 后应用', () => {
+  it('连线叶子元素 z2 降到 -1（Group 无 z2，必须 traverse 到 displayable）并在每次 setOption 后应用', () => {
     expect(runtime).toMatch(/_lineDraw\?\.group/)
-    expect(runtime).toMatch(/group\.z2\s*=\s*-1/)
+    expect(runtime).toMatch(/\.traverse\?\.\(/)
+    expect(runtime).toMatch(/el\.z2\s*=\s*-1/)
+    // 旧版把 z2 设在 Group 上（Group 无 z2 字段，zrender 排序只读 displayable 叶子）→ 等于没修
+    expect(runtime).not.toMatch(/group\.z2\s*=\s*-1/)
+    expect(runtime).toMatch(/refreshImmediately/)
     expect(runtime).toMatch(/export function lowerLinkLayer\(/)
     expect(mkGraph).toMatch(/chart\.setOption\(buildOption\(readGraphViewport\(\)\), true\)\s*\n\s*lowerLinkLayer\(chart\)/)
   })
