@@ -184,7 +184,11 @@ export function useGoalConversation() {
     } else if (cid) {
       // 组件复用且 URL 仍指向当前旧会话：同样是「打开旧会话」，不自动弹完成面板
       proposal.autoOpenDone.value = false;
-    } else if (!cid && live.started) {
+    } else if (live.restorePendingStart()) {
+      // 首轮 start 在拿到 conversationId 前失败/刷新：恢复用户气泡 + 重试入口（原幂等键），
+      // 不再掉回空白入口态让用户重打一遍。
+      proposal.autoOpenDone.value = true;
+    } else if (live.started) {
       // SPA 内从旧会话切回无参路由（点底部「目标规划」tab、路径页「新目标」、知识图谱
       // 「开始学习」都会走到这里）：清掉模块级残留的上一轮对话回到初始态；
       // localStorage 保留，仍可「继续上次的规划」恢复。这也是移动端会话态唯一的
@@ -276,6 +280,7 @@ export function useGoalConversation() {
         // 导航到无参路由（如「规划新目标」）时组件被复用、onMounted 不重跑：
         // 这里清掉模块级残留的上一轮对话回到初始态；localStorage 保留，仍可恢复
         resetToEntry();
+        live.restorePendingStart();
       }
     }
   );

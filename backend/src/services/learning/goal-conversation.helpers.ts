@@ -425,16 +425,26 @@ export function hashTurnReply(content: string): string {
 /**
  * 回合级幂等（#160）：判定本次用户消息要不要追加；返回 false 表示本回合的用户消息此前已落库。
  */
-export function resolveUserTurnAppend(data: Record<string, unknown>, sanitizedContent: string): boolean {
+export function resolveUserTurnAppend(data: Record<string, unknown>, sanitizedContent: string, idempotencyKey?: string, action?: string): boolean {
   const replyHash = hashTurnReply(sanitizedContent);
-  const pending = data.pendingUserTurn as { replyHash?: string } | undefined;
+  const pending = data.pendingUserTurn as { replyHash?: string; idempotencyKey?: string; action?: string; at?: number } | undefined;
   if (pending && pending.replyHash === replyHash) {
+    // 重试时首轮未带 key（或旧数据无 key）则补写，供刷新后「继续回复」复用同一幂等键。
+    if (idempotencyKey && !pending.idempotencyKey) pending.idempotencyKey = idempotencyKey;
+    if (action && !pending.action) pending.action = action;
     const messages = data.messages as Array<Record<string, unknown>>;
     const last = messages[messages.length - 1];
     if (last && (last.role === 'ai' || last.role === 'assistant')) messages.pop();
     return false;
   }
-  data.pendingUserTurn = { replyHash };
+  // 记录幂等键与起始时间：GET 恢复快照据此把「用户消息已存、AI 回复未完成」识别为可恢复回合，
+  // 前端「继续回复」带同一 key 重放/续等（不重复落用户消息、不重复调模型）。
+  data.pendingUserTurn = {
+    replyHash,
+    ...(idempotencyKey ? { idempotencyKey } : {}),
+    ...(action ? { action } : {}),
+    at: Date.now()
+  };
   return true;
 }
 

@@ -111,6 +111,16 @@
       "optional": true,
       "enumValues": null
     },
+    "clarification.motivation": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "clarification.painPoints": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
     "clarification.stopping": {
       "type": "object",
       "optional": false,

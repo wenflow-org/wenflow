@@ -107,6 +107,12 @@ import { enqueueDomainEvent } from '../../events/outbox.repository';
 interface GoalConversationOptions {
   contextMode?: 'recent' | 'full';
   confirmProposal?: boolean;
+  /** 回合幂等键（前端 Idempotency-Key）：写入 pendingUserTurn，供刷新后「继续回复」复用与幂等重放 */
+  idempotencyKey?: string;
+  /** 该幂等键对应的原始动作（start / reply / regenerate）：刷新后按原动作重放才能命中同一幂等缓存 */
+  idempotencyAction?: 'reply' | 'regenerate';
+  /** start 落完用户消息后立刻回调会话 id（SSE 路由据此先推 conversation 事件让前端早写 URL） */
+  onConversation?: (conversationId: string) => void;
   systemPromptOverrides?: {
     goalAgent?: string;
     pathAgent?: string;
@@ -452,7 +458,14 @@ class GoalConversationService {
       // 本轮用户输入（目标）与 continueConversation 同口径（#160）：先落库再调模型。
       // callAI 抛错时目标仍留在 collectedData.messages（description 列之外多一处痕迹），
       // 重试时按 pendingUserTurn 幂等去重；callAI 侧剔除末尾同内容用户消息，避免重复喂入。
-      await this.saveMessage(conversation.id, 'user', initialGoal, null, { idempotentUserTurn: true });
+      await this.saveMessage(conversation.id, 'user', initialGoal, null, {
+        idempotentUserTurn: true,
+        ...(options?.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+        idempotencyAction: 'start'
+      });
+      // 用户消息已落库、AI 未开始：此刻把会话 id 交给调用方（SSE 先推 conversation 事件），
+      // 刷新/断网也能回到本会话；GET 快照据 pendingUserTurn 给出「继续回复」出口。
+      options?.onConversation?.(conversation.id);
 
       // 让AI生成第一个回复
       const aiResponse = await this.callAI(conversation.id, initialGoal, true, userId, options, {
@@ -655,7 +668,11 @@ async continueConversation(
       // 用户这一轮输入在库与模型上下文里都不存在（刷新即消失），与 422「先落库避免丢上下文」自相矛盾。
       // 代价是本条已在历史里，故 callAI 侧传 excludeTrailingUserInput 把它剔出上下文，避免重复喂入；
       // 失败重试由 saveMessage 的回合级幂等（pendingUserTurn）护栏挡住重复写入。
-      await this.saveMessage(conversation.id, 'user', userReply, options?.meta, { idempotentUserTurn: true });
+      await this.saveMessage(conversation.id, 'user', userReply, options?.meta, {
+        idempotentUserTurn: true,
+        ...(options?.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+        idempotencyAction: options?.idempotencyAction || 'reply'
+      });
 
       // 被门禁否决的确认（会话内没有可用提案）不再当作确认喂给模型：
       // 否则模型会按「用户已确认」推进，而本轮实际上只是在补提案（#162，develop 侧语义并入）。

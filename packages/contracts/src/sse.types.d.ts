@@ -20,6 +20,7 @@ export type SseEventName =
   | 'restart'
   | 'progress'
   | 'judgement'
+  | 'conversation'
   | 'final'
   | 'done'
   | 'error'
@@ -39,6 +40,11 @@ export interface SseRestartEventPayload {
 export interface SseProgressEventPayload {
   stage: 'searching' | 'fusing' | 'reading-link' | string;
   topic: string;
+}
+
+/** 会话已落库的早期通知（goal start）：前端收到即写 URL，刷新后仍能回到会话。 */
+export interface SseConversationEventPayload {
+  conversationId: string;
 }
 
 /** 检查点代码裁决（ai-teaching `/checkpoints/:id/submit/stream` 的前奏事件）。 */
@@ -86,6 +92,7 @@ export interface SseEventPayloadMap {
   restart: SseRestartEventPayload;
   progress: SseProgressEventPayload;
   judgement: SseJudgementEventPayload;
+  conversation: SseConversationEventPayload;
   final: SseFinalEventPayload;
   done: SseDoneEventPayload;
   error: SseErrorEventPayload;

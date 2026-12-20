@@ -36,6 +36,10 @@ export interface ClarificationContract {
     /** 用户原话/术语，作为问题成立的证据 */
     evidence: string[];
   };
+  /** 用户明确说出的学习动机 / 想避免什么（原话或紧贴原话的概括）；没有明确表述为 null，不推断 */
+  motivation: string | null;
+  /** 用户明确说过的过往卡点 / 具体受挫经历；没有证据为空数组，不把目标或动机抄进来 */
+  painPoints: string[];
   baseline: {
     /** 有证据的已知（术语、经历、作品、判断） */
     known: string[];
@@ -163,6 +167,11 @@ export function normalizeClarificationContract(input: unknown): ClarificationCon
       question: asString(core.question),
       evidence: asStringArray(core.evidence),
     },
+    motivation: asString(root.motivation),
+    // 兼容模型把 painPoints 写成单个字符串：语义上等价于单元素数组（不把整段拆句）
+    painPoints: Array.isArray(root.painPoints)
+      ? asStringArray(root.painPoints)
+      : (asString(root.painPoints) ? [asString(root.painPoints)!] : []),
     baseline: {
       known: asStringArray(baseline.known),
       unknown: asStringArray(baseline.unknown),

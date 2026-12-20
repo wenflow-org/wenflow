@@ -1,5 +1,6 @@
 import {
   clearGoalIdempotencyCache,
+  isGoalTaskInFlight,
   readGoalIdempotencyKey,
   runIdempotentGoalTask,
 } from '../goal-conversation.idempotency';
@@ -78,5 +79,19 @@ describe('goal-conversation.idempotency', () => {
     expect([a, b, c]).toEqual([1, 2, 3]);
     expect(readGoalIdempotencyKey('  abc  ')).toBe('abc');
     expect(readGoalIdempotencyKey('   ')).toBeUndefined();
+  });
+
+  it('isGoalTaskInFlight 只在同 key 任务未完成时为 true（GET 恢复据此区分仍在生成/已失败）', async () => {
+    let resolveTask!: (value: string) => void;
+    const pending = runIdempotentGoalTask(
+      { userId: 'u1', action: 'reply', conversationId: 'c1', idempotencyKey: 'k-flight' },
+      () => new Promise<string>((resolve) => { resolveTask = resolve; }),
+    );
+    expect(isGoalTaskInFlight({ userId: 'u1', action: 'reply', conversationId: 'c1', idempotencyKey: 'k-flight' })).toBe(true);
+    expect(isGoalTaskInFlight({ userId: 'u1', action: 'reply', conversationId: 'c1', idempotencyKey: 'other' })).toBe(false);
+    expect(isGoalTaskInFlight({ userId: 'u2', action: 'reply', conversationId: 'c1', idempotencyKey: 'k-flight' })).toBe(false);
+    resolveTask('done');
+    await pending;
+    expect(isGoalTaskInFlight({ userId: 'u1', action: 'reply', conversationId: 'c1', idempotencyKey: 'k-flight' })).toBe(false);
   });
 });

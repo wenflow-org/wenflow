@@ -180,13 +180,18 @@ export function stripDefaultTimeClaim(understanding: Record<string, unknown>): {
   // 只删「明显是平台默认值」的文案，不能按 source=default 无条件删：time_per_session 仍是
   // orchestration/goal.yaml 路由给 Path 的字段，删空会把排课默认时长也一起断掉。
   const looksDefault = (value: unknown) =>
-    typeof value === 'string' && /(默认|未明确|未提及|暂按|平台先按)/.test(value);
+    typeof value === 'string'
+    && (/(默认|未明确|未提及|暂按|平台先按)/.test(value) || /^(?:每次\s*)?25\s*分钟$/.test(value.trim()));
   let removed = false;
   const next: Record<string, unknown> = { ...understanding };
   if (understanding?.available_resources && typeof understanding.available_resources === 'object') {
     const res = { ...(understanding.available_resources as Record<string, unknown>) };
     if (looksDefault(res.time_per_session)) {
       delete res.time_per_session;
+      removed = true;
+    }
+    if (looksDefault(res.time_budget)) {
+      delete res.time_budget;
       removed = true;
     }
     next.available_resources = res;

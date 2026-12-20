@@ -71,10 +71,17 @@ export const GOAL_FIELD_DEFS: GoalFieldDef[] = [
   { key: 'real_problem', label: '想解决的问题', read: (u, c) => text(u.surface_goal, c.surface_goal, u.real_problem, u.pain_points, c.real_problem, c.problem) },
   { key: 'motivation', label: '学习动机', read: (u, c) => text(u.motivation, c.motivation) },
   // 背景经验优先展示具体做过什么/证据；水平自评信息量低，仅在无证据时作为兜底。
-  { key: 'background_experience', label: '背景经验', read: (u, c) => text(u.background_experience, u.current_baseline?.evidence, u.background?.current_level, u.current_baseline?.level, c.level) },
+  // 2026-12-20：不再回退 current_baseline.evidence——那是用户原话/基线证据，常含目标与动机，
+  // 回退会把「想看懂概率报告不被误导」这类动机原话当成背景经验展示（真实 C 端反馈）。
+  { key: 'background_experience', label: '背景经验', read: (u, c) => text(u.background_experience, u.background?.current_level, u.current_baseline?.level, c.level) },
   { key: 'pain_points', label: '过往卡点', read: (u, c) => text(Array.isArray(u.pain_points) ? u.pain_points.join('、') : u.pain_points, c.obstacle) },
   { key: 'time_horizon', label: '期望周期', read: (u, c) => text(u.success_criteria?.time_window, u.background?.expected_time, u.available_resources?.time_horizon, c.expected_time) },
-  { key: 'time_per_session', label: '可用时间', read: (u, c) => text(u.background?.available_time, u.available_resources?.time_per_session, u.available_resources?.time_budget, c.timePerDay) },
+  // 可用时间：sessionsLengthSource=default 是平台为排课静默落的 25 分钟，不是用户说过的可用时间——
+  // 不展示任何具体时长（走「待补充」）；显式时长优先读主契约路径，legacy background 兜底。
+  { key: 'time_per_session', label: '可用时间', read: (u, c) => {
+    if (u.time_dimensions?.sessionsLengthSource === 'default') return '';
+    return text(u.available_resources?.time_per_session, u.available_resources?.time_budget, u.background?.available_time, c.timePerDay);
+  } },
   { key: 'success_criteria', label: '成功标准', read: (u) => text(u.success_criteria?.observable_result, u.success_criteria?.acceptance_check) }
 ];
 
@@ -101,8 +108,9 @@ export function resolveFieldStatus(
       return level && level !== 'unknown' ? 'done' : 'default';
     }
     case 'time_per_session':
-      // sessionsLengthSource=default 是平台静默落档的 25 分钟，不是用户给的时间
-      return uu.time_dimensions?.sessionsLengthSource === 'default' ? 'default' : 'done';
+      // sessionsLengthSource=default 是平台静默落档的 25 分钟，不是用户给的时间：
+      // 不可当成「已确认」，也不展示成「由导师先按默认填」的具体时长，统一归入「待补充」。
+      return uu.time_dimensions?.sessionsLengthSource === 'default' ? 'todo' : 'done';
     case 'success_criteria':
       // 成功标准由系统提案，用户确认方案（ready/completed）后才算确认
       return currentStage === 'ready' || currentStage === 'completed' ? 'done' : 'default';

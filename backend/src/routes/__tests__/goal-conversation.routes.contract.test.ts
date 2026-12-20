@@ -487,7 +487,11 @@ describe('goal-conversation public route contracts', () => {
 
       expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'text/event-stream; charset=utf-8');
       expect(res.flushHeaders).toHaveBeenCalled();
-      expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习 TypeScript', { contextMode: 'recent' });
+      // SSE start 额外携带早期会话回调（前端据 conversation 事件早写 URL），其余选项不变
+      expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习 TypeScript', expect.objectContaining({
+        contextMode: 'recent',
+        onConversation: expect.any(Function),
+      }));
       const joined = writes.join('');
       expect(joined).toContain('event: final\n');
       expect(joined).toContain('"userVisible":"我会先了解你的学习背景。"');
@@ -538,6 +542,54 @@ describe('goal-conversation public route contracts', () => {
       expect(joined).toContain('event: done\ndata: {}');
       expect(res.end).toHaveBeenCalled();
     });
+
+    it('start SSE：落完用户消息先推 conversation 事件（前端早写 URL），final 仍带同一 cid', async () => {
+      const base = goalResult();
+      mockRequirementOrchestrator.start.mockImplementation(async (_u: string, _g: string, opts: { onConversation?: (id: string) => void }) => {
+        opts.onConversation?.('gc-early');
+        return { ...base, internal: { ...base.internal, core: { ...base.internal.core, conversationId: 'gc-early' } } };
+      });
+      const handler = getRouteHandler('/start');
+      const { res, writes } = createSseResponse();
+
+      await handler({
+        user: { userId: 'user-1' },
+        headers: { accept: 'text/event-stream', 'idempotency-key': 'key-start-1' },
+        body: { input: { text: '学习 TypeScript' } },
+      }, res, res.next);
+
+      const joined = writes.join('');
+      const earlyAt = joined.indexOf('event: conversation\n');
+      expect(earlyAt).toBeGreaterThanOrEqual(0);
+      expect(earlyAt).toBeLessThan(joined.indexOf('event: final\n'));
+      expect(joined).toContain('"conversationId":"gc-early"');
+      expect(mockRequirementOrchestrator.start.mock.calls[0][2]).toMatchObject({ idempotencyKey: 'key-start-1' });
+    });
+
+    it('SSE 回合硬超时：下发 GOAL_TURN_TIMEOUT error 并结束响应（不靠心跳永挂）', async () => {
+      jest.useFakeTimers();
+      try {
+        mockRequirementOrchestrator.start.mockImplementation(() => new Promise(() => {}));
+        const handler = getRouteHandler('/start');
+        const { res, writes } = createSseResponse();
+        const pending = handler({
+          user: { userId: 'user-1' },
+          headers: { accept: 'text/event-stream' },
+          body: { input: { text: '学习 TypeScript' } },
+        }, res, res.next);
+        await Promise.resolve();
+        await Promise.resolve();
+        jest.advanceTimersByTime(180_000);
+        await pending;
+        const joined = writes.join('');
+        expect(joined).toContain('event: error\n');
+        expect(joined).toContain('GOAL_TURN_TIMEOUT');
+        expect(joined).toContain('504');
+        expect(res.end).toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   describe('GET /:conversationId · userVisible 契约（#221）', () => {
@@ -577,6 +629,26 @@ describe('goal-conversation public route contracts', () => {
       await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res, res.next);
 
       expect(res.json.mock.calls[0][0].data.userVisible).toBe('先确认一下你平时用什么器具？');
+    });
+
+    it('进行中快照透出 pendingTurn（尾随 user 可恢复）及非在途=failed 状态', async () => {
+      mockRequirementOrchestrator.getConversation.mockResolvedValue(getSnapshot({
+        messages: [{ role: 'user', content: '我零基础，大学概率论忘得差不多了。', time: '2026-12-20T00:00:00.000Z' }],
+        pendingTurn: { text: '我零基础，大学概率论忘得差不多了。', idempotencyKey: 'key-reply-1', action: 'reply' },
+      }));
+      const handler = getRouteHandler('/:conversationId', 'get');
+      const res = createResponse();
+
+      await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res, res.next);
+
+      const data = res.json.mock.calls[0][0].data;
+      expect(data.meta.messages).toHaveLength(1);
+      expect(data.meta.pendingTurn).toMatchObject({
+        text: '我零基础，大学概率论忘得差不多了。',
+        idempotencyKey: 'key-reply-1',
+        action: 'reply',
+        status: 'failed',
+      });
     });
   });
 });

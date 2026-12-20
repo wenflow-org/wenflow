@@ -45,6 +45,8 @@ function coerceClarification(clarification: unknown): unknown {
   let next: Record<string, unknown> = clarification;
 
   next = coerceStringArrayField(next, 'assumptions') as Record<string, unknown>;
+  // painPoints 声明为 string[]；模型偶尔写成单句字符串，语义等价于单元素数组（与 assumptions 同口径）。
+  next = coerceStringArrayField(next, 'painPoints') as Record<string, unknown>;
   if (isPlainObject(next.core)) {
     next = { ...next, core: coerceStringArrayField(next.core, 'evidence') };
   }

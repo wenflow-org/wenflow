@@ -27,7 +27,8 @@ export interface GoalUnderstanding {
     constraints?: string[];
     strengths?: string[];
   };
-  pain_points?: string;
+  /** 过往卡点：后端派生为 string[]（旧数据可能是单个字符串）；空 = 用户未说过卡点 */
+  pain_points?: string[] | string;
   /** 用户自述的具体使用场景（未提供时为空；用于判断 real_problem 是用户事实还是系统推断） */
   scenario?: string;
   current_baseline?: {
@@ -43,6 +44,8 @@ export interface GoalUnderstanding {
     sessionsLengthMin?: number | null;
     sessionsLengthSource?: 'explicit' | 'estimated' | 'default';
     objectiveScopeHours?: number | null;
+    deadlineDate?: string | null;
+    timeModelVersion?: number;
   };
   success_criteria?: {
     observable_result?: string;
@@ -158,6 +161,16 @@ export interface GoalConversationEnvelope {
       content: string;
       time: string;
     }>;
+    /** 可恢复的未完成回合（GET 恢复快照）：用户消息已落库但 AI 回复尚未完成/仍在生成。 */
+    pendingTurn?: {
+      text: string;
+      idempotencyKey?: string;
+      /** 原始动作：重试必须按同一动作重放才能命中同一幂等缓存（start 回合走 /start，其余走 /reply 或 /regenerate） */
+      action?: 'start' | 'reply' | 'regenerate';
+      /** 服务端即时态：generating=幂等缓存里仍有同 key 在途回合；failed=不在途，可重试重新生成 */
+      status?: 'generating' | 'failed';
+      startedAt?: number;
+    } | null;
   };
 }
 

@@ -33,10 +33,10 @@ describe('resolveFieldStatus：已确认 / 系统默认 / 未收集', () => {
     expect(resolveFieldStatus('background_experience', '零基础', u({ current_baseline: { level: 'beginner' } }), 'understanding')).toBe('done');
   });
 
-  it('sessionsLengthSource=default 的 25 分钟 → default，不是用户给的时间', () => {
+  it('sessionsLengthSource=default 的 25 分钟 → 待补充(todo)，不是用户给的时间', () => {
     expect(resolveFieldStatus('time_per_session', '未提，按 25 分钟默认', u({
       time_dimensions: { sessionsLengthSource: 'default', sessionsLengthMin: 25 },
-    }), 'understanding')).toBe('default');
+    }), 'understanding')).toBe('todo');
     expect(resolveFieldStatus('time_per_session', '每次 40 分钟', u({
       time_dimensions: { sessionsLengthSource: 'explicit', sessionsLengthMin: 40 },
     }), 'understanding')).toBe('done');

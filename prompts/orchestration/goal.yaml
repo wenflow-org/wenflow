@@ -12,15 +12,18 @@
 #     · core.stage / core.isCompleted 这类运行时信封被当成 skill 模型产出，混进「核心数据」。
 #   本次按 prompts/core/goal-conversation.yaml（coreVersion 21）逐项对齐：
 #     1) 真实字段：state.* / understanding.*（14 个顶层属性，与 core 声明一一对应）/
-#        clarification.*（7 个顶层块：core / baseline / stopping / constraints / assumptions /
-#        blockingNeed / unknowns）/ nextAction / proposalAction / confirmedProposal.* / quickReplies；
-#     2) 派生节点：surface_goal 等 17 个 backend 由 clarification 确定性派生的兼容字段
+ #        clarification.*（9 个顶层块：core / motivation / painPoints / baseline / stopping /
+ #        constraints / assumptions / blockingNeed / unknowns）/ nextAction / proposalAction /
+ #        confirmedProposal.* / quickReplies；
+ #     2) 派生节点：surface_goal 等 backend 由 clarification 确定性派生的兼容字段
 #        保留路由（它们确实流向 path），但 promptRole 改为 derived-presentation，
 #        图上挂「派生」徽章，不再冒充模型产出；
 #     3) 运行时信封：state.conversationId / state.isCompleted 由平台状态机注入
 #        （core 只声明 state.stage/state.confidence），归 control-signal 且 render: hidden。
 #     数据面口径不变：path 侧仍从 collectedData.clarification / understanding 读取，
 #     本文件只影响 admin 侧的字段流转图、可达性与漂移对账（运行时不读这张表）。
+ # 2026-12-20：clarification 增补 motivation / painPoints 显式槽位（真实 C 端槽位错位修复）；
+ #   understanding.motivation 由 clarification.motivation 派生，pain_points 只取 clarification.painPoints。
 
 stage: goal
 order: 1
@@ -152,11 +155,17 @@ fields:
     pathInRawOutput: internal.ext.goalConversation.understanding.real_problem
     description: "深层真实问题（派生：clarification.core.question）"
     systemLocked: true
+  - fieldId: understanding.motivation
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.motivation
+    description: "学习动机（派生：clarification.motivation；只认用户明确说出的动机，不推断）"
+    systemLocked: true
   - fieldId: understanding.background_experience
     promptRole: derived-presentation
     valueType: string
     pathInRawOutput: internal.ext.goalConversation.understanding.background_experience
-    description: "背景经验（派生：clarification.baseline.known / evidence）"
+    description: "背景经验（派生：clarification.baseline.known / evidence；剔除目标与动机原话回声）"
     systemLocked: true
   - fieldId: understanding.constraints_and_boundaries
     promptRole: derived-presentation
@@ -170,7 +179,7 @@ fields:
     promptRole: derived-presentation
     valueType: array<string>
     pathInRawOutput: internal.ext.goalConversation.understanding.pain_points
-    description: "当前痛点（派生：clarification.core.evidence）"
+    description: "过往卡点（派生：clarification.painPoints；不再取 core.evidence 整段）"
     systemLocked: true
   - fieldId: understanding.scenario
     promptRole: derived-presentation
@@ -255,6 +264,16 @@ fields:
     valueType: object
     pathInRawOutput: internal.ext.goalConversation.clarification.core
     description: "核心张力与用户原话证据 {question 具体问题（不是主题词）, evidence[] 用户原话/术语}"
+  - fieldId: clarification.motivation
+    promptRole: soft-info
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.clarification.motivation
+    description: "用户明确说出的学习动机 / 想避免什么（原话或紧贴原话；无证据留空，不推断）"
+  - fieldId: clarification.painPoints
+    promptRole: soft-info
+    valueType: array<string>
+    pathInRawOutput: internal.ext.goalConversation.clarification.painPoints
+    description: "用户明确说过的过往卡点 / 具体受挫经历（无证据留空；不要把目标或动机原话抄进来）"
   - fieldId: clarification.baseline
     promptRole: hard-required
     valueType: object
@@ -377,6 +396,7 @@ routings:
   # --- understanding · 后端派生（derived-presentation） ---
   - { agentId: "skill:goal-conversation", fieldId: understanding.surface_goal, render: visible, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: user-clarification }
   - { agentId: "skill:goal-conversation", fieldId: understanding.real_problem, render: visible, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: user-clarification }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.motivation, render: visible, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: user-clarification }
   - { agentId: "skill:goal-conversation", fieldId: understanding.background_experience, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
   - { agentId: "skill:goal-conversation", fieldId: understanding.constraints_and_boundaries, render: visible, handoff: [goal-agent], internal: false, accumulate: true }
   - { agentId: "skill:goal-conversation", fieldId: understanding.pain_points, render: visible, handoff: [goal-agent], internal: false, accumulate: true }
@@ -393,8 +413,10 @@ routings:
   - { agentId: "skill:goal-conversation", fieldId: understanding.time_dimensions, render: hidden, handoff: [goal-agent], internal: false, accumulate: false, visibilityPreset: agent-internal }
   - { agentId: "skill:goal-conversation", fieldId: understanding.support_need, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
 
-  # --- clarification · 唯一真相源（模型真实产出，7 个顶层块） ---
+  # --- clarification · 唯一真相源（模型真实产出，9 个顶层块） ---
   - { agentId: "skill:goal-conversation", fieldId: clarification.core, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: clarification.motivation, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: clarification.painPoints, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
   - { agentId: "skill:goal-conversation", fieldId: clarification.baseline, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
   - { agentId: "skill:goal-conversation", fieldId: clarification.stopping, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
   - { agentId: "skill:goal-conversation", fieldId: clarification.constraints, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
@@ -437,6 +459,7 @@ routings:
   # --- understanding · 后端派生（path 的 visibleSummary 全量读取） ---
   - { agentId: goal-agent, fieldId: understanding.surface_goal, render: visible, handoff: [path], internal: false, accumulate: false }
   - { agentId: goal-agent, fieldId: understanding.real_problem, render: visible, handoff: [path], internal: false, accumulate: false, notes: "path description 的最终兜底" }
+  - { agentId: goal-agent, fieldId: understanding.motivation, render: visible, handoff: [path], internal: false, accumulate: false }
   - { agentId: goal-agent, fieldId: understanding.background_experience, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
   - { agentId: goal-agent, fieldId: understanding.constraints_and_boundaries, render: visible, handoff: [path], internal: false, accumulate: false }
   - { agentId: goal-agent, fieldId: understanding.pain_points, render: visible, handoff: [path], internal: false, accumulate: false }
@@ -454,6 +477,8 @@ routings:
 
   # --- clarification · 唯一真相源（path 闸门直接读契约对象） ---
   - { agentId: goal-agent, fieldId: clarification.core, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: clarification.motivation, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: clarification.painPoints, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
   - { agentId: goal-agent, fieldId: clarification.baseline, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
   - { agentId: goal-agent, fieldId: clarification.stopping, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "path 准入闸门：停机条件缺了会拦下提案" }
   - { agentId: goal-agent, fieldId: clarification.constraints, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }

@@ -9,9 +9,10 @@ import { isPathMutationConflictError } from '../services/learning/path-mutation-
 import { sanitizeMaterialIdsInput } from '../services/learning/goal-conversation.service';
 import { reconcileGoalConversationOutput } from '../skills/goal-conversation/output-consistency';
 import { resolveLearnerTopicPack } from '../services/topic-pack/topic-pack.service';
-import { PromptStreamEvent, setRequestContext } from '../gateway/api-gateway/context';
+import { PromptStreamEvent, getRequestContext, runWithContext, setRequestContext, type RequestContext } from '../gateway/api-gateway/context';
 import {
   readGoalIdempotencyKey,
+  isGoalTaskInFlight,
   runIdempotentGoalTask
 } from './goal-conversation.idempotency';
 import { validateBody } from '../core/validation';
@@ -161,6 +162,19 @@ const startSseHeartbeat = (res: Response) => {
   return () => clearInterval(timer);
 };
 
+/**
+ * 回合级硬上限（默认 180s，可用 GOAL_TURN_TIMEOUT_MS 覆盖，10s~600s 夹取）：
+ * 心跳只证明连接活着，不证明业务回合有进展；没有这道闸时模型/编排挂住会让 SSE 靠心跳
+ * 永挂到客户端 10 分钟总闸（用户体感「卡在正在组织回复…」）。到点必须下发终态 error
+ * 并结束响应，同时中止本回合的模型调用（幂等缓存随失败驱逐，重试是干净的新回合）。
+ */
+export const resolveGoalTurnTimeoutMs = (raw: string | undefined = process.env.GOAL_TURN_TIMEOUT_MS): number => {
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 10_000 ? Math.min(parsed, 600_000) : 180_000;
+};
+
+const GOAL_TURN_TIMEOUT_MS = resolveGoalTurnTimeoutMs();
+
 /** 统一错误映射（SSE 场景复用；422 恢复信封随 error 事件 data 下发） */
 const resolveGoalError = (error: unknown, req: Request): { status: number; code: string; message: string; data?: unknown } => {
   const fields = errorFields(error);
@@ -209,39 +223,67 @@ const handleStreamingGoal = async <TResult>(
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
 
-  setRequestContext({
-    streamRequest: {
-      enabled: true,
-      onStream: (event: PromptStreamEvent) => {
-        if (event.type === 'delta') {
-          writeSseEvent(res, 'delta', { text: event.text } satisfies SseDeltaEventPayload);
-        } else if (event.type === 'restart') {
-          writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
-        } else if (event.type === 'error') {
-          writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
-        }
-      },
+  const streamRequest = {
+    enabled: true,
+    onStream: (event: PromptStreamEvent) => {
+      if (event.type === 'delta') {
+        writeSseEvent(res, 'delta', { text: event.text } satisfies SseDeltaEventPayload);
+      } else if (event.type === 'restart') {
+        writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
+      } else if (event.type === 'error') {
+        writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
+      }
     },
+  };
+  setRequestContext({
+    streamRequest,
     // 目标对话以 conversationId 作为会话标识，注入后执行日志/瀑布可归组追溯
     sessionId: req.params?.conversationId || undefined,
     conversationId: req.params?.conversationId || undefined,
     sourceEntry: 'platform',
   });
+  // 回合级取消源：与客户端连接「解耦」——刷新/断网/离开页面导致 res close 时不再 abort 在途回合。
+  // 旧行为下 acp-context 的 res.once('close') 会立刻取消模型调用并驱逐幂等缓存，前端回退/重连/
+  // 刷新后只能重新调模型，已落库的尾随 user 也永远等不到回复。现在回合只在总超时或正常完成时结束，
+  // 结果留在幂等缓存里供同一 key 的重放（不重复调模型）；连接仍在时 final/done 照常写出。
+  const turnAbort = new AbortController();
+  const turnContext: RequestContext = { ...getRequestContext(), abortSignal: turnAbort.signal, streamRequest };
   const stopHeartbeat = startSseHeartbeat(res);
+  let turnTimedOut = false;
+  let turnTimer: ReturnType<typeof setTimeout> | undefined;
+  const taskPromise = runWithContext(turnContext, task);
+  // 迟到的 rejection 不能变成 unhandledRejection（超时后 HTTP 已收尾，结果无人接收）。
+  taskPromise.catch(() => undefined);
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    turnTimer = setTimeout(() => {
+      turnTimedOut = true;
+      turnAbort.abort();
+      reject(new Error('目标规划回合超时'));
+    }, GOAL_TURN_TIMEOUT_MS);
+  });
 
   try {
-    const result = await task();
+    const result = await Promise.race([taskPromise, timeoutPromise]);
     writeSseEvent(res, 'final', envelope(result));
     writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
   } catch (error) {
-    const { status, code, message, data } = resolveGoalError(error, req);
-    writeSseEvent(res, 'error', {
-      status,
-      code,
-      message,
-      ...(data !== undefined ? { data } : {})
-    } satisfies SseErrorEventPayload);
+    if (turnTimedOut) {
+      writeSseEvent(res, 'error', {
+        status: 504,
+        code: 'GOAL_TURN_TIMEOUT',
+        message: '本轮回复超时，请重试。',
+      } satisfies SseErrorEventPayload);
+    } else {
+      const { status, code, message, data } = resolveGoalError(error, req);
+      writeSseEvent(res, 'error', {
+        status,
+        code,
+        message,
+        ...(data !== undefined ? { data } : {})
+      } satisfies SseErrorEventPayload);
+    }
   } finally {
+    if (turnTimer) clearTimeout(turnTimer);
     stopHeartbeat();
     if (!res.destroyed && !res.writableEnded) res.end();
   }
@@ -400,7 +442,17 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(
         return requirementOrchestrator.start(userId, goal, {
           contextMode: getContextMode(req.body),
           materialIds: getMaterialIds(req.body),
-          topicPackId: entryPack?.scope.id
+          topicPackId: entryPack?.scope.id,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+          // start 在落完用户消息后立刻回推会话 id：前端拿到即写 URL，刷新/断网也能回到
+          // 本会话（随后 GET 快照识别 pending 回合提供「继续回复」），不再停在无 URL 的入口态。
+          ...(String(req.headers?.accept || '').includes('text/event-stream')
+            ? {
+                onConversation: (conversationId: string) => {
+                  writeSseEvent(res, 'conversation', { conversationId });
+                }
+              }
+            : {})
         });
       }
     );
@@ -468,7 +520,8 @@ router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimite
         contextMode: getContextMode(req.body),
         confirmProposal: getConfirmProposal(req.body),
         materialIds: getMaterialIds(req.body),
-        meta: sanitizeMeta(req.body?.meta)
+        meta: sanitizeMeta(req.body?.meta),
+        ...(idempotencyKey ? { idempotencyKey, idempotencyAction: 'reply' as const } : {})
       })
     );
 
@@ -552,7 +605,8 @@ router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserL
       { userId, action: 'regenerate', conversationId, idempotencyKey },
       () => requirementOrchestrator.step(conversationId, adjustments, userId, {
         contextMode: getContextMode(req.body),
-        meta: sanitizeMeta(req.body?.meta)
+        meta: sanitizeMeta(req.body?.meta),
+        ...(idempotencyKey ? { idempotencyKey, idempotencyAction: 'regenerate' as const } : {})
       })
     );
 
@@ -642,6 +696,17 @@ router.get('/:conversationId', authMiddleware, async (req: Request, res: Respons
     }
 
     const conversation = await requirementOrchestrator.getConversation(conversationId, userId);
+    // 可恢复回合的实时态：同进程幂等缓存里仍有 in-flight 任务 = 仍在生成；否则 = 已失败待重试。
+    if (conversation?.pendingTurn) {
+      const pending = conversation.pendingTurn as { idempotencyKey?: string; action?: string; status?: string };
+      const action = pending.action === 'start' ? 'start' : pending.action === 'regenerate' ? 'regenerate' : 'reply';
+      pending.status = isGoalTaskInFlight({
+        userId,
+        action,
+        conversationId: action === 'start' ? null : conversationId,
+        idempotencyKey: pending.idempotencyKey
+      }) ? 'generating' : 'failed';
+    }
     if (req.user?.projection?.grantSource === 'synthetic') {
       return res.json({
         success: true,
@@ -716,7 +781,10 @@ router.get('/:conversationId', authMiddleware, async (req: Request, res: Respons
         meta: {
           source: 'goal-conversation',
           timestamp: new Date().toISOString(),
-          messages: conversation.messages || []
+          messages: conversation.messages || [],
+          // 尾随 user 且没有 AI 回复的可恢复回合（用户消息已落库、回复未完成/仍在生成）：
+          // 前端据此展示「继续回复/重试」出口，并复用同一幂等键，不重复落用户消息/不重复调模型。
+          pendingTurn: conversation.pendingTurn || null
         }
       }
     });

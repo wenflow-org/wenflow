@@ -115,6 +115,8 @@ export interface GoalStreamHandlers {
   onDelta?: (text: string) => void;
   /** 服务端心跳注释行到达（传输层活动，喂上层停滞看门狗） */
   onActivity?: () => void;
+  /** start 在落完用户消息后先推的会话 id 事件：前端立即写 URL，刷新/断网也能回到会话 */
+  onConversation?: (conversationId: string) => void;
   signal?: AbortSignal;
   idempotencyKey?: string;
 }
@@ -126,6 +128,7 @@ async function streamGoalRequest(
   handlers: GoalStreamHandlers = {}
 ): Promise<GoalConversationEnvelope> {
   const { onDelta, onActivity, signal, idempotencyKey } = handlers;
+  const { onConversation } = handlers;
   const url = action === 'start'
     ? '/goal-conversation/start'
     : `/goal-conversation/${conversationId}/${action === 'reply' ? 'reply' : 'regenerate'}`;
@@ -162,7 +165,10 @@ async function streamGoalRequest(
       // 连接阶段另有 sse.ts 的 30s 连接超时兜底（请求未达服务端的黑洞场景，#129）。
       idleTimeoutMs: 300_000,
       onEvent: (event, data) => {
-        if (event === 'final') {
+        if (event === 'conversation') {
+          const earlyId = (data as { conversationId?: unknown } | null)?.conversationId;
+          if (typeof earlyId === 'string' && earlyId) onConversation?.(earlyId);
+        } else if (event === 'final') {
           receivedAnything = true;
           const finalPayload = data as SseFinalEventPayload<GoalConversationEnvelope> | null;
           envelope = finalPayload?.data || (finalPayload as GoalConversationEnvelope | null);
@@ -202,13 +208,30 @@ async function streamGoalRequest(
             serverError: true
           }));
         } else {
-          reject(new Error('未收到最终结果'));
+          // 流正常结束却没有 final（代理截断/连接中断/服务端异常收尾）：按传输层失败处理，
+          // 让调用方用同一幂等键回退非流式重放，而不是当成业务失败/卡在等待态。
+          reject(Object.assign(new Error('未收到最终结果'), { transport: true }));
         }
       },
       (error) => {
+        if (serverError && !settled) {
+          // 已收到服务端带内业务错误（如 422 恢复信封/409 冲突）后连接才断：业务结论优先，
+          // 绝不能当传输层失败再回落重发（会重复调用模型）。
+          settleReject(Object.assign(new Error(serverError.message), {
+            code: serverError.code,
+            status: serverError.status,
+            recoveryEnvelope: serverError.data,
+            conflictDetails: serverError.details,
+            serverError: true,
+            ...(receivedAnything ? { partialStream: true } : {})
+          }));
+          return;
+        }
         const e = error as { partialStream?: boolean; transport?: boolean; serverError?: boolean; cancelled?: boolean };
         if (receivedAnything) e.partialStream = true;
-        else if (!e.serverError && !e.cancelled) e.transport = true;
+        // 收到过 delta/心跳后断流同样可安全回退：服务端按幂等键重放/续等同一回合（不重复调模型）。
+        // 仅服务端带内业务错误（serverError）与主动取消（cancelled）不回落。
+        if (!e.serverError && !e.cancelled) e.transport = true;
         settleReject(error);
       }
     );

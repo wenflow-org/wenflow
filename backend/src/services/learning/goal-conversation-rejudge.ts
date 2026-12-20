@@ -32,6 +32,7 @@ import type { QuickReply } from '../../skills/goal-conversation';
 /** service 侧 GoalConversationOptions 的结构子集（重判链路只读 meta / systemPromptOverrides 并原样透传） */
 interface RejudgeConversationOptions {
   meta?: Record<string, number> | null;
+  idempotencyKey?: string;
   systemPromptOverrides?: {
     goalAgent?: string;
     pathAgent?: string;
@@ -123,7 +124,7 @@ export interface GoalConversationRejudgeDeps {
     role: string,
     content: string,
     meta?: Record<string, number> | null,
-    extra?: { quickReplies?: unknown; idempotentUserTurn?: boolean }
+    extra?: { quickReplies?: unknown; idempotentUserTurn?: boolean; idempotencyKey?: string; idempotencyAction?: string }
   ) => Promise<void>;
   getGoalExt: (internal: unknown) => { quickReplies?: unknown; confirmedProposal?: unknown };
   updateCollectedData: (
@@ -329,7 +330,11 @@ export async function rejudgeHardBlockedCompletion(
   // 用户补充说明**先落库再调模型**（#160：落库与调用解耦，callAI 非结构化失败也不丢这一轮输入）。
   // 本条已在历史里，故 callAI 侧传 excludeTrailingUserInput 把它剔出上下文，避免重复喂入；
   // 失败重试由 saveMessage 的回合级幂等（pendingUserTurn）护栏挡住重复写入。
-  await deps.saveMessage(conversation.id, 'user', userReply, options?.meta, { idempotentUserTurn: true });
+  await deps.saveMessage(conversation.id, 'user', userReply, options?.meta, {
+    idempotentUserTurn: true,
+    ...(options?.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+    idempotencyAction: 'reply'
+  });
 
   const aiResponse = (await deps.callAI(conversation.id, userReply, false, userId, options, {
     excludeTrailingUserInput: true

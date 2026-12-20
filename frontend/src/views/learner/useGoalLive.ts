@@ -9,8 +9,11 @@ import {
   getGoalConversationMsgs,
   setGoalConversationCid,
   setGoalConversationMsgs,
+  setGoalPendingStart,
+  removeGoalPendingStart,
   removeGoalConversationStorage
 } from '@/utils/sessionCleanup';
+import { createGoalLiveRecovery } from './goalLiveRecovery';
 import {
   startGoalConversation,
   replyGoalConversation,
@@ -63,6 +66,8 @@ let generation = 0;
 let currentAbort: AbortController | null = null;
 /** 用户主动点击「停止生成」：中止后置 failed 提供重试入口（区别于离页中止的静默） */
 let userStopped = false;
+/** 恢复出的未完成回合实时态（generating=服务端幂等缓存仍有同 key 在途任务） */
+const pendingStatus = ref<'generating' | 'failed' | ''>('');
 /** 最近一次逻辑发送的幂等键：同一 action + 文本 + 会话的失败重试复用同一 key（服务端重放），
  *  避免丢响应/超时后重试变成一次全新的模型回合（重复追加消息/重复生成）。 */
 let lastRunKey: { key: string; action: 'start' | 'reply' | 'confirm' | 'supplement'; text: string; conversationId: string } | null = null;
@@ -115,6 +120,7 @@ const resumeErrorStatus = ref<number | null>(null);
 const failureKind = ref<'configuration' | 'transport' | 'timeout' | ''>('');
 const startFailureMessage = computed(() => {
   const receipt = '你的消息已保留，但尚未收到 AI 回复。';
+  if (pendingStatus.value === 'generating') return `${receipt}回复仍在生成中，稍候会自动同步，也可点击重试继续。`;
   if (failureKind.value === 'configuration') return `${receipt}AI 模型尚未配置，请联系管理员配置后重试。`;
   if (failureKind.value === 'transport') return `${receipt}请求连接中断，请检查连接后重试。`;
   if (failureKind.value === 'timeout') return `${receipt}等待已超时，可以重试。`;
@@ -175,6 +181,8 @@ function applyEnvelope(env: GoalConversationEnvelope, opts: { userText?: string;
   if (core?.conversationId) {
     conversationId.value = core.conversationId;
     setGoalConversationCid(core.conversationId);
+    // 首轮已拿到会话 id：未完成出站记录不再需要（后续刷新走 URL/GET 恢复）
+    removeGoalPendingStart();
   }
   // stage 兜底：后端字段缺省时按已开始对话处理（澄清阶段），避免 started=true 但
   // stage='' 的非法组合（A1：此前会导致 stageIndex 无意义回退第 1 步但无文案）
@@ -280,6 +288,17 @@ function applyEnvelope(env: GoalConversationEnvelope, opts: { userText?: string;
   started.value = true;
 }
 
+/** 可恢复回合（尾随 user 恢复/自动对账/无 cid 的 start 恢复）——实现见 goalLiveRecovery.ts */
+const recovery = createGoalLiveRecovery({
+  conversationId, messages, streamingText, started, failed, stopped, failureKind,
+  pendingStatus, lastPayload,
+  getGeneration: () => generation,
+  isSending: () => sending.value,
+  setLastRunKey: (entry) => { lastRunKey = entry; },
+  pushMessage: (m) => { pushMessage(m); },
+  applySnapshot: (env, gen) => { applyEnvelope(env, { replaceMessages: true }, gen); },
+});
+
 /** 发送停滞阈值：90s 无任何传输活动（delta/服务端心跳）即判死 */
 const GOAL_SEND_STALL_TIMEOUT_MS = 90_000;
 /** 单次发送总闸：心跳只证明传输活着，总闸保证永挂任务最终有超时出口 */
@@ -293,6 +312,8 @@ async function run(
   const gen = generation;
   sending.value = true;
   failed.value = '';
+  pendingStatus.value = '';
+  recovery.clearPoll();
   failedMessage.value = '';
   stopped.value = '';
   failureKind.value = '';
@@ -329,6 +350,14 @@ async function run(
     if (gen === generation) deltaBatcher.push(t);
     armWatchdog();
   };
+  // start 的早期会话事件：一落完用户消息就拿到 conversationId，立刻写状态/localStorage，
+  // URL watcher 随即替换到 /goal-conversation/:id——刷新/断网后仍能 GET 回本会话并识别 pending。
+  const onConversation = (cid: string) => {
+    if (gen !== generation || !cid) return;
+    conversationId.value = cid;
+    setGoalConversationCid(cid);
+    removeGoalPendingStart();
+  };
   currentAbort = abort;
   // 非流式回退没有 signal 参数：停止等待时放弃其结果，不宣称取消服务端任务。
   const waitForFallback = <T>(request: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
@@ -341,6 +370,9 @@ async function run(
     ? crypto.randomUUID()
     : `goal-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
   lastRunKey = { key: idempotencyKey, action, text, conversationId: conversationId.value };
+  // 首轮出站记录：拿到 conversationId 前失败/刷新时，入口页据此恢复用户气泡 + 重试入口，
+  // 重试复用同一幂等键（服务端 in-flight/结果缓存重放，不重复落用户消息/不重复调模型）。
+  if (action === 'start') setGoalPendingStart(text, idempotencyKey);
   // 挂载列表始终上送本页的显式口径（没挂就是 []）：它只代表学习者自己的资料。
   // 专题会话的包内资料由服务端作底座合并，前端不感知专题（2026-12-13）。
   // 入口链接上的专题引用只在 start 回合透传，口令缺省时不上送该键。
@@ -351,7 +383,7 @@ async function run(
     let env: GoalConversationEnvelope | null = null;
     try {
       if (action === 'start') {
-        env = await streamStartGoalConversation(text, { materialIds: attachedMaterialIds.value, ...topicEntry }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
+        env = await streamStartGoalConversation(text, { materialIds: attachedMaterialIds.value, ...topicEntry }, { onDelta, onActivity: armWatchdog, onConversation, signal: abort.signal, idempotencyKey });
       } else if (action === 'confirm') {
         env = await streamReplyGoalConversation(conversationId.value, text, { confirmProposal: true, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else if (action === 'supplement') {
@@ -469,6 +501,7 @@ function stop() {
  * run 的 catch 会把取消当静默收尾（finally 复位 sending/streamingText）。
  */
 function abortForUnmount() {
+  recovery.clearPoll();
   currentAbort?.abort();
   currentAbort = null;
 }
@@ -509,8 +542,10 @@ function getRetryKey(): string | undefined {
   if (!action || action === 'resume' || !lastRunKey) return undefined;
   if (lastRunKey.action !== action) return undefined;
   if (lastRunKey.text !== lastPayload.value) return undefined;
-  if (lastRunKey.conversationId !== conversationId.value) return undefined;
-  return lastRunKey.key;
+  // start 不依赖会话 id（拿到早推的 conversationId 后仍是同一个 /start 幂等回合）；
+  // reply/confirm/supplement 必须仍指向同一会话才复用，避免把旧 key 带到新会话。
+  if (action !== 'start' && lastRunKey.conversationId !== conversationId.value) return undefined;
+  return lastRunKey.key || undefined;
 }
 
 async function retry() {
@@ -565,6 +600,9 @@ async function resumeById(cid: string): Promise<boolean> {
       const cached = getGoalConversationMsgs();
       if (cached) messages.value = JSON.parse(cached) as LiveMessage[];
     }
+    // 可恢复的未完成回合：用户消息已落库（先落库再调模型）但 AI 回复尚未完成/仍在生成。
+    // 不再只剩一个用户气泡：给出明确失败态 + 重试入口，并沿用服务端记录的幂等键/原动作。
+    if (gen === generation) recovery.restorePendingTurn(env, cid);
     return true;
   } catch (error) {
     if (gen === generation) {
@@ -582,9 +620,14 @@ function hasSession(): boolean {
   return !!getGoalConversationCid();
 }
 
+function restorePendingStart(): boolean {
+  return recovery.restorePendingStart();
+}
+
 function reset(clearStorage = true) {
   // 自增代次：作废所有在途请求的响应，防止其把已清空的状态写回
   generation += 1;
+  recovery.clearPoll();
   resumeErrorStatus.value = null;
   currentAbort?.abort();
   currentAbort = null;
@@ -606,6 +649,7 @@ function reset(clearStorage = true) {
   freshKeys.value = [];
   failed.value = '';
   failedMessage.value = '';
+  pendingStatus.value = '';
   lastRunKey = null;
   stopped.value = '';
   failureKind.value = '';
@@ -615,6 +659,7 @@ function reset(clearStorage = true) {
   attachedMaterialIds.value = [];
   if (clearStorage) {
     removeGoalConversationStorage();
+    removeGoalPendingStart();
   }
 }
 
@@ -675,6 +720,7 @@ export function useGoalLive() {
     getRetryKey,
     resume,
     resumeById,
+    restorePendingStart,
     hasSession,
     reset,
     resetView,

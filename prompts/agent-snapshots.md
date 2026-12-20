@@ -38,6 +38,7 @@
 | `understanding.needsMaterial` | object | goal-agent, path |
 | `understanding.surface_goal` | string | goal-agent |
 | `understanding.real_problem` | string | goal-agent |
+| `understanding.motivation` | string | goal-agent |
 | `understanding.background_experience` | string | goal-agent |
 | `understanding.constraints_and_boundaries` | array<string> | goal-agent |
 | `understanding.pain_points` | array<string> | goal-agent |
@@ -54,6 +55,8 @@
 | `understanding.time_dimensions` | object | goal-agent |
 | `understanding.support_need` | string | goal-agent |
 | `clarification.core` | object | goal-agent |
+| `clarification.motivation` | string | goal-agent |
+| `clarification.painPoints` | array<string> | goal-agent |
 | `clarification.baseline` | object | goal-agent |
 | `clarification.stopping` | object | goal-agent |
 | `clarification.constraints` | object | goal-agent |
@@ -79,6 +82,8 @@ sandbox:goal-agent.clarification.baseline
 sandbox:goal-agent.clarification.blockingNeed
 sandbox:goal-agent.clarification.constraints
 sandbox:goal-agent.clarification.core
+sandbox:goal-agent.clarification.motivation
+sandbox:goal-agent.clarification.painPoints
 sandbox:goal-agent.clarification.stopping
 sandbox:goal-agent.clarification.unknowns
 sandbox:goal-agent.collectedData.confirmedProposal
@@ -103,6 +108,7 @@ sandbox:goal-agent.understanding.deadline_date
 sandbox:goal-agent.understanding.deadline_text
 sandbox:goal-agent.understanding.goal_orientation
 sandbox:goal-agent.understanding.learning_signal
+sandbox:goal-agent.understanding.motivation
 sandbox:goal-agent.understanding.needsMaterial
 sandbox:goal-agent.understanding.pain_points
 sandbox:goal-agent.understanding.platform_judgment

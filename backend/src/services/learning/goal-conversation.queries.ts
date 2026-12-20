@@ -305,13 +305,36 @@ export async function getConversationImpl(this: unknown, conversationId: string,
       messages: data.messages,
     });
 
+    // 可恢复的未完成回合：用户消息已落库（先落库再调模型）但还没有对应的 AI 回复。
+    // 优先信 pendingUserTurn 标记；历史存量没有标记时，用「active + 最后一条是 user」兜底，
+    // 保证线上已经卡住的老会话刷新后也能看到重试出口，而不是只剩一个用户气泡。
+    const conversationMessages = Array.isArray(data.messages) ? data.messages : [];
+    const lastMessage = conversationMessages[conversationMessages.length - 1] as { role?: unknown; content?: unknown } | undefined;
+    const pendingMarker = (data.pendingUserTurn && typeof data.pendingUserTurn === 'object')
+      ? data.pendingUserTurn as { idempotencyKey?: unknown; action?: unknown; at?: unknown }
+      : null;
+    const pendingTurn = conversation.status !== 'completed'
+      && !!lastMessage && lastMessage.role === 'user'
+      ? {
+          text: String(lastMessage.content || ''),
+          ...(typeof pendingMarker?.idempotencyKey === 'string' && pendingMarker.idempotencyKey
+            ? { idempotencyKey: pendingMarker.idempotencyKey }
+            : {}),
+          ...(pendingMarker?.action === 'start' || pendingMarker?.action === 'reply' || pendingMarker?.action === 'regenerate'
+            ? { action: pendingMarker.action }
+            : {}),
+          ...(typeof pendingMarker?.at === 'number' ? { startedAt: pendingMarker.at } : {})
+        }
+      : null;
+
     return {
       id: conversation.id,
       description: conversation.description,
       stage: conversation.stage,
       status: conversation.status,
       userVisible,
-      messages: data.messages || [],
+      messages: conversationMessages,
+      pendingTurn,
       collected: data.collected || {},
       understanding: data.understanding || {},
       nextQuestions: data.questions_to_ask || [],
@@ -434,4 +457,3 @@ export async function quickGeneratePathImpl(this: GoalConversationQueriesHost, u
       }
     };
   }
-

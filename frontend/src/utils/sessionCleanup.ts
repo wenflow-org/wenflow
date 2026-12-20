@@ -12,6 +12,8 @@ const GOAL_MSGS_PREFIX = 'v2_goal_msgs';
 const RECENT_GOALS_PREFIX = 'wf_goal_recent';
 /** 目标页生成跟踪键前缀：确认后记住 pathId，刷新/重进目标页时凭它恢复「正在生成」pill（P22） */
 const GOAL_GEN_PREFIX = 'v2_goal_gen';
+/** 未完成的首轮 start 出站记录键前缀：拿到 conversationId 前失败/刷新时仍可恢复并复用同一幂等键重试 */
+const GOAL_PENDING_START_PREFIX = 'v2_goal_pending_start';
 /** 旧版未按用户隔离的最近会话列表键；无法证明归属，只能丢弃，不能迁移 */
 export const LEGACY_RECENT_GOALS_KEY = RECENT_GOALS_PREFIX;
 
@@ -91,6 +93,49 @@ export function removeGoalConversationStorage(userId?: string | null): void {
   if (!id) return;
   localStorageSafe.removeItem(goalConversationCidKey(id));
   localStorageSafe.removeItem(goalConversationMsgsKey(id));
+  localStorageSafe.removeItem(goalPendingStartKey(id));
+}
+
+export interface GoalPendingStartEntry {
+  text: string;
+  key: string;
+  at: number;
+}
+
+function goalPendingStartKey(userId: string): string {
+  return `${GOAL_PENDING_START_PREFIX}:${userId}`;
+}
+
+/** 读取未完成的首轮 start 出站记录（未登录/坏数据/空文本返回 null） */
+export function getGoalPendingStart(): GoalPendingStartEntry | null {
+  const id = currentUserId();
+  if (!id) return null;
+  try {
+    const raw = localStorageSafe.getItem(goalPendingStartKey(id));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<GoalPendingStartEntry>;
+    const text = typeof parsed?.text === 'string' ? parsed.text : '';
+    const key = typeof parsed?.key === 'string' ? parsed.key.trim() : '';
+    if (!text.trim() || !key) return null;
+    return { text, key, at: typeof parsed?.at === 'number' && Number.isFinite(parsed.at) ? parsed.at : 0 };
+  } catch {
+    return null;
+  }
+}
+
+/** 写入未完成的首轮 start 出站记录（发送前调用；成功拿到会话后清除） */
+export function setGoalPendingStart(text: string, key: string): void {
+  const id = currentUserId();
+  if (!id || !text.trim() || !key.trim()) return;
+  try {
+    localStorageSafe.setItem(goalPendingStartKey(id), JSON.stringify({ text, key, at: Date.now() } satisfies GoalPendingStartEntry));
+  } catch { /* 隐私模式忽略 */ }
+}
+
+export function removeGoalPendingStart(): void {
+  const id = currentUserId();
+  if (!id) return;
+  localStorageSafe.removeItem(goalPendingStartKey(id));
 }
 
 /** 生成跟踪键：按 userId 作用域（同会话缓存口径） */
@@ -184,6 +229,7 @@ export function clearGoalConversationStorage(): void {
       || key.startsWith(`${GOAL_MSGS_PREFIX}:`)
       || key.startsWith(`${RECENT_GOALS_PREFIX}:`)
       || key.startsWith(`${GOAL_GEN_PREFIX}:`)
+      || key.startsWith(`${GOAL_PENDING_START_PREFIX}:`)
     ) {
       keys.push(key);
     }

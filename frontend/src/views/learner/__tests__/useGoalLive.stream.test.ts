@@ -392,3 +392,103 @@ describe('useGoalLive 终局类型 terminalKind', () => {
     expect(live.reopenableTerminal).toBe(true);
   });
 });
+
+describe('useGoalLive 刷新恢复：尾随 user / 可恢复回合', () => {
+  const pendingEnvelope = (pendingTurn: NonNullable<GoalConversationEnvelope['meta']['pendingTurn']>, core: Record<string, unknown> = {}) => makeEnvelope({
+    userVisible: '',
+    internal: {
+      core: { conversationId: 'gc_pending', stage: 'understanding', confidence: 0.5, isCompleted: false, ...core },
+      ext: { goalConversation: { understanding: {}, quickReplies: [] } },
+    },
+    meta: {
+      source: 'test',
+      timestamp: new Date().toISOString(),
+      messages: [{ role: 'user', content: '我零基础，想学会看概率报告', time: '2026-12-20T00:00:00.000Z' }],
+      pendingTurn,
+    },
+  });
+
+  it('尾随 user 的未完成回复：failed=reply + 失败气泡重试 + 复用服务端幂等键，只保留一条 user', async () => {
+    apiMock.getGoalConversation.mockReset();
+    apiMock.streamReplyGoalConversation.mockReset();
+    apiMock.getGoalConversation.mockResolvedValueOnce(pendingEnvelope({
+      text: '我零基础，想学会看概率报告', idempotencyKey: 'key-reply-9', action: 'reply', status: 'failed',
+    }));
+    const live = useGoalLive();
+    live.reset();
+    await expect(live.resumeById('gc_pending')).resolves.toBe(true);
+
+    expect(live.failed).toBe('reply');
+    expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+    expect(live.messages.some((m) => m.role === 'ai' && m.failed === true)).toBe(true);
+    expect(live.getRetryKey()).toBe('key-reply-9');
+
+    apiMock.streamReplyGoalConversation.mockImplementationOnce(async () => makeEnvelope({
+      userVisible: '完整回复',
+      internal: {
+        core: { conversationId: 'gc_pending', stage: 'understanding', confidence: 0.5, isCompleted: false },
+        ext: { goalConversation: { understanding: {}, quickReplies: [] } },
+      },
+    }));
+    await live.retry();
+
+    expect(apiMock.streamReplyGoalConversation).toHaveBeenLastCalledWith(
+      'gc_pending', '我零基础，想学会看概率报告', expect.anything(), expect.objectContaining({ idempotencyKey: 'key-reply-9' }),
+    );
+    expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+    expect(live.messages.some((m) => m.role === 'ai' && m.content === '完整回复')).toBe(true);
+    expect(live.failed).toBe('');
+  });
+
+  it('start 回合未完成（早拿到 cid 后刷新）：failed=start 重试仍走原 /start 与同一幂等键', async () => {
+    apiMock.getGoalConversation.mockReset();
+    apiMock.streamStartGoalConversation.mockReset();
+    apiMock.getGoalConversation.mockResolvedValueOnce(pendingEnvelope({
+      text: '我零基础，想学会看概率报告', idempotencyKey: 'key-start-9', action: 'start', status: 'generating',
+    }, { conversationId: 'gc_pending' }));
+    const live = useGoalLive();
+    live.reset();
+    await expect(live.resumeById('gc_pending')).resolves.toBe(true);
+
+    expect(live.failed).toBe('start');
+    expect(live.getRetryKey()).toBe('key-start-9');
+    apiMock.streamStartGoalConversation.mockResolvedValueOnce(makeEnvelope({
+      internal: {
+        core: { conversationId: 'gc_pending', stage: 'understanding', confidence: 0.5, isCompleted: false },
+        ext: { goalConversation: { understanding: {}, quickReplies: [] } },
+      },
+    }));
+    await live.retry();
+    expect(apiMock.streamStartGoalConversation).toHaveBeenCalledWith(
+      '我零基础，想学会看概率报告', expect.anything(), expect.objectContaining({ idempotencyKey: 'key-start-9' }),
+    );
+    expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+  });
+
+  it('无 cid 的首轮失败：本地出站记录恢复用户气泡+重试，成功拿到 cid 后清除记录', async () => {
+    localStorage.setItem('user', JSON.stringify({ id: 'user-test-pending' }));
+    const live = useGoalLive();
+    live.reset();
+    const { setGoalPendingStart, getGoalPendingStart } = await import('@/utils/sessionCleanup');
+    setGoalPendingStart('我想学会看概率报告', 'key-start-local');
+    expect(live.restorePendingStart()).toBe(true);
+    expect(live.started).toBe(true);
+    expect(live.failed).toBe('start');
+    expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+    expect(live.getRetryKey()).toBe('key-start-local');
+    apiMock.streamStartGoalConversation.mockReset();
+    apiMock.streamStartGoalConversation.mockResolvedValueOnce(makeEnvelope({
+      userVisible: '第一轮回复',
+      internal: {
+        core: { conversationId: 'gc_restored', stage: 'understanding', confidence: 0.5, isCompleted: false },
+        ext: { goalConversation: { understanding: {}, quickReplies: [] } },
+      },
+    }));
+    await live.retry();
+    expect(apiMock.streamStartGoalConversation).toHaveBeenCalledWith(
+      '我想学会看概率报告', expect.anything(), expect.objectContaining({ idempotencyKey: 'key-start-local' }),
+    );
+    expect(live.conversationId).toBe('gc_restored');
+    expect(getGoalPendingStart()).toBeNull();
+  });
+});

@@ -2,6 +2,7 @@ import {
   deriveLegacyUnderstandingFromClarification,
   deriveNextQuestionsFromClarification,
 } from '../clarification-derivation';
+import { buildCollected, mergeUnderstanding } from '../understanding';
 
 describe('clarification-derivation', () => {
   it('derives all legacy understanding fields from ClarificationContract', () => {
@@ -10,6 +11,8 @@ describe('clarification-derivation', () => {
         question: '如何看懂 K 线量价背离而不被假突破误导',
         evidence: ['总是追高被套', '分不清放量滞涨'],
       },
+      motivation: '不想再被假突破骗，想建立自己的量价判断',
+      painPoints: ['总是追高被套', '分不清放量滞涨'],
       baseline: {
         known: ['能看懂均线和 MACD'],
         unknown: [],
@@ -43,6 +46,8 @@ describe('clarification-derivation', () => {
 
     expect(derived.surface_goal).toBe('总是追高被套');
     expect(derived.real_problem).toBe('如何看懂 K 线量价背离而不被假突破误导');
+    expect(derived.motivation).toBe('不想再被假突破骗，想建立自己的量价判断');
+    expect(derived.pain_points).toEqual(['总是追高被套', '分不清放量滞涨']);
     expect(derived.current_baseline).toEqual({
       level: 'unknown',
       evidence: '做过两年短线复盘',
@@ -66,25 +71,124 @@ describe('clarification-derivation', () => {
       acceptance_check: 'platform',
     });
     expect(derived.constraints_and_boundaries).toEqual(['只能用文字交互', '白天上班晚上学']);
-    expect(derived.pain_points).toEqual(['总是追高被套', '分不清放量滞涨']);
     expect(derived.support_need).toBe('emotional');
+  });
+
+  // 2026-12-20 真实 C 端反馈：第 1 轮用户明说「想看懂概率报告不被误导」，但左侧学习动机空；
+  // 动机被塞进背景经验、目标+动机整段被抄进过往卡点；没提时长却出现「每次 25 分钟」。
+  it('maps stated motivation without leaking goal/motivation into background or pain points', () => {
+    const clarification = {
+      core: {
+        question: '如何看懂概率报告里的概率与置信区间，不被数字误导',
+        evidence: ['平时看风险评估和预测报告，经常被里面的概率数字误导，想看懂概率报告不被误导'],
+      },
+      motivation: '想看懂概率报告不被误导',
+      baseline: {
+        // 模型把动机也写进了 baseline.known——派生必须把回声剔除，不能当背景经验展示
+        known: ['想看懂概率报告不被误导', '会用 Excel 看百分比'],
+        unknown: [],
+        misconceptions: [],
+        evidence: ['平时看风险评估和预测报告，经常被里面的概率数字误导'],
+      },
+      stopping: {
+        kind: 'explain',
+        scope: 'class',
+        evidence: 'platform',
+        statement: '能解释常见概率报告的数字口径并识别误导性表达',
+      },
+      // 用户没提时长
+      constraints: {},
+      assumptions: [],
+      blockingNeed: 'none',
+      unknowns: [],
+    };
+
+    const derived = deriveLegacyUnderstandingFromClarification({}, clarification);
+
+    expect(derived.motivation).toBe('想看懂概率报告不被误导');
+    // 背景经验只保留真实的 prior experience；动机回声被剔除
+    expect(derived.background_experience).toBe('会用 Excel 看百分比');
+    // 没有显式 painPoints 时，过往卡点不再拿 core.evidence 整段顶替
+    expect(derived.pain_points).toBeUndefined();
+    expect(derived.surface_goal).toBe(clarification.core.evidence[0]);
+    // 默认 25 分钟只留在 time_dimensions 供排课，不写进 available_resources 当用户事实
+    expect(derived.available_resources).toBeUndefined();
+    expect(derived.time_dimensions).toEqual({
+      timeModelVersion: 2,
+      sessionsLengthMin: 25,
+      sessionsLengthSource: 'default',
+      deadlineDate: null,
+    });
+    // collected 侧也不能把默认 25 分钟当用户时间（timePerDay）暴露
+    const collected = buildCollected(derived, {});
+    expect(collected.timePerDay).toBeNull();
+    expect(collected.motivation).toBe('想看懂概率报告不被误导');
+    expect(collected.pain_points).toBeNull();
+    expect(collected.background_experience).toBe('会用 Excel 看百分比');
+  });
+
+  it('does not derive background from a baseline whose entries all echo the motivation/goal', () => {
+    const derived = deriveLegacyUnderstandingFromClarification({}, {
+      core: { question: '看懂概率报告', evidence: ['想看懂概率报告不被误导'] },
+      motivation: '想看懂概率报告不被误导',
+      baseline: {
+        known: ['想看懂概率报告，不被误导'],
+        evidence: ['想看懂概率报告不被误导'],
+      },
+      constraints: {},
+    });
+
+    expect(derived.motivation).toBe('想看懂概率报告不被误导');
+    expect(derived.background_experience).toBeUndefined();
+    // 基线证据原样留作 path 输入（不在 C 端「背景经验」槽位展示）
+    expect((derived.current_baseline as Record<string, unknown>).evidence).toBe('想看懂概率报告不被误导');
+    expect(derived.pain_points).toBeUndefined();
+  });
+
+  it('never invents a motivation when clarification.motivation is absent (no inference from baseline)', () => {
+    const derived = deriveLegacyUnderstandingFromClarification({}, {
+      core: { question: '看懂概率报告', evidence: ['想看懂概率报告不被误导'] },
+      baseline: { known: ['想看懂概率报告不被误导'], evidence: ['想看懂概率报告不被误导'] },
+      constraints: {},
+    });
+
+    expect(derived.motivation).toBeUndefined();
+    expect(derived.background_experience).toBeUndefined();
+    expect(derived.pain_points).toBeUndefined();
+  });
+
+  it('accepts a single-string painPoints the model may write', () => {
+    const derived = deriveLegacyUnderstandingFromClarification({}, {
+      core: { evidence: ['x'] },
+      painPoints: '看报告总被百分比绕晕',
+    });
+    expect(derived.pain_points).toEqual(['看报告总被百分比绕晕']);
   });
 
   it('preserves existing non-empty understanding values without overwriting', () => {
     const existing = {
       surface_goal: '原话保留',
       real_problem: '已有诊断结论',
+      motivation: '既有动机',
+      background_experience: '既有背景',
+      pain_points: ['既有卡点'],
       deadline_date: '2027-01-15',
       support_need: 'none',
     };
     const derived = deriveLegacyUnderstandingFromClarification(existing, {
       core: { question: '新问题', evidence: ['新证据'] },
+      motivation: '新的动机',
+      painPoints: ['新的卡点'],
+      baseline: { known: ['新的背景'] },
       constraints: { deadline: '2026-12-31' },
       blockingNeed: 'referral',
     });
 
     expect(derived.surface_goal).toBe('原话保留');
     expect(derived.real_problem).toBe('已有诊断结论');
+    expect(derived.motivation).toBe('既有动机');
+    expect(derived.background_experience).toBe('既有背景');
+    expect(derived.pain_points).toEqual(['既有卡点']);
     expect(derived.deadline_date).toBe('2027-01-15');
     expect(derived.support_need).toBe('none');
   });
@@ -96,9 +200,9 @@ describe('clarification-derivation', () => {
 
     expect(derived.deadline_text).toBe('下周五汇报前');
     expect(derived.deadline_date).toBeNull();
+    // 默认 25 分钟不写进 available_resources；只有真实 deadline 进 time_horizon
     expect(derived.available_resources).toEqual({
       time_horizon: '下周五汇报前',
-      time_budget: '每次25分钟',
     });
     expect(derived.time_dimensions).toEqual({
       timeModelVersion: 2,
@@ -106,6 +210,135 @@ describe('clarification-derivation', () => {
       sessionsLengthSource: 'default',
       deadlineDate: null,
     });
+  });
+
+  it('keeps default 25min as internal default only, and lets later explicit time replace it', () => {
+    const round1 = deriveLegacyUnderstandingFromClarification({}, {
+      core: { evidence: ['想看懂概率报告'] },
+      constraints: {},
+    });
+    expect(round1.available_resources).toBeUndefined();
+    expect(round1.time_dimensions).toEqual({
+      timeModelVersion: 2,
+      sessionsLengthMin: 25,
+      sessionsLengthSource: 'default',
+      deadlineDate: null,
+    });
+
+    // 第 2 轮用户明确说「每次 45 分钟」：默认档必须被替换，不能继续残留「每次25分钟」
+    const round2 = deriveLegacyUnderstandingFromClarification(round1, {
+      constraints: { timePerSessionMin: 45 },
+    });
+    expect(round2.available_resources).toEqual({
+      time_per_session: '45分钟',
+      time_budget: '每次45分钟',
+    });
+    expect(round2.time_dimensions).toEqual({
+      timeModelVersion: 2,
+      sessionsLengthMin: 45,
+      sessionsLengthSource: 'explicit',
+      deadlineDate: null,
+    });
+
+    // 第 3 轮模型没再复述 timePerSessionMin：已有 explicit 保留（非破坏）
+    const round3 = deriveLegacyUnderstandingFromClarification(round2, { constraints: {} });
+    expect(round3.available_resources).toEqual({
+      time_per_session: '45分钟',
+      time_budget: '每次45分钟',
+    });
+    expect(round3.time_dimensions).toMatchObject({
+      sessionsLengthMin: 45,
+      sessionsLengthSource: 'explicit',
+    });
+
+    // 已有 explicit 不被本轮不同数字覆盖（非破坏派生）
+    const round4 = deriveLegacyUnderstandingFromClarification(round2, {
+      constraints: { timePerSessionMin: 30 },
+    });
+    expect(round4.time_dimensions).toMatchObject({
+      sessionsLengthMin: 45,
+      sessionsLengthSource: 'explicit',
+    });
+    expect(round4.available_resources).toEqual({
+      time_per_session: '45分钟',
+      time_budget: '每次45分钟',
+    });
+  });
+
+  it('cleans platform-default time claims left by the old derivation (旧数据兼容)', () => {
+    const legacy = {
+      background_experience: '会用 Excel',
+      available_resources: {
+        time_budget: '每次25分钟',
+        time_per_session: '25分钟',
+        time_horizon: '未明确',
+      },
+      time_dimensions: {
+        timeModelVersion: 2,
+        sessionsLengthMin: 25,
+        sessionsLengthSource: 'default',
+        deadlineDate: null,
+      },
+    };
+    const derived = deriveLegacyUnderstandingFromClarification(legacy, {
+      core: { evidence: ['想看懂概率报告'] },
+      constraints: {},
+    });
+
+    expect(derived.available_resources).toBeUndefined();
+    expect(derived.time_dimensions).toMatchObject({
+      sessionsLengthMin: 25,
+      sessionsLengthSource: 'default',
+    });
+    // 后续明确时长仍可替换旧默认档
+    const explicit = deriveLegacyUnderstandingFromClarification(legacy, {
+      constraints: { timePerSessionMin: 40 },
+    });
+    expect(explicit.available_resources).toEqual({
+      time_per_session: '40分钟',
+      time_budget: '每次40分钟',
+    });
+    expect(explicit.time_dimensions).toMatchObject({
+      sessionsLengthMin: 40,
+      sessionsLengthSource: 'explicit',
+    });
+  });
+
+  it('keeps legacy explicit-looking available_resources when time_dimensions is missing', () => {
+    const legacy = {
+      available_resources: { time_per_session: '45分钟', time_budget: '每次45分钟' },
+    };
+    const derived = deriveLegacyUnderstandingFromClarification(legacy, {
+      core: { evidence: ['想看懂概率报告'] },
+      constraints: {},
+    });
+
+    expect(derived.available_resources).toEqual({
+      time_per_session: '45分钟',
+      time_budget: '每次45分钟',
+    });
+    expect(derived.time_dimensions).toMatchObject({
+      sessionsLengthMin: 45,
+      sessionsLengthSource: 'estimated',
+    });
+  });
+
+  // 真实 parse 路径的隐藏坑：mergeUnderstanding 恒物化 time_dimensions:{}，旧 derive 用
+  // isPlainObject 判「已有」→ 跳过 default 派生 → 前端看不到 sessionsLengthSource='default'，
+  // 旧版 available_resources.time_budget='每次25分钟' 就被当成用户时间展示。
+  it('derives default time_dimensions even when mergeUnderstanding materialized an empty {} container', () => {
+    const clarification = { core: { evidence: ['想看懂概率报告不被误导'] }, constraints: {} };
+    const merged = mergeUnderstanding(undefined, { clarification });
+    expect(merged.time_dimensions).toEqual({});
+
+    const derived = deriveLegacyUnderstandingFromClarification(merged, clarification);
+    expect(derived.time_dimensions).toEqual({
+      timeModelVersion: 2,
+      sessionsLengthMin: 25,
+      sessionsLengthSource: 'default',
+      deadlineDate: null,
+    });
+    expect(derived.available_resources ?? {}).toEqual({});
   });
 
   it('derives nextQuestions only when incoming nextQuestions is empty', () => {

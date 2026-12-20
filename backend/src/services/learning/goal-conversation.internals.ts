@@ -645,7 +645,7 @@ export async function callAIImpl(this: unknown,
    * 保存消息到历史
    */
 
-export async function saveMessageImpl(this: unknown, conversationId: string, role: string, content: string, meta?: Record<string, number> | null, extra?: { quickReplies?: unknown; idempotentUserTurn?: boolean }) {
+export async function saveMessageImpl(this: unknown, conversationId: string, role: string, content: string, meta?: Record<string, number> | null, extra?: { quickReplies?: unknown; idempotentUserTurn?: boolean; idempotencyKey?: string; idempotencyAction?: string }) {
     // 乐观锁：messages/collectedData 是整包 JSON 读改写，同一会话的并发提交
     // （双击/重试）会互相覆盖丢消息。以 revision 条件更新，冲突时重读重放。
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -662,13 +662,17 @@ export async function saveMessageImpl(this: unknown, conversationId: string, rol
       const sanitizedContent = sanitizeVisibleContent(content);
       const lengthBeforeIdempotency = messages.length;
       let shouldAppend = true;
+      let pendingMarkerPatched = false;
       if (extra?.idempotentUserTurn && role === 'user') {
-        shouldAppend = resolveUserTurnAppend(data, sanitizedContent);
+        const pendingBefore = JSON.stringify(data.pendingUserTurn ?? null);
+        shouldAppend = resolveUserTurnAppend(data, sanitizedContent, extra?.idempotencyKey, extra?.idempotencyAction);
+        // 旧数据重试首次补上 idempotencyKey/action 时也必须落盘（否则刷新后仍拿不到原 key）。
+        pendingMarkerPatched = JSON.stringify(data.pendingUserTurn ?? null) !== pendingBefore;
       }
       if (!shouldAppend) {
-        // 本回合用户消息此前已落库（重试）：无需追加；仅当同时丢弃了上一回合未交付的
-        // AI 回复、确实改动了 messages 时才需要写回。
-        if (messages.length === lengthBeforeIdempotency) return;
+        // 本回合用户消息此前已落库（重试）：无需追加；若同时丢弃了上一回合未交付的 AI 回复，
+        // 或补写了 pendingUserTurn 的幂等键/动作，才需要写回。
+        if (messages.length === lengthBeforeIdempotency && !pendingMarkerPatched) return;
       } else {
         // P2-14：快捷补充随消息持久化（渲染时随历史消息一起回来，刷新不再只剩输入框）
         const quickReplies = normalizeQuickReplies(extra?.quickReplies);
