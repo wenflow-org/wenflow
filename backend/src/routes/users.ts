@@ -42,7 +42,7 @@ import {
   parseCapabilityTypeQuery,
 } from '../services/users/capability-groups';
 import { buildAgentLogCsv } from '../services/users/agent-log-csv';
-import { parseDayKeyRange } from '../services/time/day-boundary';
+import { normalizeTimeZone, parseDayKeyRange } from '../services/time/day-boundary';
 import { loadTeachingMessagesForIds } from '../services/ai-teaching/teaching-session-message-store';
 import { projectMessagesForClient, stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-checkpoint';
 import { requireUser } from '../middleware/require-user';
@@ -336,6 +336,9 @@ router.get('/me/sessions', async (req, res, next) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 100, 1), 500);
     const startDate = req.query.startDate as string;
     const endDate = req.query.endDate as string;
+    // 可选 tz：调用方（学习历史月历）用浏览器本地日界取月，与列表/连续天数的客户端本地日归组同源；
+    // 缺省/非法时退回应用时区（Asia/Shanghai）。
+    const tz = normalizeTimeZone(req.query.tz) || undefined;
     // 排除 superseded（stale/failed 行被回收重开：无真实进展，openKey 被新会话接管），
     // 但保留 discarded —— 它是用户点「重新开始」后的旧会话，duration 是真实有效时长，属于学习记录。
     // 需要原始全量（含 superseded）时传 includeInternal=1。
@@ -353,9 +356,9 @@ router.get('/me/sessions', async (req, res, next) => {
     
     // 日期范围过滤：日期键按应用时区本地日解析（2026-10-31 走查 P0-3——
     // 此前 startDate 解析成 UTC 零点（本地 08:00）、endDate 用机器本地 23:59:59，
-    // 导致「今天 54 分钟」与「本月 0 分钟」同页并存、月历一格不上色）
+    // 导致「今天 54 分钟」与「本月 0 分钟」同页并存、月历一格不上色）。带 tz 时按调用方本地日。
     if (startDate || endDate) {
-      const range = parseDayKeyRange(startDate, endDate);
+      const range = parseDayKeyRange(startDate, endDate, tz);
       where.startTime = {};
       if (range.from) {
         where.startTime.gte = range.from;

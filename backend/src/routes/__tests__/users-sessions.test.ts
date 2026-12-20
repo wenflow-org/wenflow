@@ -379,3 +379,80 @@ describe('GET /me/sessions：检查点答案键绝不下发（#240）', () => {
     });
   });
 });
+
+/**
+ * 学习历史「整月节奏」一致性（2026-12-20 P1）：
+ * 月请求带 startDate/endDate 时不能把进行中（paused/active、endTime 与 duration 为空）的会话排除；
+ * 已学分钟按旁表消息估算，与列表/学习状态/streak 的 durationMinutes 同口径（30 分钟）。
+ * 日期键按调用方 tz（浏览器本地日）解析，跨时区用户月区间与列表的 localDateKey 归组同源。
+ */
+describe('GET /me/sessions：整月区间 + 进行中会话 + 调用方时区', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    teachingSessionMocks.count.mockResolvedValue(1);
+    subtaskMocks.findMany.mockResolvedValue([]);
+  });
+
+  it('进行中会话（endTime/duration 为空）不会被整月区间排除，已学 30 分钟照常返回', async () => {
+    const start = new Date('2026-12-19T16:00:00.000Z');
+    teachingSessionMocks.findMany.mockResolvedValue([
+      {
+        id: 'live30', userId: 'user-1', taskId: null, status: 'paused',
+        duration: null, startTime: start, endTime: null,
+        updatedAt: new Date('2026-12-19T16:30:00.000Z'),
+        messages: null, teachingState: null, topic: '进行中30分钟',
+      },
+    ]);
+    // 每 7 分钟一条消息（升至 28 分钟）+ 末条后 2 分钟收尾 = 30 分钟（estimateActiveMinutes 同口径）
+    mockLoadMessages.mockResolvedValue(new Map([['live30', [0, 7, 14, 21, 28].map((m, i) => ({
+      role: i % 2 === 0 ? 'assistant' : 'user',
+      content: 'probe ' + i,
+      timestamp: new Date(start.getTime() + m * 60000).toISOString(),
+    }))]]));
+
+    const res = await callSessions({ startDate: '2026-12-01', endDate: '2026-12-31', tz: 'Asia/Shanghai', limit: '500' });
+    const findCall = teachingSessionMocks.findMany.mock.calls[0][0];
+    // where 只排除 superseded；不按 status=completed 或 endTime 非空过滤
+    expect(findCall.where.status).toEqual({ notIn: ['superseded'] });
+    expect(findCall.where.startTime).toEqual({
+      gte: new Date('2026-11-30T16:00:00.000Z'),
+      lte: new Date('2026-12-31T15:59:59.999Z'),
+    });
+    expect(findCall.where.startTime.gte.getTime()).toBeLessThanOrEqual(start.getTime());
+    const row = (res.body as SessionsBody).data[0];
+    expect(row.status).toBe('paused');
+    expect(row.endTime).toBeNull();
+    expect(row.durationMinutes).toBe(30);
+    expect((res.body as { total?: number }).total).toBe(1);
+  });
+
+  it('tz 参数：按浏览器本地日界解析（洛杉矶 12 月 = 本地 12-01 00:00 → 12-31 23:59:59.999）', async () => {
+    teachingSessionMocks.findMany.mockResolvedValue([]);
+    await callSessions({ startDate: '2026-12-01', endDate: '2026-12-31', tz: 'America/Los_Angeles' });
+    const la = teachingSessionMocks.findMany.mock.calls[0][0].where.startTime;
+    expect(la.gte).toEqual(new Date('2026-12-01T08:00:00.000Z')); // 本地 12-01 00:00 PST
+    expect(la.lte).toEqual(new Date('2027-01-01T07:59:59.999Z')); // 本地 12-31 23:59:59.999 PST
+    // 本地 11-30 23:30 的会话（UTC 12-01 07:30）在洛杉矶的 12 月之外，但在上海时区的 12 月之内
+    const boundary = new Date('2026-12-01T07:30:00.000Z');
+    expect(boundary.getTime() < la.gte.getTime()).toBe(true);
+    teachingSessionMocks.findMany.mockClear();
+    await callSessions({ startDate: '2026-12-01', endDate: '2026-12-31', tz: 'Asia/Shanghai' });
+    const sh = teachingSessionMocks.findMany.mock.calls[0][0].where.startTime;
+    expect(sh.gte.getTime()).toBeLessThanOrEqual(boundary.getTime());
+  });
+
+  it('tz 缺省或非法时退回应用时区 Asia/Shanghai（旧调用方口径不变）', async () => {
+    teachingSessionMocks.findMany.mockResolvedValue([]);
+    await callSessions({ startDate: '2026-12-01', endDate: '2026-12-31' });
+    expect(teachingSessionMocks.findMany.mock.calls[0][0].where.startTime).toEqual({
+      gte: new Date('2026-11-30T16:00:00.000Z'),
+      lte: new Date('2026-12-31T15:59:59.999Z'),
+    });
+    teachingSessionMocks.findMany.mockClear();
+    await callSessions({ startDate: '2026-12-01', endDate: '2026-12-31', tz: 'Mars/Olympus' });
+    expect(teachingSessionMocks.findMany.mock.calls[0][0].where.startTime).toEqual({
+      gte: new Date('2026-11-30T16:00:00.000Z'),
+      lte: new Date('2026-12-31T15:59:59.999Z'),
+    });
+  });
+});

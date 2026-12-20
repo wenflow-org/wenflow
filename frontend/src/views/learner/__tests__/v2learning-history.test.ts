@@ -317,6 +317,80 @@ describe('V2LearningHistory', () => {
     expect(w.text()).not.toContain('去规划一个目标');
     expect(w.find('.history__empty-goal').text()).toContain('查看学习路径');
   });
+
+  it('整月请求在途（列表先到）不显示假 0 或全灰格子，返回后才出月统计', async () => {
+    const now = new Date();
+    const today = { id: 'today-live', taskId: 't-live', taskTitle: '进行中的任务', status: 'active', startTime: now.toISOString(), endTime: null, durationMinutes: 30 };
+    let resolveMonth: ((value: unknown) => void) | undefined;
+    getMock.mockImplementation((url: string, config?: { params?: { limit?: number } }) => {
+      if (String(url).includes('/learning/paths/overview')) return Promise.resolve({ data: [] });
+      if (String(url).includes('/users/me/sessions')) {
+        if (config?.params?.limit === 1) return Promise.resolve({ data: [], total: 1 });
+        if (config?.params?.limit === 500) return new Promise((resolve) => { resolveMonth = resolve; });
+        return Promise.resolve({ data: [today], total: 1 });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    await flushPromises();
+    // 右侧列表已到（今天 1 项 30 分钟 进行中），整月请求仍在途
+    expect(w.find('.history__day').text()).toContain('30 分钟');
+    expect(w.find('.history__day').text()).toContain('进行中');
+    expect(w.find('.month__loading').exists()).toBe(true);
+    expect(w.find('.month__loading').attributes('role')).toBe('status');
+    const card = w.find('.history__month');
+    expect(card.text()).not.toContain('0 分钟');
+    expect(card.text()).not.toContain('0 天有学习');
+    expect(card.text()).not.toContain('0 次会话');
+    expect(w.find('.month__grid').exists()).toBe(false);
+    expect(w.find('.month__meta').exists()).toBe(false);
+    resolveMonth?.({ data: [today], total: 1 });
+    await flushPromises();
+    expect(w.find('.month__loading').exists()).toBe(false);
+    const meta = w.find('.month__meta').text();
+    expect(meta).toContain('本月 30 分钟');
+    expect(meta).toContain('1 天有学习');
+    expect(meta).toContain('1 次会话');
+  });
+
+  it('整月请求带浏览器 tz；翻月先进入读取中，不拿上月数据冒充新月份', async () => {
+    const thisMonth = { id: 'dec', taskId: 't-dec', taskTitle: '十二月任务', status: 'completed', startTime: '2026-12-18T03:00:00Z', durationMinutes: 20 };
+    const prevMonth = { id: 'nov', taskId: 't-nov', taskTitle: '十一月任务', status: 'completed', startTime: '2026-11-18T03:00:00Z', durationMinutes: 45 };
+    routeQuery.value = { month: '2026-12' };
+    let resolvePrev: ((value: unknown) => void) | undefined;
+    getMock.mockImplementation((url: string, config?: { params?: { limit?: number; startDate?: string } }) => {
+      if (String(url).includes('/learning/paths/overview')) return Promise.resolve({ data: [] });
+      if (String(url).includes('/users/me/sessions')) {
+        if (config?.params?.limit === 1) return Promise.resolve({ data: [], total: 1 });
+        if (config?.params?.limit === 500) {
+          if (config.params.startDate === '2026-11-01') return new Promise((resolve) => { resolvePrev = resolve; });
+          return Promise.resolve({ data: [thisMonth], total: 1 });
+        }
+        return Promise.resolve({ data: [thisMonth], total: 1 });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    await flushPromises();
+    const decCall = getMock.mock.calls.find(([url, config]) => String(url).includes('/users/me/sessions') && config?.params?.limit === 500);
+    expect(decCall?.[1]?.params).toMatchObject({ startDate: '2026-12-01', endDate: '2026-12-31', tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    expect(w.find('.month__meta').text()).toContain('本月 20 分钟');
+
+    await w.findAll('.month__arrow')[0].trigger('click');
+    await flushPromises();
+    expect(w.find('.month__label').text()).toBe('2026年11月');
+    // 11 月尚未返回：不能显示 12 月的 20 分钟 / 1 天 / 1 次，也不能显示假 0
+    expect(w.find('.month__loading').exists()).toBe(true);
+    expect(w.find('.month__meta').exists()).toBe(false);
+    expect(w.find('.month__grid').exists()).toBe(false);
+    expect(w.find('.history__month').text()).not.toContain('20 分钟');
+    expect(w.find('.history__month').text()).not.toContain('0 分钟');
+    resolvePrev?.({ data: [prevMonth], total: 1 });
+    await flushPromises();
+    expect(w.find('.month__loading').exists()).toBe(false);
+    expect(w.find('.month__meta').text()).toContain('11月 45 分钟');
+    expect(w.find('.month__meta').text()).toContain('1 天有学习');
+  });
 });
 
 /**

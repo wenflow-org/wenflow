@@ -1,0 +1,59 @@
+/**
+ * 学习历史整月节奏纯函数：月区间、本地时区、按本地日聚合。
+ * 锁住「月卡/列表/streak 同一套本地日口径」与「进行中会话按已学分钟计入」的边界。
+ */
+import { describe, expect, it } from 'vitest';
+import { localDateKeyFromIso } from '@/utils/date';
+import { browserTimeZone, minutesByLocalDate, monthDateRange, monthKeyOf, monthTotalsOf } from '../historyMonth';
+
+describe('historyMonth：月区间', () => {
+  it('月份补零与真实月末（12/31、闰年 2/29、平年 2/28）', () => {
+    expect(monthKeyOf({ year: 2026, month: 11 })).toBe('2026-12');
+    expect(monthKeyOf({ year: 2026, month: 0 })).toBe('2026-01');
+    expect(monthDateRange({ year: 2026, month: 11 })).toEqual({ startDate: '2026-12-01', endDate: '2026-12-31' });
+    expect(monthDateRange({ year: 2028, month: 1 })).toEqual({ startDate: '2028-02-01', endDate: '2028-02-29' });
+    expect(monthDateRange({ year: 2026, month: 1 })).toEqual({ startDate: '2026-02-01', endDate: '2026-02-28' });
+  });
+
+  it('浏览器时区取自 Intl（与 localDateKey 的本地日同源）', () => {
+    expect(browserTimeZone()).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  });
+});
+
+describe('historyMonth：按本地日聚合（与列表/streak 同口径）', () => {
+  it('本地日界线两侧分属两天，且不用 UTC slice 切日', () => {
+    const late = new Date(2026, 11, 1, 23, 50).toISOString(); // 本地 12-01 23:50
+    const early = new Date(2026, 11, 2, 0, 10).toISOString(); // 本地 12-02 00:10
+    const map = minutesByLocalDate([
+      { startTime: late, durationMinutes: 20 },
+      { startTime: early, durationMinutes: 30 },
+    ]);
+    expect([...map.entries()]).toEqual([['2026-12-01', 20], ['2026-12-02', 30]]);
+    // 与列表 groupSessions / streak 的 key 完全一致
+    expect(map.has(localDateKeyFromIso(late))).toBe(true);
+    expect(map.has(localDateKeyFromIso(early))).toBe(true);
+  });
+
+  it('进行中会话（endTime 为空）按 durationMinutes 计入；0 分钟只算会话不算学习日', () => {
+    const day = new Date(2026, 11, 19, 10, 0).toISOString();
+    const map = minutesByLocalDate([
+      { startTime: day, endTime: null, durationMinutes: 30 },
+      { startTime: day, endTime: null, durationMinutes: 0 },
+      { startTime: null, endTime: null, durationMinutes: 99 },
+    ]);
+    expect(map.get('2026-12-19')).toBe(30);
+    expect(monthTotalsOf(map, 2)).toEqual({ minutes: 30, days: 1, sessions: 2 });
+  });
+
+  it('多会话同日累加；全 0 分钟不造学习日（不双计、不虚报）', () => {
+    const a = new Date(2026, 11, 19, 9, 0).toISOString();
+    const b = new Date(2026, 11, 19, 11, 0).toISOString();
+    const map = minutesByLocalDate([
+      { startTime: a, durationMinutes: 12 },
+      { startTime: b, durationMinutes: 18 },
+    ]);
+    expect(monthTotalsOf(map, 2)).toEqual({ minutes: 30, days: 1, sessions: 2 });
+    const zero = minutesByLocalDate([{ startTime: a, durationMinutes: 0 }]);
+    expect(monthTotalsOf(zero, 1)).toEqual({ minutes: 0, days: 0, sessions: 1 });
+  });
+});

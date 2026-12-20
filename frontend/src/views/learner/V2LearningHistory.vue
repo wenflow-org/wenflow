@@ -34,8 +34,10 @@
         </div>
         <!-- P2-33（设计评审）：三统计全部加「本月」限定——与顶部「累计」口径分家，不再同词不同值。
              2026-11-24：月份已在卡头「2026年11月」写明，后两项不再复读「本月」。 -->
-        <p v-if="monthFailed" class="month__meta month__empty month__fail" role="alert">{{ monthScopeLabel }}学习节奏暂时无法读取。<button type="button" class="month__clear" @click="loadMonth">重新读取</button></p>
-        <div v-if="!monthFailed" class="month__meta">
+        <p v-if="monthFailed && !monthLoading" class="month__meta month__empty month__fail" role="alert">{{ monthScopeLabel }}学习节奏暂时无法读取。<button type="button" class="month__clear" @click="loadMonth">重新读取</button></p>
+        <!-- 整月请求在途：绝不拿空数组渲染「0 分钟 / 0 天 / 0 次会话」+ 全灰格子（列表先到，假 0 会被读成事实） -->
+        <p v-if="monthLoading" class="month__empty month__loading" role="status">正在读取{{ monthScopeLabel }}学习节奏…</p>
+        <div v-if="!monthFailed && !monthLoading" class="month__meta">
           <span>{{ monthScopeLabel }} <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}</span>
           <span><b>{{ monthTotals.days }}</b> 天有学习</span>
           <span><b>{{ monthTotals.sessions }}</b> 次会话</span>
@@ -51,11 +53,11 @@
 
         <!-- P2-33②：定位月无任何记录时给一句事实说明（上月条数按需查询，见 queryPrevMonthCount），
              月份导航 ‹ › 可回看上月 -->
-        <p v-if="!monthTotals.sessions && !monthFailed" class="month__empty" role="status">
+        <p v-if="!monthTotals.sessions && !monthFailed && !monthLoading" class="month__empty" role="status">
           {{ monthLabel }}暂无记录<template v-if="prevMonthCount !== null"> · 上月 {{ prevMonthCount }} 项</template>
         </p>
 
-        <div v-if="!monthFailed" class="month__grid">
+        <div v-if="!monthFailed && !monthLoading" class="month__grid">
           <span v-for="w in weekdayLabels" :key="w" class="month__wd">{{ w }}</span>
           <button
             v-for="(c, i) in monthCells"
@@ -71,7 +73,7 @@
             @click="toggleDay(c)"
           >{{ c.dayNum }}</button>
         </div>
-        <p v-if="selectedDate && !monthFailed" class="month__filter">只看 {{ dayDate(selectedDate) }} 的记录。</p>
+        <p v-if="selectedDate && !monthFailed && !monthLoading" class="month__filter">只看 {{ dayDate(selectedDate) }} 的记录。</p>
       </section>
 
       <!-- 错误 -->
@@ -205,6 +207,7 @@ import V2ResultState from '@/components/ui/V2ResultState.vue';
 import HistoryEmptyAlt from './HistoryEmptyAlt.vue';
 import { localDateKey, localDateKeyFromIso } from '@/utils/date';
 import { unwrap } from './unwrap';
+import { browserTimeZone, minutesByLocalDate, monthDateRange, monthKeyOf, monthTotalsOf } from './historyMonth';
 
 interface SessionRecord {
   id: string;
@@ -511,6 +514,8 @@ const monthCursor = ref(initialMonth ?? { year: new Date().getFullYear(), month:
 const todayStr = localDateKey(new Date());
 /* 月历请求失败标记：失败清空格子≠该月真无记录，空月提示句须避让（不误导） */
 const monthFailed = ref(false);
+/* 整月请求在途 / 当前游标尚无数据：渲染「读取中」，不得把空数组当 0 分钟事实 */
+const monthLoading = ref(true);
 
 /**
  * 筛选态与 URL 双向同步（2026-12-01 全链走查 P1-2）：
@@ -554,10 +559,10 @@ function heatLevel(m: number): 0 | 1 | 2 | 3 {
 let monthSeq = 0;
 
 async function fetchMonthSessions(cursor: { year: number; month: number }) {
-  const ym = `${cursor.year}-${String(cursor.month + 1).padStart(2, '0')}`;
-  const lastDate = new Date(cursor.year, cursor.month + 1, 0).getDate();
+  const tz = browserTimeZone();
   const res = await request.get('/users/me/sessions', {
-    params: { startDate: `${ym}-01`, endDate: `${ym}-${String(lastDate).padStart(2, '0')}`, limit: 500 }
+    // tz：日期键按浏览器本地日解析，与列表/streak 的 localDateKey 归组同源（跨时区不再错位）
+    params: { ...monthDateRange(cursor), limit: 500, ...(tz ? { tz } : {}) }
   });
   const data = unwrap<{ sessions?: SessionRecord[] }>(res);
   return Array.isArray(data) ? (data as unknown as SessionRecord[]) : data?.sessions || [];
@@ -565,11 +570,13 @@ async function fetchMonthSessions(cursor: { year: number; month: number }) {
 
 async function loadMonth() {
   const seq = ++monthSeq;
+  monthLoading.value = true;
   try {
     const list = await fetchMonthSessions(monthCursor.value);
     if (seq === monthSeq) {
       monthSessions.value = list;
       monthFailed.value = false;
+      monthLoading.value = false;
       /* P2-33②：空月时按需查上月条数，供「N 月暂无记录 · 上月 N 项」提示句使用 */
       prevMonthCount.value = null;
       if (!list.length) void queryPrevMonthCount(monthCursor.value);
@@ -579,6 +586,7 @@ async function loadMonth() {
     if (seq === monthSeq) {
       monthSessions.value = [];
       monthFailed.value = true;
+      monthLoading.value = false;
     }
   }
 }
@@ -588,13 +596,14 @@ const prevMonthCount = ref<number | null>(null);
 const prevMonthCountCache = new Map<string, number>();
 async function queryPrevMonthCount(cursor: { year: number; month: number }) {
   const d = new Date(cursor.year, cursor.month - 1, 1);
-  const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const prev = { year: d.getFullYear(), month: d.getMonth() };
+  const ym = monthKeyOf(prev);
   const cached = prevMonthCountCache.get(ym);
   if (cached !== undefined) { prevMonthCount.value = cached; return; }
   try {
-    const lastDate = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    const tz = browserTimeZone();
     const res = await request.get('/users/me/sessions', {
-      params: { startDate: `${ym}-01`, endDate: `${ym}-${String(lastDate).padStart(2, '0')}`, limit: 1 }
+      params: { ...monthDateRange(prev), limit: 1, ...(tz ? { tz } : {}) }
     });
     const total = (res as { total?: number })?.total;
     const n = typeof total === 'number' ? total : 0;
@@ -605,9 +614,7 @@ async function queryPrevMonthCount(cursor: { year: number; month: number }) {
   }
 }
 
-function monthKey(cursor: { year: number; month: number }): string {
-  return `${cursor.year}-${String(cursor.month + 1).padStart(2, '0')}`;
-}
+const monthKey = monthKeyOf;
 
 /** 翻月/深链统一入口：游标、URL、月历请求三者一起走，避免“页面在 10 月、URL 还在 11 月”。 */
 function setMonthCursor(cursor: { year: number; month: number }, syncQuery = true) {
@@ -642,13 +649,7 @@ interface MonthCell {
 }
 
 const minutesByDate = computed(() => {
-  const map = new Map<string, number>();
-  for (const s of monthSessions.value) {
-    const key = dayKey(s.startTime || s.endTime);
-    if (!key) continue;
-    map.set(key, (map.get(key) ?? 0) + (s.durationMinutes || 0));
-  }
-  return map;
+  return minutesByLocalDate(monthSessions.value);
 });
 
 /** 月格：周一为一周之始（与日历图例口径一致），前后补满整周 */
@@ -676,12 +677,7 @@ const monthCells = computed<MonthCell[]>(() => {
 });
 
 const monthTotals = computed(() => {
-  let minutes = 0;
-  let days = 0;
-  for (const [, m] of minutesByDate.value) {
-    if (m > 0) { minutes += m; days += 1; }
-  }
-  return { minutes, days, sessions: monthSessions.value.length };
+  return monthTotalsOf(minutesByDate.value, monthSessions.value.length);
 });
 
 /** 本月时长的数字与单位分开渲染（b 只包数字）；≥120 分钟与学习状态页同口径切小时 */
