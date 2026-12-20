@@ -1,5 +1,8 @@
 # 待验证问题：学习压力/疲劳估算的校准（OPEN，2026-12-20）
 
+> 类型：结果台账（压力/疲劳估算暂无数据校准，先记录问题与方向，不调参）｜索引见 [doc/README.md](../README.md)
+> 摘要：压力/疲劳估算的不确定性、暂无数据支持的现状、后续数据/产品/实验方向与不封锁学习原则。
+
 > 状态：**仅记录问题与方向，暂不优化阈值/公式**（用户 2026-12-20 定调：暂时没有数据支持优化）。
 > 已做：压力/疲劳不再作为学习入口封锁条件（提交 `41aaeaa33`；见 `audit-reports/learning-real-and-visual-20261217/implementation-20261217/LEARNING-ACCESS-OPEN-FATIGUE-20261220.md`）。
 > 现行指标/公式入口：[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md)（LSS/KTL/LF/LSB、PMC 日负荷 EWMA、ACWR 判据）。
@@ -35,3 +38,9 @@
 
 ## 4. 何时回来做优化
 - 当（a）有足够真实用户-课次样本与后续结果、（b）有可解释的校准结果、（c）能证明比朴素基线更好且不伤害冷启动用户时，再考虑调整公式/阈值/展示；否则保持“仅建议”。
+
+## 相关文档
+
+- [LEARNER_STATE_AND_EVALUATION.md](./LEARNER_STATE_AND_EVALUATION.md)：现行 LSS/KTL/LF/LSB 与 PMC 日负荷、ACWR 判据。
+- [LLM_GUARDRAIL_AND_DECISION_POLICY.md](./LLM_GUARDRAIL_AND_DECISION_POLICY.md)：语义判断与确定性守卫的边界（2026-12-20 增补「禁止规则替模型做语义判断」）。
+- [学习入口放开报告](../../audit-reports/learning-real-and-visual-20261217/implementation-20261217/LEARNING-ACCESS-OPEN-FATIGUE-20261220.md)：压力/疲劳不再封锁学习入口。
