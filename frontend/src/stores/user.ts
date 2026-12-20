@@ -15,12 +15,22 @@ import {
 import { localStorageSafe, STORAGE_KEYS } from '../utils/storage';
 import { toast } from '../utils/toast';
 
+function errorStatus(error: unknown): number | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const e = error as { status?: unknown; response?: { status?: unknown } };
+  if (typeof e.status === 'number') return e.status;
+  return typeof e.response?.status === 'number' ? e.response.status : null;
+}
+
 export const useUserStore = defineStore('user', () => {
   const user = ref<UserProfile | null>(null);
   // token 经 HttpOnly Cookie 下发，JS 侧仅保留"已登录"标记（旧 localStorage token 为兼容读取）
   const hasSession = ref(hasUserSession());
   const loading = ref(false);
   const error = ref<string | null>(null);
+  /* 本次页面生命周期内是否已确认过会话：登录成功/重新自举/瞬时故障 fail-open 后为 true。
+     有本地档案缓存但没有它时，受保护路由首次进入必须先验一次会话，避免 cookie 已过期仍先挂壳。 */
+  let sessionVerified = false;
 
   const isLoggedIn = computed(() => hasSession.value && !!user.value);
   const userLevel = computed(() => user.value?.level || 1);
@@ -39,6 +49,7 @@ export const useUserStore = defineStore('user', () => {
     user.value = profile as UserProfile;
     // 会话已确立，撤销 restoreFromCookie 的未登录负缓存（若还挂着会误拦 60s）
     restoreFailedAt = 0;
+    sessionVerified = true;
     localStorageSafe.setItem(USER_SESSION_KEY, '1');
     localStorageSafe.setItem(STORAGE_KEYS.USER, JSON.stringify(profile));
   }
@@ -162,7 +173,9 @@ export const useUserStore = defineStore('user', () => {
   const RESTORE_NEGATIVE_TTL_MS = 60 * 1000;
   let restoreFailedAt = 0;
   async function restoreFromCookie(): Promise<boolean> {
-    if (hasSession.value) return true;
+    // 有标记≠已校验。首次进受保护路由时用 /users/me 确认一次（它自带 401 静默刷新重试）：
+    // 成功才放行；否则等数据接口 401→refresh 失败才跳登录，中间会闪 46–113ms 页面壳。
+    if (hasSession.value && sessionVerified) return true;
     if (restoreFailedAt && Date.now() - restoreFailedAt < RESTORE_NEGATIVE_TTL_MS) return false;
     if (!restoreInFlight) {
       restoreInFlight = (async () => {
@@ -171,7 +184,20 @@ export const useUserStore = defineStore('user', () => {
           markLoggedIn(profile);
           noteProfileFetched();
           return true;
-        } catch {
+        } catch (err) {
+          const status = errorStatus(err);
+          // 网络故障/5xx 按既有“瞬时故障不逐出”口径放行：让页面各自展示错误态。
+          // 401（且刷新失败）仍走未登录分支，由 api 拦截器清态并写过期 flash。
+          if (hasSession.value && status !== 401) {
+            sessionVerified = true;
+            return true;
+          }
+          if (status === 401) {
+            // 拦截器只清了 localStorage；同步内存态，否则守卫下一步仍看到 hasSession=true，
+            // 会把 /login 再顶回 /dashboard（登录页 ↔ 受保护页来回改投，最终等整页 replace 才停）。
+            hasSession.value = false;
+            user.value = null;
+          }
           restoreFailedAt = Date.now();
           return false;
         } finally {
@@ -205,6 +231,7 @@ export const useUserStore = defineStore('user', () => {
     // 本地状态先行清理（登出必须清空全部用户域数据，防止下个用户恢复上人对话/投影）
     user.value = null;
     hasSession.value = false;
+    sessionVerified = false;
     error.value = null;
     clearUserLocalState();
 
@@ -226,6 +253,7 @@ export const useUserStore = defineStore('user', () => {
    */
   function syncSessionFromStorage() {
     hasSession.value = hasUserSession();
+    sessionVerified = false;
     if (!hasSession.value) {
       user.value = null;
       return;
@@ -246,6 +274,7 @@ export const useUserStore = defineStore('user', () => {
     // 无时间戳（旧版写入/被清理）按 0 处理：false 缓存冷启动即过期，首次导航重拉一次自愈
     profileFetchedAt.value = Number(localStorageSafe.getItem(PROFILE_FETCHED_AT_KEY)) || 0;
     hasSession.value = hasUserSession();
+    sessionVerified = false;
     if (storedUser && hasSession.value) {
       try {
         user.value = JSON.parse(storedUser);

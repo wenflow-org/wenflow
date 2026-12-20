@@ -61,6 +61,14 @@ function apiErrorMessage(err: unknown, fallback: string): string {
   return e.response?.data?.error?.message || e.message || fallback;
 }
 
+/** 404 代表路径确实不存在（重试不会自愈）；统一兼容已归一化的 status 与原始 axios response。 */
+function requestStatus(err: unknown): number | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const e = err as { status?: unknown; response?: { status?: unknown } };
+  if (typeof e.status === 'number') return e.status;
+  return typeof e.response?.status === 'number' ? e.response.status : null;
+}
+
 export function usePathDetailData() {
   const route = useRoute();
   const router = useRouter();
@@ -80,6 +88,7 @@ export function usePathDetailData() {
   );
   const loading = ref(!initialPath);
   const loadError = ref(false);
+  const loadErrorNotFound = ref(false);
   const retrying = ref(false);
   const openStages = ref<number[]>([]);
 
@@ -325,6 +334,7 @@ export function usePathDetailData() {
     const hasCurrent = !!path.value && path.value.id === id;
     if (!silent && !hasCurrent) loading.value = true;
     loadError.value = false;
+    loadErrorNotFound.value = false;
     try {
       // 启动/重启窗口内的 5xx 会自己好（走查 N3）：静默重试一次再报错
       const p = await retryOnceOnTransient(() => learningAPI.getPathDetail(id)) as unknown as PathDetailRecord;
@@ -347,9 +357,12 @@ export function usePathDetailData() {
         adjustQueryRequested.value = true;
         void router.replace({ query: { ...route.query, adjust: undefined } }).catch(() => {});
       }
-    } catch {
+    } catch (error) {
       // 预取已经显示当前路径时，后台刷新失败不把已有内容换成整页错误态。
-      if (!silent && !hasCurrent) loadError.value = true;
+      if (!silent && !hasCurrent) {
+        loadError.value = true;
+        loadErrorNotFound.value = requestStatus(error) === 404;
+      }
     } finally {
       if (pathId.value === id) loading.value = false;
     }
@@ -390,6 +403,7 @@ export function usePathDetailData() {
     genProgress,
     loading,
     loadError,
+    loadErrorNotFound,
     retrying,
     openStages,
     pathTitle,

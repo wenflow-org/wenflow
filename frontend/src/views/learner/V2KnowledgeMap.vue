@@ -34,7 +34,7 @@
           :error="error"
           height="100%"
           empty-hint="生成路径或完成一节课后，概念与关系会出现在这里。"
-          error-action-text="重试"
+          :error-action-text="errorActionText"
           empty-action-text="开始学习"
           practice-action-text="去练习这个知识点"
           @update:path-id="onPathChange"
@@ -75,6 +75,8 @@ const paths = ref<Array<{ id: string; title: string | null }>>([])
 const pathId = ref<string | null>(null)
 const loading = ref(false)
 const error = ref('')
+const errorNotFound = ref(false)
+const errorActionText = computed(() => (errorNotFound.value ? '查看全部图谱' : '重试'))
 
 /**
  * 「全部路径」的图超过这个规模就自动收窄到单条路径。
@@ -100,9 +102,17 @@ function connectedCount(ns: MkGraphNode[], es: MkGraphEdge[]): number {
   return (drawn.length > 0 ? drawn : ns).length
 }
 
+function errorStatus(e: unknown): number | null {
+  if (!e || typeof e !== 'object') return null
+  const err = e as { status?: unknown; response?: { status?: unknown } }
+  if (typeof err.status === 'number') return err.status
+  return typeof err.response?.status === 'number' ? err.response.status : null
+}
+
 async function load(nextPathId: string | null = pathId.value, keepLoading = false) {
   loading.value = true
   error.value = ''
+  errorNotFound.value = false
   try {
     const data = (await learningAPI.getConceptGraph(nextPathId ? { pathId: nextPathId } : undefined)) as {
       nodes?: MkGraphNode[]
@@ -115,9 +125,12 @@ async function load(nextPathId: string | null = pathId.value, keepLoading = fals
     // 「全部路径」下拉项的概念数：只在未按路径筛选时记录，自动收窄后仍保留全量口径。
     if (nextPathId === null) allConceptCount.value = nodes.value.length
   } catch (e) {
-    // 原始报错只进控制台；对外给固定人话（AP7：不把实现细节漏给用户）
-    console.error('[knowledge-map] 概念图加载失败', e instanceof Error ? e.message : e)
-    error.value = '知识图谱加载失败，请稍后重试。'
+    const notFound = errorStatus(e) === 404
+    errorNotFound.value = notFound
+    // 404 是确定性结果，不按可重试的“稍后重试”出口；其余错误仍保留原始控制台线索。
+    if (notFound) console.warn('[knowledge-map] 路径图谱不存在', { pathId: nextPathId ?? null })
+    else console.error('[knowledge-map] 概念图加载失败', e instanceof Error ? e.message : e)
+    error.value = notFound ? '该路径的图谱不存在或已被删除' : '知识图谱加载失败，请稍后重试。'
     nodes.value = []
     edges.value = []
     paths.value = []
@@ -154,6 +167,11 @@ function onPathChange(value: string | null) {
 
 /** 整屏错误态「重试」：原地重拉当前路径，不必整页刷新 */
 function onRetry() {
+  if (errorNotFound.value) {
+    // 不存在的 pathId 重试必然再 404：回到「全部图谱」并清掉 URL 里的失效筛选。
+    onPathChange(null)
+    return
+  }
   void load()
 }
 

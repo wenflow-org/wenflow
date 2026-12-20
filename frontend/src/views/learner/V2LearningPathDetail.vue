@@ -6,8 +6,14 @@
       <div v-if="loading" class="detail__loading">
         <span class="spinner"></span><p>正在加载路径详情…</p>
       </div>
-      <div v-else-if="loadError" class="errorbar">
-        路径详情加载失败。<button type="button" class="errorbar__retry" @click="load()">重试</button>
+      <div v-else-if="loadError" class="errorbar" :class="{ 'errorbar--not-found': loadErrorNotFound }" role="alert">
+        <template v-if="loadErrorNotFound">
+          <span>这条学习路径不存在或已删除</span>
+          <router-link to="/learning-paths" class="btn-primary errorbar__back">返回路径列表</router-link>
+        </template>
+        <template v-else>
+          路径详情加载失败。<button type="button" class="errorbar__retry" @click="load()">重试</button>
+        </template>
       </div>
       <template v-else-if="path">
         <PathGenerationBar
@@ -192,6 +198,7 @@ const {
   genProgress,
   loading,
   loadError,
+  loadErrorNotFound,
   retrying,
   openStages,
   pathTitle,
@@ -388,3 +395,8 @@ onMounted(() => {
 });
 onBeforeUnmount(() => window.removeEventListener('resize', onWindowResize));
 </script>
+
+<style scoped>
+.errorbar--not-found { justify-content: space-between; flex-wrap: wrap; }
+.errorbar__back { text-decoration: none; }
+</style>
