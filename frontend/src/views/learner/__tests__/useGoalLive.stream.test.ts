@@ -492,3 +492,265 @@ describe('useGoalLive 刷新恢复：尾随 user / 可恢复回合', () => {
     expect(getGoalPendingStart()).toBeNull();
   });
 });
+
+describe('useGoalLive 刷新 generating 等待态 / 首轮长耗时看门狗（r2）', () => {
+  const baseCore = { conversationId: 'gc_pending', stage: 'understanding' as const, confidence: 0.5, isCompleted: false };
+  const generatingEnvelope = (pendingTurn: NonNullable<GoalConversationEnvelope['meta']['pendingTurn']>, messages?: Array<{ role: 'user' | 'ai'; content: string; time: string }>) => makeEnvelope({
+    userVisible: '',
+    internal: { core: baseCore, ext: { goalConversation: { understanding: {}, quickReplies: [] } } },
+    meta: {
+      source: 'test', timestamp: new Date().toISOString(),
+      messages: messages || [{ role: 'user', content: '我零基础，想学会看概率报告', time: '2026-12-20T00:00:00.000Z' }],
+      pendingTurn,
+    },
+  });
+  const aiLandedEnvelope = () => makeEnvelope({
+    userVisible: '第一轮回复',
+    internal: { core: baseCore, ext: { goalConversation: { understanding: {}, quickReplies: [] } } },
+    meta: {
+      source: 'test', timestamp: new Date().toISOString(),
+      messages: [
+        { role: 'user', content: '我零基础，想学会看概率报告', time: '2026-12-20T00:00:00.000Z' },
+        { role: 'ai', content: '第一轮回复', time: '2026-12-20T00:01:00.000Z' },
+      ],
+    },
+  });
+
+  it('刷新 GET pending=generating（start）：不落失败气泡，4s 轮询 AI 落库后自动回填且不重复 user', async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.getGoalConversation.mockReset();
+      apiMock.getGoalConversation.mockResolvedValueOnce(generatingEnvelope({
+        text: '我零基础，想学会看概率报告', idempotencyKey: 'key-start-gen', action: 'start', status: 'generating',
+      }));
+      const live = useGoalLive();
+      live.reset();
+      await live.resumeById('gc_pending');
+
+      // 首帧：等待态优先，不是失败；无 failed 气泡/无「首轮对话失败」
+      expect(live.pendingStatus).toBe('generating');
+      expect(live.messages.some((m) => m.failed === true)).toBe(false);
+      expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+
+      apiMock.getGoalConversation.mockResolvedValueOnce(aiLandedEnvelope());
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(live.pendingStatus).toBe('');
+      expect(live.failed).toBe('');
+      expect(live.messages.some((m) => m.failed === true)).toBe(false);
+      expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+      expect(live.messages.some((m) => m.role === 'ai' && m.content === '第一轮回复')).toBe(true);
+      expect(apiMock.getGoalConversation).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('刷新 GET pending=generating（reply）：等待期间不落失败气泡；仍在生成时持续轮询，落库后整页替换', async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.getGoalConversation.mockReset();
+      apiMock.getGoalConversation.mockResolvedValue(generatingEnvelope({
+        text: '我零基础，想学会看概率报告', idempotencyKey: 'key-reply-gen', action: 'reply', status: 'generating',
+      }));
+      const live = useGoalLive();
+      live.reset();
+      await live.resumeById('gc_pending');
+      expect(live.pendingStatus).toBe('generating');
+      expect(live.messages.some((m) => m.failed === true)).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(8000);
+      // 仍在生成：没有被判失败，也没有叠失败气泡
+      expect(live.pendingStatus).toBe('generating');
+      expect(live.messages.some((m) => m.failed === true)).toBe(false);
+      expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+
+      apiMock.getGoalConversation.mockResolvedValue(aiLandedEnvelope());
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(live.pendingStatus).toBe('');
+      expect(live.failed).toBe('');
+      expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+      expect(live.messages.some((m) => m.role === 'ai' && m.content === '第一轮回复')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('自动对账跨过后端 180s 硬超时不提前放弃：182s 落库仍自动回填', async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.getGoalConversation.mockReset();
+      apiMock.getGoalConversation.mockResolvedValue(generatingEnvelope({
+        text: '我零基础，想学会看概率报告', idempotencyKey: 'key-start-long', action: 'start', status: 'generating',
+      }));
+      const live = useGoalLive();
+      live.reset();
+      await live.resumeById('gc_pending');
+      await vi.advanceTimersByTimeAsync(180_000);
+      // 后端 180s 硬上限刚过：客户端仍保持等待并继续轮询（旧 45×4s 会在这里停轮）
+      expect(live.pendingStatus).toBe('generating');
+      expect(live.failed).toBe('start');
+      apiMock.getGoalConversation.mockResolvedValue(aiLandedEnvelope());
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(live.pendingStatus).toBe('');
+      expect(live.failed).toBe('');
+      expect(live.messages.some((m) => m.role === 'ai' && m.content === '第一轮回复')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('轮询到 240s 上限仍 generating：转明确 failed（不留无出口等待态）', async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.getGoalConversation.mockReset();
+      apiMock.getGoalConversation.mockResolvedValue(generatingEnvelope({
+        text: '我零基础，想学会看概率报告', idempotencyKey: 'key-reply-stuck', action: 'reply', status: 'generating',
+      }));
+      const live = useGoalLive();
+      live.reset();
+      await live.resumeById('gc_pending');
+      await vi.advanceTimersByTimeAsync(244_000);
+      expect(live.pendingStatus).toBe('failed');
+      expect(live.messages.some((m) => m.role === 'ai' && m.failed === true)).toBe(true);
+      expect(live.getRetryKey()).toBe('key-reply-stuck');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('慢首轮 SSE：90s 无活动（心跳被代理缓冲）不触发超时误判，100s 后成功落地', async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.streamStartGoalConversation.mockReset();
+      let resolveStream!: (env: GoalConversationEnvelope) => void;
+      apiMock.streamStartGoalConversation.mockImplementationOnce((_text: string, _opts: unknown, handlers: { signal?: AbortSignal }) => new Promise<GoalConversationEnvelope>((resolve, reject) => {
+        resolveStream = resolve;
+        handlers.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError', cancelled: true })), { once: true });
+      }));
+      const live = useGoalLive();
+      live.reset();
+      const pending = live.send('开始');
+      await vi.advanceTimersByTimeAsync(100_000);
+      // 旧 90s 停滞看门狗会在这里 timedOut → failed='start'；新阈值 240s 保持等待
+      expect(live.sending).toBe(true);
+      expect(live.failed).toBe('');
+      resolveStream(makeEnvelope({
+        userVisible: '慢但成功的回复',
+        internal: { core: { conversationId: 'gc_slow', stage: 'understanding', confidence: 0.5, isCompleted: false }, ext: { goalConversation: { understanding: {}, quickReplies: [] } } },
+      }));
+      await pending;
+      expect(live.sending).toBe(false);
+      expect(live.failed).toBe('');
+      expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+      expect(live.messages.some((m) => m.role === 'ai' && m.content === '慢但成功的回复')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('SSE transport 失败回落非流式：看门狗按回退窗口续期（120s 慢回退不误杀）且复用同一幂等键', async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.streamStartGoalConversation.mockReset();
+      apiMock.startGoalConversation.mockReset();
+      let sseKey = '';
+      apiMock.streamStartGoalConversation.mockImplementationOnce((_text: string, _opts: unknown, handlers: { onDelta?: (t: string) => void; signal?: AbortSignal; idempotencyKey?: string }) => {
+        sseKey = handlers.idempotencyKey || '';
+        return Promise.reject(Object.assign(new Error('connect timeout'), { transport: true }));
+      });
+      let resolveFallback!: (env: GoalConversationEnvelope) => void;
+      let fallbackKey = '';
+      apiMock.startGoalConversation.mockImplementationOnce((_text: string, opts: { idempotencyKey?: string }) => {
+        fallbackKey = opts.idempotencyKey || '';
+        return new Promise<GoalConversationEnvelope>((resolve) => { resolveFallback = resolve; });
+      });
+      const live = useGoalLive();
+      live.reset();
+      const pending = live.send('开始');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(apiMock.startGoalConversation).toHaveBeenCalledTimes(1);
+      expect(fallbackKey).toBe(sseKey);
+      expect(fallbackKey).not.toBe('');
+      await vi.advanceTimersByTimeAsync(120_000);
+      // 旧实现沿用核发时的 90s 看门狗：回退到 90s 被 killTurn 掐成「首轮对话失败」
+      expect(live.sending).toBe(true);
+      expect(live.failed).toBe('');
+      resolveFallback(makeEnvelope({
+        userVisible: '慢但成功的回复',
+        internal: { core: { conversationId: 'gc_slow', stage: 'understanding', confidence: 0.5, isCompleted: false }, ext: { goalConversation: { understanding: {}, quickReplies: [] } } },
+      }));
+      await pending;
+      expect(live.failed).toBe('');
+      expect(live.sending).toBe(false);
+      expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+      expect(live.messages.some((m) => m.role === 'ai' && m.content === '慢但成功的回复')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pending generating 期间 confirm/supplement 不并发发起新回合', async () => {
+    vi.useFakeTimers();
+    const live = useGoalLive();
+    try {
+      apiMock.getGoalConversation.mockReset();
+      apiMock.streamReplyGoalConversation.mockReset();
+      apiMock.streamRegenerateGoalConversation.mockReset();
+      apiMock.getGoalConversation.mockResolvedValue(generatingEnvelope({
+        text: '我零基础，想学会看概率报告', idempotencyKey: 'key-reply-busy', action: 'reply', status: 'generating',
+      }));
+      live.reset();
+      await live.resumeById('gc_pending');
+      expect(live.pendingStatus).toBe('generating');
+      await live.confirm();
+      await live.supplement('再补充一点');
+      expect(apiMock.streamReplyGoalConversation).not.toHaveBeenCalled();
+      expect(apiMock.streamRegenerateGoalConversation).not.toHaveBeenCalled();
+      expect(live.sending).toBe(false);
+    } finally {
+      live.reset();
+      vi.useRealTimers();
+    }
+  });
+
+  it('generating 时手动重试走同一幂等键并先清自动轮询（不并发两条请求）', async () => {
+    vi.useFakeTimers();
+    const live = useGoalLive();
+    try {
+      apiMock.getGoalConversation.mockReset();
+      apiMock.streamReplyGoalConversation.mockReset();
+      let resolveRetry!: (env: GoalConversationEnvelope) => void;
+      apiMock.streamReplyGoalConversation.mockImplementationOnce(() => new Promise<GoalConversationEnvelope>((resolve) => {
+        resolveRetry = resolve;
+      }));
+      apiMock.getGoalConversation.mockResolvedValue(generatingEnvelope({
+        text: '我零基础，想学会看概率报告', idempotencyKey: 'key-reply-retry', action: 'reply', status: 'generating',
+      }));
+      live.reset();
+      await live.resumeById('gc_pending');
+      const pollsBefore = apiMock.getGoalConversation.mock.calls.length;
+      const retrying = live.retry();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(apiMock.streamReplyGoalConversation).toHaveBeenCalledWith(
+        'gc_pending', '我零基础，想学会看概率报告', expect.anything(), expect.objectContaining({ idempotencyKey: 'key-reply-retry' }),
+      );
+      await vi.advanceTimersByTimeAsync(8000);
+      // 手动重试后自动轮询已停：不会再多打 GET，也不会有第二条回合并发
+      expect(apiMock.getGoalConversation.mock.calls.length).toBe(pollsBefore);
+      expect(apiMock.streamReplyGoalConversation).toHaveBeenCalledTimes(1);
+      resolveRetry(makeEnvelope({
+        userVisible: '重试后的完整回复',
+        internal: { core: baseCore, ext: { goalConversation: { understanding: {}, quickReplies: [] } } },
+      }));
+      await retrying;
+      expect(live.failed).toBe('');
+      expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+      expect(live.messages.some((m) => m.role === 'ai' && m.content === '重试后的完整回复')).toBe(true);
+    } finally {
+      live.reset();
+      vi.useRealTimers();
+    }
+  });
+});

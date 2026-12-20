@@ -14,8 +14,11 @@ export function useGoalStatusCopy(
   showProposal: Ref<boolean>,
   phase: Ref<GoalPhase>
 ) {
+  /* 刷新恢复时 GET pending=generating（服务端仍在生成/已开始跑）：这是等待态，不是失败——
+     不能显示「首轮对话失败」，也不能禁用输入假装失败。只有 failed 或超时才走失败分支。 */
+  const pendingGenerating = computed(() => live.pendingStatus === 'generating');
   /* 首轮 start 失败且尚无任何 AI 回复：底部输入框不能继续「假装能问」，否则用户会再次失败 */
-  const startFailed = computed(() => live.failed === 'start' && !live.stopped);
+  const startFailed = computed(() => live.failed === 'start' && !live.stopped && !pendingGenerating.value);
   /* 停止等待 ≠ 取消任务：SSE/非流式都只中止本页请求，服务端生成可能仍在继续。
      有会话时「查看最新进展」走快照回读（useGoalLive.retry），无会话（首轮未创建）只能重新开始。 */
   const stoppedWaitText = computed(() =>
@@ -59,6 +62,7 @@ export function useGoalStatusCopy(
     }
     if (startFailed.value) return '首轮对话失败，请先重试';
     if (live.stopped) return '已停止等待，可先查看进展或重新开始';
+    if (pendingGenerating.value) return '回复仍在生成中，自动同步中…';
     // 方案已成形（2026-11-18）：输入框的职责从「回答澄清问题」变成「说调整 or 去确认」，
     // 占位符必须跟着阶段走，否则用户还在按「回答问题」理解这个框，不知道可以直接确认。
     if (live.stage === 'proposing' && live.proposal) {
@@ -69,5 +73,5 @@ export function useGoalStatusCopy(
     return isNarrow.value ? '回答问题，或补充基础、时间…' : '回答导师的问题，或补充你的基础、时间和限制…';
   });
 
-  return { startFailed, stoppedWaitText, stoppedRetryLabel, entryPlaceholder, terminalLocked, chatPlaceholder };
+  return { startFailed, pendingGenerating, stoppedWaitText, stoppedRetryLabel, entryPlaceholder, terminalLocked, chatPlaceholder };
 }

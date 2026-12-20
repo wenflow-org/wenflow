@@ -299,8 +299,10 @@ const recovery = createGoalLiveRecovery({
   applySnapshot: (env, gen) => { applyEnvelope(env, { replaceMessages: true }, gen); },
 });
 
-/** 发送停滞阈值：90s 无任何传输活动（delta/服务端心跳）即判死 */
-const GOAL_SEND_STALL_TIMEOUT_MS = 90_000;
+/** 发送停滞阈值 240s（> 后端 180s 硬超时；旧 90s 会把代理缓冲 `: hb` / 首轮 60–90s 慢回合误判成 failed='start'）；总闸 600s 保留 */
+const GOAL_SEND_STALL_TIMEOUT_MS = 240_000;
+/** 非流式回退期间没有 SSE 心跳续命：330s 覆盖 AI_REQUEST_TIMEOUT(300s) 超时 + 余量，不再沿用旧 90s 余时 */
+const GOAL_FALLBACK_WATCHDOG_MS = 330_000;
 /** 单次发送总闸：心跳只证明传输活着，总闸保证永挂任务最终有超时出口 */
 const GOAL_SEND_TOTAL_TIMEOUT_MS = 600_000;
 
@@ -333,9 +335,9 @@ async function run(
     timedOut = true;
     abortRef?.abort();
   };
-  const armWatchdog = () => {
+  const armWatchdog = (ms: number = GOAL_SEND_STALL_TIMEOUT_MS) => {
     if (watchdog) window.clearTimeout(watchdog);
-    watchdog = window.setTimeout(killTurn, GOAL_SEND_STALL_TIMEOUT_MS);
+    watchdog = window.setTimeout(killTurn, ms);
   };
   const abort = new AbortController();
   const abortRef = abort;
@@ -408,6 +410,9 @@ async function run(
         throw streamError;
       } else {
         // 传输层失败且未收到任何内容：回退非流式重发（复用同一 idempotencyKey 避免重复调模型）
+        // 回退请求走 axios（300s，无 SSE 心跳）：必须把停滞看门狗重新按回退窗口续上，
+        // 否则沿用 SSE 阶段剩下的旧 90s 期限，长回合会在回退中途被 killTurn 掐成「首轮失败」。
+        armWatchdog(GOAL_FALLBACK_WATCHDOG_MS);
         if (action === 'start') {
           env = await waitForFallback(startGoalConversation(text, { materialIds: attachedMaterialIds.value, ...topicEntry, idempotencyKey }));
         } else if (action === 'confirm') {
@@ -508,7 +513,8 @@ function abortForUnmount() {
 
 async function send(text: string, skipUserPush = false) {
   const t = text.trim();
-  if (!t || sending.value || stopped.value) return;
+  // generating 等待态（刷新恢复自动对账中）：不接新消息/编辑重发，防与在途回合并发；等恢复/失败后再操作
+  if (!t || sending.value || stopped.value || pendingStatus.value === 'generating') return;
   // 先上屏，再等 AI（与 supplement 一致）；skipUserPush=true 时调用方已替换消息（内联编辑）
   if (!skipUserPush) pushMessage({ role: 'user', content: t, time: nowTime() });
   started.value = true;
@@ -522,7 +528,8 @@ async function send(text: string, skipUserPush = false) {
 }
 
 async function confirm(retryKey?: string) {
-  if (!conversationId.value || sending.value || stopped.value) return;
+  // generating 等待态：自动对账/重试进行中，确认动作不得与在途回合并发（走同 key 的 run 会先清轮询）
+  if (!conversationId.value || sending.value || stopped.value || pendingStatus.value === 'generating') return;
   const label = '确认并生成路径';
   pushMessage({ role: 'user', content: label, time: nowTime() });
   setGoalConversationMsgs(JSON.stringify(messages.value.slice(-60)));
@@ -531,7 +538,7 @@ async function confirm(retryKey?: string) {
 
 async function supplement(text: string) {
   const t = text.trim();
-  if (!conversationId.value || !t || sending.value || stopped.value) return;
+  if (!conversationId.value || !t || sending.value || stopped.value || pendingStatus.value === 'generating') return;
   pushMessage({ role: 'user', content: t, time: nowTime() });
   await run('supplement', t);
 }
@@ -705,6 +712,7 @@ export function useGoalLive() {
     sending,
     streamingText,
     failed,
+    pendingStatus,
     failedMessage,
     startFailureMessage,
     resumeErrorStatus,

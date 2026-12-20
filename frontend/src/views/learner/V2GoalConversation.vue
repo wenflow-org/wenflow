@@ -88,7 +88,9 @@
 
         <!-- 会话态内 start 失败：错误条 + 重试（初始态 errorbar 在此视图不渲染）；
              主动停止走「已停止」分支，不误报「连接失败」 -->
-        <div v-if="live.failed === 'start' && !live.stopped" class="errorbar chat__errorbar">
+        <!-- 刷新恢复的 generating 等待态不是失败：由下方 typing 块显示「回复仍在生成中，自动同步中…」，
+             这里只在明确失败/超时后才出错误条（否则会误报「首轮对话失败」） -->
+        <div v-if="live.failed === 'start' && !live.stopped && live.pendingStatus !== 'generating'" class="errorbar chat__errorbar">
           {{ live.startFailureMessage }}<button type="button" class="errorbar__retry" @click="doRetry">重试</button>
         </div>
         <div v-else-if="live.stopped" class="errorbar chat__errorbar" role="status">
@@ -156,7 +158,7 @@
                此前这里挂的是完整 AI 气泡壳（白底+描边+阴影），气泡内只有三个点，
                首轮看就是「一整条空框」；第 4 轮起又因内容宽度不同读成悬浮三点。
                现在整态走 .msg--typing：不计气泡壳、宽度随内容，所有轮次同一副面孔。 -->
-          <div v-if="live.sending && !live.streamingText" class="msg msg--ai msg--typing">
+          <div v-if="(live.sending || live.pendingStatus === 'generating') && !live.streamingText" class="msg msg--ai msg--typing">
             <div class="msg__content">
               <div class="msg__typing" role="status">
                 <span class="msg__typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -230,7 +232,7 @@
         <!-- 方案协商入口（2026-11-18 用户复选：保持在输入框上方）：
              确认动作与输入区同组，不随消息流滚走；方案正文与调整快选仍在上方对话里。
              入口只负责打开方案卡，确认动作发生在卡内。 -->
-        <div v-if="loggedIn && live.started && !live.sending && live.stage === 'proposing' && live.proposal && !showProposal" class="proposal-invite">
+        <div v-if="loggedIn && live.started && !live.sending && live.pendingStatus !== 'generating' && live.stage === 'proposing' && live.proposal && !showProposal" class="proposal-invite">
           <span class="proposal-invite__doc" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5L14 3.5zM8 12h8v1.5H8V12zm0 4h8v1.5H8V16z"/></svg></span>
           <div class="proposal-invite__text">
             <strong class="proposal-invite__title">学习方案 · 待确认</strong>
@@ -291,8 +293,8 @@
               v-if="!live.sending"
               type="button"
               class="composer__send"
-              :class="{ 'composer__send--off': startFailed || showProposal || !!live.stopped || terminalLocked || !input.trim() }"
-              :disabled="startFailed || showProposal || !!live.stopped || terminalLocked || !input.trim()"
+              :class="{ 'composer__send--off': startFailed || live.pendingStatus === 'generating' || showProposal || !!live.stopped || terminalLocked || !input.trim() }"
+              :disabled="startFailed || live.pendingStatus === 'generating' || showProposal || !!live.stopped || terminalLocked || !input.trim()"
               aria-label="发送"
               @click="doSend"
             >

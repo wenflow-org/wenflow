@@ -49,6 +49,11 @@ export function useGoalConversation() {
   const fields = useGoalFields(live);
   const stage = useGoalStageNav(live, proposal.phase);
   const status = useGoalStatusCopy(live, viewport.isNarrow, proposal.showProposal, proposal.phase);
+  /* 刷新恢复的 pending generating 等待态：覆盖按秒切换的常规等待文案，统一说「自动同步中」
+     （不是失败/不是超时）；正常流式发送时仍读 useGoalProposalFlow 的阶段文案。 */
+  const pendingAwareChatWaitText = computed(() =>
+    live.pendingStatus === 'generating' && !live.sending ? '回复仍在生成中，自动同步中…' : proposal.chatWaitText.value
+  );
   const chatScroll = useGoalChatScroll(live, proposal.proposalInviteVisible, viewport.syncVvh);
   const editing = useGoalMessageEditing(live);
   const generation = useGoalGenerationTracking(live, recentGoalsUserId, proposal.phase);
@@ -102,6 +107,8 @@ export function useGoalConversation() {
     const ke = e as KeyboardEvent | undefined;
     if (ke && (ke.isComposing || ke.keyCode === 229)) return;
     if (status.startFailed.value) return;
+    // 刷新恢复的 generating 等待态：自动对账进行中，暂不接新消息（避免与在途回合并发写同一会话）
+    if (status.pendingGenerating.value) return;
     const t = inputApi.input.value.trim();
     if (!t || live.sending) return;
     inputApi.input.value = '';
@@ -120,7 +127,7 @@ export function useGoalConversation() {
   }
 
   async function startWith(seed: string) {
-    if (live.sending) return;
+    if (live.sending || live.pendingStatus === 'generating') return;
     try {
       await live.send(seed);
     } catch {
@@ -317,6 +324,7 @@ export function useGoalConversation() {
     onBoxDragLeave: materials.onBoxDragLeave,
     onBoxDrop: materials.onBoxDrop,
     startFailed: status.startFailed,
+    pendingGenerating: status.pendingGenerating,
     stoppedWaitText: status.stoppedWaitText,
     stoppedRetryLabel: status.stoppedRetryLabel,
     entryPlaceholder: status.entryPlaceholder,
@@ -333,7 +341,7 @@ export function useGoalConversation() {
     proposalDismissed: proposal.proposalDismissed,
     proposalReviewRequested: proposal.proposalReviewRequested,
     showProposal: proposal.showProposal,
-    chatWaitText: proposal.chatWaitText,
+    chatWaitText: pendingAwareChatWaitText,
     genWaitText: proposal.genWaitText,
     doConfirm: proposal.doConfirm,
     dismissProposalX: proposal.dismissProposalX,

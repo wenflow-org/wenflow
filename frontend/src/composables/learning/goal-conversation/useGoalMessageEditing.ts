@@ -31,7 +31,7 @@ export function useGoalMessageEditing(live: ReturnType<typeof useGoalLive>) {
   const editingMsgId = ref<string | null>(null);
   const editingText = ref('');
   function canEditMessage(msg: LiveMessage): boolean {
-    if (live.sending || editingMsgId.value) return false;
+    if (live.sending || live.pendingStatus === 'generating' || editingMsgId.value) return false;
     if (live.isCompleted || live.stage === 'completed' || !!live.stopped) return false;
     const lastUserIdx = live.messages.map((x) => x.role).lastIndexOf('user');
     return lastUserIdx >= 0 && live.messages[lastUserIdx] === msg;
