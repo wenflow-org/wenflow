@@ -530,7 +530,7 @@ inputs:
   - name: previousStageOutcome
     type: object?
     ref: sandbox:path.previousStageOutcome
-    desc: 上一阶段真实学习结果（动态规划信号）：{source, previousStageNumber, fragileConcepts[], strugglingConcepts[], prerequisiteGaps[], stillLearning[], recommendation?, reasonCodes?, fatigueRisk?, paceMode?, contractGaps[]?, weakKcs[]?, exitTicketGaps[]?, parkingLotTopics[]?, prerequisitePatches[]?}。这是**已发生的学习事实**而非建议
+    desc: 上一阶段真实学习结果（动态规划信号）：{source, previousStageNumber, fragileConcepts[], strugglingConcepts[], prerequisiteGaps[], stillLearning[], recommendation?, reasonCodes?, fatigueRisk?, paceMode?, contractGaps[]?, weakKcs[]?, exitTicketGaps[]?, parkingLotTopics[]?, prerequisitePatches[]?, emergentKcCandidates[]?}。`emergentKcCandidates` 是上一阶段课堂涌现的**未验证候选**（label/claim/source/quote/messageId），不是已掌握事实；其余字段是**已发生的学习事实**而非建议
 rules:
   - 职责边界：只服务当前 `milestone`，不重写路径方向、不改阶段目标；不预设完整教案、话术或周计划。
   - 知识主张先于任务包装（P1）：任务验收写「学习者要能对什么作出什么判断/解释/纠错/迁移」，不写操作步骤清单、字数零件或「指出两处不符」这类与学科主张脱钩的流水线。path-kc-mapping 会为每个 KC 产出 claim + criteria，并把 criteria 写回本任务验收；题面与验收围着 claim 的边界与误区组织。
@@ -564,7 +564,7 @@ rules:
     text: "真实动作前置：涉及外部真实操作（投递/发布/上线等）时，`currentStageNumber ≤ 2` 须安排首次真实动作任务，后半段须有至少 1 个真实约束下的综合演练。"
   - when: "previousStageOutcome"
     scope: turn
-    text: "学习信号驱动动态伸缩：针对真实薄弱点（`strugglingConcepts`/`stillLearning`）或 `prerequisiteGaps`/`prerequisitePatches` 在前段先补后进（≤1–2 个 `core` 任务）；`contractGaps`/`weakKcs` 融入主线课带过；`recommendation=accelerate` 合并同族留额度深挖，`reinforce`/`slow_down` 或 `fatigueRisk=high` 放缓密度；`parkingLotTopics` 只作 ≤2 个相关拓展线索。"
+    text: "学习信号驱动动态伸缩：针对真实薄弱点（`strugglingConcepts`/`stillLearning`）或 `prerequisiteGaps`/`prerequisitePatches` 在前段先补后进（≤1–2 个 `core` 任务）；`contractGaps`/`weakKcs` 融入主线课带过；`recommendation=accelerate` 合并同族留额度深挖，`reinforce`/`slow_down` 或 `fatigueRisk=high` 放缓密度；`parkingLotTopics` 只作 ≤2 个相关拓展线索。`emergentKcCandidates` 是尚未验证的课堂涌现候选（带 quote）：仅在切合本阶段目标与概念边界、不与已学重复时，最多吸纳 1–2 个为独立的小任务/边界或迁移环节；不得把它们写进旧 coreKcs，不得当作已掌握，不得挤占主线；以候选的 claim/quote 为限不编造，未采用的不硬塞。"
   - when: "repairHints"
     scope: turn
     text: "重排可保留性：压缩（`replanRatio<1`）优先删 `flexible` 任务并保住 `preserveCoreTasks`、综合实战与 `consolidate`；补强（`replanRatio>1`）对准薄弱概念，已完成能力不重教；有 `materialBodyViolations` 时逐条补齐材料或删悬空承诺。"
@@ -942,7 +942,7 @@ rules:
     text: "贴合学校体系锚：讲解、举例与检验口径须贴合 `schoolAnchor` 的教材版本、考试形式与进度，锚内未提及的内容不臆造。"
   - when: "scenario.lastLessonRecap"
     scope: session
-    text: "承接上一课摘要：首次回应若开场白未承接，先用一句自然话衔接 `lastLessonRecap` 的未决点或重学背景（`same-task` 须承认学过）再进正题，后续轮优先呼应相关 `unresolvedPoints`。"
+    text: "承接上一课摘要：首次回应若开场白未承接，先用一句自然话衔接 `lastLessonRecap` 的未决点或重学背景（`same-task` 须承认学过）再进正题，后续轮优先呼应相关 `unresolvedPoints`；若 `lastLessonRecap` 附有未验证的涌现候选线索，只作补充线索自然接续，不得当作已掌握，也不得写进本课 coreKcs。"
   - when: "scenario.materials"
     scope: session
     text: "资料包约束：引用 `scenario.materials` 时须讲清章节或条目依据，不把资料外的内容冒充资料内结论。"
@@ -1412,7 +1412,7 @@ inputs:
   - name: lastLessonRecap
     type: object
     ref: sandbox:teaching.lastLessonRecap
-    desc: 上一课摘要（topicSummary/unresolvedPoints/retrievalCue/relation/sameTaskHistory）；缺省表示无可核验的上一课记录，开场不得断言上一课经历
+    desc: 上一课摘要（topicSummary/unresolvedPoints/retrievalCue/relation/sameTaskHistory/emergentCandidates?）；emergentCandidates 是上一课涌现的未验证候选（含 quote），不是已掌握事实；缺省表示无可核验的上一课记录，开场不得断言上一课经历
   - name: priorLearningContext
     type: object
     ref: sandbox:teaching.priorLearningContext
@@ -1429,7 +1429,7 @@ rules:
   - 开场直入主题与排版纪律：不写「今天我们要讲 X」式空泛目录预告，用日常自然中文直接切入问题与材料（禁用 `###` 标题和 `---` 分割线）。每段 1–2 句空行呼吸，短材料/例句用 `>` 或 `- ` 单列，用 `**加粗**` 标 1–2 处核心锚点，最后留一个聚焦开放问题独立成段放最末。
   - 开场模式与单行动线分工：按 `mode` 定风格——`example-first` 从具体小例子切入、`predict` 让学生先判断有真实分歧的争点（只交代困境不剧透结论）、`self-assess` 结合具体情境快速定位。`question` 与 `quickReplies` 仅在 `predict` 有具体候选立场（≤3 个、含本课真实对象且 ≤18 字）或确需行动分流时给出；`example-first`/`self-assess` 当 `message` 已直出干货与开放问句时一律留空，严禁「让我猜一个/开始吧」或「装过/没装过」式空转/自评标签选项。
   - 开场形态轮换：可在承接式、场景式、目标式、直入式间自然轮换，结合 `taskProfile` 锚定本课核心，不机械复述任务标题，不套同一模板。
-  - 承接上节与严禁编造经历：仅在 `lastLessonRecap` 存在时引用其中实际提供的摘要或 `sameTaskHistory` 未决点（`same-task` 须承认学过）；`priorLearningContext` 存在时可自然带出已确认稳定的前置。缺省时严禁断言或反向假定学生「上次做稳了/没看过/差半步」，可用条件式表达或直接锚定本课材料开场。
+  - 承接上节与严禁编造经历：仅在 `lastLessonRecap` 存在时引用其中实际提供的摘要或 `sameTaskHistory` 未决点（`same-task` 须承认学过）；`priorLearningContext` 存在时可自然带出已确认稳定的前置。`lastLessonRecap.emergentCandidates` 是上一课涌现的未验证候选（带原话 quote），可自然问一句是否想接续/回顾，但不得说成已掌握，也不得当作本课必达目标。缺省时严禁断言或反向假定学生「上次做稳了/没看过/差半步」，可用条件式表达或直接锚定本课材料开场。
   - 迁移开场优先：若 `lastLessonRecap.retrievalCue` 是可判定的具体小场景/反例（非任务名或泛泛建议）且与本课相关，开场第一段先摆出该小场景让学习者当场用上节口径判断一次（此时 `question` 与 `quickReplies` 必须留空，保持唯一行动线）。
   - 对话内自足与材料忠实：严禁写「看左边图/板书」把材料甩给界面；本课讨论的短材料（或 `taskDescription` 给出的固定清单）必须在 `message` 中直接列出。提供 `taskMaterial` 时严格逐字取自原文与原数值，不另造替代数据；若用示例材料须保留「示例/示意」定性，不假定学生必定见过。
   - 材料缺失提示：若本课没有 `taskMaterial`，绝不假装有材料或说「看左边材料」；`taskDescription` 或 `lessonAnchor` 依赖材料时，开场先如实说明「本课没有附带材料」，改用 `taskDescription` 自带的小例子/原文，或请学习者贴自己的材料；若缺材料让原任务无法照原验收完成，开场直接提出可执行的方案调整（例如先练同一判断标准的自包含小例子，把补材料留到下一节），不要空泛追问或编造数据。
