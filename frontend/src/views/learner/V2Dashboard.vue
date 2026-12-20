@@ -80,7 +80,16 @@
                    进度条改按今日任务状态（未开始/进行中/已完成），不再有假目标。 -->
               <div class="action__foot">
                 <div class="action__today">
-                  <div v-if="todayTask" class="action__today-bar"><i :style="{ width: todayBarPct + '%' }"></i></div>
+                  <!-- 2026-12-20 P1：今日任务只给离散三态（未开始/进行中/已完成）的带标状态签+真实已学分钟。
+                       此前 in_progress 画 50% 蓝条、下方又写「整体 N%」（路径总进度），两条同色读数
+                       无标签、同屏并排，用户把 50% 蓝条当成路径完成度，与「整体 0%」当面打架。
+                       没有今日目标/分母就不画百分比填充条；路径完成度只由底栏「路径总进度 N%」承担。 -->
+                  <span
+                    v-if="todayTask"
+                    class="action__today-state"
+                    :class="`action__today-state--${todayTaskStateKey}`"
+                    :aria-label="`今日任务状态：${todayTaskStateLabel}`"
+                  >今日任务 · {{ todayTaskStateLabel }}</span>
                   <span :title="todayProgressTitle">{{ todayProgressText }}</span>
                 </div>
                 <!-- 调控提醒位（2026-09-27）：有待确认的调整建议时在行动卡就地露头，
@@ -114,7 +123,7 @@
                    与行动卡讲的是同一条路径同一阶段，合并为行动卡底部一条分隔栏。
                    2026-11-24：路径名已在卡头「来自路径」出现，底栏不再复读，只留进度与详情入口。 -->
               <div v-if="primaryPath" class="action__path">
-                <span class="action__path-pct">整体 {{ primaryPath.percent }}%</span>
+                <span class="action__path-pct">路径总进度 {{ primaryPath.percent }}%</span>
                 <router-link :to="`/learning-path/${primaryPath.id}`" class="action__path-link">路径详情 ›</router-link>
               </div>
           </section>
@@ -216,7 +225,7 @@
             <div class="path__foot">
               <div class="path__progress"><i :style="{ width: primaryPath.percent + '%' }"></i></div>
               <div class="path__nums">
-                <span>整体 {{ primaryPath.percent }}%</span>
+                <span>路径总进度 {{ primaryPath.percent }}%</span>
                 <span v-if="currentStageNote">{{ currentStageNote }}</span>
               </div>
               <router-link :to="`/learning-path/${primaryPath.id}`" class="path__detail-link">路径详情 ›</router-link>
@@ -789,11 +798,18 @@ const currentStageNote = computed(() => {
 
 const todayTaskStatus = computed(() => todayTask.value?.status || null);
 const todayTaskDone = computed(() => todayTaskStatus.value === 'completed');
-/* 进度条按任务状态：未开始 0、进行中 50、已完成 100。不再用分钟做分母。 */
-const todayBarPct = computed(() => {
-  if (todayTaskDone.value) return 100;
-  if (todayTaskStatus.value === 'in_progress') return 50;
-  return 0;
+/* 今日任务只报离散三态，不再画 0/50/100% 的填充条（2026-12-20 P1）：
+   那个 50% 没有真实分母，且与底栏「路径总进度 N%」同屏同色，被读成同一种完成度。
+   状态签只表达「未开始 / 进行中 / 已完成」，真正的进度百分比只有路径总进度一处。 */
+const todayTaskStateKey = computed<'todo' | 'doing' | 'done' | ''>(() => {
+  if (!todayTask.value) return '';
+  if (todayTaskDone.value) return 'done';
+  return todayTaskStatus.value === 'in_progress' ? 'doing' : 'todo';
+});
+const todayTaskStateLabel = computed(() => {
+  if (!todayTask.value) return '';
+  if (todayTaskDone.value) return '已完成';
+  return todayTaskStatus.value === 'in_progress' ? '进行中' : '未开始';
 });
 /* 进度文案只报真实已学分钟；今日任务状态单独说，不再造「今日目标 25 分钟」。 */
 const todayProgressText = computed(() => {
@@ -1391,6 +1407,15 @@ onMounted(() => {
 /* P1-6（2026-10-04）：span 须可收缩（flex-shrink+min-width:0+ellipsis），否则 nowrap 文案
    在 390 视口把整行撑出屏（实测溢出 107px、「去处理」按钮落在屏外不可点） */
 .action__today span { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 今日任务状态签：与「路径总进度」分属两种读数，单独一枚带标 chip 区分（2026-12-20 P1） */
+.action__today .action__today-state {
+  flex: none; overflow: visible; text-overflow: clip;
+  padding: 1px 7px; border-radius: var(--wf-radius-sm);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.5;
+  color: var(--muted); background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.action__today .action__today-state--doing { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 11%, transparent); }
+.action__today .action__today-state--done { color: var(--green-ink); background: color-mix(in srgb, var(--green) 12%, transparent); }
 /* 调控提醒位（2026-09-27）：有要拍板的调整时在行动卡就地露头，蓝色弱底不抢主 CTA */
 .action__control {
   display: flex; align-items: center; gap: 7px;
@@ -1415,8 +1440,6 @@ onMounted(() => {
   -webkit-box-orient: vertical;
 }
 .action__control b { color: var(--blue-deep); font-weight: 800; white-space: nowrap; }
-.action__today-bar { flex: 1; min-width: 0; height: 6px; border-radius: var(--wf-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
-.action__today-bar i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--wf-ease-out); }
 .action__examples { display: flex; gap: 4px 18px; flex-wrap: wrap; }
 /* 快捷示例（空态卡的点击建议）：2026-12-17 用户走查——蓝描边芯片与主 CTA 抢视觉，
    改为无框文字入口（36px 热区不变）；点击仍带 seed 直达目标规划。 */

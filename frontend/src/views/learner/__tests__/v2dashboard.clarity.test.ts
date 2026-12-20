@@ -184,6 +184,32 @@ describe('学习台今日进度：只报真实已学分钟，不造今日目标�
     expect(w.find('.action__today').text()).not.toContain('25 分钟');
     expect(w.find('.action__today').classes()).not.toContain('action__today--over');
   });
+
+  it('进行中不画 0/50/100 假填充条：今日任务用带标状态签，路径进度单独标「路径总进度」（2026-12-20 P1）', async () => {
+    const active = {
+      ...COMPLETED_PATH,
+      status: 'active',
+      learningProgress: { percent: 0 },
+      milestones: [
+        {
+          title: '阶段一',
+          subtasks: [
+            { id: 't1', title: '第一步', status: 'in_progress', estimatedMinutes: 25 },
+            { id: 't2', title: '第二步', status: 'todo', estimatedMinutes: 25 },
+          ],
+        },
+      ],
+    };
+    const w = await mountDashboard({ copy: guidanceCopy(), paths: [active], sessions: [todaySession()] });
+    // 那条无分母的 50% 蓝条已撤：不再与底栏「整体 0%」并排误导
+    expect(w.find('.action__today-bar').exists()).toBe(false);
+    expect(w.find('.action__today').text()).not.toContain('50%');
+    expect(w.find('.action__today-state').text()).toBe('今日任务 · 进行中');
+    expect(w.find('.action__today-state').attributes('aria-label')).toBe('今日任务状态：进行中');
+    // 路径完成度只有一处、且明确标成路径总进度
+    expect(w.find('.action__path-pct').text()).toBe('路径总进度 0%');
+    expect(w.find('.action__path').text()).not.toContain('今日已学');
+  });
 });
 
 describe('学习台页头（2026-11-29 定稿）', () => {

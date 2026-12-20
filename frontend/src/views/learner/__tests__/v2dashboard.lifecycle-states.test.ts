@@ -203,7 +203,9 @@ describe('学习台全生命周期状态检查', () => {
     });
     expect(w.find('.action__actions .btn-primary').text()).toBe('开始学习');
     expect(w.find('.action__today').text()).toContain('今日已学 0 分钟 · 这节课还没开始');
-    expect(w.find('.action__today-bar i').attributes('style')).toContain('width: 0%');
+    // 2026-12-20 P1：不再画 0/50/100% 的假填充条；今日任务只报离散状态签，路径进度只有底栏一处
+    expect(w.find('.action__today-bar').exists()).toBe(false);
+    expect(w.find('.action__today-state').text()).toBe('今日任务 · 未开始');
     // 2026-12-05 走查：连续天数断档时不再喊「点亮第 1 天连续记录」（把读数说成任务），
     // 也不带火焰图标；只说「随时可以开始」。
     expect(w.find('.week__note').text()).toBe('还没开始学习，随时可以从第一小节切入');
@@ -242,7 +244,11 @@ describe('学习台全生命周期状态检查', () => {
     expect(w.find('.action__actions .btn-primary').text()).toBe('继续学习');
     expect(w.find('.action__reason').text()).toContain('接着上次的进度继续');
     expect(w.find('.action__today').text()).toContain('今日已学 12 分钟 · 继续上次进度');
-    expect(w.find('.action__today-bar i').attributes('style')).toContain('width: 50%');
+    // 2026-12-20 P1：进行中不再冒充 50% 完成度；状态用「今日任务 · 进行中」签，路径进度另标「路径总进度」
+    expect(w.find('.action__today-bar').exists()).toBe(false);
+    expect(w.find('.action__today-state').text()).toBe('今日任务 · 进行中');
+    expect(w.find('.action__today').text()).not.toContain('50%');
+    expect(w.find('.action__path-pct').text()).toMatch(/^路径总进度 \d+%$/);
     // 与今日待办是同一节，不重复渲染「最近学习」卡
     expect(w.find('.recent').exists()).toBe(false);
 

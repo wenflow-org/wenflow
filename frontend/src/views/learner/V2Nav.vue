@@ -410,7 +410,7 @@ onUnmounted(() => {
   .v2nav-topnav__link--active svg { opacity: 1; }
   .v2nav-topnav__link:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 }
-
+@media (min-width: 1024px) and (max-width: 1180px) { .v2nav-topnav { margin: 0 4px; } .v2nav-topnav__link { padding: 0 8px; gap: 5px; } } /* 2026-12-20 P1：6 项顶栏 1024–1180 余量仅 ~43px，资料库排最后、最先被挤出；收窄内衬/间距把余量抬到 ~100px，不改断点与 6 项结构 */
 /* 窄屏：顶栏标题隐藏屏（学习台/知识图谱——正文 H1 是唯一页题，P2-23 2026-10-04）左槽显品牌，
    其余屏显标题（原型同款互斥）；≥1024 品牌常驻（位置感由导航胶囊表达，原型已在桌面隐藏页题）。
    标题的 display:none 由基座规则承担，data-notitle 只负责窄屏的品牌/标题互换。 */

@@ -130,9 +130,10 @@
                 </svg>
               </span>
               <strong>学习状态正在积累中</strong>
-              <!-- 空态精简至 20 字内（2026-11-06 审计 §7.3）：原两行讲的是记录机制，
-                   对「现在该做什么」没有增量信息 -->
-              <p>完成第一次学习后，这里会记录状态曲线。</p>
+              <!-- 2026-12-20 P1：此块在 stateEmpty 之外渲染（页面已有复习/掌握/学习记录），
+                   不能再说「完成第一次学习后」——下方调控建议/复习台账可能早有真实内容。
+                   有记录时只描述曲线还在积累；真新用户由上方 state__hero 整卡承接。 -->
+              <p>{{ trendEmptyCopy }}</p>
               <router-link to="/learning-paths" class="chart__empty-cta">去开始学习</router-link>
             </div>
             <template v-else>
@@ -591,10 +592,10 @@ import {
   adjustmentModeBlockReason,
   getReplanRecommendationText,
   replanModeForRecommendation,
-  type PathAdjustmentPolicyLike,
   type ReplanSignalLike
 } from '@/utils/replanSignal';
 import { conceptBandOf } from '@/utils/graphSemantics';
+import { trendEmptyCopyFor, useLearningStatePathContext } from './useLearningStatePathContext';
 import V2Nav from './V2Nav.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import V2Footer from './V2Footer.vue';
@@ -937,6 +938,12 @@ const series = computed<Array<Omit<TrendPoint, 'x' | 'ky' | 'ly' | 'sy' | 'bx' |
 });
 
 const hasAnyLoad = computed(() => stateTrends.value.some((t) => t.lsb !== null));
+/* 趋势区空态口径（2026-12-20 P1）：本块只在页面已有数据（!stateEmpty）但 /state/trends 暂无
+   lsb 时出现。此时说「完成第一次学习后」会与下方「调控建议 / 复习台账 / 掌握分布」的真实
+   记录打架；只要存在学习记录（分钟/KPI/到期复习），就只描述曲线还在积累，不再否认已学过。 */
+const trendEmptyCopy = computed(() => trendEmptyCopyFor(
+  hasKpiData.value || dailyLoad.value.some((d) => d.minutes > 0) || reviewDue.value.length > 0
+));
 
 const chartW = 760;
 const chartH = 240;
@@ -1586,20 +1593,13 @@ const pendingAdjust = computed(() =>
   decisions.value.filter((d) => d.kind === 'path-adjust' && !dismissedAdvisories.value.includes(d.id))
 );
 
-/* 调整策略门控：「采用建议 / 确认调整」最终都走 replan（mode=overwrite 重排后续阶段 → 策略模式 replan）。
-   路径 adjustmentPolicy.allowedModes 不含 replan 时禁用入口并给原因；拉不到策略时 fail-open（=不限制，与旧路径无策略同口径）。 */
-const pathPolicies = ref<Record<string, PathAdjustmentPolicyLike | null>>({});
-const pathPoliciesLoaded = ref(false);
-async function ensurePathPolicies() {
-  if (pathPoliciesLoaded.value) return;
-  pathPoliciesLoaded.value = true;
-  try {
-    const paths = await learningAPI.getPaths();
-    const map: Record<string, PathAdjustmentPolicyLike | null> = {};
-    for (const p of paths) map[p.id] = p.adjustmentPolicy ?? null;
-    pathPolicies.value = map;
-  } catch { /* 拉不到策略不门控（fail-open） */ }
-}
+/* 当前课节（与学习台同源）+ 调整策略门控共用一次 /learning/paths，抽进 helper 守 500 行基线。
+   课节名/ID 取不到时回退 guidance.summary.path.taskTitle/taskId → stageTitle；失败静默 fail-open。 */
+const { pathPolicies, loadPathsContext, currentLesson } = useLearningStatePathContext(
+  () => String(guidance.value?.summary?.path?.pathId || '')
+);
+/* 待确认调整出现时才有策略门控需要——onMounted 已预取同一 Promise，不会重复请求。 */
+function ensurePathPolicies() { return loadPathsContext(); }
 watch(pendingAdjust, (cards) => { if (cards.length) void ensurePathPolicies(); });
 
 /** 单卡对应路径的策略禁用原因；未禁用返回空串（「采用建议/确认调整」最终都执行 replan，按策略模式 replan 校验） */
@@ -1851,15 +1851,18 @@ const svgHome = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="cur
 const guideActions = computed(() => {
   const list = guidanceCopy.value?.todayActions;
   const pathId = guidance.value?.summary?.path?.pathId || null;
-  const taskId = guidance.value?.summary?.path?.taskId || null;
-  const taskTitle = guidance.value?.summary?.path?.taskTitle || '';
+  /* 课节名/ID 优先取学习台同源的 paths→pickCurrentTask（经 currentLesson）、
+     其次 guidance.summary.path.taskTitle/taskId（快照有带时），最后才回退阶段名。 */
+  const lesson = currentLesson.value;
+  const taskId = lesson?.id || guidance.value?.summary?.path?.taskId || null;
+  const taskTitle = lesson?.title || guidance.value?.summary?.path?.taskTitle || '';
   const stageTitle = guidance.value?.summary?.path?.stageTitle || '';
   const currentFocus = taskTitle || stageTitle;
   const source = Array.isArray(list) ? [...list] : [];
   /* 建议行必须是「现在点哪个、去哪」：有 continue-learning 动作就排到第一，
      不再把「查看当前路径——回到当前任务，确认状态影响的是哪一步」这种回指句当建议。
-     任务名优先取 taskTitle，缺省用当前阶段名（summary.path.stageTitle），
-     这样标题能落到「继续『校准测量读数…』」而不是空泛的「继续学习」。
+     课节名优先用 learning/paths 的当前任务（与学习台今日行动同一节），
+     拿不到再回退 summary.path.taskTitle → stageTitle；比空泛的「继续学习」具体。
      有预警或待确认调整时让位——那两类内容要用户先看，不在这里抢动作。 */
   if (!pendingAdjust.value.length && !warnings.value.length) {
     const at = source.findIndex((item) => item?.to === 'continue-learning');
@@ -1884,7 +1887,7 @@ const guideActions = computed(() => {
   const resolve = (to?: string): string => {
     switch (to) {
       case 'continue-learning': {
-        // 2026-09-27：直达当前任务（summary.path.taskId），不再落路径详情页多一跳
+        // 2026-09-27：直达当前任务；2026-12-20 起 taskId 优先用 paths 同源当前课节（快照缺 taskId 时也能直达）
         if (taskId) return pathId ? `/learn/${taskId}?pathId=${pathId}` : `/learn/${taskId}`;
         return pathId ? `/learning-path/${pathId}` : '/dashboard';
       }
@@ -2028,6 +2031,8 @@ async function reloadAll() {
 
 onMounted(() => {
   window.addEventListener('resize', placeTip);
+  // 当前课节名/调整策略共用同一次 /learning/paths；失败静默，不阻塞其他区块
+  void loadPathsContext();
   // 各数据源独立并发，互不阻塞（skill 引导最慢，不应拖住其他区块）
   void loadTrends();
   void loadSessions();

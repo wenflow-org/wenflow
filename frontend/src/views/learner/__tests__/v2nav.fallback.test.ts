@@ -65,4 +65,17 @@ describe('V2Nav 用户兜底名（P3-1）', () => {
     // 头像菜单里的旧捷径保留，不加第二份实现
     expect(w.find('.v2nav__menu').text()).toContain('资料库');
   });
+
+  it('资料库与其余 5 项同源同序：顶栏与 dock 都从 items 渲染，链接可直接点到 /library', async () => {
+    const w = await mountNav();
+    const expected = ['学习台', '目标规划', '学习路径', '知识图谱', '学习状态', '资料库'];
+    const top = w.findAll('.v2nav-topnav__link');
+    const dock = w.findAll('.v2nav__dock-item');
+    expect(top.map((n) => n.text())).toEqual(expected);
+    expect(dock.map((n) => n.text())).toEqual(expected);
+    expect(top.map((n) => n.attributes('to'))).toEqual(['/dashboard', '/goal-conversation', '/learning-paths', '/knowledge-map', '/learning-state', '/library']);
+    expect(dock.map((n) => n.attributes('to'))).toEqual(['/dashboard', '/goal-conversation', '/learning-paths', '/knowledge-map', '/learning-state', '/library']);
+    // 任何 width 都不允许再用「少一项」的旧配置：6 列 dock 与 6 个顶栏项严格同数
+    expect(top.length).toBe(dock.length);
+  });
 });
