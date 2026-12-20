@@ -5,6 +5,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import V2Nav from '../V2Nav.vue';
 
 vi.mock('vue-router', () => ({
@@ -55,6 +57,21 @@ describe('V2Nav 用户兜底名（P3-1）', () => {
     userMock.user = { id: 'u1', name: '小明' };
     const w = await mountNav();
     expect(w.find('.v2nav__name').text()).toBe('小明');
+  });
+
+  it('长用户名在下拉里显示全名，不再被截成 wf_test_202…（菜单放宽 + 允许换行）', async () => {
+    const longName = 'wf_test_20261220_long_account_name';
+    userMock.user = { id: 'u1', name: longName };
+    const w = await mountNav();
+    expect(w.find('.v2nav__name').text()).toBe(longName);
+    const src = readFileSync(resolve(process.cwd(), 'src/views/learner/V2Nav.vue'), 'utf8');
+    const nameRule = src.slice(src.indexOf('.v2nav__name {'), src.indexOf('}', src.indexOf('.v2nav__name {')));
+    expect(nameRule).toContain('white-space: normal');
+    expect(nameRule).toContain('overflow-wrap: anywhere');
+    expect(nameRule).not.toContain('text-overflow: ellipsis');
+    const menuRule = src.slice(src.indexOf('.v2nav__menu {'), src.indexOf('}', src.indexOf('.v2nav__menu {')));
+    expect(menuRule).toContain('width: max-content');
+    expect(menuRule).toContain('max-width: min(calc(320px * var(--mk-fs-scale)), calc(100vw - 24px))');
   });
 
   it('资料库常驻顶栏与底部 dock（不再只藏头像菜单），dock 列数跟 6 项一致', async () => {

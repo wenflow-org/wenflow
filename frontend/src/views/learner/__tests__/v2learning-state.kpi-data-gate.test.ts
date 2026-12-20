@@ -432,4 +432,34 @@ describe('学习状态页数据门（#41）', () => {
     expect(w.find('.guide__plan').exists()).toBe(false);
     expect(w.text()).toContain('学习疲劳预警');
   });
+
+  it('KPI 未回填（sessions/mastery 读取中）不闪「部分学习数据暂时无法读取」：先 loading 占位，回填后再判定（2026-12-20 P1）', async () => {
+    let releaseSessions!: (value: unknown) => void;
+    let releaseMastery!: (value: unknown) => void;
+    getMock.mockImplementation((url: string) => {
+      const u = String(url);
+      if (u.includes('/users/me/sessions')) return new Promise((res) => { releaseSessions = res; });
+      if (u.includes('/learning/concept-graph')) return new Promise((res) => { releaseMastery = res; });
+      if (u.includes('/state/trends')) return Promise.resolve({ success: true, data: { trends: trendsWithLsB(), range: 'recent' } });
+      if (u.includes('/state/warnings')) return Promise.resolve({ success: true, data: { warnings: [] } });
+      if (u.includes('/ai-teaching/review/due')) return Promise.resolve({ success: true, data: { items: [] } });
+      if (u.includes('/ai-teaching/review/plan')) return Promise.resolve({ success: true, data: { items: [] } });
+      if (u.includes('/adaptive-guidance/copy')) {
+        return Promise.resolve({ success: true, data: { copy: { ...FATIGUE_COPY, todayActions: [] }, decisions: [] } });
+      }
+      return Promise.resolve({ success: true, data: {} });
+    });
+    const w = mount(V2LearningState);
+    await flushPromises();
+    // trends 已有数据 → 不走整页 loading；KPI 还在飞时 advisory 必须是 loading 占位，不能出现「暂无法读取」
+    expect(w.find('.state__hero').exists()).toBe(false);
+    expect(w.text()).not.toContain('部分学习数据暂时无法读取');
+    expect(w.find('.advisory .chart__loading').exists()).toBe(true);
+    releaseSessions({ success: true, data: [] });
+    releaseMastery({ success: true, data: { nodes: [] } });
+    await flushPromises();
+    expect(w.find('.advisory .chart__loading').exists()).toBe(false);
+    expect(w.text()).not.toContain('部分学习数据暂时无法读取');
+    expect(w.text()).toContain('完成第一次学习后，这里会出现 AI 建议。');
+  });
 });

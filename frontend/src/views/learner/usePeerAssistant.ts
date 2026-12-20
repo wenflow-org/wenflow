@@ -14,6 +14,12 @@ export interface PeerChatItem {
   strategy?: string | null;
   /** 伴学消息自带的后续追问快选（skill followUpQuestions） */
   followUps?: string[];
+  /** 失败兜底气泡：可原地一键重试同一问题（不重复插入「我」的气泡） */
+  failed?: boolean;
+  /** 正在重试中（按钮禁用 + 文案「重试中…」；气泡保留不新增） */
+  retrying?: boolean;
+  /** 重试时要重发的原始问题文本（失败气泡保留状态供重试） */
+  retryText?: string;
 }
 
 /** 伴学策略 → 学法标签（与 teaching-peer-reinforcement skill 枚举对齐） */
@@ -103,37 +109,78 @@ export function usePeerAssistant(session: Ref<{ sessionId: string; revision: num
     pushPeerItem({ role: 'me', text, time: nowTime() });
     scrollPeerDown();
     peerSending.value = true;
-    // peer skill 为 JSON 输出（无 delta）：等待期间仅显示 typing 指示器，final 后一次性上屏
     try {
-      let r: Record<string, any>;
-      try {
-        peerStreamAbort = new AbortController();
-        r = await aiTeachingAPI.streamSendPeerMessage(session.value.sessionId, text, { signal: peerStreamAbort.signal }) as unknown as Record<string, any>;
-      } catch (peerError) {
-        // 传输层失败且未收到任何内容：回退非流式重发；业务失败交给外层报错；
-        // 用户离页触发的 abort 不重发
-        const pe = peerError as { cancelled?: boolean; transport?: boolean };
-        if (pe.cancelled) throw peerError;
-        if (!pe.transport) throw peerError;
-        r = await aiTeachingAPI.sendPeerMessage(session.value.sessionId, text) as unknown as Record<string, any>;
-      } finally {
-        peerStreamAbort = null;
-      }
+      const r = await requestPeerReply(text);
       if (r?.peerResponse) {
-        pushPeerItem({
-          role: 'peer',
-          text: String(r.peerResponse),
-          time: nowTime(),
-          strategy: r.peerStrategy || null,
-          followUps: Array.isArray(r.peerFollowUpQuestions)
-            ? r.peerFollowUpQuestions.filter((q: unknown) => typeof q === 'string' && q.trim()).slice(0, 3)
-            : [],
-        });
+        pushPeerItem(peerReplyItem(r));
       }
     } catch (e) {
       // 离页中止：静默丢弃
       if ((e as { cancelled?: boolean })?.cancelled) return;
-      pushPeerItem({ role: 'peer', text: '这次没接上，等下再跟我说一句试试。', time: nowTime() });
+      // 失败气泡保留原始问题：气泡内一键「重试这个问题」，同问题重发、不重复插入 me 气泡（2026-12-20 P1）
+      pushPeerItem({ role: 'peer', text: PEER_FAIL_TEXT, time: nowTime(), failed: true, retryText: text });
+    } finally {
+      peerSending.value = false;
+      scrollPeerDown();
+    }
+  }
+
+  const PEER_FAIL_TEXT = '这次没接上，等下再跟我说一句试试。';
+
+  /** peer skill 为 JSON 输出（无 delta）：非流式回退与重试共用同一请求路径。 */
+  async function requestPeerReply(text: string): Promise<Record<string, any>> {
+    try {
+      peerStreamAbort = new AbortController();
+      return await aiTeachingAPI.streamSendPeerMessage(session.value!.sessionId, text, { signal: peerStreamAbort.signal }) as unknown as Record<string, any>;
+    } catch (peerError) {
+      // 传输层失败且未收到任何内容：回退非流式重发；业务失败交给外层报错；
+      // 用户离页触发的 abort 不重发
+      const pe = peerError as { cancelled?: boolean; transport?: boolean };
+      if (pe.cancelled) throw peerError;
+      if (!pe.transport) throw peerError;
+      return await aiTeachingAPI.sendPeerMessage(session.value!.sessionId, text) as unknown as Record<string, any>;
+    } finally {
+      peerStreamAbort = null;
+    }
+  }
+
+  function peerReplyItem(r: Record<string, any>): PeerChatItem {
+    return {
+      role: 'peer',
+      text: String(r.peerResponse),
+      time: nowTime(),
+      strategy: r.peerStrategy || null,
+      followUps: Array.isArray(r.peerFollowUpQuestions)
+        ? r.peerFollowUpQuestions.filter((q: unknown) => typeof q === 'string' && q.trim()).slice(0, 3)
+        : [],
+    };
+  }
+
+  /** 失败气泡一键重试：原地更新同一条失败气泡，不再插入 me，也不新增第二条失败气泡。
+      重试中 retrying=true（按钮 disabled/重试中…），再次失败仍保留原问题可继续重试。 */
+  async function retryPeer(text: string) {
+    if (peerSending.value || !session.value) return;
+    const q = String(text || '').trim();
+    if (!q) return;
+    const target = [...peerItems.value].reverse().find((p) => p.failed && p.retryText === q)
+      || [...peerItems.value].reverse().find((p) => p.failed);
+    if (!target) return;
+    target.retrying = true;
+    peerSending.value = true;
+    try {
+      const r = await requestPeerReply(q);
+      if (r?.peerResponse) {
+        Object.assign(target, peerReplyItem(r), { failed: false, retrying: false, retryText: undefined });
+      } else {
+        Object.assign(target, { failed: true, retrying: false, text: PEER_FAIL_TEXT, time: nowTime(), retryText: q });
+      }
+    } catch (e) {
+      if ((e as { cancelled?: boolean })?.cancelled) {
+        target.retrying = false;
+        return;
+      }
+      // 再次失败：同一条气泡恢复失败态并保留原问题，重试入口仍在
+      Object.assign(target, { failed: true, retrying: false, text: PEER_FAIL_TEXT, time: nowTime(), retryText: q });
     } finally {
       peerSending.value = false;
       scrollPeerDown();
@@ -149,9 +196,14 @@ export function usePeerAssistant(session: Ref<{ sessionId: string; revision: num
     await sendPeerCore(t);
   }
 
-  /** 点击伴学给的追问快选：直接发送该追问 */
-  async function sendPeerDirect(text: string) {
-    const t = String(text || '').trim();
+  /** 点击伴学给的追问快选：直接发送该追问；失败气泡的重试复用同一事件（{retry:true,text}），
+      由本地 retryPeer 原地重试、不重复 me（不新增 V2LearningPage 事件/改动页面）。 */
+  async function sendPeerDirect(payload: string | { retry?: boolean; text?: string }) {
+    if (payload && typeof payload === 'object' && payload.retry) {
+      await retryPeer(String(payload.text || ''));
+      return;
+    }
+    const t = String(payload || '').trim();
     if (!t || peerSending.value || !session.value) return;
     await sendPeerCore(t);
   }

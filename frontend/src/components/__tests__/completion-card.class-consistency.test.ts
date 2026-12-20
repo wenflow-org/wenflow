@@ -82,11 +82,32 @@ describe('CompletionCard 评价页 LLM-CLASS-02/03 同源回归', () => {
     expect(listText).toContain('你独立判出 A 的 id 类型不符');
   });
 
-  it('下一步建议首条是补全后的完整收尾问句，不再是「待验证：或者还有哪块想接着问？」碎句', () => {
+  it('下一步建议展示层去掉「待验证：」内部词，保留补全后的完整收尾问句；后端 actionPlan 事实不动', () => {
     const wrapper = mountReconciledCard();
     const planItems = wrapper.findAll('#sec-next .ordered-list li').map((li) => li.text());
-    expect(planItems[0]).toBe(`待验证：${FULL_CLOSING_QUESTION}`);
+    expect(planItems[0]).toBe(FULL_CLOSING_QUESTION);
+    expect(planItems[0]).not.toContain('待验证');
     expect(planItems[0]).not.toBe('待验证：或者还有哪块想接着问？');
     expect(planItems).toHaveLength(3);
+    // 后端/审计事实保留：传入的 wrapup.summary.actionPlan 原文没被改
+    expect(reconciledWrapup().summary.actionPlan?.[0]).toBe(`待验证：${FULL_CLOSING_QUESTION}`);
+  });
+
+  it('所有 actionPlan 项的「待验证：」前缀都在展示层剥掉（含 markdown 粗体前缀），问题正文保留', () => {
+    const wrapup = reconciledWrapup();
+    wrapup.summary.actionPlan = [
+      '待验证：P(A|B) 和 P(B|A) 为什么不是同一个数？',
+      '**待验证：** 这节课最让你意外的是哪一步？',
+      '下节课先自己推导一次贝叶斯公式。',
+    ];
+    const wrapper = mount(CompletionCard, {
+      props: { topic: 'x', masteredCount: 0, totalCount: 1, duration: '10 分钟', wrapup, knowledgePoints: [], advisory: null },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, MarkdownRenderer: { props: ['content'], template: '<div class="md-stub">{{ content }}</div>' }, TeachingFigure: { template: '<div />' } } },
+    });
+    const planItems = wrapper.findAll('#sec-next .ordered-list li').map((li) => li.text());
+    expect(planItems[0]).toBe('P(A|B) 和 P(B|A) 为什么不是同一个数？');
+    expect(planItems[1]).toBe('这节课最让你意外的是哪一步？');
+    expect(planItems[2]).toBe('下节课先自己推导一次贝叶斯公式。');
+    expect(planItems.join(' ')).not.toContain('待验证');
   });
 });

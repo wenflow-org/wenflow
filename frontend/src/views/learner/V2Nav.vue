@@ -459,8 +459,8 @@ onUnmounted(() => {
   top: calc(100% + 8px);
   right: 0;
   /* 4K 档随字级一起放大（2026-12-03 多分辨率走查 P2-8）：原固定 180px 在 3840 宽画布上
-     只有屏幕的 4.7%，菜单里的字却已经按档位放大——按 --mk-fs-scale 同倍率放宽。 */
-  min-width: calc(180px * var(--mk-fs-scale));
+     只有屏幕的 4.7%，菜单里的字却已经按档位放大——按 --mk-fs-scale 同倍率放宽。2026-12-20 P1：长用户名（wf_test_2026_…）不再被 180px 菜单截断，按内容放宽到 320px 上限，更长则菜单头换行。 */
+  min-width: calc(180px * var(--mk-fs-scale)); width: max-content; max-width: min(calc(320px * var(--mk-fs-scale)), calc(100vw - 24px));
   padding: 6px;
   border-radius: var(--wf-radius-xl);
   background: var(--surface);
@@ -494,7 +494,7 @@ onUnmounted(() => {
 .v2nav__name {
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800;
   color: var(--ink);
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 auto; min-width: 0; line-height: 1.35; white-space: normal; overflow-wrap: anywhere;
 }
 /* 角色签（2026-11-06 走查 图3）：原来是与名字同字号的散排文字，左右各飘各的；
    收成 11px 小方签，紧跟名字右侧，成为身份的「标签」而不是第二行信息 */

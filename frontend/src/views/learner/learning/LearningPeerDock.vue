@@ -2,7 +2,7 @@
   <!-- 伴学浮窗：问流伴学（平台蓝，独立于导师对话）；不占主对话区，可回复、可收起成悬浮球 -->
   <div v-if="peerOpen" class="peer-backdrop" aria-hidden="true" @click="emit('minimize')"></div>
   <Transition name="peer-pop">
-    <div v-if="peerOpen" class="peerdock" role="dialog" aria-label="问流伴学" aria-live="polite">
+    <div v-if="peerOpen" class="peerdock" :style="dockStyle" role="dialog" aria-label="问流伴学" aria-live="polite">
       <div class="peerdock__head">
         <span class="peerdock__avatar" aria-hidden="true">
           <svg class="peerdock__avatar-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -36,6 +36,17 @@
         <div v-for="(p, i) in peerItems" :key="i" class="peerdock__msg" :class="`peerdock__msg--${p.role}`">
           <div class="peerdock__bubble" v-html="formatMessage(p.text)"></div>
           <template v-if="p.role === 'peer'">
+            <!-- 2026-12-20 P1：失败气泡内一键重试同一问题（不重复 me、原地复用气泡；重试中/再次失败可辨） -->
+            <div v-if="p.failed && p.retryText" class="peerdock__retrybar">
+              <span v-if="p.retrying" class="peerdock__retry-state" role="status">正在重试这个问题…</span>
+              <button
+                type="button"
+                class="peerdock__retry"
+                :disabled="peerSending"
+                :aria-busy="p.retrying ? 'true' : undefined"
+                @click="emit('send-direct', { retry: true, text: p.retryText })"
+              >{{ p.retrying ? '重试中…' : '重试这个问题' }}</button>
+            </div>
             <div v-if="p.followUps?.length" class="peerdock__follows">
               <button
                 v-for="(q, qi) in p.followUps"
@@ -48,7 +59,7 @@
             </div>
           </template>
         </div>
-        <div v-if="peerSending" class="peerdock__msg peerdock__msg--peer">
+        <div v-if="peerSending && !peerRetrying" class="peerdock__msg peerdock__msg--peer">
           <div class="peerdock__bubble peerdock__bubble--typing"><i></i><i></i><i></i></div>
         </div>
       </div>
@@ -95,9 +106,10 @@
 </template>
 
 <script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { PeerChatItem } from '@/views/learner/usePeerAssistant';
 
-defineProps<{
+const props = defineProps<{
   peerOpen: boolean;
   peerItems: PeerChatItem[];
   peerSending: boolean;
@@ -118,8 +130,58 @@ const emit = defineEmits<{
   (e: 'minimize'): void;
   (e: 'open'): void;
   (e: 'send'): void;
-  (e: 'send-direct', text: string): void;
+  (e: 'send-direct', payload: string | { retry: true; text: string }): void;
 }>();
+
+/** 重试中：隐藏通用 typing 三点，只由失败气泡显示「正在重试这个问题…」，避免双重等待指示 */
+const peerRetrying = computed(() => props.peerItems.some((p) => p.retrying));
+
+/** 2026-12-20 P1：伴学浮窗固定在主输入区（composer）上方 12px，随 composer 高度/视口重算。
+ *  写死 bottom:132 在 900 高视口下会让 dock 底边落到 composer 顶边附近，且水平盖住发送/停止键；
+ *  改成量 composer.getBoundingClientRect().top 后反推 bottom，窗口缩放/输入区变高/滚动都实时跟随。
+ *  ≤640 手机档仍走原底部抽屉（不覆盖）。 */
+const dockStyle = ref<Record<string, string>>({});
+let measureRaf = 0;
+let composerObserver: ResizeObserver | null = null;
+let observedComposer: HTMLElement | null = null;
+function observeComposer(composer: HTMLElement | null) {
+  if (!composer || composer === observedComposer) return;
+  composerObserver?.disconnect();
+  observedComposer = composer;
+  if (typeof ResizeObserver !== 'undefined') {
+    composerObserver = new ResizeObserver(schedulePlacePeerDock);
+    composerObserver.observe(composer);
+  }
+}
+function placePeerDock() {
+  if (typeof window === 'undefined') return;
+  if (window.innerWidth <= 640) { dockStyle.value = {}; return; }
+  const composer = document.querySelector('.composer') as HTMLElement | null;
+  observeComposer(composer);
+  const rect = composer?.getBoundingClientRect();
+  if (!rect || !rect.height || rect.bottom <= 0) { dockStyle.value = {}; return; }
+  const gap = 12;
+  dockStyle.value = { bottom: `${Math.max(12, Math.round(window.innerHeight - rect.top + gap))}px` };
+}
+function schedulePlacePeerDock() {
+  if (measureRaf) return;
+  measureRaf = requestAnimationFrame(() => { measureRaf = 0; placePeerDock(); });
+}
+watch(() => props.peerOpen, (open) => {
+  if (!open) { dockStyle.value = {}; return; }
+  void nextTick(() => { placePeerDock(); schedulePlacePeerDock(); });
+}, { immediate: true });
+onMounted(() => {
+  window.addEventListener('resize', schedulePlacePeerDock);
+  window.addEventListener('scroll', schedulePlacePeerDock, true);
+  placePeerDock();
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', schedulePlacePeerDock);
+  window.removeEventListener('scroll', schedulePlacePeerDock, true);
+  composerObserver?.disconnect();
+  if (measureRaf) cancelAnimationFrame(measureRaf);
+});
 </script>
 
 <style scoped>
@@ -132,4 +194,25 @@ const emit = defineEmits<{
 @media (min-width: 641px) and (max-width: 1023px) {
   .peerdock.peerdock { z-index: 80; }
 }
+/* 2026-12-20 P1：641–1023 有蒙层时，把主输入区抬到蒙层（78）之上——伴学打开时主发送/停止仍可点，
+   点输入区也不会误触蒙层关窗；蒙层继续盖住其余页面内容、点空白仍可关窗。
+   composer 在 .tutor（position:relative/overflow:hidden，无 z-index，不构成层叠上下文）内，
+   position:relative + z-index 可在根层叠上下文压过蒙层；再高一级 specificity 防页面样式反压。 */
+@media (max-width: 1023px) {
+  :global(.learn:has(.peerdock) .composer) { position: relative; z-index: 79; }
+}
+/* 失败气泡重试控件（体量小、只在伴学窗内出现） */
+.peerdock__retrybar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.peerdock__retry-state { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
+.peerdock__retry {
+  min-height: 32px; padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--blue) 32%, var(--line));
+  border-radius: var(--wf-radius-sm);
+  background: var(--surface); color: var(--blue-deep);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
+  cursor: pointer;
+}
+.peerdock__retry:hover:not(:disabled) { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
+.peerdock__retry:disabled { opacity: 0.55; cursor: default; }
+.peerdock__retry:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 </style>

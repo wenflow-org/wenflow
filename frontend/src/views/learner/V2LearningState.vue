@@ -292,6 +292,8 @@
                  它是建议的依据层而非建议本身，放在建议卡内部让人看不懂两者关系 -->
 
             <!-- 静态规则兜底块 -->
+            <!-- 2026-12-20 P1：KPI 加载中（sessions/mastery 未回填）先骨架，不把未回填当失败闪「部分学习数据暂时无法读取」 -->
+            <template v-else-if="kpiLoading"><div class="chart__loading" role="status"><SkeletonLoader variant="lines" :count="2" /></div></template>
             <template v-else>
               <div v-if="!guidanceLoadFailed && (!hasKpiData || !suggestionCards.length)" class="chart__empty">
                 {{ !sessionsOk || !masteryOk ? '部分学习数据暂时无法读取，建议稍后再看。' : (hasKpiData ? '当前没有特别建议，保持节奏就好。' : '完成第一次学习后，这里会出现 AI 建议。') }}

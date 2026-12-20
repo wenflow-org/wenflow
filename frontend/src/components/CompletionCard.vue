@@ -417,7 +417,11 @@ const knowledgeItems = computed(() => (summary.value?.knowledgeItems || []).map(
   evidence: sanitizeKnowledgeEvidence(item.evidence),
 })));
 const keyTakeaways = computed(() => summary.value?.keyTakeaways || []);
-const actionPlan = computed(() => summary.value?.actionPlan || []);
+/** 2026-12-20 P1：展示层去掉后端口径前缀「待验证：」（审计/教师侧内部状态词，不是给学员的建议），
+ *  问题正文原样保留；不改 wrapup.summary.actionPlan 的事实与后端审计数据。兼容 markdown 粗体前缀。 */
+const actionPlan = computed(() => (summary.value?.actionPlan || [])
+  .map((item) => String(item ?? '').replace(/^\s*(?:\*\*)?待验证[:：](?:\*\*)?\s*/, '').trim())
+  .filter(Boolean));
 const evaluationHighlights = computed(() => summary.value?.evaluationHighlights || null);
 const hasHighlights = computed(() => {
   const h = evaluationHighlights.value;
