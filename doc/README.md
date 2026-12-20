@@ -38,6 +38,7 @@
 | [KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md](architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | 活规范 | 概念身份与知识图谱设计 |
 | [LEARNER_MODEL_ARCHITECTURE.md](architecture/LEARNER_MODEL_ARCHITECTURE.md) | 活规范 | 学习者模型架构、快照契约与多路径信号作用域 |
 | [LEARNER_STATE_AND_EVALUATION.md](architecture/LEARNER_STATE_AND_EVALUATION.md) | 活规范 | 学习者状态融合、负荷/疲劳模型、诊断层、BKT 与校准闭环 |
+| [OPEN-ISSUES-LEARNER-PRESSURE-CALIBRATION.md](architecture/OPEN-ISSUES-LEARNER-PRESSURE-CALIBRATION.md) | 待验证问题 | 压力/疲劳估算校准：暂无数据不调参；先收数据与方向记录（2026-12-20） |
 | [STRUCTURE_AUDIT_2026-12.md](architecture/STRUCTURE_AUDIT_2026-12.md) | 结果台账 | 全仓结构调查、量化基线与整改路线图/落地记录 |
 
 ### 2.2 开发指南与自动生成物（[guides/](guides/)）

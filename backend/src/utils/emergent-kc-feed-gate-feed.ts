@@ -43,6 +43,7 @@ export interface EmergentFeedGateRunRecord {
   model: string | null;
   promptCallId: string | null;
   candidatePoolCount: number;
+  anchorNodeCount: number;
   fieldFeedCandidateIds: string[];
   gateKeptCandidateIds: string[];
   appliedCandidateIds: string[];
@@ -114,6 +115,33 @@ async function persistGateRun(record: EmergentFeedGateRecordForPersist): Promise
 }
 
 /**
+ * 供 gate 选择的现有概念节点（LLM 只能从 id 列表里选，代码不做 label 相似）。
+ * 放在 utils 直读 concepts：learning 侧调用不新增 service 域耦合边；失败 best-effort 返回 []（gate 仍可判 keep/重复）。
+ */
+export async function loadEmergentFeedGateAnchorNodes(userId: string, maxNodes = 120): Promise<EmergentFeedGateAnchorNode[]> {
+  try {
+    const rows = await prisma.concepts.findMany({
+      where: { userId },
+      select: { id: true, canonicalLabel: true },
+      take: maxNodes,
+    });
+    const seen = new Set<string>();
+    const out: EmergentFeedGateAnchorNode[] = [];
+    for (const row of rows) {
+      const id = String(row?.id ?? '').trim();
+      const label = String(row?.canonicalLabel ?? '').trim();
+      if (!id || !label || seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, label });
+    }
+    return out;
+  } catch (error) {
+    logger.warn('[emergent-feed-gate] 读取 anchor 节点失败（best-effort，gate 用空节点列表）', { error: error instanceof Error ? error.message : String(error) });
+    return [];
+  }
+}
+
+/**
  * 应用 feed-level 语义 gate。绝不抛错：gate/evaluator/记录失败都回退 fieldFeed（shadow 永远不改变 fieldFeed）。
  * 候选池 < 2 时不调用（单候选没有取舍/判重语义，也省 tokens）。
  */
@@ -131,6 +159,7 @@ export async function applyEmergentFeedGate(options: ApplyEmergentFeedGateOption
   const baseRun: EmergentFeedGateRunRecord = {
     schema: EMERGENT_KC_FEED_GATE_RUN_SCHEMA, gateRunId, mode, targetKind: target.kind, pathId, stageNumber: target.stageNumber ?? null,
     ok: false, applied: false, error: null, model: null, promptCallId: null, candidatePoolCount: pool.length,
+    anchorNodeCount: 0,
     fieldFeedCandidateIds: fieldFeed.map((c) => c.candidateId), gateKeptCandidateIds: [], appliedCandidateIds: [],
     droppedDecisionCount: 0, decisions: [], occurredAt,
   };
@@ -138,10 +167,16 @@ export async function applyEmergentFeedGate(options: ApplyEmergentFeedGateOption
   let candidates = fieldFeed;
   let applied = false;
   try {
+    // 调用方没显式给 anchorNodes 时，从该用户的 concept 节点自动读（测试环境只有注入 evaluator/显式锚点才读，避免 mock DB）。
+    let anchorNodes = options.anchorNodes;
+    if (!anchorNodes && options.userId && (options.evaluator || process.env.NODE_ENV !== 'test')) {
+      anchorNodes = await loadEmergentFeedGateAnchorNodes(options.userId);
+    }
+    const resolvedAnchorNodes = anchorNodes ?? [];
     const result = await evaluateEmergentFeedGate({
       target,
       candidates: pool.map(toGateCandidate),
-      anchorNodes: options.anchorNodes ?? [],
+      anchorNodes: resolvedAnchorNodes,
       maxKeep: options.maxKeep,
     }, { evaluator: options.evaluator });
     // 显式 skip / 测试环境未注入 evaluator：不调真实 LLM，也不写 run（避免测试/关闭态污染账本）。
@@ -171,6 +206,7 @@ export async function applyEmergentFeedGate(options: ApplyEmergentFeedGateOption
       error: result.error ?? null,
       model: result.model ?? null,
       promptCallId: result.promptCallId ?? null,
+      anchorNodeCount: resolvedAnchorNodes.length,
       gateKeptCandidateIds: gateKept,
       appliedCandidateIds: candidates.map((candidate) => candidate.candidateId),
       droppedDecisionCount: result.droppedDecisionCount,
