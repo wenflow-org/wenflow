@@ -21,10 +21,13 @@ import { ownerContextOverride } from './owner-context';
 import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
 import { parseSessionArtifacts } from '../../ai-teaching/checkpoint-shared';
 import {
+  buildEmergentCandidateFeed,
   selectEmergentCandidatesForFeedFromRows,
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
+  MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
   type EmergentKcCandidateFeedItem,
 } from '../../../utils/emergent-kc-candidate-feed';
+import { applyEmergentFeedGate } from '../../../utils/emergent-kc-feed-gate-feed';
 
 /**
  * 渐进式 stage 设计开关（2026-11-18 起默认开启）。
@@ -250,12 +253,26 @@ export async function buildPreviousStageOutcome(
           select: { payload: true, taskId: true },
         });
         // 先按模型分诊字段过滤 relevance，再 label 身份去重，最后 cap 5；代码不做字面相似去重。
+        const candidatePool = buildEmergentCandidateFeed(candidateRows, 100);
         const noveltyFiltered = selectEmergentCandidatesForFeedFromRows(candidateRows, {
           allowedRelevance: ['next_stage'],
           limit: 5,
         });
         emergentKcCandidates = noveltyFiltered.candidates;
         droppedEmergentCandidates = noveltyFiltered.dropped;
+        // feed 级语义 gate（2026-12-20 调研 P0-3）：默认 shadow（只落 gate run，不改主 feed）；
+        // KC_EMERGENT_FEED_GATE=on 才按 LLM keep/duplicateOf 决策取原候选（candidateId 精确映射）；失败回退字段运输。
+        const gateApplied = await applyEmergentFeedGate({
+          target: {
+            kind: 'stage', pathId, stageNumber: previousStageNumber + 1, title: '下一阶段设计',
+            stillLearning: learnerSignals.stillLearning ?? [],
+          },
+          fieldFeed: emergentKcCandidates,
+          pool: candidatePool,
+          maxKeep: MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
+          userId,
+        });
+        emergentKcCandidates = gateApplied.candidates;
       } catch (error) {
         logger.warn('[progressive-design] 涌现候选读取失败（best-effort，其他信号照常）', {
           pathId,

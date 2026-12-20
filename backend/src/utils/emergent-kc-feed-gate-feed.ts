@@ -1,0 +1,192 @@
+/**
+ * feed-level LLM semantic gate 的运输/应用层（2026-12-20 调研 P0-3）。
+ * - 语义由 LLM（emergent-kc-feed-gate）做：keep / relevance / novelty / duplicateOf / anchorNodeId；
+ * - 代码只做：给模型候选池/目标/节点清单，按 candidateId 精确映射回原文，按决策 keep 顺序取候选；
+ * - KC_EMERGENT_FEED_GATE 默认 shadow：调 gate、写 gate run ledger、但主 feed 仍用现有模型字段运输结果；
+ *   =on 才用 gate 的 keep 集合；gate 失败/skip 回退现有字段运输（不是规则语义）。
+ * - gate 不调用/不修改候选 label/claim/quote；不写课堂契约/掌握度。
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import prisma from '../config/database';
+import { logger } from './logger';
+import type { EmergentKcCandidateFeedItem } from './emergent-kc-candidate-feed';
+import {
+  evaluateEmergentFeedGate,
+  type EmergentFeedGateAnchorNode,
+  type EmergentFeedGateCandidate,
+  type EmergentFeedGateDecision,
+  type EmergentFeedGateEvaluator,
+  type EmergentFeedGateTarget,
+} from './emergent-kc-feed-gate';
+
+export const EMERGENT_KC_FEED_GATE_RUN_EVIDENCE_KEY = 'kc:emergent-feed-gate-run';
+export const EMERGENT_KC_FEED_GATE_RUN_SCHEMA = 'kc:emergent-feed-gate-run/v1';
+
+export type EmergentFeedGateMode = 'off' | 'shadow' | 'on';
+
+export function resolveEmergentFeedGateMode(raw: string | undefined = process.env.KC_EMERGENT_FEED_GATE): EmergentFeedGateMode {
+  if (raw === 'on') return 'on';
+  if (raw === 'off') return 'off';
+  return 'shadow';
+}
+
+export interface EmergentFeedGateRunRecord {
+  schema: typeof EMERGENT_KC_FEED_GATE_RUN_SCHEMA;
+  gateRunId: string;
+  mode: EmergentFeedGateMode;
+  targetKind: EmergentFeedGateTarget['kind'];
+  pathId: string | null;
+  stageNumber: number | null;
+  ok: boolean;
+  applied: boolean;
+  error: string | null;
+  model: string | null;
+  promptCallId: string | null;
+  candidatePoolCount: number;
+  fieldFeedCandidateIds: string[];
+  gateKeptCandidateIds: string[];
+  appliedCandidateIds: string[];
+  droppedDecisionCount: number;
+  decisions: EmergentFeedGateDecision[];
+  occurredAt: string;
+}
+
+export interface ApplyEmergentFeedGateOptions {
+  target: EmergentFeedGateTarget;
+  /** 当前字段运输得到的 feed（shadow 时原样使用；on 失败时回退）。 */
+  fieldFeed: EmergentKcCandidateFeedItem[];
+  /** 供 gate 评审的候选池（通常是 buildEmergentCandidateFeed(rows, 200)，不先按 relevance 截断）。 */
+  pool: EmergentKcCandidateFeedItem[];
+  maxKeep: number;
+  anchorNodes?: EmergentFeedGateAnchorNode[];
+  userId?: string | null;
+  /** 测试注入；默认走 evaluateEmergentFeedGate 的真实 callPrompt。 */
+  evaluator?: EmergentFeedGateEvaluator;
+  /** 测试注入；缺省且有 userId 时写 learner_evidence（kc:emergent-feed-gate-run）。 */
+  recordRun?: (run: EmergentFeedGateRecordForPersist) => Promise<void> | void;
+  mode?: EmergentFeedGateMode;
+}
+
+export interface EmergentFeedGateRecordForPersist {
+  run: EmergentFeedGateRunRecord;
+  userId: string;
+  pathId: string | null;
+  taskId: string | null;
+}
+
+export interface ApplyEmergentFeedGateResult {
+  candidates: EmergentKcCandidateFeedItem[];
+  mode: EmergentFeedGateMode;
+  applied: boolean;
+  run: EmergentFeedGateRunRecord | null;
+}
+
+function toGateCandidate(item: EmergentKcCandidateFeedItem): EmergentFeedGateCandidate {
+  return {
+    candidateId: item.candidateId,
+    label: item.label,
+    claim: item.claim,
+    anchorKc: item.anchorKc ?? null,
+    relation: item.relation ?? null,
+    novelty: item.novelty ?? null,
+    relevance: item.relevance ?? null,
+    confidence: item.confidence ?? null,
+    rationale: item.rationale ?? null,
+    quote: item.quote,
+    sessionId: item.sessionId,
+    taskId: item.taskId,
+  };
+}
+
+async function persistGateRun(record: EmergentFeedGateRecordForPersist): Promise<void> {
+  const { run, userId, pathId, taskId } = record;
+  const eventId = `kcfgate:${run.targetKind}:${pathId ?? 'none'}:${run.stageNumber ?? 0}:${run.gateRunId}`;
+  const rowId = 'lev_kcfgate_' + createHash('sha1').update(eventId, 'utf8').digest('hex').slice(0, 24);
+  await prisma.learner_evidence.create({
+    data: {
+      id: rowId, eventId, evidenceKey: EMERGENT_KC_FEED_GATE_RUN_EVIDENCE_KEY,
+      userId, pathId, taskId, sessionId: null,
+      evidenceType: EMERGENT_KC_FEED_GATE_RUN_EVIDENCE_KEY, actorType: 'system', sourceType: 'dialogue',
+      scorerType: 'llm-feed-gate', measurementType: 'kc-feed-gate',
+      payload: JSON.stringify(run), confidence: 1, occurredAt: new Date(run.occurredAt),
+    },
+  });
+}
+
+/**
+ * 应用 feed-level 语义 gate。绝不抛错：gate/evaluator/记录失败都回退 fieldFeed（shadow 永远不改变 fieldFeed）。
+ * 候选池 < 2 时不调用（单候选没有取舍/判重语义，也省 tokens）。
+ */
+export async function applyEmergentFeedGate(options: ApplyEmergentFeedGateOptions): Promise<ApplyEmergentFeedGateResult> {
+  const mode = options.mode ?? resolveEmergentFeedGateMode();
+  const fieldFeed = options.fieldFeed;
+  const pool = Array.isArray(options.pool) ? options.pool : [];
+  if (mode === 'off' || pool.length < 2) {
+    return { candidates: fieldFeed, mode, applied: false, run: null };
+  }
+  const target = options.target;
+  const pathId = target.pathId ?? null;
+  const occurredAt = new Date().toISOString();
+  const gateRunId = randomUUID();
+  const baseRun: EmergentFeedGateRunRecord = {
+    schema: EMERGENT_KC_FEED_GATE_RUN_SCHEMA, gateRunId, mode, targetKind: target.kind, pathId, stageNumber: target.stageNumber ?? null,
+    ok: false, applied: false, error: null, model: null, promptCallId: null, candidatePoolCount: pool.length,
+    fieldFeedCandidateIds: fieldFeed.map((c) => c.candidateId), gateKeptCandidateIds: [], appliedCandidateIds: [],
+    droppedDecisionCount: 0, decisions: [], occurredAt,
+  };
+  let run = baseRun;
+  let candidates = fieldFeed;
+  let applied = false;
+  try {
+    const result = await evaluateEmergentFeedGate({
+      target,
+      candidates: pool.map(toGateCandidate),
+      anchorNodes: options.anchorNodes ?? [],
+      maxKeep: options.maxKeep,
+    }, { evaluator: options.evaluator });
+    // 显式 skip / 测试环境未注入 evaluator：不调真实 LLM，也不写 run（避免测试/关闭态污染账本）。
+    if (result.skipped) {
+      return { candidates: fieldFeed, mode, applied: false, run: null };
+    }
+    const gateKept = result.decisions.filter((decision) => decision.keep && decision.duplicateOf === null).map((decision) => decision.candidateId);
+    if (mode === 'on' && result.ok) {
+      const byId = new Map(pool.map((candidate) => [candidate.candidateId, candidate]));
+      const kept: EmergentKcCandidateFeedItem[] = [];
+      const seen = new Set<string>();
+      for (const decision of result.decisions) {
+        if (!decision.keep || decision.duplicateOf !== null) continue;
+        const original = byId.get(decision.candidateId);
+        if (!original || seen.has(decision.candidateId)) continue;
+        seen.add(decision.candidateId);
+        kept.push(original);
+        if (kept.length >= options.maxKeep) break;
+      }
+      candidates = kept;
+      applied = true;
+    }
+    run = {
+      ...baseRun,
+      ok: result.ok,
+      applied,
+      error: result.error ?? null,
+      model: result.model ?? null,
+      promptCallId: result.promptCallId ?? null,
+      gateKeptCandidateIds: gateKept,
+      appliedCandidateIds: candidates.map((candidate) => candidate.candidateId),
+      droppedDecisionCount: result.droppedDecisionCount,
+      decisions: result.decisions,
+    };
+  } catch (error) {
+    run = { ...baseRun, error: error instanceof Error ? error.message : String(error) };
+  }
+  try {
+    if (options.recordRun) {
+      await options.recordRun({ run, userId: options.userId ?? '', pathId, taskId: target.taskId ?? null });
+    } else if (options.userId) {
+      await persistGateRun({ run, userId: options.userId, pathId, taskId: target.taskId ?? null });
+    }
+  } catch (error) {
+    logger.warn('[emergent-feed-gate] 记录 gate 运行失败（不影响 feed）', { error: error instanceof Error ? error.message : String(error) });
+  }
+  return { candidates, mode, applied, run };
+}

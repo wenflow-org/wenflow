@@ -3364,6 +3364,45 @@
       ],
       "contextMode": "snapshot-context",
       "usedInStages": []
+    },
+    {
+      "skillId": "emergent-kc-feed-gate",
+      "stage": null,
+      "agentId": null,
+      "kind": "handler-only",
+      "displayName": "课堂涌现候选 Feed 语义 Gate",
+      "description": "按目标 stage/lesson 对候选池做 keep/relevance/novelty/duplicateOf/anchorNodeId 语义复评（先 shadow，不改主 feed）",
+      "coreFile": "prompts/core/emergent-kc-feed-gate.yaml",
+      "manifestFile": "prompts/manifests/emergent-kc-feed-gate.yaml",
+      "hasCore": true,
+      "hasManifest": true,
+      "baseVersion": 1,
+      "channels": [
+        "path",
+        "learner",
+        "state",
+        "task"
+      ],
+      "identity": "WenFlow 的课堂涌现候选 feed 语义 gate。给定一个目标 stage 或 lesson（目标 title、goal、核心 KC、",
+      "inputs": 4,
+      "outputs": 1,
+      "params": {
+        "temperature": 0.1,
+        "maxTokens": 64000,
+        "failurePolicy": "propagate"
+      },
+      "executionMode": "llm",
+      "artifactKind": "extraction",
+      "interactionMode": "snapshot",
+      "contractFields": 0,
+      "ruleCount": 11,
+      "constraintCount": 7,
+      "conditionalRuleCount": 0,
+      "phases": [
+        "decided"
+      ],
+      "contextMode": "snapshot-context",
+      "usedInStages": []
     }
   ],
   "orphanPrompts": [],
@@ -3407,15 +3446,15 @@
     }
   ],
   "counts": {
-    "skills": 40,
+    "skills": 41,
     "byKind": {
       "mainline": 20,
-      "handler-only": 12,
+      "handler-only": 13,
       "aux": 8
     },
-    "prompts": 34,
+    "prompts": 35,
     "mainline": 20,
     "aux": 8,
-    "handlerOnly": 12
+    "handlerOnly": 13
   }
 }

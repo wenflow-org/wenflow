@@ -6,6 +6,13 @@
       "enumValues": null
     }
   },
+  "emergent-kc-feed-gate": {
+    "decisions": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    }
+  },
   "final-alignment-reviewer": {
     "adjustedStopping": {
       "type": "string",

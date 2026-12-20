@@ -198,7 +198,7 @@ flowchart LR
 
 ## 3. Prompt 全量清单
 
-共 40 个已登记 Skill（mainline 20 / aux 8 / handler-only 12），其中 34 个有 LLM 提示词正文。
+共 41 个已登记 Skill（mainline 20 / aux 8 / handler-only 13），其中 35 个有 LLM 提示词正文。
 
 | Skill | 所属阶段（含复用） | Agent | 类型 | 规则/约束（条件） | 正文 | Manifest | 身份（首行） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -242,6 +242,7 @@ flowchart LR
 | `semantic-freeze-judge` | — | — | aux | 8/2 | `prompts/core/semantic-freeze-judge.yaml` | `prompts/manifests/semantic-freeze-judge.yaml` | Prompt 语义等价审查员。你的任务是判断一份"核心文件"（业务真相源）与一份"编译产物 Prompt"（候选运行文本）在业务语义上是否等价。 |
 | `final-alignment-reviewer` | — | — | handler-only | 7/3 | `prompts/core/final-alignment-reviewer.yaml` | `prompts/manifests/final-alignment-reviewer.yaml` | 独立的学习路径最终对齐评审（final-alignment reviewer）。你不是路径规划者也不是授课者。 |
 | `emergent-kc-extract` | — | — | handler-only | 15/6 | `prompts/core/emergent-kc-extract.yaml` | `prompts/manifests/emergent-kc-extract.yaml` | WenFlow 的课堂涌现知识点抽取器。给定一节课的对话、契约核心 KC、学习状态、课末 wrapup、 |
+| `emergent-kc-feed-gate` | — | — | handler-only | 11/7 | `prompts/core/emergent-kc-feed-gate.yaml` | `prompts/manifests/emergent-kc-feed-gate.yaml` | WenFlow 的课堂涌现候选 feed 语义 gate。给定一个目标 stage 或 lesson（目标 title、goal、核心 KC、 |
 
 > 提示词正文不复制进本文件：`prompts/core/*.yaml` 是唯一正文源；本表只给路径、参数与 I/O 契约。
 

@@ -803,7 +803,7 @@ const formatAgentId = (logOrAgentId: string | AgentLogItem | null | undefined) =
     'skill:teaching-opening-generator': '课堂开场',
     // 2026-12-07：补齐 manifest 登记后同步显示名（此前 manifest 缺条目，用户任务列表会直出内部 id）
     'skill:teaching-exit-ticket': '课末终检题',
-    'skill:teaching-retention-probe': '延迟保持探针', 'skill:emergent-kc-extract': '课堂涌现语义抽取',
+    'skill:teaching-retention-probe': '延迟保持探针', 'skill:emergent-kc-extract': '课堂涌现语义抽取', 'skill:emergent-kc-feed-gate': '课堂涌现候选语义门',
     'skill:teaching-board-design': '课堂板书',
     'skill:board-designer': '课堂板书',
     'ai-teaching-agent': 'AI 授课',
@@ -903,7 +903,7 @@ const getCapabilityType = (agentId?: string) => {
     'skill:profile-concept-load': 'profile',
     'skill:concept-load-estimator': 'profile',
     'skill:teaching-replan-attribution': 'profile',
-    'skill:replan-attribution': 'profile', 'skill:emergent-kc-extract': 'teaching',
+    'skill:replan-attribution': 'profile', 'skill:emergent-kc-extract': 'teaching', 'skill:emergent-kc-feed-gate': 'teaching',
     'skill:profile-learning-predict': 'profile',
     'skill:learning-predictor': 'profile',
     'profile-learner-model-agent': 'profile',

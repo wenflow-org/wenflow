@@ -819,3 +819,18 @@ skills:
       db: []
       sandbox: [teaching]
     notes: 课堂涌现候选的语义抽取与去重（用户要求：不以正则/标准化代码充当语义判断）；调用方 = captureEmergentKcCandidatesForSession，经 emergent-kc-semantic.ts 的 extractEmergentKcCandidatesSemantically 直接 callPrompt（handler-only，不进 v4-aux 派发表/skillHandlers）；输入由调用服务经 user 前缀传入、wrapup 来自 sandbox:teaching.session.wrapup；模型输出须经服务层核验 quote/evidenceMessageId（防幻觉）、枚举白名单、anchorKc（仅 coreKcs/taskKcs name）与长度后才会收下，并做归一 label 去重 + confidence 排序 + maxCandidates 截断；模型失败时由调用方回退确定性抽取（可用性兜底）；不写 DB
+
+  # 2026-12-20：课堂涌现候选 feed 级语义 gate（先 shadow，不接主 feed）。handler-only 直调型：
+  # utils/emergent-kc-feed-gate.ts 用 callPrompt 直调，不进 skillHandlers / v4-aux 派发表。
+  - skillId: emergent-kc-feed-gate
+    kind: handler-only
+    handlerRef: backend/src/utils/emergent-kc-feed-gate.ts
+    registrationPoint: none
+    noPromptFile: false
+    coreFile: prompts/core/emergent-kc-feed-gate.yaml
+    displayName: 课堂涌现候选 Feed 语义 Gate
+    description: 按目标 stage/lesson 对候选池做 keep/relevance/novelty/duplicateOf/anchorNodeId 语义复评（先 shadow，不改主 feed）
+    dataSource:
+      db: []
+      sandbox: []
+    notes: 课堂涌现候选 feed 级的 LLM 语义 gate（先 shadow，不接主 feed）；调用方 = evaluateEmergentFeedGate（backend/src/utils/emergent-kc-feed-gate.ts），直接 callPrompt（handler-only，不进 v4-aux 派发表/skillHandlers），输入由调用服务经 user 前缀传入；代码只校验 candidateId 归属与不重复、枚举合法、duplicateOf 归属且非自身、anchorNodeId 属于 anchorNodes、keep 数不超过 maxKeep，非法决策丢弃并记 droppedDecisionCount；模型失败/解析坏返回 ok:false 由调用方回退现有字段运输；不按 label 匹配、不改写原文、不写 DB

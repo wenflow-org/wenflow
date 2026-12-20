@@ -5,6 +5,12 @@
       "no-structured-declaration"
     ]
   },
+  "emergent-kc-feed-gate": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
   "final-alignment-reviewer": {
     "active": false,
     "blocking": [

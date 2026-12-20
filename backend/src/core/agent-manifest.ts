@@ -662,6 +662,20 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     monitoringGroup: 'Teaching',
     defaultModelConfig: { temperature: 0.2, maxTokens: 64000 },
     noPromptFile: false
+  },
+  // 课堂涌现候选 feed 级语义 gate（2026-12-20）：handler-only 直调型（utils/emergent-kc-feed-gate.ts 直接 callPrompt；
+  // 不进 v4-aux 派发表、无 parentAgent）。先 shadow，不接主 feed；模型参数对齐 prompts/core/emergent-kc-feed-gate.yaml params。
+  {
+    id: 'skill:emergent-kc-feed-gate',
+    name: '课堂涌现候选 Feed 语义 Gate Skill',
+    description: '按目标 stage/lesson 对涌现候选池复评 keep/relevance/novelty/duplicateOf/anchorNodeId（先 shadow，不改主 feed）',
+    category: 'teaching',
+    kind: 'skill',
+    runtimeEnabled: true,
+    userVisible: false,
+    monitoringGroup: 'Teaching',
+    defaultModelConfig: { temperature: 0.1, maxTokens: 64000 },
+    noPromptFile: false
   }
 ];
 
