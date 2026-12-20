@@ -91,6 +91,8 @@ export function resolveBktParamsForDifficulty(
 export interface ConceptObservation {
   conceptKey: string;
   observed: boolean;
+  /** 证据驱动观测的幂等键（transfer:evidence.id 等）：同一 evidenceId 只应用一次（P2 evidence reducer）。 */
+  evidenceId?: string;
   /** 该概念的参数（按难度分档）；缺省用默认表 */
   params?: BktParams;
   /** 该概念使用的难度档位（写进信念便于事后审计"这条信念是按哪档算的"） */
@@ -111,6 +113,8 @@ export interface ConceptBeliefsPayload {
   pathId: string | null;
   params: BktParams;
   beliefs: Record<string, ConceptBelief>;
+  /** 已应用过的 evidenceId 账本；缺省（旧投影）视为空。仅 evidence reducer 写入。 */
+  appliedEvidenceIds?: string[];
 }
 
 export function clamp01(value: number): number {
@@ -186,10 +190,15 @@ class ConceptBeliefService {
       });
       const current = parseJsonSafe<ConceptBeliefsPayload>(currentRow?.payload);
       const beliefs: Record<string, ConceptBelief> = { ...(current?.beliefs ?? {}) };
+      const appliedEvidenceIds = new Set<string>(Array.isArray(current?.appliedEvidenceIds) ? current.appliedEvidenceIds : []);
+      let appliedCount = 0;
 
       for (const observation of observations) {
         const conceptKey = String(observation?.conceptKey || '').trim();
         if (!conceptKey) continue;
+        const evidenceId = typeof observation?.evidenceId === 'string' ? observation.evidenceId.trim() : '';
+        // 同一 evidenceId 只允许改变一次信念：重放/重试/重复 review 不得再次 +observation。
+        if (evidenceId && appliedEvidenceIds.has(evidenceId)) continue;
         // 按概念难度分档：观测可自带参数（由调用方按 LLM 判定的难度档位解析），否则用批次参数
         const conceptParams = observation.params ?? params;
         const prev = beliefs[conceptKey]?.pKnowL ?? conceptParams.pL0;
@@ -200,7 +209,12 @@ class ConceptBeliefService {
           lastObservedAt: now,
           ...(nextTier ? { tier: nextTier } : {}),
         };
+        if (evidenceId) appliedEvidenceIds.add(evidenceId);
+        appliedCount += 1;
       }
+
+      // 全部观测都因 evidenceId 已应用而跳过：不写新版本、不虚增 observations（返回原载荷）。
+      if (appliedCount === 0 && current) return current;
 
       const payload: ConceptBeliefsPayload = {
         schemaVersion: 'learner-concept-beliefs-v1',
@@ -208,6 +222,7 @@ class ConceptBeliefService {
         pathId: pathId ?? null,
         params,
         beliefs,
+        ...(appliedEvidenceIds.size > 0 ? { appliedEvidenceIds: Array.from(appliedEvidenceIds) } : {}),
       };
 
       try {

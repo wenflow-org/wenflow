@@ -1,6 +1,7 @@
 const findUnique = jest.fn()
 const upsert = jest.fn()
 const learnerEvidenceFindMany = jest.fn()
+const applyActiveTransferEvidenceToBeliefs = jest.fn()
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
@@ -21,6 +22,9 @@ jest.mock('../../../skills', () => ({
 jest.mock('../../../utils/logger', () => ({
   logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
+jest.mock('../transfer-evidence-bkt', () => ({
+  applyActiveTransferEvidenceToBeliefs: (...args: unknown[]) => applyActiveTransferEvidenceToBeliefs(...args),
+}))
 
 import { executeSkillWithResult } from '../../../skills'
 import { assembleLearningState } from '../assemble-learning-state'
@@ -30,6 +34,9 @@ import { insightCalibrationService } from '../insight-calibration.service'
 describe('LearnerStateReviewService (Slice 2a)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    applyActiveTransferEvidenceToBeliefs.mockResolvedValue({
+      rowsScanned: 0, eligible: 0, alreadyApplied: 0, newlyApplied: 0, skippedReasons: {}, beliefsCreatedOrUpdated: false,
+    })
     ;(assembleLearningState as jest.Mock).mockResolvedValue({
       primaryPath: { id: 'lp1', title: 'T' },
       paths: [{ id: 'lp1' }],
@@ -357,6 +364,22 @@ describe('LearnerStateReviewService (Slice 2a)', () => {
       const payload = await learnerStateReviewService.refresh('u1', 'lp1');
       expect(payload?.evidenceMode).toBeUndefined();
       expect(payload?.beliefs?.c1).toBeGreaterThan(0.3);
+    });
+
+    it('v2 会调用 evidence→BKT reducer；reducer 抛错时 fail-open 不阻断 review', async () => {
+      masteredDiagnosis();
+      learnerEvidenceFindMany.mockResolvedValue([]);
+      const ok = await learnerStateReviewService.refresh('u1', 'lp1');
+      expect(ok?.evidenceMode).toBe('v2');
+      expect(applyActiveTransferEvidenceToBeliefs).toHaveBeenCalledWith('u1', 'lp1');
+
+      applyActiveTransferEvidenceToBeliefs.mockRejectedValueOnce(new Error('bkt down'));
+      const failed = await learnerStateReviewService.refresh('u1', 'lp1');
+      expect(failed?.evidenceMode).toBe('v2');
+      expect(failed?.source).toBe('model');
+      expect(failed?.beliefs?.c1).toBeUndefined();
+      expect(failed?.truthDiscovery).toBeNull();
+      expect(applyActiveTransferEvidenceToBeliefs).toHaveBeenCalledTimes(2);
     });
   });
 

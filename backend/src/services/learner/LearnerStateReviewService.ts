@@ -20,6 +20,7 @@ import { learnerStateSummaryService, type LearnerStateSummaryOutput } from './Le
 import { learningDecisionFeedService, type LearningDecisionCard } from './LearningDecisionFeedService';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { conceptBeliefService, resolveBktParamsForDifficulty } from './concept-belief.service';
+import { applyActiveTransferEvidenceToBeliefs } from './transfer-evidence-bkt';
 import { conceptLoadService } from '../memory/concept-load.service';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import { insightCalibrationService, type InsightRecord, type InsightReliability } from './insight-calibration.service';
@@ -339,8 +340,17 @@ class LearnerStateReviewService {
     }
 
     if (evidenceV2) {
-      // 先读现有信念显示；不因 review LLM 的 conceptAssessments 再写观察。evidence 驱动的更新留给
-      // evidence writer/aggregator 接入后按 evidence 行应用（本阶段不消费任何 LLM 语义 VETO）。
+      // P2：只有 verified/active/independent/correct/conf≥.70 的 transfer:evidence 才驱动 BKT；
+      // 每个 evidenceId 只应用一次（appliedEvidenceIds 账本，重复 review 不追加观测）。
+      // 不因 review LLM 的 conceptAssessments 再写观察；reducer 失败 fail-open，不阻断 review。
+      try {
+        await applyActiveTransferEvidenceToBeliefs(userId, primaryPath.id);
+      } catch (error) {
+        logger.warn('[learner-state-review] transfer evidence → BKT reducer failed (fail-open)', {
+          userId, pathId: primaryPath.id, error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      // 再读现有信念显示（上一轮 LEGACY 或刚才 reducer 的更新）。
       const existingBeliefs = await conceptBeliefService.getBeliefs(userId, primaryPath.id).catch(() => null);
       if (existingBeliefs) {
         const entries = Object.entries(existingBeliefs.beliefs) as Array<[string, { pKnowL: number }]>;

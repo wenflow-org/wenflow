@@ -91,6 +91,12 @@ describe('concept-belief.service (BKT, 零训练)', () => {
 })
 
 describe('BKT 参数约束（审计 §4.2(3)：此前既未拟合、也未校验）', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    create.mockResolvedValue({})
+    updateMany.mockResolvedValue({ count: 1 })
+  })
+
   it('全部分档参数都满足经典约束（pG<0.3、pS≤0.1、pG+pS<1、各值在 0-1）', () => {
     for (const [tier, params] of Object.entries(BKT_PARAM_TIERS)) {
       expect(validateBktParams(params, tier)).toEqual([])
@@ -102,4 +108,41 @@ describe('BKT 参数约束（审计 §4.2(3)：此前既未拟合、也未校验
     expect(issues.join('｜')).toContain('pG≥0.3')
     expect(issues.join('｜')).toContain('pS>0.1')
   })
+
+  it('evidenceId 幂等：同一 evidenceId 只应用一次，重放不写新版本、不增 observations', async () => {
+    findUnique.mockResolvedValue(null);
+    const first = await conceptBeliefService.applyObservations('u1', 'lp1', [
+      { conceptKey: 'c1', observed: true, evidenceId: 'lev-e1' },
+    ]);
+    expect(first?.appliedEvidenceIds).toEqual(['lev-e1']);
+    expect(first?.beliefs.c1.observations).toBe(1);
+    const created = create.mock.calls[0][0].data.payload;
+    expect(JSON.parse(created).appliedEvidenceIds).toEqual(['lev-e1']);
+
+    findUnique.mockResolvedValue({ version: 1, payload: created });
+    const replay = await conceptBeliefService.applyObservations('u1', 'lp1', [
+      { conceptKey: 'c1', observed: true, evidenceId: 'lev-e1' },
+    ]);
+    expect(replay?.beliefs.c1.observations).toBe(1);
+    expect(replay?.appliedEvidenceIds).toEqual(['lev-e1']);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('新 evidenceId 追加账本并推进 BKT；同一批重复 evidenceId 只算一次', async () => {
+    findUnique.mockResolvedValue(null);
+    const first = await conceptBeliefService.applyObservations('u1', 'lp1', [
+      { conceptKey: 'c1', observed: true, evidenceId: 'lev-e1' },
+    ]);
+    const created = create.mock.calls[0][0].data.payload;
+    findUnique.mockResolvedValue({ version: 1, payload: created });
+    const next = await conceptBeliefService.applyObservations('u1', 'lp1', [
+      { conceptKey: 'c1', observed: true, evidenceId: 'lev-e2' },
+      { conceptKey: 'c1', observed: true, evidenceId: 'lev-e2' },
+      { conceptKey: 'c1', observed: true, evidenceId: 'lev-e1' },
+    ]);
+    expect(next?.beliefs.c1.observations).toBe(2);
+    expect(next?.appliedEvidenceIds).toEqual(['lev-e1', 'lev-e2']);
+    expect(next?.beliefs.c1.pKnowL).toBeGreaterThan(first!.beliefs.c1.pKnowL);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+  });
 })
