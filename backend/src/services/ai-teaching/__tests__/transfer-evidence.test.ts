@@ -26,6 +26,7 @@ jest.mock('../../../gateway/api-gateway', () => ({ getAPIGateway: () => ({ execu
 import {
   applyAnswerExposureCap,
   buildTransferCriteriaByKc,
+  compareTransferJudgeOutputs,
   deriveAnswerExposureLog,
   emitTransferEvidenceForSession,
   normalizeExposureText,
@@ -402,5 +403,88 @@ describe('transfer-evidence: answerExposureLog + independenceCap（教师先给�
     const log = deriveAnswerExposureLog({ text: learnerQuote, quoteText: learnerQuote, messageId: 802, messages: msgs });
     expect(log.cap).toBe('told');
     expect(log.scopes?.every((s) => s.cap === 'told')).toBe(true);
+  });
+});
+
+describe('transfer-evidence: 双 judge 影子（B 只记录，不改变 A 的 active/gateEligible 资格）', () => {
+  const B_MODEL = 'agnes-3.0-flash-test';
+  const shadowOk = (candidates: TransferEvidenceProposal[]) => jest.fn(async () => ({ candidates, model: B_MODEL }));
+
+  function checkedValue() {
+    const checked = validateTransferEvidenceProposal({ proposal: baseProposal, messages, criteriaByKc: buildTransferCriteriaByKc(verifiedContext), context: verifiedContext });
+    if (!checked.ok) throw new Error('baseProposal invalid: ' + ('reason' in checked ? checked.reason : 'invalid'));
+    return checked.value;
+  }
+
+  it('compareTransferJudgeOutputs：agree / level 冲突 / quote 不同 / missing / bOnly / bInvalid', () => {
+    const a = checkedValue();
+    const agree = compareTransferJudgeOutputs([a], [{ ...baseProposal }]);
+    expect(agree).toMatchObject({ ok: true, totalA: 1, totalB: 1, agree: 1, disagree: 0, substanceAgree: 1, missing: 0, bOnly: 0, bInvalid: 0 });
+    const key = '102:kc-1a:kc-1a.c1';
+    expect(agree.byKey[key]).toMatchObject({ agreement: 'agree', quoteMatches: true, fieldsAgree: true, fieldConflicts: [] });
+    expect(agree.byKey[key].bCandidate).toMatchObject({ level: 'far', independence: 'open_invite', correct: true, wrongConcept: null, confidence: 0.86 });
+
+    const levelConflict = compareTransferJudgeOutputs([a], [{ ...baseProposal, level: 'near' }]);
+    expect(levelConflict).toMatchObject({ ok: false, agree: 0, disagree: 1 });
+    expect(levelConflict.byKey[key]).toMatchObject({ agreement: 'disagree', quoteMatches: true, fieldsAgree: false, fieldConflicts: ['level'] });
+
+    const indepConflict = compareTransferJudgeOutputs([a], [{ ...baseProposal, independence: 'cued' }]);
+    expect(indepConflict.byKey[key].fieldConflicts).toEqual(['independence']);
+
+    const quoteChanged = compareTransferJudgeOutputs([a], [{ ...baseProposal, quoteText: '另一句学习者原话' }]);
+    expect(quoteChanged.byKey[key]).toMatchObject({ agreement: 'disagree', quoteMatches: false, fieldsAgree: true, fieldConflicts: [] });
+    expect(quoteChanged.substanceAgree).toBe(1);
+
+    const missing = compareTransferJudgeOutputs([a], []);
+    expect(missing).toMatchObject({ ok: false, missing: 1, agree: 0, disagree: 0 });
+    expect(missing.byKey[key]).toMatchObject({ agreement: 'missing', bCandidate: null });
+
+    const extra = compareTransferJudgeOutputs([a], [{ ...baseProposal, messageId: 103, quoteText: '额外候选' }]);
+    expect(extra).toMatchObject({ ok: false, bOnly: 1, missing: 1 });
+    expect(extra.bOnlyKeys).toEqual(['103:kc-1a:kc-1a.c1']);
+    expect(extra.bOnlyCandidates).toEqual([expect.objectContaining({ messageId: 103 })]);
+
+    const invalid = compareTransferJudgeOutputs([a], [{ ...baseProposal, messageId: undefined }]);
+    expect(invalid).toMatchObject({ ok: false, bInvalid: 1, missing: 1 });
+  });
+
+  it('B 与 A 一致 → judgeShadow.agreement=agree；A 照常 independent/gateEligible', async () => {
+    const shadowJudge = shadowOk([{ ...baseProposal }]);
+    const result = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-shadow-agree' }, context: verifiedContext, messages, enabled: true, judge: judgeOf(), shadowJudge });
+    expect(result).toMatchObject({ written: 1, active: 1, shadow: { enabled: true, ok: true, model: B_MODEL, agree: 1, disagree: 0, missing: 0, bOnly: 0, bInvalid: 0 } });
+    expect(shadowJudge).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload).toMatchObject({ status: 'active', independence: 'open_invite', independent: true, gateEligible: true });
+    expect(payload.judge.kind).toBe('single');
+    expect(payload.judgeShadow).toMatchObject({ version: 'transfer-judge-shadow-v1', model: B_MODEL, ok: true, agreement: 'agree', quoteMatches: true, fieldConflicts: [] });
+    expect(payload.judgeShadow.bCandidate).toMatchObject({ level: 'far', independence: 'open_invite', correct: true });
+  });
+
+  it('B 判 cued 而 A 判 open_invite → agreement=disagree，但 A 的 active/independent/gateEligible 不变（影子不改资格）', async () => {
+    const shadowJudge = shadowOk([{ ...baseProposal, independence: 'cued' }]);
+    const result = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-shadow-disagree' }, context: verifiedContext, messages, enabled: true, judge: judgeOf(), shadowJudge });
+    expect(result).toMatchObject({ written: 1, active: 1, shadow: { ok: true, agree: 0, disagree: 1, missing: 0 } });
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload).toMatchObject({ status: 'active', independence: 'open_invite', independent: true, gateEligible: true });
+    expect(payload.judge.independence).toBe('open_invite');
+    expect(payload.judgeShadow).toMatchObject({ agreement: 'disagree', fieldConflicts: ['independence'] });
+    expect(payload.judgeShadow.bCandidate.independence).toBe('cued');
+  });
+
+  it('B 抛错/超时 → 影子失败不阻断 A：A 照常写行，judgeShadow.ok=false/agreement=unavailable', async () => {
+    const shadowJudge = jest.fn(async () => { throw new Error('B_DOWN'); });
+    const result = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-shadow-fail' }, context: verifiedContext, messages, enabled: true, judge: judgeOf(), shadowJudge, shadowModel: 'b-fallback' });
+    expect(result).toMatchObject({ written: 1, active: 1, shadow: { enabled: true, ok: false, model: 'b-fallback', error: 'B_DOWN' } });
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload).toMatchObject({ status: 'active', independence: 'open_invite', independent: true, gateEligible: true });
+    expect(payload.judgeShadow).toMatchObject({ ok: false, model: 'b-fallback', agreement: 'unavailable', error: 'B_DOWN' });
+  });
+
+  it('未启用 shadow 时不调 B、不写 judgeShadow、result 无 shadow', async () => {
+    const shadowJudge = jest.fn();
+    const result = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-shadow-off' }, context: verifiedContext, messages, enabled: true, judge: judgeOf(), shadow: false, shadowJudge });
+    expect(shadowJudge).not.toHaveBeenCalled();
+    expect(result.shadow).toBeUndefined();
+    expect(JSON.parse([...evidenceRows.values()][0].payload).judgeShadow).toBeUndefined();
   });
 });

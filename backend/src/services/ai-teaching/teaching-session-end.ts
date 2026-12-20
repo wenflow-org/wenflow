@@ -927,6 +927,10 @@ export async function endSession(
               context,
               messages: evidenceMessages,
               enabled: evidenceV2,
+              // P2 双 judge 影子：默认随 evidence-v2 开启（可用 TRANSFER_EVIDENCE_SHADOW=0 关闭）；
+              // B 用网关已登记模型（默认 agnes-2.5-flash，可用 TRANSFER_EVIDENCE_SHADOW_MODEL 覆盖）。
+              shadow: process.env.TRANSFER_EVIDENCE_SHADOW !== '0',
+              shadowModel: process.env.TRANSFER_EVIDENCE_SHADOW_MODEL || undefined,
             });
             if (evidenceOutcome.written > 0) {
               logger.info('[transfer-evidence] 收束后写入 transfer:evidence（pilot）', {
@@ -937,6 +941,7 @@ export async function endSession(
                 skipped: evidenceOutcome.skipped,
                 capped: evidenceOutcome.capped,
                 exposed: evidenceOutcome.exposed,
+                ...(evidenceOutcome.shadow ? { shadow: evidenceOutcome.shadow } : {}),
               });
             }
           }

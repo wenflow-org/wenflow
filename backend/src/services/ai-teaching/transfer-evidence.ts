@@ -158,6 +158,57 @@ export interface TransferEvidenceJudgeOutput {
 
 export type TransferEvidenceJudge = (input: TransferEvidenceJudgeInput) => Promise<TransferEvidenceJudgeOutput>;
 
+/** 第二 judge 影子（只用网关已登记模型；初始不改变 active 资格，仅记录 B 与一致性）。 */
+export const DEFAULT_TRANSFER_SHADOW_JUDGE_MODEL = 'agnes-2.5-flash';
+
+export interface TransferJudgeShadowCandidate {
+  quoteText: string | null;
+  level: string | null;
+  independence: string | null;
+  correct: boolean | null;
+  wrongConcept: string | null;
+  confidence: number | null;
+}
+
+export interface TransferJudgeShadowComparison {
+  agreement: 'agree' | 'disagree' | 'missing';
+  quoteMatches: boolean;
+  /** 核心字段（level/independence/correct/wrongConcept）是否一致，不要求 quote span 完全相同。 */
+  fieldsAgree: boolean;
+  fieldConflicts: string[];
+  bCandidate: TransferJudgeShadowCandidate | null;
+}
+
+export interface TransferJudgeAgreementSummary {
+  ok: boolean;
+  totalA: number;
+  totalB: number;
+  agree: number;
+  disagree: number;
+  /** 核心字段一致的数量（即使 quote span 不同）；用于区分「粒度差异」与「实质分歧」。 */
+  substanceAgree: number;
+  missing: number;
+  bOnly: number;
+  bOnlyKeys: string[];
+  /** B 独有的原始候选（便于校准；不进入 active 判定）。 */
+  bOnlyCandidates: TransferEvidenceProposal[];
+  bInvalid: number;
+  byKey: Record<string, TransferJudgeShadowComparison>;
+}
+
+export interface TransferJudgeShadowOutcome {
+  enabled: boolean;
+  ok: boolean;
+  model: string | null;
+  error?: string;
+  agree?: number;
+  disagree?: number;
+  substanceAgree?: number;
+  missing?: number;
+  bOnly?: number;
+  bInvalid?: number;
+}
+
 export interface TransferEvidenceWriteResult {
   written: number;
   skipped: number;
@@ -169,10 +220,14 @@ export interface TransferEvidenceWriteResult {
   capped: number;
   /** 检出任何 exposure（cued/told）的行数（含 judge 本来就是 cued 的行） */
   exposed: number;
+  /** 影子第二 judge 的汇总；未启用/关闭时省略。不改变 active 资格。 */
+  shadow?: TransferJudgeShadowOutcome;
 }
 
 const JUDGE_VERSION = 'transfer-evidence-v1';
-const JUDGE_TIMEOUT_MS = 20_000;
+// judge 在收束后 detached 运行；真实 A（deepseek-v4.1-flash）实测 7–13s 常见、偶发 127s。
+// 20s 会把偶发慢响应直接变成 0 行；放宽到 180s（仍可被 timeoutMs 覆盖）以降低漏证。
+const JUDGE_TIMEOUT_MS = 180_000;
 const MIN_CONFIDENCE = 0.7;
 const MIN_QUOTE_CHARS = 6;
 const MAX_QUOTE_CHARS = 1200;
@@ -315,7 +370,7 @@ const TRANSFER_JUDGE_SYSTEM_PROMPT = [
   '宁缺毋滥：没有合格候选就返回空数组。只输出一个 JSON 对象：{"candidates":[{"messageId":数字,"quoteText":"逐字原话","kcId":"...","criterionId":"...","level":"far|near|restate|none","independence":"spontaneous|open_invite|cued|none","correct":true|false,"wrongConcept":null|"...","confidence":0.0-1.0}]}。',
 ].join('\n');
 
-async function defaultJudge(input: TransferEvidenceJudgeInput): Promise<TransferEvidenceJudgeOutput> {
+function buildTransferJudgeChat(input: TransferEvidenceJudgeInput): ChatMessage[] {
   const userMessages = input.messages.filter((m) => m.role === 'user');
   const criteria: Array<{ kcId: string; kcName: string; criterionId: string; criterionText: string }> = [];
   for (const kc of Array.isArray(input.context?.taskKcs) ? input.context.taskKcs : []) {
@@ -340,20 +395,44 @@ async function defaultJudge(input: TransferEvidenceJudgeInput): Promise<Transfer
     })),
     userMessages: userMessages.map((m) => ({ messageId: m.id, content: m.content.slice(0, 1500), timestamp: m.timestamp })),
   };
-  const chat: ChatMessage[] = [
+  return [
     { role: 'system', content: TRANSFER_JUDGE_SYSTEM_PROMPT },
     { role: 'user', content: JSON.stringify(payload) },
   ];
+}
+
+async function callGatewayJudge(
+  input: TransferEvidenceJudgeInput,
+  model: string | null,
+  requestPath: string,
+): Promise<TransferEvidenceJudgeOutput> {
+  const chat = buildTransferJudgeChat(input);
   const response = await getAPIGateway().execute(
-    { messages: chat, temperature: 0, max_tokens: 2400 },
+    { messages: chat, temperature: 0, max_tokens: 2400, ...(model ? { model } : {}) },
     { skillId: 'teaching-turn', agentId: 'skill:teaching-turn' },
-    { requestPath: 'ai-teaching/transfer-evidence-judge' },
+    { requestPath },
   );
   const raw = response?.choices?.[0]?.message?.content || '';
   const parsed = parseJudgeJson(raw);
   if (!parsed) throw new Error('TRANSFER_EVIDENCE_JUDGE_OUTPUT_INVALID');
-  return { candidates: parsed.candidates, model: (response as { model?: string | null } | null)?.model ?? null };
+  return { candidates: parsed.candidates, model: (response as { model?: string | null } | null)?.model ?? model ?? null };
 }
+
+/** A：当前默认 judge（deepseek-v4.1-flash 经 teaching-turn 路由）。 */
+export async function runTransferJudgeA(input: TransferEvidenceJudgeInput): Promise<TransferEvidenceJudgeOutput> {
+  return callGatewayJudge(input, null, 'ai-teaching/transfer-evidence-judge');
+}
+
+/** B：影子第二 judge（默认 agnes-3.0-flash；仅显式 model 覆盖，不改全局 JUDGE_CHAT_MODEL）。 */
+export async function runTransferShadowJudge(
+  input: TransferEvidenceJudgeInput,
+  model?: string | null,
+): Promise<TransferEvidenceJudgeOutput> {
+  const shadowModel = str(model) || str(process.env.TRANSFER_EVIDENCE_SHADOW_MODEL) || DEFAULT_TRANSFER_SHADOW_JUDGE_MODEL;
+  return callGatewayJudge(input, shadowModel, 'ai-teaching/transfer-evidence-judge-shadow');
+}
+
+const defaultJudge = runTransferJudgeA;
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -558,6 +637,96 @@ export function applyAnswerExposureCap(
   };
 }
 
+function shadowStr(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') { const t = value.trim(); return t || null; }
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return JSON.stringify(value);
+}
+
+function shadowBool(value: unknown): boolean | null {
+  return value === true ? true : value === false ? false : null;
+}
+
+function shadowNum(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function judgeKeyOf(messageId: number | string, kcId: string, criterionId: string): string {
+  return `${messageId}:${kcId}:${criterionId}`;
+}
+
+/**
+ * 纯函数：对齐 A（已通过代码校验的候选）与 B（影子第二 judge 原始候选）。
+ * 对齐键 = messageId + kcId + criterionId；agreement 要求 key 命中、quote 逐字相同、
+ * level/independence/correct/wrongConcept 全部相同（confidence 不参与一致率）。
+ */export function compareTransferJudgeOutputs(
+  aValues: NormalizedTransferEvidence[],
+  bCandidates: TransferEvidenceProposal[],
+): TransferJudgeAgreementSummary {
+  const bMap = new Map<string, TransferEvidenceProposal>();
+  let bInvalid = 0;
+  for (const candidate of Array.isArray(bCandidates) ? bCandidates : []) {
+    const messageId = Number(candidate?.messageId);
+    const kcId = str(candidate?.kcId);
+    const criterionId = str(candidate?.criterionId);
+    if (!Number.isInteger(messageId) || !kcId || !criterionId) { bInvalid += 1; continue; }
+    const key = judgeKeyOf(messageId, kcId, criterionId);
+    if (!bMap.has(key)) bMap.set(key, candidate);
+  }
+  const byKey: Record<string, TransferJudgeShadowComparison> = {};
+  const aKeys = new Set<string>();
+  let agree = 0;
+  let disagree = 0;
+  let substanceAgree = 0;
+  let missing = 0;
+  for (const a of aValues) {
+    const key = judgeKeyOf(a.messageId, a.kcId, a.criterionId);
+    aKeys.add(key);
+    const b = bMap.get(key);
+    if (!b) {
+      missing += 1;
+      byKey[key] = { agreement: 'missing', quoteMatches: false, fieldsAgree: false, fieldConflicts: [], bCandidate: null };
+      continue;
+    }
+    const bCandidate: TransferJudgeShadowCandidate = {
+      quoteText: typeof b.quoteText === 'string' ? b.quoteText : null,
+      level: shadowStr(b.level),
+      independence: shadowStr(b.independence),
+      correct: shadowBool(b.correct),
+      wrongConcept: shadowStr(b.wrongConcept),
+      confidence: shadowNum(b.confidence),
+    };
+    const quoteMatches = (typeof b.quoteText === 'string' ? b.quoteText : '') === a.quote.text;
+    const fieldConflicts: string[] = [];
+    if (bCandidate.level !== a.level) fieldConflicts.push('level');
+    if (bCandidate.independence !== a.independence) fieldConflicts.push('independence');
+    if (bCandidate.correct !== a.correct) fieldConflicts.push('correct');
+    if ((bCandidate.wrongConcept ?? null) !== (a.wrongConcept ?? null)) fieldConflicts.push('wrongConcept');
+    const fieldsAgree = fieldConflicts.length === 0;
+    if (fieldsAgree) substanceAgree += 1;
+    const agreement = quoteMatches && fieldConflicts.length === 0 ? 'agree' : 'disagree';
+    if (agreement === 'agree') agree += 1; else disagree += 1;
+    byKey[key] = { agreement, quoteMatches, fieldsAgree, fieldConflicts, bCandidate };
+  }
+  const bOnlyKeys = Array.from(bMap.keys()).filter((key) => !aKeys.has(key));
+  const bOnlyCandidates = bOnlyKeys.map((key) => bMap.get(key)).filter((c): c is TransferEvidenceProposal => !!c);
+  return {
+    ok: agree === aValues.length && disagree === 0 && missing === 0 && bOnlyKeys.length === 0 && bInvalid === 0,
+    totalA: aValues.length,
+    totalB: Array.isArray(bCandidates) ? bCandidates.length : 0,
+    agree,
+    disagree,
+    substanceAgree,
+    missing,
+    bOnly: bOnlyKeys.length,
+    bOnlyKeys,
+    bOnlyCandidates,
+    bInvalid,
+    byKey,
+  };
+}
+
 function rowIdFor(eventId: string): string {
   return 'lev_tr_' + createHash('sha1').update(eventId, 'utf8').digest('hex').slice(0, 24);
 }
@@ -574,6 +743,11 @@ export async function emitTransferEvidenceForSession(args: {
   enabled?: boolean;
   judge?: TransferEvidenceJudge;
   timeoutMs?: number;
+  /** 影子第二 judge：只记录 B 与一致性，不改变 A 的 active/gateEligible 资格。 */
+  shadow?: boolean;
+  shadowJudge?: TransferEvidenceJudge;
+  /** 覆盖影子模型（默认 env TRANSFER_EVIDENCE_SHADOW_MODEL 或 agnes-2.5-flash）。 */
+  shadowModel?: string;
 }): Promise<TransferEvidenceWriteResult> {
   const empty: TransferEvidenceWriteResult = { written: 0, skipped: 0, reasons: [], rowIds: [], needsReview: 0, active: 0, capped: 0, exposed: 0 };
   const { session, context, messages, enabled = false } = args;
@@ -587,18 +761,39 @@ export async function emitTransferEvidenceForSession(args: {
   const userMessages = messages.filter((m) => m.role === 'user' && typeof m.content === 'string' && m.content.trim().length > 0);
   if (userMessages.length === 0) return { ...empty, reasons: ['no-user-messages'] };
   const judge = args.judge ?? defaultJudge;
+  const timeoutMs = args.timeoutMs ?? JUDGE_TIMEOUT_MS;
+  const shadowEnabled = args.shadow === false ? false : (args.shadow === true || args.shadowJudge != null);
+  const shadowJudge = args.shadowJudge ?? runTransferShadowJudge;
+  const requestedShadowModel = str(args.shadowModel) || str(process.env.TRANSFER_EVIDENCE_SHADOW_MODEL) || DEFAULT_TRANSFER_SHADOW_JUDGE_MODEL;
   let output: TransferEvidenceJudgeOutput;
-  try {
-    output = await withTimeout(judge({ context, criteriaByKc, messages }), args.timeoutMs ?? JUDGE_TIMEOUT_MS);
-  } catch (error) {
-    const code = error instanceof Error ? error.message : String(error);
-    logger.warn('[transfer-evidence] judge failed/timed out; 0 rows (fail-open, no fallback)', {
-      sessionId: session.id, userId: session.userId, error: code,
-    });
-    return { ...empty, reasons: ['judge-failed:' + code] };
+  let shadowSettled: PromiseSettledResult<TransferEvidenceJudgeOutput> | null = null;
+  if (shadowEnabled) {
+    // A、B 并发（各自独立 timeout）；B 只做影子，不改变 A 的写行/active 资格。
+    const [aResult, bResult] = await Promise.allSettled([
+      withTimeout(judge({ context, criteriaByKc, messages }), timeoutMs),
+      withTimeout(shadowJudge({ context, criteriaByKc, messages }), timeoutMs),
+    ]);
+    shadowSettled = bResult;
+    if (aResult.status === 'rejected') {
+      const code = aResult.reason instanceof Error ? aResult.reason.message : String(aResult.reason);
+      logger.warn('[transfer-evidence] judge failed/timed out; 0 rows (fail-open, no fallback)', {
+        sessionId: session.id, userId: session.userId, error: code,
+      });
+      return { ...empty, reasons: ['judge-failed:' + code] };
+    }
+    output = aResult.value;
+  } else {
+    try {
+      output = await withTimeout(judge({ context, criteriaByKc, messages }), timeoutMs);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : String(error);
+      logger.warn('[transfer-evidence] judge failed/timed out; 0 rows (fail-open, no fallback)', {
+        sessionId: session.id, userId: session.userId, error: code,
+      });
+      return { ...empty, reasons: ['judge-failed:' + code] };
+    }
   }
   const proposals = Array.isArray(output?.candidates) ? output.candidates.slice(0, MAX_JUDGE_CANDIDATES) : [];
-  if (proposals.length === 0) return { ...empty, reasons: ['no-candidates'] };
   const seen = new Set<string>();
   let skipped = 0;
   const reasons: string[] = [];
@@ -607,6 +802,7 @@ export async function emitTransferEvidenceForSession(args: {
   let active = 0;
   let capped = 0;
   let exposed = 0;
+  const validValues: NormalizedTransferEvidence[] = [];
   for (const proposal of proposals) {
     const validation = validateTransferEvidenceProposal({ proposal, messages, criteriaByKc, context });
     if (!validation.ok) {
@@ -618,6 +814,49 @@ export async function emitTransferEvidenceForSession(args: {
     const dedupeKey = value.messageId + ':' + value.kcId + ':' + value.criterionId;
     if (seen.has(dedupeKey)) { skipped += 1; reasons.push('duplicate-proposal'); continue; }
     seen.add(dedupeKey);
+    validValues.push(value);
+  }
+
+  let shadowOutcome: TransferJudgeShadowOutcome | undefined;
+  let shadowSummary: TransferJudgeAgreementSummary | null = null;
+  if (shadowEnabled) {
+    if (shadowSettled && shadowSettled.status === 'fulfilled') {
+      const bOutput = shadowSettled.value;
+      shadowSummary = compareTransferJudgeOutputs(validValues, Array.isArray(bOutput?.candidates) ? bOutput.candidates : []);
+      shadowOutcome = {
+        enabled: true,
+        ok: true,
+        model: str(bOutput?.model) || requestedShadowModel,
+        agree: shadowSummary.agree,
+        disagree: shadowSummary.disagree,
+        substanceAgree: shadowSummary.substanceAgree,
+        missing: shadowSummary.missing,
+        bOnly: shadowSummary.bOnly,
+        bInvalid: shadowSummary.bInvalid,
+      };
+      logger.info('[transfer-evidence] shadow judge summary', {
+        sessionId: session.id, modelA: output?.model ?? null, modelB: shadowOutcome.model,
+        totalA: shadowSummary.totalA, totalB: shadowSummary.totalB, agree: shadowSummary.agree,
+        substanceAgree: shadowSummary.substanceAgree, disagree: shadowSummary.disagree, missing: shadowSummary.missing, bOnly: shadowSummary.bOnly, bInvalid: shadowSummary.bInvalid,
+      });
+    } else {
+      const reason = shadowSettled && shadowSettled.status === 'rejected'
+        ? (shadowSettled.reason instanceof Error ? shadowSettled.reason.message : String(shadowSettled.reason))
+        : 'shadow-not-run';
+      shadowOutcome = { enabled: true, ok: false, model: requestedShadowModel, error: reason };
+      logger.warn('[transfer-evidence] shadow judge failed/timed out; A-only evidence unchanged (shadow is non-blocking)', {
+        sessionId: session.id, modelB: requestedShadowModel, error: reason,
+      });
+    }
+  }
+  if (proposals.length === 0) {
+    return { ...empty, reasons: ['no-candidates'], ...(shadowOutcome ? { shadow: shadowOutcome } : {}) };
+  }
+  if (validValues.length === 0) {
+    return { ...empty, skipped, reasons: Array.from(new Set(reasons)).slice(0, 20), ...(shadowOutcome ? { shadow: shadowOutcome } : {}) };
+  }
+
+  for (const value of validValues) {
     // 代码算 answerExposureLog（只看该 quote 之前的教师消息；message 与 quote 双 scope 取更严），
     // judge 的 independence 只能被降、不能被升。
     const userMessage = messages.find((m) => m.id === value.messageId);
@@ -631,6 +870,21 @@ export async function emitTransferEvidenceForSession(args: {
     const eventId = `tr:${session.id}:${value.messageId}:${value.kcId}:${value.criterionId}`;
     const evidenceKey = 'transfer:evidence';
     const id = rowIdFor(eventId);
+    const shadowComparison = shadowSummary?.byKey[judgeKeyOf(value.messageId, value.kcId, value.criterionId)];
+    const judgeShadow = shadowEnabled ? {
+      version: 'transfer-judge-shadow-v1',
+      model: shadowOutcome?.model ?? requestedShadowModel,
+      ok: shadowOutcome?.ok === true,
+      ...(shadowOutcome?.ok === false && shadowOutcome.error ? { error: shadowOutcome.error } : {}),
+      agreement: shadowSummary ? (shadowComparison?.agreement ?? 'missing') : 'unavailable',
+      quoteMatches: shadowComparison?.quoteMatches ?? false,
+      fieldsAgree: shadowComparison?.fieldsAgree ?? false,
+      fieldConflicts: shadowComparison?.fieldConflicts ?? [],
+      bCandidate: shadowComparison?.bCandidate ?? null,
+      bOnlyCount: shadowSummary?.bOnly ?? 0,
+      bOnlyCandidates: shadowSummary?.bOnlyCandidates ?? [],
+      bInvalidCount: shadowSummary?.bInvalid ?? 0,
+    } : null;
     const payload = {
       schema: 'transfer:evidence/v1',
       kcId: value.kcId,
@@ -652,6 +906,7 @@ export async function emitTransferEvidenceForSession(args: {
       status: cappedValue.status,
       statusReason: cappedValue.status === 'active' ? 'verified-truthcard' : 'pilot-draft-truthcard-needs-review',
       judge: { kind: 'single', version: JUDGE_VERSION, model: output?.model ?? null, independence: cappedValue.independenceCap.original },
+      ...(judgeShadow ? { judgeShadow } : {}),
       answerExposureLog: cappedValue.answerExposureLog,
       independenceCap: cappedValue.independenceCap,
       taskId: session.taskId,
@@ -708,5 +963,6 @@ export async function emitTransferEvidenceForSession(args: {
     active,
     capped,
     exposed,
+    ...(shadowOutcome ? { shadow: shadowOutcome } : {}),
   };
 }
