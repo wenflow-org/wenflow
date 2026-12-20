@@ -90,6 +90,7 @@ export interface NormalizedTransferEvidence {
  *  teacher 先给答案（told）或给关键提示（cued）时 independenceCap 只能下调，不能上调。
  *  这是 payload 内结构化日志（无新表）；阈值/最大公共子串一起留痕，便于复核误杀。 */
 export type AnswerExposureCap = 'none' | 'cued' | 'told';
+export type AnswerExposureScope = 'learner-message' | 'quote';
 
 export interface AnswerExposureMatch {
   messageId: number;
@@ -97,17 +98,30 @@ export interface AnswerExposureMatch {
   ratio: number;
 }
 
-export interface AnswerExposureLog {
-  version: 'answer-exposure-v1';
+export interface AnswerExposureScopeLog {
+  scope: AnswerExposureScope;
   cap: AnswerExposureCap;
-  /** 判定对象是学习者整条消息（不是 judge 选中 quote 的局部片段）：quote 来自该消息才纳入。 */
-  scope: 'learner-message';
   textNormalizedLength: number;
   maxCommonChars: number;
   overlapRatio: number;
   checkedTeacherMessageCount: number;
   matches: AnswerExposureMatch[];
+}
+
+export interface AnswerExposureLog {
+  version: 'answer-exposure-v1';
+  cap: AnswerExposureCap;
+  /** learner-message = 只看整条学习者消息；learner-message+quote = 整条消息与 judge quote 两个 scope 都算，取更严 cap。 */
+  scope: AnswerExposureScope | 'learner-message+quote';
+  textNormalizedLength: number;
+  quoteNormalizedLength?: number;
+  maxCommonChars: number;
+  overlapRatio: number;
+  checkedTeacherMessageCount: number;
+  matches: AnswerExposureMatch[];
   thresholds: { cuedRatio: number; cuedMinCommon: number; toldRatio: number; toldMinCommon: number };
+  /** 双 scope 时留两份明细（单 scope 调用可省略）；顶层字段总是胜出（更严）的 scope。 */
+  scopes?: AnswerExposureScopeLog[];
 }
 
 export interface IndependenceCapInfo {
@@ -123,6 +137,8 @@ export interface IndependenceCapInfo {
 export interface CappedTransferEvidence extends NormalizedTransferEvidence {
   answerExposureLog: AnswerExposureLog;
   independenceCap: IndependenceCapInfo;
+  /** 未来 gate 的 cover 资格：verified && correct，且不是 told（told 不生成覆盖证据）；cued（supported）仍可 covered。 */
+  coveredEligible: boolean;
 }
 
 export type ValidationResult =
@@ -348,70 +364,101 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 const EXPOSURE_PUNCT_RE = /[\s\u3000，。；、：:,.!?！？"'“”‘’【】[\]《》<>…—–_]/g;
 
-/** 仅用于 answer-exposure 比对的轻量归一化：大小写/空白/常见标点去掉，保留字母数字、CJK 与数学符号。 */
+/** 仅用于 answer-exposure 比对的轻量归一化：NFKC（全角→半角）、小写、去常见标点 / Markdown 装饰，保留数字、字母、CJK 与数学符号。 */
 export function normalizeExposureText(text: string): string {
-  return String(text || '').toLowerCase().replace(EXPOSURE_PUNCT_RE, '');
+  return String(text || '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/(^|\n)\s{0,3}#{1,6}\s*/g, '$1')
+    .replace(/(^|\n)\s{0,3}>\s?/g, '$1')
+    .replace(/\*\*|__|`+|~~/g, '')
+    .replace(EXPOSURE_PUNCT_RE, '');
 }
 
-function longestCommonSubstring(a: string, b: string): number {
+/**
+ * 最长公共子串长度（按 Unicode code point）：后缀自动机 O(|a|+|b|)。
+ * 不做长度截断——旧的 DP + slice(0,900/5000) 会让长消息/后置答案完全漏检（红队 2026-12-20）。
+ */
+export function longestCommonSubstringLength(a: string, b: string): number {
   if (!a || !b) return 0;
-  const q = Array.from(a);
-  const t = Array.from(b);
-  let prev = new Uint16Array(t.length + 1);
-  let cur = new Uint16Array(t.length + 1);
-  let best = 0;
-  for (let i = 1; i <= q.length; i++) {
-    for (let j = 1; j <= t.length; j++) {
-      if (q[i - 1] === t[j - 1]) {
-        const v = prev[j - 1] + 1;
-        cur[j] = v;
-        if (v > best) best = v;
+  const textA = Array.from(a);
+  const textB = Array.from(b);
+  if (textA.length === 0 || textB.length === 0) return 0;
+  type State = { len: number; link: number; next: Map<string, number> };
+  const states: State[] = [{ len: 0, link: -1, next: new Map() }];
+  let last = 0;
+  for (const ch of textB) {
+    const cur = states.length;
+    states.push({ len: states[last].len + 1, link: 0, next: new Map() });
+    let p = last;
+    while (p !== -1 && !states[p].next.has(ch)) {
+      states[p].next.set(ch, cur);
+      p = states[p].link;
+    }
+    if (p === -1) {
+      states[cur].link = 0;
+    } else {
+      const q = states[p].next.get(ch)!;
+      if (states[p].len + 1 === states[q].len) {
+        states[cur].link = q;
       } else {
-        cur[j] = 0;
+        const clone = states.length;
+        states.push({ len: states[p].len + 1, link: states[q].link, next: new Map(states[q].next) });
+        while (p !== -1 && states[p].next.get(ch) === q) {
+          states[p].next.set(ch, clone);
+          p = states[p].link;
+        }
+        states[q].link = clone;
+        states[cur].link = clone;
       }
     }
-    const swap = prev; prev = cur; cur = swap;
-    cur.fill(0);
+    last = cur;
+  }
+  // 扫描 A，沿后缀链接退到能接 ch 的状态；matched 是当前匹配长度。
+  let state = 0;
+  let matched = 0;
+  let best = 0;
+  for (const ch of textA) {
+    while (state !== 0 && !states[state].next.has(ch)) {
+      state = states[state].link;
+      matched = Math.min(matched, states[state].len);
+    }
+    const nextState = states[state].next.get(ch);
+    if (nextState !== undefined) {
+      state = nextState;
+      matched += 1;
+      if (matched > best) best = matched;
+    } else {
+      state = 0;
+      matched = 0;
+    }
   }
   return best;
 }
 
-/**
- * 代码算 answerExposureLog：只拿「候选 quote 的 messageId 之前」的 assistant 消息做逐字重合比对，
- * 比对对象是学习者**整条消息**（不是只比 judge 选出的 quote 子串）：先复述老师答案/提示、再应用到新例子的消息
- * 也可能被 quote 截进新例子而逃过 quote-level 检测（真实 exposure 实测踩到过）；整条消息比较更保守。
- * 后面的教师消息不算暴露。阈值保守（min 8/10 字），并记录 maxCommon/ratio/匹配 ids 供人工复核。
- * told：≥55% 的 quote 归一化字符且最长公共子串 ≥10 字（教师已说出答案的大部分）；
- * cued：≥30% 且 ≥8 字（教师给过关键提示/半成品）。
- */
-export function deriveAnswerExposureLog(input: {
-  text: string;
-  messageId: number;
-  messages: TransferEvidenceMessage[];
-}): AnswerExposureLog {
-  const quoteNorm = normalizeExposureText(input.text);
-  const userIndex = input.messages.findIndex((m) => m.id === input.messageId);
-  const priorAssistant = (userIndex > 0 ? input.messages.slice(0, userIndex) : [])
-    .filter((m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim().length > 0);
-  const quoteForMatch = quoteNorm.slice(0, 900);
+function evaluateExposureScope(
+  text: string,
+  scope: AnswerExposureScope,
+  priorAssistant: TransferEvidenceMessage[],
+): AnswerExposureScopeLog {
+  const norm = normalizeExposureText(text);
   const rawMatches: AnswerExposureMatch[] = [];
   for (const message of priorAssistant) {
-    const teacherNorm = normalizeExposureText(message.content).slice(0, 5000);
-    const commonChars = longestCommonSubstring(quoteForMatch, teacherNorm);
+    const teacherNorm = normalizeExposureText(message.content);
+    const commonChars = longestCommonSubstringLength(norm, teacherNorm);
     if (commonChars > 0) {
       rawMatches.push({
         messageId: message.id,
         commonChars,
-        ratio: quoteNorm.length > 0 ? Number((commonChars / quoteNorm.length).toFixed(3)) : 0,
+        ratio: norm.length > 0 ? Number((commonChars / norm.length).toFixed(3)) : 0,
       });
     }
   }
   rawMatches.sort((a, b) => b.commonChars - a.commonChars || a.messageId - b.messageId);
-  const matches = rawMatches.slice(0, 3);
   const maxCommonChars = rawMatches[0]?.commonChars ?? 0;
-  const overlapRatio = quoteNorm.length > 0 ? Number((maxCommonChars / quoteNorm.length).toFixed(3)) : 0;
+  const overlapRatio = norm.length > 0 ? Number((maxCommonChars / norm.length).toFixed(3)) : 0;
   let cap: AnswerExposureCap = 'none';
-  if (quoteNorm.length >= 8) {
+  if (norm.length >= 8) {
     if (overlapRatio >= ANSWER_EXPOSURE_THRESHOLDS.toldRatio && maxCommonChars >= ANSWER_EXPOSURE_THRESHOLDS.toldMinCommon) {
       cap = 'told';
     } else if (overlapRatio >= ANSWER_EXPOSURE_THRESHOLDS.cuedRatio && maxCommonChars >= ANSWER_EXPOSURE_THRESHOLDS.cuedMinCommon) {
@@ -419,15 +466,73 @@ export function deriveAnswerExposureLog(input: {
     }
   }
   return {
-    version: 'answer-exposure-v1',
+    scope,
     cap,
-    scope: 'learner-message',
-    textNormalizedLength: quoteNorm.length,
+    textNormalizedLength: norm.length,
     maxCommonChars,
     overlapRatio,
     checkedTeacherMessageCount: priorAssistant.length,
-    matches,
+    matches: rawMatches.slice(0, 3),
+  };
+}
+
+const EXPOSURE_CAP_RANK: Record<AnswerExposureCap, number> = { none: 0, cued: 1, told: 2 };
+
+function pickStricterExposureScope(a: AnswerExposureScopeLog, b: AnswerExposureScopeLog): AnswerExposureScopeLog {
+  if (EXPOSURE_CAP_RANK[b.cap] !== EXPOSURE_CAP_RANK[a.cap]) {
+    return EXPOSURE_CAP_RANK[b.cap] > EXPOSURE_CAP_RANK[a.cap] ? b : a;
+  }
+  if (b.overlapRatio !== a.overlapRatio) return b.overlapRatio > a.overlapRatio ? b : a;
+  if (b.maxCommonChars !== a.maxCommonChars) return b.maxCommonChars > a.maxCommonChars ? b : a;
+  return a;
+}
+
+/**
+ * 代码算 answerExposureLog：只拿「候选 quote 的 messageId 之前」的 assistant 消息做逐字重合比对。
+ * 同时算两个 scope 并取更严 cap：
+ *   learner-message —— 整条学习者消息（防“先复述老师答案，再答新例子”被 quote 局部截走）；
+ *   quote —— judge 选中的原话片段（防长消息/无关铺垫把 ratio 稀释到阈值以下）。
+ * 不做截断；归一化含 NFKC + 去常见 Markdown 装饰。阈值保守（min 8/10 字），记录 maxCommon/ratio/matches 供复核。
+ * told：≥55% 且最长公共子串 ≥10 字；cued：≥30% 且 ≥8 字。后置教师消息不算暴露。
+ */
+export function deriveAnswerExposureLog(input: {
+  text: string;
+  quoteText?: string;
+  messageId: number;
+  messages: TransferEvidenceMessage[];
+}): AnswerExposureLog {
+  const userIndex = input.messages.findIndex((m) => m.id === input.messageId);
+  const priorAssistant = (userIndex > 0 ? input.messages.slice(0, userIndex) : [])
+    .filter((m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim().length > 0);
+  const messageScope = evaluateExposureScope(input.text, 'learner-message', priorAssistant);
+  const quoteText = typeof input.quoteText === 'string' ? input.quoteText : '';
+  if (!quoteText.trim()) {
+    return {
+      version: 'answer-exposure-v1',
+      cap: messageScope.cap,
+      scope: 'learner-message',
+      textNormalizedLength: messageScope.textNormalizedLength,
+      maxCommonChars: messageScope.maxCommonChars,
+      overlapRatio: messageScope.overlapRatio,
+      checkedTeacherMessageCount: messageScope.checkedTeacherMessageCount,
+      matches: messageScope.matches,
+      thresholds: { ...ANSWER_EXPOSURE_THRESHOLDS },
+    };
+  }
+  const quoteScope = evaluateExposureScope(quoteText, 'quote', priorAssistant);
+  const chosen = pickStricterExposureScope(messageScope, quoteScope);
+  return {
+    version: 'answer-exposure-v1',
+    cap: chosen.cap,
+    scope: 'learner-message+quote',
+    textNormalizedLength: messageScope.textNormalizedLength,
+    quoteNormalizedLength: quoteScope.textNormalizedLength,
+    maxCommonChars: chosen.maxCommonChars,
+    overlapRatio: chosen.overlapRatio,
+    checkedTeacherMessageCount: messageScope.checkedTeacherMessageCount,
+    matches: chosen.matches,
     thresholds: { ...ANSWER_EXPOSURE_THRESHOLDS },
+    scopes: [messageScope, quoteScope],
   };
 }
 
@@ -440,11 +545,14 @@ export function applyAnswerExposureCap(
   const final: 'spontaneous' | 'open_invite' | 'cued' = log.cap === 'none' ? original : 'cued';
   const independent = final === 'spontaneous' || final === 'open_invite';
   const gateEligible = value.truthCardSourceStatus === 'verified' && independent;
+  // exposure=told（教师已给出答案）不能算 covered；cued/supported 仍 covered 但不能 independent。
+  const coveredEligible = value.truthCardSourceStatus === 'verified' && value.correct === true && log.cap !== 'told';
   return {
     ...value,
     independence: final,
     independent,
     gateEligible,
+    coveredEligible,
     answerExposureLog: log,
     independenceCap: { cap: log.cap, original, final, applied: original !== final },
   };
@@ -510,10 +618,12 @@ export async function emitTransferEvidenceForSession(args: {
     const dedupeKey = value.messageId + ':' + value.kcId + ':' + value.criterionId;
     if (seen.has(dedupeKey)) { skipped += 1; reasons.push('duplicate-proposal'); continue; }
     seen.add(dedupeKey);
-    // 代码算 answerExposureLog（只看该 quote 之前的教师消息），judge 的 independence 只能被降、不能被升。
+    // 代码算 answerExposureLog（只看该 quote 之前的教师消息；message 与 quote 双 scope 取更严），
+    // judge 的 independence 只能被降、不能被升。
     const userMessage = messages.find((m) => m.id === value.messageId);
     const exposureLog = deriveAnswerExposureLog({
       text: userMessage?.content ?? value.quote.text,
+      quoteText: value.quote.text,
       messageId: value.messageId,
       messages,
     });
@@ -538,6 +648,7 @@ export async function emitTransferEvidenceForSession(args: {
       truthCardVersion: value.truthCardVersion,
       truthCardSourceStatus: value.truthCardSourceStatus,
       gateEligible: cappedValue.gateEligible,
+      coveredEligible: cappedValue.coveredEligible,
       status: cappedValue.status,
       statusReason: cappedValue.status === 'active' ? 'verified-truthcard' : 'pilot-draft-truthcard-needs-review',
       judge: { kind: 'single', version: JUDGE_VERSION, model: output?.model ?? null, independence: cappedValue.independenceCap.original },

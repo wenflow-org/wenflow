@@ -3,7 +3,8 @@
  *
  * 只有 verified truthCard、active、independent、correct、level∈{near,far}、conf≥.70、无 wrongConcept
  * 的 transfer:evidence 才能变成一次正向 BKT 观测；cued/supported、needs_review、draft 不驱动 BKT。
- * 每个 evidence.id 只应用一次（幂等账本在 concept-beliefs payload.appliedEvidenceIds；重复 review 不追加观测）。
+ * 同一学习者消息 × 同一 KC 只产 **1 个** BKT 观测（即使该消息有多个 criterion 证据行；选 level 更高、
+ * confidence 更高的代表行）；账本仍按代表行的 evidence.id 幂等（重复 review 不追加观测）。
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
@@ -27,14 +28,28 @@ function bump(map: Record<string, number>, key: string): void {
   map[key] = (map[key] ?? 0) + 1;
 }
 
+const LEVEL_RANK: Record<string, number> = { near: 1, far: 2 };
+
+interface BktCandidate {
+  observation: TransferEvidenceBktObservation;
+  levelRank: number;
+  confidence: number;
+}
+
+function isStrongerCandidate(next: BktCandidate, prev: BktCandidate): boolean {
+  if (next.levelRank !== prev.levelRank) return next.levelRank > prev.levelRank;
+  return next.confidence > prev.confidence;
+}
+
 /**
  * 纯函数：从 learner_evidence 行中选出允许驱动 BKT 的观测。
- * 不合格的行不报错、只记 skippedReasons；同一 evidenceId 只留一次。
+ * 不合格的行不报错、只记 skippedReasons；同一 evidenceId 只留一次；
+ * 同一 learner messageId + kcId 的多 criterion 行合并为 1 个观测（far > near，再 confidence 高者胜）。
  */
 export function selectTransferEvidenceBktObservations(
   rows: Array<{ id: string; payload: string | null | undefined }>,
 ): TransferEvidenceBktSelection {
-  const observations: TransferEvidenceBktObservation[] = [];
+  const groups = new Map<string, BktCandidate>();
   const skippedReasons: Record<string, number> = {};
   const seen = new Set<string>();
   for (const row of rows) {
@@ -58,9 +73,26 @@ export function selectTransferEvidenceBktObservations(
     if (!conceptKey) { bump(skippedReasons, 'missing-concept-key'); continue; }
     if (seen.has(id)) { bump(skippedReasons, 'duplicate-evidence-id'); continue; }
     seen.add(id);
-    observations.push({ evidenceId: id, conceptKey, observed: true });
+    const quote = payload.quote && typeof payload.quote === 'object' ? payload.quote as Record<string, unknown> : null;
+    const rawMessageId = quote?.messageId;
+    const messageId = (typeof rawMessageId === 'number' || typeof rawMessageId === 'string') ? String(rawMessageId).trim() : '';
+    const kcId = String(payload.kcId ?? '').trim();
+    // 没有 messageId 的旧/异常行退回按 evidence.id 去重（不把未知来源强并在一起）。
+    const groupKey = messageId ? `message:${messageId}:kc:${kcId || conceptKey}` : `evidence:${id}`;
+    const candidate: BktCandidate = {
+      observation: { evidenceId: id, conceptKey, observed: true },
+      levelRank: LEVEL_RANK[String(payload.level)] ?? 0,
+      confidence,
+    };
+    const previous = groups.get(groupKey);
+    if (previous) {
+      bump(skippedReasons, 'duplicate-message-kc');
+      if (isStrongerCandidate(candidate, previous)) groups.set(groupKey, candidate);
+      continue;
+    }
+    groups.set(groupKey, candidate);
   }
-  return { observations, skippedReasons };
+  return { observations: Array.from(groups.values()).map((group) => group.observation), skippedReasons };
 }
 
 export interface TransferEvidenceBktApplyResult {

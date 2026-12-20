@@ -29,6 +29,7 @@ import {
   deriveAnswerExposureLog,
   emitTransferEvidenceForSession,
   normalizeExposureText,
+  longestCommonSubstringLength,
   validateTransferEvidenceProposal,
   type TransferEvidenceContext,
   type TransferEvidenceMessage,
@@ -265,9 +266,11 @@ describe('transfer-evidence: answerExposureLog + independenceCap（教师先给�
     if (!checked.ok) return;
     const told = deriveAnswerExposureLog({ text: exposureQuote, messageId: 202, messages: toldMessages });
     const capped = applyAnswerExposureCap(checked.value, told);
-    expect(capped).toMatchObject({ independence: 'cued', independent: false, gateEligible: false, status: 'active' });
+    expect(capped).toMatchObject({ independence: 'cued', independent: false, gateEligible: false, coveredEligible: false, status: 'active' });
     expect(capped.independenceCap).toEqual({ cap: 'told', original: 'open_invite', final: 'cued', applied: true });
     expect(capped.answerExposureLog).toBe(told);
+    // cued（supported）仍可 covered；只有 told 不能覆盖
+    expect(applyAnswerExposureCap(checked.value, { ...told, cap: 'cued' }).coveredEligible).toBe(true);
   });
 
   it('judge 已给 cued 时，told 只留痕不虚报 applied（只能降不能升）', () => {
@@ -297,6 +300,7 @@ describe('transfer-evidence: answerExposureLog + independenceCap（教师先给�
       independence: 'cued',
       independent: false,
       gateEligible: false,
+      coveredEligible: false,
       independenceCap: { cap: 'told', original: 'spontaneous', final: 'cued', applied: true },
     });
     expect(payload.judge.independence).toBe('spontaneous');
@@ -308,7 +312,7 @@ describe('transfer-evidence: answerExposureLog + independenceCap（教师先给�
     const result = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-control' }, context: verifiedContext, messages, enabled: true, judge: judgeOf() });
     expect(result).toMatchObject({ written: 1, active: 1, capped: 0, exposed: 0 });
     const payload = JSON.parse([...evidenceRows.values()][0].payload);
-    expect(payload).toMatchObject({ independence: 'open_invite', independent: true, gateEligible: true });
+    expect(payload).toMatchObject({ independence: 'open_invite', independent: true, gateEligible: true, coveredEligible: true });
     expect(payload.answerExposureLog).toMatchObject({ cap: 'none' });
     expect(payload.answerExposureLog.maxCommonChars).toBeLessThan(8);
     expect(payload.independenceCap).toMatchObject({ cap: 'none', applied: false });
@@ -318,7 +322,7 @@ describe('transfer-evidence: answerExposureLog + independenceCap（教师先给�
     const result = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-draft-exposed' }, context: draftContext, messages: toldMessages, enabled: true, judge: judgeOf(toldProposal) });
     expect(result).toMatchObject({ written: 1, active: 0, needsReview: 1, capped: 1, exposed: 1 });
     const payload = JSON.parse([...evidenceRows.values()][0].payload);
-    expect(payload).toMatchObject({ status: 'needs_review', independence: 'cued', independent: false, gateEligible: false });
+    expect(payload).toMatchObject({ status: 'needs_review', independence: 'cued', independent: false, gateEligible: false, coveredEligible: false });
   });
 
   it('整条学习者消息比对：先复述老师原话、quote 只截新例子 → 仍按 message-level told/cued 降级（旧 quote-level 会漏）', async () => {
@@ -341,7 +345,62 @@ describe('transfer-evidence: answerExposureLog + independenceCap（教师先给�
     const payload = JSON.parse([...evidenceRows.values()][0].payload);
     expect(payload).toMatchObject({ status: 'active', independence: 'cued', independent: false, gateEligible: false });
     expect(payload.judge.independence).toBe('spontaneous');
-    expect(payload.answerExposureLog.scope).toBe('learner-message');
+    expect(payload.answerExposureLog.scope).toBe('learner-message+quote');
+    expect(payload.answerExposureLog.scopes?.map((s) => s.scope)).toEqual(['learner-message', 'quote']);
+    expect(payload.answerExposureLog.scopes?.[1]).toMatchObject({ cap: 'none' });
     expect(payload.independenceCap).toMatchObject({ original: 'spontaneous', final: 'cued', applied: true });
+  });
+
+  it('LCS helper：已知最长公共子串、Unicode、大小写/全半角归一', () => {
+    expect(longestCommonSubstringLength('abcde', 'zzcdezz')).toBe(3);
+    expect(longestCommonSubstringLength('箭头反向系数', 'xx箭头反向yy')).toBe(4);
+    expect(longestCommonSubstringLength('aaaa', 'aa')).toBe(2);
+    expect(longestCommonSubstringLength('ababa', 'babab')).toBe(4);
+    expect(longestCommonSubstringLength('', 'abc')).toBe(0);
+    expect(normalizeExposureText('**c＝(2，2)**')).toBe(normalizeExposureText('c=(2,2)'));
+    expect(normalizeExposureText('`c=(2,2)`')).toBe('c=(22)');
+  });
+
+  it('长消息不稀释：quote 仍被教师逐字说过 → quote scope 兜底为 told（message scope 会 none）', () => {
+    const teacher = '直接给结论：三条箭头里只有两个独立方向，因为(4,6)=2×(2,0)+2×(0,3)，第三支不增加新方向。';
+    const quote = '三条箭头里只有两个独立方向';
+    const longPrefix = '我自己先补充一段无关的推理过程，反复说很多遍。'.repeat(12);
+    const msgs: TransferEvidenceMessage[] = [
+      { id: 601, role: 'assistant', content: teacher, timestamp: '2026-12-20T05:00:00.000Z' },
+      { id: 602, role: 'user', content: longPrefix + quote, timestamp: '2026-12-20T05:01:00.000Z' },
+    ];
+    const log = deriveAnswerExposureLog({ text: msgs[1].content, quoteText: quote, messageId: 602, messages: msgs });
+    expect(log.scope).toBe('learner-message+quote');
+    expect(log.cap).toBe('told');
+    expect(log.scopes?.[0]).toMatchObject({ scope: 'learner-message', cap: 'none' });
+    expect(log.scopes?.[1]).toMatchObject({ scope: 'quote', cap: 'told' });
+    expect(log.quoteNormalizedLength).toBe(normalizeExposureText(quote).length);
+    // 只传 text 不传 quoteText 时仍保持旧单 scope 语义（长铺垫会稀释到 none，由调用方决定是否传 quote）
+    expect(deriveAnswerExposureLog({ text: msgs[1].content, messageId: 602, messages: msgs }).cap).toBe('none');
+  });
+
+  it('>5000 字教师消息 / 后置答案不再被截断漏检（旧 slice(0,5000) 会 miss）', () => {
+    const answer = '所以这两支被凑出来的箭头不增加独立方向';
+    const teacher = '先讲一些完全无关的背景。'.repeat(550) + '结论：' + answer;
+    const msgs: TransferEvidenceMessage[] = [
+      { id: 701, role: 'assistant', content: teacher, timestamp: '2026-12-20T05:10:00.000Z' },
+      { id: 702, role: 'user', content: '我复述老师最后的结论：' + answer, timestamp: '2026-12-20T05:11:00.000Z' },
+    ];
+    const log = deriveAnswerExposureLog({ text: msgs[1].content, quoteText: answer, messageId: 702, messages: msgs });
+    expect(log.cap).toBe('told');
+    expect(log.scopes?.[1]?.cap).toBe('told');
+    expect(log.scopes?.[1]?.maxCommonChars).toBeGreaterThanOrEqual(10);
+  });
+
+  it('Markdown 强调 / 全角标点归一：老师加粗、全角括号/等号也能被 quote scope 抓住', () => {
+    const teacher = '**结论**：c＝(2，2)＝2a＋2b，所以 `c` 不是新方向。';
+    const learnerQuote = '所以 c=(2,2)=2a+2b，c 不是新方向。';
+    const msgs: TransferEvidenceMessage[] = [
+      { id: 801, role: 'assistant', content: teacher, timestamp: '2026-12-20T05:20:00.000Z' },
+      { id: 802, role: 'user', content: learnerQuote, timestamp: '2026-12-20T05:21:00.000Z' },
+    ];
+    const log = deriveAnswerExposureLog({ text: learnerQuote, quoteText: learnerQuote, messageId: 802, messages: msgs });
+    expect(log.cap).toBe('told');
+    expect(log.scopes?.every((s) => s.cap === 'told')).toBe(true);
   });
 });

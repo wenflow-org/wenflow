@@ -121,4 +121,29 @@ describe('transfer-evidence-bkt: evidence → BKT reducer（通用）', () => {
     const failed = await applyActiveTransferEvidenceToBeliefs('u1', 'lp1');
     expect(failed).toMatchObject({ eligible: 1, newlyApplied: 0, beliefsCreatedOrUpdated: false });
   });
+
+  it('同一 learner message + KC 的多 criterion 行只产 1 个 BKT observation（far > near；账本只记代表行）', async () => {
+    const rows = [
+      evidence('lev-c1', { quote: { messageId: 777 }, kcId: 'kc-1b', level: 'near', confidence: 0.85 }),
+      evidence('lev-c2', { quote: { messageId: 777 }, kcId: 'kc-1b', level: 'far', confidence: 0.80 }),
+      evidence('lev-other', { quote: { messageId: 777 }, kcId: 'kc-1a', level: 'near', confidence: 0.80 }),
+    ];
+    const sel = selectTransferEvidenceBktObservations(rows);
+    expect(sel.observations.map((o) => o.evidenceId)).toEqual(['lev-c2', 'lev-other']);
+    expect(sel.skippedReasons).toMatchObject({ 'duplicate-message-kc': 1 });
+
+    findMany.mockResolvedValue(rows);
+    getBeliefs.mockResolvedValue(null);
+    const res = await applyActiveTransferEvidenceToBeliefs('u1', 'lp1');
+    expect(res).toMatchObject({ rowsScanned: 3, eligible: 2, newlyApplied: 2 });
+    expect(applyObservations).toHaveBeenCalledTimes(1);
+    const passed = applyObservations.mock.calls[0][2] as Array<{ evidenceId: string }>;
+    expect(passed.map((o) => o.evidenceId)).toEqual(['lev-c2', 'lev-other']);
+
+    getBeliefs.mockResolvedValue({ appliedEvidenceIds: ['lev-c2', 'lev-other'], beliefs: {} });
+    applyObservations.mockClear();
+    const replay = await applyActiveTransferEvidenceToBeliefs('u1', 'lp1');
+    expect(replay).toMatchObject({ alreadyApplied: 2, newlyApplied: 0 });
+    expect(applyObservations).not.toHaveBeenCalled();
+  });
 });
