@@ -221,7 +221,7 @@ export async function captureEmergentKcCandidatesForSession(
     && (process.env.NODE_ENV !== 'test' || typeof options.semanticExtractor === 'function');
   let extractionMethod: 'llm' | 'unavailable' = 'unavailable';
   let model: string | null = null;
-  let candidates: EmergentKcCandidatePayload[] = [];
+  const candidates: EmergentKcCandidatePayload[] = [];
   if (semanticEnabled) {
     let semanticResult: SemanticExtractResult;
     try {
