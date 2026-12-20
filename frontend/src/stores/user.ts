@@ -15,6 +15,12 @@ import {
 import { localStorageSafe, STORAGE_KEYS } from '../utils/storage';
 import { toast } from '../utils/toast';
 
+function isNetworkFailure(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const code = (error as { code?: unknown }).code;
+  return code === 'ERR_NETWORK' || code === 'ECONNABORTED' || code === 'ETIMEDOUT';
+}
+
 function errorStatus(error: unknown): number | null {
   if (typeof error !== 'object' || error === null) return null;
   const e = error as { status?: unknown; response?: { status?: unknown } };
@@ -188,11 +194,18 @@ export const useUserStore = defineStore('user', () => {
           const status = errorStatus(err);
           // 网络故障/5xx 按既有“瞬时故障不逐出”口径放行：让页面各自展示错误态。
           // 401（且刷新失败）仍走未登录分支，由 api 拦截器清态并写过期 flash。
-          if (hasSession.value && status !== 401) {
+          // 标记缺失但 Cookie 可能仍有效（清站点数据/换标签页）时同样按网络抖动 fail-open：
+          // 守卫注释约定「只有后端明确 401/403 才判失效」，否则应让页面自己显错误态；
+          // 若数据接口随后 401，拦截器仍会清态并跳登录。
+          // 有本地标记沿用既有「瞬时故障不逐出」口径；标记缺失（清过站点缓存）/新标签页时，
+          // 只对明确的网络错误码（ERR_NETWORK/超时）fail-open；普通未知异常仍按未登录处理，
+          // 避免把真实 401 模拟成无 status 的 Error 时误放行。
+          const transient = status === null ? isNetworkFailure(err) : status !== 401 && status !== 403;
+          if ((hasSession.value || transient) && status !== 401 && status !== 403) {
             sessionVerified = true;
             return true;
           }
-          if (status === 401) {
+          if (status === 401 || status === 403) {
             // 拦截器只清了 localStorage；同步内存态，否则守卫下一步仍看到 hasSession=true，
             // 会把 /login 再顶回 /dashboard（登录页 ↔ 受保护页来回改投，最终等整页 replace 才停）。
             hasSession.value = false;

@@ -83,6 +83,32 @@ describe('EDGE-01 受保护路由首次进入必须先校验缓存会话', () =>
     expect(getProfile).toHaveBeenCalledTimes(1);
   });
 
+  it('无本地标记（清过站点数据/新标签页）但 Cookie 仍有效：/users/me 遇 5xx 也 fail-open 放行，不误跳登录', async () => {
+    hasUserSessionMock.mockReturnValue(false);
+    getProfile.mockRejectedValueOnce({ status: 503, response: { status: 503 }, message: '服务暂不可用' });
+    const store = useUserStore();
+    expect(store.hasSession).toBe(false);
+    await expect(store.restoreFromCookie()).resolves.toBe(true);
+    expect(getProfile).toHaveBeenCalledTimes(1);
+    expect(store.hasSession).toBe(false);
+  });
+
+  it('无本地标记时真实断网（ERR_NETWORK）同样 fail-open，不把有效 Cookie 用户误判为未登录', async () => {
+    hasUserSessionMock.mockReturnValue(false);
+    getProfile.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }));
+    const store = useUserStore();
+    await expect(store.restoreFromCookie()).resolves.toBe(true);
+    expect(getProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('无本地标记时 /users/me 明确 403 仍按未登录处理，不把停用/失效会话放进受保护页', async () => {
+    hasUserSessionMock.mockReturnValue(false);
+    getProfile.mockRejectedValueOnce({ status: 403, response: { status: 403 }, message: 'Forbidden' });
+    const store = useUserStore();
+    await expect(store.restoreFromCookie()).resolves.toBe(false);
+    expect(store.hasSession).toBe(false);
+  });
+
   it('成功登录后的会话视为已校验：restoreFromCookie 不再额外请求 /users/me', async () => {
     authLogin.mockResolvedValueOnce({ user: { id: 'u_1', name: 'alice' } });
     getProfile.mockResolvedValueOnce({ ...FULL_PROFILE });
