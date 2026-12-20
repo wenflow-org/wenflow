@@ -86,6 +86,45 @@ export interface NormalizedTransferEvidence {
   occurredAt: Date;
 }
 
+/** answerExposureLog：代码比对「该学习者原话」与「它之前所有教师消息」的逐字重合，
+ *  teacher 先给答案（told）或给关键提示（cued）时 independenceCap 只能下调，不能上调。
+ *  这是 payload 内结构化日志（无新表）；阈值/最大公共子串一起留痕，便于复核误杀。 */
+export type AnswerExposureCap = 'none' | 'cued' | 'told';
+
+export interface AnswerExposureMatch {
+  messageId: number;
+  commonChars: number;
+  ratio: number;
+}
+
+export interface AnswerExposureLog {
+  version: 'answer-exposure-v1';
+  cap: AnswerExposureCap;
+  /** 判定对象是学习者整条消息（不是 judge 选中 quote 的局部片段）：quote 来自该消息才纳入。 */
+  scope: 'learner-message';
+  textNormalizedLength: number;
+  maxCommonChars: number;
+  overlapRatio: number;
+  checkedTeacherMessageCount: number;
+  matches: AnswerExposureMatch[];
+  thresholds: { cuedRatio: number; cuedMinCommon: number; toldRatio: number; toldMinCommon: number };
+}
+
+export interface IndependenceCapInfo {
+  cap: AnswerExposureCap;
+  /** judge 原始判定 */
+  original: 'spontaneous' | 'open_invite' | 'cued';
+  /** 经 answer exposure 降级后的最终判定 */
+  final: 'spontaneous' | 'open_invite' | 'cued';
+  /** original !== final 时为 true；judge 已给 cued 时即使 exposure=told，applied=false 但 cap 仍留痕 */
+  applied: boolean;
+}
+
+export interface CappedTransferEvidence extends NormalizedTransferEvidence {
+  answerExposureLog: AnswerExposureLog;
+  independenceCap: IndependenceCapInfo;
+}
+
 export type ValidationResult =
   | { ok: true; value: NormalizedTransferEvidence }
   | { ok: false; reason: string };
@@ -110,6 +149,10 @@ export interface TransferEvidenceWriteResult {
   rowIds: string[];
   needsReview: number;
   active: number;
+  /** 被 answer exposure 实际降级的行数（original !== final） */
+  capped: number;
+  /** 检出任何 exposure（cued/told）的行数（含 judge 本来就是 cued 的行） */
+  exposed: number;
 }
 
 const JUDGE_VERSION = 'transfer-evidence-v1';
@@ -119,6 +162,12 @@ const MIN_QUOTE_CHARS = 6;
 const MAX_QUOTE_CHARS = 1200;
 const MAX_JUDGE_CANDIDATES = 12;
 const MAX_CONTEXT_MESSAGES = 10;
+const ANSWER_EXPOSURE_THRESHOLDS = {
+  cuedRatio: 0.30,
+  cuedMinCommon: 8,
+  toldRatio: 0.55,
+  toldMinCommon: 10,
+} as const;
 
 function sha256(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');
@@ -297,6 +346,110 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+const EXPOSURE_PUNCT_RE = /[\s\u3000，。；、：:,.!?！？"'“”‘’【】[\]《》<>…—–_]/g;
+
+/** 仅用于 answer-exposure 比对的轻量归一化：大小写/空白/常见标点去掉，保留字母数字、CJK 与数学符号。 */
+export function normalizeExposureText(text: string): string {
+  return String(text || '').toLowerCase().replace(EXPOSURE_PUNCT_RE, '');
+}
+
+function longestCommonSubstring(a: string, b: string): number {
+  if (!a || !b) return 0;
+  const q = Array.from(a);
+  const t = Array.from(b);
+  let prev = new Uint16Array(t.length + 1);
+  let cur = new Uint16Array(t.length + 1);
+  let best = 0;
+  for (let i = 1; i <= q.length; i++) {
+    for (let j = 1; j <= t.length; j++) {
+      if (q[i - 1] === t[j - 1]) {
+        const v = prev[j - 1] + 1;
+        cur[j] = v;
+        if (v > best) best = v;
+      } else {
+        cur[j] = 0;
+      }
+    }
+    const swap = prev; prev = cur; cur = swap;
+    cur.fill(0);
+  }
+  return best;
+}
+
+/**
+ * 代码算 answerExposureLog：只拿「候选 quote 的 messageId 之前」的 assistant 消息做逐字重合比对，
+ * 比对对象是学习者**整条消息**（不是只比 judge 选出的 quote 子串）：先复述老师答案/提示、再应用到新例子的消息
+ * 也可能被 quote 截进新例子而逃过 quote-level 检测（真实 exposure 实测踩到过）；整条消息比较更保守。
+ * 后面的教师消息不算暴露。阈值保守（min 8/10 字），并记录 maxCommon/ratio/匹配 ids 供人工复核。
+ * told：≥55% 的 quote 归一化字符且最长公共子串 ≥10 字（教师已说出答案的大部分）；
+ * cued：≥30% 且 ≥8 字（教师给过关键提示/半成品）。
+ */
+export function deriveAnswerExposureLog(input: {
+  text: string;
+  messageId: number;
+  messages: TransferEvidenceMessage[];
+}): AnswerExposureLog {
+  const quoteNorm = normalizeExposureText(input.text);
+  const userIndex = input.messages.findIndex((m) => m.id === input.messageId);
+  const priorAssistant = (userIndex > 0 ? input.messages.slice(0, userIndex) : [])
+    .filter((m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim().length > 0);
+  const quoteForMatch = quoteNorm.slice(0, 900);
+  const rawMatches: AnswerExposureMatch[] = [];
+  for (const message of priorAssistant) {
+    const teacherNorm = normalizeExposureText(message.content).slice(0, 5000);
+    const commonChars = longestCommonSubstring(quoteForMatch, teacherNorm);
+    if (commonChars > 0) {
+      rawMatches.push({
+        messageId: message.id,
+        commonChars,
+        ratio: quoteNorm.length > 0 ? Number((commonChars / quoteNorm.length).toFixed(3)) : 0,
+      });
+    }
+  }
+  rawMatches.sort((a, b) => b.commonChars - a.commonChars || a.messageId - b.messageId);
+  const matches = rawMatches.slice(0, 3);
+  const maxCommonChars = rawMatches[0]?.commonChars ?? 0;
+  const overlapRatio = quoteNorm.length > 0 ? Number((maxCommonChars / quoteNorm.length).toFixed(3)) : 0;
+  let cap: AnswerExposureCap = 'none';
+  if (quoteNorm.length >= 8) {
+    if (overlapRatio >= ANSWER_EXPOSURE_THRESHOLDS.toldRatio && maxCommonChars >= ANSWER_EXPOSURE_THRESHOLDS.toldMinCommon) {
+      cap = 'told';
+    } else if (overlapRatio >= ANSWER_EXPOSURE_THRESHOLDS.cuedRatio && maxCommonChars >= ANSWER_EXPOSURE_THRESHOLDS.cuedMinCommon) {
+      cap = 'cued';
+    }
+  }
+  return {
+    version: 'answer-exposure-v1',
+    cap,
+    scope: 'learner-message',
+    textNormalizedLength: quoteNorm.length,
+    maxCommonChars,
+    overlapRatio,
+    checkedTeacherMessageCount: priorAssistant.length,
+    matches,
+    thresholds: { ...ANSWER_EXPOSURE_THRESHOLDS },
+  };
+}
+
+/** judge 只能被降：exposure=told/cued 时把最终 independence 压到 cued；重算 independent/gateEligible。 */
+export function applyAnswerExposureCap(
+  value: NormalizedTransferEvidence,
+  log: AnswerExposureLog,
+): CappedTransferEvidence {
+  const original = value.independence;
+  const final: 'spontaneous' | 'open_invite' | 'cued' = log.cap === 'none' ? original : 'cued';
+  const independent = final === 'spontaneous' || final === 'open_invite';
+  const gateEligible = value.truthCardSourceStatus === 'verified' && independent;
+  return {
+    ...value,
+    independence: final,
+    independent,
+    gateEligible,
+    answerExposureLog: log,
+    independenceCap: { cap: log.cap, original, final, applied: original !== final },
+  };
+}
+
 function rowIdFor(eventId: string): string {
   return 'lev_tr_' + createHash('sha1').update(eventId, 'utf8').digest('hex').slice(0, 24);
 }
@@ -314,7 +467,7 @@ export async function emitTransferEvidenceForSession(args: {
   judge?: TransferEvidenceJudge;
   timeoutMs?: number;
 }): Promise<TransferEvidenceWriteResult> {
-  const empty: TransferEvidenceWriteResult = { written: 0, skipped: 0, reasons: [], rowIds: [], needsReview: 0, active: 0 };
+  const empty: TransferEvidenceWriteResult = { written: 0, skipped: 0, reasons: [], rowIds: [], needsReview: 0, active: 0, capped: 0, exposed: 0 };
   const { session, context, messages, enabled = false } = args;
   if (!enabled) return { ...empty, reasons: ['evidence-v2-disabled'] };
   if (session.mode && session.mode !== 'tutor') return { ...empty, reasons: ['session-mode-not-tutor'] };
@@ -344,6 +497,8 @@ export async function emitTransferEvidenceForSession(args: {
   const rowIds: string[] = [];
   let needsReview = 0;
   let active = 0;
+  let capped = 0;
+  let exposed = 0;
   for (const proposal of proposals) {
     const validation = validateTransferEvidenceProposal({ proposal, messages, criteriaByKc, context });
     if (!validation.ok) {
@@ -355,6 +510,14 @@ export async function emitTransferEvidenceForSession(args: {
     const dedupeKey = value.messageId + ':' + value.kcId + ':' + value.criterionId;
     if (seen.has(dedupeKey)) { skipped += 1; reasons.push('duplicate-proposal'); continue; }
     seen.add(dedupeKey);
+    // 代码算 answerExposureLog（只看该 quote 之前的教师消息），judge 的 independence 只能被降、不能被升。
+    const userMessage = messages.find((m) => m.id === value.messageId);
+    const exposureLog = deriveAnswerExposureLog({
+      text: userMessage?.content ?? value.quote.text,
+      messageId: value.messageId,
+      messages,
+    });
+    const cappedValue = applyAnswerExposureCap(value, exposureLog);
     const eventId = `tr:${session.id}:${value.messageId}:${value.kcId}:${value.criterionId}`;
     const evidenceKey = 'transfer:evidence';
     const id = rowIdFor(eventId);
@@ -367,17 +530,19 @@ export async function emitTransferEvidenceForSession(args: {
       criterionText: value.criterionText,
       quote: value.quote,
       level: value.level,
-      independence: value.independence,
-      independent: value.independent,
+      independence: cappedValue.independence,
+      independent: cappedValue.independent,
       correct: value.correct,
       wrongConcept: value.wrongConcept,
       confidence: value.confidence,
       truthCardVersion: value.truthCardVersion,
       truthCardSourceStatus: value.truthCardSourceStatus,
-      gateEligible: value.gateEligible,
-      status: value.status,
-      statusReason: value.status === 'active' ? 'verified-truthcard' : 'pilot-draft-truthcard-needs-review',
-      judge: { kind: 'single', version: JUDGE_VERSION, model: output?.model ?? null },
+      gateEligible: cappedValue.gateEligible,
+      status: cappedValue.status,
+      statusReason: cappedValue.status === 'active' ? 'verified-truthcard' : 'pilot-draft-truthcard-needs-review',
+      judge: { kind: 'single', version: JUDGE_VERSION, model: output?.model ?? null, independence: cappedValue.independenceCap.original },
+      answerExposureLog: cappedValue.answerExposureLog,
+      independenceCap: cappedValue.independenceCap,
       taskId: session.taskId,
     };
     await prisma.learner_evidence.upsert({
@@ -396,17 +561,32 @@ export async function emitTransferEvidenceForSession(args: {
         scorerType: 'model-rubric',
         measurementType: 'transfer',
         payload: JSON.stringify(payload),
-        confidence: value.confidence,
-        occurredAt: value.occurredAt,
+        confidence: cappedValue.confidence,
+        occurredAt: cappedValue.occurredAt,
       },
       update: {
         payload: JSON.stringify(payload),
-        confidence: value.confidence,
-        occurredAt: value.occurredAt,
+        confidence: cappedValue.confidence,
+        occurredAt: cappedValue.occurredAt,
       },
     });
     rowIds.push(id);
-    if (value.status === 'active') active += 1; else needsReview += 1;
+    if (exposureLog.cap !== 'none') {
+      exposed += 1;
+      logger.info('[transfer-evidence] answer exposure detected; independence capped (code-side)', {
+        sessionId: session.id,
+        messageId: value.messageId,
+        kcId: value.kcId,
+        criterionId: value.criterionId,
+        cap: exposureLog.cap,
+        originalIndependence: cappedValue.independenceCap.original,
+        finalIndependence: cappedValue.independenceCap.final,
+        maxCommonChars: exposureLog.maxCommonChars,
+        overlapRatio: exposureLog.overlapRatio,
+      });
+    }
+    if (cappedValue.independenceCap.applied) capped += 1;
+    if (cappedValue.status === 'active') active += 1; else needsReview += 1;
   }
   return {
     written: rowIds.length,
@@ -415,5 +595,7 @@ export async function emitTransferEvidenceForSession(args: {
     rowIds,
     needsReview,
     active,
+    capped,
+    exposed,
   };
 }

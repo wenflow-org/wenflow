@@ -24,8 +24,11 @@ jest.mock('../../../utils/logger', () => ({ logger: { info: jest.fn(), warn: jes
 jest.mock('../../../gateway/api-gateway', () => ({ getAPIGateway: () => ({ execute: (...args: unknown[]) => mockExecute(...args) }) }));
 
 import {
+  applyAnswerExposureCap,
   buildTransferCriteriaByKc,
+  deriveAnswerExposureLog,
   emitTransferEvidenceForSession,
+  normalizeExposureText,
   validateTransferEvidenceProposal,
   type TransferEvidenceContext,
   type TransferEvidenceMessage,
@@ -214,5 +217,131 @@ describe('transfer-evidence: emit 写入与幂等', () => {
     expect(result.written).toBe(0);
     expect(result.reasons.some((r) => r.includes('TRANSFER_EVIDENCE_JUDGE_OUTPUT_INVALID'))).toBe(true);
     expect(evidenceRows.size).toBe(0);
+  });
+});
+
+describe('transfer-evidence: answerExposureLog + independenceCap（教师先给答案只能降）', () => {
+  const exposureQuote = baseProposal.quoteText as string;
+  const toldMessages: TransferEvidenceMessage[] = [
+    { id: 201, role: 'assistant', content: '直接告诉你答案：' + exposureQuote, timestamp: '2026-12-20T03:00:00.000Z' },
+    { id: 202, role: 'user', content: exposureQuote, timestamp: '2026-12-20T03:01:00.000Z' },
+    { id: 203, role: 'assistant', content: '对，就是这个。', timestamp: '2026-12-20T03:02:00.000Z' },
+  ];
+  const toldProposal: TransferEvidenceProposal = { ...baseProposal, messageId: 202, independence: 'spontaneous' };
+
+  it('教师先说原话 → told；无暴露 → none；后置教师消息不算暴露', () => {
+    const told = deriveAnswerExposureLog({ text: exposureQuote, messageId: 202, messages: toldMessages });
+    expect(told.cap).toBe('told');
+    expect(told.maxCommonChars).toBeGreaterThanOrEqual(10);
+    expect(told.overlapRatio).toBeGreaterThanOrEqual(0.55);
+    expect(told.checkedTeacherMessageCount).toBe(1);
+    expect(told.matches[0].messageId).toBe(201);
+    const none = deriveAnswerExposureLog({ text: exposureQuote, messageId: 102, messages });
+    expect(none.cap).toBe('none');
+    expect(none.checkedTeacherMessageCount).toBe(1);
+    // 同一句话出现在学习者之后（assistant 203）不构成先暴露
+    const onlyAfter: TransferEvidenceMessage[] = [
+      { id: 301, role: 'user', content: exposureQuote, timestamp: '2026-12-20T03:01:00.000Z' },
+      { id: 302, role: 'assistant', content: exposureQuote, timestamp: '2026-12-20T03:02:00.000Z' },
+    ];
+    expect(deriveAnswerExposureLog({ text: exposureQuote, messageId: 301, messages: onlyAfter })).toMatchObject({ cap: 'none', checkedTeacherMessageCount: 0 });
+  });
+
+  it('教师只给部分提示 → cued，不是 none/told', () => {
+    const quote = '所以瓶颈是建连不是下载，因为DNS和TCP都只有几毫秒，内容下载占了总耗时的八成。';
+    const cueMessages: TransferEvidenceMessage[] = [
+      { id: 401, role: 'assistant', content: '提示：先看 DNS 和 TCP 都只有几毫秒；剩下的内容下载占了总耗时的八成，再判断瓶颈。', timestamp: '2026-12-20T03:00:00.000Z' },
+      { id: 402, role: 'user', content: quote, timestamp: '2026-12-20T03:01:00.000Z' },
+    ];
+    const log = deriveAnswerExposureLog({ text: quote, messageId: 402, messages: cueMessages });
+    expect(log.cap).toBe('cued');
+    expect(log.overlapRatio).toBeGreaterThanOrEqual(0.3);
+    expect(log.overlapRatio).toBeLessThan(0.55);
+  });
+
+  it('applyAnswerExposureCap：told/cued 把 open_invite/spontaneous 压到 cued，并清 independent/gateEligible；status 不伪改', () => {
+    const checked = validateTransferEvidenceProposal({ proposal: baseProposal, messages, criteriaByKc: buildTransferCriteriaByKc(verifiedContext), context: verifiedContext });
+    expect(checked.ok).toBe(true);
+    if (!checked.ok) return;
+    const told = deriveAnswerExposureLog({ text: exposureQuote, messageId: 202, messages: toldMessages });
+    const capped = applyAnswerExposureCap(checked.value, told);
+    expect(capped).toMatchObject({ independence: 'cued', independent: false, gateEligible: false, status: 'active' });
+    expect(capped.independenceCap).toEqual({ cap: 'told', original: 'open_invite', final: 'cued', applied: true });
+    expect(capped.answerExposureLog).toBe(told);
+  });
+
+  it('judge 已给 cued 时，told 只留痕不虚报 applied（只能降不能升）', () => {
+    const cuedProposal = { ...baseProposal, independence: 'cued' as const };
+    const checked = validateTransferEvidenceProposal({ proposal: cuedProposal, messages, criteriaByKc: buildTransferCriteriaByKc(verifiedContext), context: verifiedContext });
+    expect(checked.ok).toBe(true);
+    if (!checked.ok) return;
+    const told = deriveAnswerExposureLog({ text: exposureQuote, messageId: 202, messages: toldMessages });
+    const capped = applyAnswerExposureCap(checked.value, told);
+    expect(capped.independenceCap).toMatchObject({ cap: 'told', original: 'cued', final: 'cued', applied: false });
+    expect(capped.independent).toBe(false);
+  });
+
+  it('emit：verified + judge 说 spontaneous 但教师已给原话 → active 行但 cued/independent=false/gateEligible=false，payload 留完整 log', async () => {
+    const result = await emitTransferEvidenceForSession({
+      session: { ...session, id: 'sess-tr-exposed' },
+      context: verifiedContext,
+      messages: toldMessages,
+      enabled: true,
+      judge: judgeOf(toldProposal),
+    });
+    expect(result).toMatchObject({ written: 1, active: 1, capped: 1, exposed: 1 });
+    const row = [...evidenceRows.values()][0];
+    const payload = JSON.parse(row.payload);
+    expect(payload).toMatchObject({
+      status: 'active',
+      independence: 'cued',
+      independent: false,
+      gateEligible: false,
+      independenceCap: { cap: 'told', original: 'spontaneous', final: 'cued', applied: true },
+    });
+    expect(payload.judge.independence).toBe('spontaneous');
+    expect(payload.answerExposureLog).toMatchObject({ version: 'answer-exposure-v1', cap: 'told', checkedTeacherMessageCount: 1 });
+    expect(payload.answerExposureLog.matches[0]).toMatchObject({ messageId: 201 });
+  });
+
+  it('emit：无暴露的 verified 证据仍 independent/gateEligible（对照）', async () => {
+    const result = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-control' }, context: verifiedContext, messages, enabled: true, judge: judgeOf() });
+    expect(result).toMatchObject({ written: 1, active: 1, capped: 0, exposed: 0 });
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload).toMatchObject({ independence: 'open_invite', independent: true, gateEligible: true });
+    expect(payload.answerExposureLog).toMatchObject({ cap: 'none' });
+    expect(payload.answerExposureLog.maxCommonChars).toBeLessThan(8);
+    expect(payload.independenceCap).toMatchObject({ cap: 'none', applied: false });
+  });
+
+  it('emit：draft truthCard 即使 exposure=told 仍 needs_review + cued（不冒充 active）', async () => {
+    const result = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-draft-exposed' }, context: draftContext, messages: toldMessages, enabled: true, judge: judgeOf(toldProposal) });
+    expect(result).toMatchObject({ written: 1, active: 0, needsReview: 1, capped: 1, exposed: 1 });
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload).toMatchObject({ status: 'needs_review', independence: 'cued', independent: false, gateEligible: false });
+  });
+
+  it('整条学习者消息比对：先复述老师原话、quote 只截新例子 → 仍按 message-level told/cued 降级（旧 quote-level 会漏）', async () => {
+    const teacher = '老师直接说：把向量按系数缩放后首尾相接，就能把 (2,2) 写成 2a+2b，所以它不是新方向。';
+    const quote = '再换一个新例子 (4,6)=2×(2,0)+2×(0,3)，所以秩=2。';
+    const learnerMessage = '我照老师说的：' + teacher + ' ' + quote;
+    const msgs: TransferEvidenceMessage[] = [
+      { id: 501, role: 'assistant', content: teacher, timestamp: '2026-12-20T03:10:00.000Z' },
+      { id: 502, role: 'user', content: learnerMessage, timestamp: '2026-12-20T03:11:00.000Z' },
+    ];
+    const log = deriveAnswerExposureLog({ text: learnerMessage, messageId: 502, messages: msgs });
+    expect(['cued', 'told']).toContain(log.cap);
+    expect(log.scope).toBe('learner-message');
+    expect(log.textNormalizedLength).toBeGreaterThan(normalizeExposureText(quote).length);
+    // 只拿 quote 比：老师没说过新例子，会误判 none —— 证明必须整条消息比
+    expect(deriveAnswerExposureLog({ text: quote, messageId: 502, messages: msgs }).cap).toBe('none');
+    const proposal = { ...baseProposal, messageId: 502, quoteText: quote, independence: 'spontaneous' as const };
+    const result = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-message-level' }, context: verifiedContext, messages: msgs, enabled: true, judge: judgeOf(proposal) });
+    expect(result).toMatchObject({ written: 1, active: 1, capped: 1, exposed: 1 });
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload).toMatchObject({ status: 'active', independence: 'cued', independent: false, gateEligible: false });
+    expect(payload.judge.independence).toBe('spontaneous');
+    expect(payload.answerExposureLog.scope).toBe('learner-message');
+    expect(payload.independenceCap).toMatchObject({ original: 'spontaneous', final: 'cued', applied: true });
   });
 });

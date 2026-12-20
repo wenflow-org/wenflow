@@ -935,6 +935,8 @@ export async function endSession(
                 active: evidenceOutcome.active,
                 needsReview: evidenceOutcome.needsReview,
                 skipped: evidenceOutcome.skipped,
+                capped: evidenceOutcome.capped,
+                exposed: evidenceOutcome.exposed,
               });
             }
           }
