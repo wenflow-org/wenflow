@@ -25,7 +25,7 @@ import { getActiveForConcepts } from '../learner/misconception-ledger.service';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { buildMasteredLastSeenAtMap } from './anchor-probe-emit';
 import { logger } from '../../utils/logger';
-import { buildEmergentCandidateFeed, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from './emergent-kc-candidates';
+import { buildEmergentCandidateFeed, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from '../../utils/emergent-kc-candidate-feed';
 import { conceptRegistryService } from '../learner/concept-registry.service';
 import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 // 2026-10-24 架构优化批 1 拆分：类型与纯助手迁至 teaching-context-* 四模块；此处再导出保持既有导入路径

@@ -24,7 +24,7 @@ import {
   buildEmergentCandidateFeed,
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
   type EmergentKcCandidateFeedItem,
-} from '../../ai-teaching/emergent-kc-candidates';
+} from '../../../utils/emergent-kc-candidate-feed';
 
 /**
  * 渐进式 stage 设计开关（2026-11-18 起默认开启）。

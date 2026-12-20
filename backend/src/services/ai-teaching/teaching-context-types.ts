@@ -5,7 +5,7 @@ import type { TeachingLearnerProjection } from '../../agents/profile-learner-mod
 import type { ReviewPlan } from '../memory/review-plan.service';
 import type { BranchState, LessonContract } from './lesson-contract';
 import type { TruthCardV1 } from '../../core/truth-card';
-import type { EmergentKcCandidateFeedItem } from './emergent-kc-candidates';
+import type { EmergentKcCandidateFeedItem } from '../../utils/emergent-kc-candidate-feed';
 
 /** 本课细粒度知识组件（path-kc-mapping 产出）：truthCard 为 P1 课堂知识主张的单一事实源。 */
 export interface TeachingTaskKc {
