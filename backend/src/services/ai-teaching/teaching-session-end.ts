@@ -983,6 +983,7 @@ export async function endSession(
                 sources: candidateOutcome.sources,
                 extractionMethod: candidateOutcome.extractionMethod,
                 model: candidateOutcome.model,
+                extractionRunId: candidateOutcome.extractionRunId,
               });
             }
           }

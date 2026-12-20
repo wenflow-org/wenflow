@@ -53,6 +53,8 @@ export interface EmergentKcCandidatePayload {
   rationale?: string | null;
   extractionMethod?: EmergentCandidateExtractionMethod;
   model?: string | null;
+  /** 本次语义抽取运行标识（transport：同一 session 重跑时用最新一次的成功结果替换旧候选集；不参与语义）。 */
+  extractionRunId?: string;
   createdAt: string;
 }
 

@@ -12,7 +12,7 @@
  * - 候选的语义字段（relation/novelty/relevance/anchorKc/confidence/rationale）全部来自模型；
  *   代码只做白名单校验与出处（quote/messageId）防幻觉核验，语义缺字段的候选不会入账。
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { normalizeConceptName } from './checkpoint-shared';
@@ -90,12 +90,15 @@ export interface CaptureEmergentKcCandidatesResult {
   sources: string[];
   extractionMethod: 'llm' | 'unavailable';
   model: string | null;
+  extractionRunId: string | null;
 }
 
 export interface CaptureEmergentKcCandidatesOptions {
   /** 测试注入；生产默认真实语义抽取。 */
   semanticExtractor?: (input: SemanticExtractInput) => Promise<SemanticExtractResult>;
   skipSemantic?: boolean;
+  /** 测试用固定 run id；生产每次语义成功捕获生成新 UUID。 */
+  extractionRunId?: string;
 }
 
 function candidateIdFor(sessionId: string, normLabel: string): string {
@@ -164,6 +167,7 @@ function payloadFromSemanticCandidate(
   candidate: SemanticEmergentCandidate,
   model: string | null,
   occurredAt: string,
+  extractionRunId: string,
 ): EmergentKcCandidatePayload | null {
   const label = String(candidate.label ?? '').trim().slice(0, 80);
   const claim = String(candidate.claim ?? '').trim().slice(0, 200) || label;
@@ -203,6 +207,7 @@ function payloadFromSemanticCandidate(
     rationale: candidate.rationale ? String(candidate.rationale).trim().slice(0, 240) : null,
     extractionMethod: 'llm',
     model,
+    extractionRunId,
     createdAt: occurredAt,
   };
 }
@@ -221,6 +226,7 @@ export async function captureEmergentKcCandidatesForSession(
     && (process.env.NODE_ENV !== 'test' || typeof options.semanticExtractor === 'function');
   let extractionMethod: 'llm' | 'unavailable' = 'unavailable';
   let model: string | null = null;
+  let extractionRunId: string | null = null;
   const candidates: EmergentKcCandidatePayload[] = [];
   if (semanticEnabled) {
     let semanticResult: SemanticExtractResult;
@@ -233,9 +239,10 @@ export async function captureEmergentKcCandidatesForSession(
     if (semanticResult.ok) {
       extractionMethod = 'llm';
       model = semanticResult.model ?? null;
+      extractionRunId = options.extractionRunId ?? randomUUID();
       const seen = new Set<string>();
       for (const candidate of semanticResult.candidates) {
-        const payload = payloadFromSemanticCandidate(args, candidate, model, occurredAtIso);
+        const payload = payloadFromSemanticCandidate(args, candidate, model, occurredAtIso, extractionRunId);
         if (!payload || seen.has(payload.candidateId)) continue;
         seen.add(payload.candidateId);
         candidates.push(payload);
@@ -249,22 +256,45 @@ export async function captureEmergentKcCandidatesForSession(
     }
   }
   let written = 0;
-  const candidateIds: string[] = [];
-  for (const candidate of candidates) {
-    const eventId = `kcc:${args.session.id}:${candidate.candidateId}`;
-    const rowId = 'lev_kcc_' + createHash('sha1').update(eventId, 'utf8').digest('hex').slice(0, 24);
-    await prisma.learner_evidence.upsert({
-      where: { eventId_evidenceKey: { eventId, evidenceKey: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } },
-      create: {
-        id: rowId, eventId, evidenceKey: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
-        userId: args.session.userId, pathId: args.session.learningPathId ?? null, taskId: args.session.taskId ?? null, sessionId: args.session.id,
-        evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY, actorType: 'system', sourceType: 'dialogue', scorerType: 'deterministic', measurementType: 'kc-candidate',
-        payload: JSON.stringify(candidate), confidence: candidate.confidence ?? 0.5, occurredAt,
-      },
-      update: { payload: JSON.stringify(candidate), occurredAt },
+  const candidateIds: string[] = candidates.map((candidate) => candidate.candidateId);
+  if (candidates.length > 0) {
+    const rows = candidates.map((candidate) => {
+      const eventId = `kcc:${args.session.id}:${candidate.candidateId}`;
+      const rowId = 'lev_kcc_' + createHash('sha1').update(eventId, 'utf8').digest('hex').slice(0, 24);
+      const payload = JSON.stringify(candidate);
+      return {
+        eventId,
+        upsert: {
+          where: { eventId_evidenceKey: { eventId, evidenceKey: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } },
+          create: {
+            id: rowId, eventId, evidenceKey: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
+            userId: args.session.userId, pathId: args.session.learningPathId ?? null, taskId: args.session.taskId ?? null, sessionId: args.session.id,
+            evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY, actorType: 'system', sourceType: 'dialogue', scorerType: 'deterministic', measurementType: 'kc-candidate',
+            payload, confidence: candidate.confidence ?? 0.5, occurredAt,
+          },
+          update: { payload, occurredAt },
+        },
+      };
     });
-    written += 1;
-    candidateIds.push(candidate.candidateId);
+    // LLM 重跑可能给出不同的 label（candidateId 随归一 label 变）；若只 upsert 新行，旧候选会滞留成重复。
+    // 这是 transport 层的「最新一次成功语义抽取替换该 session 的旧候选集」：
+    // - 仅当本次有可入账候选时替换（空结果/失败不删除已有候选，保持 fail-open）；
+    // - 按 eventId 的身份集合替换，不做任何语义相似/合并判断；
+    // - 同事务写入，避免删除后写入失败丢候选。
+    await prisma.$transaction(async (tx) => {
+      await tx.learner_evidence.deleteMany({
+        where: {
+          userId: args.session.userId,
+          sessionId: args.session.id,
+          evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
+          eventId: { notIn: rows.map((row) => row.eventId) },
+        },
+      });
+      for (const row of rows) {
+        await tx.learner_evidence.upsert(row.upsert);
+        written += 1;
+      }
+    });
   }
   return {
     candidates: candidates.length,
@@ -273,5 +303,6 @@ export async function captureEmergentKcCandidatesForSession(
     sources: Array.from(new Set(candidates.map((c) => c.source))),
     extractionMethod,
     model,
+    extractionRunId,
   };
 }

@@ -7,10 +7,19 @@ import {
 } from '../emergent-kc-candidates';
 import prisma from '../../../config/database';
 
-jest.mock('../../../config/database', () => ({
-  __esModule: true,
-  default: { learner_evidence: { upsert: jest.fn().mockResolvedValue({}) } },
-}));
+jest.mock('../../../config/database', () => {
+  const learner_evidence = { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) };
+  return {
+    __esModule: true,
+    default: {
+      learner_evidence,
+      $transaction: jest.fn(async (arg: unknown) => {
+        if (typeof arg === 'function') return (arg as (tx: unknown) => Promise<unknown>)({ learner_evidence });
+        return Promise.all(arg as Promise<unknown>[]);
+      }),
+    },
+  };
+});
 
 const baseArgs = (over: Partial<ExtractEmergentCandidatesArgs> = {}): ExtractEmergentCandidatesArgs => ({
   session: { id: 'sess-1', userId: 'u-1', learningPathId: 'path-1', taskId: 'task-1', mode: 'tutor' },
@@ -34,7 +43,8 @@ const semanticCandidate = (over: Record<string, unknown> = {}) => ({
 
 describe('emergent KC candidates — semantic capture (2026-12-20)', () => {
   const upsert = prisma.learner_evidence.upsert as jest.Mock;
-  beforeEach(() => upsert.mockClear());
+  const deleteMany = prisma.learner_evidence.deleteMany as jest.Mock;
+  beforeEach(() => { upsert.mockClear(); deleteMany.mockClear(); });
 
   it('capture 使用语义抽取结果，并把模型分诊字段原样写入 ledger', async () => {
     const semanticExtractor = jest.fn().mockResolvedValue({ ok: true, model: 'deepseek-v4.1-flash', candidates: [semanticCandidate()] });
@@ -42,8 +52,9 @@ describe('emergent KC candidates — semantic capture (2026-12-20)', () => {
       messages: [{ id: 501, role: 'user', content: '最受启发的是：先有迎角改变流场，速度差和压强差才跟着出现。' }],
       knowledgeState: [{ name: '原计划KC', status: 'learning' }],
     });
-    const result = await captureEmergentKcCandidatesForSession(args, { semanticExtractor });
+    const result = await captureEmergentKcCandidatesForSession(args, { semanticExtractor, extractionRunId: 'run-1' });
     expect(result.extractionMethod).toBe('llm');
+    expect(result.extractionRunId).toBe('run-1');
     expect(result.model).toBe('deepseek-v4.1-flash');
     expect(result.candidates).toBe(1);
     expect(semanticExtractor).toHaveBeenCalledTimes(1);
@@ -51,6 +62,7 @@ describe('emergent KC candidates — semantic capture (2026-12-20)', () => {
     expect(upsert).toHaveBeenCalledTimes(1);
     const payload = JSON.parse(upsert.mock.calls[0][0].create.payload);
     expect(payload).toMatchObject({
+      extractionRunId: 'run-1',
       schema: EMERGENT_KC_CANDIDATE_SCHEMA, label: '迎角改变流场的因果顺序', kind: 'new_knowledge_point', source: 'learner_summary', actor: 'learner',
       status: 'candidate', reviewStatus: 'unreviewed', relation: 'new_claim', novelty: 'novel', relevance: 'next_stage', anchorKc: '原计划KC', confidence: 0.86,
       extractionMethod: 'llm', model: 'deepseek-v4.1-flash', provenance: { messageId: 501, quoteSource: 'learner_message' },
@@ -78,6 +90,7 @@ describe('emergent KC candidates — semantic capture (2026-12-20)', () => {
     expect(result.extractionMethod).toBe('llm');
     expect(result.candidates).toBe(0);
     expect(upsert).not.toHaveBeenCalled();
+    expect(deleteMany).not.toHaveBeenCalled();
   });
 
   it('语义抽取失败：本次不产生候选、不回退规则抽取（设计原理：代码不做语义判断）', async () => {
@@ -91,6 +104,7 @@ describe('emergent KC candidates — semantic capture (2026-12-20)', () => {
     expect(result.candidates).toBe(0);
     expect(result.written).toBe(0);
     expect(upsert).not.toHaveBeenCalled();
+    expect(deleteMany).not.toHaveBeenCalled();
   });
 
   it('测试环境未注入抽取器 / skipSemantic：不触发真实 LLM，也不回退规则', async () => {
@@ -111,6 +125,41 @@ describe('emergent KC candidates — semantic capture (2026-12-20)', () => {
     expect(result.candidates).toBe(3);
     expect(upsert).toHaveBeenCalledTimes(3);
   });
+  it('重跑语义抽取成功且 label 漂移：同一 session 用最新成功候选集替换旧候选（按 eventId 身份，不做语义相似）', async () => {
+    const args = baseArgs({ messages: [{ id: 501, role: 'user', content: '最受启发的是：先有迎角改变流场，速度差和压强差才跟着出现。' }] });
+    const first = jest.fn().mockResolvedValue({ ok: true, model: 'm1', candidates: [semanticCandidate({ label: '旧说法' })] });
+    await captureEmergentKcCandidatesForSession(args, { semanticExtractor: first, extractionRunId: 'run-old' });
+    expect(upsert).toHaveBeenCalledTimes(1);
+    const oldEventId = upsert.mock.calls[0][0].where.eventId_evidenceKey.eventId;
+    upsert.mockClear(); deleteMany.mockClear();
+    const second = jest.fn().mockResolvedValue({ ok: true, model: 'm2', candidates: [semanticCandidate({ label: '新说法' })] });
+    const result = await captureEmergentKcCandidatesForSession(args, { semanticExtractor: second, extractionRunId: 'run-new' });
+    expect(result.extractionMethod).toBe('llm');
+    expect(result.extractionRunId).toBe('run-new');
+    expect(deleteMany).toHaveBeenCalledTimes(1);
+    const where = deleteMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ userId: 'u-1', sessionId: 'sess-1', evidenceType: 'kc:emergent-candidate' });
+    expect(where.eventId.notIn).toHaveLength(1);
+    expect(where.eventId.notIn).not.toContain(oldEventId);
+    expect(upsert).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(upsert.mock.calls[0][0].create.payload);
+    expect(payload.label).toBe('新说法');
+    expect(payload.extractionRunId).toBe('run-new');
+  });
+
+  it('语义失败/空结果不删除该 session 已有候选（fail-open，不覆盖上一次成功集）', async () => {
+    const args = baseArgs({ messages: [{ id: 501, role: 'user', content: '最受启发的是：先有迎角改变流场，速度差和压强差才跟着出现。' }] });
+    const empty = jest.fn().mockResolvedValue({ ok: true, model: 'm', candidates: [] });
+    await captureEmergentKcCandidatesForSession(args, { semanticExtractor: empty });
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
+    deleteMany.mockClear();
+    const failed = jest.fn().mockRejectedValue(new Error('timeout'));
+    await captureEmergentKcCandidatesForSession(args, { semanticExtractor: failed });
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
 });
 
 describe('emergent KC candidates — feed projection', () => {
