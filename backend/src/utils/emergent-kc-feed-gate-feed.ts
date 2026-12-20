@@ -169,7 +169,7 @@ export async function applyEmergentFeedGate(options: ApplyEmergentFeedGateOption
   try {
     // 调用方没显式给 anchorNodes 时，从该用户的 concept 节点自动读（测试环境只有注入 evaluator/显式锚点才读，避免 mock DB）。
     let anchorNodes = options.anchorNodes;
-    if (!anchorNodes && options.userId && (options.evaluator || process.env.NODE_ENV !== 'test')) {
+    if (!anchorNodes && options.userId && !options.evaluator) {
       anchorNodes = await loadEmergentFeedGateAnchorNodes(options.userId);
     }
     const resolvedAnchorNodes = anchorNodes ?? [];
@@ -178,6 +178,11 @@ export async function applyEmergentFeedGate(options: ApplyEmergentFeedGateOption
       candidates: pool.map(toGateCandidate),
       anchorNodes: resolvedAnchorNodes,
       maxKeep: options.maxKeep,
+      // telemetry 走顶层：gate 无 session，但 userId/pathId 必须写进 prompt_call_logs（否则归因又为空）。
+      userId: options.userId ?? target.userId ?? null,
+      pathId,
+      sessionId: target.sessionId ?? null,
+      taskId: target.taskId ?? null,
     }, { evaluator: options.evaluator });
     // 显式 skip / 测试环境未注入 evaluator：不调真实 LLM，也不写 run（避免测试/关闭态污染账本）。
     if (result.skipped) {
@@ -208,7 +213,7 @@ export async function applyEmergentFeedGate(options: ApplyEmergentFeedGateOption
       promptCallId: result.promptCallId ?? null,
       anchorNodeCount: resolvedAnchorNodes.length,
       gateKeptCandidateIds: gateKept,
-      appliedCandidateIds: candidates.map((candidate) => candidate.candidateId),
+      appliedCandidateIds: applied ? candidates.map((candidate) => candidate.candidateId) : [],
       droppedDecisionCount: result.droppedDecisionCount,
       decisions: result.decisions,
     };

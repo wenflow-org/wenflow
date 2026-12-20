@@ -30,14 +30,16 @@ describe('applyEmergentFeedGate — LLM gate 运输/shadow（2026-12-20 调研 P
     const fieldFeed = [pool[0]];
     const evaluator = jest.fn().mockResolvedValue({ success: true, output: { decisions: [decision('b', true), decision('c', false), decision('a', true, { duplicateOf: 'b' })] }, debug: { model: 'gate-model', promptCallId: 'pcl_gate' }, error: null });
     const recordRun = jest.fn();
-    const result = await applyEmergentFeedGate({ target, fieldFeed, pool, maxKeep: 5, evaluator, recordRun, mode: 'shadow' });
+    const result = await applyEmergentFeedGate({ target, fieldFeed, pool, maxKeep: 5, evaluator, recordRun, mode: 'shadow', userId: 'user-1' });
     expect(result.candidates).toBe(fieldFeed);
     expect(result.applied).toBe(false);
     expect(result.mode).toBe('shadow');
     expect(evaluator).toHaveBeenCalledTimes(1);
     expect(evaluator.mock.calls[0][0].candidates.map((c: { candidateId: string }) => c.candidateId)).toEqual(['a', 'b', 'c']);
     expect(evaluator.mock.calls[0][0].target.stillLearning).toEqual(['薄弱点']);
-    expect(result.run).toMatchObject({ schema: EMERGENT_KC_FEED_GATE_RUN_SCHEMA, mode: 'shadow', ok: true, applied: false, model: 'gate-model', promptCallId: 'pcl_gate', candidatePoolCount: 3, gateKeptCandidateIds: ['b'], fieldFeedCandidateIds: ['a'], appliedCandidateIds: ['a'] });
+    // push 到 prompt_call_logs 的归因：gate 无 session，但 userId/pathId 必须走顶层 context。
+    expect(evaluator.mock.calls[0][0]).toMatchObject({ userId: 'user-1', pathId: 'path-1' });
+    expect(result.run).toMatchObject({ schema: EMERGENT_KC_FEED_GATE_RUN_SCHEMA, mode: 'shadow', ok: true, applied: false, model: 'gate-model', promptCallId: 'pcl_gate', candidatePoolCount: 3, anchorNodeCount: 0, gateKeptCandidateIds: ['b'], fieldFeedCandidateIds: ['a'], appliedCandidateIds: [] });
     expect(recordRun).toHaveBeenCalledTimes(1);
     expect((recordRun.mock.calls[0][0] as { run: EmergentFeedGateRunRecord }).run.gateRunId).toBeTruthy();
   });
