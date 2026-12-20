@@ -100,7 +100,8 @@ export function useLearningPageLifecycle(
   function onPageHide() {
     rt.streamAbort?.abort();
     abortPeer();
-    if (!session.value || completed.value) return;
+    // 结算在途（finalizing）不记暂停：会话已在 finalizing，pause 必 409，且会打乱结算状态
+    if (!session.value || completed.value || finalizing.value) return;
     const payload = JSON.stringify({ reason: 'pagehide', revision: session.value.revision });
     const blob = new Blob([payload], { type: 'application/json' });
     navigator.sendBeacon?.(`${API_BASE_URL}/ai-teaching/sessions/${session.value.sessionId}/pause`, blob);
@@ -127,6 +128,13 @@ export function useLearningPageLifecycle(
           knowledgePoints.value = s.knowledgePoints;
         }
         toast.info('已恢复课堂连接');
+      } else if (s.mode === 'completed') {
+        /* 任务已结算（如另一标签页完成结算 / 恢复时后端已终态）：绝不能走下面的「重新开课」分支——
+           旧实现会 msgs=[]、completed=false、finalizing=false 并 push 开场白，把已完成的课堂打回新开课。
+           保留消息与终态，只同步 revision 并落 completed。 */
+        session.value = { sessionId: s.sessionId, revision: s.revision ?? session.value.revision };
+        completed.value = true;
+        toast.info('本节已完成结算，可在学习反馈中查看总结');
       } else {
         // 旧会话已失效、服务端重新开课：清空本地展示并按新开场白初始化
         msgs.value = [];
@@ -173,6 +181,13 @@ export function useLearningPageLifecycle(
     lifecycleChain = lifecycleChain.then(async () => {
       const s = session.value;
       if (!s || s.sessionId !== sid || completed.value) return;
+      /* 结算在途：不能 pause/resume（旧实现切走→pause 409，切回→resume 撞 STALE→recoverSession→
+         startSession 在已 completed 的任务上返回 mode='completed'→走「重新开课」清空整页）。
+         结算期只读对账：最终化由并行 GET 监视器收尾，这里回前台补一次 detail 同步。 */
+      if (finalizing.value) {
+        if (!hidden) void reconcileFromServer();
+        return;
+      }
       try {
         if (hidden) {
           const rev = await aiTeachingAPI.pauseSession(sid, 'hidden', s.revision);
@@ -258,7 +273,7 @@ export function useLearningPageLifecycle(
     window.removeEventListener('pagehide', onPageHide);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     document.removeEventListener('click', onKpDocClick);
-    if (session.value && !completed.value) {
+    if (session.value && !completed.value && !finalizing.value) {
       aiTeachingAPI.pauseSession(session.value.sessionId, 'pagehide', session.value.revision).catch(() => {});
     }
   });

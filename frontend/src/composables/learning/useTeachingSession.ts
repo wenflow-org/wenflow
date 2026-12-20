@@ -17,6 +17,7 @@ import {
 } from '@/api/aiTeaching';
 import { CHAT_IMAGE_RULES, compressChatImage } from '@/utils/imageCompress';
 import { createStreamingDeltaBatcher } from '@/utils/streamingDeltaBatcher';
+import { awaitServerReconcile } from '@/composables/learning/sendFailureReconcile';
 import { markInflight, clearInflight, readInflight } from './teachingInflight';
 import { toast } from '@/utils/toast';
 import {
@@ -63,9 +64,8 @@ export interface TeachingSessionDeps {
 
 /* 空响应占位文案单源（applyTurnResult 留在主 SFC，此处不再重复） */
 
-/** 停滞判死阈值：流式与回退阶段都算，收到任意 delta/restart/心跳会重置（#128：心跳续命后，
- *  JSON 输出的健康慢回合不再被 90s 误杀；真正无任何传输活动的死流仍在 90s 出局） */
-const SEND_STALL_TIMEOUT_MS = 90_000;
+/** 停滞判死阈值（delta/restart/心跳即重置）：r2 从 90s 抬到 240s（旧值=后端板书上限，代理缓冲心跳时先掐流）；另有 5 分钟只读对账兜底。 */
+const SEND_STALL_TIMEOUT_MS = 240_000;
 /** 单次尝试总闸：心跳只证明传输活着、不证明有进展。若任务在服务端永挂（心跳持续、无 final），
  *  总闸保证 UI 最终给出超时出口而不是无限等待 */
 const SEND_TOTAL_TIMEOUT_MS = 300_000;
@@ -90,6 +90,7 @@ interface SessionErrorShape {
   code?: string;
   status?: number;
   partialStream?: boolean;
+  serverError?: boolean;
   cancelled?: boolean;
   turnTimedOut?: boolean;
   response?: { status?: number; data?: { error?: SessionErrorPayload | string } };
@@ -498,20 +499,19 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
       const staleCode = String(
         (typeof errorPayload === 'string' ? errorPayload : errorPayload?.code) || raw?.code || ''
       );
-      /* 后台先落库、前端先失败（流断开/看门狗/409）：先按数据库对账——对上了就重建消息区。
-         看门狗 90s 与后端 commit 可能同秒赛跑（2026-12-20 现场），单次对账可能读不到刚落库的
-         回复：对「超时 / 部分流 / 409」短延迟补查（同 key 撞 in-flight 时等对方跑完再读）。 */
+      /* 后台先落库、前端先失败：先按数据库对账。异常/超时后进入持续「同步中」只读轮询（2.5s，窗口 300s，
+         覆盖 169–269s 长回合+板书 90s）；已落库即收尾，只有窗口耗尽才落失败气泡。不写不重发，保留同 key 幂等。 */
       if (!stopRequested || turnTimedOut) {
-        const retryDelays = staleCode === 'TEACHING_MESSAGE_IN_FLIGHT'
-          ? [1200, 1500, 1500, 1500, 1500]
-          : (turnTimedOut || raw?.partialStream || status === 409 ? [0, 900, 1500] : [0]);
-        for (const waitMs of retryDelays) {
-          if (waitMs) await new Promise((resolve) => window.setTimeout(resolve, waitMs));
-          if (await reconcileFromServer()) {
-            toast.info('已同步最新回复');
-            return true;
-          }
-        }
+        // 服务端明确失败（带内 error / 4xx）不进入长等；超时/断流/传输错误/5xx/幂等 in-flight 才持续对账
+        const transient = turnTimedOut || !!raw?.partialStream || staleCode === 'TEACHING_MESSAGE_IN_FLIGHT'
+          || (!raw?.serverError && (status === 0 || status >= 500));
+        const outcome = await awaitServerReconcile({
+          reconcile: reconcileFromServer,
+          cancelled: () => !session.value || !typing.value,
+          transient,
+        });
+        if (outcome === 'synced') { toast.info('已同步最新回复'); return true; }
+        if (outcome === 'cancelled') return false;
       }
       if ((e as { turnTimedOut?: boolean })?.turnTimedOut) {
         // 超时中止后清空旧幂等键：用户点「重试」时按新请求重发，与手动重发保持同一逻辑

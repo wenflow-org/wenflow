@@ -1,8 +1,9 @@
 import api, { AI_REQUEST_TIMEOUT } from '../utils/api';
 import { streamSsePost } from '../utils/sse';
+import { runFinalizeSessionReliably } from './teachingFinalizeReliable';
 import type {
   ActiveSessionInfo, CheckpointSubmitPayload, CheckpointSubmitResult, EndSessionResponse, FinalizationResult,
-  FinalizeAction, FinalizeSessionRequest, LearningState, MessageResult, PeerMessageResult, RegenerateWrapupResponse,
+  FinalizeSessionRequest, LearningState, MessageResult, PeerMessageResult, RegenerateWrapupResponse,
   RetentionProbeAnswerResult, RetentionProbeDueItem, ReviewDueItem, SessionDetail, SessionHistoryItem,
   SseCheckpointJudgement, SseDeltaEventPayload, SseErrorEventPayload, SseFinalEventPayload,
   SseJudgementEventPayload, SseProgressEventPayload, TaskEvaluationDetail, TeachingMessageImage, TeachingSession,
@@ -42,37 +43,6 @@ function finalizationKey() {
   }
   return `finalize_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
-
-const finalizationStepCompleted = (result: FinalizationResult, action: FinalizeAction) => {
-  if (action === 'end_only') {
-    return result.session?.status === 'completed'
-      && result.finalization?.sessionClosure === 'completed';
-  }
-  if (action === 'complete_task') {
-    return result.finalization?.taskCompletion === 'completed';
-  }
-  return result.finalization?.reviewCompletion === 'completed';
-};
-
-const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
-
-/**
- * 「结算现在不可能成功、重试也无意义」的服务端明确拒绝码（finalizeSessionReliably 不做状态补偿）：
- * - 三个收束门禁（teaching-closure.ts #51 P-25）：检查点未答 / 老师末问未回应 / 末次检查未过——
- *   需要用户先回应课内问答，原文有行动指引；
- * - FINALIZATION_SESSION_NOT_CLOSED：自动关课回来状态机仍未闭合（服务端文案「课堂收束尚未完成，
- *   请稍后重试」）；不再引导「先结束课堂」——那条路此时必然 409（#239）；
- * - TEACHING_SESSION_STALE：revision 已被在途回合推进，原文指引刷新/重试。
- */
-const FINALIZATION_UNACTIONABLE_ERROR_CODES = new Set([
-  'FINALIZATION_PENDING_CHECKPOINT',
-  'FINALIZATION_OPEN_QUESTION',
-  'FINALIZATION_LAST_CHECKPOINT_FAILED',
-  'FINALIZATION_SESSION_NOT_CLOSED',
-  'TEACHING_SESSION_STALE',
-  // 课堂契约未达成（2026-11-19）：重试无意义，必须先补核心 KC 的证据或走 end_only
-  'LESSON_CONTRACT_NOT_MET',
-]);
 
 interface StreamErrorInfo { code?: string; status?: number; message: string }
 const asServerError = (info: StreamErrorInfo) => Object.assign(new Error(info.message), {
@@ -318,7 +288,12 @@ export const aiTeachingAPI = {
   },
 
   async getFinalization(sessionId: string): Promise<FinalizationResult> {
-    const result = await api.get(`/ai-teaching/sessions/${sessionId}/finalization`);
+    // 结算状态是实时读数：带时间戳参数（cache-bust）+ 请求头 no-cache，双保险避免浏览器/代理
+    // 缓存旧 processing 快照让轮询原地打转；后端同路返回 Cache-Control: no-store。
+    const result = await api.get(`/ai-teaching/sessions/${sessionId}/finalization`, {
+      params: { _t: Date.now() },
+      headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+    });
     return result.data || result;
   },
 
@@ -332,6 +307,8 @@ export const aiTeachingAPI = {
   },
 
   /**
+   * 可靠结算：POST 发出后**同时**只读轮询 GET /finalization（不 await 完 POST 才开始），
+   * 任一时刻看到 action 对应步骤 completed 即收尾；细节见 teachingFinalizeReliable.ts。
    * @param onProgress 每次拿到服务端结算状态时回调（首个响应 + 每轮轮询）。结算链
    *   （自动关课 → wrapup LLM → 任务结算）实测量级可达数十秒到数分钟，调用方需要
    *   据此展示阶段进度，而不是只拿一个长时间静默的 Promise（#115 复测：60s 零反馈）。
@@ -341,73 +318,11 @@ export const aiTeachingAPI = {
     payload: FinalizeSessionRequest,
     onProgress?: (result: FinalizationResult) => void
   ): Promise<FinalizationResult> {
-    let result: FinalizationResult;
-    try {
-      result = await this.finalizeSession(sessionId, payload, finalizationKey());
-    } catch (error) {
-      // 「现在根本结不了」的明确拒绝必须原样抛出：吞掉原文换成 getFinalization 的
-      // not_started，用户只会看到无行动指引的「课堂结束处理尚未完成」（#115 稳定复现
-      // 的根因——收束门禁 409「老师刚提了一个问题/检查点未答」被这条补偿分支吃掉）。
-      // 幂等键复用等其他 409 不在此列：服务端可能已收束、只差键不一致，仍走下方补偿。
-      const errorCode = String(
-        (error as { code?: string })?.code
-        || (error as { response?: { data?: { error?: { code?: string } } } })?.response?.data?.error?.code
-        || ''
-      );
-      if (FINALIZATION_UNACTIONABLE_ERROR_CODES.has(errorCode)) throw error;
-      const recovered = await this.getFinalization(sessionId).catch(() => null);
-      // 连结算状态都拿不到：无法安全补偿，原样抛出。
-      if (!recovered) throw error;
-      // 首次失败但服务端已有结算状态：落到下方统一的「未完成则换新 key 补一次」补偿。
-      // P1 修复：原实现在这里只要步骤未完成且非 processing 就直接 throw，
-      // 导致下面那段换新 Idempotency-Key 的补偿分支永远不可达（用户点了也白点）。
-      result = recovered;
-    }
-
-    /* 轮询窗口对齐后端收尾预算（2026-10-02 完课 7 分钟假失败修复）：
-       收尾链在服务端同步执行——wrapup LLM 实测单次可达 6.8 分钟（后端已加 8 分钟硬帽，
-       归因另有 90s 硬帽）；而首次 POST 受 AI_REQUEST_TIMEOUT(5min) 约束必然先断，
-       走到这里时窗口只剩 60s 旧值，于是「服务端 6 分钟后成功、前端 1 分钟就报尚未完成」。
-       窗口放到 11 分钟（8min wrapup + 90s 归因 + 落库余量）。 */
-    const deadline = Date.now() + 660_000;
-    const reportProgress = (state: FinalizationResult) => {
-      // 进度回调只服务于展示，不能反过来打断结算（回调里抛错就吞掉继续轮询）
-      try { onProgress?.(state); } catch { /* ignore */ }
-    };
-    const pollUntilSettled = async (initial: FinalizationResult): Promise<FinalizationResult> => {
-      let current = initial;
-      reportProgress(current);
-      while (current.status === 'processing' && Date.now() < deadline) {
-        await wait(current.pollAfterMs || 1500);
-        current = await this.getFinalization(sessionId);
-        reportProgress(current);
-      }
-      return current;
-    };
-    result = await pollUntilSettled(result);
-
-    if (!finalizationStepCompleted(result, payload.action)) {
-      const targetStep = payload.action === 'end_only'
-        ? result.finalization?.sessionClosure
-        : payload.action === 'complete_task'
-          ? result.finalization?.taskCompletion
-          : result.finalization?.reviewCompletion;
-      if (targetStep === 'not_started' || targetStep === 'skipped') {
-        // 此重试携带「服务端当前 revision」——属于不同的课堂结束请求，必须换新的 Idempotency-Key。
-        // 复用同一 key + 变更 revision 会被后端以 FINALIZATION_IDEMPOTENCY_KEY_REUSED(409) 拒绝。
-        result = await this.finalizeSession(sessionId, {
-          ...payload,
-          revision: result.revision
-        }, finalizationKey());
-        result = await pollUntilSettled(result);
-      }
-    }
-    if (!finalizationStepCompleted(result, payload.action)) {
-      const error = new Error(result.finalization?.lastErrorCode || '课堂结束处理尚未完成');
-      (error as Error & { finalization?: FinalizationResult }).finalization = result;
-      throw error;
-    }
-    return result;
+    return runFinalizeSessionReliably({
+      postFinalize: (sid, body, key) => this.finalizeSession(sid, body, key),
+      getFinalization: (sid) => this.getFinalization(sid),
+      createKey: finalizationKey,
+    }, sessionId, payload, onProgress);
   },
 
   async resetSession(sessionId: string, revision: number): Promise<number> {

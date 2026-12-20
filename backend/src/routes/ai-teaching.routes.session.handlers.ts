@@ -429,6 +429,8 @@ export async function getFinalizationStatus(req: Request, res: Response): Promis
       sendUnauthorized(res);
       return;
     }
+    // 结算状态是实时读数：禁止浏览器/代理缓存旧 processing 快照（前端另带 cache-bust 参数）
+    res.setHeader('Cache-Control', 'no-store');
     const result = await sessionFinalizationService.getStatus(req.params.sessionId, userId);
     res.json({ success: true, data: result });
   } catch (error) {

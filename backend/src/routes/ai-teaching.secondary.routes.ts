@@ -443,6 +443,7 @@ router.get('/sessions/active', async (req: Request, res: Response) => {
     if (!userId) {
       return sendUnauthorized(res);
     }
+    res.setHeader('Cache-Control', 'no-store');
 
     const { taskId } = req.query;
 
@@ -503,6 +504,8 @@ router.get('/sessions/:sessionId/detail', async (req: Request, res: Response) =>
     if (!userId) {
       return sendUnauthorized(res);
     }
+    // 轮询对账/刷新恢复的实时读数：不允许缓存旧 revision 快照
+    res.setHeader('Cache-Control', 'no-store');
 
     const { sessionId } = req.params;
     

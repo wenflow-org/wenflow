@@ -129,7 +129,7 @@ describe('P0 课堂流收尾 / 刷新恢复', () => {
     w.unmount();
   });
 
-  it('B: 看门狗 90s 中止与后端 commit 同秒赛跑 → 短延迟二次对账捞回完整回复，不落超时气泡', async () => {
+  it('B: 看门狗 240s 中止与后端 commit 同秒赛跑 → 同步轮询二次对账捞回完整回复，不落超时气泡', async () => {
     api.startSession.mockResolvedValue({ sessionId: 's_race', revision: 1, mode: 'new', opening: { message: OPENING } });
     let detailCalls = 0;
     api.getSessionDetail.mockImplementation(async () => {
@@ -160,7 +160,7 @@ describe('P0 课堂流收尾 / 刷新恢复', () => {
     await w.find('.composer__textarea').trigger('keydown', { key: 'Enter' });
     await flushPromises();
     try {
-      await vi.advanceTimersByTimeAsync(91_000);
+      await vi.advanceTimersByTimeAsync(241_000);
       await flushPromises();
       await vi.advanceTimersByTimeAsync(3_000);
       await flushPromises();
@@ -226,6 +226,61 @@ describe('P0 课堂流收尾 / 刷新恢复', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       await flushPromises();
       expect(api.startSession, '非 BUSY 的 409 不得被重试').toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    w.unmount();
+  });
+
+  /**
+   * 2026-12-20 r2：长回合（实测 169–269s）里流在 final 前被断掉，服务端要过几秒才 commit。
+   * 旧实现 2.4s 后就落失败；现在保持「同步中」每 2.5s 只读对账，直到服务端落库 → 自动收尾、不报失败。
+   */
+  it('E: 流已出 delta 后被截断且后端延迟落库 → 2.5s 持续对账多轮后自动收尾，不落失败气泡', async () => {
+    api.startSession.mockResolvedValue({ sessionId: 's_long', revision: 1, mode: 'new', opening: { message: OPENING } });
+    let detailCalls = 0;
+    api.getSessionDetail.mockImplementation(async () => {
+      detailCalls += 1;
+      if (detailCalls <= 2) {
+        // 前两轮（即时 + 首次 2.5s 轮询）：后端尚未 commit
+        return {
+          revision: 2, pendingCheckpoint: null, knowledgePoints: [],
+          messages: [
+            { role: 'assistant', content: OPENING, timestamp: '2026-12-20T09:39:00.000Z' },
+            { role: 'user', content: USER_TEXT, timestamp: '2026-12-20T09:43:04.000Z' },
+          ],
+        };
+      }
+      return fullDetail();
+    });
+    api.streamSendMessage.mockImplementation((_sid: string, _text: string, _rev: number, handlers: { onDelta: (t: string) => void }) => {
+      handlers.onDelta('流式半截');
+      return Promise.reject(Object.assign(new Error('未收到最终结果'), { partialStream: true }));
+    });
+
+    const w = await mountPage();
+    await w.find('.composer__textarea').setValue(USER_TEXT);
+    vi.useFakeTimers();
+    try {
+      await w.find('.composer__textarea').trigger('keydown', { key: 'Enter' });
+      await flushPromises();
+      // 即时对账落空：仍在「同步中」（停止键/typing 仍在），不得立刻报失败
+      await flushPromises();
+      expect(w.findAll('.msg--ai').filter((m) => m.text().includes('这次回复失败'))).toHaveLength(0);
+      expect(w.find('.composer__send--stop').exists(), '同步中保持 typing（可停止）').toBe(true);
+      // 2.5s 后第一轮仍落空 → 继续等；再过 2.5s 后端落库 → 自动收尾
+      await vi.advanceTimersByTimeAsync(3_000);
+      await flushPromises();
+      expect(w.find('.composer__send--stop').exists(), '第一轮落空后仍应继续同步而非报败').toBe(true);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await flushPromises();
+      await flushPromises();
+
+      expect(detailCalls, '应进行多轮只读对账').toBeGreaterThanOrEqual(3);
+      expect(w.text()).toContain(SAVED_REPLY);
+      expect(w.findAll('.msg--ai').filter((m) => m.text().includes('这次回复失败'))).toHaveLength(0);
+      expect(w.find('.composer__send--stop').exists(), '收尾后 typing 必须复位').toBe(false);
     } finally {
       vi.useRealTimers();
     }

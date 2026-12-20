@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }))
 
@@ -213,5 +213,105 @@ describe('aiTeachingAPI.finalizeSessionReliably 幂等键', () => {
     }, () => { throw new Error('progress boom') })
 
     expect(result.finalization?.taskCompletion).toBe('completed')
+  })
+})
+
+/**
+ * 2026-12-20 r2 P0：结算弹窗「后端早已 completed、前端还停在正在完成课堂结算」。
+ * 旧实现先 await 整条 POST（axios 300s 超时），期间零 GET 对账；GET 瞬时失败直接抛；
+ * 轮询只看顶层 status（auto-end 后 session.completed 先于 taskCompletion 就绪）。
+ */
+describe('finalizeSessionReliably：POST 在途并行 GET 监视器与 step 级终态', () => {
+  beforeEach(() => {
+    post.mockReset()
+    get.mockReset()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const completedTask = (revision = 5) => ({
+    data: {
+      status: 'completed',
+      revision,
+      session: { status: 'completed' },
+      finalization: { sessionClosure: 'completed', taskCompletion: 'completed' },
+    },
+  })
+
+  it('POST 永不 resolve + GET 已 completed → 不等 POST 超时，轮询到 completed 即收尾', async () => {
+    vi.useFakeTimers()
+    post.mockReturnValue(new Promise(() => {}))
+    get.mockResolvedValue(completedTask())
+
+    const pending = aiTeachingAPI.finalizeSessionReliably('sess-hang', { action: 'complete_task', revision: 4 })
+    await vi.advanceTimersByTimeAsync(2_000)
+    const result = await pending
+
+    expect(result.finalization?.taskCompletion).toBe('completed')
+    expect(get).toHaveBeenCalled()
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it('GET 先 processing 后 completed → 按 action step 判终态，完成即退出', async () => {
+    vi.useFakeTimers()
+    post.mockResolvedValueOnce({ data: { status: 'processing', pollAfterMs: 10, revision: 5 } })
+    get.mockResolvedValueOnce({
+      data: { status: 'processing', pollAfterMs: 10, revision: 5, session: { status: 'completed' }, finalization: { taskCompletion: 'processing' } },
+    })
+    get.mockResolvedValueOnce(completedTask(5))
+
+    const pending = aiTeachingAPI.finalizeSessionReliably('sess-poll', { action: 'complete_task', revision: 4 })
+    await vi.advanceTimersByTimeAsync(50)
+    const result = await pending
+
+    expect(result.finalization?.taskCompletion).toBe('completed')
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it('GET 瞬时抛错后成功 → 退避重试，不立刻报『结算未完成』', async () => {
+    vi.useFakeTimers()
+    post.mockReturnValue(new Promise(() => {}))
+    get.mockRejectedValueOnce(new Error('network reset'))
+    get.mockResolvedValue(completedTask())
+
+    const pending = aiTeachingAPI.finalizeSessionReliably('sess-flaky', { action: 'complete_task', revision: 4 })
+    await vi.advanceTimersByTimeAsync(10_000)
+    const result = await pending
+
+    expect(result.finalization?.taskCompletion).toBe('completed')
+    expect(get.mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('POST 返回 session.completed 但 taskCompletion=not_started → 不提前退出，按新 revision+新 key 补偿 claim', async () => {
+    post.mockResolvedValueOnce({
+      data: { status: 'completed', revision: 5, session: { status: 'completed' }, finalization: { sessionClosure: 'completed', taskCompletion: 'not_started' } },
+    })
+    post.mockResolvedValueOnce(completedTask(6))
+
+    const result = await aiTeachingAPI.finalizeSessionReliably('sess-gap', { action: 'complete_task', revision: 4 })
+
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(post.mock.calls[1][1].revision, '补偿用服务端最新 revision').toBe(5)
+    expect(post.mock.calls[1][2].headers['Idempotency-Key']).not.toBe(post.mock.calls[0][2].headers['Idempotency-Key'])
+    expect(result.finalization?.taskCompletion).toBe('completed')
+  })
+
+  it('POST 在途 + GET 读到 auto-end 窗口（session completed / taskCompletion not_started→processing）→ 继续轮询而非提前抛', async () => {
+    vi.useFakeTimers()
+    post.mockReturnValue(new Promise(() => {}))
+    get.mockResolvedValueOnce({
+      data: { status: 'completed', revision: 5, session: { status: 'completed' }, finalization: { sessionClosure: 'completed', taskCompletion: 'not_started' } },
+    })
+    get.mockResolvedValueOnce({
+      data: { status: 'processing', pollAfterMs: 10, revision: 5, session: { status: 'completed' }, finalization: { sessionClosure: 'completed', taskCompletion: 'processing' } },
+    })
+    get.mockResolvedValueOnce(completedTask(5))
+
+    const pending = aiTeachingAPI.finalizeSessionReliably('sess-gap-live', { action: 'complete_task', revision: 4 })
+    await vi.advanceTimersByTimeAsync(10_000)
+    const result = await pending
+
+    expect(result.finalization?.taskCompletion).toBe('completed')
+    expect(get.mock.calls.length).toBe(3)
+    expect(post, 'POST 仍在途时不做补偿重发').toHaveBeenCalledTimes(1)
   })
 })

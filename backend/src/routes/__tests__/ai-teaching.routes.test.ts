@@ -1,4 +1,4 @@
-﻿const mockCoordinator = {
+const mockCoordinator = {
   processStudentMessage: jest.fn(),
   submitCheckpoint: jest.fn(),
   processPeerMessage: jest.fn(),
@@ -1096,6 +1096,8 @@ describe('ai-teaching routes', () => {
     }, res);
 
     expect(mockSessionFinalizationService.getStatus).toHaveBeenCalledWith('session-1', 'user-1');
+    // 2026-12-20 r2：结算状态是实时读数，必须禁缓存（否则轮询可能反复读旧 processing 快照）
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
     expect(res.json).toHaveBeenCalledWith({
       success: true,
       data: { operationId: 'finalize-1', status: 'completed', revision: 6 }

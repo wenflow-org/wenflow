@@ -80,7 +80,7 @@ describe('#111 空 delta 不喂停滞看门狗', () => {
     });
   });
 
-  it('空文本 delta 不建气泡也不重置看门狗；90s 到点中止并落「回复超时」', async () => {
+  it('空文本 delta 不建气泡也不重置看门狗；240s 到点中止，持续同步窗口耗尽后落「回复超时」', async () => {
     const w = await mountPage();
 
     let onDeltaRef: ((t: string) => void) | null = null;
@@ -105,19 +105,19 @@ describe('#111 空 delta 不喂停滞看门狗', () => {
     expect(w.find('.composer__send--stop').exists(), '发送中显示停止键').toBe(true);
 
     try {
-      // t=89s：网关吐空 chunk（旧实现此刻会建出空气泡并把看门狗续到 179s）
-      await vi.advanceTimersByTimeAsync(89_000);
+      // t=239s：网关吐空 chunk（旧实现此刻会建出空气泡并把看门狗续命）
+      await vi.advanceTimersByTimeAsync(239_000);
       onDeltaRef!('');
       await flushPromises();
       // 未建内容气泡：typing 指示器仍在（若建了气泡，指示器会被 v-if 撤掉）
       expect(w.find('.msg__bubble--typing').exists(), '空 delta 不得建空气泡').toBe(true);
 
-      // t=91s：看门狗到点（从发送起算 90s，未被空 delta 续命）
+      // t=241s：看门狗到点（2026-12-20 r2 起 240s，高于后端回合预算；未被空 delta 续命）
       await vi.advanceTimersByTimeAsync(2_000);
       expect(streamSignal!.aborted, '看门狗应真正中止流式请求').toBe(true);
       await flushPromises();
-      // 2026-12-20：超时后先做多次短延迟对账（0/900/1500ms）再落失败气泡，给 commit 赛跑留窗口
-      await vi.advanceTimersByTimeAsync(3_000);
+      // 2026-12-20 r2：中止后进入 5 分钟只读同步轮询（2.5s/次，getSessionDetail 无结果）→ 窗口耗尽才报败
+      await vi.advanceTimersByTimeAsync(302_000);
       await flushPromises();
 
       const failed = w.findAll('.msg--ai').filter((m) => m.text().includes('回复超时'));
@@ -159,7 +159,7 @@ describe('#111 空 delta 不喂停滞看门狗', () => {
     try {
       await w.find('.composer__textarea').trigger('keydown', { key: 'Enter' });
       await flushPromises();
-      await vi.advanceTimersByTimeAsync(91_000);
+      await vi.advanceTimersByTimeAsync(241_000);
       await flushPromises();
       await flushPromises();
 
