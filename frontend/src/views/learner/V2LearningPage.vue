@@ -38,6 +38,7 @@
       v-if="initing"
       :init-stuck="initStuck"
       :init-retrying="initRetrying"
+      :init-wait-seconds="initWaitSeconds"
       @retry="boot()"
       @back="goBack"
     />
@@ -239,7 +240,7 @@ useLearningPageLifecycle(rt, stage, page, settlement, turn);
 
 /* ---------- 模板绑定：运行时状态 ---------- */
 const {
-  taskTitle, pathName, stageProgress, pathId, session, initing, initError, initRetrying, initStuck,
+  taskTitle, pathName, stageProgress, pathId, session, initing, initError, initRetrying, initStuck, initWaitSeconds,
   typing, actionBusy, finalizing, input, visualZoom, msgs, quickReplies, postQuizReplies,
   openingQuestion, openingScene, openingSceneDone, sceneCollapsed, knowledgePoints,
   lessonContract, lessonReport, lessonPhase, hypotheticalActive, exitTicket, completed, settleBlock,

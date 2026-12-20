@@ -78,11 +78,12 @@ describe('结算后继续练习：竞态防护', () => {
     expect(learningPage).toContain('延伸课还在准备中，请稍后重新尝试');
   });
 
-  it('boot 单飞 + runId 丢弃迟到结果；60s 后才亮卡死重试', () => {
+  it('boot 单飞 + runId 丢弃迟到结果；20s 亮慢提示/重试，单次等待 60s 看门狗（2026-12-20 r3）', () => {
     expect(learningPage).toContain('let bootInFlight = false');
     expect(learningPage).toContain('let bootRunId = 0');
     expect(learningPage).toContain('if (bootInFlight && !initStuck.value) return');
     expect(learningPage).toContain('if (runId !== bootRunId) return');
-    expect(learningPage).toContain('}, 60000)');
+    expect(learningPage).toContain('startBootWaitClock((sec) => {');
+    expect(learningPage).toContain('withBootAttemptDeadline(startSessionByMode())');
   });
 });

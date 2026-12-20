@@ -26,6 +26,8 @@ import { usePeerAssistant } from './usePeerAssistant';
 import { useTeachingSession } from '@/composables/learning/useTeachingSession';
 import { useExtensionChat } from '@/composables/learning/useExtensionChat';
 import { createBootBusyWaiter, isBootBusyError } from './learningBootBusy';
+import { BOOT_MAX_AUTO_ATTEMPTS, isBootTimeoutError, startBootWaitClock, withBootAttemptDeadline } from './learningBootWait';
+import { createExplanationBubble } from './explanationBubble';
 import { unwrap } from './unwrap';
 import { formatMsgTime, nowTime } from './learningChat';
 import {
@@ -74,6 +76,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     initError,
     initRetrying,
     initStuck,
+    initWaitSeconds,
     typing,
     actionBusy,
     finalizing,
@@ -135,35 +138,8 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     toast.info(webSupplementAllowed.value ? '已开启联网查资料（下节生效）' : '已关闭联网查资料（下节生效）');
   }
 
-  /* 讲解气泡（2026-11-02 用户定调「讲解归对话区」）：复用与正常发送同一条流式气泡机制——
-     首个 delta 建气泡、逐段追加，收尾时用整段正文补齐（覆盖非流式回退、以及流被截断的情况）。
-     小测卡从此只报判定；讲解不再在卡里播一遍又归档一遍。 */
-  function appendExplanationDelta(delta: string) {
-    if (!delta) return;
-    let m = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
-    if (!m || m.role !== 'ai') {
-      pushMsg({ role: 'ai', text: '', time: nowTime() });
-      streamingBubbleIndex.value = msgs.value.length - 1;
-      m = msgs.value[streamingBubbleIndex.value];
-    }
-    if (!m) return;
-    m.text += delta;
-    if (nearBottom.value) void scrollDown();
-  }
-  function settleExplanation(fullText: string) {
-    const text = String(fullText || '');
-    const m = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
-    if (m?.role === 'ai') {
-      // 流式文本短于全文（被截断 / 只走到判定）→ 用全文补齐；不删已有内容
-      if (text && m.text.length < text.length) m.text = text;
-    } else if (text) {
-      pushMsg({ role: 'ai', text, time: nowTime() });
-    }
-    streamingBubbleIndex.value = -1;
-    if (nearBottom.value) void scrollDown();
-  }
-  links.appendExplanationDelta = appendExplanationDelta;
-  links.settleExplanation = settleExplanation;
+  /* 讲解气泡（2026-11-02 用户定调「讲解归对话区」）：复用正常发送的流式气泡机制，见 explanationBubble.ts。
+     （useTeachingSession 之后才解构出 streamingBubbleIndex，工厂调用放到那之后。） */
 
   /* ---------- 伴学浮窗（角色「伴学」，dock 式不占主对话区） ---------- */
   const {
@@ -196,6 +172,11 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
   });
   /* 模板 ref 注册器：写的是本模块持有的 DOM 锚点（伴学滚动容器 / 图片选择框），
      因此挂在拥有它们的模块里，而不是阶段域。 */
+  const { appendExplanationDelta, settleExplanation } = createExplanationBubble({
+    msgs, streamingBubbleIndex, nearBottom, pushMsg, scrollDown, nowTime,
+  });
+  links.appendExplanationDelta = appendExplanationDelta;
+  links.settleExplanation = settleExplanation;
   function registerPeerScrollEl(el: unknown): void {
     peerScrollEl.value = el instanceof HTMLElement ? el : null;
   }
@@ -269,16 +250,18 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
    *  到 initStuck 后允许用户重试，旧请求的迟到结果用 runId 丢弃。 */
   let bootInFlight = false;
   let bootRunId = 0;
+  let bootAttempts = 0;
   /** initing 收尾统一出口：清挂起计时器（try 正常完成与 catch 失败两条路都要走） */
   function finishInit() {
     window.clearTimeout(rt.initStuckTimer);
     initRetrying.value = false;
+    bootAttempts = 0;
     bootBusy.reset();
     initing.value = false;
   }
 
   async function boot(opts?: { auto?: boolean }) {
-    // 单飞：健康请求进行中忽略重复点击；已到 60s 卡死出口时允许重试，旧请求迟到结果由 runId 丢弃。
+    // 单飞：健康请求进行中忽略重复点击；已亮出慢提示/重试出口时允许重试，旧请求迟到结果由 runId 丢弃。
     if (bootInFlight && !initStuck.value) return;
     const runId = ++bootRunId;
     bootInFlight = true;
@@ -287,12 +270,16 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     cancelEvaluationRedirect();
     initing.value = true;
     initError.value = '';
-    // 开课挂起计时：开场/上下文 LLM 实测可跑 50s+，20s 亮重试会被误点成并发 boot；
-    // 放到 60s 再给「重新尝试」，弱网挂起仍有出口。
+    // 2026-12-20 r3：每秒报真实已等待秒数；20s 就亮「重新尝试」（旧 60s 太晚，开场实测 4–46s）。
     if (!opts?.auto) {
       initStuck.value = false;
+      initWaitSeconds.value = 0;
+      bootAttempts = 0;
       window.clearTimeout(rt.initStuckTimer);
-      rt.initStuckTimer = window.setTimeout(() => { if (initing.value) initStuck.value = true; }, 60000);
+      rt.initStuckTimer = startBootWaitClock((sec) => {
+        initWaitSeconds.value = sec;
+        if (sec >= 20) initStuck.value = true;
+      });
     }
     resumedNotice.value = false;
     assessTarget.value = null;
@@ -355,7 +342,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
         updateStageProgress(task);
       });
 
-      const s = (await startSessionByMode()) as unknown as SessionStartPayload;
+      const s = (await withBootAttemptDeadline(startSessionByMode())) as unknown as SessionStartPayload;
       // 60s 后用户点了「重新尝试」：旧请求迟到返回时不能再改 UI / 再触发 completed 跳转
       if (runId !== bootRunId) return;
 
@@ -623,6 +610,19 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
       if (isBootBusyError(err, code) && await bootBusy.schedule()) {
         initRetrying.value = true;
         initError.value = '';
+        return;
+      }
+      if (isBootTimeoutError(err)) {
+        // 单次等待到点：服务端开场生成可能仍在推进（不 abort，仍会落库）。换一次新尝试：
+        // 若新尝试撞 409 BUSY，bootBusy 会只读等到 initializing 就绪再 resume；仍不成就交给用户重试。
+        if (bootAttempts < BOOT_MAX_AUTO_ATTEMPTS) {
+          bootAttempts += 1;
+          initRetrying.value = true;
+          window.setTimeout(() => { void boot({ auto: true }); }, 800);
+          return;
+        }
+        initError.value = '开课等待超时，请稍后重新尝试';
+        finishInit();
         return;
       }
       initRetrying.value = false;

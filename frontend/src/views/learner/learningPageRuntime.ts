@@ -178,6 +178,8 @@ export interface LearningPageRuntime {
   initError: Ref<string>;
   initRetrying: Ref<boolean>;
   initStuck: Ref<boolean>;
+  /** 开课已等待秒数（真实计时）：准备卡显示耗时，20s 即给「重新尝试」出口（2026-12-20 r3） */
+  initWaitSeconds: Ref<number>;
   /** initing 卡死出口的计时器句柄（boot 与卸载清理两处读写） */
   initStuckTimer: number;
 
@@ -278,6 +280,7 @@ export function createLearningPageRuntime(input: {
     initError: ref(''),
     initRetrying: ref(false),
     initStuck: ref(false),
+    initWaitSeconds: ref(0),
     initStuckTimer: 0,
 
     typing: ref(false),

@@ -73,6 +73,10 @@ export interface TeachingPrecheckOptions {
   maxAttempts?: number;
   /** 只发指定问题（schema-hypothesis 等单一用途调用可裁剪载荷，其余字段归一为默认 false）。 */
   questionKeys?: readonly string[];
+  /** 整轮判定的总等待预算（2026-12-20 r3：首轮判定超时+退避+重试可拖 ~11s）。 */
+  totalBudgetMs?: number;
+  /** 上游失败冷却（缺省：真实调用启用；测试注入 decideImpl 不启用，避免影响既有用例）。 */
+  applyCooldown?: boolean;
 }
 
 const NEEDS: readonly TeachingPrecheckNeed[] = [
@@ -122,6 +126,30 @@ export function resolveTeachingPrecheckMode(): TeachingPrecheckMode {
   const legacy = String(process.env.TEACHING_PRECHECK_DECISION || '').trim();
   if (legacy === '0') return 'off';
   return 'on';
+}
+
+/**
+ * 决策上游失败后的冷却（2026-12-20 r3）。
+ *
+ * 现场（15:22 真课）：发送后 8s 决策判定超时（「决策上游请求失败：HTTP 请求超时」），退避后重试
+ * 到 ~15:22:15 才放行，主 LLM 15:22:16 才起跑、16.8s 后才出全文 → 首轮 29–30s 才可见。
+ * 判定已 fail-open（拿不到=按无信号处理），但旧实现每轮都重新等满 8–16s。上游刚失败后
+ * 冷却 60s（可调）内的回合直接按无信号处理，不再每轮白等；冷却结束自动恢复判定。
+ */
+const PRECHECK_COOLDOWN_DEFAULT_MS = 60_000;
+let precheckCooldownUntil = 0;
+
+export function resetTeachingPrecheckCooldownForTest(): void {
+  precheckCooldownUntil = 0;
+}
+
+export function isTeachingPrecheckCoolingDown(now = Date.now()): boolean {
+  return precheckCooldownUntil > now;
+}
+
+function precheckCooldownMs(): number {
+  const raw = Number(process.env.TEACHING_PRECHECK_COOLDOWN_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : PRECHECK_COOLDOWN_DEFAULT_MS;
 }
 
 /**
@@ -382,22 +410,44 @@ export async function runTeachingPrecheck(
     process.env.TEACHING_PRECHECK_TIMEOUT_MS
     || (mode === 'off' ? 2500 : 8000)
   );
+  const useCooldown = options.applyCooldown ?? !options.decideImpl;
+  if (useCooldown && precheckCooldownUntil > Date.now()) {
+    logger.warn('[teaching-precheck] 决策上游刚失败，冷却中跳过本轮判定（fail-open，按无信号处理）', {
+      cooldownRemainingMs: precheckCooldownUntil - Date.now(),
+    });
+    options.onMiss?.('error');
+    return null;
+  }
   // 重试：真课实测失败原因是**与主链 LLM 抢资源导致超时**，不是限流也不是配置错。
   // **on 也必须重试**——2026-12-09 首轮 on 实测把重试只给了 shadow，结果 on 2 回合 100% 超时、
   // 硬闸零生效。判定拿不到 = masteryClaim 锁失灵 = 学生一句「我懂了」就能晋升 mastered。
   // 代价是极端尾部最多等 maxAttempts×timeout，但 on 的价值就是「要么判准，要么明确没判」。
   const maxAttempts = options.maxAttempts
     ?? Math.max(1, Number(process.env.TEACHING_PRECHECK_MAX_ATTEMPTS || 2));
+  /* 总等待预算（2026-12-20 r3）：8s 单次上限保留，但整轮总预算默认 9s——首试耗尽后只剩约 1s
+     的小额重试机会，不再叠加退避到 16.6s；首轮判定等待从实测 ~11s 压到 ≤9s。 */
+  const totalBudgetMs = Math.max(1000, Number(
+    options.totalBudgetMs ?? process.env.TEACHING_PRECHECK_TOTAL_BUDGET_MS ?? 9000
+  ));
+  const budgetStartedAt = Date.now();
 
   let lastError: unknown;
   let lastReason: 'timeout' | 'error' = 'error';
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const spentMs = Date.now() - budgetStartedAt;
+    if (attempt > 1 && totalBudgetMs - spentMs <= 300) break;
+    const attemptTimeoutMs = attempt === 1
+      ? timeoutMs
+      : Math.max(100, Math.min(timeoutMs, totalBudgetMs - spentMs));
     const outcome = await runJudge<TeachingPrecheckJudgeInput, TeachingPrecheck>(
       'teaching-precheck',
       { ...input, message, questionKeys: options.questionKeys },
-      { timeoutMs, signal: options.signal, decideImpl: options.decideImpl }
+      { timeoutMs: attemptTimeoutMs, signal: options.signal, decideImpl: options.decideImpl }
     );
-    if (outcome.ok && outcome.value) return outcome.value;
+    if (outcome.ok && outcome.value) {
+      if (useCooldown) precheckCooldownUntil = 0;
+      return outcome.value;
+    }
     if (outcome.reason === 'observe' || outcome.reason === 'off') return null;
     if (outcome.error instanceof Error && outcome.error.message === 'INVALID_PRECHECK') {
       options.onMiss?.('error');
@@ -417,6 +467,7 @@ export async function runTeachingPrecheck(
     }
   }
 
+  if (useCooldown) precheckCooldownUntil = Date.now() + precheckCooldownMs();
   logger.warn('[teaching-precheck] 前置判定失败（fail-open，按无信号处理）', {
     errorMessage: lastError instanceof Error ? lastError.message : String(lastError),
     attempts: maxAttempts,

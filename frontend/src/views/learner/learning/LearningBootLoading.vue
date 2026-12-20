@@ -26,8 +26,13 @@
         <div class="stage-status" role="status" aria-live="polite">
           <span class="spinner"></span>
           <h2>正在准备本节内容…</h2>
+          <!-- 2026-12-20 r3：开场 LLM 实测 4–46s。等待期间报真实已等待秒数（不编造进度/阶段），
+               20s 就亮出「重新尝试」出口，不再干等 60s 才给退路。 -->
+          <p v-if="initWaitSeconds > 0" class="stage-card__hint stage-card__hint--wait" role="timer">
+            已等待 {{ initWaitSeconds }} 秒
+          </p>
           <p v-if="initStuck || initRetrying" class="stage-card__hint">
-            {{ initStuck ? '加载时间超出预期' : '正在重试' }}
+            {{ initStuck ? '加载时间超出预期，可继续等待或重新尝试' : '正在重试' }}
           </p>
           <!-- 返回常驻（移动端头部返回键被隐藏）；长时间无响应再亮出重试，页面不无出口 -->
           <div class="stage-card__actions">
@@ -57,6 +62,7 @@
 defineProps<{
   initStuck: boolean;
   initRetrying: boolean;
+  initWaitSeconds: number;
 }>();
 
 const emit = defineEmits<{

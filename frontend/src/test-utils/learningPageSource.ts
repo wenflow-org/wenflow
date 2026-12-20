@@ -211,6 +211,7 @@ const AGGREGATED_MODULES = [
   'useLearningPageFrame',
   'useLearningPageStage',
   'useLearningPageSession',
+  'explanationBubble',
   'useLearningPageResume',
   'useLearningPageTurn',
   'useLearningPageSettlement',

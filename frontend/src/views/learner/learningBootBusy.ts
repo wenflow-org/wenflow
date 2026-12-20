@@ -57,7 +57,7 @@ export function createBootBusyWaiter(deps: BootBusyWaiterDeps): BootBusyWaiter {
   let startedAt = 0;
   let retryCount = 0;
   let ticks = 0;
-  let probe: { sessionId: string; baselineRevision: number } | null = null;
+  let probe: { sessionId: string; baselineRevision: number; waitedForInit: boolean } | null = null;
 
   function clearTimer() {
     if (timer !== null) { window.clearTimeout(timer); timer = null; }
@@ -88,10 +88,29 @@ export function createBootBusyWaiter(deps: BootBusyWaiterDeps): BootBusyWaiter {
       const actionable = Array.isArray(list) ? list.filter((s) => s?.activity !== 'idle') : [];
       const candidate = [...(actionable.length ? actionable : (Array.isArray(list) ? list : []))]
         .sort((a, b) => (Date.parse(String(b?.lastActiveAt || '')) || 0) - (Date.parse(String(a?.lastActiveAt || '')) || 0))[0] ?? null;
-      if (!candidate?.sessionId) return;
-      const detail = await aiTeachingAPI.getSessionDetail(candidate.sessionId);
-      if (!detail) return;
-      probe = { sessionId: candidate.sessionId, baselineRevision: Number(detail.revision) || 0 };
+      let sessionId: string | null = candidate?.sessionId ?? null;
+      let detail = sessionId ? await aiTeachingAPI.getSessionDetail(sessionId) : null;
+      if (!sessionId && typeof aiTeachingAPI.getHistory === 'function') {
+        /* 新开课首开（2026-12-20 r3）：startSession 的开场 LLM 还在跑时会话 status='initializing'，
+           active 端点（active/paused/timeout）看不到它——用户点「重新尝试」/自动重试撞 409 时这里找不到
+           可探测会话就只能盲退避。用 history 找仍在初始化的最新一节，只读等它 active 后再 resume。 */
+        const hist = await aiTeachingAPI.getHistory();
+        for (const item of Array.isArray(hist) ? hist.slice(0, 3) : []) {
+          if (!item?.id || item.status !== 'initializing') continue;
+          const d = await aiTeachingAPI.getSessionDetail(item.id);
+          if (!d) continue;
+          if (d.taskId && d.taskId !== deps.taskId()) continue;
+          sessionId = item.id;
+          detail = d;
+          break;
+        }
+      }
+      if (!sessionId || !detail) return;
+      probe = {
+        sessionId,
+        baselineRevision: Number(detail.revision) || 0,
+        waitedForInit: detail.status === 'initializing',
+      };
     } catch { /* 只读探测失败：退回定时重试 */ }
   }
 
@@ -108,9 +127,12 @@ export function createBootBusyWaiter(deps: BootBusyWaiterDeps): BootBusyWaiter {
       try {
         const detail = await aiTeachingAPI.getSessionDetail(probe.sessionId);
         const revision = Number(detail?.revision);
-        if (detail && Number.isFinite(revision) && revision > probe.baselineRevision) {
+        // initializing → active（开场生成完）也算就绪：此时 revision 一般也 +1，status 变化是双保险
+        const readyAfterInit = probe.waitedForInit && Boolean(detail) && String(detail?.status || '') !== 'initializing';
+        if (detail && ((Number.isFinite(revision) && revision > probe.baselineRevision) || readyAfterInit)) {
           // 回合已提交（revision 前进）：更新基线后立刻 re-boot，走 resumed 历史回填完整回复
           probe.baselineRevision = revision;
+          probe.waitedForInit = false;
           committed = true;
         }
       } catch { /* 单次读失败：继续下一次轮询 */ }
