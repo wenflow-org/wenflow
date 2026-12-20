@@ -10,6 +10,7 @@ import type { ReviewPlan } from '../memory/review-plan.service';
 import { createDomainEvent } from '../../events/contracts';
 import { enqueueDomainEvent } from '../../events/outbox.repository';
 import { now } from '../../core/clock';
+import { getRequestContext, runWithContext } from '../../core/request-context';
 import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
 import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
 import { classifyFinalizationError } from './FinalizationErrors';
@@ -30,6 +31,8 @@ import { runWithTeachingSession } from './teaching-session-context';
 import { buildTeachingScenarioContext, type TeachingScenarioContext } from './TeachingContextBuilder';
 import { flushPendingObservations } from './teaching-observer.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
+import { loadTeachingMessagesWithIds } from './teaching-session-message-store';
+import { emitTransferEvidenceForSession } from './transfer-evidence';
 import { countTeachingAssistantTurns } from './teaching-main-transcript';
 import {
   buildClassroomEvent,
@@ -900,7 +903,50 @@ export async function endSession(
     // 课后刷新统一包进「当前教学会话」作用域：这些 aux skill 的 LLM 调用据此可归到本节
     // （此前不传 sessionId，成本落在 agent_call_logs 的"(无会话)"栏——审计 §5.2 P2 尾巴）
     runWithTeachingSession(session.id, () => dashboardGuidanceSnapshotService.refreshInBackground(session.userId, 'lesson-wrapup'));
-    runWithTeachingSession(session.id, () => learnerStateReviewService.refreshInBackground(session.userId, session.learningPathId));
+    // P2 首切片（2026-12-20）：收束后先尝试产 quote 锚定的 transfer:evidence（同源 lesson 上下文/带 id 消息），
+    // 再刷新状态评审，让 evidence-v2 的 review digest 能读到本次行。
+    // 只在 EVIDENCE_V2 命中的 tutor 课触发；writer 幂等、超时/解析失败 fail-open（0 行）；
+    // 不 await 收束返回，不改变 met/收束/任务完成；judge 失败也不回落 dialogueEvidence/ktEstimate。
+    runWithTeachingSession(session.id, () => {
+      // 课后 judge 是 fire-and-forget：必须脱离这次 /end 请求的 abortSignal，否则 HTTP 返回即
+      // CALLER_ABORTED（2026-12-20 真实 ACWR 开课实测：judge 在 10:26:03 被取消）。只清掉请求级
+      // 信号/流式意向，保留 userId/sessionId/traceId 等追溯；judge 仍有自己的 20s 预算。
+      const detachedRequestContext = { ...getRequestContext(), abortSignal: undefined, streamRequest: undefined };
+      void runWithContext(detachedRequestContext, async () => {
+        try {
+          if (evidenceV2 && session.mode === 'tutor' && session.learningPathId && session.taskId) {
+            const evidenceMessages = await loadTeachingMessagesWithIds(session.id);
+            const evidenceOutcome = await emitTransferEvidenceForSession({
+              session: {
+                id: session.id,
+                userId: session.userId,
+                learningPathId: session.learningPathId,
+                taskId: session.taskId,
+                mode: session.mode,
+              },
+              context,
+              messages: evidenceMessages,
+              enabled: evidenceV2,
+            });
+            if (evidenceOutcome.written > 0) {
+              logger.info('[transfer-evidence] 收束后写入 transfer:evidence（pilot）', {
+                sessionId: session.id,
+                written: evidenceOutcome.written,
+                active: evidenceOutcome.active,
+                needsReview: evidenceOutcome.needsReview,
+                skipped: evidenceOutcome.skipped,
+              });
+            }
+          }
+        } catch (error) {
+          logger.warn('[transfer-evidence] 收束后取证失败（fail-open，不影响收束）', {
+            sessionId: session.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        await learnerStateReviewService.refreshInBackground(session.userId, session.learningPathId);
+      });
+    });
     // 概念身份归并（记忆层维护 · 默认观察模式）：课后顺带看一眼是否有同义重复知识点
     runWithTeachingSession(session.id, () => conceptConsolidatorService.refreshInBackground(session.userId));
     // 概念负担档位预热：把 LLM 判定挪出开课关键路径（下节课直接命中缓存）

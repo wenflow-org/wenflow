@@ -333,6 +333,11 @@ describe('LearnerStateReviewService (Slice 2a)', () => {
           payload: JSON.stringify({ kcName: 'c1', level: 'near', independence: 'told', status: 'superseded' }),
           occurredAt: new Date('2026-12-16T01:00:00.000Z'),
         },
+        {
+          id: 'lev-draft',
+          payload: JSON.stringify({ kcName: 'c1', level: 'far', independence: 'spontaneous', status: 'needs_review' }),
+          occurredAt: new Date('2026-12-17T02:00:00.000Z'),
+        },
       ]);
 
       const payload = await learnerStateReviewService.refresh('u1', 'lp1');

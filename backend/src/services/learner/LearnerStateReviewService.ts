@@ -594,7 +594,9 @@ async function buildEvidenceV2Digest(
   return rows
     .map((row) => {
       const payload = parseJsonSafe<Record<string, unknown>>(row.payload) || {};
-      if (payload.status === 'superseded') return null;
+      // P2 transfer:evidence 的 status 是资格门：只有 active 行进入 review digest；
+      // needs_review / disputed / superseded 只留审计，不投票（draft truthCard 的 pilot 行也在其中）。
+      if (payload.status !== 'active') return null;
       const name = typeof payload.kcName === 'string' && payload.kcName.trim()
         ? payload.kcName.trim()
         : (typeof payload.kcId === 'string' ? payload.kcId : '');

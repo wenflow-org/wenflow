@@ -95,6 +95,41 @@ export async function loadTeachingMessages(
 }
 
 /**
+ * 带侧表行 id 的学员消息读点（P2 transfer:evidence 的 quote 必须能回链到原消息）。
+ * 与 loadTeachingMessages 同源：只读侧表，不回退旧大列；旧会话无侧表行时返回空数组，
+ * 调用方据此跳过 quote 取证，绝不合成 messageId。
+ */
+export interface TeachingMessageWithId {
+  id: number;
+  role: TeachingSessionMessage['role'];
+  content: string;
+  timestamp: string;
+}
+
+export async function loadTeachingMessagesWithIds(
+  sessionId: string,
+  db: TeachingMessageStoreClient = prisma as unknown as TeachingMessageStoreClient
+): Promise<TeachingMessageWithId[]> {
+  const rows = await db.teaching_session_messages.findMany({
+    where: { sessionId },
+    orderBy: { id: 'asc' },
+    select: { id: true, payload: true },
+  });
+  const out: TeachingMessageWithId[] = [];
+  for (const row of rows) {
+    const message = parsePayload(String(row.payload ?? ''));
+    if (!message || typeof message.content !== 'string') continue;
+    out.push({
+      id: row.id,
+      role: message.role,
+      content: message.content,
+      timestamp: typeof message.timestamp === 'string' ? message.timestamp : '',
+    });
+  }
+  return out;
+}
+
+/**
  * 批量读多个会话的权威消息（侧表有行即内容；无行 → null，调用方按旧列/无消息回退）。
  * 供「列裁剪后仍需消息内容」的读点（行为画像/反馈/学习状态时长估算）一次性取数，
  * 替代逐会话 select { messages: true } 直读热表大列（该列均摊 499KB/行，2026-10-01 实测）。
