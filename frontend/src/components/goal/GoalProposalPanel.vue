@@ -255,6 +255,8 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   font-size: calc(12.5px * var(--mk-fs-scale));
 }
 .errorbar__retry {
+  flex: 0 0 auto;
+  white-space: nowrap;
   border: 0;
   background: transparent;
   color: inherit;

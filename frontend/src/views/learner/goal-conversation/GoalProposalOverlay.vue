@@ -44,6 +44,8 @@
       <p class="proposal__generating-note">{{ genWaitText }}</p>
       <div class="skeleton"><i style="width: 82%"></i><i style="width: 64%"></i><i style="width: 74%"></i></div>
       <div class="proposal__note">可以离开本页，完成后会出现在路径列表。</div>
+      <!-- 2026-12-20 P2：停止等待只结束本页等待，不是后端取消（C 端无取消生成接口）——不谎称已取消。 -->
+      <div class="proposal__note">「停止等待」只结束本页等待，后台生成可能仍在继续，稍后可在学习路径查看。</div>
       <!-- 回看方案（2026-11-05 UX 审计）：确认后提案浮层即被生成面板取代，原两个重开入口
            都以 stage=proposing 为门槛——生成期再无入口可复查刚确认过的方案。这里给只读回看。 -->
       <button v-if="proposalSnapshot" type="button" class="proposal__stop" @click="openReadOnlyReview">回看已确认的方案</button>

@@ -88,35 +88,110 @@ export function useGoalProposalFlow(
     return stages[stages.length - 1][1];
   }
   const chatWaitText = computed(() => stageText(CHAT_WAIT_STAGES));
-  const genWaitText = computed(() => stageText(GEN_WAIT_STAGES));
+  /* 2026-12-20 P2：生成等待态明确报「已等待 N 秒」（只读真实计时 waitTick，不编造进度/阶段）；
+     chat 等待气泡仍不报秒数（2026-11-06 用户裁定，只对会话回复等待生效）。 */
+  const genWaitText = computed(() => `${stageText(GEN_WAIT_STAGES)} · 已等待 ${waitTick.value} 秒`);
   /* 等待态只说「仍在生成」，不虚构内部阶段（拆解/排布/收尾前端无从得知，秒数推测会编造进度）；
-     也不报秒数（2026-11-06 用户裁定）。超时档改说「可停止等待、稍后查看」，
+     生成等待的秒数只是真实计时。超时档改说「可停止等待、稍后查看」，
      与停止语义（只中止本页等待，不取消后台任务）一致。 */
   const confirmError = ref(false);
   /** 确认失败的用户可读原因（服务端 409 原文 / 超时 / 网络）：不再只剩笼统「确认失败」。 */
   const confirmErrorText = ref('');
+  /** 用户点了「停止等待」：本页已停止等待，但后台可能仍在继续（无 C 端取消接口，不谎称已取消）。 */
+  const stoppedWaiting = ref(false);
+  /** 最近一次确认的幂等键：失败/停止后保留，下一次重试/再确认复用同一键，服务端重放而非重复建路。 */
+  const confirmRetryKey = ref<string | undefined>(undefined);
   /** 确认提交中（2026-12-05）：弹窗不卸载，主按钮原位变加载态。
      此前 doConfirm 先切 phase='generating'、回包后再落回 'preview'——而 confirmed 回包
      已清空 live.proposal，preview 分支无内容可渲染，浮层整块消失，等 learningPath 落地
      才被 watcher 重新拉起，这是「闪一下窗口」的根因。 */
   async function doConfirm() {
-    if (live.sending || confirming.value) return;
-    // 同一逻辑确认的失败重试复用上一轮幂等键：服务端若已受理则只重放结果，避免重复建路。
-    const retryKey = confirmError.value ? live.getRetryKey() : undefined;
+    // 刷新恢复的 generating 等待态（自动对账中）不得与在途回合并发；等恢复为终态/失败后再确认
+    if (live.sending || confirming.value || live.pendingStatus === 'generating') return;
+    /* 2026-12-20 P2（r2）：进入确认即进 generating 面板（这是此前从未被赋值的死分支）——
+       有已等待秒数、有「停止等待」、失败/停止后回到预览态给重试。
+       - 首次确认：live.confirm() 新幂等键；
+       - 失败/停止后的重试：live.retry() 先 GET 快照对账（停止态不自动重放确认），
+         失败态用同幂等键重放；不重复 confirm、不重复建路径；
+       - 下一次确认（停止对账后仍未生成）：沿用保存的 confirmRetryKey，仍不重复建路。 */
+    const stoppedNow = stoppedWaiting.value || live.stopped === 'confirm';
+    const retrying = confirmError.value || stoppedNow;
+    const retryKey = confirmRetryKey.value || (retrying ? live.getRetryKey() : undefined);
     confirmError.value = false;
     confirmErrorText.value = '';
     // 生成/完成面板取代审阅卡（浮层从审阅态切到进度态，不被 dismissed 拦住）
     autoOpenDone.value = true;
     proposalDismissed.value = false;
-    phase.value = 'preview';
+    phase.value = 'generating';
     confirming.value = true;
     try {
+      if (retrying) {
+        await live.retry();
+        if (live.learningPath?.id || live.stage === 'completed' || live.isCompleted) {
+          phase.value = 'done';
+          proposalReviewRequested.value = false;
+          stoppedWaiting.value = false;
+          confirmRetryKey.value = undefined;
+          return;
+        }
+        if (live.failed) {
+          phase.value = 'preview';
+          proposalReviewRequested.value = true;
+          stoppedWaiting.value = false;
+          confirmError.value = true;
+          confirmErrorText.value = (live.failedMessage || '').trim()
+            || (live.failed === 'resume' ? '状态同步失败，请稍后重试。' : '确认失败，请重试。');
+          if (retryKey) confirmRetryKey.value = retryKey;
+          return;
+        }
+        if (stoppedNow) {
+          // 停止等待已生效：只同步到当前状态，不自动重放确认；同幂等键留给下一次确认
+          stoppedWaiting.value = false;
+          phase.value = 'preview';
+          proposalReviewRequested.value = true;
+          confirmError.value = false;
+          confirmErrorText.value = '';
+          if (retryKey) confirmRetryKey.value = retryKey;
+          return;
+        }
+        // 失败态 live.retry() 已消费但未进终态：不自动再发一次，回预览让人决定
+        phase.value = 'preview';
+        proposalReviewRequested.value = true;
+        confirmError.value = true;
+        confirmErrorText.value = '还没有生成路径，请再试一次。';
+        if (retryKey) confirmRetryKey.value = retryKey;
+        return;
+      }
       await live.confirm(retryKey);
+      if (live.stopped === 'confirm') {
+        // 用户点「停止等待」：live.confirm 会正常 resolve（abort 当停止处理，不抛错）。
+        // 本页停止等待不等于后端已取消：后台可能仍在生成；回预览给重试出口。
+        stoppedWaiting.value = true;
+        confirmRetryKey.value = live.getRetryKey() || retryKey;
+        phase.value = 'preview';
+        proposalReviewRequested.value = true;
+        confirmError.value = true;
+        confirmErrorText.value = '已停止等待：本页不再等待这次确认，后台可能仍在继续生成。可重试同步最新状态（不会重复建路径）。';
+        return;
+      }
+      // 服务端失败信封（run 内已落 failed 但未抛错，如 422 恢复信封判失败）：留在浮层给重试
+      if (live.failed === 'confirm' || live.failed === 'reply') {
+        confirmRetryKey.value = live.getRetryKey() || retryKey;
+        phase.value = 'preview';
+        proposalReviewRequested.value = true;
+        confirmError.value = true;
+        confirmErrorText.value = (live.failedMessage || '').trim() || '确认失败，请重试。';
+        return;
+      }
       // 成功后不再回 preview：路径已创建（骨架可能仍在生成），统一进 done 面板。
       // 回包到 learningPath 落地之间只有这一种状态，浮层全程不卸载。
+      confirmRetryKey.value = undefined;
+      stoppedWaiting.value = false;
       phase.value = 'done';
       proposalReviewRequested.value = false;
     } catch (e) {
+      confirmRetryKey.value = live.getRetryKey() || retryKey;
+      phase.value = 'preview';
       confirmError.value = true;
       const detail = (live.failedMessage || (e instanceof Error ? e.message : '') || '').trim();
       confirmErrorText.value = detail || '确认失败，请重试。';

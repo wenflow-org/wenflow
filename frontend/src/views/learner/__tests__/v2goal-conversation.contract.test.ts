@@ -947,7 +947,8 @@ describe('目标规划页：用户侧视觉走查四条修复', () => {
       ':disabled="startFailed || showProposal || !!live.stopped || terminalLocked"'
     );
     expect(source, '终态发送键仍可点').toContain(
-      ':disabled="startFailed || showProposal || !!live.stopped || terminalLocked || !input.trim()"'
+      // r2：pending generating（刷新恢复自动对账中）也禁用发送，防与在途回合并发
+      ':disabled="startFailed || live.pendingStatus === \'generating\' || showProposal || !!live.stopped || terminalLocked || !input.trim()"'
     );
     expect(source, '终态占位符仍在承诺可继续追问').not.toContain('路径已创建；可继续追问');
     expect(source, '终态占位符没有指路').toContain('本会话已结束；去「学习路径」继续');
@@ -1090,27 +1091,40 @@ suite_ux_visual_review_test();
 
 function suite_wait_copy_test(): void {
 /**
- * 目标规划等待态文案的护栏（2026-11-06 用户裁定）
+ * 目标规划等待态文案的护栏（2026-11-06 用户裁定 + 2026-12-20 P2 生成等待计时）
  *
  * 截图里三点气泡下面那行是「正在梳理关键信息… · 已等待 11s」。用户要求去掉秒数：
  * 阶段文案本身随 tick 推进（正在梳理关键信息… → 正在拆解阶段… → 正在排布任务…），
  * 已经说明「还在走」；一串一直在涨的秒数只增加焦虑、不增加信息。
  *
+ * 2026-12-20 P2（r2 外部实测）：会话回复气泡仍不报秒数；但「确认后正在创建路径」的
+ * 生成等待态必须给真实耗时（已等待 N 秒，只读 waitTick，不编造进度），否则只剩无限转圈。
  * 本护栏锁两件事：
- *  1) 等待态不再出现「已等待 Ns」这类计时读数（模板与脚本都不得残留）；
- *  2) 阶段文案本身必须保留——去的是秒数，不是状态反馈。
+ *  1) chat 等待态不再出现「已等待」计时；生成等待态的「已等待 N 秒」必须读真实 waitTick；
+ *  2) 阶段文案本身必须保留——去的是 chat 的秒数，不是状态反馈。
  */
 
 const source = goalConversationBundle.source;
 
-describe('等待态：报做什么，不报等了多久', () => {
-  it('「已等待 Ns」整层撤除（脚本与模板都不许残留）', () => {
-    /* 注释里会复述这条裁定（「去掉 已等待 11s」），所以先剥注释再断 */
-    const live = source
-      .replace(/<!--[\s\S]*?-->/g, '')
+describe('等待态：chat 报做什么不报秒数；生成等待报真实已等待秒数', () => {
+  it('chat 等待态不出现「已等待」计时（2026-11-06 裁定仍生效）', () => {
+    const chatBlock = source.slice(source.indexOf('const CHAT_WAIT_STAGES'), source.indexOf('const GEN_WAIT_STAGES'));
+    const chatLive = chatBlock.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(chatLive).not.toContain('已等待');
+    expect(chatLive).not.toContain('waitTick');
+    const chatComputed = source
+      .slice(source.indexOf('const chatWaitText = computed'), source.indexOf('const genWaitText = computed'))
       .replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(live).not.toContain('已等待');
-    expect(live, 'chatWaitMeta 这层间接已被撤除').not.toContain('chatWaitMeta');
+    expect(chatComputed).not.toContain('已等待');
+    expect(chatComputed).not.toContain('waitTick');
+    expect(source, 'chatWaitMeta 这层间接已被撤除').not.toContain('chatWaitMeta');
+  });
+
+  it('生成等待态报「已等待 N 秒」且只读真实 waitTick（不编造进度）', () => {
+    const genComputed = source.slice(source.indexOf('const genWaitText = computed'), source.indexOf('const confirmError = ref'));
+    expect(genComputed).toContain('已等待');
+    expect(genComputed).toContain('waitTick');
+    expect(genComputed).toContain('秒');
   });
 
   it('阶段文案仍在（去掉的是秒数，不是状态反馈）', () => {
