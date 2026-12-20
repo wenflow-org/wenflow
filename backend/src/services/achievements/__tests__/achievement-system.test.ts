@@ -133,3 +133,47 @@ describe('achievement statistics', () => {
     });
   });
 });
+
+/**
+ * P0 连续天数打架（2026-12-20 外部实测）：仪表盘/账户按**浏览器本地日**算 streak，
+ * 成就接口此前固定用应用时区 Asia/Shanghai。同一批会话在 UTC 本地只有 1 天、在沪口径是 2 天。
+ * 现在 tz 由调用方透传；缺省仍回落应用时区（旧调用方/旧测试口径不变）。
+ */
+describe('连续学习天数的时区口径（tz 透传：UTC vs Asia/Shanghai）', () => {
+  // 2026-12-19T19:00Z = 上海 12-20 03:00 = UTC 12-19 19:00 = 洛杉矶 12-19 11:00
+  const now = new Date('2026-12-19T19:00:00.000Z');
+  const sessions = [
+    // UTC 12-19 / 上海 12-19 08:30 / 洛杉矶 12-18 16:30
+    { startTime: new Date('2026-12-19T00:30:00.000Z'), duration: 10 },
+    // UTC 12-19 / 上海 12-20 02:00 / 洛杉矶 12-19 10:00
+    { startTime: new Date('2026-12-19T18:00:00.000Z'), duration: 15 },
+  ];
+
+  it('同一批会话：UTC 本地连续 1 天，Asia/Shanghai 连续 2 天（复现 1 vs 2）', () => {
+    expect(calculateLearningEvidenceStreak(sessions, now, 'UTC')).toBe(1);
+    expect(calculateLearningEvidenceStreak(sessions, now, 'Asia/Shanghai')).toBe(2);
+  });
+
+  it('负时区（America/Los_Angeles）也按本地日：12-18 + 12-19 → 2 天', () => {
+    expect(calculateLearningEvidenceStreak(sessions, now, 'America/Los_Angeles')).toBe(2);
+  });
+
+  it('缺省 tz 保留应用时区 Asia/Shanghai（旧调用方口径不变）', () => {
+    expect(calculateLearningEvidenceStreak(sessions, now)).toBe(2);
+    expect(calculateLearningEvidenceStreak(sessions, now, 'Asia/Shanghai')).toBe(2);
+  });
+
+  it('calculateCurrentStreak 直接接 tz：UTC 只认 12-19 一天', () => {
+    const stamps = sessions.map((s) => s.startTime);
+    expect(calculateCurrentStreak(stamps, now, 'UTC')).toBe(1);
+    expect(calculateCurrentStreak(stamps, now, 'Asia/Shanghai')).toBe(2);
+    expect(calculateCurrentStreak(stamps, now)).toBe(2);
+  });
+
+  it('duration=0 的会话在任何时区都不计学习日', () => {
+    expect(calculateLearningEvidenceStreak([
+      { startTime: sessions[0].startTime, duration: 0 },
+      { startTime: sessions[1].startTime, duration: 0 },
+    ], now, 'Asia/Shanghai')).toBe(0);
+  });
+});

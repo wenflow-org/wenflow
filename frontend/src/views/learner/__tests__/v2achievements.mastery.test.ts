@@ -62,6 +62,13 @@ describe('V2Achievements 掌握类成就口径', () => {
     const w = await mountAch(['连续学习 7 天']);
     expect(w.text()).toContain('连续学习 7 天');
   });
+
+  it('请求 /achievements/all 带浏览器 IANA tz（成就连续天数与页面 streak localDateKey 同源）', async () => {
+    await mountAch(['连续学习 7 天']);
+    const call = getMock.mock.calls.at(-1);
+    expect(call?.[0]).toBe('/achievements/all');
+    expect(call?.[1]).toEqual({ params: { tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+  });
 });
 
 describe('V2Achievements 去游戏化（2026-12-16 设计契约）', () => {

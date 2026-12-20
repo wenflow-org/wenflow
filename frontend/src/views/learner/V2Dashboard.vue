@@ -358,6 +358,7 @@ import { RECENT_WINDOW_DAYS, RECENT_WINDOW_LABEL, recentDays } from '@/utils/rec
 import { describeRequestError } from '@/utils/httpError';
 import { computeStreakDays } from './streak';
 import { calendarSessionParams } from './sessionWindow';
+import { clientTimeZoneParams } from '@/utils/clientTimeZone';
 import { buildGenerationRetryCopy, isDesignPollingActive } from './learningPathProgress';
 import { pickCurrentTask, useCurrentTask } from '@/composables/useCurrentTask';
 import { useSafePolling } from '@/composables/useSafePolling';
@@ -460,7 +461,8 @@ async function loadAll() {
     learningAPI.getStats(),
     learningAPI.getPaths(),
     fetchSessions(),
-    request.get('/achievements/all'),
+    // 成就连击按浏览器本地日切分，与同页 streakDays 的 localDateKey 同源
+    request.get('/achievements/all', { params: clientTimeZoneParams() }),
     request.get('/ai-teaching/review/due'),
     request.get('/ai-teaching/review/plan')
   ]);

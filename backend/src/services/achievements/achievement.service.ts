@@ -30,10 +30,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** 「已掌握」判定：与 profile-learner-model-agent/profile-aggregator 同口径（masteryScore 0-1）。 */
 const MASTERED_SCORE_THRESHOLD = 0.8;
 
-export function calculateCurrentStreak(endTimes: Date[], now = new Date()): number {
-  // 连击按**应用时区本地日**（与 task-completion 的 streakDays 同口径；此前 UTC 切日会错一天）
-  const dateKeys = new Set(endTimes.map((date) => dayKeyOf(date)));
-  const todayKey = dayKeyOf(now);
+export function calculateCurrentStreak(endTimes: Date[], now = new Date(), tz?: string): number {
+  // 连击按**本地日**：调用方传浏览器 IANA 时区时与学习台/账户的 localDateKey 同源；
+  // 缺省时 dayKeyOf 回落应用时区 Asia/Shanghai（旧口径不变）。
+  const dateKeys = new Set(endTimes.map((date) => dayKeyOf(date, tz)));
+  const todayKey = dayKeyOf(now, tz);
   const yesterdayKey = addDaysToDayKey(todayKey, -1);
 
   let cursor: string | null = dateKeys.has(todayKey)
@@ -78,19 +79,20 @@ export function learningEvidenceDates(sessions: LearningEvidenceSession[]): Date
 
 export function calculateLearningEvidenceStreak(
   sessions: LearningEvidenceSession[],
-  now = new Date()
+  now = new Date(),
+  tz?: string
 ): number {
-  return calculateCurrentStreak(learningEvidenceDates(sessions), now);
+  return calculateCurrentStreak(learningEvidenceDates(sessions), now, tz);
 }
 
 class AchievementService {
   /**
    * 检查并解锁成就
    */
-  async checkAndUnlockAchievements(userId: string): Promise<AchievementDefinition[]> {
+  async checkAndUnlockAchievements(userId: string, tz?: string): Promise<AchievementDefinition[]> {
     try {
       // 1. 获取用户统计
-      const stats = await this.getUserStats(userId);
+      const stats = await this.getUserStats(userId, tz);
 
       // 2. 检查哪些成就可以解锁
       const unlocked = AchievementSystem.checkAchievements(stats);
@@ -195,7 +197,8 @@ class AchievementService {
    * 获取所有成就及其解锁状态
    */
   async getAllAchievementsWithStatus(
-    userId: string
+    userId: string,
+    tz?: string
   ): Promise<
     Array<{
       id: string;
@@ -222,7 +225,7 @@ class AchievementService {
       });
 
       // 获取用户统计
-      const stats = await this.getUserStats(userId);
+      const stats = await this.getUserStats(userId, tz);
 
       const buildRows = () =>
         ACHIEVEMENTS.map(achievement => {
@@ -269,7 +272,7 @@ class AchievementService {
         r => !r.unlocked && r.progress && r.progress.total > 0 && r.progress.current >= r.progress.total
       );
       if (hasStaleUnlocked) {
-        await this.checkAndUnlockAchievements(userId);
+        await this.checkAndUnlockAchievements(userId, tz);
         userAchievements = await prisma.achievements.findMany({
           where: { userId }
         });
@@ -286,7 +289,7 @@ class AchievementService {
   /**
    * 获取用户统计（用于成就检测）
    */
-  private async getUserStats(userId: string): Promise<UserStats> {
+  private async getUserStats(userId: string, tz?: string): Promise<UserStats> {
     try {
       // 完成的任务数
       const completedTasks = await prisma.subtasks.count({
@@ -326,14 +329,15 @@ class AchievementService {
         }
       });
 
-      // streak 只需覆盖最长 30 天成就；口径与学习台一致：当日有学习时长 > 0。
-      // 不再只认「completed + wrapup」——那会把 paused/超时但有真实学习时长的边界日排除，
-      // 同一账号出现「展示 10 天 / 成就 0」。
+      // streak 只需覆盖最长 30 天成就；口径与学习台/账户（/users/me/sessions 的 fields=calendar）一致：
+      // 当日有学习时长 > 0；状态只排除 superseded（无真实进展的回收重开行），保留 discarded
+      // （用户点「重新开始」的旧会话，duration 是真实有效时长）。此前 not:'discarded' 既漏算
+      // discarded 又把 superseded 算进来，同一批会话的连续天数会与学习台/账户对不上。
       const streakWindowStart = new Date(Date.now() - 31 * DAY_MS);
       const rawSessions = await prisma.teaching_sessions.findMany({
         where: {
           userId,
-          status: { not: 'discarded' },
+          status: { not: 'superseded' },
           startTime: { gte: streakWindowStart }
         },
         select: {
@@ -378,7 +382,7 @@ class AchievementService {
         };
       });
 
-      const currentStreak = calculateLearningEvidenceStreak(sessions);
+      const currentStreak = calculateLearningEvidenceStreak(sessions, new Date(), tz);
 
       return {
         completedTasks,

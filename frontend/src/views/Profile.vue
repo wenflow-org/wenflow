@@ -129,6 +129,7 @@ import { unwrapArray } from '@/views/learner/unwrap'
 import { conceptBandOf } from '@/utils/graphSemantics'
 import { computeStreakDays } from '@/views/learner/streak'
 import { calendarSessionParams } from '@/views/learner/sessionWindow'
+import { clientTimeZoneParams } from '@/utils/clientTimeZone'
 import { localDateKeyFromIso } from '@/utils/date'
 import { useUserStore } from '../stores/user'
 import { SHOW_USER_AGENT_LOGS } from './user/settings-features'
@@ -153,7 +154,7 @@ async function loadKpis() {
   try {
     const [sessionsRes, achievementsRes, graphRes] = await Promise.allSettled([
       request.get('/users/me/sessions', { params: calendarSessionParams() }),
-      request.get('/achievements/all'),
+      request.get('/achievements/all', { params: clientTimeZoneParams() }),
       learningAPI.getConceptGraph(),
     ])
 

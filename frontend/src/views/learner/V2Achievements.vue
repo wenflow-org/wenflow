@@ -127,13 +127,13 @@
     </Transition>
   </CapabilityShell>
 </template>
-
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import request from '@/utils/api';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import { unwrapArray } from './unwrap';
+import { clientTimeZoneParams } from '@/utils/clientTimeZone';
 import { achIconMeta } from '@/views/admin/achievementIcons';
 
 interface Achievement {
@@ -302,7 +302,7 @@ async function load() {
   loading.value = true;
   loadError.value = false;
   try {
-    const response = await request.get('/achievements/all');
+    const response = await request.get('/achievements/all', { params: clientTimeZoneParams() });
     items.value = unwrapArray<Achievement>(response);
   } catch {
     loadError.value = true;
