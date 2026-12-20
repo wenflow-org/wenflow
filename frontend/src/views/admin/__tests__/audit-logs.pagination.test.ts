@@ -114,6 +114,9 @@ describe('AuditLogs 传统分页（方案 A）', () => {
     await flushPromises();
     await nextTick();
     expect(w.text()).toContain('审计日志加载失败');
+    const err = w.find('.mk-empty--error');
+    expect(err.exists()).toBe(true);
+    expect(err.attributes('role')).toBe('alert');
     expect(w.text()).not.toContain('user-op-1-1');
     // 本页不再自出 JSON：导出统一走运营中心数据导出页
     expect(w.findAll('button').some((b) => b.text() === '导出本页')).toBe(false);

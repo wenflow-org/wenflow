@@ -21,7 +21,7 @@
       <template v-if="statsFailed && !failed">
         <div class="oc-stats-error" role="alert">
           <span class="oc-stats-error__msg">统计加载失败</span>
-          <button type="button" class="mk-btn mk-btn--sm" @click="loadStats()">重试</button>
+          <button type="button" class="mk-btn mk-btn--sm" @click="retryAll">重试</button>
         </div>
       </template>
       <template v-else-if="!statsFailed">
@@ -116,7 +116,7 @@
         action-text="重试"
         :action-busy="loading"
         action-busy-text="重试中…"
-        @action="reload(true)"
+        @action="retryAll"
       />
       <MkEmptyState
         v-else-if="!filtered.length"
@@ -637,6 +637,12 @@ async function loadStats() {
     stats.value = null
     statsFailed.value = true
   }
+}
+
+/** 列表 / 统计任一处重试都同时重拉两组，避免主错误态恢复后仍挂着「统计加载失败」。 */
+function retryAll() {
+  void reload(true)
+  void loadStats()
 }
 
 async function archive(p: PathRow) {

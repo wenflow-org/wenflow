@@ -2714,3 +2714,60 @@ describe('LearnerDetail 证据页：概念与证据表联动时间线', () => {
     }
   });
 });
+
+describe('LearnerDetail 详情主重试：同时重拉详情与路径清单（state-matrix P2-1）', () => {
+  let prevLearners: typeof liveLearners.value;
+  beforeEach(() => {
+    prevLearners = liveLearners.value;
+    liveLearners.value = [];
+    routeQuery.tab = 'overview';
+  });
+  afterEach(() => {
+    liveLearners.value = prevLearners;
+    routeQuery.tab = 'sessions';
+  });
+
+  it('详情失败 + 路径清单失败：点顶部主重试一次，两部分一起恢复', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    detailMock.mockReset();
+    detailMock.mockRejectedValueOnce(new Error('service down'));
+    detailMock.mockResolvedValue({
+      model: {
+        name: '测试学习者',
+        knowledgeMemory: {
+          currentPath: {
+            learningPathId: 'lp1', pathTitle: '测试路径',
+            progress: { totalTasks: 10, completedTasks: 3, totalMilestones: 3, completedMilestones: 1 },
+            conceptStates: [],
+          },
+          globalSignals: {},
+        },
+      },
+    } as never);
+    listPaths.mockReset();
+    listPaths.mockRejectedValueOnce(new Error('service down'));
+    listPaths.mockResolvedValue({ data: { data: { paths: [{ id: 'lp1', title: '恢复路径', status: 'active' }] } } });
+    try {
+      const w = await mountLd([]);
+      await flushPromises();
+      expect(w.find('.mk-empty--error').exists()).toBe(true);
+      expect(w.text()).toContain('详情加载失败');
+      expect(listPaths).toHaveBeenCalledTimes(1);
+      await w.find('.mk-empty__action').trigger('click');
+      await flushPromises();
+      await nextTick();
+      await flushPromises();
+      expect(w.find('.mk-empty--error').exists()).toBe(false);
+      expect(w.find('.ld-scope__error').exists()).toBe(false);
+      expect(w.text()).not.toContain('路径清单读取失败');
+      expect(listPaths.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(detailMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+      listPaths.mockReset();
+      listPaths.mockResolvedValue({ data: { data: { paths: [] } } });
+    }
+  });
+});

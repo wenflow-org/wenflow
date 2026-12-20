@@ -35,6 +35,7 @@ const {
     cfg: null as { value: Record<string, unknown> | null } | null,
     dataSource: null as { value: 'live' | 'mock' } | null,
     failures: null as { value: Record<string, string> } | null,
+    loading: null as { value: boolean } | null,
   },
   loadLiveDataMock: vi.fn(async () => {}),
   liveFetchModelsMock: vi.fn(),
@@ -76,6 +77,7 @@ vi.mock('../live', async () => {
   const { ref } = await import('vue')
   vueRefs.cfg = ref<Record<string, unknown> | null>(null)
   vueRefs.failures = ref<Record<string, string>>({})
+  vueRefs.loading = ref(false)
   return {
     liveApiConfig: vueRefs.cfg,
     liveFetchModels: liveFetchModelsMock,
@@ -83,6 +85,7 @@ vi.mock('../live', async () => {
     liveSetDefaultModel: liveSetDefaultModelMock,
     errMsg: (e: unknown) => (e instanceof Error ? e.message : String(e)),
     liveFailures: vueRefs.failures,
+    liveLoading: vueRefs.loading,
     loadLiveData: loadLiveDataMock,
   }
 })
@@ -341,6 +344,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vueRefs.dataSource!.value = 'live'
   vueRefs.failures!.value = {}
+  vueRefs.loading!.value = false
   vueRefs.cfg!.value = readyCfg()
   getReliabilityMock.mockResolvedValue({
     data: {
@@ -428,6 +432,35 @@ describe('模型与接入 · 空态检查', () => {
 
     expect(w.find('.mk-alert').text()).toContain('连接配置读取失败')
     expect(w.find('.ac-topbar__state').text()).toBe('读取失败')
+    w.unmount()
+  })
+
+  it('boot spans 失败（apiConfig 失败未落盘）：同样按读取失败展示，不把空值说成未配置', async () => {
+    vueRefs.cfg!.value = null
+    vueRefs.failures!.value = { spans: '服务暂时不可用' }
+    const w = mountPage({ embedded: true, active: true })
+    await flushPromises()
+    expect(w.find('.ac-topbar__host').text()).toBe('配置读取失败')
+    expect(w.find('.ac-topbar__state').text()).toBe('读取失败')
+    expect(w.find('.ac-topbar').text()).not.toContain('未配置服务地址')
+    expect(w.find('.mk-alert').text()).toContain('连接配置读取失败')
+    const testConnBtn = w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '测试连接')
+    expect(testConnBtn?.attributes('disabled')).toBeDefined()
+    w.unmount()
+  })
+
+  it('加载中：服务地址与状态显示读取中，不闪未配置/待配置，测试连接禁用', async () => {
+    vueRefs.cfg!.value = null
+    vueRefs.failures!.value = {}
+    vueRefs.loading!.value = true
+    const w = mountPage({ embedded: true, active: true })
+    await flushPromises()
+    expect(w.find('.ac-topbar__host').text()).toBe('读取中…')
+    expect(w.find('.ac-topbar__state').text()).toBe('读取中…')
+    expect(w.find('.ac-topbar').text()).not.toContain('未配置服务地址')
+    expect(w.find('.ac-topbar').text()).not.toContain('待配置')
+    const testConnBtn = w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '测试连接')
+    expect(testConnBtn?.attributes('disabled')).toBeDefined()
     w.unmount()
   })
 })

@@ -519,8 +519,8 @@ export function useLearnerDetail() {
     if (a) void loadDetail(a.id, { soft: true })
   }
   function retrySoftReload() {
-    const a = ldRecentArgs.value
-    if (a) void loadDetail(a.id, { soft: true })
+    const id = ldRecentArgs.value?.id || subPage.value?.id
+    if (id) { void loadDetail(id, { soft: true }); void loadPathOptions(String(id)) }
   }
   function retryLdSessions() {
     const a = ldRecentArgs.value

@@ -65,7 +65,7 @@
           <span class="mk-card__head-right">
             <!-- 嵌入运营中心后页级 KPI 已撤（2026-12-05 方案 A）：总数收进本页工具栏，
                  与「成就」页的轻量读数同一形态。失败时不报旧数。 -->
-            <span v-if="!loadFailed" class="mk-card__meta">共 {{ total }} 条</span>
+            <span v-if="!loadFailed && !loading" class="mk-card__meta">共 {{ total }} 条</span>
             <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
             <MkFilterSearch v-model="keyword" placeholder="搜索学习者 / 评论 / 任务" />
             <!-- 口径（真实/测试）由左侧开关自明，meta 只报「筛选命中 / 本页行数」这一个事实

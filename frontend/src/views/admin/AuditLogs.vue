@@ -180,7 +180,7 @@
     <MkEmptyState
       v-if="loadError"
       :id="panelId"
-      role="tabpanel"
+      role="alert"
       :aria-labelledby="tabId"
       tone="error"
       title="审计日志加载失败"

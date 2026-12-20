@@ -6,7 +6,7 @@
       title="详情加载失败"
       description="暂时无法获取该学习者的完整档案。"
       action-text="重试"
-      @action="loadDetail(subPage?.id)"
+      @action="retrySoftReload"
     />
   </div>
   <div v-else-if="loading" class="mk-page ld">
@@ -772,7 +772,7 @@ const {
   graphNodes, graphEdges, graphMeta, graphLoading, graphError,
   ldSessionRows, ldSessView, ldStageFilter, ldSessLoading, ldSessError,
   ldGoalRows, ldGoalLoading, ldGoalError, retryLdSessions, retryLdGoals,
-  loadDetail, retryEvidence, retrySoftReload, reloadPredictionCalib, loadRange,
+  retryEvidence, retrySoftReload, reloadPredictionCalib, loadRange,
   accountFields, copyBtnText, copyAccountField,
   snapshotLabel, snapshotBadge, snapshotHint, loadCaliberNote, loadCaliberTitle,
   linkedVirtualProfile, recomputing,

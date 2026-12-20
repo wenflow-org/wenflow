@@ -484,6 +484,26 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     w.unmount();
   });
 
+  it('列表 + 统计同时失败：主错误态一次重试同时重拉两组，全部恢复', async () => {
+    listMock.mockRejectedValueOnce(new Error('list down'));
+    statsMock.mockRejectedValueOnce(new Error('stats down'));
+    const w = mount(OpsContent);
+    await flushPromises();
+    await nextTick();
+    expect(w.find('.mk-empty--error').exists()).toBe(true);
+    expect(w.find('.oc-stats-error').exists()).toBe(false);
+    await w.find('.mk-empty__action').trigger('click');
+    await flushPromises();
+    await nextTick();
+    await flushPromises();
+    expect(listMock).toHaveBeenCalledTimes(2);
+    expect(statsMock).toHaveBeenCalledTimes(2);
+    expect(w.find('.mk-empty--error').exists()).toBe(false);
+    expect(w.find('.oc-stats-error').exists()).toBe(false);
+    expect(w.find('.mk-kpi__label').text().trim()).toBe('路径总数');
+    w.unmount();
+  });
+
   it('搜索框只承诺标题与学习者（placeholder 不再含 ID）', async () => {
     const w = mount(OpsContent, { props: { embedded: true } });
     await flushPromises();

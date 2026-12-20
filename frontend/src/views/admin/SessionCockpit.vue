@@ -1,5 +1,13 @@
 <template>
   <div class="mk-page mk-page--fill cp" :class="{ 'cp--stage-flow': activeTab === 'learning' || activeTab === 'wrapup' }">
+    <!-- 首载失败只留错误态（role=alert）：不露 hero 的加载徽标/截断 ID、页签与骨架 -->
+    <section v-if="sessionLoadFailed && !session" class="mk-card cp-load-error">
+      <MkEmptyState
+        tone="error" title="会话数据加载失败" description="暂时无法获取这节会话的数据，请重试。"
+        action-text="重试" action-busy-text="重试中…" :action-busy="retrying" @action="retrySessionLoad"
+      />
+    </section>
+    <template v-else>
     <!-- 头部面板（2026-12-17 面板归一）：hero + 运行时横幅 + 控制台收进同一张 mk-card，
          与左侧主卡、右侧状态卡同一套壳；控制台从独立描边条变为卡内工具行。 -->
     <section class="mk-card cp-headpanel">
@@ -375,10 +383,6 @@
     <div class="cp-body" :class="{ 'cp-body--solo': !showSidebar }">
       <!-- 主内容区 -->
       <main class="cp-main">
-        <!-- 首次加载失败兜底（对齐页内 cp-degrade 模式）：否则失败仅 toast，主区永远停在骨架/「加载中…」 -->
-        <section v-if="sessionLoadFailed && !session" class="mk-card">
-          <p class="cp-degrade">会话数据加载失败 <button type="button" class="mk-link" @click="refresh">重试</button></p>
-        </section>
 
         <!-- 2026-12-18 用户走查：黑盒运行态卡移到右栏（SessionSidebar #blackbox），主区恢复阶段正文。 -->
 
@@ -950,12 +954,13 @@
       :close-raw="closeRaw"
       :copy-raw-json="copyRawJson"
     />
+    </template>
   </div>
 </template>
 
 
 <script setup lang="ts">
-import { computed, getCurrentInstance } from 'vue'
+import { computed, getCurrentInstance, ref } from 'vue'
 import { Check } from 'lucide-vue-next'
 import { stageLabel } from './cockpitFormat'
 import { lessonStateLabel } from './cockpitLessons'
@@ -1057,6 +1062,11 @@ const {
    reviewPathTitle, startLearningDisabled, startLearningTitle, wrapupDisabled, wrapupTitle,
 } = cmp
 
+const retrying = ref(false)
+async function retrySessionLoad() {
+  retrying.value = true
+  try { await refresh() } finally { retrying.value = false }
+}
 </script>
 
 <style scoped>
@@ -1067,6 +1077,7 @@ const {
   gap: 0;
   --cp-class-h: clamp(560px, calc(100dvh - 140px), 1100px);
 }
+.cp-load-error { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 60vh; }
 /* 2026-12-05 走查：本页保留 .mk-page--fill 的「顶栏 / 步条固定」，但内容高度不再被视口钉死。
    宿主 .mshell__content 给页面根设了 flex:1 + overflow-y:auto，配合本页原先的
    height:100% / overflow:hidden，「学习 / 总结」的长内容只能在内部固定框里滚（双滚动条）：

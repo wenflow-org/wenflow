@@ -133,6 +133,9 @@ describe('外部检索面板', () => {
     listMock.mockRejectedValue(new Error('network down'))
     const wrapper = await mountPanel()
     expect(wrapper.text()).toContain('启停状态未读取')
+    expect(wrapper.find('.mk-switch').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('.mk-switch').text()).toContain('—')
+    expect(wrapper.find('.mk-switch').text()).not.toContain('启用')
     wrapper.unmount()
   })
 
@@ -217,6 +220,7 @@ describe('外部检索面板', () => {
     configMock.mockRejectedValue(new Error('backend down'))
     const wrapper = await mountPanel()
     expect(wrapper.text()).toContain('backend down')
+    expect(wrapper.text()).toContain('服务配置读取失败')
     expect(wrapper.find('.xsp__error').exists()).toBe(true)
     wrapper.unmount()
   })

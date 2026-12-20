@@ -38,7 +38,7 @@
           <span class="ac-topbar__sep" aria-hidden="true"></span>
           <div class="ac-topbar__channel" :class="`ac-topbar__channel--${connectionState}`">
             <span class="ac-topbar__dot" :title="connectionStateLabel" aria-hidden="true"></span>
-            <span class="mono ac-topbar__host" :title="form.apiUrl || summaryHost">{{ configUnknown ? '配置读取失败' : summaryHost }}</span>
+            <span class="mono ac-topbar__host" :title="configReading ? '正在读取连接配置' : (form.apiUrl || summaryHost)">{{ configUnknown ? '配置读取失败' : configReading ? '读取中…' : summaryHost }}</span>
             <span v-if="connectionState !== 'ready'" class="ac-topbar__state">{{ connectionStateLabel }}</span>
           </div>
         </div>
@@ -47,8 +47,8 @@
           <button
             type="button"
             class="mk-link"
-            :disabled="testing || connectionState === 'unknown' || connectionState === 'missing'"
-            :title="connectionState === 'missing' ? '请先配置接口地址与密钥' : '检测接口地址与密钥能否连通，不消耗模型额度'"
+            :disabled="testing || connectionState === 'unknown' || connectionState === 'missing' || connectionState === 'reading'"
+            :title="connectionState === 'reading' ? '正在读取连接配置' : connectionState === 'missing' ? '请先配置接口地址与密钥' : '检测接口地址与密钥能否连通，不消耗模型额度'"
             @click="testConn"
           >{{ testing ? '检测中…' : '测试连接' }}</button>
           <button type="button" class="mk-btn mk-btn--sm" title="配置接口地址、密钥与调用策略" @click="openConnDialog">配置</button>
@@ -56,7 +56,7 @@
             v-if="!embedded"
             type="button"
             class="mk-btn mk-btn--sm"
-            :disabled="selfChecking || configUnknown"
+            :disabled="selfChecking || configUnknown || configReading"
             title="逐项实测已配置的对话、向量、重排与决策模型，确认平台可正常开课"
             @click="runFullSelfCheck"
           >{{ selfChecking ? '自检中…' : '全链路自检' }}</button>
@@ -77,6 +77,7 @@
               <div class="ac-conn-dlg__head">
                 <h3 class="mk-modal__title">配置接口与密钥</h3>
                 <span v-if="configUnknown" class="mk-badge mk-badge--warn">读取失败</span>
+                <span v-else-if="configReading" class="mk-badge mk-badge--muted">读取中…</span>
                 <span v-else-if="connReady" class="mk-badge mk-badge--ok">已连接</span>
                 <span v-else class="mk-badge mk-badge--warn" :title="connMissingText">待配置</span>
               </div>
@@ -269,10 +270,10 @@
       >
         <template #head-status>
           <span
-            v-if="configUnknown || !connReady"
+            v-if="configUnknown || configReading || !connReady"
             class="mk-badge mk-badge--warn"
-            :title="connMissingText"
-          >{{ configUnknown ? '读取失败' : '待配置' }}</span>
+            :title="configReading ? '正在读取模型接入配置' : connMissingText"
+          >{{ configUnknown ? '读取失败' : configReading ? '读取中…' : '待配置' }}</span>
           <span
             v-if="defaultModel"
             class="ac-llm-default"
@@ -342,6 +343,7 @@ import {
   liveSetDefaultModel,
   errMsg,
   liveFailures,
+  liveLoading,
   loadLiveData
 } from './live'
 import { adminPlatformSettingsApi, adminApiConfigApi, adminModelProvidersApi, adminInfraModelsApi } from '@/api/adminApi'
@@ -570,7 +572,7 @@ defineExpose({ refresh: () => retryAll(), openConfigText, runFullSelfCheck })
  * alert 一个出口，该 alert 因此不可省。）失败态由 liveFailures.apiConfig 驱动（live.ts 已导出；
  * 读取成功后自动清除，无需本地维护）。
  */
-const apiConfigFailed = computed(() => !!liveFailures.value.apiConfig)
+const apiConfigFailed = computed(() => !!liveFailures.value.apiConfig || !!liveFailures.value.spans)
 /** 子面板读取失败：由各自 error-change 上报，宿主统一出一处页面级错误态 */
 const providersFailed = ref(false)
 const infraFailed = ref(false)
@@ -816,6 +818,7 @@ const lastTestFailed = ref(false)
 const needsSetup = computed(() => !form.apiUrl.trim() || !keySet.value)
 /** 配置读取失败且从未成功读到过：卡头/摘要不能把空初始值说成「待配置 / 未配置」 */
 const configUnknown = computed(() => apiConfigFailed.value && !configLoaded.value)
+const configReading = computed(() => liveLoading.value && !configLoaded.value && !configUnknown.value)
 /** 服务连接是否就绪：地址与密钥缺一不可（卡头徽标与页顶摘要共用同一判据） */
 const connReady = computed(() => !configUnknown.value && !!form.apiUrl.trim() && keySet.value)
 /** 「待配置」的具体缺口：徽标悬停要能回答还差什么，而不是只给一个状态词 */
@@ -827,13 +830,15 @@ const connMissingText = computed(() => {
 })
 /** 连接配置弹窗开合（声明已上移到 applyLiveConfig 之前，见那里的注释）。 */
 /** 通道状态：优先展示最近一次测试结果，其次才是配置是否齐全。 */
-const connectionState = computed<'ready' | 'missing' | 'failed' | 'unknown'>(() => {
+const connectionState = computed<'ready' | 'missing' | 'failed' | 'unknown' | 'reading'>(() => {
   if (configUnknown.value) return 'unknown'
+  if (configReading.value) return 'reading'
   if (lastTestFailed.value) return 'failed'
   return connReady.value ? 'ready' : 'missing'
 })
 const connectionStateLabel = computed(() => {
   if (connectionState.value === 'unknown') return '读取失败'
+  if (connectionState.value === 'reading') return '读取中…'
   if (connectionState.value === 'failed') return '连接失败'
   if (connectionState.value === 'missing') {
     return form.apiUrl.trim() ? '缺密钥' : '待配置'
@@ -1916,5 +1921,8 @@ html[data-theme='dark'] {
   .ac-key-toggle:hover { background: color-mix(in srgb, var(--wf-color-primary) 14%, transparent); }
   /* 补漏：密钥切换钮浅底（模型胶囊随清单胶囊退役，2026-10-16） */
   .ac-key-toggle { background: var(--mk-surface-2); color: var(--mk-muted); }
+}
+@media (max-width: 640px) {
+  .ac-conn-body :deep(.mk-alert__btn) { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 }
 </style>

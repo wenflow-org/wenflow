@@ -51,6 +51,23 @@ describe('反馈中心：空数据保留骨架（回归）', () => {
     w.unmount()
   })
 
+  it('加载中不显示「共 0 条」；列表返回后才显示计数', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    h.list.mockImplementationOnce(async () => {
+      await gate
+      return { data: { data: [], pagination: { total: 1 } } }
+    })
+    const w = mount(Feedback)
+    await flushPromises()
+    expect(w.text()).not.toContain('共 0 条')
+    expect(w.find('.mk-card__meta').exists()).toBe(false)
+    release()
+    await flushPromises()
+    expect(w.text()).toContain('共 1 条')
+    w.unmount()
+  })
+
   it('深链契约：intent.statusFilter=new → 预筛「待处理」并清空 intent（运营中心「去处理」）', async () => {
     h.intent!.statusFilter = 'new'
     const w = mount(Feedback)

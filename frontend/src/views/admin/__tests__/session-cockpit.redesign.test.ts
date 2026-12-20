@@ -1138,3 +1138,26 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
   });
 
 });
+
+describe('SessionCockpit 首载失败错误态（state-matrix P2-2）', () => {
+  it('全失败只显示 role=alert 错误态，不露截断 ID/加载中/页签/骨架；重试一次恢复', async () => {
+    stableVirtualApi.getRealSessionConsole
+      .mockRejectedValueOnce(new Error('service down'))
+      .mockResolvedValueOnce(realTeachingPayload());
+    const w = await mountCockpit('session-real', 'ts_re_1');
+    const err = w.find('.mk-empty--error');
+    expect(err.exists()).toBe(true);
+    expect(err.attributes('role')).toBe('alert');
+    expect(w.text()).toContain('会话数据加载失败');
+    expect(w.find('.cp-headpanel').exists()).toBe(false);
+    expect(w.find('.mk-skeleton').exists()).toBe(false);
+    expect(w.text()).not.toContain('加载中');
+    expect(w.text()).not.toContain('ts_re_1');
+    await w.find('.mk-empty__action').trigger('click');
+    await settle();
+    expect(stableVirtualApi.getRealSessionConsole).toHaveBeenCalledTimes(2);
+    expect(w.find('.mk-empty--error').exists()).toBe(false);
+    expect(w.find('.mk-hero__title').text()).toBe('函数');
+    w.unmount();
+  });
+});

@@ -18,23 +18,24 @@
             <dd :title="line.v">{{ line.v }}</dd>
           </div>
         </dl>
-        <p v-else class="xsp__empty">{{ configFailed ? '服务配置未读取' : loading ? '读取中…' : '尚未配置搜索服务' }}</p>
+        <p v-else class="xsp__empty">{{ configFailed ? '服务配置读取失败' : loading ? '读取中…' : '尚未配置搜索服务' }}</p>
       </div>
 
       <div class="xsp__foot">
         <button
           type="button"
           class="mk-link"
-          :disabled="cardTesting || loading || !probeTargets.length"
+          :disabled="cardTesting || loading || configFailed || !probeTargets.length"
           title="用已保存的密钥与地址，实测当前选择的搜索 / 抓取服务；不写库"
           @click="testProviders"
         >{{ cardTesting ? '测试中…' : '测试' }}</button>
         <button type="button" class="mk-btn mk-btn--sm" @click="openConfig">配置</button>
         <MkSwitch
           :model-value="enabled"
-          :state-text="enabled ? (health.bad ? '待配置' : '启用') : '停用'"
+          :state-text="loading || configFailed || stateFailed ? '—' : enabled ? (health.bad ? '待配置' : '启用') : '停用'"
           :tone="enabled && health.bad ? 'warn' : 'default'"
-          :title="enabled && health.bad ? '允许先开后配：调用会失败，补齐搜索 / 抓取服务密钥后自动恢复' : undefined"
+          :title="stateFailed || configFailed ? '启停状态尚未成功读取，请先重试' : loading ? '正在读取启停状态…' : enabled && health.bad ? '允许先开后配：调用会失败，补齐搜索 / 抓取服务密钥后自动恢复' : undefined"
+          :disabled="loading || configFailed || stateFailed"
           :busy="toggling"
           aria-label="联网搜索开关"
           @update:model-value="toggleEnabled"
@@ -529,6 +530,7 @@ defineExpose({ refresh })
 @media (max-width: 720px) {
   .xsp__sep { display: none; }
   .xsp__foot { margin-left: 0; }
+  .xsp__error .mk-alert__btn { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .xsp-provider__fields { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
