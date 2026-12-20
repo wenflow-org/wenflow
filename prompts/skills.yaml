@@ -804,3 +804,18 @@ skills:
       db: []
       sandbox: [path]
     notes: 整条路径完成后的 follow-up 独立评审；调用方 = final-alignment-review.ts 的 runFinalAlignmentReviewForPath，直接 callPrompt 不走 v4-aux handlers；只读 reviewPacket（goal 契约/调整记录/最终课堂证据），输出 verdict/confidence/summary/evidence，不改路径、不回写教学。
+
+  # 2026-12-20：课堂涌现候选的语义抽取 + 分诊。handler-only 直调型：
+  # emergent-kc-semantic.ts 用 callPrompt 直调，不进 skillHandlers / v4-aux 派发表。
+  - skillId: emergent-kc-extract
+    kind: handler-only
+    handlerRef: backend/src/services/ai-teaching/emergent-kc-semantic.ts
+    registrationPoint: none
+    noPromptFile: false
+    coreFile: prompts/core/emergent-kc-extract.yaml
+    displayName: 课堂涌现知识点语义抽取器
+    description: 从课堂对话与课末产物中语义抽取契约外、非复述的新理解与开放问题，并给出关系/新颖度/相关 KC 等分诊字段
+    dataSource:
+      db: []
+      sandbox: [teaching]
+    notes: 课堂涌现候选的语义抽取与去重（用户要求：不以正则/标准化代码充当语义判断）；调用方 = captureEmergentKcCandidatesForSession，经 emergent-kc-semantic.ts 的 extractEmergentKcCandidatesSemantically 直接 callPrompt（handler-only，不进 v4-aux 派发表/skillHandlers）；输入由调用服务经 user 前缀传入、wrapup 来自 sandbox:teaching.session.wrapup；模型输出须经服务层核验 quote/evidenceMessageId（防幻觉）、枚举白名单、anchorKc（仅 coreKcs/taskKcs name）与长度后才会收下，并做归一 label 去重 + confidence 排序 + maxCandidates 截断；模型失败时由调用方回退确定性抽取（可用性兜底）；不写 DB

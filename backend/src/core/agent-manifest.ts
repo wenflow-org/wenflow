@@ -647,6 +647,21 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     // 与 prompts/core/teaching-retention-probe.yaml 的 params 对齐（仅展示/兜底，权威在 ACTIVE prompt）
     defaultModelConfig: { temperature: 0.5, maxTokens: 64000 },
     noPromptFile: false
+  },
+  // 课堂涌现候选的语义抽取 + 分诊（2026-12-20）：handler-only 直调型（callPrompt；不进 v4-aux 派发表，
+  // 因而无 parentAgent / 不属于 teaching-agent 的 agentMembers）。输出经服务层逐条核验后才入候选账本。
+  // 模型参数对齐 prompts/core/emergent-kc-extract.yaml params。
+  {
+    id: 'skill:emergent-kc-extract',
+    name: '课堂涌现知识点语义抽取器 Skill',
+    description: '从课堂对话与课末产物中语义抽取契约外、非复述的新理解与开放问题，并给出关系/新颖度/相关 KC 等分诊字段',
+    category: 'teaching',
+    kind: 'skill',
+    runtimeEnabled: true,
+    userVisible: false,
+    monitoringGroup: 'Teaching',
+    defaultModelConfig: { temperature: 0.2, maxTokens: 64000 },
+    noPromptFile: false
   }
 ];
 

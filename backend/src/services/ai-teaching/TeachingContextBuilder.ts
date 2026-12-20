@@ -25,7 +25,7 @@ import { getActiveForConcepts } from '../learner/misconception-ledger.service';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { buildMasteredLastSeenAtMap } from './anchor-probe-emit';
 import { logger } from '../../utils/logger';
-import { buildEmergentCandidateFeed, filterNovelEmergentCandidates, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from '../../utils/emergent-kc-candidate-feed';
+import { buildEmergentCandidateFeed, selectEmergentCandidatesForFeed, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from '../../utils/emergent-kc-candidate-feed';
 import { conceptRegistryService } from '../learner/concept-registry.service';
 import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 // 2026-10-24 架构优化批 1 拆分：类型与纯助手迁至 teaching-context-* 四模块；此处再导出保持既有导入路径
@@ -433,11 +433,11 @@ async function buildTeachingScenarioContextImpl(
           take: 10,
           select: { payload: true, taskId: true },
         });
-        const filtered = filterNovelEmergentCandidates(buildEmergentCandidateFeed(candidateRows, 5), [
+        const filtered = selectEmergentCandidatesForFeed(buildEmergentCandidateFeed(candidateRows, 5), [
           ...(recap.unresolvedPoints ?? []),
           recap.topicSummary,
           recap.retrievalCue,
-        ]);
+        ], { allowedRelevance: ['next_stage', 'next_lesson'] });
         emergentCandidates = filtered.candidates.slice(0, 3);
       } catch (error) {
         logger.warn('[teaching-context] 上一课涌现候选读取失败（best-effort）', {

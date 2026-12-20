@@ -1,5 +1,5 @@
 <template>
-  <div class="km v2-page">
+  <div class="km v2-page" :class="{ 'km--emergent': emergentCandidates.length > 0 }">
     <V2Nav />
 
     <main class="km__main">
@@ -43,6 +43,15 @@
           @practice="onPractice"
         />
       </section>
+
+      <!-- 课堂涌现候选（只读线索层）：接在图卡下方；无候选时组件自身 v-if 不渲染 -->
+      <EmergentCandidatesPanel
+        v-if="emergentCandidates.length"
+        class="km__emergent"
+        :candidates="emergentCandidates"
+        audience="learner"
+        :theme="theme"
+      />
     </main>
   </div>
 </template>
@@ -60,6 +69,8 @@ import { useRoute, useRouter } from 'vue-router'
 import V2Nav from './V2Nav.vue'
 import MkGraphExplorer from '@/components/mk/MkGraphExplorer.vue'
 import type { MkGraphEdge, MkGraphNode } from '@/components/mk/MkGraph.vue'
+import EmergentCandidatesPanel from '@/components/mk/EmergentCandidatesPanel.vue'
+import type { EmergentCandidate } from '@/components/mk/EmergentCandidatesPanel.vue'
 import { learningAPI } from '@/api/learning'
 import { useIsDark } from '@/composables/useIsDark'
 import { hasMasterySignal } from '@/utils/graphSemantics'
@@ -71,6 +82,7 @@ const theme = computed<'light' | 'dark'>(() => (isDark.value ? 'dark' : 'light')
 
 const nodes = ref<MkGraphNode[]>([])
 const edges = ref<MkGraphEdge[]>([])
+const emergentCandidates = ref<EmergentCandidate[]>([])
 const paths = ref<Array<{ id: string; title: string | null }>>([])
 const pathId = ref<string | null>(null)
 const loading = ref(false)
@@ -113,15 +125,18 @@ async function load(nextPathId: string | null = pathId.value, keepLoading = fals
   loading.value = true
   error.value = ''
   errorNotFound.value = false
+  emergentCandidates.value = []
   try {
     const data = (await learningAPI.getConceptGraph(nextPathId ? { pathId: nextPathId } : undefined)) as {
       nodes?: MkGraphNode[]
       edges?: MkGraphEdge[]
       meta?: { paths?: Array<{ id: string; title: string | null }> }
+      emergentCandidates?: EmergentCandidate[]
     } | null
     nodes.value = Array.isArray(data?.nodes) ? data!.nodes! : []
     edges.value = Array.isArray(data?.edges) ? data!.edges! : []
     paths.value = Array.isArray(data?.meta?.paths) ? data!.meta!.paths! : []
+    emergentCandidates.value = Array.isArray(data?.emergentCandidates) ? data!.emergentCandidates! : []
     // 「全部路径」下拉项的概念数：只在未按路径筛选时记录，自动收窄后仍保留全量口径。
     if (nextPathId === null) allConceptCount.value = nodes.value.length
   } catch (e) {
@@ -134,6 +149,7 @@ async function load(nextPathId: string | null = pathId.value, keepLoading = fals
     nodes.value = []
     edges.value = []
     paths.value = []
+    emergentCandidates.value = []
   } finally {
     if (!keepLoading || error.value) loading.value = false
   }
@@ -442,5 +458,27 @@ onMounted(async () => {
     margin-right: 10px;
     z-index: 12;
   }
+}
+
+/* ===== 课堂涌现候选（2026-12-20）：候选面板接在图卡下方 =====
+   候选存在时本页不再把整页钉成一屏：图卡给确定高度，候选面板随文档流排在图卡下方、
+   由页面自然滚动（与矮视口档同一思路）。无候选时这两段完全不生效，保持原「一屏图谱」。 */
+@media (min-width: 721px) {
+  .km--emergent { height: auto; }
+  .km--emergent .km__main,
+  .km--emergent .km__card,
+  .km--emergent .km__card :deep(.mk-ge__card),
+  .km--emergent .km__card :deep(.mk-ge__body),
+  .km--emergent .km__card :deep(.mk-ge__canvas),
+  .km--emergent .km__card :deep(.mk-graph-wrap) { flex: 0 0 auto; min-height: auto; }
+  /* .km__card 是 row flex：.mk-ge 必须继续保持 flex:1 才吃满整卡宽（否则按内容缩成 640px） */
+  .km--emergent .km__card :deep(.mk-ge) { flex: 1 1 auto; min-height: 0; }
+  .km--emergent .km__card :deep(.mk-ge__body) { grid-template-rows: auto; }
+  .km--emergent .km__card { margin-bottom: 0; }
+  .km--emergent .km__card :deep(.mk-graph) { flex: 0 0 auto; height: min(560px, max(360px, calc(100dvh - 300px))); }
+}
+.km__emergent { margin-top: var(--mk-space-4); }
+@media (max-width: 720px) {
+  .km__emergent { margin-top: var(--mk-space-3); }
 }
 </style>

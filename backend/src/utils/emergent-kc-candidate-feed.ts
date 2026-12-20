@@ -16,6 +16,11 @@ export type EmergentKcCandidateSource =
   | 'wrapup_knowledge_item'
   | 'parking_lot';
 export type EmergentCandidateQuoteSource = 'learner_message' | 'teacher_message' | 'parking_lot' | 'none';
+/** 语义分诊：模型对候选相对课堂契约/既有学习信号的关系判断（仅候选，不是掌握结论）。 */
+export type EmergentCandidateRelation = 'new_claim' | 'extension' | 'boundary' | 'restatement' | 'open_question' | 'misconception' | 'unreviewed';
+export type EmergentCandidateNovelty = 'novel' | 'partial' | 'already_covered' | 'unreviewed';
+export type EmergentCandidateRelevance = 'next_stage' | 'next_lesson' | 'low' | 'unknown';
+export type EmergentCandidateExtractionMethod = 'llm' | 'deterministic-fallback';
 
 export interface EmergentKcCandidateProvenance {
   sessionId: string;
@@ -39,6 +44,15 @@ export interface EmergentKcCandidatePayload {
   reviewStatus: 'unreviewed';
   observedStatus?: string | null;
   observedProgress?: number | null;
+  /** 语义分诊字段（2026-12-20 追加；旧确定性候选可缺省 → 按 unreviewed 处理）。 */
+  relation?: EmergentCandidateRelation;
+  novelty?: EmergentCandidateNovelty;
+  relevance?: EmergentCandidateRelevance;
+  anchorKc?: string | null;
+  confidence?: number | null;
+  rationale?: string | null;
+  extractionMethod?: EmergentCandidateExtractionMethod;
+  model?: string | null;
   createdAt: string;
 }
 
@@ -53,6 +67,13 @@ export interface EmergentKcCandidateFeedItem {
   messageId: number | null;
   sessionId: string;
   taskId: string | null;
+  relation?: EmergentCandidateRelation;
+  novelty?: EmergentCandidateNovelty;
+  relevance?: EmergentCandidateRelevance;
+  anchorKc?: string | null;
+  confidence?: number | null;
+  rationale?: string | null;
+  extractionMethod?: EmergentCandidateExtractionMethod;
 }
 
 export function normalizeCandidateLabel(value: unknown): string {
@@ -99,6 +120,13 @@ export function buildEmergentCandidateFeed(
       messageId: typeof candidate.provenance.messageId === 'number' ? candidate.provenance.messageId : null,
       sessionId: candidate.provenance.sessionId,
       taskId: row.taskId ?? null,
+      ...(candidate.relation ? { relation: candidate.relation } : {}),
+      ...(candidate.novelty ? { novelty: candidate.novelty } : {}),
+      ...(candidate.relevance ? { relevance: candidate.relevance } : {}),
+      ...(candidate.anchorKc !== undefined ? { anchorKc: candidate.anchorKc } : {}),
+      ...(candidate.confidence !== undefined ? { confidence: candidate.confidence } : {}),
+      ...(candidate.rationale !== undefined ? { rationale: candidate.rationale } : {}),
+      ...(candidate.extractionMethod ? { extractionMethod: candidate.extractionMethod } : {}),
     });
     if (out.length >= cap) break;
   }
@@ -176,6 +204,58 @@ export function filterNovelEmergentCandidates(
     }
     if (duplicate) dropped.push({ label: candidate.label, ...duplicate });
     else kept.push(candidate);
+  }
+  return { candidates: kept, dropped };
+}
+
+export interface EmergentFeedSelectionResult {
+  candidates: EmergentKcCandidateFeedItem[];
+  dropped: Array<{ label: string; reason: 'exact' | 'overlap' | 'semantic_restatement' | 'semantic_already_covered' | 'semantic_misconception' | 'semantic_relevance' }>;
+}
+
+/**
+ * 2026-12-20 追加：feed 层优先采信语义分诊（模型产出的 novelty/relation）；
+ * 只有未分诊的旧候选才回退到 bigram 去重。这样「复述/已覆盖」由模型语义判定，
+ * 确定性代码只做机械兜底，避免把模型认为全新的候选因为字面重叠误删。
+ */
+export function selectEmergentCandidatesForFeed(
+  candidates: EmergentKcCandidateFeedItem[],
+  baselineTexts: Array<string | null | undefined>,
+  options: { allowedRelevance?: readonly EmergentCandidateRelevance[] } = {},
+): EmergentFeedSelectionResult {
+  const triaged = new Set<EmergentKcCandidateFeedItem>();
+  const dropped: EmergentFeedSelectionResult['dropped'] = [];
+  const legacy: EmergentKcCandidateFeedItem[] = [];
+  for (const candidate of candidates) {
+    if (candidate.novelty && candidate.novelty !== 'unreviewed') {
+      triaged.add(candidate);
+      if (candidate.novelty === 'already_covered') {
+        dropped.push({ label: candidate.label, reason: 'semantic_already_covered' });
+      } else if (candidate.relation === 'restatement') {
+        dropped.push({ label: candidate.label, reason: 'semantic_restatement' });
+      } else if (candidate.relation === 'misconception') {
+        dropped.push({ label: candidate.label, reason: 'semantic_misconception' });
+      } else if (options.allowedRelevance && candidate.relevance && !options.allowedRelevance.includes(candidate.relevance)) {
+        // stage 设计只采信 next_stage；next_lesson 留给下节课 recap（或下轮再处理）。
+        dropped.push({ label: candidate.label, reason: 'semantic_relevance' });
+      }
+    } else {
+      legacy.push(candidate);
+    }
+  }
+  const legacyResult = filterNovelEmergentCandidates(legacy, baselineTexts);
+  const droppedLegacy = new Set(legacyResult.dropped.map((item) => item.label));
+  const kept: EmergentKcCandidateFeedItem[] = [];
+  for (const candidate of candidates) {
+    if (triaged.has(candidate)) {
+      const semanticDrop = dropped.some((item) => item.label === candidate.label);
+      if (!semanticDrop) kept.push(candidate);
+      continue;
+    }
+    if (!droppedLegacy.has(candidate.label)) kept.push(candidate);
+  }
+  for (const item of legacyResult.dropped) {
+    dropped.push({ label: item.label, reason: item.reason });
   }
   return { candidates: kept, dropped };
 }

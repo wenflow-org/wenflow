@@ -22,7 +22,7 @@ import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefr
 import { parseSessionArtifacts } from '../../ai-teaching/checkpoint-shared';
 import {
   buildEmergentCandidateFeed,
-  filterNovelEmergentCandidates,
+  selectEmergentCandidatesForFeed,
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
   type EmergentKcCandidateFeedItem,
 } from '../../../utils/emergent-kc-candidate-feed';
@@ -264,7 +264,10 @@ export async function buildPreviousStageOutcome(
           take: 20,
           select: { payload: true, taskId: true },
         });
-        const noveltyFiltered = filterNovelEmergentCandidates(buildEmergentCandidateFeed(candidateRows), baselineSignalTexts);
+        // 先采信语义分诊字段（模型判断 novelty/relation），未分诊的旧候选回退字面去重。
+        const noveltyFiltered = selectEmergentCandidatesForFeed(buildEmergentCandidateFeed(candidateRows), baselineSignalTexts, {
+          allowedRelevance: ['next_stage'],
+        });
         emergentKcCandidates = noveltyFiltered.candidates;
         droppedEmergentCandidates = noveltyFiltered.dropped;
       } catch (error) {

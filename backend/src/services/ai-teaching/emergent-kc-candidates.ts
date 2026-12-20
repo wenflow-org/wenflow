@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import prisma from '../../config/database';
+import { logger } from '../../utils/logger';
 import { normalizeConceptName, normalizeForKeywordMatch } from './checkpoint-shared';
 
 import {
@@ -20,15 +21,26 @@ import {
   MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
   buildEmergentCandidateFeed,
   filterNovelEmergentCandidates,
+  selectEmergentCandidatesForFeed,
   isEmergentKcCandidateEvidenceType,
   parseEmergentKcCandidatePayload,
   type EmergentCandidateQuoteSource,
+  type EmergentCandidateRelation,
+  type EmergentCandidateNovelty,
+  type EmergentCandidateRelevance,
   type EmergentKcCandidateFeedItem,
   type EmergentKcCandidateKind,
   type EmergentKcCandidatePayload,
   type EmergentKcCandidateProvenance,
   type EmergentKcCandidateSource,
 } from '../../utils/emergent-kc-candidate-feed';
+import {
+  extractEmergentKcCandidatesSemantically,
+  type EmergentCandidateBaselineSignals,
+  type SemanticEmergentCandidate,
+  type SemanticExtractInput,
+  type SemanticExtractResult,
+} from './emergent-kc-semantic';
 
 export {
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
@@ -36,9 +48,13 @@ export {
   MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
   buildEmergentCandidateFeed,
   filterNovelEmergentCandidates,
+  selectEmergentCandidatesForFeed,
   isEmergentKcCandidateEvidenceType,
   parseEmergentKcCandidatePayload,
   type EmergentCandidateQuoteSource,
+  type EmergentCandidateRelation,
+  type EmergentCandidateNovelty,
+  type EmergentCandidateRelevance,
   type EmergentKcCandidateFeedItem,
   type EmergentKcCandidateKind,
   type EmergentKcCandidatePayload,
@@ -62,6 +78,8 @@ export interface ExtractEmergentCandidatesArgs {
   wrapup?: unknown;
   parkingLot?: Array<{ topic?: string | null; studentWords?: string | null }> | null;
   messages: EmergentCandidateMessage[];
+  /** 语义去重/分诊的既有信号（可选；缺省由 knowledgeState/wrapup/parkingLot 派生）。 */
+  baselineSignals?: EmergentCandidateBaselineSignals | null;
   occurredAt?: Date;
 }
 
@@ -278,12 +296,171 @@ export interface CaptureEmergentKcCandidatesResult {
   written: number;
   candidateIds: string[];
   sources: string[];
+  extractionMethod: 'llm' | 'deterministic-fallback';
+  model: string | null;
 }
 
-/** 收束后写候选证据行（幂等、只写 kc:emergent-candidate；不改课堂契约/gate）。 */
-export async function captureEmergentKcCandidatesForSession(args: ExtractEmergentCandidatesArgs): Promise<CaptureEmergentKcCandidatesResult> {
-  const candidates = extractEmergentKcCandidates(args);
+export interface CaptureEmergentKcCandidatesOptions {
+  /** 测试注入；生产默认真实语义抽取。 */
+  semanticExtractor?: (input: SemanticExtractInput) => Promise<SemanticExtractResult>;
+  skipSemantic?: boolean;
+}
+
+function uniqueStrings(...values: unknown[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const text = String(item ?? '').trim();
+        if (text && !seen.has(text)) { seen.add(text); out.push(text); }
+      }
+    }
+  }
+  return out;
+}
+
+/** 给语义抽取/去重提供「已存在的学习信号」；只读，不决定候选，也不写账本。 */
+function buildSemanticBaselineSignals(args: ExtractEmergentCandidatesArgs): EmergentCandidateBaselineSignals {
+  const knowledgeStill = (args.knowledgeState ?? [])
+    .filter((point) => {
+      const status = String(point?.status ?? '').toLowerCase();
+      const progress = typeof point?.progress === 'number' ? point.progress : null;
+      const mastered = status === 'mastered' || status === 'met' || status === 'completed' || status === 'stable';
+      return !mastered && (progress === null || progress < 0.8);
+    })
+    .map((point) => String(point?.name ?? '').trim());
+  let wrapupStill: unknown = [];
+  try {
+    const w = (args.wrapup ?? null) as { progress?: { stillLearning?: unknown }; summary?: { progress?: { stillLearning?: unknown } } } | null;
+    wrapupStill = w?.progress?.stillLearning ?? w?.summary?.progress?.stillLearning ?? [];
+  } catch {
+    wrapupStill = [];
+  }
+  const coreKcNames = uniqueStrings(
+    (args.lessonContract?.coreKcs ?? []).map((item) => item?.name),
+    (args.context?.taskKcs ?? []).map((item) => item?.name),
+    args.baselineSignals?.coreKcNames,
+  );
+  return {
+    coreKcNames,
+    stillLearning: uniqueStrings(args.baselineSignals?.stillLearning, wrapupStill, knowledgeStill),
+    parkingLotTopics: uniqueStrings(args.baselineSignals?.parkingLotTopics, (args.parkingLot ?? []).map((item) => item?.topic)),
+    fragileConcepts: uniqueStrings(args.baselineSignals?.fragileConcepts),
+    strugglingConcepts: uniqueStrings(args.baselineSignals?.strugglingConcepts),
+  };
+}
+
+function buildSemanticInput(args: ExtractEmergentCandidatesArgs): SemanticExtractInput {
+  return {
+    session: args.session,
+    coreKcs: (args.lessonContract?.coreKcs ?? []).map((item) => ({ kcId: item?.kcId ?? null, name: item?.name ?? null })),
+    taskKcs: (args.context?.taskKcs ?? []).map((item) => ({ kcId: item?.kcId ?? null, name: item?.name ?? null })),
+    knowledgeState: args.knowledgeState ?? [],
+    wrapup: args.wrapup ?? null,
+    parkingLot: args.parkingLot ?? [],
+    messages: args.messages.map((message) => ({ id: message.id, role: message.role, content: message.content })),
+    baselineSignals: buildSemanticBaselineSignals(args),
+    maxCandidates: MAX_EMERGENT_KC_CANDIDATES_PER_SESSION,
+  };
+}
+
+function payloadFromSemanticCandidate(
+  args: ExtractEmergentCandidatesArgs,
+  candidate: SemanticEmergentCandidate,
+  model: string | null,
+  occurredAt: string,
+): EmergentKcCandidatePayload | null {
+  const label = String(candidate.label ?? '').trim().slice(0, 80);
+  const claim = String(candidate.claim ?? '').trim().slice(0, 200) || label;
+  const key = normalizeConceptName(label);
+  const quote = candidate.quote && candidate.quote.trim() ? candidate.quote.trim().slice(0, 280) : null;
+  // 语义候选必须带可核对原话；无 quote 的不入账（证据链优先于数量）。
+  if (!label || !key || !quote) return null;
+  const messageId = typeof candidate.evidenceMessageId === 'number' && Number.isFinite(candidate.evidenceMessageId)
+    ? candidate.evidenceMessageId
+    : null;
+  const confidence = typeof candidate.confidence === 'number' && Number.isFinite(candidate.confidence)
+    ? Math.max(0, Math.min(1, candidate.confidence))
+    : null;
+  const candidateId = candidateIdFor(args.session.id, key);
+  return {
+    schema: EMERGENT_KC_CANDIDATE_SCHEMA,
+    candidateId,
+    label,
+    claim,
+    kind: candidate.kind === 'open_question' ? 'open_question' : 'new_knowledge_point',
+    source: candidate.source,
+    sourceFlags: [`semantic:${candidate.relation}`, `semantic:${candidate.novelty}`, `semantic:${candidate.relevance}`],
+    actor: candidate.actor,
+    provenance: {
+      sessionId: args.session.id,
+      messageId,
+      quote,
+      quoteSource: candidate.quoteSource,
+      quoteSha: createHash('sha1').update(quote, 'utf8').digest('hex').slice(0, 16),
+    },
+    status: 'candidate',
+    reviewStatus: 'unreviewed',
+    relation: candidate.relation,
+    novelty: candidate.novelty,
+    relevance: candidate.relevance,
+    anchorKc: candidate.anchorKc ? String(candidate.anchorKc).trim().slice(0, 120) : null,
+    confidence,
+    rationale: candidate.rationale ? String(candidate.rationale).trim().slice(0, 240) : null,
+    extractionMethod: 'llm',
+    model,
+    createdAt: occurredAt,
+  };
+}
+
+/** 收束后写候选证据行（幂等、只写 kc:emergent-candidate；不改课堂契约/gate）。
+ *  抽取/去重优先走模型语义（emergent-kc-extract）；模型失败时回退确定性抽取（仅可用性兜底）。
+ *  测试环境默认不触发真实 LLM（可用 semanticExtractor 注入）；KC_EMERGENT_SEMANTIC=0 可显式关闭语义。 */
+export async function captureEmergentKcCandidatesForSession(
+  args: ExtractEmergentCandidatesArgs,
+  options: CaptureEmergentKcCandidatesOptions = {},
+): Promise<CaptureEmergentKcCandidatesResult> {
   const occurredAt = args.occurredAt ?? new Date();
+  const occurredAtIso = occurredAt.toISOString();
+  const semanticEnabled = !options.skipSemantic
+    && process.env.KC_EMERGENT_SEMANTIC !== '0'
+    && (process.env.NODE_ENV !== 'test' || typeof options.semanticExtractor === 'function');
+  let extractionMethod: 'llm' | 'deterministic-fallback' = 'deterministic-fallback';
+  let model: string | null = null;
+  let candidates: EmergentKcCandidatePayload[] = [];
+  if (semanticEnabled) {
+    let semanticResult: SemanticExtractResult;
+    try {
+      const extractor = options.semanticExtractor ?? extractEmergentKcCandidatesSemantically;
+      semanticResult = await extractor(buildSemanticInput(args));
+    } catch (error) {
+      semanticResult = { ok: false, candidates: [], error: error instanceof Error ? error.message : String(error) };
+    }
+    if (semanticResult.ok) {
+      extractionMethod = 'llm';
+      model = semanticResult.model ?? null;
+      const seen = new Set<string>();
+      for (const candidate of semanticResult.candidates) {
+        const payload = payloadFromSemanticCandidate(args, candidate, model, occurredAtIso);
+        if (!payload || seen.has(payload.candidateId)) continue;
+        seen.add(payload.candidateId);
+        candidates.push(payload);
+        if (candidates.length >= MAX_EMERGENT_KC_CANDIDATES_PER_SESSION) break;
+      }
+    } else {
+      logger.warn('[emergent-kc] 语义抽取失败，回退确定性兜底', {
+        sessionId: args.session.id,
+        error: semanticResult.error ?? 'unknown',
+      });
+    }
+  }
+  if (extractionMethod !== 'llm') {
+    candidates = extractEmergentKcCandidates(args).map((candidate) => ({
+      ...candidate,
+      extractionMethod: 'deterministic-fallback' as const,
+    }));
+  }
   let written = 0;
   const candidateIds: string[] = [];
   for (const candidate of candidates) {
@@ -295,14 +472,21 @@ export async function captureEmergentKcCandidatesForSession(args: ExtractEmergen
         id: rowId, eventId, evidenceKey: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
         userId: args.session.userId, pathId: args.session.learningPathId ?? null, taskId: args.session.taskId ?? null, sessionId: args.session.id,
         evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY, actorType: 'system', sourceType: 'dialogue', scorerType: 'deterministic', measurementType: 'kc-candidate',
-        payload: JSON.stringify(candidate), confidence: 0.5, occurredAt,
+        payload: JSON.stringify(candidate), confidence: candidate.confidence ?? 0.5, occurredAt,
       },
       update: { payload: JSON.stringify(candidate), occurredAt },
     });
     written += 1;
     candidateIds.push(candidate.candidateId);
   }
-  return { candidates: candidates.length, written, candidateIds, sources: Array.from(new Set(candidates.map((c) => c.source))) };
+  return {
+    candidates: candidates.length,
+    written,
+    candidateIds,
+    sources: Array.from(new Set(candidates.map((c) => c.source))),
+    extractionMethod,
+    model,
+  };
 }
 
 // re-export for callers that already import logger-side helpers; no side effects.

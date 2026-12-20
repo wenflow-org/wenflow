@@ -18,7 +18,7 @@
       <MkSkeleton variant="cards" :count="4" :h="140" :cols="2" :radius="12" />
     </div>
   </div>
-  <div v-else-if="d" class="mk-page ld" :class="{ 'ld--fit': tab === 'graph' && (graphLoading || graphError || graphViewNodes.length > 0) }">
+  <div v-else-if="d" class="mk-page ld" :class="{ 'ld--fit': tab === 'graph' && !graphEmergentCandidates.length && (graphLoading || graphError || graphViewNodes.length > 0) }">
     <!-- 同一学习者切路径作用域失败：保留上次数据，但常驻标旧，不能只靠会消失的 toast -->
     <div v-if="softReloadFailed" class="mk-alert mk-alert--row" role="alert">
       <span class="mk-alert__msg">当前路径数据读取失败，以下为上次结果</span>
@@ -667,7 +667,7 @@
       :scope-path-id="scopePathId"
       :graph-theme="graphTheme"
       :graph-loading="graphLoading"
-      :graph-error="graphError"
+      :graph-error="graphError" :graph-emergent-candidates="graphEmergentCandidates"
       :concept-facts="conceptFacts"
     />
     <!-- 教学会话（2026-12 拆分：LearnerSessionsTab） -->
@@ -769,7 +769,7 @@ const {
   tab, tabs, switchTab, scopePathId, scopeAppliesToTab, scopeSelectOptions, scopeSelectValue,
   onScopeSelect, selectScopePath, scopeNote, allPathsScope, pathOptions, pathOptionsLoading, pathOptionsError,
   retryPathOptions, pathCardRows, visiblePathCards, pathCardsExpanded, pathInfo, currentPathId,
-  graphNodes, graphEdges, graphMeta, graphLoading, graphError,
+  graphNodes, graphEdges, graphMeta, graphLoading, graphError, graphEmergentCandidates,
   ldSessionRows, ldSessView, ldStageFilter, ldSessLoading, ldSessError,
   ldGoalRows, ldGoalLoading, ldGoalError, retryLdSessions, retryLdGoals,
   retryEvidence, retrySoftReload, reloadPredictionCalib, loadRange,

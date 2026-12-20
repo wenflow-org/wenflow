@@ -1,4 +1,10 @@
 {
+  "emergent-kc-extract": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
   "final-alignment-reviewer": {
     "active": false,
     "blocking": [

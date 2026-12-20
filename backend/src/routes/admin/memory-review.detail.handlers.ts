@@ -21,6 +21,10 @@ import {
   type AppliedConceptMerge,
 } from '../../services/learner/ConceptConsolidatorService';
 import { conceptGraphService } from '../../services/learner/concept-graph.service';
+import {
+  listEmergentCandidateGraph,
+  type EmergentCandidateGraphItem,
+} from '../../services/learner/emergent-candidate-graph.service';
 import { now as clockNow } from '../../core/clock';
 import {
   ensureAdmin,
@@ -41,7 +45,25 @@ export async function getMemoryReviewConceptGraph(req: Request, res: Response, n
     const { userId } = req.params;
     const pathId = typeof req.query.pathId === 'string' && req.query.pathId.trim() ? req.query.pathId.trim() : null;
     const view = await conceptGraphService.buildGraphView(userId, { pathId });
-    res.json({ success: true, data: view });
+    // 涌现候选只读 overlay：失败 fail-open 返回空数组并记 warn，绝不破坏主图响应。
+    let emergentCandidates: EmergentCandidateGraphItem[] = [];
+    try {
+      emergentCandidates = await listEmergentCandidateGraph(userId, { pathId, anchorNodes: view.nodes });
+    } catch (error) {
+      logger.warn('[admin/memory-review] 涌现候选 overlay 读取失败，已降级为空列表', {
+        userId,
+        pathId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    res.json({
+      success: true,
+      data: {
+        ...view,
+        emergentCandidates,
+        meta: { ...view.meta, emergentCandidateCount: emergentCandidates.length },
+      },
+    });
   } catch (error) {
     if (isAppError(error)) {
       next(error);

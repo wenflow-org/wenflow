@@ -1,10 +1,18 @@
 import {
   buildEmergentCandidateFeed,
+  captureEmergentKcCandidatesForSession,
   extractEmergentKcCandidates,
   filterNovelEmergentCandidates,
+  selectEmergentCandidatesForFeed,
   EMERGENT_KC_CANDIDATE_SCHEMA,
   type ExtractEmergentCandidatesArgs,
 } from '../emergent-kc-candidates';
+import prisma from '../../../config/database';
+
+jest.mock('../../../config/database', () => ({
+  __esModule: true,
+  default: { learner_evidence: { upsert: jest.fn().mockResolvedValue({}) } },
+}));
 
 const baseArgs = (over: Partial<ExtractEmergentCandidatesArgs> = {}): ExtractEmergentCandidatesArgs => ({
   session: { id: 'sess-1', userId: 'u-1', learningPathId: 'path-1', taskId: 'task-1', mode: 'tutor' },
@@ -170,5 +178,107 @@ describe('novel emergent candidate filter — baseline-aware feed dedupe', () =>
     const exact = filterNovelEmergentCandidates([item('新候选：含标点与空格 Test')], ['新候选含标点与空格test']);
     expect(exact.candidates).toEqual([]);
     expect(exact.dropped[0]).toMatchObject({ reason: 'exact' });
+  });
+});
+
+
+describe('semantic-first candidate feed + capture (2026-12-20)', () => {
+  const item = (label: string, extra: Record<string, unknown> = {}) => ({
+    candidateId: 'kcc_' + label.length, label, claim: label, kind: 'new_knowledge_point' as const, source: 'learner_summary' as const,
+    quote: '这是一句足够长的学习者原话引用', messageId: 1, sessionId: 's', taskId: null, ...extra,
+  });
+
+  it('triaged novel candidate is kept even when its label overlaps existing baseline text; restatement/already_covered are dropped semantically', () => {
+    const candidates = [
+      item('机翼先改变流场的因果顺序', { novelty: 'novel' as const, relation: 'new_claim' as const, extractionMethod: 'llm' as const }),
+      item('原有复述', { novelty: 'already_covered' as const, relation: 'restatement' as const, extractionMethod: 'llm' as const }),
+      item('另一种复述', { novelty: 'partial' as const, relation: 'restatement' as const, extractionMethod: 'llm' as const }),
+      item('未分诊旧候选', { extractionMethod: 'deterministic-fallback' as const }),
+    ];
+    const result = selectEmergentCandidatesForFeed(candidates, ['机翼先改变流场的因果顺序', '未分诊旧候选']);
+    expect(result.candidates.map((c) => c.label)).toEqual(['机翼先改变流场的因果顺序']);
+    expect(result.dropped.map((d) => d.reason)).toEqual(expect.arrayContaining(['semantic_already_covered', 'semantic_restatement', 'exact']));
+  });
+
+  it('stage feed keeps next_stage triaged candidates and drops next_lesson; untriaged legacy still passes to overlap fallback', () => {
+    const result = selectEmergentCandidatesForFeed(
+      [
+        item('下一阶段候选', { novelty: 'novel' as const, relation: 'boundary' as const, relevance: 'next_stage' as const }),
+        item('下节课候选', { novelty: 'novel' as const, relation: 'extension' as const, relevance: 'next_lesson' as const }),
+        item('低相关候选', { novelty: 'novel' as const, relation: 'new_claim' as const, relevance: 'low' as const }),
+        item('旧未分诊候选', { extractionMethod: 'deterministic-fallback' as const }),
+      ],
+      [],
+      { allowedRelevance: ['next_stage'] },
+    );
+    expect(result.candidates.map((c) => c.label)).toEqual(['下一阶段候选', '旧未分诊候选']);
+    expect(result.dropped.map((d) => d.reason)).toEqual(['semantic_relevance', 'semantic_relevance']);
+  });
+
+  it('untriaged legacy candidates still fall back to deterministic overlap filtering', () => {
+    const result = selectEmergentCandidatesForFeed(
+      [item('已存在的旧概念'), item('图上只画了「下偏更大、压强差更大」，并没有量上表面路程')],
+      ['已存在的旧概念'],
+    );
+    expect(result.candidates.map((c) => c.label)).toEqual(['图上只画了「下偏更大、压强差更大」，并没有量上表面路程']);
+    expect(result.dropped[0]).toMatchObject({ reason: 'exact' });
+  });
+
+  const semanticCandidate = (over: Record<string, unknown> = {}) => ({
+    label: '迎角改变流场的因果顺序', claim: '先有迎角改变流场，速度差和压强差才跟着出现',
+    kind: 'new_knowledge_point', source: 'learner_summary', actor: 'learner', evidenceMessageId: 501,
+    quote: '最受启发的是：先有迎角改变流场，速度差和压强差才跟着出现', quoteSource: 'learner_message',
+    relation: 'new_claim', novelty: 'novel', relevance: 'next_stage', anchorKc: '原计划KC', confidence: 0.86, rationale: '新的因果理解',
+    ...over,
+  });
+
+  it('capture uses semantic extraction and persists triage fields to learner_evidence', async () => {
+    const upsert = prisma.learner_evidence.upsert as jest.Mock; upsert.mockClear();
+    const semanticExtractor = jest.fn().mockResolvedValue({ ok: true, model: 'deepseek-v4.1-flash', candidates: [semanticCandidate()] });
+    const args = baseArgs({
+      messages: [{ id: 501, role: 'user', content: '最受启发的是：先有迎角改变流场，速度差和压强差才跟着出现。' }],
+      knowledgeState: [{ name: '原计划KC', status: 'learning' }],
+    });
+    const result = await captureEmergentKcCandidatesForSession(args, { semanticExtractor });
+    expect(result.extractionMethod).toBe('llm');
+    expect(result.model).toBe('deepseek-v4.1-flash');
+    expect(result.candidates).toBe(1);
+    expect(semanticExtractor).toHaveBeenCalledTimes(1);
+    expect(semanticExtractor.mock.calls[0][0].baselineSignals).toMatchObject({ coreKcNames: ['原计划KC'] });
+    expect(upsert).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(upsert.mock.calls[0][0].create.payload);
+    expect(payload).toMatchObject({
+      label: '迎角改变流场的因果顺序', kind: 'new_knowledge_point', source: 'learner_summary', actor: 'learner',
+      relation: 'new_claim', novelty: 'novel', relevance: 'next_stage', anchorKc: '原计划KC', confidence: 0.86,
+      extractionMethod: 'llm', model: 'deepseek-v4.1-flash', provenance: { messageId: 501, quoteSource: 'learner_message' },
+    });
+    expect(payload.sourceFlags).toEqual(expect.arrayContaining(['semantic:new_claim']));
+    expect(upsert.mock.calls[0][0].create.confidence).toBe(0.86);
+  });
+
+  it('capture drops semantic candidates without a quote and does not fall back to deterministic when model succeeds', async () => {
+    const upsert = prisma.learner_evidence.upsert as jest.Mock; upsert.mockClear();
+    const semanticExtractor = jest.fn().mockResolvedValue({ ok: true, model: 'm', candidates: [semanticCandidate({ quote: '' })] });
+    const args = baseArgs({ messages: [{ id: 501, role: 'user', content: '最受启发的是：先有迎角改变流场，速度差和压强差才跟着出现。' }], knowledgeState: [{ name: '新知识点A', status: 'learning' }] });
+    const result = await captureEmergentKcCandidatesForSession(args, { semanticExtractor });
+    expect(result.extractionMethod).toBe('llm');
+    expect(result.candidates).toBe(0);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('capture falls back to deterministic extraction only when the semantic extractor fails', async () => {
+    const upsert = prisma.learner_evidence.upsert as jest.Mock; upsert.mockClear();
+    const semanticExtractor = jest.fn().mockRejectedValue(new Error('gateway down'));
+    const args = baseArgs({
+      knowledgeState: [{ name: '新知识点A', status: 'learning' }],
+      messages: [{ id: 11, role: 'user', content: '最受启发的是：新知识点A的关键是看边界条件，而不是套公式。' }],
+    });
+    const result = await captureEmergentKcCandidatesForSession(args, { semanticExtractor });
+    expect(result.extractionMethod).toBe('deterministic-fallback');
+    expect(result.candidates).toBeGreaterThan(0);
+    expect(upsert).toHaveBeenCalled();
+    const payload = JSON.parse(upsert.mock.calls[0][0].create.payload);
+    expect(payload.extractionMethod).toBe('deterministic-fallback');
+    expect(payload.novelty).toBeUndefined();
   });
 });

@@ -3325,6 +3325,45 @@
       ],
       "contextMode": "snapshot-context",
       "usedInStages": []
+    },
+    {
+      "skillId": "emergent-kc-extract",
+      "stage": null,
+      "agentId": null,
+      "kind": "handler-only",
+      "displayName": "课堂涌现知识点语义抽取器",
+      "description": "从课堂对话与课末产物中语义抽取契约外、非复述的新理解与开放问题，并给出关系/新颖度/相关 KC 等分诊字段",
+      "coreFile": "prompts/core/emergent-kc-extract.yaml",
+      "manifestFile": "prompts/manifests/emergent-kc-extract.yaml",
+      "hasCore": true,
+      "hasManifest": true,
+      "baseVersion": 1,
+      "channels": [
+        "dialogue",
+        "learner",
+        "state",
+        "evidence"
+      ],
+      "identity": "WenFlow 的课堂涌现知识点抽取器。给定一节课的对话、契约核心 KC、学习状态、课末 wrapup、",
+      "inputs": 9,
+      "outputs": 1,
+      "params": {
+        "temperature": 0.2,
+        "maxTokens": 64000,
+        "failurePolicy": "propagate"
+      },
+      "executionMode": "llm",
+      "artifactKind": "extraction",
+      "interactionMode": "snapshot",
+      "contractFields": 0,
+      "ruleCount": 14,
+      "constraintCount": 6,
+      "conditionalRuleCount": 0,
+      "phases": [
+        "extracted"
+      ],
+      "contextMode": "snapshot-context",
+      "usedInStages": []
     }
   ],
   "orphanPrompts": [],
@@ -3368,15 +3407,15 @@
     }
   ],
   "counts": {
-    "skills": 39,
+    "skills": 40,
     "byKind": {
       "mainline": 20,
-      "handler-only": 11,
+      "handler-only": 12,
       "aux": 8
     },
-    "prompts": 33,
+    "prompts": 34,
     "mainline": 20,
     "aux": 8,
-    "handlerOnly": 11
+    "handlerOnly": 12
   }
 }

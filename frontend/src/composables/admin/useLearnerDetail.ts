@@ -37,6 +37,7 @@ import { askConfirm } from '@/views/admin/useConfirm'
 import { toast } from '@/utils/toast'
 import { copyText } from '@/utils/clipboard'
 import { useIsDark } from '@/composables/useIsDark'
+import type { EmergentCandidate } from '@/components/mk/EmergentCandidatesPanel.vue'
 import {
   ALL_PATHS_SCOPE, LD_GOAL_PREVIEW, LD_SESSION_WINDOW, PATH_CARD_ROW_LIMIT,
   absTime, formatDuration, goalSummaryOf, milestoneStageText, normalizeLdTab, shortId,
@@ -87,6 +88,7 @@ export function useLearnerDetail() {
   const graphMeta = ref<{ nodeCount: number; edgeCount: number; totalConcepts: number; truncated: boolean; paths: Array<{ id: string; title: string | null }> } | null>(null)
   const graphLoading = ref(false)
   const graphError = ref('')
+  const graphEmergentCandidates = ref<EmergentCandidate[]>([])
   /** 当前学习路径 ID（currentPath.learningPathId / 列表兜底 base.pathId）：路径详情下钻用。
    *  注意它**随作用域走**（选哪条就是哪条）——「查看路径结构」要打开当前在读的那条。 */
   const currentPathId = ref<string | null>(null)
@@ -136,15 +138,9 @@ export function useLearnerDetail() {
   /** 压力曲线档位（7/42/90） */
   const loadRange = ref<7 | 42 | 90>(7)
 
-  /**
-   * 页签（原型 renderLearnerDetail 2159-2163：subtabs 由 4 项扩到 8 项）。
-   * 名称对齐原型：总览→概览、知识图谱→图谱；新增 学习路径/教学会话/记忆与复习/操作记录。
-   * 其后两轮裁并：学习路径（审核 #22）与学习事件（2026-10-11）撤除；
-   * 2026-10-12 用户拍板「页面滚动太长，拆成两个 tab」：记忆与复习拆出「记忆调度」
-   * （温故计划/归并审计/回滚——调度与治理动作台），本页签留 FSRS 普查表（读数）。
-   * 新增 id 只在本页扩展——共享的 learner-profile.ts `LearnerTab` 仍是 4 项联合（未改动），
-   * 本地 normalizeLdTab 先识别本地项，再回落共享 normalizeLearnerTab 处理旧 6-tab 深链重定向。
-   */
+  /** 页签（原型 renderLearnerDetail 2159-2163）：名称对齐原型；学习路径/教学会话/记忆与复习/操作记录
+   *  为后拆/裁并产物（2026-10-11/12）。共享 learner-profile.ts `LearnerTab` 仍 4 项（未改动），
+   *  normalizeLdTab 先识别本地项，再回落共享 normalizeLearnerTab 处理旧 6-tab 深链重定向。 */
   const tab = ref<LdTab>('overview')
   const tabs = [
     { id: 'overview' as const, label: '概览' },
@@ -213,6 +209,7 @@ export function useLearnerDetail() {
       graphNodes.value = []
       graphEdges.value = []
       graphMeta.value = null
+      graphEmergentCandidates.value = []
     }
   }
 
@@ -446,6 +443,7 @@ export function useLearnerDetail() {
     const seq = ++graphLoadSeq
     graphLoading.value = true
     graphError.value = ''
+    graphEmergentCandidates.value = []
     try {
       const res = await adminMemoryReviewApi.conceptGraph(userId, pathId ? { pathId } : undefined)
       if (seq !== graphLoadSeq) return
@@ -453,12 +451,14 @@ export function useLearnerDetail() {
       graphNodes.value = Array.isArray(data.nodes) ? data.nodes : []
       graphEdges.value = Array.isArray(data.edges) ? data.edges : []
       graphMeta.value = data.meta ?? null
+      graphEmergentCandidates.value = Array.isArray(data.emergentCandidates) ? data.emergentCandidates : []
     } catch (error) {
       if (seq !== graphLoadSeq) return
       graphError.value = `概念图加载失败：${errMsg(error)}`
       graphNodes.value = []
       graphEdges.value = []
       graphMeta.value = null
+      graphEmergentCandidates.value = []
     } finally {
       if (seq === graphLoadSeq) graphLoading.value = false
     }
@@ -467,7 +467,7 @@ export function useLearnerDetail() {
   const scopeAppliesToTab = computed(() => SCOPE_TABS.includes(tab.value))
   // 进入图 tab 时按需加载（同一学习者只加载一次；切走不清空，回来即见）
   watch([tab, () => subPage.value?.id], ([t, id]) => {
-    if (t === 'graph' && id && !graphNodes.value.length && !graphLoading.value) void loadConceptGraph(String(id))
+    if (t === 'graph' && id && !graphNodes.value.length && !graphEmergentCandidates.value.length && !graphLoading.value) void loadConceptGraph(String(id))
   })
 
   /* ---------- tab 路由化：?tab= 深链/刷新保持 ---------- */
@@ -1082,7 +1082,7 @@ export function useLearnerDetail() {
     retryPathOptions, pathCardRows, visiblePathCards, pathCardsExpanded,
     pathInfo, currentPathId, learnerCurrentPathId,
     // 图谱
-    graphNodes, graphEdges, graphMeta, graphLoading, graphError, loadConceptGraph,
+    graphNodes, graphEdges, graphMeta, graphLoading, graphError, graphEmergentCandidates, loadConceptGraph,
     // 会话 / 目标
     ldSessionRows, ldSessView, ldStageFilter, ldSessLoading, ldSessError, ldRecentArgs,
     ldGoalRows, ldGoalLoading, ldGoalError,

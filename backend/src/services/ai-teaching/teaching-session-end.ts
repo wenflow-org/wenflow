@@ -981,6 +981,8 @@ export async function endSession(
                 candidates: candidateOutcome.candidates,
                 written: candidateOutcome.written,
                 sources: candidateOutcome.sources,
+                extractionMethod: candidateOutcome.extractionMethod,
+                model: candidateOutcome.model,
               });
             }
           }

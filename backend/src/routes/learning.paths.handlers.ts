@@ -7,8 +7,13 @@ import { parseInput } from '../core/validation';
 import pathOrchestrator from '../coordinators/path.coordinator';
 import { resolveGoalTriageEvidenceForUser } from '../services/learning/goal-triage-evidence';
 import { conceptGraphService } from '../services/learner/concept-graph.service';
+import {
+  listEmergentCandidateGraph,
+  type EmergentCandidateGraphItem,
+} from '../services/learner/emergent-candidate-graph.service';
 import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
 import { requireUser } from '../middleware/require-user';
+import { logger } from '../utils/logger';
 import {
   withPathContext,
   toPathMutationConflictError,
@@ -159,7 +164,25 @@ export async function getConceptGraphHandler(
       }
     }
     const view = await conceptGraphService.buildGraphView(userId, { pathId });
-    res.json({ success: true, data: view });
+    // 涌现候选只读 overlay：失败 fail-open 返回空数组并记 warn，绝不破坏主图响应。
+    let emergentCandidates: EmergentCandidateGraphItem[] = [];
+    try {
+      emergentCandidates = await listEmergentCandidateGraph(userId, { pathId, anchorNodes: view.nodes });
+    } catch (error) {
+      logger.warn('[learning/concept-graph] 涌现候选 overlay 读取失败，已降级为空列表', {
+        userId,
+        pathId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    res.json({
+      success: true,
+      data: {
+        ...view,
+        emergentCandidates,
+        meta: { ...view.meta, emergentCandidateCount: emergentCandidates.length },
+      },
+    });
   } catch (error) {
     next(error);
   }

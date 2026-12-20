@@ -1,5 +1,11 @@
 <template>
-  <div class="ld-tabpage" id="ld-panel-graph" role="tabpanel" aria-labelledby="ld-tab-graph">
+  <div
+    class="ld-tabpage"
+    :class="{ 'ld-tabpage--emergent': graphEmergentCandidates.length > 0 }"
+    id="ld-panel-graph"
+    role="tabpanel"
+    aria-labelledby="ld-tab-graph"
+  >
     <section class="mk-card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">知识图谱</h3>
@@ -31,6 +37,15 @@
         </template>
       </MkGraphExplorer>
     </section>
+
+    <!-- 课堂涌现候选（只读线索层）：主图之外的候选节点，独立成卡接在图谱卡下方；
+         无候选时组件自身 v-if 不渲染，页面保持原「一屏图谱」布局。 -->
+    <EmergentCandidatesPanel
+      v-if="graphEmergentCandidates.length"
+      :candidates="graphEmergentCandidates"
+      audience="admin"
+      :theme="graphTheme"
+    />
   </div>
 </template>
 
@@ -41,10 +56,12 @@
  */
 import MkGraphExplorer from '@/components/mk/MkGraphExplorer.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
+import EmergentCandidatesPanel from '@/components/mk/EmergentCandidatesPanel.vue'
+import type { EmergentCandidate } from '@/components/mk/EmergentCandidatesPanel.vue'
 import type { MkGraphConceptFacts, MkGraphEdge, MkGraphNode } from '@/components/mk/MkGraph.vue'
 import { GRAPH_TRUNCATED_NOTE } from '@/composables/admin/learnerDetailShared'
 
-defineProps<{
+withDefaults(defineProps<{
   graphMeta: { nodeCount: number; edgeCount: number; totalConcepts: number; truncated: boolean; paths: Array<{ id: string; title: string | null }> } | null
   graphCountTitle: string
   scopeNote: { label: string; title: string }
@@ -57,7 +74,12 @@ defineProps<{
   graphLoading: boolean
   graphError: string
   conceptFacts: Record<string, MkGraphConceptFacts>
-}>()
+  /** 课堂涌现候选（data.emergentCandidates）：可选 prop，老宿主/存量测试不传时按空数组；
+   *  候选存在时主图可能为空，但 panel 仍单独渲染在图谱卡下方。 */
+  graphEmergentCandidates?: EmergentCandidate[]
+}>(), {
+  graphEmergentCandidates: () => [],
+})
 </script>
 
 <style scoped>
@@ -83,4 +105,13 @@ defineProps<{
 /* 2800/3600 两档 ÷zoom 覆写已删（2026-11-10）：一屏改由 flex 接管后，按固定高度走的分支
    只会落在「<900 宽或 <640 高」的矮窗上，而这两个断点必然同时满足 min-width:900 /
    min-height:640 —— 那两档永远不会生效，留着只会让人以为 4K 还靠常数。 */
+/* 候选面板存在时，LearnerDetail 不再挂 ld--fit（一屏 flex），本页回到自然流：
+   这里给没有确定父高的画布补回像素高度，页面滚动露出下方候选面板。
+   无候选时（ld--fit 生效）本段不命中，原一屏布局零改动。 */
+@media (min-width: 900px) and (min-height: 640px) {
+  .ld-tabpage--emergent :deep(.mk-graph),
+  .ld-tabpage--emergent :deep(.mk-ge__skel-graph) {
+    height: max(340px, var(--ld-graph-h)) !important;
+  }
+}
 </style>
