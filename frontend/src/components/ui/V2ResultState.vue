@@ -1,5 +1,5 @@
 <template>
-  <div class="v2result" :class="`v2result--${tone}`" role="status">
+  <div class="v2result" :class="`v2result--${tone}`" :role="tone === 'error' ? 'alert' : 'status'">
     <div class="v2result__art" aria-hidden="true">
       <slot name="icon">
         <CloudOff v-if="tone === 'error'" :size="30" :stroke-width="1.5" />

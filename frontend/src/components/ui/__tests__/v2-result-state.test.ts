@@ -12,6 +12,7 @@ describe('V2ResultState', () => {
       props: { tone: 'empty', title: '还没有学习记录', description: '完成第一次学习后出现。' },
     });
     expect(w.find('.v2result--empty').exists()).toBe(true);
+    expect(w.find('.v2result').attributes('role')).toBe('status');
     expect(w.find('.v2result__title').text()).toBe('还没有学习记录');
     expect(w.find('.v2result__desc').text()).toContain('完成第一次学习');
     expect(w.find('.v2result__action').exists()).toBe(false);
@@ -22,6 +23,8 @@ describe('V2ResultState', () => {
       props: { tone: 'error', title: '路径加载失败', actionText: '重试' },
     });
     expect(w.find('.v2result--error').exists()).toBe(true);
+    // 失败态必须进入无障碍告警语义（role=alert），空态仍是礼貌播报的 status。
+    expect(w.find('.v2result').attributes('role')).toBe('alert');
     const btn = w.find('.v2result__action');
     expect(btn.text()).toBe('重试');
     await btn.trigger('click');
