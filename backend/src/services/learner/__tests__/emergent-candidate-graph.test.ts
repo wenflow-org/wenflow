@@ -256,12 +256,17 @@ describe('listEmergentCandidateGraph · 字段映射与契约', () => {
     expect(items[0]).toMatchObject({ anchorKc: '循环 结构', anchorNodeId: 'cpt_loop', anchorNodeLabel: '循环结构' });
     // 无 anchorKc：即使 label 与节点完全同名，也不锚定
     expect(items[1]).toMatchObject({ anchorKc: null, anchorNodeId: null, anchorNodeLabel: null });
-    // anchorKc 对不上：即使 label 与节点完全同名，也不兜底；anchorNodeLabel 保留锚点原文
-    expect(items[2]).toMatchObject({ anchorKc: '未出现在图中的锚点', anchorNodeId: null, anchorNodeLabel: '未出现在图中的锚点' });
+    // anchorKc 对不上：即使 label 与节点完全同名，也不兜底；未命中时 anchorNodeLabel=null（不伪装成已锚定节点），
+    // 但模型提出的 anchorKc 原文仍保留在 anchorKc 字段，供前端在未挂接组内弱化提示
+    expect(items[2]).toMatchObject({ anchorKc: '未出现在图中的锚点', anchorNodeId: null, anchorNodeLabel: null });
     // 仅 label 相似：不锚定
     expect(items[3]).toMatchObject({ anchorKc: null, anchorNodeId: null, anchorNodeLabel: null });
     // anchored 数量变化：4 条候选里只有 anchorKc 精确命中的 kcc_exact 被锚定
     expect(items.filter((item) => item.anchorNodeId !== null).map((item) => item.candidateId)).toEqual(['kcc_exact']);
+    expect(items.filter((item) => item.anchorNodeLabel !== null).map((item) => item.candidateId)).toEqual(['kcc_exact']);
+    // anchorKc 原文运输不丢：命中与未命中的候选都保留 LLM 提出的锚点名
+    expect(items.filter((item) => item.anchorKc !== null).map((item) => item.candidateId))
+      .toEqual(['kcc_exact', 'kcc_anchor_unmatched']);
   });
 
   it('feedEligible 只读 LLM 字段：novel|partial 且 relation 非 restatement/misconception/unreviewed、relevance 非 low/unknown；untriaged/unreviewed 均 false', async () => {
@@ -402,15 +407,15 @@ describe('resolveEmergentCandidateAnchor（纯函数：只做 LLM anchorKc 归�
       .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
   });
 
-  it('anchorKc 精确匹配不上时不做任何 label 兜底：anchorNodeId=null，anchorNodeLabel 回落 anchorKc 原文', () => {
+  it('anchorKc 精确匹配不上时只返回 anchorNodeId=null、anchorNodeLabel=null（不回落原文、不按 label 兜底）', () => {
     const nodes: EmergentCandidateAnchorNode[] = [{ id: 'n_loop', label: '循环结构' }];
     expect(resolveEmergentCandidateAnchor({ label: '循环结构', anchorKc: '  未在图中  ' }, nodes))
-      .toEqual({ anchorNodeId: null, anchorNodeLabel: '未在图中' });
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
     expect(resolveEmergentCandidateAnchor({ label: '循环结构', anchorKc: '未在图中' }, []))
-      .toEqual({ anchorNodeId: null, anchorNodeLabel: '未在图中' });
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
     // 仅部分重合的 anchorKc 不算命中，也不回退到 label 相似
     expect(resolveEmergentCandidateAnchor({ label: '循环结构', anchorKc: '循环' }, nodes))
-      .toEqual({ anchorNodeId: null, anchorNodeLabel: '循环' });
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
   });
 
   it('无 anchorKc（null / 缺失 / 空白）时 anchorNodeId=null、anchorNodeLabel=null', () => {

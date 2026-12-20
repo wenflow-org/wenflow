@@ -4,7 +4,8 @@
  * 钉住五件事：
  *  1) candidates 为空/缺失/全是脏行时整个面板不渲染（不占位，不改宿主空态）；
  *  2) 有候选时：标题/待验证徽章/说明 + label/claim/quote + 中文标签；
- *  3) 分组键 = anchorNodeLabel || anchorKc || '未挂接现有概念'，组内保持输入顺序；
+ *  3) 仅 anchorNodeId 非空才按 anchorNodeLabel 建实线「锚点概念」组；未命中/无锚点一律归
+ *     「未挂接现有概念」，未命中的 anchorKc 只在候选卡内以虚线弱化为「模型提出锚点：…（主图未找到）」；
  *  4) audience：admin 展示原始出处（sessionId/messageId/taskId…），learner 默认隐藏；
  *  5) 只读候选语义：confidence 仅数值时转百分比，绝不出现「已掌握 / 通过」等 mastery 读数。
  */
@@ -135,6 +136,7 @@ describe('EmergentCandidatesPanel · 候选内容与标签', () => {
           quote: '',
           confidence: null,
           kind: undefined,
+          anchorNodeId: null,
           anchorNodeLabel: null,
           anchorKc: null,
           candidateId: 'cand-raw',
@@ -205,48 +207,86 @@ describe('EmergentCandidatesPanel · confidence 只作线索置信度', () => {
 })
 
 describe('EmergentCandidatesPanel · 分组图谱布局', () => {
-  it('按 anchorNodeLabel || anchorKc || 未挂接现有概念 分组，保持输入顺序与组内顺序', () => {
+  it('仅 anchorNodeId 非空才建实线「锚点概念」组；未命中/无锚点一律归「未挂接现有概念」', () => {
     const w = mountPanel({
       candidates: [
-        candidate({ candidateId: 'a1', label: '候选A1', anchorNodeLabel: '条件概率', anchorKc: 'kc-a' }),
-        candidate({ candidateId: 'b1', label: '候选B1', anchorNodeLabel: null, anchorKc: '贝叶斯定理' }),
-        candidate({ candidateId: 'a2', label: '候选A2', anchorNodeLabel: '条件概率', anchorKc: 'kc-a' }),
-        candidate({ candidateId: 'c1', label: '候选C1', anchorNodeLabel: null, anchorKc: null, anchorNodeId: null }),
+        candidate({ candidateId: 'a1', label: '候选A1', anchorNodeId: 'n1', anchorNodeLabel: '条件概率', anchorKc: 'kc-a' }),
+        candidate({ candidateId: 'b1', label: '候选B1', anchorNodeId: null, anchorNodeLabel: null, anchorKc: '贝叶斯定理' }),
+        candidate({ candidateId: 'a2', label: '候选A2', anchorNodeId: 'n1', anchorNodeLabel: '条件概率', anchorKc: 'kc-a' }),
+        candidate({ candidateId: 'c1', label: '候选C1', anchorNodeId: null, anchorNodeLabel: null, anchorKc: null }),
+        // 旧契约数据：anchorKc 未命中时 anchorNodeLabel 被回填成原文——也不能当实线锚点
+        candidate({ candidateId: 'd1', label: '候选D1', anchorNodeId: null, anchorNodeLabel: '旧锚点原文', anchorKc: '旧锚点原文' }),
       ],
     })
     const groups = w.findAll('.ecp__group')
-    expect(groups).toHaveLength(3)
-    expect(groups.map((g) => g.find('.ecp__anchor-label').text())).toEqual([
-      '条件概率',
-      '贝叶斯定理',
-      EMERGENT_UNANCHORED_LABEL,
-    ])
+    expect(groups).toHaveLength(2)
+    expect(groups.map((g) => g.find('.ecp__anchor-label').text())).toEqual(['条件概率', EMERGENT_UNANCHORED_LABEL])
+    // 实线锚点组只有命中主图节点的那一个；未命中的 anchorKc / 旧回填 label 不得变成锚点 pill
+    expect(w.findAll('.ecp__anchor')).toHaveLength(2)
+    expect(w.findAll('.ecp__anchor:not(.ecp__anchor--loose)')).toHaveLength(1)
+    expect(w.find('.ecp__anchor:not(.ecp__anchor--loose) .ecp__anchor-label').text()).toBe('条件概率')
+    expect(w.findAll('.ecp__anchor-label').map((n) => n.text())).not.toContain('贝叶斯定理')
+    expect(w.findAll('.ecp__anchor-label').map((n) => n.text())).not.toContain('旧锚点原文')
+
     expect(groups[0].findAll('.ecp__label').map((n) => n.text())).toEqual(['候选A1', '候选A2'])
     expect(groups[0].find('.ecp__anchor-note').text()).toContain('锚点概念')
     expect(groups[0].find('.ecp__anchor-note').text()).toContain('2 条候选')
     expect(groups[0].find('.ecp__anchor').classes()).not.toContain('ecp__anchor--loose')
-    expect(groups[1].findAll('.ecp__label').map((n) => n.text())).toEqual(['候选B1'])
-    expect(groups[1].find('.ecp__anchor-note').text()).toContain('锚点概念')
-    expect(groups[2].findAll('.ecp__label').map((n) => n.text())).toEqual(['候选C1'])
-    expect(groups[2].find('.ecp__anchor').classes()).toContain('ecp__anchor--loose')
-    expect(groups[2].find('.ecp__anchor-note').text()).toContain('尚未挂接现有概念')
-    // 每个分组只有一条 CSS 虚线连接（anchor → 分支）；候选不在主图节点列表里
-    expect(w.findAll('.ecp__branch')).toHaveLength(4)
+    expect(groups[1].find('.ecp__anchor').classes()).toContain('ecp__anchor--loose')
+    expect(groups[1].find('.ecp__anchor-note').text()).toContain('尚未挂接现有概念')
+    expect(groups[1].findAll('.ecp__label').map((n) => n.text())).toEqual(['候选B1', '候选C1', '候选D1'])
+    expect(groups[1].find('.ecp__anchor-note').text()).toContain('3 条候选')
+
+    // 未命中的 anchorKc 只在候选卡内以虚线弱化提示，不落在锚点 pill 里
+    const hints = w.findAll('.ecp__suggested')
+    expect(hints.map((n) => n.text())).toEqual([
+      '模型提出锚点：贝叶斯定理（主图未找到）',
+      '模型提出锚点：旧锚点原文（主图未找到）',
+    ])
+    expect(w.find('.ecp__anchor .ecp__suggested').exists()).toBe(false)
+    expect(groups[1].findAll('.ecp__suggested')).toHaveLength(2)
+    // 已锚定 / 无 anchorKc 的候选不出现该弱提示
+    expect(groups[0].find('.ecp__suggested').exists()).toBe(false)
+    expect(groups[1].findAll('.ecp__card')[1].find('.ecp__suggested').exists()).toBe(false)
+
+    expect(w.findAll('.ecp__branch')).toHaveLength(5)
     expect(w.find('.mk-ge').exists()).toBe(false)
   })
 
-  it('groupEmergentCandidates 纯函数：anchor 去空白、同 anchor 合并、脏行丢弃', () => {
+  it('已锚定组的组名取 anchorNodeLabel；命中但 label 缺失时仅防御性回落，且不产生弱提示', () => {
+    const w = mountPanel({
+      candidates: [
+        candidate({ candidateId: 'h1', label: '命中节点', anchorNodeId: 'n9', anchorNodeLabel: '主图概念名', anchorKc: 'kc-raw' }),
+        candidate({ candidateId: 'h2', label: '仅 node id', anchorNodeId: 'n10', anchorNodeLabel: null, anchorKc: '仅由 id 兜底' }),
+      ],
+    })
+    expect(w.findAll('.ecp__anchor-label').map((n) => n.text())).toEqual(['主图概念名', '仅由 id 兜底'])
+    expect(w.findAll('.ecp__anchor:not(.ecp__anchor--loose)')).toHaveLength(2)
+    expect(w.find('.ecp__suggested').exists()).toBe(false)
+  })
+
+  it('groupEmergentCandidates 纯函数：按 node id 合并、未命中归未挂接、脏行丢弃', () => {
     const groups = groupEmergentCandidates([
-      candidate({ candidateId: 'g1', anchorNodeLabel: '  递归  ' }),
-      candidate({ candidateId: 'g2', anchorNodeLabel: '递归' }),
-      candidate({ candidateId: 'g3', anchorNodeLabel: null, anchorKc: ' 闭包 ' }),
+      candidate({ candidateId: 'g1', anchorNodeId: 'n-rec', anchorNodeLabel: '  递归  ' }),
+      candidate({ candidateId: 'g2', anchorNodeId: 'n-rec', anchorNodeLabel: '递归' }),
+      candidate({ candidateId: 'g3', anchorNodeId: null, anchorNodeLabel: null, anchorKc: ' 闭包 ' }),
+      candidate({ candidateId: 'g4', anchorNodeId: null, anchorNodeLabel: '旧 label', anchorKc: '旧 label' }),
       {} as EmergentCandidate,
     ])
-    expect(groups.map((g) => g.label)).toEqual(['递归', '闭包'])
+    expect(groups.map((g) => g.label)).toEqual(['递归', EMERGENT_UNANCHORED_LABEL])
+    expect(groups[0].unanchored).toBe(false)
     expect(groups[0].items).toHaveLength(2)
-    expect(groups[1].unanchored).toBe(false)
+    expect(groups[0].items[0].anchored).toBe(true)
+    expect(groups[0].items[0].suggestedAnchor).toBe('')
+    expect(groups[1].unanchored).toBe(true)
+    expect(groups[1].items).toHaveLength(2)
     expect(groups[1].items[0].label).toBe('条件概率')
     expect(groups[1].items[0].relationLabel).toBe('延伸')
+    expect(groups[1].items[0].anchored).toBe(false)
+    expect(groups[1].items[0].suggestedAnchor).toBe('闭包')
+    // 旧契约回填的 anchorNodeLabel 不会让它变成锚定组；anchorKc 原文仍用于弱提示
+    expect(groups[1].items[1].anchored).toBe(false)
+    expect(groups[1].items[1].suggestedAnchor).toBe('旧 label')
   })
 })
 

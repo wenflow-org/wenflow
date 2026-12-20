@@ -9,7 +9,7 @@ import {
 import prisma from '../../../config/database';
 
 jest.mock('../../../config/database', () => {
-  const learner_evidence = { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) };
+  const learner_evidence = { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), create: jest.fn().mockResolvedValue({}) };
   return {
     __esModule: true,
     default: {
@@ -284,5 +284,50 @@ describe('emergent KC candidates — filter-then-cap transport order (2026-12-20
     expect(result.candidates).toHaveLength(5);
     expect(result.candidates.map((c) => c.label)).toEqual(['阶段候选0', '阶段候选1', '阶段候选2', '阶段候选3', '阶段候选4']);
     expect(result.dropped).toEqual([{ label: '下节候选', reason: 'semantic_relevance' }]);
+  });
+});
+
+describe('emergent KC candidates — persisted run verdict ledger (2026-12-20 research P0)', () => {
+  const createRun = prisma.learner_evidence.create as jest.Mock;
+  const upsertRun = prisma.learner_evidence.upsert as jest.Mock;
+  const deleteManyRun = prisma.learner_evidence.deleteMany as jest.Mock;
+  beforeEach(() => { createRun.mockClear(); upsertRun.mockClear(); deleteManyRun.mockClear(); });
+  const runPayloadOf = (call: unknown[]) => JSON.parse((call[0] as { data: { payload: string } }).data.payload);
+
+  it('accepted：写 run ledger（raw/accepted/dropped/dropReasons/runId/model）且不污染候选 upsert', async () => {
+    const semanticExtractor = jest.fn().mockResolvedValue({ ok: true, model: 'm-run', candidates: [semanticCandidate()], rawCandidateCount: 1, droppedCandidateCount: 0, dropReasons: {} });
+    const args = baseArgs({ messages: [{ id: 501, role: 'user', content: '最受启发的是：先有迎角改变流场，速度差和压强差才跟着出现。' }] });
+    const result = await captureEmergentKcCandidatesForSession(args, { semanticExtractor, extractionRunId: 'run-accepted' });
+    expect(result.dropReasons).toEqual({});
+    expect(createRun).toHaveBeenCalledTimes(1);
+    const data = createRun.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      eventId: 'kccrun:sess-1:run-accepted', evidenceKey: 'kc:emergent-candidate-run', evidenceType: 'kc:emergent-candidate-run',
+      sessionId: 'sess-1', userId: 'u-1', pathId: 'path-1', taskId: 'task-1', measurementType: 'kc-candidate-run', confidence: 1,
+    });
+    expect(runPayloadOf(createRun.mock.calls[0])).toMatchObject({
+      schema: 'kc:emergent-candidate-run/v1', runId: 'run-accepted', sessionId: 'sess-1', extractionStatus: 'accepted', extractionMethod: 'llm',
+      model: 'm-run', rawCandidateCount: 1, acceptedCandidateCount: 1, droppedCandidateCount: 0, dropReasons: {},
+    });
+  });
+
+  it('all_dropped：写 run 账本；dropReasons 保留模型层丢弃计数（raw=3,accepted=0）', async () => {
+    const semanticExtractor = jest.fn().mockResolvedValue({ ok: true, model: 'm', candidates: [], rawCandidateCount: 3, droppedCandidateCount: 3, dropReasons: { invalid_enum: 2, quote_not_found: 1 } });
+    const result = await captureEmergentKcCandidatesForSession(baseArgs(), { semanticExtractor, extractionRunId: 'run-empty2' });
+    expect(result.extractionStatus).toBe('all_dropped');
+    expect(result.dropReasons).toEqual({ invalid_enum: 2, quote_not_found: 1 });
+    expect(createRun).toHaveBeenCalledTimes(1);
+    expect(runPayloadOf(createRun.mock.calls[0])).toMatchObject({ extractionStatus: 'all_dropped', rawCandidateCount: 3, acceptedCandidateCount: 0, droppedCandidateCount: 3, dropReasons: { invalid_enum: 2, quote_not_found: 1 } });
+  });
+
+  it('unavailable：同样写一条 run ledger 便于观测失败率；不删旧候选', async () => {
+    const failed = jest.fn().mockRejectedValue(new Error('gateway down'));
+    const result = await captureEmergentKcCandidatesForSession(baseArgs(), { semanticExtractor: failed, extractionRunId: 'run-fail' });
+    expect(result.extractionStatus).toBe('unavailable');
+    expect(result.extractionRunId).toBe('run-fail');
+    expect(deleteManyRun).not.toHaveBeenCalled();
+    expect(upsertRun).not.toHaveBeenCalled();
+    expect(createRun).toHaveBeenCalledTimes(1);
+    expect(runPayloadOf(createRun.mock.calls[0])).toMatchObject({ runId: 'run-fail', extractionStatus: 'unavailable', extractionMethod: 'unavailable', model: null, rawCandidateCount: 0, acceptedCandidateCount: 0 });
   });
 });

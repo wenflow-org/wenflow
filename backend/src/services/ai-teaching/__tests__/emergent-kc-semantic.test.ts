@@ -195,6 +195,13 @@ describe('extractEmergentKcCandidatesSemantically — callPrompt 调用契约与
     mockSuccess([rawCandidate()]);
     await extractEmergentKcCandidatesSemantically(baseInput());
     const spec = lastSpec();
+    expect(mockCallPrompt.mock.calls[0][2]).toMatchObject({
+      sessionId: 'sess-1',
+      userId: 'user-1',
+      pathId: 'lp-1',
+      taskId: 'task-1',
+      requestPath: 'emergent-kc-extract',
+    });
     const validate = spec.validateParsedOutput as (parsed: unknown) => { valid: boolean; failureReason?: string };
     expect(validate({}).valid).toBe(false);
     expect(validate({ candidates: null }).valid).toBe(false);
@@ -234,7 +241,7 @@ describe('extractEmergentKcCandidatesSemantically — callPrompt 调用契约与
     delete input.maxCandidates;
     const result = await extractEmergentKcCandidatesSemantically(input);
     expect((mockCallPrompt.mock.calls[0][1] as Record<string, unknown>).maxCandidates).toBe(5);
-    expect(result).toEqual({ ok: true, candidates: [], rawCandidateCount: 0, droppedCandidateCount: 0 });
+    expect(result).toEqual({ ok: true, candidates: [], rawCandidateCount: 0, droppedCandidateCount: 0, dropReasons: {} });
   });
 
   it('输出为 null / {} / candidates 非数组：不再当空判决，而是解析失败（不附假 []）', async () => {
@@ -253,6 +260,7 @@ describe('extractEmergentKcCandidatesSemantically — callPrompt 调用契约与
     expect(result.candidates).toEqual([]);
     expect(result.rawCandidateCount).toBe(2);
     expect(result.droppedCandidateCount).toBe(2);
+    expect(result.dropReasons).toMatchObject({ invalid_enum: 1, missing_quote: 1 });
   });
 });
 

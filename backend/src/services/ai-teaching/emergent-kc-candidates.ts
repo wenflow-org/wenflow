@@ -19,6 +19,8 @@ import { normalizeConceptName } from './checkpoint-shared';
 
 import {
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
+  EMERGENT_KC_CANDIDATE_RUN_EVIDENCE_KEY,
+  EMERGENT_KC_CANDIDATE_RUN_SCHEMA,
   EMERGENT_KC_CANDIDATE_SCHEMA,
   MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
   buildEmergentCandidateFeed,
@@ -42,10 +44,13 @@ import {
   type SemanticEmergentCandidate,
   type SemanticExtractInput,
   type SemanticExtractResult,
+  type EmergentKcDropReasons,
 } from './emergent-kc-semantic';
 
 export {
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
+  EMERGENT_KC_CANDIDATE_RUN_EVIDENCE_KEY,
+  EMERGENT_KC_CANDIDATE_RUN_SCHEMA,
   EMERGENT_KC_CANDIDATE_SCHEMA,
   MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
   buildEmergentCandidateFeed,
@@ -97,6 +102,7 @@ export interface CaptureEmergentKcCandidatesResult {
   extractionStatus: 'accepted' | 'empty' | 'all_dropped' | 'unavailable';
   rawCandidateCount: number;
   droppedCandidateCount: number;
+  dropReasons: EmergentKcDropReasons;
 }
 
 export interface CaptureEmergentKcCandidatesOptions {
@@ -229,9 +235,16 @@ export async function captureEmergentKcCandidatesForSession(
   let extractionRunId: string | null = null;
   let rawCandidateCount = 0;
   let droppedCandidateCount = 0;
+  let dropReasons: EmergentKcDropReasons = {};
+  let promptCallId: string | null = null;
+  let promptTokens: number | null = null;
+  let completionTokens: number | null = null;
+  let totalTokens: number | null = null;
+  let durationMs: number | null = null;
   let extractionStatus: CaptureEmergentKcCandidatesResult['extractionStatus'] = 'unavailable';
   const candidates: EmergentKcCandidatePayload[] = [];
   if (semanticEnabled) {
+    extractionRunId = options.extractionRunId ?? randomUUID();
     let semanticResult: SemanticExtractResult;
     try {
       const extractor = options.semanticExtractor ?? extractEmergentKcCandidatesSemantically;
@@ -242,13 +255,18 @@ export async function captureEmergentKcCandidatesForSession(
     if (semanticResult.ok) {
       extractionMethod = 'llm';
       model = semanticResult.model ?? null;
-      extractionRunId = options.extractionRunId ?? randomUUID();
       rawCandidateCount = typeof semanticResult.rawCandidateCount === 'number'
         ? semanticResult.rawCandidateCount
         : semanticResult.candidates.length;
       droppedCandidateCount = typeof semanticResult.droppedCandidateCount === 'number'
         ? semanticResult.droppedCandidateCount
         : 0;
+      dropReasons = { ...(semanticResult.dropReasons ?? {}) };
+      promptCallId = semanticResult.promptCallId ?? null;
+      promptTokens = semanticResult.promptTokens ?? null;
+      completionTokens = semanticResult.completionTokens ?? null;
+      totalTokens = semanticResult.totalTokens ?? null;
+      durationMs = semanticResult.durationMs ?? null;
       const seen = new Set<string>();
       for (const candidate of semanticResult.candidates) {
         const payload = payloadFromSemanticCandidate(args, candidate, model, occurredAtIso, extractionRunId);
@@ -318,6 +336,48 @@ export async function captureEmergentKcCandidatesForSession(
       }
     });
   }
+  droppedCandidateCount = Math.max(0, rawCandidateCount - candidates.length);
+  const reasonCount = Object.entries(dropReasons)
+    .filter(([reason]) => reason !== 'anchor_rejected')
+    .reduce((sum, [, count]) => sum + (count ?? 0), 0);
+  if (droppedCandidateCount > reasonCount) {
+    dropReasons.max_candidates = (dropReasons.max_candidates ?? 0) + (droppedCandidateCount - reasonCount);
+  }
+  if (semanticEnabled && extractionRunId) {
+    const runPayload = {
+      schema: EMERGENT_KC_CANDIDATE_RUN_SCHEMA,
+      runId: extractionRunId,
+      sessionId: args.session.id,
+      userId: args.session.userId,
+      pathId: args.session.learningPathId ?? null,
+      taskId: args.session.taskId ?? null,
+      extractionMethod,
+      extractionStatus,
+      model,
+      rawCandidateCount,
+      acceptedCandidateCount: candidates.length,
+      droppedCandidateCount,
+      dropReasons,
+      promptCallId,
+      promptTokens,
+      completionTokens,
+      totalTokens,
+      durationMs,
+      occurredAt: occurredAtIso,
+    };
+    const runEventId = `kccrun:${args.session.id}:${extractionRunId}`;
+    const runRowId = 'lev_kccrun_' + createHash('sha1').update(runEventId, 'utf8').digest('hex').slice(0, 24);
+    // 每次语义捕获尝试都写一条 run 判决账本（含 accepted/empty/all_dropped/unavailable）；
+    // evidenceType 独立于候选（graph 只查 kc:emergent-candidate，feed 解析 schema 也不同），不参与语义/feed。
+    await prisma.learner_evidence.create({
+      data: {
+        id: runRowId, eventId: runEventId, evidenceKey: EMERGENT_KC_CANDIDATE_RUN_EVIDENCE_KEY,
+        userId: args.session.userId, pathId: args.session.learningPathId ?? null, taskId: args.session.taskId ?? null, sessionId: args.session.id,
+        evidenceType: EMERGENT_KC_CANDIDATE_RUN_EVIDENCE_KEY, actorType: 'system', sourceType: 'dialogue', scorerType: 'llm-extraction', measurementType: 'kc-candidate-run',
+        payload: JSON.stringify(runPayload), confidence: 1, occurredAt,
+      },
+    });
+  }
   return {
     candidates: candidates.length,
     written,
@@ -329,5 +389,6 @@ export async function captureEmergentKcCandidatesForSession(
     extractionStatus,
     rawCandidateCount,
     droppedCandidateCount,
+    dropReasons,
   };
 }

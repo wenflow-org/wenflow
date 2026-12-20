@@ -77,7 +77,27 @@ export interface SemanticExtractResult {
   rawCandidateCount?: number;
   /** 原始候选被结构/出处/枚举校验丢弃的条数。 */
   droppedCandidateCount?: number;
+  /** 结构校验丢弃原因计数（invalid_shape/missing_label/missing_claim/missing_quote/quote_not_found/invalid_enum/duplicate_label/max_candidates；anchor_rejected 为不丢弃的降级计数）。 */
+  dropReasons?: EmergentKcDropReasons;
+  /** prompt 调用可观测性（由 callPrompt 的 debug 透传；测试 mock 可缺省）。 */
+  promptCallId?: string;
+  promptTokens?: number | null;
+  completionTokens?: number | null;
+  totalTokens?: number | null;
+  durationMs?: number | null;
 }
+
+export type EmergentKcDropReason =
+  | 'invalid_shape'
+  | 'missing_label'
+  | 'missing_claim'
+  | 'missing_quote'
+  | 'quote_not_found'
+  | 'invalid_enum'
+  | 'duplicate_label'
+  | 'max_candidates'
+  | 'anchor_rejected';
+export type EmergentKcDropReasons = Partial<Record<EmergentKcDropReason, number>>;
 
 export const EMERGENT_KC_EXTRACT_SKILL_ID = 'emergent-kc-extract';
 
@@ -301,22 +321,28 @@ interface NormalizeContext {
   messages: NormalizedMessage[];
   parkingTexts: string[];
   anchorIndex: Map<string, string>;
+  dropReasons: EmergentKcDropReasons;
+}
+
+function rejectCandidate(ctx: NormalizeContext, reason: EmergentKcDropReason): null {
+  ctx.dropReasons[reason] = (ctx.dropReasons[reason] ?? 0) + 1;
+  return null;
 }
 
 function normalizeCandidate(raw: unknown, ctx: NormalizeContext): SemanticEmergentCandidate | null {
-  if (!isRecord(raw)) return null;
+  if (!isRecord(raw)) return rejectCandidate(ctx, 'invalid_shape');
   const label = truncateChars(asTrimmedString(raw.label), MAX_EMERGENT_LABEL_CHARS);
-  if (!label) return null;
+  if (!label) return rejectCandidate(ctx, 'missing_label');
   const rawQuote = asTrimmedString(raw.quote);
-  if (!rawQuote) return null;
+  if (!rawQuote) return rejectCandidate(ctx, 'missing_quote');
   const match = resolveQuoteMatch(rawQuote, raw.evidenceMessageId, raw.quoteSource, ctx.messages, ctx.parkingTexts);
-  if (!match) return null;
+  if (!match) return rejectCandidate(ctx, 'quote_not_found');
 
   // 先按完整 quote 核验、再截断到上限（截断后的前缀仍是原文的连续子串）。
   const quote = truncateChars(rawQuote, MAX_EMERGENT_QUOTE_CHARS);
   // claim 是模型必须给出的完整断言；缺失时不能由代码用 label 顶替（不做语义默认）。
   const rawClaim = asTrimmedString(raw.claim);
-  if (!rawClaim) return null;
+  if (!rawClaim) return rejectCandidate(ctx, 'missing_claim');
   const claim = truncateChars(rawClaim, MAX_EMERGENT_CLAIM_CHARS);
 
   // 语义字段必须由模型给出合法枚举原文；任一缺失/非法 → 丢弃整条候选。
@@ -327,10 +353,11 @@ function normalizeCandidate(raw: unknown, ctx: NormalizeContext): SemanticEmerge
   const relation = pickModelEnum(raw.relation, EMERGENT_CANDIDATE_RELATIONS);
   const novelty = pickModelEnum(raw.novelty, EMERGENT_CANDIDATE_NOVELTIES);
   const relevance = pickModelEnum(raw.relevance, EMERGENT_CANDIDATE_RELEVANCES);
-  if (!kind || !source || !actor || !relation || !novelty || !relevance) return null;
+  if (!kind || !source || !actor || !relation || !novelty || !relevance) return rejectCandidate(ctx, 'invalid_enum');
 
   const rawAnchor = asTrimmedString(raw.anchorKc);
   const anchorKc = rawAnchor ? (ctx.anchorIndex.get(normalizeLabelKey(rawAnchor)) ?? null) : null;
+  if (rawAnchor && !anchorKc) ctx.dropReasons.anchor_rejected = (ctx.dropReasons.anchor_rejected ?? 0) + 1;
   const confidence = normalizeConfidence(raw.confidence);
   const rawRationale = asTrimmedString(raw.rationale);
   const rationale = rawRationale ? truncateChars(rawRationale, MAX_EMERGENT_RATIONALE_CHARS) : null;
@@ -358,12 +385,13 @@ function finalizeCandidates(
   rawCandidates: unknown[],
   input: SemanticExtractInput,
   limit: number,
-): SemanticEmergentCandidate[] {
-  if (limit <= 0 || rawCandidates.length === 0) return [];
+): { candidates: SemanticEmergentCandidate[]; dropReasons: EmergentKcDropReasons } {
+  if (limit <= 0 || rawCandidates.length === 0) return { candidates: [], dropReasons: {} };
   const ctx: NormalizeContext = {
     messages: extractMessages(input),
     parkingTexts: extractParkingTexts(input),
     anchorIndex: buildAnchorIndex(input),
+    dropReasons: {},
   };
   const normalized = rawCandidates
     .map((raw) => normalizeCandidate(raw, ctx))
@@ -381,11 +409,19 @@ function finalizeCandidates(
   const deduped: SemanticEmergentCandidate[] = [];
   for (const candidate of sorted) {
     const key = normalizeLabelKey(candidate.label);
-    if (!key || seen.has(key)) continue;
+    if (!key) continue;
+    if (seen.has(key)) {
+      ctx.dropReasons.duplicate_label = (ctx.dropReasons.duplicate_label ?? 0) + 1;
+      continue;
+    }
     seen.add(key);
     deduped.push(candidate);
   }
-  return deduped.slice(0, limit);
+  const capped = deduped.slice(0, limit);
+  if (deduped.length > capped.length) {
+    ctx.dropReasons.max_candidates = (ctx.dropReasons.max_candidates ?? 0) + (deduped.length - capped.length);
+  }
+  return { candidates: capped, dropReasons: ctx.dropReasons };
 }
 
 function buildExtractPayload(input: SemanticExtractInput, limit: number): Record<string, unknown> {
@@ -419,6 +455,24 @@ function readModel(result: unknown): string | null {
   return asTrimmedString(result.model) || null;
 }
 
+function readCallMeta(result: unknown): Pick<SemanticExtractResult, 'promptCallId' | 'promptTokens' | 'completionTokens' | 'totalTokens' | 'durationMs'> {
+  if (!isRecord(result) || !isRecord(result.debug)) return {};
+  const debug = result.debug;
+  const usage = isRecord(debug.tokenUsage) ? debug.tokenUsage : null;
+  const promptTokens = usage && typeof usage.prompt === 'number' && Number.isFinite(usage.prompt) ? usage.prompt : null;
+  const completionTokens = usage && typeof usage.completion === 'number' && Number.isFinite(usage.completion) ? usage.completion : null;
+  const totalTokens = usage && typeof usage.total === 'number' && Number.isFinite(usage.total) ? usage.total : null;
+  const durationMs = typeof debug.durationMs === 'number' && Number.isFinite(debug.durationMs) ? debug.durationMs : null;
+  const promptCallId = asTrimmedString(debug.promptCallId) || undefined;
+  return {
+    ...(promptCallId ? { promptCallId } : {}),
+    ...(promptTokens !== null ? { promptTokens } : {}),
+    ...(completionTokens !== null ? { completionTokens } : {}),
+    ...(totalTokens !== null ? { totalTokens } : {}),
+    ...(durationMs !== null ? { durationMs } : {}),
+  };
+}
+
 /**
  * 用 handler-only 直调模式调用 emergent-kc-extract（callPrompt；不进 v4-aux / skillHandlers 派发表），
  * 并在服务层逐条核验（防幻觉）后返回。任何调用/解析异常均返回 { ok:false, candidates:[], error }，不向调用方抛错。
@@ -448,8 +502,17 @@ export async function extractEmergentKcCandidatesSemantically(
           `只输出一个 JSON 对象，第一个字符必须是 {，不要任何解释文字、不要 markdown 代码块围栏；`
           + `顶层必须包含 candidates 数组（可为空 []）。上次失败原因：${failureReason}`,
       },
-    }, payload);
+    }, payload, {
+      // prompt_call_logs 归因：callPrompt 的第三参 context 才写 sessionId/pathId/userId；
+      // 只放 requestContext 不进 prompt 正文（detached 收束链没有 HTTP ALS，必须显式传）。
+      sessionId: input.session?.id,
+      userId: input.session?.userId,
+      pathId: input.session?.learningPathId ?? undefined,
+      taskId: input.session?.taskId ?? undefined,
+      requestPath: 'emergent-kc-extract',
+    });
     const model = readModel(result);
+    const callMeta = readCallMeta(result);
     if (!result || result.success !== true) {
       const rawError = result && result.error;
       const message = (isRecord(rawError) ? asTrimmedString(rawError.message) || asTrimmedString(rawError.code) : '')
@@ -460,12 +523,14 @@ export async function extractEmergentKcCandidatesSemantically(
     if (rawCandidates === null) {
       return { ok: false, candidates: [], error: 'EMERGENT_KC_EXTRACT_OUTPUT_INVALID' };
     }
-    const candidates = finalizeCandidates(rawCandidates, input, limit);
+    const { candidates, dropReasons } = finalizeCandidates(rawCandidates, input, limit);
     return {
       ok: true,
       candidates,
       rawCandidateCount: rawCandidates.length,
       droppedCandidateCount: Math.max(0, rawCandidates.length - candidates.length),
+      dropReasons,
+      ...callMeta,
       ...(model ? { model } : {}),
     };
   } catch (error) {

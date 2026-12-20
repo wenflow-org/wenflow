@@ -120,8 +120,9 @@ function normalizeAnchorText(value: unknown): string {
  *
  * 不用 candidate.label 做 bigram / 包含 / 相似度匹配——代码字面匹配没有语义理解，不能替模型
  * 猜锚点；模型没给 anchorKc 或给的值精确对不上主图节点时不兜底：anchorNodeId=null，
- * anchorNodeLabel 回落 payload.anchorKc 原文（无则 null），避免有锚点的候选被前端误归入未挂接组。
- * 精确匹配成功时 anchorNodeLabel 用节点 canonical label（便于前端按真实概念分组）。
+ * anchorNodeLabel=null（不伪装成已锚定节点；payload.anchorKc 原文仍保留在 item.anchorKc 字段，
+ * 供前端在「未挂接现有概念」组内弱化提示模型提出的锚点）。
+ * 精确匹配成功时 anchorNodeId=node.id、anchorNodeLabel=node.label（前端仅按 anchorNodeId 判已锚定）。
  */
 export function resolveEmergentCandidateAnchor(
   candidate: { label?: string; anchorKc?: string | null },
@@ -132,7 +133,7 @@ export function resolveEmergentCandidateAnchor(
   if (!anchorKc) return { anchorNodeId: null, anchorNodeLabel: null };
   const anchorKey = normalizeAnchorText(anchorKc);
   const exact = nodes.find((node) => normalizeAnchorText(node.label) === anchorKey);
-  if (!exact) return { anchorNodeId: null, anchorNodeLabel: anchorKc };
+  if (!exact) return { anchorNodeId: null, anchorNodeLabel: null };
   return { anchorNodeId: exact.id, anchorNodeLabel: exact.label };
 }
 
@@ -195,6 +196,8 @@ function resolveLimit(value: number | undefined): number {
  *   restatement/misconception/unreviewed/untriaged 且 relevance 不是 low/unknown/unreviewed/untriaged；
  *   旧 payload 默认（unreviewed/unknown）恒为 false；
  * - anchor 只由 LLM 的 anchorKc 归一精确匹配 view.nodes.label 决定，不用 candidate.label 相似度兜底；
+ *   命中 → anchorNodeId=node.id、anchorNodeLabel=node.label；未命中/无 anchorKc → 两者 null
+ *   （anchorKc 原文仍保留在 item.anchorKc 字段，前端据此在未挂接组内弱化提示）；
  * - `limit` 默认 30（先取最近 80 行再去重、截断）。
  *
  * DB 异常不在此吞掉：handler catch 后记 warn 并 fail-open 返回空 overlay。

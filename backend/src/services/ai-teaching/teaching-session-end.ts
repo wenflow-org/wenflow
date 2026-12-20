@@ -987,6 +987,7 @@ export async function endSession(
                 extractionStatus: candidateOutcome.extractionStatus,
                 rawCandidateCount: candidateOutcome.rawCandidateCount,
                 droppedCandidateCount: candidateOutcome.droppedCandidateCount,
+                dropReasons: candidateOutcome.dropReasons,
               });
             }
           }

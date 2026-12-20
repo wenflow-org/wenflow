@@ -5,6 +5,9 @@
  */
 export const EMERGENT_KC_CANDIDATE_EVIDENCE_KEY = 'kc:emergent-candidate';
 export const EMERGENT_KC_CANDIDATE_SCHEMA = 'kc:emergent-candidate/v1';
+/** 每次语义捕获的 run 判决账本（transport/observability；不进 graph 候选查询，不被 feed 解析）。 */
+export const EMERGENT_KC_CANDIDATE_RUN_EVIDENCE_KEY = 'kc:emergent-candidate-run';
+export const EMERGENT_KC_CANDIDATE_RUN_SCHEMA = 'kc:emergent-candidate-run/v1';
 export const MAX_EMERGENT_KC_CANDIDATES_IN_FEED = 5;
 
 export type EmergentKcCandidateKind = 'new_knowledge_point' | 'open_question';

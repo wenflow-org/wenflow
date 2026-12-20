@@ -50,6 +50,10 @@ export interface EmergentCandidateView {
   pathId: string
   createdAt: string
   createdAtText: string
+  /** 仅 anchorNodeId 非空才算已锚定（组名取主图 canonical label） */
+  anchored: boolean
+  /** 未锚定但模型给了 anchorKc：卡内虚线弱化提示「模型提出锚点：…（主图未找到）」 */
+  suggestedAnchor: string
 }
 
 export interface EmergentCandidateGroup {
@@ -129,8 +133,11 @@ function formatDateText(value: unknown): string {
 }
 
 /**
- * 按 anchorNodeLabel || anchorKc || '未挂接现有概念' 分组（保持首次出现顺序）。
- * 组内把可缺省字段归一到展示模型：没有 label/claim 的脏行直接丢弃。
+ * 分组（保持首次出现顺序）：只有 anchorNodeId 非空才算已锚定 → 按主图 canonical label
+ * （anchorNodeLabel）建「锚点概念」组，同 node id 归并；anchorNodeId 为空一律归
+ * 「未挂接现有概念」——即使旧数据把 anchorKc 回填进 anchorNodeLabel，也不能冒充已锚定节点。
+ * 未锚定但 anchorKc 非空 → 写入 suggestedAnchor，由候选卡内虚线弱化提示
+ * 「模型提出锚点：{anchorKc}（主图未找到）」。没有 label/claim 的脏行直接丢弃。
  */
 export function groupEmergentCandidates(candidates: EmergentCandidate[]): EmergentCandidateGroup[] {
   const groups = new Map<string, EmergentCandidateGroup>()
@@ -140,12 +147,16 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
     const label = asText(candidate.label)
     const claim = asText(candidate.claim)
     if (!label && !claim) return
-    const anchor = asText(candidate.anchorNodeLabel) || asText(candidate.anchorKc)
-    const unanchored = !anchor
-    const key = unanchored ? '__unanchored__' : `anchor:${anchor}`
+    const anchorNodeId = asId(candidate.anchorNodeId)
+    const anchorKc = asText(candidate.anchorKc)
+    const anchored = !!anchorNodeId
+    // 已锚定：组名只认 anchorNodeLabel（主图 canonical label），仅防御性缺失时才回落；
+    // 未锚定：不消费 anchorNodeLabel（旧契约可能回填 anchorKc），统一进「未挂接现有概念」。
+    const anchorLabel = anchored ? (asText(candidate.anchorNodeLabel) || anchorKc || '未命名锚点') : ''
+    const key = anchored ? `anchor:${anchorNodeId}` : '__unanchored__'
     let group = groups.get(key)
     if (!group) {
-      group = { key, label: anchor || EMERGENT_UNANCHORED_LABEL, unanchored, items: [] }
+      group = { key, label: anchorLabel || EMERGENT_UNANCHORED_LABEL, unanchored: !anchored, items: [] }
       groups.set(key, group)
     }
     const relation = zhLabel(EMERGENT_RELATION_LABEL, candidate.relation, 'unreviewed')
@@ -176,6 +187,8 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
       pathId: asId(candidate.pathId),
       createdAt,
       createdAtText: formatDateText(createdAt),
+      anchored,
+      suggestedAnchor: anchored ? '' : anchorKc,
     })
   })
   return [...groups.values()]
@@ -245,6 +258,11 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
                     线索置信度 <b>{{ item.confidenceText }}</b>
                   </li>
                 </ul>
+                <p
+                  v-if="item.suggestedAnchor"
+                  class="ecp__suggested"
+                  title="模型为这条候选提出的锚点，在主图概念节点中未找到；仅作弱线索，不算已挂接概念"
+                >模型提出锚点：{{ item.suggestedAnchor }}（主图未找到）</p>
               </div>
               <div class="ecp__card-side">
                 <blockquote v-if="item.quote" class="ecp__quote" :title="item.quote">
@@ -414,6 +432,19 @@ const isAdmin = computed(() => props.audience === 'admin')
 .ecp__tag--unsettled { border-style: dashed; color: var(--wf-text-muted); }
 .ecp__confidence { display: inline-flex; align-items: center; gap: var(--wf-space-1); padding: 1px var(--wf-space-2); border-radius: var(--wf-radius-xs); background: var(--wf-bg-muted); color: var(--wf-text-secondary); font-size: var(--mk-fs-micro); line-height: 1.6; white-space: nowrap; }
 .ecp__confidence b { font-weight: 700; font-variant-numeric: tabular-nums; }
+/* 未命中的模型锚点：只在候选卡内弱提示，不做成实线锚点 pill（不伪装成已挂接概念） */
+.ecp__suggested {
+  display: inline-block;
+  max-width: 100%;
+  margin: var(--wf-space-2) 0 0;
+  padding: 1px var(--wf-space-2);
+  border: 1px dashed var(--ecp-dash);
+  border-radius: var(--wf-radius-xs);
+  color: var(--wf-text-muted);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .ecp__quote { margin: 0; padding: var(--wf-space-2) var(--wf-space-3); border-left: 2px solid color-mix(in srgb, var(--wf-text-muted) 45%, transparent); border-radius: 0 var(--wf-radius-sm) var(--wf-radius-sm) 0; background: var(--wf-bg-surface); }
 .ecp__quote p { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.7; color: var(--wf-text-secondary); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .ecp__foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--wf-space-1) var(--wf-space-3); min-width: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--wf-text-muted); }
