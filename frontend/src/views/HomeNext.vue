@@ -20,7 +20,9 @@
           </div>
         </div>
 
-        <aside class="hn-stage" aria-label="产品示意" ref="stageEl">
+        <!-- 2026-12-20 P2：页脚 Demo 不再指回站点根（https://wenflow.org/ 是本站，等同重载首页）；
+             给 Hero 交互演示一个本页锚点，页脚「产品演示」落到这里。 -->
+        <aside id="demo" class="hn-stage" aria-label="产品演示" ref="stageEl">
           <div class="hn-stage__chat">
             <div class="hn-stage__bar">
               <span>目标规划</span>
@@ -152,7 +154,9 @@
           <router-link to="/">首页</router-link>
           <router-link to="/vision">愿景</router-link>
           <a href="https://github.com/wenflow-org/wenflow" target="_blank" rel="noreferrer">GitHub</a>
-          <a href="https://wenflow.org/" target="_blank" rel="noreferrer">Demo</a>
+          <!-- 2026-12-20 P2：仓库无独立 Demo 路由/域名，原外链是本站根地址（点回自己）。
+               改为本页 Hero 交互演示锚点（真实目标 #demo，平滑滚动同 scrollToHow）。 -->
+          <a href="#demo" @click.prevent="scrollToDemo">产品演示</a>
         </div>
       </div>
     </footer>
@@ -162,6 +166,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useIsDark } from '@/composables/useIsDark';
+import { scrollToDemo, scrollToHow } from '@/utils/homeDemoAnchor';
 
 const isDark = useIsDark();
 import { hasUserSession } from '@/utils/api'
@@ -178,12 +183,6 @@ const steps = [
 
 const primaryPath = computed(() => (loggedIn.value ? '/goal-conversation' : '/register'))
 const primaryLabel = computed(() => (loggedIn.value ? '规划新目标' : '从一个问题开始'))
-
-/** 锚点平滑滚动（2026-11-28）：全局 html smooth 撤除后，锚点平滑在此显式给出。
-    target 取 #how 实际落点（兼容深链带 hash 直开时重复点击）。 */
-function scrollToHow() {
-  document.getElementById('how')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
 
 function syncAuthState() {
   loggedIn.value = hasUserSession()

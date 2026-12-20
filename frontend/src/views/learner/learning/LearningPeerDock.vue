@@ -121,3 +121,15 @@ const emit = defineEmits<{
   (e: 'send-direct', text: string): void;
 }>();
 </script>
+
+<style scoped>
+/* 2026-12-20 P2（r2）：641–1023 时 `.peer-backdrop`（z-index 78，半透明蒙层）原本压在
+   `.learn .peerdock`（z-index 60；只有 ≤640 档才改 80）之上——浮窗被 45% 蒙层盖住，
+   既显得「背景偏透、下面内容透出来」，点浮窗任何位置还会命中蒙层直接关窗。
+   这里只把 641–1023 的浮窗抬到蒙层（78）之上，蒙层仍负责遮住页面内容；不透明度/圆角/
+   阴影/尺寸/交互全不动（1440 与 ≤640 原状，浮窗本身一直是 opaque var(--surface)）。
+   `.peerdock.peerdock` 提高一级特异性，压过页面懒加载样式里同权重的 `.learn .peerdock`。 */
+@media (min-width: 641px) and (max-width: 1023px) {
+  .peerdock.peerdock { z-index: 80; }
+}
+</style>
