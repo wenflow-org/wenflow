@@ -43,4 +43,4 @@
 
 - [LEARNER_STATE_AND_EVALUATION.md](./LEARNER_STATE_AND_EVALUATION.md)：现行 LSS/KTL/LF/LSB 与 PMC 日负荷、ACWR 判据。
 - [LLM_GUARDRAIL_AND_DECISION_POLICY.md](./LLM_GUARDRAIL_AND_DECISION_POLICY.md)：语义判断与确定性守卫的边界（2026-12-20 增补「禁止规则替模型做语义判断」）。
-- [学习入口放开报告](../../audit-reports/learning-real-and-visual-20261217/implementation-20261217/LEARNING-ACCESS-OPEN-FATIGUE-20261220.md)：压力/疲劳不再封锁学习入口。
+- 学习入口放开报告（未入库的审计交付物）：`audit-reports/learning-real-and-visual-20261217/implementation-20261217/LEARNING-ACCESS-OPEN-FATIGUE-20261220.md`；压力/疲劳不再封锁学习入口（提交 `41aaeaa33`）。
