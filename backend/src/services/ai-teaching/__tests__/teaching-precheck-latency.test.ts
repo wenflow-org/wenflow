@@ -33,7 +33,7 @@ describe('教学前置判定：等待预算与上游失败冷却（2026-12-20 r3
   });
 
   it('首试耗尽总预算 → 不再叠加第二次长重试（只判 1 次，快速 fail-open）', async () => {
-    const decideImpl = jest.fn(hangUntilAbort as never);
+    const decideImpl = jest.fn(hangUntilAbort);
     const onMiss = jest.fn();
     const startedAt = Date.now();
     const value = await runTeachingPrecheck(
@@ -47,7 +47,7 @@ describe('教学前置判定：等待预算与上游失败冷却（2026-12-20 r3
   });
 
   it('预算充足时保留一次重试（on 模式首轮可重试）', async () => {
-    const decideImpl = jest.fn(hangUntilAbort as never);
+    const decideImpl = jest.fn(hangUntilAbort);
     await runTeachingPrecheck(
       { message: '我懂了' },
       { decideImpl, maxAttempts: 2, timeoutMs: 20, totalBudgetMs: 9000 }
