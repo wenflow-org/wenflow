@@ -1141,8 +1141,14 @@ describe('课堂阶段条 / 恢复条 / 停止键（2026-12-12 走查）', () =>
   });
 
   it('刷新撞上 409 课堂忙时自动续试覆盖一整轮教学回合，不提前丢到错误页', () => {
-    expect(bare).toContain('const BUSY_RETRY_LIMIT = 8');
-    expect(bare).toContain('Math.min(BUSY_RETRY_MAX_MS, BUSY_RETRY_BASE_MS * bootRetryCount)');
+    /* 2026-12-20 P0：等待逻辑抽到 learningBootBusy.ts（useLearningPageSession 受文件行数冻结），
+       窗口从 ~34s 提到 6 分钟，并用只读 detail.revision 探测提交；非 BUSY 的 409 立即失败。 */
+    const busyHelper = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../learningBootBusy.ts'), 'utf8');
+    expect(busyHelper).toContain('BOOT_BUSY_WAIT_MAX_MS = 6 * 60_000');
+    expect(busyHelper).toContain('Math.min(BOOT_BUSY_RETRY_MAX_MS, BOOT_BUSY_RETRY_BASE_MS * retryCount)');
+    expect(busyHelper).toContain('getActiveSessions');
+    expect(busyHelper).toContain('getSessionDetail');
+    expect(bare).toContain('isBootBusyError');
     expect(bare, '旧的 3 次上限约 9s，撑不过一轮 20s 的教学回合').not.toContain('bootRetryCount < 3');
   });
 });

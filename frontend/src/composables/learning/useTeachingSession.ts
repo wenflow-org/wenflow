@@ -88,6 +88,8 @@ interface SessionErrorPayload { code?: string; message?: string }
 interface SessionErrorShape {
   message?: string;
   code?: string;
+  status?: number;
+  partialStream?: boolean;
   cancelled?: boolean;
   turnTimedOut?: boolean;
   response?: { status?: number; data?: { error?: SessionErrorPayload | string } };
@@ -219,7 +221,14 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
       );
       const nextRev = Number(detail.revision);
       if (!Number.isFinite(nextRev)) return false;
-      if (serverMsgs.length <= msgs.value.length) {
+      /* 判「服务端是否已有更新的助手回复」不能只比条数（2026-12-20 P0）：流式已建 AI 气泡 +
+         乐观 user 气泡时本地条数可与服务端相等；改为条数变多，或末条助手正文与本地末条 AI 不同。 */
+      const localMsgs = msgs.value.filter((m) => !m.failed);
+      const lastServerAi = [...serverMsgs].reverse().find((m) => m.role === 'assistant');
+      const lastLocalAi = [...localMsgs].reverse().find((m) => m.role === 'ai');
+      const serverHasNewerReply = serverMsgs.length > localMsgs.length
+        || (!!lastServerAi && (!lastLocalAi || lastLocalAi.text !== String(lastServerAi.content || '')));
+      if (!serverHasNewerReply) {
         // 没有新回复：只把 revision 追上（可能只是暂停/恢复推进），不重绘已有消息
         if (nextRev > s.revision) s.revision = nextRev;
         return false;
@@ -484,14 +493,24 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
       // 流式气泡可能已有部分内容：移除后展示统一失败气泡
       if (streamingBubbleIndex.value >= 0) msgs.value.splice(streamingBubbleIndex.value, 1);
       const raw = e as SessionErrorShape;
-      const status = Number(raw?.response?.status || 0);
-      /* 后台先落库、前端先失败（流断开/看门狗/409 BUSY）：先按数据库对账。
-         对上了就重建消息区，不再让用户看到“失败”再自己刷新。 */
+      const status = Number(raw?.response?.status || raw?.status || 0);
+      const errorPayload = raw?.response?.data?.error;
+      const staleCode = String(
+        (typeof errorPayload === 'string' ? errorPayload : errorPayload?.code) || raw?.code || ''
+      );
+      /* 后台先落库、前端先失败（流断开/看门狗/409）：先按数据库对账——对上了就重建消息区。
+         看门狗 90s 与后端 commit 可能同秒赛跑（2026-12-20 现场），单次对账可能读不到刚落库的
+         回复：对「超时 / 部分流 / 409」短延迟补查（同 key 撞 in-flight 时等对方跑完再读）。 */
       if (!stopRequested || turnTimedOut) {
-        if (status === 409) await new Promise((resolve) => window.setTimeout(resolve, 1500));
-        if (await reconcileFromServer()) {
-          toast.info('已同步最新回复');
-          return true;
+        const retryDelays = staleCode === 'TEACHING_MESSAGE_IN_FLIGHT'
+          ? [1200, 1500, 1500, 1500, 1500]
+          : (turnTimedOut || raw?.partialStream || status === 409 ? [0, 900, 1500] : [0]);
+        for (const waitMs of retryDelays) {
+          if (waitMs) await new Promise((resolve) => window.setTimeout(resolve, waitMs));
+          if (await reconcileFromServer()) {
+            toast.info('已同步最新回复');
+            return true;
+          }
         }
       }
       if ((e as { turnTimedOut?: boolean })?.turnTimedOut) {
@@ -501,9 +520,7 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
         return false;
       }
       // 陈旧 revision（多标签页/刷新竞态）：同步最新 revision 后重发一次，避免重试死循环
-      const errorPayload = raw?.response?.data?.error;
-      const staleCode = (typeof errorPayload === 'string' ? errorPayload : errorPayload?.code) || raw?.code || '';
-      if (String(staleCode).includes('TEACHING_SESSION_STALE') && session.value && allowStaleRetry) {
+      if (staleCode.includes('TEACHING_SESSION_STALE') && session.value && allowStaleRetry) {
         try {
           const fresh = (await startSessionByMode()) as { revision?: number } | null;
           if (typeof fresh?.revision === 'number') session.value.revision = fresh.revision;

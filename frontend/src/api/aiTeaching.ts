@@ -149,7 +149,9 @@ function streamRequest<T>(
           const payload = data as SseErrorEventPayload | null;
           serverError = { code: payload?.code, status: payload?.status, message: String(payload?.message || errorFallback) };
           if (mode === 'checkpoint') settleReject(asServerError(serverError));
-        } else if (event === 'done' && mode === 'checkpoint') {
+        } else if (event === 'done') {
+          // done 是服务端「本轮已完整结束」的显式信号：所有模式都据此收尾，不再等 TCP EOF
+          // （代理/浏览器可能在 final+done 后不立刻关连接，旧实现要等到 idle 超时才报错）。
           settleOnEnd();
         }
       }
@@ -157,6 +159,9 @@ function streamRequest<T>(
       () => settleOnEnd(),
       (error) => {
         if (settled) return;
+        // final 已到（结果完整）之后连接才被代理截断/重置：按成功收尾，不能当 partialStream
+        // 把已经到手的完整回复丢掉（2026-12-20 P0：final 已到 + 流尾异常 → 旧实现 reject）。
+        if (result !== null) { settled = true; resolve(result); return; }
         settled = true;
         if (mode === 'checkpoint') {
           reject(Object.assign(error instanceof Error ? error : new Error('提交失败'), { transport: !receivedAnything }));

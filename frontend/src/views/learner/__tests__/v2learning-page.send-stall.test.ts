@@ -116,6 +116,8 @@ describe('#111 空 delta 不喂停滞看门狗', () => {
       await vi.advanceTimersByTimeAsync(2_000);
       expect(streamSignal!.aborted, '看门狗应真正中止流式请求').toBe(true);
       await flushPromises();
+      // 2026-12-20：超时后先做多次短延迟对账（0/900/1500ms）再落失败气泡，给 commit 赛跑留窗口
+      await vi.advanceTimersByTimeAsync(3_000);
       await flushPromises();
 
       const failed = w.findAll('.msg--ai').filter((m) => m.text().includes('回复超时'));

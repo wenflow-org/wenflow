@@ -15,6 +15,7 @@ import { aiTeachingAPI, createTeachingIdempotencyKey, type MessageResult } from 
 import { useOpeningSceneViews } from './learningScene';
 import { classifyResume, type ResumeAction } from './resumeDispatch';
 import { nowTime } from './learningChat';
+import { toast } from '@/utils/toast';
 import type { LearningPageRuntime } from './learningPageRuntime';
 import type { LearningPageStage } from './useLearningPageStage';
 import type { LearningPageSession } from './useLearningPageSession';
@@ -50,7 +51,7 @@ export function useLearningPageResume(
     resumedNotice,
   } = rt;
   const { pushMsg, scrollDown, nearBottom } = stage;
-  const { sendDirect, retryLast, streamingBubbleIndex } = page;
+  const { sendDirect, retryLast, streamingBubbleIndex, reconcileFromServer } = page;
 
   /* ---------- 开场景卡片（resumed / continuation / relearn / review） ---------- */
   const {
@@ -270,6 +271,12 @@ export function useLearningPageResume(
     } catch (e) {
       if ((e as { cancelled?: boolean })?.cancelled) return;
       if (streamingBubbleIndex.value >= 0 && !overwrite) msgs.value.splice(streamingBubbleIndex.value, 1);
+      /* final 丢失 / 连接被截断但回合已落库：先按数据库对账，对上了直接展示完整回复，
+         不再把已送达的续讲回成「恢复续讲失败」气泡（2026-12-20 P0 同口径）。 */
+      if (await reconcileFromServer()) {
+        toast.info('已同步最新回复');
+        return;
+      }
       /* 覆盖失败：半截气泡退回原样并标回 incomplete，下次「从这继续」仍会尝试覆盖它，
          而不是在它后面追加第三条。 */
       if (overwrite) overwrite.incomplete = true;

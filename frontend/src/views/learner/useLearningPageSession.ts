@@ -25,6 +25,7 @@ import { toast } from '@/utils/toast';
 import { usePeerAssistant } from './usePeerAssistant';
 import { useTeachingSession } from '@/composables/learning/useTeachingSession';
 import { useExtensionChat } from '@/composables/learning/useExtensionChat';
+import { createBootBusyWaiter, isBootBusyError } from './learningBootBusy';
 import { unwrap } from './unwrap';
 import { formatMsgTime, nowTime } from './learningChat';
 import {
@@ -253,14 +254,15 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
   });
 
   /* ---------- 启动 ---------- */
-  /** 409 TEACHING_SESSION_BUSY 的自动续试（2026-12-01）：后台还在启动/结束上一轮，
-      不再直接把用户丢进错误页；退避后自动重开。
-      2026-12-13 真 C 端走查：一轮教学回合实测 20s+，旧的上限 3 次（约 9s）会在回合结束前
-      就放弃，用户只看到「本节暂时开不了课」。放宽到 8 次、单次最长 5s（约 34s 窗口）。 */
-  const BUSY_RETRY_LIMIT = 8;
-  const BUSY_RETRY_BASE_MS = 1500;
-  const BUSY_RETRY_MAX_MS = 5000;
-  let bootRetryCount = 0;
+  /* 409 TEACHING_SESSION_BUSY 的等待（2026-12-20 P0）：窗口/只读探测/退避见 learningBootBusy.ts。
+     旧实现把任何 409 都当 BUSY 重试 8 次（约 34s）——刷新撞上仍在生成（60–170s）就丢错误页；
+     现在等到回合提交（detail.revision 前进）再 resume，非 BUSY 的 409 立即失败。 */
+  const bootBusy = createBootBusyWaiter({
+    taskId: () => taskId.value,
+    isIniting: () => initing.value,
+    onRetry: () => { void boot({ auto: true }); },
+    onGiveUp: (message) => { initRetrying.value = false; initError.value = message; finishInit(); },
+  });
   /** boot 单飞（2026-12-11 结算后继续练习竞态）：延伸课开场 LLM 实测可跑 50s+，
    *  20s 就亮出的「重新尝试」很容易被点第二下；两次 boot 并发时，先返回的旧请求会把
    *  页面 replace 回总结页，后到的正确结果无处落地。这里保证同一时刻只有一个 boot 生效；
@@ -271,7 +273,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
   function finishInit() {
     window.clearTimeout(rt.initStuckTimer);
     initRetrying.value = false;
-    bootRetryCount = 0;
+    bootBusy.reset();
     initing.value = false;
   }
 
@@ -280,16 +282,18 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     if (bootInFlight && !initStuck.value) return;
     const runId = ++bootRunId;
     bootInFlight = true;
-    if (!opts?.auto) bootRetryCount = 0;
+    if (!opts?.auto) bootBusy.reset();
     initRetrying.value = opts?.auto === true;
     cancelEvaluationRedirect();
     initing.value = true;
     initError.value = '';
     // 开课挂起计时：开场/上下文 LLM 实测可跑 50s+，20s 亮重试会被误点成并发 boot；
     // 放到 60s 再给「重新尝试」，弱网挂起仍有出口。
-    initStuck.value = false;
-    window.clearTimeout(rt.initStuckTimer);
-    rt.initStuckTimer = window.setTimeout(() => { if (initing.value) initStuck.value = true; }, 60000);
+    if (!opts?.auto) {
+      initStuck.value = false;
+      window.clearTimeout(rt.initStuckTimer);
+      rt.initStuckTimer = window.setTimeout(() => { if (initing.value) initStuck.value = true; }, 60000);
+    }
     resumedNotice.value = false;
     assessTarget.value = null;
     confirmCheck.value = null;
@@ -507,7 +511,8 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
               const landed = hasText
                 ? (Array.isArray(detail.messages)
                     && detail.messages.some((m) => m.role === 'user' && String(m.content || '') === inflight.text))
-                : false;
+                : (Array.isArray(detail.messages)
+                    && detail.messages.some((m) => m.role === 'user' && Array.isArray(m.images) && m.images.length >= (inflight.imageCount || 1)));
               if (landed) {
                 clearInflight(s.sessionId);
               } else if (!hasText && (inflight.imageCount || 0) > 0) {
@@ -613,15 +618,11 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
       const errorPayload = err?.response?.data?.error;
       const errorCode = typeof errorPayload === 'string' ? errorPayload : errorPayload?.code;
       const code = String(errorCode || err?.code || '');
-      const busy = err?.response?.status === 409 || code.includes('TEACHING_SESSION_BUSY');
-      // 409 BUSY 是可续跑的内部冲突：后台正在启动/结束上一轮，退避后自动重开，不把用户丢到错误页。
-      if (busy && bootRetryCount < BUSY_RETRY_LIMIT) {
-        bootRetryCount += 1;
+      /* 只有「课堂正在处理另一项操作/启动/结束」的 409 才等待（旧实现见 409 就重试，STALE/
+         PATH_NOT_STARTABLE 也被拖成假重试）。等待期间只读轮询 detail 到 revision 前进再 resume。 */
+      if (isBootBusyError(err, code) && await bootBusy.schedule()) {
         initRetrying.value = true;
         initError.value = '';
-        window.clearTimeout(rt.initStuckTimer);
-        const delay = Math.min(BUSY_RETRY_MAX_MS, BUSY_RETRY_BASE_MS * bootRetryCount);
-        window.setTimeout(() => { void boot({ auto: true }); }, delay);
         return;
       }
       initRetrying.value = false;
