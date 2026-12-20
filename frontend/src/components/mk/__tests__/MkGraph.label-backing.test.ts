@@ -57,13 +57,15 @@ function seriesLabelBlock(): string {
 }
 
 describe('知识图谱：常显标签的避让方式（hideOverlap 管不到节点符号）', () => {
-  it('label 用文字描边避让，不再铺不透明底衬（底衬会把相邻节点切掉一块）', () => {
+  it('label 用同色不透明底衬 + 文字描边挡住穿字虚线（P2 2026-12-20）', () => {
     const label = seriesLabelBlock();
     expect(label, 'label 上没有 textBorder：字会直接压在连线/节点上').toMatch(
       /textBorderWidth\s*:/
     );
-    expect(label, '不透明 backgroundColor 又回来了：会盖住相邻节点').not.toMatch(
-      /backgroundColor\s*:/
+    // 2026-12-20 P2：ECharts 6.1 把连线画在标签之上，只有 textBorder 遮不住字缝里的虚线，
+    // 恢复与画布同色的不透明底衬（padding 收窄到 2/4px）；连线层序同时由 lowerLinkLayer 下压。
+    expect(label, 'label 缺少不透明 backgroundColor：虚线仍会从字缝里穿过').toMatch(
+      /backgroundColor\s*:\s*labelSurface\(dark\)/
     );
   });
 

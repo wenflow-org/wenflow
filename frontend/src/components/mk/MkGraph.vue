@@ -153,6 +153,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useIsDark } from '@/composables/useIsDark'
 import { conceptBandOf, hasMasterySignal } from '@/utils/graphSemantics'
 import { wrapGraphLabel } from '@/utils/graphLabel'
+import { lowerLinkLayer, resolveGraphLabelWrap } from './graphRuntime'
 import { fitLayeredView, layeredGraphPositions } from '@/utils/graphLayout'
 import { graphLabelFontSize } from '@/utils/graphTypography'
 import * as echarts from 'echarts/core'
@@ -678,10 +679,8 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
              不必再套用桌面的 280px 保守阈值（否则手机永远回退力导向）。 */
           minInnerWidth: narrow ? 190 : 280,
           minInnerHeight: narrow ? 140 : 160,
-          /* 压缩后仍要留出的标签像素：窄屏 6 字×12px≈72、四行标签≈69；
-             桌面 12 字≈144、两行≈37（默认 150/46）。低于它就回退力导向，
-             否则同一层节点会被压成一根叠字的竖列。 */
-          ...(narrow ? { minColumnGap: 88, minRowGap: 72 } : {}),
+          /* 桌面 150→88（P1：抽屉开合画布 1103→787、列距 179→109 时不再退回力导向）；窄屏仍 88/72 */
+          ...(narrow ? { minColumnGap: 88, minRowGap: 72 } : { minColumnGap: 88, minRowGap: 46 }),
           /* 间距放宽（2026-12-05 图谱走查）：23 节点 / 51 关系时，260×150 的层间距下
              标签与邻层文字只隔十几像素，连线也从字中间穿过。桌面放到 300×176，
              窄屏仍走 260×150（画布本身就窄，再放宽只会把图压小）。 */
@@ -690,6 +689,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
       )
     : null
   let layeredInsets = baseInsets
+  let layeredPitch = 0 // 分层图实际列距（px）：窄画布折行收紧用
   if (layeredPositions) {
     let minX = Infinity
     let maxX = -Infinity
@@ -705,13 +705,11 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
        不能两轴各自 min(avail, natural)——宽度装不下、高度够用时只缩 x，
        盒宽高比就与数据包围盒脱钩，ECharts 会把整张图非等比铺进去。
        统一缩放系数 + 居中见 fitLayeredView（含单层/单行跨度为 0 的口径）。 */
-    layeredInsets = fitLayeredView(
-      { width: maxX - minX, height: maxY - minY },
-      { width: availW, height: availH },
-      baseInsets,
-      /* HIGHRES-C-02：≥2560 的稀疏分层图放大取景盒（仍等比），不再恒 468×233 缩在中央 */
-      canvasW >= 1700 ? (window.innerWidth >= 3400 ? 2.4 : 2.0) : 1
-    )
+    const spanW = Math.max(1, maxX - minX)
+    const spanH = Math.max(1, maxY - minY)
+    const viewCap = canvasW >= 1700 ? (window.innerWidth >= 3400 ? 2.4 : 2.0) : 1 // HIGHRES-C-02
+    layeredInsets = fitLayeredView({ width: spanW, height: spanH }, { width: availW, height: availH }, baseInsets, viewCap)
+    layeredPitch = (narrow ? 260 : 300) * Math.min(viewCap, availW / spanW, availH / spanH)
   }
   const layered = !!layeredPositions
   /* 分层布局因「同层过挤」被拒（多概念没有前置边）时，力导向需要更松的骨架：
@@ -740,8 +738,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
   /* 2026-12-05 走查：小图（≤8 节点）在宽画布上放宽行宽——4~6 个概念时标签本来就少，
      10~12 字会把「事实信息与情绪信号」这种 9 字名拆成两行；小图放大到 2.4 档后
      横向空间足够，一行读完更清楚。窄画布仍按 6 字（画布本身只有 300 多像素）。 */
-  const perLine = narrow ? 6 : (nodes.length <= 8 ? 14 : (layered ? 12 : 10))
-  const labelLines = narrow ? 4 : 2
+  const { perLine, lines: labelLines } = resolveGraphLabelWrap({ layered, narrow, pitch: layeredPitch, fontSize: labelFontSize, basePerLine: narrow ? 6 : (nodes.length <= 8 ? 14 : (layered ? 12 : 10)) })
   // 命中判据与画出来的点同源：data.map 里顺手抄下的 symbolSize/2（见 symbolPixels）
   lastSymbolHalf = symbolHalves
   /* 首帧缩放档：大图全览时标签按档位关掉（见 labelsOnAt），
@@ -813,9 +810,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           // 大图全览直接不常显标签（见 labelsOnAt）。
           fontSize: labelFontSize,
           lineHeight: 16 * (labelFontSize / 12),
-          /* 2026-11-29：不再铺不透明底衬——白色背景块盖在相邻节点上，会把方块
-             「切掉一大块」（用户实拍：10 个节点里 4 个被削平/只剩底边）。改成与画布
-             同色的文字描边（textBorder）只避让字形边缘，节点保持完整。 */
+          /* P2 虚线穿字（2026-12-20）：ECharts 把连线画在标签之上 → 不透明同色底衬 + lowerLinkLayer 把边降到字下 */
+          backgroundColor: labelSurface(dark),
+          padding: [2, 4],
+          borderRadius: 3,
           textBorderColor: labelSurface(dark),
           textBorderWidth: 3,
           formatter: (params: { name?: string }) => wrapGraphLabel(params?.name ?? '', perLine, labelLines)
@@ -967,7 +965,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                  穿过去（实测「乡土本色·面对面如何决定信息传法」被三条前置线切过），
                  字与线的灰度接近时读不出字形。给标签描一圈画布底色：线到字的边界就断开，
                  不靠加粗或提亮（那会和「已掌握 / 进行中」的语义色抢）。 */
-              textBorderColor: dark ? '#0d0f12' : '#ffffff',
+              textBorderColor: labelSurface(dark),
               textBorderWidth: 3,
               position: highlighted && highlightIndex > 0 ? 'top' : 'bottom'
             },
@@ -1063,6 +1061,7 @@ function render() {
   const dataChanged = sig !== lastGraphSig
   lastGraphSig = sig
   chart.setOption(buildOption(readGraphViewport()), true)
+  lowerLinkLayer(chart)
   if (dataChanged) {
     userRoamed = false
     /* 分层布局的坐标已经按画布算好并扣过留白，再 fit 会把右侧标签区一起缩进去；
@@ -1318,6 +1317,7 @@ onMounted(() => {
   ro = new ResizeObserver(() => {
     const next = el.value?.clientWidth ?? 0
     const nextH = el.value?.clientHeight ?? 0
+    if (!next || !nextH) return // 过渡/隐藏时读到 0 不能 resize 成 0
     /* 宽高任一变化都要 resize：宿主把画布高度交给 flex 后，窗口变高/图例换行/卡片留白
        都会只改高度不改宽度（此前 `next === width.value` 直接 return，画布尺寸留在旧值） */
     if (next === width.value && nextH === boxHeight.value) return
