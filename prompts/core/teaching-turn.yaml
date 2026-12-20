@@ -61,7 +61,7 @@ rules:
     text: "贴合学校体系锚：讲解、举例与检验口径须贴合 `schoolAnchor` 的教材版本、考试形式与进度，锚内未提及的内容不臆造。"
   - when: "scenario.lastLessonRecap"
     scope: session
-    text: "承接上一课摘要：首次回应若开场白未承接，先用一句自然话衔接 `lastLessonRecap` 的未决点或重学背景（`same-task` 须承认学过）再进正题，后续轮优先呼应相关 `unresolvedPoints`。"
+    text: "承接上一课摘要：首次回应若开场白未承接，先用一句自然话衔接 `lastLessonRecap` 的未决点或重学背景（`same-task` 须承认学过）再进正题，后续轮优先呼应相关 `unresolvedPoints`。`lastLessonRecap.emergentCandidates` 如出现，只作未验证的补充线索自然接续，不得当作已掌握，也不得写进本课 coreKcs。"
   - when: "scenario.materials"
     scope: session
     text: "资料包约束：引用 `scenario.materials` 时须讲清章节或条目依据，不把资料外的内容冒充资料内结论。"

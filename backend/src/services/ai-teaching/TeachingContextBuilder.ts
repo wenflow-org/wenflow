@@ -25,6 +25,7 @@ import { getActiveForConcepts } from '../learner/misconception-ledger.service';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { buildMasteredLastSeenAtMap } from './anchor-probe-emit';
 import { logger } from '../../utils/logger';
+import { buildEmergentCandidateFeed, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from './emergent-kc-candidates';
 import { conceptRegistryService } from '../learner/concept-registry.service';
 import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 // 2026-10-24 架构优化批 1 拆分：类型与纯助手迁至 teaching-context-* 四模块；此处再导出保持既有导入路径
@@ -421,6 +422,25 @@ async function buildTeachingScenarioContextImpl(
       currentStageNumber: Number.isFinite(Number(milestone.stageNumber)) ? Number(milestone.stageNumber) : 1,
       milestoneTitle: milestone.title || milestone.goal || '当前阶段',
     });
+    // 上一课涌现候选（2026-12-20）：只读、带 quote 的未验证候选，供下节课开场/教学自然接续；
+    // 不进入 taskKcs / coreKcs / 本课评价。读取失败不影响开课（recap 照常）。
+    let emergentCandidates: NonNullable<TeachingScenarioContext['lastLessonRecap']>['emergentCandidates'] = [];
+    if (recap) {
+      try {
+        const candidateRows = await prisma.learner_evidence.findMany({
+          where: { userId, pathId: path.id, evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY },
+          orderBy: { occurredAt: 'desc' },
+          take: 10,
+          select: { payload: true, taskId: true },
+        });
+        emergentCandidates = buildEmergentCandidateFeed(candidateRows, 3);
+      } catch (error) {
+        logger.warn('[teaching-context] 上一课涌现候选读取失败（best-effort）', {
+          userId, pathId: path.id, error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    const recapWithEmergent = recap && emergentCandidates.length ? { ...recap, emergentCandidates } : recap;
     // 真实侧时间信号：优先"同路径最近一节已完成课"的 endTime；查询无果/异常时兜底用 recap 源课 endTime。
     // 无任何前序（含 endTime）→ null，调用方省略 controls.temporalGap，行为与改造前一致。
     const latestPriorSessionEndTime = await fetchLatestPriorSessionEndTime({
@@ -449,6 +469,7 @@ async function buildTeachingScenarioContextImpl(
                 actionPlan: recap.sameTaskHistory?.lastActionPlan || [],
                 newlyMastered: [],
                 stillLearning: recap.unresolvedPoints,
+                ...(recapWithEmergent?.emergentCandidates?.length ? { emergentCandidates: recapWithEmergent.emergentCandidates } : {}),
               }
             : null,
           sameTask: sameTaskSessions > 0 && recap?.relation === 'same-task'
@@ -465,7 +486,7 @@ async function buildTeachingScenarioContextImpl(
         }
       : null;
     return {
-      lastLessonRecap: recap,
+      lastLessonRecap: recapWithEmergent,
       temporalGap: gap,
       priorLearningContext: priorContext,
     };

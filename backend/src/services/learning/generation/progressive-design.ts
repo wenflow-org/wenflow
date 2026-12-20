@@ -20,6 +20,11 @@ import type { StageDesignNextJobPayload } from '../../jobs/handlers/learning-pat
 import { ownerContextOverride } from './owner-context';
 import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
 import { parseSessionArtifacts } from '../../ai-teaching/checkpoint-shared';
+import {
+  buildEmergentCandidateFeed,
+  EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
+  type EmergentKcCandidateFeedItem,
+} from '../../ai-teaching/emergent-kc-candidates';
 
 /**
  * 渐进式 stage 设计开关（2026-11-18 起默认开启）。
@@ -67,6 +72,11 @@ export interface PreviousStageOutcome {
   parkingLotTopics?: string[];
   /** 停车区里标记为先修缺口的条目（≤5，下一阶段先补） */
   prerequisitePatches?: string[];
+  /**
+   * 上一阶段课堂涌现的候选知识点（2026-12-20）：契约外新点 / 学生总结 / 教师补充等，
+   * 带原始 quote（≤5）。**仅是未验证候选**，不是已掌握事实；不得写进旧 coreKcs 或当验收已过。
+   */
+  emergentKcCandidates?: EmergentKcCandidateFeedItem[];
 }
 
 const SIGNAL_CAP = 5;
@@ -222,6 +232,33 @@ export async function buildPreviousStageOutcome(
 
     const lessonReportSignals = extractLessonReportSignals(stageSessions);
 
+    // 课堂涌现候选回流（2026-12-20）：只读 kc:emergent-candidate ledger，按上一阶段各课候选聚合，
+    // 仅带原话 quote 的条目进入设计输入；不读本课 coreKcs / 不改任何 gate 事实。
+    let emergentKcCandidates: EmergentKcCandidateFeedItem[] = [];
+    if (stageSessions.length > 0) {
+      try {
+        const candidateRows = await prisma.learner_evidence.findMany({
+          where: {
+            userId,
+            pathId,
+            evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
+            sessionId: { in: stageSessions.map((session) => session.id) },
+          },
+          orderBy: { occurredAt: 'desc' },
+          take: 20,
+          select: { payload: true, taskId: true },
+        });
+        emergentKcCandidates = buildEmergentCandidateFeed(candidateRows);
+      } catch (error) {
+        logger.warn('[progressive-design] 涌现候选读取失败（best-effort，其他信号照常）', {
+          pathId,
+          userId,
+          previousStageNumber,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
     const outcome: PreviousStageOutcome = {
       source: 'learner-snapshot',
       previousStageNumber,
@@ -229,6 +266,7 @@ export async function buildPreviousStageOutcome(
       // 课堂契约回流（2026-11-19）：未达成 KC / 独立证据缺口 / 终检未过 / 停车区先修补丁
       // 都作为「已发生的学习事实」进入下一阶段设计输入；无 lessonReport 的旧课不产生这些键。
       ...lessonReportSignals,
+      ...(emergentKcCandidates.length ? { emergentKcCandidates } : {}),
       // 动态规划（2026-10-17）：不只传「哪几个概念没掌握」，还传系统对下一阶段的建议方向
       // 与当前负荷档——path-task-design 据此决定坡度、补强位置与任务可调整性，而不是只看到
       // 一份概念清单后自行猜测该加速还是减速。
@@ -276,6 +314,7 @@ export async function buildPreviousStageOutcome(
       exitTicketGaps: outcome.exitTicketGaps?.length || 0,
       parkingLot: outcome.parkingLotTopics?.length || 0,
       prerequisitePatches: outcome.prerequisitePatches?.length || 0,
+      emergentKcCandidates: outcome.emergentKcCandidates?.length || 0,
     });
     return outcome;
   } catch (error) {

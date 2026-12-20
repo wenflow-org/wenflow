@@ -33,6 +33,7 @@ import { flushPendingObservations } from './teaching-observer.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { loadTeachingMessagesWithIds } from './teaching-session-message-store';
 import { emitTransferEvidenceForSession } from './transfer-evidence';
+import { captureEmergentKcCandidatesForSession } from './emergent-kc-candidates';
 import { countTeachingAssistantTurns } from './teaching-main-transcript';
 import {
   buildClassroomEvent,
@@ -913,9 +914,12 @@ export async function endSession(
       // 信号/流式意向，保留 userId/sessionId/traceId 等追溯；judge 仍有自己的 20s 预算。
       const detachedRequestContext = { ...getRequestContext(), abortSignal: undefined, streamRequest: undefined };
       void runWithContext(detachedRequestContext, async () => {
+        let sessionMessagesWithIds: Awaited<ReturnType<typeof loadTeachingMessagesWithIds>> | null = null;
         try {
+          if (session.mode === 'tutor' && (evidenceV2 || process.env.KC_EMERGENT_CANDIDATES !== '0')) {
+            sessionMessagesWithIds = await loadTeachingMessagesWithIds(session.id);
+          }
           if (evidenceV2 && session.mode === 'tutor' && session.learningPathId && session.taskId) {
-            const evidenceMessages = await loadTeachingMessagesWithIds(session.id);
             const evidenceOutcome = await emitTransferEvidenceForSession({
               session: {
                 id: session.id,
@@ -925,7 +929,7 @@ export async function endSession(
                 mode: session.mode,
               },
               context,
-              messages: evidenceMessages,
+              messages: sessionMessagesWithIds ?? [],
               enabled: evidenceV2,
               // P2 双 judge 影子：默认随 evidence-v2 开启（可用 TRANSFER_EVIDENCE_SHADOW=0 关闭）；
               // B 用网关已登记模型（默认 agnes-2.5-flash，可用 TRANSFER_EVIDENCE_SHADOW_MODEL 覆盖）。
@@ -947,6 +951,41 @@ export async function endSession(
           }
         } catch (error) {
           logger.warn('[transfer-evidence] 收束后取证失败（fail-open，不影响收束）', {
+            sessionId: session.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        // 涌现知识点候选（P0，2026-12-20）：只写 kc:emergent-candidate 候选账本，不改本课 coreKcs/gate；
+        // 与 evidence writer 同一条 detached 链，失败只告警。
+        try {
+          if (session.mode === 'tutor' && session.learningPathId && session.taskId && process.env.KC_EMERGENT_CANDIDATES !== '0') {
+            const candidateMessages = sessionMessagesWithIds ?? await loadTeachingMessagesWithIds(session.id);
+            const candidateOutcome = await captureEmergentKcCandidatesForSession({
+              session: {
+                id: session.id,
+                userId: session.userId,
+                learningPathId: session.learningPathId,
+                taskId: session.taskId,
+                mode: session.mode,
+              },
+              context,
+              lessonContract: sessionArtifacts.lessonContract,
+              knowledgeState: session.knowledgeState,
+              wrapup: finalWrapup,
+              parkingLot: sessionArtifacts.lessonReport?.parkingLot,
+              messages: candidateMessages,
+            });
+            if (candidateOutcome.candidates > 0) {
+              logger.info('[emergent-kc] 课后候选已记录（只读候选层，不影响课堂 gate）', {
+                sessionId: session.id,
+                candidates: candidateOutcome.candidates,
+                written: candidateOutcome.written,
+                sources: candidateOutcome.sources,
+              });
+            }
+          }
+        } catch (error) {
+          logger.warn('[emergent-kc] 收束后候选抽取失败（fail-open，不影响收束）', {
             sessionId: session.id,
             error: error instanceof Error ? error.message : String(error),
           });

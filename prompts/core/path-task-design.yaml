@@ -58,7 +58,7 @@ inputs:
   - name: previousStageOutcome
     type: object?
     ref: sandbox:path.previousStageOutcome
-    desc: 上一阶段真实学习结果（动态规划信号）：{source, previousStageNumber, fragileConcepts[], strugglingConcepts[], prerequisiteGaps[], stillLearning[], recommendation?, reasonCodes?, fatigueRisk?, paceMode?, contractGaps[]?, weakKcs[]?, exitTicketGaps[]?, parkingLotTopics[]?, prerequisitePatches[]?}。这是**已发生的学习事实**而非建议
+    desc: 上一阶段真实学习结果（动态规划信号）：{source, previousStageNumber, fragileConcepts[], strugglingConcepts[], prerequisiteGaps[], stillLearning[], recommendation?, reasonCodes?, fatigueRisk?, paceMode?, contractGaps[]?, weakKcs[]?, exitTicketGaps[]?, parkingLotTopics[]?, prerequisitePatches[]?, emergentKcCandidates[]?}。`emergentKcCandidates` 是上一阶段课堂涌现的**未验证候选**（label/claim/source/quote/messageId），不是已掌握事实；其余字段是**已发生的学习事实**而非建议
 rules:
   - 职责边界：只服务当前 `milestone`，不重写路径方向、不改阶段目标；不预设完整教案、话术或周计划。
   - 知识主张先于任务包装（P1）：任务验收写「学习者要能对什么作出什么判断/解释/纠错/迁移」，不写操作步骤清单、字数零件或「指出两处不符」这类与学科主张脱钩的流水线。path-kc-mapping 会为每个 KC 产出 claim + criteria，并把 criteria 写回本任务验收；题面与验收围着 claim 的边界与误区组织。
@@ -92,7 +92,7 @@ rules:
     text: "真实动作前置：涉及外部真实操作（投递/发布/上线等）时，`currentStageNumber ≤ 2` 须安排首次真实动作任务，后半段须有至少 1 个真实约束下的综合演练。"
   - when: "previousStageOutcome"
     scope: turn
-    text: "学习信号驱动动态伸缩：针对真实薄弱点（`strugglingConcepts`/`stillLearning`）或 `prerequisiteGaps`/`prerequisitePatches` 在前段先补后进（≤1–2 个 `core` 任务）；`contractGaps`/`weakKcs` 融入主线课带过；`recommendation=accelerate` 合并同族留额度深挖，`reinforce`/`slow_down` 或 `fatigueRisk=high` 放缓密度；`parkingLotTopics` 只作 ≤2 个相关拓展线索。"
+    text: "学习信号驱动动态伸缩：针对真实薄弱点（`strugglingConcepts`/`stillLearning`）或 `prerequisiteGaps`/`prerequisitePatches` 在前段先补后进（≤1–2 个 `core` 任务）；`contractGaps`/`weakKcs` 融入主线课带过；`recommendation=accelerate` 合并同族留额度深挖，`reinforce`/`slow_down` 或 `fatigueRisk=high` 放缓密度；`parkingLotTopics` 只作 ≤2 个相关拓展线索。`emergentKcCandidates` 是尚未验证的课堂涌现候选（带 quote）：仅在切合本阶段目标与概念边界、不与已学重复时，最多吸纳 1–2 个为独立的小任务/边界或迁移环节；不得把它们写进旧 coreKcs，不得当作已掌握，不得挤占主线；以候选的 claim/quote 为限不编造，未采用的不硬塞。"
   - when: "repairHints"
     scope: turn
     text: "重排可保留性：压缩（`replanRatio<1`）优先删 `flexible` 任务并保住 `preserveCoreTasks`、综合实战与 `consolidate`；补强（`replanRatio>1`）对准薄弱概念，已完成能力不重教；有 `materialBodyViolations` 时逐条补齐材料或删悬空承诺。"
