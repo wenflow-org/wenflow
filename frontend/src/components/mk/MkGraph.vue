@@ -154,7 +154,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useIsDark } from '@/composables/useIsDark'
 import { conceptBandOf, hasMasterySignal } from '@/utils/graphSemantics'
 import { wrapGraphLabel } from '@/utils/graphLabel'
-import { GRAPH_DIM_OPACITY, bandColorOf, fitLayeredWithOverlay, hoverFocusState, hoverLinkSets, lowerLinkLayer, resolveGraphLabelWrap } from './graphRuntime'
+import { GRAPH_DIM_OPACITY, bandColorOf, dismissHoverIfAny, escapeGraphHtml, fitLayeredWithOverlay, hoverFocusState, hoverLinkSets, lowerLinkLayer, resolveGraphLabelWrap, syncHoverBeforeRender } from './graphRuntime'
 import { layeredGraphPositions } from '@/utils/graphLayout'
 import { graphLabelFontSize } from '@/utils/graphTypography'
 import * as echarts from 'echarts/core'
@@ -359,14 +359,6 @@ function labelSurface(dark: boolean): string {
     if (v) return v
   }
   return dark ? '#161b22' : '#ffffff'
-}
-
-/** tooltip formatter 输出的是 HTML：label 来自概念名（课程/用户数据），
- *  不转义会把名字里的 & <> 直接吃进标记——既毁排版也是注入面 */
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (ch) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] ?? ch
-  ))
 }
 
 /** ECharts 实例的私有取模型面（类型层未公开，运行时稳定）：力导向节点布局的唯一来源。
@@ -758,7 +750,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           ? '未评估'
           : `${Math.round(node.masteryScore * 100)}%`
         return [
-          `<b>${escapeHtml(node.label)}</b>`,
+          `<b>${escapeGraphHtml(node.label)}</b>`,
           `${node.level === 'concept' ? '核心概念' : '知识组件'}`,
           `掌握度：${mastery}`,
           `提取次数：${node.extractionCount ?? 0}`
@@ -1014,6 +1006,8 @@ function render() {
   const themeChanged = Boolean(chart) && chartTheme !== resolvedTheme.value
   /* r4：先抄 viewport 再 dispose（旧顺序→null→zoom=1；force 93 节点暗→亮后溢出，仅 57/93 在画内） */
   const viewBeforeDispose = readGraphViewport()
+  /* r5：旧实例 dispose 后 hover 的 mouseout 不会再触发；不清悬停会把新图整片按 hover 档压暗（只剩标签） */
+  syncHoverBeforeRender(hoveredIdRef, themeChanged, visibleNodes.value.map((n) => n.id))
   if (chart && chartTheme !== resolvedTheme.value) {
     chart.dispose()
     chart = null
@@ -1171,7 +1165,10 @@ function bindZrInteractions(instance: echarts.ECharts) {
     }
     if (e.target) return
     cursorTarget.style.cursor = 'grab'
+    /* 重建/数据换新后旧 mouseout 可能丢失：空白命中与离开画布都退出悬停（防 hover 档压暗） */
+    dismissHoverIfAny(hoveredIdRef, render)
   })
+  zrender.on('globalout', () => dismissHoverIfAny(hoveredIdRef, render))
   zrender.on('mousedown', (e: { target?: unknown }) => {
     if (!cursorTarget) return
     if (!e.target) {

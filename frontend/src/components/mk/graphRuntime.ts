@@ -171,6 +171,42 @@ export function hoverFocusState(hoveredId: string | null, selectedId: string | n
   return { active: Boolean(hoveredId) && !onSelected, onSelected }
 }
 
+/**
+ * 渲染前收敛悬停状态（2026-12-21 r5）。
+ *
+ * 主题切换会 dispose 旧 ECharts 实例再 init：旧实例上那次 hover 的 mouseout 再也不会触发，
+ * 新实例又不知道鼠标还停在节点上。若把 hoveredId 原样带进 buildOption，hoverActive=true，
+ * 整图会按 hover 档压暗（暗 0.18 节点 / 0.12 连线，亮 0.35 / 0.3），只剩标签可见；
+ * 切回亮色仍沿用同一个悬停 id，移动鼠标也不会恢复，只有切走页面 remount 才清掉。
+ * 所以主题重建必须丢掉瞬时悬停；数据轮询后节点 id 已不在可见集时同理。
+ */
+export function resolveHoverIdForRender(
+  hoveredId: string | null,
+  themeChanged: boolean,
+  visibleNodeIds: readonly string[]
+): string | null {
+  if (!hoveredId) return null
+  if (themeChanged) return null
+  return visibleNodeIds.includes(hoveredId) ? hoveredId : null
+}
+
+type HoverIdRef = { value: string | null }
+export function syncHoverBeforeRender(hoverRef: HoverIdRef, themeChanged: boolean, visibleNodeIds: readonly string[]): void {
+  hoverRef.value = resolveHoverIdForRender(hoverRef.value, themeChanged, visibleNodeIds)
+}
+export function dismissHoverIfAny(hoverRef: HoverIdRef, rerender: () => void): void {
+  if (!hoverRef.value) return
+  hoverRef.value = null
+  rerender()
+}
+
+/** tooltip 输出 HTML：概念名来自课程/用户数据，必须转义 &<>"'（原 MkGraph 内联，挪出以控体积）。 */
+export function escapeGraphHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] ?? ch
+  ))
+}
+
 /** hover 链路集合：悬停节点 + 邻点 + 入/出边键（与 MkGraph 原内联逻辑同口径）。 */
 export function hoverLinkSets<T extends { fromConceptId: string; toConceptId: string; relation: string }>(
   hoveredId: string | null,

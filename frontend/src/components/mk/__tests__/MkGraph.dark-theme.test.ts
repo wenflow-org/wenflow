@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { BAND_COLOR_TOKENS, GRAPH_DIM_OPACITY, bandColorOf, lowerLinkLayer, overlayPanShift } from '../graphRuntime'
+import { BAND_COLOR_TOKENS, GRAPH_DIM_OPACITY, bandColorOf, lowerLinkLayer, overlayPanShift, resolveHoverIdForRender } from '../graphRuntime'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const mkGraph = readFileSync(resolve(here, '../MkGraph.vue'), 'utf8')
@@ -179,5 +179,27 @@ describe('已掌握等四档节点色 = 图例同一 token（暗色/亮色/主�
     const labelFn = /function labelSurface\(dark: boolean\): string \{[\s\S]*?\n\}/.exec(mkGraph)?.[0] ?? ''
     expect(labelFn).toContain("return dark ? '#161b22' : '#ffffff'")
     expect(labelFn).not.toMatch(/#2a2c30/)
+  })
+})
+
+describe('主题重建/数据换新后的悬停态：不能把新图留在 hover 压暗档（2026-12-21 r5）', () => {
+  /* 现场复现（a123 机翼路径，键盘切主题不移动鼠标）：hover 节点 cpt_… 后 light→dark，
+     old chart dispose 导致 mouseout 永不触发；新图 hoveredId 仍在 → 节点 0.18 / 边 0.12，
+     只剩标签与高亮邻域；切回亮色仍是 0.35/0.3，移动鼠标/等待都不恢复，切走页面才清。 */
+  it('主题切换必清悬停；同主题重建且节点仍在才保留；轮询换掉节点 id 也清', () => {
+    expect(resolveHoverIdForRender('cpt_a', true, ['cpt_a', 'cpt_b'])).toBeNull()
+    expect(resolveHoverIdForRender('cpt_a', false, ['cpt_a', 'cpt_b'])).toBe('cpt_a')
+    expect(resolveHoverIdForRender('cpt_old', false, ['cpt_new', 'cpt_b'])).toBeNull()
+    expect(resolveHoverIdForRender(null, false, ['cpt_a'])).toBeNull()
+  })
+
+  it('MkGraph.render 在 dispose 重建前收敛 hoveredId，且移到空白画布时兜底清悬停', () => {
+    expect(mkGraph).toMatch(/syncHoverBeforeRender\(hoveredIdRef, themeChanged, visibleNodes\.value\.map\(\(n\) => n\.id\)\)/)
+    // 必须在本次 dispose 之前清掉，否则 buildOption 仍把旧 hover 带进暗色 hover 档
+    expect(mkGraph.indexOf('syncHoverBeforeRender(hoveredIdRef, themeChanged')).toBeLessThan(mkGraph.indexOf('chart.dispose()'))
+    // zrender mousemove 的空白命中分支：即使旧 mouseout 没来也要退出悬停
+    expect(mkGraph).toMatch(/dismissHoverIfAny\(hoveredIdRef, render\)/)
+    // 指针离开画布（去点主题菜单）也有 globalout 兜底
+    expect(mkGraph).toMatch(/zrender\.on\('globalout', \(\) => dismissHoverIfAny\(hoveredIdRef, render\)\)/)
   })
 })
