@@ -40,12 +40,14 @@
     max-width: min(640px, 100%);
   }
 
-  /* 学习者详情·目标对话：长目标摘要允许在 4K 左栏内折行显示全文（不再单行省略）。
-     仅作用于目标对话小节；其余 MkRow（最近课堂等）保持原样。 */
+  /* 学习者详情·目标对话：4K 宽屏允许折到两行（不再单行省略），但必须限行——
+     此前只去掉 ellipsis 没加 clamp，超长目标会无限撑高左栏。完整文本仍在 title。 */
   .mk-page.ld .ld-goalsub .mk-row__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
+    overflow: hidden;
     overflow-wrap: anywhere;
   }
 }

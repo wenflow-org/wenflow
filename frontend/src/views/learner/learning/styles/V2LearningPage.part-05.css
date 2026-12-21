@@ -180,6 +180,8 @@
   background: color-mix(in srgb, var(--blue, #3b82f6) 10%, transparent);
   padding: 0 4px;
   border-radius: 4px;
+  /* 跨行强调：每行独立圆角/内衬，不让底色从第二行半字处断开 */
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
 /* 暗色的强调规则必须走 :deep()：v-html 注入的 <strong> 不带 scopeId，
    普通写法编译成 `strong[data-v-x]` 永远匹配不上（这条以前就是这么失效的）。 */
@@ -188,6 +190,7 @@
   color: #f8fafc;
   font-weight: 600;
   background: rgba(96, 165, 250, 0.16);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
 
 /* 斜体：中文没有真斜体，靠字重与色阶表达，不硬用 oblique（会把汉字挤成歪的） */

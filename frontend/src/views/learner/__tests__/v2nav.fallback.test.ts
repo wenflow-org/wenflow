@@ -74,13 +74,13 @@ describe('V2Nav 用户兜底名（P3-1）', () => {
     expect(menuRule).toContain('max-width: min(calc(320px * var(--mk-fs-scale)), calc(100vw - 24px))');
   });
 
-  it('资料库常驻顶栏与底部 dock（不再只藏头像菜单），dock 列数跟 6 项一致', async () => {
+  it('资料库常驻顶栏与底部 dock，头像菜单不再重复放一份', async () => {
     const w = await mountNav();
     expect(w.find('.v2nav-topnav').text()).toContain('资料库');
     expect(w.findAll('.v2nav__dock-item').length).toBe(6);
     expect(w.find('.v2nav__dock').text()).toContain('资料库');
-    // 头像菜单里的旧捷径保留，不加第二份实现
-    expect(w.find('.v2nav__menu').text()).toContain('资料库');
+    // 2026-12-21 用户截图：顶栏已有资料库，头像菜单里再放一条是重复入口 → 撤掉旧捷径
+    expect(w.find('.v2nav__menu').text()).not.toContain('资料库');
   });
 
   it('资料库与其余 5 项同源同序：顶栏与 dock 都从 items 渲染，链接可直接点到 /library', async () => {

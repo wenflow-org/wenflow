@@ -172,4 +172,41 @@ describe('#111 空 delta 不喂停滞看门狗', () => {
 
     w.unmount();
   });
+
+  /**
+   * 2026-12-20 r3：已出 delta 后 sse idle 超时（transport=true + partialStream=true）。
+   * 旧实现只看 transport 就回退非流式：删掉已上屏正文、置 streamingBubbleIndex=-1（只剩三个点、
+   * 没有「本回合仍在生成…」），还会用同 key 再打一次非流式、整套重跑模型。
+   * 已有内容按 partialStream 契约不重发：交给 doSend 的持续只读对账，落库后还原完整回复。
+   */
+  it('已出 delta 后 idle 超时（transport+partialStream）：不回退重跑，只读对账还原已落库回复', async () => {
+    const w = await mountPage();
+    api.streamSendMessage.mockImplementation((_sid: string, _text: string, _rev: number, handlers: { onDelta: (t: string) => void }) => {
+      handlers.onDelta('已经流出的正文');
+      return Promise.reject(Object.assign(new Error('连接空闲超时，请重试'), { transport: true, partialStream: true }));
+    });
+    api.getSessionDetail.mockResolvedValue({
+      revision: 3,
+      pendingCheckpoint: null,
+      knowledgePoints: [],
+      messages: [
+        { role: 'assistant', content: '我们开始吧。', timestamp: '2026-12-20T09:39:00.000Z' },
+        { role: 'user', content: '从背景和核心概念讲起', timestamp: '2026-12-20T09:43:04.000Z' },
+        { role: 'assistant', content: '后台已经写完的完整讲解。', timestamp: '2026-12-20T09:46:10.000Z' },
+      ],
+    });
+
+    await w.find('.composer__textarea').setValue('从背景和核心概念讲起');
+    await w.find('.composer__textarea').trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    await flushPromises();
+    await flushPromises();
+
+    expect(api.sendMessage, '已有内容不得回退非流式重跑').not.toHaveBeenCalled();
+    expect(w.text(), '对账后应还原落库的完整回复').toContain('后台已经写完的完整讲解。');
+    expect(w.findAll('.msg--ai').filter((m) => m.text().includes('这次回复失败了'))).toHaveLength(0);
+    expect(w.find('.composer__send--stop').exists(), '收尾后发送键必须复位').toBe(false);
+
+    w.unmount();
+  });
 });

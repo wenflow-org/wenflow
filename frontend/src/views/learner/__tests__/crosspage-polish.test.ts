@@ -27,6 +27,7 @@ const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');
 
 const graph = read('../../../components/mk/MkGraph.vue');
+const runtime = read('../../../components/mk/graphRuntime.ts');
 const explorer = read('../../../components/mk/MkGraphExplorer.vue');
 const km = read('../V2KnowledgeMap.vue');
 const v2css = readCssBundle(resolve(here, '../v2.css'));
@@ -118,13 +119,13 @@ describe('知识图谱：聚拢、取景与选中态', () => {
     expect(strip(graph)).toMatch(/resetView: \(\) => \{\s*userRoamed = false[\s\S]*?fitGraphView\(lastLooseFallback \? 96 : 48\)/);
   });
 
-  it('选中态：非关联节点 0.42、连线 0.55，选中节点只亮蓝描边', () => {
-    expect(graph).toContain("dimmed === 'select' ? 0.42 : 1");
-    /* 2026-12-05 图谱走查：连带边从 0.3 抬到 0.55。
-       51 条关系铺满画布时实色连线会把 23 个节点压成毛线团（用户原话「一眼看不出主干在哪」），
-       常态降到 0.55 让主干先立住；选中时邻接边回 1、无关边压到 0.55，两级才分得开。
-       源码是带论证的有意改动，断言随之从 0.3 跟到 0.55。 */
-    expect(graph).toMatch(/touchesSelected \? 1 : 0\.55/);
+  it('选中态：暗色维持 0.42/0.55，亮色用更高 dim 档（0.75/0.88，避免叠白底隐身），选中节点只亮蓝描边', () => {
+    /* 2026-12-21 r4：亮色下 0.42 节点（unknown #5f6f8c→#bcc3cf，对比 1.77:1）与 0.55 连线
+       （#b9bec7→#d9dbe0，1.39:1）几乎隐身；改由 graphRuntime.GRAPH_DIM_OPACITY 按主题给值。 */
+    expect(graph).toMatch(/dimmed === 'select' \? dim\.nodeSelect : 1/);
+    expect(graph).toMatch(/touchesSelected \? 1 : dim\.edgeSelect/);
+    expect(runtime).toMatch(/dark: \{ nodeSelect: 0\.42, nodeHighlight: 0\.48, nodeHover: 0\.18, edgeSelect: 0\.55, edgeHoverOther: 0\.12 \}/);
+    expect(runtime).toMatch(/light: \{ nodeSelect: 0\.75, nodeHighlight: 0\.7, nodeHover: 0\.35, edgeSelect: 0\.88, edgeHoverOther: 0\.3 \}/);
     expect(graph).toMatch(/selectedIdRef\.value === node\.id\s*\n\s*\? '#2563eb'/);
   });
 });

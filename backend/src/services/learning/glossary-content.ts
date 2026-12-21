@@ -80,16 +80,16 @@ export interface GlossaryTerm {
 
 export const GLOSSARY_TERMS: GlossaryTerm[] = [
   // ---- 概念 ----
-  { term: 'Agent', category: 'concept', def: '编排里的角色节点（如 goal-agent），负责一个阶段的产出', where: 'Agent 拓扑页' },
+  { term: 'Agent', category: 'concept', def: '编排里的角色节点（如 goal-agent），负责一个阶段的产出', where: '字段流转页' },
   { term: 'Skill', category: 'concept', def: '一个可被编排调用的能力单元：有核心 prompt 文件与入口处理，挂在某个 Agent 下', where: 'Skill 目录页' },
-  { term: '编排文件', category: 'concept', def: 'prompts/orchestration/<阶段>.yaml：字段路由的唯一声明源，描述"谁产出什么、往哪路由"', where: '编排结构 → 字段路由 tab →「编排文件」按钮' },
+  { term: '编排文件', category: 'concept', def: 'prompts/orchestration/<阶段>.yaml：字段路由的唯一声明源，描述"谁产出什么、往哪路由"', where: '字段流转 →「查看编排文件」按钮' },
 { term: '户口簿', category: 'concept', def: 'prompts/skills.yaml：全部 Skill 的登记册（注册表），Skill 目录「已上线」统计与健康检查 W1/W2/W3 以此为准' },
   { term: '契约', category: 'concept', def: 'Agent/Skill 与平台之间的"服务约定"：展示名、职责、输入输出结构；manifest 是 v4 契约的唯一声明处' },
   { term: 'manifest', category: 'concept', def: 'prompts/manifests/<skill>.yaml：Skill 的运行时契约文件（prompt 契约、模型参数、失败策略）' },
   { term: 'gateway 注册', category: 'concept', def: 'Skill 在运行时接线（gateway）里的注册状态，决定它能否被编排调用' },
   { term: 'ACTIVE prompt', category: 'concept', def: '数据库里标记为"当前生效"的 prompt 版本；运行时只执行 ACTIVE 版，改文件必须同步它才生效' },
   { term: '字段', category: 'concept', def: '一条数据的命名（如 understanding.surface_goal），点分路径=层级；含义列有中文解释' },
-  { term: '字段路由', category: 'concept', def: '字段值从产出方流向消费方的配置（谁产出、交给谁、是否累积）', where: '编排结构 → 字段路由 tab' },
+  { term: '字段路由', category: 'concept', def: '字段值从产出方流向消费方的配置（谁产出、交给谁、是否累积）', where: '字段流转 → 阶段 → 字段路由' },
   { term: '抽取路径（pathInRawOutput）', category: 'concept', def: '字段在产出方原始输出里的物理位置（点分路径），系统按它把值抽出来', where: '字段路由表的字段名悬浮提示' },
   { term: '落库键（persistKey）', category: 'concept', def: '字段值最终写入主库时的键路径；与字段名不一致的字段会单独标注' },
   { term: '基准（真源）', category: 'concept', def: '一条信息的"唯一权威来源"，其他位置都是它的镜像/副本；对账以它为准' },
@@ -119,7 +119,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   // ---- 状态（status） ----
   { term: '干净', category: 'status', def: '健康检查通过：声明与库一致，无问题' },
   { term: '漂移', category: 'status', def: '声明文件与数据库台账对不上：改了文件但没同步（详见 DRIFT_EXPLAINED.md §5 通俗解释）' },
-  { term: '契约漂移', category: 'status', def: '漂移的限定叫法（编排契约维度）：编排文件声明与数据库登记不一致；编排页「漂移与审计」面板展示的就是它' },
+  { term: '契约漂移', category: 'status', def: '漂移的限定叫法（编排契约维度）：编排文件声明与数据库登记不一致；字段流转页顶栏的「N 项声明不一致 · 去健康中心」就是它' },
   { term: '哈希漂移（W4 漂移）', category: 'status', def: 'core.yaml ↔ DB ACTIVE 两方 coreHash 不一致：文件改了但没同步到数据库，线上仍在跑旧版' },
   { term: '遥测漂移（运行时漂移）', category: 'status', def: '运行时每次 LLM 调用比对"代码侧 prompt 与 DB ACTIVE"发现不一致的记录；只读观测，修复=重新同步数据库' },
   { term: '版本不一致', category: 'status', def: '「漂移」的旧叫法（源文件与运行 Prompt 不一致），现已统一叫「漂移」' },
@@ -133,10 +133,10 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   { term: '类型不一致', category: 'status', def: '同一个字段在 core 与编排两边的类型声明不一致（如 string vs number）' },
 
   // ---- 健康中心（health） ----
-{ term: '健康中心', category: 'health', def: '系统健康检查的聚合清单（侧栏「健康中心」；单页展示 16 项：14 项一致性/配置检查 + 2 项运行时观测）；每项带严重度与修复动作；2026-12-18 起技能核查页签移出，技能完整对账与完成度在 Skill 目录查看', where: '侧栏 → 健康中心' },
-  { term: '健康分', category: 'health', def: '总览页的"今日调用成功率"评分（0-100），与健康中心（16 项系统检查）是两套不同口径；页面已改名为「今日成功率」' },
+{ term: '健康中心', category: 'health', def: '系统健康检查的聚合清单（侧栏「健康中心」；单页展示 15 项可检查项 + 1 项数据库托管覆盖记录，其中运行时遥测 3 项）；每项带严重度与修复动作；2026-12-18 起技能核查页签移出，技能完整对账与完成度在 Skill 目录查看', where: '侧栏 → 健康中心' },
+  { term: '健康分', category: 'health', def: '总览页的"今日调用成功率"评分（0-100），与健康中心（15 项检查 + 1 项覆盖记录）是两套不同口径；页面已改名为「今日成功率」' },
   { term: '系统失败率', category: 'health', def: '虚拟学习者 / 仿真运行的系统级失败占比：系统失败会话数 ÷ 全部仿真会话数；人为终止不计入分子，时间窗是全部会话而不是近 7 天。总览状态条第二行与虚拟学习者页的「系统失败率」卡同源', where: '平台总览 → 状态条「仿真 · 需要关注」；虚拟学习者 → 系统失败率卡' },
-  { term: '检查项', category: 'health', def: '健康中心里的每一项系统检查（页面共 16 项），每项带严重度、状态与修复动作' },
+  { term: '检查项', category: 'health', def: '健康中心里的每一项系统检查（可检查项共 15 项，另有 1 条数据库托管覆盖记录），每项带严重度、状态与修复动作' },
 { term: 'W1 生效版本对账', category: 'health', def: '户口簿活跃技能 ↔ 数据库 ACTIVE prompt 的双向核对：谁缺生效版本、谁是多出来的残留', where: '健康中心 → 检查明细 → 技能登记册 → 生效版本检查（W1）' },
 { term: 'W2 注册表对账', category: 'health', def: '户口簿 ↔ 系统注册表（skill_registrations）的双向核对：谁没注册、谁是多出来的幽灵', where: '健康中心 → 检查明细 → 技能登记册 → 技能注册对账（W2）' },
 { term: 'W3 接线对账', category: 'health', def: '运行时定义的执行步骤 ↔ 户口簿 coordinator 声明是否一致', where: '健康中心 → 检查明细 → 双向一致性核查 → 接线对账（W3）' },

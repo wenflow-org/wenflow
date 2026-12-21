@@ -65,10 +65,6 @@
               <History :size="15" :stroke-width="1.75" aria-hidden="true" />
               <span>学习历史</span>
             </router-link>
-            <router-link to="/library" role="menuitem" @click="menuOpen = false">
-              <Library :size="15" :stroke-width="1.75" aria-hidden="true" />
-              <span>资料库</span>
-            </router-link>
             <button type="button" role="menuitem" class="v2nav__menu-theme" @click="toggleTheme">
               <!-- 图标与其余行同一规格（2026-11-06 走查：原 22px 键帽芯片与上下裸图标不一致） -->
               <Sun v-if="isDark" :size="15" :stroke-width="1.75" aria-hidden="true" />

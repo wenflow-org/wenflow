@@ -65,10 +65,10 @@ export interface TeachingSessionDeps {
 /* 空响应占位文案单源（applyTurnResult 留在主 SFC，此处不再重复） */
 
 /** 停滞判死阈值（delta/restart/心跳即重置）：r2 从 90s 抬到 240s（旧值=后端板书上限，代理缓冲心跳时先掐流）；另有 5 分钟只读对账兜底。 */
-const SEND_STALL_TIMEOUT_MS = 240_000;
+export const SEND_STALL_TIMEOUT_MS = 240_000;
 /** 单次尝试总闸：心跳只证明传输活着、不证明有进展。若任务在服务端永挂（心跳持续、无 final），
  *  总闸保证 UI 最终给出超时出口而不是无限等待 */
-const SEND_TOTAL_TIMEOUT_MS = 300_000;
+export const SEND_TOTAL_TIMEOUT_MS = 300_000;
 /** 自动重发次数（仅传输层/5xx/429） */
 const SEND_MAX_AUTO_RETRIES = 2;
 /** 流失败后的非流式回退超时：旧实现沿用 300s，停止键在中止不了它，等于把卡死延长到 5 分钟 */
@@ -382,8 +382,8 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
       if (stopRequested || (streamError as { cancelled?: boolean })?.cancelled) {
         throw Object.assign(new Error('已停止'), { cancelled: true });
       }
-      // 传输层失败且未收到任何内容：安全回退非流式；业务失败或已收到部分内容交给外层
-      if (!(streamError as { transport?: boolean })?.transport) throw streamError;
+      // idle 超时已出 delta 也带 transport；已有内容（partialStream）按契约不回退重跑，交外层对账。
+      if (!(streamError as { transport?: boolean; partialStream?: boolean })?.transport || (streamError as { partialStream?: boolean })?.partialStream) throw streamError;
       if (streamingBubbleIndex.value >= 0) msgs.value.splice(streamingBubbleIndex.value, 1);
       streamingBubbleIndex.value = -1;
       // 回退请求单独持控制器：停止键在回退阶段也必须有效

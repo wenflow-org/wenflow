@@ -1,6 +1,7 @@
 import {
   loadBuiltinLearnerPresets,
   computePresetContentHash,
+  deriveBuiltinKnowledgeLevel,
   type BuiltinLearnerPreset,
 } from '../builtin-learners/loader';
 import {
@@ -111,5 +112,19 @@ describe('builtin-learners 预制虚拟学习者', () => {
     const data = buildCreateProfileData(loaded.presets[0]);
     expect(data.simulationBudget).toBeTruthy();
     expect(data.simulationBudget.turnChunkPerLesson).toBeGreaterThan(0);
+  });
+
+  it('知识水平不再全写 beginner：按 techComfort 推导，沈舟至少是中级；显式字段优先', () => {
+    const shen = loaded.presets.find((p) => p.presetKey === 'backend-eng-distributed')!;
+    expect(shen.personaSeed.techComfort).toBe('high');
+    expect(deriveBuiltinKnowledgeLevel(shen.personaSeed)).toBe('intermediate');
+    // 全量：高/中舒适度不再标零基础；低舒适度（苏芮）才保留 beginner
+    for (const p of loaded.presets) {
+      const level = deriveBuiltinKnowledgeLevel(p.personaSeed);
+      if (p.personaSeed.techComfort === 'low') expect(level).toBe('beginner');
+      else expect(level).not.toBe('beginner');
+    }
+    expect(deriveBuiltinKnowledgeLevel({ nameHint: 'x', techComfort: 'high', knowledgeLevel: 'advanced' })).toBe('advanced');
+    expect(deriveBuiltinKnowledgeLevel({ nameHint: 'x', techComfort: 'high', knowledgeLevel: 'bogus' })).toBe('intermediate');
   });
 });

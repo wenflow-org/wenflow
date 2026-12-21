@@ -512,21 +512,27 @@ describe('伴学浮窗「问流伴学」：去掉重复标签，控件与主界�
     expect(source, '缺 ↳ 前缀，追问又读成消息气泡').toContain(".peerdock__follow::before { content: '↳'");
   });
 
-  it('发送键内嵌输入条右端、32px / 8px 控件档主操作钮（2026-12-16 契约）', () => {
+  it('发送键在输入框内侧右端、32px / 8px 控件档主操作钮（2026-12-21 用户）', () => {
     const send = ruleOf('.peerdock__send');
     expect(has(send, /width:\s*32px/)).toBe(true);
     expect(has(send, /height:\s*32px/)).toBe(true);
     expect(has(send, /border-radius:\s*(?:8px|var\(--wf-radius-md\))/)).toBe(true);
-    const input = ruleOf('.peerdock__input');
-    expect(has(input, /align-items:\s*center/)).toBe(true);
-    /* 发送键必须是输入条的直接子节点（外挂椭圆文字钮已退役） */
+    /* 外框 .peerdock__inputbox 负责边框/聚焦环；input 无自身的独立边框。 */
+    const boxCss = ruleOf('.peerdock__inputbox');
+    expect(has(boxCss, /display:\s*flex/)).toBe(true);
+    expect(has(boxCss, /align-items:\s*center/)).toBe(true);
+    expect(has(boxCss, /border:\s*1px solid/)).toBe(true);
+    expect(has(ruleOf('.peerdock__inputbox:focus-within'), /box-shadow:/)).toBe(true);
+    expect(has(ruleOf('.peerdock__inputbox input'), /border:\s*0/)).toBe(true);
+    /* 发送键必须和 input 一起位于输入框外框的内部（不能再是框外独立一颗）。 */
     const bar = findAll(root as TplNode, (n) => hasClass(n, 'peerdock__input'))[0];
     expect(bar, '模板里找不到 .peerdock__input').toBeTruthy();
-    expect(
-      (bar.children || []).some((c) => hasClass(c, 'peerdock__send')),
-      '发送键跑到输入条外面了'
-    ).toBe(true);
-    expect(has(ruleOf('.peerdock__input input'), /height:\s*38px/)).toBe(true);
+    const box = (bar.children || []).find((c) => hasClass(c, 'peerdock__inputbox'));
+    expect(box, '输入框外框 .peerdock__inputbox 丢了').toBeTruthy();
+    const children = box!.children || [];
+    expect(children.some((c) => c.tag === 'input'), '输入框不在输入框外框内').toBe(true);
+    expect(children.some((c) => hasClass(c, 'peerdock__send')), '发送键跑到输入框外面了').toBe(true);
+    expect(findAll(box!, (c) => hasClass(c, 'peerdock__send'))).toHaveLength(1);
   });
 
   it('窄屏遮罩从 ≤640 提到 ≤1023（641–1023 这档此前完全裸奔）', () => {

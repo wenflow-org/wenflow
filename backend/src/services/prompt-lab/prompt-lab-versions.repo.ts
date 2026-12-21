@@ -1,6 +1,7 @@
 import systemPrisma from '../../config/system-database';
 import telemetryPrisma from '../../config/telemetry-database';
 import type { SystemTransactionClient } from '../../utils/with-transaction';
+import { UPSTREAM_FAILURE_CODES, CALLER_ABORT_CODE_FRAGMENT } from '../skill-registry/skill-runtime-contract.service';
 
 
 /**
@@ -217,5 +218,110 @@ export async function variantCallMetricSince(
     };
   } catch {
     return { calls: 0, successRate: null, avgDurationMs: null };
+  }
+}
+
+export interface AlignedVariantMetric {
+  calls: number;
+  successRate: number | null;
+  avgDurationMs: number | null;
+}
+
+export interface VariantAlignedMetrics {
+  /** 当前 ACTIVE 版本 → 同窗口、同剔除规则的 Prompt 调用；无调用版本也补 0 行 */
+  byVersion: Record<string, AlignedVariantMetric>;
+  /** systemPromptVersion 为空（未归因 / composer override 等） */
+  unattributed: AlignedVariantMetric;
+  /** 非当前 ACTIVE 版本（已归档/历史版本）的调用，不能悄悄丢掉 */
+  otherVersions: AlignedVariantMetric;
+  /** 本窗内全部 Prompt 调用（同剔除规则）：= 各版本 + 未归因 + 其他版本 */
+  total: AlignedVariantMetric;
+}
+
+type AlignedAcc = { calls: number; ok: number; durSum: number; durN: number };
+
+function alignedMetricOf(acc: AlignedAcc): AlignedVariantMetric {
+  return {
+    calls: acc.calls,
+    successRate: acc.calls > 0 ? acc.ok / acc.calls : null,
+    avgDurationMs: acc.durN > 0 ? Math.round(acc.durSum / acc.durN) : null,
+  };
+}
+
+function addAligned(target: AlignedAcc, src: AlignedAcc): void {
+  target.calls += src.calls;
+  target.ok += src.ok;
+  target.durSum += src.durSum;
+  target.durN += src.durN;
+}
+
+/**
+ * 版本卡「同 KPI 口径」数据（2026-12-21 用户确认 A 方案）：
+ * - 时间窗 = 上方 KPI 同一个 `liveSkillStatsRange`（滚动 24h/7d/30d 或 all）；
+ * - 剔除规则 = getUnifiedSkillStats 的 Prompt 侧同一份：上游/基础设施失败与 caller_abort；
+ * - 归因 = prompt_call_logs.systemPromptVersion（版本发布后窗口里没有版本号的仍算未归因）。
+ * 返回 total = byVersion + unattributed + otherVersions，避免「版本行加起来对不上总数」。
+ * 注意：KPI 的「调用次数」优先取 Skill 执行行（一次执行可能包含多次模型调用），本函数始终按
+ * Prompt 调用数；所以同口径指「同窗 + 同剔除」，不保证与 KPI 的总次数逐位相等，UI 必须同时标注。
+ * 查询失败返回 null，路由返回 aligned:null，页面显示失败而不是把全库伪装成 0。
+ */
+export async function variantCallMetricsAligned(
+  agentId: string,
+  skillId: string,
+  sinceMs: number | null,
+  knownVersions: number[],
+): Promise<VariantAlignedMetrics | null> {
+  try {
+    const codes = [...UPSTREAM_FAILURE_CODES];
+    const conditions = ['agentId IN (?, ?)'];
+    const params: unknown[] = [agentId, skillId];
+    if (sinceMs != null) {
+      conditions.push('createdAt >= ?');
+      params.push(sinceMs);
+    }
+    conditions.push(
+      '(success = 1 OR errorCode IS NULL OR (errorCode NOT IN (' + codes.map(() => '?').join(', ') + ') AND errorCode NOT LIKE ?))'
+    );
+    params.push(...codes, `%${CALLER_ABORT_CODE_FRAGMENT}%`);
+    const rows: Array<{ v: number | null; n: bigint | number; ok: bigint | number; dsum: number | bigint | null; dn: bigint | number }> =
+      await telemetryPrisma.$queryRawUnsafe(
+        `SELECT systemPromptVersion AS v, COUNT(*) AS n,
+                SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS ok,
+                SUM(COALESCE(durationMs, 0)) AS dsum, COUNT(durationMs) AS dn
+         FROM prompt_call_logs
+         WHERE ${conditions.join(' AND ')}
+         GROUP BY systemPromptVersion`,
+        ...params,
+      );
+    const known = new Set(knownVersions.map((v) => String(v)));
+    const byVersionAcc = new Map<string, AlignedAcc>();
+    for (const v of known) byVersionAcc.set(v, { calls: 0, ok: 0, durSum: 0, durN: 0 });
+    const unattributed: AlignedAcc = { calls: 0, ok: 0, durSum: 0, durN: 0 };
+    const otherVersions: AlignedAcc = { calls: 0, ok: 0, durSum: 0, durN: 0 };
+    const total: AlignedAcc = { calls: 0, ok: 0, durSum: 0, durN: 0 };
+    for (const r of rows) {
+      const src: AlignedAcc = {
+        calls: Number(r.n) || 0,
+        ok: Number(r.ok) || 0,
+        durSum: Number(r.dsum) || 0,
+        durN: Number(r.dn) || 0,
+      };
+      addAligned(total, src);
+      if (r.v == null) addAligned(unattributed, src);
+      else {
+        const key = String(r.v);
+        const hit = byVersionAcc.get(key);
+        if (hit) addAligned(hit, src);
+        else addAligned(otherVersions, src);
+      }
+    }
+    return {
+      byVersion: Object.fromEntries([...byVersionAcc.entries()].map(([k, a]) => [k, alignedMetricOf(a)])),
+      unattributed: alignedMetricOf(unattributed),
+      otherVersions: alignedMetricOf(otherVersions),
+      total: alignedMetricOf(total),
+    };
+  } catch {
+    return null;
   }
 }

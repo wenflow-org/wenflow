@@ -247,6 +247,30 @@ describe('adminAuditMiddleware', () => {
     expect(data.targetType).toBeNull();
   });
 
+  it('规则表漏登记的写路径也按资源域补 targetType（Skill 试跑/模型测试/会话恢复/卡库加载）', () => {
+    const cases: Array<{ path: string; targetType: string }> = [
+      { path: '/prompts/skills/teaching-turn/test', targetType: 'skill' },
+      { path: '/models/providers/platform/test', targetType: 'model-provider' },
+      { path: '/models/api-config/test', targetType: 'api-config' },
+      { path: '/virtual-learners/sessions/s1/resume', targetType: 'virtual-session' },
+      { path: '/virtual-learners/cards/library/load', targetType: 'virtual-learner' }
+    ];
+    for (const c of cases) {
+      create.mockClear();
+      resetAuditDedupWindow();
+      const req = createRequest({
+        method: 'POST',
+        baseUrl: '/api/admin',
+        path: c.path,
+        originalUrl: `/api/admin${c.path}`
+      });
+      const res = createResponse();
+      adminAuditMiddleware(req, res, jest.fn());
+      res.emit('finish');
+      expect(create.mock.calls[0][0].data.targetType).toBe(c.targetType);
+    }
+  });
+
   it('虚拟学习者域写操作命中 virtual 语义动作（A5 审计语义化）', () => {
     const cases: Array<{ method: string; baseUrl: string; path: string; action: string; targetType: string }> = [
       { method: 'POST', baseUrl: '/api/admin/virtual-learners', path: '/', action: 'virtual-create', targetType: 'virtual-learner' },

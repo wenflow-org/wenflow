@@ -16,6 +16,8 @@ import { useOpeningSceneViews } from './learningScene';
 import { classifyResume, type ResumeAction } from './resumeDispatch';
 import { nowTime } from './learningChat';
 import { toast } from '@/utils/toast';
+import { awaitServerReconcile } from '@/composables/learning/sendFailureReconcile';
+import { SEND_STALL_TIMEOUT_MS, SEND_TOTAL_TIMEOUT_MS } from '@/composables/learning/useTeachingSession';
 import type { LearningPageRuntime } from './learningPageRuntime';
 import type { LearningPageStage } from './useLearningPageStage';
 import type { LearningPageSession } from './useLearningPageSession';
@@ -196,6 +198,8 @@ export function useLearningPageResume(
     const overwrite = overwriteMsg?.role === 'ai' ? overwriteMsg : undefined;
     typing.value = true;
     scrollDown();
+    /** 本轮续讲被看门狗/总闸判超时（与用户主动停止区分：前者要走对账，后者静默丢弃） */
+    let resumeTimedOut = false;
     const s = session.value;
     // P5：续讲 revision 是必填项；缺失/非法时先向服务端拉一次最新 revision，
     // 否则请求必然 409 TEACHING_REVISION_REQUIRED——最需要恢复续讲的时刻反而恢复不了。
@@ -217,12 +221,31 @@ export function useLearningPageResume(
         ? lastContinueKey.key
         : createTeachingIdempotencyKey('cont');
       lastContinueKey = { sessionId: s.sessionId, revision: s.revision, key: continueKey };
+      /* 续讲与 doSend 同口径的停滞/总时长看门狗：旧实现只靠 sse 的 120s idle 超时，而服务端
+         15s 一条心跳会一直续命——任务在服务端永挂（心跳持续、无 final）时 typing 永远为 true。
+         中止后先走下方持续只读对账，落库即收尾。 */
+      let watchdog = 0;
+      const armWatchdog = () => {
+        if (watchdog) window.clearTimeout(watchdog);
+        watchdog = window.setTimeout(() => {
+          resumeTimedOut = true;
+          rt.streamAbort?.abort();
+        }, SEND_STALL_TIMEOUT_MS);
+      };
+      armWatchdog();
+      const deadline = window.setTimeout(() => {
+        resumeTimedOut = true;
+        rt.streamAbort?.abort();
+      }, SEND_TOTAL_TIMEOUT_MS);
       try {
         rt.streamAbort = new AbortController();
         r = await aiTeachingAPI.streamContinueSession(s.sessionId, s.revision, {
           signal: rt.streamAbort.signal,
           idempotencyKey: continueKey,
+          onActivity: armWatchdog,
           onDelta: (delta) => {
+            if (!delta) return;
+            armWatchdog();
             // 覆盖语义：第一个 delta 就把半截气泡清空并接管，之后所有增量长在同一条上
             if (overwrite && streamingBubbleIndex.value < 0) {
               overwrite.text = '';
@@ -242,11 +265,14 @@ export function useLearningPageResume(
             }
           },
           onRestart: () => {
+            armWatchdog();
             const m = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
             if (m?.role === 'ai') m.text = '';
           },
         });
       } catch (streamError) {
+        // 看门狗/总闸中止：sse 会把它标成 cancelled；必须先把超时语义交给外层对账，再判主动停止
+        if (resumeTimedOut) throw Object.assign(new Error('回复超时'), { turnTimedOut: true });
         // 用户离页中止：静默丢弃
         if ((streamError as { cancelled?: boolean })?.cancelled) throw streamError;
         // 传输层失败且未收到任何内容：安全回退非流式 continue
@@ -262,6 +288,8 @@ export function useLearningPageResume(
         );
         r = (streamRes.data?.data || streamRes.data) as unknown as MessageResult;
       } finally {
+        if (watchdog) window.clearTimeout(watchdog);
+        window.clearTimeout(deadline);
         rt.streamAbort = null;
       }
       if (lastContinueKey?.key === continueKey) lastContinueKey = null;
@@ -269,14 +297,25 @@ export function useLearningPageResume(
       const aiMsg = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
       await links.applyTurnResult(r, aiMsg);
     } catch (e) {
-      if ((e as { cancelled?: boolean })?.cancelled) return;
+      // 用户离页中止：静默丢弃；看门狗超时中止不是用户取消，继续走对账
+      if ((e as { cancelled?: boolean })?.cancelled && !resumeTimedOut) return;
       if (streamingBubbleIndex.value >= 0 && !overwrite) msgs.value.splice(streamingBubbleIndex.value, 1);
-      /* final 丢失 / 连接被截断但回合已落库：先按数据库对账，对上了直接展示完整回复，
-         不再把已送达的续讲回成「恢复续讲失败」气泡（2026-12-20 P0 同口径）。 */
-      if (await reconcileFromServer()) {
+      /* final 丢失 / 连接被截断 / 看门狗超时但回合已落库：持续只读对账（与 doSend 同口径，
+         2.5s 一轮、300s 窗口），对上了直接展示完整回复，不再把已送达的续讲回成失败气泡。 */
+      const errShape = e as { status?: number; partialStream?: boolean; serverError?: boolean; turnTimedOut?: boolean };
+      const status = Number(errShape?.status || 0);
+      const transient = resumeTimedOut || errShape?.turnTimedOut === true || !!errShape?.partialStream
+        || (!errShape?.serverError && (status === 0 || status >= 500));
+      const outcome = await awaitServerReconcile({
+        reconcile: reconcileFromServer,
+        cancelled: () => !session.value || !typing.value,
+        transient,
+      });
+      if (outcome === 'synced') {
         toast.info('已同步最新回复');
         return;
       }
+      if (outcome === 'cancelled') return;
       /* 覆盖失败：半截气泡退回原样并标回 incomplete，下次「从这继续」仍会尝试覆盖它，
          而不是在它后面追加第三条。 */
       if (overwrite) overwrite.incomplete = true;

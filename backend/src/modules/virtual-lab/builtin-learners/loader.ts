@@ -19,6 +19,10 @@ import { logger } from '../../../utils/logger';
 export interface BuiltinLearnerPersonaSeed extends Record<string, unknown> {
   nameHint?: string;
   availableTime?: string;
+  /** 可选：显式声明知识水平（beginner/elementary/intermediate/advanced）；缺省由 techComfort 推导 */
+  knowledgeLevel?: string;
+  techComfort?: string;
+  digitalLiteracy?: string;
   knownConcepts?: string[];
   struggleConcepts?: string[];
   personalityTraits?: Record<string, unknown>;
@@ -69,6 +73,20 @@ export interface BuiltinLearnerPresetLoadResult {
   version: number;
   presets: BuiltinLearnerPreset[];
   diagnostics: Array<{ presetKey: string | null; code: string; message: string }>;
+}
+
+/** 内置预设的知识水平：seeder 曾把 9 条预置（含工作五年的后端工程师沈舟）全部写死 beginner，
+ *  卡库把 beginner 译成「零基础」。以 personaSeed.techComfort 为保守依据推导一档，
+ *  有显式 knowledgeLevel 时优先；不再硬编码「所有预置都是零基础」。 */
+export function deriveBuiltinKnowledgeLevel(persona: BuiltinLearnerPersonaSeed): 'beginner' | 'elementary' | 'intermediate' | 'advanced' {
+  const explicit = String(persona.knowledgeLevel || '').trim().toLowerCase();
+  if (explicit === 'beginner' || explicit === 'elementary' || explicit === 'intermediate' || explicit === 'advanced') {
+    return explicit;
+  }
+  const comfort = String(persona.techComfort || '').trim().toLowerCase();
+  if (comfort === 'high') return 'intermediate';
+  if (comfort === 'medium') return 'elementary';
+  return 'beginner';
 }
 
 /** 真源文件路径；可通过 VIRTUAL_LEARNER_PRESETS_FILE 覆盖（测试/自定义部署用） */

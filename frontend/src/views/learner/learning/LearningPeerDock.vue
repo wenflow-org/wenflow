@@ -63,26 +63,28 @@
           <div class="peerdock__bubble peerdock__bubble--typing"><i></i><i></i><i></i></div>
         </div>
       </div>
-      <!-- 输入条与主界面同形（2026-11-06 走查）：原来是外挂一颗咖啡色椭圆「发送」文字钮，
-           现在发送键内嵌在输入框右端，圆形成一颗图标钮 -->
+      <!-- 输入条与主界面同形：外框负责描边/聚焦环，input 与发送键同为框内子项，
+           发送键贴在输入框右端（不再是输入框外另起一颗按钮）。 -->
       <div class="peerdock__input">
-        <input
-          v-model="peerInput"
-          type="text"
-          maxlength="500"
-          placeholder="输入你的问题…"
-          @keydown.enter.exact.prevent="emit('send')"
-        />
-        <button
-          type="button"
-          class="peerdock__send"
-          :disabled="!peerInput.trim() || peerSending"
-          aria-label="发送"
-          title="发送"
-          @click="emit('send')"
-        >
-          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 20v-6l8-2-8-2V4l19 8z"/></svg>
-        </button>
+        <div class="peerdock__inputbox">
+          <input
+            v-model="peerInput"
+            type="text"
+            maxlength="500"
+            placeholder="输入你的问题…"
+            @keydown.enter.exact.prevent="emit('send')"
+          />
+          <button
+            type="button"
+            class="peerdock__send"
+            :disabled="!peerInput.trim() || peerSending"
+            aria-label="发送"
+            title="发送"
+            @click="emit('send')"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 20v-6l8-2-8-2V4l19 8z"/></svg>
+          </button>
+        </div>
       </div>
     </div>
   </Transition>

@@ -21,6 +21,7 @@ const api = vi.hoisted(() => ({
   getHistory: vi.fn(),
   getLatestTaskEvaluation: vi.fn(),
   streamSendMessage: vi.fn(),
+  streamContinueSession: vi.fn(),
   sendMessage: vi.fn(),
   pauseSession: vi.fn().mockResolvedValue(1),
 }));
@@ -42,7 +43,7 @@ vi.mock('@/api/aiTeaching', () => ({
     getLatestTaskEvaluation: api.getLatestTaskEvaluation,
     streamSendMessage: api.streamSendMessage,
     sendMessage: api.sendMessage,
-    streamContinueSession: vi.fn(),
+    streamContinueSession: api.streamContinueSession,
     streamSubmitCheckpoint: vi.fn(),
     submitCheckpoint: vi.fn(),
     finalizeSessionReliably: vi.fn(),
@@ -285,6 +286,59 @@ describe('P0 课堂流收尾 / 刷新恢复', () => {
       vi.useRealTimers();
     }
 
+    w.unmount();
+  });
+
+  /**
+   * 2026-12-20 r3：续讲流（/continue）旧实现没有任何看门狗/总闸——sse 的 120s idle 会被服务端
+   * 15s 一条心跳一直续命，任务在服务端永挂（心跳持续、无 final）时 typing 永远为 true、停止键
+   * 常驻。现在与 doSend 同口径：240s 停滞/300s 总闸中止后走持续只读对账，落库即收尾。
+   */
+  it('F: 续讲流无 final 且心跳续命 → 240s 看门狗中止后只读对账收尾，不停在 typing', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_cont', revision: 3, mode: 'resumed', scene: { kind: 'resume', title: '接着上次' },
+    });
+    let committed = false;
+    const unanswered = {
+      revision: 4, pendingCheckpoint: null, knowledgePoints: [],
+      messages: [
+        // 近时间戳：短中断才走细条幅（旧时间会出长回归大卡，没有 .tutor__resume-go）
+        { role: 'assistant', content: OPENING, timestamp: new Date(Date.now() - 6 * 60 * 1000).toISOString() },
+        { role: 'user', content: '捕获了外层的变量。', timestamp: new Date(Date.now() - 5 * 60 * 1000).toISOString() },
+      ],
+    };
+    api.getSessionDetail.mockImplementation(async () => (committed ? fullDetail() : unanswered));
+    const captured: { signal?: AbortSignal } = {};
+    api.streamContinueSession.mockImplementation((_sid: string, _rev: number, handlers: { signal?: AbortSignal; onActivity?: () => void }) => {
+      captured.signal = handlers.signal;
+      // 模拟「心跳持续续命、但永远没有 final」的挂死服务端：只有被 abort 才 reject
+      handlers.onActivity?.();
+      return new Promise((_resolve, reject) => {
+        handlers.signal?.addEventListener('abort', () => {
+          reject(Object.assign(new Error('已停止'), { name: 'AbortError', cancelled: true }));
+        }, { once: true });
+      });
+    });
+
+    const w = await mountPage();
+    expect(w.find('.tutor__resume-go').text(), '末尾是未获回复的学生消息 → 接着讲').toBe('接着讲');
+    vi.useFakeTimers();
+    try {
+      await w.find('.tutor__resume-go').trigger('click');
+      await flushPromises();
+      expect(api.streamContinueSession).toHaveBeenCalledTimes(1);
+      expect(w.find('.composer__send--stop').exists(), '续讲中显示停止键').toBe(true);
+      committed = true;
+      await vi.advanceTimersByTimeAsync(241_000);
+      await flushPromises();
+      await flushPromises();
+      expect(captured.signal?.aborted, '看门狗必须真正中止续讲流').toBe(true);
+      expect(api.getSessionDetail.mock.calls.length, '中止后必须按数据库对账').toBeGreaterThanOrEqual(2);
+      expect(w.text(), '应还原已落库的完整回复').toContain(SAVED_REPLY);
+      expect(w.find('.composer__send--stop').exists(), '对账收尾后 typing 必须复位').toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
     w.unmount();
   });
 });

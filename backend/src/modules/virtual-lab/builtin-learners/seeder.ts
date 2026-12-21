@@ -29,6 +29,7 @@ import { logger } from '../../../utils/logger';
 import {
   loadBuiltinLearnerPresets,
   BUILTIN_LEARNERS_FILE,
+  deriveBuiltinKnowledgeLevel,
   type BuiltinLearnerPreset,
 } from './loader';
 import {
@@ -113,6 +114,7 @@ async function findOrCreateBuiltinUser(client: PrismaLike, preset: BuiltinLearne
 async function syncOnePreset(client: PrismaLike, preset: BuiltinLearnerPreset): Promise<SyncOutcome> {
   const story = presetStory(preset);
   const learningGoal = String(preset.story?.goalSeed?.surfaceGoal || '').trim();
+  const knowledgeLevel = deriveBuiltinKnowledgeLevel(preset.personaSeed);
 
   const existing = await client.virtual_learner_profiles.findUnique({
     where: { presetKey: preset.presetKey },
@@ -127,7 +129,7 @@ async function syncOnePreset(client: PrismaLike, preset: BuiltinLearnerPreset): 
         userId,
         profile: JSON.stringify(profileData),
         learningGoal,
-        knowledgeLevel: 'beginner',
+        knowledgeLevel,
         knownConcepts: jsonOrNull(preset.personaSeed.knownConcepts),
         struggleConcepts: jsonOrNull(preset.personaSeed.struggleConcepts),
         simulationTemperature: 0.8,
@@ -175,14 +177,19 @@ async function syncOnePreset(client: PrismaLike, preset: BuiltinLearnerPreset): 
       });
       return 'drifted';
     }
-    // 预算回填：老实例（创建时尚无 budget）在版本未变时也补齐预算定义（纯追加，不动其他字段）
+    // 同版本只做两件幂等回填：①老实例补预算；②修正旧代码写死的 beginner（仅当旧值正是旧硬编码，
+    // 不覆盖用户后来手动改过的其它档位）。这样不必为数据纠错改所有 presetVersion。
+    const backfill: { profile?: string; knowledgeLevel?: string } = {};
     if (preset.budget && !(existingProfile.simulationBudget && typeof existingProfile.simulationBudget === 'object')) {
+      backfill.profile = JSON.stringify({ ...existingProfile, simulationBudget: { ...preset.budget } });
+    }
+    if (existing.knowledgeLevel === 'beginner' && knowledgeLevel !== 'beginner') {
+      backfill.knowledgeLevel = knowledgeLevel;
+    }
+    if (Object.keys(backfill).length > 0) {
       await client.virtual_learner_profiles.update({
         where: { id: existing.id },
-        data: {
-          profile: JSON.stringify({ ...existingProfile, simulationBudget: { ...preset.budget } }),
-          updatedAt: new Date(),
-        },
+        data: { ...backfill, updatedAt: new Date() },
       });
       return 'updated';
     }
@@ -197,6 +204,7 @@ async function syncOnePreset(client: PrismaLike, preset: BuiltinLearnerPreset): 
     data: {
       profile: JSON.stringify(merged),
       learningGoal,
+      knowledgeLevel,
       knownConcepts: jsonOrNull(merged.knownConcepts),
       struggleConcepts: jsonOrNull(merged.struggleConcepts),
       personalityTraits: jsonOrNull(preset.personaSeed.personalityTraits),

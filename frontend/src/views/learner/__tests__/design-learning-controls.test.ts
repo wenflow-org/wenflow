@@ -282,12 +282,12 @@ describe('C 端 checkbox 统一走 MkCheckbox（保留真实原生 input）', ()
     } as never);
     const w = mount(MaterialUploadArea, {
       props: { modelValue: [all[0], all[1], all[2]] },
-      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, teleport: true } },
     });
     await flushPromises();
     await (w.vm as unknown as { openPicker: () => Promise<void> }).openPicker();
     await flushPromises();
-    await w.find('.mat-upload__picker-browse').trigger('click');
+    await w.findAll('.mk-subtab').find((t) => t.text().includes('资料库'))!.trigger('click');
     await flushPromises();
 
     const rows = w.findAll('.mat-upload__picker-row');

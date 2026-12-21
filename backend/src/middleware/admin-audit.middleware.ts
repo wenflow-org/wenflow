@@ -149,6 +149,19 @@ function inferAction(req: Request, effectivePath: string): ActionRule | undefine
   return undefined;
 }
 
+/** 规则表里没登记、但路由显式写了 setAuditAction 的路径：至少把「目标类型」按资源域补齐，
+ *  不再让审计页的目标类型列落成「—」。本地 64 条里 9 条为空，集中在 Skill 试跑 / 模型测试 /
+ *  会话恢复 / 卡库加载。动作名仍由显式 setAuditAction 给出，这里只兜底类型。 */
+function inferTargetTypeFromPath(effectivePath: string): string | undefined {
+  const path = effectivePath.replace(/\/+$/, '');
+  if (/^\/api\/admin\/prompts\/skills\/[^/]+(?:\/.*)?$/.test(path)) return 'skill';
+  if (/^\/api\/admin\/models\/providers(?:\/.*)?$/.test(path)) return 'model-provider';
+  if (/^\/api\/admin\/models\/api-config(?:\/.*)?$/.test(path)) return 'api-config';
+  if (/^\/api\/admin\/virtual-learners\/sessions(?:\/.*)?$/.test(path)) return 'virtual-session';
+  if (/^\/api\/admin\/virtual-learners(?:\/.*)?$/.test(path)) return 'virtual-learner';
+  return undefined;
+}
+
 /** query 脱敏：key 为 token/key/secret 系列的值打 ***；无敏感参数时原样返回 */
 function redactQueryString(originalUrl: string): string {
   const queryIndex = originalUrl.indexOf('?');
@@ -272,7 +285,7 @@ export const adminAuditMiddleware = (req: Request, res: Response, next: NextFunc
         adminId: req.user?.userId ?? null,
         adminName: req.user?.email ?? null,
         action: context.action || inferred?.action || `${req.method} ${effectivePath}`,
-        targetType: context.targetType || inferred?.targetType || null,
+      targetType: context.targetType || inferred?.targetType || inferTargetTypeFromPath(effectivePath) || null,
         targetId,
         beforeJson: context.before !== undefined ? serializeSnapshot(context.before) : null,
         afterJson: context.after !== undefined ? serializeSnapshot(context.after) : null,
