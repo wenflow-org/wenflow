@@ -11,6 +11,7 @@
 type AnyRecord = Record<string, unknown>;
 
 jest.mock('../../../config/database', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   type Row = Record<string, any>;
   const evidenceRows: Row[] = [];
   const aliasRows: Row[] = [];
