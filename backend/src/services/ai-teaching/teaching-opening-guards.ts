@@ -282,7 +282,11 @@ export function ensureOpeningTaskMaterial(
   if (!material) return opening;
   const message = String(opening.message || '');
   const tableLike = looksLikeNumericTaskMaterial(material);
-  if (!tableLike && !OPENING_TASK_MATERIAL_REF_RE.test(message)) return opening;
+  // 2026-12-22：编号目标/清单（≥3 条）本身就是学生要逐条处理的材料；开场即使没提「材料/示例」，
+  // 也必须把清单摆上屏（上一节 6 条教学目标只用了 2 条，学生从头到尾没看见完整 6 条）。
+  const numberedItems = material.split(/\r?\n/).filter((line) => /^\s*\d{1,2}\s*[.、)]\s+/.test(line));
+  const numberedMaterial = numberedItems.length >= 3;
+  if (!tableLike && !numberedMaterial && !OPENING_TASK_MATERIAL_REF_RE.test(message)) return opening;
   const excerpt = extractTaskMaterialExcerpt(material);
   if (!excerpt) return opening;
   // 已摆出材料（取内容行前 16 字做锚）→ 不重复补挂。
@@ -290,7 +294,7 @@ export function ensureOpeningTaskMaterial(
   // 阶段协议下材料由整课板书逐段展开（2026-11-26）：开场只给表头 + 第一行做定位，
   // 不把整张表复制进第一条气泡——否则同一份材料在开场与板上各出现一次，
   // 且整表一次曝光违反分段（segmenting）。板书失败时后续回合仍可用纯文本自足兜底。
-  const shown = options.deferToBoard
+  const shown = options.deferToBoard && !numberedMaterial
     ? deferMaterialForBoard(excerpt, { firstOnly: opening.mode === 'predict' && !tableLike })
     : excerpt;
   if (!shown) return opening;

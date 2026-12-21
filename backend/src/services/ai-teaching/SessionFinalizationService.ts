@@ -21,6 +21,7 @@ import { applyWarmupExtractionForSession, enqueueReviewCompletedEvent } from './
 import { isAbnormalSessionClosure } from './teaching-session-lifecycle';
 import { recordDistressAbandonEvidence } from '../learner/distress-signal';
 import { evaluateSessionClosable } from './teaching-closure';
+import { evaluateLessonContractGate } from './lesson-contract';
 import { computeEffectiveDurationMinutes, hasLearnerTurn } from './teaching-session-views';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
@@ -354,6 +355,20 @@ export class SessionFinalizationService {
       (error as { code?: string; status?: number }).code = 'FINALIZATION_ACTION_MODE_MISMATCH';
       (error as { code?: string; status?: number }).status = 409;
       throw error;
+    }
+
+    // 2026-12-22 用户评审后的硬门：没有达成核心契约就不能把任务算完成。
+    // 过载降级/evidence-v2/旧无契约会话由 evaluateLessonContractGate 自身的 enforced 口径放行；
+    // end_only 仍是随时可走的「结束学习（不计入完成）」出口。
+    if (input.action === 'complete_task') {
+      const gate = evaluateLessonContractGate(session.teachingState as Record<string, unknown>);
+      if (gate.enforced && !gate.met) {
+        const detail = gate.reasons.length ? gate.reasons.join('；') : '核心学习目标还没有达成';
+        const error = new Error(`本课还有学习目标没有达成：${detail}。先继续练习，或选择「结束学习（不计入完成）」。`);
+        (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
+        (error as { code?: string; status?: number }).status = 409;
+        throw error;
+      }
     }
     const activeFinalization = session.operationId
       && session.operationKind?.startsWith('finalize:')

@@ -177,6 +177,14 @@ export function useLearningPageSettlement(
       pulseCheckpoint();
       return;
     }
+
+    // 2026-12-22 用户评审后的硬门：契约未达成时不再弹「仍然完成并结算」——先回页内门禁，
+    // 列出真实缺口并引导继续练习；end_only 仍可随时退出（不计完成）。
+    if (lessonReport.value && lessonReport.value.met === false) {
+      const items = finishMissingItems.value;
+      showSettleGate('LESSON_CONTRACT_NOT_MET', items.length ? `还有 ${items.join('；')}，先继续练习再完成本节。` : '还有核心学习目标没有达成，先继续练习再完成本节。');
+      return;
+    }
     /* 完成确认：有缺口（met=false / 缺少练习）时如实列出缺口并说明会写进报告，
        不再用「先核验再计入」这种并不存在的核验动作误导学员；无缺口时才是普通确认。
        2026-12-21 用户截图反馈：「这个拦截没什么用，直接就进入结算了」。 */

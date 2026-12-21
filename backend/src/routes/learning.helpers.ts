@@ -11,6 +11,7 @@ import {
 import learningService from '../services/learning/learning.service';
 import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
 import { evaluateSessionClosable } from '../services/ai-teaching/teaching-closure';
+import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contract';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
 import { logger } from '../utils/logger';
@@ -302,6 +303,19 @@ export async function assertLessonContractMetForTaskCompletion(input: {
   }
   if (!session) return;
   if (session.mode === 'review' || session.mode === 'extension') return;
+
+  // 2026-12-22：与 SessionFinalizationService 的 complete_task 同一道契约硬门。
+  // 未达成核心契约时，不能通过评价页「完成任务」旁路把 task 标完成；end_only 仍可退出（不计完成）。
+  if (session.status !== undefined) {
+    const gate = evaluateLessonContractGate(session.teachingState as Record<string, unknown>);
+    if (gate.enforced && !gate.met) {
+      const detail = gate.reasons.length ? gate.reasons.join('；') : '核心学习目标还没有达成';
+      const error = new Error(`本课还有学习目标没有达成：${detail}。先继续练习，或选择「结束学习（不计入完成）」。`);
+      (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
+      (error as { code?: string; status?: number }).status = 409;
+      throw error;
+    }
+  }
   // 与 SessionFinalizationService.finalize(complete_task) 同一道收束门：
   // 这条直接完成任务的旁路也要先看末问/检查点/末次检查，不能让未闭合课堂静默结算。
   // endReason 不由客户端 body 决定（complete_task 的异常原因只会来自服务端状态）。

@@ -283,12 +283,12 @@ describe('任务结算的课堂校验（2026-12-18：met 仅报告；末问门�
     body: { actualMinutes: 30 },
   });
 
-  it('最近一节正课 met=false（2026-12-18 起）→ 只报告，不再 409；正常进入结算', async () => {
+  it('最近一节正课 met=false → 2026-12-22 重新硬拦 409，不进入任务完成', async () => {
     mockFindLatestTutorSession.mockResolvedValue(contractSession());
     const { res } = await invoke(baseRequest());
 
-    expect(mockLearningService.completeTask).toHaveBeenCalledTimes(1);
-    expect(res.status).not.toHaveBeenCalledWith(409);
+    expect(mockLearningService.completeTask).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(409);
   });
 
   it('契约已达成 → 正常结算', async () => {
@@ -313,7 +313,7 @@ describe('任务结算的课堂校验（2026-12-18：met 仅报告；末问门�
     expect(res.status).not.toHaveBeenCalledWith(409);
   });
 
-  it('带 teachingSessionId（blackbox 补记通道）→ 归属/匹配仍校验，但 met=false 不再 409', async () => {
+  it('带 teachingSessionId（blackbox 补记通道）→ 归属/匹配仍校验，met=false 硬拦 409', async () => {
     mockGetTeachingSessionById.mockResolvedValue(contractSession({
       id: 'teaching-vl',
       userId: 'user-vl',
@@ -326,8 +326,8 @@ describe('任务结算的课堂校验（2026-12-18：met 仅报告；末问门�
       body: { teachingSessionId: 'teaching-vl', teachingRevision: 12 },
     });
     expect(mockGetTeachingSessionById).toHaveBeenCalledWith('teaching-vl');
-    expect(mockLearningService.completeTask).toHaveBeenCalledTimes(1);
-    expect(res.status).not.toHaveBeenCalledWith(409);
+    expect(mockLearningService.completeTask).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(409);
   });
 
   it('复习/延伸课不参与任务完成契约门（与 finalize 豁免同口径）', async () => {

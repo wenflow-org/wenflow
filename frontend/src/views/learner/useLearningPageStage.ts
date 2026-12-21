@@ -481,8 +481,9 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
   /* 完课入口不提前摆页头（2026-11-20 走查）；想提前离开走 ⋯「结束学习」；完成=已学完并计入进度，结束=不结算。 */
   const canCompleteLesson = computed(() => {
     if (!session.value || completed.value || extensionMode.value) return false
-    /* 2026-12-18：到 close 阶段完成入口即可用（met 只做报告，不再决定能否下课）；服务端结构门仍在。 */
-    if (lessonPhase.value?.phase === 'close') return true
+    /* 2026-12-22：取消「close 阶段就放行」的例外——课已收束但核心契约未达成时，不再摆完成入口；
+       改由 showFinishBlocked 给「还差哪几条 + 继续练习」。这是用户 0b6ca353 亲历后的修正：
+       上一版 met 只做报告，结果 8 轮、缺 1 个核心 KC 也能把 task 标 completed。 */
     /* lessonReport 是后端契约权威口径（含课末终检）；没有报告时按知识点全部掌握兜底。 */
     if (lessonReport.value) return lessonReport.value.met === true
     if (knowledgePoints.value.length === 0) return true
