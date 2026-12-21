@@ -72,6 +72,7 @@ async function settle() {
   await nextTick()
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function realGoalFailedPathPayload(): any {
   const goal = { conversationId: 'gc_failed_1', description: '想学 Python', stage: 'completed', status: 'completed', ready: true, confidence: 0.85, messageCount: 2 }
   const path = { id: 'lp_failed', title: 'Python 入门学习路径', description: '从基础到自动化', difficulty: 'beginner', estimatedHours: 12, totalMilestones: 0, completedMilestones: 0, totalTasks: 0, completedTasks: 0, status: 'failed', milestones: [] }
