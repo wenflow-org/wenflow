@@ -202,3 +202,111 @@ export function parseMergeRecord(payload: string | null | undefined): (AppliedCo
     return null;
   }
 }
+
+// ───────────────────── beliefs 投影写入的乐观锁 CAS（C5）─────────────────────
+
+/** beliefs 投影 CAS 冲突后的整事务重试上限（与 concept-belief.service 的 3 次口径一致） */
+export const BELIEF_PROJECTION_CAS_MAX_ATTEMPTS = 3;
+
+export type BeliefProjectionCasConflictReason = 'version_mismatch';
+
+/**
+ * beliefs 投影的乐观锁写回参数（concept-consolidator apply 的 merge/drop 用）。
+ * 语义与旧 upsert 等价，唯一差别是「行仍存在时必须 version === expectedVersion 才更新」：
+ *  - 命中 1 行 → 写 payload + version+1 + generatedAt；
+ *  - 行不存在 → 用 create 建行（保留旧 upsert 的无行创建语义）；
+ *  - 行存在但 version 不匹配 / 并发创建撞唯一约束 → 抛 BeliefProjectionCasConflictError（绝不覆盖）。
+ */
+export interface BeliefProjectionCasWriteArgs {
+  projectionKey: string;
+  expectedVersion: number;
+  update: { payload: string; version: { increment: number }; generatedAt: Date };
+  create: {
+    id: string;
+    projectionKey: string;
+    userId: string;
+    scope: string;
+    pathId: string | null;
+    version: number;
+    payload: string;
+    generatedAt: Date;
+  };
+}
+
+/** CAS 冲突码：用于跨模块/跨 fake 判定，不依赖可变的 message 文案 */
+export const BELIEF_PROJECTION_CAS_CONFLICT_CODE = 'BELIEF_PROJECTION_CAS_CONFLICT';
+
+/** beliefs 投影 CAS 冲突（version 已被并发方推进 / 并发创建 / CAS 能力缺失）。调用方据此重试整事务或失败返回。 */
+export class BeliefProjectionCasConflictError extends Error {
+  readonly code = BELIEF_PROJECTION_CAS_CONFLICT_CODE;
+  readonly reason: BeliefProjectionCasConflictReason;
+  constructor(
+    message: string,
+    reason: BeliefProjectionCasConflictReason = 'version_mismatch',
+    options: { cause?: unknown } = {},
+  ) {
+    super(message);
+    this.name = 'BeliefProjectionCasConflictError';
+    this.reason = reason;
+    if (options.cause !== undefined) (this as unknown as { cause?: unknown }).cause = options.cause;
+  }
+}
+
+export function isBeliefProjectionCasConflict(error: unknown): error is BeliefProjectionCasConflictError {
+  if (error instanceof BeliefProjectionCasConflictError) return true;
+  return (error as { code?: unknown } | null | undefined)?.code === BELIEF_PROJECTION_CAS_CONFLICT_CODE;
+}
+
+/** Prisma 唯一约束冲突（P2002）判定：只用于把 create 分支的并发冲突翻译成 CAS 冲突 */
+export function isPrismaUniqueConstraintError(error: unknown): boolean {
+  if ((error as { code?: unknown } | null | undefined)?.code === 'P2002') return true;
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /P2002|Unique constraint failed/i.test(message);
+}
+
+/** Prisma「按条件未找到记录」（P2025）判定：兼容回退的 upsert where+version 不命中时的错误 */
+export function isPrismaRecordNotFoundError(error: unknown): boolean {
+  if ((error as { code?: unknown } | null | undefined)?.code === 'P2025') return true;
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /P2025|Record not found|Record to update not found/i.test(message);
+}
+
+/** 真实 DB 的 beliefs 投影读写面（Prisma learner_projections delegate 的最小结构） */
+export interface BeliefProjectionCasDelegate {
+  updateMany: (args: {
+    where: { projectionKey: string; version: number };
+    data: BeliefProjectionCasWriteArgs['update'];
+  }) => Promise<{ count: number }>;
+  create: (args: { data: BeliefProjectionCasWriteArgs['create'] }) => Promise<unknown>;
+}
+
+/**
+ * 真正的 DB 级 beliefs 投影 CAS：
+ *  1) updateMany where {projectionKey, version: expectedVersion} 命中 1 行 → 完成；
+ *  2) 未命中 → 走 create 分支（保留旧 upsert 的无行创建语义）：
+ *     - 行确实不存在 → 建行成功；
+ *     - 行存在但 version 已前进 / 并发方刚好建行 → 唯一约束（P2002）→ 抛 CAS 冲突，
+ *       由调用方重试整事务，绝不静默覆盖并发写入。
+ */
+export async function casWriteProjectionWithDelegate(
+  delegate: BeliefProjectionCasDelegate,
+  args: BeliefProjectionCasWriteArgs,
+): Promise<void> {
+  const updated = await delegate.updateMany({
+    where: { projectionKey: args.projectionKey, version: args.expectedVersion },
+    data: args.update,
+  });
+  if (updated.count === 1) return;
+  try {
+    await delegate.create({ data: args.create });
+  } catch (error) {
+    if (isPrismaUniqueConstraintError(error)) {
+      throw new BeliefProjectionCasConflictError(
+        `beliefs 投影 CAS 冲突：期望 version=${args.expectedVersion}，但行已存在（版本已前进或并发创建）：${args.projectionKey}`,
+        'version_mismatch',
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}

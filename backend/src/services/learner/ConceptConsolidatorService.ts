@@ -82,6 +82,7 @@ import {
   ALIAS_RECORD_EVIDENCE_TYPE,
   buildAliasMergeId,
   buildMergeId,
+  casWriteProjectionWithDelegate,
   CONSOLIDATION_AUDIT_KEY_PREFIX,
   CONSOLIDATION_AUDIT_PROJECTION_SCOPE,
   consolidationAuditKey,
@@ -97,6 +98,7 @@ import {
   type AppliedConceptAliasMerge,
   type AppliedConceptMerge,
   type AppliedKeyDrop,
+  type BeliefProjectionCasWriteArgs,
   type ConceptCandidate,
   type ConceptConsolidationAudit,
   type ConceptMergeProposal,
@@ -177,6 +179,11 @@ export interface ConsolidationTx {
   /** scope='beliefs' 的信念投影（payload.beliefs 按概念键分条） */
   findBeliefProjections: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   writeProjection: (args: Record<string, unknown>) => Promise<unknown>;
+  /**
+   * beliefs 投影的乐观锁写回（C5）：updateMany where {projectionKey, version} 命中 1 行才成功；
+   * 未命中走 create 分支（保留无行创建语义），create 撞唯一约束抛 CAS 冲突 → apply 重试整事务。
+   */
+  casWriteProjection: (args: BeliefProjectionCasWriteArgs) => Promise<void>;
   readAudit: (projectionKey: string) => Promise<{ payload: string } | null>;
   writeAudit: (args: Record<string, unknown>) => Promise<unknown>;
   /** 幂等凭据：先查（重放检测）后 create（@@unique([eventId, evidenceKey]) 兜并发） */
@@ -199,6 +206,10 @@ function consolidationTxFrom(client: Prisma.TransactionClient): ConsolidationTx 
     deleteMisconceptionRows: (args) => client.misconception_ledger.deleteMany(args as Prisma.misconception_ledgerDeleteManyArgs),
     findBeliefProjections: (args) => client.learner_projections.findMany(args as Prisma.learner_projectionsFindManyArgs),
     writeProjection: (args) => client.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
+    casWriteProjection: (args) => casWriteProjectionWithDelegate(
+      client.learner_projections as unknown as Parameters<typeof casWriteProjectionWithDelegate>[0],
+      args,
+    ),
     readAudit: (projectionKey) => client.learner_projections.findUnique({ where: { projectionKey }, select: { payload: true } }),
     writeAudit: (args) => client.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
     findEvidenceCredential: (args) => client.learner_evidence.findFirst(args as Prisma.learner_evidenceFindFirstArgs),

@@ -9,11 +9,17 @@ import { conceptRegistryService } from './concept-registry.service';
 import {
   ALIAS_RECORD_EVIDENCE_KEY,
   ALIAS_RECORD_EVIDENCE_TYPE,
+  BELIEF_PROJECTION_CAS_MAX_ATTEMPTS,
+  BeliefProjectionCasConflictError,
   buildAliasMergeId,
   buildMergeId,
+  casWriteProjectionWithDelegate,
   CONSOLIDATION_AUDIT_KEY_PREFIX,
   CONSOLIDATION_AUDIT_PROJECTION_SCOPE,
   consolidationAuditKey,
+  isBeliefProjectionCasConflict,
+  isPrismaRecordNotFoundError,
+  isPrismaUniqueConstraintError,
   KEY_DROP_EVIDENCE_TYPE,
   KEY_MERGE_EVIDENCE_TYPE,
   MAX_ALIAS_ROLLBACK_ROWS,
@@ -26,6 +32,7 @@ import {
   type AppliedConceptAliasMerge,
   type AppliedConceptMerge,
   type AppliedKeyDrop,
+  type BeliefProjectionCasWriteArgs,
   type ConceptCandidate,
   type ConceptConsolidationAudit,
   type ConceptMergeProposal,
@@ -90,6 +97,12 @@ export interface ConsolidationTx {
   /** scope='beliefs' 的信念投影（payload.beliefs 按概念键分条） */
   findBeliefProjections: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   writeProjection: (args: Record<string, unknown>) => Promise<unknown>;
+  /**
+   * beliefs 投影的乐观锁写回（C5）：真实适配器必须用 updateMany where {projectionKey, version}，
+   * 命中 1 行才算成功；未命中走 create 分支，create 撞唯一约束抛 CAS 冲突。
+   * 缺失时 apply 走「测试兼容回退」（重读版本复核），生产两个适配器都提供它。
+   */
+  casWriteProjection?: (args: BeliefProjectionCasWriteArgs) => Promise<void>;
   readAudit: (projectionKey: string) => Promise<{ payload: string } | null>;
   writeAudit: (args: Record<string, unknown>) => Promise<unknown>;
   /** 幂等凭据：先查（重放检测）后 create（@@unique([eventId, evidenceKey]) 兜并发） */
@@ -190,6 +203,8 @@ function consolidationTxFrom(client: unknown): ConsolidationTx {
     learner_projections: {
       findMany: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
       upsert: (args: Record<string, unknown>) => Promise<unknown>;
+      updateMany: (args: Record<string, unknown>) => Promise<{ count: number }>;
+      create: (args: Record<string, unknown>) => Promise<unknown>;
       findUnique: (args: Record<string, unknown>) => Promise<{ payload: string } | null>;
     };
   };
@@ -204,6 +219,10 @@ function consolidationTxFrom(client: unknown): ConsolidationTx {
     deleteMisconceptionRows: (args) => db.misconception_ledger.deleteMany(args),
     findBeliefProjections: (args) => db.learner_projections.findMany(args),
     writeProjection: (args) => db.learner_projections.upsert(args),
+    casWriteProjection: (args) => casWriteProjectionWithDelegate({
+      updateMany: (updateArgs) => db.learner_projections.updateMany(updateArgs as unknown as Record<string, unknown>),
+      create: (createArgs) => db.learner_projections.create(createArgs as unknown as Record<string, unknown>),
+    }, args),
     readAudit: (projectionKey) => db.learner_projections.findUnique({ where: { projectionKey }, select: { payload: true } }),
     writeAudit: (args) => db.learner_projections.upsert(args),
     findEvidenceCredential: (args) => db.learner_evidence.findFirst(args),
@@ -212,6 +231,85 @@ function consolidationTxFrom(client: unknown): ConsolidationTx {
 }
 
 import { ConceptConsolidatorService } from './ConceptConsolidatorService';
+
+/**
+ * beliefs 投影的 CAS 写入（merge/drop 共用）：
+ * - 正常路径：走 tx.casWriteProjection（真实适配器 = updateMany where {projectionKey,version} + create 分支）；
+ * - 测试兼容回退：仅当旧 fake/自定义 tx 没提供 casWriteProjection 时，先 findBeliefProjections 复核版本再写
+ *   （writeProjection 的 where 仍带 version）。**不把 Prisma upsert 的扩展 where 当作生产 CAS**——
+ *   生产 defaultDeps 与本地 adapter 都显式提供 casWriteProjection。
+ */
+async function writeBeliefProjectionCas(tx: ConsolidationTx, args: BeliefProjectionCasWriteArgs): Promise<void> {
+  if (typeof tx.casWriteProjection === 'function') {
+    try {
+      await tx.casWriteProjection(args);
+      return;
+    } catch (error) {
+      if (isBeliefProjectionCasConflict(error)) throw error;
+      // 自定义/旧 tx 直接抛原始 Prisma 并发错误时也按 CAS 冲突处理（绝不冒充并发重放、绝不静默覆盖）
+      if (isPrismaUniqueConstraintError(error) || isPrismaRecordNotFoundError(error)) {
+        throw new BeliefProjectionCasConflictError(
+          error instanceof Error ? error.message : String(error),
+          'version_mismatch',
+          { cause: error },
+        );
+      }
+      throw error;
+    }
+  }
+  // 测试兼容回退（没有 casWriteProjection 的旧 fake）：重读当前版本，仍匹配才写；不匹配抛 CAS 冲突。
+  const rows = await tx.findBeliefProjections({
+    where: { projectionKey: args.projectionKey, userId: args.create.userId, scope: 'beliefs' },
+  });
+  const current = rows.find((row) => String(row.projectionKey) === args.projectionKey);
+  if (current && Number(current.version ?? 1) !== args.expectedVersion) {
+    throw new BeliefProjectionCasConflictError(
+      `beliefs 投影 CAS 冲突（测试兼容回退）：期望 version=${args.expectedVersion}，实际 version=${String(current.version)}`,
+      'version_mismatch',
+    );
+  }
+  try {
+    await tx.writeProjection({
+      where: { projectionKey: args.projectionKey, version: args.expectedVersion },
+      create: args.create,
+      update: args.update,
+    });
+  } catch (error) {
+    // 回退路径若在「复核后、写入前」仍被并发推进（真实 Prisma 会 P2025；并发创建会 P2002），同样按 CAS 冲突重试
+    if (isPrismaUniqueConstraintError(error) || isPrismaRecordNotFoundError(error)) {
+      throw new BeliefProjectionCasConflictError(
+        error instanceof Error ? error.message : String(error),
+        'version_mismatch',
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * 事务执行 + beliefs 投影 CAS 冲突重试：CAS 未命中说明读到的 version 已被并发方推进，
+ * 交互式事务整体回滚（无数据改动）；重新执行会重新读取最新 beliefs 并重放本次 merge/drop。
+ * 重试耗尽或非 CAS 错误照旧上抛（由调用方返回 error、留在待办，不静默覆盖）。
+ */
+async function runTxWithBeliefCasRetry<T>(
+  host: ConsolidationApplyHost,
+  context: Record<string, unknown>,
+  work: (tx: ConsolidationTx) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await host.txRunner()(work);
+    } catch (error) {
+      if (!isBeliefProjectionCasConflict(error) || attempt >= BELIEF_PROJECTION_CAS_MAX_ATTEMPTS) throw error;
+      logger.warn('[profile-concept-consolidate] beliefs 投影 version CAS 未命中，事务回滚后重试', {
+        ...context,
+        attempt,
+        maxAttempts: BELIEF_PROJECTION_CAS_MAX_ATTEMPTS,
+      });
+    }
+  }
+}
 
 export async function applyKeyMergeImpl(this: unknown, 
     userId: string,
@@ -228,7 +326,7 @@ export async function applyKeyMergeImpl(this: unknown,
     const eventId = ConceptConsolidatorService.keyMergeEventId(userId, fromKey, toKey);
     const evidenceKey = `${MERGE_RECORD_EVIDENCE_KEY}:${toKey}`;
     try {
-      const result = await host.txRunner()(async (tx: ConsolidationTx) => {
+      const result = await runTxWithBeliefCasRetry(host, { userId, fromKey, toKey }, async (tx: ConsolidationTx) => {
         // ① 执行前快照：memory_traces 双行整行（回滚凭据），随后迁移
         const rows = await tx.findTraces({ where: { userId, conceptKey: { in: [fromKey, toKey] } } });
         const fromRow = rows.find((row) => String(row.conceptKey) === fromKey);
@@ -379,8 +477,12 @@ export async function applyKeyMergeImpl(this: unknown,
           beliefs[toKey] = beliefs[toKey] ? mergeBeliefEntries(fromEntry, beliefs[toKey]) : fromEntry;
           delete beliefs[fromKey];
           payloadRecord.beliefs = beliefs;
-          await tx.writeProjection({
-            where: { projectionKey: String(row.projectionKey) },
+          // C5：乐观锁 CAS——仅在库中 version 仍等于读到的 row.version 时更新；
+          // version 已被并发方推进 → 抛 CAS 冲突 → 整事务回滚重试（重读最新 beliefs 重放合并），绝不静默覆盖。
+          const nextPayload = JSON.stringify(payload);
+          await writeBeliefProjectionCas(tx, {
+            projectionKey: String(row.projectionKey),
+            expectedVersion: Number(row.version ?? 1),
             create: {
               id: String(row.id),
               projectionKey: String(row.projectionKey),
@@ -388,10 +490,10 @@ export async function applyKeyMergeImpl(this: unknown,
               scope: String(row.scope ?? 'beliefs'),
               pathId: (row.pathId as string | null) ?? null,
               version: Number(row.version || 1),
-              payload: JSON.stringify(payload),
+              payload: nextPayload,
               generatedAt: new Date(),
             },
-            update: { payload: JSON.stringify(payload), version: { increment: 1 }, generatedAt: new Date() },
+            update: { payload: nextPayload, version: { increment: 1 }, generatedAt: new Date() },
           });
         }
 
@@ -474,6 +576,28 @@ export async function applyKeyMergeImpl(this: unknown,
       }
       return result;
     } catch (error) {
+      // beliefs 投影 CAS 重试耗尽（version 被并发方持续推进）：事务已整体回滚，未覆盖并发写入。
+      // 先核实是否并发方已提交同一归并（重放）；否则按失败返回，建议留在待办。
+      if (isBeliefProjectionCasConflict(error)) {
+        const replayed = await confirmConcurrentReplay.call(this, async (tx: ConsolidationTx) => {
+          const committed = await tx.findEvidenceCredential({
+            where: { eventId_evidenceKey: { eventId, evidenceKey } },
+            select: { id: true, payload: true },
+          });
+          const record = committed?.payload ? parseMergeRecord(committed.payload as string | null | undefined) : null;
+          if (!record || record.rolledBackAt) return false;
+          const rows = await tx.findTraces({ where: { userId, conceptKey: { in: [fromKey, toKey] } } });
+          return !rows.some((row) => String(row.conceptKey) === fromKey);
+        });
+        if (replayed) return { status: 'already_applied', applied: false, mergeId: eventId };
+        const message = error instanceof Error ? error.message : String(error);
+        logger.warn('[profile-concept-consolidate] beliefs 投影 version CAS 重试耗尽，按失败处理（事务已回滚，未覆盖并发写入）', {
+          userId, fromKey, toKey,
+          attempts: BELIEF_PROJECTION_CAS_MAX_ATTEMPTS,
+          error: message,
+        });
+        return { status: 'error', applied: false, error: message };
+      }
       // 并发重放：凭据唯一约束冲突 → 事务整体回滚 → 核实后按已执行返回
       if (ConceptConsolidatorService.isUniqueViolation(error)) {
         const replayed = await confirmConcurrentReplay.call(this, async (tx: ConsolidationTx) => {
@@ -516,7 +640,7 @@ export async function applyKeyDropImpl(this: unknown,
     const eventId = ConceptConsolidatorService.keyDropEventId(userId, key);
     const evidenceKey = `concept-drop:${key}`;
     try {
-      return await host.txRunner()(async (tx: ConsolidationTx) => {
+      return await runTxWithBeliefCasRetry(host, { userId, conceptKey: key }, async (tx: ConsolidationTx) => {
         const appliedAt = new Date().toISOString();
         const traceRows = await tx.findTraces({ where: { userId, conceptKey: key } });
         const misconRows = await tx.findMisconceptionRows({ where: { userId, conceptKey: key } });
@@ -555,8 +679,12 @@ export async function applyKeyDropImpl(this: unknown,
           beliefEdits.push({ projectionKey: String(row.projectionKey), previousRow: { ...row } });
           delete beliefs[key];
           payloadRecord.beliefs = beliefs;
-          await tx.writeProjection({
-            where: { projectionKey: String(row.projectionKey) },
+          // C5：乐观锁 CAS——仅在库中 version 仍等于读到的 row.version 时更新；
+          // version 已被并发方推进 → 抛 CAS 冲突 → 整事务回滚重试（重读最新 beliefs 重放删除），绝不静默覆盖。
+          const nextPayload = JSON.stringify(payload);
+          await writeBeliefProjectionCas(tx, {
+            projectionKey: String(row.projectionKey),
+            expectedVersion: Number(row.version ?? 1),
             create: {
               id: String(row.id),
               projectionKey: String(row.projectionKey),
@@ -564,10 +692,10 @@ export async function applyKeyDropImpl(this: unknown,
               scope: String(row.scope ?? 'beliefs'),
               pathId: (row.pathId as string | null) ?? null,
               version: Number(row.version || 1),
-              payload: JSON.stringify(payload),
+              payload: nextPayload,
               generatedAt: new Date(),
             },
-            update: { payload: JSON.stringify(payload), version: { increment: 1 }, generatedAt: new Date() },
+            update: { payload: nextPayload, version: { increment: 1 }, generatedAt: new Date() },
           });
         }
 
@@ -631,6 +759,31 @@ export async function applyKeyDropImpl(this: unknown,
         return { status: 'applied' as const, applied: true, dropId: eventId };
       });
     } catch (error) {
+      // beliefs 投影 CAS 重试耗尽（version 被并发方持续推进）：事务已整体回滚，未覆盖并发写入。
+      // 先核实是否并发方已提交同一清理（重放）；否则按失败返回，建议留在待办。
+      if (isBeliefProjectionCasConflict(error)) {
+        const replayed = await confirmConcurrentReplay.call(this, async (tx: ConsolidationTx) => {
+          const committed = await tx.findEvidenceCredential({
+            where: { eventId_evidenceKey: { eventId, evidenceKey } },
+            select: { id: true, payload: true },
+          });
+          const record = committed?.payload ? parseMergeRecord(committed.payload as string | null | undefined) : null;
+          if (!record || record.rolledBackAt) return false;
+          const [remainingTraces, remainingMisconceptions] = await Promise.all([
+            tx.findTraces({ where: { userId, conceptKey: key } }),
+            tx.findMisconceptionRows({ where: { userId, conceptKey: key } }),
+          ]);
+          return remainingTraces.length === 0 && remainingMisconceptions.length === 0;
+        });
+        if (replayed) return { status: 'already_applied', applied: false, dropId: eventId };
+        const message = error instanceof Error ? error.message : String(error);
+        logger.warn('[profile-concept-consolidate] beliefs 投影 version CAS 重试耗尽，按失败处理（事务已回滚，未覆盖并发写入）', {
+          userId, conceptKey: key,
+          attempts: BELIEF_PROJECTION_CAS_MAX_ATTEMPTS,
+          error: message,
+        });
+        return { status: 'error', applied: false, error: message };
+      }
       // 并发重放：凭据唯一约束冲突 → 事务整体回滚 → 核实后按已执行返回
       if (ConceptConsolidatorService.isUniqueViolation(error)) {
         const replayed = await confirmConcurrentReplay.call(this, async (tx: ConsolidationTx) => {

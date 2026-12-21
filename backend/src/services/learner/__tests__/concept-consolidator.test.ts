@@ -12,6 +12,10 @@ import {
   planMerge,
   validateConsolidation,
   MAX_CANDIDATES,
+  BELIEF_PROJECTION_CAS_MAX_ATTEMPTS,
+  BeliefProjectionCasConflictError,
+  casWriteProjectionWithDelegate,
+  type BeliefProjectionCasWriteArgs,
   type ConceptCandidate,
   type ConceptConsolidatorDeps,
   type ConceptConsolidationAudit,
@@ -73,8 +77,13 @@ interface TxSeed {
   audit?: unknown;
 }
 
+/** CAS 写入前的测试钩子：模拟并发方在「读后写前」提交写入（直接改 db，不属于本事务、回滚不会撤销） */
+interface TxHooks {
+  beforeCasWrite?: (info: { call: number; args: BeliefProjectionCasWriteArgs }) => void;
+}
+
 /** 引擎专用内存事务：真实执行 where/data 语义，测试断言的是**状态迁移结果**而非调用参数 */
-function makeTxDb(seed: TxSeed = {}) {
+function makeTxDb(seed: TxSeed = {}, hooks: TxHooks = {}) {
   const db = {
     traces: (seed.traces ?? []).map((r) => ({ ...r })),
     evidence: (seed.evidence ?? []).map((r) => ({ ...r })),
@@ -103,6 +112,39 @@ function makeTxDb(seed: TxSeed = {}) {
     }
     return undefined;
   };
+  // 事务回滚模拟（撤销日志）：Prisma 交互式事务抛错会整体回滚；内存 fake 同口径撤销本事务写入。
+  // 测试通过 hook 直接改 db 模拟的「并发方已提交写入」不进撤销日志 → 回滚不会撤销它。
+  const undoLog: Array<() => void> = [];
+  const rollback = () => {
+    for (let index = undoLog.length - 1; index >= 0; index -= 1) undoLog[index]();
+    undoLog.length = 0;
+  };
+  const clearUndo = () => { undoLog.length = 0; };
+  const stats = { casWrites: 0, casCreateAttempts: 0 };
+  const recordRowRestore = <T extends { id?: string }>(rows: T[], row: T) => {
+    const previous = { ...row };
+    undoLog.push(() => {
+      const index = rows.findIndex((item) => item.id === previous.id);
+      if (index >= 0) rows[index] = { ...previous };
+    });
+  };
+  const recordRowsDelete = <T extends { id?: string }>(rows: T[], ids: unknown[]): number => {
+    const removed: Array<{ index: number; row: T }> = [];
+    for (const id of ids) {
+      const index = rows.findIndex((item) => item.id === id);
+      if (index < 0) continue;
+      removed.push({ index, row: { ...rows[index] } });
+      rows.splice(index, 1);
+    }
+    if (removed.length > 0) {
+      undoLog.push(() => {
+        for (const item of removed.sort((a, b) => a.index - b.index)) {
+          rows.splice(Math.min(item.index, rows.length), 0, { ...item.row });
+        }
+      });
+    }
+    return removed.length;
+  };
   const tx: ConsolidationTx = {
     findTraces: async (rawArgs) => {
       const args = rawArgs as TxArgs;
@@ -114,16 +156,13 @@ function makeTxDb(seed: TxSeed = {}) {
       const args = rawArgs as TxArgs;
       const row = db.traces.find((r) => r.id === args.where?.id);
       if (!row) throw new Error(`trace ${args.where?.id} not found`);
+      recordRowRestore(db.traces, row);
       Object.assign(row, args.data);
       return row;
     },
     deleteTraces: async (rawArgs) => {
       const args = rawArgs as TxArgs;
-      for (const id of byIdIn(args.where?.id)) {
-        const idx = db.traces.findIndex((r) => r.id === id);
-        if (idx >= 0) db.traces.splice(idx, 1);
-      }
-      return { count: byIdIn(args.where?.id).length };
+      return { count: recordRowsDelete(db.traces, byIdIn(args.where?.id)) };
     },
     findEvidence: async (rawArgs) => {
       const args = rawArgs as TxArgs;
@@ -133,9 +172,14 @@ function makeTxDb(seed: TxSeed = {}) {
     updateEvidence: async (rawArgs) => {
       const args = rawArgs as TxArgs;
       // 重执行路径的凭据覆写也走这条 update：证据行 / 凭据行 / 本事务新建凭据都要能命中
-      const row = db.evidence.find((r) => r.id === args.where?.id)
-        ?? db.credentials.find((r) => r.id === args.where?.id)
-        ?? db.createdEvidence.find((r) => r.id === args.where?.id);
+      const id = args.where?.id;
+      const evidenceRow = db.evidence.find((r) => r.id === id);
+      const credentialRow = db.credentials.find((r) => r.id === id);
+      const createdRow = db.createdEvidence.find((r) => r.id === id);
+      if (evidenceRow) recordRowRestore(db.evidence, evidenceRow);
+      else if (credentialRow) recordRowRestore(db.credentials, credentialRow);
+      else if (createdRow) recordRowRestore(db.createdEvidence, createdRow);
+      const row = evidenceRow ?? credentialRow ?? createdRow;
       if (!row) throw new Error(`evidence ${args.where?.id} not found`);
       Object.assign(row, args.data);
       return row;
@@ -155,6 +199,7 @@ function makeTxDb(seed: TxSeed = {}) {
         if (occurrenceIncrement !== undefined) {
           data.occurrenceCount = Number(row.occurrenceCount || 0) + (occurrenceIncrement as number);
         }
+        recordRowRestore(db.misconceptions, row);
         Object.assign(row, data);
         count += 1;
       }
@@ -162,33 +207,75 @@ function makeTxDb(seed: TxSeed = {}) {
     },
     deleteMisconceptionRows: async (rawArgs) => {
       const args = rawArgs as TxArgs;
-      for (const id of byIdIn(args.where?.id)) {
-        const idx = db.misconceptions.findIndex((r) => r.id === id);
-        if (idx >= 0) db.misconceptions.splice(idx, 1);
-      }
-      return { count: byIdIn(args.where?.id).length };
+      return { count: recordRowsDelete(db.misconceptions, byIdIn(args.where?.id)) };
     },
     findBeliefProjections: async (rawArgs) => {
       const args = rawArgs as TxArgs;
       return db.projections.filter((r) =>
         r.userId === args.where?.userId && r.scope === args.where?.scope);
     },
+    /** 旧 upsert 语义的 fake 写（仅测试兼容回退路径用；正常 apply 走 casWriteProjection） */
     writeProjection: async (rawArgs) => {
       const args = rawArgs as TxArgs;
       const row = db.projections.find((r) => r.projectionKey === args.where?.projectionKey);
       if (row) {
+        recordRowRestore(db.projections, row);
         const update: TxData = { ...(args.update ?? {}) };
         const versionIncrement = incrementOf(update.version);
         if (versionIncrement !== undefined) update.version = Number(row.version || 0) + (versionIncrement as number);
         Object.assign(row, update);
         return row;
       }
-      db.projections.push({ ...(args.create as ProjectionDbRow) });
+      const created = { ...(args.create as ProjectionDbRow) };
+      db.projections.push(created);
+      undoLog.push(() => {
+        const index = db.projections.findIndex((r) => r.projectionKey === created.projectionKey && r.id === created.id);
+        if (index >= 0) db.projections.splice(index, 1);
+      });
       return args.create;
+    },
+    /** 真实 CAS 语义：复用生产 helper（updateMany where {projectionKey,version} → 未命中走 create → P2002=冲突） */
+    casWriteProjection: async (args) => {
+      stats.casWrites += 1;
+      hooks.beforeCasWrite?.({ call: stats.casWrites, args });
+      await casWriteProjectionWithDelegate({
+        updateMany: async (updateArgs) => {
+          let count = 0;
+          for (const row of db.projections) {
+            if (row.projectionKey !== updateArgs.where.projectionKey) continue;
+            if (Number(row.version ?? 1) !== Number(updateArgs.where.version)) continue;
+            recordRowRestore(db.projections, row);
+            const update: TxData = { ...(updateArgs.data as TxData) };
+            const versionIncrement = incrementOf(update.version);
+            if (versionIncrement !== undefined) update.version = Number(row.version ?? 1) + (versionIncrement as number);
+            Object.assign(row, update);
+            count += 1;
+          }
+          return { count };
+        },
+        create: async (createArgs) => {
+          stats.casCreateAttempts += 1;
+          const data = createArgs.data as ProjectionDbRow;
+          const dup = db.projections.find((r) => r.projectionKey === data.projectionKey || r.id === data.id);
+          if (dup) {
+            const conflict = new Error('Unique constraint failed on the constraint: `learner_projections_projectionKey_key` (P2002)');
+            (conflict as { code?: string }).code = 'P2002';
+            throw conflict;
+          }
+          db.projections.push({ ...data });
+          undoLog.push(() => {
+            const index = db.projections.findIndex((r) => r.projectionKey === data.projectionKey && r.id === data.id);
+            if (index >= 0) db.projections.splice(index, 1);
+          });
+          return data;
+        },
+      }, args);
     },
     readAudit: async () => db.audit,
     writeAudit: async (rawArgs) => {
       const args = rawArgs as TxArgs;
+      const previousAudit = db.audit ? { ...db.audit } : null;
+      undoLog.push(() => { db.audit = previousAudit; });
       if (db.audit) {
         const update: TxData = { ...(args.update ?? {}) };
         const versionIncrement = incrementOf(update.version);
@@ -213,15 +300,23 @@ function makeTxDb(seed: TxSeed = {}) {
         r.eventId === data.eventId && r.evidenceKey === data.evidenceKey);
       if (dup) throw new Error('Unique constraint failed on the fields: (`eventId`,`evidenceKey`) (P2002)');
       db.createdEvidence.push({ ...data });
+      undoLog.push(() => {
+        const index = db.createdEvidence.findIndex((r) => r.id === data.id);
+        if (index >= 0) db.createdEvidence.splice(index, 1);
+      });
       return data;
     },
   };
-  return { db, tx };
+  return { db, tx, rollback, clearUndo, stats };
 }
 
 /** 引擎测试服务：事务面绑定内存库，非事务的回滚还原点全部落 mock（断言还原参数用） */
-function buildEngine(seed: Parameters<typeof makeTxDb>[0] = {}, over: Partial<ConceptConsolidatorDeps> = {}) {
-  const { db, tx } = makeTxDb(seed);
+function buildEngine(
+  seed: Parameters<typeof makeTxDb>[0] = {},
+  over: Partial<ConceptConsolidatorDeps> = {},
+  hooks: TxHooks = {},
+) {
+  const { db, tx, rollback, clearUndo, stats } = makeTxDb(seed, hooks);
   const writes = {
     updateTrace: jest.fn().mockResolvedValue({}),
     deleteTraces: jest.fn().mockResolvedValue({}),
@@ -253,7 +348,17 @@ function buildEngine(seed: Parameters<typeof makeTxDb>[0] = {}, over: Partial<Co
     recordAliasMerge: writes.recordAliasMerge,
     findAliasMerges: jest.fn().mockResolvedValue([]),
     callSkill: jest.fn().mockResolvedValue({ success: true, output: { merges: [], ambiguous: [], dropCandidates: [] } }),
-    runTransaction: <T>(work: (txOps: ConsolidationTx) => Promise<T>) => work(tx),
+    // 交互式事务口径：work 抛错 = 整体回滚（撤销本事务写入；hook 模拟的并发方已提交写入保留）
+    runTransaction: async <T>(work: (txOps: ConsolidationTx) => Promise<T>) => {
+      try {
+        const result = await work(tx);
+        clearUndo();
+        return result;
+      } catch (error) {
+        rollback();
+        throw error;
+      }
+    },
     updateEvidence: jest.fn().mockResolvedValue({}),
     createMisconceptionRows: jest.fn().mockResolvedValue({}),
     writeProjection: jest.fn().mockResolvedValue({}),
@@ -261,7 +366,7 @@ function buildEngine(seed: Parameters<typeof makeTxDb>[0] = {}, over: Partial<Co
     ...over,
   } as ConceptConsolidatorDeps;
   const service = new ConceptConsolidatorService(deps);
-  return { db, service, writes, deps };
+  return { db, service, writes, deps, tx, stats };
 }
 
 describe('lexicalSimilarity（自动执行闸门：只看词面）', () => {
@@ -1271,21 +1376,28 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     // 注：mock 无真实回滚能力，「整体回滚未改数据」由 prisma 交互式事务保证（此处不断言行状态）。
   });
 
-  /** 在事务面上让「信念投影 upsert」撞唯一约束（凭据之外的写入冲突） */
+  /** 在事务面上让「信念投影 CAS 写入」每次都撞唯一约束（凭据之外的写入冲突）→ CAS 重试上限耗尽 */
   function buildEngineWithProjectionConflict(seed: Parameters<typeof makeTxDb>[0]) {
-    const { db, tx } = makeTxDb(seed);
+    const { db, tx, rollback } = makeTxDb(seed);
     const conflict = 'Unique constraint failed on the constraint: `learner_projections_projectionKey_key` (P2002)';
     const service = new ConceptConsolidatorService({
       ...buildEngine({}).deps,
-      runTransaction: <T>(work: (txOps: ConsolidationTx) => Promise<T>) =>
-        work({ ...tx, writeProjection: async () => { throw new Error(conflict); } }),
+      runTransaction: async <T>(work: (txOps: ConsolidationTx) => Promise<T>) => {
+        try {
+          return await work({ ...tx, casWriteProjection: async () => { throw new Error(conflict); } });
+        } catch (error) {
+          rollback();
+          throw error;
+        }
+      },
     } as ConceptConsolidatorDeps);
     return { db, service, conflict };
   }
 
   it('撞唯一约束但不是并发重放（凭据不存在）→ 返回 error 留在待办，不冒充已执行', async () => {
-    // 事务里除凭据外还有信念投影 upsert 等写入；它们撞唯一约束时事务同样整体回滚、数据没动。
+    // 事务里除凭据外还有信念投影 CAS 写入；它撞唯一约束时事务同样整体回滚、数据没动。
     // 旧实现把任何唯一冲突都报成 already_applied，applyConfirmed 据此把建议移出待办——碎片永久残留。
+    // 新实现把投影写入并发冲突归为 CAS：重试上限耗尽后仍返回 error（不冒充已执行、不静默覆盖）。
     const { db, service, conflict } = buildEngineWithProjectionConflict(engineSeed());
     const result = await service.applyKeyMerge('u1', '旧键', '新键');
 
@@ -1475,6 +1587,382 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     expect(result.audit?.ambiguous).toHaveLength(0);
     expect(result.audit?.dropCandidates).toHaveLength(0);
     expect(db.traces).toHaveLength(1);
+  });
+
+  describe('C5 beliefs 投影 version CAS（乐观锁）', () => {
+    const bpKey = 'learner-concept-beliefs-v1:u1:p1';
+    type BeliefEntry = { pKnowL: number; observations: number; lastObservedAt?: string; tier?: string };
+    const dropSeed = () => ({
+      traces: [
+        { id: 't_drop', userId: 'u1', conceptKey: '散键', label: '散键', masteryScore: 0.2, extractionCount: 1, lastSeenAt: new Date('2026-09-01'), dueAt: null, conceptId: null },
+        { id: 't_keep', userId: 'u1', conceptKey: '好键', label: '好键', masteryScore: 0.8, extractionCount: 4, lastSeenAt: new Date('2026-09-10'), dueAt: null, conceptId: 'cpt_keep' },
+      ],
+      misconceptions: [{ id: 'mc9', userId: 'u1', conceptKey: '散键', hypothesisHash: 'h9', occurrenceCount: 1, status: 'suspected', confidence: 25, conceptId: null }],
+      projections: [
+        { id: 'bp2', projectionKey: 'learner-concept-beliefs-v1:u1:global', userId: 'u1', scope: 'beliefs', pathId: null, version: 1, payload: JSON.stringify({ beliefs: { '散键': { pKnowL: 0.2, observations: 1 }, '好键': { pKnowL: 0.9, observations: 5 } } }) },
+      ],
+    });
+    const beliefsOf = (row: ProjectionDbRow): Record<string, BeliefEntry> => JSON.parse(row.payload).beliefs;
+    const withBeliefs = (row: ProjectionDbRow, beliefs: Record<string, BeliefEntry>): string =>
+      JSON.stringify({ ...JSON.parse(row.payload), beliefs });
+
+    it('基线 merge：CAS 命中 version=3 → 写回 version=4 且 payload 合并；不尝试 create', async () => {
+      const { db, service, stats } = buildEngine(engineSeed());
+      const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+      expect(result).toMatchObject({ status: 'applied', applied: true });
+      const bp = db.projections.find((r) => r.id === 'bp1')!;
+      expect(bp.version).toBe(4);
+      expect(beliefsOf(bp)['新键']).toMatchObject({ pKnowL: 0.667, observations: 6, lastObservedAt: '2026-09-10', tier: 'hard' });
+      expect(beliefsOf(bp)['旧键']).toBeUndefined();
+      expect(stats.casWrites).toBe(1);
+      expect(stats.casCreateAttempts).toBe(0);
+    });
+
+    it('基线 drop：CAS 命中 version=1 → 写回 version=2 且只移除目标键', async () => {
+      const { db, service, stats } = buildEngine(dropSeed());
+      const result = await service.applyKeyDrop('u1', '散键', { reason: '命名残缺' });
+
+      expect(result).toMatchObject({ status: 'applied', applied: true });
+      expect(db.projections[0].version).toBe(2);
+      expect(beliefsOf(db.projections[0])['散键']).toBeUndefined();
+      expect(beliefsOf(db.projections[0])['好键']).toEqual({ pKnowL: 0.9, observations: 5 });
+      expect(stats.casWrites).toBe(1);
+      expect(stats.casCreateAttempts).toBe(0);
+    });
+
+    it('merge：version 不匹配（读后被并发推进）→ CAS 不覆盖 → 整事务回滚重试 → 在最新信念上合并成功', async () => {
+      let concurrentApplied = false;
+      const { db, service, stats } = buildEngine(engineSeed(), {}, {
+        beforeCasWrite: ({ call }) => {
+          if (call !== 1) return;
+          const row = db.projections.find((r) => r.id === 'bp1')!;
+          const beliefs = beliefsOf(row);
+          beliefs['新键'] = { pKnowL: 0.9, observations: 5, lastObservedAt: '2026-09-11', tier: 'hard' };
+          beliefs['并发新概念'] = { pKnowL: 0.7, observations: 2, lastObservedAt: '2026-09-12' };
+          row.version = 4;
+          row.payload = withBeliefs(row, beliefs);
+          concurrentApplied = true;
+        },
+      });
+      const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+      expect(concurrentApplied).toBe(true);
+      expect(result).toMatchObject({ status: 'applied', applied: true });
+      expect(stats.casWrites).toBe(2);            // 第一次未命中 → 冲突；重试第二次命中
+      expect(stats.casCreateAttempts).toBe(1);    // 未命中走 create 分支撞唯一约束 = CAS 冲突
+      const bp = db.projections.find((r) => r.id === 'bp1')!;
+      expect(bp.version).toBe(5);
+      const beliefs = beliefsOf(bp);
+      // 并发写入没被旧 payload 覆盖
+      expect(beliefs['并发新概念']).toEqual({ pKnowL: 0.7, observations: 2, lastObservedAt: '2026-09-12' });
+      // 重试读到最新 新键(0.9,5)，再与 旧键(0.4,2) 合并：(0.9*5 + 0.4*2)/7 = 0.757
+      expect(beliefs['新键']).toMatchObject({ pKnowL: 0.757, observations: 7, lastObservedAt: '2026-09-11', tier: 'hard' });
+      expect(beliefs['旧键']).toBeUndefined();
+      // 第一次失败事务的其它迁移已回滚（不重复累加 traces/evidence/误解）
+      expect(db.traces).toHaveLength(1);
+      expect(db.traces[0]).toMatchObject({ id: 't_to', conceptKey: '新键', extractionCount: 5 });
+      expect(db.evidence).toHaveLength(3);
+      expect(db.misconceptions).toHaveLength(2);
+      expect(db.misconceptions.find((r) => r.id === 'mc2')).toMatchObject({ occurrenceCount: 3 });
+      expect(db.createdEvidence).toHaveLength(1);
+      expect(JSON.parse(db.audit!.payload).stats.applied).toBe(1);
+    });
+
+    it('连续两次并发推进（第 1、2 次 CAS 都未命中）→ 第 3 次重试在累积后的最新信念上合并成功', async () => {
+      const { db, service, stats } = buildEngine(engineSeed(), {}, {
+        beforeCasWrite: ({ call }) => {
+          if (call > 2) return;
+          const row = db.projections.find((r) => r.id === 'bp1')!;
+          const beliefs = beliefsOf(row);
+          if (call === 1) {
+            beliefs['并发A'] = { pKnowL: 0.5, observations: 1, lastObservedAt: '2026-09-12' };
+          } else {
+            beliefs['新键'] = { pKnowL: 0.9, observations: 6, lastObservedAt: '2026-09-13', tier: 'hard' };
+            beliefs['并发B'] = { pKnowL: 0.6, observations: 2, lastObservedAt: '2026-09-13' };
+          }
+          row.version = Number(row.version) + 1;
+          row.payload = withBeliefs(row, beliefs);
+        },
+      });
+      const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+      expect(result).toMatchObject({ status: 'applied', applied: true });
+      expect(stats.casWrites).toBe(3);
+      expect(stats.casCreateAttempts).toBe(2);
+      const bp = db.projections.find((r) => r.id === 'bp1')!;
+      expect(bp.version).toBe(6); // 3 → 4(并发A) → 5(并发B) → 6(本次合并)
+      const beliefs = beliefsOf(bp);
+      expect(beliefs['并发A']).toEqual({ pKnowL: 0.5, observations: 1, lastObservedAt: '2026-09-12' });
+      expect(beliefs['并发B']).toEqual({ pKnowL: 0.6, observations: 2, lastObservedAt: '2026-09-13' });
+      // 第 3 次读到 新键(0.9,6) 后与 旧键(0.4,2) 合并：(0.9*6 + 0.4*2)/8 = 0.775
+      expect(beliefs['新键']).toMatchObject({ pKnowL: 0.775, observations: 8, lastObservedAt: '2026-09-13', tier: 'hard' });
+      expect(beliefs['旧键']).toBeUndefined();
+      expect(db.traces).toHaveLength(1);
+      expect(db.createdEvidence).toHaveLength(1);
+    });
+
+    it('drop：version 不匹配（读后被并发推进）→ CAS 不覆盖 → 重试在最新信念上移除目标键', async () => {
+      const { db, service, stats } = buildEngine(dropSeed(), {}, {
+        beforeCasWrite: ({ call }) => {
+          if (call !== 1) return;
+          const row = db.projections[0];
+          const beliefs = beliefsOf(row);
+          beliefs['好键'] = { pKnowL: 0.95, observations: 6 };
+          beliefs['并发新概念'] = { pKnowL: 0.6, observations: 1 };
+          row.version = 2;
+          row.payload = withBeliefs(row, beliefs);
+        },
+      });
+      const result = await service.applyKeyDrop('u1', '散键');
+
+      expect(result).toMatchObject({ status: 'applied', applied: true });
+      expect(stats.casWrites).toBe(2);
+      expect(stats.casCreateAttempts).toBe(1);
+      expect(db.projections[0].version).toBe(3);
+      const beliefs = beliefsOf(db.projections[0]);
+      expect(beliefs['散键']).toBeUndefined();
+      expect(beliefs['好键']).toEqual({ pKnowL: 0.95, observations: 6 });
+      expect(beliefs['并发新概念']).toEqual({ pKnowL: 0.6, observations: 1 });
+      expect(db.traces.map((r) => r.id)).toEqual(['t_keep']);
+      expect(db.misconceptions).toHaveLength(0);
+      expect(db.createdEvidence).toHaveLength(1);
+    });
+
+    it('旧写保护：version 持续被并发推进 → 重试耗尽返回 error，绝不覆盖最新 payload，事务整体回滚', async () => {
+      const { db, service, stats } = buildEngine(engineSeed(), {}, {
+        beforeCasWrite: ({ call }) => {
+          const row = db.projections.find((r) => r.id === 'bp1')!;
+          const beliefs = beliefsOf(row);
+          beliefs['新键'] = { pKnowL: 0.95, observations: 4 + call, lastObservedAt: '2026-09-20', tier: 'hard' };
+          beliefs['并发持续'] = { pKnowL: 0.5, observations: call, lastObservedAt: '2026-09-20' };
+          row.version = Number(row.version) + 1;
+          row.payload = withBeliefs(row, beliefs);
+        },
+      });
+      const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+      expect(result.status).toBe('error');
+      expect(result.applied).toBe(false);
+      expect(result.error).toContain('CAS 冲突');
+      expect(stats.casWrites).toBe(BELIEF_PROJECTION_CAS_MAX_ATTEMPTS);
+      const bp = db.projections.find((r) => r.id === 'bp1')!;
+      expect(bp.version).toBe(3 + BELIEF_PROJECTION_CAS_MAX_ATTEMPTS);
+      const beliefs = beliefsOf(bp);
+      expect(beliefs['新键']).toMatchObject({ pKnowL: 0.95, observations: 4 + BELIEF_PROJECTION_CAS_MAX_ATTEMPTS });
+      expect(beliefs['并发持续']).toBeDefined();
+      expect(beliefs['旧键']).toBeDefined();        // 旧写没有落地
+      // 事务回滚：痕迹/证据/误解/凭据/审计均未被本次失败尝试改动
+      expect(db.traces).toHaveLength(2);
+      expect(db.traces.find((r) => r.id === 't_from')).toMatchObject({ conceptKey: '旧键' });
+      expect(db.evidence).toHaveLength(3);
+      expect(db.misconceptions).toHaveLength(3);
+      expect(db.createdEvidence).toHaveLength(0);
+      expect(db.audit).toBeNull();
+    });
+
+    it('applyConfirmed：CAS 重试耗尽 → status=error，建议留在待办（不冒充 applied 被移出）', async () => {
+      const audit = {
+        schemaVersion: 'concept-merge-audits-v1', mode: 'observe', generatedAt: '2026-09-15T00:00:00Z',
+        projectionFingerprint: 'fp', candidateCount: 3,
+        proposals: [{ canonical: '新键', aliases: ['旧键'], confidence: 0.9, rationale: 'x', lexicalSimilarity: 0.95, autoApplicable: true }],
+        ambiguous: [], dropCandidates: [], appliedMerges: [], appliedAliasMerges: [],
+      };
+      const { db, service } = buildEngine(engineSeed(), {
+        readAudit: jest.fn().mockResolvedValue({ payload: JSON.stringify(audit) }),
+      }, {
+        beforeCasWrite: () => {
+          const row = db.projections.find((r) => r.id === 'bp1')!;
+          const beliefs = beliefsOf(row);
+          beliefs['新键'] = { pKnowL: 0.9, observations: 5, lastObservedAt: '2026-09-12' };
+          beliefs['并发保护'] = { pKnowL: 0.5, observations: 1 };
+          row.version = Number(row.version) + 1;
+          row.payload = withBeliefs(row, beliefs);
+        },
+      });
+      const result = await service.applyConfirmed('u1', { canonicals: ['新键'] });
+
+      expect(result.applied).toBe(0);
+      expect(result.merges[0]).toMatchObject({ fromKey: '旧键', toKey: '新键', status: 'error', applied: false });
+      // 非终态（error）不移出待办：别名仍在 proposals 里，后续可重试
+      expect(result.audit?.proposals).toHaveLength(1);
+      expect(result.audit?.proposals[0].aliases).toEqual(['旧键']);
+      expect(db.traces).toHaveLength(2);
+      expect(db.createdEvidence).toHaveLength(0);
+      const beliefs = beliefsOf(db.projections.find((r) => r.id === 'bp1')!);
+      expect(beliefs['旧键']).toBeDefined();        // 旧写没有落地
+      expect(beliefs['并发保护']).toBeDefined();
+    });
+
+    it('多 beliefs 投影：第 2 个投影 CAS 冲突 → 第 1 个投影的 CAS 也随事务回滚，重试后两行各只 +1 version', async () => {
+      const seed = engineSeed();
+      seed.projections.push({
+        id: 'bp_global', projectionKey: 'learner-concept-beliefs-v1:u1:global', userId: 'u1', scope: 'beliefs', pathId: null, version: 1,
+        payload: JSON.stringify({ beliefs: { '旧键': { pKnowL: 0.3, observations: 1 }, '新键': { pKnowL: 0.6, observations: 1 } } }),
+      });
+      const { db, service, stats } = buildEngine(seed, {}, {
+        beforeCasWrite: ({ call }) => {
+          if (call !== 2) return;
+          const row = db.projections.find((r) => r.id === 'bp_global')!;
+          const beliefs = beliefsOf(row);
+          beliefs['新键'] = { pKnowL: 0.6, observations: 2, lastObservedAt: '2026-09-12' };
+          beliefs['并发全局'] = { pKnowL: 0.5, observations: 1, lastObservedAt: '2026-09-12' };
+          row.version = 2;
+          row.payload = withBeliefs(row, beliefs);
+        },
+      });
+      const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+      expect(result).toMatchObject({ status: 'applied', applied: true });
+      expect(stats.casWrites).toBe(4);           // 第 1 次事务：p1 命中 + global 冲突；第 2 次：两者都命中
+      expect(stats.casCreateAttempts).toBe(1);
+      const p1 = db.projections.find((r) => r.id === 'bp1')!;
+      expect(p1.version).toBe(4);                // 回滚后重试从 3 → 4（不是 5）
+      expect(beliefsOf(p1)['新键']).toMatchObject({ pKnowL: 0.667, observations: 6 });
+      const globalRow = db.projections.find((r) => r.id === 'bp_global')!;
+      expect(globalRow.version).toBe(3);         // 2(并发) → 3
+      const gb = beliefsOf(globalRow);
+      expect(gb['新键']).toMatchObject({ pKnowL: 0.5, observations: 3, lastObservedAt: '2026-09-12' }); // (0.6*2+0.3*1)/3=0.5
+      expect(gb['并发全局']).toEqual({ pKnowL: 0.5, observations: 1, lastObservedAt: '2026-09-12' });
+      expect(gb['旧键']).toBeUndefined();
+      expect(db.traces).toHaveLength(1);
+      expect(db.traces[0].extractionCount).toBe(5); // 失败事务的 trace 迁移已回滚，没有重复累加
+    });
+
+    it('无行创建：读后投影行被移除 → updateMany 未命中 → create 分支建回（保留旧 upsert 语义）', async () => {
+      const { db, service, stats } = buildEngine(engineSeed(), {}, {
+        beforeCasWrite: ({ call }) => {
+          if (call !== 1) return;
+          db.projections = db.projections.filter((r) => r.id !== 'bp1');
+        },
+      });
+      const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+      expect(result).toMatchObject({ status: 'applied', applied: true });
+      expect(stats.casWrites).toBe(1);
+      expect(stats.casCreateAttempts).toBe(1);
+      const recreated = db.projections.find((r) => r.id === 'bp1')!;
+      expect(recreated).toMatchObject({ projectionKey: bpKey, userId: 'u1', scope: 'beliefs', pathId: 'p1', version: 3 });
+      expect(beliefsOf(recreated)['新键']).toMatchObject({ pKnowL: 0.667, observations: 6 });
+      expect(beliefsOf(recreated)['旧键']).toBeUndefined();
+      expect(db.projections.find((r) => r.id === 'snap1')).toBeDefined(); // 其它投影不动
+    });
+
+    it('并发创建保护：读后被并发方以新 version 重建投影 → create 撞唯一约束 → 重试在并发方 payload 上合并', async () => {
+      const { db, service, stats } = buildEngine(engineSeed(), {}, {
+        beforeCasWrite: ({ call }) => {
+          if (call !== 1) return;
+          const index = db.projections.findIndex((r) => r.id === 'bp1');
+          const row = db.projections[index];
+          const beliefs = beliefsOf(row);
+          beliefs['新键'] = { pKnowL: 0.85, observations: 6, lastObservedAt: '2026-09-15', tier: 'hard' };
+          beliefs['并发重建'] = { pKnowL: 0.5, observations: 2, lastObservedAt: '2026-09-15' };
+          db.projections[index] = { ...row, id: 'bp_concurrent', version: 9, payload: withBeliefs(row, beliefs) };
+        },
+      });
+      const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+      expect(result).toMatchObject({ status: 'applied', applied: true });
+      expect(stats.casWrites).toBe(2);
+      expect(stats.casCreateAttempts).toBe(1);
+      const merged = db.projections.find((r) => r.projectionKey === bpKey)!;
+      expect(merged.id).toBe('bp_concurrent');
+      expect(merged.version).toBe(10);
+      const beliefs = beliefsOf(merged);
+      expect(beliefs['并发重建']).toEqual({ pKnowL: 0.5, observations: 2, lastObservedAt: '2026-09-15' });
+      expect(beliefs['新键']).toMatchObject({ pKnowL: 0.737, observations: 8, lastObservedAt: '2026-09-15', tier: 'hard' });
+      expect(beliefs['旧键']).toBeUndefined();
+    });
+
+    it('测试兼容回退：旧 fake 没有 casWriteProjection 时重读版本复核——不匹配仍判冲突并重试，不覆盖', async () => {
+      const { db, tx, rollback, stats } = makeTxDb(engineSeed());
+      let beliefReads = 0;
+      const legacyTx = {
+        ...tx,
+        casWriteProjection: undefined,
+        findBeliefProjections: async (args: Record<string, unknown>) => {
+          const rows = await tx.findBeliefProjections(args);
+          const snapshots = rows.map((r) => ({ ...r })); // 先取快照，再模拟并发提交
+          beliefReads += 1;
+          if (beliefReads === 1) {
+            // 读后立刻模拟并发方提交 version 3→4（返回快照副本，apply 仍以为 version=3）
+            const row = db.projections.find((r) => r.id === 'bp1')!;
+            const beliefs = beliefsOf(row);
+            beliefs['新键'] = { pKnowL: 0.9, observations: 5, lastObservedAt: '2026-09-11', tier: 'hard' };
+            beliefs['并发新概念'] = { pKnowL: 0.7, observations: 2, lastObservedAt: '2026-09-12' };
+            row.version = 4;
+            row.payload = withBeliefs(row, beliefs);
+          }
+          return snapshots;
+        },
+      } as unknown as ConsolidationTx;
+      const service = new ConceptConsolidatorService({
+        ...buildEngine({}).deps,
+        runTransaction: async <T>(work: (txOps: ConsolidationTx) => Promise<T>) => {
+          try {
+            return await work(legacyTx);
+          } catch (error) {
+            rollback();
+            throw error;
+          }
+        },
+      } as ConceptConsolidatorDeps);
+
+      const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+      expect(result).toMatchObject({ status: 'applied', applied: true });
+      expect(stats.casWrites).toBe(0);         // 没走 CAS tx 方法（旧 fake）
+      expect(beliefReads).toBe(4);             // 2 次事务 ×（apply 读取 + 回退复核）
+      const bp = db.projections.find((r) => r.id === 'bp1')!;
+      expect(bp.version).toBe(5);
+      const beliefs = beliefsOf(bp);
+      expect(beliefs['并发新概念']).toEqual({ pKnowL: 0.7, observations: 2, lastObservedAt: '2026-09-12' });
+      expect(beliefs['新键']).toMatchObject({ pKnowL: 0.757, observations: 7, lastObservedAt: '2026-09-11', tier: 'hard' });
+    });
+
+    describe('casWriteProjectionWithDelegate（真实 updateMany + version CAS 语义）', () => {
+      const casArgs: BeliefProjectionCasWriteArgs = {
+        projectionKey: bpKey,
+        expectedVersion: 3,
+        update: { payload: '{"beliefs":{}}', version: { increment: 1 }, generatedAt: new Date('2026-12-21T00:00:00Z') },
+        create: {
+          id: 'bp1', projectionKey: bpKey, userId: 'u1', scope: 'beliefs', pathId: 'p1', version: 3,
+          payload: '{"beliefs":{}}', generatedAt: new Date('2026-12-21T00:00:00Z'),
+        },
+      };
+
+      it('updateMany where {projectionKey, version} 命中 1 行 → 成功，不再尝试 create', async () => {
+        const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+        const create = jest.fn().mockResolvedValue({});
+        await casWriteProjectionWithDelegate({ updateMany, create }, casArgs);
+        expect(updateMany).toHaveBeenCalledWith({ where: { projectionKey: bpKey, version: 3 }, data: casArgs.update });
+        expect(create).not.toHaveBeenCalled();
+      });
+
+      it('updateMany 未命中 + create 成功 → 无行创建（保留旧 upsert 语义）', async () => {
+        const updateMany = jest.fn().mockResolvedValue({ count: 0 });
+        const create = jest.fn().mockResolvedValue({});
+        await casWriteProjectionWithDelegate({ updateMany, create }, casArgs);
+        expect(create).toHaveBeenCalledWith({ data: casArgs.create });
+      });
+
+      it('updateMany 未命中 + create 撞唯一约束（P2002）→ 抛 CAS 冲突（不覆盖，由调用方重试）', async () => {
+        const p2002 = Object.assign(new Error('Unique constraint failed on the fields: (`projectionKey`) (P2002)'), { code: 'P2002' });
+        const updateMany = jest.fn().mockResolvedValue({ count: 0 });
+        const create = jest.fn().mockRejectedValue(p2002);
+        const error = await casWriteProjectionWithDelegate({ updateMany, create }, casArgs).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(BeliefProjectionCasConflictError);
+        expect(error).toMatchObject({ code: 'BELIEF_PROJECTION_CAS_CONFLICT', reason: 'version_mismatch' });
+        expect((error as { cause?: unknown }).cause).toBe(p2002);
+      });
+
+      it('create 的非唯一约束错误原样抛出（不误判为 CAS 冲突）', async () => {
+        const boom = new Error('disk full');
+        const updateMany = jest.fn().mockResolvedValue({ count: 0 });
+        const create = jest.fn().mockRejectedValue(boom);
+        await expect(casWriteProjectionWithDelegate({ updateMany, create }, casArgs)).rejects.toBe(boom);
+      });
+    });
   });
 });
 
