@@ -226,7 +226,6 @@
   cursor: pointer;
 }
 .learn .boardrail__expand-btn:hover { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
-.learn .boardrail__hint { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.45; color: var(--muted); }
 /* 2026-12-04 外部深测 P2-12：板书 SVG 不带高度夹取，宽屏下会溢出 body 压住左栏下面的材料条
    （命中测试落在 SVG 上，点其它东西误触发放大浮层）。给 body 限高内滚：SVG 再高也只在自己
    的滚动区里。（2026-12-05 起下方「点条目追问」整块已删，这条限高的作用对象换成材料条。） */

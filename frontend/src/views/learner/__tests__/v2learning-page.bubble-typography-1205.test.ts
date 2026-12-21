@@ -162,17 +162,21 @@ describe('课堂气泡排版层级：提示词端', () => {
   });
 });
 
-describe('顺手清理：整合阶段的心法引导句', () => {
-  it('建构与整合阶段都不再出板书上方那句定位提示', () => {
-    // 只看实现，不看注释（注释里会引用被删的原文来说明为什么删）
-    expect(bare, '「顺着板面骨架」还在').not.toContain('顺着板面骨架');
-    expect(bare, '「把各条分线合回」还在').not.toContain('把各条分线合回');
+describe('板书辅助说明已移除（2026-12-21 用户反馈）', () => {
+  it('左栏板书上方不再渲染行动提示/心法句，相关计算与绑定一并移除', () => {
+    expect(bare, 'boardPhaseHint 计算或绑定还在').not.toContain('boardPhaseHint');
+    expect(bare, '左栏 hint 节点还在').not.toContain('boardrail__hint');
+    expect(bare, '点名阶段行动句还在').not.toContain('先认清板上核心部件');
+    expect(bare, '完课提示句还在').not.toContain('整课知识骨架复盘');
+    expect(bare, '审错提示句还在').not.toContain('找出最容易判断错的环节');
+    expect(bare, '迁移提示句还在').not.toContain('去判断新的情境');
+    expect(bare, '旧心法句还在').not.toContain('顺着板面骨架');
+    expect(bare, '旧心法句还在').not.toContain('把各条分线合回');
   });
 
-  it('学生视角的行动句保留（这几条有信息增量，不属于心法口径）', () => {
-    const fn = page.slice(page.indexOf('const boardPhaseHint'), page.indexOf('const boardOpen'));
-    expect(fn, '点名阶段的行动句被误删').toContain('先认清板上核心部件');
-    expect(fn, '审错阶段的行动句被误删').toContain('找出最容易判断错的环节');
-    expect(fn, '迁移阶段的行动句被误删').toContain('去判断新的情境');
+  it('LearningBoardRail 模板的标题行与板书主体之间不再插说明文字', () => {
+    const rail = read('../learning/LearningBoardRail.vue');
+    expect(rail).not.toContain('boardrail__hint');
+    expect(rail).not.toContain('boardPhaseHint');
   });
 });

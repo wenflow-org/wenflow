@@ -205,22 +205,6 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     return '';
   });
 
-  /** 板书上方那行定位提示。
-   *  只留「学生该拿板做什么」的行动句（点名看部件 / 审错找环节 / 迁移判新情境 / 完课复盘）。
-   *  建构与整合阶段不出提示（2026-12-05 课堂走查）：那两句（「顺着板面骨架把前后关系串起来」
-   *  「把各条分线合回同一张完整结构」）是给模型看的心法口径，落在学生眼前就是系统自言自语——
-   *  板书在讲哪一段、该看哪一行，已经由板面高亮和上面老师的句子说了，这两句零信息增量，
-   *  还会在矮视口上被左栏边缘切掉半截。 */
-  const boardPhaseHint = computed(() => {
-    if (completed.value || lessonReadyToFinish.value || lessonPhase.value?.phase === 'close') {
-      return '整课知识骨架复盘，可对照总结回顾';
-    }
-    const phase = lessonPhase.value?.phase;
-    if (phase === 'orient') return '先认清板上核心部件，不用急着记结论';
-    if (phase === 'audit') return '对照板面，找出最容易判断错的环节';
-    if (phase === 'transfer') return '带着这套骨架，去判断新的情境';
-    return '';
-  });
   const PHASE_LABELS: Array<{ phase: LessonPhaseName; label: string }> = [
     { phase: 'orient', label: '进入' },
     { phase: 'build', label: '学习' },
@@ -728,7 +712,7 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     /* 结算门禁 */
     showSettleGate, dismissSettleGate, jumpToSettleGate, goAnswerFinishGate,
     /* 阶段 */
-    PHASE_LABELS, mergeLessonPhase, phaseFromTeachingState, currentSegmentTitle, boardPhaseHint,
+    PHASE_LABELS, mergeLessonPhase, phaseFromTeachingState, currentSegmentTitle,
     phaseSteps, phaseModeBadge, isDialoguePhase, gapKcCount, gapKcSet,
     /* 契约与完课口径 */
     lessonAnchor, canCompleteLesson, showFinishBlocked, finishMissingItems, exitTicketUnpassed,

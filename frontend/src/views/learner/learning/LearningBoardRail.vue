@@ -45,7 +45,6 @@
          仍挂载会白跑 VisualCanvasSandbox iframe，零宽 watchdog 反复重挂，手机板书加载被拖慢；
          窄屏统一走右上角「板书」灯箱，只渲染一份 iframe） -->
     <template v-if="currentBoard && boardWide">
-      <p v-if="boardPhaseHint" class="boardrail__hint">{{ boardPhaseHint }}</p>
       <div class="boardrail__body">
         <div v-if="!!checkpoint && !boardQuizExpanded" class="boardrail__quiz-pause">
           <p>作答中，板书已暂收</p>
@@ -77,7 +76,6 @@ defineProps<{
   openingMaterial: { title?: string; text: string } | null;
   materialRailExpanded: boolean;
   isLongOpeningMaterial: boolean;
-  boardPhaseHint: string;
   checkpoint: object | null;
   boardQuizExpanded: boolean;
   boardFocusSegment: number | null;

@@ -130,7 +130,6 @@
         :opening-material="openingMaterial"
         :material-rail-expanded="materialRailExpanded"
         :is-long-opening-material="isLongOpeningMaterial"
-        :board-phase-hint="boardPhaseHint"
         :checkpoint="checkpoint"
         :board-quiz-expanded="boardQuizExpanded"
         :board-focus-segment="boardFocusSegment"
@@ -258,7 +257,7 @@ const {
   switchKpToGraph, gapKcSet,
   boardOpen, boardQuizExpanded, boardFocusSegment, boardZoomWidth, currentBoard, openingMaterial,
   openingMaterialExpanded, materialRailExpanded, isShortOpeningMaterial, isLongOpeningMaterial,
-  hasSideRail, railShowsMaterial, inlineFigures, boardPhaseHint,
+  hasSideRail, railShowsMaterial, inlineFigures,
   supplementPreview, supplementModal, closeSupplement, openSupplement,
   isLocked, friendlyError, liveState,
   currentSegmentTitle, phaseSteps, phaseModeBadge, isDialoguePhase, gapKcCount, displayMasteredCount,
