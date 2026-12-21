@@ -300,9 +300,9 @@ export function registerAiTeachingQueryRoutes(router: Router): void {
       if (!userId) return sendUnauthorized(res);
       const pathId = typeof req.query.pathId === 'string' ? req.query.pathId.trim() : '';
       const rawSession = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim() : '';
-      if (!pathId) return res.status(400).json({ success: false, message: '缺少 pathId' });
+      if (!pathId) sendValidationError(res, '缺少 pathId');
       const loaded = await loadEvidenceTruthTable({ userId, pathId, sessionId: rawSession || null });
-      if (!loaded) return res.status(404).json({ success: false, message: '学习路径或课堂不存在' });
+      if (!loaded) throw new AppError('学习路径或课堂不存在', { status: 404, code: 'EVIDENCE_TRUTH_TABLE_NOT_FOUND', expose: true });
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ success: true, data: { ...loaded.table, pathTitle: loaded.pathTitle } });
     } catch (error) {

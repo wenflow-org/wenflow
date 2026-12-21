@@ -70,7 +70,7 @@ describe('GET /ai-teaching/evidence-truth-table（只读投影路由）', () => 
     await handler({ user: { userId: 'u1' }, query: {} }, res);
     expect(mockLoadEvidenceTruthTable).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ success: false, message: '缺少 pathId' });
+    expect(res.json.mock.calls[0][0]).toMatchObject({ success: false, error: { message: '缺少 pathId' } });
   });
 
   it('成功 → 200 {success:true,data:{...table,pathTitle}} + no-store；透传 userId/pathId/sessionId', async () => {
@@ -98,7 +98,7 @@ describe('GET /ai-teaching/evidence-truth-table（只读投影路由）', () => 
     const res = createResponse();
     await handler({ user: { userId: 'u1' }, query: { pathId: 'p-other' } }, res);
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(res.json).toHaveBeenCalledWith({ success: false, message: '学习路径或课堂不存在' });
+    expect(res.json.mock.calls[0][0]).toMatchObject({ success: false, error: { message: '学习路径或课堂不存在' } });
   });
 
   it('投影抛错 → 统一错误出口（非 200），不抛出未处理异常', async () => {
