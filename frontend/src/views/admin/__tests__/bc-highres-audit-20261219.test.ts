@@ -38,11 +38,15 @@ describe('BC 高分屏 / 边界补查回归（2026-12-19）', () => {
     expect(rank).toMatch(/@media \(min-width: 3400px\)[\s\S]*?minmax\(160px, 1fr\) 96px 118px 92px 136px 92px 146px 236px/)
     expect(rank).toContain('.tc-c--share { grid-template-columns: minmax(0, 1fr) 64px; }')
   })
-  it('HIGHRES-B-02：visualMap 只在跨 ≥2 个 piece 时挂；四桶分类同时用于单桶兜底色', () => {
+  it('HIGHRES-B-02（2026-12-21 改）：压力趋势不再挂 visualMap；四线改用 loadSeriesColors 固定系列色，图例圆点同源', () => {
     const ld = read('src/views/admin/LearnerDetail.vue')
-    expect(ld).toContain('new Set(finiteVals(series).map(bucket)).size >= 2')
-    expect(ld).toContain('singleBucketColor(lsb, lsbBucket, [pal.danger, pal.success])')
-    expect(ld).toContain('...(hasSegment(lsb, lsbBucket) ?')
+    // 空 stops 崩溃面随 visualMap 一起撤掉；单桶/多桶一律走固定系列色
+    expect(ld).not.toMatch(/visualMap\s*:/)
+    expect(ld).toContain('const seriesColors = loadSeriesColors(pal)')
+    expect(ld).toContain('color: seriesColors.lss')
+    expect(ld).toContain(':style="{ backgroundColor: loadLegendColors.lsb }"')
+    const curve = read('src/composables/admin/useLearnerLoadCurve.ts')
+    expect(curve).toContain('export function loadSeriesColors')
   })
   it('HIGHRES-B-03：管理登录页 main 由 flex 分配高度（不再猜 56px），2800+ 卡宽保持 1080', () => {
     const login = read('src/views/admin/Login.vue')

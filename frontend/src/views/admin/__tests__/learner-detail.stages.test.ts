@@ -9,6 +9,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import { chooseMkSelect, mkSelectLabels } from '@/components/mk/__tests__/mkSelect';
+import { MK_CHART_PALETTES } from '@/components/mk/chartPalette';
 import { evidenceLowConfidence } from '../evidence';
 
 const listSessions = vi.hoisted(() => vi.fn());
@@ -338,6 +339,41 @@ describe('LearnerDetail 教学会话 pane：视角 + 阶段筛选', () => {
     const headers = w.findAll('#ld-panel-sessions thead th').map((th) => th.text());
     expect(headers).not.toContain('课堂 ID');
     expect(headers).toContain('课堂');
+  });
+
+  /* 2026-12-21 用户走查：延伸课仅 1 条老师开场消息（messageCount = teaching_session_messages 的
+     role=user 条数 = 0），列表原写作「0 回合」，和抽屉「对话记录 1 条」对不上。
+     统一按「学习者发言」口径写：0 次发言；抽屉另列消息总数并标出学习者发言数。 */
+  it('延伸课只有老师开场消息：列表写「0 次发言」而非「0 回合」，title 说明不含老师消息', async () => {
+    const w = await mountLd([
+      { ...sessionRow('s-ext', 1, 'timeout'), mode: 'extension', messageCount: 0, topic: '延伸课：用二维箭头判断独立方向' },
+      { ...sessionRow('s-tutor', 1, 'completed'), messageCount: 4 },
+    ] as never);
+    const rows = w.findAll('tbody .ld-pane-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].text()).toContain('延伸课');
+    expect(rows[0].text()).toContain('0 次发言');
+    expect(rows[0].text()).not.toContain('0 回合');
+    expect(rows[0].find('.ld-ia').attributes('title')).toContain('0 次学习者发言');
+    expect(rows[0].find('.ld-ia').attributes('title')).toContain('不含老师消息');
+    // 正课 messageCount=4 仍是学习者发言数（不是总消息数）
+    expect(rows[1].text()).toContain('4 次发言');
+    expect(rows[1].text()).not.toContain('回合');
+  });
+
+  it('概览「最近课堂」副行同口径写「学习者发言 N 次」，不再把 messageCount 写成「N 条消息」', async () => {
+    const prev = routeQuery.tab;
+    routeQuery.tab = 'overview';
+    try {
+      const w = await mountLd([
+        { ...sessionRow('s-ext', 1, 'timeout'), mode: 'extension', messageCount: 0, topic: '延伸课：用二维箭头判断独立方向', subject: '线性代数' },
+      ] as never);
+      const row = w.findAll('.mk-row').find((r) => r.text().includes('延伸课：用二维箭头判断独立方向'))!;
+      expect(row.text()).toContain('学习者发言 0 次');
+      expect(row.text()).not.toContain('0 条消息');
+    } finally {
+      routeQuery.tab = prev;
+    }
   });
 });
 
@@ -720,7 +756,15 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     expect(w.text()).toContain('暂无压力记录');
   });
 
-  it('四读数共用自适应纵轴（2026-12-03 替换固定 −100…100），KTL 入图，LSB 按正负分段着色', async () => {
+  /** 图例圆点的 inline background 在 jsdom 里可能被归一化成 rgb(...)，统一转回 6 位 hex 比较 */
+  const asHex = (v: string) => {
+    const rgb = v.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    return rgb ? `#${[rgb[1], rgb[2], rgb[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : v.toLowerCase();
+  };
+  const seriesColorOf = (option: { series: Array<{ name: string; lineStyle: { color: string } }> }, key: string) =>
+    option.series.find((s) => s.name.includes(key))!.lineStyle.color;
+
+  it('四读数共用自适应纵轴（2026-12-03），KTL 入图，四条折线各有固定系列色且与图例圆点同源', async () => {
     getLearnerEvidence.mockResolvedValue({
       items: [],
       domain: [],
@@ -732,8 +776,8 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     const w = await mountLd([]);
     const option = w.findComponent({ name: 'MkChart' }).props('option') as {
       yAxis: { min: number; max: number; splitNumber: number }
-      series: Array<{ name: string; data: Array<number | null> }>
-      visualMap: Array<{ seriesIndex: number; pieces: Array<{ gte?: number; lt?: number }> }>
+      series: Array<{ name: string; data: Array<number | null>; lineStyle: { color: string } }>
+      visualMap?: unknown
     };
     // 纵轴按当前窗口极值收敛到 25 的整数倍：LSB=-62.5 下探到 -75，LF=100 顶到 100
     expect(option.yAxis).toMatchObject({ min: -75, max: 100, splitNumber: 4 });
@@ -742,13 +786,45 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     expect(names.some((n) => n.includes('LSS'))).toBe(true);
     // KTL 不再从图例/折线里消失
     expect(option.series.find((s) => s.name.includes('KTL'))!.data).toEqual([41.3, 42.5]);
-    // LSB = 3 号序列，0 以上绿、以下红（不再整条健康绿）
-    const lsbMap = option.visualMap.find((v) => v.seriesIndex === 3)!;
-    expect(lsbMap.pieces.some((p) => p.gte === 0)).toBe(true);
-    expect(lsbMap.pieces.some((p) => p.lt === 0)).toBe(true);
+    // 2026-12-21：不再挂 visualMap（阈值逐段着色在健康档会四条全绿）；固定系列色与图例圆点同源
+    expect(option.visualMap).toBeUndefined();
+    const expected = [MK_CHART_PALETTES.light.success, MK_CHART_PALETTES.light.warn, MK_CHART_PALETTES.light.danger, MK_CHART_PALETTES.light.primary];
+    expect(['LSS', 'KTL', 'LF', 'LSB'].map((k) => seriesColorOf(option, k))).toEqual(expected);
+    expect(new Set(expected).size).toBe(4);
+    const dots = w.findAll('.ld-load__dot');
+    expect(dots).toHaveLength(4);
+    expect(dots.map((d) => asHex((d.element as HTMLElement).style.backgroundColor))).toEqual(expected.map(asHex));
   });
 
-  it('HIGHRES-B-02：每个有限点都落在同一 piece 时不挂 visualMap（否则 ECharts 空 stops 抛错、LSB 缺线），改走桶色兜底', async () => {
+  it('2026-12-21 回归：四条指标全落在健康档时，四条折线仍是四种可区分的颜色（用户「全画成绿色」）', async () => {
+    // 本机虚拟学习者陈宇同型数据：LSS 17~26 / KTL 23~26 / LF 12~26 / LSB 0~11 全在绿桶
+    getLearnerEvidence.mockResolvedValue({
+      items: [],
+      domain: [],
+      loadCurve: [
+        { date: dayKey(2), lss: 26.25, ktl: 26.25, lf: 26.25, lsb: 0 },
+        { date: dayKey(1), lss: 21.52, ktl: 24.94, lf: 18.38, lsb: 6.56 },
+        { date: dayKey(0), lss: 17.65, ktl: 23.69, lf: 12.86, lsb: 10.83 },
+      ],
+    });
+    const w = await mountLd([]);
+    const option = w.findComponent({ name: 'MkChart' }).props('option') as {
+      series: Array<{ name: string; data: Array<number | null>; lineStyle: { color: string } }>
+      visualMap?: unknown
+    };
+    const colors = ['LSS', 'KTL', 'LF', 'LSB'].map((k) => seriesColorOf(option, k));
+    expect(new Set(colors).size).toBe(4);
+    expect(colors).toEqual([
+      MK_CHART_PALETTES.light.success, MK_CHART_PALETTES.light.warn,
+      MK_CHART_PALETTES.light.danger, MK_CHART_PALETTES.light.primary,
+    ]);
+    // 四条数据的值都在健康档，但折线不再因此被染成同一种绿
+    expect(option.visualMap).toBeUndefined();
+    const dots = w.findAll('.ld-load__dot');
+    expect(dots.map((d) => asHex((d.element as HTMLElement).style.backgroundColor))).toEqual(colors.map(asHex));
+  });
+
+  it('HIGHRES-B-02（2026-12-21 改）：固定系列色后不再挂 visualMap，单桶数据也不会触发 ECharts 空 stops 崩溃', async () => {
     getLearnerEvidence.mockResolvedValue({
       items: [],
       domain: [],
@@ -760,16 +836,14 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     const w = await mountLd([]);
     const option = w.findComponent({ name: 'MkChart' }).props('option') as {
       series: Array<{ name: string; data: Array<number | null>; lineStyle: { color: string } }>
-      visualMap: unknown[]
+      visualMap?: unknown
     };
-    // 四条都只占一个桶 → 全部不挂 visualMap（以前 hasSegment 只看有限点≥2，四条都会挂 → 崩）
-    expect(option.visualMap).toEqual([]);
+    // 以前四条都只占一个桶 → 全部不挂 visualMap；现在压根不挂 visualMap（无空 stops 抛错面）
+    expect(option.visualMap).toBeUndefined();
     const by = (key: string) => option.series.find((s) => s.name.includes(key))!;
     expect(by('LSB').data).toEqual([0, 89.25]);
-    // 兜底色仍按桶：LSB 全正=绿（同 LSS 低负荷绿）；KTL 全 >70 与 LF 100 同为红
-    expect(by('LSB').lineStyle.color).toBe(by('LSS').lineStyle.color);
-    expect(by('KTL').lineStyle.color).toBe(by('LF').lineStyle.color);
-    expect(by('LSS').lineStyle.color).not.toBe(by('LF').lineStyle.color);
+    // 即使 LSB 全正、KTL/LF 全 >70，也按系列身份各出一色（不再按桶撞色）
+    expect(new Set(['LSS', 'KTL', 'LF', 'LSB'].map((k) => by(k).lineStyle.color)).size).toBe(4);
   });
 
   it('90 天档真正拉满 90 个横轴刻度（2026-12-03 用户反馈「90 天不延伸」的回归）', async () => {

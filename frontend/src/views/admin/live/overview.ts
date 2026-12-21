@@ -114,23 +114,8 @@ export interface OverviewHead {
   subline: string
 }
 
-/**
- * 近 24h 逐小时脉搏 → 「最近真实活动 HH:00（约 N 小时前）」一句话（评审 P2 recency）。
- * pulse 为后端滚动窗口（index 0 = 23h 前，末位 = 当前小时；label 为 'HH:00'），
- * 取最后一个 calls > 0 的桶；全空（24h 无调用）→ null，调用方不渲染（不拿「—」冒充时间）。
- * 无 label 的桶回退下标小时（与 peak 兜底同规则）。
- */
-export function recentActivityText(pulse: { label?: string; calls: number }[]): string | null {
-  for (let i = pulse.length - 1; i >= 0; i--) {
-    const b = pulse[i]
-    if (!b || !(b.calls > 0)) continue
-    const label = b.label || `${String(i).padStart(2, '0')}:00`
-    const hoursAgo = pulse.length - 1 - i
-    const when = hoursAgo <= 0 ? '1 小时内' : hoursAgo === 1 ? '约 1 小时前' : `约 ${hoursAgo} 小时前`
-    return `最近真实活动 ${label}（${when}）`
-  }
-  return null
-}
+/* 2026-12-21：拆到 recentActivity.ts，总览文件已超行数基线；此处 re-export 保持 live/index 导出面不变。 */
+export { recentActivityText } from './recentActivity'
 
 /**
  * 头部结论（P0-2：健康环口径修复）。
@@ -385,11 +370,14 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     },
     {
       key: 'activeUsers' as const,
-      label: '用户活跃',
+      /* 2026-12-21：旧名与同屏「最近真实调用」/用户账号页「近 7 天活跃(登录)」互读成矛盾。
+         本数只算「今日发起过教学会话的账号」（后端 activeToday）；卡名直接写课堂。 */
+      label: '今日课堂活跃',
       value: fmt(activeUsers),
+      valueNote: ' 人',
       trend: activeTrend,
       foot: `今日新增 ${fmt(Number(users.newToday || 0))} · ${baseNote(!!activeTrend)}`,
-      hint: '',
+      hint: '今日发起过教学会话的去重账号数（仅登录、或只发生 Agent 调用均不计）',
       /* 口径注（2026-12-05）：后端 total 现在与业务列表页同口径——排除虚拟学习者**与**
          测试/审计账号（随总览「隐藏测试」ref 下发 excludeTest）。此前写的是「不含虚拟学习者」，
          而当时后端只排虚拟、把 66 个 vcheck_/e2e_ 回归账号算进了总用户。

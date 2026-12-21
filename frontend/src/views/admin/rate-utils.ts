@@ -23,7 +23,7 @@ export const RATE_DECIMALS = 1
 /** 阈值披露文案（各着色处 title 拼接用：着色必须带条件阈值且 title 披露） */
 export const RATE_THRESHOLD_NOTE = `成功率低于 ${RATE_BAD_BELOW}% 标红、低于 ${RATE_WARN_BELOW}% 标黄`
 /** 成功率分母口径（与 getUnifiedSkillStats 同源）：KPI / 列头 / 行 title 必须一起可见地披露 */
-export const RATE_BASIS_NOTE = '已剔除上游/基础设施失败与调用方中止（caller_abort）'
+export const RATE_BASIS_NOTE = '已剔除上游/基础设施失败与调用方中止（caller_abort）；与执行日志/成本分析不同：那两页按原始调用（含网关、中止、上游失败），本页按有效 Skill 调用'
 
 export type RateTone = 'ok' | 'warn' | 'bad' | 'muted'
 

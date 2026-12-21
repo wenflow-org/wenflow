@@ -70,13 +70,13 @@ export interface LdSessionRow {
   stage: string
   /** 阶段切换器用数值序号（stage 展示串之外的原始 milestoneIndex；缺省 null 不入档） */
   msIndex: number | null
-  /** 互动列副行：回合（口径=用户消息条数，后端无独立回合计数） */
+  /** 互动列副行：学习者发言次数（= 后端 messageCount：teaching_session_messages 里 role=user 的条数，不含老师消息） */
   turns: string
   /** 互动列主值：时长（后端 duration 单位是分钟 → N 分钟） */
   duration: string
   /** 时长原值（互动列档位：<60s 秒退弱化 / ≥1500s 长时琥珀，与平台页同阈值） */
   durationMin: number
-  /** 消息条数（互动列副行 + 低参与判定同源） */
+  /** 学习者消息数（后端 messageCount；互动列副行 + 低参与判定同源，不含老师消息） */
   msgCount: number
   /** 教学产出知识点数（后端 knowledgePointCount，现成字段原先未消费） */
   kpCount: number
@@ -348,7 +348,7 @@ export function ldWrapupTitle(r: LdSessionRow): string {
    后端 duration 的单位是**分钟**（computeEffectiveDurationMinutes），不是秒——
    原先按秒解释，3 分钟的课在列表里显示成「3 秒」（2026-10-20 跑数时发现）。 */
 export function ldInteractTitle(r: LdSessionRow): string {
-  const base = `${r.turns} 回合 · 知识 ${r.kpCount} 点`
+  const base = `${r.turns} 次学习者发言（只数学习者消息，不含老师消息）· 知识 ${r.kpCount} 点`
   if (r.durationMin >= LD_IDLE_LONG_MINUTES) return `${base} · 时长 ≥ 25 分钟按长时标注（信号，非故障）`
   return base
 }

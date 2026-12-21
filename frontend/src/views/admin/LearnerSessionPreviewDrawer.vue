@@ -117,7 +117,9 @@
           <section class="ld-sess-block">
             <div class="ld-sess-block__head">
               <h4 class="ld-sess-block__h">对话记录</h4>
-              <span v-if="messages.length" class="mk-card__meta">{{ messages.length }} 条</span>
+              <!-- 2026-12-21 用户走查：列表「回合」只数学习者消息，抽屉这里数的是全部消息；
+                   只写「1 条」会与列表的「0 回合」互相打架。补上学习者发言数并说明总数口径。 -->
+              <span v-if="messages.length" class="mk-card__meta ld-sess-msgs__count" :title="messagesMetaTitle">{{ messages.length }} 条 · 学习者 {{ learnerMessageCount }} 次发言</span>
             </div>
             <div v-if="messages.length" class="ld-sess-msgs">
               <div v-for="(m, i) in messages" :key="i" class="ld-sess-msg" :class="`is-${m.role}`">
@@ -140,6 +142,7 @@ import { computed, ref, watch } from 'vue'
 import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { statusText } from './statusText'
 import { buildLessonWrapup } from './cockpitWrapup'
+import { uniqueExtraActions } from './learnerWrapupActions'
 import { asRecord, firstText } from './cockpitFormat'
 import { copyText } from '@/utils/clipboard'
 import MkLoading from '@/components/mk/MkLoading.vue'
@@ -193,6 +196,13 @@ const messages = computed<ConsoleMessage[]>(() => {
         }))
     : []
 })
+
+/** 对话记录条数口径：抽屉列的是全部消息（老师 + 学习者），列表「N 次发言」只数学习者。 */
+const learnerMessageCount = computed(() => messages.value.filter((m) => m.role === 'user').length)
+const teacherMessageCount = computed(() => messages.value.filter((m) => m.role === 'assistant').length)
+const messagesMetaTitle = computed(() =>
+  `共 ${messages.value.length} 条消息（老师 ${teacherMessageCount.value} 条 · 学习者 ${learnerMessageCount.value} 条）；列表「次发言」只数学习者消息`
+)
 
 const wrapup = computed(() => asRecord(teaching.value.wrapup))
 const lessonPhase = computed(() => asRecord(teaching.value.lessonPhase))
@@ -248,12 +258,12 @@ const takeaways = computed(() => {
   if (!w) return []
   return w.keyTakeaways.filter(Boolean)
 })
-/** actionPlan 与 practiceAdvice 常是同一句建议；只补 summaries 里没有的，单列「后续行动」。 */
+/** actionPlan 与 practiceAdvice 常是同一批建议：后端把 actionPlan 合成编号多行
+ *  practiceAdvice，整串精确比较命中不了。逐条归一化后只补其它块没展示过的（见 learnerWrapupActions）。 */
 const extraActions = computed(() => {
   const w = lessonWrapup.value
   if (!w) return []
-  const shown = new Set([...w.keyTakeaways, w.practiceAdvice].map((s) => String(s || '').trim()).filter(Boolean))
-  return w.actionPlan.map((s) => String(s || '').trim()).filter((s) => s && !shown.has(s))
+  return uniqueExtraActions({ practiceAdvice: w.practiceAdvice, keyTakeaways: w.keyTakeaways, actionPlan: w.actionPlan })
 })
 
 const subText = computed(() => {

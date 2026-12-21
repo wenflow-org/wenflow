@@ -27,7 +27,7 @@
     <!-- 默认收成一行（2026-12-10 实测：展开态吃掉 104px，画布可视高度从 293 掉到 250，
          旁路行被挤到滚动区外）。它是对名册的交代，不该抢画布。 -->
     <button type="button" class="dfg-extra__toggle" :aria-expanded="extraOpen" @click="$emit('update:extraOpen', !extraOpen)">
-      <span class="dfg-extra__chev" aria-hidden="true">{{ extraOpen ? '▾' : '▸' }}</span>
+      <svg class="dfg-extra__chev" :class="{ 'is-open': extraOpen }" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       <span class="dfg-extra__label">不在本图执行序</span>
       <span class="dfg-extra__hint">名册里还有 {{ hiddenSkills.length }} 个：无编排步骤、不进字段路由（后台/离线任务），契约仍在 core</span>
     </button>

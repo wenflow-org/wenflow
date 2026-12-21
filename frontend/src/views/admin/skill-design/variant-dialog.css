@@ -1,0 +1,24 @@
+/* 2026-12-21 用户走查「新建变体输入框偏窄」：弹窗里的变体键/权重原沿用行内表格的 56px 固定宽，
+   在大表单里只剩一个字母的宽度；现在撑满自己的字段列，并与「源版本」下拉同高（--mk-field-h）同框。 */
+.sdp-var__dialog .sdp-var__key,
+.sdp-var__dialog .sdp-var__w {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--mk-field-h);
+  padding: 0 11px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--wf-radius-sm);
+  background: var(--mk-surface);
+  color: var(--mk-ink);
+  font: inherit;
+  font-size: var(--mk-admin-fs-body);
+}
+.sdp-var__dialog .sdp-var__key:focus,
+.sdp-var__dialog .sdp-var__w:focus {
+  outline: none;
+  border-color: var(--mk-blue);
+  box-shadow: var(--mk-focus-ring);
+}
+.sdp-var__dialog .sdp-var__w--err { border-color: var(--mk-red); background: var(--mk-red-bg); }
+.sdp-var__field { min-width: 0; }

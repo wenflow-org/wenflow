@@ -81,7 +81,9 @@
         <summary class="dfg-legend__summary" title="按数据族筛选/高亮">
           <span class="dfg-legend__summary-label">数据族</span>
           <b class="dfg-legend__summary-count">{{ flow.families.length }}</b>
-          <span class="dfg-legend__chev" aria-hidden="true">⌄</span>
+          <!-- 2026-12-21：chevron 改走内联 SVG。U+2304 在部分 Windows 字体栈里没有字形，
+               用户看到的是「数据族 N ☒」——图标不应依赖字体覆盖。 -->
+          <svg class="dfg-legend__chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
         </summary>
         <div class="dfg-legend__panel">
           <button

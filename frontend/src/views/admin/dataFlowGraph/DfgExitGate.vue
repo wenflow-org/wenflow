@@ -7,7 +7,7 @@
     <div class="dfg-col__head"><span>{{ flow.exitKind === 'orchestrator' ? '编排层汇总' : flow.exitTo ? '下游交接' : '状态写回' }}</span></div>
     <section v-if="flow && exitVisible.length" data-card-key="__exit__" data-gate-anchor="__exit__" class="dfg-gate dfg-gate--exit" :class="{ 'is-flash': flashKey === '__exit__', 'is-sink': flow.exitKind === 'orchestrator' }" :style="{ '--hz': toneOf(flow.exitTo?.stageId || flow.stageId).hue }" @mouseenter="$emit('update:hoverCard', '__exit__')" @mouseleave="$emit('update:hoverCard', '')">
       <header class="dfg-gate__head">
-        <span class="dfg-gate__icon">⇢</span>
+        <span class="dfg-gate__icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15" /><path d="m13 6 6 6-6 6" /></svg></span>
         <div class="dfg-gate__title">
           <button
             v-if="flow.exitTo"

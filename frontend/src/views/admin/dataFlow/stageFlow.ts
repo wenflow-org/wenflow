@@ -87,39 +87,59 @@ export function buildStageFlow(
 
   const allRoutings = detail.routings.map(chipOf)
 
-  /* ----- 入口：其它阶段 handoff 指向本阶段身份（阶段名 / agent / 阶段内 skill） ----- */
-  const entry: FlowChip[] = []
+  /* ----- 入口：其它阶段 handoff 指向本阶段身份（阶段名 / agent / 阶段内 skill） -----
+     按 fieldId 去重（2026-12-21）：同一个字段常被「阶段基座 agent」与「阶段内 skill」各声明一次
+     （goal 的 5 个 understanding 字段 handoff 同时含 goal-agent 与 path），逐 routing 行收集
+     会把 42 个字段数成 47 条、understanding 28 个字段数成 33 条。字段清单里一个字段只该出现一次；
+     多个来源时优先保留「直接交给本阶段某个成员」的那条（它决定 entry 边落在哪张卡），
+     否则保留最先出现的一条（阶段基座 = 正式交接方）。 */
+  const myAgentSet = new Set(myAgents)
+  const entryUnique = new Map<string, FlowChip>()
   let entryFrom: StageFlow['entryFrom'] = null
   for (const sid of STAGE_ORDER) {
     if (sid === stageId) continue
     const d = detailsById[sid]
     if (!d) continue
+    const before = entryUnique.size
     for (const r of d.routings) {
       const targets = Array.isArray(r.handoff) ? r.handoff : r.handoff ? [r.handoff] : []
       if (!targets.some((t) => myIdentity.has(t))) continue
-      entry.push(chipOf(r))
+      const c = chipOf(r)
+      const prev = entryUnique.get(c.fieldId)
+      if (!prev) { entryUnique.set(c.fieldId, c); continue }
+      const prevDirect = prev.handoffTargets.some((t) => myAgentSet.has(t))
+      const nextDirect = c.handoffTargets.some((t) => myAgentSet.has(t))
+      if (!prevDirect && nextDirect) entryUnique.set(c.fieldId, c)
     }
-    if (entry.length && !entryFrom) {
+    if (entryUnique.size > before && !entryFrom) {
       entryFrom = { stageId: sid, stageName: stageNames[sid] || STAGE_LABELS[sid] || sid }
     }
   }
-  // entry 去重（同字段可能被多目标命中同一来源？按 id 去重）
-  const entryUnique = new Map<string, FlowChip>()
-  for (const c of entry) entryUnique.set(c.id, c)
 
   /* ----- 出口：本阶段身份集合（含阶段内 skill）交接给其它阶段的字段 -----
      入口按 myIdentity 收别阶段的 handoff；出口若只认基座 agent，就会把
      skill:goal-conversation 之类发给 path 的 5 条排掉（2026-12-20 外部走查：42 vs 47）。
-     桥接分发/写回仍只认基座 bridgeChips，口径不变。 */
+     桥接分发/写回仍只认基座 bridgeChips，口径不变。
+     2026-12-21：出口同样按 fieldId 去重——上述 5 条与 goal-agent 的 28 条 understanding 是同一批
+     字段（handoff 同时写了 goal-agent 与 path），逐 routing 行计数会把 42 个字段数成 47 条、
+     understanding 28 个字段数成 33 条（出口卡「目标理解 33 移交」）。去重后出口 = 42 个字段
+     （目标理解 28），与入口同口径；只由 skill 声明、基座没声明的字段仍然保留。 */
   const bridgeChips = allRoutings.filter((c) => c.agentId === agentId)
   const exitOwners = allRoutings.filter((c) => myIdentity.has(c.agentId))
-  const exit: FlowChip[] = []
-  let exitTo: StageFlow['exitTo'] = null
+  const exitMap = new Map<string, FlowChip>()
   for (const c of exitOwners) {
     const cross = c.handoffTargets.find((t) => STAGE_ORDER.includes(t as (typeof STAGE_ORDER)[number]) && t !== stageId)
     if (!cross) continue
-    exit.push(c)
-    if (!exitTo) exitTo = { stageId: cross, stageName: stageNames[cross] || STAGE_LABELS[cross] || cross }
+    // 同一字段只保留一条（基座 agent 的声明在前 → 出口锚点落在基座那条上，与旧行为一致）
+    if (!exitMap.has(c.fieldId)) exitMap.set(c.fieldId, c)
+  }
+  const exit: FlowChip[] = [...exitMap.values()]
+  let exitTo: StageFlow['exitTo'] = null
+  for (const c of exit) {
+    const cross = c.handoffTargets.find((t) => STAGE_ORDER.includes(t as (typeof STAGE_ORDER)[number]) && t !== stageId)
+    if (!cross) continue
+    exitTo = { stageId: cross, stageName: stageNames[cross] || STAGE_LABELS[cross] || cross }
+    break
   }
   // 链尾阶段：桥接 agent 只吸收不转交（累积进学习者状态）——右侧仍给一个出口节点，
   // 说明「数据到这里写回状态库」，不再让画布右半边空着。

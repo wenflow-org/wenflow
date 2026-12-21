@@ -141,12 +141,9 @@
 /* ---------- 学习压力曲线（健康度/疲劳度 EWMA，风格对齐用户侧 V2LearningState） ---------- */
 /* 分段控件（42/90 天）走 .mk-seg（shared.css） */
 .ld-load__dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px; }
-/* 与 KPI/折线同源：LSS 正常绿、KTL 常态琥珀、LF 高值红；
-   LSB 是有符号差值，图例用绿/红对半表示「正绿负红」，不误导为单一健康色。 */
-.ld-load__dot.is-lss { background: var(--mk-green); }
-.ld-load__dot.is-ktl { background: var(--mk-amber); }
-.ld-load__dot.is-lf { background: var(--mk-red); }
-.ld-load__dot.is-lsb { background: linear-gradient(90deg, var(--mk-green) 50%, var(--mk-red) 50%); }
+/* 2026-12-21 用户走查「图例 4 色、四条线全绿」：圆点颜色不再写死在这里，
+   由 LearnerDetail 绑定 loadSeriesColors 的 backgroundColor——与四条折线同一个值，
+   图例与系列 palette 同源（LSS 绿 / KTL 琥珀 / LF 红 / LSB 蓝）。 */
 .ld-load__chip { margin-left: auto; font-size: var(--mk-fs-micro); font-weight: 800; padding: 2px 9px; border-radius: var(--wf-radius-sm); }
 .ld-load__zones { display: flex; flex-wrap: wrap; gap: 8px var(--wf-space-3); font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 

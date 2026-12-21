@@ -201,7 +201,8 @@ describe('合并宿主页（导航收敛 2026-09-04）', () => {
     /* 2026-12-05：读数时刻从动作区中间挪到页名旁的副文（夹在三个控件之间会把那排读断）。
        副文只允许承载这一个事实，不挂解释型文案。 */
     const sub = w.find('.mk-pagehead__sub');
-    if (sub.exists()) expect(sub.text()).toMatch(/^统计截至 \d{1,2}:\d{2}$/);
+    /* 2026-12-21：副文追加应用时区标注（跨页统一，PST 浏览器不再把时刻读成差 8 小时） */
+    if (sub.exists()) expect(sub.text()).toMatch(/^统计截至 \d{1,2}:\d{2}( · 北京时间（UTC\+8）)?$/);
     expect(headText).not.toContain('次调用');
     w.unmount();
 

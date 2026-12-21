@@ -554,7 +554,9 @@ describe('SkillDetail 设计能力平铺：只读区块就地渲染', () => {
     const { wrapper } = await mountPage();
     await gotoTab(wrapper, '版本与信息');
     const deps = wrapper.findAll('.sdp-deps .mk-badge');
-    const texts = deps.map((d) => d.text());
+    // 2026-12-21：依赖胶囊在 : / . 后插入 U+200B 作为断行点（防 learnerProjection 词中被劈开）；
+    // 对账时剥掉不可见断行符，引用本体必须完整。
+    const texts = deps.map((d) => d.text().replace(/\u200B/g, ''));
     // 依赖标签取完整 ref（到空白为止）—— 旧正则在首个「.」截断过，此处即回归位
     expect(texts).toContain('skill:path-planning.milestones');
     // #132 回归：同前缀不同后缀的 sandbox 引用不得被截断合并

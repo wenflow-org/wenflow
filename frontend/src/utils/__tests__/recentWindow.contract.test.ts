@@ -45,7 +45,7 @@ describe('近 7 天窗口契约', () => {
 
   it('运营看板的「近 7 天」文案来自同一常量', () => {
     expect(overview).toContain('RECENT_WINDOW_LABEL');
-    expect(overview).toContain('{{ RECENT_WINDOW_LABEL }}活跃学习者');
+    expect(overview).toContain('{{ RECENT_WINDOW_LABEL }}课堂活跃学习者');
   });
 
   it('后端运营看板同用 7 个本地日桶（今天 + 前 6 天，与前端 recentDays 逐日对齐）', () => {

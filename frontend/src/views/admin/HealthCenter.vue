@@ -228,6 +228,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from '@/utils/toast'
 import { errMsg, liveRefreshSeq, timeAgo } from './live'
+import { appTimeZoneLabel, formatAppDateTime } from './appClock'
 import { askConfirm } from './useConfirm'
 import { useSafePolling } from '@/composables/useSafePolling'
 import { isLive } from './store'
@@ -249,21 +250,23 @@ import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import { useEscape } from './useEscape'
 import ServerToolsPanel from './ServerToolsPanel.vue'
 
-/** 只读观测不计入「需处理」：漂移卡仅统计契约漂移 + W4 哈希漂移 */
+/** 「契约与哈希不一致」卡只统计契约漂移 + W4 哈希漂移；运行时漂移按「需关注」计入「检查异常」 */
 const driftActionable = computed(() => (displayReport.value?.drift?.contract || 0) + (displayReport.value?.drift?.hash || 0))
 /** 概要卡 tooltip：解释口径，避免红色数字误读 */
 const driftCardTitle = computed(() => {
   const parts = [`需处理：${driftActionable.value} 项（配置改后未同步/发布生效）`]
   // 2026-10-19 用户走查「KPI hint 在报读数」：两类可行动不一致的条数从副行下沉到本长释
   if (driftActionable.value > 0) parts.push(`其中文件与线上 ${drift.value.contract} 条、W4 哈希 ${drift.value.hash} 条`)
-  if (drift.value.runtime > 0) parts.push(`另 ${drift.value.runtime} 条运行观测记录为只读参考，不计入需处理`)
+  // 2026-12-21：运行时漂移有读数时已经按「需关注」计入「检查异常」，不能再写「不计入需处理」
+  // （上一版的口径会让同屏的「检查异常 1」与 11 条漂移互相矛盾）。
+  if (drift.value.runtime > 0) parts.push(`另 ${drift.value.runtime} 条运行时漂移记录已按「需关注」计入「检查异常」（只读观测，修复=重新同步数据库）`)
   return parts.join('；')
 })
 /** 页头注记只报报告新鲜度；相对时间为主口径，绝对时间放 title（全站时间口径） */
 const refreshNote = computed(() => {
   if (loading.value) return '检测中…'
   const iso = displayReport.value?.generatedAt
-  return iso ? `更新于 ${timeAgo(iso)}` : ''
+  return iso ? `更新于 ${timeAgo(iso)} · ${appTimeZoneLabel()}` : ''
 })
 const refreshNoteTitle = computed(() => {
   const iso = displayReport.value?.generatedAt
@@ -367,9 +370,16 @@ const healthAbnormalTone = computed<'ok' | 'warn' | 'bad'>(() => {
 /** 检查异常卡悬停：口径 + 本次总数（2026-10-19 用户走查「KPI hint 在报读数」——总数从副行
     下沉到本长释，副行只留口径短语。CP2/CP9 的「值不在 title 复读」仍成立：这里是分母不是值） */
 const healthAbnormalTitle = computed(() => {
-  const total = displayReport.value?.health?.summary?.total
-  const base = '统计「异常」与「需关注」两档检查项，「观测」项仅供参考，不计入异常'
-  return total == null ? base : `${base}。本次健康检查共 ${total} 项`
+  const items = displayReport.value?.health?.items ?? []
+  /* 2026-12-21 走查：总数只写「共 16 项」会被读成 16 个检查项——其中 1 项是数据库托管的
+     「覆盖行」（semantics=override-record，只读记录，不参与异常判定）。按 items 实算
+     「可检查项 + 数据库托管覆盖记录」，与术语表「15 项检查 + 1 项覆盖记录」同口径。 */
+  const managed = items.filter((i) => i.semantics === 'override-record').length
+  const checkable = items.length - managed
+  const base = '统计「异常」「需关注」与「未判定」三档检查项；数据库托管覆盖记录只读展示，不计入异常'
+  if (!items.length) return base
+  const managedNote = managed > 0 ? ` + ${managed} 项数据库托管覆盖记录` : ''
+  return `${base}。本次共 ${checkable} 项可检查项${managedNote}`
 })
 
 /* ---------- 检查项分域：异常/关注项展开，正常项收进折叠组 ----------
@@ -378,7 +388,7 @@ const healthAbnormalTitle = computed(() => {
 
    2026-12-05 口径走查：上一版只删掉了 info 那一半，仍留着 `severity !== 'info' && count > 0`——
    于是「ok 且 count>0」的项会被这里点亮，却既不进后端 abnormal、也不进组头的「观测」档。
-   实测当前 16 项里没有这类条目（ok 项 count 一律 0），属潜在分叉；按注释原意收干净，
+   实测当前 15 项可检查项 + 1 项数据库托管覆盖记录里没有这类条目（ok 项 count 一律 0），属潜在分叉；按注释原意收干净，
    与 healthGroups 的 ok/info 分档、后端 abnormal 判据三处逐条对齐。 */
 function isHealthAbnormal(item: HealthCenterItem): boolean {
   return item.severity === 'error' || item.severity === 'warn' || item.status === 'unavailable'
@@ -467,13 +477,11 @@ function runRowJump(item: HealthCenterItem) {
   rowJump(item)?.go()
 }
 
-/** 绝对时间统一 YYYY-MM-DD HH:mm（全站口径；秒不参与运营读数） */
+/** 绝对时间统一 YYYY-MM-DD HH:mm（应用时区；2026-12-21 与总览/成本/日志/安全同源，页头标注时区） */
 function fmtAbsolute(iso?: string | null): string {
   const ts = iso ? new Date(iso).getTime() : NaN
   if (!Number.isFinite(ts)) return '—'
-  const d = new Date(ts)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  return formatAppDateTime(ts) || '—'
 }
 /** 修复记录时间：绝对时间（此前只给 HH:mm，跨天看不出是哪天） */
 function hhmm(iso: string | undefined): string {
@@ -657,6 +665,10 @@ function semanticsText(item: HealthCenterItem): string {
   /* 读不到 ≠ 正常：unavailable 的 severity 是 info、count 是 0，旧分支会落「正常」 */
   if (item.status === 'unavailable') return '未判定'
   if (item.semantics === 'override-record') return item.count > 0 ? `${item.count} 条覆盖` : '无覆盖'
+  /* 2026-12-21：语义词跟着 severity 走——有读数的 error/warn 项读「异常」「需关注」，
+     不能再把已经计入「检查异常」的运行时漂移/降级读成「运行时观测」。 */
+  if (item.severity === 'error' && item.count > 0) return '异常'
+  if (item.severity === 'warn' && item.count > 0) return '需关注'
   if (item.severity === 'ok' || !item.count) return '正常'
   return semanticsLabel(item.semantics)
 }
@@ -920,7 +932,7 @@ defineExpose({ refresh })
 .hc-check__row { display: flex; align-items: center; gap: var(--wf-space-2); padding: 10px 0; min-width: 0; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; }
 /* 计数 + 语义两格定宽：语义词长短不一（正常 / 基准不一致 / 运行时观测），
    用 flex 右对齐会让数字随语义词宽度左右漂移；改成「34px 数字槽 + 剩余语义槽」，
-   16 项检查的数字落在同一条竖线上（三态对齐）。 */
+   15 项可检查项（另有 1 项数据库托管覆盖记录）的数字落在同一条竖线上（三态对齐）。 */
 .hc-check__metrics {
   display: grid;
   grid-template-columns: calc(44px * var(--mk-fs-scale)) minmax(0, 1fr);

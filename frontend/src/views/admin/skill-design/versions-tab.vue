@@ -154,7 +154,7 @@
                 <span>源版本</span>
                 <MkSelect
                   v-model="variantNewSource"
-                  :options="variantSourceSelectOptions"
+                  :options="variantSourceSelectOptions" block
                   aria-label="源版本"
                 />
               </label>
@@ -184,7 +184,7 @@
  * 三段数据（在线变体 / 核心文件版本 / Prompt 版本）2026-11-06 收进一张卡 + 卡头分段：
  * 此前三张同构表竖堆，列几乎一样、各有各的段头，同一个 v2 在三张表里各写一遍。
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'; import './variant-dialog.css'
 import { adminAgentPromptsApi, adminPromptWorkbenchApi } from '@/api/adminApi'
 import { askConfirm } from '../useConfirm'
 import { useEscape } from '../useEscape'

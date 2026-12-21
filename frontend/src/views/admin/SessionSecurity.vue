@@ -68,6 +68,7 @@
                且贴在搜索框后像给输入框加的注释。 -->
         </div>
         <div class="mk-card__head-right ss-head-acts">
+          <span class="mk-card__meta ss-tz-note">{{ timeZoneNote }}</span>
           <button
             v-if="bulkCleanupCount"
             type="button"
@@ -204,6 +205,7 @@ import AdminSkeletonTable from './SkeletonTable.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
+import { appTimeZoneNote, formatAppDateTime } from './appClock'
 
 /** 嵌入模式：作为「系统设置」页「会话安全」tab 渲染（仅去掉外层状态条；宿主承载刷新）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -589,21 +591,18 @@ async function cleanupAllHistory() {
   }
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
+/* 时间列与总览/成本同源：应用时区（x-server-timezone）；页内可见标注防 PST 浏览器读成差 8h。 */
+const timeZoneNote = appTimeZoneNote()
 /* LY6（2026-10-05 布局方案 §4）曾在 ≤1599 档把可见时刻收成 `MM-DD HH:mm`。
    2026-11-11 时间口径审计撤除该降级：`11-09 23:53` 正是 BRIEF 明令禁止的格式，
    且同页出现两套写法。日期再挤也不省年份——列宽由 CSS 承担。 */
 function fmtDateTime(iso?: string | null): string {
   if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return formatAppDateTime(iso, { seconds: false }) || '—'
 }
 function fmtFull(iso?: string | null): string {
   if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return formatAppDateTime(iso, { seconds: true })
 }
 
 /** 宿主刷新联动（运营中心宿主「刷新」按钮 → 重拉会话列表） */

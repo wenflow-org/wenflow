@@ -424,10 +424,10 @@
           <div v-if="hasLoad" class="ld-lsm__trend-body">
             <MkChart :option="loadChartOption" height="200px" />
             <div class="ld-load__zones">
-              <span><i class="ld-load__dot is-lss"></i>{{ LOAD_ZONE_LSS }}</span>
-              <span><i class="ld-load__dot is-ktl"></i>{{ LOAD_ZONE_KTL }}</span>
-              <span><i class="ld-load__dot is-lf"></i>{{ LOAD_ZONE_LF }}</span>
-              <span :title="LOAD_ZONE_LSB_TITLE"><i class="ld-load__dot is-lsb"></i>{{ LOAD_ZONE_LSB }}</span>
+              <span><i class="ld-load__dot is-lss" :style="{ backgroundColor: loadLegendColors.lss }"></i>{{ LOAD_ZONE_LSS }}</span>
+              <span><i class="ld-load__dot is-ktl" :style="{ backgroundColor: loadLegendColors.ktl }"></i>{{ LOAD_ZONE_KTL }}</span>
+              <span><i class="ld-load__dot is-lf" :style="{ backgroundColor: loadLegendColors.lf }"></i>{{ LOAD_ZONE_LF }}</span>
+              <span :title="LOAD_ZONE_LSB_TITLE"><i class="ld-load__dot is-lsb" :style="{ backgroundColor: loadLegendColors.lsb }"></i>{{ LOAD_ZONE_LSB }}</span>
             </div>
           </div>
           <!-- 无日记录时卡仍在（原证据页那张卡也这样）：整块不渲染会让概览右栏
@@ -751,7 +751,7 @@ import { useLearnerDetail } from '@/composables/admin/useLearnerDetail'
 import { useLearnerSessions } from '@/composables/admin/useLearnerSessions'
 import { useLearnerProfileCards } from '@/composables/admin/useLearnerProfileCards'
 import { useLearnerConcepts } from '@/composables/admin/useLearnerConcepts'
-import { useLearnerLoadCurve } from '@/composables/admin/useLearnerLoadCurve'
+import { loadSeriesColors, useLearnerLoadCurve } from '@/composables/admin/useLearnerLoadCurve'
 import { useLearnerMemory } from '@/composables/admin/useLearnerMemory'
 import {
   absTime, anyPrior, isDomainEvidence, sessBadgeCls,
@@ -983,42 +983,21 @@ const LOAD_ZONE_LF = `${learnerMetric('lf').label}（0-100，≥60 警戒）`
 const LOAD_ZONE_LSB = learnerMetric('lsb').label
 // 2026-11-29 正文降噪：计算式从图例可见行移到这里（图例只报指标名 + 单位口径）。
 const LOAD_ZONE_LSB_TITLE = '整体状态＝学习负荷 − 学习疲劳。负值表示疲劳已超过负荷。'
+/* 图例圆点与四条折线共用同一套固定系列色（一指标一色，见 useLearnerLoadCurve.loadSeriesColors）。 */
+const loadLegendColors = computed(() => loadSeriesColors(MK_CHART_PALETTES[isDark.value ? 'dark' : 'light']))
 /* ECharts option：四条读数共用一把尺，但尺子按当前窗口极值自适应（下限 0，上限保底 50）。
    2026-12-03 用户走查：固定 −100…100 把 20~40 的常态读数压成贴地线，下半区整片浪费；
    改为 25 的整数倍收敛，窄幅数据也能占满图高，有负值（LSB）时才向下扩。
-   配色语义与上方 KPI 一致：LSS/KTL 按阈值分段（绿/琥珀/红），LF 高=红，LSB 正=绿、负=红；
-   visualMap 按 y 值给折线逐段上色，不再让「LSB −62.5」整条画成健康绿。 */
+   2026-12-21 用户走查「图例 4 色、四条线全绿」：原按阈值逐段着色，四条都落在健康档就全绿，
+   和上方的图例圆点对不上。现改固定系列色（图例/折线同源），健康语义仍由读数卡与 LSB 胶囊承担。 */
 const loadChartOption = computed<EChartsCoreOption>(() => {
   const pal = MK_CHART_PALETTES[isDark.value ? 'dark' : 'light'];
+  const seriesColors = loadSeriesColors(pal);
   const labels = loadSeries.value.map((p) => p.label)
   const lss = loadSeries.value.map((p) => p.lss)
   const ktl = loadSeries.value.map((p) => p.ktl)
   const lf = loadSeries.value.map((p) => p.lf)
   const lsb = loadSeries.value.map((p) => p.lsb)
-  /* HIGHRES-B-02（2026-12-19）：ECharts 6 的 pieces visualMap 在「所有有限点都落进
-     同一个 piece」时生成空 stops，getVisualGradient 读 colorStopsInRange[0].coord 直接抛
-     TypeError；12-18/19 两天 LSS 20.5~25.5、KTL/LF 100、LSB 0~89.25 都同片，导致每次加载
-     报错且 LSB 缺线。只有跨至少 2 个 piece 才挂 visualMap；单桶改用同桶兜底色
-     （全 >70 的 KTL 仍红、LSB 全正仍绿），不再依赖单点 guard。 */
-  const lssBucket = (v: number) => (v <= 40 ? 0 : v <= 70 ? 1 : 2)
-  const lfBucket = (v: number) => (v <= 40 ? 0 : v < 60 ? 1 : 2)
-  const lsbBucket = (v: number) => (v >= 0 ? 1 : 0)
-  const finiteVals = (series: Array<number | null>) =>
-    series.filter((v): v is number => v != null && Number.isFinite(v))
-  const hasSegment = (series: Array<number | null>, bucket: (v: number) => number) =>
-    new Set(finiteVals(series).map(bucket)).size >= 2
-  const singleBucketColor = (
-    series: Array<number | null>,
-    bucket: (v: number) => number,
-    palette: string[],
-  ) => {
-    const buckets = new Set(finiteVals(series).map(bucket))
-    return buckets.size === 1 ? palette[[...buckets][0]] ?? palette[0] : palette[0]
-  }
-  const lssFallback = singleBucketColor(lss, lssBucket, [pal.success, pal.warn, pal.danger])
-  const ktlFallback = singleBucketColor(ktl, lssBucket, [pal.success, pal.warn, pal.danger])
-  const lfFallback = singleBucketColor(lf, lfBucket, [pal.success, pal.warn, pal.danger])
-  const lsbFallback = singleBucketColor(lsb, lsbBucket, [pal.danger, pal.success])
   return {
     animationDuration: 400,
     grid: { left: 34, right: 16, top: 18, bottom: 26 },
@@ -1070,20 +1049,6 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         axisLabel: { fontSize: 11 },
       }
     })(),
-    visualMap: [
-      ...(hasSegment(lss, lssBucket) ? [{ show: false, seriesIndex: 0, dimension: 1, pieces: [
-        { lte: 40, color: pal.success }, { gt: 40, lte: 70, color: pal.warn }, { gt: 70, color: pal.danger },
-      ] }] : []),
-      ...(hasSegment(ktl, lssBucket) ? [{ show: false, seriesIndex: 1, dimension: 1, pieces: [
-        { lte: 40, color: pal.success }, { gt: 40, lte: 70, color: pal.warn }, { gt: 70, color: pal.danger },
-      ] }] : []),
-      ...(hasSegment(lf, lfBucket) ? [{ show: false, seriesIndex: 2, dimension: 1, pieces: [
-        { lte: 40, color: pal.success }, { gt: 40, lt: 60, color: pal.warn }, { gte: 60, color: pal.danger },
-      ] }] : []),
-      ...(hasSegment(lsb, lsbBucket) ? [{ show: false, seriesIndex: 3, dimension: 1, pieces: [
-        { gte: 0, color: pal.success }, { lt: 0, color: pal.danger },
-      ] }] : []),
-    ],
     series: [
       {
         name: learnerMetric('lss').label,
@@ -1093,9 +1058,9 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         symbol: 'circle',
         symbolSize: 4,
         connectNulls: false,
-        // 分段色由 visualMap 覆盖；兜底色与当前 KPI 同源（低压力=绿）
-        lineStyle: { width: 2, color: lssFallback },
-        itemStyle: { color: lssFallback },
+        // 固定系列色（图例圆点同源），不再按阈值逐段变色
+        lineStyle: { width: 2, color: seriesColors.lss },
+        itemStyle: { color: seriesColors.lss },
       },
       {
         name: learnerMetric('ktl').label,
@@ -1105,9 +1070,8 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         symbol: 'circle',
         symbolSize: 4,
         connectNulls: false,
-        // KTL 在 40–70 的常态档是琥珀，和 KPI 的 is-mid 一致
-        lineStyle: { width: 2, color: ktlFallback },
-        itemStyle: { color: ktlFallback },
+        lineStyle: { width: 2, color: seriesColors.ktl },
+        itemStyle: { color: seriesColors.ktl },
       },
       {
         name: learnerMetric('lf').label,
@@ -1117,8 +1081,8 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         symbol: 'circle',
         symbolSize: 4,
         connectNulls: false,
-        lineStyle: { width: 2, color: lfFallback },
-        itemStyle: { color: lfFallback },
+        lineStyle: { width: 2, color: seriesColors.lf },
+        itemStyle: { color: seriesColors.lf },
       },
       {
         name: learnerMetric('lsb').label,
@@ -1128,9 +1092,9 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         symbol: 'circle',
         symbolSize: 4,
         connectNulls: false,
-        // 负值必须红；visualMap 会按 0 分界逐段着色，兜底用红避免「负值画绿」复现
-        lineStyle: { width: 2, color: lsbFallback },
-        itemStyle: { color: lsbFallback },
+        // LSB 走第四色（蓝）：正负语义由图例说明、上方 LSB 胶囊与平衡线承担，不再整条绿/红
+        lineStyle: { width: 2, color: seriesColors.lsb },
+        itemStyle: { color: seriesColors.lsb },
       },
       /* 参考线：LSB=0 平衡线（灰虚）与 LF=60 疲劳警戒线（红虚）。
          2026-12-13 对比度复核：原先两条 rgba 写死亮色，暗色卡面上只有约 1.1:1；

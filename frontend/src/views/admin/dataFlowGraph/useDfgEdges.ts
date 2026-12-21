@@ -165,7 +165,7 @@ export function useDfgEdges(options: DfgEdgeOptions) {
     return m
   })
 
-  /** 长程端口徽标：跨多卡不画线 → 卡头显示「↳ N 下游 / N 上游」，点击滚动聚焦 */
+  /** 长程端口徽标：跨多卡不画线 → 卡头显示「下游 … / 来自 … N」，点击滚动聚焦（2026-12-21 去 ↳ 字形） */
   const farPorts = ref<Record<string, FarPort[]>>({})
   const flashKey = ref('')
 

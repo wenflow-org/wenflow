@@ -828,9 +828,10 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 /* 对话模型列表：全宽下的标准四列表（2026-11-29 用户走查）。
    ID / 能力 / 状态 / 操作 各自成列，比例固定；动作列只吃内容宽。 */
 .mpp-models__list { display: grid; margin: 0 -16px; }
+/* 2026-12-21：动作列 188→256px 并按最宽动作组定宽；表头与动作组同左对齐（旧右对齐只剩 ⋯ 可盖）。 */
+.mpp-models__head, .mpp-model-row { grid-template-columns: minmax(220px, 1.6fr) minmax(140px, 1.1fr) minmax(120px, 0.8fr) 256px; }
 .mpp-models__head {
   display: grid;
-  grid-template-columns: minmax(260px, 1.6fr) minmax(170px, 1.1fr) minmax(150px, 0.8fr) 188px;
   gap: var(--wf-space-4);
   align-items: center;
   padding: 0 16px 8px;
@@ -839,10 +840,9 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
   font-size: var(--mk-fs-micro);
   font-weight: 600;
 }
-.mpp-models__head-act { text-align: right; }
+.mpp-models__head-act { text-align: left; }
 .mpp-model-row {
   display: grid;
-  grid-template-columns: minmax(260px, 1.6fr) minmax(170px, 1.1fr) minmax(150px, 0.8fr) 188px;
   align-items: center;
   gap: var(--wf-space-4);
   min-height: 46px;
@@ -906,7 +906,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 /* 默认徽章：实心主色 + 白字，全行唯一高亮。
    不用 --mk-blue 当底：它在暗色档被有意提亮成 #5b8def，白字只有 3.23:1
    （与 .mk-btn--primary 同款坑，见 mk-primitives.css:1631）。 */
-.mpp-rowacts { display: flex; align-items: center; gap: var(--wf-space-2); white-space: nowrap; justify-self: end; }
+.mpp-rowacts { display: flex; align-items: center; gap: var(--wf-space-2); white-space: nowrap; justify-self: start; }
 /* ⋯ 与左侧高频动作留一点距离：菜单里的删除不可撤销（准则 2 防误触）。 */
 .mpp-rowacts__menu { margin-left: 4px; }
 
@@ -914,6 +914,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
    三列栅格 minmax(0,1fr) 96px auto 在 390 宽放不下——动作列 4 枚链接 + 状态列把
    名称列压到 0 宽，实测 6 个模型里 5 个完全没有名字、第 6 个截成「deepseek…」，
    而「设为默认」就在这些行里，属于高危误操作入口。名称独占一行，状态与动作落到第二行。 */
+@media (min-width: 2560px) { .mpp-models__head, .mpp-model-row { grid-template-columns: minmax(220px, 1.6fr) minmax(140px, 1.1fr) minmax(120px, 0.8fr) 280px; } } @media (min-width: 3400px) { .mpp-models__head, .mpp-model-row { grid-template-columns: minmax(220px, 1.6fr) minmax(140px, 1.1fr) minmax(120px, 0.8fr) 350px; } }
 @media (max-width: 1023.98px) {
   .mpp-models__head { display: none; }
   .mpp-model-row {

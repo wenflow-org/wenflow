@@ -341,12 +341,12 @@
     <div class="row2">
       <div class="mk-card ov-card--chart">
         <div class="mk-card__head">
-          <span class="mk-card__title">{{ RECENT_WINDOW_LABEL }}活跃学习者</span>
+          <span class="mk-card__title">{{ RECENT_WINDOW_LABEL }}课堂活跃学习者</span>
           <!-- 2026-11-11（困惑测试 #12）：与用户账号页「近 7 天活跃」同名不同量法，卡头补口径。
                2026-12-05 口径走查：本卡数据源已随总览 excludeTest 切到「真实账号」口径
                （backend activeUsers7d ← bizUserSet），副文不能再说「不含虚拟学习者」——
                那只描述了旧口径的一半。 -->
-          <span class="mk-card__meta" title="单位：人。按当日发起教学会话的真实账号去重（仅登录不算，虚拟学习者与测试/审计账号均不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">人</span>
+          <span class="mk-card__meta" title="单位：人。按当日发起教学会话的真实账号去重（仅登录不算，虚拟学习者与测试/审计账号均不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">人 · 按发起教学会话</span>
           <span class="mk-card__head-right">
             <button type="button" class="mk-btn mk-btn--sm" @click="jump('people')">用户账号 →</button>
           </span>
@@ -359,7 +359,7 @@
             class="ov-active-summary"
             :title="`7 日去重 = 跨天同一学习者只计一次。日均 = 逐日去重人数之和 ÷ 7（人次）。峰值 ${weekActiveSummary.peak} 人`"
           >
-            <span v-if="weekActiveSummary.unique != null">7 日去重 <b>{{ weekActiveSummary.unique }}</b> 人</span>
+            <span v-if="weekActiveSummary.unique != null">7 日课堂活跃（去重）<b>{{ weekActiveSummary.unique }}</b> 人</span>
             <span v-else>7 日累计 <b>{{ weekActiveSummary.total }}</b> 人次</span>
             <span class="ov-active-summary__dot" aria-hidden="true">·</span>
             <span>日均 <b>{{ weekActiveSummary.avg }}</b> 人次</span>
@@ -483,7 +483,7 @@ import { useSafePolling } from '@/composables/useSafePolling';
 import { failureRateTone } from './rate-utils'
 import { RECENT_WINDOW_LABEL } from '@/utils/recentWindow'
 import { formatPct, formatUsd } from './costFormat'
-import { appClockLabel } from './appClock'
+import { appClockLabel, appTimeZoneLabel } from './appClock'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 
@@ -660,13 +660,10 @@ async function loadLoopExtras() {
 /** 失败环手动重试（走查 F1-3）：失败不再只能靠切口径或刷整页恢复 */
 function retryLoopExtras() { void loadLoopExtras(); }
 
-/* 页头副文（原型 pageTitle p）：数据截至 + 刷新语义（P2 文案纠偏）。
-   - 「数据截至」只绑定真实拉到数据的时刻（不再拿挂载时刻冒充；未拉到前不渲染该段）；
-   - 失败指数退避至 60s，连续失败熔断后停止——页头注记变为「点击恢复」钮（手动刷新不再单设按钮）；
-   - recency：由 live.ts 已映射的 24h 逐小时脉搏推「最近真实活动 HH:00（约 N 小时前）」。 */
+/* 页头副文：数据截至（应用时区）+ 最近真实调用（24h 脉搏）；失败时退避/熔断逻辑见下。 */
 const headSub = computed(() => {
   const parts: string[] = [];
-  if (lastUpdated.value) parts.push(`数据截至 ${lastUpdated.value}`);
+  if (lastUpdated.value) parts.push(`数据截至 ${lastUpdated.value} · ${appTimeZoneLabel(data.value?.timeZone)}`);
   const recency = recentActivityText(data.value?.pulse || []);
   if (recency) parts.push(recency);
   return parts.join(' · ');
@@ -1139,7 +1136,7 @@ type KpiJump = { scene: string; tab?: string; statusFilter?: string; timeRange?:
 const KPI_TARGETS: Record<string, KpiJump> = {
   todayCalls: { scene: 'execution-logs', timeRange: 'today' },
   todaySuccessRate: { scene: 'execution-logs', statusFilter: 'err', timeRange: 'today' },
-  activeUsers: { scene: 'people', query: { pill: 'online' } },
+  activeUsers: { scene: 'people' },
   todayCost: { scene: 'token-cost' }
 }
 /** 旧夹具/旧缓存可能没有 key：按展示名兜底，仍不退回数组下标 */
@@ -1147,6 +1144,7 @@ const KPI_TARGET_BY_LABEL: Record<string, KpiJump> = {
   今日调用: KPI_TARGETS.todayCalls,
   今日成功率: KPI_TARGETS.todaySuccessRate,
   用户活跃: KPI_TARGETS.activeUsers,
+  今日课堂活跃: KPI_TARGETS.activeUsers,
   今日预估成本: KPI_TARGETS.todayCost
 }
 function jumpToKpi(k: KpiCard) {
@@ -1399,22 +1397,19 @@ const todoItems = computed<TodoItem[]>(() => {
   if (failed7d.value > 0 || todayFailed.value > 0) {
     const parts: string[] = [];
     if (todayFailed.value > 0) parts.push(`今日失败 ${todayFailed.value} 次`);
-    if (failed7d.value > 0) parts.push(`近 7 天 ${failed7d.value} 次`);
+    const log7 = logFailed7d.value
+    if (log7 != null && log7 > 0) parts.push(`近 7 天日志失败 ${log7} 次`, ...(failed7d.value > 0 && failed7d.value !== log7 ? [`业务层 ${failed7d.value} 次`] : []))
+    else if (failed7d.value > 0) parts.push(`近 7 天失败 ${failed7d.value} 次`)
     if (failingTopSkillCount.value > 0) parts.push(`Top 5 中 ${failingTopSkillCount.value} 个 Skill 有失败`);
     const text = parts.join(' · ');
     items.push({
       key: 'failures',
       text,
       main: text,
-      /* 2026-12-06 复查：原写「真实学习者口径」，但后端这份聚合走的是**非虚拟口径**
-         （realUserSet = 非虚拟账号，测试/审计账号照常计入，见 platform-overview.service.ts
-         「运行量口径」注释），只有虚拟学习者被剔除。文案按实际口径写，避免读者
-         把它当「真实账号 24 次」再对照用户账号页的数。
-         2026-12-07：再补执行日志同窗失败总数——侧栏角标「93」与本卡「8」同屏看像打架，
-         说明里直接给出 93，读者不必自己换算两套范围。旧快照没有这个字段时退回原措辞。 */
+      /* 范围：日志失败=执行日志全体（含网关/虚拟/测试）；业务层=非虚拟非网关（旧待办口径）。旧快照无 logFailed7d 时退回原措辞。 */
       title: logFailed7d.value === undefined
         ? `按非虚拟账号统计（含测试/审计账号），且只数 Skill/Agent 执行（不含网关层）：${text}。点击落到执行日志的失败筛选，日志另含虚拟学习者与网关层记录，总数会更多`
-        : `按非虚拟账号统计（含测试/审计账号），且只数 Skill/Agent 执行（不含网关层）：${text}。点击落到执行日志的失败筛选。同窗日志的失败共 ${logFailed7d.value} 次（另含虚拟学习者与网关层记录）`,
+        : `近 7 天日志失败 ${logFailed7d.value} 次 = 执行日志「近 7 天 + 仅失败」全体（同窗日志的失败共 ${logFailed7d.value} 次，另含虚拟学习者与网关层记录）；其中业务层 ${failed7d.value} 次 = 非虚拟账号且不含网关的 Skill/Agent 执行失败（原待办口径）。点击落执行日志失败筛选，与成本分析/日志同口径`,
       tone: todayFailed.value > 0 ? 'bad' : 'warn',
       actLabel: '去排查',
       action: todayFailed.value > 0 ? investigateTodayFailures : () => jumpToFailures(''),

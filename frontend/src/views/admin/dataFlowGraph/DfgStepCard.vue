@@ -77,7 +77,7 @@
       <span v-if="step.role && !step.summary" class="dfg-step__role">{{ step.role }}</span>
       <span v-if="step.condition" class="dfg-step__cond" :title="`定义原文：${step.condition}`">触发 {{ conditionText(step.condition) }}</span>
       <span v-if="step.loopOver" class="dfg-step__cond" :title="`循环对象原文：${step.loopOver}`">循环 {{ loopText(step.loopOver) }}</span>
-      <button type="button" v-for="p in farPorts[step.agentId] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="$emit('focus-card', p.peer)">{{ p.dir === 'out' ? '↳' : '来自' }} {{ p.peerLabel }}<b>{{ p.count }}</b></button>
+      <button type="button" v-for="p in farPorts[step.agentId] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="$emit('focus-card', p.peer)">{{ p.dir === 'out' ? '下游' : '来自' }} {{ p.peerLabel }}<b>{{ p.count }}</b></button>
     </div>
     <p v-if="step.summary" class="dfg-step__summary" :title="step.role">{{ step.summary }}</p>
     <!-- 运行时对象（2026-12-09）：代码服务的产物不进字段路由（routing 表里没有它的行），
@@ -137,7 +137,7 @@
       <span class="dfg-step__agent mono" :title="step.agentId">{{ step.agentId }}</span>
       <span v-if="step.condition" class="dfg-step__cond" :title="`触发条件原文：${step.condition}`">触发 {{ conditionText(step.condition) }}</span>
       <span v-if="step.loopOver" class="dfg-step__cond" :title="`循环对象原文：${step.loopOver}`">循环 {{ loopText(step.loopOver) }}</span>
-      <button type="button" v-for="p in farPorts[step.agentId] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="$emit('focus-card', p.peer)">{{ p.dir === 'out' ? '↳' : '来自' }} {{ p.peerLabel }}<b>{{ p.count }}</b></button>
+      <button type="button" v-for="p in farPorts[step.agentId] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="$emit('focus-card', p.peer)">{{ p.dir === 'out' ? '下游' : '来自' }} {{ p.peerLabel }}<b>{{ p.count }}</b></button>
     </div>
     <div class="dfg-step__body">
       <!-- 流入 -->
@@ -177,6 +177,7 @@
             :hover-family="hoverFamily"
             :hover-chip="hoverChip"
             :hover-card="hoverCard" :drift-field-ids="driftFieldSet"
+            :downstream-field-ids="downstreamFieldIds"
             @open="$emit('open-field', $event)"
             @hover-chip="$emit('update:hoverChip', $event)"
             @hover-family="$emit('update:hoverFamily', $event)"
@@ -211,6 +212,8 @@ defineProps<{
   hoverChip: string
   hoverCard: string
   driftFieldSet: Set<string>
+  /** 本阶段出口（已按 fieldId 去重）的字段集合：产出组头只数真正到达出口的字段 */
+  downstreamFieldIds: Set<string>
   agentLabelOf: (id: string) => string
   cardLabelOf: (key: string) => string
 }>()

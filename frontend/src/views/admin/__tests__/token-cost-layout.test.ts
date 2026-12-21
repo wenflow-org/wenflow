@@ -202,6 +202,36 @@ describe('OvBars · 数值贴柱顶', () => {
   });
 });
 
+
+describe('OvBars · Y 轴刻度与悬停 tooltip（2026-12-21 用户走查）', () => {
+  it('传 yTicks 时渲染左侧刻度文字，网格线改按刻度位置画', () => {
+    const w = mount(OvBars, {
+      props: {
+        cols: [{ key: 'd1', label: '1/1', num: '$0.13', bars: [{ pct: '100%', tone: 'blue' as const }] }],
+        yTicks: [{ pct: 0, label: '$0' }, { pct: 50, label: '$0.07' }, { pct: 100, label: '$0.13' }]
+      }
+    });
+    expect(w.find('.ovbars').classes()).toContain('ovbars--yaxis');
+    expect(w.findAll('.ovbars__ytick').map((n) => n.text())).toEqual(['$0', '$0.07', '$0.13']);
+    expect(w.findAll('.ovbars__gridline')).toHaveLength(3);
+    expect(w.findAll('.ovbars__gridline')[2].attributes('style')).toContain('bottom: 100%');
+    w.unmount();
+  });
+  it('悬停列显示自定义 tip，移出隐藏（不是仅原生 title）', async () => {
+    const w = mount(OvBars, {
+      props: {
+        cols: [{ key: 'd1', label: '1/1', num: '$0.13', tip: '成本 ≈ $0.1327 · 131 次调用', bars: [{ pct: '100%', tone: 'blue' as const }] }]
+      }
+    });
+    expect(w.find('.ovbars__tip').exists()).toBe(false);
+    await w.find('.ovbars__col').trigger('mouseenter');
+    expect(w.find('.ovbars__tip').text()).toBe('成本 ≈ $0.1327 · 131 次调用');
+    await w.find('.ovbars__col').trigger('mouseleave');
+    expect(w.find('.ovbars__tip').exists()).toBe(false);
+    w.unmount();
+  });
+});
+
 describe('成本页 · 下钻口径（2026-10-26 评审）', () => {
   it('Skill 行下钻带当前时间窗（执行日志默认「今天」，不带窗会落到另一个窗口）', async () => {
     const { intent } = await import('../store');

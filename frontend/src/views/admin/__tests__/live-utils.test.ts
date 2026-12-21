@@ -315,31 +315,31 @@ describe('live.mergeSpanPages（W1 瀑布服务端分页追加：去重 + 跨页
   });
 });
 
-describe('live.recentActivityText（P2 recency：由 24h 逐小时脉搏推「最近真实活动」一句话）', () => {
+describe('live.recentActivityText（P2 recency：由 24h 逐小时脉搏推「最近真实调用」一句话）', () => {
   const empty24 = (): Array<{ label?: string; calls: number }> => Array.from({ length: 24 }, () => ({ calls: 0 }));
 
   it('取最后一个有调用的桶：label + 约 N 小时前（滚动窗口末位=当前小时）', () => {
     const pulse = empty24();
     pulse[20] = { label: '09:00', calls: 5 };
-    expect(recentActivityText(pulse)).toBe('最近真实活动 09:00（约 3 小时前）');
+    expect(recentActivityText(pulse)).toBe('最近真实调用 09:00（约 3 小时前）');
   });
 
   it('当前小时有调用 → 「1 小时内」', () => {
     const pulse = empty24();
     pulse[23] = { label: '14:00', calls: 2 };
-    expect(recentActivityText(pulse)).toBe('最近真实活动 14:00（1 小时内）');
+    expect(recentActivityText(pulse)).toBe('最近真实调用 14:00（1 小时内）');
   });
 
   it('前一小时有调用 → 「约 1 小时前」', () => {
     const pulse = empty24();
     pulse[22] = { label: '13:00', calls: 1 };
-    expect(recentActivityText(pulse)).toBe('最近真实活动 13:00（约 1 小时前）');
+    expect(recentActivityText(pulse)).toBe('最近真实调用 13:00（约 1 小时前）');
   });
 
   it('无 label 桶回退下标小时（与 peak 兜底同规则）', () => {
     const pulse = empty24();
     pulse[10] = { calls: 1 };
-    expect(recentActivityText(pulse)).toBe('最近真实活动 10:00（约 13 小时前）');
+    expect(recentActivityText(pulse)).toBe('最近真实调用 10:00（约 13 小时前）');
   });
 
   it('24h 全空 / 空数组 → null（调用方不渲染，不拿「—」冒充时间）', () => {

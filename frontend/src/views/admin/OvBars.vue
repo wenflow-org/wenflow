@@ -15,7 +15,7 @@
   <div
     v-else
     class="ovbars"
-    :class="{ 'ovbars--nums': showNums }"
+    :class="{ 'ovbars--nums': showNums, 'ovbars--yaxis': yTicks.length > 0 }"
     role="img"
     :aria-label="ariaLabel ?? colsSummary"
     :style="{ '--ovbars-cols': String(cols.length), '--ovbars-min': `${minBarsHeight}px` }"
@@ -26,6 +26,8 @@
       class="ovbars__col"
       :class="{ 'ovbars__col--today': c.today }"
       :title="c.title"
+      @mouseenter="hoverIndex = i"
+      @mouseleave="hoverIndex = i === hoverIndex ? null : hoverIndex"
     >
       <div class="ovbars__bars">
         <!-- 满高轨道槽：即使某天为 0/1，也留下 7 道整齐刻度，不再是一颗孤零零的矮钉子。
@@ -54,22 +56,30 @@
         </span>
       </div>
       <span class="ovbars__label" :class="{ 'ovbars__label--today': c.today }">{{ labelShown(i) ? c.label : '\u00A0' }}</span>
+      <!-- 柱 hover 可见 tooltip（2026-12-21）：原生 title 延迟长、无样式，用户报「没 Tooltip」；tip 由宿主按 c.tip 传 -->
+      <div v-if="hoverIndex === i && c.tip" class="ovbars__tip" role="tooltip">{{ c.tip }}</div>
     </div>
     <!-- 2026-11-09 走查：单柱图缺参考系——补 3~4 条浅灰水平虚线网格线 + Y 轴刻度感。
          gridlines>0 时渲染（默认 0 关，其它消费方不变）；覆盖在柱区之上、柱字之下，不挡交互。 -->
-    <div v-if="gridlines > 0" class="ovbars__grid" aria-hidden="true">
-      <span
-        v-for="g in gridlines"
-        :key="g"
-        class="ovbars__gridline"
-        :style="{ bottom: `${(g / (gridlines + 1)) * 100}%` }"
-      ></span>
+    <div v-if="gridlines > 0 || yTicks.length" class="ovbars__grid" aria-hidden="true">
+      <template v-if="yTicks.length">
+        <span v-for="t in yTicks" :key="`g-${t.label}-${t.pct}`" class="ovbars__gridline" :style="{ bottom: `${t.pct}%` }"></span>
+        <span v-for="t in yTicks" :key="`t-${t.label}-${t.pct}`" class="ovbars__ytick" :style="{ bottom: `${t.pct}%` }">{{ t.label }}</span>
+      </template>
+      <template v-else>
+        <span
+          v-for="g in gridlines"
+          :key="g"
+          class="ovbars__gridline"
+          :style="{ bottom: `${(g / (gridlines + 1)) * 100}%` }"
+        ></span>
+      </template>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 interface OvBarsCol {
   key: string;
@@ -81,6 +91,8 @@ interface OvBarsCol {
   num?: string;
   /** 每根柱：pct 为相对该组最大值的高度（含 %），tone 决定颜色 */
   bars: Array<{ pct: string; tone: 'blue' | 'green' | 'amber' | 'red' }>;
+  /** 悬停/聚焦自定义 tooltip 文案（未传则只有原生 title） */
+  tip?: string;
 }
 
 const props = withDefaults(defineProps<{
@@ -105,6 +117,9 @@ const props = withDefaults(defineProps<{
   /** 水平参考网格线数量（默认 0 = 不画）。单柱图缺 Y 轴刻度感时传 3~4，
       仅覆盖在柱区之上、不挡柱与数值，不改其它消费方行为。 */
   gridlines?: number;
+  /** 可选 Y 轴刻度：{pct:0~100,label:string}[]；传了就用这些位置画网格线与左侧刻度。
+      2026-12-21 成本柱图补 Y 轴：旧仅有虚线无读数，高度全靠猜。 */
+  yTicks?: Array<{ pct: number; label: string }>;
 }>(), {
   showNums: true,
   labelEvery: 1,
@@ -113,8 +128,12 @@ const props = withDefaults(defineProps<{
   barMaxWidth: 0,
   sparse: false,
   sparseNote: '',
-  gridlines: 0
+  gridlines: 0,
+  yTicks: () => []
 });
+
+/** 当前悬停列（自定义 tooltip 单例；鼠标离开列即清）。 */
+const hoverIndex = ref<number | null>(null);
 
 const labelShown = computed(() => (i: number) => i % props.labelEvery === 0 || i === props.cols.length - 1);
 
@@ -171,6 +190,41 @@ const colsSummary = computed(() => {
   left: 0;
   right: 0;
   border-top: 1px dashed color-mix(in srgb, var(--mk-line) 70%, transparent);
+}
+/* Y 轴刻度（2026-12-21 成本柱图）：左侧 56px 槽给刻度文字，网格线从柱区起点开始；
+   刻度文字在网格层里，bottom 与网格线同一百分比，右侧对齐。 */
+.ovbars--yaxis { padding-left: 56px; }
+.ovbars--yaxis .ovbars__grid { left: 56px; }
+.ovbars__ytick {
+  position: absolute;
+  left: -52px;
+  width: 46px;
+  text-align: right;
+  transform: translateY(50%);
+  color: var(--mk-faint);
+  font-size: var(--mk-fs-micro);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 列内自定义 tooltip：悬停时浮在柱上方，避免原生 title 延迟/不可样式。 */
+.ovbars__tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  z-index: 20;
+  max-width: 260px;
+  width: max-content;
+  padding: 6px 8px;
+  border-radius: var(--wf-radius-sm);
+  background: var(--mk-ink);
+  color: var(--mk-surface);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  white-space: normal;
+  text-align: left;
+  pointer-events: none;
+  box-shadow: var(--wf-shadow-raised);
 }
 .ovbars__col {
   display: flex;

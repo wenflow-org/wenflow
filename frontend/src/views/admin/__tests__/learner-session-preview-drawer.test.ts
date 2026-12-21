@@ -216,4 +216,102 @@ describe('LearnerSessionPreviewDrawer', () => {
     expect(w.findAll('.ld-sess-takeaways li').map((li) => li.text())).toEqual(['记住基线条件', '写三行递归并手推一遍'])
     w.unmount()
   })
+
+  /* 2026-12-21 用户走查（wf_test_20261219 同型数据）：后端 normalizeSummaryConstants 用
+     actionPlan 合成 practiceAdvice（`1. …\n2. …`），旧实现拿整段与单条 trim 精确比较，
+     永远不相等 → 3 条练习建议原样又在「后续行动」里出现一遍。以下夹具取自本机同型虚拟
+     学习者陈宇的已完成正课（真实实测数据）。 */
+  it('真实同型 wrapup：编号多行练习建议不再重复进「后续行动」，只留独有的待验证条', async () => {
+    const practiceAdvice = [
+      '1. 下节课开场先判这个现场：(1,0)、(0,1)、(1,1)、(2,1) 里把 (1,1) 换成 (2,2)，秩会变吗？',
+      '2. 拿一组三个三维向量，先画箭头猜独立方向个数，再用初等行变换算秩，对照两边是否一致。',
+      '3. 把「β 能被 α₁、α₂ 凑出」写成 β=k₁α₁+k₂α₂，自己给一组数并解出具体系数。',
+    ].join('\n')
+    const actionPlan = [
+      '待验证：你回头想想，这套「数方向」的画面，跟你之前算矩阵、解方程组时的哪一步能对上？',
+      '下节课开场先判这个现场：(1,0)、(0,1)、(1,1)、(2,1) 里把 (1,1) 换成 (2,2)，秩会变吗？',
+      '拿一组三个三维向量，先画箭头猜独立方向个数，再用初等行变换算秩，对照两边是否一致。',
+      '把「β 能被 α₁、α₂ 凑出」写成 β=k₁α₁+k₂α₂，自己给一组数并解出具体系数。',
+    ]
+    getRealSessionConsole.mockResolvedValueOnce({
+      data: {
+        data: {
+          ...payload,
+          teaching: {
+            ...payload.teaching,
+            wrapup: {
+              status: 'complete',
+              summary: {
+                topicSummary: '秩是独立方向个数',
+                knowledgeSummary: '已掌握：秩是独立方向个数',
+                learningEvaluation: '理解到位',
+                practiceAdvice,
+                keyTakeaways: ['秩数的是独立方向的个数，不是箭头的个数。', '看能不能按系数拼出它就行。'],
+                actionPlan,
+              },
+            },
+          },
+        },
+      },
+    })
+    const w = await mountOpen()
+    const blocks = w.findAll('.ld-sess-sum')
+    const adviceBlock = blocks.find((b) => b.find('.ld-sess-sum__label').text() === '练习建议')!
+    const followBlock = blocks.find((b) => b.find('.ld-sess-sum__label').text() === '后续行动')!
+    expect(adviceBlock.find('.ld-sess-sum__text').text()).toContain('1. 下节课开场先判这个现场')
+    // 后续行动只剩 actionPlan 里未在其它块出现过的「待验证」问句
+    const followItems = followBlock.findAll('li').map((li) => li.text())
+    expect(followItems).toHaveLength(1)
+    expect(followItems[0]).toContain('待验证：你回头想想')
+    // 三条练习建议各自只在「练习建议」出现一次（全抽屉不重复）
+    for (const line of ['下节课开场先判这个现场', '拿一组三个三维向量', '把「β 能被 α₁、α₂ 凑出」']) {
+      expect(w.text().split(line).length - 1, line).toBe(1)
+    }
+    w.unmount()
+  })
+
+  it('延伸课只有 1 条老师开场消息：抽屉写「1 条 · 学习者 0 次发言」，与列表 0 次发言同口径', async () => {
+    getRealSessionConsole.mockResolvedValueOnce({
+      data: {
+        data: {
+          kind: 'teaching',
+          sessionId: 's-ext',
+          teaching: {
+            topic: '用二维箭头画面判断一组向量里有几个独立方向',
+            status: 'timeout',
+            messages: [{ role: 'assistant', content: '先看这组箭头，凭画面直觉判断。', time: null }],
+            wrapup: null,
+          },
+        },
+      },
+    })
+    const w = await mountOpen()
+    const meta = w.find('.ld-sess-msgs__count')
+    expect(meta.text()).toBe('1 条 · 学习者 0 次发言')
+    expect(meta.attributes('title')).toContain('共 1 条消息（老师 1 条 · 学习者 0 条）')
+    expect(w.find('.ld-sess-msg').text()).toContain('先看这组箭头')
+    w.unmount()
+  })
+
+  it('普通课堂：抽屉同时给出消息总数与学习者发言数（2 条 = 老师 1 + 学习者 1）', async () => {
+    getRealSessionConsole.mockResolvedValueOnce({
+      data: {
+        data: {
+          ...payload,
+          teaching: {
+            ...payload.teaching,
+            messages: [
+              { role: 'user', content: '我不懂递归', time: '2026-11-10T10:01:00Z' },
+              { role: 'assistant', content: '先看基线条件', time: null },
+            ],
+          },
+        },
+      },
+    })
+    const w = await mountOpen()
+    const meta = w.find('.ld-sess-msgs__count')
+    expect(meta.text()).toBe('2 条 · 学习者 1 次发言')
+    expect(meta.attributes('title')).toContain('共 2 条消息（老师 1 条 · 学习者 1 条）')
+    w.unmount()
+  })
 })

@@ -130,6 +130,8 @@ describe('createVirtualDayMiddleware（真实 express + 临时端口）', () => 
       expect(res.headers.get('x-virtual-day')).toBe('1');
       expect(res.headers.get('x-server-date')).toBe('2026-12-23');
       expect(res.headers.get('x-server-now')).toBe('2026-12-23T02:00:00.000Z');
+      // 2026-12-21：管理端执行日志/安全页据此按应用时区格式化并标注（不再回退浏览器 PST）
+      expect(res.headers.get('x-server-timezone')).toBe(config.timezone);
     });
   });
 

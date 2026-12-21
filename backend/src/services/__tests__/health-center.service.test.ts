@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 健康中心（基准体系版）服务测试
  *
  * 1. 聚合结构：每项携带基准元数据（base/semantics/severity/action 枚举合法），
@@ -181,7 +181,9 @@ describe('健康中心聚合（基准体系版）', () => {
     const runtime = byId.get('runtime-prompt')!;
     expect(runtime.semantics).toBe('runtime-info');
     expect(runtime.base).toBe('runtime');
-    expect(runtime.severity).toBe('info');
+    // 2026-12-21：无漂移时是 ok（不是常驻 info）；有漂移时才升级为 warn（见下方用例）
+    expect(runtime.severity).toBe('ok');
+    expect(runtime.status).toBe('none');
 
     // baseline-drift 各项 action 归属：可修 4 项，人工 2 项（contract-parity/yaml）。
     // params-consistency 2026-09-29 重分类为 consistency（core↔definition 镜像比对，无方向性）
@@ -252,6 +254,35 @@ describe('健康中心聚合（基准体系版）', () => {
     const ageDays = (Date.now() - gte.getTime()) / 86400000
     expect(ageDays).toBeGreaterThan(6.9)
     expect(ageDays).toBeLessThan(7.1)
+  })
+
+  it('运行时漂移有读数 → warn + observed（计入异常，不再按 info 只读观测放过）', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      { agentId: 'skill:goal-conversation', createdAt: new Date() },
+      { agentId: 'skill:goal-conversation', createdAt: new Date() },
+    ])
+    const db: HealthCenterDbAdapter = { ...EMPTY_DB, prompt_call_logs: { findMany } }
+    resetHealthCenterCache()
+    const report = await buildHealthCenterReport(db)
+    const runtime = report.items.find((i) => i.id === 'runtime-prompt')!
+    expect(runtime.count).toBe(2)
+    expect(runtime.status).toBe('observed')
+    expect(runtime.severity).toBe('warn')
+    expect(runtime.semantics).toBe('runtime-info')
+    expect(runtime.detail[0]).toContain('skill:goal-conversation ×2')
+  })
+
+  it('运行时漂移查询失败（unavailable）保持 info + 未判定，不计入 ok', async () => {
+    const db: HealthCenterDbAdapter = {
+      ...EMPTY_DB,
+      prompt_call_logs: { findMany: jest.fn().mockRejectedValue(new Error('telemetry down')) },
+    }
+    resetHealthCenterCache()
+    const report = await buildHealthCenterReport(db)
+    const runtime = report.items.find((i) => i.id === 'runtime-prompt')!
+    expect(runtime.status).toBe('unavailable')
+    expect(runtime.severity).toBe('info')
+    expect(runtime.count).toBe(0)
   })
 
   it('术语统一：漂移三义在健康区 label 上区分（契约漂移 / W4 漂移 / 运行时漂移）', async () => {

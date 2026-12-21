@@ -169,7 +169,7 @@ describe('总览 · 决策信息设计（2026-12-02）', () => {
     const todos = w.findAll('.rankrow--todo');
     expect(todos.length).toBeLessThanOrEqual(3);
     // 两个 Skill 失败 + 7 天失败汇成「失败排查」一条（不再一个 Skill 一行）
-    expect(todos[0].text()).toContain('近 7 天 8 次');
+    expect(todos[0].text()).toContain('近 7 天失败 8 次');
     expect(todos[0].classes().some((c) => c === 'rankrow--todo--bad' || c === 'rankrow--todo--warn')).toBe(true);
     // 总结质量仍是独立一条，动作落到教学会话
     // B-01：待办行不再复读「最近 N 次课后总结」，按内容里的维度词定位（不再是窗口名）

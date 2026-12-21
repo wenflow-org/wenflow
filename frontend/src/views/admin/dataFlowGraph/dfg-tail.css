@@ -71,7 +71,7 @@
 }
 .dfg-legend__summary:hover { background: var(--mk-blue-bg); }
 .dfg-legend__summary-count { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
-.dfg-legend__chev { color: var(--mk-faint); transition: transform 0.15s ease; }
+.dfg-legend__chev { flex: none; color: var(--mk-faint); transition: transform 0.15s ease; }
 .dfg-legend[open] .dfg-legend__chev { transform: rotate(180deg); }
 .dfg-legend__panel {
   position: absolute;
@@ -189,10 +189,17 @@
   list-style: none;
 }
 .dfg-locator__sum::-webkit-details-marker { display: none; }
+/* 2026-12-21：原来的 ▸ 字形（U+25B8）在部分字体栈里缺字；该块当前无模板引用，
+   仍改成纯 CSS 三角，避免日后复用/保留时再带出缺字方块。 */
 .dfg-locator__sum::before {
-  content: '▸';
+  content: '';
   flex: none;
-  color: var(--mk-faint);
+  align-self: center;
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--mk-faint);
   transition: transform 0.15s ease;
 }
 .dfg-locator[open] > .dfg-locator__sum::before { transform: rotate(90deg); }

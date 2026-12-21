@@ -200,11 +200,13 @@ export function useDfgModel(options: {
 
   /** 是否走相位分行布局（否则原单行扁平，01/02 与改动前一致） */
   const usePhaseRows = computed(() => phaseLanes.value.length > 0)
-  /** 业务流程一句话（工具栏常驻，不随画布缩放变小）：进入课堂 → 回合循环 ⟲ → 收尾 */
+  /** 业务流程一句话（工具栏常驻，不随画布缩放变小）：进入课堂 → 回合循环 → 收尾 */
   const phaseSummary = computed(() => {
     const phases = phaseLanes.value.map((l) => l.phase).filter(Boolean)
     if (!phases.length) return ''
-    return phases.map((p) => (p === 'loop' ? `${laneMeta(p).label} ⟲` : laneMeta(p).label)).join(' → ')
+    /* 2026-12-21：循环相位不再挂 ⟲ 字形（U+27F2 在部分字体栈里缺字）；
+       行首的循环图标走 SVG，这里的摘要只留可读文字。 */
+    return phases.map((p) => laneMeta(p).label).join(' → ')
   })
   const phaseSummaryHint = computed(() => {
     const phases = Array.from(new Set(phaseLanes.value.map((l) => l.phase).filter(Boolean)))

@@ -171,7 +171,7 @@
                     <div v-if="lane.head" class="dfg-lane" :class="[`is-${lane.phase}`]" :title="laneMeta(lane.phase).hint">
                       <span class="dfg-lane__name">{{ laneMeta(lane.phase).label }}</span>
                       <span class="dfg-lane__repeat">{{ laneMeta(lane.phase).repeat }}</span>
-                      <span v-if="lane.phase === 'loop'" class="dfg-lane__loop" title="这几步由每条学生消息驱动重跑，不是一次性">⟲</span>
+                      <span v-if="lane.phase === 'loop'" class="dfg-lane__loop" title="这几步由每条学生消息驱动重跑，不是一次性"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" /></svg></span>
                       <span class="dfg-lane__rule"></span>
                       <span class="dfg-lane__count">{{ lane.steps.length }} 步</span>
                     </div>
@@ -192,6 +192,7 @@
                         :hover-chip="hoverChip"
                         :hover-card="hoverCard"
                         :drift-field-set="driftFieldSet"
+                        :downstream-field-ids="exitFieldIdSet"
                         :agent-label-of="agentLabelOf"
                         :card-label-of="cardLabelOf"
                         @update:hover-card="hoverCard = $event"
@@ -277,7 +278,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import FieldLineageBar from './FieldLineageBar.vue'
@@ -352,6 +353,11 @@ const {
   pipeW, pipeH, edgeGeoms, farPorts, flashKey, edgeSet,
   measure, rerenderIfMeasured, focusCard, agentLabelOf, cardLabelOf,
 } = edges
+
+/* 步骤卡「产出」组头的移交数只认「真正到达本阶段出口」的字段：
+   出口列表已在 stageFlow 按 fieldId 去重；这里把 fieldId 集合传下去，
+   避免把「本组有 handoff 声明」写成整组 32 个都移交（实际出口 28 个）。 */
+const exitFieldIdSet = computed(() => new Set(exitVisible.value.map((c) => c.fieldId)))
 
 useDfgLifecycle({
   viewRef, pipeRef, dfgZoom, sampleDfgBaseW, maybeFitWidth, resetZoomForStage,

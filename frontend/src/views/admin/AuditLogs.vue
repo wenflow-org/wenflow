@@ -3,7 +3,7 @@
     <!-- 页头（newui/admin pagehead）：页名随 tab（审计日志/登录审计）+ 导出/刷新上移。
          2026-10-27 用户「这里还有很多 pill，可以加上 KPI 面板」：失败 TOP 胶囊行退役，
          页头之下补 4 卡 KPI 带（记录总数 / 失败记录 / 失败率 / 失败动作）。 -->
-    <MkPageHead title="审计日志">
+    <MkPageHead title="审计日志" :sub="timeZoneNote">
       <template #actions>
         <!-- 2026-11-07 用户「时间范围在执行日志里在页头，到审计日志却掉到表格下方工具栏」：
              它同时管顶部 4 张统计卡与下方表格，位置必须与执行日志一致（页头，导出左侧）。
@@ -251,7 +251,7 @@
                 </td>
                 <!-- 动作列只给可读语义名；HTTP 方法与原始路径是开发态信息，
                      收进右侧详情抽屉的「请求元数据」，列表不承担接口文档职责。 -->
-                <td v-if="colVisible('action')" :title="log.action">
+                <td v-if="colVisible('action')" :title="actionLabelOf(log) || log.action">
                   <span class="log-action">{{ actionLabelOf(log) || actionText(log.action) }}</span>
                 </td>
                 <td v-if="!noTargetTypes && colVisible('tt')" class="log-tt">
@@ -540,6 +540,7 @@ import { Copy, KeyRound, Lock } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import { adminAuditApi, type AuditLogQuery } from '@/api/adminApi'
 import { errMsg, shortId, liveRefreshSeq } from './live'
+import { appTimeZoneNote, formatAppDateTime } from './appClock'
 import { prettyPayload } from './payload-format'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
@@ -1292,19 +1293,14 @@ function resultMetaTitle(log: AuditLogRow): string {
   if (log.durationMs != null) parts.push(fmtMs(log.durationMs))
   return parts.join(' · ')
 }
-const pad = (n: number) => String(n).padStart(2, '0')
-/* 绝对时间：全站统一 YYYY-MM-DD HH:mm:ss（审计排查需要秒；不再用 MM-DD 紧凑写法） */
+/* 2026-12-21：审计时间改按应用时区（x-server-timezone），与总览/成本/日志/安全同源；页头可见标注。 */
+const timeZoneNote = appTimeZoneNote()
 function fmtTime(iso?: string | null): string {
   if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return formatAppDateTime(iso, { seconds: true }) || '—'
 }
 function fmtFull(iso?: string | null): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return iso ? formatAppDateTime(iso, { seconds: true }) : ''
 }
 /* 登录审计时间与操作审计同用 fmtTime（两者实现逐字符相同，P3 合并；均始终带日期） */
 
@@ -1327,29 +1323,34 @@ function goExport() {
 <style scoped>
 /* 固定列宽（2026-10-22 用户「翻页不同页码时候，列宽怎么还在变呢」）：动作/目标两列在
    auto 布局下按当页最长内容分宽，翻页跳动；fixed 后按表头定死，余量按权重摊开。
-   宽度按 1280 现值校准并留余量，1200 档无横滚。 */
-/* 时间列宽按 YYYY-MM-DD HH:mm:ss 校准（原 MM-DD 口径的 105px 会折行） */
-.al-c-time { width: 150px; }
-/* 2026-12-11 走查：1280 档侧栏 260px 后内容区只剩 ~960px，原 8 列合计 1070px，
-   最右「详情」被裁掉半颗按钮（.mk-table-scroll 横滚条又落在卡片可视区外）。
-   逐列收紧到合计 957px，保住 1280 无横滚；长邮箱/目标仍由既有 ellipsis 承担。 */
-.al-c-admin { width: 145px; }
-/* 动作列按「动作名 + 方法徽章」单行校准；HTTP 状态/耗时移到结果列，动作格不再叠第二行 */
-.al-c-action { width: 180px; }
+   2026-12-21 走查（1280 实测）：原列宽把时间/操作者/IP 挤到溢出或截断——时间 150px 实得
+   158（内容 126 < 文本 145）、操作者 145px 实得 152（内容 120 < 邮箱 136）、登录 IP 108px
+   实得 136/118（`127.0.0.1（本机）` 107）。本页内衬统一 14px（全局 th 12 / td 16 错位 4px），
+   按实测重排为合计 1003px；1280 内容区 1026px 摊开后时间/邮箱/本地 IP 都完整可读。
+   各列实测文本：时间 145 / 操作者 136 / 动作 130 / 结果 110 / IP 107（+28 内衬）。 */
+.al-table th, .al-table td,
+.al-login-table th, .al-login-table td { padding-left: 14px; padding-right: 14px; }
+.al-c-time { width: 173px; }
+.al-c-admin { width: 164px; }
+.al-c-action { width: 156px; }
 .al-c-tt { width: 80px; }
-.al-c-target { width: 90px; }
-/* 结果列「结果 + HTTP 状态 + 耗时」单行；2026-12-20 走查：120 时内容 110 > 可用 97，
-   1280 下右缘贴到 IP 列只剩 2px。120 → 140，给 meta 留出内衬与分隔。 */
-.al-c-result { width: 140px; }
-.al-c-ip { width: 108px; }
-/* 详情列（2026-11-09 审计，图 6）：原为 34px 的 aria-hidden 空表头 + 一枚缩小深灰 ▸，
-   现在是一枚真按钮（详情 / 收起），宽度按按钮文案给足 */
-.al-c-expand { width: 84px; }
-.al-c-reason { width: 280px; }
+.al-c-target { width: 91px; }
+.al-c-result { width: 137px; }
+.al-c-ip { width: 136px; }
+.al-c-expand { width: 66px; }
+/* 登录原因列可换行（.log-reason），240 够用；余量留给时间 / 用户名 / IP。 */
+.al-c-reason { width: 240px; }
 /* 登录审计：操作列在 fixed 布局里被挤到 67px，95px 的「查看会话 →」会顶出表格右缘 23px。
    锁定最小宽后由固定布局从其他列回收空间，1920 下不再横向溢出。
    选择器已比全局 .mk-c-act 高一档特异性，无需 !important。 */
 .al-login-table .mk-c-act { width: 116px; }
+/* 窄于 1280（内容区 < 1026px）时列宽会被压缩：操作者邮箱与 IP 改为换行，不用省略号硬切。 */
+@media (max-width: 1279px) {
+  .al-table .log-admin,
+  .al-login-table .log-admin,
+  .al-table .log-ip .al-ellipsis,
+  .al-login-table .log-ip .al-ellipsis { white-space: normal; overflow-wrap: anywhere; }
+}
 /* fixed 档列宽即契约：行内 max-width 会顶出单元格，改成随列收缩 + 省略号 */
 .al-table .log-target, .al-table .log-ip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 /* 目标列回退的模块名：中文说明，走正文无衬线（父格是 mono） */
@@ -1430,10 +1431,8 @@ function goExport() {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 240px;
-}
-@media (max-width: 1439px) {
-  .log-action { max-width: 180px; }
+  /* 随单元格收缩：超长动作名用省略号，完整中文动作名见单元格 title */
+  max-width: 100%;
 }
 @media (max-width: 720px) {
   td.log-admin { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

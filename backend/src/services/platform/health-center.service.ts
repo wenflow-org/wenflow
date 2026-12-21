@@ -727,7 +727,7 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       fixHint: `只读展示：当前 ${overrideRowsAll.length} 条覆盖行；如需撤销覆盖，需开发将行恢复为代码托管后重新对账`,
       source: 'field-routing-bootstrap.service.ts（三表 where managedByCode=false）',
     }),
-    // ============ runtime-info（运行时观测，info 只读） ============
+    // ============ runtime-info（运行时观测，只读；有漂移读数时按 warn 计入「检查异常」） ============
     buildItem('runtime-prompt', {
       /* label 去掉「（遥测：代码侧 prompt vs DB ACTIVE）」：它和 cause 首句逐字同义，
          检查行渲染成「名字 + 解释」两行时会连着读两遍（2026-10-29 冗余副文审计）。 */
@@ -736,7 +736,10 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       label: '运行时漂移',
       base: 'runtime',
       semantics: 'runtime-info',
-      severity: 'info',
+      /* 2026-12-21 走查：有漂移却标 info/蓝点、读「运行时观测」，既不计入「检查异常」也不进
+         「只看异常」；用户看到的是一条 11 条漂移的「正常观测项」。改为：有漂移 → warn，
+         计入异常；无漂移 → ok。读不到仍保持 info + status=unavailable（由 abnormal 的 status 分支兜住）。 */
+      severity: runtimeDriftRows.note ? 'info' : runtimeDriftRows.rows.length > 0 ? 'warn' : 'ok',
       status: runtimeDriftRows.note ? 'unavailable' : runtimeDriftRows.rows.length > 0 ? 'observed' : 'none',
       count: runtimeDriftRows.rows.length,
       detail: runtimeDriftRows.note
@@ -745,7 +748,7 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       cause: '运行时遥测：每次 LLM 调用时比对"代码侧 prompt 与数据库 ACTIVE 版本"是否一致，记录异常（近 7 天）',
       okNote: '近 7 天的调用里，代码侧 prompt 与数据库生效版本始终一致',
       action: 'none',
-      fixHint: '只读观察项：出现漂移时，修复=重新同步数据库（w4 一键修复覆盖）',
+      fixHint: '只读观察项：出现漂移时按「需关注」计入检查异常；修复=重新同步数据库（w4 一键修复覆盖）',
       source: 'prompt-composer.ts（detectPromptDrift）+ prompt_call_logs',
     }),
   ];

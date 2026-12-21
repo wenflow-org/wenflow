@@ -114,23 +114,24 @@
       </section>
 
       <!-- 文档链接：延伸阅读，也参与搜索与分类筛选（不再只挂在「全部」里）。
-           2026-12-08（外部走查）：原先整卡是不可点的 div，路径既开不了也复制不了，
-           用户只能看见一个 eye-candy。这些文档是仓库内文件、不在 HTTP 静态目录下，
-           后台也没有文档阅读器，所以给每一行「复制路径」——与 YAML 配置抽屉同一套
-           「仓库内文件 → 复制路径」文法，点一下就能贴到编辑器/终端打开。 -->
+            2026-12-21：上一版只给复制路径、路径不可点；现由后端下发 GitHub 文档页 url，
+            路径为真正外链（新标签 + noopener noreferrer），「复制路径」保留。 -->
       <section v-if="showCategory('docs') && filteredDocs.length" id="mg-docs" class="mg__section">
         <h2 class="mg__section-title" tabindex="-1">文档链接</h2>
         <div class="mg__grid">
           <div v-for="d in filteredDocs" :key="d.path" class="mg__term">
             <span class="mg__term-name">
               <span class="mg__term-text"><template v-for="(seg, i) in hlSegs(d.title)" :key="i"><mark v-if="seg.hit" class="mg__hl">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></span>
+            </span>
+            <span class="mg__docrow">
+              <a class="mg__docpath mono" :href="docUrl(d)" target="_blank" rel="noopener noreferrer" :title="`在 GitHub 打开 ${d.path}（新标签页）`">{{ d.path }}<ExternalLink :size="12" :stroke-width="1.75" aria-hidden="true" /></a>
               <button
                 type="button"
-                class="mg__docpath mono"
+                class="mg__doccopy"
                 :title="`复制仓库内路径：${d.path}`"
                 :aria-label="`复制 ${d.title} 的仓库内路径`"
                 @click="copyDocPath(d.path)"
-              >{{ d.path }}</button>
+              >复制路径</button>
             </span>
             <span class="mg__term-def"><template v-for="(seg, i) in hlSegs(d.desc)" :key="i"><mark v-if="seg.hit" class="mg__hl">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></span>
           </div>
@@ -175,6 +176,7 @@ import MkLoading from '@/components/mk/MkLoading.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
+import { ExternalLink } from 'lucide-vue-next'
 
 const keyword = ref('')
 const category = ref<CategoryId>('all')
@@ -189,7 +191,7 @@ const completionStates = ref<CompletionMeta[]>([])
 const semantics = ref<SemanticsMeta[]>([])
 const stages = ref<StageMeta[]>([])
 const terms = ref<GlossaryTerm[]>([])
-const docs = ref<Array<{ title: string; path: string; desc: string }>>([])
+const docs = ref<Array<{ title: string; path: string; desc: string; url?: string }>>([])
 
 const kwLower = computed(() => keyword.value.trim().toLowerCase())
 /** 搜索态：分区隐藏、命中行、分类数字是否显示都由它决定 */
@@ -340,8 +342,10 @@ function applyQuery() {
   if (category.value !== cat) category.value = cat
 }
 
-/** 文档链接是仓库内文件，后台没有文档阅读器可跳：复制路径供用户去编辑器打开。
-    （2026-12-08 外部走查：此前整卡不可点，路径也拿不到。） */
+/** 文档外链：优先后端下发的 GitHub url，缺 url 时按仓库路径兜底；新标签 + noopener noreferrer 在模板固定。 */
+const GLOSSARY_DOC_REPO = 'https://github.com/wenflow-org/wenflow/blob/main/'
+const docUrl = (d: { path: string; url?: string }): string => d.url || GLOSSARY_DOC_REPO + d.path.split('/').map(encodeURIComponent).join('/')
+/** 复制仓库内路径：给需要贴到编辑器/终端的人（外链之外的第二入口）。 */
 async function copyDocPath(path: string) {
   const ok = await copyText(path)
   if (ok) toast.success('文档路径已复制')
@@ -451,11 +455,10 @@ onMounted(() => {
 /* 标题里包一层：命中高亮把文字切成多段时，各段仍是同一个 flex 项，不会被父级 gap 拉开 */
 .mg__term-text { min-width: 0; }
 .mg__term-en { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
-/* 文档路径是可点复制（2026-12-08）：用等宽 + 虚下划线表达「这是一条能拿到手的路径」，
-   不再是看起来像链接、实际不可点的灰字。 */
+/* 文档链接（2026-12-21）：路径是真正的外链（等宽 + 虚下划线 + 外链图标），新标签到 GitHub 文档页。 */
+.mg__docrow { display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-1) var(--wf-space-2); }
 .mg__docpath {
-  border: 0;
-  background: none;
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; max-width: 100%; min-width: 0;
   /* 桌面命中区：15px 路径文本补 5px 透明内衬到 25px，负外边距抵消，基线不动 */
   padding: 5px 0;
   margin-block: -5px;
@@ -469,6 +472,9 @@ onMounted(() => {
   text-align: left;
 }
 .mg__docpath:hover { color: var(--mk-blue-text); }
+.mg__docpath svg { flex: none; }
+.mg__doccopy { border: 0; background: none; padding: 4px 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.mg__doccopy:hover { color: var(--mk-ink); }
 .mg__term-def { font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; overflow-wrap: anywhere; }
 /* 出处 chip 在浅蓝底上：--mk-blue 只有 4.39:1，改 accent-deep（亮色 5.68 / 暗色自动翻转） */
 .mg__term-where { font-style: normal; color: var(--mk-accent-deep); }

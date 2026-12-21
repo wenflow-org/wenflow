@@ -3,7 +3,7 @@
     <!-- 页头：页名 + 动作区（账号范围 / 时间窗 / 统计方式 / 导出）。读数归下方 KPI 卡，页头不复述。
          2026-12-05：「统计截至 HH:mm」从动作区中间挪到页名旁的副文——它夹在三个控件之间时
          把一排控件读断，本身又不参与操作。 -->
-    <MkPageHead title="成本分析" :sub="statsAt ? `统计截至 ${statsAt}` : ''">
+    <MkPageHead title="成本分析" :sub="statsAt ? `统计截至 ${statsAt} · ${appTimeZoneLabel(summary?.timeZone)}` : ''">
       <template #actions>
         <!-- 时间窗口（2026-10-16 用户走查「这个地方不应该这么设计」）：
              原为独立一张通栏描边筛选条——1300px 宽只放 337px 控件，读作一张空卡，
@@ -185,6 +185,7 @@
             :label-every="days <= 7 ? 1 : days <= 30 ? 10 : 12"
             :min-bars-height="days <= 7 ? 168 : 150"
             :gridlines="4"
+            :y-ticks="costYTicks"
           />
         </div>
         <!-- 趋势卡尾 note（审核 #111）：原由 trend.reduce 求和，与 KPI 的 totals 在非整日窗口
@@ -364,7 +365,8 @@ import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import { toast } from '@/utils/toast'
 import { formatUsd, formatTokens as fmtTokens, formatPct } from './costFormat'
-import { appClockLabel } from './appClock'
+import { appClockLabel, appTimeZoneLabel } from './appClock'
+import { buildTokenCostTrend } from './tokenCostTrend'
 
 /* 成本与占比的算法只在悬停里说一次（2026-10-19 用户走查：不要注释型文案，卡面不摆公式） */
 
@@ -1014,23 +1016,7 @@ async function load(force = false) {
 }
 
 
-/** M/D 标签（今日由 trendCols 单独给「今日」，此处不再判日） */
-function dayLabel(date: string): string {
-  const [, m, d] = date.split('-').map(Number)
-  return `${m}/${d}`
-}
-
-/* 趋势柱数据映射（OvBars 列式结构）：
-   2026-12-02 起同一组 `trend` 可按 Token 或逐日 USD 渲染；数值行随口径切换，
-   成本口径未配价的天写「—」，零值走 OvBars 的「·」，调用/失败数始终进 title。 */
-const trendMetricValue = (d: Summary['trend'][number]): number => {
-  if (shareBy.value === 'cost') return typeof d.usd === 'number' ? d.usd : 0
-  return d.tokens
-}
-const trendMax = computed(() => Math.max(1, ...trend.value.map((d) => trendMetricValue(d))))
-/* 2026-10-24：去掉 6% 最小柱高（极小值会被读成有量），零值归零；
-   1% 仅保证非零值在像素取整后仍有一丝可见高度。 */
-const barPct = (v: number, max: number) => (v > 0 ? `${Math.max(Math.round((v / max) * 100), 1)}%` : '0%')
+/** 趋势柱与 Y 轴刻度映射拆到 tokenCostTrend.ts（2026-12-21，控制本文件行数棘轮）；此处保留响应式接线。 */
 const todayKey = computed(() => {
   // 与后端 trend 日键同源；缺失（旧数据/测试桩）才回退浏览器本地日。
   if (summary.value?.todayKey) return summary.value.todayKey
@@ -1038,16 +1024,6 @@ const todayKey = computed(() => {
   const p = (x: number) => String(x).padStart(2, '0')
   return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`
 })
-/** 成本柱顶短标签：4 位小数在 7 列宽柱上会互相压印，图上取量级，精确值进 title */
-function trendCostNum(v: number | null | undefined): string {
-  if (v == null) return '—'
-  // 零值交给 OvBars 的「·」写法（'0' 是它的零值约定），不要排一排 $0 当噪声
-  if (v <= 0) return '0'
-  if (v < 0.01) return '<$0.01'
-  if (v < 1) return `$${v.toFixed(2)}`
-  if (v < 100) return `$${v.toFixed(1)}`
-  return `$${Math.round(v)}`
-}
 /** 全部有调用日都未配置单价：成本口径无法成图，给出配置入口而不是画一排「—」 */
 const trendCostAllUnknown = computed(() => {
   if (shareBy.value !== 'cost') return false
@@ -1055,21 +1031,9 @@ const trendCostAllUnknown = computed(() => {
   const activeDays = trend.value.filter((d) => d.calls > 0 || d.tokens > 0)
   return activeDays.length > 0 && activeDays.every((d) => d.usd == null)
 })
-const trendCols = computed(() => trend.value.map((d) => {
-  const isCost = shareBy.value === 'cost'
-  const num = isCost ? trendCostNum(d.usd) : fmtTokens(d.tokens)
-  const costText = d.usd == null ? '单价未配置' : `≈ $${formatUsd(d.usd)}`
-  return {
-    key: d.date,
-    label: d.date === todayKey.value ? '今日' : dayLabel(d.date),
-    today: d.date === todayKey.value,
-    num,
-    title: `${d.date}：Token ${fmtTokens(d.tokens)} · 成本 ${costText} · ${d.calls.toLocaleString()} 次调用 · 失败 ${d.failed.toLocaleString()} 次`,
-    bars: [
-      { pct: barPct(trendMetricValue(d), trendMax.value), tone: 'blue' as const },
-    ],
-  }
-}))
+const trendModel = computed(() => buildTokenCostTrend({ trend: trend.value, shareBy: shareBy.value, todayKey: todayKey.value }))
+const costYTicks = computed(() => trendModel.value.costYTicks)
+const trendCols = computed(() => trendModel.value.cols)
 </script>
 
 <style scoped>

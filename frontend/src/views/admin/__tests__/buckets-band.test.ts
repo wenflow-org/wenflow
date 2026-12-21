@@ -163,7 +163,7 @@ describe('教学组 buckets 构成带（2026-10-04 统一形态）', () => {
        形制与执行日志 / 审计日志 / 健康中心同构；计数仍同时住在筛选 pill 上（可点即筛，同谓词）。 */
     const labels = w.findAll('.mk-kpi-grid .mk-kpi__label').map((c) => c.text().trim());
     expect(labels).toEqual(['账号总数', '管理员', '近 7 天活跃', '从未登录']);
-    expect(w.findAll('.mk-kpi__num').map((c) => c.text())).toEqual(['3', '1', '1', '2']);
+    expect(w.findAll('.mk-kpi__num').map((c) => c.text())).toEqual(['3', '1', '1 · 按登录', '2']);
     const opts = filterOptions(w as never, '视图');
     expect(opts).toEqual([
       '全部用户', '管理员（1）', '普通用户（2）', '近 7 天活跃（1）', '近 7 日新增（0）', '从未登录（2）', '已删除'

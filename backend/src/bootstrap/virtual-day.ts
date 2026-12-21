@@ -138,6 +138,9 @@ function setServerClockHeaders(
     dateKey = instant.toISOString().slice(0, 10);
   }
   res.setHeader('x-server-date', dateKey);
+  /* 2026-12-21：管理端时间显示统一按应用时区（概览/成本原本已是），前端用该头格式化日志/安全等页；
+     没有这个头时日志页会回退浏览器本地，出现同一时刻 PST/上海 混排。 */
+  res.setHeader('x-server-timezone', timezone);
   if (resolution.active) {
     res.setHeader('x-virtual-day', '1');
     if (resolution.dateKey) res.setHeader('x-virtual-date', resolution.dateKey);
@@ -182,6 +185,6 @@ export function createVirtualDayMiddleware(config: VirtualDayConfig = resolveVir
 
 /** 客户端若要读取这些响应头，需要 CORS expose；供 http-app 统一引用。 */
 export const VIRTUAL_DAY_REQUEST_HEADERS = ['X-Virtual-Date', 'X-Virtual-Now', 'X-Virtual-Day-Token'] as const;
-export const VIRTUAL_DAY_RESPONSE_HEADERS = ['X-Server-Now', 'X-Server-Date', 'X-Virtual-Day', 'X-Virtual-Date'] as const;
+export const VIRTUAL_DAY_RESPONSE_HEADERS = ['X-Server-Now', 'X-Server-Date', 'X-Server-Timezone', 'X-Virtual-Day', 'X-Virtual-Date'] as const;
 
 export type VirtualDayOutgoingHeaders = OutgoingHttpHeaders;

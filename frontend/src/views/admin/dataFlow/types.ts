@@ -53,7 +53,7 @@ export interface FlowChipGroup {
   hue: string
   chips: FlowChip[]
   count: number
-  /** 组内是否有字段向其它 Skill / 阶段移交（组头标 ↗） */
+  /** 组内是否有字段向其它 Skill / 阶段移交（组头标「移交」） */
   hasHandoff: boolean
   /** 组内是否有累积进学习者状态的字段（组头标「累」） */
   hasAccumulate: boolean

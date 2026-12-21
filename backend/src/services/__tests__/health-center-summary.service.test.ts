@@ -241,6 +241,23 @@ describe('巡检聚合（health-center/summary）', () => {
     expect(report.global).toEqual({ total: 0, aux: 0, mainline: 0, handlerOnly: 0, abnormalSkills: 0 });
   });
 
+  it('运行时漂移有读数 → 计入 abnormal（「检查异常」KPI / 「只看异常」同口径）', async () => {
+    const db: HealthCenterDbAdapter = {
+      ...EMPTY_DB,
+      prompt_call_logs: { findMany: jest.fn().mockResolvedValue([{ agentId: 'skill:goal-conversation', createdAt: new Date() }]) },
+    };
+    const report = await buildHealthCenterSummaryReport(db);
+    const runtime = report.health.items.find((i) => i.id === 'runtime-prompt')!;
+    expect(runtime.severity).toBe('warn');
+    expect(runtime.status).toBe('observed');
+    expect(runtime.count).toBe(1);
+    expect(report.drift.runtime).toBe(1);
+    expect(report.health.abnormal).toBe(
+      report.health.items.filter((i) => i.severity === 'error' || i.severity === 'warn' || i.status === 'unavailable').length,
+    );
+    expect(report.health.abnormal).toBeGreaterThanOrEqual(1);
+  });
+
   it('缓存：60s 内复用同一对象，skipCache 强制重算', async () => {
     const first = await getHealthCenterSummaryReport(EMPTY_DB);
     const second = await getHealthCenterSummaryReport(EMPTY_DB);

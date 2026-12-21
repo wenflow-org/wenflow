@@ -15,13 +15,12 @@
         共 {{ isLive && liveUsersTotal > users.length ? liveUsersTotal + ' 人 · 当前显示 ' + users.length : users.length }} 人
       </span>
       <span v-if="isLive && pill !== 'deleted'" class="mk-status__meta" :title="`管理员 ${adminCount} · 近 7 天活跃 ${activeToday}${registrationEnabled !== null ? ' · 注册' + (registrationEnabled ? '开放' : '关闭') : ''}。活跃按最后登录时间计，近 7 天登录过即计入（含管理员 / 测试账号）。平台总览的「近 7 天活跃学习者」按当日发起教学会话去重，两数统计方式不同`">
-        近 7 天活跃 {{ activeToday }}
+        近 7 天登录活跃 {{ activeToday }}
       </span>
       <span class="mk-status__actions">
         <button type="button" class="mk-status__action mk-status__action--primary" @click="openCreate">新建用户</button>
       </span>
     </div>
-
     <!-- KPI 带（2026-12-09 用户「用户账户上方加一个 KPI 面板，按 admin 标准设计」）：
          与执行日志 / 审计日志 / 健康中心同构（AdminKpiStrip + MkKpi 四卡）。
          四卡 = 四个可点即筛的档位，与卡头「视图」下拉同谓词、同分母（liveUsers 加载窗口，
@@ -52,6 +51,7 @@
         clickable
         label="近 7 天活跃"
         :value="kpiDisplay(activeToday)"
+        :value-note="loadFailed ? '' : ' · 按登录'"
         :title="activeKpiTitle"
         :tone="loadFailed ? 'muted' : ''"
         :class="{ 'ul-kpi--on': pill === 'online' }"

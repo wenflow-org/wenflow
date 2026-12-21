@@ -210,7 +210,11 @@ describe('健康中心（G1）', () => {
        （按健康检查清单逐项判定 / 按登记册逐项比对）已撤，卡面只留 label + 读数 */
     expect(cards[0].text()).toContain('4');                              // 检查异常（value=异常数）
     expect(cards[0].find('.mk-kpi__hint').exists()).toBe(false);
-    expect(title(0)).toContain('健康检查共 13 项');                        // 总数进长释
+    /* 2026-12-21：总数不再写「共 13 项」（把 1 项数据库托管覆盖记录也数进检查项）；
+       按 items 实算「可检查项 + 覆盖记录」，与术语表 15 + 1 同口径。夹具 13 项 = 12 检查 + 1 覆盖。 */
+    expect(title(0)).toContain('本次共 12 项可检查项 + 1 项数据库托管覆盖记录');
+    expect(title(0)).not.toContain('健康检查共 13 项');
+    expect(title(0)).toContain('数据库托管覆盖记录只读展示，不计入异常');
     expect(cards[1].text()).toContain('3');                              // 漂移需处理：契约 1 + W4 2
     /* 2026-10-16 KPI 审计补完：标签原先只有「不一致」没有宾语（谁跟谁不一致？），
        改用术语表的限定词；两类条数（原副行「契约 N + 哈希 M」的人话版）进长释。 */
@@ -223,6 +227,10 @@ describe('健康中心（G1）', () => {
     expect(rows.length).toBe(13);
     expect(wrapper.findAll('.hc-check--error').length).toBe(2);
     expect(wrapper.findAll('.hc-check--warn').length).toBe(2);
+    /* 2026-12-21：运行时漂移有读数（warn）后，行内语义词跟着 severity 读「需关注」，
+       不能一边计入「检查异常」一边还标「运行时观测」。 */
+    expect(wrapper.find('#hc-check-runtime-prompt .hc-check__sem').text()).toBe('需关注');
+    expect(wrapper.find('#hc-check-runtime-prompt').classes()).toContain('hc-check--warn');
     // 2026-10-21 用户拍板：7 张服务瓦片退役，域分组并进明细列表；页首 KPI 是唯一全局读数
     expect(wrapper.find('.hc-services').exists()).toBe(false);
     expect(wrapper.find('#hc-health .mk-card__title').text()).toBe('检查明细');

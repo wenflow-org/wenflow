@@ -110,4 +110,41 @@ describe('术语表数据态', () => {
     expect(w.findAll('.mg__term').length).toBeGreaterThan(0)
     w.unmount()
   })
+
+  it('文档卡片可点：路径是外链（新标签 + noopener noreferrer），复制路径入口保留', async () => {
+    getMock.mockResolvedValueOnce({ data: { data: payload } })
+    const w = await mountGlossary()
+    const links = w.findAll('#mg-docs a.mg__docpath')
+    expect(links.length).toBe(2)
+    expect(links[0].attributes('href')).toBe('https://github.com/wenflow-org/wenflow/blob/main/prompts/orchestration/_README.md')
+    expect(links[1].attributes('href')).toBe('https://github.com/wenflow-org/wenflow/blob/main/doc/architecture/SKILL_PROTOCOL_V4.md')
+    for (const link of links) {
+      expect(link.attributes('target')).toBe('_blank')
+      expect(link.attributes('rel')).toContain('noopener')
+      expect(link.attributes('rel')).toContain('noreferrer')
+    }
+    // 路径文字本身在链接里（不再只是复制按钮）
+    expect(links[0].text()).toContain('prompts/orchestration/_README.md')
+    expect(w.findAll('#mg-docs .mg__doccopy').length).toBe(2)
+    w.unmount()
+  })
+
+  it('文档外链优先用接口下发的 url（便于换文档源/分支），缺 url 才按路径兜底', async () => {
+    getMock.mockResolvedValueOnce({
+      data: {
+        data: {
+          ...payload,
+          docs: [
+            { title: '编排文件运营阅读指南', path: 'prompts/orchestration/_README.md', desc: '怎么看字段路由', url: 'https://docs.example.test/orchestration' },
+            { title: 'Skill 协议 V4', path: 'doc/architecture/SKILL_PROTOCOL_V4.md', desc: '协议定义' },
+          ],
+        },
+      },
+    })
+    const w = await mountGlossary()
+    const links = w.findAll('#mg-docs a.mg__docpath')
+    expect(links[0].attributes('href')).toBe('https://docs.example.test/orchestration')
+    expect(links[1].attributes('href')).toBe('https://github.com/wenflow-org/wenflow/blob/main/doc/architecture/SKILL_PROTOCOL_V4.md')
+    w.unmount()
+  })
 })

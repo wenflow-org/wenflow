@@ -338,7 +338,8 @@
 .dfg-lane:first-child { margin-top: 0; }
 .dfg-lane__name { flex: none; font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink); white-space: nowrap; }
 .dfg-lane__repeat { flex: none; color: var(--mk-faint); white-space: nowrap; }
-.dfg-lane__loop { flex: none; color: var(--mk-blue-text); font-size: var(--mk-fs-body); font-weight: 900; }
+.dfg-lane__loop { flex: none; display: inline-flex; align-items: center; color: var(--mk-blue-text); }
+.dfg-lane__loop > svg { display: block; }
 .dfg-lane__rule { flex: 1; min-width: 12px; height: 1px; background: color-mix(in srgb, var(--mk-line) 80%, transparent); }
 .dfg-lane__count { flex: none; font-variant-numeric: tabular-nums; }
 /* 相位色只落在名字上：四段同属一条主链，不该读成四块同等重要的面板 */

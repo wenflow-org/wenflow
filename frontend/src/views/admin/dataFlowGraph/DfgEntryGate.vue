@@ -2,7 +2,7 @@
   <!-- ===== ① 入口交接（跨阶段输入） ===== -->
   <section v-if="flow && entryVisible.length" data-card-key="__entry__" class="dfg-gate dfg-gate--entry" :class="{ 'is-flash': flashKey === '__entry__' }" :style="{ '--hz': toneOf(flow.entryFrom?.stageId || '').hue }" @mouseenter="$emit('update:hoverCard', '__entry__')" @mouseleave="$emit('update:hoverCard', '')">
     <header class="dfg-gate__head">
-      <span class="dfg-gate__icon">⇣</span>
+      <span class="dfg-gate__icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v13" /><path d="m6 11 6 6 6-6" /><path d="M5 21h14" /></svg></span>
       <div class="dfg-gate__title">
         <!-- 卡题即「切到对端阶段」入口（2026-10-13 删掉顶部概览条后把跳转能力挪到这里：
              顶部那条与这两张卡是同一条事实的复读，而跳转是唯一不能跟着丢的能力） -->
@@ -26,7 +26,7 @@
         class="dfg-gate__dangling"
         title="上游移交字段在本图没有可见落点：消费它的 skill 可能在「旁路」里（勾选展开即可看到连线），或本阶段 routings 未声明消费方"
       >移交未落线</span>
-      <button type="button" v-for="p in farPorts['__entry__'] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="$emit('focus-card', p.peer)">{{ p.dir === 'out' ? '↳' : '来自' }} {{ p.peerLabel }}<b>{{ p.count }}</b></button>
+      <button type="button" v-for="p in farPorts['__entry__'] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="$emit('focus-card', p.peer)">{{ p.dir === 'out' ? '下游' : '来自' }} {{ p.peerLabel }}<b>{{ p.count }}</b></button>
     </header>
     <!-- 默认按数据族折叠（2026-12-02）：组行承担「读到哪一族、多少字段」，
          点开才出叶子；连线锚点取组行（见 renderEdges 的 group 回退） -->

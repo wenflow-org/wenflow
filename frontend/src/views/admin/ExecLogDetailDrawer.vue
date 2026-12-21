@@ -238,6 +238,7 @@ import { copyText } from '@/utils/clipboard'
 import { toast } from '@/utils/toast'
 import PayloadBlock from './PayloadBlock.vue'
 import TraceChain from './TraceChain.vue'
+import { formatAppDateTime } from './appClock'
 
 type ExecDrawerTab = 'io' | 'prompt' | 'timeline'
 
@@ -327,10 +328,8 @@ function fmtMs(ms: number): string {
 }
 function fmtFull(ts?: number): string {
   if (!ts) return '—'
-  const d = new Date(ts)
-  if (Number.isNaN(d.getTime())) return '—'
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+  /* 与执行日志表同一应用时区（2026-12-21）：抽屉里时间线不能回退浏览器 PST。 */
+  return formatAppDateTime(ts, { seconds: true }) || '—'
 }
 
 async function copy(value: string | null | undefined, key: string, label: string) {

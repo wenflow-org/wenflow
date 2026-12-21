@@ -1,7 +1,7 @@
 <template>
   <div class="mk-page mk-page--fill">
     <!-- 页头：页名 + 时间窗 + 导出。 -->
-    <MkPageHead title="执行日志">
+    <MkPageHead title="执行日志" :sub="timeZoneNote">
       <template #actions>
         <div class="logs-window">
           <MkPillSelect
@@ -373,9 +373,12 @@ const TRACE_FIELD_LABEL = '链路 ID'
 import { TERMS, errorCodeLabel, shortTrace } from './terms'
 import { useTableSort } from './useTableSort'
 import { rateToneOf, RATE_THRESHOLD_NOTE, type RateTone } from './rate-utils'
+import { appTimeZoneNote, formatAppDateTime } from './appClock'
 
 const route = useRoute()
 const router = useRouter()
+/* 时间列与后端同源：应用时区（响应头 x-server-timezone），页头标注避免 PST 浏览器读成 8 小时前/后 */
+const timeZoneNote = appTimeZoneNote()
 /* 成本分析 2026-09-29 已拆回独立页：旧深链 ?tab=cost 转投 /admin/token-cost；
    其余遗留 ?tab=trace 只剥掉键，trace/session 筛选参数仍由下方 URL 同步还原。 */
 watch(
@@ -1408,19 +1411,14 @@ const fmtMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms
    同一页不再出现两套日期口径） */
 function fmtTime(ts?: number): string {
   if (!ts) return '—'
-  const d = new Date(ts)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return formatAppDateTime(ts, { seconds: true }) || '—'
 }
 /* 短标识：单源自 ./terms 的 shortTrace（2026-10-06 审核 #121），本页不再私持实现。
    旧实现 `/^(\w{2}):?([\w-]+)$/` 会给无冒号的纯 ID 造出「17:」「14:」这种假前缀，已废弃。 */
 /* 绝对时间 tooltip：YYYY-MM-DD HH:MM:SS（与审计页同格式）；ts 为 epoch 毫秒 */
 function fmtFull(ts?: number | null): string {
   if (!ts) return ''
-  const d = new Date(ts)
-  if (Number.isNaN(d.getTime())) return ''
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+  return formatAppDateTime(ts, { seconds: true })
 }
 /* 类型列：按执行层（api-gateway→网关 / skill→Skill） */
 function kindText(log: { kind: 'flow' | 'call'; execLayer?: string }): string {
@@ -1447,18 +1445,16 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 /* 固定列宽（2026-10-22 用户「翻页不同页码时候，列宽怎么还在变呢」）：Skill / Trace / 消息
    三列在 auto 布局下按当页最长内容分宽（消息列 348→437px），翻页跳动；fixed 后按表头定死。
    宽度按 1280 现值校准并留余量：默认 6 列合计 ≤914，全列（列菜单打开类型/模型/输入输出）≤1138。 */
-/* 时间列宽按 YYYY-MM-DD HH:mm:ss（19 字符等宽）校准，避免新口径折行。
-   2026-12-20 走查：1280 下默认列合计 150+68+64+220+120+200+68+140=1030，
-   比滚动容器 1026 多 4px，最后列右内衬被切；收到 144 留 2px 余量。 */
-.ex-c-time { width: 144px; }
+/* 2026-12-21：时间列 144→168px 防 19 字符时刻被状态徽章裁成 02:15:0；Skill -20 / 消息 -12 让回总宽（1280 合计 1016≤1018）。 */
+.ex-c-time { width: 168px; }
 .ex-c-level { width: 68px; }
 .ex-c-kind { width: 64px; }
-.ex-c-agent { width: 220px; }
+.ex-c-agent { width: 200px; }
 .ex-c-trace { width: 120px; }
 /* 消息列不能写 auto：fixed 布局里唯一 auto 列会独吞全部余量——1920 下消息列 818px，
    而时间/状态/类型/Skill/Trace 仍按 1280 的窄值排，左半区挤成一团、长 Skill 名截断。
    写成固定宽后余量按权重摊回每一列（fixed 布局的既有行为），左半区自然松开。 */
-.ex-c-msg { width: 200px; }
+.ex-c-msg { width: 188px; }
 .ex-c-model { width: 120px; }
 .ex-c-tokens { width: 100px; }
 .ex-c-dur { width: 68px; }

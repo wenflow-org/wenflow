@@ -95,7 +95,7 @@
               <td>
                 <div class="ld-ia" :title="ldInteractTitle(s)">
                   <b class="ld-ia__dur" :class="{ 'ld-ia__dur--long': s.durationMin >= LD_IDLE_LONG_MINUTES }">{{ s.duration }}</b>
-                  <span class="mk-cell-sub">{{ s.turns }} 回合 · 知识 {{ s.kpCount }} 点</span>
+                  <span class="mk-cell-sub">{{ s.turns }} 次发言 · 知识 {{ s.kpCount }} 点</span>
                 </div>
               </td>
               <td>
@@ -184,9 +184,9 @@ const sessPaneBadgeCls = sessionStatusBadgeCls
 #ld-panel-sessions thead th:nth-child(3) { width: 140px; }
 #ld-panel-sessions thead th:nth-child(4) { width: 80px; }
 #ld-panel-sessions thead th:nth-child(5) { width: 76px; }
-/* 互动列 104 → 140：主行 `1 小时 42 分` 约 86px；副行 `13 回合 · 知识 3 点` 实测
-   102px，加两侧内衬 32px 至少要 134px——132px 仍会把它截成「13 回合 · 知识…」。 */
-#ld-panel-sessions thead th:nth-child(6) { width: 140px; }
+/* 互动列 104 → 140：主行 `1 小时 42 分` 约 86px；副行 `13 次发言 · 知识 3 点` 实测
+   114px，加两侧内衬 32px 至少要 146px——140px 会把「知识…」截断（2026-12-21 口径改「次发言」）。 */
+#ld-panel-sessions thead th:nth-child(6) { width: 152px; }
 #ld-panel-sessions thead th:nth-child(7) { width: 148px; }
 /* 时间列 64 → 76（2026-12-05 走查）：`12 天前` 在 64px 里差一个字的宽度，
    Chromium 把「5 天」与「前」折成两行、整列被拉到两行高。 */
@@ -220,7 +220,7 @@ const sessPaneBadgeCls = sessionStatusBadgeCls
   cursor: pointer;
 }
 .ld-topic-btn:hover { color: var(--mk-blue-text); }
-/* 互动列：时长主值 + 副行（回合 · 知识点）——档位与平台页同阈值（<60s 秒退弱化 / ≥1500s 长时琥珀） */
+/* 互动列：时长主值 + 副行（学习者发言 · 知识点）——档位与平台页同阈值（<60s 秒退弱化 / ≥1500s 长时琥珀） */
 .ld-ia { display: grid; gap: 1px; min-width: 0; }
 .ld-ia__dur { font-size: var(--mk-fs-micro); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ld-ia__dur--long { color: var(--mk-amber); }

@@ -606,7 +606,7 @@ export function useLearnerDetail() {
         return {
           id: String(s.id),
           topic: String(s.topic || s.taskId || '未命名课堂'),
-          subText: `${String(s.subject || '—')} · ${msgCount} 条消息`,
+          subText: `${String(s.subject || '—')} · 学习者发言 ${msgCount} 次`,
           status,
           mode: String(s.mode || 'tutor'),
           startAgo: timeAgo(String(s.startTime || '')),

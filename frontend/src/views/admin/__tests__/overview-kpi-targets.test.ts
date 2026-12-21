@@ -100,7 +100,7 @@ describe('总览 KPI 跳转目标', () => {
 
   it('用户活跃 → 用户账号；今日预估成本 → 成本分析（替代低巡检价值的累计目标对话）', async () => {
     const w = await mountOverview();
-    await kpiCard(w, '用户活跃').trigger('click');
+    await kpiCard(w, '今日课堂活跃').trigger('click');
     expect(intent.scene).toBe('people');
     await kpiCard(w, '今日预估成本').trigger('click');
     expect(intent.scene).toBe('token-cost');
@@ -136,7 +136,7 @@ describe('状态条结论取最差子项（今日 0 调用不得输出「系统�
     expect(w.find('.mk-status').exists()).toBe(false);
     const todo = w.find('.ov-card--todo');
     /* 2026-12-02：失败行不再逐 Skill 展开（同一件事会变成五行），合并成一条 7 天失败汇总 */
-    expect(todo.text()).toContain('近 7 天 8 次');
+    expect(todo.text()).toContain('近 7 天失败 8 次');
     expect(todo.text()).toContain('去排查');
     expect(todo.text()).not.toContain('goal-conversation');
   });
@@ -186,7 +186,7 @@ describe('总览：7 天只有 1 天有值时改一行读数（2026-10-26）', (
     seedSparseGrowth();
     liveOverviewFull.value = { ...liveOverviewFull.value!, activeUsers7d: 2 };
     await nextTick();
-    expect(w.find('.ov-active-summary').text()).toContain('7 日去重');
+    expect(w.find('.ov-active-summary').text()).toContain('7 日课堂活跃（去重）');
     expect(w.find('.ov-active-summary').text()).toContain('2');
   });
 

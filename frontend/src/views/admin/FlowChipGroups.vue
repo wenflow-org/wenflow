@@ -20,7 +20,7 @@
     >
       <div v-if="!(flat && g.count === 1)" class="dfg-group__row">
         <!-- 2026-12-09 回到图内展开（用户）：不弹抽屉，点组行就把字段铺在本卡里。
-             行首 ▸/▾ 是真实的可展开标志；展开后仍然是「一行一个字段」的清单，
+             行首 SVG 箭头（原 ▸/▾ 字形）是真实的可展开标志；展开后仍然是「一行一个字段」的清单，
              不是流式胶囊，所以卡片只会变高、不会横向炸开。 -->
         <button
           type="button"
@@ -34,14 +34,16 @@
           @mouseenter="$emit('hover-family', g.family)"
           @mouseleave="$emit('hover-family', '')"
         >
-          <span class="dfg-group__chev" aria-hidden="true">{{ isOpen(g.family) ? '▾' : '▸' }}</span>
+          <!-- 2026-12-21：展开箭头改走内联 SVG（U+25B8/U+25BE 在部分字体栈里缺字，渲染成 ☒）。
+               旋转由 .is-open 承担，状态仍由按钮的 aria-expanded 承载。 -->
+          <svg class="dfg-group__chev" :class="{ 'is-open': isOpen(g.family) }" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
           <i class="dfg-group__dot" :style="{ background: g.hue }"></i>
           <span class="dfg-group__name" :title="g.family">{{ familyZh(g.family) }}</span>
           <span class="dfg-group__count">{{ g.count }}</span>
           <!-- 组头只留两枚标记（2026-12-09 用户走查）：移交（数据真的往下走）与不一致（异常）。
                派生 / 累积 / 内部是字段的次要属性，五枚并排会把族名挤窄；它们退进 title
                与右侧详情抽屉，仍在 hover 时逐项可读（见 groupTitle）。 -->
-          <span v-if="g.hasHandoff" class="dfg-group__flag" title="组内字段有跨 Skill / 阶段移交">移交</span>
+          <span v-if="handoffFlag(g)" class="dfg-group__flag" :title="handoffFlagTitle(g)">{{ handoffFlag(g) }}</span>
           <span v-if="groupHasDrift(g)" class="dfg-group__flag dfg-group__flag--drift" title="组内字段存在声明不一致（编排文件 / 契约声明与数据库登记不一致）">不一致</span>
         </button>
         <!-- 2026-12-09：↗ 换成 ⇢。这颗不是跳转，是在本页按链路跟下去
@@ -54,7 +56,7 @@
           :title="`追踪「${familyZh(g.family)}」跨阶段流转链路`"
           aria-label="展开该数据族跨阶段流转链路"
           @click.stop="$emit('trace', g.family)"
-        >⇢</button>
+        ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg></button>
       </div>
       <div v-if="isOpen(g.family) || (flat && g.count === 1)" class="dfg-group__leaves">
         <button
@@ -115,6 +117,9 @@ const props = defineProps<{
   /** 清单模式（2026-12-10）：只有 1 个字段的数据族不画组头，直接列字段。
       抽屉里「课堂上下文 1 移交」+「课堂上下文」是同一行写两遍，画布上组头还带追踪按钮，不能删。 */
   flat?: boolean
+  /** 本阶段出口（已按 fieldId 去重）的字段集合：步骤卡「产出」组的「移交」只数
+      真正到达出口的字段（2026-12-21：左 32 / 右 33 的根因见 stageFlow.ts）。 */
+  downstreamFieldIds?: Set<string>
 }>()
 
 defineEmits<{
@@ -186,6 +191,30 @@ function chipClass(c: FlowChip) {
 
 function groupHasDrift(g: ReturnType<typeof groupChips>[number]) {
   return g.chips.some((c) => props.driftFieldIds.has(c.fieldId))
+}
+
+/** 组头「移交」：入口/出口/输入组沿用「组内有 handoff 声明」的既有口径；
+ *  步骤卡「产出」组改成只数真正到达本阶段出口的字段，并写明数量——
+ *  否则「目标理解 32 移交」与右侧出口卡的 28 个字段看起来像同一件事的两个数。 */
+function downstreamCount(g: ReturnType<typeof groupChips>[number]) {
+  if (!props.downstreamFieldIds) return 0
+  return g.chips.filter((c) => props.downstreamFieldIds!.has(c.fieldId)).length
+}
+function handoffFlag(g: ReturnType<typeof groupChips>[number]): string {
+  if (props.role === 'out' && props.downstreamFieldIds) {
+    const n = downstreamCount(g)
+    if (!n) return ''
+    return n < g.count ? `移交 ${n}` : '移交'
+  }
+  return g.hasHandoff ? '移交' : ''
+}
+function handoffFlagTitle(g: ReturnType<typeof groupChips>[number]): string {
+  if (props.role === 'out' && props.downstreamFieldIds) {
+    const n = downstreamCount(g)
+    if (n && n < g.count) return `组内 ${g.count} 个字段，其中 ${n} 个到达本阶段出口；其余 ${g.count - n} 个只在本阶段内流转`
+    return '组内字段全部到达本阶段出口'
+  }
+  return '组内字段有跨 Skill / 阶段移交'
 }
 
 /** 组头悬停全文（2026-12-09）：行内只留「移交 / 不一致」两枚标记，
@@ -311,21 +340,21 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   cursor: pointer;
   transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
 }
+.dfg-group__trace > svg { display: block; }
 .dfg-group__row:hover .dfg-group__trace,
 .dfg-group__trace:focus-visible { opacity: 1; }
 .dfg-group__trace:hover { color: var(--mk-blue-text); background: color-mix(in srgb, var(--mk-blue) 10%, transparent); }
 
 /* 声明不一致：组行左缘一道细琥珀，提醒这一族里有字段对不上（不是整行告警） */
-/* 行首展开箭头：▸/▾ 是真实状态（点行 = 展开字段），不是选中态 */
+/* 行首展开箭头（2026-12-21 改内联 SVG）：旋转 = 展开态，不是选中态 */
 .dfg-group__chev {
   flex-shrink: 0;
-  width: 10px;
+  width: 11px;
+  height: 11px;
   color: var(--mk-faint);
-  font-size: var(--mk-fs-micro);
-  line-height: 1;
-  transition: color 0.12s ease;
+  transition: color 0.12s ease, transform 0.12s ease;
 }
-.dfg-group.is-open .dfg-group__chev { color: var(--mk-muted); }
+.dfg-group.is-open .dfg-group__chev { color: var(--mk-muted); transform: rotate(90deg); }
 
 /* 展开后的字段清单（2026-12-09 图内展开）：
    单列、每行一个字段，缩进 + 一条族色细导轨。不再用流式胶囊——宽卡里胶囊会乱折行，

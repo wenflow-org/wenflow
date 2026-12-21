@@ -144,7 +144,7 @@ describe('Users 客户端分页（mk-pagination）', () => {
     await nextTick();
     const card = w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text().trim() === '近 7 天活跃');
     expect(card).toBeTruthy();
-    expect(card!.find('.mk-kpi__num').text()).toBe('1');
+    expect(card!.find('.mk-kpi__num').text()).toBe('1 · 按登录');
     expect(card!.attributes('title')).toContain('按最后登录时间');
     // 卡头不再留同数字的 meta（KPI 带已是唯一可见处）
     expect(w.findAll('.mk-card__meta').some((n) => n.text().includes('近 7 天活跃'))).toBe(false);

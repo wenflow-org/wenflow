@@ -3,6 +3,7 @@
  * 无响应式依赖的值归一 / 文本提取 / 时间与标签格式化，供 SFC 与同域子模块共用
  */
 import { BarChart3, BookOpen, Brain, ClipboardList, Lightbulb } from 'lucide-vue-next'
+import { formatAppDateTime } from './appClock'
 
 export function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -208,7 +209,8 @@ export function mergeLearnTimeline(
 }
 
 /**
- * 全站时间口径：`YYYY-MM-DD HH:mm`（本地时区，24 小时制）。
+ * 全站时间口径：`YYYY-MM-DD HH:mm`（**应用时区**，由响应头 x-server-timezone 统一；24 小时制）。
+ * 2026-12-21：原按浏览器本地时区 → PST 浏览器下日志/会话比总览(应用时区)差 8h 且无标注。
  *
  * 为什么不用 `toLocaleString('zh-CN')`（2026-11-11 全站审计）：它输出
  * `2026/11/11 18:32:59`，与列表页 / 教学会话页的 `YYYY-MM-DD HH:mm` 同页并存时
@@ -217,10 +219,7 @@ export function mergeLearnTimeline(
  */
 export function formatTime(value?: string | null) {
   if (!value) return ''
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return String(value)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return formatAppDateTime(value) || String(value)
 }
 
 /**

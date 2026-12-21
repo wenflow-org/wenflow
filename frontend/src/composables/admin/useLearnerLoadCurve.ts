@@ -6,7 +6,20 @@
  */
 import { computed, type Ref } from 'vue'
 import type { LoadCurvePoint } from '@/views/admin/live'
+import type { MkChartPalette } from '@/components/mk/chartPalette'
 import type { LoadPoint } from './learnerDetailShared'
+
+export type LoadSeriesKey = 'lss' | 'ktl' | 'lf' | 'lsb'
+
+/**
+ * 学习压力趋势四线 ↔ 图例圆点共用的固定系列色（2026-12-21 用户走查）。
+ * 此前折线按阈值 visualMap 逐段着色：LSS/KTL/LF/LSB 都落在健康档时四条全绿，
+ * 与图例的绿/琥珀/红/蓝对不上，也分不清哪条是哪条。现在一指标一色，图例和 series
+ * 取同一个值；健康/警戒语义仍由上方读数卡与 LSB 胶囊承担。
+ */
+export function loadSeriesColors(pal: MkChartPalette): Record<LoadSeriesKey, string> {
+  return { lss: pal.success, ktl: pal.warn, lf: pal.danger, lsb: pal.primary }
+}
 
 export function useLearnerLoadCurve(options: {
   loadCurveRaw: Ref<LoadCurvePoint[]>

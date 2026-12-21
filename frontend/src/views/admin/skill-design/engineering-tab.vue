@@ -48,7 +48,11 @@
                折进默认收起的抽屉，日常读「这个 Skill 是什么、发布的哪一版」不需要它们，
                排障要时再展开。 -->
           <details class="sdp-adv">
-            <summary class="sdp-adv__sum">开发者底层工程元数据</summary>
+            <summary class="sdp-adv__sum">
+              <!-- 2026-12-21：折叠箭头由 CSS content '▸' 改为 SVG（U+25B8/25BE 在部分字体栈缺字成 ☒） -->
+              <svg class="sdp-adv__chev" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+              开发者底层工程元数据
+            </summary>
             <div class="mk-facts mk-facts--rows sdp-adv__body">
               <div><span title="agentId">Agent 标识</span><strong class="mono">{{ overview.agentId }}</strong></div>
               <!-- 2026-11-02 评审：这一行是 core 编译出来的 Prompt 文件（agent-overview 的 file.path），
@@ -79,7 +83,7 @@
           <header class="mk-section__head"><h4 class="mk-section__title">依赖与发布</h4></header>
           <!-- 依赖取 core YAML inputs 的 skill: / sandbox: 引用（原型 renderSkillDetail 2367-2371 的 chips） -->
           <div v-if="coreDeps.length" class="sdp-deps">
-            <span v-for="d in coreDeps" :key="d" class="mk-badge mk-badge--muted mono" :title="d">{{ d }}</span>
+            <span v-for="d in coreDeps" :key="d" class="mk-badge mk-badge--muted mono" :title="d">{{ breakableDep(d) }}</span>
           </div>
           <div v-else-if="coreDepsFailed" class="mk-alert mk-alert--row" role="alert">
             <span class="mk-alert__msg">核心文件读取失败，依赖清单不可得。</span>
@@ -309,6 +313,13 @@ watch(
   { immediate: true }
 )
 
+/** 依赖 id 的断行点：只在 `:` / `.` 之后插零宽空格（U+200B），
+ *  不把 learnerProjection 这类标识符从中间劈开——旧 CSS overflow-wrap:anywhere
+ *  在 288px 窄列里把 `…learner` / `rProjection` 分成两行。 */
+function breakableDep(dep: string) {
+  return dep.replace(/([.:])/g, '$1\u200b')
+}
+
 /** 漂移状态值人话（in-sync / file-vs-db-mismatch → 中文） */
 function driftLabel(value: string) {
   return value === 'in-sync' ? TERMS.driftInSync : TERMS.driftValueMismatch
@@ -364,6 +375,9 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
 /* 开发者底层工程元数据抽屉（2026-11-08）：默认收起，展开后与原 kv 表同形 */
 .sdp-adv { border-top: 1px solid var(--mk-line); padding-top: 8px; }
 .sdp-adv__sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   cursor: pointer;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
@@ -371,12 +385,16 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
   user-select: none;
 }
 .sdp-adv__sum::-webkit-details-marker { display: none; }
-.sdp-adv__sum::before { content: '▸ '; }
-.sdp-adv[open] > .sdp-adv__sum::before { content: '▾ '; }
+.sdp-adv__chev { flex: none; color: var(--mk-muted); transition: transform 0.12s ease; }
+.sdp-adv[open] > .sdp-adv__sum .sdp-adv__chev { transform: rotate(90deg); }
 .sdp-adv__sum:hover { color: var(--mk-ink); }
 .sdp-adv__body { margin-top: 8px; }
 .sdp-adv__site { font-weight: 400; overflow-wrap: anywhere; }
-.sdp-deps > .mk-badge { max-width: 100%; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+/* 2026-12-21：依赖胶囊原为 overflow-wrap:anywhere，会把长 id 从单词中间劈开
+   （sandbox:teaching.learner.learnerProjection → …learner / rProjection）。
+   断行点改由 breakableDep() 在 : / . 后插入零宽空格，长段落到下一行但词本身完整；
+   只有单段本身超过整列时才 fallback 到 break-word。 */
+.sdp-deps > .mk-badge { max-width: 100%; min-width: 0; overflow-wrap: break-word; word-break: normal; white-space: normal; }
 /* 生效记录 ID 是机器键：不在 UUID 连字符处折成两行；放不下就整串省略，title 仍可看全文。 */
 .sdp-adv__body .sdp-record-id {
   display: block;
