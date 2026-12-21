@@ -1,0 +1,187 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0:432:kc-1b",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0",
+  "messageId": 432,
+  "kcId": "kc-1b",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:16:30.905Z",
+  "a": {
+    "ok": true,
+    "ms": 8839,
+    "model": "DeepSeek-V4.1-Flash-1214",
+    "rawCandidates": [
+      {
+        "messageId": 432,
+        "quoteText": "c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.9
+      },
+      {
+        "messageId": 432,
+        "quoteText": "换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 432,
+        "quoteText": "如果系数为负，箭头方向反过来，系数为 0 就不参与拼接",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.75
+      }
+    ],
+    "validated": [
+      {
+        "key": "432:kc-1b:kc-1b.c2",
+        "messageId": 432,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+        "quoteText": "c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）",
+        "start": 29,
+        "end": 101,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.9,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      },
+      {
+        "key": "432:kc-1b:kc-1b.c1",
+        "messageId": 432,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+        "quoteText": "换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1",
+        "start": 102,
+        "end": 166,
+        "level": "far",
+        "independence": "spontaneous",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "spontaneous",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "duplicate-proposal",
+        "key": "432:kc-1b:kc-1b.c2"
+      }
+    ],
+    "outOfUnit": []
+  },
+  "b": {
+    "ok": true,
+    "ms": 6525,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[{\"messageId\":432,\"quoteText\":\"先看 a=(1,0)、b=(0,1)，它们是两个独立方向。c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）。\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c2\",\"level\":\"near\",\"independence\":\"open_invite\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.95},{\"messageId\":432,\"quoteText\":\"换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c1\",\"level\":\"far\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.90}]}",
+    "rawCandidates": [
+      {
+        "messageId": 432,
+        "quoteText": "先看 a=(1,0)、b=(0,1)，它们是两个独立方向。c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.95
+      },
+      {
+        "messageId": 432,
+        "quoteText": "换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.9
+      }
+    ],
+    "validated": [
+      {
+        "key": "432:kc-1b:kc-1b.c2",
+        "messageId": 432,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+        "quoteText": "先看 a=(1,0)、b=(0,1)，它们是两个独立方向。c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）。",
+        "start": 0,
+        "end": 102,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.95,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      },
+      {
+        "key": "432:kc-1b:kc-1b.c1",
+        "messageId": 432,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+        "quoteText": "换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1",
+        "start": 102,
+        "end": 166,
+        "level": "far",
+        "independence": "spontaneous",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.9,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "spontaneous",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [],
+    "outOfUnit": []
+  }
+}

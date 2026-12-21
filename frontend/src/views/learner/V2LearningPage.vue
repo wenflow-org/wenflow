@@ -84,7 +84,7 @@
         :knowledge-points="knowledgePoints" :kp-graph-theme="kpGraphTheme" :kp-highlight-ids="kpHighlightIds"
         :kp-left="kpLeft" v-model:kp-open="kpOpen" v-model:kp-selected="kpSelected" v-model:kp-view="kpView"
         :last-ai-index="lastAiIndex" :lesson-anchor="lessonAnchor" :lesson-contract="lessonContract"
-        :lesson-phase="lessonPhase" :lesson-report="lessonReport" v-model:mistakes-open="mistakesOpen"
+        :lesson-phase="lessonPhase" :lesson-report="lessonReport" :evidence-truth-table="evidenceTruthTable" v-model:mistakes-open="mistakesOpen"
         :msgs="msgs" :near-bottom="nearBottom" :on-kp-view-keydown="onKpViewKeydown"
         :opening-material="openingMaterial" v-model:opening-material-expanded="openingMaterialExpanded"
         :opening-question="openingQuestion" :opening-scene="openingScene" :opening-scene-done="openingSceneDone"
@@ -120,6 +120,7 @@
         @pick-images="pickImages" @pick-image-files="onPickImageFiles" @composer-paste="onComposerPaste"
         @remove-pending-image="removePendingImage" @go-evaluation="goEvaluation"
         @start-extension="startExtension" @back="goBack" @cancel-redirect="cancelEvaluationRedirect"
+        @refresh-evidence="refreshEvidenceTruthTable"
         :reply-label="replyLabel" :resume-banner-label="resumeBannerLabel" :supplement-searching="supplementSearching"
       />
       <LearningBoardRail
@@ -264,6 +265,7 @@ const {
   allKpMastered, canCompleteLesson, showReadyBanner, showFinishBlocked, finishBlockedTitle,
   finishBlockedText, lessonReadyToFinish, contractCoreKcs, contractCoveredCount,
   independentProgressLabel, contractParkingLot, lessonAnchor,
+  evidenceTruthTable, refreshEvidenceTruthTable,
   closureVisible, closureFacts, acceptClosure, declineClosure,
   checkpoint, selectedOptions, answerText, checkpointFeedback, checkpointPassed, checkpointPending,
   checkpointSubmitting, checkpointStreaming, checkpointUnavailable, checkpointFeedbackHtml,

@@ -473,3 +473,93 @@ describe('失败与畸形输出（不抛错）', () => {
     expect(second.candidates).toEqual([]);
   });
 });
+
+describe('A12：NFKC 身份归一 / 码点截断 / 严格软校验（全部被丢→带原因重试一次）', () => {
+  it('归一 label 去重使用 NFKC + 小写 + 去空白（全角/半角同键），但展示 label 保留模型原文', async () => {
+    mockSuccess([
+      rawCandidate({ label: 'ＡＢＣ 定义', confidence: 0.9 }),
+      rawCandidate({ label: 'abc定义', confidence: 0.8 }),
+    ]);
+    const result = await extractEmergentKcCandidatesSemantically(baseInput());
+    expect(result.candidates).toHaveLength(1);
+    expect(result.candidates[0].label).toBe('ＡＢＣ 定义');
+    expect(result.dropReasons).toMatchObject({ duplicate_label: 1 });
+  });
+
+  it('anchorKc 白名单归一同样 NFKC（全角/空白差异命中后返回 coreKcs 原文，不改写）', async () => {
+    mockSuccess([rawCandidate({ anchorKc: 'ＡＢＣ 定义' })]);
+    const result = await extractEmergentKcCandidatesSemantically(baseInput({
+      coreKcs: [{ kcId: 'kc-1', name: 'ABC 定义' }],
+      taskKcs: [],
+      baselineSignals: { coreKcNames: ['ABC 定义'] },
+    }));
+    expect(result.candidates).toHaveLength(1);
+    expect(result.candidates[0].anchorKc).toBe('ABC 定义');
+  });
+
+  it('码点截断不劈代理对：补充平面字符（代理对）超长的 label/claim/quote/rationale 截断后仍是完整字符序列', async () => {
+    // U+20000 是 CJK 扩展 B 的汉字（Lo，不是 symbol/punct）；quote 归一会保留它，适合验证代理对截断。
+    const emoji = String.fromCodePoint(0x20000);
+    const longQuote = emoji.repeat(300);
+    const input = baseInput({ messages: [{ id: 701, role: 'user', content: `总结：${longQuote}` }] });
+    mockSuccess([rawCandidate({
+      label: emoji.repeat(90), claim: emoji.repeat(210), quote: longQuote, rationale: emoji.repeat(250),
+      evidenceMessageId: 701, confidence: 0.5,
+    })]);
+    const result = await extractEmergentKcCandidatesSemantically(input);
+    expect(result.candidates).toHaveLength(1);
+    const candidate = result.candidates[0];
+    expect(candidate.label).toBe(emoji.repeat(80));
+    expect(candidate.claim).toBe(emoji.repeat(200));
+    expect(candidate.quote).toBe(emoji.repeat(280));
+    expect(candidate.rationale).toBe(emoji.repeat(240));
+    expect(Array.from(candidate.label)).toHaveLength(80);
+    // 旧 UTF-16 slice(0,80) 会切成 40 个 emoji；码点口径下是 80 个完整 emoji。
+    expect(candidate.label.length).toBe(160);
+  });
+
+  it('软校验（spec.softValidateParsedOutput）：显式空/部分合法/全合法放行；全部被完整性或出处校验丢弃 → invalid + 原因明细', async () => {
+    mockSuccess([rawCandidate()]);
+    await extractEmergentKcCandidatesSemantically(baseInput());
+    const spec = lastSpec();
+    const soft = spec.softValidateParsedOutput as (parsed: unknown, input: unknown) => { valid: boolean; failureReason?: string };
+    expect(typeof soft).toBe('function');
+    const input = baseInput();
+    expect(soft({ candidates: [] }, input).valid).toBe(true);
+    expect(soft({ candidates: [rawCandidate()] }, input).valid).toBe(true);
+    expect(soft({ candidates: [rawCandidate(), rawCandidate({ relation: 'INVALID' })] }, input).valid).toBe(true);
+    // anchorKc 越界只降级为 null（候选仍合法）→ 不算 all_dropped
+    expect(soft({ candidates: [rawCandidate({ anchorKc: '编造的锚点' })] }, input).valid).toBe(true);
+    // 硬校验负责的顶层坏形态不归软校验处理（避免重复重试语义）
+    expect(soft({}, input).valid).toBe(true);
+    expect(soft(null, input).valid).toBe(true);
+
+    const badEnum = soft({ candidates: [rawCandidate({ relation: 'INVALID' }), rawCandidate({ source: 'nope' })] }, input);
+    expect(badEnum.valid).toBe(false);
+    expect(badEnum.failureReason).toContain('EMERGENT_KC_EXTRACT_ALL_DROPPED');
+    expect(badEnum.failureReason).toContain('invalid_enum');
+    const badQuote = soft({ candidates: [rawCandidate({ quote: '这句原话并不在任何消息里' })] }, input);
+    expect(badQuote.valid).toBe(false);
+    expect(badQuote.failureReason).toContain('quote_not_found');
+    const mixed = soft({ candidates: [rawCandidate({ relation: 'INVALID' }), rawCandidate({ quote: '编造的原话' })] }, input);
+    expect(mixed.valid).toBe(false);
+    expect(mixed.failureReason).toContain('invalid_enum');
+    expect(mixed.failureReason).toContain('quote_not_found');
+    expect(mixed.failureReason).toContain('2 条候选全部未通过');
+    // maxCandidates=0 是配置上限，不触发重试
+    expect(soft({ candidates: [rawCandidate()] }, baseInput({ maxCandidates: 0 })).valid).toBe(true);
+  });
+
+  it('软校验失败原因会进入重试反馈（retryStrategy.onValidationFail 含 failureReason 与 violation 列表）', async () => {
+    mockSuccess([rawCandidate()]);
+    await extractEmergentKcCandidatesSemantically(baseInput());
+    const spec = lastSpec();
+    const soft = spec.softValidateParsedOutput as (parsed: unknown, input: unknown) => { valid: boolean; failureReason?: string };
+    const retry = spec.retryStrategy as { maxAttempts: number; onValidationFail: (p: { failureReason: string }) => string };
+    const verdict = soft({ candidates: [rawCandidate({ relation: 'INVALID' })] }, baseInput());
+    expect(verdict.valid).toBe(false);
+    const notice = retry.onValidationFail({ failureReason: verdict.failureReason ?? '' });
+    expect(notice).toContain('EMERGENT_KC_EXTRACT_ALL_DROPPED');
+    expect(retry.maxAttempts).toBe(2);
+  });
+});

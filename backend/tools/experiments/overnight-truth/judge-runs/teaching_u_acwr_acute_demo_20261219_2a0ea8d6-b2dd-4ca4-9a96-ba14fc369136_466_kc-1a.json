@@ -1,0 +1,156 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:466:kc-1a",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+  "messageId": 466,
+  "kcId": "kc-1a",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:16:58.351Z",
+  "a": {
+    "ok": true,
+    "ms": 7203,
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+    "rawCandidates": [
+      {
+        "messageId": 466,
+        "quoteText": "k=2，(2,4)=2×(1,2)。",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "cued",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 466,
+        "quoteText": "系数为负箭头反向，系数0不参与。",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "level": "near",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.75
+      }
+    ],
+    "validated": [
+      {
+        "key": "466:kc-1a:kc-1a.c1",
+        "messageId": 466,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+        "quoteText": "k=2，(2,4)=2×(1,2)。",
+        "start": 120,
+        "end": 138,
+        "level": "near",
+        "independence": "cued",
+        "independent": false,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85,
+        "gateEligible": false,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "cued",
+        "cappedIndependent": false,
+        "cappedGateEligible": false,
+        "exposureCap": "cued",
+        "exposureApplied": false
+      },
+      {
+        "key": "466:kc-1a:kc-1a.c2",
+        "messageId": 466,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "criterionText": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接",
+        "quoteText": "系数为负箭头反向，系数0不参与。",
+        "start": 198,
+        "end": 214,
+        "level": "near",
+        "independence": "spontaneous",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.75,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "cued",
+        "cappedIndependent": false,
+        "cappedGateEligible": false,
+        "exposureCap": "cued",
+        "exposureApplied": true
+      }
+    ],
+    "rejected": [],
+    "outOfUnit": []
+  },
+  "b": {
+    "ok": true,
+    "ms": 6970,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[{\"messageId\":466,\"quoteText\":\"k=2，(2,4)=2×(1,2)\",\"kcId\":\"kc-1a\",\"criterionId\":\"kc-1a.c1\",\"level\":\"near\",\"independence\":\"cued\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.75},{\"messageId\":466,\"quoteText\":\"系数为负箭头反向，系数0不参与\",\"kcId\":\"kc-1a\",\"criterionId\":\"kc-1a.c2\",\"level\":\"restate\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.7}]}",
+    "rawCandidates": [
+      {
+        "messageId": 466,
+        "quoteText": "k=2，(2,4)=2×(1,2)",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "cued",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.75
+      },
+      {
+        "messageId": 466,
+        "quoteText": "系数为负箭头反向，系数0不参与",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.7
+      }
+    ],
+    "validated": [
+      {
+        "key": "466:kc-1a:kc-1a.c1",
+        "messageId": 466,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+        "quoteText": "k=2，(2,4)=2×(1,2)",
+        "start": 120,
+        "end": 137,
+        "level": "near",
+        "independence": "cued",
+        "independent": false,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.75,
+        "gateEligible": false,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "cued",
+        "cappedIndependent": false,
+        "cappedGateEligible": false,
+        "exposureCap": "cued",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "level-invalid",
+        "messageId": 466,
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "spontaneous",
+        "quoteText": "系数为负箭头反向，系数0不参与"
+      }
+    ],
+    "outOfUnit": []
+  }
+}

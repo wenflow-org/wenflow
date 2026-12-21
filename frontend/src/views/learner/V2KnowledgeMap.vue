@@ -44,9 +44,27 @@
         />
       </section>
 
-      <!-- 课堂涌现候选（只读线索层）：接在图卡下方；无候选时组件自身 v-if 不渲染 -->
+      <!-- 课堂涌现候选（只读线索层，A11）：先给一行「补充发现 · 待验证 · 不计入图谱节点与掌握度」摘要条，
+           再按需展开/收起候选面板；无候选时摘要条与面板都不渲染，保持原「一屏图谱」。 -->
+      <div v-if="emergentCandidates.length" class="km__emergent-bar">
+        <p class="km__emergent-summary">
+          <strong>补充发现</strong>
+          <span class="km__emergent-pending">待验证</span>
+          <span class="km__emergent-count">{{ emergentCandidates.length }} 条候选</span>
+        </p>
+        <p class="km__emergent-note">只读候选层，不计入图谱节点与掌握度</p>
+        <button
+          type="button"
+          class="km__emergent-toggle"
+          :aria-expanded="showEmergentCandidates"
+          aria-controls="km-emergent-panel"
+          @click="showEmergentCandidates = !showEmergentCandidates"
+        >{{ showEmergentCandidates ? '收起候选' : '展开候选' }}</button>
+      </div>
+      <!-- 课堂涌现候选（只读线索层）：接在图卡下方；无候选/已收起时组件自身 v-if 不渲染 -->
       <EmergentCandidatesPanel
-        v-if="emergentCandidates.length"
+        v-if="showEmergentCandidates && emergentCandidates.length"
+        id="km-emergent-panel"
         class="km__emergent"
         :candidates="emergentCandidates"
         audience="learner"
@@ -83,6 +101,8 @@ const theme = computed<'light' | 'dark'>(() => (isDark.value ? 'dark' : 'light')
 const nodes = ref<MkGraphNode[]>([])
 const edges = ref<MkGraphEdge[]>([])
 const emergentCandidates = ref<EmergentCandidate[]>([])
+/** 候选面板展开态（默认展开；换路径重新 load 时复位为展开，见 load()）。 */
+const showEmergentCandidates = ref(true)
 const paths = ref<Array<{ id: string; title: string | null }>>([])
 const pathId = ref<string | null>(null)
 const loading = ref(false)
@@ -126,6 +146,7 @@ async function load(nextPathId: string | null = pathId.value, keepLoading = fals
   error.value = ''
   errorNotFound.value = false
   emergentCandidates.value = []
+  showEmergentCandidates.value = true
   try {
     const data = (await learningAPI.getConceptGraph(nextPathId ? { pathId: nextPathId } : undefined)) as {
       nodes?: MkGraphNode[]
@@ -477,8 +498,41 @@ onMounted(async () => {
   .km--emergent .km__card { margin-bottom: 0; }
   .km--emergent .km__card :deep(.mk-graph) { flex: 0 0 auto; height: min(560px, max(360px, calc(100dvh - 300px))); }
 }
-.km__emergent { margin-top: var(--mk-space-4); }
+/* 候选层摘要条（A11）：标题 + 待验证徽章 + 条数 + 只读说明 + 展开/收起；虚线只表示未验证候选关系。 */
+.km__emergent-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: var(--mk-space-4);
+  padding: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--wf-radius-lg);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.km__emergent-summary { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--ink); }
+.km__emergent-summary strong { font-weight: 700; }
+.km__emergent-pending { padding: 0 6px; border: 1px dashed var(--muted); border-radius: var(--wf-radius-xs); font-size: 11px; color: var(--muted); white-space: nowrap; }
+.km__emergent-count { color: var(--muted); white-space: nowrap; }
+.km__emergent-note { margin: 0; color: var(--muted); }
+.km__emergent-toggle {
+  margin-left: auto;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.km__emergent-toggle:focus-visible { outline: 2px solid var(--wf-border-focus, var(--line)); outline-offset: 2px; }
+.km__emergent { margin-top: var(--mk-space-3); }
 @media (max-width: 720px) {
-  .km__emergent { margin-top: var(--mk-space-3); }
+  .km__emergent-bar { margin-top: var(--mk-space-3); padding: 8px 10px; }
+  .km__emergent-toggle { margin-left: 0; }
+  .km__emergent { margin-top: var(--mk-space-2); }
 }
 </style>

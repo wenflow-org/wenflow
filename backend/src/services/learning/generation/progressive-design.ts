@@ -27,7 +27,7 @@ import {
   MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
   type EmergentKcCandidateFeedItem,
 } from '../../../utils/emergent-kc-candidate-feed';
-import { applyEmergentFeedGate } from '../../../utils/emergent-kc-feed-gate-feed';
+import { applyEmergentFeedGate, logEmergentCaptureRaceMetric } from '../../../utils/emergent-kc-feed-gate-feed';
 
 /**
  * 渐进式 stage 设计开关（2026-11-18 起默认开启）。
@@ -281,6 +281,11 @@ export async function buildPreviousStageOutcome(
           error: error instanceof Error ? error.message : String(error),
         });
       }
+    }
+    // A12：detached-capture 竞态观察（只读、best-effort、内部吞错不阻塞设计）：
+    // 回看窗口内已结束的 tutor 课里，哪些既无候选行也无 run 判决行（pending/stale），记 info 指标。
+    if (stageSessions.length > 0) {
+      await logEmergentCaptureRaceMetric({ userId, pathId });
     }
 
     const outcome: PreviousStageOutcome = {

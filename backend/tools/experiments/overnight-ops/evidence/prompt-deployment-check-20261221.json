@@ -1,0 +1,324 @@
+{
+  "generatedAt": "2026-12-20T23:40:01.943Z",
+  "windowDays": 7,
+  "windowStart": "2026-12-13T23:40:01.943Z",
+  "targets": [
+    "emergent-kc-extract",
+    "emergent-kc-feed-gate"
+  ],
+  "checks": [
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "core_file",
+      "level": "pass",
+      "detail": "core 编译成功 hash=e8638c8a64ee… len=5339"
+    },
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "prompt_file",
+      "level": "pass",
+      "detail": "loadPromptFile 与编译产物一致（len=5339）"
+    },
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "seed",
+      "level": "pass",
+      "detail": "seed 已生成且 coreHash 一致（len=5339）"
+    },
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "manifest",
+      "level": "pass",
+      "detail": "manifest 存在，promptContract/runtimeContract 均解析为 source=manifest，publish.enabled=true"
+    },
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "skills_entry",
+      "level": "pass",
+      "detail": "skills.yaml 条目一致（handler-only/coreFile 文件存在/handlerRef 文件存在/registrationPoint=none）"
+    },
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "db_active_prompt",
+      "level": "pass",
+      "detail": "ACTIVE v3（len=5339）"
+    },
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "db_core_hash",
+      "level": "pass",
+      "detail": "DB ACTIVE coreHash + metadata.promptLab.coreHash 与文件一致"
+    },
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "db_seed_match",
+      "level": "pass",
+      "detail": "ACTIVE 行与 seed 完全一致 → prompts:sync 为 no-op"
+    },
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "health_corehash",
+      "level": "pass",
+      "detail": "健康中心 w4-corehash = in-sync"
+    },
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "runtime_calls",
+      "level": "pass",
+      "detail": "calls=82 success=82/82 avg=43537.4ms p50=19736 p95=174659 versions=[v1×6 v2×25 v3×51] unattributedVersion=0 drift=0"
+    },
+    {
+      "target": "skill:emergent-kc-extract",
+      "id": "prompt_attribution",
+      "level": "pass",
+      "detail": "最近 10 次调用userId/pathId/sessionId 归因完整；窗口内历史缺失：userId 缺失 47; pathId 缺失 47; sessionId 缺失 47"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "core_file",
+      "level": "pass",
+      "detail": "core 编译成功 hash=1322a033cec2… len=3641"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "prompt_file",
+      "level": "pass",
+      "detail": "loadPromptFile 与编译产物一致（len=3641）"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "seed",
+      "level": "pass",
+      "detail": "seed 已生成且 coreHash 一致（len=3641）"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "manifest",
+      "level": "pass",
+      "detail": "manifest 存在，promptContract/runtimeContract 均解析为 source=manifest，publish.enabled=true"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "skills_entry",
+      "level": "pass",
+      "detail": "skills.yaml 条目一致（handler-only/coreFile 文件存在/handlerRef 文件存在/registrationPoint=none）"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "db_active_prompt",
+      "level": "pass",
+      "detail": "ACTIVE v2（len=3641）"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "db_core_hash",
+      "level": "pass",
+      "detail": "DB ACTIVE coreHash + metadata.promptLab.coreHash 与文件一致"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "db_seed_match",
+      "level": "pass",
+      "detail": "ACTIVE 行与 seed 完全一致 → prompts:sync 为 no-op"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "health_corehash",
+      "level": "pass",
+      "detail": "健康中心 w4-corehash = in-sync"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "runtime_calls",
+      "level": "pass",
+      "detail": "calls=43 success=43/43 avg=34695ms p50=17157 p95=101719 versions=[v2×43] unattributedVersion=0 drift=0"
+    },
+    {
+      "target": "skill:emergent-kc-feed-gate",
+      "id": "prompt_attribution",
+      "level": "pass",
+      "detail": "最近 10 次调用userId/pathId 归因完整；窗口内历史缺失：userId 缺失 1"
+    }
+  ],
+  "snapshots": [
+    {
+      "skillId": "emergent-kc-extract",
+      "agentId": "skill:emergent-kc-extract",
+      "core": {
+        "loaded": true,
+        "valid": true,
+        "computedHash": "e8638c8a64eec09b8a0f239c9f42073186049ff0acf0779b078b8cf5351e6b8f",
+        "compiledLength": 5339,
+        "temperature": 0.2,
+        "maxTokens": 64000
+      },
+      "promptFile": {
+        "loaded": true,
+        "coreHash": "e8638c8a64eec09b8a0f239c9f42073186049ff0acf0779b078b8cf5351e6b8f",
+        "systemPromptLength": 5339,
+        "matchesCompiled": true
+      },
+      "seed": {
+        "present": true,
+        "coreHash": "e8638c8a64eec09b8a0f239c9f42073186049ff0acf0779b078b8cf5351e6b8f",
+        "promptLength": 5339
+      },
+      "manifest": {
+        "present": true,
+        "skillId": "emergent-kc-extract",
+        "agentId": "skill:emergent-kc-extract",
+        "name": "default-skill-emergent-kc-extract",
+        "publishEnabled": true,
+        "hasPromptContract": true,
+        "hasRuntimeContract": true,
+        "resolvedPromptContractSource": "manifest",
+        "resolvedRuntimeContractSource": "manifest"
+      },
+      "skillsEntry": {
+        "present": true,
+        "kind": "handler-only",
+        "coreFile": "prompts/core/emergent-kc-extract.yaml",
+        "expectedCoreFile": "prompts/core/emergent-kc-extract.yaml",
+        "coreFileExists": true,
+        "handlerRef": "backend/src/services/ai-teaching/emergent-kc-semantic.ts",
+        "handlerRefExists": true,
+        "noPromptFile": true,
+        "promptArtifact": null,
+        "registrationPoint": "none"
+      },
+      "db": {
+        "activeRowCount": 1,
+        "activeVersion": 3,
+        "activeCoreHash": "e8638c8a64eec09b8a0f239c9f42073186049ff0acf0779b078b8cf5351e6b8f",
+        "activePromptLength": 5339,
+        "metadataCoreHash": "e8638c8a64eec09b8a0f239c9f42073186049ff0acf0779b078b8cf5351e6b8f",
+        "matchesSeed": true,
+        "healthCoreHashStatus": "in-sync",
+        "totalVersions": 3
+      },
+      "calls": {
+        "agentId": "skill:emergent-kc-extract",
+        "total": 82,
+        "success": 82,
+        "failure": 0,
+        "successRate": 1,
+        "avgDurationMs": 43537.4,
+        "p50DurationMs": 19736,
+        "p95DurationMs": 174659,
+        "driftCount": 0,
+        "byVersion": {
+          "1": 6,
+          "2": 25,
+          "3": 51
+        },
+        "unattributedVersionCount": 0,
+        "attribution": {
+          "missingUserId": 47,
+          "missingSessionId": 47,
+          "missingPathId": 47
+        },
+        "recent": {
+          "sampled": 10,
+          "missingUserId": 0,
+          "missingSessionId": 0,
+          "missingPathId": 0
+        },
+        "errorCodes": {},
+        "firstAt": "2026-12-20T10:31:58.920Z",
+        "lastAt": "2026-12-20T16:23:05.126Z"
+      }
+    },
+    {
+      "skillId": "emergent-kc-feed-gate",
+      "agentId": "skill:emergent-kc-feed-gate",
+      "core": {
+        "loaded": true,
+        "valid": true,
+        "computedHash": "1322a033cec27d13e4f92203156fd4bf44f58c1294ae602434549d3d540db817",
+        "compiledLength": 3641,
+        "temperature": 0.1,
+        "maxTokens": 64000
+      },
+      "promptFile": {
+        "loaded": true,
+        "coreHash": "1322a033cec27d13e4f92203156fd4bf44f58c1294ae602434549d3d540db817",
+        "systemPromptLength": 3641,
+        "matchesCompiled": true
+      },
+      "seed": {
+        "present": true,
+        "coreHash": "1322a033cec27d13e4f92203156fd4bf44f58c1294ae602434549d3d540db817",
+        "promptLength": 3641
+      },
+      "manifest": {
+        "present": true,
+        "skillId": "emergent-kc-feed-gate",
+        "agentId": "skill:emergent-kc-feed-gate",
+        "name": "default-skill-emergent-kc-feed-gate",
+        "publishEnabled": true,
+        "hasPromptContract": true,
+        "hasRuntimeContract": true,
+        "resolvedPromptContractSource": "manifest",
+        "resolvedRuntimeContractSource": "manifest"
+      },
+      "skillsEntry": {
+        "present": true,
+        "kind": "handler-only",
+        "coreFile": "prompts/core/emergent-kc-feed-gate.yaml",
+        "expectedCoreFile": "prompts/core/emergent-kc-feed-gate.yaml",
+        "coreFileExists": true,
+        "handlerRef": "backend/src/utils/emergent-kc-feed-gate.ts",
+        "handlerRefExists": true,
+        "noPromptFile": true,
+        "promptArtifact": null,
+        "registrationPoint": "none"
+      },
+      "db": {
+        "activeRowCount": 1,
+        "activeVersion": 2,
+        "activeCoreHash": "1322a033cec27d13e4f92203156fd4bf44f58c1294ae602434549d3d540db817",
+        "activePromptLength": 3641,
+        "metadataCoreHash": "1322a033cec27d13e4f92203156fd4bf44f58c1294ae602434549d3d540db817",
+        "matchesSeed": true,
+        "healthCoreHashStatus": "in-sync",
+        "totalVersions": 2
+      },
+      "calls": {
+        "agentId": "skill:emergent-kc-feed-gate",
+        "total": 43,
+        "success": 43,
+        "failure": 0,
+        "successRate": 1,
+        "avgDurationMs": 34695,
+        "p50DurationMs": 17157,
+        "p95DurationMs": 101719,
+        "driftCount": 0,
+        "byVersion": {
+          "2": 43
+        },
+        "unattributedVersionCount": 0,
+        "attribution": {
+          "missingUserId": 1,
+          "missingSessionId": 25,
+          "missingPathId": 0
+        },
+        "recent": {
+          "sampled": 10,
+          "missingUserId": 0,
+          "missingSessionId": 7,
+          "missingPathId": 0
+        },
+        "errorCodes": {},
+        "firstAt": "2026-12-20T13:54:01.953Z",
+        "lastAt": "2026-12-20T16:30:17.949Z"
+      }
+    }
+  ],
+  "summary": {
+    "total": 22,
+    "pass": 22,
+    "warn": 0,
+    "fail": 0,
+    "ok": true
+  }
+}

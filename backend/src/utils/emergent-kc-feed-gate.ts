@@ -15,6 +15,9 @@ import type { PromptCallContext, PromptValidationResult } from '../composers/typ
 
 export const EMERGENT_FEED_GATE_SKILL_ID = 'emergent-kc-feed-gate';
 export const DEFAULT_EMERGENT_FEED_GATE_MAX_KEEP = 5;
+/** gate 默认期限（ms，2026-12-20 夜间 A2）：真实调用超过该期限即 fail-open 回退字段运输；env 可覆盖，<=0 关闭期限。 */
+export const DEFAULT_EMERGENT_FEED_GATE_DEADLINE_MS = 25_000;
+export const EMERGENT_FEED_GATE_TIMEOUT_ERROR = 'EMERGENT_FEED_GATE_TIMEOUT';
 export const EMERGENT_FEED_GATE_RELEVANCES = ['next_stage', 'next_lesson', 'low'] as const;
 export const EMERGENT_FEED_GATE_NOVELTIES = ['novel', 'partial', 'already_covered'] as const;
 
@@ -93,6 +96,10 @@ export interface EmergentFeedGateResult {
   promptCallId?: string | null;
   error?: string;
   skipped?: boolean;
+  /** 仅当超过 deadline 时出现：调用方按失败处理（回退字段运输 / fail-open），并记 run.timedOut。 */
+  timedOut?: boolean;
+  /** 仅 timedOut 时带出，便于账本/测试断言实际生效的期限。 */
+  deadlineMs?: number;
 }
 
 export interface EmergentFeedGatePayloadCandidate {
@@ -147,6 +154,8 @@ export interface EmergentFeedGateOptions {
   evaluator?: EmergentFeedGateEvaluator;
   /** 调用方显式跳过（不调模型）：返回 ok:false + skipped:true，由调用方走现有字段运输回退。 */
   skip?: boolean;
+  /** 本次 gate 的期限（ms）；缺省取 env KC_EMERGENT_FEED_GATE_DEADLINE_MS（默认 25000）；<=0 关闭。 */
+  deadlineMs?: number;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -424,11 +433,54 @@ function normalizeDecisions(
 
 const FAILED_BASE = { ok: false as const, decisions: [] as EmergentFeedGateDecision[], droppedDecisionCount: 0 };
 
+/** deadline 归一：空/非法 → 默认 25000ms；数字 <=0 → 0（关闭期限）；否则向下取整。env 同样口径。 */
+function normalizeDeadlineMs(raw: unknown): number {
+  if (raw === undefined || raw === null) return DEFAULT_EMERGENT_FEED_GATE_DEADLINE_MS;
+  if (typeof raw === 'string') {
+    const text = raw.trim();
+    if (!text) return DEFAULT_EMERGENT_FEED_GATE_DEADLINE_MS;
+    const parsed = Number(text);
+    if (!Number.isFinite(parsed)) return DEFAULT_EMERGENT_FEED_GATE_DEADLINE_MS;
+    return parsed <= 0 ? 0 : Math.floor(parsed);
+  }
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return DEFAULT_EMERGENT_FEED_GATE_DEADLINE_MS;
+    return raw <= 0 ? 0 : Math.floor(raw);
+  }
+  return DEFAULT_EMERGENT_FEED_GATE_DEADLINE_MS;
+}
+
+/** env `KC_EMERGENT_FEED_GATE_DEADLINE_MS` 的解析入口（默认 25000；<=0 关闭；空/非法回默认）。 */
+export function resolveEmergentFeedGateDeadlineMs(raw: unknown = process.env.KC_EMERGENT_FEED_GATE_DEADLINE_MS): number {
+  return normalizeDeadlineMs(raw);
+}
+
+/** 给模型调用套 deadline：超时返回 timedOut 标记；已结束的调用清掉 timer（不遗留 open handle）。 */
+async function awaitWithDeadline<T>(
+  promise: Promise<T>,
+  deadlineMs: number,
+): Promise<{ timedOut: true } | { timedOut: false; value: T }> {
+  if (deadlineMs <= 0) return { timedOut: false, value: await promise };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.then((value) => ({ timedOut: false as const, value })),
+      new Promise<{ timedOut: true }>((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), deadlineMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /**
  * 运行 feed 级语义 gate。
  * - options.skip=true 或 NODE_ENV=test 且未注入 evaluator：不调真实 LLM，返回 ok:false + skipped:true；
  * - 候选池为空：无需语义判断，直接 ok:true + decisions:[]（不调模型）；
  * - 否则经 callPrompt（或注入的 evaluator）获取 decisions；解析坏/失败返回 ok:false，由调用方回退现有字段运输。
+ * - 超过 deadline（options.deadlineMs / env，默认 25s）→ ok:false + timedOut:true + error=EMERGENT_FEED_GATE_TIMEOUT；
+ *   迟到的模型结果不再改变本次返回值（调用方 fail-open 回退字段运输）。
  */
 export async function evaluateEmergentFeedGate(
   input: EmergentFeedGateInput,
@@ -438,6 +490,9 @@ export async function evaluateEmergentFeedGate(
     if (options.skip) {
       return { ...FAILED_BASE, error: 'EMERGENT_FEED_GATE_SKIPPED', skipped: true };
     }
+    const deadlineMs = options.deadlineMs !== undefined
+      ? normalizeDeadlineMs(options.deadlineMs)
+      : resolveEmergentFeedGateDeadlineMs();
     const safeInput = (isRecord(input) ? input : {}) as unknown as EmergentFeedGateInput;
     const maxKeep = normalizeMaxKeep(safeInput.maxKeep);
     const { ids: candidateIds, payloadCandidates } = buildCandidateLookup(safeInput.candidates);
@@ -461,9 +516,9 @@ export async function evaluateEmergentFeedGate(
       return { ...FAILED_BASE, error: 'EMERGENT_FEED_GATE_PROMPT_MISSING' };
     }
 
-    const result: EmergentFeedGateCallResult = evaluator
-      ? await evaluator(safeInput, payload)
-      : await callPrompt<EmergentFeedGatePayload, EmergentFeedGateModelOutput>({
+    const pending: Promise<EmergentFeedGateCallResult> = evaluator
+      ? evaluator(safeInput, payload)
+      : callPrompt<EmergentFeedGatePayload, EmergentFeedGateModelOutput>({
         agentId: `skill:${EMERGENT_FEED_GATE_SKILL_ID}`,
         defaultSystemPrompt: FEED_GATE_PROMPT,
         requireActivePrompt: false,
@@ -483,6 +538,11 @@ export async function evaluateEmergentFeedGate(
             + `顶层必须包含 decisions 数组（可为空 []）。上次失败原因：${failureReason}`,
         },
       }, payload, context);
+    const awaited = await awaitWithDeadline(pending, deadlineMs);
+    if (!('value' in awaited)) {
+      return { ...FAILED_BASE, error: EMERGENT_FEED_GATE_TIMEOUT_ERROR, timedOut: true, deadlineMs };
+    }
+    const result: EmergentFeedGateCallResult = awaited.value;
     const meta = readCallMeta(result);
     if (!result || result.success !== true) {
       const rawError = result && result.error;

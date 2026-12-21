@@ -40,8 +40,6 @@
     "field-routing -> platform": 1,
     "gates -> decision": 1,
     "jobs -> ai-teaching": 5,
-    "jobs -> learner": 5,
-    "jobs -> learning": 3,
     "learner -> ai-teaching": 4,
     "learner -> decision": 1,
     "learner -> gates": 2,

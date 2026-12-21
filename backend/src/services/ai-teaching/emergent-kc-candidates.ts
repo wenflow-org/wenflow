@@ -15,7 +15,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { normalizeConceptName } from './checkpoint-shared';
 
 import {
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
@@ -24,6 +23,7 @@ import {
   EMERGENT_KC_CANDIDATE_SCHEMA,
   MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
   buildEmergentCandidateFeed,
+  normalizeCandidateLabel,
   selectEmergentCandidatesForFeed,
   selectEmergentCandidatesForFeedFromRows,
   isEmergentKcCandidateEvidenceType,
@@ -40,6 +40,12 @@ import {
 } from '../../utils/emergent-kc-candidate-feed';
 import {
   extractEmergentKcCandidatesSemantically,
+  truncateEmergentTextChars,
+  MAX_EMERGENT_LABEL_CHARS,
+  MAX_EMERGENT_CLAIM_CHARS,
+  MAX_EMERGENT_QUOTE_CHARS,
+  MAX_EMERGENT_RATIONALE_CHARS,
+  MAX_EMERGENT_ANCHOR_KC_CHARS,
   type EmergentCandidateBaselineSignals,
   type SemanticEmergentCandidate,
   type SemanticExtractInput,
@@ -175,10 +181,16 @@ function payloadFromSemanticCandidate(
   occurredAt: string,
   extractionRunId: string,
 ): EmergentKcCandidatePayload | null {
-  const label = String(candidate.label ?? '').trim().slice(0, 80);
-  const claim = String(candidate.claim ?? '').trim().slice(0, 200);
-  const key = normalizeConceptName(label);
-  const quote = candidate.quote && candidate.quote.trim() ? candidate.quote.trim().slice(0, 280) : null;
+  // A12：统一用 Unicode 码点截断（与 semantic 的 truncateEmergentTextChars / 上限常量同口径），
+  // 不再用 UTF-16 `.slice`（可能把代理对劈半）；trim 后展示/落库的 label/claim/quote 原文不改写。
+  const label = truncateEmergentTextChars(String(candidate.label ?? '').trim(), MAX_EMERGENT_LABEL_CHARS);
+  const claim = truncateEmergentTextChars(String(candidate.claim ?? '').trim(), MAX_EMERGENT_CLAIM_CHARS);
+  // 身份键与 semantic 归一 label 去重、feed label 去重同一口径（trim + NFKC + 小写 + 去空白）；
+  // 仅用于 candidateId 派生，不改变展示 label。NFKC 对普通 label 是恒等变换，旧 candidateId 兼容。
+  const key = normalizeCandidateLabel(label);
+  const quote = candidate.quote && candidate.quote.trim()
+    ? truncateEmergentTextChars(candidate.quote.trim(), MAX_EMERGENT_QUOTE_CHARS)
+    : null;
   // 语义候选必须带可核对原话；无 quote 的不入账（证据链优先于数量）。
   if (!label || !key || !quote || !claim) return null;
   const messageId = typeof candidate.evidenceMessageId === 'number' && Number.isFinite(candidate.evidenceMessageId)
@@ -208,9 +220,9 @@ function payloadFromSemanticCandidate(
     relation: candidate.relation,
     novelty: candidate.novelty,
     relevance: candidate.relevance,
-    anchorKc: candidate.anchorKc ? String(candidate.anchorKc).trim().slice(0, 120) : null,
+    anchorKc: candidate.anchorKc ? truncateEmergentTextChars(String(candidate.anchorKc).trim(), MAX_EMERGENT_ANCHOR_KC_CHARS) : null,
     confidence,
-    rationale: candidate.rationale ? String(candidate.rationale).trim().slice(0, 240) : null,
+    rationale: candidate.rationale ? truncateEmergentTextChars(String(candidate.rationale).trim(), MAX_EMERGENT_RATIONALE_CHARS) : null,
     extractionMethod: 'llm',
     model,
     extractionRunId,

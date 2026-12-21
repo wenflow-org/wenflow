@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B2 原型：今天的学习节奏（静态设计原型，非产品代码）</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--muted:#5b6778;--line:#dfe4ea;--accent:#2457a6;--soft:#eef4fc;}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;line-height:1.55}
+  main{max-width:760px;margin:0 auto;padding:26px 18px 50px}
+  .banner{background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;border-radius:10px;padding:10px 13px;font-size:13px;margin-bottom:16px}
+  h1{font-size:21px;margin:0 0 4px} .sub{color:var(--muted);font-size:13px;margin-bottom:16px}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}
+  .tabs button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;font-size:13px;cursor:pointer}
+  .tabs button[aria-selected="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .panel{display:none} .panel.active{display:block}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px;box-shadow:0 1px 2px rgba(28,36,48,.04)}
+  .card h2{font-size:15px;margin:0 0 2px;font-weight:650} .card .hint{color:var(--muted);font-size:12.5px;margin-bottom:12px}
+  .suggest{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;margin-bottom:10px}
+  .pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;background:var(--soft);color:var(--accent);font-weight:600}
+  .pill.warm{background:#fef3c7;color:#92400e}
+  .pace{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
+  .pace label{border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:14px;cursor:pointer;background:#fff;min-width:112px;display:flex;align-items:center;gap:7px}
+  .pace input{accent-color:var(--accent)} .pace label:has(input:checked){border-color:var(--accent);background:var(--soft)}
+  .note{font-size:12.5px;color:var(--muted);margin:8px 0 12px}
+  .actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .primary{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:10px 22px;font-size:14.5px;font-weight:600;cursor:pointer}
+  .ghost{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:13.5px;cursor:pointer}
+  details{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}
+  summary{cursor:pointer;font-size:13px;color:var(--accent)} details ul{margin:8px 0 0;padding-left:20px;font-size:13px;color:#39465a}
+  .foot{font-size:12px;color:var(--muted);margin-top:22px}
+  .never{color:#15803d;font-weight:600;font-size:12.5px;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+  <div class="banner"><b>静态设计原型（非产品代码 / 未接线）。</b>只演示 B2 交互方向：用户自选节奏、依据可解释、中性文案、不阻断。数字/字段为示例；实现前需按 B3 先 shadow 再随机对照。</div>
+  <h1>今天的学习节奏</h1>
+  <div class="sub">三种状态示例：正常参考 · 冷启动/依据不足 · 高疲劳参考（仍不阻断）。</div>
+  <div class="tabs" role="tablist" aria-label="状态示例">
+    <button role="tab" aria-selected="true" data-panel="normal">正常参考</button>
+    <button role="tab" aria-selected="false" data-panel="cold">冷启动 / 依据不足</button>
+    <button role="tab" aria-selected="false" data-panel="high">高疲劳参考（不阻断）</button>
+  </div>
+
+  <section class="panel active" id="normal">
+    <div class="card">
+      <h2>继续这一节</h2>
+      <div class="hint">你的节奏由你决定，选哪个都可以直接开始。</div>
+      <div class="suggest"><span class="pill">参考建议：正常</span><span>基于你最近 3 天 · 比你最近 2 周平均略高</span></div>
+      <div class="pace">
+        <label><input type="radio" name="pace-normal" value="easy"> 今天轻松</label>
+        <label><input type="radio" name="pace-normal" value="normal" checked> 正常</label>
+        <label><input type="radio" name="pace-normal" value="more"> 加量</label>
+      </div>
+      <div class="note">参考建议只是默认选中，随时可改；不会因此限制你开始学习。</div>
+      <div class="actions"><button class="primary" type="button">继续学习</button><button class="ghost" type="button">调整本节目标</button></div>
+      <details>
+        <summary>查看依据</summary>
+        <ul>
+          <li>依据：最近 3 天 2 节课；最近一次课末状态评估为「平稳」。</li>
+          <li>相对个人基线：近期负荷比你最近 2 周平均略高（不是绝对档位结论）。</li>
+          <li>评估依据的稳定度：中等（来自最近 1 次课末记录）；仅供参考。</li>
+        </ul>
+      </details>
+      <div class="never">✓ 继续学习始终可用；没有「先休息」阻断。</div>
+    </div>
+  </section>
+
+  <section class="panel" id="cold">
+    <div class="card">
+      <h2>继续这一节</h2>
+      <div class="hint">记录还少，暂不足以判断你最近的负荷。</div>
+      <div class="suggest"><span class="pill">暂不足以判断</span><span>默认「正常」——按你的感觉选就好</span></div>
+      <div class="pace">
+        <label><input type="radio" name="pace-cold" value="easy"> 今天轻松</label>
+        <label><input type="radio" name="pace-cold" value="normal" checked> 正常</label>
+        <label><input type="radio" name="pace-cold" value="more"> 加量</label>
+      </div>
+      <div class="note">数据不够时我们不会下「疲劳高/低」的结论。上完 1–2 节课后这里会更有参考价值。</div>
+      <div class="actions"><button class="primary" type="button">继续学习</button></div>
+      <details><summary>查看依据</summary><ul><li>暂无足够数据（尚无最近多日状态记录）。</li><li>当前不显示任何压力档位或置信度数字。</li></ul></details>
+      <div class="never">✓ 不因「数据少」改变学习入口或难度门。</div>
+    </div>
+  </section>
+
+  <section class="panel" id="high">
+    <div class="card">
+      <h2>继续这一节</h2>
+      <div class="hint">这是根据你最近的记录给出的参考，不是限制。</div>
+      <div class="suggest"><span class="pill warm">参考建议：今天轻松</span><span>可以选「轻松」或把任务拆小一点</span></div>
+      <div class="pace">
+        <label><input type="radio" name="pace-high" value="easy" checked> 今天轻松</label>
+        <label><input type="radio" name="pace-high" value="normal"> 正常</label>
+        <label><input type="radio" name="pace-high" value="more"> 加量</label>
+      </div>
+      <div class="note">如果今天状态不错，也可以照常学；是否继续、怎么学由你决定。</div>
+      <div class="actions"><button class="primary" type="button">继续学习</button><button class="ghost" type="button">查看依据</button></div>
+      <details>
+        <summary>查看依据</summary>
+        <ul>
+          <li>最近 3 天上了 3 节课，近期负荷相对你的长期基线偏高（相对量）。</li>
+          <li>依据稳定度：较高（最近多次记录同向）；仍只是参考。</li>
+          <li>不展示小数分数；如需审计可在设置中查看原始记录。</li>
+        </ul>
+      </details>
+      <div class="never">✓ 无「今天先休息 / 暂停学习 / 已为你关闭」；没有硬闸。</div>
+    </div>
+  </section>
+
+  <div class="foot">依据：<code>doc/architecture/OPEN-ISSUES-LEARNER-PRESSURE-CALIBRATION.md</code> §3.2；完整设计见 <code>UX-B2-DESIGN.md</code>。本文件为静态原型（无网络、无埋点、无产品接线）。</div>
+</main>
+<script>
+  const tabs = Array.from(document.querySelectorAll('.tabs button'));
+  const panels = Array.from(document.querySelectorAll('.panel'));
+  tabs.forEach((btn) => btn.addEventListener('click', () => {
+    tabs.forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+    panels.forEach((p) => p.classList.toggle('active', p.id === btn.dataset.panel));
+  }));
+</script>
+</body>
+</html>

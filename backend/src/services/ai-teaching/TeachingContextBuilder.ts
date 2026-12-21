@@ -26,7 +26,7 @@ import type { ReviewPlan } from '../memory/review-plan.service';
 import { buildMasteredLastSeenAtMap } from './anchor-probe-emit';
 import { logger } from '../../utils/logger';
 import { buildEmergentCandidateFeed, selectEmergentCandidatesForFeedFromRows, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from '../../utils/emergent-kc-candidate-feed';
-import { applyEmergentFeedGate } from '../../utils/emergent-kc-feed-gate-feed';
+import { applyEmergentFeedGate, logEmergentCaptureRaceMetric, resolveEmergentFeedGateMode } from '../../utils/emergent-kc-feed-gate-feed';
 import { conceptRegistryService } from '../learner/concept-registry.service';
 import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 // 2026-10-24 架构优化批 1 拆分：类型与纯助手迁至 teaching-context-* 四模块；此处再导出保持既有导入路径
@@ -442,7 +442,8 @@ async function buildTeachingScenarioContextImpl(
         });
         emergentCandidates = filtered.candidates;
         // feed 级语义 gate（默认 shadow 只落 run；KC_EMERGENT_FEED_GATE=on 才按 LLM keep 决策取原候选；失败回退字段运输）。
-        const gateApplied = await applyEmergentFeedGate({
+        const gateMode = resolveEmergentFeedGateMode()
+        const gatePromise = applyEmergentFeedGate({
           target: {
             kind: 'lesson', pathId: path.id,
             stageNumber: Number.isFinite(Number(milestone.stageNumber)) ? Number(milestone.stageNumber) : null,
@@ -455,12 +456,27 @@ async function buildTeachingScenarioContextImpl(
           maxKeep: 3,
           userId,
         });
-        emergentCandidates = gateApplied.candidates;
+        /* 2026-12-21 r4：默认 shadow 模式下 gate 仍会真实调 LLM（deadline 25s），此前无条件 await
+           把它塞进每次开课/回合的上下文构建——实测第 2 课开课被拖到 34~37s，日志 25s gate 超时。
+           shadow 的返回值按约定恒为 fieldFeed，不参与任何后续判断，故只旁路执行/落账，不阻塞课堂；
+           on 模式（真正采用 gate 决策）才等待。 */
+        if (gateMode === 'shadow') {
+          void gatePromise.catch((error) => {
+            logger.warn('[teaching-context] 涌现 feed gate（shadow）后台执行失败', {
+              userId, pathId: path.id, error: error instanceof Error ? error.message : String(error),
+            });
+          })
+        } else {
+          const gateApplied = await gatePromise
+          emergentCandidates = gateApplied.candidates;
+        }
       } catch (error) {
         logger.warn('[teaching-context] 上一课涌现候选读取失败（best-effort）', {
           userId, pathId: path.id, error: error instanceof Error ? error.message : String(error),
         });
       }
+      // A12：detached-capture 竞态观察（只读、best-effort、内部吞错）：已结束但候选/判决尚未落地的课。
+      await logEmergentCaptureRaceMetric({ userId, pathId: path.id });
     }
     const recapWithEmergent = recap && emergentCandidates.length ? { ...recap, emergentCandidates } : recap;
     // 真实侧时间信号：优先"同路径最近一节已完成课"的 endTime；查询无果/异常时兜底用 recap 源课 endTime。

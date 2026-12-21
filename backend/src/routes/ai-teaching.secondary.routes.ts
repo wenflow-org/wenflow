@@ -20,6 +20,7 @@ import { stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-chec
 import { reviewPlanService } from '../services/memory/review-plan.service';
 import { learnerExitService } from '../services/learner/LearnerExitService';
 import { retentionProbeService } from '../services/learner/retention-probe.service';
+import { loadEvidenceTruthTable } from '../services/learner/evidence-truth-table';
 import { PromptStreamEvent, setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
 import type { InteractionMetaRecord } from '../services/ai-teaching/TeachingContextBuilder';
 import {
@@ -288,6 +289,27 @@ router.post('/tasks/:taskId/extension-session', async (req: Request, res: Respon
 }
 
 export function registerAiTeachingQueryRoutes(router: Router): void {
+  /**
+   * 证据派生真值表（只读投影，advisory）：GET /api/ai-teaching/evidence-truth-table?pathId=&sessionId=
+   * 只读 learner_evidence(transfer:evidence) + 路径 taskKcLinks/truthCard 状态；不读 lessonReport、
+   * 不写任何账、不参与 met 硬门（met 仍为 advisory）。
+   */
+  router.get('/evidence-truth-table', async (req: Request, res: Response) => {
+    try {
+      const userId = req.user?.userId;
+      if (!userId) return sendUnauthorized(res);
+      const pathId = typeof req.query.pathId === 'string' ? req.query.pathId.trim() : '';
+      const rawSession = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim() : '';
+      if (!pathId) return res.status(400).json({ success: false, message: '缺少 pathId' });
+      const loaded = await loadEvidenceTruthTable({ userId, pathId, sessionId: rawSession || null });
+      if (!loaded) return res.status(404).json({ success: false, message: '学习路径或课堂不存在' });
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ success: true, data: { ...loaded.table, pathTitle: loaded.pathTitle } });
+    } catch (error) {
+      logger.error('读取证据真值表失败:', error);
+      return sendTeachingError(res, error, '读取证据真值表失败');
+    }
+  });
 router.post('/sessions/:sessionId/wrapup/regenerate', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;

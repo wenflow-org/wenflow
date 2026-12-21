@@ -10,6 +10,11 @@ import type { TeachingLearnerProjection } from '../../agents/profile-learner-mod
 import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
+import {
+  evaluateBoardReferences,
+  type KnowledgeCanvasBoardFacts,
+  type KnowledgeCanvasBoardReferenceEvaluation,
+} from '../../core/knowledge-canvas';
 import { normalizeForKeywordMatch, resolveUnderstandingReading } from '../../services/ai-teaching/checkpoint-shared';
 import { applyObservableEvidenceGate, detectObservableEvidence } from './observable-evidence';
 import type { ChatContentPart, ChatMessageContent } from '../../gateway/api-gateway/types';
@@ -478,6 +483,35 @@ function hasRealBoard(input: TeachingTurnInput): boolean {
   return !context.includes(NO_BOARD_CONTEXT_MARKER);
 }
 
+type TeachingTurnInputWithBoardFacts = TeachingTurnInput & {
+  boardFacts?: KnowledgeCanvasBoardFacts | null;
+  boardRevision?: number | null;
+};
+
+/**
+ * D3 教师真看板 guard（facts 版）：只在 typed knowledge-canvas 板存在时生效。
+ * facts 与 boardContext 同源（board-state.boardPromptInputForTeacher 一并注入 turnInput）；
+ * 返回 null = 没有 facts（legacy 板/无板）→ 不改变既有行为。
+ * 校验的是「reply 里的结构指代能否在 facts 里找到」的引用完整性，不判学科语义。
+ */
+export function evaluateTeachingTurnBoardReferences(
+  parsed: unknown,
+  input: TeachingTurnInput,
+): KnowledgeCanvasBoardReferenceEvaluation | null {
+  if (!parsed || typeof parsed !== 'object') return null;
+  if (!hasRealBoard(input)) return null;
+  const withFacts = input as TeachingTurnInputWithBoardFacts;
+  const facts = withFacts.boardFacts;
+  if (!facts || typeof facts !== 'object') return null;
+  const replyRaw = (parsed as { reply?: unknown }).reply;
+  const reply = typeof replyRaw === 'string' ? replyRaw : '';
+  if (!reply.trim()) return null;
+  const revision = typeof withFacts.boardRevision === 'number' && Number.isFinite(withFacts.boardRevision)
+    ? withFacts.boardRevision
+    : facts.patchSeq;
+  return evaluateBoardReferences({ reply, facts, revision });
+}
+
 export function validateTeachingTurnOutput(parsed: unknown, input: TeachingTurnInput) {
   if (!parsed || typeof parsed !== 'object') {
     return { valid: false, failureReason: 'TEACHING_TURN_OUTPUT_NOT_OBJECT' };
@@ -812,6 +846,22 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   // 代价是极少数回合正文里残留一处不存在的板书指代，换掉「报错 + 丢输入」。
   validateParsedOutput: (parsed, input) => {
     const result = validateTeachingTurnOutput(parsed, input);
+    // D3 指板遥测（每个结构合法的回合一条，带 revision）：离线按 revision 聚合可查「每 revision ≥1 次准确指板」。
+    // 遥测只是观测，不改写/不拦截；真正的「错指 → 重写一次」在 softValidateParsedOutput。
+    if (result.valid) {
+      const boardRef = evaluateTeachingTurnBoardReferences(parsed, input);
+      if (boardRef) {
+        logger.info('[teaching-turn] board-reference telemetry', {
+          revision: boardRef.revision,
+          factsVersion: boardRef.factsVersion,
+          referencedBoard: boardRef.referencedBoard,
+          accurate: boardRef.accurate,
+          accurateReferences: boardRef.accurateReferences,
+          mismatchCount: boardRef.mismatches.length,
+          mismatches: boardRef.mismatches.slice(0, 4).map((m) => `${m.kind}:${m.text}`),
+        });
+      }
+    }
     if (!result.valid && result.failureReason === 'TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD') {
       return { valid: true as const };
     }
@@ -839,6 +889,16 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
     }
     if (!result.valid && result.failureReason === 'TEACHING_TURN_REPLY_MISSING') {
       return result;
+    }
+    // D3：reply 指称了 facts 里不存在的结构（行/轴号/端点/连线/拖动/左右侧）→ 软失败带反馈重写一次；
+    // 最后一次仍命中由 prompt-composer 放行（fail-open，不因指代措辞丢掉学员这一轮输入）。
+    const boardRef = evaluateTeachingTurnBoardReferences(parsed, input);
+    if (boardRef && boardRef.mismatches.length > 0) {
+      return {
+        valid: false as const,
+        failureReason: 'TEACHING_TURN_BOARD_REFERENCE_MISMATCH',
+        violations: boardRef.mismatches.slice(0, 4).map((m) => `${m.kind}:${m.text}`),
+      };
     }
     return { valid: true as const };
   },
@@ -889,6 +949,9 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
           + `本轮 control.isCompletionCandidate 为 false，请改写为仍在当前环节推进的说法——`
           + `子步骤的进度陈述是允许的（例如「这个练习已完成了一半」「第一个小任务已完成」），`
           + `不要用它们宣告整节课结束。`
+        : '')
+      + (failureReason === 'TEACHING_TURN_BOARD_REFERENCE_MISMATCH'
+        ? '\n4) 你的 reply 指称了当前板面 facts 里不存在的结构（行/轴号/端点/连线/拖动/左右侧等）。请只按 boardContext 里「板面事实」列出的元素指称：存在的轴写「第 N 条轴」或端点名；没有真实控件就不要说拖动/滑块；没有连线就不要说连起来；没有行就不要说第 N 行；把不存在的方位指代删掉或改成事实清单里的名称。'
         : ''),
   },
 };

@@ -23,7 +23,11 @@ export type EmergentCandidateQuoteSource = 'learner_message' | 'teacher_message'
 export type EmergentCandidateRelation = 'new_claim' | 'extension' | 'boundary' | 'restatement' | 'open_question' | 'misconception' | 'unreviewed';
 export type EmergentCandidateNovelty = 'novel' | 'partial' | 'already_covered' | 'unreviewed';
 export type EmergentCandidateRelevance = 'next_stage' | 'next_lesson' | 'low' | 'unknown';
-export type EmergentCandidateExtractionMethod = 'llm' | 'deterministic-fallback';
+/** 新写入只允许语义抽取（'llm'）；旧确定性抽取已删除（a68c1df99）。 */
+export type EmergentCandidateExtractionMethod = 'llm';
+/** 历史 legacy 行可能带的值，仅读侧兼容用；不得用于新写入（A12 类型清理）。 */
+export type LegacyEmergentCandidateExtractionMethod = 'deterministic-fallback';
+export type EmergentCandidateExtractionMethodValue = EmergentCandidateExtractionMethod | LegacyEmergentCandidateExtractionMethod;
 
 export interface EmergentKcCandidateProvenance {
   sessionId: string;
@@ -54,7 +58,7 @@ export interface EmergentKcCandidatePayload {
   anchorKc?: string | null;
   confidence?: number | null;
   rationale?: string | null;
-  extractionMethod?: EmergentCandidateExtractionMethod;
+  extractionMethod?: EmergentCandidateExtractionMethodValue;
   model?: string | null;
   /** 本次语义抽取运行标识（transport：同一 session 重跑时用最新一次的成功结果替换旧候选集；不参与语义）。 */
   extractionRunId?: string;
@@ -78,11 +82,16 @@ export interface EmergentKcCandidateFeedItem {
   anchorKc?: string | null;
   confidence?: number | null;
   rationale?: string | null;
-  extractionMethod?: EmergentCandidateExtractionMethod;
+  extractionMethod?: EmergentCandidateExtractionMethodValue;
 }
 
+/**
+ * label 身份/去重键的**唯一**归一口径（A12）：trim + NFKC + 小写 + 去空白。
+ * 只用于身份（candidateId 派生、feed label 去重、semantic 归一 label 去重），不改变展示用 label/quote。
+ * 选 NFKC 是为了全角/兼容字符与半角同键（与 semantic 白名单/quote 核验同口径）；不做任何语义相似。
+ */
 export function normalizeCandidateLabel(value: unknown): string {
-  return String(value ?? '').trim().toLowerCase().replace(/\s+/g, '');
+  return String(value ?? '').trim().normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 }
 
 export function parseEmergentKcCandidatePayload(payload: unknown): EmergentKcCandidatePayload | null {

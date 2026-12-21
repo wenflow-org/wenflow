@@ -17,6 +17,7 @@
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import type { PromptValidationResult } from '../../composers/types';
+import { normalizeCandidateLabel } from '../../utils/emergent-kc-candidate-feed';
 import { fenceUntrustedValue } from './input-fence';
 
 export interface EmergentCandidateBaselineSignals {
@@ -109,6 +110,7 @@ export const MAX_EMERGENT_LABEL_CHARS = 80;
 export const MAX_EMERGENT_CLAIM_CHARS = 200;
 export const MAX_EMERGENT_QUOTE_CHARS = 280;
 export const MAX_EMERGENT_RATIONALE_CHARS = 240;
+export const MAX_EMERGENT_ANCHOR_KC_CHARS = 120;
 
 export const EMERGENT_CANDIDATE_KINDS = ['new_knowledge_point', 'open_question'] as const;
 export const EMERGENT_CANDIDATE_SOURCES = [
@@ -167,8 +169,11 @@ function asTrimmedString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** 按 Unicode 码点截断，避免把代理对劈成半个字符；长度上限以「可见字符数」口径计。 */
-function truncateChars(text: string, maxChars: number): string {
+/**
+ * 按 Unicode 码点截断，避免把代理对劈成半个字符；长度上限以「可见字符数」口径计。
+ * A12：导出为全链路口径（semantic 校验 + candidates payload 复用），不再混用 UTF-16 `.slice`。
+ */
+export function truncateEmergentTextChars(text: string, maxChars: number): string {
   const chars = Array.from(text);
   return chars.length > maxChars ? chars.slice(0, maxChars).join('') : text;
 }
@@ -183,9 +188,9 @@ function pickModelEnum<T extends string>(value: unknown, allowed: readonly T[]):
   return text as T;
 }
 
-/** 归一 label：与下游 feed 的 normalizeCandidateLabel 同口径（trim + 小写 + 去空白）。 */
+/** 归一 label：唯一口径 = utils 的 normalizeCandidateLabel（trim + NFKC + 小写 + 去空白）；只用于身份/去重键。 */
 function normalizeLabelKey(label: string): string {
-  return label.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+  return normalizeCandidateLabel(label);
 }
 
 /**
@@ -331,7 +336,7 @@ function rejectCandidate(ctx: NormalizeContext, reason: EmergentKcDropReason): n
 
 function normalizeCandidate(raw: unknown, ctx: NormalizeContext): SemanticEmergentCandidate | null {
   if (!isRecord(raw)) return rejectCandidate(ctx, 'invalid_shape');
-  const label = truncateChars(asTrimmedString(raw.label), MAX_EMERGENT_LABEL_CHARS);
+  const label = truncateEmergentTextChars(asTrimmedString(raw.label), MAX_EMERGENT_LABEL_CHARS);
   if (!label) return rejectCandidate(ctx, 'missing_label');
   const rawQuote = asTrimmedString(raw.quote);
   if (!rawQuote) return rejectCandidate(ctx, 'missing_quote');
@@ -339,11 +344,11 @@ function normalizeCandidate(raw: unknown, ctx: NormalizeContext): SemanticEmerge
   if (!match) return rejectCandidate(ctx, 'quote_not_found');
 
   // 先按完整 quote 核验、再截断到上限（截断后的前缀仍是原文的连续子串）。
-  const quote = truncateChars(rawQuote, MAX_EMERGENT_QUOTE_CHARS);
+  const quote = truncateEmergentTextChars(rawQuote, MAX_EMERGENT_QUOTE_CHARS);
   // claim 是模型必须给出的完整断言；缺失时不能由代码用 label 顶替（不做语义默认）。
   const rawClaim = asTrimmedString(raw.claim);
   if (!rawClaim) return rejectCandidate(ctx, 'missing_claim');
-  const claim = truncateChars(rawClaim, MAX_EMERGENT_CLAIM_CHARS);
+  const claim = truncateEmergentTextChars(rawClaim, MAX_EMERGENT_CLAIM_CHARS);
 
   // 语义字段必须由模型给出合法枚举原文；任一缺失/非法 → 丢弃整条候选。
   // 代码不再从 role/relation/kind 派生，也不再用 partial/low 等默认值兜底（代码不做语义判断）。
@@ -360,7 +365,7 @@ function normalizeCandidate(raw: unknown, ctx: NormalizeContext): SemanticEmerge
   if (rawAnchor && !anchorKc) ctx.dropReasons.anchor_rejected = (ctx.dropReasons.anchor_rejected ?? 0) + 1;
   const confidence = normalizeConfidence(raw.confidence);
   const rawRationale = asTrimmedString(raw.rationale);
-  const rationale = rawRationale ? truncateChars(rawRationale, MAX_EMERGENT_RATIONALE_CHARS) : null;
+  const rationale = rawRationale ? truncateEmergentTextChars(rawRationale, MAX_EMERGENT_RATIONALE_CHARS) : null;
 
   return {
     label,
@@ -446,6 +451,32 @@ function readRawCandidates(output: unknown): unknown[] | null {
   return output.candidates;
 }
 
+/**
+ * 软校验（A12 strict schema + A4 retry）：用与 normalizeCandidate 完全相同的结构/枚举/quote 核验预检输出；
+ * 只要至少有 1 条候选能通过就放行（部分坏的由 normalize 逐条丢弃并计 dropReasons）；
+ * 全部原始候选都会未通过（all_dropped）时返回 invalid → callPrompt 的 soft 校验会带原因反馈重试一次，
+ * 最后一次仍失败则按当前输出继续（normalize 得 [] → capture 记 all_dropped → fail-open 保留旧集）。
+ * 显式 candidates: [] 是合法空判决，永远不触发重试。纯完整性/出处校验，不新增语义判断。
+ */
+export function softValidateExtractParsedOutput(parsed: unknown, input: unknown): PromptValidationResult {
+  const rawCandidates = readRawCandidates(parsed);
+  if (rawCandidates === null || rawCandidates.length === 0) return { valid: true };
+  const safeInput = (isRecord(input) ? input : {}) as unknown as SemanticExtractInput;
+  const limit = resolveMaxCandidates(safeInput.maxCandidates);
+  if (limit <= 0) return { valid: true };
+  const { candidates, dropReasons } = finalizeCandidates(rawCandidates, safeInput, limit);
+  if (candidates.length > 0) return { valid: true };
+  const detail = Object.entries(dropReasons)
+    .filter(([reason, count]) => reason !== 'anchor_rejected' && (count ?? 0) > 0)
+    .map(([reason, count]) => `${reason}×${count}`)
+    .join(', ') || 'unknown';
+  return {
+    valid: false,
+    failureReason: `EMERGENT_KC_EXTRACT_ALL_DROPPED: ${rawCandidates.length} 条候选全部未通过结构/枚举/quote 校验（${detail}）；`
+      + '请只使用 fields 的枚举原文，quote 必须逐字连续摘自 messages 某条 content（或 parkingLot 原话），字段缺失/非法就省略该条；确实没有合格候选就输出 {"candidates":[]}。',
+  };
+}
+
 function readModel(result: unknown): string | null {
   if (!isRecord(result)) return null;
   const debug = result.debug;
@@ -494,6 +525,8 @@ export async function extractEmergentKcCandidatesSemantically(
       // 与 runAux 同款非破坏性围栏：命中注入信号才转义并包 UNTRUSTED 边界；normalize 仍用原始 input。
       buildUserPayload: (domainPayload) => fenceUntrustedValue(domainPayload),
       validateParsedOutput: (parsed) => validateExtractParsedOutput(parsed),
+      // A12/A4：全部候选都被完整性/出处校验丢弃时，带原因反馈重试一次（最后一次仍失败按原输出继续 → all_dropped fail-open）。
+      softValidateParsedOutput: (parsed, input) => softValidateExtractParsedOutput(parsed, input),
       coerceParsedForContract: (parsed) => coerceExtractContractOutput(parsed),
       normalizeOutput: (parsed) => normalizeExtractOutput(parsed),
       retryStrategy: {

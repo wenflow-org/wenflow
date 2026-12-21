@@ -6,6 +6,7 @@ import {
   EMERGENT_KC_CANDIDATE_SCHEMA,
   type ExtractEmergentCandidatesArgs,
 } from '../emergent-kc-candidates';
+import { createHash } from 'node:crypto';
 import prisma from '../../../config/database';
 
 jest.mock('../../../config/database', () => {
@@ -329,5 +330,50 @@ describe('emergent KC candidates — persisted run verdict ledger (2026-12-20 re
     expect(upsertRun).not.toHaveBeenCalled();
     expect(createRun).toHaveBeenCalledTimes(1);
     expect(runPayloadOf(createRun.mock.calls[0])).toMatchObject({ runId: 'run-fail', extractionStatus: 'unavailable', extractionMethod: 'unavailable', model: null, rawCandidateCount: 0, acceptedCandidateCount: 0 });
+  });
+});
+describe('emergent KC candidates — A12 码点截断 / NFKC 身份键 / 展示原文不改写', () => {
+  const upsert = prisma.learner_evidence.upsert as jest.Mock;
+  beforeEach(() => { upsert.mockClear(); });
+
+  it('payload 截断按码点（代理对不劈半）：label≤80 / claim≤200 / quote≤280 / rationale≤240 / anchorKc≤120', async () => {
+    const glyph = String.fromCodePoint(0x20000); // 补充平面汉字，UTF-16 下是 2 个 code unit
+    const semanticExtractor = jest.fn().mockResolvedValue({
+      ok: true, model: 'm',
+      candidates: [semanticCandidate({
+        label: glyph.repeat(90), claim: glyph.repeat(210), quote: glyph.repeat(300),
+        rationale: glyph.repeat(250), anchorKc: glyph.repeat(130),
+      })],
+    });
+    const result = await captureEmergentKcCandidatesForSession(baseArgs(), { semanticExtractor, extractionRunId: 'run-cp' });
+    expect(result.candidates).toBe(1);
+    const payload = JSON.parse(upsert.mock.calls[0][0].create.payload);
+    expect(payload.label).toBe(glyph.repeat(80));
+    expect(payload.claim).toBe(glyph.repeat(200));
+    expect(payload.provenance.quote).toBe(glyph.repeat(280));
+    expect(payload.rationale).toBe(glyph.repeat(240));
+    expect(payload.anchorKc).toBe(glyph.repeat(120));
+    // 80 个补充平面字符 = 160 个 UTF-16 code unit；旧 `.slice(0, 80)` 只会留下 40 个字符。
+    expect(payload.label.length).toBe(160);
+    const expectedId = 'kcc_' + createHash('sha1').update('sess-1|' + glyph.repeat(80), 'utf8').digest('hex').slice(0, 20);
+    expect(payload.candidateId).toBe(expectedId);
+  });
+
+  it('candidateId 用 NFKC 身份键：全角/半角 label 派生同一 candidateId 与 eventId；展示 label 仍为模型原文', async () => {
+    const full = jest.fn().mockResolvedValue({ ok: true, model: 'm', candidates: [semanticCandidate({ label: 'ＡＢＣ 定义' })] });
+    await captureEmergentKcCandidatesForSession(baseArgs(), { semanticExtractor: full, extractionRunId: 'run-full' });
+    const firstPayload = JSON.parse(upsert.mock.calls[0][0].create.payload);
+    const firstEventId = upsert.mock.calls[0][0].where.eventId_evidenceKey.eventId;
+    upsert.mockClear();
+    const half = jest.fn().mockResolvedValue({ ok: true, model: 'm', candidates: [semanticCandidate({ label: 'abc定义' })] });
+    await captureEmergentKcCandidatesForSession(baseArgs(), { semanticExtractor: half, extractionRunId: 'run-half' });
+    const secondPayload = JSON.parse(upsert.mock.calls[0][0].create.payload);
+    const secondEventId = upsert.mock.calls[0][0].where.eventId_evidenceKey.eventId;
+    expect(firstPayload.candidateId).toBe(secondPayload.candidateId);
+    expect(firstEventId).toBe(secondEventId);
+    expect(firstPayload.label).toBe('ＡＢＣ 定义');
+    expect(secondPayload.label).toBe('abc定义');
+    const expectedId = 'kcc_' + createHash('sha1').update('sess-1|abc定义', 'utf8').digest('hex').slice(0, 20);
+    expect(firstPayload.candidateId).toBe(expectedId);
   });
 });

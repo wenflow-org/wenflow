@@ -19,6 +19,11 @@ import type { ApplicationLifecycle } from '../services/platform/application-life
 import type { ReadinessService } from '../services/platform/readiness.service';
 import { toErrorPayload } from '../core/app-error';
 import { isTopicPackImportRequest } from '../services/topic-pack/topic-pack.contract';
+import {
+  createVirtualDayMiddleware,
+  VIRTUAL_DAY_REQUEST_HEADERS,
+  VIRTUAL_DAY_RESPONSE_HEADERS,
+} from './virtual-day';
 
 export interface HttpAppDeps {
   lifecycle: ApplicationLifecycle;
@@ -89,13 +94,19 @@ export function createHttpApp({ lifecycle, readinessService }: HttpAppDeps): exp
           credentials: true,
           optionsSuccessStatus: 200,
           methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-          allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Idempotency-Key', 'X-Projection-Token', 'X-Expected-Trace-Count'],
+          allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Idempotency-Key', 'X-Projection-Token', 'X-Expected-Trace-Count', ...VIRTUAL_DAY_REQUEST_HEADERS],
+          // E4 虚拟日：客户端需读 x-server-now/date 与 x-virtual-day 才能和服务端同频（默认关闭，仅本地/测试）。
+          exposedHeaders: [...VIRTUAL_DAY_RESPONSE_HEADERS],
         }
       : { origin: false });
   }));
 
   // 请求体上限:默认 100kb 会把长文本导入/批量接口/大 prompt 编辑等正常 JSON 拒之门外(413);
   // 与 nginx 层 client_max_body_size 2m 对齐
+  // E4 虚拟日（默认关闭，NODE_ENV!=production 且 ENABLE_VIRTUAL_DAY=true 才生效）：仅在当前请求调用链内
+  // 注入模拟时钟；未启用/无头/非法头 fail-open 真实时钟。必须早于限流/路由挂载，且只作用于 /api 路径。
+  app.use(createVirtualDayMiddleware());
+
   const defaultJsonParser = express.json({ limit: '2mb' });
   const defaultUrlencodedParser = express.urlencoded({ extended: true, limit: '2mb' });
   // 专题包导入：整包 JSON（12 份正文）可大于 2MB。这里只跳过通用解析器，由 admin 路由在

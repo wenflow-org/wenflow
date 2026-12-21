@@ -1,0 +1,171 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0:432:kc-1a",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0",
+  "messageId": 432,
+  "kcId": "kc-1a",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:15:47.489Z",
+  "a": {
+    "ok": true,
+    "ms": 65375,
+    "model": "deepseek-v4.1-flash-1214",
+    "rawCandidates": [
+      {
+        "messageId": 432,
+        "quoteText": "c=(2,2)=2a+2b，d=(3,1)=3a+b",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 432,
+        "quoteText": "换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.8
+      },
+      {
+        "messageId": 432,
+        "quoteText": "如果系数为负，箭头方向反过来，系数为 0 就不参与拼接",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.75
+      }
+    ],
+    "validated": [
+      {
+        "key": "432:kc-1a:kc-1a.c1",
+        "messageId": 432,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+        "quoteText": "c=(2,2)=2a+2b，d=(3,1)=3a+b",
+        "start": 29,
+        "end": 55,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "duplicate-proposal",
+        "key": "432:kc-1a:kc-1a.c1"
+      },
+      {
+        "reason": "level-invalid",
+        "messageId": 432,
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "spontaneous",
+        "quoteText": "如果系数为负，箭头方向反过来，系数为 0 就不参与拼接"
+      }
+    ],
+    "outOfUnit": []
+  },
+  "b": {
+    "ok": true,
+    "ms": 10433,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[{\"messageId\":432,\"quoteText\":\"c=(2,2)=2a+2b，d=(3,1)=3a+b\",\"kcId\":\"kc-1a\",\"criterionId\":\"kc-1a.c1\",\"level\":\"near\",\"independence\":\"open_invite\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.92},{\"messageId\":432,\"quoteText\":\"换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1\",\"kcId\":\"kc-1a\",\"criterionId\":\"kc-1a.c1\",\"level\":\"far\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.82},{\"messageId\":432,\"quoteText\":\"如果系数为负，箭头方向反过来，系数为 0 就不参与拼接\",\"kcId\":\"kc-1a\",\"criterionId\":\"kc-1a.c2\",\"level\":\"restate\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.85}]}",
+    "rawCandidates": [
+      {
+        "messageId": 432,
+        "quoteText": "c=(2,2)=2a+2b，d=(3,1)=3a+b",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.92
+      },
+      {
+        "messageId": 432,
+        "quoteText": "换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.82
+      },
+      {
+        "messageId": 432,
+        "quoteText": "如果系数为负，箭头方向反过来，系数为 0 就不参与拼接",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      }
+    ],
+    "validated": [
+      {
+        "key": "432:kc-1a:kc-1a.c1",
+        "messageId": 432,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+        "quoteText": "c=(2,2)=2a+2b，d=(3,1)=3a+b",
+        "start": 29,
+        "end": 55,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.92,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "duplicate-proposal",
+        "key": "432:kc-1a:kc-1a.c1"
+      },
+      {
+        "reason": "level-invalid",
+        "messageId": 432,
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "spontaneous",
+        "quoteText": "如果系数为负，箭头方向反过来，系数为 0 就不参与拼接"
+      }
+    ],
+    "outOfUnit": []
+  }
+}

@@ -63,6 +63,9 @@ export interface EmergentCandidateGroup {
   items: EmergentCandidateView[]
 }
 
+/** 每个 popover 实例的 aria-controls id 序号（模块级自增；不参与任何语义/状态）。 */
+let emergentPanelSeq = 0
+
 export const EMERGENT_UNANCHORED_LABEL = '未挂接现有概念'
 export const EMERGENT_KIND_LABEL: Record<string, string> = {
   new_knowledge_point: '新知识点',
@@ -196,22 +199,48 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
 </script>
 
 <template>
+  <!-- 只读候选层：variant=section（默认，图谱页/管理端）或 variant=popover（课堂「本节要点」浮层内
+       的「补充发现」折叠块）；audience=teacher 时只换标题/说明与措辞，不暴露额外 id、不出现掌握度。 -->
   <section
     v-if="groups.length"
     class="ecp"
+    :class="{ 'ecp--popover': isPopover, 'ecp--open': isPopover && open }"
     :data-theme="resolvedTheme"
-    aria-label="课堂涌现候选"
+    :aria-label="isTeacher ? '课堂补充发现（待验证）' : '课堂涌现候选'"
+    @keydown.esc="isPopover && closePopover()"
   >
-    <header class="ecp__head">
-      <div class="ecp__heading">
-        <h3 class="ecp__title">课堂涌现候选</h3>
-        <span class="ecp__pending">待验证</span>
-        <span class="ecp__count">{{ total }} 条线索</span>
-      </div>
-      <p class="ecp__desc">课堂里出现、尚未纳入契约的新理解或问题；仅作线索，不计入掌握度</p>
-    </header>
+    <!-- popover 变体：折叠时只留一行「补充发现 N 条 · 待验证 · 不计入本课目标」触发条 -->
+    <button
+      v-if="isPopover"
+      type="button"
+      class="ecp__trigger"
+      :aria-expanded="open"
+      :aria-controls="popoverId"
+      @click="toggleOpen"
+    >
+      <span class="ecp__trigger-label">补充发现</span>&nbsp;<b class="ecp__trigger-count">{{ total }}</b>&nbsp;<span class="ecp__trigger-note">条 · 待验证 · 不计入本课目标</span>
+      <span class="ecp__trigger-arrow" aria-hidden="true">{{ open ? '▴' : '▾' }}</span>
+    </button>
 
-    <div class="ecp__groups" tabindex="0" role="region" aria-label="候选分组，可滚动查看">
+    <template v-if="!isPopover || open">
+      <header class="ecp__head">
+        <div class="ecp__heading">
+          <h3 class="ecp__title">{{ panelTitle }}</h3>
+          <span class="ecp__pending">待验证</span>
+          <span class="ecp__count">{{ total }} 条线索</span>
+          <button
+            v-if="isPopover"
+            type="button"
+            class="ecp__close"
+            aria-label="收起补充发现"
+            @click="closePopover"
+          >收起</button>
+        </div>
+        <p class="ecp__desc">{{ panelDesc }}</p>
+      </header>
+      <p v-if="showScopeNote" class="ecp__scope-note">补充线索 · 待验证 · 不计入本课目标</p>
+
+      <div :id="popoverId" class="ecp__groups" tabindex="0" role="region" aria-label="候选分组，可滚动查看">
       <div
         v-for="group in groups"
         :key="group.key"
@@ -285,26 +314,36 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
           </li>
         </ul>
       </div>
-    </div>
+      </div>
+    </template>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useIsDark } from '@/composables/useIsDark'
 
 const props = withDefaults(
   defineProps<{
     /** 后端 data.emergentCandidates；缺失/空 → 整个面板不渲染 */
     candidates?: EmergentCandidate[]
-    /** learner：弱化/隐藏原始 id；admin：展示 sessionId/messageId/taskId 等出处 */
-    audience?: 'learner' | 'admin'
+    /**
+     * learner：弱化/隐藏原始 id；teacher：课堂「补充发现」口径（只换标题/说明，仍隐藏原始 id）；
+     * admin：展示 sessionId/messageId/taskId 等出处
+     */
+    audience?: 'learner' | 'teacher' | 'admin'
+    /**
+     * section（默认）：图谱页/管理端的整块候选面板；
+     * popover：课堂「本节要点」浮层内可折叠的「补充发现」块（折叠时只留一行触发条）。
+     */
+    variant?: 'section' | 'popover'
     /** 主题：不传则跟随 <html data-theme>（与 MkGraph/MkGraphExplorer 同款） */
     theme?: 'light' | 'dark'
   }>(),
   {
     candidates: () => [],
     audience: 'learner',
+    variant: 'section',
     theme: undefined,
   }
 )
@@ -314,6 +353,18 @@ const resolvedTheme = computed<'light' | 'dark'>(() => props.theme ?? (isDark.va
 const groups = computed(() => groupEmergentCandidates(props.candidates ?? []))
 const total = computed(() => groups.value.reduce((sum, group) => sum + group.items.length, 0))
 const isAdmin = computed(() => props.audience === 'admin')
+const isTeacher = computed(() => props.audience === 'teacher')
+const isPopover = computed(() => props.variant === 'popover')
+const panelTitle = computed(() => (isTeacher.value ? '补充发现' : '课堂涌现候选'))
+const panelDesc = computed(() => (isTeacher.value
+  ? '课堂里出现、尚未纳入本课契约的新理解或问题；可供下节课或后续路径设计参考，不计入本课目标与掌握度'
+  : '课堂里出现、尚未纳入契约的新理解或问题；仅作线索，不计入掌握度'))
+/** popover / teacher 口径显式写「不计入本课目标」；learner section 原说明保持不变。 */
+const showScopeNote = computed(() => isPopover.value || isTeacher.value)
+const popoverId = `ecp-panel-${++emergentPanelSeq}`
+const open = ref(false)
+function toggleOpen() { open.value = !open.value }
+function closePopover() { open.value = false }
 </script>
 
 <style scoped>
@@ -455,6 +506,58 @@ const isAdmin = computed(() => props.audience === 'admin')
 .ecp__prov-item { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; }
 .ecp__prov dt { flex: none; color: var(--wf-text-muted); }
 .ecp__prov dd { min-width: 0; margin: 0; color: var(--wf-text-muted); font-family: var(--mk-mono); font-size: var(--mk-fs-micro); overflow-wrap: anywhere; word-break: break-all; }
+
+/* ===== 课堂「本节要点」浮层内的补充发现（A11，2026-12-20）：popover 折叠块 =====
+   折叠时只露一行触发条「补充发现 N 条 · 待验证 · 不计入本课目标」；展开后复用同一套候选卡。
+   仅用 --wf-* 令牌；不出现 mastery/通过 语义。 */
+.ecp--popover {
+  gap: var(--wf-space-2);
+  padding: var(--wf-space-2) 0 0;
+  border: 0;
+  border-top: 1px dashed var(--wf-border-default);
+  border-radius: 0;
+  background: transparent;
+}
+.ecp__trigger {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px var(--wf-space-2);
+  width: 100%;
+  min-width: 0;
+  padding: var(--wf-space-2) var(--wf-space-3);
+  border: 1px dashed var(--wf-text-muted);
+  border-radius: var(--wf-radius-md);
+  background: var(--wf-bg-subtle);
+  color: var(--wf-text-secondary);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+}
+.ecp__trigger:hover { border-color: var(--wf-border-focus); }
+.ecp__trigger:focus-visible { outline: 2px solid var(--wf-border-focus); outline-offset: 2px; }
+.ecp__trigger-count { color: var(--wf-text-primary); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ecp__trigger-note { color: var(--wf-text-muted); font-weight: 400; }
+.ecp__trigger-arrow { margin-left: auto; color: var(--wf-text-muted); }
+.ecp__scope-note { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--wf-text-muted); }
+.ecp__close {
+  margin-left: auto;
+  padding: 0 var(--wf-space-2);
+  border: 1px solid var(--wf-border-default);
+  border-radius: var(--wf-radius-xs);
+  background: var(--wf-bg-surface);
+  color: var(--wf-text-secondary);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.7;
+  cursor: pointer;
+}
+.ecp__close:focus-visible { outline: 2px solid var(--wf-border-focus); outline-offset: 2px; }
+.ecp--popover .ecp__title { font-size: var(--mk-fs-body); }
+.ecp--popover .ecp__groups { max-height: min(46vh, 320px); }
 
 @media (max-width: 900px) {
   .ecp__card { grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-3); }

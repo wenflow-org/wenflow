@@ -1,0 +1,141 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:456:kc-1b",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+  "messageId": 456,
+  "kcId": "kc-1b",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:17:25.397Z",
+  "a": {
+    "ok": true,
+    "ms": 40434,
+    "model": "DeepSeek-V4.1-Flash-1214",
+    "rawCandidates": [
+      {
+        "messageId": 456,
+        "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 456,
+        "quoteText": "系数为负箭头反向，系数0不参与",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.6
+      }
+    ],
+    "validated": [
+      {
+        "key": "456:kc-1b:kc-1b.c2",
+        "messageId": 456,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+        "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2",
+        "start": 168,
+        "end": 243,
+        "level": "far",
+        "independence": "spontaneous",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "cued",
+        "cappedIndependent": false,
+        "cappedGateEligible": false,
+        "exposureCap": "cued",
+        "exposureApplied": true
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "confidence-below-threshold",
+        "messageId": 456,
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "quoteText": "系数为负箭头反向，系数0不参与"
+      }
+    ],
+    "outOfUnit": []
+  },
+  "b": {
+    "ok": true,
+    "ms": 12563,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[{\"messageId\":456,\"quoteText\":\"我按老师刚说的：先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。 A 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个箭头全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c1\",\"level\":\"restate\",\"independence\":\"cued\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.45},{\"messageId\":456,\"quoteText\":\"再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c2\",\"level\":\"far\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.85}]}",
+    "rawCandidates": [
+      {
+        "messageId": 456,
+        "quoteText": "我按老师刚说的：先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。 A 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个箭头全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "level": "restate",
+        "independence": "cued",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.45
+      },
+      {
+        "messageId": 456,
+        "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      }
+    ],
+    "validated": [
+      {
+        "key": "456:kc-1b:kc-1b.c2",
+        "messageId": 456,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+        "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2",
+        "start": 168,
+        "end": 243,
+        "level": "far",
+        "independence": "spontaneous",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "cued",
+        "cappedIndependent": false,
+        "cappedGateEligible": false,
+        "exposureCap": "cued",
+        "exposureApplied": true
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "level-invalid",
+        "messageId": 456,
+        "criterionId": "kc-1b.c1",
+        "level": "restate",
+        "independence": "cued",
+        "quoteText": "我按老师刚说的：先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。 A 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个箭头全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。"
+      }
+    ],
+    "outOfUnit": []
+  }
+}

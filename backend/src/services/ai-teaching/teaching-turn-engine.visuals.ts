@@ -9,8 +9,22 @@ import { buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassi
 import { resolveTurnPhaseView } from './teaching-turn-phase';
 import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
 import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, type BoardCorrectionNote } from './board-intent';
-import { applyBoardOp } from './board-controller';
-import { BOARD_DESIGN_BASE_INSTRUCTION, decideBoardAttachment, isDegenerateFirstBoard, openBoard, type BoardState } from './board-state';
+import {
+  applyBoardOp,
+  applyBoardPatch,
+  buildBoardEvidenceEventsFromLesson,
+  resolveBoardAction,
+  summarizeBoardPatchUsage,
+} from './board-controller';
+import {
+  applyTypedCanvasPatchToBoard,
+  BOARD_DESIGN_BASE_INSTRUCTION,
+  decideBoardAttachment,
+  isDegenerateFirstBoard,
+  knowledgeCanvasFromBoard,
+  openBoard,
+  type BoardState,
+} from './board-state';
 import { designBoard, designVisualCanvasBoard, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
 import { awaitVisualCanvasDesign, resolveVisualCanvasTimeoutMs } from './visual-canvas-timeout';
 import { resolvePredictionWaitMs, waitWithinBudget } from './prediction-budget';
@@ -97,6 +111,10 @@ interface TurnVisualsContext {
   boardViewForTurn: (source: BoardState | null) => BoardState | null;
   board: BoardState | null;
   boardForTurn: BoardState | null;
+  /** D2：本轮 evaluation（lessonEvidence/dialogueEvidence 供 typed 板证据 patch；无 → 不 patch）。 */
+  evaluation?: { lessonEvidence?: unknown; dialogueEvidence?: unknown } | null;
+  /** D2：evaluation.teachingTurns（上一回合计数；与设计请求的 turnIndex 同口径）。 */
+  teachingTurns?: number;
 }
 
 /**
@@ -283,7 +301,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, unknown>): Pro
 }
 
 export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, boardDesignFailures, boardDesignAttempts, phaseView, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn } = ctx as unknown as TurnVisualsContext;
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, boardDesignFailures, boardDesignAttempts, phaseView, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn, evaluation: evaluationForBoard, teachingTurns: teachingTurnsForBoard } = ctx as unknown as TurnVisualsContext;
   let { board, boardForTurn } = ctx as unknown as TurnVisualsContext;
   if (!board && (teachingOutput.figure || teachingOutput.diagram)) {
     logger.info('[AITeaching] 本轮无 boardContext，丢弃模型输出的 figure/diagram', {
@@ -543,11 +561,83 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
   const prevSpec = board?.figure?.kind === 'visual-canvas'
     ? (board.figure.maskedSpec as Record<string, unknown>)
     : null;
+  // D2（board.md §2）：typed knowledge-canvas 的证据驱动 patch。
+  // 合法 typed 板存在时：本轮不再走「模型显式要图才重绘」的旧冻结点；先按已计算证据尝试 patch，
+  // 没有新证据 → keep（不调 LLM 重画）。legacy visual-canvas（无合法 typed spec）仍走原判据，行为不变。
+  const prevTypedCanvas = board ? knowledgeCanvasFromBoard(board) : null;
   const shouldRunVisualCanvas = visualCanvasEnabled
     && process.env.BOARD_DESIGN_DISABLED !== '1'
     && !isResumeContinue
     && Boolean(teachingOutput.reply)
+    && !prevTypedCanvas
     && (!prevSpec || (!isDialogueProfile && teacherExplicitVisual));
+
+  if (
+    visualCanvasEnabled
+    && process.env.BOARD_DESIGN_DISABLED !== '1'
+    && !isResumeContinue
+    && board
+    && prevTypedCanvas
+  ) {
+    // 事件只来自本轮已计算的 lesson evidence（dialogue 行 + 原话）：不读 LLM 文本、不做关键词/语义推断、不调 LLM。
+    // resolveBoardAction：≤1/回合、≤6/课、非 evidence 需隔 1 回合、appliedPatchIds 幂等 → patch | keep。
+    const patchTurnIndex = Math.max(1, Number(teachingTurnsForBoard ?? countTeachingAssistantTurns(session.messages)) + 1);
+    const events = buildBoardEvidenceEventsFromLesson({
+      lessonEvidence: evaluationForBoard?.lessonEvidence,
+      dialogueEvidence: evaluationForBoard?.dialogueEvidence,
+    });
+    const history = board.figure?.patchHistory ?? [];
+    const usage = summarizeBoardPatchUsage(history, patchTurnIndex);
+    // 兼容老会话（无 patchHistory）：用 appliedPatchIds 数当本课已用配额（仍受 ≤6 约束）。
+    if (history.length === 0 && (prevTypedCanvas.appliedPatchIds?.length ?? 0) > 0) {
+      usage.patchesThisLesson = Math.max(usage.patchesThisLesson, prevTypedCanvas.appliedPatchIds!.length);
+    }
+    const action = resolveBoardAction({
+      sessionId: session.id,
+      prevCanvas: prevTypedCanvas,
+      events,
+      taskChanged: false,
+      turnIndex: patchTurnIndex,
+      usage,
+    });
+    if (action.type === 'patch') {
+      const applied = applyBoardPatch(prevTypedCanvas, action.event, {
+        sessionId: session.id,
+        turnIndex: patchTurnIndex,
+        at: new Date().toISOString(),
+      });
+      if (applied.outcome === 'applied' && applied.record) {
+        const patchedBoard = applyTypedCanvasPatchToBoard(board, applied.canvas, applied.record);
+        if (patchedBoard) {
+          board = patchedBoard;
+          logger.info('[AITeaching] typed knowledge-canvas 证据 patch 已应用', {
+            sessionId,
+            taskId: session.taskId,
+            revision: board.revision,
+            patchSeq: applied.canvas.patchSeq,
+            eventId: applied.record.eventId,
+            anchorIds: applied.record.changedAnchorIds,
+          });
+        } else {
+          logger.warn('[AITeaching] typed knowledge-canvas patch 落板失败（fail-open 保持旧板）', { sessionId, taskId: session.taskId });
+        }
+      } else {
+        logger.warn('[AITeaching] typed knowledge-canvas patch 未应用（fail-open 保持旧板）', {
+          sessionId,
+          taskId: session.taskId,
+          outcome: applied.outcome,
+          patchId: action.patchId,
+        });
+      }
+    } else if (action.type === 'keep') {
+      logger.info('[AITeaching] typed knowledge-canvas 本轮保持（不调 LLM 重画）', {
+        sessionId,
+        taskId: session.taskId,
+        reason: action.reason,
+        revision: board.revision,
+      });
+    }
+  }
 
   if (shouldRunVisualCanvas) {
     // 2026-12-18 LLM-F1：默认上限 90s（旧 15s 的 6 倍；45s 时真实长课仍有 3/5 次超时），BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调；超时仍 fail-open。
@@ -619,7 +709,9 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
 
   // 阶段协议下板书只设计一次（一块板管一节课）：逐轮重画——换例也好、纠正也好——都会把学生正在对照的
   // 参照物换掉；而且矩阵板换例必然换行列名，画完也会被轴冻结退回，白等一次绘图。新例子、新数值写进正文。
-  if (!visualCanvasEnabled && board && !isFirstTurnOfTask && !phaseView) {
+  // typed knowledge-canvas 板不走旧固定图型的换例/纠正重绘（它由上面的 D2 patch/keep 管线管；
+  // 即便 BOARD_VISUAL_CANVAS 中途关掉，也不拿旧图型设计器覆盖 typed 板）。
+  if (!visualCanvasEnabled && board && !isFirstTurnOfTask && !phaseView && !prevTypedCanvas) {
     const intent = decideBoardIntent({
       taskType: context.taskType,
       kind: board.figure?.kind ?? null,

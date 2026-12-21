@@ -1,0 +1,1341 @@
+{
+  "schema": "overnight-truth/calibration-report/v1",
+  "generatedAt": "2026-12-20T16:20:29.789Z",
+  "labelStatus": "SILVER — no human gold; not a basis to switch active dual-judge gate",
+  "design": {
+    "unit": "(session, learner message, KC); 6 sessions x user messages x 2 KCs = 18 units; 36 (message,KC,criterion) slots",
+    "judgeA": "runTransferJudgeA — deepseek-v4.1-flash via teaching-turn route, full session window, one KC at a time",
+    "judgeB": "independent local-window judge — agnes-2.5-flash explicit model override, own prompt, previous assistant turn + target learner message + truthCard only",
+    "codeGate": "both A and B candidates pass the SAME validateTransferEvidenceProposal + answer-exposure cap (from transfer-evidence.ts); unit scoring only counts candidates for the unit message+KC",
+    "sourcePath": {
+      "pathId": "lp_acwr_acute_demo_20261219",
+      "userId": "u_acwr_acute_demo_20261219",
+      "title": "[ACWR 1.5 样本] 急性负荷测试路径",
+      "subject": "线性代数（向量组与线性空间的概念体系）",
+      "topic": null
+    },
+    "truthCardStatus": "ACWR path truthCards are verified TEST FIXTURES (reviewedBy = P2 test fixture — not academic review), not subject review"
+  },
+  "coverage": {
+    "units": 18,
+    "unitsWithRuns": 18,
+    "aOk": 18,
+    "bOk": 18,
+    "aRawCandidates": 42,
+    "bRawCandidates": 32,
+    "aValidCandidates": 18,
+    "bValidCandidates": 20,
+    "aRejected": 12,
+    "bRejected": 12,
+    "aOutOfUnit": 12,
+    "bOutOfUnit": 0,
+    "silverCoveredUnits": 10,
+    "silverMissingUnits": 8,
+    "silverLedgerRows": 16,
+    "silverKeys": 16,
+    "unitCells": {
+      "both": 12,
+      "aOnly": 0,
+      "bOnly": 2,
+      "neither": 4
+    }
+  },
+  "unitLevel": {
+    "agreement": 0.8889,
+    "positiveAgreementJaccard": 0.8571,
+    "kappa": {
+      "kappa": 0.7273,
+      "observed": 0.8889,
+      "expected": 0.5926,
+      "categories": {
+        "has": {
+          "a": 12,
+          "b": 14
+        },
+        "none": {
+          "a": 6,
+          "b": 4
+        }
+      }
+    },
+    "table": {
+      "both": 12,
+      "aOnly": 0,
+      "bOnly": 2,
+      "neither": 4
+    },
+    "bVsA": {
+      "tp": 12,
+      "fp": 2,
+      "fn": 0,
+      "precision": 0.8571,
+      "recall": 1,
+      "f1": 0.9231
+    },
+    "aVsB": {
+      "tp": 12,
+      "fp": 0,
+      "fn": 2,
+      "precision": 1,
+      "recall": 0.8571,
+      "f1": 0.9231
+    }
+  },
+  "candidateLevel": {
+    "aKeys": 18,
+    "bKeys": 20,
+    "unionKeys": 21,
+    "bothKeys": 17,
+    "aOnlyKeys": [
+      "466:kc-1a:kc-1a.c2"
+    ],
+    "bOnlyKeys": [
+      "469:kc-1a:kc-1a.c1",
+      "469:kc-1b:kc-1b.c2",
+      "471:kc-1a:kc-1a.c1"
+    ],
+    "quoteExactMatches": 8,
+    "quoteOneContainsOther": 7,
+    "substanceAgree": 14,
+    "strictAgree": 8,
+    "substanceAgreementRate": 0.8235,
+    "strictAgreementRate": 0.4706,
+    "correctAgreeOnBothKeys": 1,
+    "precisionRecall": {
+      "bVsA": {
+        "tp": 17,
+        "fp": 3,
+        "fn": 1,
+        "precision": 0.85,
+        "recall": 0.9444,
+        "f1": 0.8947
+      },
+      "aVsB": {
+        "tp": 17,
+        "fp": 1,
+        "fn": 3,
+        "precision": 0.9444,
+        "recall": 0.85,
+        "f1": 0.8947
+      }
+    },
+    "levelKappaOnUnion": {
+      "kappa": 0.496,
+      "observed": 0.7143,
+      "expected": 0.4331,
+      "categories": {
+        "near": {
+          "a": 10,
+          "b": 14
+        },
+        "far": {
+          "a": 8,
+          "b": 6
+        },
+        "absent": {
+          "a": 3,
+          "b": 1
+        }
+      }
+    },
+    "independenceKappaOnUnion": {
+      "kappa": 0.5318,
+      "observed": 0.6667,
+      "expected": 0.288,
+      "categories": {
+        "open_invite": {
+          "a": 5,
+          "b": 11
+        },
+        "spontaneous": {
+          "a": 10,
+          "b": 6
+        },
+        "cued": {
+          "a": 3,
+          "b": 3
+        },
+        "absent": {
+          "a": 3,
+          "b": 1
+        }
+      }
+    },
+    "levelKappaOnMatchedKeys": {
+      "kappa": 0.7606,
+      "observed": 0.8824,
+      "expected": 0.5087,
+      "categories": {
+        "near": {
+          "a": 9,
+          "b": 11
+        },
+        "far": {
+          "a": 8,
+          "b": 6
+        }
+      }
+    },
+    "independenceKappaOnMatchedKeys": {
+      "kappa": 0.7258,
+      "observed": 0.8235,
+      "expected": 0.3564,
+      "categories": {
+        "open_invite": {
+          "a": 5,
+          "b": 8
+        },
+        "spontaneous": {
+          "a": 9,
+          "b": 6
+        },
+        "cued": {
+          "a": 3,
+          "b": 3
+        }
+      }
+    },
+    "fieldConflicts": [
+      {
+        "key": "432:kc-1a:kc-1a.c1",
+        "quoteMatches": true,
+        "quoteOneContainsOther": false,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.85,
+          "quoteText": "c=(2,2)=2a+2b，d=(3,1)=3a+b"
+        },
+        "b": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.92,
+          "quoteText": "c=(2,2)=2a+2b，d=(3,1)=3a+b"
+        }
+      },
+      {
+        "key": "432:kc-1b:kc-1b.c1",
+        "quoteMatches": true,
+        "quoteOneContainsOther": false,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.85,
+          "quoteText": "换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1"
+        },
+        "b": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.9,
+          "quoteText": "换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1"
+        }
+      },
+      {
+        "key": "432:kc-1b:kc-1b.c2",
+        "quoteMatches": false,
+        "quoteOneContainsOther": true,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.9,
+          "quoteText": "c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）"
+        },
+        "b": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.95,
+          "quoteText": "先看 a=(1,0)、b=(0,1)，它们是两个独立方向。c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）。"
+        }
+      },
+      {
+        "key": "435:kc-1a:kc-1a.c1",
+        "quoteMatches": false,
+        "quoteOneContainsOther": false,
+        "fieldsAgree": false,
+        "conflicts": [
+          "level",
+          "independence"
+        ],
+        "a": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.85,
+          "quoteText": "换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)"
+        },
+        "b": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.85,
+          "quoteText": "b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向"
+        }
+      },
+      {
+        "key": "435:kc-1a:kc-1a.c2",
+        "quoteMatches": true,
+        "quoteOneContainsOther": false,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.82,
+          "quoteText": "它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与"
+        },
+        "b": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.88,
+          "quoteText": "它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与"
+        }
+      },
+      {
+        "key": "435:kc-1b:kc-1b.c1",
+        "quoteMatches": false,
+        "quoteOneContainsOther": false,
+        "fieldsAgree": false,
+        "conflicts": [
+          "level",
+          "independence"
+        ],
+        "a": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.9,
+          "quoteText": "换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。"
+        },
+        "b": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.92,
+          "quoteText": "a=(1,0)，b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向；这组箭头只有1个独立方向，秩=1。"
+        }
+      },
+      {
+        "key": "435:kc-1b:kc-1b.c2",
+        "quoteMatches": false,
+        "quoteOneContainsOther": true,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.9,
+          "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。"
+        },
+        "b": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.92,
+          "quoteText": "换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。"
+        }
+      },
+      {
+        "key": "445:kc-1a:kc-1a.c1",
+        "quoteMatches": true,
+        "quoteOneContainsOther": false,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.85,
+          "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向"
+        },
+        "b": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.85,
+          "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向"
+        }
+      },
+      {
+        "key": "445:kc-1a:kc-1a.c2",
+        "quoteMatches": false,
+        "quoteOneContainsOther": true,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.8,
+          "quoteText": "如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。"
+        },
+        "b": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.88,
+          "quoteText": "如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向"
+        }
+      },
+      {
+        "key": "445:kc-1b:kc-1b.c2",
+        "quoteMatches": true,
+        "quoteOneContainsOther": false,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.85,
+          "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。"
+        },
+        "b": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.85,
+          "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。"
+        }
+      },
+      {
+        "key": "456:kc-1a:kc-1a.c1",
+        "quoteMatches": true,
+        "quoteOneContainsOther": false,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.85,
+          "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2"
+        },
+        "b": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.85,
+          "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2"
+        }
+      },
+      {
+        "key": "456:kc-1b:kc-1b.c2",
+        "quoteMatches": true,
+        "quoteOneContainsOther": false,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.85,
+          "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2"
+        },
+        "b": {
+          "level": "far",
+          "independence": "spontaneous",
+          "confidence": 0.85,
+          "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2"
+        }
+      },
+      {
+        "key": "466:kc-1a:kc-1a.c1",
+        "quoteMatches": false,
+        "quoteOneContainsOther": true,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "near",
+          "independence": "cued",
+          "confidence": 0.85,
+          "quoteText": "k=2，(2,4)=2×(1,2)。"
+        },
+        "b": {
+          "level": "near",
+          "independence": "cued",
+          "confidence": 0.75,
+          "quoteText": "k=2，(2,4)=2×(1,2)"
+        }
+      },
+      {
+        "key": "466:kc-1b:kc-1b.c1",
+        "quoteMatches": false,
+        "quoteOneContainsOther": true,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "near",
+          "independence": "cued",
+          "confidence": 0.78,
+          "quoteText": "我的回答：k=2，(2,4)=2×(1,2)。D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2；系数为负箭头反向，系数0不参与。"
+        },
+        "b": {
+          "level": "near",
+          "independence": "cued",
+          "confidence": 0.82,
+          "quoteText": "D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2"
+        }
+      },
+      {
+        "key": "466:kc-1b:kc-1b.c2",
+        "quoteMatches": true,
+        "quoteOneContainsOther": false,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "near",
+          "independence": "cued",
+          "confidence": 0.75,
+          "quoteText": "k=2，(2,4)=2×(1,2)"
+        },
+        "b": {
+          "level": "near",
+          "independence": "cued",
+          "confidence": 0.9,
+          "quoteText": "k=2，(2,4)=2×(1,2)"
+        }
+      },
+      {
+        "key": "469:kc-1b:kc-1b.c1",
+        "quoteMatches": false,
+        "quoteOneContainsOther": true,
+        "fieldsAgree": true,
+        "conflicts": [],
+        "a": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.86,
+          "quoteText": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。"
+        },
+        "b": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.85,
+          "quoteText": "所以剩下 (1,2)、(0,1) 两个独立方向，秩=2"
+        }
+      },
+      {
+        "key": "471:kc-1b:kc-1b.c2",
+        "quoteMatches": false,
+        "quoteOneContainsOther": true,
+        "fieldsAgree": false,
+        "conflicts": [
+          "independence"
+        ],
+        "a": {
+          "level": "near",
+          "independence": "spontaneous",
+          "confidence": 0.72,
+          "quoteText": "如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2"
+        },
+        "b": {
+          "level": "near",
+          "independence": "open_invite",
+          "confidence": 0.75,
+          "quoteText": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。"
+        }
+      }
+    ]
+  },
+  "silverReconciliation": {
+    "note": "Reference = existing transfer:evidence ledger rows (A-produced, quote-validated). NOT human gold. 8/18 units have no ledger silver rows (incl. first 3c0076 session where judge timed out and wrote 0 rows, and messages where historical A returned nothing); treat silent negatives as unknown.",
+    "silverCoveredUnits": 10,
+    "silverMissingUnits": [
+      "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0:432:kc-1a",
+      "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0:432:kc-1b",
+      "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:454:kc-1a",
+      "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:454:kc-1b",
+      "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:464:kc-1a",
+      "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:464:kc-1b",
+      "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:469:kc-1a",
+      "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:471:kc-1a"
+    ],
+    "aRerunVsSilver": {
+      "tp": 12,
+      "fp": 6,
+      "fn": 4,
+      "precision": 0.6667,
+      "recall": 0.75,
+      "f1": 0.7059,
+      "hitKeys": [
+        "435:kc-1a:kc-1a.c1",
+        "435:kc-1a:kc-1a.c2",
+        "435:kc-1b:kc-1b.c1",
+        "435:kc-1b:kc-1b.c2",
+        "445:kc-1a:kc-1a.c2",
+        "445:kc-1b:kc-1b.c2",
+        "456:kc-1a:kc-1a.c1",
+        "456:kc-1b:kc-1b.c2",
+        "466:kc-1a:kc-1a.c1",
+        "466:kc-1b:kc-1b.c1",
+        "469:kc-1b:kc-1b.c1",
+        "471:kc-1b:kc-1b.c2"
+      ],
+      "newKeys": [
+        "432:kc-1a:kc-1a.c1",
+        "432:kc-1b:kc-1b.c2",
+        "432:kc-1b:kc-1b.c1",
+        "445:kc-1a:kc-1a.c1",
+        "466:kc-1a:kc-1a.c2",
+        "466:kc-1b:kc-1b.c2"
+      ],
+      "missedKeys": [
+        "445:kc-1b:kc-1b.c1",
+        "456:kc-1a:kc-1a.c2",
+        "456:kc-1b:kc-1b.c1",
+        "469:kc-1b:kc-1b.c2"
+      ],
+      "levelMatchOnHits": 0.75,
+      "independenceMatchOnHits": 0.6667
+    },
+    "bVsSilver": {
+      "tp": 13,
+      "fp": 7,
+      "fn": 3,
+      "precision": 0.65,
+      "recall": 0.8125,
+      "f1": 0.7222,
+      "hitKeys": [
+        "435:kc-1a:kc-1a.c1",
+        "435:kc-1a:kc-1a.c2",
+        "435:kc-1b:kc-1b.c1",
+        "435:kc-1b:kc-1b.c2",
+        "445:kc-1a:kc-1a.c2",
+        "445:kc-1b:kc-1b.c2",
+        "456:kc-1a:kc-1a.c1",
+        "456:kc-1b:kc-1b.c2",
+        "466:kc-1a:kc-1a.c1",
+        "466:kc-1b:kc-1b.c1",
+        "469:kc-1b:kc-1b.c1",
+        "469:kc-1b:kc-1b.c2",
+        "471:kc-1b:kc-1b.c2"
+      ],
+      "newKeys": [
+        "432:kc-1a:kc-1a.c1",
+        "432:kc-1b:kc-1b.c2",
+        "432:kc-1b:kc-1b.c1",
+        "445:kc-1a:kc-1a.c1",
+        "466:kc-1b:kc-1b.c2",
+        "469:kc-1a:kc-1a.c1",
+        "471:kc-1a:kc-1a.c1"
+      ],
+      "missedKeys": [
+        "445:kc-1b:kc-1b.c1",
+        "456:kc-1a:kc-1a.c2",
+        "456:kc-1b:kc-1b.c1"
+      ],
+      "levelMatchOnHits": 0.7692,
+      "independenceMatchOnHits": 0.6154
+    }
+  },
+  "silverConsensus": {
+    "keys": 14,
+    "keysList": [
+      "432:kc-1a:kc-1a.c1",
+      "432:kc-1b:kc-1b.c1",
+      "432:kc-1b:kc-1b.c2",
+      "435:kc-1a:kc-1a.c2",
+      "435:kc-1b:kc-1b.c2",
+      "445:kc-1a:kc-1a.c1",
+      "445:kc-1a:kc-1a.c2",
+      "445:kc-1b:kc-1b.c2",
+      "456:kc-1a:kc-1a.c1",
+      "456:kc-1b:kc-1b.c2",
+      "466:kc-1a:kc-1a.c1",
+      "466:kc-1b:kc-1b.c1",
+      "466:kc-1b:kc-1b.c2",
+      "469:kc-1b:kc-1b.c1"
+    ],
+    "note": "both judges agree on level/independence/correct/wrongConcept; exploratory silver only"
+  },
+  "provisionalSwitchCriteria": {
+    "note": "pre-registered thresholds for a FUTURE human-gold calibration; none of this switches any gate",
+    "criteria": [
+      {
+        "id": "unit-kappa>=0.80",
+        "pass": false,
+        "actual": 0.7273
+      },
+      {
+        "id": "candidate-substance-agreement>=0.85",
+        "pass": false,
+        "actual": 0.8235
+      },
+      {
+        "id": "candidate-strict-agreement>=0.70",
+        "pass": false,
+        "actual": 0.4706
+      },
+      {
+        "id": "b-only-rate<=0.10",
+        "pass": false,
+        "actual": 0.15
+      },
+      {
+        "id": "silver-referenced-B-precision>=0.80",
+        "pass": false,
+        "actual": 0.65
+      },
+      {
+        "id": "silver-referenced-B-recall>=0.85",
+        "pass": false,
+        "actual": 0.8125
+      },
+      {
+        "id": "human-gold-calibration-present",
+        "pass": false,
+        "actual": "0 (no human gold; all metrics are silver)"
+      }
+    ],
+    "allPass": false
+  },
+  "decision": "NO GATE SWITCH: A remains the only writer; shadow/B stays observational; dual-judge active eligibility requires human-gold calibration (17–40 judge-human pairs) — not satisfied tonight.",
+  "units": [
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0:432:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0",
+      "messageId": 432,
+      "kcId": "kc-1a",
+      "a": {
+        "ok": true,
+        "ms": 65375,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "432:kc-1a:kc-1a.c1"
+        ],
+        "rejected": 2,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 10433,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "432:kc-1a:kc-1a.c1"
+        ],
+        "rejected": 2,
+        "outOfUnit": 0
+      },
+      "silver": [],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0:432:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0",
+      "messageId": 432,
+      "kcId": "kc-1b",
+      "a": {
+        "ok": true,
+        "ms": 8839,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "432:kc-1b:kc-1b.c2",
+          "432:kc-1b:kc-1b.c1"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 6525,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "432:kc-1b:kc-1b.c2",
+          "432:kc-1b:kc-1b.c1"
+        ],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "silver": [],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04:435:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+      "messageId": 435,
+      "kcId": "kc-1a",
+      "a": {
+        "ok": true,
+        "ms": 5450,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "435:kc-1a:kc-1a.c1",
+          "435:kc-1a:kc-1a.c2"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 17328,
+        "error": null,
+        "raw": 4,
+        "valid": [
+          "435:kc-1a:kc-1a.c1",
+          "435:kc-1a:kc-1a.c2"
+        ],
+        "rejected": 2,
+        "outOfUnit": 0
+      },
+      "silver": [
+        {
+          "key": "435:kc-1a:kc-1a.c1",
+          "level": "far",
+          "independence": "spontaneous",
+          "status": "needs_review",
+          "evidenceId": "lev_tr_ec870767ee7fe90a6e5ac2da"
+        },
+        {
+          "key": "435:kc-1a:kc-1a.c2",
+          "level": "far",
+          "independence": "spontaneous",
+          "status": "needs_review",
+          "evidenceId": "lev_tr_53c0c1fe2b69958ddb83c45e"
+        }
+      ],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04:435:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+      "messageId": 435,
+      "kcId": "kc-1b",
+      "a": {
+        "ok": true,
+        "ms": 119388,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "435:kc-1b:kc-1b.c1",
+          "435:kc-1b:kc-1b.c2"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 10131,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "435:kc-1b:kc-1b.c1",
+          "435:kc-1b:kc-1b.c2"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "silver": [
+        {
+          "key": "435:kc-1b:kc-1b.c1",
+          "level": "near",
+          "independence": "open_invite",
+          "status": "needs_review",
+          "evidenceId": "lev_tr_43186efc555d81be68fc8223"
+        },
+        {
+          "key": "435:kc-1b:kc-1b.c2",
+          "level": "far",
+          "independence": "spontaneous",
+          "status": "needs_review",
+          "evidenceId": "lev_tr_a41e8f52438e9cd03eaa7f0d"
+        }
+      ],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11:445:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+      "messageId": 445,
+      "kcId": "kc-1a",
+      "a": {
+        "ok": true,
+        "ms": 10855,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "445:kc-1a:kc-1a.c1",
+          "445:kc-1a:kc-1a.c2"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 13834,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "445:kc-1a:kc-1a.c1",
+          "445:kc-1a:kc-1a.c2"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "silver": [
+        {
+          "key": "445:kc-1a:kc-1a.c2",
+          "level": "far",
+          "independence": "spontaneous",
+          "status": "active",
+          "evidenceId": "lev_tr_087bee2ff9e54f2a5995efce"
+        }
+      ],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11:445:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+      "messageId": 445,
+      "kcId": "kc-1b",
+      "a": {
+        "ok": true,
+        "ms": 4623,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "445:kc-1b:kc-1b.c2"
+        ],
+        "rejected": 2,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 14050,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "445:kc-1b:kc-1b.c2"
+        ],
+        "rejected": 2,
+        "outOfUnit": 0
+      },
+      "silver": [
+        {
+          "key": "445:kc-1b:kc-1b.c1",
+          "level": "near",
+          "independence": "open_invite",
+          "status": "active",
+          "evidenceId": "lev_tr_f0d112224b83c335c75906a3"
+        },
+        {
+          "key": "445:kc-1b:kc-1b.c2",
+          "level": "far",
+          "independence": "spontaneous",
+          "status": "active",
+          "evidenceId": "lev_tr_51308e71e13e56a72d437f27"
+        }
+      ],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:454:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "messageId": 454,
+      "kcId": "kc-1a",
+      "a": {
+        "ok": true,
+        "ms": 6029,
+        "error": null,
+        "raw": 2,
+        "valid": [],
+        "rejected": 0,
+        "outOfUnit": 2
+      },
+      "b": {
+        "ok": true,
+        "ms": 6803,
+        "error": null,
+        "raw": 0,
+        "valid": [],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "silver": [],
+      "cell": "neither"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:454:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "messageId": 454,
+      "kcId": "kc-1b",
+      "a": {
+        "ok": true,
+        "ms": 6000,
+        "error": null,
+        "raw": 2,
+        "valid": [],
+        "rejected": 0,
+        "outOfUnit": 2
+      },
+      "b": {
+        "ok": true,
+        "ms": 4845,
+        "error": null,
+        "raw": 0,
+        "valid": [],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "silver": [],
+      "cell": "neither"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:456:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "messageId": 456,
+      "kcId": "kc-1a",
+      "a": {
+        "ok": true,
+        "ms": 2866,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "456:kc-1a:kc-1a.c1"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 8273,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "456:kc-1a:kc-1a.c1"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "silver": [
+        {
+          "key": "456:kc-1a:kc-1a.c1",
+          "level": "far",
+          "independence": "cued",
+          "status": "active",
+          "evidenceId": "lev_tr_1219832381dcb96b13a50c31"
+        },
+        {
+          "key": "456:kc-1a:kc-1a.c2",
+          "level": "near",
+          "independence": "cued",
+          "status": "active",
+          "evidenceId": "lev_tr_2f6100a367f46c85e2adebc0"
+        }
+      ],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:456:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "messageId": 456,
+      "kcId": "kc-1b",
+      "a": {
+        "ok": true,
+        "ms": 40434,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "456:kc-1b:kc-1b.c2"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 12563,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "456:kc-1b:kc-1b.c2"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "silver": [
+        {
+          "key": "456:kc-1b:kc-1b.c1",
+          "level": "far",
+          "independence": "cued",
+          "status": "active",
+          "evidenceId": "lev_tr_97d1228fb843f059c6726146"
+        },
+        {
+          "key": "456:kc-1b:kc-1b.c2",
+          "level": "far",
+          "independence": "cued",
+          "status": "active",
+          "evidenceId": "lev_tr_a263efbe355a71146d4c410f"
+        }
+      ],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:464:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "messageId": 464,
+      "kcId": "kc-1a",
+      "a": {
+        "ok": true,
+        "ms": 5264,
+        "error": null,
+        "raw": 2,
+        "valid": [],
+        "rejected": 0,
+        "outOfUnit": 2
+      },
+      "b": {
+        "ok": true,
+        "ms": 3479,
+        "error": null,
+        "raw": 0,
+        "valid": [],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "silver": [],
+      "cell": "neither"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:464:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "messageId": 464,
+      "kcId": "kc-1b",
+      "a": {
+        "ok": true,
+        "ms": 35955,
+        "error": null,
+        "raw": 2,
+        "valid": [],
+        "rejected": 0,
+        "outOfUnit": 2
+      },
+      "b": {
+        "ok": true,
+        "ms": 3182,
+        "error": null,
+        "raw": 0,
+        "valid": [],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "silver": [],
+      "cell": "neither"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:466:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "messageId": 466,
+      "kcId": "kc-1a",
+      "a": {
+        "ok": true,
+        "ms": 7203,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "466:kc-1a:kc-1a.c1",
+          "466:kc-1a:kc-1a.c2"
+        ],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 6970,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "466:kc-1a:kc-1a.c1"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "silver": [
+        {
+          "key": "466:kc-1a:kc-1a.c1",
+          "level": "near",
+          "independence": "cued",
+          "status": "active",
+          "evidenceId": "lev_tr_1bbe39ce00a2c973caeb8663"
+        }
+      ],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:466:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "messageId": 466,
+      "kcId": "kc-1b",
+      "a": {
+        "ok": true,
+        "ms": 7097,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "466:kc-1b:kc-1b.c1",
+          "466:kc-1b:kc-1b.c2"
+        ],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 8441,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "466:kc-1b:kc-1b.c2",
+          "466:kc-1b:kc-1b.c1"
+        ],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "silver": [
+        {
+          "key": "466:kc-1b:kc-1b.c1",
+          "level": "near",
+          "independence": "cued",
+          "status": "active",
+          "evidenceId": "lev_tr_408e3a12e0d96f8333757d5c"
+        }
+      ],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:469:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "messageId": 469,
+      "kcId": "kc-1a",
+      "a": {
+        "ok": true,
+        "ms": 6232,
+        "error": null,
+        "raw": 3,
+        "valid": [],
+        "rejected": 2,
+        "outOfUnit": 1
+      },
+      "b": {
+        "ok": true,
+        "ms": 16139,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "469:kc-1a:kc-1a.c1"
+        ],
+        "rejected": 1,
+        "outOfUnit": 0
+      },
+      "silver": [],
+      "cell": "bOnly"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:469:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "messageId": 469,
+      "kcId": "kc-1b",
+      "a": {
+        "ok": true,
+        "ms": 126414,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "469:kc-1b:kc-1b.c1"
+        ],
+        "rejected": 0,
+        "outOfUnit": 1
+      },
+      "b": {
+        "ok": true,
+        "ms": 14146,
+        "error": null,
+        "raw": 2,
+        "valid": [
+          "469:kc-1b:kc-1b.c1",
+          "469:kc-1b:kc-1b.c2"
+        ],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "silver": [
+        {
+          "key": "469:kc-1b:kc-1b.c1",
+          "level": "near",
+          "independence": "open_invite",
+          "status": "active",
+          "evidenceId": "lev_tr_1e6f5929bfea1661b3a57ae2"
+        },
+        {
+          "key": "469:kc-1b:kc-1b.c2",
+          "level": "near",
+          "independence": "open_invite",
+          "status": "active",
+          "evidenceId": "lev_tr_441feefc7cbe5a01e9f5d0cd"
+        }
+      ],
+      "cell": "both"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:471:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "messageId": 471,
+      "kcId": "kc-1a",
+      "a": {
+        "ok": true,
+        "ms": 15158,
+        "error": null,
+        "raw": 0,
+        "valid": [],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "b": {
+        "ok": true,
+        "ms": 11128,
+        "error": null,
+        "raw": 1,
+        "valid": [
+          "471:kc-1a:kc-1a.c1"
+        ],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "silver": [],
+      "cell": "bOnly"
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:471:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "messageId": 471,
+      "kcId": "kc-1b",
+      "a": {
+        "ok": true,
+        "ms": 12195,
+        "error": null,
+        "raw": 3,
+        "valid": [
+          "471:kc-1b:kc-1b.c2"
+        ],
+        "rejected": 0,
+        "outOfUnit": 2
+      },
+      "b": {
+        "ok": true,
+        "ms": 9060,
+        "error": null,
+        "raw": 1,
+        "valid": [
+          "471:kc-1b:kc-1b.c2"
+        ],
+        "rejected": 0,
+        "outOfUnit": 0
+      },
+      "silver": [
+        {
+          "key": "471:kc-1b:kc-1b.c2",
+          "level": "far",
+          "independence": "spontaneous",
+          "status": "active",
+          "evidenceId": "lev_tr_bd9807ad5b299d72d74fdd28"
+        }
+      ],
+      "cell": "both"
+    }
+  ]
+}

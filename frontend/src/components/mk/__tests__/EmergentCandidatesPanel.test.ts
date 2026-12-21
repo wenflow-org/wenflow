@@ -9,10 +9,13 @@
  *  4) audience：admin 展示原始出处（sessionId/messageId/taskId…），learner 默认隐藏；
  *  5) 只读候选语义：confidence 仅数值时转百分比，绝不出现「已掌握 / 通过」等 mastery 读数。
  */
-import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+
+const getConceptGraph = vi.hoisted(() => vi.fn())
 
 vi.mock('@/composables/useIsDark', () => ({ useIsDark: () => ({ value: false }) }))
+vi.mock('@/api/learning', () => ({ learningAPI: { getConceptGraph } }))
 
 import EmergentCandidatesPanel, {
   EMERGENT_UNANCHORED_LABEL,
@@ -21,6 +24,7 @@ import EmergentCandidatesPanel, {
   type EmergentCandidate,
 } from '../EmergentCandidatesPanel.vue'
 import LearnerGraphTab from '@/views/admin/learner-detail/LearnerGraphTab.vue'
+import LearningLessonBar from '@/views/learner/learning/LearningLessonBar.vue'
 
 const BASE: EmergentCandidate = {
   candidateId: 'cand-1',
@@ -365,6 +369,286 @@ describe('EmergentCandidatesPanel · 只读候选语义与主题', () => {
     expect(w.findAll('.ecp__card')).toHaveLength(12)
     expect(w.find('.ecp__count').text()).toBe('12 条线索')
     expect(w.findAll('.ecp__group')).toHaveLength(1)
+  })
+})
+
+
+/* ===== A11：课堂「本节要点」popover 内的补充发现（popover 变体 / teacher 口径） ===== */
+describe('EmergentCandidatesPanel · popover 变体（课堂「本节要点」浮层）', () => {
+  it('默认折叠：只渲染触发条，不渲染标题/候选卡；点击展开、点收起、Esc 均可收起', async () => {
+    const w = mountPanel({ variant: 'popover', audience: 'teacher' })
+    expect(w.find('.ecp').classes()).toContain('ecp--popover')
+    const trigger = w.find('.ecp__trigger')
+    expect(trigger.exists()).toBe(true)
+    expect(trigger.text().replace(/\s+/g, ' ')).toContain('补充发现 1 条 · 待验证 · 不计入本课目标')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(w.find('.ecp__title').exists()).toBe(false)
+    expect(w.find('.ecp__card').exists()).toBe(false)
+    expect(w.find('.ecp__groups').exists()).toBe(false)
+
+    await trigger.trigger('click')
+    expect(w.find('.ecp__trigger').attributes('aria-expanded')).toBe('true')
+    expect(w.find('.ecp__title').text()).toBe('补充发现')
+    expect(w.find('.ecp__card').exists()).toBe(true)
+    expect(w.find('.ecp__label').text()).toBe('条件概率')
+    expect(w.find('.ecp__scope-note').text()).toBe('补充线索 · 待验证 · 不计入本课目标')
+    // aria-controls 指向展开后的候选分组容器
+    expect(w.find('.ecp__groups').attributes('id')).toBe(w.find('.ecp__trigger').attributes('aria-controls'))
+
+    await w.find('.ecp__close').trigger('click')
+    expect(w.find('.ecp__card').exists()).toBe(false)
+    expect(w.find('.ecp__trigger').attributes('aria-expanded')).toBe('false')
+
+    await w.find('.ecp__trigger').trigger('click')
+    expect(w.find('.ecp__card').exists()).toBe(true)
+    await w.find('.ecp').trigger('keydown', { key: 'Escape' })
+    expect(w.find('.ecp__card').exists()).toBe(false)
+    expect(w.find('.ecp__trigger').attributes('aria-expanded')).toBe('false')
+  })
+
+  it('popover 空候选/脏行：整个组件不渲染（连触发条都没有）', () => {
+    expect(mount(EmergentCandidatesPanel, { props: { candidates: [], variant: 'popover' } }).find('.ecp').exists()).toBe(false)
+    expect(mount(EmergentCandidatesPanel, { props: { candidates: [], variant: 'popover' } }).find('.ecp__trigger').exists()).toBe(false)
+    const dirty = mount(EmergentCandidatesPanel, { props: { candidates: [{ label: ' ', claim: '' }], variant: 'popover' } })
+    expect(dirty.find('.ecp').exists()).toBe(false)
+    expect(dirty.find('.ecp__trigger').exists()).toBe(false)
+  })
+
+  it('popover 默认 learner 口径也保持只读：无原始 id，无掌握度/通过读数，展开后仍可看 quote', async () => {
+    const w = mountPanel({ variant: 'popover' })
+    await w.find('.ecp__trigger').trigger('click')
+    const text = w.text()
+    expect(text).not.toContain('已掌握')
+    expect(text).not.toContain('已通过')
+    expect(w.html()).not.toMatch(/mastery|passed|through/i)
+    expect(w.html()).not.toContain('sess-abc-123')
+    expect(w.html()).not.toContain('task-777')
+    expect(w.find('.ecp__quote').text()).toContain(BASE.quote as string)
+    expect(w.find('.ecp__title').text()).toBe('课堂涌现候选')
+  })
+
+  it('section 变体（默认）不渲染触发条和收起按钮，保持原整块面板', () => {
+    const w = mountPanel()
+    expect(w.find('.ecp__trigger').exists()).toBe(false)
+    expect(w.find('.ecp__close').exists()).toBe(false)
+    expect(w.find('.ecp').classes()).not.toContain('ecp--popover')
+    expect(w.find('.ecp__card').exists()).toBe(true)
+  })
+})
+
+describe('EmergentCandidatesPanel · teacher 口径（课堂「补充发现」提示）', () => {
+  it('audience=teacher：标题「补充发现」+ 课堂口径说明 + 显式「不计入本课目标」；仍隐藏原始 id', () => {
+    const w = mountPanel({ audience: 'teacher' })
+    expect(w.find('.ecp__title').text()).toBe('补充发现')
+    expect(w.find('.ecp__pending').text()).toBe('待验证')
+    expect(w.find('.ecp__scope-note').text()).toBe('补充线索 · 待验证 · 不计入本课目标')
+    expect(w.find('.ecp__desc').text()).toBe('课堂里出现、尚未纳入本课契约的新理解或问题；可供下节课或后续路径设计参考，不计入本课目标与掌握度')
+    expect(w.find('.ecp__prov').exists()).toBe(false)
+    expect(w.html()).not.toContain('sess-abc-123')
+    expect(w.html()).not.toContain('task-777')
+    expect(w.html()).not.toContain('已掌握')
+    expect(w.html()).not.toContain('已通过')
+    // 候选本身正常可读（学生原话/来源保留）
+    expect(w.find('.ecp__label').text()).toBe('条件概率')
+    expect(w.find('.ecp__source').text()).toContain('学生原话')
+  })
+
+  it('teacher 口径不影响 learner 默认文案与 admin 出处展示', () => {
+    expect(mountPanel().find('.ecp__title').text()).toBe('课堂涌现候选')
+    expect(mountPanel().find('.ecp__scope-note').exists()).toBe(false)
+    const admin = mountPanel({ audience: 'admin' })
+    expect(admin.find('.ecp__title').text()).toBe('课堂涌现候选')
+    expect(admin.find('.ecp__prov').exists()).toBe(true)
+    expect(admin.find('.ecp__scope-note').exists()).toBe(false)
+  })
+})
+
+/* ===== A11：课堂「本节要点」浮层接入（LearningLessonBar → EmergentCandidatesPanel popover） ===== */
+const LESSON_CAND = {
+  candidateId: 'cand-lesson-1',
+  label: '学习率与步长',
+  claim: '学习率决定每次参数更新的步长。',
+  kind: 'new_knowledge_point',
+  relation: 'extension',
+  novelty: 'novel',
+  relevance: 'next_lesson',
+  confidence: 0.75,
+  anchorKc: 'kc-lr',
+  anchorNodeId: 'n-lr',
+  anchorNodeLabel: '梯度下降',
+  quote: '学习率太大就会一步跨过去，来回震荡。',
+  quoteSource: 'learner_message',
+  messageId: 501,
+  sessionId: 'sess-emergent-1',
+  taskId: 'task-em-1',
+  pathId: 'p1',
+  createdAt: '2026-12-20T02:00:00.000Z',
+  feedEligible: true,
+}
+
+function mountBar(overrides: Record<string, unknown> = {}) {
+  return mount(LearningLessonBar, { props: lessonBarProps(overrides) as never, global: { stubs: { 'router-link': true } } })
+}
+
+function lessonBarProps(overrides: Record<string, unknown> = {}) {
+  return {
+    lessonPhase: { phase: 'build', gapKcs: [] },
+    currentBoard: null,
+    sessionMistakes: [],
+    knowledgePoints: [{ id: 'k1', name: '条件概率', status: 'learning' }],
+    phaseSteps: [],
+    currentSegmentTitle: '',
+    phaseModeBadge: null,
+    completed: false,
+    isDialoguePhase: false,
+    gapsOpen: false,
+    mistakesOpen: false,
+    kpOpen: true,
+    displayMasteredCount: 0,
+    gapKcCount: 0,
+    toggleKp: vi.fn(),
+    kpLeft: null,
+    kpView: 'list',
+    lessonAnchor: null,
+    weightedProgressPct: 0,
+    graphError: '',
+    graphLoading: false,
+    graphNodes: [],
+    graphEdges: [],
+    kpGraphTheme: 'light',
+    kpHighlightIds: [],
+    kpSelected: null,
+    graphMeta: null,
+    pathId: 'p1',
+    kpCls: () => ({}),
+    isMastered: () => false,
+    kpStatusText: () => '学习中',
+    gapKcSet: new Set<string>(),
+    onKpViewKeydown: vi.fn(),
+    switchKpToGraph: vi.fn(),
+    typing: false,
+    finalizing: false,
+    checkpointPending: false,
+    registerKpBtn: vi.fn(),
+    registerKpPanel: vi.fn(),
+    ...overrides,
+  }
+}
+
+describe('LearningLessonBar · 本节要点浮层内的补充发现（A11）', () => {
+  beforeEach(() => {
+    getConceptGraph.mockReset()
+  })
+
+  it('kpOpen=true：按 pathId 懒加载 concept-graph 的 emergentCandidates → 浮层内渲染教师口径折叠块；展开可见候选', async () => {
+    getConceptGraph.mockResolvedValueOnce({ emergentCandidates: [LESSON_CAND] })
+    const w = mountBar()
+    await flushPromises()
+
+    expect(getConceptGraph).toHaveBeenCalledTimes(1)
+    expect(getConceptGraph).toHaveBeenCalledWith({ pathId: 'p1' })
+    // 只在要点浮层内（#learn-kp-panel），不是页头/独立大卡
+    expect(w.find('#learn-kp-panel .kp__emergent').exists()).toBe(true)
+    const trigger = w.find('.ecp__trigger')
+    expect(trigger.exists()).toBe(true)
+    expect(trigger.text()).toContain('补充发现')
+    expect(trigger.text()).toContain('待验证')
+    expect(trigger.text()).toContain('不计入本课目标')
+    // 折叠态：没有候选卡；原要点列表仍在
+    expect(w.find('.ecp__card').exists()).toBe(false)
+    expect(w.find('.kp__list').text()).toContain('条件概率')
+
+    await trigger.trigger('click')
+    expect(w.find('.ecp__title').text()).toBe('补充发现')
+    expect(w.find('.ecp__scope-note').text()).toBe('补充线索 · 待验证 · 不计入本课目标')
+    expect(w.find('.ecp__label').text()).toBe('学习率与步长')
+    expect(w.find('.ecp__quote').text()).toContain(LESSON_CAND.quote)
+    // 只读：不暴露原始 id / 不出现已掌握/通过
+    expect(w.html()).not.toContain('sess-emergent-1')
+    expect(w.html()).not.toContain('task-em-1')
+    expect(w.find('.ecp__prov').exists()).toBe(false)
+    expect(w.find('.kp__emergent').text()).not.toContain('已掌握')
+    w.unmount()
+  })
+
+  it('kpOpen=false 时不请求、不渲染补充发现块；要点浮层保持原样', async () => {
+    getConceptGraph.mockResolvedValue({ emergentCandidates: [LESSON_CAND] })
+    const w = mountBar({ kpOpen: false })
+    await flushPromises()
+    expect(getConceptGraph).not.toHaveBeenCalled()
+    expect(w.find('.kp__emergent').exists()).toBe(false)
+    expect(w.find('.ecp__trigger').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('响应无 emergentCandidates 字段 → 折叠块不渲染，要点列表照常', async () => {
+    getConceptGraph.mockResolvedValueOnce({ nodes: [], edges: [] })
+    const w = mountBar()
+    await flushPromises()
+    expect(getConceptGraph).toHaveBeenCalledTimes(1)
+    expect(w.find('.kp__emergent').exists()).toBe(false)
+    expect(w.find('.ecp').exists()).toBe(false)
+    expect(w.find('.kp__list').text()).toContain('条件概率')
+    w.unmount()
+  })
+
+  it('候选加载失败 → fail-open：不渲染候选块、不抛错、不打断要点浮层；再次展开可重试', async () => {
+    getConceptGraph.mockRejectedValueOnce(new Error('boom'))
+    const w = mountBar()
+    await flushPromises()
+    expect(w.find('.kp__emergent').exists()).toBe(false)
+    expect(w.find('.kp__list').text()).toContain('条件概率')
+    expect(w.find('.kp__head').text()).toContain('本节要点')
+
+    // 重新展开（kpOpen false → true）重试成功
+    getConceptGraph.mockResolvedValueOnce({ emergentCandidates: [LESSON_CAND] })
+    await w.setProps({ kpOpen: false })
+    await w.setProps({ kpOpen: true })
+    await flushPromises()
+    expect(getConceptGraph).toHaveBeenCalledTimes(2)
+    expect(w.find('.kp__emergent').exists()).toBe(true)
+    expect(w.find('.ecp__trigger').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('父级已传入 emergentCandidates（可选 prop，默认 []）→ 直接使用，不再请求 concept-graph', async () => {
+    const w = mountBar({ emergentCandidates: [LESSON_CAND] })
+    await flushPromises()
+    expect(getConceptGraph).not.toHaveBeenCalled()
+    expect(w.find('.kp__emergent').exists()).toBe(true)
+    await w.find('.ecp__trigger').trigger('click')
+    expect(w.find('.ecp__label').text()).toBe('学习率与步长')
+    w.unmount()
+  })
+
+  it('老调用方不传 emergentCandidates：pathId 为空时不发起请求，行为与原组件一致', async () => {
+    const w = mountBar({ pathId: '', kpOpen: true })
+    await flushPromises()
+    expect(getConceptGraph).not.toHaveBeenCalled()
+    expect(w.find('.kp__emergent').exists()).toBe(false)
+    expect(w.find('.kp__body').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('pathId 切换时丢弃过期响应：旧路径候选不会显示到新路径', async () => {
+    let resolveOld: ((value: unknown) => void) | null = null
+    getConceptGraph.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
+    const w = mountBar()
+    await flushPromises()
+    expect(resolveOld).not.toBeNull()
+    // 换路径：新请求直接返回新候选
+    getConceptGraph.mockResolvedValueOnce({ emergentCandidates: [{ ...LESSON_CAND, candidateId: 'cand-new', label: '新路径候选', sessionId: 'sess-new' }] })
+    await w.setProps({ pathId: 'p2' })
+    await flushPromises()
+    expect(getConceptGraph).toHaveBeenLastCalledWith({ pathId: 'p2' })
+    expect(w.find('.ecp__trigger').exists()).toBe(true)
+    // 旧响应此刻才回来：必须被丢弃
+    resolveOld!({ emergentCandidates: [LESSON_CAND] })
+    await flushPromises()
+    await w.find('.ecp__trigger').trigger('click')
+    expect(w.find('.ecp__label').text()).toBe('新路径候选')
+    expect(w.html()).not.toContain('学习率与步长')
+    w.unmount()
   })
 })
 

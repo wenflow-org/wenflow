@@ -20,7 +20,12 @@ import { learnerStateSummaryService, type LearnerStateSummaryOutput } from './Le
 import { learningDecisionFeedService, type LearningDecisionCard } from './LearningDecisionFeedService';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { conceptBeliefService, resolveBktParamsForDifficulty } from './concept-belief.service';
-import { applyActiveTransferEvidenceToBeliefs } from './transfer-evidence-bkt';
+import {
+  applyActiveTransferEvidenceToBeliefs,
+  buildTransferEvidenceDigestEntries,
+  hasUnavailableTransferEvidenceJobs,
+  type TransferEvidenceDigestEntry,
+} from './transfer-evidence-bkt';
 import { conceptLoadService } from '../memory/concept-load.service';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import { insightCalibrationService, type InsightRecord, type InsightReliability } from './insight-calibration.service';
@@ -88,6 +93,14 @@ export interface LearnerStateReviewPayload {
   truthDiscovery?: ConceptTruthAdjudication[] | null;
   /** A/B 标识：v2 试点走 evidence-digest、BKT 不由 review LLM 写入；缺省 legacy。 */
   evidenceMode?: 'v2';
+  /**
+   * 结构化证据摘要（C4）：只含 status=active 的 transfer:evidence 行（recordClass 若已知则必须为 evidence），
+   * 保留 evidenceId/kcId/conceptId/taskId/sessionId/level/independence/correct/wrongConcept/quote/truthCardVersion。
+   * 仅落在评审投影里供审计/下游只读；review LLM 的 recentEvidence 仍按既有 {id,signal,concepts,at} 形状。
+   */
+  evidenceDigest?: TransferEvidenceDigestEntry[];
+  /** 是否存在尚未成功取证的 transfer-evidence job（pending/failed）→ 语义层为空（评测未完成），不是「没学会」。 */
+  evidenceUnavailable?: boolean;
 }
 
 export function reviewProjectionKey(userId: string, pathId?: string | null): string {
@@ -295,9 +308,8 @@ class LearnerStateReviewService {
     // A/B 隔离（evidence-v2）：review 只拿 evidence 行 digest，不再用 recentEvidence signal 投票；
     // BKT 也不在这里由 LLM 的 conceptAssessments 推进。
     const evidenceV2 = resolveEvidenceV2Assignment({ userId, pathId: primaryPath.id }).enabled;
-    const reviewRecentEvidence = evidenceV2
-      ? await buildEvidenceV2Digest(userId, primaryPath.id)
-      : buildRecentEvidence(snapshotForReview);
+    const evidenceV2Data = evidenceV2 ? await buildEvidenceV2Digest(userId, primaryPath.id) : null;
+    const reviewRecentEvidence = evidenceV2Data ? evidenceV2Data.recentEvidence : buildRecentEvidence(snapshotForReview);
     // 完成态 review 不注入 priorInsights：旧实现可能给这条路径写过别的路径的评审，继续回注只会把错诊断带下去。
     const priorInsights = primaryPath.status === 'completed'
       ? []
@@ -355,6 +367,29 @@ class LearnerStateReviewService {
       if (existingBeliefs) {
         const entries = Object.entries(existingBeliefs.beliefs) as Array<[string, { pKnowL: number }]>;
         beliefs = Object.fromEntries(entries.map(([key, value]) => [key, value.pKnowL]));
+      }
+    }
+
+    // 证据评测可用性：有 pending/failed 的 transfer-evidence job → evidenceUnavailable（不伪造 0 证据语义）；
+    // 读失败 fail-open（保持缺省，不阻断 review）。
+    let evidenceUnavailable: boolean | undefined;
+    if (evidenceV2) {
+      try {
+        const jobFindMany = (prisma.learner_projections as { findMany?: unknown }).findMany;
+        const jobRows = typeof jobFindMany === 'function'
+          ? await prisma.learner_projections.findMany({
+            where: { userId, pathId: primaryPath.id, scope: 'transfer-evidence-job' },
+            select: { payload: true },
+          })
+          : [];
+        // 单测把 transfer-evidence-bkt 整体 mock 成仅 applyActiveTransferEvidenceToBeliefs 时保持缺省。
+        evidenceUnavailable = typeof hasUnavailableTransferEvidenceJobs === 'function'
+          ? hasUnavailableTransferEvidenceJobs(jobRows.map((jobRow) => jobRow?.payload))
+          : false;
+      } catch (error) {
+        logger.warn('[learner-state-review] transfer-evidence job availability read failed (fail-open)', {
+          userId, pathId: primaryPath.id, error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
 
@@ -433,6 +468,8 @@ class LearnerStateReviewService {
       claimCalibration,
       truthDiscovery,
       ...(evidenceV2 ? { evidenceMode: 'v2' as const } : {}),
+      ...(evidenceV2Data ? { evidenceDigest: evidenceV2Data.digest } : {}),
+      ...(evidenceUnavailable !== undefined ? { evidenceUnavailable } : {}),
     };
 
     await prisma.learner_projections.upsert({
@@ -590,36 +627,42 @@ function conceptsForClaimText(claim: string, snapshot: LearnerSnapshot): string[
   return Array.from(candidates).slice(0, 3);
 }
 
+type ReviewEvidenceItem = { id: string; signal: string; concepts: string[]; at: string };
+
 /** v2：review 只读 learner_evidence 的 transfer 行；不再从任务/摘要 signal 生成投票清单。 */
 async function buildEvidenceV2Digest(
   userId: string,
   pathId: string,
-): Promise<Array<{ id: string; signal: string; concepts: string[]; at: string }>> {
+): Promise<{ recentEvidence: ReviewEvidenceItem[]; digest: TransferEvidenceDigestEntry[] }> {
   const rows = await prisma.learner_evidence.findMany({
     where: { userId, pathId, evidenceType: 'transfer:evidence' },
     orderBy: { occurredAt: 'desc' },
     take: 10,
-    select: { id: true, payload: true, occurredAt: true },
+    select: { id: true, payload: true, occurredAt: true, taskId: true, sessionId: true, recordClass: true },
   });
-  return rows
-    .map((row) => {
-      const payload = parseJsonSafe<Record<string, unknown>>(row.payload) || {};
-      // P2 transfer:evidence 的 status 是资格门：只有 active 行进入 review digest；
-      // needs_review / disputed / superseded 只留审计，不投票（draft truthCard 的 pilot 行也在其中）。
-      if (payload.status !== 'active') return null;
-      const name = typeof payload.kcName === 'string' && payload.kcName.trim()
-        ? payload.kcName.trim()
-        : (typeof payload.kcId === 'string' ? payload.kcId : '');
-      const level = typeof payload.level === 'string' ? payload.level : 'unknown';
-      const independence = typeof payload.independence === 'string' ? payload.independence : 'unknown';
-      return {
-        id: row.id,
-        signal: `${level}/${independence}`,
-        concepts: name ? [name] : [],
-        at: row.occurredAt ? new Date(row.occurredAt).toISOString() : '',
-      };
-    })
-    .filter((row): row is { id: string; signal: string; concepts: string[]; at: string } => row !== null);
+  const recentEvidence: ReviewEvidenceItem[] = [];
+  for (const row of rows) {
+    const payload = parseJsonSafe<Record<string, unknown>>(row.payload) || {};
+    // P2 transfer:evidence 的 status 是资格门：只有 active 行进入 review digest；
+    // needs_review / disputed / superseded 只留审计，不投票（draft truthCard 的 pilot 行也在其中）。
+    if (payload.status !== 'active') continue;
+    // C4：recordClass 已知时必须为 evidence（旧行/迁移前/单测缺省按兼容口径视为 evidence）。
+    const recordClass = (row as { recordClass?: unknown }).recordClass;
+    if (typeof recordClass === 'string' && recordClass && recordClass !== 'evidence') continue;
+    const name = typeof payload.kcName === 'string' && payload.kcName.trim()
+      ? payload.kcName.trim()
+      : (typeof payload.kcId === 'string' ? payload.kcId : '');
+    const level = typeof payload.level === 'string' ? payload.level : 'unknown';
+    const independence = typeof payload.independence === 'string' ? payload.independence : 'unknown';
+    const at = row.occurredAt ? new Date(row.occurredAt).toISOString() : '';
+    recentEvidence.push({ id: row.id, signal: `${level}/${independence}`, concepts: name ? [name] : [], at });
+  }
+  // 结构化 digest 由 BKT 模块的纯函数构建（只取 active；recordClass 已知时必须 evidence）；
+  // 单测把 transfer-evidence-bkt 整体 mock 成仅 applyActiveTransferEvidenceToBeliefs 时降级为空数组。
+  const digest: TransferEvidenceDigestEntry[] = typeof buildTransferEvidenceDigestEntries === 'function'
+    ? buildTransferEvidenceDigestEntries(rows)
+    : [];
+  return { recentEvidence, digest };
 }
 
 /** 从快照取最近证据，赋予稳定引用 id（诊断输出的 evidenceRefs 引用它）。 */

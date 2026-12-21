@@ -9,20 +9,32 @@
  * - 兼容旧确定性 payload（缺 relation/novelty/relevance/anchorKc/confidence/rationale）；
  * - 锚定**只运输 LLM 输出的 anchorKc**：归一后与 view.nodes.label 精确匹配；不做
  *   candidate.label 的 bigram/包含/相似度匹配（字面匹配不具备语义理解，代码不猜语义）；
+ * - A8（additive）：若存在成功的 feed-gate run 决策投影（最新 gate 给该 candidateId 的 anchorNodeId），
+ *   且该 id 仍在 anchorNodes 里 → 优先用 gate 的 anchorNodeId（并记 anchorSource='gate'）；
+ *   gate 未给/给的 id 不在当前图 → 回落 anchorKc 精确映射（anchorSource='anchorKc'）。
+ *   keep / duplicateOf 只作为 `gate` 字段附加输出，**不改变**原 20 字段语义、不隐藏候选、不改 feedEligible；
+ *   无 gate 决策的候选不出现 gate/anchorSource 字段（旧契约形状不变）；gate 投影读取失败 best-effort 回落 anchorKc。
  * - `feedEligible` 同样只读 LLM 写进 payload 的分诊字段（novelty/relation/relevance），
  *   不在代码里另做语义判断；
  * - 失败由调用方决定 fail-open（本服务不吞 DB 错误，便于 handler 记 warn 后降级为空列表）。
  *
- * 契约字段固定为 `EmergentCandidateGraphItem`（前端 overlay 直接消费），不要增删字段。
+ * 契约字段固定为 `EmergentCandidateGraphItem`（前端 overlay 直接消费）：原 20 字段不变；
+ * A8 只追加可选 `gate`/`anchorSource`（仅当存在 gate 决策投影时出现）。
  */
 import { createHash } from 'node:crypto';
 import prisma from '../../config/database';
+import { logger } from '../../utils/logger';
 import {
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
   EMERGENT_KC_CANDIDATE_SCHEMA,
   isEmergentCandidateFeedEligible,
+  normalizeCandidateLabel,
   parseEmergentKcCandidatePayload,
 } from '../../utils/emergent-kc-candidate-feed';
+import {
+  loadLatestEmergentFeedGateDecisions,
+  type EmergentFeedGateCandidateProjection,
+} from '../../utils/emergent-kc-feed-gate-feed';
 
 /** 未传 limit 时返回的最大候选数（前端 overlay 面板）。 */
 export const EMERGENT_CANDIDATE_GRAPH_DEFAULT_LIMIT = 30;
@@ -60,6 +72,10 @@ export interface EmergentCandidateGraphItem {
   pathId: string | null;
   createdAt: string;
   feedEligible: boolean;
+  /** A8 additive：最新成功 feed-gate run 对该候选的决策投影（keep/duplicateOf/anchorNodeId + 审计字段）；无 gate 决策时省略。 */
+  gate?: EmergentFeedGateCandidateProjection;
+  /** A8 additive：anchorNodeId 的实际来源（gate / anchorKc）；无 gate 决策时省略。 */
+  anchorSource?: 'gate' | 'anchorKc' | null;
 }
 
 export interface ListEmergentCandidateGraphOptions {
@@ -109,9 +125,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   }
 }
 
-/** 归一：trim + 小写 + 去掉全部空白（与 feed 的 normalizeCandidateLabel 同口径；仅用于 anchorKc 精确映射与旧 id）。 */
+/** 归一：唯一口径 = utils 的 normalizeCandidateLabel（trim + NFKC + 小写 + 去空白；A12）；仅用于 anchorKc 精确映射与旧 id。 */
 function normalizeAnchorText(value: unknown): string {
-  return String(value ?? '').trim().toLowerCase().replace(/\s+/g, '');
+  return normalizeCandidateLabel(value);
 }
 
 /**
@@ -230,6 +246,19 @@ export async function listEmergentCandidateGraph(
 
   const seen = new Set<string>();
   const items: EmergentCandidateGraphItem[] = [];
+  // A8：gate 决策读投影（只读既有 gate-run 账本；best-effort，失败回落 anchorKc，不影响 overlay 主投影）。
+  // 只有存在候选行时才查（无候选时不必多查一次 DB）。
+  let gateDecisions = new Map<string, EmergentFeedGateCandidateProjection>();
+  if (rows.length > 0) {
+    try {
+      gateDecisions = await loadLatestEmergentFeedGateDecisions(userId, { pathId });
+    } catch (error) {
+      logger.warn('[emergent-candidate-graph] 读取 gate 决策投影失败（best-effort，回落 anchorKc）', {
+        userId, pathId, error: error instanceof Error ? error.message : String(error),
+      });
+      gateDecisions = new Map();
+    }
+  }
   for (const row of rows as EmergentEvidenceRow[]) {
     if (items.length >= limit) break;
     const decoded = parseCandidate(row.payload);
@@ -250,6 +279,13 @@ export async function listEmergentCandidateGraph(
     const relevance = nonEmptyString(raw.relevance) ?? 'unknown';
     const anchorKc = nonEmptyString(raw.anchorKc);
     const anchor = resolveEmergentCandidateAnchor({ anchorKc }, anchorNodes);
+    // A8：gate anchorNodeId 优先（必须仍在当前 anchorNodes 中，按 id 精确匹配、不猜 label）；否则回落 anchorKc 精确映射。
+    const gateDecision = gateDecisions.get(candidateId) ?? null;
+    const gateAnchorNode = gateDecision?.anchorNodeId
+      ? anchorNodes.find((node) => node.id === gateDecision.anchorNodeId) ?? null
+      : null;
+    const anchorNodeId = gateAnchorNode ? gateAnchorNode.id : anchor.anchorNodeId;
+    const anchorNodeLabel = gateAnchorNode ? gateAnchorNode.label : anchor.anchorNodeLabel;
     const quote = typeof provenance.quote === 'string' ? provenance.quote.trim() : '';
 
     items.push({
@@ -263,8 +299,8 @@ export async function listEmergentCandidateGraph(
       confidence: finiteNumber(raw.confidence),
       rationale: nonEmptyString(raw.rationale),
       anchorKc,
-      anchorNodeId: anchor.anchorNodeId,
-      anchorNodeLabel: anchor.anchorNodeLabel,
+      anchorNodeId,
+      anchorNodeLabel,
       quote,
       quoteSource: nonEmptyString(provenance.quoteSource) ?? 'none',
       messageId: finiteNumber(provenance.messageId),
@@ -273,6 +309,12 @@ export async function listEmergentCandidateGraph(
       pathId: nonEmptyString(row.pathId),
       createdAt: nonEmptyString(decoded.createdAt) ?? dateString(row.occurredAt) ?? '',
       feedEligible: isEmergentCandidateFeedEligible({ novelty, relation, relevance }),
+      ...(gateDecision
+        ? {
+            gate: gateDecision,
+            anchorSource: gateAnchorNode ? 'gate' : anchor.anchorNodeId ? 'anchorKc' : null,
+          }
+        : {}),
     });
   }
   return items;

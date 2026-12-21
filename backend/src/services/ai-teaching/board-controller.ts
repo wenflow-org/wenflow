@@ -16,6 +16,16 @@
 
 import type { BoardStage, BoardState } from './board-state';
 import { revealBoard, focusBoard, updateBoard } from './board-state';
+import { createHash } from 'crypto';
+import {
+  validateKnowledgeCanvas,
+  type KnowledgeCanvasAnchorRole,
+  type KnowledgeCanvasEvidenceAnchor,
+  type KnowledgeCanvasLayers,
+  type KnowledgeCanvasMisconceptionStatus,
+  type KnowledgeCanvasNode,
+  type KnowledgeCanvasV1,
+} from '../../core/knowledge-canvas';
 
 export type BoardOp =
   /** 换任务/首轮且需要板书：新开一块完整板（show） */
@@ -167,4 +177,410 @@ function collectSpecText(value: unknown, depth = 0): string {
       .join(' ');
   }
   return '';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 证据驱动 board patch（board.md §2 / TODO-REMINDING D2）
+//
+// 触发事件只读**已提交的 DB 行**（transfer:evidence / misconception ledger / stage / 任务切换），
+// 不读 LLM 文本；patch 决策是纯函数（无关键词/语义规则），不调 LLM；语义字段（落哪条轴、哪一侧、
+// 误解状态）全部来自事件本身或模型产出的 typed canvas，代码只做引用完整性/幂等/频控/字段组装。
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const BOARD_PATCH_MAX_PER_TURN = 1;
+export const BOARD_PATCH_MAX_PER_LESSON = 6;
+/** 非 evidence patch 两次之间至少隔 1 回合（turnIndex 差 ≥2）；evidence patch 可立即。 */
+export const BOARD_PATCH_MIN_TURN_GAP = 2;
+
+export interface BoardEvidencePatchEvent {
+  kind: 'evidence';
+  /** 事件唯一 id（来自已提交行的 id / evidenceKey）；同 event 重放 no-op。 */
+  eventId: string;
+  evidenceId?: string;
+  messageId?: string | number;
+  quoteSha?: string;
+  turn?: number;
+  kcId?: string;
+  /** 学习者原话（view-only 展示用）；代码不生成、不校验语义。 */
+  quote?: string;
+  anchorId?: string;
+  role?: KnowledgeCanvasAnchorRole;
+  nodeId?: string;
+}
+
+export interface BoardMisconceptionPatchEvent {
+  kind: 'misconception';
+  eventId: string;
+  misconceptionId: string;
+  status: KnowledgeCanvasMisconceptionStatus;
+  truthCardRef?: string;
+  evidenceIds?: string[];
+}
+
+export interface BoardLayerPatchEvent {
+  kind: 'layer';
+  eventId: string;
+  layer: keyof KnowledgeCanvasLayers;
+  value: boolean;
+}
+
+export interface BoardCasePatchEvent {
+  kind: 'case';
+  eventId: string;
+  node: KnowledgeCanvasNode;
+}
+
+export type BoardPatchEvent =
+  | BoardEvidencePatchEvent
+  | BoardMisconceptionPatchEvent
+  | BoardLayerPatchEvent
+  | BoardCasePatchEvent;
+
+export interface BoardPatchUsage {
+  /** 本课已应用的 patch 数（≤ BOARD_PATCH_MAX_PER_LESSON）。 */
+  patchesThisLesson: number;
+  /** 本回合已应用的内容 patch 数（≤ BOARD_PATCH_MAX_PER_TURN）。 */
+  patchesThisTurn: number;
+  /** 上一次 patch 的 turnIndex（用于非 evidence patch 的回合间隔）。 */
+  lastPatchTurn: number | null;
+  lastPatchKind?: BoardPatchEvent['kind'] | null;
+}
+
+export type BoardActionKeepReason =
+  | 'no-board'
+  | 'no-new-events'
+  | 'turn-patch-quota'
+  | 'lesson-patch-quota'
+  | 'turn-gap'
+  | 'event-not-applicable';
+
+export type BoardAction =
+  | { type: 'create'; reason: 'no-prev-canvas' }
+  | { type: 'replace'; reason: 'task-changed' }
+  | { type: 'patch'; event: BoardPatchEvent; patchId: string }
+  | { type: 'keep'; reason: BoardActionKeepReason };
+
+export interface ResolveBoardActionInput {
+  sessionId: string;
+  prevCanvas: KnowledgeCanvasV1 | null;
+  /** 已提交的触发事件（按时间顺序，新事件在后）；重放同一批事件必须得到同一结论。 */
+  events: readonly BoardPatchEvent[];
+  taskChanged: boolean;
+  turnIndex: number;
+  usage: BoardPatchUsage;
+  /** 无旧板时是否要建板（首板/显式视觉意图）；缺省 false。 */
+  wantsBoard?: boolean;
+}
+
+function boardPatchTargetId(event: BoardPatchEvent): string {
+  switch (event.kind) {
+    case 'evidence': {
+      if (event.evidenceId) return `anchor:${event.evidenceId}`;
+      if (event.messageId !== undefined && event.quoteSha) return `anchor:${String(event.messageId)}:${event.quoteSha}:${event.kcId ?? ''}`;
+      return `anchor:${event.eventId}`;
+    }
+    case 'misconception':
+      return `misconception:${event.misconceptionId}`;
+    case 'layer':
+      return `layer:${event.layer}`;
+    case 'case':
+      return `node:${event.node.id}`;
+  }
+}
+
+/** 骨架指纹：轴/端点/骨架 id 的稳定摘要（patchId 的 baseSkeletonHash）。 */
+export function boardSkeletonHash(canvas: KnowledgeCanvasV1): string {
+  const axes = (canvas.axisPoints?.axes ?? [])
+    .map((a) => `${a.id}:${a.leftNodeId}:${a.rightNodeId}`)
+    .sort();
+  return createHash('sha1')
+    .update(JSON.stringify({ kind: canvas.skeleton.kind, id: canvas.skeleton.id, axes }))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+/** patchId = sha1(sessionId + eventId + targetId + baseSkeletonHash)。同 event 重放得到同一 id。 */
+export function computeBoardPatchId(args: { sessionId: string; event: BoardPatchEvent; baseCanvas: KnowledgeCanvasV1 }): string {
+  return createHash('sha1')
+    .update([args.sessionId, args.event.eventId, boardPatchTargetId(args.event), boardSkeletonHash(args.baseCanvas)].join('|'))
+    .digest('hex');
+}
+
+function buildEvidenceAnchor(event: BoardEvidencePatchEvent): KnowledgeCanvasEvidenceAnchor {
+  const anchorId = (event.anchorId ?? '').trim() || `ea:${event.eventId}`;
+  const messageId = event.messageId !== undefined && event.messageId !== null && String(event.messageId).trim()
+    ? String(event.messageId).trim()
+    : undefined;
+  return {
+    anchorId,
+    role: event.role ?? 'support',
+    status: 'view-only',
+    ...(event.evidenceId ? { evidenceId: event.evidenceId } : {}),
+    ...(messageId ? { messageId } : {}),
+    ...(event.quoteSha ? { quoteSha: event.quoteSha } : {}),
+    ...(typeof event.turn === 'number' ? { turn: event.turn } : {}),
+    ...(event.kcId ? { kcId: event.kcId } : {}),
+    ...(event.quote ? { quote: event.quote.slice(0, 300) } : {}),
+    ...(event.nodeId ? { nodeId: event.nodeId } : {}),
+  };
+}
+
+function evidenceEventHasIdentity(event: BoardEvidencePatchEvent): boolean {
+  if (event.evidenceId && event.evidenceId.trim()) return true;
+  const mid = event.messageId !== undefined && event.messageId !== null ? String(event.messageId).trim() : '';
+  return !!(mid && event.quoteSha && event.quoteSha.trim());
+}
+
+/** 只查引用完整性/身份/去重（不做语义判断）：事件能否落到当前 canvas 上。 */
+export function isBoardPatchEventApplicable(canvas: KnowledgeCanvasV1, event: BoardPatchEvent): boolean {
+  if (event.kind === 'evidence') {
+    if (!evidenceEventHasIdentity(event)) return false;
+    const anchor = buildEvidenceAnchor(event);
+    if (canvas.evidenceAnchors.some((a) => a.anchorId === anchor.anchorId)) return false;
+    if (event.evidenceId && canvas.evidenceAnchors.some((a) => a.evidenceId === event.evidenceId)) return false;
+    if (!event.evidenceId && anchor.messageId && anchor.quoteSha) {
+      if (canvas.evidenceAnchors.some((a) => !a.evidenceId && a.messageId === anchor.messageId && a.quoteSha === anchor.quoteSha && (a.kcId ?? '') === (event.kcId ?? ''))) return false;
+    }
+    return true;
+  }
+  if (event.kind === 'misconception') {
+    const existing = canvas.misconceptions.find((m) => m.id === event.misconceptionId);
+    if (event.status === 'confirmed' && !event.truthCardRef && !existing?.truthCardRef) return false;
+    return true;
+  }
+  if (event.kind === 'layer') return true;
+  if (event.kind === 'case') {
+    if (!event.node || !event.node.id) return false;
+    if (canvas.nodes.some((n) => n.id === event.node.id)) return false;
+    if (event.node.status === 'confirmed' && !event.node.truthCardRef) return false;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 纯函数：读已提交事件 → 决定本轮对 typed board 的动作（create / patch / keep / replace）。
+ * - 换任务 → replace（只换板，不混旧骨架）；无旧板 → create（要建板或有事件）；
+ * - 已应用的 patchId 重放 → no-op（keep/no-new-events）；
+ * - 每回合 ≤1 个内容 patch、每课 ≤6；非 evidence patch 两次之间至少隔 1 回合；
+ * - 无新证据/纯追问 → keep。不读 LLM 文本、不调 LLM、不做语义推断。
+ */
+export function resolveBoardAction(input: ResolveBoardActionInput): BoardAction {
+  const { prevCanvas, events, taskChanged, turnIndex, usage, sessionId } = input;
+  if (taskChanged) return { type: 'replace', reason: 'task-changed' };
+  if (!prevCanvas) {
+    return input.wantsBoard || events.length > 0
+      ? { type: 'create', reason: 'no-prev-canvas' }
+      : { type: 'keep', reason: 'no-board' };
+  }
+  const applied = new Set(prevCanvas.appliedPatchIds ?? []);
+  const pending = events.filter((event) => !applied.has(computeBoardPatchId({ sessionId, event, baseCanvas: prevCanvas })));
+  if (pending.length === 0) return { type: 'keep', reason: 'no-new-events' };
+  if (usage.patchesThisTurn >= BOARD_PATCH_MAX_PER_TURN) return { type: 'keep', reason: 'turn-patch-quota' };
+  if (usage.patchesThisLesson >= BOARD_PATCH_MAX_PER_LESSON) return { type: 'keep', reason: 'lesson-patch-quota' };
+  let gapBlocked = false;
+  for (const event of pending) {
+    if (
+      event.kind !== 'evidence'
+      && usage.lastPatchTurn !== null
+      && turnIndex - usage.lastPatchTurn < BOARD_PATCH_MIN_TURN_GAP
+    ) {
+      gapBlocked = true;
+      continue;
+    }
+    if (isBoardPatchEventApplicable(prevCanvas, event)) {
+      return { type: 'patch', event, patchId: computeBoardPatchId({ sessionId, event, baseCanvas: prevCanvas }) };
+    }
+  }
+  return { type: 'keep', reason: gapBlocked ? 'turn-gap' : 'event-not-applicable' };
+}
+
+export interface BoardPatchRecord {
+  patchId: string;
+  eventId: string;
+  kind: BoardPatchEvent['kind'];
+  targetId: string;
+  basePatchSeq: number;
+  patchSeq: number;
+  baseSkeletonHash: string;
+  changedNodeIds: string[];
+  changedAnchorIds: string[];
+  at?: string;
+  /** 触发在本课第几回合（供 summarizeBoardPatchUsage 算每回合/每课频控）。 */
+  turnIndex?: number;
+}
+
+export type BoardPatchOutcome = 'applied' | 'already-applied' | 'not-applicable' | 'invalid-result';
+
+/**
+ * 纯函数：把单个事件应用到 typed canvas（同骨架只增不改；patchSeq 单调 +1；幂等）。
+ * - evidence：追加 view-only 锚点（按 evidenceId / messageId+quoteSha+kcId 去重）并点亮 evidence 层；
+ * - misconception：改状态/补证据（confirmed 需 truthCardRef，否则 not-applicable）；
+ * - layer：只切 layers；
+ * - case：只允许新增节点（同 id 已存在 → not-applicable，不改旧节点）；
+ * - 结果再走 validateKnowledgeCanvas（字段/引用/必填全由 schema 校验）；不合法 → 返回原 canvas。
+ */
+export function applyBoardPatch(
+  canvas: KnowledgeCanvasV1,
+  event: BoardPatchEvent,
+  context: { sessionId: string; at?: string; turnIndex?: number },
+): { canvas: KnowledgeCanvasV1; record: BoardPatchRecord | null; outcome: BoardPatchOutcome } {
+  const baseSkeletonHash = boardSkeletonHash(canvas);
+  const targetId = boardPatchTargetId(event);
+  const patchId = createHash('sha1')
+    .update([context.sessionId, event.eventId, targetId, baseSkeletonHash].join('|'))
+    .digest('hex');
+  if ((canvas.appliedPatchIds ?? []).includes(patchId)) {
+    return { canvas, record: null, outcome: 'already-applied' };
+  }
+  if (!isBoardPatchEventApplicable(canvas, event)) {
+    return { canvas, record: null, outcome: 'not-applicable' };
+  }
+  const next: KnowledgeCanvasV1 = {
+    ...canvas,
+    skeleton: { ...canvas.skeleton },
+    nodes: canvas.nodes.map((n) => ({ ...n })),
+    edges: canvas.edges.map((e) => ({ ...e })),
+    layers: { ...canvas.layers },
+    evidenceAnchors: canvas.evidenceAnchors.map((a) => ({ ...a })),
+    misconceptions: canvas.misconceptions.map((m) => ({ ...m, evidenceIds: [...m.evidenceIds] })),
+    ...(canvas.axisPoints
+      ? { axisPoints: { axes: canvas.axisPoints.axes.map((a) => ({ ...a })), points: canvas.axisPoints.points.map((p) => ({ ...p })) } }
+      : {}),
+    appliedPatchIds: [...(canvas.appliedPatchIds ?? [])],
+  };
+  let changedNodeIds: string[] = [];
+  let changedAnchorIds: string[] = [];
+  if (event.kind === 'evidence') {
+    const anchor = buildEvidenceAnchor(event);
+    next.evidenceAnchors.push(anchor);
+    next.layers.evidence = true;
+    changedAnchorIds = [anchor.anchorId];
+  } else if (event.kind === 'misconception') {
+    const existing = next.misconceptions.find((m) => m.id === event.misconceptionId);
+    if (existing) {
+      existing.status = event.status;
+      if (event.truthCardRef && !existing.truthCardRef) existing.truthCardRef = event.truthCardRef;
+      for (const id of event.evidenceIds ?? []) if (!existing.evidenceIds.includes(id)) existing.evidenceIds.push(id);
+    } else {
+      next.misconceptions.push({
+        id: event.misconceptionId,
+        status: event.status,
+        ...(event.truthCardRef ? { truthCardRef: event.truthCardRef } : {}),
+        evidenceIds: [...new Set(event.evidenceIds ?? [])],
+      });
+    }
+    if (event.status !== 'suspected') next.layers.misconception = true;
+  } else if (event.kind === 'layer') {
+    next.layers[event.layer] = event.value;
+  } else if (event.kind === 'case') {
+    next.nodes.push({ ...event.node });
+    changedNodeIds = [event.node.id];
+  }
+  // rev1 后骨架冻结：patch 只增不改（不改既有节点/轴/端点）。
+  next.skeleton.frozen = true;
+  next.patchSeq = canvas.patchSeq + 1;
+  next.appliedPatchIds = [...(canvas.appliedPatchIds ?? []), patchId];
+  const checked = validateKnowledgeCanvas(next);
+  if (checked.ok === false) return { canvas, record: null, outcome: 'invalid-result' };
+  return {
+    canvas: checked.canvas,
+    record: {
+      patchId,
+      eventId: event.eventId,
+      kind: event.kind,
+      targetId,
+      basePatchSeq: canvas.patchSeq,
+      patchSeq: checked.canvas.patchSeq,
+      baseSkeletonHash,
+      changedNodeIds,
+      changedAnchorIds,
+      ...(context.at ? { at: context.at } : {}),
+      ...(typeof context.turnIndex === 'number' ? { turnIndex: context.turnIndex } : {}),
+    },
+    outcome: 'applied',
+  };
+}
+
+export interface BoardPatchUsageHistoryEntry {
+  kind: string;
+  turnIndex?: number;
+}
+
+/** 纯函数：从 patch 历史（本课/本板 lineage；BoardPatchRecord 或 BoardPatchHistoryEntry 皆可）汇总 usage。 */
+export function summarizeBoardPatchUsage(
+  history: readonly BoardPatchUsageHistoryEntry[],
+  turnIndex: number,
+): BoardPatchUsage {
+  const last = history.length > 0 ? history[history.length - 1] : null;
+  return {
+    patchesThisLesson: history.length,
+    patchesThisTurn: history.filter((record) => record.turnIndex === turnIndex).length,
+    lastPatchTurn: typeof last?.turnIndex === 'number' ? last.turnIndex : null,
+    lastPatchKind: (last?.kind ?? null) as BoardPatchEvent['kind'] | null,
+  };
+}
+
+/** 回放一批已提交事件（按序逐个 apply；幂等；用于离线回放/补丁测试）。 */
+export function applyBoardPatchEvents(
+  canvas: KnowledgeCanvasV1,
+  events: readonly BoardPatchEvent[],
+  context: { sessionId: string; at?: string; turnIndex?: number },
+): { canvas: KnowledgeCanvasV1; records: BoardPatchRecord[] } {
+  let current = canvas;
+  const records: BoardPatchRecord[] = [];
+  for (const event of events) {
+    const result = applyBoardPatch(current, event, context);
+    if (result.record) {
+      records.push(result.record);
+      current = result.canvas;
+    }
+  }
+  return { canvas: current, records };
+}
+
+/**
+ * 纯函数：把本轮已计算的 lesson evidence（lessonEvidence 的 dialogue 行 + dialogueEvidence 原话）
+ * 组装为 BoardPatchEvent[]，供 teaching-turn-engine.visuals 在 typed 板上调用 resolveBoardAction。
+ *
+ * 约束（红线）：只认 `lessonEvidence[].kind === 'dialogue'` 且 `correct === true` 的行
+ * （lesson-contract 稳定 evidenceId 形如 `dialogue:<kc>:<turn>:<index>`）；不读 LLM 文本、不做关键词/语义判断。
+ * 原话 quote 只从 `dialogueEvidence[index].evidence` 取（view-only 展示，不写证据/不计分）；
+ * 锚点 role 用中性 `'quote'`（不拿 'support' 等语义值兜底）；同 evidenceId → 同 eventId（幂等）。
+ * 注意：此 evidenceId 是 lesson-contract 证据 id（非 learner_evidence DB 行）——回合内没有已提交的
+ * transfer:evidence 行可读（writer 在收束时跑），见报告「未完成/风险」。
+ */
+export function buildBoardEvidenceEventsFromLesson(input: {
+  lessonEvidence?: unknown;
+  dialogueEvidence?: unknown;
+}): BoardEvidencePatchEvent[] {
+  const lessonRows = Array.isArray(input.lessonEvidence) ? (input.lessonEvidence as Array<Record<string, unknown>>) : [];
+  const dialogueRows = Array.isArray(input.dialogueEvidence) ? (input.dialogueEvidence as Array<Record<string, unknown>>) : [];
+  const events: BoardEvidencePatchEvent[] = [];
+  const seen = new Set<string>();
+  for (const row of lessonRows) {
+    if (!row || typeof row !== 'object') continue;
+    if (row.kind !== 'dialogue') continue;
+    if (row.correct !== true) continue;
+    const evidenceId = String(row.evidenceId ?? '').trim();
+    if (!evidenceId || seen.has(evidenceId)) continue;
+    seen.add(evidenceId);
+    const parts = evidenceId.split(':');
+    const index = Number(parts[parts.length - 1]);
+    const quote = Number.isInteger(index) && dialogueRows[index]
+      ? String(dialogueRows[index].evidence ?? '').trim()
+      : '';
+    const turn = typeof row.turn === 'number' && Number.isFinite(row.turn) ? row.turn : undefined;
+    const kcId = typeof row.kcId === 'string' && row.kcId.trim() ? row.kcId.trim() : undefined;
+    events.push({
+      kind: 'evidence',
+      eventId: `lesson-evidence:${evidenceId}`,
+      evidenceId,
+      ...(kcId ? { kcId } : {}),
+      ...(turn !== undefined ? { turn } : {}),
+      ...(quote ? { quote: quote.slice(0, 300) } : {}),
+      role: 'quote',
+    });
+  }
+  return events;
 }

@@ -25,10 +25,6 @@ import type {
   StoryChapterJobPayload,
   PathFinalAlignmentReviewJobPayload,
 } from '../followup-tasks';
-import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
-import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
-import { learnerStateReviewService } from '../../learner/LearnerStateReviewService';
-import { conceptConsolidatorService } from '../../learner/ConceptConsolidatorService';
 import { lessonPrepService } from '../../ai-teaching/lesson-prep.service';
 import { runWithTeachingSession } from '../../ai-teaching/teaching-session-context';
 import { getFollowupJobAction } from '../../../core/followup-job-actions';
@@ -89,13 +85,9 @@ const handleLearnerSnapshotTaskCompleted: BackgroundJobHandler<
 > = async (payload) => {
   await runWithBackgroundJobContext(payload.context, async () => {
     try {
-      await learnerSnapshotRefreshService.refresh({
-        userId: payload.userId,
-        pathId: payload.pathId,
-        taskId: payload.taskId,
-        milestoneId: payload.milestoneId,
-        scope: payload.scope,
-      });
+      const action = getFollowupJobAction('learnerSnapshotRefresh');
+      if (!action) throw new Error('learnerSnapshotRefresh 动作未注入（bootstrap 未安装）');
+      await action(payload);
     } catch (error) {
       logger.warn('[background-jobs] 教学快照刷新失败（fail-open）', {
         userId: payload.userId,
@@ -110,7 +102,11 @@ const handleDashboardGuidanceRefresh: BackgroundJobHandler<DashboardGuidanceRefr
   payload
 ) => {
   await runWithBackgroundJobContext(payload.context, async () => {
-    const run = () => dashboardGuidanceSnapshotService.refresh(payload.userId, payload.trigger);
+    const run = async () => {
+      const action = getFollowupJobAction('dashboardGuidanceRefresh');
+      if (!action) throw new Error('dashboardGuidanceRefresh 动作未注入（bootstrap 未安装）');
+      await action({ userId: payload.userId, trigger: payload.trigger });
+    };
     try {
       if (payload.teachingSessionId) {
         await runWithTeachingSession(payload.teachingSessionId, run);
@@ -131,7 +127,11 @@ const handleProfileStateReviewRefresh: BackgroundJobHandler<ProfileStateReviewRe
   payload
 ) => {
   await runWithBackgroundJobContext(payload.context, async () => {
-    const run = () => learnerStateReviewService.refresh(payload.userId, payload.pathId ?? null);
+    const run = async () => {
+      const action = getFollowupJobAction('profileStateReviewRefresh');
+      if (!action) throw new Error('profileStateReviewRefresh 动作未注入（bootstrap 未安装）');
+      await action({ userId: payload.userId, pathId: payload.pathId ?? null });
+    };
     try {
       if (payload.teachingSessionId) {
         await runWithTeachingSession(payload.teachingSessionId, run);
@@ -152,7 +152,11 @@ const handleProfileConceptConsolidate: BackgroundJobHandler<ProfileConceptConsol
   payload
 ) => {
   await runWithBackgroundJobContext(payload.context, async () => {
-    const run = () => conceptConsolidatorService.consolidate(payload.userId, { mode: 'observe' });
+    const run = async () => {
+      const action = getFollowupJobAction('profileConceptConsolidate');
+      if (!action) throw new Error('profileConceptConsolidate 动作未注入（bootstrap 未安装）');
+      await action({ userId: payload.userId });
+    };
     try {
       if (payload.teachingSessionId) {
         await runWithTeachingSession(payload.teachingSessionId, run);

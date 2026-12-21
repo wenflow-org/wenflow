@@ -146,6 +146,34 @@ function streamRequest<T>(
   });
 }
 
+
+/** 证据派生真值表（后端只读投影；advisory，不参与 met 硬门）。C3。 */
+export interface EvidenceTruthTableBlockedReason { code: string; message: string; }
+export interface EvidenceTruthTableEvidenceCard {
+  evidenceId: string; sessionId?: string | null; messageId?: number | null;
+  criterionId?: string | null; criterionText?: string | null; quoteText?: string | null;
+  level?: string | null; independence?: string | null; independent?: boolean;
+  correct?: boolean | null; wrongConcept?: string | null; confidence?: number | null;
+  status?: string | null; truthCardSourceStatus?: string | null;
+  occurredAt?: string | null; counted?: boolean; countedForIndependent?: boolean;
+  notCountedReasons?: string[];
+}
+export interface EvidenceTruthTableKc {
+  kcId: string; kcName?: string | null; conceptId?: string | null; truthCardStatus?: string;
+  covered: boolean; independent: boolean; learned: boolean; mastered: boolean;
+  blockedReasons?: EvidenceTruthTableBlockedReason[];
+  evidence?: EvidenceTruthTableEvidenceCard[];
+}
+export interface EvidenceTruthTableView {
+  version?: string; generatedAt?: string; advisory?: boolean; hardGate?: boolean;
+  pathTitle?: string | null;
+  labels?: { covered?: string; independent?: string; learned?: string; mastered?: string };
+  kcs: EvidenceTruthTableKc[];
+  totals?: { totalKcs?: number; covered?: number; independent?: number; learned?: number; mastered?: number; needsReviewRows?: number; ignoredRetentionProbeRows?: number; };
+  blockedReasons?: Array<EvidenceTruthTableBlockedReason & { count?: number; kcIds?: string[] }>;
+  evidenceCards?: EvidenceTruthTableEvidenceCard[];
+  note?: string;
+}
 export const aiTeachingAPI = {
   async startSession(taskId: string, mode?: 'tutor' | 'review', options?: { allowWebSupplement?: boolean }): Promise<TeachingSession> {
     const result = await api.post(`/ai-teaching/tasks/${taskId}/session`, {
@@ -331,6 +359,21 @@ export const aiTeachingAPI = {
 
   async getState(): Promise<LearningState | null> {
     return (await api.get('/ai-teaching/state')).data || null;
+  },
+
+  /**
+   * 证据派生真值表（只读投影；advisory，不参与 met 硬门）：结课浮层的覆盖/独立/已学会/已掌握
+   * 与证据卡数据源。只读 learner_evidence(transfer:evidence)，不从 lessonReport 换算。
+   * 失败/旧后端/无权限 → null（fail-open：浮层回退到契约口径，不阻塞收束、不伪造标签）。
+   */
+  async getEvidenceTruthTable(pathId: string, sessionId?: string | null): Promise<EvidenceTruthTableView | null> {
+    try {
+      const params: Record<string, string> = { pathId };
+      if (sessionId) params.sessionId = sessionId;
+      return (await api.get('/ai-teaching/evidence-truth-table', { params })).data || null;
+    } catch {
+      return null;
+    }
   },
 
   async getTrends(days = 7): Promise<TeachingTrendPoint[]> {

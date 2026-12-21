@@ -75,8 +75,10 @@ export interface NormalizedTransferEvidence {
   level: 'far' | 'near';
   independence: 'spontaneous' | 'open_invite' | 'cued';
   independent: boolean;
-  correct: true;
-  wrongConcept: null;
+  /** LLM 判定的正确性；false=负证据（仅在带 confirmed wrongConcept 时被接收，进 BKT 负向观测） */
+  correct: boolean;
+  /** LLM 判定的错误概念；正向证据必须为 null，负证据必须非空 */
+  wrongConcept: string | null;
   confidence: number;
   truthCardSourceStatus: 'verified' | 'draft';
   gateEligible: boolean;
@@ -122,6 +124,38 @@ export interface AnswerExposureLog {
   thresholds: { cuedRatio: number; cuedMinCommon: number; toldRatio: number; toldMinCommon: number };
   /** 双 scope 时留两份明细（单 scope 调用可省略）；顶层字段总是胜出（更严）的 scope。 */
   scopes?: AnswerExposureScopeLog[];
+  /** 决策来源：lexical-guard=旧词面保守防泄漏守卫（仅降级，非语义裁判）；semantic-llm=LLM 语义 exposure 裁判；unavailable=语义裁判不可用（fail-open cap=none）。 */
+  decisionSource?: 'lexical-guard' | 'semantic-llm' | 'unavailable';
+  /** 词面诊断 cap（始终保留，供对照；semantic-llm 决策时不参与决定）。 */
+  lexicalCap?: AnswerExposureCap;
+  /** 语义 exposure 裁判留痕（含逐字引文校验后的 citations；不采信未通过校验的输出）。 */
+  semantic?: {
+    ok: boolean;
+    cap: AnswerExposureCap | null;
+    citations: AnswerExposureCitation[];
+    reason: string | null;
+    model: string | null;
+    error?: string;
+  };
+  exposureUnavailable?: boolean;
+}
+
+export type ExposureDecisionMode = 'off' | 'shadow' | 'on';
+export interface AnswerExposureCitation { messageId: number; quoteText: string; start: number; end: number; sha256: string }
+export interface SemanticExposureDecision { messageId: number; cap: AnswerExposureCap; citations: AnswerExposureCitation[]; reason: string | null }
+export interface SemanticExposureJudgeInput {
+  sessionId: string;
+  learnerMessages: Array<{ messageId: number; content: string; priorTeacherMessages: Array<{ messageId: number; content: string }> }>;
+}
+export interface SemanticExposureJudgeOutput { decisions?: unknown[]; model?: string | null }
+export type SemanticExposureJudge = (input: SemanticExposureJudgeInput) => Promise<SemanticExposureJudgeOutput>;
+export interface SemanticExposureOutcome {
+  mode: ExposureDecisionMode;
+  ok: boolean;
+  model: string | null;
+  decisions: SemanticExposureDecision[];
+  invalidDecisions: number;
+  error?: string;
 }
 
 export interface IndependenceCapInfo {
@@ -222,6 +256,15 @@ export interface TransferEvidenceWriteResult {
   exposed: number;
   /** 影子第二 judge 的汇总；未启用/关闭时省略。不改变 active 资格。 */
   shadow?: TransferJudgeShadowOutcome;
+  /** judge 失败/超时/写库失败或重试耗尽：语义层为空（fail-open），不是「没学会」。 */
+  evidenceUnavailable?: boolean;
+  /** 持久化取证 job 的 id/状态（C8；DB-backed pending queue 在 learner_projections scope=transfer-evidence-job）。 */
+  jobId?: string;
+  jobStatus?: TransferEvidenceJobStatus;
+  retryScheduled?: boolean;
+  /** 独立 answer_exposure_log 写入条数（C7；与是否有候选无关）。 */
+  exposureLogsWritten?: number;
+  exposureMode?: ExposureDecisionMode;
 }
 
 const JUDGE_VERSION = 'transfer-evidence-v1';
@@ -233,6 +276,23 @@ const MIN_QUOTE_CHARS = 6;
 const MAX_QUOTE_CHARS = 1200;
 const MAX_JUDGE_CANDIDATES = 12;
 const MAX_CONTEXT_MESSAGES = 10;
+const MAX_WRONG_CONCEPT_CHARS = 300;
+const EXPOSURE_MAX_LOGGED_MESSAGES = 20;
+const EXPOSURE_JUDGE_TIMEOUT_MS = 30_000;
+const TRANSFER_JOB_SCOPE = 'transfer-evidence-job';
+const TRANSFER_JOB_PREFIX = 'transfer-evidence-job-v1:';
+const TRANSFER_JOB_MAX_ATTEMPTS = 3;
+const TRANSFER_JOB_RETRY_BASE_MS = 30_000;
+const SEMANTIC_EXPOSURE_PROMPT = [
+  '你是答案暴露裁判（只判断教师是否先给出了答案/关键提示，不判断学习者对错）。',
+  '输入是若干学习者消息及每条之前的所有教师消息。对每条 learnerMessages[]，判断此前教师是否：',
+  '  told = 已直接说出最终答案/完整结论或示范了完整解法；',
+  '  cued = 给出关键提示/半成品/关键中间步骤，学习者只需补全；',
+  '  none = 没有给出答案或关键提示（普通提问/澄清/无关内容）。',
+  '必须只依据输入消息；每条 cued/told 必须给至少一条 citations，且 citation.messageId 是 priorTeacherMessages 里的 id、',
+  'citation.quoteText 是那条教师消息的逐字连续子串（不改写、不加省略号、不跨消息）。cap=none 时 citations=[]。',
+  '只输出 JSON：{"decisions":[{"messageId":数字,"cap":"none|cued|told","citations":[{"messageId":数字,"quoteText":"逐字引文"}],"reason":"简短理由"}]}。',
+].join('\n');
 const ANSWER_EXPOSURE_THRESHOLDS = {
   cuedRatio: 0.30,
   cuedMinCommon: 8,
@@ -308,8 +368,20 @@ export function validateTransferEvidenceProposal(input: {
   const independence = proposal.independence === 'spontaneous' || proposal.independence === 'open_invite' || proposal.independence === 'cued'
     ? proposal.independence : null;
   if (!independence) return { ok: false, reason: 'independence-invalid' };
-  if (proposal.correct !== true) return { ok: false, reason: 'not-correct' };
-  if (str(proposal.wrongConcept)) return { ok: false, reason: 'wrong-concept-not-written' };
+  // 只校验 LLM 字段的结构/类型/互斥关系；correct/wrongConcept 的语义由 judge 判定，代码不重判。
+  const correct = proposal.correct;
+  if (correct !== true && correct !== false) return { ok: false, reason: 'correct-invalid' };
+  const rawWrongConcept = proposal.wrongConcept;
+  if (rawWrongConcept !== null && rawWrongConcept !== undefined && typeof rawWrongConcept !== 'string') {
+    return { ok: false, reason: 'wrong-concept-invalid' };
+  }
+  const wrongConceptText = typeof rawWrongConcept === 'string' ? rawWrongConcept.trim() : '';
+  if (correct === true) {
+    if (wrongConceptText) return { ok: false, reason: 'wrong-concept-with-correct' };
+  } else {
+    if (!wrongConceptText) return { ok: false, reason: 'wrong-concept-required' };
+    if (wrongConceptText.length > MAX_WRONG_CONCEPT_CHARS) return { ok: false, reason: 'wrong-concept-too-long' };
+  }
   const confidence = Number(proposal.confidence);
   if (!Number.isFinite(confidence) || confidence < MIN_CONFIDENCE || confidence > 1) {
     return { ok: false, reason: 'confidence-below-threshold' };
@@ -317,7 +389,8 @@ export function validateTransferEvidenceProposal(input: {
   const occurredAt = new Date(message.timestamp);
   if (!message.timestamp || Number.isNaN(occurredAt.getTime())) return { ok: false, reason: 'message-timestamp-invalid' };
   const independent = independence === 'spontaneous' || independence === 'open_invite';
-  const gateEligible = sourceStatus === 'verified' && independent;
+  // 负证据永不 gateEligible/coveredEligible；只有正向独立证据才有 gate 资格。
+  const gateEligible = sourceStatus === 'verified' && independent && correct === true;
   return {
     ok: true,
     value: {
@@ -330,8 +403,8 @@ export function validateTransferEvidenceProposal(input: {
       level,
       independence,
       independent,
-      correct: true,
-      wrongConcept: null,
+      correct,
+      wrongConcept: correct === false ? wrongConceptText : null,
       confidence: Number(confidence.toFixed(3)),
       truthCardSourceStatus: sourceStatus,
       gateEligible,
@@ -623,7 +696,8 @@ export function applyAnswerExposureCap(
   const original = value.independence;
   const final: 'spontaneous' | 'open_invite' | 'cued' = log.cap === 'none' ? original : 'cued';
   const independent = final === 'spontaneous' || final === 'open_invite';
-  const gateEligible = value.truthCardSourceStatus === 'verified' && independent;
+  // 负证据（correct=false / wrongConcept）永不算独立 gate 资格；只有 verified 的正向独立证据可 gate。
+  const gateEligible = value.truthCardSourceStatus === 'verified' && independent && value.correct === true && !value.wrongConcept;
   // exposure=told（教师已给出答案）不能算 covered；cued/supported 仍 covered 但不能 independent。
   const coveredEligible = value.truthCardSourceStatus === 'verified' && value.correct === true && log.cap !== 'told';
   return {
@@ -731,66 +805,343 @@ function rowIdFor(eventId: string): string {
   return 'lev_tr_' + createHash('sha1').update(eventId, 'utf8').digest('hex').slice(0, 24);
 }
 
-/**
- * 为一节已收束的课堂产出 transfer:evidence。调用方应在 EVIDENCE_V2 命中且 mode=tutor 时调用；
- * 默认 enabled=false（不调 judge、不写行）——默认开关保持零成本、零行为变化。
- * 幂等：同一 (session,message,kc,criterion) 的 eventId 固定，upsert 重放不增行。
- */
-export async function emitTransferEvidenceForSession(args: {
-  session: { id: string; userId: string; learningPathId?: string | null; taskId?: string | null; mode?: string | null };
-  context: TransferEvidenceContext;
-  messages: TransferEvidenceMessage[];
-  enabled?: boolean;
-  judge?: TransferEvidenceJudge;
-  timeoutMs?: number;
-  /** 影子第二 judge：只记录 B 与一致性，不改变 A 的 active/gateEligible 资格。 */
-  shadow?: boolean;
-  shadowJudge?: TransferEvidenceJudge;
-  /** 覆盖影子模型（默认 env TRANSFER_EVIDENCE_SHADOW_MODEL 或 agnes-2.5-flash）。 */
-  shadowModel?: string;
-}): Promise<TransferEvidenceWriteResult> {
-  const empty: TransferEvidenceWriteResult = { written: 0, skipped: 0, reasons: [], rowIds: [], needsReview: 0, active: 0, capped: 0, exposed: 0 };
-  const { session, context, messages, enabled = false } = args;
-  if (!enabled) return { ...empty, reasons: ['evidence-v2-disabled'] };
-  if (session.mode && session.mode !== 'tutor') return { ...empty, reasons: ['session-mode-not-tutor'] };
-  if (!session.id || !session.userId || !session.learningPathId || !session.taskId) {
-    return { ...empty, reasons: ['session-identity-incomplete'] };
+// ─────────────────────── C7: semantic answer exposure judge + standalone log ───────────────────────
+function exposureModeOf(args: { exposureMode?: ExposureDecisionMode; exposureJudge?: SemanticExposureJudge }): ExposureDecisionMode {
+  if (args.exposureMode === 'off' || args.exposureMode === 'shadow' || args.exposureMode === 'on') return args.exposureMode;
+  const env = str(process.env.TRANSFER_EVIDENCE_EXPOSURE_MODE);
+  if (env === 'off' || env === 'shadow' || env === 'on') return env;
+  return args.exposureJudge ? 'on' : 'off';
+}
+
+function selectedExposureMessages(messages: TransferEvidenceMessage[]): TransferEvidenceMessage[] {
+  return messages.filter((m) => m.role === 'user' && typeof m.content === 'string' && m.content.trim().length > 0).slice(-EXPOSURE_MAX_LOGGED_MESSAGES);
+}
+
+function priorAssistantMessages(messages: TransferEvidenceMessage[], messageId: number): TransferEvidenceMessage[] {
+  const idx = messages.findIndex((m) => m.id === messageId);
+  if (idx < 0) return [];
+  return messages.slice(0, idx).filter((m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim().length > 0);
+}
+
+/** 语义 exposure 裁判输入：每条学习者消息 + 它之前的教师消息（只看该消息之前，后置答案不算暴露）。 */
+export function buildSemanticExposureJudgeInput(sessionId: string, messages: TransferEvidenceMessage[]): SemanticExposureJudgeInput {
+  return {
+    sessionId,
+    learnerMessages: selectedExposureMessages(messages).map((m) => ({
+      messageId: m.id,
+      content: m.content.slice(0, 1500),
+      priorTeacherMessages: priorAssistantMessages(messages, m.id).map((t) => ({ messageId: t.id, content: t.content.slice(0, 1200) })),
+    })),
+  };
+}
+
+function parseSemanticExposureOutput(raw: unknown): { decisions: unknown[] } {
+  const text = String(raw ?? '').trim().replace(/^```(?:json)?/i, '').replace(/```\s*$/, '').trim();
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('SEMANTIC_EXPOSURE_OUTPUT_INVALID');
+  try {
+    const parsed = JSON.parse(text.slice(start, end + 1)) as { decisions?: unknown };
+    if (!Array.isArray(parsed.decisions)) throw new Error('SEMANTIC_EXPOSURE_OUTPUT_INVALID');
+    return { decisions: parsed.decisions };
+  } catch (error) {
+    if (error instanceof Error && error.message === 'SEMANTIC_EXPOSURE_OUTPUT_INVALID') throw error;
+    throw new Error('SEMANTIC_EXPOSURE_OUTPUT_INVALID');
   }
+}
+
+/** 默认语义 exposure 裁判：LLM 决定 none/cued/told 并给出逐字引文（走网关受控直连，temp 0）。 */
+export async function runSemanticExposureJudge(input: SemanticExposureJudgeInput): Promise<SemanticExposureJudgeOutput> {
+  const model = str(process.env.TRANSFER_EVIDENCE_EXPOSURE_MODEL) || null;
+  const response = await getAPIGateway().execute(
+    { messages: [{ role: 'system', content: SEMANTIC_EXPOSURE_PROMPT }, { role: 'user', content: JSON.stringify(input) }], temperature: 0, max_tokens: 1800, ...(model ? { model } : {}) },
+    { skillId: 'teaching-turn', agentId: 'skill:teaching-turn' },
+    { requestPath: 'ai-teaching/transfer-evidence-exposure-judge' },
+  );
+  const parsed = parseSemanticExposureOutput(response?.choices?.[0]?.message?.content || '');
+  return { decisions: parsed.decisions, model: (response as { model?: string | null } | null)?.model ?? model ?? null };
+}
+
+/**
+ * 代码只校验语义 exposure 输出的结构：cap 枚举、messageId 属于学习者消息、citation 指向该消息之前
+ * 的 assistant 消息且 quoteText 逐字存在；cued/told 必须至少 1 条有效 citation。不通过校验的判决丢弃（不采信）。
+ */
+export function validateSemanticExposureDecisions(input: { rawDecisions: unknown[]; messages: TransferEvidenceMessage[] }): { decisions: SemanticExposureDecision[]; invalid: number } {
+  const learner = selectedExposureMessages(input.messages);
+  const learnerIds = new Set(learner.map((m) => m.id));
+  const indexById = new Map<number, number>();
+  input.messages.forEach((m, index) => { if (!indexById.has(m.id)) indexById.set(m.id, index); });
+  const decisions: SemanticExposureDecision[] = [];
+  const seen = new Set<number>();
+  let invalid = 0;
+  for (const raw of Array.isArray(input.rawDecisions) ? input.rawDecisions : []) {
+    const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const messageId = typeof record.messageId === 'number' ? record.messageId : Number(record.messageId);
+    const cap = record.cap === 'none' || record.cap === 'cued' || record.cap === 'told' ? record.cap : null;
+    if (!Number.isInteger(messageId) || !learnerIds.has(messageId) || !cap || seen.has(messageId)) { invalid += 1; continue; }
+    const learnerIndex = indexById.get(messageId) ?? -1;
+    const citations: AnswerExposureCitation[] = [];
+    let citationsValid = true;
+    for (const rawCitation of Array.isArray(record.citations) ? record.citations : []) {
+      const citation = (rawCitation && typeof rawCitation === 'object' ? rawCitation : {}) as Record<string, unknown>;
+      const citationMessageId = typeof citation.messageId === 'number' ? citation.messageId : Number(citation.messageId);
+      const quoteText = typeof citation.quoteText === 'string' ? citation.quoteText.trim() : '';
+      const citationIndex = indexById.get(citationMessageId);
+      if (!Number.isInteger(citationMessageId) || citationIndex === undefined || citationIndex >= learnerIndex || quoteText.length < 2) { citationsValid = false; break; }
+      const target = input.messages[citationIndex];
+      if (target.role !== 'assistant') { citationsValid = false; break; }
+      const start = target.content.indexOf(quoteText);
+      if (start < 0) { citationsValid = false; break; }
+      citations.push({ messageId: citationMessageId, quoteText, start, end: start + quoteText.length, sha256: sha256(quoteText) });
+    }
+    if (!citationsValid) { invalid += 1; continue; }
+    if (cap !== 'none' && citations.length === 0) { invalid += 1; continue; }
+    seen.add(messageId);
+    decisions.push({ messageId, cap, citations: cap === 'none' ? [] : citations, reason: str(record.reason) || null });
+  }
+  return { decisions, invalid };
+}
+
+/** 把语义裁判结果组装进 answerExposureLog：on=语义决定（失败 fail-open cap=none，不回退词面）；shadow=仅留痕，词面继续当守卫。 */
+export function composeAnswerExposureLog(
+  lexical: AnswerExposureLog,
+  semantic: SemanticExposureOutcome | null,
+  mode: ExposureDecisionMode,
+  decision: SemanticExposureDecision | null,
+): AnswerExposureLog {
+  const lexicalCap = lexical.cap;
+  if (mode === 'off' || !semantic) return { ...lexical, decisionSource: 'lexical-guard', lexicalCap };
+  const semanticInfo = {
+    ok: semantic.ok,
+    cap: decision?.cap ?? null,
+    citations: decision?.citations ?? [],
+    reason: decision?.reason ?? null,
+    model: semantic.model,
+    ...(semantic.error ? { error: semantic.error } : {}),
+  };
+  if (mode === 'shadow') return { ...lexical, decisionSource: 'lexical-guard', lexicalCap, semantic: semanticInfo };
+  if (semantic.ok && decision) return { ...lexical, cap: decision.cap, decisionSource: 'semantic-llm', lexicalCap, semantic: semanticInfo };
+  // semantic 模式失败/缺判决：语义层为空 → fail-open（cap=none），绝不拿词面结论兜底。
+  return { ...lexical, cap: 'none', decisionSource: 'unavailable', lexicalCap, semantic: semanticInfo, exposureUnavailable: true };
+}
+
+export interface AnswerExposureLogRecord {
+  id: string; eventId: string; userId: string; pathId: string | null; taskId: string | null; sessionId: string; messageId: number;
+  mode: string; decisionSource: string; cap: string; lexicalCap: string; semanticCap: string | null; semanticOk: boolean | null;
+  exposureUnavailable: boolean; occurredAt: string; payload: Record<string, unknown> | null;
+}
+
+interface ExposureLogDb { upsert?: (args: Record<string, unknown>) => Promise<unknown>; findMany?: (args: Record<string, unknown>) => Promise<Array<Record<string, unknown>>>; }
+function exposureLogDb(): ExposureLogDb | null {
+  const db = (prisma as unknown as { answer_exposure_log?: ExposureLogDb }).answer_exposure_log;
+  return db && typeof db === 'object' ? db : null;
+}
+
+/** 独立 answerExposureLog：每条学习者消息一行（不依赖是否有 transfer:evidence 候选）。失败 fail-open 只告警。 */
+async function writeAnswerExposureLogs(args: {
+  session: { id: string; userId: string; learningPathId?: string | null; taskId?: string | null };
+  messages: TransferEvidenceMessage[];
+  mode: ExposureDecisionMode;
+  semanticOutcome: SemanticExposureOutcome | null;
+  semanticByMessage: Map<number, SemanticExposureDecision>;
+  now?: Date;
+}): Promise<number> {
+  const db = exposureLogDb();
+  if (!db || typeof db.upsert !== 'function') return 0;
+  let written = 0;
+  for (const message of selectedExposureMessages(args.messages)) {
+    const lexical = deriveAnswerExposureLog({ text: message.content, messageId: message.id, messages: args.messages });
+    const decision = args.semanticByMessage.get(message.id) ?? null;
+    const log = composeAnswerExposureLog(lexical, args.semanticOutcome, args.mode, decision);
+    const parsedAt = new Date(message.timestamp);
+    const occurredAt = Number.isNaN(parsedAt.getTime()) ? (args.now ?? new Date()) : parsedAt;
+    const eventId = 'aex:' + args.session.id + ':' + message.id;
+    const id = 'aex_' + createHash('sha1').update(eventId, 'utf8').digest('hex').slice(0, 24);
+    const payload = {
+      schemaVersion: 'answer-exposure-log/v1', version: log.version, messageId: message.id,
+      messageSha256: sha256(message.content), messageChars: message.content.length,
+      mode: args.mode, decisionSource: log.decisionSource ?? 'lexical-guard', cap: log.cap,
+      lexical: { cap: lexical.cap, scope: lexical.scope, textNormalizedLength: lexical.textNormalizedLength, maxCommonChars: lexical.maxCommonChars, overlapRatio: lexical.overlapRatio, checkedTeacherMessageCount: lexical.checkedTeacherMessageCount, matches: lexical.matches },
+      semantic: log.semantic ?? null, exposureUnavailable: log.exposureUnavailable === true,
+    };
+    const data = {
+      eventId, userId: args.session.userId, pathId: args.session.learningPathId ?? null, taskId: args.session.taskId ?? null,
+      sessionId: args.session.id, messageId: message.id, mode: args.mode, decisionSource: payload.decisionSource,
+      cap: log.cap, lexicalCap: lexical.cap, semanticCap: log.semantic?.cap ?? null, semanticOk: log.semantic?.ok ?? null,
+      exposureUnavailable: payload.exposureUnavailable, payload: JSON.stringify(payload), occurredAt,
+    };
+    try {
+      await db.upsert({ where: { eventId }, create: { id, ...data }, update: data });
+      written += 1;
+    } catch (error) {
+      logger.warn('[transfer-evidence] answer exposure log upsert failed (fail-open)', {
+        sessionId: args.session.id, messageId: message.id, error: error instanceof Error ? error.message : String(error),
+      });
+      break;
+    }
+  }
+  return written;
+}
+
+/** 只读日志 API（service 层）：按 user/path/session 读取独立 answer_exposure_log 行（不含学习者原文，只含 hash/diagnostics）。 */
+export async function listAnswerExposureLogs(params: { userId: string; pathId?: string | null; sessionId?: string | null; limit?: number }): Promise<AnswerExposureLogRecord[]> {
+  const db = exposureLogDb();
+  if (!db || typeof db.findMany !== 'function') return [];
+  const where: Record<string, unknown> = { userId: params.userId };
+  if (params.pathId) where.pathId = params.pathId;
+  if (params.sessionId) where.sessionId = params.sessionId;
+  const limit = Math.max(1, Math.min(200, Math.floor(Number(params.limit ?? 50) || 50)));
+  const rows = await db.findMany({ where, orderBy: { occurredAt: 'desc' }, take: limit });
+  return rows.map((row) => ({
+    id: String(row.id ?? ''), eventId: String(row.eventId ?? ''), userId: String(row.userId ?? ''),
+    pathId: typeof row.pathId === 'string' ? row.pathId : null, taskId: typeof row.taskId === 'string' ? row.taskId : null,
+    sessionId: String(row.sessionId ?? ''), messageId: Number(row.messageId ?? 0),
+    mode: String(row.mode ?? ''), decisionSource: String(row.decisionSource ?? ''), cap: String(row.cap ?? ''), lexicalCap: String(row.lexicalCap ?? ''),
+    semanticCap: typeof row.semanticCap === 'string' ? row.semanticCap : null, semanticOk: typeof row.semanticOk === 'boolean' ? row.semanticOk : null,
+    exposureUnavailable: row.exposureUnavailable === true, occurredAt: row.occurredAt instanceof Date ? row.occurredAt.toISOString() : String(row.occurredAt ?? ''),
+    payload: (() => { try { const parsed = JSON.parse(String(row.payload ?? '')); return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null; } catch { return null; } })(),
+  }));
+}
+
+// ─────────────────────── C8: durable judge writer (DB-backed pending queue) ───────────────────────
+export type TransferEvidenceJobStatus = 'pending' | 'judging' | 'completed' | 'failed';
+export interface TransferEvidenceJobPayload {
+  schemaVersion: 'transfer-evidence-job-v1';
+  status: TransferEvidenceJobStatus;
+  session: { id: string; userId: string; learningPathId: string; taskId: string; mode: string };
+  context?: TransferEvidenceContext;
+  messages?: TransferEvidenceMessage[];
+  shadow?: boolean;
+  shadowModel?: string;
+  timeoutMs?: number;
+  exposureMode?: ExposureDecisionMode;
+  attempts: number;
+  maxAttempts: number;
+  nextRunAt: string | null;
+  lastError: string | null;
+  evidenceUnavailable: boolean;
+  createdAt: string;
+  updatedAt: string;
+  result?: { written: number; active: number; needsReview: number; capped: number; exposed: number; reasons: string[] };
+}
+export interface TransferEvidenceDrainResult {
+  scanned: number; due: number; attempted: number; succeeded: number; stillPending: number; exhausted: number;
+  written: number; evidenceUnavailable: number; jobIds: string[];
+}
+interface JobProjectionDb {
+  upsert?: (args: Record<string, unknown>) => Promise<unknown>;
+  findMany?: (args: Record<string, unknown>) => Promise<Array<{ id?: string; payload?: string }>>;
+}
+function jobKeyForSession(sessionId: string): string { return TRANSFER_JOB_PREFIX + sessionId; }
+function jobRowIdFor(sessionId: string): string { return 'tevjob_' + createHash('sha1').update(jobKeyForSession(sessionId), 'utf8').digest('hex').slice(0, 24); }
+function jobProjectionDb(): JobProjectionDb | null {
+  const db = (prisma as unknown as { learner_projections?: JobProjectionDb }).learner_projections;
+  return db && typeof db === 'object' ? db : null;
+}
+function retryDelayFor(attempts: number): number { return Math.min(10 * 60_000, TRANSFER_JOB_RETRY_BASE_MS * 2 ** Math.max(0, attempts - 1)); }
+function jobSummary(result: TransferEvidenceWriteResult): NonNullable<TransferEvidenceJobPayload['result']> {
+  return { written: result.written, active: result.active, needsReview: result.needsReview, capped: result.capped, exposed: result.exposed, reasons: result.reasons };
+}
+async function persistTransferEvidenceJob(job: TransferEvidenceJobPayload): Promise<boolean> {
+  const db = jobProjectionDb();
+  if (!db || typeof db.upsert !== 'function') return false;
+  try {
+    const key = jobKeyForSession(job.session.id);
+    await db.upsert({
+      where: { projectionKey: key },
+      create: { id: jobRowIdFor(job.session.id), projectionKey: key, userId: job.session.userId, scope: TRANSFER_JOB_SCOPE, pathId: job.session.learningPathId, taskId: job.session.taskId, version: 1, payload: JSON.stringify(job), generatedAt: new Date(job.updatedAt) },
+      update: { payload: JSON.stringify(job), generatedAt: new Date(job.updatedAt), pathId: job.session.learningPathId, taskId: job.session.taskId },
+    });
+    return true;
+  } catch (error) {
+    logger.warn('[transfer-evidence] judge job persist failed (fail-open)', { sessionId: job.session.id, error: error instanceof Error ? error.message : String(error) });
+    return false;
+  }
+}
+async function readTransferEvidenceJobs(params: { userId?: string; pathId?: string } = {}): Promise<Array<{ id: string; job: TransferEvidenceJobPayload }>> {
+  const db = jobProjectionDb();
+  if (!db || typeof db.findMany !== 'function') return [];
+  try {
+    const where: Record<string, unknown> = { scope: TRANSFER_JOB_SCOPE };
+    if (params.userId) where.userId = params.userId;
+    if (params.pathId) where.pathId = params.pathId;
+    const rows = await db.findMany({ where, orderBy: { updatedAt: 'asc' }, take: 200 });
+    const out: Array<{ id: string; job: TransferEvidenceJobPayload }> = [];
+    for (const row of rows) {
+      try {
+        const job = JSON.parse(String(row?.payload ?? '')) as TransferEvidenceJobPayload;
+        if (job && job.schemaVersion === 'transfer-evidence-job-v1' && job.session && typeof job.session.id === 'string') {
+          out.push({ id: String(row.id ?? jobRowIdFor(job.session.id)), job });
+        }
+      } catch { /* ignore malformed job rows */ }
+    }
+    return out;
+  } catch (error) {
+    logger.warn('[transfer-evidence] judge job read failed (fail-open)', { error: error instanceof Error ? error.message : String(error) });
+    return [];
+  }
+}
+
+function makeEmptyWrite(): TransferEvidenceWriteResult {
+  return { written: 0, skipped: 0, reasons: [], rowIds: [], needsReview: 0, active: 0, capped: 0, exposed: 0 };
+}
+
+interface ExecuteJobDeps {
+  judge: TransferEvidenceJudge;
+  shadowJudge?: TransferEvidenceJudge;
+  exposureJudge?: SemanticExposureJudge;
+  exposureTimeoutMs?: number;
+  now?: Date;
+}
+
+async function executeTransferEvidenceJob(job: TransferEvidenceJobPayload, deps: ExecuteJobDeps): Promise<{ result: TransferEvidenceWriteResult; evidenceUnavailable: boolean }> {
+  const session = job.session;
+  const context = job.context ?? {};
+  const messages = Array.isArray(job.messages) ? job.messages : [];
   const criteriaByKc = buildTransferCriteriaByKc(context);
-  if (criteriaByKc.size === 0) return { ...empty, reasons: ['no-truthcard-criteria'] };
-  const userMessages = messages.filter((m) => m.role === 'user' && typeof m.content === 'string' && m.content.trim().length > 0);
-  if (userMessages.length === 0) return { ...empty, reasons: ['no-user-messages'] };
-  const judge = args.judge ?? defaultJudge;
-  const timeoutMs = args.timeoutMs ?? JUDGE_TIMEOUT_MS;
-  const shadowEnabled = args.shadow === false ? false : (args.shadow === true || args.shadowJudge != null);
-  const shadowJudge = args.shadowJudge ?? runTransferShadowJudge;
-  const requestedShadowModel = str(args.shadowModel) || str(process.env.TRANSFER_EVIDENCE_SHADOW_MODEL) || DEFAULT_TRANSFER_SHADOW_JUDGE_MODEL;
+  const timeoutMs = job.timeoutMs ?? JUDGE_TIMEOUT_MS;
+  const mode = exposureModeOf({ exposureMode: job.exposureMode, exposureJudge: deps.exposureJudge });
+  let semanticOutcome: SemanticExposureOutcome | null = null;
+  const semanticByMessage = new Map<number, SemanticExposureDecision>();
+  if (mode !== 'off') {
+    const exposureJudge = deps.exposureJudge ?? runSemanticExposureJudge;
+    try {
+      const rawOut = await withTimeout(exposureJudge(buildSemanticExposureJudgeInput(session.id, messages)), deps.exposureTimeoutMs ?? EXPOSURE_JUDGE_TIMEOUT_MS);
+      const validated = validateSemanticExposureDecisions({ rawDecisions: Array.isArray(rawOut?.decisions) ? rawOut.decisions : [], messages });
+      semanticOutcome = { mode, ok: true, model: str(rawOut?.model) || null, decisions: validated.decisions, invalidDecisions: validated.invalid };
+      for (const decision of validated.decisions) semanticByMessage.set(decision.messageId, decision);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : String(error);
+      semanticOutcome = { mode, ok: false, model: null, decisions: [], invalidDecisions: 0, error: code };
+      logger.warn('[transfer-evidence] semantic exposure judge unavailable (fail-open; no lexical fallback in on-mode)', { sessionId: session.id, mode, error: code });
+    }
+  }
+  // 独立 exposure 日志先写：即使 judge 失败/0 候选也留下暴露日志。
+  const exposureLogsWritten = await writeAnswerExposureLogs({ session, messages, mode, semanticOutcome, semanticByMessage, now: deps.now });
+  const shadowEnabled = job.shadow === false ? false : (job.shadow === true || deps.shadowJudge != null);
+  const shadowJudge = deps.shadowJudge ?? runTransferShadowJudge;
+  const requestedShadowModel = str(job.shadowModel) || str(process.env.TRANSFER_EVIDENCE_SHADOW_MODEL) || DEFAULT_TRANSFER_SHADOW_JUDGE_MODEL;
   let output: TransferEvidenceJudgeOutput;
   let shadowSettled: PromiseSettledResult<TransferEvidenceJudgeOutput> | null = null;
   if (shadowEnabled) {
-    // A、B 并发（各自独立 timeout）；B 只做影子，不改变 A 的写行/active 资格。
     const [aResult, bResult] = await Promise.allSettled([
-      withTimeout(judge({ context, criteriaByKc, messages }), timeoutMs),
+      withTimeout(deps.judge({ context, criteriaByKc, messages }), timeoutMs),
       withTimeout(shadowJudge({ context, criteriaByKc, messages }), timeoutMs),
     ]);
     shadowSettled = bResult;
     if (aResult.status === 'rejected') {
       const code = aResult.reason instanceof Error ? aResult.reason.message : String(aResult.reason);
-      logger.warn('[transfer-evidence] judge failed/timed out; 0 rows (fail-open, no fallback)', {
-        sessionId: session.id, userId: session.userId, error: code,
-      });
-      return { ...empty, reasons: ['judge-failed:' + code] };
+      logger.warn('[transfer-evidence] judge failed/timed out; 0 rows (fail-open, no fallback)', { sessionId: session.id, userId: session.userId, error: code });
+      return { result: { ...makeEmptyWrite(), reasons: ['judge-failed:' + code], exposureLogsWritten, exposureMode: mode }, evidenceUnavailable: true };
     }
     output = aResult.value;
   } else {
     try {
-      output = await withTimeout(judge({ context, criteriaByKc, messages }), timeoutMs);
+      output = await withTimeout(deps.judge({ context, criteriaByKc, messages }), timeoutMs);
     } catch (error) {
       const code = error instanceof Error ? error.message : String(error);
-      logger.warn('[transfer-evidence] judge failed/timed out; 0 rows (fail-open, no fallback)', {
-        sessionId: session.id, userId: session.userId, error: code,
-      });
-      return { ...empty, reasons: ['judge-failed:' + code] };
+      logger.warn('[transfer-evidence] judge failed/timed out; 0 rows (fail-open, no fallback)', { sessionId: session.id, userId: session.userId, error: code });
+      return { result: { ...makeEmptyWrite(), reasons: ['judge-failed:' + code], exposureLogsWritten, exposureMode: mode }, evidenceUnavailable: true };
     }
   }
   const proposals = Array.isArray(output?.candidates) ? output.candidates.slice(0, MAX_JUDGE_CANDIDATES) : [];
@@ -816,7 +1167,6 @@ export async function emitTransferEvidenceForSession(args: {
     seen.add(dedupeKey);
     validValues.push(value);
   }
-
   let shadowOutcome: TransferJudgeShadowOutcome | undefined;
   let shadowSummary: TransferJudgeAgreementSummary | null = null;
   if (shadowEnabled) {
@@ -824,15 +1174,9 @@ export async function emitTransferEvidenceForSession(args: {
       const bOutput = shadowSettled.value;
       shadowSummary = compareTransferJudgeOutputs(validValues, Array.isArray(bOutput?.candidates) ? bOutput.candidates : []);
       shadowOutcome = {
-        enabled: true,
-        ok: true,
-        model: str(bOutput?.model) || requestedShadowModel,
-        agree: shadowSummary.agree,
-        disagree: shadowSummary.disagree,
-        substanceAgree: shadowSummary.substanceAgree,
-        missing: shadowSummary.missing,
-        bOnly: shadowSummary.bOnly,
-        bInvalid: shadowSummary.bInvalid,
+        enabled: true, ok: true, model: str(bOutput?.model) || requestedShadowModel,
+        agree: shadowSummary.agree, disagree: shadowSummary.disagree, substanceAgree: shadowSummary.substanceAgree,
+        missing: shadowSummary.missing, bOnly: shadowSummary.bOnly, bInvalid: shadowSummary.bInvalid,
       };
       logger.info('[transfer-evidence] shadow judge summary', {
         sessionId: session.id, modelA: output?.model ?? null, modelB: shadowOutcome.model,
@@ -844,28 +1188,25 @@ export async function emitTransferEvidenceForSession(args: {
         ? (shadowSettled.reason instanceof Error ? shadowSettled.reason.message : String(shadowSettled.reason))
         : 'shadow-not-run';
       shadowOutcome = { enabled: true, ok: false, model: requestedShadowModel, error: reason };
-      logger.warn('[transfer-evidence] shadow judge failed/timed out; A-only evidence unchanged (shadow is non-blocking)', {
-        sessionId: session.id, modelB: requestedShadowModel, error: reason,
-      });
+      logger.warn('[transfer-evidence] shadow judge failed/timed out; A-only evidence unchanged (shadow is non-blocking)', { sessionId: session.id, modelB: requestedShadowModel, error: reason });
     }
   }
   if (proposals.length === 0) {
-    return { ...empty, reasons: ['no-candidates'], ...(shadowOutcome ? { shadow: shadowOutcome } : {}) };
+    return { result: { ...makeEmptyWrite(), reasons: ['no-candidates'], exposureLogsWritten, exposureMode: mode, ...(shadowOutcome ? { shadow: shadowOutcome } : {}) }, evidenceUnavailable: false };
   }
   if (validValues.length === 0) {
-    return { ...empty, skipped, reasons: Array.from(new Set(reasons)).slice(0, 20), ...(shadowOutcome ? { shadow: shadowOutcome } : {}) };
+    return { result: { ...makeEmptyWrite(), skipped, reasons: Array.from(new Set(reasons)).slice(0, 20), exposureLogsWritten, exposureMode: mode, ...(shadowOutcome ? { shadow: shadowOutcome } : {}) }, evidenceUnavailable: false };
   }
-
   for (const value of validValues) {
-    // 代码算 answerExposureLog（只看该 quote 之前的教师消息；message 与 quote 双 scope 取更严），
-    // judge 的 independence 只能被降、不能被升。
     const userMessage = messages.find((m) => m.id === value.messageId);
-    const exposureLog = deriveAnswerExposureLog({
+    const lexicalLog = deriveAnswerExposureLog({
       text: userMessage?.content ?? value.quote.text,
       quoteText: value.quote.text,
       messageId: value.messageId,
       messages,
     });
+    const semanticDecision = semanticByMessage.get(value.messageId) ?? null;
+    const exposureLog = composeAnswerExposureLog(lexicalLog, semanticOutcome, mode, semanticDecision);
     const cappedValue = applyAnswerExposureCap(value, exposureLog);
     const eventId = `tr:${session.id}:${value.messageId}:${value.kcId}:${value.criterionId}`;
     const evidenceKey = 'transfer:evidence';
@@ -909,60 +1250,206 @@ export async function emitTransferEvidenceForSession(args: {
       ...(judgeShadow ? { judgeShadow } : {}),
       answerExposureLog: cappedValue.answerExposureLog,
       independenceCap: cappedValue.independenceCap,
+      ...(semanticOutcome ? { semanticExposure: { mode, ok: semanticOutcome.ok, model: semanticOutcome.model, invalidDecisions: semanticOutcome.invalidDecisions, ...(semanticOutcome.error ? { error: semanticOutcome.error } : {}) } } : {}),
       taskId: session.taskId,
     };
     await prisma.learner_evidence.upsert({
       where: { eventId_evidenceKey: { eventId, evidenceKey } },
       create: {
-        id,
-        eventId,
-        evidenceKey,
-        userId: session.userId,
-        pathId: session.learningPathId,
-        taskId: session.taskId,
-        sessionId: session.id,
-        evidenceType: 'transfer:evidence',
-        actorType: 'user',
-        sourceType: 'dialogue',
-        scorerType: 'model-rubric',
-        measurementType: 'transfer',
-        payload: JSON.stringify(payload),
-        confidence: cappedValue.confidence,
-        occurredAt: cappedValue.occurredAt,
+        id, eventId, evidenceKey, userId: session.userId, pathId: session.learningPathId, taskId: session.taskId,
+        sessionId: session.id, evidenceType: 'transfer:evidence', recordClass: 'evidence', actorType: 'user', sourceType: 'dialogue',
+        scorerType: 'model-rubric', measurementType: 'transfer', payload: JSON.stringify(payload),
+        confidence: cappedValue.confidence, occurredAt: cappedValue.occurredAt,
       },
-      update: {
-        payload: JSON.stringify(payload),
-        confidence: cappedValue.confidence,
-        occurredAt: cappedValue.occurredAt,
-      },
+      update: { payload: JSON.stringify(payload), confidence: cappedValue.confidence, occurredAt: cappedValue.occurredAt, recordClass: 'evidence' },
     });
     rowIds.push(id);
     if (exposureLog.cap !== 'none') {
       exposed += 1;
       logger.info('[transfer-evidence] answer exposure detected; independence capped (code-side)', {
-        sessionId: session.id,
-        messageId: value.messageId,
-        kcId: value.kcId,
-        criterionId: value.criterionId,
-        cap: exposureLog.cap,
-        originalIndependence: cappedValue.independenceCap.original,
-        finalIndependence: cappedValue.independenceCap.final,
-        maxCommonChars: exposureLog.maxCommonChars,
-        overlapRatio: exposureLog.overlapRatio,
+        sessionId: session.id, messageId: value.messageId, kcId: value.kcId, criterionId: value.criterionId,
+        cap: exposureLog.cap, decisionSource: exposureLog.decisionSource ?? 'lexical-guard',
+        originalIndependence: cappedValue.independenceCap.original, finalIndependence: cappedValue.independenceCap.final,
+        maxCommonChars: exposureLog.maxCommonChars, overlapRatio: exposureLog.overlapRatio,
       });
     }
     if (cappedValue.independenceCap.applied) capped += 1;
     if (cappedValue.status === 'active') active += 1; else needsReview += 1;
   }
   return {
-    written: rowIds.length,
-    skipped,
-    reasons: Array.from(new Set(reasons)).slice(0, 20),
-    rowIds,
-    needsReview,
-    active,
-    capped,
-    exposed,
-    ...(shadowOutcome ? { shadow: shadowOutcome } : {}),
+    result: {
+      written: rowIds.length, skipped, reasons: Array.from(new Set(reasons)).slice(0, 20), rowIds, needsReview, active, capped, exposed,
+      exposureLogsWritten, exposureMode: mode,
+      ...(shadowOutcome ? { shadow: shadowOutcome } : {}),
+    },
+    evidenceUnavailable: false,
   };
+}
+
+/**
+ * 为一节已收束的课堂产出 transfer:evidence（C8：先落 DB-backed job，再 judge；失败留 pending 供重试）。
+ * 默认 enabled=false（零成本、零行为变化）；幂等：同 (session,message,kc,criterion) 的 eventId 固定。
+ * judge 失败/超时 → 0 行（fail-open，不回落旧证据）；job 落 pending 并标 evidenceUnavailable。
+ */
+export async function emitTransferEvidenceForSession(args: {
+  session: { id: string; userId: string; learningPathId?: string | null; taskId?: string | null; mode?: string | null };
+  context: TransferEvidenceContext;
+  messages: TransferEvidenceMessage[];
+  enabled?: boolean;
+  judge?: TransferEvidenceJudge;
+  timeoutMs?: number;
+  /** 影子第二 judge：只记录 B 与一致性，不改变 A 的 active/gateEligible 资格。 */
+  shadow?: boolean;
+  shadowJudge?: TransferEvidenceJudge;
+  shadowModel?: string;
+  /** C7 语义 exposure：off（默认，旧词面守卫）/ shadow（只留痕）/ on（语义决定，失败 fail-open 不回退词面）。 */
+  exposureMode?: ExposureDecisionMode;
+  exposureJudge?: SemanticExposureJudge;
+  exposureTimeoutMs?: number;
+}): Promise<TransferEvidenceWriteResult> {
+  const empty = makeEmptyWrite();
+  const { session, context, messages, enabled = false } = args;
+  if (!enabled) return { ...empty, reasons: ['evidence-v2-disabled'] };
+  if (session.mode && session.mode !== 'tutor') return { ...empty, reasons: ['session-mode-not-tutor'] };
+  if (!session.id || !session.userId || !session.learningPathId || !session.taskId) {
+    return { ...empty, reasons: ['session-identity-incomplete'] };
+  }
+  const criteriaByKc = buildTransferCriteriaByKc(context);
+  if (criteriaByKc.size === 0) return { ...empty, reasons: ['no-truthcard-criteria'] };
+  const userMessages = messages.filter((m) => m.role === 'user' && typeof m.content === 'string' && m.content.trim().length > 0);
+  if (userMessages.length === 0) return { ...empty, reasons: ['no-user-messages'] };
+  const nowIso = new Date().toISOString();
+  const jobBase: TransferEvidenceJobPayload = {
+    schemaVersion: 'transfer-evidence-job-v1', status: 'judging',
+    session: { id: session.id, userId: session.userId, learningPathId: session.learningPathId, taskId: session.taskId, mode: session.mode ?? 'tutor' },
+    context, messages, shadow: args.shadow, shadowModel: args.shadowModel, timeoutMs: args.timeoutMs, exposureMode: args.exposureMode,
+    attempts: 0, maxAttempts: TRANSFER_JOB_MAX_ATTEMPTS, nextRunAt: null, lastError: null, evidenceUnavailable: false,
+    createdAt: nowIso, updatedAt: nowIso,
+  };
+  const persisted = await persistTransferEvidenceJob(jobBase);
+  const jobId = persisted ? jobRowIdFor(session.id) : undefined;
+  const deps: ExecuteJobDeps = { judge: args.judge ?? defaultJudge, shadowJudge: args.shadowJudge, exposureJudge: args.exposureJudge, exposureTimeoutMs: args.exposureTimeoutMs };
+  try {
+    const { result, evidenceUnavailable } = await executeTransferEvidenceJob(jobBase, deps);
+    if (evidenceUnavailable) {
+      const attempts = 1;
+      const willRetry = attempts < jobBase.maxAttempts;
+      const updated: TransferEvidenceJobPayload = {
+        ...jobBase, status: willRetry ? 'pending' : 'failed', attempts,
+        nextRunAt: willRetry ? new Date(Date.now() + retryDelayFor(attempts)).toISOString() : null,
+        lastError: result.reasons.join(',').slice(0, 500), evidenceUnavailable: true, updatedAt: new Date().toISOString(), result: jobSummary(result),
+      };
+      const saved = await persistTransferEvidenceJob(updated);
+      return { ...result, evidenceUnavailable: true, ...(saved ? { jobId, jobStatus: updated.status, retryScheduled: willRetry } : {}) };
+    }
+    const completed: TransferEvidenceJobPayload = {
+      schemaVersion: 'transfer-evidence-job-v1', status: 'completed', session: jobBase.session,
+      attempts: 1, maxAttempts: jobBase.maxAttempts, nextRunAt: null, lastError: null, evidenceUnavailable: false,
+      createdAt: jobBase.createdAt, updatedAt: new Date().toISOString(), result: jobSummary(result),
+    };
+    const saved = await persistTransferEvidenceJob(completed);
+    return { ...result, evidenceUnavailable: false, ...(saved ? { jobId, jobStatus: 'completed', retryScheduled: false } : {}) };
+  } catch (error) {
+    const code = error instanceof Error ? error.message : String(error);
+    logger.warn('[transfer-evidence] durable job execution failed; queued for retry (fail-open)', { sessionId: session.id, error: code });
+    const attempts = 1;
+    const willRetry = attempts < jobBase.maxAttempts;
+    const updated: TransferEvidenceJobPayload = {
+      ...jobBase, status: willRetry ? 'pending' : 'failed', attempts,
+      nextRunAt: willRetry ? new Date(Date.now() + retryDelayFor(attempts)).toISOString() : null,
+      lastError: code.slice(0, 500), evidenceUnavailable: true, updatedAt: new Date().toISOString(),
+    };
+    const saved = await persistTransferEvidenceJob(updated);
+    return { ...empty, reasons: ['emit-failed:' + code], evidenceUnavailable: true, ...(saved ? { jobId, jobStatus: updated.status, retryScheduled: willRetry } : {}) };
+  }
+}
+
+/**
+ * 重试 DB 中到期（nextRunAt<=now）的 pending transfer-evidence job：judge 成功 → 写 row + job completed；
+ * 再失败 → 退避回 pending；达到 maxAttempts → failed 且 evidenceUnavailable。
+ * 由进程级轮询/运维脚本调用；不抛错（逐 job fail-open，便于 review/启动链安全调用）。
+ */
+export async function drainPendingTransferEvidenceJobs(options: {
+  userId?: string; pathId?: string; limit?: number; now?: Date;
+  judge?: TransferEvidenceJudge; shadowJudge?: TransferEvidenceJudge; exposureJudge?: SemanticExposureJudge;
+  exposureMode?: ExposureDecisionMode; exposureTimeoutMs?: number;
+} = {}): Promise<TransferEvidenceDrainResult> {
+  const now = options.now ?? new Date();
+  const limit = Math.max(1, Math.min(20, options.limit ?? 5));
+  const rows = await readTransferEvidenceJobs({ userId: options.userId, pathId: options.pathId });
+  const due = rows.filter(({ job }) => job.status === 'pending' && (!job.nextRunAt || new Date(job.nextRunAt).getTime() <= now.getTime()));
+  const out: TransferEvidenceDrainResult = { scanned: rows.length, due: due.length, attempted: 0, succeeded: 0, stillPending: 0, exhausted: 0, written: 0, evidenceUnavailable: 0, jobIds: [] };
+  for (const { id, job } of due.slice(0, limit)) {
+    if (!job.context || !Array.isArray(job.messages)) {
+      const updated: TransferEvidenceJobPayload = { ...job, status: 'failed', lastError: 'job-snapshot-missing', evidenceUnavailable: true, updatedAt: new Date().toISOString() };
+      await persistTransferEvidenceJob(updated);
+      out.exhausted += 1; out.evidenceUnavailable += 1; out.jobIds.push(id);
+      continue;
+    }
+    out.attempted += 1; out.jobIds.push(id);
+    const attempts = Math.max(0, Number(job.attempts) || 0) + 1;
+    const deps: ExecuteJobDeps = {
+      judge: options.judge ?? defaultJudge,
+      shadowJudge: options.shadowJudge,
+      exposureJudge: options.exposureJudge,
+      exposureTimeoutMs: options.exposureTimeoutMs,
+      now,
+    };
+    try {
+      const jobForRun: TransferEvidenceJobPayload = { ...job, exposureMode: options.exposureMode ?? job.exposureMode, attempts };
+      const { result, evidenceUnavailable } = await executeTransferEvidenceJob(jobForRun, deps);
+      if (evidenceUnavailable) {
+        const willRetry = attempts < Math.max(1, Number(job.maxAttempts) || TRANSFER_JOB_MAX_ATTEMPTS);
+        const updated: TransferEvidenceJobPayload = {
+          ...job, status: willRetry ? 'pending' : 'failed', attempts,
+          nextRunAt: willRetry ? new Date(now.getTime() + retryDelayFor(attempts)).toISOString() : null,
+          lastError: result.reasons.join(',').slice(0, 500), evidenceUnavailable: true, updatedAt: new Date().toISOString(), result: jobSummary(result),
+        };
+        await persistTransferEvidenceJob(updated);
+        out.evidenceUnavailable += 1;
+        if (willRetry) out.stillPending += 1; else out.exhausted += 1;
+        continue;
+      }
+      const completed: TransferEvidenceJobPayload = {
+        schemaVersion: 'transfer-evidence-job-v1', status: 'completed', session: job.session, attempts,
+        maxAttempts: job.maxAttempts, nextRunAt: null, lastError: null, evidenceUnavailable: false,
+        createdAt: job.createdAt, updatedAt: new Date().toISOString(), result: jobSummary(result),
+      };
+      await persistTransferEvidenceJob(completed);
+      out.succeeded += 1; out.written += result.written;
+    } catch (error) {
+      const code = error instanceof Error ? error.message : String(error);
+      const willRetry = attempts < Math.max(1, Number(job.maxAttempts) || TRANSFER_JOB_MAX_ATTEMPTS);
+      const updated: TransferEvidenceJobPayload = {
+        ...job, status: willRetry ? 'pending' : 'failed', attempts,
+        nextRunAt: willRetry ? new Date(now.getTime() + retryDelayFor(attempts)).toISOString() : null,
+        lastError: code.slice(0, 500), evidenceUnavailable: true, updatedAt: new Date().toISOString(),
+      };
+      await persistTransferEvidenceJob(updated);
+      out.evidenceUnavailable += 1;
+      if (willRetry) out.stillPending += 1; else out.exhausted += 1;
+    }
+  }
+  return out;
+}
+
+let transferEvidenceQueueTimer: NodeJS.Timeout | null = null;
+
+/** 启动进程内 DB 队列轮询（unref，不阻止退出）；返回停止函数。重复调用幂等。 */
+export function startTransferEvidenceQueueWorker(options: { intervalMs?: number } = {}): () => void {
+  if (transferEvidenceQueueTimer) return () => {};
+  const envMs = Number(process.env.TRANSFER_EVIDENCE_QUEUE_POLL_MS);
+  const intervalMs = options.intervalMs ?? (Number.isFinite(envMs) && envMs >= 5000 ? envMs : 60_000);
+  transferEvidenceQueueTimer = setInterval(() => {
+    void drainPendingTransferEvidenceJobs({ limit: 3 }).catch((error) => {
+      logger.warn('[transfer-evidence] durable queue drain failed (will retry next tick)', { error: error instanceof Error ? error.message : String(error) });
+    });
+  }, intervalMs);
+  transferEvidenceQueueTimer.unref?.();
+  return () => { if (transferEvidenceQueueTimer) { clearInterval(transferEvidenceQueueTimer); transferEvidenceQueueTimer = null; } };
+}
+
+// 进程启动即恢复 DB pending job（模块被 teaching-session-end 引入）；测试环境不自动起定时器。
+if (process.env.NODE_ENV !== 'test' && !process.env.JEST_WORKER_ID && process.env.TRANSFER_EVIDENCE_QUEUE_POLL !== '0') {
+  startTransferEvidenceQueueWorker();
 }

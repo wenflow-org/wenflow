@@ -6,10 +6,19 @@ import {
   runWithBackgroundJobContext,
   type BackgroundJobTraceContext,
 } from '../background-job.context';
-import { enrichLearningPathWithAnderson } from '../../learning/generation/stage-enrichment';
-import { buildPreviousStageOutcome, type PreviousStageOutcome } from '../../learning/generation/progressive-design';
-import { resetGenerationRunFenceForRetry } from '../../learning/generation/run-lifecycle';
 import type { GeneratePathData } from '../../learning/learning.types';
+import type { PreviousStageOutcome } from '../../learning/generation/progressive-design';
+import type { enrichLearningPathWithAnderson as EnrichLearningPathWithAnderson } from '../../learning/generation/stage-enrichment';
+import type { buildPreviousStageOutcome as BuildPreviousStageOutcome } from '../../learning/generation/progressive-design';
+import type { createAndClaimGenerationRun as CreateAndClaimGenerationRun, resetGenerationRunFenceForRetry as ResetGenerationRunFenceForRetry, updatePathGenerationStatus as UpdatePathGenerationStatus } from '../../learning/generation/run-lifecycle';
+import { getJobDependency } from '../../../core/followup-job-actions';
+
+/** 取 bootstrap 组合根注入的领域依赖（未安装即抛错；workers 在 bootstrap 安装后才启动）。 */
+function requireJobDependency<T extends (...args: never[]) => unknown>(name: string): T {
+  const dependency = getJobDependency(name);
+  if (!dependency) throw new Error(`JOB_DEPENDENCY_NOT_INSTALLED:${name}`);
+  return dependency as unknown as T;
+}
 
 /**
  * 学习路径域的后台任务 handler（Phase 2.4）。
@@ -129,8 +138,8 @@ async function runEnrichmentJob(
 async function refreshStateReviewAfterStageDesign(userId: string | null | undefined, pathId: string, jobId: string): Promise<void> {
   if (!userId) return;
   try {
-    const { learnerStateReviewService } = await import('../../learner/LearnerStateReviewService');
-    learnerStateReviewService.refreshInBackground(userId, pathId);
+    const refreshInBackground = requireJobDependency<(...args: [string, string]) => void>('learnerStateReview.refreshInBackground');
+    refreshInBackground(userId, pathId);
   } catch (error) {
     logger.warn('[background-jobs] 阶段设计完成后状态评审刷新入队失败（fail-open）', {
       jobId,
@@ -166,6 +175,7 @@ const handlePathEnrichment: BackgroundJobHandler<PathEnrichmentJobPayload> = asy
     });
     const takenOverByNewRun = !!path?.activeGenerationRunId && path.activeGenerationRunId !== payload.runId;
     if (path && !takenOverByNewRun) {
+      const resetGenerationRunFenceForRetry = requireJobDependency<typeof ResetGenerationRunFenceForRetry>('learningPath.resetGenerationRunFenceForRetry');
       const resetOk = await resetGenerationRunFenceForRetry(payload.pathId, payload.runId);
       if (!resetOk) {
         // 复位事务失败（SQLite busy 等）不能继续 enrich：那会读到 failed run，被
@@ -183,7 +193,7 @@ const handlePathEnrichment: BackgroundJobHandler<PathEnrichmentJobPayload> = asy
   }
   await runEnrichmentJob('阶段任务设计', job.jobId, () =>
     runWithBackgroundJobContext(payload.context, () =>
-      enrichLearningPathWithAnderson(
+      requireJobDependency<typeof EnrichLearningPathWithAnderson>('learningPath.enrich')(
         payload.pathId,
         payload.runId,
         rehydratePathEnrichmentData(payload.data),
@@ -208,17 +218,14 @@ const handleStageDesignNext: BackgroundJobHandler<StageDesignNextJobPayload> = a
 ) => {
   const { pathId, userId, nextMilestoneId, nextStageNumber, previousStageNumber } = payload;
   await runWithBackgroundJobContext(payload.context, async () => {
-    const previousStageOutcome = await buildPreviousStageOutcome(
+    const previousStageOutcome = await requireJobDependency<typeof BuildPreviousStageOutcome>('learningPath.buildPreviousStageOutcome')(
       pathId,
       userId,
       previousStageNumber
     );
-    const { createAndClaimGenerationRun, updatePathGenerationStatus } = await import(
-      '../../learning/generation/run-lifecycle'
-    );
-    const { enrichLearningPathWithAnderson: enrich } = await import(
-      '../../learning/generation/stage-enrichment'
-    );
+    const createAndClaimGenerationRun = requireJobDependency<typeof CreateAndClaimGenerationRun>('learningPath.createAndClaimGenerationRun');
+    const updatePathGenerationStatus = requireJobDependency<typeof UpdatePathGenerationStatus>('learningPath.updatePathGenerationStatus');
+    const enrich = requireJobDependency<typeof EnrichLearningPathWithAnderson>('learningPath.enrich');
     const path = await prisma.learning_paths.findUnique({
       where: { id: pathId },
       select: {

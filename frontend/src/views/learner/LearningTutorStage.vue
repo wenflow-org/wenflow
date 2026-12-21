@@ -368,6 +368,7 @@
       :contract-core-kcs="contractCoreKcs"
       :contract-covered-count="contractCoveredCount"
       :lesson-report="lessonReport"
+      :truth-table="evidenceTruthTable"
       :independent-progress-label="independentProgressLabel"
       :contract-parking-lot="contractParkingLot"
       :is-dialogue-phase="isDialoguePhase"
@@ -380,6 +381,7 @@
       @start-extension="emit('startExtension')"
       @back="emit('back')"
       @cancel-redirect="emit('cancelRedirect')"
+      @refresh-evidence="emit('refreshEvidence')"
     />
   </section>
 </template>
@@ -477,6 +479,7 @@ defineProps<{
   lastAiIndex: PageValues['lastAiIndex']; lessonAnchor: PageValues['lessonAnchor'];
   lessonContract: PageValues['lessonContract']; lessonPhase: PageValues['lessonPhase'];
   lessonReport: PageValues['lessonReport']; mistakesOpen: PageValues['mistakesOpen'];
+  evidenceTruthTable: PageValues['evidenceTruthTable'];
   msgs: PageValues['msgs']; nearBottom: PageValues['nearBottom'];
   onKpViewKeydown: PageValues['onKpViewKeydown'];
   openingMaterial: PageValues['openingMaterial'];
@@ -570,6 +573,7 @@ const emit = defineEmits<{
   startExtension: [];
   back: [];
   cancelRedirect: [];
+  refreshEvidence: [];
 }>();
 
 /* 多参事件（mark-img-broken / feedback）在模板内联 `$event` 只能拿到首参，

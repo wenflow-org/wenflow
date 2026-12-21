@@ -1,0 +1,251 @@
+{
+  "generatedAt": "2026-12-20T23:40:05.890Z",
+  "window": {
+    "days": 7,
+    "since": "2026-12-13T23:40:05.890Z",
+    "until": "2026-12-20T23:40:05.890Z"
+  },
+  "extraction": {
+    "window": {
+      "days": 7,
+      "since": "2026-12-13T23:40:05.890Z",
+      "until": "2026-12-20T23:40:05.890Z"
+    },
+    "totalRuns": 26,
+    "byStatus": {
+      "accepted": 21,
+      "empty": 5,
+      "all_dropped": 0,
+      "unavailable": 0
+    },
+    "rates": {
+      "accepted": 0.8076923076923077,
+      "empty": 0.19230769230769232,
+      "all_dropped": 0,
+      "unavailable": 0
+    },
+    "rawCandidates": 49,
+    "acceptedCandidates": 48,
+    "droppedCandidates": 1,
+    "dropReasons": {
+      "quote_not_found": 1
+    },
+    "dropReasonShares": {
+      "quote_not_found": 1
+    },
+    "latency": {
+      "n": 26,
+      "avgMs": 30005,
+      "p50Ms": 16676,
+      "p95Ms": 105707,
+      "maxMs": 174659
+    },
+    "latencySources": {
+      "ledgerDurationMs": 26,
+      "promptCallDurationMs": 0
+    },
+    "tokens": {
+      "prompt": 169882,
+      "completion": 20791,
+      "total": 190673,
+      "runsWithUsage": 26
+    },
+    "models": {
+      "deepseek-v4.1-flash": 26
+    },
+    "attribution": {
+      "totalRuns": 26,
+      "withPromptCallId": 26,
+      "withPromptCallIdRate": 1,
+      "joinedPromptCall": 26,
+      "joinedRate": 1,
+      "promptCallNotFound": 0,
+      "promptLogSuccess": 26,
+      "promptLogFailure": 0,
+      "promptLogFailureRate": 0,
+      "promptDriftCount": 0,
+      "promptLogVersion": {
+        "3": 26
+      },
+      "promptLogVersionUnattributed": 0,
+      "promptLogMissingUserId": 0,
+      "promptLogMissingSessionId": 0,
+      "promptLogMissingPathId": 0
+    },
+    "sessions": {
+      "distinct": 26,
+      "multiRunSessions": 0,
+      "latestStatusBySession": {
+        "accepted": 21,
+        "empty": 5
+      }
+    },
+    "byDay": [
+      {
+        "date": "2026-12-18",
+        "runs": 8,
+        "accepted": 8,
+        "empty": 0,
+        "all_dropped": 0,
+        "unavailable": 0
+      },
+      {
+        "date": "2026-12-19",
+        "runs": 8,
+        "accepted": 8,
+        "empty": 0,
+        "all_dropped": 0,
+        "unavailable": 0
+      },
+      {
+        "date": "2026-12-20",
+        "runs": 9,
+        "accepted": 5,
+        "empty": 4,
+        "all_dropped": 0,
+        "unavailable": 0
+      },
+      {
+        "date": "2026-12-21",
+        "runs": 1,
+        "accepted": 0,
+        "empty": 1,
+        "all_dropped": 0,
+        "unavailable": 0
+      }
+    ],
+    "optional": {
+      "cacheHitCount": 0,
+      "cacheHitKnown": 0,
+      "deadlineExceededCount": 0
+    },
+    "promptCallsInWindow": 82,
+    "orphanPromptCalls": 56
+  },
+  "gate": {
+    "window": {
+      "days": 7,
+      "since": "2026-12-13T23:40:05.890Z",
+      "until": "2026-12-20T23:40:05.890Z"
+    },
+    "totalRuns": 9,
+    "ok": 9,
+    "failed": 0,
+    "okRate": 1,
+    "appliedRuns": 0,
+    "byMode": {
+      "shadow": 9
+    },
+    "byTargetKind": {
+      "stage": 2,
+      "lesson": 7
+    },
+    "candidatePool": {
+      "total": 102,
+      "avg": 11.3,
+      "p50": 8,
+      "p95": 23,
+      "max": 23
+    },
+    "fieldFeedTotal": 31,
+    "gateKeptTotal": 31,
+    "keepRate": 0.30392156862745096,
+    "fieldKeepRate": 0.30392156862745096,
+    "avgKeptPerOkRun": 3.4,
+    "appliedCandidateTotal": 5,
+    "decisions": {
+      "total": 102,
+      "keepTrue": 31,
+      "keepTrueRate": 0.30392156862745096,
+      "duplicateFlagged": 15,
+      "anchorAssigned": 53,
+      "anchorAssignedRate": 0.5196078431372549,
+      "droppedDecisionCount": 0,
+      "relevance": {
+        "next_lesson": 39,
+        "next_stage": 61,
+        "low": 2
+      },
+      "novelty": {
+        "novel": 32,
+        "partial": 68,
+        "already_covered": 2
+      },
+      "keptRelevance": {
+        "next_lesson": 1,
+        "next_stage": 30
+      },
+      "keptNovelty": {
+        "novel": 25,
+        "partial": 6
+      }
+    },
+    "latency": {
+      "n": 9,
+      "avgMs": 52794.8,
+      "p50Ms": 56878,
+      "p95Ms": 148442,
+      "maxMs": 148442
+    },
+    "latencySources": {
+      "ledgerDurationMs": 0,
+      "promptCallDurationMs": 9
+    },
+    "errors": {},
+    "attribution": {
+      "totalRuns": 9,
+      "withPromptCallId": 9,
+      "withPromptCallIdRate": 1,
+      "joinedPromptCall": 9,
+      "joinedRate": 1,
+      "promptCallNotFound": 0,
+      "promptLogSuccess": 9,
+      "promptLogFailure": 0,
+      "promptLogFailureRate": 0,
+      "promptDriftCount": 0,
+      "promptLogVersion": {
+        "2": 9
+      },
+      "promptLogVersionUnattributed": 0,
+      "promptLogMissingUserId": 1,
+      "promptLogMissingSessionId": 9,
+      "promptLogMissingPathId": 0
+    },
+    "byDay": [
+      {
+        "date": "2026-12-20",
+        "runs": 2,
+        "ok": 2,
+        "failed": 0,
+        "kept": 10,
+        "pool": 46
+      },
+      {
+        "date": "2026-12-21",
+        "runs": 7,
+        "ok": 7,
+        "failed": 0,
+        "kept": 21,
+        "pool": 56
+      }
+    ],
+    "optional": {
+      "cacheHitCount": 0,
+      "cacheHitKnown": 0,
+      "deadlineExceededCount": 0
+    },
+    "promptCallsInWindow": 43,
+    "orphanPromptCalls": 34
+  },
+  "inputs": {
+    "extractionLedgerRows": 26,
+    "gateLedgerRows": 9,
+    "malformedExtractionRows": 0,
+    "malformedGateRows": 0,
+    "promptLogsJoined": 35,
+    "promptLogsInWindow": {
+      "extraction": 82,
+      "gate": 43
+    }
+  }
+}

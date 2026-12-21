@@ -165,6 +165,17 @@
             </div>
           </li>
         </ol>
+        <!-- 课堂补充发现（只读候选层，A11）：数据来自 concept-graph 的 emergentCandidates（父级传入优先，缺省时
+             展开本节要点浮层后按当前 pathId 懒加载，失败/无数据 fail-open 不显示）。仅作线索、待验证、
+             不计入本课目标与掌握度；无候选时组件自身不渲染，老调用方/老测试零影响。 -->
+        <EmergentCandidatesPanel
+          v-if="kpOpen && candidates.length"
+          class="kp__emergent"
+          :candidates="candidates"
+          audience="teacher"
+          variant="popover"
+          :theme="kpGraphTheme"
+        />
       </div>
     </aside>
   <MistakesDrawer
@@ -186,9 +197,12 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import MkLoading from '@/components/mk/MkLoading.vue';
+import EmergentCandidatesPanel from '@/components/mk/EmergentCandidatesPanel.vue';
+import type { EmergentCandidate } from '@/components/mk/EmergentCandidatesPanel.vue';
 import type { MkGraphEdge, MkGraphNode } from '@/components/mk/MkGraph.vue';
+import { learningAPI } from '@/api/learning';
 import type { LessonPhaseName, LessonPhaseSummary } from '@/api/aiTeaching';
 import type { TeachingFigure as TeachingFigurePayload } from '@/views/learner/learningChat';
 import MistakesDrawer from './MistakesDrawer.vue';
@@ -215,7 +229,9 @@ type MistakeShape = {
 
 const MkGraph = defineAsyncComponent(() => import('@/components/mk/MkGraph.vue'));
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  /** 课堂涌现候选（可选；父级已有 concept-graph 数据时可传入；缺省时展开要点浮层后按 pathId 懒加载）。 */
+  emergentCandidates?: EmergentCandidate[];
   lessonPhase: LessonPhaseSummary | null;
   currentBoard: TeachingFigurePayload | null;
   sessionMistakes: MistakeShape[];
@@ -255,7 +271,9 @@ const props = defineProps<{
   checkpointPending: boolean;
   registerKpBtn: (el: unknown) => void;
   registerKpPanel: (el: unknown) => void;
-}>();
+}>(), {
+  emergentCandidates: () => [],
+});
 
 const emit = defineEmits<{
   (e: 'scroll-to-phase', phase: LessonPhaseName): void;
@@ -291,4 +309,41 @@ function jumpPhase(step: { phase: LessonPhaseName; done: boolean; current: boole
   emit('scroll-to-phase', step.phase);
   if (props.kpOpen) props.toggleKp();
 }
+
+/* ---------- 课堂补充发现（A11，只读候选层） ----------
+   数据源：concept-graph 的 data.emergentCandidates。父级若已持有并传入 emergentCandidates 则直接用；
+   否则在「本节要点」浮层展开时按当前 pathId 懒加载一次（只读 GET，不写库、不改本课目标）。
+   失败/超时/无字段 → fail-open 为空（候选层不显示），绝不影响要点/图谱本身的展示与交互；
+   pathId 切换时丢弃过期响应，避免把上一路径的候选显示到当前课。 */
+const loadedCandidates = ref<EmergentCandidate[]>([]);
+const candidatesLoadedFor = ref('');
+const candidates = computed<EmergentCandidate[]>(() => (
+  Array.isArray(props.emergentCandidates) && props.emergentCandidates.length > 0
+    ? props.emergentCandidates
+    : loadedCandidates.value
+));
+async function loadEmergentCandidates(pathId: string): Promise<void> {
+  if (!pathId || candidatesLoadedFor.value === pathId) return;
+  candidatesLoadedFor.value = pathId;
+  try {
+    const data = (await learningAPI.getConceptGraph({ pathId })) as { emergentCandidates?: EmergentCandidate[] } | null;
+    if (candidatesLoadedFor.value !== pathId) return;
+    loadedCandidates.value = Array.isArray(data?.emergentCandidates) ? data!.emergentCandidates! : [];
+  } catch {
+    // 失败允许下次展开重试；不弹错、不写 console，不影响要点
+    if (candidatesLoadedFor.value === pathId) candidatesLoadedFor.value = '';
+  }
+}
+watch(
+  () => [props.kpOpen, props.pathId] as const,
+  ([open, pathId]) => {
+    const pid = String(pathId || '');
+    if (!open || !pid) return;
+    // 父级已传入候选（非空）时以父级数据为准，不再重复请求
+    if (Array.isArray(props.emergentCandidates) && props.emergentCandidates.length > 0) return;
+    if (candidatesLoadedFor.value && candidatesLoadedFor.value !== pid) loadedCandidates.value = [];
+    void loadEmergentCandidates(pid);
+  },
+  { immediate: true },
+);
 </script>

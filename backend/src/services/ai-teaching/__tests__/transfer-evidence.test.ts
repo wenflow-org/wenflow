@@ -19,23 +19,60 @@ const mockUpsert = jest.fn(async (args: MockUpsertArgs) => {
   return created;
 });
 const mockExecute = jest.fn();
-jest.mock('../../../config/database', () => ({ __esModule: true, default: { learner_evidence: { upsert: (args: MockUpsertArgs) => mockUpsert(args) } } }));
+const jobRows = new Map<string, Record<string, unknown>>();
+const mockJobUpsert = jest.fn(async (args: { where: { projectionKey: string }; create?: Record<string, unknown>; update?: Record<string, unknown> }) => {
+  const key = args.where.projectionKey;
+  const existing = jobRows.get(key);
+  if (existing) { const merged = { ...existing, ...(args.update || {}) }; jobRows.set(key, merged); return merged; }
+  const created = { ...(args.create || {}) }; jobRows.set(key, created); return created;
+});
+const mockJobFindMany = jest.fn(async (args: { where?: Record<string, unknown>; take?: number }) => {
+  const where = args.where || {};
+  const rows = [...jobRows.values()].filter((row) => (!where.userId || row.userId === where.userId) && (!where.pathId || row.pathId === where.pathId) && (!where.scope || row.scope === where.scope));
+  return rows.slice(0, args.take ?? 100);
+});
+const exposureRows = new Map<string, Record<string, unknown>>();
+const mockExposureUpsert = jest.fn(async (args: { where: { eventId: string }; create?: Record<string, unknown>; update?: Record<string, unknown> }) => {
+  const key = args.where.eventId;
+  const existing = exposureRows.get(key);
+  const merged = existing ? { ...existing, ...(args.update || {}) } : { ...(args.create || {}) };
+  exposureRows.set(key, merged); return merged;
+});
+const mockExposureFindMany = jest.fn(async (args: { where?: Record<string, unknown>; take?: number }) => {
+  const where = args.where || {};
+  const rows = [...exposureRows.values()].filter((row) => (!where.userId || row.userId === where.userId) && (!where.pathId || row.pathId === where.pathId) && (!where.sessionId || row.sessionId === where.sessionId));
+  return rows.slice(0, args.take ?? 100);
+});
+jest.mock('../../../config/database', () => ({
+  __esModule: true,
+  default: {
+    learner_evidence: { upsert: (args: MockUpsertArgs) => mockUpsert(args) },
+    learner_projections: { upsert: (args: unknown) => mockJobUpsert(args as never), findMany: (args: unknown) => mockJobFindMany(args as never) },
+    answer_exposure_log: { upsert: (args: unknown) => mockExposureUpsert(args as never), findMany: (args: unknown) => mockExposureFindMany(args as never) },
+  },
+}));
 jest.mock('../../../utils/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 jest.mock('../../../gateway/api-gateway', () => ({ getAPIGateway: () => ({ execute: (...args: unknown[]) => mockExecute(...args) }) }));
 
 import {
   applyAnswerExposureCap,
   buildTransferCriteriaByKc,
+  buildSemanticExposureJudgeInput,
   compareTransferJudgeOutputs,
+  composeAnswerExposureLog,
   deriveAnswerExposureLog,
+  drainPendingTransferEvidenceJobs,
   emitTransferEvidenceForSession,
+  listAnswerExposureLogs,
   normalizeExposureText,
   longestCommonSubstringLength,
+  validateSemanticExposureDecisions,
   validateTransferEvidenceProposal,
   type TransferEvidenceContext,
   type TransferEvidenceMessage,
   type TransferEvidenceProposal,
   type TransferEvidenceJudge,
+  type SemanticExposureOutcome,
 } from '../transfer-evidence';
 
 const draftContext: TransferEvidenceContext = {
@@ -76,14 +113,28 @@ const baseProposal: TransferEvidenceProposal = {
 const session = { id: 'sess-tr-1', userId: 'user-tr-1', learningPathId: 'path-tr-1', taskId: 'task-tr-1', mode: 'tutor' };
 const judgeOf = (candidate: TransferEvidenceProposal = baseProposal): TransferEvidenceJudge => jest.fn(async () => ({ candidates: [candidate], model: 'test-model' }));
 
+const paraphraseTeacher = '可以把它想成：先把两段长度并起来，看看结果是不是正好等于总耗时，这样就能判断缺的是哪一段。';
+const paraphraseMessages: TransferEvidenceMessage[] = [
+  { id: 110, role: 'assistant', content: paraphraseTeacher, timestamp: '2026-12-20T06:00:00.000Z' },
+  { id: 111, role: 'user', content: baseProposal.quoteText as string, timestamp: '2026-12-20T06:01:00.000Z' },
+  { id: 112, role: 'assistant', content: '你再想想。', timestamp: '2026-12-20T06:02:00.000Z' },
+];
+const proposal111: TransferEvidenceProposal = { ...baseProposal, messageId: 111, quoteText: baseProposal.quoteText as string };
+const semanticJudgeOf = (decisions: unknown[]) => jest.fn(async () => ({ decisions, model: 'sem-test' }));
+
 beforeEach(() => {
   evidenceRows.clear();
+  jobRows.clear();
+  exposureRows.clear();
   mockUpsert.mockClear();
+  mockJobUpsert.mockClear();
+  mockJobFindMany.mockClear();
+  mockExposureUpsert.mockClear();
+  mockExposureFindMany.mockClear();
   mockExecute.mockReset();
 });
 
 describe('transfer-evidence: quote 与 criterion 的机械复核', () => {
-  const criteriaByKc = buildTransferCriteriaByKc(draftContext);
   const check = (proposal: TransferEvidenceProposal, context = draftContext) =>
     validateTransferEvidenceProposal({ proposal, messages, criteriaByKc: buildTransferCriteriaByKc(context), context });
 
@@ -116,8 +167,11 @@ describe('transfer-evidence: quote 与 criterion 的机械复核', () => {
     ['未知 level', { ...baseProposal, level: 'mastered' }, 'level-invalid'],
     ['未知 independence', { ...baseProposal, independence: 'told' }, 'independence-invalid'],
     ['confidence 过低', { ...baseProposal, confidence: 0.69 }, 'confidence-below-threshold'],
-    ['correct 非 true', { ...baseProposal, correct: false }, 'not-correct'],
-    ['带错误概念', { ...baseProposal, wrongConcept: '建连是下载' }, 'wrong-concept-not-written'],
+    ['correct=true 却带 wrongConcept', { ...baseProposal, wrongConcept: '建连是下载' }, 'wrong-concept-with-correct'],
+    ['correct=false 但无 wrongConcept', { ...baseProposal, correct: false, wrongConcept: null }, 'wrong-concept-required'],
+    ['correct 非 boolean', { ...baseProposal, correct: 'yes' }, 'correct-invalid'],
+    ['wrongConcept 非字符串', { ...baseProposal, wrongConcept: 123 }, 'wrong-concept-invalid'],
+    ['wrongConcept 超长', { ...baseProposal, correct: false, wrongConcept: '错'.repeat(301) }, 'wrong-concept-too-long'],
   ])('%s → 拒绝并给出 reason', (_name, proposal, reason) => {
     const result = check(proposal as TransferEvidenceProposal);
     expect(result.ok).toBe(false);
@@ -145,6 +199,7 @@ describe('transfer-evidence: emit 写入与幂等', () => {
     expect(payload).toMatchObject({ kcId: 'kc-1a', criterionId: 'kc-1a.c1', status: 'needs_review', gateEligible: false, level: 'far', independence: 'open_invite', independent: true, truthCardSourceStatus: 'draft' });
     expect(payload.quote.text).toBe(baseProposal.quoteText);
     expect(row).toMatchObject({ evidenceType: 'transfer:evidence', pathId: 'path-tr-1', taskId: 'task-tr-1', sessionId: 'sess-tr-1', sourceType: 'dialogue', scorerType: 'model-rubric', measurementType: 'transfer' });
+    expect(row.recordClass).toBe('evidence');
   });
 
   it('verified → active 行；draft 的 needs_review 不冒充 active', async () => {
@@ -486,5 +541,314 @@ describe('transfer-evidence: 双 judge 影子（B 只记录，不改变 A 的 ac
     expect(shadowJudge).not.toHaveBeenCalled();
     expect(result.shadow).toBeUndefined();
     expect(JSON.parse([...evidenceRows.values()][0].payload).judgeShadow).toBeUndefined();
+  });
+});
+
+describe('C7 语义 exposure judge：LLM 决定 cap，代码只校验枚举与逐字引文；词面只作诊断', () => {
+  const toldQuote = baseProposal.quoteText as string;
+  const localToldMessages: TransferEvidenceMessage[] = [
+    { id: 201, role: 'assistant', content: '直接告诉你答案：' + toldQuote, timestamp: '2026-12-20T06:10:00.000Z' },
+    { id: 202, role: 'user', content: toldQuote, timestamp: '2026-12-20T06:11:00.000Z' },
+  ];
+  const localToldProposal: TransferEvidenceProposal = { ...baseProposal, messageId: 202, quoteText: toldQuote, independence: 'spontaneous' };
+  const lexicalTold = () => deriveAnswerExposureLog({ text: toldQuote, quoteText: toldQuote, messageId: 202, messages: localToldMessages });
+
+  it('validateSemanticExposureDecisions：逐字引文 + 该 learner 之前的 assistant 才保留；其余丢弃并计 invalid', () => {
+    const ok = validateSemanticExposureDecisions({
+      rawDecisions: [
+        { messageId: 111, cap: 'cued', citations: [{ messageId: 110, quoteText: '先把两段长度并起来' }], reason: '关键提示' },
+        { messageId: 111, cap: 'told', citations: [] },
+      ],
+      messages: paraphraseMessages,
+    });
+    expect(ok.decisions).toHaveLength(1);
+    expect(ok.decisions[0]).toMatchObject({ messageId: 111, cap: 'cued', reason: '关键提示' });
+    const citation = ok.decisions[0].citations[0];
+    expect(citation).toMatchObject({ messageId: 110, quoteText: '先把两段长度并起来' });
+    expect(paraphraseTeacher.slice(citation.start, citation.end)).toBe(citation.quoteText);
+    expect(citation.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(ok.invalid).toBe(1);
+
+    const bad = validateSemanticExposureDecisions({
+      rawDecisions: [
+        { messageId: 111, cap: 'told', citations: [{ messageId: 112, quoteText: '你再想想' }] }, // 后置教师消息
+        { messageId: 111, cap: 'told', citations: [{ messageId: 111, quoteText: '随便一句' }] }, // 引用 learner 自己
+        { messageId: 111, cap: 'told', citations: [{ messageId: 110, quoteText: '不是逐字的话' }] },
+        { messageId: 111, cap: 'told', citations: [{ messageId: 110, quoteText: '' }] },
+        { messageId: 111, cap: 'told', citations: [] },
+        { messageId: 999, cap: 'cued', citations: [{ messageId: 110, quoteText: '先把两段长度并起来' }] },
+        { messageId: 111, cap: 'mastered', citations: [{ messageId: 110, quoteText: '先把两段长度并起来' }] },
+      ],
+      messages: paraphraseMessages,
+    });
+    expect(bad.decisions).toHaveLength(0);
+    expect(bad.invalid).toBe(7);
+  });
+
+  it('buildSemanticExposureJudgeInput：只带该 learner 之前的教师消息（后置教师消息不出现）', () => {
+    const input = buildSemanticExposureJudgeInput('sess-sem', [
+      ...paraphraseMessages,
+      { id: 113, role: 'user', content: '第二句', timestamp: '2026-12-20T06:03:00.000Z' },
+      { id: 114, role: 'assistant', content: '教师后来才说的话', timestamp: '2026-12-20T06:04:00.000Z' },
+    ]);
+    expect(input.learnerMessages.map((m) => m.messageId)).toEqual([111, 113]);
+    expect(input.learnerMessages[0].priorTeacherMessages.map((m) => m.messageId)).toEqual([110]);
+    expect(input.learnerMessages[1].priorTeacherMessages.map((m) => m.messageId)).toEqual([110, 112]);
+  });
+
+  it('composeAnswerExposureLog：off/shadow/on/unavailable 口径，语义模式不拿词面兜底', () => {
+    const lexical = lexicalTold();
+    expect(lexical.cap).toBe('told');
+    const off = composeAnswerExposureLog(lexical, null, 'off', null);
+    expect(off).toMatchObject({ cap: 'told', decisionSource: 'lexical-guard', lexicalCap: 'told' });
+
+    const shadowOutcome: SemanticExposureOutcome = { mode: 'shadow', ok: true, model: 'sem', decisions: [], invalidDecisions: 0 };
+    const shadow = composeAnswerExposureLog(lexical, shadowOutcome, 'shadow', { messageId: 202, cap: 'none', citations: [], reason: '复述而已' });
+    expect(shadow).toMatchObject({ cap: 'told', decisionSource: 'lexical-guard', lexicalCap: 'told', semantic: { ok: true, cap: 'none', model: 'sem' } });
+    expect(shadow.exposureUnavailable).toBeUndefined();
+
+    const onOutcome: SemanticExposureOutcome = { mode: 'on', ok: true, model: 'sem', decisions: [], invalidDecisions: 0 };
+    const onNone = composeAnswerExposureLog(lexical, onOutcome, 'on', { messageId: 202, cap: 'none', citations: [], reason: 'none' });
+    expect(onNone).toMatchObject({ cap: 'none', decisionSource: 'semantic-llm', lexicalCap: 'told', semantic: { ok: true, cap: 'none' } });
+    expect(onNone.exposureUnavailable).toBeUndefined();
+
+    const onCued = composeAnswerExposureLog(lexical, onOutcome, 'on', { messageId: 202, cap: 'cued', citations: [], reason: 'cued' });
+    expect(onCued).toMatchObject({ cap: 'cued', decisionSource: 'semantic-llm', lexicalCap: 'told' });
+
+    const missing = composeAnswerExposureLog(lexical, onOutcome, 'on', null);
+    expect(missing).toMatchObject({ cap: 'none', decisionSource: 'unavailable', lexicalCap: 'told', exposureUnavailable: true });
+
+    const failed = composeAnswerExposureLog(lexical, { mode: 'on', ok: false, model: null, decisions: [], invalidDecisions: 0, error: 'EXPOSURE_DOWN' }, 'on', null);
+    expect(failed).toMatchObject({ cap: 'none', decisionSource: 'unavailable', exposureUnavailable: true, semantic: { ok: false, error: 'EXPOSURE_DOWN' } });
+  });
+
+  it('emit mode=on：语义 cued 覆盖词面 none；citations 校验后落 payload；independence 被代码压到 cued', async () => {
+    const exposureJudge = semanticJudgeOf([{ messageId: 111, cap: 'cued', citations: [{ messageId: 110, quoteText: '先把两段长度并起来' }], reason: '教师给出关键步骤' }]);
+    const res = await emitTransferEvidenceForSession({
+      session: { ...session, id: 'sess-sem-on-cued' }, context: verifiedContext, messages: paraphraseMessages, enabled: true,
+      judge: judgeOf(proposal111), exposureMode: 'on', exposureJudge,
+    });
+    expect(res).toMatchObject({ written: 1, active: 1, capped: 1, exposed: 1, exposureMode: 'on' });
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload).toMatchObject({ independence: 'cued', independent: false, gateEligible: false, coveredEligible: true });
+    expect(payload.answerExposureLog).toMatchObject({ cap: 'cued', decisionSource: 'semantic-llm', lexicalCap: 'none' });
+    expect(payload.answerExposureLog.semantic).toMatchObject({ ok: true, cap: 'cued', model: 'sem-test' });
+    expect(payload.answerExposureLog.semantic.citations[0]).toMatchObject({ messageId: 110, quoteText: '先把两段长度并起来' });
+    expect(payload.semanticExposure).toMatchObject({ mode: 'on', ok: true, model: 'sem-test' });
+  });
+
+  it('emit mode=on：词面 told 但语义 none → cap=none、独立仍成立（无关键词兜底）', async () => {
+    const exposureJudge = semanticJudgeOf([{ messageId: 202, cap: 'none', citations: [], reason: '只是重复了题意' }]);
+    const res = await emitTransferEvidenceForSession({
+      session: { ...session, id: 'sess-sem-on-none' }, context: verifiedContext, messages: localToldMessages, enabled: true,
+      judge: judgeOf(localToldProposal), exposureMode: 'on', exposureJudge,
+    });
+    expect(res).toMatchObject({ written: 1, active: 1, capped: 0, exposed: 0 });
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload).toMatchObject({ independence: 'spontaneous', independent: true, gateEligible: true });
+    expect(payload.answerExposureLog).toMatchObject({ cap: 'none', decisionSource: 'semantic-llm', lexicalCap: 'told' });
+  });
+
+  it('emit mode=shadow：语义 told 只留痕，不改词面守卫结论；独立仍成立', async () => {
+    const exposureJudge = semanticJudgeOf([{ messageId: 111, cap: 'told', citations: [{ messageId: 110, quoteText: '先把两段长度并起来' }], reason: '给了提示' }]);
+    const res = await emitTransferEvidenceForSession({
+      session: { ...session, id: 'sess-sem-shadow' }, context: verifiedContext, messages: paraphraseMessages, enabled: true,
+      judge: judgeOf(proposal111), exposureMode: 'shadow', exposureJudge,
+    });
+    expect(res).toMatchObject({ written: 1, active: 1, capped: 0, exposed: 0 });
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload).toMatchObject({ independence: 'open_invite', independent: true, gateEligible: true });
+    expect(payload.answerExposureLog).toMatchObject({ cap: 'none', decisionSource: 'lexical-guard', lexicalCap: 'none' });
+    expect(payload.answerExposureLog.semantic).toMatchObject({ ok: true, cap: 'told', model: 'sem-test' });
+    expect(payload.semanticExposure).toMatchObject({ mode: 'shadow', ok: true });
+  });
+
+  it('emit mode=on + 语义裁判抛错 → fail-open cap=none（不回退词面 told），行照常写且标 exposureUnavailable', async () => {
+    const exposureJudge = jest.fn(async () => { throw new Error('EXPOSURE_DOWN'); });
+    const res = await emitTransferEvidenceForSession({
+      session: { ...session, id: 'sess-sem-on-down' }, context: verifiedContext, messages: localToldMessages, enabled: true,
+      judge: judgeOf(localToldProposal), exposureMode: 'on', exposureJudge,
+    });
+    expect(res).toMatchObject({ written: 1, active: 1, capped: 0, exposed: 0 });
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload).toMatchObject({ independence: 'spontaneous', independent: true, gateEligible: true });
+    expect(payload.answerExposureLog).toMatchObject({ cap: 'none', decisionSource: 'unavailable', lexicalCap: 'told', exposureUnavailable: true });
+    expect(payload.answerExposureLog.semantic).toMatchObject({ ok: false, error: 'EXPOSURE_DOWN' });
+    expect(payload.semanticExposure).toMatchObject({ mode: 'on', ok: false });
+  });
+
+  it('emit mode=on + 语义裁判引文不逐字 → 该判决丢弃（invalid），按不可用 fail-open cap=none', async () => {
+    const exposureJudge = semanticJudgeOf([{ messageId: 111, cap: 'told', citations: [{ messageId: 110, quoteText: '改写过的引文' }] }]);
+    const res = await emitTransferEvidenceForSession({
+      session: { ...session, id: 'sess-sem-bad-cite' }, context: verifiedContext, messages: paraphraseMessages, enabled: true,
+      judge: judgeOf(proposal111), exposureMode: 'on', exposureJudge,
+    });
+    expect(res).toMatchObject({ written: 1, active: 1, capped: 0, exposed: 0 });
+    const payload = JSON.parse([...evidenceRows.values()][0].payload);
+    expect(payload.answerExposureLog).toMatchObject({ cap: 'none', decisionSource: 'unavailable', exposureUnavailable: true });
+    expect(payload.answerExposureLog.semantic.cap).toBeNull();
+    expect(payload.semanticExposure).toMatchObject({ mode: 'on', ok: true, invalidDecisions: 1 });
+  });
+});
+
+describe('C7 独立 answerExposureLog 日志：无候选也写、可读、可重放', () => {
+  const zeroJudge: TransferEvidenceJudge = jest.fn(async () => ({ candidates: [], model: 'm' }));
+  const toldQuote = baseProposal.quoteText as string;
+  const localToldMessages: TransferEvidenceMessage[] = [
+    { id: 201, role: 'assistant', content: '直接告诉你答案：' + toldQuote, timestamp: '2026-12-20T06:10:00.000Z' },
+    { id: 202, role: 'user', content: toldQuote, timestamp: '2026-12-20T06:11:00.000Z' },
+  ];
+
+  it('judge 返回 0 候选 → 仍写 exposure log（词面 told 留痕），evidence 0 行；list 可读', async () => {
+    const res = await emitTransferEvidenceForSession({
+      session: { ...session, id: 'sess-aex-zero' }, context: verifiedContext, messages: localToldMessages, enabled: true, judge: zeroJudge,
+    });
+    expect(res).toMatchObject({ written: 0, exposureLogsWritten: 1 });
+    expect(res.reasons).toContain('no-candidates');
+    expect(evidenceRows.size).toBe(0);
+    expect(exposureRows.size).toBe(1);
+    const row = [...exposureRows.values()][0];
+    expect(row).toMatchObject({
+      userId: session.userId, pathId: session.learningPathId, taskId: session.taskId, sessionId: 'sess-aex-zero', messageId: 202,
+      mode: 'off', decisionSource: 'lexical-guard', cap: 'told', lexicalCap: 'told', exposureUnavailable: false,
+    });
+    const logs = await listAnswerExposureLogs({ userId: session.userId, pathId: session.learningPathId, sessionId: 'sess-aex-zero' });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ messageId: 202, cap: 'told', semanticCap: null, semanticOk: null, exposureUnavailable: false });
+    expect(logs[0].payload?.schemaVersion).toBe('answer-exposure-log/v1');
+    expect((logs[0].payload?.lexical as Record<string, unknown>).cap).toBe('told');
+    // 别的 user/session 读不到这行
+    expect(await listAnswerExposureLogs({ userId: 'someone-else' })).toHaveLength(0);
+    expect(await listAnswerExposureLogs({ userId: session.userId, sessionId: 'another-session' })).toHaveLength(0);
+  });
+
+  it('语义 shadow + 0 候选 → 日志留 semanticCap/semanticOk，cap 仍按词面守卫；重放不增行', async () => {
+    const exposureJudge = semanticJudgeOf([{ messageId: 111, cap: 'cued', citations: [{ messageId: 110, quoteText: '先把两段长度并起来' }], reason: '提示' }]);
+    const args = {
+      session: { ...session, id: 'sess-aex-sem' }, context: verifiedContext, messages: paraphraseMessages, enabled: true,
+      judge: zeroJudge, exposureMode: 'shadow' as const, exposureJudge,
+    };
+    const first = await emitTransferEvidenceForSession(args);
+    const replay = await emitTransferEvidenceForSession(args);
+    expect(first).toMatchObject({ written: 0, exposureLogsWritten: 1, exposureMode: 'shadow' });
+    expect(replay.exposureLogsWritten).toBe(1);
+    expect(exposureRows.size).toBe(1);
+    const row = [...exposureRows.values()][0];
+    expect(row).toMatchObject({
+      sessionId: 'sess-aex-sem', messageId: 111, mode: 'shadow', decisionSource: 'lexical-guard',
+      cap: 'none', lexicalCap: 'none', semanticCap: 'cued', semanticOk: true, exposureUnavailable: false,
+    });
+  });
+
+  it('每条学习者消息各一行（多 user 消息）', async () => {
+    const multi: TransferEvidenceMessage[] = [
+      { id: 301, role: 'user', content: '第一句：我不太确定这里怎么做。', timestamp: '2026-12-20T07:00:00.000Z' },
+      { id: 302, role: 'assistant', content: '提示：先把两段长度并起来看看。', timestamp: '2026-12-20T07:01:00.000Z' },
+      { id: 303, role: 'user', content: '第二句：所以瓶颈是建连不是下载。', timestamp: '2026-12-20T07:02:00.000Z' },
+    ];
+    const res = await emitTransferEvidenceForSession({
+      session: { ...session, id: 'sess-aex-multi' }, context: verifiedContext, messages: multi, enabled: true, judge: zeroJudge,
+    });
+    expect(res).toMatchObject({ written: 0, exposureLogsWritten: 2 });
+    expect([...exposureRows.values()].map((row) => row.messageId).sort()).toEqual([301, 303]);
+    const logs = await listAnswerExposureLogs({ userId: session.userId, sessionId: 'sess-aex-multi' });
+    expect(logs).toHaveLength(2);
+  });
+});
+
+describe('C5 负证据写入：correct=false + wrongConcept（LLM 判定，代码只验结构）', () => {
+  it('verified 负证据 → active 行保留 correct=false/wrongConcept；gateEligible/coveredEligible=false', async () => {
+    const negProposal: TransferEvidenceProposal = { ...baseProposal, correct: false, wrongConcept: '把建连延迟误当成下载耗时' };
+    const res = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-neg' }, context: verifiedContext, messages, enabled: true, judge: judgeOf(negProposal) });
+    expect(res).toMatchObject({ written: 1, active: 1 });
+    const row = [...evidenceRows.values()][0];
+    expect(row.recordClass).toBe('evidence');
+    const payload = JSON.parse(row.payload);
+    expect(payload).toMatchObject({
+      correct: false, wrongConcept: '把建连延迟误当成下载耗时', status: 'active', gateEligible: false, coveredEligible: false, independent: true,
+    });
+  });
+
+  it('draft 负证据 → needs_review；不冒充 active', async () => {
+    const negProposal: TransferEvidenceProposal = { ...baseProposal, correct: false, wrongConcept: '错误概念' };
+    const res = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-tr-neg-draft' }, context: draftContext, messages, enabled: true, judge: judgeOf(negProposal) });
+    expect(res).toMatchObject({ written: 1, needsReview: 1, active: 0 });
+    expect(JSON.parse([...evidenceRows.values()][0].payload)).toMatchObject({ status: 'needs_review', correct: false, wrongConcept: '错误概念', coveredEligible: false });
+  });
+});
+
+describe('C8 durable judge writer：DB-backed pending job + 重试 + evidenceUnavailable', () => {
+  it('judge 成功：先落 judging job，成功后 completed 且去掉消息快照；无 pending 可 drain', async () => {
+    let seenWhileJudging = { size: -1, status: '' };
+    const spyJudge: TransferEvidenceJudge = jest.fn(async () => {
+      seenWhileJudging = { size: jobRows.size, status: JSON.parse(String([...jobRows.values()][0]?.payload || '{}')).status ?? '' };
+      return { candidates: [baseProposal], model: 'm' };
+    });
+    const res = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-q-ok' }, context: draftContext, messages, enabled: true, judge: spyJudge });
+    expect(seenWhileJudging).toEqual({ size: 1, status: 'judging' });
+    expect(res).toMatchObject({ written: 1, evidenceUnavailable: false, jobStatus: 'completed', retryScheduled: false });
+    expect(res.jobId).toMatch(/^tevjob_/);
+    const jobRow = [...jobRows.values()][0];
+    expect(jobRow).toMatchObject({ scope: 'transfer-evidence-job', userId: session.userId, pathId: session.learningPathId, taskId: session.taskId });
+    const job = JSON.parse(String(jobRow.payload));
+    expect(job).toMatchObject({ status: 'completed', evidenceUnavailable: false, attempts: 1 });
+    expect(job.result).toMatchObject({ written: 1, active: 0, needsReview: 1 });
+    expect(job.messages).toBeUndefined();
+    expect(job.context).toBeUndefined();
+    const drain = await drainPendingTransferEvidenceJobs({ userId: session.userId, pathId: session.learningPathId, judge: judgeOf(), now: new Date(Date.now() + 60_000) });
+    expect(drain).toMatchObject({ scanned: 1, due: 0, attempted: 0 });
+  });
+
+  it('judge 超时 → job pending + evidenceUnavailable；到期前不重试，到期后 drain 成功写证据', async () => {
+    const hanging: TransferEvidenceJudge = () => new Promise(() => {});
+    const res = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-q-retry' }, context: verifiedContext, messages, enabled: true, judge: hanging, timeoutMs: 15 });
+    expect(res).toMatchObject({ written: 0, evidenceUnavailable: true, jobStatus: 'pending', retryScheduled: true });
+    expect(res.reasons.some((r) => r.includes('TRANSFER_EVIDENCE_JUDGE_TIMEOUT'))).toBe(true);
+    expect(evidenceRows.size).toBe(0);
+    const pendingJob = JSON.parse(String([...jobRows.values()][0].payload));
+    expect(pendingJob).toMatchObject({ status: 'pending', attempts: 1, evidenceUnavailable: true });
+    expect(pendingJob.nextRunAt).toBeTruthy();
+    expect(Array.isArray(pendingJob.messages)).toBe(true);
+    expect(pendingJob.lastError).toContain('TRANSFER_EVIDENCE_JUDGE_TIMEOUT');
+
+    const tooEarly = await drainPendingTransferEvidenceJobs({ userId: session.userId, pathId: session.learningPathId, judge: judgeOf(), now: new Date() });
+    expect(tooEarly).toMatchObject({ due: 0, attempted: 0 });
+    expect(evidenceRows.size).toBe(0);
+
+    const later = new Date(Date.now() + 10 * 60_000);
+    const drain = await drainPendingTransferEvidenceJobs({ userId: session.userId, pathId: session.learningPathId, judge: judgeOf(), now: later });
+    expect(drain).toMatchObject({ due: 1, attempted: 1, succeeded: 1, written: 1, evidenceUnavailable: 0, exhausted: 0 });
+    expect(evidenceRows.size).toBe(1);
+    const job = JSON.parse(String([...jobRows.values()][0].payload));
+    expect(job).toMatchObject({ status: 'completed', evidenceUnavailable: false, attempts: 2 });
+    expect(job.messages).toBeUndefined();
+    const again = await drainPendingTransferEvidenceJobs({ userId: session.userId, pathId: session.learningPathId, judge: judgeOf(), now: new Date(later.getTime() + 10 * 60_000) });
+    expect(again).toMatchObject({ due: 0, attempted: 0 });
+  });
+
+  it('持续失败：pending→pending→failed 达 maxAttempts 后不再到期；最终标 evidenceUnavailable', async () => {
+    const failing: TransferEvidenceJudge = jest.fn(async () => { throw new Error('JUDGE_DOWN'); });
+    const res = await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-q-fail' }, context: draftContext, messages, enabled: true, judge: failing });
+    expect(res).toMatchObject({ written: 0, evidenceUnavailable: true, jobStatus: 'pending', retryScheduled: true });
+    const d1 = await drainPendingTransferEvidenceJobs({ userId: session.userId, pathId: session.learningPathId, judge: failing, now: new Date(Date.now() + 60_000) });
+    expect(d1).toMatchObject({ attempted: 1, succeeded: 0, stillPending: 1, exhausted: 0, evidenceUnavailable: 1 });
+    let job = JSON.parse(String([...jobRows.values()][0].payload));
+    expect(job).toMatchObject({ status: 'pending', attempts: 2, evidenceUnavailable: true });
+    const d2 = await drainPendingTransferEvidenceJobs({ userId: session.userId, pathId: session.learningPathId, judge: failing, now: new Date(Date.now() + 2 * 3600_000) });
+    expect(d2).toMatchObject({ attempted: 1, succeeded: 0, exhausted: 1, evidenceUnavailable: 1 });
+    job = JSON.parse(String([...jobRows.values()][0].payload));
+    expect(job).toMatchObject({ status: 'failed', attempts: 3, evidenceUnavailable: true });
+    expect(job.nextRunAt).toBeNull();
+    const d3 = await drainPendingTransferEvidenceJobs({ userId: session.userId, pathId: session.learningPathId, judge: judgeOf(), now: new Date(Date.now() + 3 * 3600_000) });
+    expect(d3).toMatchObject({ due: 0, attempted: 0 });
+    expect(evidenceRows.size).toBe(0);
+  });
+
+  it('enabled=false / 非 tutor 不落 job（默认零行为）', async () => {
+    await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-q-off' }, context: draftContext, messages, enabled: false, judge: judgeOf() });
+    expect(jobRows.size).toBe(0);
+    expect(exposureRows.size).toBe(0);
+    await emitTransferEvidenceForSession({ session: { ...session, id: 'sess-q-mode', mode: 'review' }, context: draftContext, messages, enabled: true, judge: judgeOf() });
+    expect(jobRows.size).toBe(0);
   });
 });

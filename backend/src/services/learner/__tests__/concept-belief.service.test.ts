@@ -146,3 +146,102 @@ describe('BKT 参数约束（审计 §4.2(3)：此前既未拟合、也未校验
     expect(updateMany).toHaveBeenCalledTimes(1);
   });
 })
+
+describe('C4 证据账回退/对账：撤销被重判 evidence 的 BKT 观测（账本 + 基线重放）', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    create.mockResolvedValue({});
+    updateMany.mockResolvedValue({ count: 1 });
+    findUnique.mockResolvedValue(null);
+  });
+
+  it('撤销 e2 后 c1 回到只应用 e1 的值；全部撤销后信念删除；re-eligible 时可重新应用', async () => {
+    const pL0 = DEFAULT_BKT_PARAMS.pL0;
+    const afterE1 = updateBelief(pL0, true);
+    const afterE2 = updateBelief(afterE1, true);
+    const first = await conceptBeliefService.applyObservations('u1', 'lp1', [{ conceptKey: 'c1', observed: true, evidenceId: 'e1' }]);
+    const p1 = first!.beliefs.c1.pKnowL;
+    expect(p1).toBeCloseTo(afterE1, 10);
+    findUnique.mockResolvedValue({ version: 1, payload: JSON.stringify(first) });
+    const second = await conceptBeliefService.applyObservations('u1', 'lp1', [{ conceptKey: 'c1', observed: true, evidenceId: 'e2' }]);
+    expect(second!.beliefs.c1.pKnowL).toBeCloseTo(afterE2, 10);
+    expect(second!.appliedEvidenceIds).toEqual(['e1', 'e2']);
+    expect(second!.appliedEvidenceLedger?.map((e) => e.evidenceId)).toEqual(['e1', 'e2']);
+    expect(second!.appliedEvidenceBase?.c1).toMatchObject({ pKnowL: pL0, observations: 0, existed: false });
+
+    // e2 被重判（不再 eligible）：只保留 e1 → 回到 afterE1，observations 1
+    findUnique.mockResolvedValue({ version: 2, payload: JSON.stringify(second) });
+    const rolled = await conceptBeliefService.applyObservations('u1', 'lp1', [], { reconcileEvidenceIds: ['e1'] });
+    expect(rolled!.beliefs.c1.pKnowL).toBeCloseTo(afterE1, 10);
+    expect(rolled!.beliefs.c1.observations).toBe(1);
+    expect(rolled!.appliedEvidenceIds).toEqual(['e1']);
+    expect(rolled!.appliedEvidenceLedger?.map((e) => e.evidenceId)).toEqual(['e1']);
+
+    // 全部 evidence 都撤销：信念/base/ledger/appliedIds 一并清掉
+    findUnique.mockResolvedValue({ version: 3, payload: JSON.stringify(rolled) });
+    const cleared = await conceptBeliefService.applyObservations('u1', 'lp1', [], { reconcileEvidenceIds: [] });
+    expect(cleared!.beliefs.c1).toBeUndefined();
+    expect(cleared!.appliedEvidenceIds).toBeUndefined();
+    expect(cleared!.appliedEvidenceLedger).toBeUndefined();
+    expect(cleared!.appliedEvidenceBase).toBeUndefined();
+
+    // 之后 e2 再次 eligible：从 pL0 重新应用（不会丢账本/重复计数）
+    findUnique.mockResolvedValue({ version: 4, payload: JSON.stringify(cleared) });
+    const reapplied = await conceptBeliefService.applyObservations('u1', 'lp1', [{ conceptKey: 'c1', observed: true, evidenceId: 'e2' }]);
+    expect(reapplied!.beliefs.c1.pKnowL).toBeCloseTo(afterE1, 10);
+    expect(reapplied!.beliefs.c1.observations).toBe(1);
+    expect(reapplied!.appliedEvidenceIds).toEqual(['e2']);
+  });
+
+  it('legacy 非证据信念作为基线：撤销证据观测后恢复原 pKnowL/observations/tier，其他概念不动', async () => {
+    const legacyPayload = {
+      schemaVersion: 'learner-concept-beliefs-v1', generatedAt: 'old', pathId: 'lp1', params: DEFAULT_BKT_PARAMS,
+      beliefs: {
+        c1: { pKnowL: 0.8, observations: 3, lastObservedAt: '2026-12-19T00:00:00.000Z', tier: 'medium' },
+        c2: { pKnowL: 0.4, observations: 2, lastObservedAt: '2026-12-19T00:00:00.000Z' },
+      },
+    };
+    findUnique.mockResolvedValue({ version: 5, payload: JSON.stringify(legacyPayload) });
+    const applied = await conceptBeliefService.applyObservations('u1', 'lp1', [{ conceptKey: 'c1', observed: true, evidenceId: 'e1', tier: 'medium', params: DEFAULT_BKT_PARAMS }]);
+    expect(applied!.beliefs.c1.pKnowL).toBeGreaterThan(0.8);
+    expect(applied!.beliefs.c1.observations).toBe(4);
+    expect(applied!.appliedEvidenceBase?.c1).toMatchObject({ pKnowL: 0.8, observations: 3, existed: true, tier: 'medium' });
+    expect(applied!.beliefs.c2).toEqual(legacyPayload.beliefs.c2);
+
+    findUnique.mockResolvedValue({ version: 6, payload: JSON.stringify(applied) });
+    const restored = await conceptBeliefService.applyObservations('u1', 'lp1', [], { reconcileEvidenceIds: [] });
+    expect(restored!.beliefs.c1).toEqual(legacyPayload.beliefs.c1);
+    expect(restored!.beliefs.c2).toEqual(legacyPayload.beliefs.c2);
+    expect(restored!.appliedEvidenceLedger).toBeUndefined();
+    expect(restored!.appliedEvidenceBase).toBeUndefined();
+  });
+
+  it('负证据观测 observed:false 写入账本并降低 pKnowL；同批 reconcile 按剩余账本顺序重放 + 追加新观测', async () => {
+    const first = await conceptBeliefService.applyObservations('u1', 'lp1', [{ conceptKey: 'c1', observed: true, evidenceId: 'e1' }]);
+    findUnique.mockResolvedValue({ version: 1, payload: JSON.stringify(first) });
+    const withNeg = await conceptBeliefService.applyObservations('u1', 'lp1', [
+      { conceptKey: 'c1', observed: false, evidenceId: 'neg1', tier: 'hard', params: BKT_PARAM_TIERS.hard },
+    ]);
+    expect(withNeg!.beliefs.c1.pKnowL).toBeLessThan(first!.beliefs.c1.pKnowL);
+    expect(withNeg!.appliedEvidenceLedger?.at(-1)).toMatchObject({ evidenceId: 'neg1', observed: false, tier: 'hard', params: BKT_PARAM_TIERS.hard });
+
+    // eligible 改成 [e1, e3]：neg1 被撤销，e3 新应用；重新从基线 + 账本重放
+    findUnique.mockResolvedValue({ version: 2, payload: JSON.stringify(withNeg) });
+    const reconciled = await conceptBeliefService.applyObservations('u1', 'lp1', [
+      { conceptKey: 'c1', observed: true, evidenceId: 'e3' },
+    ], { reconcileEvidenceIds: ['e1', 'e3'] });
+    const base = DEFAULT_BKT_PARAMS.pL0;
+    const expected = updateBelief(updateBelief(base, true), true);
+    expect(reconciled!.beliefs.c1.pKnowL).toBeCloseTo(expected, 10);
+    expect(reconciled!.beliefs.c1.observations).toBe(2);
+    expect(reconciled!.appliedEvidenceIds).toEqual(['e1', 'e3']);
+    expect(reconciled!.appliedEvidenceLedger?.map((e) => [e.evidenceId, e.observed])).toEqual([['e1', true], ['e3', true]]);
+  });
+
+  it('无 evidenceId 的旧式调用不写证据账本/基线（行为兼容）', async () => {
+    const payload = await conceptBeliefService.applyObservations('u1', 'lp1', [{ conceptKey: 'c1', observed: true }]);
+    expect(payload?.appliedEvidenceIds).toBeUndefined();
+    expect(payload?.appliedEvidenceLedger).toBeUndefined();
+    expect(payload?.appliedEvidenceBase).toBeUndefined();
+  });
+})

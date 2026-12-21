@@ -920,6 +920,8 @@ model learner_evidence {
   taskId          String?
   sessionId       String?
   evidenceType    String
+  /// 证据账记录类别：evidence（可驱动状态）/ artifact（只展示）/ event（状态迁移）。默认 event；transfer writer 写 evidence。
+  recordClass     String   @default("event")
   actorType       String?
   sourceType      String?
   scorerType      String?
@@ -935,6 +937,37 @@ model learner_evidence {
   @@index([sessionId])
   @@index([taskId])
   @@index([evidenceType, actorType, sourceType, occurredAt])
+  @@index([pathId, recordClass, evidenceType, occurredAt], map: "learner_evidence_ledger_idx")
+}
+
+/// 答案暴露独立日志（C7）：每条学习者消息一行（与是否存在 transfer:evidence 候选无关）。
+/// 语义 exposure 裁判结果与词面诊断一起留痕；真正的 independence 降级仍由 transfer-evidence 代码组装。
+model answer_exposure_log {
+  id                  String   @id
+  eventId             String   @unique
+  userId              String
+  pathId              String?
+  taskId              String?
+  sessionId           String
+  messageId           Int
+  /// off | shadow | on
+  mode                String
+  /// lexical-guard | semantic-llm | unavailable
+  decisionSource      String
+  /// 最终生效 cap：none | cued | told
+  cap                 String
+  lexicalCap          String
+  semanticCap         String?
+  semanticOk          Boolean?
+  exposureUnavailable Boolean  @default(false)
+  payload             String
+  occurredAt          DateTime
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([sessionId, messageId])
+  @@index([userId, pathId, occurredAt])
+  @@index([sessionId])
 }
 
 // 误解台账（G-R-R Phase 2）：跨会话追踪结构化误解的生命周期

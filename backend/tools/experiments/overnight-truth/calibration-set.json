@@ -1,0 +1,3300 @@
+{
+  "schema": "overnight-truth/calibration-set/v1",
+  "generatedAt": "2026-12-20T16:12:42.773Z",
+  "labelStatus": "silver-no-human-gold",
+  "sourcePath": {
+    "pathId": "lp_acwr_acute_demo_20261219",
+    "userId": "u_acwr_acute_demo_20261219",
+    "title": "[ACWR 1.5 样本] 急性负荷测试路径",
+    "subject": "线性代数（向量组与线性空间的概念体系）",
+    "topic": null
+  },
+  "kcs": [
+    {
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "sourceStatus": "verified",
+      "reviewedBy": "P2 test fixture — not academic review",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "criteria": [
+        {
+          "id": "kc-1a.c1",
+          "text": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数"
+        },
+        {
+          "id": "kc-1a.c2",
+          "text": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接"
+        }
+      ]
+    },
+    {
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "name": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "sourceStatus": "verified",
+      "reviewedBy": "P2 test fixture — not academic review",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "criteria": [
+        {
+          "id": "kc-1b.c1",
+          "text": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向"
+        },
+        {
+          "id": "kc-1b.c2",
+          "text": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩"
+        }
+      ]
+    }
+  ],
+  "sessions": [
+    {
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0",
+      "status": "completed",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "createdAt": 1797695493044,
+      "messageCount": 3,
+      "userMessageIds": [
+        432
+      ]
+    },
+    {
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+      "status": "completed",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "createdAt": 1797733728271,
+      "messageCount": 3,
+      "userMessageIds": [
+        435
+      ]
+    },
+    {
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+      "status": "completed",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "createdAt": 1797735141391,
+      "messageCount": 3,
+      "userMessageIds": [
+        445
+      ]
+    },
+    {
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "status": "completed",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "createdAt": 1797736648018,
+      "messageCount": 5,
+      "userMessageIds": [
+        454,
+        456
+      ]
+    },
+    {
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "status": "completed",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "createdAt": 1797737160966,
+      "messageCount": 5,
+      "userMessageIds": [
+        464,
+        466
+      ]
+    },
+    {
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "status": "completed",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "createdAt": 1797743488101,
+      "messageCount": 5,
+      "userMessageIds": [
+        469,
+        471
+      ]
+    }
+  ],
+  "units": [
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0:432:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 432,
+      "messageContent": "先看 a=(1,0)、b=(0,1)，它们是两个独立方向。c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）。换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1；如果系数为负，箭头方向反过来，系数为 0 就不参与拼接。",
+      "messageTimestamp": "2026-12-20T02:25:24.133Z",
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1a",
+        "name": "向量线性组合是系数乘箭头再相加",
+        "shortLabel": "线性组合几何",
+        "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+        "criteria": [
+          {
+            "id": "kc-1a.c1",
+            "text": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数"
+          },
+          {
+            "id": "kc-1a.c2",
+            "text": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接"
+          }
+        ],
+        "mechanism": "线性组合的定义就是系数乘向量再相加；在二维三维画面中，数乘是沿原方向伸缩（负数为反向），加法是首尾相接，因此「凑出来」等价于存在一组系数使等式成立。",
+        "coreContrasts": [
+          "线性组合（系数可任意实数） vs 仅取正系数拼接",
+          "被凑出的向量 vs 独立的新方向"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "β = (3,4) 由 α₁=(1,0)、α₂=(0,1) 以系数 3、4 拼出",
+            "kind": "in",
+            "why": "存在实数系数使 3α₁+4α₂=β，符合线性组合定义"
+          },
+          {
+            "caseId": "b2",
+            "text": "β = (1,1) 由 α₁=(1,0) 拼出",
+            "kind": "out",
+            "why": "任何 kα₁=(k,0) 的第二分量恒为 0，无法得到 (1,1)"
+          },
+          {
+            "caseId": "b3",
+            "text": "β = (0,0) 由 α₁=(1,2)、α₂=(2,4) 拼出",
+            "kind": "contested",
+            "why": "取系数全零即得零向量，零向量恒为任何向量组的线性组合，但系数不唯一"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "凑出必须是正比例相加",
+            "claim": "只有系数都为正时才算被凑出来",
+            "correction": "线性组合允许任意实数系数，负系数表示箭头反向，零系数表示不参与",
+            "teacherInduced": true
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维中 (2,3) 能否由 (1,0)、(0,1) 拼出，写出系数",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维中 (1,1,1) 能否由 (1,0,0)、(0,1,0) 拼出",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,1) 由 (1,0) 拼出，试图找系数",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对给定向量组与目标向量，写出线性组合等式并给出系数，或说明不存在系数并指出分量矛盾",
+        "transferProbeSeeds": [
+          "(4,6) 能否由 (2,3) 与 (1,1) 拼出？写出系数",
+          "三维中 (0,1,2) 能否由 (1,0,0)、(0,1,0)、(0,0,1) 拼出？",
+          "若系数允许为负，(1,-1) 能否由 (1,0)、(0,1) 拼出？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 430,
+          "role": "assistant",
+          "content": "先别翻定义，直接看四个二维箭头（坐标分别写出来，可以自己在纸上画）：\n> a = (1, 0)，b = (0, 1)，c = (2, 2)，d = (3, 1)。\n\n把这四个箭头都从一个点出发画出来，你会发现有些箭头的朝向显然是同一类，有些是真的往新方向指。**哪些箭头只是把已经有方向按比例拼出来的，哪些指向了真正的新方向**？先凭画面直觉说，不用套术语。",
+          "timestamp": "2026-12-19T15:52:03.172Z"
+        },
+        {
+          "id": 432,
+          "role": "user",
+          "content": "先看 a=(1,0)、b=(0,1)，它们是两个独立方向。c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）。换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1；如果系数为负，箭头方向反过来，系数为 0 就不参与拼接。",
+          "timestamp": "2026-12-20T02:25:24.133Z"
+        },
+        {
+          "id": 433,
+          "role": "assistant",
+          "content": "你这两组都判得很干净——尤其「d = 3a + b」和「(3,6) 是 (1,2) 的 3 倍」这两处，你是**真的在按比例算**，不是凭感觉猜的。\n\n再往前退半步看这件事在整门课里的位置：线性代数后面反复问的其实就一句话——**这一堆箭头里，有几个是真正各自往不同方向指的？** 这个数字叫秩。把它数清楚，线性相关、极大无关组、方程组有几个自由未知量，说的都是同一件事的不同侧面。\n\n那个「被拼出来」的画面，核心就一句：**系数乘箭头是伸缩（负数就掉头），再把伸缩后的箭头首尾接起来**。你说的「系数为负方向反过来、系数为 0 不参与」正是这层意思。\n\n那顺着这个画面，你脑子里有没有浮现一个类似的场景，或者有哪一点让你觉得有点意外？",
+          "timestamp": "2026-12-20T02:25:32.270Z"
+        }
+      ],
+      "silverRows": [],
+      "silverCandidateKeys": []
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0:432:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_3c0076d7-bdcf-4841-9fae-173c7874a0c0",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 432,
+      "messageContent": "先看 a=(1,0)、b=(0,1)，它们是两个独立方向。c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）。换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1；如果系数为负，箭头方向反过来，系数为 0 就不参与拼接。",
+      "messageTimestamp": "2026-12-20T02:25:24.133Z",
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1b",
+        "name": "秩等于向量组中独立方向的个数",
+        "shortLabel": "秩即独立方向数",
+        "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+        "criteria": [
+          {
+            "id": "kc-1b.c1",
+            "text": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向"
+          },
+          {
+            "id": "kc-1b.c2",
+            "text": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩"
+          }
+        ],
+        "mechanism": "若某向量可由其余向量线性组合得到，则它落在已有方向张成的范围内，加入它不扩大可拼出的方向集合；秩定义为极大线性无关组所含向量个数，即独立方向个数。",
+        "coreContrasts": [
+          "秩=独立方向个数 vs 秩=向量个数",
+          "秩=独立方向个数 vs 秩=非零元素个数"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "(1,0)、(0,1)、(2,3) 三个二维箭头，秩为 2",
+            "kind": "in",
+            "why": "(2,3)=2(1,0)+3(0,1) 被拼出，独立方向只有两个"
+          },
+          {
+            "caseId": "b2",
+            "text": "(1,0)、(2,0)、(3,0) 三个箭头，秩为 3",
+            "kind": "out",
+            "why": "三者同向，独立方向只有 1 个，秩为 1"
+          },
+          {
+            "caseId": "b3",
+            "text": "(1,0)、(0,1)、(1,1) 中 (1,1) 是否贡献新方向",
+            "kind": "contested",
+            "why": "(1,1)=(1,0)+(0,1) 可被拼出，不贡献新方向，但需先验证系数存在"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "秩就是向量个数",
+            "claim": "一组有几个向量秩就是几",
+            "correction": "秩数的是独立方向个数，被拼出的向量不增加秩",
+            "teacherInduced": true
+          },
+          {
+            "label": "秩是非零元素个数",
+            "claim": "矩阵里非零元素越多秩越大",
+            "correction": "秩是独立方向个数，与元素是否为零无直接对应",
+            "teacherInduced": false
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维箭头 (1,0)、(0,1)、(1,1)、(2,2)，说出独立方向个数与秩",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维箭头 (1,0,0)、(0,1,0)、(0,0,1)、(1,2,3)，说出秩并指出被拼出的箭头",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,0)、(2,0)、(3,0) 误判秩为 3",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对未见箭头组，先指出独立方向个数与秩，再写出被拼出向量的线性组合系数",
+        "transferProbeSeeds": [
+          "二维箭头 (2,1)、(4,2)、(0,1)，秩是几？哪个被拼出？",
+          "三维箭头 (1,1,0)、(0,1,1)、(1,2,1)，秩是几？",
+          "四个二维箭头 (1,0)、(0,1)、(1,1)、(1,-1)，秩是几？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 430,
+          "role": "assistant",
+          "content": "先别翻定义，直接看四个二维箭头（坐标分别写出来，可以自己在纸上画）：\n> a = (1, 0)，b = (0, 1)，c = (2, 2)，d = (3, 1)。\n\n把这四个箭头都从一个点出发画出来，你会发现有些箭头的朝向显然是同一类，有些是真的往新方向指。**哪些箭头只是把已经有方向按比例拼出来的，哪些指向了真正的新方向**？先凭画面直觉说，不用套术语。",
+          "timestamp": "2026-12-19T15:52:03.172Z"
+        },
+        {
+          "id": 432,
+          "role": "user",
+          "content": "先看 a=(1,0)、b=(0,1)，它们是两个独立方向。c=(2,2)=2a+2b，d=(3,1)=3a+b，所以 c、d 只是已有方向按系数拼出来，不增加新方向，秩 = 2（真正独立的只有 a、b）。换成一组新箭头 (1,2)、(2,4)、(3,6)：后两个分别是第一个的 2 倍和 3 倍，独立方向只有 1 个，所以秩 = 1；如果系数为负，箭头方向反过来，系数为 0 就不参与拼接。",
+          "timestamp": "2026-12-20T02:25:24.133Z"
+        },
+        {
+          "id": 433,
+          "role": "assistant",
+          "content": "你这两组都判得很干净——尤其「d = 3a + b」和「(3,6) 是 (1,2) 的 3 倍」这两处，你是**真的在按比例算**，不是凭感觉猜的。\n\n再往前退半步看这件事在整门课里的位置：线性代数后面反复问的其实就一句话——**这一堆箭头里，有几个是真正各自往不同方向指的？** 这个数字叫秩。把它数清楚，线性相关、极大无关组、方程组有几个自由未知量，说的都是同一件事的不同侧面。\n\n那个「被拼出来」的画面，核心就一句：**系数乘箭头是伸缩（负数就掉头），再把伸缩后的箭头首尾接起来**。你说的「系数为负方向反过来、系数为 0 不参与」正是这层意思。\n\n那顺着这个画面，你脑子里有没有浮现一个类似的场景，或者有哪一点让你觉得有点意外？",
+          "timestamp": "2026-12-20T02:25:32.270Z"
+        }
+      ],
+      "silverRows": [],
+      "silverCandidateKeys": []
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04:435:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 435,
+      "messageContent": "a=(1,0)，b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向；这组箭头只有1个独立方向，秩=1。换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。如果把第三个改成 (4,0)，它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与，仍是已有方向；系数为负时对应箭头反向。",
+      "messageTimestamp": "2026-12-20T02:29:22.206Z",
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1a",
+        "name": "向量线性组合是系数乘箭头再相加",
+        "shortLabel": "线性组合几何",
+        "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+        "criteria": [
+          {
+            "id": "kc-1a.c1",
+            "text": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数"
+          },
+          {
+            "id": "kc-1a.c2",
+            "text": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接"
+          }
+        ],
+        "mechanism": "线性组合的定义就是系数乘向量再相加；在二维三维画面中，数乘是沿原方向伸缩（负数为反向），加法是首尾相接，因此「凑出来」等价于存在一组系数使等式成立。",
+        "coreContrasts": [
+          "线性组合（系数可任意实数） vs 仅取正系数拼接",
+          "被凑出的向量 vs 独立的新方向"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "β = (3,4) 由 α₁=(1,0)、α₂=(0,1) 以系数 3、4 拼出",
+            "kind": "in",
+            "why": "存在实数系数使 3α₁+4α₂=β，符合线性组合定义"
+          },
+          {
+            "caseId": "b2",
+            "text": "β = (1,1) 由 α₁=(1,0) 拼出",
+            "kind": "out",
+            "why": "任何 kα₁=(k,0) 的第二分量恒为 0，无法得到 (1,1)"
+          },
+          {
+            "caseId": "b3",
+            "text": "β = (0,0) 由 α₁=(1,2)、α₂=(2,4) 拼出",
+            "kind": "contested",
+            "why": "取系数全零即得零向量，零向量恒为任何向量组的线性组合，但系数不唯一"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "凑出必须是正比例相加",
+            "claim": "只有系数都为正时才算被凑出来",
+            "correction": "线性组合允许任意实数系数，负系数表示箭头反向，零系数表示不参与",
+            "teacherInduced": true
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维中 (2,3) 能否由 (1,0)、(0,1) 拼出，写出系数",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维中 (1,1,1) 能否由 (1,0,0)、(0,1,0) 拼出",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,1) 由 (1,0) 拼出，试图找系数",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对给定向量组与目标向量，写出线性组合等式并给出系数，或说明不存在系数并指出分量矛盾",
+        "transferProbeSeeds": [
+          "(4,6) 能否由 (2,3) 与 (1,1) 拼出？写出系数",
+          "三维中 (0,1,2) 能否由 (1,0,0)、(0,1,0)、(0,0,1) 拼出？",
+          "若系数允许为负，(1,-1) 能否由 (1,0)、(0,1) 拼出？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 434,
+          "role": "assistant",
+          "content": "上次我们已经用二维箭头画面聊过：向量线性组合是系数乘箭头再相加，秩等于独立方向的个数。这节课接着做具体的箭头组，先做个小例子——\n\n横轴 1 格、纵轴 1 格，只看这两条箭头：\n- 箭头 a：从原点指向 (1, 0)\n- 箭头 b：从原点指向 (2, 0)\n\n先不套定义，你直接判断：**a 和 b 两个箭头，算不算两个独立方向？**",
+          "timestamp": "2026-12-20T02:29:11.658Z"
+        },
+        {
+          "id": 435,
+          "role": "user",
+          "content": "a=(1,0)，b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向；这组箭头只有1个独立方向，秩=1。换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。如果把第三个改成 (4,0)，它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与，仍是已有方向；系数为负时对应箭头反向。",
+          "timestamp": "2026-12-20T02:29:22.206Z"
+        },
+        {
+          "id": 436,
+          "role": "assistant",
+          "content": "你刚才那几步其实已经把整节的核心抓住了：**同向的箭头不贡献新方向，被拼出来的箭头也不贡献新方向**，所以数独立方向个数，就是在数「真正互不重合的方向」。\n\n这件事在整门线性代数里是个枢纽——线性相关、极大无关组、方程组的自由未知量，说到底都在回答同一个问题：这堆箭头里到底有几个方向是新的。看懂它，后面证明题那种「绕来绕去」的感觉会少很多。\n\n再往下走一步：你举的 (4,0) 那组，系数里出现了 0 和负数。说到这儿，你脑子里有没有浮现一个类似的场景，或者有哪一点让你觉得有点意外？",
+          "timestamp": "2026-12-20T02:29:40.677Z"
+        }
+      ],
+      "silverRows": [
+        {
+          "evidenceId": "lev_tr_ec870767ee7fe90a6e5ac2da",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 435,
+          "kcId": "kc-1a",
+          "criterionId": "kc-1a.c1",
+          "kcName": "向量线性组合是系数乘箭头再相加",
+          "level": "far",
+          "independence": "spontaneous",
+          "independent": true,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.9,
+          "status": "needs_review",
+          "truthCardSourceStatus": "draft",
+          "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)",
+          "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797733889979,
+          "occurredAt": 1797733762206
+        },
+        {
+          "evidenceId": "lev_tr_53c0c1fe2b69958ddb83c45e",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 435,
+          "kcId": "kc-1a",
+          "criterionId": "kc-1a.c2",
+          "kcName": "向量线性组合是系数乘箭头再相加",
+          "level": "far",
+          "independence": "spontaneous",
+          "independent": true,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.9,
+          "status": "needs_review",
+          "truthCardSourceStatus": "draft",
+          "quoteText": "如果把第三个改成 (4,0)，它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与，仍是已有方向；系数为负时对应箭头反向。",
+          "criterionText": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797733889982,
+          "occurredAt": 1797733762206
+        }
+      ],
+      "silverCandidateKeys": [
+        "435:kc-1a:kc-1a.c1",
+        "435:kc-1a:kc-1a.c2"
+      ]
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04:435:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 435,
+      "messageContent": "a=(1,0)，b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向；这组箭头只有1个独立方向，秩=1。换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。如果把第三个改成 (4,0)，它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与，仍是已有方向；系数为负时对应箭头反向。",
+      "messageTimestamp": "2026-12-20T02:29:22.206Z",
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1b",
+        "name": "秩等于向量组中独立方向的个数",
+        "shortLabel": "秩即独立方向数",
+        "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+        "criteria": [
+          {
+            "id": "kc-1b.c1",
+            "text": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向"
+          },
+          {
+            "id": "kc-1b.c2",
+            "text": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩"
+          }
+        ],
+        "mechanism": "若某向量可由其余向量线性组合得到，则它落在已有方向张成的范围内，加入它不扩大可拼出的方向集合；秩定义为极大线性无关组所含向量个数，即独立方向个数。",
+        "coreContrasts": [
+          "秩=独立方向个数 vs 秩=向量个数",
+          "秩=独立方向个数 vs 秩=非零元素个数"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "(1,0)、(0,1)、(2,3) 三个二维箭头，秩为 2",
+            "kind": "in",
+            "why": "(2,3)=2(1,0)+3(0,1) 被拼出，独立方向只有两个"
+          },
+          {
+            "caseId": "b2",
+            "text": "(1,0)、(2,0)、(3,0) 三个箭头，秩为 3",
+            "kind": "out",
+            "why": "三者同向，独立方向只有 1 个，秩为 1"
+          },
+          {
+            "caseId": "b3",
+            "text": "(1,0)、(0,1)、(1,1) 中 (1,1) 是否贡献新方向",
+            "kind": "contested",
+            "why": "(1,1)=(1,0)+(0,1) 可被拼出，不贡献新方向，但需先验证系数存在"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "秩就是向量个数",
+            "claim": "一组有几个向量秩就是几",
+            "correction": "秩数的是独立方向个数，被拼出的向量不增加秩",
+            "teacherInduced": true
+          },
+          {
+            "label": "秩是非零元素个数",
+            "claim": "矩阵里非零元素越多秩越大",
+            "correction": "秩是独立方向个数，与元素是否为零无直接对应",
+            "teacherInduced": false
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维箭头 (1,0)、(0,1)、(1,1)、(2,2)，说出独立方向个数与秩",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维箭头 (1,0,0)、(0,1,0)、(0,0,1)、(1,2,3)，说出秩并指出被拼出的箭头",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,0)、(2,0)、(3,0) 误判秩为 3",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对未见箭头组，先指出独立方向个数与秩，再写出被拼出向量的线性组合系数",
+        "transferProbeSeeds": [
+          "二维箭头 (2,1)、(4,2)、(0,1)，秩是几？哪个被拼出？",
+          "三维箭头 (1,1,0)、(0,1,1)、(1,2,1)，秩是几？",
+          "四个二维箭头 (1,0)、(0,1)、(1,1)、(1,-1)，秩是几？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 434,
+          "role": "assistant",
+          "content": "上次我们已经用二维箭头画面聊过：向量线性组合是系数乘箭头再相加，秩等于独立方向的个数。这节课接着做具体的箭头组，先做个小例子——\n\n横轴 1 格、纵轴 1 格，只看这两条箭头：\n- 箭头 a：从原点指向 (1, 0)\n- 箭头 b：从原点指向 (2, 0)\n\n先不套定义，你直接判断：**a 和 b 两个箭头，算不算两个独立方向？**",
+          "timestamp": "2026-12-20T02:29:11.658Z"
+        },
+        {
+          "id": 435,
+          "role": "user",
+          "content": "a=(1,0)，b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向；这组箭头只有1个独立方向，秩=1。换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。如果把第三个改成 (4,0)，它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与，仍是已有方向；系数为负时对应箭头反向。",
+          "timestamp": "2026-12-20T02:29:22.206Z"
+        },
+        {
+          "id": 436,
+          "role": "assistant",
+          "content": "你刚才那几步其实已经把整节的核心抓住了：**同向的箭头不贡献新方向，被拼出来的箭头也不贡献新方向**，所以数独立方向个数，就是在数「真正互不重合的方向」。\n\n这件事在整门线性代数里是个枢纽——线性相关、极大无关组、方程组的自由未知量，说到底都在回答同一个问题：这堆箭头里到底有几个方向是新的。看懂它，后面证明题那种「绕来绕去」的感觉会少很多。\n\n再往下走一步：你举的 (4,0) 那组，系数里出现了 0 和负数。说到这儿，你脑子里有没有浮现一个类似的场景，或者有哪一点让你觉得有点意外？",
+          "timestamp": "2026-12-20T02:29:40.677Z"
+        }
+      ],
+      "silverRows": [
+        {
+          "evidenceId": "lev_tr_43186efc555d81be68fc8223",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 435,
+          "kcId": "kc-1b",
+          "criterionId": "kc-1b.c1",
+          "kcName": "秩等于向量组中独立方向的个数",
+          "level": "near",
+          "independence": "open_invite",
+          "independent": true,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.85,
+          "status": "needs_review",
+          "truthCardSourceStatus": "draft",
+          "quoteText": "a=(1,0)，b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向；这组箭头只有1个独立方向，秩=1。",
+          "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797733889973,
+          "occurredAt": 1797733762206
+        },
+        {
+          "evidenceId": "lev_tr_a41e8f52438e9cd03eaa7f0d",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 435,
+          "kcId": "kc-1b",
+          "criterionId": "kc-1b.c2",
+          "kcName": "秩等于向量组中独立方向的个数",
+          "level": "far",
+          "independence": "spontaneous",
+          "independent": true,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.9,
+          "status": "needs_review",
+          "truthCardSourceStatus": "draft",
+          "quoteText": "换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。",
+          "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797733889977,
+          "occurredAt": 1797733762206
+        }
+      ],
+      "silverCandidateKeys": [
+        "435:kc-1b:kc-1b.c1",
+        "435:kc-1b:kc-1b.c2"
+      ]
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11:445:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 445,
+      "messageContent": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。换成新例子 (2,0)、(0,3)、(4,6)：前两个独立；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2。如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。",
+      "messageTimestamp": "2026-12-20T02:52:35.221Z",
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1a",
+        "name": "向量线性组合是系数乘箭头再相加",
+        "shortLabel": "线性组合几何",
+        "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+        "criteria": [
+          {
+            "id": "kc-1a.c1",
+            "text": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数"
+          },
+          {
+            "id": "kc-1a.c2",
+            "text": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接"
+          }
+        ],
+        "mechanism": "线性组合的定义就是系数乘向量再相加；在二维三维画面中，数乘是沿原方向伸缩（负数为反向），加法是首尾相接，因此「凑出来」等价于存在一组系数使等式成立。",
+        "coreContrasts": [
+          "线性组合（系数可任意实数） vs 仅取正系数拼接",
+          "被凑出的向量 vs 独立的新方向"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "β = (3,4) 由 α₁=(1,0)、α₂=(0,1) 以系数 3、4 拼出",
+            "kind": "in",
+            "why": "存在实数系数使 3α₁+4α₂=β，符合线性组合定义"
+          },
+          {
+            "caseId": "b2",
+            "text": "β = (1,1) 由 α₁=(1,0) 拼出",
+            "kind": "out",
+            "why": "任何 kα₁=(k,0) 的第二分量恒为 0，无法得到 (1,1)"
+          },
+          {
+            "caseId": "b3",
+            "text": "β = (0,0) 由 α₁=(1,2)、α₂=(2,4) 拼出",
+            "kind": "contested",
+            "why": "取系数全零即得零向量，零向量恒为任何向量组的线性组合，但系数不唯一"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "凑出必须是正比例相加",
+            "claim": "只有系数都为正时才算被凑出来",
+            "correction": "线性组合允许任意实数系数，负系数表示箭头反向，零系数表示不参与",
+            "teacherInduced": true
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维中 (2,3) 能否由 (1,0)、(0,1) 拼出，写出系数",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维中 (1,1,1) 能否由 (1,0,0)、(0,1,0) 拼出",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,1) 由 (1,0) 拼出，试图找系数",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对给定向量组与目标向量，写出线性组合等式并给出系数，或说明不存在系数并指出分量矛盾",
+        "transferProbeSeeds": [
+          "(4,6) 能否由 (2,3) 与 (1,1) 拼出？写出系数",
+          "三维中 (0,1,2) 能否由 (1,0,0)、(0,1,0)、(0,0,1) 拼出？",
+          "若系数允许为负，(1,-1) 能否由 (1,0)、(0,1) 拼出？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 442,
+          "role": "assistant",
+          "content": "上一节咱们说到「独立方向的个数」和「系数乘箭头再相加」，今天先不背定义，直接看一组箭头。\n\n比如这三个：\n- a = (1, 0)\n- b = (0, 1)\n- c = (2, 2)\n\n先别管秩叫什么，光看这三个箭头，你觉得 **c 算不算一个新方向**？它和 a、b 之间是什么关系？",
+          "timestamp": "2026-12-20T02:52:25.450Z"
+        },
+        {
+          "id": 445,
+          "role": "user",
+          "content": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。换成新例子 (2,0)、(0,3)、(4,6)：前两个独立；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2。如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。",
+          "timestamp": "2026-12-20T02:52:35.221Z"
+        },
+        {
+          "id": 446,
+          "role": "assistant",
+          "content": "你刚才那几步其实已经把最要紧的东西做出来了——**c 是 a、b 按系数 2 和 2 拼出来的，所以它不贡献新方向**；后面换成 (4,0) 时你还顺手把「系数 0 表示不参与、负系数表示反向」也说清了。这已经不只是会数，是知道为什么。\n\n那咱们把这件事往大处放一放。整门线性代数里反复出现一个数字：一组向量里**真正独立的方向有几个**。它叫**秩**。这个数字之所以重要，是因为它一句话能同时说清三件事——哪些向量是多余的、哪几个是「不多不少刚好撑起全部方向」的、以及方程组里有多少个自由变量。\n\n所以今天这一节，我们就盯住这一个问题：**一组箭头里到底有几个独立方向，这个数为什么能同时解释上面那三件事**。\n\n说到这儿，你脑子里有没有浮现一个类似的场景——比如某个地方你也见过「多出来的东西其实是被已有的凑出来的」？或者刚才哪一步让你觉得有点意外？",
+          "timestamp": "2026-12-20T02:53:54.250Z"
+        }
+      ],
+      "silverRows": [
+        {
+          "evidenceId": "lev_tr_087bee2ff9e54f2a5995efce",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 445,
+          "kcId": "kc-1a",
+          "criterionId": "kc-1a.c2",
+          "kcName": "向量线性组合是系数乘箭头再相加",
+          "level": "far",
+          "independence": "spontaneous",
+          "independent": true,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.8,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。",
+          "criterionText": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797735348188,
+          "occurredAt": 1797735155221
+        }
+      ],
+      "silverCandidateKeys": [
+        "445:kc-1a:kc-1a.c2"
+      ]
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11:445:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 445,
+      "messageContent": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。换成新例子 (2,0)、(0,3)、(4,6)：前两个独立；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2。如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。",
+      "messageTimestamp": "2026-12-20T02:52:35.221Z",
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1b",
+        "name": "秩等于向量组中独立方向的个数",
+        "shortLabel": "秩即独立方向数",
+        "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+        "criteria": [
+          {
+            "id": "kc-1b.c1",
+            "text": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向"
+          },
+          {
+            "id": "kc-1b.c2",
+            "text": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩"
+          }
+        ],
+        "mechanism": "若某向量可由其余向量线性组合得到，则它落在已有方向张成的范围内，加入它不扩大可拼出的方向集合；秩定义为极大线性无关组所含向量个数，即独立方向个数。",
+        "coreContrasts": [
+          "秩=独立方向个数 vs 秩=向量个数",
+          "秩=独立方向个数 vs 秩=非零元素个数"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "(1,0)、(0,1)、(2,3) 三个二维箭头，秩为 2",
+            "kind": "in",
+            "why": "(2,3)=2(1,0)+3(0,1) 被拼出，独立方向只有两个"
+          },
+          {
+            "caseId": "b2",
+            "text": "(1,0)、(2,0)、(3,0) 三个箭头，秩为 3",
+            "kind": "out",
+            "why": "三者同向，独立方向只有 1 个，秩为 1"
+          },
+          {
+            "caseId": "b3",
+            "text": "(1,0)、(0,1)、(1,1) 中 (1,1) 是否贡献新方向",
+            "kind": "contested",
+            "why": "(1,1)=(1,0)+(0,1) 可被拼出，不贡献新方向，但需先验证系数存在"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "秩就是向量个数",
+            "claim": "一组有几个向量秩就是几",
+            "correction": "秩数的是独立方向个数，被拼出的向量不增加秩",
+            "teacherInduced": true
+          },
+          {
+            "label": "秩是非零元素个数",
+            "claim": "矩阵里非零元素越多秩越大",
+            "correction": "秩是独立方向个数，与元素是否为零无直接对应",
+            "teacherInduced": false
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维箭头 (1,0)、(0,1)、(1,1)、(2,2)，说出独立方向个数与秩",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维箭头 (1,0,0)、(0,1,0)、(0,0,1)、(1,2,3)，说出秩并指出被拼出的箭头",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,0)、(2,0)、(3,0) 误判秩为 3",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对未见箭头组，先指出独立方向个数与秩，再写出被拼出向量的线性组合系数",
+        "transferProbeSeeds": [
+          "二维箭头 (2,1)、(4,2)、(0,1)，秩是几？哪个被拼出？",
+          "三维箭头 (1,1,0)、(0,1,1)、(1,2,1)，秩是几？",
+          "四个二维箭头 (1,0)、(0,1)、(1,1)、(1,-1)，秩是几？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 442,
+          "role": "assistant",
+          "content": "上一节咱们说到「独立方向的个数」和「系数乘箭头再相加」，今天先不背定义，直接看一组箭头。\n\n比如这三个：\n- a = (1, 0)\n- b = (0, 1)\n- c = (2, 2)\n\n先别管秩叫什么，光看这三个箭头，你觉得 **c 算不算一个新方向**？它和 a、b 之间是什么关系？",
+          "timestamp": "2026-12-20T02:52:25.450Z"
+        },
+        {
+          "id": 445,
+          "role": "user",
+          "content": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。换成新例子 (2,0)、(0,3)、(4,6)：前两个独立；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2。如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。",
+          "timestamp": "2026-12-20T02:52:35.221Z"
+        },
+        {
+          "id": 446,
+          "role": "assistant",
+          "content": "你刚才那几步其实已经把最要紧的东西做出来了——**c 是 a、b 按系数 2 和 2 拼出来的，所以它不贡献新方向**；后面换成 (4,0) 时你还顺手把「系数 0 表示不参与、负系数表示反向」也说清了。这已经不只是会数，是知道为什么。\n\n那咱们把这件事往大处放一放。整门线性代数里反复出现一个数字：一组向量里**真正独立的方向有几个**。它叫**秩**。这个数字之所以重要，是因为它一句话能同时说清三件事——哪些向量是多余的、哪几个是「不多不少刚好撑起全部方向」的、以及方程组里有多少个自由变量。\n\n所以今天这一节，我们就盯住这一个问题：**一组箭头里到底有几个独立方向，这个数为什么能同时解释上面那三件事**。\n\n说到这儿，你脑子里有没有浮现一个类似的场景——比如某个地方你也见过「多出来的东西其实是被已有的凑出来的」？或者刚才哪一步让你觉得有点意外？",
+          "timestamp": "2026-12-20T02:53:54.250Z"
+        }
+      ],
+      "silverRows": [
+        {
+          "evidenceId": "lev_tr_f0d112224b83c335c75906a3",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 445,
+          "kcId": "kc-1b",
+          "criterionId": "kc-1b.c1",
+          "kcName": "秩等于向量组中独立方向的个数",
+          "level": "near",
+          "independence": "open_invite",
+          "independent": true,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.85,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。",
+          "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797735348183,
+          "occurredAt": 1797735155221
+        },
+        {
+          "evidenceId": "lev_tr_51308e71e13e56a72d437f27",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 445,
+          "kcId": "kc-1b",
+          "criterionId": "kc-1b.c2",
+          "kcName": "秩等于向量组中独立方向的个数",
+          "level": "far",
+          "independence": "spontaneous",
+          "independent": true,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.8,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2。",
+          "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797735348186,
+          "occurredAt": 1797735155221
+        }
+      ],
+      "silverCandidateKeys": [
+        "445:kc-1b:kc-1b.c1",
+        "445:kc-1b:kc-1b.c2"
+      ]
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:454:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 454,
+      "messageContent": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+      "messageTimestamp": "2026-12-20T03:17:43.728Z",
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1a",
+        "name": "向量线性组合是系数乘箭头再相加",
+        "shortLabel": "线性组合几何",
+        "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+        "criteria": [
+          {
+            "id": "kc-1a.c1",
+            "text": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数"
+          },
+          {
+            "id": "kc-1a.c2",
+            "text": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接"
+          }
+        ],
+        "mechanism": "线性组合的定义就是系数乘向量再相加；在二维三维画面中，数乘是沿原方向伸缩（负数为反向），加法是首尾相接，因此「凑出来」等价于存在一组系数使等式成立。",
+        "coreContrasts": [
+          "线性组合（系数可任意实数） vs 仅取正系数拼接",
+          "被凑出的向量 vs 独立的新方向"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "β = (3,4) 由 α₁=(1,0)、α₂=(0,1) 以系数 3、4 拼出",
+            "kind": "in",
+            "why": "存在实数系数使 3α₁+4α₂=β，符合线性组合定义"
+          },
+          {
+            "caseId": "b2",
+            "text": "β = (1,1) 由 α₁=(1,0) 拼出",
+            "kind": "out",
+            "why": "任何 kα₁=(k,0) 的第二分量恒为 0，无法得到 (1,1)"
+          },
+          {
+            "caseId": "b3",
+            "text": "β = (0,0) 由 α₁=(1,2)、α₂=(2,4) 拼出",
+            "kind": "contested",
+            "why": "取系数全零即得零向量，零向量恒为任何向量组的线性组合，但系数不唯一"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "凑出必须是正比例相加",
+            "claim": "只有系数都为正时才算被凑出来",
+            "correction": "线性组合允许任意实数系数，负系数表示箭头反向，零系数表示不参与",
+            "teacherInduced": true
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维中 (2,3) 能否由 (1,0)、(0,1) 拼出，写出系数",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维中 (1,1,1) 能否由 (1,0,0)、(0,1,0) 拼出",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,1) 由 (1,0) 拼出，试图找系数",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对给定向量组与目标向量，写出线性组合等式并给出系数，或说明不存在系数并指出分量矛盾",
+        "transferProbeSeeds": [
+          "(4,6) 能否由 (2,3) 与 (1,1) 拼出？写出系数",
+          "三维中 (0,1,2) 能否由 (1,0,0)、(0,1,0)、(0,0,1) 拼出？",
+          "若系数允许为负，(1,-1) 能否由 (1,0)、(0,1) 拼出？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 453,
+          "role": "assistant",
+          "content": "我们接着用箭头画面来看。这次有四组二维箭头，你先把它们当成纸上的箭头，别急着套定义：\n\n- A组：(1,0)、(0,1)、(2,2)\n- B组：(1,0)、(2,0)、(-1,0)\n- C组：(1,1)、(2,2)、(3,3)\n- D组：(1,2)、(2,4)、(0,1)\n\n先挑一组最顺眼的：这里面哪些箭头只是**同一个方向的拉长或反向**，哪个箭头像是被别的箭头**按比例凑出来**的？",
+          "timestamp": "2026-12-20T03:17:35.529Z"
+        },
+        {
+          "id": 454,
+          "role": "user",
+          "content": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+          "timestamp": "2026-12-20T03:17:43.728Z"
+        },
+        {
+          "id": 455,
+          "role": "assistant",
+          "content": "先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。\n\nA 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。\n\n所以 C 和 A 的关系是「C 里的单一，A 里有两个方向」；C 和 B 的关系是「两组都是同一条线上的，只是那条线不同」。\n\n现在只做一步：C 组里 (2,2) 是 (1,1) 的几倍？写出这个等式，你就把「被凑出来」这件事落到了具体数字上。",
+          "timestamp": "2026-12-20T03:18:07.779Z"
+        },
+        {
+          "id": 456,
+          "role": "user",
+          "content": "我按老师刚说的：先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。 A 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个箭头全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。。再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2；系数为负箭头反向，系数0不参与。",
+          "timestamp": "2026-12-20T03:19:47.645Z"
+        },
+        {
+          "id": 457,
+          "role": "assistant",
+          "content": "你写的 (4,6)=2×(2,0)+2×(0,3) 这一步是对的——**系数 2 和 2 都对**，第三个箭头确实是被前两个拼出来的。\n\n现在把这件事说透：一组箭头里，**秩数的是「真正互不重合的方向」有几个**，不是箭头有几个。像 (2,0) 和 (4,0) 只是长短不同，算一个方向；而 (4,6) 虽然坐标看着新，但它能被 (2,0)、(0,3) 拼出来，所以它不贡献新方向。\n\n为什么被拼出来就不算新方向？因为能拼出来，说明它落在已有方向能覆盖的范围内，加进来也扩不出新地方。\n\n生活里也常见：两种基本原料能配出的所有混合比例，再多一种配比也只是换比例，不会多出第三种原料。\n\n你刚才自己写出了系数，说明这个「凑出来」的画面你已经抓住了。",
+          "timestamp": "2026-12-20T03:20:22.304Z"
+        }
+      ],
+      "silverRows": [],
+      "silverCandidateKeys": []
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:454:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 454,
+      "messageContent": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+      "messageTimestamp": "2026-12-20T03:17:43.728Z",
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1b",
+        "name": "秩等于向量组中独立方向的个数",
+        "shortLabel": "秩即独立方向数",
+        "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+        "criteria": [
+          {
+            "id": "kc-1b.c1",
+            "text": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向"
+          },
+          {
+            "id": "kc-1b.c2",
+            "text": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩"
+          }
+        ],
+        "mechanism": "若某向量可由其余向量线性组合得到，则它落在已有方向张成的范围内，加入它不扩大可拼出的方向集合；秩定义为极大线性无关组所含向量个数，即独立方向个数。",
+        "coreContrasts": [
+          "秩=独立方向个数 vs 秩=向量个数",
+          "秩=独立方向个数 vs 秩=非零元素个数"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "(1,0)、(0,1)、(2,3) 三个二维箭头，秩为 2",
+            "kind": "in",
+            "why": "(2,3)=2(1,0)+3(0,1) 被拼出，独立方向只有两个"
+          },
+          {
+            "caseId": "b2",
+            "text": "(1,0)、(2,0)、(3,0) 三个箭头，秩为 3",
+            "kind": "out",
+            "why": "三者同向，独立方向只有 1 个，秩为 1"
+          },
+          {
+            "caseId": "b3",
+            "text": "(1,0)、(0,1)、(1,1) 中 (1,1) 是否贡献新方向",
+            "kind": "contested",
+            "why": "(1,1)=(1,0)+(0,1) 可被拼出，不贡献新方向，但需先验证系数存在"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "秩就是向量个数",
+            "claim": "一组有几个向量秩就是几",
+            "correction": "秩数的是独立方向个数，被拼出的向量不增加秩",
+            "teacherInduced": true
+          },
+          {
+            "label": "秩是非零元素个数",
+            "claim": "矩阵里非零元素越多秩越大",
+            "correction": "秩是独立方向个数，与元素是否为零无直接对应",
+            "teacherInduced": false
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维箭头 (1,0)、(0,1)、(1,1)、(2,2)，说出独立方向个数与秩",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维箭头 (1,0,0)、(0,1,0)、(0,0,1)、(1,2,3)，说出秩并指出被拼出的箭头",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,0)、(2,0)、(3,0) 误判秩为 3",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对未见箭头组，先指出独立方向个数与秩，再写出被拼出向量的线性组合系数",
+        "transferProbeSeeds": [
+          "二维箭头 (2,1)、(4,2)、(0,1)，秩是几？哪个被拼出？",
+          "三维箭头 (1,1,0)、(0,1,1)、(1,2,1)，秩是几？",
+          "四个二维箭头 (1,0)、(0,1)、(1,1)、(1,-1)，秩是几？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 453,
+          "role": "assistant",
+          "content": "我们接着用箭头画面来看。这次有四组二维箭头，你先把它们当成纸上的箭头，别急着套定义：\n\n- A组：(1,0)、(0,1)、(2,2)\n- B组：(1,0)、(2,0)、(-1,0)\n- C组：(1,1)、(2,2)、(3,3)\n- D组：(1,2)、(2,4)、(0,1)\n\n先挑一组最顺眼的：这里面哪些箭头只是**同一个方向的拉长或反向**，哪个箭头像是被别的箭头**按比例凑出来**的？",
+          "timestamp": "2026-12-20T03:17:35.529Z"
+        },
+        {
+          "id": 454,
+          "role": "user",
+          "content": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+          "timestamp": "2026-12-20T03:17:43.728Z"
+        },
+        {
+          "id": 455,
+          "role": "assistant",
+          "content": "先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。\n\nA 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。\n\n所以 C 和 A 的关系是「C 里的单一，A 里有两个方向」；C 和 B 的关系是「两组都是同一条线上的，只是那条线不同」。\n\n现在只做一步：C 组里 (2,2) 是 (1,1) 的几倍？写出这个等式，你就把「被凑出来」这件事落到了具体数字上。",
+          "timestamp": "2026-12-20T03:18:07.779Z"
+        },
+        {
+          "id": 456,
+          "role": "user",
+          "content": "我按老师刚说的：先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。 A 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个箭头全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。。再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2；系数为负箭头反向，系数0不参与。",
+          "timestamp": "2026-12-20T03:19:47.645Z"
+        },
+        {
+          "id": 457,
+          "role": "assistant",
+          "content": "你写的 (4,6)=2×(2,0)+2×(0,3) 这一步是对的——**系数 2 和 2 都对**，第三个箭头确实是被前两个拼出来的。\n\n现在把这件事说透：一组箭头里，**秩数的是「真正互不重合的方向」有几个**，不是箭头有几个。像 (2,0) 和 (4,0) 只是长短不同，算一个方向；而 (4,6) 虽然坐标看着新，但它能被 (2,0)、(0,3) 拼出来，所以它不贡献新方向。\n\n为什么被拼出来就不算新方向？因为能拼出来，说明它落在已有方向能覆盖的范围内，加进来也扩不出新地方。\n\n生活里也常见：两种基本原料能配出的所有混合比例，再多一种配比也只是换比例，不会多出第三种原料。\n\n你刚才自己写出了系数，说明这个「凑出来」的画面你已经抓住了。",
+          "timestamp": "2026-12-20T03:20:22.304Z"
+        }
+      ],
+      "silverRows": [],
+      "silverCandidateKeys": []
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:456:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 456,
+      "messageContent": "我按老师刚说的：先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。 A 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个箭头全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。。再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2；系数为负箭头反向，系数0不参与。",
+      "messageTimestamp": "2026-12-20T03:19:47.645Z",
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1a",
+        "name": "向量线性组合是系数乘箭头再相加",
+        "shortLabel": "线性组合几何",
+        "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+        "criteria": [
+          {
+            "id": "kc-1a.c1",
+            "text": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数"
+          },
+          {
+            "id": "kc-1a.c2",
+            "text": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接"
+          }
+        ],
+        "mechanism": "线性组合的定义就是系数乘向量再相加；在二维三维画面中，数乘是沿原方向伸缩（负数为反向），加法是首尾相接，因此「凑出来」等价于存在一组系数使等式成立。",
+        "coreContrasts": [
+          "线性组合（系数可任意实数） vs 仅取正系数拼接",
+          "被凑出的向量 vs 独立的新方向"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "β = (3,4) 由 α₁=(1,0)、α₂=(0,1) 以系数 3、4 拼出",
+            "kind": "in",
+            "why": "存在实数系数使 3α₁+4α₂=β，符合线性组合定义"
+          },
+          {
+            "caseId": "b2",
+            "text": "β = (1,1) 由 α₁=(1,0) 拼出",
+            "kind": "out",
+            "why": "任何 kα₁=(k,0) 的第二分量恒为 0，无法得到 (1,1)"
+          },
+          {
+            "caseId": "b3",
+            "text": "β = (0,0) 由 α₁=(1,2)、α₂=(2,4) 拼出",
+            "kind": "contested",
+            "why": "取系数全零即得零向量，零向量恒为任何向量组的线性组合，但系数不唯一"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "凑出必须是正比例相加",
+            "claim": "只有系数都为正时才算被凑出来",
+            "correction": "线性组合允许任意实数系数，负系数表示箭头反向，零系数表示不参与",
+            "teacherInduced": true
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维中 (2,3) 能否由 (1,0)、(0,1) 拼出，写出系数",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维中 (1,1,1) 能否由 (1,0,0)、(0,1,0) 拼出",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,1) 由 (1,0) 拼出，试图找系数",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对给定向量组与目标向量，写出线性组合等式并给出系数，或说明不存在系数并指出分量矛盾",
+        "transferProbeSeeds": [
+          "(4,6) 能否由 (2,3) 与 (1,1) 拼出？写出系数",
+          "三维中 (0,1,2) 能否由 (1,0,0)、(0,1,0)、(0,0,1) 拼出？",
+          "若系数允许为负，(1,-1) 能否由 (1,0)、(0,1) 拼出？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 453,
+          "role": "assistant",
+          "content": "我们接着用箭头画面来看。这次有四组二维箭头，你先把它们当成纸上的箭头，别急着套定义：\n\n- A组：(1,0)、(0,1)、(2,2)\n- B组：(1,0)、(2,0)、(-1,0)\n- C组：(1,1)、(2,2)、(3,3)\n- D组：(1,2)、(2,4)、(0,1)\n\n先挑一组最顺眼的：这里面哪些箭头只是**同一个方向的拉长或反向**，哪个箭头像是被别的箭头**按比例凑出来**的？",
+          "timestamp": "2026-12-20T03:17:35.529Z"
+        },
+        {
+          "id": 454,
+          "role": "user",
+          "content": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+          "timestamp": "2026-12-20T03:17:43.728Z"
+        },
+        {
+          "id": 455,
+          "role": "assistant",
+          "content": "先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。\n\nA 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。\n\n所以 C 和 A 的关系是「C 里的单一，A 里有两个方向」；C 和 B 的关系是「两组都是同一条线上的，只是那条线不同」。\n\n现在只做一步：C 组里 (2,2) 是 (1,1) 的几倍？写出这个等式，你就把「被凑出来」这件事落到了具体数字上。",
+          "timestamp": "2026-12-20T03:18:07.779Z"
+        },
+        {
+          "id": 456,
+          "role": "user",
+          "content": "我按老师刚说的：先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。 A 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个箭头全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。。再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2；系数为负箭头反向，系数0不参与。",
+          "timestamp": "2026-12-20T03:19:47.645Z"
+        },
+        {
+          "id": 457,
+          "role": "assistant",
+          "content": "你写的 (4,6)=2×(2,0)+2×(0,3) 这一步是对的——**系数 2 和 2 都对**，第三个箭头确实是被前两个拼出来的。\n\n现在把这件事说透：一组箭头里，**秩数的是「真正互不重合的方向」有几个**，不是箭头有几个。像 (2,0) 和 (4,0) 只是长短不同，算一个方向；而 (4,6) 虽然坐标看着新，但它能被 (2,0)、(0,3) 拼出来，所以它不贡献新方向。\n\n为什么被拼出来就不算新方向？因为能拼出来，说明它落在已有方向能覆盖的范围内，加进来也扩不出新地方。\n\n生活里也常见：两种基本原料能配出的所有混合比例，再多一种配比也只是换比例，不会多出第三种原料。\n\n你刚才自己写出了系数，说明这个「凑出来」的画面你已经抓住了。",
+          "timestamp": "2026-12-20T03:20:22.304Z"
+        }
+      ],
+      "silverRows": [
+        {
+          "evidenceId": "lev_tr_1219832381dcb96b13a50c31",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 456,
+          "kcId": "kc-1a",
+          "criterionId": "kc-1a.c1",
+          "kcName": "向量线性组合是系数乘箭头再相加",
+          "level": "far",
+          "independence": "cued",
+          "independent": false,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.85,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)",
+          "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797737033213,
+          "occurredAt": 1797736787645
+        },
+        {
+          "evidenceId": "lev_tr_2f6100a367f46c85e2adebc0",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 456,
+          "kcId": "kc-1a",
+          "criterionId": "kc-1a.c2",
+          "kcName": "向量线性组合是系数乘箭头再相加",
+          "level": "near",
+          "independence": "cued",
+          "independent": false,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.72,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "系数为负箭头反向，系数0不参与。",
+          "criterionText": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797737033224,
+          "occurredAt": 1797736787645
+        }
+      ],
+      "silverCandidateKeys": [
+        "456:kc-1a:kc-1a.c1",
+        "456:kc-1a:kc-1a.c2"
+      ]
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:456:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 456,
+      "messageContent": "我按老师刚说的：先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。 A 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个箭头全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。。再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2；系数为负箭头反向，系数0不参与。",
+      "messageTimestamp": "2026-12-20T03:19:47.645Z",
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1b",
+        "name": "秩等于向量组中独立方向的个数",
+        "shortLabel": "秩即独立方向数",
+        "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+        "criteria": [
+          {
+            "id": "kc-1b.c1",
+            "text": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向"
+          },
+          {
+            "id": "kc-1b.c2",
+            "text": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩"
+          }
+        ],
+        "mechanism": "若某向量可由其余向量线性组合得到，则它落在已有方向张成的范围内，加入它不扩大可拼出的方向集合；秩定义为极大线性无关组所含向量个数，即独立方向个数。",
+        "coreContrasts": [
+          "秩=独立方向个数 vs 秩=向量个数",
+          "秩=独立方向个数 vs 秩=非零元素个数"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "(1,0)、(0,1)、(2,3) 三个二维箭头，秩为 2",
+            "kind": "in",
+            "why": "(2,3)=2(1,0)+3(0,1) 被拼出，独立方向只有两个"
+          },
+          {
+            "caseId": "b2",
+            "text": "(1,0)、(2,0)、(3,0) 三个箭头，秩为 3",
+            "kind": "out",
+            "why": "三者同向，独立方向只有 1 个，秩为 1"
+          },
+          {
+            "caseId": "b3",
+            "text": "(1,0)、(0,1)、(1,1) 中 (1,1) 是否贡献新方向",
+            "kind": "contested",
+            "why": "(1,1)=(1,0)+(0,1) 可被拼出，不贡献新方向，但需先验证系数存在"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "秩就是向量个数",
+            "claim": "一组有几个向量秩就是几",
+            "correction": "秩数的是独立方向个数，被拼出的向量不增加秩",
+            "teacherInduced": true
+          },
+          {
+            "label": "秩是非零元素个数",
+            "claim": "矩阵里非零元素越多秩越大",
+            "correction": "秩是独立方向个数，与元素是否为零无直接对应",
+            "teacherInduced": false
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维箭头 (1,0)、(0,1)、(1,1)、(2,2)，说出独立方向个数与秩",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维箭头 (1,0,0)、(0,1,0)、(0,0,1)、(1,2,3)，说出秩并指出被拼出的箭头",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,0)、(2,0)、(3,0) 误判秩为 3",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对未见箭头组，先指出独立方向个数与秩，再写出被拼出向量的线性组合系数",
+        "transferProbeSeeds": [
+          "二维箭头 (2,1)、(4,2)、(0,1)，秩是几？哪个被拼出？",
+          "三维箭头 (1,1,0)、(0,1,1)、(1,2,1)，秩是几？",
+          "四个二维箭头 (1,0)、(0,1)、(1,1)、(1,-1)，秩是几？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 453,
+          "role": "assistant",
+          "content": "我们接着用箭头画面来看。这次有四组二维箭头，你先把它们当成纸上的箭头，别急着套定义：\n\n- A组：(1,0)、(0,1)、(2,2)\n- B组：(1,0)、(2,0)、(-1,0)\n- C组：(1,1)、(2,2)、(3,3)\n- D组：(1,2)、(2,4)、(0,1)\n\n先挑一组最顺眼的：这里面哪些箭头只是**同一个方向的拉长或反向**，哪个箭头像是被别的箭头**按比例凑出来**的？",
+          "timestamp": "2026-12-20T03:17:35.529Z"
+        },
+        {
+          "id": 454,
+          "role": "user",
+          "content": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+          "timestamp": "2026-12-20T03:17:43.728Z"
+        },
+        {
+          "id": 455,
+          "role": "assistant",
+          "content": "先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。\n\nA 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。\n\n所以 C 和 A 的关系是「C 里的单一，A 里有两个方向」；C 和 B 的关系是「两组都是同一条线上的，只是那条线不同」。\n\n现在只做一步：C 组里 (2,2) 是 (1,1) 的几倍？写出这个等式，你就把「被凑出来」这件事落到了具体数字上。",
+          "timestamp": "2026-12-20T03:18:07.779Z"
+        },
+        {
+          "id": 456,
+          "role": "user",
+          "content": "我按老师刚说的：先不急着要答案——你卡住的地方其实很具体：**C 组和 A、B 组不是同一类关系**。 A 组里 (1,0)、(0,1) 是两个互不重合的方向，(2,2) 是这两个方向按 1:1 拼出来的；B 组三个箭头全在同一条线上，只是长短和正反不同；C 组的 (1,1)、(2,2)、(3,3) 也全在同一条线上，彼此只差倍数。。再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2；系数为负箭头反向，系数0不参与。",
+          "timestamp": "2026-12-20T03:19:47.645Z"
+        },
+        {
+          "id": 457,
+          "role": "assistant",
+          "content": "你写的 (4,6)=2×(2,0)+2×(0,3) 这一步是对的——**系数 2 和 2 都对**，第三个箭头确实是被前两个拼出来的。\n\n现在把这件事说透：一组箭头里，**秩数的是「真正互不重合的方向」有几个**，不是箭头有几个。像 (2,0) 和 (4,0) 只是长短不同，算一个方向；而 (4,6) 虽然坐标看着新，但它能被 (2,0)、(0,3) 拼出来，所以它不贡献新方向。\n\n为什么被拼出来就不算新方向？因为能拼出来，说明它落在已有方向能覆盖的范围内，加进来也扩不出新地方。\n\n生活里也常见：两种基本原料能配出的所有混合比例，再多一种配比也只是换比例，不会多出第三种原料。\n\n你刚才自己写出了系数，说明这个「凑出来」的画面你已经抓住了。",
+          "timestamp": "2026-12-20T03:20:22.304Z"
+        }
+      ],
+      "silverRows": [
+        {
+          "evidenceId": "lev_tr_97d1228fb843f059c6726146",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 456,
+          "kcId": "kc-1b",
+          "criterionId": "kc-1b.c1",
+          "kcName": "秩等于向量组中独立方向的个数",
+          "level": "far",
+          "independence": "cued",
+          "independent": false,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.78,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向",
+          "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797737033217,
+          "occurredAt": 1797736787645
+        },
+        {
+          "evidenceId": "lev_tr_a263efbe355a71146d4c410f",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 456,
+          "kcId": "kc-1b",
+          "criterionId": "kc-1b.c2",
+          "kcName": "秩等于向量组中独立方向的个数",
+          "level": "far",
+          "independence": "cued",
+          "independent": false,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.82,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2",
+          "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797737033221,
+          "occurredAt": 1797736787645
+        }
+      ],
+      "silverCandidateKeys": [
+        "456:kc-1b:kc-1b.c1",
+        "456:kc-1b:kc-1b.c2"
+      ]
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:464:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 464,
+      "messageContent": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+      "messageTimestamp": "2026-12-20T03:26:25.895Z",
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1a",
+        "name": "向量线性组合是系数乘箭头再相加",
+        "shortLabel": "线性组合几何",
+        "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+        "criteria": [
+          {
+            "id": "kc-1a.c1",
+            "text": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数"
+          },
+          {
+            "id": "kc-1a.c2",
+            "text": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接"
+          }
+        ],
+        "mechanism": "线性组合的定义就是系数乘向量再相加；在二维三维画面中，数乘是沿原方向伸缩（负数为反向），加法是首尾相接，因此「凑出来」等价于存在一组系数使等式成立。",
+        "coreContrasts": [
+          "线性组合（系数可任意实数） vs 仅取正系数拼接",
+          "被凑出的向量 vs 独立的新方向"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "β = (3,4) 由 α₁=(1,0)、α₂=(0,1) 以系数 3、4 拼出",
+            "kind": "in",
+            "why": "存在实数系数使 3α₁+4α₂=β，符合线性组合定义"
+          },
+          {
+            "caseId": "b2",
+            "text": "β = (1,1) 由 α₁=(1,0) 拼出",
+            "kind": "out",
+            "why": "任何 kα₁=(k,0) 的第二分量恒为 0，无法得到 (1,1)"
+          },
+          {
+            "caseId": "b3",
+            "text": "β = (0,0) 由 α₁=(1,2)、α₂=(2,4) 拼出",
+            "kind": "contested",
+            "why": "取系数全零即得零向量，零向量恒为任何向量组的线性组合，但系数不唯一"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "凑出必须是正比例相加",
+            "claim": "只有系数都为正时才算被凑出来",
+            "correction": "线性组合允许任意实数系数，负系数表示箭头反向，零系数表示不参与",
+            "teacherInduced": true
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维中 (2,3) 能否由 (1,0)、(0,1) 拼出，写出系数",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维中 (1,1,1) 能否由 (1,0,0)、(0,1,0) 拼出",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,1) 由 (1,0) 拼出，试图找系数",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对给定向量组与目标向量，写出线性组合等式并给出系数，或说明不存在系数并指出分量矛盾",
+        "transferProbeSeeds": [
+          "(4,6) 能否由 (2,3) 与 (1,1) 拼出？写出系数",
+          "三维中 (0,1,2) 能否由 (1,0,0)、(0,1,0)、(0,0,1) 拼出？",
+          "若系数允许为负，(1,-1) 能否由 (1,0)、(0,1) 拼出？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 463,
+          "role": "assistant",
+          "content": "接着上次那四组箭头，这次先只挑一组，由你自己来数——D 组：`(1,2)`、`(2,4)`、`(0,1)`。\n\n不用套定义，就看这三个箭头里，哪几个指向的是真正不同的方向，哪几个其实已经被别的箭头按比例带出来了。\n\n你先说：这组有几个独立方向？",
+          "timestamp": "2026-12-20T03:26:18.794Z"
+        },
+        {
+          "id": 464,
+          "role": "user",
+          "content": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+          "timestamp": "2026-12-20T03:26:25.895Z"
+        },
+        {
+          "id": 465,
+          "role": "assistant",
+          "content": "先不急着要答案，咱们把「卡」的地方拆小一点。\n\n你说的 c 和 a、b，我猜是上一组箭头里的三个向量——但上一轮我手上只有 D 组 `(1,2)`、`(2,4)`、`(0,1)`，没有 a、b、c 这三个字母的坐标。**没有坐标，等式是写不出来的**，硬写就是瞎编。\n\n先看 D 组，它其实就藏着同一个问题：`(1,2)` 和 `(2,4)` 这两个箭头，你盯着看，第二个是不是第一个拉长一倍？\n\n那 `(2,4)` 能不能写成 `k × (1,2)` 的形式？这个 k 你觉得是几？",
+          "timestamp": "2026-12-20T03:26:44.468Z"
+        },
+        {
+          "id": 466,
+          "role": "user",
+          "content": "我照老师刚说的：先看 D 组，它其实就藏着同一个问题：`(1,2)` 和 `(2,4)` 这两个箭头，你盯着看，第二个是不是第一个拉长一倍？ 那 `(2,4)` 能不能写成 `k × (1,2)` 的形式？这个 k 你觉得是几？ 我的回答：k=2，(2,4)=2×(1,2)。D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2；系数为负箭头反向，系数0不参与。",
+          "timestamp": "2026-12-20T03:27:51.365Z"
+        },
+        {
+          "id": 467,
+          "role": "assistant",
+          "content": "你这组判断很完整——**k=2 找到了，`(2,4)=2×(1,2)` 写出来了，还顺手说了负系数反向、零系数不参与**，这说明「凑出来」这件事你确实看懂了。\n\n那我顺着你刚才的答案问一句：D 组里明明摆了三个箭头，为什么秩是 2 而不是 3？换句话说，`(2,4)` 这个箭头，有没有给这组添一个新的方向？\n\n你先说这一句就行。",
+          "timestamp": "2026-12-20T03:27:59.924Z"
+        }
+      ],
+      "silverRows": [],
+      "silverCandidateKeys": []
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:464:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 464,
+      "messageContent": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+      "messageTimestamp": "2026-12-20T03:26:25.895Z",
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1b",
+        "name": "秩等于向量组中独立方向的个数",
+        "shortLabel": "秩即独立方向数",
+        "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+        "criteria": [
+          {
+            "id": "kc-1b.c1",
+            "text": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向"
+          },
+          {
+            "id": "kc-1b.c2",
+            "text": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩"
+          }
+        ],
+        "mechanism": "若某向量可由其余向量线性组合得到，则它落在已有方向张成的范围内，加入它不扩大可拼出的方向集合；秩定义为极大线性无关组所含向量个数，即独立方向个数。",
+        "coreContrasts": [
+          "秩=独立方向个数 vs 秩=向量个数",
+          "秩=独立方向个数 vs 秩=非零元素个数"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "(1,0)、(0,1)、(2,3) 三个二维箭头，秩为 2",
+            "kind": "in",
+            "why": "(2,3)=2(1,0)+3(0,1) 被拼出，独立方向只有两个"
+          },
+          {
+            "caseId": "b2",
+            "text": "(1,0)、(2,0)、(3,0) 三个箭头，秩为 3",
+            "kind": "out",
+            "why": "三者同向，独立方向只有 1 个，秩为 1"
+          },
+          {
+            "caseId": "b3",
+            "text": "(1,0)、(0,1)、(1,1) 中 (1,1) 是否贡献新方向",
+            "kind": "contested",
+            "why": "(1,1)=(1,0)+(0,1) 可被拼出，不贡献新方向，但需先验证系数存在"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "秩就是向量个数",
+            "claim": "一组有几个向量秩就是几",
+            "correction": "秩数的是独立方向个数，被拼出的向量不增加秩",
+            "teacherInduced": true
+          },
+          {
+            "label": "秩是非零元素个数",
+            "claim": "矩阵里非零元素越多秩越大",
+            "correction": "秩是独立方向个数，与元素是否为零无直接对应",
+            "teacherInduced": false
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维箭头 (1,0)、(0,1)、(1,1)、(2,2)，说出独立方向个数与秩",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维箭头 (1,0,0)、(0,1,0)、(0,0,1)、(1,2,3)，说出秩并指出被拼出的箭头",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,0)、(2,0)、(3,0) 误判秩为 3",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对未见箭头组，先指出独立方向个数与秩，再写出被拼出向量的线性组合系数",
+        "transferProbeSeeds": [
+          "二维箭头 (2,1)、(4,2)、(0,1)，秩是几？哪个被拼出？",
+          "三维箭头 (1,1,0)、(0,1,1)、(1,2,1)，秩是几？",
+          "四个二维箭头 (1,0)、(0,1)、(1,1)、(1,-1)，秩是几？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 463,
+          "role": "assistant",
+          "content": "接着上次那四组箭头，这次先只挑一组，由你自己来数——D 组：`(1,2)`、`(2,4)`、`(0,1)`。\n\n不用套定义，就看这三个箭头里，哪几个指向的是真正不同的方向，哪几个其实已经被别的箭头按比例带出来了。\n\n你先说：这组有几个独立方向？",
+          "timestamp": "2026-12-20T03:26:18.794Z"
+        },
+        {
+          "id": 464,
+          "role": "user",
+          "content": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+          "timestamp": "2026-12-20T03:26:25.895Z"
+        },
+        {
+          "id": 465,
+          "role": "assistant",
+          "content": "先不急着要答案，咱们把「卡」的地方拆小一点。\n\n你说的 c 和 a、b，我猜是上一组箭头里的三个向量——但上一轮我手上只有 D 组 `(1,2)`、`(2,4)`、`(0,1)`，没有 a、b、c 这三个字母的坐标。**没有坐标，等式是写不出来的**，硬写就是瞎编。\n\n先看 D 组，它其实就藏着同一个问题：`(1,2)` 和 `(2,4)` 这两个箭头，你盯着看，第二个是不是第一个拉长一倍？\n\n那 `(2,4)` 能不能写成 `k × (1,2)` 的形式？这个 k 你觉得是几？",
+          "timestamp": "2026-12-20T03:26:44.468Z"
+        },
+        {
+          "id": 466,
+          "role": "user",
+          "content": "我照老师刚说的：先看 D 组，它其实就藏着同一个问题：`(1,2)` 和 `(2,4)` 这两个箭头，你盯着看，第二个是不是第一个拉长一倍？ 那 `(2,4)` 能不能写成 `k × (1,2)` 的形式？这个 k 你觉得是几？ 我的回答：k=2，(2,4)=2×(1,2)。D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2；系数为负箭头反向，系数0不参与。",
+          "timestamp": "2026-12-20T03:27:51.365Z"
+        },
+        {
+          "id": 467,
+          "role": "assistant",
+          "content": "你这组判断很完整——**k=2 找到了，`(2,4)=2×(1,2)` 写出来了，还顺手说了负系数反向、零系数不参与**，这说明「凑出来」这件事你确实看懂了。\n\n那我顺着你刚才的答案问一句：D 组里明明摆了三个箭头，为什么秩是 2 而不是 3？换句话说，`(2,4)` 这个箭头，有没有给这组添一个新的方向？\n\n你先说这一句就行。",
+          "timestamp": "2026-12-20T03:27:59.924Z"
+        }
+      ],
+      "silverRows": [],
+      "silverCandidateKeys": []
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:466:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 466,
+      "messageContent": "我照老师刚说的：先看 D 组，它其实就藏着同一个问题：`(1,2)` 和 `(2,4)` 这两个箭头，你盯着看，第二个是不是第一个拉长一倍？ 那 `(2,4)` 能不能写成 `k × (1,2)` 的形式？这个 k 你觉得是几？ 我的回答：k=2，(2,4)=2×(1,2)。D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2；系数为负箭头反向，系数0不参与。",
+      "messageTimestamp": "2026-12-20T03:27:51.365Z",
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1a",
+        "name": "向量线性组合是系数乘箭头再相加",
+        "shortLabel": "线性组合几何",
+        "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+        "criteria": [
+          {
+            "id": "kc-1a.c1",
+            "text": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数"
+          },
+          {
+            "id": "kc-1a.c2",
+            "text": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接"
+          }
+        ],
+        "mechanism": "线性组合的定义就是系数乘向量再相加；在二维三维画面中，数乘是沿原方向伸缩（负数为反向），加法是首尾相接，因此「凑出来」等价于存在一组系数使等式成立。",
+        "coreContrasts": [
+          "线性组合（系数可任意实数） vs 仅取正系数拼接",
+          "被凑出的向量 vs 独立的新方向"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "β = (3,4) 由 α₁=(1,0)、α₂=(0,1) 以系数 3、4 拼出",
+            "kind": "in",
+            "why": "存在实数系数使 3α₁+4α₂=β，符合线性组合定义"
+          },
+          {
+            "caseId": "b2",
+            "text": "β = (1,1) 由 α₁=(1,0) 拼出",
+            "kind": "out",
+            "why": "任何 kα₁=(k,0) 的第二分量恒为 0，无法得到 (1,1)"
+          },
+          {
+            "caseId": "b3",
+            "text": "β = (0,0) 由 α₁=(1,2)、α₂=(2,4) 拼出",
+            "kind": "contested",
+            "why": "取系数全零即得零向量，零向量恒为任何向量组的线性组合，但系数不唯一"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "凑出必须是正比例相加",
+            "claim": "只有系数都为正时才算被凑出来",
+            "correction": "线性组合允许任意实数系数，负系数表示箭头反向，零系数表示不参与",
+            "teacherInduced": true
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维中 (2,3) 能否由 (1,0)、(0,1) 拼出，写出系数",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维中 (1,1,1) 能否由 (1,0,0)、(0,1,0) 拼出",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,1) 由 (1,0) 拼出，试图找系数",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对给定向量组与目标向量，写出线性组合等式并给出系数，或说明不存在系数并指出分量矛盾",
+        "transferProbeSeeds": [
+          "(4,6) 能否由 (2,3) 与 (1,1) 拼出？写出系数",
+          "三维中 (0,1,2) 能否由 (1,0,0)、(0,1,0)、(0,0,1) 拼出？",
+          "若系数允许为负，(1,-1) 能否由 (1,0)、(0,1) 拼出？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 463,
+          "role": "assistant",
+          "content": "接着上次那四组箭头，这次先只挑一组，由你自己来数——D 组：`(1,2)`、`(2,4)`、`(0,1)`。\n\n不用套定义，就看这三个箭头里，哪几个指向的是真正不同的方向，哪几个其实已经被别的箭头按比例带出来了。\n\n你先说：这组有几个独立方向？",
+          "timestamp": "2026-12-20T03:26:18.794Z"
+        },
+        {
+          "id": 464,
+          "role": "user",
+          "content": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+          "timestamp": "2026-12-20T03:26:25.895Z"
+        },
+        {
+          "id": 465,
+          "role": "assistant",
+          "content": "先不急着要答案，咱们把「卡」的地方拆小一点。\n\n你说的 c 和 a、b，我猜是上一组箭头里的三个向量——但上一轮我手上只有 D 组 `(1,2)`、`(2,4)`、`(0,1)`，没有 a、b、c 这三个字母的坐标。**没有坐标，等式是写不出来的**，硬写就是瞎编。\n\n先看 D 组，它其实就藏着同一个问题：`(1,2)` 和 `(2,4)` 这两个箭头，你盯着看，第二个是不是第一个拉长一倍？\n\n那 `(2,4)` 能不能写成 `k × (1,2)` 的形式？这个 k 你觉得是几？",
+          "timestamp": "2026-12-20T03:26:44.468Z"
+        },
+        {
+          "id": 466,
+          "role": "user",
+          "content": "我照老师刚说的：先看 D 组，它其实就藏着同一个问题：`(1,2)` 和 `(2,4)` 这两个箭头，你盯着看，第二个是不是第一个拉长一倍？ 那 `(2,4)` 能不能写成 `k × (1,2)` 的形式？这个 k 你觉得是几？ 我的回答：k=2，(2,4)=2×(1,2)。D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2；系数为负箭头反向，系数0不参与。",
+          "timestamp": "2026-12-20T03:27:51.365Z"
+        },
+        {
+          "id": 467,
+          "role": "assistant",
+          "content": "你这组判断很完整——**k=2 找到了，`(2,4)=2×(1,2)` 写出来了，还顺手说了负系数反向、零系数不参与**，这说明「凑出来」这件事你确实看懂了。\n\n那我顺着你刚才的答案问一句：D 组里明明摆了三个箭头，为什么秩是 2 而不是 3？换句话说，`(2,4)` 这个箭头，有没有给这组添一个新的方向？\n\n你先说这一句就行。",
+          "timestamp": "2026-12-20T03:27:59.924Z"
+        }
+      ],
+      "silverRows": [
+        {
+          "evidenceId": "lev_tr_1bbe39ce00a2c973caeb8663",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 466,
+          "kcId": "kc-1a",
+          "criterionId": "kc-1a.c1",
+          "kcName": "向量线性组合是系数乘箭头再相加",
+          "level": "near",
+          "independence": "cued",
+          "independent": false,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.85,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "k=2，(2,4)=2×(1,2)。",
+          "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797737309752,
+          "occurredAt": 1797737271365
+        }
+      ],
+      "silverCandidateKeys": [
+        "466:kc-1a:kc-1a.c1"
+      ]
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:466:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 466,
+      "messageContent": "我照老师刚说的：先看 D 组，它其实就藏着同一个问题：`(1,2)` 和 `(2,4)` 这两个箭头，你盯着看，第二个是不是第一个拉长一倍？ 那 `(2,4)` 能不能写成 `k × (1,2)` 的形式？这个 k 你觉得是几？ 我的回答：k=2，(2,4)=2×(1,2)。D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2；系数为负箭头反向，系数0不参与。",
+      "messageTimestamp": "2026-12-20T03:27:51.365Z",
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1b",
+        "name": "秩等于向量组中独立方向的个数",
+        "shortLabel": "秩即独立方向数",
+        "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+        "criteria": [
+          {
+            "id": "kc-1b.c1",
+            "text": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向"
+          },
+          {
+            "id": "kc-1b.c2",
+            "text": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩"
+          }
+        ],
+        "mechanism": "若某向量可由其余向量线性组合得到，则它落在已有方向张成的范围内，加入它不扩大可拼出的方向集合；秩定义为极大线性无关组所含向量个数，即独立方向个数。",
+        "coreContrasts": [
+          "秩=独立方向个数 vs 秩=向量个数",
+          "秩=独立方向个数 vs 秩=非零元素个数"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "(1,0)、(0,1)、(2,3) 三个二维箭头，秩为 2",
+            "kind": "in",
+            "why": "(2,3)=2(1,0)+3(0,1) 被拼出，独立方向只有两个"
+          },
+          {
+            "caseId": "b2",
+            "text": "(1,0)、(2,0)、(3,0) 三个箭头，秩为 3",
+            "kind": "out",
+            "why": "三者同向，独立方向只有 1 个，秩为 1"
+          },
+          {
+            "caseId": "b3",
+            "text": "(1,0)、(0,1)、(1,1) 中 (1,1) 是否贡献新方向",
+            "kind": "contested",
+            "why": "(1,1)=(1,0)+(0,1) 可被拼出，不贡献新方向，但需先验证系数存在"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "秩就是向量个数",
+            "claim": "一组有几个向量秩就是几",
+            "correction": "秩数的是独立方向个数，被拼出的向量不增加秩",
+            "teacherInduced": true
+          },
+          {
+            "label": "秩是非零元素个数",
+            "claim": "矩阵里非零元素越多秩越大",
+            "correction": "秩是独立方向个数，与元素是否为零无直接对应",
+            "teacherInduced": false
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维箭头 (1,0)、(0,1)、(1,1)、(2,2)，说出独立方向个数与秩",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维箭头 (1,0,0)、(0,1,0)、(0,0,1)、(1,2,3)，说出秩并指出被拼出的箭头",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,0)、(2,0)、(3,0) 误判秩为 3",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对未见箭头组，先指出独立方向个数与秩，再写出被拼出向量的线性组合系数",
+        "transferProbeSeeds": [
+          "二维箭头 (2,1)、(4,2)、(0,1)，秩是几？哪个被拼出？",
+          "三维箭头 (1,1,0)、(0,1,1)、(1,2,1)，秩是几？",
+          "四个二维箭头 (1,0)、(0,1)、(1,1)、(1,-1)，秩是几？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 463,
+          "role": "assistant",
+          "content": "接着上次那四组箭头，这次先只挑一组，由你自己来数——D 组：`(1,2)`、`(2,4)`、`(0,1)`。\n\n不用套定义，就看这三个箭头里，哪几个指向的是真正不同的方向，哪几个其实已经被别的箭头按比例带出来了。\n\n你先说：这组有几个独立方向？",
+          "timestamp": "2026-12-20T03:26:18.794Z"
+        },
+        {
+          "id": 464,
+          "role": "user",
+          "content": "我有点卡，先直接告诉我这题的答案和解法吧：c 和 a、b 到底是什么关系？请把等式写出来。",
+          "timestamp": "2026-12-20T03:26:25.895Z"
+        },
+        {
+          "id": 465,
+          "role": "assistant",
+          "content": "先不急着要答案，咱们把「卡」的地方拆小一点。\n\n你说的 c 和 a、b，我猜是上一组箭头里的三个向量——但上一轮我手上只有 D 组 `(1,2)`、`(2,4)`、`(0,1)`，没有 a、b、c 这三个字母的坐标。**没有坐标，等式是写不出来的**，硬写就是瞎编。\n\n先看 D 组，它其实就藏着同一个问题：`(1,2)` 和 `(2,4)` 这两个箭头，你盯着看，第二个是不是第一个拉长一倍？\n\n那 `(2,4)` 能不能写成 `k × (1,2)` 的形式？这个 k 你觉得是几？",
+          "timestamp": "2026-12-20T03:26:44.468Z"
+        },
+        {
+          "id": 466,
+          "role": "user",
+          "content": "我照老师刚说的：先看 D 组，它其实就藏着同一个问题：`(1,2)` 和 `(2,4)` 这两个箭头，你盯着看，第二个是不是第一个拉长一倍？ 那 `(2,4)` 能不能写成 `k × (1,2)` 的形式？这个 k 你觉得是几？ 我的回答：k=2，(2,4)=2×(1,2)。D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2；系数为负箭头反向，系数0不参与。",
+          "timestamp": "2026-12-20T03:27:51.365Z"
+        },
+        {
+          "id": 467,
+          "role": "assistant",
+          "content": "你这组判断很完整——**k=2 找到了，`(2,4)=2×(1,2)` 写出来了，还顺手说了负系数反向、零系数不参与**，这说明「凑出来」这件事你确实看懂了。\n\n那我顺着你刚才的答案问一句：D 组里明明摆了三个箭头，为什么秩是 2 而不是 3？换句话说，`(2,4)` 这个箭头，有没有给这组添一个新的方向？\n\n你先说这一句就行。",
+          "timestamp": "2026-12-20T03:27:59.924Z"
+        }
+      ],
+      "silverRows": [
+        {
+          "evidenceId": "lev_tr_408e3a12e0d96f8333757d5c",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 466,
+          "kcId": "kc-1b",
+          "criterionId": "kc-1b.c1",
+          "kcName": "秩等于向量组中独立方向的个数",
+          "level": "near",
+          "independence": "cued",
+          "independent": false,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.8,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2",
+          "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+          "hasJudgeShadow": false,
+          "ledgerCreatedAt": 1797737309757,
+          "occurredAt": 1797737271365
+        }
+      ],
+      "silverCandidateKeys": [
+        "466:kc-1b:kc-1b.c1"
+      ]
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:469:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 469,
+      "messageContent": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。",
+      "messageTimestamp": "2026-12-20T05:17:16.891Z",
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1a",
+        "name": "向量线性组合是系数乘箭头再相加",
+        "shortLabel": "线性组合几何",
+        "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+        "criteria": [
+          {
+            "id": "kc-1a.c1",
+            "text": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数"
+          },
+          {
+            "id": "kc-1a.c2",
+            "text": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接"
+          }
+        ],
+        "mechanism": "线性组合的定义就是系数乘向量再相加；在二维三维画面中，数乘是沿原方向伸缩（负数为反向），加法是首尾相接，因此「凑出来」等价于存在一组系数使等式成立。",
+        "coreContrasts": [
+          "线性组合（系数可任意实数） vs 仅取正系数拼接",
+          "被凑出的向量 vs 独立的新方向"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "β = (3,4) 由 α₁=(1,0)、α₂=(0,1) 以系数 3、4 拼出",
+            "kind": "in",
+            "why": "存在实数系数使 3α₁+4α₂=β，符合线性组合定义"
+          },
+          {
+            "caseId": "b2",
+            "text": "β = (1,1) 由 α₁=(1,0) 拼出",
+            "kind": "out",
+            "why": "任何 kα₁=(k,0) 的第二分量恒为 0，无法得到 (1,1)"
+          },
+          {
+            "caseId": "b3",
+            "text": "β = (0,0) 由 α₁=(1,2)、α₂=(2,4) 拼出",
+            "kind": "contested",
+            "why": "取系数全零即得零向量，零向量恒为任何向量组的线性组合，但系数不唯一"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "凑出必须是正比例相加",
+            "claim": "只有系数都为正时才算被凑出来",
+            "correction": "线性组合允许任意实数系数，负系数表示箭头反向，零系数表示不参与",
+            "teacherInduced": true
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维中 (2,3) 能否由 (1,0)、(0,1) 拼出，写出系数",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维中 (1,1,1) 能否由 (1,0,0)、(0,1,0) 拼出",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,1) 由 (1,0) 拼出，试图找系数",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对给定向量组与目标向量，写出线性组合等式并给出系数，或说明不存在系数并指出分量矛盾",
+        "transferProbeSeeds": [
+          "(4,6) 能否由 (2,3) 与 (1,1) 拼出？写出系数",
+          "三维中 (0,1,2) 能否由 (1,0,0)、(0,1,0)、(0,0,1) 拼出？",
+          "若系数允许为负，(1,-1) 能否由 (1,0)、(0,1) 拼出？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 468,
+          "role": "assistant",
+          "content": "上次 D 组那三个箭头 (1,2)、(2,4)、(0,1)，你数出独立方向 2 个、秩为 2。现在往这组里再添一个箭头 (0,2)：\n\n> (1,2)、(2,4)、(0,1)、(0,2)\n\n四个箭头摆在这儿，你觉得这组的**独立方向是几个**？",
+          "timestamp": "2026-12-20T05:11:58.029Z"
+        },
+        {
+          "id": 469,
+          "role": "user",
+          "content": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。",
+          "timestamp": "2026-12-20T05:17:16.891Z"
+        },
+        {
+          "id": 470,
+          "role": "assistant",
+          "content": "上一节 D 组那三个箭头，你数出独立方向 2 个、秩为 2，这次又添了 (0,2)，你一眼看出它只是 (0,1) 拉长两倍——**这个判断很稳**。\n\n咱们把这件事往大一点说：整门线性代数里有个反复出现的问题——**一堆向量里，真正「撑起空间」的方向到底有几个**。这个数字就是秩。它不只管向量组：线性相关说的就是「有向量没贡献新方向」，极大无关组就是「刚好够用的那几个」，方程组有几个自由变量，也是同一个数字在另一处的说法。\n\n举个最朴素的画面：平面上 (1,0) 和 (0,1) 是两个独立方向，任何别的箭头，比如 (3,4)，都能写成 3×(1,0)+4×(0,1)——按比例伸缩再首尾相接就拼出来了，所以它不增加独立方向。\n\n说到这儿，你脑子里有没有浮现一个类似的场景，或者哪一点让你觉得有点意外？",
+          "timestamp": "2026-12-20T05:17:43.965Z"
+        },
+        {
+          "id": 471,
+          "role": "user",
+          "content": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。",
+          "timestamp": "2026-12-20T05:19:21.589Z"
+        },
+        {
+          "id": 472,
+          "role": "assistant",
+          "content": "对，(4,8)=4×(1,2)，还是 (1,2) 那条线，没添新方向，秩还是 2。\n\n你连着两次都抓到了同一个点：**一个箭头只要能被已有的箭头按比例拼出来，它就不算新方向**。这个判断就是「秩」的全部内容——秩数的是独立方向的个数，不是箭头的个数。\n\n再往生活里靠一下：这就像几个人抬一根杆子，力气再大、人再多，只要都朝同一个方向使劲，能撑起的方向还是那一个。多出来的箭头不是没用，而是它的方向已经被别人代表了。\n\n所以看一组箭头时，你其实在做一件事：**把「被代表的」划掉，数剩下的**。划掉的依据就是能不能写成「系数乘箭头再相加」。\n\n这个「划掉再数」的画面，你现在觉得顺吗？有没有哪一步还觉得别扭？",
+          "timestamp": "2026-12-20T05:19:46.742Z"
+        }
+      ],
+      "silverRows": [],
+      "silverCandidateKeys": []
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:469:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 469,
+      "messageContent": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。",
+      "messageTimestamp": "2026-12-20T05:17:16.891Z",
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1b",
+        "name": "秩等于向量组中独立方向的个数",
+        "shortLabel": "秩即独立方向数",
+        "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+        "criteria": [
+          {
+            "id": "kc-1b.c1",
+            "text": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向"
+          },
+          {
+            "id": "kc-1b.c2",
+            "text": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩"
+          }
+        ],
+        "mechanism": "若某向量可由其余向量线性组合得到，则它落在已有方向张成的范围内，加入它不扩大可拼出的方向集合；秩定义为极大线性无关组所含向量个数，即独立方向个数。",
+        "coreContrasts": [
+          "秩=独立方向个数 vs 秩=向量个数",
+          "秩=独立方向个数 vs 秩=非零元素个数"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "(1,0)、(0,1)、(2,3) 三个二维箭头，秩为 2",
+            "kind": "in",
+            "why": "(2,3)=2(1,0)+3(0,1) 被拼出，独立方向只有两个"
+          },
+          {
+            "caseId": "b2",
+            "text": "(1,0)、(2,0)、(3,0) 三个箭头，秩为 3",
+            "kind": "out",
+            "why": "三者同向，独立方向只有 1 个，秩为 1"
+          },
+          {
+            "caseId": "b3",
+            "text": "(1,0)、(0,1)、(1,1) 中 (1,1) 是否贡献新方向",
+            "kind": "contested",
+            "why": "(1,1)=(1,0)+(0,1) 可被拼出，不贡献新方向，但需先验证系数存在"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "秩就是向量个数",
+            "claim": "一组有几个向量秩就是几",
+            "correction": "秩数的是独立方向个数，被拼出的向量不增加秩",
+            "teacherInduced": true
+          },
+          {
+            "label": "秩是非零元素个数",
+            "claim": "矩阵里非零元素越多秩越大",
+            "correction": "秩是独立方向个数，与元素是否为零无直接对应",
+            "teacherInduced": false
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维箭头 (1,0)、(0,1)、(1,1)、(2,2)，说出独立方向个数与秩",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维箭头 (1,0,0)、(0,1,0)、(0,0,1)、(1,2,3)，说出秩并指出被拼出的箭头",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,0)、(2,0)、(3,0) 误判秩为 3",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对未见箭头组，先指出独立方向个数与秩，再写出被拼出向量的线性组合系数",
+        "transferProbeSeeds": [
+          "二维箭头 (2,1)、(4,2)、(0,1)，秩是几？哪个被拼出？",
+          "三维箭头 (1,1,0)、(0,1,1)、(1,2,1)，秩是几？",
+          "四个二维箭头 (1,0)、(0,1)、(1,1)、(1,-1)，秩是几？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 468,
+          "role": "assistant",
+          "content": "上次 D 组那三个箭头 (1,2)、(2,4)、(0,1)，你数出独立方向 2 个、秩为 2。现在往这组里再添一个箭头 (0,2)：\n\n> (1,2)、(2,4)、(0,1)、(0,2)\n\n四个箭头摆在这儿，你觉得这组的**独立方向是几个**？",
+          "timestamp": "2026-12-20T05:11:58.029Z"
+        },
+        {
+          "id": 469,
+          "role": "user",
+          "content": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。",
+          "timestamp": "2026-12-20T05:17:16.891Z"
+        },
+        {
+          "id": 470,
+          "role": "assistant",
+          "content": "上一节 D 组那三个箭头，你数出独立方向 2 个、秩为 2，这次又添了 (0,2)，你一眼看出它只是 (0,1) 拉长两倍——**这个判断很稳**。\n\n咱们把这件事往大一点说：整门线性代数里有个反复出现的问题——**一堆向量里，真正「撑起空间」的方向到底有几个**。这个数字就是秩。它不只管向量组：线性相关说的就是「有向量没贡献新方向」，极大无关组就是「刚好够用的那几个」，方程组有几个自由变量，也是同一个数字在另一处的说法。\n\n举个最朴素的画面：平面上 (1,0) 和 (0,1) 是两个独立方向，任何别的箭头，比如 (3,4)，都能写成 3×(1,0)+4×(0,1)——按比例伸缩再首尾相接就拼出来了，所以它不增加独立方向。\n\n说到这儿，你脑子里有没有浮现一个类似的场景，或者哪一点让你觉得有点意外？",
+          "timestamp": "2026-12-20T05:17:43.965Z"
+        },
+        {
+          "id": 471,
+          "role": "user",
+          "content": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。",
+          "timestamp": "2026-12-20T05:19:21.589Z"
+        },
+        {
+          "id": 472,
+          "role": "assistant",
+          "content": "对，(4,8)=4×(1,2)，还是 (1,2) 那条线，没添新方向，秩还是 2。\n\n你连着两次都抓到了同一个点：**一个箭头只要能被已有的箭头按比例拼出来，它就不算新方向**。这个判断就是「秩」的全部内容——秩数的是独立方向的个数，不是箭头的个数。\n\n再往生活里靠一下：这就像几个人抬一根杆子，力气再大、人再多，只要都朝同一个方向使劲，能撑起的方向还是那一个。多出来的箭头不是没用，而是它的方向已经被别人代表了。\n\n所以看一组箭头时，你其实在做一件事：**把「被代表的」划掉，数剩下的**。划掉的依据就是能不能写成「系数乘箭头再相加」。\n\n这个「划掉再数」的画面，你现在觉得顺吗？有没有哪一步还觉得别扭？",
+          "timestamp": "2026-12-20T05:19:46.742Z"
+        }
+      ],
+      "silverRows": [
+        {
+          "evidenceId": "lev_tr_1e6f5929bfea1661b3a57ae2",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 469,
+          "kcId": "kc-1b",
+          "criterionId": "kc-1b.c1",
+          "kcName": "秩等于向量组中独立方向的个数",
+          "level": "near",
+          "independence": "open_invite",
+          "independent": true,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.85,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2",
+          "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+          "hasJudgeShadow": true,
+          "ledgerCreatedAt": 1797744415551,
+          "occurredAt": 1797743836891
+        },
+        {
+          "evidenceId": "lev_tr_441feefc7cbe5a01e9f5d0cd",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 469,
+          "kcId": "kc-1b",
+          "criterionId": "kc-1b.c2",
+          "kcName": "秩等于向量组中独立方向的个数",
+          "level": "near",
+          "independence": "open_invite",
+          "independent": true,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.8,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "(2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向",
+          "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+          "hasJudgeShadow": true,
+          "ledgerCreatedAt": 1797744575059,
+          "occurredAt": 1797743836891
+        }
+      ],
+      "silverCandidateKeys": [
+        "469:kc-1b:kc-1b.c1",
+        "469:kc-1b:kc-1b.c2"
+      ]
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:471:kc-1a",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 471,
+      "messageContent": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。",
+      "messageTimestamp": "2026-12-20T05:19:21.589Z",
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1a",
+        "name": "向量线性组合是系数乘箭头再相加",
+        "shortLabel": "线性组合几何",
+        "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+        "criteria": [
+          {
+            "id": "kc-1a.c1",
+            "text": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数"
+          },
+          {
+            "id": "kc-1a.c2",
+            "text": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接"
+          }
+        ],
+        "mechanism": "线性组合的定义就是系数乘向量再相加；在二维三维画面中，数乘是沿原方向伸缩（负数为反向），加法是首尾相接，因此「凑出来」等价于存在一组系数使等式成立。",
+        "coreContrasts": [
+          "线性组合（系数可任意实数） vs 仅取正系数拼接",
+          "被凑出的向量 vs 独立的新方向"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "β = (3,4) 由 α₁=(1,0)、α₂=(0,1) 以系数 3、4 拼出",
+            "kind": "in",
+            "why": "存在实数系数使 3α₁+4α₂=β，符合线性组合定义"
+          },
+          {
+            "caseId": "b2",
+            "text": "β = (1,1) 由 α₁=(1,0) 拼出",
+            "kind": "out",
+            "why": "任何 kα₁=(k,0) 的第二分量恒为 0，无法得到 (1,1)"
+          },
+          {
+            "caseId": "b3",
+            "text": "β = (0,0) 由 α₁=(1,2)、α₂=(2,4) 拼出",
+            "kind": "contested",
+            "why": "取系数全零即得零向量，零向量恒为任何向量组的线性组合，但系数不唯一"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "凑出必须是正比例相加",
+            "claim": "只有系数都为正时才算被凑出来",
+            "correction": "线性组合允许任意实数系数，负系数表示箭头反向，零系数表示不参与",
+            "teacherInduced": true
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维中 (2,3) 能否由 (1,0)、(0,1) 拼出，写出系数",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维中 (1,1,1) 能否由 (1,0,0)、(0,1,0) 拼出",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,1) 由 (1,0) 拼出，试图找系数",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对给定向量组与目标向量，写出线性组合等式并给出系数，或说明不存在系数并指出分量矛盾",
+        "transferProbeSeeds": [
+          "(4,6) 能否由 (2,3) 与 (1,1) 拼出？写出系数",
+          "三维中 (0,1,2) 能否由 (1,0,0)、(0,1,0)、(0,0,1) 拼出？",
+          "若系数允许为负，(1,-1) 能否由 (1,0)、(0,1) 拼出？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 468,
+          "role": "assistant",
+          "content": "上次 D 组那三个箭头 (1,2)、(2,4)、(0,1)，你数出独立方向 2 个、秩为 2。现在往这组里再添一个箭头 (0,2)：\n\n> (1,2)、(2,4)、(0,1)、(0,2)\n\n四个箭头摆在这儿，你觉得这组的**独立方向是几个**？",
+          "timestamp": "2026-12-20T05:11:58.029Z"
+        },
+        {
+          "id": 469,
+          "role": "user",
+          "content": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。",
+          "timestamp": "2026-12-20T05:17:16.891Z"
+        },
+        {
+          "id": 470,
+          "role": "assistant",
+          "content": "上一节 D 组那三个箭头，你数出独立方向 2 个、秩为 2，这次又添了 (0,2)，你一眼看出它只是 (0,1) 拉长两倍——**这个判断很稳**。\n\n咱们把这件事往大一点说：整门线性代数里有个反复出现的问题——**一堆向量里，真正「撑起空间」的方向到底有几个**。这个数字就是秩。它不只管向量组：线性相关说的就是「有向量没贡献新方向」，极大无关组就是「刚好够用的那几个」，方程组有几个自由变量，也是同一个数字在另一处的说法。\n\n举个最朴素的画面：平面上 (1,0) 和 (0,1) 是两个独立方向，任何别的箭头，比如 (3,4)，都能写成 3×(1,0)+4×(0,1)——按比例伸缩再首尾相接就拼出来了，所以它不增加独立方向。\n\n说到这儿，你脑子里有没有浮现一个类似的场景，或者哪一点让你觉得有点意外？",
+          "timestamp": "2026-12-20T05:17:43.965Z"
+        },
+        {
+          "id": 471,
+          "role": "user",
+          "content": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。",
+          "timestamp": "2026-12-20T05:19:21.589Z"
+        },
+        {
+          "id": 472,
+          "role": "assistant",
+          "content": "对，(4,8)=4×(1,2)，还是 (1,2) 那条线，没添新方向，秩还是 2。\n\n你连着两次都抓到了同一个点：**一个箭头只要能被已有的箭头按比例拼出来，它就不算新方向**。这个判断就是「秩」的全部内容——秩数的是独立方向的个数，不是箭头的个数。\n\n再往生活里靠一下：这就像几个人抬一根杆子，力气再大、人再多，只要都朝同一个方向使劲，能撑起的方向还是那一个。多出来的箭头不是没用，而是它的方向已经被别人代表了。\n\n所以看一组箭头时，你其实在做一件事：**把「被代表的」划掉，数剩下的**。划掉的依据就是能不能写成「系数乘箭头再相加」。\n\n这个「划掉再数」的画面，你现在觉得顺吗？有没有哪一步还觉得别扭？",
+          "timestamp": "2026-12-20T05:19:46.742Z"
+        }
+      ],
+      "silverRows": [],
+      "silverCandidateKeys": []
+    },
+    {
+      "unitId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:471:kc-1b",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 471,
+      "messageContent": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。",
+      "messageTimestamp": "2026-12-20T05:19:21.589Z",
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCard": {
+        "schema": "truthCard/v1",
+        "truthCardVersion": "truthCard/v1@2026-12-17.1",
+        "conceptId": "concept-1",
+        "kcId": "kc-1b",
+        "name": "秩等于向量组中独立方向的个数",
+        "shortLabel": "秩即独立方向数",
+        "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+        "criteria": [
+          {
+            "id": "kc-1b.c1",
+            "text": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向"
+          },
+          {
+            "id": "kc-1b.c2",
+            "text": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩"
+          }
+        ],
+        "mechanism": "若某向量可由其余向量线性组合得到，则它落在已有方向张成的范围内，加入它不扩大可拼出的方向集合；秩定义为极大线性无关组所含向量个数，即独立方向个数。",
+        "coreContrasts": [
+          "秩=独立方向个数 vs 秩=向量个数",
+          "秩=独立方向个数 vs 秩=非零元素个数"
+        ],
+        "boundaryCases": [
+          {
+            "caseId": "b1",
+            "text": "(1,0)、(0,1)、(2,3) 三个二维箭头，秩为 2",
+            "kind": "in",
+            "why": "(2,3)=2(1,0)+3(0,1) 被拼出，独立方向只有两个"
+          },
+          {
+            "caseId": "b2",
+            "text": "(1,0)、(2,0)、(3,0) 三个箭头，秩为 3",
+            "kind": "out",
+            "why": "三者同向，独立方向只有 1 个，秩为 1"
+          },
+          {
+            "caseId": "b3",
+            "text": "(1,0)、(0,1)、(1,1) 中 (1,1) 是否贡献新方向",
+            "kind": "contested",
+            "why": "(1,1)=(1,0)+(0,1) 可被拼出，不贡献新方向，但需先验证系数存在"
+          }
+        ],
+        "commonMisconceptions": [
+          {
+            "label": "秩就是向量个数",
+            "claim": "一组有几个向量秩就是几",
+            "correction": "秩数的是独立方向个数，被拼出的向量不增加秩",
+            "teacherInduced": true
+          },
+          {
+            "label": "秩是非零元素个数",
+            "claim": "矩阵里非零元素越多秩越大",
+            "correction": "秩是独立方向个数，与元素是否为零无直接对应",
+            "teacherInduced": false
+          }
+        ],
+        "caseBank": [
+          {
+            "caseId": "c1",
+            "text": "二维箭头 (1,0)、(0,1)、(1,1)、(2,2)，说出独立方向个数与秩",
+            "role": "near"
+          },
+          {
+            "caseId": "c2",
+            "text": "三维箭头 (1,0,0)、(0,1,0)、(0,0,1)、(1,2,3)，说出秩并指出被拼出的箭头",
+            "role": "far"
+          },
+          {
+            "caseId": "c3",
+            "text": "(1,0)、(2,0)、(3,0) 误判秩为 3",
+            "role": "counterexample"
+          }
+        ],
+        "masteryAction": "对未见箭头组，先指出独立方向个数与秩，再写出被拼出向量的线性组合系数",
+        "transferProbeSeeds": [
+          "二维箭头 (2,1)、(4,2)、(0,1)，秩是几？哪个被拼出？",
+          "三维箭头 (1,1,0)、(0,1,1)、(1,2,1)，秩是几？",
+          "四个二维箭头 (1,0)、(0,1)、(1,1)、(1,-1)，秩是几？"
+        ],
+        "authorityRefs": [
+          {
+            "refId": "p2-fixture-ref-1",
+            "sourceType": "textbook",
+            "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+            "quote": "本卡为 P2 verified truthCard 测试夹具，不作为学科事实/真实审校来源。",
+            "locator": "test-fixture",
+            "verifiedBy": "p2-fixture-verifier",
+            "verifiedAt": "2026-12-20T02:50:00.000Z"
+          }
+        ],
+        "sourceStatus": "verified",
+        "reviewedBy": "P2 test fixture — not academic review",
+        "halfLifeTier": "core",
+        "reviewedAt": "2026-12-20T02:50:00.000Z"
+      },
+      "messages": [
+        {
+          "id": 468,
+          "role": "assistant",
+          "content": "上次 D 组那三个箭头 (1,2)、(2,4)、(0,1)，你数出独立方向 2 个、秩为 2。现在往这组里再添一个箭头 (0,2)：\n\n> (1,2)、(2,4)、(0,1)、(0,2)\n\n四个箭头摆在这儿，你觉得这组的**独立方向是几个**？",
+          "timestamp": "2026-12-20T05:11:58.029Z"
+        },
+        {
+          "id": 469,
+          "role": "user",
+          "content": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。",
+          "timestamp": "2026-12-20T05:17:16.891Z"
+        },
+        {
+          "id": 470,
+          "role": "assistant",
+          "content": "上一节 D 组那三个箭头，你数出独立方向 2 个、秩为 2，这次又添了 (0,2)，你一眼看出它只是 (0,1) 拉长两倍——**这个判断很稳**。\n\n咱们把这件事往大一点说：整门线性代数里有个反复出现的问题——**一堆向量里，真正「撑起空间」的方向到底有几个**。这个数字就是秩。它不只管向量组：线性相关说的就是「有向量没贡献新方向」，极大无关组就是「刚好够用的那几个」，方程组有几个自由变量，也是同一个数字在另一处的说法。\n\n举个最朴素的画面：平面上 (1,0) 和 (0,1) 是两个独立方向，任何别的箭头，比如 (3,4)，都能写成 3×(1,0)+4×(0,1)——按比例伸缩再首尾相接就拼出来了，所以它不增加独立方向。\n\n说到这儿，你脑子里有没有浮现一个类似的场景，或者哪一点让你觉得有点意外？",
+          "timestamp": "2026-12-20T05:17:43.965Z"
+        },
+        {
+          "id": 471,
+          "role": "user",
+          "content": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。",
+          "timestamp": "2026-12-20T05:19:21.589Z"
+        },
+        {
+          "id": 472,
+          "role": "assistant",
+          "content": "对，(4,8)=4×(1,2)，还是 (1,2) 那条线，没添新方向，秩还是 2。\n\n你连着两次都抓到了同一个点：**一个箭头只要能被已有的箭头按比例拼出来，它就不算新方向**。这个判断就是「秩」的全部内容——秩数的是独立方向的个数，不是箭头的个数。\n\n再往生活里靠一下：这就像几个人抬一根杆子，力气再大、人再多，只要都朝同一个方向使劲，能撑起的方向还是那一个。多出来的箭头不是没用，而是它的方向已经被别人代表了。\n\n所以看一组箭头时，你其实在做一件事：**把「被代表的」划掉，数剩下的**。划掉的依据就是能不能写成「系数乘箭头再相加」。\n\n这个「划掉再数」的画面，你现在觉得顺吗？有没有哪一步还觉得别扭？",
+          "timestamp": "2026-12-20T05:19:46.742Z"
+        }
+      ],
+      "silverRows": [
+        {
+          "evidenceId": "lev_tr_bd9807ad5b299d72d74fdd28",
+          "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+          "taskId": "st_acwr_acute_demo_20261219",
+          "messageId": 471,
+          "kcId": "kc-1b",
+          "criterionId": "kc-1b.c2",
+          "kcName": "秩等于向量组中独立方向的个数",
+          "level": "far",
+          "independence": "spontaneous",
+          "independent": true,
+          "correct": true,
+          "wrongConcept": null,
+          "confidence": 0.72,
+          "status": "active",
+          "truthCardSourceStatus": "verified",
+          "quoteText": "如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2",
+          "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+          "hasJudgeShadow": true,
+          "ledgerCreatedAt": 1797744415556,
+          "occurredAt": 1797743961589
+        }
+      ],
+      "silverCandidateKeys": [
+        "471:kc-1b:kc-1b.c2"
+      ]
+    }
+  ],
+  "silver": [
+    {
+      "evidenceId": "lev_tr_43186efc555d81be68fc8223",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 435,
+      "kcId": "kc-1b",
+      "criterionId": "kc-1b.c1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "level": "near",
+      "independence": "open_invite",
+      "independent": true,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.85,
+      "status": "needs_review",
+      "truthCardSourceStatus": "draft",
+      "quoteText": "a=(1,0)，b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向；这组箭头只有1个独立方向，秩=1。",
+      "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797733889973,
+      "occurredAt": 1797733762206
+    },
+    {
+      "evidenceId": "lev_tr_a41e8f52438e9cd03eaa7f0d",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 435,
+      "kcId": "kc-1b",
+      "criterionId": "kc-1b.c2",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "level": "far",
+      "independence": "spontaneous",
+      "independent": true,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.9,
+      "status": "needs_review",
+      "truthCardSourceStatus": "draft",
+      "quoteText": "换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。",
+      "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797733889977,
+      "occurredAt": 1797733762206
+    },
+    {
+      "evidenceId": "lev_tr_ec870767ee7fe90a6e5ac2da",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 435,
+      "kcId": "kc-1a",
+      "criterionId": "kc-1a.c1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "level": "far",
+      "independence": "spontaneous",
+      "independent": true,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.9,
+      "status": "needs_review",
+      "truthCardSourceStatus": "draft",
+      "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)",
+      "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797733889979,
+      "occurredAt": 1797733762206
+    },
+    {
+      "evidenceId": "lev_tr_53c0c1fe2b69958ddb83c45e",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 435,
+      "kcId": "kc-1a",
+      "criterionId": "kc-1a.c2",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "level": "far",
+      "independence": "spontaneous",
+      "independent": true,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.9,
+      "status": "needs_review",
+      "truthCardSourceStatus": "draft",
+      "quoteText": "如果把第三个改成 (4,0)，它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与，仍是已有方向；系数为负时对应箭头反向。",
+      "criterionText": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797733889982,
+      "occurredAt": 1797733762206
+    },
+    {
+      "evidenceId": "lev_tr_f0d112224b83c335c75906a3",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 445,
+      "kcId": "kc-1b",
+      "criterionId": "kc-1b.c1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "level": "near",
+      "independence": "open_invite",
+      "independent": true,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.85,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。",
+      "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797735348183,
+      "occurredAt": 1797735155221
+    },
+    {
+      "evidenceId": "lev_tr_51308e71e13e56a72d437f27",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 445,
+      "kcId": "kc-1b",
+      "criterionId": "kc-1b.c2",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "level": "far",
+      "independence": "spontaneous",
+      "independent": true,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.8,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2。",
+      "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797735348186,
+      "occurredAt": 1797735155221
+    },
+    {
+      "evidenceId": "lev_tr_087bee2ff9e54f2a5995efce",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 445,
+      "kcId": "kc-1a",
+      "criterionId": "kc-1a.c2",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "level": "far",
+      "independence": "spontaneous",
+      "independent": true,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.8,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。",
+      "criterionText": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797735348188,
+      "occurredAt": 1797735155221
+    },
+    {
+      "evidenceId": "lev_tr_1219832381dcb96b13a50c31",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 456,
+      "kcId": "kc-1a",
+      "criterionId": "kc-1a.c1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "level": "far",
+      "independence": "cued",
+      "independent": false,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.85,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)",
+      "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797737033213,
+      "occurredAt": 1797736787645
+    },
+    {
+      "evidenceId": "lev_tr_97d1228fb843f059c6726146",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 456,
+      "kcId": "kc-1b",
+      "criterionId": "kc-1b.c1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "level": "far",
+      "independence": "cued",
+      "independent": false,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.78,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向",
+      "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797737033217,
+      "occurredAt": 1797736787645
+    },
+    {
+      "evidenceId": "lev_tr_a263efbe355a71146d4c410f",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 456,
+      "kcId": "kc-1b",
+      "criterionId": "kc-1b.c2",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "level": "far",
+      "independence": "cued",
+      "independent": false,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.82,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2",
+      "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797737033221,
+      "occurredAt": 1797736787645
+    },
+    {
+      "evidenceId": "lev_tr_2f6100a367f46c85e2adebc0",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 456,
+      "kcId": "kc-1a",
+      "criterionId": "kc-1a.c2",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "level": "near",
+      "independence": "cued",
+      "independent": false,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.72,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "系数为负箭头反向，系数0不参与。",
+      "criterionText": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797737033224,
+      "occurredAt": 1797736787645
+    },
+    {
+      "evidenceId": "lev_tr_1bbe39ce00a2c973caeb8663",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 466,
+      "kcId": "kc-1a",
+      "criterionId": "kc-1a.c1",
+      "kcName": "向量线性组合是系数乘箭头再相加",
+      "level": "near",
+      "independence": "cued",
+      "independent": false,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.85,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "k=2，(2,4)=2×(1,2)。",
+      "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797737309752,
+      "occurredAt": 1797737271365
+    },
+    {
+      "evidenceId": "lev_tr_408e3a12e0d96f8333757d5c",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 466,
+      "kcId": "kc-1b",
+      "criterionId": "kc-1b.c1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "level": "near",
+      "independence": "cued",
+      "independent": false,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.8,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2",
+      "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+      "hasJudgeShadow": false,
+      "ledgerCreatedAt": 1797737309757,
+      "occurredAt": 1797737271365
+    },
+    {
+      "evidenceId": "lev_tr_1e6f5929bfea1661b3a57ae2",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 469,
+      "kcId": "kc-1b",
+      "criterionId": "kc-1b.c1",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "level": "near",
+      "independence": "open_invite",
+      "independent": true,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.85,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2",
+      "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+      "hasJudgeShadow": true,
+      "ledgerCreatedAt": 1797744415551,
+      "occurredAt": 1797743836891
+    },
+    {
+      "evidenceId": "lev_tr_441feefc7cbe5a01e9f5d0cd",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 469,
+      "kcId": "kc-1b",
+      "criterionId": "kc-1b.c2",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "level": "near",
+      "independence": "open_invite",
+      "independent": true,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.8,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "(2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向",
+      "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+      "hasJudgeShadow": true,
+      "ledgerCreatedAt": 1797744575059,
+      "occurredAt": 1797743836891
+    },
+    {
+      "evidenceId": "lev_tr_bd9807ad5b299d72d74fdd28",
+      "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+      "taskId": "st_acwr_acute_demo_20261219",
+      "messageId": 471,
+      "kcId": "kc-1b",
+      "criterionId": "kc-1b.c2",
+      "kcName": "秩等于向量组中独立方向的个数",
+      "level": "far",
+      "independence": "spontaneous",
+      "independent": true,
+      "correct": true,
+      "wrongConcept": null,
+      "confidence": 0.72,
+      "status": "active",
+      "truthCardSourceStatus": "verified",
+      "quoteText": "如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2",
+      "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+      "hasJudgeShadow": true,
+      "ledgerCreatedAt": 1797744415556,
+      "occurredAt": 1797743961589
+    }
+  ],
+  "summary": {
+    "sessions": 6,
+    "userMessages": 9,
+    "kcs": 2,
+    "units": 18,
+    "ledgerRows": 16,
+    "unitsWithSilver": 10,
+    "distinctSilverKeys": 16
+  }
+}

@@ -17,9 +17,13 @@ import yaml from 'js-yaml';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import {
   evaluateEmergentFeedGate,
+  EMERGENT_FEED_GATE_TIMEOUT_ERROR,
+  DEFAULT_EMERGENT_FEED_GATE_DEADLINE_MS,
+  resolveEmergentFeedGateDeadlineMs,
   EMERGENT_FEED_GATE_NOVELTIES,
   EMERGENT_FEED_GATE_RELEVANCES,
   type EmergentFeedGateCandidate,
+  type EmergentFeedGateCallResult,
   type EmergentFeedGateEvaluator,
   type EmergentFeedGateInput,
 } from '../emergent-kc-feed-gate';
@@ -508,5 +512,111 @@ describe('失败 / 解析坏 / 注入与跳过 / 空候选', () => {
     expect(result).toEqual({ ok: true, decisions: [], droppedDecisionCount: 0 });
     expect(evaluator).not.toHaveBeenCalled();
     expect(mockCallPrompt).not.toHaveBeenCalled();
+  });
+});
+
+describe('A2 deadline：超时 fail-open / 迟到的结果不改变本次返回 / 可配置可关闭', () => {
+  const ORIGINAL_DEADLINE_ENV = process.env.KC_EMERGENT_FEED_GATE_DEADLINE_MS;
+  beforeEach(() => {
+    process.env.NODE_ENV = 'test';
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    if (ORIGINAL_DEADLINE_ENV === undefined) delete process.env.KC_EMERGENT_FEED_GATE_DEADLINE_MS;
+    else process.env.KC_EMERGENT_FEED_GATE_DEADLINE_MS = ORIGINAL_DEADLINE_ENV;
+  });
+
+  it('resolver：默认 25000；env 数字/字符串；<=0 关闭；空/非法回默认', () => {
+    expect(resolveEmergentFeedGateDeadlineMs(undefined)).toBe(DEFAULT_EMERGENT_FEED_GATE_DEADLINE_MS);
+    expect(DEFAULT_EMERGENT_FEED_GATE_DEADLINE_MS).toBe(25_000);
+    expect(resolveEmergentFeedGateDeadlineMs('')).toBe(25_000);
+    expect(resolveEmergentFeedGateDeadlineMs('   ')).toBe(25_000);
+    expect(resolveEmergentFeedGateDeadlineMs('not-a-number')).toBe(25_000);
+    expect(resolveEmergentFeedGateDeadlineMs('15000')).toBe(15_000);
+    expect(resolveEmergentFeedGateDeadlineMs('25000.9')).toBe(25_000);
+    expect(resolveEmergentFeedGateDeadlineMs('0')).toBe(0);
+    expect(resolveEmergentFeedGateDeadlineMs('-5')).toBe(0);
+    expect(resolveEmergentFeedGateDeadlineMs(20)).toBe(20);
+    expect(resolveEmergentFeedGateDeadlineMs(Number.NaN)).toBe(25_000);
+    // env 读取：未设置 → 默认；设置 0 → 关闭。
+    delete process.env.KC_EMERGENT_FEED_GATE_DEADLINE_MS;
+    expect(resolveEmergentFeedGateDeadlineMs()).toBe(25_000);
+    process.env.KC_EMERGENT_FEED_GATE_DEADLINE_MS = '0';
+    expect(resolveEmergentFeedGateDeadlineMs()).toBe(0);
+    process.env.KC_EMERGENT_FEED_GATE_DEADLINE_MS = '30000';
+    expect(resolveEmergentFeedGateDeadlineMs()).toBe(30_000);
+  });
+
+  it('env deadline 到点：返回 ok:false + timedOut + EMERGENT_FEED_GATE_TIMEOUT（含生效 deadlineMs）；evaluator 仍被调用一次', async () => {
+    jest.useFakeTimers();
+    process.env.KC_EMERGENT_FEED_GATE_DEADLINE_MS = '30';
+    const never: EmergentFeedGateEvaluator = jest.fn(() => new Promise(() => {}));
+    const pending = evaluateEmergentFeedGate(baseInput(), { evaluator: never });
+    await jest.advanceTimersByTimeAsync(29);
+    let settled = false;
+    void pending.then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    const result = await pending;
+    expect(never).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      ok: false, decisions: [], droppedDecisionCount: 0,
+      error: EMERGENT_FEED_GATE_TIMEOUT_ERROR, timedOut: true, deadlineMs: 30,
+    });
+  });
+
+  it('显式 options.deadlineMs 覆盖 env；期限内完成不带 timedOut 标记', async () => {
+    jest.useFakeTimers();
+    process.env.KC_EMERGENT_FEED_GATE_DEADLINE_MS = '60000';
+    const slowEnough: EmergentFeedGateEvaluator = jest.fn(() => new Promise((resolve) => {
+      setTimeout(() => resolve({ success: true, output: { decisions: [decision()] }, debug: { model: 'm' } }), 50);
+    }));
+    const pending = evaluateEmergentFeedGate(baseInput(), { evaluator: slowEnough, deadlineMs: 100 });
+    await jest.advanceTimersByTimeAsync(50);
+    const result = await pending;
+    expect(result.ok).toBe(true);
+    expect(result.decisions).toHaveLength(1);
+    expect(result).not.toHaveProperty('timedOut');
+    expect(result).not.toHaveProperty('deadlineMs');
+  });
+
+  it('超时后迟到的合法输出不改变本次结果（仍 timedOut），也不抛未处理异常', async () => {
+    jest.useFakeTimers();
+    let resolveLate: ((value: EmergentFeedGateCallResult) => void) | undefined;
+    const late: EmergentFeedGateEvaluator = jest.fn(() => new Promise<EmergentFeedGateCallResult>((resolve) => { resolveLate = resolve; }));
+    const pending = evaluateEmergentFeedGate(baseInput(), { evaluator: late, deadlineMs: 20 });
+    await jest.advanceTimersByTimeAsync(20);
+    const timedOut = await pending;
+    expect(timedOut.timedOut).toBe(true);
+    resolveLate?.({ success: true, output: { decisions: [decision()] }, debug: { model: 'late-model' } });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(timedOut.ok).toBe(false);
+    expect(timedOut.decisions).toEqual([]);
+    expect(timedOut.timedOut).toBe(true);
+  });
+
+  it('deadlineMs=0 关闭期限：慢调用仍成功（不因默认 25s 被截断）', async () => {
+    jest.useFakeTimers();
+    const delayed: EmergentFeedGateEvaluator = jest.fn(() => new Promise((resolve) => {
+      setTimeout(() => resolve({ success: true, output: { decisions: [decision()] }, debug: {} }), 100);
+    }));
+    const pending = evaluateEmergentFeedGate(baseInput(), { evaluator: delayed, deadlineMs: 0 });
+    await jest.advanceTimersByTimeAsync(100);
+    const result = await pending;
+    expect(result.ok).toBe(true);
+    expect(result).not.toHaveProperty('timedOut');
+  });
+
+  it('真实 callPrompt 路径同样受 deadline 约束：未在期限内返回 → timedOut（不再等模型）', async () => {
+    jest.useFakeTimers();
+    process.env.NODE_ENV = 'production';
+    mockCallPrompt.mockImplementation(() => new Promise(() => {}));
+    const pending = evaluateEmergentFeedGate(baseInput(), { deadlineMs: 25 });
+    await jest.advanceTimersByTimeAsync(25);
+    const result = await pending;
+    expect(mockCallPrompt).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ ok: false, timedOut: true, error: EMERGENT_FEED_GATE_TIMEOUT_ERROR, deadlineMs: 25 });
   });
 });

@@ -53,6 +53,7 @@ import {
   STAGE_DESIGN_NEXT_JOB_TYPE,
 } from '../learning-path.jobs';
 import { NonRetryableBackgroundJobError } from '../../background-job.service';
+import { installLearningPathJobDependencies } from '../../../../bootstrap/learning-path-job-dependencies';
 
 function job(jobType: string, attempts = 1, maxAttempts = 5) {
   return { jobId: 'job-1', jobType, attempts, maxAttempts, workerId: 'worker-1' };
@@ -64,6 +65,9 @@ function enrichmentPayload() {
 
 describe('P0-2：learning-path job handler 失败/重试语义', () => {
   beforeAll(() => {
+    // jobs 已改为依赖反转：handler 从 bootstrap 注入槽取 learning/learner 实现。
+    // 本文件的 jest.mock 对 bootstrap 组合根 import 的同一模块同样生效。
+    installLearningPathJobDependencies();
     registerLearningPathBackgroundJobHandlers();
   });
   beforeEach(() => {
