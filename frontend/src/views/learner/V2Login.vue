@@ -1,7 +1,7 @@
 <template>
   <V2AuthLayout>
     <div class="head">
-      <h2>欢迎回来</h2>
+      <h1>欢迎回来</h1>
       <p>{{ subtitle }}</p>
     </div>
 
@@ -62,7 +62,8 @@
 
       <div class="switch">
         <span>还没有账号？</span>
-        <button type="button" @click="goRegister">立即注册</button>
+        <!-- 真链接：可中键/⌘+点击/新标签；普通左键点击仍先查注册开关再由路由跳转 -->
+        <router-link :to="registerTo" class="switch__link" @click="onRegisterClick">立即注册</router-link>
       </div>
 
       <div class="forgot-row">
@@ -188,7 +189,17 @@ async function handleLogin() {
   }
 }
 
-async function goRegister() {
+const registerTo = computed(() => ({
+  path: '/register',
+  query: safeRedirect.value ? { redirect: safeRedirect.value } : undefined,
+}));
+
+/* 「立即注册」是 router-link 渲染的真 <a href>：中键/⌘/Ctrl/Shift/Alt 点击不拦截，
+   直接交给浏览器新标签/新窗口打开（注册页自己会显示「暂未开放注册」）；普通左键点击
+   仍沿用原行为，先查注册开关、未开放就 toast 拦截，查询失败则放行到注册页。 */
+async function onRegisterClick(event: MouseEvent) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
   try {
     const status = await authAPI.getRegistrationStatus();
     if (!status.registrationEnabled) {
@@ -198,7 +209,7 @@ async function goRegister() {
   } catch {
     /* 状态查询失败时仍允许进入注册页，由注册页自行处理 */
   }
-  router.push({ path: '/register', query: safeRedirect.value ? { redirect: safeRedirect.value } : undefined });
+  await router.push(registerTo.value);
 }
 
 onMounted(() => {
@@ -208,7 +219,7 @@ onMounted(() => {
 
 <style scoped>
 .head { display: grid; gap: 5px; }
-.head h2 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
+.head h1 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
 .head p { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 
 /* 提示条：为什么被弹到登录页（走查 2026-10-08 #5）。底色用蓝色胶囊底 + 蓝字，
@@ -261,17 +272,20 @@ onMounted(() => {
   display: flex; align-items: center; justify-content: center; gap: var(--wf-space-2);
   font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted);
 }
-.switch button {
-  border: 0; background: transparent;
+.switch__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--blue-deep);
   font: inherit; font-weight: 800;
   cursor: pointer;
   padding: 5px 8px;
   min-height: 36px;
   border-radius: var(--wf-radius-md);
-  transition: color 0.15s ease;
+  text-decoration: none;
+  transition: color 0.15s ease, background 0.15s ease;
 }
-.switch button:hover { text-decoration: underline; }
+.switch__link:hover { text-decoration: underline; }
 
 .forgot-row {
   display: flex;

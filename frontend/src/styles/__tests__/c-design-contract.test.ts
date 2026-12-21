@@ -532,10 +532,13 @@ describe('契约 1.2 收口：卡片式行动行/AI 气泡去投影与登录演�
     const demo = read('components/ui/AuthGoalDemo.vue');
     const field = ruleBody(demo, '.anim-field', 'opacity');
     expect(decl(field, 'opacity'), '字段规则初始 opacity 不应为 0（否则面板先空白）').toBe('1');
-    // 面板内容是真实演示字段（5 条：3 已完成 + 1 正在问 + 1 待补充），不是空占位
-    expect((demo.match(/class="demo__field/g) ?? []).length).toBeGreaterThanOrEqual(5);
-    expect(demo).toContain('想解决的问题');
-    expect(demo).toContain('期望周期');
+    // 面板内容是真实演示字段（5 条：3 已完成 + 1 正在问 + 1 待补充），不是空占位；
+    // R13：改为 fields 数组 v-for 渲染，计数/进度由同一数组算出，不再手写 3 / 6。
+    const fieldRows = demo.match(/\{ key: '[a-z_]+', label:/g) ?? [];
+    expect(fieldRows.length, '演示字段应保持 5 条').toBe(5);
+    expect(demo).toContain("label: '想解决的问题'");
+    expect(demo).toContain("label: '期望周期'");
+    expect(demo).toContain('已收集 {{ doneCount }} / {{ totalCount }}');
     // 入场动画仍保留，但起始可见度不低于 0.7
     expect(demo).toMatch(/@keyframes auth-field-in \{[\s\S]*?opacity: 0\.72;/);
   });

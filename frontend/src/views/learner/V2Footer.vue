@@ -1,7 +1,7 @@
-﻿<template>
-  <footer class="v2footer">
+<template>
+  <footer class="v2footer" :class="{ 'v2footer--compact': compact }">
     <div class="v2footer__inner">
-      <router-link to="/dashboard" class="v2footer__brand">
+      <router-link :to="brandTarget" class="v2footer__brand">
         <img :src="isDark ? '/favicon-dark.png' : '/favicon.png'" alt="问流" class="v2footer__logo" />
         <span class="v2footer__brand-text">
           <span class="v2footer__name">问流 WenFlow</span>
@@ -21,6 +21,16 @@
         <span>v{{ version }}</span>
       </div>
     </div>
+    <!-- 认证页（compact）：路由表没有 /terms /privacy /agreement 等页面，不造死链，
+         把使用条款与隐私说明以可读纯文本放在共用页脚；数据清理提示属于演示环境告知，
+         移动端也不随页脚一起收起。 -->
+    <div v-if="compact" class="v2footer__legal" role="note" aria-label="使用条款与隐私说明">
+      <strong class="v2footer__legal-title">使用条款与隐私说明</strong>
+      <p class="v2footer__legal-text">
+        本平台为演示环境，账号与学习数据会定期清理，请勿填写真实姓名、证件号等敏感信息；
+        账号信息仅用于登录与学习记录。继续使用即表示你了解并同意上述说明。
+      </p>
+    </div>
   </footer>
 </template>
 
@@ -29,11 +39,14 @@ import { computed } from 'vue';
 import { version as appVersion } from '../../../package.json';
 import { useIsDark } from '@/composables/useIsDark';
 
-withDefaults(defineProps<{ compact?: boolean }>(), { compact: false });
+const props = withDefaults(defineProps<{ compact?: boolean; brandTo?: string }>(), { compact: false });
 
 const isDark = useIsDark();
 const year = computed(() => new Date().getFullYear());
 const version = appVersion;
+/* 认证页顶部 Logo 与底部 Logo 必须同一落点：由 V2AuthLayout 显式传 brand-to="/"；
+   其他页保持既有 /dashboard。compact 也兜底回营销首页，避免以后新增认证页忘记传参。 */
+const brandTarget = computed(() => props.brandTo || (props.compact ? '/' : '/dashboard'));
 </script>
 
 <style scoped>
@@ -55,6 +68,7 @@ const version = appVersion;
 }
 @media (max-width: 1100px) {
   .v2footer__inner { padding-left: 14px; padding-right: 14px; }
+  .v2footer__legal { padding-left: 14px; padding-right: 14px; }
 }
 .v2footer__brand {
   display: inline-flex;
@@ -104,6 +118,20 @@ const version = appVersion;
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
+.v2footer__legal {
+  max-width: min(92vw, var(--vp-container, 1360px));
+  margin: 0 auto;
+  padding: 2px 28px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--muted);
+}
+.v2footer__legal-title { color: var(--ink); font-weight: 700; flex: 0 0 auto; }
+.v2footer__legal-text { margin: 0; flex: 1 1 260px; min-width: 0; }
 /* 2026-10-10 暗色全页扫描：opacity 0.5 时暗色下「·」有效对比 2.43:1（--faint × 0.5
    再混暗底），肉眼近不可见。0.7 档实测 ≈3.7:1（装饰符按非文本 3:1 线）；顺带补
    aria-hidden——它是视觉分隔符，读屏不应念出来。 */
@@ -114,5 +142,11 @@ const version = appVersion;
    唯一入口就是本页脚，该段保留。AI 生成声明是合规项、不在页脚内，不受影响。 */
 @media (max-width: 900px) {
   .v2footer { display: none; }
+  /* 认证页是未登录访客唯一入口：演示数据清理/隐私告知必须可读，移动端保留 compact 页脚。 */
+  .v2footer--compact { display: block; }
+  .v2footer--compact .v2footer__inner { padding: 10px 14px 8px; gap: 6px 14px; }
+  .v2footer--compact .v2footer__legal { padding: 0 14px 12px; display: grid; gap: 2px; }
+  .v2footer--compact .v2footer__legal-text { flex: none; }
+  .v2footer--compact .v2footer__meta { font-size: calc(11.5px * var(--mk-fs-scale)); }
 }
 </style>

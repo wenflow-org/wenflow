@@ -181,19 +181,23 @@ describe('GET /admin/achievements/records（旧 title 展示归一）', () => {
     mockAchFindMany.mockResolvedValue([
       { ...base, id: 'ach_u1_ktl_5', type: 'mastery', title: '知识小成', xpReward: 100 },
       { ...base, id: 'ach_u1_task_50', type: 'milestone', title: '学习达人', xpReward: 200 },
+      // 2026-12-21 改归学习效率：历史记录 type 仍是 mastery，展示要归一为 efficiency（否则仍显示大脑图标）
+      { ...base, id: 'ach_u1_speed_learner', type: 'mastery', title: '速成高手', xpReward: 150 },
     ]);
-    mockAchCount.mockResolvedValue(2);
+    mockAchCount.mockResolvedValue(3);
 
     const res = await run(getRouteHandler(achievementsRouter, '/records', 'get'), adminReq());
     expect(res.statusCode).toBe(200);
     const body = res.body as {
-      data: { records: Array<{ id: string; title: string; xpReward: number }>; pagination: { total: number } };
+      data: { records: Array<{ id: string; title: string; type: string; xpReward: number }>; pagination: { total: number } };
     };
-    expect(body.data.records.map((r) => [r.id, r.title])).toEqual([
-      ['ach_u1_ktl_5', '知识积累'],
-      ['ach_u1_task_50', '学习进阶'],
+    expect(body.data.records.map((r) => [r.id, r.title, r.type])).toEqual([
+      ['ach_u1_ktl_5', '知识积累', 'mastery'],
+      ['ach_u1_task_50', '学习进阶', 'milestone'],
+      // 只有『速成高手』的旧 mastery 归一到 efficiency；其它 mastery 记录原样保留
+      ['ach_u1_speed_learner', '速成高手', 'efficiency'],
     ]);
-    expect(body.data.pagination.total).toBe(2);
+    expect(body.data.pagination.total).toBe(3);
   });
 });
 

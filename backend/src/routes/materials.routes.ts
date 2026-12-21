@@ -70,9 +70,9 @@ function receiveSingleFile(req: Request, res: Response, next: NextFunction) {
     if (!error) return next();
     const code = (error as { code?: string })?.code;
     const message = code === 'LIMIT_FILE_SIZE'
-      ? `文件太大，单个文件不超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`
+      ? `文件太大，单个文件不超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB`
       : code === 'UNSUPPORTED_FILE_TYPE'
-        ? '仅支持文本型文件：PDF、Word、PPT、Excel、TXT、Markdown'
+        ? '仅支持文本型文件：PDF、Word(.docx)、PPT(.pptx)、Excel(.xlsx)、TXT、Markdown、CSV、RTF、EPUB'
         : '文件上传失败，请重试';
     return next(new BadRequestError(message));
   });

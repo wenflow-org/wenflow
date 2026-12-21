@@ -24,12 +24,14 @@
           <V2ResultState tone="error" title="学习状态加载失败" description="网络或服务暂时不可用，请稍后再试。" action-text="重新加载" :busy="stateReloading" @action="reloadAll" />
         </section>
         <section v-else-if="stateEmpty" class="state__hero">
+          <!-- R13：空态主 CTA 与 /knowledge-map 的空态入口保持同一落点——直达 /goal-conversation，
+               不再中转同样为空的 /learning-paths（用户还得在那里再点一次「规划第一个目标」）。 -->
           <V2ResultState
             tone="empty"
             title="还没有可分析的学习记录"
-            description="完成一次学习后，这里会出现学习负荷曲线、AI 建议与掌握分布。"
+            description="先规划第一个目标；完成一次学习后，这里会出现学习负荷曲线、AI 建议与掌握分布。"
             action-text="去开始学习"
-            @action="router.push('/learning-paths')"
+            @action="router.push('/goal-conversation')"
           />
         </section>
         <template v-else>

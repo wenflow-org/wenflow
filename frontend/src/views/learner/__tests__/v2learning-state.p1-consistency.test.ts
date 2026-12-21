@@ -148,7 +148,9 @@ describe('学习状态页 P1 一致性（2026-12-20）', () => {
     expect(empty.text()).not.toContain('查看学习记录');
     expect(empty.find('.chart__empty-link').exists()).toBe(false);
     expect(empty.find('.chart__empty-cta').text()).toBe('去开始学习');
-    expect(empty.find('.chart__empty-cta').attributes('to')).toBe('/learning-paths');
+    // R13：无记录时的主 CTA 与 /knowledge-map 同入口，直达 /goal-conversation（不再中转空路径页）
+    expect(empty.find('.chart__empty-cta').attributes('to')).toBe('/goal-conversation');
+    expect(empty.text()).toContain('先规划第一个目标');
     expect(w.find('.adv-btn--primary').exists()).toBe(false);
   });
 

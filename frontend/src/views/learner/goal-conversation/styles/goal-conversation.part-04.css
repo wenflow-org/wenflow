@@ -215,3 +215,61 @@
   margin: 0; padding-left: 2px;
   font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--mk-muted);
 }
+
+/* ---------- 恢复已有会话的首屏骨架（R13-C） ----------
+   深链 / 刷新 / 点「继续规划」或最近会话时，在 GET 快照回来前先给稳定的工作台骨架；
+   此前先渲染入口态，会闪出空白起始页、禁用的停止方块与指向自身的「上次规划」横幅。 */
+.goal .goal-hydrating {
+  flex: 1; width: 100%; max-width: 1080px; margin: 0 auto;
+  padding: 40px 28px 5vh;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+}
+.goal .goal-hydrating__inner {
+  width: 100%; display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 24px; align-items: start;
+}
+.goal .goal-hydrating__aside,
+.goal .goal-hydrating__chat {
+  display: flex; flex-direction: column; gap: 14px; padding: 22px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+.goal .goal-hydrating__bar {
+  display: block; height: 12px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.goal .goal-hydrating__bar--short { width: 34%; }
+.goal .goal-hydrating__bar--mid { width: 62%; }
+.goal .goal-hydrating__bar--long { width: 88%; }
+.goal .goal-hydrating__bubble {
+  display: block; height: 52px; border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.goal .goal-hydrating__bubble--user { width: 62%; margin-left: auto; background: color-mix(in srgb, var(--blue) 12%, transparent); }
+.goal .goal-hydrating__bubble--ai { width: 84%; }
+.goal .goal-hydrating__label {
+  margin: 0; display: inline-flex; align-items: center; gap: 8px;
+  font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted);
+}
+.goal .goal-hydrating__spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--blue) 26%, transparent);
+  border-top-color: var(--blue);
+  animation: goal-hydrating-spin 0.8s linear infinite;
+}
+.goal .goal-hydrating__aside .goal-hydrating__bar,
+.goal .goal-hydrating__chat .goal-hydrating__bar,
+.goal .goal-hydrating__bubble { animation: goal-hydrating-pulse 1.4s ease-in-out infinite; }
+@keyframes goal-hydrating-spin { to { transform: rotate(360deg); } }
+@keyframes goal-hydrating-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@media (max-width: 900px) {
+  .goal .goal-hydrating { padding: 24px 16px 5vh; justify-content: flex-start; }
+  .goal .goal-hydrating__inner { grid-template-columns: minmax(0, 1fr); }
+  .goal .goal-hydrating__aside { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .goal .goal-hydrating__spinner,
+  .goal .goal-hydrating__aside .goal-hydrating__bar,
+  .goal .goal-hydrating__chat .goal-hydrating__bar,
+  .goal .goal-hydrating__bubble { animation: none; }
+}

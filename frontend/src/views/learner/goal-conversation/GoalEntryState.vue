@@ -98,9 +98,10 @@
     </div>
 
     <!-- 灵感胶囊：标签 + 3 条方向 + 换一批，同一行居中轻量排布（样式见 .entry__cards） -->
+    <!-- R13-A：点灵感胶囊只把 seed 填入输入框并聚焦，不直接发请求；由用户确认后再发送。 -->
     <div class="entry__cards">
       <span class="entry__cards-title">试试这些</span>
-      <button v-for="c in displayScenes" :key="c.title" type="button" class="scene-card" :disabled="live.sending" :title="c.desc" :style="{ '--sc-bg': c.bg }" @click="startWith(c.seed)">
+      <button v-for="c in displayScenes" :key="c.title" type="button" class="scene-card" :disabled="live.sending" :title="c.desc" :style="{ '--sc-bg': c.bg }" @click="applySeed(c.seed)">
         <span class="scene-card__icon" aria-hidden="true" v-html="c.icon"></span>
         <span class="scene-card__body"><strong>{{ c.title }}</strong></span>
       </button>
@@ -183,7 +184,7 @@ defineProps<{
   doSend: (e?: unknown) => void;
   doRetry: () => void;
   doResume: () => void;
-  startWith: (seed: string) => void | Promise<void>;
+  applySeed: (seed: string) => void;
   shuffleScenes: () => void;
   visibleRecentGoals: () => RecentGoalEntry[];
   resumeTitle: () => string;

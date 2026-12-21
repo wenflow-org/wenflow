@@ -121,8 +121,7 @@
           </article>
         </div>
         <div v-else class="empty">
-          <p>这个分类下还没有成就</p>
-          <button type="button" class="btn-ghost" @click="statusFilter = 'all'; typeFilter = ''">查看全部</button>
+          <p>{{ emptyText }}</p>
         </div>
       </template>
     </div>
@@ -158,6 +157,7 @@ import { unwrapArray } from './unwrap';
 import { clientTimeZoneParams } from '@/utils/clientTimeZone';
 import AchievementDetailDialog from './achievements/AchievementDetailDialog.vue';
 import AchievementShareDialog from './achievements/AchievementShareDialog.vue';
+import { useAchievementFilters } from './achievements/achievementFilters';
 import {
   achievementIcon as achIconOf,
   achievementTone,
@@ -184,16 +184,9 @@ function iconCls(a: Achievement): string {
   // 标签文字转墨色（可读性），「未解锁」由卡整体 opacity 与状态行文案表态。
   return a.unlocked ? `ach-card__icon--${tone}` : `ach-card__icon--${tone} ach-card__icon--locked`;
 }
-const statusFilter = ref<'all' | 'unlocked' | 'locked'>('all');
-const typeFilter = ref('');
+/* 状态/类型筛选与空态文案统一走 achievements/achievementFilters（含 URL 双向同步）。 */
+const { statusFilter, typeFilter, hasActiveFilter, clearFilters, emptyText } = useAchievementFilters(items);
 const toastMsg = ref('');
-
-/** 是否有关闭不掉的筛选（决定「清除筛选」是否出现） */
-const hasActiveFilter = computed(() => statusFilter.value !== 'all' || typeFilter.value !== '');
-function clearFilters() {
-  statusFilter.value = 'all';
-  typeFilter.value = '';
-}
 
 const statusFilters = [
   { key: 'all' as const, label: '全部' },
@@ -560,7 +553,7 @@ html[data-theme='dark'] .ach-share:hover { background: color-mix(in srgb, var(--
 <style scoped>
 /* 加载骨架：容器复用最终 .grid，列宽/断点完全一致；内层 SkeletonLoader 的 cards 网格
    改为 display: contents，让 .skel-card 直接成为 .grid 的网格项——不再先单列再跳四列。 */
-.ach__loading { min-height: 120px; }
+.ach__loading { width: 100%; min-width: 0; min-height: 120px; }
 .ach__loading :deep(.skeleton-loader--cards) { display: contents; }
 .errorbar {
   display: flex; align-items: center; gap: var(--wf-space-2);

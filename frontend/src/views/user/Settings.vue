@@ -178,27 +178,27 @@
            双栏沿用 .settings-cols 的栅格与断点，仅覆写 align-items 让两卡等高（改密按钮贴底）。 -->
       <h2 class="settings-sec__title">账号安全</h2>
       <div class="settings-cols settings-cols--security">
-        <article class="uc-card uc-card--pwd">
+        <form class="uc-card uc-card--pwd" novalidate aria-labelledby="pwd-title" @submit.prevent="handleChangePassword">
           <div class="uc-card__head">
             <div>
-              <h3>修改密码</h3>
+              <h3 id="pwd-title">修改密码</h3>
               <!-- 原「定期更换密码，保障账号安全」是无信息量泛化提示（走查 2026-09-27），删 -->
             </div>
           </div>
           <div class="pwd-grid">
-            <label class="uc-field pwd-field pwd-field--wide">
+            <label class="uc-field pwd-field pwd-field--wide" for="pwd-old">
               <span class="uc-field__label">当前密码</span>
               <div class="uc-field__pwd">
                 <input
-                  ref="pwdOldEl"
-                  v-model="pwdForm.oldPassword"
+                  id="pwd-old" name="oldPassword" ref="pwdOldEl" v-model="pwdForm.oldPassword"
                   :type="showPwd.old ? 'text' : 'password'"
                   class="uc-field__input"
                   autocomplete="current-password"
+                  placeholder="输入当前密码"
                   :aria-invalid="!!pwdErrors.old"
                   :aria-describedby="pwdErrors.old ? 'pwd-old-error' : undefined"
                   @input="clearPwdError('old')"
-                  @keyup.enter="handleChangePassword"
+                  @keydown.enter.prevent="handleChangePassword"
                 />
                 <button
                   type="button"
@@ -209,12 +209,11 @@
               </div>
               <span v-if="pwdErrors.old" id="pwd-old-error" class="uc-field__error" role="alert">{{ pwdErrors.old }}</span>
             </label>
-            <label class="uc-field pwd-field">
+            <label class="uc-field pwd-field" for="pwd-new">
               <span class="uc-field__label">新密码</span>
               <div class="uc-field__pwd">
                 <input
-                  ref="pwdNewEl"
-                  v-model="pwdForm.newPassword"
+                  id="pwd-new" name="newPassword" ref="pwdNewEl" v-model="pwdForm.newPassword"
                   :type="showPwd.new ? 'text' : 'password'"
                   class="uc-field__input"
                   autocomplete="new-password"
@@ -222,7 +221,7 @@
                   :aria-invalid="!!pwdErrors.new"
                   :aria-describedby="pwdErrors.new ? 'pwd-new-error' : 'pwd-rule'"
                   @input="onPwdInput('new')"
-                  @keyup.enter="handleChangePassword"
+                  @keydown.enter.prevent="handleChangePassword"
                 />
                 <button
                   type="button"
@@ -233,12 +232,11 @@
               </div>
               <span v-if="pwdErrors.new" id="pwd-new-error" class="uc-field__error" role="alert">{{ pwdErrors.new }}</span>
             </label>
-            <label class="uc-field pwd-field">
+            <label class="uc-field pwd-field" for="pwd-confirm">
               <span class="uc-field__label">确认新密码</span>
               <div class="uc-field__pwd">
                 <input
-                  ref="pwdConfirmEl"
-                  v-model="pwdForm.confirmPassword"
+                  id="pwd-confirm" name="confirmPassword" ref="pwdConfirmEl" v-model="pwdForm.confirmPassword"
                   :type="showPwd.confirm ? 'text' : 'password'"
                   class="uc-field__input"
                   autocomplete="new-password"
@@ -246,7 +244,7 @@
                   :aria-invalid="!!pwdErrors.confirm"
                   :aria-describedby="pwdErrors.confirm ? 'pwd-confirm-error' : undefined"
                   @input="onPwdInput('confirm')"
-                  @keyup.enter="handleChangePassword"
+                  @keydown.enter.prevent="handleChangePassword"
                 />
                 <button
                   type="button"
@@ -262,49 +260,48 @@
           <p v-if="pwdErrors.general" class="uc-field__error" role="alert">{{ pwdErrors.general }}</p>
           <div class="uc-card__foot">
             <button
-              type="button"
+              type="submit"
               class="uc-btn uc-btn--primary"
               :disabled="!pwdCanSubmit || pwdSubmitting"
               :title="pwdCanSubmit ? '保存新密码' : '请填写当前密码，并设置至少 8 位的新密码'"
-              @click="handleChangePassword"
             >
-              {{ pwdSubmitting ? '更新中…' : '更新密码' }}
+              {{ pwdSubmitting ? '修改中…' : '修改密码' }}
             </button>
           </div>
-        </article>
+        </form>
 
         <!-- 危险操作：注销 -->
-        <article class="uc-card uc-card--danger" aria-labelledby="danger-title" aria-describedby="danger-desc">
+        <form class="uc-card uc-card--danger" aria-labelledby="danger-title" aria-describedby="danger-desc" novalidate @submit.prevent="handleDeactivate">
           <div class="uc-card__head">
             <div>
               <h3 id="danger-title">停用账号 <span class="danger-tag">可联系管理员恢复</span></h3>
-              <p id="danger-desc">停用后账号将无法登录，学习数据暂时不可访问。</p>
+              <p id="danger-desc">停用后账号将无法登录，学习数据暂时不可访问。如需恢复，请联系管理员 <a href="mailto:admin@wenflow.local" class="danger-contact">admin@wenflow.local</a>。</p>
             </div>
           </div>
           <div class="danger-form">
             <div class="uc-field__pwd danger-form__pwd">
+              <label class="visually-hidden" for="deactivate-password">当前密码（确认停用）</label>
               <input
-                v-model="deactivatePassword"
+                id="deactivate-password" name="deactivatePassword" v-model="deactivatePassword"
                 :type="showDeactivatePwd ? 'text' : 'password'"
                 class="uc-field__input"
                 placeholder="输入当前密码确认停用"
                 aria-label="当前密码（确认停用）"
                 :disabled="deactivating" autocomplete="current-password"
-                @keyup.enter="handleDeactivate"
+                @keydown.enter.prevent="handleDeactivate"
               />
               <button type="button" class="uc-field__eye" :aria-label="showDeactivatePwd ? '隐藏停用确认密码' : '显示停用确认密码'" :title="showDeactivatePwd ? '隐藏停用确认密码' : '显示停用确认密码'" @click="showDeactivatePwd = !showDeactivatePwd">{{ showDeactivatePwd ? '隐藏' : '显示' }}</button>
             </div>
             <button
-              type="button"
+              type="submit"
               class="uc-btn uc-btn--danger"
               :disabled="!deactivatePassword || deactivating"
               :title="deactivatePassword ? '停用此账号（可联系管理员恢复）' : '输入当前密码后可停用'"
-              @click="handleDeactivate"
             >
               {{ deactivating ? '停用中…' : '停用账号' }}
             </button>
           </div>
-        </article>
+        </form>
       </div>
 
       <!-- 我的 MCP 工具（独立于自定义 API 的加载状态；2026-11-08 随模型接入一并隐藏） -->
@@ -1196,6 +1193,7 @@ const handleDeactivate = async () => {
 }
 
 .danger-form__pwd { flex: 1 1 200px; max-width: 320px; min-width: 0; }
+.danger-contact { color: var(--red-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 
 .settings-side {
   display: grid;

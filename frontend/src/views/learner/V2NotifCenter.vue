@@ -93,7 +93,7 @@
               <p>暂无通知</p>
               
               <span class="nc__empty-links">
-                <router-link to="/dashboard">去学习台</router-link>
+                <router-link v-if="!onDashboard" to="/dashboard">去学习台</router-link>
                 <router-link to="/learning-paths">查看学习路径</router-link>
               </span>
             </div>
@@ -222,7 +222,8 @@
               <p>暂无 AI 任务</p>
               
               <span class="nc__empty-links">
-                <router-link to="/dashboard">去学习台</router-link>
+                <router-link v-if="!onDashboard" to="/dashboard">去学习台</router-link>
+                <router-link to="/learning-paths">查看学习路径</router-link>
               </span>
             </div>
           </template>
@@ -240,7 +241,7 @@
  *   ?notifTab=tasks|notif 深链才改变落点（加载完不按内容自动跳 tab，2026-12-21 R11）
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import api from '@/utils/api';
 import { timeAgo } from '@/views/admin/live';
 import { learningAPI } from '@/api/learning';
@@ -254,6 +255,9 @@ import { absoluteTime, sessionDetail } from './v2NotifCenter.helpers';
 import { teachingSessionStatusLabel } from '@/utils/teachingSessionStatus';
 
 const router = useRouter();
+const route = useRoute();
+/** 当前已在学习台：空态不再给「去学习台」原地链接（R13），保留「查看学习路径」等有效出口；其它页仍保留。 */
+const onDashboard = computed(() => route.path === '/dashboard');
 
 interface NotifItem {
   id: string; title: string; body: string | null; kind: string;

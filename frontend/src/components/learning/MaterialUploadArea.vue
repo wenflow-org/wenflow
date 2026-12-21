@@ -109,6 +109,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue';
 import MkCheckbox from '@/components/mk/MkCheckbox.vue';
 import MkSubTabs from '@/components/mk/MkSubTabs.vue';
+import { MATERIAL_UPLOAD_ACCEPT as ACCEPT } from '@/utils/materialUpload';
 import {
   getMaterialLibrary,
   uploadMaterial,
@@ -130,7 +131,6 @@ import {
  * 只支持**文本型**文档：解析在服务端完成（officeparser + 文本层闸门），
  * 扫描件/图片型 PDF、legacy .doc/.ppt/.xls 会被后端拒收并回中文原因，这里原样展示。
  */
-const ACCEPT = '.pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.csv';
 const CHIP_LIMIT = 4;
 /** 挂载上限：与后端 MAX_UPLOAD_MATERIAL_PACKS / GOAL_PATH_MATERIAL_LIMIT 同一数字。 */
 const PATH_LIMIT = 3;

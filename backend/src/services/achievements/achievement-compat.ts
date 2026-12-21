@@ -67,6 +67,15 @@ export function canonicalAchievementTitle(type: string | null | undefined, title
 }
 
 /**
+ * 管理端解锁记录展示：旧分类归一为当前定义的分类。
+ * 典型：『速成高手』历史行 type=mastery，现定义归 efficiency；否则记录表仍显示
+ * 「知识掌握」+ 大脑图标（与定义表的「学习效率」+ 仪表盘图标打架）。其它 mastery 不受影响。
+ */
+export function canonicalAchievementType(type: string | null | undefined, title: string): string {
+  return resolveAchievementDefinitionByRecord(type, title)?.type ?? type ?? '';
+}
+
+/**
  * 成就图标只接受可渲染的图片 URL/绝对路径。
  * 2026-12-21：历史 achievements.iconUrl 有 emoji（旧定义 icon 直接落库）；
  * 前端 `<img :src>` 把 emoji 当 URL 请求 → 破图。读取/写入两侧统一清洗，

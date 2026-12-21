@@ -23,6 +23,7 @@ const { success } = vi.hoisted(() => ({ success: vi.fn() }));
 vi.mock('@/utils/toast', () => ({ toast: { success, error: vi.fn() } }));
 
 import V2Library from '../V2Library.vue';
+import { MATERIAL_UPLOAD_FORMAT_HINT } from '@/utils/materialUpload';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, '../V2Library.vue'), 'utf8');
@@ -67,6 +68,7 @@ function libraryOf(items: Array<Record<string, unknown>>, quotaBytes = 200 * 102
 const mountGlobal = {
   stubs: {
     V2Nav: true,
+    V2Footer: { template: '<footer class="v2footer" />' },
     RouterLink: { template: '<a><slot /></a>' }
   }
 };
@@ -117,7 +119,7 @@ describe('资料库：上传前校验', () => {
 
     expect(mockUpload).not.toHaveBeenCalled();
     expect(w.text()).toContain('格式不支持');
-    expect(w.text()).toContain('PDF / Word / PPT / Excel / TXT / Markdown / CSV');
+    expect(w.text()).toContain(MATERIAL_UPLOAD_FORMAT_HINT);
     expect(w.find('[role="alert"]').exists()).toBe(true);
     w.unmount();
   });

@@ -1,6 +1,8 @@
 <!-- 学习状态页「曲线还在积累」空态（2026-12-21 R10 从 V2LearningState.vue 拆出，压低单文件体积）：
      已有学习记录时只给互补的「查看学习记录」次级出口，「继续学习 / 去调整学习安排」主入口统一由调控建议给，
-     不在此处并排第二枚同义「去开始学习」；尚无学习记录时才保留「去开始学习」。 -->
+     不在此处并排第二枚同义「去开始学习」；尚无学习记录时才保留「去开始学习」。
+     R13：无记录时「去开始学习」与 /knowledge-map 的空态入口同一落点，直达 /goal-conversation，
+     不再中转同样为空的 /learning-paths。 -->
 <template>
   <div class="chart__empty chart__empty--first">
     <span class="chart__empty-icon" aria-hidden="true">
@@ -19,7 +21,7 @@
       to="/user/learning-history"
       class="chart__empty-link"
     >查看学习记录 ›</router-link>
-    <router-link v-else to="/learning-paths" class="chart__empty-cta">去开始学习</router-link>
+    <router-link v-else to="/goal-conversation" class="chart__empty-cta">去开始学习</router-link>
   </div>
 </template>
 

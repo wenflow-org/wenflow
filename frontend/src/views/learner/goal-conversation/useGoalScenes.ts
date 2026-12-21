@@ -120,6 +120,9 @@ const scenePool: GoalScene[] = [
 /** 学习台空态与目标规划入口共用的三条 starter（title/seed 同源，避免两处口径漂移）。 */
 export const GOAL_STARTERS = scenePool.slice(0, SCENE_BATCH_SIZE).map((s) => ({ text: s.title, seed: s.seed }));
 
+/** 全部场景池（只读；入口「换一批」与行为测试按 title→seed 核对用）。 */
+export const GOAL_SCENE_POOL: readonly GoalScene[] = scenePool;
+
 /** 场景展示：默认展示前 3 个，点「换一批」从全部场景中随机抽 3 个不重复 */
 export function useGoalScenes() {
   const shuffledScenes = ref<GoalScene[] | null>(null);

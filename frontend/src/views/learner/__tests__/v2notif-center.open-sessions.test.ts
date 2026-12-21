@@ -21,7 +21,7 @@ vi.mock('@/api/aiTeaching', () => ({ aiTeachingAPI: aiTeaching }));
 vi.mock('@/api/userCustom', () => ({ getAgentLogs: logs.getAgentLogs }));
 vi.mock('@/views/admin/live', () => ({ timeAgo: () => '刚刚' }));
 vi.mock('./../agent-labels', () => ({ agentLabelOf: () => '智能体' }));
-vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }));
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }), useRoute: () => ({ path: '/library' }) }));
 
 import V2NotifCenter from '../V2NotifCenter.vue';
 

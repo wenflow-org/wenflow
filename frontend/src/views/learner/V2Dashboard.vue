@@ -203,8 +203,21 @@
                 <span>{{ e.text }}</span>
               </router-link>
             </div>
+            <!-- 2026-12-22 R13：有「上次规划」本地记录时，空态卡给回访入口——不再让已有
+                 会话的用户只看到全新引导（/goal-conversation 的最近会话/恢复卡同源）。
+                 只在 empty 态出现，已有路径的行动/生成/异常态布局与信息不变。 -->
+            <router-link
+              v-if="recentGoal"
+              :to="{ name: 'V2GoalConversation', params: { conversationId: recentGoal.id } }"
+              class="action__resume"
+              :aria-label="`上次规划：${recentGoal.preview}，继续规划`"
+            >
+              <span class="action__resume-tag">上次规划</span>
+              <span class="action__resume-text">{{ recentGoal.preview }}</span>
+              <span class="action__resume-go" aria-hidden="true">继续规划 ›</span>
+            </router-link>
             <div class="action__footer">
-              <router-link to="/goal-conversation" class="btn-primary">开始规划目标</router-link>
+              <router-link to="/goal-conversation" class="btn-primary">开始规划</router-link>
             </div>
           </section>
 
@@ -284,10 +297,15 @@
               <p v-if="streakNote && streakDays === 0" class="week__note">
                 <span>{{ streakNote }}</span>
               </p>
-              <p v-if="nearestAchievement" class="week__note week__note--achv">
+              <router-link
+                v-if="nearestAchievement"
+                to="/user/achievements"
+                class="week__note week__note--achv week__note--link"
+                :aria-label="`查看成就「${nearestAchievement.name}」`"
+              >
                 <Medal :size="14" :stroke-width="1.75" aria-hidden="true" />
                 <span class="week__note-text">成就「{{ nearestAchievement.name }}」<template v-if="nearestAchievement.achieved">即将解锁</template><template v-else><span v-if="nearestAchievement.goal" class="week__note-goal">{{ nearestAchievement.goal }}</span><span class="week__note-progress">{{ nearestAchievement.progress }}</span></template></span>
-              </p>
+              </router-link>
             </div>
             <!-- 状态正常时不挂牌强调（导航已有「学习状态」）：只留一行浅灰文字链，
                  既是弱入口也把右卡底部的留白填满；疲劳过高/建议减量时由上方通栏承接。 -->
@@ -353,6 +371,7 @@ import V2ResultState from '@/components/ui/V2ResultState.vue';
 import RetentionProbeCard from './learning/RetentionProbeCard.vue';
 import { localDateKey, localDateKeyFromIso } from '@/utils/date';
 import { RECENT_WINDOW_DAYS, RECENT_WINDOW_LABEL, recentDays } from '@/utils/recentWindow';
+import { loadRecentGoalsForUser } from '@/utils/recentGoals';
 import { describeRequestError } from '@/utils/httpError';
 import { computeStreakDays } from './streak';
 import { calendarSessionParams } from './sessionWindow';
@@ -370,6 +389,13 @@ const userStore = useUserStore();
 const loading = ref(true);
 const tipDismissed = ref(false);
 const retrying = ref(false);
+/* 最近一次目标规划（localStorage，按 userId 隔离；与 /goal-conversation 的「上次规划」同源）：
+   只在 empty 态渲染恢复入口，已有路径的行动/生成/异常态布局不受影响。 */
+const recentGoal = ref<{ id: string; preview: string } | null>(null);
+function syncRecentGoal() {
+  recentGoal.value = loadRecentGoalsForUser(userStore.user?.id ?? null)[0] ?? null;
+}
+watch(() => userStore.user?.id, syncRecentGoal, { immediate: true });
 
 const stats = ref<Record<string, any> | null>(null);
 const paths = ref<Array<Record<string, any>>>([]);
@@ -1293,15 +1319,9 @@ onMounted(() => {
   background: color-mix(in srgb, var(--surface) 92%, var(--ink));
   color: var(--blue);
 }
-/* 2026-11-30 走查：原来 4px 全高蓝紫渐变竖条会撞 16px 大圆角，左上/左下像被截断。
-   改成顶部留白后的短竖条（与 eyebrow 同高），只保留状态色，不再用紫。 */
-.action::before {
-  content: ''; position: absolute; left: 0; top: 16px; width: 3px; height: 28px;
-  border-radius: 0 var(--wf-radius-xs) var(--wf-radius-xs) 0;
-  background: var(--blue);
-}
-.action--alert::before { background: var(--red); }
-.action--empty::before { background: var(--cyan); }
+/* 2026-12-22 R13：撤掉 .action::before 左缘短竖条——left:0/top:16px 正压在 16px 圆角上，
+   经 .action 的 overflow:hidden 裁切后只剩左上圆角一截悬空蓝线（空态 cyan、常规蓝、告警红同病）。
+   状态色由 eyebrow / badge / CTA 已表达，不再留这条装饰线。 */
 .action__eyebrow {
   display: flex; align-items: center; gap: 10px;
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: 0.06em; color: var(--blue-deep);
@@ -1439,18 +1459,34 @@ onMounted(() => {
 }
 .action__control b { color: var(--blue-deep); font-weight: 800; white-space: nowrap; }
 .action__examples { display: flex; gap: 4px 18px; flex-wrap: wrap; }
-/* 快捷示例（空态卡的点击建议）：2026-12-17 用户走查——蓝描边芯片与主 CTA 抢视觉，
-   改为无框文字入口（36px 热区不变）；点击仍带 seed 直达目标规划。 */
+/* 快捷示例（空态卡的点击建议）：2026-12-17 去掉抢视觉的蓝描边芯片后成了纯灰字，
+   用户看不出可点；R13 恢复成「蓝色下划线文字链」+ hover 浅蓝底（36px 热区不变），
+   点击仍带 seed 直达目标规划。 */
 .example {
   display: inline-flex; align-items: center; gap: 6px;
   height: 36px; padding: 0 2px; border-radius: var(--wf-radius-md);
   border: 0;
   background: transparent;
-  color: var(--muted); font-size: calc(13px * var(--mk-fs-scale)); font-weight: 500; cursor: pointer;
-  transition: color 0.15s ease;
+  color: var(--blue-deep); font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  transition: color 0.15s ease, background 0.15s ease;
 }
-.example:hover { color: var(--blue-deep); }
+.example:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 6%, transparent); text-decoration-color: currentColor; }
+.example:focus-visible { background: color-mix(in srgb, var(--blue) 6%, transparent); }
 .example svg { flex: none; opacity: .7; }
+/* 上次规划回访条（R13）：与 /goal-conversation 恢复卡同一视觉语言：弱蓝边 + 标签 + 摘要 + 去路。 */
+.action__resume {
+  display: flex; align-items: center; gap: 10px;
+  min-width: 0; min-height: 44px; padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--blue) 26%, var(--line));
+  border-radius: var(--wf-radius-lg); background: var(--surface);
+  text-decoration: none; transition: background .15s ease, border-color .15s ease;
+}
+.action__resume:hover { border-color: color-mix(in srgb, var(--blue) 48%, transparent); background: color-mix(in srgb, var(--blue) 4%, var(--surface)); }
+.action__resume-tag { flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: var(--wf-radius-sm); background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; white-space: nowrap; }
+.action__resume-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--ink); }
+.action__resume-go { flex: none; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep); white-space: nowrap; }
 
 /* ---------- 路径进度卡 ---------- */
 /* 双列等高：右侧路径卡随左卡拉齐底边，避免下方留 100px+ 凹陷（2026-10-29 外部评审）。
@@ -1565,6 +1601,11 @@ onMounted(() => {
 }
 .week__note svg { flex-shrink: 0; color: var(--amber); }
 .week__note--achv svg { color: var(--accent); }
+/* R13：成就提示可点 → /user/achievements（整行链接；hover 变蓝 + 下划线加深，不增占位高度）。 */
+.week__note--link { color: var(--muted); text-decoration: none; border-radius: var(--wf-radius-sm); transition: color .15s ease; }
+.week__note--link .week__note-text { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, var(--blue) 35%, transparent); }
+.week__note--link:hover { color: var(--blue-deep); }
+.week__note--link:hover .week__note-text { text-decoration-color: currentColor; }
 /* 成就提示分三段（名称 / 条件 / 进度）：窄屏只在段边界折行，「进度 4/5」整体带走；
    两段之间靠 8px 间距分家，不再用「·」——它在 320 会成为新行的第一个字符。 */
 .week__note-text { min-width: 0; }
@@ -1608,12 +1649,13 @@ onMounted(() => {
 <style scoped>
 /* ---------- 交互补充 ---------- */
 a.btn-primary { text-decoration: none; }
-.example { text-decoration: none; }
 
 </style>
 
 <style scoped>
-.dash__loading { display: grid; justify-items: center; padding: 64px 0; }
+/* R13：骨架占满 .dash__main 内容列（原先 justify-items:center 把 SkeletonLoader 缩成 120px 居中窄条，
+   加载完再弹到 1125px 全宽）。上下 padding 也撤掉，骨架与最终内容同一起跑线。 */
+.dash__loading { display: grid; width: 100%; min-width: 0; }
 .badge--green { color: var(--green-ink); background: color-mix(in srgb, var(--wf-color-success) 12%, transparent); }
 .badge--cyan { color: var(--cyan-ink); background: color-mix(in srgb, var(--cyan) 14%, transparent); }
 /* 原型 wf-pathcard__foot .wf-btn--link（361）：左对齐的纯文字 link，
@@ -1729,7 +1771,6 @@ a.btn-primary { text-decoration: none; }
   .action__control { min-height: 44px; }
   .path { padding: 14px 16px; gap: var(--wf-space-3); }
   .path__title strong { font-size: calc(14px * var(--mk-fs-scale)); }
-  .dash__loading { padding: 32px 0; }
   /* 列间距 5→3：375 下七列每格从 40.6 放到 42.3，格内文字多留 2px。
      2026-11-25：今日格文案由「待点亮」收成「今天」——320 下格子内宽只有 29px，
      三字 36px 会被省略成「待…」；两字在任何一档都完整。 */

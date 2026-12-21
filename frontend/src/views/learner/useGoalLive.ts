@@ -624,7 +624,9 @@ async function resumeById(cid: string): Promise<boolean> {
 }
 
 function hasSession(): boolean {
-  return !!getGoalConversationCid();
+  // R13-B：先读响应式 conversationId——只读 localStorage 时 computed(stoppedWaitText 等)
+  // 没有响应式依赖，会在入口首帧缓存 false，会话已建（URL 已是 gc_…）后仍显示「未创建会话」。
+  return !!conversationId.value || !!getGoalConversationCid();
 }
 
 function restorePendingStart(): boolean {

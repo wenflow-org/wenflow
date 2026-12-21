@@ -222,7 +222,7 @@
           v-else-if="cards.length === 0"
           tone="empty"
           title="还没有学习路径"
-          action-text="规划第一个目标"
+          action-text="开始规划"
           @action="router.push('/goal-conversation')"
         />
 
@@ -251,7 +251,9 @@
 
     <!-- AI 生成提示 + 页脚：一起沉底 -->
     <div class="paths__foot">
-      <div class="paths__ai-note">
+      <!-- R13：0 条路径（空态/加载/失败）时页面没有 AI 生成内容，声明随之隐藏；
+           有路径卡片才挂「内容由 AI 生成」。 -->
+      <div v-if="!loading && !loadError && cards.length" class="paths__ai-note">
         <AiContentNote />
       </div>
       <V2Footer />
@@ -613,7 +615,7 @@ const emptyHint = computed(() => {
   return '';
 });
 const emptyActionText = computed(() => {
-  if (cards.value.length === 0) return '规划第一个目标';
+  if (cards.value.length === 0) return '开始规划';
   return search.value ? '清除搜索' : '查看全部';
 });
 function onEmptyAction() {
@@ -961,7 +963,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 /* 内联确认条（删除/归档）样式随 PathInlineConfirm.vue 迁出，避免两处漂移 */
-.paths__loading { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
+/* R13：原先 justify-items:center + 上下 64px padding 把 4 行骨架压成 44px 宽的居中竖条（只剩圆点），
+   加载完瞬间弹回 1125px 内容列。去掉居中与留白，骨架列表首帧即与最终内容同宽、同起点。 */
+.paths__loading { display: grid; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .paths__main { width: 100%; }
 </style>
 
@@ -989,7 +993,6 @@ onBeforeUnmount(() => {
   /* 卡标题 15 → 14：用户指着 15.5px 的路径卡标题说「这些就是大了」 */
   .pcard__title { font-size: calc(14px * var(--mk-fs-scale)); }
   .pcard { padding: 14px 16px; gap: 10px; }
-  .paths__loading { padding: 32px 0; }
 }
 
 /* ---------- 移动端筛选入口（批13）：≤1023 芯片行收进按钮 + 底部弹层 ----------

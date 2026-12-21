@@ -24,6 +24,7 @@ import { useGoalMessageEditing } from './useGoalMessageEditing';
 import { useGoalGenerationTracking } from './useGoalGenerationTracking';
 import { useGoalRecentGoals } from './useGoalRecentGoals';
 import { useGoalScenes } from '@/views/learner/goal-conversation/useGoalScenes';
+import { isGoalHydrating } from './goalHydration';
 
 export function useGoalConversation() {
   const route = useRoute();
@@ -62,6 +63,18 @@ export function useGoalConversation() {
   const recent = useGoalRecentGoals(live, route, router, recentGoalsUserId, generation, () => resetToEntry());
 
   const entryCopy = computed(() => proposalEntryCopy());
+
+  /* R13-C：恢复已有会话的首屏骨架。路由已有 conversationId（深链/刷新）或正在 resume
+     （「继续规划」/最近会话）时，先渲染骨架，不先出空白入口页 + 停止方块 + 自身横幅。 */
+  const routeConversationId = computed(() => (typeof route.params.conversationId === 'string' ? route.params.conversationId : ''));
+  const hydrating = computed(() => isGoalHydrating({
+    loggedIn: loggedIn.value,
+    started: live.started,
+    sending: live.sending,
+    failed: live.failed,
+    routeConversationId: routeConversationId.value,
+    currentConversationId: live.conversationId
+  }));
 
   /* 移动端信息清单折叠：桌面（>900px）恒展开，窄屏默认折叠，点击顶栏展开/收起 */
   const panelOpen = ref(false);
@@ -126,13 +139,13 @@ export function useGoalConversation() {
     }
   }
 
-  async function startWith(seed: string) {
-    if (live.sending || live.pendingStatus === 'generating') return;
-    try {
-      await live.send(seed);
-    } catch {
-      /* ignore */
-    }
+  /** R13-A：快捷词 / 示例（含入口链接 ?seed=）只把 seed 填入输入框并聚焦，绝不替用户发送；
+      用户可继续编辑，再点发送或按 Enter 提交。 */
+  function applySeed(seed: string) {
+    const text = seed.trim();
+    if (!text || live.sending || live.pendingStatus === 'generating') return;
+    inputApi.input.value = text;
+    void nextTick(() => focusComposerInput());
   }
 
   async function doRetry() {
@@ -149,9 +162,9 @@ export function useGoalConversation() {
 
   async function doReset() {
     const ok = await askConfirm({
-      title: '开始新规划',
+      title: '开始规划',
       message: '将结束当前规划并回到目标输入页，已保存的会话仍可再打开。',
-      confirmText: '开始新规划',
+      confirmText: '开始规划',
     });
     if (!ok) return;
     live.reset();
@@ -177,13 +190,12 @@ export function useGoalConversation() {
     // 入口链接上的专题引用（?topic= / ?code=，学习者无感）：先于任何自动发送同步，
     // 这样带 ?seed= 的直发也能带上它；归属由服务端在发起会话时解析。
     syncTopicEntryRef();
-    // P2-10：首页预设方向带入（?seed=…）→ 作为首条消息直接开始澄清，不丢失用户点击的意图
+    // R13-A：首页/学习台预设方向带入（?seed=…）→ 只填入输入框并聚焦，由用户确认后再发送
     const seeded = typeof route.query.seed === 'string' ? route.query.seed.trim() : '';
     if (seeded) {
       resetToEntry();
-      // 不在此处手动清 query：会话开始后 conversationId watcher 会用 params 覆盖 URL（自然去掉 seed），
-      // 手动 replace 会与 route.params 的 reset watcher 竞争，导致刚推入的消息被清回初始态。
-      void startWith(seeded);
+      // 不在此处手动清 query：用户发送后 conversationId watcher 会用 params 覆盖 URL（自然去掉 seed）。
+      applySeed(seeded);
       return;
     }
     if (cid && cid !== live.conversationId) {
@@ -269,7 +281,7 @@ export function useGoalConversation() {
     void live.resumeById(cid).then((ok) => {
       if (!ok) {
         proposal.autoOpenDone.value = true;
-        if (!live.hasSession()) toast.error('原会话未能恢复，请从最近会话重试或开始新规划');
+        if (!live.hasSession()) toast.error('原会话未能恢复，请从最近会话重试或开始规划');
       }
     });
   }
@@ -388,7 +400,8 @@ export function useGoalConversation() {
     pickReply,
     keyboardReply,
     doSend,
-    startWith,
+    applySeed,
+    hydrating,
     doRetry,
     doResume,
     doReset,

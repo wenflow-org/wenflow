@@ -76,7 +76,7 @@ async function mountHistory(sessions: unknown[] = SESSIONS, paths: unknown[] = [
     return Promise.resolve({ data: {} });
   });
   const w = mount(V2LearningHistory, {
-    global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
   });
   await flushPromises();
   return w;
@@ -253,13 +253,16 @@ describe('V2LearningHistory', () => {
     expect(labels).toEqual(['今天']);
   });
 
-  /* 2026-11-11 走查 P1：空态此前只有一句「完成第一次学习后…」，没有按钮，
-     是全站唯一走不出去的空态。现在主行动 = 去学习台，次级出口 = 去规划目标。 */
-  it('空态给出两条出口：去学习台（主按钮）与去规划目标', async () => {
+  /* 2026-12-22 R13：0 记录时学习台同样空态，主 CTA 不能再回 /dashboard（形成循环）；
+     改为直达 /goal-conversation 开始规划目标，次级出口互补（无路径 → 知识图谱）。 */
+  it('0 记录空态给出起步出口：主按钮去规划目标，次级去知识图谱（不再回空学习台）', async () => {
     const w = await mountHistory([]);
-    expect(w.find('.v2result__action').text()).toBe('去学习台');
-    expect(w.text()).toContain('去规划一个目标');
-    expect(w.find('.history__empty-goal').exists()).toBe(true);
+    expect(w.find('.v2result__action').text()).toBe('开始规划');
+    expect(w.text()).not.toContain('去学习台');
+    expect(w.find('.history__empty-goal').text()).toContain('去知识图谱');
+    expect(w.find('.history__empty-goal').attributes('href')).toBe('/knowledge-map');
+    await w.find('.v2result__action').trigger('click');
+    expect(routerPush).toHaveBeenCalledWith('/goal-conversation');
   });
 
   it('整月接口失败：不把清空当本月 0 分钟，显示错误与重新读取，重试成功后才恢复月卡', async () => {
@@ -296,7 +299,7 @@ describe('V2LearningHistory', () => {
       }
       return Promise.resolve({ data: {} });
     });
-    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } });
     await flushPromises();
     expect(w.find('.errorbar').exists()).toBe(true);
     expect(w.find('.history__month').exists()).toBe(false);
@@ -331,7 +334,7 @@ describe('V2LearningHistory', () => {
       }
       return Promise.resolve({ data: {} });
     });
-    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } });
     await flushPromises();
     // 右侧列表已到（今天 1 项 30 分钟 进行中），整月请求仍在途
     expect(w.find('.history__day').text()).toContain('30 分钟');
@@ -370,7 +373,7 @@ describe('V2LearningHistory', () => {
       }
       return Promise.resolve({ data: {} });
     });
-    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } });
     await flushPromises();
     const decCall = getMock.mock.calls.find(([url, config]) => String(url).includes('/users/me/sessions') && config?.params?.limit === 500);
     expect(decCall?.[1]?.params).toMatchObject({ startDate: '2026-12-01', endDate: '2026-12-31', tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
@@ -413,7 +416,7 @@ describe('V2LearningHistory', () => {
   it('深链 ?month=2026-11：右侧列表按月重拉，空月不显示 12 月记录，并可回到最近有记录月份', async () => {
     routeQuery.value = { month: '2026-11' };
     monthAwareMock();
-    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } });
     await flushPromises();
 
     // 列表请求带上了 11 月的日期窗与浏览器时区（不是不带日期窗的全量第一页）
@@ -441,7 +444,7 @@ describe('V2LearningHistory', () => {
   it('点击切月与深链一致：翻到 11 月先清掉 12 月行并按月重拉右侧列表，空月不误导成有记录', async () => {
     routeQuery.value = {};
     monthAwareMock();
-    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } });
     await flushPromises();
     // 默认定位到最近有记录的 12 月，右侧列 12 月两条
     expect(w.find('.month__label').text()).toBe('2026年12月');
@@ -460,6 +463,96 @@ describe('V2LearningHistory', () => {
       return String(url).includes('/users/me/sessions') && p.limit === 30 && p.startDate === '2026-11-01';
     });
     expect(novList.length).toBe(1);
+  });
+
+  /* 2026-12-22 R13：0 记录时不再把日历/切月控件藏起来；CTA 直达目标规划，不回空学习台。 */
+  it('0 记录仍展示月历与上下月控件，主 CTA 直达 /goal-conversation', async () => {
+    const now = new Date();
+    const w = await mountHistory([]);
+    expect(w.find('.history__month').exists()).toBe(true);
+    expect(w.find('.month__grid').exists()).toBe(true);
+    expect(w.find('.month__label').text()).toBe(`${now.getFullYear()}年${now.getMonth() + 1}月`);
+    expect(w.find('button[aria-label="上一月"]').exists()).toBe(true);
+    expect(w.find('button[aria-label="下一月"]').exists()).toBe(true);
+    expect(w.find('button[aria-label="下一月"]').attributes('disabled')).toBeDefined();
+    expect(w.find('.month__empty').text()).toContain('暂无记录');
+    expect(w.find('.v2result__action').text()).toBe('开始规划');
+    expect(w.text()).not.toContain('去学习台');
+    await w.find('.v2result__action').trigger('click');
+    expect(routerPush).toHaveBeenCalledWith('/goal-conversation');
+  });
+
+  it('0 记录也可切月：上/下月控件可用，月历与 ?month= 同步', async () => {
+    const now = new Date();
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const prevYm = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
+    const w = await mountHistory([]);
+    await w.find('button[aria-label="上一月"]').trigger('click');
+    await flushPromises();
+    expect(w.find('.month__label').text()).toBe(`${prev.getFullYear()}年${prev.getMonth() + 1}月`);
+    expect(routerReplace.mock.calls.at(-1)?.[0]?.query?.month).toBe(prevYm);
+    expect(w.find('.history__month').exists()).toBe(true);
+    expect(w.find('.month__grid').exists()).toBe(true);
+    // 翻到历史月后「下一月」可用，能切回当前月
+    const next = w.find('button[aria-label="下一月"]');
+    expect(next.attributes('disabled')).toBeUndefined();
+    await next.trigger('click');
+    await flushPromises();
+    expect(w.find('.month__label').text()).toBe(`${now.getFullYear()}年${now.getMonth() + 1}月`);
+  });
+
+  it('0 记录深链 ?month=2025-11：月历仍按深链月份展示，可继续翻月', async () => {
+    routeQuery.value = { month: '2025-11' };
+    const w = await mountHistory([]);
+    expect(w.find('.history__month').exists()).toBe(true);
+    expect(w.find('.month__label').text()).toBe('2025年11月');
+    expect(w.find('.month__empty').text()).toContain('2025年11月暂无记录');
+    expect(w.find('button[aria-label="下一月"]').attributes('disabled')).toBeUndefined();
+    expect(w.find('.v2result__action').text()).toBe('开始规划');
+  });
+
+  /* 2026-12-22 用户新报：从学习台点「21 今天」带 ?date=2026-12-21 进来，该日 0 记录时
+     不能落成通用空态——必须仍选中该日并显示日期筛选 chip、清除/取消筛选入口。 */
+  it('?date= 深链在该日 0 记录时仍生效：选中日期、日期筛选 chip 与清除入口都在，不落通用空态', async () => {
+    routeQuery.value = { date: '2026-12-21' };
+    const w = await mountHistory([]);
+    expect(w.find('.month__label').text()).toBe('2026年12月');
+    expect(w.find('.mday--selected').text()).toBe('21');
+    expect(w.find('.month__filter').text()).toContain('只看');
+    expect(w.find('.month__filter').text()).toContain('12月21日');
+    expect(w.find('.month__filter-clear').exists()).toBe(true);
+    // 右侧给「该日无记录」专属态，不是通用「还没有学习记录」，也不是空月
+    expect(w.find('.history__emptyday').exists()).toBe(true);
+    expect(w.find('.history__emptyday').text()).toContain('12月21日');
+    expect(w.find('.history__emptyday').text()).toContain('没有学习记录');
+    expect(w.text()).not.toContain('还没有学习记录');
+    expect(w.find('.history__empty-month').exists()).toBe(false);
+    expect(w.find('.v2result__action').exists()).toBe(false);
+
+    // 清除日期筛选：URL 去掉 date、保留 month；页面回到 0 记录空态（月历与 CTA 仍在）
+    await w.find('.history__emptyday-clear').trigger('click');
+    await flushPromises();
+    const last = routerReplace.mock.calls.at(-1)?.[0] as { query: Record<string, unknown> } | undefined;
+    expect(last?.query.date).toBeUndefined();
+    expect(last?.query.month).toBe('2026-12');
+    expect(w.find('.history__emptyday').exists()).toBe(false);
+    expect(w.find('.v2result__action').text()).toBe('开始规划');
+    expect(w.find('.history__month').exists()).toBe(true);
+  });
+
+  it('?date= 落在有记录的月份但当天 0 条：给该日无记录态与清除入口，清除后回到当月列表', async () => {
+    routeQuery.value = { date: '2026-12-21' };
+    monthAwareMock();
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } });
+    await flushPromises();
+    expect(w.find('.mday--selected').text()).toBe('21');
+    expect(w.find('.history__emptyday').text()).toContain('12月21日');
+    expect(w.find('.history__emptyday').text()).toContain('没有学习记录');
+    expect(w.text()).not.toContain('十二月任务一');
+    await w.find('.history__emptyday-clear').trigger('click');
+    await flushPromises();
+    expect(w.text()).toContain('十二月任务一');
+    expect(w.find('.history__emptyday').exists()).toBe(false);
   });
 });
 

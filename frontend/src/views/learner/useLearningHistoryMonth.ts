@@ -100,11 +100,11 @@ export function useLearningHistoryMonth() {
   /** 是否有任何历史记录（true 才能把「空列表」解释为「这个月没有记录」，而不是「还没开始学习」）。 */
   const showMonthEmpty = computed(() => !sessions.value.length && hasAnyHistory.value === true);
   const latestMonthLabel = computed(() => (latestMonth.value ? `${latestMonth.value.year}年${latestMonth.value.month + 1}月` : ''));
-  /** 月卡显隐：品牌新用户（无任何记录）不铺 0 分钟空月历；翻月/深链在途时仍保留月卡（含读取中）。 */
+  /** 月卡显隐（R13）：即使 0 记录也展示可浏览的月历与上/下月控件；仅整页读取失败时隐藏
+   *  （失败不能读成 0 分钟空月历）。首屏 discovery 未落定前仍不铺，避免闪一下假月份。 */
   const showMonthCard = computed(() =>
     !loadError.value
-    && hasAnyHistory.value !== false
-    && (hasAnyHistory.value === true || sessions.value.length > 0 || monthLoadedFor.value === currentMonthKey.value)
+    && (hasAnyHistory.value !== null || sessions.value.length > 0 || monthLoadedFor.value === currentMonthKey.value)
   );
 
   const monthLabel = computed(() => `${monthCursor.value.year}年${monthCursor.value.month + 1}月`);
@@ -177,7 +177,8 @@ export function useLearningHistoryMonth() {
         monthLoadedFor.value = key;
         /* P2-33②：空月时按需查上月条数，供「N 月暂无记录 · 上月 N 项」提示句使用 */
         prevMonthCount.value = null;
-        if (!list.length) void queryPrevMonthCount(cursor);
+        /* 0 记录的新用户没有「上月 N 项」可言，不做无意义的轻量查询（也不显示「上月 0 项」） */
+        if (!list.length && hasAnyHistory.value === true) void queryPrevMonthCount(cursor);
       }
     } catch {
       /* 月历失败不影响列表：清空即全部格子无色 */

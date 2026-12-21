@@ -8,7 +8,7 @@
  * 四件事必须同时成立，缺一则「无感」破功或入口失效：
  * 1. 页面没有任何专题界面：入口条、口令输入、失效提示、聚焦态都不存在，也不再调专题接口；
  * 2. 灵感胶囊、上次规划、最近会话恢复显示，不再受专题状态控制；
- * 3. URL 上的专题引用在 onMounted 同步给 useGoalLive，且先于 ?seed= 的自动发送；
+ * 3. URL 上的专题引用在 onMounted 同步给 useGoalLive，且先于 ?seed= 的输入框预填；
  * 4. 未登录兜底链接保留完整路径（深链回跳不丢参数）。
  */
 import { readFileSync, readdirSync } from 'node:fs';
@@ -62,11 +62,12 @@ describe('专题对学习者无感：入口链接的引用', () => {
     expect(composable).toMatch(/live\.setTopicEntryRef\(slug \? \{ slug, \.\.\.\(code \? \{ code \} : \{\}\) \} : null\)/);
   });
 
-  it('onMounted 先同步引用、再处理 ?seed= 自动发送（带 seed 的直发也不会漏掉链接上的专题）', () => {
+  it('onMounted 先同步引用、再把 ?seed= 预填进输入框（只预填不自动发送，也不漏掉链接上的专题）', () => {
     const syncAt = composable.indexOf('    syncTopicEntryRef();');
-    const seedAt = composable.indexOf('void startWith(seeded);');
+    const seedAt = composable.indexOf('applySeed(seeded);');
     expect(syncAt).toBeGreaterThan(-1);
     expect(seedAt).toBeGreaterThan(syncAt);
+    expect(composable, '?seed= 又改回自动发送了').not.toContain('void startWith(seeded);');
   });
 
   it('URL 在站内变化时重新同步', () => {

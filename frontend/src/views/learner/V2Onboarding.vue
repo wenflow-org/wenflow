@@ -168,17 +168,17 @@
                    （规划目标），学习台降为可选的次入口（2026-12-11 学员走查）。 -->
               <button type="button" class="ob__cta" :disabled="finishing" @click="goGoal">
                 <span v-if="finishing" class="spinner spinner--sm" aria-hidden="true"></span>
-                {{ finishing ? '正在进入…' : (safeRedirect ? '继续' : '规划第一个目标') }}
+                {{ finishing ? '正在进入…' : (safeRedirect ? '继续' : '开始规划') }}
                 <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
               </button>
             </div>
 
-            <router-link to="/dashboard" class="ob__goal" @click="markDone">先看看学习台 ›</router-link>
+            <router-link to="/dashboard" class="ob__goal" @click="finishing ? $event.preventDefault() : markDone()">先看看学习台 ›</router-link>
           </div>
         </Transition>
 
-        <!-- 跳过（任意步骤可见） -->
-        <button type="button" class="ob__later" :disabled="finishing" @click="goDashboard">跳过引导</button>
+        <!-- 跳过引导（第 1–3 步可见）；第 4/4 步由上方「先看看学习台」承接唯一次级出口 -->
+        <button v-if="step < totalSteps" type="button" class="ob__later" :disabled="finishing" @click="goDashboard">跳过引导</button>
       </section>
     </main>
   </div>
@@ -728,7 +728,7 @@ async function goGoal() {
   transform: scale(0.98);
 }
 
-/* 第 4 步：次要入口（不抢 goal 的活，只给入口） */
+/* 第 4 步唯一一次级出口（不抢 goal 的活，只给入口；跳过引导在该步隐藏；主 CTA 收尾时拦截点击） */
 .ob__goal {
   /* 整行可点且 ≥36px 高（走查 2026-09-27：原 19px 高的整条链接触控不达标） */
   display: flex;
@@ -753,9 +753,8 @@ async function goGoal() {
   color: var(--faint);
   background: none;
   border: 0;
-  /* 28px → 36px（mobile:spec 的 lt36 门禁）：这是引导页唯一的退出路径。
-     保持 display:block + margin auto 的居中方式，靠 line-height 把文字居中，
-     换成 flex 会让它撑满整行、丢掉「一枚小字按钮」的样子。 */
+  /* 28px → 36px（mobile:spec 的 lt36 门禁）：这是第 1–3 步的跳过出口（第 4 步换 .ob__goal）。
+     保持 display:block + margin auto 居中，靠 line-height 居中文字；换 flex 会撑满整行、丢掉「一枚小字按钮」的样子。 */
   padding: 4px 8px;
   min-height: 44px;
   line-height: 36px;

@@ -216,13 +216,13 @@ export function rejectMessageFor(reason: DocumentRejectReason): string {
     case 'legacy_format':
       return '暂不支持 .doc / .ppt / .xls 老格式，请用 Word / PowerPoint / Excel 另存为 .docx / .pptx / .xlsx 后重试';
     case 'unsupported_format':
-      return '仅支持文本型文件：PDF、Word、PPT、Excel、TXT、Markdown';
+      return '仅支持文本型文件：PDF、Word(.docx)、PPT(.pptx)、Excel(.xlsx)、TXT、Markdown、CSV、RTF、EPUB';
     case 'no_text_layer':
       return '这份文件没有可提取的文本（多为扫描件或图片型 PDF），暂时读不了；请先转成可选中文字的版本，或直接把内容粘贴进来';
     case 'empty_document':
       return '这份文件几乎是空的，没读到可用内容';
     case 'file_too_large':
-      return `文件太大，单个文件不超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`;
+      return `文件太大，单个文件不超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB`;
     case 'decompression_limit':
       return '文件内部结构过大（解压后内容或条目数超出限制），已拒绝处理；请精简/压缩文件后重试';
     case 'format_mismatch':

@@ -23,9 +23,12 @@
         </button>
       </header>
 
+      <!-- 格式 / 单文件上限 / 总计容量与 accept、上传前拦截同源（utils/materialUpload）。 -->
+      <p class="library__rules">{{ uploadRulesText }}</p>
+
       <p v-if="dragActive" class="library__drop-hint" role="status">松开即可上传</p>
 
-      <input ref="fileInput" type="file" class="library__input" multiple :accept="ACCEPT" @change="onPick" />
+      <input ref="fileInput" type="file" class="library__input" multiple :accept="MATERIAL_UPLOAD_ACCEPT" @change="onPick" />
 
       <div v-if="uploadErrors.length" class="library__error" role="alert">
         <p v-for="(message, index) in uploadErrors" :key="index">{{ message }}</p>
@@ -81,7 +84,7 @@
           <V2ResultState
             tone="empty"
             title="资料库还是空的"
-            description="支持 PDF / Word / PPT / Excel / TXT / Markdown / CSV。"
+            description="上传文本型资料，自动提取原文与章节，可预览并用于学习路径。"
             action-text="上传资料"
             :busy="uploading"
             @action="openPicker"
@@ -182,6 +185,9 @@
         </div>
       </section>
     </div>
+
+    <!-- 站点页脚（与 /dashboard、/learning-paths 等 C 端主路由同一组件）：加载/空态/有内容都在页尾。 -->
+    <V2Footer />
   </div>
 </template>
 
@@ -189,6 +195,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { Eye, Search, Trash2, Upload, X } from 'lucide-vue-next';
 import V2Nav from './V2Nav.vue';
+import V2Footer from './V2Footer.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
 import MkSelect from '@/components/mk/MkSelect.vue';
@@ -206,6 +213,12 @@ import { toast } from '@/utils/toast';
 import { looksLikeEnglishTitle, materialHeadingListOf, materialHeadingOf, normalizeMaterialMarkdown } from '@/utils/materialText';
 import { plainMessageHtml } from '@/utils/messageMarkdown';
 import { formatLibrarySummary, libraryUsedBytes } from './library/libraryQuota';
+import {
+  MATERIAL_UPLOAD_ACCEPT,
+  formatMaterialBytes as formatBytes,
+  formatMaterialUploadRules,
+  materialUploadProblem as uploadProblem,
+} from '@/utils/materialUpload';
 
 type FilterKey = 'all' | 'upload' | 'web';
 type SortKey = 'recent' | 'name';
@@ -222,9 +235,6 @@ const USAGE_OPTIONS: ReadonlyArray<{ value: UsageFilterKey; label: string }> = [
   { value: 'unused', label: '未用于路径' }
 ];
 
-const ACCEPT = '.pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.csv';
-const SUPPORTED_EXTS = ['pdf', 'docx', 'pptx', 'xlsx', 'txt', 'md', 'markdown', 'csv'];
-const UPLOAD_FORMAT_HINT = 'PDF / Word / PPT / Excel / TXT / Markdown / CSV';
 const PREVIEW_LIMIT = 60_000;
 
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -294,6 +304,8 @@ const tabs = computed<Array<{ key: FilterKey; label: string; count: number }>>((
 
 // 顶部「N 份 · 已用 X / 配额」：与下方资料卡同源，口径集中在 library/libraryQuota。
 const summaryText = computed(() => formatLibrarySummary(stats.value, formatBytes));
+// 格式 / 单文件上限（10 MB）/ 总计容量：与 accept、上传前拦截同源；loading 时不先写「不限」。
+const uploadRulesText = computed(() => formatMaterialUploadRules(stats.value.quotaBytes, loading.value));
 
 const visible = computed(() => {
   let list = items.value.slice();
@@ -332,35 +344,8 @@ const deleteUsageWarn = computed<string>(() => {
     : `这份资料已被 ${usage.pathCount} 条路径引用，删除后相关路径不会重建。`;
 });
 
-function formatBytes(bytes: number): string {
-  const value = Number(bytes) || 0;
-  // 单位与数值之间统一留一个空格（此前只有 0 B 有空格，页头读成「0 B / 200MB」）
-  if (value <= 0) return '0 B';
-  if (value >= 1024 * 1024) return `${Math.round((value / 1024 / 1024) * 10) / 10} MB`;
-  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
-  return `${value} B`;
-}
-
-function extOfName(name: string): string {
-  return (/\.([a-z0-9]+)$/i.exec(name || '')?.[1] || '').toLowerCase();
-}
-
-/** 上传前先拦格式/空文件/超配额：拖拽不受 input accept 约束，后端的 400 也只会给一句概述 */
-function uploadProblem(file: File, usedBytes: number, quotaBytes: number): string | null {
-  if (!SUPPORTED_EXTS.includes(extOfName(file.name))) {
-    return `「${file.name}」格式不支持，可上传 ${UPLOAD_FORMAT_HINT} 文件`;
-  }
-  if (file.size <= 0) {
-    return `「${file.name}」是空文件，换一份试试`;
-  }
-  if (quotaBytes > 0) {
-    const remaining = quotaBytes - usedBytes;
-    if (file.size > remaining) {
-      return `「${file.name}」超出剩余容量（剩余 ${formatBytes(Math.max(0, remaining))}）`;
-    }
-  }
-  return null;
-}
+/* 上传前校验（旧版/不支持格式、空文件、单文件 10 MB 上限、剩余配额）在 utils/materialUpload，
+   文案与 accept 同源，拖拽入口与文件选择共用（见 uploadFiles）。 */
 
 function extOf(item: UploadedMaterial): string {
   const fromName = /\.([a-z0-9]+)$/i.exec(item.name || '')?.[1];
@@ -582,6 +567,14 @@ onMounted(load);
   color: var(--muted);
   font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.5;
+}
+
+.library__rules {
+  margin: -6px 0 0;
+  color: var(--muted);
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .library__upload {

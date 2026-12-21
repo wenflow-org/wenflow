@@ -25,7 +25,7 @@ interface LoosePath {
 export function trendEmptyCopyFor(hasLearningRecord: boolean): string {
   return hasLearningRecord
     ? '已有学习记录；状态曲线需要积累连续读数，读数够了会自动出现在这里。'
-    : '完成第一次学习后，这里会记录状态曲线。';
+    : '先规划第一个目标，完成第一次学习后，这里会记录状态曲线。';
 }
 
 export function useLearningStatePathContext(getGuidedPathId: () => string) {

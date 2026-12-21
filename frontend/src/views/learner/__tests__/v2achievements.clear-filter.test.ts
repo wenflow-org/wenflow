@@ -19,6 +19,10 @@ vi.mock('@/utils/api', () => ({
   hasUserSession: () => false
 }));
 vi.mock('@/components/user/CapabilityShell.vue', () => ({ default: { template: '<div><slot /></div>' } }));
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: {} }),
+  useRouter: () => ({ replace: vi.fn(async () => {}) })
+}));
 
 const ITEMS = [
   {

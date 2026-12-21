@@ -1,9 +1,9 @@
 <template>
   <p v-if="pathState === 'none'" class="history__empty-alt">
-    还没有目标？<router-link to="/goal-conversation" class="history__empty-goal">去规划一个目标 ›</router-link>
+    想先看看知识图谱？<router-link to="/knowledge-map" class="history__empty-goal">去知识图谱 ›</router-link>
   </p>
   <p v-else-if="pathState === 'has'" class="history__empty-alt">
-    已有学习路径，去学习台开始第一节课吧。<router-link to="/learning-paths" class="history__empty-goal">查看学习路径 ›</router-link>
+    已有学习路径，从路径开始第一节课吧。<router-link to="/learning-paths" class="history__empty-goal">查看学习路径 ›</router-link>
   </p>
 </template>
 
@@ -12,8 +12,10 @@ import { onMounted, ref } from 'vue';
 import request from '@/utils/api';
 import { unwrap } from './unwrap';
 
-/* 学习历史空态的次级出口：不能对已有路径/目标的人说「还没有目标？」（2026-12-19）。
-   单独查询轻量 paths/overview 判存在；未知/失败时两边都不说，避免误判。 */
+/* 学习历史空态的次级出口：主 CTA 已直达目标规划 /goal-conversation（R13），
+   这里只给互补出口（无路径 → 知识图谱；有路径 → 查看学习路径），不再重复同一目的地。
+   不能对已有路径/目标的人说「还没有目标？」（2026-12-19）；单独查询轻量
+   paths/overview 判存在；未知/失败时两边都不说，避免误判。 */
 const pathState = ref<'unknown' | 'has' | 'none'>('unknown');
 
 async function loadPathPresence() {

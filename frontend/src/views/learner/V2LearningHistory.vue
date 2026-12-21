@@ -74,7 +74,12 @@
             @click="toggleDay(c)"
           >{{ c.dayNum }}</button>
         </div>
-        <p v-if="selectedDate && !monthFailed && !monthLoading" class="month__filter">只看 {{ dayDate(selectedDate) }} 的记录。</p>
+        <!-- R13：日期筛选做成可见 chip（选中日期 + 就地清除），?date= 深链/点选日历格都落到这里；
+             月历请求失败时也保留，用户随时能清掉筛选。 -->
+        <div v-if="selectedDate && !monthLoading" class="month__filter" role="group" aria-label="当前日期筛选">
+          <span class="month__filter-text">只看 <strong>{{ dayDate(selectedDate) }}</strong> 的记录</span>
+          <button type="button" class="month__filter-clear" aria-label="清除日期筛选" @click="setDayFilter('')">×</button>
+        </div>
       </section>
 
       <!-- 错误 -->
@@ -85,9 +90,21 @@
 
       <!-- 加载 -->
       <!-- 列表在途；或列表先回空、整月还在途时先等月数据落定，避免空月提示闪一下 -->
-      <div v-else-if="loading || (monthLoading && !sessions.length && monthLoadedFor !== currentMonthKey)" class="history__loading">
+      <!-- 选了日期时，整月数据未落定也先等（不能拿尚未到的空月历断言「该日无记录」） -->
+      <div v-else-if="loading || (monthLoading && monthLoadedFor !== currentMonthKey && (!sessions.length || !!selectedDate))" class="history__loading">
         <span class="spinner"></span>
         加载学习记录…
+      </div>
+
+      <!-- 日筛选空态（R13）：?date= 深链 / 点选日历格后，该日 0 条也必须落在「该日无记录」，
+           不能落成通用「还没有学习记录」或「这个月没有学习记录」；显式给出选中日期与清除筛选，
+           即使整月/整账号 0 记录（未选日期时才走下方空月/整页空态）。 -->
+      <div v-else-if="selectedDayEmpty" class="history__emptyday history__emptyday--standalone" role="status">
+        <strong class="history__emptyday-title">{{ monthFailed ? `${dayDate(selectedDate)} 的记录暂时无法读取` : `${dayDate(selectedDate)} 没有学习记录` }}</strong>
+        <span v-if="monthFailed" class="history__emptyday-desc">月历数据读取失败，暂时无法确认当天是否有记录。</span>
+        <span v-else class="history__emptyday-desc">可以换一天，或清除日期筛选查看全部记录。</span>
+        <button v-if="monthFailed" type="button" class="history__emptyday-clear" @click="loadMonth">重新读取月历</button>
+        <button v-else type="button" class="history__emptyday-clear" @click="setDayFilter('')">取消筛选查看全部</button>
       </div>
 
       <!-- 空月（已有历史、只是当前月份没有会话）：文案与回最近月出口由 HistoryEmptyMonth 承担 -->
@@ -99,16 +116,15 @@
       />
 
 
-      <!-- 空态（整页终态：统一结果组件）。2026-11-11 走查：此前只有一句
-           「完成第一次学习后…」没有按钮，是全站唯一没有出口的空态——
-           主行动去学习台，次级出口去规划目标，与路径页/知识图谱空态同构 -->
+      <!-- 空态（整页终态：统一结果组件）。2026-12-22 R13：0 记录时学习台同样是空态，
+           主行动改为直达 /goal-conversation 开始规划目标（与学习台/路径/图谱空态同源），不再回空 dashboard。 -->
       <div v-else-if="!sessions.length" class="history__empty-wrap">
         <V2ResultState
           tone="empty"
           title="还没有学习记录"
           description="完成第一次学习后，这里会按时间记录你的每次会话。"
-          action-text="去学习台"
-          @action="goLearn"
+          action-text="开始规划"
+          @action="goStart"
         />
         <HistoryEmptyAlt />
       </div>
@@ -121,12 +137,6 @@
         <div v-if="pageError" class="errorbar" role="alert">
           {{ pageError }}
           <button type="button" class="errorbar__retry" @click="loadMore">重试本页</button>
-        </div>
-        <!-- 日筛选空态（state/iphone/8）：筛到无记录的日期此前只剩通用尾标「已加载全部记录」，
-             语义误导（月视图有空态而日筛选没有）——明说该日无记录并给退路 -->
-        <div v-if="selectedDate && !visibleGroups.length" class="history__emptyday" role="status">
-          {{ dayDate(selectedDate) }} 没有学习记录。可以换一天，或
-          <button type="button" class="history__emptyday-clear" @click="setDayFilter('')">取消筛选查看全部</button>
         </div>
         <section v-for="group in visibleGroups" :key="group.date" class="card history__day">
           <div class="history__day-head">
@@ -223,9 +233,9 @@ import type { SessionRecord } from './useLearningHistoryMonth';
 
 const router = useRouter();
 
-/** 空态主行动：去学习台（/dashboard 的「继续/今日行动」是学习入口） */
-function goLearn() {
-  void router.push('/dashboard');
+/** 空态主行动：直达目标规划起步（0 记录时 /dashboard 同样空态，不能把用户送回空学习台形成循环） */
+function goStart() {
+  void router.push('/goal-conversation');
 }
 
 /* 月份游标 / URL 同步 / 按月列表与整月日历请求 / 空月口径都在 composable（R10 拆分，压低本文件体积） */
@@ -471,8 +481,12 @@ const groupedSessions = computed<DayGroup[]>(() => groupSessions(sessions.value)
 /** 日历点选的当天筛选：命中即只渲染这一天（数据取自整月请求，不受列表分页限制）。 */
 const visibleGroups = computed<DayGroup[]>(() => {
   if (!selectedDate.value) return groupedSessions.value;
-  return groupSessions(monthSessions.value.filter((s) => dayKey(s.startTime || s.endTime) === selectedDate.value));
+  // 整月请求失败时退回已加载的当月列表：不能把「月历读取失败」当成该日无记录
+  const source = monthFailed.value ? sessions.value : monthSessions.value;
+  return groupSessions(source.filter((s) => dayKey(s.startTime || s.endTime) === selectedDate.value));
 });
+/** ?date= 深链/点选日：当天 0 条时给「该日无记录」专属态（即使整月/整账号 0 记录），不落成通用空态 */
+const selectedDayEmpty = computed(() => !!selectedDate.value && !visibleGroups.value.length);
 
 const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
 </script>
@@ -662,11 +676,31 @@ const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
   font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted);
 }
+/* R13：选中日 0 记录时的专属态（不再落在通用空态/空月态）：独立成卡、左对齐，
+   日期为标题、说明与取消筛选是下一步；桌面双栏时占右列并顶部对齐月历。 */
+.history__emptyday--standalone {
+  align-self: start;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 20px 22px;
+  background: var(--surface);
+}
+.history__emptyday-title {
+  font-size: calc(15px * var(--mk-fs-scale));
+  font-weight: 700;
+  color: var(--ink);
+}
+.history__emptyday-desc {
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.65;
+  color: var(--muted);
+}
 .history__emptyday-clear {
   border: 0;
   background: transparent;
   padding: 4px 2px;
-  min-height: 24px;
+  min-height: 44px;
   font: inherit;
   font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 700;
@@ -949,9 +983,34 @@ html[data-theme='dark'] .mday--future {
 .mday--selected { border-color: var(--blue-deep); box-shadow: inset 0 0 0 1px var(--blue-deep); }
 .month__filter {
   margin: 0;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid color-mix(in srgb, var(--blue) 32%, var(--line));
+  border-radius: var(--wf-radius-pill);
+  background: color-mix(in srgb, var(--blue) 7%, var(--surface));
   font-size: calc(12px * var(--mk-fs-scale));
-  color: var(--muted);
+  color: var(--blue-deep);
 }
+.month__filter strong { font-weight: 800; }
+.month__filter-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--blue-deep);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.month__filter-clear:hover { background: color-mix(in srgb, var(--blue) 14%, transparent); }
 
 @media (max-width: 1100px) {
   /* 断点从 640 一路提到 1100：学习者的「移动端模式」由底部 tab 条定义，而 tab 条

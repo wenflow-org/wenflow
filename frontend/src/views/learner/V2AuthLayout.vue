@@ -1,9 +1,24 @@
 <template>
   <div class="auth v2-page">
     <main class="auth__main">
-      <router-link to="/" class="auth__logo">
-        <img :src="isDark ? '/logo-dark.png' : '/logo.png'" alt="问流 WenFlow" />
-      </router-link>
+      <div class="auth__topbar">
+        <!-- 顶/底 Logo 同一落点：营销首页 /。底标在 V2Footer 通过 brand-to="/" 接收同一目标。 -->
+        <router-link to="/" class="auth__logo">
+          <img :src="isDark ? '/logo-dark.png' : '/logo.png'" alt="问流 WenFlow" />
+        </router-link>
+        <!-- 三页共用主题切换：与 MarketingNav / V2Nav 同用 useIsDark + 主题 SSOT（v2_theme），
+             图标沿用 Sun / Moon 线性样式；title 与 aria-label 同步说明目标模式。 -->
+        <button
+          type="button"
+          class="auth__theme"
+          :aria-label="isDark ? '切换为亮色模式' : '切换为暗色模式'"
+          :title="isDark ? '切换为亮色模式' : '切换为暗色模式'"
+          @click="toggleTheme"
+        >
+          <Sun v-if="isDark" :size="18" :stroke-width="1.75" aria-hidden="true" />
+          <Moon v-else :size="18" :stroke-width="1.75" aria-hidden="true" />
+        </button>
+      </div>
 
       <!-- 一体式双栏卡：左表单 右演示，天然 1:1 平衡 -->
       <div class="auth__card">
@@ -20,30 +35,47 @@
     </main>
 
     <!-- compact：认证页是终端用户入口，页脚不露 GitHub 链接 -->
-    <V2Footer compact />
+    <V2Footer compact brand-to="/" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { Moon, Sun } from 'lucide-vue-next';
 import V2Footer from './V2Footer.vue';
 import AuthGoalDemo from '@/components/ui/AuthGoalDemo.vue';
 import { useIsDark } from '@/composables/useIsDark';
+import { applyDocumentTheme, writeTheme } from '@/utils/theme';
 
 const isDark = useIsDark();
 
+/* 与 MarketingNav.useMarketingNav / V2Nav 的 toggleTheme 同口径：
+   <html data-theme> 为单一事实源，同时写 v2_theme（+兼容 key），路由切换后保持选择。 */
+function toggleTheme() {
+  const next = !isDark.value;
+  applyDocumentTheme(next ? 'dark' : 'light');
+  writeTheme(next ? 'dark' : 'light');
+}
 </script>
 
 <style scoped>
 .auth { min-height: 100vh; position: relative; }
+/* 顶栏与卡片同宽；宽度档必须跟随 v2.part-02.css 对 .v2-page.auth .auth__card 的 2800/3600 覆写，
+   否则 2K/4K 下主题按钮会与卡片右缘错位。 */
+.auth { --auth-w: min(820px, 100%); }
+@media (min-width: 2000px) and (max-width: 2799px) { .auth { --auth-w: min(1080px, 100%); } }
+@media (min-width: 2800px) and (max-width: 3599px) { .auth { --auth-w: min(920px, 100%); } }
+@media (min-width: 3600px) { .auth { --auth-w: min(980px, 100%); } }
 
 .auth__main {
   position: relative;
-  min-height: calc(100vh - 129px);
+  /* 页脚现在带使用条款/隐私说明（桌面约 99px 高），预留从 129 调到 165；
+     1440×900 下让说明随页脚一起落在首屏内，不再被折线切掉。 */
+  min-height: calc(100vh - 165px);
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 30px;
-  padding: 48px 20px 40px;
+  gap: 24px;
+  padding: 28px 20px 20px;
   /* 自居中（2026-11-07 用户报「登录怎么跑左侧去了」）：本节点是满宽块 + 内部
      justify-items: center，居中完全依赖「盒子本身就是整屏宽」。v2.css 的共享容器档
      一度把它扣到 min(92vw,1360px)——盒子贴左边缘（块级默认左对齐），卡片于是在这口
@@ -52,6 +84,33 @@ const isDark = useIsDark();
      兜底留着——将来若再收紧宽度，盒子会自己居中，不会再整页左移。 */
   margin: 0 auto;
 }
+
+/* 顶栏：品牌标保持水平居中（与既有视觉一致），主题钮贴齐卡片右缘；
+   1fr auto 1fr 栅格让 390 下左右各分到 (358−180)/2≈89px，44px 主题钮不会挤出。 */
+.auth__topbar {
+  width: var(--auth-w);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+.auth__logo { display: inline-flex; grid-column: 2; justify-self: center; border-radius: var(--wf-radius-md); }
+.auth__logo img { height: 84px; width: auto; display: block; }
+.auth__theme {
+  grid-column: 3;
+  justify-self: end;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-md);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.auth__theme:hover { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 40%, var(--line)); background: color-mix(in srgb, var(--blue) 6%, var(--surface)); }
+.auth__theme:active { transform: translateY(1px); }
 
 /* 矮视口（≤820 高，即 1080p 开 150% 缩放后的真实视口）：
    品牌标 84 + 间距 30 + 双栏卡 ~600 + 上下内衬 88 ≈ 800px，装不进 720 高的视口——
@@ -66,12 +125,9 @@ const isDark = useIsDark();
   .auth__logo img { height: 60px; }
 }
 
-.auth__logo { display: inline-flex; }
-.auth__logo img { height: 84px; width: auto; display: block; }
-
 /* ---------- 一体式双栏卡 ---------- */
 .auth__card {
-  width: min(820px, 100%);
+  width: var(--auth-w);
   display: grid;
   grid-template-columns: 1fr 1fr;
   background: var(--surface);
@@ -160,7 +216,6 @@ const isDark = useIsDark();
   .auth__logo img { height: 96px; }
   .auth__main { gap: 36px; }
   .auth__card {
-    width: min(1080px, 100%);
     border-radius: var(--wf-radius-overlay); /* 与基档同阶 16（4K 缩放交给 v2.css zoom 机制） */
   }
   .auth__form-side { padding: 36px 40px 28px; gap: 22px; }

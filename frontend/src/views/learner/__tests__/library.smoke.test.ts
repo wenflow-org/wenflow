@@ -61,6 +61,7 @@ function libraryOf(items: Array<Record<string, unknown>>) {
 const mountGlobal = {
   stubs: {
     V2Nav: true,
+    V2Footer: { template: '<footer class="v2footer" />' },
     RouterLink: { template: '<a><slot /></a>' },
   },
 };

@@ -99,7 +99,7 @@
            2026-11-05 二次调整：从滚动层里挪出来钉在面板底部——之前它在滚动层末尾，
            静止时整颗溶进底缘渐隐带里，用户以为按钮没了（本次反馈）；钉死后永远可见，
            滚动层里只剩清单本身，配合渐隐带也不会再出现半颗按钮 -->
-      <button type="button" class="panel__clear" @click="doReset">开始新规划</button>
+      <button type="button" class="panel__clear" @click="doReset">开始规划</button>
     </div>
   </aside>
 </template>

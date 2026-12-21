@@ -30,13 +30,22 @@ import V2ResetPassword from '../V2ResetPassword.vue';
 
 const LONG_TOKEN = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6';
 
-function mountReset() {
+const RouterLinkStub = {
+  props: {
+    to: { type: [String, Object], required: true },
+    replace: { type: Boolean, default: false },
+  },
+  template: '<a :href="typeof to === \'string\' ? to : to.path"><slot /></a>',
+};
+
+function mountReset(attachTo?: HTMLElement) {
   return mount(V2ResetPassword, {
+    ...(attachTo ? { attachTo } : {}),
     global: {
       stubs: {
         V2AuthLayout: { template: '<div><slot /></div>' },
-        RouterLink: { template: '<a><slot /></a>' },
-        'router-link': { template: '<a><slot /></a>' },
+        RouterLink: RouterLinkStub,
+        'router-link': RouterLinkStub,
       },
     },
   });
@@ -102,5 +111,80 @@ describe('V2ResetPassword', () => {
     await w.find('form').trigger('submit.prevent');
     await flushPromises();
     expect(h.resetPassword).not.toHaveBeenCalled();
+  });
+
+  it('无 token 时唯一 h1 为「找回密码」；用户名为空时提交按钮 disabled，填入后启用', async () => {
+    const w = mountReset();
+    expect(w.findAll('h1')).toHaveLength(1);
+    expect(w.find('h1').text()).toBe('找回密码');
+    const btn = w.find('button[type="submit"]');
+    expect(btn.attributes('disabled')).toBeDefined();
+
+    // 失焦即提示必填错误（按钮禁用时用户仍能知道原因）
+    await w.find('#reset-username').trigger('blur');
+    expect(w.find('#reset-username-error').text()).toBe('请输入用户名');
+    await w.find('#reset-username').setValue('demo-user');
+    expect(w.find('#reset-username-error').exists()).toBe(false);
+    expect(btn.attributes('disabled')).toBeUndefined();
+
+    await w.find('#reset-username').setValue('');
+    expect(btn.attributes('disabled')).toBeDefined();
+  });
+
+  it('带 token 时唯一 h1 为「设置新密码」；密码为空/不合规/两次不一致均 disabled，合规后启用', async () => {
+    h.route.query = { token: LONG_TOKEN };
+    const w = mountReset();
+    expect(w.findAll('h1')).toHaveLength(1);
+    expect(w.find('h1').text()).toBe('设置新密码');
+    const btn = w.find('button[type="submit"]');
+    expect(btn.attributes('disabled')).toBeDefined();
+
+    await w.find('#reset-new-password').setValue('short');
+    await w.find('#reset-confirm-password').setValue('short');
+    expect(btn.attributes('disabled')).toBeDefined();
+    await w.find('#reset-new-password').trigger('blur');
+    expect(w.find('#reset-new-password-error').text()).toBe('密码至少 8 位，且需同时包含字母和数字');
+
+    await w.find('#reset-new-password').setValue('NewPass123');
+    expect(btn.attributes('disabled')).toBeDefined();
+    await w.find('#reset-confirm-password').trigger('blur');
+    expect(w.find('#reset-confirm-password-error').text()).toBe('两次输入的密码不一致');
+
+    await w.find('#reset-confirm-password').setValue('NewPass123');
+    expect(w.find('#reset-confirm-password-error').exists()).toBe(false);
+    expect(btn.attributes('disabled')).toBeUndefined();
+    // 只验证按钮可用，不点提交（不真实改密码）
+    expect(h.resetPassword).not.toHaveBeenCalled();
+  });
+
+  it('绕过禁用按钮提交空表单仍保留字段校验错误、定位首个错误且不发请求', async () => {
+    h.route.query = { token: LONG_TOKEN };
+    const w = mountReset(document.body);
+    await w.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(w.find('#reset-new-password-error').text()).toBe('请输入新密码');
+    expect(w.find('#reset-confirm-password-error').text()).toBe('请再次输入新密码');
+    expect(document.activeElement).toBe(w.find('#reset-new-password').element);
+    expect(h.resetPassword).not.toHaveBeenCalled();
+    w.unmount();
+
+    h.route.query = {};
+    const w2 = mountReset();
+    await w2.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(w2.find('#reset-username-error').text()).toBe('请输入用户名');
+    expect(h.forgotPassword).not.toHaveBeenCalled();
+  });
+
+  it('「返回登录」是真 <a href>，保留安全 redirect 且 replace 语义不变', () => {
+    h.route.query = { redirect: '/learning-paths?tab=active' };
+    const w = mountReset();
+    const link = w.find('.switch__link');
+    expect(link.element.tagName).toBe('A');
+    expect(link.attributes('href')).toBe('/login');
+    expect(link.text()).toBe('返回登录');
+    const stub = w.findComponent(RouterLinkStub);
+    expect(stub.props('to')).toEqual({ path: '/login', query: { redirect: '/learning-paths?tab=active' } });
+    expect(stub.props('replace')).toBe(true);
   });
 });

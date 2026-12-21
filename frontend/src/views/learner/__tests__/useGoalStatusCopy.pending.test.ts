@@ -58,6 +58,33 @@ describe('useGoalStatusCopy：pending generating 优先于 failed', () => {
   it('pending generating 时 stopped 分支仍优先于 generating（用户主动停止的既有语义）', () => {
     const status = makeStatus({ failed: 'start', pendingStatus: 'generating', stopped: 'start' });
     expect(status.startFailed.value).toBe(false);
-    expect(status.chatPlaceholder.value).toBe('已停止等待，可先查看进展或重新开始');
+    expect(status.chatPlaceholder.value).toBe('已停止等待，可查看最新进展或开始规划');
+  });
+});
+
+describe('R13-B：停止等待文案依据真实是否已有会话', () => {
+  it('已有会话：说明对话保留、可查看最新进展，不说「未创建会话」', () => {
+    const status = makeStatus({ failed: 'start', stopped: 'start', hasSession: () => true });
+    expect(status.stoppedWaitText.value).toContain('已创建的对话保留');
+    expect(status.stoppedWaitText.value).toContain('查看最新进展');
+    expect(status.stoppedWaitText.value).not.toContain('未创建会话');
+    expect(status.stoppedRetryLabel.value).toBe('查看最新进展');
+    expect(status.stoppedWaitText.value, '不得谎称已取消后台生成').toContain('后台可能仍在继续生成');
+  });
+
+  it('确实无会话：才显示「本轮未创建会话」+「重新开始」', () => {
+    const status = makeStatus({ failed: 'start', stopped: 'start', hasSession: () => false });
+    expect(status.stoppedWaitText.value).toBe('已停止等待，本轮未创建会话');
+    expect(status.stoppedRetryLabel.value).toBe('重新开始');
+    expect(status.chatPlaceholder.value).toBe('已停止等待，可重新开始或开始规划');
+  });
+
+  it('hasSession 是响应式的：会话从无到有时，已求值的 computed 文案必须跟着变', () => {
+    const has = ref(false);
+    const status = makeStatus({ failed: 'start', stopped: 'start', hasSession: () => has.value });
+    expect(status.stoppedWaitText.value).toBe('已停止等待，本轮未创建会话');
+    has.value = true;
+    expect(status.stoppedWaitText.value).toContain('已创建的对话保留');
+    expect(status.stoppedRetryLabel.value).toBe('查看最新进展');
   });
 });

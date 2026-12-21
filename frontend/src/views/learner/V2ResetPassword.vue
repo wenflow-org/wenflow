@@ -2,7 +2,7 @@
   <V2AuthLayout>
     <form class="reset" :aria-busy="submitting" @submit.prevent="submit">
       <div class="head">
-        <h2>{{ hasToken ? '设置新密码' : '找回密码' }}</h2>
+        <h1>{{ hasToken ? '设置新密码' : '找回密码' }}</h1>
         <!-- 不再复述「输入用户名」（label 已说一次，走查 2026-09-27 冗余文案项）；
              也不承诺「发送链接」——当前链路是验证身份后直接设置新密码 -->
         <p v-if="!hasToken">提交后将提供重置密码的方式。</p>
@@ -38,7 +38,8 @@
               :disabled="submitting"
               :aria-invalid="errors.newPassword ? 'true' : undefined"
               :aria-describedby="errors.newPassword ? 'reset-new-password-error' : undefined"
-              @input="clearFieldError('newPassword')"
+              @blur="touch('newPassword')"
+              @input="onFieldInput('newPassword')"
             />
             <button type="button" class="field__eye" @click="showPwd = !showPwd" :aria-label="showPwd ? '隐藏密码' : '显示密码'">
               <Eye v-if="showPwd" :size="17" :stroke-width="1.75" />
@@ -60,7 +61,8 @@
             :disabled="submitting"
             :aria-invalid="errors.confirmPassword ? 'true' : undefined"
             :aria-describedby="errors.confirmPassword ? 'reset-confirm-password-error' : undefined"
-            @input="clearFieldError('confirmPassword')"
+            @blur="touch('confirmPassword')"
+            @input="onFieldInput('confirmPassword')"
           />
           <span v-if="errors.confirmPassword" id="reset-confirm-password-error" class="field__error">{{ errors.confirmPassword }}</span>
         </label>
@@ -80,20 +82,21 @@
             :disabled="submitting"
             :aria-invalid="errors.name ? 'true' : undefined"
             :aria-describedby="errors.name ? 'reset-username-error' : undefined"
-            @input="clearFieldError('name')"
+            @blur="touch('name')"
+            @input="onFieldInput('name')"
           />
           <span v-if="errors.name" id="reset-username-error" class="field__error">{{ errors.name }}</span>
         </label>
       </template>
 
-      <button type="submit" class="btn-primary btn-primary--block" :disabled="submitting">
+      <button type="submit" class="btn-primary btn-primary--block" :disabled="submitting || !canSubmit">
         <span v-if="submitting" class="spinner spinner--sm" aria-hidden="true"></span>
         {{ submitting ? '提交中…' : (hasToken ? '重置密码' : '提交') }}
       </button>
 
       <div class="switch">
         <span>想起来了？</span>
-        <button type="button" @click="goLogin">返回登录</button>
+        <router-link :to="loginTo" replace class="switch__link">返回登录</router-link>
       </div>
     </form>
   </V2AuthLayout>
@@ -160,9 +163,51 @@ const form = reactive({
 });
 const errors = reactive({ name: '', newPassword: '', confirmPassword: '' });
 
-function clearFieldError(key: 'name' | 'newPassword' | 'confirmPassword') {
+const passwordChecks = computed(() => ({
+  length: form.newPassword.length >= 8,
+  letter: /[a-zA-Z]/.test(form.newPassword),
+  digit: /[0-9]/.test(form.newPassword),
+  match: form.confirmPassword.length > 0 && form.confirmPassword === form.newPassword,
+}));
+
+/* 必填为空或不合规时禁用提交钮（空表单不再点得动）；submit() 仍保留逐字段校验与焦点定位，
+   失焦/输入时同步显示或重算错误，用户能看到为什么不可提交。 */
+const canSubmit = computed(() => {
+  if (submitting.value) return false;
+  if (hasToken.value) {
+    return passwordChecks.value.length && passwordChecks.value.letter
+      && passwordChecks.value.digit && passwordChecks.value.match;
+  }
+  return form.name.trim().length > 0;
+});
+
+function validateField(key: 'name' | 'newPassword' | 'confirmPassword') {
+  if (key === 'name') {
+    errors.name = form.name.trim() ? '' : '请输入用户名';
+    return;
+  }
+  if (key === 'newPassword') {
+    if (!form.newPassword) errors.newPassword = '请输入新密码';
+    else if (form.newPassword.length < 8 || !/[a-zA-Z]/.test(form.newPassword) || !/[0-9]/.test(form.newPassword)) {
+      errors.newPassword = '密码至少 8 位，且需同时包含字母和数字';
+    } else errors.newPassword = '';
+    return;
+  }
+  if (!form.confirmPassword) errors.confirmPassword = '请再次输入新密码';
+  else if (form.confirmPassword !== form.newPassword) errors.confirmPassword = '两次输入的密码不一致';
+  else errors.confirmPassword = '';
+}
+
+function touch(key: 'name' | 'newPassword' | 'confirmPassword') {
   formError.value = '';
-  if (errors[key]) errors[key] = '';
+  validateField(key);
+}
+
+function onFieldInput(key: 'name' | 'newPassword' | 'confirmPassword') {
+  formError.value = '';
+  if (errors[key]) validateField(key);
+  /* 改新密码会改变两次输入是否一致：已显示错误时同步重算确认框。 */
+  if (key === 'newPassword' && errors.confirmPassword) validateField('confirmPassword');
 }
 /* 错误定位：提交时焦点落到第一个出错的字段（与登录/注册同口径） */
 const nameEl = ref<HTMLInputElement | null>(null);
@@ -177,19 +222,16 @@ async function submit() {
   errors.confirmPassword = '';
 
   if (hasToken.value) {
-    if (!form.newPassword) errors.newPassword = '请输入新密码';
-    else if (form.newPassword.length < 8 || !/[a-zA-Z]/.test(form.newPassword) || !/[0-9]/.test(form.newPassword)) {
-      errors.newPassword = '密码至少 8 位，且需同时包含字母和数字';
-    }
-    if (form.confirmPassword !== form.newPassword) errors.confirmPassword = '两次输入的密码不一致';
+    validateField('newPassword');
+    validateField('confirmPassword');
     if (errors.newPassword || errors.confirmPassword) {
       if (errors.newPassword) newPasswordEl.value?.focus();
       else confirmPasswordEl.value?.focus();
       return;
     }
   } else {
-    if (!form.name.trim()) {
-      errors.name = '请输入用户名';
+    validateField('name');
+    if (errors.name) {
       nameEl.value?.focus();
       return;
     }
@@ -221,14 +263,14 @@ async function submit() {
   }
 }
 
-function goLogin() {
-  router.replace({ path: '/login', query: route.query.redirect ? { redirect: String(route.query.redirect) } : undefined });
-}
+const loginTo = computed(() => safeRedirect.value
+  ? { path: '/login', query: { redirect: safeRedirect.value } }
+  : '/login');
 </script>
 
 <style scoped>
 .head { display: grid; gap: 5px; }
-.head h2 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
+.head h1 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
 .head p { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 
 .reset { display: grid; gap: 14px; }
@@ -298,19 +340,20 @@ function goLogin() {
   display: flex; align-items: center; justify-content: center; gap: var(--wf-space-2);
   font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted);
 }
-.switch button {
-  border: 0; background: transparent;
+.switch__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--blue-deep);
   font: inherit; font-weight: 800;
   cursor: pointer;
   min-height: 36px;
-  padding: 0 6px;
-  display: inline-flex;
-  align-items: center;
+  padding: 5px 8px;
   border-radius: var(--wf-radius-md);
+  text-decoration: none;
   transition: color 0.15s ease, background 0.15s ease;
 }
-.switch button:hover { text-decoration: underline; }
+.switch__link:hover { text-decoration: underline; }
 
 .field__pwd { position: relative; display: block; }
 .field__pwd .field__input { padding-right: 42px; }

@@ -84,7 +84,7 @@ describe('设置页：修改密码', () => {
     await inputs[0].setValue('oldpass');
     await inputs[1].setValue('short');
     await inputs[2].setValue('short');
-    await inputs[0].trigger('keyup.enter');
+    await inputs[0].trigger('keydown.enter');
     await flushPromises();
 
     expect(w.text()).toContain('新密码至少 8 位');
@@ -102,7 +102,7 @@ describe('设置页：修改密码', () => {
     await inputs[0].setValue('oldpass');
     await inputs[1].setValue('abcdefgh');
     await inputs[2].setValue('abcdefgh');
-    await inputs[0].trigger('keyup.enter');
+    await inputs[0].trigger('keydown.enter');
     await flushPromises();
 
     expect(w.text()).toContain('新密码需同时包含字母和数字');
@@ -116,7 +116,7 @@ describe('设置页：修改密码', () => {
     await inputs[0].setValue('oldpass');
     await inputs[1].setValue('abcd1234');
     await inputs[2].setValue('abcd12345');
-    await inputs[0].trigger('keyup.enter');
+    await inputs[0].trigger('keydown.enter');
     await flushPromises();
 
     expect(w.text()).toContain('两次输入的新密码不一致');
@@ -137,7 +137,7 @@ describe('设置页：修改密码', () => {
     await inputs[1].setValue('abcd1234');
     await inputs[2].setValue('abcd1234');
 
-    const submit = w.findAll('button').find((b) => b.text().includes('更新密码'))!;
+    const submit = w.findAll('button').find((b) => b.text().includes('修改密码'))!;
     await submit.trigger('click');
     await submit.trigger('click');
 
@@ -160,7 +160,7 @@ describe('设置页：修改密码', () => {
     await inputs[0].setValue('wrong');
     await inputs[1].setValue('abcd1234');
     await inputs[2].setValue('abcd1234');
-    await w.findAll('button').find((b) => b.text().includes('更新密码'))!.trigger('click');
+    await w.findAll('button').find((b) => b.text().includes('修改密码'))!.trigger('click');
     await flushPromises();
 
     expect(w.text()).toContain('当前密码不正确');

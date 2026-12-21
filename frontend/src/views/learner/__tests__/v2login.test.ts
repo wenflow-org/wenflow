@@ -64,13 +64,22 @@ vi.mock('@/utils/authFlash', () => ({
 
 import V2Login from '../V2Login.vue';
 
+/* 真 router-link 的替身：把 to 渲染成 href，顺便暴露 props 供断言（中键/新标签依赖真 <a>）。 */
+const RouterLinkStub = {
+  props: {
+    to: { type: [String, Object], required: true },
+    replace: { type: Boolean, default: false },
+  },
+  template: '<a :href="typeof to === \'string\' ? to : to.path"><slot /></a>',
+};
+
 function mountLogin() {
   return mount(V2Login, {
     global: {
       stubs: {
         V2AuthLayout: { template: '<div><slot /></div>' },
-        RouterLink: { template: '<a><slot /></a>' },
-        'router-link': { template: '<a><slot /></a>' },
+        RouterLink: RouterLinkStub,
+        'router-link': RouterLinkStub,
       },
     },
   });
@@ -186,10 +195,51 @@ describe('V2Login.vue', () => {
     getRegistrationStatusMock.mockResolvedValueOnce({ registrationEnabled: false });
     const wrapper = mountLogin();
 
-    await wrapper.find('.switch button').trigger('click');
+    await wrapper.find('.switch__link').trigger('click');
     await flushPromises();
 
     expect(toastWarning).toHaveBeenCalledWith('当前暂未开放注册');
     expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  it('页面唯一 h1 为「欢迎回来」', () => {
+    const wrapper = mountLogin();
+    expect(wrapper.findAll('h1')).toHaveLength(1);
+    expect(wrapper.find('h1').text()).toBe('欢迎回来');
+  });
+
+  it('「立即注册」是真 <a href>：保留 redirect，中键/修饰键点击交给浏览器开新标签', () => {
+    routeMock.query = { redirect: '/learning-paths?tab=active' };
+    const wrapper = mountLogin();
+    const link = wrapper.find('.switch__link');
+    expect(link.element.tagName).toBe('A');
+    expect(link.attributes('href')).toBe('/register');
+    expect(link.text()).toBe('立即注册');
+    expect(wrapper.find('.switch button').exists()).toBe(false);
+    const registerLink = wrapper.findAllComponents(RouterLinkStub).find((l) => l.text() === '立即注册');
+    expect(registerLink?.props('to')).toEqual({
+      path: '/register',
+      query: { redirect: '/learning-paths?tab=active' },
+    });
+
+    // Ctrl/⌘ 点击：不 preventDefault、不 preflight 注册开关（新标签由浏览器原生 href 打开）
+    // href 暂改 '#' 只为避免 jsdom 对未拦截锚点做真实导航而报 Not implemented。
+    link.element.setAttribute('href', '#');
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    link.element.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(getRegistrationStatusMock).not.toHaveBeenCalled();
+    expect(routerPush).not.toHaveBeenCalled();
+    link.element.setAttribute('href', '/register');
+  });
+
+  it('普通左键点「立即注册」先查开关，开放时 router.push 到 /register 并保留 redirect', async () => {
+    routeMock.query = { redirect: '/learning-paths?tab=active' };
+    getRegistrationStatusMock.mockResolvedValueOnce({ registrationEnabled: true });
+    const wrapper = mountLogin();
+    await wrapper.find('.switch__link').trigger('click');
+    await flushPromises();
+    expect(getRegistrationStatusMock).toHaveBeenCalledTimes(1);
+    expect(routerPush).toHaveBeenCalledWith({ path: '/register', query: { redirect: '/learning-paths?tab=active' } });
   });
 });

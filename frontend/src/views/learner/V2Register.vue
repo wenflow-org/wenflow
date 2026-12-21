@@ -1,7 +1,7 @@
-﻿<template>
+<template>
   <V2AuthLayout>
     <div class="head">
-      <h2>加入问流</h2>
+      <h1>加入问流</h1>
       <p>注册后进入学习台，从一个真实问题开始推进。</p>
     </div>
 
@@ -73,7 +73,8 @@
 
       <div class="switch">
         <span>已有账号？</span>
-        <button type="button" @click="goLogin">立即登录</button>
+        <!-- 真链接（replace 保持原行为，避免返回键回到已填写的注册页）：可中键/新标签打开 -->
+        <router-link :to="loginTo" replace class="switch__link">立即登录</router-link>
       </div>
     </form>
   </V2AuthLayout>
@@ -199,16 +200,17 @@ async function handleRegister() {
   }
 }
 
-function goLogin() {
-  router.replace({ path: '/login', query: safeRedirect.value ? { redirect: safeRedirect.value } : undefined });
-}
+const loginTo = computed(() => ({
+  path: '/login',
+  query: safeRedirect.value ? { redirect: safeRedirect.value } : undefined,
+}));
 
 onMounted(loadStatus);
 </script>
 
 <style scoped>
 .head { display: grid; gap: 5px; }
-.head h2 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
+.head h1 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
 .head p { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 
 .state {
@@ -284,17 +286,20 @@ onMounted(loadStatus);
 .btn-primary--block:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
 
 .switch { display: flex; align-items: center; justify-content: center; gap: var(--wf-space-2); font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
-.switch button {
-  border: 0; background: transparent;
+.switch__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--blue-deep);
   font: inherit; font-weight: 800;
   cursor: pointer;
   padding: 5px 8px;
   min-height: 36px;
   border-radius: var(--wf-radius-md);
-  transition: color 0.15s ease;
+  text-decoration: none;
+  transition: color 0.15s ease, background 0.15s ease;
 }
-.switch button:hover { text-decoration: underline; }
+.switch__link:hover { text-decoration: underline; }
 </style>
 
 <style scoped>

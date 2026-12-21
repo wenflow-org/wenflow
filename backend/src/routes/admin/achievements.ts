@@ -21,6 +21,7 @@ import { ACHIEVEMENTS } from '../../services/achievements/achievement-system';
 import {
   achievementRecordId,
   achievementTitleAliases,
+  canonicalAchievementType,
   canonicalAchievementTitle,
   countUnlocksByDefinition,
   renderableAchievementIconUrl,
@@ -163,7 +164,8 @@ router.get('/records', async (req: Request, res: Response, next) => {
         records: records.map((r) => ({
           id: r.id,
           userId: r.userId,
-          type: r.type,
+          // 旧分类同样归一（历史 mastery 的『速成高手』→ efficiency），图标/类型徽标才与当前定义一致。
+          type: canonicalAchievementType(r.type, r.title),
           // 2026-12-16 去游戏化改名兼容：旧记录 title 仍是旧名，列表按当前规范名展示。
           title: canonicalAchievementTitle(r.type, r.title),
           description: r.description,

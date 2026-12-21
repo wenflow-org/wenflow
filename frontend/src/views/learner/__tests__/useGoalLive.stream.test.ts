@@ -6,6 +6,7 @@
  * - stop() 中止在途流式请求
  */
 import { describe, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
 
 type GoalEnvelope = {
   userVisible: string;
@@ -38,6 +39,7 @@ const apiMock = vi.hoisted(() => ({
 vi.mock('@/api/goalConversation', () => apiMock);
 
 import { useGoalLive } from '../useGoalLive';
+import { useGoalStatusCopy } from '@/composables/learning/goal-conversation/useGoalStatusCopy';
 import type { GoalConversationEnvelope } from '@/api/goalConversation';
 
 function makeEnvelope(overrides: Partial<GoalConversationEnvelope> = {}): GoalConversationEnvelope {
@@ -192,6 +194,38 @@ describe('useGoalLive 流式渐进渲染', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(live.sending).toBe(false);
     expect(live.failed).toBe('start');
+  });
+
+  it('R13-B：早推 conversationId 后停止——hasSession 变 true，已求值的停止文案随之更新', async () => {
+    localStorage.setItem('user', JSON.stringify({ id: 'u_r13_b' }));
+    localStorage.removeItem('v2_goal_cid:u_r13_b');
+    apiMock.streamStartGoalConversation.mockImplementationOnce(
+      (_text: string, _opts: unknown, handlers: { onConversation?: (cid: string) => void; signal?: AbortSignal }) => {
+        handlers.onConversation?.('gc_early');
+        return new Promise((_resolve, reject) => {
+          handlers.signal?.addEventListener('abort', () => {
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError', cancelled: true }));
+          });
+        });
+      }
+    );
+    const live = useGoalLive();
+    live.reset();
+    const status = useGoalStatusCopy(live, ref(false), ref(false), ref('preview'));
+    // 入口首帧：还没有会话，computed 先被求值并缓存（旧实现 hasSession 只读 localStorage，之后不再重算）
+    expect(status.stoppedWaitText.value).toBe('已停止等待，本轮未创建会话');
+    const pending = live.send('开始');
+    expect(live.conversationId).toBe('gc_early');
+    expect(live.hasSession()).toBe(true);
+    live.stop();
+    await pending.catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(live.stopped).toBe('start');
+    expect(status.stoppedWaitText.value).toContain('已创建的对话保留');
+    expect(status.stoppedWaitText.value).not.toContain('未创建会话');
+    expect(status.stoppedRetryLabel.value).toBe('查看最新进展');
+    live.reset();
+    localStorage.removeItem('user');
   });
 
   /**

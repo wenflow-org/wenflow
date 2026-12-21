@@ -68,6 +68,10 @@ const widths = ['100%', '85%', '70%', '90%', '60%']
 .skeleton-loader {
   display: grid;
   gap: var(--wf-space-3);
+  /* 始终占满父级内容列：父容器是 grid 且 justify-items:center 时，默认 stretch 会被收缩成
+     内容宽（居中窄条），显式 width:100% 让首帧骨架就与最终内容同宽。 */
+  width: 100%;
+  min-width: 0;
 }
 
 /* ---- 基础 shimmer（原型 .wf-skel__bar：100deg / 1.4s linear / 220% 位移） ---- */
@@ -192,10 +196,15 @@ const widths = ['100%', '85%', '70%', '90%', '60%']
 }
 .skel-dash-grid {
   display: grid;
-  grid-template-columns: 1.5fr 1fr;
+  /* 与学习台最终双栏同轨：左 1.55fr + 右 minmax(340px, 1fr)。 */
+  grid-template-columns: 1.55fr minmax(340px, 1fr);
   gap: var(--wf-space-4);
 }
 .skel-dash-grid--2 {
   grid-template-columns: 1fr 1fr;
+}
+/* 学习台在 <1024 收成单列：骨架首帧同步单列，不先画双栏再跳单列。 */
+@media (max-width: 1023px) {
+  .skel-dash-grid:not(.skel-dash-grid--2) { grid-template-columns: 1fr; }
 }
 </style>

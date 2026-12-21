@@ -23,7 +23,7 @@ export function useGoalStatusCopy(
      有会话时「查看最新进展」走快照回读（useGoalLive.retry），无会话（首轮未创建）只能重新开始。 */
   const stoppedWaitText = computed(() =>
     live.hasSession()
-      ? '已停止等待，稍后可回来查看结果。'
+      ? '已停止等待：已创建的对话保留，可查看最新进展（后台可能仍在继续生成）。'
       : '已停止等待，本轮未创建会话'
   );
   const stoppedRetryLabel = computed(() => (live.hasSession() ? '查看最新进展' : '重新开始'));
@@ -58,10 +58,14 @@ export function useGoalStatusCopy(
          窄屏只说最短的下一步；完整说法留给宽屏。 */
       return isNarrow.value
         ? '路径已创建；去「学习路径」继续'
-        : '路径已创建，本会话已结束；去「学习路径」继续，或点「开始新规划」';
+        : '路径已创建，本会话已结束；去「学习路径」继续，或点「开始规划」';
     }
     if (startFailed.value) return '首轮对话失败，请先重试';
-    if (live.stopped) return '已停止等待，可先查看进展或重新开始';
+    if (live.stopped) {
+      return live.hasSession()
+        ? '已停止等待，可查看最新进展或开始规划'
+        : '已停止等待，可重新开始或开始规划';
+    }
     if (pendingGenerating.value) return '回复仍在生成中，自动同步中…';
     // 方案已成形（2026-11-18）：输入框的职责从「回答澄清问题」变成「说调整 or 去确认」，
     // 占位符必须跟着阶段走，否则用户还在按「回答问题」理解这个框，不知道可以直接确认。

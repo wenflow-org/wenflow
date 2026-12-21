@@ -14,6 +14,27 @@
     </main>
 
     <!-- 初始态 -->
+    <!-- R13-C：恢复已有会话（深链/刷新/「继续规划」/最近会话）期间先给稳定骨架，
+         不先渲染空白入口页（含禁用的停止方块与指向自身的「上次规划」横幅），等快照回来再进会话态。 -->
+    <main v-else-if="hydrating" class="goal-hydrating" role="status" aria-live="polite" aria-busy="true">
+      <div class="goal-hydrating__inner" aria-hidden="true">
+        <aside class="goal-hydrating__aside">
+          <span class="goal-hydrating__bar goal-hydrating__bar--short"></span>
+          <span class="goal-hydrating__bar goal-hydrating__bar--long"></span>
+          <span class="goal-hydrating__bar goal-hydrating__bar--mid"></span>
+          <span class="goal-hydrating__bar goal-hydrating__bar--long"></span>
+          <span class="goal-hydrating__bar goal-hydrating__bar--mid"></span>
+          <span class="goal-hydrating__bar goal-hydrating__bar--short"></span>
+        </aside>
+        <section class="goal-hydrating__chat">
+          <span class="goal-hydrating__bar goal-hydrating__bar--short"></span>
+          <span class="goal-hydrating__bubble goal-hydrating__bubble--user"></span>
+          <span class="goal-hydrating__bubble goal-hydrating__bubble--ai"></span>
+          <span class="goal-hydrating__bar goal-hydrating__bar--mid"></span>
+        </section>
+      </div>
+      <p class="goal-hydrating__label"><span class="goal-hydrating__spinner" aria-hidden="true"></span>正在恢复上次的规划…</p>
+    </main>
     <GoalEntryState
       v-else-if="!live.started"
       v-model:input="input"
@@ -28,7 +49,7 @@
       :do-send="doSend"
       :do-retry="doRetry"
       :do-resume="doResume"
-      :start-with="startWith"
+      :apply-seed="applySeed"
       :shuffle-scenes="shuffleScenes"
       :visible-recent-goals="visibleRecentGoals"
       :resume-title="resumeTitle"
@@ -37,11 +58,6 @@
       :open-recent-goal="openRecentGoal"
       :remove-recent-goal="removeRecentGoal"
     />
-
-    <!-- 入口态页脚（2026-12-05 走查）：其余六个主 Tab 都带 V2Footer，只有这一页没有，
-         切页时少一条地标。只在入口态（未开始对话）出——会话态是满视口工作台，
-         塞页脚会把消息区顶出折叠线（2026-09-27 用户反馈的原问题）。 -->
-    <V2Footer v-if="!loggedIn || !live.started" />
 
     <!-- 会话态：方案确认弹窗为 fixed 居中浮层，不改变底层工作台宽度，避免打开预览时背景左右跳动 -->
     <main v-else class="work">
@@ -83,7 +99,7 @@
             class="chat__show-proposal"
             @click="openProposalReview"
           >查看方案</button>
-          <button type="button" class="chat__clear" @click="doReset">开始新规划</button>
+          <button type="button" class="chat__clear" @click="doReset">开始规划</button>
         </div>
 
         <!-- 会话态内 start 失败：错误条 + 重试（初始态 errorbar 在此视图不渲染）；
@@ -326,6 +342,12 @@
       </section>
     </main>
 
+    <!-- 入口态页脚（2026-12-05 走查）：其余六个主 Tab 都带 V2Footer，只有这一页没有，
+         切页时少一条地标。只在入口态（未开始对话）出——会话态是满视口工作台，
+         塞页脚会把消息区顶出折叠线（2026-09-27 用户反馈的原问题）；恢复骨架期间也不出。
+         注意：它不能插在 GoalEntryState 与 main.work 之间——否则 main.work 的 v-else
+         会接到这条 v-if 上，hydrating 时会同时渲染骨架和会话态。 -->
+    <V2Footer v-if="!loggedIn || (!live.started && !hydrating)" />
 
     <!-- 方案确认浮层：dialog 语义 + 打开时移焦/关闭归还（onProposalKey/watch showProposal） -->
     <GoalProposalOverlay
@@ -394,7 +416,7 @@ const {
   doneGenNote, isGeneratingRecent, displayScenes, shuffleScenes,
   visibleRecentGoals, resumeTitle, openRecentGoal, removeRecentGoal, recentTime,
   availableReplies, pickedReplySet, pickReply, keyboardReply,
-  doSend, startWith, doRetry, doResume, doReset, entryCopy
+  doSend, applySeed, hydrating, doRetry, doResume, doReset, entryCopy
 } = useGoalConversation();
 </script>
 

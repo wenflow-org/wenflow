@@ -22,7 +22,7 @@ vi.mock('@/api/userCustom', () => ({ getAgentLogs }));
 vi.mock('@/views/admin/live', () => ({ timeAgo: () => '刚刚' }));
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>();
-  return { ...actual, useRouter: () => ({ push: vi.fn() }) };
+  return { ...actual, useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ path: '/library' }) };
 });
 
 import V2NotifCenter from '../V2NotifCenter.vue';
