@@ -422,7 +422,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import MkModelPicker from '@/components/mk/MkModelPicker.vue';
@@ -488,10 +488,9 @@ onMounted(async () => {
   if (SHOW_CUSTOM_MODEL_API) jobs.push(loadApiConfig());
   if (SHOW_MCP_TOOLS) jobs.push(loadMcpConfig());
   await Promise.all(jobs);
-  /* 本页当前只剩「修改密码 + 注销」，进入即把焦点放到第一个密码框：
-     键盘用户不用先 Tab 穿过顶部导航；preventScroll 避免整页被拽动。 */
-  await nextTick();
-  pwdOldEl.value?.focus({ preventScroll: true });
+  /* 2026-12-21 R11：进入页面不再自动聚焦「当前密码」。此前 onMounted 直接 focus，
+     切进设置页就抢走焦点（顶栏/读屏/鼠标用户都被打断）；只有用户点「更新密码」
+     触发表单校验失败时，才把焦点送到对应出错字段（见 handleChangePassword）。 */
 });
 
 const loadApiConfig = async () => {

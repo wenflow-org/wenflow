@@ -135,6 +135,7 @@ type ActiveSessionDto = {
   sessionId: string
   activity: string
   lastActiveAt: string
+  status: string
 }
 
 function getRouteHandler(path: string, method: 'get' | 'post' = 'post') {
@@ -1443,6 +1444,10 @@ describe('ai-teaching routes', () => {
       // 2026-11-04：已超时结束（endTime 非空）的课即便在恢复窗口内也归「空闲中」，不冒充进行中
       expect(data.find((s) => s.sessionId === 's_timeout')!.activity).toBe('idle');
       expect(data.find((s) => s.sessionId === 's_paused')!.activity).toBe('active');
+      // 2026-12-21 R11：status 必须原样透出——前端统一状态词只认它，不能再拿 activity 猜
+      expect(live.status).toBe('active');
+      expect(data.find((s) => s.sessionId === 's_paused')!.status).toBe('paused');
+      expect(data.find((s) => s.sessionId === 's_timeout')!.status).toBe('timeout');
       // lastActiveAt 必须原样透出（面板空闲档要显示「最近活跃多久前」）
       expect(new Date(live.lastActiveAt).getTime()).toBeCloseTo(hoursAgo(0.2).getTime(), -3);
       expect(new Date(idle.lastActiveAt).getTime()).toBeCloseTo(hoursAgo(199).getTime(), -3);
@@ -1480,6 +1485,7 @@ describe('ai-teaching routes', () => {
       expect(data).toHaveLength(1);
       expect(data[0].sessionId).toBe('s_b');
       expect(data[0].activity).toBe('active');
+      expect(data[0].status).toBe('active');
       expect(data[0].lastActiveAt).toBeTruthy();
     });
   });

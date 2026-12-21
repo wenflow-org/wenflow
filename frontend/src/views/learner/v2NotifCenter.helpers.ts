@@ -14,8 +14,11 @@ export function absoluteTime(t?: string | number | null): string {
   return `${d.getFullYear()}-${mm}-${dd} ${hh}:${mi}`;
 }
 
-/** 会话条目副文：起始时刻 + 已进行轮次（都来自接口，不猜测状态） */
-export function openSessionDetail(s: ActiveSessionInfo): string {
+/**
+ * 课堂条目副文（2026-12-21 R11 合并两档）：起始时刻 + 最近活跃 + 已几轮，
+ * 全部来自接口读数，不猜测状态（状态徽章由 status → teachingSessionStatusLabel 给出）。
+ */
+export function sessionDetail(s: ActiveSessionInfo): string {
   const parts: string[] = [];
   const started = s.startTime ? new Date(s.startTime) : null;
   if (started && !Number.isNaN(started.getTime())) {
@@ -23,21 +26,10 @@ export function openSessionDetail(s: ActiveSessionInfo): string {
     const mm = String(started.getMinutes()).padStart(2, '0');
     parts.push(`始于 ${hh}:${mm}`);
   }
-  if (s.messageCount) parts.push(`已 ${s.messageCount} 轮`);
-  return parts.join(' · ') || '尚未开始对话';
-}
-
-/**
- * 空闲档副文：说清"多久没动了"——这是空闲与进行中的唯一差别所在。
- * 服务端给的 lastActiveAt 是每会话最近一条消息时间；缺失时退回起始时刻口径。
- */
-export function idleSessionDetail(s: ActiveSessionInfo): string {
-  const parts: string[] = [];
   if (s.lastActiveAt) {
     const t = new Date(s.lastActiveAt);
     if (!Number.isNaN(t.getTime())) parts.push(`最近活跃 ${timeAgo(s.lastActiveAt)}`);
   }
-  if (!parts.length) parts.push(openSessionDetail(s));
-  else if (s.messageCount) parts.push(`已 ${s.messageCount} 轮`);
-  return parts.join(' · ');
+  if (s.messageCount) parts.push(`已 ${s.messageCount} 轮`);
+  return parts.join(' · ') || '尚未开始对话';
 }

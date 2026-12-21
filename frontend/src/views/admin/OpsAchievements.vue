@@ -179,7 +179,7 @@
               </td>
               <td><span class="mk-badge mk-badge--muted oa-type">{{ typeText(r.type) }}</span></td>
               <td class="mk-num">+{{ r.xpReward }}</td>
-              <td :title="fmtDate(r.earnedAt)">{{ timeAgo(r.earnedAt) }}</td>
+              <td :title="fmtAppDateFull(r.earnedAt)">{{ fmtDate(r.earnedAt) }}</td>
               <td class="mk-c-act">
                 <div class="mk-actions">
                   <div class="mk-menu">
@@ -293,7 +293,8 @@
 import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useTableSort } from './useTableSort'
-import { timeAgo, errMsg } from './live'
+import { errMsg } from './live'
+import { fmtAppDate, fmtAppDateFull } from './appDate'
 import { adminAchievementsApi, adminUsersApi, type AchievementDef, type AchievementRecord } from '@/api/adminApi'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
@@ -521,11 +522,10 @@ function clearRecordsFilters() {
 watch(pageSize, () => { reloadRecordsFromFirstPage() })
 
 function fmtDate(iso?: string | null): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return fmtAppDate(iso)
 }
+/* 2026-12-21 R11：解锁时间统一为绝对 YYYY-MM-DD HH:mm（应用时区），title 给完整时刻；
+   此前 timeAgo 同表混「昨天 / N 天前 / YYYY-MM-DD」，与排序/对账都不便核对。 */
 
 /* 行内 ⋯ 菜单：低频动作（手动发放 / 撤回）不再逐行平铺 */
 const { openMenu, toggleMenu, closeMenu, popStyle } = useRowMenu()

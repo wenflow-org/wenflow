@@ -39,7 +39,9 @@
           <div class="ac-topbar__channel" :class="`ac-topbar__channel--${connectionState}`">
             <span class="ac-topbar__dot" :title="connectionStateLabel" aria-hidden="true"></span>
             <span class="mono ac-topbar__host" :title="configReading ? '正在读取连接配置' : (form.apiUrl || summaryHost)">{{ configUnknown ? '配置读取失败' : configReading ? '读取中…' : summaryHost }}</span>
-            <span v-if="connectionState !== 'ready'" class="ac-topbar__state">{{ connectionStateLabel }}</span>
+            <!-- 读取中由 host 一处承担：此前 host 与 state 同时打「读取中… 读取中…」，
+                 同一条通道状态在同一行重复闪两次（R11）。非读取态才补第二段状态词。 -->
+            <span v-if="connectionState !== 'ready' && connectionState !== 'reading'" class="ac-topbar__state">{{ connectionStateLabel }}</span>
           </div>
         </div>
 

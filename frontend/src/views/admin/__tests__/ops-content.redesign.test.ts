@@ -79,9 +79,9 @@ vi.mock('../live', async () => {
 });
 
 const rows = [
-  mkPath('lp_a', { user: { id: 'u2', name: '虚拟生', email: 'v@wenflow.local', isVirtualLearner: true } }),
-  mkPath('lp_b', { status: 'completed', subject: '完成的目标摘要' }),
-  mkPath('lp_c', { status: 'failed', subject: '失败路径摘要' }),
+  mkPath('lp_a', { lastActivityAt: '2026-09-03T00:00:00Z', user: { id: 'u2', name: '虚拟生', email: 'v@wenflow.local', isVirtualLearner: true } }),
+  mkPath('lp_b', { lastActivityAt: '2026-09-02T00:00:00Z', status: 'completed', subject: '完成的目标摘要' }),
+  mkPath('lp_c', { lastActivityAt: '2026-09-01T00:00:00Z', status: 'failed', subject: '失败路径摘要' }),
 ];
 
 function mockOk() {
@@ -93,12 +93,14 @@ beforeEach(() => {
   intent.scene = 'overview';
   intent.statusFilter = '';
   intent.tab = '';
+  localStorage.removeItem('wf_ops_content_sort');
   mockOk();
 });
 afterEach(() => {
   vi.clearAllMocks();
   document.body.innerHTML = '';
   closeSubPage();
+  localStorage.removeItem('wf_ops_content_sort');
 });
 
 describe('OpsContent 学习路径 tab 重设计骨架', () => {
@@ -557,5 +559,95 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     await nextTick();
     expect(filterOption(w as never, '状态', '其它（已放弃）').text()).toBe('其它（已放弃）（1）');
     w.unmount();
+  });
+
+  /* ===== R11（2026-12-21）学习路径「最近活动」排序 / 真实筛选 / 操作列表头 ===== */
+
+  it('R11：默认按「最近活动」真墙钟倒序（不再跟随 createdAt 服务端序）；文案纯时长且与排序单调', async () => {
+    const now = Date.now();
+    const ago = (ms: number) => new Date(now - ms).toISOString();
+    listMock.mockResolvedValue({
+      data: {
+        data: {
+          paths: [
+            // 服务端按 createdAt desc：新建但最近活动是 30h 前 —— 旧逻辑首行，修复后应排最后
+            mkPath('lp_created_new_stale', { title: '新建但旧活动', createdAt: ago(2 * 3600e3), updatedAt: ago(30 * 3600e3), lastActivityAt: ago(30 * 3600e3) }),
+            // 无 lastActivityAt：回落 updatedAt（旧响应 / 单测 fixture 口径）→ 6 小时前
+            mkPath('lp_fallback', { title: '回落更新时间', createdAt: ago(20 * 24 * 3600e3), updatedAt: ago(6 * 3600e3) }),
+            // createdAt 最早但 lastActivityAt 最新（2 小时前）——旧逻辑排在最后，修复后应第一
+            mkPath('lp_created_old_fresh', { title: '旧建新活动', createdAt: ago(20 * 24 * 3600e3), updatedAt: ago(10 * 24 * 3600e3), lastActivityAt: ago(2 * 3600e3) }),
+          ],
+          pagination: { total: 3, page: 1, limit: 1000 },
+        },
+      },
+    });
+    const w = mount(OpsContent, { props: { embedded: true } });
+    await flushPromises();
+    await nextTick();
+
+    expect(w.findAll('tbody tr strong').map((n) => n.text())).toEqual(['旧建新活动', '回落更新时间', '新建但旧活动']);
+    const activityTh = w.findAll('thead th').find((t) => t.text() === '最近活动')!;
+    expect(activityTh.attributes('aria-sort')).toBe('descending');
+    const cells = w.findAll('tbody tr').map((tr) => tr.findAll('td').at(-2)!);
+    // 2h / 6h / 30h：24h 内用小时档，>=24h 写「1 天前」——不再出现「昨天」
+    expect(cells.map((c) => c.text())).toEqual(['2 小时前', '6 小时前', '1 天前']);
+    expect(cells.map((c) => c.text()).join(' ')).not.toContain('昨天');
+    for (const c of cells) expect(c.attributes('title')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    w.unmount();
+  });
+
+  it('R11：scope=real 同时传给列表与统计（KPI 与列表同源），切「测试/全部」两侧一起重拉', async () => {
+    const w = mount(OpsContent);
+    await flushPromises();
+    await nextTick();
+    expect(listMock.mock.calls.at(-1)![0]).toMatchObject({ page: 1, limit: 1000, scope: 'real' });
+    // getStats(includeTest, testOnly, qaOnly, excludeTest, scope)：第五位才是三档 scope
+    expect(statsMock.mock.calls.at(-1)).toEqual([undefined, undefined, undefined, undefined, 'real']);
+
+    const clickScope = async (label: string) => {
+      const btn = w.findAll('.mk-scope__item').find((b) => b.text() === label)!;
+      await btn.trigger('click');
+      await flushPromises();
+      await nextTick();
+      await flushPromises();
+    };
+    await clickScope('测试');
+    expect(listMock.mock.calls.at(-1)![0]).toMatchObject({ scope: 'test' });
+    expect(statsMock.mock.calls.at(-1)).toEqual([undefined, undefined, undefined, undefined, 'test']);
+    await clickScope('全部');
+    expect(listMock.mock.calls.at(-1)![0]).toMatchObject({ scope: 'all' });
+    expect(statsMock.mock.calls.at(-1)).toEqual([undefined, undefined, undefined, undefined, 'all']);
+    await clickScope('真实');
+    expect(listMock.mock.calls.at(-1)![0]).toMatchObject({ scope: 'real' });
+    expect(statsMock.mock.calls.at(-1)).toEqual([undefined, undefined, undefined, undefined, 'real']);
+    w.unmount();
+  });
+
+  it('R11：表头结构护栏——6 个非空 th 与列定义/每行 td 一一对应，无空 th / colspan / 多余操作列', async () => {
+    const w = mount(OpsContent, { props: { embedded: true } });
+    await flushPromises();
+    await nextTick();
+    const ths = w.findAll('thead th');
+    expect(ths.map((t) => t.text())).toEqual(['路径', '学习者', '状态', '进度', '最近活动', '操作']);
+    expect(ths.filter((t) => !t.text().trim())).toHaveLength(0);
+    expect(w.findAll('thead th[colspan]')).toHaveLength(0);
+    expect(w.findAll('thead tr')).toHaveLength(1);
+    // 默认藏「预计时长」：路径 + 学习者 + 状态 + 进度 + 最近活动 + 操作 = 6（骨架屏列数也改为同源 6，原写死 7）
+    expect(w.findAll('thead th').length).toBe(6);
+    for (const tr of w.findAll('tbody tr')) expect(tr.findAll('td')).toHaveLength(ths.length);
+    // 操作列表头与动作统一左对齐、列宽收窄（oc-c-act），不再以 .mk-th--right 贴右留出大片空白
+    const actTh = ths.at(-1)!;
+    expect(actTh.classes()).toContain('oc-c-act');
+    expect(actTh.classes()).not.toContain('mk-th--right');
+    expect(w.findAll('tbody tr')[0].findAll('td').at(-1)!.classes()).toContain('oc-c-act');
+    // 打开「预计时长」后：表头 7 列，每行也是 7 格（无空白表头格/错位）
+    await w.find('.mk-cols__trigger').trigger('click');
+    const hoursItem = w.findAll('.mk-cols__item').find((l) => l.text().includes('预计时长'))!;
+    await hoursItem.find('input').setValue(true);
+    await nextTick();
+    expect(w.findAll('thead th').map((t) => t.text())).toEqual(['路径', '学习者', '状态', '预计时长', '进度', '最近活动', '操作']);
+    for (const tr of w.findAll('tbody tr')) expect(tr.findAll('td')).toHaveLength(7);
+    w.unmount();
+    localStorage.removeItem('wf_paths_hidden_cols_v2');
   });
 });

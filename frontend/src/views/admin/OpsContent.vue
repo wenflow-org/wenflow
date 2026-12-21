@@ -106,7 +106,7 @@
         </div>
       </div>
 
-      <AdminSkeletonTable v-if="loading && !rows.length" :cols="7" flat />
+      <AdminSkeletonTable v-if="loading && !rows.length" :cols="visibleColCount" flat />
       <MkEmptyState
         v-else-if="failed"
         min
@@ -171,7 +171,8 @@
                 :aria-sort="ocSortState('updated')"
                 @click="toggleOcSort('updated')"
               ><button type="button" class="mk-th__btn" @click.stop="toggleOcSort('updated')">最近活动<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-              <th scope="col" class="mk-th--right mk-c-act">操作</th>
+              <!-- R11：操作列收窄并左对齐，避免表头贴右把列间空白读成空表头格（thead/列定义一一对应）。 -->
+              <th scope="col" class="oc-c-act">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -228,10 +229,10 @@
                   <span class="oc-progress__count mk-cell-sub">{{ progressCount(p) }}</span>
                 </div>
               </td>
-              <td v-if="!hiddenCols.has('updated')" :title="fmtDate(activityAt(p))">
-                <span class="mk-cell-sub mk-cell-value">{{ timeAgo(activityAt(p)) }}</span>
+              <td v-if="!hiddenCols.has('updated')" :title="formatActivityAt(activityAt(p))">
+                <span class="mk-cell-sub mk-cell-value">{{ activityAgo(activityAt(p)) }}</span>
               </td>
-              <td>
+              <td class="oc-c-act">
                 <!-- 操作列（2026-10-27 统一）：每行一枚一级文字动作 + ⋯ 菜单。
                      失败行的一级动作 = 「重试生成」（这页唯一要动手的动作）；
                      其它行的一级动作 = 「详情」；其余（下线恢复 / 删除）收进 ⋯。 -->
@@ -287,7 +288,7 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue'
-import { timeAgo, errMsg, isPageCacheFresh, liveRefreshSeq, markPageFetched } from './live'
+import { errMsg, isPageCacheFresh, liveRefreshSeq, markPageFetched } from './live'
 import { intent, openSubPage } from './store'
 import { adminLearningContentApi, type LearningContentStats, type LearningPathRow } from '@/api/adminApi'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
@@ -308,6 +309,7 @@ import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import { statusText, statusBadge, pathRetryTypeText } from './opsShared'
 import { isTestAccountUser, useListQueryState } from './learner-profile'
+import { activityAt, activityAgo, formatActivityAt } from './learning-paths/activity'
 
 /** 嵌入模式：作为「目标对话」页内「学习路径」tab 渲染（隐藏页面壳与状态条，筛选/表格/抽屉保留）；
     initialStatus：宿主深链预筛（如工作台「生成失败路径」→ 'failed'），挂载时应用。
@@ -359,6 +361,8 @@ const colDefs = [
    存储键升 v2，旧本地配置不覆盖新默认。 */
 const PATH_DEFAULT_HIDDEN = ['hours'] as const
 const hiddenCols = ref<Set<string>>(new Set<string>(PATH_DEFAULT_HIDDEN))
+/** 骨架屏列数 = 可见列数（路径 + 操作 + 未隐藏的可选列）——与 thead/列定义同源，不再写死 7。 */
+const visibleColCount = computed(() => 2 + ['user', 'status', 'hours', 'progress', 'updated'].filter((k) => !hiddenCols.value.has(k)).length)
 
 /* 状态条四态计数遗留口径：byStatus 仍供贴表分布条分段/图例（2026-10-04 状态条退役后
    dashTone 随条删除——失败抬红由分布条红段单源承载） */
@@ -452,6 +456,12 @@ const {
   toggle: toggleOcSort, sortState: ocSortState, sortRows: sortOcRows,
   sortKey: ocSortKey, sortDir: ocSortDir
 } = useTableSort<PathRow>({
+  /* R11（2026-12-21）：默认按「最近活动」真墙钟倒序。后端为了能下推 SQL 按 createdAt 排序，
+     派生列 lastActivityAt 未排序 → 首屏会出现「昨天」在「8 小时前」之上（旧路径最近活跃）。
+     默认键 = updated（activityAt：lastActivityAt，缺失回落 updatedAt），方向 desc；
+     用户点其它列仍可按其排序（aria-sort 明示），第三次点击回到本默认序。 */
+  defaultKey: 'updated',
+  defaultDir: 'desc',
   accessors: {
     path: (p) => p.title,
     /* P2-6（2026-10-04 全站评审）：「主题」独立列退役（91% 行与路径列同文），随列撤排序 */
@@ -564,20 +574,6 @@ const progressCount = (p: PathRow) => {
 const progressTone = (p: PathRow) => {
   if (p.status === 'failed') return 'bad'
   return p.status === 'completed' ? 'ok' : ''
-}
-
-function fmtDate(iso?: string | null): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-/* 真墙钟「最近活动」：后端派生 lastActivityAt（路径 createdAt / 真墙钟 updatedAt / 名下会话 createdAt 三者最大值）。
-   updatedAt 会被虚拟学习者的日期模拟写成未来日期（模拟日），直接展示会让 timeAgo 渲染成「刚刚」并霸榜；
-   缺 lastActivityAt 时（旧响应/单测 fixture）回落 updatedAt。2026-10-14 用户纠偏「列表排序改用真实钟列」。 */
-function activityAt(p: PathRow): string | null {
-  return p.lastActivityAt || p.updatedAt || null
 }
 
 /* 请求代际号（2026-10-06 审核 F2-3，判例 GoalConversations.statsReqSeq）：
@@ -851,7 +847,13 @@ defineExpose({ reload: () => void reload(true) })
 .oc-table .oc-c-progress { width: 164px; }
 .oc-table td.oc-c-progress { padding-right: 24px; }
 .oc-table .oc-c-updated { width: 84px; }
-/* 操作列宽度由全局 .mk-c-act 统一（2026-10-27） */
+/* R11（2026-12-21）：操作列不再吃全局 .mk-c-act 的 140px 右对齐（fixed 布局还会按比例把余量
+   摊进这一列，1440 实测 191px、1920 达 264px）——表头「操作」贴最右、上一列之后一大片空白，
+   看起来像多出一个空表头单元格。按内容收窄（够放「重试生成 + ⋯」），表头与动作统一左对齐，
+   让表头文字紧跟「最近活动」列，空白移出表头可视区。其它列表页的 .mk-c-act 不动。 */
+.oc-table .oc-c-act { width: 124px; }
+.oc-table th.oc-c-act { text-align: left; }
+.oc-table td.oc-c-act .mk-actions { justify-content: flex-start; }
 /* fixed 档里列宽即契约：进度条的 120px 最小宽会把内容顶出单元格，归零后由 flex 吸收 */
 .oc-table .oc-progress { min-width: 0; }
 /* 行点击已升共享契约（table.mk-table--click + tr:focus-visible 原语，2026-10-03） */

@@ -173,7 +173,7 @@
                 <span class="uc-badge" :class="t.sessions.length > 1 ? stateBadgeClsForState(t.state) : stateBadgeCls(t.lead)">
                   {{ t.sessions.length > 1 ? stateLabelForState(t.state) : stateLabel(t.lead) }}
                 </span>
-                <!-- 动作与状态匹配（2026-09-27）：可继续 → 继续；中断未完成 → 重新开始；已完成且有小结 → 查看反馈。
+                <!-- 动作与状态匹配（2026-09-27，R11 词表同源）：可继续 → 继续；已超时/已废弃 → 重新开始；已完成且有小结 → 查看反馈。
                      2026-11-29：未命名任务（旧数据缺 taskTitle）不给「继续/重新开始」——
                      /learn/:id 会落在一个没有标题的空壳课上，不如只留反馈入口。 -->
                 <router-link
@@ -217,6 +217,7 @@ import V2ResultState from '@/components/ui/V2ResultState.vue';
 import HistoryEmptyAlt from './HistoryEmptyAlt.vue';
 import HistoryEmptyMonth from './HistoryEmptyMonth.vue';
 import { localDateKeyFromIso } from '@/utils/date';
+import { teachingSessionStatusLabel } from '@/utils/teachingSessionStatus';
 import { useLearningHistoryMonth } from './useLearningHistoryMonth';
 import type { SessionRecord } from './useLearningHistoryMonth';
 
@@ -253,14 +254,9 @@ function sessionState(s: SessionRecord): SessionState {
 function stateLabel(s: SessionRecord): string {
   const status = String(s.status || '').toLowerCase();
   if (doneStatuses.has(status)) return '已完成';
-  if (status === 'paused') return '上次停在这里';
-  if (status === 'active' || status === 'in_progress') return '进行中';
-  // 「已超时」是内部状态名，对学习者没有意义——它就是「中断了、没学完」（2026-09-27）
-  if (status === 'timeout') return '中断未完成';
-  // discarded = 用户点「重新开始」后旧会话被丢弃（duration 是真实有效时长，计入学习）
-  if (status === 'discarded') return '已重开';
-  if (status === 'superseded') return '已取代';
-  return '已结束';
+  // 2026-12-21 R11：状态词与通知铃铛/后台教学会话同源（teachingSessionStatusLabel）——
+  // paused=已暂停、timeout=已超时、discarded=已废弃、superseded=已被替代，不再各页三套词。
+  return teachingSessionStatusLabel(status) || '已结束';
 }
 
 /** 聚合行的状态文案（多会话合并时用）：只说「能不能继续 / 完没完成」 */
@@ -928,6 +924,15 @@ const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
   opacity: 0.22;
   font-weight: 500;
   cursor: default;
+}
+/* 2026-12-21 R11：暗色下 --faint(#9aa8bc) 再叠 opacity .22，合成色约 #363d49、
+   对 --surface(#161b22) 仅约 1.4:1，未来日 22~31 与邻月日几乎消失。
+   暗色单独用 --mk-muted(#b4c0d0) × .68（合成约 #818b98，对 #161b22 ≈ 4.9:1），
+   仍明显弱于当月可点日的满不透明 --mk-muted，层级保留；亮色维持原 .22 不变。 */
+html[data-theme='dark'] .mday--outside,
+html[data-theme='dark'] .mday--future {
+  color: var(--mk-muted);
+  opacity: 0.68;
 }
 
 .month__grid {

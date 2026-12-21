@@ -77,7 +77,7 @@
               <div v-if="detail.difficulty != null"><span>难度</span><span class="fb-rating"><span class="mk-dots" role="img" :title="`难度 1-5，5 = 最难（数值高不代表好评）`" :aria-label="`难度 ${detail.difficulty}/5（1-5，5 最难）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.difficulty }"></i></span><b class="mono">{{ detail.difficulty }}/5</b></span></div>
               <div><span>节点</span><strong :title="detail.agentId || ''">{{ detail.agentId ? agentText(detail.agentId) : '—' }}</strong></div>
               <div><span>策略</span><strong :title="detail.strategy || ''">{{ detail.strategy ? strategyText(detail.strategy) : '—' }}</strong></div>
-              <div><span>任务</span>
+              <div><span>任务 ID</span>
                 <span class="fb-idrow">
                   <strong class="mono" :title="detail.taskId || ''">{{ detail.taskId || '—' }}</strong>
                   <button

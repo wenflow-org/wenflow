@@ -30,7 +30,7 @@
         label="需关注"
         :value="attentionCount"
         :tone="attentionCount ? 'warn' : ''"
-        :title="`失败 / 超时、已完成但没写出总结、或带建议（附注）的会话合计 ${attentionCount} 节`"
+        :title="`失败 / 已超时、已完成但没写出总结、或带建议（附注）的会话合计 ${attentionCount} 节`"
         :class="{ 'ts-kpi--on': pill === 'attention' }"
         :aria-pressed="pill === 'attention'"
         @click="pill = pill === 'attention' ? 'all' : 'attention'"
@@ -42,7 +42,7 @@
         :hint="abnormalHeap ? '异常堆积' : ''"
         hint-tone="bad"
         :clickable="!!abnormalSessionCount || statusFilter === 'abnormal'"
-        :title="`失败 / 收尾失败 / 超时合计 ${abnormalSessionCount}${abnormalHeap ? `（≥ ${TS_BAD_THRESHOLD}，异常堆积）` : ''}`"
+        :title="`失败 / 收尾失败 / 已超时合计 ${abnormalSessionCount}${abnormalHeap ? `（≥ ${TS_BAD_THRESHOLD}，异常堆积）` : ''}`"
         :class="{ 'ts-kpi--on': statusFilter === 'abnormal' }"
         :aria-pressed="abnormalSessionCount || statusFilter === 'abnormal' ? statusFilter === 'abnormal' : undefined"
         @click="toggleStatusFilter('abnormal')"
@@ -52,7 +52,7 @@
         label="缺总结"
         :value="missingWrapupCount"
         :tone="missingWrapupCount ? 'warn' : ''"
-        :title="`已结束（完成 / 失败 / 超时 / 已废弃 / 收尾失败）但没有写出总结的会话合计 ${missingWrapupCount} 节。与「需关注」不是包含关系：已废弃的课缺总结但不算需关注，进行中带建议的课算需关注但不缺总结`"
+        :title="`已结束（完成 / 失败 / 已超时 / 已废弃 / 收尾失败）但没有写出总结的会话合计 ${missingWrapupCount} 节。与「需关注」不是包含关系：已废弃的课缺总结但不算需关注，进行中带建议的课算需关注但不缺总结`"
         :class="{ 'ts-kpi--on': wrapFilter === 'missing' }"
         :aria-pressed="wrapFilter === 'missing'"
         @click="wrapFilter = wrapFilter === 'missing' ? '' : 'missing'"
@@ -144,9 +144,8 @@
           <MkLoading v-if="refreshing" inline text="加载中…" />
           <MkCols
             :col-defs="tsColDefs"
-            storage-key="wf_teaching_hidden_cols_v3"
+            storage-key="wf_teaching_hidden_cols_v4"
             :default-hidden="TS_DEFAULT_HIDDEN"
-            :unavailable="tsUnavailableCols"
             :locked="['classroom']"
             v-model:hidden="tsHiddenCols"
           />
@@ -211,7 +210,7 @@
               <th v-if="!tsHiddenCols.has('output')" scope="col" class="ts-c-out">总结 · 建议</th>
               <th v-if="!tsHiddenCols.has('attention')" scope="col" class="ts-c-att">关注</th>
               <th
-                v-if="!isTableCompact && !tsHiddenCols.has('start')"
+                v-if="!tsHiddenCols.has('start')"
                 scope="col"
                 class="mk-th--sortable ts-c-start"
                 :aria-sort="tsSortState('start')"
@@ -249,7 +248,9 @@
                   <!-- 2026-11-01 外部评审 P2：副行原样带一截 8 位会话哈希（` · e69f0968`），
                        同批课堂的标题前缀本来就一样，截断后一整屏只能靠这串晦涩哈希区分，
                        看起来像复制粘贴。哈希退到悬停（完整 id 在座舱/日志里），副行只留可读信息。 -->
-                  <span class="mk-cell-sub" :class="{ 'ts-summary': tsSubNote(r) }" :title="sessionSubTitle(r)">{{ sessionSubText(r) }}</span>
+                  <!-- 2026-12-21 R11：副行的「任务 X」必须完整可读——学科段允许省略号，
+                       任务标签 flex:none 不被挤掉（1280 下曾截成「… · 任务 …」）。 -->
+                  <span class="mk-cell-sub ts-sub" :class="{ 'ts-summary': tsSubNote(r) }" :title="sessionSubTitle(r)"><span class="ts-sub__subject">{{ r.subject }}</span><span class="ts-sub__sep" aria-hidden="true"> · </span><span class="ts-sub__task">任务 {{ taskTypeText(r.taskType) }}</span><template v-if="tsSubNote(r)"><span class="ts-sub__sep" aria-hidden="true"> · </span><span class="ts-sub__note">{{ tsSubNote(r)!.text }}</span></template></span>
                 </div>
               </td>
               <td v-if="!tsHiddenCols.has('user')">
@@ -268,7 +269,7 @@
                 <!-- 2026-10-27 用户「还是太多数据了，为什么放那么多」：状态列只留一枚状态徽章。
                      进度 x/y、低参与 / 手动结束等从属说明全部收进 title，行内不再复述。 -->
                 <div class="ts-status" :title="statusTitle(r)">
-                  <span class="mk-badge ts-status__main" :class="statusBadge(r.status)">{{ statusText(r.status) }}</span>
+                  <span class="mk-badge ts-status__main" :class="statusBadge(r.status)">{{ teachingSessionStatusLabel(r.status) }}</span>
                 </div>
               </td>
               <td v-if="!tsHiddenCols.has('mode')">
@@ -321,7 +322,7 @@
                   :class="`ts-att--${r.attention}`"
                 >{{ r.attention === 'high' ? '高' : r.attention === 'medium' ? '中' : '低' }}</span>
               </td>
-              <td v-if="!isTableCompact && !tsHiddenCols.has('start')" class="ts-c-start">
+              <td v-if="!tsHiddenCols.has('start')" class="ts-c-start">
                 <span v-if="r.startAt" class="mk-cell-sub mk-cell-value" :title="startAbsTitle(r)">{{ r.startAt }}</span>
                 <span v-else class="mk-na">—</span>
               </td>
@@ -395,10 +396,10 @@ import { dataSource, openSubPage } from './store'
 import { isDegradedWrapup } from './cockpitWrapup'
 import { useSessionDrill } from './useSessionDrill'
 import { useRowMenu } from './useRowMenu'
-import { useIsNarrow } from './useIsNarrow'
 import { useListQueryState } from './learner-profile'
 import { timeAgo, isPageCacheFresh, liveRefreshSeq, markPageFetched, errMsg } from './live'
-import { statusText, sessionProgressTitle, taskTypeText, taskTypeTitle, sessionStatusBadgeCls as statusBadge, closureSourceText, sessionModeText, advisoryOpsTitle, advisoryOpsBadgeCls } from './statusText'
+import { sessionProgressTitle, taskTypeText, taskTypeTitle, sessionStatusBadgeCls as statusBadge, closureSourceText, sessionModeText, advisoryOpsTitle, advisoryOpsBadgeCls } from './statusText'
+import { teachingSessionStatusLabel } from '@/utils/teachingSessionStatus'
 import type { SessionProgress, OpsAdvisoryLike } from './statusText'
 import { adminTeachingSessionsApi } from '@/api/adminApi'
 import { useSafePolling } from '@/composables/useSafePolling'
@@ -778,15 +779,12 @@ const tsHiddenCols = ref<Set<string>>(new Set<string>(TS_DEFAULT_HIDDEN))
    · 用户勾选即所见（P41）：完成方式/知识点/关注不再按视口强制覆盖——旧规则「窄档勾了
      也不显」让列菜单出现勾了却不出现的列（实测 1264px 勾「完成方式」无效）。现在窄档
      勾选即出现，多出的宽度走 .mk-table-scroll 横向滚动（列宽仍按 .ts-c-* 定死）。
-   · 「开始时间」是默认可见列，<1440（isTableCompact）仍按 2026-10-21 判例默认收起
-     （1366/1400 会话列 167/187px 实测不够，2026-10-21 归属合列后维持）——该收起通过
-     MkCols 的 unavailable 透出：窄档菜单里它是禁用 + 未勾选（放大窗口后可勾开），
-     不再是「勾了却不出现」。 */
-const isTableCompact = useIsNarrow(1439)
-/** 视口强制收起、菜单里以禁用态呈现的列（见上注；仅「开始时间」，P41） */
-const tsUnavailableCols = computed<string[]>(() => (isTableCompact.value ? ['start'] : []))
+    · 2026-12-21 R11：「开始时间」改为所有宽度默认可见（顶部就有按开始时间筛选，
+      列表却曾在 <1440 把这一列强制收起）。窄档不再走 unavailable，收紧列宽（见文末
+      @media (max-width:1439px)）后 1280 仍不出横向滚动；存储键升 v4，旧的自定义隐藏集
+      不覆盖新默认（旧配置里若藏过 start 会继续藏）。 */
 /* 首载骨架列数 = 当前可见列数（课型等 defs + 操作列），避免骨架到真表横向跳一格 */
-const tsVisibleColCount = computed(() => 1 + tsColDefs.filter((c) => !tsHiddenCols.value.has(c.key) && !tsUnavailableCols.value.includes(c.key)).length)
+const tsVisibleColCount = computed(() => 1 + tsColDefs.filter((c) => !tsHiddenCols.value.has(c.key)).length)
 /* 视图态（2026-10-27 筛选重建）：原先「焦点 chips」把三个不同维度的东西并成一组单选胶囊
    （进行中 = 状态的一档、需关注 = 派生视图、缺总结 = 总结的一档），和右侧维度下拉各自背一份
    同一个数（选 chip「缺总结」时「总结」下拉仍显示「全部总结」）。现在真正派生的口径只剩
@@ -811,17 +809,12 @@ const appliedViews = computed(() => {
 /* 状态筛选选项（对齐后端枚举：initializing/active/paused/timeout/superseded/failed/finalizing/finalization_failed/completed/discarded）。
    「异常」是失败 / 收尾失败 / 超时的组合档：KPI 卡与下拉共用这一个值，不再单独维护 abnormalOnly 开关。 */
 const statusOptions = [
-  { value: 'initializing', label: '初始化中' },
-  { value: 'active', label: '进行中' },
-  { value: 'paused', label: '已暂停' },
-  { value: 'timeout', label: '超时' },
-  { value: 'superseded', label: '已被替代' },
-  { value: 'failed', label: '失败' },
-  { value: 'finalizing', label: '收尾中' },
-  { value: 'finalization_failed', label: '收尾失败' },
-  { value: 'completed', label: '已完成' },
-  { value: 'discarded', label: '已废弃' }
-]
+  { value: 'initializing', label: teachingSessionStatusLabel('initializing') }, { value: 'active', label: teachingSessionStatusLabel('active') },
+  { value: 'paused', label: teachingSessionStatusLabel('paused') }, { value: 'timeout', label: teachingSessionStatusLabel('timeout') },
+  { value: 'superseded', label: teachingSessionStatusLabel('superseded') }, { value: 'failed', label: teachingSessionStatusLabel('failed') },
+  { value: 'finalizing', label: teachingSessionStatusLabel('finalizing') }, { value: 'finalization_failed', label: teachingSessionStatusLabel('finalization_failed') },
+  { value: 'completed', label: teachingSessionStatusLabel('completed') }, { value: 'discarded', label: teachingSessionStatusLabel('discarded') },
+ ]
 /** 胶囊内嵌下拉的选项组（空值 = 不筛该维）。课型 / 开始时间 2026-10-27 从「筛选」弹层提到主栏：
     Carbon 的筛选模式明确要求「多个类别不得收进菜单/下拉」。
     2026-11-02 P2-1：每档带上当前窗口的条数，与 KPI 卡同源同批 rows（执行日志 / 反馈 /
@@ -837,7 +830,7 @@ const statusSelectOptions = computed(() => {
   return [
     { value: '', label: '全部' },
     // 档名与 ABNORMAL_STATUSES 三态对齐（2026-11-22 审计 P3：漏「收尾失败」，筛出的行像「档名对不上」）
-    { value: 'abnormal', label: withCount('异常（失败 · 收尾失败 · 超时）', abnormalSessionCount.value) },
+    { value: 'abnormal', label: withCount('异常（失败 · 收尾失败 · 已超时）', abnormalSessionCount.value) },
     ...statusOptions.map((o) => ({ value: o.value, label: withCount(o.label, statusOptionCounts.value[o.value] || 0) }))
   ]
 })
@@ -1140,11 +1133,6 @@ const tsSubNote = (r: Row): { text: string; title?: string } | null => {
 /** 会话列副行文案（#39 行高并档）：学科 · 任务类型 [+ 异常态替代]。
  *  2026-11-11（困惑测试 #30）：后缀「获取/拆解/…」与筛选条「课型（正课/复习课）」是两套分类，
  *  同屏撞名。副行前缀「任务」把它标成另一维度。 */
-function sessionSubText(r: Row): string {
-  const base = `${r.subject} · 任务 ${taskTypeText(r.taskType)}`
-  const note = tsSubNote(r)
-  return note ? `${base} · ${note.text}` : base
-}
 /** 会话列副行 title：任务类型原文 + 课后总结全文（副行不再承载学员向长句，全文退到悬停）；
  *  会话 id 也在这里（2026-11-01 外部评审 P2：原先哈希占着副行正文，退到悬停后仍可核对）。 */
 function sessionSubTitle(r: Row): string | undefined {
@@ -1333,6 +1321,17 @@ defineExpose({ refreshNow })
    「利润与现金流… · 任务 · 拆解」切在列中间；上限改 40em（≈40 字/行，随字号档放大），
    列宽不够时回落 100%。 */
 .ts-row td:first-child .mk-cell-main strong, .ts-row td:first-child .mk-cell-sub { max-width: min(100%, 40em); }
+/* 2026-12-21 R11：副行「学科 · 任务 X」拆成弹性的学科段 + 不收缩的任务标签，
+   1280 下学科过长只省略学科，不再把「任务 建模」截成「任务 …」。 */
+.ts-sub { display: flex; align-items: center; min-width: 0; }
+.ts-sub__subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .ts-sub__sep, .ts-sub__task, .ts-sub__note { flex: none; white-space: nowrap; }
+/* 2026-12-21 R11：<1440 仍须让「开始时间」默认可见。各固定列在窄档收紧一点，
+   1280 实测：课堂 260 + 学习者 152 + 状态 106 + 时长 80 + 总结 140 + 开始 148 + 操作 140
+   = 1026px = 容器内宽，不产生横向滚动。 */
+@media (max-width: 1439px) {
+  .ts-c-user { width: 152px; } .ts-c-status { width: 106px; } .ts-c-dur { width: 80px; } .ts-c-out { width: 140px; }
+}
 /* 固定列内不允许内容越界挤压邻列（徽章/按钮按内容裁切，悬停 title 仍在） */
 .ts-table td { overflow: hidden; }
 /* 2026-11-09 审计 #1（底部腰斩）：表格滚动区底部加渐隐遮罩与留白，最后一行不被分页栏切掉一半。

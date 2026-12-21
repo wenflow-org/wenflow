@@ -3,7 +3,7 @@
  * 注册设置、平台公告 CRUD、运营待办与健康异常读数，以及导航徽章派生。
  * 拆分自 views/admin/live.ts（Phase 3.1.2），仅做物理迁移，行为不变。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   adminPlatformSettingsApi,
   adminAnnouncementsApi,
@@ -63,6 +63,13 @@ export interface LiveAnnouncement {
 }
 
 export const liveAnnouncements = ref<LiveAnnouncement[]>([])
+/** 公告域是否已至少成功返回过一次（空列表也算）：侧栏运营角标的加载门闩。
+ *  旧实现拿默认 [] 当「0 条草稿」直接参与汇总：若反馈待办先到、公告后到，就会先显示
+ *  半套汇总（如 3 或 3→1/4），加载完成再跳成真实值（R11 角标 3 闪 1 的根因之一）。 */
+export const liveAnnouncementsLoaded = ref(false)
+/* 公告页自己的重试/页内刷新会直接覆盖 liveAnnouncements（不经过 fetchLiveAnnouncements）；
+   被真实数据覆盖过就视为已加载，避免角标在重试成功后仍被门闩挡住。 */
+watch(liveAnnouncements, () => { liveAnnouncementsLoaded.value = true })
 
 /**
  * 运营待办读数（反馈）：侧栏「运营中心」角标的数据源。
@@ -99,9 +106,10 @@ async function fetchLiveOpsPending(): Promise<void> {
  * 免得侧栏角标要点两次刷新才跟上页内数字。传 null 表示该域本轮失败、保留旧值。
  */
 export function setLiveOpsPendingCounts(part: Partial<{ feedback: number | null }>): void {
-  const next = { ...liveOpsPending.value }
-  if (part.feedback != null) next.feedback = part.feedback
-  liveOpsPending.value = { ...next, loaded: true }
+  /* 传 null = 本轮失败、保留旧值；此时不能把尚未加载的状态改写成 loaded（那会让
+     默认 0 冒充真实读数）。只有确实拿到一个数才置 loaded。 */
+  if (part.feedback == null) return
+  liveOpsPending.value = { ...liveOpsPending.value, feedback: part.feedback, loaded: true }
 }
 
 /** 健康中心异常项数（error / warn，不含 info）：侧栏角标唯一来源；null = 未读到，不显示 0。 */
@@ -121,8 +129,15 @@ export const liveNavBadges = computed<Record<string, string>>(() => {
   // 它们不在运营中心页签里，点进来找不到对应计数（见 liveOpsPending 注释）。
   const drafts = liveAnnouncements.value.filter((a) => a.status === 'draft').length
   const p = liveOpsPending.value
-  const pending = p.feedback + drafts
-  if (pending > 0) out['ops-hub'] = String(pending)
+  /* 2026-12-21 R11：运营角标是「待处理反馈 + 草稿公告」两域之和，必须两端都已加载才出。
+     否则任一端先回来时会把默认 0 当真实值、或只显示草稿数——实测侧栏先出 3（反馈单域）
+     或 1（草稿单域）再变真实值；运营中心挂载时 Feedback 旧实现 immediate emit(0) 还会把
+     已加载的反馈数清回 0。加载前一律不挂（不显示好过假数），加载完成只出现真实汇总。 */
+  const announcementsReady = liveAnnouncementsLoaded.value || liveAnnouncements.value.length > 0
+  if (p.loaded && announcementsReady) {
+    const pending = p.feedback + drafts
+    if (pending > 0) out['ops-hub'] = String(pending)
+  }
   // 健康异常：health.abnormal（error/warn，不含 info）。null = 未读到，不冒充 0。
   const healthAbnormal = liveHealthAbnormal.value
   if (healthAbnormal != null && healthAbnormal > 0) out['health-center'] = String(healthAbnormal)
@@ -169,6 +184,7 @@ async function fetchLiveAnnouncements(): Promise<void> {
     createdBy: (a.createdBy as string) || null,
     createdAt: String(a.createdAt || '')
   }))
+  liveAnnouncementsLoaded.value = true
 }
 
 export async function liveCreateAnnouncement(data: {

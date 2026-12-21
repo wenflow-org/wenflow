@@ -26,7 +26,12 @@ export const TEST_ACCOUNT_PREFIXES = [
   'logocheck', 'pe-finalverify', 'menutest', 'goalprobe', 'ev_p', 'gw-upload-probe',
   /* 2026-12-05 五页走查补：自动化走查脚本批量注册的账号（flow_verify_ / ui_after_ / ui_res_）。
      与后端 utils/test-account.ts 的 TEST_ACCOUNT_PREFIXES 逐项同步。 */
-  'flow_verify_', 'ui_after_', 'ui_res_'
+  'flow_verify_', 'ui_after_', 'ui_res_',
+  /* 2026-12-21 R11：验收/自动化脚本用的 wf_* 账号族与 wenflow_trial*（与后端同步）。
+     本机 dev.db 在库 wf_smoke_/wf_long_/wf_freeze_/wf_fixboard_；用户库实测 wf_test_/wenflow_trial。 */
+  'wf_test', 'wf_smoke_', 'wf_long_', 'wf_freeze_', 'wf_fixboard_', 'wf_learner_',
+  'wf_register_', 'wf_onboard_', 'wf_fix_', 'wf_ui_', 'wf_admin_', 'wf_btn_', 'wfprobe',
+  'wenflow_trial'
 ] as const
 const TEST_ACCOUNT_PREFIX_PATTERN = new RegExp(`^(${TEST_ACCOUNT_PREFIXES.join('|')})`, 'i')
 

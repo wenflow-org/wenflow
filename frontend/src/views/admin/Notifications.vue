@@ -120,7 +120,7 @@
                   <i class="nt-read__dot" aria-hidden="true"></i>{{ n.isRead ? '已读' : '未读' }}
                 </span>
               </td>
-              <td :title="fmtDate(n.createdAt)">{{ notifTimeAgo(n.createdAt) }}</td>
+              <td :title="fmtAppDateFull(n.createdAt)">{{ fmtDate(n.createdAt) }}</td>
               <td>
                 <!-- 2026-10-26 用户「重新设计一下」：原先每行一颗红色「删除」，20 行连成一片红。
                      破坏性动作收进 ⋯（与公告/执行日志同判例：主操作平铺，删除进菜单）。 -->
@@ -299,7 +299,7 @@
 import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTableSort } from './useTableSort'
-import { timeAgo, errMsg } from './live'
+import { errMsg } from './live'
 import { adminNotificationsApi, adminUsersApi } from '@/api/adminApi'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
@@ -314,7 +314,7 @@ import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import Pagination from './Pagination.vue'
 import { NOTICE_TITLE_MAX } from '@/utils/noticeTitle'
-import { fmtAppDate as fmtDate } from './appDate'
+import { fmtAppDate as fmtDate, fmtAppDateFull } from './appDate'
 
 /** 嵌入模式：作为「通知与公告」页「站内通知」tab 渲染（仅去掉外层壳，状态条/发送弹窗保留）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -445,21 +445,8 @@ const kindText = (k: string) => ({ system: '系统', announcement: '公告', ach
    类型是分类不是严重度——严重度已经由「状态」列的未读蓝点表达。 */
 const kindBadge = (_k: string) => 'mk-badge--muted'
 
-/** F5-5：时间列口径统一为相对时间。共享 live.timeAgo 对 ≥30 天回退 toLocaleDateString，
- *  同列出现「1 小时前 / 昨天 / 2026/8/30」混排；此处把 ≥30 天续接为相对语义
- *  （N 个月前 / N 年前），绝对时间仍走 title 悬停（fmtDate）。仅本页包装、不动共享
- *  timeAgo——它被 20+ 页面消费，且 live-utils.test.ts 已把「>30 天 → 本地化日期」钉为契约。 */
-function notifTimeAgo(iso?: string | null): string {
-  const raw = timeAgo(iso)
-  const t = iso ? new Date(iso).getTime() : NaN
-  // 空值/非法 → 沿用「从未」；未来时间 diff<0 → d<30 走共享口径「刚刚」，容错不变
-  if (!t || Number.isNaN(t)) return raw
-  const d = Math.floor((Date.now() - t) / 86400000)
-  if (d < 30) return raw // 刚刚/分钟/小时/天 分级与共享口径一致
-  const months = Math.floor(d / 30)
-  if (months < 12) return `${months} 个月前`
-  return `${Math.floor(months / 12)} 年前`
-}
+/* 2026-12-21 R11：发送时间列改绝对时间 YYYY-MM-DD HH:mm（应用时区），title 给精确到秒的完整时刻。
+   此前 notifTimeAgo 同列混「刚刚 / 昨天 / N 个月前」，无法与审计/对账时刻直接核对。 */
 
 async function reload() {
   loading.value = true

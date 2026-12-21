@@ -158,6 +158,8 @@ async function systemShare() {
 .ach-share__icon--milestone { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .ach-share__icon--efficiency { background: color-mix(in srgb, var(--cyan) 16%, transparent); color: var(--cyan-ink); }
 .ach-share__icon--social { background: color-mix(in srgb, var(--cyan) 16%, transparent); color: var(--cyan-ink); }
+/* 2026-12-21 R11 暗色：里程碑图标与 --ink 混合提亮（同成就卡/详情弹窗）。 */
+html[data-theme='dark'] .ach-share__icon--milestone { color: color-mix(in srgb, var(--accent) 55%, var(--ink)); }
 .ach-share__preview-text { min-width: 0; display: grid; gap: 2px; }
 .ach-share__eyebrow { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .ach-share__name { font-size: calc(16px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink); overflow-wrap: anywhere; }
@@ -185,5 +187,7 @@ async function systemShare() {
 .ach-btn:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .ach-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .ach-btn--primary { border-color: transparent; background: var(--blue); color: #fff; }
-.ach-btn--primary:hover { background: var(--blue-deep); }
+/* 2026-12-21 R11：分享文案主按钮 hover 在暗色下原用 --blue-deep（暗色=浅蓝 #9db8f5）→ 白字仅 ~2.0:1。
+   对齐全站主按钮 hover 用 --wf-color-primary-dark（白字 6.4:1）。 */
+.ach-btn--primary:hover { background: var(--wf-color-primary-dark); }
 </style>

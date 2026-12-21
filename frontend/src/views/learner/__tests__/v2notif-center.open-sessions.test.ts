@@ -1,21 +1,15 @@
 /**
- * 通知面板的状态口径（2026-11-03 真人走查修正）。
+ * 通知面板的「可继续的课堂」状态口径（2026-12-21 R11 统一）。
  *
- * 走查实锤：面板写「课堂进行中」，而同一条会话在路径列表里是「待开始」。
- * 根因两条：① `sessions/active` 只回 startTime/messageCount，**不给最近活跃时间**，
- * 所以「进行中」是面板验证不了的宣称；② 那些会话原先被塞进「运行中 / AI 任务进行中」，
- * 还挂着进度条动画——可课堂不是后台任务，没有任何东西在跑。
- *
- * 口径：不再宣称进行中，改说知道的事（有可继续的课堂 + 起始时刻 + 已几轮），
- * 并且不进 busy 计数（角标只数真正的后台任务）。
+ * 旧实现把服务端 activity（活跃度）当状态分「课堂进行中 / 课堂空闲中」两档：
+ * paused 近 48h 内被说成进行中、timeout 被说成空闲中，与学习历史、后台教学会话三套词。
+ * 现在：状态词只认服务端 status（teachingSessionStatusLabel 同源）；activity/lastActiveAt
+ * 只用于副文「最近活跃多久前」；可继续的课堂不再进 busy 计数。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
-const api = vi.hoisted(() => ({
-  get: vi.fn(),
-  post: vi.fn(),
-}));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 const learning = vi.hoisted(() => ({ getPathsOverview: vi.fn() }));
 const aiTeaching = vi.hoisted(() => ({ getActiveSessions: vi.fn() }));
 const logs = vi.hoisted(() => ({ getAgentLogs: vi.fn() }));
@@ -37,89 +31,76 @@ async function mountCenter() {
   await flushPromises();
   return w;
 }
+/** 铃铛首次打开固定落「通知」；看课堂/任务需用户手动切到「AI 任务」 */
+async function openTasks(w: Awaited<ReturnType<typeof mountCenter>>) {
+  await w.find('.nc__bell').trigger('click');
+  await flushPromises();
+  await w.findAll('.nc__tab')[1].trigger('click');
+  await flushPromises();
+}
 
-describe('V2NotifCenter 课堂两档（进行中 / 空闲中）', () => {
+const ACTIVE = {
+  sessionId: 's_1', subject: '英语', topic: '时态与语态', status: 'active',
+  startTime: '2026-11-03T09:05:00.000Z', messageCount: 7,
+  lastActiveAt: '2026-11-03T09:40:00.000Z', activity: 'active',
+};
+const PAUSED = {
+  sessionId: 's_paused', subject: '心理学', topic: '五大流派', status: 'paused',
+  startTime: '2026-11-03T08:00:00.000Z', messageCount: 3,
+  lastActiveAt: '2026-11-03T09:00:00.000Z', activity: 'active',
+};
+const TIMEOUT = {
+  sessionId: 's_timeout', subject: '物理', topic: '受力分析', status: 'timeout',
+  startTime: '2026-11-02T08:00:00.000Z', messageCount: 8,
+  lastActiveAt: '2026-11-03T01:00:00.000Z', endTime: '2026-11-03T02:00:00.000Z', activity: 'idle',
+};
+
+describe('V2NotifCenter 可继续的课堂（状态同源）', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.get.mockResolvedValue({ data: { items: [], total: 0, unread: 0 } });
+    api.get.mockResolvedValue({ data: { items: [], pagination: { total: 0 }, unread: 0 } });
     api.post.mockResolvedValue({ data: {} });
     learning.getPathsOverview.mockResolvedValue([]);
     logs.getAgentLogs.mockResolvedValue({ data: [] });
-    aiTeaching.getActiveSessions.mockResolvedValue([
-      {
-        sessionId: 's_1',
-        subject: '英语',
-        topic: '时态与语态',
-        startTime: '2026-11-03T09:05:00.000Z',
-        messageCount: 7,
-        lastActiveAt: '2026-11-03T09:40:00.000Z',
-        activity: 'active',
-      },
-    ]);
+    aiTeaching.getActiveSessions.mockResolvedValue([ACTIVE, PAUSED, TIMEOUT]);
   });
 
-  it('进行中的课列在「课堂进行中」，副文给起始时刻与轮次', async () => {
+  it('同一 status 一个词：active=进行中 / paused=已暂停 / timeout=已超时，不再用 activity 两档', async () => {
     const w = await mountCenter();
-    await w.find('.nc__bell').trigger('click');
-    await flushPromises();
+    await openTasks(w);
 
     const text = w.text();
-    expect(text).toContain('课堂进行中');
-    expect(text).toContain('时态与语态');
+    expect(text).toContain('可继续的课堂');
+    expect(text, 'activity 分档词不得再当状态').not.toContain('课堂进行中');
+    expect(text, 'activity 分档词不得再当状态').not.toContain('课堂空闲中');
+    const badges = w.findAll('.nc__session-status').map((e) => e.text());
+    expect(badges).toEqual(['进行中', '已暂停', '已超时']);
+    const cards = w.findAll('.nc__task');
+    expect(cards.find((c) => c.text().includes('五大流派'))!.text()).toContain('已暂停');
+    expect(cards.find((c) => c.text().includes('五大流派'))!.text(), 'paused 近 48h 也不得冒充进行中').not.toContain('进行中');
+    expect(cards.find((c) => c.text().includes('受力分析'))!.text()).toContain('已超时');
+    expect(cards.find((c) => c.text().includes('受力分析'))!.text(), 'timeout 不得被说成空闲中').not.toContain('空闲');
+    expect(cards.find((c) => c.text().includes('时态与语态'))!.text()).toContain('进行中');
+  });
+
+  it('副文给起始时刻 / 最近活跃 / 已几轮（来自接口读数，不冒充状态）', async () => {
+    const w = await mountCenter();
+    await openTasks(w);
+    const text = w.text();
     expect(text).toContain('始于');
-    expect(text).toContain('已 7 轮');
-    expect(text, '进行中的课不该出现在空闲档').not.toContain('课堂空闲中');
-  });
-
-  it('超过断线恢复窗口的课落到「课堂空闲中」，并说明多久没动', async () => {
-    aiTeaching.getActiveSessions.mockResolvedValue([
-      {
-        sessionId: 's_old',
-        subject: '心理学',
-        topic: '五大流派',
-        startTime: '2026-10-20T02:00:00.000Z',
-        messageCount: 12,
-        lastActiveAt: '2026-10-20T03:00:00.000Z',
-        activity: 'idle',
-      },
-    ]);
-    const w = await mountCenter();
-    await w.find('.nc__bell').trigger('click');
-    await flushPromises();
-
-    const text = w.text();
-    expect(text).toContain('课堂空闲中');
     expect(text).toContain('最近活跃');
-    expect(text).toContain('已 12 轮');
-    expect(text, '空闲的课不该出现在进行档').not.toContain('课堂进行中');
+    expect(text).toContain('已 7 轮');
   });
 
-  it('两档可同时出现：活跃的在上、空闲的在下，都不进「运行中」', async () => {
+  it('缺 status 的旧接口不猜状态（显示状态未知），仍把课列出来', async () => {
     aiTeaching.getActiveSessions.mockResolvedValue([
-      { sessionId: 's_a', subject: 'A', topic: '活跃课', startTime: '2026-11-03T09:00:00.000Z', messageCount: 3, lastActiveAt: '2026-11-03T09:30:00.000Z', activity: 'active' },
-      { sessionId: 's_b', subject: 'B', topic: '空闲课', startTime: '2026-10-01T09:00:00.000Z', messageCount: 9, lastActiveAt: '2026-10-01T10:00:00.000Z', activity: 'idle' },
+      { sessionId: 's_legacy', subject: 'C', topic: '旧数据课', startTime: '2026-11-03T09:00:00.000Z', messageCount: 4, activity: 'active' },
     ]);
     const w = await mountCenter();
-    await w.find('.nc__bell').trigger('click');
-    await flushPromises();
-
-    const labels = w.findAll('.nc__section-label').map((e) => e.text());
-    expect(labels).toContain('课堂进行中');
-    expect(labels).toContain('课堂空闲中');
-    expect(labels).not.toContain('运行中');
-    expect(w.find('.nc__busy-dot').exists(), '课堂不算后台任务').toBe(false);
-  });
-
-  it('旧接口无 activity 字段时按「进行中」处理（行为不变）', async () => {
-    aiTeaching.getActiveSessions.mockResolvedValue([
-      { sessionId: 's_legacy', subject: 'C', topic: '旧数据课', startTime: '2026-11-03T09:00:00.000Z', messageCount: 4 },
-    ]);
-    const w = await mountCenter();
-    await w.find('.nc__bell').trigger('click');
-    await flushPromises();
-
-    expect(w.text()).toContain('课堂进行中');
+    await openTasks(w);
     expect(w.text()).toContain('旧数据课');
+    expect(w.text()).toContain('状态未知');
+    expect(w.text()).not.toContain('进行中');
   });
 
   it('课堂不计入 busy：铃铛不亮忙态、角标文案不说「AI 任务进行中」', async () => {
@@ -130,14 +111,11 @@ describe('V2NotifCenter 课堂两档（进行中 / 空闲中）', () => {
   });
 
   it('真的后台任务（路径生成）仍然亮忙态，且一条任务只说两层', async () => {
-    /* 2026-11-06 走查 图5：段标题「运行中」与卡片「正在生成学习路径 / 路径生成中」是同一句的
-       第三、四遍。卡片标题改说「哪条路径」，副文只说「正在做什么」。 */
     learning.getPathsOverview.mockResolvedValue([
       { id: 'lp_1', title: '新路径', generationLifecycle: { phase: 'stage_design', status: 'processing', completedStages: 1, totalStages: 4 } },
     ]);
     const w = await mountCenter();
-    await w.find('.nc__bell').trigger('click');
-    await flushPromises();
+    await openTasks(w);
 
     expect(w.text(), '标题要是路径方向名').toContain('新路径');
     expect(w.text(), '副文只描述正在做什么').toContain('正在规划阶段与课时…（1/4）');
@@ -147,12 +125,16 @@ describe('V2NotifCenter 课堂两档（进行中 / 空闲中）', () => {
     expect(w.find('.nc__busy-dot').exists()).toBe(true);
   });
 
-  it('既无会话也无任务时落空态', async () => {
+  it('既无会话也无任务：首次停在通知空态；手动切 AI 任务才是任务空态', async () => {
     aiTeaching.getActiveSessions.mockResolvedValue([]);
     const w = await mountCenter();
     await w.find('.nc__bell').trigger('click');
     await flushPromises();
-    expect(w.text()).not.toContain('课堂进行中');
-    expect(w.find('.nc__empty').exists()).toBe(true);
+    expect(w.findAll('.nc__tab')[0].classes()).toContain('nc__tab--on');
+    expect(w.text()).toContain('暂无通知');
+    expect(w.text()).not.toContain('暂无 AI 任务');
+    await w.findAll('.nc__tab')[1].trigger('click');
+    await flushPromises();
+    expect(w.text()).toContain('暂无 AI 任务');
   });
 });

@@ -331,4 +331,60 @@ describe('V2NotifCenter 通知行与默认页签', () => {
     }
     expect(w.findAll('.nc__feed .nc__task')).toHaveLength(0);
   });
+
+  /** 2026-12-21 R11：/library 点开铃铛，加载前停「通知」，0 条通知加载完也不能自动跳「AI 任务」。
+      首次打开稳定停在通知空态；只有用户手动切 tab，或显式 ?notifTab= 深链才改变落点。 */
+  it('0 条站内通知 + 有 AI 任务内容：首次打开稳定停在通知空态，加载完不自动跳 AI 任务', async () => {
+    api.get.mockImplementation((url: string, cfg?: { params?: { limit?: number } }) => {
+      if (String(url).includes('/notifications')) {
+        if (cfg?.params?.limit === 1) return Promise.resolve({ data: { unread: 0 } });
+        return Promise.resolve({ data: { items: [], pagination: { total: 0 }, unread: 0 } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    aiTeaching.getActiveSessions.mockResolvedValue([
+      { sessionId: 's_paused', subject: '心理学', topic: '五大流派', status: 'paused', startTime: '2026-11-11T07:00:00Z', messageCount: 3, lastActiveAt: '2026-11-11T07:30:00Z', activity: 'active' },
+    ]);
+    const w = await mountCenter();
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    await flushPromises();
+    await flushPromises();
+    // 等异步的课堂/记录/通知刷新全部落定：仍停在「通知」
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await flushPromises();
+    expect(w.findAll('.nc__tab')[0].classes()).toContain('nc__tab--on');
+    expect(w.text()).toContain('暂无通知');
+    expect(w.text()).not.toContain('可继续的课堂');
+    expect(w.text()).not.toContain('五大流派');
+
+    // 用户手动切到 AI 任务后才看到课堂；关掉重开仍尊重用户的手动选择
+    await w.findAll('.nc__tab')[1].trigger('click');
+    await flushPromises();
+    expect(w.findAll('.nc__tab')[1].classes()).toContain('nc__tab--on');
+    expect(w.text()).toContain('五大流派');
+    await w.find('.nc__bell').trigger('click');
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    expect(w.findAll('.nc__tab')[1].classes(), '重开不得按内容把用户手动选的页签改掉').toContain('nc__tab--on');
+  });
+
+  it('深链 ?notifTab=tasks 首次打开直接落 AI 任务；之后用户手动切回通知，重开保持通知', async () => {
+    window.history.replaceState({}, '', '/library?notifTab=tasks');
+    try {
+      const w = await mountCenter();
+      await w.find('.nc__bell').trigger('click');
+      await flushPromises();
+      await flushPromises();
+      expect(w.findAll('.nc__tab')[1].classes()).toContain('nc__tab--on');
+      await w.findAll('.nc__tab')[0].trigger('click');
+      await flushPromises();
+      await w.find('.nc__bell').trigger('click');
+      await w.find('.nc__bell').trigger('click');
+      await flushPromises();
+      expect(w.findAll('.nc__tab')[0].classes(), '用户手动选择优先于深链').toContain('nc__tab--on');
+    } finally {
+      window.history.replaceState({}, '', '/library');
+    }
+  });
 });

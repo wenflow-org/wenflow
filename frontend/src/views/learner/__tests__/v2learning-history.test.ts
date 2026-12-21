@@ -163,10 +163,10 @@ describe('V2LearningHistory', () => {
     expect(w.find('.month__meta').text()).not.toContain('本月');
   });
 
-  it('状态标签人话化（含「已超时→中断未完成」「paused→上次停在这里」）', async () => {
+  it('状态词与通知铃铛/后台教学会话同源（R11：paused=已暂停、timeout=已超时、discarded=已废弃）', async () => {
     const w = await mountHistory();
     const labels = w.findAll('.history__item .uc-badge').map((n) => n.text());
-    expect(labels).toEqual(['已完成', '中断未完成', '进行中', '上次停在这里', '已重开']);
+    expect(labels).toEqual(['已完成', '已超时', '进行中', '已暂停', '已废弃']);
   });
 
   it('动作与状态匹配：可继续→继续、中断→重新开始、完成且有小结→查看反馈', async () => {
@@ -510,5 +510,15 @@ describe('V2LearningHistory 样式护栏', () => {
     expect(styleDecl(l1, 'background')).toContain('var(--surface)');
     const legend = styleRule('.month__legend');
     expect(styleDecl(legend, 'border'), '图例整组需要可见边界').not.toBeNull();
+  });
+
+  /* 2026-12-21 R11：暗色下 --faint × .22 合成约 1.4:1，未来日 22~31 与邻月日几乎消失；
+     暗色单独用 --mk-muted × .68（≈4.9:1）且仍弱于当月可点日，亮色不动。 */
+  it('暗色未来/邻月日期提高对比：dark 覆写用 --mk-muted + .68，亮色维持 .22', () => {
+    const base = styleRule('.mday--outside, .mday--future');
+    expect(styleDecl(base, 'opacity')).toBe('0.22');
+    const dark = styleRule("html[data-theme='dark'] .mday--outside");
+    expect(styleDecl(dark, 'color')).toBe('var(--mk-muted)');
+    expect(styleDecl(dark, 'opacity')).toBe('0.68');
   });
 });

@@ -116,7 +116,7 @@
             <td data-label="状态">
               <span class="mk-badge" :class="statusBadge(r)">{{ statusText(r) }}</span>
             </td>
-            <td data-label="发布" :class="{ 'mk-na': !r.publishedAt }" :title="r.publishedAt ? timeAgo(r.publishedAt) : ''">{{ r.publishedAt ? fmtDate(r.publishedAt) : '—' }}</td>
+            <td data-label="发布" :class="{ 'mk-na': !r.publishedAt }" :title="r.publishedAt ? fmtAppDateFull(r.publishedAt) : ''">{{ r.publishedAt ? fmtDate(r.publishedAt) : '—' }}</td>
             <td data-label="过期" :class="[r.expiresAt ? expiresTone(r.expiresAt) : 'mk-na']" :title="r.expiresAt ? expiresTitle(r.expiresAt) : ''">{{ r.expiresAt ? fmtDate(r.expiresAt) : '不过期' }}</td>
             <td data-label="创建人">
               <span v-if="r.createdBy" class="mono an-author" :title="r.createdBy">{{ r.createdBy }}</span>
@@ -297,7 +297,6 @@ import {
   liveDeleteAnnouncement,
   liveFailures,
   liveLoading,
-  timeAgo,
   errMsg,
   type AnnouncementAudience
 } from './live'
@@ -317,7 +316,7 @@ import MkDateTime from '@/components/mk/MkDateTime.vue'
 import Pagination from './Pagination.vue'
 import { Megaphone } from 'lucide-vue-next'
 import { NOTICE_TITLE_MAX } from '@/utils/noticeTitle'
-import { fmtAppDate as fmtDate } from './appDate'
+import { fmtAppDate as fmtDate, fmtAppDateFull } from './appDate'
 /** 嵌入模式：作为「通知与公告」页「公告」tab 渲染（仅去掉外层壳，状态条/新建/编辑弹窗保留）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
@@ -762,7 +761,7 @@ function expiresTone(iso: string): string {
 function expiresTitle(iso: string): string {
   const t = new Date(iso).getTime()
   if (!t || Number.isNaN(t)) return ''
-  return `${fmtDate(iso)} · ${expiresLabel(iso)}`
+  return `${fmtAppDateFull(iso)} · ${expiresLabel(iso)}`
 }
 function expiresLabel(iso: string): string {
   const t = new Date(iso).getTime()

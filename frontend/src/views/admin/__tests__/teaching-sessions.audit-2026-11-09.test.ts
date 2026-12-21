@@ -171,7 +171,7 @@ describe('操作列（对齐学习路径：详情主操作）', () => {
     const user = wrapper.findAll('.mk-cols__item').find((l) => l.text().includes('学习者'))!;
     expect(user.classes()).not.toContain('mk-cols__item--locked');
     wrapper.unmount();
-    localStorage.removeItem('wf_teaching_hidden_cols_v3');
+    localStorage.removeItem('wf_teaching_hidden_cols_v4');
   });
 
   it('没有课后总结的行：菜单项禁用并说明原因，不把读者带进空页签', async () => {
@@ -340,6 +340,39 @@ describe('加载 / 空态 / 时间口径（2026-11-11 全站打磨）', () => {
     const title = startCell.find('.mk-cell-sub').attributes('title') || '';
     expect(title).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     expect(title).not.toContain('/');
+    wrapper.unmount();
+  });
+});
+
+/** 2026-12-21 R11：后台状态列与学习历史 / 通知铃铛同一份状态字典（不再超时/已超时两套词）。 */
+describe('R11 状态同源 / 开始时间默认可见 / 任务标签完整', () => {
+  it('状态列：paused=已暂停、timeout=已超时、active=进行中（与学习者两页同词）', async () => {
+    const wrapper = await mountLive([
+      makeItem('p', { status: 'paused' }),
+      makeItem('t', { status: 'timeout', wrapup: null }),
+      makeItem('a', { status: 'active' }),
+    ]);
+    const badges = wrapper.findAll('.ts-status__main').map((b) => b.text());
+    expect(badges).toEqual(['已暂停', '已超时', '进行中']);
+    wrapper.unmount();
+  });
+
+  it('开始时间列默认渲染（不再被视口 unavailable 隐藏），存储键已升 v4', async () => {
+    localStorage.removeItem('wf_teaching_hidden_cols_v4');
+    const wrapper = await mountLive([makeItem('start')]);
+    expect(wrapper.findAll('thead th').map((t) => t.text())).toContain('开始时间');
+    expect(wrapper.find('td.ts-c-start').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('副行任务标签独立成段、不参与省略（学科过长只省略学科段）', async () => {
+    const wrapper = await mountLive([
+      makeItem('sub', { subject: '教学方法谱系与评价匹配判断框架（很长的学科名）', taskType: 'model' }),
+    ]);
+    const sub = wrapper.find('.ts-sub');
+    expect(sub.find('.ts-sub__subject').text()).toContain('很长的学科名');
+    expect(sub.find('.ts-sub__task').text()).toBe('任务 建模');
+    expect(sub.text()).toContain(' · 任务 建模');
     wrapper.unmount();
   });
 });

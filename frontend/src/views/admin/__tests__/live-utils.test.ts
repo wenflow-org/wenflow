@@ -4,7 +4,7 @@
  * （数据拉取链路已被 AdminConsole 冒烟覆盖，此处只测纯函数与可推导 computed）
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { timeAgo, errMsg, shortId, liveNavBadges, liveNavDots, alarmNavBadges, exceptionNavBadges, liveHealthAbnormal, liveOpsPending, liveVirtualRunStats, liveVirtuals, liveSkillProfiles, liveExtraProfiles, liveAnnouncements, totalPagesOf, mapLogsToSpans, gatewayPairWindowMs, mergeSpanPages, recentActivityText, isVirtualsSnapshotStale } from '../live';
+import { timeAgo, errMsg, shortId, liveNavBadges, liveNavDots, alarmNavBadges, exceptionNavBadges, liveHealthAbnormal, liveOpsPending, liveVirtualRunStats, liveVirtuals, liveSkillProfiles, liveExtraProfiles, liveAnnouncements, liveAnnouncementsLoaded, setLiveOpsPendingCounts, totalPagesOf, mapLogsToSpans, gatewayPairWindowMs, mergeSpanPages, recentActivityText, isVirtualsSnapshotStale } from '../live';
 import { liveSpans } from '../store';
 import type { TraceSpan } from '../store';
 
@@ -100,6 +100,7 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
     liveSkillProfiles.value = [];
     liveExtraProfiles.value = [];
     liveAnnouncements.value = [];
+    liveAnnouncementsLoaded.value = false;
     liveSpans.value = [];
     liveOpsPending.value = { feedback: 0, loaded: false };
     liveHealthAbnormal.value = null;
@@ -159,6 +160,50 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
     expect(liveNavBadges.value).toEqual({});
     liveVirtualRunStats.value = { ...liveVirtualRunStats.value, running: 0 };
     expect(liveNavDots.value).toEqual({});
+  });
+
+  /* 2026-12-21 R11：运营角标是「待处理反馈 + 草稿公告」两域之和，加载前不能拿默认 0 /
+     单域数冒充真实汇总（实测 3 先出、随后变 1/消失、加载完再回 3）。 */
+  it('R11：反馈待办未加载时，即使已有草稿公告也不挂 ops-hub（不出「1」这种单域假汇总）', () => {
+    liveOpsPending.value = { feedback: 0, loaded: false };
+    liveAnnouncements.value = [{ status: 'draft' } as never];
+    liveAnnouncementsLoaded.value = true;
+    expect(liveNavBadges.value['ops-hub']).toBeUndefined();
+    // 反馈端真实值到达后才出完整和：3 待办 + 1 草稿 = 4
+    liveOpsPending.value = { feedback: 3, loaded: true };
+    expect(liveNavBadges.value['ops-hub']).toBe('4');
+  });
+
+  it('R11：反馈先到、公告还没加载完时不出半套汇总（3 不抢跑）；两端就绪才出真实和', () => {
+    liveOpsPending.value = { feedback: 3, loaded: true };
+    liveAnnouncements.value = [];
+    liveAnnouncementsLoaded.value = false;
+    expect(liveNavBadges.value).toEqual({});
+    // 公告端带 1 条草稿回来 → 3 + 1 = 4（不再先出 3 再跳 4）
+    liveAnnouncements.value = [{ status: 'draft' } as never];
+    expect(liveNavBadges.value['ops-hub']).toBe('4');
+    // 公告端已加载且为 0 草稿 → 真实值就是反馈数 3
+    liveAnnouncements.value = [];
+    liveAnnouncementsLoaded.value = true;
+    expect(liveNavBadges.value['ops-hub']).toBe('3');
+  });
+
+  it('R11：两域 loaded 且均为 0 → 不挂角标（没有待办不需要 0 占位）', () => {
+    liveOpsPending.value = { feedback: 0, loaded: true };
+    liveAnnouncements.value = [];
+    liveAnnouncementsLoaded.value = true;
+    expect(liveNavBadges.value).toEqual({});
+  });
+
+  it('R11：setLiveOpsPendingCounts(null) 不把未加载状态改写成 loaded，也不清零已有真实值', () => {
+    liveOpsPending.value = { feedback: 0, loaded: false };
+    setLiveOpsPendingCounts({ feedback: null });
+    expect(liveOpsPending.value).toEqual({ feedback: 0, loaded: false });
+    liveOpsPending.value = { feedback: 2, loaded: true };
+    setLiveOpsPendingCounts({ feedback: null });
+    expect(liveOpsPending.value).toEqual({ feedback: 2, loaded: true });
+    setLiveOpsPendingCounts({ feedback: 1 });
+    expect(liveOpsPending.value).toEqual({ feedback: 1, loaded: true });
   });
 
   it('异常角标集合覆盖待办 / 健康 / 执行失败；执行日志仍保留报警语义', () => {

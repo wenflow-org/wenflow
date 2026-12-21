@@ -133,9 +133,49 @@ describe('外部检索面板', () => {
     listMock.mockRejectedValue(new Error('network down'))
     const wrapper = await mountPanel()
     expect(wrapper.text()).toContain('启停状态未读取')
-    expect(wrapper.find('.mk-switch').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('.mk-switch').text()).toContain('—')
-    expect(wrapper.find('.mk-switch').text()).not.toContain('启用')
+    // R11：状态未知不画「绿色开轨 + —」的假开关，只留中性灰占位（说明在 title / aria-label）。
+    expect(wrapper.find('.mk-switch').exists()).toBe(false)
+    expect(wrapper.find('.mk-switch--on').exists()).toBe(false)
+    const unknown = wrapper.find('.xsp__state-unknown')
+    expect(unknown.exists()).toBe(true)
+    expect(unknown.text()).toBe('—')
+    expect(unknown.attributes('title')).toBe('启停状态读取失败，当前值未知')
+    expect(unknown.attributes('aria-label')).toBe('启停状态读取失败，当前值未知')
+    expect(wrapper.text()).not.toContain('启用')
+    wrapper.unmount()
+  })
+
+  it('加载中：只一处服务读取占位；启停先给中性 —，不提前亮绿色开轨', async () => {
+    let resolveConfig!: (value: unknown) => void
+    let resolveList!: (value: unknown) => void
+    configMock.mockReturnValue(new Promise((resolve) => { resolveConfig = resolve }))
+    listMock.mockReturnValue(new Promise((resolve) => { resolveList = resolve }))
+    const wrapper = mount(ExternalSearchPanel, { global: { stubs: { teleport: true } }, attachTo: document.body })
+    await nextTick()
+    // 首帧：配置未到 → 正文「正在读取服务配置…」；启停未到 → 中性灰 —（不画开关）。
+    expect(wrapper.find('.xsp__empty').text()).toBe('正在读取服务配置…')
+    expect(wrapper.find('.mk-switch').exists()).toBe(false)
+    expect(wrapper.find('.mk-switch--on').exists()).toBe(false)
+    expect(wrapper.find('.xsp__state-unknown').text()).toBe('—')
+    expect(wrapper.find('.xsp__state-unknown').attributes('title')).toBe('正在读取启停状态')
+    expect(wrapper.text().match(/读取中…/g) ?? []).toHaveLength(0)
+
+    // 配置先到、启停后到：摘要可显示，但开关仍不提前画（否则会先亮绿再翻成真实状态）。
+    resolveConfig({ data: { data: { plugins: [webConfig()] } } })
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.find('.xsp__facts').text()).toContain('TinyFish')
+    expect(wrapper.find('.mk-switch').exists()).toBe(false)
+    expect(wrapper.find('.xsp__state-unknown').attributes('title')).toBe('正在读取启停状态')
+
+    // 启停真值落地（启用）后才渲染带可见状态词的开关。
+    resolveList({ data: { data: { states: { web: true }, groups: [] } } })
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.find('.xsp__state-unknown').exists()).toBe(false)
+    expect(wrapper.find('.mk-switch').exists()).toBe(true)
+    expect(wrapper.find('.mk-switch').classes()).toContain('mk-switch--on')
+    expect(wrapper.find('.mk-switch').text()).toContain('启用')
     wrapper.unmount()
   })
 
@@ -222,6 +262,9 @@ describe('外部检索面板', () => {
     expect(wrapper.text()).toContain('backend down')
     expect(wrapper.text()).toContain('服务配置读取失败')
     expect(wrapper.find('.xsp__error').exists()).toBe(true)
+    // 配置没读到时不借绿色开关冒充健康：仍是中性占位，说明指向配置失败。
+    expect(wrapper.find('.mk-switch').exists()).toBe(false)
+    expect(wrapper.find('.xsp__state-unknown').attributes('title')).toBe('服务配置读取失败，暂无法确认启停状态')
     wrapper.unmount()
   })
 })

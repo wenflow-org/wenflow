@@ -18,7 +18,7 @@
             <dd :title="line.v">{{ line.v }}</dd>
           </div>
         </dl>
-        <p v-else class="xsp__empty">{{ configFailed ? '服务配置读取失败' : loading ? '读取中…' : '尚未配置搜索服务' }}</p>
+        <p v-else class="xsp__empty">{{ configFailed ? '服务配置读取失败' : loading ? '正在读取服务配置…' : '尚未配置搜索服务' }}</p>
       </div>
 
       <div class="xsp__foot">
@@ -30,12 +30,23 @@
           @click="testProviders"
         >{{ cardTesting ? '测试中…' : '测试' }}</button>
         <button type="button" class="mk-btn mk-btn--sm" @click="openConfig">配置</button>
+        <!-- 启停状态未落地（读取中 / 配置或状态读取失败）时不画一枚「先亮绿、后翻面」的开关：
+             enabled 初值不是真值，开态绿轨配「—」会被读成健康状态（R11）。
+             改用中性灰 dash，并把「读取中 / 未知」写进 title 与 aria-label；
+             状态真实读完（启用 / 停用 / 待配置）后才渲染 MkSwitch 并给可见状态词。 -->
+        <span
+          v-if="stateUnknown"
+          class="xsp__state-unknown"
+          role="status"
+          :title="stateUnknownTitle"
+          :aria-label="stateUnknownTitle"
+        >—</span>
         <MkSwitch
+          v-else
           :model-value="enabled"
-          :state-text="loading || configFailed || stateFailed ? '—' : enabled ? (health.bad ? '待配置' : '启用') : '停用'"
+          :state-text="enabled ? (health.bad ? '待配置' : '启用') : '停用'"
           :tone="enabled && health.bad ? 'warn' : 'default'"
-          :title="stateFailed || configFailed ? '启停状态尚未成功读取，请先重试' : loading ? '正在读取启停状态…' : enabled && health.bad ? '允许先开后配：调用会失败，补齐搜索 / 抓取服务密钥后自动恢复' : undefined"
-          :disabled="loading || configFailed || stateFailed"
+          :title="enabled && health.bad ? '允许先开后配：调用会失败，补齐搜索 / 抓取服务密钥后自动恢复' : undefined"
           :busy="toggling"
           aria-label="联网搜索开关"
           @update:model-value="toggleEnabled"
@@ -172,10 +183,13 @@ interface PluginConfig {
 }
 
 const config = ref<PluginConfig | null>(null)
-const loading = ref(false)
+/* 首帧就按「读取中」渲染：此前 loading 初值 false，mount 前会闪一帧「尚未配置搜索服务」。 */
+const loading = ref(true)
 const configFailed = ref(false)
 const configErrorText = ref('')
-const enabled = ref(true)
+/* enabled 初值不可用 true：真值是 loadState() 返回的 states.web，读取完成前它只是占位。 */
+const enabled = ref(false)
+const stateReading = ref(true)
 const stateFailed = ref(false)
 const toggling = ref(false)
 /* 卡面直测（2026-12-13）：此前只有打开配置弹窗才能知道服务通不通，
@@ -205,6 +219,15 @@ function summaryOf(cfg: PluginConfig): Array<{ k: string; v: string }> {
 }
 
 const summary = computed(() => (config.value ? summaryOf(config.value) : []))
+
+/** 启停开关只在「配置 + 启停状态都读到」后渲染；其余情况给中性占位，不拿绿色轨道假装已启用。 */
+const stateUnknown = computed(() => loading.value || configFailed.value || stateReading.value || stateFailed.value)
+const stateUnknownTitle = computed(() => {
+  if (stateFailed.value) return '启停状态读取失败，当前值未知'
+  if (configFailed.value) return '服务配置读取失败，暂无法确认启停状态'
+  if (stateReading.value) return '正在读取启停状态'
+  return '正在读取服务配置'
+})
 
 /** 只判各通道当前选择：选中的服务缺密钥才算「跑不起来」 */
 const health = computed<{ bad: boolean; label: string }>(() => {
@@ -271,6 +294,7 @@ async function loadConfig() {
 }
 
 async function loadState() {
+  stateReading.value = true
   stateFailed.value = false
   try {
     const res = await adminPluginsApi.list()
@@ -278,6 +302,8 @@ async function loadState() {
     if (states && typeof states === 'object') enabled.value = (states as Record<string, boolean>).web !== false
   } catch {
     stateFailed.value = true
+  } finally {
+    stateReading.value = false
   }
 }
 
@@ -480,6 +506,17 @@ defineExpose({ refresh })
 .xsp__facts dd { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-weight: 600; }
 .xsp__sep { width: 1px; height: 14px; background: var(--mk-line); flex: none; }
 .xsp__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+/* 启停状态未知/读取中的中性占位：不画开关轨道，不借用健康绿；说明挂 title / aria-label。 */
+.xsp__state-unknown {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  cursor: help;
+}
 .xsp__foot {
   display: flex;
   align-items: center;

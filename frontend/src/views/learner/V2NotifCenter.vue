@@ -118,27 +118,18 @@
               <span>已完成记录加载失败</span>
               <button type="button" class="nc__retry" @click="refresh">重试</button>
             </div>
-            <!-- 课堂两档（2026-11-03）：由服务端给的 lastActiveAt/activity 判定，与断线恢复窗口同源。
-                 不叫「进行中/运行中」混排——那会和后台任务的「运行中」读成一回事，故两档都冠以「课堂」。 -->
-            <div v-if="liveSessions.length" class="nc__section">
-              <div class="nc__section-label">课堂进行中</div>
-              <div v-for="s in liveSessions" :key="s.sessionId" class="nc__task">
+            <!-- 可继续的课堂（2026-12-21 R11）：不再按 activity 拆成两档容易误读的「进行中/空闲中」——
+                 activity 只是最近活跃度，不是会话状态（paused 会被说成进行中、timeout 被说成空闲中）。
+                 段标题只说「可继续」，每行状态徽章与学习历史/后台教学会话同源（teachingSessionStatusLabel）。 -->
+            <div v-if="openSessions.length" class="nc__section">
+              <div class="nc__section-label">可继续的课堂</div>
+              <div v-for="s in openSessions" :key="s.sessionId" class="nc__task">
                 <div class="nc__task-content">
                   <div class="nc__task-row">
                     <strong>{{ s.topic || s.subject || '未命名课堂' }}</strong>
+                    <span class="nc__session-status" :class="`nc__session-status--${sessionStatusTone(s.status)}`">{{ openSessionStatus(s) }}</span>
                   </div>
-                  <span class="nc__task-detail">{{ openSessionDetail(s) }}</span>
-                </div>
-              </div>
-            </div>
-            <div v-if="idleSessions.length" class="nc__section" :class="{ 'nc__section--border': liveSessions.length }">
-              <div class="nc__section-label">课堂空闲中</div>
-              <div v-for="s in idleSessions" :key="s.sessionId" class="nc__task">
-                <div class="nc__task-content">
-                  <div class="nc__task-row">
-                    <strong>{{ s.topic || s.subject || '未命名课堂' }}</strong>
-                  </div>
-                  <span class="nc__task-detail">{{ idleSessionDetail(s) }}</span>
+                  <span class="nc__task-detail">{{ sessionDetail(s) }}</span>
                 </div>
               </div>
             </div>
@@ -146,7 +137,7 @@
             <!-- 进行中任务（2026-11-06 走查 图5）：段标题「▶ 运行中」已删——tab 已写
                  「AI 任务 · N 进行中」，卡片标题再说「正在生成学习路径」就是第三、四遍同一句。
                  现在一条任务只说两层：标题=正在生成的路径方向名，副文=正在做什么。 -->
-            <div v-if="busyItems.length" class="nc__section" :class="{ 'nc__section--border': liveSessions.length || idleSessions.length }">
+            <div v-if="busyItems.length" class="nc__section" :class="{ 'nc__section--border': openSessions.length }">
               <div v-for="item in busyItems" :key="item.key" class="nc__task nc__task--running">
                 <div class="nc__task-bar"></div>
                 <div class="nc__task-content">
@@ -245,7 +236,8 @@
 /**
  * V2NotifCenter：通知 + AI 任务 合并中心（导航栏单铃铛入口）
  * - 铃铛：无边框圆形（初始风格），通知未读红点数字、AI 任务运行中脉冲环
- * - 面板：Tab 切换「通知」/「AI 任务」，默认落在有内容的一栏
+ * - 面板：Tab 切换「通知」/「AI 任务」，首次打开固定落「通知」；只有用户手动切换或
+ *   ?notifTab=tasks|notif 深链才改变落点（加载完不按内容自动跳 tab，2026-12-21 R11）
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -258,7 +250,8 @@ import { getAgentLogs } from '@/api/userCustom';
 import { toFeed, unwrapLogs, type FeedEvent } from './v2NotifCenter.feed';
 import { onTabRowKeydown } from '@/utils/rovingTablist';
 import { SHOW_USER_AGENT_LOGS } from '@/views/user/settings-features';
-import { absoluteTime, openSessionDetail, idleSessionDetail } from './v2NotifCenter.helpers';
+import { absoluteTime, sessionDetail } from './v2NotifCenter.helpers';
+import { teachingSessionStatusLabel } from '@/utils/teachingSessionStatus';
 
 const router = useRouter();
 
@@ -277,7 +270,7 @@ function onTabKeydown(e: KeyboardEvent): void {
 }
 
 const tab = ref<'notif' | 'tasks'>('notif');
-/** 用户是否手动选过页签：刷新回来后只在未手动选择时重算默认落点 */
+/** 用户是否手动选过页签：手动选过之后，重开面板/数据回来都不再改落点 */
 let tabTouched = false;
 const rootRef = ref<HTMLElement | null>(null);
 const bellRef = ref<HTMLButtonElement | null>(null);
@@ -442,14 +435,9 @@ async function collectBusy(): Promise<void> {
 }
 
 /**
- * 「可继续的课堂」——原先这些会话被塞进「运行中 / AI 任务进行中」，还挂着进度条动画：
- * 课堂**不是后台任务**，没有任何东西在跑；而 `sessions/active` 只给 startTime/messageCount、
- * **不给最近活跃时间**，所以「进行中」是面板验证不了的宣称。真人走查实锤：面板说「课堂进行中」
- * 而路径列表说「待开始」（那条会话是数据残留 + 2h 空闲回收窗口内的）。
- *
- * 现在：服务端补上 `lastActiveAt`（每会话最近一条消息时间）并按断线恢复窗口判出 `activity`，
- * 面板只做两件事——进行中的课说「始于几点 · 已几轮」，空闲中的课说「最近活跃多久前 · 已几轮」。
- * 阈值不在前端：档位口径与 RECOVERY_WINDOW_MS 同源（见后端 sessions/active 路由注释）。
+ * 「可继续的课堂」——这些会话不是后台任务，不进 busyItems/角标。
+ * 2026-12-21 R11：状态词只认服务端 `status`（经 teachingSessionStatusLabel 与学习历史/后台同源）；
+ * `activity`/`lastActiveAt` 只用于副文说明最近活跃，不再拿 activity 分「进行中/空闲中」两档。
  */
 async function collectOpenSessions(): Promise<void> {
   try {
@@ -461,10 +449,18 @@ async function collectOpenSessions(): Promise<void> {
   }
 }
 
-/** 进行中：服务端判定的 activity（缺字段按 active，保持旧接口行为不变） */
-const liveSessions = computed(() => openSessions.value.filter((s) => s.activity !== 'idle'));
-/** 空闲中：最近活跃已超过断线恢复窗口，课还在、可以接着上 */
-const idleSessions = computed(() => openSessions.value.filter((s) => s.activity === 'idle'));
+/** 课堂状态徽章文案：只认服务端 status（与历史/后台同一字典）；缺 status 的旧接口不猜状态 */
+function openSessionStatus(s: ActiveSessionInfo): string {
+  return teachingSessionStatusLabel(s.status) || '状态未知';
+}
+/** 状态徽章色调（仅视觉分组，不改词）：进行中蓝 / 已暂停琥珀 / 已超时红 / 其它中性 */
+function sessionStatusTone(status?: string): 'active' | 'paused' | 'timeout' | 'muted' {
+  const key = String(status || '').toLowerCase();
+  if (key === 'active' || key === 'in_progress') return 'active';
+  if (key === 'paused') return 'paused';
+  if (key === 'timeout') return 'timeout';
+  return 'muted';
+}
 async function refresh() {
   if (refreshing.value) return;
   refreshing.value = true;
@@ -546,24 +542,23 @@ function selectTab(next: 'notif' | 'tasks') {
   tabTouched = true;
   tab.value = next;
 }
-function pickDefaultTab() {
+/** 深链：?notifTab=tasks|notif 显式指定落点；只在用户尚未手动切过页签时生效一次 */
+function applyDeepLinkTab() {
   if (tabTouched) return;
-  /* 默认落哪一栏（2026-11-11 走查）：铃铛首先是通知入口。有未读通知就先看通知；
-     没有未读时才让有内容的 AI 任务优先；两者都空则停在通知空态（给出学习入口）。 */
-  const tasksHaveContent = busyItems.value.length > 0 || openSessions.value.length > 0 || feed.value.length > 0;
-  tab.value = unread.value > 0 ? 'notif' : (tasksHaveContent ? 'tasks' : 'notif');
+  try {
+    const q = new URLSearchParams(window.location.search).get('notifTab');
+    if (q === 'tasks' || q === 'notif') tab.value = q;
+  } catch { /* 非浏览器环境/非法 URL：保持默认通知 */ }
 }
 function toggle() {
   if (open.value) { closePanel(); return; }
   syncPanelTop();
   open.value = true;
-  tabTouched = false;
-  pickDefaultTab();
+  applyDeepLinkTab();
   if (!notifItems.value.length) void notifLoad();
-  // 打开时触发一次完整刷新（路径概览 / 活跃课堂 / 记录流），数据回来后重算默认页签，
-  // 并按最新 busy 状态重排轮询节奏。
+  // 打开时触发一次完整刷新（路径概览 / 活跃课堂 / 记录流），并按最新 busy 状态重排轮询节奏。
+  // 2026-12-21 R11：数据回来不再改 tab——首次打开必须稳定停在「通知」（空态即暂无通知）。
   void refresh().then(() => {
-    if (open.value) pickDefaultTab();
     schedulePoll();
   });
   void nextTick(() => panelRef.value?.focus({ preventScroll: true }));
@@ -844,6 +839,24 @@ onBeforeUnmount(() => {
 .nc__task-bar--muted { background: color-mix(in srgb, var(--ink) 22%, transparent); }
 .nc__task-row { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .nc__task-row strong { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); }
+/* R11：课堂状态徽章——与学习历史/后台教学会话同一套词（teachingSessionStatusLabel），
+   只在这里用颜色再分档（进行中蓝 / 已暂停琥珀 / 已超时红）。 */
+.nc__session-status {
+  flex: none;
+  margin-left: auto;
+  font-size: calc(11.5px * var(--mk-fs-scale));
+  font-weight: 700;
+  line-height: 1.5;
+  padding: 1px 8px;
+  border-radius: var(--wf-radius-pill);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--surface);
+  white-space: nowrap;
+}
+.nc__session-status--active { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 38%, var(--line)); background: color-mix(in srgb, var(--blue) 9%, transparent); }
+.nc__session-status--paused { color: var(--amber-ink); border-color: color-mix(in srgb, var(--amber) 42%, var(--line)); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+.nc__session-status--timeout { color: var(--red-ink); border-color: color-mix(in srgb, var(--red) 42%, var(--line)); background: color-mix(in srgb, var(--red) 9%, transparent); }
 .nc__task-label {
   flex: none;
   font-size: calc(13px * var(--mk-fs-scale));

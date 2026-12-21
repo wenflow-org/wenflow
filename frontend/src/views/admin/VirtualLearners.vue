@@ -387,8 +387,8 @@
         min
         :title="samples.length ? '当前筛选无虚拟学习者' : '还没有派生过虚拟学习者'"
         :description="samples.length ? '换一个状态或清空搜索词再看。' : '从学习者卡库派生一个，用来跑仿真教学。'"
-        :action-text="isFiltered && samples.length ? '清除筛选' : '派生学习者'"
-        @action="isFiltered && samples.length ? clearFilters() : openDerivePicker()"
+        :action-text="isFiltered && samples.length ? '清除筛选' : ''"
+        @action="clearFilters()"
       />
       <!-- 客户端分页（统一 mk-pagination 页码器）：筛选后按页切片。
            2026-11-09 审计 C：只要列表有行就渲染（哪怕只有 1 页）——此前守卫是

@@ -1,4 +1,5 @@
 /** 反馈域枚举 → 中文展示与时间格式（列表页 / 详情弹窗共用，R10 从 Feedback.vue 拆出） */
+import { formatAppDateTime } from '../appClock'
 const STATUS_LABEL: Record<string, string> = { new: '待处理', triaged: '已分流', resolved: '已解决', dismissed: '已忽略' }
 
 export const statusLabel = (s: string) => STATUS_LABEL[s] || s || '—'
@@ -73,11 +74,9 @@ export const difficultyFitText = (v: string) => dictText(DIFFICULTY_FIT_TEXT, v)
 export const uiTypeText = (v: string) => dictText(UI_TYPE_TEXT, v)
 export const reasonText = (v: string) => dictText(REASON_TEXT, v)
 
-/** 绝对时间（反馈列表/弹窗只有相对时间，无法回溯核对；审核 #169）：YYYY-MM-DD HH:mm */
+/** 绝对时间（反馈列表/弹窗只有相对时间，无法回溯核对；审核 #169）：YYYY-MM-DD HH:mm。
+ *  2026-12-21 R11：改走应用时区（appClock），PST 浏览器不再把北京时间凌晨读成前一天。 */
 export function fmtDateTime(iso: string): string {
   if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return formatAppDateTime(iso) || '—'
 }

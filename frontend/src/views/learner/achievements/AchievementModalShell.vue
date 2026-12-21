@@ -97,7 +97,9 @@ onBeforeUnmount(() => {
   position: fixed; inset: 0; z-index: 80;
   display: grid; place-items: center;
   padding: 16px;
-  background: color-mix(in srgb, var(--ink) 45%, transparent);
+  /* 2026-12-21 R11：原 --ink 45% 遮罩在暗色下反向变成亮灰雾面（ink 翻成浅色，叠在深色页上发白）。
+     对齐全局 .mk-modal：统一走 --wf-overlay（浅色 rgba(15,23,42,.45) / 暗色 rgba(3,7,14,.62)）。 */
+  background: var(--wf-overlay);
 }
 .ach-modal__panel {
   position: relative;
@@ -124,11 +126,11 @@ onBeforeUnmount(() => {
 .ach-modal__close:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 .ach-modal__close:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
-  .ach-modal { animation: ach-mask-in 0.16s ease both; }
+  /* 2026-12-21 R11：遮罩不做 opacity 淡入（首帧须到位，对齐 mk-modal 12-21 修复）；
+     面板入场只做位移+缩放，不动 opacity（否则首帧半透明会透出底页）。 */
   .ach-modal__panel { animation: ach-panel-in 0.18s var(--wf-ease-out, ease) both; }
 }
-@keyframes ach-mask-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes ach-panel-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes ach-panel-in { from { transform: translateY(6px) scale(0.98); } to { transform: none; } }
 @media (max-width: 640px) {
   .ach-modal { padding: 10px; align-items: end; }
   .ach-modal__panel { width: 100%; max-height: calc(100vh - 20px); padding: 18px 16px; }

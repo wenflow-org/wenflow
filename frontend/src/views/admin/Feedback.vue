@@ -63,11 +63,14 @@
                  这里不再放第二枚开关，视图随 :include-test 联动。 -->
           </div>
           <span class="mk-card__head-right">
-            <!-- 嵌入运营中心后页级 KPI 已撤（2026-12-05 方案 A）：总数收进本页工具栏，
-                 与「成就」页的轻量读数同一形态。失败时不报旧数。 -->
-            <span v-if="!loadFailed && !loading" class="mk-card__meta">共 {{ total }} 条</span>
-            <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
-            <MkFilterSearch v-model="keyword" placeholder="搜索学习者 / 评论 / 任务" />
+            <!-- 2026-12-21 R11：卡头「共 N 条」与分页器「共 N 条 · 第 P / T 页」同屏复读同一个数
+                 （未筛选时同源；筛选后又与「命中 x / y」叠成三套读法）。总数改由分页器单源承担，
+                 卡头不再挂计数；筛选差异仍由下方「命中 x / y 条」交代。加载/失败时自然也不报旧数。 -->
+            <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位。
+                 2026-12-21 R11：占位词只列真实可搜字段。列表没有独立的「任务」列，taskId 是
+                 详情弹窗里可复制的「任务 ID」；写明「任务 ID」后不会再被读成「按任务标题搜」
+                 而误判搜索失效（关键词匹配 userName / userEmail / comment / taskId）。 -->
+            <MkFilterSearch v-model="keyword" placeholder="搜索学习者 / 评论 / 任务 ID" />
             <!-- 口径（真实/测试）由左侧开关自明，meta 只报「筛选命中 / 本页行数」这一个事实
                  （2026-10-19 用户走查「这个小文案不要」删掉前置的（真实）复读）。
                  2026-10-26 动线收口：只在真筛过（命中 < 已载入）时才出——未筛时它与分页器
@@ -138,7 +141,7 @@
                 <span v-else class="mk-na">—</span>
               </td>
               <td><span class="mk-badge" :class="statusBadge(r.status)">{{ statusLabel(r.status) }}</span></td>
-              <td><span class="mk-cell-sub mk-cell-value" :title="fmtDateTime(r.createdAtRaw)">{{ r.createdAt }}</span></td>
+              <td><span class="mk-cell-sub mk-cell-value" :title="fmtAppDateFull(r.createdAtRaw)">{{ r.createdAt }}</span></td>
               <td>
                 <div class="mk-actions">
                   <button type="button" class="mk-link" @click.stop="openDetail(r)">处理</button>
@@ -184,8 +187,9 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { isLive, intent, openSubPage } from './store'
-import { timeAgo, isPageCacheFresh, markPageFetched } from './live'
+import { isPageCacheFresh, markPageFetched } from './live'
 import { adminFeedbackApi } from '@/api/adminApi'
+import { fmtAppDateFull } from './appDate'
 import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
@@ -210,15 +214,19 @@ const loading = ref(false)
 /** live 拉取失败 → 行内错误态（区别于真正无数据的空态） */
 const loadFailed = ref(false)
 const rows = ref<Row[]>([])
-const total = ref(0)
 const pendingCount = ref(0)
 const recent30 = ref<number | null>(null)
+/** 首次列表成功返回前不向宿主上报计数：initial pendingCount=0 只是 ref 默认值，
+ *  若像旧实现那样 immediate emit，运营中心一挂载就会把侧栏已加载好的真实待办数
+ *  （如 3）重置成 0/草稿数——实测角标先 3 后消失/变 1 再变回 3 的闪动（R11）。
+ *  失败时同样不上报（保留上一次真实值，宿主有自己的失败态）。 */
+const countReady = ref(false)
 
 /** 宿主域计数徽章（embedded 才消费）：只报「待处理」——角标位天然被读作待办量，
     此前报总数（含已解决/已忽略），与运营待办的「待处理反馈」不同源。 */
-watch([pendingCount, total], ([pending]) => {
-  emit('count', pending)
-}, { immediate: true })
+watch([pendingCount, countReady], ([pending, ready]) => {
+  if (ready) emit('count', pending)
+})
 const keyword = ref('')
 const statusFilter = ref('')
 const lowOnly = ref(false)
@@ -296,8 +304,9 @@ function mapRow(f: Record<string, unknown>): Row {
     taskId: String(f.taskId || ''),
     sessionId: String(f.sessionId || ''),
     status: (f.status as Status) || 'new',
-    /* 列表显示相对时间；原始 ISO 留底供 title 与弹窗事实格查绝对值（审核 #169） */
-    createdAt: timeAgo(String(f.createdAt || '')),
+    /* 2026-12-21 R11：时间列统一为绝对时间 YYYY-MM-DD HH:mm（应用时区）——
+       timeAgo 同列混「昨天 / 29 天前 / YYYY-MM-DD」无法核对，title 另给精确到秒的完整时刻。 */
+    createdAt: fmtDateTime(String(f.createdAt || '')),
     createdAtRaw: String(f.createdAt || ''),
     /* 列表响应带齐详情字段时，弹窗可直接完整渲染（不再等 getDetail 再补字段） */
     ...detailFieldsOf(f),
@@ -378,10 +387,11 @@ async function load(force?: boolean) {
     ])
     const body = listRes.data?.data ?? listRes.data ?? []
     rows.value = (Array.isArray(body) ? body : body.items || []).map(mapRow)
-    total.value = Number(listRes.data?.pagination?.total ?? rows.value.length)
     pendingCount.value = Number(newRes?.data?.pagination?.total ?? rows.value.filter((r) => r.status === 'new').length)
     const trend = trendRes?.data?.data ?? trendRes?.data
     recent30.value = Array.isArray(trend) ? trend.reduce((s: number, d: Record<string, unknown>) => s + Number(d.count || d.total || 0), 0) : null
+    /* 数据真正就位后才允许上报（watch 会在同一 flush 里带着最新 pendingCount 发一次） */
+    countReady.value = true
   } catch (e) {
     loadFailed.value = true
   } finally {

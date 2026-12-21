@@ -32,6 +32,8 @@ export const STORAGE_KEYS = {
   WF_PATHS_HIDDEN_COLS_V2: 'wf_paths_hidden_cols_v2',
   WF_SKILLS_LIST_SORT: 'wf_skills_list_sort',
   WF_TEACHING_HIDDEN_COLS_V3: 'wf_teaching_hidden_cols_v3',
+  /** 2026-12-21 R11：开始时间列改为全宽度默认可见，升 v4 避免旧本地配置把 start 继续隐藏 */
+  WF_TEACHING_HIDDEN_COLS_V4: 'wf_teaching_hidden_cols_v4',
   WF_TEST_HIDDEN_COLS: 'wf_test_hidden_cols',
   WF_TEST_HIDDEN_COLS_LOCKED_OLD: 'wf_test_hidden_cols_locked_old',
   WF_TEST_SORT: 'wf_test_sort',

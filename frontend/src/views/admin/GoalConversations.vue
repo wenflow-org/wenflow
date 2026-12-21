@@ -1025,10 +1025,7 @@ onMounted(() => {
    fixed 档下 min-width/max-width 同时生效意味着列宽 = clamp(240, 30%, 390)，
    表格余量仍按各列 width 权重分摊，不会全堆进首列。 */
 /* 2026-12-12 高分辨率走查：fixed 布局不认 th 上的 max-width（列宽仍是 30%，2560 下 735px），
-   而摘要文字又被 .mk-cell-text--wrap 的 320px 封顶——列里一半是空的、长句照旧被切。
-   列宽保持 30%（min() 百分比在 fixed 表格里会被当成 auto，实测首列直接吃掉 73%，已回退）；
-   表体首列文字改由下面的 min(100%, 560px) 跟着列宽走（选择器落 td：gc-c-summary 只挂在 th 上，
-   旧规则写在 .gc-c-summary 上从未命中单元格）。 */
+   表体首列文字改由下面的 min(100%, 560px) 跟着列宽走（选择器落 td：gc-c-summary 只挂在 th 上）。 */
 .gc-c-summary { width: 30%; min-width: 240px; }
 .gc-c-user { width: 170px; }
 /* 状态格容纳状态徽章 + 异常态「未生成路径」（两枚并排约 129px + 单元格内衬）；
@@ -1039,6 +1036,9 @@ onMounted(() => {
 .gc-c-stage-date { width: 92px; }
 .gc-c-created { width: 84px; }
 /* 操作列宽度由全局 .mk-c-act 统一（2026-10-27） */
+/* 2026-12-21 R11：操作列表头/动作改左对齐（与公告表同判例；原右对齐只压在 ⋯ 上，「详情」上方像空白表头） */
+.gc-table th.mk-c-act { text-align: left; }
+.gc-table .mk-actions { justify-content: flex-start; }
 .gc-table .gc-c-summary-cell .mk-cell-text--wrap {
   min-width: 0;
   /* 40em ≈ 40 个汉字/行，随字号档同步放大；列宽不够时回落到 100% */

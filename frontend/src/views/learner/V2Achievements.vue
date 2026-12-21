@@ -470,11 +470,23 @@ onMounted(() => {
 .ach-card--locked {
   opacity: 0.78;
   border-style: dashed;
-  background: color-mix(in srgb, var(--ink) 2%, var(--surface));
+  /* 2026-12-21 R11：原 --ink 2% 混底在暗色下会反向提亮（ink 翻成浅色）→ 未解锁卡底比已解锁还亮。
+     改用 canvas 混 surface：浅色/暗色都稳定比卡面略暗，方向不再随主题翻转。 */
+  background: color-mix(in srgb, var(--canvas) 45%, var(--surface));
 }
 .ach-card--unlocked {
   border-color: color-mix(in srgb, var(--green) 32%, var(--line));
 }
+/* 2026-12-21 R11 暗色：已解锁卡必须明显更亮更可读，未解锁卡整体压暗一档。
+    · 已解锁卡底抬亮（ink 5% 混 surface）+ 绿色描边加强；
+    · 未解锁图标从纯白 --ink 降到 --muted（锁定卡不再因白图标显得比解锁卡亮）；
+    · 里程碑图标在暗色下与 --ink 混合提亮（原 --accent #a78bfa 压淡紫底 ~5.1:1，提亮后 6.9:1）。 */
+html[data-theme='dark'] .ach-card--unlocked {
+  background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+  border-color: color-mix(in srgb, var(--green) 55%, var(--line));
+}
+html[data-theme='dark'] .ach-card__icon--locked { color: var(--muted); }
+html[data-theme='dark'] .ach-card__icon--milestone { color: color-mix(in srgb, var(--accent) 55%, var(--ink)); }
 
 /* ── Unlock stagger animation ── */
 @media (prefers-reduced-motion: no-preference) {
@@ -501,14 +513,18 @@ onMounted(() => {
   position: absolute; top: 8px; right: 8px; z-index: 2;
   width: 32px; height: 32px;
   border-radius: var(--wf-radius-md); border: 0;
-  /* 底色用 ink 派生：写死的 rgba(0,0,0,…) 在暗色下看不见 */
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
-  color: var(--faint);
+  /* 底色用 ink 派生：写死的 rgba(0,0,0,…) 在暗色下看不见。
+     2026-12-21 R11：原 --faint 字 + 5% 底在暗色下对比仅 ~6.3:1 且发灰，改用 --muted 字 + 8% 底；
+     暗色再提亮为 --ink 字 + 10% 底（实测 10.3:1，图标按钮 3:1 与非文本要求之外仍过正文 4.5:1）。 */
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--muted);
   display: grid; place-items: center;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
-.ach-share:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+.ach-share:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); color: var(--ink); }
+html[data-theme='dark'] .ach-share { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+html[data-theme='dark'] .ach-share:hover { background: color-mix(in srgb, var(--ink) 18%, transparent); }
 
 @media (max-width: 1023.98px) {
   /* 32×32 → 44×44（2026-11-11 走查 P2：分享是卡角唯一手势目标，须过移动档 44px 地板） */

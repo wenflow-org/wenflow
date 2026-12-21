@@ -369,8 +369,8 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     const options = filterOptions(wrapper as never, '状态');
     expect(options).toContain('失败（2）');
     expect(options).toContain('已完成（1）');
-    expect(options).toContain('超时（0）');
-    expect(options).toContain('异常（失败 · 收尾失败 · 超时）（2）');
+    expect(options).toContain('已超时（0）');
+    expect(options).toContain('异常（失败 · 收尾失败 · 已超时）（2）');
     // 选中一档后计数不变（仍按未筛窗口）
     await chooseFilter(wrapper as never, '状态', '失败');
     expect(filterOptions(wrapper as never, '状态')).toContain('已完成（1）');
@@ -391,7 +391,7 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     expect(abn.find('.mk-kpi__hint').exists()).toBe(false);
     expect(abn.attributes('title')).toContain('异常堆积');
     expect(abn.attributes('title')).toContain('≥ 10');
-    expect(abn.attributes('title')).toContain('失败 / 收尾失败 / 超时');
+    expect(abn.attributes('title')).toContain('失败 / 收尾失败 / 已超时');
     wrapper.unmount();
   });
 
@@ -604,11 +604,11 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     // 2026-11-02 P2-1：每档带当前窗口的条数（与 KPI 同源；本夹具两行：failed / active 各 1）
     expect(filterOptions(wrapper as never, '状态')).toEqual([
       '全部',
-      '异常（失败 · 收尾失败 · 超时）（1）',
+      '异常（失败 · 收尾失败 · 已超时）（1）',
       '初始化中（0）',
       '进行中（1）',
       '已暂停（0）',
-      '超时（0）',
+      '已超时（0）',
       '已被替代（0）',
       '失败（1）',
       '收尾中（0）',

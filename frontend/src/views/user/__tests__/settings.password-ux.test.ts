@@ -53,9 +53,11 @@ beforeEach(() => {
 });
 
 describe('设置页：修改密码', () => {
-  it('进入页面聚焦当前密码（键盘用户不用先穿过顶部导航）', async () => {
+  it('进入页面不自动抢占焦点（2026-12-21 R11：切进设置页不再 focus 当前密码）', async () => {
     const w = await mountSettings();
-    expect(document.activeElement).toBe(pwdInputs(w)[0].element);
+    expect(document.activeElement).not.toBe(pwdInputs(w)[0].element);
+    // 不主动抢焦点：用户还没做任何操作时焦点留在 body（由用户自己决定 Tab / 点击）
+    expect(document.activeElement).toBe(document.body);
     w.unmount();
   });
 

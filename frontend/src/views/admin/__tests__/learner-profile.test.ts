@@ -44,6 +44,23 @@ describe('isTestAccountUser（测试/虚拟账号识别，与后端同源）', (
     expect(isTestAccountUser({ id: 'u1', name: 'review', email: 'motion@example.com' })).toBe(false);
     expect(isTestAccountUser({})).toBe(false);
   });
+
+  it('2026-12-21 R11：wf_test_ / wenflow_trial 与走查脚本 wf_* 账号族（与后端 TEST_ACCOUNT_PREFIXES 同步）', () => {
+    for (const [name, email] of [
+      ['wf_test_20261219', 'wf_test_20261219@wenflow.local'],
+      ['wenflow_trial_20261220', 'wenflow_trial_20261220@wenflow.local'],
+      ['wf_smoke_1797534986683', 'wf_smoke_1797534986683@wenflow.local'],
+      ['wf_long_1797537029970', 'wf_long_1797537029970@wenflow.local'],
+      ['wf_freeze_live_20261218-1450', 'wf_freeze_live_20261218-1450@wenflow.local'],
+      ['wf_fixboard_long_20261218_1940', 'wf_fixboard_long_20261218_1940@wenflow.local'],
+    ] as [string, string][]) {
+      expect(isTestAccountUser({ id: 'u1', name, email })).toBe(true);
+    }
+    // 相近但不符合约定前缀的真人命名不误伤
+    expect(isTestAccountUser({ id: 'u1', name: 'wenflowfan', email: 'wenflowfan@example.com' })).toBe(false);
+    expect(isTestAccountUser({ id: 'u1', name: 'trial_user', email: 'trial_user@example.com' })).toBe(false);
+    expect(isTestAccountUser({ id: 'u1', name: 'wf_reviewer', email: 'wangfang@example.com' })).toBe(false);
+  });
 });
 
 describe('levelFromXp / levelLabel（等级公式与后端 level.util.ts 一致）', () => {

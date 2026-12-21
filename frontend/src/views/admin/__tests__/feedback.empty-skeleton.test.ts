@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
 const h = vi.hoisted(() => ({
-  list: vi.fn(async () => ({ data: { data: [], pagination: { total: 0 } } })),
+  list: vi.fn(async (): Promise<{ data: { data: unknown[]; pagination: { total: number } } }> => ({ data: { data: [], pagination: { total: 0 } } })),
   trend: vi.fn(async () => ({ data: { data: [] } })),
   intent: null as null | { statusFilter: string; scene: string },
 }))
@@ -31,6 +31,7 @@ vi.mock('../live', () => ({
   timeAgo: () => 'x',
   isPageCacheFresh: () => false,
   markPageFetched: vi.fn(),
+  totalPagesOf: (total: number, pageSize: number) => Math.max(1, Math.ceil(total / Math.max(1, pageSize))),
 }))
 vi.mock('../useEscape', () => ({ useEscape: vi.fn() }))
 vi.mock('../useOverlay', () => ({ useOverlay: vi.fn(), useMaskClose: vi.fn() }))
@@ -51,20 +52,28 @@ describe('反馈中心：空数据保留骨架（回归）', () => {
     w.unmount()
   })
 
-  it('加载中不显示「共 0 条」；列表返回后才显示计数', async () => {
+  it('加载中不显示计数；列表返回后「共 2 条」只在分页器出现一次（R11：卡头不再复读）', async () => {
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
+    const twoRows = [
+      { id: 'fb1', user: { name: '小明', email: 'ming@example.com' }, rating: 5, comment: '', agentId: '', strategy: '', status: 'new', createdAt: '2026-12-20T00:00:00.000Z' },
+      { id: 'fb2', user: { name: '小红', email: 'hong@example.com' }, rating: 4, comment: '', agentId: '', strategy: '', status: 'new', createdAt: '2026-12-19T00:00:00.000Z' }
+    ]
     h.list.mockImplementationOnce(async () => {
       await gate
-      return { data: { data: [], pagination: { total: 1 } } }
+      return { data: { data: twoRows, pagination: { total: 2 } } }
     })
     const w = mount(Feedback)
     await flushPromises()
     expect(w.text()).not.toContain('共 0 条')
+    expect(w.text()).not.toContain('共 2 条')
     expect(w.find('.mk-card__meta').exists()).toBe(false)
     release()
     await flushPromises()
-    expect(w.text()).toContain('共 1 条')
+    // 同一个数只留在分页器（卡头「共 N 条」已撤），同屏不再复读
+    expect(w.text().match(/共 2 条/g)).toHaveLength(1)
+    expect(w.find('.mk-card__head .mk-card__meta').exists()).toBe(false)
+    expect(w.find('.mk-pagination__total').text()).toBe('共 2 条 · 第 1 / 1 页')
     w.unmount()
   })
 

@@ -40,7 +40,7 @@ describe('activityOf', () => {
 
 describe('projectActiveSession', () => {
   const base = {
-    id: 's_1', subject: '英语', topic: '时态', startTime: ago(3 * HOUR), messageCount: 6,
+    id: 's_1', subject: '英语', topic: '时态', startTime: ago(3 * HOUR), messageCount: 6, status: 'active',
   };
 
   it('lastActiveAt 原样透出（面板空闲档要显示「最近活跃多久前」）', () => {
@@ -65,5 +65,18 @@ describe('projectActiveSession', () => {
       now,
     );
     expect(out.activity).toBe('idle');
+  });
+
+  it('R11：status 原样透出，不被 activity 吞掉（paused/timeout 的展示词由前端按 status 同源）', () => {
+    const paused = projectActiveSession({ ...base, status: 'paused', lastActiveAt: ago(HOUR) }, now);
+    expect(paused.status).toBe('paused');
+    // 活跃度仍按时间/结束态分档（只用于副文），不等于状态：paused 近 48h 内 activity 可为 active
+    expect(paused.activity).toBe('active');
+    const timeout = projectActiveSession(
+      { ...base, status: 'timeout', lastActiveAt: ago(HOUR), endTime: ago(2 * HOUR) },
+      now,
+    );
+    expect(timeout.status).toBe('timeout');
+    expect(timeout.activity).toBe('idle');
   });
 });

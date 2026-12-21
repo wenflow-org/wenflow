@@ -449,14 +449,16 @@ describe('模型与接入 · 空态检查', () => {
     w.unmount()
   })
 
-  it('加载中：服务地址与状态显示读取中，不闪未配置/待配置，测试连接禁用', async () => {
+  it('加载中：顶栏只出一处「读取中…」，不闪双份文案/未配置/待配置，测试连接禁用', async () => {
     vueRefs.cfg!.value = null
     vueRefs.failures!.value = {}
     vueRefs.loading!.value = true
     const w = mountPage({ embedded: true, active: true })
     await flushPromises()
     expect(w.find('.ac-topbar__host').text()).toBe('读取中…')
-    expect(w.find('.ac-topbar__state').text()).toBe('读取中…')
+    // R11：host 已是「读取中…」，state 不再复述一遍；同一张卡内只保留一处加载文案。
+    expect(w.find('.ac-topbar__state').exists()).toBe(false)
+    expect(w.find('.ac-topbar').text().match(/读取中…/g) ?? []).toHaveLength(1)
     expect(w.find('.ac-topbar').text()).not.toContain('未配置服务地址')
     expect(w.find('.ac-topbar').text()).not.toContain('待配置')
     const testConnBtn = w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '测试连接')

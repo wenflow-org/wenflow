@@ -94,6 +94,8 @@ const fmtNum = fmtAchNum;
 .ach-detail__icon--milestone { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .ach-detail__icon--efficiency { background: color-mix(in srgb, var(--cyan) 16%, transparent); color: var(--cyan-ink); }
 .ach-detail__icon--social { background: color-mix(in srgb, var(--cyan) 16%, transparent); color: var(--cyan-ink); }
+/* 2026-12-21 R11 暗色：里程碑图标在暗色下与 --ink 混合提亮，避免淡紫压在淡紫底上发暗。 */
+html[data-theme='dark'] .ach-detail__icon--milestone { color: color-mix(in srgb, var(--accent) 55%, var(--ink)); }
 .ach-detail__lock {
   position: absolute; right: -5px; bottom: -5px;
   width: 18px; height: 18px; border-radius: 50%;
@@ -125,5 +127,7 @@ const fmtNum = fmtAchNum;
 .ach-btn:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .ach-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .ach-btn--primary { border-color: transparent; background: var(--blue); color: #fff; }
-.ach-btn--primary:hover { background: var(--blue-deep); }
+/* 2026-12-21 R11：暗色下 --blue-deep 翻成浅蓝 #9db8f5，白字对比仅 ~2.0:1。
+   对齐全站 .btn-primary:hover → 统一用 --wf-color-primary-dark（白字 6.4:1）。 */
+.ach-btn--primary:hover { background: var(--wf-color-primary-dark); }
 </style>
