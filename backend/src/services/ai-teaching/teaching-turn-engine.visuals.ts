@@ -50,6 +50,7 @@ import {
 import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { LessonAnchorCriterion } from './lesson-anchor';
 import type { TeachingTurnOutput } from '../../skills/teaching-turn';
+import { normalizeKnowledgeRefs } from '../../core/knowledge-canvas';
 
 type TurnPhaseParamsShape = Parameters<typeof resolveTurnPhaseView>[0];
 type TurnPhaseResolutionShape = ReturnType<typeof resolveTurnPhaseView>;
@@ -643,6 +644,14 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
     // 2026-12-18 LLM-F1：默认上限 90s（旧 15s 的 6 倍；45s 时真实长课仍有 3/5 次超时），BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调；超时仍 fail-open。
     const visualCanvasTimeoutMs = resolveVisualCanvasTimeoutMs();
     const designStartedAt = Date.now();
+    // D1 typed 生成：从本课 taskKcs 取可信 truthCard 标识（kcId + truthCard.truthCardVersion）；缺任一不传、不编造。
+    // 不传 → prompt 走 legacy html（旧行为不变）；传了 → prompt 优先产 typed knowledgeCanvas，service 校验出处。
+    const boardKnowledgeRefs = normalizeKnowledgeRefs(
+      (Array.isArray(context?.taskKcs) ? context.taskKcs : []).map((kc) => ({
+        kcId: kc?.kcId,
+        truthCardVersion: kc?.truthCard?.truthCardVersion,
+      })),
+    );
     const designPromise = designVisualCanvasBoard({
       task: {
         title: context.taskTitle,
@@ -672,6 +681,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
       lessonAnchor: lessonContract.anchor
         ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c: LessonAnchorCriterion) => c.text) }
         : null,
+      ...(boardKnowledgeRefs.length ? { knowledgeRefs: boardKnowledgeRefs } : {}),
       turnIndex: Math.max(1, countTeachingAssistantTurns(session.messages) + 1),
     }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
 

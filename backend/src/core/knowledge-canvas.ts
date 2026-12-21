@@ -430,6 +430,27 @@ export function isKnowledgeCanvas(input: unknown): input is KnowledgeCanvasV1 {
   return validateKnowledgeCanvas(input).ok;
 }
 
+/**
+ * 规范化「可引用的 truthCard 标识」列表（供 visual-canvas prompt payload 与 typed kcRefs 出处校验共用）。
+ * 只收 { kcId, truthCardVersion } 均为非空字符串的条目：trim、按 (kcId, truthCardVersion) 去重保序。
+ * 不补默认值、不猜测版本——缺任一即丢弃（「不编造」：没有可信标识就不给模型/不认模型的 kcRefs）。
+ */
+export function normalizeKnowledgeRefs(input: unknown): KnowledgeCanvasKcRef[] {
+  const out: KnowledgeCanvasKcRef[] = [];
+  const seen = new Set<string>();
+  for (const raw of Array.isArray(input) ? input : []) {
+    if (!isRec(raw)) continue;
+    const kcId = text(raw.kcId);
+    const truthCardVersion = text(raw.truthCardVersion);
+    if (!kcId || !truthCardVersion) continue;
+    const key = `${kcId}::${truthCardVersion}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ kcId, truthCardVersion });
+  }
+  return out;
+}
+
 export interface KnowledgeCanvasAxisPointPlacement {
   axisId: string;
   side: KnowledgeCanvasAxisSide;

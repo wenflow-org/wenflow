@@ -14,6 +14,7 @@ import { FIGURE_KIND_GUIDE } from './teaching-visual.service';
 import type { BoardIntent } from './board-intent';
 import { BOARD_LESSON_KIND_GUIDE, isDegenerateMatrixFigure } from './board-lesson';
 import { logger } from '../../utils/logger';
+import { normalizeKnowledgeRefs, type KnowledgeCanvasKcRef } from '../../core/knowledge-canvas';
 
 const rawBoardPrompt = loadPromptFile('skill:teaching-board-design')?.systemPrompt || '';
 const visualCanvasMatch = rawBoardPrompt.match(/<!--\s*mode:visual-canvas\s*-->([\s\S]*?)<!--\s*\/mode:visual-canvas\s*-->/);
@@ -269,6 +270,11 @@ export interface VisualCanvasBoardRequest {
   previousBoard?: { title: string; visualSummary: string; html?: string } | null;
   lessonAnchor?: { mainQuestion: string; criteria: string[] } | null;
   turnIndex?: number;
+  /**
+   * D1 typed 生成：本课可引用的 truthCard 标识（kcId + truthCardVersion，来自 context.taskKcs 的 truthCard）。
+   * 仅在非空时进 payload 的 `knowledgeRefs`；缺省 → prompt 走 legacy html（不编造 kcRefs）。
+   */
+  knowledgeRefs?: KnowledgeCanvasKcRef[] | null;
 }
 
 export type VisualCanvasDesignResult =
@@ -277,9 +283,34 @@ export type VisualCanvasDesignResult =
   | { outcome: 'failed'; reason: string };
 
 /**
+ * D1 出处校验：模型 typed `knowledgeCanvas.kcRefs` 必须逐条原样来自输入 `knowledgeRefs`。
+ * 输入没有 refs 却自造 kcRefs、或改写/增补了 kcId/truthCardVersion → 判为不可信 typed：
+ * 调用方丢弃该 knowledgeCanvas 并 fail-open 回退 legacy html（不阻断，不把伪造依据带上板）。
+ * 只做引用完整性校验，不判断学科语义（语义/图型结构仍由 core validateKnowledgeCanvas 判）。
+ */
+export function knowledgeCanvasRefsTrusted(rawCanvas: unknown, knowledgeRefs: readonly KnowledgeCanvasKcRef[]): boolean {
+  if (knowledgeRefs.length === 0) return false;
+  if (!rawCanvas || typeof rawCanvas !== 'object' || Array.isArray(rawCanvas)) return false;
+  const rawRefs = (rawCanvas as { kcRefs?: unknown }).kcRefs;
+  if (!Array.isArray(rawRefs) || rawRefs.length === 0) return false;
+  const allowed = new Set(knowledgeRefs.map((ref) => `${ref.kcId}::${ref.truthCardVersion}`));
+  for (const raw of rawRefs) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+    const kcId = typeof (raw as { kcId?: unknown }).kcId === 'string' ? (raw as { kcId: string }).kcId.trim() : '';
+    const version = typeof (raw as { truthCardVersion?: unknown }).truthCardVersion === 'string'
+      ? (raw as { truthCardVersion: string }).truthCardVersion.trim()
+      : '';
+    if (!kcId || !version || !allowed.has(`${kcId}::${version}`)) return false;
+  }
+  return true;
+}
+
+/**
  * 生成式知识可视化白板（2026-12-10）：
  * 在老师本轮正文定稿并早发（emitEarlyReplyDelta）之后运行，把抽象讲解直接翻译为
  * 语义化 SVG 或带克制微交互的沙箱画布（kind: 'visual-canvas'）。
+ * D1（2026-12-21）：带 knowledgeRefs 时 prompt 优先生成 typed knowledgeCanvas（确定性 SVG + facts）；
+ * 无 refs/坏 typed → fail-open 回退 legacy html（旧行为不变）。
  */
 export async function designVisualCanvasBoard(
   request: VisualCanvasBoardRequest,
@@ -288,6 +319,8 @@ export async function designVisualCanvasBoard(
   if (!VISUAL_CANVAS_SYSTEM) {
     return { outcome: 'failed', reason: 'visual-canvas prompt missing' };
   }
+  // 只把「kcId + truthCardVersion 都非空」的引用交给模型（不补默认值、不编造）；空 → payload 不带该字段。
+  const knowledgeRefs = normalizeKnowledgeRefs(request.knowledgeRefs);
   const previousHtmlClip = request.previousBoard?.html
     ? request.previousBoard.html.slice(0, 8000)
     : undefined;
@@ -297,6 +330,8 @@ export async function designVisualCanvasBoard(
     task: request.task,
     scenario: request.scenario,
     lessonAnchor: request.lessonAnchor ?? null,
+    // 整课恒定 → 放前缀段；缺省时不出现（旧 payload 逐字节不变）。
+    ...(knowledgeRefs.length ? { knowledgeRefs } : {}),
     studentSays: request.studentSays,
     teacherReply: request.teacherReply,
     previousBoard: request.previousBoard
@@ -321,7 +356,7 @@ export async function designVisualCanvasBoard(
           ? p
           : {
               ...p,
-              retryCorrection: `上一次输出未通过校验（${lastReason}）。请严格输出 JSON，且 html 必须包含有效 <svg> 或可视化 <div>，严禁外链 URL、fetch、parent/top 访问、文本输入框或空壳大纲。`,
+              retryCorrection: `上一次输出未通过校验（${lastReason}）。请严格输出 JSON：输入带 knowledgeRefs 时优先输出合法 knowledgeCanvas（schema=knowledge-canvas/v1，kcRefs 原样照抄输入 knowledgeRefs，字段与引用完整）；否则（或给不出合法 typed 时）html 必须包含有效 <svg> 或可视化 <div>。严禁外链 URL、fetch、parent/top 访问、文本输入框或空壳大纲。`,
             }),
         normalizeOutput: (parsed) => parsed,
       }, payload, {
@@ -351,9 +386,21 @@ export async function designVisualCanvasBoard(
       const rawFigure = (out.figure && typeof out.figure === 'object' ? out.figure : out) as Record<string, unknown>;
       const specRaw = (rawFigure.spec && typeof rawFigure.spec === 'object' ? rawFigure.spec : rawFigure) as Record<string, unknown>;
       const action: 'grow' | 'replace' = actionRaw === 'grow' ? 'grow' : 'replace';
+      const specForNormalize: Record<string, unknown> = { ...specRaw, mode: action };
+      // D1 出处校验：typed 的 kcRefs 必须原样来自输入 knowledgeRefs（含「输入无 refs 却自造」→ 不可信）。
+      // 不可信 typed 视为坏 typed：丢掉 knowledgeCanvas，交给 normalize 的 legacy fail-open 路径
+      // （同轮有合法 html 就回落 legacy；没有则判无效重试一次，最终仍失败才 fail-open）。
+      if ('knowledgeCanvas' in specForNormalize && !knowledgeCanvasRefsTrusted(specForNormalize.knowledgeCanvas, knowledgeRefs)) {
+        delete specForNormalize.knowledgeCanvas;
+        logger.warn('[AITeaching] visual-canvas typed knowledgeCanvas 未原样引用输入 knowledgeRefs，已忽略并回退 legacy', {
+          sessionId: context.sessionId,
+          taskId: context.taskId,
+          providedRefCount: knowledgeRefs.length,
+        });
+      }
       const normalized = normalizeTeachingFigureForProbe({
         kind: 'visual-canvas',
-        spec: { ...specRaw, mode: action },
+        spec: specForNormalize,
       });
       if (normalized.figure) {
         const spec = (normalized.figure.spec ?? {}) as Record<string, unknown>;
