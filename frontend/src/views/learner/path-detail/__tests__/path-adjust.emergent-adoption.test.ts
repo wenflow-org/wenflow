@@ -261,4 +261,34 @@ describe('usePathAdjust × A10 课堂补充发现', () => {
     expect(store.items.value[0].state).toBe('accepted');
     w.unmount();
   });
+
+
+  it('清场后自动重试在途期间：确认按钮守卫不再发第二次提交（防 SUPERSEDED 浪费在途生成）', async () => {
+    let resolveRetry!: (v: unknown) => void;
+    const retryPromise = new Promise((resolve) => { resolveRetry = resolve; });
+    learningMock.regeneratePath
+      .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'PATH_MUTATION_HAS_OPEN_SESSION', details: { sessions: [{ sessionId: 's1', title: '旧课' }] } } } } })
+      .mockReturnValueOnce(retryPromise);
+    learningMock.abandonOpenSessions.mockResolvedValue({ success: true, message: '已结束未完成课堂', data: { cleared: [{ sessionId: 's1' }], remaining: [] } });
+    const { w, vm } = mountHost();
+    vm.openMode('reshape');
+    await flushPromises();
+    vm.adjust.adjustText.value = '继续调整';
+    await vm.adjust.submitAdjust();
+    await flushPromises();
+    expect(vm.adjust.blockingSessions.value).toHaveLength(1);
+    const retryP = vm.adjust.clearAllSessionsAndRetry();
+    await flushPromises(); await flushPromises();
+    expect(vm.adjust.retryingAfterClear.value).toBe(true);
+    expect(vm.adjust.blockingSessions.value).toHaveLength(0);
+    expect(learningMock.regeneratePath).toHaveBeenCalledTimes(2);
+    await vm.adjust.submitAdjust();
+    await flushPromises();
+    expect(learningMock.regeneratePath).toHaveBeenCalledTimes(2);
+    expect((learningMock.regeneratePath.mock.calls[1] as unknown[])[2]).toMatchObject({ clearedSessionIds: ['s1'] });
+    resolveRetry({ success: true, data: { status: 'redesigned-stage' } });
+    await retryP; await flushPromises();
+    expect(vm.adjust.retryingAfterClear.value).toBe(false);
+    w.unmount();
+  });
 });

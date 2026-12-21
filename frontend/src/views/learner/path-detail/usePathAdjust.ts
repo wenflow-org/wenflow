@@ -344,7 +344,7 @@ export function usePathAdjust(deps: AdjustDeps) {
       document.querySelector<HTMLTextAreaElement>('.adjust-dialog__textarea')?.focus();
       return;
     }
-    if (adjusting.value) return;
+    if (adjusting.value || retryingAfterClear.value) return;
     adjusting.value = true;
     /* 409 重试闭包在 catch 里也引用起点，故声明提到 try 外（const 在 try 内对 catch 不可见） */
     let fromStageNumber: number | undefined;

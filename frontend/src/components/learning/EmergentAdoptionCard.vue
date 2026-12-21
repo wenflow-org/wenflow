@@ -5,16 +5,30 @@
  * - 勾选 pending → 点「纳入接下来的学习」→ learner-accept 成功后才标 accepted（不可重复点）。
  * - 不阻塞页面：所有请求失败都 fail-open，只在卡内给失败提示。
  */
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { toast } from '@/utils/toast';
 import EmergentAdoptionList from './EmergentAdoptionList.vue';
 import { useEmergentCandidateAdoption } from './useEmergentCandidateAdoption';
 
-const props = defineProps<{ pathId: string }>();
+const props = defineProps<{ pathId: string; sessionId?: string }>();
 const router = useRouter();
 const adoption = useEmergentCandidateAdoption(() => props.pathId, { autoLoad: true });
 const { items, pendingItems, acceptedItems, selectedIds, accepting } = adoption;
+
+/** 本次课堂优先：页面传 sessionId 时，先展示本次的发现；历史待决定收进折叠区，避免“11 条”淹没本次。 */
+const currentSessionItems = computed(() => {
+  const sid = props.sessionId?.trim();
+  if (!sid) return [];
+  return items.value.filter((item) => item.sessionId === sid);
+});
+const historyItems = computed(() => {
+  if (!currentSessionItems.value.length) return [];
+  const sid = props.sessionId?.trim();
+  return items.value.filter((item) => item.sessionId !== sid);
+});
+const primaryItems = computed(() => (currentSessionItems.value.length ? currentSessionItems.value : items.value));
+const primaryPendingCount = computed(() => primaryItems.value.filter((item) => item.state !== 'accepted').length);
 
 const notice = ref<'' | 'success' | 'error'>('');
 watch(() => props.pathId, () => { notice.value = ''; });
@@ -46,19 +60,34 @@ function goAdjustPath() {
         <p class="ea-card__kicker">课堂补充发现</p>
         <h2 id="ea-card-title" class="ea-card__title">这些发现，要纳入接下来的学习吗？</h2>
         <p class="ea-card__desc">
-          课堂里出现、还没纳入本课的新理解或问题。它们只是待验证的线索，是否纳入由你决定；纳入后会在下次调整学习路径时生效。
+          本次课堂或以往课堂里出现、还没纳入本课的新理解或问题。默认先看本次课堂的发现；它们只是待验证的线索，是否纳入由你决定，纳入后会在下次调整学习路径时生效。
         </p>
       </div>
-      <span v-if="pendingItems.length" class="ea-card__count">{{ pendingItems.length }} 条待决定</span>
+      <span v-if="pendingItems.length" class="ea-card__count">
+        {{ currentSessionItems.length ? `本次 ${primaryPendingCount} 条待决定` : `${pendingItems.length} 条待决定` }}
+      </span>
     </header>
 
-    <EmergentAdoptionList
-      :items="items"
-      :selected-ids="selectedIds"
-      :disabled="accepting"
-      id-prefix="eval-emergent"
-      @toggle="adoption.toggle"
-    />
+    <div class="ea-card__primary">
+      <p v-if="currentSessionItems.length" class="ea-card__scope">本次课堂的发现</p>
+      <EmergentAdoptionList
+        :items="primaryItems"
+        :selected-ids="selectedIds"
+        :disabled="accepting"
+        id-prefix="eval-emergent"
+        @toggle="adoption.toggle"
+      />
+    </div>
+    <details v-if="historyItems.length" class="ea-card__history">
+      <summary>另有 {{ historyItems.length }} 条以往课堂的补充发现（点开查看）</summary>
+      <EmergentAdoptionList
+        :items="historyItems"
+        :selected-ids="selectedIds"
+        :disabled="accepting"
+        id-prefix="eval-emergent-history"
+        @toggle="adoption.toggle"
+      />
+    </details>
 
     <p v-if="notice === 'success'" class="ea-card__notice ea-card__notice--ok" role="status">
       已纳入待采用；下次调整学习路径时生效
@@ -130,6 +159,13 @@ function goAdjustPath() {
 .ea-card__accept { display: inline-flex; align-items: center; gap: var(--wf-space-1); }
 .ea-card__picked { color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); }
 .ea-card__path { margin-left: auto; }
+.ea-card__primary { display: grid; gap: var(--wf-space-2); }
+.ea-card__scope { margin: 0; color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; letter-spacing: 0.02em; }
+.ea-card__history { min-width: 0; }
+.ea-card__history > summary { cursor: pointer; color: var(--muted); font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.6; padding: 2px 0; }
+.ea-card__history > summary:hover { color: var(--ink); }
+.ea-card__history > .eac { margin-top: var(--wf-space-2); }
+
 @media (max-width: 640px) {
   .ea-card { padding: 14px 14px 16px; }
   .ea-card__path { margin-left: 0; }

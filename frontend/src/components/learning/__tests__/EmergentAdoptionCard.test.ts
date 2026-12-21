@@ -18,16 +18,16 @@ vi.mock('@/utils/toast', () => ({ toast: toastMock }));
 
 import { aiTeachingAPI, type AdoptableEmergentCandidate } from '@/api/aiTeaching';
 
-function candidate(candidateId: string, state: 'pending' | 'accepted' = 'pending'): AdoptableEmergentCandidate {
+function candidate(candidateId: string, state: 'pending' | 'accepted' = 'pending', sessionId = 'sess-1'): AdoptableEmergentCandidate {
   return {
     candidateId, label: `发现 ${candidateId}`, claim: `主张 ${candidateId}`,
-    kind: 'new_knowledge_point', quote: `学生原话 ${candidateId}`, sessionId: 'sess-1', taskId: 'task-1',
+    kind: 'new_knowledge_point', quote: `学生原话 ${candidateId}`, sessionId, taskId: 'task-1',
     anchorKc: '成本曲线', anchorNodeId: 'node-cost', anchorNodeLabel: '成本曲线', state,
   };
 }
 
-async function mountCard(pathId = 'path-1') {
-  const w = mount(EmergentAdoptionCard, { props: { pathId } });
+async function mountCard(pathId = 'path-1', sessionId?: string) {
+  const w = mount(EmergentAdoptionCard, { props: { pathId, ...(sessionId ? { sessionId } : {}) } });
   await flushPromises();
   return w;
 }
@@ -157,5 +157,28 @@ describe('EmergentAdoptionCard（A10 课后采纳卡）', () => {
     const w = await mountCard('');
     expect(aiMock.list).not.toHaveBeenCalled();
     expect(w.find('.ea-card').exists()).toBe(false);
+  });
+
+
+  it('传 sessionId：本次课堂的发现置顶，历史候选收进折叠区，不再被“11 条”淹没', async () => {
+    aiMock.list.mockResolvedValue([
+      candidate('h1', 'pending', 'sess-old'),
+      candidate('c1', 'pending', 'sess-current'),
+      candidate('c2', 'pending', 'sess-current'),
+      candidate('h2', 'accepted', 'sess-old'),
+    ]);
+    const w = await mountCard('path-1', 'sess-current');
+    expect(w.find('.ea-card__scope').text()).toBe('本次课堂的发现');
+    expect(w.find('.ea-card__primary').text()).toContain('发现 c1');
+    expect(w.find('.ea-card__primary').text()).not.toContain('发现 h1');
+    expect(w.find('.ea-card__count').text()).toContain('本次 2 条待决定');
+    const history = w.find('.ea-card__history');
+    expect(history.exists()).toBe(true);
+    expect(history.find('summary').text()).toContain('另有 2 条以往课堂的补充发现');
+    expect(history.text()).toContain('发现 h1');
+    expect(history.text()).toContain('✓ 已纳入待采用');
+    await w.find('.ea-card__primary .eac-item__checkbox').setValue(true);
+    expect(w.find('.ea-card__accept').attributes('disabled')).toBeUndefined();
+    w.unmount();
   });
 });

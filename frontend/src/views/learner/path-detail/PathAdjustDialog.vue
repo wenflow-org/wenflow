@@ -234,7 +234,7 @@
               :disabled="adjusting"
               @click="emit('confirm-ai')"
             >
-              <span v-if="adjusting" class="spinner spinner--sm"></span>
+              <span v-if="adjusting || retryingAfterClear" class="spinner spinner--sm"></span>
               {{ adjusting ? '正在调整…' : '采纳建议，开始调整' }}
             </button>
           </div>
@@ -250,16 +250,17 @@
             :placeholder="adjustPlaceholder"
           ></textarea>
           <div class="adjust-dialog__actions">
-            <button type="button" class="btn-ghost" :disabled="adjusting" @click="emit('update:adjustMode', null); emit('close')">取消</button>
+            <button type="button" class="btn-ghost" :disabled="adjusting || retryingAfterClear" @click="emit('update:adjustMode', null); emit('close')">取消</button>
             <button
               type="button"
               class="btn-primary"
-              :class="{ 'btn-primary--off': adjusting || (!adjustText.trim() && adjustMode !== 'rebuild'), 'btn-primary--danger': adjustMode === 'rebuild' && hasLearningProgress }"
-              :disabled="adjusting || (!adjustText.trim() && adjustMode !== 'rebuild')"
+              :class="{ 'btn-primary--off': adjusting || retryingAfterClear || (!adjustText.trim() && adjustMode !== 'rebuild'), 'btn-primary--danger': adjustMode === 'rebuild' && hasLearningProgress }"
+              :disabled="adjusting || retryingAfterClear || (!adjustText.trim() && adjustMode !== 'rebuild')"
               @click="emit('submit')"
+              :aria-busy="adjusting || retryingAfterClear ? 'true' : undefined"
             >
-              <span v-if="adjusting" class="spinner spinner--sm"></span>
-              {{ adjusting ? (adjustMode === 'auto' ? '正在诊断…' : '正在提交…') : adjustConfirmText }}
+              <span v-if="adjusting || retryingAfterClear" class="spinner spinner--sm"></span>
+              {{ (adjusting || retryingAfterClear) ? (adjustMode === 'auto' ? '正在诊断…' : '正在提交…') : adjustConfirmText }}
             </button>
           </div>
           <p v-if="rollbackAvailable" class="adjust-form__rollback">

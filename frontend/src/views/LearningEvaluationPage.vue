@@ -201,7 +201,7 @@
         </section>
 
         <!-- A10 学习者决定：有 pathId 时展示课后采纳卡（无候选/请求失败/接口缺失时整卡不渲染，不阻塞页面） -->
-        <EmergentAdoptionCard v-if="evaluationPathId" :path-id="evaluationPathId" />
+        <EmergentAdoptionCard v-if="evaluationPathId" :path-id="evaluationPathId" :session-id="sessionId" />
 
         <section id="sec-transcript" class="evaluation-transcript-card">
           <div class="evaluation-transcript-card__head">

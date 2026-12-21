@@ -150,4 +150,18 @@ describe('PathAdjustDialog 课堂补充发现（A10）', () => {
     expect(w.findAll('input[type="checkbox"]')).toHaveLength(0);
     expect(w.text()).toContain('✓ 已纳入待采用');
   });
+
+
+  it('清场后自动重试期间：主表单显示正在提交并禁用确认，避免二次提交顶掉在途生成', async () => {
+    const w = await mountDialog(null, 'reshape', { retryingAfterClear: true });
+    await w.find('textarea').setValue('继续调整');
+    const btn = w.findAll('button').find((b) => b.text().includes('正在提交'))!;
+    expect(btn).toBeTruthy();
+    expect(btn.attributes('disabled')).toBeDefined();
+    expect(btn.attributes('aria-busy')).toBe('true');
+    expect(w.find('textarea').attributes('disabled')).toBeUndefined();
+    const cancel = w.findAll('button').find((b) => b.text() === '取消')!;
+    expect(cancel.attributes('disabled')).toBeDefined();
+    w.unmount();
+  });
 });
