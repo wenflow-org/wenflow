@@ -341,4 +341,44 @@ describe('P0 课堂流收尾 / 刷新恢复', () => {
     }
     w.unmount();
   });
+
+
+  /**
+   * 2026-12-21 真机：发送后切走再切回（服务端回合尚未提交、只有旧消息）→ 切回对账不能把
+   * 本地乐观 user 气泡 + 流式 AI 气泡清掉；final 到达后三条消息要都在（用户亲眼看到「消息丢了」）。
+   */
+  it('G: 流式生成中切走再切回（服务端只有旧消息）→ 对账不得清掉乐观 user，final 后消息仍完整', async () => {
+    api.startSession.mockResolvedValue({ sessionId: 's_hidden', revision: 1, mode: 'new', opening: { message: OPENING } });
+    api.getSessionDetail.mockResolvedValue({
+      revision: 1, pendingCheckpoint: null, knowledgePoints: [],
+      messages: [{ role: 'assistant', content: OPENING, timestamp: '2026-12-20T09:39:00.000Z' }],
+    });
+    let resolveStream!: (v: unknown) => void;
+    api.streamSendMessage.mockImplementation((_sid: string, _text: string, _rev: number, handlers: { onDelta: (t: string) => void }) => {
+      handlers.onDelta('流式半截');
+      return new Promise((resolve) => { resolveStream = resolve; });
+    });
+    let hiddenFlag = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hiddenFlag });
+    try {
+      const w = await mountPage();
+      await w.find('.composer__textarea').setValue(USER_TEXT);
+      await w.find('.composer__textarea').trigger('keydown', { key: 'Enter' });
+      await settle(4);
+      expect(w.findAll('.msg--user')).toHaveLength(1);
+      hiddenFlag = true; document.dispatchEvent(new Event('visibilitychange')); await settle(4);
+      hiddenFlag = false; document.dispatchEvent(new Event('visibilitychange')); await settle(6);
+      expect(w.findAll('.msg--user'), '对账不得清掉乐观 user 气泡').toHaveLength(1);
+      expect(w.text(), '流式气泡不能被对账抹掉').toContain('流式半截');
+      resolveStream({ aiResponse: SAVED_REPLY, revision: 2, knowledgePoints: [] });
+      await settle(6);
+      expect(w.findAll('.msg--user')).toHaveLength(1);
+      expect(w.text()).toContain(USER_TEXT);
+      expect(w.text()).toContain(SAVED_REPLY);
+      expect(w.findAll('.msg--ai')).toHaveLength(2);
+      w.unmount();
+    } finally {
+      delete (document as unknown as { hidden?: boolean }).hidden;
+    }
+  });
 });
