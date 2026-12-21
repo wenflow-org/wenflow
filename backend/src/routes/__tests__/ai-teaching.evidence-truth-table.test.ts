@@ -3,6 +3,7 @@
  * 复用 ai-teaching.routes.test.ts 的最小 mock 集，只验证鉴权/入参/归属/序列化与 fail-open。
  */
 const mockLoadEvidenceTruthTable = jest.fn();
+const mockAnswerExposureFindMany = jest.fn();
 
 jest.mock('../../services/learner/evidence-truth-table', () => ({
   loadEvidenceTruthTable: (...args: unknown[]) => mockLoadEvidenceTruthTable(...args),
@@ -25,7 +26,10 @@ jest.mock('../../services/ai-teaching/TeachingMessageIdempotencyService', () => 
   reserveTeachingOperation: jest.fn(), completeTeachingOperation: jest.fn(), failTeachingOperation: jest.fn(),
   teachingOperationRequestHash: jest.fn(() => 'hash'),
 }));
-jest.mock('../../config/database', () => ({ __esModule: true, default: {} }));
+jest.mock('../../config/database', () => ({
+  __esModule: true,
+  default: { answer_exposure_log: { findMany: (...args: unknown[]) => mockAnswerExposureFindMany(...args) } },
+}));
 jest.mock('../../services/ai-teaching/session-events.service', () => ({
   listSessionEvents: jest.fn(), recordSessionEvent: jest.fn(),
 }));
@@ -110,6 +114,58 @@ describe('GET /ai-teaching/evidence-truth-table（只读投影路由）', () => 
     expect(res.status).toHaveBeenCalled();
     const status = res.status.mock.calls[0][0];
     expect(status).toBeGreaterThanOrEqual(500);
+    expect(res.json.mock.calls[0][0]).toMatchObject({ success: false });
+  });
+});
+
+describe('GET /ai-teaching/answer-exposure-logs（C7 只读日志路由）', () => {
+  beforeEach(() => { jest.clearAllMocks(); mockAnswerExposureFindMany.mockResolvedValue([]); });
+
+  it('未登录 → 401，不查日志', async () => {
+    const handler = getRouteHandler('/answer-exposure-logs');
+    const res = createResponse();
+    await handler({ query: { pathId: 'p1' } }, res);
+    expect(mockAnswerExposureFindMany).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(401);
+  });
+
+  it('成功 → 200 no-store；userId 强制，pathId/sessionId/limit 透传，按 occurredAt desc 并映射响应字段', async () => {
+    mockAnswerExposureFindMany.mockResolvedValue([{
+      id: 'aex_1', eventId: 'e1', userId: 'u1', pathId: 'p1', taskId: 't1', sessionId: 's1', messageId: 7,
+      mode: 'shadow', decisionSource: 'semantic-llm', cap: 'none', lexicalCap: 'none', semanticCap: 'none', semanticOk: true,
+      exposureUnavailable: false, occurredAt: new Date('2026-12-20T01:02:03.000Z'), payload: JSON.stringify({ schemaVersion: 'answer-exposure-log/v1' }),
+    }]);
+    const handler = getRouteHandler('/answer-exposure-logs');
+    const res = createResponse();
+    await handler({ user: { userId: 'u1' }, query: { pathId: ' p1 ', sessionId: ' s1 ', limit: '20' } }, res);
+    expect(mockAnswerExposureFindMany).toHaveBeenCalledWith({
+      where: { userId: 'u1', pathId: 'p1', sessionId: 's1' },
+      orderBy: { occurredAt: 'desc' },
+      take: 20,
+    });
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(res.json).toHaveBeenCalledWith({
+      success: true,
+      data: { count: 1, items: [expect.objectContaining({ id: 'aex_1', userId: 'u1', sessionId: 's1', cap: 'none', payload: { schemaVersion: 'answer-exposure-log/v1' } })] },
+    });
+  });
+
+  it('无 pathId/sessionId → where 仅 userId；limit 越界夹在 1..200，非数字回退 50', async () => {
+    const handler = getRouteHandler('/answer-exposure-logs');
+    const res1 = createResponse();
+    await handler({ user: { userId: 'u2' }, query: { limit: '999' } }, res1);
+    expect(mockAnswerExposureFindMany).toHaveBeenLastCalledWith({ where: { userId: 'u2' }, orderBy: { occurredAt: 'desc' }, take: 200 });
+    const res2 = createResponse();
+    await handler({ user: { userId: 'u2' }, query: { limit: 'oops' } }, res2);
+    expect(mockAnswerExposureFindMany).toHaveBeenLastCalledWith({ where: { userId: 'u2' }, orderBy: { occurredAt: 'desc' }, take: 50 });
+  });
+
+  it('日志读取抛错 → 统一错误出口（非 200），不抛未处理异常', async () => {
+    mockAnswerExposureFindMany.mockRejectedValue(new Error('DB_DOWN'));
+    const handler = getRouteHandler('/answer-exposure-logs');
+    const res = createResponse();
+    await handler({ user: { userId: 'u1' }, query: {} }, res);
+    expect(res.status.mock.calls[0][0]).toBeGreaterThanOrEqual(500);
     expect(res.json.mock.calls[0][0]).toMatchObject({ success: false });
   });
 });

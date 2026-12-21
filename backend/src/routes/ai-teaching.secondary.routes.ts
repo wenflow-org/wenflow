@@ -21,6 +21,7 @@ import { reviewPlanService } from '../services/memory/review-plan.service';
 import { learnerExitService } from '../services/learner/LearnerExitService';
 import { retentionProbeService } from '../services/learner/retention-probe.service';
 import { loadEvidenceTruthTable } from '../services/learner/evidence-truth-table';
+import { listAnswerExposureLogs } from '../services/ai-teaching/transfer-evidence';
 import { PromptStreamEvent, setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
 import type { InteractionMetaRecord } from '../services/ai-teaching/TeachingContextBuilder';
 import {
@@ -308,6 +309,27 @@ export function registerAiTeachingQueryRoutes(router: Router): void {
     } catch (error) {
       logger.error('读取证据真值表失败:', error);
       return sendTeachingError(res, error, '读取证据真值表失败');
+    }
+  });
+
+  /**
+   * C7 答案暴露日志只读查询（独立 answer_exposure_log；仅元数据/hash/diagnostics，不含学习者原文）。
+   * 归属由 service 的 userId where 强制；pathId/sessionId 仅过滤。limit 默认 50，夹在 1..200。
+   */
+  router.get('/answer-exposure-logs', async (req: Request, res: Response) => {
+    try {
+      const userId = req.user?.userId;
+      if (!userId) return sendUnauthorized(res);
+      const pathId = typeof req.query.pathId === 'string' ? req.query.pathId.trim() : '';
+      const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim() : '';
+      const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
+      const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.trunc(rawLimit))) : 50;
+      const items = await listAnswerExposureLogs({ userId, pathId: pathId || null, sessionId: sessionId || null, limit });
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ success: true, data: { items, count: items.length } });
+    } catch (error) {
+      logger.error('读取答案暴露日志失败:', error);
+      return sendTeachingError(res, error, '读取答案暴露日志失败');
     }
   });
 router.post('/sessions/:sessionId/wrapup/regenerate', async (req: Request, res: Response, next: NextFunction) => {
