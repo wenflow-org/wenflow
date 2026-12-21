@@ -11,7 +11,7 @@ import { useRoute, useRouter } from 'vue-router';
 import request from '@/utils/api';
 import { localDateKey } from '@/utils/date';
 import { unwrap } from './unwrap';
-import { browserTimeZone, minutesByLocalDate, monthDateRange, monthKeyOf, monthTotalsOf } from './historyMonth';
+import { browserTimeZone, hasLearningActivity, minutesByLocalDate, monthDateRange, monthKeyOf, monthTotalsOf } from './historyMonth';
 
 export interface SessionRecord {
   id: string;
@@ -137,10 +137,12 @@ export function useLearningHistoryMonth() {
       params: { ...monthDateRange(cursor), limit: 500, ...(tz ? { tz } : {}) }
     });
     const data = unwrap<{ sessions?: SessionRecord[] }>(res);
-    return Array.isArray(data) ? (data as unknown as SessionRecord[]) : data?.sessions || [];
+    const list = Array.isArray(data) ? (data as unknown as SessionRecord[]) : data?.sessions || [];
+    // R15：只打开开场未学（durationMinutes=0）的会话不算学习记录，月历/月统计/日筛选共用这份口径
+    return list.filter(hasLearningActivity);
   }
 
-  /* P2-33②：空月提示的「上月 N 项」——轻量查询（limit=1 只取 total），按月缓存避免反复请求 */
+  /* P2-33②：空月提示的「上月 N 项」——按月缓存避免反复请求；取回后按同一口径排除 0 分钟仅打开行 */
   const prevMonthCount = ref<number | null>(null);
   const prevMonthCountCache = new Map<string, number>();
   async function queryPrevMonthCount(cursor: Cursor) {
@@ -152,10 +154,11 @@ export function useLearningHistoryMonth() {
     try {
       const tz = browserTimeZone();
       const res = await request.get('/users/me/sessions', {
-        params: { ...monthDateRange(prev), limit: 1, ...(tz ? { tz } : {}) }
+        params: { ...monthDateRange(prev), limit: 500, ...(tz ? { tz } : {}) }
       });
-      const total = (res as { total?: number })?.total;
-      const n = typeof total === 'number' ? total : 0;
+      const data = unwrap<{ sessions?: SessionRecord[] }>(res);
+      const list = Array.isArray(data) ? (data as unknown as SessionRecord[]) : data?.sessions || [];
+      const n = list.filter(hasLearningActivity).length;
       prevMonthCountCache.set(ym, n);
       prevMonthCount.value = n;
     } catch {
@@ -253,7 +256,7 @@ export function useLearningHistoryMonth() {
     return cells;
   });
 
-  const monthTotals = computed(() => monthTotalsOf(minutesByDate.value, monthSessions.value.length));
+  const monthTotals = computed(() => monthTotalsOf(minutesByDate.value, monthSessions.value));
 
   /** 本月时长的数字与单位分开渲染（b 只包数字）；≥120 分钟与学习状态页同口径切小时 */
   const monthTotalParts = computed(() => {
@@ -286,6 +289,8 @@ export function useLearningHistoryMonth() {
 
   /* 列表请求竞态：换月连点时只接受最后一次发起的结果（旧月响应不能覆盖新月列表） */
   let listSeq = 0;
+  /** 已取回的原始行数（含 0 分钟仅打开行）：分页页码按原始行数推进，避免过滤后重复拉同一页 */
+  let rawLoaded = 0;
 
   async function load(reset = false) {
     // 翻页中拦截并发；首屏/换月（reset）总是允许进入并让旧请求失效
@@ -297,23 +302,35 @@ export function useLearningHistoryMonth() {
     pageError.value = '';
     // 只有首屏失败才进整页错误态；翻页失败必须保住已加载的列表
     const isFirstScreen = reset || sessions.value.length === 0;
+    if (reset) {
+      rawLoaded = 0;
+      sessions.value = [];
+      hasMore.value = true;
+    }
     try {
-      const page = reset ? 1 : Math.floor(sessions.value.length / PAGE_SIZE) + 1;
-      const tz = browserTimeZone();
-      /* 右侧会话列表与左侧日历同月：带 startDate/endDate + 浏览器 tz 按月重拉（分页仍在月内翻页）。
-         此前这里是不带日期窗的全量列表，切月只重拉月卡，导致「11 月 0 分钟」旁还列着 12 月会话。 */
-      const res = await request.get('/users/me/sessions', {
-        params: { page, limit: PAGE_SIZE, ...monthDateRange(cursor), ...(tz ? { tz } : {}) }
-      });
-      if (seq !== listSeq) return;
-      const data = unwrap<{ sessions?: SessionRecord[] }>(res);
-      const items = Array.isArray(data) ? data as unknown as SessionRecord[] : data?.sessions || [];
-      hasMore.value = items.length >= PAGE_SIZE;
-      if (reset) {
-        sessions.value = items;
-      } else {
-        const seen = new Set(sessions.value.map((s) => s.id));
-        sessions.value = [...sessions.value, ...items.filter((s) => !seen.has(s.id))];
+      let added = 0;
+      for (let guard = 0; guard < 20; guard += 1) {
+        const page = Math.floor(rawLoaded / PAGE_SIZE) + 1;
+        const tz = browserTimeZone();
+        /* 右侧会话列表与左侧日历同月：带 startDate/endDate + 浏览器 tz 按月重拉（分页仍在月内翻页）。
+           此前这里是不带日期窗的全量列表，切月只重拉月卡，导致「11 月 0 分钟」旁还列着 12 月会话。 */
+        const res = await request.get('/users/me/sessions', {
+          params: { page, limit: PAGE_SIZE, ...monthDateRange(cursor), ...(tz ? { tz } : {}) }
+        });
+        if (seq !== listSeq) return;
+        const data = unwrap<{ sessions?: SessionRecord[] }>(res);
+        const items = Array.isArray(data) ? data as unknown as SessionRecord[] : data?.sessions || [];
+        rawLoaded += items.length;
+        const learning = items.filter(hasLearningActivity);
+        if (learning.length) {
+          const seen = new Set(sessions.value.map((s) => s.id));
+          const fresh = learning.filter((s) => !seen.has(s.id));
+          if (fresh.length) { sessions.value = [...sessions.value, ...fresh]; added += fresh.length; }
+        }
+        hasMore.value = items.length >= PAGE_SIZE;
+        // 只打开开场未学（0 分钟）行不产生会话：本页全是这类行且后面还有数据时继续翻页，
+        // 不能因为第一页全是 0 分钟就把有真实学习的记录判成空历史。
+        if (!hasMore.value || added > 0) break;
       }
     } catch {
       if (seq !== listSeq) return;
@@ -353,11 +370,24 @@ export function useLearningHistoryMonth() {
   /** 首屏一次全量第一页定位：最近有记录的月份 + 是否存在任意历史（不给 `limit=1`，避免与「上月 N 项」轻量查询混用）。 */
   async function discoverDefaultMonth() {
     try {
-      const res = await request.get('/users/me/sessions', { params: { page: 1, limit: PAGE_SIZE } });
-      const data = unwrap<{ sessions?: SessionRecord[] }>(res);
-      const items = Array.isArray(data) ? data as unknown as SessionRecord[] : data?.sessions || [];
-      hasAnyHistory.value = items.length > 0;
-      latestMonth.value = latestMonthOf(items);
+      const seen = new Set<string>();
+      const real: SessionRecord[] = [];
+      for (let page = 1; page <= 20; page += 1) {
+        const res = await request.get('/users/me/sessions', { params: { page, limit: PAGE_SIZE } });
+        const data = unwrap<{ sessions?: SessionRecord[] }>(res);
+        const items = Array.isArray(data) ? data as unknown as SessionRecord[] : data?.sessions || [];
+        let fresh = 0;
+        for (const item of items) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          fresh += 1;
+          if (hasLearningActivity(item)) real.push(item);
+        }
+        // 第一页已有真实学习即可定位最近月；整页全是仅打开行（或最后一页）才继续翻页。
+        if (real.length || items.length < PAGE_SIZE || fresh === 0) break;
+      }
+      hasAnyHistory.value = real.length > 0;
+      latestMonth.value = latestMonthOf(real);
     } catch {
       /* 定位默认月失败不单独报错：带 ?month 的深链仍按 URL 拉当月；无 URL 时随后的列表请求会照常报错 */
     }

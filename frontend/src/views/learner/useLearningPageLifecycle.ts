@@ -266,6 +266,7 @@ export function useLearningPageLifecycle(
     window.visualViewport?.removeEventListener('scroll', onVisualViewportResize);
     disposeMermaid();
     window.clearTimeout(rt.initStuckTimer);
+    rt.initing.value = false; // 卸载后 busy waiter 的 poll / 迟到 boot 不再续跑
     cancelEvaluationRedirect();
     rt.streamAbort?.abort();
     abortPeer();

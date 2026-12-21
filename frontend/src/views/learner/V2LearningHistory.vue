@@ -41,7 +41,7 @@
         <div v-if="!monthFailed && !monthLoading" class="month__meta">
           <span>{{ monthScopeLabel }} <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}</span>
           <span><b>{{ monthTotals.days }}</b> 天有学习</span>
-          <span><b>{{ monthTotals.sessions }}</b> 次会话</span>
+          <span title="只统计产生了实际学习时长的会话；只打开开场未学不计入"><b>{{ monthTotals.sessions }}</b> 次会话</span>
           <span class="month__legend" role="group" aria-label="每日学习时长色阶">
             <span class="month__legend-title">每日时长</span>
             <span class="month__lg-item"><i class="lg lg--0" aria-hidden="true"></i>无</span>
@@ -230,6 +230,8 @@ import { localDateKeyFromIso } from '@/utils/date';
 import { teachingSessionStatusLabel } from '@/utils/teachingSessionStatus';
 import { useLearningHistoryMonth } from './useLearningHistoryMonth';
 import type { SessionRecord } from './useLearningHistoryMonth';
+import { hasLearningActivity } from './historyMonth';
+import { sessionSummaryOf } from './historySummary';
 
 const router = useRouter();
 
@@ -304,37 +306,10 @@ function feedbackLink(s: SessionRecord): string {
   return `/learn/${s.taskId}/evaluation/${s.id}`;
 }
 
-/** 摘要兜底用消息原文时去掉行内 markdown 标记（主题小结本身是纯文本） */
-function plainSnippet(text: string): string {
-  return text
-    .replace(/[*`~#>]/g, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/** 摘要截断：60 字上限 + 省略号（2026-09-27：此前裸 slice 把句子切在半句上，
-    看起来像数据坏了） */
-function snippet(text: string, max = 60): string {
-  const trimmed = text.trim();
-  return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
-}
-
 function sessionSummary(s: SessionRecord): string {
-  try {
-    const state = s.teachingState ? JSON.parse(s.teachingState) : null;
-    const topic = state?.topicSummary || state?.summary?.topicSummary || state?.knowledgeSummary;
-    if (typeof topic === 'string' && topic.trim()) return snippet(topic);
-    const msg = s.messages ? JSON.parse(s.messages) : null;
-    if (Array.isArray(msg) && msg.length) {
-      const last = msg[msg.length - 1];
-      const text = plainSnippet(String(last?.content || last?.text || ''));
-      if (text) return snippet(text);
-    }
-  } catch {
-    /* 忽略解析失败 */
-  }
-  return '';
+  /* R15：topicSummary（教学态 / wrapup）与消息 fallback 统一走 historySummary 的 Markdown 清洗，
+     行首列表/编号/引用前缀不再漏到页面上；截断仍为 60 字 + 省略号。 */
+  return sessionSummaryOf(s);
 }
 
 interface DayGroup {
@@ -447,6 +422,8 @@ function metaLine(t: TaskGroup): string {
 function groupSessions(list: SessionRecord[]): DayGroup[] {
   const map = new Map<string, DayGroup>();
   for (const s of list) {
+    // R15：只打开开场未学（0 分钟）的会话不参与日/任务聚合与明细（调用方已过滤，这里再兜一层）
+    if (!hasLearningActivity(s)) continue;
     const key = dayKey(s.startTime || s.endTime);
     if (!key) continue;
     let group = map.get(key);

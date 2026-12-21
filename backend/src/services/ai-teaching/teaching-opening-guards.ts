@@ -191,6 +191,8 @@ export function ensureOpeningActionLine(
     question: questionOut,
     quickReplies: safeReplies,
     mode,
+    // R15：开场图（A/B/C 对比抓手）由调用方归一化后挂入；此处只透传，不因行动线收口丢掉。
+    ...(opening?.figure ? { figure: opening.figure } : {}),
   };
 }
 

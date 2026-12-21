@@ -6,6 +6,7 @@
  */
 const mockPrisma: Record<string, any> = {
   learning_paths: { findMany: jest.fn() },
+  goal_conversations: { findMany: jest.fn() },
 };
 
 jest.mock('../../../../config/database', () => ({ __esModule: true, default: mockPrisma }));
@@ -75,6 +76,7 @@ describe('sortPathsPinnedFirst', () => {
 describe('路径列表查询：置顶优先 + 默认排除归档', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPrisma.goal_conversations.findMany.mockResolvedValue([]);
   });
 
   it('getUserLearningPaths 按置顶排序并下发 pinnedAt；where 排除 archived', async () => {

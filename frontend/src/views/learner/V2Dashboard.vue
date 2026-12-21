@@ -240,8 +240,8 @@
             <div class="path__foot">
               <div class="path__progress"><i :style="{ width: primaryPath.percent + '%' }"></i></div>
               <div class="path__nums">
-                <span>路径总进度 {{ primaryPath.percent }}%</span>
-                <span v-if="currentStageNote">{{ currentStageNote }}</span>
+                <span class="path__nums-pct">路径总进度 {{ primaryPath.percent }}%</span>
+                <span v-if="currentStageNote" class="path__nums-note">{{ currentStageNote }}</span>
               </div>
               <router-link :to="`/learning-path/${primaryPath.id}`" class="path__detail-link">路径详情 ›</router-link>
             </div>
@@ -381,6 +381,7 @@ import { computeStreakDays } from './streak';
 import { calendarSessionParams } from './sessionWindow';
 import { clientTimeZoneParams } from '@/utils/clientTimeZone';
 import { buildGenerationRetryCopy, isDesignPollingActive } from './learningPathProgress';
+import { resolvePathDisplayTitle } from './learningPathCardModel';
 import { pickCurrentTask, useCurrentTask } from '@/composables/useCurrentTask';
 import { useSafePolling } from '@/composables/useSafePolling';
 import { unwrapArray } from './unwrap';
@@ -602,6 +603,10 @@ function toPathView(p: Record<string, any>): PathView {
   stages.forEach((s, i) => {
     if (s.status !== 'done') s.status = i === firstOpen ? (failed ? 'blocked' : 'current') : 'todo';
   });
+  /* R15：生成中/失败行占位 title → goalTitle/目标主题（与列表、详情同源）；正式标题原样保留。 */
+  const title = (generating || failed)
+    ? resolvePathDisplayTitle(p, failed ? 'failed' : 'generating')
+    : (p.title || p.name || '未命名路径');
   const completed = p.status === 'completed';
   const progress = p.learningProgress ?? lc?.learningProgress;
   const progressPercent = typeof progress?.percent === 'number'
@@ -610,7 +615,7 @@ function toPathView(p: Record<string, any>): PathView {
   const percent = completed ? 100 : Math.max(0, Math.min(99, progressPercent));
   return {
     id: p.id,
-    title: p.title || p.name || '未命名路径',
+    title,
     sub: p.deadlineText ? `目标 ${p.deadlineText}` : (p.subject || ''),
     percent,
     hours: p.estimatedHours,
@@ -844,15 +849,15 @@ const todayTaskStateLabel = computed(() => {
 /* 进度文案只报真实已学分钟；今日任务状态单独说，不再造「今日目标 25 分钟」。 */
 const todayProgressText = computed(() => {
   if (sourceFailed.value.week) {
-    const suffix = !todayTask.value ? '' : todayTaskDone.value ? ' · 今天这节课已完成' : todayTaskStatus.value === 'in_progress' ? ' · 继续上次进度' : ' · 这节课还没开始';
+    const suffix = !todayTask.value ? '' : todayTaskDone.value ? ' · 今天这个任务已完成' : todayTaskStatus.value === 'in_progress' ? ' · 继续上次进度' : ' · 这个任务还没开始';
     return `今日学习时长暂时无法读取${suffix}`;
   }
   const done = todayMinutes.value;
   const learned = `今日已学 ${done} 分钟`;
   if (!todayTask.value) return learned;
-  if (todayTaskDone.value) return `今天这节课已完成 · ${learned}`;
+  if (todayTaskDone.value) return `今天这个任务已完成 · ${learned}`;
   if (todayTaskStatus.value === 'in_progress') return `${learned} · 继续上次进度`;
-  return `${learned} · 这节课还没开始`;
+  return `${learned} · 这个任务还没开始`;
 });
 const todayProgressTitle = computed(() => todayProgressText.value);
 
@@ -900,7 +905,7 @@ const pendingControl = computed<Record<string, any> | null>(() => {
 const actionReason = computed(() => {
   if (!todayTask.value) return '';
   const rec = guidanceSummary.value?.path?.recommendedAction;
-  if (rec === 'review-prerequisites') return '前面课程发现有前置缺口，这节课先补基础再推进';
+  if (rec === 'review-prerequisites') return '前面的任务发现有前置缺口，这个任务先补基础再推进';
   if (rec === 'slow-down') return '最近节奏偏紧，今天先稳住这一个任务';
   if (todayTask.value.status === 'in_progress') return '接着上次的进度继续';
   return '';
@@ -1043,11 +1048,11 @@ const streakNote = computed(() => {
   if (sourceFailed.value.week) return '';
   if (streakDays.value > 0) return todayMinutes.value > 0 ? '连续学习已保持' : '今日尚未记录 · 学习后即可延续连续学习';
   if (pageState.value === 'empty') return '';
-  /* 2026-12-05 走查：原句把没学过的人当成欠了一笔「记录」，火焰图标又加一层催办感；
-     2026-12-16 去游戏化把该处旧措辞统一改为「连续学习」。连续天数只是读数的副产品，
-     不是任务；这里只说「什么时候都可以开始」，也不断言近 7 天一条记录都没有
-     （连续天数断档 ≠ 窗口内无记录）。 */
-  return '还没开始学习，随时可以从第一小节切入';
+  /* R15：只有主路径真正可学（active）才说「随时可以开始」；生成中/待处理态明确尚未就绪。 */
+  if (pageState.value === 'generating') return '路径还在生成，生成完成后才能开始第一个任务';
+  if (pageState.value === 'attention') return '路径尚未就绪，处理完成后才能开始第一个任务';
+  /* 连续天数只是读数副产品，不是任务；不断言近 7 天无记录（断档 ≠ 无记录）。R15 统一单位「任务」。 */
+  return '还没开始学习，随时可以从第一个任务切入';
 });
 /* P1-6（2026-10-04）：「还剩约 N 分钟」句尾已撤（0/30 镜像复读且 nowrap 下把「去处理」推出视口），
    todayRemaining 计算随之退役 */
@@ -1402,7 +1407,8 @@ onMounted(() => {
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   min-width: 0;
 }
-.action__path-pct { color: var(--muted); }
+/* R15：「路径总进度 N%」永不折行——它是读数不是句子；窄宽下由右侧链接/说明收缩。 */
+.action__path-pct { color: var(--muted); flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .action__path-link { flex: none; color: var(--blue-deep); font-weight: 700; text-decoration: none; }
 .action__path-link:hover { text-decoration: underline; }
 /* 触控热区（2026-12-03 多分辨率走查 P2-3）：入口实测 56×18，低于 36 的触控地板，手指点不中。
@@ -1519,7 +1525,10 @@ onMounted(() => {
 .path__foot { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: var(--wf-space-2); margin-top: auto; }
 .path__progress { height: 8px; border-radius: var(--wf-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
 .path__progress i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--wf-ease-out); }
-.path__nums { display: flex; justify-content: space-between; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
+/* R15：长阶段说明可能挤折「路径总进度 0%」→ 读数 nowrap，说明收缩换行。 */
+.path__nums { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
+.path__nums-pct { flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.path__nums-note { min-width: 0; text-align: right; overflow-wrap: anywhere; }
 </style>
 
 <style scoped>

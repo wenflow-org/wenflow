@@ -567,6 +567,9 @@ async function buildTeachingScenarioContextImpl(
     taskTitle: task.title,
     taskDescription: task.description || '',
     taskType: (task.taskType as 'reading' | 'practice' | 'project' | 'quiz') || 'practice',
+    // R15：任务真实预计分钟（subtasks.estimatedMinutes）只作开场体量投影/界面「预计学习时长」单源，
+    // 不进课堂契约、不驱动到点收束（原「去时间化」口径不变）。
+    taskEstimatedMinutes: typeof task.estimatedMinutes === 'number' ? task.estimatedMinutes : null,
     taskKnowledgeScope: {
       primaryConcepts,
       prerequisiteConcepts,

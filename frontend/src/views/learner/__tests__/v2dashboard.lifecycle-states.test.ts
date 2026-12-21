@@ -3,7 +3,7 @@
  * 1. 刚注册新手态（0 路径、0 会话、连续 0 天、引导文案不出现虚假「10 分钟」门禁）
  * 2. 跨账号 SWR 快照隔离（前账号缓存绝不闪现到切换后的新账号学习台）
  * 3. 路径生成中态（generating 等待卡）
- * 4. 刚建路未开课（active + todo 任务 → 主 CTA「开始学习」、进度条 0%、「这节课还没开始」）
+ * 4. 刚建路未开课（active + todo 任务 → 主 CTA「开始学习」、进度条 0%、「这个任务还没开始」）
  * 5. 学了半节课退出（active + in_progress + active 会话 → 主 CTA「继续学习」、进度条 50%、日历格点击跳当天学习历史）
  * 6. 学了 1 节课 / 1 天（active + 1 completed 会话 + 下一节 todo → 「连续 1 天」、今日推进到第 2 节、日历格跳当天历史）
  * 7. 整条路径学完（allPathDone → 主 CTA「查看学习记录」、不再出现「今天休息」）
@@ -196,19 +196,19 @@ describe('学习台全生命周期状态检查', () => {
     expect(w.find('.action--empty').exists()).toBe(false);
   });
 
-  it('4. 刚建路未开课：按钮为「开始学习」、今日进度 0%、「这节课还没开始」', async () => {
+  it('4. 刚建路未开课：按钮为「开始学习」、今日进度 0%、「这个任务还没开始」', async () => {
     const w = await mountDashboard({
       paths: [makePath()],
       sessions: [],
     });
     expect(w.find('.action__actions .btn-primary').text()).toBe('开始学习');
-    expect(w.find('.action__today').text()).toContain('今日已学 0 分钟 · 这节课还没开始');
+    expect(w.find('.action__today').text()).toContain('今日已学 0 分钟 · 这个任务还没开始');
     // 2026-12-20 P1：不再画 0/50/100% 的假填充条；今日任务只报离散状态签，路径进度只有底栏一处
     expect(w.find('.action__today-bar').exists()).toBe(false);
     expect(w.find('.action__today-state').text()).toBe('今日任务 · 未开始');
     // 2026-12-05 走查：连续天数断档时不再喊「点亮第 1 天连续记录」（把读数说成任务），
     // 也不带火焰图标；只说「随时可以开始」。
-    expect(w.find('.week__note').text()).toBe('还没开始学习，随时可以从第一小节切入');
+    expect(w.find('.week__note').text()).toBe('还没开始学习，随时可以从第一个任务切入');
   });
 
   it('5. 学了半节课退出：任务 in_progress 且会话未结课时，按钮为「继续学习」、当日抽屉标明进行中而非已完成', async () => {
@@ -392,7 +392,7 @@ describe('学习台会话读取失败（2026-12-19 状态矩阵走查）', () =>
     // 失败时不能把空数组当成「今天 0 分钟」「还没开始学习」
     expect(w.find('.action__today').text()).toContain('今日学习时长暂时无法读取');
     expect(w.find('.action__today').text()).not.toContain('今日已学 0 分钟');
-    expect(w.text()).not.toContain('还没开始学习，随时可以从第一小节切入');
+    expect(w.text()).not.toContain('还没开始学习，随时可以从第一个任务切入');
     expect(w.find('.week__stats').exists()).toBe(false);
     expect(w.find('.week__notes').exists()).toBe(false);
 

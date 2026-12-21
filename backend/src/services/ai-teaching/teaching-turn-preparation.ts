@@ -8,6 +8,7 @@ import { executeSkill, executeSkillWithResult, auxSkillDefinitionMap } from '../
 import { normalizeForKeywordMatch } from './checkpoint-shared';
 import { deriveTeachingRuntimeSignals, withTimeoutSignal } from './teaching-classroom-flow';
 import { buildDeterministicOpening, ensureOpeningActionLine, ensureOpeningMaterialGrounding, ensureOpeningSampleHonesty, ensureOpeningTaskMaterial, OPENING_GENERATION_TIMEOUT_MS } from './teaching-session-views';
+import { ensureOpeningFigure } from './teaching-opening-figure';
 import { figureKindCap } from './teaching-visual.service';
 import { teachingSessionRepository } from './TeachingSessionRepository';
 import { AI_TEACHING_AGENT_ID, appendTimestamp } from './teaching-turn-shared';
@@ -286,6 +287,9 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
     taskTitle: context.taskTitle,
     taskDescription: context.taskDescription,
     taskType: context.taskType,
+    ...(typeof context.taskEstimatedMinutes === 'number' && context.taskEstimatedMinutes > 0
+      ? { estimatedMinutes: context.taskEstimatedMinutes }
+      : {}),
     // 阶段协议下材料由整课板书承载（2026-11-26）：开场只做定位，不复制整表。
     // 与 teaching-turn 的 lessonPhaseEnabled 同口径（复习/延伸课不传本字段）。
     ...(lessonPhasePlanned ? { singleBoardPlanned: true } : {}),
@@ -346,10 +350,13 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
       && context.taskMode !== 'productiveFailure'
       && opening.mode === 'predict';
     const groundOpening = (opening: TeachingOpening): TeachingOpening => ensureOpeningSampleHonesty(
-      ensureOpeningTaskMaterial(
-        ensureOpeningMaterialGrounding(opening, context),
+      ensureOpeningFigure(
+        ensureOpeningTaskMaterial(
+          ensureOpeningMaterialGrounding(opening, context),
+          context,
+          { deferToBoard: deferMaterialToBoard(opening) },
+        ),
         context,
-        { deferToBoard: deferMaterialToBoard(opening) },
       ),
       context,
     );
@@ -452,7 +459,10 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
     taskId: context.taskId,
     topic: context.topic,
   });
-  return ensureOpeningSampleHonesty(ensureOpeningMaterialGrounding(buildDeterministicOpening(context), context), context);
+  return ensureOpeningSampleHonesty(
+    ensureOpeningFigure(ensureOpeningMaterialGrounding(buildDeterministicOpening(context), context), context),
+    context,
+  );
 }
 
 /**

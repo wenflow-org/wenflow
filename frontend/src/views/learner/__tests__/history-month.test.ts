@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { localDateKeyFromIso } from '@/utils/date';
-import { browserTimeZone, minutesByLocalDate, monthDateRange, monthKeyOf, monthTotalsOf } from '../historyMonth';
+import { browserTimeZone, hasLearningActivity, learningSessionsOf, minutesByLocalDate, monthDateRange, monthKeyOf, monthTotalsOf } from '../historyMonth';
 
 describe('historyMonth：月区间', () => {
   it('月份补零与真实月末（12/31、闰年 2/29、平年 2/28）', () => {
@@ -34,26 +34,44 @@ describe('historyMonth：按本地日聚合（与列表/streak 同口径）', ()
     expect(map.has(localDateKeyFromIso(early))).toBe(true);
   });
 
-  it('进行中会话（endTime 为空）按 durationMinutes 计入；0 分钟只算会话不算学习日', () => {
+  it('进行中会话（endTime 为空）按 durationMinutes 计入；0 分钟既不算学习日也不计会话', () => {
     const day = new Date(2026, 11, 19, 10, 0).toISOString();
-    const map = minutesByLocalDate([
+    const sessions = [
       { startTime: day, endTime: null, durationMinutes: 30 },
       { startTime: day, endTime: null, durationMinutes: 0 },
       { startTime: null, endTime: null, durationMinutes: 99 },
-    ]);
+    ];
+    const map = minutesByLocalDate(sessions);
     expect(map.get('2026-12-19')).toBe(30);
-    expect(monthTotalsOf(map, 2)).toEqual({ minutes: 30, days: 1, sessions: 2 });
+    expect(monthTotalsOf(map, sessions)).toEqual({ minutes: 30, days: 1, sessions: 1 });
   });
 
-  it('多会话同日累加；全 0 分钟不造学习日（不双计、不虚报）', () => {
+  it('多会话同日累加；全 0 分钟不造学习日也不计会话（0 分钟 / 0 天 / 0 次）', () => {
     const a = new Date(2026, 11, 19, 9, 0).toISOString();
     const b = new Date(2026, 11, 19, 11, 0).toISOString();
-    const map = minutesByLocalDate([
+    const sessions = [
       { startTime: a, durationMinutes: 12 },
       { startTime: b, durationMinutes: 18 },
-    ]);
-    expect(monthTotalsOf(map, 2)).toEqual({ minutes: 30, days: 1, sessions: 2 });
-    const zero = minutesByLocalDate([{ startTime: a, durationMinutes: 0 }]);
-    expect(monthTotalsOf(zero, 1)).toEqual({ minutes: 0, days: 0, sessions: 1 });
+    ];
+    const map = minutesByLocalDate(sessions);
+    expect(monthTotalsOf(map, sessions)).toEqual({ minutes: 30, days: 1, sessions: 2 });
+    const zeroSessions = [
+      { startTime: a, durationMinutes: 0 },
+      { startTime: b, durationMinutes: 0 },
+    ];
+    const zero = minutesByLocalDate(zeroSessions);
+    expect(monthTotalsOf(zero, zeroSessions)).toEqual({ minutes: 0, days: 0, sessions: 0 });
+    expect(monthTotalsOf(map, [...sessions, ...zeroSessions])).toEqual({ minutes: 30, days: 1, sessions: 2 });
+  });
+
+  it('只打开开场未学（durationMinutes=0）不算学习会话：与 >0 的会话分开', () => {
+    const a = new Date(2026, 11, 19, 9, 0).toISOString();
+    const list = [
+      { id: 'opened', startTime: a, durationMinutes: 0 },
+      { id: 'opened-null', startTime: a, durationMinutes: null },
+      { id: 'learned', startTime: a, durationMinutes: 5 },
+    ];
+    expect(list.map(hasLearningActivity)).toEqual([false, false, true]);
+    expect(learningSessionsOf(list).map((s) => s.id)).toEqual(['learned']);
   });
 });

@@ -3,6 +3,7 @@
     <LearningHeader
       :task-title="taskTitle"
       :path-name="pathName"
+      :estimated-minutes="taskEstimatedMinutes"
       :stage-progress="stageProgress"
       :hypothetical-active="hypotheticalActive"
       :initing="initing"
@@ -37,9 +38,10 @@
     <LearningBootLoading
       v-if="initing"
       :init-stuck="initStuck"
+      :init-slow="initSlow"
       :init-retrying="initRetrying"
       :init-wait-seconds="initWaitSeconds"
-      @retry="boot()"
+      @retry="retryBoot()"
       @back="goBack"
     />
 
@@ -240,7 +242,7 @@ useLearningPageLifecycle(rt, stage, page, settlement, turn);
 
 /* ---------- 模板绑定：运行时状态 ---------- */
 const {
-  taskTitle, pathName, stageProgress, pathId, session, initing, initError, initRetrying, initStuck, initWaitSeconds,
+  taskTitle, pathName, taskEstimatedMinutes, stageProgress, pathId, session, initing, initError, initRetrying, initStuck, initSlow, initWaitSeconds,
   typing, actionBusy, finalizing, input, visualZoom, msgs, quickReplies, postQuizReplies,
   openingQuestion, openingScene, openingSceneDone, sceneCollapsed, knowledgePoints,
   lessonContract, lessonReport, lessonPhase, hypotheticalActive, exitTicket, completed, settleBlock,
@@ -279,7 +281,7 @@ const registerScrollEl = (el: unknown) => { scrollEl.value = el instanceof HTMLE
 
 
 /* ---------- 模板绑定：会话链路 ---------- */
-const { boot, toggleWebSupplement, send, sendDirect, retryLast, streamingBubbleIndex, supplementSearching,
+const { boot, retryBoot, toggleWebSupplement, send, sendDirect, retryLast, streamingBubbleIndex, supplementSearching,
   registerPeerScrollEl, registerImageInputEl,
   supplementPublishedLabel, pendingImages, isImgBroken, markImgBroken, removePendingImage,
   pickImages, onPickImageFiles, onComposerPaste, settleSteps,

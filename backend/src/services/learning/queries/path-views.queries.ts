@@ -75,6 +75,61 @@ export {
   getPathSceneSummary,
 } from './path-views.builders';
 
+/**
+ * R15：从绑定的目标会话提取「目标原文」（列表/详情生成中标题用）。
+ * 确认瞬间占位路径的 title/name 固定为「个性化学习路径」，目标原文只在会话
+ * collectedData 的 understanding.surface_goal（与 goal 层 narrativeSource.goalTitle 同源）；
+ * core 完成后 path.description 会被 AI 摘要覆盖，所以不能只靠 description 还原目标主题。
+ * 优先 understanding.surface_goal → collected.surface_goal → understanding.goal → 会话 description。
+ */
+export function extractGoalTitleFromConversation(row: {
+  description?: string | null;
+  collectedData?: string | null;
+}): string {
+  let collected: Record<string, unknown> | null = null;
+  if (row.collectedData) {
+    try {
+      const parsed = JSON.parse(row.collectedData) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        collected = parsed as Record<string, unknown>;
+      }
+    } catch {
+      collected = null;
+    }
+  }
+  const understanding = collected?.understanding && typeof collected.understanding === 'object'
+    ? collected.understanding as Record<string, unknown>
+    : null;
+  const collectedSlots = collected?.collected && typeof collected.collected === 'object'
+    ? collected.collected as Record<string, unknown>
+    : null;
+  for (const raw of [understanding?.surface_goal, collectedSlots?.surface_goal, understanding?.goal, row.description]) {
+    if (typeof raw === 'string' && raw.trim()) return raw.trim();
+  }
+  return '';
+}
+
+/** 批量读取路径绑定的目标会话，产出 pathId → goalTitle；读失败只降级不阻塞列表/详情。 */
+async function loadGoalTitlesByPathId(pathIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!pathIds.length) return out;
+  try {
+    const rows = await prisma.goal_conversations.findMany({
+      where: { learningPathId: { in: pathIds } },
+      select: { learningPathId: true, description: true, collectedData: true, updatedAt: true },
+      orderBy: { updatedAt: 'asc' },
+    });
+    for (const row of rows) {
+      if (!row.learningPathId) continue;
+      const title = extractGoalTitleFromConversation(row);
+      if (title) out.set(row.learningPathId, title);
+    }
+  } catch (error) {
+    logger.warn('读取路径目标主题失败，回退 description:', error);
+  }
+  return out;
+}
+
 export async function getLearningPath(pathId: string) {
   try {
     const path = await prisma.learning_paths.findUnique({
@@ -95,6 +150,8 @@ export async function getLearningPath(pathId: string) {
       throw new Error('学习路径不存在');
     }
 
+    const goalTitleByPathId = await loadGoalTitlesByPathId([path.id]);
+    const goalTitle = goalTitleByPathId.get(path.id) || null;
     const pathWithActualMinutes = await attachActualMinutesToPath(path);
     // 资料：从路径模板取回（sceneFraming 优先，回退持久化快照）——供学习者侧展示
     const pathTemplate = parsePathPromptTemplate(path.aiPromptTemplate || null);
@@ -205,6 +262,8 @@ export async function getLearningPath(pathId: string) {
       ...pathWithActualMinutes,
       estimatedHours: normalized.estimatedHours,
       estimatedHoursRaw: normalized.estimatedHoursRaw,
+      // R15：生成中标题的目标原文投影（正式标题仍以 title 为准；前端仅占位时消费）
+      goalTitle,
       // 权威学习进度（与 generationStatus/设计进度分离）：详情页可直接用，也能兜底旧前端。
       learningProgress: buildPathLearningProgress(path.milestones),
       // KC 图谱生成状态（2026-12-01）：degraded 时学习台/路径详情显式提示，不再把残缺图谱当完整。
@@ -622,6 +681,7 @@ export async function getUserLearningPaths(userId: string) {
     });
 
     // 置顶路径恒在最前；其余保持原「新建在前」口径（用户级置顶/取消置顶即时生效）
+    const goalTitleByPathId = await loadGoalTitlesByPathId(paths.map((path) => path.id));
     return sortPathsPinnedFirst(paths).map(path => {
       const allTasks = path.milestones.flatMap((m) => m.subtasks || []);
       const totalTaskCount = allTasks.length;
@@ -640,6 +700,8 @@ export async function getUserLearningPaths(userId: string) {
 
       return {
         ...path,
+        // R15：占位标题「个性化学习路径」期间，列表卡用绑定的目标会话原文当主题
+        goalTitle: goalTitleByPathId.get(path.id) || null,
         name: path.title,
         estimatedHours: normalized.estimatedHours,
         estimatedHoursRaw: normalized.estimatedHoursRaw,

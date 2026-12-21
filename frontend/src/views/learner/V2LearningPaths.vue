@@ -390,7 +390,12 @@ async function pollOnce() {
   // core 完成后后端才把占位名「个性化学习路径」换成正式标题并写入阶段；阶段一推进就静默重拉列表，
   // 别让卡片顶着旧标题等到整条 ready（也不能走 load()：那会闪整页骨架）。
   const phaseAdvanced = settled.some(({ value: { card, lc } }) => (
-    card.kind === 'generating' && !!card.lifecyclePhase && !!lc.phase && card.lifecyclePhase !== lc.phase
+    card.kind === 'generating' && (
+      (!!card.lifecyclePhase && !!lc.phase && card.lifecyclePhase !== lc.phase)
+      // R15：标题仍是无目标兜底「你的学习路径」时，每次轮询都静默重拉——后端 goalTitle 投影或
+      // core 落库的正式标题到位后立刻接住，不把空洞兜底名留在卡上。
+      || card.title === '你的学习路径'
+    )
   ));
   if (phaseAdvanced) {
     if (!(await refreshCards())) schedulePolling();

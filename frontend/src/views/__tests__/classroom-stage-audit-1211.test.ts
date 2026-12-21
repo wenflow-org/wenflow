@@ -42,11 +42,13 @@ describe('课堂准备态：与正文同列的全高工作台', () => {
     expect(page).not.toContain('.learn .stage-board {');
   });
 
-  it('加载态只报状态，不写等待说明', () => {
+  it('加载态：等待只报真实秒数 + 温和说明，20s 不制造失败墙，90s 才给出口（2026-12-22 r15）', () => {
     expect(page).toContain('class="stage-card__hint"');
-    expect(page).toContain('加载时间超出预期');
-    expect(page).not.toContain('通常需要几十秒');
-    expect(page).not.toContain('请保持页面打开');
+    expect(page).toContain('首次准备可能需要 40–60 秒，还在生成，会自动继续…');
+    expect(page).toContain('已等待较久，可能仍在生成。可以继续等待，或重新尝试接回本次生成。');
+    expect(page).toContain('正在接回本次生成，请稍等…');
+    expect(page, '慢等待不再被写成失败墙').not.toContain('加载时间超出预期');
+    expect(page, '加载卡不再用「正在重试」描述仍在进行的生成').not.toContain("'正在重试'");
     expect(page).not.toContain('可以重新尝试，或先返回路径详情');
   });
 

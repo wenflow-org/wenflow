@@ -9,7 +9,9 @@
     <div class="learn__title">
       <strong>{{ taskTitle || '课堂' }}</strong>
       <small>
-        <span v-if="pathName" class="learn__pathname">{{ pathName }}<template v-if="stageProgress"> · </template></span>
+        <!-- R15：真实任务预计时长（subtasks.estimatedMinutes 单源，缺失不显示）；放在最前，窄屏截断时仍可读 -->
+        <span v-if="estimatedMinutes" class="learn__duration">预计学习时长 {{ estimatedMinutes }} 分钟</span>
+        <span v-if="pathName" class="learn__pathname"><template v-if="estimatedMinutes"> · </template>{{ pathName }}<template v-if="stageProgress"> · </template></span>
         <template v-if="stageProgress">第 {{ stageProgress.index }} / {{ stageProgress.total }} 节</template>
       </small>
     </div>
@@ -149,6 +151,8 @@ type StageProgress = { index: number; total: number } | null;
 defineProps<{
   taskTitle: string;
   pathName: string;
+  /** 本课真实预计学习时长（分钟）；null/undefined 不显示，不编造 */
+  estimatedMinutes?: number | null;
   stageProgress: StageProgress;
   hypotheticalActive: boolean;
   initing: boolean;

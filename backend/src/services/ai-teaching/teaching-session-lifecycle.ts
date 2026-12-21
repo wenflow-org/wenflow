@@ -299,6 +299,8 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
   topic: string;
   startTime: Date;
   welcomeMessage: string;
+  /** 本课真实预计学习时长（分钟，subtasks.estimatedMinutes；缺失为 null，不编造） */
+  estimatedMinutes?: number | null;
   opening: TeachingOpening;
   knowledgePoints: KnowledgePointStatus[];
   mode: SessionResumeMode;
@@ -465,6 +467,7 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
         subject: previousSession.subject,
         topic: previousSession.topic,
         startTime: previousSession.startTime,
+        estimatedMinutes: resumedContext.taskEstimatedMinutes ?? null,
         welcomeMessage: previousSession.messages[0]?.content || composeWelcome(opening),
         opening,
         knowledgePoints: normalizeKnowledgePoints(resumedKnowledgeState),
@@ -512,7 +515,8 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
           quickReplies: opening.quickReplies,
           ...(openingQuestionForPanel ? { question: opening.question } : {}),
           ...(opening.material ? { openingMaterial: opening.material } : {}),
-        }
+        },
+        ...(opening.figure ? { figures: [opening.figure] } : {}),
       }
     ];
     const teachingState = {
@@ -601,6 +605,7 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
       subject: session.subject,
       topic: session.topic,
       startTime: session.startTime,
+      estimatedMinutes: context.taskEstimatedMinutes ?? null,
       welcomeMessage,
       opening,
       knowledgePoints: normalizeKnowledgePoints(seededKnowledgeState),
@@ -631,4 +636,3 @@ export { endSession } from './teaching-session-end';
 
 import { loadRetrievabilityHints } from './retention-hints';
 export { loadRetrievabilityHints };
-

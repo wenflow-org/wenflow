@@ -36,7 +36,11 @@ export interface PathCard {
 
 /** 确认瞬间后端先落的占位标题（core 完成后才写正式标题）：不是用户目标，不能当卡名展示 */
 export const PLACEHOLDER_PATH_TITLE = '个性化学习路径';
-const GENERIC_PATH_TITLES = new Set([PLACEHOLDER_PATH_TITLE, '未命名路径', '学习路径', '我的学习路径']);
+/** 空洞通用名集合：占位名 / 回退名都不能当成「目标主题」原样上卡（R15：后端 goalTitle 也可能是空洞名）。 */
+const GENERIC_PATH_TITLES = new Set([
+  PLACEHOLDER_PATH_TITLE, '未命名路径', '未命名', '学习路径', '我的学习路径', '学习路径规划',
+  '新建路径', '新学习路径', '新路径', '我的路径', '你的学习路径',
+]);
 const GENERIC_SUBJECTS = new Set(['综合', '未知', '其他', '其它', '通用']);
 
 function cleanTopicText(raw: unknown): string {
@@ -59,8 +63,9 @@ function toGoalTopic(raw: unknown): string {
     最后才用非泛化的 subject；拿不到返回空串，由调用方回退不误导文案。 */
 export function resolveGoalTopic(p: Record<string, any>): string {
   const direct = [
-    p.goalTitle, p.goalConversationTitle, p.topicTitle, p.topic,
-    p.goalConversation?.title, p.goalConversation?.surface_goal, p.goalConversation?.surfaceGoal,
+    p.goalTitle, p.goalConversationTitle, p.topicTitle, p.topic, p.goal,
+    p.goalConversation?.title, p.goalConversation?.description,
+    p.goalConversation?.surface_goal, p.goalConversation?.surfaceGoal,
   ];
   for (const raw of direct) {
     const text = toGoalTopic(raw);
@@ -115,7 +120,12 @@ export function normalizePathCard(p: Record<string, any>): PathCard {
   const rawTitle = String(p.title || p.name || '').trim();
   const placeholderTitle = !rawTitle || GENERIC_PATH_TITLES.has(rawTitle);
   const fallbackTitle = rawTitle || '未命名路径';
-  const generatingTitle = placeholderTitle ? (resolveGoalTopic(p) || '你的学习路径') : rawTitle;
+  const goalTopic = placeholderTitle ? resolveGoalTopic(p) : '';
+  const generatingTitle = placeholderTitle ? (goalTopic || '你的学习路径') : rawTitle;
+  /* R15：ready 分支此前直接用 rawTitle —— 若列表首次加载/轮询竞态拿到「生命周期已 ready 但
+     标题仍是占位」的行，就会把「个性化学习路径」原样上卡。占位标题在任何分支都改用目标主题，
+     正式标题/完成态/用户改名原样保留。 */
+  const readyTitle = placeholderTitle ? (goalTopic || '未命名路径') : fallbackTitle;
   const lifecyclePhase = lc?.phase ?? null;
   // AI 生成的简短摘要优先（path-planning summary），旧数据回退用户目标原文；
   // 摘要只剩伪时间时继续回退，避免整段描述被剥空。
@@ -185,7 +195,7 @@ export function normalizePathCard(p: Record<string, any>): PathCard {
     tasks: weeks.flatMap((w: Record<string, any>) => w.subtasks || w.tasks || [])
   });
   return {
-    id: p.id, title: fallbackTitle, desc,
+    id: p.id, title: readyTitle, desc,
     sub: buildSub(totalStages, lessonCount),
     kind, stages: totalStages, stageDone: stageDoneCount,
     percent, lessons: totalTasks, retryType: null, retryLabel: '', phaseText: '', errorText: '', status: p.status,

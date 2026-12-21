@@ -162,6 +162,8 @@ export interface LearningPageRuntime {
   /* ---------- 页面身份 ---------- */
   taskTitle: Ref<string>;
   pathName: Ref<string>;
+  /** 本课真实预计学习时长（分钟，任务 subtasks.estimatedMinutes 单源；缺失=不显示，不编造） */
+  taskEstimatedMinutes: Ref<number | null>;
   stageProgress: Ref<StageProgress | null>;
   pathId: Ref<string>;
   /** 联网补充资料开关（闭卷模式）：开课时固化进会话，改动对下一节生效 */
@@ -177,8 +179,11 @@ export interface LearningPageRuntime {
   initing: Ref<boolean>;
   initError: Ref<string>;
   initRetrying: Ref<boolean>;
+  /** 已等待较久（≥BOOT_LONG_WAIT_SECONDS）：才给「重新尝试」出口（2026-12-22 r15） */
   initStuck: Ref<boolean>;
-  /** 开课已等待秒数（真实计时）：准备卡显示耗时，20s 即给「重新尝试」出口（2026-12-20 r3） */
+  /** 已等待一会儿（≥BOOT_SLOW_NOTE_SECONDS）：只温和说明仍在生成，不当失败（r15） */
+  initSlow: Ref<boolean>;
+  /** 开课已等待秒数（真实计时）：准备卡显示耗时（2026-12-20 r3） */
   initWaitSeconds: Ref<number>;
   /** initing 卡死出口的计时器句柄（boot 与卸载清理两处读写） */
   initStuckTimer: number;
@@ -270,6 +275,7 @@ export function createLearningPageRuntime(input: {
 
     taskTitle: ref(''),
     pathName: ref(''),
+    taskEstimatedMinutes: ref<number | null>(null),
     stageProgress: ref<StageProgress | null>(null),
     pathId: ref(''),
     webSupplementAllowed: ref(input.webSupplementAllowed),
@@ -280,6 +286,7 @@ export function createLearningPageRuntime(input: {
     initError: ref(''),
     initRetrying: ref(false),
     initStuck: ref(false),
+    initSlow: ref(false),
     initWaitSeconds: ref(0),
     initStuckTimer: 0,
 
@@ -352,6 +359,8 @@ export interface SessionStartPayload extends Omit<TeachingSession, 'mode'> {
 export interface TaskDetailPayload {
   title?: string;
   displayLabel?: string;
+  /** 本课真实预计学习时长（分钟，subtasks.estimatedMinutes）；缺失=不显示，不编造 */
+  estimatedMinutes?: number | null;
   pathTitle?: string;
   learningPathTitle?: string;
   learningPathId?: string;

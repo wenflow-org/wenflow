@@ -22,6 +22,7 @@ import type { SkillDefinition, SkillExecutionResult } from '../protocol';
 import { agentConfigService } from '../../services/agents/agent-config.service';
 import { resolveEffectivePromptContract } from '../../services/prompt-lab/resolve-prompt-contract';
 import type { TeachingOpening } from '../../services/ai-teaching/AITeachingCoordinator';
+import { normalizeTeachingFigureForProbe } from '../teaching-turn/figure-normalizer';
 import type { ReplanAttribution } from '../../services/ai-teaching/ReplanAttributionService';
 import type { LearnerStateReviewDiagnosis } from '../../services/learner/LearnerStateReviewService';
 import type { ConceptConsolidationAudit } from '../../services/learner/concept-consolidator.types';
@@ -328,6 +329,7 @@ interface TeachingOpeningInput {
   taskProfile?: AuxTaskProfile | null;
   learnerPrediction?: unknown;
   lessonAnchor?: unknown;
+  estimatedMinutes?: unknown;
 }
 
 async function teachingOpeningGeneratorHandler(
@@ -348,6 +350,7 @@ async function teachingOpeningGeneratorHandler(
           topic: d.topic,
           taskTitle: d.taskTitle,
           taskDescription: d.taskDescription,
+          ...(typeof d.estimatedMinutes === 'number' ? { estimatedMinutes: d.estimatedMinutes } : {}),
           ...(d.singleBoardPlanned ? { singleBoardPlanned: true } : {}),
           ...(typeof d.taskMaterial === 'string' && d.taskMaterial.trim() ? { taskMaterial: d.taskMaterial } : {}),
           ...(typeof d.priorClaimConstraint === 'string' && d.priorClaimConstraint.trim() ? { priorClaimConstraint: d.priorClaimConstraint } : {}),
@@ -369,6 +372,7 @@ async function teachingOpeningGeneratorHandler(
           taskTitle: d.taskTitle,
           taskDescription: d.taskDescription,
           taskType: d.taskType,
+          ...(typeof d.estimatedMinutes === 'number' ? { estimatedMinutes: d.estimatedMinutes } : {}),
           ...(d.singleBoardPlanned ? { singleBoardPlanned: true } : {}),
           ...(typeof d.taskMaterial === 'string' && d.taskMaterial.trim() ? { taskMaterial: d.taskMaterial } : {}),
           ...(typeof d.priorClaimConstraint === 'string' && d.priorClaimConstraint.trim() ? { priorClaimConstraint: d.priorClaimConstraint } : {}),
@@ -396,11 +400,15 @@ async function teachingOpeningGeneratorHandler(
          新口径：动作出口恒由 quickReplies 承担（缺省时由 ensureOpeningActionLine 按本课内容补齐），
          question 只作它上方的一行思考引导；带动作词/无控件的 question 在那里被确定性丢弃。 */
       const question = asTrimmedString(rawParsed.question);
+      // 开场图（R15）：复用教学回合同一套白名单/字段上限归一化；无效/不在白名单→不挂图（不阻塞开场）。
+      const rawFigure = rawParsed.figure && typeof rawParsed.figure === 'object' ? rawParsed.figure : null;
+      const normalizedFigure = rawFigure ? normalizeTeachingFigureForProbe(rawFigure).figure : null;
       return {
         message,
         question,
         quickReplies,
         mode: isOpeningMode(rawParsed.mode) ? rawParsed.mode : (d.openingMode as OpeningMode),
+        ...(normalizedFigure ? { figure: normalizedFigure as unknown as TeachingOpening['figure'] } : {}),
       };
     },
     // 模型有时把 quickReplies 写成 string[]（core 声明为 object[]）；契约校验前补成 [{ text }]，

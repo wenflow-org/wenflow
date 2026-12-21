@@ -95,6 +95,8 @@ export interface TeachingSession {
   topic: string;
   startTime: string;
   welcomeMessage: string;
+  /** 本课真实预计学习时长（分钟，来自 subtasks.estimatedMinutes；缺失=不显示，不编造） */
+  estimatedMinutes?: number | null;
   knowledgePoints?: KnowledgePointStatus[];
   mode?: 'new' | 'resumed' | 'review';
   revision: number;
@@ -108,6 +110,8 @@ export interface TeachingSession {
     mode: 'self-assess' | 'predict' | 'example-first';
     /** 开场材料卡（2026-11-27）：独立引用，不混进老师气泡 */
     material?: { title?: string; text: string };
+    /** 开场内联可视化抓手（R15）：复用 TeachingFigure 的 matrix 对照表 / state-strip 时间线 */
+    figure?: Pick<TeachingFigurePayload, 'engine' | 'kind' | 'spec' | 'caption' | 'why' | 'palette'>;
   };
 }
 

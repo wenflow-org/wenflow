@@ -338,6 +338,11 @@ const PATH_VALIDATION_REPAIR_HINTS: Record<string, string> = {
     `上一次缺少 name（路径名称）。请补上 12-20 字的课程名（主题/机制 + 体系能力，允许一个逗号或冒号），`
     + `不得包含「入门/起步/基础/零基础/进阶/中级/高级/精通/实战」等水平词。`
     + `请严格按这个骨架重出：${PATH_OUTPUT_SKELETON}`,
+  PATH_PLANNING_STAGE_COPY_TEMPLATE:
+    '上一次有多个 milestone 的 description 读起来像套用同一句模板（例如都以「回到/沿着…主线」「在新场景中复用它」开头，或共享同一段长句）。'
+    + '请**只重写这些重复阶段的 `description`**：用 1–2 句自然人话写清本阶段独有的对象/问题、要做的动作与带走的实际收获；'
+    + '相邻阶段靠新对象与能力增量体现递进，不要复读「回到…主线」这类衔接套话，也不要只换宾语套同一句骨架；'
+    + '回扣 hub 概念时用本阶段具体对象讲清「怎么沿用、用在什么新问题上」。其余字段（title/goal/coreConcept/概念/顺序）保持不变，不要为了差异化删掉阶段递进逻辑。',
 };
 
 /** 按失败原因（含「fields contract violation: xxx」这类前缀包裹）取修复提示。 */

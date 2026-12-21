@@ -34,6 +34,8 @@
 .learn__title { display: grid; gap: 3px; min-width: 0; border-left: 1px solid var(--line); padding-left: 16px; }
 .learn__title strong { font-size: calc(15px * var(--mk-fs-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .learn__title small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* R15 预计学习时长：真实任务分钟投影，放副标题最前，窄屏截断时优先保留 */
+.learn__title .learn__duration { color: var(--blue-deep); font-weight: 600; }
 .learn__head-right { display: flex; align-items: center; gap: 10px; position: relative; }
 .learn__state-link {
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;

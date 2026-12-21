@@ -26,7 +26,7 @@ import { usePeerAssistant } from './usePeerAssistant';
 import { useTeachingSession } from '@/composables/learning/useTeachingSession';
 import { useExtensionChat } from '@/composables/learning/useExtensionChat';
 import { createBootBusyWaiter, isBootBusyError } from './learningBootBusy';
-import { BOOT_MAX_AUTO_ATTEMPTS, isBootTimeoutError, startBootWaitClock, withBootAttemptDeadline } from './learningBootWait';
+import { BOOT_LONG_WAIT_SECONDS, BOOT_SLOW_NOTE_SECONDS, isBootTimeoutError, reconnectBoot, startBootWaitClock, withBootAttemptDeadline } from './learningBootWait';
 import { createExplanationBubble } from './explanationBubble';
 import { unwrap } from './unwrap';
 import { formatMsgTime, nowTime } from './learningChat';
@@ -70,12 +70,14 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     webSupplementAllowed,
     taskTitle,
     pathName,
+    taskEstimatedMinutes,
     pathId,
     session,
     initing,
     initError,
     initRetrying,
     initStuck,
+    initSlow,
     initWaitSeconds,
     typing,
     actionBusy,
@@ -244,41 +246,38 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     onRetry: () => { void boot({ auto: true }); },
     onGiveUp: (message) => { initRetrying.value = false; initError.value = message; finishInit(); },
   });
-  /** boot 单飞（2026-12-11 结算后继续练习竞态）：延伸课开场 LLM 实测可跑 50s+，
-   *  20s 就亮出的「重新尝试」很容易被点第二下；两次 boot 并发时，先返回的旧请求会把
-   *  页面 replace 回总结页，后到的正确结果无处落地。这里保证同一时刻只有一个 boot 生效；
-   *  到 initStuck 后允许用户重试，旧请求的迟到结果用 runId 丢弃。 */
+  /** boot 单飞：并发时先返回的旧请求会把页面 replace 回总结页；到 initStuck（90s 出口）后允许重新探测，旧结果用 runId 丢弃。 */
   let bootInFlight = false;
   let bootRunId = 0;
-  let bootAttempts = 0;
   /** initing 收尾统一出口：清挂起计时器（try 正常完成与 catch 失败两条路都要走） */
   function finishInit() {
     window.clearTimeout(rt.initStuckTimer);
-    initRetrying.value = false;
-    bootAttempts = 0;
+    initRetrying.value = initSlow.value = initStuck.value = false;
     bootBusy.reset();
     initing.value = false;
   }
 
   async function boot(opts?: { auto?: boolean }) {
-    // 单飞：健康请求进行中忽略重复点击；已亮出慢提示/重试出口时允许重试，旧请求迟到结果由 runId 丢弃。
+    // 单飞：健康请求进行中忽略重复点击；卸载/收尾后迟到的自动接续不再启动。
+    if (opts?.auto && !initing.value) return;
     if (bootInFlight && !initStuck.value) return;
     const runId = ++bootRunId;
     bootInFlight = true;
     if (!opts?.auto) bootBusy.reset();
-    initRetrying.value = opts?.auto === true;
+    initRetrying.value = opts?.auto ? initRetrying.value : false; // 仅用户点「重新尝试」才展示「正在接回」
     cancelEvaluationRedirect();
     initing.value = true;
     initError.value = '';
-    // 2026-12-20 r3：每秒报真实已等待秒数；20s 就亮「重新尝试」（旧 60s 太晚，开场实测 4–46s）。
+    // r15：20s 起只温和说明仍在生成，90s 才给出口；auto 接续沿用同一计时，不重置成新墙。
     if (!opts?.auto) {
+      initSlow.value = false;
       initStuck.value = false;
       initWaitSeconds.value = 0;
-      bootAttempts = 0;
       window.clearTimeout(rt.initStuckTimer);
       rt.initStuckTimer = startBootWaitClock((sec) => {
         initWaitSeconds.value = sec;
-        if (sec >= 20) initStuck.value = true;
+        initSlow.value = sec >= BOOT_SLOW_NOTE_SECONDS;
+        initStuck.value = sec >= BOOT_LONG_WAIT_SECONDS;
       });
     }
     resumedNotice.value = false;
@@ -323,7 +322,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     /* pathId 先用 query 兜底落一次（2026-11-03 锁课走查根因修复）：原先只在 startSessionByMode()
        之后才赋值，而「本节暂时开不了课」这条失败路径根本走不到那一行 —— 锁页的「返回路径详情」
        于是在 pathId 为空时退回列表页。失败路径也要知道自己在哪条路径上。 */
-    pathId.value = (route.query.pathId as string) || '';
+      pathId.value = (route.query.pathId as string) || ''; taskEstimatedMinutes.value = null;
     try {
       const activeTaskId = taskId.value;
       // 任务详情与开课无数据依赖(仅回填标题/路径名),与 LLM 开场生成并行,
@@ -338,15 +337,17 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
       void taskPromise.then((task) => {
         if (!initing.value || !task) return;
         taskTitle.value = task?.title || task?.displayLabel || '';
-        pathName.value = task?.pathTitle || task?.learningPathTitle || task?.learningPath?.title || '';
+        pathName.value = task?.pathTitle || task?.learningPathTitle || task?.learningPath?.title || ''; taskEstimatedMinutes.value = Number(task?.estimatedMinutes) > 0 ? Number(task.estimatedMinutes) : null;
         updateStageProgress(task);
       });
 
       const s = (await withBootAttemptDeadline(startSessionByMode())) as unknown as SessionStartPayload;
-      // 60s 后用户点了「重新尝试」：旧请求迟到返回时不能再改 UI / 再触发 completed 跳转
+      // 旧请求迟到返回（已重新探测/重开/卸载）时不能再改 UI / 再触发 completed 跳转
       if (runId !== bootRunId) return;
+      if (!initing.value) return; // 已卸载：迟到结果不得再改状态/触发跳转
 
       const task = await taskPromise;
+      taskEstimatedMinutes.value = Number(task?.estimatedMinutes) > 0 ? Number(task?.estimatedMinutes) : (Number(s.estimatedMinutes) > 0 ? Number(s.estimatedMinutes) : null);
       if (task) {
         taskTitle.value = task?.title || task?.displayLabel || '';
         pathName.value = task?.pathTitle || task?.learningPathTitle || task?.learningPath?.title || '';
@@ -391,7 +392,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
         openingQuestion.value = '';
       } else {
         // 新开课（含接续/重学/首课）：保留 AI 的真实教学开场白（承接上节/切入本节）
-        if (openingText) pushMsg({ role: 'ai', text: openingText, time: nowTime() });
+        if (openingText) pushMsg({ role: 'ai', text: openingText, time: nowTime(), ...(s.opening?.figure ? { figures: [s.opening.figure] } : {}) });
         // 摸底 question 只作面板上一行可选引导，**不再单独成气泡**（2026-12-07 开场割裂修复）：
         // 此前无动作选项时会把 question 再 push 成第二条 AI 消息，而提问往往已写在开场白正文里，
         // 第一屏就成了「两个老师接力」。后端已保证 message 自带开放问题时 question 为空；
@@ -608,19 +609,12 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
       /* 只有「课堂正在处理另一项操作/启动/结束」的 409 才等待（旧实现见 409 就重试，STALE/
          PATH_NOT_STARTABLE 也被拖成假重试）。等待期间只读轮询 detail 到 revision 前进再 resume。 */
       if (isBootBusyError(err, code) && await bootBusy.schedule()) {
-        initRetrying.value = true;
         initError.value = '';
         return;
       }
       if (isBootTimeoutError(err)) {
-        // 单次等待到点：服务端开场生成可能仍在推进（不 abort，仍会落库）。换一次新尝试：
-        // 若新尝试撞 409 BUSY，bootBusy 会只读等到 initializing 就绪再 resume；仍不成就交给用户重试。
-        if (bootAttempts < BOOT_MAX_AUTO_ATTEMPTS) {
-          bootAttempts += 1;
-          initRetrying.value = true;
-          window.setTimeout(() => { void boot({ auto: true }); }, 800);
-          return;
-        }
+        // 硬上限到点（5min）：服务端开场生成可能仍在推进（不 abort，仍会落库）。不自动再开一次
+        // （那只会重置等待、把原生成变 409）；落到错误页，由用户重新尝试接回已有生成。
         initError.value = '开课等待超时，请稍后重新尝试';
         finishInit();
         return;
@@ -636,9 +630,14 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     }
   }
 
+  /** 「重新尝试」出口（≥90s 才出现）：重新只读探测/接回在途生成，不重开计时、不取消后台生成 */
+  function retryBoot() {
+    return reconnectBoot({ initing, initRetrying, initError, reconnect: () => bootBusy.reconnect(), boot: () => boot() });
+  }
+
   return {
     /* 开课 */
-    startSessionByMode, toggleWebSupplement, boot, wantsExtension,
+    startSessionByMode, toggleWebSupplement, boot, retryBoot, wantsExtension,
     /* 讲解气泡 */
     appendExplanationDelta, settleExplanation,
     /* 发送链路 */

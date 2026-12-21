@@ -5,6 +5,7 @@ import prisma from '../../config/database';
 import {
   teachingSessionRepository,
   type TeachingSessionOperationClaim,
+  type TeachingFigure,
 } from './TeachingSessionRepository';
 import {
 } from '../learner/anchor-probe';
@@ -101,6 +102,9 @@ export interface TeachingOpeningMaterial {
   text: string;
 }
 
+/** 开场内联可视化抓手：与回合图同一结构（matrix 对照表 / state-strip 时间线）。 */
+export type TeachingOpeningFigure = TeachingFigure;
+
 export interface TeachingOpening {
   message: string;
   /**
@@ -119,6 +123,8 @@ export interface TeachingOpening {
    * 也容易和正文里的「课上摆到板上」打架。
    */
   material?: TeachingOpeningMaterial;
+  /** 开场即挂到首条消息 figures 上的确定性图（A/B/C 型对比材料的时间线/对照表；可选）。 */
+  figure?: TeachingOpeningFigure;
 }
 
 export type SessionResumeMode = 'new' | 'resumed';

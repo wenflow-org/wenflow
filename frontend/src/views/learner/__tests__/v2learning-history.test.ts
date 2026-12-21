@@ -55,8 +55,8 @@ function styleDecl(rule: string, prop: string): string | null {
 const SESSIONS = [
   { id: 's1', taskId: 't1', taskTitle: '任务一', status: 'completed', startTime: '2026-09-14T09:00:00Z', durationMinutes: 20, wrapup: '{"summary":{}}' },
   { id: 's2', taskId: 't2', taskTitle: '任务二', status: 'timeout', startTime: '2026-09-14T10:00:00Z', durationMinutes: 10, wrapup: '{"summary":{}}' },
-  { id: 's3', taskId: 't3', taskTitle: '任务三', status: 'active', startTime: '2026-09-14T11:00:00Z', durationMinutes: 0 },
-  { id: 's4', taskId: 't4', taskTitle: '任务四', status: 'paused', startTime: '2026-09-14T12:00:00Z', durationMinutes: 0 },
+  { id: 's3', taskId: 't3', taskTitle: '任务三', status: 'active', startTime: '2026-09-14T11:00:00Z', durationMinutes: 5 },
+  { id: 's4', taskId: 't4', taskTitle: '任务四', status: 'paused', startTime: '2026-09-14T12:00:00Z', durationMinutes: 2 },
   { id: 's5', taskId: 't5', taskTitle: '任务五', status: 'discarded', startTime: '2026-09-14T08:00:00Z', durationMinutes: 93 },
 ];
 
@@ -196,7 +196,7 @@ describe('V2LearningHistory', () => {
 
   it('未命名任务不给「继续/重新开始」：没有可识别的学习目标', async () => {
     const w = await mountHistory([
-      { id: 'u1', taskId: 'tu1', taskTitle: '', status: 'active', startTime: new Date().toISOString(), durationMinutes: 0 },
+      { id: 'u1', taskId: 'tu1', taskTitle: '', status: 'active', startTime: new Date().toISOString(), durationMinutes: 3 },
       { id: 'u2', taskId: 'tu2', taskTitle: null, status: 'timeout', startTime: new Date().toISOString(), durationMinutes: 10 },
     ]);
     expect(w.text()).toContain('未命名任务');
@@ -219,7 +219,7 @@ describe('V2LearningHistory', () => {
 
   it('同日同任务的多条会话聚合成一行（带 N 次会话与明细）', async () => {
     const sameTask = [
-      { id: 'a1', taskId: 't9', taskTitle: '同一个任务', status: 'paused', startTime: '2026-09-14T09:00:00Z', durationMinutes: 0 },
+      { id: 'a1', taskId: 't9', taskTitle: '同一个任务', status: 'paused', startTime: '2026-09-14T09:00:00Z', durationMinutes: 5 },
       { id: 'a2', taskId: 't9', taskTitle: '同一个任务', status: 'completed', startTime: '2026-09-14T10:00:00Z', durationMinutes: 20, wrapup: '{"summary":{}}' },
     ];
     const w = await mountHistory(sameTask);
@@ -247,7 +247,7 @@ describe('V2LearningHistory', () => {
    */
   it('按本地日期归组：时间戳为「现在」的会话必须归到「今天」', async () => {
     const w = await mountHistory([
-      { id: 's-now', taskId: 't-now', taskTitle: '刚上完的课', status: 'paused', startTime: new Date().toISOString(), durationMinutes: 0 },
+      { id: 's-now', taskId: 't-now', taskTitle: '刚上完的课', status: 'paused', startTime: new Date().toISOString(), durationMinutes: 5 },
     ]);
     const labels = w.findAll('.history__day-head strong').map((n) => n.text());
     expect(labels).toEqual(['今天']);
@@ -398,7 +398,7 @@ describe('V2LearningHistory', () => {
   /** 2026-12-21 R10：切月/深链只重拉月卡、右侧仍是全量列表 → 「11 月 0 分钟」旁列着 12 月会话 */
   const decSessions = [
     { id: 'd1', taskId: 'td1', taskTitle: '十二月任务一', status: 'completed', startTime: '2026-12-20T03:00:00Z', durationMinutes: 12 },
-    { id: 'd2', taskId: 'td2', taskTitle: '十二月任务二', status: 'active', startTime: '2026-12-20T04:00:00Z', durationMinutes: 0 },
+    { id: 'd2', taskId: 'td2', taskTitle: '十二月任务二', status: 'active', startTime: '2026-12-20T04:00:00Z', durationMinutes: 4 },
   ];
   function monthAwareMock() {
     getMock.mockImplementation((url: string, config?: { params?: Record<string, unknown> }) => {
@@ -553,6 +553,115 @@ describe('V2LearningHistory', () => {
     await flushPromises();
     expect(w.text()).toContain('十二月任务一');
     expect(w.find('.history__emptyday').exists()).toBe(false);
+  });
+
+  /* 2026-12-22 R15：只打开开场未学（durationMinutes=0）不再计「1 次会话」。 */
+  it('只有 0 分钟仅打开会话：月统计 0/0/0，落整页空态而不是「1 次会话」', async () => {
+    const w = await mountHistory([
+      {
+        id: 'open-only', taskId: 't-open', taskTitle: '只打开未学的课', status: 'timeout',
+        startTime: new Date().toISOString(), durationMinutes: 0,
+        teachingState: JSON.stringify({ topicSummary: '- A. 泰勒斯' }),
+      },
+    ]);
+    expect(w.findAll('.history__item').length).toBe(0);
+    const meta = w.find('.month__meta').text();
+    expect(meta).toContain('0 分钟');
+    expect(meta).toContain('0 天有学习');
+    expect(meta).toContain('0 次会话');
+    expect(meta).not.toContain('1 次会话');
+    expect(w.text()).not.toContain('只打开未学的课');
+    expect(w.find('.v2result__action').text()).toBe('开始规划');
+  });
+
+  it('0 分钟仅打开行不计入月统计、日/任务聚合与明细', async () => {
+    const day = new Date();
+    day.setHours(12, 0, 0, 0);
+    const w = await mountHistory([
+      { id: 'open-a', taskId: 't-real', taskTitle: '真实学习任务', status: 'timeout', startTime: day.toISOString(), durationMinutes: 0, teachingState: JSON.stringify({ topicSummary: '- A. 泰勒斯' }) },
+      { id: 'open-b', taskId: 't-only', taskTitle: '只打开未学的课', status: 'active', startTime: day.toISOString(), durationMinutes: 0 },
+      { id: 'real-a', taskId: 't-real', taskTitle: '真实学习任务', status: 'completed', startTime: new Date(day.getTime() - 600000).toISOString(), durationMinutes: 12 },
+    ]);
+    const meta = w.find('.month__meta').text();
+    expect(meta).toContain('12 分钟');
+    expect(meta).toContain('1 天有学习');
+    expect(meta).toContain('1 次会话');
+    expect(w.findAll('.history__item')).toHaveLength(1);
+    expect(w.find('.history__item-meta').text()).toBe('12 分钟');
+    expect(w.find('.history__item-meta').text()).not.toContain('次会话');
+    expect(w.find('.history__subs').exists()).toBe(false);
+    expect(w.find('.history__day-head').text()).toContain('1 项');
+    expect(w.text()).not.toContain('只打开未学的课');
+  });
+
+  it('摘要清洗：topicSummary（wrapup 真实来源）与消息 fallback 都不漏 Markdown 列表符', async () => {
+    const day = new Date();
+    day.setHours(12, 0, 0, 0);
+    const w = await mountHistory([
+      {
+        id: 'sum-topic', taskId: 't-sum-1', taskTitle: '哲学家列表', status: 'completed',
+        startTime: day.toISOString(), durationMinutes: 12,
+        wrapup: JSON.stringify({ status: 'complete', summary: { topicSummary: '- **A.** 泰勒斯\n- B. 赫拉克利特' } }),
+      },
+      {
+        id: 'sum-msg', taskId: 't-sum-2', taskTitle: '判断练习', status: 'completed',
+        startTime: new Date(day.getTime() - 600000).toISOString(), durationMinutes: 8,
+        messages: JSON.stringify([{ role: 'assistant', content: '1. 先看现象\n2. 再下判断' }]),
+      },
+    ]);
+    expect(w.findAll('.history__item-sub').map((n) => n.text())).toEqual(['泰勒斯 赫拉克利特', '先看现象 再下判断']);
+    expect(w.text()).not.toContain('- **A.**');
+    expect(w.text()).not.toContain('1. 先看现象');
+  });
+
+  it('第一页全是 0 分钟仅打开行时自动继续翻页，不漏掉后面的真实学习记录', async () => {
+    const day = new Date();
+    day.setHours(12, 0, 0, 0);
+    const openRows = Array.from({ length: 30 }, (_, i) => ({
+      id: `open-${i}`, taskId: `to-${i}`, taskTitle: `只打开-${i}`, status: 'timeout',
+      startTime: day.toISOString(), durationMinutes: 0,
+    }));
+    const real = { id: 'real-p2', taskId: 'tr', taskTitle: '第二页的真实学习', status: 'completed', startTime: day.toISOString(), durationMinutes: 14 };
+    getMock.mockImplementation((url: string, config?: { params?: Record<string, unknown> }) => {
+      if (String(url).includes('/users/me/sessions')) {
+        const p = config?.params || {};
+        if (p.limit === 500) return Promise.resolve({ data: [real], total: 1 });
+        if (p.page === 2) return Promise.resolve({ data: [real], total: 31 });
+        return Promise.resolve({ data: openRows, total: 31 });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } });
+    await flushPromises();
+    await flushPromises();
+    const listCalls = getMock.mock.calls.filter(([url, config]) =>
+      String(url).includes('/users/me/sessions') && (config as { params?: Record<string, unknown> })?.params?.limit === 30
+    );
+    expect(listCalls.some(([, config]) => (config as { params?: Record<string, unknown> })?.params?.page === 2)).toBe(true);
+    expect(w.findAll('.history__item')).toHaveLength(1);
+    expect(w.text()).toContain('第二页的真实学习');
+    expect(w.find('.month__meta').text()).toContain('1 次会话');
+  });
+
+  it('空月提示的「上月 N 项」不计 0 分钟仅打开行', async () => {
+    routeQuery.value = { month: '2026-11' };
+    const decReal = { id: 'dec-real', taskId: 'td', taskTitle: '十二月任务', status: 'completed', startTime: '2026-12-18T03:00:00Z', durationMinutes: 20 };
+    const octReal = { id: 'oct-real', taskId: 'to', taskTitle: '十月任务', status: 'completed', startTime: '2026-10-18T03:00:00Z', durationMinutes: 20 };
+    const octOpen = { id: 'oct-open', taskId: 'too', taskTitle: '十月仅打开', status: 'timeout', startTime: '2026-10-19T03:00:00Z', durationMinutes: 0 };
+    getMock.mockImplementation((url: string, config?: { params?: Record<string, unknown> }) => {
+      if (String(url).includes('/users/me/sessions')) {
+        const p = config?.params || {};
+        if (p.startDate === '2026-11-01') return Promise.resolve({ data: [], total: 0 });
+        if (p.startDate === '2026-10-01') return Promise.resolve({ data: [octReal, octOpen], total: 2 });
+        return Promise.resolve({ data: [decReal], total: 1 });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } });
+    await flushPromises();
+    expect(w.find('.history__empty-month').text()).toContain('2026年11月没有学习记录');
+    expect(w.find('.month__empty').text()).toContain('上月 1 项');
+    expect(w.find('.month__empty').text()).not.toContain('上月 2 项');
   });
 });
 

@@ -36,6 +36,11 @@ export interface BootBusyWaiterDeps {
 export interface BootBusyWaiter {
   /** 本次错误是否该等待；true = 已排期下一次重试 */
   schedule: () => Promise<boolean>;
+  /**
+   * 用户点「重新尝试」（≥90s 出口）：清本轮基线后只读重新探测在途生成，接回既有任务；
+   * 不立刻重打 startSession（探测不到才由 onRetry 退避后换一次新尝试）。
+   */
+  reconnect: () => Promise<boolean>;
   /** 开课成功/失败/用户手动重开：清定时器与探测基线 */
   reset: () => void;
 }
@@ -116,7 +121,8 @@ export function createBootBusyWaiter(deps: BootBusyWaiterDeps): BootBusyWaiter {
 
   function giveUp() {
     reset();
-    deps.onGiveUp('上一轮回复仍在生成，请稍后重新尝试');
+    // 首课开场生成也在同一等待口径里：措辞不限定「上一轮回复」，避免首开被说成另有回合在跑
+    deps.onGiveUp('本节内容仍在生成，请稍后重新尝试');
   }
 
   async function poll() {
@@ -162,5 +168,10 @@ export function createBootBusyWaiter(deps: BootBusyWaiterDeps): BootBusyWaiter {
     return true;
   }
 
-  return { schedule, reset };
+  async function reconnect(): Promise<boolean> {
+    reset();
+    return schedule();
+  }
+
+  return { schedule, reconnect, reset };
 }
