@@ -834,9 +834,9 @@ export async function listVerifiedCandidateKcs(
 }
 
 /**
- * 接线点（供 path-kc-mapping 调用方使用）：把 verified candidateKcs 附到 kcMapper 输入上。
- * 说明：当前 skills/path-kc-mapping 的 buildUserPayload 只透传既有字段、prompt 也尚未要求回显
- * sourceCandidateId —— 因此完整 LLM 消费需要在 skill/prompt 侧（本 task write scope 之外）追加；
+ * 接线点（供 path-kc-mapping 调用方使用）：把 candidateKcs 附到 kcMapper 输入上。
+ * 2026-12-21（A10 学习者决定版）起：skills/path-kc-mapping 的 buildUserPayload 会透传 candidateKcs，
+ * prompt 也要求回显 sourceCandidateId；replan 侧由 listLearnerAcceptedCandidateKcs 只带学习者已采纳条目。
  * 本函数只负责组装「调用方应传入的 candidateKcs 字段」这一运输层，且不修改入参。
  */
 export function buildKcMapperInputWithCandidates<T extends Record<string, unknown>>(

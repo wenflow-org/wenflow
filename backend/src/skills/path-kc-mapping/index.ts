@@ -153,7 +153,7 @@ export const kcMapperDefinition: SkillDefinition = {
   description: '将认知概念和子任务分解为 claim 型 KC（含 truthCard v1），标注前置依赖',
   inputSchema: {
     type: 'object',
-    properties: { cognitiveCore: { type: 'object' }, milestones: { type: 'array' }, subtasks: { type: 'array' }, prerequisiteTree: { type: 'object' }, existingKcs: { type: 'array' } },
+    properties: { cognitiveCore: { type: 'object' }, milestones: { type: 'array' }, subtasks: { type: 'array' }, prerequisiteTree: { type: 'object' }, existingKcs: { type: 'array' }, candidateKcs: { type: 'array' } },
   },
   outputSchema: { type: 'object', properties: { conceptKcs: { type: 'array', description: '概念级 KC（kcs[].truthCard 为 truthCard/v1）' }, taskKcLinks: { type: 'array' }, kcGraph: { type: 'object' } } },
   capabilities: ['kc-mapping', 'knowledge-graph'],
@@ -638,6 +638,8 @@ export interface KcMapperInput {
   subtasks?: unknown;
   prerequisiteTree?: unknown;
   existingKcs?: unknown;
+  /** 学习者已采纳的课堂补充发现（A10 learner 版；可选项；不改变旧调用行为）。 */
+  candidateKcs?: unknown;
   [key: string]: unknown;
 }
 
@@ -708,6 +710,9 @@ export async function kcMapper(input: KcMapperInput): Promise<SkillExecutionResu
         prerequisiteTree: payload.prerequisiteTree || null,
         ...(Array.isArray(payload.existingKcs) && payload.existingKcs.length > 0
           ? { existingKcs: payload.existingKcs }
+          : {}),
+        ...(Array.isArray(payload.candidateKcs) && payload.candidateKcs.length > 0
+          ? { candidateKcs: payload.candidateKcs }
           : {}),
       }),
       normalizeOutput: (parsed) => {

@@ -38,7 +38,7 @@ inputs:
   - name: repairHints
     type: object?
     ref: sandbox:path.repairHints
-    desc: 上一次生成的修复提示（质检不合格重试时的输入）；主链路首轮恒为空。若含 `materialBodyViolations`（string[]）逐条补齐材料本体或删掉悬空承诺；此外可能带 `replanRatio`（number）与 `preserveCoreTasks`（string[]）
+    desc: 上一次生成的修复提示（质检不合格重试时的输入）；主链路首轮恒为空。若含 `materialBodyViolations`（string[]）逐条补齐材料本体或删掉悬空承诺；此外可能带 `replanRatio`（number）、`preserveCoreTasks`（string[]）与 `acceptedEmergentCandidates`（学习者已明确接受的课堂补充发现 [{candidateId,label,claim,quote}]）
   - name: supplementRequest
     type: object?
     ref: sandbox:path.supplementRequest
@@ -95,7 +95,7 @@ rules:
     text: "学习信号驱动动态伸缩：针对真实薄弱点（`strugglingConcepts`/`stillLearning`）或 `prerequisiteGaps`/`prerequisitePatches` 在前段先补后进（≤1–2 个 `core` 任务）；`contractGaps`/`weakKcs` 融入主线课带过；`recommendation=accelerate` 合并同族留额度深挖，`reinforce`/`slow_down` 或 `fatigueRisk=high` 放缓密度；`parkingLotTopics` 只作 ≤2 个相关拓展线索。`emergentKcCandidates` 是尚未验证的课堂涌现候选（带 quote）：仅在切合本阶段目标与概念边界、不与已学重复时，最多吸纳 1–2 个为独立的小任务/边界或迁移环节；不得把它们写进旧 coreKcs，不得当作已掌握，不得挤占主线；以候选的 claim/quote 为限不编造，未采用的不硬塞。"
   - when: "repairHints"
     scope: turn
-    text: "重排可保留性：压缩（`replanRatio<1`）优先删 `flexible` 任务并保住 `preserveCoreTasks`、综合实战与 `consolidate`；补强（`replanRatio>1`）对准薄弱概念，已完成能力不重教；有 `materialBodyViolations` 时逐条补齐材料或删悬空承诺。"
+    text: "重排可保留性：压缩（`replanRatio<1`）优先删 `flexible` 任务并保住 `preserveCoreTasks`、综合实战与 `consolidate`；补强（`replanRatio>1`）对准薄弱概念，已完成能力不重教；有 `materialBodyViolations` 时逐条补齐材料或删悬空承诺。若 `repairHints.acceptedEmergentCandidates` 非空（学习者已明确接受的课堂补充发现，带 quote）：优先为每条候选安排 ≤1 个承接任务（标题/验收紧扣候选 claim/quote，不得写进旧 coreKcs、不得当作已掌握/已审校）；若现有任务自然承接可并入，不重复造课；未采用的不硬塞。"
   - when: "supplementRequest"
     scope: turn
     text: "补课调用：仅在 `exam` 路径缺考纲实体时增量生成 `needed` 个 `existing` 之外的新任务（分钟取 `minutesRange` 上沿 70–100% 且不超限），宁少勿换皮，不重写既有任务。"

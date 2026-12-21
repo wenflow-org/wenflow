@@ -6,7 +6,8 @@ import { stageDesignerDefinition, type StageDesignerExecutionOutput } from '../.
 import { getRequestContext, runWithContext } from '../../../gateway/api-gateway/context';
 import { assertGenerationRunFence, assertStageTasksPresent } from '../path-generation-status';
 import { clampStageTasksToHints, withPlanningHintsForPrompt } from '../path-planning-hints';
-import { buildPreviousStageOutcome } from '../generation/progressive-design';
+import { buildPreviousStageOutcome, listAcceptedCandidatesForReplan } from '../generation/progressive-design';
+import type { CandidateKcMappingInput } from '../../learner/emergent-kc-promotion';
 import { extractPromptMaterials, STAGE_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import {
@@ -297,6 +298,15 @@ export async function redesignMilestoneTasks(
     ? await buildPreviousStageOutcome(path.id, path.userId, milestone.stageNumber - 1)
     : null;
 
+  // A10（学习者决定版）：只带学习者本人已采纳的课堂补充发现；失败不阻断重排。
+  let acceptedEmergentCandidateKcs: CandidateKcMappingInput[] = [];
+  try {
+    acceptedEmergentCandidateKcs = await listAcceptedCandidatesForReplan(path.userId, path.id);
+  } catch (error) {
+    logger.warn('[path-replan] 读取学习者已采纳课堂补充发现失败（best-effort，本次不纳入）', {
+      pathId: path.id, error: error instanceof Error ? error.message : String(error),
+    });
+  }
   const stageDesignerInput = {
     milestone: {
       stageNumber: milestone.stageNumber,
@@ -326,6 +336,11 @@ export async function redesignMilestoneTasks(
       learnerReplanProjection,
       preserveCompletedTasks: completedTasks.map((task) => ({ id: task.id, title: task.title })),
       preserveCoreTasks: preserveCoreTasks.length ? preserveCoreTasks : null,
+      ...(acceptedEmergentCandidateKcs.length
+        ? { acceptedEmergentCandidates: acceptedEmergentCandidateKcs.map((candidate) => ({
+            candidateId: candidate.candidateId, label: candidate.label, claim: candidate.claim, quote: candidate.quote,
+          })) }
+        : {}),
     },
   };
   // 【A/B 归因修复 2026-10-01】重排链路同样补 userId 上下文（变体分流 + 调用日志归因）
@@ -368,6 +383,7 @@ export async function redesignMilestoneTasks(
   const kcSync = await prepareReplanKcSync({
     userId: data.userId, pathId: path.id, stageNumber: milestone.stageNumber, newTasks, pathCognitiveDesign,
     parsedTemplate, sortedMilestones, normalizedInput, stageDesignerInput, skipSandboxAudit: skipContentSnapshot,
+    acceptedEmergentCandidateKcs,
   });
 
   await withTransaction(async (tx) => {

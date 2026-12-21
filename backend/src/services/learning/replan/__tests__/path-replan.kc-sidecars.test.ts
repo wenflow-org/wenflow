@@ -20,6 +20,7 @@ const mockExecuteSkill = jest.fn();
 const mockExecuteSkillWithResult = jest.fn();
 const mockResolveMany = jest.fn();
 const mockMaterializePathGraph = jest.fn(async (..._args: unknown[]) => ({}));
+const mockListLearnerAcceptedCandidatesForReplan = jest.fn();
 
 jest.mock('../../../../config/database', () => ({ __esModule: true, default: mockPrisma, prisma: mockPrisma }));
 jest.mock('../../../../utils/with-transaction', () => ({
@@ -43,6 +44,7 @@ jest.mock('../../../../skills/path-kc-mapping', () => ({
 jest.mock('../../../learner/LearnerSnapshotRefreshService', () => ({
   __esModule: true,
   learnerSnapshotRefreshService: { refresh: jest.fn(async () => ({})) },
+  listLearnerAcceptedCandidatesForReplan: (...args: unknown[]) => mockListLearnerAcceptedCandidatesForReplan(...args),
 }));
 jest.mock('../../../learner/LearnerProjectionService', () => ({
   __esModule: true,
@@ -181,6 +183,7 @@ beforeEach(() => {
   mockTx.milestones.findUnique.mockResolvedValue(makePath().milestones[0]);
   mockResolveMany.mockResolvedValue(new Map([[normalizeConceptKey('光合作用'), 'kc_photo']]));
   mockMaterializePathGraph.mockResolvedValue({});
+  mockListLearnerAcceptedCandidatesForReplan.mockResolvedValue([]);
   mockExecuteSkill.mockResolvedValue({
     subtasks: [
       {
@@ -289,5 +292,40 @@ describe('#168 replan 重建任务同步 conceptId / sidecar / KC 标注', () =>
     expect(template.kcAnnotation.conceptKcs.some((kc) => kc.kcId === 'kc_old')).toBe(true);
     expect(template.kcAnnotation.taskKcLinks.some((link) => link.taskId === 'old_task')).toBe(false);
     expect(mockMaterializePathGraph).not.toHaveBeenCalled();
+  });
+
+
+  it('A10 学习者已采纳候选：进入 stage designer acceptedEmergentCandidates + kcMapper candidateKcs，落库保留 sourceCandidateId（多 case 之一）', async () => {
+    mockListLearnerAcceptedCandidatesForReplan.mockResolvedValue([{
+      candidateId: 'cand-1', label: '候选知识', claim: '候选主张', kind: 'new_knowledge_point', quote: '这是学习者原话里的候选主张',
+      messageId: 9, sessionId: 's1', taskId: 'old_task', actor: 'learner', source: 'learner_summary',
+      verifiedBy: 'u1', verifiedAt: new Date().toISOString(), reviewNote: 'learner-accepted', reviewId: 'rvw_1', echoSourceCandidateId: 'cand-1',
+    }]);
+    mockExecuteSkill.mockResolvedValue({
+      subtasks: [{ title: '新任务一', type: 'execute', estimatedMinutes: 40, acceptanceHint: '能说出候选主张', linkedConcept: 'c1', knowledgeType: 'concept', cognitiveLevel: 'understand', adjustability: 'core' }],
+    });
+    mockExecuteSkillWithResult.mockResolvedValue({
+      success: true,
+      output: {
+        conceptKcs: [{ conceptId: 'c1', kcs: [{ kcId: 'kc_cand', name: '候选知识', shortLabel: '候选', taxonomy: 'conceptual', sourceCandidateId: 'cand-1', prerequisiteKCs: [] }] }],
+        taskKcLinks: [{ taskKey: 'replan-1-1', taskTitle: '新任务一', linkedKCs: ['kc_cand'] }],
+        kcGraph: { nodes: [{ kcId: 'kc_cand', name: '候选知识', taxonomy: 'conceptual' }], edges: [] },
+      },
+    });
+    await requestPathReplan({ pathId: 'lp1', userId: 'u1', mode: 'overwrite', requireConfirmation: false, reason: '把补充发现纳入' } as never);
+    const stageInput = mockExecuteSkill.mock.calls[0][1] as { repairHints?: { acceptedEmergentCandidates?: unknown } };
+    expect(stageInput.repairHints?.acceptedEmergentCandidates).toEqual([
+      { candidateId: 'cand-1', label: '候选知识', claim: '候选主张', quote: '这是学习者原话里的候选主张' },
+    ]);
+    const kcInput = mockExecuteSkillWithResult.mock.calls[0][1] as { candidateKcs?: unknown };
+    expect(kcInput.candidateKcs).toEqual([expect.objectContaining({ candidateId: 'cand-1', echoSourceCandidateId: 'cand-1' })]);
+    const template = writtenTemplate();
+    const candKcs = template.kcAnnotation.conceptKcs.flatMap((group) => {
+      const nested = (group as { kcs?: unknown }).kcs;
+      return Array.isArray(nested) ? (nested as Array<Record<string, unknown>>) : [group as Record<string, unknown>];
+    });
+    const candKc = candKcs.find((kc) => kc.kcId === 'kc_cand');
+    expect(candKc).toMatchObject({ kcId: 'kc_cand', sourceCandidateId: 'cand-1' });
+    expect(mockListLearnerAcceptedCandidatesForReplan).toHaveBeenCalledWith('u1', 'lp1');
   });
 });

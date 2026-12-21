@@ -203,19 +203,20 @@ describe('sandbox-resolver', () => {
       const withoutOptional = await extractSandboxRefsFromCore('path-kc-mapping');
       expect(withoutOptional).not.toContainEqual({ agentAlias: 'path', path: 'prerequisiteTree' });
 
-      // ③ 真实载荷（subtasks + prerequisiteTree + existingKcs）进池 → 三条 sandbox 声明都可解析
+      // ③ 真实载荷（subtasks + prerequisiteTree + existingKcs + candidateKcs）进池 → 四条 sandbox 声明都可解析
       const payload = {
         subtasks: [{ taskKey: 'task-1-0', title: '任务' }],
         milestones: [{ stageNumber: 1, title: '阶段' }],
         prerequisiteTree: { rootConcept: '汇报表达', unknownConcepts: [{ concept: '问题结构' }] },
         existingKcs: [{ kcId: 'kc-1', name: '汇报表达', taxonomy: 'conceptual' }],
+        candidateKcs: [{ candidateId: 'cand-1', label: '候选', claim: '主张', quote: '学习者原话足够长' }],
       };
       const loggerSpy = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
       const ok = await checkAgentSandboxRefs('path-kc-mapping', 'path', buildPathSandboxPool({}, payload), {
         includeOptional: true,
       });
       expect(ok!.missingCount).toBe(0);
-      expect(ok!.resolvedCount).toBe(3);
+      expect(ok!.resolvedCount).toBe(4);
       expect(loggerSpy).not.toHaveBeenCalled();
       loggerSpy.mockRestore();
 
@@ -223,6 +224,7 @@ describe('sandbox-resolver', () => {
       //    否则只有带 prerequisiteTree / existingKcs 的路径对得上，其余路径刷假告警。
       expect(buildPathSandboxPool({}, {}).path).toHaveProperty('prerequisiteTree', null);
       expect(buildPathSandboxPool({}, {}).path).toHaveProperty('existingKcs', null);
+      expect(buildPathSandboxPool({}, {}).path).toHaveProperty('candidateKcs', null);
 
       // ⑤ 反证：原声明落点（normalizedInput.prerequisiteTree）在真实池里解析不到
       const legacyRef = checkSandboxRefs('path', ['normalizedInput.prerequisiteTree'], buildPathSandboxPool({}, payload));

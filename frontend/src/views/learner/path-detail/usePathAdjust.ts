@@ -5,10 +5,15 @@
  * 从 V2LearningPathDetail.vue 拆出；请求参数、提示文案、清场后自动重试的闭环
  * 与后端错误码处理逐条保持一致。
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, provide, ref, watch } from 'vue';
 import { learningAPI } from '@/api/learning';
 import type { ReplanSignalDTO } from '@/api/learning';
 import { toast } from '@/utils/toast';
+import {
+  acceptSelectedEmergentCandidates,
+  EMERGENT_ADOPTION_KEY,
+  useEmergentCandidateAdoption,
+} from '@/components/learning/useEmergentCandidateAdoption';
 import {
   adjustEntryAllowedByPolicy,
   adjustPolicyBlockReason,
@@ -25,48 +30,23 @@ import {
 import { stageNo, stageStatusRaw, stageTasks } from '@/views/learner/path-detail/pathDetailView';
 import { sessionStatusLabel } from '@/views/learner/path-detail/pathDetailView';
 import type { PathDetailRecord, PathStageRow } from '@/views/learner/path-detail/types';
+import type {
+  AbandonResult,
+  BlockingSession,
+  ReplanPreviewPayload,
+  ReplanProjection,
+} from './pathAdjustSupport';
+import {
+  ADJUST_FAIL_MSG,
+  LESSON_CLEANED_MSG,
+  LESSON_END_FAIL_MSG,
+  apiErrorMessage,
+  errorResponse,
+} from './pathAdjustSupport';
+
+export type { BlockingSession } from './pathAdjustSupport';
 
 type AdjustMode = 'rebuild' | 'reshape' | 'auto' | null;
-
-export interface BlockingSession {
-  sessionId?: string;
-  taskTitle?: string;
-  topic?: string;
-  status?: string;
-}
-
-interface ReplanProjection {
-  mastery?: { strugglingConcepts?: string[] };
-  adjustmentEvidence?: { strugglingConcepts?: string[] };
-}
-
-interface ReplanPreviewRequest {
-  reason?: string;
-  stageNumber?: number;
-  evidence?: {
-    replanSignal?: ReplanSignalDTO | null;
-    learnerReplanProjection?: ReplanProjection | null;
-  };
-}
-
-interface ReplanPreviewPayload {
-  status?: string;
-  enabled?: boolean;
-  message?: string;
-  signal?: ReplanSignalDTO | null;
-  request?: ReplanPreviewRequest | null;
-  data?: ReplanPreviewPayload;
-}
-
-interface AbandonResult {
-  success?: boolean;
-  message?: string;
-  error?: { message?: string };
-  data?: {
-    cleared?: Array<{ sessionId?: string }>;
-    remaining?: BlockingSession[];
-  };
-}
 
 interface AdjustDeps {
   pathId: Readonly<{ value: string }>;
@@ -76,35 +56,6 @@ interface AdjustDeps {
   load: (silent?: boolean) => Promise<void>;
   schedulePoll: () => void;
   refreshRollbackAvailability: () => Promise<void>;
-}
-
-/** 调整闭环里的失败/清理提示多处复用，收成单源避免改一处漏一处 */
-const ADJUST_FAIL_MSG = '调整失败，请稍后再试';
-const LESSON_END_FAIL_MSG = '结束课堂失败，请稍后再试';
-const LESSON_CLEANED_MSG = '课堂已清理，正在重新提交调整…';
-
-function apiErrorMessage(err: unknown, fallback: string): string {
-  if (typeof err !== 'object' || err === null) return fallback;
-  const e = err as {
-    message?: string;
-    response?: { data?: { error?: { message?: string } } };
-  };
-  return e.response?.data?.error?.message || e.message || fallback;
-}
-
-function errorResponse(err: unknown): { status?: number; code?: string; sessions?: BlockingSession[] } {
-  if (typeof err !== 'object' || err === null) return {};
-  const e = err as {
-    response?: {
-      status?: number;
-      data?: { error?: { code?: string; details?: { sessions?: BlockingSession[] } } };
-    };
-  };
-  return {
-    status: e.response?.status,
-    code: e.response?.data?.error?.code,
-    sessions: e.response?.data?.error?.details?.sessions,
-  };
 }
 
 export function usePathAdjust(deps: AdjustDeps) {
@@ -187,6 +138,15 @@ export function usePathAdjust(deps: AdjustDeps) {
     reason: string;
     stageNumber: number | null;
   } | null>(null);
+
+  /* ---------- A10 课堂补充发现：学习者决定是否纳入本次调整（fail-open） ---------- */
+  const emergentAdoption = useEmergentCandidateAdoption(pathId);
+  provide(EMERGENT_ADOPTION_KEY, emergentAdoption);
+  // 仅 reshape/auto 拉取可采纳候选；rebuild-all 不接候选（不展示、不承诺、不 accept）。
+  // 切 path 由 composable 内部重置；这里只负责「打开弹窗/切换模式时确保已拉取（有缓存）」。
+  watch([() => pathId.value, adjustDialogOpen, adjustMode], ([, open, mode]) => {
+    if (open && (mode === 'reshape' || mode === 'auto')) void emergentAdoption.ensureLoaded();
+  });
 
   /** 可被选为「从该阶段起调整」的未学阶段（status 非 completed，且不含进行中任务） */
   const reshapeFromOptions = computed(() => stages.value
@@ -396,6 +356,8 @@ export function usePathAdjust(deps: AdjustDeps) {
             ? adjustFromStage.value
             : undefined))
         : undefined;
+      // 提交调整前先把学习者勾选的 pending 候选 learner-accept；失败仅提示，不阻断原调整（fail-open）。
+      if (mode !== 'rebuild') await acceptSelectedEmergentCandidates(emergentAdoption);
       pendingAdjustRetry.value = () => runAdjustIntent(mode, t, fromStageNumber, clearedSessionIds.value);
       await runAdjustIntent(mode, t, fromStageNumber);
     } catch (err) {
@@ -509,6 +471,8 @@ export function usePathAdjust(deps: AdjustDeps) {
     if (!aiAdvice.value || adjusting.value) return;
     adjusting.value = true;
     try {
+      // 确认 AI 建议前同样先纳入勾选的 pending（auto 预览阶段已采纳的不会重复提交）。
+      await acceptSelectedEmergentCandidates(emergentAdoption);
       const result = await learningAPI.requestPathReplan(pathId.value, {
         mode: replanModeForRecommendation(aiAdvice.value.signal?.recommendation),
         reason: aiAdvice.value.reason,
@@ -568,6 +532,7 @@ export function usePathAdjust(deps: AdjustDeps) {
     pendingAdjustRetry,
     retryingAfterClear,
     aiAdvice,
+    emergentAdoption,
     reshapeFromOptions,
     reshapeFromStageOptions,
     firstOpenStageNo,

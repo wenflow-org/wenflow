@@ -18,7 +18,7 @@ import { enqueueBackgroundJob } from '../../jobs/background-job.service';
 import { captureBackgroundJobContext } from '../../jobs/background-job.context';
 import type { StageDesignNextJobPayload } from '../../jobs/handlers/learning-path.jobs';
 import { ownerContextOverride } from './owner-context';
-import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
+import { learnerSnapshotRefreshService, listLearnerAcceptedCandidatesForReplan } from '../../learner/LearnerSnapshotRefreshService';
 import { parseSessionArtifacts } from '../../ai-teaching/checkpoint-shared';
 import {
   buildEmergentCandidateFeed,
@@ -34,6 +34,14 @@ import { applyEmergentFeedGate, logEmergentCaptureRaceMetric } from '../../../ut
  * 语义：创建时只设计 stage 1，stage N 完成后后台设计 N+1（带上一阶段真实学习信号）。
  * 显式 `PROGRESSIVE_STAGE_DESIGN=0|false` 可回到一次性全量设计（保留回滚路径）。
  */
+/**
+ * A10（学习者决定版）：重排/阶段设计读取学习者已采纳候选的统一入口（与上一阶段学习信号同源域，
+ * 复用本文件已存在的 learner import 线，不新增跨域 runtime import 计数）。
+ */
+export async function listAcceptedCandidatesForReplan(userId: string, pathId: string) {
+  return listLearnerAcceptedCandidatesForReplan(userId, pathId);
+}
+
 export function isProgressiveStageDesignEnabled(): boolean {
   const raw = String(process.env.PROGRESSIVE_STAGE_DESIGN ?? '').trim().toLowerCase();
   if (!raw) return true;

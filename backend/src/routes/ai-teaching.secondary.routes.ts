@@ -22,6 +22,10 @@ import { learnerExitService } from '../services/learner/LearnerExitService';
 import { retentionProbeService } from '../services/learner/retention-probe.service';
 import { loadEvidenceTruthTable } from '../services/learner/evidence-truth-table';
 import { listAnswerExposureLogs } from '../services/ai-teaching/transfer-evidence';
+import {
+  acceptLearnerEmergentCandidates,
+  listLearnerAdoptableCandidates,
+} from '../services/learner/learner-emergent-candidate-adoption.service';
 import { PromptStreamEvent, setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
 import type { InteractionMetaRecord } from '../services/ai-teaching/TeachingContextBuilder';
 import {
@@ -61,6 +65,12 @@ const retentionAnswerBodySchema = z.object({
   answer: z.string({
     error: (iss) => (iss.input === undefined ? '缺少 answer' : '缺少 answer')
   })
+}).passthrough();
+
+/** A10：学习者显式采纳课堂补充发现（pathId + ≤20 个 candidateId；归属/存在性仍由 service 校验）。 */
+const learnerAcceptEmergentCandidatesBodySchema = z.object({
+  pathId: z.string().trim().min(1),
+  candidateIds: z.array(z.string().trim().min(1)).min(1).max(20),
 }).passthrough();
 
 /** 开始复习课：taskId 必填且为字符串（归属/任务状态校验仍在 handler/service）。 */
@@ -330,6 +340,47 @@ export function registerAiTeachingQueryRoutes(router: Router): void {
     } catch (error) {
       logger.error('读取答案暴露日志失败:', error);
       return sendTeachingError(res, error, '读取答案暴露日志失败');
+    }
+  });
+
+  /**
+   * A10（学习者决定版）：课后/路径调整可展示的课堂补充发现。
+   * 只返回当前用户/路径候选；未审校/待学习者确认/已由学习者采纳；拒绝/暂缓不展示。
+   */
+  router.get('/emergent-candidates/adoptable', async (req: Request, res: Response) => {
+    try {
+      const userId = req.user?.userId;
+      if (!userId) return sendUnauthorized(res);
+      const pathId = typeof req.query.pathId === 'string' ? req.query.pathId.trim() : '';
+      if (!pathId) return sendValidationError(res, '缺少 pathId');
+      const items = await listLearnerAdoptableCandidates(userId, pathId);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ success: true, data: { items, count: items.length } });
+    } catch (error) {
+      logger.error('读取可采纳课堂补充发现失败:', error);
+      return sendTeachingError(res, error, '读取课堂补充发现失败');
+    }
+  });
+
+  /**
+   * A10（学习者决定版）：学习者显式采纳候选（reviewerId=登录用户、reviewerRole='learner'）。
+   * 采纳后下一次路径调整/replan 自动把这些候选带进 kcMapper；不改当前课快照。
+   */
+  router.post('/emergent-candidates/learner-accept', validateBody(learnerAcceptEmergentCandidatesBodySchema), async (req: Request, res: Response) => {
+    try {
+      const userId = req.user?.userId;
+      if (!userId) return sendUnauthorized(res);
+      const pathId = typeof req.body?.pathId === 'string' ? req.body.pathId.trim() : '';
+      const rawIds = Array.isArray(req.body?.candidateIds) ? req.body.candidateIds : [];
+      const candidateIds = rawIds.map((id: unknown) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean);
+      if (!pathId) return sendValidationError(res, '缺少 pathId');
+      if (candidateIds.length === 0) return sendValidationError(res, '缺少 candidateIds');
+      if (candidateIds.length > 20) return sendValidationError(res, 'candidateIds 过多');
+      const result = await acceptLearnerEmergentCandidates({ userId, pathId, candidateIds });
+      return res.json({ success: true, data: result });
+    } catch (error) {
+      logger.error('学习者采纳课堂补充发现失败:', error);
+      return sendTeachingError(res, error, '采纳课堂补充发现失败');
     }
   });
 router.post('/sessions/:sessionId/wrapup/regenerate', async (req: Request, res: Response, next: NextFunction) => {

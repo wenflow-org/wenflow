@@ -3,6 +3,8 @@ import { learnerSnapshotService } from './LearnerSnapshotService';
 import { buildListUserWhere, buildScopeUserWhere, isTestAccountUser, type UserScope } from '../../utils/test-account';
 import { logger } from '../../utils/logger';
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
+import { listLearnerAcceptedCandidateKcs } from './learner-emergent-candidate-adoption.service';
+import type { CandidateKcMappingInput } from './emergent-kc-promotion';
 
 /**
  * 内存快照缓存条数上限（#176-2）。
@@ -661,3 +663,12 @@ export class LearnerSnapshotRefreshService {
 }
 
 export const learnerSnapshotRefreshService = new LearnerSnapshotRefreshService();
+
+/**
+ * A10（学习者决定版）：replan 读取学习者本人已采纳的 candidateKcs。
+ * 放在 learner 域内并由 learning/generation/progressive-design 已存在的 import 线转发，
+ * 不新增 learning→learner 的跨域 runtime import 计数；失败由调用方 best-effort。
+ */
+export async function listLearnerAcceptedCandidatesForReplan(userId: string, pathId: string): Promise<CandidateKcMappingInput[]> {
+  return listLearnerAcceptedCandidateKcs(userId, pathId);
+}

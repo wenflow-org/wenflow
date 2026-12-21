@@ -186,3 +186,9 @@ const SESSION_STATUS_LABELS: Record<string, string> = {
 export function sessionStatusLabel(status?: string): string {
   return SESSION_STATUS_LABELS[status || ''] || status || '未结束';
 }
+
+/** 调整弹窗「指定阶段起」的阶段标题：没有独立标题（与「第 N 阶段」重名）时只显示序号，避免「第 1 阶段 第 1 阶段」。 */
+export function stageChoiceTitle(stage: { stageNumber: number; title: string }): string {
+  const fallback = `第 ${stage.stageNumber} 阶段`;
+  return stage.title && stage.title !== fallback ? stage.title : '';
+}

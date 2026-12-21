@@ -200,6 +200,9 @@
           </div>
         </section>
 
+        <!-- A10 学习者决定：有 pathId 时展示课后采纳卡（无候选/请求失败/接口缺失时整卡不渲染，不阻塞页面） -->
+        <EmergentAdoptionCard v-if="evaluationPathId" :path-id="evaluationPathId" />
+
         <section id="sec-transcript" class="evaluation-transcript-card">
           <div class="evaluation-transcript-card__head">
             <div class="evaluation-transcript-card__intro">
@@ -360,11 +363,13 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import CompletionCard from '@/components/CompletionCard.vue';
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue';
 import TeachingDiagram from '@/components/TeachingDiagram.vue';
 import TeachingFigure from '@/components/TeachingFigure.vue';
 import SessionFeedbackPanel from '@/components/learning/SessionFeedbackPanel.vue';
+import EmergentAdoptionCard from '@/components/learning/EmergentAdoptionCard.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import ImmersiveMenu from '@/components/ImmersiveMenu.vue';
 import { END_WITHOUT_FINISH_LABEL } from '@/views/learner/closureGate';
@@ -381,6 +386,12 @@ const {
   wrapup, knowledgePoints, evaluationDegraded, isTimeoutFallback, wrapupSummaryDegraded,
   canRetryWrapup, terminalIncompleteSession, canSubmitSessionFeedback, mainDialogueMessages,
 } = state;
+
+/** A10：仅当课后页带着 pathId（从路径/课堂结算进入）时才展示采纳卡；历史页无 pathId → 不渲染。 */
+const evaluationPathId = computed(() => {
+  const raw = route?.query?.pathId;
+  return typeof raw === 'string' ? raw.trim() : '';
+});
 
 const transcript = useEvaluationTranscript({ sessionDetail, mainDialogueMessages, wrapup });
 const {

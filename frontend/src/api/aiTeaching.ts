@@ -174,6 +174,14 @@ export interface EvidenceTruthTableView {
   evidenceCards?: EvidenceTruthTableEvidenceCard[];
   note?: string;
 }
+/** A10（学习者决定）：课后/路径调整可展示的课堂补充发现；state=accepted 表示学习者已采纳。 */
+export interface AdoptableEmergentCandidate {
+  candidateId: string; label: string; claim: string; kind: string; quote: string; sessionId: string;
+  taskId: string | null; anchorKc: string | null; anchorNodeId: string | null; anchorNodeLabel: string | null;
+  state: 'pending' | 'accepted';
+}
+/** A10：learner-accept 返回（accepted=后端实际采纳的 id；skipped 仅诊断用）。 */
+export interface EmergentCandidateAcceptResult { accepted: string[]; skipped?: Array<{ candidateId: string; reason?: string }>; }
 export const aiTeachingAPI = {
   async startSession(taskId: string, mode?: 'tutor' | 'review', options?: { allowWebSupplement?: boolean }): Promise<TeachingSession> {
     const result = await api.post(`/ai-teaching/tasks/${taskId}/session`, {
@@ -376,6 +384,46 @@ export const aiTeachingAPI = {
     }
   },
 
+  /**
+   * A10：学习者可采纳的课堂补充发现（只当前用户/路径；pending 待选 / accepted 已采纳）。
+   * fail-open：无 pathId、旧后端、请求失败 → []，不阻塞课后页与调整弹窗（不伪造已采纳）。
+   */
+  async listAdoptableEmergentCandidates(pathId: string): Promise<AdoptableEmergentCandidate[]> {
+    const id = String(pathId || '').trim();
+    if (!id) return [];
+    try {
+      const payload = await api.get('/ai-teaching/emergent-candidates/adoptable', { params: { pathId: id } });
+      const data = (payload as { data?: { items?: unknown } } | null)?.data ?? (payload as { items?: unknown } | null);
+      const raw = Array.isArray(data?.items) ? data.items : [];
+      const out: AdoptableEmergentCandidate[] = [];
+      for (const entry of raw) {
+        if (!entry || typeof entry !== 'object') continue;
+        const item = entry as Partial<AdoptableEmergentCandidate>;
+        const candidateId = typeof item.candidateId === 'string' ? item.candidateId.trim() : '';
+        const label = typeof item.label === 'string' ? item.label.trim() : '';
+        if (!candidateId || !label) continue;
+        out.push({ ...item, candidateId, label, claim: item.claim || '', kind: item.kind || '', quote: item.quote || '',
+          sessionId: item.sessionId || '', taskId: item.taskId ?? null, anchorKc: item.anchorKc ?? null,
+          anchorNodeId: item.anchorNodeId ?? null, anchorNodeLabel: item.anchorNodeLabel ?? null,
+          state: item.state === 'accepted' ? 'accepted' : 'pending' });
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  },
+
+  /** A10：学习者显式采纳（后端 reviewerRole=learner）。返回后端实际 accepted 的 id；失败抛错（调用方 fail-open）。 */
+  async acceptEmergentCandidates(pathId: string, candidateIds: string[]): Promise<EmergentCandidateAcceptResult> {
+    const id = String(pathId || '').trim();
+    const ids = Array.from(new Set((Array.isArray(candidateIds) ? candidateIds : []).map((c) => String(c || '').trim()).filter(Boolean)));
+    if (!id || !ids.length) return { accepted: [] };
+    const payload = await api.post('/ai-teaching/emergent-candidates/learner-accept', { pathId: id, candidateIds: ids });
+    const data = (payload as { data?: { accepted?: unknown; skipped?: unknown } } | null)?.data ?? (payload as { accepted?: unknown; skipped?: unknown } | null);
+    const accepted = Array.isArray(data?.accepted) ? data.accepted.filter((x): x is string => typeof x === 'string') : [];
+    return { accepted, ...(Array.isArray(data?.skipped) ? { skipped: data.skipped as Array<{ candidateId: string; reason?: string }> } : {}) };
+  },
+
   async getTrends(days = 7): Promise<TeachingTrendPoint[]> {
     return (await api.get(`/ai-teaching/trends?days=${days}`)).data || [];
   },
@@ -431,5 +479,9 @@ export const aiTeachingAPI = {
     );
   }
 };
+
+/** 模块级命名导出：等价于 aiTeachingAPI 上同名方法，便于按需导入。 */
+export const listAdoptableEmergentCandidates = (pathId: string) => aiTeachingAPI.listAdoptableEmergentCandidates(pathId);
+export const acceptEmergentCandidates = (pathId: string, candidateIds: string[]) => aiTeachingAPI.acceptEmergentCandidates(pathId, candidateIds);
 
 export default aiTeachingAPI;

@@ -4,6 +4,8 @@
  */
 const mockLoadEvidenceTruthTable = jest.fn();
 const mockAnswerExposureFindMany = jest.fn();
+const mockListAdoptable = jest.fn();
+const mockAcceptLearner = jest.fn();
 
 jest.mock('../../services/learner/evidence-truth-table', () => ({
   loadEvidenceTruthTable: (...args: unknown[]) => mockLoadEvidenceTruthTable(...args),
@@ -25,6 +27,10 @@ jest.mock('../../services/learning/learning.service', () => ({ __esModule: true,
 jest.mock('../../services/ai-teaching/TeachingMessageIdempotencyService', () => ({
   reserveTeachingOperation: jest.fn(), completeTeachingOperation: jest.fn(), failTeachingOperation: jest.fn(),
   teachingOperationRequestHash: jest.fn(() => 'hash'),
+}));
+jest.mock('../../services/learner/learner-emergent-candidate-adoption.service', () => ({
+  listLearnerAdoptableCandidates: (...a: unknown[]) => mockListAdoptable(...a),
+  acceptLearnerEmergentCandidates: (...a: unknown[]) => mockAcceptLearner(...a),
 }));
 jest.mock('../../config/database', () => ({
   __esModule: true,
@@ -165,6 +171,64 @@ describe('GET /ai-teaching/answer-exposure-logs（C7 只读日志路由）', () 
     const handler = getRouteHandler('/answer-exposure-logs');
     const res = createResponse();
     await handler({ user: { userId: 'u1' }, query: {} }, res);
+    expect(res.status.mock.calls[0][0]).toBeGreaterThanOrEqual(500);
+    expect(res.json.mock.calls[0][0]).toMatchObject({ success: false });
+  });
+});
+
+describe('A10 学习者决定：emergent-candidates adoptable / learner-accept（多 case）', () => {
+  beforeEach(() => { jest.clearAllMocks(); mockListAdoptable.mockResolvedValue([]); mockAcceptLearner.mockResolvedValue({ accepted: [], skipped: [] }); });
+
+  it('GET adoptable 未登录 → 401；缺 pathId → 400', async () => {
+    const handler = getRouteHandler('/emergent-candidates/adoptable');
+    const r1 = createResponse();
+    await handler({ query: { pathId: 'p1' } }, r1);
+    expect(mockListAdoptable).not.toHaveBeenCalled();
+    expect(r1.status).toHaveBeenCalledWith(401);
+    const r2 = createResponse();
+    await handler({ user: { userId: 'u1' }, query: {} }, r2);
+    expect(mockListAdoptable).not.toHaveBeenCalled();
+    expect(r2.status).toHaveBeenCalledWith(400);
+  });
+
+  it('GET adoptable 成功 → 200 no-store；强制登录 userId + pathId；返回 items/count', async () => {
+    mockListAdoptable.mockResolvedValue([{ candidateId: 'c1', label: '补充', claim: '主张', quote: 'quote', state: 'pending' }]);
+    const handler = getRouteHandler('/emergent-candidates/adoptable');
+    const res = createResponse();
+    await handler({ user: { userId: 'u1' }, query: { pathId: ' p1 ' } }, res);
+    expect(mockListAdoptable).toHaveBeenCalledWith('u1', 'p1');
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: { count: 1, items: [expect.objectContaining({ candidateId: 'c1', state: 'pending' })] } });
+  });
+
+  it('POST learner-accept 未登录 → 401；缺 pathId/空 ids/超 20 → 400', async () => {
+    const handler = getRouteHandler('/emergent-candidates/learner-accept', 'post');
+    const r1 = createResponse();
+    await handler({ body: { pathId: 'p1', candidateIds: ['c1'] } }, r1);
+    expect(r1.status).toHaveBeenCalledWith(401);
+    expect(mockAcceptLearner).not.toHaveBeenCalled();
+    for (const body of [{ candidateIds: ['c1'] }, { pathId: 'p1', candidateIds: [] }, { pathId: 'p1', candidateIds: Array.from({ length: 21 }, (_, i) => 'c' + i) }]) {
+      const r = createResponse();
+      await handler({ user: { userId: 'u1' }, body }, r);
+      expect(r.status).toHaveBeenCalledWith(400);
+    }
+    expect(mockAcceptLearner).not.toHaveBeenCalled();
+  });
+
+  it('POST learner-accept 成功 → 只传 trim 后 ids；返回 accepted/skipped', async () => {
+    mockAcceptLearner.mockResolvedValue({ accepted: ['c1'], skipped: [{ candidateId: 'c2', reason: 'candidate-not-found' }] });
+    const handler = getRouteHandler('/emergent-candidates/learner-accept', 'post');
+    const res = createResponse();
+    await handler({ user: { userId: 'u1' }, body: { pathId: ' p1 ', candidateIds: [' c1 ', '', 3, 'c2'] } }, res);
+    expect(mockAcceptLearner).toHaveBeenCalledWith({ userId: 'u1', pathId: 'p1', candidateIds: ['c1', 'c2'] });
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: { accepted: ['c1'], skipped: [{ candidateId: 'c2', reason: 'candidate-not-found' }] } });
+  });
+
+  it('POST learner-accept 抛错 → 统一错误出口（非 200）', async () => {
+    mockAcceptLearner.mockRejectedValue(new Error('DB_DOWN'));
+    const handler = getRouteHandler('/emergent-candidates/learner-accept', 'post');
+    const res = createResponse();
+    await handler({ user: { userId: 'u1' }, body: { pathId: 'p1', candidateIds: ['c1'] } }, res);
     expect(res.status.mock.calls[0][0]).toBeGreaterThanOrEqual(500);
     expect(res.json.mock.calls[0][0]).toMatchObject({ success: false });
   });

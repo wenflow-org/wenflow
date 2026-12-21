@@ -199,6 +199,9 @@
 
         </div>
 
+        <!-- 课堂补充发现（A10 学习者决定）：仅 reshape/auto 展示；勾选的 pending 在提交/确认前 learner-accept。 -->
+        <PathEmergentAdoptionPanel v-if="emergentAdoption && adjustMode !== 'rebuild'" :store="emergentAdoption" />
+
         <!-- AI 诊断结果：建议卡（auto 场景诊断完成后展示，确认后才执行） -->
         <div v-if="aiAdvice" class="ai-advice">
           <div class="ai-advice__head">
@@ -273,10 +276,12 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { inject, nextTick, ref, watch } from 'vue';
 import type { ReplanSignalDTO } from '@/api/learning';
 import type { BlockingSession } from './usePathAdjust';
-
+import { EMERGENT_ADOPTION_KEY } from '@/components/learning/useEmergentCandidateAdoption';
+import PathEmergentAdoptionPanel from '@/components/learning/PathEmergentAdoptionPanel.vue';
+import { stageChoiceTitle } from './pathDetailView';
 type AdjustMode = 'rebuild' | 'reshape' | 'auto' | null;
 
 const adjustText = defineModel<string>('adjustText', { default: '' });
@@ -332,13 +337,8 @@ const emit = defineEmits<{
 }>();
 
 const dialogEl = ref<HTMLElement | null>(null);
-
-/** 起始阶段列表标题：没有独立标题（与「第 N 阶段」重名）时只显示序号，避免「第 1 阶段 第 1 阶段」。 */
-function stageChoiceTitle(stage: { stageNumber: number; title: string }): string {
-  const fallback = `第 ${stage.stageNumber} 阶段`;
-  return stage.title && stage.title !== fallback ? stage.title : '';
-}
-
+/** A10 课堂补充发现状态由 usePathAdjust provide（父页面无需新接线）；无 provider（单测/旧宿主）时为 null 不渲染。 */
+const emergentAdoption = inject(EMERGENT_ADOPTION_KEY, null);
 /** 打开即移焦到弹窗（原来由父级的 adjustDialogRef 完成）。 */
 watch(() => props.adjustDialogOpen, (open) => {
   if (open) nextTick(() => dialogEl.value?.focus());
