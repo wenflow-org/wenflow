@@ -3,6 +3,8 @@
  * 列表标签不能写「继续练习」——那会和卡头「4/4 已学会」正面矛盾；
  * 统一改口径为「建议巩固」，保留提醒但不否定已完成的掌握状态。
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import CompletionCard from '../CompletionCard.vue';
@@ -83,5 +85,12 @@ describe('CompletionCard 知识点状态口径', () => {
     });
     const tags = wrapper.findAll('.status-tag').map((tag) => tag.text());
     expect(tags).toEqual(['已学会', '已学会']);
+  });
+
+  it('终版板书区标题是「本节板书」，不冒充路径知识图谱', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/components/CompletionCard.vue'), 'utf8');
+    expect(src).toContain('本节板书');
+    expect(src).not.toContain('本节知识图谱');
+    expect(src).toContain('不是路径知识图谱');
   });
 });

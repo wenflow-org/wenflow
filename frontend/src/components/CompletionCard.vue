@@ -43,9 +43,10 @@
         <div class="summary-topic summary-richtext" v-html="renderMd(summary.topicSummary)"></div>
       </div>
 
-      <!-- 本节终版知识图谱（2026-12-11）：把课堂长出来的终版白板置顶到总结卡首屏，1 秒唤起整课空间记忆 -->
+      <!-- 本节终版板书（2026-12-11；2026-12-21 纠正命名）：把课堂最后更新的板书置顶到总结卡首屏。它是板书，不是路径知识图谱，不能冒充图谱。 -->
       <div v-if="finalBoard" id="sec-board" class="completion-section completion-board">
-        <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Collection /></span>本节知识图谱</h4>
+        <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Collection /></span>本节板书</h4>
+        <p class="completion-board__hint">课堂最后一次更新的板书；只含当时写在板上的内容，不代表整课全部内容，也不是路径知识图谱。</p>
         <div class="completion-board__canvas">
           <TeachingFigure :figure="finalBoard" />
         </div>
@@ -596,6 +597,12 @@ const tagClass = (type: string) => ({
 .evaluation-line { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink); }
 
 /* 2026-12-11 课后总结页阅读升级：终版知识图、富文本高亮、亮点/改进双栏微卡、指标折叠区 */
+.completion-board__hint {
+  margin: 2px 0 0;
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.5;
+  color: var(--muted);
+}
 .completion-board__canvas {
   margin-top: 6px;
 }
