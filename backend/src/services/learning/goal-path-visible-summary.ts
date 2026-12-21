@@ -191,7 +191,7 @@ export function inferTimeBudgetCadence(value: unknown): GoalPathTimeBudgetCadenc
     return 'per_week';
   }
 
-  if (/(每天|每日|每一天|每晚|每天可用|每天能拿出)/.test(text)) {
+  if (/(每天|每日|每一天|每晚|工作日|每天可用|每天能拿出)/.test(text)) {
     return 'per_day';
   }
 

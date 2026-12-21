@@ -127,12 +127,14 @@ describe('R13 骨架满宽与空态回访（源码契约）', () => {
     expect(actionRule).not.toContain('::before');
   });
 
-  it('三个示例链有常驻下划线 + hover 底色，不再是纯灰字', () => {
+  it('三个示例链已是明显可点的带边框芯片（R14 取代 R13 下划线文字链，可点提示不回退）', () => {
     const rule = dashboard.match(/\.example \{([^}]*)\}/)?.[1] ?? '';
-    expect(rule).toContain('text-decoration: underline');
-    expect(rule).toContain('color: var(--blue-deep)');
+    expect(rule).toContain('border: 1px solid');
+    expect(rule).toContain('background: color-mix(');
+    expect(rule).toContain('min-height: 40px');
+    expect(rule).not.toMatch(/(^|[;\s])height\s*:/);
+    expect(dashboard).toContain('class="action__examples-label"');
     expect(dashboard).toMatch(/\.example:hover \{[^}]*background:/);
-    expect(dashboard).not.toMatch(/\.example \{ text-decoration: none; \}/);
   });
 
   it('成就提示是可点的 /user/achievements 链接，样式不增占位高度', () => {

@@ -67,14 +67,20 @@ export function useGoalConversation() {
   /* R13-C：恢复已有会话的首屏骨架。路由已有 conversationId（深链/刷新）或正在 resume
      （「继续规划」/最近会话）时，先渲染骨架，不先出空白入口页 + 停止方块 + 自身横幅。 */
   const routeConversationId = computed(() => (typeof route.params.conversationId === 'string' ? route.params.conversationId : ''));
+  /** R14：只有「这一条 route id 的 resume 确实失败了」才允许回落入口态；上一次会话的
+      resume 失败残留（failed='resume'）不能把新打开的带 id 深链首帧误判成失败而闪空态。 */
+  const resumeFailedId = ref('');
   const hydrating = computed(() => isGoalHydrating({
     loggedIn: loggedIn.value,
     started: live.started,
     sending: live.sending,
-    failed: live.failed,
+    failed: resumeFailedId.value === routeConversationId.value ? live.failed : '',
     routeConversationId: routeConversationId.value,
     currentConversationId: live.conversationId
   }));
+  /** 模板兜底：带 id 的加载阶段绝不能渲染 GoalEntryState（空文案/快捷词）——只有本条
+     恢复明确失败后才显示入口；即使 hydrating 计算漏判，也不会闪空态。 */
+  const routeHasConversationId = computed(() => !!routeConversationId.value);
 
   /* 移动端信息清单折叠：桌面（>900px）恒展开，窄屏默认折叠，点击顶栏展开/收起 */
   const panelOpen = ref(false);
@@ -193,6 +199,11 @@ export function useGoalConversation() {
     // R13-A：首页/学习台预设方向带入（?seed=…）→ 只填入输入框并聚焦，由用户确认后再发送
     const seeded = typeof route.query.seed === 'string' ? route.query.seed.trim() : '';
     if (seeded) {
+      // 带会话 id 的深链即使混入 ?seed= 也优先恢复会话，不能先 reset 成入口/骨架永挂。
+      if (cid && cid !== live.conversationId) {
+        resumeFromRoute(cid);
+        return;
+      }
       resetToEntry();
       // 不在此处手动清 query：用户发送后 conversationId watcher 会用 params 覆盖 URL（自然去掉 seed）。
       applySeed(seeded);
@@ -243,6 +254,7 @@ export function useGoalConversation() {
   /** 清回初始态（内存 + 组件局部状态；live.resetView 保留 localStorage 恢复入口） */
   function resetToEntry() {
     live.resetView();
+    resumeFailedId.value = '';
     proposal.phase.value = 'preview';
     /* 新开一条规划：确认后应该弹「路径已创建」结果面板。 */
     proposal.autoOpenDone.value = true;
@@ -278,8 +290,10 @@ export function useGoalConversation() {
     /* 从最近会话/深链打开旧会话：即使它已经是「路径已创建」终态，也不该再弹一次成功面板
        ——那是上一次生成的回执，不是这次操作的结果。只有本页内新确认/新完成才自动弹。 */
     proposal.autoOpenDone.value = false;
+    resumeFailedId.value = '';
     void live.resumeById(cid).then((ok) => {
       if (!ok) {
+        resumeFailedId.value = cid;
         proposal.autoOpenDone.value = true;
         if (!live.hasSession()) toast.error('原会话未能恢复，请从最近会话重试或开始规划');
       }
@@ -402,6 +416,7 @@ export function useGoalConversation() {
     doSend,
     applySeed,
     hydrating,
+    routeHasConversationId,
     doRetry,
     doResume,
     doReset,

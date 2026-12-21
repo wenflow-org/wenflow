@@ -194,9 +194,9 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
       data: {
         data: {
           paths: [
-            mkPath('lp_d1', { difficulty: 'intermediate', estimatedHours: 21 }),
-            mkPath('lp_d2', { difficulty: 'unknown', estimatedHours: null }),
-            mkPath('lp_d3', { difficulty: '能把 pandas 跑起来但缺失值处理不熟', estimatedHours: 9 }),
+            mkPath('lp_d1', { difficulty: 'intermediate', estimatedHours: 21, lastActivityAt: '2026-09-03T00:00:00Z' }),
+            mkPath('lp_d2', { difficulty: 'unknown', estimatedHours: null, lastActivityAt: '2026-09-02T00:00:00Z' }),
+            mkPath('lp_d3', { difficulty: '能把 pandas 跑起来但缺失值处理不熟', estimatedHours: 9, lastActivityAt: '2026-09-01T00:00:00Z' }),
           ],
           pagination: { total: 3, page: 1, limit: 100 },
         },
@@ -317,9 +317,9 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
       data: {
         data: {
           paths: [
-            mkPath('lp_ok', { status: 'completed', completedMilestones: 4 }),
-            mkPath('lp_run', { status: 'active', totalTasks: 11, completedTasks: 11, completedMilestones: 4 }),
-            mkPath('lp_fail', { status: 'failed' }),
+            mkPath('lp_ok', { status: 'completed', completedMilestones: 4, lastActivityAt: '2026-09-03T00:00:00Z' }),
+            mkPath('lp_run', { status: 'active', totalTasks: 11, completedTasks: 11, completedMilestones: 4, lastActivityAt: '2026-09-02T00:00:00Z' }),
+            mkPath('lp_fail', { status: 'failed', lastActivityAt: '2026-09-01T00:00:00Z' }),
           ],
           pagination: { total: 3, page: 1, limit: 100 },
         },
@@ -387,9 +387,9 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
       data: {
         data: {
           paths: [
-            mkPath('lp_fresh'),
-            mkPath('lp_stall', { updatedAt: '2026-09-01T00:00:00Z' }),
-            mkPath('lp_failed', { status: 'failed', updatedAt: '2026-09-01T00:00:00Z' }),
+            mkPath('lp_fresh', { lastActivityAt: '2026-09-03T00:00:00Z' }),
+            mkPath('lp_stall', { updatedAt: '2026-09-01T00:00:00Z', lastActivityAt: '2026-09-02T00:00:00Z' }),
+            mkPath('lp_failed', { status: 'failed', updatedAt: '2026-09-01T00:00:00Z', lastActivityAt: '2026-09-01T00:00:00Z' }),
           ],
           pagination: { total: 3, page: 1, limit: 100 },
         },

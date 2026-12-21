@@ -351,3 +351,92 @@ describe('clarification-derivation', () => {
     expect(deriveNextQuestionsFromClarification([], {})).toEqual([]);
   });
 });
+
+describe('clarification-derivation · R14 背景经历保留 / 可用时间保留频次限定词', () => {
+  it('看过某领域/作者短视频写入 baseline.known 时，即使同句被引作 core.evidence 也保留为具体背景经验', () => {
+    const derived = deriveLegacyUnderstandingFromClarification({}, {
+      core: {
+        question: '建立西方哲学主要脉络的整体地图',
+        evidence: ['我平时看过苏格拉底、柏拉图和尼采的短视频，但说不清他们各自在讲什么', '想系统了解西方哲学'],
+      },
+      baseline: {
+        known: ['看过苏格拉底、柏拉图和尼采的短视频'],
+        unknown: ['西方哲学各时期主要流派与核心问题的系统脉络'],
+        misconceptions: [],
+        evidence: ['我平时看过苏格拉底、柏拉图和尼采的短视频'],
+      },
+      constraints: { availableTime: '每天 20 分钟', timePerSessionMin: 20 },
+      stopping: { statement: '能按时代顺序说清西方哲学的主要脉络' },
+    });
+
+    expect(derived.background_experience).toBe('看过苏格拉底、柏拉图和尼采的短视频');
+    expect((derived.current_baseline as Record<string, unknown>).level).toBe('unknown');
+    expect(derived.available_resources).toEqual({
+      time_per_session: '每天 20 分钟',
+      time_budget: '每天 20 分钟',
+    });
+    expect(derived.time_dimensions).toMatchObject({
+      sessionsLengthMin: 20,
+      sessionsLengthSource: 'explicit',
+    });
+    expect(buildCollected(derived, {}).timePerDay).toBe('每天 20 分钟');
+  });
+
+  it('只有 availableTime 文本（缺 timePerSessionMin）时也能解析分钟并保留频次限定词', () => {
+    const derived = deriveLegacyUnderstandingFromClarification({}, {
+      constraints: { availableTime: '每周三晚 1 小时' },
+    });
+
+    expect(derived.available_resources).toEqual({
+      time_per_session: '每周三晚 1 小时',
+      time_budget: '每周三晚 1 小时',
+    });
+    expect(derived.time_dimensions).toMatchObject({
+      sessionsLengthMin: 60,
+      sessionsLengthSource: 'explicit',
+    });
+  });
+
+  it('工作日限定词原样保留，不归一化成裸分钟数', () => {
+    const derived = deriveLegacyUnderstandingFromClarification({}, {
+      constraints: { availableTime: '工作日 30 分钟', timePerSessionMin: 30 },
+    });
+
+    expect(derived.available_resources).toEqual({
+      time_per_session: '工作日 30 分钟',
+      time_budget: '工作日 30 分钟',
+    });
+    expect(buildCollected(derived, {}).timePerDay).toBe('工作日 30 分钟');
+  });
+
+  it('已有 explicit 与带频次的新文本分钟数不一致时保持非破坏，不把 45 分钟写成 20 分钟', () => {
+    const existing = {
+      available_resources: { time_per_session: '45分钟', time_budget: '每次45分钟' },
+      time_dimensions: { sessionsLengthMin: 45, sessionsLengthSource: 'explicit', timeModelVersion: 2 },
+    };
+    const derived = deriveLegacyUnderstandingFromClarification(existing, {
+      constraints: { availableTime: '每天 20 分钟', timePerSessionMin: 20 },
+    });
+
+    expect(derived.available_resources).toEqual({
+      time_per_session: '45分钟',
+      time_budget: '每次45分钟',
+    });
+    expect(derived.time_dimensions).toMatchObject({ sessionsLengthMin: 45, sessionsLengthSource: 'explicit' });
+  });
+
+  it('旧数据已 explicit 的裸「20分钟」在后续轮拿到带频次原话时补全限定词（同分钟数）', () => {
+    const existing = {
+      available_resources: { time_per_session: '20分钟', time_budget: '每次20分钟' },
+      time_dimensions: { sessionsLengthMin: 20, sessionsLengthSource: 'explicit', timeModelVersion: 2 },
+    };
+    const derived = deriveLegacyUnderstandingFromClarification(existing, {
+      constraints: { availableTime: '每天 20 分钟', timePerSessionMin: 20 },
+    });
+
+    expect(derived.available_resources).toEqual({
+      time_per_session: '每天 20 分钟',
+      time_budget: '每天 20 分钟',
+    });
+  });
+});

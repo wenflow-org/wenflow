@@ -10,7 +10,7 @@
     <div class="entry__hero">
       <div class="entry__hero-text">
         <h1>从一件真实的小事开始</h1>
-        <p>说出最近想解决的一件事，越具体越好。</p>
+        <p>说说你最近想学什么、想解决什么——像聊天一样，越具体越好。</p>
       </div>
     </div>
 
@@ -59,6 +59,7 @@
           ref="entryInputEl"
           v-model="input"
           class="composer__textarea"
+          aria-label="你想解决什么"
           rows="1"
           :maxlength="INPUT_MAX"
           :placeholder="entryPlaceholder"
@@ -100,8 +101,10 @@
     <!-- 灵感胶囊：标签 + 3 条方向 + 换一批，同一行居中轻量排布（样式见 .entry__cards） -->
     <!-- R13-A：点灵感胶囊只把 seed 填入输入框并聚焦，不直接发请求；由用户确认后再发送。 -->
     <div class="entry__cards">
-      <span class="entry__cards-title">试试这些</span>
-      <button v-for="c in displayScenes" :key="c.title" type="button" class="scene-card" :disabled="live.sending" :title="c.desc" :style="{ '--sc-bg': c.bg }" @click="applySeed(c.seed)">
+      <!-- R14（第一次来的非技术用户）：标签说清「点了会填进输入框、还能改」，不让例子被误读成
+           必选模板/静态展示；人文类例子也在 title 里用大白话解释，保留多样性但不吓人。 -->
+      <span class="entry__cards-title">没想好？点个例子，填进去还能改</span>
+      <button v-for="c in displayScenes" :key="c.title" type="button" class="scene-card" :disabled="live.sending" :title="c.desc" :aria-label="`试试这个方向：${c.title}（只填入输入框，可继续修改）`" :style="{ '--sc-bg': c.bg }" @click="applySeed(c.seed)">
         <span class="scene-card__icon" aria-hidden="true" v-html="c.icon"></span>
         <span class="scene-card__body"><strong>{{ c.title }}</strong></span>
       </button>

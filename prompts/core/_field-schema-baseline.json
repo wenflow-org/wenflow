@@ -95,6 +95,11 @@
       "optional": true,
       "enumValues": null
     },
+    "clarification.constraints.availableTime": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
     "clarification.constraints.deadline": {
       "type": "string",
       "optional": true,

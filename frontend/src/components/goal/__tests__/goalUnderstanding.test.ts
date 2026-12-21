@@ -51,13 +51,41 @@ describe('goalUnderstanding · 学习动机 / 背景经验 / 过往卡点槽位'
     expect(field(fields, 'background_experience').value).not.toContain('概率报告');
   });
 
-  it('背景经验有真实 baseline 经历时正常展示；level=unknown 时仍按既有口径标 default', () => {
+  it('背景经验有真实 baseline 经历时按已确认(done)展示，即使派生 level 仍为 unknown', () => {
     const fields = buildGoalUnderstandingFields({
       ...base,
       background_experience: '会用 Excel 看百分比',
       current_baseline: { level: 'unknown', evidence: '平时看报告' },
     }, {}, 'understanding');
-    expect(field(fields, 'background_experience')).toMatchObject({ value: '会用 Excel 看百分比', status: 'default' });
+    expect(field(fields, 'background_experience')).toMatchObject({ value: '会用 Excel 看百分比', status: 'done' });
+  });
+
+  it('R14：看过苏格拉底/柏拉图/尼采短视频展示为具体背景经验并计 done，不再落「由导师为你安排」', () => {
+    const u = {
+      ...base,
+      background_experience: '看过苏格拉底、柏拉图和尼采的短视频',
+      current_baseline: { level: 'unknown', evidence: '我平时看过苏格拉底、柏拉图和尼采的短视频' },
+      motivation: '想系统了解西方哲学',
+      available_resources: { time_per_session: '每天 20 分钟', time_budget: '每天 20 分钟' },
+      time_dimensions: { sessionsLengthMin: 20, sessionsLengthSource: 'explicit' },
+      success_criteria: { observable_result: '能按时代顺序说清西方哲学主要脉络' },
+    };
+    const summary = summarizeGoalUnderstanding(u, {}, 'understanding');
+    const bg = field(summary.fields, 'background_experience');
+    expect(bg).toMatchObject({ value: '看过苏格拉底、柏拉图和尼采的短视频', status: 'done' });
+    expect(summary.defaultFields.map((f) => f.key)).toEqual(['success_criteria']);
+    expect(summary.defaultFields.map((f) => f.key)).not.toContain('background_experience');
+    expect(field(summary.fields, 'time_per_session')).toMatchObject({ value: '每天 20 分钟', status: 'done' });
+  });
+
+  it('背景经验为空/只有 unknown 水平 → 不冒充已确认，也不落默认组（todo）', () => {
+    const summary = summarizeGoalUnderstanding({
+      ...base,
+      background_experience: '',
+      current_baseline: { level: 'unknown' },
+    }, {}, 'understanding');
+    expect(field(summary.fields, 'background_experience')).toMatchObject({ value: '', status: 'todo' });
+    expect(summary.defaultFields.map((f) => f.key)).not.toContain('background_experience');
   });
 
   it('过往卡点只展示真实 pain_points；为空则是 todo，不拿目标/动机顶替', () => {

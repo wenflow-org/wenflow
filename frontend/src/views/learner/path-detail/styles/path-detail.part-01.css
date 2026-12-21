@@ -135,6 +135,12 @@
   font-size: calc(15px * var(--mk-fs-scale));
   color: var(--ink);
 }
+.detail .stages__empty p {
+  margin: 0;
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--muted);
+}
 
 .detail .stage { overflow: hidden; }
 .detail .stage__head {

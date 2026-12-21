@@ -995,10 +995,10 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     const side = w.find('.cp-goal-side');
     expect(side.find('.cp-goal-understood').exists()).toBe(true);
     expect(side.find('.cp-goal-understood__title').text()).toContain('C 端已了解的情况');
-    expect(side.find('.cp-goal-understood__count').text().replace(/\s+/g, '')).toBe('4/7');
+    expect(side.find('.cp-goal-understood__count').text().replace(/\s+/g, '')).toBe('5/7');
     expect(side.find('.cp-goal-understood__stage').text().trim()).not.toBe('');
-    expect(side.findAll('.up-field--done')).toHaveLength(4);
-    expect(side.findAll('.up-field--default')).toHaveLength(1);
+    expect(side.findAll('.up-field--done')).toHaveLength(5);
+    expect(side.findAll('.up-field--default')).toHaveLength(0);
     expect(side.findAll('.up-tag').map((n) => n.text())).toEqual(['○学习动机', '○期望周期']);
     // 目标确认方案仍在右侧，不被新面板顶掉
     expect(side.find('.cp-goal-panel').exists()).toBe(true);

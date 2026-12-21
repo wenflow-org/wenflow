@@ -72,6 +72,8 @@
             :can-edit-task="canEditTask"
             :can-edit-stage="canEditStage"
             :stage-has-running-task="stageHasRunningTask"
+            :lifecycle-preparing="lifecyclePreparing"
+            :lifecycle-failed="lifecycleFailed"
             :visible-refs="visibleRefs"
             :hidden-refs="hiddenRefs"
             :ref-label="refLabel"

@@ -34,7 +34,9 @@
         <ol>
           <li v-for="(s, i) in proposal.stages" :key="i" class="pstep">
             <i>{{ i + 1 }}</i>
-            <div><strong v-if="stageHead(s)">{{ stageHead(s) }}</strong>{{ stageTail(s) }}</div>
+            <!-- R14：每一项都必须有加粗阶段前缀；模型没写前缀（无冒号/分隔符）时用序号兜底，
+                 不能第 4 项单独变成无前缀的素文本（「所有阶段前缀一致加粗」）。 -->
+            <div><strong>{{ stageHead(s) || `阶段 ${i + 1}：` }}</strong>{{ stageTail(s) }}</div>
           </li>
         </ol>
       </div>

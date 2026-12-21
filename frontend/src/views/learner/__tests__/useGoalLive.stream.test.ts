@@ -788,3 +788,216 @@ describe('useGoalLive 刷新 generating 等待态 / 首轮长耗时看门狗（r
     }
   });
 });
+
+/**
+ * R14 高优：Turn2 前端停在「仍在生成，请稍候…」、后台早已完成，刷新才看到完整回复。
+ * 根因是发送期间没有任何终态兜底：SSE 半开（无 EOF）/丢 final/回退也挂起时，sending 只能
+ * 等 240s 停滞 / 600s 总闸看门狗，且不会主动回读 GET 快照。现在发送超过宽限即按 4s 回读
+ * GET，两次一致命中终态后一次应用 messages/quickReplies/understanding/proposal 并置 sending=false。
+ */
+describe('useGoalLive R14：发送期间终态兜底对账', () => {
+  const baseReplyEnvelope = () => makeEnvelope({
+    userVisible: '第一轮回复',
+    internal: {
+      core: { conversationId: 'gc_r14', stage: 'understanding', confidence: 0.5, isCompleted: false },
+      ext: { goalConversation: { understanding: {}, quickReplies: [] } },
+    },
+    meta: {
+      source: 'test', timestamp: new Date().toISOString(),
+      messages: [
+        { role: 'user', content: '第一轮', time: '2026-12-21T00:00:00.000Z' },
+        { role: 'ai', content: '第一轮回复', time: '2026-12-21T00:00:01.000Z' },
+      ],
+    },
+  });
+  /** 后端已落库的第二轮终态快照：4 条消息 + 更新后的 understanding + 快捷芯片 + 确认提案 */
+  const settledSnapshot = () => makeEnvelope({
+    userVisible: '',
+    internal: {
+      core: { conversationId: 'gc_r14', stage: 'proposing', confidence: 0.85, isCompleted: false },
+      ext: {
+        goalConversation: {
+          understanding: { real_problem: '第二轮更新后的目标' },
+          quickReplies: [],
+          confirmedProposal: {
+            real_problem: 'p',
+            first_deliverable: 'd',
+            key_stages: ['阶段一：a', '阶段二：b'],
+            previewStages: ['阶段一：a', '阶段二：b'],
+          },
+        },
+      },
+    },
+    renderHints: { quickReplies: [] },
+    meta: {
+      source: 'goal-conversation', timestamp: new Date().toISOString(),
+      messages: [
+        { role: 'user', content: '第一轮', time: '2026-12-21T00:00:00.000Z' },
+        { role: 'ai', content: '第一轮回复', time: '2026-12-21T00:00:01.000Z' },
+        { role: 'user', content: '第二轮', time: '2026-12-21T00:01:00.000Z' },
+        {
+          role: 'ai', content: '第二轮完整回复', time: '2026-12-21T00:01:30.000Z',
+          quickReplies: [{ text: '选项一' }, { text: '选项二' }],
+        },
+      ],
+    } as unknown as GoalConversationEnvelope['meta'],
+  });
+  const pendingGeneratingSnapshot = () => makeEnvelope({
+    userVisible: '',
+    internal: {
+      core: { conversationId: 'gc_r14', stage: 'understanding', confidence: 0.5, isCompleted: false },
+      ext: { goalConversation: { understanding: {}, quickReplies: [] } },
+    },
+    meta: {
+      source: 'goal-conversation', timestamp: new Date().toISOString(),
+      messages: [
+        { role: 'user', content: '第一轮', time: '2026-12-21T00:00:00.000Z' },
+        { role: 'ai', content: '第一轮回复', time: '2026-12-21T00:00:01.000Z' },
+        { role: 'user', content: '第二轮', time: '2026-12-21T00:01:00.000Z' },
+      ],
+      pendingTurn: { text: '第二轮', idempotencyKey: 'key-r14', action: 'reply', status: 'generating' },
+    },
+  });
+  const hangStream = (captured: { signal?: AbortSignal }) => {
+    apiMock.streamReplyGoalConversation.mockImplementationOnce((_cid: string, _text: string, _opts: unknown, handlers: { signal?: AbortSignal }) => {
+      captured.signal = handlers.signal;
+      return new Promise((_resolve, reject) => {
+        handlers.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError', cancelled: true })));
+      });
+    });
+  };
+
+  async function resumeBase(live: ReturnType<typeof useGoalLive>) {
+    apiMock.getGoalConversation.mockResolvedValueOnce(baseReplyEnvelope());
+    await live.resumeById('gc_r14');
+    expect(live.messages.length).toBe(2);
+  }
+
+  it('SSE 半开永不 resolve：超过宽限后 GET 对账两次一致命中终态，自动应用完整回复/槽位/芯片/提案并退出等待', async () => {
+    vi.useFakeTimers();
+    const live = useGoalLive();
+    try {
+      apiMock.getGoalConversation.mockReset();
+      apiMock.streamReplyGoalConversation.mockReset();
+      live.reset();
+      await resumeBase(live);
+      const captured: { signal?: AbortSignal } = {};
+      hangStream(captured);
+      const pending = live.send('第二轮');
+      await Promise.resolve();
+      expect(live.sending).toBe(true);
+      // 宽限期内不打扰后端：没有额外 GET
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(apiMock.getGoalConversation).toHaveBeenCalledTimes(1);
+      // 后端此时已落库：第一次读到终态 → 600ms 后二次确认 → 应用
+      apiMock.getGoalConversation.mockResolvedValue(settledSnapshot());
+      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(700); // 600ms 二次确认窗口 + 余量
+      await pending.catch(() => undefined);
+
+      expect(live.sending, '终态落地后必须退出 waiting，不能再停在「仍在生成，请稍候…」').toBe(false);
+      expect(live.pendingStatus).toBe('');
+      expect(live.failed).toBe('');
+      expect(live.stopped).toBe('');
+      expect(live.stage).toBe('proposing');
+      expect(live.messages.filter((m) => m.role === 'ai').map((m) => m.content)).toContain('第二轮完整回复');
+      expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(2);
+      expect(live.quickReplies.map((q) => q.text)).toEqual(['选项一', '选项二']);
+      expect(live.proposal?.stages).toEqual(['阶段一：a', '阶段二：b']);
+      expect(live.fields.find((f) => f.key === 'real_problem')?.value).toBe('第二轮更新后的目标');
+      expect(captured.signal?.aborted, '终态已应用，在途流应被静默中止').toBe(true);
+    } finally {
+      live.reset();
+      vi.useRealTimers();
+    }
+  });
+
+  it('SSE 断线且非流式回退也失败：失败分支先回读快照，命中终态不误报失败、不落失败气泡', async () => {
+    vi.useFakeTimers();
+    const live = useGoalLive();
+    try {
+      apiMock.getGoalConversation.mockReset();
+      apiMock.streamReplyGoalConversation.mockReset();
+      apiMock.replyGoalConversation.mockReset();
+      live.reset();
+      await resumeBase(live);
+      apiMock.streamReplyGoalConversation.mockRejectedValueOnce(Object.assign(new Error('connection reset'), { transport: true }));
+      apiMock.replyGoalConversation.mockRejectedValueOnce(new Error('network down'));
+      apiMock.getGoalConversation.mockResolvedValue(settledSnapshot());
+
+      await live.send('第二轮');
+
+      expect(live.sending).toBe(false);
+      expect(live.failed, '后端已落库时不能报失败').toBe('');
+      expect(live.messages.some((m) => m.failed === true)).toBe(false);
+      expect(live.messages.some((m) => m.role === 'ai' && m.content === '第二轮完整回复')).toBe(true);
+      expect(live.quickReplies).toHaveLength(2);
+      expect(live.proposal?.stages).toHaveLength(2);
+    } finally {
+      live.reset();
+      vi.useRealTimers();
+    }
+  });
+
+  it('发送期间快照仍是 pending=generating：不提前结束等待，转交 4s 恢复轮询，落库后自动回填', async () => {
+    vi.useFakeTimers();
+    const live = useGoalLive();
+    try {
+      apiMock.getGoalConversation.mockReset();
+      apiMock.streamReplyGoalConversation.mockReset();
+      live.reset();
+      await resumeBase(live);
+      const captured: { signal?: AbortSignal } = {};
+      hangStream(captured);
+      const pending = live.send('第二轮');
+      await Promise.resolve();
+      apiMock.getGoalConversation.mockResolvedValueOnce(pendingGeneratingSnapshot());
+      await vi.advanceTimersByTimeAsync(12_000);
+      await pending.catch(() => undefined);
+      // 还没落库：不显示失败，进入既有 pending 等待 + 4s 轮询
+      expect(live.sending).toBe(false);
+      expect(live.pendingStatus).toBe('generating');
+      expect(live.messages.some((m) => m.failed === true)).toBe(false);
+      expect(live.messages.filter((m) => m.role === 'user')).toHaveLength(2);
+      expect(captured.signal?.aborted).toBe(true);
+      // 4s 后 GET 命中终态 → 自动应用
+      apiMock.getGoalConversation.mockResolvedValue(settledSnapshot());
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(live.pendingStatus).toBe('');
+      expect(live.failed).toBe('');
+      expect(live.sending).toBe(false);
+      expect(live.messages.some((m) => m.role === 'ai' && m.content === '第二轮完整回复')).toBe(true);
+      expect(live.quickReplies).toHaveLength(2);
+      expect(live.proposal?.stages).toHaveLength(2);
+    } finally {
+      live.reset();
+      vi.useRealTimers();
+    }
+  });
+
+  it('SSE 正常收尾时不触发额外 GET 对账（不增加正常路径请求）', async () => {
+    vi.useFakeTimers();
+    const live = useGoalLive();
+    try {
+      apiMock.getGoalConversation.mockReset();
+      apiMock.streamReplyGoalConversation.mockReset();
+      live.reset();
+      await resumeBase(live);
+      apiMock.streamReplyGoalConversation.mockResolvedValueOnce(makeEnvelope({
+        userVisible: '第二轮正常回复',
+        internal: {
+          core: { conversationId: 'gc_r14', stage: 'understanding', confidence: 0.5, isCompleted: false },
+          ext: { goalConversation: { understanding: {}, quickReplies: [] } },
+        },
+      }));
+      await live.send('第二轮');
+      expect(live.sending).toBe(false);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(apiMock.getGoalConversation, '正常收尾后对账定时器必须清掉').toHaveBeenCalledTimes(1);
+      expect(live.messages.filter((m) => m.role === 'ai').map((m) => m.content)).toContain('第二轮正常回复');
+    } finally {
+      live.reset();
+      vi.useRealTimers();
+    }
+  });
+});

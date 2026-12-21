@@ -18,10 +18,11 @@
 
         <Transition name="ob-swap" mode="out-in">
           <!-- ===== 第 1 步：认识问流（平台做什么） ===== -->
+          <!-- R14（2026-12-22）首次引导语气：说人话、给时长、给结果、低压力；不用内部术语与催促词，步骤数/状态机/导航功能名不动，第 4 步仍只有 R13 的两个出口 -->
           <div v-if="step === 1" key="s1" class="ob__page">
             <h1 class="ob__title">欢迎，{{ userName }}</h1>
             <!-- 「不用先囤课/不用写计划」的保证统一收在第 2 步的关键词条（走查 2026-09-27：跨步重复） -->
-            <p class="ob__sub">问流把你的真实问题，变成一条能执行的学习路径。</p>
+            <p class="ob__sub">第一次来？不用准备什么：说一件最近真想解决的事，问流会帮你排出一条学习路径——先学什么、后学什么、今天做什么，都写清楚。</p>
 
             <!-- 三步流程是信息性内容（全页唯一讲清产品用法的文案），不对读屏隐藏；
                  仅纯装饰的箭头图标标记 aria-hidden。
@@ -41,7 +42,7 @@
               <span class="ob__flow-item">
                 <i>2</i>
                 <strong>生成路径</strong>
-                <small>阶段 + 任务</small>
+                <small>分成小步骤</small>
               </span>
               <span class="ob__flow-arrow" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
@@ -52,10 +53,10 @@
                 <small>每天一步</small>
               </span>
             </div>
-
+            <p class="ob__hint">4 步大约 1 分钟 · 不想看随时可以跳过</p>
             <div class="ob__nav">
               <span></span>
-              <button type="button" class="ob__cta" @click="next">开始了解
+              <button type="button" class="ob__cta" @click="next">看看怎么用
                 <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
               </button>
             </div>
@@ -63,15 +64,14 @@
 
           <!-- ===== 第 2 步：输入（怎么开始） ===== -->
           <div v-else-if="step === 2" key="s2" class="ob__page">
-            <h1 class="ob__title">说出你想解决的事</h1>
-            <!-- 2026-11-04 走查：去被点名词「卡住」「随时」（含本页 notes 与第 3 步子文）——
-                 只说状态与动作，不替用户预设心理状态 -->
-            <p class="ob__sub">从最近要解决的事开始。问流会追问边界、基础和时间，把问题梳理成目标和阶段安排。</p>
+            <h1 class="ob__title">说说最近想解决的一件事</h1>
+            <!-- R14：「边界」「目标/阶段安排」等术语换成第一次来能听懂的话；「随时」只用于讲可跳过/可调整 -->
+            <p class="ob__sub">不用想得很完整，像聊天一样说一句就行。问流会再问你几句：之前接触过多少、每天能拿出多少时间，一般几分钟就能把方向定下来。</p>
 
             <div class="ob__demo" aria-hidden="true">
               <div class="ob__demo-bar">
                 <span>目标规划</span>
-                <span class="ob__chip">澄清问题</span>
+                <span class="ob__chip">先聊几句</span>
               </div>
               <div class="ob__bubble ob__bubble--user">看数据报告总被相关性误导，想系统建立概率与贝叶斯思维</div>
               <div class="ob__bubble ob__bubble--ai">
@@ -87,11 +87,9 @@
             </div>
 
             <div class="ob__notes">
-              <span>不用先选一门课</span>
-              <span>不用先写完整计划</span>
-              <span>方向可以改</span>
+              <span>不用先选一门课</span><span>不用先写完整计划</span><span>方向可以改</span>
             </div>
-
+            <p class="ob__hint">聊完会先给出方向方案，你确认后才开始生成路径</p>
             <div class="ob__nav">
               <button type="button" class="ob__back" @click="prev">‹ 上一步</button>
               <button type="button" class="ob__cta" @click="next">下一步
@@ -102,8 +100,8 @@
 
           <!-- ===== 第 3 步：生成路径 ===== -->
           <div v-else-if="step === 3" key="s3" class="ob__page">
-            <h1 class="ob__title">聊几句，得到能执行的路径</h1>
-            <p class="ob__sub">问流把目标拆成阶段和任务——每一步都知道学什么，今天就能动手。学到一半可调整。</p>
+            <h1 class="ob__title">聊完，你会拿到一条学习路径</h1>
+            <p class="ob__sub">问流会把你的事拆成几个阶段，每个阶段再分成几件具体的小事。打开就知道今天先做哪一件。</p>
 
             <div class="ob__demo" aria-hidden="true">
               <div class="ob__demo-bar">
@@ -121,13 +119,11 @@
                 <span class="ob__demo-action__body"><b>用贝叶斯框架重算一次误报率</b><small>阶段 2 / 3</small></span>
               </div>
             </div>
-
+            <!-- R14：原「拆成阶段与任务 / 生成失败信息不丢」是内部口径，换成能听懂的承诺 -->
             <div class="ob__notes">
-              <span>拆成阶段与任务</span>
-              <span>路径可继续、可调整</span>
-              <span>生成失败信息不丢</span>
+              <span>大目标拆成小步骤</span><span>进度自动保存</span><span>不合适随时能调</span>
             </div>
-
+            <p class="ob__hint">路径生成一般 1–2 分钟 · 没成功可以重试，不用重说</p>
             <div class="ob__nav">
               <button type="button" class="ob__back" @click="prev">‹ 上一步</button>
               <button type="button" class="ob__cta" @click="next">下一步
@@ -138,11 +134,10 @@
 
           <!-- ===== 第 4 步：学习 ===== -->
           <div v-else key="s4" class="ob__page">
-            <h1 class="ob__title">每天打开学习台，只盯今天这一步</h1>
-            <p class="ob__sub">今天该做的一步已经排好。</p>
+            <h1 class="ob__title">每天打开学习台，今天做什么已经排好</h1>
+            <p class="ob__sub">不用自己排计划：学习台会把今天的一小步放在最前面，点开就能学。</p>
 
-            <!-- 这整块是写给所有新用户的静态样例（不是本人的学习台数据：真实学习台此时是空态），
-                 故卡头带「示例」角标、指标只给不带具体数值的说明（走查 2026-10-08 #7） -->
+            <!-- 这是写给所有新用户的静态样例（真实学习台此时是空态），故卡头带「示例」角标、指标只给不带具体数值的说明（走查 2026-10-08 #7） -->
             <div class="ob__demo" aria-hidden="true">
               <div class="ob__demo-bar">
                 <span>学习台</span>
@@ -154,14 +149,13 @@
                 <span class="ob__demo-action__tag">今日行动</span>
                 <span class="ob__demo-action__body"><b>完成今日一步：先验与更新</b><small>来自「概率与贝叶斯思维」</small></span>
               </div>
+              <!-- R14：样例指标从「健康度 / 学习疲劳 / 最优训练区」换成状态 / 精力 / 建议，第一次来也读得懂 -->
               <div class="ob__demo-metrics">
-                <span><small>健康度</small><b>良好</b></span>
-                <span><small>学习疲劳</small><b>适中</b></span>
-                <span><small>状态</small><b class="is-good">最优训练区</b></span>
+                <span><small>状态</small><b>良好</b></span><span><small>精力</small><b>够用</b></span><span><small>建议</small><b class="is-good">按常规节奏</b></span>
               </div>
               <div class="ob__demo-tip">边学边问 · 听不懂就换一种讲法 · 节奏可调</div>
             </div>
-
+            <p class="ob__hint">{{ step4Hint }}</p>
             <div class="ob__nav">
               <button type="button" class="ob__back" @click="prev">‹ 上一步</button>
               <!-- 新用户此时还没有路径，学习台必然是空态；主按钮直接送到第一步真实动作
@@ -220,6 +214,9 @@ const safeRedirect = computed(() => {
     return null;
   }
 });
+
+/* R14：第 4 步讲清主 CTA 去向；带 redirect 时主 CTA 是「继续」，说明换成回刚才的页面 */
+const step4Hint = computed(() => safeRedirect.value ? '回到刚才的页面后，随时可以从「目标规划」开始；不着急的话，先逛逛学习台也行。' : '现在还没有学习路径：点「开始规划」先和问流聊几句，确认方向后就会生成；不着急的话，先逛逛学习台也行。');
 
 function next() {
   if (step.value < totalSteps) step.value++
@@ -679,6 +676,9 @@ async function goGoal() {
   padding: 4px 10px;
   background: var(--surface);
 }
+
+/* R14：每步一句预期说明（大概多久 / 会得到什么 / 没成功怎么办），低对比小字不抢主操作 */
+.ob__hint { margin: -6px 0 16px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--faint); text-wrap: pretty; }
 
 /* 底部导航 */
 .ob__nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

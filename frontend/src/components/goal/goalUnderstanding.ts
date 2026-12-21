@@ -104,8 +104,12 @@ export function resolveFieldStatus(
       if (String(uu.surface_goal || '').trim()) return 'done';
       return uu.entry_state === 'focused' || String(uu.scenario || '').trim() ? 'done' : 'default';
     case 'background_experience': {
-      const level = String(uu.current_baseline?.level || '').trim();
-      return level && level !== 'unknown' ? 'done' : 'default';
+      // 2026-12-22 R14：后端从 clarification.baseline.known 派生的 background_experience 是用户
+      // 真实经历（如「看过苏格拉底、柏拉图和尼采的短视频」），而派生的 current_baseline.level
+      // 恒为 unknown（等级标签已退役）——不能再只看 level，否则真实背景会被误归「由导师为你安排」。
+      if (pickText(uu.background_experience)) return 'done';
+      const level = pickText(uu.current_baseline?.level, uu.background?.current_level);
+      return level ? 'done' : 'default';
     }
     case 'time_per_session':
       // sessionsLengthSource=default 是平台静默落档的 25 分钟，不是用户给的时间：

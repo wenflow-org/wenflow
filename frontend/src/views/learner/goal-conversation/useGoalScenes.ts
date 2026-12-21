@@ -102,14 +102,14 @@ const scenePool: GoalScene[] = [
   },
   {
     title: '西方哲学思想史从哪读起',
-    desc: '认识论、伦理学与存在主义，理清思想脉络',
+    desc: '不用先懂流派：先看不同时代的人在追问什么，拿一张思想地图',
     seed: '我想系统了解西方哲学的主要脉络，看看不同时代的哲学家是怎么追问世界、知识与价值的，暂时没想好从哪一派切入，想先建立一张整体地图',
     bg: 'color-mix(in srgb, var(--blue) 12%, transparent)', ink: 'var(--blue-deep)',
     icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 3a9 9 0 1 0 4.6 16.7L21 21l-1.3-4.4A9 9 0 0 0 12 3zm0 2a7 7 0 0 1 5.7 10.9l.7 2.4-2.4-.7A7 7 0 1 1 12 5zm-1 3h2v5h-2V8zm0 6h2v2h-2v-2z"/></svg>'
   },
   {
     title: '系统研读王阳明心学',
-    desc: '心即理、知行合一、致良知，读懂原典选段',
+    desc: '从《传习录》的几段原文出发，弄懂「知行合一」到底在说什么',
     seed: '我想系统研读王阳明心学，不为了考试。想弄明白心即理、知行合一、致良知在思想史里的来龙去脉，最终能自己读懂并分析《传习录》里的核心选段',
     bg: 'color-mix(in srgb, var(--amber) 14%, transparent)', ink: 'var(--amber-ink)',
     icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/></svg>'

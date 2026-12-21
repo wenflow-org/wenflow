@@ -38,6 +38,8 @@ function hasItems(value: unknown): boolean {
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** 明确的第一人称既往经历标记：这类 baseline 条目是真背景经验，不能当目标/动机回声剔除。 */
+const PRIOR_EXPERIENCE_RE = /(看过|读过|学过|听过|上过|做过|用过|练过|接触过|了解过|翻过|刷过|背过|考过|写过|玩过|修过|跟过|追过)/;
 const VALID_BLOCKING_NEEDS = new Set(['none', 'emotional', 'referral']);
 const DEFAULT_SESSION_LENGTH_MIN = 25;
 /** 平台默认单次时长的旧派生文案（"25分钟" / "每次25分钟"）；旧版本会把它写进 available_resources。 */
@@ -49,7 +51,13 @@ function isPlatformDefaultTimeText(value: unknown): boolean {
 
 function parseSessionMinutes(value: unknown): number | null {
   if (typeof value !== 'string') return null;
-  const match = value.match(/(\d+(?:\.\d+)?)\s*(?:分钟|min)/i);
+  const text = value.trim();
+  const halfHours = text.match(/(\d+(?:\.\d+)?)\s*个?半\s*(?:个)?小时/);
+  if (halfHours) return Math.round(Number(halfHours[1]) * 60 + 30);
+  const hour = text.match(/(\d+(?:\.\d+)?)\s*(?:个)?\s*(?:小时|钟头)/);
+  if (hour) return Math.round(Number(hour[1]) * 60);
+  if (/半\s*小时/.test(text)) return 30;
+  const match = text.match(/(\d+(?:\.\d+)?)\s*(?:分钟|min)/i);
   if (!match) return null;
   const parsed = Number(match[1]);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
@@ -111,6 +119,11 @@ export function deriveLegacyUnderstandingFromClarification(
   const rawMin = constraints.timePerSessionMin;
   const sessionsLengthMin =
     typeof rawMin === 'number' && Number.isFinite(rawMin) && rawMin > 0 ? rawMin : null;
+  // 用户原话里的可用时间（带频次限定词，如「每天 20 分钟」「每周三晚 1 小时」「工作日 30 分钟」）：
+  // 数值 timePerSessionMin 只够排课，不能拿来当展示文案，否则「每天」在派生时就被抹掉了。
+  const rawAvailableTime = asNonEmptyString(constraints.availableTime);
+  const availableTimeMin = rawAvailableTime ? parseSessionMinutes(rawAvailableTime) : null;
+  const explicitTimeMin = sessionsLengthMin ?? availableTimeMin;
 
   // 目标/动机/卡点原话：这些叙述不得再被 baseline 的回声填进「背景经验」（避免同一句话两处显示）。
   // 卡点只认显式 clarification.painPoints，不再从 core.evidence 推导——显式槽位是唯一来源，不做二次语义过滤。
@@ -152,10 +165,13 @@ export function deriveLegacyUnderstandingFromClarification(
   }
 
   // ② 背景经验：只取 baseline 中有证据的知识/经历；剔除动机/目标原话的回声。
+  //    但「看过/读过/学过…（作者/书/课/短视频）」是明确的第一人称既往经历，即使同时被引作
+  //    core.evidence 原话，也不能当回声删掉（2026-12-22 R14：看过苏格拉底/柏拉图/尼采短视频）。
   if (!hasText(next.background_experience)) {
     const backgroundSources = narrativeSources;
-    const bgKnown = baselineKnown.filter((item) => !isNarrativeEcho(item, backgroundSources));
-    const bgEvidence = baselineEvidence.filter((item) => !isNarrativeEcho(item, backgroundSources));
+    const keepExperience = (item: string) => PRIOR_EXPERIENCE_RE.test(item);
+    const bgKnown = baselineKnown.filter((item) => !isNarrativeEcho(item, backgroundSources) || keepExperience(item));
+    const bgEvidence = baselineEvidence.filter((item) => !isNarrativeEcho(item, backgroundSources) || keepExperience(item));
     const derivedBg = bgKnown.join('；') || bgEvidence.join('；');
     if (derivedBg) next.background_experience = derivedBg;
   }
@@ -184,13 +200,13 @@ export function deriveLegacyUnderstandingFromClarification(
   /** 当前 understanding 里的时长是否来自平台默认/推断（= 可以被用户本轮 explicit 覆盖）。 */
   let hasDerivedTime = false;
 
-  if (sessionsLengthMin !== null && existingSource !== 'explicit') {
+  if (explicitTimeMin !== null && existingSource !== 'explicit') {
     // 用户本轮明确给出时长：覆盖平台默认/推断档；已有 explicit 仍受非破坏保护。
-    effectiveMin = sessionsLengthMin;
+    effectiveMin = explicitTimeMin;
     effectiveSource = 'explicit';
     hasDerivedTime = true;
   } else if (existingSource === 'explicit' || existingSource === 'estimated') {
-    effectiveMin = existingMin ?? sessionsLengthMin ?? DEFAULT_SESSION_LENGTH_MIN;
+    effectiveMin = existingMin ?? explicitTimeMin ?? DEFAULT_SESSION_LENGTH_MIN;
     effectiveSource = existingSource;
   } else if (existingSource === 'default') {
     effectiveMin = existingMin ?? DEFAULT_SESSION_LENGTH_MIN;
@@ -226,12 +242,20 @@ export function deriveLegacyUnderstandingFromClarification(
       resourcesTouched = true;
     }
   } else {
-    if (!hasText(existingResources.time_per_session) || hasDerivedTime) {
-      existingResources.time_per_session = `${effectiveMin}分钟`;
+    // 带频次限定词的原话优先（分钟数与本次有效时长一致时才用，避免把旧 explicit 的 45 分钟写成 20 分钟）。
+    const derivedTimeText = effectiveSource === 'explicit'
+      && rawAvailableTime
+      && parseSessionMinutes(rawAvailableTime) === effectiveMin
+      ? rawAvailableTime
+      : null;
+    const targetPerSession = derivedTimeText ?? `${effectiveMin}分钟`;
+    const targetBudget = derivedTimeText ?? `每次${effectiveMin}分钟`;
+    if (!hasText(existingResources.time_per_session) || hasDerivedTime || existingResources.time_per_session !== targetPerSession) {
+      existingResources.time_per_session = targetPerSession;
       resourcesTouched = true;
     }
-    if (!hasText(existingResources.time_budget) || hasDerivedTime) {
-      existingResources.time_budget = `每次${effectiveMin}分钟`;
+    if (!hasText(existingResources.time_budget) || hasDerivedTime || existingResources.time_budget !== targetBudget) {
+      existingResources.time_budget = targetBudget;
       resourcesTouched = true;
     }
   }

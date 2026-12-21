@@ -268,3 +268,13 @@ watch([visible, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
 .anb-enter-from,
 .anb-leave-to { opacity: 0; transform: translateY(-6px); }
 </style>
+
+<!-- R14：弹窗/确认浮层（全站 .mk-modal 与目标页方案浮层）打开期间，顶部吸顶横幅必须
+     落在遮罩之下一起被压暗——不打开时保持 z-index:200 与既有 sticky 吸顶逻辑不变。
+     用 :has() 让横幅只在浮层实际挂载时让位，不用 JS 改横幅状态。 -->
+<style>
+body:has(.mk-modal) .anb,
+body:has(.goal .overlay) .anb {
+  z-index: 0;
+}
+</style>

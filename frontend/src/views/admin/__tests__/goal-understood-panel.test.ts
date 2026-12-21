@@ -22,15 +22,16 @@ function completedSummary() {
 }
 
 describe('目标学情画像共享口径（C 端 / 管理台）', () => {
-  it('复现 C 端截图：已了解 4/7，done 4 / 默认 1 / 当时未收集 2', () => {
+  it('R14：有真实背景经验时按已确认计（5/7，默认 0 / 当时未收集 2），不再归「由导师为你安排」', () => {
     const s = completedSummary()
     expect(s.totalFields).toBe(7)
-    expect(s.filledCount).toBe(4)
-    expect(s.defaultCount).toBe(1)
+    expect(s.filledCount).toBe(5)
+    expect(s.defaultCount).toBe(0)
     expect(s.missingCount).toBe(2)
-    expect(s.doneFields.map((f) => f.label)).toEqual(['想解决的问题', '过往卡点', '可用时间', '成功标准'])
+    expect(s.doneFields.map((f) => f.label)).toEqual(['想解决的问题', '背景经验', '过往卡点', '可用时间', '成功标准'])
+    expect(s.doneFields.find((f) => f.key === 'background_experience')?.value).toBe('日常高频使用 AI；了解科普层面的涌现与幻觉说法')
     expect(s.doneFields.find((f) => f.key === 'time_per_session')?.value).toBe('25分钟')
-    expect(s.defaultFields.map((f) => f.label)).toEqual(['背景经验'])
+    expect(s.defaultFields.map((f) => f.label)).toEqual([])
     expect(s.todoFields.map((f) => f.label)).toEqual(['学习动机', '期望周期'])
     // 终态下待补充改叫「当时未收集」，不再提示用户回来补（与 C 端 useGoalFields 同口径）
     expect(s.todoHeadLabel).toBe('当时未收集')
@@ -61,18 +62,19 @@ describe('目标学情画像共享口径（C 端 / 管理台）', () => {
 })
 
 describe('GoalUnderstoodPanel（管理台右栏只读）', () => {
-  it('展示标题、4/7 计数、阶段状态、三组字段；不含 C 端「开始新规划」', () => {
+  it('展示标题、5/7 计数、阶段状态与已确认字段；默认组为空时不渲染「由导师为你安排」', () => {
     const summary = completedSummary()
     const w = mount(GoalUnderstoodPanel, {
       props: { summary: { ...summary, stageLabel: '路径已创建' } },
     })
     expect(w.find('.cp-goal-understood__title').text()).toBe('C 端已了解的情况')
-    expect(w.find('.cp-goal-understood__count').text().replace(/\s+/g, '')).toBe('4/7')
+    expect(w.find('.cp-goal-understood__count').text().replace(/\s+/g, '')).toBe('5/7')
     expect(w.find('.cp-goal-understood__stage').text()).toBe('路径已创建')
-    expect(w.findAll('.up-field--done .up-field__label').map((n) => n.text())).toEqual(['想解决的问题', '过往卡点', '可用时间', '成功标准'])
-    expect(w.findAll('.up-field--default .up-field__label').map((n) => n.text())).toEqual(['背景经验'])
+    expect(w.findAll('.up-field--done .up-field__label').map((n) => n.text())).toEqual(['想解决的问题', '背景经验', '过往卡点', '可用时间', '成功标准'])
+    expect(w.findAll('.up-field--default').length).toBe(0)
     expect(w.findAll('.up-tag').map((n) => n.text())).toEqual(['○学习动机', '○期望周期'])
-    expect(w.findAll('.up-group__head').map((n) => n.text())).toEqual(['由导师为你安排（1）', '当时未收集（2）'])
+    expect(w.findAll('.up-group__head').map((n) => n.text())).toEqual(['当时未收集（2）'])
+    expect(w.text()).not.toContain('由导师为你安排')
     expect(w.text()).not.toContain('开始新规划')
     expect(w.find('.cp-goal-understood__bar').attributes('aria-valuenow')).toBe('5')
     expect(w.find('.cp-goal-understood__bar').attributes('aria-valuemax')).toBe('7')
@@ -84,6 +86,6 @@ describe('GoalUnderstoodPanel（管理台右栏只读）', () => {
       props: { summary: { ...summary, stageLabel: '还差 5 项关键信息' } },
     })
     expect(w.find('.up-tags').exists()).toBe(false)
-    expect(w.findAll('.up-field--done').length).toBe(3)
+    expect(w.findAll('.up-field--done').length).toBe(4)
   })
 })

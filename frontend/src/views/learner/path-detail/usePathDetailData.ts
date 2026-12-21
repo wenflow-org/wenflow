@@ -11,6 +11,7 @@ import { toast } from '@/utils/toast';
 import { askConfirm } from '@/views/admin/useConfirm';
 import { retryOnceOnTransient } from '@/utils/retry';
 import { buildGenerationProgress, buildGenerationRetryCopy, isDesignPollingActive } from '@/views/learner/learningPathProgress';
+import { resolvePathDisplayTitle } from '@/views/learner/learningPathCardModel';
 import { stageStatusRaw, stageTasks } from '@/views/learner/path-detail/pathDetailView';
 import { takePrefetchedPathDetail } from './pathDetailCache';
 import type { PathDetailRecord, PathReplanLineage, PathStageRow, ReplanSnapshot } from '@/views/learner/path-detail/types';
@@ -92,7 +93,17 @@ export function usePathDetailData() {
   const retrying = ref(false);
   const openStages = ref<number[]>([]);
 
-  const pathTitle = computed(() => path.value?.title || path.value?.name || '');
+  /** 生成中/失败占位行（title 仍是「个性化学习路径」）用目标主题当 H1；正式标题到位/完成态原样用。 */
+  const pathTitle = computed(() => {
+    const p = path.value;
+    if (!p) return '';
+    const lc = lifecycle.value;
+    if (lc && lc.phase !== 'ready' && lc.canStartLearning !== true) {
+      const failed = lc.status === 'failed' || lc.status === 'stale';
+      return resolvePathDisplayTitle(p, failed ? 'failed' : 'generating');
+    }
+    return p.title || p.name || '未命名路径';
+  });
   /** KC 映射降级（2026-12-01）：任务已生成但图谱不完整，不能再当“一切正常”展示。 */
   const kcDegraded = computed(() => path.value?.kcStatus?.status === 'degraded');
   const kcRetrying = ref(false);

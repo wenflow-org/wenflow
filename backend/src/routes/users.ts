@@ -48,24 +48,13 @@ import { projectMessagesForClient, stripCheckpointAnswerKeys } from '../services
 import { requireUser } from '../middleware/require-user';
 import { validateBody } from '../core/validation';
 import { AppError, BadRequestError, NotFoundError, UnauthorizedError } from '../core/app-error';
+import { validateUsername } from '../services/users/username-policy';
+import { userProfileBodySchema } from '../services/users/user-profile.schema';
 
 // 与 auth.service 等价的假哈希：密码比对失败时保持恒定时间，防时序探测
 const INVALID_LOGIN_PASSWORD_HASH = '$2b$10$OAioDMuBkv4OiDj1OPaJse/r3xbZoGaxLWtBNBD6VSlBa5T4nwkdG';
 
 const router = express.Router();
-
-/**
- * PUT /me：name 可缺省（不传=不改），非空 / ≤64 / 字符集白名单与 handler 的 G8 校验同语义同文案。
- * 请求体本身可缺省，用 default({}) 保持空体可继续（不做任何更新）。
- */
-const userProfileBodySchema = z.object({
-  name: z.string({ error: 'name 必须为字符串' })
-    .trim()
-    .min(1, 'name 不能为空')
-    .max(64, 'name 不能超过 64 字符')
-    .regex(/^[\p{L}\p{N}_-]+$/u, '用户名仅支持字母、数字、下划线和连字符')
-    .optional()
-}).passthrough().prefault({});
 
 /** POST /me/deactivate：password 必须是字符串；为空与密码比对仍由 handler 判定。 */
 const userDeactivateBodySchema = z.object({
@@ -224,24 +213,18 @@ router.put('/me', directUserSessionOnly, validateBody(userProfileBodySchema), as
     const userId = requireUser(req).userId;
     const { name } = req.body;
 
-    // G8：name 校验——非空、长度 ≤64、字符集白名单（与注册一致）；users.name 非唯一（仅 email 唯一），按设计不做重名校验
-    const USERNAME_PATTERN = /^[\p{L}\p{N}_-]+$/u;
+    // G8：name 校验——trim 后 2–64 位、字符集白名单（与注册 auth.schema 一致；single source: username-policy）。
+    // users.name 非唯一（仅 email 唯一），按设计不做重名校验。
     let normalizedName: string | undefined;
     if (name !== undefined) {
       if (typeof name !== 'string') {
         throw new BadRequestError('name 必须为字符串');
       }
-      const trimmed = name.trim();
-      if (!trimmed) {
-        throw new BadRequestError('name 不能为空');
+      const nameError = validateUsername(name);
+      if (nameError) {
+        throw new BadRequestError(nameError);
       }
-      if (trimmed.length > 64) {
-        throw new BadRequestError('name 不能超过 64 字符');
-      }
-      if (!USERNAME_PATTERN.test(trimmed)) {
-        throw new BadRequestError('用户名仅支持字母、数字、下划线和连字符');
-      }
-      normalizedName = trimmed;
+      normalizedName = name.trim();
     }
 
     const user = await updateUser({

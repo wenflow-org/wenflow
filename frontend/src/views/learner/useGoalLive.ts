@@ -1,7 +1,4 @@
-/**
- * 目标规划会话状态管理：由问流后端 goal-conversation skill 驱动。
- * 只负责交互与展示：会话由后端真实 skill 处理，本地仅做视图恢复（localStorage），不新增任何落库逻辑。
- */
+/** 目标规划会话状态管理（goal-conversation skill 驱动）：只做交互/展示与本地视图恢复（localStorage），不新增落库。 */
 import { computed, reactive, ref } from 'vue';
 import { normalizeGoalProposal } from '@/components/goal/goalProposal';
 import {
@@ -13,7 +10,7 @@ import {
   removeGoalPendingStart,
   removeGoalConversationStorage
 } from '@/utils/sessionCleanup';
-import { createGoalLiveRecovery } from './goalLiveRecovery';
+import { createGoalLiveRecovery, createGoalTurnReconciler, turnSnapshotBaseline } from './goalLiveRecovery';
 import {
   startGoalConversation,
   replyGoalConversation,
@@ -31,9 +28,9 @@ import { nowTime, formatMsgTime } from './learningChat';
 import { createStreamingDeltaBatcher } from '@/utils/streamingDeltaBatcher';
 import { classifyFailure, isFailedEnvelope } from './goalLiveHelpers';
 import { GOAL_FIELD_DEFS, buildGoalUnderstandingFields } from '@/components/goal/goalUnderstanding';
+import { normalizeGoalActionWording } from './goal-conversation/goalWording';
 
-// 2026-12-17：字段读取与三态判定抽到 components/goal/goalUnderstanding，C 端与管理台共用。
-// 旧测试仍从本模块导入这两个纯函数，保留同名再导出。
+// 字段读取与三态判定在 components/goal/goalUnderstanding（C 端与管理台共用）；旧测试从此处导入，保留再导出。
 export { normalizeFieldValue, resolveFieldStatus } from '@/components/goal/goalUnderstanding';
 
 export interface LiveMessage {
@@ -55,12 +52,7 @@ export interface LiveField {
   fresh?: boolean;
 }
 
-/**
- * 会话代次（generation token）：reset/resetView 自增。
- * 进行中的流式请求（run/resumeById）在响应落地前校验代次，
- * 不一致说明会话已被重置（清空重聊/规划新目标），过期响应整体丢弃，
- * 避免在途 final 把已清空的 conversationId/messages/localStorage 写回。
- */
+/** 会话代次：reset/resetView 自增；在途流式响应落地前校验代次，过期响应整体丢弃，避免把已清空状态写回。 */
 let generation = 0;
 /** 当前在途流式请求的 AbortController（stop() 中止生成用） */
 let currentAbort: AbortController | null = null;
@@ -68,12 +60,10 @@ let currentAbort: AbortController | null = null;
 let userStopped = false;
 /** 恢复出的未完成回合实时态（generating=服务端幂等缓存仍有同 key 在途任务） */
 const pendingStatus = ref<'generating' | 'failed' | ''>('');
-/** 最近一次逻辑发送的幂等键：同一 action + 文本 + 会话的失败重试复用同一 key（服务端重放），
- *  避免丢响应/超时后重试变成一次全新的模型回合（重复追加消息/重复生成）。 */
+/** 最近一次逻辑发送的幂等键：失败重试复用同一 key（服务端重放），避免重试变成新的模型回合。 */
 let lastRunKey: { key: string; action: 'start' | 'reply' | 'confirm' | 'supplement'; text: string; conversationId: string } | null = null;
 
-/** 硬阻断拒绝文案的稳定识别标记（初判「这类目标当前不会生成学习路径」与重判「这次仍不会
-    生成学习路径」两版都含此句）。#213：完成态无路径只有硬阻断一种正常终局需要展示原因。 */
+/** 硬阻断拒绝文案标记（初判/重判两版都含此句）；#213：completed 无路径只有硬阻断一种正常终局要展示原因。 */
 const HARD_BLOCK_REFUSAL_MARKER = '不会生成学习路径';
 
 const conversationId = ref('');
@@ -90,10 +80,7 @@ const stage = ref<'understanding' | 'proposing' | 'ready' | 'completed' | ''>(''
 const isCompleted = ref(false);
 /** 分诊硬阻断终局（completed 且不会生成路径）：视图据此展示阻断说明而非「路径已创建」假成功 */
 const hardBlocked = ref(false);
-/**
- * 显式终局类型（持久化在服务端 collectedData）：视图用它区分
- * 路径已创建 / 硬阻断 / answer-only 无路径可继续补充，不再用「completed + 无路径」猜。
- */
+/** 显式终局类型（持久化在服务端 collectedData）：区分 path_bound / hard_blocked / answer_only / no_path。 */
 const terminalKind = ref<GoalTerminalKind | ''>('');
 /** 无路径终局（answer-only / no_path）可继续补充目标，不锁死对话 */
 const reopenableTerminal = computed(() => terminalKind.value === 'answer_only' || terminalKind.value === 'no_path');
@@ -108,8 +95,7 @@ const entryState = computed<'focused' | 'exploratory' | ''>(() => (
     : understanding.value.entry_state === 'focused' ? 'focused' : ''
 ));
 const learningPath = ref<{ id: string; status?: string } | null>(null);
-/** 已完成但没有生成路径时服务端给出的说明（#213：硬阻断拒绝文案已落库，GET 快照会重建）。
-    普通成功终局的收尾语不落库，仍由 done 面板承载，不进这里。 */
+/** completed 无路径时服务端给出的说明（硬阻断拒绝文案已落库；普通成功终局收尾语仍由 done 面板承载）。 */
 const completionNote = ref('');
 const sending = ref(false);
 const failed = ref<'start' | 'reply' | 'confirm' | 'supplement' | 'resume' | ''>('');
@@ -133,24 +119,12 @@ const stopped = ref<'start' | 'reply' | 'confirm' | 'supplement' | ''>('');
 const lastPayload = ref('');
 const freshKeys = ref<string[]>([]);
 const started = ref(false);
-/**
- * 显式挂载资料 id 列表（资料跟路径生成走）：随 start/reply/confirm 请求携带。
- * undefined=本页未声明显式口径（恢复的存量/legacy 会话 → 后端沿用自动扫库语义）；
- * 数组（含 []）=显式口径——路径生成只使用这些资料，[] 表示零注入。
- * 新对话默认 []（干净起步）；恢复旧会话时置 undefined（见 markAttachedLegacy）；
- * 用户在挂载器里增删后由页面 setAttachedMaterials 整包同步；reset 回到 []。
- */
+/** 显式挂载资料 id：undefined=未声明（存量会话沿用自动扫库语义）；数组（含 []）=显式口径，随 start/reply/confirm 携带。 */
 const attachedMaterialIds = ref<string[] | undefined>([]);
-/**
- * 入口链接上的专题引用（学习者对专题无感）：只原样透传 URL 上的 ?topic= / ?code=，
- * 由服务端在 start 时解析会话归属；解析不出 = 普通会话。前端不解析、不展示任何专题界面。
- * 部署默认专题同样由服务端绑定，前端无需知情。
- */
+/** 入口链接的专题引用（?topic= / ?code=）：原样透传，由服务端在 start 时解析归属；前端不解析、不展示专题界面。 */
 const topicEntryRef = ref<{ slug: string; code?: string } | null>(null);
 
-/* 打字确认的前端白名单与后端语义裁决均已退役（2026-11-08 确认动作减重，2026-12-07 收口）：
-   键入文本一律走普通 reply，由模型正常接住；确认只认界面「查看并确认」按钮。
-   前端不再维护确认词表，也不再有第二确认通道。 */
+/* 打字确认词表已退役：键入文本一律走普通 reply；确认只认界面「查看并确认」按钮。 */
 
 const fields = computed<LiveField[]>(() =>
   buildGoalUnderstandingFields(understanding.value, collected.value, stage.value)
@@ -177,6 +151,9 @@ function applyEnvelope(env: GoalConversationEnvelope, opts: { userText?: string;
   streamingText.value = '';
   const core = env.internal?.core;
   const ext = env.internal?.ext?.goalConversation;
+  // R14：确认入口在对话下方、输入框上方；模型生成的「点旁边的『查看并确认』」统一归一为
+  // 「点下方的『查看并确认』」（final 的 userVisible 与恢复快照的 AI 消息都覆盖，历史会话同样生效）。
+  const visibleText = normalizeGoalActionWording(env.userVisible || '');
 
   if (core?.conversationId) {
     conversationId.value = core.conversationId;
@@ -192,11 +169,8 @@ function applyEnvelope(env: GoalConversationEnvelope, opts: { userText?: string;
     : 'understanding';
   // confidence：信封仍带该字段，但页面从不渲染（2026-09-27 死状态清理），不再维护
   isCompleted.value = core?.isCompleted === true;  learningPath.value = core?.learningPath ?? null;
-  // #213：已完成且没有路径 = 分诊硬阻断终局。拒绝文案不能像普通收尾语那样丢弃，
-  // 否则用户确认后当场看不到、重载后也看不到（服务端现已落库并由 GET 重建）。
-  // 正向识别硬阻断文案（初判/重判两版都含此句），其余 completed 无路径的旧异常态
-  // （如「学习路径已经生成」占位）不误判为拒绝原因——保持既有行为不变。
-  const isHardBlockRefusal = !!env.userVisible && env.userVisible.includes(HARD_BLOCK_REFUSAL_MARKER);
+  // #213：completed 且无路径的硬阻断拒绝文案必须上屏（已落库，GET 可重建）；其余旧异常态不误判。
+  const isHardBlockRefusal = !!visibleText && visibleText.includes(HARD_BLOCK_REFUSAL_MARKER);
   // 显式终局类型优先；老信封没有该字段时确定性回退（硬阻断标记 → 已绑路径 → 无路径）。
   const resolvedTerminalKind: GoalTerminalKind | '' = core?.terminalKind
     || (core?.hardBlocked === true
@@ -207,14 +181,11 @@ function applyEnvelope(env: GoalConversationEnvelope, opts: { userText?: string;
   terminalKind.value = resolvedTerminalKind;
   const hardBlockedTerminal = resolvedTerminalKind === 'hard_blocked' || core?.hardBlocked === true;
   completionNote.value = stage.value === 'completed' && !learningPath.value && hardBlockedTerminal
-    ? env.userVisible
-    : (stage.value === 'completed' && !learningPath.value && isHardBlockRefusal ? env.userVisible : '');
-  // 合并取舍：develop 新增的服务端结构化标记（比文案匹配更可靠，2026-11-05 UX 审计 P0）。
-  // 两条并存——模板优先用 hardBlocked，并用 completionNote 兜住「老信封没有该字段、
-  // 但 userVisible 里确实带着拒绝原文」的回落场景，两边行为都不丢。
+    ? visibleText
+    : (stage.value === 'completed' && !learningPath.value && isHardBlockRefusal ? visibleText : '');
+  // 服务端 structured 标记优先；completionNote 兜住老信封没有 hardBlocked 但带拒绝原文的场景。
   hardBlocked.value = hardBlockedTerminal;
-  // 只有真正绑定了路径的终局才清本地恢复入口：answer-only / 硬阻断终局仍允许
-  // 用户回来补充目标或补充说明，清掉会让「继续上次的规划」入口消失。
+  // 只有 path_bound 终局才清本地恢复入口；answer-only / 硬阻断仍允许回来补充。
   if (stage.value === 'completed' && resolvedTerminalKind === 'path_bound') removeGoalConversationStorage();
 
   const prevValues = new Map(fields.value.map((f) => [f.key, f.value]));
@@ -236,7 +207,7 @@ function applyEnvelope(env: GoalConversationEnvelope, opts: { userText?: string;
       const row = m as { role: 'user' | 'ai'; content: string; time: string; quickReplies?: Array<{ text: string; icon?: string }> };
       return {
         role: row.role,
-        content: row.content,
+        content: row.role === 'ai' ? normalizeGoalActionWording(row.content) : row.content,
         time: formatMsgTime(row.time),
         id: `h_${Math.random().toString(36).slice(2, 10)}`,
         ...(Array.isArray(row.quickReplies) && row.quickReplies.length ? { quickReplies: row.quickReplies } : {}),
@@ -250,35 +221,26 @@ function applyEnvelope(env: GoalConversationEnvelope, opts: { userText?: string;
         pushMessage({ role: 'user', content: opts.userText, time: nowTime() });
       }
     }
-    // 普通成功终局的收尾语（「已收到确认，正在生成…」）不落库，渲染后刷新即消失，仍由
-    // done 面板承载；但硬阻断终局（completed 且无 learningPath）的拒绝文案已落库，必须上屏。
-    // answer-only / no_path 终局的 userVisible 就是模型正文（尤其 /reply 响应不带 meta.messages），
-    // 也不能按「completed 不上屏」丢掉，否则用户只看到「本次已结束」看不到答案。
+    // 普通成功终局的收尾语不落库（由 done 面板承载）；硬阻断 / answer-only / no_path 的正文必须上屏。
     const terminalNeedsText = !learningPath.value
       && (isHardBlockRefusal || resolvedTerminalKind === 'answer_only' || resolvedTerminalKind === 'no_path');
-    if (env.userVisible && (stage.value !== 'completed' || terminalNeedsText)) {
-      pushMessage({ role: 'ai', content: env.userVisible, time: nowTime() });
+    if (visibleText && (stage.value !== 'completed' || terminalNeedsText)) {
+      pushMessage({ role: 'ai', content: visibleText, time: nowTime() });
     }
   }
-  // 硬阻断终局例外（2026-11-05 UX 审计 P0）：阻断说明（不会生成路径 + 补充说明可重判）
-  // 必须在对话流里可见。上面的「completed 不落 userVisible」只针对确认收尾语；对硬阻断
-  // 再套用会把唯一的结果说明整个丢掉（done 弹层此前还把它误读成「路径已创建」）。
-  // 服务端只落 user 消息，resume 时 meta.messages 分支同样拿不到它——两种分支之后统一
-  // 补挂，按内容去重（重进会话不重复叠同一句）。
-  if (env.userVisible && hardBlocked.value
-    && !messages.value.some((m) => m.role === 'ai' && m.content === env.userVisible)) {
-    pushMessage({ role: 'ai', content: env.userVisible, time: nowTime() });
+  // 硬阻断终局例外：阻断说明必须可见；resume 的 meta.messages 分支也只能在这里补挂（按内容去重）。
+  if (visibleText && hardBlocked.value
+    && !messages.value.some((m) => m.role === 'ai' && m.content === visibleText)) {
+    pushMessage({ role: 'ai', content: visibleText, time: nowTime() });
   }
-  // P2-14：恢复会话时只看「最后一条 AI 消息」回填当前轮快选；
-  // 若会话已进入终态或最后一条已是用户发言，绝不跨回合扫描复活过期的首轮/次轮胶囊。
+  // P2-14：恢复时只看最后一条 AI 消息回填当前轮快选；终态/最后一条是 user 时不跨回合复活旧胶囊。
   if (!quickReplies.value.length && stage.value !== 'completed' && !isCompleted.value && !hardBlocked.value) {
     const lastMsg = messages.value[messages.value.length - 1];
     if (lastMsg?.role === 'ai' && Array.isArray(lastMsg.quickReplies) && lastMsg.quickReplies.length) {
       quickReplies.value = lastMsg.quickReplies;
     }
   }
-  // 失败信封（如结构化输出连续未通过校验）：给最后一条 AI 消息补 failed 标记，
-  // 页面即可用既有 msg__retry 提供「重试」入口，消除「提示重试却无处可点」的死路
+  // 失败信封：给最后一条 AI 消息补 failed 标记，页面即可用既有 msg__retry 提供重试入口。
   if (opts.markFailed) {
     for (let i = messages.value.length - 1; i >= 0; i -= 1) {
       if (messages.value[i].role === 'ai') { messages.value[i].failed = true; break; }
@@ -305,13 +267,13 @@ const GOAL_SEND_STALL_TIMEOUT_MS = 240_000;
 const GOAL_FALLBACK_WATCHDOG_MS = 330_000;
 /** 单次发送总闸：心跳只证明传输活着，总闸保证永挂任务最终有超时出口 */
 const GOAL_SEND_TOTAL_TIMEOUT_MS = 600_000;
-
 async function run(
   action: 'start' | 'reply' | 'confirm' | 'supplement',
   text: string,
   retryKey?: string,
 ) {
   const gen = generation;
+  const reconcileBaseline = turnSnapshotBaseline(messages.value);
   sending.value = true;
   failed.value = '';
   pendingStatus.value = '';
@@ -320,8 +282,7 @@ async function run(
   stopped.value = '';
   failureKind.value = '';
   lastPayload.value = text;
-  // 流式渐进渲染：SSE delta 累积实时上屏；goal skill 为 JSON 输出（无结构化 delta），
-  // 展示原始模型文本作为「正在思考」的可见反馈，final 到达后以官方消息为准替换。
+  // 流式渐进渲染：SSE delta 累积实时上屏，final 到达后以官方消息为准替换。
   streamingText.value = '';
   userStopped = false;
   // 停滞看门狗 + 总闸（#129）：此前本页对「请求未达服务端/连接挂起」没有任何超时出口——
@@ -361,6 +322,30 @@ async function run(
     removeGoalPendingStart();
   };
   currentAbort = abort;
+  /* R14：发送期间终态兜底对账（实现见 goalLiveRecovery.createGoalTurnReconciler）。SSE 正常收尾
+     时 finally 清定时器；连接半开（无 EOF）/丢 final/看门狗到点才靠 GET 快照接住已落库的终态：
+     一次应用 messages/quickReplies/understanding/proposal 并退出 sending，不再永远停在等待文案。 */
+  const turnReconciler = createGoalTurnReconciler({
+    getGeneration: () => generation,
+    isSending: () => sending.value,
+    getConversationId: () => conversationId.value,
+    getBaseline: () => reconcileBaseline,
+    applySnapshot: (snapshot, g) => {
+      failed.value = '';
+      stopped.value = '';
+      failureKind.value = '';
+      pendingStatus.value = '';
+      sending.value = false;
+      applyEnvelope(snapshot, { replaceMessages: true }, g);
+      streamingText.value = '';
+    },
+    handoffPending: (snapshot, cid) => {
+      sending.value = false;
+      recovery.restorePendingTurn(snapshot, cid);
+    },
+    abortInFlight: () => { if (currentAbort === abort) { try { abort.abort(); } catch { /* noop */ } } },
+  });
+  turnReconciler.start();
   // 非流式回退没有 signal 参数：停止等待时放弃其结果，不宣称取消服务端任务。
   const waitForFallback = <T>(request: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
     const onAbort = () => reject(Object.assign(new Error('已停止等待'), { cancelled: true }));
@@ -432,6 +417,11 @@ async function run(
     // 会话已被重置：过期失败不写入状态
     if (gen !== generation) return;
     if (timedOut || userStopped) {
+      // R14：看门狗到点但后台其实已完成（丢 final/半开连接）——先回读快照，命中终态直接落地，不误报超时
+      if (!userStopped) {
+        const recovered = await turnReconciler.reconcileOnce();
+        if (recovered !== 'none') return;
+      }
       failed.value = action;
       failedMessage.value = userStopped ? '' : '等待已超时，可以重试。';
       if (userStopped) stopped.value = action;
@@ -447,6 +437,12 @@ async function run(
       return;
     }
     if ((e as { cancelled?: boolean })?.cancelled) return;
+    // R14：传输失败/无 final 且回退也失败时再回读一次快照：后端可能已落库或仍在生成，
+    // 命中终态直接应用；命中 pending 交给既有恢复轮询，不必让用户刷新。
+    {
+      const recovered = await turnReconciler.reconcileOnce();
+      if (recovered !== 'none') return;
+    }
     failureKind.value = classifyFailure(e);
     // 非流式回退请求的 422 恢复信封：axios 拦截器把信封放在 error.response.data.data，
     // 与 SSE 路径的 recoveryEnvelope 对齐处理（模型部分产出可用，应用后视为本轮已处理）
@@ -481,6 +477,7 @@ async function run(
     }
     throw e;
   } finally {
+    turnReconciler.clear();
     if (watchdog) window.clearTimeout(watchdog);
     window.clearTimeout(deadlineTimer);
     deltaBatcher.reset();

@@ -179,10 +179,11 @@
    遮罩盖住页级 composer 与导航（原先 absolute 只盖住 .chat 一块） */
 .goal .overlay {
   position: fixed; inset: 0;
-  /* 让位吸顶公告横幅（2026-11-05 UX 审计，同 V2NotifCenter 的 --nc-panel-top 先例）：
-     .anb sticky z-index:200 > 本浮层 z-index:60，横幅展示期会盖住浮层头部与关闭键
-     （移动端横幅实测高 107px）。top 由 syncOverlayTop 按横幅实测底边写入；无横幅回落 0。 */
-  top: var(--gc-overlay-top, 0);
+  /* R14：弹窗/确认浮层打开时顶部版本更新横幅也要被遮罩压暗——遮罩铺满整个视口
+     （不再从横幅底边以下才开始），层级提到吸顶横幅（.anb z-index:200）之上。
+     AnnouncementBanner 另有 body:has(...) 规则在浮层打开期把横幅压到遮罩之下，
+     两者共同保证 goal 浮层与全站 .mk-modal 下横幅都变暗；横幅自身的 sticky 吸顶不变。 */
+  top: 0;
   display: grid; place-items: center;
   padding: 24px;
   /* 遮罩跟随主题：原先写死浅色 rgba(244,247,252,.55)，深色下是一层白纱（2026-09-24 反馈） */
@@ -190,7 +191,7 @@
   /* 批次 D（2026-10-02）：backdrop-filter: blur(1px) 已删。
      1px 模糊在任何设备上都读不出来，只是白白多一次全屏合成；
      遮罩靠 62% 的 canvas 混色表达「压暗隔断」，足够。 */
-  z-index: 60;
+  z-index: 260;
   animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* dialog 三段：head（可关） / body（滚动） / foot（贴底不随内容滚） */

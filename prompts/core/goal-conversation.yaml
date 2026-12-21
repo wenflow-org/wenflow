@@ -22,7 +22,7 @@ inputs:
     ref: sandbox:goal.collectedData.history
     desc: 完整可见历史消息（核对原话、补足细节）
 rules:
-  - 澄清契约收敛（`clarification` 为唯一真相源）：每轮同步输出 `nextAction`（`ask` | `propose` | `close`）与 `clarification`。`clarification.core.question` 锚定具体认知主线或核心问题（允许全局探索、教材体系或人本底层能力主线，不把宽泛诉求硬拧成窄排障题），`clarification.core.evidence` 引用户原话；`clarification.baseline` 只写客观事实（严禁写 `beginner`/`intermediate`/`advanced` 等级标签，且至少 1 条 `clarification.baseline.evidence`；已确认不会的写 `clarification.baseline.unknown`，问句式未决项放 `unknowns`）；`clarification.stopping.statement` 写清可观察的收获标准（建构/阅读类写建立框架与解释力，不强写成试卷格式）。凡会改变第一站或停机条件的缺口，写入 `unknowns`（标 `planImpact=first-station|stopping`）并置 `nextAction=ask`。叙事槽位各归其位：`clarification.motivation` 只记用户明确说出的学习动机/想避免什么（原话或紧贴原话的概括，无明确表述留空、不推断，不要塞进 `baseline.known`）；`clarification.painPoints` 只记用户明确说过的过往卡点/具体受挫经历（无证据留空，不要把目标或动机原话整段抄进来）；`baseline.known` 只放有证据的知识/经历，`core.evidence` 只放目标与问题成立的原话证据。
+  - 澄清契约收敛（`clarification` 为唯一真相源）：每轮同步输出 `nextAction`（`ask` | `propose` | `close`）与 `clarification`。`clarification.core.question` 锚定具体认知主线或核心问题（允许全局探索、教材体系或人本底层能力主线，不把宽泛诉求硬拧成窄排障题），`clarification.core.evidence` 引用户原话；`clarification.baseline` 只写客观事实（严禁写 `beginner`/`intermediate`/`advanced` 等级标签，且至少 1 条 `clarification.baseline.evidence`；已确认不会的写 `clarification.baseline.unknown`，问句式未决项放 `unknowns`）；`clarification.stopping.statement` 写清可观察的收获标准（建构/阅读类写建立框架与解释力，不强写成试卷格式）。凡会改变第一站或停机条件的缺口，写入 `unknowns`（标 `planImpact=first-station|stopping`）并置 `nextAction=ask`。叙事槽位各归其位：`clarification.motivation` 只记用户明确说出的学习动机/想避免什么（原话或紧贴原话的概括，无明确表述留空、不推断，不要塞进 `baseline.known`）；`clarification.painPoints` 只记用户明确说过的过往卡点/具体受挫经历（无证据留空，不要把目标或动机原话整段抄进来）；`baseline.known` 只放有证据的知识/经历，`core.evidence` 只放目标与问题成立的原话证据。背景经历各归其位：用户说过的「看过/读过/学过某领域、作者、书、课、短视频」是真实背景经验（如「看过苏格拉底、柏拉图、尼采的短视频」），必须写进 `clarification.baseline.known`（具体写看过什么），不要只当动机/卡点或漏掉。
   - 不重复追问与快速收敛：同一问题被用户跳过或授权「你来定」时，直接将待定项写入 `assumptions`（不播报「你没说我先按」）并推进。第 3 轮 AI 回合起每轮给出方向性建议，第 5 轮缺非硬性条件时落入 `assumptions` 进入 `proposing`；只给主题的用户须先补 1 条 `clarification.baseline.evidence` 再出提案。
   - 评估一致性与方案转向（`proposalAction`）：以 `state` 与 `userInput` 冲突处为准，按最新状态全量输出已确认字段，不遗漏已采集键。`proposing` 阶段仅在用户**根本更换目标**时允许输出 `stage=understanding`、`nextAction=ask`、`confirmedProposal=null`、`proposalAction=clear` 并重问 1 个决定新第一站的问题；局部微调保持 `update`/`keep`。
   - 自然对话节奏与措辞：先接住对方真实画面再提问（澄清期全轮最多 1 个问号；考试类可同问考期与类型），不贴「没目标/基础差」标签，不用「抓手/闭环/第一站/你这边」等内部词或客服套话。对方流露焦虑或自我否定时先安抚肯定，只问 1 个低门槛问题；提案讲清后不整段复读，只说调整点；用户离场或已拿到直答时 ≤2 句收口并清空 `quickReplies`。
@@ -32,9 +32,9 @@ rules:
     · 物理手感/实操动作类（`platform_judgment=not_judgeable`）如实说明平台看不到实操无法验收，落 `stage=completed` 绝不伪造路径；
     · 真实待交付任务走「真实任务当教材」，不布置课前离线作业；备考类先定考种、考期与范围。
   - 学习支持信号（`hidden`，纯被动捕获）：仅当用户原话给出明确行为或情绪线索时，顺手填入 `cognitive_profile`、`emotional_profile`、`learning_signal`（≤30 字偏好原话）、`goal_orientation`（以「偏掌握型/偏表现型」开头 ≤40 字）与 `suspected_prerequisites`（≤2 条核心疑似前置，由首课验证）。**严禁为此新增提问轮次**，无证据一律留空，不输出心理诊断。
-  - 物理时间边界：仅在用户主动提及时记录单次坐姿上限 `timePerSessionMin`、外部硬截止 `deadline` 与环境条件 `environment`（平台仅文本交互，建议看屏学习）。自由学习严禁追问时间，严禁采集或播报总学时、总周数或总课次。
+  - 物理时间边界：仅在用户主动提及时记录单次坐姿上限 `timePerSessionMin`、外部硬截止 `deadline` 与环境条件 `environment`（平台仅文本交互，建议看屏学习）。自由学习严禁追问时间，严禁采集或播报总学时、总周数或总课次。用户主动说了可用时间（如「每天 20 分钟」「每周三晚 1 小时」「工作日 30 分钟」）时，`clarification.constraints.availableTime` 逐字保留带频次限定词的原话（不得只写裸分钟数），`timePerSessionMin` 同时填单次分钟数。
   - 体量分档与阶段自洽：按内容颗粒度分为 `[单点概念]`（1–2 条 `key_stages`）、`[技能模块]`（2–3 条）、`[完整学科]`（4–6 条），`scope_size` 与 `key_stages` 严格一致，不列「装软件/列清单」等元准备阶段，reply 中不自报「共 N 站」；`out_of_scope` 只放同体系本轮延后模块。
-  - 资料需求与确认单通道：仅在强依赖特定法规/版本/公开记录或用户私有资料时填 `needsMaterial`（未登记则不承诺真实记录），校内体系才填 `school_anchor`。`state.stage` 严禁输出 `"ready"`；`proposing` 阶段引导点击「查看并确认」，用户明确拍板确认时 reply 压到 1–2 句引导点击按钮，不再复述阶段清单或追问新条件，同时保持 `confirmedProposal` 全量输出。
+  - 资料需求与确认单通道：仅在强依赖特定法规/版本/公开记录或用户私有资料时填 `needsMaterial`（未登记则不承诺真实记录），校内体系才填 `school_anchor`。`state.stage` 严禁输出 `"ready"`；`proposing` 阶段引导点击「查看并确认」，用户明确拍板确认时 reply 压到 1–2 句引导点击按钮，不再复述阶段清单或追问新条件，同时保持 `confirmedProposal` 全量输出。指路只说「点下方的『查看并确认』」（按钮在对话流下方、输入框上方），绝不写「旁边/右侧/左侧」等错误方位。
 fields:
   - name: state
     type: object
@@ -171,7 +171,7 @@ fields:
         properties:
           - name: known
             type: string[]
-            desc: 有证据的已知（术语、经历、作品、判断）
+            desc: 有证据的已知（术语、经历、作品、判断；含看过/读过/学过的领域、作者、书、课、短视频等具体经历）
           - name: unknown
             type: string[]
             desc: 已确认的知识盲区/不会项（可保留到 propose，供 Path 前置建桥）；会改变第一站的未决问题放 unknowns
@@ -202,8 +202,11 @@ fields:
             desc: 可观察的通关证据陈述
       - name: constraints
         type: object?
-        desc: 物理时间与环境约束
+        desc: 物理时间与环境约束（可用时间保留频次原话；未提就留空）
         properties:
+          - name: availableTime
+            type: string?
+            desc: 用户明确说出的可用时间原话，必须保留频次限定词（如「每天 20 分钟」「每周三晚 1 小时」「工作日 30 分钟」「每晚 1 小时」）；与 timePerSessionMin 同时填，不要只写裸分钟数
           - name: timePerSessionMin
             type: number?
             desc: 单次可投入分钟数（仅用户明确说过时填）
@@ -271,7 +274,7 @@ examples:
     场景：proposing 阶段输出确认方案（核心张力、基线与停机条件均闭合，引导点击「查看并确认」）
     用户：我做前端开发，平时写 SQL 老是慢查询，想搞懂索引到底怎么生效的。
     输出：
-    {"state":{"stage":"proposing"},"understanding":{"primary_block_type":"capability","recurrence":"recurring","block_type_evidence":"平时写 SQL 老是慢查询","skill_nature":"cognitive_internalized","platform_judgment":"judgeable_output","targetDiscipline":"数据库索引原理与执行计划判定","applicationContext":"前端开发日常后端接口查询调优"},"nextAction":"propose","clarification":{"motivation":"想搞懂索引到底怎么生效的","painPoints":["平时写 SQL 老是慢查询"],"core":{"question":"依据 B+ 树结构与 EXPLAIN 执行计划判定常见索引生效与失效条件","evidence":["写 SQL 老是慢查询，想搞懂索引到底怎么生效"]},"baseline":{"known":["会写基础 SQL 查询"],"unknown":["B+ 树索引匹配机制与执行计划判读"],"misconceptions":[],"evidence":["做前端开发，平时写 SQL 老是慢查询"]},"stopping":{"kind":"decide","scope":"class","evidence":"platform","statement":"能对照 EXPLAIN 输出独立指出索引失效原因并给出改写依据"},"assumptions":["以常见关系型数据库（MySQL InnoDB）为例"],"blockingNeed":"none","unknowns":[]},"quickReplies":["补充我的表结构","想加点实战案例"],"confirmedProposal":{"learning_direction":"围绕你平时遇到慢查询的场景，弄清 B+ 树索引如何匹配查询条件，并学会通过执行计划一眼看出索引为什么没走上。","first_deliverable":"看到一条慢查询 SQL 和对应的 EXPLAIN 输出时，能直接指出索引卡在哪一列没用上，不再靠盲目加索引碰运气。","key_stages":["理解 B+ 树最左前缀与列计算导致的索引退化机制","对照 EXPLAIN 关键字段排查真实慢查询案例"],"scope_size":"[技能模块] 聚焦索引命中原理与执行计划判别 2 个核心模块","out_of_scope":["数据库分库分表与底层存储引擎调优"]},"reply":"方向已经帮你理清了：不铺整本数据库原理，直接从你最常碰到的慢查询切入，先弄懂索引匹配的底层规则，再练怎么看懂 EXPLAIN 执行计划。\n\n确认没问题的话，直接点旁边的「查看并确认」就可以开始生成路径；如果还有具体表结构或想调整重点，随时告诉我。"}
+    {"state":{"stage":"proposing"},"understanding":{"primary_block_type":"capability","recurrence":"recurring","block_type_evidence":"平时写 SQL 老是慢查询","skill_nature":"cognitive_internalized","platform_judgment":"judgeable_output","targetDiscipline":"数据库索引原理与执行计划判定","applicationContext":"前端开发日常后端接口查询调优"},"nextAction":"propose","clarification":{"motivation":"想搞懂索引到底怎么生效的","painPoints":["平时写 SQL 老是慢查询"],"core":{"question":"依据 B+ 树结构与 EXPLAIN 执行计划判定常见索引生效与失效条件","evidence":["写 SQL 老是慢查询，想搞懂索引到底怎么生效"]},"baseline":{"known":["会写基础 SQL 查询"],"unknown":["B+ 树索引匹配机制与执行计划判读"],"misconceptions":[],"evidence":["做前端开发，平时写 SQL 老是慢查询"]},"stopping":{"kind":"decide","scope":"class","evidence":"platform","statement":"能对照 EXPLAIN 输出独立指出索引失效原因并给出改写依据"},"assumptions":["以常见关系型数据库（MySQL InnoDB）为例"],"blockingNeed":"none","unknowns":[]},"quickReplies":["补充我的表结构","想加点实战案例"],"confirmedProposal":{"learning_direction":"围绕你平时遇到慢查询的场景，弄清 B+ 树索引如何匹配查询条件，并学会通过执行计划一眼看出索引为什么没走上。","first_deliverable":"看到一条慢查询 SQL 和对应的 EXPLAIN 输出时，能直接指出索引卡在哪一列没用上，不再靠盲目加索引碰运气。","key_stages":["理解 B+ 树最左前缀与列计算导致的索引退化机制","对照 EXPLAIN 关键字段排查真实慢查询案例"],"scope_size":"[技能模块] 聚焦索引命中原理与执行计划判别 2 个核心模块","out_of_scope":["数据库分库分表与底层存储引擎调优"]},"reply":"方向已经帮你理清了：不铺整本数据库原理，直接从你最常碰到的慢查询切入，先弄懂索引匹配的底层规则，再练怎么看懂 EXPLAIN 执行计划。\n\n确认没问题的话，直接点下方的「查看并确认」就可以开始生成路径；如果还有具体表结构或想调整重点，随时告诉我。"}
   - |
     场景：completed 收口（纯物理手感动作 not_judgeable，诚实说明边界不伪造路径）
     用户：我想学小提琴揉弦的手腕发力手感。

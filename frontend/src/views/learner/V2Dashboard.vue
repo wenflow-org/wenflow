@@ -196,12 +196,16 @@
                 <p class="action__desc">{{ guidanceEmptyText }}</p>
               </div>
             </div>
-            <div class="action__examples">
-              <!-- 2026-12-09 撤掉行尾的 ↗：这颗芯片是站内跳转（去 /goal-conversation 带 seed），
-                   不是新标签页；外链箭头会让人以为要点开别处。 -->
-              <router-link v-for="e in examples" :key="e.text" :to="{ path: '/goal-conversation', query: { seed: e.seed } }" class="example">
-                <span>{{ e.text }}</span>
-              </router-link>
+            <!-- R14：示例目标必须「一眼可点」——带边框浅蓝底的芯片 + 圆形箭头 + 「点一个示例试试」说明；
+                 底层仍是原生 <a href="/goal-conversation?seed=...">（新标签/中键可用），不是 JS 假按钮。 -->
+            <div class="action__examples" role="group" aria-labelledby="dash-examples-label">
+              <p id="dash-examples-label" class="action__examples-label">还没想好怎么说？点一个示例试试：</p>
+              <div class="action__examples-list">
+                <router-link v-for="e in examples" :key="e.text" :to="{ path: '/goal-conversation', query: { seed: e.seed } }" class="example">
+                  <span class="example__text">{{ e.text }}</span>
+                  <span class="example__go" aria-hidden="true"><ArrowRight :size="13" :stroke-width="2.4" /></span>
+                </router-link>
+              </div>
             </div>
             <!-- 2026-12-22 R13：有「上次规划」本地记录时，空态卡给回访入口——不再让已有
                  会话的用户只看到全新引导（/goal-conversation 的最近会话/恢复卡同源）。
@@ -357,7 +361,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { Box, Medal, Sparkles, BookOpen } from 'lucide-vue-next';
+import { Box, Medal, Sparkles, BookOpen, ArrowRight } from 'lucide-vue-next';
 import request from '@/utils/api';
 import { learningAPI } from '@/api/learning';
 import { toast } from '@/utils/toast';
@@ -1458,23 +1462,26 @@ onMounted(() => {
   -webkit-box-orient: vertical;
 }
 .action__control b { color: var(--blue-deep); font-weight: 800; white-space: nowrap; }
-.action__examples { display: flex; gap: 4px 18px; flex-wrap: wrap; }
-/* 快捷示例（空态卡的点击建议）：2026-12-17 去掉抢视觉的蓝描边芯片后成了纯灰字，
-   用户看不出可点；R13 恢复成「蓝色下划线文字链」+ hover 浅蓝底（36px 热区不变），
-   点击仍带 seed 直达目标规划。 */
+.action__examples { display: grid; gap: 8px; }
+.action__examples-label { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.5; color: var(--muted); }
+.action__examples-list { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+/* R14：取代 R13 下划线文字链——浅蓝底 + 1px 蓝边 + 圆形箭头，一眼像可点控件；仍是原生 <a href="…?seed=…">。
+   40px 高（36–44 热区档），文案变长时换行并撑高热区；≤560 一列满宽 44px 更好点。 */
 .example {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 36px; padding: 0 2px; border-radius: var(--wf-radius-md);
-  border: 0;
-  background: transparent;
-  color: var(--blue-deep); font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
-  text-decoration: underline; text-underline-offset: 3px;
-  text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent);
-  transition: color 0.15s ease, background 0.15s ease;
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 40px; max-width: 100%; min-width: 0; padding: 7px 9px 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--blue) 50%, var(--line)); border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--blue) 8%, var(--surface));
+  color: var(--blue-deep); font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.35;
+  text-decoration: none; cursor: pointer; transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
-.example:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 6%, transparent); text-decoration-color: currentColor; }
-.example:focus-visible { background: color-mix(in srgb, var(--blue) 6%, transparent); }
-.example svg { flex: none; opacity: .7; }
+.example__text { min-width: 0; overflow-wrap: anywhere; }
+.example__go { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: color-mix(in srgb, var(--blue) 12%, transparent); color: var(--blue-deep); transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease; }
+.example:hover { border-color: color-mix(in srgb, var(--blue) 85%, var(--line)); background: color-mix(in srgb, var(--blue) 14%, var(--surface)); box-shadow: var(--wf-shadow-raised); }
+.example:hover .example__go { background: var(--blue); color: var(--text-on-primary); transform: translateX(2px); }
+.example:active { background: color-mix(in srgb, var(--blue) 18%, var(--surface)); }
+.example:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-color: color-mix(in srgb, var(--blue) 85%, var(--line)); background: color-mix(in srgb, var(--blue) 14%, var(--surface)); }
+@media (max-width: 560px) { .action__examples-list { display: grid; grid-template-columns: minmax(0, 1fr); } .example { min-height: 44px; } }
 /* 上次规划回访条（R13）：与 /goal-conversation 恢复卡同一视觉语言：弱蓝边 + 标签 + 摘要 + 去路。 */
 .action__resume {
   display: flex; align-items: center; gap: 10px;

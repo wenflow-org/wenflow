@@ -28,7 +28,11 @@ describe('resolveFieldStatus：已确认 / 系统默认 / 未收集', () => {
     expect(resolveFieldStatus('real_problem', 'x', u({ surface_goal: '', entry_state: 'focused' }), 'understanding')).toBe('done');
   });
 
-  it('baseline.level=unknown → 背景经验 default；给了水平才 done', () => {
+  it('R14：background_experience 有真实经历即 done（level=unknown 也不压成 default）；无经历才看水平', () => {
+    expect(resolveFieldStatus('background_experience', '看过苏格拉底、柏拉图和尼采的短视频', u({
+      background_experience: '看过苏格拉底、柏拉图和尼采的短视频',
+      current_baseline: { level: 'unknown' },
+    }), 'understanding')).toBe('done');
     expect(resolveFieldStatus('background_experience', '未提及', u({ current_baseline: { level: 'unknown' } }), 'understanding')).toBe('default');
     expect(resolveFieldStatus('background_experience', '零基础', u({ current_baseline: { level: 'beginner' } }), 'understanding')).toBe('done');
   });

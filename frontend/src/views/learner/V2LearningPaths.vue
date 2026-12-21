@@ -124,7 +124,7 @@
           >
             <div class="pcard__head">
               <div class="pcard__head-main">
-                <h3 class="pcard__title">
+                <h3 class="pcard__title" :title="card.title">
                   <!-- 标题是真链接：键盘 Tab/读屏由此进入详情（整卡点击只是鼠标便利，批18） -->
                   <router-link :to="'/learning-path/' + card.id" @click.stop>{{ card.title }}</router-link>
                 </h3>
@@ -137,7 +137,9 @@
                 <!-- 时间锚点（2026-11-11 走查）：四张卡都写「已完成 / 100%」时分不出新旧。
                      可见文案用相对时间，title 给绝对时间与创建时间，需要精确核对时可直接看。 -->
                 <p v-if="card.anchorText" class="pcard__anchor" :title="card.anchorTitle">{{ card.anchorText }}</p>
-                <p v-if="card.designActive" class="pcard__anchor">后续课程准备中，已就绪部分可继续学习</p>
+                <!-- 只在已有阶段可学的渐进式卡上出现（生成中整卡不显示这句，否则尚无「已就绪部分」）；
+                     长句允许换行，1440 三栏下不再被单行 ellipsis 截成「已就绪部分可继…」。 -->
+                <p v-if="card.designActive && card.kind !== 'generating'" class="pcard__anchor pcard__anchor--note">后续课程准备中，已就绪部分可继续学习</p>
               </div>
               <div class="pcard__head-right">
                 <!-- 状态徽章常驻（原型每张卡都有，1797/1808/1817）：进行中/已完成同样渲染 -->
@@ -385,10 +387,20 @@ async function pollOnce() {
     await load();
     return;
   }
+  // core 完成后后端才把占位名「个性化学习路径」换成正式标题并写入阶段；阶段一推进就静默重拉列表，
+  // 别让卡片顶着旧标题等到整条 ready（也不能走 load()：那会闪整页骨架）。
+  const phaseAdvanced = settled.some(({ value: { card, lc } }) => (
+    card.kind === 'generating' && !!card.lifecyclePhase && !!lc.phase && card.lifecyclePhase !== lc.phase
+  ));
+  if (phaseAdvanced) {
+    if (!(await refreshCards())) schedulePolling();
+    return;
+  }
   for (const r of settled) {
     const { card, lc } = r.value;
     // 与首屏 normalize 共用同一处文案（走查 #15：两处各写一份时轮询会吞掉时长承诺）
-    card.designActive = isDesignPollingActive(lc);
+    // 整卡生成中（尚无阶段可学）不置 designActive：避免挂出「后续课程准备中，已就绪部分可继续学习」。
+    card.designActive = card.kind === 'generating' ? false : isDesignPollingActive(lc);
     if (card.kind === 'generating') card.phaseText = phaseTextOf(lc);
   }
   const failCount = results.length - settled.length;
@@ -908,6 +920,8 @@ onBeforeUnmount(() => {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
+/* 渐进式「后续课程准备中…」是完整信息句，不是可截断的元信息：允许换行、不裁切 */
+.pcard__anchor--note { white-space: normal; overflow: visible; text-overflow: clip; }
 
 /* foot＝原型 wf-pathcard__foot（359-360）：分隔线 + 7px 间隔 + 进度条 + 两端数字；
    进度条按 wf-bar--lg（267-269）：8px 高、99px 胶囊、轨道 color-mix(line 60%)、填充 blue→cyan */

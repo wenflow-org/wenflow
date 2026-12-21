@@ -13,6 +13,7 @@ import { coerceGoalContractParsed } from '../contract-coerce';
 import { normalizeClarificationContract } from '../../../services/learning/goal-clarification-contract';
 import { loadCoreFile } from '../../../services/prompt-lab/core-file-loader';
 import { loadOrchestrationFiles } from '../../../services/field-routing/orchestration-file';
+import { buildGoalPathVisibleSummary } from '../../../services/learning/goal-path-visible-summary';
 
 const probabilityClarification = {
   core: {
@@ -211,5 +212,77 @@ describe('clarification 槽位：契约 / prompt / 编排字段表对齐', () =>
     }) as { clarification: { painPoints: unknown; motivation: unknown } };
     expect(coerced.clarification.painPoints).toEqual(['看报告总被百分比绕晕']);
     expect(coerced.clarification.motivation).toBe('想看懂概率报告');
+  });
+
+  it('R14：prompt/schema 声明 constraints.availableTime（保留频次限定词）与 baseline.known 的具体经历口径', () => {
+    const core = loadCoreFile('goal-conversation')!.core!;
+    const clarification = core.fields.find((item) => item.name === 'clarification');
+    const constraints = (clarification?.properties ?? []).find((item) => item.name === 'constraints');
+    const availableTime = (constraints?.properties ?? []).find((item) => item.name === 'availableTime');
+    expect(availableTime?.type).toBe('string?');
+    expect(availableTime?.desc ?? '').toContain('频次');
+    expect(availableTime?.desc ?? '').toContain('每天');
+    const baseline = (clarification?.properties ?? []).find((item) => item.name === 'baseline');
+    const known = (baseline?.properties ?? []).find((item) => item.name === 'known');
+    expect(known?.desc ?? '').toMatch(/看过|读过|学过/);
+  });
+});
+
+describe('clarification → understanding · R14 背景经历与「每天 20 分钟」全链路', () => {
+  const philosophyClarification = {
+    core: {
+      question: '建立西方哲学主要脉络的整体地图',
+      evidence: ['我平时看过苏格拉底、柏拉图和尼采的短视频，但说不清他们各自在讲什么', '想系统了解西方哲学'],
+    },
+    painPoints: [] as string[],
+    baseline: {
+      known: ['看过苏格拉底、柏拉图和尼采的短视频'],
+      unknown: ['西方哲学各时期主要流派与核心问题的系统脉络'],
+      misconceptions: [],
+      evidence: ['我平时看过苏格拉底、柏拉图和尼采的短视频'],
+    },
+    stopping: {
+      kind: 'explain',
+      scope: 'class',
+      evidence: 'platform',
+      statement: '能按时代顺序说清西方哲学各阶段的核心追问与代表流派',
+    },
+    constraints: { availableTime: '每天 20 分钟', timePerSessionMin: 20 },
+    assumptions: [],
+    blockingNeed: 'none',
+    unknowns: [],
+  };
+
+  it('背景经验展示具体看过的哲学家短视频；可用时间/时间预算保留「每天」', () => {
+    const ext = parseExt({
+      state: { stage: 'understanding' },
+      reply: '你之前看过苏格拉底、柏拉图和尼采的短视频，我们可以从这里接着往下搭。',
+      nextAction: 'ask',
+      quickReplies: ['按时间线讲', '按问题线讲'],
+      clarification: philosophyClarification,
+    });
+
+    expect(ext.understanding.background_experience).toBe('看过苏格拉底、柏拉图和尼采的短视频');
+    expect(ext.understanding.current_baseline).toMatchObject({ level: 'unknown' });
+    expect(ext.understanding.available_resources).toEqual({
+      time_per_session: '每天 20 分钟',
+      time_budget: '每天 20 分钟',
+    });
+    expect(ext.understanding.time_dimensions).toMatchObject({
+      sessionsLengthMin: 20,
+      sessionsLengthSource: 'explicit',
+    });
+    expect(ext.collected.timePerDay).toBe('每天 20 分钟');
+
+    // 下游可见摘要：时间预算与频次、背景经验都不得被归一化掉
+    const summary = buildGoalPathVisibleSummary({
+      understanding: ext.understanding,
+      collected: ext.collected,
+      confirmedProposal: null,
+    });
+    expect(summary.backgroundExperience).toBe('看过苏格拉底、柏拉图和尼采的短视频');
+    expect(summary.resources?.timeBudget).toBe('每天 20 分钟');
+    expect(summary.resources?.timeBudgetCadence).toBe('per_day');
+    expect(summary.resources?.timePerSession).toBe('每天 20 分钟');
   });
 });

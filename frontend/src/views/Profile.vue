@@ -21,22 +21,13 @@
             <span class="profile-avatar" aria-hidden="true">{{ user.name?.charAt(0) || '用' }}</span>
             <div class="profile-identity__main">
               <div class="profile-name-row">
-                <template v-if="editingName">
-                  <input
-                    ref="nameInputEl"
-                    v-model="nameDraft"
-                    class="uc-field__input profile-name-input"
-                    maxlength="64"
-                    placeholder="输入新用户名"
-                    aria-label="用户名"
-                    @keyup.enter="handleSaveName"
-                    @keyup.esc="cancelEditName"
-                  />
-                  <button type="button" class="uc-btn uc-btn--primary uc-btn--sm" :disabled="nameSubmitting" @click="handleSaveName">
-                    {{ nameSubmitting ? '保存中…' : '保存' }}
-                  </button>
-                  <button type="button" class="uc-btn uc-btn--sm" :disabled="nameSubmitting" @click="cancelEditName">取消</button>
-                </template>
+                <!-- 行内改用户名：校验/内联错误/保存门禁在 ProfileNameEditor（R14）。 -->
+                <ProfileNameEditor
+                  v-if="editingName"
+                  :name="user.name || ''"
+                  @saved="onNameSaved"
+                  @cancel="editingName = false"
+                />
                 <template v-else>
                   <h2>{{ user.name || '未命名用户' }}</h2>
                   <button
@@ -44,7 +35,7 @@
                     class="uc-btn uc-btn--link"
                     aria-label="编辑用户名"
                     title="修改显示名称"
-                    @click="startEditName"
+                    @click="editingName = true"
                   >编辑</button>
                 </template>
               </div>
@@ -118,11 +109,11 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { BookOpen, ScrollText } from 'lucide-vue-next'
 import CapabilityShell from '@/components/user/CapabilityShell.vue'
+import ProfileNameEditor from '@/components/user/ProfileNameEditor.vue'
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue'
-import { toast } from '@/utils/toast'
 import request from '@/utils/api'
 import { learningAPI } from '@/api/learning'
 import { unwrapArray } from '@/views/learner/unwrap'
@@ -209,8 +200,6 @@ const profileLoading = ref(true)
 const profileLoadError = ref('')
 // 用户名编辑
 const editingName = ref(false)
-const nameDraft = ref('')
-const nameSubmitting = ref(false)
 onMounted(async () => {
   await loadUserProfile()
   void loadKpis()
@@ -253,43 +242,10 @@ async function loadUserProfile() {
   }
 }
 
-// ---- 用户名编辑 ----
-const nameInputEl = ref<HTMLInputElement | null>(null)
-function startEditName() {
-  nameDraft.value = user.value.name || ''
-  editingName.value = true
-  void nextTick(() => {
-    nameInputEl.value?.focus()
-    nameInputEl.value?.select()
-  })
-}
-
-function cancelEditName() {
+// ---- 用户名编辑（校验/内联错误/保存门禁在 ProfileNameEditor，R14） ----
+function onNameSaved(name: string) {
+  user.value.name = name
   editingName.value = false
-  nameDraft.value = ''
-}
-
-async function handleSaveName() {
-  const trimmed = nameDraft.value.trim()
-  if (!trimmed) {
-    toast.error('用户名不能为空')
-    return
-  }
-  if (!/^[\p{L}\p{N}_-]+$/u.test(trimmed)) {
-    toast.error('用户名仅支持字母、数字、下划线和连字符')
-    return
-  }
-  nameSubmitting.value = true
-  try {
-    const updated = await userStore.updateProfile({ name: trimmed })
-    user.value.name = updated.name || trimmed
-    editingName.value = false
-    toast.success('用户名已更新')
-  } catch (error: any) {
-    toast.error(getErrorMessage(error, '更新用户名失败'))
-  } finally {
-    nameSubmitting.value = false
-  }
 }
 </script>
 
@@ -351,11 +307,6 @@ async function handleSaveName() {
   font-size: calc(17px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: -0.01em;
-}
-
-.profile-name-input {
-  width: 220px;
-  max-width: 100%;
 }
 
 /* 身份行（2026-12-16 去游戏化：不再展示等级与奖励数值，改为中性的「学习者 · 个人学习档案」） */

@@ -73,15 +73,15 @@ export function useGoalProposalFlow(
   watch(waiting, (on) => { if (on) startWaitTimer(); else stopWaitTimer(); });
   onBeforeUnmount(stopWaitTimer);
   const CHAT_WAIT_STAGES: Array<[number, string]> = [
-    [4, '正在整理你的想法…'],
-    [12, '正在梳理关键信息…'],
-    [30, '正在组织回复…'],
-    [Infinity, '仍在生成，请稍候…'],
+    [4, '正在读你的想法…'],
+    [12, '正在把关键信息整理一下…'],
+    [30, '内容多一点，还在整理，请再等等…'],
+    [Infinity, '还在生成中。可以继续等；也可以点输入框右侧的停止按钮，稍后回来查看结果。'],
   ];
   const GEN_WAIT_STAGES: Array<[number, string]> = [
-    [15, '正在生成方案…'],
-    [45, '仍在生成，请稍候…'],
-    [Infinity, '比预期更久，可先停止等待，稍后回来查看结果。'],
+    [15, '正在把方案变成学习路径…'],
+    [45, '还在生成学习路径，再等一会儿…'],
+    [Infinity, '比平时久一些。可以继续等；也可以先停止等待，稍后到「学习路径」查看。'],
   ];
   function stageText(stages: Array<[number, string]>) {
     for (const [until, text] of stages) if (waitTick.value < until) return text;

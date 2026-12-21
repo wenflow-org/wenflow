@@ -1128,7 +1128,7 @@ describe('等待态：chat 报做什么不报秒数；生成等待报真实已�
   });
 
   it('阶段文案仍在（去掉的是秒数，不是状态反馈）', () => {
-    expect(source).toContain('正在梳理关键信息…');
+    expect(source).toContain('正在把关键信息整理一下…');
     expect(source).toContain('const chatWaitText = computed');
     /* 两处等待渲染（首个 delta 前 / 流式进行中）都直接读阶段文案 */
     const reads = source.match(/\{\{ chatWaitText \}\}/g) ?? [];

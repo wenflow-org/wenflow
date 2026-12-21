@@ -96,8 +96,8 @@ describe('方案确认：窄屏按钮与空标题', () => {
     expect(proposal).toMatch(/\.proposal__foot \.btn-ghost,[\s\S]*?min-height: 44px/);
   });
 
-  it('没有冒号标题时不再渲染空的 strong', () => {
-    expect(proposal).toContain('<strong v-if="stageHead(s)">');
+  it('每一项大纲都有加粗阶段前缀：有前缀加粗前缀，无前缀用序号兜底（R14）', () => {
+    expect(proposal).toContain('<strong>{{ stageHead(s) || `阶段 ${i + 1}：` }}</strong>');
   });
 });
 

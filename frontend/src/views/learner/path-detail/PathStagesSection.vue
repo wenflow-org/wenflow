@@ -28,11 +28,12 @@
         </button>
       </div>
       <section v-if="!stages.length" class="stages__empty card">
-        <!-- kicker「路径准备中」+ 主行「还没有阶段与任务」已是完整结论；原第三行
-             「生成后…请稍后刷新页面查看」既复述状态、又与本页自动刷新相矛盾
-             （2026-10-29 全站副文审计） -->
-        <span class="kicker">路径准备中</span>
-        <strong>还没有阶段与任务</strong>
+        <!-- 空态按 lifecycle 分口径：生成中给正向进度说明（不写「还没有阶段与任务」这种失败/空结论）；
+             失败态只补「尚未生成 + 可重试」，主失败横幅与重试按钮仍由 PathGenerationBar 承担；
+             其余（无 lifecycle / ready 空路径）保留中性空态。 -->
+        <span class="kicker">{{ emptyCopy.kicker }}</span>
+        <strong>{{ emptyCopy.title }}</strong>
+        <p v-if="emptyCopy.hint">{{ emptyCopy.hint }}</p>
       </section>
       <section v-for="(stage, si) in stages" :id="`stage-${si}`" :key="stage.id || si" class="stage card" :class="[`stage--${stageStatus(stage, si)}`, { 'stage--open': openStages.includes(si) }]">
         <button type="button" class="stage__head" :aria-expanded="openStages.includes(si)" :aria-controls="`stage-body-${si}`" @click="emit('toggle-stage', si)">
@@ -325,6 +326,10 @@ const props = defineProps<{
   canEditTask: (task: PathTaskRow) => boolean;
   canEditStage: (stage: PathStageRow) => boolean;
   stageHasRunningTask: (stage: PathStageRow) => boolean;
+  /** 整卡生成中（尚无阶段可学） */
+  lifecyclePreparing: boolean;
+  /** 生成失败/陈旧（含无阶段可学） */
+  lifecycleFailed: boolean | null;
   visibleRefs: (task: PathTaskRow) => PathMaterialRef[];
   hiddenRefs: (task: PathTaskRow) => PathMaterialRef[];
   refLabel: (ref: PathMaterialRef) => string;
@@ -358,6 +363,25 @@ const allTasks = computed(() => props.stages.flatMap((stage) => stageTasks(stage
 /** 路径已有学习痕迹（完成过 / 正在学）：当前课次的按钮说「继续学习」，不再从零开始。 */
 const hasProgress = computed(() => allTasks.value.some((t) => t.status === 'completed' || t.status === 'in_progress'));
 const allStagesOpen = computed(() => props.stages.length > 0 && props.stages.every((_, i) => props.openStages.includes(i)));
+
+/** 无阶段时的说明：生成中正向可理解、失败不冒充「准备中」、其余保留原空态。 */
+const emptyCopy = computed(() => {
+  if (props.lifecycleFailed) {
+    return {
+      kicker: '路径准备未完成',
+      title: '阶段与课程尚未生成',
+      hint: '可以点击上方按钮重试，已完成的进度会保留。',
+    };
+  }
+  if (props.lifecyclePreparing) {
+    return {
+      kicker: '路径准备中',
+      title: '正在根据你的目标安排阶段与课程',
+      hint: '通常 1–2 分钟，完成后会自动显示，无需刷新。',
+    };
+  }
+  return { kicker: '路径准备中', title: '还没有阶段与任务', hint: '' };
+});
 
 function taskCls(task: PathTaskRow): TaskVisualClass {
   return taskClsOf(task, {

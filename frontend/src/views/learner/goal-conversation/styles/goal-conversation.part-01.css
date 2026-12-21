@@ -363,18 +363,35 @@
 .goal .composer__send:hover:not(:disabled):not(.composer__send--stop) { background: var(--blue-deep); }
 .goal .composer__send:active:not(:disabled) { transform: scale(0.98); }
 .goal .composer__send--off { background: color-mix(in srgb, var(--line) 60%, transparent); color: var(--faint); cursor: default; }
-/* 生成中：同一按钮切换为停止态。
-   2026-12-05 C 端走查：原先用 --wf-color-danger-dark（#d95054）实色红圆，
-   在整片克制深灰里非常刺眼；改为中性暗灰底 + 白色小方块，hover 只提一档亮度。
-   停止语义靠图标（方块 vs 箭头）与 title 表达，不再靠红。 */
+/* 生成中：同一按钮切换为「停止等待」。
+   R14：旧版 26% 墨色灰底 + 白方块在浅色下几乎 = 禁用态（用户根本看不出可点）。
+   改成「浅底 + 清晰描边 + 停止色图标」的可点按钮：hover 加深底与描边、focus-visible
+   出清晰焦点环、:disabled（方案浮层打开时）才回落为灰色禁用态，三态一眼可分。 */
 .goal .composer__send--stop {
-  background: color-mix(in srgb, var(--ink) 26%, var(--surface));
-  color: var(--text-on-primary);
+  background: var(--surface);
+  color: var(--red-ink);
+  border: 1.5px solid color-mix(in srgb, var(--red) 55%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--red) 16%, transparent);
 }
-.goal .composer__send--stop:hover {
-  background: color-mix(in srgb, var(--ink) 36%, var(--surface));
+.goal .composer__send--stop:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
+  border-color: var(--red);
 }
-.goal .composer__send--stop:active:not(:disabled) { transform: scale(0.98); }
+.goal .composer__send--stop:active:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 16%, var(--surface));
+  transform: scale(0.98);
+}
+.goal .composer__send--stop:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+.goal .composer__send--stop:disabled {
+  background: color-mix(in srgb, var(--line) 55%, transparent);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--faint);
+  cursor: not-allowed;
+}
 .goal .composer__hint {
   /* 居中（2026-11-07 用户走查 图2：与「Enter 发送 · Shift+Enter 换行」合并为同一行居中浅灰小字）；
      与会话态 .chat__under-hint 的居中口径一致，两个态之间切换不再一左一右。 */

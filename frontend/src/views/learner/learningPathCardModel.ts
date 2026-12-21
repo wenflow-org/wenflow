@@ -28,8 +28,60 @@ export interface PathCard {
   anchorTitle?: string;
   /** 渐进式：已有阶段可学，后续阶段设计 run 真正在 queued/processing（继续轮询） */
   designActive?: boolean;
+  /** 当前 lifecycle.phase（轮询发现 core→stage_design 时静默重拉列表，接住正式标题/阶段） */
+  lifecyclePhase?: string | null;
   /** 用户置顶标记（后端 pinnedAt 非空）；置顶卡在列表最前并显示「已置顶」 */
   pinned: boolean;
+}
+
+/** 确认瞬间后端先落的占位标题（core 完成后才写正式标题）：不是用户目标，不能当卡名展示 */
+export const PLACEHOLDER_PATH_TITLE = '个性化学习路径';
+const GENERIC_PATH_TITLES = new Set([PLACEHOLDER_PATH_TITLE, '未命名路径', '学习路径', '我的学习路径']);
+const GENERIC_SUBJECTS = new Set(['综合', '未知', '其他', '其它', '通用']);
+
+function cleanTopicText(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/\s+/g, ' ').trim().replace(/[。.!！?？；;，,、\s]+$/u, '');
+}
+
+/** 目标原文常是「我想…，…」的长句：取首个分句作为目标主题，去掉第一人称/请求口吻的开头。
+    只在正式标题缺失（生成中/失败占位）时使用，不改写已经落库的正式标题或用户改名。 */
+function toGoalTopic(raw: unknown): string {
+  const cleaned = cleanTopicText(raw);
+  if (!cleaned) return '';
+  const firstClause = cleaned.split(/[，,。；;！!？?\n]/)[0]?.trim() || cleaned;
+  const candidate = firstClause.replace(/^(?:我)?(?:想要?|希望|打算|准备|计划|请(?:帮我)?|帮我|麻烦(?:你)?)/u, '').trim();
+  return candidate || firstClause;
+}
+
+/** 生成中/失败占位行的「目标主题」：优先显式 topic/goalTitle/对话标题字段（若 DTO 提供），
+    再退 description（确认时后端把 surface_goal 放在这里，与后台 goalTitle 同源），
+    最后才用非泛化的 subject；拿不到返回空串，由调用方回退不误导文案。 */
+export function resolveGoalTopic(p: Record<string, any>): string {
+  const direct = [
+    p.goalTitle, p.goalConversationTitle, p.topicTitle, p.topic,
+    p.goalConversation?.title, p.goalConversation?.surface_goal, p.goalConversation?.surfaceGoal,
+  ];
+  for (const raw of direct) {
+    const text = toGoalTopic(raw);
+    if (text && !GENERIC_PATH_TITLES.has(text)) return text;
+  }
+  const fromDescription = toGoalTopic(p.description);
+  if (fromDescription && !GENERIC_PATH_TITLES.has(fromDescription)) return fromDescription;
+  const subject = cleanTopicText(p.subject);
+  if (subject && !GENERIC_SUBJECTS.has(subject) && !GENERIC_PATH_TITLES.has(subject)) return subject;
+  return '';
+}
+
+/** 展示标题：正式标题有效就原样用；生成中/失败占位（「个性化学习路径」）改用目标主题，
+    拿不到才回退「你的学习路径」，绝不把占位名/空名当目标展示。ready/completed 保持原口径。 */
+export function resolvePathDisplayTitle(p: Record<string, any>, kind?: CardKind): string {
+  const raw = String(p.title || p.name || '').trim();
+  if (kind === 'generating' || kind === 'failed') {
+    if (raw && !GENERIC_PATH_TITLES.has(raw)) return raw;
+    return resolveGoalTopic(p) || '你的学习路径';
+  }
+  return raw || '未命名路径';
 }
 
 /** 生成中卡片的进度文案（唯一来源）：首屏渲染（normalize）与轮询刷新（pollOnce）必须一字不差。
@@ -60,7 +112,11 @@ export function buildSub(stages: number, lessons?: number) {
 
 export function normalizePathCard(p: Record<string, any>): PathCard {
   const lc = p.generationLifecycle;
-  const title = p.title || p.name || '未命名路径';
+  const rawTitle = String(p.title || p.name || '').trim();
+  const placeholderTitle = !rawTitle || GENERIC_PATH_TITLES.has(rawTitle);
+  const fallbackTitle = rawTitle || '未命名路径';
+  const generatingTitle = placeholderTitle ? (resolveGoalTopic(p) || '你的学习路径') : rawTitle;
+  const lifecyclePhase = lc?.phase ?? null;
   // AI 生成的简短摘要优先（path-planning summary），旧数据回退用户目标原文；
   // 摘要只剩伪时间时继续回退，避免整段描述被剥空。
   const desc = stripPseudoTime(p.summary) || stripPseudoTime(p.description);
@@ -80,17 +136,19 @@ export function normalizePathCard(p: Record<string, any>): PathCard {
     const canStillLearn = lc.canStartLearning === true && stages > 0;
     if ((lc.status === 'failed' || lc.status === 'stale') && !canStillLearn) {
       return {
-        id: p.id, title, desc, sub: buildSub(stages), kind: 'failed', stages, stageDone: lc.completedStages ?? 0,
+        id: p.id, title: generatingTitle, desc, sub: buildSub(stages), kind: 'failed', stages, stageDone: lc.completedStages ?? 0,
         percent: 0, retryType: lc.retryType,
         retryLabel: buildGenerationRetryCopy(lc.retryType).action,
-        phaseText: '', errorText: lc.errorMessage || '', designActive: false, status: p.status, pinned
+        phaseText: '', errorText: lc.errorMessage || '', designActive: false, status: p.status, pinned, lifecyclePhase
       };
     }
     if (!canStillLearn) {
       const phaseText = phaseTextOf(lc);
       return {
-        id: p.id, title, desc, sub: buildSub(stages), kind: 'generating', stages, stageDone: lc.completedStages ?? 0,
-        percent: 0, retryType: null, retryLabel: '', phaseText, errorText: '', designActive, status: p.status, pinned
+        id: p.id, title: generatingTitle, desc, sub: buildSub(stages), kind: 'generating', stages, stageDone: lc.completedStages ?? 0,
+        // 整卡生成中（尚无阶段可学）：不挂「后续课程/已就绪部分」说明——那是渐进式可学卡的语义，
+        // 曾让新确认的 core_processing 卡显示「已就绪部分可继续学习」并被截断。轮询仍按 kind=generating 继续。
+        percent: 0, retryType: null, retryLabel: '', phaseText, errorText: '', designActive: false, status: p.status, pinned, lifecyclePhase
       };
     }
   }
@@ -127,10 +185,10 @@ export function normalizePathCard(p: Record<string, any>): PathCard {
     tasks: weeks.flatMap((w: Record<string, any>) => w.subtasks || w.tasks || [])
   });
   return {
-    id: p.id, title, desc,
+    id: p.id, title: fallbackTitle, desc,
     sub: buildSub(totalStages, lessonCount),
     kind, stages: totalStages, stageDone: stageDoneCount,
     percent, lessons: totalTasks, retryType: null, retryLabel: '', phaseText: '', errorText: '', status: p.status,
-    anchorText: anchor?.text, anchorTitle: anchor?.title, designActive, pinned
+    anchorText: anchor?.text, anchorTitle: anchor?.title, designActive, pinned, lifecyclePhase
   };
 }

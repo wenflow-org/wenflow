@@ -35,8 +35,10 @@
       </div>
       <p class="goal-hydrating__label"><span class="goal-hydrating__spinner" aria-hidden="true"></span>正在恢复上次的规划…</p>
     </main>
+    <!-- R14：带会话 id 的加载阶段（含 hydrating 漏判）绝不渲染入口空态/快捷词；
+         只有本条 resume 明确失败（failed=resume）才回落到入口重试。 -->
     <GoalEntryState
-      v-else-if="!live.started"
+      v-else-if="!live.started && (!routeHasConversationId || live.failed === 'resume')"
       v-model:input="input"
       v-model:attached-materials="attachedMaterials"
       v-model:material-count="materialCount"
@@ -123,6 +125,7 @@
                 <textarea
                   v-model="editingText"
                   class="msg__edit-input"
+                  aria-label="编辑这条消息"
                   rows="2"
                   :maxlength="INPUT_MAX"
                   @keydown.enter.exact.prevent="saveEdit(km.msg)"
@@ -294,6 +297,7 @@
               ref="chatInputEl"
               v-model="input"
               class="composer__textarea"
+              aria-label="你的回复"
               :class="{ 'composer__textarea--terminal': terminalLocked }"
               rows="1"
               :maxlength="INPUT_MAX"
@@ -416,7 +420,7 @@ const {
   doneGenNote, isGeneratingRecent, displayScenes, shuffleScenes,
   visibleRecentGoals, resumeTitle, openRecentGoal, removeRecentGoal, recentTime,
   availableReplies, pickedReplySet, pickReply, keyboardReply,
-  doSend, applySeed, hydrating, doRetry, doResume, doReset, entryCopy
+  doSend, applySeed, hydrating, routeHasConversationId, doRetry, doResume, doReset, entryCopy
 } = useGoalConversation();
 </script>
 
