@@ -906,9 +906,6 @@ export function summarizeBoardReferenceTelemetry(
 // 不绘制节点几何关系（仍不伪造几何），只呈现 typed spec 的确定性事实。
 // ─────────────────────────────────────────────────────────────────────────────
 
-const KC_LIST_ROLE_CN: Record<string, string> = {
-  'axis-end': '轴端点', genus: '属', differentia: '种差', case: '案例', misconception: '误解',
-};
 const KC_LIST_STATUS_CN: Record<string, string> = { confirmed: '已确认', hypothesis: '假设', refuted: '已反驳' };
 const KC_LIST_RELATION_CN: Record<string, string> = {
   is_a: '属于', differentia: '种差', contrasts_with: '对比', invalid_when: '失效条件', supports: '支持', refutes: '反驳',
