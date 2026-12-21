@@ -632,8 +632,6 @@ export function deriveBoardFacts(canvas: KnowledgeCanvasV1): KnowledgeCanvasBoar
   };
 }
 
-const KC_SVG_WIDTH = 760;
-
 function kcClipText(value: unknown, max: number): string {
   const chars = Array.from(String(value ?? '').trim());
   if (chars.length <= max) return chars.join('');
@@ -662,77 +660,20 @@ const KC_MISCONCEPTION_STATUS_CN: Record<KnowledgeCanvasMisconceptionStatus, str
  * - 其它骨架：学员可读的 HTML 卡片列表（要点/误解/关系/证据，不伪造几何关系）。
  * 标题由宿主卡片头部显示，不重复写进 SVG。输出可直接作为 visual-canvas html。
  */
+/**
+ * 纯函数：从 typed spec 确定性渲染学员可读的安全 HTML（无脚本、无外链、无输入控件）。
+ * - axis-points：每条轴一张 HTML 轴行（端点 + 左右落点；点侧 x 由 deriveAxisPointLayout 派生，
+ *   仍与 assertAxisPointSides 同源，不伪造几何）；
+ * - 其它骨架：要点/误解/关系/证据卡片列表。
+ * 2026-12-21：axis-points 也从 760px SVG 改为 HTML 轴行——440px 左栏里旧 SVG 字约 6px、
+ * 点标签与端点重叠，且会露出 层/patchSeq 等内部枚举。函数名沿用历史。
+ */
 export function renderKnowledgeCanvasSvg(input: KnowledgeCanvasV1): string {
   const checked = validateKnowledgeCanvas(input);
   if (checked.ok === false) {
     throw new Error(`knowledge-canvas 无效，无法渲染：${checked.errors.map((e) => `${e.path}:${e.code}`).join(', ')}`);
   }
-  const c = checked.canvas;
-  /* 非 axis 骨架改走学员可读的 HTML 卡片（2026-12-21）；axis-points 保持原 SVG。 */
-  if (c.skeleton.kind !== 'axis-points') return renderKnowledgeCanvasListHtml(c);
-  const layout = deriveAxisPointLayout(c);
-  const body: string[] = [];
-  let y = 0;
-  if (c.skeleton.kind === 'axis-points' && layout) {
-    let cursor = 44;
-    layout.axes.forEach((axis, axisIndex) => {
-      const axisY = cursor;
-      body.push(`<text x="16" y="${axisY + 4}" font-size="11" fill="var(--wf-muted)">轴 ${axisIndex + 1}</text>`);
-      body.push(`<line x1="70" y1="${axisY}" x2="690" y2="${axisY}" stroke="var(--wf-border)" stroke-width="2" />`);
-      body.push(`<circle cx="70" cy="${axisY}" r="4" fill="var(--wf-muted)" />`);
-      body.push(`<circle cx="690" cy="${axisY}" r="4" fill="var(--wf-muted)" />`);
-      body.push(`<text x="70" y="${axisY - 26}" font-size="14" font-weight="600" fill="var(--wf-ink)" text-anchor="start">${kcXml(kcClipText(axis.left.label, 14))}</text>`);
-      body.push(`<text x="690" y="${axisY - 26}" font-size="14" font-weight="600" fill="var(--wf-ink)" text-anchor="end">${kcXml(kcClipText(axis.right.label, 14))}</text>`);
-      axis.points.forEach((point) => {
-        const x = Math.round((70 + (690 - 70) * point.x) * 10) / 10;
-        body.push(`<circle cx="${x}" cy="${axisY}" r="7" fill="var(--wf-accent)" data-node-id="${kcXml(point.nodeId)}" data-side="${point.side}" data-x="${point.x}" />`);
-        body.push(`<text x="${x}" y="${axisY - 12}" font-size="11" fill="var(--wf-accent)" text-anchor="middle">${kcXml(kcClipText(point.chip, 9))}</text>`);
-        body.push(`<text x="${x}" y="${axisY + 30}" font-size="12" fill="var(--wf-ink)" text-anchor="middle">${kcXml(kcClipText(point.label, 16))}</text>`);
-      });
-      cursor += 106;
-    });
-    y = cursor;
-  } else {
-    let cursor = 30;
-    for (const node of c.nodes) {
-      body.push(`<text x="20" y="${cursor}" font-size="13" fill="var(--wf-ink)">${kcXml(kcClipText(`${node.label}（${node.role}/${node.status}）`, 40))}</text>`);
-      cursor += 24;
-    }
-    if (c.edges.length) {
-      cursor += 6;
-      for (const edge of c.edges) {
-        const fromLabel = c.nodes.find((n) => n.id === edge.from)?.label ?? edge.from;
-        const toLabel = c.nodes.find((n) => n.id === edge.to)?.label ?? edge.to;
-        body.push(`<text x="20" y="${cursor}" font-size="12" fill="var(--wf-muted)">${kcXml(kcClipText(`${fromLabel} —${edge.relation}→ ${toLabel}`, 46))}</text>`);
-        cursor += 22;
-      }
-    }
-    y = cursor + 6;
-  }
-
-  const layerKeys = (Object.keys(c.layers) as Array<keyof KnowledgeCanvasLayers>).filter((k) => c.layers[k]);
-  body.push(`<text x="20" y="${y + 16}" font-size="11" fill="var(--wf-muted)">层：${kcXml(layerKeys.join('、') || '无')} · patchSeq ${c.patchSeq}</text>`);
-  y += 38;
-  c.evidenceAnchors.forEach((anchor, i) => {
-    const quote = anchor.quote ? `「${kcClipText(anchor.quote, 34)}」` : `锚点 ${anchor.anchorId}`;
-    const turn = typeof anchor.turn === 'number' ? ` · T${anchor.turn}` : '';
-    body.push(`<text x="20" y="${y}" font-size="12" fill="var(--wf-ink)">${kcXml(kcClipText(`证据 ${i + 1}：${quote}${turn}`, 54))}</text>`);
-    y += 22;
-  });
-  c.misconceptions.forEach((m) => {
-    const status = KC_MISCONCEPTION_STATUS_CN[m.status] ?? m.status;
-    body.push(`<text x="20" y="${y}" font-size="12" fill="var(--wf-warm)">${kcXml(kcClipText(`误解 ${m.id}：${status}${m.truthCardRef ? `（${m.truthCardRef}）` : ''}`, 50))}</text>`);
-    y += 22;
-  });
-  const height = Math.max(120, y + 10);
-  const aria = kcXml(`知识画布：${c.title}`);
-  return [
-    `<div class="wf-kc" data-schema="${KNOWLEDGE_CANVAS_SCHEMA}" data-patch-seq="${c.patchSeq}" style="color:var(--wf-ink);background:var(--wf-bg);padding:8px 0;">`,
-    `<svg viewBox="0 0 ${KC_SVG_WIDTH} ${height}" style="width:100%;height:auto;display:block" role="img" aria-label="${aria}">`,
-    ...body,
-    '</svg>',
-    '</div>',
-  ].join('');
+  return renderKnowledgeCanvasListHtml(checked.canvas, deriveAxisPointLayout(checked.canvas));
 }
 
 export type KnowledgeCanvasBoardReferenceKind =
@@ -925,7 +866,7 @@ function kcListBadgeClass(status: string): string {
   return '';
 }
 
-function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1): string {
+function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1, axisLayout?: KnowledgeCanvasAxisLayout | null): string {
   const style = [
     '.wf-kc{display:flex;flex-direction:column;gap:14px;color:var(--wf-ink);font-size:13px;line-height:1.55}',
     '.wf-kc__sec{display:flex;flex-direction:column;gap:7px}',
@@ -942,10 +883,26 @@ function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1): string {
     '.wf-kc__edge{padding:2px 0;font-size:12.5px;overflow-wrap:anywhere}',
     '.wf-kc__rel{color:var(--wf-accent);font-weight:700}',
     '.wf-kc__evidence{padding:8px 10px;border-left:2px solid var(--wf-border);border-radius:0 8px 8px 0;background:var(--wf-surface);font-size:12.5px;overflow-wrap:anywhere}',
+    '.wf-kc__sec--axes{gap:10px}',
+    '.wf-kc__axis{display:flex;flex-direction:column;gap:8px;padding:10px 11px;border:1px solid var(--wf-border);border-radius:10px;background:var(--wf-surface)}',
+    '.wf-kc__axis-title{margin:0;font-size:11.5px;font-weight:700;letter-spacing:.03em;color:var(--wf-muted)}',
+    '.wf-kc__axis-row{display:grid;grid-template-columns:minmax(0,1fr) 46px minmax(0,1fr);gap:8px;align-items:start}',
+    '.wf-kc__axis-side{display:flex;flex-direction:column;gap:6px;min-width:0}',
+    '.wf-kc__axis-side--right{text-align:right;align-items:flex-end}',
+    '.wf-kc__axis-end{font-size:13px;font-weight:700;overflow-wrap:anywhere}',
+    '.wf-kc__axis-points{display:flex;flex-direction:column;gap:5px;align-items:flex-start}',
+    '.wf-kc__axis-side--right .wf-kc__axis-points{align-items:flex-end}',
+    '.wf-kc__axis-point{display:inline-flex;align-items:flex-start;gap:5px;font-size:12px;line-height:1.5;color:var(--wf-ink);text-align:left;overflow-wrap:anywhere;background:var(--wf-accent-soft);border-radius:8px;padding:4px 8px}',
+    '.wf-kc__axis-side--right .wf-kc__axis-point{text-align:right}',
+    '.wf-kc__axis-dot{flex:none;width:7px;height:7px;margin-top:5px;border-radius:50%;background:var(--wf-accent)}',
+    '.wf-kc__axis-track{display:flex;align-items:center;justify-content:space-between;position:relative;align-self:start;height:26px}',
+    '.wf-kc__axis-track::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px solid var(--wf-border)}',
+    '.wf-kc__axis-track i{position:relative;width:7px;height:7px;border-radius:50%;background:var(--wf-muted)}',
   ].join('');
   const parts: string[] = [];
   const labelOf = new Map(c.nodes.map((n) => [n.id, n.label]));
-  const caseNodes = c.nodes.filter((n) => n.role !== 'misconception');
+  const axisReady = c.skeleton.kind === 'axis-points' && !!axisLayout && axisLayout.axes.length > 0;
+  const caseNodes = axisReady ? [] : c.nodes.filter((n) => n.role !== 'misconception');
   const misNodes = c.nodes.filter((n) => n.role === 'misconception');
   const orphanMis = c.misconceptions.filter((m) => !labelOf.has(m.id));
   const nodeCard = (n: KnowledgeCanvasNode): string => {
@@ -964,6 +921,21 @@ function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1): string {
     '<span class="wf-kc__badge' + kcListBadgeClass(m.status) + '">' + kcXml(KC_MISCONCEPTION_STATUS_CN[m.status] ?? m.status) + '</span>',
     '</div>',
   ].join('');
+  if (axisReady && axisLayout) {
+    const pointSpan = (p: { nodeId: string; label: string; side: string; x: number; chip: string }): string =>
+      '<span class="wf-kc__axis-point" data-node-id="' + kcXml(p.nodeId) + '" data-side="' + p.side + '" data-x="' + p.x + '" data-chip="' + kcXml(p.chip) + '"><span class="wf-kc__axis-dot" aria-hidden="true"></span>' + kcXml(p.label) + '</span>';
+    const axisHtml = axisLayout.axes.map((axis, idx) => [
+      '<section class="wf-kc__axis" data-axis-id="' + kcXml(axis.id) + '">',
+      '<p class="wf-kc__axis-title">轴 ' + (idx + 1) + '</p>',
+      '<div class="wf-kc__axis-row">',
+      '<div class="wf-kc__axis-side"><span class="wf-kc__axis-end">' + kcXml(axis.left.label) + '</span><div class="wf-kc__axis-points">' + axis.points.filter((p) => p.side === 'left').map(pointSpan).join('') + '</div></div>',
+      '<div class="wf-kc__axis-track" aria-hidden="true"><i></i><i></i></div>',
+      '<div class="wf-kc__axis-side wf-kc__axis-side--right"><span class="wf-kc__axis-end">' + kcXml(axis.right.label) + '</span><div class="wf-kc__axis-points">' + axis.points.filter((p) => p.side === 'right').map(pointSpan).join('') + '</div></div>',
+      '</div>',
+      '</section>',
+    ].join('')).join('');
+    parts.push('<section class="wf-kc__sec wf-kc__sec--axes"><p class="wf-kc__sec-title">定位轴</p>' + axisHtml + '</section>');
+  }
   if (caseNodes.length) {
     parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">要点</p><div class="wf-kc__nodes">' + caseNodes.map(nodeCard).join('') + '</div></section>');
   }

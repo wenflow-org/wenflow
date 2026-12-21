@@ -338,6 +338,21 @@ describe('axis-points：布局 / 点侧断言 / 渲染（三轴与两轴多 case
     expect(html).not.toContain('拖动');
   });
 
+  it('渲染：axis-points 也输出可读 HTML 轴行（端点/落点/中文，不露 层/patchSeq，无 SVG 重叠）', () => {
+    const html = renderKnowledgeCanvasSvg(validated(axisCanvas()));
+    expect(html).toContain('wf-kc__axis');
+    expect(html).toContain('定位轴');
+    expect(html).toContain('内在');
+    expect(html).toContain('外在');
+    expect(html).toContain('脑子太笨，连这点事都搞不定');
+    expect(html).toContain('data-node-id="p1" data-side="left" data-x="0.12"');
+    expect(html).toContain('data-node-id="p2" data-side="right" data-x="0.88"');
+    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('层：skeleton');
+    expect(html).not.toContain('patchSeq');
+    expect(validateVisualCanvasHtml(html).ok).toBe(true);
+    expect(auditVisualCanvasGeometry(html)).toEqual([]);
+  });
   it('渲染：非 axis 骨架走确定性结构列表（不伪造几何）；XML 特殊字符被转义', () => {
     const generic = validated({
       ...baseCanvas(),
