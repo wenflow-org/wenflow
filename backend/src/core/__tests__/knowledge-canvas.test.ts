@@ -357,6 +357,46 @@ describe('axis-points：布局 / 点侧断言 / 渲染（三轴与两轴多 case
     expect(auditVisualCanvasGeometry(html)).toEqual([]);
   });
 
+  it('渲染：case-grid 等非 axis 骨架输出可读 HTML 卡片（中文状态/关系，不露内部枚举）', () => {
+    const canvas = validated({
+      ...baseCanvas(),
+      skeleton: { kind: 'case-grid', id: 'sk-case', frozen: true },
+      nodes: [
+        { id: 'case-a', label: '片段A·递接循环', role: 'case', status: 'hypothesis' },
+        { id: 'case-b', label: '片段B·轮2断线', role: 'case', status: 'hypothesis' },
+        { id: 'mis-topic', label: '冷场=话题没意思', role: 'misconception', status: 'refuted' },
+      ],
+      edges: [
+        { from: 'case-a', to: 'case-b', relation: 'contrasts_with' },
+        { from: 'case-b', to: 'mis-topic', relation: 'refutes' },
+      ],
+      misconceptions: [{ id: 'mis-topic', status: 'refuted', evidenceIds: [] }],
+    });
+    const html = renderKnowledgeCanvasSvg(canvas);
+    expect(html).toContain('wf-kc__node');
+    expect(html).toContain('片段A·递接循环');
+    expect(html).toContain('假设');
+    expect(html).toContain('已反驳');
+    expect(html).toContain('对比');
+    expect(html).toContain('反驳');
+    expect(html).not.toContain('case/hypothesis');
+    expect(html).not.toContain('misconception/refuted');
+    expect(html).not.toContain('patchSeq');
+    expect(html).not.toContain('层：skeleton');
+    expect(html).not.toContain('<svg');
+    expect(validateVisualCanvasHtml(html).ok).toBe(true);
+    expect(auditVisualCanvasGeometry(html)).toEqual([]);
+  });
+
+  it('studentVisibleBoard：旧会话存的旧 HTML 读取时按新卡片渲染重算，不改库', () => {
+    const normalized = normalizeTeachingFigureForProbe({ kind: 'visual-canvas', spec: { knowledgeCanvas: validated({ ...baseCanvas(), skeleton: { kind: 'case-grid', id: 'sk-old', frozen: true }, nodes: [{ id: 'c1', label: '要点一', role: 'case', status: 'hypothesis' }], edges: [], misconceptions: [] }) } });
+    const board = openBoard('task-1', normalized.figure!, { conceal: 'none' });
+    board.figure!.maskedSpec = { ...board.figure!.maskedSpec, html: '<div class="old"><svg viewBox="0 0 760 320"><text>旧版小字</text></svg></div>' };
+    const visible = studentVisibleBoard(board);
+    expect(visible?.spec.html).toContain('wf-kc__node');
+    expect(visible?.spec.html).toContain('要点一');
+    expect(visible?.spec.html).not.toContain('旧版小字');
+  });
   it('非法 canvas 渲染抛出，不产出半成品', () => {
     expect(() => renderKnowledgeCanvasSvg({ ...baseCanvas(), schema: 'bad' } as unknown as KnowledgeCanvasV1)).toThrow(/knowledge-canvas/);
   });

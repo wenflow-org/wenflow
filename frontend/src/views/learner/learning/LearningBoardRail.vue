@@ -15,8 +15,10 @@
           class="boardrail__tab"
           :class="{ 'boardrail__tab--on': materialRailExpanded }"
           :aria-expanded="materialRailExpanded"
+          title="查看本课材料"
+          aria-label="查看本课材料"
           @click="emit('update:materialRailExpanded', !materialRailExpanded)"
-        >材料</button>
+        >看材料</button>
         <button
           v-if="currentBoard"
           type="button"

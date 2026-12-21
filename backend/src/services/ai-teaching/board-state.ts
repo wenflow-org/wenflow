@@ -969,13 +969,19 @@ export function studentVisibleBoard(
     : board;
   const figure = guardedBoard.figure;
   if (!figure) return null;
+  /* 2026-12-21：旧会话存下来的 typed canvas HTML 可能是旧的窄宽 SVG；读时按当前
+     确定性渲染器重算一次（不改库、不改 facts），让已生成的板书也吃到新版式。 */
+  const typedCanvas = readTypedKnowledgeCanvas(figure.kind, figure.maskedSpec as Record<string, unknown>);
+  const visibleSpec = typedCanvas
+    ? { ...figure.maskedSpec, html: renderKnowledgeCanvasSvg(typedCanvas) }
+    : figure.maskedSpec;
   return {
     revision: guardedBoard.revision,
     kind: figure.kind,
     stage: figure.stage,
     conceal: figure.conceal,
     focusId: figure.focusId ?? null,
-    spec: figure.maskedSpec,
+    spec: visibleSpec,
     ...(figure.facts ? { facts: figure.facts } : {}),
   };
 }

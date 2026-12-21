@@ -659,7 +659,7 @@ const KC_MISCONCEPTION_STATUS_CN: Record<KnowledgeCanvasMisconceptionStatus, str
  * 纯函数：从 typed spec 确定性渲染安全 SVG（无脚本、无外链、无输入控件）。
  * - axis-points：每条轴一行，端点标签在轴上方两侧，点按 side 映射到左 12% / 右 88%，
  *   点旁 chip = 该侧端点标签（与 assertAxisPointSides 同源）；
- * - 其它骨架：节点/关系/层/锚点/误解的确定性结构列表（不伪造几何关系）。
+ * - 其它骨架：学员可读的 HTML 卡片列表（要点/误解/关系/证据，不伪造几何关系）。
  * 标题由宿主卡片头部显示，不重复写进 SVG。输出可直接作为 visual-canvas html。
  */
 export function renderKnowledgeCanvasSvg(input: KnowledgeCanvasV1): string {
@@ -668,6 +668,8 @@ export function renderKnowledgeCanvasSvg(input: KnowledgeCanvasV1): string {
     throw new Error(`knowledge-canvas 无效，无法渲染：${checked.errors.map((e) => `${e.path}:${e.code}`).join(', ')}`);
   }
   const c = checked.canvas;
+  /* 非 axis 骨架改走学员可读的 HTML 卡片（2026-12-21）；axis-points 保持原 SVG。 */
+  if (c.skeleton.kind !== 'axis-points') return renderKnowledgeCanvasListHtml(c);
   const layout = deriveAxisPointLayout(c);
   const body: string[] = [];
   let y = 0;
@@ -892,4 +894,107 @@ export function summarizeBoardReferenceTelemetry(
   return [...byRevision.values()]
     .map((row) => ({ ...row, covered: row.accurateTurns > 0 }))
     .sort((a, b) => a.revision - b.revision);
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 非 axis 骨架的学员可读版（2026-12-21）
+// 真机：case-grid 等非 axis 骨架原先被渲染为 760px 宽的纯文字 SVG，压进 440px
+// 板栏后 13px 字只剩约 6–7px；并露出 case/hypothesis、misconception/refuted、
+// patchSeq、层：skeleton 等内部枚举，学习者会以为“材料/板坏了”。这里改为
+// 响应式 HTML 卡片：角色/状态转中文、要点与误解分组、关系与证据单列。
+// 不绘制节点几何关系（仍不伪造几何），只呈现 typed spec 的确定性事实。
+// ─────────────────────────────────────────────────────────────────────────────
+
+const KC_LIST_ROLE_CN: Record<string, string> = {
+  'axis-end': '轴端点', genus: '属', differentia: '种差', case: '案例', misconception: '误解',
+};
+const KC_LIST_STATUS_CN: Record<string, string> = { confirmed: '已确认', hypothesis: '假设', refuted: '已反驳' };
+const KC_LIST_RELATION_CN: Record<string, string> = {
+  is_a: '属于', differentia: '种差', contrasts_with: '对比', invalid_when: '失效条件', supports: '支持', refutes: '反驳',
+};
+
+function kcListStatusLabel(role: string, status: string): string {
+  if (role === 'misconception') {
+    if (status === 'hypothesis') return '待验证';
+    return KC_MISCONCEPTION_STATUS_CN[status as KnowledgeCanvasMisconceptionStatus] ?? status;
+  }
+  return KC_LIST_STATUS_CN[status] ?? status;
+}
+
+function kcListBadgeClass(status: string): string {
+  if (status === 'confirmed') return ' wf-kc__badge--ok';
+  if (status === 'refuted' || status === 'hypothesis') return ' wf-kc__badge--warm';
+  return '';
+}
+
+function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1): string {
+  const style = [
+    '.wf-kc{display:flex;flex-direction:column;gap:14px;color:var(--wf-ink);font-size:13px;line-height:1.55}',
+    '.wf-kc__sec{display:flex;flex-direction:column;gap:7px}',
+    '.wf-kc__sec-title{margin:0;font-size:11.5px;font-weight:700;letter-spacing:.03em;color:var(--wf-muted)}',
+    '.wf-kc__nodes{display:flex;flex-direction:column;gap:7px}',
+    '.wf-kc__node{display:flex;align-items:flex-start;gap:8px;padding:9px 11px;border:1px solid var(--wf-border);border-radius:10px;background:var(--wf-surface)}',
+    '.wf-kc__node--mis{border-color:var(--wf-warm);background:var(--wf-warm-soft)}',
+    '.wf-kc__body{flex:1 1 auto;min-width:0}',
+    '.wf-kc__label{display:block;font-size:13.5px;font-weight:600;overflow-wrap:anywhere}',
+    '.wf-kc__badge{flex:none;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.6;white-space:nowrap;background:var(--wf-accent-soft);color:var(--wf-accent)}',
+    '.wf-kc__badge--warm{background:var(--wf-warm-soft);color:var(--wf-warm)}',
+    '.wf-kc__badge--ok{background:var(--wf-accent-soft);color:var(--wf-accent)}',
+    '.wf-kc__meta{margin:2px 0 0;font-size:11.5px;color:var(--wf-muted);overflow-wrap:anywhere}',
+    '.wf-kc__edge{padding:2px 0;font-size:12.5px;overflow-wrap:anywhere}',
+    '.wf-kc__rel{color:var(--wf-accent);font-weight:700}',
+    '.wf-kc__evidence{padding:8px 10px;border-left:2px solid var(--wf-border);border-radius:0 8px 8px 0;background:var(--wf-surface);font-size:12.5px;overflow-wrap:anywhere}',
+  ].join('');
+  const parts: string[] = [];
+  const labelOf = new Map(c.nodes.map((n) => [n.id, n.label]));
+  const caseNodes = c.nodes.filter((n) => n.role !== 'misconception');
+  const misNodes = c.nodes.filter((n) => n.role === 'misconception');
+  const orphanMis = c.misconceptions.filter((m) => !labelOf.has(m.id));
+  const nodeCard = (n: KnowledgeCanvasNode): string => {
+    const mis = c.misconceptions.find((m) => m.id === n.id);
+    const ref = n.truthCardRef ?? mis?.truthCardRef;
+    return [
+      '<div class="wf-kc__node' + (n.role === 'misconception' ? ' wf-kc__node--mis' : '') + '" data-node-id="' + kcXml(n.id) + '" data-role="' + kcXml(n.role) + '" data-status="' + kcXml(n.status) + '">',
+      '<div class="wf-kc__body"><span class="wf-kc__label">' + kcXml(n.label) + '</span>' + (ref ? '<p class="wf-kc__meta">依据 ' + kcXml(ref) + '</p>' : '') + '</div>',
+      '<span class="wf-kc__badge' + kcListBadgeClass(n.status) + '">' + kcXml(kcListStatusLabel(n.role, n.status)) + '</span>',
+      '</div>',
+    ].join('');
+  };
+  const orphanCard = (m: KnowledgeCanvasMisconception): string => [
+    '<div class="wf-kc__node wf-kc__node--mis" data-misconception-id="' + kcXml(m.id) + '" data-status="' + kcXml(m.status) + '">',
+    '<div class="wf-kc__body"><span class="wf-kc__label">误解 ' + kcXml(m.id) + '</span>' + (m.truthCardRef ? '<p class="wf-kc__meta">依据 ' + kcXml(m.truthCardRef) + '</p>' : '') + '</div>',
+    '<span class="wf-kc__badge' + kcListBadgeClass(m.status) + '">' + kcXml(KC_MISCONCEPTION_STATUS_CN[m.status] ?? m.status) + '</span>',
+    '</div>',
+  ].join('');
+  if (caseNodes.length) {
+    parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">要点</p><div class="wf-kc__nodes">' + caseNodes.map(nodeCard).join('') + '</div></section>');
+  }
+  if (misNodes.length || orphanMis.length) {
+    parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">误解</p><div class="wf-kc__nodes">' + misNodes.map(nodeCard).join('') + orphanMis.map(orphanCard).join('') + '</div></section>');
+  }
+  if (c.edges.length) {
+    const edgeHtml = c.edges.map((edge) => {
+      const from = labelOf.get(edge.from) ?? edge.from;
+      const to = labelOf.get(edge.to) ?? edge.to;
+      const rel = KC_LIST_RELATION_CN[edge.relation] ?? edge.relation;
+      return '<div class="wf-kc__edge" data-relation="' + kcXml(edge.relation) + '" data-from="' + kcXml(edge.from) + '" data-to="' + kcXml(edge.to) + '"><span>' + kcXml(from) + '</span> <span class="wf-kc__rel">—' + kcXml(rel) + '→</span> <span>' + kcXml(to) + '</span></div>';
+    }).join('');
+    parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">关系</p>' + edgeHtml + '</section>');
+  }
+  if (c.evidenceAnchors.length) {
+    const evHtml = c.evidenceAnchors.map((anchor, i) => {
+      const quote = anchor.quote ? '「' + kcClipText(anchor.quote, 80) + '」' : '锚点 ' + anchor.anchorId;
+      const turn = typeof anchor.turn === 'number' ? ' · T' + anchor.turn : '';
+      return '<div class="wf-kc__evidence" data-anchor-id="' + kcXml(anchor.anchorId) + '">证据 ' + (i + 1) + '：' + kcXml(quote + turn) + '</div>';
+    }).join('');
+    parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">证据</p>' + evHtml + '</section>');
+  }
+  if (!parts.length) parts.push('<p class="wf-kc__meta">本板暂无结构化要点。</p>');
+  return [
+    '<div class="wf-kc" data-schema="' + KNOWLEDGE_CANVAS_SCHEMA + '" data-patch-seq="' + c.patchSeq + '" role="group" aria-label="' + kcXml('知识画布：' + c.title) + '">',
+    '<style>' + style + '</style>',
+    ...parts,
+    '</div>',
+  ].join('');
 }
