@@ -47,7 +47,7 @@
           </label>
         </div>
         <div class="mk-confirm__actions">
-          <button type="button" class="mk-btn" :disabled="confirmState.busy" @click="settleConfirm(false)">取消</button>
+          <button type="button" class="mk-btn" :disabled="confirmState.busy" @click="settleConfirm(false)">{{ confirmState.cancelText }}</button>
           <button
             type="button"
             class="mk-btn"

@@ -102,20 +102,23 @@ export function buildFinishConfirmCopy(input: { missingItems: string[]; contract
   title: string
   message: string
   confirmText: string
+  cancelText: string
 } {
   const missing = input.missingItems.map((item) => item.trim()).filter(Boolean)
   if (input.contractMet === false || missing.length > 0) {
     const gap = missing.length ? missing.join('；') : '还有未完成的课堂要求'
     return {
       title: '带着缺口完成本节',
-      message: `${gap}。仍可完成本节并结算，缺口会如实留在报告里。想补上就取消，继续对话。`,
+      message: `${gap}。仍可完成本节并结算，缺口会如实留在报告里。想补上就继续练习。`,
       confirmText: '仍然完成并结算',
+      cancelText: '继续练习',
     }
   }
   return {
     title: '完成本节',
     message: '计入本次学习进度，并生成学习总结。',
     confirmText: '完成并结算',
+    cancelText: '取消',
   }
 }
 

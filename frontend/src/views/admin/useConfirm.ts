@@ -4,6 +4,8 @@ export interface ConfirmOptions {
   title: string
   message: string
   confirmText?: string
+  /** 取消按钮文案；默认「取消」。需要动作化出口时传（如「继续练习」） */
+  cancelText?: string
   /** 危险操作：确认按钮红色；默认 true */
   danger?: boolean
   /** 输入模式：替代 window.prompt，返回输入内容（取消返回 null） */
@@ -17,6 +19,7 @@ export interface ConfirmState {
   title: string
   message: string
   confirmText: string
+  cancelText: string
   danger: boolean
   input: { label: string; placeholder?: string } | null
   inputValue: string
@@ -31,6 +34,7 @@ const state = reactive<ConfirmState>({
   title: '',
   message: '',
   confirmText: '确定',
+  cancelText: '取消',
   danger: true,
   input: null,
   inputValue: '',
@@ -63,6 +67,7 @@ export function askConfirm(opts: ConfirmOptions): Promise<boolean | string | nul
   state.title = opts.title
   state.message = opts.message
   state.confirmText = opts.confirmText || '确定'
+  state.cancelText = opts.cancelText || '取消'
   state.danger = opts.danger !== false
   state.input = opts.input || null
   state.inputValue = ''

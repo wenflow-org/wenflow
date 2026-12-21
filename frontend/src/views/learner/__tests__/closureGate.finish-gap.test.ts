@@ -50,7 +50,8 @@ describe('完成确认文案：有缺口时如实告知，不再伪装「先核�
     expect(copy.title).toBe('带着缺口完成本节');
     expect(copy.message).toContain('还有 1 个重点需要练习');
     expect(copy.message).toContain('缺口会如实留在报告里');
-    expect(copy.message).toContain('想补上就取消');
+    expect(copy.message).toContain('想补上就继续练习');
+    expect(copy.cancelText).toBe('继续练习');
     expect(copy.message).not.toContain('先核验');
     expect(copy.message).not.toContain('核验并结算');
     expect(copy.confirmText).toBe('仍然完成并结算');
@@ -69,5 +70,6 @@ describe('完成确认文案：有缺口时如实告知，不再伪装「先核�
     expect(copy.message).toContain('计入本次学习进度');
     expect(copy.message).not.toContain('缺口');
     expect(copy.confirmText).toBe('完成并结算');
+    expect(copy.cancelText).toBe('取消');
   });
 });

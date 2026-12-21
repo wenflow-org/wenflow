@@ -463,6 +463,7 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     expect(String(opts.message)).toContain('还有 1 个重点需要练习');
     expect(String(opts.message)).toContain('缺口会如实留在报告里');
     expect(opts.confirmText).toBe('仍然完成并结算');
+    expect(opts.cancelText).toBe('继续练习');
     expect(String(opts.message)).not.toContain('先核验');
     expect(api.finalizeSessionReliably, '取消确认不应进入结算').not.toHaveBeenCalled();
     w.unmount();
