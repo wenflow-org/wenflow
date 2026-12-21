@@ -743,7 +743,8 @@ const kpiCards = computed<KpiCard[]>(() => {
       key: k.key,
       label: k.label,
       value: kpisSettled.value ? k.value : '—',
-      valueNote: k.valueNote,
+      /* R12：成功率注记以「/」开头，MkKpi 的 margin-left 只是视觉留白，DOM/复制文本仍是「57.1%/ 14 次」；仅本卡补前导空格（同「 人」），不动共享原语与其它卡。 */
+      valueNote: k.key === 'todaySuccessRate' && k.valueNote && !k.valueNote.startsWith(' ') ? ` ${k.valueNote}` : k.valueNote,
       foot: k.foot,
       hint: k.hint,
       note: k.note,

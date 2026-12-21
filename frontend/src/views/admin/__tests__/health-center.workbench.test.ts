@@ -281,6 +281,74 @@ describe('健康中心（G1）', () => {
     wrapper.unmount();
   });
 
+  it('「执行日志 →」是真 anchor（href=执行日志页），普通左键走原 router，Ctrl/Cmd/中键不拦截；其他跳转仍是无 href 的 button', async () => {
+    /* R12：此前 rowJump 统一渲染成 <button>，没有 href，悬停看不到落点、Ctrl/Cmd/中键开不了新标签。
+       现在带 href 的入口渲染 <a>：普通左键 preventDefault 后仍走原 go()（设置既有筛选/跳转），
+       带修饰键或非左键一律不拦截，交给浏览器默认新标签；无 href 的入口继续是 button。 */
+    const report = makeReport();
+    report.health.items.push(
+      { ...makeItem('runtime-degradation', 'warn', 9, ['goal/SCHEMA_VIOLATION × 5']), base: 'runtime' },
+      { ...makeItem('runtime-outbox-dead', 'warn', 2, ['session.wrapup｜timeout']), base: 'runtime' },
+    );
+    getSummaryMock.mockResolvedValue({ data: { success: true, data: report } });
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/admin/:page?', component: { template: '<div />' } }],
+    });
+    await router.push('/admin/health-center');
+    await router.isReady();
+    const wrapper = mount(HealthCenter, { global: { plugins: [router] } });
+    await flushPromises();
+    await nextTick();
+    await flushPromises();
+
+    // 两条「执行日志 →」都是可预览/可新标签的链接，href 与既有 goDrift('runtime') 落点一致
+    for (const id of ['runtime-prompt', 'runtime-degradation'] as const) {
+      const link = wrapper.find(`#hc-check-${id} .hc-check__actions a.mk-link`);
+      expect(link.exists(), `${id} 的执行日志入口应为 <a>`).toBe(true);
+      expect(link.text()).toBe('执行日志 →');
+      expect(link.attributes('href')).toBe('/admin/execution-logs');
+      expect(link.element.tagName).toBe('A');
+    }
+    // 去发布 / 事件投递 保持既有 button 行为，且按钮不带 href；不存在空 href 的 anchor
+    const publish = wrapper.find('#hc-check-w4-corehash .hc-check__actions .mk-link');
+    expect(publish.element.tagName).toBe('BUTTON');
+    expect(publish.text()).toBe('去发布 →');
+    expect(publish.attributes('href')).toBeUndefined();
+    const outbox = wrapper.find('#hc-check-runtime-outbox-dead .hc-check__actions .mk-link');
+    expect(outbox.element.tagName).toBe('BUTTON');
+    expect(outbox.attributes('href')).toBeUndefined();
+    expect(wrapper.findAll('.hc-check__actions a').every((a) => !!a.attributes('href'))).toBe(true);
+
+    // 带修饰键 / 中键：组件不 preventDefault，也不触发 router.push（交给浏览器默认新标签）。
+    // 同一元素上后注册的守卫只负责拦住 jsdom 真去导航（否则会报 Not implemented: navigation）；
+    // 守卫被调用时 defaultPrevented 仍为 false，说明组件没有拦截。
+    const anchorEl = wrapper.find('#hc-check-runtime-prompt .hc-check__actions a.mk-link').element as HTMLAnchorElement;
+    const preventedByComponent: boolean[] = [];
+    const jsdomGuard = (e: Event) => { preventedByComponent.push(e.defaultPrevented); e.preventDefault(); };
+    anchorEl.addEventListener('click', jsdomGuard); // 组件监听先注册，守卫后跑：记到的仍是组件处理后的状态
+    try {
+      for (const init of [{ ctrlKey: true }, { metaKey: true }, { button: 1 }]) {
+        anchorEl.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }));
+      }
+    } finally {
+      anchorEl.removeEventListener('click', jsdomGuard);
+    }
+    expect(preventedByComponent).toEqual([false, false, false]);
+    await flushPromises();
+    await nextTick();
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+
+    // 普通左键：保留原行为（goDrift('runtime') → /admin/execution-logs），且浏览器默认跳转被阻断
+    const plain = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    anchorEl.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(true);
+    await flushPromises();
+    await nextTick();
+    expect(router.currentRoute.value.path).toBe('/admin/execution-logs');
+    wrapper.unmount();
+  });
+
   it('事件投递处置卡只在有死信时出现，健康态不重复底卡（2026-12-01 去重）', async () => {
     const router = createRouter({
       history: createMemoryHistory(),

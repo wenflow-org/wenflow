@@ -123,9 +123,9 @@
             <h4 class="ac-drawer-sec__title">调用策略</h4>
             <div class="ac-conn-policy">
               <label class="mk-field">
-                <span class="mk-field__label">最大重试</span>
+                <span class="mk-field__label">最大尝试次数</span>
                 <input v-model.number="reliability.maxUpstreamAttempts" type="number" min="1" :max="limMax('maxUpstreamAttempts', 10)" class="mk-field__input" @input="markDirty('reliability')" />
-                <span class="mk-field__hint">含首次调用，单位为次</span>
+                <span class="mk-field__hint">含首次调用；设为 N 表示最多尝试 N 次（即最多重试 N−1 次）</span>
               </label>
               <label class="mk-field">
                 <span class="mk-field__label">重试间隔（毫秒）</span>
@@ -167,7 +167,7 @@
                 type="button"
                 class="mk-btn mk-btn--primary"
                 :disabled="saving || fetching || !form.apiUrl.trim() || (!connDirty && !needsSetup)"
-                :title="connDirty || needsSetup ? '保存连接配置（同时保存重试策略）' : '没有未保存的改动'"
+                :title="connDirty || needsSetup ? '保存连接配置（同时保存调用策略）' : '没有未保存的改动'"
                 @click="saveConn"
               >{{ saving || fetching ? '保存中…' : (needsSetup ? '保存并获取模型' : '保存连接配置') }}</button>
             </div>
@@ -929,7 +929,7 @@ function closeConnDialog(): void {
   void (async () => {
     const ok = await askConfirm({
       title: '关闭并放弃连接改动',
-      message: '关闭后未保存的服务地址 / 密钥 / 重试策略改动会丢弃。',
+      message: '关闭后未保存的服务地址 / 密钥 / 调用策略改动会丢弃。',
       confirmText: '放弃改动'
     })
     if (!ok) return
@@ -1545,10 +1545,10 @@ async function saveGroups(groups: string[], opts: { silent?: boolean } = {}): Pr
         return Number.isInteger(f) ? f : 0
       }
       const base = reliabilityBase.value ?? {}
-      /* 2026-10-26 界面只露「最大重试」（= maxUpstreamAttempts，本次调用的总尝试上限）。
-         同模型重试数、超时、退避上限、抖动这几项不再上屏，但必须原样回传库里的现值：
-         后端 PUT 是 partial 合并，少传一项就等于把它重置成默认值。
-         刻意不把「最大重试」联动到同模型重试数：两者是各自独立的预算。
+      /* 2026-10-26 界面只露「最大尝试次数」（= maxUpstreamAttempts，含首次调用的总尝试上限；
+         设为 N 即最多尝试 N 次、最多重试 N−1 次）。同模型重试数、超时、退避上限、抖动这几项
+         不再上屏，但必须原样回传库里的现值：后端 PUT 是 partial 合并，少传一项就等于把它重置
+         成默认值。刻意不把它联动到同模型重试数：两者是各自独立的预算。
          2026-11-04 用户「去掉降级这个功能，不要」：模型降级整条下线，原先「降级永不触发」
          那条告警一并撤除。 */
       const sanitized = {

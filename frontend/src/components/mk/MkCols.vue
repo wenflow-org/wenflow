@@ -1,5 +1,5 @@
 <template>
-  <div v-if="colDefs.length" ref="rootEl" class="mk-cols">
+  <div v-if="menuDefs.length" ref="rootEl" class="mk-cols">
     <button
       type="button"
       class="mk-btn mk-btn--sm mk-cols__trigger"
@@ -19,10 +19,10 @@
     <div v-if="open" class="mk-cols__menu" role="group" aria-label="显示列" @click.stop>
       <div class="mk-cols__head">
         <span class="mk-cols__title">显示列</span>
-        <span class="mk-cols__hint">{{ visibleCount }} / {{ colDefs.length }}</span>
+        <span class="mk-cols__hint">{{ visibleCount }} / {{ menuDefs.length }}</span>
       </div>
       <label
-        v-for="c in colDefs"
+        v-for="c in menuDefs"
         :key="c.key"
         class="mk-cols__item"
         :class="{
@@ -68,6 +68,9 @@ import { localStorageSafe } from '@/utils/storage'
  * locked（2026-11-29 五张列表统一）：主体标识列与操作列固定显示，菜单里勾选且禁用。
  * 只给 title 交代原因，不在菜单里写解释段落（2026-11-10 用户「没有意义，删除吧」）。
  * 旧本地配置里若藏着这些 key（历史上允许隐藏），读取时直接剔除。
+ *
+ * alwaysOn（R12）：常驻列（如虚拟学习者的批量选择框）始终显示，不进菜单、不计入「显示列 n / m」。
+ * 旧本地配置里若藏着这些 key，读取时剔除；它不像 locked 那样在菜单里留一个禁用项。
  */
 const props = defineProps<{
   colDefs: ReadonlyArray<{ key: string; label: string; title?: string }>
@@ -78,6 +81,8 @@ const props = defineProps<{
   unavailable?: ReadonlyArray<string>
   /** 始终显示、不可隐藏的列 key（主体标识列 / 操作列） */
   locked?: ReadonlyArray<string>
+  /** 常驻列 key：始终显示、不进菜单、不计入显示列计数（不参与可切换列） */
+  alwaysOn?: ReadonlyArray<string>
 }>()
 const hidden = defineModel<Set<string>>('hidden', { default: () => new Set<string>() })
 const open = ref(false)
@@ -88,13 +93,16 @@ const LOCKED_HINT = '固定列：始终显示'
 
 const unavailableSet = computed(() => new Set(props.unavailable ?? []))
 const lockedSet = computed(() => new Set(props.locked ?? []))
+const alwaysOnSet = computed(() => new Set(props.alwaysOn ?? []))
+/** 可切换列（常驻列不进菜单也不参与计数） */
+const menuDefs = computed(() => props.colDefs.filter((c) => !alwaysOnSet.value.has(c.key)))
 /** 菜单头「N / M」：真实可渲染的列数（固定列恒可见，强制收起的列不计入可见） */
 const visibleCount = computed(
-  () => props.colDefs.filter((c) => lockedSet.value.has(c.key) || (!unavailableSet.value.has(c.key) && !hidden.value.has(c.key))).length
+  () => menuDefs.value.filter((c) => lockedSet.value.has(c.key) || (!unavailableSet.value.has(c.key) && !hidden.value.has(c.key))).length
 )
 
 /** 默认集不允许包含固定列：否则「恢复默认」会制造一个不可见也删不掉的隐藏项 */
-const defaultSet = computed(() => new Set((props.defaultHidden ?? []).filter((k) => !lockedSet.value.has(k))))
+const defaultSet = computed(() => new Set((props.defaultHidden ?? []).filter((k) => !lockedSet.value.has(k) && !alwaysOnSet.value.has(k))))
 /** 当前是否仍是「该页首访的默认集」——决定要不要出「恢复默认」 */
 const isDefault = computed(() => {
   if (hidden.value.size !== defaultSet.value.size) return false
@@ -130,11 +138,15 @@ onMounted(() => {
       const saved = JSON.parse(raw) as unknown
       if (Array.isArray(saved)) {
         hidden.value = new Set(
-          saved.filter((x): x is string => typeof x === 'string' && !lockedSet.value.has(x))
+          saved.filter((x): x is string => typeof x === 'string' && !lockedSet.value.has(x) && !alwaysOnSet.value.has(x))
         )
       }
     }
   } catch { /* 隐私模式忽略 */ }
+  /* 常驻列永不进 hidden：页面传入的初始 v-model 若带这些 key，也在此剔除 */
+  if ([...hidden.value].some((k) => alwaysOnSet.value.has(k))) {
+    hidden.value = new Set([...hidden.value].filter((k) => !alwaysOnSet.value.has(k)))
+  }
   document.addEventListener('mousedown', onDocMousedown, true)
   document.addEventListener('keydown', onDocKeydown)
 })
@@ -148,8 +160,8 @@ watch(hidden, (s) => {
 }, { deep: true })
 
 function toggle(key: string) {
-  /* 固定列 / 当前视口强制收起的列不可勾（复选框已 disabled，这里兜底程序化调用） */
-  if (lockedSet.value.has(key) || unavailableSet.value.has(key)) return
+  /* 常驻列 / 固定列 / 当前视口强制收起的列不可勾（复选框已 disabled，这里兜底程序化调用） */
+  if (alwaysOnSet.value.has(key) || lockedSet.value.has(key) || unavailableSet.value.has(key)) return
   const next = new Set(hidden.value)
   if (next.has(key)) next.delete(key)
   else next.add(key)

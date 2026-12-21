@@ -103,7 +103,8 @@ vi.mock('@/api/adminApi', () => ({
     cardsTasks: cardsTasksMock,
     cardsClone: cardsCloneMock,
     terminateVirtualSessions: terminateMock,
-    reclaimStaleVirtualSessions: reclaimMock
+    reclaimStaleVirtualSessions: reclaimMock,
+    getVirtualLearnerCleanupCandidates: vi.fn(async () => ({ data: { data: { candidates: [], total: 1, exempt: { running: 0, withinKeepWindow: 1 } } } }))
   }
 }));
 
@@ -473,19 +474,96 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     expect(w.text()).toContain('已选 1 项');
   });
 
-  /** 勾选列显隐回到「列」菜单（列设置），不再承担「进入批量模式」的语义。 */
-  it('勾选列可从「列」菜单收起；收起后无行内勾选框', async () => {
+  /** R12：选择框列是批量操作的固定常驻列，不属于「可切换列」；列菜单与计数都不含它，旧隐藏记录也藏不掉。 */
+  it('选择框列固定常驻：不进「列」菜单、不计入显示列 n / m、旧配置藏不掉、勾选仍正常', async () => {
     liveVirtuals.value = [makeVirtual(1), makeVirtual(2)];
-    const w = await mountPageFreshCols();
+    localStorage.setItem('wf_vl_hidden_cols_v4', JSON.stringify(['check', 'sessions']));
+    const w = mount(VirtualLearners, { attachTo: document.body });
+    await flushPromises();
+    await nextTick();
+    expect(w.find('thead input[type="checkbox"][aria-label="全选当前页"]').exists()).toBe(true);
+    expect(w.findAll('tbody input[type="checkbox"]')).toHaveLength(2);
     await w.find('.mk-cols__trigger').trigger('click');
     await nextTick();
-    const item = w.findAll('.mk-cols__item').find((x) => x.text().includes('选择框'))!;
-    // MkCols 的 item 复选框是「显示」语义：默认常驻时它是勾上的，取消勾选 = 收起该列
-    await item.find('input[type="checkbox"]').setValue(false);
+    const labels = w.findAll('.mk-cols__item span').map((x) => x.text().trim());
+    expect(labels).not.toContain('选择框');
+    // 可切换列 5 个（tendency/story/sessions/abnormal/created），sessions 隐藏 → 4 / 5；选择框不算分母
+    expect(labels).toHaveLength(5);
+    expect(w.find('.mk-cols__hint').text()).toBe('4 / 5');
+    // 旧隐藏记录里的 check 读取时剔除（其余列偏好保留）
+    expect(JSON.parse(localStorage.getItem('wf_vl_hidden_cols_v4') || '[]')).toEqual(['sessions']);
+    // 勾选列仍正常：勾一行 → 批量命令栏出现
+    await w.findAll<HTMLInputElement>('tbody input[type="checkbox"]')[0].setValue(true);
     await nextTick();
-    expect(w.findAll('tbody input[type="checkbox"]')).toHaveLength(0);
-    // 写的是 MkCols 同一个存储键：算用户的持久列偏好，不是临时态
-    expect(JSON.parse(localStorage.getItem('wf_vl_hidden_cols_v4') || '[]')).toContain('check');
+    expect(w.text()).toContain('已选 1 项');
+    w.unmount();
+  });
+
+  /* R12：维护菜单不再用 fixed inset:0 全屏遮罩接外点——那会挡住页面点击、暗化整页。 */
+  it('维护菜单无全屏遮罩：点菜单内部不关闭，点外部 pointerdown 关闭，Esc 关闭', async () => {
+    liveVirtuals.value = [makeVirtual(1)];
+    const w = await mountPage();
+    const maint = findBtn(w, '维护');
+    await maint.trigger('click');
+    await nextTick();
+    expect(w.find('.vl-headmenu__pop').exists()).toBe(true);
+    expect(w.find('.vl-headmenu__mask').exists()).toBe(false);
+    expect(document.querySelector('.vl-headmenu__mask')).toBeNull();
+    // 菜单内部 pointerdown 不关闭
+    w.find('.vl-headmenu__pop').element.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    await nextTick();
+    expect(w.find('.vl-headmenu__pop').exists()).toBe(true);
+    // 点页面其他位置（KPI 区域）→ 关闭；没有遮罩层拦截页面
+    w.find('.vl-kpi').element.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    await nextTick();
+    expect(w.find('.vl-headmenu__pop').exists()).toBe(false);
+    // Esc 关闭保留
+    await maint.trigger('click');
+    await nextTick();
+    expect(w.find('.vl-headmenu__pop').exists()).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await nextTick();
+    expect(w.find('.vl-headmenu__pop').exists()).toBe(false);
+    w.unmount();
+  });
+
+  /* R12：0 个学习者时清理向导无对象可清；回收无响应仍只按 stale 数量禁用。 */
+  it('0 个学习者：清理项 disabled + title 说明、点击不打开向导；回收无响应禁用逻辑不变', async () => {
+    liveVirtuals.value = [];
+    liveVirtualsTotal.value = 0;
+    const w = await mountPage();
+    await findBtn(w, '维护').trigger('click');
+    await nextTick();
+    const cleanup = findBtn(w, '按创建时间清理');
+    expect((cleanup.element as HTMLButtonElement).disabled).toBe(true);
+    expect(cleanup.attributes('title')).toContain('当前没有虚拟学习者');
+    // 即使程序化派发 click 也不得打开向导（handler 内同样守卫）
+    cleanup.element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flushPromises();
+    await nextTick();
+    expect(document.querySelector('[role="dialog"][aria-label="按创建时间清理"]')).toBeNull();
+    const reclaim = findBtn(w, '回收无响应');
+    expect((reclaim.element as HTMLButtonElement).disabled).toBe(true);
+    expect(reclaim.attributes('title')).toBe('当前没有超过阈值的无响应会话');
+    w.unmount();
+  });
+
+  it('有学习者：清理项可点并打开「按创建时间清理」向导', async () => {
+    liveVirtuals.value = [makeVirtual(1)];
+    liveVirtualsTotal.value = 1;
+    const w = await mountPage();
+    await findBtn(w, '维护').trigger('click');
+    await nextTick();
+    const cleanup = findBtn(w, '按创建时间清理');
+    expect((cleanup.element as HTMLButtonElement).disabled).toBe(false);
+    expect(cleanup.attributes('title')).toContain('先 dry-run 预览');
+    await cleanup.trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(document.querySelector('[role="dialog"][aria-label="按创建时间清理"]')).toBeTruthy();
+    (document.querySelector('.mk-modal__close') as HTMLElement | null)?.click();
+    await flushPromises();
+    w.unmount();
   });
 
   it('「无响应会话」KPI 常可点：点击打开回收预览（不再只在失败态可点）', async () => {

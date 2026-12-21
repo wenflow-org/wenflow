@@ -155,12 +155,17 @@
               </div>
             </div>
 
-            <!-- 归档确认：复用卡内确认条（防误触：实体按钮 + 后果说明）；如实写明从列表隐藏且无自助恢复入口 -->
-            <div v-if="archiving === card.id" class="pcard__confirm" role="group" aria-label="确认归档路径" @click.stop>
-              <span>{{ CONFIRM_ARCHIVE_PATH_MSG }}</span>
-              <button type="button" class="pcard__confirm-yes pcard__confirm-yes--archive" :disabled="archiveBusy" @click="doArchive(card)">归档</button>
-              <button type="button" class="pcard__confirm-no" :disabled="archiveBusy" @click="archiving = ''">取消</button>
-            </div>
+            <!-- 归档确认：与删除共用内联确认条（标题 + Esc/焦点管理 + 防误触），如实写明后果 -->
+            <PathInlineConfirm
+              v-if="archiving === card.id"
+              kind="archive"
+              :card-id="card.id"
+              :title="card.title"
+              :busy="archiveBusy"
+              :message="CONFIRM_ARCHIVE_PATH_MSG"
+              @confirm="doArchive(card)"
+              @cancel="cancelArchive(card.id)"
+            />
 
             <!-- ready/completed：原型 wf-pathcard__foot 两段式——分隔线 + 8px 进度条 + 两端数字 -->
             <template v-if="card.kind === 'ready' || card.kind === 'completed'">
@@ -171,11 +176,6 @@
                   <!-- stages=0（后端未给阶段数）时不渲染「第 1 / 0」这种破数 -->
                   <span v-if="card.stages">第 {{ Math.max(1, Math.min(card.stageDone + 1, card.stages)) }} / {{ card.stages }} 阶段</span>
                 </div>
-              </div>
-              <div v-if="deleting === card.id" class="pcard__confirm" @click.stop>
-                <span>{{ CONFIRM_DELETE_PATH_MSG }}</span>
-                <button type="button" class="pcard__confirm-yes" @click="doDelete(card)">删除</button>
-                <button type="button" class="pcard__confirm-no" @click="deleting = ''">取消</button>
               </div>
             </template>
 
@@ -190,11 +190,6 @@
             <!-- failed：待重试 -->
             <template v-else>
               <div class="pcard__fail-reason">{{ failReasonText(card) }}</div>
-              <div v-if="deleting === card.id" class="pcard__confirm" @click.stop>
-                <span>{{ CONFIRM_DELETE_PATH_MSG }}</span>
-                <button type="button" class="pcard__confirm-yes" @click="doDelete(card)">删除</button>
-                <button type="button" class="pcard__confirm-no" @click="deleting = ''">取消</button>
-              </div>
               <div class="pcard__actions">
                 <button type="button" class="btn-primary" :class="{ 'btn-primary--off': retrying === card.id }" @click.stop="doRetry(card)">
                   <span v-if="retrying === card.id" class="spinner spinner--sm"></span>
@@ -202,6 +197,19 @@
                 </button>
               </div>
             </template>
+
+            <!-- 删除确认：三种卡型（含生成中/待重试）共用，避免分支各写一份漂移 -->
+            <PathInlineConfirm
+              v-if="deleting === card.id"
+              kind="delete"
+              :card-id="card.id"
+              :title="card.title"
+              :lessons="card.lessons"
+              :stages="card.stages"
+              :busy="deleteBusy"
+              @confirm="doDelete(card)"
+              @cancel="cancelDelete(card.id)"
+            />
           </article>
         </div>
 
@@ -268,11 +276,12 @@ import V2ResultState from '@/components/ui/V2ResultState.vue';
 import MkSelect from '@/components/mk/MkSelect.vue';
 import PathCardMenu from './PathCardMenu.vue';
 import PathRenameDialog from './PathRenameDialog.vue';
+import PathInlineConfirm from './PathInlineConfirm.vue';
 import { normalizePathCard, phaseTextOf, type CardKind, type PathCard } from './learningPathCardModel';
 import { buildGenerationRetryCopy, isDesignPollingActive } from './learningPathProgress';
+import { focusAfterPathRemoved, focusPathActionsTrigger } from './pathInlineConfirm';
 
-/* 复读单源化：删除确认在卡片模板出现两份，生成结果 toast 在轮询/手动刷新两条路径各一份 */
-const CONFIRM_DELETE_PATH_MSG = '确认删除这条路径？删除后不可自行恢复。';
+/* 复读单源化：生成结果 toast 在轮询/手动刷新两条路径各一份；归档确认文案由确认条组件渲染 */
 const CONFIRM_ARCHIVE_PATH_MSG = '归档后将从列表隐藏（暂不支持自助恢复），学习记录会保留。';
 const GEN_DONE_TAIL = '已生成，可以开始了';
 
@@ -422,18 +431,32 @@ function askDelete(card: PathCard) {
   deleting.value = card.id;
 }
 
+/* 关闭确认后取消按钮/ Esc 的落点：卡片还在，焦点还给该卡的 ⋯ 触发器（由确认条 onMounted 聚焦取消） */
+function cancelDelete(cardId: string) {
+  if (deleteBusy.value) return;
+  deleting.value = '';
+  void nextTick(() => focusPathActionsTrigger(cardId));
+}
+
 async function doDelete(card: PathCard) {
   if (deleteBusy.value) return;
+  const index = visibleCards.value.findIndex((c) => c.id === card.id);
   deleteBusy.value = true;
+  let removed = false;
   try {
     await request.delete(`/learning/paths/${card.id}`, { timeout: AI_REQUEST_TIMEOUT });
     cards.value = cards.value.filter((c) => c.id !== card.id);
+    removed = true;
     toast.success(`已删除「${card.title}」`);
   } catch {
     toast.error('删除失败，请稍后再试');
   } finally {
     deleteBusy.value = false;
     deleting.value = '';
+    await nextTick();
+    /* 成功：卡片没了，焦点落到原位置的下一条 ⋯（无卡则页面标题）；失败：卡片还在，回触发器 */
+    if (removed) focusAfterPathRemoved(index);
+    else focusPathActionsTrigger(card.id);
   }
 }
 
@@ -446,12 +469,6 @@ function apiErrorMessage(error: unknown, fallback: string): string {
 
 function patchCard(id: string, patch: Partial<Pick<PathCard, 'title' | 'pinned'>>) {
   cards.value = cards.value.map((c) => (c.id === id ? { ...c, ...patch } : c));
-}
-
-function focusCardActionsTrigger(cardId: string) {
-  const trigger = Array.from(document.querySelectorAll<HTMLElement>('[data-path-actions-trigger]'))
-    .find((el) => el.dataset.pathActionsTrigger === cardId);
-  trigger?.focus({ preventScroll: true });
 }
 
 async function togglePin(card: PathCard) {
@@ -486,7 +503,7 @@ async function closeRename(restoreFocus: boolean) {
   renameError.value = '';
   if (restoreFocus && cardId) {
     await nextTick();
-    focusCardActionsTrigger(cardId);
+    focusPathActionsTrigger(cardId);
   }
 }
 
@@ -517,19 +534,30 @@ function askArchive(card: PathCard) {
   archiving.value = card.id;
 }
 
+function cancelArchive(cardId: string) {
+  if (archiveBusy.value) return;
+  archiving.value = '';
+  void nextTick(() => focusPathActionsTrigger(cardId));
+}
+
 async function doArchive(card: PathCard) {
   if (archiveBusy.value) return;
   archiveBusy.value = true;
   const before = cards.value;
+  const index = visibleCards.value.findIndex((c) => c.id === card.id);
   // 乐观隐藏：确认后立刻从列表消失；失败用服务端/原快照还原并提示。
   cards.value = cards.value.filter((c) => c.id !== card.id);
   archiving.value = '';
+  await nextTick();
+  focusAfterPathRemoved(index);
   try {
     await updateLearningPath(card.id, { archived: true });
     toast.success(`已归档「${card.title}」，已从列表隐藏`);
     if (!(await refreshCards())) toast.warning('归档已保存，但列表刷新失败，请稍后刷新页面');
   } catch (error) {
     if (!(await refreshCards())) cards.value = before;
+    await nextTick();
+    focusPathActionsTrigger(card.id);
     toast.error(apiErrorMessage(error, '归档失败，请稍后再试'));
   } finally {
     archiveBusy.value = false;
@@ -932,38 +960,7 @@ onBeforeUnmount(() => {
 </style>
 
 <style scoped>
-.pcard__confirm {
-  display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap;
-  font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
-  background: var(--canvas); border: 1px dashed var(--line);
-  border-radius: var(--wf-radius-lg); padding: 9px 11px;
-}
-.pcard__confirm > span:first-child { flex: 1; min-width: 0; }
-/* 防误触重设计（2026-09-27）：原来「删除/取消」是两粒挨着的小字，一记快 tap 就能
-   确认销毁。改成实体按钮——「删除」实底红、「取消」描边 ghost，中间留 8px 间隔，
-   高度 36 进触控带；文案补一句后果说明（不可自行恢复），给用户一次真正的阅读机会。 */
-/* 卡内确认按钮（2026-11-06 §1）：与上方内嵌按钮同一档——8px 同心圆角、32 高、13 字；
-   原来是 999 胶囊 + 36 高，与卡片 16 圆角不同心。≤1100 由媒体块抬回 40 触控带。 */
-.pcard__confirm-yes {
-  min-height: 32px; padding: 0 14px;
-  border: 0; border-radius: var(--wf-radius-md);
-  background: var(--red); color: var(--text-on-primary);
-  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800; cursor: pointer;
-  transition: filter 0.15s ease;
-}
-.pcard__confirm-yes:hover { filter: brightness(1.06); }
-.pcard__confirm-no {
-  min-height: 32px; padding: 0 12px;
-  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
-  background: var(--surface); color: var(--muted);
-  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
-}
-.pcard__confirm-no:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
-/* 归档≠删除：确认主按钮用品牌蓝（数据保留、仅从列表隐藏），与红色的删除区分 */
-.pcard__confirm-yes--archive { background: var(--blue-deep); }
-.pcard__confirm-yes:disabled,
-.pcard__confirm-no:disabled { opacity: 0.6; cursor: not-allowed; }
+/* 内联确认条（删除/归档）样式随 PathInlineConfirm.vue 迁出，避免两处漂移 */
 .paths__loading { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .paths__main { width: 100%; }
 </style>
@@ -1041,9 +1038,6 @@ onBeforeUnmount(() => {
   /* 卡内嵌按钮的 8px 同心圆角保留，高度回到 36 触控下沿（mobile:spec lt36 硬门禁） */
   .pcard__actions .btn-primary,
   .pcard__actions .btn-ghost { min-height: 36px; }
-  /* 删除确认按钮同档：36 触控下沿（不回到 40，避免与同卡 32/36 的两套尺寸并存） */
-  .pcard__confirm-yes,
-  .pcard__confirm-no { min-height: 36px; }
   /* 触控下沿 36（mobile:spec lt36 硬下沿，与旁边 MkSelect --borderless 同高）：
      外观降为纯文字 + ▾，与「默认 ▾」并排像同一组轻量下拉，不再一盒一字 */
   .paths__filter-btn {

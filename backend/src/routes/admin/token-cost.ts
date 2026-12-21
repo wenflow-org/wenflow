@@ -131,7 +131,12 @@ const TOKEN_CACHE_TTL_MS = 300_000;
 interface TokenDataResult {
   /* cacheSavedUsd（2026-12-04）：KPI 卡副指标「缓存省 ≈ $x」要分子；
      没有它，页面只能给总额，读者分不清便宜来自缓存还是模型本身便宜。 */
-  totals: CostBucket & { tokens: number; failed: number; cachedPromptTokens?: number; cacheSavedUsd?: number | null };
+  totals: CostBucket & {
+    tokens: number; failed: number; cachedPromptTokens?: number; cacheSavedUsd?: number | null;
+    /* 调用构成（2026-12-21 R12）：calls=全量行，pricedCalls/callsMissingPricing 只来自带 Token 的网关行；
+       显式拆分出无 Token 行，避免「已定价 87 / 未定价 0 / 总调用 214」看起来对不上账。 */
+    tokenCalls: number; nonTokenCalls: number; tokenFailed: number; nonTokenFailed: number;
+  };
   trend: Array<{
     date: string;
     tokens: number;
@@ -277,11 +282,17 @@ async function loadTokenData(days: number, scope: CostScope) {
   /* 缓存省下的金额（2026-12-04）：KPI 副指标。null = 没有可计价的缓存命中（不写 0 冒充）。 */
   let cacheSavedUsdTotal: number | null = null;
   const costTotals = createCostBucket();
+  /* 带 Token 的网关行（tokenGroups 的口径）累计调用/失败，用于把 totals 拆成
+     「有 Token（已定价 + 未定价）」与「无 Token」；calls/failed 仍是窗口全量行。 */
+  let tokenCallsTotal = 0;
+  let tokenFailedTotal = 0;
 
   for (const g of tokenGroups) {
     totalTokens += g.tokens;
     totalPrompt += g.promptTokens;
     totalCompletion += g.completionTokens;
+    tokenCallsTotal += g.calls;
+    tokenFailedTotal += g.failed;
 
     const umKey = `${g.userId ?? ''}\0${g.model ?? ''}`;
     const bucketCached = userModelCached.get(umKey) ?? 0;
@@ -370,6 +381,11 @@ async function loadTokenData(days: number, scope: CostScope) {
       pricingKnown: costTotals.pricingKnown,
       callsMissingPricing: costTotals.callsMissingPricing,
       pricedCalls: costTotals.pricedCalls,
+      // 调用构成：tokenCalls = pricedCalls + callsMissingPricing（同一批 tokenGroups）
+      tokenCalls: tokenCallsTotal,
+      nonTokenCalls: Math.max(0, windowTotals.calls - tokenCallsTotal),
+      tokenFailed: tokenFailedTotal,
+      nonTokenFailed: Math.max(0, windowTotals.failed - tokenFailedTotal),
       /* 缓存省额（2026-12-04）：命中部分「按输入全价应付 − 按缓存价实付」的差额合计。
          null = 窗口内没有可计价的缓存命中（前端据此不渲染副指标，而不是显示 ≈ $0）。 */
       cacheSavedUsd: cacheSavedUsdTotal,

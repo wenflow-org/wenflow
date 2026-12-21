@@ -179,7 +179,14 @@
                     <span class="hc-check__sem" :class="{ 'hc-check__sem--neutral': item.severity === 'ok' || !item.count }" :title="semHint(item.semantics)">{{ semanticsText(item) }}</span>
                   </span>
                   <span v-if="rowJumpLabel(item) || item.severity !== 'ok'" class="hc-check__actions">
-                    <button v-if="rowJumpLabel(item)" type="button" class="mk-link" @click="runRowJump(item)">{{ rowJumpLabel(item) }}</button>
+                    <!-- 跨页入口用真 <a href>：悬停可见落点，Ctrl/Cmd/中键可新标签打开；普通左键仍走原 go() 逻辑 -->
+                    <a
+                      v-if="rowJumpHref(item)"
+                      :href="rowJumpHref(item)"
+                      class="mk-link"
+                      @click="onRowJumpClick($event, item)"
+                    >{{ rowJumpLabel(item) }}</a>
+                    <button v-else-if="rowJumpLabel(item)" type="button" class="mk-link" @click="runRowJump(item)">{{ rowJumpLabel(item) }}</button>
                     <button v-if="item.action === 'fixable' && item.severity !== 'ok'" type="button" class="mk-btn mk-btn--sm" :disabled="fixingId === item.id" @click="fix(item.id)">{{ fixingId === item.id ? '修复中…' : '修复' }}</button>
                     <!-- 2026-11-09 设计语言收敛：紧挨着的「修复」是命令（改状态，留 mk-btn--sm），
                          「查看 →」只是跳转，跟本行左边的普通跳转同一个 mk-link 形态。 -->
@@ -458,12 +465,13 @@ const healthGroups = computed(() => {
     .sort((a, b) => (GROUP_TONE_ORDER[a.tone] ?? 9) - (GROUP_TONE_ORDER[b.tone] ?? 9))
 })
 /** 检查行的跨页入口：漂移项去对应面板，运行时告警项去执行日志 / 本页事件投递卡 */
-interface RowJump { label: string; go: () => void }
+const EXEC_LOGS_PATH = '/admin/execution-logs'
+interface RowJump { label: string; go: () => void; href?: string }
 function rowJump(item: HealthCenterItem): RowJump | null {
   if (item.id === 'w4-corehash' && drift.value.hash > 0) return { label: '去发布 →', go: () => goDrift('hash') }
-  if (item.id === 'runtime-prompt' && drift.value.runtime > 0) return { label: '执行日志 →', go: () => goDrift('runtime') }
+  if (item.id === 'runtime-prompt' && drift.value.runtime > 0) return { label: '执行日志 →', href: EXEC_LOGS_PATH, go: () => goDrift('runtime') }
   if (item.id === 'runtime-degradation' && item.count > 0) {
-    return { label: '执行日志 →', go: () => void router.push('/admin/execution-logs') }
+    return { label: '执行日志 →', href: EXEC_LOGS_PATH, go: () => void router.push(EXEC_LOGS_PATH) }
   }
   if (item.id === 'runtime-outbox-dead' && item.count > 0) {
     return { label: '事件投递 →', go: focusOutbox }
@@ -473,8 +481,17 @@ function rowJump(item: HealthCenterItem): RowJump | null {
 function rowJumpLabel(item: HealthCenterItem): string {
   return rowJump(item)?.label ?? ''
 }
+function rowJumpHref(item: HealthCenterItem): string {
+  return rowJump(item)?.href ?? ''
+}
 function runRowJump(item: HealthCenterItem) {
   rowJump(item)?.go()
+}
+/** 链接项点击：只拦普通左键并走原 go()（保持既有 router 行为）；带修饰键或非左键交给浏览器默认新标签/新窗口 */
+function onRowJumpClick(e: MouseEvent, item: HealthCenterItem) {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+  e.preventDefault()
+  runRowJump(item)
 }
 
 /** 绝对时间统一 YYYY-MM-DD HH:mm（应用时区；2026-12-21 与总览/成本/日志/安全同源，页头标注时区） */
@@ -729,7 +746,7 @@ function goDrift(kind: keyof HealthDriftSummary) {
   if (kind === 'contract') void router.push('/admin/orchestrator?tab=drift')
   // hash 漂移即健康项 w4-corehash 的口径（HealthDriftSummary 注释），深链带上首个漂移 skill
   else if (kind === 'hash') void router.push(workbenchPath('w4-corehash'))
-  else void router.push('/admin/execution-logs')
+  else void router.push(EXEC_LOGS_PATH)
 }
 
 /** manual 项跳对应面板：字段路由/契约维度 → 编排图漂移 tab；参数/契约/yaml → Skill 工作台；

@@ -519,10 +519,10 @@ defineExpose({ openWith, isOpen: () => open.value })
 </script>
 
 <style scoped>
-.pmd.mk-modal__panel { width: min(1040px, 96vw); max-width: none; }
+.pmd.mk-modal__panel { width: min(1040px, 96vw); max-width: none; height: min(880px, calc(100vh - 60px)); } /* R12：定高，防 loading→loaded 底栏「取消」下移 */
 /* 面板内只有列表滚（2026-12-09）：body 改 flex 列，把剩余高度交给 .pmd-list，
    自己不再产生第二层滚动。 */
-.pmd .mk-modal__body { display: flex; flex-direction: column; gap: var(--wf-space-3); overflow: hidden; }
+.pmd .mk-modal__body { display: flex; flex-direction: column; gap: var(--wf-space-3); overflow: hidden; flex: 1 1 auto; min-height: 0; }
 .pmd .pmd-hint { flex: none; }
 .pmd-toolbar {
   display: flex;

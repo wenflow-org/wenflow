@@ -28,7 +28,8 @@
             <div class="med-two">
               <label class="mk-field">
                 <span class="mk-field__label med-label-row">
-                  <span>模型 ID</span>
+                  <!-- R12：新建时模型 ID 是唯一必填项（显示名称留空跟随 ID、后端缺省=id，非必填）；编辑态只读不标。 -->
+                  <span>模型 ID <em v-if="isCreate" class="mk-field__req">*</em></span>
                   <em v-if="!isCreate" class="med-label-tag">只读</em>
                 </span>
                 <input
@@ -36,6 +37,8 @@
                   class="mk-field__input mono"
                   :class="{ 'med-id--locked': !isCreate }"
                   :disabled="!isCreate"
+                  :required="isCreate"
+                  :aria-required="isCreate ? 'true' : undefined"
                   placeholder="例如 gpt-4o-mini"
                   autocomplete="off"
                   @input="error = ''"
@@ -337,12 +340,9 @@ watch(
 )
 
 /** 「调用限制与价格」折叠态（2026-12-09）：
- *  新建时默认收起——必填只有模型 ID 与名称，7 个空数字框摆在首屏只是让人以为都得填；
- *  编辑已有模型时默认展开（来这儿多半就是改限额或单价）。
- *  一旦用户自己点过 summary，就不再被 openWith 重置（记录手动意图）。 */
-/** 「调用限制与价格」折叠态（2026-12-09）：
- *  新建时默认收起——必填只有模型 ID 与名称，7 个空数字框摆在首屏只是让人以为都得填；
- *  编辑已有模型时默认展开（来这儿多半就是改限额或单价）。
+ *  新建时默认收起——必填只有模型 ID（显示名称可留空跟随 ID），7 个空数字框摆在首屏
+ *  只是让人以为都得填；编辑已有模型时默认展开（来这儿多半就是改限额或单价）。
+ *  一旦用户自己点过 summary，就不再被 openWith 重置（记录手动意图）。
  *  `open` 用绑定而非默认属性：details 的原生开合要回写到状态，否则每次重渲染
  *  （如输入触发）都会跳回初始值。toggle 里回写的值与原值相同，再触发一次也无副作用。 */
 const moreOpen = ref(false)

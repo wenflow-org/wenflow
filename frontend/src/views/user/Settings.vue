@@ -282,16 +282,18 @@
             </div>
           </div>
           <div class="danger-form">
-            <input
-              v-model="deactivatePassword"
-              type="password"
-              class="uc-field__input"
-              placeholder="输入当前密码确认停用"
-              aria-label="当前密码（确认停用）"
-              :disabled="deactivating"
-              autocomplete="current-password"
-              @keyup.enter="handleDeactivate"
-            />
+            <div class="uc-field__pwd danger-form__pwd">
+              <input
+                v-model="deactivatePassword"
+                :type="showDeactivatePwd ? 'text' : 'password'"
+                class="uc-field__input"
+                placeholder="输入当前密码确认停用"
+                aria-label="当前密码（确认停用）"
+                :disabled="deactivating" autocomplete="current-password"
+                @keyup.enter="handleDeactivate"
+              />
+              <button type="button" class="uc-field__eye" :aria-label="showDeactivatePwd ? '隐藏停用确认密码' : '显示停用确认密码'" :title="showDeactivatePwd ? '隐藏停用确认密码' : '显示停用确认密码'" @click="showDeactivatePwd = !showDeactivatePwd">{{ showDeactivatePwd ? '隐藏' : '显示' }}</button>
+            </div>
             <button
               type="button"
               class="uc-btn uc-btn--danger"
@@ -958,7 +960,7 @@ const handleChangePassword = async () => {
   }
 };
 
-const deactivatePassword = ref('');
+const deactivatePassword = ref(''); const showDeactivatePwd = ref(false);
 const deactivating = ref(false);
 
 const handleDeactivate = async () => {
@@ -990,7 +992,7 @@ const handleDeactivate = async () => {
     failConfirm();
   } finally {
     deactivating.value = false;
-    deactivatePassword.value = '';
+    deactivatePassword.value = ''; showDeactivatePwd.value = false;
   }
 };
 </script>
@@ -1193,9 +1195,7 @@ const handleDeactivate = async () => {
   flex-wrap: wrap;
 }
 
-.danger-form .uc-field__input {
-  max-width: 320px;
-}
+.danger-form__pwd { flex: 1 1 200px; max-width: 320px; min-width: 0; }
 
 .settings-side {
   display: grid;

@@ -450,4 +450,58 @@ describe('costFormat · 全站数值口径（2026-11-11）', () => {  it('百分
   });
 });
 
+/* R12（2026-12-21 用户走查）：已定价调用 87 / 全部已定价 vs 总调用 214（含 42 失败）——
+   卡面必须解释 127 次无 Token 行，否则读者会以为 87 + 42 ≠ 214 是统计错了。 */
+describe('成本页 · 已定价调用与总调用的差额（R12）', () => {
+  async function mountWithTotals(totals: Record<string, unknown>) {
+    tokenCostFilters.scope = 'all';
+    tokenCostFilters.days = 7;
+    const { adminTokenCostApi } = await import('@/api/adminApi');
+    vi.mocked(adminTokenCostApi.getSummary).mockResolvedValueOnce({
+      data: {
+        pricingStatus: { missingPricingModels: [] },
+        data: { days: 7, totals: { tokens: 1_500, promptTokens: 1_200, completionTokens: 300, ...totals }, trend: [] }
+      }
+    } as never);
+    const w = await mountTokenCost();
+    const kpi = w.findAll('.mk-kpi').find((k) => k.find('.mk-kpi__label').text().includes('已定价调用'))!;
+    return { w, kpi };
+  }
 
+  it('全部已定价 + 无 Token 127（成功 85 / 失败 42）：副行与 title 给出完整拆账', async () => {
+    const { w, kpi } = await mountWithTotals({
+      calls: 214, failed: 42, usd: 1.2, pricingKnown: true, pricedCalls: 87, callsMissingPricing: 0,
+      tokenCalls: 87, nonTokenCalls: 127, tokenFailed: 0, nonTokenFailed: 42
+    });
+    expect(kpi.find('.mk-kpi__num').text()).toContain('87 次');
+    expect(kpi.find('.mk-kpi__num-note').text()).toBe('全部已定价 · 其余 127 次无 Token 用量不计价（成功 85 / 失败 42）');
+    expect(kpi.classes()).toContain('mk-kpi--note-wrap');
+    const title = kpi.attributes('title') ?? '';
+    expect(title).toContain('总调用 214 次 = 已定价 87 + 未定价 0 + 无 Token 127');
+    expect(title).toContain('无 Token 127 次中成功 85 次、失败 42 次');
+    expect(title).toContain('失败 42 次均为无 Token 调用');
+    expect(title).toContain('成功 172 次 = 带 Token 成功 87 次 + 无 Token 成功 85 次');
+    w.unmount();
+  });
+
+  it('未定价与无 Token 并存（3100 型）：副行同时写未定价 167 与无 Token 1,433', async () => {
+    const { w, kpi } = await mountWithTotals({
+      calls: 3100, failed: 319, usd: 4.1, pricingKnown: false, pricedCalls: 1500, callsMissingPricing: 167,
+      tokenCalls: 1667, nonTokenCalls: 1433, tokenFailed: 0, nonTokenFailed: 319
+    });
+    expect(kpi.find('.mk-kpi__num-note').text()).toBe('未定价 167 次 · 其余 1,433 次无 Token 用量不计价（成功 1,114 / 失败 319）');
+    expect(kpi.attributes('title')).toContain('总调用 3,100 次 = 已定价 1,500 + 未定价 167 + 无 Token 1,433');
+    w.unmount();
+  });
+
+  it('零差额（9/0/9/0）保留原「全部已定价」，不出现无 Token 尾巴', async () => {
+    const { w, kpi } = await mountWithTotals({
+      calls: 9, failed: 0, usd: 0.02, pricingKnown: true, pricedCalls: 9, callsMissingPricing: 0,
+      tokenCalls: 9, nonTokenCalls: 0, tokenFailed: 0, nonTokenFailed: 0
+    });
+    expect(kpi.find('.mk-kpi__num-note').text()).toBe('全部已定价');
+    expect(kpi.classes()).not.toContain('mk-kpi--note-wrap');
+    expect(kpi.attributes('title')).not.toContain('无 Token 用量不计价');
+    w.unmount();
+  });
+});

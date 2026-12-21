@@ -14,7 +14,7 @@
           :aria-busy="deriving ? 'true' : undefined"
           @click="openDerivePicker"
         >{{ deriving ? '加载卡库…' : '派生学习者' }}</button>
-        <div class="vl-headmenu">
+        <div ref="headMenuEl" class="vl-headmenu">
           <button
             type="button"
             class="mk-btn mk-btn--sm"
@@ -41,12 +41,12 @@
               type="button"
               class="mk-menu__item mk-menu__item--danger"
               role="menuitem"
-              title="按创建时间批量清理历史运行（先 dry-run 预览，确认后不可撤销）"
+              :disabled="!hasVirtualLearners"
+              :title="hasVirtualLearners ? '按创建时间批量清理历史运行（先 dry-run 预览，确认后不可撤销）' : '当前没有虚拟学习者，无需清理'"
               @click="openCleanupFromMenu"
             >按创建时间清理</button>
           </div>
         </div>
-        <div v-if="headMenu" class="vl-headmenu__mask" aria-hidden="true" @click="headMenu = ''"></div>
       </template>
     </MkPageHead>
 
@@ -164,6 +164,7 @@
             :col-defs="vlColDefs"
             storage-key="wf_vl_hidden_cols_v4"
             :default-hidden="['sessions']"
+            :always-on="VL_ALWAYS_ON"
             v-model:hidden="hiddenCols"
           />
           <span v-if="isLive && liveVirtualsTotal > samples.length" class="mk-card__meta vl-truncated">
@@ -201,7 +202,7 @@
       <table class="mk-table mk-table--fixed vl-table">
         <thead>
           <tr>
-            <th v-if="isLive && !isNarrow && !hiddenCols.has('check')" scope="col" class="vl-c-check">
+            <th v-if="isLive && !isNarrow" scope="col" class="vl-c-check">
               <input type="checkbox" aria-label="全选当前页" title="全选当前页（只勾本页可见行，已勾选的其他页会保留）" :indeterminate="headerIndeterminate" :checked="allChecked" @change="toggleAll" />
             </th>
             <th
@@ -259,7 +260,7 @@
         </thead>
         <tbody>
           <tr v-for="s in paged" :key="s.id" :class="{ 'vl-row--fresh': freshIds.includes(s.id), 'vl-row--menu': openMenu === s.id }">
-            <td v-if="isLive && !isNarrow && !hiddenCols.has('check')"><input v-model="selected" type="checkbox" :value="s.id" :aria-label="duplicateNameIds.has(s.id) ? `选择 ${s.name}（#${shortRowId(s.id)}）` : `选择 ${s.name}`" @click.stop /></td>
+            <td v-if="isLive && !isNarrow"><input v-model="selected" type="checkbox" :value="s.id" :aria-label="duplicateNameIds.has(s.id) ? `选择 ${s.name}（#${shortRowId(s.id)}）` : `选择 ${s.name}`" @click.stop /></td>
             <td>
               <div class="vl-cell vl-cell--click" role="button" tabindex="0" :title="s.name" @click="openSubPage('virtual', s.id)" @keydown.enter="openSubPage('virtual', s.id)" @keydown.space.prevent="openSubPage('virtual', s.id)">
                 <!-- 2026-11-08 用户走查（图2）：卡库派生出的虚拟学习者名多以「想解决…」开头，
@@ -830,14 +831,20 @@ watch([keyword, stateFilter], () => {
  *  用 useRouter().currentRoute 而不是 useRoute()：本组件此前不依赖路由注入，
  *  多个单测直接 mount 且只 mock 了 useRouter——一律可空访问，缺路由上下文时静默跳过。 */
 const router = useRouter()
-/** 页头维护菜单展开态；点遮罩关闭 */
+/** 页头维护菜单；点击外部由 document pointerdown 关闭（无全屏遮罩），Esc 见 useEscape */
 const headMenu = ref<'' | 'maint'>('')
-function toggleHeadMenu(key: 'maint') {
-  headMenu.value = headMenu.value === key ? '' : key
+const headMenuEl = ref<HTMLElement | null>(null)
+/** 列表总数或行数 > 0 才允许清理；清理候选数由服务端在向导内按全库统计 */
+const hasVirtualLearners = computed(() => liveVirtualsTotal.value > 0 || samples.value.length > 0)
+function toggleHeadMenu(key: 'maint') { headMenu.value = headMenu.value === key ? '' : key }
+function onHeadMenuPointerDown(e: PointerEvent) {
+  if (headMenu.value && headMenuEl.value && e.target instanceof Node && !headMenuEl.value.contains(e.target)) headMenu.value = ''
 }
-/* 2026-11-11（困惑测试 #42）：页头维护菜单原先只能点遮罩关闭，同页行菜单与全站其他菜单都支持 Esc。 */
+onMounted(() => document.addEventListener('pointerdown', onHeadMenuPointerDown, true))
+onUnmounted(() => document.removeEventListener('pointerdown', onHeadMenuPointerDown, true))
 useEscape(() => !!headMenu.value, () => { headMenu.value = '' })
 function openCleanupFromMenu() {
+  if (!hasVirtualLearners.value) return
   headMenu.value = ''
   cleanupRef.value?.open()
 }
@@ -997,15 +1004,11 @@ const runPollPolling = useSafePolling(async () => {
 }, { interval: 30000, maxBackoff: 120000, skipWhenHidden: true, immediate: false })
 runPollPolling.start()
 
-/* 列显隐（2026-10-05 卡头统一补「列」按钮）：次要列可勾选；名称/运行状态/操作是
-   身份与动作列不进 colDefs。窄屏（isNarrow）折叠优先于列勾选——窄屏档勾了也不显
-   （行详情进画像页，信息不丢）。
-   2026-10-18：勾选列进 colDefs 并默认隐藏（用户「多选还是不要先显示」，与 People 同判例）
-   2026-10-19：默认隐藏保留，页头曾补「批量操作」按钮兜底；
-   2026-10-21 逻辑重整：该按钮退回列菜单——它本质是列设置，页头只留新建与维护。 */
+/* 列显隐：名称/运行状态/操作是身份与动作列不进 colDefs；窄屏（isNarrow）折叠优先于列勾选。
+   R12：批量选择框是常驻列（alwaysOn）——始终显示、不进列菜单、不计入「显示列 n/m」。 */
 const VL_TENDENCY_TITLE = '优先显示长期倾向。未设置时显示已绑定的首个故事。'
+const VL_ALWAYS_ON = ['check']
 const VL_COL_DEFS = [
-  { key: 'check', label: '选择框' },
   { key: 'tendency', label: '故事倾向', title: VL_TENDENCY_TITLE },
   { key: 'story', label: '故事 / 路径', title: '故事池条数 / 已生成路径条数（一个故事可衍生多条路径，同一路径的多次运行不重复计）' },
   /* 任务进度恒定贴在阶段条尾部（任务数只在「跑到哪一步」的上下文里有意义），不再单开列 */
@@ -1370,13 +1373,8 @@ function onBatchReclaim(ids: string[]) {
   gap: var(--wf-space-2);
   flex: none;
 }
-/* 页头两枚下拉（维护 / 新建）：触发钮 + 与工具条同一套弹层。
-   遮罩用 fixed 铺满视口接外点，层级压在弹层下一档（--mk-z-menu 是 60） */
-/* 2026-11-09 审计 D：「异常」列头的漏斗开关样式已撤，筛选迁回卡头筛选行。 */
+/* 页头维护菜单：点击外部关闭走 document pointerdown（无全屏遮罩），层级位于菜单层 */
 .vl-headmenu { position: relative; display: inline-flex; }
-.vl-headmenu__mask { position: fixed; inset: 0; z-index: var(--mk-z-menu); background: rgba(0, 0, 0, 0.4); }
-/* 2026-10-31 二轮评审 P2：菜单底边常落在列表卡工具栏（批量/列）上，半截按钮文字
-   读成「穿透破损」。加低度暗化遮罩，页面明确退为背景层，叠压即成正常前景语义。 */
 .vl-headmenu__pop { z-index: calc(var(--mk-z-menu) + 1); top: calc(100% + 6px); }
 /* 表格已换自动布局（原型 .tbl 词汇），fixed/colgroup 的列宽变量覆写随之删除；
    长内容截断上限收敛到共享原语（.mk-cell-text / .mk-cell-main strong） */

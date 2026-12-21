@@ -10,6 +10,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import PullModelsDialog from '../PullModelsDialog.vue'
 
 const { testMock } = vi.hoisted(() => ({ testMock: vi.fn() }))
@@ -377,5 +379,48 @@ describe('PullModelsDialog', () => {
     await open(w)
     expect(rowOf(w, 'meta/muse-ember-1.1:free').find('.pmd-row__alias-hint').text()).toBe('同一上游：muse-ember-1.1')
     expect(rowOf(w, 'BAAI/bge-m3').find('.pmd-row__alias-hint').exists()).toBe(false)
+  })
+
+  /* R12（2026-12-21）：/admin/system-settings?tab=api → 配置 → ＋ 添加模型。打开先「拉取中…」，
+     清单到达后面板从 344px 长到 940px，底部「取消」被顶下 298px（1440×1000 实测）。
+     根因：面板只有 max-height、没有定高，.pmd-list 的 flex:1 没有可分配的高度可吃。
+     修法：面板定高 + body flex 吃满剩余高度 + list 自己滚；底栏是滚动区外的兄弟节点。
+     jsdom 不做布局，这里锁 CSS 契约与 DOM 归属；矩形实测见 evidence/r12-api-*.png + json。 */
+  it('R12：面板定高、清单区吃剩余高度自己滚；loading → loaded 取消按钮始终在滚动区外的底栏', async () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/views/admin/PullModelsDialog.vue'), 'utf8')
+    const css = src.match(/<style[^>]*>([\s\S]*?)<\/style>/)![1]
+    const rule = (selector: string) => {
+      const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return css.match(new RegExp(esc + '\\s*\\{([^}]*)\\}'))?.[1] ?? ''
+    }
+    expect(rule('.pmd.mk-modal__panel')).toMatch(/height:\s*min\([^;]*calc\(100vh - 60px\)/)
+    expect(rule('.pmd .mk-modal__body')).toMatch(/flex:\s*1 1 auto/)
+    expect(rule('.pmd .mk-modal__body')).toMatch(/min-height:\s*0/)
+    expect(rule('.pmd-list')).toMatch(/flex:\s*1 1 auto/)
+    expect(rule('.pmd-list')).toMatch(/min-height:\s*0/)
+    expect(rule('.pmd-list')).toContain('overflow-y: auto')
+
+    const w = mount(PullModelsDialog, {
+      props: { models: [], registered: [], loading: true },
+      global: { stubs: { teleport: true } },
+    })
+    await open(w)
+    const cancel = () => w.find('.pmd-foot button.mk-btn:not(.mk-btn--primary)')
+    expect(cancel().text()).toBe('取消')
+    expect(w.find('.pmd-list').text()).toContain('正在拉取模型清单')
+    // 取消在底栏（滚动区外），不在会随行数变化的 .pmd-list 里
+    expect(w.find('.pmd-list').element.closest('.mk-modal__body')).not.toBeNull()
+    expect(w.find('.pmd-list .pmd-foot').exists()).toBe(false)
+    expect(w.find('.mk-modal__body .pmd-foot').exists()).toBe(false)
+    expect(w.find('.pmd > .mk-modal__foot.pmd-foot').exists()).toBe(true)
+
+    await w.setProps({ loading: false, models: ['m-1', 'm-2', 'm-3'] })
+    await nextTick()
+    expect(w.findAll('.pmd-row')).toHaveLength(3)
+    // 行数变化只影响 .pmd-list 内部：取消仍渲染在滚动区外的底栏
+    expect(cancel().text()).toBe('取消')
+    expect(w.find('.pmd-list .pmd-foot').exists()).toBe(false)
+    expect(w.find('.mk-modal__body .pmd-foot').exists()).toBe(false)
+    expect(w.find('.pmd > .mk-modal__foot.pmd-foot').exists()).toBe(true)
   })
 })

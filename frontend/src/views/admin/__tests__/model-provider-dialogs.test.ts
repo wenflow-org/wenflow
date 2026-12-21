@@ -308,4 +308,48 @@ describe('ModelEditorDialog', () => {
     await nextTick()
     expect(labelValue()).toBe('自定义名称')
   })
+
+  /* R12：.mpp-manual「手动添加」打开的就是这张弹窗。实际必填只有「模型 ID」——
+     显示名称留空跟随模型 ID、后端 label 缺省=id，非必填；弹窗里也没有「上游」字段。
+     此前标签没有 *、input 没有 required/aria-required，视觉与读屏都看不出必填。 */
+  it('R12：手动添加必填标记——新建时「模型 ID」带 * 且 required/aria-required；编辑只读态不标', async () => {
+    const w = mount(ModelEditorDialog, mountOptions)
+    w.vm.openWith({ providerId: 'platform', model: null })
+    await flushPromises()
+    const idField = w.findAll('.mk-field').find((f) => f.find('.mk-field__label').text().includes('模型 ID'))!
+    expect(idField.find('.mk-field__req').text()).toBe('*')
+    expect(idField.find('.mk-field__label').text()).toContain('模型 ID *')
+    const input = idField.find('input')
+    expect(input.attributes('required')).toBeDefined()
+    expect(input.attributes('aria-required')).toBe('true')
+    // 显示名称非必填：不挂星、不 required（留空跟随模型 ID）
+    const labelField = w.findAll('.mk-field').find((f) => f.find('.mk-field__label').text() === '显示名称')!
+    expect(labelField.find('.mk-field__req').exists()).toBe(false)
+    expect(labelField.find('input').attributes('required')).toBeUndefined()
+    expect(labelField.find('input').attributes('aria-required')).toBeUndefined()
+    // 必填校验在：空 ID / 非法 ID 时保存钮置灰，只有合法模型 ID 才可提交
+    expect(btn(w, '保存').attributes('disabled')).toBeDefined()
+    await input.setValue('bad id')
+    await nextTick()
+    expect(btn(w, '保存').attributes('disabled')).toBeDefined()
+    await input.setValue('acme-chat')
+    await nextTick()
+    expect(btn(w, '保存').attributes('disabled')).toBeUndefined()
+
+    // 编辑态：模型 ID 只读，不再标必填星 / required
+    w.vm.openWith({
+      providerId: 'acme-gateway',
+      model: {
+        id: 'acme-chat', label: 'Acme Chat', tier: 'chat', supportsThinking: false, reasoningEfforts: [], vision: false,
+        maxOutputTokens: null, defaultMaxTokens: null, reasoningReserveTokens: null, maxParallelRequests: null,
+        pricing: null
+      }
+    })
+    await flushPromises()
+    const editField = w.findAll('.mk-field').find((f) => f.find('.mk-field__label').text().includes('模型 ID'))!
+    expect(editField.find('.mk-field__req').exists()).toBe(false)
+    expect(editField.find('.mk-field__label').text()).toContain('只读')
+    expect(editField.find('input').attributes('required')).toBeUndefined()
+    expect(editField.find('input').attributes('aria-required')).toBeUndefined()
+  })
 })

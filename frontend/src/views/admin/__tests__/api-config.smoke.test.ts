@@ -966,13 +966,19 @@ describe('ApiConfig P1 修复批', () => {
     // 地址 / 重试口径都在连接卡里
     expect((wrapper.find('.ac-conn-dlg input[placeholder="https://api.example.com/v1"]').element as HTMLInputElement).value)
       .toBe('https://api.example.com/v1');
-    expect(wrapper.find('.ac-conn-dlg').text()).toContain('最大重试');
+    expect(wrapper.find('.ac-conn-dlg').text()).toContain('最大尝试次数');
     const policy = wrapper.findAll('.ac-conn-policy .mk-field');
     expect(policy).toHaveLength(3);
     const labels = policy.map((f) => f.find('.mk-field__label').text());
-    expect(labels).toEqual(['最大重试', '重试间隔（毫秒）', 'RPM 上限']);
+    expect(labels).toEqual(['最大尝试次数', '重试间隔（毫秒）', 'RPM 上限']);
     // 2026-11-02 评审：「0 = 不限」「含首次」原先只藏在标签 title 里，改成每个字段下的可见提示
-    expect(policy[0].find('.mk-field__hint').text()).toContain('含首次调用');
+    // R12：字段语义是「含首次调用的总尝试上限」——旧标签「最大重试」与「含首次」自相矛盾。
+    //       标签与提示统一成「尝试次数」，并写明 N 次尝试 = N−1 次重试（保存值仍是 N，不差 1）。
+    const attemptsHint = policy[0].find('.mk-field__hint').text();
+    expect(attemptsHint).toContain('含首次调用');
+    expect(attemptsHint).toContain('最多尝试 N 次');
+    expect(attemptsHint).toContain('最多重试 N−1 次');
+    expect(wrapper.find('.ac-conn-dlg').text()).not.toContain('最大重试');
     expect(policy[2].find('.mk-field__hint').text()).toContain('0 表示不限');
     const connText = wrapper.find('.ac-topbar').text();
     expect(connText).not.toContain('所有供应商共用');
@@ -993,7 +999,7 @@ describe('ApiConfig P1 修复批', () => {
 
   /* 收掉细项后，保存仍要把库里现值的整组字段回传——否则后端 partial 合并会把
      没露出的传输重试 / 超时重置成默认值，等于悄悄改了策略。
-     也不得把「最大重试」联动到同模型重试数：两者是各自独立的预算。 */
+     也不得把「最大尝试次数」联动到同模型重试数：两者是各自独立的预算；界面值 N 原样落库。 */
   it('只露三个字段时，保存回传完整策略（隐藏项与同模型重试均沿用现值）', async () => {
     const wrapper = await mountApiConfig();
     await flushPromises();

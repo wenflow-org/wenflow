@@ -116,8 +116,9 @@
           label="已定价调用"
           :value="loadFailed && !summary ? '—' : summary ? `${costPricedCalls.toLocaleString()} 次` : '—'"
           :value-note="unpricedCallsNote"
+          :note-wrap="unpricedCallsNote.length > 16"
           :tone="loadFailed && !summary ? 'muted' : ''"
-          :title="`${pricedCallsHint}。注意这不是「成功调用数」：它是窗口内配了单价的那部分调用，与右邻「失败 N 次」不同源，两者不能相加或相除。`"
+          :title="pricedCallsHint"
         />
         <MkKpi
           label="总 Token"
@@ -367,6 +368,7 @@ import { toast } from '@/utils/toast'
 import { formatUsd, formatTokens as fmtTokens, formatPct } from './costFormat'
 import { appClockLabel, appTimeZoneLabel } from './appClock'
 import { buildTokenCostTrend } from './tokenCostTrend'
+import { buildPricedCallsHint, buildPricedCallsNote, resolveCallComposition } from './costComposition'
 
 /* 成本与占比的算法只在悬停里说一次（2026-10-19 用户走查：不要注释型文案，卡面不摆公式） */
 
@@ -380,6 +382,8 @@ interface Summary {
     tokens: number; promptTokens: number; completionTokens: number; calls: number; failed: number
     /* 成本桶（审核 #110：与 summary 同响应下发，不再单发一次请求；后端 totals 原样携带） */
     usd?: number | null; pricingKnown?: boolean; pricedCalls?: number; callsMissingPricing?: number
+    /* 调用构成（R12）：总调用 = 已定价 + 未定价 + 无 Token；failed 是总调用的子集 */
+    tokenCalls?: number; nonTokenCalls?: number; tokenFailed?: number; nonTokenFailed?: number
     /* 缓存命中 token 与省下的金额（2026-12-04）：KPI 副指标用；cacheSavedUsd=null 表示没有可计价的缓存命中 */
     cachedPromptTokens?: number; cacheSavedUsd?: number | null
   }
@@ -865,9 +869,10 @@ const cacheSavedNote = computed(() => {
 /** 已定价调用副行：直接给「未定价多少次」而不是「占比多少」。
     占比（46.8%）分母含 skill 层不带 Token 的行，天然偏低，读者会当成质量指标；
     而「还有 1,230 次没单价」是能当场行动的缺口——补完单价这些调用才开始计钱。 */
+const callComposition = computed(() => resolveCallComposition(summary.value?.totals))
 const unpricedCallsNote = computed(() => {
   if (!summary.value) return ''
-  return costMissingCalls.value > 0 ? `未定价 ${costMissingCalls.value.toLocaleString()} 次` : '全部已定价'
+  return buildPricedCallsNote(callComposition.value)
 })
 /** 总 Token 副行：缓存命中率 = 命中 token ÷ 输入 token */
 const cacheHitNote = computed(() => {
@@ -901,7 +906,7 @@ const failedHintShort = computed(
     不带 Token 的行与未定价行）。此前本卡是全页唯一没有 title 的 KPI。 */
 const pricedCallsHint = computed(() => {
   if (loadFailed.value || !summary.value) return '数据加载失败，已定价调用数暂不可用'
-  return `仅统计网关层带 Token 用量、且模型已配单价的调用（近 ${days.value} 天）。趋势与失败卡的「次数」是全部调用，含 skill 层不带 Token 的调用与未定价调用，所以更大。三张排行表的行集与失败卡同一统计范围，只收产生 Token 用量的网关调用。只读读数`
+  return buildPricedCallsHint(callComposition.value, days.value)
 })
 
 /* P1#25 单价未配置 = 决策态：卡可点直达「系统设置」补单价 */
