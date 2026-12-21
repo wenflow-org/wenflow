@@ -9,7 +9,7 @@
  *  3) 法条只在句末标点后断段——「依照本条例第十条规定」这种句中引用不许被劈开。
  */
 import { describe, expect, it } from 'vitest';
-import { dedupeMaterialRefs, looksLikeEnglishTitle, materialHeadingListOf, materialHeadingOf, normalizeMaterialMarkdown, stripCrawlMetadata } from '../materialText';
+import { dedupeMaterialRefs, looksLikeEnglishTitle, materialHeadingListOf, materialHeadingOf, normalizeMaterialMarkdown, reflowHardWrappedLines, stripCrawlMetadata } from '../materialText';
 
 const CRAWLED = `Institutions of Democratic Governance
 Major Law
@@ -162,5 +162,42 @@ describe('materialHeadingListOf：资料库与路径详情共用章节数口径'
 
   it('中文标题一个都没有时保留原始标题（宁可英文也不空）', () => {
     expect(materialHeadingListOf(['Chapter One', 'Chapter Two'])).toEqual(['Chapter One', 'Chapter Two']);
+  });
+
+  it('页眉/目录把页码粘在标题后：剥页码并合并成同一章（R10《指南》77 章同型）', () => {
+    const headings = materialHeadingListOf([
+      '引言 1',
+      '引言 2',
+      '引言 77',
+      '一、健康3',
+      '（一）身心状况3',
+      '（一）身心状况目标1 具有健康的体态3~4岁4~5岁5~6岁',
+    ]);
+    expect(headings).toEqual(['引言', '一、健康', '（一）身心状况']);
+  });
+});
+
+describe('reflowHardWrappedLines：硬折行正文不再挤成窄列（R10 预览弹窗）', () => {
+  it('纯正文段落内的单换行拼回一段；空行分段保留', () => {
+    const raw = [
+      '指南说明第一行文字在这里被硬折',
+      '行切成了很多短行每行只有二十多个字。',
+      '',
+      '第二段第一行同样被折',
+      '行后继续。',
+    ].join('\n');
+    expect(reflowHardWrappedLines(raw)).toBe(
+      '指南说明第一行文字在这里被硬折行切成了很多短行每行只有二十多个字。\n\n第二段第一行同样被折行后继续。'
+    );
+  });
+
+  it('标题、列表、表格、条文、编号节等结构行不被合并', () => {
+    const raw = ['## 一、健康', '- 第一项要点', '- 第二项要点', '**第一条** 为了规范', '**第二条** 本条例适用于', '1. 第一点', '2. 第二点'].join('\n');
+    expect(reflowHardWrappedLines(raw)).toBe(raw);
+  });
+
+  it('normalizeMaterialMarkdown 对外保留段落修复能力（预览与路径详情同用）', () => {
+    const out = normalizeMaterialMarkdown('这是一段被硬折的正文第一行\n第二行继续说完。');
+    expect(out).toBe('这是一段被硬折的正文第一行第二行继续说完。');
   });
 });

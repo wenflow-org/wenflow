@@ -8,7 +8,7 @@
  * （课堂发生过，常有 summary-only 降级总结）> 其余；同分保持先到（后端历史新→旧，先到=最新）。
  */
 import { describe, expect, it } from 'vitest';
-import { buildLearnLessons, lessonStateLabel, type TeachHistoryItem } from '../cockpitLessons';
+import { buildLearnLessons, lessonStateLabel, lessonSummaryAvailable, type TeachHistoryItem } from '../cockpitLessons';
 import type { PathMilestoneView } from '../cockpitPathViews';
 
 const milestones: PathMilestoneView[] = [
@@ -188,5 +188,64 @@ describe('buildLearnLessons：路径进行中的课不因打开旧会话而变�
     expect(result[1].teachingSessionId).toBe('ts_2_new');
     expect(result[2].state).toBe('pending');
     expect(result[2].teachingSessionId).toBe('');
+  });
+});
+
+/* R10 路径详情：总结按课的同源判定。
+   真实数据（gc_1797660169801_pb6svla / gc_1797653280323_jn0u62g）：第 2 课课堂 timeout
+   实际落了 summary-only 降级总结（history.hasWrapup=true），但任务未 completed；
+   旧 buildLearnLessons 只在 completed 分支读历史 → 第 2 课 hasSummary=false，
+   而 wrapupLessonStat 的当前课堂兜底把它数进「总结 2 篇」→ 全局 2 篇、课头却说本课尚未生成总结。 */
+describe('R10 buildLearnLessons：未完成/中断课已落总结也算 hasSummary', () => {
+  const twoLessons = [
+    {
+      stageNumber: 1, title: 'M1', description: '', estimatedHours: null,
+      tasks: [
+        { id: 'task_1', title: '第1课', completed: true, current: false },
+        { id: 'task_2', title: '第2课', completed: false, current: true },
+      ],
+    },
+  ] as PathMilestoneView[];
+
+  it('第 2 课 timeout 且 hasWrapup=true（任务未完成）→ failed 但仍 hasSummary，总结指向 timeout 课堂', () => {
+    const result = buildLearnLessons(
+      twoLessons,
+      [
+        { id: 'ts_2', taskId: 'task_2', taskTitle: '', status: 'timeout', hasWrapup: true, startTime: '2026-12-20T08:00:00.000Z' },
+        { id: 'ts_1', taskId: 'task_1', taskTitle: '', status: 'completed', hasWrapup: true, startTime: '2026-12-20T07:00:00.000Z' },
+      ],
+      { currentTaskId: 'task_2', currentTeachingId: 'ts_2', runtimeStatus: 'timeout' }
+    );
+    expect(result[1].state).toBe('failed');
+    expect(result[1].hasSummary).toBe(true);
+    expect(result[1].summarySessionId).toBe('ts_2');
+    expect(result[0].hasSummary).toBe(true);
+  });
+
+  it('历史尚未带终态但当前课堂已有 wrapup：按课堂 id 补记这一节（非完成课）', () => {
+    const result = buildLearnLessons(
+      twoLessons,
+      [{ id: 'ts_2', taskId: 'task_2', taskTitle: '', status: 'active' }],
+      { currentTaskId: 'task_2', currentTeachingId: 'ts_2', runtimeStatus: 'timeout', currentHasWrapup: true }
+    );
+    expect(result[1].hasSummary).toBe(true);
+    expect(result[1].summarySessionId).toBe('ts_2');
+  });
+
+  it('discarded 且未落 wrapup 的未完成课仍不算有总结', () => {
+    const result = buildLearnLessons(
+      twoLessons,
+      [{ id: 'ts_2', taskId: 'task_2', taskTitle: '', status: 'discarded', hasWrapup: false }],
+      { currentTaskId: 'task_2', currentTeachingId: 'ts_2', runtimeStatus: 'discarded' }
+    );
+    expect(result[1].hasSummary).toBe(false);
+    expect(result[1].summarySessionId).toBe('');
+  });
+
+  it('lessonSummaryAvailable：与总结步点/总结课表/学习课头同一兜底（当前课堂已有 wrapup）', () => {
+    const lesson = { hasSummary: false, teachingSessionId: 'ts_2' };
+    expect(lessonSummaryAvailable(lesson, { currentTeachingId: 'ts_2', hasCurrentWrapup: true })).toBe(true);
+    expect(lessonSummaryAvailable(lesson, { currentTeachingId: 'other', hasCurrentWrapup: true })).toBe(false);
+    expect(lessonSummaryAvailable({ hasSummary: true, teachingSessionId: '' }, {})).toBe(true);
   });
 });

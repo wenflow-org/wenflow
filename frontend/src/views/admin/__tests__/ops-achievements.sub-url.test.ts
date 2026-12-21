@@ -88,13 +88,13 @@ describe('OpsAchievements 子页签 URL', () => {
     expect(h.getDefinitions).toHaveBeenCalledTimes(1);
   });
 
-  it('成就定义是紧凑表格：6 列、中性类别标签、手动发放收进 ⋯', async () => {
+  it('成就定义是紧凑表格：6 列、中性类型标签、手动发放收进 ⋯', async () => {
     const { w } = await mountAt({ tab: 'achievements' });
     expect(w.find('.ac-grid').exists()).toBe(false);
     const table = w.find('.oa-defs-table');
     expect(table.exists()).toBe(true);
     expect(table.findAll('thead th').map((th) => th.text())).toEqual([
-      '成就', '类别', '触发条件', '奖励成长值', '已解锁', '操作',
+      '成就', '类型', '触发条件', '成长值', '已解锁', '操作',
     ]);
     const row = table.find('tbody tr');
     expect(row.find('.ach-icon--mono').exists()).toBe(true);
@@ -106,6 +106,9 @@ describe('OpsAchievements 子页签 URL', () => {
     await row.find('.mk-menu__btn').trigger('click');
     await nextTick();
     expect(w.find('.mk-menu__pop').text()).toContain('手动发放');
+    // 后端没有定义编辑接口（静态常量），不挂假「编辑」入口；页内注明能力边界
+    expect(w.find('.mk-menu__pop').text()).not.toContain('编辑');
+    expect(w.find('.oa-defs__hint').text()).toContain('暂不支持在线编辑');
   });
 
   it('成就定义按「类别 + 门槛数值」升序排列，无门槛规则排本类末尾', async () => {
@@ -115,7 +118,7 @@ describe('OpsAchievements 子页签 URL', () => {
         { id: 's7', name: '七日坚持', type: 'streak', requirement: { type: 'streak_days', value: 7 }, xpReward: 100, unlockCount: 0 },
         { id: 'k5', name: '知识大成', type: 'mastery', requirement: { type: 'mastered_concepts', value: 5 }, xpReward: 300, unlockCount: 1 },
         { id: 'm1', name: '初学者', type: 'milestone', requirement: { type: 'task_count', value: 1 }, xpReward: 10, unlockCount: 3 },
-        { id: 'kc', name: '速成高手', type: 'mastery', requirement: { type: 'custom', value: 'speed' }, xpReward: 150, unlockCount: 0 },
+        { id: 'kc', name: '速成高手', type: 'efficiency', requirement: { type: 'custom', value: 'speed' }, xpReward: 150, unlockCount: 0 },
         { id: 's3', name: '持之以恒', type: 'streak', requirement: { type: 'streak_days', value: 3 }, xpReward: 30, unlockCount: 0 },
         { id: 'k3', name: '知识小成', type: 'mastery', requirement: { type: 'mastered_concepts', value: 3 }, xpReward: 100, unlockCount: 1 }
       ] }
@@ -123,6 +126,26 @@ describe('OpsAchievements 子页签 URL', () => {
     const { w } = await mountAt({ tab: 'achievements' });
     const names = w.findAll('.oa-defs-table tbody tr').map((tr) => tr.find('strong').text());
     expect(names).toEqual(['初学者', '渐入佳境', '持之以恒', '七日坚持', '知识小成', '知识大成', '速成高手']);
+    // 『速成高手』归「学习效率」而非「知识掌握」（与 C 端共用同一份类型文案）
+    const speedRow = w.findAll('.oa-defs-table tbody tr').at(-1)!;
+    expect(speedRow.find('.oa-type').text()).toBe('学习效率');
+  });
+
+  it('解锁记录列名与定义页一致；旧快照的无空格/序数条件文案统一到当前定义口径', async () => {
+    h.getRecords.mockResolvedValue({
+      data: { data: { records: [
+        { id: 'r1', title: '渐入佳境', description: '完成10个任务', type: 'milestone', xpReward: 50, earnedAt: new Date().toISOString(), userId: 'u1', user: { name: '张三', email: 'z@example.com' } },
+        { id: 'r2', title: '持之以恒', description: '连续3天学习', type: 'streak', xpReward: 30, earnedAt: new Date().toISOString(), userId: 'u1', user: { name: '张三', email: 'z@example.com' } },
+        { id: 'r3', title: '知识进阶', description: '已掌握知识点5个', type: 'mastery', xpReward: 300, earnedAt: new Date().toISOString(), userId: 'u1', user: { name: '张三', email: 'z@example.com' } },
+      ], pagination: { total: 3, page: 1, limit: 20 } } }
+    });
+    const { w } = await mountAt({ tab: 'achievements', sub: 'records' });
+    expect(w.findAll('.ach-table thead th').map((th) => th.text())).toEqual([
+      '成就', '学习者', '类型', '成长值', '解锁时间', '操作',
+    ]);
+    expect(w.findAll('.ach-table .mk-cell-sub').map((n) => n.text())).toEqual([
+      '完成 10 个任务', '连续学习 3 天', '掌握 5 个知识点',
+    ]);
   });
 
   it('解锁记录用统一学习者组件；撤回收进 ⋯ 菜单并标红', async () => {

@@ -15,7 +15,7 @@ export interface AchievementStats {
 
 export interface AchievementDefinition {
   id: string;
-  type: 'milestone' | 'streak' | 'completion' | 'mastery' | 'social';
+  type: 'milestone' | 'streak' | 'completion' | 'mastery' | 'efficiency' | 'social';
   name: string;
   description: string;
   icon?: string;
@@ -36,7 +36,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     id: 'first_task',
     type: 'milestone',
     name: '初学者',
-    description: '完成第一个任务',
+    description: '完成 1 个任务',
     xpReward: 10,
     requirement: {
       type: 'task_count',
@@ -82,7 +82,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     id: 'streak_3',
     type: 'streak',
     name: '持之以恒',
-    description: '连续 3 天学习',
+    description: '连续学习 3 天',
     xpReward: 30,
     requirement: {
       type: 'streak_days',
@@ -93,7 +93,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     id: 'streak_7',
     type: 'streak',
     name: '七日坚持',
-    description: '连续 7 天学习',
+    description: '连续学习 7 天',
     xpReward: 100,
     requirement: {
       type: 'streak_days',
@@ -104,7 +104,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     id: 'streak_30',
     type: 'streak',
     name: '月度坚持',
-    description: '连续 30 天学习',
+    description: '连续学习 30 天',
     xpReward: 500,
     requirement: {
       type: 'streak_days',
@@ -117,7 +117,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     id: 'path_first',
     type: 'completion',
     name: '初登路径',
-    description: '完成第一条学习路径',
+    description: '完成 1 条路径',
     xpReward: 100,
     requirement: {
       type: 'path_completion',
@@ -176,6 +176,8 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   },
 
   // ===== 特殊成就 =====
+  // 2026-12-21：周完成率/时间效率类规则不属于「知识掌握」；『速成高手』单独归入
+  // efficiency（学习效率），不再挂在 mastery 下与知识点掌握成就混为一类。
   {
     id: 'perfect_week',
     type: 'milestone',
@@ -190,7 +192,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   },
   {
     id: 'speed_learner',
-    type: 'mastery',
+    type: 'efficiency',
     name: '速成高手',
     description: '比预计时间提前 50% 完成任务',
     xpReward: 150,

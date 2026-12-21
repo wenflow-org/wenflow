@@ -170,159 +170,13 @@
       </div>
     </template>
 
-    <!-- 处理面板（2026-11-29 评审：轻量反馈从全高抽屉改为标准居中弹窗）。
-         反馈本身只有几项元信息 + 一个备注框，抽屉的「对照左侧列表连续处理」优势用不上，
-         却被遮罩阻断、下半截留白把按钮推到屏幕底端。改用与新建公告 / 发送通知 / 发放成就
-         同一套 mk-modal：高度随内容，按钮紧贴备注框。 -->
-    <Teleport to="body">
-      <div v-if="detail" ref="maskRef" class="mk-modal">
-        <div ref="panelRef" class="mk-modal__panel fb-modal" role="dialog" aria-label="反馈详情">
-          <div class="mk-modal__head">
-            <div class="fb-modal__heading">
-              <h3 class="mk-modal__title">{{ detail.userName }} 的反馈</h3>
-              <!-- 反馈 ID 是运营与研发对日志的唯一定位符：给一颗复制钮
-                   （2026-11-01 外部评审：此前只能手动框选 39 个字符的 id） -->
-              <span class="fb-idrow">
-                <span class="fb-modal__sub mono">{{ detail.id }}</span>
-                <button
-                  type="button"
-                  class="fb-idrow__copy"
-                  :aria-label="`复制反馈 ID ${detail.id}`"
-                  title="复制反馈 ID"
-                  @click="copyDetailId"
-                >
-                  <Copy :size="12" :stroke-width="2" aria-hidden="true" />
-                </button>
-              </span>
-            </div>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeDetail"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
-          </div>
-          <div class="mk-modal__body fb-body">
-            <!-- 首段徽章行（原型 .ovl__body 首段 pills）：状态 / 难度适配 / UI 类型 / 轮次（均为行上已有字段） -->
-            <div class="fb-pills">
-              <span class="mk-badge" :class="statusBadge(detail.status)">{{ statusLabel(detail.status) }}</span>
-              <span v-if="detail.difficultyFit" class="mk-badge mk-badge--muted" :title="detail.difficultyFit">难度适配 {{ difficultyFitText(detail.difficultyFit) }}</span>
-              <span v-if="detail.uiType" class="mk-badge mk-badge--muted" :title="detail.uiType">{{ uiTypeText(detail.uiType) }}</span>
-              <span v-if="detail.roundNumber != null" class="mk-badge mk-badge--muted">轮次 {{ detail.roundNumber }}</span>
-            </div>
-            <!-- 事实清单（原型 dl.kv → 共享 mk-facts 栅格）：三维评分带点阵；id 类格单行省略、全文在 title。
-                 2026-11-29：有用度 / 清晰度 / 难度没填时整格不渲染——三个「-」会空占显眼位置，
-                 把轻量反馈摊得更散（评分是必填项，始终保留）。 -->
-            <div class="mk-facts fb-facts">
-              <div><span>评分</span><span class="mk-dots" :class="{ 'mk-dots--warn': detail.rating <= 2 }" role="img" :title="`评分 1-5，5 = 最好`" :aria-label="`评分 ${detail.rating}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.rating }"></i></span><strong class="mono">{{ detail.rating }}/5</strong></div>
-              <div v-if="detail.helpfulness != null"><span>有用度</span><span class="mk-dots" role="img" :title="`有用度 1-5，5 = 最好`" :aria-label="`有用度 ${detail.helpfulness}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.helpfulness }"></i></span><strong class="mono">{{ detail.helpfulness }}/5</strong></div>
-              <div v-if="detail.clarity != null"><span>清晰度</span><span class="mk-dots" role="img" :title="`清晰度 1-5，5 = 最好`" :aria-label="`清晰度 ${detail.clarity}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.clarity }"></i></span><strong class="mono">{{ detail.clarity }}/5</strong></div>
-              <div v-if="detail.difficulty != null"><span>难度</span><span class="mk-dots" role="img" :title="`难度 1-5，5 = 最难（数值高不代表好评）`" :aria-label="`难度 ${detail.difficulty}/5（1-5，5 最难）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.difficulty }"></i></span><strong class="mono">{{ detail.difficulty }}/5</strong></div>
-              <div><span>节点</span><strong :title="detail.agentId || ''">{{ detail.agentId ? agentText(detail.agentId) : '—' }}</strong></div>
-              <div><span>策略</span><strong :title="detail.strategy || ''">{{ detail.strategy ? strategyText(detail.strategy) : '—' }}</strong></div>
-              <div><span>任务</span>
-                <span class="fb-idrow">
-                  <strong class="mono" :title="detail.taskId || ''">{{ detail.taskId || '—' }}</strong>
-                  <button
-                    v-if="detail.taskId"
-                    type="button"
-                    class="fb-idrow__copy"
-                    :aria-label="`复制任务 ID ${detail.taskId}`"
-                    title="复制任务 ID"
-                    @click="copyField('任务 ID', detail.taskId)"
-                  >
-                    <Copy :size="12" :stroke-width="2" aria-hidden="true" />
-                  </button>
-                </span>
-              </div>
-              <div><span>会话</span>
-                <span class="fb-idrow">
-                  <strong class="mono" :title="detail.sessionId || ''">{{ detail.sessionId || '—' }}</strong>
-                  <!-- 排查 Bad Case 要把会话 ID 贴进日志检索：截断的 id 没法手动选全 -->
-                  <button
-                    v-if="detail.sessionId"
-                    type="button"
-                    class="fb-idrow__copy"
-                    :aria-label="`复制会话 ID ${detail.sessionId}`"
-                    title="复制会话 ID"
-                    @click="copyField('会话 ID', detail.sessionId)"
-                  >
-                    <Copy :size="12" :stroke-width="2" aria-hidden="true" />
-                  </button>
-                  <!-- 2026-11-11（困惑测试 #7）：处理反馈的下一步是看现场，会话 ID 原先只能复制。
-                       复用只读会话座舱深链（与教学会话列表同一落点）。 -->
-                  <button
-                    v-if="detail.sessionId"
-                    type="button"
-                    class="mk-link"
-                    @click="openSubPage('session-real', detail.sessionId)"
-                  >查看会话</button>
-                </span>
-              </div>
-              <!-- 提交时间（审核 #169）：绝对时间入事实格，相对时间留列表列（另三张表同口径） -->
-              <div><span>提交时间</span><strong class="mono" :title="detail.createdAtRaw">{{ fmtDateTime(detail.createdAtRaw) }}</strong></div>
-            </div>
-
-            <section v-if="detail.comment" class="fb-section">
-              <header class="mk-section__head"><h4>评论</h4></header>
-              <p class="fb-text">{{ detail.comment }}</p>
-            </section>
-            <section v-if="detail.suggestions" class="fb-section">
-              <header class="mk-section__head"><h4>建议</h4></header>
-              <p class="fb-text">{{ detail.suggestions }}</p>
-            </section>
-            <section v-if="detail.confusionPoint" class="fb-section">
-              <header class="mk-section__head"><h4>困惑点</h4></header>
-              <p class="fb-text">{{ detail.confusionPoint }}</p>
-            </section>
-            <section v-if="detail.reasonCodes.length" class="fb-section">
-              <header class="mk-section__head"><h4>原因标签</h4></header>
-              <div class="fb-codes">
-                <span v-for="c in detail.reasonCodes" :key="c" class="mk-badge mk-badge--muted" :title="c">{{ reasonText(c) }}</span>
-              </div>
-            </section>
-
-            <section class="fb-section">
-              <header class="mk-section__head"><h4>内部备注</h4></header>
-              <!-- 备注随状态一起提交：规则收进输入框 title，屏上不再留说明段。 -->
-              <textarea v-model="noteDraft" class="fb-note" rows="3" placeholder="处理记录 / 归因 / 跟进结论" title="备注随处理动作保存，或点「仅保存备注」单独留存"></textarea>
-            </section>
-            <!-- 处理失败的原因留在弹窗里（2026-11-11 表单审计）：此前只有 4s toast，
-                 消失后用户只看到按钮恢复、状态未变，不知道该改什么。 -->
-            <div v-if="saveError" class="mk-alert" role="alert">
-              <span class="mk-alert__msg">{{ saveError }}</span>
-            </div>
-          </div>
-          <!-- 底部动作：主次按终局性排（解决 = 主按钮；分流 / 忽略 = 次级）。
-               已解决时不再挂一颗高亮的「标记已解决」——改为「重新打开」，把条目退回待处理；
-               同理不再展示「忽略 / 标记已分流」（解决前的流转动作），只留备注与重新打开。
-               未解决时按钮组固定四枚，不随备注内容增减（无待保存备注时「仅保存备注」置灰）。 -->
-          <div class="mk-modal__foot fb-foot">
-            <button
-              type="button"
-              class="mk-btn"
-              :disabled="saving || !noteDirty"
-              @click="saveNoteOnly"
-            >仅保存备注</button>
-            <button v-if="detail.status !== 'resolved'" type="button" class="mk-btn" :disabled="saving" title="判定无需处理，学习者端不可见" @click="save('dismissed')">忽略</button>
-            <button v-if="detail.status !== 'resolved'" type="button" class="mk-btn" :disabled="saving" title="已确认待跟进，离开待处理数" @click="save('triaged')">标记已分流</button>
-            <button
-              v-if="detail.status !== 'resolved'"
-              type="button"
-              class="mk-btn mk-btn--primary"
-              :disabled="saving"
-              title="已按反馈处理完，学习者端不可见"
-              @click="save('resolved')"
-            >
-              {{ saving ? '保存中…' : '标记已解决' }}
-            </button>
-            <button
-              v-else
-              type="button"
-              class="mk-btn"
-              :disabled="saving"
-              title="退回待处理，重新进入待办计数"
-              @click="save('new')"
-            >重新打开</button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
+    <!-- 处理面板（R10：详情弹窗拆为 FeedbackDetail.vue；列表页只负责开合与结果回写） -->
+    <FeedbackDetail
+      ref="detailRef"
+      @saved="onDetailSaved"
+      @refreshed="onDetailRefreshed"
+      @open-session="onOpenSession"
+    />
   </div>
 </template>
 
@@ -330,11 +184,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { isLive, intent, openSubPage } from './store'
-import { errMsg, timeAgo, isPageCacheFresh, markPageFetched } from './live'
+import { timeAgo, isPageCacheFresh, markPageFetched } from './live'
 import { adminFeedbackApi } from '@/api/adminApi'
-import { useEscape } from './useEscape'
-import { useOverlay, useMaskClose } from './useOverlay'
-import { toast } from '@/utils/toast'
 import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
@@ -342,8 +193,9 @@ import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import { useTableSort } from './useTableSort'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import AdminSkeletonTable from './SkeletonTable.vue'
-import { Copy } from 'lucide-vue-next'
-import { copyText } from '@/utils/clipboard'
+import FeedbackDetail from './FeedbackDetail.vue'
+import { detailFieldsOf, hasDetailFields, type FeedbackDetailFieldPatch, type FeedbackRow as Row, type FeedbackStatus } from './feedback/detail'
+import { agentText, fmtDateTime, statusBadge, statusLabel, strategyText } from './feedback/text'
 
 /** 嵌入模式：作为运营中心「反馈」tab 渲染（仅去掉外层状态条；宿主承载域计数）。
     count 事件：反馈总数上报（宿主「反馈 N」徽章）。
@@ -352,43 +204,11 @@ import { copyText } from '@/utils/clipboard'
 const props = withDefaults(defineProps<{ embedded?: boolean; includeTest?: boolean }>(), { embedded: false, includeTest: false })
 const emit = defineEmits<{ (e: 'count', total: number): void; (e: 'status', status: string): void }>()
 
-type Status = 'new' | 'triaged' | 'resolved' | 'dismissed'
-
-interface Row {
-  id: string
-  userName: string
-  userEmail: string
-  rating: number
-  comment: string
-  agentId: string
-  strategy: string
-  uiType: string
-  taskId: string
-  sessionId: string
-  status: Status
-  createdAt: string
-  /** 原始 ISO（mapRow 里被覆写成相对时间文案前先留底）：行 title / 弹窗事实格里给绝对值（审核 #169） */
-  createdAtRaw: string
-}
-
-interface Detail extends Row {
-  helpfulness: number | null
-  clarity: number | null
-  difficulty: number | null
-  difficultyFit: string
-  roundNumber: number | null
-  suggestions: string
-  confusionPoint: string
-  reasonCodes: string[]
-  internalNote: string
-}
+type Status = FeedbackStatus
 
 const loading = ref(false)
 /** live 拉取失败 → 行内错误态（区别于真正无数据的空态） */
 const loadFailed = ref(false)
-const saving = ref(false)
-/** 处理动作的失败原因：常驻弹窗（不只 toast），让用户知道下一步该做什么 */
-const saveError = ref('')
 const rows = ref<Row[]>([])
 const total = ref(0)
 const pendingCount = ref(0)
@@ -409,28 +229,28 @@ const scopeProp = computed(() => props.includeTest ?? false)
 watch(scopeProp, () => {
   void load(true)
 })
-const detail = ref<Detail | null>(null)
-const noteDraft = ref('')
-/** 备注是否有未保存的改动：只用来决定「仅保存备注」可不可点（按钮常驻，避免组内按钮增减） */
-const noteDirty = computed(() => !!detail.value && noteDraft.value.trim() !== (detail.value.internalNote || ''))
-/** 弹窗统一关闭路径：提交中（saving）禁止 Esc/遮罩/✕ 误关——请求仍在跑却失去上下文。
-    ✕/遮罩/Esc 全部指向本函数（与 Confirm.vue busy 拦截同款）。 */
-function closeDetail() {
-  if (!saving.value) detail.value = null
+const detailRef = ref<InstanceType<typeof FeedbackDetail> | null>(null)
+/** 打开详情弹窗（弹窗内部负责骨架/详情刷新/保存；保存与刷新结果回写本页列表与待处理计数） */
+function openDetail(r: Row) {
+  void detailRef.value?.open(r)
 }
-/** 复制反馈 ID：成功/失败都给 toast（失败时把 id 一起打出来，手动可复制） */
-async function copyDetailId() {
-  const id = detail.value?.id
-  if (!id) return
-  const ok = await copyText(id)
-  if (ok) toast.success('已复制反馈 ID')
-  else toast.error(`复制失败，请手动复制：${id}`)
+/** 弹窗后台详情刷新：把最新详情字段回写列表行，关掉弹窗后列表与弹窗仍是同一份数据 */
+function onDetailRefreshed(payload: { id: string; fields: FeedbackDetailFieldPatch }) {
+  const row = rows.value.find((x) => x.id === payload.id)
+  if (row) Object.assign(row, payload.fields, { detailReady: true })
 }
-useEscape(() => !!detail.value, closeDetail)
-const panelRef = ref<HTMLElement | null>(null)
-const maskRef = ref<HTMLElement | null>(null)
-useOverlay(computed(() => !!detail.value), panelRef)
-useMaskClose(maskRef, closeDetail)
+/** 弹窗保存状态成功：更新行状态与宿主「待处理」计数（按本次状态迁移增减，不能用筛选后的 rows 重算） */
+function onDetailSaved(payload: { id: string; status: Status; prevStatus: Status }) {
+  const row = rows.value.find((x) => x.id === payload.id)
+  if (row) row.status = payload.status
+  if (payload.prevStatus !== payload.status && (payload.prevStatus === 'new' || payload.status === 'new')) {
+    pendingCount.value = Math.max(0, pendingCount.value + (payload.status === 'new' ? 1 : -1))
+  }
+}
+/** 弹窗「查看会话」→ 只读会话座舱深链（与教学会话列表同一落点） */
+function onOpenSession(sessionId: string) {
+  openSubPage('session-real', sessionId)
+}
 
 const statusPills = computed(() => {
   const all = rows.value
@@ -462,88 +282,6 @@ const scoreSelectOptions = computed(() => [
   { value: 'low', label: `低分 ≤2（${lowCount.value}）` }
 ])
 
-const statusLabel = (s: string) =>
-  ({ new: '待处理', triaged: '已分流', resolved: '已解决', dismissed: '已忽略' })[s] || s || '—'
-const statusBadge = (s: string) =>
-  s === 'resolved' ? 'mk-badge--ok' : s === 'new' ? 'mk-badge--warn' : s === 'triaged' ? 'mk-badge--info' : 'mk-badge--muted'
-
-/* ---------- 反馈域枚举 → 中文展示 ----------
-   与 statusText.ts 同策略：未收录的值原样返回（不丢排障信息），原文一律进 title。
-   节点 / 策略 / 难度适配 / UI 类型 / 原因标签此前把这些 snake_case 与内部 id 直接印在
-   中文界面上。表是反馈域私有枚举，先放本页；若其它页面也要读，再并入 statusText.ts。 */
-const NODE_TEXT: Record<string, string> = {
-  // agentId；名字对齐后端 agent-manifest（teaching-agent 的注册名是「教学 Agent」）
-  'teaching-agent': '教学 Agent',
-  'ai-teaching-agent': '教学 Agent',
-  'ai-teaching': '教学 Agent',
-  'goal-conversation': '目标对话',
-  'goal-conversation-agent': '目标对话',
-  'path-planning': '路径规划',
-  'profile-learner-model-agent': '学习记录'
-}
-/* 教学策略枚举单源 = 后端 pedagogy.config / teaching-strategy-selector 的 8 类；
-   末两条是早期与演示数据里的策略名，出现时也要读得懂 */
-const STRATEGY_TEXT: Record<string, string> = {
-  explain: '讲解',
-  demonstrate: '示范',
-  scaffold: '引导',
-  drill: '练习',
-  diagnose: '诊断',
-  feedback: '反馈',
-  motivate: '激励',
-  reflect: '反思',
-  socratic: '启发提问',
-  direct: '直接讲解'
-}
-const DIFFICULTY_FIT_TEXT: Record<string, string> = {
-  too_easy: '偏简单',
-  appropriate: '合适',
-  // 旧数据里写作 fit（与 Learning 侧的 difficulty-change 映射并存），与 appropriate 同义
-  fit: '合适',
-  too_hard: '偏难'
-}
-/* uiType = 采集这条反馈的界面；后端写入值带 v1 版本后缀 */
-const UI_TYPE_TEXT: Record<string, string> = {
-  'session-report-v1': '课后报告',
-  'message-thumbs-v1': '消息点赞',
-  lesson: '课堂',
-  summary: '总结',
-  review: '复习'
-}
-/* 原因标签：单源 = 学习者端 SessionFeedbackPanel 的 reasonOptions（大写枚举）；后端该字段
-   是自由字符串数组，历史与演示数据里另有小写自由值，一并收录 */
-const REASON_TEXT: Record<string, string> = {
-  inaccurate_content: '内容不准确',
-  unclear_explanation: '解释不清',
-  pace_mismatch: '节奏不合适',
-  difficulty_mismatch: '难度不合适',
-  checkpoint_issue: '理解检查有问题',
-  other: '其他',
-  content_unclear: '内容不清',
-  pace_too_fast: '节奏太快',
-  too_fast: '节奏太快',
-  need_examples: '需要示例'
-}
-
-function dictText(dict: Record<string, string>, raw: string | null | undefined): string {
-  const v = String(raw || '')
-  return dict[v.toLowerCase()] || v
-}
-const agentText = (v: string) => dictText(NODE_TEXT, v)
-const strategyText = (v: string) => dictText(STRATEGY_TEXT, v)
-const difficultyFitText = (v: string) => dictText(DIFFICULTY_FIT_TEXT, v)
-const uiTypeText = (v: string) => dictText(UI_TYPE_TEXT, v)
-const reasonText = (v: string) => dictText(REASON_TEXT, v)
-
-/** 绝对时间（反馈列表/弹窗只有相对时间，无法回溯核对；审核 #169）：YYYY-MM-DD HH:mm */
-function fmtDateTime(iso: string): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
 function mapRow(f: Record<string, unknown>): Row {
   const u = (f.user as Record<string, unknown>) || {}
   return {
@@ -560,7 +298,10 @@ function mapRow(f: Record<string, unknown>): Row {
     status: (f.status as Status) || 'new',
     /* 列表显示相对时间；原始 ISO 留底供 title 与弹窗事实格查绝对值（审核 #169） */
     createdAt: timeAgo(String(f.createdAt || '')),
-    createdAtRaw: String(f.createdAt || '')
+    createdAtRaw: String(f.createdAt || ''),
+    /* 列表响应带齐详情字段时，弹窗可直接完整渲染（不再等 getDetail 再补字段） */
+    ...detailFieldsOf(f),
+    detailReady: hasDetailFields(f)
   }
 }
 
@@ -649,91 +390,6 @@ async function load(force?: boolean) {
   }
 }
 
-async function openDetail(r: Row) {
-  detail.value = {
-    ...r,
-    helpfulness: null,
-    clarity: null,
-    difficulty: null,
-    difficultyFit: '',
-    roundNumber: null,
-    suggestions: '',
-    confusionPoint: '',
-    reasonCodes: [],
-    internalNote: ''
-  }
-  noteDraft.value = ''
-  saveError.value = ''
-  try {
-    const res = await adminFeedbackApi.getDetail(r.id)
-    const f = (res.data?.data ?? res.data ?? {}) as Record<string, unknown>
-    detail.value = {
-      ...detail.value!,
-      helpfulness: f.helpfulness != null ? Number(f.helpfulness) : null,
-      clarity: f.clarity != null ? Number(f.clarity) : null,
-      difficulty: f.difficulty != null ? Number(f.difficulty) : null,
-      difficultyFit: String(f.difficultyFit || ''),
-      roundNumber: f.roundNumber != null ? Number(f.roundNumber) : null,
-      suggestions: String(f.suggestions || ''),
-      confusionPoint: String(f.confusionPoint || ''),
-      reasonCodes: Array.isArray(f.reasonCodes) ? (f.reasonCodes as string[]) : [],
-      internalNote: String(f.internalNote || '')
-    }
-    noteDraft.value = detail.value.internalNote
-  } catch (e) {
-    toast.error(`详情加载失败：${errMsg(e)}`)
-  }
-}
-
-async function copyField(label: string, text: string) {
-  const ok = await copyText(text)
-  if (ok) toast.success(`已复制${label}`)
-  else toast.error(`复制失败，请手动复制：${text}`)
-}
-
-/** 只保存内部备注、不改处理状态（后端同一支 PUT，状态原样回传） */
-async function saveNoteOnly() {
-  const d = detail.value
-  if (!d || saving.value) return
-  saving.value = true
-  saveError.value = ''
-  try {
-    await adminFeedbackApi.update(d.id, { status: d.status, internalNote: noteDraft.value.trim() || null })
-    d.internalNote = noteDraft.value.trim()
-    toast.success('备注已保存（处理状态未变）')
-  } catch (e) {
-    saveError.value = `备注保存失败：${errMsg(e)}。可重试，或先复制备注内容再关闭。`
-  } finally {
-    saving.value = false
-  }
-}
-
-async function save(status: Status) {
-  const d = detail.value
-  if (!d || saving.value) return
-  saving.value = true
-  saveError.value = ''
-  // 2026-11-29 运营走查：待处理计数按「本次状态迁移」增减，不能再用当前（可能已筛选的）
-  // rows 重算——筛到「已解决」时 rows 里没有 new 行，重算会把宿主角标误清零。
-  const prevStatus = d.status
-  try {
-    await adminFeedbackApi.update(d.id, { status, internalNote: noteDraft.value.trim() || null })
-    d.status = status
-    d.internalNote = noteDraft.value.trim()
-    const row = rows.value.find((x) => x.id === d.id)
-    if (row) row.status = status
-    if (status === 'resolved' || status === 'dismissed') detail.value = null
-    if (prevStatus !== status && (prevStatus === 'new' || status === 'new')) {
-      pendingCount.value = Math.max(0, pendingCount.value + (status === 'new' ? 1 : -1))
-    }
-    toast.success(`已标记为${statusLabel(status)}`)
-  } catch (e) {
-    saveError.value = `处理失败：${errMsg(e)}。状态未改变，可重试。`
-  } finally {
-    saving.value = false
-  }
-}
-
 /** 宿主刷新联动（运营中心宿主「刷新」按钮 → 强制重拉） */
 defineExpose({ refresh: () => { void load(true) } })
 
@@ -764,42 +420,18 @@ onMounted(() => {
 
 /* 嵌入模式（运营中心宿主 flex 列内）：占满剩余高度，表格区内滚（对齐 oc-embedded 先例） */
 .fb-embedded { flex: 1; min-height: 0; overflow: hidden; }
-/* 弹窗头部：姓名 + 反馈 ID 两行，ID 过长时自身省略，复制钮不被挤 */
-.fb-modal { width: min(560px, 100%); }
-.fb-modal__heading { display: grid; gap: 3px; min-width: 0; }
-.fb-modal__sub { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.fb-idrow { display: inline-flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
-.fb-idrow .fb-modal__sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 事实格里的 ID 行：值包进 .fb-idrow 后不再是 .mk-facts 的直接子 strong，全局
-   `.mk-facts > div > strong` 的单行省略契约落不到它身上——87 字符的会话 ID 会按连字符/
-   下划线折行，把整格撑高。这里对包裹层内的 strong 补齐同一份契约（字号/字色一并带回来，
-   否则它会按父级字号渲染，和同排事实格不一致）；复制钮 flex: none，不被挤压。 */
-.mk-facts .fb-idrow > strong {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.fb-row { cursor: pointer; }
+/* 列表评分：点阵 + 数值必须保持一行。inline-flex 的 gap 让星星与数字留出间距（各星级一致）；
+   nowrap 防止窄格把数值折到下一行。R10 走查：1 星曾是「●○○○○1」粘连。
+   弹窗内同一组规则在 feedback/detail.css（子组件 scoped）。 */
+.fb-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wf-space-1);
   white-space: nowrap;
   font-size: var(--mk-fs-micro);
-  color: var(--mk-ink);
+  color: var(--mk-muted);
 }
-.fb-idrow__copy {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--wf-radius-sm);
-  background: transparent;
-  color: var(--mk-faint);
-  cursor: pointer;
-}
-.fb-idrow__copy:hover { color: var(--mk-ink); border-color: var(--mk-line); background: var(--mk-hover-surface); }
-.fb-idrow__copy:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
-.fb-row { cursor: pointer; }
-.fb-rating { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .fb-rating b { font-size: var(--mk-fs-micro); color: var(--mk-ink); }
 .fb-rating--low, .fb-rating--low b { color: var(--mk-red); }
 .fb-comment {
@@ -835,61 +467,4 @@ onMounted(() => {
   color: var(--mk-muted);
 }
 
-/* 处理面板：标准 mk-modal（遮罩/面板/头/体/关闭钮由全局类提供；
-   fb- 仅保留内容区布局与覆盖层内细节样式）。
-   轻量反馈不用全高抽屉：内容高度自适应，底栏紧贴备注框，不再把按钮推到屏幕底端。 */
-/* 内容区：mk-modal__body 提供滚动/内边距，此处补纵向排布（原型 .ovl__body grid gap16） */
-.fb-body { display: grid; gap: var(--wf-space-4); align-content: start; }
-/* 窄屏四枚按钮换行而不是挤出面板 */
-.fb-foot { flex-wrap: wrap; }
-/* 事实格列宽：会话格还挂着复制钮和「查看会话」，等宽三列会把 87 字符的会话 ID
-   挤成「teachi…」。中列（节点 / 策略 / 会话所在列）加宽，左右两列内容短，收窄不伤可读性。 */
-@media (min-width: 561px) {
-  .fb-facts { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr) minmax(0, 0.85fr); }
-}
-/* 首段徽章行（原型 .ovl__body 首段 pills）：状态 / 难度适配 / UI 类型 / 轮次 */
-.fb-pills { display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-1); }
-
-/* 事实栅格走共享原语 .mk-facts（原 .fb-facts 私有三列栅格 + 4K 阶梯已并进原语层） */
-
-.fb-section { display: grid; gap: var(--wf-space-2); }
-.fb-text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); line-height: 1.7; white-space: pre-wrap; }
-/* 原因标签：胶囊走共享 mk-badge--muted（原自搓 .fb-code 已并入原语） */
-.fb-codes { display: flex; gap: var(--wf-space-1); flex-wrap: wrap; }
-.fb-note {
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--wf-radius-xl);
-  background: var(--mk-surface);
-  font: inherit;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-ink);
-  resize: vertical;
-  line-height: 1.6;
-}
-.fb-note:focus { outline: none; border-color: var(--mk-blue); }
-
-/* 4K：内容区字号跟随壳层放大（面板宽度/头/体由 mk-modal 全局档接管） */
-@media (min-width: 2000px) {
-  .fb-text { font-size: var(--mk-fs-body); }
-  .fb-note { font-size: var(--mk-fs-body); }
-}
-@media (min-width: 2800px) {
-  .fb-text { font-size: var(--mk-fs-body); }
-  .fb-note { font-size: var(--mk-fs-body); }
-}
-/* 3600+（zoom 1.3 档）：弹窗在 2800 基础上再放大一档 */
-@media (min-width: 3600px) {
-  .fb-text { font-size: var(--mk-fs-emphasis); }
-  .fb-note { font-size: var(--mk-fs-emphasis); }
-}
-
-/* 暗色模式（D1 补完）：fb- 内容区细节（面板底色/头/体已由 mk-modal 全局接管） */
-html[data-theme='dark'] {
-  /* 审核 #166：#19191a 是硬编码第二真源；改引 --mk-surface-2（暗色档 #27282c，比卡面
-     #202124 亮一档，与同单元其它「卡内次级面」同源）。 */
-  .fb-note { background: var(--mk-surface-2); border-color: var(--mk-line); color: var(--mk-ink); }
-  .fb-note:focus { border-color: var(--mk-blue); }
-}
 </style>

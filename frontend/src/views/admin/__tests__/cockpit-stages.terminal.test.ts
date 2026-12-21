@@ -287,3 +287,102 @@ describe('useCockpitStages 总结步点按课计数', () => {
     expect(s.stageMiniStatus('wrapup')).toBe('已生成');
   });
 });
+
+/**
+ * R10 路径详情（gc_1797350428319_y3ld5uf 同类）：
+ * 步骤条曾同屏出现 ✓ 目标 中断 · 4 轮 / ✓ 路径 中断 · 4 阶段 / ✓ 总结 中断 · 2 篇——
+ * stageProgressParts 用 reached(stageActive||stageDone) 给所有已走过阶段都挂「中断」。
+ * 现只标真正中断的阶段；完成阶段不再与「中断」同框；单位统一为「课」且学习格数已完成课数。
+ */
+describe('R10 路径详情：中断只标当前中断阶段，完成阶段不挂中断', () => {
+  function twoLessonSet(): LearnLesson[] {
+    return [
+      {
+        taskId: 't1', title: '第 1 课', milestone: 'm1', state: 'done',
+        teachingSessionId: 'ts_1', summarySessionId: 'ts_1', summaryAt: '',
+        hasSummary: true, hasAdvisory: false, advisoryAt: '', advisoryStatus: 'pending',
+      },
+      {
+        taskId: 't2', title: '第 2 课', milestone: 'm1', state: 'failed',
+        teachingSessionId: 'ts_2', summarySessionId: 'ts_2', summaryAt: '',
+        hasSummary: true, hasAdvisory: false, advisoryAt: '', advisoryStatus: 'pending',
+      },
+    ]
+  }
+  const twoTasks = computed<PathMilestoneView[]>(() => [{
+    stageNumber: 1, title: 'm1', description: '', estimatedHours: null,
+    tasks: [
+      { id: 't1', title: '第 1 课', completed: true, current: false },
+      { id: 't2', title: '第 2 课', completed: false, current: true },
+    ],
+  }])
+
+  it('课堂 timeout、currentStage 已到 wrapup：只有学习格写「中断」，目标/路径/总结不再被涂红', () => {
+    const s = build({
+      currentStage: computed(() => 'wrapup'),
+      isTerminal: computed(() => true),
+      isInterruptedTerminal: computed(() => false),
+      lessonInterrupted: computed(() => true),
+      hasWrapup: computed(() => true),
+      bindings: computed(() => ({ learningPathId: 'lp_t', teachingSessionId: 'ts_2' })),
+      learnLessons: computed(() => twoLessonSet()),
+      pathMilestonesView: twoTasks,
+    });
+
+    expect(s.stageProgressParts('goal').status).toBe('');
+    expect(s.stageProgressParts('path').status).toBe('');
+    expect(s.stageProgressParts('wrapup').status).toBe('');
+    // 学习格：只标中断 + 已完成课数（1/2），不再把「已开始 2 节」读成 2/2 课
+    expect(s.stageProgressParts('learning')).toEqual({ status: '中断', metric: '1/2 课' });
+    expect(s.stageProgress('learning')).toBe('中断 · 1/2 课');
+    expect(s.stageProgress('wrapup')).toBe('2 篇');
+    // 完成阶段本身仍是 done，但不带中断前缀
+    expect(s.stageDone('goal')).toBe(true);
+    expect(s.stageDone('path')).toBe(true);
+  });
+
+  it('会话级中断停在 wrapup 且已有总结：总结格不得 ✓ + 中断，stageDone 必须让位给中断态', () => {
+    const s = build({
+      currentStage: computed(() => 'wrapup'),
+      isTerminal: computed(() => true),
+      isInterruptedTerminal: computed(() => true),
+      lessonInterrupted: computed(() => false),
+      hasWrapup: computed(() => true),
+      bindings: computed(() => ({ learningPathId: 'lp_t', teachingSessionId: 'ts_2' })),
+      learnLessons: computed(() => twoLessonSet().map((l) => ({ ...l, state: 'done' as const }))),
+      pathMilestonesView: twoTasks,
+    });
+
+    expect(s.stageDone('wrapup')).toBe(false);
+    expect(s.stageProgressParts('wrapup')).toEqual({ status: '中断', metric: '2 篇' });
+    expect(s.stageProgressParts('goal').status).toBe('');
+    expect(s.stageProgressParts('path').status).toBe('');
+    expect(s.stageProgressParts('learning').status).toBe('');
+  });
+
+  it('暂停也只标当前阶段：已走过的目标/路径不再写「已暂停」', () => {
+    const s = build({
+      currentStage: computed(() => 'learning'),
+      isPaused: computed(() => true),
+      bindings: computed(() => ({ learningPathId: 'lp_t' })),
+      learnLessons: computed(() => untouchedLessons(3)),
+    });
+
+    expect(s.stageProgressParts('goal').status).toBe('');
+    expect(s.stageProgressParts('path').status).toBe('');
+    expect(s.stageProgressParts('learning')).toEqual({ status: '已暂停', metric: '0/3 课' });
+  });
+
+  it('学习格读「已完成课数」：开始 2 节但只完成 1 节 → 1/2 课（此前读成 2/2 课）', () => {
+    const s = build({
+      currentStage: computed(() => 'learning'),
+      bindings: computed(() => ({ learningPathId: 'lp_t' })),
+      learnLessons: computed(() => twoLessonSet()),
+      pathMilestonesView: twoTasks,
+    });
+
+    expect(s.stageProgress('learning')).toBe('1/2 课');
+    // 路径进度与学习格同单位、同口径：均数已完成子任务（课），不再「个任务」vs「课」混用
+    expect(s.pathProgressText.value).toBe('全路径 1/2 课已完成');
+  });
+});

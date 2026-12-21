@@ -72,10 +72,12 @@ export interface MaterialLibraryStats {
   total: number;
   uploadCount: number;
   webCount: number;
-  /** 上传来源字节——配额口径（web 采集是系统缓存，不占配额）。 */
+  /** 上传来源字节（仅展示拆分用）。 */
   uploadBytes: number;
-  /** 全部资料字节（含 web）——仅展示参考。 */
+  /** 全部资料字节（含 web）。 */
   totalBytes: number;
+  /** 配额已用字节——与下方资料卡同源（全部资料，含 web 采集）。 */
+  usedBytes?: number;
   quotaBytes: number;
 }
 
@@ -124,6 +126,7 @@ export async function getMaterialLibrary(options: { includeUsage?: boolean } = {
           .filter((item) => item.origin !== 'web')
           .reduce((sum, item) => sum + (Number(item.size) || 0), 0),
         totalBytes: items.reduce((sum, item) => sum + (Number(item.size) || 0), 0),
+        usedBytes: items.reduce((sum, item) => sum + (Number(item.size) || 0), 0),
         quotaBytes: 0,
       },
   };

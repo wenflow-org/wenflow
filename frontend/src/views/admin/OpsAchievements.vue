@@ -24,7 +24,7 @@
           :options="defTypeOptions"
           size="sm"
           borderless
-          aria-label="按类别筛选成就定义"
+          aria-label="按类型筛选成就定义"
         />
         <MkFilterSearch
           v-else
@@ -43,13 +43,13 @@
     <div v-if="achTab === 'defs'" id="oa-panel-defs" role="tabpanel" aria-labelledby="oa-tab-defs" class="mk-card">
       <AdminSkeletonTable v-if="defsLoading && !defs.length" :cols="6" flat />
       <div v-else-if="defs.length" class="oa-defs">
-        <!-- 成就定义 = 配置表，不是 C 端徽章墙：单行表格、类别归组排序、中性标签，
+        <!-- 成就定义 = 配置表，不是 C 端徽章墙：单行表格、类型归组排序、中性标签，
              手动发放收进行尾 ⋯，低频动作不再铺满首屏。 -->
         <MkEmptyState
           v-if="!filteredDefs.length"
           min
-          title="该类别下暂无成就"
-          action-text="查看全部类别"
+          title="该类型下暂无成就"
+          action-text="查看全部类型"
           @action="defType = 'all'"
         />
         <div v-else class="mk-table-scroll oa-defs__scroll">
@@ -57,9 +57,9 @@
             <thead>
               <tr>
                 <th scope="col" class="ach-c-def-name">成就</th>
-                <th scope="col" class="ach-c-def-type">类别</th>
+                <th scope="col" class="ach-c-def-type">类型</th>
                 <th scope="col" class="ach-c-def-cond">触发条件</th>
-                <th scope="col" class="mk-num ach-c-def-xp">奖励成长值</th>
+                <th scope="col" class="mk-num ach-c-def-xp">成长值</th>
                 <th scope="col" class="mk-num ach-c-def-unlocked">已解锁</th>
                 <th scope="col" class="mk-th--right mk-c-act ach-c-def-act">操作</th>
               </tr>
@@ -75,7 +75,7 @@
                 <td><span class="mk-badge mk-badge--muted oa-type">{{ typeText(d.type) }}</span></td>
                 <td>
                   <span class="oa-cond" :title="reqTitle(d.requirement)">
-                    <template v-if="d.requirement.type === 'mastered_concepts'"><RouterLink class="ac-card__term" :to="glossaryTermLink('已掌握知识点')">已掌握知识点</RouterLink> {{ d.requirement.value }} 个</template><template v-else-if="d.requirement.type === 'custom'">{{ d.description || '由后台规则判定' }}</template><template v-else>{{ reqText(d.requirement) }}</template>
+                    <template v-if="d.requirement.type === 'mastered_concepts'">掌握 {{ d.requirement.value }} 个<RouterLink class="ac-card__term" :to="glossaryTermLink('已掌握知识点')">知识点</RouterLink></template><template v-else-if="d.requirement.type === 'custom'">{{ d.description || '由后台规则判定' }}</template><template v-else>{{ reqText(d.requirement) }}</template>
                   </span>
                 </td>
                 <td class="mk-num">+{{ d.xpReward }}</td>
@@ -101,6 +101,9 @@
             </tbody>
           </table>
         </div>
+        <!-- 能力边界说明（2026-12-21 走查）：后端只有静态定义 + 发放/撤回/重跑，没有定义编辑接口；
+             不挂假「编辑」入口，直接写明内置配置，避免用户把缺入口读成前端漏做。 -->
+        <p class="oa-defs__hint" role="note">成就定义为系统内置配置，暂不支持在线编辑；可手动发放，或在「解锁记录」中撤回。</p>
       </div>
       <MkEmptyState
         v-else-if="defsFailed" tone="error"
@@ -240,7 +243,7 @@
                 </div>
                 <!-- 成长值标签与成就定义卡的 .oa-xp 同款（2026-11-02 评审：同一枚奖励标签；XP → 成长值）
                      在定义页是蓝、在发放弹窗是绿） -->
-                <span class="oa-xp" :title="`奖励成长值 ${grantTarget?.xpReward}`">+{{ grantTarget?.xpReward }} 成长值</span>
+                <span class="oa-xp" :title="`成长值 ${grantTarget?.xpReward}`">+{{ grantTarget?.xpReward }} 成长值</span>
               </div>
               <!-- 2026-11-02 评审曾补一句「由发起入口确定，不可更换」防误读；2026-11-29 走查删除：
                    从成就卡点进来就是发这一枚，身份卡不挂单选控件，不需要额外说明。 -->
@@ -302,6 +305,7 @@ import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import AchIcon from './AchIcon.vue'
+import { DEF_TYPE_ORDER, formatRecordDescription, glossaryTermLink, reqText, reqThreshold, reqTitle, typeText } from './achievementDisplay'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import { useRowMenu } from './useRowMenu'
 
@@ -369,26 +373,17 @@ const defs = ref<AchievementDef[]>([])
 const defsLoading = ref(false)
 const defsFailed = ref(false)
 
-const typeText = (t: string) => ({ milestone: '里程碑', streak: '连续学习', completion: '完成度', mastery: '掌握', social: '社交' }[t] || t)
-/** 类别归组顺序：与成就图标语义一致，未知类型排在末尾（按名称兜底）。 */
-const DEF_TYPE_ORDER = ['milestone', 'streak', 'completion', 'mastery', 'social']
 const defType = ref('all')
 const defTypeOptions = computed(() => {
   const seen = new Set(defs.value.map((d) => d.type))
   const ordered = [...DEF_TYPE_ORDER.filter((t) => seen.has(t)), ...[...seen].filter((t) => !DEF_TYPE_ORDER.includes(t)).sort()]
   return [
-    { value: 'all', label: '全部类别' },
+    { value: 'all', label: '全部类型' },
     ...ordered.map((t) => ({ value: t, label: typeText(t) })),
   ]
 })
-/** 默认按「类别 + 门槛数值升序」排列（2026-12-05 验收）：
-    里程碑 1→10→50→100、连续 3→7→30 天、掌握 3→5→10 个；无门槛的 custom 规则排在本类末尾。
-    同门槛再按名称稳定排序，避免后端返回顺序变化导致整表跳动。 */
-const reqThreshold = (r: AchievementDef['requirement']) => {
-  if (r.type === 'custom') return Number.POSITIVE_INFINITY
-  const n = Number(r.value)
-  return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY
-}
+/* 默认按「类型 + 门槛数值升序」排列：里程碑 1→10→50→100、连续 3→7→30 天、掌握 3→5→10 个；
+   无门槛的 custom 规则排在本类末尾；同门槛按名称稳定排序（纯函数见 achievementDisplay.ts）。 */
 const filteredDefs = computed(() => {
   const rows = defType.value === 'all' ? defs.value : defs.value.filter((d) => d.type === defType.value)
   const rank = (t: string) => {
@@ -401,51 +396,6 @@ const filteredDefs = computed(() => {
     || a.name.localeCompare(b.name, 'zh')
   )
 })
-/** 记录副标题与定义页统一数字口径：去掉「第一个 / 第一条」中文序数。 */
-function formatRecordDescription(text: string | null | undefined) {
-  const src = (text || '').trim()
-  if (!src) return ''
-  /* 旧解锁记录的 description 是解锁当时抄下的快照：2026-10-23 前「掌握知识点」
-     叫 KTL（学习负荷，高＝坏），所以会看到与现有定义矛盾的 KTL达到5.0/7.0。
-     ktl_5/7/9 的阈值对应 3/5/10 个知识点（见 achievement-system.ts），只归一这组旧快照。 */
-  const normalized = src
-    .replace(/完成第一个任务/g, '完成 1 个任务')
-    .replace(/完成第一条学习路径/g, '完成 1 条路径')
-    .replace(/完成第一条路径/g, '完成 1 条路径')
-    .replace(/^连续 (\d+) 天学习$/, '连续学习 $1 天')
-  if (!/KTL\s*达到/.test(normalized)) return normalized
-  const mastered: Record<number, number> = { 5: 3, 7: 5, 9: 10 }
-  const toMastered = (v: string) => {
-    const n = mastered[Math.round(Number(v))]
-    return n ? `掌握 ${n} 个知识点` : `KTL达到${v}`
-  }
-  return normalized.replace(
-    /KTL\s*达到\s*(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?/g,
-    (_m, a: string, b?: string) => (b ? `${toMastered(a)} / ${toMastered(b)}` : toMastered(a)),
-  )
-}
-const reqText = (r: AchievementDef['requirement']) => {
-  const t = r.type
-  if (t === 'task_count') return `完成 ${r.value} 个任务`
-  if (t === 'streak_days') return `连续学习 ${r.value} 天`
-  if (t === 'path_completion') return `完成 ${r.value} 条路径`
-  if (t === 'mastered_concepts') return `掌握 ${r.value} 个知识点`
-  return `按后台规则判定`
-}
-/** 术语 → 术语表深链：?q= 由 AdminGlossary 读取并预填搜索，让成就卡里的裸缩写可点可查
-    （此前术语解释只塞在 title 悬停里，不可发现也不可点，走查 #32） */
-function glossaryTermLink(term: string) {
-  return { path: '/admin/glossary', query: { q: term } }
-}
-/** 条件列的补充说明：展开本行未显示的判定口径（掌握度阈值等） */
-const reqTitle = (r: AchievementDef['requirement']) => {
-  if (r.type === 'mastered_concepts') return `记忆痕迹中掌握度 ≥ 80% 且真实提取过的知识点达到 ${r.value} 个`
-  if (r.type === 'task_count') return `累计完成 ${r.value} 个学习任务`
-  if (r.type === 'streak_days') return `连续学习天数达到 ${r.value} 天`
-  if (r.type === 'path_completion') return `完成 ${r.value} 条学习路径`
-  return '由后台规则判定（未在本页展开具体阈值）'
-}
-
 async function loadDefs() {
   defsLoading.value = true
   defsFailed.value = false
@@ -592,7 +542,7 @@ function menuRevoke(r: AchievementRecord & { busy?: boolean }) {
 async function revoke(r: AchievementRecord & { busy?: boolean }) {
   const ok = await askConfirm({
     title: '撤回成就',
-    message: `确认撤回「${r.title}」（${r.user?.name || '未知学习者'}）？\n将扣回 ${r.xpReward} XP。`,
+    message: `确认撤回「${r.title}」（${r.user?.name || '未知学习者'}）？\n将扣回 ${r.xpReward} 成长值。`,
     confirmText: '撤回',
     busy: true,
   })
@@ -689,7 +639,7 @@ async function confirmGrant() {
   try {
     await adminAchievementsApi.grant(grantUserId.value, grantTarget.value.id)
     grantOpen.value = false
-    toast.success(`已向学习者发放「${grantTarget.value.name}」（+${grantTarget.value.xpReward} XP）`)
+    toast.success(`已向学习者发放「${grantTarget.value.name}」（+${grantTarget.value.xpReward} 成长值）`)
     void loadDefs()
     if (achTab.value === 'records') void reloadRecords()
     else recordsStale.value = true
@@ -743,6 +693,8 @@ onMounted(() => {
 
 /* 成就定义：单行配置表（2026-12-04 撤卡片墙） */
 .oa-defs { padding: 0; min-width: 0; }
+/* 内置配置说明：定义来自代码常量，后端没有编辑接口——不挂假「编辑」入口，写清能力边界。 */
+.oa-defs__hint { margin: 10px 2px 2px; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-faint); }
 /* 面板本身允许收缩：表格宽于视口时由 .oa-defs__scroll 内部横滚，
    不能把 min-content 反推给页面（2026-12-05 验收 P1：操作列/顶栏右侧被顶出视口）。 */
 #oa-panel-defs,
@@ -761,7 +713,7 @@ onMounted(() => {
 .oa-defs-table .ach-c-def-unlocked { width: 10%; }
 .oa-defs-table .ach-c-def-act { width: 17%; }
 /* 4K（2026-12-12 多分辨率走查）：百分比在 3840 下仍把「操作」撑到 ~595px（列里只有一枚「…」），
-   奖励成长值 / 已解锁也各占 200+。宽屏改短列定宽，剩余宽度全部给触发条件。 */
+   成长值 / 已解锁也各占 200+。宽屏改短列定宽，剩余宽度全部给触发条件。 */
 @media (min-width: 2200px) {
   .oa-defs-table .ach-c-def-name { width: 26%; }
   .oa-defs-table .ach-c-def-type { width: 160px; }

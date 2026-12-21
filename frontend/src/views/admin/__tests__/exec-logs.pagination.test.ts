@@ -719,6 +719,35 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     expect(q.agentId).toBe('a1');
   });
 
+  it('关键词无匹配 → CTA 为「清空关键词」，不再错给「查看全部时间」（2026-12-21 R10）', async () => {
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const w = await mountExecAt('/admin/execution-logs?q=zzznomatch999');
+    await nextTick();
+    const btn = w.find('.mk-empty__action');
+    expect(btn.text()).toBe('清空关键词');
+    await btn.trigger('click');
+    await flushPromises();
+    const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(q.keyword).toBeUndefined();
+    expect(q.timeRange).toBe('week');
+  });
+
+  it('关键词 + 其它筛选无匹配 → CTA「重置筛选」并真正清掉筛选（2026-12-21 R10）', async () => {
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const w = await mountExecAt('/admin/execution-logs?q=zzznomatch999&agent=a1');
+    await nextTick();
+    const btn = w.find('.mk-empty__action');
+    expect(btn.text()).toBe('重置筛选');
+    await btn.trigger('click');
+    await flushPromises();
+    const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(q.keyword).toBeUndefined();
+    expect(q.agentId).toBeUndefined();
+    expect(q.timeRange).toBe('week');
+  });
+
   it('首载骨架：无行时占满卡片剩余高度，并留出分页位（避免卡底大片空白）', async () => {
     liveLogsLoading.value = true;
     liveLogsFiltered.value = [];

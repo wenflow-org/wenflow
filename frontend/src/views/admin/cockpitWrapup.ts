@@ -57,6 +57,16 @@ export function buildLessonWrapup(detail: Record<string, unknown> | null) {
   }
 }
 
+/** 当前会话是否已落总结（舞台两处字段任一）。单源：useCockpitWrapup.hasWrapup 与
+ *  buildLearnLessons 的当前课堂兜底共用，避免「步点数到、逐课课头读不到」。 */
+export function sessionHasWrapup(
+  stageResults: Record<string, unknown>,
+  stageStatus: Record<string, Record<string, unknown>>,
+): boolean {
+  const teaching = (stageResults.teaching || {}) as Record<string, unknown>
+  return !!(stageStatus.learning?.wrapup || teaching.wrapup)
+}
+
 export function useCockpitWrapup(
   stageResults: ComputedRef<Record<string, unknown>>,
   stageStatus: ComputedRef<Record<string, Record<string, unknown>>>,
@@ -64,8 +74,7 @@ export function useCockpitWrapup(
   selectedWrapup?: ComputedRef<Record<string, unknown> | null | undefined>
 ) {
   const hasWrapup = computed(() => {
-    const teaching = (stageResults.value.teaching || {}) as Record<string, unknown>
-    return !!(stageStatus.value.learning?.wrapup || teaching.wrapup)
+    return sessionHasWrapup(stageResults.value, stageStatus.value)
   })
 
   /* Wrapup 分页内容：summary/evaluation 结构化对象 → 字段卡（C4/遗留项 2），字符串保持原样 */

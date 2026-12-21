@@ -101,7 +101,7 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
     liveExtraProfiles.value = [];
     liveAnnouncements.value = [];
     liveSpans.value = [];
-    liveOpsPending.value = { feedback: 0, paths: 0, loaded: false };
+    liveOpsPending.value = { feedback: 0, loaded: false };
     liveHealthAbnormal.value = null;
     liveVirtualRunStats.value = { ...liveVirtualRunStats.value, running: 0 };
   });
@@ -111,7 +111,7 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
   });
 
   it('只保留待办 / 健康异常 / 执行失败三类动态角标', () => {
-    liveOpsPending.value = { feedback: 2, paths: 1, loaded: true };
+    liveOpsPending.value = { feedback: 2, loaded: true };
     liveHealthAbnormal.value = 6;
     liveAnnouncements.value = [
       { status: 'published' } as never,
@@ -123,11 +123,20 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
       { status: 'err' } as TraceSpan
     ];
     expect(liveNavBadges.value).toEqual({
-      // 2 反馈 + 1 失败路径 + 1 草稿公告；死信不计入运营角标（归健康中心 health.abnormal）
-      'ops-hub': '4',
+      // 2 反馈 + 1 草稿公告 = 运营中心页签可见角标之和；失败路径与死信都不再计入运营角标
+      'ops-hub': '3',
       'health-center': '6',
       'execution-logs': '2'
     });
+  });
+
+  /* 2026-12-21 R10：运营中心角标只能等于页签可见角标之和（反馈待处理 + 草稿公告）。
+     此前还加了一路「生成失败路径」，但运营中心没有它的页签/落点 → 侧栏 3 对不上任何页签。 */
+  it('运营中心角标 = 反馈待办 + 草稿公告（不含无落点的失败路径）', () => {
+    liveOpsPending.value = { feedback: 2, loaded: true };
+    liveAnnouncements.value = [{ status: 'published' } as never, { status: 'draft' } as never];
+    expect(liveNavBadges.value['ops-hub']).toBe('3');
+    expect(liveOpsPending.value).not.toHaveProperty('paths');
   });
 
   it('静态总数不再挂角标：虚拟学习者总数 / Skill 数量都不产生 badge', () => {
@@ -139,7 +148,7 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
   /* 2026-12-11 走查：死信只由健康中心角标承载（health.abnormal 含 runtime-outbox-dead）。
      运营中心页内没有死信落点，不能再让 ops-hub 挂一个点进去找不到的「1」。 */
   it('死信只走健康中心角标：运营待办为 0 时 ops-hub 不挂，health-center 挂 1', () => {
-    liveOpsPending.value = { feedback: 0, paths: 0, loaded: true };
+    liveOpsPending.value = { feedback: 0, loaded: true };
     liveHealthAbnormal.value = 1;
     expect(liveNavBadges.value).toEqual({ 'health-center': '1' });
   });

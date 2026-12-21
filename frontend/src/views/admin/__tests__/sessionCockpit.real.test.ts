@@ -1790,3 +1790,124 @@ describe('SessionCockpit 阶段页签字重与读数字体', () => {
     expect(rule('.cp-steptab__num')).toContain('var(--mk-ink-soft)')
   })
 });
+
+/**
+ * R10 路径详情（gc_1797350428319_y3ld5uf 同类）：真实教学会话控制台，2 节课
+ * （第 1 课完成、第 2 课 timeout 且落了 summary-only 降级总结，任务未完成）、4 个里程碑。
+ * 旧实现同屏：✓ 目标 中断 · N 轮 / ✓ 路径 中断 · 4 阶段 / ✓ 总结 中断 · 2 篇；
+ * 步点「总结 2 篇」与课头「本课尚未生成总结」并存；路径「1/2 个任务」vs 学习「2/2 课」。
+ */
+function r10PathTimeoutPayload() {
+  const payload = realTeachingPayload();
+  const d = payload.data;
+  d.path.title = 'R10 同型路径';
+  d.path.totalMilestones = 4;
+  d.path.completedMilestones = 1;
+  d.path.milestones = [
+    {
+      stageNumber: 1, title: '阶段一', description: '', status: 'active',
+      tasks: [
+        { id: 'task_1', title: '第 1 课', status: 'completed', completed: true },
+        { id: 'task_2', title: '第 2 课', status: 'in_progress', completed: false },
+      ],
+    },
+    { stageNumber: 2, title: '阶段二', description: '', status: 'locked', tasks: [] },
+    { stageNumber: 3, title: '阶段三', description: '', status: 'locked', tasks: [] },
+    { stageNumber: 4, title: '阶段四', description: '', status: 'locked', tasks: [] },
+  ];
+  d.stageResults.path = d.path;
+  d.runtime.status = 'timeout';
+  d.runtime.currentStage = 'wrapup';
+  d.runtime.stageStatus.learning.status = 'timeout';
+  d.runtime.stageStatus.learning.wrapup = { status: 'summary-only' };
+  d.runtime.stageStatus.learning.currentTaskId = 'task_2';
+  d.runtime.stageStatus.learning.teachingSessionId = 'ts_real_1';
+  d.runtime.bindings.currentTaskId = 'task_2';
+  d.runtime.bindings.teachingSessionId = 'ts_real_1';
+  d.teaching.status = 'timeout';
+  d.teaching.taskId = 'task_2';
+  d.teaching.wrapup = {
+    status: 'summary-only',
+    summary: { topicSummary: '第 2 课降级总结正文', learningEvaluation: '未生成学习评价。' },
+    sources: { summary: 'fallback' },
+  };
+  d.stageResults.teaching.taskRuntime = { status: 'timeout' };
+  d.stageResults.teaching.wrapup = d.teaching.wrapup;
+  d.stageResults.teaching.teachingSessionId = 'ts_real_1';
+  d.stageResults.teaching.currentTaskId = 'task_2';
+  d.stageResults.teaching.teachingSessionHistory = [
+    { teachingSessionId: 'ts_real_1', taskId: 'task_2', taskTitle: '第 2 课', status: 'timeout', hasWrapup: true, startTime: '2026-12-20T08:00:00.000Z' },
+    { teachingSessionId: 'ts_1', taskId: 'task_1', taskTitle: '第 1 课', status: 'completed', hasWrapup: true, startTime: '2026-12-20T07:00:00.000Z' },
+  ];
+  return payload;
+}
+
+describe('R10 路径详情：步骤条/课头/总结同源', () => {
+  it('课堂 timeout、currentStage=wrapup：只学习格挂中断、无 ✓+中断；课头与总结步点同判', async () => {
+    getRealSessionConsole.mockResolvedValue(r10PathTimeoutPayload());
+    const wrapper = await mountCockpit('session-real', 'ts_real_1');
+    const steps = wrapper.findAll('.cp-steptab');
+    const byName = (name: string) => steps.find((s) => s.find('.cp-steptab__name').text() === name)!;
+    const goal = byName('目标');
+    const path = byName('路径');
+    const learning = byName('学习');
+    const wrapup = byName('总结');
+
+    // 完成阶段不得 ✓+中断 同框；整条步骤条只有学习格一个「中断」
+    expect(wrapper.findAll('.cp-steptab--done .cp-steptab__flag')).toHaveLength(0);
+    expect(wrapper.findAll('.cp-steptab__flag').map((f) => f.text())).toEqual(['中断']);
+    expect(learning.find('.cp-steptab__flag').text()).toBe('中断');
+    expect(learning.find('.cp-steptab__metric').text()).toBe('1/2 课');
+    expect(learning.classes()).toContain('cp-steptab--active');
+    expect(learning.classes()).not.toContain('cp-steptab--done');
+    expect(goal.find('.cp-steptab__flag').exists()).toBe(false);
+    expect(path.find('.cp-steptab__flag').exists()).toBe(false);
+    expect(wrapup.find('.cp-steptab__flag').exists()).toBe(false);
+    expect(wrapup.find('.cp-steptab__metric').text()).toBe('2 篇');
+    // 标题不再复读「中断 · 中断」
+    expect(learning.attributes('title')).toContain('学习 · 中断 · 1/2 课');
+    expect(learning.attributes('title')).not.toContain('中断 · 中断');
+    // 路径进度与学习格统一为「课 / 已完成」，不再「1/2 个任务」vs「2/2 课」
+    expect(wrapper.find('.mk-hero__pills').text()).toContain('全路径 1/2 课已完成');
+
+    await learning.trigger('click');
+    await settle();
+    const bar = wrapper.find('.cp-lesson-bar');
+    expect(bar.text()).toContain('查看本课总结');
+    expect(bar.text()).not.toContain('本课尚未生成总结');
+    expect(wrapper.find('.cp-lesson-head').text()).toContain('第 2 课');
+    expect(wrapper.find('.cp-lesson-head').text()).toContain('中断，可恢复');
+
+    // 总结页：第 2 课的降级总结可显示，且步点「2 篇」= 课表里可点的 2 节
+    await wrapper.findAll('.cp-steptab')[3].trigger('click');
+    await settle();
+    expect(wrapper.findAll('.cp-wrapup-lessons__item').filter((b) => b.attributes('disabled') === undefined)).toHaveLength(2);
+    expect(wrapper.find('.cp-wrapup-detail').text()).toContain('第 2 课降级总结正文');
+    expect(wrapper.find('.cp-wrapup-detail').text()).toContain('降级总结');
+    wrapper.unmount();
+  });
+
+  it('纯会话级 timeout 停在 wrapup（课堂未中断）且已有总结：总结格为 ●+中断，不与 ✓ 同框', async () => {
+    const payload = r10PathTimeoutPayload();
+    payload.data.runtime.stageStatus.learning.status = 'completed';
+    payload.data.teaching.status = 'completed';
+    payload.data.stageResults.teaching.taskRuntime = { status: 'completed' };
+    payload.data.runtime.stageStatus.learning.wrapup = { status: 'complete' };
+    payload.data.stageResults.teaching.wrapup = { status: 'complete', summary: { topicSummary: '完整总结' }, sources: { summary: 'model' } };
+    payload.data.stageResults.teaching.teachingSessionHistory = [
+      { teachingSessionId: 'ts_real_1', taskId: 'task_2', taskTitle: '第 2 课', status: 'completed', hasWrapup: true },
+      { teachingSessionId: 'ts_1', taskId: 'task_1', taskTitle: '第 1 课', status: 'completed', hasWrapup: true },
+    ];
+    getRealSessionConsole.mockResolvedValue(payload);
+    const wrapper = await mountCockpit('session-real', 'ts_real_1');
+    const steps = wrapper.findAll('.cp-steptab');
+    expect(steps[3].find('.cp-steptab__flag').text()).toBe('中断');
+    expect(steps[3].classes()).toContain('cp-steptab--active');
+    expect(steps[3].classes()).not.toContain('cp-steptab--done');
+    expect(wrapper.findAll('.cp-steptab--done .cp-steptab__flag')).toHaveLength(0);
+    expect(steps[0].find('.cp-steptab__flag').exists()).toBe(false);
+    expect(steps[1].find('.cp-steptab__flag').exists()).toBe(false);
+    expect(steps[2].find('.cp-steptab__flag').exists()).toBe(false);
+    wrapper.unmount();
+  });
+});

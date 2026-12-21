@@ -120,6 +120,36 @@ describe('学习状态页 P1 一致性（2026-12-20）', () => {
     expect(empty.text()).not.toContain('完成第一次学习后');
     expect(w.find('.guide__plan').text()).toContain('继续「');
     expect(w.find('.advisory').text()).toContain('调控建议');
+    // R10：曲线卡不再给第二个同义「去开始学习」主入口——已有记录时改为互补的「查看学习记录」，
+    // 「继续学习」只由下方调控建议给一次（单一主入口 / 明确分工）
+    expect(empty.text()).not.toContain('去开始学习');
+    expect(empty.find('.chart__empty-link').text()).toContain('查看学习记录');
+    expect(empty.find('.chart__empty-link').attributes('to')).toBe('/user/learning-history');
+    expect(w.findAll('.chart__empty-cta').length).toBe(0);
+    expect(w.findAll('.adv-btn--primary').map((n) => n.text())).toEqual(['继续学习']);
+  });
+
+  it('尚无学习记录时曲线空态保留「去开始学习」：此时调控建议没有同义主入口', async () => {
+    mockApi({
+      trends: [],
+      sessions: [],
+      // 仅有未掌握的知识点：页面不是整页空态，但还没有任何学习记录
+      nodes: [{ stability: 'unknown', masteryScore: 0.1 }],
+      paths: [],
+      guidance: guidancePayload({ copy: { todayActions: [], warningCopy: '' }, summary: {}, decisions: [] })
+    });
+    const w = mount(V2LearningState);
+    await flushPromises();
+
+    expect(w.find('.state__hero').exists()).toBe(false);
+    const empty = w.find('.chart__empty--first');
+    expect(empty.exists()).toBe(true);
+    expect(empty.text()).toContain('完成第一次学习后');
+    expect(empty.text()).not.toContain('查看学习记录');
+    expect(empty.find('.chart__empty-link').exists()).toBe(false);
+    expect(empty.find('.chart__empty-cta').text()).toBe('去开始学习');
+    expect(empty.find('.chart__empty-cta').attributes('to')).toBe('/learning-paths');
+    expect(w.find('.adv-btn--primary').exists()).toBe(false);
   });
 
   it('调控建议「继续…」用学习台同源课节名（paths→pickCurrentTask），不用阶段名；链接直达当前课节', async () => {

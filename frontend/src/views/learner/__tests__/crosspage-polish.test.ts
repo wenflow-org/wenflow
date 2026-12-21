@@ -35,6 +35,8 @@ const state = read('../V2LearningState.vue');
 const dash = read('../V2Dashboard.vue');
 const paths = read('../V2LearningPaths.vue');
 const history = read('../V2LearningHistory.vue');
+/* R10：月份限定词（isCurrentMonth → 本月 / N月）随按月数据 composable 拆出，断言改读该源 */
+const historyMonth = read('../useLearningHistoryMonth.ts');
 const shell = read('../../../components/user/CapabilityShell.vue');
 const listbox = read('../../../components/mk/useListbox.ts');
 
@@ -317,7 +319,7 @@ describe('学习历史：Tab 栏、双栏与格子', () => {
     /* 日历卡内的月份限定词保留（当月写「本月」，翻到历史月写「N月」），
        且时长与学习状态页同口径切小时 */
     expect(live).toContain('{{ monthScopeLabel }} <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}');
-    expect(live).toContain("isCurrentMonth.value ? '本月'");
+    expect(historyMonth).toContain("isCurrentMonth.value ? '本月'");
     expect(live).toContain('function fmtMinutes(');
   });
 

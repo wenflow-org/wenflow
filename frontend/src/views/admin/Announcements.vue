@@ -100,7 +100,7 @@
               @click="toggleAnSort('expires')"
             ><button type="button" class="mk-th__btn" @click.stop="toggleAnSort('expires')">过期<span class="mk-th__caret" aria-hidden="true"></span></button></th>
             <th scope="col" class="ann-c-author">创建人</th>
-            <th class="mk-th--right mk-c-act" scope="col">操作</th>
+            <th class="mk-c-act ann-c-act" scope="col">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -265,7 +265,7 @@
           <!-- 统一关闭路径：提交中禁关（此前绕过 closeCreate，与 Esc/遮罩/✕ 的守卫不一致） -->
           <button type="button" class="mk-btn" @click="closeCreate">取消</button>
           <template v-if="editingId">
-            <button type="button" class="mk-btn mk-btn--primary" :disabled="creating || !formComplete" @click="saveEdit()">
+            <button type="button" class="mk-btn mk-btn--primary" :disabled="creating || !formComplete || !formDirty" @click="saveEdit()">
               {{ creating ? '保存中…' : '保存修改' }}
             </button>
           </template>
@@ -317,6 +317,7 @@ import MkDateTime from '@/components/mk/MkDateTime.vue'
 import Pagination from './Pagination.vue'
 import { Megaphone } from 'lucide-vue-next'
 import { NOTICE_TITLE_MAX } from '@/utils/noticeTitle'
+import { fmtAppDate as fmtDate } from './appDate'
 /** 嵌入模式：作为「通知与公告」页「公告」tab 渲染（仅去掉外层壳，状态条/新建/编辑弹窗保留）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
@@ -681,6 +682,8 @@ function setExpiresInDays(days: number): void {
 
 async function saveEdit() {
   if (creating.value) return
+  // 未改动不提交（按钮已禁用，这里兜底防 Enter/程序化触发）
+  if (!formDirty.value) return
   errors.value = {}
   if (!form.value.title.trim()) errors.value.title = '请输入标题'
   if (!form.value.body.trim()) errors.value.body = '请输入正文'
@@ -745,14 +748,6 @@ const audienceText = (a: AnnouncementAudience) => ({ all: '全部', learner: '�
 const audienceBadge = (a: AnnouncementAudience) => (a === 'admin' ? 'mk-badge--warn' : a === 'learner' ? 'mk-badge--info' : 'mk-badge--muted')
 const statusText = (r: Row) => (r.status === 'published' ? (r.expiresAt && new Date(r.expiresAt).getTime() <= Date.now() ? '已过期' : '生效中') : r.status === 'draft' ? '草稿' : '已下线')
 const statusBadge = (r: Row) => (statusText(r) === '生效中' ? 'mk-badge--ok' : statusText(r) === '已过期' ? 'mk-badge--muted' : r.status === 'draft' ? 'mk-badge--info' : 'mk-badge--muted')
-/** 绝对日期：2026-08-06 14:30（公告管理需要精确时间，相对时间入 tooltip） */
-function fmtDate(iso: string | null): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
 /** 过期列：未来显示「剩 X 天/小时」，已过显示「已过期」（timeAgo 对未来一律「刚刚」，误导） */
 function expiresTone(iso: string): string {
   const t = new Date(iso).getTime()
@@ -797,6 +792,9 @@ function expiresLabel(iso: string): string {
 /* 2026-12-12 1280 走查：公告标题是主列，自动布局却把它压到 98px，而日期列各占 ~190px
    （单行日期只需要 ~130）。给标题列下限，日期列由自动布局回落到内容宽。 */
 .ann-table .ann-c-title { min-width: 220px; }
+/* 操作列：表头与动作组一律左对齐（原先表头右对齐只压在 ⋯ 上） */
+ .ann-table .ann-c-act { text-align: left; }
+ .ann-table .an-td-actions .mk-actions { justify-content: flex-start; }
 .an-body {
   max-width: 380px;
   display: -webkit-box;
@@ -878,7 +876,8 @@ function expiresLabel(iso: string): string {
   .ann-table .ann-c-published { width: 11%; }
   .ann-table .ann-c-expires { width: 11%; }
   .ann-table .ann-c-author { width: 6%; }
-  .ann-table .mk-c-act { width: 7%; }
+  /* 2026-12-21 R10：7% 在 2000px 档只有 ~110px，装不下「发布 编辑 ⋯」整组；加到 9% 并保底 140px */
+  .ann-table .mk-c-act { width: 9%; min-width: 140px; }
   .an-body { max-width: 480px; }
   .an-severity { gap: var(--wf-space-2); }
   .an-sev { padding: 8px 16px; font-size: var(--mk-fs-micro); }

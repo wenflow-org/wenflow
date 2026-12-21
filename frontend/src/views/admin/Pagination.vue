@@ -69,6 +69,7 @@ import { totalPagesOf } from './live'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import { resolveVisualScale } from '@/utils/zoom'
 import { localStorageSafe } from '@/utils/storage'
+import { markPageSizeRestore, clearPageSizeRestore } from '@/utils/pageSizeMemory'
 
 const props = withDefaults(
   defineProps<{
@@ -203,7 +204,10 @@ watch(
     const remembered = readRememberedPageSize()
     if (remembered == null || remembered === props.pageSize) return
     if (!props.sizes.includes(remembered)) return
+    // 只改本页 pageSize，不把全局记忆写成 URL 的 ?size=（由 useListQueryState 识别并跳过回写）
+    markPageSizeRestore()
     emit('update:pageSize', remembered)
+    queueMicrotask(clearPageSizeRestore)
   },
   { immediate: true }
 )

@@ -73,8 +73,45 @@ function unwrapToResult(value: unknown): string {
   return '';
 }
 
+/**
+ * PDF 的「物理页序号 → 页标签」映射（officeparser 把 getPageLabels() 写在 page 节点 metadata.pageLabel）。
+ * 带封面/目录的 PDF 常见「物理第 3 页 = 印刷页码 1」，只报物理页码就是错位。
+ */
+export function collectPdfPageLabels(astContent: unknown): Map<number, string> {
+  const labels = new Map<number, string>();
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child);
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    const meta = record.metadata as Record<string, unknown> | undefined;
+    if (record.type === 'page' && meta && typeof meta.pageNumber === 'number') {
+      const label = typeof meta.pageLabel === 'string' ? meta.pageLabel.trim() : '';
+      if (label) labels.set(meta.pageNumber, label);
+    }
+    if (record.children) walk(record.children);
+  };
+  walk(astContent);
+  return labels;
+}
+
+/** 从 chunk metadata 解析锚点位置：PDF 优先用印刷页标签，再回退物理页码/幻灯片/工作表。 */
+export function resolveAnchorLocation(
+  meta: Record<string, unknown>,
+  pageLabels?: ReadonlyMap<number, string>
+): string {
+  if (typeof meta.pageNumber === 'number' && pageLabels?.has(meta.pageNumber)) {
+    return String(pageLabels.get(meta.pageNumber)).trim();
+  }
+  return String(
+    meta.pageLabel ?? meta.pageNumber ?? meta.slideNumber ?? meta.sheetName ?? ''
+  ).trim();
+}
+
 /** 章节锚点：officeparser chunks 带 closestHeading + 页码/幻灯片号/工作表名。 */
-function extractAnchors(chunks: unknown): DocumentAnchor[] {
+function extractAnchors(chunks: unknown, pageLabels?: ReadonlyMap<number, string>): DocumentAnchor[] {
   if (!Array.isArray(chunks)) return [];
   const anchors: DocumentAnchor[] = [];
   for (const chunk of chunks) {
@@ -84,9 +121,7 @@ function extractAnchors(chunks: unknown): DocumentAnchor[] {
       ? (record.metadata as Record<string, unknown>)
       : {};
     const heading = String(meta.closestHeading || '').trim();
-    const location = String(
-      meta.pageNumber ?? meta.slideNumber ?? meta.sheetName ?? ''
-    ).trim();
+    const location = resolveAnchorLocation(meta, pageLabels);
     const text = String(record.text || '').trim();
     if (!text) continue;
     anchors.push({
@@ -294,7 +329,10 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
   let anchors: DocumentAnchor[] = [];
   try {
     const chunks = await withTimeout(Promise.resolve(ast?.to?.('chunks')), PARSE_TIMEOUT_MS, abortController);
-    anchors = extractAnchors((chunks as Record<string, unknown>)?.value ?? chunks);
+    anchors = extractAnchors(
+      (chunks as Record<string, unknown>)?.value ?? chunks,
+      collectPdfPageLabels(ast?.content)
+    );
   } catch {
     anchors = [];
   }

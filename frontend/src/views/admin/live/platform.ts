@@ -8,7 +8,6 @@ import {
   adminPlatformSettingsApi,
   adminAnnouncementsApi,
   adminFeedbackApi,
-  adminLearningContentApi,
   adminHealthCenterApi
 } from '@/api/adminApi'
 import { liveSpans } from '../store'
@@ -66,53 +65,42 @@ export interface LiveAnnouncement {
 export const liveAnnouncements = ref<LiveAnnouncement[]>([])
 
 /**
- * 运营待办两域读数（反馈 / 失败路径）：侧栏「运营中心」角标的数据源。
+ * 运营待办读数（反馈）：侧栏「运营中心」角标的数据源。
  *
  * 2026-11-01 外部评审：角标原先是「已发布公告数」——发得越多角标越大，而落地页顶部
  * 读数带写「待处理反馈 3」，同屏两个数各说各话，且角标语义（数据量）被读成了待办量。
- * 改为与运营中心页级读数带同口径的域之和（草稿公告由 liveAnnouncements 补），
+ * 改为与运营中心可见待办同口径的域之和（草稿公告由 liveAnnouncements 补），
  * 全 0 时角标不挂（「没有要处理的」不需要一个 0 占着导航）。
  *
  * 2026-12-11 走查：死信不再计入本角标，也从本聚合里移除。健康中心的
  * runtime-outbox-dead 检查项已经把 deadCount 计入 health.abnormal，处置卡也在健康中心；
  * 运营中心自 2026-12-05 撤掉页级读数带后没有任何死信落点——再挂进运营角标，
  * 用户点进运营中心只会看到「1」却找不到对应的那 1 条，唯一去处仍是健康中心。
+ *
+ * 2026-12-21 R10：失败路径同样从运营角标剔除。运营中心页签只有「反馈 / 公告」两个
+ * 待办角标（2026-12-05 方案 A），失败路径没有页签、没有落点，留在角标里就会变成
+ * 「侧栏 3 = 反馈 2 + 看不见的失败路径 1」。它仍由平台总览「教学闭环 · 失败 N」
+ * 呈现并直达学习路径的失败筛选，不丢；只是不再冒充运营中心的可点待办。
  */
-export const liveOpsPending = ref<{ feedback: number; paths: number; loaded: boolean }>({
+export const liveOpsPending = ref<{ feedback: number; loaded: boolean }>({
   feedback: 0,
-  paths: 0,
   loaded: false
 })
 
-/** 两域计数并行拉取：任一端点失败只让对应域保持原值，两域全失败才向上抛（角标整体不可信） */
 async function fetchLiveOpsPending(): Promise<void> {
-  const [fr, sr] = await Promise.allSettled([
-    adminFeedbackApi.list({ limit: 1, status: 'new' }),
-    adminLearningContentApi.getStats()
-  ])
-  const next = { ...liveOpsPending.value }
-  if (fr.status === 'fulfilled') {
-    // 信封 { success, data: [...], pagination: { total } }：total 与 data 平级（同 OpsHub 口径）
-    const body = (fr.value.data ?? {}) as { pagination?: { total?: number } }
-    next.feedback = Number(body.pagination?.total ?? 0)
-  }
-  if (sr.status === 'fulfilled') {
-    const s = (sr.value.data?.data ?? sr.value.data) as { byStatus?: { failed?: number } } | null
-    next.paths = Number(s?.byStatus?.failed ?? 0)
-  }
-  const anyOk = [fr, sr].some((r) => r.status === 'fulfilled')
-  liveOpsPending.value = { ...next, loaded: anyOk }
-  if (!anyOk && fr.status === 'rejected') throw fr.reason
+  // 信封 { success, data: [...], pagination: { total } }：total 与 data 平级（同 OpsHub 口径）
+  const res = await adminFeedbackApi.list({ limit: 1, status: 'new' })
+  const body = (res.data ?? {}) as { pagination?: { total?: number } }
+  liveOpsPending.value = { feedback: Number(body.pagination?.total ?? 0), loaded: true }
 }
 
 /**
- * 运营中心页自己也在拉这两个域（页签角标要实时值）：拉到后回写共享读数，
+ * 运营中心页自己也在拉这个域（页签角标要实时值）：拉到后回写共享读数，
  * 免得侧栏角标要点两次刷新才跟上页内数字。传 null 表示该域本轮失败、保留旧值。
  */
-export function setLiveOpsPendingCounts(part: Partial<{ feedback: number | null; paths: number | null }>): void {
+export function setLiveOpsPendingCounts(part: Partial<{ feedback: number | null }>): void {
   const next = { ...liveOpsPending.value }
   if (part.feedback != null) next.feedback = part.feedback
-  if (part.paths != null) next.paths = part.paths
   liveOpsPending.value = { ...next, loaded: true }
 }
 
@@ -129,11 +117,11 @@ async function fetchLiveHealthAbnormal(): Promise<void> {
 /** 侧栏导航徽章：只保留动态异常（待办 / 健康异常 / 近 7 天失败），0 与未读数不挂。 */
 export const liveNavBadges = computed<Record<string, string>>(() => {
   const out: Record<string, string> = {}
-  // 运营中心角标 = 待办件数（反馈 / 失败路径 / 草稿公告）。死信不计入：它归健康中心，
-  // 且已由 runtime-outbox-dead 计入 health.abnormal（2026-12-11 走查，见 liveOpsPending 注释）。
+  // 运营中心角标 = 页签上可见的待办件数（待处理反馈 / 草稿公告）。死信与失败路径不计入：
+  // 它们不在运营中心页签里，点进来找不到对应计数（见 liveOpsPending 注释）。
   const drafts = liveAnnouncements.value.filter((a) => a.status === 'draft').length
   const p = liveOpsPending.value
-  const pending = p.feedback + p.paths + drafts
+  const pending = p.feedback + drafts
   if (pending > 0) out['ops-hub'] = String(pending)
   // 健康异常：health.abnormal（error/warn，不含 info）。null = 未读到，不冒充 0。
   const healthAbnormal = liveHealthAbnormal.value

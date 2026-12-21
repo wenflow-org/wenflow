@@ -19,6 +19,15 @@ export const LEGACY_ACHIEVEMENT_TITLES: Readonly<Record<string, readonly string[
   ktl_9: ['知识宗师'],
 };
 
+/**
+ * 旧分类兼容（2026-12-21）：『速成高手』原挂在 mastery（掌握）下，现归入 efficiency
+ * （学习效率）。历史解锁记录的 type 仍是 mastery，读取归一 / 判重 / 计数时把旧分类
+ * 当作同一成就的别名，避免旧记录被当成未解锁或漏计。
+ */
+export const LEGACY_ACHIEVEMENT_TYPES: Readonly<Record<string, readonly string[]>> = {
+  speed_learner: ['mastery'],
+};
+
 /** 成就解锁记录的稳定主键（历史与现在的写入都用它）。 */
 export function achievementRecordId(userId: string, achievementId: string): string {
   return `ach_${userId}_${achievementId}`;
@@ -32,6 +41,14 @@ export function achievementTitleAliases(
   return [achievement.name, ...legacy.filter((title) => title !== achievement.name)];
 }
 
+/** 当前分类 + 历史旧分类（去重；当前分类永远在首位）。 */
+export function achievementTypeAliases(
+  achievement: Pick<AchievementDefinition, 'id' | 'type'>
+): string[] {
+  const legacy = LEGACY_ACHIEVEMENT_TYPES[achievement.id] ?? [];
+  return [achievement.type, ...legacy.filter((type) => type !== achievement.type)];
+}
+
 /** 按 type + title（含旧名别名）找到当前成就定义；找不到返回 undefined。 */
 export function resolveAchievementDefinitionByRecord(
   type: string | null | undefined,
@@ -39,7 +56,7 @@ export function resolveAchievementDefinitionByRecord(
 ): AchievementDefinition | undefined {
   return ACHIEVEMENTS.find(
     (achievement) =>
-      (type == null || achievement.type === type) &&
+      (type == null || achievementTypeAliases(achievement).includes(type)) &&
       achievementTitleAliases(achievement).includes(title)
   );
 }
@@ -70,7 +87,7 @@ export function recordMatchesAchievement(
   userId?: string
 ): boolean {
   if (userId && record.id === achievementRecordId(userId, definition.id)) return true;
-  if ((record.type ?? null) !== definition.type) return false;
+  if (!achievementTypeAliases(definition).includes(record.type ?? '')) return false;
   return achievementTitleAliases(definition).includes(record.title ?? '');
 }
 

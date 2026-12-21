@@ -205,6 +205,7 @@ import {
 import { toast } from '@/utils/toast';
 import { looksLikeEnglishTitle, materialHeadingListOf, materialHeadingOf, normalizeMaterialMarkdown } from '@/utils/materialText';
 import { plainMessageHtml } from '@/utils/messageMarkdown';
+import { formatLibrarySummary, libraryUsedBytes } from './library/libraryQuota';
 
 type FilterKey = 'all' | 'upload' | 'web';
 type SortKey = 'recent' | 'name';
@@ -291,13 +292,8 @@ const tabs = computed<Array<{ key: FilterKey; label: string; count: number }>>((
   { key: 'web', label: '联网采集', count: stats.value.webCount },
 ]);
 
-const summaryText = computed(() => {
-  // 来源拆分已由页签承载（全部/我上传/联网采集），此处只留总量与配额，避免 390 宽重复占行。
-  // 配额口径只算上传来源（2026-11-22）：web 采集是系统缓存，不占用户配额。
-  const used = formatBytes(stats.value.uploadBytes);
-  const quota = stats.value.quotaBytes > 0 ? ` / ${formatBytes(stats.value.quotaBytes)}` : '';
-  return `${stats.value.total} 份 · 已用 ${used}${quota}`;
-});
+// 顶部「N 份 · 已用 X / 配额」：与下方资料卡同源，口径集中在 library/libraryQuota。
+const summaryText = computed(() => formatLibrarySummary(stats.value, formatBytes));
 
 const visible = computed(() => {
   let list = items.value.slice();
@@ -470,8 +466,7 @@ async function uploadFiles(files: File[]) {
   uploading.value = true;
   uploadErrors.value = [];
   const failed: string[] = [];
-  // 配额预检与后端同口径：只算上传来源字节（web 采集不占配额，2026-11-22）
-  let usedBytes = stats.value.uploadBytes;
+  let usedBytes = libraryUsedBytes(stats.value); // 与后端/顶部同口径：总占用（含联网采集）
   let uploadedAny = false;
   for (const file of files) {
     const problem = uploadProblem(file, usedBytes, stats.value.quotaBytes);
@@ -920,7 +915,7 @@ onMounted(load);
 
 .lib-modal__card {
   width: min(860px, 100%);
-  max-height: min(calc(82vh / var(--vp-zoom, 1)), 760px);
+  max-height: min(calc(82vh / var(--vp-zoom, 1)), 82dvh, 760px);
   display: flex;
   flex-direction: column;
   border-radius: var(--wf-radius-overlay);
@@ -1003,8 +998,12 @@ onMounted(load);
 }
 
 .lib-modal__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
-  padding: 16px 18px 20px;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 28px;
+  padding: 16px 18px 28px;
 }
 
 .lib-preview__brief {
@@ -1028,6 +1027,7 @@ onMounted(load);
 
 .lib-preview__text {
   margin: 0;
+  width: 100%; max-width: none;
   color: var(--ink);
   /* 资料正文预览是阅读文本，跟全站无衬线；等宽只留给代码/ID（2026-10-23 全站字体检查） */
   font-family: var(--mk-sans);

@@ -129,8 +129,8 @@ describe('material-upload.service', () => {
     expect(stats.quotaBytes).toBeGreaterThan(0);
   });
 
-  it('配额只算上传来源：web 采集不占配额、不被上传拒收（2026-11-22 切口 D）', async () => {
-    // 1KB 配额：正常上传（≈360B）能过；若 web 字节计入配额，这条 10MB 采集件会把它顶爆
+  it('配额按资料库总占用（含联网采集）：顶部已用与卡片同源（2026-12-21 R10）', async () => {
+    // 1KB 配额：10MB 联网采集件计入已用后，正常上传应被配额拒收，不能再出现「已用 0 B」侧漏。
     process.env.MATERIAL_USER_QUOTA_BYTES = '1024';
     const webRecord: MaterialRecord = {
       id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
@@ -153,16 +153,20 @@ describe('material-upload.service', () => {
     };
     writeMaterial(webRecord, '# 采集的网页\n正文');
 
+    const statsBefore = getMaterialLibraryStats('user-1');
+    expect(statsBefore.totalBytes).toBe(webRecord.size);
+    expect(statsBefore.usedBytes).toBe(webRecord.size);
+    expect(statsBefore.uploadBytes).toBe(0);
+
     const saved = await saveUploadedMaterial({
       userId: 'user-1',
       originalName: '正常上传.txt',
       buffer: Buffer.from(LONG_ENOUGH_TEXT, 'utf-8'),
     });
-    expect(saved.ok).toBe(true);
-
-    const stats = getMaterialLibraryStats('user-1');
-    expect(stats.uploadBytes).toBe(saved.record!.size);
-    expect(stats.totalBytes).toBe(saved.record!.size + webRecord.size);
+    expect(saved.ok).toBe(false);
+    expect(saved.reason).toBe('quota_exceeded');
+    expect(saved.message).toContain('已用 10MB');
+    expect(listMaterials('user-1')).toHaveLength(1);
   });
 
   it('非法 id 不会造成目录穿越', () => {

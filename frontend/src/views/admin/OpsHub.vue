@@ -71,7 +71,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadLiveData, liveFailures, errMsg, liveRefreshSeq, setLiveOpsPendingCounts } from './live'
 import { intent } from './store'
-import { adminFeedbackApi, adminLearningContentApi } from '@/api/adminApi'
+import { adminFeedbackApi } from '@/api/adminApi'
 import { announcementCounts } from './opsShared'
 import Feedback from './Feedback.vue'
 import OpsAchievements from './OpsAchievements.vue'
@@ -225,14 +225,16 @@ watch(
   { immediate: true }
 )
 
-/* ===== 运营待办读数：反馈待处理 / 失败路径 ===== */
+/* ===== 运营待办读数：反馈待处理 ===== */
 /* 口径开关已退役（2026-10-21 用户拍板「没有测试，测试只是备注」）：
-   反馈与失败路径按全部非虚拟账号计数。
+   反馈按全部非虚拟账号计数。
    2026-12-11 走查：死信不属于本页——处置卡在健康中心，侧栏角标也由健康中心承载
    （health.abnormal 的 runtime-outbox-dead 项）。这里不再拉 outbox 死信，
-   避免运营中心角标出现一个点进来找不到对应的「1」。 */
+   避免运营中心角标出现一个点进来找不到对应的「1」。
+   2026-12-21 R10：失败路径也不再计入运营待办角标（本页没有它的页签/落点），
+   这里不再拉 learning-content/stats 的失败路径数——它由总览「教学闭环 · 失败 N」承载。
+   角标现在恒等于「反馈页签 + 公告页签」两枚可见角标之和。 */
 const wbPendingFeedback = ref(0)
-const wbFailedPaths = ref(0)
 const wbLoading = ref(false)
 
 /**
@@ -246,41 +248,26 @@ function onFeedbackCount(total: number) {
   wbPendingFeedback.value = n
   setLiveOpsPendingCounts({ feedback: n })
 }
-/**
- * 两个待办域各自的加载失败原因（键存在 = 该域失败）。
- * 失败必须显式暴露：原先 .catch 一律把计数写成 0，后端故障时本页会伪装成
- * 「全部已清零」——这是驾驶舱最不可接受的一种假信号（审计 §附 A #2）。
- */
+/** 待办域（反馈）的加载失败原因（键存在 = 该域失败）。
+ *  失败必须显式暴露：原先 .catch 一律把计数写成 0，后端故障时本页会伪装成
+ *  「全部已清零」——这是驾驶舱最不可接受的一种假信号（审计 §附 A #2）。 */
 const wbErrors = ref<Record<string, string>>({})
 
 async function loadWorkbench() {
   if (wbLoading.value) return
   wbLoading.value = true
   const errors: Record<string, string> = {}
-  const [feedbackR, statsR] = await Promise.allSettled([
+  try {
     // 待处理反馈：后端 status=new 计数（与 Feedback 页口径一致）
-    adminFeedbackApi.list({ limit: 1, status: 'new' }),
-    // 失败路径：学习内容 stats（与内容管理页口径一致）
-    adminLearningContentApi.getStats(),
-  ])
-
-  if (feedbackR.status === 'fulfilled') {
+    const feedbackR = await adminFeedbackApi.list({ limit: 1, status: 'new' })
     /* D7：后端信封为 { success, data: [...], pagination: { total } }——pagination 与 data 平级，
        而非 data.pagination。原 `data?.data?.pagination` 恒 undefined → 真实 10 条待处理显示成 0。
        对齐 Feedback.vue:388 的 `res.data?.pagination?.total`。 */
-    const body = feedbackR.value.data ?? {}
+    const body = feedbackR.data ?? {}
     wbPendingFeedback.value = Number(body.pagination?.total ?? 0)
     setLiveOpsPendingCounts({ feedback: wbPendingFeedback.value })
-  } else {
-    errors.feedback = errMsg(feedbackR.reason)
-  }
-
-  if (statsR.status === 'fulfilled') {
-    const s = (statsR.value.data?.data ?? statsR.value.data) as { byStatus?: { failed?: number } } | null
-    wbFailedPaths.value = s?.byStatus?.failed ?? 0
-    setLiveOpsPendingCounts({ paths: wbFailedPaths.value })
-  } else {
-    errors.paths = errMsg(statsR.reason)
+  } catch (e) {
+    errors.feedback = errMsg(e)
   }
 
   wbErrors.value = errors

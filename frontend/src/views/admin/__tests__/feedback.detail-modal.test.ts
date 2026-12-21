@@ -8,6 +8,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 
 const h = vi.hoisted(() => ({
   list: vi.fn(),
@@ -171,6 +172,140 @@ describe('反馈详情弹窗', () => {
     const w = await open()
     const resolve = w.findAll('.mk-modal__foot button').find((b) => b.text() === '标记已解决')!
     expect(resolve.classes()).toContain('mk-btn--primary')
+    w.unmount()
+  })
+})
+
+/** 列表接口（GET /admin/feedback）返回的完整详情字段（与详情接口同源） */
+const detailFields = {
+  helpfulness: 4,
+  clarity: 5,
+  difficulty: 3,
+  difficultyFit: 'appropriate',
+  roundNumber: 6,
+  suggestions: '多给两个贴近生活的例子',
+  confusionPoint: '第三步的推导没跟上',
+  reasonCodes: ['need_examples', 'unclear_explanation'],
+  internalNote: '待跟进',
+}
+
+describe('R10：评分点阵与数值间距 / 弹窗不折行', () => {
+  it('列表评分：点阵与数字同处 .fb-rating（inline-flex + gap）', async () => {
+    seed()
+    const w = mount(Feedback, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    const rating = w.find('tbody .fb-rating')
+    expect(rating.exists()).toBe(true)
+    expect(rating.find('.mk-dots').exists()).toBe(true)
+    expect(rating.find('b.mono').text()).toBe('4')
+    w.unmount()
+  })
+
+  it('弹窗评分事实格：点阵与 4/5 同处 .fb-rating，数值不再单独折行', async () => {
+    const w = await open({ rating: 4 })
+    const cell = w.findAll('.mk-facts > div').find((d) => d.find('span').text() === '评分')!
+    const rating = cell.find('.fb-rating')
+    expect(rating.exists()).toBe(true)
+    expect(rating.find('.mk-dots').exists()).toBe(true)
+    expect(rating.find('b.mono').text()).toBe('4/5')
+    w.unmount()
+  })
+})
+
+describe('R10：反馈弹窗打开即完整展示，不延迟闪字段', () => {
+  it('列表已带全量详情：点击打开即完整展示（不等 getDetail）', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    h.detail.mockImplementationOnce(async () => {
+      await gate
+      return { data: { data: detailFields } }
+    })
+    seed({ rating: 4, comment: 'nihao —— 讲解挺清晰', agentId: 'teaching-agent', strategy: 'explain', ...detailFields })
+    const w = mount(Feedback, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text() === '处理')!.trigger('click')
+    await nextTick()
+    const modal = w.find('.fb-modal')
+    expect(modal.exists()).toBe(true)
+    expect(modal.find('.fb-skeleton').exists()).toBe(false)
+    const facts = modal.find('.mk-facts').text()
+    expect(facts).toContain('有用度')
+    expect(facts).toContain('清晰度')
+    expect(facts).toContain('难度')
+    expect(modal.text()).toContain('多给两个贴近生活的例子')
+    expect(modal.text()).toContain('第三步的推导没跟上')
+    expect(modal.find('.fb-pills').text()).toContain('轮次 6')
+    expect((modal.find('.fb-note').element as HTMLTextAreaElement).value).toBe('待跟进')
+    release()
+    await flushPromises()
+    w.unmount()
+  })
+
+  it('列表未带详情：先骨架占位（不渲染半截字段），详情到达后一次补齐', async () => {
+    let release!: () => void
+    h.detail.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ data: { data: detailFields } })
+    }))
+    seed()
+    const w = mount(Feedback, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text() === '处理')!.trigger('click')
+    await nextTick()
+    expect(w.find('.fb-skeleton').exists()).toBe(true)
+    expect(w.find('.fb-skeleton').attributes('aria-label')).toContain('加载中')
+    expect(w.find('.mk-facts').exists()).toBe(false)
+    expect(w.find('.fb-foot').exists()).toBe(false)
+    release()
+    await flushPromises()
+    expect(w.find('.fb-skeleton').exists()).toBe(false)
+    expect(w.find('.mk-facts').text()).toContain('有用度')
+    expect((w.find('.fb-note').element as HTMLTextAreaElement).value).toBe('待跟进')
+    w.unmount()
+  })
+
+  it('详情失败：给出错误态与重试，不把半截壳当详情', async () => {
+    h.detail.mockRejectedValueOnce(new Error('boom'))
+    seed()
+    const w = mount(Feedback, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text() === '处理')!.trigger('click')
+    await flushPromises()
+    expect(w.find('.fb-skeleton').exists()).toBe(false)
+    expect(w.find('.mk-alert[role="alert"]').text()).toContain('详情加载失败')
+    expect(w.find('.mk-facts').exists()).toBe(false)
+    h.detail.mockResolvedValueOnce({ data: { data: detailFields } })
+    await w.find('.mk-alert__btn').trigger('click')
+    await flushPromises()
+    expect(w.find('.mk-alert[role="alert"]').exists()).toBe(false)
+    expect(w.find('.mk-facts').text()).toContain('有用度')
+    w.unmount()
+  })
+
+  it('后台详情刷新不覆盖用户正在输入的备注', async () => {
+    let release!: () => void
+    h.detail.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ data: { data: { ...detailFields, internalNote: '服务端旧值' } } })
+    }))
+    seed({ ...detailFields, internalNote: '待跟进' })
+    const w = mount(Feedback, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text() === '处理')!.trigger('click')
+    await nextTick()
+    const note = w.find('.fb-note')
+    await note.setValue('我在补充备注')
+    release()
+    await flushPromises()
+    expect((w.find('.fb-note').element as HTMLTextAreaElement).value).toBe('我在补充备注')
+    w.unmount()
+  })
+
+  it('弹窗保存状态成功：回写列表行、关闭弹窗并联动待处理计数', async () => {
+    const w = await open()
+    await w.findAll('.mk-modal__foot button').find((b) => b.text() === '忽略')!.trigger('click')
+    await flushPromises()
+    expect(w.find('.fb-modal').exists()).toBe(false)
+    expect(w.find('tbody .mk-badge').text()).toBe('已忽略')
+    expect(w.emitted('count')!.flat()).toContain(0)
     w.unmount()
   })
 })

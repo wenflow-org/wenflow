@@ -50,10 +50,12 @@ export interface MaterialLibraryStats {
   total: number;
   uploadCount: number;
   webCount: number;
-  /** 上传来源占用的容量——**配额口径**（2026-11-22 起配额只算上传，web 采集是系统缓存不占配额）。 */
+  /** 上传来源字节（仅展示拆分用）。 */
   uploadBytes: number;
-  /** 全部资料（含 web 采集）占用的磁盘容量——仅展示参考，不用于配额判定。 */
+  /** 全部资料（含 web 采集）占用的磁盘容量。 */
   totalBytes: number;
+  /** 配额已用字节——2026-12-21 R10 起与资料库列表同源：全部资料（含 web 采集）。 */
+  usedBytes: number;
   quotaBytes: number;
 }
 
@@ -69,6 +71,7 @@ export function getMaterialLibraryStats(userId: string): MaterialLibraryStats {
     webCount: items.length - uploadItems.length,
     uploadBytes: sumBytes(uploadItems),
     totalBytes: sumBytes(items),
+    usedBytes: sumBytes(items),
     quotaBytes: resolveUserQuotaBytes(),
   };
 }
@@ -114,16 +117,16 @@ export async function saveUploadedMaterial(input: {
   }
 
   const size = Math.min(buffer.byteLength, MAX_UPLOAD_BYTES);
-  // 配额口径（2026-11-22 外部评审切口 D）：**只算上传来源**。web 采集落同一目录但属系统缓存，
-  // 隐形吃掉用户配额会造成「库里看着空、上传却被拒、还不知删什么」的莫名体验。
+  // 配额口径（2026-12-21 R10 复核）：与资料库列表同源，**按全部资料字节（含联网采集）**。
+  // 此前只算上传来源，导致库里列着 73 KB 联网采集记录、顶部却写「已用 0 B / 200 MB」，
+  // 配额与实际占用对不上。联网记录已可在资料库查看/删除，不再存在「看不见却占配额」。
   // 同名同大小视为覆盖：先扣掉旧版本占用的容量，避免“替换自己”被配额误拦（web 记录永不被上传覆盖）。
   const replaced = existingRecords.filter(
     (existing) =>
       existing.origin !== 'web' && existing.name === originalName && existing.size === size
   );
-  const uploadRecords = existingRecords.filter((existing) => existing.origin !== 'web');
   const usedBytes =
-    uploadRecords.reduce((sum, existing) => sum + (Number(existing.size) || 0), 0) -
+    existingRecords.reduce((sum, existing) => sum + (Number(existing.size) || 0), 0) -
     replaced.reduce((sum, existing) => sum + (Number(existing.size) || 0), 0);
   const quotaBytes = resolveUserQuotaBytes();
   if (quotaBytes > 0 && usedBytes + size > quotaBytes) {

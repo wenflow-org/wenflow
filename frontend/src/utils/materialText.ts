@@ -77,7 +77,50 @@ export function normalizeMaterialMarkdown(raw: string | null | undefined): strin
   if (!text) return '';
   text = text.replace(/(\*{1,3})\s*(第[〇零一二三四五六七八九十百千]+条)\s*\1/g, '**$2**');
   text = text.replace(CLAUSE_BREAK, '$1\n\n$2');
+  text = reflowHardWrappedLines(text);
   return text.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** 结构性行：标题 / 列表 / 表格 / 引用 / 条文 / 编号节 / 目录装饰，不能被当成折行续句拼起来 */
+const STRUCTURAL_LINE_RES: RegExp[] = [
+  /^\s*#{1,6}\s/,
+  /^\s*\|/,
+  /^\s*[-*+•·]\s/,
+  /^\s*>\s/,
+  /^\s*\d{1,2}[.、．)]\s*/,
+  /^\s*[（(][一二三四五六七八九十\d]+[）)]/,
+  /^\s*第[〇零一二三四五六七八九十百千\d]+[条章节篇部编]/,
+  /^\s*\*{1,3}第[〇零一二三四五六七八九十百千]+条/,
+  /^\s*<[a-z]/i,
+];
+
+/**
+ * 把 PDF / 网页抽取常见的「硬折行」在段落内拼回去（2026-12-21 R10 走查）。
+ *
+ * 病根：PDF 文本层或旧采集正文常按固定宽度（约 25~35 个汉字）换行；markdown-it 的
+ * `breaks: true` 会把每个单换行渲染成 `<br>`，整段文字就缩在弹窗左半边的~400px 窄列里，
+ * 右侧大片留白。这里只在**纯正文段落**内合并单换行：空行分段、标题/列表/表格/条文/
+ * 编号节保持原样。汉字之间直接拼接，西文之间补一个空格。
+ */
+export function reflowHardWrappedLines(markdown: string | null | undefined): string {
+  const source = String(markdown ?? '').replace(/\r\n?/g, '\n');
+  if (!source.trim()) return source;
+  const blocks = source.split(/\n{2,}/);
+  const out = blocks.map((block) => {
+    const lines = block.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
+    if (lines.length < 2) return block.trim();
+    if (lines.some((line) => STRUCTURAL_LINE_RES.some((re) => re.test(line)))) return block.trim();
+    let joined = lines[0];
+    for (let i = 1; i < lines.length; i += 1) {
+      const prev = joined.slice(-1);
+      const next = lines[i].slice(0, 1);
+      const cjkBoundary = CJK.test(prev) || CJK.test(next) || /[，。；：！？、）】》」』]/.test(prev) || /[（【《「『]/.test(next);
+      joined += cjkBoundary ? '' : ' ';
+      joined += lines[i];
+    }
+    return joined;
+  });
+  return out.join('\n\n');
 }
 
 /**
@@ -130,6 +173,14 @@ export function materialHeadingOf(raw: string | null | undefined): string {
   let text = String(raw ?? '').replace(/^#{1,6}\s*/, '');
   text = text.replace(/[*_`>]/g, '').replace(/[\s\u3000]+/g, ' ').trim();
   if (!text) return '';
+
+  // 目录 / 页眉常把页码连在标题尾部（一、健康3 / （一）身心状况3 / 引言 12）。
+  // 不剥掉的话同一章的每一页会被当成不同章节（实测《指南》页眉按页拆出 77 章）。
+  text = text.replace(/([\u3400-\u9fff)）])\s*\d{1,4}\s*$/, '$1').trim();
+  // 表格行/目录与目标粘在标题后的形态（（一）身心状况目标1 具有健康的体态3~4岁…）：
+  // 章节名只取到「目标N」之前。
+  const targetCut = text.search(/目标\s*\d/);
+  if (targetCut > 0) text = text.slice(0, targetCut).trim();
 
   const token = STRUCT_TOKEN.exec(text);
   if (token) {

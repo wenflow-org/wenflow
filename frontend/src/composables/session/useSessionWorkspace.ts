@@ -244,7 +244,7 @@ export function useSessionWorkspace() {
     currentWrapupObject, lessonHasSummary, wrapupLessonRows, wrapupLessonDisabled, wrapupLessonTitle,
     onWrapupSelect, selectedWrapupTaskId, wrapupSelectionTouched, selectedWrapupLesson,
     lessonSummarySessionId, selectedWrapupObject, wrapupSourceLine, lessonLifecycleStatus, lessonInterrupted,
-    openWrapupLesson, selectWrapupLesson,
+    openWrapupLesson, selectWrapupLesson, viewedLessonHasSummary,
     hasWrapup, wrapupObject, wrapupSourceBadge, wrapupEmptyHint
   } = useWorkspaceLessons({
     session, sessionId, busy, activeTab, isRealMode, isBlackbox, isTerminal, isFailedTerminal,
@@ -258,7 +258,7 @@ export function useSessionWorkspace() {
 
   /* ===== 阶段状态机：四阶段 done/active + 进度副标（目标/路径/课堂协同判定） ===== */
   const {
-    effectiveStageIndex, stageDone, stageActive,
+    effectiveStageIndex, stageDone, stageActive, interruptedStage, pausedStage,
     stageProgress, stageProgressParts, stageMiniStatus, goalRoundText, pathProgressText, wrapupLessonStat
   } = useCockpitStages({
     currentStage, bindings, stageStatus, stageResults,
@@ -414,7 +414,7 @@ export function useSessionWorkspace() {
     showPathReadiness, pathReadinessTone, pathReadinessText,
     goalResult, pathReview, learningResult, conversations, goalConversationMessages,
     teachingSessionHistory, teachingDetailMessages, learnConversationMessages,
-    displayedTeachingSessionId, learnLessons, lessonTree, lessonNumber, activeLesson, viewedLesson,
+    displayedTeachingSessionId, learnLessons, lessonTree, lessonNumber, activeLesson, viewedLesson, viewedLessonHasSummary,
     isLessonReadonly, lessonActionTitle, onLessonClick, learnEmptyHint, learnLessonDisabled,
     onLessonSelect,
     // wrapup selection
@@ -425,7 +425,7 @@ export function useSessionWorkspace() {
     openWrapupLesson, selectWrapupLesson, openViewedLessonWrapup,
     hasWrapup, wrapupObject, wrapupSourceBadge, wrapupEmptyHint,
     // stages
-    effectiveStageIndex, stageDone, stageActive, stageProgress, stageProgressParts,
+    effectiveStageIndex, stageDone, stageActive, interruptedStage, pausedStage, stageProgress, stageProgressParts,
     stageMiniStatus, goalRoundText, pathProgressText, wrapupLessonStat, wrapupProgressState,
     // simulated clock + sim config
     loadSimClock, frictionBudget, frictionSaving, simModel, simModelSaving,

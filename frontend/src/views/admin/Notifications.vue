@@ -39,7 +39,7 @@
           <!-- 读数合并（2026-12-05 走查）：原「已读率 N%」留在左组筛选行尾、「共 X 条 · 未读 Y」
                留在右组，三个同源读数被拆在工具栏两头。现统一收在搜索框前的一处，
                自左向右是「总量 → 未读 → 已读率」，读起来是一条完整的分母句。 -->
-          <span v-if="!failed" class="nt-stats">
+          <span v-if="loaded && !failed" class="nt-stats">
             <span>共 {{ total }} 条</span>
             <span class="nt-stats__sep" aria-hidden="true">·</span>
             <span>未读 {{ unreadTotal }}</span>
@@ -314,6 +314,7 @@ import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import Pagination from './Pagination.vue'
 import { NOTICE_TITLE_MAX } from '@/utils/noticeTitle'
+import { fmtAppDate as fmtDate } from './appDate'
 
 /** 嵌入模式：作为「通知与公告」页「站内通知」tab 渲染（仅去掉外层壳，状态条/发送弹窗保留）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -338,6 +339,8 @@ const page = ref(1)
 const pageSize = ref(15)
 const loading = ref(false)
 const failed = ref(false)
+/** 至少成功落定过一次列表：未 loaded 前不渲染「共 0 条 / 未读 0」（首载闪 0） */
+const loaded = ref(false)
 const kindFilter = ref('')
 const unreadOnly = ref(false)
 /** 类型维度选项（胶囊内嵌下拉）：空值 = 不筛该维。
@@ -442,13 +445,6 @@ const kindText = (k: string) => ({ system: '系统', announcement: '公告', ach
    类型是分类不是严重度——严重度已经由「状态」列的未读蓝点表达。 */
 const kindBadge = (_k: string) => 'mk-badge--muted'
 
-function fmtDate(iso?: string): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
 /** F5-5：时间列口径统一为相对时间。共享 live.timeAgo 对 ≥30 天回退 toLocaleDateString，
  *  同列出现「1 小时前 / 昨天 / 2026/8/30」混排；此处把 ≥30 天续接为相对语义
  *  （N 个月前 / N 年前），绝对时间仍走 title 悬停（fmtDate）。仅本页包装、不动共享
@@ -482,6 +478,7 @@ async function reload() {
     items.value = (body.items || []).map((n: NotifRow) => ({ ...n, busy: false }))
     total.value = body.pagination?.total ?? items.value.length
     unreadTotal.value = body.unreadTotal ?? 0
+    loaded.value = true
   } catch (e) {
     failed.value = true
   } finally {

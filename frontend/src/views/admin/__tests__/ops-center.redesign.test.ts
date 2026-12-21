@@ -280,10 +280,12 @@ describe('运营中心宿主：只剩内容运营四页签', () => {
     expect(count.exists()).toBe(true)
     expect(count.text()).toBe('2')
 
-    const before = apiObject.adminLearningContentApi.getStats.mock.calls.length
+    const before = apiObject.adminFeedbackApi.list.mock.calls.length
     liveRefreshSeq.value += 1
     await flushPromises()
-    expect(apiObject.adminLearningContentApi.getStats.mock.calls.length).toBeGreaterThan(before)
+    expect(apiObject.adminFeedbackApi.list.mock.calls.length).toBeGreaterThan(before)
+    // 失败路径已不属于运营中心待办：刷新不再拉 learning-content/stats（否则侧栏角标会多出无落点的 1）
+    expect(apiObject.adminLearningContentApi.getStats).not.toHaveBeenCalled()
     w.unmount()
   })
 })

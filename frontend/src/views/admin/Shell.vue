@@ -322,6 +322,7 @@ import { useOverlay, useMaskClose } from './useOverlay'
 import { readTheme, writeTheme, applyDocumentTheme } from '@/utils/theme'
 import { localStorageSafe, sessionStorageSafe } from '@/utils/storage'
 import { toast } from '@/utils/toast'
+import { navBadgeTitle } from './navBadgeTitle'
 
 const props = defineProps<{ current: string; crumb?: string; crumbTitle?: string; crumbClickable?: boolean; release?: boolean; backLabel?: string }>()
 const emit = defineEmits<{
@@ -754,27 +755,8 @@ function dotTitle(item: AdminSceneDef): string {
   return `${dotOf(item)} 个仿真会话进行中`
 }
 
-/* 角标只保留三类动态异常：运营待办 / 健康异常 / 近 7 天执行失败。
-   静态总数（Skill 数量、虚拟学习者总数）不再挂角标——那是每次进页都一样的噪音。
-   2026-11-01：「运营中心」角标曾写「已发布公告数量」，发布越多角标越大，与页内待办读
-   数打架；现统一为待办件数（见 live.ts liveOpsPending）。
-   2026-12-11：死信从运营待办里剔除——处置卡在健康中心，它的 1 已经计入健康异常角标，
-   运营中心页内没有对应落点（2026-12-05 读数带撤除后）。 */
 function badgeTitle(item: AdminSceneDef): string {
-  const count = badgeOf(item)
-  if (!count) return ''
-  if (item.id === 'ops-hub') {
-    return `运营待办 ${count} 件（待处理反馈 / 生成失败路径 / 草稿公告）`
-  }
-  if (item.id === 'health-center') {
-    return `健康检查异常 ${count} 项（error / warn，不含 info 观测项）`
-  }
-  if (item.id === 'execution-logs') {
-    /* 2026-10-28 数据审计 P1：角标读全量 stats.error + stats.timeout，与落地页
-       ?range=week&status=err 的「失败（N）」同源（旧口径是 200 行采样）。 */
-    return `近 7 天执行失败 ${count} 次（与执行日志页同源）`
-  }
-  return `${item.label}：${count}`
+  return navBadgeTitle(item, badgeOf(item))
 }
 
 /* 动态异常角标一律浅红；不再按「已读」转灰——待办/异常只有真正清零才消失。 */

@@ -23,7 +23,7 @@
         <span
           v-if="heroUsesPathTitle && pathProgressText && !pathProgressRepeatedInStepper"
           class="mk-badge mk-badge--muted"
-          :title="`路径进度按子任务统计（与「阶段推进」步点同源）：${pathProgressText}`"
+          :title="`路径进度按课次（子任务）统计，与「阶段推进」学习格同源：${pathProgressText}`"
         >路径 {{ pathProgressText }}</span>
         <!-- 运行上下文（2026-12-10 用户「这不重复吗」）：原先单独一条 cp-topbar 承载
              模式 / 自动运行 / 模拟日 / AI 预算，与壳层面包屑、hero 标题和状态条同屏重复。
@@ -672,7 +672,9 @@
                 <span v-else class="cp-lesson-bar__note">本课暂无知识状态记录</span>
                 <span class="cp-lesson-bar__spacer" aria-hidden="true"></span>
                 <span v-if="viewedStage" class="cp-lesson-bar__stage" :title="viewedStage.title">阶段 {{ viewedStage.stageNumber }} · {{ viewedStage.done }}/{{ viewedStage.total }} 课</span>
-                <button v-if="viewedLesson?.hasSummary" type="button" class="mk-link cp-lesson-bar__link" @click="openViewedLessonWrapup">查看本课总结 →</button>
+                <!-- 与总结步点 / 总结课表同一判据（lessonHasSummary）：不能一边全局数到 2 篇、
+                     一边在课头写「本课尚未生成总结」（2026-12-21 R10 路径详情）。 -->
+                <button v-if="viewedLesson && viewedLessonHasSummary" type="button" class="mk-link cp-lesson-bar__link" @click="openViewedLessonWrapup">查看本课总结 →</button>
                 <span v-else-if="viewedLesson" class="cp-lesson-bar__note">本课尚未生成总结</span>
               </div>
               <!-- 加载态用骨架，禁止纯文字（T2 硬约束；2026-10-06 审核 #47） -->
@@ -1018,7 +1020,7 @@ const {
    scoreText, scrollToBottom, selectStageTab, selectedTeachingSessionId, selectedWrapupLesson, session,
    sessionId, sessionLoadFailed, sessionStatusLabel, showPathReadiness, showSidebar, sidebarOpen,
    simClock, simFlagsSaving, simModel, simModelSaving, saveSimFlags, stageActive, stageDone, stageMiniStatus,
-   taskSessionStates, teachingDetailFailed, teachingDetailLoading, timeoutReadout, unifiedTimeline, viewedLesson, wrapupEmptyHint, wrapupLessonDisabled,
+    taskSessionStates, teachingDetailFailed, teachingDetailLoading, timeoutReadout, unifiedTimeline, viewedLesson, viewedLessonHasSummary, wrapupEmptyHint, wrapupLessonDisabled,
    wrapupLessonRows, wrapupLessonTitle, wrapupSourceBadge, wrapupSourceLine,
 } = ws
 

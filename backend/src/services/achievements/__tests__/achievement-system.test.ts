@@ -132,6 +132,23 @@ describe('achievement statistics', () => {
       percentage: 80,
     });
   });
+
+  it('『速成高手』归学习效率（efficiency），不再混入知识掌握类', () => {
+    const speed = ACHIEVEMENTS.find(item => item.id === 'speed_learner');
+    expect(speed?.type).toBe('efficiency');
+    expect(speed?.name).toBe('速成高手');
+    // 掌握类只剩三个知识点成就
+    expect(ACHIEVEMENTS.filter(item => item.type === 'mastery').map(item => item.id)).toEqual(['ktl_5', 'ktl_7', 'ktl_9']);
+  });
+
+  it('定义描述与管理端触发条件同一口径（数字两侧留空格、去掉中文序数）', () => {
+    const description = (id: string) => ACHIEVEMENTS.find(item => item.id === id)?.description;
+    expect(description('first_task')).toBe('完成 1 个任务');
+    expect(description('task_10')).toBe('完成 10 个任务');
+    expect(description('streak_3')).toBe('连续学习 3 天');
+    expect(description('path_first')).toBe('完成 1 条路径');
+    expect(description('ktl_5')).toBe('掌握 3 个知识点');
+  });
 });
 
 /**

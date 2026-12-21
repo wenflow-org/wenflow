@@ -6,7 +6,7 @@
 import { computed, type ComputedRef } from 'vue'
 import { asRecord, numberValue } from './cockpitFormat'
 import type { PathMilestoneView } from './cockpitPathViews'
-import { countDoneLessons, type LearnLesson } from './cockpitLessons'
+import { countDoneLessons, lessonSummaryAvailable, type LearnLesson } from './cockpitLessons'
 
 /* 阶段流：后端 currentStage 枚举是 goal/path/teaching，前端归一为 learning */
 export const stageFlow = ['goal', 'path', 'learning', 'wrapup'] as const
@@ -60,12 +60,28 @@ export function useCockpitStages(deps: {
     return cur >= 2 && !hasPathEvidence.value ? 1 : cur
   })
 
+  /** 当前真正处于「中断」的阶段（至多一个）——完成阶段不得被涂红（R10 路径详情）。
+   *  - 课堂级中断（lessonInterrupted）：中断发生在「学习」档。典型数据是目标台
+   *    completed、课堂 timeout：currentStage 可能已推进到 wrapup，但被中断的是课堂，
+   *    与目标对话入口看到的应是同一个阶段；不再给已完成的目标/路径/总结挂「中断」。
+   *  - 纯会话级中断终态（isInterruptedTerminal，课堂未中断）：中断点就是当前停下的阶段。 */
+  const interruptedStage = computed<StageKey | null>(() => {
+    if (lessonInterrupted?.value) return 'learning'
+    if (isInterruptedTerminal.value) return stageFlow[effectiveStageIndex.value] || null
+    return null
+  })
+  /** 当前暂停阶段：同上，只标当前停下的阶段，不把已走过的阶段一并写「已暂停」。 */
+  const pausedStage = computed<StageKey | null>(() =>
+    isPaused?.value ? stageFlow[effectiveStageIndex.value] || null : null
+  )
+
   function stageDone(st: StageKey) {
     const idx = stageFlow.indexOf(st)
     const cur = effectiveStageIndex.value
 
     // Wrapup 不是会话终态的同义词：只有确实写出总结时才算完成。
-    if (st === 'wrapup') return hasWrapup.value
+    // 若中断点恰在总结阶段（且课堂未中断），已有总结也不能打勾——避免 ✓ 与「中断」同框。
+    if (st === 'wrapup') return interruptedStage.value === 'wrapup' ? false : hasWrapup.value
     /* 生成失败不是完成：failed 路径行有 id（hasPathEvidence 为 true），历史 currentStage
        可能已停在 path 之后；没有这一守卫时 idx<cur / terminal 分支会把失败路径打绿勾。 */
     if (st === 'path' && pathGenerationFailed?.value) return false
@@ -130,13 +146,16 @@ export function useCockpitStages(deps: {
        路径摊平——两个数同屏出现（4 vs 21）却没有口径词。这里标「全路径」，列表侧标「本阶段」。
        2026-12-08 走查：`全路径任务 1/4` 断句不通（读成「全路径 / 任务1/4」），
        改成「全路径 N/M 个任务」，量的落点在后、口径词在前。 */
-    if (tasks.length) return `全路径 ${tasks.filter((t) => t.completed).length}/${tasks.length} 个任务`
+    /* 2026-12-21（R10 路径详情）：同屏学习格读的是 `d/t 课`，这里原先写 `个任务`，且
+       学习格数的是「已开始」——同一屏出现 `全路径 1/2 个任务` vs `2/2 课` 的混用。
+       现统一用「课」作落点、并明确是「已完成」；学习格也改报完成课数（同一个 d/t）。 */
+    if (tasks.length) return `全路径 ${tasks.filter((t) => t.completed).length}/${tasks.length} 课已完成`
     const srPath = asRecord(stageResults.value.path)
     const doneTasks = numberValue(pathStatusPath.value.completedTasks) ?? numberValue(srPath.completedTasks)
       ?? numberValue(stageStatus.value.path?.completedTasks)
     const totalTasks = numberValue(pathStatusPath.value.totalTasks) ?? numberValue(srPath.totalTasks)
       ?? numberValue(stageStatus.value.path?.totalTasks)
-    if (doneTasks !== null && totalTasks) return `全路径 ${doneTasks}/${totalTasks} 个任务`
+    if (doneTasks !== null && totalTasks) return `全路径 ${doneTasks}/${totalTasks} 课已完成`
     const completedMilestones = numberValue(pathStatusPath.value.completedMilestones)
       ?? numberValue(srPath.completedMilestones)
       ?? numberValue(stageStatus.value.path?.completedMilestones)
@@ -168,9 +187,10 @@ export function useCockpitStages(deps: {
   const wrapupLessonStat = computed(() => {
     const list = learnLessons.value
     const currentId = String(bindings.value.teachingSessionId || '')
-    const done = list.filter(
-      (l) => l.hasSummary || (hasWrapup.value && !!currentId && l.teachingSessionId === currentId)
-    ).length
+    const done = list.filter((l) => lessonSummaryAvailable(l, {
+      currentTeachingId: currentId,
+      hasCurrentWrapup: hasWrapup.value,
+    })).length
     return { done, total: list.length }
   })
 /** 阶段读数的「异常前缀 + 数字」两段（2026-12-11 浅色走查）。
@@ -185,17 +205,12 @@ function stageProgressParts(st: string): { status: '' | '已暂停' | '中断' |
   /* 生成失败要让运营在 Tab 上就看见（不仅藏在 title/stepStatusLabel）：这是真异常，
      不是「尚未进入」，不能只靠无文字的圆点。 */
   if (key === 'path' && pathGenerationFailed?.value) return { status: '生成失败', metric }
-  /* 中断 / 暂停是阶段级的**真异常**，与具体读数无关：
-     任何阶段只要它是「当前停在这里的阶段」且会话已中断或被按停，就在读数前挂标记。
-     2026-12-05：状态胶囊撤掉后，这是唯一的文字异常信号（符号只有 ✓/●/○ 三档，表达不了中断）。 */
-  const reached = stageActive(key) || stageDone(key)
-  if (reached && isPaused?.value) return { status: '已暂停', metric }
-  /* 两种中断都要算：会话级终态（isInterruptedTerminal）与课堂级中断（lessonInterrupted）。
-     后者是 2026-11-30 的 SQL 案例——页面会话是 completed，课堂本身 timeout，
-     只看会话终态会把它读成正常收尾。 */
-  if (reached && (isInterruptedTerminal.value || lessonInterrupted?.value)) {
-    return { status: '中断', metric }
-  }
+  /* 中断 / 暂停是阶段级的**真异常**：只挂在真正停下的那一个阶段（interruptedStage /
+     pausedStage），不再用 reached(stageActive||stageDone) 把所有已走过的阶段一并涂红。
+     2026-12-21（R10 路径详情）：此前 `✓ 目标 中断 · 4 轮 / ✓ 路径 中断 · 4 阶段 /
+     ✓ 总结 中断 · 2 篇` 同框——完成阶段被误标「中断」，且当前阶段若已 ✓ 也同框。 */
+  if (pausedStage.value === key) return { status: '已暂停', metric }
+  if (interruptedStage.value === key) return { status: '中断', metric }
   return { status: '', metric }
 }
 
@@ -235,8 +250,10 @@ function stageMetric(key: StageKey) {
     case 'learning': {
       const list = learnLessons.value
       if (!list.length) return ''
-      const started = list.filter((l) => l.teachingSessionId || l.state === 'done').length
-      return `${started}/${list.length} 课`
+      /* 2026-12-21（R10 路径详情）：原先数「已开始（有课堂 id 或 done）」，把 1 节完成 +
+         1 节 timeout 读成 `2/2 课`（像全部学完），与同屏 `全路径 1/2` 打架。改为与
+         pathProgressText / stageDone / allLessonsDone 同源的「已完成课数」。 */
+      return `${countDoneLessons(list)}/${list.length} 课`
     }
     case 'wrapup': {
       const { done, total } = wrapupLessonStat.value
@@ -284,7 +301,7 @@ function stageMark(st: string) {
   }
 
   return {
-    effectiveStageIndex, stageDone, stageActive, stageCls, stageMark,
+    effectiveStageIndex, stageDone, stageActive, stageCls, stageMark, interruptedStage, pausedStage,
     stageProgress, stageProgressParts, stageMiniStatus, goalRoundText, pathProgressText, learnProgressText,
     /* 2026-11-01 外部评审 P0：学习总结卡头要与第 4 步同源报「已出总结 d/t 课」，
        而卡头在 SFC 里、这个计数在 composable 里——导出后两处共用一份判定，不再各算一遍。 */

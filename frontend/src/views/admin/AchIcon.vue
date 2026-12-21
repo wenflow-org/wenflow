@@ -51,6 +51,7 @@ const meta = computed(() => achIconMeta(props.type))
 .ach-icon--ok { background: var(--mk-green-fill, #15803d); }
 .ach-icon--warn { background: var(--mk-amber-fill, #b45309); }
 .ach-icon--mastery { background: var(--mk-violet-fill, #7c3aed); }
+.ach-icon--efficiency { background: var(--mk-blue-fill, #2f6ae0); }
 .ach-icon--muted { background: #64748b; }
 /* 后台配置表用轻单色图标：去掉色块底，只留线性图标本体（2026-12-04 用户走查） */
 .ach-icon--mono {

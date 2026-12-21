@@ -133,6 +133,18 @@ describe('V2Library', () => {
     expect(w.text()).not.toContain('联网指南.md');
   });
 
+  it('顶部「已用」与资料卡同源：联网采集也计入，不再出现 73 KB 却写 0 B（R10）', async () => {
+    mockLibrary.mockResolvedValue(
+      libraryOf([
+        baseItem({ id: 'u1', size: 12 * 1024 }),
+        baseItem({ id: 'w1', name: '《指南》.pdf', origin: 'web', size: 72 * 1024 }),
+      ])
+    );
+    const w = mount(V2Library, { global: mountGlobal });
+    await flushPromises();
+    expect(w.find('.library__sub').text()).toBe('2 份 · 已用 84 KB / 200 MB');
+  });
+
   it('来源页签走 MkSubTabs：点击/方向键切换过滤，aria 关联结果 tabpanel', async () => {
     mockLibrary.mockResolvedValue(
       libraryOf([

@@ -1,0 +1,125 @@
+/* 反馈详情弹窗样式（R10 从 Feedback.vue 拆出；.fb-rating 与列表页各持一份 scoped 规则） */
+
+/* 弹窗头部：姓名 + 反馈 ID 两行，ID 过长时自身省略，复制钮不被挤 */
+.fb-modal { width: min(560px, 100%); }
+.fb-modal__heading { display: grid; gap: 3px; min-width: 0; }
+.fb-modal__sub { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.fb-idrow { display: inline-flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
+.fb-idrow .fb-modal__sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 事实格里的 ID 行：值包进 .fb-idrow 后不再是 .mk-facts 的直接子 strong，全局
+   `.mk-facts > div > strong` 的单行省略契约落不到它身上——87 字符的会话 ID 会按连字符/
+   下划线折行，把整格撑高。这里对包裹层内的 strong 补齐同一份契约（字号/字色一并带回来，
+   否则它会按父级字号渲染，和同排事实格不一致）；复制钮 flex: none，不被挤压。 */
+.mk-facts .fb-idrow > strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+}
+.fb-idrow__copy {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--wf-radius-sm);
+  background: transparent;
+  color: var(--mk-faint);
+  cursor: pointer;
+}
+.fb-idrow__copy:hover { color: var(--mk-ink); border-color: var(--mk-line); background: var(--mk-hover-surface); }
+.fb-idrow__copy:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
+
+/* 列表与弹窗事实格共用：点阵 + 数值必须保持一行。inline-flex 的 gap 让星星与数字
+   留出间距（各星级内容宽度不同，间距一致）；nowrap 防止窄格把数值折到下一行。
+   R10 走查：列表 1 星曾是「●○○○○1」粘连；弹窗评分格曾是「4/5」折到点阵下方。 */
+.fb-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wf-space-1);
+  white-space: nowrap;
+  font-size: var(--mk-fs-micro);
+  font-weight: 400;
+  color: var(--mk-muted);
+}
+.fb-rating b { font-size: var(--mk-fs-micro); color: var(--mk-ink); }
+.fb-rating--low, .fb-rating--low b { color: var(--mk-red); }
+
+/* 处理面板：标准 mk-modal（遮罩/面板/头/体/关闭钮由全局类提供；
+   fb- 仅保留内容区布局与覆盖层内细节样式）。
+   轻量反馈不用全高抽屉：内容高度自适应，底栏紧贴备注框，不再把按钮推到屏幕底端。 */
+/* 内容区：mk-modal__body 提供滚动/内边距，此处补纵向排布（原型 .ovl__body grid gap16） */
+.fb-body { display: grid; gap: var(--wf-space-4); align-content: start; }
+/* 反馈详情首载骨架（仅列表未带详情字段的降级路径）：与 SkeletonTable 同用 .mk-skeleton
+   shimmer，版式对齐真实内容（徽章行 / 三列事实格 / 评论段 / 备注框），不渲染半截字段。 */
+.fb-skeleton { display: grid; gap: var(--wf-space-4); align-content: start; }
+.fb-skeleton__pills { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
+.fb-skeleton__pill { width: 56px; height: 20px; border-radius: 999px; }
+.fb-skeleton__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--wf-space-2); }
+.fb-skeleton__cell { display: grid; gap: 6px; }
+.fb-skeleton__label { width: 40px; height: 10px; }
+.fb-skeleton__value { width: 72%; height: 16px; }
+.fb-skeleton__section { display: grid; gap: 8px; }
+.fb-skeleton__line { height: 12px; }
+.fb-skeleton__line--short { width: 58%; }
+.fb-skeleton__field { height: 68px; border-radius: var(--wf-radius-xl); }
+@media (max-width: 560px) {
+  .fb-skeleton__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* 窄屏四枚按钮换行而不是挤出面板 */
+.fb-foot { flex-wrap: wrap; }
+/* 事实格列宽：会话格还挂着复制钮和「查看会话」，等宽三列会把 87 字符的会话 ID
+   挤成「teachi…」。中列（节点 / 策略 / 会话所在列）加宽，左右两列内容短，收窄不伤可读性。 */
+@media (min-width: 561px) {
+  .fb-facts { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr) minmax(0, 0.85fr); }
+}
+/* 首段徽章行（原型 .ovl__body 首段 pills）：状态 / 难度适配 / UI 类型 / 轮次 */
+.fb-pills { display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-1); }
+
+/* 事实栅格走共享原语 .mk-facts（原 .fb-facts 私有三列栅格 + 4K 阶梯已并进原语层） */
+
+.fb-section { display: grid; gap: var(--wf-space-2); }
+.fb-text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); line-height: 1.7; white-space: pre-wrap; }
+/* 原因标签：胶囊走共享 mk-badge--muted（原自搓 .fb-code 已并入原语） */
+.fb-codes { display: flex; gap: var(--wf-space-1); flex-wrap: wrap; }
+.fb-note {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--wf-radius-xl);
+  background: var(--mk-surface);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+  resize: vertical;
+  line-height: 1.6;
+}
+.fb-note:focus { outline: none; border-color: var(--mk-blue); }
+
+/* 4K：内容区字号跟随壳层放大（面板宽度/头/体由 mk-modal 全局档接管） */
+@media (min-width: 2000px) {
+  .fb-text { font-size: var(--mk-fs-body); }
+  .fb-note { font-size: var(--mk-fs-body); }
+}
+@media (min-width: 2800px) {
+  .fb-text { font-size: var(--mk-fs-body); }
+  .fb-note { font-size: var(--mk-fs-body); }
+}
+/* 3600+（zoom 1.3 档）：弹窗在 2800 基础上再放大一档 */
+@media (min-width: 3600px) {
+  .fb-text { font-size: var(--mk-fs-emphasis); }
+  .fb-note { font-size: var(--mk-fs-emphasis); }
+}
+
+/* 暗色模式（D1 补完）：fb- 内容区细节（面板底色/头/体已由 mk-modal 全局接管） */
+html[data-theme='dark'] {
+  /* 审核 #166：#19191a 是硬编码第二真源；改引 --mk-surface-2（暗色档 #27282c，比卡面
+     #202124 亮一档，与同单元其它「卡内次级面」同源）。 */
+  .fb-note { background: var(--mk-surface-2); border-color: var(--mk-line); color: var(--mk-ink); }
+  .fb-note:focus { border-color: var(--mk-blue); }
+}

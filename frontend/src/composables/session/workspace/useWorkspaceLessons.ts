@@ -14,9 +14,10 @@ import {
 } from '@/views/admin/cockpitFormat'
 import {
   buildLearnLessons, buildLessonTree, lessonNumberOf, countDoneLessons,
+  lessonSummaryAvailable,
   type LearnLesson, type TeachHistoryItem
 } from '@/views/admin/cockpitLessons'
-import { useCockpitWrapup } from '@/views/admin/cockpitWrapup'
+import { sessionHasWrapup, useCockpitWrapup } from '@/views/admin/cockpitWrapup'
 import type { PathMilestoneView } from '@/views/admin/cockpitPathViews'
 import type { StageKey } from '@/views/admin/cockpitStages'
 import { CLASSROOM_EMPTY_TEXT } from './constants'
@@ -82,10 +83,14 @@ export function useWorkspaceLessons(deps: {
   ))
   /* Path : Learn = 1 : N。课程列表以 Path 任务树为数据源，
      每节课的课堂 id 从 teachingSessionHistory / 当前绑定推导，点击切换 transcript。 */
+  /** 当前课堂是否已有 wrapup：与 useCockpitWrapup.hasWrapup 同一判据（sessionHasWrapup），
+      供 buildLearnLessons 在历史条目尚未回填时按课堂 id 补记本节总结。 */
+  const currentHasWrapup = computed(() => sessionHasWrapup(stageResults.value, stageStatus.value))
   const learnLessons = computed<LearnLesson[]>(() => buildLearnLessons(pathMilestonesView.value, teachingSessionHistory.value, {
     currentTaskId: firstText(bindings.value.currentTaskId, learningResult.value.currentTaskId),
     currentTeachingId: firstText(bindings.value.teachingSessionId),
-    runtimeStatus: normalized(learningTaskRuntime.value.status)
+    runtimeStatus: normalized(learningTaskRuntime.value.status),
+    currentHasWrapup: currentHasWrapup.value,
   }))
   const lessonTree = computed(() => buildLessonTree(pathMilestonesView.value, learnLessons.value))
   function lessonNumber(taskId: string) {
@@ -270,12 +275,16 @@ export function useWorkspaceLessons(deps: {
   /** 该课是否有可查看的总结：课历史终态给出 hasSummary；当前已完成课即便历史未回填，
       只要本会话已有 wrapup，也允许点开（不能因为映射滞后把刚生成的总结藏掉）。 */
   function lessonHasSummary(l: LearnLesson) {
-    if (l.hasSummary) return true
-    const currentTeachingId = firstText(bindings.value.teachingSessionId)
-    return !!l.teachingSessionId
-      && l.teachingSessionId === currentTeachingId
-      && Object.keys(currentWrapupObject.value).length > 0
+    return lessonSummaryAvailable(l, {
+      currentTeachingId: firstText(bindings.value.teachingSessionId),
+      hasCurrentWrapup: hasWrapup.value,
+    })
   }
+  /** 当前正在查看的课是否有总结——「学习」页课头（查看本课总结 / 本课尚未生成总结）
+      与总结步点/总结课表同一判据，不再直接读 LearnLesson.hasSummary 裸值。 */
+  const viewedLessonHasSummary = computed(() =>
+    viewedLesson.value ? lessonHasSummary(viewedLesson.value) : false
+  )
   const wrapupLessonRows = computed(() => learnLessons.value.filter(lessonHasSummary))
   /** 共用课次目录（CockpitLessonTree）的业务口径：两页只差「可点条件 + title」。 */
   function learnLessonDisabled(l: LearnLesson) {
@@ -429,7 +438,7 @@ export function useWorkspaceLessons(deps: {
     currentWrapupObject, lessonHasSummary, wrapupLessonRows, wrapupLessonDisabled, wrapupLessonTitle,
     onWrapupSelect, selectedWrapupTaskId, wrapupSelectionTouched, selectedWrapupLesson,
     lessonSummarySessionId, selectedWrapupObject, wrapupSourceLine, lessonLifecycleStatus, lessonInterrupted,
-    openWrapupLesson, selectWrapupLesson,
+    openWrapupLesson, selectWrapupLesson, viewedLessonHasSummary,
     hasWrapup, wrapupObject, wrapupSourceBadge, wrapupEmptyHint
   }
 }

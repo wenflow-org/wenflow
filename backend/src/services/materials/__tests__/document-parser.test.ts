@@ -2,11 +2,13 @@ import fs from 'fs';
 import path from 'path';
 import {
   classifyDocumentExtension,
+  collectPdfPageLabels,
   detectDocumentFormatMismatch,
   evaluateTextLayer,
   gatePageCountForFormat,
   getDocumentExt,
   parseDocument,
+  resolveAnchorLocation,
 } from '../document-parser';
 
 const FIXTURE_DOCX = path.join(__dirname, 'fixtures', 'sample.docx');
@@ -233,5 +235,24 @@ describe('parseDocument', () => {
     expect(result.status).toBe('rejected');
     expect(['format_mismatch', 'parse_failed', 'empty_document']).toContain(result.rejectReason as string);
     expect(result.message).toBeTruthy();
+  });
+});
+
+describe('PDF 页码映射（2026-12-21 R10）', () => {
+  it('收集 page 节点的印刷页标签，锚点位置优先用标签、缺失时回退物理页码', () => {
+    const ast = {
+      type: 'pdf',
+      content: [
+        { type: 'page', metadata: { pageNumber: 1, pageLabel: '封面' }, children: [] },
+        { type: 'page', metadata: { pageNumber: 2 }, children: [] },
+        { type: 'page', metadata: { pageNumber: 3, pageLabel: '1' }, children: [] },
+      ],
+    };
+    const labels = collectPdfPageLabels(ast.content);
+    expect(labels.get(1)).toBe('封面');
+    expect(labels.get(3)).toBe('1');
+    expect(resolveAnchorLocation({ pageNumber: 3 }, labels)).toBe('1');
+    expect(resolveAnchorLocation({ pageNumber: 2 }, labels)).toBe('2');
+    expect(resolveAnchorLocation({ slideNumber: 4 }, labels)).toBe('4');
   });
 });

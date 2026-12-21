@@ -10,6 +10,7 @@
  */
 import { getCurrentInstance, watch, type Ref } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
+import { consumePageSizeRestore } from '@/utils/pageSizeMemory'
 
 /**
  * 测试/审计账号命名前缀（**唯一出处**，勿内联到别处）。
@@ -313,7 +314,11 @@ export function useListQueryState(state: ListQueryState, keys: ListQueryKeys = {
     if (state.pill.value !== 'all') d[K.pill] = state.pill.value
     if (state.keyword?.value.trim()) d[K.keyword] = state.keyword.value.trim()
     if (state.page.value > 1) d[K.page] = String(state.page.value)
-    if (state.pageSize && state.pageSize.value !== defaultSize) d[K.pageSize] = String(state.pageSize.value)
+    /* 全局记忆回填的 pageSize 只作用于本页行数，不属于本列表路由的 URL 状态；
+       用户在本页亲手改档（或深链带 ?size=）时才写回，避免 size=100 跟着导航全局泄漏。 */
+    if (state.pageSize && state.pageSize.value !== defaultSize && state.pageSize.value !== inheritedSize) {
+      d[K.pageSize] = String(state.pageSize.value)
+    }
     if (state.bin && state.bin.value != null) d[K.bin] = String(state.bin.value)
     for (const e of extras) {
       const v = e.get()
@@ -325,6 +330,8 @@ export function useListQueryState(state: ListQueryState, keys: ListQueryKeys = {
   const sig = (get: (k: string) => string): string => managed().map((k) => get(k) || '').join('\u0001')
   /** 本组件最后一次同步的 query 签名：路由回调只在外部改动（返回/前进/深链）时才回写状态，不与自己打架 */
   let lastSig = ''
+  /** Pagination 从全局记忆（wf_page_size）回填的档位：只用于本页切片，不写进 URL */
+  let inheritedSize: number | null = null
 
   /** URL → 状态（挂载落位 / 前进后退 / 手改地址） */
   function applyFromRoute(): void {
@@ -367,6 +374,12 @@ export function useListQueryState(state: ListQueryState, keys: ListQueryKeys = {
       ...extras.map((e) => e.get())
     ],
     () => {
+      if (consumePageSizeRestore() && state.pageSize) {
+        inheritedSize = state.pageSize.value
+      } else if (state.pageSize && inheritedSize != null && state.pageSize.value !== inheritedSize) {
+        // 用户在本页换了档：从这一刻起 size 属于本列表路由，照常写回 URL
+        inheritedSize = null
+      }
       const d = desired()
       const nextSig = sig((k) => d[k] || '')
       if (nextSig === lastSig) return

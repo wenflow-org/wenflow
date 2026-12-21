@@ -8,7 +8,8 @@
  */
 import { computed, reactive, ref } from 'vue'
 import type { LocationQueryRaw, Router } from 'vue-router'
-import { detailPathOf, detailTabKeyOf, isSubPageView } from './admin-shell/detailPaths'
+import { detailPathOf, isSubPageView } from './admin-shell/detailPaths'
+import { queryForSubPage, queryWithoutDetail } from './subPageQuery'
 
 /* ---------- 数据源：真实（演示模式已移除，恒 live；类型保留历史联合以兼容 live.ts 遗留 backToDemo） ---------- */
 export const dataSource = ref<'demo' | 'live'>('live')
@@ -326,44 +327,6 @@ function currentSceneId(): string {
 function currentRouteView(): SubPageView | undefined {
   const view = subPageRouter?.currentRoute.value.meta.subPageView
   return isSubPageView(view) ? view : undefined
-}
-
-/**
- * 去掉「随详情走」的 query，保留列表自己的筛选。
- * tab 是双用键：learner/user 详情的落点页签归详情，其它场景的 ?tab= 归列表。
- */
-function queryWithoutDetail(query: LocationQueryRaw, currentView?: SubPageView): LocationQueryRaw {
-  const next: LocationQueryRaw = { ...query }
-  delete next.view
-  delete next.id
-  delete next.skill
-  delete next.includeTest
-  delete next.stage
-  delete next.fromView
-  delete next.fromId
-  delete next.fromLabel
-  delete next.fromStage
-  delete next.fromTab
-  if (currentView === 'skill') delete next.skdTab
-  else if (currentView === 'learner' || currentView === 'user') delete next.tab
-  return next
-}
-
-/** 详情状态 → query（includeTest / stage / 落点页签 / 来源链）；身份由 path 承担 */
-function queryForSubPage(sp: SubPageState | null, base: LocationQueryRaw): LocationQueryRaw {
-  const query = { ...base }
-  if (!sp) return query
-  if (sp.includeTest) query.includeTest = 'true'
-  if (sp.stage) query.stage = sp.stage
-  if (sp.tab) query[detailTabKeyOf(sp.view)] = sp.tab
-  if (sp.from) {
-    query.fromView = sp.from.view
-    query.fromId = sp.from.id
-    if (sp.from.label) query.fromLabel = sp.from.label
-    if (sp.from.stage) query.fromStage = sp.from.stage
-    if (sp.from.tab) query.fromTab = sp.from.tab
-  }
-  return query
 }
 
 /** 打开详情用 push（浏览器后退可回列表）；关闭/回来源用 replace（后退不会重开已关详情） */

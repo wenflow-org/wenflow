@@ -10,7 +10,8 @@
     <div class="history__body">
       <!-- 整月日历（原型 wf-week/wf-day 382-405 的整月版；月导航/7 列格/图例归本页，
            看板侧只留 month-summary 一行）：点选格子筛当天，再点取消 -->
-      <section v-if="!loading && !loadError && sessions.length" class="card history__month" aria-label="整月学习日历">
+      <!-- 月卡与右侧列表同月：空月也必须保留月历（否则翻到空月就失去月份导航与切回入口） -->
+      <section v-if="showMonthCard" class="card history__month" aria-label="整月学习日历">
         <div class="month__head">
           <strong class="month__title">整月节奏</strong>
           <div class="month__nav">
@@ -83,10 +84,20 @@
       </div>
 
       <!-- 加载 -->
-      <div v-else-if="loading && !sessions.length" class="history__loading">
+      <!-- 列表在途；或列表先回空、整月还在途时先等月数据落定，避免空月提示闪一下 -->
+      <div v-else-if="loading || (monthLoading && !sessions.length && monthLoadedFor !== currentMonthKey)" class="history__loading">
         <span class="spinner"></span>
         加载学习记录…
       </div>
+
+      <!-- 空月（已有历史、只是当前月份没有会话）：文案与回最近月出口由 HistoryEmptyMonth 承担 -->
+      <HistoryEmptyMonth
+        v-else-if="!sessions.length && showMonthEmpty"
+        :month-label="monthLabel"
+        :latest-month-label="latestMonthLabel"
+        @go-latest="goLatestMonth"
+      />
+
 
       <!-- 空态（整页终态：统一结果组件）。2026-11-11 走查：此前只有一句
            「完成第一次学习后…」没有按钮，是全站唯一没有出口的空态——
@@ -191,7 +202,7 @@
             {{ loading ? '加载中…' : '加载更多' }}
           </button>
         </div>
-        <p v-else-if="sessions.length" class="history__end">— 已加载全部记录 —</p>
+        <p v-else-if="sessions.length" class="history__end">— 已加载本月全部记录 —</p>
       </div>
     </div>
 
@@ -199,35 +210,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import request from '@/utils/api';
+import { computed } from 'vue';
+import { useRouter } from 'vue-router';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
 import HistoryEmptyAlt from './HistoryEmptyAlt.vue';
-import { localDateKey, localDateKeyFromIso } from '@/utils/date';
-import { unwrap } from './unwrap';
-import { browserTimeZone, minutesByLocalDate, monthDateRange, monthKeyOf, monthTotalsOf } from './historyMonth';
+import HistoryEmptyMonth from './HistoryEmptyMonth.vue';
+import { localDateKeyFromIso } from '@/utils/date';
+import { useLearningHistoryMonth } from './useLearningHistoryMonth';
+import type { SessionRecord } from './useLearningHistoryMonth';
 
-interface SessionRecord {
-  id: string;
-  taskId?: string | null;
-  taskTitle?: string | null;
-  /* 会话自身记录的主题：任务行已被删除（如路径下线后清理）时 taskTitle 为 null，
-     用它兜底标题，避免学习历史把一节课显示成「未命名任务」。 */
-  topic?: string | null;
-  status?: string;
-  startTime?: string;
-  endTime?: string | null;
-  durationMinutes?: number | null;
-  duration?: number | null;
-  teachingState?: string | null;
-  messages?: string | null;
-  /** 当堂小结（有则可查看反馈；数据库无 completedAt 字段，勿再依赖它判断完成） */
-  wrapup?: string | null;
-}
-
-const PAGE_SIZE = 30;
 const router = useRouter();
 
 /** 空态主行动：去学习台（/dashboard 的「继续/今日行动」是学习入口） */
@@ -235,13 +227,15 @@ function goLearn() {
   void router.push('/dashboard');
 }
 
-const sessions = ref<SessionRecord[]>([]);
-const loading = ref(true);
-/** 首屏失败：整页错误态（列表还没内容，只能整页重试） */
-const loadError = ref('');
-/** 翻页失败：内联横幅，已加载行保留 */
-const pageError = ref('');
-const hasMore = ref(true);
+/* 月份游标 / URL 同步 / 按月列表与整月日历请求 / 空月口径都在 composable（R10 拆分，压低本文件体积） */
+const {
+  sessions, loading, loadError, pageError, hasMore,
+  selectedDate, monthSessions, monthLoading, monthFailed, monthLoadedFor, currentMonthKey,
+  showMonthEmpty, showMonthCard, latestMonthLabel,
+  monthLabel, monthLabelIso, isCurrentMonth, monthScopeLabel,
+  monthTotals, monthTotalParts, prevMonthCount, monthCells,
+  setDayFilter, shiftMonth, toggleDay, loadMonth, retryHistory, goLatestMonth, loadMore,
+} = useLearningHistoryMonth();
 
 const doneStatuses = new Set(['completed', 'done', 'finished', 'closed']);
 
@@ -478,307 +472,13 @@ function groupSessions(list: SessionRecord[]): DayGroup[] {
 
 const groupedSessions = computed<DayGroup[]>(() => groupSessions(sessions.value));
 
-/** 日历点选的当天筛选：命中即只渲染这一天（数据取自整月请求，不受列表分页限制）。
- *  也接受学习台日历带过来的 `?date=YYYY-MM-DD`（明细只在这一页维护）。 */
-const route = useRoute();
-function dateFromQuery(): string {
-  const raw = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date;
-  return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
-}
-/** 月历游标的 URL 口径：`?date=` 优先（深链最具体），其次 `?month=YYYY-MM`。 */
-function monthFromQuery(): { year: number; month: number } | null {
-  const date = dateFromQuery();
-  if (date) {
-    const [year, month] = date.split('-').map(Number);
-    return { year, month: month - 1 };
-  }
-  const raw = Array.isArray(route.query.month) ? route.query.month[0] : route.query.month;
-  if (typeof raw === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw)) {
-    const [year, month] = raw.split('-').map(Number);
-    return { year, month: month - 1 };
-  }
-  return null;
-}
-const selectedDate = ref(dateFromQuery());
+/** 日历点选的当天筛选：命中即只渲染这一天（数据取自整月请求，不受列表分页限制）。 */
 const visibleGroups = computed<DayGroup[]>(() => {
   if (!selectedDate.value) return groupedSessions.value;
   return groupSessions(monthSessions.value.filter((s) => dayKey(s.startTime || s.endTime) === selectedDate.value));
 });
 
-/* ---------- 整月日历（原型 wf-day 384-399 的整月版；月导航/7 列格/图例归本页） ----------
-   数据独立于列表分页：/users/me/sessions 带 startDate/endDate + limit=500 拉整月。
-   请求必须排在列表分页请求之后（回归测试锁 listCalls[0] = {page:1, limit:30}）。 */
-const monthSessions = ref<SessionRecord[]>([]);
-const initialMonth = monthFromQuery();
-const monthCursor = ref(initialMonth ?? { year: new Date().getFullYear(), month: new Date().getMonth() });
-const todayStr = localDateKey(new Date());
-/* 月历请求失败标记：失败清空格子≠该月真无记录，空月提示句须避让（不误导） */
-const monthFailed = ref(false);
-/* 整月请求在途 / 当前游标尚无数据：渲染「读取中」，不得把空数组当 0 分钟事实 */
-const monthLoading = ref(true);
-
-/**
- * 筛选态与 URL 双向同步（2026-12-01 全链走查 P1-2）：
- * 日期/月份/「查看全部」/浏览器后退/刷新必须是同一份状态。
- * 此前「查看全部」直接清 selectedDate，URL 仍留着 ?date=；翻月只改内部游标，深链刷新又跳回旧月。
- */
-watch(
-  () => [route.query.date, route.query.month],
-  () => {
-    const nextDate = dateFromQuery();
-    if (nextDate !== selectedDate.value) selectedDate.value = nextDate;
-    const nextMonth = monthFromQuery();
-    if (nextMonth && (nextMonth.year !== monthCursor.value.year || nextMonth.month !== monthCursor.value.month)) {
-      monthCursor.value = nextMonth;
-      void loadMonth();
-    }
-  }
-);
-
-const monthLabel = computed(() => `${monthCursor.value.year}年${monthCursor.value.month + 1}月`);
-/** 月标题的机器口径（title 悬停）：YYYY-MM，与列表 M月D日的展示规则互补 */
-const monthLabelIso = computed(
-  () => `${monthCursor.value.year}-${String(monthCursor.value.month + 1).padStart(2, '0')}`
-);
-const isCurrentMonth = computed(() => {
-  const now = new Date();
-  return monthCursor.value.year === now.getFullYear() && monthCursor.value.month === now.getMonth();
-});
-/** 统计行的月份限定词：看当月写「本月」，翻到历史月就写“10月”，不再把历史月数据叫本月。 */
-const monthScopeLabel = computed(() => (isCurrentMonth.value ? '本月' : `${monthCursor.value.month + 1}月`));
-
-/** 热力等级 0-3：<0 / <30 / ≤60 / >60 分钟（与原型图例四档一致） */
-function heatLevel(m: number): 0 | 1 | 2 | 3 {
-  if (m <= 0) return 0;
-  if (m < 30) return 1;
-  if (m <= 60) return 2;
-  return 3;
-}
-
-/* 翻月竞态：快速连点时慢的旧请求后到会覆盖新月份，只接受最后一次发起的结果 */
-let monthSeq = 0;
-
-async function fetchMonthSessions(cursor: { year: number; month: number }) {
-  const tz = browserTimeZone();
-  const res = await request.get('/users/me/sessions', {
-    // tz：日期键按浏览器本地日解析，与列表/streak 的 localDateKey 归组同源（跨时区不再错位）
-    params: { ...monthDateRange(cursor), limit: 500, ...(tz ? { tz } : {}) }
-  });
-  const data = unwrap<{ sessions?: SessionRecord[] }>(res);
-  return Array.isArray(data) ? (data as unknown as SessionRecord[]) : data?.sessions || [];
-}
-
-async function loadMonth() {
-  const seq = ++monthSeq;
-  monthLoading.value = true;
-  try {
-    const list = await fetchMonthSessions(monthCursor.value);
-    if (seq === monthSeq) {
-      monthSessions.value = list;
-      monthFailed.value = false;
-      monthLoading.value = false;
-      /* P2-33②：空月时按需查上月条数，供「N 月暂无记录 · 上月 N 项」提示句使用 */
-      prevMonthCount.value = null;
-      if (!list.length) void queryPrevMonthCount(monthCursor.value);
-    }
-  } catch {
-    /* 月历失败不影响列表：清空即全部格子无色 */
-    if (seq === monthSeq) {
-      monthSessions.value = [];
-      monthFailed.value = true;
-      monthLoading.value = false;
-    }
-  }
-}
-
-/* P2-33②：空月提示的「上月 N 项」——轻量查询（limit=1 只取 total），按月缓存避免反复请求 */
-const prevMonthCount = ref<number | null>(null);
-const prevMonthCountCache = new Map<string, number>();
-async function queryPrevMonthCount(cursor: { year: number; month: number }) {
-  const d = new Date(cursor.year, cursor.month - 1, 1);
-  const prev = { year: d.getFullYear(), month: d.getMonth() };
-  const ym = monthKeyOf(prev);
-  const cached = prevMonthCountCache.get(ym);
-  if (cached !== undefined) { prevMonthCount.value = cached; return; }
-  try {
-    const tz = browserTimeZone();
-    const res = await request.get('/users/me/sessions', {
-      params: { ...monthDateRange(prev), limit: 1, ...(tz ? { tz } : {}) }
-    });
-    const total = (res as { total?: number })?.total;
-    const n = typeof total === 'number' ? total : 0;
-    prevMonthCountCache.set(ym, n);
-    prevMonthCount.value = n;
-  } catch {
-    prevMonthCount.value = null;
-  }
-}
-
-const monthKey = monthKeyOf;
-
-/** 翻月/深链统一入口：游标、URL、月历请求三者一起走，避免“页面在 10 月、URL 还在 11 月”。 */
-function setMonthCursor(cursor: { year: number; month: number }, syncQuery = true) {
-  const changed = cursor.year !== monthCursor.value.year || cursor.month !== monthCursor.value.month;
-  monthCursor.value = cursor;
-  const nextMonth = monthKey(cursor);
-  if (changed && selectedDate.value && !selectedDate.value.startsWith(nextMonth)) {
-    selectedDate.value = '';
-  }
-  if (syncQuery) {
-    const nextQuery: Record<string, string | null | (string | null)[] | undefined> = { ...route.query, month: nextMonth };
-    if (changed || !selectedDate.value) delete nextQuery.date;
-    void router.replace({ query: nextQuery });
-  }
-  if (changed) void loadMonth();
-}
-
-function shiftMonth(dir: number) {
-  if (dir > 0 && isCurrentMonth.value) return;
-  const d = new Date(monthCursor.value.year, monthCursor.value.month + dir, 1);
-  setMonthCursor({ year: d.getFullYear(), month: d.getMonth() });
-}
-
-interface MonthCell {
-  date: string;
-  dayNum: number;
-  minutes: number;
-  outside: boolean;
-  future: boolean;
-  isToday: boolean;
-  level: 0 | 1 | 2 | 3;
-}
-
-const minutesByDate = computed(() => {
-  return minutesByLocalDate(monthSessions.value);
-});
-
-/** 月格：周一为一周之始（与日历图例口径一致），前后补满整周 */
-const monthCells = computed<MonthCell[]>(() => {
-  const { year, month } = monthCursor.value;
-  const first = new Date(year, month, 1);
-  const startOffset = (first.getDay() + 6) % 7;
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const prevDays = new Date(year, month, 0).getDate();
-  const cells: MonthCell[] = [];
-  for (let i = startOffset - 1; i >= 0; i--) {
-    cells.push({ date: '', dayNum: prevDays - i, minutes: 0, outside: true, future: false, isToday: false, level: 0 });
-  }
-  for (let d = 1; d <= daysInMonth; d++) {
-    const date = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    const future = date > todayStr;
-    const minutes = future ? 0 : minutesByDate.value.get(date) ?? 0;
-    cells.push({ date, dayNum: d, minutes, outside: false, future, isToday: date === todayStr, level: heatLevel(minutes) });
-  }
-  const tail = (7 - (cells.length % 7)) % 7;
-  for (let d = 1; d <= tail; d++) {
-    cells.push({ date: '', dayNum: d, minutes: 0, outside: true, future: false, isToday: false, level: 0 });
-  }
-  return cells;
-});
-
-const monthTotals = computed(() => {
-  return monthTotalsOf(minutesByDate.value, monthSessions.value.length);
-});
-
-/** 本月时长的数字与单位分开渲染（b 只包数字）；≥120 分钟与学习状态页同口径切小时 */
-const monthTotalParts = computed(() => {
-  const m = monthTotals.value.minutes;
-  return m >= 120
-    ? { value: (m / 60).toFixed(1), unit: '小时' }
-    : { value: String(m), unit: '分钟' };
-});
-
 const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
-
-/** 点选当天筛选列表（再点同一天取消）；选中的格子必须落在已加载的整月数据里 */
-function toggleDay(cell: MonthCell) {
-  if (cell.outside || cell.future) return;
-  setDayFilter(selectedDate.value === cell.date ? '' : cell.date);
-}
-
-/** 筛选状态与 URL 同步：日期、月份、刷新/后退/「查看全部」必须是同一份状态 */
-function setDayFilter(date: string) {
-  selectedDate.value = date;
-  const query: Record<string, string | string[] | undefined> = { ...route.query, date: date || undefined };
-  if (date) {
-    // 点选某天同时把月历游标带到该月：跨月深链/上月点选不会出现“右侧筛 10 月、左侧还停在 11 月”
-    const [year, month] = date.split('-').map(Number);
-    const cursor = { year, month: month - 1 };
-    if (cursor.year !== monthCursor.value.year || cursor.month !== monthCursor.value.month) {
-      monthCursor.value = cursor;
-      void loadMonth();
-    }
-  }
-  // 「查看全部」也要保留当前月份：只清日期，刷新后仍停在同一月的整月视图
-  query.month = monthKey(monthCursor.value);
-  void router.replace({ query });
-}
-
-async function load(reset = false) {
-  // 首屏（sessions 空且 loading=true 初始）允许进入；后续加载中拦截（防并发翻页）
-  if (loading.value && sessions.value.length > 0) return;
-  loading.value = true;
-  loadError.value = '';
-  pageError.value = '';
-  // 只有首屏失败才进整页错误态；翻页失败必须保住已加载的列表
-  const isFirstScreen = reset || sessions.value.length === 0;
-  try {
-    const page = reset ? 1 : Math.floor(sessions.value.length / PAGE_SIZE) + 1;
-    const res = await request.get('/users/me/sessions', {
-      params: { page, limit: PAGE_SIZE }
-    });
-    // total 在响应顶层（与 data 平级，unwrap 只取 data）：首屏顺带回填「学习 N 次」统计，
-    // 省掉原来单独的 limit=1 请求
-    const data = unwrap<{ sessions?: SessionRecord[] }>(res);
-    const items = Array.isArray(data) ? data as unknown as SessionRecord[] : data?.sessions || [];
-    hasMore.value = items.length >= PAGE_SIZE;
-    if (reset) {
-      sessions.value = items;
-    } else {
-      const seen = new Set(sessions.value.map((s) => s.id));
-      sessions.value = [...sessions.value, ...items.filter((s) => !seen.has(s.id))];
-    }
-  } catch {
-    // 翻页失败不动 sessions：已加载行保留，页码由 length 推出、天然落在失败的那一页
-    if (isFirstScreen) {
-      loadError.value = '无法读取学习记录，请稍后重试。';
-    } else {
-      pageError.value = '本页加载失败，已加载的记录仍保留。';
-    }
-  } finally {
-    loading.value = false;
-  }
-}
-
-function loadMore() {
-  void load(false);
-}
-
-
-/** P2-33②（设计评审）：日历默认定位最近有记录的月份——原默认渲染当前月，记录全在上月时
-    首屏第一大卡是全灰空月，与下方「9月22日 N 项」脱节。取已加载会话的最新时间戳归月，
-    无记录 / 时间戳不可解析时回落当前月 */
-function syncMonthCursorToLatestRecord() {
-  // URL 已指定日期/月份时，用户意图优先：不能因为“最近一条记录在 11 月”就把 10 月深链改回 11 月。
-  if (initialMonth) return;
-  let latest = '';
-  for (const s of sessions.value) {
-    const t = String(s.startTime || s.endTime || '');
-    if (t > latest) latest = t;
-  }
-  if (!latest) return;
-  const d = new Date(latest);
-  if (Number.isNaN(d.getTime())) return;
-  monthCursor.value = { year: d.getFullYear(), month: d.getMonth() };
-}
-
-/** 首屏加载与整页「重新加载」共用：先列表（回归锁 listCalls[0]），定月游标后再拉整月（重试也要重拉月卡）。 */
-async function retryHistory() {
-  await load(true);
-  syncMonthCursorToLatestRecord();
-  await loadMonth();
-}
-onMounted(() => { void retryHistory(); });
 </script>
 
 <style scoped>

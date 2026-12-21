@@ -1171,16 +1171,14 @@ const emptyDesc = computed(() => {
   if (timeRange.value === 'all') return '当前时间范围内没有执行记录。'
   return `当前时间范围（${timeRangeOptions.find((o) => o.value === timeRange.value)?.label || timeRange.value}）内没有执行记录。`
 })
-const emptyActionText = computed(() =>
-  timeRange.value !== 'all' ? '查看全部时间' : isFiltered.value ? '清除筛选' : ''
-)
+/* 2026-12-21 R10：关键词筛空 → 清空关键词/重置筛选；无关键词保留旧「查看全部时间」契约。 */
+const keywordActive = computed(() => !!keyword.value.trim())
+const keywordOnly = computed(() => keywordActive.value && !testFilter.value && !agentFilter.value && !statusFilter.value && !traceId.value.trim() && !sessionId.value.trim() && !errorCategory.value)
+const emptyActionText = computed(() => keywordOnly.value ? '清空关键词' : keywordActive.value ? '重置筛选' : timeRange.value !== 'all' ? '查看全部时间' : isFiltered.value ? '清除筛选' : '')
 function emptyAction() {
-  if (timeRange.value !== 'all') {
-    timeRange.value = 'all'
-    lastPresetRange = 'all'
-    void applyServerQuery()
-    return
-  }
+  if (keywordOnly.value) { keyword.value = ''; void applyServerQuery(); return }
+  if (keywordActive.value) { clearFilter(); return }
+  if (timeRange.value !== 'all') { timeRange.value = 'all'; lastPresetRange = 'all'; void applyServerQuery(); return }
   clearFilter()
 }
 /* 全量统计来自后端 stats（非 200 行样本）。B22/F8-1：liveStats 只由本页查询写入
@@ -1446,15 +1444,15 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
    三列在 auto 布局下按当页最长内容分宽（消息列 348→437px），翻页跳动；fixed 后按表头定死。
    宽度按 1280 现值校准并留余量：默认 6 列合计 ≤914，全列（列菜单打开类型/模型/输入输出）≤1138。 */
 /* 2026-12-21：时间列 144→168px 防 19 字符时刻被状态徽章裁成 02:15:0；Skill -20 / 消息 -12 让回总宽（1280 合计 1016≤1018）。 */
-.ex-c-time { width: 168px; }
+.ex-c-time { width: 184px; }
 .ex-c-level { width: 68px; }
 .ex-c-kind { width: 64px; }
-.ex-c-agent { width: 200px; }
+.ex-c-agent { width: 192px; }
 .ex-c-trace { width: 120px; }
 /* 消息列不能写 auto：fixed 布局里唯一 auto 列会独吞全部余量——1920 下消息列 818px，
    而时间/状态/类型/Skill/Trace 仍按 1280 的窄值排，左半区挤成一团、长 Skill 名截断。
    写成固定宽后余量按权重摊回每一列（fixed 布局的既有行为），左半区自然松开。 */
-.ex-c-msg { width: 188px; }
+.ex-c-msg { width: 180px; }
 .ex-c-model { width: 120px; }
 .ex-c-tokens { width: 100px; }
 .ex-c-dur { width: 68px; }

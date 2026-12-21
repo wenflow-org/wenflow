@@ -115,7 +115,7 @@ describe('V2Achievements 去游戏化（2026-12-16 设计契约）', () => {
     w.unmount();
   });
 
-  it('分享文案为「我在问流解锁了成就「name」」，不带奖励值', async () => {
+  it('分享先开预览（不静默调用系统分享）；确认后系统分享带同一文案，不带奖励值', async () => {
     const share = vi.fn(async (_payload: { title: string; text: string }) => {});
     vi.stubGlobal('navigator', { share });
     getMock.mockResolvedValue({
@@ -126,11 +126,24 @@ describe('V2Achievements 去游戏化（2026-12-16 设计契约）', () => {
     await flushPromises();
 
     await w.find('.ach-share').trigger('click');
+    await flushPromises();
+    // 点分享只开预览，不能直接调系统分享/静默复制
+    expect(share).not.toHaveBeenCalled();
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog).toBeTruthy();
+    expect(dialog?.textContent).toContain('分享成就');
+    expect(dialog?.querySelector('textarea')?.value).toBe('我在问流解锁了成就「知识积累」');
+    const sysShare = Array.from(document.body.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === '系统分享');
+    expect(sysShare).toBeTruthy();
+    sysShare!.click();
+    await flushPromises();
     expect(share).toHaveBeenCalledTimes(1);
     const payload = share.mock.calls[0][0];
     expect(payload).toEqual({ title: '知识积累', text: '我在问流解锁了成就「知识积累」' });
     expect(payload.text).not.toMatch(/XP|经验/);
     w.unmount();
+    document.body.innerHTML = '';
   });
 
   it('成就卡 1px 边框、0 阴影；概览奖励行与账户经验值死代码已清', () => {

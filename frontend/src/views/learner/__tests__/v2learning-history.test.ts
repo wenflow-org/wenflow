@@ -391,6 +391,76 @@ describe('V2LearningHistory', () => {
     expect(w.find('.month__meta').text()).toContain('11月 45 分钟');
     expect(w.find('.month__meta').text()).toContain('1 天有学习');
   });
+
+  /** 2026-12-21 R10：切月/深链只重拉月卡、右侧仍是全量列表 → 「11 月 0 分钟」旁列着 12 月会话 */
+  const decSessions = [
+    { id: 'd1', taskId: 'td1', taskTitle: '十二月任务一', status: 'completed', startTime: '2026-12-20T03:00:00Z', durationMinutes: 12 },
+    { id: 'd2', taskId: 'td2', taskTitle: '十二月任务二', status: 'active', startTime: '2026-12-20T04:00:00Z', durationMinutes: 0 },
+  ];
+  function monthAwareMock() {
+    getMock.mockImplementation((url: string, config?: { params?: Record<string, unknown> }) => {
+      if (String(url).includes('/learning/paths/overview')) return Promise.resolve({ data: [] });
+      if (String(url).includes('/users/me/sessions')) {
+        const p = config?.params || {};
+        if (p.limit === 1) return Promise.resolve({ data: [], total: 0 });
+        if (p.startDate === '2026-11-01') return Promise.resolve({ data: [], total: 0 });
+        return Promise.resolve({ data: decSessions, total: decSessions.length });
+      }
+      return Promise.resolve({ data: {} });
+    });
+  }
+
+  it('深链 ?month=2026-11：右侧列表按月重拉，空月不显示 12 月记录，并可回到最近有记录月份', async () => {
+    routeQuery.value = { month: '2026-11' };
+    monthAwareMock();
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    await flushPromises();
+
+    // 列表请求带上了 11 月的日期窗与浏览器时区（不是不带日期窗的全量第一页）
+    const novList = getMock.mock.calls.filter(([url, config]) => {
+      const p = (config as { params?: Record<string, unknown> } | undefined)?.params || {};
+      return String(url).includes('/users/me/sessions') && p.limit === 30 && p.startDate === '2026-11-01';
+    });
+    expect(novList.length).toBe(1);
+    expect((novList[0][1] as { params: Record<string, unknown> }).params).toMatchObject({ endDate: '2026-11-30' });
+
+    expect(w.text()).not.toContain('十二月任务');
+    expect(w.findAll('.history__item').length).toBe(0);
+    expect(w.text()).not.toContain('还没有学习记录');
+    expect(w.find('.history__empty-month').text()).toContain('2026年11月没有学习记录');
+    const back = w.find('.history__empty-month-go');
+    expect(back.text()).toContain('2026年12月');
+
+    await back.trigger('click');
+    await flushPromises();
+    expect(routerReplace.mock.calls.at(-1)?.[0]?.query?.month).toBe('2026-12');
+    expect(w.text()).toContain('十二月任务一');
+    expect(w.find('.history__empty-month').exists()).toBe(false);
+  });
+
+  it('点击切月与深链一致：翻到 11 月先清掉 12 月行并按月重拉右侧列表，空月不误导成有记录', async () => {
+    routeQuery.value = {};
+    monthAwareMock();
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    await flushPromises();
+    // 默认定位到最近有记录的 12 月，右侧列 12 月两条
+    expect(w.find('.month__label').text()).toBe('2026年12月');
+    expect(w.findAll('.history__item').length).toBe(2);
+
+    await w.findAll('.month__arrow')[0].trigger('click');
+    await flushPromises();
+
+    expect(w.find('.month__label').text()).toBe('2026年11月');
+    expect(routerReplace.mock.calls.at(-1)?.[0]?.query?.month).toBe('2026-11');
+    expect(w.text()).not.toContain('十二月任务');
+    expect(w.findAll('.history__item').length).toBe(0);
+    expect(w.find('.history__empty-month').text()).toContain('2026年11月没有学习记录');
+    const novList = getMock.mock.calls.filter(([url, config]) => {
+      const p = (config as { params?: Record<string, unknown> } | undefined)?.params || {};
+      return String(url).includes('/users/me/sessions') && p.limit === 30 && p.startDate === '2026-11-01';
+    });
+    expect(novList.length).toBe(1);
+  });
 });
 
 /**

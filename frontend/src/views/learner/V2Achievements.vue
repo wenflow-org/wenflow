@@ -4,9 +4,10 @@
   <CapabilityShell title="成就">
     <!-- 页头由 CapabilityShell 提供（个人中心 kicker + 标题） -->
     <div class="ach__body">
-      <!-- 加载中 -->
-      <div v-if="loading" class="ach__loading">
-        <SkeletonLoader variant="cards" :count="6" />
+      <!-- 加载中：复用最终网格 .grid（列宽/断点完全一致），骨架不再先单列再跳四列 -->
+      <div v-if="loading" class="grid ach__loading" role="status" aria-busy="true" aria-label="成就加载中">
+        <span class="visually-hidden">成就加载中</span>
+        <SkeletonLoader variant="cards" :count="8" aria-hidden="true" />
       </div>
 
       <!-- 失败 -->
@@ -75,6 +76,13 @@
             class="card ach-card"
             :class="{ 'ach-card--locked': !a.unlocked, 'ach-card--unlocked': a.unlocked }"
           >
+            <!-- 整卡可点开详情：透明按钮铺满卡面，分享钮在上层（z-index 2）单独响应 -->
+            <button
+              type="button"
+              class="ach-card__hit"
+              :aria-label="`查看「${a.name}」详情`"
+              @click="openDetail(a)"
+            ></button>
             <!-- 分享（原型无此入口，功能保留但降为卡角轻量图标钮，不占行也不抢状态行） -->
             <button
               v-if="a.unlocked"
@@ -82,7 +90,7 @@
               class="ach-share"
               title="分享成就"
               aria-label="分享成就"
-              @click.stop="shareAchievement(a)"
+              @click.stop="openShare(a)"
             >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.6l6.8-4M8.6 13.4l6.8 4"/></svg>
             </button>
@@ -92,7 +100,7 @@
                  未解锁卡底部一条细进度条（1/3 这类读数已在状态行里，条只补视觉比例） -->
             <div class="ach-card__main">
               <span class="ach-card__icon" :class="iconCls(a)" aria-hidden="true">
-                <component :is="achIconOf(a)" />
+                <component :is="achIconOf(a.type)" />
                 <!-- 未解锁角标（2026-11-11 走查 P2）：此前锁定态只靠 0.78 透明度和状态行灰字，
                      截图里与已解锁卡几乎同貌。色块右下角加一把小锁，形状本身说明状态。 -->
                 <span v-if="!a.unlocked" class="ach-card__lock">
@@ -125,6 +133,20 @@
     <Transition name="toast">
       <div v-if="toastMsg" class="ach-toast">{{ toastMsg }}</div>
     </Transition>
+
+    <!-- 详情 / 分享预览：Teleport 到 body，但留在 CapabilityShell 内以保持单根模板 -->
+    <AchievementDetailDialog
+      :open="!!detailTarget"
+      :achievement="detailTarget"
+      @close="closeDetail"
+      @share="shareFromDetail"
+    />
+    <AchievementShareDialog
+      :open="!!shareTarget"
+      :achievement="shareTarget"
+      @close="closeShare"
+      @copied="onShareCopied"
+    />
   </CapabilityShell>
 </template>
 <script setup lang="ts">
@@ -134,49 +156,29 @@ import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import { unwrapArray } from './unwrap';
 import { clientTimeZoneParams } from '@/utils/clientTimeZone';
-import { achIconMeta } from '@/views/admin/achievementIcons';
-
-interface Achievement {
-  id: string;
-  name: string;
-  description: string;
-  /** 后端历史字段（曾放 emoji）。**界面不再渲染它**——emoji 各系统渲染不一致，
-      改按 type 给「色块 + 字标」，与管理端 AchIcon.vue 同一套做法。 */
-  icon?: string;
-  /** 接口仍返回的历史奖励值；2026-12-16 去游戏化后界面不再展示。 */
-  xpReward?: number;
-  type: string;
-  unlocked: boolean;
-  progress?: { current: number; total: number; percentage: number };
-  earnedAt?: string | Date;
-}
+import AchievementDetailDialog from './achievements/AchievementDetailDialog.vue';
+import AchievementShareDialog from './achievements/AchievementShareDialog.vue';
+import {
+  achievementIcon as achIconOf,
+  achievementTone,
+  achievementTypeLabel as typeLabel,
+  achProgressOf as progressOf,
+  achProgressPct as progressPct,
+  fmtAchNum as fmtNum,
+  formatAchDate as formatDate,
+  formatAchDateTime as formatDateTime,
+  type AchievementView as Achievement,
+} from './achievements/achievementPresentation';
 
 const items = ref<Achievement[]>([]);
 const loading = ref(true);
 const loadError = ref(false);
 
-/** 成就图标：按类型给「色块 + 线性图标」，与管理端 AchIcon.vue 共用
-    @/views/admin/achievementIcons 的同一份映射。
-    这条路走过两轮：P3-48（设计评审）指出单字「里」无法解码、读作占位噪音，
-    当时只把单字改成可解码双字（里程/连续/完成/掌握）；2026-10-08 用户反馈
-    「logo 图没了，怎么成字体了」——字再可解码也仍是字，遂换真图标。
-    色块由 .ach-card__icon--* 系列 token 色给底（未解锁同色相，标签转墨色，见 iconCls）。 */
-function achIconOf(a: Achievement) {
-  return achIconMeta(a.type).icon;
-}
-
 /** 图标 42×42 的类型色块（原型 wf-ach__icon--streak/complete/mastery/milestone/social 858-862）；
     未解锁保留同一色相底色，「未解锁」由卡整体 opacity 表态，标签文字转墨色保证可读
-    （见 .ach-card__icon--locked）。 */
-const ACH_TYPE_TONE: Record<string, string> = {
-  milestone: 'milestone',
-  streak: 'streak',
-  completion: 'complete',
-  mastery: 'mastery',
-  social: 'social',
-};
+    （见 .ach-card__icon--locked）。图标/色调/类型文案统一走 achievementPresentation。 */
 function iconCls(a: Achievement): string {
-  const tone = ACH_TYPE_TONE[a.type] || 'neutral';
+  const tone = achievementTone(a.type);
   // 未解锁不再整块灰掉（2026-10-08 用户侧走查）：类型图标要能靠语义色区分，14 张未解锁卡
   // 全灰会让四种类型在锁定态不可分。改成保留同色相底色（色相承担类型区分），
   // 标签文字转墨色（可读性），「未解锁」由卡整体 opacity 与状态行文案表态。
@@ -199,19 +201,6 @@ const statusFilters = [
   { key: 'locked' as const, label: '未解锁' }
 ];
 
-const TYPE_LABELS: Record<string, string> = {
-  milestone: '里程碑',
-  streak: '连续学习',
-  completion: '完成度',
-  mastery: '知识掌握',
-  social: '社交互动'
-};
-
-/** 类型标签：已知映射 → 未知类型兜底「其他」（不直出英文 key） */
-function typeLabel(t: string): string {
-  return TYPE_LABELS[t] ?? '其他';
-}
-
 const typeFilters = computed(() => {
   const types = [...new Set(items.value.map((a) => a.type))];
   return types.map((t) => ({ key: t, label: typeLabel(t) }));
@@ -233,21 +222,6 @@ function stateText(a: Achievement): string {
   return `未解锁 · ${fmtNum(p.current)} / ${fmtNum(p.total)}`;
 }
 
-function progressOf(a: Achievement) {
-  return a.progress ?? { current: 0, total: 1, percentage: 0 };
-}
-
-/* 进度数字格式化：整数不显示小数，小数最多 1 位 */
-function fmtNum(n: number): string {
-  if (n === null || n === undefined || Number.isNaN(n)) return '0';
-  return Number.isInteger(n) ? String(n) : (Math.round(n * 10) / 10).toString();
-}
-
-function progressPct(a: Achievement) {
-  const p = progressOf(a);
-  return p.percentage ?? (p.total ? Math.round((p.current / p.total) * 100) : 0);
-}
-
 const visible = computed(() => {
   let list = items.value;
   if (statusFilter.value === 'unlocked') list = list.filter((a) => a.unlocked);
@@ -256,26 +230,6 @@ const visible = computed(() => {
   return [...list].sort((x, y) => Number(y.unlocked) - Number(x.unlocked) || progressPct(y) - progressPct(x));
 });
 
-function formatDate(d?: string | Date) {
-  if (!d) return '';
-  const date = new Date(d);
-  if (Number.isNaN(date.getTime())) return '';
-  return `${date.getMonth() + 1}月${date.getDate()}日`;
-}
-
-/** 日期的机器口径（title）：YYYY-MM-DD HH:mm。
-    页面可见日期统一 M月D日（日历/列表口径），跨年歧义由悬停的绝对时间消除。 */
-function formatDateTime(d?: string | Date) {
-  if (!d) return '';
-  const date = new Date(d);
-  if (Number.isNaN(date.getTime())) return '';
-  const mm = String(date.getMonth() + 1).padStart(2, '0');
-  const dd = String(date.getDate()).padStart(2, '0');
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mi = String(date.getMinutes()).padStart(2, '0');
-  return `${date.getFullYear()}-${mm}-${dd} ${hh}:${mi}`;
-}
-
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 function showToast(msg: string) {
   toastMsg.value = msg;
@@ -283,19 +237,28 @@ function showToast(msg: string) {
   toastTimer = setTimeout(() => { toastMsg.value = ''; }, 2200);
 }
 
-function shareAchievement(a: Achievement) {
-  const text = `我在问流解锁了成就「${a.name}」`
-  if (navigator.share) {
-    navigator.share({ title: a.name, text }).catch(() => {})
-  } else if (navigator.clipboard) {
-    navigator.clipboard.writeText(text).then(() => {
-      showToast('已复制到剪贴板');
-    }).catch(() => {
-      showToast('复制失败');
-    })
-  } else {
-    showToast('浏览器不支持分享');
-  }
+/* 详情 / 分享预览弹窗：点卡片开详情，点分享先看预览再决定复制或系统分享。 */
+const detailTarget = ref<Achievement | null>(null);
+const shareTarget = ref<Achievement | null>(null);
+
+function openDetail(a: Achievement) {
+  detailTarget.value = a;
+}
+function closeDetail() {
+  detailTarget.value = null;
+}
+function openShare(a: Achievement) {
+  shareTarget.value = a;
+}
+function closeShare() {
+  shareTarget.value = null;
+}
+/** 详情里的「分享成就」：保留详情在下层，分享关闭后焦点回到详情按钮。 */
+function shareFromDetail() {
+  if (detailTarget.value) shareTarget.value = detailTarget.value;
+}
+function onShareCopied() {
+  showToast('已复制到剪贴板');
 }
 
 async function load() {
@@ -399,6 +362,14 @@ onMounted(() => {
   align-content: start;
   transition: none;
 }
+/* 整卡点击热区：铺满卡面的透明按钮，分享钮 z-index 更高单独响应 */
+.ach-card__hit {
+  position: absolute; inset: 0; z-index: 1;
+  padding: 0; border: 0; border-radius: inherit;
+  background: transparent; cursor: pointer;
+}
+.ach-card__hit:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.ach-card:hover { border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); }
 .ach-card__main {
   display: flex;
   align-items: flex-start;
@@ -447,6 +418,7 @@ onMounted(() => {
 .ach-card__icon--complete { background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green-ink); }
 .ach-card__icon--mastery { background: color-mix(in srgb, var(--blue) 13%, transparent); color: var(--blue-deep); }
 .ach-card__icon--milestone { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.ach-card__icon--efficiency,
 .ach-card__icon--social { background: color-mix(in srgb, var(--cyan) 16%, transparent); color: var(--cyan-ink); }
 /* 未解锁：色块底色保留类型色相（被 .ach-card--locked 的 0.78 整体压淡），
    标签文字改用墨色。此处不能再用带色相的 token、也不能再叠一层透明度：
@@ -526,7 +498,7 @@ onMounted(() => {
 
 /* ── Share button（原型无此入口，保留为卡角常显轻量图标钮） ── */
 .ach-share {
-  position: absolute; top: 8px; right: 8px;
+  position: absolute; top: 8px; right: 8px; z-index: 2;
   width: 32px; height: 32px;
   border-radius: var(--wf-radius-md); border: 0;
   /* 底色用 ink 派生：写死的 rgba(0,0,0,…) 在暗色下看不见 */
@@ -570,7 +542,10 @@ onMounted(() => {
 </style>
 
 <style scoped>
-.ach__loading { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
+/* 加载骨架：容器复用最终 .grid，列宽/断点完全一致；内层 SkeletonLoader 的 cards 网格
+   改为 display: contents，让 .skel-card 直接成为 .grid 的网格项——不再先单列再跳四列。 */
+.ach__loading { min-height: 120px; }
+.ach__loading :deep(.skeleton-loader--cards) { display: contents; }
 .errorbar {
   display: flex; align-items: center; gap: var(--wf-space-2);
   padding: 12px 16px;
@@ -612,7 +587,6 @@ onMounted(() => {
    状态行/日期微标签桌面就是 12px 下限，移动端不再单方面放大（与密度目标相反）。 */
 @media (max-width: 1100px) {
   .ach-card__icon { width: 38px; height: 38px; font-size: calc(17px * var(--mk-fs-scale)); }
-  .ach__loading { padding: 32px 0; }
   .empty { padding: 32px 0; }
 }
 </style>

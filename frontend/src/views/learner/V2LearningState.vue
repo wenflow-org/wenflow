@@ -122,20 +122,7 @@
 
             <div v-if="trendLoading" class="chart__loading"><SkeletonLoader variant="lines" :count="3" /></div>
             <LearningStateErrorBlock v-else-if="trendError" title="学习趋势暂时无法读取" @retry="loadTrends" />
-            <div v-else-if="!hasAnyLoad" class="chart__empty chart__empty--first">
-              <span class="chart__empty-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 19V5" /><path d="M4 19h16" />
-                  <path d="M7.5 15.5 11 11l3 2.5L19 7" />
-                </svg>
-              </span>
-              <strong>学习状态正在积累中</strong>
-              <!-- 2026-12-20 P1：此块在 stateEmpty 之外渲染（页面已有复习/掌握/学习记录），
-                   不能再说「完成第一次学习后」——下方调控建议/复习台账可能早有真实内容。
-                   有记录时只描述曲线还在积累；真新用户由上方 state__hero 整卡承接。 -->
-              <p>{{ trendEmptyCopy }}</p>
-              <router-link to="/learning-paths" class="chart__empty-cta">去开始学习</router-link>
-            </div>
+            <LearningStateTrendEmpty v-else-if="!hasAnyLoad" :has-learning-record="hasLearningRecord" />
             <template v-else>
               <!-- 触屏补 touchstart/touchmove（2026-09-27 a11y）：历史值此前只认 mousemove，
                    手机上永远看不到。不 preventDefault，手势仍归页面滚动。
@@ -597,13 +584,14 @@ import {
   type ReplanSignalLike
 } from '@/utils/replanSignal';
 import { conceptBandOf } from '@/utils/graphSemantics';
-import { trendEmptyCopyFor, useLearningStatePathContext } from './useLearningStatePathContext';
+import { useLearningStatePathContext } from './useLearningStatePathContext';
 import V2Nav from './V2Nav.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import V2Footer from './V2Footer.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
 import LearningStateErrorBlock from './LearningStateErrorBlock.vue';
+import LearningStateTrendEmpty from './LearningStateTrendEmpty.vue';
 import { useLearningStateAuxLoads } from './useLearningStateAuxLoads';
 import { localDateKeyFromIso } from '@/utils/date';
 import { RECENT_WINDOW_DAYS, RECENT_WINDOW_LABEL, recentDays } from '@/utils/recentWindow';
@@ -943,9 +931,9 @@ const hasAnyLoad = computed(() => stateTrends.value.some((t) => t.lsb !== null))
 /* 趋势区空态口径（2026-12-20 P1）：本块只在页面已有数据（!stateEmpty）但 /state/trends 暂无
    lsb 时出现。此时说「完成第一次学习后」会与下方「调控建议 / 复习台账 / 掌握分布」的真实
    记录打架；只要存在学习记录（分钟/KPI/到期复习），就只描述曲线还在积累，不再否认已学过。 */
-const trendEmptyCopy = computed(() => trendEmptyCopyFor(
-  hasKpiData.value || dailyLoad.value.some((d) => d.minutes > 0) || reviewDue.value.length > 0
-));
+const hasLearningRecord = computed(
+  () => hasKpiData.value || dailyLoad.value.some((d) => d.minutes > 0) || reviewDue.value.length > 0
+);
 
 const chartW = 760;
 const chartH = 240;
@@ -2398,28 +2386,6 @@ function loadGuidance() {
   padding: 30px 0; text-align: center; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale));
   border: 1px dashed var(--line); border-radius: var(--wf-radius-xl); background: var(--canvas);
 }
-/* 首用空态（无任何学习状态数据）：补一枚图标与一个可执行的下一步——
-   只说「还在积累」而不给去处，用户只能停在原地。图标用蓝底圆盘，与「失败/告警」的红黄态区分开。 */
-.chart__empty--first { padding: 28px 20px 26px; display: grid; justify-items: center; gap: 6px; }
-.chart__empty-icon {
-  display: grid; place-items: center;
-  width: 52px; height: 52px; margin-bottom: 6px;
-  border-radius: 50%;
-  color: var(--blue-deep);
-  background: color-mix(in srgb, var(--blue) 10%, transparent);
-}
-.chart__empty--first strong { font-size: calc(15px * var(--mk-fs-scale)); color: var(--ink); }
-.chart__empty--first p { max-width: 42em; line-height: 1.7; }
-.chart__empty-cta {
-  margin-top: 14px;
-  display: inline-flex; align-items: center;
-  min-height: 44px; padding: 0 22px;
-  border-radius: var(--wf-radius-xl);
-  background: var(--blue); color: var(--text-on-primary);
-  font-size: calc(14px * var(--mk-fs-scale)); font-weight: 700; text-decoration: none;
-  transition: background 0.16s ease;
-}
-.chart__empty-cta:hover { background: var(--blue-deep); }
 .sug--critical { border-color: color-mix(in srgb, var(--red) 35%, transparent); }
 .sug--warning { border-color: color-mix(in srgb, var(--amber) 35%, transparent); }
 .state__main { width: 100%; }

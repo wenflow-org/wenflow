@@ -66,4 +66,28 @@ describe('normalizeWebTextStructure', () => {
   it('空输入不炸', () => {
     expect(normalizeWebTextStructure('').headings).toBe(0);
   });
+
+  it('章节编号与页码连写的目录行不补成标题（2026-12-21 R10《指南》样张）', () => {
+    const text = [
+      '3-6岁儿童学习与发展指南',
+      '说 明1',
+      '一、健康3',
+      '（一）身心状况3',
+      '二、语言14',
+      '（一）倾听与表达14',
+      '一、健康',
+      '（一）身心状况',
+      '二、语言',
+      '（一）倾听与表达',
+    ].join('\n');
+    const result = normalizeWebTextStructure(text);
+    // 目录行保留原文，不再变成「一、健康3」这类把页码粘进标题的锚点
+    expect(result.markdown).not.toContain('#### 一、健康3');
+    expect(result.markdown).not.toContain('##### （一）身心状况3');
+    expect(result.markdown).not.toContain('#### 二、语言14');
+    // 正文标题照常补出；目录行不会让同一章出现两个标题
+    expect(result.markdown).toContain('#### 一、健康\n');
+    expect(result.markdown).toContain('##### （一）身心状况\n');
+    expect(result.headings).toBe(4);
+  });
 });

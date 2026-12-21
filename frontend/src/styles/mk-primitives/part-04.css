@@ -173,15 +173,15 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  animation: mk-fade-in var(--wf-duration-fast) var(--wf-ease-out);
+  /* 2026-12-21：遮罩不做 opacity 淡入（首帧须到位，面板见 mk-modal-in）。 */
 }
 .mk-modal__panel {
   width: min(var(--mk-modal-w, 480px), 100%);
   max-height: calc(100vh - 60px);
   /* 头部/底部固定，仅 body 滚动：避免内容超长时把底部主操作按钮推出视口 */
   overflow: hidden;
-  /* 入场动画（2026-09-26 弹层对齐）：与抽屉 mk-drawer-in 同词汇（fade+位移），
-     此前弹窗硬切、抽屉滑入，开合观感割裂；reduce-motion 由文件末尾全局兜底关停 */
+  /* 入场只做位移+缩放、不动 opacity：2026-12-21 高优，原先 200ms 淡入的首帧会让面板半透明，
+     透出底页「学习者 a123 / 完整对话 · N 条」（原始数据弹层实测）；底色首帧即 --mk-surface。 */
   animation: mk-modal-in var(--wf-duration-normal) var(--wf-ease-out);
   background: var(--mk-surface, #fff);
   border-radius: var(--wf-radius-overlay);
@@ -190,8 +190,8 @@
   flex-direction: column;
 }
 @keyframes mk-modal-in {
-  from { transform: translateY(10px) scale(0.98); opacity: 0; }
-  to { transform: none; opacity: 1; }
+  from { transform: translateY(10px) scale(0.98); }
+  to { transform: none; }
 }
 .mk-modal__panel--wide { width: min(var(--mk-modal-w-wide, 720px), 100%); }
 .mk-modal__head {

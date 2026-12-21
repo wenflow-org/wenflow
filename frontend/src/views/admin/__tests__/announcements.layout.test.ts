@@ -10,6 +10,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import Announcements from '../Announcements.vue';
 import { liveAnnouncements } from '../live';
+import { setServerTimeZone, resetServerTimeZoneForTest } from '@/utils/serverClock';
 
 const { apiObject } = vi.hoisted(() => ({
   apiObject: (): Record<string, unknown> =>
@@ -133,7 +134,7 @@ describe('Announcements 列表布局（P1：空白灰区消除）', () => {
     expect(block).toMatch(/\.ann-table \.ann-c-title \{ width: 36%; \}/);
     expect(block).toMatch(/\.ann-table \.ann-c-published \{ width: 11%; \}/);
     expect(block).toMatch(/\.ann-table \.ann-c-expires \{ width: 11%; \}/);
-    expect(block).toMatch(/\.ann-table \.mk-c-act \{ width: 7%; \}/);
+  expect(block).toMatch(/\.ann-table \.mk-c-act \{ width: 9%; min-width: 140px; \}/);
   });
 
   it('表头各列挂上定宽钩子类', async () => {
@@ -143,6 +144,47 @@ describe('Announcements 列表布局（P1：空白灰区消除）', () => {
     for (const cls of ['ann-c-title', 'ann-c-audience', 'ann-c-severity', 'ann-c-status', 'ann-c-published', 'ann-c-expires', 'ann-c-author']) {
       expect(heads.some((c) => c.includes(cls))).toBe(true);
     }
+    w.unmount();
+  });
+
+  /* 2026-12-21 R10：公告发布时间列必须按应用时区（不是浏览器本地时区）显示。
+     此前 fmtDate 用 getFullYear/getHours：PST 浏览器下 2026-12-21 03:35（北京）会显示成 12-20。 */
+  it('发布时间列按应用时区显示（浏览器在 PST 也不掉一天）', async () => {
+    setServerTimeZone('America/Los_Angeles');
+    try {
+      liveAnnouncements.value = [{ ...makeAnnouncement('a1'), publishedAt: '2026-12-21T03:35:00+08:00' }];
+      const w = await mountAnnouncements();
+      const cells = w.findAll('tbody tr')[0].findAll('td');
+      expect(cells[4].text()).toBe('2026-12-20 11:35');
+      w.unmount();
+    } finally {
+      resetServerTimeZoneForTest();
+    }
+  });
+});
+
+/* 2026-12-21 R10：编辑公告未改动任何字段时「保存修改」不得可点（避免空写/误以为有改动）。 */
+describe('编辑公告 · 未改动时保存按钮禁用', () => {
+  beforeEach(() => {
+    liveAnnouncements.value = [makeAnnouncement('a1')];
+  });
+
+  it('打开编辑弹窗未改动 → 保存修改 disabled；改标题后才可点', async () => {
+    const w = await mountAnnouncements();
+    const edit = w.findAll('button').find((b) => b.text() === '编辑');
+    expect(edit).toBeTruthy();
+    await edit!.trigger('click');
+    await nextTick();
+    const save = () => [...document.body.querySelectorAll<HTMLButtonElement>('.mk-modal__foot button')]
+      .find((b) => b.textContent?.includes('保存修改'));
+    expect(save()).toBeTruthy();
+    expect(save()!.disabled).toBe(true);
+    const input = document.body.querySelector<HTMLInputElement>('.mk-modal input');
+    expect(input).toBeTruthy();
+    input!.value = '改过的标题';
+    input!.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    expect(save()!.disabled).toBe(false);
     w.unmount();
   });
 });

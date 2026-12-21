@@ -70,6 +70,7 @@ import achievementService from '../achievement.service';
 import {
   achievementRecordId,
   achievementTitleAliases,
+  achievementTypeAliases,
   canonicalAchievementTitle,
   countUnlocksByDefinition,
   findAchievementRecordForDefinition,
@@ -276,5 +277,21 @@ describe('管理端旧名计数映射与归一', () => {
     const definition = { id: 'ktl_5', type: 'mastery', name: '知识积累' } as const;
     expect(findAchievementRecordForDefinition([legacy, stable], 'u1', definition)).toBe(stable);
     expect(findAchievementRecordForDefinition([legacy], 'u1', definition)).toBe(legacy);
+  });
+
+  it('速成高手改归学习效率后，旧 mastery 记录仍归到当前定义（读取/计数/判重）', () => {
+    const definition = ACHIEVEMENTS.find((a) => a.id === 'speed_learner');
+    expect(definition?.type).toBe('efficiency');
+    expect(achievementTypeAliases({ id: 'speed_learner', type: 'efficiency' })).toEqual(['efficiency', 'mastery']);
+    expect(canonicalAchievementTitle('mastery', '速成高手')).toBe('速成高手');
+
+    const counts = countUnlocksByDefinition([
+      { type: 'mastery', title: '速成高手', _count: { _all: 2 } },
+      { type: 'efficiency', title: '速成高手', _count: { _all: 1 } },
+    ]);
+    expect(counts.get('speed_learner')).toBe(3);
+
+    const legacy = { id: 'legacy-speed', type: 'mastery', title: '速成高手' };
+    expect(findAchievementRecordForDefinition([legacy], 'u1', definition!)).toBe(legacy);
   });
 });
