@@ -222,16 +222,11 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
       );
       const nextRev = Number(detail.revision);
       if (!Number.isFinite(nextRev)) return false;
-      /* 判「服务端是否已有更新的助手回复」不能只比条数（2026-12-20 P0）：流式已建 AI 气泡 +
-         乐观 user 气泡时本地条数可与服务端相等；改为条数变多，或末条助手正文与本地末条 AI 不同。 */
+      /* 判「服务端是否已有更新的助手回复」：同条数才比末条 AI 正文（2026-12-20 P0）；
+         2026-12-21 真机丢 user 消息：服务端条数更少时绝不能用旧快照覆盖本地乐观/在途消息。 */
       const localMsgs = msgs.value.filter((m) => !m.failed);
       const lastServerAi = [...serverMsgs].reverse().find((m) => m.role === 'assistant');
       const lastLocalAi = [...localMsgs].reverse().find((m) => m.role === 'ai');
-      /* 对流式的「服务端更新」判定必须要求服务端先有不少于本地的消息数（2026-12-21 真机丢 user 消息）：
-         发送后切走再切回时，后端回合尚未 commit，服务端只有旧消息（1 条开场白），
-         本地已有「开场白 + 乐观 user + 流式 AI」3 条；旧条件只看末条 AI 文字不同就判定有更新，
-         于是 rebuild 把乐观 user 与流式气泡一起抹掉，final 到达后只剩老师回复（用户看到消息丢了）。
-         服务端条数更少 = 本地还有未提交的乐观/在途消息，绝不能用旧快照覆盖。 */
       const serverHasNewerReply = serverMsgs.length > localMsgs.length
         || (serverMsgs.length === localMsgs.length && !!lastServerAi && (!lastLocalAi || lastLocalAi.text !== String(lastServerAi.content || '')));
       if (!serverHasNewerReply) {
