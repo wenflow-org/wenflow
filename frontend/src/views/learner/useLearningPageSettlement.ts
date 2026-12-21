@@ -10,7 +10,7 @@ import { computed } from 'vue';
 import { aiTeachingAPI, type ExitTicket, type FinalizationResult } from '@/api/aiTeaching';
 import { toast } from '@/utils/toast';
 import { askConfirm } from '@/views/admin/useConfirm';
-import { END_WITHOUT_FINISH_LABEL } from './closureGate';
+import { END_WITHOUT_FINISH_LABEL, buildFinishConfirmCopy } from './closureGate';
 import type { AppRequestError, FinishAction, FinishOptions, LearningPageRuntime } from './learningPageRuntime';
 import type { LearningPageStage } from './useLearningPageStage';
 import type { LearningPageSession } from './useLearningPageSession';
@@ -50,7 +50,7 @@ export function useLearningPageSettlement(
   } = rt;
   const {
     showSettleGate, pulseCheckpoint, masteredCount,
-    checkpoint, checkpointPassed, checkpointPending,
+    checkpoint, checkpointPassed, checkpointPending, finishMissingItems,
   } = stage;
   const {
     syncRevisionFromServer, startSettleProgress, onFinalizeProgress,
@@ -177,14 +177,14 @@ export function useLearningPageSettlement(
       pulseCheckpoint();
       return;
     }
-    const ok = await askConfirm({
-      /* 弹窗标题跟触发它的那颗按钮同名（顶栏「完成本节」）：入口改名后弹窗还叫旧名，
-         用户会以为自己点错了按钮（2026-11-06 走查） */
-      title: '完成本节',
-      message: '先核验再计入',
-      confirmText: '核验并结算',
-      danger: false,
+    /* 完成确认：有缺口（met=false / 缺少练习）时如实列出缺口并说明会写进报告，
+       不再用「先核验再计入」这种并不存在的核验动作误导学员；无缺口时才是普通确认。
+       2026-12-21 用户截图反馈：「这个拦截没什么用，直接就进入结算了」。 */
+    const copy = buildFinishConfirmCopy({
+      missingItems: finishMissingItems.value,
+      contractMet: lessonReport.value?.met,
     });
+    const ok = await askConfirm({ ...copy, danger: false });
     if (!ok) return;
     actionBusy.value = true;
     try {

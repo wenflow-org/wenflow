@@ -7,7 +7,7 @@
  * 新口径：契约未达成 + 课堂已收束（phase=close / 知识点已全掌握）→ 显示缺口卡。
  */
 import { describe, expect, it } from 'vitest';
-import { shouldShowFinishGapBanner, type FinishGapInput } from '../closureGate';
+import { buildFinishConfirmCopy, shouldShowFinishGapBanner, type FinishGapInput } from '../closureGate';
 
 const base: FinishGapInput = {
   hasLessonReport: true,
@@ -41,5 +41,33 @@ describe('shouldShowFinishGapBanner', () => {
 
   it('没有契约报告（无契约轻量课）→ 不显示', () => {
     expect(shouldShowFinishGapBanner({ ...base, lessonPhase: 'close', hasLessonReport: false })).toBe(false);
+  });
+});
+
+describe('完成确认文案：有缺口时如实告知，不再伪装「先核验再计入」', () => {
+  it('met=false + 缺 1 个重点：列出缺口、说明仍可结算并写入报告，确认按钮是「仍然完成并结算」', () => {
+    const copy = buildFinishConfirmCopy({ missingItems: ['还有 1 个重点需要练习'], contractMet: false });
+    expect(copy.title).toBe('带着缺口完成本节');
+    expect(copy.message).toContain('还有 1 个重点需要练习');
+    expect(copy.message).toContain('缺口会如实留在报告里');
+    expect(copy.message).toContain('想补上就取消');
+    expect(copy.message).not.toContain('先核验');
+    expect(copy.message).not.toContain('核验并结算');
+    expect(copy.confirmText).toBe('仍然完成并结算');
+  });
+
+  it('met=false 但没有缺口文案：仍不伪装核验，给通用缺口说明', () => {
+    const copy = buildFinishConfirmCopy({ missingItems: [], contractMet: false });
+    expect(copy.title).toBe('带着缺口完成本节');
+    expect(copy.message).toContain('还有未完成的课堂要求');
+    expect(copy.confirmText).toBe('仍然完成并结算');
+  });
+
+  it('契约达成且无缺口：普通完成确认（不出现「缺口」）', () => {
+    const copy = buildFinishConfirmCopy({ missingItems: [], contractMet: true });
+    expect(copy.title).toBe('完成本节');
+    expect(copy.message).toContain('计入本次学习进度');
+    expect(copy.message).not.toContain('缺口');
+    expect(copy.confirmText).toBe('完成并结算');
   });
 });

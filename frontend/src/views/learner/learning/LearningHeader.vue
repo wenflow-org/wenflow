@@ -74,7 +74,7 @@
               <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
               <span>完成本节</span>
             </span>
-            <span class="learn__menu-meta">先核验再计入</span>
+            <span class="learn__menu-meta">确认后计入进度</span>
           </button>
           <button type="button" class="learn__menu-item" v-if="session" @click="emit('pause')">
             <span class="learn__menu-lead">

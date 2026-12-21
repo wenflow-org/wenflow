@@ -437,6 +437,37 @@ describe('#115 结算进度与成功后的反馈入口', () => {
    * 豁免全部收束判据，所以「结束学习（不计入完成）」在任何 409 下都是真能走通的动作，
    * 不再只写在某一类门禁的 guide 文字里。
    */
+  it('close + met=false 有缺口：收束卡「完成本节」的确认框如实列出缺口，不再写「先核验再计入」', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_gap', revision: 1, mode: 'resumed', opening: { message: '我们收个尾。' },
+    });
+    api.getSessionDetail.mockResolvedValue({
+      revision: 1,
+      messages: [{ role: 'assistant', content: '我们收个尾。', timestamp: new Date().toISOString() }],
+      knowledgePoints: [{ id: 'kp1', name: '核心点A', status: 'learning' }],
+      state: {
+        lessonPhase: { phase: 'close', profile: 'compact', segments: [], passedPhases: [] },
+        sessionArtifacts: {
+          lessonContract: { coreKcs: [{ name: '核心点A' }], minIndependentEvidence: 0, minTurns: 0 },
+          lessonReport: { met: false, coveredKcs: [], independentCount: 0, teachingTurns: 1, exitTicket: { asked: false }, reasons: [] },
+        },
+      },
+    });
+    askConfirm.mockResolvedValueOnce(false);
+    const w = await mountPage();
+    expect(w.find('.ready__go').exists(), '收束卡应出现「完成本节」').toBe(true);
+    await w.find('.ready__go').trigger('click');
+    await flushPromises();
+    const opts = (askConfirm.mock.calls.at(-1) as unknown as [Record<string, unknown>])[0];
+    expect(opts.title).toBe('带着缺口完成本节');
+    expect(String(opts.message)).toContain('还有 1 个重点需要练习');
+    expect(String(opts.message)).toContain('缺口会如实留在报告里');
+    expect(opts.confirmText).toBe('仍然完成并结算');
+    expect(String(opts.message)).not.toContain('先核验');
+    expect(api.finalizeSessionReliably, '取消确认不应进入结算').not.toHaveBeenCalled();
+    w.unmount();
+  });
+
   it('门禁上的「结束学习（不计入完成）」直接走 end_only（不再点一次完成结算）', async () => {
     api.finalizeSessionReliably.mockRejectedValueOnce({
       message: '还有一道题没有作答，先完成这道题再结束课堂',
