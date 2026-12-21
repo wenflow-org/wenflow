@@ -12,6 +12,8 @@
  *  ⑦ ... 菜单里「联网查资料」的「已开启」是静态胶囊、不像开关；「重学本节」右侧留空。
  */
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 import { parse } from 'vue/compiler-sfc';
 
@@ -76,6 +78,16 @@ describe('课堂页 UI 走查（2026-12-05 第二批）', () => {
     const gap = cssPx(decl(content, 'gap')) ?? Number.NaN;
     expect(gap, '卡点条与气泡的间距超出 6–8px').toBeGreaterThanOrEqual(6);
     expect(gap).toBeLessThanOrEqual(8);
+  });
+
+  it('① 卡点条必须紧贴气泡：模板里 chip 要排在 MessageActions 之前（隐藏的操作条不得占位把 chip 顶到下一行）', () => {
+    const list = readFileSync(resolve(__dirname, '../learning/LearningMessageList.vue'), 'utf8');
+    const bubbleAt = list.indexOf('class="msg__bubble msg__bubble--html');
+    const chipAt = list.indexOf('class="msg__chip msg__chip--confuse"');
+    const actionsAt = list.indexOf('<MessageActions');
+    expect(bubbleAt).toBeGreaterThan(-1);
+    expect(chipAt).toBeGreaterThan(bubbleAt);
+    expect(actionsAt, 'MessageActions 又跑回 chip 前面：隐藏行高会把「发现卡点」顶出约 50px 空白').toBeGreaterThan(chipAt);
   });
 
   /* ---------- ② 作答回显排序 ---------- */

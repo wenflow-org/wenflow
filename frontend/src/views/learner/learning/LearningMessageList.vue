@@ -136,8 +136,14 @@
           <!-- 发布时间（切口④）：Provider 给了才显示，抓取时间不冒充发布时间 -->
           <span v-if="m.supplement.publishedAt" class="msg__supplement-topic">发布于 {{ supplementPublishedLabel(m.supplement.publishedAt) }}</span>
         </button>
-        <!-- streaming 复用为「不可重答」口径：MessageActions 以 streaming 隐藏「再回答一次」，
-             非最后一条 AI 消息一律不可重答（追加语义下只在最新一轮回复上开放） -->
+        <span v-if="confusionDeltas[mi]?.length" class="msg__chip msg__chip--confuse">
+          <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>
+          发现卡点：「{{ confusionDeltas[mi]?.join('、') }}」
+        </span>
+        <!-- 操作条放在「发现卡点」之后（2026-12-21 用户反馈）：MessageActions 隐藏时仍占 36px 行高，
+             若排在 chip 前会把 chip 顶到下一行，气泡与 chip 之间出现约 50px 空白。
+             streaming 复用为「不可重答」口径：MessageActions 以 streaming 隐藏「再回答一次」，
+             非最后一条 AI 消息一律不可重答（追加语义下只在最新一轮回复上开放）。 -->
         <MessageActions
           :show="hoveredMsgId === m.id"
           :streaming="((typing || checkpointStreaming) && streamingBubbleIndex === mi) || mi !== lastAiIndex"
@@ -145,10 +151,6 @@
           @regenerate="emit('regenerate', m)"
           @feedback="(up) => emit('feedback', m, up)"
         />
-        <span v-if="confusionDeltas[mi]?.length" class="msg__chip msg__chip--confuse">
-          <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>
-          发现卡点：「{{ confusionDeltas[mi]?.join('、') }}」
-        </span>
         <!-- 单条时间戳撤除（2026-11-06 走查）：「问流导师 · 17:54」每句底下一行、
              白吃 ~28px，把相邻气泡越推越远。meta 行只留真正可操作的东西（失败重试）。 -->
         <div v-if="m.failed" class="msg__meta">
