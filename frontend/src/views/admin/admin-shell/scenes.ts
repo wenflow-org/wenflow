@@ -68,6 +68,8 @@ const VirtualLearnerCards = asyncPage(() => import('../VirtualLearnerCards.vue')
 const Skills = asyncPage(() => import('../Skills.vue'));
 const Orchestrator = asyncPage(() => import('../Orchestrator.vue'));
 const ExecLogs = asyncPage(() => import('../ExecLogs.vue'));
+// C7 答案暴露日志（只读）：GET /api/admin/ops/answer-exposure-logs
+const AnswerExposureLogs = asyncPage(() => import('../AnswerExposureLogs.vue'));
 // 2026-09-29 拆回独立页：成本分析从执行日志宿主释放
 const TokenCost = asyncPage(() => import('../TokenCost.vue'));
 const AuditLogs = asyncPage(() => import('../AuditLogs.vue'));
@@ -120,6 +122,7 @@ export const SCENE_COMPONENTS: Readonly<Record<string, Component>> = {
   'skills': Skills,
   'orchestrator': Orchestrator,
   'execution-logs': ExecLogs,
+  'answer-exposure-logs': AnswerExposureLogs,
   'token-cost': TokenCost,
   'memory-review': MemoryReview,
   'audit-logs': AuditLogs,
@@ -217,6 +220,7 @@ const SCENE_DETAIL_VIEWS: Record<string, readonly SubPageView[]> = {
   skills: ['skill'],
   'health-center': ['skill', 'session', 'session-real'],
   'execution-logs': ['skill', 'session', 'session-real', 'virtual', 'learner', 'path'],
+  'answer-exposure-logs': [],
   'token-cost': ['skill'],
   people: ['user', 'learner', 'session', 'session-real', 'path', 'skill', 'card', 'virtual'],
   'audit-logs': ['learner', 'session', 'session-real'],

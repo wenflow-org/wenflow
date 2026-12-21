@@ -61,6 +61,8 @@ vi.mock('@/api/adminApi', () => ({
   // 2026-12-16（D-02）：运维工具面板（2026-12-17 起为系统设置 tools 页签）消费后台任务队列与结算失败重试 API
   adminBackgroundJobsApi: apiObject(),
   adminSessionRecoveryApi: apiObject(),
+  // C7 答案暴露日志页（只读）：场景冒烟逐项点击时会挂载并拉取
+  adminAnswerExposureLogsApi: apiObject(),
   adminApi: apiObject(),
   adminAxios: apiObject(),
   clearAdminSession: vi.fn(),

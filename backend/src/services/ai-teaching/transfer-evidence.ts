@@ -983,16 +983,9 @@ async function writeAnswerExposureLogs(args: {
   return written;
 }
 
-/** 只读日志 API（service 层）：按 user/path/session 读取独立 answer_exposure_log 行（不含学习者原文，只含 hash/diagnostics）。 */
-export async function listAnswerExposureLogs(params: { userId: string; pathId?: string | null; sessionId?: string | null; limit?: number }): Promise<AnswerExposureLogRecord[]> {
-  const db = exposureLogDb();
-  if (!db || typeof db.findMany !== 'function') return [];
-  const where: Record<string, unknown> = { userId: params.userId };
-  if (params.pathId) where.pathId = params.pathId;
-  if (params.sessionId) where.sessionId = params.sessionId;
-  const limit = Math.max(1, Math.min(200, Math.floor(Number(params.limit ?? 50) || 50)));
-  const rows = await db.findMany({ where, orderBy: { occurredAt: 'desc' }, take: limit });
-  return rows.map((row) => ({
+/** answer_exposure_log 行 → API DTO（只含元数据/hash/诊断；payload 由写入端保证不含学习者原文）。 */
+function mapAnswerExposureLogRow(row: Record<string, unknown>): AnswerExposureLogRecord {
+  return {
     id: String(row.id ?? ''), eventId: String(row.eventId ?? ''), userId: String(row.userId ?? ''),
     pathId: typeof row.pathId === 'string' ? row.pathId : null, taskId: typeof row.taskId === 'string' ? row.taskId : null,
     sessionId: String(row.sessionId ?? ''), messageId: Number(row.messageId ?? 0),
@@ -1000,7 +993,40 @@ export async function listAnswerExposureLogs(params: { userId: string; pathId?: 
     semanticCap: typeof row.semanticCap === 'string' ? row.semanticCap : null, semanticOk: typeof row.semanticOk === 'boolean' ? row.semanticOk : null,
     exposureUnavailable: row.exposureUnavailable === true, occurredAt: row.occurredAt instanceof Date ? row.occurredAt.toISOString() : String(row.occurredAt ?? ''),
     payload: (() => { try { const parsed = JSON.parse(String(row.payload ?? '')); return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null; } catch { return null; } })(),
-  }));
+  };
+}
+
+/** limit 口径：默认 50，夹在 1..200（0/非数字回退默认；与旧 listAnswerExposureLogs 行为一致）。 */
+function normalizeAnswerExposureLogLimit(value: unknown): number {
+  const n = Math.floor(Number(value ?? 50) || 50);
+  return Math.max(1, Math.min(200, n));
+}
+
+async function findAnswerExposureLogs(where: Record<string, unknown>, limitRaw: unknown): Promise<AnswerExposureLogRecord[]> {
+  const db = exposureLogDb();
+  if (!db || typeof db.findMany !== 'function') return [];
+  const rows = await db.findMany({ where, orderBy: { occurredAt: 'desc' }, take: normalizeAnswerExposureLogLimit(limitRaw) });
+  return rows.map(mapAnswerExposureLogRow);
+}
+
+/** 只读日志 API（service 层）：按 user/path/session 读取独立 answer_exposure_log 行（不含学习者原文，只含 hash/diagnostics）。 */
+export async function listAnswerExposureLogs(params: { userId: string; pathId?: string | null; sessionId?: string | null; limit?: number }): Promise<AnswerExposureLogRecord[]> {
+  const where: Record<string, unknown> = { userId: params.userId };
+  if (params.pathId) where.pathId = params.pathId;
+  if (params.sessionId) where.sessionId = params.sessionId;
+  return findAnswerExposureLogs(where, params.limit);
+}
+
+/**
+ * 管理端只读日志查询（跨用户）：userId 可选，仅供已挂 adminRouteMiddleware 的管理端路由调用；
+ * pathId/sessionId 仅作过滤；同样只返回元数据/hash/诊断，不含学习者原文。
+ */
+export async function listAnswerExposureLogsForAdmin(params: { userId?: string | null; pathId?: string | null; sessionId?: string | null; limit?: number } = {}): Promise<AnswerExposureLogRecord[]> {
+  const where: Record<string, unknown> = {};
+  if (params.userId) where.userId = params.userId;
+  if (params.pathId) where.pathId = params.pathId;
+  if (params.sessionId) where.sessionId = params.sessionId;
+  return findAnswerExposureLogs(where, params.limit);
 }
 
 // ─────────────────────── C8: durable judge writer (DB-backed pending queue) ───────────────────────

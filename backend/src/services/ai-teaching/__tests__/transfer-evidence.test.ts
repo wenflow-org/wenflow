@@ -64,6 +64,7 @@ import {
   drainPendingTransferEvidenceJobs,
   emitTransferEvidenceForSession,
   listAnswerExposureLogs,
+  listAnswerExposureLogsForAdmin,
   normalizeExposureText,
   longestCommonSubstringLength,
   validateSemanticExposureDecisions,
@@ -753,6 +754,76 @@ describe('C7 独立 answerExposureLog 日志：无候选也写、可读、可重
     expect([...exposureRows.values()].map((row) => row.messageId).sort()).toEqual([301, 303]);
     const logs = await listAnswerExposureLogs({ userId: session.userId, sessionId: 'sess-aex-multi' });
     expect(logs).toHaveLength(2);
+  });
+});
+
+describe('C7 管理端只读查询 listAnswerExposureLogsForAdmin：userId 可选、过滤/limit 透传', () => {
+  const adminZeroJudge: TransferEvidenceJudge = jest.fn(async () => ({ candidates: [], model: 'm' }));
+  const adminQuote = baseProposal.quoteText as string;
+  const adminMessages = (assistantId: number, learnerText: string): TransferEvidenceMessage[] => [
+    { id: assistantId, role: 'assistant', content: '直接告诉你答案：' + adminQuote, timestamp: '2026-12-20T06:10:00.000Z' },
+    { id: assistantId + 1, role: 'user', content: learnerText, timestamp: '2026-12-20T06:11:00.000Z' },
+  ];
+
+  beforeEach(async () => {
+    // 全局 beforeEach 已清空内存行；每个用例先造出两个用户 / 两个 session 的 exposure log。
+    await emitTransferEvidenceForSession({
+      session: { ...session, id: 'sess-admin-aex-a' }, context: verifiedContext, messages: adminMessages(201, adminQuote), enabled: true, judge: adminZeroJudge,
+    });
+    await emitTransferEvidenceForSession({
+      session: { ...session, id: 'sess-admin-aex-b', userId: 'user-tr-2', learningPathId: 'path-tr-2' },
+      context: verifiedContext, messages: adminMessages(301, '另一个学习者消息'), enabled: true, judge: adminZeroJudge,
+    });
+  });
+
+  it('不传 userId → where 无用户过滤（管理端跨用户），按 occurredAt 倒序 + 默认 limit 50', async () => {
+    const logs = await listAnswerExposureLogsForAdmin({});
+
+    expect(mockExposureFindMany).toHaveBeenLastCalledWith({ where: {}, orderBy: { occurredAt: 'desc' }, take: 50 });
+    expect(exposureRows.size).toBe(2);
+    expect(logs).toHaveLength(2);
+    expect(logs.map((log) => log.sessionId).sort()).toEqual(['sess-admin-aex-a', 'sess-admin-aex-b']);
+  });
+
+  it('userId/pathId/sessionId 只作过滤条件：where 组合正确、可按 session 收窄，无原文内容字段', async () => {
+    const bySession = await listAnswerExposureLogsForAdmin({ sessionId: 'sess-admin-aex-a' });
+    expect(mockExposureFindMany).toHaveBeenLastCalledWith({
+      where: { sessionId: 'sess-admin-aex-a' }, orderBy: { occurredAt: 'desc' }, take: 50,
+    });
+    expect(bySession).toHaveLength(1);
+    expect(bySession[0]).toMatchObject({
+      userId: session.userId, sessionId: 'sess-admin-aex-a', messageId: 202,
+      mode: 'off', decisionSource: 'lexical-guard', cap: 'told', lexicalCap: 'told',
+      semanticCap: null, semanticOk: null, exposureUnavailable: false,
+    });
+    expect(bySession[0].payload?.schemaVersion).toBe('answer-exposure-log/v1');
+    expect(bySession[0].payload).not.toHaveProperty('content');
+
+    const otherUser = await listAnswerExposureLogsForAdmin({ userId: 'user-tr-2' });
+    expect(mockExposureFindMany).toHaveBeenLastCalledWith({
+      where: { userId: 'user-tr-2' }, orderBy: { occurredAt: 'desc' }, take: 50,
+    });
+    expect(otherUser.map((log) => log.sessionId)).toEqual(['sess-admin-aex-b']);
+
+    await listAnswerExposureLogsForAdmin({ userId: session.userId, pathId: session.learningPathId, sessionId: 'sess-admin-aex-a' });
+    expect(mockExposureFindMany).toHaveBeenLastCalledWith({
+      where: { userId: session.userId, pathId: session.learningPathId, sessionId: 'sess-admin-aex-a' },
+      orderBy: { occurredAt: 'desc' }, take: 50,
+    });
+
+    expect(await listAnswerExposureLogsForAdmin({ userId: 'someone-else' })).toHaveLength(0);
+  });
+
+  it('limit 夹在 1..200；0/非数字回退 50', async () => {
+    await listAnswerExposureLogsForAdmin({ limit: 999 });
+    expect(mockExposureFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 200 }));
+    await listAnswerExposureLogsForAdmin({ limit: 1 });
+    expect(mockExposureFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 1 }));
+    expect(await listAnswerExposureLogsForAdmin({ limit: 1 })).toHaveLength(1);
+    await listAnswerExposureLogsForAdmin({ limit: 0 });
+    expect(mockExposureFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 50 }));
+    await listAnswerExposureLogsForAdmin({ limit: Number.NaN });
+    expect(mockExposureFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 50 }));
   });
 });
 

@@ -39,12 +39,12 @@ describe('AdminConsole 页面注册表', () => {
     }
   });
 
-  it('导航（2026-12-03 频率重排；2026-12-17 运维工具收进系统设置）：5 分组 + 2 个置顶入口，18 个可见场景与目标 IA 一致', () => {
+  it('导航（2026-12-03 频率重排；2026-12-17 运维工具收进系统设置；2026-12-21 答案暴露日志）：5 分组 + 2 个置顶入口，19 个可见场景与目标 IA 一致', () => {
     // 隐藏场景（hidden: true，如运营术语表）不占侧栏席位：由顶栏帮助按钮跳转，单独断言
     // 2026-12-03：运营中心置顶；用户账号归入系统与安全。2026-12-06 插件页签下线。
     const visible = ADMIN_SCENES.filter((s) => !s.hidden);
-    expect(ADMIN_SCENES).toHaveLength(19);
-    expect(visible).toHaveLength(18);
+    expect(ADMIN_SCENES).toHaveLength(20);
+    expect(visible).toHaveLength(19);
     // 分组顺序即侧栏渲染顺序（总览两项 pinned，但仍计入分组集合）
     const groups = visible.map((s) => s.group);
     expect([...new Set(groups)]).toEqual(['总览', '学习业务', '仿真评测', '引擎编排', '观测排查', '系统与安全']);
@@ -58,8 +58,8 @@ describe('AdminConsole 页面注册表', () => {
       // 输入（卡库）→ 运行（虚拟学习者）→ 产出（评审报告）
       '仿真评测': ['virtual-learner-cards', 'virtual-learners', 'session-audit'],
       引擎编排: ['orchestrator', 'skills'],
-      // 先结论（健康）再下钻（日志 / 成本）；人工处置（运维工具）2026-12-17 收进系统设置页签，不再单列
-      观测排查: ['health-center', 'execution-logs', 'token-cost'],
+      // 先结论（健康）再下钻（执行日志 / 答案暴露日志 / 成本）；人工处置（运维工具）2026-12-17 收进系统设置页签，不再单列
+      观测排查: ['health-center', 'execution-logs', 'answer-exposure-logs', 'token-cost'],
       系统与安全: ['people', 'audit-logs', 'system-settings']
     });
     expect(ADMIN_SCENES.filter((s) => s.pinned).map((s) => s.id)).toEqual(['overview', 'ops-hub']);

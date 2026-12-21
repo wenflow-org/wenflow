@@ -5,6 +5,8 @@
  *   批量吞吐 rpm 与「连续低于下限」告警（口径与 scripts/audit-batch-throughput.ts 同一纯函数）。
  * - GET /api/admin/ops/insight-reliability?userId=...&pathId=...
  *   建议归因/状态评审的可证伪断言命中率（insight-calibration 单源，n<5 时 hitRate=null）。
+ * - GET /api/admin/ops/answer-exposure-logs?userId=&pathId=&sessionId=&limit=
+ *   C7 答案暴露日志只读查询（跨用户；仅元数据/hash/诊断，不含学习者原文）。
  */
 import express from 'express';
 import { z } from 'zod';
@@ -17,6 +19,7 @@ import {
   stopBatchHeartbeat,
 } from '../../services/ops/ops-observability.repo';
 import { insightCalibrationService } from '../../services/learner/insight-calibration.service';
+import { listAnswerExposureLogsForAdmin } from '../../services/ai-teaching/transfer-evidence';
 
 const router = express.Router();
 
@@ -115,6 +118,37 @@ router.get('/insight-reliability', async (req, res, next) => {
       return;
     }
     next(new AppError(error instanceof Error ? error.message : '读取洞察可靠性失败', { status: 500, expose: true }));
+  }
+});
+
+/* C7 答案暴露日志（管理端只读）：读取独立 answer_exposure_log 元数据（不含学习者原文）。
+   userId/pathId/sessionId 均可选（空串视为不过滤）；limit 默认 50，夹在 1..200。 */
+router.get('/answer-exposure-logs', async (req, res, next) => {
+  try {
+    const text = (value: unknown): string => {
+      if (typeof value === 'string') return value.trim();
+      if (Array.isArray(value) && typeof value[0] === 'string') return value[0].trim();
+      return '';
+    };
+    const userId = text(req.query.userId);
+    const pathId = text(req.query.pathId);
+    const sessionId = text(req.query.sessionId);
+    const rawLimit = req.query.limit;
+    const limit = rawLimit === undefined || rawLimit === '' ? 50 : clampInt(rawLimit, 50, 1, 200);
+    const items = await listAnswerExposureLogsForAdmin({
+      userId: userId || null,
+      pathId: pathId || null,
+      sessionId: sessionId || null,
+      limit,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data: { items, count: items.length } });
+  } catch (error: unknown) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError('读取答案暴露日志失败', { status: 500, expose: true }));
   }
 });
 
