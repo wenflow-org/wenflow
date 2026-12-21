@@ -29,11 +29,13 @@ export function useCockpitStages(deps: {
   pathStatusPath: ComputedRef<Record<string, unknown>>
   pathMilestonesView: ComputedRef<PathMilestoneView[]>
   learnLessons: ComputedRef<LearnLesson[]>
+  /** 路径是否处于生成失败态（含 generationStatus/status 等信号） */
+  pathGenerationFailed?: ComputedRef<boolean>
 }) {
   const {
     currentStage, bindings, stageStatus, stageResults,
     isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup, lessonInterrupted, isPaused,
-    goalConversationMessages, pathStatusPath, pathMilestonesView, learnLessons
+    goalConversationMessages, pathStatusPath, pathMilestonesView, learnLessons, pathGenerationFailed
   } = deps
 
   /** 进度条索引：优先 currentStage，并用 bindings 兜底（避免 key 不一致时全「未开始」） */
@@ -64,6 +66,9 @@ export function useCockpitStages(deps: {
 
     // Wrapup 不是会话终态的同义词：只有确实写出总结时才算完成。
     if (st === 'wrapup') return hasWrapup.value
+    /* 生成失败不是完成：failed 路径行有 id（hasPathEvidence 为 true），历史 currentStage
+       可能已停在 path 之后；没有这一守卫时 idx<cur / terminal 分支会把失败路径打绿勾。 */
+    if (st === 'path' && pathGenerationFailed?.value) return false
     /* 路径证据守卫（2026-10-31 五轮评审 P1）：路径从未生成时不得打勾——
        teachingSessionId 可能已存在（状态机越过路径推进），不能按下游推断路径完成 */
     if (st === 'path' && !hasPathEvidence.value) return false
@@ -174,9 +179,12 @@ export function useCockpitStages(deps: {
  * 的 faint 弱化色 + 等宽字体；12px 的中文细笔画在白底上几乎看不见，而「已暂停」恰好
  * 是这一行里最该被看见的信息。拆开后由调用方分别着色：前缀用语义色 600，数字保持弱化。
  */
-function stageProgressParts(st: string): { status: '' | '已暂停' | '中断'; metric: string } {
+function stageProgressParts(st: string): { status: '' | '已暂停' | '中断' | '生成失败'; metric: string } {
   const key = st as StageKey
   const metric = stageMetric(key)
+  /* 生成失败要让运营在 Tab 上就看见（不仅藏在 title/stepStatusLabel）：这是真异常，
+     不是「尚未进入」，不能只靠无文字的圆点。 */
+  if (key === 'path' && pathGenerationFailed?.value) return { status: '生成失败', metric }
   /* 中断 / 暂停是阶段级的**真异常**，与具体读数无关：
      任何阶段只要它是「当前停在这里的阶段」且会话已中断或被按停，就在读数前挂标记。
      2026-12-05：状态胶囊撤掉后，这是唯一的文字异常信号（符号只有 ✓/●/○ 三档，表达不了中断）。 */

@@ -56,8 +56,8 @@
         @click="clearFilter"
       />
       <MkKpi label="成功率" :value="successRateText" :tone="successKpiTone" :title="successRateTitle" />
-      <MkKpi label="耗时 P50" :value="latencyP50" :value-note="latencyP50 === '—' ? '' : '全量口径'" :title="latencyTitle" />
-      <MkKpi label="耗时 P99" :value="latencyP99" :value-note="latencyP99 === '—' ? '' : '全量口径'" :title="latencyTitle" />
+      <MkKpi label="耗时 P50" :value="latencyP50" :value-note="latencyP50 === '—' ? '' : '同筛选 · 不限状态'" :title="latencyTitle" />
+      <MkKpi label="耗时 P99" :value="latencyP99" :value-note="latencyP99 === '—' ? '' : '同筛选 · 不限状态'" :title="latencyTitle" />
     </AdminKpiStrip>
 
     <!-- 单卡容器：筛选头 + 日志主表同卡。Trace 不再是顶层浏览 Tab——同一链路的全部
@@ -340,6 +340,8 @@
       :open-seq="detailOpenSeq"
       @close="closeDetail"
       @retry="retryDetail(selectedLog.id)"
+      @open-trace="openTraceFor(selectedLog)"
+      @filter-session="filterBySession"
     />
   </div>
 </template>
@@ -1264,7 +1266,7 @@ const latencyEstimated = computed(() =>
 )
 const latencyTitle = computed(() => (latencyEstimated.value
   ? '按当前页样本估算，翻页或筛选后随之变化。统计全部已结束调用（含成功 / 超时 / 失败）。只读读数'
-  : '按当前筛选的整窗全部已结束调用统计（含成功 / 超时 / 失败），与成功率同一窗口。只读读数'))
+  : '按当前筛选的同一窗口全部已结束调用统计（含成功 / 超时 / 失败），与成功率同一窗口；状态筛选（成功/失败/超时）不参与耗时分位口径，节点/关键词/时间等筛选仍生效。只读读数'))
 const latencyP50 = computed(() => {
   const v = backendP50.value
   if (v != null) return fmtMs(v)
@@ -1445,8 +1447,10 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 /* 固定列宽（2026-10-22 用户「翻页不同页码时候，列宽怎么还在变呢」）：Skill / Trace / 消息
    三列在 auto 布局下按当页最长内容分宽（消息列 348→437px），翻页跳动；fixed 后按表头定死。
    宽度按 1280 现值校准并留余量：默认 6 列合计 ≤914，全列（列菜单打开类型/模型/输入输出）≤1138。 */
-/* 时间列宽按 YYYY-MM-DD HH:mm:ss（19 字符等宽）校准，避免新口径折行 */
-.ex-c-time { width: 150px; }
+/* 时间列宽按 YYYY-MM-DD HH:mm:ss（19 字符等宽）校准，避免新口径折行。
+   2026-12-20 走查：1280 下默认列合计 150+68+64+220+120+200+68+140=1030，
+   比滚动容器 1026 多 4px，最后列右内衬被切；收到 144 留 2px 余量。 */
+.ex-c-time { width: 144px; }
 .ex-c-level { width: 68px; }
 .ex-c-kind { width: 64px; }
 .ex-c-agent { width: 220px; }

@@ -195,7 +195,7 @@
                 </button>
               </span>
             </div>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeDetail">✕</button>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeDetail"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </div>
           <div class="mk-modal__body fb-body">
             <!-- 首段徽章行（原型 .ovl__body 首段 pills）：状态 / 难度适配 / UI 类型 / 轮次（均为行上已有字段） -->

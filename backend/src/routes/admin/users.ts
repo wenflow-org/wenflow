@@ -23,7 +23,11 @@ import { revokeAdminSessions } from '../../services/admin/admin-session.service'
 import { revokeAllUserSessions } from '../../services/auth/user-session.service';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
-import { clearLoginLockout } from '../../middleware/login-rate-limit.middleware';
+import {
+  clearLoginLockout,
+  getLoginLockoutStatus,
+  mergeLoginLockoutStatuses,
+} from '../../middleware/login-rate-limit.middleware';
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../utils/logger';
 import { buildNonVirtualUserWhere, isTestAccountUser } from '../../utils/test-account';
@@ -371,6 +375,35 @@ router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) 
     res.json({
       success: true,
       data: updated
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 登录锁定状态（只读）：编辑用户弹窗不能无条件摆一颗「解除登录锁定」——运营得先知道现在锁没锁。
+// 命名与 email 都是登录 key；账号级（换 IP 也登不上）与 name+IP 桶分开报，避免把某来源受限说成账号已锁。
+router.get('/:id/lock-status', async (req, res, next) => {
+  try {
+    const operatorId = req.user?.userId;
+    const permission = await requireAdmin(operatorId);
+    if (!permission.ok) {
+      throw new ForbiddenError('需要管理员权限');
+    }
+
+    const userId = req.params.id;
+    const user = await findUserDetailForAdmin(userId, true);
+    if (!user) {
+      throw new NotFoundError('用户不存在');
+    }
+
+    const identifiers = [user.name, user.email].filter((v, i, all): v is string => !!v && all.indexOf(v) === i);
+    const states = await Promise.all(identifiers.map((name) => getLoginLockoutStatus(name)));
+    const status = mergeLoginLockoutStatuses(states);
+
+    res.json({
+      success: true,
+      data: { userId: user.id, ...status }
     });
   } catch (error) {
     next(error);

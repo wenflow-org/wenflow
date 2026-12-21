@@ -43,7 +43,7 @@ import {
   type CostScope,
 } from '../../services/cost/token-cost.service';
 import { logger } from '../../utils/logger';
-import { dayKeyOf, addDaysToDayKey, parseDayKeyStart, recentDaysStart } from '../../services/time/day-boundary';
+import { dayKeyOf, addDaysToDayKey, parseDayKeyStart, recentDaysStart, getAppTimeZone } from '../../services/time/day-boundary';
 import { getLlmRegistryStatus } from '../../config/models.config';
 import type { TokenCostScope } from '@wenflow/contracts';
 
@@ -419,6 +419,8 @@ router.get('/summary', async (req: Request, res: Response, next) => {
     const days = parseDays(req.query.days);
     const scope = parseScope(req.query.scope);
     const data = await loadTokenDataCached(days, scope);
+    // 统计时刻与应用时区随摘要下发：前端不能再用浏览器日期标「今日」/「统计截至」。
+    const generatedAt = new Date();
     res.json({
       success: true,
       // 响应顶层：运维据此定位待补单价的模型（configuredModels / missingPricingModels）
@@ -426,6 +428,9 @@ router.get('/summary', async (req: Request, res: Response, next) => {
       data: {
         days,
         scope,
+        generatedAt: generatedAt.toISOString(),
+        todayKey: dayKeyOf(generatedAt),
+        timeZone: getAppTimeZone(),
         totals: data.totals,
         trend: data.trend,
       },

@@ -296,7 +296,9 @@ describe('PullModelsDialog', () => {
     expect(w.find('.pmd-conn').exists()).toBe(false)
     expect(w.find('.pmd-head__state').exists()).toBe(false)
     // 标题行只剩「标题 + 关闭」两件事，没有标题下方的读数行
-    expect(w.find('.mk-modal__head').text()).toBe('添加模型✕')
+    expect(w.find('.mk-modal__head').text()).toBe('添加模型')
+    // 关闭钮必须是 SVG 图标，不能再依赖系统字体里可能缺失的 U+2715 字符
+    expect(w.find('.mk-modal__close svg').exists()).toBe(true)
   })
 
   /* 合并弹窗后「获取模型 / 重新获取」在弹窗里：拉取归宿主（它持有地址与密钥），

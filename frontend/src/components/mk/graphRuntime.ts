@@ -2,6 +2,7 @@
  * MkGraph 的渲染期小工具（2026-12-20 P1/P2）：分层窄画布的标签折行、连线层序下压。
  * 独立成文件是为了 MkGraph.vue 不越过 filesize 上限（该文件只许下降）。
  */
+import { fitLayeredView } from '@/utils/graphLayout'
 
 /**
  * 分层图在窄画布上的标签折行（抽屉开合 P1）。
@@ -17,6 +18,10 @@ export function layeredLabelWrap(
 ): { perLine: number; lines: number } {
   if (!(pitch > 0) || pitch >= 150) return { perLine: basePerLine, lines: 2 }
   const fit = Math.floor((pitch - 8) / (fontSize + 1))
+  /* 极窄列距（23 节点/49 边、8~10 层图打开侧栏后）：三行标签高 48px，已贴近/超过
+     缩放后的行距（约 40~55px），会和下一行节点/标签顶在一起。降到两行（约 32px）
+     并放宽到最少 5 字，让标签落回行距内。 */
+  if (pitch < 100) return { perLine: Math.max(5, Math.min(basePerLine, fit)), lines: 2 }
   return { perLine: Math.max(6, Math.min(basePerLine, fit)), lines: 3 }
 }
 
@@ -81,7 +86,10 @@ export const BAND_COLOR_TOKENS: Record<BandColorKey, { token: string; light: str
   stable: { token: '--mk-green', light: '#15803d', dark: '#4ade80' },
   learning: { token: '--mk-amber', light: '#b45309', dark: '#fbbf24' },
   fragile: { token: '--mk-red', light: '#c81e1e', dark: '#f87171' },
-  unknown: { token: '--mk-line', light: '#e6ebf4', dark: '#303846' }
+  /* 待学习（未评估）不能再用 --mk-line：亮色下 #e6ebf4 与白底几乎同色，切换亮色后所有
+     未评估节点直接“隐身”，只剩连线与文字。用弱化文字色 --mk-faint（亮 #5f6f8c /
+     暗 #9aa8bc），图例圆点同步换，亮暗都能看见且仍是中性灰。 */
+  unknown: { token: '--mk-faint', light: '#5f6f8c', dark: '#9aa8bc' }
 }
 
 /**
@@ -97,4 +105,84 @@ export function bandColorOf(
 ): string {
   const spec = BAND_COLOR_TOKENS[band] ?? BAND_COLOR_TOKENS.unknown
   return tokenOf(spec.token) || (dark ? spec.dark : spec.light)
+}
+
+/**
+ * 选中聚焦/悬停时「无关元素」的压暗系数（2026-12-21 r4）。
+ *
+ * 现场（a123 真实数据，暗→亮后点着节点）：亮色下旧值 0.42（节点）/0.55（连线）叠在白底上
+ * 只剩 #bcc3cf / #d9dbe0（对比度 1.77 / 1.39），无关节点与连线几乎隐身。暗色同值尚可辨，
+ * 故按主题分档：亮色把节点提到 0.75（四档节点色对比度均 ≥3:1）、连线提到 0.88。
+ * 暗色保持上一轮裁定值不变。
+ */
+export const GRAPH_DIM_OPACITY = {
+  dark: { nodeSelect: 0.42, nodeHighlight: 0.48, nodeHover: 0.18, edgeSelect: 0.55, edgeHoverOther: 0.12 },
+  light: { nodeSelect: 0.75, nodeHighlight: 0.7, nodeHover: 0.35, edgeSelect: 0.88, edgeHoverOther: 0.3 }
+} as const
+
+/**
+ * 桌面侧栏 overlay 时，画布保持全宽、不缩放；只有当选中节点会被右侧 300px overlay 盖住时，
+ * 才把取景盒整体左移（layered 的 left/right inset 此消彼长 → 可用宽不变 → 缩放不变），
+ * 让选中节点留在可见区。返回需要左移的像素（0 = 不动）。极右节点被选中时最多左移 overlay 宽。
+ */
+export function overlayPanShift(args: {
+  selectedPx: number
+  canvasWidth: number
+  overlayRight: number
+  safeMargin?: number
+  maxShift?: number
+}): number {
+  const margin = args.safeMargin ?? 24
+  const overlay = Math.max(0, args.overlayRight)
+  if (!(overlay > 0)) return 0
+  const safeRight = args.canvasWidth - overlay - margin
+  const need = args.selectedPx - safeRight
+  if (!(need > 0)) return 0
+  return Math.min(Math.ceil(need), Math.max(0, args.maxShift ?? overlay))
+}
+
+/** 分层取景 + overlay 平移（把 MkGraph 里 ~25 行挪出来，控制主文件行数）。
+ *  selectedRelX 是选中节点相对最左层的 x 偏移；未选中/窄屏传 null → 不平移。 */
+export function fitLayeredWithOverlay(args: {
+  spanW: number
+  spanH: number
+  availW: number
+  availH: number
+  base: { left: number; top: number; right: number; bottom: number }
+  viewCap: number
+  selectedRelX: number | null
+  overlayRight: number
+  canvasWidth: number
+}): { insets: { left: number; top: number; right: number; bottom: number }; pitchScale: number } {
+  const { spanW, spanH, availW, availH, base, viewCap, selectedRelX, overlayRight, canvasWidth } = args
+  const scale = Math.min(viewCap, availW / spanW, availH / spanH)
+  const fit = (b: typeof base) => fitLayeredView({ width: spanW, height: spanH }, { width: availW, height: availH }, b, viewCap)
+  let insets = fit(base)
+  if (overlayRight > 0 && selectedRelX !== null) {
+    const shift = overlayPanShift({ selectedPx: insets.left + selectedRelX * scale, canvasWidth, overlayRight })
+    if (shift > 0) insets = fit({ ...base, left: base.left - shift, right: base.right + shift })
+  }
+  return { insets, pitchScale: scale }
+}
+
+/** 悬停焦点：点选后鼠标仍停在选中节点上时，不让 hover 档覆盖选中档（r4 亮色隐身根因之一）。 */
+export function hoverFocusState(hoveredId: string | null, selectedId: string | null): { active: boolean; onSelected: boolean } {
+  const onSelected = Boolean(hoveredId && selectedId && hoveredId === selectedId)
+  return { active: Boolean(hoveredId) && !onSelected, onSelected }
+}
+
+/** hover 链路集合：悬停节点 + 邻点 + 入/出边键（与 MkGraph 原内联逻辑同口径）。 */
+export function hoverLinkSets<T extends { fromConceptId: string; toConceptId: string; relation: string }>(
+  hoveredId: string | null,
+  edges: readonly T[]
+): { neighbors: Set<string> | null; links: Set<string> } {
+  const links = new Set<string>()
+  if (!hoveredId) return { neighbors: null, links }
+  const neighbors = new Set<string>([hoveredId])
+  for (const edge of edges) {
+    if (edge.fromConceptId !== hoveredId && edge.toConceptId !== hoveredId) continue
+    links.add(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`)
+    neighbors.add(edge.fromConceptId === hoveredId ? edge.toConceptId : edge.fromConceptId)
+  }
+  return { neighbors, links }
 }

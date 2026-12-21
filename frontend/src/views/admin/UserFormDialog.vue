@@ -4,7 +4,7 @@
       <div ref="panelRef" class="mk-modal__panel" role="dialog" :aria-label="user ? '编辑用户' : '新建用户'" @keydown.enter="onEnterSubmit">
         <div class="mk-modal__head">
           <h3 class="mk-modal__title">{{ user ? `编辑用户 · ${user.name}` : '新建用户' }}</h3>
-          <button type="button" class="mk-modal__close" aria-label="关闭" @click="close">✕</button>
+          <button type="button" class="mk-modal__close" aria-label="关闭" @click="close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
         </div>
         <div class="mk-modal__body">
           <!-- 提交失败错误条（P32：POST /api/admin/users 403 时此前只发 4s toast，
@@ -60,15 +60,29 @@
           <!-- 登录锁定解除（2026-12-01）：连续输错触发 429 后，运营原先只能等窗口过期。 -->
           <div v-if="user" class="mk-field">
             <span class="mk-field__label">登录状态</span>
-            <button
-              type="button"
-              class="mk-btn"
-              :disabled="unlocking"
-              title="连续输错触发限时锁定后可立即恢复"
-              @click="unlockLogin"
-            >
-              {{ unlocking ? '解除中…' : '解除登录锁定' }}
-            </button>
+            <div class="ufd-lock">
+              <span class="ufd-lock__state" :class="{ 'is-locked': lockBlocked }">{{ lockStatusText }}</span>
+              <button
+                v-if="!lockStatusLoading && !lockStatusError && lockBlocked"
+                type="button"
+                class="mk-btn"
+                :disabled="unlocking"
+                title="清除该账号的登录失败限流并写入审计标记"
+                @click="unlockLogin"
+              >
+                {{ unlocking ? '解除中…' : '解除登录锁定' }}
+              </button>
+              <button
+                v-else-if="lockStatusError"
+                type="button"
+                class="mk-btn"
+                :disabled="lockStatusLoading"
+                @click="fetchLockStatus"
+              >重新查询</button>
+            </div>
+            <span v-if="lockStatus && !lockBlocked" class="mk-field__hint">当前没有生效的登录锁定，无需解除。</span>
+            <span v-else-if="lockStatusError" class="mk-field__hint">暂时无法确认锁定状态；不会把未知当作未锁定。</span>
+            <span v-else-if="lockStatus && lockStatus.nameIpLocked && !lockStatus.accountLocked" class="mk-field__hint">只影响曾连续失败的来源 IP，不代表整账号被锁；解除后可清掉这些桶。</span>
           </div>
         </div>
         <div class="mk-modal__foot">
@@ -101,6 +115,15 @@ export interface EditableUser {
   admin: boolean
 }
 
+interface LoginLockoutStatus {
+  locked: boolean
+  accountLocked: boolean
+  nameIpLocked: boolean
+  remainingSeconds: number
+  scopes: string[]
+  checkedAt?: string
+}
+
 const props = defineProps<{ open: boolean; user?: EditableUser | null }>()
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void
@@ -118,6 +141,11 @@ const ROLE_OPTIONS: Array<{ value: boolean; label: string }> = [
 
 const saving = ref(false)
 const unlocking = ref(false)
+/* 登录锁定状态：打开弹窗时读取，未锁时不再无条件摆一颗「解除登录锁定」。 */
+const lockStatus = ref<LoginLockoutStatus | null>(null)
+const lockStatusLoading = ref(false)
+const lockStatusError = ref('')
+let lockStatusSeq = 0
 const form = ref({ name: '', email: '', password: '', confirmPassword: '', admin: false })
 /** 打开时的表单快照：关闭前据此判断有没有未保存改动（2026-11-11 可用性） */
 const initialForm = ref({ ...form.value })
@@ -174,17 +202,66 @@ function resetForm() {
   submitError.value = ''
 }
 
+const lockBlocked = computed(() => !!lockStatus.value && (lockStatus.value.accountLocked || lockStatus.value.nameIpLocked))
+function remainingText(seconds: number): string {
+  const s = Math.max(0, Math.ceil(Number(seconds) || 0))
+  if (!s) return '即将解除'
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return m ? (r ? `${m} 分 ${r} 秒` : `${m} 分钟`) : `${r} 秒`
+}
+const lockStatusText = computed(() => {
+  if (lockStatusLoading.value) return '查询登录状态中…'
+  if (lockStatusError.value) return '登录状态读取失败'
+  const s = lockStatus.value
+  if (!s) return '尚未查询'
+  if (s.accountLocked) return `已锁定 · 约 ${remainingText(s.remainingSeconds)}后自动解除`
+  if (s.nameIpLocked) return `未锁定整个账号 · 有来源 IP 被限流（约 ${remainingText(s.remainingSeconds)}后解除）`
+  return '未锁定'
+})
+
+function resetLockStatus() {
+  lockStatusSeq += 1
+  lockStatus.value = null
+  lockStatusError.value = ''
+  lockStatusLoading.value = false
+}
+
+async function fetchLockStatus() {
+  const u = props.user
+  if (!u) return
+  const seq = ++lockStatusSeq
+  lockStatusLoading.value = true
+  lockStatusError.value = ''
+  lockStatus.value = null
+  try {
+    const res = await adminUsersApi.getLoginLockoutStatus(u.id)
+    if (seq !== lockStatusSeq) return
+    const body = (res?.data?.data ?? res?.data ?? null) as LoginLockoutStatus | null
+    lockStatus.value = body && typeof body === 'object' ? body : null
+  } catch (e) {
+    if (seq !== lockStatusSeq) return
+    lockStatusError.value = errMsg(e) || '请求失败'
+  } finally {
+    if (seq === lockStatusSeq) lockStatusLoading.value = false
+  }
+}
+
 watch(() => [props.open, props.user?.id], () => {
-  if (props.open) resetForm()
+  if (!props.open) return
+  resetForm()
+  if (props.user) void fetchLockStatus()
+  else resetLockStatus()
 }, { immediate: true })
 
 /** 解除登录锁定（2026-12-01）：只清该账号的失败桶，不改密码/角色，不影响当前登录态。 */
 async function unlockLogin() {
-  if (!props.user || unlocking.value) return
+  if (!props.user || unlocking.value || !lockBlocked.value) return
   unlocking.value = true
   try {
     await adminUsersApi.unlockLogin(props.user.id)
     toast.success(`已解除「${props.user.name}」的登录锁定`)
+    await fetchLockStatus()
   } catch (e) {
     toast.error(errMsg(e))
   } finally {
@@ -254,3 +331,9 @@ async function save() {
   }
 }
 </script>
+
+<style scoped>
+.ufd-lock { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ufd-lock__state { color: var(--mk-muted); font-size: var(--mk-fs-body); }
+.ufd-lock__state.is-locked { color: var(--mk-red); font-weight: 600; }
+</style>

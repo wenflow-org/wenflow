@@ -13,21 +13,21 @@
       <div
         ref="panelRef"
         class="mk-modal__panel"
-        :class="pickerCards.length ? 'cdd-panel--picker' : 'mk-modal__panel--wide'"
+        :class="pickerStep ? 'cdd-panel--picker' : 'mk-modal__panel--wide'"
         role="dialog"
         aria-label="派生学习者"
       >
         <div class="mk-modal__head">
           <!-- 2026-11-11（困惑测试 #43）：入口叫「从卡库派生」，弹层原名「创建虚拟学习者」；
                加上派生路径，三处入口仍共用同一弹层。 -->
-          <h3 class="mk-modal__title">{{ pickerCards.length ? '派生学习者 · 选择身份卡' : '派生学习者' }}</h3>
-          <button type="button" class="mk-modal__close" aria-label="关闭" @click="close">✕</button>
+          <h3 class="mk-modal__title">{{ pickerStep ? '派生学习者 · 选择身份卡' : '派生学习者' }}</h3>
+          <button type="button" class="mk-modal__close" aria-label="关闭" @click="close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
         </div>
 
         <div class="mk-modal__body">
           <!-- 选卡步：只有 openPicker 进来才有。
                2026-10-31 二轮评审 P1：只列 2 字人名没法区分卡——人名右侧跟卡面目标摘要（浅灰小字）。 -->
-          <template v-if="pickerCards.length">
+          <template v-if="pickerStep">
             <p class="cdd-lead">已选 {{ pickerPicked.length }} 张身份卡</p>
             <!-- 选卡搜索（M-4，2026-10-29 夜审）：卡库一次给全（实测 286+ 张），找特定卡
                  只能滚动长列表。按卡名 / 卡 id / 目标过滤，与卡库页同款搜索框与命中计数。 -->
@@ -144,7 +144,14 @@
           <span class="cdd-foot__note">{{ footNote }}</span>
           <button type="button" class="mk-btn" :disabled="busy" @click="close">取消</button>
           <button
-            v-if="pickerCards.length"
+            v-if="!pickerStep && pickerCards.length"
+            type="button"
+            class="mk-btn"
+            :disabled="busy || loading"
+            @click="backToPicker"
+          >上一步</button>
+          <button
+            v-if="pickerStep"
             type="button"
             class="mk-btn mk-btn--primary"
             :disabled="!pickerPicked.length"
@@ -200,6 +207,8 @@ const picked = ref<Record<string, string[]>>({})
 /** 选卡步（openPicker 才有）：候选卡 + 已勾的卡 id（goal 供搜索命中，2026-10-29 M-4；summary = 卡面目标，跟人名一起展示——2026-10-31 三轮评审，与上游字段兼容并存） */
 const pickerCards = ref<PickerCard[]>([])
 const pickerPicked = ref<string[]>([])
+/** 显式选卡步：第 2 步（选故事）也保留 pickerCards 作为「能回上一步」的凭据 */
+const pickerStep = ref(false)
 /** 选卡筛选：关键词 + 来源 + 档位（与卡库页同一组口径，2026-12-01） */
 const pickerKeyword = ref('')
 const pickerSource = ref('')
@@ -243,7 +252,7 @@ const filteredPickerCards = computed(() => {
 function pickerBadgeFor(c: PickerCard) { return pickerBadgeModel(c, pickerSourceLabel) }
 /** 至少留了 1 个任务的卡才会被创建（0 任务的卡后端也会拒，挡在前面省一轮往返） */
 const derivable = computed(() => groups.value.filter((g) => pickedCount(g.profileId) > 0))
-const footNote = computed(() => (pickerCards.value.length ? '' : derivable.value.length ? '' : '每张卡至少要留下 1 个故事'))
+const footNote = computed(() => (pickerStep.value ? '' : derivable.value.length ? '' : '每张卡至少要留下 1 个故事'))
 
 function isPicked(profileId: string, taskId: string): boolean {
   return (picked.value[profileId] || []).includes(taskId)
@@ -264,6 +273,11 @@ function togglePickCard(profileId: string) {
 async function load() {
   const ids = groups.value.map((g) => g.profileId)
   if (!ids.length) return
+  /* 回上一步再前进时：已加载过故事的卡沿用原来的勾选（只去掉已不存在的任务）；
+     第一次加载 / 新加进来的卡才默认全选。此前这里无条件重建成「全选」，
+     用户在第 2 步取消过的故事一回退就丢。 */
+  const previousGroups = new Map(groups.value.map((g) => [g.profileId, g]))
+  const previousPicked = picked.value
   loading.value = true
   error.value = ''
   try {
@@ -271,9 +285,17 @@ async function load() {
     const d = (res.data?.data ?? res.data) as { groups: TaskGroup[] }
     const next = d?.groups ?? []
     groups.value = next
-    // 勾选态按新任务清单重建（重试后任务可能变过，保留旧勾选会创建出对不上的任务）
     const map: Record<string, string[]> = {}
-    for (const g of next) map[g.profileId] = g.tasks.map((t) => t.id)
+    for (const g of next) {
+      const wasLoaded = (previousGroups.get(g.profileId)?.tasks.length ?? 0) > 0
+      const prev = previousPicked[g.profileId]
+      if (wasLoaded && Array.isArray(prev)) {
+        const taskIds = new Set(g.tasks.map((t) => t.id))
+        map[g.profileId] = prev.filter((id) => taskIds.has(id))
+      } else {
+        map[g.profileId] = g.tasks.map((t) => t.id)
+      }
+    }
     picked.value = map
   } catch (e) {
     error.value = errMsg(e) || '请检查网络后重试'
@@ -284,6 +306,7 @@ async function load() {
 
 function openWith(profileIds: string[]) {
   if (!profileIds.length) return
+  pickerStep.value = false
   pickerCards.value = []
   pickerPicked.value = []
   pickerKeyword.value = ''
@@ -297,6 +320,7 @@ function openWith(profileIds: string[]) {
 /** 选卡 → 选任务：候选卡一次给全，勾中的卡进入下一步 */
 function openPicker(cards: PickerCard[]) {
   if (!cards.length) return
+  pickerStep.value = true
   pickerCards.value = cards
   pickerPicked.value = []
   pickerKeyword.value = ''
@@ -310,7 +334,31 @@ function openPicker(cards: PickerCard[]) {
 
 function confirmPick() {
   if (!pickerPicked.value.length) return
-  openWith([...pickerPicked.value])
+  /* 不调用会清空 pickerCards 的 openWith：候选卡/勾选/搜索要留到第 2 步，供「上一步」返回改选。 */
+  pickerStep.value = false
+  /* 已选过的卡复用现有分组与故事勾选；只有本次新加入的卡才去拉故事并默认全选。
+     否则「上一步 → 下一步」会丢掉第 2 步里取消的勾选。 */
+  const existing = new Map(groups.value.map((g) => [g.profileId, g]))
+  const missing: string[] = []
+  groups.value = pickerPicked.value.map((id) => {
+    const g = existing.get(id)
+    if (g) return g
+    missing.push(id)
+    return { profileId: id, name: id, tasks: [] }
+  })
+  const nextPicked: Record<string, string[]> = {}
+  for (const id of pickerPicked.value) {
+    if (picked.value[id]) nextPicked[id] = picked.value[id]
+  }
+  picked.value = nextPicked
+  failed.value = []
+  open.value = true
+  if (missing.length) void load()
+}
+
+function backToPicker() {
+  if (busy.value || loading.value || !pickerCards.value.length) return
+  pickerStep.value = true
 }
 
 function close() {

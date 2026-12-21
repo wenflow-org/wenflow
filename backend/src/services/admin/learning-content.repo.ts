@@ -4,6 +4,7 @@ import { buildNonVirtualUserWhere, buildListUserWhere, buildScopeUserWhere, type
 import { withTransaction } from '../../utils/with-transaction';
 import { logger } from '../../utils/logger';
 import { cleanupPathLearningData } from '../learning/path-learning-data-cleanup';
+import { parsePathGenerationStatus } from '../learning/learning.helpers';
 
 /**
  * 学习内容治理仓储（routes/admin/learning-content.ts 的取数层）。
@@ -121,10 +122,27 @@ export async function findLearningPathDetail(id: string) {
           subtasks: { orderBy: { order: 'asc' }, select: { id: true, title: true, status: true, taskType: true, estimatedMinutes: true, completedAt: true, cognitiveLoad: true } },
         },
       },
+      /* 生成失败要能说明发生了什么：路径状态只写 failed，真正的原因/时间在最近一次
+         path_generation_run 上。未 include 时运营只能看到空态「尚未拆解出阶段」。 */
+      generationRuns: {
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: {
+          id: true, phase: true, status: true, attempt: true, retryType: true, retryAllowed: true,
+          errorCode: true, errorMessage: true, startedAt: true, finishedAt: true, updatedAt: true,
+        },
+      },
     },
   });
   if (!path) return path;
-  return { ...path, lastActivityAt: await lastActivityAtFor(path) };
+  return {
+    ...path,
+    lastActivityAt: await lastActivityAtFor(path),
+    /* 生成失败态/原因的第二来源：最近 run 可能缺失（历史数据）或已不是最新一条，
+       而 `aiPromptTemplate._generation` 里保留 core/stageDesign + lastError 的最终判定。
+       与 learning.service.getLearningPath 的 generationStatus 同解析器、同字段。 */
+    generationStatus: parsePathGenerationStatus(path.aiPromptTemplate ?? null),
+  };
 }
 
 export function findLearningPathById(id: string) {

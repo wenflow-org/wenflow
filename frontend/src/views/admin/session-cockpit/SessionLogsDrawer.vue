@@ -22,7 +22,7 @@
                   : `${refereeTraceCount + privateStateTraceCount} 条` }}
               </span>
             </div>
-            <button type="button" class="mk-drawer__close" aria-label="关闭" @click="closeLogsDrawer">✕</button>
+            <button type="button" class="mk-drawer__close" aria-label="关闭" @click="closeLogsDrawer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </header>
           <div v-if="hasTraceFlows" class="cp-logdrawer__tabs" role="tablist" aria-label="排障视图" @keydown="onDrawerTabKeydown">
             <button

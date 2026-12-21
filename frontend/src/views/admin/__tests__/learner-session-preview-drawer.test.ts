@@ -163,4 +163,57 @@ describe('LearnerSessionPreviewDrawer', () => {
     expect(w.findAll('.ld-sess-sum')).toHaveLength(0)
     w.unmount()
   })
+
+  it('对话记录用同一套 markdown 渲染，不再裸露星号/标题语法', async () => {
+    getRealSessionConsole.mockResolvedValueOnce({
+      data: {
+        data: {
+          ...payload,
+          teaching: {
+            ...payload.teaching,
+            messages: [{ role: 'assistant', content: '## 递归要点\n\n先想 **基线条件**，再看递推。', time: null }],
+          },
+        },
+      },
+    })
+    const w = await mountOpen()
+    const body = w.find('.ld-sess-msg__text')
+    expect(body.find('h2').text()).toBe('递归要点')
+    expect(body.find('strong').text()).toBe('基线条件')
+    expect(body.text()).not.toContain('**')
+    expect(body.text()).not.toContain('##')
+    w.unmount()
+  })
+
+  it('actionPlan 与练习建议同一句时只出现一次；独有的后续行动单列', async () => {
+    const shared = '每天练 5 分钟'
+    getRealSessionConsole.mockResolvedValueOnce({
+      data: {
+        data: {
+          ...payload,
+          teaching: {
+            ...payload.teaching,
+            wrapup: {
+              status: 'complete',
+              summary: {
+                topicSummary: '递归的基线条件与递推',
+                knowledgeSummary: '掌握基线条件',
+                learningEvaluation: '理解到位',
+                practiceAdvice: shared,
+                keyTakeaways: ['记住基线条件'],
+                actionPlan: [shared, '写三行递归并手推一遍'],
+              },
+            },
+          },
+        },
+      },
+    })
+    const w = await mountOpen()
+    expect(w.text().split(shared)).toHaveLength(2) // 出现一次
+    expect(w.text()).toContain('后续行动')
+    expect(w.text()).toContain('写三行递归并手推一遍')
+    // 重复的 actionPlan 不再作为额外的要点/后续行动重复渲染
+    expect(w.findAll('.ld-sess-takeaways li').map((li) => li.text())).toEqual(['记住基线条件', '写三行递归并手推一遍'])
+    w.unmount()
+  })
 })

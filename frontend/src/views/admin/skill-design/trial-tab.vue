@@ -84,8 +84,8 @@
           <!-- 默认载荷是按输入契约生成的骨架（值为类型示例），此前只有空白 JSON，读者不知道该填什么
                （2026-11-02 评审）。这里把契约里的输入字段列出来，并说明骨架各值的来处。 -->
           <p v-if="inputDecls.length" class="sdp-trial__decl">
-            输入字段（仅含必填 {{ inputDecls.length }} 项，骨架只注入必填字段<template v-if="optionalInputCount > 0">。其余 {{ optionalInputCount }} 个可选字段见「输入契约」页签，可按契约自行添加</template>。值为类型示例）：
-            <code v-for="d in inputDecls" :key="d.name" class="mono">{{ d.name }}{{ d.type ? `: ${d.type}` : '' }}</code>
+            输入字段（仅含必填 {{ inputDecls.length }} 项，骨架只注入必填字段<template v-if="optionalInputCount > 0">。其余 {{ optionalInputCount }} 个可选字段见「指令与字段 → 输入契约」，可按契约自行添加</template>。值为类型示例）：
+            <code v-for="d in inputDecls" :key="d.name" class="mono" :title="`${d.name}${d.type ? ': ' + d.type : ''}`">{{ d.name }}{{ d.type ? `: ${d.type}` : '' }}</code>
           </p>
           <p v-else class="sdp-trial__decl">该 Skill 的输入契约没有声明必填输入，可直接在编辑器里写任意 JSON。</p>
         </div>
@@ -369,7 +369,10 @@ const optionalInputCount = computed(() => Math.max(0, inputTotal.value - inputDe
     2026-11-09 走查：示例是"看一眼就能用"的便利功能，点完就走不该被判成未保存修改
     （实测点一下示例、再点侧栏任意页 → 弹「离开 Skill 详情 · 有未保存的修改（试跑输入）」）。
     手工改过的值仍然算脏（见 reportTrialDirty）。 */
+/** 程序化改写输入的代次：异步契约骨架回来时若已有更新的输入（如宿主 seed），不得覆盖。 */
+let trialInputRevision = 0
 function adoptTrialInput(next: string) {
+  trialInputRevision += 1
   trialInput.value = next
   trialBase = next
   emit('dirty', { dirty: false, label: '试跑输入' })
@@ -377,12 +380,16 @@ function adoptTrialInput(next: string) {
 
 /** 按该 Skill 输入契约生成默认载荷（#15）：契约不可读时回落空对象 `{}`，绝不再塞无关的 input 键 */
 async function loadTrialDefault(id: string) {
+  const revisionAtStart = trialInputRevision
   const res = await adminPromptWorkbenchApi.getCore(id).catch(() => null)
   if (id !== props.skillId) return
   const inputs = (res?.data?.core?.inputs ?? []) as TrialInputDecl[]
   // 骨架里的键就是这些必填输入（buildTrialInputFromContract 只收必填项，可选的不注入）
   inputDecls.value = inputs.filter((i) => i?.name && !String(i.type || '').trim().endsWith('?'))
   inputTotal.value = inputs.filter((i) => !!i?.name).length
+  /* 初始挂载时 seed 可能在契约请求在途期间由 immediate watch 写入（载入试跑首次打开试跑页）；
+     只有这期间没有任何更晚的 adopt 才能用骨架落输入，否则会把真实入参静默盖掉。 */
+  if (trialInputRevision !== revisionAtStart) return
   adoptTrialInput(buildTrialInputFromContract(inputs))
 }
 
@@ -403,14 +410,16 @@ watch(() => props.skillId, (id) => {
   resetOverrides()
 }, { immediate: true })
 
-/** 「最近调用 → 载入试跑」：宿主把真实入参写进 seed，token 变化即采用 */
+/** 「最近调用 → 载入试跑」：宿主把真实入参写进 seed，token 变化即采用。
+ *  immediate：试跑页签是首次访问才挂载的，挂载时 seed.token 已经是 prop 初值；
+ *  没有 immediate 这个 watch 永远不跑，输入会落回契约骨架（载入试跑静默失效）。 */
 watch(() => props.seed?.token, () => {
   const next = props.seed?.input
   if (!next) return
   trialMode.value = 'manual'
   adoptTrialInput(next)
   clearTrial()
-})
+}, { immediate: true })
 </script>
 
 <style scoped>
@@ -452,7 +461,20 @@ watch(() => props.seed?.token, () => {
 }
 /* 输入契约字段清单（编辑器下方）：一行小字 + 等宽字段名，避免再开一块表格占版面 */
 .sdp-trial__decl { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.9; }
-.sdp-trial__decl code { margin-right: 8px; padding: 1px 6px; border-radius: var(--wf-radius-sm); background: var(--mk-surface-2); color: var(--mk-muted); }
+.sdp-trial__decl code {
+  display: inline-block;
+  max-width: 100%;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border-radius: var(--wf-radius-sm);
+  background: var(--mk-surface-2);
+  color: var(--mk-muted);
+  /* 字段芯片是一整枚词：不在 taskContext / 类型名中间折行，过长时整芯片省略，title 仍可看全 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .sdp-trial__meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .sdp-trial__meta b { color: var(--mk-ink); font-weight: 600; }
 

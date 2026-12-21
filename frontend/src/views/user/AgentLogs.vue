@@ -170,7 +170,7 @@
       <div ref="detailPanel" class="uc-dialog uc-dialog--detail" role="dialog" aria-modal="true" aria-label="日志详情与诊断">
         <div class="uc-dialog__head">
           <h3>日志详情与诊断</h3>
-          <button type="button" class="uc-dialog__close" aria-label="关闭" @click="closeDetail">✕</button>
+          <button type="button" class="uc-dialog__close" aria-label="关闭" @click="closeDetail"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
         </div>
         <div class="uc-dialog__body">
           <div v-if="detailError" class="uc-errorbar" role="alert" style="margin-bottom: 12px">
@@ -803,7 +803,8 @@ const formatAgentId = (logOrAgentId: string | AgentLogItem | null | undefined) =
     'skill:teaching-opening-generator': '课堂开场',
     // 2026-12-07：补齐 manifest 登记后同步显示名（此前 manifest 缺条目，用户任务列表会直出内部 id）
     'skill:teaching-exit-ticket': '课末终检题',
-    'skill:teaching-retention-probe': '延迟保持探针', 'skill:emergent-kc-extract': '课堂涌现语义抽取', 'skill:emergent-kc-feed-gate': '课堂涌现候选语义门',
+    'skill:teaching-retention-probe': '延迟保持探针',
+    'skill:emergent-kc-extract': '课堂涌现语义抽取', 'skill:emergent-kc-feed-gate': '课堂涌现候选语义门',
     'skill:teaching-board-design': '课堂板书',
     'skill:board-designer': '课堂板书',
     'ai-teaching-agent': 'AI 授课',
@@ -903,7 +904,8 @@ const getCapabilityType = (agentId?: string) => {
     'skill:profile-concept-load': 'profile',
     'skill:concept-load-estimator': 'profile',
     'skill:teaching-replan-attribution': 'profile',
-    'skill:replan-attribution': 'profile', 'skill:emergent-kc-extract': 'teaching', 'skill:emergent-kc-feed-gate': 'teaching',
+    'skill:replan-attribution': 'profile',
+    'skill:emergent-kc-extract': 'teaching', 'skill:emergent-kc-feed-gate': 'teaching',
     'skill:profile-learning-predict': 'profile',
     'skill:learning-predictor': 'profile',
     'profile-learner-model-agent': 'profile',

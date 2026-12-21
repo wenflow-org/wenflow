@@ -49,6 +49,20 @@ export function canonicalAchievementTitle(type: string | null | undefined, title
   return resolveAchievementDefinitionByRecord(type, title)?.name ?? title;
 }
 
+/**
+ * 成就图标只接受可渲染的图片 URL/绝对路径。
+ * 2026-12-21：历史 achievements.iconUrl 有 emoji（旧定义 icon 直接落库）；
+ * 前端 `<img :src>` 把 emoji 当 URL 请求 → 破图。读取/写入两侧统一清洗，
+ * 非 URL 返回 null，由前端 AchIcon 色块线性图标兜底。
+ */
+export function renderableAchievementIconUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const url = value.trim();
+  if (!url) return null;
+  if (/^(https?:\/\/|\/(?!\/)|data:image\/)/i.test(url)) return url;
+  return null;
+}
+
 /** 一条解锁记录是否属于该成就：优先稳定记录 id，再按 type + 当前名/旧名匹配。 */
 export function recordMatchesAchievement(
   record: { id?: string | null; type?: string | null; title?: string | null },

@@ -353,7 +353,7 @@ import AdminSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import { useTableSort } from './useTableSort'
 import { askConfirm } from './useConfirm'
-import { openSubPage, LEARNER_DETAIL_LANDING } from './store'
+import { LEARNER_DETAIL_LANDING } from './store'
 import { detailPathOf } from './admin-shell/detailPaths'
 import { useListQueryState } from './learner-profile'
 import { toast } from '@/utils/toast'
@@ -863,12 +863,22 @@ const router = useRouter()
 /** 行 → 学习者详情并落在「记忆与复习」页签：本列表读的就是 FSRS 普查读数（记忆痕迹 / 待复习 /
  *  记忆强度），与详情同名页签同源同口径。落点常量单点在 store 的 LEARNER_DETAIL_LANDING。 */
 function openLearner(userId: string) {
-  openSubPage('learner', userId, { tab: LEARNER_DETAIL_LANDING.memoryReview })
+  /* 列表数字是账号级全路径口径：落到详情必须带「全部路径汇总」，否则详情默认的当前路径
+     可能是 0 条记忆，读者会以为待复习 13 条凭空消失。 */
+  void router.push({
+    path: detailPathOf('learner-state', 'learner', userId),
+    query: { tab: LEARNER_DETAIL_LANDING.memoryReview, pathScope: 'all' },
+  })
 }
 
 /** 行内待办数字（待确认 / 待合并同义词 / 未归类记忆）→ 「记忆调度」页签：确认、驳回、回滚都在那里 */
 function openOps(userId: string) {
-  openSubPage('learner', userId, { tab: 'memory-ops' })
+  /* 这些数字同样是账号级全路径口径（待确认 20 等），不能落到详情默认的当前单路径；
+     与整行点击同一落点，并显式带 pathScope=all（memory-ops 由 normalizeLdTab 归一到 memory）。 */
+  void router.push({
+    path: detailPathOf('learner-state', 'learner', userId),
+    query: { tab: 'memory-ops', pathScope: 'all' },
+  })
 }
 
 /** 整页无数据时的下一步：没有记忆痕迹通常意味着课堂 / 抽取没在跑 */
@@ -882,7 +892,7 @@ onMounted(async () => {
   const queryUserId = typeof route.query.userId === 'string' ? route.query.userId : ''
   if (queryUserId) {
     const { userId: _drop, ...rest } = route.query
-    router.replace({ path: detailPathOf('learner-state', 'learner', queryUserId), query: { ...rest, tab: LEARNER_DETAIL_LANDING.memoryReview } })
+    router.replace({ path: detailPathOf('learner-state', 'learner', queryUserId), query: { ...rest, tab: LEARNER_DETAIL_LANDING.memoryReview, pathScope: 'all' } })
     return
   }
   await loadOverview()

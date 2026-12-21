@@ -107,7 +107,7 @@
                 <th class="mk-th--right" scope="col">重试</th>
                 <th scope="col">最近更新</th>
                 <th scope="col">最后错误</th>
-                <th class="mk-c-act" scope="col">操作</th>
+                <th class="mk-th--right mk-c-act" scope="col">操作</th>
               </tr>
             </thead>
             <tbody>

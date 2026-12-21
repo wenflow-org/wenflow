@@ -8,7 +8,7 @@
     <div ref="panelRef" class="mk-modal__panel" role="dialog" aria-label="按创建时间清理">
       <div class="mk-modal__head">
         <h3 class="mk-modal__title">按创建时间清理</h3>
-        <button type="button" class="mk-modal__close" aria-label="关闭" @click="state.open = false">✕</button>
+        <button type="button" class="mk-modal__close" aria-label="关闭" @click="state.open = false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
       </div>
       <div class="mk-modal__body">
         <p class="mk-alert mk-alert--info" title="候选按全库实例统计，不只是当前页">

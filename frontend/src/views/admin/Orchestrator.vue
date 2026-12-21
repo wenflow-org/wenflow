@@ -217,12 +217,14 @@
                         class="orch-edge-pill"
                         :class="{ 'is-hot': topoHot(channelKey(id, idx)) }"
                         :title="handoffFamiliesTitle(id, trunkStageIds[idx + 1])"
+                        :disabled="stageFlowsLoading"
                         @mouseenter="topoHover = channelKey(id, idx)"
                         @click="inspectPacket(id, trunkStageIds[idx + 1])"
                       >
                         <strong class="orch-edge-pill__title">{{ EDGE_COPY[`${id}-${trunkStageIds[idx + 1]}`] }}</strong>
                         <span class="orch-edge-pill__meta">
-                          <span>移交 {{ handoffTotal(id, trunkStageIds[idx + 1]) }} 字段</span>
+                          <span v-if="stageFlowsLoading">读取字段移交…</span>
+                          <span v-else>移交 {{ handoffTotal(id, trunkStageIds[idx + 1]) }} 字段</span>
                           <span class="orch-edge-pill__dots" aria-hidden="true">
                             <i
                               v-for="f in handoffFamilies(id, trunkStageIds[idx + 1]).slice(0, 4)"
@@ -545,7 +547,8 @@ function applyStageQuery() {
     const q: Record<string, string> = { ...(route.query as Record<string, string>) }
     delete q.tab
     q.stage = active.value
-    void router.replace({ query: q })
+    // 用户点总览：push 而非 replace，后退可回刚才看的阶段/面板（归一化仍走 replace）
+    void router.push({ query: q })
   }
 }
 
@@ -670,7 +673,8 @@ watch([active, pane], ([s, p]) => {
   const q: Record<string, string> = { ...(route.query as Record<string, string>), stage: s, tab: p }
   // 只带进字段流转视图：切到别处后这个预填提示已经没有落点了（否则再点回来会突然被塞一个关键词）
   if (p !== 'journey') delete q.routingSkill
-  void router.replace({ query: q })
+  // 用户切换阶段/面板也是导航：push 留历史，避免从 Skill 返回时这一段被 replace 掉
+  void router.push({ query: q })
 })
 applyStageQuery()
 watch(() => route.query, applyStageQuery)

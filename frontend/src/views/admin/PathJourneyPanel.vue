@@ -24,6 +24,12 @@
         <span class="mk-alert__msg">{{ loadError }}</span>
         <button type="button" class="mk-alert__btn" @click="load(true)">重试</button>
       </div>
+      <!-- 有阶段但最近一次生成仍失败（stageDesign 失败，或失败前留下的阶段骨架）：同样要给出原因与
+           页内重试。真实会话 readonly 只是收掉下线/治理菜单，恢复动作不受它影响。 -->
+      <div v-if="generationFailed && stages.length" class="mk-alert mk-alert--row pjp-failed" role="alert">
+        <span class="mk-alert__msg"><strong>路径生成失败</strong> · {{ failureDescription }}</span>
+        <button v-if="canRetry" type="button" class="mk-alert__btn" :disabled="busy" @click="retryGeneration">重试生成</button>
+      </div>
       <!-- 治理动作（2026-10-22 用户「下线路径属于比较危险操作？这个位置也不合适」）：
            下线/恢复、重试生成都是低频且带后果的动作，收进 ⋯ 菜单；刷新钮撤销——顶栏刷新
            已覆盖本面板（watch liveRefreshSeq），同屏不再出第二颗。
@@ -83,8 +89,11 @@
 
       <MkEmptyState
         v-if="!stages.length"
-        title="该路径尚未拆解出阶段"
-        description="还没有阶段与任务。"
+        :tone="generationFailed ? 'error' : undefined"
+        :title="generationFailed ? '路径生成失败' : '该路径尚未拆解出阶段'"
+        :description="generationFailed ? failureDescription : '还没有阶段与任务。'"
+        :action-text="generationFailed && canRetry ? '重试生成' : ''"
+        @action="retryGeneration"
       />
       <div v-else class="pjp-body">
         <div class="pjp-main">
@@ -285,6 +294,31 @@ interface PathDetailData {
   activeGenerationRunId?: string | null
   /** 生成快照：资料包 + materialRefs（byStage/byTask）都在这里；解析失败按无资料处理 */
   aiPromptTemplate?: string | null
+  /** 最近一次生成运行（后端只取最新一条）：失败原因/时间从 path_generation_runs 来 */
+  generationRuns?: PathGenerationRun[]
+  /** 生成快照 `_generation` 的解析结果（core/stageDesign 分步态 + lastError） */
+  generationStatus?: PathGenerationStatus | null
+}
+
+interface PathGenerationStatus {
+  core?: string | null
+  stageDesign?: string | null
+  lastError?: string | null
+  updatedAt?: string | null
+}
+
+interface PathGenerationRun {
+  id?: string
+  phase?: string | null
+  status?: string | null
+  attempt?: number | null
+  retryType?: string | null
+  retryAllowed?: boolean | null
+  errorCode?: string | null
+  errorMessage?: string | null
+  startedAt?: string | null
+  finishedAt?: string | null
+  updatedAt?: string | null
 }
 
 const d = ref<PathDetailData | null>(null)
@@ -296,6 +330,40 @@ const busy = ref(false)
 const stages = computed<PathMilestone[]>(() =>
   (d.value?.milestones ?? []).map((m) => ({ ...m, subtasks: Array.isArray(m.subtasks) ? m.subtasks : [] }))
 )
+
+/* 真失败（路径状态 failed 或最近运行 failed/error）与「生成中还没拆阶段」是两件事。
+   此前两者共用「尚未拆解出阶段」空态，页面既没有原因也没有恢复入口。 */
+const latestGenerationRun = computed<PathGenerationRun | null>(() => d.value?.generationRuns?.[0] ?? null)
+const generationFailed = computed(() => {
+  const runState = String(latestGenerationRun.value?.status || '').toLowerCase()
+  const gs = d.value?.generationStatus
+  /* path.status=failed 是 core 失败的终态；stageDesign 失败时 path.status 仍是 active（骨架可学），
+     失败事实只在 _generation.stageDesign / 最近 run 上。两处都要认，否则会落回「尚未拆解出阶段」。 */
+  return d.value?.status === 'failed'
+    || runState === 'failed' || runState === 'error'
+    || gs?.core === 'failed' || gs?.stageDesign === 'failed'
+})
+function fmtFailureTime(value?: string | null): string {
+  if (!value) return ''
+  const time = new Date(value)
+  if (Number.isNaN(time.getTime())) return ''
+  return time.toLocaleString('zh-CN', { hour12: false })
+}
+const failureDescription = computed(() => {
+  const run = latestGenerationRun.value
+  const gs = d.value?.generationStatus
+  const message = String(run?.errorMessage || '').trim()
+  const lastError = String(gs?.lastError || '').trim()
+  const code = String(run?.errorCode || '').trim()
+  const bits: string[] = []
+  if (message) bits.push(message)
+  /* 最近 run 可能缺失（历史数据）或不是失败的那条：_generation.lastError 是同一失败的第二来源 */
+  if (!message && lastError) bits.push(lastError)
+  if (code) bits.push(`错误码：${code}`)
+  const when = fmtFailureTime(run?.finishedAt || run?.updatedAt || run?.startedAt || gs?.updatedAt)
+  if (when) bits.push(`失败时间：${when}`)
+  return bits.length ? bits.join(' · ') : '没有记录到具体失败原因。'
+})
 
 /* ===== 路径资料与引用（2026-12-01） =====
    资料包与 materialRefs 都在路径生成快照 aiPromptTemplate 里：
@@ -723,7 +791,24 @@ function restoreMessage(status: string, title: string): string {
 /* ===== 重试生成（只服务 failed 行；与列表页 OpsContent 同口径）=====
    2026-10-22 对齐：原先对「24h 无更新」的 active 路径也开放，但重试只认虚拟会话，
    真实路径点了必 409；停滞信号已在列表页退役，这里同步收窄。 */
-const canRetry = computed(() => d.value?.status === 'failed')
+/* 重试入口按「是否还有可恢复的失败」判定，不再只看 path.status：
+   - failed：core 失败（真实路径走 goal 画像重建）；
+   - _generation.core=failed：同上（防御 run 行缺失）；
+   - stageDesign 失败（path.status 仍 active）：虚拟会话经会话级协调器补齐；
+     真实会话（readonly）的管理端入口只支持 failed 行，故不在这里给必 409 的按钮。 */
+const generationRunFailed = computed(() => {
+  const runState = String(latestGenerationRun.value?.status || '').toLowerCase()
+  return runState === 'failed' || runState === 'error'
+})
+const canRetry = computed(() => {
+  const cur = d.value
+  if (!cur) return false
+  /* 已下线/已完成是治理终态，后台失败不得再提供重试入口。 */
+  if (cur.status === 'archived' || cur.status === 'completed') return false
+  if (cur.status === 'failed' || cur.generationStatus?.core === 'failed') return true
+  if (cur.generationStatus?.stageDesign === 'failed') return true
+  return !props.readonly && generationRunFailed.value && latestGenerationRun.value?.retryAllowed !== false
+})
 const retryTitle = computed(() => '该路径生成失败：系统会自动选择重建路径或补齐课程')
 async function retryGeneration() {
   const v = d.value

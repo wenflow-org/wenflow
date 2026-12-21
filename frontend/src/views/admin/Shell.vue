@@ -595,7 +595,12 @@ function searchGo(scene: AdminSceneDef, keyword = '') {
 const searchFallbacks = [
   { label: '用户账号', path: (q: string) => `/admin/people?q=${encodeURIComponent(q)}` },
   { label: '学习路径', path: (q: string) => `/admin/learning-paths?q=${encodeURIComponent(q)}` },
-  { label: '执行日志', path: (q: string) => `/admin/execution-logs?q=${encodeURIComponent(q)}` }
+  { label: '执行日志', path: (q: string) => `/admin/execution-logs?q=${encodeURIComponent(q)}` },
+  // 2026-12-20 走查：搜实体时只兜底这 3 类，教学会话 / 目标对话 / Skill 目录没有出口，
+  // 搜了这些名字的结果只剩「没有匹配的页面」。三页都已把 keyword 接进 ?q=。
+  { label: '教学会话', path: (q: string) => `/admin/teaching-sessions?q=${encodeURIComponent(q)}` },
+  { label: '目标对话', path: (q: string) => `/admin/goal-conversations?q=${encodeURIComponent(q)}` },
+  { label: 'Skill 目录', path: (q: string) => `/admin/skills?q=${encodeURIComponent(q)}` }
 ]
 function searchTo(f: { label: string; path: (q: string) => string }) {
   const q = searchQuery.value.trim()

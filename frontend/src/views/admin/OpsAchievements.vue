@@ -161,7 +161,7 @@
               <td>
                 <div class="mk-cell-main">
                   <strong><span class="ac-icon">
-                    <img v-if="r.iconUrl" :src="r.iconUrl" alt="" class="ac-icon-img" />
+                    <img v-if="r.iconUrl && !failedIconIds.has(r.id)" :src="r.iconUrl" alt="" class="ac-icon-img" @error="markIconFailed(r.id)" />
                     <AchIcon v-else :type="r.type" mono />
                   </span> {{ r.title }}</strong>
                   <span class="mk-cell-sub" :title="formatRecordDescription(r.description)">{{ formatRecordDescription(r.description) }}</span>
@@ -224,7 +224,7 @@
         <div ref="panelRef" class="mk-modal__panel" role="dialog" aria-label="手动发放成就">
           <div class="mk-modal__head">
             <h3 class="mk-modal__title">手动发放成就</h3>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeGrant">✕</button>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeGrant"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </div>
           <div class="mk-modal__body">
             <div class="mk-field">
@@ -405,11 +405,24 @@ const filteredDefs = computed(() => {
 function formatRecordDescription(text: string | null | undefined) {
   const src = (text || '').trim()
   if (!src) return ''
-  return src
+  /* 旧解锁记录的 description 是解锁当时抄下的快照：2026-10-23 前「掌握知识点」
+     叫 KTL（学习负荷，高＝坏），所以会看到与现有定义矛盾的 KTL达到5.0/7.0。
+     ktl_5/7/9 的阈值对应 3/5/10 个知识点（见 achievement-system.ts），只归一这组旧快照。 */
+  const normalized = src
     .replace(/完成第一个任务/g, '完成 1 个任务')
     .replace(/完成第一条学习路径/g, '完成 1 条路径')
     .replace(/完成第一条路径/g, '完成 1 条路径')
     .replace(/^连续 (\d+) 天学习$/, '连续学习 $1 天')
+  if (!/KTL\s*达到/.test(normalized)) return normalized
+  const mastered: Record<number, number> = { 5: 3, 7: 5, 9: 10 }
+  const toMastered = (v: string) => {
+    const n = mastered[Math.round(Number(v))]
+    return n ? `掌握 ${n} 个知识点` : `KTL达到${v}`
+  }
+  return normalized.replace(
+    /KTL\s*达到\s*(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?/g,
+    (_m, a: string, b?: string) => (b ? `${toMastered(a)} / ${toMastered(b)}` : toMastered(a)),
+  )
 }
 const reqText = (r: AchievementDef['requirement']) => {
   const t = r.type
@@ -448,6 +461,11 @@ async function loadDefs() {
 
 /* 记录 */
 const records = ref<Array<AchievementRecord & { busy?: boolean }>>([])
+/** 旧记录带的 iconUrl 可能已失效：加载失败就回退 AchIcon，不能留一个空图标位。 */
+const failedIconIds = ref<Set<string>>(new Set())
+function markIconFailed(id: string) {
+  failedIconIds.value.add(id)
+}
 const totalRecords = ref(0)
 
 /**
@@ -513,6 +531,7 @@ async function reloadRecords() {
     } as Parameters<typeof adminAchievementsApi.getRecords>[0])
     const body = res.data?.data ?? res.data ?? {}
     records.value = (body.records || []).map((r) => ({ ...r, busy: false }))
+    failedIconIds.value = new Set()
     totalRecords.value = body.pagination?.total ?? records.value.length
     recordsStale.value = false
   } catch (e) {

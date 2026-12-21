@@ -719,16 +719,18 @@ onMounted(async () => {
   text-overflow: ellipsis;
 }
 .ss-table { min-width: 1120px; }
-/* 窄桌面档把账号 / 设备 / 时间 / IP / 操作各收一档，合计约 1076px；
-   放不下时由 .mk-table-scroll 横滚，而不是把「状态 / 操作」挤到可视区外。 */
+/* 窄桌面档：账号 / 设备各收一档，合计 1012px（1280 内容区 1026）；IP 保持 150px 以容下
+    「127.0.0.1（本机）」单行（2026-12-18 走查），时间 132px 不动。此前合计 1072，最右
+    「强制下线」在 1280 首屏被裁成「强…」。操作列内容区 = 96-20=76 > 68 的按钮。 */
 @media (max-width: 1599px) {
   .ss-table { min-width: 1000px; }
-  .ss-col--account { width: 170px; }
-  .ss-col--device { width: 180px; }
+  .ss-col--account { width: 140px; }
+  .ss-col--device { width: 150px; }
   .ss-col--ip { width: 150px; }
   .ss-col--time { width: 132px; }
   .ss-col--status { width: 80px; }
   .ss-col--act { width: 96px; }
+  .ss-table th:last-child, .ss-table td:last-child { padding-left: 10px; padding-right: 10px; }
 }
 /* 1920 档：默认 token 的 IP 列放不下「127.0.0.1（本机）」，9/11 行折成两行并把行高撑到 66px。
    150px 可单行；4K 若 token 本身更宽则继续用 token。 */

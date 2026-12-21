@@ -36,7 +36,7 @@
           spellcheck="false"
           @input="onQueryInput"
         />
-        <button v-if="query" type="button" class="dfg-search__clear" title="清除" @click="emit('clear-query')">✕</button>
+        <button v-if="query" type="button" class="dfg-search__clear" title="清除" @click="emit('clear-query')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
       </div>
       <!-- 2026-12-09（core v21 对齐）：本页看的是「字段在 Skill 间怎么流」，默认口径
            改为数据面全量（含 render=hidden 的后台字段），否则 clarification /

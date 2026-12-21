@@ -693,7 +693,7 @@ export function runStateIcon(s: string | null | undefined): string {
   const key = String(s || '').toLowerCase()
   if (key === 'completed' || key === 'succeeded') return '✓'
   if (key === 'failed' || key === 'error' || key === 'timeout') return '●'
-  if (key === 'abandoned' || key === 'cancelled' || key === 'canceled') return '✕'
+  if (key === 'abandoned' || key === 'cancelled' || key === 'canceled') return '×'
   if (key === 'queued') return '⏱'
   if (key === 'paused') return '⏸'
   if (key === 'running' || key === 'active' || key === 'in_progress') return '◉'

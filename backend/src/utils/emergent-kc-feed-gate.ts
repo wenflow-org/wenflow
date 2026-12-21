@@ -10,6 +10,7 @@
  * 放在 utils：learning 与 ai-teaching 都可调用，避免新增 services 域耦合（utils→composers 允许；不 import services）。
  */
 import { callPrompt } from '../composers/prompt-composer';
+import { getRequestContext } from '../core/request-context';
 import { loadPromptFile } from '../composers/prompt-files/loader';
 import type { PromptCallContext, PromptValidationResult } from '../composers/types';
 
@@ -304,13 +305,17 @@ function firstNonEmpty(values: unknown[]): string {
   return '';
 }
 
-/** callPrompt 第三参：sessionId/userId/pathId/taskId；无 session 时用 target / 候选池中可用字段。 */
+/** callPrompt 第三参：sessionId/userId/pathId/taskId；无 session 时用 target / 当前请求 / 候选池中可用字段。 */
 function buildGateCallContext(input: EmergentFeedGateInput, candidates: EmergentFeedGatePayloadCandidate[], payload: EmergentFeedGatePayload): PromptCallContext {
   const target: JsonRecord = isRecord(input.target) ? input.target : {};
   const candidateSessionIds = uniqueNonEmpty(candidates.map((candidate) => candidate.sessionId));
   const candidateTaskIds = uniqueNonEmpty(candidates.map((candidate) => candidate.taskId));
+  /* 2026-12-21：gate 在各回合上下文构建里执行。此前候选池只有单一 session（几乎总是上一课）时，
+     直接拿它当本次 LLM 调用的 sessionId；callPrompt 又优先 context.sessionId 于 requestContext.sessionId，
+     导致同一 trace 里 gate 的 api-gateway/prompt_call 记成上一课会话、teaching-turn 记成当前课会话。
+     归属优先：target 显式 → 当前请求上下文 → 候选同源兜底（离线/无请求上下文时仍保留原行为）。 */
   const sessionId = firstNonEmpty([
-    target.sessionId, input.sessionId,
+    target.sessionId, input.sessionId, getRequestContext().sessionId,
     candidateSessionIds.length === 1 ? candidateSessionIds[0] : '',
   ]);
   const userId = firstNonEmpty([target.userId, input.userId]);

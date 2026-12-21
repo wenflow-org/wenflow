@@ -37,6 +37,10 @@ export const liveExecWeekStats = ref<LiveLogStats | null>(null)
 /** KPI 稳定键：展示名/顺序可变，跳转与跨卡取数按身份匹配（2026-10-24 审计） */
 export type KpiKey = 'todayCalls' | 'todaySuccessRate' | 'activeUsers' | 'goalConversations'
 export interface LiveOverviewFull {
+  /** 与后端日键同源的时间口径（2026-12-20 走查：管理端不再用浏览器墙钟标“数据截至/今日”） */
+  generatedAt?: string
+  todayKey?: string
+  timeZone?: string
   tone: 'ok' | 'warn' | 'bad' | 'muted'
   score: number | null
   headline: string
@@ -467,6 +471,9 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     .slice(-7)
 
   liveOverviewFull.value = {
+    generatedAt: typeof stats.generatedAt === 'string' ? stats.generatedAt : undefined,
+    todayKey: typeof stats.todayKey === 'string' ? stats.todayKey : undefined,
+    timeZone: typeof stats.timeZone === 'string' ? stats.timeZone : undefined,
     ...head,
     kpis,
     wrapup,

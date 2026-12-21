@@ -387,7 +387,7 @@
 .ld-fnd__item:last-child { border-bottom: 0; }
 .ld-fnd__item::before { position: absolute; left: 10px; top: 8px; font-weight: 700; }
 .ld-fnd__item--ok::before { content: '✓'; color: var(--mk-green); }
-.ld-fnd__item--bad::before { content: '✕'; color: var(--mk-red); }
+.ld-fnd__item--bad::before { content: '×'; color: var(--mk-red); }
 
 /* 证据时间线：竖线时间轴 + 信号徽章 + 置信度条 + 来源 */
 .ld-evidence { display: grid; }

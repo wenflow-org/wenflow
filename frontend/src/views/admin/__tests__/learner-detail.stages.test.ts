@@ -1073,6 +1073,27 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
     expect(listSessions).toHaveBeenCalledWith(expect.objectContaining({ pathId: 'lp1' }));
   });
 
+  it('从复习积压带 pathScope=all 进 memory：首次加载就保持全部路径汇总，不落单路径', async () => {
+    routeQuery.tab = 'memory';
+    routeQuery.pathScope = 'all';
+    const detailMock = vi.mocked(liveGetLearnerDetail as unknown as ReturnType<typeof vi.fn>);
+    detailMock.mockClear();
+    listSessions.mockClear();
+    try {
+      const w = await mountLd([]);
+      await flushPromises();
+      // 首次详情/会话读都按全路径（不带 pathId），而不是默认的 lp1
+      expect(detailMock.mock.calls[0][1]).toBeUndefined();
+      const lastArgs = listSessions.mock.lastCall?.[0] as { pathId?: string };
+      expect(lastArgs.pathId).toBeUndefined();
+      expect(w.find('#ld-scope-path').exists()).toBe(true);
+      expect(w.text()).toContain('全部路径汇总');
+    } finally {
+      routeQuery.tab = 'sessions';
+      delete routeQuery.pathScope;
+    }
+  });
+
   it('作用域未定（名单里查不到该学习者）时：详情请求不带 pathId，读数在响应回来后写实为「当前路径」', async () => {
     // liveLearners 里没有这个人（虚拟/测试账号不在默认视角）→ base 为空 → 无 pathId 可传
     const learners = (await import('../live')).liveLearners as unknown as { value: unknown[] };
@@ -1091,6 +1112,53 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
     } finally {
       learners.value = backup;
     }
+  });
+
+  it('从记忆全部路径点「概览」：页签真的切走；折返记忆仍恢复全部路径（不再被旧 URL 拽回单路径）', async () => {
+    routeQuery.tab = 'memory';
+    routeQuery.pathScope = 'all';
+    const detailMock = vi.mocked(liveGetLearnerDetail as unknown as ReturnType<typeof vi.fn>);
+    detailMock.mockClear();
+    try {
+      const w = await mountLd([]);
+      await flushPromises();
+      expect(w.find('#ld-panel-memory').exists()).toBe(true);
+      expect(w.text()).toContain('全部路径汇总');
+
+      await w.find('#ld-tab-overview').trigger('click');
+      await flushPromises();
+      // 旧实现：scope 复位触发 soft 重读 → 按未更新的 ?tab=memory 回写，页签卡在记忆且被重置成单路径
+      expect(w.find('#ld-panel-overview').exists()).toBe(true);
+      expect(w.find('#ld-panel-memory').exists()).toBe(false);
+
+      await w.find('#ld-tab-memory').trigger('click');
+      await flushPromises();
+      expect(w.find('#ld-panel-memory').exists()).toBe(true);
+      expect(w.text()).toContain('全部路径汇总');
+      expect(detailMock.mock.lastCall?.[1]).toBeUndefined();
+      w.unmount();
+    } finally {
+      routeQuery.tab = 'sessions';
+      delete routeQuery.pathScope;
+    }
+  });
+
+  it('手动切「全部路径汇总」写 pathScope=all 到 URL；切回单路径移除，刷新/折返不串口径', async () => {
+    routeQuery.tab = 'sessions';
+    delete routeQuery.pathScope;
+    routerReplace.mockClear();
+    const w = await mountLd([]);
+    await chooseMkSelect(w as never, '路径范围', '__all_paths__');
+    await flushPromises();
+    expect(routerReplace).toHaveBeenLastCalledWith({ query: expect.objectContaining({ pathScope: 'all' }) });
+    // 模拟 URL 已随 replace 更新；切回单路径应把 pathScope 提示删掉
+    routeQuery.pathScope = 'all';
+    await chooseMkSelect(w as never, '路径范围', 'lp2');
+    await flushPromises();
+    const lastArg = routerReplace.mock.lastCall?.[0] as { query?: Record<string, unknown> } | undefined;
+    expect(lastArg?.query?.pathScope).toBeUndefined();
+    delete routeQuery.pathScope;
+    w.unmount();
   });
 
   it('切到非当前路径：标注用所选路径名（不说「当前路径」），请求带该 pathId', async () => {

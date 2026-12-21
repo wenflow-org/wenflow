@@ -188,7 +188,7 @@ export function buildLessonTree(milestones: PathMilestoneView[], lessons: LearnL
 }
 
 export function lessonMark(state: LessonState) {
-  return { done: '✓', active: '▸', failed: '✕', pending: '·' }[state]
+  return { done: '✓', active: '▸', failed: '×', pending: '·' }[state]
 }
 
 export function lessonStateLabel(state: LessonState) {

@@ -3,7 +3,7 @@
  *
  * 实测缺陷：搜「孙浩」（库里真实存在的虚拟学习者）→「没有匹配的页面」。顶栏搜索只索引
  * 页面名，而运营最常搜的是实体（人 / 路径 / 调用）——该文案容易被读成「平台上没有这个人」。
- * 现在无结果时说明搜索范围，并给三条实体列表页的深链（关键词跟着走，落地即筛好）。
+ * 2026-12-20 补：无结果时说明搜索范围，并给六条实体列表页的深链（教学会话/目标对话/Skill 目录）。
  */
 import { describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -43,17 +43,20 @@ describe('顶栏搜索 · 转搜出口', () => {
     wrapper.unmount();
   });
 
-  it('搜人名（无页面命中）→ 空态 + 三条转搜出口', async () => {
+  it('搜人名（无页面命中）→ 空态 + 六条转搜出口', async () => {
     const { wrapper } = await mountShellAt('/admin/overview');
     await wrapper.find('.mshell__search-input').setValue('孙浩');
     await flushPromises();
     expect(wrapper.text()).toContain('没有匹配的页面');
     const fallbacks = wrapper.findAll('.mshell__search-fallback');
-    expect(fallbacks).toHaveLength(3);
+    expect(fallbacks).toHaveLength(6);
     expect(fallbacks.map((f) => f.text())).toEqual([
       '用户账号：搜「孙浩」',
       '学习路径：搜「孙浩」',
-      '执行日志：搜「孙浩」'
+      '执行日志：搜「孙浩」',
+      '教学会话：搜「孙浩」',
+      '目标对话：搜「孙浩」',
+      'Skill 目录：搜「孙浩」'
     ]);
     wrapper.unmount();
   });

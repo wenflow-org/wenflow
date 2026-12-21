@@ -78,6 +78,11 @@ describe('工程页签 · 上下游调用协议过滤', () => {
     expect(w.text()).not.toContain('Goal → Path 协议')
     const protoCard = w.findAll('.mk-card').find((c) => c.text().includes('上下游调用协议'))!
     expect(protoCard.find('.mk-card__meta').text()).toBe('1 组与当前 Skill 相关')
+    // 2026-12-20：运营主视图不再铺源码 file:line，调用位置收进默认折叠的开发者元数据
+    expect(protoCard.text()).not.toContain('LearnerSnapshotService.ts:396')
+    expect(protoCard.find('.sdp-protocol__sites').exists()).toBe(false)
+    expect(w.find('.sdp-adv > summary').exists()).toBe(true)
+    expect(w.find('.sdp-adv__site').text()).toContain('LearnerSnapshotService.ts:396')
     w.unmount()
   })
 

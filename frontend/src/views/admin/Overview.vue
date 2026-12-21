@@ -483,6 +483,7 @@ import { useSafePolling } from '@/composables/useSafePolling';
 import { failureRateTone } from './rate-utils'
 import { RECENT_WINDOW_LABEL } from '@/utils/recentWindow'
 import { formatPct, formatUsd } from './costFormat'
+import { appClockLabel } from './appClock'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 
@@ -855,6 +856,8 @@ const closureAria = computed(() =>
    柱顶数值 = 活跃人数（主序列），新增人数保留在 title（口径与原手写版一致）。 */
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const todayKey = computed(() => {
+  // 后端按应用时区下发的今日；缺失（旧快照/测试桩）才回退浏览器本地日。
+  if (data.value?.todayKey) return data.value.todayKey
   const n = new Date();
   const p = (x: number) => String(x).padStart(2, '0');
   return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`;
@@ -1478,7 +1481,8 @@ const lastUpdated = ref('')
 const overviewStale = ref(false)
 /** 熔断标记：连续失败停止轮询后必须如实告知（headSub 不再宣称「自动刷新中」） */
 const autoRefreshStopped = ref(false)
-const nowHm = () => new Date().toTimeString().slice(0, 5)
+/* 「数据截至」用后端数据的生成时刻与应用时区，不能用浏览器墙钟与后端小时桶并排。 */
+const nowHm = () => appClockLabel({ generatedAt: data.value?.generatedAt, timeZone: data.value?.timeZone })
 async function refreshOverviewTracked(force = false): Promise<boolean> {
   const before = liveOverviewFull.value
   try {

@@ -611,6 +611,9 @@ function detailMoreText(item: HealthCenterItem): string {
  */
 function itemNote(item: HealthCenterItem): string {
   if (item.status === 'unavailable') return '本次读取失败，未判定（不能据此认为该项正常）'
+  /* info 观测项不进「检查异常」KPI（与后端 abnormal 同口径）；但 count>0 就不是「始终一致」，
+     行内必须读 cause，不能把无漂移时的 okNote 和 11 条漂移明细同屏印出来。 */
+  if (item.severity === 'info' && item.count > 0) return item.cause
   return isHealthAbnormal(item) ? item.cause : (item.okNote || '检查通过')
 }
 /**

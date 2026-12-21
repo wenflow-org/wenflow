@@ -174,13 +174,15 @@
           <button type="button" class="mk-link" @click="goModelConfig">去配置单价 →</button>
         </p>
         <div v-else class="tc-trendbody">
+          <!-- 30 日档列宽只有 10~20px：原 show-nums + label-every=4 让 index28 与末列「今日」
+               叠字被裁。30 日只稀显 0/10/20/末列日期，柱顶读数交给悬停 title；90 日同理。 -->
           <OvBars
             v-if="trend.length"
             :cols="trendCols"
             :bar-width="days <= 7 ? 34 : days <= 30 ? 18 : 8"
             :bar-max-width="days <= 7 ? 34 : 0"
-            :show-nums="days <= 30"
-            :label-every="days <= 7 ? 1 : days <= 30 ? 4 : 12"
+            :show-nums="days <= 7"
+            :label-every="days <= 7 ? 1 : days <= 30 ? 10 : 12"
             :min-bars-height="days <= 7 ? 168 : 150"
             :gridlines="4"
           />
@@ -362,11 +364,16 @@ import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import { toast } from '@/utils/toast'
 import { formatUsd, formatTokens as fmtTokens, formatPct } from './costFormat'
+import { appClockLabel } from './appClock'
 
 /* 成本与占比的算法只在悬停里说一次（2026-10-19 用户走查：不要注释型文案，卡面不摆公式） */
 
 interface Summary {
   days: number
+  /** 后端摘要生成时刻/应用时区/今日日键（与 trend 的 date 同一套日界） */
+  generatedAt?: string
+  todayKey?: string
+  timeZone?: string
   totals: {
     tokens: number; promptTokens: number; completionTokens: number; calls: number; failed: number
     /* 成本桶（审核 #110：与 summary 同响应下发，不再单发一次请求；后端 totals 原样携带） */
@@ -987,7 +994,7 @@ async function load(force = false) {
     }
     byModel.value = (modelRes.data?.data?.items ?? []) as RankRow[]
     loadedKey.value = key
-    statsAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
+    statsAt.value = appClockLabel({ generatedAt: (body as Summary | null)?.generatedAt, timeZone: (body as Summary | null)?.timeZone })
     markPageFetched(key)
   } catch {
     if (seq !== loadSeq) return
@@ -1025,6 +1032,8 @@ const trendMax = computed(() => Math.max(1, ...trend.value.map((d) => trendMetri
    1% 仅保证非零值在像素取整后仍有一丝可见高度。 */
 const barPct = (v: number, max: number) => (v > 0 ? `${Math.max(Math.round((v / max) * 100), 1)}%` : '0%')
 const todayKey = computed(() => {
+  // 与后端 trend 日键同源；缺失（旧数据/测试桩）才回退浏览器本地日。
+  if (summary.value?.todayKey) return summary.value.todayKey
   const n = new Date()
   const p = (x: number) => String(x).padStart(2, '0')
   return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`

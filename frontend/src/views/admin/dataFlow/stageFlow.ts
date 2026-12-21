@@ -107,11 +107,15 @@ export function buildStageFlow(
   const entryUnique = new Map<string, FlowChip>()
   for (const c of entry) entryUnique.set(c.id, c)
 
-  /* ----- 出口：本阶段基座 agent 交接给其它阶段的字段 ----- */
+  /* ----- 出口：本阶段身份集合（含阶段内 skill）交接给其它阶段的字段 -----
+     入口按 myIdentity 收别阶段的 handoff；出口若只认基座 agent，就会把
+     skill:goal-conversation 之类发给 path 的 5 条排掉（2026-12-20 外部走查：42 vs 47）。
+     桥接分发/写回仍只认基座 bridgeChips，口径不变。 */
   const bridgeChips = allRoutings.filter((c) => c.agentId === agentId)
+  const exitOwners = allRoutings.filter((c) => myIdentity.has(c.agentId))
   const exit: FlowChip[] = []
   let exitTo: StageFlow['exitTo'] = null
-  for (const c of bridgeChips) {
+  for (const c of exitOwners) {
     const cross = c.handoffTargets.find((t) => STAGE_ORDER.includes(t as (typeof STAGE_ORDER)[number]) && t !== stageId)
     if (!cross) continue
     exit.push(c)

@@ -10,10 +10,11 @@ export interface RelationStyle {
   type: 'solid' | 'dashed'
 }
 export function relationStyleOf(relation: string, dark: boolean): RelationStyle {
-  if (relation === 'prerequisite') return { color: dark ? '#8ea6c8' : '#7a8ba6', width: 1.6, type: 'solid' }
-  if (relation === 'part_of') return { color: dark ? '#7c828c' : '#b9bec7', width: 1, type: 'dashed' }
+  /* r4：亮色连线加深一档（part_of #b9bec7 叠 0.55 透明近乎隐身）；暗色不变 */
+  if (relation === 'prerequisite') return { color: dark ? '#8ea6c8' : '#6b7a90', width: 1.6, type: 'solid' }
+  if (relation === 'part_of') return { color: dark ? '#7c828c' : '#788496', width: 1, type: 'dashed' }
   // 未知关系沿用"属于"的灰色，但保持实线（与旧版兜底一致）
-  return { color: dark ? '#7c828c' : '#b9bec7', width: 1, type: 'solid' }
+  return { color: dark ? '#7c828c' : '#788496', width: 1, type: 'solid' }
 }
 // 节点/边的类型导出放普通 <script> 块：<script setup> 与普通块并存时，
 // setup 内的 type 导出不再出现在模块导出面（vue-tsc 实测），消费方的 import type 会断
@@ -153,8 +154,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useIsDark } from '@/composables/useIsDark'
 import { conceptBandOf, hasMasterySignal } from '@/utils/graphSemantics'
 import { wrapGraphLabel } from '@/utils/graphLabel'
-import { bandColorOf, lowerLinkLayer, resolveGraphLabelWrap } from './graphRuntime'
-import { fitLayeredView, layeredGraphPositions } from '@/utils/graphLayout'
+import { GRAPH_DIM_OPACITY, bandColorOf, fitLayeredWithOverlay, hoverFocusState, hoverLinkSets, lowerLinkLayer, resolveGraphLabelWrap } from './graphRuntime'
+import { layeredGraphPositions } from '@/utils/graphLayout'
 import { graphLabelFontSize } from '@/utils/graphTypography'
 import * as echarts from 'echarts/core'
 import { GraphChart } from 'echarts/charts'
@@ -184,6 +185,8 @@ const props = withDefaults(
     layout?: 'force' | 'layered'
     /** 分层布局的右侧预留（像素）：宿主侧栏以浮层盖在画布右侧时，节点不钻到卡片底下 */
     reserveRight?: number
+    /** 桌面侧栏 overlay 宽度（px）：画布保全宽不缩放；仅选中节点被盖住时取景盒左移。0=无 */
+    overlayRight?: number
     /** 外部悬停联动（侧栏「建议先看」划过时在画布上描边对应节点） */
     emphasisId?: string | null
   }>(),
@@ -195,6 +198,7 @@ const props = withDefaults(
     selectedId: null,
     layout: 'force',
     reserveRight: 0,
+    overlayRight: 0,
     emphasisId: null
   }
 )
@@ -328,7 +332,7 @@ function readCssToken(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 }
 
-/** 掌握度 → 语义色：与 MkGraphExplorer 图例同一 token（--mk-green/amber/red/line）。
+/** 掌握度 → 语义色：与 MkGraphExplorer 图例同一 token（--mk-green/amber/red/faint）。
  *  旧暗色写死 #6f8f86 灰绿 vs 图例 #4ade80 亮绿（2026-12-20 暗色实测色差）；现运行时取 token。 */
 function colorOf(node: MkGraphNode, dark: boolean): string {
   return bandColorOf(conceptBandOf(node), dark, readCssToken)
@@ -572,6 +576,8 @@ function symbolAtPixel(x: number, y: number): MkGraphNode | null {
 
 function buildOption(viewState?: { zoom?: number; center?: [number | string, number | string] } | null): EChartsCoreOption {
   const dark = resolvedTheme.value === 'dark'
+  /* 亮色下选中/悬停的压暗系数不能照搬暗色（0.42/0.55 叠在白底≈隐身）：按主题分档见 graphRuntime */
+  const dim = dark ? GRAPH_DIM_OPACITY.dark : GRAPH_DIM_OPACITY.light
   const nodes = visibleNodes.value
   const nodeIds = new Set(nodes.map((n) => n.id))
   const edges = props.edges.filter((e) => nodeIds.has(e.fromConceptId) && nodeIds.has(e.toConceptId))
@@ -594,23 +600,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
       ])
     : null
   lastGraphNodeCount = nodes.length
-  /* 悬停链路（2026-12-05 图谱走查）：hover 某颗点时把「它 + 上下游邻点」算成集合，
-     入边/出边单独一条路径提亮。与选中态互不影响——选中是「锁定后看邻域」，
-     悬停是「移动中确认这条链」。两者同时存在时以悬停为准（更即时）。 */
+  /* 悬停链路（r4：hover 选中节点自身时不覆盖选中档，否则点选后整图被更狠的 hover 档压暗） */
   const hoveredId = hoveredIdRef.value
-  const hoveredLinks = new Set<string>()
-  const hoveredNeighbors = hoveredId
-    ? new Set<string>([hoveredId])
-    : null
-  if (hoveredId) {
-    for (const edge of edges) {
-      const from = edge.fromConceptId
-      const to = edge.toConceptId
-      if (from !== hoveredId && to !== hoveredId) continue
-      hoveredLinks.add(`${from}|${to}|${edge.relation}`)
-      hoveredNeighbors!.add(from === hoveredId ? to : from)
-    }
-  }
+  const hoverActive = hoverFocusState(hoveredId, selectedId).active
+  const { links: hoveredLinks, neighbors: hoveredNeighbors } = hoverLinkSets(hoverActive ? hoveredId : null, edges)
   /* 节点标签亮度（2026-12-05 图谱走查）：暗色下原 #c9ccd1 压在纯黑画布上偏灰，
      未选中节点的名字看不清；抬到 #d8dbe0（仍是 muted 档，不与高亮的 #ffe08a 抢）。
      亮色同批微调，保持「比正文浅、比占位深」的层级。 */
@@ -677,8 +670,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
              不必再套用桌面的 280px 保守阈值（否则手机永远回退力导向）。 */
           minInnerWidth: narrow ? 190 : 280,
           minInnerHeight: narrow ? 140 : 160,
-          /* 桌面 150→88（P1：抽屉开合画布 1103→787、列距 179→109 时不再退回力导向）；窄屏仍 88/72 */
-          ...(narrow ? { minColumnGap: 88, minRowGap: 72 } : { minColumnGap: 88, minRowGap: 46 }),
+          /* 桌面 150→88→66（P1：抽屉开合画布 1103→787 时不再退回力导向；2026-12-20 夜：
+             23 节点/49 边/8 层图打开侧栏后列距约 86、行距约 50，旧 88/46 仍在抽屉打开瞬间
+             丢掉分层、退回力导向竖团。网格已让出 300px 侧栏，不再额外 reserveRight。）；窄屏仍 88/72 */
+          ...(narrow ? { minColumnGap: 88, minRowGap: 72 } : { minColumnGap: 66, minRowGap: 36 }),
           /* 间距放宽（2026-12-05 图谱走查）：23 节点 / 51 关系时，260×150 的层间距下
              标签与邻层文字只隔十几像素，连线也从字中间穿过。桌面放到 300×176，
              窄屏仍走 260×150（画布本身就窄，再放宽只会把图压小）。 */
@@ -706,8 +701,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
     const spanW = Math.max(1, maxX - minX)
     const spanH = Math.max(1, maxY - minY)
     const viewCap = canvasW >= 1700 ? (window.innerWidth >= 3400 ? 2.4 : 2.0) : 1 // HIGHRES-C-02
-    layeredInsets = fitLayeredView({ width: spanW, height: spanH }, { width: availW, height: availH }, baseInsets, viewCap)
-    layeredPitch = (narrow ? 260 : 300) * Math.min(viewCap, availW / spanW, availH / spanH)
+    /* r4 overlay：画布保持全宽、缩放不变；仅选中节点会被右侧 overlay 盖住时左移取景盒（见 graphRuntime） */
+    const fitted = fitLayeredWithOverlay({ spanW, spanH, availW, availH, base: baseInsets, viewCap, selectedRelX: !narrow && selectedIdRef.value && layeredPositions.has(selectedIdRef.value) ? layeredPositions.get(selectedIdRef.value)!.x - minX : null, overlayRight: Math.max(0, props.overlayRight || 0), canvasWidth: canvasW })
+    layeredInsets = fitted.insets
+    layeredPitch = (narrow ? 260 : 300) * fitted.pitchScale
   }
   const layered = !!layeredPositions
   /* 分层布局因「同层过挤」被拒（多概念没有前置边）时，力导向需要更松的骨架：
@@ -938,10 +935,11 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                  0.42 透明度下几乎看不见。
                  2026-12-05：hover 链路压到 0.18——比选中更狠，因为 hover 是瞬时的，
                  此刻读者只想看清这一条链。 */
+              /* r4：压暗按主题分档（亮色 0.75/0.7/0.35；旧 0.42 叠白底仅 1.8:1 近乎隐身） */
               opacity: emphasized ? 1
-                : dimmed === 'hover' ? 0.18
-                  : dimmed === 'highlight' ? 0.48
-                    : dimmed === 'select' ? 0.42 : 1
+                : dimmed === 'hover' ? dim.nodeHover
+                  : dimmed === 'highlight' ? dim.nodeHighlight
+                    : dimmed === 'select' ? dim.nodeSelect : 1
             },
             // 层级：coreConcept 用圆、KC 用圆角方块，一眼区分粒度
             symbol: node.level === 'concept' ? 'circle' : 'roundRect',
@@ -992,10 +990,11 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                    「先看主干、再看全貌」两级才立得住。
                    悬停链路优先：hover 那颗点的入/出边提到 1、其余压到 0.12，
                    读者移动鼠标就能逐条走通「这颗点上承什么、下启什么」。 */
-                opacity: hoveredId
-                  ? (hoveredLinks.has(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`) ? 1 : 0.12)
-                  : touchesSelected ? 1 : 0.55,
-                width: hoveredId && hoveredLinks.has(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`)
+                /* 亮色无关边 0.55 + #b9bec7 叠白底仅 1.39:1（隐身）→ 用按主题的 dim 档（亮色 0.88/0.3） */
+                opacity: hoverActive
+                  ? (hoveredLinks.has(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`) ? 1 : dim.edgeHoverOther)
+                  : touchesSelected ? 1 : dim.edgeSelect,
+                width: hoverActive && hoveredLinks.has(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`)
                   ? relationStyleOf(edge.relation, dark).width + 0.6
                   : relationStyleOf(edge.relation, dark).width
               }
@@ -1012,6 +1011,9 @@ function render() {
   if (!el.value) return
   // 主题是 echarts.init 时烘进实例的（tooltip 底色/文字色跟着主题走），setOption 换不掉：
   // 运行时切主题必须 dispose 重建，否则暗色页面里还弹亮底 tooltip。
+  const themeChanged = Boolean(chart) && chartTheme !== resolvedTheme.value
+  /* r4：先抄 viewport 再 dispose（旧顺序→null→zoom=1；force 93 节点暗→亮后溢出，仅 57/93 在画内） */
+  const viewBeforeDispose = readGraphViewport()
   if (chart && chartTheme !== resolvedTheme.value) {
     chart.dispose()
     chart = null
@@ -1058,7 +1060,7 @@ function render() {
   const sig = graphDataSig()
   const dataChanged = sig !== lastGraphSig
   lastGraphSig = sig
-  chart.setOption(buildOption(readGraphViewport()), true)
+  chart.setOption(buildOption(themeChanged ? viewBeforeDispose : readGraphViewport()), true)
   lowerLinkLayer(chart)
   if (dataChanged) {
     userRoamed = false
@@ -1343,7 +1345,7 @@ onMounted(() => {
 })
 
 watch(
-  () => [props.nodes, props.edges, resolvedTheme.value, props.hideIsolated, props.layout, props.reserveRight, props.emphasisId],
+  () => [props.nodes, props.edges, resolvedTheme.value, props.hideIsolated, props.layout, props.reserveRight, props.overlayRight, props.emphasisId],
   () => render(),
   { deep: true }
 )

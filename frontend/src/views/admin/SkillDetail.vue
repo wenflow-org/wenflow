@@ -87,7 +87,7 @@
                    同一窗口下 197 与 72 并存，不写范围就会被读成同一条数据对不上。
                    2026-12-06 复查：原写「只数真实账号」与后端实现不符（Top 5 走非虚拟口径，
                    测试/审计账号照常计入，见 platform-overview.service.ts 口径注释）。 -->
-              <span class="mk-card__meta" title="统计窗口内全部账号：真实账号与虚拟学习者的调用都计入">{{ statsRangeLabel }} · 含虚拟学习者</span>
+              <span class="mk-card__meta" title="运行指标统一口径：真实账号与虚拟学习者的调用都计入；成功率等剔除上游/基础设施失败与调用方中止">{{ statsRangeLabel }} · 含虚拟学习者 · 统计口径：{{ RATE_BASIS_NOTE }}</span>
             </div>
             <section class="mk-kpi-grid" aria-label="运行指标">
               <MkKpi label="调用次数" :value="stat.calls" />
@@ -95,11 +95,15 @@
                 label="失败"
                 :value="stat.calls ? stat.errors : '—'"
                 :tone="stat.calls > 0 && stat.errors > 0 ? 'bad' : ''"
-                :hint="`${statsRangeLabel}窗口内失败 ${stat.errors} 次。${recentCountHint}；下方最近几次成功不代表窗口内没有失败`"
+                :hint="failKpiHint"
               />
-              <MkKpi label="成功率" :value="successRate" :tone="rateTone" />
+              <MkKpi label="成功率" :value="successRate" :tone="rateTone" :title="`${statsRangeLabel}窗口 · 含虚拟学习者；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE}`" />
               <MkKpi label="平均耗时" :value="stat.calls ? fmtMs(stat.avgMs) : '—'" />
             </section>
+            <!-- 2026-12-21 用户「caller_abort 口径分裂：7/2 失败 vs 5/0 失败」：
+                 不改成败率口径（A 方案：剔除 caller_abort），但在 KPI 下把被剔除的条数写成可见对账行——
+                 「原始 7 = 有效 5 + 调用方中止 2」，与下方「最近调用」原始记录逐条对得上。 -->
+            <p v-if="excludedReconcileNote" class="mk-card__note skd-reconcile-note">{{ excludedReconcileNote }}</p>
           </div>
           <!-- 「统计来源：Skill 执行日志」说明行 2026-10-25 撤除（用户「文案去掉」）：
                这行只是把指标从哪张日志表聚合出来的实现细节报给运营，KPI 卡头已有窗口词；
@@ -125,7 +129,7 @@
                      原先这里还挂一句「按时间倒序采样，不是窗口内全量——失败总数看「失败」这一格读数」，
                      是解释取数机制 + 指着同屏另一个元素说话，属解释/注释型，正文已删；
                      那句唯一有用的信息（失败以 KPI 为准）收进「失败」格的 title。 -->
-                <span class="mk-card__meta">{{ recent.length ? `最近 ${recent.length} 条` : '近 7 天记录' }}</span>
+                <span class="mk-card__meta" title="原始记录：不做成功率剔除，含上游失败与调用方中止；与上方运行指标 KPI 不是同一统计口径">{{ recent.length ? `最近 ${recent.length} 条` : '近 7 天记录' }} · 原始记录（含失败/取消）{{ recentCallerAbortCount ? ` · 其中 ${recentCallerAbortCount} 条调用方中止已取消（不计入上方失败）` : '' }}</span>
                 <!-- 排查最常用的一跳（2026-11-11 第二轮）：列表只到单条 Trace，看「全部调用 / 为什么失败」
                      需要按该 Skill 过滤的执行日志。复用 ExecLogs 的 URL 契约（?agent=&range=，AdminConsole
                      由 intent 落 URL），不改后端；单条「看 Trace」仍保留在行上。 -->
@@ -162,7 +166,7 @@
                 @keydown.enter.prevent="openRecent(s)"
                 @keydown.space.prevent="openRecent(s)"
               >
-                <span class="skd-dot" :class="`is-${s.status}`" role="img" :aria-label="statusDotLabel(s.status)" :title="statusDotLabel(s.status)"></span>
+                <span class="skd-dot" :class="[`is-${s.status}`, { 'is-cancelled': isCallerAbortSpan(s) }]" role="img" :aria-label="recentDotLabel(s)" :title="recentDotLabel(s)"></span>
                 <span class="skd-call__title">{{ recentRowText(s) }}</span>
                 <!-- 2026-12-02 用户：来源 / 会话 / 模型 / token 拆成独立列横向摊开。
                      原先四项塞在标题下方、右侧时间与耗时贴边，2000px 宽屏中间留出大片空白；
@@ -327,7 +331,7 @@
         <div ref="pmPanelRef" class="mk-modal__panel mk-modal__panel--wide skd-pm" role="dialog" aria-modal="true" aria-label="查看 Prompt（只读）">
           <div class="mk-modal__head">
             <h2 class="mk-modal__title">查看 Prompt · {{ view?.name }}</h2>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closePromptModal">✕</button>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closePromptModal"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </div>
           <div class="mk-modal__body skd-pm__body">
             
@@ -409,12 +413,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { onBeforeRouteLeave, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { subPage, closeSubPage, setSubPageLabel, skillStatOf, recentSpansOf, investigateAgent, intent, type TraceSpan } from './store'
 import { detailPathOf } from './admin-shell/detailPaths'
-import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, liveRefreshSeq, mapLogsToSpans, fetchLogDetail, errMsg, type RawLog, type LogDetail } from './live'
+import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, liveRefreshSeq, mapLogsToSpans, fetchLogDetail, errMsg, SKILL_STATS_RANGE_LABELS, type RawLog, type LogDetail } from './live'
 /* P2-15（设计评审）：版本状态走共享字典（与设计页 versions-tab 同域同词：ARCHIVED→已归档），
    删本页本地 versionStatusText（只映射 ACTIVE/DRAFT，ARCHIVED 直出英文） */
 import { categoryText } from './statusText'
 import { formatTime } from './cockpitFormat'
-import { successRateText, successRateTone, RATE_THRESHOLD_NOTE } from './rate-utils'
+import { successRateText, successRateTone, RATE_THRESHOLD_NOTE, RATE_BASIS_NOTE } from './rate-utils'
 import {
   adminSkillsApi,
   adminSkillWorkbenchApi,
@@ -759,8 +763,24 @@ const stat = computed(() =>
   skillId.value ? skillStatOf(skillId.value) : { calls: 0, errors: 0, avgMs: 0, lastAt: '从未' }
 )
 /** 统计窗口词（liveSkillStatsRange 与 Skill 列表「统计窗口」同源）：「N 次失败」不带窗口会被读成全量 */
-const STAT_RANGE_LABELS: Record<string, string> = { '7d': '近 7 天', '24h': '近 24 小时', '30d': '近 30 天', all: '全部时间' }
-const statsRangeLabel = computed(() => STAT_RANGE_LABELS[liveSkillStatsRange.value] || '近 7 天')
+const statsRangeLabel = computed(() => SKILL_STATS_RANGE_LABELS[liveSkillStatsRange.value] || '近 7 天')
+/** 被成功率口径剔除的条数（与 calls 同源同窗；后端 UnifiedSkillStats 原样透传） */
+const statsExcludedCallerAbort = computed(() => stat.value.excludedCallerAbort || 0)
+const statsExcludedUpstream = computed(() => stat.value.excludedUpstream || 0)
+/** KPI 对账行（2026-12-21 用户「caller_abort 口径分裂：7/2 失败 vs 5/0 失败」）：
+    不改成功率语义（A 方案继续剔除 caller_abort），只把被剔除的条数写出来——
+    原始 7 = 有效 5 + 调用方中止 2，与下方「最近调用」原始记录逐条对得上。 */
+const excludedReconcileNote = computed(() => {
+  const ca = statsExcludedCallerAbort.value
+  const up = statsExcludedUpstream.value
+  if (!ca && !up) return ''
+  const parts = [`原始 ${stat.value.calls + ca + up} 条 = 有效 ${stat.value.calls} 条`]
+  if (ca) parts.push(`调用方中止 ${ca} 条`)
+  if (up) parts.push(`上游/基础设施失败 ${up} 条`)
+  const excludedLabel = [ca ? '调用方中止' : '', up ? '上游/基础设施失败' : ''].filter(Boolean).join('、')
+  const cancelHint = ca ? '（下方「最近调用」原始记录里标为「已取消 · 调用方中止」）' : ''
+  return `${parts.join(' + ')}；${excludedLabel}不计入失败与成功率${cancelHint}`
+})
 /** 头部健康徽章三分态（2026-11-11 困惑测试 #68）：改用 rate-utils 共享阈值
  *  （<90% 异常 / <97% 有失败 / 其余健康），与 Skills 列表、运行时成功率 KPI 同一判据。
  *  此前 `errors>0` 即红，出现「成功率 96.1% 却挂红色异常」的同屏矛盾
@@ -771,7 +791,7 @@ const healthBadge = computed<{ cls: string; text: string; title: string }>(() =>
   }
   const rate = successRateText(stat.value.calls, stat.value.errors) ?? '—'
   const tone = successRateTone(stat.value.calls, stat.value.errors)
-  const detail = `${statsRangeLabel.value}窗口 ${stat.value.calls} 次调用 · ${stat.value.errors} 次失败 · 成功率 ${rate}。${RATE_THRESHOLD_NOTE}`
+const detail = `${statsRangeLabel.value}窗口 ${stat.value.calls} 次调用 · ${stat.value.errors} 次失败 · 成功率 ${rate}。${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE}`
   if (tone === 'bad') return { cls: 'mk-badge--bad', text: '异常', title: detail }
   if (tone === 'warn') return { cls: 'mk-badge--warn', text: '有失败', title: detail }
   return { cls: 'mk-badge--ok', text: '健康', title: detail }
@@ -1174,6 +1194,25 @@ const recentCountHint = computed(() =>
 )
 const recentHasSession = computed(() => recent.value.some((s) => !!s.sessionId))
 const statusDotLabel = (s: string) => (s === 'ok' ? '成功' : s === 'err' ? '失败' : '超时')
+/** 调用方中止（caller_abort）不是 Skill 失败：最近调用里按「已取消」显示、不标红点，
+    与上方 KPI 的成功率剔除口径（A 方案）一致，避免「列表 2 条红行 vs KPI 0 失败」的错觉。 */
+function isCallerAbortSpan(s: TraceSpan): boolean {
+  return s.errorCategory === 'caller_abort' || String(s.errorCode || '').includes('CALLER_ABORTED')
+}
+const recentCallerAbortCount = computed(() => recent.value.filter(isCallerAbortSpan).length)
+function recentDotLabel(s: TraceSpan): string {
+  if (isCallerAbortSpan(s) && s.status !== 'ok') return '已取消'
+  return statusDotLabel(s.status)
+}
+/** 「失败」KPI 悬停：把剔除的 caller_abort / 上游失败条数写清（可见对账行在 KPI 下方） */
+const failKpiHint = computed(() => {
+  const ca = statsExcludedCallerAbort.value
+  const up = statsExcludedUpstream.value
+  const excluded = ca || up
+    ? `（已剔除 ${[ca ? `${ca} 次调用方中止` : '', up ? `${up} 次上游/基础设施失败` : ''].filter(Boolean).join('、')}，不计入失败）`
+    : ''
+  return `${statsRangeLabel.value}窗口内失败 ${stat.value.errors} 次${excluded}。${recentCountHint.value}；下方最近几次成功不代表窗口内没有失败`
+})
 /** 来源入口人话（platform / system-canary / simulation / admin / user） */
 function sourceEntryLabel(source?: string): string {
   if (source === 'user') return '用户端'
@@ -1272,6 +1311,9 @@ useEscape(() => !!recentDrawer.value, () => { recentDrawer.value = null })
 function recentRowText(s: TraceSpan): string {
   if (s.status === 'ok') return s.title || '执行完成'
   if (s.status === 'warn') return '执行超时'
+  /* caller_abort 是「调用方已取消」而非 Skill 失败：不能读成「执行失败 · 调用方中止」，
+     否则与上方已剔除 caller_abort 的失败 KPI 同屏打架（7/2 vs 5/0）。 */
+  if (isCallerAbortSpan(s)) return '已取消 · 调用方中止'
   return failureText(s.errorCategory, s.errorCode)
 }
 function recentRowTitle(s: TraceSpan): string {
@@ -1280,6 +1322,7 @@ function recentRowTitle(s: TraceSpan): string {
     const raw = s.errorMessage || s.detail || ''
     if (raw) parts.push(raw)
     if (s.errorCode) parts.push(`错误码：${s.errorCode}`)
+    if (isCallerAbortSpan(s)) parts.push('调用方中止（caller_abort）：调用方在结果返回前取消，不计入上方失败与成功率')
   }
   return parts.join('\n')
 }
@@ -1391,6 +1434,8 @@ useEscape(
 /* 运行指标读数带（2026-10-16）：窗口词挂带头部一次，与四张卡的间距收紧到 8px，
    读起来是「一张带子」而不是「孤立标题 + 一排卡」。 */
 .skd-metric-band { display: grid; gap: var(--wf-space-2); }
+/* KPI 下方的可见对账行（原始 = 有效 + 剔除；2026-12-21 caller_abort 口径对账） */
+.skd-reconcile-note { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
 /* 运行指标降噪（2026-12-14 用户「看能不能降噪一下」）：四个读数原先是四张各自描边、
    各自圆角的白卡，暗色下同一行出现四条竖边 + 四个圆角，读数本身反被框线切碎。
    宽屏改成一条读数带：外框只画一圈，格与格之间一条发丝竖线；窄屏仍回落到
@@ -1509,6 +1554,8 @@ useEscape(
 .skd-dot.is-ok { background: var(--mk-green); }
 .skd-dot.is-warn { background: var(--mk-amber); }
 .skd-dot.is-err { background: var(--mk-red); }
+/* 调用方中止 = 已取消（非 Skill 失败）：中性灰点，不标红 */
+.skd-dot.is-cancelled { background: var(--mk-faint); }
 .skd-call__title { font-weight: 600; color: var(--mk-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .skd-call__src { color: var(--mk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .skd-call__session,

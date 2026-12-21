@@ -15,6 +15,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import yaml from 'js-yaml';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
+import { runWithContext } from '../../core/request-context';
 import {
   evaluateEmergentFeedGate,
   EMERGENT_FEED_GATE_TIMEOUT_ERROR,
@@ -249,6 +250,19 @@ describe('默认 evaluator：callPrompt spec / payload / context（NODE_ENV=prod
     });
     await evaluateEmergentFeedGate(multiSession);
     expect(mockCallPrompt.mock.calls[1][2]).toEqual({ pathId: 'path-9' });
+  });
+
+  it('当前请求已有 sessionId 时，gate 归属当前会话，不被候选池的上一课 session 劫持（2026-12-21 trace 混课回归）', async () => {
+    mockSuccess([decision()]);
+    const input = baseInput({
+      target: { kind: 'stage', pathId: 'path-1', stageNumber: 2, title: 't', goal: null, coreKcs: [], stillLearning: [] },
+      candidates: [candidate('cand-1', '迎角先改变流场的因果顺序')],
+    });
+    await runWithContext({ sessionId: 'sess-current' }, () => evaluateEmergentFeedGate(input));
+    const context = mockCallPrompt.mock.calls[0][2] as Record<string, unknown>;
+    expect(context.sessionId).toBe('sess-current');
+    expect(context.sessionId).not.toBe('sess-1');
+    expect(context).toEqual({ sessionId: 'sess-current', pathId: 'path-1', taskId: 'task-1' });
   });
 
   it('缺省 maxKeep=5；spec 的 validate/coerce/normalize/retry 钩子可独立工作', async () => {

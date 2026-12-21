@@ -301,7 +301,7 @@
             :disabled="finalizing || actionBusy"
             @click="emit('endSession')"
           >{{ END_WITHOUT_FINISH_LABEL }}</button>
-          <button type="button" class="gate__close" aria-label="关闭提示" @click="emit('dismissSettleGate')">✕</button>
+          <button type="button" class="gate__close" aria-label="关闭提示" @click="emit('dismissSettleGate')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
         </div>
       </div>
     </Transition>

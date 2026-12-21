@@ -35,7 +35,7 @@
           type="button"
           class="mk-btn mk-btn--primary"
           :disabled="generating || !sessionIdTrimmed"
-          title="评审对象是已结束的黑盒运行会话。同一份运行重复生成会返回已有报告，不会重复消耗模型调用。"
+          title="只有已结束的自动化模拟会话可以评审。同一会话重复生成会返回已有报告，不会重复消耗模型调用。"
           @click="generate"
         >{{ generating ? '生成中…' : (hasReport ? '重新生成' : '生成评审报告') }}</button>
       </div>
@@ -135,7 +135,7 @@
       <div v-else class="sa-recent__empty">
         <p>还没有可评审的会话。</p>
         <p class="sa-recent__hint">
-          {{ recentError || '可评审 = 已结束的虚拟学习者黑盒运行（assisted 运行不支持裁判）。也可以直接粘贴会话 ID。' }}
+          {{ recentError || '只有已结束的自动化模拟会话可以生成评审报告；快速模拟模式暂不支持。也可以直接粘贴会话 ID。' }}
         </p>
       </div>
     </div>

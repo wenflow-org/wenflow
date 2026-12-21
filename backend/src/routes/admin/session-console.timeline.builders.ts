@@ -1,4 +1,5 @@
 import { findMilestonesByPathId } from '../../services/admin/session-console.repo';
+import { parsePathGenerationStatus } from '../../services/learning/learning.helpers';
 import { logger } from '../../utils/logger';
 import { listMaterials } from '../../services/materials/material-store';
 import { parseJsonSafe, isRecord, goalMessages, type ConsoleMessage } from './session-console.builders.shared';
@@ -55,6 +56,10 @@ export async function resolvePathView(path: unknown) {
     deadline: pathRecord.deadline || null,
     deadlineText: pathRecord.deadlineText || null,
     status: pathRecord.status || null,
+    /* 与虚拟会话 path-status 的 path.generationStatus 同口径：把 _generation 里 core/stageDesign
+       的分步失败态带给座舱。否则 stageDesign 失败（path.status 仍为 active）在真实会话里
+       既不打失败标记、也永远读不出失败（pathGenerationFailed 只看 pathStatus，而真实模式为 null）。 */
+    generationStatus: parsePathGenerationStatus((pathRecord.aiPromptTemplate as string | null) ?? null),
     totalMilestones: pathRecord.totalMilestones || milestones.length || 0,
     completedMilestones: pathRecord.completedMilestones || 0,
     totalTasks,

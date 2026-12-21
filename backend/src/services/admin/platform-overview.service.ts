@@ -1,6 +1,6 @@
 import prisma from '../../config/database';
 import telemetryPrisma from '../../config/telemetry-database';
-import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay, recentDaysStart } from '../time/day-boundary';
+import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay, recentDaysStart, getAppTimeZone } from '../time/day-boundary';
 import { buildNonVirtualUserWhere, buildRealUserWhere, findNonVirtualUserIds, findRealUserIds, parseExcludeTest } from '../../utils/test-account';
 import { classifyFailureCategory, isTimeoutLog } from './failure-classification';
 import { accumulateCost, createCostBucket } from '../cost/call-cost-aggregation';
@@ -861,7 +861,13 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       todayCostUsdAll: todayCostBucketAll.calls === 0 ? 0 : todayCostBucketAll.usd,
     };
 
+    /* 时间口径随数据一起下发：管理端「数据截至 / 今日」必须用应用时区的这一刻，
+       不能拿浏览器 new Date() 与后端按应用时区生成的日键/小时桶并排比较。 */
+    const generatedAt = new Date();
     return {
+        generatedAt: generatedAt.toISOString(),
+        todayKey: dayKeyOf(generatedAt),
+        timeZone: getAppTimeZone(),
         users: {
           total: totalUsers,
           newToday: newUsersToday,

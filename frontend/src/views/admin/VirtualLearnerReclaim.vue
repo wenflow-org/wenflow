@@ -5,7 +5,7 @@
     <div ref="reclaimPanelRef" class="mk-modal__panel" role="dialog" :aria-label="state.profileIds ? '批量清理无响应会话' : '一键回收无响应会话'">
       <div class="mk-modal__head">
         <h3 class="mk-modal__title">{{ state.profileIds ? `批量清理无响应会话（选中 ${state.profileIds.length} 人）` : '一键回收无响应会话' }}</h3>
-        <button type="button" class="mk-modal__close" aria-label="关闭" @click="state.open = false">✕</button>
+        <button type="button" class="mk-modal__close" aria-label="关闭" @click="state.open = false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
       </div>
       <div class="mk-modal__body">
         <p class="mk-alert mk-alert--info" title="只改会话状态，不删除任何数据；管理员暂停的会话不计入无响应">

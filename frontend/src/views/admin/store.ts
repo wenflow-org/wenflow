@@ -81,6 +81,10 @@ export interface SkillStat {
   lastCalledAt?: string
   /** 统计来源：prompt_call_logs = 只有提示词层调用，执行日志无对应行 */
   source?: 'prompt_call_logs' | 'agent_call_logs' | 'none'
+  /** 被成功率口径剔除的调用数（与 calls 同源同窗）：调用方中止 / 上游失败。
+      用于对账：原始 = calls + excludedCallerAbort + excludedUpstream，不改成功率语义 */
+  excludedCallerAbort?: number
+  excludedUpstream?: number
 }
 
 export function skillStatOf(skillId: string): SkillStat {
@@ -370,6 +374,13 @@ function navigateSubPage(sp: SubPageState | null, mode: 'push' | 'replace'): voi
   if (!sceneId) return
   const route = router.currentRoute.value
   const base = queryWithoutDetail(route.query as LocationQueryRaw, currentRouteView())
+  /* Skill 详情用自己的 skdTab（不是宿主列表的 tab）。从字段流转（?tab=journey）点 Skill 时若
+     不删宿主的 tab，路由 guard 会把它改写成 skdTab=journey，详情 normalize 后静默回运行概览。 */
+  if (sp?.view === 'skill') {
+    delete base.tab
+    /* ?q= 是 Skill 列表的关键词；Skill 详情不用它，带过去只会在地址栏残留一个误导搜索词。 */
+    delete base.q
+  }
   const path = sp ? detailPathOf(sceneId, sp.view, sp.id) : `/admin/${sceneId}`
   const target = { path, query: queryForSubPage(sp, base) }
   if (mode === 'push') void router.push(target)

@@ -21,7 +21,7 @@
         </div>
         <!-- 关闭钮换共享的 mk-drawer__close（2026-12-09 抽屉审计）：原先是 mk-btn--sm，
              没有 aria-label，也是全站唯一不与其他抽屉同形的关闭钮。 -->
-        <button type="button" class="mk-drawer__close" aria-label="关闭检视" title="关闭检视" @click="emit('close')">✕</button>
+        <button type="button" class="mk-drawer__close" aria-label="关闭检视" title="关闭检视" @click="emit('close')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
       </header>
 
     <div ref="bodyEl" class="orch-drawer__body">

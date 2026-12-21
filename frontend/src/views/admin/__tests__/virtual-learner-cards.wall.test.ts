@@ -146,7 +146,7 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     expect(selects[0].text()).toContain('档位');
     expect(selects[1].text()).toContain('来源');
     const srcOpts = selects[1].props('options') as Array<{ label: string; count?: number; value: string }>;
-    expect(srcOpts.map((o) => `${o.label}${o.count}`)).toEqual(['全部2', '合成0', '自建2']);
+    expect(srcOpts.map((o) => `${o.label}${o.count}`)).toEqual(['全部2', '预置1', '合成0', '自建1']);
     expect(w.find('.vlc-derivedonly').exists()).toBe(true);
     const wall = w.findAll('.vlc-card');
     expect(wall).toHaveLength(2);
@@ -304,11 +304,11 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     const chips = w.findAll('.vlc-card__tags .mk-badge');
     /* 2026-11-07：来源徽标从卡头挪到卡脚这一行（来源与档位、卡号同一行底栏），
        所以这里第一枚是来源，后面才是卡标签。
-       2026-12-04：预置档退役后，这类旧预置卡按「自建」归类（库里已无平台预置卡）。 */
-    expect(chips.map((c) => c.text())).toEqual(['自建', '学习', '考试备战']);
+       2026-12-20：预置档退役后旧库仍可能留有 preset=true，卡墙与详情/派生弹窗统一写「预置」。 */
+    expect(chips.map((c) => c.text())).toEqual(['预置', '学习', '考试备战']);
     // 2026-10-26：标签不再挂「场景类型 / 目标类型」注释型 title
     // （首枚是来源徽标，它自带来源释义的 title；卡标签在它之后）
-    expect(chips[0].text()).toBe('自建');
+    expect(chips[0].text()).toBe('预置');
     expect(chips[1].attributes('title')).toBeUndefined();
     expect(chips[2].attributes('title')).toBeUndefined();
     expect(w.find('.vlc-card__tags').text()).not.toContain('preset:');
@@ -670,7 +670,6 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     w.unmount();
   });
 });
-
 
 
 

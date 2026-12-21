@@ -35,7 +35,15 @@
       <div>
         <dt>Trace ID</dt>
         <dd class="mono exec-drawer__id" :title="log.traceId || undefined">
-          <span>{{ log.traceId ? shortTrace(log.traceId) : '—' }}</span>
+          <button
+            v-if="log.traceId"
+            type="button"
+            class="exec-drawer__idlink"
+            :aria-label="`在调用时间线查看 ${shortTrace(log.traceId)} 的同链路 spans`"
+            title="切到「调用时间线」查看同 Trace 的全部 span"
+            @click="emit('open-trace')"
+          >{{ shortTrace(log.traceId) }}</button>
+          <span v-else>—</span>
           <button
             v-if="log.traceId"
             type="button"
@@ -52,7 +60,15 @@
       <div>
         <dt>关联会话</dt>
         <dd class="mono exec-drawer__id" :title="log.sessionId || undefined">
-          <span>{{ log.sessionId ? shortTrace(log.sessionId) : '—' }}</span>
+          <button
+            v-if="log.sessionId"
+            type="button"
+            class="exec-drawer__idlink"
+            :aria-label="`按会话 ${log.sessionId} 筛选执行日志`"
+            title="按此会话筛选执行日志列表"
+            @click="emit('filter-session', log.sessionId)"
+          >{{ shortTrace(log.sessionId) }}</button>
+          <span v-else>—</span>
           <button
             v-if="log.sessionId"
             type="button"
@@ -240,6 +256,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   retry: []
+  'open-trace': []
+  'filter-session': [id: string]
 }>()
 
 const tab = ref<ExecDrawerTab>(props.initialTab ?? 'io')
@@ -356,6 +374,13 @@ async function copy(value: string | null | undefined, key: string, label: string
 }
 .exec-drawer__id { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .exec-drawer__id > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exec-drawer__idlink {
+  min-width: 0; padding: 0; border: 0; background: transparent;
+  color: var(--mk-blue-text); font: inherit; text-align: left; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.exec-drawer__idlink:hover { color: var(--mk-ink); }
 .exec-drawer__copy {
   flex: none;
   display: inline-flex;

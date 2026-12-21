@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { BAND_COLOR_TOKENS, bandColorOf, lowerLinkLayer } from '../graphRuntime'
+import { BAND_COLOR_TOKENS, GRAPH_DIM_OPACITY, bandColorOf, lowerLinkLayer, overlayPanShift } from '../graphRuntime'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const mkGraph = readFileSync(resolve(here, '../MkGraph.vue'), 'utf8')
@@ -70,26 +70,41 @@ describe('已掌握等四档节点色 = 图例同一 token（暗色/亮色/主�
     expect(BAND_COLOR_TOKENS.stable.token).toBe('--mk-green')
     expect(BAND_COLOR_TOKENS.learning.token).toBe('--mk-amber')
     expect(BAND_COLOR_TOKENS.fragile.token).toBe('--mk-red')
-    expect(BAND_COLOR_TOKENS.unknown.token).toBe('--mk-line')
+    // 2026-12-20 夜：亮色下 --mk-line (#e6ebf4) 与白底几乎同色，未评估节点全体隐身。
+    // 待学习改读 --mk-faint（亮 #5f6f8c / 暗 #9aa8bc），图例圆点同步。
+    expect(BAND_COLOR_TOKENS.unknown.token).toBe('--mk-faint')
     expect(explorer).toMatch(/\.mk-ge__stat--ok i \{ background: var\(--mk-green\); \}/)
     expect(explorer).toMatch(/\.mk-ge__stat--mid i \{ background: var\(--mk-amber\); \}/)
     expect(explorer).toMatch(/\.mk-ge__stat--weak i \{ background: var\(--mk-red\); \}/)
-    expect(explorer).toMatch(/\.mk-ge__stat--none i \{ background: var\(--mk-line\); \}/)
+    expect(explorer).toMatch(/\.mk-ge__stat--none i \{ background: var\(--mk-faint\); \}/)
   })
 
-  it('暗色 token 解析：已掌握 #4ade80 / 进行中 #fbbf24 / 记忆偏弱 #f87171 / 待学习 #303846', () => {
+  it('暗色 token 解析：已掌握 #4ade80 / 进行中 #fbbf24 / 记忆偏弱 #f87171 / 待学习 #9aa8bc', () => {
     // 与 frontend/src/styles/main/part-02.css 的 [data-theme='dark'] 值一致；同时验证 token 优先于 fallback
-    const darkTokens: Record<string, string> = { '--mk-green': '#4ade80', '--mk-amber': '#fbbf24', '--mk-red': '#f87171', '--mk-line': '#303846' }
+    const darkTokens: Record<string, string> = { '--mk-green': '#4ade80', '--mk-amber': '#fbbf24', '--mk-red': '#f87171', '--mk-faint': '#9aa8bc' }
     const read = (dark: boolean) => (token: string) => dark ? (darkTokens[token] ?? '') : ''
     expect(bandColorOf('stable', true, read(true))).toBe('#4ade80')
     expect(bandColorOf('learning', true, read(true))).toBe('#fbbf24')
     expect(bandColorOf('fragile', true, read(true))).toBe('#f87171')
-    expect(bandColorOf('unknown', true, read(true))).toBe('#303846')
+    expect(bandColorOf('unknown', true, read(true))).toBe('#9aa8bc')
     // 亮色主题（tokens 取不到时回退到 light 字面量，与 part-01.css 一致）
     expect(bandColorOf('stable', false, read(false))).toBe('#15803d')
     expect(bandColorOf('learning', false, read(false))).toBe('#b45309')
     expect(bandColorOf('fragile', false, read(false))).toBe('#c81e1e')
-    expect(bandColorOf('unknown', false, read(false))).toBe('#e6ebf4')
+    expect(bandColorOf('unknown', false, read(false))).toBe('#5f6f8c')
+  })
+
+  it('亮色下待学习不能用近白线色（旧 #e6ebf4 在 #f8f9fb 画布上看不见），需与底色有可见对比', () => {
+    const hex = (s: string) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16))
+    const lum = (s: string) => {
+      const [r, g, b] = hex(s).map((v) => { const n = v / 255; return n <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4 })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const contrast = (a: string, b: string) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+    // 白底画布上的未评估节点至少 3:1；旧色 #e6ebf4 只有约 1.2:1，整片节点“隐身”
+    expect(contrast('#5f6f8c', '#ffffff')).toBeGreaterThanOrEqual(3)
+    expect(contrast('#e6ebf4', '#ffffff')).toBeLessThan(1.5)
+    expect(contrast('#9aa8bc', '#161b22')).toBeGreaterThanOrEqual(3)
   })
 
   it('主题切换后重新取 token：同一函数不缓存旧值', () => {
@@ -112,11 +127,52 @@ describe('已掌握等四档节点色 = 图例同一 token（暗色/亮色/主�
     expect(colorFn).not.toMatch(/6f8f86|4f7d70|c2726a|b4544a|d09a3e|b08020|5b5f66|a8adb7/)
   })
 
-  it('主题切换触发 render → dispose 重建 → setOption 后重新 lowerLinkLayer（层序修正跟着主题走）', () => {
+  it('主题切换先抄 viewport 再 dispose 重建 → setOption 恢复旧视角（否则 force 图 zoom=1 溢出）', () => {
+    /* 2026-12-21 r4 现场：全部路径 93 节点 force 图 zoom=0.391，暗→亮后旧顺序 dispose 再
+       readGraphViewport()→null → buildOption zoom=1 → bbox -231..796、仅 57/93 在画内。 */
+    expect(mkGraph).toMatch(/const viewBeforeDispose = readGraphViewport\(\)/)
+    expect(mkGraph).toMatch(/const themeChanged = Boolean\(chart\) && chartTheme !== resolvedTheme\.value/)
     expect(mkGraph).toMatch(/if \(chart && chartTheme !== resolvedTheme\.value\) \{\s*chart\.dispose\(\)/)
-    expect(mkGraph).toMatch(/chart\.setOption\(buildOption\(readGraphViewport\(\)\), true\)\s*\n\s*lowerLinkLayer\(chart\)/)
+    expect(mkGraph).toMatch(/chart\.setOption\(buildOption\(themeChanged \? viewBeforeDispose : readGraphViewport\(\)\), true\)\s*\n\s*lowerLinkLayer\(chart\)/)
+    // 抄视角必须发生在 dispose 之前
+    expect(mkGraph.indexOf('const viewBeforeDispose = readGraphViewport()'))
+      .toBeLessThan(mkGraph.indexOf('chart.dispose()'))
     // resolvedTheme 进 watch，主题切换才会重跑 render
     expect(mkGraph).toMatch(/props\.edges, resolvedTheme\.value, props\.hideIsolated/)
+  })
+
+  it('选中聚焦压暗按主题分档：亮色 0.75/0.88 仍可见，旧 0.42/0.55 在白底近乎隐身', () => {
+    expect(GRAPH_DIM_OPACITY.dark).toEqual({ nodeSelect: 0.42, nodeHighlight: 0.48, nodeHover: 0.18, edgeSelect: 0.55, edgeHoverOther: 0.12 })
+    expect(GRAPH_DIM_OPACITY.light.nodeSelect).toBeGreaterThanOrEqual(0.75)
+    expect(GRAPH_DIM_OPACITY.light.edgeSelect).toBeGreaterThanOrEqual(0.85)
+    const hex = (s: string) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16))
+    const lum = (c: number[]) => {
+      const a = c.map((v) => { const n = v / 255; return n <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4 })
+      return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]
+    }
+    const contrast = (a: number[], b: number[]) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+    const over = (fg: string, alpha: number, bg = '#ffffff') => hex(fg).map((v, i) => v * alpha + hex(bg)[i] * (1 - alpha))
+    // 四档节点色 × 亮色选中 dim 0.75：与白底至少 3:1（旧 0.42 的待学习仅 1.77:1）
+    for (const color of ['#5f6f8c', '#c81e1e', '#b45309', '#15803d']) {
+      expect(contrast(over(color, GRAPH_DIM_OPACITY.light.nodeSelect), hex('#ffffff'))).toBeGreaterThanOrEqual(3)
+      expect(contrast(over(color, 0.42), hex('#ffffff'))).toBeLessThan(2.2)
+    }
+    // 亮色无关边 dim 0.88 + 加深后的 light 边色：不再像旧 #b9bec7×0.55（1.39:1）那样隐身
+    expect(contrast(over('#788496', GRAPH_DIM_OPACITY.light.edgeSelect), hex('#ffffff'))).toBeGreaterThanOrEqual(2.8)
+    expect(contrast(over('#b9bec7', 0.55), hex('#ffffff'))).toBeLessThan(1.5)
+    // 亮色 edge 色从 relationStyleOf 改深；暗色不变
+    expect(mkGraph).toContain("if (relation === 'part_of') return { color: dark ? '#7c828c' : '#788496'")
+    expect(mkGraph).toContain("if (relation === 'prerequisite') return { color: dark ? '#8ea6c8' : '#6b7a90'")
+  })
+
+  it('overlay 侧栏：画布保持全宽，仅当选中节点会被盖住时左移取景盒（不改缩放）', () => {
+    // 未开侧栏 / 未选中 / 选中节点在安全区内 → 不平移
+    expect(overlayPanShift({ selectedPx: 991, canvasWidth: 1103, overlayRight: 0 })).toBe(0)
+    expect(overlayPanShift({ selectedPx: 633, canvasWidth: 1103, overlayRight: 300 })).toBe(0)
+    // 机翼最右节点 x=991（canvas 1103、overlay 300、留 24 安全边）：需左移 212 才进可见区
+    expect(overlayPanShift({ selectedPx: 991, canvasWidth: 1103, overlayRight: 300 })).toBe(212)
+    // 上限 = overlay 宽（不会为单个节点把图移出左边界）
+    expect(overlayPanShift({ selectedPx: 2000, canvasWidth: 1103, overlayRight: 300 })).toBe(300)
   })
 
   it('暗色 labelSurface 的兜底色 = 暗色 token #161b22（与卡片 --surface 同值），不写旧 #2a2c30', () => {

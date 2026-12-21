@@ -1049,19 +1049,11 @@ async function applyFilters() {
   if (seq === fetchSeq) loading.value = false
 }
 
-/** tab 回写 URL query：与 ?tab=login 深链闭环（切回默认 operation 时清掉参数） */
-function syncTabQuery(id: TabId) {
-  const next = { ...route.query }
-  if (id === 'login') next.tab = 'login'
-  else delete next.tab
-  /* 显式带 path（2026-11-09）：无 path 的 replace 以「当前 route」解析——场景切换在途时会写回旧路径 */
-  void router.replace({ path: AUDIT_SCENE_PATH, query: next })
-}
-
 function switchTab(id: TabId) {
   if (tab.value === id) return
   tab.value = id
-  syncTabQuery(id)
+  /* 不先单独写 tab：applyFilters→syncFiltersToRoute 会把 tab 与筛选合成一次 replace。
+     此前两次并发 replace 里第二次读的是旧 route.query（没有 tab），把刚写的 tab 又删掉了。 */
   void applyFilters()
 }
 
@@ -1169,6 +1161,7 @@ const AUDIT_SCENE_PATH = '/admin/audit-logs'
 const AUDIT_FILTER_KEYS = ['q', 'range', 'failed', 'status', 'action', 'category', 'page', 'size'] as const
 const AUDIT_SIZES = [15, 30, 50, 100] as const
 function readFiltersFromRoute() {
+  tab.value = route.query.tab === 'login' ? 'login' : 'operation'
   keyword.value = typeof route.query.q === 'string' ? route.query.q : ''
   const r = typeof route.query.range === 'string' ? route.query.range : ''
   timeRange.value = (TIME_RANGES as readonly string[]).includes(r) ? (r as typeof timeRange.value) : 'all'
@@ -1184,7 +1177,7 @@ function readFiltersFromRoute() {
   pageSize.value = (AUDIT_SIZES as readonly number[]).includes(sz) ? sz : 30
 }
 function auditFilterSig(): string {
-  return [keyword.value.trim(), timeRange.value, statusFilter.value, categoryFilter.value, failedAction.value, page.value, pageSize.value].join('|')
+  return [tab.value, keyword.value.trim(), timeRange.value, statusFilter.value, categoryFilter.value, failedAction.value, page.value, pageSize.value].join('|')
 }
 function syncFiltersToRoute() {
   /* 2026-11-09 走查修复（地址栏停在上一页，必现）：场景切换由 AdminConsole 的 scene watch 异步 push，
@@ -1195,6 +1188,8 @@ function syncFiltersToRoute() {
   if (route.path !== AUDIT_SCENE_PATH) return
   const q = { ...route.query }
   for (const k of AUDIT_FILTER_KEYS) delete q[k]
+  if (tab.value === 'login') q.tab = 'login'
+  else delete q.tab
   if (keyword.value.trim()) q.q = keyword.value.trim()
   if (timeRange.value !== 'all') q.range = timeRange.value
   if (statusFilter.value === 'err') q.failed = '1'
@@ -1207,7 +1202,7 @@ function syncFiltersToRoute() {
 }
 /* 外部改动（返回/前进/手改地址）才重查：本页写回的同值改动不触发第二笔请求 */
 watch(
-  () => AUDIT_FILTER_KEYS.map((k) => route.query[k]).join('|'),
+  () => [route.query.tab, ...AUDIT_FILTER_KEYS.map((k) => route.query[k])].join('|'),
   () => {
     const before = auditFilterSig()
     readFiltersFromRoute()
@@ -1343,8 +1338,9 @@ function goExport() {
 .al-c-action { width: 180px; }
 .al-c-tt { width: 80px; }
 .al-c-target { width: 90px; }
-/* 结果列从纯徽章升级为「结果 + HTTP 状态 + 耗时」单行，宽度相应让出 */
-.al-c-result { width: 120px; }
+/* 结果列「结果 + HTTP 状态 + 耗时」单行；2026-12-20 走查：120 时内容 110 > 可用 97，
+   1280 下右缘贴到 IP 列只剩 2px。120 → 140，给 meta 留出内衬与分隔。 */
+.al-c-result { width: 140px; }
 .al-c-ip { width: 108px; }
 /* 详情列（2026-11-09 审计，图 6）：原为 34px 的 aria-hidden 空表头 + 一枚缩小深灰 ▸，
    现在是一枚真按钮（详情 / 收起），宽度按按钮文案给足 */
@@ -1413,7 +1409,7 @@ function goExport() {
   max-width: 220px;
 }
 /* 结果列：结果徽章 + HTTP 状态码/耗时，同排单行 */
-.log-result-line { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.log-result-line { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .log-result-meta {
   display: inline-flex;
   align-items: center;

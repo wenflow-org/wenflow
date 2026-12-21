@@ -21,7 +21,7 @@ export function useSessionDerivations(ws: SessionWorkspace, tl: SessionTimeline)
     session, sessionId, shortId, isRealMode, realKind, isBlackbox, isTerminal, terminalStatus,
     isPaused, manualStopped, teachingTimedOut,
     autopilot, autopilotRunning, runLifecycleState,
-    pathLifecycleStatus, lessonLifecycleStatus, pathDetailTitle, pathGeneratedOrReady, hasPath,
+    pathLifecycleStatus, lessonLifecycleStatus, pathDetailTitle, pathGeneratedOrReady, hasPath, pathGenerationFailed,
     bindings, teachingDetail, selectedTeachingSessionId, learnLessons, lessonNumber,
     wrapupObject, lessonTree,
     pathMilestonesView, viewedLesson, stageDone, stageActive, lessonContentPending,
@@ -422,6 +422,9 @@ export function useSessionDerivations(ws: SessionWorkspace, tl: SessionTimeline)
      对勾与同排的「任务 1/13」「已开始 2/13 课」读成同一件事（2026-11-02 评审 R41/R59）。
      当前阶段永远用序号 + 描边表示，对勾只留给真的走过的阶段。 */
   function stepState(st: StageKey): 'done' | 'active' | 'idle' {
+    /* 生成失败的 Path 格绝不能落进 done（绿勾）；用「进行中」的标记位 + stepStatusLabel
+       「生成失败」文本表达异常，不新增第四个 CSS 态。 */
+    if (st === 'path' && pathGenerationFailed.value) return 'active'
     if (isCurrentStage(st)) return 'active'
     /* 总结格按「已出总结课次」推进：出了一部分就是进行中；全部出完才是已完成。 */
     if (st === 'wrapup' && wrapupProgressState.value === 'partial') return 'active'
@@ -441,6 +444,7 @@ export function useSessionDerivations(ws: SessionWorkspace, tl: SessionTimeline)
   /** 当前业务进度的文字徽标（2026-11-30）：与「正在查看的 Tab」分离，
       蓝色边框/底色只表达 activeTab，进度状态只在格内这枚小徽标里说。 */
   function stepStatusLabel(st: StageKey): string {
+    if (st === 'path' && pathGenerationFailed.value) return '生成失败'
     /* 黑盒：阶段格与标题同词（2026-12-04）。运行中的阶段格沿用运行态词（启动中 / 自动运行中等），
        与标题/状态卡一致；2026-12-18 起黑盒也有阶段正文可看，但状态词仍按运行态读。 */
     if (isBlackbox.value) {

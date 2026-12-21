@@ -47,7 +47,7 @@
         label="成功率"
         :value="rangeRefreshing ? '…' : (overallRateText ?? '—')"
         :tone="overallRateTone"
-        :title="`统计窗口：${rangeLabel} · 含虚拟学习者。${RATE_THRESHOLD_NOTE || ''}（总览页 Top 5 只数真实与测试账号（不含虚拟学习者），故同一 Skill 两页次数不同）`"
+        :title="`统计窗口：${rangeLabel} · 含虚拟学习者；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE || ''}（总览页 Top 5 只数真实与测试账号（不含虚拟学习者），故同一 Skill 两页次数不同）`"
       />
       <MkKpi
         label="平均耗时"
@@ -70,6 +70,7 @@
         @click="onlyAttention = !onlyAttention"
       />
     </section>
+    <p class="sk-rate-basis">成功率口径（{{ rangeLabel }}）：{{ RATE_BASIS_NOTE }}；含虚拟学习者。<template v-if="excludedReconcileNote"> {{ excludedReconcileNote }}。</template></p>
 
     <!-- 2026-10-25 起本页只剩目录（读数带与页签当时拆到独立页）；2026-11-01 那个独立页
          整体下线，侧栏 Skill 组只剩「字段流转 / Skill 目录 / 插件」。 -->
@@ -175,7 +176,7 @@
                 <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 含虚拟学习者（与总览 Top 5 只数真实与测试账号的统计方式不同）`" @click.stop="toggle('calls')">调用次数<span class="mk-th__caret" aria-hidden="true"></span></button>
               </th>
               <th scope="col" class="sk-c-rate mk-th--right mk-num mk-th--sortable" :aria-sort="sortState('rate')" @click="toggle('rate')">
-                <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 含虚拟学习者。${RATE_THRESHOLD_NOTE || ''}`" @click.stop="toggle('rate')">成功率<span class="mk-th__caret" aria-hidden="true"></span></button>
+                <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 含虚拟学习者；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE || ''}`" @click.stop="toggle('rate')">成功率<span class="mk-th__caret" aria-hidden="true"></span></button>
               </th>
               <th scope="col" class="sk-c-act mk-c-act mk-th--right">操作</th>
             </tr>
@@ -223,7 +224,7 @@
               </td>
               <!-- 调用次数 -->
               <td class="sk-c-calls mk-num">
-                <b :title="`${rangeLabel}内调用 ${s.calls} 次`">{{ s.calls }}</b>
+                <b :title="callCountTitle(s)">{{ s.calls }}</b>
               </td>
               <!-- 成功率：只保留数字。档位色已由首列健康点承载（同一阈值），
                    两处各画一颗圆点会让人以为是两个不同指标。 -->
@@ -291,7 +292,7 @@
         >
           <div class="mk-modal__head">
             <h3 id="skills-bulk-title" class="mk-modal__title">批量模型配置</h3>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="bulkOpen = false">✕</button>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="bulkOpen = false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </div>
           <div class="mk-modal__body">
             <!-- 读数带（原「模型路由」页签的页面级读数槽位）：前 3 张从 skills 列表 +
@@ -335,7 +336,7 @@ import { skillStatOf, isLive, intent, investigateAgent, openSubPage } from './st
 import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, refreshLiveSkills, liveFailures, liveLoading, errMsg, liveRefreshSeq, loadLiveData } from './live'
 import { completionMetaOf } from './glossaryMeta'
 import { formatTime } from './cockpitFormat'
-import { RATE_THRESHOLD_NOTE, successRateOf, successRateText, successRateTone, rateToneOf } from './rate-utils'
+import { RATE_THRESHOLD_NOTE, RATE_BASIS_NOTE, successRateOf, successRateText, successRateTone, rateToneOf } from './rate-utils'
 import AdminSkeletonTable from './SkeletonTable.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
@@ -442,6 +443,9 @@ interface SkillRow {
   lastAt: string
   /** 原始调用时间（排序用；展示仍是 lastAt 的相对时间） */
   lastCalledAt?: string
+  /** 被成功率口径剔除的条数（同源同窗；用于「原始 = 有效 + 调用方中止 + 上游失败」对账） */
+  excludedCallerAbort?: number
+  excludedUpstream?: number
   health: Health
 }
 
@@ -500,10 +504,24 @@ const statsRangeOptions = [
 
 /** 成功率含义短句（KPI 卡与列头 title 共用本页单源，避免「= 成功调用 / 总调用」逐字复读两套） */
 
+/** 调用次数单元格 title：有效数 + 被成功率口径剔除的条数（同页对账用） */
+function callCountTitle(s: { calls: number; excludedCallerAbort?: number; excludedUpstream?: number }): string {
+  const ca = s.excludedCallerAbort || 0
+  const up = s.excludedUpstream || 0
+  if (!ca && !up) return `${rangeLabel.value}内调用 ${s.calls} 次`
+  const parts = [`${rangeLabel.value}内原始 ${s.calls + ca + up} 次调用 = 有效 ${s.calls} 次`]
+  if (ca) parts.push(`调用方中止 ${ca} 次`)
+  if (up) parts.push(`上游/基础设施失败 ${up} 次`)
+  const label = [ca ? '调用方中止' : '', up ? '上游/基础设施失败' : ''].filter(Boolean).join('、')
+  return `${parts.join(' + ')}（${label}不计入失败与成功率）`
+}
+
 /** 成功率单元格 title：比例 + 全站统一阈值披露；无分母说明兜底口径（不按 0% 计） */
-function rowRateTitle(s: { calls: number; errors: number }): string {
+function rowRateTitle(s: { calls: number; errors: number; excludedCallerAbort?: number; excludedUpstream?: number }): string {
   if (!s.calls) return '该窗口内暂无调用，暂无成功率'
-  return `成功率 ${s.calls - s.errors}/${s.calls}。${RATE_THRESHOLD_NOTE}`
+  const excluded = (s.excludedCallerAbort || 0) + (s.excludedUpstream || 0)
+  const excludedNote = excluded ? `本窗口另有 ${excluded} 条调用方中止/上游失败未计入。` : ''
+  return `成功率 ${s.calls - s.errors}/${s.calls}。${RATE_BASIS_NOTE}。${excludedNote}${RATE_THRESHOLD_NOTE}`
 }
 
 /** 最近更新的悬停：绝对时刻统一 YYYY-MM-DD HH:mm（全站口径）。
@@ -722,6 +740,20 @@ const errorCount = computed(() => cards.value.filter((c) => c.health === 'error'
 /* ===== Skill 运营概览（sk-dash：窗口内聚合 + 结论 + KPI） ===== */
 const totalCalls = computed(() => cards.value.reduce((a, c) => a + c.calls, 0))
 const totalErrors = computed(() => cards.value.reduce((a, c) => a + c.errors, 0))
+/* 2026-12-21 用户「caller_abort 口径分裂：7/2 vs 5/0」：成功率口径不变（继续剔除 caller_abort），
+   但把剔除条数在同页写出来——原始 = 有效 + 调用方中止 + 上游失败——执行日志看到的原始数可对账。 */
+const excludedCallerAbortTotal = computed(() => cards.value.reduce((a, c) => a + (c.excludedCallerAbort || 0), 0))
+const excludedUpstreamTotal = computed(() => cards.value.reduce((a, c) => a + (c.excludedUpstream || 0), 0))
+const excludedReconcileNote = computed(() => {
+  const ca = excludedCallerAbortTotal.value
+  const up = excludedUpstreamTotal.value
+  if (!ca && !up) return ''
+  const parts = [`原始 ${totalCalls.value + ca + up} 条 = 有效 ${totalCalls.value} 条`]
+  if (ca) parts.push(`调用方中止 ${ca} 条`)
+  if (up) parts.push(`上游/基础设施失败 ${up} 条`)
+  const label = [ca ? '调用方中止' : '', up ? '上游/基础设施失败' : ''].filter(Boolean).join('、')
+  return `${parts.join(' + ')}；${label}不计入失败与成功率`
+})
 /** 状态条成功率：精度/阈值/兜底走 rate-utils 单点（P1#26：1 位小数，99.9% 不再显示 100%） */
 const overallRateText = computed(() => successRateText(totalCalls.value, totalErrors.value))
 /** 2026-10-04 状态条退役：成功率 KPI tone——rate-utils 的 muted（无分母）对 MkKpi 显空档 */
@@ -1273,6 +1305,8 @@ const primaryCoverageText = computed(() =>
   .sk-dot { width: 14px; height: 14px; }
   .sk-agent-tag { font-size: var(--mk-fs-body); padding: 5px 15px; }
 }
+
+.sk-rate-basis { margin: -4px 0 10px; color: var(--mk-faint); font-size: var(--mk-fs-micro); line-height: 1.6; }
 
 /* ================= 暗色模式（D1 补完）：Skill 运行 ================= */
 html[data-theme='dark'] {

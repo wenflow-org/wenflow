@@ -487,4 +487,30 @@ describe('AuditLogs 动作快筛 + 负载美化（2026-10-05 重设计）', () =
     expect(pre.exists()).toBe(true);
     expect(pre.text()).toBe('{\n  "a": 1,\n  "b": {\n    "c": 2\n  }\n}');
   });
+
+  it('切登录审计：tab 写回 URL 不被筛选写回覆盖；浏览器回到/前进到 ?tab=login 会同步页签', async () => {
+    const w = await mountAudit();
+    const router = w.vm.$router;
+    await w.findAll('.tab').find((x) => x.text() === '登录审计')!.trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(router.currentRoute.value.query.tab).toBe('login');
+    expect(w.findAll('.tab').find((x) => x.text() === '登录审计')!.attributes('aria-selected')).toBe('true');
+    expect(h.getLogs.mock.calls.at(-1)![0]).toMatchObject({ page: 1, scope: 'login' });
+
+    // 后退到不带 tab 的审计日志：页签应回到操作审计并重查
+    await router.push('/admin/audit-logs');
+    await flushPromises();
+    await nextTick();
+    expect(w.findAll('.tab').find((x) => x.text() === '操作审计')!.attributes('aria-selected')).toBe('true');
+    expect(h.getLogs.mock.calls.at(-1)![0]).toMatchObject({ scope: 'operation' });
+
+    // 直接推到 ?tab=login（等同浏览器前进/深链）：页签与请求都要跟上
+    await router.push('/admin/audit-logs?tab=login');
+    await flushPromises();
+    await nextTick();
+    expect(w.findAll('.tab').find((x) => x.text() === '登录审计')!.attributes('aria-selected')).toBe('true');
+    expect(h.getLogs.mock.calls.at(-1)![0]).toMatchObject({ scope: 'login' });
+    w.unmount();
+  });
 });

@@ -6,10 +6,34 @@
     <section class="mk-card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">在线版本与变体</h3>
-        <span class="mk-card__meta">指标为当前版本生效后</span>
+        <div class="sdp-basis" role="group" aria-label="版本指标口径">
+          <button
+            type="button"
+            class="mk-btn mk-btn--sm"
+            :class="{ 'mk-btn--ghost': variantBasis !== 'published' }"
+            :aria-pressed="variantBasis === 'published'"
+            @click="setVariantBasis('published')"
+          >版本生效后</button>
+          <button
+            type="button"
+            class="mk-btn mk-btn--sm"
+            :class="{ 'mk-btn--ghost': variantBasis !== 'kpi' }"
+            :aria-pressed="variantBasis === 'kpi'"
+            @click="setVariantBasis('kpi')"
+          >同 KPI 口径</button>
+        </div>
       </div>
       <div class="sdp-vers__body">
-        <!-- ===== 变体（A/B 实验）：活着的版本，分流按 userId 分桶，指标近 7 天 ===== -->
+        <p v-if="variantBasis === 'published'" class="sdp-basis-note">
+          当前口径：每个版本发布（生效）后按版本归因的 Prompt 调用，含上游失败与调用方中止，不做剔除；窗口与上方运行指标 KPI 不同。
+        </p>
+        <p v-else class="sdp-basis-note">
+          同 KPI 口径：{{ statsRangeLabel }}（含虚拟学习者），{{ RATE_BASIS_NOTE }}；按 Prompt 调用归因（不是 Skill 执行行）。
+          上方 KPI 的调用次数（{{ kpiStat.calls }} 次）可能按 Skill 执行行统计，一次执行含多次模型调用时两者次数仍可能不同。
+          <template v-if="variantAligned">本窗 Prompt 调用合计 {{ variantAligned.total.calls }} 次；未归因 {{ variantAligned.unattributed.calls }} 次、其他版本 {{ variantAligned.otherVersions.calls }} 次，可在下方末行对账。</template>
+          <template v-else-if="!variantsLoading">同口径指标读取失败或后端未返回，暂以「—」显示；切回「版本生效后」仍可看原指标。</template>
+        </p>
+        <!-- ===== 变体（A/B 实验）：活着的版本，分流按 userId 分桶，指标口径由上方切换 ===== -->
           <p v-if="variantMsg" class="sdp-versions-msg" :class="{ 'is-err': variantErr }">{{ variantMsg }}</p>
           <div class="sdp-table-wrap">
             <table class="mk-table">
@@ -20,8 +44,8 @@
                   <th scope="col" title="占在线流量百分比，基线=各对照臂之外的剩余流量">权重</th>
                   <!-- 2026-11-11（困惑测试 #86）：指标口径原先只在「近7天调用」一列表头里有半句，
                        基线行「0」与运行概览「80」同屏被读成矛盾——0 只是「没有按版本归因的调用」。 -->
-                  <th scope="col" class="mk-num" :title="VARIANT_METRIC_TITLE">生效后调用</th>
-                  <th scope="col" class="mk-num" :title="VARIANT_METRIC_TITLE">成功率</th>
+                  <th scope="col" class="mk-num" :title="variantMetricTitle">{{ variantBasis === 'kpi' ? '同窗调用' : '生效后调用' }}</th>
+                  <th scope="col" class="mk-num" :title="variantMetricTitle">成功率</th>
                   <th scope="col" class="mk-num" title="按版本归因的调用平均耗时">均耗时</th>
                   <th scope="col" class="mk-th--right mk-col--actions-wide">操作</th>
                 </tr>
@@ -34,9 +58,9 @@
                        2026-11-02 评审：这一格只写「剩余 100%」，与新建臂表单里默认的 10% 并排
                        读作「110%」。补悬停说清基线的权重不是自己设的，下面表单再给出建臂后的剩余值。 -->
                   <td class="mk-na" title="基线不单独设权重，取各对照臂之外的剩余流量">剩余 {{ baselineRemainder }}%</td>
-                  <td class="mk-num" :title="VARIANT_METRIC_TITLE">{{ variantCallsText(variantBaseline.metrics.calls) }}</td>
-                  <td class="mk-num" :title="VARIANT_METRIC_TITLE">{{ variantCallsText(variantBaseline.metrics.calls, fmtRate(variantBaseline.metrics.successRate)) }}</td>
-                  <td class="mk-num" :title="VARIANT_METRIC_TITLE">{{ variantCallsText(variantBaseline.metrics.calls, fmtDur(variantBaseline.metrics.avgDurationMs)) }}</td>
+                  <td class="mk-num" :title="variantMetricTitle">{{ shownCalls(variantBaseline) }}</td>
+                  <td class="mk-num" :title="variantMetricTitle">{{ shownRate(variantBaseline) }}</td>
+                  <td class="mk-num" :title="variantMetricTitle">{{ shownDur(variantBaseline) }}</td>
                   <!-- 操作列留空（2026-10-31 外部评审）：「当前生效」是状态不是操作，
                        基线徽章已表达，不再在操作列复读 -->
                   <td class="mk-th--right"><span class="mk-na">—</span></td>
@@ -64,15 +88,26 @@
                       @click="saveVariantWeight(v)"
                     >保存</button>
                   </td>
-                  <td class="mk-num" :title="VARIANT_METRIC_TITLE">{{ variantCallsText(v.metrics.calls) }}</td>
-                  <td class="mk-num" :title="VARIANT_METRIC_TITLE">{{ variantCallsText(v.metrics.calls, fmtRate(v.metrics.successRate)) }}</td>
-                  <td class="mk-num" :title="VARIANT_METRIC_TITLE">{{ variantCallsText(v.metrics.calls, fmtDur(v.metrics.avgDurationMs)) }}</td>
+                  <td class="mk-num" :title="variantMetricTitle">{{ shownCalls(v) }}</td>
+                  <td class="mk-num" :title="variantMetricTitle">{{ shownRate(v) }}</td>
+                  <td class="mk-num" :title="variantMetricTitle">{{ shownDur(v) }}</td>
                   <td>
                     <div class="mk-actions">
                       <button type="button" class="mk-link" :disabled="variantBusy === v.id" @click="promoteVariant(v)">晋级为基线</button>
                       <button type="button" class="mk-link" :disabled="variantBusy === v.id" @click="stopVariant(v)">停止</button>
                     </div>
                   </td>
+                </tr>
+                <!-- 同 KPI 口径的对账行：未归因（version=NULL）+ 非当前 ACTIVE 版本。
+                     不丢弃这些调用，否则「各版本之和」永远对不上本窗 Prompt 调用总数。 -->
+                <tr v-if="variantBasis === 'kpi' && variantAligned && variantOther">
+                  <td><span class="mk-badge">其他</span></td>
+                  <td><span class="mk-na">—</span></td>
+                  <td><span class="mk-na">—</span></td>
+                  <td class="mk-num" :title="`未归因 ${variantAligned.unattributed.calls} 次；非当前版本 ${variantAligned.otherVersions.calls} 次`">{{ variantOther.calls }}</td>
+                  <td class="mk-num">{{ variantOther.calls ? fmtRate(variantOther.successRate) : '—' }}</td>
+                  <td class="mk-num">{{ variantOther.calls ? fmtDur(variantOther.avgDurationMs) : '—' }}</td>
+                  <td class="mk-th--right"><span class="mk-na" title="未归因与其他历史版本不参与当前基线/变体对比">未归因 / 其他版本</span></td>
                 </tr>
                 <tr v-if="variantsLoading">
                   <td colspan="7"><MkLoading inline text="变体加载中…" /></td>
@@ -99,7 +134,7 @@
         <div ref="variantPanelRef" class="mk-modal__panel" role="dialog" aria-modal="true" aria-label="新建变体">
           <div class="mk-modal__head">
             <h2 class="mk-modal__title">新建变体</h2>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeVariantCreate">✕</button>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeVariantCreate"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </div>
           <div class="mk-modal__body sdp-var__dialog">
             <p class="sdp-var__intro">
@@ -156,7 +191,9 @@ import { useEscape } from '../useEscape'
 import { useMaskClose, useOverlay } from '../useOverlay'
 import { toast } from '@/utils/toast'
 import { errText } from './sdp-shared'
-import { formatRate } from '../rate-utils'
+import { formatRate, RATE_BASIS_NOTE } from '../rate-utils'
+import { liveSkillStatsRange, SKILL_STATS_RANGE_LABELS } from '../live'
+import { skillStatOf } from '../store'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 
@@ -168,10 +205,24 @@ const VARIANT_DIRTY_LABEL = '变体权重/建变体表单'
 
 /* ---------- A/B 实验变体（2026-10-01） ---------- */
 interface VariantMetrics { calls: number; successRate: number | null; avgDurationMs: number | null }
+interface VariantAligned {
+  range: string
+  since: string | null
+  total: VariantMetrics
+  unattributed: VariantMetrics
+  otherVersions: VariantMetrics
+}
 interface VariantRow {
   id: string; version: number; name?: string; variant: string | null; trafficWeight: number | null
   coreHash?: string | null; coreVersion?: number | null; publishedAt?: string | null; metrics: VariantMetrics
+  /** 同 KPI 窗口 + 同剔除规则的 Prompt 调用归因；接口失败时为 null（不是 0） */
+  alignedMetrics?: VariantMetrics | null
 }
+/** 版本卡口径：published=某版本发布后归因（原口径）；kpi=同上方 KPI 统计窗口 + 同剔除规则 */
+const variantBasis = ref<'published' | 'kpi'>('published')
+const variantAligned = ref<VariantAligned | null>(null)
+const statsRangeLabel = computed(() => SKILL_STATS_RANGE_LABELS[liveSkillStatsRange.value] || '近 7 天')
+const kpiStat = computed(() => skillStatOf(props.skillId))
 const variantsLoading = ref(false)
 const variantBaseline = ref<VariantRow | null>(null)
 const variantArms = ref<VariantRow[]>([])
@@ -233,14 +284,54 @@ const VARIANT_METRIC_TITLE =
 function variantCallsText(calls: number, value: unknown = calls) {
   return calls === 0 ? '—' : String(value)
 }
+const variantMetricTitle = computed(() => variantBasis.value === 'kpi'
+  ? `同上方 KPI 窗口（${statsRangeLabel.value}、含虚拟学习者）与同剔除规则：${RATE_BASIS_NOTE}；按 Prompt 调用归因。上方 KPI 的调用次数优先取 Skill 执行行（一次执行可能包含多次模型调用），所以次数仍可能不同；未归因 / 其他版本在表格末行单列。`
+  : VARIANT_METRIC_TITLE)
+/** 当前选中的口径下这一行要显示哪组指标；同 KPI 口径读取失败时为 null，界面显 — 并提示，不冒充 0。 */
+function rowMetrics(row: VariantRow): VariantMetrics | null {
+  return variantBasis.value === 'kpi' ? (row.alignedMetrics ?? null) : row.metrics
+}
+function shownCalls(row: VariantRow): string {
+  return variantCallsText(rowMetrics(row)?.calls ?? 0)
+}
+function shownRate(row: VariantRow): string {
+  const m = rowMetrics(row)
+  return variantCallsText(m?.calls ?? 0, fmtRate(m?.successRate ?? null))
+}
+function shownDur(row: VariantRow): string {
+  const m = rowMetrics(row)
+  return variantCallsText(m?.calls ?? 0, fmtDur(m?.avgDurationMs ?? null))
+}
+/** 未归因（systemPromptVersion 为空）+ 非当前 ACTIVE 版本，合成一行用于与同窗 Prompt 调用总数对账 */
+const variantOther = computed<VariantMetrics | null>(() => {
+  const a = variantAligned.value
+  if (!a) return null
+  const buckets = [a.unattributed, a.otherVersions]
+  const calls = buckets.reduce((n, b) => n + b.calls, 0)
+  if (calls === 0) return { calls: 0, successRate: null, avgDurationMs: null }
+  const ok = buckets.reduce((n, b) => n + b.calls * (b.successRate ?? 0), 0)
+  let durWeight = 0
+  let durCalls = 0
+  for (const b of buckets) {
+    if (b.avgDurationMs != null) { durWeight += b.avgDurationMs * b.calls; durCalls += b.calls }
+  }
+  return { calls, successRate: ok / calls, avgDurationMs: durCalls ? Math.round(durWeight / durCalls) : null }
+})
+function setVariantBasis(next: 'published' | 'kpi') {
+  variantBasis.value = next
+  // 切到同 KPI 口径而当前没拿到对齐数据（例如加载期/失败）就重拉一次；不自动改写用户正在编辑的权重。
+  if (next === 'kpi' && !variantAligned.value) void loadVariants()
+}
 
 async function loadVariants() {
   const id = props.skillId
   variantsLoading.value = true
+  variantAligned.value = null
   try {
-    const res = await adminPromptWorkbenchApi.getPromptVariants(id)
+    const res = await adminPromptWorkbenchApi.getPromptVariants(id, liveSkillStatsRange.value)
     if (id !== props.skillId) return
     const d = res.data ?? {}
+    variantAligned.value = (d.aligned as VariantAligned | null) ?? null
     variantBaseline.value = (d.baseline as VariantRow) ?? null
     variantArms.value = (d.variants as VariantRow[]) || []
     const edits: Record<string, number> = {}
@@ -432,6 +523,8 @@ watch(
   },
   { immediate: true }
 )
+/* KPI 的统计窗口（Skills 列表页头的「近 7 天 / 24 小时…」）变化后，同 KPI 口径的版本归因必须用同窗重拉 */
+watch(liveSkillStatsRange, () => { void loadVariants() })
 
 /* #118：变体权重/建变体表单的编辑 → 上报宿主脏态 */
 watch(
@@ -451,6 +544,8 @@ watch(() => props.skillId, () => {
 .sdp-pane { display: grid; gap: 14px; align-content: start; }
 /* 卡身：与协议 / 工程 / 试跑同一档内边距 */
 .sdp-vers__body { display: grid; gap: var(--wf-space-3); align-content: start; padding: 12px 16px; }
+.sdp-basis { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sdp-basis-note { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-micro); line-height: 1.7; }
 .sdp-versions-msg { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-green); font-weight: 600; display: flex; gap: var(--wf-space-2); align-items: center; }
 .sdp-versions-msg.is-err { color: var(--mk-red); }
 /* 表格不再自带边框（2026-12-09 用户「框框有点多」）：外层卡已经有 1px 描边，

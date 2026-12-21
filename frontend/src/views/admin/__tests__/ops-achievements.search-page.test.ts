@@ -122,4 +122,46 @@ describe('成就记录页：搜索提交与翻页语义', () => {
     w.unmount();
   });
 
+  it('旧解锁快照里的 KTL 文案按当前「掌握知识点」口径展示', async () => {
+    h.getRecords.mockResolvedValue({
+      data: {
+        data: {
+          records: [
+            { id: 'r-ktl-7', userId: 'u1', title: '知识进阶', type: 'mastery', description: 'KTL达到7.0', xpReward: 300, earnedAt: '2026-09-01T00:00:00Z', user: { name: '张三', email: 'a@b.c' } },
+            { id: 'r-ktl-slash', userId: 'u2', title: '知识积累', type: 'mastery', description: 'KTL达到5.0/7.0', xpReward: 100, earnedAt: '2026-09-02T00:00:00Z', user: { name: '李四', email: 'l@b.c' } },
+          ],
+          pagination: { total: 2, page: 1, limit: 20 },
+        },
+      },
+    });
+    const w = await mountPane();
+    await gotoTab(w);
+    const text = w.text();
+    expect(text).toContain('掌握 5 个知识点');
+    expect(text).toContain('掌握 3 个知识点 / 掌握 5 个知识点');
+    expect(text).not.toContain('KTL达到');
+    w.unmount();
+  });
+
+  it('旧 iconUrl 加载失败时回退 AchIcon，不留空图标位', async () => {
+    h.getRecords.mockResolvedValue({
+      data: {
+        data: {
+          records: [
+            { id: 'r-broken-icon', userId: 'u1', title: '知识进阶', type: 'mastery', iconUrl: '/legacy/missing.png', description: '掌握 5 个知识点', xpReward: 300, earnedAt: '2026-09-01T00:00:00Z', user: { name: '张三', email: 'a@b.c' } },
+          ],
+          pagination: { total: 1, page: 1, limit: 20 },
+        },
+      },
+    });
+    const w = await mountPane();
+    await gotoTab(w);
+    expect(w.find('.ac-icon-img').exists()).toBe(true);
+    await w.find('.ac-icon-img').trigger('error');
+    await nextTick();
+    expect(w.find('.ac-icon-img').exists()).toBe(false);
+    expect(w.find('.ac-icon .ach-icon').exists()).toBe(true);
+    w.unmount();
+  });
+
 });

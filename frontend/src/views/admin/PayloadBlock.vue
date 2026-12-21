@@ -16,7 +16,7 @@
             type="button"
             :aria-pressed="mode === 'text'"
             @click="mode = 'text'"
-          >格式化文本</button>
+          >{{ view.parsed ? '格式化文本' : '尝试美化' }}</button>
           <button
             type="button"
             :aria-pressed="mode === 'raw'"
@@ -26,7 +26,7 @@
         <button
           type="button"
           class="mk-link payload-block__copy"
-          :title="mode === 'raw' ? '复制当前视图：原始 JSON' : '复制当前视图：格式化文本'"
+          :title="mode === 'raw' ? '复制当前视图：原始 JSON' : `复制当前视图：${view.parsed ? '格式化文本' : '尝试美化'}`"
           @click="copy"
         >{{ copyState }}</button>
       </div>

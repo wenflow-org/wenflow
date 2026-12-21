@@ -129,6 +129,7 @@
             <span class="vlc-derivedonly__n">{{ derivedOnlyCount }}</span>
           </label>
           <span v-if="keyword" class="mk-card__meta">命中 {{ filtered.length }} / 共 {{ wallCards.length }} 张</span>
+          <span v-else-if="summary" class="mk-card__meta">共 {{ summary.total }} 张</span>
         </div>
         <div class="mk-card__head-right">
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 目标 / 场景" />
@@ -252,7 +253,7 @@
               <th scope="col">场景 / 目标</th>
               <th scope="col" class="mk-num vlc-c-num">任务</th>
               <th scope="col" class="mk-num vlc-c-num">已派生</th>
-              <th scope="col" class="mk-c-act">操作</th>
+              <th scope="col" class="mk-th--right mk-c-act">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -519,7 +520,7 @@ const tier = ref('')
  *  「预置」档随平台预置 VL 退役——卡库只剩加载进来的合成卡与自建卡。
  *  2026-12-05：「已派生」从这一组移出，改为独立开关（derivedOnly），
  *  否则「自建的已派生卡」两个条件无法同时表达。 */
-type SourceTab = '' | 'synthetic' | 'custom'
+type SourceTab = '' | 'synthetic' | 'custom' | 'preset'
 const tab = ref<SourceTab>('')
 /** 「只看已派生」独立开关（与来源档可组合） */
 const derivedOnly = ref(false)
@@ -562,9 +563,11 @@ const tierCounts = computed<Record<string, number>>(() => {
 const isInstanceCard = (c: CardWallEntry) => c.isInstance ?? !!c.derivedFrom
 const wallCards = computed(() => cards.value.filter((c) => !isInstanceCard(c)))
 
-/** 来源归类（与卡脚徽章同一口径）：合成 / 其余一律算自建（含导入、web 采集与后台创建）。
- *  2026-12-04：卡库不再有「预置」来源（平台预置 VL 退役、9 张预置卡已清库）。 */
-function cardCategory(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): 'synthetic' | 'custom' {
+/** 来源归类（与卡脚徽章同一口径）：预置 / 合成 / 其余算自建。
+ *  2026-12-20 走查：平台预置虽已退役，旧库仍可能留有 preset=true 的记录；此前卡墙把
+ *  它们一律写成「自建」，详情/派生弹窗先判 preset 写「预置」——同一条卡两套来源。 */
+function cardCategory(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): 'synthetic' | 'custom' | 'preset' {
+  if (c.preset) return 'preset'
   if (c.sourceKind === 'synthetic') return 'synthetic'
   return 'custom'
 }
@@ -574,7 +577,7 @@ function onTierChange(v: string) {
   tier.value = v
 }
 function onSourceChange(v: string) {
-  tab.value = v === 'synthetic' || v === 'custom' ? v : ''
+  tab.value = v === 'synthetic' || v === 'custom' || v === 'preset' ? v : ''
 }
 /** 空态里的「清空筛选」：四个条件一起复位（档位 / 来源 / 关键词 / 只看已派生）。 */
 function clearFilters() {
@@ -609,8 +612,10 @@ const sourcedCardsOfTier = computed(() => {
 const sourceTabs = computed(() => {
   const base = sourcedCardsOfTier.value
   const count = (fn: (c: CardWallEntry) => boolean) => base.filter(fn).length
+  const presetCount = count((c) => cardCategory(c) === 'preset')
   return [
     { key: '' as SourceTab, label: '全部', count: base.length },
+    ...(presetCount > 0 ? [{ key: 'preset' as SourceTab, label: '预置', count: presetCount }] : []),
     { key: 'synthetic' as SourceTab, label: '合成', count: count((c) => cardCategory(c) === 'synthetic') },
     { key: 'custom' as SourceTab, label: '自建', count: count((c) => cardCategory(c) === 'custom') }
   ]
@@ -890,6 +895,7 @@ function firstTaskText(c: CardWallEntry): string {
   return plainMathText(c.firstTaskTitle || '')
 }
 function sourceText(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
+  if (c.preset) return '预置'
   if (c.sourceKind === 'web') return 'web'
   if (c.sourceKind === 'synthetic') return '合成'
   return '自建'
@@ -908,6 +914,7 @@ function tierText(c: CardWallEntry): string {
   return t ? tierLabel(t) : ''
 }
 function sourceTitle(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
+  if (c.preset) return '来源：平台预置卡'
   if (c.sourceKind === 'web') return '来源：网络采集卡'
   if (c.sourceKind === 'synthetic') return '来源：合成生成卡'
   return '来源：后台创建'

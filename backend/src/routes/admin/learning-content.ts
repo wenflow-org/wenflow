@@ -24,6 +24,7 @@ import { logger } from '../../utils/logger';
 import { buildListScopeWhere, parseExcludeTest, parseUserScope } from '../../utils/test-account';
 import simulationCoordinator from '../../modules/virtual-lab/coordinators/simulation.coordinator';
 import { regeneratePathCoreFromStoredGoal } from '../../services/learning/path-regeneration.service';
+import learningService from '../../services/learning/learning.service';
 import { isPathMutationConflictError } from '../../services/learning/path-mutation-safety';
 import type { LearningContentStats, LearningPathRow } from '@wenflow/contracts';
 
@@ -247,6 +248,30 @@ router.post('/paths/:id/retry-generation', async (req: Request, res: Response, n
          目标画像回灌的 core 重建，避免后台冒出一个点了必然 409 的按钮。
          只对真正失败的路径开放；生成中/已完成等状态仍按原口径拒绝。 */
       if (path.status !== 'failed') {
+        /* stageDesign 失败（core 已产出骨架，path.status 仍 active）的真实路径同样没有虚拟会话：
+           复用学员侧同一个「补齐阶段任务」入口（retryPathEnrichment 自带 retryAllowed 门禁），
+           否则真实失败路径只能看原因、页内「重试生成」永远 409。仅 retryType=stageDesign 走这里，
+           其余非失败态保持原 409 语义。 */
+        let stageDesignRetry = false;
+        try {
+          const retry = await learningService.getPathGenerationRetry(path.id, path.userId);
+          stageDesignRetry = retry.allowed && retry.retryType === 'stageDesign';
+        } catch {
+          stageDesignRetry = false;
+        }
+        if (stageDesignRetry) {
+          try {
+            const result = await learningService.retryPathEnrichment(path.id, path.userId);
+            setAuditAction(res, 'learning-content.retry-generation', { targetType: 'learning-path', targetId: path.id });
+            setAuditAfter(res, { pathId: path.id, title: path.title, retryType: 'stageDesign', runId: result.runId ?? null, mode: result.mode ?? null, success: true });
+            return res.json({ success: true, data: { success: true, retryType: 'stageDesign', runId: result.runId ?? null, mode: result.mode ?? null } });
+          } catch (enrichError) {
+            const msg = errorMessage(enrichError) || '重试路径生成失败';
+            const status = isPathMutationConflictError(enrichError) || /阶段任务|生成中|无需重试|尚未完成/.test(msg) ? 409 : 500;
+            next(new AppError(msg, { status }));
+            return;
+          }
+        }
         throw new ConflictError('该路径没有关联的虚拟学习会话，无法重试生成');
       }
       try {

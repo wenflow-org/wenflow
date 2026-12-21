@@ -46,7 +46,7 @@
           spellcheck="false"
           :title="`本阶段字段实时筛出。同一字段若也在别的阶段被写或读，结果里会一并列出`"
         />
-        <button v-if="keyword" type="button" class="sfb__search-clear" title="清除" @click="keyword = ''">✕</button>
+        <button v-if="keyword" type="button" class="sfb__search-clear" title="清除" @click="keyword = ''"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
         <!-- 跨阶段命中：本阶段的字段在表里实时筛出，但同一字段可能也在别的阶段被写或读。
              以前那要靠页头另一个搜索框，读者得先知道「这个框只搜本页、那个框搜全站」。
              现在同一框里给出跨阶段结果，点一条直接跳到那个阶段并打开字段详情。 -->
@@ -123,7 +123,7 @@
     <div v-if="showGlossary" class="sfb__gloss" role="note">
       <div class="sfb__gloss-head">
         <span class="sfb__gloss-title">这几个词是什么意思</span>
-        <button type="button" class="sfb__gloss-close" aria-label="收起术语解释" @click="showGlossary = false">✕</button>
+        <button type="button" class="sfb__gloss-close" aria-label="收起术语解释" @click="showGlossary = false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
       </div>
       <dl class="sfb__gloss-list">
         <div class="sfb__gloss-row">

@@ -20,6 +20,49 @@ export function prettyPayload(text: unknown): string {
 }
 
 /**
+ * 截断 / 损坏但以 { 或 [ 开头的 JSON：JSON.parse 失败时给一个不改值的轻量缩进/换行视图。
+ * 只在字符串外插换行；字符串/转义原样保留，不猜测补全（绝不因格式化丢字）。
+ */
+export function prettyTruncatedJson(text: string): string {
+  if (typeof text !== 'string' || text.length > 1_000_000) return text
+  const t = text.trim()
+  if (!t.startsWith('{') && !t.startsWith('[')) return text
+  let out = ''
+  let depth = 0
+  let inString = false
+  let escaped = false
+  const indent = () => '  '.repeat(Math.max(0, depth))
+  for (const ch of t) {
+    if (inString) {
+      out += ch
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') { inString = true; out += ch; continue }
+    if (ch === '{' || ch === '[') {
+      out += ch
+      depth += 1
+      out += `\n${indent()}`
+    } else if (ch === '}' || ch === ']') {
+      depth = Math.max(0, depth - 1)
+      out = out.replace(/[ \t]+$/, '')
+      out += `\n${indent()}${ch}`
+    } else if (ch === ',') {
+      out += `,\n${indent()}`
+    } else if (ch === ':') {
+      out += ': '
+    } else if (ch === ' ' || ch === '\n' || ch === '\r' || ch === '\t') {
+      // 结构外空白重排；字符串里的空白已在上面的 inString 分支原样保留
+    } else {
+      out += ch
+    }
+  }
+  return out.trim() ? out : text
+}
+
+/**
  * 遥测瘦身标记（telemetry-writer.service.ts）：成功行超过 4K 的
  * userPayload / rawModelOutput / extractedJson 会被写成
  * `{__slim:true, bytes, sha256, head}`，正文只留前 400 字。
@@ -101,12 +144,14 @@ export function payloadView(text: unknown): PayloadView {
       canToggle: true
     }
   }
+  const jsonLooksTruncated = !parsed && raw.length <= 1_000_000
+    && (raw.trim().startsWith('{') || raw.trim().startsWith('['))
   return {
-    text: humanizeDepth(prettyPayload(raw)),
+    text: humanizeDepth(jsonLooksTruncated ? prettyTruncatedJson(raw) : prettyPayload(raw)),
     raw,
     parsed,
     slim: null,
-    canToggle: !!parsed
+    canToggle: !!parsed || jsonLooksTruncated
   }
 }
 

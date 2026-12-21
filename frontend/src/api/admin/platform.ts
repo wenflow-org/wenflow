@@ -154,6 +154,11 @@ export const adminUsersApi = {
     return adminAxios.post(`/admin/users/${userId}/unlock-login`);
   },
 
+  /** 只读查看该用户当前是否有生效的登录锁定（账号级 / 来源 IP 级）。 */
+  getLoginLockoutStatus: async (userId: string) => {
+    return adminAxios.get(`/admin/users/${userId}/lock-status`);
+  },
+
   /**
    * 更新用户角色
    */

@@ -63,7 +63,13 @@
               </div>
               <div v-if="overview.db?.id">
                 <span title="db.id">生效记录 ID</span>
-                <strong class="mono">{{ overview.db.id }}</strong>
+                <strong class="mono sdp-record-id" :title="overview.db.id">{{ overview.db.id }}</strong>
+              </div>
+              <!-- 2026-12-20 运营走查：源码路径/行号是开发排查信息，收进默认折叠的开发者元数据，
+                   不再铺在「上下游调用协议」的运营主视图里。 -->
+              <div v-for="(p, i) in relatedProtocols" :key="`site-${p.id}`">
+                <span>{{ i === 0 ? '协议调用位置（开发排查）' : '' }}</span>
+                <strong class="mono sdp-adv__site">{{ p.title }}：{{ p.callSites }}</strong>
               </div>
             </div>
           </details>
@@ -126,7 +132,6 @@
               <span class="mk-badge mk-badge--muted">{{ p.statusLabel }}</span>
             </header>
             <p>{{ p.summary }}</p>
-            <span class="sdp-protocol__sites mono">{{ p.callSites }}</span>
           </article>
         </div>
         <div v-else-if="engProtoFailed" class="mk-alert mk-alert--row" role="alert">
@@ -370,6 +375,18 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
 .sdp-adv[open] > .sdp-adv__sum::before { content: '▾ '; }
 .sdp-adv__sum:hover { color: var(--mk-ink); }
 .sdp-adv__body { margin-top: 8px; }
+.sdp-adv__site { font-weight: 400; overflow-wrap: anywhere; }
+.sdp-deps > .mk-badge { max-width: 100%; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+/* 生效记录 ID 是机器键：不在 UUID 连字符处折成两行；放不下就整串省略，title 仍可看全文。 */
+.sdp-adv__body .sdp-record-id {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: keep-all;
+}
 .sdp-protocols { display: grid; gap: 0; }
 .sdp-deps { display: flex; flex-wrap: wrap; gap: 6px; }
 /* 协议条目（2026-12-09 用户「框框有点多」）：原先每条是「描边 + 圆角 + 浅底」的盒子，

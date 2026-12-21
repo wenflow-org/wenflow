@@ -192,3 +192,30 @@ describe('编排层汇总：没有 agent 路由行的阶段（仿真）', () => 
     expect(flow.exitKind).toBe('state')
   })
 })
+
+describe('跨阶段出口与入口同口径：阶段内 skill 的 handoff 也要算出口', () => {
+  it('goal 的 skill:goal-conversation 交给 path 的字段在出口和入口各算 1 次', () => {
+    const goal = {
+      stage: 'goal',
+      agents: [{ agentId: 'goal-agent' }, { agentId: 'skill:goal-conversation' }],
+      fields: [{ fieldId: 'goalCore' }, { fieldId: 'understanding' }],
+      routings: [
+        routing('goal-agent', 'goalCore', { handoff: ['path'] }),
+        routing('skill:goal-conversation', 'understanding', { handoff: ['path'] }),
+      ],
+    } as never
+    const path = {
+      stage: 'path',
+      agents: [{ agentId: 'path-agent' }, { agentId: 'skill:path-planning' }],
+      fields: [{ fieldId: 'pathCore' }],
+      routings: [],
+    } as never
+    const names = { goal: '01 目标', path: '02 路径' }
+    const goalFlow = buildStageFlow('goal', goal, { goal, path }, [], names)
+    const pathFlow = buildStageFlow('path', path, { goal, path }, [], names)
+    expect(goalFlow.exit.map((c) => c.fieldId).sort()).toEqual(['goalCore', 'understanding'])
+    expect(pathFlow.entry.map((c) => c.fieldId).sort()).toEqual(['goalCore', 'understanding'])
+    expect(goalFlow.exit).toHaveLength(pathFlow.entry.length)
+    expect(pathFlow.entryFrom?.stageId).toBe('goal')
+  })
+})

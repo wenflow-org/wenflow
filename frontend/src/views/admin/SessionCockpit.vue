@@ -357,7 +357,7 @@
           <span
             v-if="stepMetaParts(st).status"
             class="cp-steptab__flag"
-            :class="{ 'cp-steptab__flag--interrupt': stepMetaParts(st).status === '中断' }"
+            :class="{ 'cp-steptab__flag--interrupt': stepMetaParts(st).status === '中断' || stepMetaParts(st).status === '生成失败' }"
           >{{ stepMetaParts(st).status }}</span>
           <span v-if="stepMetaParts(st).metric" class="cp-steptab__metric">{{ stepMetaParts(st).metric }}</span>
         </span>

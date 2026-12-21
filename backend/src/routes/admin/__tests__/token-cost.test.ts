@@ -180,6 +180,19 @@ describe('GET /token-cost/summary', () => {
     expect(res2.json.mock.calls[0][0].data.totals.tokens).toBe(100);
   });
 
+  it('摘要带时间口径：generatedAt / todayKey / timeZone 与后端日键同源', async () => {
+    mockWindow();
+    mockAggregateTokenGroups.mockResolvedValue([group('teaching-turn', 'u1', 'm1', { tokens: 100 })]);
+    const handler = getRouteHandler('/summary', 'get');
+    const res = createResponse();
+    await handler(createRequest({ days: '7' }), res);
+    const body = res.json.mock.calls[0][0];
+    expect(typeof body.data.generatedAt).toBe('string');
+    expect(body.data.timeZone).toBeTruthy();
+    expect(body.data.todayKey).toBe(dayKeyOf(new Date(body.data.generatedAt)));
+    expect(body.data.trend[body.data.trend.length - 1].date).toBe(body.data.todayKey);
+  });
+
   it('注册表版本变化即失效缓存（配完单价不必等 TTL，金额立刻按新单价算）', async () => {
     mockWindow();
     mockAggregateTokenGroups.mockResolvedValue([group('teaching-turn', 'u1', 'm1', { tokens: 100 })]);

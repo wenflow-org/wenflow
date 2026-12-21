@@ -263,7 +263,7 @@ export function useSessionWorkspace() {
   } = useCockpitStages({
     currentStage, bindings, stageStatus, stageResults,
     isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup, lessonInterrupted, isPaused,
-    goalConversationMessages, pathStatusPath, pathMilestonesView, learnLessons
+    goalConversationMessages, pathStatusPath, pathMilestonesView, learnLessons, pathGenerationFailed
   })
 
   /** 总结步点的内容轴：0 份=未进入、1..N-1=进行中、N/N=已完成。

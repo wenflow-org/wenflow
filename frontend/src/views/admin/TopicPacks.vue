@@ -141,7 +141,7 @@
         <div ref="panelRef" class="mk-modal__panel tp-modal">
           <header class="mk-modal__head">
             <h3 class="mk-modal__title">{{ editingId ? '编辑方向' : '新建方向' }}</h3>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeForm">✕</button>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeForm"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </header>
           <div class="mk-modal__body tp-form">
             <label class="tp-field">

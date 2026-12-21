@@ -136,6 +136,23 @@ describe('健康中心（G1）', () => {
     wrapper.unmount();
   });
 
+  it('运行时观测 info+count>0：行内读漂移原因，不能把「始终一致」okNote 与 11 条漂移同屏', async () => {
+    const report = makeReport();
+    const runtimePrompt = report.health.items.find((i) => i.id === 'runtime-prompt')!;
+    runtimePrompt.severity = 'info';
+    runtimePrompt.status = 'observed';
+    runtimePrompt.count = 11;
+    runtimePrompt.base = 'runtime';
+    runtimePrompt.cause = '近 7 天有 11 次运行时提示词漂移';
+    runtimePrompt.okNote = '近 7 天运行时提示词始终一致';
+    getSummaryMock.mockResolvedValue({ data: { success: true, data: report } });
+    const wrapper = await mountWorkbench();
+    // 4 条异常 < 6，默认即展开全量；运行时观测项就在同页
+    expect(wrapper.text()).toContain('近 7 天有 11 次运行时提示词漂移');
+    expect(wrapper.text()).not.toContain('近 7 天运行时提示词始终一致');
+    wrapper.unmount();
+  });
+
   it('读取失败的项在组头单列「未判定」，不再计进「正常」（2026-12-08）', async () => {
     /* 走查实测：行内已写「未判定」，组头却因 severity=info && count=0 计进「正常」，
        页首 KPI 又按 abnormal 把它算进「异常」——同一项三处三种档位。

@@ -1,6 +1,6 @@
 <template>
   <div class="visualmodal" role="dialog" aria-modal="true" aria-label="查看教学配图" @click.self="$emit('close')">
-    <button type="button" class="visualmodal__close" aria-label="关闭图片" @click="$emit('close')">✕</button>
+    <button type="button" class="visualmodal__close" aria-label="关闭图片" @click="$emit('close')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
     <img :src="zoom.url" :alt="zoom.caption || '教学配图'" />
     <p v-if="zoom.caption" class="visualmodal__caption">{{ zoom.caption }}</p>
   </div>

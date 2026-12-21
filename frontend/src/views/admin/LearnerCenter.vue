@@ -178,7 +178,7 @@
             <!-- 列序（2026-10-27 用户「这个列的顺序，和其他的页面不太一样」）：
                  身份 → 当前进度 → 状态信号（趋势、疲劳、风险摘要）→ 数值指标（置信度）→ 时间 → 操作。
                  风险摘要是默认排序「风险优先」的判据，放在置信度之前，需关注的原因先被看到。 -->
-            <th v-if="!lcHiddenCols.has('risk')" scope="col" class="lc-c-risk">风险摘要</th>
+            <th v-if="!lcHiddenCols.has('risk')" scope="col" class="lc-c-risk" title="用户级跨路径并集：合并该学习者全部学习路径的知识点（globalSignals），不是左侧这条路径独有">风险摘要</th>
             <!-- 审核 #20（2026-10-06）：置信 / 更新接共享 useTableSort（Users.vue 同写法）。
                  2026-10-26：排序补回默认序的出口——再点当前排序列回到「风险优先 → 更新时间新→旧」。 -->
             <th
@@ -259,7 +259,7 @@
               </template>
               <span v-else class="mk-na" title="还没有开始学习，疲劳无从计算">—</span>
             </td>
-            <td v-if="!lcHiddenCols.has('risk')" class="lc-riskcell" :title="r.risk || ''">
+              <td v-if="!lcHiddenCols.has('risk')" class="lc-riskcell" :title="r.risk ? `跨路径（用户级并集，合并全部学习路径）· ${r.risk}` : ''">
               <span v-if="r.risk" class="risk-text">{{ r.risk }}</span>
               <span v-else class="mk-na">—</span>
             </td>
@@ -354,7 +354,7 @@
         <div ref="intervenePanelRef" class="mk-modal__panel" role="dialog" :aria-label="interveneIsInvite ? '发送学习邀请' : '发送站内提醒'">
           <div class="mk-modal__head">
             <h3 class="mk-modal__title">{{ interveneIsInvite ? '学习邀请' : '站内提醒' }} · {{ intervene.name }}</h3>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="intervene = null">✕</button>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="intervene = null"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </div>
           <div class="mk-modal__body">
             <div v-if="intervene.risk" class="lc-iv__risk" :class="{ 'lc-iv__risk--hot': riskBoxHot(intervene) }">
@@ -555,7 +555,7 @@ function openIntervene(r: Row) {
   }
   interveneTitle.value = r.fatigue === '高' ? '学习状态提醒：学习疲劳偏高' : '学习状态提醒'
   interveneBody.value = r.risk
-    ? `检测到学习状态需关注：${r.risk}。建议调整学习节奏或补充练习。`
+    ? `检测到学习状态需关注（跨路径用户级并集，合并全部学习路径）：${r.risk}。建议调整学习节奏或补充练习。`
     : r.fatigue === '中'
       /* 「中」是常态档不是异常（2026-11-22 审计 P3）：原「检测到疲劳度中」既不通顺
          又把常态说成异常事件，改说节奏建议。 */

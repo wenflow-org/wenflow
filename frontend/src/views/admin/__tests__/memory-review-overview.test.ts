@@ -31,10 +31,11 @@ vi.mock('../store', async (importOriginal) => ({
 vi.mock('@/utils/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('../useConfirm', () => ({ askConfirm: vi.fn(async () => true) }));
 const routerReplace = vi.hoisted(() => vi.fn());
+const routerPush = vi.hoisted(() => vi.fn());
 const routeQuery = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock('vue-router', () => ({
   useRoute: () => ({ get query() { return routeQuery.value }, path: '/admin/memory-review' }),
-  useRouter: () => ({ replace: routerReplace }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace }),
 }));
 
 import MemoryReviewOverview from '../MemoryReviewOverview.vue';
@@ -84,7 +85,11 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
   it('用户行点击跳到学习者详情并落在「记忆与复习」页签（不再一律落概览；2026-10-18 用户走查）', async () => {
     const w = await mountWithRows(ROWS);
     await w.find('tbody tr').trigger('click');
-    expect(openSubPage).toHaveBeenCalledWith('learner', 'u1', { tab: 'memory' });
+    // 账号级列表 → 详情记忆页需带 pathScope=all，避免默认落单路径后 0 条误导
+    expect(routerPush).toHaveBeenCalledWith(expect.objectContaining({
+      path: expect.stringContaining('/admin/learner-state/'),
+      query: { tab: 'memory', pathScope: 'all' },
+    }));
   });
 
   it('行内「详情」钮：明面上的二级页入口（2026-10-19 用户建议，让新人知道这里有二级页）', async () => {
@@ -93,8 +98,11 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     expect(detail, '行内应有「详情」钮').toBeTruthy();
     // 与整行点击同一落点；@click.stop 保证不冒泡重复触发（只调一次）
     await detail!.trigger('click');
-    expect(openSubPage).toHaveBeenCalledTimes(1);
-    expect(openSubPage).toHaveBeenCalledWith('learner', 'u1', { tab: 'memory' });
+    expect(routerPush).toHaveBeenCalledTimes(1);
+    expect(routerPush).toHaveBeenCalledWith(expect.objectContaining({
+      path: expect.stringContaining('/u1'),
+      query: { tab: 'memory', pathScope: 'all' },
+    }));
     // 2026-12-05：五页操作列统一为「详情 · ⋯」——「重新观察」是低频维护动作，收进菜单。
     const visible = w.findAll('tbody .mk-actions > .mk-link').map((b) => b.text());
     expect(visible).toEqual(['详情']);
@@ -126,19 +134,26 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     const manual = tds[2].findAll('button').find((b) => b.text().includes('待确认'));
     expect(manual, '待确认应是按钮').toBeTruthy();
     await manual!.trigger('click');
-    expect(openSubPage).toHaveBeenLastCalledWith('learner', 'u2', { tab: 'memory-ops' });
+    // 行内待办数字同样读账号级口径 → 带 pathScope=all 落记忆页（memory-ops 归一到 memory）
+    expect(routerPush).toHaveBeenLastCalledWith(expect.objectContaining({
+      path: expect.stringContaining('/u2'),
+      query: { tab: 'memory-ops', pathScope: 'all' },
+    }));
     // 归并候选 / 散键同理
     const proposed = tds[5].find('button');
     expect(proposed.text()).toBe('2');
     await proposed.trigger('click');
-    expect(openSubPage).toHaveBeenLastCalledWith('learner', 'u2', { tab: 'memory-ops' });
+    expect(routerPush).toHaveBeenLastCalledWith(expect.objectContaining({ query: { tab: 'memory-ops', pathScope: 'all' } }));
     const scatter = tds[6].find('button');
     expect(scatter.text()).toBe('3');
     await scatter.trigger('click');
-    expect(openSubPage).toHaveBeenLastCalledWith('learner', 'u2', { tab: 'memory-ops' });
+    expect(routerPush).toHaveBeenLastCalledWith(expect.objectContaining({ query: { tab: 'memory-ops', pathScope: 'all' } }));
     // 整行点击仍是「记忆与复习」（只读普查）
     await w.find('tbody tr').trigger('click');
-    expect(openSubPage).toHaveBeenLastCalledWith('learner', 'u2', { tab: 'memory' });
+    expect(routerPush).toHaveBeenLastCalledWith(expect.objectContaining({
+      path: expect.stringContaining('/u2'),
+      query: { tab: 'memory', pathScope: 'all' },
+    }));
     w.unmount();
   });
 
@@ -553,8 +568,23 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     expect(manual.classes()).toContain('mk-badge--warn');
     expect(manual.classes()).not.toContain('mk-link');
     await manual.trigger('click');
-    expect(openSubPage).toHaveBeenLastCalledWith('learner', 'u2', { tab: 'memory-ops' });
+    expect(routerPush).toHaveBeenLastCalledWith(expect.objectContaining({
+      path: expect.stringContaining('/u2'),
+      query: { tab: 'memory-ops', pathScope: 'all' },
+    }));
     w.unmount();
+  });
+
+  it('旧深链 ?userId= 改投学习者详情时带 pathScope=all（不再落默认单路径）', async () => {
+    routeQuery.value = { userId: 'u9' };
+    const w = mount(MemoryReviewOverview);
+    await flushPromises();
+    expect(routerReplace).toHaveBeenCalledWith(expect.objectContaining({
+      path: expect.stringContaining('/admin/learner-state/u9'),
+      query: expect.objectContaining({ tab: 'memory', pathScope: 'all' }),
+    }));
+    w.unmount();
+    routeQuery.value = {};
   });
 
   /** 2026-11-09 走查 P3 色彩语义闭环：当前到期 KPI 与待复习单元格同为琥珀系，且不再用红色。 */

@@ -17,7 +17,7 @@
       @click="$emit('open-in-table')"
     >{{ peekInStage ? '在字段表查看' : `去「${stageZh(peekTableStage)}」字段表` }}</button>
     <button v-if="peekProducerIsSkill" type="button" class="mk-btn mk-btn--sm" title="打开产出方 Skill 的契约页（收发清单 / Prompt / 运行时）" @click="$emit('open-producer-skill')">打开产出方 Skill</button>
-    <button type="button" class="dfg-peek__close" aria-label="收起定位条" @click="$emit('update:peek', null)">✕</button>
+    <button type="button" class="dfg-peek__close" aria-label="收起定位条" @click="$emit('update:peek', null)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
   </div>
 
   <!-- 名册差集（2026-12-10 用户走查）：页签写「7 个」而画布只有 4 个，必须交代另外几个在哪。
@@ -62,7 +62,7 @@
             <h3 class="mk-drawer__title">{{ gateDetail.name }}<span class="dfg-gate-detail__badge">分发</span></h3>
             <p class="mk-drawer__sub mono">{{ gateDetail.agentId }} · 整装后分发给下游 Skill，共 {{ gateDetail.chips.length }} 字段</p>
           </div>
-          <button type="button" class="mk-drawer__close" aria-label="关闭" @click="$emit('close-gate')">✕</button>
+          <button type="button" class="mk-drawer__close" aria-label="关闭" @click="$emit('close-gate')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
         </header>
         <div class="mk-drawer__body dfg-drawer__body">
           <section class="dfg-section">

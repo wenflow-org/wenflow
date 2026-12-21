@@ -7,7 +7,7 @@
     <div ref="panelRef" class="mk-modal__panel" role="dialog" :aria-label="dialogTitle">
       <div class="mk-modal__head">
         <h3 class="mk-modal__title">{{ dialogTitle }}</h3>
-        <button type="button" class="mk-modal__close" aria-label="关闭" @click="createOpen = false">✕</button>
+        <button type="button" class="mk-modal__close" aria-label="关闭" @click="createOpen = false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
       </div>
       <div class="mk-modal__body">
         <!-- 生产只等建卡入库（秒回）；故事由服务端后台生成，弹窗在卡入库后立即关闭 -->

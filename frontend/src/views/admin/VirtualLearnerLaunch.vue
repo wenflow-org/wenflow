@@ -6,7 +6,7 @@
     <div ref="launchPanelRef" class="mk-modal__panel vl-launch" role="dialog" aria-modal="true" aria-label="发起实验">
       <div class="mk-modal__head">
         <h3 class="mk-modal__title">发起实验 · {{ launchTarget.name }}</h3>
-        <button type="button" class="mk-modal__close" aria-label="关闭" @click="launchTarget = null">✕</button>
+        <button type="button" class="mk-modal__close" aria-label="关闭" @click="launchTarget = null"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
       </div>
       <div class="mk-modal__body vl-launch__body">
         <p class="vl-launch__lead">选一个故事开始运行；开始后会自动推进，可随时在运行详情里暂停或继续。</p>

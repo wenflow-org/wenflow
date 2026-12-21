@@ -12,6 +12,7 @@ import {
   achievementTitleAliases,
   canonicalAchievementTitle,
   findAchievementRecordForDefinition,
+  renderableAchievementIconUrl,
 } from './achievement-compat';
 import { computeEffectiveDurationMinutes, hasLearnerTurn } from '../ai-teaching/teaching-session-views';
 import { loadTeachingMessagesForIds } from '../ai-teaching/teaching-session-message-store';
@@ -127,7 +128,7 @@ class AchievementService {
                 type: achievement.type,
                 title: achievement.name,
                 description: achievement.description,
-                iconUrl: achievement.icon,
+                iconUrl: renderableAchievementIconUrl(achievement.icon),
                 completed: true,
                 xpReward: achievement.xpReward,
                 unlockedAt,
@@ -183,7 +184,7 @@ class AchievementService {
         // 2026-12-16 去游戏化改名兼容：历史旧 title 在读取路径归一为当前规范名。
         title: canonicalAchievementTitle(a.type, a.title),
         description: a.description ?? '',
-        iconUrl: a.iconUrl,
+        iconUrl: renderableAchievementIconUrl(a.iconUrl),
         xpReward: a.xpReward ?? 0,
         earnedAt: a.unlockedAt || a.earnedAt
       }));

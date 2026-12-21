@@ -7,7 +7,7 @@
               <h2 class="mk-modal__title">原始会话数据</h2>
               <span class="cp-rawview__meta mono">{{ rawJsonLength.toLocaleString('zh-CN') }} 字符</span>
             </div>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeRaw">✕</button>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeRaw"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </div>
           <div class="mk-modal__body">
             <pre class="cp-rawview__pre">{{ rawJsonFull }}</pre>

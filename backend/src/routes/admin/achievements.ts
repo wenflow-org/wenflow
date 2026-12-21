@@ -23,6 +23,7 @@ import {
   achievementTitleAliases,
   canonicalAchievementTitle,
   countUnlocksByDefinition,
+  renderableAchievementIconUrl,
 } from '../../services/achievements/achievement-compat';
 import achievementService from '../../services/achievements/achievement.service';
 import { withTransaction } from '../../utils/with-transaction';
@@ -166,7 +167,7 @@ router.get('/records', async (req: Request, res: Response, next) => {
           // 2026-12-16 去游戏化改名兼容：旧记录 title 仍是旧名，列表按当前规范名展示。
           title: canonicalAchievementTitle(r.type, r.title),
           description: r.description,
-          iconUrl: r.iconUrl,
+          iconUrl: renderableAchievementIconUrl(r.iconUrl),
           xpReward: r.xpReward,
           completed: r.completed,
           earnedAt: r.earnedAt || r.unlockedAt,

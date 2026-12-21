@@ -155,7 +155,7 @@
       <div ref="orchPanelRef" class="mk-modal__panel mk-modal__panel--wide frt__orch-panel" role="dialog" aria-label="查看编排文件">
         <div class="mk-modal__head">
           <h3 class="mk-modal__title">编排文件</h3>
-          <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeOrchestration">✕</button>
+          <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeOrchestration"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
         </div>
         <div class="mk-modal__body">
           <div class="frt__orch-summary">

@@ -81,7 +81,7 @@
                 <span v-else-if="connReady" class="mk-badge mk-badge--ok">已连接</span>
                 <span v-else class="mk-badge mk-badge--warn" :title="connMissingText">待配置</span>
               </div>
-              <button type="button" class="mk-modal__close" aria-label="关闭连接配置" @click="closeConnDialog">✕</button>
+              <button type="button" class="mk-modal__close" aria-label="关闭连接配置" @click="closeConnDialog"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
             </div>
             <div class="mk-modal__body ac-conn-dlg__body">
 

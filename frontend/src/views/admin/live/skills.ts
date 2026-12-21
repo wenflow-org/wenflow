@@ -25,8 +25,8 @@ interface RawSkill {
   description?: string
   agentId?: string | null
   agentName?: string | null
-  stats?: { callCount?: number; successRate?: number; avgLatency?: number; lastCalledAt?: string; source?: SkillStatSource }
-  runtime?: { stats?: { callCount?: number; successRate?: number; avgLatency?: number; lastCalledAt?: string; source?: SkillStatSource } }
+  stats?: { callCount?: number; successRate?: number; avgLatency?: number; lastCalledAt?: string; source?: SkillStatSource; excludedCallerAbort?: number; excludedUpstream?: number }
+  runtime?: { stats?: { callCount?: number; successRate?: number; avgLatency?: number; lastCalledAt?: string; source?: SkillStatSource; excludedCallerAbort?: number; excludedUpstream?: number } }
 }
 
 export interface LiveSkillProfile {
@@ -62,6 +62,10 @@ export function isKnownSkillId(idOrAgentId: string): boolean {
 }
 /** Skill 目录统计时间窗口（默认 7d，历史失败不永久红点） */
 export const liveSkillStatsRange = ref<'all' | '24h' | '7d' | '30d'>('7d')
+/** 统计窗口的中文标签（Skill 详情 KPI、版本卡同 KPI 口径切换共用一套） */
+export const SKILL_STATS_RANGE_LABELS: Record<string, string> = {
+  '7d': '近 7 天', '24h': '近 24 小时', '30d': '近 30 天', all: '全部时间'
+}
 
 async function fetchLiveSkills(): Promise<Record<string, SkillStat>> {
   const res = await adminSkillsApi.getSkills({ range: liveSkillStatsRange.value })
@@ -84,7 +88,9 @@ async function fetchLiveSkills(): Promise<Record<string, SkillStat>> {
       avgMs: Number(st.avgLatency || 0),
       lastAt: st.lastCalledAt ? timeAgo(st.lastCalledAt) : '从未',
       lastCalledAt: st.lastCalledAt ? String(st.lastCalledAt) : undefined,
-      source: st.source
+      source: st.source,
+      excludedCallerAbort: Number(st.excludedCallerAbort || 0),
+      excludedUpstream: Number(st.excludedUpstream || 0)
     }
     // 主目录档案：排除外挂能力 Skill（与生产 AgentRegistry 同口径）；外挂档案单独保留
     if (isExtraSkill(id)) {

@@ -44,6 +44,13 @@ export function useWorkspacePath(deps: {
     pathStatusPath.value.id,
     stageStatus.value.path?.learningPathId
   ))
+  /* 真实会话（session-real）不调用虚拟会话专用的 path-status（loadPathStatus 直接置 null），
+     路径状态只在 stageResults.path / session.path 上。只读 pathStatus 会让真实失败路径的
+     pathGenerationFailed 永远是 false → stageDone('path') 打绿勾。故真实侧的同构路径状态
+     一并纳入；generationStatus（core/stageDesign 分步态）同样可能是失败信号。 */
+  const pathViewRecord = computed(() => asRecord(stageResults.value.path))
+  const pathViewGeneration = computed(() => asRecord(pathViewRecord.value.generationStatus))
+  const sessionPathRecord = computed(() => asRecord(session.value?.path))
   const pathStateValues = computed(() => [
     normalized(pathStatus.value?.status),
     normalized(pathStatusPath.value.status),
@@ -52,7 +59,15 @@ export function useWorkspacePath(deps: {
     normalized(pathGenerationStatus.value.status),
     normalized(pathGenerationStatus.value.core),
     normalized(pathGenerationStatus.value.stageDesign),
-    normalized(pathGenerationStatus.value.phase)
+    normalized(pathGenerationStatus.value.phase),
+    /* 真实会话：stageResults.path / session.path 的 status 与 generationStatus 与虚拟侧同口径 */
+    normalized(pathViewRecord.value.status),
+    normalized(pathViewGeneration.value.status),
+    normalized(pathViewGeneration.value.core),
+    normalized(pathViewGeneration.value.stageDesign),
+    normalized(pathViewGeneration.value.phase),
+    normalized(sessionPathRecord.value.status),
+    normalized(asRecord(sessionPathRecord.value.generationStatus).status)
   ].filter(Boolean))
   const pathGenerationInProgress = computed(() =>
     pathStateValues.value.some((state) => ['generating', 'pending', 'queued', 'processing', 'in_progress', 'running'].includes(state))

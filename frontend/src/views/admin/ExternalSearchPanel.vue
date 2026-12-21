@@ -55,7 +55,7 @@
         <div ref="panelRef" class="mk-modal__panel mk-modal__panel--wide" role="dialog" aria-label="联网搜索服务配置">
           <div class="mk-modal__head">
             <h3 class="mk-modal__title">联网搜索 · 服务配置</h3>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeConfig">✕</button>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeConfig"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </div>
           <div class="mk-modal__body xsp-config">
             <section class="xsp-sec">

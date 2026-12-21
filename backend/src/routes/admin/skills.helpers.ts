@@ -65,6 +65,10 @@ export type SkillRuntimeStats = {
   lastCalledAt: Date | null;
   /** 统计来源（前端据此决定「查看失败记录」是否有执行层记录可跳） */
   source: 'prompt_call_logs' | 'agent_call_logs' | 'none';
+  /** 被成功率口径剔除的调用数（与 callCount 同源同窗）：调用方中止 / 上游失败。
+      前端据此写出「原始 N = 有效 M + 调用方中止 K」，不改成功率语义。 */
+  excludedCallerAbort: number;
+  excludedUpstream: number;
 };
 
 export function emptyRuntimeStats(): SkillRuntimeStats {
@@ -74,6 +78,8 @@ export function emptyRuntimeStats(): SkillRuntimeStats {
     avgLatency: 0,
     lastCalledAt: null,
     source: 'none',
+    excludedCallerAbort: 0,
+    excludedUpstream: 0,
   };
 }
 

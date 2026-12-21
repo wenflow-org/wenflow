@@ -35,11 +35,34 @@ function wingLikeGraph() {
 }
 
 const DRAWER_OPEN_BOX = { width: 787, height: 586 }
-/** MkGraph 在 787×586 桌面上传给 layeredGraphPositions 的同一组选项（reserveRight=32） */
+/** MkGraph 传给 layeredGraphPositions 的同一组选项（网格已让出 300px 侧栏，不再额外 reserveRight） */
 const DRAWER_OPEN_OPTIONS = {
-  left: 96, top: 40, right: 112 + 32, bottom: 140,
-  minInnerWidth: 280, minInnerHeight: 160, minColumnGap: 88, minRowGap: 46,
+  left: 96, top: 40, right: 112, bottom: 140,
+  minInnerWidth: 280, minInnerHeight: 160, minColumnGap: 66, minRowGap: 36,
   layerGap: 300, rowGap: 176
+}
+
+/** 23 节点 / 49 边 / 8 层、每层 3 行（末层 2）：用户本轮报告的 /knowledge-map 规模。 */
+function deep23Graph() {
+  const layers = Array.from({ length: 8 }, (_, li) => (li < 7 ? [`n${li}_a`, `n${li}_b`, `n${li}_c`] : ['n7_a', 'n7_b']))
+  const nodes = layers.flat().map((id) => ({ id }))
+  const edges: Array<{ fromConceptId: string; toConceptId: string; relation: string }> = []
+  for (let li = 0; li < 7; li += 1) {
+    const next = layers[li + 1]
+    for (let i = 0; i < layers[li].length; i += 1) {
+      edges.push({ fromConceptId: layers[li][i], toConceptId: next[i % next.length], relation: 'prerequisite' })
+      if (next.length > 1) edges.push({ fromConceptId: layers[li][i], toConceptId: next[(i + 1) % next.length], relation: 'prerequisite' })
+    }
+  }
+  let k = 0
+  while (edges.length < 49) {
+    const li = k % 7
+    const from = layers[li][k % layers[li].length]
+    const to = layers[li + 1][(k + 2) % layers[li + 1].length]
+    if (from !== to) edges.push({ fromConceptId: from, toConceptId: to, relation: 'part_of' })
+    k += 1
+  }
+  return { nodes, edges: edges.slice(0, 49) }
 }
 
 describe('P1 抽屉开合：分层布局保持稳定，不因画布变窄退回力导向', () => {
@@ -58,9 +81,23 @@ describe('P1 抽屉开合：分层布局保持稳定，不因画布变窄退回�
     expect(layeredGraphPositions(nodes, edges, DRAWER_OPEN_BOX, DRAWER_OPEN_OPTIONS)).not.toBeNull()
   })
 
-  it('MkGraph 桌面档传 minColumnGap 88（旧值 150 会导致抽屉打开即换布局）', () => {
-    expect(mkGraph).toMatch(/minColumnGap:\s*88,\s*minRowGap:\s*46/)
+  it('23 节点/49 边/8 层：809 宽（侧栏打开）仍分层；旧的 88/46 + 重复 reserve 32 会退回力导向', () => {
+    const { nodes, edges } = deep23Graph()
+    expect(nodes).toHaveLength(23)
+    expect(edges).toHaveLength(49)
+    // 1440 视口：画布 1125 → 侧栏 300 + gap 16 → 809。旧实现还额外 reserve 32 → 只有 569 可用
+    // → 列距 300×569/2100≈81 < 88 → 整张图退回力导向（8 层变成竖向团）。
+    expect(layeredGraphPositions(nodes, edges, { width: 809, height: 687 }, DRAWER_OPEN_OPTIONS)).not.toBeNull()
+    const old = { ...DRAWER_OPEN_OPTIONS, right: 112 + 32, minColumnGap: 88, minRowGap: 46 }
+    expect(layeredGraphPositions(nodes, edges, { width: 809, height: 687 }, old)).toBeNull()
+  })
+
+  it('MkGraph 桌面档 minColumnGap/RowGap 66/36，且 Explorer 不再重复预留 32px', () => {
+    expect(mkGraph).toMatch(/minColumnGap:\s*66,\s*minRowGap:\s*36/)
     expect(mkGraph).not.toMatch(/minColumnGap:\s*150/)
+    const explorer = readFileSync(resolve(here, '../MkGraphExplorer.vue'), 'utf8')
+    expect(explorer).toMatch(/:reserve-right="0"/)
+    expect(explorer).not.toMatch(/:reserve-right="selected && sideOpen \? 32 : 0"/)
   })
 
   it('按实际列距收紧标签折行：109px 列距下 12 字/行改为 6–9 字/行、3 行', () => {
@@ -71,13 +108,52 @@ describe('P1 抽屉开合：分层布局保持稳定，不因画布变窄退回�
     expect(compact.perLine).toBeGreaterThanOrEqual(6)
     expect(compact.perLine).toBeLessThanOrEqual(9)
     expect(compact.perLine * (12.5 + 1)).toBeLessThanOrEqual(109 - 8 + 1)
-    expect(layeredLabelWrap(60, 12, 12).perLine).toBe(6)
+    // 8 层 23 节点图打开侧栏后实际列距 ≈86：降到两行（3 行 48px 会高过约 50px 行距）
+    const tight = layeredLabelWrap(86, 12, 12)
+    expect(tight.lines).toBe(2)
+    expect(tight.perLine).toBeGreaterThanOrEqual(5)
+    expect(tight.perLine * (12 + 1)).toBeLessThanOrEqual(86 - 8 + 1)
+    expect(layeredLabelWrap(60, 12, 12).perLine).toBe(5)
   })
 
   it('MkGraph 用实际列距（layeredPitch）驱动折行，而不是写死 12 字', () => {
     expect(mkGraph).toMatch(/layeredPitch\s*=/) // layeredPitch 由 span/avail 实算
     expect(mkGraph).toMatch(/resolveGraphLabelWrap\(\{ layered, narrow, pitch: layeredPitch, fontSize: labelFontSize, basePerLine:/)
     expect(runtime).toMatch(/export function layeredLabelWrap\(/)
+  })
+
+  it('2026-12-21 r4：桌面侧栏改 overlay，画布不再因 300px 侧栏缩宽/重排；<=900 仍上下堆叠', () => {
+    const explorer = readFileSync(resolve(here, '../MkGraphExplorer.vue'), 'utf8')
+    const css = explorer.slice(explorer.indexOf('<style scoped>'))
+    const bodyRule = /\.mk-ge__body \{[\s\S]*?\n\}/.exec(css)?.[0] ?? ''
+    expect(bodyRule, '.mk-ge__body 不能再是让出 300px 的 grid').not.toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+300px/)
+    // 仍需保留 flex 纵向高度链（纯 block 会把 .mk-graph 撑成 0 高），但不能让出 300px 给侧栏
+    expect(bodyRule).toMatch(/display:\s*flex/)
+    expect(bodyRule).toMatch(/flex-direction:\s*column/)
+    const sideRule = /\n\.mk-ge__side \{[\s\S]*?\n\}/.exec(css)?.[0] ?? ''
+    expect(sideRule).toMatch(/position:\s*absolute/)
+    expect(sideRule).toMatch(/right:\s*0/)
+    expect(sideRule).toMatch(/width:\s*300px/)
+    expect(explorer).toMatch(/:overlay-right="selected && sideOpen \? 300 : 0"/)
+    // ≤900 的媒体块里回到 grid 单列 + side static（否则详情盖住整张图）
+    const mobile = css.slice(css.indexOf('@media (max-width: 900px)'))
+    expect(mobile).toMatch(/\.mk-ge__body \{\s*display:\s*grid;\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/)
+    expect(mobile).toMatch(/\.mk-ge__side \{\s*position:\s*static;/)
+  })
+
+  it('overlay 打开时选中节点不被盖住：取景盒 left/right inset 此消彼长、可用宽不变（缩放不变）', () => {
+    expect(mkGraph).toMatch(/fitLayeredWithOverlay\(\{ spanW, spanH, availW, availH, base: baseInsets, viewCap/)
+    expect(mkGraph).toMatch(/layeredInsets = fitted\.insets/)
+    expect(mkGraph).toMatch(/layeredPitch = \(narrow \? 260 : 300\) \* fitted\.pitchScale/)
+    expect(runtime).toMatch(/export function overlayPanShift\(/)
+    expect(runtime).toMatch(/export function fitLayeredWithOverlay\(/)
+    // 平移只改取景盒 left/right inset，不缩 availW（fitLayeredView 用同一 availW 重算 → 缩放不变）
+    expect(runtime).toMatch(/const shift = overlayPanShift\(\{ selectedPx: insets\.left \+ selectedRelX \* scale, canvasWidth, overlayRight \}\)/)
+    expect(runtime).toMatch(/insets = fit\(\{ \.\.\.base, left: base\.left - shift, right: base\.right \+ shift \}\)/)
+    // overlayRight 必须进 watch（侧栏开合/收起才会重算取景）
+    expect(mkGraph).toMatch(/props\.reserveRight, props\.overlayRight, props\.emphasisId/)
+    // 打开 overlay 时缩放仍按原 availW 算，绝不因侧栏宽度变小
+    expect(mkGraph).not.toMatch(/availW = Math\.max\(0, canvasW - baseInsets\.left - baseInsets\.right - overlayRight\)/)
   })
 })
 
@@ -98,7 +174,7 @@ describe('P2 虚线不穿节点文字：连线层序 + 不透明底衬', () => {
     expect(runtime).not.toMatch(/group\.z2\s*=\s*-1/)
     expect(runtime).toMatch(/refreshImmediately/)
     expect(runtime).toMatch(/export function lowerLinkLayer\(/)
-    expect(mkGraph).toMatch(/chart\.setOption\(buildOption\(readGraphViewport\(\)\), true\)\s*\n\s*lowerLinkLayer\(chart\)/)
+    expect(mkGraph).toMatch(/chart\.setOption\(buildOption\(themeChanged \? viewBeforeDispose : readGraphViewport\(\)\), true\)\s*\n\s*lowerLinkLayer\(chart\)/)
   })
 
   it('系列 label 有不透明 backgroundColor（同画布表面 token）与 textBorder', () => {

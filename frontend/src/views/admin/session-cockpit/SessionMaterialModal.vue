@@ -8,7 +8,7 @@
               <span v-if="materialView.sectionTitle" class="cp-matview__meta">命中章节：{{ materialView.sectionTitle }}</span>
               <span v-if="materialView.sizeText" class="cp-matview__meta mono">{{ materialView.sizeText }}</span>
             </div>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeMaterialView">✕</button>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeMaterialView"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </div>
           <div class="mk-modal__body">
             <p v-if="materialView.loading" class="cp-none">正在读取全文…</p>

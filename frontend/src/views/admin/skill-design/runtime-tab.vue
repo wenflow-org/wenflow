@@ -42,7 +42,11 @@
              模型一行（id + 能力陈述），参数一行（当前生效值连排）。
              此前两版的「基线 / 本 Skill 独立调整」是把机制讲给读者听，读者要的只是
              「这个 Skill 现在用哪个模型、参数是什么」；改值仍走卡头「配置」弹层。 -->
-        <div class="sdp-live">
+        <!-- 初次数据落地前不渲染「未配置模型」：那是 loading 的假告警，且行高会跳一下。 -->
+        <div v-if="!rtLoaded" class="sdp-live" aria-busy="true">
+          <div class="sdp-modelrow"><span class="sdp-model sdp-model--loading">模型配置读取中…</span></div>
+        </div>
+        <div v-else class="sdp-live">
           <!-- 模型行：mono id + 能力小胶囊（与「系统设置 → 模型与接入」同一套语言）；
                动作已上移卡头，这一行只陈述「哪台模型、什么能力、什么价」。 -->
           <div class="sdp-modelrow">
@@ -72,7 +76,7 @@ ${orderTitle}`">{{ baseModel }}</span>
             <div ref="configPanelRef" class="mk-modal__panel sdp-config-modal" role="dialog" aria-label="配置模型与路由">
               <div class="mk-modal__head">
                 <h3 class="mk-modal__title">配置模型与路由</h3>
-                <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeConfig">✕</button>
+                <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeConfig"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
               </div>
               <div class="mk-modal__body">
                 <div class="sdp-sections">
@@ -315,6 +319,8 @@ const rtSaving = ref(false)
 const rtMsg = ref('')
 const rtErr = ref(false)
 const rtLoadFailed = ref(false)
+/** 首次 loadRuntime 落地前不显示「未配置模型」；切 Skill / 刷新时重新进入加载态。 */
+const rtLoaded = ref(false)
 /** 本地脏位：卡头保存钮只在有未保存改动时出现（判例：模型与接入的分段保存钮） */
 const dirtyNow = ref(false)
 const platformLogicalRetries = ref(1)
@@ -599,6 +605,7 @@ async function loadRuntime() {
     adminPlatformSettingsApi.getReliabilitySettings()
   ])
   if (id !== props.skillId) return
+  rtLoaded.value = true
   if (skillRes.status === 'rejected') rtLoadFailed.value = true
   if (relRes.status === 'fulfilled') {
     platformLogicalRetries.value = Number(relRes.value.data?.data?.settings?.maxLogicalRetries ?? 1)
@@ -726,6 +733,7 @@ watch(
     resetRtForm()
     generationParams.value = null
     rtMsg.value = ''
+    rtLoaded.value = false
     void loadRuntime()
   },
   { immediate: true }
@@ -777,6 +785,7 @@ watch(() => props.skillId, () => {
 .sdp-modelrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 /* 模型 id：卡面第一眼要读到的那个值 */
 .sdp-model { color: var(--mk-ink); font-weight: 600; font-size: var(--mk-fs-emphasis); overflow-wrap: anywhere; }
+.sdp-model--loading { color: var(--mk-faint); font-weight: 400; }
 .sdp-caps { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .sdp-cap { font-weight: 600; }
 .sdp-meta { color: var(--mk-faint); font-size: var(--mk-fs-micro); }

@@ -11,7 +11,7 @@
       <div ref="panelRef" class="mk-modal__panel mk-modal__panel--wide med-modal" role="dialog" :aria-label="title" @keydown.enter="onEnterSubmit">
         <div class="mk-modal__head">
           <h3 class="mk-modal__title">{{ title }}</h3>
-          <button type="button" class="mk-modal__close" aria-label="关闭" @click="close">✕</button>
+          <button type="button" class="mk-modal__close" aria-label="关闭" @click="close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
         </div>
 
         <div class="mk-modal__body">
@@ -78,7 +78,7 @@
                       class="med-effort__del"
                       :aria-label="`移除挡位 ${level}`"
                       @click="removeEffort(level)"
-                    >✕</button>
+                    ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
                   </span>
                   <input
                     v-model="effortDraft"

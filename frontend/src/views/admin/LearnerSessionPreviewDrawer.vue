@@ -26,7 +26,7 @@
         </div>
         <div class="ld-sess-drawer__actions">
           <button type="button" class="mk-btn mk-btn--sm" @click="emit('expand')">展开全屏监控</button>
-          <button type="button" class="mk-drawer__close" aria-label="关闭" @click="emit('close')">✕</button>
+          <button type="button" class="mk-drawer__close" aria-label="关闭" @click="emit('close')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
         </div>
       </header>
 
@@ -99,6 +99,12 @@
               <ul v-if="takeaways.length" class="ld-sess-takeaways">
                 <li v-for="(t, i) in takeaways" :key="i">{{ t }}</li>
               </ul>
+              <div v-if="extraActions.length" class="ld-sess-sum">
+                <span class="ld-sess-sum__label">后续行动</span>
+                <ul class="ld-sess-takeaways">
+                  <li v-for="(t, i) in extraActions" :key="i">{{ t }}</li>
+                </ul>
+              </div>
             </template>
             <!-- 空态两行原本同义复读（「暂无总结 / 暂无课后总结」），第二行改成说清
                  为什么没有——这一栏的空缺在 completed 课堂上是异常，在未终态时是正常的 -->
@@ -116,7 +122,8 @@
             <div v-if="messages.length" class="ld-sess-msgs">
               <div v-for="(m, i) in messages" :key="i" class="ld-sess-msg" :class="`is-${m.role}`">
                 <span class="ld-sess-msg__role">{{ m.role === 'assistant' ? '老师' : '学习者' }}</span>
-                <p class="ld-sess-msg__text">{{ m.content }}</p>
+                <!-- 与全屏课堂同一套 markdown-it + DOMPurify 渲染；抽屉此前纯文本插值，星号/标题/代码块裸奔 -->
+                <div class="ld-sess-msg__text" v-html="renderAiMessageHtmlCached(m.content)"></div>
                 <span v-if="m.time" class="ld-sess-msg__time">{{ fmtTime(m.time) }}</span>
               </div>
             </div>
@@ -139,6 +146,7 @@ import MkLoading from '@/components/mk/MkLoading.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import { useOverlay, useMaskClose } from './useOverlay'
 import { useEscape } from './useEscape'
+import { renderAiMessageHtmlCached } from '@/utils/sanitize'
 
 const props = defineProps<{
   open: boolean
@@ -238,7 +246,14 @@ const summaryBlocks = computed(() => {
 const takeaways = computed(() => {
   const w = lessonWrapup.value
   if (!w) return []
-  return [...w.keyTakeaways, ...w.actionPlan].filter(Boolean)
+  return w.keyTakeaways.filter(Boolean)
+})
+/** actionPlan 与 practiceAdvice 常是同一句建议；只补 summaries 里没有的，单列「后续行动」。 */
+const extraActions = computed(() => {
+  const w = lessonWrapup.value
+  if (!w) return []
+  const shown = new Set([...w.keyTakeaways, w.practiceAdvice].map((s) => String(s || '').trim()).filter(Boolean))
+  return w.actionPlan.map((s) => String(s || '').trim()).filter((s) => s && !shown.has(s))
 })
 
 const subText = computed(() => {
@@ -414,6 +429,18 @@ useMaskClose(maskRef, () => emit('close'))
 }
 .ld-sess-msg.is-user { background: var(--mk-surface-2); }
 .ld-sess-msg__role { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); }
-.ld-sess-msg__text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ld-sess-msg__text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); line-height: 1.7; overflow-wrap: anywhere; }
+.ld-sess-msg__text :deep(p) { margin: 0 0 6px; }
+.ld-sess-msg__text :deep(p:last-child) { margin-bottom: 0; }
+.ld-sess-msg__text :deep(ul), .ld-sess-msg__text :deep(ol) { margin: 4px 0; padding-left: 18px; }
+.ld-sess-msg__text :deep(pre) {
+  margin: 6px 0; padding: 8px 10px; overflow-x: auto;
+  background: var(--mk-surface-2); border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm);
+}
+.ld-sess-msg__text :deep(pre code) { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); white-space: pre; }
+.ld-sess-msg__text :deep(code) { font-family: var(--mk-mono); font-size: 0.95em; }
+.ld-sess-msg__text :deep(:not(pre) > code) { padding: 1px 4px; border-radius: var(--wf-radius-xs); background: color-mix(in srgb, var(--mk-ink) 8%, transparent); }
+.ld-sess-msg__text :deep(strong) { font-weight: 700; }
+.ld-sess-msg__text :deep(a) { color: var(--mk-blue-text); text-decoration: underline; }
 .ld-sess-msg__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 </style>

@@ -408,8 +408,8 @@ export const adminPromptWorkbenchApi = {
   },
 
   /** A/B 实验变体（2026-10-01）：基线 + 实验臂 + 近 7 天调用指标 */
-  getPromptVariants: async (skillId: string) => {
-    return adminAxios.get(`/admin/prompts/lab/variants/${encodeURIComponent(skillId)}`);
+  getPromptVariants: async (skillId: string, range?: string) => {
+    return adminAxios.get(`/admin/prompts/lab/variants/${encodeURIComponent(skillId)}`, range ? { params: { range } } : undefined);
   },
   createPromptVariant: async (skillId: string, payload: PromptWorkbenchVariantCreateRequest) => {
     return adminAxios.post(`/admin/prompts/lab/variants/${encodeURIComponent(skillId)}`, payload);

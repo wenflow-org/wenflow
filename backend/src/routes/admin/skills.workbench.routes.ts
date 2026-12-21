@@ -174,6 +174,9 @@ export function registerSkillWorkbenchRoutes(router: Router): void {
             avgDuration: stats?.avgDurationMs || 0,
             lastCalledAt: stats?.lastCalledAt || null,
             source: stats?.source || 'none',
+            /** 被成功率口径剔除的调用数（同源同窗；原始 = totalCalls + 这两项） */
+            excludedCallerAbort: stats?.excludedCallerAbort || 0,
+            excludedUpstream: stats?.excludedUpstream || 0,
             range: normalizedRange,
           }
         }

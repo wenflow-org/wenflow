@@ -15,7 +15,7 @@
           title="移除这张图片"
           aria-label="移除这张图片"
           @click="emit('remove-pending-image', p.id)"
-        >✕</button>
+        ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
       </span>
       <span class="composer__pending-note">{{ pendingImages.length }} / 4</span>
     </div>

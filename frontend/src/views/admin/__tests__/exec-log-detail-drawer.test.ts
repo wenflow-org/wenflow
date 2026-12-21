@@ -93,6 +93,17 @@ describe('执行日志详情抽屉', () => {
     w.unmount()
   })
 
+  it('Trace ID / 会话 ID 可点：分别发 open-trace 与 filter-session，不再只能复制', async () => {
+    const w = mount(ExecLogDetailDrawer, { props: { log, detail, prompt } })
+    const ids = w.findAll('.exec-drawer__idlink')
+    expect(ids).toHaveLength(2)
+    await ids[0].trigger('click')
+    await ids[1].trigger('click')
+    expect(w.emitted('open-trace')).toHaveLength(1)
+    expect(w.emitted('filter-session')?.[0]).toEqual([log.sessionId])
+    w.unmount()
+  })
+
   it('__slim 解包：顶栏给原长，正文是 head 的真换行文本，切原始 JSON 可回看包装', async () => {
     const w = mount(ExecLogDetailDrawer, { props: { log, detail, prompt } })
     const first = w.findAll('.payload-block')[0]

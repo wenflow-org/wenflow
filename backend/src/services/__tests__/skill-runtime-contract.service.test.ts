@@ -62,16 +62,23 @@ import {
   getUnifiedSkillStats,
   getSkillSampleInput,
   resolveEffectiveSkillRuntimeConfig,
+  toLegacySkillRuntimeStats,
   __clearMetadataSkillIdSniffForTests,
 } from '../skill-registry/skill-runtime-contract.service'
 
 /** 2026-10-04 性能批后 $queryRaw 有三种形态：①前缀行 GROUP BY 聚合 ②metadata 兜底嗅探 ③兜底明细 */
 let aggRows: Array<Record<string, unknown>> = []
 let fallbackRows: Array<Record<string, unknown>> = []
+let agentExcludedRows: Array<Record<string, unknown>> = []
+let promptExcludedRows: Array<Record<string, unknown>> = []
 let sniffHit = false
 function installRawQueryRouter() {
   mockAgentQueryRaw.mockImplementation((strings: unknown) => {
     const sql = Array.isArray(strings) ? (strings as unknown[]).join('?') : String(strings)
+    // 剔除数对账查询（agent / prompt 两侧各一条）：用别名识别，别落进兜底行分支
+    if (sql.includes('"callerAbortN"')) {
+      return Promise.resolve(sql.includes('prompt_call_logs') ? promptExcludedRows : agentExcludedRows)
+    }
     if (sql.includes('AS "n"')) return Promise.resolve(aggRows)
     if (sql.includes('LIMIT 1')) return Promise.resolve(sniffHit ? [{ one: 1 }] : [])
     return Promise.resolve(fallbackRows)
@@ -83,6 +90,8 @@ describe('skill-runtime-contract.service', () => {
     jest.clearAllMocks()
     aggRows = []
     fallbackRows = []
+    agentExcludedRows = []
+    promptExcludedRows = []
     sniffHit = false
     installRawQueryRouter()
     __clearMetadataSkillIdSniffForTests()
@@ -374,6 +383,23 @@ describe('skill-runtime-contract.service', () => {
     expect(aggSql).toContain('RETRY_BUDGET_EXHAUSTED')
   })
 
+  /* 2026-12-21 实测回归：把 caller_abort 子谓词写成 "errorCategory" = 'caller_abort' 时，
+     errorCategory=NULL 的行会得到 NULL（三值逻辑），NOT(NULL) 把 SKILL_TIMEOUT 等真实失败
+     整段静默剔除（本地 7d：profile-learning-predict 16 条 SKILL_TIMEOUT 消失，61 变成 45）。
+     剔除/计数谓词必须 COALESCE 成 ''，否则「有效 + 剔除 = 原始」永远对不上。 */
+  it('剔除谓词 NULL 安全：errorCategory=NULL 的失败仍计入 callCount（不被 NOT(NULL) 静默吞掉）', async () => {
+    mockPromptGroupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    aggRows = []
+    await getUnifiedSkillStats(['label-generator'], '7d')
+    const aggCall = mockAgentQueryRaw.mock.calls.find((c) => String(c[0]?.join?.('?')).includes('AS "n"'))
+    // 嵌套的 Prisma.sql 谓词在 aggCall.slice(1) 里（Sql 对象）——整段序列化后还原引号再断言
+    const sql = JSON.stringify(aggCall).replace(/\\"/g, '"')
+    expect(sql).toContain(`COALESCE("errorCategory", '') = 'caller_abort'`)
+    expect(sql).toContain(`COALESCE("errorCategory", '') IN (`)
+    // 不能出现未 COALESCE 的裸等值（否则 NULL 行被 NOT(NULL) 吞掉）
+    expect(sql).not.toMatch(/(?<!COALESCE\()\s*"errorCategory" = 'caller_abort'/)
+  })
+
   /* 2026-11-08 试跑页「填入示例输入」：取最近一次成功真实调用的载荷。 */
   describe('getSkillSampleInput', () => {
     it('取第一条可解析、未被瘦身的真实载荷', async () => {
@@ -465,6 +491,88 @@ describe('skill-runtime-contract.service', () => {
 
       const sample = await getSkillSampleInput('no-such-skill-xyz')
       expect(JSON.parse(sample!.json)).toEqual({ whatever: 1 })
+    })
+  })
+
+  /* 2026-12-21 用户反馈「caller_abort 口径分裂：7/2 失败 vs 5/0 失败」：
+     成功率口径继续按 A 方案剔除 caller_abort（不改分母/分子），但同一份 stats 要能
+     说出被剔除了多少条——原始 7 = 有效 5 + 调用方中止 2，Skill 详情/目录据此对账。 */
+  describe('成功率剔除数（原始 = 有效 + 调用方中止 + 上游失败）', () => {
+    it('agent 执行行来源：有效 5 次 / 0 失败 + 剔除 2 条 caller_abort = 原始 7 条', async () => {
+      mockPromptGroupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      aggRows = [
+        { agentId: 'skill:profile-learning-predict', success: 1, n: 5, durSum: 5000, lastAt: '2026-12-20T07:46:15.000Z' },
+      ]
+      agentExcludedRows = [
+        { agentId: 'skill:profile-learning-predict', callerAbortN: 2, upstreamN: 0 },
+      ]
+
+      const map = await getUnifiedSkillStats(['profile-learning-predict'], '24h')
+      const stats = map.get('profile-learning-predict')!
+
+      expect(stats).toEqual(
+        expect.objectContaining({
+          callCount: 5,
+          successCount: 5,
+          failureCount: 0,
+          excludedCallerAbort: 2,
+          excludedUpstream: 0,
+          source: 'agent_call_logs',
+        })
+      )
+      // 原始 7 = 有效 5 + 调用方中止 2（可对账，不把 caller_abort 混进失败）
+      expect(stats.callCount + stats.excludedCallerAbort + stats.excludedUpstream).toBe(7)
+      // 列表接口读的 legacy 映射同样带上剔除数（否则前端拿不到 2 条）
+      expect(toLegacySkillRuntimeStats(stats)).toEqual(
+        expect.objectContaining({ callCount: 5, excludedCallerAbort: 2, excludedUpstream: 0 })
+      )
+    })
+
+    it('prompt 兜底来源：剔除数按同一错误码口径分列，不串到 agent 侧', async () => {
+      mockPromptGroupBy
+        .mockResolvedValueOnce([
+          {
+            agentId: 'skill:goal-conversation',
+            _count: { _all: 5 },
+            _avg: { durationMs: 1000 },
+            _max: { createdAt: new Date('2026-12-20T00:00:00.000Z') },
+          },
+        ])
+        .mockResolvedValueOnce([
+          { agentId: 'skill:goal-conversation', success: true, _count: { _all: 5 } },
+        ])
+      aggRows = []
+      promptExcludedRows = [
+        { agentId: 'skill:goal-conversation', callerAbortN: 2, upstreamN: 1 },
+      ]
+
+      const stats = (await getUnifiedSkillStats(['goal-conversation'], '7d')).get('goal-conversation')!
+
+      expect(stats).toEqual(
+        expect.objectContaining({
+          callCount: 5,
+          failureCount: 0,
+          excludedCallerAbort: 2,
+          excludedUpstream: 1,
+          source: 'prompt_call_logs',
+        })
+      )
+      expect(stats.callCount + stats.excludedCallerAbort + stats.excludedUpstream).toBe(8)
+    })
+
+    it('剔除数只用于对账：successRate / failureCount 语义不变（5 次 0 失败 = 100%）', async () => {
+      mockPromptGroupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      aggRows = [
+        { agentId: 'skill:profile-learning-predict', success: 1, n: 5, durSum: 5000, lastAt: null },
+      ]
+      agentExcludedRows = [
+        { agentId: 'skill:profile-learning-predict', callerAbortN: 2, upstreamN: 0 },
+      ]
+
+      const stats = (await getUnifiedSkillStats(['profile-learning-predict'], '24h')).get('profile-learning-predict')!
+
+      expect(stats.successRate).toBe(100)
+      expect(stats.failureCount).toBe(0)
     })
   })
 })

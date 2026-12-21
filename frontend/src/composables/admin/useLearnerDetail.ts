@@ -258,6 +258,7 @@ export function useLearnerDetail() {
 
   function onScopeSelect(v: string) {
     if (v === ALL_PATHS_SCOPE) {
+      setPathScopeQuery(true)
       if (scopeAllPaths.value) return
       scopeAllPaths.value = true
       /* 从具体路径切到全部：scopePathId 变空会触发下面的 watch 重读；
@@ -266,6 +267,7 @@ export function useLearnerDetail() {
       else void reloadScope()
     } else {
       scopeAllPaths.value = false
+      setPathScopeQuery(false)
       if (v === scopePathId.value) return
       scopePathId.value = v
     }
@@ -274,6 +276,7 @@ export function useLearnerDetail() {
   function selectScopePath(id: string) {
     if (!id) return
     scopeAllPaths.value = false
+    setPathScopeQuery(false)
     if (id !== scopePathId.value) scopePathId.value = id
   }
 
@@ -473,6 +476,16 @@ export function useLearnerDetail() {
   /* ---------- tab 路由化：?tab= 深链/刷新保持 ---------- */
   const tabRoute = useRoute()
   const tabRouter = useRouter()
+  /** 路径作用域 URL 持久化：全部路径写 pathScope=all；切回单路径移除该提示。
+   *  这样刷新/从概览折返/分享后仍按同一口径读，不会掉回单路径。 */
+  function setPathScopeQuery(all: boolean) {
+    const cur = tabRoute.query.pathScope
+    if (all ? cur === 'all' : cur === undefined) return
+    const nextQuery = { ...tabRoute.query }
+    if (all) nextQuery.pathScope = 'all'
+    else delete nextQuery.pathScope
+    void tabRouter.replace({ query: nextQuery })
+  }
   // URL → tab（深链/刷新/前进后退）
   watch(
     () => tabRoute.query.tab,
@@ -490,6 +503,12 @@ export function useLearnerDetail() {
     if (t === 'overview' && scopeAllPaths.value) {
       scopeAllPaths.value = false
       scopePathId.value = learnerCurrentPathId.value || currentPathId.value || ''
+    } else if (SCOPE_ALL_TABS.includes(t) && tabRoute.query.pathScope === 'all' && !scopeAllPaths.value) {
+      /* 2026-12-21：从概览折返（或带 pathScope=all 深链进入）受控页签时按 URL 恢复全部路径。
+         概览的复位只属于概览自己；此前 URL 仍留着 pathScope=all 却把后续页签掉回单路径。 */
+      scopeAllPaths.value = true
+      if (scopePathId.value) scopePathId.value = ''
+      else void reloadScope()
     }
     const usePush = tabPushOnNextChange
     tabPushOnNextChange = false
@@ -666,10 +685,15 @@ export function useLearnerDetail() {
     detailError.value = false
     softReloadFailed.value = false
     sparseAccount.value = false
-    // 深链保持：URL 明确带 ?tab= 时尊重它，否则回落总览。
-    const urlTab = typeof tabRoute.query.tab === 'string' ? tabRoute.query.tab.trim() : ''
-    const axisDefault: LdTab = 'overview'
-    tab.value = urlTab ? normalizeLdTab(urlTab) : axisDefault
+    // 深链/换人保持：URL 明确带 ?tab= 时尊重它，否则回落总览。
+    // soft 重读（同人换路径范围）不读 URL 回写 tab：点「概览」会先改 tab，再触发作用域复位→
+    // reloadScope；此时 URL 还没更新，按旧 query 回写会把页签拽回原页签（实测记忆→概览卡住且
+    // 作用域被悄悄重置成单路径）。tab 已由 tabRoute watch 与 switchTab 维护。
+    if (!opts.soft) {
+      const urlTab = typeof tabRoute.query.tab === 'string' ? tabRoute.query.tab.trim() : ''
+      const axisDefault: LdTab = 'overview'
+      tab.value = urlTab ? normalizeLdTab(urlTab) : axisDefault
+    }
     const base = liveLearners.value.find((l) => l.userId === id)
     // 路径作用域：取页级开关的值（'' = 全部路径 → 不传 pathId，后端走 global 聚合）。
     const pathId = scopePathId.value || undefined
@@ -972,8 +996,11 @@ export function useLearnerDetail() {
       // 置旗标抑制下面那个 watch——复位是「随换人重来」，不是读者切作用域，别重复发起一次重读。
       const base = liveLearners.value.find((l) => l.userId === id)
       applyingScopeDefault = true
-      scopeAllPaths.value = false
-      scopePathId.value = base?.pathId || ''
+      /* 账号级列表（如复习积压）进入记忆页时显式带 pathScope=all：详情默认的当前路径
+         可能 0 条，切到全路径才与列表的待复习/待确认数字同口径。 */
+      const wantsAllPaths = SCOPE_ALL_TABS.includes(tab.value) && tabRoute.query.pathScope === 'all'
+      scopeAllPaths.value = wantsAllPaths
+      scopePathId.value = wantsAllPaths ? '' : base?.pathId || ''
       applyingScopeDefault = false
       // 学习者自己的当前路径（不随筛选变）：名单口径优先，名单里没有时留空，由首份快照回填。
       learnerCurrentPathId.value = base?.pathId || ''

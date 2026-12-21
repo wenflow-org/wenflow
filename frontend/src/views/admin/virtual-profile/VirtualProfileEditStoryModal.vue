@@ -5,7 +5,7 @@
     <div ref="storyPanelRef" class="mk-modal__panel mk-modal__panel--wide" role="dialog" aria-label="编辑故事">
       <div class="mk-modal__head">
         <h3 class="mk-modal__title">编辑故事 · {{ vp.editStoryForm.title || `故事 ${(vp.editStoryIndex ?? 0) + 1}` }}</h3>
-        <button type="button" class="mk-modal__close" aria-label="关闭" @click="vp.editStoryOpen = false">✕</button>
+        <button type="button" class="mk-modal__close" aria-label="关闭" @click="vp.editStoryOpen = false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
       </div>
       <div class="mk-modal__body">
         <label class="mk-field">

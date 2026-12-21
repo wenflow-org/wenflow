@@ -1,4 +1,4 @@
-﻿import { createRouter, createWebHistory, RouteRecordRaw, type LocationQueryRaw } from 'vue-router';
+import { createRouter, createWebHistory, RouteRecordRaw, type LocationQueryRaw } from 'vue-router';
 import { nextTick } from 'vue';
 import { useUserStore } from '../stores/user';
 import { adminAuthApi, clearAdminSession, hasAdminSession, markAdminSession } from '../api/adminApi';
@@ -319,7 +319,8 @@ router.beforeEach(async (to, from, next) => {
     const query = { ...to.query };
     const userId = String(query.userId);
     delete query.userId;
-    next({ path: detailPathOf('learner-state', 'learner', userId), query: { ...query, tab: 'memory' } });
+    // 列表读的是账号级全路径口径；改投详情必须同时带 pathScope=all，否则落默认当前单路径（可能 0 条）。
+    next({ path: detailPathOf('learner-state', 'learner', userId), query: { ...query, tab: 'memory', pathScope: 'all' } });
     return;
   }
   /* 运营中心的 ?status= 只认当前页签的枚举：别的页签留下的值（反馈的 new 落到公告）

@@ -317,3 +317,40 @@ describe('Skill 目录 · 操作列（图 3 走查 E）', () => {
     w.unmount();
   });
 });
+
+/* 2026-12-21 用户「caller_abort 口径分裂：7/2 失败 vs 5/0 失败」：
+   目录页成功率口径不变（A 方案剔除 caller_abort），但把剔除条数写到同页可见行/单元格 title，
+   执行日志看到的原始数（7 条 / 2 条中止）可与目录（5 条有效 / 0 失败）对账。 */
+describe('Skill 目录 · caller_abort 对账（原始 7 = 有效 5 + 调用方中止 2）', () => {
+  beforeEach(() => {
+    localStorage.removeItem('wf_skills_list_sort');
+    getReconciliationMock.mockReset();
+    getReconciliationMock.mockResolvedValue({ data: { data: { items: [] } } });
+  });
+
+  it('成功率口径行与调用次数 title 写出「原始 = 有效 + 调用方中止」，不改成功率口径', async () => {
+    prime();
+    liveSkillStatsMap.value = {
+      'skill:healthy': { calls: 5, errors: 0, avgMs: 900, lastAt: '刚刚', excludedCallerAbort: 2, excludedUpstream: 0 }
+    } as never;
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/admin/:page?', component: { template: '<div />' } }],
+    });
+    await router.push('/admin/skills');
+    await router.isReady();
+    const w = mount(Skills, { global: { plugins: [router], stubs: { teleport: true } } });
+    await flushPromises();
+
+    const basis = w.find('.sk-rate-basis');
+    expect(basis.text()).toContain('原始 7 条 = 有效 5 条 + 调用方中止 2 条');
+    expect(basis.text()).toContain('调用方中止不计入失败与成功率');
+    const row = w.findAll('.sk-catalog tbody tr').find((r) => r.text().includes('健康技能'))!;
+    expect(row.find('.sk-c-calls b').text()).toBe('5');
+    expect(row.find('.sk-c-calls b').attributes('title')).toContain('原始 7 次调用 = 有效 5 次 + 调用方中止 2 次');
+    expect(row.find('.sk-c-rate span span').attributes('title')).toContain('另有 2 条调用方中止/上游失败未计入');
+    // 成功率仍是 5/5=100%（A 方案剔除语义未改）
+    expect(row.find('.sk-c-rate').text()).toContain('100%');
+    w.unmount();
+  });
+});

@@ -32,7 +32,8 @@ function build(over: Partial<Record<keyof Deps, ComputedRef<unknown>>> = {}) {
     goalConversationMessages: computed(() => [] as Array<{ role: string; content: string }>),
     pathStatusPath: computed(() => ({}) as Record<string, unknown>),
     pathMilestonesView: computed(() => [] as PathMilestoneView[]),
-    learnLessons: computed(() => [] as LearnLesson[])
+    learnLessons: computed(() => [] as LearnLesson[]),
+    pathGenerationFailed: computed(() => false)
   };
   return useCockpitStages({ ...base, ...over } as unknown as Deps);
 }
@@ -104,6 +105,19 @@ describe('useCockpitStages 终态语义', () => {
     });
 
     expect(s.stageDone('learning')).toBe(true);
+  });
+
+  it('生成失败的 Path 不得因 currentStage 越过它被判完成（绿勾）', () => {
+    const s = build({
+      currentStage: computed(() => 'learning'),
+      isTerminal: computed(() => true),
+      bindings: computed(() => ({ learningPathId: 'lp_failed' })),
+      pathGenerationFailed: computed(() => true),
+    });
+
+    expect(s.stageDone('path')).toBe(false);
+    expect(s.stageProgressParts('path').status).toBe('生成失败');
+    expect(s.stageDone('goal')).toBe(true);
   });
 
   /* 2026-11-30 走查 SQL 目标台：页面会话状态是目标对话 completed，课堂本身 timeout。

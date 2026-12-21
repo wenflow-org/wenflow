@@ -113,7 +113,7 @@
           </div>
         </div>
 
-        <div class="mk-ge__body" :class="{ 'mk-ge__body--full': !(selected && sideOpen) }">
+        <div class="mk-ge__body" :class="{ 'mk-ge__body--full': !(selected && sideOpen), 'mk-ge__body--side-open': !!(selected && sideOpen) }">
           <div class="mk-ge__canvas">
             <MkGraph
               ref="graphComp"
@@ -124,7 +124,8 @@
               :hide-isolated="hideIsolated"
               :selected-id="selected?.id ?? null"
               :layout="graphLayout"
-              :reserve-right="selected && sideOpen ? 32 : 0"
+              :reserve-right="0"
+              :overlay-right="selected && sideOpen ? 300 : 0"
               :emphasis-id="emphasisId"
               @select="onCanvasSelect"
             />
@@ -818,7 +819,7 @@ function onPractice() {
 .mk-ge__stat--ok i { background: var(--mk-green); }
 .mk-ge__stat--mid i { background: var(--mk-amber); }
 .mk-ge__stat--weak i { background: var(--mk-red); }
-.mk-ge__stat--none i { background: var(--mk-line); }
+.mk-ge__stat--none i { background: var(--mk-faint); }
 .mk-ge__controls {
   display: flex;
   flex-wrap: wrap;
@@ -864,19 +865,25 @@ function onPractice() {
 }
 .mk-ge__body {
   position: relative;
-  display: grid;
-  /* 2026-11-29：详情栏只在选中节点时出现（宽 300，与 MkGraph 的 reserveRight 对齐）；
-     未选中时 --full 单栏，画布吃满卡宽。 */
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: var(--mk-space-4);
-  align-items: stretch;
+  /* 仍要保留「父级 flex 链给高度」：画布/图表靠 flex 高度撑开（纯 block 会让 .mk-graph 高 0） */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* 2026-12-21 r4：详情栏改 overlay（绝对定位盖在画布右侧），画布始终吃满卡宽、不 resize 不重排。
+     旧 grid 让出 300px 侧栏 → 机翼路径 10 节点/6 层点节点后 canvas 1103→787、分层缩到 0.386
+     （x span 895→579，列距 179→116）= 用户“点节点横向挤压成窄条”。选中节点若会被 overlay 盖住，
+     MkGraph 用 overlayPanShift 只把取景盒左移（不改缩放）。 */
 }
-/* 收起侧栏（2026-11-06 走查）：单栏后画布吃满卡宽，100% 全屏看图 */
-.mk-ge__body--full { grid-template-columns: minmax(0, 1fr); }
 .mk-ge__body--full .mk-ge__side { display: none; }
+/* 侧栏 overlay 打开时把画布右下角缩放/图例工具条让到侧栏左侧，避免被盖住 */
+.mk-ge__body--side-open .mk-ge__canvas-tools { right: calc(300px + 10px); }
 .mk-ge__canvas {
   position: relative;
   min-width: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 /* 画布右下角工具条（2026-11-29）：缩放 + 图例不再占摘要条一行，也不压节点。
    取景盒底部留了 112px，工具条和展开的图例都落在这一条留白内。 */
@@ -1020,7 +1027,12 @@ function onPractice() {
 }
 .mk-ge__side-toggle:hover { color: var(--mk-ink); border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
 .mk-ge__side {
-  position: relative;
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 15;
+  width: 300px;
+  max-width: 100%;
   padding: var(--mk-space-3);
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-md);
@@ -1030,7 +1042,7 @@ function onPractice() {
   align-self: start;
   max-height: 100%;
   overflow-y: auto;
-  box-shadow: none;
+  box-shadow: var(--wf-shadow-modal);
   display: flex; flex-direction: column;
   min-height: 0;
   box-sizing: border-box;
@@ -1316,8 +1328,18 @@ function onPractice() {
 }
 @media (max-width: 900px) {
   .mk-ge__body {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
+  /* 窄屏回到「图 + 详情」上下堆叠：overlay 会让详情盖住整张画布 */
+  .mk-ge__side {
+    position: static;
+    width: auto;
+    max-width: none;
+    z-index: auto;
+    box-shadow: none;
+  }
+  .mk-ge__body--side-open .mk-ge__canvas-tools { right: 10px; }
   /* 2026-12-02 手机走查：摘要条原来让建议 chip 内部横向滚动、统计靠右 flex:none，
      390 档第二个 chip 右缘到 446px、被卡片 overflow:hidden 裁掉，统计的「待学习 2」
      也整段消失。窄屏改为纵向堆叠 + chip 换行，统计单独一行，全部内容都留在视口内。 */
