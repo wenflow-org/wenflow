@@ -77,13 +77,13 @@
               <th scope="col">路径 ID</th>
               <th scope="col">会话 ID</th>
               <th scope="col" class="mk-num">消息 ID</th>
-              <th scope="col">mode</th>
-              <th scope="col">decisionSource</th>
-              <th scope="col">cap</th>
-              <th scope="col">lexicalCap</th>
-              <th scope="col">semanticCap</th>
-              <th scope="col">semanticOk</th>
-              <th scope="col">exposureUnavailable</th>
+              <th scope="col" title="mode">模式</th>
+              <th scope="col" title="decisionSource">决策来源</th>
+              <th scope="col" title="cap">上限</th>
+              <th scope="col" title="lexicalCap">词法上限</th>
+              <th scope="col" title="semanticCap">语义上限</th>
+              <th scope="col" title="semanticOk">语义判定</th>
+              <th scope="col" title="exposureUnavailable">暴露不可用</th>
             </tr>
           </thead>
           <tbody>
