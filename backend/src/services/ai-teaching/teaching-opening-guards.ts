@@ -281,10 +281,17 @@ function stripInlineTaskMaterial(message: string, excerpt: string): string | nul
   const normalize = (line: string) => line.replace(/^\s*(?:>\s*)+/, '').replace(/^\s*(?:[-*•]\s*|\d{1,2}\s*[.、)]\s*)/, '').replace(/\s+/g, '').trim();
   const targets = new Set(materialLines.map(normalize).filter((line) => line.length >= 8));
   if (targets.size === 0) return null;
+  const labels = materialLines.map((line) => normalize(line).split(/[:：]/)[0]).filter((label) => label.length >= 2);
+  const isMaterialLine = (line: string) => {
+    const n = normalize(line);
+    if (targets.has(n)) return true;
+    // 模型转述会改一两个字（如少「一个」）：带引用/列表前缀、且以材料标签开头的行也算材料行。
+    return /^\s*(?:>\s*|[-*•]\s*|\d{1,2}\s*[.、)]\s*)/.test(line) && labels.some((label) => n.startsWith(label));
+  };
   const messageLines = message.split(/\r?\n/);
-  const matched = messageLines.filter((line) => targets.has(normalize(line))).length;
-  if (matched < Math.ceil(targets.size * 0.6)) return null;
-  const remaining = messageLines.filter((line) => !targets.has(normalize(line))).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const matched = messageLines.filter(isMaterialLine).length;
+  if (matched < Math.ceil(materialLines.length * 0.6)) return null;
+  const remaining = messageLines.filter((line) => !isMaterialLine(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return remaining || null;
 }
 
