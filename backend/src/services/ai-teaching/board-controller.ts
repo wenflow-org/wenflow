@@ -206,6 +206,8 @@ export interface BoardEvidencePatchEvent {
   anchorId?: string;
   role?: KnowledgeCanvasAnchorRole;
   nodeId?: string;
+  /** 对应知识点名称（展示用：说明这条证据支持/对应什么）。 */
+  kcName?: string;
 }
 
 export interface BoardMisconceptionPatchEvent {
@@ -320,6 +322,7 @@ function buildEvidenceAnchor(event: BoardEvidencePatchEvent): KnowledgeCanvasEvi
     ...(event.quoteSha ? { quoteSha: event.quoteSha } : {}),
     ...(typeof event.turn === 'number' ? { turn: event.turn } : {}),
     ...(event.kcId ? { kcId: event.kcId } : {}),
+    ...(event.kcName ? { kcName: event.kcName.slice(0, 120) } : {}),
     ...(event.quote ? { quote: event.quote.slice(0, 300) } : {}),
     ...(event.nodeId ? { nodeId: event.nodeId } : {}),
   };
@@ -572,11 +575,13 @@ export function buildBoardEvidenceEventsFromLesson(input: {
       : '';
     const turn = typeof row.turn === 'number' && Number.isFinite(row.turn) ? row.turn : undefined;
     const kcId = typeof row.kcId === 'string' && row.kcId.trim() ? row.kcId.trim() : undefined;
+    const kcName = typeof row.kcName === 'string' && row.kcName.trim() ? row.kcName.trim() : undefined;
     events.push({
       kind: 'evidence',
       eventId: `lesson-evidence:${evidenceId}`,
       evidenceId,
       ...(kcId ? { kcId } : {}),
+      ...(kcName ? { kcName: kcName.slice(0, 120) } : {}),
       ...(turn !== undefined ? { turn } : {}),
       ...(quote ? { quote: quote.slice(0, 300) } : {}),
       role: 'quote',

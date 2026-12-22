@@ -403,14 +403,17 @@ describe('axis-points：布局 / 点侧断言 / 渲染（三轴与两轴多 case
     expect(auditVisualCanvasGeometry(html)).toEqual([]);
   });
 
-  it('studentVisibleBoard：旧会话存的旧 HTML 读取时按新卡片渲染重算，不改库', () => {
-    const normalized = normalizeTeachingFigureForProbe({ kind: 'visual-canvas', spec: { knowledgeCanvas: validated({ ...baseCanvas(), skeleton: { kind: 'case-grid', id: 'sk-old', frozen: true }, nodes: [{ id: 'c1', label: '要点一', role: 'case', status: 'hypothesis' }], edges: [], misconceptions: [] }) } });
+  it('studentVisibleBoard：旧会话存的旧 HTML 读取时按新卡片渲染重算，不改库；kcNameById 给旧证据补对应知识点', () => {
+    const normalized = normalizeTeachingFigureForProbe({ kind: 'visual-canvas', spec: { knowledgeCanvas: validated({ ...baseCanvas(), skeleton: { kind: 'case-grid', id: 'sk-old', frozen: true }, nodes: [{ id: 'c1', label: '要点一', role: 'case', status: 'hypothesis' }], edges: [], misconceptions: [], evidenceAnchors: [{ anchorId: 'ea-old', role: 'quote', status: 'view-only', evidenceId: 'dialogue:kc-1a:1:0', kcId: 'kc-1a', quote: '旧证据原话', turn: 1 }] }) } });
     const board = openBoard('task-1', normalized.figure!, { conceal: 'none' });
     board.figure!.maskedSpec = { ...board.figure!.maskedSpec, html: '<div class="old"><svg viewBox="0 0 760 320"><text>旧版小字</text></svg></div>' };
     const visible = studentVisibleBoard(board);
     expect(visible?.spec.html).toContain('wf-kc__node');
     expect(visible?.spec.html).toContain('要点一');
     expect(visible?.spec.html).not.toContain('旧版小字');
+    expect(visible?.spec.html).toContain('未绑定知识点');
+    const named = studentVisibleBoard(board, { kcNameById: { 'kc-1a': '归因' } });
+    expect(named?.spec.html).toContain('对应知识点「归因」');
   });
   it('非法 canvas 渲染抛出，不产出半成品', () => {
     expect(() => renderKnowledgeCanvasSvg({ ...baseCanvas(), schema: 'bad' } as unknown as KnowledgeCanvasV1)).toThrow(/knowledge-canvas/);
@@ -904,7 +907,7 @@ describe('D2：patch 历史汇总（每回合/每课频控）与 D03/D05 结构�
       skeleton: { kind: 'case-grid', id: 'sk-mis', frozen: true },
       layers: { skeleton: true, boundary: false, misconception: true, evidence: true, tension: false },
       evidenceAnchors: [
-        { anchorId: 'ea-1', role: 'boundary', status: 'view-only', messageId: 8101, quoteSha: 'e'.repeat(40), turn: 5, kcId: 'kc-1a', quote: '有影响不等于有目的' },
+        { anchorId: 'ea-1', role: 'boundary', status: 'view-only', messageId: 8101, quoteSha: 'e'.repeat(40), turn: 5, kcId: 'kc-1a', kcName: '归因', quote: '有影响不等于有目的' },
       ],
       misconceptions: [
         { id: 'm-1', truthCardRef: 'kc-1a.c3', status: 'refuted', evidenceIds: ['lev_1'] },
@@ -916,6 +919,8 @@ describe('D2：patch 历史汇总（每回合/每课频控）与 D03/D05 结构�
     expect(html).toContain('kc-1a.c3');
     expect(html).toContain('有影响不等于有目的');
     expect(html).toContain('T5');
+    expect(html).toContain('对应知识点「归因」');
+    expect(html).toContain('wf-kc__evidence-claim');
     expect(validateVisualCanvasHtml(html).ok).toBe(true);
     expect(auditVisualCanvasGeometry(html)).toEqual([]);
   });
@@ -951,6 +956,7 @@ describe('D2 引擎接线：buildBoardEvidenceEventsFromLesson / typed board pat
       kcId: 'kc-1a',
       quote: '我觉得是这次排班表没提前确认',
       role: 'quote',
+      kcName: '归因',
     });
     expect(events[1]).toMatchObject({ evidenceId: 'dialogue:kc-1c:4:2', turn: 4, quote: '脑子太笨，连这点事都搞不定', role: 'quote' });
     expect(events.some((e) => (e as { evidenceId?: string }).evidenceId === 'checkpoint:c-1')).toBe(false);

@@ -950,7 +950,7 @@ export function diffBoardStages(figure: BoardFigureState): Array<{ path: string;
  */
 export function studentVisibleBoard(
   board: BoardState | null | undefined,
-  options: { answerSource?: BoardAnswerSource | null; revealAnswers?: boolean } = {},
+  options: { answerSource?: BoardAnswerSource | null; revealAnswers?: boolean; kcNameById?: Record<string, string> } = {},
 ): {
   revision: number;
   kind: string;
@@ -973,7 +973,7 @@ export function studentVisibleBoard(
      确定性渲染器重算一次（不改库、不改 facts），让已生成的板书也吃到新版式。 */
   const typedCanvas = readTypedKnowledgeCanvas(figure.kind, figure.maskedSpec as Record<string, unknown>);
   const visibleSpec = typedCanvas
-    ? { ...figure.maskedSpec, html: renderKnowledgeCanvasSvg(typedCanvas) }
+    ? { ...figure.maskedSpec, html: renderKnowledgeCanvasSvg(typedCanvas, options.kcNameById ? { kcNameById: options.kcNameById } : undefined) }
     : figure.maskedSpec;
   return {
     revision: guardedBoard.revision,

@@ -617,8 +617,13 @@ router.get('/sessions/:sessionId/detail', async (req: Request, res: Response) =>
     const internalBoard = sessionArtifacts && typeof sessionArtifacts === 'object'
       ? (sessionArtifacts as { board?: Parameters<typeof studentVisibleBoard>[0] }).board
       : undefined;
+    const kcCore = (sessionArtifacts as { lessonContract?: { coreKcs?: Array<{ kcId?: string; name?: string }> } } | undefined)?.lessonContract?.coreKcs;
+    const kcNameById: Record<string, string> = {};
+    for (const kc of Array.isArray(kcCore) ? kcCore : []) {
+      if (kc && typeof kc.kcId === 'string' && typeof kc.name === 'string') kcNameById[kc.kcId] = kc.name;
+    }
     const board = sessionRecord.board
-      ?? studentVisibleBoard(internalBoard ?? null);
+      ?? studentVisibleBoard(internalBoard ?? null, Object.keys(kcNameById).length ? { kcNameById } : {});
 
     res.json({
       success: true,

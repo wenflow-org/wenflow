@@ -107,6 +107,8 @@ export interface KnowledgeCanvasEvidenceAnchor {
   quote?: string;
   /** 该锚点指向的节点 id（可选；仅供确定性渲染把原话标在对应点旁）。 */
   nodeId?: string;
+  /** 对应知识点名称（展示用：说明这条证据支持/对应什么）。 */
+  kcName?: string;
 }
 
 export interface KnowledgeCanvasMisconception {
@@ -363,6 +365,7 @@ export function validateKnowledgeCanvas(input: unknown): KnowledgeCanvasValidati
           ...(quoteSha ? { quoteSha } : {}),
           ...(typeof raw.turn === 'number' ? { turn: raw.turn } : {}),
           ...(text(raw.kcId) ? { kcId: text(raw.kcId) } : {}),
+          ...(text(raw.kcName) ? { kcName: text(raw.kcName) } : {}),
           ...(text(raw.quote) ? { quote: text(raw.quote).slice(0, 300) } : {}),
           ...(text(raw.nodeId) ? { nodeId: text(raw.nodeId) } : {}),
         });
@@ -668,12 +671,16 @@ const KC_MISCONCEPTION_STATUS_CN: Record<KnowledgeCanvasMisconceptionStatus, str
  * 2026-12-21：axis-points 也从 760px SVG 改为 HTML 轴行——440px 左栏里旧 SVG 字约 6px、
  * 点标签与端点重叠，且会露出 层/patchSeq 等内部枚举。函数名沿用历史。
  */
-export function renderKnowledgeCanvasSvg(input: KnowledgeCanvasV1): string {
+export function renderKnowledgeCanvasSvg(input: KnowledgeCanvasV1, options?: { kcNameById?: Record<string, string> }): string {
   const checked = validateKnowledgeCanvas(input);
   if (checked.ok === false) {
     throw new Error(`knowledge-canvas 无效，无法渲染：${checked.errors.map((e) => `${e.path}:${e.code}`).join(', ')}`);
   }
-  return renderKnowledgeCanvasListHtml(checked.canvas, deriveAxisPointLayout(checked.canvas));
+  const baseCanvas = checked.canvas;
+  const canvasWithNames = options?.kcNameById
+    ? { ...baseCanvas, evidenceAnchors: baseCanvas.evidenceAnchors.map((a) => (!a.kcName && a.kcId && options.kcNameById?.[a.kcId] ? { ...a, kcName: options.kcNameById[a.kcId] } : a)) }
+    : baseCanvas;
+  return renderKnowledgeCanvasListHtml(canvasWithNames, deriveAxisPointLayout(canvasWithNames));
 }
 
 export type KnowledgeCanvasBoardReferenceKind =
@@ -883,11 +890,13 @@ function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1, axisLayout?: Knowle
     '.wf-kc__edge{padding:2px 0;font-size:12.5px;overflow-wrap:anywhere}',
     '.wf-kc__rel{color:var(--wf-accent);font-weight:700}',
     '.wf-kc__evidence{padding:8px 10px;border-left:2px solid var(--wf-border);border-radius:0 8px 8px 0;background:var(--wf-surface);font-size:12.5px;overflow-wrap:anywhere}',
+    '.wf-kc__evidence-claim{margin:0;font-size:11.5px;font-weight:600;line-height:1.5;color:var(--wf-accent);overflow-wrap:anywhere}',
+    '.wf-kc__evidence-quote{margin:3px 0 0;font-size:12.5px;line-height:1.55;overflow-wrap:anywhere}',
     '.wf-kc__sec--axes{gap:10px}',
     '.wf-kc__axis{display:flex;flex-direction:column;gap:8px;padding:10px 11px;border:1px solid var(--wf-border);border-radius:10px;background:var(--wf-surface)}',
     '.wf-kc__axis-title{margin:0;font-size:11.5px;font-weight:700;letter-spacing:.03em;color:var(--wf-muted)}',
-    '.wf-kc__axis-row{display:grid;grid-template-columns:minmax(0,1fr) 46px minmax(0,1fr);gap:8px;align-items:start}',
-    '.wf-kc__axis-side{display:flex;flex-direction:column;gap:6px;min-width:0}',
+    '.wf-kc__axis-row{display:flex;align-items:flex-start;gap:8px}',
+    '.wf-kc__axis-side{display:flex;flex-direction:column;gap:6px;flex:1 1 0;min-width:0}',
     '.wf-kc__axis-side--right{text-align:right;align-items:flex-end}',
     '.wf-kc__axis-end{font-size:13px;font-weight:700;overflow-wrap:anywhere}',
     '.wf-kc__axis-points{display:flex;flex-direction:column;gap:5px;align-items:flex-start}',
@@ -895,7 +904,7 @@ function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1, axisLayout?: Knowle
     '.wf-kc__axis-point{display:inline-flex;align-items:flex-start;gap:5px;font-size:12px;line-height:1.5;color:var(--wf-ink);text-align:left;overflow-wrap:anywhere;background:var(--wf-accent-soft);border-radius:8px;padding:4px 8px}',
     '.wf-kc__axis-side--right .wf-kc__axis-point{text-align:right}',
     '.wf-kc__axis-dot{flex:none;width:7px;height:7px;margin-top:5px;border-radius:50%;background:var(--wf-accent)}',
-    '.wf-kc__axis-track{display:flex;align-items:center;justify-content:space-between;position:relative;align-self:start;height:26px}',
+    '.wf-kc__axis-track{display:flex;align-items:center;justify-content:space-between;position:relative;flex:0 0 46px;height:20px}',
     '.wf-kc__axis-track::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px solid var(--wf-border)}',
     '.wf-kc__axis-track i{position:relative;width:7px;height:7px;border-radius:50%;background:var(--wf-muted)}',
   ].join('');
@@ -955,7 +964,8 @@ function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1, axisLayout?: Knowle
     const evHtml = c.evidenceAnchors.map((anchor, i) => {
       const quote = anchor.quote ? '「' + kcClipText(anchor.quote, 80) + '」' : '锚点 ' + anchor.anchorId;
       const turn = typeof anchor.turn === 'number' ? ' · T' + anchor.turn : '';
-      return '<div class="wf-kc__evidence" data-anchor-id="' + kcXml(anchor.anchorId) + '">证据 ' + (i + 1) + '：' + kcXml(quote + turn) + '</div>';
+      const claim = anchor.kcName ? '对应知识点「' + anchor.kcName + '」' : '未绑定知识点';
+      return '<div class="wf-kc__evidence" data-anchor-id="' + kcXml(anchor.anchorId) + '" data-kc-id="' + kcXml(anchor.kcId || '') + '"><p class="wf-kc__evidence-claim">证据 ' + (i + 1) + ' · ' + kcXml(claim) + '</p><p class="wf-kc__evidence-quote">' + kcXml(quote + turn) + '</p></div>';
     }).join('');
     parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">证据</p>' + evHtml + '</section>');
   }
