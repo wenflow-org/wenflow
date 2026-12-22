@@ -46,13 +46,12 @@
       <!-- 本节终版板书（2026-12-11；2026-12-21 纠正命名）：把课堂最后更新的板书置顶到总结卡首屏。它是板书，不是路径知识图谱，不能冒充图谱。 -->
       <div v-if="finalBoard" id="sec-board" class="completion-section completion-board">
         <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Collection /></span>本节板书</h4>
-        <p class="completion-board__hint">课堂最后一次更新的板书；只含当时写在板上的内容，不代表整课全部内容，也不是路径知识图谱。</p>
         <div class="completion-board__canvas">
           <TeachingFigure :figure="finalBoard" />
         </div>
       </div>
 
-      <!-- 关键收获 / 下一步建议提前到首屏（2026-12-11）：先看「带走什么 & 下次练什么」，量化仪表盘退后折叠 -->
+      <!-- 关键收获 / 课后行动提前到首屏（2026-12-11）：先看「带走什么 & 下次练什么」，量化仪表盘退后折叠 -->
       <div class="completion-duo">
         <div v-if="keyTakeaways.length" id="sec-takeaways" class="completion-section">
           <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Collection /></span>关键收获</h4>
@@ -60,7 +59,7 @@
         </div>
 
         <div id="sec-next" class="completion-section">
-          <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Compass /></span>下一步建议</h4>
+          <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Compass /></span>课后行动</h4>
           <ol v-if="actionPlan.length" class="ordered-list"><li v-for="(item, idx) in actionPlan" :key="`${idx}-${item}`"><MarkdownRenderer :content="item" /></li></ol>
           <div v-else class="section-content"><MarkdownRenderer :content="summary.practiceAdvice" /></div>
         </div>
@@ -100,15 +99,15 @@
       </div>
 
       <!-- 学习数据指标退后并支持按需展开（2026-12-11）：保留全部 3+4 指标卡与 ⓘ 说明，首屏不再被 7 个抽象数字截断阅读流 -->
-      <details v-if="evaluation" class="metrics-fold">
-        <summary class="metrics-fold__summary">
+      <details v-if="evaluation" class="metrics-fold" :open="metricsOpen" @toggle="onMetricsToggle">
+        <summary class="metrics-fold__summary" :aria-expanded="metricsOpen ? 'true' : 'false'">
           <span class="metrics-fold__title"><span class="completion-icon" aria-hidden="true"><DataAnalysis /></span>学习数据指标</span>
           <span class="metrics-fold__pills">
             <span v-for="pill in metricHeadlinePills" :key="pill.label" class="metrics-fold__pill">
               {{ pill.label }} <b>{{ pill.value }}</b><em>{{ pill.level }}</em>
             </span>
           </span>
-          <span class="metrics-fold__hint">展开详情</span>
+          <span class="metrics-fold__hint">{{ metricsOpen ? '收起详情' : '展开详情' }}</span>
         </summary>
         <div class="metrics-fold__body">
           <div id="sec-perf" class="completion-section completion-section--nested">
@@ -152,7 +151,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, onUnmounted, reactive, watch } from 'vue';
+import { computed, h, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 /* element-plus 图标已移除（依赖整体下线）：改用内联 SVG，无依赖、随 currentColor 取色、随字号缩放。
    数据来自本地常量（静态可信标记，不经用户输入）。 */
 const ICONS: Record<string, string> = {
@@ -180,6 +179,9 @@ import { plainMessageHtml } from '@/utils/messageMarkdown';
 import type { ReplanAdvisory, TeachingFigurePayload, WrapupArtifact } from '@/api/aiTeaching';
 import { learnerMetric, longTermMetricLevelOf, longTermStateBandOf } from '@/utils/learnerMetrics';
 
+/* R19：原生 details 展开态未反馈到界面；显式同步 open + aria-expanded + 提示「收起详情」。 */
+const metricsOpen = ref(false);
+function onMetricsToggle(event: Event) { metricsOpen.value = !!(event.target as HTMLDetailsElement | null)?.open; }
 const props = defineProps<{
   topic: string;
   masteredCount: number;
@@ -353,10 +355,12 @@ const sessionMetricCards = computed(() => {
   // 之前用 40/70 自成一档，同一数值在两页被标成「低」和「适中」。
   const sl = s == null ? missingLevel : longTermMetricLevelOf('lss', s * 10);
   const fl = f == null ? missingLevel : longTermMetricLevelOf('lf', f * 10);
+  /* R19：会话 LSS/LF 内部 0–10，展示也统一 ×10 到 0–100，避免与长期值差 10 倍。 */
+  const sDisplay = s == null ? null : Number((s * 10).toFixed(1)); const fDisplay = f == null ? null : Number((f * 10).toFixed(1));
   return [
     { key: 'k', label: '本节掌握增量', value: metricText(k), raw: k, missing: k == null, level: kl.level, tone: kl.tone, desc: '即时学习产出，越高说明本节吸收越充分。' },
-    { key: 's', label: '本节学习压力', value: metricText(s), raw: s, missing: s == null, level: sl.level, tone: sl.tone, desc: '当前课程负荷强度，偏高时建议先复盘。' },
-    { key: 'f', label: '本节疲劳累积', value: metricText(f), raw: f, missing: f == null, level: fl.level, tone: fl.tone, desc: '即时疲劳变化，偏高时适合切换轻任务。' },
+    { key: 's', label: '本节学习压力', value: metricText(sDisplay), raw: sDisplay, missing: sDisplay == null, level: sl.level, tone: sl.tone, desc: '当前课程负荷强度，偏高时建议先复盘。' },
+    { key: 'f', label: '本节疲劳累积', value: metricText(fDisplay), raw: fDisplay, missing: fDisplay == null, level: fl.level, tone: fl.tone, desc: '即时疲劳变化，偏高时适合切换轻任务。' },
   ];
 });
 
@@ -403,7 +407,13 @@ const sanitizeKnowledgeEvidence = (text: string) => text
   /* 2026-11-23 真人测试实锤：裸 \bstatus\b 会把学员 SQL 证据里的列名一起翻译
      （"AND status = 'paid'" → "AND 当前表现 = 'paid'"，DB 原文是对的、页面被改写）。
      只翻「字段名姿态」的 status（后接冒号），SQL 比较/列引用保持原样。 */
-  .replace(/\bstatus\b(?=\s*[:：])/gi, '当前表现');
+  .replace(/\bstatus\b(?=\s*[:：])/gi, '当前表现')
+  /* R19：学员可见证据里不出现审校态/内部字段；只做展示层替换，不改事实与评分。 */
+  .replace(/truthCard(?:\s*Status)?/gi, '本课要点')
+  .replace(/待审校/g, '待确认')
+  .replace(/待证据/g, '待补充')
+  .replace(/试教/g, '练习')
+  .replace(/示例材料/g, '本课材料');
 
 /* 平台已经记进「本节新收获」的点，是契约账本认过的独立证据；模型总结仍可能把它写成
    learning（2026-12-12 全程实录：三个检查点都首次答对，卡头 2/2，列表里却有一条「建议巩固」）。
@@ -495,7 +505,7 @@ const tagClass = (type: string) => ({
   font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink);
 }
 .completion-section { margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: var(--wf-radius-md); }
-/* 关键收获 / 下一步建议 左右双栏（≥1024）：两张卡各只有 3 条短列表，单列满宽时右半边全空。
+/* 关键收获 / 课后行动 左右双栏（≥1024）：两张卡各只有 3 条短列表，单列满宽时右半边全空。
    两栏等高（stretch），语义上「收获 → 怎么练」正好对照。窄屏自动回落单列。 */
 .completion-duo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .completion-duo > .completion-section { margin-bottom: 16px; }
@@ -582,9 +592,9 @@ const tagClass = (type: string) => ({
 .knowledge-head { display: flex; justify-content: space-between; align-items: center; gap: var(--wf-space-2); }
 .knowledge-name { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--ink); }
 .knowledge-evidence { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
-/* 有序列表（关键收获 = 纯文本；下一步建议 = MarkdownRenderer 包装）
-   2026-11-06 修复字号穿帮：下一步建议的正文走 markdown 渲染器，段落自带 17px/宽松行高，
-   于是同一张卡里「关键收获」是 13px、紧邻的「下一步建议」却是 17–18px 大白字——
+/* 有序列表（关键收获 = 纯文本；课后行动 = MarkdownRenderer 包装）
+   2026-11-06 修复字号穿帮：课后行动的正文走 markdown 渲染器，段落自带 17px/宽松行高，
+   于是同一张卡里「关键收获」是 13px、紧邻的「课后行动」却是 17–18px 大白字——
    比它自己的标题（14px）还大。两条列表统一到 14px，并把渲染器内部段落强制继承字号/颜色/行高。 */
 .ordered-list { margin: 0; padding-left: 0; list-style-position: inside; list-style-type: decimal; font-size: calc(14px * var(--mk-fs-scale)); line-height: 1.6; color: var(--ink); }
 .ordered-list li { margin: 0 0 6px; overflow-wrap: anywhere; }
@@ -597,12 +607,6 @@ const tagClass = (type: string) => ({
 .evaluation-line { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink); }
 
 /* 2026-12-11 课后总结页阅读升级：终版知识图、富文本高亮、亮点/改进双栏微卡、指标折叠区 */
-.completion-board__hint {
-  margin: 2px 0 0;
-  font-size: calc(12px * var(--mk-fs-scale));
-  line-height: 1.5;
-  color: var(--muted);
-}
 .completion-board__canvas {
   margin-top: 6px;
 }

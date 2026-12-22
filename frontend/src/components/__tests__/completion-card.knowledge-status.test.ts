@@ -87,10 +87,11 @@ describe('CompletionCard 知识点状态口径', () => {
     expect(tags).toEqual(['已学会', '已学会']);
   });
 
-  it('终版板书区标题是「本节板书」，不冒充路径知识图谱', () => {
+  it('终版板书区只展示板书本身，不再用描述性说明占位', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/components/CompletionCard.vue'), 'utf8');
     expect(src).toContain('本节板书');
     expect(src).not.toContain('本节知识图谱');
-    expect(src).toContain('不是路径知识图谱');
+    expect(src).not.toContain('completion-board__hint');
+    expect(src).not.toContain('课堂最后一次更新的板书');
   });
 });
