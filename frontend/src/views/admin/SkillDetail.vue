@@ -83,7 +83,7 @@
             <div class="mk-section__head">
               <h4 class="mk-section__title">运行指标</h4>
               <!-- R18 口径与总览 Top 5 / Skill 目录全量同源：非虚拟 × 本地 7 自然日 × 目录内 Skill，失败分类同走 classifyFailureKind。 -->
-              <span class="mk-card__meta" title="运行指标统一口径（与总览 Top 5 / Skill 目录同源）：非虚拟账号（含测试/审计，不含虚拟学习者）· 近 7 天 = 本地 7 个自然日（今日 00:00 起往前 6 天）；成功率等剔除上游/基础设施失败与调用方中止">{{ statsRangeLabel }} · 非虚拟账号（不含虚拟学习者） · 统计口径：{{ RATE_BASIS_NOTE }}</span>
+              <span class="mk-card__meta">{{ statsRangeLabel }}</span>
             </div>
             <section class="mk-kpi-grid" aria-label="运行指标">
               <MkKpi label="调用次数" :value="stat.calls" />
@@ -96,10 +96,6 @@
               <MkKpi label="成功率" :value="successRate" :tone="rateTone" :title="`${statsRangeLabel}窗口 · 非虚拟账号（含测试/审计，不含虚拟学习者）；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE}`" />
               <MkKpi label="平均耗时" :value="stat.calls ? fmtMs(stat.avgMs) : '—'" />
             </section>
-            <!-- 2026-12-21 用户「caller_abort 口径分裂：7/2 失败 vs 5/0 失败」：
-                 不改成败率口径（A 方案：剔除 caller_abort），但在 KPI 下把被剔除的条数写成可见对账行——
-                 「原始 7 = 有效 5 + 调用方中止 2」，与下方「最近调用」原始记录逐条对得上。 -->
-            <p v-if="excludedReconcileNote" class="mk-card__note skd-reconcile-note">{{ excludedReconcileNote }}</p>
           </div>
           <!-- 「统计来源：Skill 执行日志」说明行 2026-10-25 撤除（用户「文案去掉」）：
                这行只是把指标从哪张日志表聚合出来的实现细节报给运营，KPI 卡头已有窗口词；
@@ -125,7 +121,7 @@
                      原先这里还挂一句「按时间倒序采样，不是窗口内全量——失败总数看「失败」这一格读数」，
                      是解释取数机制 + 指着同屏另一个元素说话，属解释/注释型，正文已删；
                      那句唯一有用的信息（失败以 KPI 为准）收进「失败」格的 title。 -->
-                <span class="mk-card__meta" title="原始记录：不做成功率剔除，含上游失败与调用方中止；与上方运行指标 KPI 不是同一统计口径">{{ recent.length ? `最近 ${recent.length} 条` : '近 7 天记录' }} · 原始记录（含失败/取消）{{ recentCallerAbortCount ? ` · 其中 ${recentCallerAbortCount} 条调用方中止已取消（不计入上方失败）` : '' }}</span>
+                <span class="mk-card__meta">{{ recent.length ? `最近 ${recent.length} 条` : '近 7 天记录' }}</span>
                 <!-- 排查最常用的一跳（2026-11-11 第二轮）：列表只到单条 Trace，看「全部调用 / 为什么失败」
                      需要按该 Skill 过滤的执行日志。复用 ExecLogs 的 URL 契约（?agent=&range=，AdminConsole
                      由 intent 落 URL），不改后端；单条「看 Trace」仍保留在行上。 -->
@@ -763,20 +759,6 @@ const statsRangeLabel = computed(() => SKILL_STATS_RANGE_LABELS[liveSkillStatsRa
 /** 被成功率口径剔除的条数（与 calls 同源同窗；后端 UnifiedSkillStats 原样透传） */
 const statsExcludedCallerAbort = computed(() => stat.value.excludedCallerAbort || 0)
 const statsExcludedUpstream = computed(() => stat.value.excludedUpstream || 0)
-/** KPI 对账行（2026-12-21 用户「caller_abort 口径分裂：7/2 失败 vs 5/0 失败」）：
-    不改成功率语义（A 方案继续剔除 caller_abort），只把被剔除的条数写出来——
-    原始 7 = 有效 5 + 调用方中止 2，与下方「最近调用」原始记录逐条对得上。 */
-const excludedReconcileNote = computed(() => {
-  const ca = statsExcludedCallerAbort.value
-  const up = statsExcludedUpstream.value
-  if (!ca && !up) return ''
-  const parts = [`原始 ${stat.value.calls + ca + up} 条 = 有效 ${stat.value.calls} 条`]
-  if (ca) parts.push(`调用方中止 ${ca} 条`)
-  if (up) parts.push(`上游/基础设施失败 ${up} 条`)
-  const excludedLabel = [ca ? '调用方中止' : '', up ? '上游/基础设施失败' : ''].filter(Boolean).join('、')
-  const cancelHint = ca ? '（下方「最近调用」原始记录里标为「已取消 · 调用方中止」）' : ''
-  return `${parts.join(' + ')}；${excludedLabel}不计入失败与成功率${cancelHint}`
-})
 /** 头部健康徽章三分态（2026-11-11 困惑测试 #68）：改用 rate-utils 共享阈值
  *  （<90% 异常 / <97% 有失败 / 其余健康），与 Skills 列表、运行时成功率 KPI 同一判据。
  *  此前 `errors>0` 即红，出现「成功率 96.1% 却挂红色异常」的同屏矛盾
@@ -1195,7 +1177,6 @@ const statusDotLabel = (s: string) => (s === 'ok' ? '成功' : s === 'err' ? '�
 function isCallerAbortSpan(s: TraceSpan): boolean {
   return s.errorCategory === 'caller_abort' || String(s.errorCode || '').includes('CALLER_ABORTED')
 }
-const recentCallerAbortCount = computed(() => recent.value.filter(isCallerAbortSpan).length)
 function recentDotLabel(s: TraceSpan): string {
   if (isCallerAbortSpan(s) && s.status !== 'ok') return '已取消'
   return statusDotLabel(s.status)
@@ -1438,7 +1419,6 @@ useEscape(
 .skd-metric-band .mk-kpi-grid :deep(.mk-kpi__label),
 .skd-metric-band .mk-kpi-grid :deep(.mk-kpi__num) { white-space: nowrap; }
 /* KPI 下方的可见对账行（原始 = 有效 + 剔除；2026-12-21 caller_abort 口径对账） */
-.skd-reconcile-note { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
 /* 运行指标降噪（2026-12-14 用户「看能不能降噪一下」）：四个读数原先是四张各自描边、
    各自圆角的白卡，暗色下同一行出现四条竖边 + 四个圆角，读数本身反被框线切碎。
    宽屏改成一条读数带：外框只画一圈，格与格之间一条发丝竖线；窄屏仍回落到

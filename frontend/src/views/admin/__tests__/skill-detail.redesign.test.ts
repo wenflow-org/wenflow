@@ -599,9 +599,10 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     expect(w.find('.skd-metric-band + .mk-card__note').exists()).toBe(false)
     // 统计口径对齐真实窗口（liveSkillStatsMap 默认近 7 天）：不再照抄 meta.stats 的「全量」
     expect(w.text()).toContain('近 7 天')
-    // 2026-12-21 方案 A：KPI 与「最近调用」的差异不再只藏在悬停 title 里
-    expect(w.find('.skd-metric-band').text()).toContain('统计口径：已剔除上游/基础设施失败与调用方中止（caller_abort）')
-    expect(w.text()).toContain('原始记录（含失败/取消）')
+    // 2026-12-22 用户要求删掉口径说明：指标带与最近调用都不再常驻解释段
+    expect(w.find('.skd-reconcile-note').exists()).toBe(false)
+    expect(w.find('.skd-metric-band').text()).not.toContain('统计口径：已剔除')
+    expect(w.text()).not.toContain('原始记录（含失败/取消）')
 
     // 模型与路由（2026-10-19 重排：宿主与设计区块原本各渲染一份同配置的可编辑副本，
     // 现由 RuntimeTab 单点承载，卡名从「模型配置」改为「模型与路由」）
@@ -1140,8 +1141,8 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
 /* 2026-12-21 用户「caller_abort 口径分裂：7/2 失败 vs 5/0 失败」：
    不改变 A 方案（成功率继续剔除 caller_abort），但 KPI 下要能看见被剔除的条数，
    最近调用里 caller_abort 行不再误读成「执行失败 · 调用方中止」而应读「已取消」。 */
-describe('Skill 详情 · caller_abort 口径对账（原始 7 = 有效 5 + 调用方中止 2）', () => {
-  it('KPI 下可见对账行；最近调用把 caller_abort 标为「已取消 · 调用方中止」不算失败', async () => {
+describe('Skill 详情 · caller_abort 行读「已取消」（可见口径说明段已删）', () => {
+  it('KPI 仍按有效调用计；最近调用把 caller_abort 标为「已取消 · 调用方中止」不算失败', async () => {
     // A 方案口径不变：5 次有效 / 0 失败 / 100%；另有 2 条 caller_abort 被成功率口径剔除
     liveSkillStatsMap.value = {
       'skill-a': { calls: 5, errors: 0, avgMs: 900, lastAt: '刚刚', excludedCallerAbort: 2, excludedUpstream: 0 }
@@ -1166,16 +1167,13 @@ describe('Skill 详情 · caller_abort 口径对账（原始 7 = 有效 5 + 调�
     // KPI 数字仍是 A 方案（剔除 caller_abort 后的 5/0/100%），不许被对账改写
     const values = w.findAll('.mk-kpi').map((v) => v.find('.mk-kpi__num').text())
     expect(values.slice(0, 3)).toEqual(['5', '0', '100%'])
-    // KPI 下可见对账行（不是只藏 title）：原始 7 条 = 有效 5 条 + 调用方中止 2 条
-    const note = w.find('.skd-reconcile-note')
-    expect(note.exists()).toBe(true)
-    expect(note.text()).toContain('原始 7 条 = 有效 5 条 + 调用方中止 2 条')
-    expect(note.text()).toContain('调用方中止不计入失败与成功率')
-    expect(w.find('.skd-metric-band').text()).toContain('统计口径：已剔除上游/基础设施失败与调用方中止（caller_abort）')
+    // 2026-12-22 用户要求删掉可见口径说明：KPI 下与最近调用卡头不再常驻对账文案
+    expect(w.find('.skd-reconcile-note').exists()).toBe(false)
+    expect(w.text()).not.toContain('原始 7 条 = 有效 5 条')
+    expect(w.text()).not.toContain('统计口径：已剔除')
+    expect(w.text()).not.toContain('原始记录（含失败/取消）')
 
-    // 最近调用：仍标「原始记录（含失败/取消）」，但同一条 caller_abort 行读「已取消」而不是「执行失败」
-    const meta = w.findAll('.mk-card__meta').find((m) => m.text().includes('原始记录（含失败/取消）'))!
-    expect(meta.text()).toContain('其中 1 条调用方中止已取消（不计入上方失败）')
+    // 最近调用：caller_abort 行仍读「已取消」而不是「执行失败」
     const rows = w.findAll('.skd-call[role="button"]')
     expect(rows.length).toBe(2)
     const cancelled = rows.find((r) => r.text().includes('调用方中止'))!

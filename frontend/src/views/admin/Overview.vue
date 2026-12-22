@@ -235,8 +235,6 @@
                    优先保它完整：id 长到 22 字符以上就不再续别名（别名仍在悬停里）。 -->
               <span class="rankrow__grow" :title="skillNameTitle(s.agentId)">
                 <span class="rankrow__name">{{ skillIdOf(s.agentId) }}<template v-if="skillAliasOf(s.agentId) && skillIdOf(s.agentId).length <= 22"> · {{ skillAliasOf(s.agentId) }}</template></span>
-                <!-- R16 逐行对账：原始 = 有效 + 中止 + 上游（失败/失败率按有效调用） -->
-                <span v-if="topSkillRecon(s)" class="rankrow__recon">{{ topSkillRecon(s) }}</span>
               </span>
               <!-- 占比条（mk-minibar 共享原语）：名次数字只给序，条给「梯队差距」一眼可读；
                    无金银铜——排序徽章是装饰不编码信息。
@@ -482,7 +480,7 @@ import { failureRateTone } from './rate-utils'
 import { RECENT_WINDOW_LABEL } from '@/utils/recentWindow'
 import { formatPct, formatUsd } from './costFormat'
 import { appClockLabel, appTimeZoneLabel } from './appClock'
-import { topSkillRecon, buildFailureTodo, usageFailureCounts } from './overviewRecon'
+import { buildFailureTodo, usageFailureCounts } from './overviewRecon'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 
@@ -1877,7 +1875,6 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 }
 /* R16：名称下的一行对账（原始 = 有效 + 中止 + 上游）；不改三列读数与排序口径。 */
 .rankrow__name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-.rankrow__recon { color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .rankrow--link { cursor: pointer; }
 .rankrow--link:hover .rankrow__grow { color: var(--mk-blue-text); }
 .rankrow__bar { flex: 1 1 72px; min-width: 56px; max-width: 280px; width: auto; }
@@ -2013,8 +2010,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   .rankrow:not(.rankrow--todo) .rankrow__bar { display: none; }
   .rankrow:not(.rankrow--todo) .rankrow__grow { grid-column: 2 / -1; grid-row: 1; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
   .rankrow:not(.rankrow--todo) .rankrow__name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-  .rankrow:not(.rankrow--todo) .rankrow__recon { white-space: normal; overflow: visible; text-overflow: clip; }
-  .rankrow:not(.rankrow--todo) .rankrow__calls { grid-column: 3; grid-row: 2; }
+    .rankrow:not(.rankrow--todo) .rankrow__calls { grid-column: 3; grid-row: 2; }
   .rankrow:not(.rankrow--todo) .rankrow__failed, .rankrow:not(.rankrow--todo) .rankrow__col-failed { grid-column: 4; grid-row: 2; }
   .rankrow:not(.rankrow--todo) .rankrow__rate, .rankrow:not(.rankrow--todo) .rankrow__col-rate { grid-column: 5; grid-row: 2; }
   /* 教学闭环改竖向（2026-12-03 多分辨率走查 P3-5）：三张阶段卡 min-width 138px + 两个 22px

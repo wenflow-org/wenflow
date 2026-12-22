@@ -223,8 +223,9 @@ describe('总览 · 决策信息设计（2026-12-02）', () => {
     expect(row.find('.rankrow__calls').text()).toBe('8');
     expect(row.find('.rankrow__failed').text()).toBe('3');
     expect(row.find('.rankrow__rate').text()).toBe('37.5%');
-    expect(row.find('.rankrow__recon').text()).toBe('原始 18 = 有效 8 + 中止 10');
+    expect(row.find('.rankrow__recon').exists()).toBe(false);
     expect(w.find('.ov-topnote').exists()).toBe(false);
+    expect(w.text()).not.toContain('原始 18 = 有效 8');
 
     const todo = w.findAll('.rankrow--todo').find((t) => t.text().includes('失败'))!;
     expect(todo.text()).toContain('近 7 天日志失败 344 次');

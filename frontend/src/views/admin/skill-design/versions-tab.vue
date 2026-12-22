@@ -24,14 +24,8 @@
         </div>
       </div>
       <div class="sdp-vers__body">
-        <p v-if="variantBasis === 'published'" class="sdp-basis-note">
-          当前口径：每个版本发布（生效）后按版本归因的 Prompt 调用，含上游失败与调用方中止，不做剔除；窗口与上方运行指标 KPI 不同。
-        </p>
-        <p v-else class="sdp-basis-note">
-          同 KPI 窗口与剔除：{{ statsRangeLabel }}（本地自然日桶），{{ RATE_BASIS_NOTE }}；按 Prompt 调用归因（不是 Skill 执行行；账号口径含虚拟学习者，仅窗口/剔除与 KPI 对齐）。
-          上方 KPI 的调用次数（{{ kpiStat.calls }} 次）可能按 Skill 执行行统计，一次执行含多次模型调用时两者次数仍可能不同。
-          <template v-if="variantAligned">本窗 Prompt 调用合计 {{ variantAligned.total.calls }} 次；未归因 {{ variantAligned.unattributed.calls }} 次、其他版本 {{ variantAligned.otherVersions.calls }} 次，可在下方末行对账。</template>
-          <template v-else-if="!variantsLoading">同口径指标读取失败或后端未返回，暂以「—」显示；切回「版本生效后」仍可看原指标。</template>
+        <p v-if="variantBasis === 'kpi' && !variantsLoading && !variantAligned" class="sdp-basis-note">
+          同口径指标读取失败，暂以「—」显示。
         </p>
         <!-- ===== 变体（A/B 实验）：活着的版本，分流按 userId 分桶，指标口径由上方切换 ===== -->
           <p v-if="variantMsg" class="sdp-versions-msg" :class="{ 'is-err': variantErr }">{{ variantMsg }}</p>
@@ -193,7 +187,6 @@ import { toast } from '@/utils/toast'
 import { errText } from './sdp-shared'
 import { formatRate, RATE_BASIS_NOTE } from '../rate-utils'
 import { liveSkillStatsRange, SKILL_STATS_RANGE_LABELS } from '../live'
-import { skillStatOf } from '../store'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 
@@ -222,7 +215,6 @@ interface VariantRow {
 const variantBasis = ref<'published' | 'kpi'>('published')
 const variantAligned = ref<VariantAligned | null>(null)
 const statsRangeLabel = computed(() => SKILL_STATS_RANGE_LABELS[liveSkillStatsRange.value] || '近 7 天')
-const kpiStat = computed(() => skillStatOf(props.skillId))
 const variantsLoading = ref(false)
 const variantBaseline = ref<VariantRow | null>(null)
 const variantArms = ref<VariantRow[]>([])

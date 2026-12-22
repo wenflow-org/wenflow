@@ -70,8 +70,6 @@
         @click="onlyAttention = !onlyAttention"
       />
     </section>
-    <p class="sk-rate-basis">成功率口径（{{ rangeLabel }} · 非虚拟账号，不含虚拟学习者）：{{ RATE_BASIS_NOTE }}。<template v-if="excludedReconcileNote"> {{ excludedReconcileNote }}。</template></p>
-
     <!-- 2026-10-25 起本页只剩目录（读数带与页签当时拆到独立页）；2026-11-01 那个独立页
          整体下线，侧栏 Skill 组只剩「字段流转 / Skill 目录 / 插件」。 -->
 
@@ -740,20 +738,6 @@ const errorCount = computed(() => cards.value.filter((c) => c.health === 'error'
 /* ===== Skill 运营概览（sk-dash：窗口内聚合 + 结论 + KPI） ===== */
 const totalCalls = computed(() => cards.value.reduce((a, c) => a + c.calls, 0))
 const totalErrors = computed(() => cards.value.reduce((a, c) => a + c.errors, 0))
-/* 2026-12-21 用户「caller_abort 口径分裂：7/2 vs 5/0」：成功率口径不变（继续剔除 caller_abort），
-   但把剔除条数在同页写出来——原始 = 有效 + 调用方中止 + 上游失败——执行日志看到的原始数可对账。 */
-const excludedCallerAbortTotal = computed(() => cards.value.reduce((a, c) => a + (c.excludedCallerAbort || 0), 0))
-const excludedUpstreamTotal = computed(() => cards.value.reduce((a, c) => a + (c.excludedUpstream || 0), 0))
-const excludedReconcileNote = computed(() => {
-  const ca = excludedCallerAbortTotal.value
-  const up = excludedUpstreamTotal.value
-  if (!ca && !up) return ''
-  const parts = [`原始 ${totalCalls.value + ca + up} 条 = 有效 ${totalCalls.value} 条`]
-  if (ca) parts.push(`调用方中止 ${ca} 条`)
-  if (up) parts.push(`上游/基础设施失败 ${up} 条`)
-  const label = [ca ? '调用方中止' : '', up ? '上游/基础设施失败' : ''].filter(Boolean).join('、')
-  return `${parts.join(' + ')}；${label}不计入失败与成功率`
-})
 /** 状态条成功率：精度/阈值/兜底走 rate-utils 单点（P1#26：1 位小数，99.9% 不再显示 100%） */
 const overallRateText = computed(() => successRateText(totalCalls.value, totalErrors.value))
 /** 2026-10-04 状态条退役：成功率 KPI tone——rate-utils 的 muted（无分母）对 MkKpi 显空档 */
@@ -1306,7 +1290,6 @@ const primaryCoverageText = computed(() =>
   .sk-agent-tag { font-size: var(--mk-fs-body); padding: 5px 15px; }
 }
 
-.sk-rate-basis { margin: -4px 0 10px; color: var(--mk-faint); font-size: var(--mk-fs-micro); line-height: 1.6; }
 
 /* ================= 暗色模式（D1 补完）：Skill 运行 ================= */
 html[data-theme='dark'] {

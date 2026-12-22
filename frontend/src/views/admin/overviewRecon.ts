@@ -1,15 +1,5 @@
-/** R16 总览 caller_abort 口径统一：逐行对账、Top5 表尾说明与失败待办（从 Overview.vue 拆出）。 */
+/** 总览失败待办（从 Overview.vue 拆出）；逐行/表尾口径说明段已删。 */
 import { computed, type Ref } from 'vue'
-export interface TopSkillReconInput { calls: number; rawCalls?: number; aborted?: number; upstreamFailed?: number }
-
-/** 逐行对账文案：原始调用 = 有效调用 + 中止 + 上游失败；旧快照无 rawCalls 不编造。 */
-export function topSkillRecon(s: TopSkillReconInput): string {
-  if (s.rawCalls == null || s.rawCalls === s.calls) return ''
-  const parts = [`原始 ${s.rawCalls} = 有效 ${s.calls}`]
-  if (s.aborted) parts.push(`中止 ${s.aborted}`)
-  if (s.upstreamFailed) parts.push(`上游 ${s.upstreamFailed}`)
-  return parts.join(' + ')
-}
 
 export interface FailureTodoInput {
   todayFailed: number; failed7d: number; logFailed7d?: number; aborted7d: number; upstreamFailed7d: number

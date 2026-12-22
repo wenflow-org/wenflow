@@ -81,8 +81,9 @@ describe('VersionsTab · 同 KPI 口径切换', () => {
     expect(otherRow.exists()).toBe(true)
     expect(otherRow.findAll('td.mk-num').map((x) => x.text())).toEqual(['1', '0%', '100ms'])
     expect(otherRow.findAll('td.mk-num')[0].attributes('title')).toBe('未归因 1 次；非当前版本 0 次')
-    expect(w.text()).toContain('本窗 Prompt 调用合计 5 次')
-    expect(w.text()).toContain('上方 KPI 的调用次数（3 次）')
+    // 2026-12-22 用户要求删掉可见口径说明段：不再常驻“本窗合计/上方 KPI 次数”解释
+    expect(w.text()).not.toContain('本窗 Prompt 调用合计')
+    expect(w.text()).not.toContain('上方 KPI 的调用次数')
     w.unmount()
   })
 
