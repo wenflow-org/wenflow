@@ -11,29 +11,6 @@ export function topSkillRecon(s: TopSkillReconInput): string {
   return parts.join(' + ')
 }
 
-export interface UsageReconInput {
-  calls7d?: number; effectiveCalls7d?: number; aborted7d?: number; upstreamFailed7d?: number
-  /** R18：Skill 目录全量（非虚拟 × 本地 7 日桶 × 目录内 Skill），与 Skill 目录页累加同源 */
-  skillCalls7d?: number; skillEffectiveCalls7d?: number; skillAborted7d?: number
-  skillUpstreamFailed7d?: number; skillFailed7d?: number; skillCount7d?: number
-}
-
-/** Top5 表尾口径行：规则 + 近 7 天全量对账，保证 18 vs 8/3 这类差异在页面上当场可算。 */
-export function buildTopSkillsBasisNote(u: UsageReconInput | null | undefined): string {
-  if (!u) return ''
-  const parts = ['有效调用 = 原始 − 调用方中止 − 上游失败；失败与失败率按有效调用计（与 Skill 目录/详情同一口径：非虚拟账号 · 本地 7 个自然日）']
-  /* R18：优先用 Skill 目录全量（与目录页累加相等）；旧快照没有该组字段时才退回业务层全量。 */
-  if (u.skillCalls7d != null && u.skillEffectiveCalls7d != null && u.skillAborted7d != null) {
-    const up = u.skillUpstreamFailed7d ?? 0
-    const count = u.skillCount7d != null ? `${u.skillCount7d} 个 ` : ''
-    parts.push(`近 7 天 Skill 目录全量（${count}Skill，不含 path-agent 等编排器）：原始 ${u.skillCalls7d} = 有效 ${u.skillEffectiveCalls7d} + 中止 ${u.skillAborted7d}${up ? ` + 上游 ${up}` : ''}`)
-  } else if (u.effectiveCalls7d != null && u.aborted7d != null) {
-    const up = u.upstreamFailed7d ?? 0
-    parts.push(`近 7 天业务层全量（非虚拟账号，含编排器等非 Skill 调用方）：原始 ${u.calls7d} = 有效 ${u.effectiveCalls7d} + 中止 ${u.aborted7d}${up ? ` + 上游 ${up}` : ''}`)
-  }
-  return parts.join('。')
-}
-
 export interface FailureTodoInput {
   todayFailed: number; failed7d: number; logFailed7d?: number; aborted7d: number; upstreamFailed7d: number
   rawFailed7d: number; failingTopSkillCount: number; onToday: () => void; onJump: () => void

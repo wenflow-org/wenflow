@@ -275,7 +275,6 @@
           <!-- 0 行空态（2026-10-24 用户「最近事件设计有问题」同页同律）：不落在卡底，
                改为在卡内剩余高度居中，与同页另两张卡的 0 行态同一形态 -->
           <MkEmptyState v-if="!data.topSkills.length" class="ov-card__empty" :title="`${RECENT_WINDOW_LABEL}暂无调用`" />
-          <p v-if="data.topSkills.length && topSkillsBasisNote" class="ov-topnote">{{ topSkillsBasisNote }}</p>
         </div>
       </div>
 
@@ -485,7 +484,7 @@ import { failureRateTone } from './rate-utils'
 import { RECENT_WINDOW_LABEL } from '@/utils/recentWindow'
 import { formatPct, formatUsd } from './costFormat'
 import { appClockLabel, appTimeZoneLabel } from './appClock'
-import { topSkillRecon, buildTopSkillsBasisNote, buildFailureTodo, usageFailureCounts } from './overviewRecon'
+import { topSkillRecon, buildFailureTodo, usageFailureCounts } from './overviewRecon'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 
@@ -1379,7 +1378,6 @@ function topBarWidths(s: { calls: number; failed: number }) {
   const failedPct = calls > 0 ? (failed / calls) * totalPct : 0;
   return { success: `${totalPct - failedPct}%`, failed: `${failedPct}%` };
 }
-const topSkillsBasisNote = computed(() => buildTopSkillsBasisNote(data.value?.usage));
 /** Top5 行 agentId 形如 "skill:goal-conversation"（agent_call_logs 口径）；Skill 详情二级页
     与四个只读端点（effective-prompt / skill-model-configs / field-routings / prompt-lab-core）
     都按注册表裸 id 取数——直接透传前缀会让子视图全线 404/400/500、指标恒 0（FN8）。
@@ -1889,8 +1887,6 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 /* R16：名称下的一行对账（原始 = 有效 + 中止 + 上游）；不改三列读数与排序口径。 */
 .rankrow__name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .rankrow__recon { color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-/* Top 5 表尾口径行：与卡内读数同一档微字，安静但不进 hover。 */
-.ov-topnote { margin: 8px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.5; }
 .rankrow--link { cursor: pointer; }
 .rankrow--link:hover .rankrow__grow { color: var(--mk-blue-text); }
 .rankrow__bar { flex: 1 1 72px; min-width: 56px; max-width: 280px; width: auto; }
