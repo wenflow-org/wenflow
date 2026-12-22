@@ -761,8 +761,8 @@ export async function applyTimeoutWrapupFallback(sessionId: string): Promise<voi
             status: claimMastered ? 'review' : p.status,
             progress: claimMastered ? Math.min(p.progress ?? 0, 90) : (p.progress ?? 0),
             evidence: claimMastered
-              ? '本次会话未生成课堂证据，此为知识看板快照，建议课后自测确认。'
-              : '本次会话未完成确认，此条仍需通过练习确认。',
+              ? '这条先按知识看板上的进度保留；建议课后自测确认是否真的掌握。'
+              : '这条暂时还没在课堂上确认；建议用一道小题再确认。',
           };
         }),
         keyTakeaways: [] as string[],

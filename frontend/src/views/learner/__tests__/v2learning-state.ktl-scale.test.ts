@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import V2LearningState from '../V2LearningState.vue';
+import { metricsAPI } from '@/api/metrics';
 
 const getMock = vi.hoisted(() => vi.fn());
 
@@ -63,6 +64,19 @@ describe('学习状态：KTL 按 0–100 展示刻度分档', () => {
     const ktl = w.findAll('.vitals__item').find((n) => n.text().includes('学习负荷'));
     expect(ktl?.text()).toContain('较低');
     expect(ktl?.text()).not.toContain('偏高');
+    w.unmount();
+  });
+
+  it('R20：同值 58 的学习负荷与学习疲劳都标「适中」（疲劳不再标「较低」）', async () => {
+    vi.mocked(metricsAPI.getCurrentState).mockResolvedValueOnce({ lss: 40, ktl: 58, lf: 58, lsb: 0, mature: true } as never);
+    const w = mount(V2LearningState);
+    await flushPromises();
+    const items = w.findAll('.vitals__item');
+    const load = items.find((n) => n.text().includes('学习负荷'));
+    const fatigue = items.find((n) => n.text().includes('学习疲劳'));
+    expect(load?.text()).toContain('适中');
+    expect(fatigue?.text()).toContain('适中');
+    expect(fatigue?.text()).not.toContain('较低');
     w.unmount();
   });
 

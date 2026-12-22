@@ -37,7 +37,7 @@ export function resolveGraphLabelWrap(args: {
 }
 
 type ZRenderEl = { z2?: number; markRedraw?: () => void; traverse?: (cb: (el: ZRenderEl) => void) => void }
-type GraphViewLike = { _lineDraw?: { group?: ZRenderEl } }
+type GraphViewLike = { _lineDraw?: { group?: ZRenderEl }; _symbolDraw?: { group?: ZRenderEl } }
 
 /**
  * 连线层降到节点/标签层之下（P2 虚线穿字，2026-12-20 暗色复测修正）。
@@ -50,7 +50,7 @@ type GraphViewLike = { _lineDraw?: { group?: ZRenderEl } }
  * view._lineDraw 是 ECharts 私有面（与 getModel/getSeriesByIndex 同一档），取不到就
  * 静默跳过——标签仍有不透明底衬兜底。每次 setOption 后都要重新调（重建会换元素）。
  */
-export function lowerLinkLayer(chart: unknown) {
+function lowerLinkLayerNow(chart: unknown) {
   try {
     const c = chart as {
       getModel?: () => { getSeriesByIndex?: (i: number) => unknown }
@@ -59,13 +59,24 @@ export function lowerLinkLayer(chart: unknown) {
     }
     const seriesModel = c.getModel?.()?.getSeriesByIndex?.(0)
     if (!seriesModel) return
-    const group = c.getViewOfSeriesModel?.(seriesModel)?._lineDraw?.group
-    if (!group) return
+    const view = c.getViewOfSeriesModel?.(seriesModel)
+    const lineGroup = view?._lineDraw?.group
+    const symbolGroup = view?._symbolDraw?.group
+    if (!lineGroup && !symbolGroup) return
     let changed = false
-    group.traverse?.((el) => {
+    lineGroup?.traverse?.((el) => {
       // 只改有 z2 的 displayable 叶子（ec-line/path/箭头）；Group 无 z2，设了也进不了排序
       if (typeof el.z2 === 'number' && el.z2 !== -1) {
         el.z2 = -1
+        el.markRedraw?.()
+        changed = true
+      }
+    })
+    /* R20：再把节点+标签层抬到 z2=1。即使个别后建/换建的连线叶子没被上面的 traverse 抓到
+       （默认 z2=0），也仍落在标签之下，不靠私有连线层是否完整来保底。 */
+    symbolGroup?.traverse?.((el) => {
+      if (typeof el.z2 === 'number' && el.z2 < 1) {
+        el.z2 = 1
         el.markRedraw?.()
         changed = true
       }
@@ -78,6 +89,23 @@ export function lowerLinkLayer(chart: unknown) {
   } catch {
     /* 私有视图面取不到时退回默认层序（标签底衬仍挡字心） */
   }
+}
+
+/**
+ * R20：ECharts 在 setOption 后可能于布局/动画帧重建连线叶子，只同步压低一次会被新元素覆盖；
+ * 在下一帧与 500ms 后再压一次（同一 chart 去重）。用户实测 8 节点/10 关系虚线仍穿字时的兜底。
+ */
+const relowerScheduled = new WeakSet<object>();
+export function lowerLinkLayer(chart: unknown) {
+  lowerLinkLayerNow(chart);
+  if (!chart || typeof chart !== 'object' || relowerScheduled.has(chart)) return;
+  relowerScheduled.add(chart);
+  const again = () => { relowerScheduled.delete(chart as object); lowerLinkLayerNow(chart); };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => { lowerLinkLayerNow(chart); requestAnimationFrame(again); });
+  }
+  const timer = setTimeout(again, 500) as unknown as { unref?: () => void };
+  if (typeof timer?.unref === 'function') timer.unref();
 }
 
 /** 掌握度四档 → 图例同一 token（MkGraphExplorer .mk-ge__stat--{ok,mid,weak,none} i 用的就是这四个）。 */

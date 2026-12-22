@@ -596,7 +596,7 @@ const ariaLabel = computed(() => {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(15, 23, 42, 0.72);
+  background: rgba(15, 23, 42, 0.94);
   cursor: zoom-out;
 }
 .figure-zoom__canvas {
@@ -620,7 +620,7 @@ const ariaLabel = computed(() => {
 }
 .figure-zoom__btn {
   position: absolute;
-  top: 16px;
+  top: calc(16px + var(--wf-anb-h, 0px));
   right: 20px;
   padding: 6px 14px;
   border: 1px solid rgba(255, 255, 255, 0.4);

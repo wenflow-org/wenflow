@@ -500,7 +500,7 @@ function buildFallbackSummary(input: SessionWrapupInput): SessionWrapupSummary {
     // D9（A/B 报告 2026-10-13）：兜底总结没有任何课堂证据，不得把知识看板的 mastered/100
     // 原样搬出来当"已学会"——那等于无证据宣称掌握。如实陈述"以看板快照为准，需课后自测确认"。
     knowledgeSummary: total > 0
-      ? `本节共涉及${total}个知识点，系统未能从课堂记录生成证据，条目状态以知识看板快照为准。`
+      ? `本节共涉及${total}个知识点。先按你知识看板上的进度整理；是否真正掌握，建议课后用一道小题自测确认。`
       : '本节未记录可评估的知识点。',
     practiceAdvice,
     learningEvaluation: '本节课的学习回顾已整理完成，建议根据当前掌握情况继续推进下一步学习。',
@@ -515,15 +515,15 @@ function buildFallbackSummary(input: SessionWrapupInput): SessionWrapupSummary {
         // fallback 总结不做课堂证据证词（2026-10-10 评审）：此路径本就没能从课堂记录取证，
         // 旧文案「从这节课的表达和应用来看…」属编造证词；如实标注为看板快照。
         evidence: claimMastered
-          ? '系统未能从课堂记录生成证据，此为知识看板快照，建议课后自测确认。'
-          : '系统未能生成课堂证据，此条仍需通过练习确认。',
+          ? '这条先按知识看板上的进度保留；建议课后自测确认是否真的掌握。'
+          : '这条暂时还没在课堂上确认；建议用一道小题再确认。',
       };
     }),
-    keyTakeaways: ['完成本节学习回顾', '已整理知识点掌握情况'],
-    actionPlan: ['继续完成下一步练习', '对不稳知识点做针对性复盘'],
+    keyTakeaways: ['梳理了本节涉及的知识点', '记下了需要课后自测确认的部分'],
+    actionPlan: ['从本节知识点里挑一个，合上材料用自己的话讲一遍，再对照知识看板确认。', '用一道新题自测，确认是否能独立做对。'],
     evaluationHighlights: {
-      strengths: ['课堂内容已被系统整理，已形成后续复盘基础'],
-      improvements: ['本次未能从课堂记录生成掌握证据，建议课后自测确认各知识点状态'],
+      strengths: ['已完成本节内容的梳理与记录'],
+      improvements: ['建议课后用一道小题自测，确认哪些已经真正掌握'],
     },
     metricInterpretation: {
       session: '本节课总结已生成。',

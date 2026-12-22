@@ -46,10 +46,14 @@ function isDegradedWrapup(wrapup: unknown): boolean {
   const w = wrapup as Record<string, unknown> | null;
   if (!w) return false;
   if (w.status === 'summary-only') return true;
+  /* R20：与前端 wrapupSummaryDegraded/evaluationDegraded 同口径，兼容只写顶层 summarySource/evaluationSource 的旧/部分产物；
+     否则前端看得到「重新生成完整总结」按钮，后端守卫却答「未退化，无需重生成」。 */
+  if (w.summarySource === 'fallback') return true;
+  if (w.evaluationSource === 'unavailable' || w.evaluationSource === 'failed') return true;
   const sources = (w.sources && typeof w.sources === 'object'
     ? w.sources
     : undefined) as Record<string, unknown> | undefined;
-  return String(sources?.summary || '').includes('fallback') || sources?.evaluation === 'unavailable';
+  return String(sources?.summary || '').includes('fallback') || sources?.evaluation === 'unavailable' || sources?.evaluation === 'failed';
 }
 
 type RegenTarget =

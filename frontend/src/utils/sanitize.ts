@@ -20,7 +20,7 @@ const SANITIZE_CONFIG = buildAiContentSanitizeConfig();
  * （如「**问题…知道。**接下来」），星号原样露给学员。补一个空格让收尾可闭合；
  * 只在「中文标点 + ** + 字母/数字」这一边界生效，不改其余 markdown。
  */
-function normalizeCjkBoldBoundary(text: string): string {
+export function normalizeCjkBoldBoundary(text: string): string {
   return text.replace(/([。！？；：」』）])\*\*(?=[\p{L}\p{N}])/gu, '$1** ');
 }
 

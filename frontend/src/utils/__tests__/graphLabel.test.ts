@@ -36,6 +36,11 @@ describe('知识图谱标签折行', () => {
     expect(b).toBe('区分we find \nthat结果句与\nsuggest结\n论句');
   });
 
+  it('R20：中文按自然词折行，不拆「答案」「中的」——8 节点宽画布 14 字/行', () => {
+    expect(wrapGraphLabel('早期本原追问共享同一问题而答案分歧', 14, 2)).toBe('早期本原追问共享同一问题而\n答案分歧')
+    expect(wrapGraphLabel('笛卡尔把确定性根基转向怀疑中的我', 14, 2)).toBe('笛卡尔把确定性根基转向怀疑\n中的我')
+  })
+
   it('四行仍装不下才在最后一行省略，前三行不加', () => {
     const lines = wrapGraphLabel('流水线固定输入输出后的可重复执行与对数化核算口径一致性', 6, 4).split('\n');
     expect(lines).toHaveLength(4);

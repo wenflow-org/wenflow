@@ -51,7 +51,8 @@ describe('teaching-wrapup fallback：无证据不标 mastered（A/B 报告 D9）
     const mastered = result.summary.knowledgeItems.find((item) => item.name === '信度');
     expect(mastered?.status).toBe('review');
     expect(mastered?.progress).toBeLessThanOrEqual(90);
-    expect(mastered?.evidence).toContain('知识看板快照');
+    expect(mastered?.evidence).toContain('知识看板');
+    expect(mastered?.evidence).not.toContain('系统未能');
 
     // 非 mastered 条目原样保留
     const learning = result.summary.knowledgeItems.find((item) => item.name === '效度');
@@ -60,7 +61,8 @@ describe('teaching-wrapup fallback：无证据不标 mastered（A/B 报告 D9）
 
     // 不再宣称"N 个已经学会"
     expect(result.summary.knowledgeSummary).not.toContain('已经学会');
-    expect(result.summary.knowledgeSummary).toContain('知识看板快照');
+    expect(result.summary.knowledgeSummary).toContain('知识看板');
+    expect(result.summary.knowledgeSummary).not.toContain('系统未能');
   });
 
   it('progress=100 的 mastered 也不会以 100 出现（封顶 90）', async () => {

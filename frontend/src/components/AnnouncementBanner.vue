@@ -277,4 +277,8 @@ body:has(.mk-modal) .anb,
 body:has(.goal .overlay) .anb {
   z-index: 0;
 }
+/* R20：教学图放大层打开时，顶部公告横幅整条隐藏，关闭键不再与横幅 × 在同一角叠放。 */
+body:has(.figure-zoom) .anb {
+  visibility: hidden;
+}
 </style>

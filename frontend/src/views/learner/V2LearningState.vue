@@ -736,7 +736,10 @@ function toneOf(key: MetricKey, v: number, mature?: boolean, ktl?: number | null
     if (v <= 75) return { tone: 'amber', color: 'var(--amber-ink)', note: '偏高' };
     return { tone: 'red', color: 'var(--red-ink)', note: '过高' };
   }
-  if (v <= 60) return { tone: 'green', color: 'var(--green-ink)', note: '较低' };
+  /* 2026-12-22 R20：LF 58 不再写「较低」，与同值 KTL 的「适中」同档（≤40 较低 / 41–60 适中 / 61–85 偏高 / >85 过高；
+     60 仍是后端疲劳警戒线，tone 变 warn 与 completion-card/learnerMetrics 的 LF 口径一致）。 */
+  if (v <= 40) return { tone: 'green', color: 'var(--green-ink)', note: '较低' };
+  if (v <= 60) return { tone: 'blue', color: 'var(--blue-deep)', note: '适中' };
   if (v <= 85) return { tone: 'amber', color: 'var(--amber-ink)', note: '偏高' };
   return { tone: 'red', color: 'var(--red-ink)', note: '过高' };
 }

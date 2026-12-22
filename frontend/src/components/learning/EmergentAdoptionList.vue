@@ -27,6 +27,11 @@ function kindLabel(kind: string): string {
   return KIND_LABEL[kind] || kind || '';
 }
 
+/** R20：claim 来自模型/学习者原话，偶有 **加粗** 标记；该列表按纯文本展示，不把星号原样露给学员。 */
+function plainClaim(text: string): string {
+  return String(text || '').replace(/\*\*([^*]+)\*\*/g, '$1');
+}
+
 /** 锚点展示口径与候选图谱面板一致：只有 anchorNodeId 非空才算已挂接；未命中的 anchorKc 只作弱提示。 */
 function anchorText(item: AdoptableEmergentCandidate): string {
   if (item.anchorNodeId && item.anchorNodeLabel) return `锚点：${item.anchorNodeLabel}`;
@@ -62,7 +67,7 @@ function anchorText(item: AdoptableEmergentCandidate): string {
           <span class="eac-item__label">{{ item.label }}</span>
           <span class="eac-tag eac-tag--pending">待验证</span>
         </label>
-        <p v-if="item.claim" class="eac-item__claim">{{ item.claim }}</p>
+        <p v-if="item.claim" class="eac-item__claim">{{ plainClaim(item.claim) }}</p>
         <blockquote v-if="item.quote" class="eac-item__quote">“{{ item.quote }}”</blockquote>
         <p class="eac-item__meta">
           <span v-if="kindLabel(item.kind)" class="eac-tag">{{ kindLabel(item.kind) }}</span>
