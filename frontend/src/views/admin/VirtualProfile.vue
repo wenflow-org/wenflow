@@ -383,12 +383,6 @@
               compact
             />
 
-            <!-- 口径披露（#76）：表内只渲染有记忆痕迹的概念（后端按保留率排序截断到 8 条）。
-                 2026-12-09：卡头已不再报「共 N 条」（两个量纲挤一行），由本条承担截断披露。 -->
-            <p v-if="memoryPoolRows.length && memoryCount > memoryPoolRows.length" class="vp-memory__pool-note">
-              仅展示有记忆痕迹的最近 {{ memoryPoolRows.length }} 个概念（共 {{ memoryCount }} 条痕迹），账号级明细见「记忆与复习」
-            </p>
-
             <!-- 记忆保持曲线（Q2/Q8）：到期 / 已掌握概念的保留率随天数衰减 -->
             <div v-if="memoryCurveConcepts.length" class="vp-memory__group">
               <div class="vp-memory__group-head">
@@ -619,7 +613,6 @@ const {
   memoryLoadFailed,
   memoryEmpty,
   memoryPoolRows,
-  memoryCount,
   memoryCompleted,
   memoryCurveConcepts,
   memoryChartLegend,
@@ -983,14 +976,6 @@ watch(liveRefreshSeq, () => {
   white-space: nowrap;
 }
 .vp-memory__curve-now.is-due { color: var(--mk-amber); font-weight: 700; }
-/* 记忆池口径披露（#76）：表内行数 ≠ 卡头四桶合计时说明差别 */
-.vp-memory__pool-note {
-  margin: 8px 0 0;
-  padding: 0 18px;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
-  line-height: 1.6;
-}
 .vp-memory__completed {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
