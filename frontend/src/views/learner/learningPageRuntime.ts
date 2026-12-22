@@ -134,6 +134,8 @@ export interface LearningPageLinks {
   applyTurnResult(r: TurnPayload, aiMsg?: TurnBubble): Promise<void>;
   /** settlement：结算 / 结束 / 重开（回合完课信号、检查点完课信号、收束卡接受都经它落地） */
   finish(action: FinishAction, opts?: FinishOptions): Promise<void>;
+  /** settlement：契约缺口时「继续练习」——针对缺口 KC 发一条练习请求，真的再开一轮 */
+  continuePractice(): Promise<void>;
   /** session：检查点讲解气泡复用流式气泡机制 */
   appendExplanationDelta(delta: string): void;
   settleExplanation(fullText: string): void;
@@ -336,6 +338,7 @@ export function createLearningPageRuntime(input: {
     links: {
       applyTurnResult: () => Promise.reject(notWired('applyTurnResult')),
       finish: () => Promise.reject(notWired('finish')),
+      continuePractice: () => Promise.reject(notWired('continuePractice')),
       appendExplanationDelta: () => { throw notWired('appendExplanationDelta'); },
       settleExplanation: () => { throw notWired('settleExplanation'); },
       reconcileFromServer: () => Promise.reject(notWired('reconcileFromServer')),

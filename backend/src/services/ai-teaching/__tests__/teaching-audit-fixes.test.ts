@@ -489,6 +489,16 @@ describe('P0-6 close 补证恢复：契约未达 + 终检不可用不再不可�
     expect(capped.state.contractRepairUsed).toBe(false)
   })
 
+  it('2026-12-22：dialogue close 契约未达（无终检）→ 下一次学员继续时重开 transfer 补证一次', () => {
+    const contract = contractOf({ coreKcs: [KCS[0], KCS[1]], minIndependentEvidence: 1 })
+    const view = resolveLessonPhaseTurn(closeState({ profile: 'dialogue', exploratory: true, phaseTurns: 2, totalTurns: 8, segments: SEGMENTS.slice(0, 2), segment: 2 }), phaseContext({
+      contract, segments: SEGMENTS.slice(0, 2), teachingTurns: 8, exploratory: true,
+      evidence: [indepEvidence('kc-1', KCS[0].name)],
+    }))!
+    expect(view.state).toMatchObject({ phase: 'transfer', profile: 'dialogue', contractRepairUsed: true })
+    expect(view.state.lastAdvance).toMatchObject({ from: 'close', to: 'transfer', reason: 'contract_repair' })
+  })
+
   it('contractGapDirective：非检查阶段保留缺口提醒但不硬塞「本轮必须出题」；检查阶段保留完整出题指令', () => {
     const contract = contractOf()
     const previousReport = {

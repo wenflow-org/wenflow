@@ -31,6 +31,7 @@ vi.mock('@/utils/api', () => ({
 }));
 
 vi.mock('@/api/aiTeaching', () => ({
+  createTeachingIdempotencyKey: (scope: string) => `${scope}:test-key`,
   aiTeachingAPI: {
     startSession: api.startSession,
     startReviewSession: vi.fn(),
@@ -446,20 +447,26 @@ describe('#115 结算进度与成功后的反馈入口', () => {
       messages: [{ role: 'assistant', content: '我们收个尾。', timestamp: new Date().toISOString() }],
       knowledgePoints: [{ id: 'kp1', name: '核心点A', status: 'learning' }],
       state: {
-        lessonPhase: { phase: 'close', profile: 'compact', segments: [], passedPhases: [] },
+        lessonPhase: { phase: 'close', profile: 'compact', segments: [], passedPhases: [], gapKcs: ['核心点A'] },
         sessionArtifacts: {
           lessonContract: { coreKcs: [{ name: '核心点A' }], minIndependentEvidence: 0, minTurns: 0 },
-          lessonReport: { met: false, coveredKcs: [], independentCount: 0, teachingTurns: 1, exitTicket: { asked: false }, reasons: [] },
+          lessonReport: { met: false, coveredKcs: [], missingKcs: ['核心点A'], independentCount: 0, teachingTurns: 1, exitTicket: { asked: false }, reasons: [] },
         },
       },
     });
     const w = await mountPage();
     expect(w.find('.ready--blocked').exists(), '应显示缺口卡而不是完成入口').toBe(true);
-    expect(w.find('.ready--blocked').text()).toContain('还有 1 个重点需要练习');
+    expect(w.find('.ready--blocked').text()).toContain('老师已收束，但还差 1 个学习目标');
+    expect(w.find('.ready--blocked').text()).toContain('核心点A');
+    expect(w.find('.ready--blocked').text()).toContain('提前结束（不计完成）');
     expect(w.find('.ready__go').text()).toBe('继续练习');
+    expect(w.find('.ready__secondary').text()).toBe('提前结束（不计完成）');
     expect(w.find('.learn__finishbtn').exists(), '缺 1 个核心 KC 时不应摆完成入口').toBe(false);
+    api.streamSendMessage.mockResolvedValue({ revision: 2, aiResponse: '好，我们针对核心点A再练一道。' });
     await w.find('.ready__go').trigger('click');
     await flushPromises();
+    expect(api.streamSendMessage, '继续练习要真的发一轮针对缺口的练习请求').toHaveBeenCalled();
+    expect(String(api.streamSendMessage.mock.calls[0]?.[1] || '')).toContain('核心点A');
     expect(api.finalizeSessionReliably).not.toHaveBeenCalled();
     expect(askConfirm).not.toHaveBeenCalled();
     await w.find('.imm-menu__btn').trigger('click');
@@ -468,9 +475,16 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     await complete!.trigger('click');
     await flushPromises();
     expect(w.find('.gate').exists()).toBe(true);
-    expect(w.find('.gate').text()).toContain('本节还差几个练习');
-    expect(w.find('.gate').text()).toContain('还有 1 个重点需要练习');
+    expect(w.find('.gate').text()).toContain('老师已收束，但还差 1 个学习目标');
+    expect(w.find('.gate').text()).toContain('核心点A');
     expect(api.finalizeSessionReliably).not.toHaveBeenCalled();
+    // 缺口卡还给「提前结束（不计完成）」出口：老师已收束但契约没达成时，学员不能被困在课堂。
+    await w.find('.gate__close').trigger('click');
+    api.finalizeSessionReliably.mockResolvedValueOnce({ status: 'completed', revision: 3, session: { status: 'completed' }, finalization: { taskCompletion: 'skipped' }, wrapup: { summary: { topicSummary: '本次学习已记录。' } } });
+    await w.find('.ready__secondary').trigger('click');
+    await flushPromises();
+    await flushPromises();
+    expect((api.finalizeSessionReliably.mock.calls.at(-1)?.[1] as Record<string, unknown>)).toMatchObject({ action: 'end_only' });
     w.unmount();
   });
 

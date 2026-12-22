@@ -14,7 +14,7 @@ import { useCheckpointFlow } from './useCheckpointFlow';
 import { useEvidenceTruthTable } from './useEvidenceTruthTable';
 import type { LessonPhaseName, LessonPhaseStatePayload, LessonPhaseSummary } from '@/api/aiTeaching';
 import { nowTime } from './learningChat';
-import { resolveClosureGateCopy, shouldShowFinishGapBanner } from './closureGate';
+import { END_WITHOUT_FINISH_LABEL, resolveClosureGateCopy, shouldShowFinishGapBanner } from './closureGate';
 import { formatIndependentProgressLabel, isOverloadRelaxedReport, resolveEffectiveRequiredIndependent } from './lessonProgress';
 import { useKnowledgePanel } from './learningKp';
 import type { LearningPageFrame } from './useLearningPageFrame';
@@ -129,6 +129,12 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     /* composer 出口（2026-11-28 走查）：只 focus 不滚动——输入框常在视口外，导师的
        课末题又被留在消息流底部，点击后页面纹丝不动，读作「按钮没反应」。复用
        goAnswerFinishGate：把最后一条教师消息带回视野 + 焦点交给输入框，两件事都有可见变化。 */
+    /* 2026-12-22：契约缺口时「继续练习」不能只 focus（老师已收束时 focus 毫无意义）——
+       交给 settlement 的 continuePractice，发一条针对缺口 KC 的练习请求，真的再开一轮。 */
+    if (block.code === 'LESSON_CONTRACT_NOT_MET' && links.continuePractice) {
+      void links.continuePractice();
+      return;
+    }
     goAnswerFinishGate()
   }
 
@@ -534,16 +540,34 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     if (exitTicketUnpassed.value) items.push('课末检查还没通过，再试一次');
     return items;
   });
-  const finishBlockedTitle = computed(() =>
-    exitTicketUnpassed.value ? '课末检查还没通过' : '本节还差几个练习'
-  )
+  const finishGapKcNames = computed(() => {
+    const names = lessonPhase.value?.gapKcs?.length ? lessonPhase.value.gapKcs : (lessonReport.value?.missingKcs || []);
+    return names.map((name) => String(name || '').trim()).filter(Boolean);
+  });
+  const finishBlockedTitle = computed(() => {
+    if (exitTicketUnpassed.value) return '课末检查还没通过';
+    if (lessonPhase.value?.phase === 'close') {
+      const n = finishGapKcNames.value.length || gapKcCount.value;
+      return n ? `老师已收束，但还差 ${n} 个学习目标` : '老师已收束，但还差学习目标';
+    }
+    return '本节还差几个练习';
+  })
   const finishBlockedText = computed(() => {
     const items = finishMissingItems.value;
-    if (!items.length) return '继续完成课堂要求的检查后即可完成本节。';
+    const gapNames = finishGapKcNames.value;
+    const closed = lessonPhase.value?.phase === 'close';
+    if (!items.length) {
+      return closed ? `老师已收束，但核心学习目标还没达成。可以点「继续练习」再练一轮；也可以「${END_WITHOUT_FINISH_LABEL}」。` : '继续完成课堂要求的检查后即可完成本节。';
+    }
     if (canCompleteLesson.value) {
       return `${items.join('，')}。你可以继续补充，也可以直接点「完成本节」并确认结算；缺口会如实留在报告里。`;
     }
-    return `${items.join('，')}。完成这些就可以结束本节。`;
+    if (closed) {
+      const gap = gapNames.length ? `还差：${gapNames.join('、')}。` : `${items.join('，')}。`;
+      return `老师已收束，但${gap}你可以点「继续练习」针对这个点再练一轮；也可以「${END_WITHOUT_FINISH_LABEL}」，不计入完成。`;
+    }
+    const gap = gapNames.length ? `还差：${gapNames.join('、')}。` : '';
+    return `${items.join('，')}。${gap}完成这些就可以结束本节。`;
   })
   /* 结束提示（2026-11-20 用户走查）：满足完课条件后只在页头多一颗「完成」，
      对话里没有任何「这节课可以收了」的提示，学员会以为老师还在布置下一步。

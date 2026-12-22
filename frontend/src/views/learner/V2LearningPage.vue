@@ -118,7 +118,7 @@
         @dismiss-checkpoint="dismissCheckpoint" @open-peer-by-user="openPeerByUser"
         @jump-to-settle-gate="jumpToSettleGate" @settle-anyway="settleAnyway" @end-session="endSession"
         @dismiss-settle-gate="dismissSettleGate" @complete-and-settle="completeAndSettle"
-        @go-answer-finish-gate="goAnswerFinishGate" @send="send" @stop-generation="stopGeneration"
+        @go-answer-finish-gate="goAnswerFinishGate" @continue-practice="continuePractice" @send="send" @stop-generation="stopGeneration"
         @pick-images="pickImages" @pick-image-files="onPickImageFiles" @composer-paste="onComposerPaste"
         @remove-pending-image="removePendingImage" @go-evaluation="goEvaluation"
         @start-extension="startExtension" @back="goBack" @cancel-redirect="cancelEvaluationRedirect"
@@ -302,7 +302,7 @@ const {
   editingMsgId, editingText, canEditMessage, startEdit, cancelEdit, saveEdit, regenerateMessage,
 } = turn;
 const {
-  completeAndSettle, settleAnyway, goToFeedback, endSession, pauseAndLeave, restart, finishHint,
+  completeAndSettle, settleAnyway, continuePractice, goToFeedback, endSession, pauseAndLeave, restart, finishHint,
   goBack, goEvaluation,
 } = settlement;
 </script>

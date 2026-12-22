@@ -631,7 +631,10 @@ export function resolveLessonPhaseTurn(
     if (advanceReason !== 'overload_downgrade') {
       // 原 Issue 409：close 阶段契约未达，且终检通道已不能再补证（已通过但仍缺 KC /
       // 失败次数用尽 / 超时一直发不出题）→ 一次性重开补证，避免 close 不可逆锁死。
-      const exitTicketUnavailable = state.profile !== 'dialogue' && (
+      // 2026-12-22：dialogue 没有终检槽位，但硬契约门后 close+met=false 会让学员卡在
+      // 「老师已收束 / 本节还差练习」——允许同样的一次补证重开（只修一次），
+      // 让「继续练习」真的能再开一轮；不会无限循环。
+      const exitTicketUnavailable = state.profile === 'dialogue' || (
         ctx.exitTicketState?.status === 'passed'
         || (ctx.exitTicketState?.status === 'failed'
           && (Number(ctx.exitTicketAttempts) || 0) >= MAX_EXIT_TICKET_ATTEMPTS)

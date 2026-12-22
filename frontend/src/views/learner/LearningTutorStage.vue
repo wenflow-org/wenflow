@@ -327,7 +327,10 @@
         :title="finishBlockedTitle"
         :text="finishBlockedText"
         action-label="继续练习"
-        @action="emit('goAnswerFinishGate')"
+        :secondary-label="END_WITHOUT_FINISH_LABEL"
+        :secondary-disabled="finalizing || actionBusy"
+        @action="emit('continuePractice')"
+        @secondary="emit('endSession')"
       />
     </Transition>
 
@@ -562,6 +565,7 @@ const emit = defineEmits<{
   dismissSettleGate: [];
   completeAndSettle: [];
   goAnswerFinishGate: [];
+  continuePractice: [];
   'update:input': [value: PageValues['input']];
   send: [];
   stopGeneration: [];

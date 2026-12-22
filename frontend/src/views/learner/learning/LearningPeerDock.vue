@@ -94,6 +94,7 @@
     v-if="!peerOpen && sessionActive && !completed"
     type="button"
     class="peerfab"
+    :style="fabStyle"
     :class="{ 'peerfab--quiz': checkpointActive, 'peerfab--gate': settleActive, 'peerfab--ready': readyActive }"
     aria-label="打开问流伴学"
     @click="emit('open')"
@@ -143,6 +144,18 @@ const peerRetrying = computed(() => props.peerItems.some((p) => p.retrying));
  *  改成量 composer.getBoundingClientRect().top 后反推 bottom，窗口缩放/输入区变高/滚动都实时跟随。
  *  ≤640 手机档仍走原底部抽屉（不覆盖）。 */
 const dockStyle = ref<Record<string, string>>({});
+/** 2026-12-22 用户 PC 走查：FAB 原先 bottom:22 会悬在课堂面板底边以下（宽屏看起来掉在面板外）。
+ *  桌面档按 .tutor 面板底边对齐（面板底边往上 14px），不再依赖固定视口值；≤1100 仍走原响应式规则。 */
+const fabStyle = ref<Record<string, string>>({});
+function placePeerFab() {
+  if (typeof window === 'undefined') return;
+  if (window.innerWidth <= 1100) { fabStyle.value = {}; return; }
+  const tutor = document.querySelector('.tutor') as HTMLElement | null;
+  const rect = tutor?.getBoundingClientRect();
+  if (!rect || !rect.height) { fabStyle.value = {}; return; }
+  const bottom = Math.max(22, Math.round(window.innerHeight - rect.bottom) + 14);
+  fabStyle.value = { bottom: `${bottom}px` };
+}
 let measureRaf = 0;
 let composerObserver: ResizeObserver | null = null;
 let observedComposer: HTMLElement | null = null;
@@ -167,18 +180,21 @@ function placePeerDock() {
 }
 function schedulePlacePeerDock() {
   if (measureRaf) return;
-  measureRaf = requestAnimationFrame(() => { measureRaf = 0; placePeerDock(); });
+  measureRaf = requestAnimationFrame(() => { measureRaf = 0; placePeerDock(); placePeerFab(); });
 }
 watch(() => props.peerOpen, (open) => {
   if (!open) { dockStyle.value = {}; return; }
   void nextTick(() => { placePeerDock(); schedulePlacePeerDock(); });
 }, { immediate: true });
 onMounted(() => {
+  window.addEventListener('resize', placePeerFab);
   window.addEventListener('resize', schedulePlacePeerDock);
   window.addEventListener('scroll', schedulePlacePeerDock, true);
+  placePeerFab();
   placePeerDock();
 });
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', placePeerFab);
   window.removeEventListener('resize', schedulePlacePeerDock);
   window.removeEventListener('scroll', schedulePlacePeerDock, true);
   composerObserver?.disconnect();

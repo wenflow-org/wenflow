@@ -54,7 +54,7 @@ export function useLearningPageSettlement(
   } = stage;
   const {
     syncRevisionFromServer, startSettleProgress, onFinalizeProgress,
-    scheduleEvaluationRedirect, cancelEvaluationRedirect, resetPeer, boot,
+    scheduleEvaluationRedirect, cancelEvaluationRedirect, resetPeer, boot, sendDirect,
   } = page;
 
   /* ---------- 结束 ---------- */
@@ -159,6 +159,29 @@ export function useLearningPageSettlement(
 
   // 后绑定出口：回合域（完课信号）与阶段域（收束卡接受、检查点回调）都经 `links.finish` 调它
   rt.links.finish = finish;
+  rt.links.continuePractice = continuePractice;
+
+  /** 2026-12-22：契约缺口卡的「继续练习」不再只 focus——按缺口 KC 发一条真实练习请求，让老师再开一轮；
+      先无条件 resumeSession（后端对 active 会话是 no-op，只返回当前 revision；paused 才真正恢复），避免 send 打在暂停态。 */
+  async function continuePractice() {
+    if (typing.value || actionBusy.value || finalizing.value) return;
+    settleBlock.value = null;
+    const gaps = Array.from(new Set([
+      ...(rt.lessonPhase.value?.gapKcs || []),
+      ...((lessonReport.value?.missingKcs) || []),
+    ].map((name) => String(name || '').trim()).filter(Boolean)));
+    const prompt = gaps.length
+      ? `我还想继续练「${gaps.join('」「')}」这个点，请针对它再给我一道题。`
+      : '我还想继续练本节还没掌握的地方，请再给我一道题。';
+    const sid = session.value?.sessionId;
+    if (sid) {
+      try {
+        const rev = await aiTeachingAPI.resumeSession(sid, session.value!.revision);
+        if (typeof rev === 'number') session.value!.revision = rev;
+      } catch { /* 恢复失败则交给发送链路报错 */ }
+    }
+    await sendDirect(prompt);
+  }
 
   /** 门禁卡上的「仍然完成结算」：学员明确确认末问未答也结算（见 SETTLE_GATE_COPY） */
   function settleAnyway() {
@@ -327,7 +350,7 @@ export function useLearningPageSettlement(
   }
 
   return {
-    finish, settleAnyway, completeAndSettle, goToFeedback, endSession, pauseAndLeave, restart,
+    finish, settleAnyway, continuePractice, completeAndSettle, goToFeedback, endSession, pauseAndLeave, restart,
     finishHint, goBack, goEvaluation,
     /** 收束卡接受时结算：模板不直接调用，供主文件把「接受 → finish」串在同一处 */
   };

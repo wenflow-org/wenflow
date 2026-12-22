@@ -4,11 +4,20 @@
       <strong>{{ title }}</strong>
       <span v-if="blocked">{{ text }}</span>
     </div>
-    <button
-      type="button"
-      :class="[blocked ? 'btn-ghost' : 'btn-primary', 'ready__go']"
-      @click="$emit('action')"
-    >{{ actionLabel }}</button>
+    <div class="ready__actions">
+      <button
+        v-if="secondaryLabel"
+        type="button"
+        class="ready__secondary"
+        :disabled="secondaryDisabled"
+        @click="$emit('secondary')"
+      >{{ secondaryLabel }}</button>
+      <button
+        type="button"
+        :class="[blocked ? 'btn-ghost' : 'btn-primary', 'ready__go']"
+        @click="$emit('action')"
+      >{{ actionLabel }}</button>
+    </div>
   </div>
 </template>
 
@@ -23,8 +32,11 @@ defineProps<{
   title: string;
   text: string;
   actionLabel: string;
+  /** 可选的次要出口（如：提前结束不计完成）；不给就不渲染 */
+  secondaryLabel?: string;
+  secondaryDisabled?: boolean;
 }>();
-defineEmits<{ (e: 'action'): void }>();
+defineEmits<{ (e: 'action'): void; (e: 'secondary'): void }>();
 </script>
 
 <style scoped>
@@ -41,7 +53,17 @@ defineEmits<{ (e: 'action'): void }>();
 .ready__body { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
 .ready__body strong { font-size: calc(13px * var(--mk-fs-scale)); color: var(--ink); }
 .ready__body span { font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
+.ready__actions { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; }
 .ready__go { flex: 0 0 auto; }
+.ready__secondary {
+  flex: 0 0 auto; min-height: 32px; padding: 4px 8px;
+  border: 0; background: transparent; color: var(--muted);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.ready__secondary:hover:not(:disabled) { color: var(--ink); }
+.ready__secondary:disabled { opacity: 0.5; cursor: default; }
+.ready__secondary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
 /* 契约未过：用暖色说明「还差终检」，但不给会失败的完成动作 */
 .ready--blocked {
   border-color: color-mix(in srgb, var(--amber) 35%, var(--line));
