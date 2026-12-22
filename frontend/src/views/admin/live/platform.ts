@@ -11,6 +11,7 @@ import {
   adminHealthCenterApi
 } from '@/api/adminApi'
 import { liveSpans } from '../store'
+import { liveFailures } from './core'
 import { liveExecWeekStats } from './overview'
 import { liveVirtualRunStats } from './virtuals'
 
@@ -94,9 +95,16 @@ export const liveOpsPending = ref<{ feedback: number; loaded: boolean }>({
   loaded: false
 })
 
-async function fetchLiveOpsPending(): Promise<void> {
+/* R17：boot 的 fetchLiveOpsPending 与 OpsHub/Feedback 的页内计数是两笔并发请求；
+   旧响应若晚到会覆盖新值（实测 2 → 3 回跳）。用序号保证只有最新一次发起能落值；
+   页内 setter 也会推进序号，旧 boot 响应不再能覆盖页内真实值。 */
+let opsPendingSeq = 0
+
+export async function fetchLiveOpsPending(): Promise<void> {
+  const seq = ++opsPendingSeq
   // 信封 { success, data: [...], pagination: { total } }：total 与 data 平级（同 OpsHub 口径）
   const res = await adminFeedbackApi.list({ limit: 1, status: 'new' })
+  if (seq !== opsPendingSeq) return
   const body = (res.data ?? {}) as { pagination?: { total?: number } }
   liveOpsPending.value = { feedback: Number(body.pagination?.total ?? 0), loaded: true }
 }
@@ -109,6 +117,7 @@ export function setLiveOpsPendingCounts(part: Partial<{ feedback: number | null 
   /* 传 null = 本轮失败、保留旧值；此时不能把尚未加载的状态改写成 loaded（那会让
      默认 0 冒充真实读数）。只有确实拿到一个数才置 loaded。 */
   if (part.feedback == null) return
+  opsPendingSeq++
   liveOpsPending.value = { ...liveOpsPending.value, feedback: part.feedback, loaded: true }
 }
 
@@ -122,18 +131,26 @@ async function fetchLiveHealthAbnormal(): Promise<void> {
   if (Number.isFinite(n)) liveHealthAbnormal.value = Math.max(0, n)
 }
 
+/* 草稿公告计数：公告域失败时按 0 计（不拿缓存草稿冒充待办；与页签角标同门闩）。 */
+const opsDraftsCount = computed(() => {
+  if (liveFailures.value.announcements) return 0
+  return liveAnnouncements.value.filter((a) => a.status === 'draft').length
+})
+
 /** 侧栏导航徽章：只保留动态异常（待办 / 健康异常 / 近 7 天失败），0 与未读数不挂。 */
 export const liveNavBadges = computed<Record<string, string>>(() => {
   const out: Record<string, string> = {}
   // 运营中心角标 = 页签上可见的待办件数（待处理反馈 / 草稿公告）。死信与失败路径不计入：
   // 它们不在运营中心页签里，点进来找不到对应计数（见 liveOpsPending 注释）。
-  const drafts = liveAnnouncements.value.filter((a) => a.status === 'draft').length
+  const drafts = opsDraftsCount.value
   const p = liveOpsPending.value
   /* 2026-12-21 R11：运营角标是「待处理反馈 + 草稿公告」两域之和，必须两端都已加载才出。
      否则任一端先回来时会把默认 0 当真实值、或只显示草稿数——实测侧栏先出 3（反馈单域）
      或 1（草稿单域）再变真实值；运营中心挂载时 Feedback 旧实现 immediate emit(0) 还会把
      已加载的反馈数清回 0。加载前一律不挂（不显示好过假数），加载完成只出现真实汇总。 */
-  const announcementsReady = liveAnnouncementsLoaded.value || liveAnnouncements.value.length > 0
+  // R17：公告域失败时页签角标已隐藏（annFailed），侧栏也必须用同一就绪门闩，
+  // 不能再拿上一次缓存的草稿数凑出「反馈 2 + 看不见的草稿 1 = 3」。
+  const announcementsReady = (liveAnnouncementsLoaded.value || liveAnnouncements.value.length > 0) && !liveFailures.value.announcements
   if (p.loaded && announcementsReady) {
     const pending = p.feedback + drafts
     if (pending > 0) out['ops-hub'] = String(pending)
@@ -162,7 +179,7 @@ export const liveNavBadges = computed<Record<string, string>>(() => {
  */
 export const liveOpsBadgeBreakdown = computed<{ feedback: number; drafts: number }>(() => ({
   feedback: liveOpsPending.value.feedback,
-  drafts: liveAnnouncements.value.filter((a) => a.status === 'draft').length,
+  drafts: opsDraftsCount.value,
 }))
 
 /** 实时运行态（绿点）：虚拟学习者当前有会话在跑时才亮，不显示总数。 */
@@ -233,4 +250,4 @@ export async function liveDeleteAnnouncement(id: string): Promise<void> {
 }
 
 /* 模块内部共享（供 loader 等兄弟模块 import；不属于拆分前 live.ts 的公开导出面） */
-export { fetchLiveAnnouncements, fetchLiveOpsPending, fetchLiveHealthAbnormal }
+export { fetchLiveAnnouncements, fetchLiveHealthAbnormal }

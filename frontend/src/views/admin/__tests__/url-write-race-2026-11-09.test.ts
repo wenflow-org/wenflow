@@ -57,13 +57,17 @@ vi.mock('@/api/adminApi', () => ({
 }))
 vi.mock('../live', async () => {
   const { ref } = await import('vue')
+  const liveOpsPending = ref({ feedback: 0, loaded: false })
   return {
     timeAgo: () => 'x',
     liveAnnouncements: ref<Array<Record<string, unknown>>>([]),
+    liveOpsPending,
     liveFailures: ref<Record<string, string>>({}),
     liveLoading: ref(false),
     liveRefreshSeq: ref(0),
-    setLiveOpsPendingCounts: () => {},
+    setLiveOpsPendingCounts: (part: { feedback?: number | null }) => {
+      if (part.feedback != null) liveOpsPending.value = { ...liveOpsPending.value, feedback: part.feedback, loaded: true }
+    },
     loadLiveData: vi.fn(async () => {}),
     errMsg: (e: unknown) => String(e),
     liveCreateAnnouncement: vi.fn(async () => {}),

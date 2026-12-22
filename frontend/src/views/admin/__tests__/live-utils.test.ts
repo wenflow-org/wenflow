@@ -4,7 +4,8 @@
  * （数据拉取链路已被 AdminConsole 冒烟覆盖，此处只测纯函数与可推导 computed）
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { timeAgo, errMsg, shortId, liveNavBadges, liveNavDots, liveOpsBadgeBreakdown, alarmNavBadges, exceptionNavBadges, liveHealthAbnormal, liveOpsPending, liveVirtualRunStats, liveVirtuals, liveSkillProfiles, liveExtraProfiles, liveAnnouncements, liveAnnouncementsLoaded, setLiveOpsPendingCounts, totalPagesOf, mapLogsToSpans, gatewayPairWindowMs, mergeSpanPages, recentActivityText, isVirtualsSnapshotStale } from '../live';
+import { timeAgo, errMsg, shortId, liveNavBadges, liveNavDots, liveOpsBadgeBreakdown, alarmNavBadges, exceptionNavBadges, liveHealthAbnormal, liveOpsPending, liveVirtualRunStats, liveVirtuals, liveSkillProfiles, liveExtraProfiles, liveAnnouncements, liveAnnouncementsLoaded, setLiveOpsPendingCounts, fetchLiveOpsPending, liveFailures, totalPagesOf, mapLogsToSpans, gatewayPairWindowMs, mergeSpanPages, recentActivityText, isVirtualsSnapshotStale } from '../live';
+import { adminFeedbackApi } from '@/api/adminApi';
 import { liveSpans } from '../store';
 import type { TraceSpan } from '../store';
 
@@ -103,6 +104,7 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
     liveAnnouncementsLoaded.value = false;
     liveSpans.value = [];
     liveOpsPending.value = { feedback: 0, loaded: false };
+    liveFailures.value = {};
     liveHealthAbnormal.value = null;
     liveVirtualRunStats.value = { ...liveVirtualRunStats.value, running: 0 };
   });
@@ -221,6 +223,51 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
     liveAnnouncements.value = [];
     expect(liveOpsBadgeBreakdown.value).toEqual({ feedback: 2, drafts: 0 });
     expect(liveNavBadges.value['ops-hub']).toBe('2');
+  });
+
+  /* R17：用户现场「刚打开 2，随后跳 3；反馈页 2 条待处理，其他 4 页签无角标」。 */
+  it('R17：公告域失败时不得拿缓存草稿凑出侧栏 3（与公告页签角标同门闩）', () => {
+    liveOpsPending.value = { feedback: 2, loaded: true };
+    liveAnnouncements.value = [
+      { status: 'published' } as never,
+      { status: 'published' } as never,
+      { status: 'draft' } as never,
+    ];
+    liveFailures.value = { announcements: 'network' };
+    expect(liveNavBadges.value['ops-hub']).toBeUndefined();
+    expect(liveOpsBadgeBreakdown.value.drafts).toBe(0);
+    // 恢复成功且草稿真实存在时才按 2+1 显示，且 breakdown 同步
+    liveFailures.value = {};
+    expect(liveNavBadges.value['ops-hub']).toBe('3');
+    expect(liveOpsBadgeBreakdown.value).toEqual({ feedback: 2, drafts: 1 });
+  });
+
+  it('R17：公告首次还没加载完时，不能先出半套反馈数（不出现 2→3 跳变）', () => {
+    liveOpsPending.value = { feedback: 2, loaded: true };
+    liveAnnouncements.value = [];
+    liveAnnouncementsLoaded.value = false;
+    expect(liveNavBadges.value['ops-hub']).toBeUndefined();
+    liveAnnouncements.value = [{ status: 'draft' } as never];
+    liveAnnouncementsLoaded.value = true;
+    expect(liveNavBadges.value['ops-hub']).toBe('3');
+  });
+
+  it('R17：晚到的 boot 反馈计数不能覆盖页内已更新的新值（防 2→3 回跳）', async () => {
+    let resolveOld!: (v: unknown) => void;
+    const old = new Promise((r) => { resolveOld = r; });
+    const spy = vi.spyOn(adminFeedbackApi, 'list').mockImplementationOnce(() => old as never);
+    const pending = fetchLiveOpsPending();
+    // 页内 / Feedback 已给出较新的反馈 2；随后旧 boot 请求才返回 3
+    setLiveOpsPendingCounts({ feedback: 2 });
+    resolveOld({ data: { pagination: { total: 3 } } });
+    await pending;
+    expect(liveOpsPending.value.feedback).toBe(2);
+    expect(liveOpsPending.value.loaded).toBe(true);
+    // 新的 fetch 仍可正常落值
+    spy.mockResolvedValueOnce({ data: { pagination: { total: 2 } } } as never);
+    await fetchLiveOpsPending();
+    expect(liveOpsPending.value.feedback).toBe(2);
+    spy.mockRestore();
   });
 
   it('异常角标集合覆盖待办 / 健康 / 执行失败；执行日志仍保留报警语义', () => {

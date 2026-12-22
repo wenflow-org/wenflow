@@ -43,8 +43,10 @@ vi.mock('../store', async () => {
 })
 vi.mock('../live', async () => {
   const { ref } = await import('vue')
+  const liveOpsPending = ref({ feedback: 0, loaded: false })
   return {
     liveAnnouncements: ref([]),
+    liveOpsPending,
     liveFailures: ref({}),
     liveLoading: ref(false),
     liveRefreshSeq: ref(0),
@@ -54,7 +56,10 @@ vi.mock('../live', async () => {
     liveArchiveAnnouncement: vi.fn(async () => {}),
     liveDeleteAnnouncement: vi.fn(async () => {}),
     // 侧栏角标回写（2026-11-01：OpsHub 拉完三域后同步给 live 共享读数）
-    setLiveOpsPendingCounts: h.setOpsPending,
+    setLiveOpsPendingCounts: (part: { feedback?: number | null }) => {
+      h.setOpsPending(part)
+      if (part.feedback != null) liveOpsPending.value = { ...liveOpsPending.value, feedback: part.feedback, loaded: true }
+    },
     loadLiveData: vi.fn(async () => {}),
     timeAgo: () => 'x',
     errMsg: (e: unknown) => (e instanceof Error ? e.message : String(e)),
@@ -81,12 +86,14 @@ vi.mock('@/utils/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } })
 
 import OpsHub from '../OpsHub.vue'
 import ServerToolsPanel from '../ServerToolsPanel.vue'
+import { liveOpsPending } from '../live'
 
 describe('R2：OpsHub 失败不得伪装成「已清零」', () => {
   beforeEach(() => {
     h.feedbackList.mockReset()
     h.contentStats.mockReset()
     h.outboxDead.mockReset()
+    liveOpsPending.value = { feedback: 0, loaded: false }
   })
 
   it('两个待办域全部失败 → 不渲染 KPI，也不把失败写成 0（页签角标同样隐藏）', async () => {

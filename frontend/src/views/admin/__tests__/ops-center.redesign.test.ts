@@ -39,13 +39,17 @@ vi.mock('@/api/adminApi', async (importOriginal) => {
 })
 vi.mock('../live', async () => {
   const { ref } = await import('vue')
+  const liveOpsPending = ref({ feedback: 0, loaded: false })
   return {
     timeAgo: () => 'x',
     liveAnnouncements: ref([]),
+    liveOpsPending,
     liveFailures: ref({}),
     liveRefreshSeq: ref(0),
     // 侧栏角标回写（2026-11-01：OpsHub 拉完三域后同步给 live 共享读数）
-    setLiveOpsPendingCounts: () => {},
+    setLiveOpsPendingCounts: (part: { feedback?: number | null }) => {
+      if (part.feedback != null) liveOpsPending.value = { ...liveOpsPending.value, feedback: part.feedback, loaded: true }
+    },
     loadLiveData: vi.fn(async () => {}),
     errMsg: (e: unknown) => String(e),
     shortId: (s: string) => s,
@@ -70,7 +74,7 @@ import ServerToolsPanel from '../ServerToolsPanel.vue'
 import DataExportPanel from '../DataExportPanel.vue'
 import OpsHub from '../OpsHub.vue'
 import AccessControl from '../AccessControl.vue'
-import { liveRefreshSeq } from '../live'
+import { liveOpsPending, liveRefreshSeq } from '../live'
 import { toast } from '@/utils/toast'
 
 async function mountWithRouter(component: unknown, route = '/admin/ops-hub') {
@@ -99,7 +103,7 @@ async function mountWithRouter(component: unknown, route = '/admin/ops-hub') {
 }
 
 describe('运维工具面板（原系统工具 Tab1）', () => {
-  beforeEach(() => { vi.clearAllMocks() })
+  beforeEach(() => { vi.clearAllMocks(); liveOpsPending.value = { feedback: 0, loaded: false } })
 
   it('只剩事件投递一张卡；批量吞吐已迁走、内容抽检已退役，零死信显示健康态而不给假动作', async () => {
     const w = await mountWithRouter(ServerToolsPanel)
@@ -151,7 +155,7 @@ describe('运维工具面板（原系统工具 Tab1）', () => {
 })
 
 describe('数据导出面板（原系统工具 Tab2）', () => {
-  beforeEach(() => { vi.clearAllMocks() })
+  beforeEach(() => { vi.clearAllMocks(); liveOpsPending.value = { feedback: 0, loaded: false } })
 
   it('六张数据表按组平铺为选择卡 + 「开始导出」；无选中时主钮禁用', async () => {
     const w = await mountWithRouter(DataExportPanel)
@@ -237,7 +241,7 @@ describe('数据导出面板（原系统工具 Tab2）', () => {
 })
 
 describe('运营中心宿主：只剩内容运营四页签', () => {
-  beforeEach(() => { vi.clearAllMocks() })
+  beforeEach(() => { vi.clearAllMocks(); liveOpsPending.value = { feedback: 0, loaded: false } })
 
   it('四个系统页签已迁出（2026-11-01 → 系统设置）；空壳「运营待办」也已下线（2026-11-09）', async () => {
     const w = await mountWithRouter(OpsHub)

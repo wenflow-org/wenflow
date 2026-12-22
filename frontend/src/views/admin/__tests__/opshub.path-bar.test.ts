@@ -35,14 +35,18 @@ vi.mock('../live', async () => {
   const { ref } = await import('vue')
   const liveAnnouncements = ref<Array<Record<string, unknown>>>([])
   const liveFailures = ref<Record<string, string>>({})
+  const liveOpsPending = ref({ feedback: 0, loaded: false })
   return {
     timeAgo: () => 'x',
     liveAnnouncements,
+    liveOpsPending,
     liveFailures,
     liveLoading: ref(false),
     liveRefreshSeq: ref(0),
     // 侧栏角标回写（2026-11-01：OpsHub 拉完三域后同步给 live 共享读数）
-    setLiveOpsPendingCounts: () => {},
+    setLiveOpsPendingCounts: (part: { feedback?: number | null }) => {
+      if (part.feedback != null) liveOpsPending.value = { ...liveOpsPending.value, feedback: part.feedback, loaded: true }
+    },
     loadLiveData: vi.fn(async () => {}),
     errMsg: (e: unknown) => String(e),
     liveCreateAnnouncement: vi.fn(async () => {}),
@@ -71,12 +75,13 @@ vi.mock('../TopicPacks.vue', () => ({
 
 import OpsHub from '../OpsHub.vue'
 import Feedback from '../Feedback.vue'
-import { liveAnnouncements, liveFailures, liveRefreshSeq } from '../live'
+import { liveAnnouncements, liveFailures, liveOpsPending, liveRefreshSeq } from '../live'
 
 beforeEach(() => {
   h.stats = { byStatus: { active: 1, completed: 0, failed: 0, archived: 0 } }
   liveAnnouncements.value = []
   liveFailures.value = {}
+  liveOpsPending.value = { feedback: 0, loaded: false }
 })
 
 async function mountAt(path: string) {
