@@ -934,10 +934,13 @@ export function normalizeKtEstimate(
           const entry = asRecord(item);
           const evidence = sanitizeKtEvidence(entry.evidence);
           const acceptedKcId = acceptDeclaredKcId(entry.kcId, declaredKcs, entry.conceptKey);
+          const rawVerdict = typeof entry.verdict === 'string' ? entry.verdict.trim().toLowerCase() : '';
+          const verdict: 'pass' | 'partial' | 'fail' | null = rawVerdict === 'pass' || rawVerdict === 'partial' || rawVerdict === 'fail' ? rawVerdict : null;
           return {
             conceptKey: String(entry.conceptKey).trim().slice(0, 120),
             ...(acceptedKcId ? { kcId: acceptedKcId } : {}),
             mastery: Number.isFinite(Number(entry.mastery)) ? Math.max(0, Math.min(1, Number(entry.mastery))) : 0.5,
+            ...(verdict ? { verdict } : {}),
             ...(evidence ? { evidence } : {}),
           };
         })

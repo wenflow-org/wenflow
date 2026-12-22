@@ -107,6 +107,18 @@ export interface DialogueSemanticEvidence {
   at?: string;
 }
 
+/**
+ * 2026-12-22：对话证据的完成门只看离散 verdict（pass/partial/fail），不再看 0.75 连续阈值。
+ * verdict 必须配 evidence（LLM 对学生支持证据的摘要）；旧输出无 verdict 时才回落 mastery>=0.75。
+ */
+export function dialogueMasteryPassed(item: { verdict?: unknown; mastery?: unknown }): boolean {
+  const verdict = typeof item?.verdict === 'string' ? item.verdict.trim().toLowerCase() : '';
+  if (verdict === 'pass' || verdict === 'partial' || verdict === 'fail') return verdict === 'pass';
+  const mastery = Number(item?.mastery);
+  return Number.isFinite(mastery) && mastery >= 0.75;
+}
+
+
 export interface LessonEvidence {
   /** 稳定证据 ID（审计/回放引用；同一检查点/终检题跨重算不变，不随数组下标漂移） */
   evidenceId: string;

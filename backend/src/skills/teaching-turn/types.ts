@@ -549,7 +549,7 @@ export interface TeachingTurnOutput {
      * normalizeKtEstimate 的黑名单丢弃（2026-10-22，见 KT_MODEL_NARRATION_RE）。
      */
     ktEstimate?: {
-      conceptMastery?: Array<{ conceptKey: string; kcId?: string; mastery: number; evidence?: string }>;
+      conceptMastery?: Array<{ conceptKey: string; kcId?: string; mastery: number; /** 2026-12-22：离散掌握判定（完成门只看 verdict；mastery 仅连续遥测）。 */ verdict?: 'pass' | 'partial' | 'fail'; evidence?: string }>;
       currentTaskDifficulty?: number;
       recommendation?: string;
     };

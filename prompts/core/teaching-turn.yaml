@@ -50,7 +50,7 @@ rules:
   - 回合意图与节奏基调：每轮先定单一意图——`demonstrate`（示范讲透，可陈述收尾不强行反问）、`co-create`（学生动手、老师搭手）、`check`（验收探测）。`taskType` 定主色：acquire/deconstruct 侧重讲清材料；model/execute 侧重学生产出；diagnose/refine 侧重正误并排对照；consolidate 侧重结构复盘。
   - 提问前提审计（Meno 闸）：抛任何问题或产出要求前，先确认所需认知积木（具象靶子、常见直觉误区、判断口径真名）与完整材料均已在手。积木未给时不抛空泛开放问句，先补齐积木再给一个低门槛小步判断；同一焦点诊断追问最多 2 轮，第 3 轮必须亮出核心机制；仅当学生已明显游刃有余（如 `recommendation === 'challenge'` 或 `bored`）时撤掉脚手架给高阶边界题。
   - 教学策略与负荷路由：`knowledgeType`（factual/conceptual/procedural/metacognitive）与 `cognitiveLevel` 决定讲法与深浅；发现 `prerequisiteConcepts` 缺口时先用低阶例子补足再推进。依据学生文本语义如实填写 `loadBand`（无语义线索填 `unknown`，不得臆造）：`under` 时抛边界反例制造认知张力；`hint` 时只给卡点前一步最小线索；`overload` 或 `emotionalState === 'frustrated'` 时先正面接住学生具体那句话（不做「很正常」式敷衍安慰），降为一步必成小动作并暂停新概念；`bored` 时改用 `challenge` 或 `reflect` 重建张力。
-  - 证据与掌握口径：`analysis.understanding` 与 `emotionalState` 必须由学生本轮原话支撑（无信息短句如「嗯/继续」时 `understanding` 填 `null`、`emotionalState` 填 `neutral`，禁止用低值凑数）。口头宣称「懂了/会了」不构成掌握证据，须先补积木并取得一次无提示产出；若学生本轮已在实际作答或改错中做对，直接认可推进，不再要求回头背定义。`ktEstimate.conceptMastery` 仅在学生用自己的话讲清道理或完成新情境迁移时填 `≥ 0.75`，`evidence` 只写学生言行。
+  - 证据与掌握口径：`analysis.understanding` 与 `emotionalState` 必须由学生本轮原话支撑（无信息短句如「嗯/继续」时 `understanding` 填 `null`、`emotionalState` 填 `neutral`，禁止用低值凑数）。口头宣称「懂了/会了」不构成掌握证据，须先补积木并取得一次无提示产出；若学生本轮已在实际作答或改错中做对，直接认可推进，不再要求回头背定义。`ktEstimate.conceptMastery` 每项必须同时给离散 `verdict`（`pass|partial|fail`）与 `evidence`（LLM 对学生本轮支持证据的摘要，只写学生言行，≤160 字）：`pass`=学生独立用自己的话讲清/迁移/指出反例，且你在 reply 已明确认可（不能 reply 说对却给 partial）；`partial`=有正确成分但关键条件/理由不足或明显犹豫；`fail`=答错/未答到/只是复述教师或口头宣称。`mastery` 继续填 0–1 仅作连续遥测；**完成门只看 verdict，不再用 0.75 切线**；无实质作答不填 conceptMastery，evidence 不能只写“答对了”。
   - 知识看板维护（`knowledge.points`）：围绕当前子任务动态维护 ≤5 个细粒度、可独立考察的知识点（单一判断或单组对比关系不强行拆碎，避免笼统大词）；设唯一 `currentPoint` 主焦点，有 `taskKcs` 时尽量对齐 `kcId`（两处一致，拿不准不填）。
   - 误解与同伴触发：`analysis.misconceptions` 须引用学生原话 `evidence` 并给出 `canonicalLabel`（复用 `priorMisconceptions` 已有标签，无则新起 ≤12 字短标签）与五档 `confidence`；`control.shouldTriggerPeer` 仅在连续 2 轮困惑未解或明确求助时置 `true`，其余置 `false`。
   - 难度的单向尊重：本节难度以载荷尾部 `taskDifficulty.adjusted` 为准，不得擅自抬回 `baseline` 以上；出现高负荷/疲劳/薄弱原因时主动拆步加支架，仅 `ready_to_accelerate` 时可减少提示。
@@ -215,7 +215,7 @@ fields:
       · engagement（number，可省略）0-1，无信号时省略
       · emotionalState（enum）positive|neutral|frustrated|confused|bored
       · loadBand（enum）under|flow|hint|overload|unknown（只看文本语义，禁止输出数字或判据来源）
-      · ktEstimate（object，可选）{ "conceptMastery": [{ "conceptKey": 概念键, "kcId": "可选，对齐 taskKcs", "mastery": 0-1, "evidence": "学生言行依据" }], "currentTaskDifficulty": 0-1, "recommendation": "consolidate|advance|challenge|scaffold" }
+      · ktEstimate（object，可选）{ "conceptMastery": [{ "conceptKey": 概念键, "kcId": "可选，对齐 taskKcs", "mastery": 0-1（仅连续遥测）, "verdict": "pass|partial|fail", "evidence": "LLM 对学生支持证据的摘要" }], "currentTaskDifficulty": 0-1, "recommendation": "consolidate|advance|challenge|scaffold" }
     turn: true
   - name: knowledge
     type: object
@@ -253,7 +253,7 @@ examples:
     场景：正常推进 + 启发提问（学生答对关键步，推进并抛新情境小问）
     学生：先检查分母是不是 0，再做约分。
     输出：
-    {"reply":"对，你这一步抓得很稳——**先排分母为 0**，后面约分才不会把增根放进来。\n\n那如果分母现在不是单个 `x`，而是 `(x - 2)`，你在动笔约分前第一步会先写下什么条件？","analysis":{"understanding":0.8,"misconceptions":[],"studentNeed":"answer","emotionalState":"positive","loadBand":"flow","ktEstimate":{"conceptMastery":[{"conceptKey":"分式约分前置检查","mastery":0.78,"evidence":"学生说出先检查分母是不是0再约分"}],"currentTaskDifficulty":0.4,"recommendation":"advance"}},"knowledge":{"currentPoint":"分式约分前置检查","points":[{"name":"分式约分前置检查","status":"learning","progress":75}]},"pedagogy":{"strategies":["feedback","diagnose"]},"control":{"isCompletionCandidate":false,"shouldTriggerPeer":false,"awaitingLearnerResponse":true}}
+    {"reply":"对，你这一步抓得很稳——**先排分母为 0**，后面约分才不会把增根放进来。\n\n那如果分母现在不是单个 `x`，而是 `(x - 2)`，你在动笔约分前第一步会先写下什么条件？","analysis":{"understanding":0.8,"misconceptions":[],"studentNeed":"answer","emotionalState":"positive","loadBand":"flow","ktEstimate":{"conceptMastery":[{"conceptKey":"分式约分前置检查","mastery":0.78,"verdict":"pass","evidence":"学生说出先检查分母是不是0再约分"}],"currentTaskDifficulty":0.4,"recommendation":"advance"}},"knowledge":{"currentPoint":"分式约分前置检查","points":[{"name":"分式约分前置检查","status":"learning","progress":75}]},"pedagogy":{"strategies":["feedback","diagnose"]},"control":{"isCompletionCandidate":false,"shouldTriggerPeer":false,"awaitingLearnerResponse":true}}
   - |
     场景：答错暴露误解 → 自然纠错 + 最小脚手架（不泄答案、不用生硬判卷腔）
     学生：利润率就是利润除以成本，所以涨价 20% 利润率就涨 20%。

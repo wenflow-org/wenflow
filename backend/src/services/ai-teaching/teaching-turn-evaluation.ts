@@ -23,6 +23,7 @@ import {
   stripTrailingQuestionParagraph,
 } from './teaching-turn-preparation';
 import {
+  dialogueMasteryPassed,
   collectLessonEvidence,
   evaluateLessonContract,
   evaluateOverloadRelaxedContract,
@@ -300,7 +301,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
       const excerpt = String(item.evidence || '').trim();
       const fallbackName = (item as { name?: unknown }).name;
       const kcName = String(item.conceptKey || (typeof fallbackName === 'string' ? fallbackName : '') || '').trim();
-      if (!Number.isFinite(mastery) || mastery < 0.75 || excerpt.replace(/\s+/g, '').length < 4 || !kcName) continue;
+      if (!dialogueMasteryPassed(item) || excerpt.replace(/\s+/g, '').length < 4 || !kcName) continue;
       const alreadyRecorded = dialogueEvidence.some(
         (existing) => existing.kcName === kcName && existing.turn === teachingTurns,
       );
