@@ -101,9 +101,6 @@
             </tbody>
           </table>
         </div>
-        <!-- 能力边界说明（2026-12-21 走查）：后端只有静态定义 + 发放/撤回/重跑，没有定义编辑接口；
-             不挂假「编辑」入口，直接写明内置配置，避免用户把缺入口读成前端漏做。 -->
-        <p class="oa-defs__hint" role="note">成就定义为系统内置配置，暂不支持在线编辑；可手动发放，或在「解锁记录」中撤回。</p>
       </div>
       <MkEmptyState
         v-else-if="defsFailed" tone="error"
@@ -694,7 +691,6 @@ onMounted(() => {
 /* 成就定义：单行配置表（2026-12-04 撤卡片墙） */
 .oa-defs { padding: 0; min-width: 0; }
 /* 内置配置说明：定义来自代码常量，后端没有编辑接口——不挂假「编辑」入口，写清能力边界。 */
-.oa-defs__hint { margin: 10px 2px 2px; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-faint); }
 /* 面板本身允许收缩：表格宽于视口时由 .oa-defs__scroll 内部横滚，
    不能把 min-content 反推给页面（2026-12-05 验收 P1：操作列/顶栏右侧被顶出视口）。 */
 #oa-panel-defs,

@@ -217,10 +217,13 @@ describe('方向列表', () => {
     w.unmount()
   })
 
-  it('空列表给「还没有方向」而不是错误态', async () => {
+  it('空列表显示起步引导，而不是错误态或空表格', async () => {
     primeList([], 0)
     const w = await mountPage()
-    expect(w.text()).toContain('还没有方向')
+    expect(w.find('.tp-start').exists()).toBe(true)
+    expect(w.text()).toContain('从一个方向开始')
+    expect(w.text()).toContain('一个方向包含')
+    expect(w.find('.mk-card--fill').exists()).toBe(false)
     expect(w.text()).not.toContain('方向加载失败')
     w.unmount()
   })
@@ -233,7 +236,9 @@ describe('方向列表', () => {
       await flushPromises()
       const createButtons = w.findAll('button').filter((b) => b.text().trim() === '新建方向')
       expect(createButtons, embedded ? '嵌入运营中心' : '独立页').toHaveLength(1)
-      expect(createButtons[0].classes()).toContain('mk-empty__action')
+      expect(createButtons[0].classes()).toContain('tp-start__cta')
+      // 独立页的导入在页头；嵌入态没有页头，导入由起步引导给
+      expect(w.findAll('button').filter((b) => b.text().trim() === '导入方向')).toHaveLength(1)
       w.unmount()
     }
   })
@@ -307,25 +312,26 @@ describe('主方向（页面只围绕一个方向组织）', () => {
     primeStats('quadratic')
     const w = mount(TopicPacks, { attachTo: document.body })
     expect(w.find('.tp-row').exists()).toBe(false)
-    expect(w.find('.mk-alert').exists()).toBe(false)
+    expect(w.find('.tp-mainbar').exists()).toBe(false)
+    expect(w.find('.tp-start').exists()).toBe(false)
     await flushPromises()
     expect(w.find('.tp-workspace').exists()).toBe(true)
-    expect(w.text()).not.toContain('还没有设置主方向')
+    expect(w.text()).not.toContain('从一个方向开始')
     w.unmount()
   })
 
-  it('未配主方向：主提示只说状态，部署配置名收进折叠说明，列表照常可用', async () => {
+  it('未配主方向：列表上只露一条细状态，部署配置名收进折叠说明，列表照常可用', async () => {
     const w = await mountPage()
-    const note = w.find('.mk-alert')
+    const note = w.find('.tp-mainbar')
     expect(note.exists()).toBe(true)
-    // B-F4：运营首屏主提示不再直接暴露环境变量名
-    const lead = note.find('.tp-main-none__lead')
-    expect(lead.text()).toBe('还没有设置主方向：学习者端不启用任何方向。')
-    expect(lead.text()).not.toContain('DEFAULT_TOPIC_PACK_SLUG')
+    // 运营首屏不再直接暴露环境变量名
+    expect(note.find('.tp-mainbar__none').text()).toBe('未设置')
+    expect(note.find('.tp-mainbar__desc').text()).toBe('学习者端暂不启用方向')
+    expect(note.find('.tp-mainbar__none').text()).not.toContain('DEFAULT_TOPIC_PACK_SLUG')
     const help = note.find('.tp-main-help')
     expect(help.exists()).toBe(true)
     expect(help.attributes('open')).toBeUndefined()
-    expect(help.find('summary').text()).toBe('如何设置主方向')
+    expect(help.find('summary').text()).toBe('如何设置')
     expect(help.text()).toContain('DEFAULT_TOPIC_PACK_SLUG')
     expect(w.find('.tp-row').exists()).toBe(true)
     w.unmount()
@@ -526,8 +532,9 @@ describe('主方向（页面只围绕一个方向组织）', () => {
     const w = await mountPage()
     await buttonByText(w, '全部方向')!.trigger('click')
     await flushPromises()
-    const note = w.find('.mk-alert')
-    expect(note.text()).toContain('主方向：quadratic')
+    const note = w.find('.tp-mainbar')
+    expect(note.text()).toContain('quadratic')
+    expect(note.text()).toContain('打开主方向')
 
     await buttonByText(w, '打开主方向')!.trigger('click')
     await flushPromises()

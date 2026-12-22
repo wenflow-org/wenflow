@@ -12,21 +12,9 @@
     <!-- 导入入口的文件选择框：页头、列表工具栏和工作区顶栏的「导入方向」都触发它（共建包是 JSON 文件） -->
     <input ref="importInputEl" class="tp-hidden" type="file" accept="application/json,.json" @change="onImportFile" />
 
-    <!-- 不放页级读数带（2026-12-05 运营中心方案 A：页签栏不被读数卡顶下去）；
-         列表视图的全量计数收在列表卡头，单个方向的读数落在工作台页头。 -->
-    <!-- 主方向（DEFAULT_TOPIC_PACK_SLUG）说明，只在列表视图出现：学习者端没有任何方向界面，
-         未带方向引用的会话由服务端静默绑定主方向。 -->
-    <div v-if="!inWorkspace && mainState === 'ready'" class="mk-alert mk-alert--info mk-alert--row" role="status">
-      <span class="mk-alert__msg">主方向：<code>{{ stats.defaultTopicSlug }}</code>。学习者发起的目标会话默认都归到它，开关在该方向的「启用」与「入口」。</span>
-      <span class="mk-alert__act"><button type="button" class="mk-alert__btn" @click="backToMain">打开主方向</button></span>
-    </div>
-    <div v-else-if="!inWorkspace && mainState === 'none'" class="mk-alert mk-alert--info mk-alert--row" role="status">
-      <div class="mk-alert__msg tp-main-none">
-        <span class="tp-main-none__lead">还没有设置主方向：学习者端不启用任何方向。</span>
-        <details class="tp-main-help"><summary>如何设置主方向</summary><p>新建一个方向后，在部署配置 <code>DEFAULT_TOPIC_PACK_SLUG</code> 里填它的标识，它就成为全平台的主方向。</p></details>
-      </div>
-    </div>
-    <div v-else-if="!inWorkspace && mainState === 'missing'" class="mk-alert mk-alert--row" role="alert">
+    <TopicPacksMainbar v-if="!inWorkspace && (mainState === 'ready' || (mainState === 'none' && rows.length))"
+      :ready="mainState === 'ready'" :slug="stats.defaultTopicSlug" @open="backToMain" />
+    <div v-if="!inWorkspace && mainState === 'missing'" class="mk-alert mk-alert--row" role="alert">
       <span class="mk-alert__msg">主方向配置指向 <code>{{ stats.defaultTopicSlug }}</code>，但没有找到这个方向（可能已被删除或改名）。请检查部署配置 <code>DEFAULT_TOPIC_PACK_SLUG</code>。</span>
     </div>
     <div v-else-if="!inWorkspace && mainState === 'unknown'" class="mk-alert mk-alert--row" role="alert">
@@ -35,6 +23,14 @@
     </div>
 
     <MockSkeletonTable v-if="mainState === 'loading'" :cols="4" />
+    <TopicPacksStart
+      v-else-if="!inWorkspace && !loading && !loadError && !rows.length && !hasListFilter"
+      :importing="importing"
+      :show-import="embedded"
+      :main-unset="mainState === 'none'"
+      @create="openCreate"
+      @import="pickImportFile"
+    />
     <div v-else-if="!inWorkspace" class="mk-card mk-card--fill">
       <div class="mk-card__head">
         <div class="mk-filter">
@@ -72,10 +68,10 @@
       <MkEmptyState
         v-else-if="!rows.length"
         min
-        title="还没有方向"
-        description="新建一个方向，挂上资料，就能在后台直接验课。"
-        action-text="新建方向"
-        @action="openCreate"
+        title="没有符合条件的方向"
+        description="换个状态或关键词再试试。"
+        action-text="清空筛选"
+        @action="clearListFilters"
       />
       <div v-else class="mk-table-scroll tp-list">
         <!-- 状态一格两行：生命周期徽章 + 对学习者的实际效果。原先「状态」「入口」各占一列，
@@ -589,6 +585,8 @@ import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
+import TopicPacksStart from './TopicPacksStart.vue'
+import TopicPacksMainbar from './TopicPacksMainbar.vue'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
 import { useRowMenu } from './useRowMenu'
@@ -660,6 +658,7 @@ const statusFilter = ref('')
 const keyword = ref('')
 const loading = ref(false)
 const loadError = ref(false)
+const hasListFilter = computed(() => !!statusFilter.value || !!keyword.value.trim())
 const stats = reactive({ total: 0, active: 0, entryOpen: 0, materialTotal: 0, defaultTopicSlug: '' })
 const capabilities = reactive({ upload: true, localDir: false, localRoots: [] as string[], mcp: true })
 
@@ -1273,6 +1272,12 @@ async function reload(targetPage?: number) {
   } finally {
     loading.value = false
   }
+}
+
+function clearListFilters() {
+  statusFilter.value = ''
+  keyword.value = ''
+  void reload(1)
 }
 
 let searchTimer: number | undefined
@@ -2126,11 +2131,6 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
   color: var(--mk-muted);
 }
 .tp-field__hint { font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-amber); }
-.tp-main-none { display: grid; gap: 2px; }
-.tp-main-help { font-size: var(--mk-admin-fs-aux, 12px); }
-.tp-main-help > summary { width: fit-content; cursor: pointer; font-weight: 600; }
-.tp-main-help > p { margin: 4px 0 0; }
-.tp-main-help code { font-family: var(--mk-mono); }
 .tp-form__hint { margin: -4px 0 0; font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-amber); }
 .tp-form { display: grid; gap: 12px; }
 .tp-form__error { margin: 0; font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-red); }

@@ -106,9 +106,10 @@ describe('OpsAchievements 子页签 URL', () => {
     await row.find('.mk-menu__btn').trigger('click');
     await nextTick();
     expect(w.find('.mk-menu__pop').text()).toContain('手动发放');
-    // 后端没有定义编辑接口（静态常量），不挂假「编辑」入口；页内注明能力边界
+    // 后端没有定义编辑接口（静态常量），不挂假「编辑」入口；页内不再放能力边界说明
     expect(w.find('.mk-menu__pop').text()).not.toContain('编辑');
-    expect(w.find('.oa-defs__hint').text()).toContain('暂不支持在线编辑');
+    expect(w.find('.oa-defs__hint').exists()).toBe(false);
+    expect(w.text()).not.toContain('暂不支持在线编辑');
   });
 
   it('成就定义按「类别 + 门槛数值」升序排列，无门槛规则排本类末尾', async () => {
