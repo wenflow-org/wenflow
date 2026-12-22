@@ -9,7 +9,7 @@
  *     右侧出口卡「目标理解 28 移交」/「42 字段」。去重前右侧会显示 33 / 47（R9 已修）。
  *
  * 本文件同时锁两件事：
- *   A. 真实形状 fixture 下的 32/28/42 口径与可见说明（左入口=上游声明，右出口=实际到达）；
+ *   A. 真实形状 fixture 下的 32/28/42 口径（说明段已按用户要求移除，只留读数）；
  *   B. 字段流转画布不再依赖符号字形（▸/▾/⟲/⇢/⌄/↳ 等；R16 把剩余的 → 前缀改中文标签），
  *      避免部分 Windows 字体栈渲染成 ☒。
  */
@@ -19,7 +19,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import FlowChipGroups from '../FlowChipGroups.vue'
 import { buildStageFlow, type FlowChip, type StageDetailLike } from '../dataFlow'
-import { dfgScopeNote } from '../dataFlowGraph/helpers'
 
 const root = process.cwd()
 const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
@@ -128,21 +127,12 @@ describe('A · 真实接口形状 fixture：goal 32 字段 / 28 移交 / 出口 
     expect(clar.find('.dfg-group__flag').text()).toBe('移交')
   })
 
-  it('口径说明可见文案：左入口=上游声明 / 右出口=实际到达 / 产出组「移交 N」=到达出口的字段数', () => {
-    const flow = buildStageFlow('goal', goal, { goal, path }, defs, NAMES)
-    const note = dfgScopeNote(flow, 0, flow.exit.length)
-    expect(note).toContain('左入口 = 上游声明')
-    expect(note).toContain('右出口 = 实际到达')
-    expect(note).toContain('步骤卡产出组「移交 N」= 组内到达出口的字段数')
-    expect(note).toContain('本阶段为链首，无上游入口')
-    expect(note).toContain('出口 42 字段')
-    const pathFlow = buildStageFlow('path', path, { goal, path }, [], NAMES)
-    expect(dfgScopeNote(pathFlow, pathFlow.entry.length, pathFlow.exit.length)).toContain('入口 42 字段')
-
+  it('画布上方不再渲染字段口径说明段', () => {
     const main = read('src/views/admin/DataFlowGraph.vue')
-    expect(main).toMatch(/<p v-if="flow" class="dfg-scope" data-testid="dfg-scope-note">\{\{ scopeNote \}\}<\/p>/)
-    expect(main).toContain('dfgScopeNote(flow.value, entryVisible.value.length, exitVisible.value.length)')
-    expect(read('src/views/admin/dataFlowGraph/dfg-shell.css')).toMatch(/\.dfg-scope \{[\s\S]*?overflow-wrap: anywhere;/)
+    expect(main).not.toContain('dfg-scope')
+    expect(main).not.toContain('dfgScopeNote')
+    expect(read('src/views/admin/dataFlowGraph/dfg-shell.css')).not.toContain('.dfg-scope')
+    expect(read('src/views/admin/dataFlowGraph/helpers.ts')).not.toContain('dfgScopeNote')
   })
 })
 

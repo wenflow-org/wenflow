@@ -78,18 +78,6 @@
   border-bottom: 1px solid var(--mk-line);
 }
 .dfg-toolbar__status { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
-/* 口径说明（2026-12-22 R16）：入口=上游声明、出口=实际到达；步骤卡产出组「移交 N」
-   只数组内到达出口的字段。1440 一行、390 可换行，始终在画布上方可见（不塞 title）。 */
-.dfg-scope {
-  margin: 0;
-  padding: 6px 18px 6px 14px;
-  border-bottom: 1px solid var(--mk-line);
-  background: var(--mk-graph-toolbar-b);
-  color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
 .dfg-stage-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 3px color-mix(in srgb, var(--mk-muted) 12%, transparent); }
 .dfg-title { font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink); }
 /* 阶段名与 agent 名之间用不换行空格（2026-11-02 评审：普通空格会被 Vue 编译器压掉，
