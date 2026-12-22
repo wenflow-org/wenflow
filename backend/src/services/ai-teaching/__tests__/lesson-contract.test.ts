@@ -33,7 +33,9 @@ describe('buildLessonContract', () => {
   it('优先用 taskKcs，冻结最低必须集与独立证据门槛', () => {
     const contract = buildLessonContract(context());
     expect(contract.coreKcs.map((kc) => kc.kcId)).toEqual(['kc-1', 'kc-2']);
-    expect(contract.minIndependentEvidence).toBe(1);
+    // R22 深度放行闸：每个 core KC 都要独立证据（旧口径只要求一半），并启用边界/反例闸。
+    expect(contract.minIndependentEvidence).toBe(2);
+    expect(contract.requireDepthCheck).toBe(true);
     expect(contract.minTurns).toBe(3);
     expect(contract.timeBudgetMin).toBeNull();
     expect(contract.branchBudgets.deeperTurns).toBe(3);
@@ -46,7 +48,7 @@ describe('buildLessonContract', () => {
       taskKcs: Array.from({ length: 6 }, (_, i) => ({ kcId: `kc-${i}`, name: `概念${i}` })),
     }));
     expect(many.coreKcs).toHaveLength(4);
-    expect(many.minIndependentEvidence).toBe(2);
+    expect(many.minIndependentEvidence).toBe(4);
   });
 });
 
@@ -494,6 +496,7 @@ describe('认知对话双轨采证（dialogue-semantic）', () => {
           kcName: '基本归因错误与情境因素',
           evidence: '学生举了自己误解同事没回消息的例子，指出自己忽略了对方当天在开会的情境因素',
           turn: 3,
+          depthChecked: true,
         },
         {
           kcId: 'kc-2',
@@ -514,5 +517,33 @@ describe('认知对话双轨采证（dialogue-semantic）', () => {
     const evalResult = evaluateLessonContract({ contract, evidence, teachingTurns: 4 });
     expect(evalResult.met).toBe(true);
     expect(evalResult.independentCount).toBe(2);
+    expect(evalResult.depthCheckMet).toBe(true);
+  });
+
+  it('R22 深度闸：对话课全是正面 pass 但没有边界/反例 evidence → 不 met 并给明确原因', () => {
+    const contract = buildLessonContract({
+      taskKcs: [
+        { kcId: 'kc-1', name: '基本归因错误与情境因素' },
+        { kcId: 'kc-2', name: '观察与推测分离' },
+      ],
+    } as unknown as TeachingScenarioContext);
+    const evidence = collectLessonEvidence({
+      contract,
+      teachingTurns: 4,
+      dialogueEvidence: [
+        { kcId: 'kc-1', kcName: '基本归因错误与情境因素', evidence: '学生说出了归因要看情境，并举了同事开会的例子', turn: 3 },
+        { kcId: 'kc-2', kcName: '观察与推测分离', evidence: '学生把“他敷衍我”拆成观察到的事实和猜测两层', turn: 4 },
+      ],
+    });
+    const evalResult = evaluateLessonContract({ contract, evidence, teachingTurns: 4 });
+    expect(evalResult.independentCount).toBe(2);
+    expect(evalResult.depthCheckMet).toBe(false);
+    expect(evalResult.met).toBe(false);
+    expect(evalResult.reasons.join(' ')).toContain('边界/反例辨析');
+    // 给任意一条对话证据补上边界辨析（学生自己的回答）即过闸。
+    const withBoundary = evidence.map((item, i) => (i === 0 ? { ...item, depthChecked: true } : item));
+    const pass = evaluateLessonContract({ contract, evidence: withBoundary, teachingTurns: 4 });
+    expect(pass.depthCheckMet).toBe(true);
+    expect(pass.met).toBe(true);
   });
 });

@@ -65,6 +65,8 @@ export interface LessonContract {
   branchBudgets: LessonBranchBudgets;
   /** 课堂锚（2026-11-28）：以主问题与自然过关判据锚定教学与白板，KC 退回后台图谱 */
   anchor?: LessonAnchor;
+  /** R22 深度放行闸：对话课须至少完成一次边界/反例辨析（学生自己的判断）才许 met；旧契约缺省不启用。 */
+  requireDepthCheck?: boolean;
 }
 
 export interface ParkingItem {
@@ -105,6 +107,8 @@ export interface DialogueSemanticEvidence {
   evidence: string;
   turn?: number;
   at?: string;
+  /** R22：本证据是否来自一次已通过的边界/反例辨析（学生回答“什么条件下失效/错觉陷阱”）。 */
+  depthChecked?: boolean;
 }
 
 /**
@@ -138,6 +142,8 @@ export interface LessonEvidence {
   at: string;
   /** 回合引用：检查点行自带 turn 时用它，否则回落到最近教学回合数 */
   turn: number;
+  /** R22：该证据是否同时构成一次边界/反例辨析 */
+  depthChecked?: boolean;
 }
 
 function normalizeEvidenceSource(raw: unknown): LessonEvidenceSource {
@@ -193,6 +199,8 @@ export interface LessonContractEvaluation {
   requiredIndependent: number;
   /** 通过「课前已掌握 + 当前看板 mastered」软覆盖独立证据缺口的 KC（审计透明） */
   softCoveredKcs: string[];
+  /** R22：深度放行闸是否通过（不适用时 true） */
+  depthCheckMet?: boolean;
   reasons: string[];
 }
 
@@ -282,7 +290,9 @@ export function buildLessonContract(context: TeachingScenarioContext): LessonCon
   return {
     version: 1,
     coreKcs,
-    minIndependentEvidence: coreKcs.length > 0 ? Math.max(1, Math.ceil(coreKcs.length / 2)) : 0,
+    /* R22：过关门槛变硬——每个 core KC 都要有独立证据（旧口径只要求一半），且对话课须过一次边界/反例闸。 */
+    minIndependentEvidence: coreKcs.length,
+    requireDepthCheck: true,
     minTurns: MIN_TURNS,
     // 2026-11-25 去时间化：课堂不以任务分钟为硬预算。字段保留是为了兼容已落库的旧契约，
     // 新契约恒为 null；结束条件回到「核心 KC 是否讲透」，不是「25 分钟到了」。
@@ -656,6 +666,7 @@ export function collectLessonEvidence(input: {
       correct: true,
       at,
       turn: turnRef,
+      ...(row.depthChecked === true ? { depthChecked: true } : {}),
     });
   });
   const priorMasteredNames = new Set((Array.isArray(input.priorMasteredKcs) ? input.priorMasteredKcs : [])
@@ -735,16 +746,28 @@ export function evaluateLessonContract(input: {
     const need = contract.minTurns - input.teachingTurns;
     reasons.push(`还要完成 ${need} 轮对话（当前 ${input.teachingTurns}/${contract.minTurns}）`);
   }
+  /* R22 深度放行闸：对话课若已有对话独立证据，至少一条必须来自边界/反例辨析（学生自己回答
+     “什么条件下失效/最容易选错的直觉陷阱”）。只靠正面判断/关键词复述不能过关。检查点/终检
+     主导的课不适用（它们本身有题卡裁决）。 */
+  const depthGateApplies = contract.requireDepthCheck === true
+    && input.evidence.some((item) => item.kind === 'dialogue');
+  const depthChecked = input.evidence.some((item) => item.depthChecked === true && item.correct);
+  if (depthGateApplies && !depthChecked) {
+    reasons.push('还要一次边界/反例辨析：答对主判断后，先追问“在什么条件下失效 / 最容易选错的直觉陷阱是什么”，拿到学生自己的回答再放行');
+  }
+  const depthCheckMet = !depthGateApplies || depthChecked;
   return {
     met: missingKcs.length === 0
       && independentCount >= contract.minIndependentEvidence
-      && input.teachingTurns >= contract.minTurns,
+      && input.teachingTurns >= contract.minTurns
+      && depthCheckMet,
     coveredKcs,
     missingKcs,
     independentKcs,
     independentCount,
     requiredIndependent: contract.minIndependentEvidence,
     softCoveredKcs,
+    depthCheckMet,
     reasons,
   };
 }

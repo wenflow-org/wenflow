@@ -303,6 +303,11 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
       const fallbackName = (item as { name?: unknown }).name;
       const kcName = String(item.conceptKey || (typeof fallbackName === 'string' ? fallbackName : '') || '').trim();
       if (!dialogueMasteryPassed(item) || excerpt.replace(/\s+/g, '').length < 4 || !kcName) continue;
+      /* R22：模型用 depthCheck 标明这次 pass 是否经过边界/反例追问（学生自己回答，不是教师代答）。
+         只认 passed:true 且带学生原话摘录的；旧输出无该字段 → 照旧记 pass，但深度闸会在契约评估处拦。 */
+      const rawDepth = (item as { depthCheck?: unknown }).depthCheck;
+      const depth = rawDepth && typeof rawDepth === 'object' ? rawDepth as { passed?: unknown; evidence?: unknown } : null;
+      const depthChecked = depth?.passed === true && String(depth.evidence || '').trim().replace(/\s+/g, '').length >= 4;
       const alreadyRecorded = dialogueEvidence.some(
         (existing) => existing.kcName === kcName && existing.turn === teachingTurns,
       );
@@ -313,6 +318,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
           evidence: excerpt.slice(0, 160),
           turn: teachingTurns,
           at: nowIso,
+          ...(depthChecked ? { depthChecked: true } : {}),
         });
       }
     }

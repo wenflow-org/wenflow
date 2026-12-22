@@ -936,12 +936,25 @@ export function normalizeKtEstimate(
           const acceptedKcId = acceptDeclaredKcId(entry.kcId, declaredKcs, entry.conceptKey);
           const rawVerdict = typeof entry.verdict === 'string' ? entry.verdict.trim().toLowerCase() : '';
           const verdict: 'pass' | 'partial' | 'fail' | null = rawVerdict === 'pass' || rawVerdict === 'partial' || rawVerdict === 'fail' ? rawVerdict : null;
+          /* R22：depthCheck 是模型按深度放行闸输出的边界/反例证据；此前归一化白名单把它丢了，
+             导致 prompt 让模型输出、评估端却永远收不到。原样保留 kind/passed，evidence 走同一护栏。 */
+          const rawDepth = asRecord(entry.depthCheck);
+          const depthEvidence = sanitizeKtEvidence(rawDepth.evidence);
+          const depthKind = typeof rawDepth.kind === 'string' ? rawDepth.kind.trim().slice(0, 24) : '';
+          const depthCheck = rawDepth && (depthKind || depthEvidence || rawDepth.passed !== undefined)
+            ? {
+                ...(depthKind ? { kind: depthKind } : {}),
+                ...(depthEvidence ? { evidence: depthEvidence } : {}),
+                passed: rawDepth.passed === true,
+              }
+            : undefined;
           return {
             conceptKey: String(entry.conceptKey).trim().slice(0, 120),
             ...(acceptedKcId ? { kcId: acceptedKcId } : {}),
             mastery: Number.isFinite(Number(entry.mastery)) ? Math.max(0, Math.min(1, Number(entry.mastery))) : 0.5,
             ...(verdict ? { verdict } : {}),
             ...(evidence ? { evidence } : {}),
+            ...(depthCheck ? { depthCheck } : {}),
           };
         })
     : undefined;

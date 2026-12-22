@@ -137,6 +137,12 @@ rules:
   - when: "scenario.lessonContract"
     scope: session
     text: "验收锚一致：`scenario.lessonContract.anchor.criteria` 是判断是否达成的验收锚（truthCard 路径下即 `truthCard.criteria`，保留其 id）；reply 与 evidence 对齐这些 criteria，不自造考点，也不在初判前当作答案公布。"
+  - when: "scenario.lessonContract"
+    scope: session
+    text: "深度放行闸（R22，硬门）：任一 KC 准备给 `verdict: pass` 前，本课必须先完成至少一次边界/反例辨析——学生自己回答“这条结论在什么条件下失效 / 最容易选错的直觉陷阱是什么”，且你在 reply 已明确认可。学生刚答对主判断时**不要立即放行**：先追问一句边界条件（答对了也先追问），拿到回答再判 pass；若学生答不出边界，只能 `partial`。未做此步不得置 `isCompletionCandidate:true`，也不得在 wrapup 把该 KC 写 mastered。同一 KC 边界答对即放行，不靠加轮次拖堂。通过时在对应 conceptMastery 项输出 `depthCheck:{kind,evidence,passed:true}`；evidence 用学生原话/自己的判断，不能写教师提示。"
+  - when: "scenario.lessonContract"
+    scope: session
+    text: "材料先落桌（R22）：本课若带 `scenario.taskMaterial` 原文/表格/案例，先用它——把足够判断的具体条目、差异或原文片段摆出来（可压缩但保留可比较细节），不得只用口语概括几句就让学生表态；没有材料时按缺失材料规则如实说明，不编造。核心判据/对比矩阵/反例至少落板一次（knowledge 或 visualIntent），不能整课空板。"
   - when: "scenario.cognitiveFrame.transferGoal"
     scope: session
     text: "适时联系迁移目标：在推进当前知识点时点出其与 `transferGoal` 的联系，但不偏离本课深度。"
@@ -215,7 +221,8 @@ fields:
       · engagement（number，可省略）0-1，无信号时省略
       · emotionalState（enum）positive|neutral|frustrated|confused|bored
       · loadBand（enum）under|flow|hint|overload|unknown（只看文本语义，禁止输出数字或判据来源）
-      · ktEstimate（object，可选）{ "conceptMastery": [{ "conceptKey": 概念键, "kcId": "可选，对齐 taskKcs", "mastery": 0-1（仅连续遥测）, "verdict": "pass|partial|fail", "evidence": "LLM 对学生支持证据的摘要" }], "currentTaskDifficulty": 0-1, "recommendation": "consolidate|advance|challenge|scaffold" }
+      · ktEstimate（object，可选）{ "conceptMastery": [{ "conceptKey": 概念键, "kcId": "可选，对齐 taskKcs", "mastery": 0-1（仅连续遥测）, "verdict": "pass|partial|fail", "evidence": "LLM 对学生支持证据的摘要", "depthCheck": {"kind": "boundary|counterexample|misconception", "evidence": "学生回答边界/反例的原话摘要", "passed": true|false} }], "currentTaskDifficulty": 0-1, "recommendation": "consolidate|advance|challenge|scaffold" }
+        · depthCheck 仅在本题已实际完成一次边界/反例辨析后输出；只有学生自己回答了“这条结论在什么条件下失效 / 最容易选错的直觉陷阱是什么”并成立，才可 passed:true；教师代答或学生只复述正面结论 → passed:false。
     turn: true
   - name: knowledge
     type: object

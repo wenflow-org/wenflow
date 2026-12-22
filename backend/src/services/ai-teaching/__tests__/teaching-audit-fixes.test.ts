@@ -835,12 +835,13 @@ describe('P1-7 过载降级联动（2026-12-16 修订）：过载降级是契约
 })
 
 /* ───────────────────────── 附：buildLessonContract 不变量 ───────────────────────── */
-describe('buildLessonContract：requiredIndependent 仍按 KC 数计算（未引入过载下调）', () => {
-  it('3 KC → 2；1 KC → 1', () => {
+describe('buildLessonContract：R22 独立证据门槛 = 全部 core KC（不再只要求一半）', () => {
+  it('3 KC → 3；1 KC → 1；并启用深度放行闸', () => {
     const three = buildLessonContract({
       taskKcs: KCS, taskKnowledgeSeeds: [], taskProfile: {}, pathProgress: {}, currentTaskContext: {}, cognitiveFrame: {},
     } as unknown as TeachingScenarioContext)
-    expect(three.minIndependentEvidence).toBe(2)
+    expect(three.minIndependentEvidence).toBe(3)
+    expect(three.requireDepthCheck).toBe(true)
     const one = buildLessonContract({
       taskKcs: [KCS[0]], taskKnowledgeSeeds: [], taskProfile: {}, pathProgress: {}, currentTaskContext: {}, cognitiveFrame: {},
     } as unknown as TeachingScenarioContext)
