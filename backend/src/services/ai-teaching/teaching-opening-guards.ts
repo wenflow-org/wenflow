@@ -275,6 +275,19 @@ export function materialExcerptPresent(text: string, excerpt: string): boolean {
  */
 export const OPENING_TASK_MATERIAL_REF_RE = /(材料|表格|表里|(?:这|那)张表|对比表|读数|数据|样本|曲线|片段|原文|选段|清单|示例|转述|小段|两段|三段|这段|那段|段话|例句|语录|对话|台词)/;
 
+/** 把已经写进开场气泡的材料行剥出来：只有材料内容行 ≥60% 在气泡里时才剥（避免把「先看一条典型目标」的引用例子删掉）。 */
+function stripInlineTaskMaterial(message: string, excerpt: string): string | null {
+  const materialLines = excerpt.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('（') && !line.startsWith('…') && !/^示例材料/.test(line));
+  const normalize = (line: string) => line.replace(/^\s*(?:>\s*)+/, '').replace(/^\s*(?:[-*•]\s*|\d{1,2}\s*[.、)]\s*)/, '').replace(/\s+/g, '').trim();
+  const targets = new Set(materialLines.map(normalize).filter((line) => line.length >= 8));
+  if (targets.size === 0) return null;
+  const messageLines = message.split(/\r?\n/);
+  const matched = messageLines.filter((line) => targets.has(normalize(line))).length;
+  if (matched < Math.ceil(targets.size * 0.6)) return null;
+  const remaining = messageLines.filter((line) => !targets.has(normalize(line))).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return remaining || null;
+}
+
 export function ensureOpeningTaskMaterial(
   opening: TeachingOpening,
   context: TeachingScenarioContext,
@@ -288,15 +301,20 @@ export function ensureOpeningTaskMaterial(
   // 也必须把清单摆上屏（上一节 6 条教学目标只用了 2 条，学生从头到尾没看见完整 6 条）。
   const numberedItems = material.split(/\r?\n/).filter((line) => /^\s*\d{1,2}\s*[.、)]\s+/.test(line));
   const numberedMaterial = numberedItems.length >= 3;
-  if (!tableLike && !numberedMaterial && !OPENING_TASK_MATERIAL_REF_RE.test(message)) return opening;
+  // 2026-12-22 换 case：`讲授：…` 这种「标签：说明」清单（≥3 行）同样是学生要逐条处理的材料，不能因没有数字序号就藏起来。
+  const listedItems = material.split(/\r?\n/).filter((line) => /^\s*[^\s：:]{1,16}\s*[:：]\s*\S/.test(line));
+  const listedMaterial = listedItems.length >= 3;
+  const materialMustShow = numberedMaterial || listedMaterial;
+  if (!tableLike && !materialMustShow && !OPENING_TASK_MATERIAL_REF_RE.test(message)) return opening;
   const excerpt = extractTaskMaterialExcerpt(material);
   if (!excerpt) return opening;
   // 已摆出材料（取内容行前 16 字做锚）→ 不重复补挂。
-  if (materialExcerptPresent(message, excerpt)) return opening;
+  const excerptPresent = materialExcerptPresent(message, excerpt);
+  if (excerptPresent && !materialMustShow) return opening;
   // 阶段协议下材料由整课板书逐段展开（2026-11-26）：开场只给表头 + 第一行做定位，
   // 不把整张表复制进第一条气泡——否则同一份材料在开场与板上各出现一次，
   // 且整表一次曝光违反分段（segmenting）。板书失败时后续回合仍可用纯文本自足兜底。
-  const shown = options.deferToBoard && !numberedMaterial
+  const shown = options.deferToBoard && !materialMustShow
     ? deferMaterialForBoard(excerpt, { firstOnly: opening.mode === 'predict' && !tableLike })
     : excerpt;
   if (!shown) return opening;
@@ -308,6 +326,17 @@ export function ensureOpeningTaskMaterial(
     ? noteMatch[1].trim()
     : (/^（([^）]{4,80})）\s*\n?/.exec(excerpt)?.[1].trim() ?? '');
   const body = (noteMatch ? shown.slice(noteMatch[0].length) : shown).trim();
+
+  // 2026-12-22：编号材料即使模型把全文写进气泡，也统一收成材料卡；全文都在气泡里时从 message 剥掉，避免同一段看两遍。
+  if (materialMustShow) {
+    const stripped = stripInlineTaskMaterial(message, excerpt);
+    return {
+      ...opening,
+      ...(stripped ? { message: stripped } : {}),
+      material: { title: '本课材料', text: body },
+    };
+  }
+
   if (!body) return opening;
   return {
     ...opening,

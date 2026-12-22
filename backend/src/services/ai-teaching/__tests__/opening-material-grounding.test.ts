@@ -223,3 +223,35 @@ describe('ensureOpeningTaskMaterial：编号目标清单（2026-12-22 六条教�
     expect(ensureOpeningTaskMaterial(opening, prose).material).toBeUndefined();
   });
 });
+
+describe('ensureOpeningTaskMaterial：模型把编号材料写进气泡 → 收成材料卡（2026-12-22 换 case 实测）', () => {
+  const material = [
+    '示例材料（五种方法的常见描述）：',
+    '讲授：教师系统讲解，学生接收并整理。',
+    '案例教学：围绕真实或仿真案例展开分析与讨论。',
+    '探究式学习：学生围绕问题自主收集证据、形成解释。',
+    'PBL：以真实问题组织持续探究，产出解决方案。',
+    '苏格拉底式提问：教师连续追问，暴露并修正学生的推理。',
+  ].join('\n');
+  const context = { taskMaterialPayload: material, taskDescription: '给出五种教学方法，判断各自把学习负担放在哪个环节。' } as unknown as TeachingScenarioContext;
+
+  it('五种方法全部已在气泡 → 移到独立材料卡并从 message 剥掉，避免同段看两遍', () => {
+    const opening = { message: ['这节课的材料是五种教学方法的常见描述，先直接摆出来：', '> 讲授：教师系统讲解，学生接收并整理。', '> 案例教学：围绕真实或仿真案例展开分析与讨论。', '> 探究式学习：学生围绕问题自主收集证据、形成解释。', '> PBL：以真实问题组织持续探究，产出解决方案。', '> 苏格拉底式提问：教师连续追问，暴露并修正学生的推理。', '', '这是待审校的试教材料，不必把它当成定论。先挑一个你最有感觉的，比如 PBL：你觉得它默认学生学会发生在哪一步？'].join('\n'), question: '', quickReplies: [], mode: 'example-first' as const };
+    const result = ensureOpeningTaskMaterial(opening, context, { deferToBoard: true });
+    expect(result.material?.text).toContain('讲授：教师系统讲解');
+    expect(result.material?.text).toContain('苏格拉底式提问：教师连续追问');
+    expect(result.message).not.toContain('讲授：教师系统讲解');
+    expect(result.message).not.toContain('苏格拉底式提问：教师连续追问');
+    expect(result.message).toContain('先直接摆出来');
+    expect(result.message).toContain('先挑一个你最有感觉的');
+  });
+
+  it('只引用 1 条编号目标（少数）→ 仍补全 6 条卡，但不动 message 里的引用例子', () => {
+    const six = ['示例材料（6 条教学目标）：', '1) 学生能说出光合作用的场所、原料与产物。', '2) 学生能解释为什么同一温度下不同物质的溶解度不同。', '3) 学生能按步骤完成一次溶液配制并记录数据。', '4) 学生能比较两种实验方案的优劣并说明取舍理由。', '5) 学生能反思自己在解题时反复出现的审题失误并调整策略。', '6) 学生能根据给定数据判断某次实验结论是否成立。'].join('\n');
+    const ctx = { taskMaterialPayload: six, taskDescription: '逐条判断。' } as unknown as TeachingScenarioContext;
+    const opening = { message: '先看一条很典型的目标：学生能说出光合作用的场所、原料与产物。这条目标看着简单，其实……', question: '', quickReplies: [], mode: 'example-first' as const };
+    const result = ensureOpeningTaskMaterial(opening, ctx, { deferToBoard: true });
+    expect(result.material?.text).toContain('6) 学生能根据给定数据');
+    expect(result.message).toContain('先看一条很典型的目标：学生能说出');
+  });
+});
