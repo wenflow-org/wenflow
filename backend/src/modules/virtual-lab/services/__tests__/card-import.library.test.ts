@@ -104,6 +104,26 @@ describe('卡库=纯档案：导入', () => {
     expect(record.userId).toBe(cardOwnerKey(String(created.id)))
   })
 
+  it('R18：tags 没带档位码、eval.group 是合法档位码时，导入把它补进 tags（预览/卡墙同口径）', async () => {
+    const result = await importCards(cardDoc({ tags: ['自定义标签'], eval: { group: 'B' } }), 'json', { enrich: false })
+
+    expect(result.summary).toMatchObject({ created: 1, failed: 0 })
+    const created = repoMock.createVirtualLearnerProfile.mock.calls[0][0].data as Record<string, unknown>
+    expect(JSON.parse(String(created.tags))).toEqual(['t-lib-01', '自定义标签', 'B'])
+  })
+
+  it('R18：eval.group 不是合法档位码时不编造（无档位就保持无档位）', async () => {
+    await importCards(cardDoc({ tags: ['自定义标签'], eval: { group: 'smoke-12' } }), 'json', { enrich: false })
+    const created = repoMock.createVirtualLearnerProfile.mock.calls[0][0].data as Record<string, unknown>
+    expect(JSON.parse(String(created.tags))).toEqual(['t-lib-01', '自定义标签'])
+  })
+
+  it('R18：tags 已有档位码时不被 eval.group 覆盖', async () => {
+    await importCards(cardDoc({ tags: ['A'], eval: { group: 'B' } }), 'json', { enrich: false })
+    const created = repoMock.createVirtualLearnerProfile.mock.calls[0][0].data as Record<string, unknown>
+    expect(JSON.parse(String(created.tags))).toEqual(['t-lib-01', 'A'])
+  })
+
   it('更新纯档案卡：不建账号，资料重写到卡归属键目录', async () => {
     repoMock.findAllProfilesForCardIndex.mockResolvedValue([
       { id: 'p-existing', profile: JSON.stringify({ cardKey: 't-lib-01' }), tags: JSON.stringify(['t-lib-01']), userId: null },

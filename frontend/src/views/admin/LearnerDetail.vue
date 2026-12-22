@@ -751,7 +751,7 @@ import { useLearnerDetail } from '@/composables/admin/useLearnerDetail'
 import { useLearnerSessions } from '@/composables/admin/useLearnerSessions'
 import { useLearnerProfileCards } from '@/composables/admin/useLearnerProfileCards'
 import { useLearnerConcepts } from '@/composables/admin/useLearnerConcepts'
-import { loadSeriesColors, useLearnerLoadCurve } from '@/composables/admin/useLearnerLoadCurve'
+import { loadSeriesColors, loadXAxisLabelIndexes, loadYAxisWindow, useLearnerLoadCurve } from '@/composables/admin/useLearnerLoadCurve'
 import { useLearnerMemory } from '@/composables/admin/useLearnerMemory'
 import {
   absTime, anyPrior, isDomainEvidence, sessBadgeCls,
@@ -987,7 +987,14 @@ const LOAD_ZONE_LSB_TITLE = '整体状态＝学习负荷 − 学习疲劳。负�
 const loadLegendColors = computed(() => loadSeriesColors(MK_CHART_PALETTES[isDark.value ? 'dark' : 'light']))
 /* ECharts option：四条读数共用一把尺，但尺子按当前窗口极值自适应（下限 0，上限保底 50）。
    2026-12-03 用户走查：固定 −100…100 把 20~40 的常态读数压成贴地线，下半区整片浪费；
-   改为 25 的整数倍收敛，窄幅数据也能占满图高，有负值（LSB）时才向下扩。
+   改为按步长对齐收敛，窄幅数据也能占满图高，有负值（LSB）时才向下扩。
+   2026-12-22 R18（42 天首屏 Y 轴 0 与负数刻度重叠 / X 日期叠字 / 折线散点折返）：
+   - Y 轴改走 loadYAxisWindow：min/max 对齐步长并显式 interval，ECharts 不再在 min/max
+     外侧补 -25、100 这类不对齐刻度；
+   - X 轴标签改走 loadXAxisLabelIndexes：固定首/尾 + 等距中间 4 个（42 天→0/14/28/41），
+     不再用 interval+hideOverlap 事后隐藏；grid.right 留 40px 给末日期；
+   - animation:false：关掉切 7/42/90 时的 400ms 补间（旧 7 点按 index 形变到新 42 点、
+     旧日期标签穿过新标签位置），首屏即终态、不依赖 ResizeObserver 兜底。
    2026-12-21 用户走查「图例 4 色、四条线全绿」：原按阈值逐段着色，四条都落在健康档就全绿，
    和上方的图例圆点对不上。现改固定系列色（图例/折线同源），健康语义仍由读数卡与 LSB 胶囊承担。 */
 const loadChartOption = computed<EChartsCoreOption>(() => {
@@ -998,9 +1005,11 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
   const ktl = loadSeries.value.map((p) => p.ktl)
   const lf = loadSeries.value.map((p) => p.lf)
   const lsb = loadSeries.value.map((p) => p.lsb)
+  const labelIndexes = new Set(loadXAxisLabelIndexes(labels.length))
+  const yWindow = loadYAxisWindow([...lss, ...ktl, ...lf, ...lsb])
   return {
-    animationDuration: 400,
-    grid: { left: 34, right: 16, top: 18, bottom: 26 },
+    animation: false,
+    grid: { left: 34, right: 40, top: 18, bottom: 26 },
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -1030,25 +1039,22 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
       axisTick: { show: false },
       axisLabel: {
         fontSize: 11,
-        interval: Math.max(0, Math.floor(labels.length / 8)),
+        interval: (index: number) => labelIndexes.has(index),
         hideOverlap: true,
         formatter: (value: string, index: number) => loadSeries.value[index]?.dateText || value
       },
     },
-    yAxis: (() => {
-      /* 2026-12-03 用户走查：原先硬锁 -100~100，四条曲线全挤在 0~30 的窄缝里，
-         下半区整片死黑。改为按当前窗口极值自适应：有负值才向下扩，上限保底 50。 */
-      const vals = [...lss, ...ktl, ...lf, ...lsb].filter((v): v is number => v != null && Number.isFinite(v))
-      const lo = Math.min(0, ...(vals.length ? vals : [0]))
-      const hi = Math.max(50, ...(vals.length ? vals : [0]))
-      return {
-        type: 'value' as const,
-        min: Math.floor(lo / 25) * 25,
-        max: Math.ceil(hi / 25) * 25,
-        splitNumber: 4,
-        axisLabel: { fontSize: 11 },
-      }
-    })(),
+    /* 2026-12-03 用户走查：原先硬锁 -100~100，四条曲线全挤在 0~30 的窄缝里，
+       下半区整片死黑。改为按当前窗口极值自适应：有负值才向下扩，上限保底 50。
+       2026-12-22 R18：窗口/步长见 loadYAxisWindow（刻度对齐步长、等距、最多 6 个）。 */
+    yAxis: {
+      type: 'value' as const,
+      min: yWindow.min,
+      max: yWindow.max,
+      interval: yWindow.interval,
+      splitNumber: 4,
+      axisLabel: { fontSize: 11 },
+    },
     series: [
       {
         name: learnerMetric('lss').label,

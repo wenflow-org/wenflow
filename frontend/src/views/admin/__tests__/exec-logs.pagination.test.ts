@@ -12,6 +12,7 @@ import ExecLogs from '../ExecLogs.vue';
 import { chooseFilter, filterOption, filterOptions, filterValue } from './filter-controls';
 import { chooseMkSelect } from '@/components/mk/__tests__/mkSelect';
 import type { TraceSpan } from '../store';
+import ExecLogsSource from '../ExecLogs.vue?raw';
 import {
   liveLogsPage,
   liveLogsPageSize,
@@ -245,6 +246,8 @@ describe('ExecLogs 传统分页（方案 A）', () => {
     await flushPromises();
     expect(h.reload.mock.calls.at(-1)![0]).toMatchObject({ traceId: '1793988614707-l9ta1th54' });
     expect((h.reload.mock.calls.at(-1)![0] as Record<string, unknown>).keyword).toBeUndefined();
+    // R18：ID 直达不再把输入值从搜索框搬走/清空（零匹配时用户仍看得见自己搜的 ID）
+    expect((input.element as HTMLInputElement).value).toBe('tr:1793988614707-l9ta1th54');
     /* 没有 traceId 的记录在表格里显示为 log:<id>：保留前缀（后端按主键查）。
        独立挂载：trace 参数已生效时不再被搜索框覆盖（那是「精确定位」不该被模糊输入打断）。 */
     const w2 = await mountExec();
@@ -254,6 +257,7 @@ describe('ExecLogs 传统分页（方案 A）', () => {
     await input2.trigger('keydown.enter');
     await flushPromises();
     expect(h.reload.mock.calls.at(-1)![0]).toMatchObject({ traceId: 'log:acl_1794047896321_8yxjf5pf' });
+    expect((input2.element as HTMLInputElement).value).toBe('log:acl_1794047896321_8yxjf5pf');
   });
 
   /* 2026-12-09 走查：`se:` 是会话语义，原先被剥掉塞进 traceId，后端按 traceId 列查必然 0 行，
@@ -269,6 +273,7 @@ describe('ExecLogs 传统分页（方案 A）', () => {
     await flushPromises();
     expect(h.reload.mock.calls.at(-1)![0]).toMatchObject({ sessionId: '2026_2ade7a' });
     expect((h.reload.mock.calls.at(-1)![0] as Record<string, unknown>).traceId).toBeUndefined();
+    expect((input.element as HTMLInputElement).value).toBe('se:2026_2ade7a');
   });
 
   it('P2 Tokens 列（列设置开启）：有传输层统计 → 展示「输入 x / 输出 y」实际值（tooltip 不暴露表名）', async () => {
@@ -704,17 +709,17 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     expect(item.attributes('title')).toBeUndefined();
   });
 
-  it('空态有筛选（时间窗+节点）→ 主按钮「清除筛选」，不再给只放宽时间的「查看全部时间」（2026-12-22 R16）', async () => {
+  it('空态有筛选（时间窗+节点）→ 主按钮「清空筛选」，不再给只放宽时间的「查看全部时间」（2026-12-22 R16）', async () => {
     liveLogsTotal.value = 0;
     liveLogsFiltered.value = [];
     const w = await mountExecAt('/admin/execution-logs?range=today&agent=a1');
     await nextTick();
     const btn = w.find('.mk-empty__action');
-    expect(btn.text()).toBe('清除筛选');
+    expect(btn.text()).toBe('清空筛选');
     await btn.trigger('click');
     await flushPromises();
     const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
-    // 清除筛选同时清掉节点与窄时间窗（回到默认近 7 天），点一次就能恢复列表
+    // 清空筛选同时清掉节点与窄时间窗（回到默认近 7 天），点一次就能恢复列表
     expect(q.agentId).toBeUndefined();
     expect(q.timeRange).toBe('week');
   });
@@ -732,14 +737,14 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     expect(q.timeRange).toBe('all');
   });
 
-  it('Trace ID 未命中 → 「清除筛选」清掉 trace（不再空转「查看全部时间」）（2026-12-22 R16）', async () => {
+  it('Trace ID 未命中 → 「清空筛选」清掉 trace（不再空转「查看全部时间」）（2026-12-22 R16）', async () => {
     liveLogsTotal.value = 0;
     liveLogsFiltered.value = [];
     const w = await mountExecAt('/admin/execution-logs?trace=tr-zzznomatch99999999');
     await nextTick();
     expect(w.find('.mk-empty').text()).toContain('未找到');
     const btn = w.find('.mk-empty__action');
-    expect(btn.text()).toBe('清除筛选');
+    expect(btn.text()).toBe('清空筛选');
     await btn.trigger('click');
     await flushPromises();
     const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
@@ -747,14 +752,14 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     expect(q.timeRange).toBe('week');
   });
 
-  it('会话 ID 未命中 → 「清除筛选」清掉 session 并回默认时间窗（2026-12-22 R16）', async () => {
+  it('会话 ID 未命中 → 「清空筛选」清掉 session 并回默认时间窗（2026-12-22 R16）', async () => {
     liveLogsTotal.value = 0;
     liveLogsFiltered.value = [];
     const w = await mountExecAt('/admin/execution-logs?session=se-zzznomatch99999999');
     await nextTick();
     expect(w.find('.mk-empty').text()).toContain('未找到');
     const btn = w.find('.mk-empty__action');
-    expect(btn.text()).toBe('清除筛选');
+    expect(btn.text()).toBe('清空筛选');
     await btn.trigger('click');
     await flushPromises();
     const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
@@ -771,13 +776,14 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     expect(w.find('.mk-empty__action').exists()).toBe(false);
   });
 
-  it('关键词无匹配 → CTA 为「清空关键词」，不再错给「查看全部时间」（2026-12-21 R10）', async () => {
+  it('关键词无匹配 → 空态与工具栏同为「清空筛选」，一次清掉关键词并回默认时间窗（2026-12-21 R10 / R18）', async () => {
     liveLogsTotal.value = 0;
     liveLogsFiltered.value = [];
     const w = await mountExecAt('/admin/execution-logs?q=zzznomatch999');
     await nextTick();
     const btn = w.find('.mk-empty__action');
-    expect(btn.text()).toBe('清空关键词');
+    expect(btn.text()).toBe('清空筛选');
+    expect(w.findAll('button').some((b) => b.text() === '清空筛选' && b.classes().includes('mk-link'))).toBe(true);
     await btn.trigger('click');
     await flushPromises();
     const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
@@ -785,19 +791,102 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     expect(q.timeRange).toBe('week');
   });
 
-  it('关键词 + 其它筛选无匹配 → CTA「重置筛选」并真正清掉筛选（2026-12-21 R10）', async () => {
+  it('关键词 + 其它筛选无匹配 → CTA 同样「清空筛选」并同时清掉关键词与其它筛选（2026-12-21 R10 / R18）', async () => {
     liveLogsTotal.value = 0;
     liveLogsFiltered.value = [];
     const w = await mountExecAt('/admin/execution-logs?q=zzznomatch999&agent=a1');
     await nextTick();
     const btn = w.find('.mk-empty__action');
-    expect(btn.text()).toBe('重置筛选');
+    expect(btn.text()).toBe('清空筛选');
     await btn.trigger('click');
     await flushPromises();
     const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
     expect(q.keyword).toBeUndefined();
     expect(q.agentId).toBeUndefined();
     expect(q.timeRange).toBe('week');
+  });
+
+  it('R18：主搜索框输入 ≥16 位连字符关键词回车 → 保留输入且按关键词查（不再被搬成 Trace ID 清空）', async () => {
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const w = await mountExecAt('/admin/execution-logs?range=all');
+    await nextTick();
+    const input = w.find<HTMLInputElement>('.mk-card__head-right .mk-search input');
+    await input.setValue('zzz-r18-no-such-keyword');
+    await input.trigger('keydown.enter');
+    await flushPromises();
+    const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(q.keyword).toBe('zzz-r18-no-such-keyword');
+    expect(q.traceId).toBeUndefined();
+    expect(q.sessionId).toBeUndefined();
+    expect((input.element as HTMLInputElement).value).toBe('zzz-r18-no-such-keyword');
+    expect(w.find('.mk-empty').text()).toContain('关键词「zzz-r18-no-such-keyword」');
+    expect(w.find('.mk-empty__action').text()).toBe('清空筛选');
+    // 只有用户主动点出口才清空输入
+    await w.find('.mk-empty__action').trigger('click');
+    await flushPromises();
+    expect((input.element as HTMLInputElement).value).toBe('');
+    expect((h.reload.mock.calls.at(-1)![0] as Record<string, unknown>).keyword).toBeUndefined();
+  });
+
+  it('R18：主搜索框粘贴裸 Trace ID 回车 → 仍按 traceId 查，但输入值保留在搜索框', async () => {
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const w = await mountExecAt('/admin/execution-logs?range=all');
+    await nextTick();
+    const input = w.find<HTMLInputElement>('.mk-card__head-right .mk-search input');
+    await input.setValue('1793988614707-l9ta1th54');
+    await input.trigger('keydown.enter');
+    await flushPromises();
+    const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(q.traceId).toBe('1793988614707-l9ta1th54');
+    expect(q.keyword).toBeUndefined();
+    expect((input.element as HTMLInputElement).value).toBe('1793988614707-l9ta1th54');
+    expect(w.find('.mk-empty').text()).toContain('未找到');
+    expect(w.find('.mk-empty__action').text()).toBe('清空筛选');
+  });
+
+  it('R18：裸会话 ID（*_user_<uuid>_<uuid>）回车 → 按 sessionId 查并保留输入', async () => {
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const sid = 'teaching_user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812_7c6205c8-99f9-4c2d-a959-5f65511ebcb8';
+    const w = await mountExecAt('/admin/execution-logs?range=all');
+    await nextTick();
+    const input = w.find<HTMLInputElement>('.mk-card__head-right .mk-search input');
+    await input.setValue(sid);
+    await input.trigger('keydown.enter');
+    await flushPromises();
+    const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(q.sessionId).toBe(sid);
+    expect(q.traceId).toBeUndefined();
+    expect(q.keyword).toBeUndefined();
+    expect((input.element as HTMLInputElement).value).toBe(sid);
+  });
+
+  it('R18：深链 ?q=<ID> 刷新/分享 → 仍按 ID 查且搜索框保留文本（不再只显示「暂无日志」）', async () => {
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const w = await mountExecAt('/admin/execution-logs?q=1793988614707-l9ta1th54');
+    await nextTick();
+    const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(q.traceId).toBe('1793988614707-l9ta1th54');
+    expect(q.keyword).toBeUndefined();
+    expect((w.find('.mk-card__head-right .mk-search input').element as HTMLInputElement).value).toBe('1793988614707-l9ta1th54');
+    expect(w.find('.mk-empty').text()).toContain('未找到');
+    expect(w.find('.mk-empty__action').text()).toBe('清空筛选');
+  });
+
+  it('R18：全页筛选出口文案统一为「清空筛选」（无 清除筛选/清空关键词/重置筛选 混用）', async () => {
+    expect(ExecLogsSource).not.toContain('清除筛选');
+    expect(ExecLogsSource).not.toContain('清空关键词');
+    expect(ExecLogsSource).not.toContain('重置筛选');
+    expect(ExecLogsSource).toContain('@click="clearFilter">清空筛选</button>');
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const w = await mountExecAt('/admin/execution-logs?q=zzznomatch999&range=today');
+    await nextTick();
+    expect(w.find('.mk-empty__action').text()).toBe('清空筛选');
+    expect(w.findAll('button').filter((b) => b.text() === '清空筛选').length).toBeGreaterThanOrEqual(2);
   });
 
   it('首载骨架：无行时占满卡片剩余高度，并留出分页位（避免卡底大片空白）', async () => {

@@ -99,6 +99,13 @@ type OverviewPayload = {
     todayCostUsd: number
     todayCostCalls: number
     todayCostUsdAll: number
+    /** R18：Skill 目录全量（与 /admin/skills?range=7d 累加同源） */
+    skillCalls7d?: number
+    skillEffectiveCalls7d?: number
+    skillFailed7d?: number
+    skillAborted7d?: number
+    skillUpstreamFailed7d?: number
+    skillCount7d?: number
   }
   users: {
     newTodayBaseline: number
@@ -455,6 +462,48 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     // 趋势桶同口径：failed 只计有效失败，aborted 单列，rawFailed 可对账
     const todayBucket = payload.agents.trend7d[payload.agents.trend7d.length - 1];
     expect(todayBucket).toMatchObject({ failed: 3, aborted: 10, rawFailed: 13 });
+  });
+
+  /* R18 跨页口径统一：总览表尾「Skill 目录全量」= Skill 目录 35 个 Skill 的累加，
+     同一 classifyFailureKind（error 文本 'API request canceled' 判 caller_abort，与目录同源），
+     非虚拟账号；path-agent 等编排器只进 Top5 / 业务层全量，不进 Skill 目录全量。 */
+  it('R18 Skill 目录全量对账：error 文本 cancel 判中止、目录外调用方不入 skillCalls7d，Top5 逐 Skill 同口径', async () => {
+    const now = new Date();
+    const mk = (agentId: string, success: boolean, errorCategory: string | null, errorCode: string | null, error: string | null) => ({
+      calledAt: now, success, userId: 'u1', agentId, errorCategory, errorCode, error, triageCategory: null,
+    });
+    const rows = [
+      ...Array.from({ length: 10 }, () => mk('skill:goal-conversation', true, null, null, null)),
+      ...Array.from({ length: 2 }, () => mk('skill:goal-conversation', false, null, 'SKILL_EXECUTION_FAILED', 'API request canceled')),
+      ...Array.from({ length: 3 }, () => mk('path-agent', true, null, null, null)),
+    ];
+    mockAgentCallLogs.findMany.mockImplementation((args: QueryArgs) =>
+      args?.select?.output ? Promise.resolve([]) : Promise.resolve(rows)
+    );
+
+    const handler = getRouteHandler('/overview/stats', 'get');
+    const res = createResponse();
+    await handler({}, res);
+    const payload = res.json.mock.calls[0][0].data as OverviewPayload;
+    const usage = payload.usage;
+
+    // 业务层全量（非虚拟、含编排器）：原始 15 = 有效 13 + 中止 2
+    expect(usage.calls7d).toBe(15);
+    expect(usage.effectiveCalls7d).toBe(13);
+    expect(usage.aborted7d).toBe(2);
+    // Skill 目录全量（不含 path-agent）：原始 12 = 有效 10 + 中止 2，与 /admin/skills 累加相等
+    expect(usage.skillCalls7d).toBe(12);
+    expect(usage.skillEffectiveCalls7d).toBe(10);
+    expect(usage.skillAborted7d).toBe(2);
+    expect(usage.skillUpstreamFailed7d).toBe(0);
+    expect(usage.skillFailed7d).toBe(0);
+    expect(usage.skillCalls7d).toBe(usage.skillEffectiveCalls7d! + usage.skillAborted7d! + usage.skillUpstreamFailed7d!);
+
+    // Top5：goal-conversation 与目录/详情逐 Skill 同口径（原始 12 = 有效 10 + 中止 2，失败 0）
+    const goal = payload.agents.topSkills.find((s) => s.agentId === 'skill:goal-conversation')!;
+    expect(goal).toMatchObject({ calls: 10, failed: 0, aborted: 2, upstreamFailed: 0, rawCalls: 12, successRate: 100 });
+    // path-agent 仍留在 Top5（有独立调用量），但不计入 Skill 目录全量
+    expect(payload.agents.topSkills.some((s) => s.agentId === 'path-agent')).toBe(true);
   });
 
   it('R5 口径：agent/llm 统计按真实用户 id 过滤，且全量副口径字段返回', async () => {

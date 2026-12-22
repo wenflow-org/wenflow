@@ -60,6 +60,18 @@ function parseTags(raw: string | null): string[] {
   }
 }
 
+/** 档位码（A–E / F1–F5B）：与前端 cardDisplay.TIER_RE 同口径。 */
+const TIER_CODE_RE = /^(?:[A-E]|F\d[A-Z]?)$/;
+
+/** 卡文档的档位信号：tags 的显式档位码优先，其次 eval.group（导入页预览即按此回退，见 CardImportPage）。
+ *  R18：导入落库时把该回退值补进 tags——卡墙/筛选只认 tags 与 golden 卡号，不补则预览有档位、入库后是 —。 */
+function tierTagOf(card: LearnerCard): string {
+  const fromTags = (card.tags || []).map((t) => String(t).trim()).find((t) => TIER_CODE_RE.test(t));
+  if (fromTags) return fromTags;
+  const group = String(card.eval?.group || '').trim();
+  return TIER_CODE_RE.test(group) ? group : '';
+}
+
 /**
  * 卡身份解析：优先 profile.cardKey（卡库导入写入），回退到 personaSeed.scenarioCard.personaId /
  * nameHint / tags 中首个符合 cardKey 形态的段。回退不取 'w5'/'w6' 这类波次标签——历史批量导入
@@ -307,7 +319,6 @@ export async function getCardWallIndex() {
   /* 2026-12-22 R16：档位单点解析（tags 的显式档位码优先，golden 批卡号可回推时兜底）——
      后端直接随卡给出 `tier`，前端表格/卡片/筛选/排序/派生选卡共用，避免「有的视图能识别、
      有的全是 —」两套口径。 */
-  const TIER_CODE_RE = /^(?:[A-E]|F\d[A-Z]?)$/;
   const tierOf = (tags: string[], cardKey: string | null): string => {
     const hit = (tags || []).find((t) => TIER_CODE_RE.test(String(t).trim()));
     if (hit) return String(hit).trim();
@@ -321,13 +332,16 @@ export async function getCardWallIndex() {
       derivedCount: derivedCountBySource.get(c.profileId) || 0,
       tier: tierOf(c.tags, c.cardKey),
     }));
-  /* 可清理候选数（与 selectLibraryClearTargets scope=all 同判据：非预置 / 无账号 / 无派生实例）：
-     卡库菜单据此决定「清理 / 清空卡库」是红色可点还是禁用中性——没有可清理对象时不再给危险入口。 */
-  const rowById = new Map(rows.map((r) => [r.id, r]));
-  const cleanupCandidates = cards.filter((c) => {
-    const r = rowById.get(c.profileId);
-    if (!r || r.userId || r.presetKey || r.source === 'builtin') return false;
-    return (c.derivedCount || 0) === 0;
+  /* 可清理候选数（R18 口径对齐）：与清理向导 selectLibraryClearTargets(scope='all') 完全同判据
+     （非预置 / 无账号 / 非 builtin / 非实例 / 无派生实例），**含不上卡墙的分诊哨兵模板**——
+     向导 scope=all 本来就会清掉它们。此前按卡墙 cards 计数：菜单说 55 张、向导说 59 张，
+     库里只剩哨兵时菜单还会误判 0 候选而禁用（向导却仍有 4 张可删）。 */
+  const cleanupCandidates = rows.filter((r) => {
+    if (r.userId || r.presetKey || r.source === 'builtin') return false;
+    let p: Record<string, unknown> = {};
+    try { p = JSON.parse(r.profile || '{}') as Record<string, unknown>; } catch { p = {}; }
+    if (p.derivedFrom || p.origin) return false;
+    return (derivedCountBySource.get(r.id) || 0) === 0;
   }).length;
   /* 已创建实例：derivedFrom ∪ origin 两类实例（与列表侧 INSTANCE_PROFILE_WHERE 同判据）。
      此前只按 derivedFrom 排除，批量实验实例既上墙又不在 KPI 里，两个数永远差一截。
@@ -721,6 +735,10 @@ export async function importCards(content: string, format: 'yaml' | 'json', opts
     try {
       let profile = cardToProfile(card);
       if (opts.enrich) profile = await enrichProfile(card, profile);
+      // R18：tags 缺档位码但 eval.group 是合法档位码时补进 tags（见 tierTagOf），预览与卡墙同口径。
+      const tierTag = tierTagOf(card);
+      const storedTags = [...(card.tags || [])];
+      if (tierTag && !storedTags.some((t) => TIER_CODE_RE.test(String(t).trim()))) storedTags.push(tierTag);
       const knownConceptsJson = Array.isArray(card.persona?.knownConcepts)
         ? JSON.stringify(card.persona.knownConcepts)
         : null;
@@ -738,7 +756,7 @@ export async function importCards(content: string, format: 'yaml' | 'json', opts
           knownConcepts: knownConceptsJson,
           struggleConcepts: struggleConceptsJson,
           personalityTraits: personalityTraitsJson,
-          tags: JSON.stringify([card.cardKey, ...(card.tags || [])]),
+          tags: JSON.stringify([card.cardKey, ...storedTags]),
           notes: card.notes || card.source?.note || null,
         });
         // 自带资料同步重写（幂等：同卡同名覆盖）；更新路径按 profile 反查归属键
@@ -765,7 +783,7 @@ export async function importCards(content: string, format: 'yaml' | 'json', opts
           struggleConcepts: struggleConceptsJson,
           personalityTraits: personalityTraitsJson,
           simulationTemperature: 0.8,
-          tags: JSON.stringify([card.cardKey, ...(card.tags || [])]),
+          tags: JSON.stringify([card.cardKey, ...storedTags]),
           notes: card.notes || card.source?.note || null,
         },
       });

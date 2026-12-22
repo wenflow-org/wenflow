@@ -21,6 +21,41 @@ export function loadSeriesColors(pal: MkChartPalette): Record<LoadSeriesKey, str
   return { lss: pal.success, ktl: pal.warn, lf: pal.danger, lsb: pal.primary }
 }
 
+/**
+ * 纵轴窗口（2026-12-22 R18：42 天首屏 Y 轴 0 与负数刻度重叠）。
+ * 旧版把 min/max 取成 25 的整数倍、interval 交给 ECharts 自动：lo=-25 / hi=100 时
+ * 自动步长 30 在 min/max 外侧补出 -25 与 100 两个「不对齐」刻度，和相邻的 0 / 90
+ * 只差 10~25 单位（200px 图上贴/叠）。现在 min/max 都扩到步长的整数倍并显式传
+ * interval，刻度等距、无额外刻度；span/interval<=5 保证最多 6 个刻度（~31px 间距）。
+ */
+export function loadYAxisWindow(values: Array<number | null | undefined>): { min: number; max: number; interval: number } {
+  const vals = values.filter((v): v is number => v != null && Number.isFinite(v))
+  const lo = Math.min(0, ...(vals.length ? vals : [0]))
+  const hi = Math.max(50, ...(vals.length ? vals : [0]))
+  const span = Math.max(1, hi - lo)
+  const interval = [10, 20, 25, 50, 100, 200].find((s) => span / s <= 5) ?? 500
+  return { min: Math.floor(lo / interval) * interval, max: Math.ceil(hi / interval) * interval, interval }
+}
+
+/**
+ * X 轴日期标签下标（2026-12-22 R18：42 天首屏 X 轴日期叠字）。
+ * 固定挑「首、尾 + 等距中间」最多 4 个：42 天→[0,14,28,41]、90 天→[0,30,60,89]、
+ * 7 天→[0,2,4,6]。旧版 interval=floor(n/8) + hideOverlap 依赖 ECharts 事后隐藏：
+ * 切换动画里旧标签会穿过新标签位置，最终还把窗口首/尾日期藏掉（看不到起止日）。
+ * 390 宽下 plot≈242px、每标签 61px，相邻标签间距 ≥82px，不依赖隐藏兜底。
+ */
+export function loadXAxisLabelIndexes(count: number): number[] {
+  if (count <= 1) return count === 1 ? [0] : []
+  const stride = Math.max(1, Math.ceil((count - 1) / 3))
+  const minTailGap = Math.ceil(stride * 0.75)
+  const out = [0]
+  for (let i = stride; i < count - 1; i += stride) {
+    if (count - 1 - i >= minTailGap) out.push(i)
+  }
+  out.push(count - 1)
+  return out
+}
+
 export function useLearnerLoadCurve(options: {
   loadCurveRaw: Ref<LoadCurvePoint[]>
   loadRange: Ref<7 | 42 | 90>

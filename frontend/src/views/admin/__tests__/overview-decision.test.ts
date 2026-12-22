@@ -236,4 +236,31 @@ describe('总览 · 决策信息设计（2026-12-02）', () => {
     expect(todo.find('.todo-text').attributes('title')).toContain('原始业务失败 85 次');
     w.unmount();
   });
+
+  /* R18：表尾「近 7 天全量」改用 Skill 目录全量（非虚拟 × 本地 7 日桶 × 目录内 Skill），
+     与 Skill 目录页累加同源；旧快照无该组字段时仍回退业务层全量，不显示假 0。 */
+  it('R18 Top5 表尾改用 Skill 目录全量对账，并标明不含编排器；旧快照回退业务层全量', async () => {
+    const w = await mountOverview();
+    const base = liveOverviewFull.value!;
+    liveOverviewFull.value = {
+      ...base,
+      topSkills: [{
+        agentId: 'skill:goal-conversation', calls: 10, failed: 0,
+        aborted: 2, upstreamFailed: 0, rawCalls: 12, rawFailed: 2, successRate: 100,
+      }],
+      usage: {
+        ...base.usage,
+        calls7d: 1310, effectiveCalls7d: 1236, failed7d: 11,
+        aborted7d: 49, upstreamFailed7d: 25, rawFailed7d: 85,
+        skillCalls7d: 1129, skillEffectiveCalls7d: 1034, skillFailed7d: 7,
+        skillAborted7d: 72, skillUpstreamFailed7d: 23, skillCount7d: 35,
+      },
+    };
+    await nextTick();
+    const note = w.find('.ov-topnote').text();
+    expect(note).toContain('与 Skill 目录/详情同一口径：非虚拟账号 · 本地 7 个自然日');
+    expect(note).toContain('近 7 天 Skill 目录全量（35 个 Skill，不含 path-agent 等编排器）：原始 1129 = 有效 1034 + 中止 72 + 上游 23');
+    expect(note).not.toContain('原始 1310');
+    w.unmount();
+  });
 });

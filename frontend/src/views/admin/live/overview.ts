@@ -72,6 +72,13 @@ export interface LiveOverviewFull {
     rawFailed7d?: number
     aborted7d?: number
     upstreamFailed7d?: number
+    /** R18：Skill 目录全量（非虚拟 × 本地 7 日桶 × 目录内 Skill），与 Skill 目录页累加同源 */
+    skillCalls7d?: number
+    skillEffectiveCalls7d?: number
+    skillFailed7d?: number
+    skillAborted7d?: number
+    skillUpstreamFailed7d?: number
+    skillCount7d?: number
     /** 执行日志同窗失败行数（全部账号、含网关层）：failed7d 是它的子集，两者可并存但要标范围 */
     logFailed7d?: number
     totalTokens7d: number
@@ -391,6 +398,12 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     rawFailed7d?: number
     aborted7d?: number
     upstreamFailed7d?: number
+    skillCalls7d?: number
+    skillEffectiveCalls7d?: number
+    skillFailed7d?: number
+    skillAborted7d?: number
+    skillUpstreamFailed7d?: number
+    skillCount7d?: number
     logFailed7d?: number
     totalTokens7d?: number
     models7d?: { model: string; calls: number; tokens: number }[]
@@ -411,6 +424,12 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     rawFailed7d: usageRaw.rawFailed7d == null ? undefined : Number(usageRaw.rawFailed7d || 0),
     aborted7d: usageRaw.aborted7d == null ? undefined : Number(usageRaw.aborted7d || 0),
     upstreamFailed7d: usageRaw.upstreamFailed7d == null ? undefined : Number(usageRaw.upstreamFailed7d || 0),
+    skillCalls7d: usageRaw.skillCalls7d == null ? undefined : Number(usageRaw.skillCalls7d || 0),
+    skillEffectiveCalls7d: usageRaw.skillEffectiveCalls7d == null ? undefined : Number(usageRaw.skillEffectiveCalls7d || 0),
+    skillFailed7d: usageRaw.skillFailed7d == null ? undefined : Number(usageRaw.skillFailed7d || 0),
+    skillAborted7d: usageRaw.skillAborted7d == null ? undefined : Number(usageRaw.skillAborted7d || 0),
+    skillUpstreamFailed7d: usageRaw.skillUpstreamFailed7d == null ? undefined : Number(usageRaw.skillUpstreamFailed7d || 0),
+    skillCount7d: usageRaw.skillCount7d == null ? undefined : Number(usageRaw.skillCount7d || 0),
     // 旧快照没有这个字段：留 undefined，页面据此把「同窗共 N 次」那句省略，不显 0
     logFailed7d: usageRaw.logFailed7d === undefined ? undefined : Number(usageRaw.logFailed7d || 0),
     totalTokens7d: Number(usageRaw.totalTokens7d || 0),

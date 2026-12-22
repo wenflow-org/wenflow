@@ -31,7 +31,7 @@
         <div class="orch-kpi-strip">
           <div class="orch-kpi-card">
             <span class="orch-kpi-card__label">近 {{ stagePulseDays || 7 }} 天调用</span>
-            <strong class="orch-kpi-card__val">{{ stagePulse?.calls ?? 0 }}</strong>
+            <strong class="orch-kpi-card__val" :class="{ 'is-pending': (stagePulseLoading || stagePulseFailed) }" :title="(stagePulseLoading || stagePulseFailed) ? (stagePulseLoading ? '调用量读取中…' : '调用量加载失败，数字暂缺（不是 0）') : undefined">{{ pulseCallsText }}</strong>
           </div>
           <div class="orch-kpi-card">
             <span class="orch-kpi-card__label">成功率</span>
@@ -39,7 +39,7 @@
           </div>
           <div class="orch-kpi-card">
             <span class="orch-kpi-card__label">异常 / 失败</span>
-            <strong class="orch-kpi-card__val" :class="{ 'is-warn': (stagePulse?.failed ?? 0) > 0 }">{{ stagePulse?.failed ?? 0 }}</strong>
+            <strong class="orch-kpi-card__val" :class="{ 'is-warn': !(stagePulseLoading || stagePulseFailed) && (stagePulse?.failed ?? 0) > 0 }">{{ (stagePulseLoading || stagePulseFailed) ? '—' : stagePulse ? stagePulse.failed : '—' }}</strong>
           </div>
         </div>
 
@@ -412,6 +412,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { adminFieldRoutingsApi } from '@/api/adminApi'
 import { groupChips, type FlowChip, type StageFlow } from './dataFlow'
+import { pulseCallsTextOf, pulseSuccessRateOf, type StagePulse } from './orchestratorOverview'
 import type { FieldBlastRadius, OrphanKind } from './orchestratorSearch'
 import {
   cleanFieldDescription, edgeZh, extractFieldConstraints, familyZh, fieldTitle, isUiCopyFamily, splitFieldStructure, stageZh,
@@ -463,8 +464,8 @@ const props = defineProps<{
   mode: 'stage' | 'packet' | 'field' | null
   stage?: { id: string; name: string; agentId: string; skills: Array<{ id: string; name: string }> } | null
   stageFlow?: StageFlow | null
-  stagePulse?: { calls: number; failed: number; lastAt: string | null } | null
-  stagePulseDays?: number
+  stagePulse?: StagePulse | null
+  stagePulseDays?: number; stagePulseLoading?: boolean; stagePulseFailed?: boolean
   packet?: { fromId: string; toId: string; family: string } | null
   blastRadius?: FieldBlastRadius | null
   gateOverview?: GateTelemetryOverview | null
@@ -554,13 +555,8 @@ const fieldBody = computed(() => {
   return cleanFieldDescription(body) || cleanFieldDescription(text)
 })
 
-const pulseSuccessRate = computed(() => {
-  const calls = props.stagePulse?.calls ?? 0
-  const failed = props.stagePulse?.failed ?? 0
-  if (!calls) return '—'
-  const ok = Math.max(0, calls - failed)
-  return `${Math.round((ok / calls) * 100)}%`
-})
+const pulseSuccessRate = computed(() => pulseSuccessRateOf(props.stagePulse, props.stagePulseLoading, props.stagePulseFailed))
+const pulseCallsText = computed(() => pulseCallsTextOf(props.stagePulse, props.stagePulseLoading, props.stagePulseFailed))
 
 interface DisplayFamilyItem {
   key: string

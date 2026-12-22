@@ -47,12 +47,12 @@
         label="成功率"
         :value="rangeRefreshing ? '…' : (overallRateText ?? '—')"
         :tone="overallRateTone"
-        :title="`统计窗口：${rangeLabel} · 含虚拟学习者；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE || ''}（总览页 Top 5 只数真实与测试账号（不含虚拟学习者），故同一 Skill 两页次数不同）`"
+        :title="`统计窗口：${rangeLabel} · 非虚拟账号（含测试/审计，不含虚拟学习者）；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE || ''}（与总览页 Top 5、Skill 详情同口径：非虚拟账号 · 本地 7 个自然日）`"
       />
       <MkKpi
         label="平均耗时"
         :value="rangeRefreshing ? '…' : avgLatencyText"
-        :title="`统计窗口：${rangeLabel}。按调用次数加权的平均耗时，含失败调用与虚拟学习者。只统计窗口内有调用的目录 Skill`"
+        :title="`统计窗口：${rangeLabel}。按调用次数加权的平均耗时，含失败调用；非虚拟账号（不含虚拟学习者）。只统计窗口内有调用的目录 Skill`"
       />
       <!-- P-49（#74）：异常 Skill 此前只活在筛选 pill 上；0 时不渲染，避免占位。
            2026-10-26 评审：这枚读数即「仅看需关注」筛选，点击直接收敛列表，不再让读者往下找 pill。
@@ -70,7 +70,7 @@
         @click="onlyAttention = !onlyAttention"
       />
     </section>
-    <p class="sk-rate-basis">成功率口径（{{ rangeLabel }}）：{{ RATE_BASIS_NOTE }}；含虚拟学习者。<template v-if="excludedReconcileNote"> {{ excludedReconcileNote }}。</template></p>
+    <p class="sk-rate-basis">成功率口径（{{ rangeLabel }} · 非虚拟账号，不含虚拟学习者）：{{ RATE_BASIS_NOTE }}。<template v-if="excludedReconcileNote"> {{ excludedReconcileNote }}。</template></p>
 
     <!-- 2026-10-25 起本页只剩目录（读数带与页签当时拆到独立页）；2026-11-01 那个独立页
          整体下线，侧栏 Skill 组只剩「字段流转 / Skill 目录 / 插件」。 -->
@@ -173,10 +173,10 @@
               </th>
               <!-- 调用次数 / 成功率：右对齐 + 可排序（A 项：补齐两列表头，与数字列口径一致） -->
               <th scope="col" class="sk-c-calls mk-th--right mk-num mk-th--sortable" :aria-sort="sortState('calls')" @click="toggle('calls')">
-                <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 含虚拟学习者（与总览 Top 5 只数真实与测试账号的统计方式不同）`" @click.stop="toggle('calls')">调用次数<span class="mk-th__caret" aria-hidden="true"></span></button>
+            <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 非虚拟账号（含测试/审计，不含虚拟学习者）；与总览 Top 5 / Skill 详情同口径（本地 7 个自然日）`" @click.stop="toggle('calls')">调用次数<span class="mk-th__caret" aria-hidden="true"></span></button>
               </th>
               <th scope="col" class="sk-c-rate mk-th--right mk-num mk-th--sortable" :aria-sort="sortState('rate')" @click="toggle('rate')">
-                <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 含虚拟学习者；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE || ''}`" @click.stop="toggle('rate')">成功率<span class="mk-th__caret" aria-hidden="true"></span></button>
+            <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 非虚拟账号（含测试/审计，不含虚拟学习者）；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE || ''}`" @click.stop="toggle('rate')">成功率<span class="mk-th__caret" aria-hidden="true"></span></button>
               </th>
               <th scope="col" class="sk-c-act mk-c-act mk-th--right">操作</th>
             </tr>

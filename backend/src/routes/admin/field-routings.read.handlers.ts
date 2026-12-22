@@ -26,7 +26,7 @@ import {
 } from '../../services/field-routing/orchestration-file';
 import { PROMPT_ROLE_META } from '../../services/prompt-lab/yaml-vocabulary';
 import { getGateTelemetryOverview } from '../../services/gates';
-import { loadStagePulse } from '../../services/ai-teaching/stage-pulse';
+import { buildStagePulseAgentIds, loadStagePulse } from '../../services/ai-teaching/stage-pulse';
 import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
 import { analyzeCoreFieldsSync } from '../../services/prompt-manifest/check-core-fields-sync';
 import { loadCoreFile } from '../../services/prompt-lab/core-file-loader';
@@ -455,19 +455,18 @@ export function getGateTelemetry(_req: Request, res: Response): void {
 // 与 gate-telemetry 的 byStage.calls 不是同一件事：后者是**进程内计数**，
 // 重启清零、且没有时间窗口，把它当「近 7 天」展示会在重启后突然归零，
 // 读者会以为阶段停摆。这里读 agent_call_logs（真实落库记录），
-// 按各阶段编排文件声明的 agentId 归属聚合。
+// 口径与总览 Top5 / Skill 目录同源：非虚拟账号 × 本地 7 个自然日桶 × 业务层；
+// 阶段名册取 agent-manifest（与拓扑同一份 agentMembers），不再用字段路由 contracts
+// （contracts 会漏掉已挂载但未声明路由的 Skill，实测 teaching 少算 87 次）。
 // ============================================================
 export async function getStagePulse(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const rawDays = Number(req.query?.days)
     // 只允许 1–90：更大的窗口没有运营意义，还会把整表扫出来
     const days = Number.isFinite(rawDays) && rawDays > 0 ? Math.min(90, Math.floor(rawDays)) : 7
-    /* 阶段 → agentId 由编排文件给出（唯一事实来源）：contracts 声明了该阶段的
-       基座 agent（`<stage>-agent`）与全部 Skill。硬编码一份名册会在编排变更后静默失准。 */
-    const stageAgentIds: Record<string, string[]> = {}
-    for (const stage of loadOrchestrationFiles()) {
-      stageAgentIds[stage.stage] = stage.contracts.map((c) => c.agentId).filter(Boolean)
-    }
+    /* 阶段 → agentId 统一取 agent-manifest 的 agentMembers（与 /admin/agents/topology、
+       /admin/prompts/ops/skill-catalog 同源）：contracts 是字段路由声明，不等于真实挂载名册。 */
+    const stageAgentIds = buildStagePulseAgentIds()
     const pulse = await loadStagePulse(stageAgentIds, days)
     res.json({ success: true, data: { days, stages: pulse } })
   } catch (err) {

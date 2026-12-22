@@ -13,6 +13,9 @@ import {
   type PlatformReliabilitySettings,
 } from '../agents/reliability-settings.service';
 import { UPSTREAM_FAILURE_CATEGORIES } from '../../gateway/api-gateway/upstream-failure';
+import { classifyFailureKind } from '../admin/failure-classification';
+import { findNonVirtualUserIds } from '../../utils/test-account';
+import { recentDaysStart } from '../time/day-boundary';
 import skillModelConfigService from './skill-model-config.service';
 import { loadCoreFile } from '../prompt-lab/core-file-loader';
 
@@ -149,11 +152,10 @@ function toCanonicalSkillId(skillId: string): string {
 
 export function rangeToSince(range: SkillStatsRange): Date | null {
   if (range === 'all') return null;
-  const ms =
-    range === '24h' ? 24 * 3600_000
-      : range === '30d' ? 30 * 24 * 3600_000
-        : 7 * 24 * 3600_000;
-  return new Date(Date.now() - ms);
+  /* R18 口径统一：『近 7 天 / 近 30 天』与总览、执行日志、成本分析同为本地自然日桶
+     （today 00:00 起往前 6 / 29 天，recentDaysStart 单点）；24h 仍是滚动 24 小时。 */
+  if (range === '24h') return new Date(Date.now() - 24 * 3600_000);
+  return recentDaysStart(range === '30d' ? 30 : 7);
 }
 
 /* ===== metadata 兜底嗅探门（性能批 2026-10-04） =====
@@ -203,7 +205,8 @@ function coerceCalledAt(value: unknown): Date | null {
 }
 
 async function resolveMetadataFallbackRows(
-  since: Date | null
+  since: Date | null,
+  nonVirtualUserIds: string[]
 ): Promise<Array<{ agentId: string; skillId: string | null; success: boolean | number; durationMs: number | null; calledAt: Date | string | number | bigint | null }>> {
   if (!(await hasNonPrefixedMetadataSkillId())) return [];
   return telemetryPrisma.$queryRaw<Array<{ agentId: string; skillId: string | null; success: boolean | number; durationMs: number | null; calledAt: Date | string | number | bigint | null }>>`
@@ -214,6 +217,7 @@ async function resolveMetadataFallbackRows(
     FROM "agent_call_logs"
     WHERE ("executionLayer" IS NULL OR "executionLayer" != 'api-gateway')
       AND "agentId" NOT LIKE 'skill:%'
+      AND "userId" IN (${Prisma.join(nonVirtualUserIds)})
       ${since ? Prisma.sql`AND "calledAt" >= ${since}` : Prisma.empty}
       AND ${AGENT_UPSTREAM_EXCLUSION_SQL}`;
 }
@@ -294,10 +298,19 @@ export async function getUnifiedSkillStats(
 
   const since = rangeToSince(range);
   const promptAgentIds = shortIds.map((id) => `skill:${id}`);
-  const promptWhere: Prisma.prompt_call_logsWhereInput = { agentId: { in: promptAgentIds }, ...PROMPT_UPSTREAM_EXCLUSION };
+  /* R18 账号口径统一：与总览 / Top5 同一范围 = 非虚拟账号（含测试/审计，不含虚拟学习者；
+     无归属/已删账号行不在 findNonVirtualUserIds 内）。虚拟学习者归自己的域。 */
+  const nonVirtualUserIds = await findNonVirtualUserIds();
+  if (!nonVirtualUserIds.length) return result;
+  const userInSql = Prisma.sql`AND "userId" IN (${Prisma.join(nonVirtualUserIds)})`;
+  const promptWhere: Prisma.prompt_call_logsWhereInput = {
+    agentId: { in: promptAgentIds },
+    userId: { in: nonVirtualUserIds },
+    ...PROMPT_UPSTREAM_EXCLUSION,
+  };
   if (since) promptWhere.createdAt = { gte: since };
 
-  const [promptGroups, promptSuccessGroups, prefixedGroups, metadataFallbackRows, agentExcludedRows, promptExcludedRows] = await Promise.all([
+  const [promptGroups, promptSuccessGroups, prefixedGroups, metadataFallbackRows, agentFailedRows, promptExcludedRows] = await Promise.all([
     telemetryPrisma.prompt_call_logs.groupBy({
       by: ['agentId'],
       where: promptWhere,
@@ -310,7 +323,11 @@ export async function getUnifiedSkillStats(
       where: promptWhere,
       _count: { _all: true },
     }),
-    /* ① 前缀行聚合：agentId IN（skill:xxx…）精确命中，走 agentId 索引，不读 metadata 大列 */
+    /* ① 前缀行聚合：agentId IN（skill:xxx…）精确命中，走 agentId 索引，不读 metadata 大列。
+       R18：这里先取「原始」总数（含中止/上游），剔除由下方 agentFailedRows 的同一分类器
+       classifyFailureKind 在端内判定——与总览 Top5/usage 逐行同源，不再用不完整的 SQL 谓词
+       （只看 errorCategory→errorCode，漏掉 error 文本 'API request canceled' 与 SKILL_TIMEOUT 的
+       error 文本/triage 兜底）。 */
     telemetryPrisma.$queryRaw<Array<{ agentId: string; success: number | boolean; n: number | bigint; durSum: number | bigint | null; lastAt: Date | string | number | bigint | null }>>`
       SELECT "agentId",
              "success",
@@ -321,28 +338,27 @@ export async function getUnifiedSkillStats(
       WHERE ("executionLayer" IS NULL OR "executionLayer" != 'api-gateway')
         ${since ? Prisma.sql`AND "calledAt" >= ${since}` : Prisma.empty}
         AND "agentId" IN (${Prisma.join(promptAgentIds)})
-        AND ${AGENT_UPSTREAM_EXCLUSION_SQL}
+        ${userInSql}
       GROUP BY "agentId", "success"`,
     /* ② metadata 兜底（非前缀行按 metadata.skillId 归属）：先过嗅探门，未命中形态零成本 */
-    resolveMetadataFallbackRows(since),
-    /* ③ 被成功率口径剔除的调用数（与上面剔除同一谓词，不改 callCount / successRate 语义）：
-          拆出「调用方中止」与「上游/基础设施失败」，让 原始 = 有效 + 剔除 可在同页对账。 */
-    telemetryPrisma.$queryRaw<Array<{ agentId: string; callerAbortN: number | bigint | null; upstreamN: number | bigint | null }>>`
-      SELECT "agentId",
-             SUM(CASE WHEN ${AGENT_CALLER_ABORT_PREDICATE} THEN 1 ELSE 0 END) AS "callerAbortN",
-             SUM(CASE WHEN ${AGENT_UPSTREAM_FAILURE_PREDICATE} THEN 1 ELSE 0 END) AS "upstreamN"
+    resolveMetadataFallbackRows(since, nonVirtualUserIds),
+    /* ③ R18：失败明细行（同窗/同账号/同 skill 集）→ 端内 classifyFailureKind 三分类，
+          拆出调用方中止 / 上游失败 / 有效失败，让 原始 = 有效 + 中止 + 上游 可与总览逐行对账。 */
+    telemetryPrisma.$queryRaw<Array<{ agentId: string; errorCategory: string | null; errorCode: string | null; error: string | null; triageCategory: string | null; durationMs: number | bigint | null }>>`
+      SELECT "agentId", "errorCategory", "errorCode", "error", "triageCategory", "durationMs"
       FROM "agent_call_logs"
       WHERE ("executionLayer" IS NULL OR "executionLayer" != 'api-gateway')
         ${since ? Prisma.sql`AND "calledAt" >= ${since}` : Prisma.empty}
         AND "agentId" IN (${Prisma.join(promptAgentIds)})
-        AND ${AGENT_EXCLUDED_PREDICATE}
-      GROUP BY "agentId"`,
+        ${userInSql}
+        AND "success" = 0`,
     telemetryPrisma.$queryRaw<Array<{ agentId: string; callerAbortN: number | bigint | null; upstreamN: number | bigint | null }>>`
       SELECT "agentId",
              SUM(CASE WHEN COALESCE("errorCode", '') LIKE ${'%' + CALLER_ABORT_CODE_FRAGMENT + '%'} THEN 1 ELSE 0 END) AS "callerAbortN",
              SUM(CASE WHEN COALESCE("errorCode", '') IN (${Prisma.join([...UPSTREAM_FAILURE_CODES])}) THEN 1 ELSE 0 END) AS "upstreamN"
       FROM "prompt_call_logs"
       WHERE "agentId" IN (${Prisma.join(promptAgentIds)})
+        AND "userId" IN (${Prisma.join(nonVirtualUserIds)})
         ${since ? Prisma.sql`AND "createdAt" >= ${since}` : Prisma.empty}
         AND "success" = 0
         AND (COALESCE("errorCode", '') LIKE ${'%' + CALLER_ABORT_CODE_FRAGMENT + '%'} OR COALESCE("errorCode", '') IN (${Prisma.join([...UPSTREAM_FAILURE_CODES])}))
@@ -384,8 +400,29 @@ export async function getUnifiedSkillStats(
     }
     return map;
   };
-  const agentExcludedByShort = excludedMapOf(agentExcludedRows);
   const promptExcludedByShort = excludedMapOf(promptExcludedRows);
+
+  /* R18：agent 侧失败行三分类（与总览 Top5/usage 的 classifyFailureKind 同一函数、同一行字段）。
+     成功行不参与剔除；abort/upstream 从有效调用与成功率分母剔除，其余失败仍计入有效失败。 */
+  const agentExcludedByShort = new Map<string, { callerAbort: number; upstream: number }>();
+  const agentExcludedDurationByShort = new Map<string, number>();
+  for (const row of agentFailedRows) {
+    const short = String(row.agentId || '').replace(/^skill:/, '');
+    if (!shortIds.includes(short)) continue;
+    const kind = classifyFailureKind({
+      success: false,
+      errorCategory: row.errorCategory ?? null,
+      errorCode: row.errorCode ?? null,
+      error: row.error ?? null,
+      triageCategory: row.triageCategory ?? null,
+    });
+    if (kind !== 'caller_abort' && kind !== 'upstream') continue;
+    const prev = agentExcludedByShort.get(short) || { callerAbort: 0, upstream: 0 };
+    if (kind === 'caller_abort') prev.callerAbort += 1;
+    else prev.upstream += 1;
+    agentExcludedByShort.set(short, prev);
+    agentExcludedDurationByShort.set(short, (agentExcludedDurationByShort.get(short) || 0) + (Number(row.durationMs) || 0));
+  }
 
   const agentAgg = new Map<
     string,
@@ -458,17 +495,22 @@ export async function getUnifiedSkillStats(
   /* skill 执行行优先；prompt 调用行只在「该 skill 没有任何 skill 执行行」时兜底。
      （2026-11-08 见上方 ① 的说明：prompt 表不记录 skill 级失败，单看它必漏算失败。） */
   for (const [short, agg] of agentAgg.entries()) {
+    const excluded = agentExcludedByShort.get(short) || { callerAbort: 0, upstream: 0 };
+    /* 原始 = 有效 + 中止 + 上游：有效调用 = 原始 − 中止 − 上游（下限 0 防御）。
+       失败数由 finalizeStats 以 有效 − 成功 推出，恒等于有效失败。 */
+    const effectiveCalls = Math.max(0, agg.total - excluded.callerAbort - excluded.upstream);
+    const effectiveDuration = Math.max(0, agg.durationTotal - (agentExcludedDurationByShort.get(short) || 0));
     result.set(
       short,
       finalizeStats(
         short,
         range,
-        agg.total,
+        effectiveCalls,
         agg.success,
-        agg.total > 0 ? agg.durationTotal / agg.total : 0,
+        effectiveCalls > 0 ? effectiveDuration / effectiveCalls : 0,
         agg.lastCalledAt,
         'agent_call_logs',
-        agentExcludedByShort.get(short) || { callerAbort: 0, upstream: 0 }
+        excluded
       )
     );
   }

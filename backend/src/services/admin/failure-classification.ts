@@ -1,3 +1,5 @@
+import { isUpstreamFailureCategory } from '../../gateway/api-gateway/upstream-failure';
+
 /**
  * Agent 调用失败归因分类（调用级，agent_call_logs）。
  * 由 routes/admin/platform.ts 下沉：概览失败归因 / 活动流异常事件 / /agents/logs 类别筛选
@@ -68,6 +70,32 @@ export function classifyFailureCategory(row: {
   const triage = String(row.triageCategory || '').toLowerCase();
   if (triage && (TRIAGE_CATEGORIES as readonly string[]).includes(triage)) return triage;
   return 'internal';
+}
+
+/**
+ * R18：跨页调用统计的「失败三分类」单点（总览 Top5/usage、Skill 目录、Skill 详情共用）。
+ *
+ * 此前总览用 classifyFailureCategory（含 error 文本与 triageCategory 兜底），
+ * Skill 统计却只在 SQL 里看 errorCategory→errorCode，导致同一行在两页被分进不同桶：
+ *   - goal-conversation 12 条 errorCategory=NULL / errorCode=SKILL_EXECUTION_FAILED /
+ *     error='API request canceled'：总览判 caller_abort，目录判有效失败；
+ *   - profile-learning-predict 22 条 SKILL_TIMEOUT：总览判 provider_timeout(上游)，目录判有效失败。
+ * 统一由本函数产出 caller_abort | upstream | failure（成功返回 null），
+ * 上游类别集合仍引用 gateway 的 UPSTREAM_FAILURE_CATEGORIES 单一真源。
+ */
+export type FailureKind = 'caller_abort' | 'upstream' | 'failure';
+export function classifyFailureKind(row: {
+  success?: boolean;
+  errorCategory: string | null;
+  errorCode: string | null;
+  error: string | null;
+  triageCategory?: string | null;
+}): FailureKind | null {
+  if (row.success === true) return null;
+  const category = classifyFailureCategory(row);
+  if (category === 'caller_abort') return 'caller_abort';
+  if (isUpstreamFailureCategory(category)) return 'upstream';
+  return 'failure';
 }
 
 /** 限流信号条件（classifyFailureCategory 的 rate_limit 分支镜像；throttl 与纯函数同源，2026-10-22 补齐） */

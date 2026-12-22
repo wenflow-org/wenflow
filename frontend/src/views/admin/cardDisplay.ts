@@ -196,7 +196,7 @@ export function countCleanupCandidates(
   cards: Array<{ preset?: boolean; userId?: string | null; derivedCount?: number }>,
   reported?: number | null,
 ): number {
-  if (typeof reported === 'number') return reported
+  if (typeof reported === 'number' && Number.isFinite(reported) && reported >= 0) return reported
   return cards.filter((c) => !c.preset && !c.userId && !(c.derivedCount || 0)).length
 }
 

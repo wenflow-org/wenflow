@@ -355,7 +355,8 @@
 .ld-sig-sec__foot { margin: 6px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 反复困惑行（2026-10-11 外部评审二轮）：概念加粗句首、说明降一档灰、频次改右侧轻徽标 */
 .ld-fnd--rc .ld-fnd__item { display: flex; align-items: baseline; gap: var(--wf-space-2); }
-.ld-fnd__item--warn::before { content: '↻'; color: var(--mk-amber); }
+/* R18：同 LearnerEvidenceTab —— 琥珀标记改内联 SVG，不再依赖 U+21BB 字形。 */
+.ld-fnd__warnico { position: absolute; left: 9px; top: 9px; color: var(--mk-amber); }
 .ld-rc__main { flex: 1; min-width: 0; }
 .ld-rc__label { font-weight: 600; color: var(--mk-ink); opacity: 0.9; margin-right: 8px; }
 .ld-rc__count {

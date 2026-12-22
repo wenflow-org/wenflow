@@ -194,17 +194,15 @@
       <div class="mk-card ov-card--rank">
         <div class="mk-card__head">
           <span class="mk-card__title">调用量 Top 5</span>
-          <!-- 卡头 meta = 时间窗 + 账号范围。2026-10-21 曾把账号口径只写进 title
-               （当时嫌可见副文啰嗦），2026-11-02 评审 R2 推翻了这一处理：同一 Skill
-               在详情页读 197 次、这里读 72 次，两边都写「近 7 天」，差别只在这一卡不含
-               虚拟学习者——范围不可见就会被读成数据对不上。meta 只留这一句，完整说明进 title。
-               2026-11-11（困惑测试 #1）：原副文「不含虚拟学习者」被按 Skill 名读成
-               「不含 virtual-learner-* 这些 Skill」，而表里第 2、3 名恰是它们——过滤的是
-               **发起账号**（backend platform-overview.service.ts:343 只收非虚拟账号的行），
-               不是 Skill 名。副文把「账号」写出来，title 解释这些 Skill 为何在列。 -->
+          <!-- 卡头 meta = 时间窗。R18 跨页口径统一：总览 Top5 / 表尾「Skill 目录全量」/
+               Skill 目录 / Skill 详情 = 非虚拟账号（含测试/审计，不含虚拟学习者） × 本地 7 个
+               自然日（今日 00:00 起往前 6 天） × 目录内 Skill；失败分类同走 classifyFailureKind。
+               Top5 含 path-agent 等编排器（非 Skill 调用方），表尾只累加目录内 Skill。
+               2026-11-11（困惑测试 #1）：过滤的是**发起账号**，不是 Skill 名——
+               Skill 名里带 virtual-learner 的调用若由普通/演示账号发起，照常计入。 -->
           <span
             class="mk-card__meta"
-            title="按发起账号统计：虚拟学习者账号发起的调用不计入。Skill 名里带 virtual-learner 的调用若由普通 / 演示账号发起，照常计入。"
+            title="近 7 天 = 本地 7 个自然日（今日 00:00 起往前 6 天）；按发起账号统计：虚拟学习者账号与无归属账号发起的调用不计入。Skill 名里带 virtual-learner 的调用若由普通 / 演示账号发起，照常计入。Top 5 含 path-agent 等编排器；表尾「Skill 目录全量」只累加目录内 Skill，与 Skill 目录页同口径。"
           >{{ RECENT_WINDOW_LABEL }}</span>
         </div>
         <div class="ov-card__body">

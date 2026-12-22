@@ -82,12 +82,8 @@
           <div class="skd-metric-band">
             <div class="mk-section__head">
               <h4 class="mk-section__title">运行指标</h4>
-              <!-- 账号范围与窗口一起挂在带头（2026-11-02 评审 R2）：本页读数含虚拟学习者，
-                   平台总览的调用量 Top 5 只数真实与测试账号（不含虚拟学习者）——同一 Skill
-                   同一窗口下 197 与 72 并存，不写范围就会被读成同一条数据对不上。
-                   2026-12-06 复查：原写「只数真实账号」与后端实现不符（Top 5 走非虚拟口径，
-                   测试/审计账号照常计入，见 platform-overview.service.ts 口径注释）。 -->
-              <span class="mk-card__meta" title="运行指标统一口径：真实账号与虚拟学习者的调用都计入；成功率等剔除上游/基础设施失败与调用方中止">{{ statsRangeLabel }} · 含虚拟学习者 · 统计口径：{{ RATE_BASIS_NOTE }}</span>
+              <!-- R18 口径与总览 Top 5 / Skill 目录全量同源：非虚拟 × 本地 7 自然日 × 目录内 Skill，失败分类同走 classifyFailureKind。 -->
+              <span class="mk-card__meta" title="运行指标统一口径（与总览 Top 5 / Skill 目录同源）：非虚拟账号（含测试/审计，不含虚拟学习者）· 近 7 天 = 本地 7 个自然日（今日 00:00 起往前 6 天）；成功率等剔除上游/基础设施失败与调用方中止">{{ statsRangeLabel }} · 非虚拟账号（不含虚拟学习者） · 统计口径：{{ RATE_BASIS_NOTE }}</span>
             </div>
             <section class="mk-kpi-grid" aria-label="运行指标">
               <MkKpi label="调用次数" :value="stat.calls" />
@@ -97,7 +93,7 @@
                 :tone="stat.calls > 0 && stat.errors > 0 ? 'bad' : ''"
                 :hint="failKpiHint"
               />
-              <MkKpi label="成功率" :value="successRate" :tone="rateTone" :title="`${statsRangeLabel}窗口 · 含虚拟学习者；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE}`" />
+              <MkKpi label="成功率" :value="successRate" :tone="rateTone" :title="`${statsRangeLabel}窗口 · 非虚拟账号（含测试/审计，不含虚拟学习者）；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE}`" />
               <MkKpi label="平均耗时" :value="stat.calls ? fmtMs(stat.avgMs) : '—'" />
             </section>
             <!-- 2026-12-21 用户「caller_abort 口径分裂：7/2 失败 vs 5/0 失败」：
@@ -1434,6 +1430,13 @@ useEscape(
 /* 运行指标读数带（2026-10-16）：窗口词挂带头部一次，与四张卡的间距收紧到 8px，
    读起来是「一张带子」而不是「孤立标题 + 一排卡」。 */
 .skd-metric-band { display: grid; gap: var(--wf-space-2); }
+/* R18：390 下右侧长口径 meta 会把「运行指标」挤成竖排；标题 nowrap 不收缩，meta 整体换行。 */
+.skd-metric-band .mk-section__head { flex-wrap: wrap; align-items: baseline; row-gap: 2px; }
+.skd-metric-band .mk-section__head > .mk-section__title { flex: 0 0 auto; white-space: nowrap; }
+.skd-metric-band .mk-section__head > .mk-card__meta { flex: 1 1 auto; min-width: 0; }
+/* 同一指标 label+value 各占一行、不折行不挤断：1440 四格 / 390 两列 / 4K 均适用（值本身已有 tabular-nums）。 */
+.skd-metric-band .mk-kpi-grid :deep(.mk-kpi__label),
+.skd-metric-band .mk-kpi-grid :deep(.mk-kpi__num) { white-space: nowrap; }
 /* KPI 下方的可见对账行（原始 = 有效 + 剔除；2026-12-21 caller_abort 口径对账） */
 .skd-reconcile-note { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
 /* 运行指标降噪（2026-12-14 用户「看能不能降噪一下」）：四个读数原先是四张各自描边、
@@ -1507,15 +1510,9 @@ useEscape(
 /* ===== 运行时：最近调用行（2026-12-02 改成紧凑表格行：状态点 + 标题 + 来源 + 会话 + 模型 + token + 时间 + 耗时） ===== */
 .skd-call {
   display: grid;
-  /* 列宽（2026-12-05 走查）：原先第 2 列「调用结果」吃到 1.2fr（最宽），而右侧
-     「时间 / 耗时 / 操作」用 auto 56px auto——auto 被内容压到极窄，表头两个词几乎粘在一起，
-     而结果列右侧裂出一条占表宽近三分之一的空带。
-     现在：结果列只留 1fr（它本身还会 ellipsis），时间/耗时/操作给足固定宽，
-     会话/模型/Token 也各按内容定宽，扫读时每一列都站得住。
-     会话列整列无值时会隐藏（recentHasSession），此时少一列，用 --nosession 收回那一段宽。 */
-  /* 结果列降权（2026-12-13 全量审计）：它是 1fr 时在 2560/3072 吃掉整段余量，
-     4 个字的「执行完成」右侧空出 940–1124px，来源/会话/模型被挤到远处。
-     现在把余量按 0.5 / 0.5 / 0.6 / 0.8 / 0.6 分给五条文本列，结果列只拿约 1/6。 */
+  /* 列宽（2026-12-05 + 2026-12-13 审计）：结果列不再吃 1.2fr 空带，余量按 0.5/0.5/0.6/0.8/0.6
+     分给五条文本列，时间/耗时/操作固定宽；会话列整列无值（recentHasSession=false）时用
+     --nosession 收回那一段。R18：结果列 nowrap 截成「已取消 · 调用方…」→ 改可换行完整显示。 */
   grid-template-columns:
     8px minmax(0, 0.5fr) minmax(64px, 0.5fr) minmax(96px, 0.6fr)
     minmax(104px, 0.8fr) minmax(112px, 0.6fr) 62px 56px 72px;
@@ -1556,7 +1553,7 @@ useEscape(
 .skd-dot.is-err { background: var(--mk-red); }
 /* 调用方中止 = 已取消（非 Skill 失败）：中性灰点，不标红 */
 .skd-dot.is-cancelled { background: var(--mk-faint); }
-.skd-call__title { font-weight: 600; color: var(--mk-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skd-call__title { font-weight: 600; color: var(--mk-ink); white-space: normal; overflow-wrap: anywhere; line-height: 1.35; min-width: 0; }
 .skd-call__src { color: var(--mk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .skd-call__session,
 .skd-call__model,
@@ -1565,13 +1562,16 @@ useEscape(
 .skd-call__ms { color: var(--mk-muted); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; text-align: right; }
 .skd-call__act { text-align: right; white-space: nowrap; }
 .skd-call__act .mk-link { font-size: var(--mk-fs-micro); }
-/* 窄屏：会话 / token 先让位，标题与模型、时间保留 */
+/* 窄屏：≤768 改换行卡，结果标题完整显示（R18 截断）；列头只服务宽屏栅格。 */
 @media (max-width: 1180px) {
-  .skd-call {
-    grid-template-columns: 8px minmax(0, 1fr) 72px minmax(100px, 0.6fr) auto 56px auto;
-  }
-  .skd-call__session,
-  .skd-call__tokens { display: none; }
+  .skd-call__session, .skd-call__tokens { display: none; }
+}
+@media (max-width: 768px) {
+  .skd-call { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .skd-call--head { display: none; }
+  .skd-call__title { flex: 1 1 140px; }
+  .skd-call__src, .skd-call__model, .skd-call__time, .skd-call__ms, .skd-call__act { flex: none; }
+  .skd-call__time { margin-left: auto; }
 }
 
 /* ===== 说明行 / 卡内空态：复用共享原语（.mk-card__note / .mk-empty--line），

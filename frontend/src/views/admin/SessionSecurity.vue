@@ -660,21 +660,21 @@ onMounted(async () => {
 .ss-head-acts { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; justify-content: flex-end; }
 
 /* 表格内自定义单元格 */
+/* R18：账号列右内衬收 10px，让 admin@wenflow.local 在 1440 单行完整显示（原差 3px 被省略）。 */
+.ss-table th:first-child, .ss-table td:first-child { padding-right: 6px; }
 .ss-tr--current td { background: var(--mk-blue-bg); }
 .ss-tr--current:hover td { background: color-mix(in srgb, var(--mk-blue-bg) 75%, var(--mk-line)); }
 /* 当前行次要文字用 muted 而非 faint：暗色下 faint 叠 16% 蓝行底仅 4.22:1（<4.5 AA） */
 .ss-tr--current .mk-cell-sub { color: var(--mk-muted); }
 .ss-device { display: flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
 .ss-browser {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: 0 1 auto; min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
 }
-/* 平台色点：一眼区分设备平台（颜色仅作辅助，不传达状态语义）。
-   2026-10-06 审核 #184：原 6 色为 scoped 硬编码 hex，其中 android 绿 #22c55e 与 linux 琥珀
-   #f59e0b 借用了规范「绿/琥珀/红 = 语义，禁止当装饰」的色，且全部 hex 不随暗色主题翻转。
-   现全部改用语义中立的现有 token（蓝 / 紫 / 青 / 灰蓝 / 中性灰），每枚都在 main.css 有亮暗两档
-   → 暗色自动归队，本文件硬编码 hex 由 6 降至 0。平台识别不靠颜色单通道：浏览器/系统名文字为准。
+.ss-table .mk-cell-sub { white-space: normal; overflow-wrap: anywhere; overflow: visible; text-overflow: clip; line-height: 1.3; }
+/* 平台色点（语义中立 token，亮暗两档随主题；平台识别仍以文字为准，色点只作辅助）。
    映射：windows=蓝、mac=灰蓝、linux=青、android=紫、ios=中性灰、other=浅灰（未知平台弱化）。 */
 .ss-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .ss-dot--windows { background: var(--mk-blue); }
@@ -713,9 +713,9 @@ onMounted(async () => {
 .ss-account {
   color: var(--mk-ink);
   font-size: var(--mk-fs-body);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
 }
 .ss-table { min-width: 1120px; }
 /* 窄桌面档：账号 / 设备各收一档，合计 1012px（1280 内容区 1026）；IP 保持 150px 以容下

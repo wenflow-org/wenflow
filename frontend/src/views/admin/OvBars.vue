@@ -14,6 +14,7 @@
   </div>
   <div
     v-else
+    ref="rootRef"
     class="ovbars"
     :class="{ 'ovbars--nums': showNums, 'ovbars--yaxis': yTicks.length > 0 }"
     role="img"
@@ -56,8 +57,6 @@
         </span>
       </div>
       <span class="ovbars__label" :class="{ 'ovbars__label--today': c.today }">{{ labelShown(i) ? c.label : '\u00A0' }}</span>
-      <!-- 柱 hover 可见 tooltip（2026-12-21）：原生 title 延迟长、无样式，用户报「没 Tooltip」；tip 由宿主按 c.tip 传 -->
-      <div v-if="hoverIndex === i && c.tip" class="ovbars__tip" role="tooltip">{{ c.tip }}</div>
     </div>
     <!-- 2026-11-09 走查：单柱图缺参考系——补 3~4 条浅灰水平虚线网格线 + Y 轴刻度感。
          gridlines>0 时渲染（默认 0 关，其它消费方不变）；覆盖在柱区之上、柱字之下，不挡交互。 -->
@@ -75,11 +74,22 @@
         ></span>
       </template>
     </div>
+    <!-- 悬停 tooltip（2026-12-22 R18）：挂图表根节点、由 placeTip 夹在绘图区内。旧版挂在列内
+         bottom:100%+4px，最高柱（12/18）的 tip 越出图表压住卡头 helper（1440 挡「单位：USD…」
+         meta、390 挡「逐调用明细 →」）；现在横向距边 8px、纵向不出绘图区。 -->
+    <div
+      v-if="hoveredTip"
+      ref="tipRef"
+      class="ovbars__tip"
+      :class="{ 'ovbars__tip--ready': tipStyle !== null }"
+      :style="tipStyle ?? undefined"
+      role="tooltip"
+    >{{ hoveredTip }}</div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 interface OvBarsCol {
   key: string;
@@ -134,6 +144,52 @@ const props = withDefaults(defineProps<{
 
 /** 当前悬停列（自定义 tooltip 单例；鼠标离开列即清）。 */
 const hoverIndex = ref<number | null>(null);
+/** 悬停列的 tip 文案（tooltip 挂在图表根节点，不再随列溢出去盖卡头）。 */
+const hoveredTip = computed(() => (hoverIndex.value == null ? '' : props.cols[hoverIndex.value]?.tip ?? ''));
+const rootRef = ref<HTMLElement | null>(null);
+const tipRef = ref<HTMLElement | null>(null);
+const tipStyle = ref<{ left: string; top: string } | null>(null);
+
+/** 把 tooltip 夹在绘图区内（2026-12-22 R18）：横向距边 8px；纵向优先悬在本列柱顶读数上方，
+ *  读数贴顶（最高柱）时退到读数下方 6px——绝不越过图表顶沿去压卡头 helper 文案。 */
+function placeTip() {
+  const i = hoverIndex.value;
+  const root = rootRef.value;
+  const tip = tipRef.value;
+  if (i == null || !root || !tip) { tipStyle.value = null; return; }
+  const col = root.querySelectorAll<HTMLElement>('.ovbars__col')[i];
+  if (!col) return;
+  const rr = root.getBoundingClientRect();
+  const cr = col.getBoundingClientRect();
+  const tipW = tip.offsetWidth;
+  const tipH = tip.offsetHeight;
+  const PAD_X = 8;
+  const PAD_Y = 4;
+  const maxLeft = Math.max(PAD_X, rr.width - tipW - PAD_X);
+  const left = Math.min(Math.max(cr.left - rr.left + cr.width / 2 - tipW / 2, PAD_X), maxLeft);
+  const num = col.querySelector<HTMLElement>('.ovbars__num');
+  const nr = num?.getBoundingClientRect();
+  let top: number;
+  if (nr && nr.height > 0) {
+    const above = nr.top - rr.top - 6 - tipH;
+    top = above >= PAD_Y ? above : nr.bottom - rr.top + 6;
+  } else {
+    const bar = col.querySelector<HTMLElement>('.ovbars__bar');
+    top = (bar ? bar.getBoundingClientRect().top : cr.top) - rr.top - 6 - tipH;
+  }
+  const maxTop = Math.max(PAD_Y, rr.height - tipH - PAD_Y);
+  top = Math.min(Math.max(top, PAD_Y), maxTop);
+  tipStyle.value = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` };
+}
+
+watch(hoverIndex, async () => {
+  tipStyle.value = null;
+  await nextTick();
+  placeTip();
+});
+function onResize() { if (hoverIndex.value != null) void nextTick().then(placeTip); }
+onMounted(() => window.addEventListener('resize', onResize));
+onBeforeUnmount(() => window.removeEventListener('resize', onResize));
 
 const labelShown = computed(() => (i: number) => i % props.labelEvery === 0 || i === props.cols.length - 1);
 
@@ -206,15 +262,16 @@ const colsSummary = computed(() => {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* 列内自定义 tooltip：悬停时浮在柱上方，避免原生 title 延迟/不可样式。 */
+/* 自定义 tooltip（2026-12-22 R18）：由 placeTip 相对图表根节点定位并夹在绘图区内。
+   旧版挂在列内向上 bottom:100%+4px，最高柱会越出图表压住卡头 helper。 */
 .ovbars__tip {
   position: absolute;
-  left: 50%;
-  bottom: calc(100% + 4px);
-  transform: translateX(-50%);
-  z-index: 20;
-  max-width: 260px;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  max-width: min(260px, calc(100% - 16px));
   width: max-content;
+  visibility: hidden;
   padding: 6px 8px;
   border-radius: var(--wf-radius-sm);
   background: var(--mk-ink);
@@ -226,6 +283,7 @@ const colsSummary = computed(() => {
   pointer-events: none;
   box-shadow: var(--wf-shadow-raised);
 }
+.ovbars__tip--ready { visibility: visible; }
 .ovbars__col {
   display: flex;
   flex-direction: column;

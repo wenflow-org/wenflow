@@ -99,6 +99,7 @@
             :class="{ 'ld-sig-list--expanded': sigTabExpanded }"
           >
             <li v-for="rc in sigTabSlice(recurringConfusions)" :key="rc.label" class="ld-fnd__item ld-fnd__item--warn">
+              <RefreshCw class="ld-fnd__warnico" :size="12" :stroke-width="2.2" aria-hidden="true" />
               <span class="ld-rc__main">
                 <strong class="ld-rc__label">{{ rc.label }}</strong>
                 <span class="ld-rc__pattern">{{ rc.pattern }}</span>
@@ -531,6 +532,7 @@
  * 数据与筛选状态由主 SFC 持有（单实例），本组件只渲染并抛出变更事件。
  */
 import { nextTick, ref } from 'vue'
+import { RefreshCw } from 'lucide-vue-next'
 import type { CalibrationDetailItem, PredictionCalibration } from '@/views/admin/live'
 import {
   evidenceConfidenceTone, evidenceDensityTooltip, evidenceFullTooltip,
@@ -789,7 +791,8 @@ function filterEvidenceByConcept(label: string) {
 .ld-sig-sec__foot { margin: 6px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 反复困惑行（2026-10-11 外部评审二轮）：概念加粗句首、说明降一档灰、频次改右侧轻徽标 */
 .ld-fnd--rc .ld-fnd__item { display: flex; align-items: baseline; gap: var(--wf-space-2); }
-.ld-fnd__item--warn::before { content: '↻'; color: var(--mk-amber); }
+/* R18：反复困惑的琥珀标记不再用 U+21BB 符号（部分 Windows 字体栈缺字 → 橙色 ☒）；改内联 SVG（RefreshCw）。 */
+.ld-fnd__warnico { position: absolute; left: 9px; top: 9px; color: var(--mk-amber); }
 .ld-rc__main { flex: 1; min-width: 0; }
 .ld-rc__label { font-weight: 600; color: var(--mk-ink); opacity: 0.9; margin-right: 8px; }
 .ld-rc__count {

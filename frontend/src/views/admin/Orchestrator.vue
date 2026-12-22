@@ -101,9 +101,12 @@
               <span class="orch-legend__item" title="学情闭环：底座向主干反向校准"><i class="orch-legend__line orch-legend__line--base" aria-hidden="true"></i>闭环</span>
               <span class="orch-legend__item" title="仿真注入：虚拟学习者旁路驱动"><i class="orch-legend__line orch-legend__line--bypass" aria-hidden="true"></i>旁路</span>
             </div>
-            <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点</span>
+            <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle" data-testid="orch-node-count">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点</span>
           </div>
         </div>
+        <!-- R18 节点数对账：编排节点（阶段挂载去重）与 Skill 目录不是同一集合，但必须能逐项对上。
+             此前只写「31 个编排节点」而目录写 32，读者无从知道差在哪；现在把共同/各自独有的 id 摊开。 -->
+        <p v-if="stages.length" class="orch-count-note" data-testid="orch-node-recon">{{ skillCountNote }}</p>
         <div class="orch-overview-body">
           <div class="orch-canvas">
             <div
@@ -194,9 +197,9 @@
                       <div class="orch-node__head">
                         <span class="orch-node__idx">{{ String(idx + 1).padStart(2, '0') }}</span>
                         <strong class="orch-node__title">{{ TRUNK_COPY[id].title }}</strong>
-                        <span class="orch-node__pulse" :class="{ 'is-warn': pulseOf(id).failed > 0 }" :title="pulseTitle(id)">
-                          <i v-if="pulseOf(id).failed > 0" class="orch-node__dot" aria-hidden="true"></i>
-                          近 {{ stagePulseDays }} 天 {{ pulseOf(id).calls }} 次
+                        <span class="orch-node__pulse" :class="{ 'is-warn': pulseHasFailure(id), 'is-pending': stagePulseLoading || stagePulseFailed }" :title="pulseTitle(id)" data-testid="stage-pulse">
+                          <i v-if="pulseHasFailure(id)" class="orch-node__dot" aria-hidden="true"></i>
+                          {{ pulseLabel(id) }}
                         </span>
                       </div>
                       <span class="orch-node__id mono">{{ id }}-agent</span>
@@ -254,9 +257,9 @@
                     <span class="mk-badge mk-badge--muted">共享底座</span>
                     <strong class="orch-node__title">学情与记忆底座</strong>
                     <span class="orch-node__id mono">profile-agent</span>
-                    <span class="orch-node__pulse" :class="{ 'is-warn': pulseOf('profile').failed > 0 }" :title="pulseTitle('profile')">
-                      <i v-if="pulseOf('profile').failed > 0" class="orch-node__dot" aria-hidden="true"></i>
-                      近 {{ stagePulseDays }} 天 {{ pulseOf('profile').calls }} 次
+                    <span class="orch-node__pulse" :class="{ 'is-warn': pulseHasFailure('profile'), 'is-pending': stagePulseLoading || stagePulseFailed }" :title="pulseTitle('profile')" data-testid="stage-pulse">
+                      <i v-if="pulseHasFailure('profile')" class="orch-node__dot" aria-hidden="true"></i>
+                      {{ pulseLabel('profile') }}
                     </span>
                   </div>
                   <p class="orch-node__duty">沉淀学情，反哺路径与课堂</p>
@@ -281,9 +284,9 @@
                     <span class="mk-badge mk-badge--muted">外围旁路</span>
                     <strong class="orch-node__title">仿真与评测</strong>
                     <span class="orch-node__id mono">simulation-agent</span>
-                    <span class="orch-node__pulse" :class="{ 'is-warn': pulseOf('simulation').failed > 0 }" :title="pulseTitle('simulation')">
-                      <i v-if="pulseOf('simulation').failed > 0" class="orch-node__dot" aria-hidden="true"></i>
-                      近 {{ stagePulseDays }} 天 {{ pulseOf('simulation').calls }} 次
+                    <span class="orch-node__pulse" :class="{ 'is-warn': pulseHasFailure('simulation'), 'is-pending': stagePulseLoading || stagePulseFailed }" :title="pulseTitle('simulation')" data-testid="stage-pulse">
+                      <i v-if="pulseHasFailure('simulation')" class="orch-node__dot" aria-hidden="true"></i>
+                      {{ pulseLabel('simulation') }}
                     </span>
                   </div>
                   <p class="orch-node__duty">注入仿真并产出评审</p>
@@ -359,6 +362,8 @@
         :stage-flow="inspectedStageFlow"
         :stage-pulse="inspectedStage ? pulseOf(inspectedStage.id) : null"
         :stage-pulse-days="stagePulseDays"
+        :stage-pulse-loading="stagePulseLoading"
+        :stage-pulse-failed="stagePulseFailed"
         :packet="inspectedPacket"
         :blast-radius="inspectedBlastRadius"
         :gate-overview="gateOverview"
@@ -414,6 +419,7 @@ import FieldRoutingTable from './FieldRoutingTable.vue'
 import StageFlowBoard from './StageFlowBoard.vue'
 import OrchestratorInspectorDrawer, { type FieldLineageEntry, type GateTelemetryOverview, type EditableRouting } from './OrchestratorInspectorDrawer.vue'
 import { buildFieldBlastRadius, buildGlobalFieldIndex } from './orchestratorSearch'
+import { useStagePulse, buildSkillCountRecon, skillCountNoteOf, skillKpiTitleOf } from './orchestratorOverview'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
@@ -817,42 +823,8 @@ async function loadGateTelemetry() {
 function gateSummaryOf(stageId: string) {
   return gateOverview.value?.byStage?.[stageId] || null
 }
-/* ===== 阶段运行脉搏（近 7 天真实调用量） =====
-   数据源是 agent_call_logs 的时间窗口聚合，**不是** gateOverview.byStage.calls：
-   后者来自 services/gates/telemetry.ts 的进程内 Map，重启清零、且没有时间窗口。
-   把它当「近 7 天」展示，服务一重启数字就归零，读者会以为阶段停摆。 */
-interface StagePulse { calls: number; failed: number; lastAt: string | null }
-const stagePulse = ref<Record<string, StagePulse>>({})
-const stagePulseDays = ref(7)
-async function loadStagePulse() {
-  try {
-    const res = await adminFieldRoutingsApi.getStagePulse(stagePulseDays.value)
-    const data = res.data?.data as { days?: number; stages?: Record<string, StagePulse> } | undefined
-    stagePulse.value = data?.stages || {}
-    if (data?.days) stagePulseDays.value = data.days
-  // eslint-disable-next-line local/no-silent-empty-catch -- 脉搏是增强信息，取不到就不显示，不影响整页
-  } catch {
-    // 脉搏是增强信息：取不到就不显示，不让它影响整页
-    stagePulse.value = {}
-  }
-}
-/** 阶段卡的运行读数：正常一行灰字，有失败时带一枚柔琥珀点（悬停给明细）。 */
-function pulseOf(stageId: string): StagePulse {
-  return stagePulse.value[stageId] || { calls: 0, failed: 0, lastAt: null }
-}
-function pulseTitle(stageId: string): string {
-  const p = pulseOf(stageId)
-  if (!p.calls) return `近 ${stagePulseDays.value} 天没有调用记录`
-  const rate = Math.round((p.failed / p.calls) * 100)
-  const lines = [`近 ${stagePulseDays.value} 天 ${p.calls} 次调用`]
-  if (p.failed) lines.push(`其中失败 ${p.failed} 次（${rate}%）`)
-  if (p.lastAt) {
-    const d = new Date(p.lastAt)
-    lines.push(`最近一次：${d.toLocaleString('zh-CN', { hour12: false })}`)
-  }
-  return lines.join('\n')
-}
-
+/* 阶段运行脉搏（R18）：口径与总览 Top5 / Skill 目录对齐；加载中/失败不回落 0。实现见 orchestratorOverview.ts。 */
+const { stagePulseDays, stagePulseLoading, stagePulseFailed, loadStagePulse, pulseOf, pulseHasFailure, pulseLabel, pulseTitle } = useStagePulse()
 /* ===== 全局字段索引 + 右侧检视抽屉 =====
    2026-12-05 收尾第 3 轮：页头那颗「全局搜字段影响范围」已并入数据工具栏的单一搜索框
    （StageFlowBoard 的 keyword 既筛本阶段、也给出跨阶段命中）。这里只保留索引本身，
@@ -1311,11 +1283,14 @@ function openStageOverview(id: string) {
   pane.value = 'journey'
 }
 
-const totalSkills = computed(() => stages.value.reduce((sum, stage) => sum + stage.skills.length, 0))
-const skillKpiTitle = computed(() =>
-  `本页挂载的编排 Skill 数（各阶段合计，当前 ${stages.value.length} 个阶段）。`
-  + `通用工具 Skill / 插件能力不在编排管线内，不计入本数——全平台 Skill 目录共 ${liveSkillProfiles.value.length} 个，见「Skill 目录」。`
-)
+/* R18 节点数对账：编排节点 = 各阶段挂载 Skill 按 id 去重（同拓扑/字段目录名册），
+   并与 Skill 目录（liveSkillProfiles）逐 id 对账；实测 31 vs 32 = 共同 30 + 目录内未挂载 2（decision-gate、mcp-tool）
+   + 编排侧不在目录 1（profile-learner-model，handler-only）。实现见 orchestratorOverview.ts。 */
+const mountedSkillIds = computed(() => new Set(stages.value.flatMap((s) => s.skills.map((k) => k.id))))
+const totalSkills = computed(() => mountedSkillIds.value.size)
+const skillCountRecon = computed(() => buildSkillCountRecon(mountedSkillIds.value, liveSkillProfiles.value.map((p) => p.id)))
+const skillCountNote = computed(() => skillCountNoteOf(skillCountRecon.value))
+const skillKpiTitle = computed(() => skillKpiTitleOf(skillCountRecon.value, stages.value.length))
 const current = computed<Stage | undefined>(() => stages.value.find((s) => s.id === active.value) || stages.value[0])
 const pageLoading = computed(() => liveLoading.value && !stages.value.length)
 const topoFailure = computed(() => liveFailures.value.topology || liveFailures.value.spans || '')
@@ -1438,6 +1413,8 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
    与卡片之间（实测裂出 160px 空白），读者感受是「页面顶部没对齐」，比底部留白更糟。
    现在卡片紧贴页签下方，余量全部留在页尾。 */
 .orch-odg-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+/* R18 节点数对账行：编排节点 31 与 Skill 目录 32 的差异（工具 Skill / handler-only）在此逐 id 说明 */
+.orch-count-note { margin: 0; padding: 0 var(--wf-space-4) var(--wf-space-2); font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); }
 /* 顶部对齐：卡片紧贴页签，不做垂直居中 */
 .orch-overview { justify-content: flex-start; }
 /* 画布缩放读数（卡头右组，2026-10-13 用户「可放大」，同日改滚轮连续缩放后只剩这一枚）：
@@ -1719,6 +1696,7 @@ html[data-theme='dark'] {
   flex: none;
 }
 .orch-node__pulse.is-warn { color: var(--mk-role-trigger-ink); }
+.orch-node__pulse.is-pending { color: var(--mk-faint); }
 .orch-node__dot {
   width: 5px;
   height: 5px;

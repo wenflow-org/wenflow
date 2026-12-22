@@ -12,6 +12,7 @@ jest.mock('../virtual-learner-profile.repo', () => ({
 
 import * as repo from '../virtual-learner-profile.repo'
 import { buildCardWallEntries, cloneCardsToLearners, getCardWallIndex } from '../card-import.service'
+import { selectLibraryClearTargets } from '../card-library-admin.service'
 
 const repoMock = repo as unknown as Record<string, jest.Mock>
 
@@ -73,16 +74,33 @@ describe('getCardWallIndex 排除 triage 卡', () => {
     const index = await getCardWallIndex()
     expect(index.cards.map((c) => c.profileId).sort()).toEqual(['p-normal', 'p-preset'])
     expect(index.cards.every((c) => c.triage === false)).toBe(true)
-    // p-normal 已有 1 个派生实例（受保护）、p-preset 为预置卡 → 无可清理候选
+    // p-normal 与 p-triage 各已有 1 个派生实例（受保护）、p-preset 为预置卡 → 无可清理候选（含哨兵同口径后仍为 0）
     expect(index.summary).toEqual({ total: 2, builtin: 1, custom: 1, derived: 1, cleanupCandidates: 0 })
     expect(index.cards.find((c) => c.profileId === 'p-normal')?.derivedCount).toBe(1)
   })
 
-  it('只有 triage 卡时卡墙为空，summary 全 0', async () => {
+  it('只有 triage 卡时卡墙为空，但清理向导仍可清它们 → cleanupCandidates 不误判 0', async () => {
     repoMock.findProfilesForCardWall.mockResolvedValue([triageRow(), triageRow({ id: 'p-triage-2' })])
     const index = await getCardWallIndex()
     expect(index.cards).toEqual([])
-    expect(index.summary).toEqual({ total: 0, builtin: 0, custom: 0, derived: 0, cleanupCandidates: 0 })
+    // 卡墙 summary 的 total/builtin/custom/derived 仍排除哨兵；cleanupCandidates 对齐向导 scope=all
+    expect(index.summary).toEqual({ total: 0, builtin: 0, custom: 0, derived: 0, cleanupCandidates: 2 })
+  })
+
+  it('cleanupCandidates 与清理向导 scope=all 的可删数一致（含哨兵、排除受保护/预置/实例）', async () => {
+    const rows = [
+      row(),
+      triageRow(),
+      row({ id: 'p-preset', presetKey: 'preset-1' }),
+      row({ id: 'p-builtin', source: 'builtin' }),
+      row({ id: 'p-derived', profile: JSON.stringify({ cardKey: 'd-1', personaSeed: { scenarioCard: { cardKey: 'd-1' } }, storyPool: [{ id: 'story-1', title: 's', goalSeed: { expectPlan: true } }] }) }),
+      row({ id: 'p-inst', userId: 'u-inst', profile: JSON.stringify({ cardKey: 'vl-inst', derivedFrom: { profileId: 'p-derived', name: 'd' } }) }),
+    ]
+    repoMock.findProfilesForCardWall.mockResolvedValue(rows)
+    const index = await getCardWallIndex()
+    const preview = selectLibraryClearTargets(rows as never, { scope: 'all', bundledKeys: new Set() })
+    expect(index.summary.cleanupCandidates).toBe(preview.deletable.length)
+    expect(index.summary.cleanupCandidates).toBe(2)
   })
 })
 

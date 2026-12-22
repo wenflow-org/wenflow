@@ -28,7 +28,7 @@
           当前口径：每个版本发布（生效）后按版本归因的 Prompt 调用，含上游失败与调用方中止，不做剔除；窗口与上方运行指标 KPI 不同。
         </p>
         <p v-else class="sdp-basis-note">
-          同 KPI 口径：{{ statsRangeLabel }}（含虚拟学习者），{{ RATE_BASIS_NOTE }}；按 Prompt 调用归因（不是 Skill 执行行）。
+          同 KPI 窗口与剔除：{{ statsRangeLabel }}（本地自然日桶），{{ RATE_BASIS_NOTE }}；按 Prompt 调用归因（不是 Skill 执行行；账号口径含虚拟学习者，仅窗口/剔除与 KPI 对齐）。
           上方 KPI 的调用次数（{{ kpiStat.calls }} 次）可能按 Skill 执行行统计，一次执行含多次模型调用时两者次数仍可能不同。
           <template v-if="variantAligned">本窗 Prompt 调用合计 {{ variantAligned.total.calls }} 次；未归因 {{ variantAligned.unattributed.calls }} 次、其他版本 {{ variantAligned.otherVersions.calls }} 次，可在下方末行对账。</template>
           <template v-else-if="!variantsLoading">同口径指标读取失败或后端未返回，暂以「—」显示；切回「版本生效后」仍可看原指标。</template>
@@ -285,7 +285,7 @@ function variantCallsText(calls: number, value: unknown = calls) {
   return calls === 0 ? '—' : String(value)
 }
 const variantMetricTitle = computed(() => variantBasis.value === 'kpi'
-  ? `同上方 KPI 窗口（${statsRangeLabel.value}、含虚拟学习者）与同剔除规则：${RATE_BASIS_NOTE}；按 Prompt 调用归因。上方 KPI 的调用次数优先取 Skill 执行行（一次执行可能包含多次模型调用），所以次数仍可能不同；未归因 / 其他版本在表格末行单列。`
+  ? `同上方 KPI 窗口（${statsRangeLabel.value}、本地自然日桶）与同剔除规则：${RATE_BASIS_NOTE}；按 Prompt 调用归因。账号口径含虚拟学习者，仅窗口/剔除与 KPI 对齐；上方 KPI 的调用次数优先取 Skill 执行行（一次执行可能包含多次模型调用），所以次数仍可能不同；未归因 / 其他版本在表格末行单列。`
   : VARIANT_METRIC_TITLE)
 /** 当前选中的口径下这一行要显示哪组指标；同 KPI 口径读取失败时为 null，界面显 — 并提示，不冒充 0。 */
 function rowMetrics(row: VariantRow): VariantMetrics | null {

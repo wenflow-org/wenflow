@@ -2,7 +2,7 @@ import prisma from '../../config/database';
 import telemetryPrisma from '../../config/telemetry-database';
 import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay, recentDaysStart, getAppTimeZone } from '../time/day-boundary';
 import { buildNonVirtualUserWhere, buildRealUserWhere, findNonVirtualUserIds, findRealUserIds, parseExcludeTest } from '../../utils/test-account';
-import { classifyFailureCategory, isTimeoutLog } from './failure-classification';
+import { classifyFailureCategory, classifyFailureKind, isTimeoutLog } from './failure-classification';
 import { isUpstreamFailureCategory } from '../../gateway/api-gateway/upstream-failure';
 import { accumulateCost, createCostBucket } from '../cost/call-cost-aggregation';
 import {
@@ -646,24 +646,35 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       if (row.userId != null && realUserSet.has(row.userId)) realRows.push(row);
     }
 
+    /* R18 跨页口径：Skill 目录（getUnifiedSkillStats）只统计注册表内的 Skill。
+       总览 Top5 / 表尾「Skill 目录全量」也按同一份名单过滤 skill:* 行，避免把目录外
+       skill:* 记录（如 emergent-kc-extract）算进对账；非 skill 调用方（path-agent 等）
+       仍可进 Top5，但不进「Skill 目录全量」表尾（页面文案已写明）。 */
+    let catalogSkillNames: Set<string> | null = null;
+    try {
+      const { getGateway } = await import('../../gateway');
+      const registered = getGateway().matchSkills({});
+      catalogSkillNames = new Set(registered.map((s) => s.definition.name));
+    } catch {
+      // Gateway 未初始化（单测 / CLI）：退回「所有 skill:* 行都算目录内」，不因取不到名册丢行
+      catalogSkillNames = null;
+    }
+
     /* ===== G1/G4 前置：趋势桶 + TopSkill 表（真实口径 pass 2 一并产出） ===== */
     const dayKey = (d: Date | string) => dayKeyOf(new Date(d));
     /* 失败口径与 Skill 目录/详情（getUnifiedSkillStats）同源：
        caller_abort（调用方主动取消）与上游/基础设施失败（rate_limit/provider_http/network/provider_timeout）
        不代表 Skill/业务逻辑失败，不计入失败与成功率；但它们仍计入原始调用。
        原始调用 = 有效调用 + 调用方中止 + 上游失败；失败率 = 有效失败 / 有效调用。 */
-    const failureKindOf = (row: AgentScanRow): 'caller_abort' | 'upstream' | 'failure' => {
-      const category = classifyFailureCategory(row);
-      if (category === 'caller_abort') return 'caller_abort';
-      if (isUpstreamFailureCategory(category)) return 'upstream';
-      return 'failure';
-    };
     const trendMap = new Map<string, { calls: number; failed: number; aborted: number; upstreamFailed: number }>();
     const todayKey = dayKeyOf(new Date());
     for (let i = 6; i >= 0; i--) {
       trendMap.set(addDaysToDayKey(todayKey, -i), { calls: 0, failed: 0, aborted: 0, upstreamFailed: 0 });
     }
     const skillMap = new Map<string, { rawCalls: number; rawFailed: number; failed: number; aborted: number; upstreamFailed: number }>();
+    /* R18：Skill 目录全量对账桶（仅目录内 Skill、非虚拟账号、本地 7 日桶、同一 classifyFailureKind）。
+       与 /api/admin/skills?range=7d 的逐 Skill 累加严格相等（同一范围 + 同一分类器）。 */
+    const skillScope = { rawCalls: 0, success: 0, failed: 0, aborted: 0, upstreamFailed: 0 };
     const activeAgentIds = new Set<string>();
     const realFailureRows: AgentScanRow[] = [];
     let agent7dTotal = 0;
@@ -686,7 +697,7 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
     for (const row of realRows) {
       agent7dTotal += 1;
       const ts = new Date(row.calledAt).getTime();
-      const kind = row.success ? null : failureKindOf(row);
+      const kind = classifyFailureKind(row);
       const excluded = kind === 'caller_abort' || kind === 'upstream';
       if (kind === 'caller_abort') aborted7d += 1;
       else if (kind === 'upstream') upstreamFailed7d += 1;
@@ -711,13 +722,25 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
         else if (kind === 'failure') bucket.failed += 1;
       }
       const skillKey = String(row.agentId ?? '');
-      const skill = skillMap.get(skillKey) || { rawCalls: 0, rawFailed: 0, failed: 0, aborted: 0, upstreamFailed: 0 };
-      skill.rawCalls += 1;
-      if (!row.success) skill.rawFailed += 1;
-      if (kind === 'caller_abort') skill.aborted += 1;
-      else if (kind === 'upstream') skill.upstreamFailed += 1;
-      else if (kind === 'failure') skill.failed += 1;
-      skillMap.set(skillKey, skill);
+      const isSkillPrefix = skillKey.startsWith('skill:');
+      const isCatalogSkill = isSkillPrefix
+        && (catalogSkillNames === null || catalogSkillNames.has(skillKey.slice('skill:'.length)));
+      if (!isSkillPrefix || isCatalogSkill) {
+        const skill = skillMap.get(skillKey) || { rawCalls: 0, rawFailed: 0, failed: 0, aborted: 0, upstreamFailed: 0 };
+        skill.rawCalls += 1;
+        if (!row.success) skill.rawFailed += 1;
+        if (kind === 'caller_abort') skill.aborted += 1;
+        else if (kind === 'upstream') skill.upstreamFailed += 1;
+        else if (kind === 'failure') skill.failed += 1;
+        skillMap.set(skillKey, skill);
+      }
+      if (isCatalogSkill) {
+        skillScope.rawCalls += 1;
+        if (row.success) skillScope.success += 1;
+        if (kind === 'caller_abort') skillScope.aborted += 1;
+        else if (kind === 'upstream') skillScope.upstreamFailed += 1;
+        else if (kind === 'failure') skillScope.failed += 1;
+      }
       if (!row.success) realFailureRows.push(row);
     }
     const trend7d = [...trendMap.entries()].map(([date, v]) => ({
@@ -918,6 +941,17 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       rawFailed7d: realFailureRows.length,
       aborted7d,
       upstreamFailed7d,
+      /* R18：Skill 目录全量（非虚拟 × 本地 7 日桶 × 目录内 Skill），与 /admin/skills?range=7d
+         的原始/有效/中止/上游累加、逐 Skill 数值严格同源；path-agent 等编排器调用方不计入
+         这一组（仍计入上面的 calls7d/failed7d 业务层全量）。 */
+      skillCalls7d: skillScope.rawCalls,
+      skillEffectiveCalls7d: skillScope.rawCalls - skillScope.aborted - skillScope.upstreamFailed,
+      skillFailed7d: skillScope.failed,
+      skillAborted7d: skillScope.aborted,
+      skillUpstreamFailed7d: skillScope.upstreamFailed,
+      skillCount7d: catalogSkillNames ? catalogSkillNames.size : new Set(
+        [...skillMap.keys()].filter((k) => k.startsWith('skill:')),
+      ).size,
       /* 执行日志同窗失败行数（全账号、含网关层）：与 failed7d（非虚拟 + 不含网关）是两个
          范围，前端把它写在失败待办的悬停说明里，让「8 次」与侧栏「93」对得上，不必读者换算。 */
       logFailed7d,

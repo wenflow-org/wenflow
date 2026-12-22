@@ -701,28 +701,29 @@ function hasCellSub(log: MsgRow): boolean {
     || log.sessionId
   )
 }
-/**
- * 搜索框回车（2026-11-07）：placeholder 写的是「内容、错误、Trace 或会话 ID」，
- * 那就得真的认 ID——后端 keyword 只搜 input/output/error，搜不到 trace/session。
- * 形如 ID 的长串自动转成对应检索参数。
- *
- * 2026-12-09 走查修正：`se:` 是**会话**前缀，原先也被剥掉塞进 traceId，
- * 而后端 traceId 查的是 traceId 列、会话只在 metadata 里——粘会话 ID 回车必然是 0 行，
- * 与「精确 ID」弹层里同名输入框的结果对不上。现在按前缀分流：
- * `se:` → sessionId（查 metadata），`tr:` / `log:` → traceId（`log:` 后端按主键查）。
+/*
+ * 搜索框回车（2026-11-07）：placeholder 写的是「内容、错误、Trace 或会话 ID」，后端 keyword 只搜
+ * input/output/error，搜不到 trace/session，所以形如 ID 的输入仍按精确 ID 直达。
+ * 2026-12-09：按前缀分流——`se:` → sessionId（查 metadata），`tr:` / `log:` → traceId。
+ * 2026-12-22 R18（用户：零匹配时输入框被清空）：**不再把文本从输入框搬走/清空**。ID 语义改由
+ * 查询派生（q 照常写 URL，刷新/分享同样还原）；输入始终留在框里，零匹配时看得见自己搜了什么。
+ * 同时带 q 会让后端再按 input/output/error 做一次 contains（两边 AND 必然 0 行），故派生 ID 时
+ * keyword 不下发。只有用户主动点「清空筛选」/搜索框 × / 空态出口才清空。
  */
-function onSearchEnter() {
+function searchIdOf(q: string): { traceId?: string; sessionId?: string } | null {
+  if (/^se:[\w-]{8,}$/.test(q)) return { sessionId: q.slice(3) }
+  if (/^(?:tr|log):[\w-]{8,}$/.test(q)) return { traceId: q.startsWith('log:') ? q : q.slice(3) }
+  /* 裸 ID 只认库里的真实形态（实采 428 条 traceId / 19 条 sessionId 全命中）：trace = <13位>-<随机>、
+     gw-<13位>-<随机>、评测/探针 …-<13位时间戳>；session = gc_<13位>_<随机>、*_user_<uuid>_<uuid>；其它长串是关键词。 */
+  if (/^\d{13}-[a-z0-9]{6,}$/.test(q) || /^gw-\d{13}-[a-z0-9]{4,}$/.test(q) || /^[a-z][a-z0-9.-]*-\d{13}$/.test(q)) return { traceId: q }
+  if (/^gc_\d{13}_[a-z0-9]+$/.test(q) || /^[a-z][a-z0-9_]*_user_[0-9a-f-]{36}_[0-9a-f-]{36}$/.test(q)) return { sessionId: q }
+  return null
+}
+const searchId = computed(() => {
   const q = keyword.value.trim()
-  const looksLikeId = /^(?:tr|se|log):[\w-]{8,}$/.test(q) || /^[\w-]{16,}$/.test(q)
-  if (looksLikeId && !traceId.value.trim() && !sessionId.value.trim()) {
-    /* 只走精确 ID 一路：同时带 q= 会让后端再按 input/output/error 做一次 contains，
-       两边 AND 后必然 0 行（实测：粘 trace ID 回车得到「暂无日志」）。
-       前缀处理与后端同源：库里 traceId 不带 tr: 前缀（剥掉）、会话 ID 不带 se: 前缀（剥掉），
-       而没有 traceId 的记录在表格里显示为 `log:<记录 id>`（保留，后端按主键查）。 */
-    if (q.startsWith('se:')) sessionId.value = q.slice(3)
-    else traceId.value = q.startsWith('log:') ? q : q.replace(/^tr:/, '')
-    keyword.value = ''
-  }
+  return q && !traceId.value.trim() && !sessionId.value.trim() ? searchIdOf(q) : null
+})
+function onSearchEnter() {
   applyServerQuery()
 }
 
@@ -790,11 +791,11 @@ function currentQuery(): SpanQuery {
   const status = statusFilter.value === 'err' ? 'failed' : statusFilter.value === 'warn' ? 'timeout' : statusFilter.value === 'ok' ? 'success' : undefined
   const range = timeRange.value
   const base: SpanQuery = {
-    keyword: keyword.value.trim() || undefined,
+    keyword: searchId.value ? undefined : keyword.value.trim() || undefined,
     status,
     agentId: agentFilter.value || undefined,
-    traceId: traceId.value.trim() || undefined,
-    sessionId: sessionId.value.trim() || undefined,
+    traceId: traceId.value.trim() || searchId.value?.traceId || undefined,
+    sessionId: sessionId.value.trim() || searchId.value?.sessionId || undefined,
     errorCategory: errorCategory.value || undefined,
     /* 测试日志筛选上移服务端（P0 分页正确性）：仅看测试 = sourceEntry=system-canary；
        默认/排除态不传该参数（后端默认视图已排除 canary），页码 total 与行数保持一致 */
@@ -1091,7 +1092,7 @@ const listRefreshing = computed(() => (liveLoading.value || liveLogsLoading.valu
 /* 筛选弹层生效计数（EG17）：目前面板内仅 Trace ID / 会话 ID 两项；
    面板收起时按钮上仍有徽章，状态不丢。 */
 /** 时间档是否偏离默认（'week'）：自定义档即便两端留空也算非默认（用户显式选过自定义）。
-    与 isFiltered、清除筛选同一判据（单源，勿各写一遍）。 */
+    与 isFiltered、清空筛选同一判据（单源，勿各写一遍）。 */
 const timeRangeActive = computed(() => timeRange.value !== 'week')
 /** 「按 ID 定位」弹层生效数：Trace ID / 会话 ID 任一激活即计（收起也不丢状态）。
     节点与时间档已提上主行，不再计入。 */
@@ -1139,6 +1140,7 @@ const traceMiss = computed(() => {
   if (filtered.value.length) return ''
   if (traceId.value.trim()) return traceId.value.trim()
   if (sessionId.value.trim()) return sessionId.value.trim()
+  if (searchId.value) return searchId.value.traceId || searchId.value.sessionId || ''
   return ''
 })
 /* 空态：只留一句事实 + 一个出口。有筛选 → 只放宽时间范围；无筛选 → 切近 7 天 */
@@ -1171,15 +1173,13 @@ const emptyDesc = computed(() => {
   if (timeRange.value === 'all') return '当前时间范围内没有执行记录。'
   return `当前时间范围（${timeRangeOptions.find((o) => o.value === timeRange.value)?.label || timeRange.value}）内没有执行记录。`
 })
-/* 2026-12-21 R10：关键词筛空 → 清空关键词/重置筛选。2026-12-22 R16：节点/状态/来源/错误类别/Trace/会话
-   等非时间筛选空结果时不得再给「查看全部时间」（只放宽时间、不清定位，点完仍空，实测要连点两次）；
-   有筛选一律给能恢复列表的出口，仅「只收窄时间窗、无其它筛选」的空态保留「查看全部时间」。 */
-const keywordActive = computed(() => !!keyword.value.trim())
-const keywordOnly = computed(() => keywordActive.value && !testFilter.value && !agentFilter.value && !statusFilter.value && !traceId.value.trim() && !sessionId.value.trim() && !errorCategory.value)
-const nonTimeFilterActive = computed(() => !!(keywordActive.value || testFilter.value || agentFilter.value || statusFilter.value || traceId.value.trim() || sessionId.value.trim() || errorCategory.value))
-const emptyActionText = computed(() => keywordOnly.value ? '清空关键词' : nonTimeFilterActive.value ? (keywordActive.value ? '重置筛选' : '清除筛选') : timeRange.value !== 'all' ? '查看全部时间' : '')
+/* 2026-12-22 R18：全页筛选出口统一叫「清空筛选」（工具栏 / 空态 / 调用总数卡 title 同一词，不再按
+   关键词/其它筛选拆成多套词）。R16 语义保留：有任意非时间筛选（含关键词）→ 一次「清空筛选」
+   同时清掉关键词并回默认时间窗；仅时间窗收窄 → 「查看全部时间」只放宽时间；全空（默认时间窗
+   也不计筛选）→ 不渲染出口按钮。 */
+const nonTimeFilterActive = computed(() => !!(keyword.value.trim() || testFilter.value || agentFilter.value || statusFilter.value || traceId.value.trim() || sessionId.value.trim() || errorCategory.value))
+const emptyActionText = computed(() => nonTimeFilterActive.value ? '清空筛选' : timeRange.value !== 'all' ? '查看全部时间' : '')
 function emptyAction() {
-  if (keywordOnly.value) { keyword.value = ''; void applyServerQuery(); return }
   if (nonTimeFilterActive.value) { clearFilter(); return }
   if (timeRange.value !== 'all') { timeRange.value = 'all'; lastPresetRange = 'all'; void applyServerQuery(); return }
 }

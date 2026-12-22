@@ -780,7 +780,8 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
       visualMap?: unknown
     };
     // 纵轴按当前窗口极值收敛到 25 的整数倍：LSB=-62.5 下探到 -75，LF=100 顶到 100
-    expect(option.yAxis).toMatchObject({ min: -75, max: 100, splitNumber: 4 });
+    // 2026-12-22 R18：纵轴改按步长对齐（-62.5..100 → 步长 50 → -100..100），刻度等距无 off-interval 补点
+    expect(option.yAxis).toMatchObject({ min: -100, max: 100, interval: 50, splitNumber: 4 });
     const names = option.series.map((s) => s.name);
     expect(names.some((n) => n.includes('KTL'))).toBe(true);
     expect(names.some((n) => n.includes('LSS'))).toBe(true);
@@ -1021,6 +1022,66 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     expect(labels[labels.length - 1]).toBe(labelOf(dayKey(-7)));
     expect(labels).toContain(labelOf(dayKey(-3)));
     expect(labels).toContain(labelOf(dayKey(0)));
+  });
+
+  it('R18 42 天首屏：关闭过渡动画；Y 轴刻度对齐步长不重叠；X 轴固定 4 个日期（含首尾）不重叠', async () => {
+    // 近 7 天温和（纵轴 0..50），更早含 LSB -22 / LF 100（42 天纵轴 -25..100）。
+    // 旧版切 42 天时 ECharts 400ms 补间会把旧 7 点按 index 形变到新 42 点、旧日期标签穿过新标签：
+    // 过渡帧出现 Y 轴 -25 与 0 叠字、X 轴日期叠字、折线散点/折返。
+    const curve = Array.from({ length: 42 }, (_, t) => ({
+      date: dayKey(41 - t),
+      lss: t === 8 ? 72 : 20,
+      ktl: t === 8 ? 86 : 24,
+      lf: t === 8 ? 100 : 16,
+      lsb: t === 8 ? -22 : 5,
+    }));
+    getLearnerEvidence.mockResolvedValue({ items: [], domain: [], loadCurve: curve });
+    const w = await mountLd([]);
+    const chart = w.findComponent({ name: 'MkChart' });
+    const opt7 = chart.props('option') as { yAxis: { min: number; max: number; interval: number } };
+    expect(opt7.yAxis).toMatchObject({ min: 0, max: 50, interval: 10 });
+    const click = async (text: string) => {
+      await w.findAll('.mk-seg__item').find((b) => b.text() === text)!.trigger('click');
+      await nextTick();
+    };
+    await click('42 天');
+    const option = chart.props('option') as {
+      animation?: boolean;
+      grid: { right: number };
+      xAxis: { data: string[]; axisLabel: { interval: (index: number) => boolean; hideOverlap?: boolean } };
+      yAxis: { min: number; max: number; interval: number; splitNumber: number };
+    };
+    expect(option.animation).toBe(false);
+    expect(option.yAxis).toMatchObject({ min: -25, max: 100, interval: 25, splitNumber: 4 });
+    // 刻度值严格等距（min + k*interval），6 个刻度：不再出现 -25 与 0 只差 25、90 与 100 只差 10 的 off-interval 补点
+    const ticks: number[] = [];
+    for (let v = option.yAxis.min; v <= option.yAxis.max + 1e-9; v += option.yAxis.interval) ticks.push(Number(v.toFixed(2)));
+    expect(ticks).toEqual([-25, 0, 25, 50, 75, 100]);
+    expect(ticks).toHaveLength(6);
+    // X 轴：固定 0/14/28/41 四个标签（含首尾 11-11 与 12-22），相邻 ≥13 类目
+    expect(option.xAxis.data).toHaveLength(42);
+    const shown = option.xAxis.data.map((_, i) => i).filter((i) => option.xAxis.axisLabel.interval(i));
+    expect(shown).toEqual([0, 14, 28, 41]);
+    expect(shown.map((i) => option.xAxis.data[i])).toEqual([
+      labelOf(dayKey(41)), labelOf(dayKey(27)), labelOf(dayKey(13)), labelOf(dayKey(0)),
+    ]);
+    for (let i = 1; i < shown.length; i++) expect(shown[i] - shown[i - 1]).toBeGreaterThanOrEqual(13);
+    // grid.right 留出末日期标签的半宽（61px/2≈31px）
+    expect(option.grid.right).toBeGreaterThanOrEqual(40);
+    // 90 天与 7 天档同样固定首尾、不依赖 hideOverlap 兜底
+    await click('90 天');
+    const opt90 = chart.props('option') as typeof option;
+    expect(opt90.animation).toBe(false);
+    expect(opt90.xAxis.data.filter((_, i) => opt90.xAxis.axisLabel.interval(i))).toEqual([
+      labelOf(dayKey(89)), labelOf(dayKey(59)), labelOf(dayKey(29)), labelOf(dayKey(0)),
+    ]);
+    await click('近 7 天');
+    const opt7b = chart.props('option') as typeof option;
+    expect(opt7b.animation).toBe(false);
+    expect(opt7b.xAxis.data.filter((_, i) => opt7b.xAxis.axisLabel.interval(i))).toEqual([
+      labelOf(dayKey(6)), labelOf(dayKey(4)), labelOf(dayKey(2)), labelOf(dayKey(0)),
+    ]);
+    w.unmount();
   });
 });
 
