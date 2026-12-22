@@ -2,8 +2,8 @@
  * 钉住：
  * 1. 加载中/失败时阶段脉搏用「读取中… / —」，绝不显示「近 7 天 0 次」；
  * 2. 加载完成才显示有效调用数；
- * 3. 编排节点 = 各阶段挂载 Skill 按 id 去重（不是 skills.length 直接相加），
- *    并与 Skill 目录逐 id 对账（共同 / 目录内未挂载 / 编排侧不在目录）。 */
+ * 3. 编排节点 = 各阶段挂载 Skill 按 id 去重（不是 skills.length 直接相加）；
+ *    只保留读数，不再渲染逐 id 对账解释段（2026-12-22 用户要求）。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
@@ -121,7 +121,7 @@ describe('R18 字段流转编排器概览', () => {
     w.unmount();
   });
 
-  it('加载完成显示有效调用数；节点数按 id 去重并与 Skill 目录逐项对账', async () => {
+  it('加载完成显示有效调用数；节点数按 id 去重，只留读数不渲染解释段', async () => {
     m.getStagePulse.mockResolvedValue({ data: { data: { days: 7, stages: {
       goal: { calls: 108, failed: 1, aborted: 12, upstreamFailed: 0, rawCalls: 120, lastAt: null },
       teaching: { calls: 366, failed: 2, aborted: 14, upstreamFailed: 0, rawCalls: 380, lastAt: null },
@@ -130,17 +130,14 @@ describe('R18 字段流转编排器概览', () => {
     const pulses = w.findAll('[data-testid="stage-pulse"]').map((n) => n.text());
     expect(pulses).toContain('近 7 天 108 次');
     expect(pulses).toContain('近 7 天 366 次');
-    expect(w.find('[data-testid="orch-node-count"]').text()).toContain('2 阶段 · 4 个编排节点');
-    const note = w.find('[data-testid="orch-node-recon"]').text();
-    // 共同 2；目录多 mcp-tool/decision-gate；编排多 teaching-opening/profile-learner-model
-    expect(note).toContain('Skill 目录 4 个 = 共同 2');
-    expect(note).toContain('目录内未挂载 Skill 2');
-    expect(note).toContain('mcp-tool');
-    expect(note).toContain('decision-gate');
-    expect(note).toContain('不在目录');
-    expect(note).toContain('teaching-opening');
-    expect(note).toContain('profile-learner-model');
-    // 详细 title 给出同口径与原始/有效/中止/上游拆分
+    const count = w.find('[data-testid="orch-node-count"]');
+    expect(count.text()).toContain('2 阶段 · 4 个编排节点');
+    expect(count.text()).toContain('Skill 目录 4 个');
+    expect(count.attributes('title')).toBeUndefined();
+    expect(w.find('[data-testid="orch-node-recon"]').exists()).toBe(false);
+    expect(w.text()).not.toContain('目录内未挂载');
+    expect(w.text()).not.toContain('按同一套 skill id 去重');
+    // 阶段脉搏的原始/有效/中止/上游拆分仍保留在 title
     expect(w.find('[data-testid="stage-pulse"]').attributes('title')).toContain('原始 120 = 有效 108 + 中止 12 + 上游失败 0');
     w.unmount();
   });

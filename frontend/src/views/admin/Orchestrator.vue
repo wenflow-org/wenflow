@@ -101,12 +101,9 @@
               <span class="orch-legend__item" title="学情闭环：底座向主干反向校准"><i class="orch-legend__line orch-legend__line--base" aria-hidden="true"></i>闭环</span>
               <span class="orch-legend__item" title="仿真注入：虚拟学习者旁路驱动"><i class="orch-legend__line orch-legend__line--bypass" aria-hidden="true"></i>旁路</span>
             </div>
-            <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle" data-testid="orch-node-count">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点<template v-if="skillCountRecon.directory">（Skill 目录 {{ skillCountRecon.directory }} 个）</template></span>
+            <span v-if="stages.length" class="mk-card__meta" data-testid="orch-node-count">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点<template v-if="skillCountRecon.directory">（Skill 目录 {{ skillCountRecon.directory }} 个）</template></span>
           </div>
         </div>
-        <!-- R18 节点数对账：编排节点（阶段挂载去重）与 Skill 目录不是同一集合，但必须能逐项对上。
-             此前只写「31 个编排节点」而目录写 32，读者无从知道差在哪；现在把共同/各自独有的 id 摊开。 -->
-        <p v-if="stages.length" class="orch-count-note" data-testid="orch-node-recon">{{ skillCountNote }}</p>
         <div class="orch-overview-body">
           <div class="orch-canvas">
             <div
@@ -419,7 +416,7 @@ import FieldRoutingTable from './FieldRoutingTable.vue'
 import StageFlowBoard from './StageFlowBoard.vue'
 import OrchestratorInspectorDrawer, { type FieldLineageEntry, type GateTelemetryOverview, type EditableRouting } from './OrchestratorInspectorDrawer.vue'
 import { buildFieldBlastRadius, buildGlobalFieldIndex } from './orchestratorSearch'
-import { useStagePulse, buildSkillCountRecon, skillCountNoteOf, skillKpiTitleOf } from './orchestratorOverview'
+import { useStagePulse, buildSkillCountRecon } from './orchestratorOverview'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
@@ -1289,8 +1286,6 @@ function openStageOverview(id: string) {
 const mountedSkillIds = computed(() => new Set(stages.value.flatMap((s) => s.skills.map((k) => k.id))))
 const totalSkills = computed(() => mountedSkillIds.value.size)
 const skillCountRecon = computed(() => buildSkillCountRecon(mountedSkillIds.value, liveSkillProfiles.value.map((p) => p.id)))
-const skillCountNote = computed(() => skillCountNoteOf(skillCountRecon.value))
-const skillKpiTitle = computed(() => skillKpiTitleOf(skillCountRecon.value, stages.value.length))
 const current = computed<Stage | undefined>(() => stages.value.find((s) => s.id === active.value) || stages.value[0])
 const pageLoading = computed(() => liveLoading.value && !stages.value.length)
 const topoFailure = computed(() => liveFailures.value.topology || liveFailures.value.spans || '')
@@ -1414,7 +1409,6 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
    现在卡片紧贴页签下方，余量全部留在页尾。 */
 .orch-odg-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 /* R18 节点数对账行：编排节点 31 与 Skill 目录 32 的差异（工具 Skill / handler-only）在此逐 id 说明 */
-.orch-count-note { margin: 0; padding: 0 var(--wf-space-4) var(--wf-space-2); font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); }
 /* 顶部对齐：卡片紧贴页签，不做垂直居中 */
 .orch-overview { justify-content: flex-start; }
 /* 画布缩放读数（卡头右组，2026-10-13 用户「可放大」，同日改滚轮连续缩放后只剩这一枚）：

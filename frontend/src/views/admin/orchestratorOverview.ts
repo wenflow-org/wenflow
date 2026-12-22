@@ -95,20 +95,6 @@ export function buildSkillCountRecon(mountedIds: Set<string>, directoryIds: Iter
   return { mounted: mountedIds.size, directory: directory.size, shared: shared.length, orchestratorOnly, directoryOnly }
 }
 
-export function skillCountNoteOf(r: NodeCountRecon): string {
-  if (!r.directory) {
-    return `编排节点按阶段挂载去重 ${r.mounted} 个（与拓扑 / 字段目录同一份名册）；Skill 目录尚未加载。`
-  }
-  const parts = [`编排节点按阶段挂载去重 ${r.mounted} 个（与拓扑 / 字段目录同一份名册）`, `Skill 目录 ${r.directory} 个 = 共同 ${r.shared}`]
-  if (r.directoryOnly.length) parts.push(`+ 目录内未挂载 Skill ${r.directoryOnly.length}（${r.directoryOnly.join('、')}）`)
-  if (r.orchestratorOnly.length) parts.push(`；编排另有 ${r.orchestratorOnly.length} 个不在目录（${r.orchestratorOnly.join('、')}）`)
-  return `${parts.join(' ')}。两处按同一套 skill id 去重。`
-}
-
-export function skillKpiTitleOf(r: NodeCountRecon, stageCount: number): string {
-  return `${skillCountNoteOf(r)} 当前 ${stageCount} 个阶段；阶段页签上的「N 个」是该阶段挂载数（可跨阶段同 id，合计按 id 去重）。`
-}
-
 /** 抽屉 KPI：加载中/失败返回 —（不把未加载当 0）；成功率按有效调用计。 */
 export function pulseSuccessRateOf(pulse: StagePulse | null | undefined, loading?: boolean, failed?: boolean): string {
   if (loading || failed) return '—'
