@@ -63,7 +63,10 @@ vi.mock('../live', async () => {
 });
 
 vi.mock('@/api/adminApi', () => ({
-  adminAgentsApi: { getLogs: vi.fn(async () => ({ data: { data: { logs: [] } } })) }
+  adminAgentsApi: { getLogs: vi.fn(async () => ({ data: { data: { logs: [] } } })) },
+  // 2026-12-22 答案暴露日志并入执行日志第二页签：列表面板挂载时会调此 API
+  adminAnswerExposureLogsApi: { list: vi.fn(async () => ({ data: { success: true, data: { items: [], count: 0 } } })) },
+  // AnswerExposureLogs 引用到的常量（避免 mock 缺导出时炸在 import）
 }));
 
 vi.mock('../store', async () => {
@@ -972,5 +975,73 @@ describe('筛选总出口与 KPI 可点口径（2026-11-11 二轮走查）', () 
     kpis = w.findAll('.mk-kpi');
     expect(kpis[0].classes()).not.toContain('mk-kpi--clickable');
     w.unmount();
+  });
+});
+
+/* ---------- 答案暴露日志并入执行日志第二页签（2026-12-22 用户「和执行日志做不到一起？」） ---------- */
+describe('执行日志 · 答案暴露日志页签', () => {
+  beforeEach(() => {
+    h.reload.mockClear();
+    liveLogsPage.value = 1;
+    liveLogsPageSize.value = 30;
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    liveLogStats.value = null;
+    window.scrollTo = vi.fn();
+    localStorage.clear();
+  });
+
+  it('页签栏有「调用日志 / 答案暴露日志」；切到答案暴露日志只显示其面板，URL 带 ?tab=answer-exposure', async () => {
+    const w = await mountExec();
+    await nextTick();
+    const tabs = w.findAll('.exec-view-tabs [role="tab"]').map((t) => t.text());
+    expect(tabs).toEqual(['调用日志', '答案暴露日志']);
+    expect(w.find('.ael-panel').exists()).toBe(false);
+    // 调用日志主表和 KPI 带都在
+    expect(w.find('.mk-kpi-grid').exists()).toBe(true);
+
+    const exposureTab = w.findAll('.exec-view-tabs [role="tab"]').find((t) => t.text() === '答案暴露日志')!;
+    await exposureTab.trigger('click');
+    await flushPromises();
+    await nextTick();
+
+    expect(w.find('.ael-panel').exists()).toBe(true);
+    expect(w.find('.ael-filters').exists()).toBe(true);
+    // 调用日志的卡与 KPI 带隐藏（不卸载，切回可保留状态）
+    expect(w.find('.mk-kpi-grid').isVisible()).toBe(false);
+    const logCard = w.findAll('.mk-card--fill').find((c) => c.find('.exec-tabpanel').exists())!
+    expect(logCard.attributes('style')).toContain('display: none');
+  });
+
+  it('深链 ?tab=answer-exposure 直接落答案暴露日志页签', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/admin/:page?', component: { template: '<div />' } }],
+    });
+    await router.push('/admin/execution-logs?tab=answer-exposure');
+    await router.isReady();
+    const w = mount(ExecLogs, { global: { plugins: [router] } });
+    await flushPromises();
+    await nextTick();
+    expect(w.find('.ael-panel').exists()).toBe(true);
+    const sel = w.findAll('.exec-view-tabs [role="tab"]').filter((t) => t.attributes('aria-selected') === 'true');
+    expect(sel.map((t) => t.text())).toEqual(['答案暴露日志']);
+  });
+
+  it('切回调用日志会清掉 tab 参数', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/admin/:page?', component: { template: '<div />' } }],
+    });
+    await router.push('/admin/execution-logs?tab=answer-exposure');
+    await router.isReady();
+    const w = mount(ExecLogs, { global: { plugins: [router] } });
+    await flushPromises();
+    const logTab = w.findAll('.exec-view-tabs [role="tab"]').find((t) => t.text() === '调用日志')!;
+    await logTab.trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(router.currentRoute.value.query.tab).toBeUndefined();
+    expect(w.find('.ael-panel').exists()).toBe(false);
   });
 });

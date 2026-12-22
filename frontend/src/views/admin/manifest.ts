@@ -15,13 +15,15 @@
  *   旧 /admin/ops-tools 改投系统设置，人工处置入口不再单列。
  * - 2026-12-21：新增「答案暴露日志」只读页（C7；GET /api/admin/ops/answer-exposure-logs，
  *   支持 userId/pathId/sessionId/limit 过滤；只读元数据/hash/诊断，不含学习者原文）。
+ * - 2026-12-22：用户「和执行日志做不到一起？」——答案暴露日志并入执行日志页第二页签
+ *   （?tab=answer-exposure），撤掉独立侧栏项；旧 URL 改投。
  *
  * 当前分组归属（2026-12-03 频率重排）：
  * - 置顶：平台总览 / 运营中心（待办入口，与总览并列）
  * - 学习业务：目标对话 / 学习路径 / 教学会话 / 学习状态 / 复习积压（跨用户待复习榜）
  * - 仿真评测：学习者卡库（输入）/ 虚拟学习者（运行态）/ 会话评审报告（产出）
  * - 引擎编排：字段流转 / Skill 目录
- * - 观测排查：健康中心 / 执行日志 / 答案暴露日志 / 成本分析
+ * - 观测排查：健康中心 / 执行日志 / 成本分析
  * - 系统与安全：用户账号 / 审计日志 / 系统设置（外部接入、联网搜索、运维工具在页签内）
  *
  * 已下线场景（URL 由 router 改投，不占侧栏）：feedback / ops-achievements / messages /
@@ -31,7 +33,7 @@
 
 import type { Component } from 'vue'
 import {
-  Activity, BookOpen, CircleDollarSign, ClipboardCheck, Eye, FlaskConical, HeartPulse, History, IdCard,
+  Activity, BookOpen, CircleDollarSign, ClipboardCheck, FlaskConical, HeartPulse, History, IdCard,
   LayoutDashboard, Megaphone, MessagesSquare, Route, ScrollText, Settings,
   ShieldCheck, Sparkles, Target, Users, Workflow,
 } from 'lucide-vue-next'
@@ -78,9 +80,7 @@ export const ADMIN_SCENES: AdminSceneDef[] = [
   { id: 'skills', label: 'Skill 目录', group: '引擎编排', glyph: '能', icon: Sparkles, keywords: ['技能', '目录', '模型路由', 'skill', '成功率', '试跑'] },
   // 观测排查：健康中心先给结论，再下钻日志与成本
   { id: 'health-center', label: '健康中心', group: '观测排查', glyph: '康', icon: HeartPulse, keywords: ['健康', '检查', '一致性', '漂移'] },
-  { id: 'execution-logs', label: '执行日志', group: '观测排查', glyph: '志', icon: ScrollText, keywords: ['日志', '失败', '链路', '调用'] },
-  // C7 答案暴露日志（只读）：按 userId/pathId/sessionId 过滤回答暴露判定元数据（不含学习者原文）
-  { id: 'answer-exposure-logs', label: '答案暴露日志', group: '观测排查', glyph: '曝', icon: Eye, keywords: ['答案暴露', '暴露日志', 'answer exposure', 'exposure', '语义裁判', '泄题', '词面重合'] },
+  { id: 'execution-logs', label: '执行日志', group: '观测排查', glyph: '志', icon: ScrollText, keywords: ['日志', '失败', '链路', '调用', '答案暴露', '答案暴露日志', '暴露日志', 'answer exposure', 'exposure', '语义裁判', '泄题', '词面重合'] },
   { id: 'token-cost', label: '成本分析', group: '观测排查', glyph: '费', icon: CircleDollarSign, keywords: ['成本', 'Token', '用量', '单价'] },
   // 系统与安全：账号 → 审计 → 设置（设置内含外部接入、联网搜索与运维工具）
   { id: 'people', label: '用户账号', group: '系统与安全', glyph: '人', icon: Users, keywords: ['用户', '账号', '角色', '密码', '注册', '访问'] },

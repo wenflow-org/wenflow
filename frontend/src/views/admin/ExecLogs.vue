@@ -1,37 +1,54 @@
 <template>
   <div class="mk-page mk-page--fill">
-    <!-- 页头：页名 + 时间窗 + 导出。 -->
-    <MkPageHead title="执行日志" :sub="timeZoneNote">
+    <!-- 页头：页名 + 时间窗 + 导出。答案暴露日志并入本页第二页签，不再单列侧栏场景。 -->
+    <MkPageHead title="执行日志" :sub="activeView === 'logs' ? timeZoneNote : ''">
       <template #actions>
-        <div class="logs-window">
-          <MkPillSelect
-            :model-value="timeRange"
-            aria-label="时间范围"
-            :options="timeRangeOptions"
-            :active="timeRangeActive"
-            @update:model-value="onTimeRangeChange($event)"
-          />
-          <div v-if="timeRange === 'custom'" class="logs-window__custom">
-            <label class="logs-window__field">
-              <span class="mk-cell-sub">开始时间</span>
-              <input v-model="customStart" type="datetime-local" class="mk-filter__input" aria-label="开始时间" :aria-invalid="customRangeInvalid" @change="applyServerQuery()" />
-            </label>
-            <label class="logs-window__field" :class="{ 'mk-field--error': customRangeInvalid }">
-              <span class="mk-cell-sub">结束时间</span>
-              <input v-model="customEnd" type="datetime-local" class="mk-filter__input" aria-label="结束时间" :aria-invalid="customRangeInvalid" @change="applyServerQuery()" />
-              <span v-if="customRangeInvalid" class="mk-field__err">开始时间需早于结束时间</span>
-            </label>
+        <template v-if="activeView === 'logs'">
+          <div class="logs-window">
+            <MkPillSelect
+              :model-value="timeRange"
+              aria-label="时间范围"
+              :options="timeRangeOptions"
+              :active="timeRangeActive"
+              @update:model-value="onTimeRangeChange($event)"
+            />
+            <div v-if="timeRange === 'custom'" class="logs-window__custom">
+              <label class="logs-window__field">
+                <span class="mk-cell-sub">开始时间</span>
+                <input v-model="customStart" type="datetime-local" class="mk-filter__input" aria-label="开始时间" :aria-invalid="customRangeInvalid" @change="applyServerQuery()" />
+              </label>
+              <label class="logs-window__field" :class="{ 'mk-field--error': customRangeInvalid }">
+                <span class="mk-cell-sub">结束时间</span>
+                <input v-model="customEnd" type="datetime-local" class="mk-filter__input" aria-label="结束时间" :aria-invalid="customRangeInvalid" @change="applyServerQuery()" />
+                <span v-if="customRangeInvalid" class="mk-field__err">开始时间需早于结束时间</span>
+              </label>
+            </div>
           </div>
-        </div>
-        <button
-          type="button"
-          class="mk-btn mk-btn--sm"
-          :disabled="!logs.length"
-          title="导出当前页日志 JSON（保留当前筛选）"
-          @click="exportJson"
-        >导出</button>
+          <button
+            type="button"
+            class="mk-btn mk-btn--sm"
+            :disabled="!logs.length"
+            title="导出当前页日志 JSON（保留当前筛选）"
+            @click="exportJson"
+          >导出</button>
+        </template>
       </template>
     </MkPageHead>
+    <div class="tabs exec-view-tabs" role="tablist" aria-label="执行日志视图切换" @keydown="onViewTabKeydown">
+      <button
+        v-for="(v, i) in EXEC_VIEWS"
+        :key="v.id"
+        :id="`el-view-${v.id}`"
+        :ref="(el) => setViewTabRef(el, i)"
+        type="button"
+        role="tab"
+        class="tab"
+        :aria-selected="activeView === v.id"
+        :aria-controls="`el-panel-${v.id}`"
+        :tabindex="activeView === v.id ? 0 : -1"
+        @click="switchView(v.id)"
+      >{{ v.label }}</button>
+    </div>
     <!-- 页级 KPI 带（2026-10-27 用户「执行日志的 kpi 设计和其他的都不一样」）：
          此前用 MkStatStrip layout=grid——那是详情页 hero 下面的一行读数条（无白面卡片、
          数值 18px 级），在本页既不成卡也不成带，与目标对话 / 教学会话 / 学习路径的 KPI
@@ -39,7 +56,7 @@
          失败数仍不在此重复（卡头「失败」pill 角标单源）。
          也不随 logs.length 隐藏：无行时读数是「—」（与目标对话同语义），
          整条消失会让下面的页签与明细卡整体上跳。 -->
-    <AdminKpiStrip label="执行读数">
+    <AdminKpiStrip v-show="activeView === 'logs'" label="执行读数">
       <!-- 2026-11-07 用户「同组三页指标卡数量不齐」：执行日志此前只有 3 张（成功率/P50/P99），
            漏掉了最基础的总量与失败数；补成 4 张，与审计日志 / 健康中心同构。
            失败数在卡头「失败（N）」下拉里也有，但那是筛选入口的计数（同屏两处同一读数是
@@ -62,7 +79,7 @@
 
     <!-- 单卡容器：筛选头 + 日志主表同卡。Trace 不再是顶层浏览 Tab——同一链路的全部
          span 聚合在行详情抽屉的「调用时间线」里，点表格蓝色 Trace ID 直接落到那里。 -->
-    <div class="mk-card mk-card--fill">
+    <div v-show="activeView === 'logs'" class="mk-card mk-card--fill">
       <!-- ===== 日志流（唯一主视图） ===== -->
       <!-- 卡片常驻（对齐 Users.vue：常驻筛选头同卡，骨架/错误/空态/表格/分页都在卡片内）。
            旧实现把渲染条件挂在卡片外壳（v-else-if="filtered.length"），空列表时状态 pills / 搜索 /
@@ -326,10 +343,13 @@
       </div>
     </div>
 
+    <!-- 答案暴露日志：原独立页并入本页第二页签 -->
+    <AnswerExposureLogs v-if="activeView === 'exposure'" />
+
     <!-- 右侧详情抽屉：无遮罩，左侧列表位置与滚动都不动；↑/↓ 切条时右侧直接换内容。
          点行默认「输入与输出」，点表格蓝色 Trace ID 默认「调用时间线」并聚合整条链路。 -->
     <ExecLogDetailDrawer
-      v-if="selectedLog"
+      v-if="selectedLog && activeView === 'logs'"
       ref="detailDrawerRef"
       :log="selectedLog"
       :detail="detailCache[selectedLog.id] ?? null"
@@ -365,6 +385,7 @@ import MkKpi from '@/components/mk/MkKpi.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
 import ExecLogDetailDrawer from './ExecLogDetailDrawer.vue'
+import AnswerExposureLogs from './AnswerExposureLogs.vue'
 type ExecDrawerTab = 'io' | 'prompt' | 'timeline'
 /* 文案单源（R6 复读单源化）：筛选项可见标签与其 aria-label 共用一份 */
 const TRACE_FIELD_LABEL = '链路 ID'
@@ -379,8 +400,44 @@ const route = useRoute()
 const router = useRouter()
 /* 时间列与后端同源：应用时区（响应头 x-server-timezone），页头标注避免 PST 浏览器读成 8 小时前/后 */
 const timeZoneNote = appTimeZoneNote()
-/* 成本分析 2026-09-29 已拆回独立页：旧深链 ?tab=cost 转投 /admin/token-cost；
-   其余遗留 ?tab=trace 只剥掉键，trace/session 筛选参数仍由下方 URL 同步还原。 */
+type ExecView = 'logs' | 'exposure'
+const EXEC_VIEWS: ReadonlyArray<{ id: ExecView; label: string }> = [
+  { id: 'logs', label: '调用日志' },
+  { id: 'exposure', label: '答案暴露日志' },
+]
+/** 答案暴露日志不再单列场景：执行日志页第二页签（?tab=answer-exposure）。
+    其余遗留 ?tab=trace 只剥掉键；?tab=cost 仍转投成本分析。 */
+const activeView = computed<ExecView>(() => (route.query.tab === 'answer-exposure' ? 'exposure' : 'logs'))
+function switchView(id: ExecView) {
+  if (activeView.value === id) return
+  const q = { ...route.query }
+  if (id === 'exposure') {
+    q.tab = 'answer-exposure'
+  } else {
+    delete q.tab
+    // 切回调用日志时清掉答案暴露日志的筛选键，避免地址栏残留无效参数
+    for (const k of ['userId', 'pathId', 'sessionId', 'limit']) delete q[k]
+  }
+  void router.replace({ query: q })
+}
+const viewTabEls = ref<(HTMLButtonElement | null)[]>([])
+function setViewTabRef(el: unknown, i: number) {
+  viewTabEls.value[i] = (el as HTMLButtonElement) || null
+}
+function onViewTabKeydown(e: KeyboardEvent) {
+  const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End']
+  if (!keys.includes(e.key)) return
+  const n = EXEC_VIEWS.length
+  const from = Math.max(0, EXEC_VIEWS.findIndex((v) => v.id === activeView.value))
+  let next = from
+  if (e.key === 'ArrowRight') next = (from + 1) % n
+  else if (e.key === 'ArrowLeft') next = (from - 1 + n) % n
+  else if (e.key === 'Home') next = 0
+  else next = n - 1
+  e.preventDefault()
+  switchView(EXEC_VIEWS[next].id)
+  void nextTick(() => viewTabEls.value[next]?.focus())
+}
 watch(
   () => route.query.tab,
   (t) => {
@@ -390,7 +447,7 @@ watch(
       void router.replace({ path: '/admin/token-cost', query: q })
       return
     }
-    if (typeof t === 'string' && t) {
+    if (typeof t === 'string' && t && t !== 'answer-exposure') {
       const q = { ...route.query }
       delete q.tab
       void router.replace({ query: q })
@@ -527,6 +584,10 @@ function filterBySession(id: string) {
 function closeDetail() {
   openId.value = ''
 }
+/* 切到答案暴露日志时收起调用详情抽屉，避免返回时残留旧选中 */
+watch(activeView, (view) => {
+  if (view === 'exposure') closeDetail()
+})
 
 /**
  * 抽屉焦点管理（2026-12-01 P2）：

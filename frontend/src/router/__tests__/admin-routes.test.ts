@@ -50,6 +50,8 @@ describe('Admin 路由重定向', () => {
       { from: '/admin/event-center', path: '/admin/execution-logs' },
       { from: '/admin/prompt-call-logs', path: '/admin/execution-logs' },
       { from: '/admin/prompt-workbench', path: '/admin/skill-workbench' },
+      // 答案暴露日志并入执行日志页第二页签（2026-12-22）
+      { from: '/admin/answer-exposure-logs', path: '/admin/execution-logs', query: { tab: 'answer-exposure' } },
       // 旧拓扑页改投总览，不再带 ?tab=topology 掉进某阶段旅程
       { from: '/admin/topology', path: '/admin/orchestrator', absentQuery: ['tab'] },
       // 旧注册表路由兼容，不带页签

@@ -163,6 +163,11 @@ export const legacyRedirects: RouteRecordRaw[] = [
   { path: '/admin/prompt-call-logs', redirect: '/admin/execution-logs' },
   { path: '/admin/event-center', redirect: '/admin/execution-logs' },
   {
+    // 答案暴露日志并入执行日志页签（2026-12-22）：旧独立页 URL 改投并带上页签
+    path: '/admin/answer-exposure-logs',
+    redirect: (to) => ({ path: '/admin/execution-logs', query: { ...to.query, tab: 'answer-exposure' } }),
+  },
+  {
     path: '/admin/health',
     redirect: (to) => ({ path: '/admin/health-center', query: to.query }),
   },

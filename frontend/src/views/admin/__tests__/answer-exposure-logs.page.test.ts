@@ -15,7 +15,8 @@ vi.mock('@/api/adminApi', () => ({
 
 import AnswerExposureLogs from '../AnswerExposureLogs.vue'
 
-const PATH = '/admin/answer-exposure-logs'
+/* 2026-12-22 起答案暴露日志并入执行日志页（?tab=answer-exposure），筛选写回同一个场景路径 */
+const PATH = '/admin/execution-logs'
 
 const ROW_A = {
   id: 'aex_a', eventId: 'aex:sess-a:7', userId: 'user-a', pathId: 'path-a', taskId: 'task-a',

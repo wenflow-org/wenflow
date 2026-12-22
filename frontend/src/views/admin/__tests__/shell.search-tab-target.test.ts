@@ -80,6 +80,18 @@ describe('顶栏搜索 · 页签关键词直达', () => {
     wrapper.unmount();
   });
 
+  it.each([
+    ['答案暴露', 'answer-exposure'],
+    ['答案暴露日志', 'answer-exposure'],
+    ['暴露日志', 'answer-exposure'],
+  ])('搜「%s」→ 执行日志 ?tab=%s（答案暴露日志 2026-12-22 并入）', async (query, tab) => {
+    const wrapper = await mountShell();
+    const last = await searchAndClick(wrapper, query, '执行日志');
+    expect(last[0]).toBe('execution-logs');
+    expect(last[1]).toEqual({ tab });
+    wrapper.unmount();
+  });
+
   it('只登记了「待办」这类非页签名时仍落默认页签（不乱猜 tab）', async () => {
     const wrapper = await mountShell();
     const last = await searchAndClick(wrapper, '待办', '运营中心');

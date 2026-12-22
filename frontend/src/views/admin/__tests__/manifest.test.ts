@@ -39,12 +39,12 @@ describe('AdminConsole 页面注册表', () => {
     }
   });
 
-  it('导航（2026-12-03 频率重排；2026-12-17 运维工具收进系统设置；2026-12-21 答案暴露日志）：5 分组 + 2 个置顶入口，19 个可见场景与目标 IA 一致', () => {
+  it('导航（2026-12-03 频率重排；2026-12-17 运维工具收进系统设置；2026-12-22 答案暴露日志并入执行日志）：5 分组 + 2 个置顶入口，18 个可见场景与目标 IA 一致', () => {
     // 隐藏场景（hidden: true，如运营术语表）不占侧栏席位：由顶栏帮助按钮跳转，单独断言
     // 2026-12-03：运营中心置顶；用户账号归入系统与安全。2026-12-06 插件页签下线。
     const visible = ADMIN_SCENES.filter((s) => !s.hidden);
-    expect(ADMIN_SCENES).toHaveLength(20);
-    expect(visible).toHaveLength(19);
+    expect(ADMIN_SCENES).toHaveLength(19);
+    expect(visible).toHaveLength(18);
     // 分组顺序即侧栏渲染顺序（总览两项 pinned，但仍计入分组集合）
     const groups = visible.map((s) => s.group);
     expect([...new Set(groups)]).toEqual(['总览', '学习业务', '仿真评测', '引擎编排', '观测排查', '系统与安全']);
@@ -58,8 +58,8 @@ describe('AdminConsole 页面注册表', () => {
       // 输入（卡库）→ 运行（虚拟学习者）→ 产出（评审报告）
       '仿真评测': ['virtual-learner-cards', 'virtual-learners', 'session-audit'],
       引擎编排: ['orchestrator', 'skills'],
-      // 先结论（健康）再下钻（执行日志 / 答案暴露日志 / 成本）；人工处置（运维工具）2026-12-17 收进系统设置页签，不再单列
-      观测排查: ['health-center', 'execution-logs', 'answer-exposure-logs', 'token-cost'],
+      // 先结论（健康）再下钻（执行日志 / 成本）；答案暴露日志 2026-12-22 并入执行日志页签
+      观测排查: ['health-center', 'execution-logs', 'token-cost'],
       系统与安全: ['people', 'audit-logs', 'system-settings']
     });
     expect(ADMIN_SCENES.filter((s) => s.pinned).map((s) => s.id)).toEqual(['overview', 'ops-hub']);
@@ -78,6 +78,8 @@ describe('AdminConsole 页面注册表', () => {
     // 搜「密钥」命中系统设置（上游密钥 + 外部接入）；插件已不占侧栏独立项
     const hit = ADMIN_SCENES.filter((s) => (s.keywords || []).includes('密钥')).map((s) => s.id);
     expect(hit).toEqual(['system-settings']);
+    // 答案暴露日志不再单列场景，但检索词仍落在执行日志，顶栏搜索可直达
+    expect(ADMIN_SCENES.filter((s) => (s.keywords || []).includes('答案暴露')).map((s) => s.id)).toEqual(['execution-logs']);
     // 2026-12-17：B-07/B-08 人工处置面收进系统设置 tools 页签；检索词挂在 system-settings，
     // 搜索命中后由 Shell 的 SEARCH_TAB_TARGETS 带 ?tab=tools 直达。
     for (const q of ['运维工具', '后台任务', '任务队列', '重排', '结算', '重试']) {
@@ -96,7 +98,8 @@ describe('AdminConsole 页面注册表', () => {
     // ops-center 2026-10-16 解散并入运营中心（运维工具 / 数据导出 / 会话安全三页签），侧栏撤除
     // addons 2026-12-03 并入系统设置页签，重新列入退役名单（旧 URL 仍由 router 改投）
     // ops-tools 2026-12-17 从侧栏收起，改为系统设置 tools 页签（旧 /admin/ops-tools 由 router 改投）
-    for (const retired of ['feedback', 'ops-achievements', 'messages', 'session-security', 'ops-center', 'batch-experiments', 'prompt-eval', 'addons', 'ops-tools']) {
+    // answer-exposure-logs 2026-12-22 并入执行日志页签（旧 URL 改投）
+    for (const retired of ['feedback', 'ops-achievements', 'messages', 'session-security', 'ops-center', 'batch-experiments', 'prompt-eval', 'addons', 'ops-tools', 'answer-exposure-logs']) {
       expect(ids.has(retired), `退役场景「${retired}」不应在侧栏清单`).toBe(false);
     }
   });

@@ -1,15 +1,7 @@
 <template>
   <!-- C7 答案暴露日志（管理端只读）：GET /api/admin/ops/answer-exposure-logs。
-       仅元数据/hash/诊断（不含学习者原文）；payload 不在此页展示，避免泄漏引文/诊断细节。 -->
-  <div class="mk-page mk-page--fill ael-page">
-    <MkPageHead title="答案暴露日志">
-      <template #actions>
-        <button type="button" class="mk-btn mk-btn--sm ael-refresh" :disabled="loading" @click="refresh">
-          {{ loading ? '刷新中…' : '刷新' }}
-        </button>
-      </template>
-    </MkPageHead>
-
+       并入执行日志的「答案暴露日志」页签；仅元数据/hash/诊断（不含学习者原文），payload 不展示。 -->
+  <div class="ael-panel">
     <div class="mk-card mk-card--fill">
       <div class="mk-card__head ael-head">
         <form class="mk-filter ael-filters" aria-label="答案暴露日志筛选" @submit.prevent="applyFilters">
@@ -32,8 +24,11 @@
           <button type="submit" class="mk-btn mk-btn--sm ael-query">查询</button>
           <button v-if="isFiltered" type="button" class="mk-link ael-clear" @click="clearFilters">清空筛选</button>
         </form>
-        <div class="mk-card__head-right">
+        <div class="mk-card__head-right ael-head-right">
           <span class="mk-card__meta ael-count" role="status" aria-live="polite">{{ countText }}</span>
+          <button type="button" class="mk-btn mk-btn--sm ael-refresh" :disabled="loading" @click="refresh">
+            {{ loading ? '刷新中…' : '刷新' }}
+          </button>
         </div>
       </div>
       <p v-if="limitError" id="ael-limit-error" class="mk-field__err ael-limit-err" role="alert">{{ limitError }}</p>
@@ -115,9 +110,6 @@
         </table>
       </div>
 
-      <div class="mk-card__foot ael-foot">
-        <span class="mk-card__meta">只读 · 仅元数据 / hash / 诊断，不含学习者原文；payload 不在此页展示 · 按发生时间倒序</span>
-      </div>
     </div>
   </div>
 </template>
@@ -130,13 +122,12 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
-import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import AdminSkeletonTable from './SkeletonTable.vue'
 import { adminAnswerExposureLogsApi, type AnswerExposureLogItem, type AnswerExposureLogQuery } from '@/api/adminApi'
 import { errMsg } from './live/core'
 
-const PAGE_PATH = '/admin/answer-exposure-logs'
+const PAGE_PATH = '/admin/execution-logs'
 const FILTER_KEYS = ['userId', 'pathId', 'sessionId', 'limit'] as const
 const DEFAULT_LIMIT = 50
 const LIMIT_MIN = 1
@@ -334,7 +325,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.ael-head { gap: 8px; }
+.ael-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ael-head { gap: 8px; flex-wrap: wrap; }
+.ael-head-right { display: flex; align-items: center; gap: 8px; }
 .ael-filters { align-items: flex-end; }
 .ael-field { display: grid; gap: 4px; min-width: 0; }
 .ael-field .mk-filter__input { min-width: 180px; }
@@ -345,5 +338,4 @@ onBeforeUnmount(() => {
 .ael-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ael-id { display: inline-block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
 .ael-table td { white-space: nowrap; }
-.ael-foot { flex-wrap: wrap; }
 </style>

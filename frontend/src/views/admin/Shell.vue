@@ -563,6 +563,12 @@ const SEARCH_TAB_TARGETS: Record<string, Array<{ keyword: string; tab: string }>
   ],
   // 2026-12-17：运维工具收进系统设置（?tab=tools），检索词挂在 system-settings 上；
   // 搜「后台任务 / 结算 / 重试 / 运维工具」命中后必须带 ?tab=tools，不能只落默认 api 页签。
+  // 2026-12-22：答案暴露日志并入执行日志第二页签，搜到即直达 ?tab=answer-exposure
+  'execution-logs': [
+    { keyword: '答案暴露日志', tab: 'answer-exposure' },
+    { keyword: '答案暴露', tab: 'answer-exposure' },
+    { keyword: '暴露日志', tab: 'answer-exposure' },
+  ],
   'system-settings': [
     { keyword: '运维工具', tab: 'tools' },
     { keyword: '后台任务', tab: 'tools' },
