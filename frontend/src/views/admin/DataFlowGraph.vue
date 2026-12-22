@@ -43,6 +43,10 @@
         @update:hover-family="hoverFamily = $event"
       />
 
+      <!-- 2026-12-22 R16：把「入口 / 出口 / 产出组移交数」三个口径写在画布上（不靠 title），
+           避免把步骤卡「32 字段 · 移交 28」读成「32 个移交」再去和右侧出口 28 对账。 -->
+      <p v-if="flow" class="dfg-scope" data-testid="dfg-scope-note">{{ scopeNote }}</p>
+
       <!-- 跨阶段血缘条（2026-12-02）：分组「踪」或搜索「追踪命中」后在画布上方展开，
            按 handoff 声明展示 产出 → 转交 → 归一化 → 消费 / 读取。 -->
       <section v-if="traceTarget" class="dfg-lineage" aria-label="跨阶段字段追踪">
@@ -285,7 +289,7 @@ import FieldLineageBar from './FieldLineageBar.vue'
 import { laneMeta } from './orchestratorCopy'
 import { useEscape } from './useEscape'
 import type { FlowChip } from './dataFlow'
-import { semanticVars } from './dataFlowGraph/helpers'
+import { dfgScopeNote, semanticVars } from './dataFlowGraph/helpers'
 import { useDfgData } from './dataFlowGraph/useDfgData'
 import { useDfgZoom } from './dataFlowGraph/useDfgZoom'
 import { useDfgModel } from './dataFlowGraph/useDfgModel'
@@ -358,6 +362,8 @@ const {
    出口列表已在 stageFlow 按 fieldId 去重；这里把 fieldId 集合传下去，
    避免把「本组有 handoff 声明」写成整组 32 个都移交（实际出口 28 个）。 */
 const exitFieldIdSet = computed(() => new Set(exitVisible.value.map((c) => c.fieldId)))
+
+const scopeNote = computed(() => (flow.value ? dfgScopeNote(flow.value, entryVisible.value.length, exitVisible.value.length) : ''))
 
 useDfgLifecycle({
   viewRef, pipeRef, dfgZoom, sampleDfgBaseW, maybeFitWidth, resetZoomForStage,

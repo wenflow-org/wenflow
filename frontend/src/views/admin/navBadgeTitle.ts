@@ -8,10 +8,19 @@
  */
 import type { AdminSceneDef } from './manifest'
 
-export function navBadgeTitle(item: Pick<AdminSceneDef, 'id' | 'label'>, count: string): string {
+export function navBadgeTitle(
+  item: Pick<AdminSceneDef, 'id' | 'label'>,
+  count: string,
+  ops?: { feedback: number; drafts: number },
+): string {
   if (!count) return ''
   if (item.id === 'ops-hub') {
-    return `运营待办 ${count} 件（待处理反馈 / 草稿公告，与运营中心页签角标同源）`
+    /* 2026-12-22 R16：把组成拆开写（反馈 N + 草稿公告 M）——此前只写两域名称，
+       当反馈页只看到 2 条而侧栏是 3 时，读者无法从 title 判断第 3 件来自草稿公告。 */
+    const parts = ops
+      ? `待处理反馈 ${ops.feedback} + 草稿公告 ${ops.drafts}`
+      : '待处理反馈 / 草稿公告'
+    return `运营待办 ${count} 件（${parts}，与运营中心页签角标同源）`
   }
   if (item.id === 'health-center') {
     return `健康检查异常 ${count} 项（error / warn，不含 info 观测项）`

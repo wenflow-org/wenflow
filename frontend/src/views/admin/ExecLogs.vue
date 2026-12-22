@@ -1171,15 +1171,17 @@ const emptyDesc = computed(() => {
   if (timeRange.value === 'all') return '当前时间范围内没有执行记录。'
   return `当前时间范围（${timeRangeOptions.find((o) => o.value === timeRange.value)?.label || timeRange.value}）内没有执行记录。`
 })
-/* 2026-12-21 R10：关键词筛空 → 清空关键词/重置筛选；无关键词保留旧「查看全部时间」契约。 */
+/* 2026-12-21 R10：关键词筛空 → 清空关键词/重置筛选。2026-12-22 R16：节点/状态/来源/错误类别/Trace/会话
+   等非时间筛选空结果时不得再给「查看全部时间」（只放宽时间、不清定位，点完仍空，实测要连点两次）；
+   有筛选一律给能恢复列表的出口，仅「只收窄时间窗、无其它筛选」的空态保留「查看全部时间」。 */
 const keywordActive = computed(() => !!keyword.value.trim())
 const keywordOnly = computed(() => keywordActive.value && !testFilter.value && !agentFilter.value && !statusFilter.value && !traceId.value.trim() && !sessionId.value.trim() && !errorCategory.value)
-const emptyActionText = computed(() => keywordOnly.value ? '清空关键词' : keywordActive.value ? '重置筛选' : timeRange.value !== 'all' ? '查看全部时间' : isFiltered.value ? '清除筛选' : '')
+const nonTimeFilterActive = computed(() => !!(keywordActive.value || testFilter.value || agentFilter.value || statusFilter.value || traceId.value.trim() || sessionId.value.trim() || errorCategory.value))
+const emptyActionText = computed(() => keywordOnly.value ? '清空关键词' : nonTimeFilterActive.value ? (keywordActive.value ? '重置筛选' : '清除筛选') : timeRange.value !== 'all' ? '查看全部时间' : '')
 function emptyAction() {
   if (keywordOnly.value) { keyword.value = ''; void applyServerQuery(); return }
-  if (keywordActive.value) { clearFilter(); return }
+  if (nonTimeFilterActive.value) { clearFilter(); return }
   if (timeRange.value !== 'all') { timeRange.value = 'all'; lastPresetRange = 'all'; void applyServerQuery(); return }
-  clearFilter()
 }
 /* 全量统计来自后端 stats（非 200 行样本）。B22/F8-1：liveStats 只由本页查询写入
    （live.ts reloadLiveSpans 单源），与表格行同一次响应、同窗口同筛选；

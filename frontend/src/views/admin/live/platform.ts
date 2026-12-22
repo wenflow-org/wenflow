@@ -155,6 +155,16 @@ export const liveNavBadges = computed<Record<string, string>>(() => {
   return out
 })
 
+/**
+ * 运营角标的组成明细（R16）：待处理反馈 + 草稿公告，和 liveNavBadges 的 ops-hub 求和同源。
+ * 侧栏角标 title 用它把「3 = 反馈 2 + 草稿公告 1」直接写出来——这样反馈页只看到 2 条时，
+ * 读者在悬停说明里就知道第 3 件是公告页签的草稿，不用猜「角标是不是多算了」。
+ */
+export const liveOpsBadgeBreakdown = computed<{ feedback: number; drafts: number }>(() => ({
+  feedback: liveOpsPending.value.feedback,
+  drafts: liveAnnouncements.value.filter((a) => a.status === 'draft').length,
+}))
+
 /** 实时运行态（绿点）：虚拟学习者当前有会话在跑时才亮，不显示总数。 */
 export const liveNavDots = computed<Record<string, string>>(() => {
   const out: Record<string, string> = {}

@@ -824,6 +824,115 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     expect(dots.map((d) => asHex((d.element as HTMLElement).style.backgroundColor))).toEqual(colors.map(asHex));
   });
 
+  it('42 天同型 fixture（全健康档）：四条线固定四色；图例项 LSS/KTL/LF/LSB 逐项同色；tooltip 同名同色 marker', async () => {
+    // 与用户截图同型：42 天、四指标绝大多数落在健康档（仅 LSS 首日 46 越过 40 阈值）
+    const curve = Array.from({ length: 42 }, (_, t) => ({
+      date: dayKey(41 - t),
+      lss: t === 0 ? 46 : Number((20 + 3 * Math.sin(t / 5)).toFixed(2)),
+      ktl: Number((24 + 2 * Math.cos(t / 7)).toFixed(2)),
+      lf: Number((16 + 4 * Math.sin(t / 4 + 1)).toFixed(2)),
+      lsb: Number((5 + 5 * Math.sin(t / 6 + 2)).toFixed(2)),
+    }));
+    getLearnerEvidence.mockResolvedValue({ items: [], domain: [], loadCurve: curve });
+    const w = await mountLd([]);
+    await w.findAll('.mk-seg__item').find((b) => b.text() === '42 天')!.trigger('click');
+    await nextTick();
+    const option = w.findComponent({ name: 'MkChart' }).props('option') as {
+      xAxis: { data: string[] };
+      visualMap?: unknown;
+      tooltip: { formatter: (raw: unknown) => string };
+      series: Array<{
+        name: string;
+        data: Array<number | null>;
+        lineStyle: { color: string };
+        itemStyle?: { color: string };
+        tooltip?: { show?: boolean };
+      }>;
+    };
+    expect(option.xAxis.data).toHaveLength(42);
+    expect(option.visualMap).toBeUndefined();
+    const pal = MK_CHART_PALETTES.light;
+    const expected = [pal.success, pal.warn, pal.danger, pal.primary];
+    const keys = ['LSS', 'KTL', 'LF', 'LSB'];
+    // 图例项：按 LSS/KTL/LF/LSB 顺序带各自指标名，圆点与同名 series 同色（LSB 是第四色蓝，不是健康绿）
+    const legendItems = w.findAll('.ld-load__zones span');
+    expect(legendItems).toHaveLength(4);
+    expect(legendItems.map((s) => s.text())).toEqual([
+      expect.stringContaining('LSS 学习压力'),
+      expect.stringContaining('KTL 学习负荷'),
+      expect.stringContaining('LF 学习疲劳'),
+      expect.stringContaining('LSB 状态平衡'),
+    ]);
+    // LSB 是差值（负荷 − 疲劳），口径说明留在 title 里
+    expect(legendItems[3].attributes('title')).toContain('整体状态＝学习负荷 − 学习疲劳');
+    keys.forEach((key, i) => {
+      const series = option.series.find((s) => s.name.includes(key))!;
+      expect(series.lineStyle.color).toBe(expected[i]);
+      expect(series.itemStyle?.color).toBe(expected[i]);
+      const dot = legendItems[i].find('.ld-load__dot');
+      expect(dot.exists()).toBe(true);
+      expect(asHex((dot.element as HTMLElement).style.backgroundColor)).toBe(asHex(expected[i]));
+    });
+    // 阈值/警戒语义仍在：0 平衡线与 60 疲劳警戒线作为无声参考线保留，不再承担逐段染色
+    const refs = option.series.filter((s) => s.tooltip?.show === false);
+    expect(refs.map((s) => s.name)).toEqual(['平衡线', '疲劳警戒']);
+    expect(refs.map((s) => s.data[0])).toEqual([0, 60]);
+    // tooltip：marker 颜色 = 该 series 的固定色，四行同名读数按序输出
+    const last = curve[41];
+    const values = [last.lss, last.ktl, last.lf, last.lsb];
+    const params = keys.map((key, i) => ({
+      dataIndex: 41,
+      seriesName: option.series.find((s) => s.name.includes(key))!.name,
+      marker: `<span style="background-color:${expected[i]}"></span>`,
+      value: values[i],
+    }));
+    const html = option.tooltip.formatter(params);
+    expect(html).toContain(last.date);
+    keys.forEach((key, i) => {
+      expect(html).toContain(`background-color:${expected[i]}`);
+      expect(html).toContain(option.series.find((s) => s.name.includes(key))!.name);
+    });
+    expect(html).toContain('LSB 状态平衡 7.8');
+    // 图例与 series 的色值集合严格 4 色（LSS≠LSB，不再「图例 4 色、折线全绿」）
+    expect(new Set(expected).size).toBe(4);
+    w.unmount();
+  });
+
+  it('深色主题：图例圆点与四条折线同步切到 dark 色板，四色仍互异且 LSB 不回落成绿', async () => {
+    document.documentElement.dataset.theme = 'dark';
+    getLearnerEvidence.mockResolvedValue({
+      items: [],
+      domain: [],
+      loadCurve: [
+        { date: dayKey(2), lss: 26.25, ktl: 26.25, lf: 26.25, lsb: 0 },
+        { date: dayKey(1), lss: 21.52, ktl: 24.94, lf: 18.38, lsb: 6.56 },
+        { date: dayKey(0), lss: 17.65, ktl: 23.69, lf: 12.86, lsb: 10.83 },
+      ],
+    });
+    let w: Awaited<ReturnType<typeof mountLd>> | null = null;
+    try {
+      w = await mountLd([]);
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      const option = w.findComponent({ name: 'MkChart' }).props('option') as {
+        series: Array<{ name: string; lineStyle: { color: string }; itemStyle: { color: string } }>;
+      };
+      const pal = MK_CHART_PALETTES.dark;
+      const expected = [pal.success, pal.warn, pal.danger, pal.primary];
+      expect(['LSS', 'KTL', 'LF', 'LSB'].map((k) => seriesColorOf(option, k))).toEqual(expected);
+      expect(new Set(expected).size).toBe(4);
+      expect(seriesColorOf(option, 'LSB')).not.toBe(seriesColorOf(option, 'LSS'));
+      const dots = w.findAll('.ld-load__dot');
+      expect(dots.map((d) => asHex((d.element as HTMLElement).style.backgroundColor))).toEqual(expected.map(asHex));
+      for (const key of ['LSS', 'KTL', 'LF', 'LSB']) {
+        const s = option.series.find((x) => x.name.includes(key))!;
+        expect(s.itemStyle.color).toBe(s.lineStyle.color);
+      }
+    } finally {
+      w?.unmount();
+      delete document.documentElement.dataset.theme;
+    }
+  });
+
   it('HIGHRES-B-02（2026-12-21 改）：固定系列色后不再挂 visualMap，单桶数据也不会触发 ECharts 空 stops 崩溃', async () => {
     getLearnerEvidence.mockResolvedValue({
       items: [],

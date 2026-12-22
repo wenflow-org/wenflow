@@ -67,6 +67,22 @@ describe('档位识别与排序', () => {
     expect(cardTier(['数学'])).toBe('')
   })
 
+  /* 2026-12-22 R16：tags 没带档位码的旧卡/导入卡，档位列不能一律 —；
+     优先级 = tags 的显式档位码 → golden 卡号回推（golden-E03-… → E）；
+     frontier 的 F02 是卡号不是档位、vl-* 自建卡没有档位信息，都不编造。 */
+  it('tags 无档位码时按 golden 卡号回推档位；frontier 卡号 / vl-* / 空值不猜', () => {
+    expect(cardTier(['golden-100', 'mastery'], 'golden-E03-catti-ce-only')).toBe('E')
+    expect(cardTier([], 'golden-B14-c-pointer')).toBe('B')
+    // tags 的档位码优先于卡号（两者冲突时以 tags 为准）
+    expect(cardTier(['F5A'], 'golden-E03-catti-ce-only')).toBe('F5A')
+    // frontier 的 F02 是卡号不是档位码（F1–F5B 只在 tags 里），不能误读成 F02
+    expect(cardTier([], 'frontier-F02')).toBe('')
+    expect(cardTier([], 'vl-12345678')).toBe('')
+    expect(cardTier([], '')).toBe('')
+    // 非 golden 批的卡号即使形如 A04 也不回推
+    expect(cardTier([], 'custom-A04-x')).toBe('')
+  })
+
   it('排序：A–E 在 F 系列之前，同批 A 在 B 之前', () => {
     const sorted = ['F5B', 'A', 'F4', 'F5A', 'E'].sort(compareTier)
     expect(sorted).toEqual(['A', 'E', 'F4', 'F5A', 'F5B'])

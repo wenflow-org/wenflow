@@ -11,6 +11,7 @@ import { createRouter, createMemoryHistory } from 'vue-router';
 import SessionSecurity from '../SessionSecurity.vue';
 import { chooseFilter, filterOption, filterValue } from './filter-controls';
 import { chooseMkSelect } from '@/components/mk/__tests__/mkSelect';
+import { resetServerTimeZoneForTest, setServerTimeZone } from '@/utils/serverClock';
 
 const h = vi.hoisted(() => ({
   getMe: vi.fn(),
@@ -387,5 +388,34 @@ describe('SessionSecurity 管理员会话扁平表', () => {
     expect(w.findAll('.ss-tr').length).toBe(1);
     expect(w.find('.ss-tr').text()).toContain('auditor');
     w.unmount();
+  });
+});
+
+/* 2026-12-22 R16：安全设置三列时间走应用时区（x-server-timezone），不再用浏览器本地 getters。
+   用户现场：总览/成本 UTC+8 是 08:41/08:43，安全设置 PST 浏览器却显示 16:42 且无标注。
+   HEAD 已由 2f86f8d4c 修复；此回归锁死「PST 浏览器 + 应用时区 Asia/Shanghai」显示北京时刻并可见标注。 */
+describe('SessionSecurity · 应用时区（R16 回归）', () => {
+  it('PST 浏览器下仍按 Asia/Shanghai 显示登录/活跃/过期，并带可见时区标注', async () => {
+    setServerTimeZone('Asia/Shanghai');
+    try {
+      const s = {
+        ...fakeSession(1),
+        issuedAt: '2026-12-21T08:41:00+08:00',      // = 00:41Z = PST 12-20 16:41
+        lastSeenAt: '2026-12-21T08:43:00+08:00',
+        expiresAt: '2026-12-23T08:41:00+08:00',
+      };
+      const w = await mountSS([s], { counts: countsOf(1) });
+      const times = w.findAll('.ss-time').map((c) => c.text());
+      expect(times[0]).toBe('2026-12-21 08:41');
+      expect(times[1]).toBe('2026-12-21 08:43');
+      expect(times[2]).toContain('2026-12-23 08:41');
+      expect(w.find('.ss-time').attributes('title')).toBe('2026-12-21 08:41:00');
+      expect(w.find('.ss-head-acts').text()).toContain('时间口径：北京时间（UTC+8）');
+      // 关键回归：不能出现浏览器本地 PST 时刻 16:41
+      expect(w.find('.ss-tr').text()).not.toContain('16:41');
+      w.unmount();
+    } finally {
+      resetServerTimeZoneForTest();
+    }
   });
 });

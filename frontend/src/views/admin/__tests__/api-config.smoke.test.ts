@@ -997,6 +997,30 @@ describe('ApiConfig P1 修复批', () => {
     wrapper.unmount();
   });
 
+  /* R16 复核（2026-12-22）：用户走查「最大重试（值 5）」场景——HEAD 已由 R12 统一为「最大尝试次数」。
+     值 N 语义是含首次的总尝试上限，原样提交 maxUpstreamAttempts=N（不换算、不联动传输重试数）。 */
+  it('值 5：标题「最大尝试次数」+ 含首次说明；保存仍原样提交 maxUpstreamAttempts=5（不差 1）', async () => {
+    getReliabilityMock.mockResolvedValue({ data: { data: { settings: { maxUpstreamAttempts: 5, maxTransportRetries: 2, maxLogicalRetries: 1, defaultRequestTimeoutMs: 600000, retryBaseDelayMs: 2000, maxRetryAfterMs: 30000, jitterEnabled: true } } } });
+    const wrapper = await mountApiConfig();
+    await flushPromises();
+    await openConnSettings(wrapper);
+    const policy = wrapper.findAll('.ac-conn-policy .mk-field');
+    expect(policy[0].find('.mk-field__label').text()).toBe('最大尝试次数');
+    expect(policy[0].find('.mk-field__hint').text()).toContain('含首次调用');
+    expect(wrapper.find('.ac-conn-dlg').text()).not.toContain('最大重试');
+    const attemptsInput = policy[0].find('input');
+    expect((attemptsInput.element as HTMLInputElement).value).toBe('5');
+    // 触发一次 input 让保存钮启用，再把值改回 5：确认提交的是 5 而不是 4/6
+    await attemptsInput.setValue(6);
+    await attemptsInput.setValue(5);
+    await nextTick();
+    await connSaveBtn(wrapper).trigger('click');
+    await flushPromises();
+    expect(updateReliabilityMock).toHaveBeenCalledTimes(1);
+    expect(updateReliabilityMock.mock.calls[0][0]).toMatchObject({ maxUpstreamAttempts: 5, maxTransportRetries: 2 });
+    wrapper.unmount();
+  });
+
   /* 收掉细项后，保存仍要把库里现值的整组字段回传——否则后端 partial 合并会把
      没露出的传输重试 / 超时重置成默认值，等于悄悄改了策略。
      也不得把「最大尝试次数」联动到同模型重试数：两者是各自独立的预算；界面值 N 原样落库。 */

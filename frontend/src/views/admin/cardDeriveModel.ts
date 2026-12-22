@@ -11,6 +11,7 @@ export interface PickerCard {
   summary?: string
   cardKey?: string
   tags?: string[]
+  tier?: string
   preset?: boolean
   sourceKind?: string | null
 }
@@ -33,7 +34,7 @@ export function pickerSummary(c: PickerCard) {
 }
 /** 运营读得懂的来源 + 档位；不印内部枚举 */
 export function pickerBadge(c: PickerCard, sourceLabel: (card: PickerCard) => string): string {
-  const tier = cardTier(c.tags || [])
+  const tier = String(c.tier || '').trim() || cardTier(c.tags || [], c.cardKey || '')
   return [sourceLabel(c), tier ? tierLabel(tier) : ''].filter(Boolean).join(' · ')
 }
 /** 卡号只在真有识别度时显示：builtin / preset:… / hash:… / vl-<profileId 前缀> 都是开发态 */

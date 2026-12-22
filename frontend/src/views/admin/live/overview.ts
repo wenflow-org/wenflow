@@ -7,6 +7,8 @@ import { ref } from 'vue'
 import { adminDashboardApi, adminGoalConversationsApi } from '@/api/adminApi'
 import { liveOverview, liveSpans } from '../store'
 import { TERMS } from '../terms'
+import { buildOverviewHead } from './overviewHead'
+import type { OverviewHead } from './overviewHead'
 import { errorCategoryText } from '../statusText'
 import {
   liveBootLogStats,
@@ -63,12 +65,20 @@ export interface LiveOverviewFull {
   peak: string
   usage: {
     calls7d: number
+    /** 有效调用 = 原始 − 调用方中止 − 上游失败（与 Skill 目录/详情同口径） */
+    effectiveCalls7d?: number
     failed7d: number
+    /** 原始失败 = 有效失败 + 中止 + 上游失败 */
+    rawFailed7d?: number
+    aborted7d?: number
+    upstreamFailed7d?: number
     /** 执行日志同窗失败行数（全部账号、含网关层）：failed7d 是它的子集，两者可并存但要标范围 */
     logFailed7d?: number
     totalTokens7d: number
     models7d: { model: string; calls: number; tokens: number }[]
     failures7d: { category: string; count: number }[]
+    /** 被失败口径剔除的归因（caller_abort / 上游失败） */
+    excludedFailures7d?: { category: string; count: number }[]
     /** 全量副口径（含虚拟/测试账号，供标注对比） */
     calls7dAll?: number
     totalTokens7dAll?: number
@@ -83,7 +93,18 @@ export interface LiveOverviewFull {
   /** G1：近 7 天每日调用/失败趋势（总览新增卡） */
   trend7d: { date: string; calls: number; failed: number }[]
   /** G4：近 7 天 Top Skill 活跃榜 */
-  topSkills: { agentId: string; calls: number; failed: number }[]
+  topSkills: {
+    agentId: string
+    /** 有效调用（原始 − 中止 − 上游失败） */
+    calls: number
+    /** 有效失败（不含 caller_abort / 上游失败） */
+    failed: number
+    aborted?: number
+    upstreamFailed?: number
+    rawCalls?: number
+    rawFailed?: number
+    successRate?: number | null
+  }[]
   /** G2/G3：近 7 天每日新增注册 / 活跃用户 */
   growth7d: { date: string; newUsers: number; activeUsers: number }[]
   /** 7 日去重活跃人数（跨天同一学习者只计一次）；后端未下发时缺省 */
@@ -96,6 +117,11 @@ export interface LiveOverviewFull {
    *  undefined——此前 Overview 靠正则解析「今日成功率」KPI foot 的 `失败 N` 文案驱动
    *  「今日失败」待办行，改一个措辞待办就无声归 0。 */
   todayFailed?: number
+  /** 今日有效调用 / 中止 / 上游失败（与 Top5 同口径） */
+  todayEffectiveCalls?: number
+  todayAborted?: number
+  todayUpstreamFailed?: number
+  todayRawFailed?: number
   actions: { text: string; link: string; tone: 'bad' | 'warn'; agentId: string }[]
   /** 教学闭环条（原型 .loop）各环规模：overview/stats 直传，零额外请求。
       教学回合/记忆复习两环另有独立数据源（会话列表 total / memory-review due），由页面侧补齐。 */
@@ -107,79 +133,9 @@ export const liveOverviewFull = ref<LiveOverviewFull | null>(null)
 /** 总览动态是否隐藏虚拟/测试账号（前端开关，直接传给后端 activity 端点） */
 export const overviewHideTest = ref(true)
 
-export interface OverviewHead {
-  tone: 'ok' | 'warn' | 'bad' | 'muted'
-  score: number | null
-  headline: string
-  subline: string
-}
-
-/* 2026-12-21：拆到 recentActivity.ts，总览文件已超行数基线；此处 re-export 保持 live/index 导出面不变。 */
 export { recentActivityText } from './recentActivity'
-
-/**
- * 头部结论（P0-2：健康环口径修复）。
- * - score = 今日真实成功率，无下限钳制（5.3% 就显示 5.3%）；
- * - 今日 0 调用 → score null（环显示「—」，与 KPI 卡一致），不再显示 100；
- * - 成功率 <80% 且失败 >=3 次 → tone 'bad'（红色环高亮）。
- * - todayCallsAll：今日全量调用（含虚拟/测试）。真实 0 但全量 >0 时，结论如实说明「0 的原因」，
- *   避免「明明有调用却显示空闲」的误解（R3 修复）。
- */
-export function buildOverviewHead(input: {
-  todayCalls: number
-  todaySuccessRate: number
-  todayFailed: number
-  activeUsers: number
-  todayCallsAll?: number
-}): OverviewHead {
-  const { todayCalls, todaySuccessRate, todayFailed, activeUsers } = input
-  const todayCallsAll = Number(input.todayCallsAll || 0)
-  const todayOnlySimulated = todayCalls === 0 && todayCallsAll > 0
-  const warnByRate = todayCalls >= 20 && todaySuccessRate < 90
-  const warnByFailures = todayFailed > 0 && todayFailed >= 3
-  const badByRate = todaySuccessRate < 80 && todayFailed >= 3
-  // 结论行只写状态词，不带读数（2026-10-22 用户：标题就是「需要关注」，其他内容放明细行）
-  const rateAttentionHeadline = '需要关注'
-  /* todayFailed = 未成功（含超时）——超时是失败的原因分类，所以本句已经覆盖了「全是超时」的
-     那一天，不需要再单独列超时读数（单列会与同屏「今日调用 · 超时 N」重复报同一件事）。 */
-  const rateAttentionSubline = `今日 ${todayCalls} 次调用 · ${todayFailed} 次失败。`
-  if (todayCalls === 0) {
-    if (todayOnlySimulated) {
-      return { tone: 'muted', score: null, headline: '真实用户暂无调用', subline: '今日无真实用户调用。虚拟学习者的模拟调用在「虚拟学习者」页单独统计。' }
-    }
-    return activeUsers === 0
-      ? { tone: 'muted', score: null, headline: '系统空闲', subline: '今日尚无调用，等待学习者开始。' }
-      : { tone: 'muted', score: null, headline: '今日暂无调用', subline: `今日 ${activeUsers} 人活跃，尚无 Agent 调用。` }
-  }
-  if (badByRate) {
-    return {
-      tone: 'bad',
-      score: todaySuccessRate,
-      headline: rateAttentionHeadline,
-      subline: rateAttentionSubline
-    }
-  }
-  if (warnByRate && !warnByFailures) {
-    // 低成功率是唯一异常：成功率即元凶，headline 带真实值（bad 同款口径）
-    return {
-      tone: 'warn',
-      score: todaySuccessRate,
-      headline: rateAttentionHeadline,
-      subline: rateAttentionSubline
-    }
-  }
-  if (warnByFailures) {
-    // 失败量触发（成功率可能仍健康）：headline 指认真实触发因，不复述 KPI 卡里
-    // 健康的成功率——文案归因错误 + 逐字重复（2026-10-03 用户反馈「文案重复」）
-    return {
-      tone: 'warn',
-      score: todaySuccessRate,
-      headline: '需要关注',
-      subline: `今日 ${todayCalls} 次调用 · 成功率 ${todaySuccessRate}%。`
-    }
-  }
-  return { tone: 'ok', score: todaySuccessRate, headline: '运行平稳', subline: `今日 ${todayCalls} 次调用 · ${activeUsers} 人活跃。` }
-}
+export { buildOverviewHead } from './overviewHead'
+export type { OverviewHead } from './overviewHead'
 
 async function fetchLiveOverview(): Promise<OverviewHead> {
   const [statsRes, activityRes, trendRes] = await Promise.all([
@@ -206,15 +162,27 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
      下游 head 构建保留旧兜底（避免改头部结论语义），但 KPI 卡显「—」+ foot 披露。 */
   const todaySuccessRateMissing = agents.todaySuccessRate == null || !Number.isFinite(Number(agents.todaySuccessRate))
   const todaySuccessRate = Number.isFinite(Number(agents.todaySuccessRate ?? 100)) ? Number(agents.todaySuccessRate ?? 100) : 100
-  /* 今日「失败」= 未成功（含超时），由成功率反推——与总览 usage.failed7d / 失败归因同一口径
-     （platform-overview-stats.test.ts 固化了「归因之和 == failed7d，无分叉」这条不变式）。
-     超时是失败的一个原因分类（provider_timeout 桶），不是并列的第三档，所以这里不减 todayTimeouts。 */
-  const todayFailed = Math.max(0, Math.round(todayCalls * (1 - todaySuccessRate / 100)))
+  /* 今日有效口径（2026-12-22 R16）：后端 todayFailed/todayEffectiveCalls 已剔除 caller_abort 与
+     上游失败，与 Top5 / Skill 目录同一口径。旧快照没有这些字段时才由成功率反推（分母用有效调用）。 */
+  const todayEffectiveCalls = Number.isFinite(Number(agents.todayEffectiveCalls))
+    ? Math.max(0, Number(agents.todayEffectiveCalls))
+    : todayCalls
+  const todayAborted = Number(agents.todayAborted || 0)
+  const todayUpstreamFailed = Number(agents.todayUpstreamFailed || 0)
+  const todayFailed = Number.isFinite(Number(agents.todayFailed))
+    ? Math.max(0, Number(agents.todayFailed))
+    : Math.max(0, Math.round(todayEffectiveCalls * (1 - todaySuccessRate / 100)))
+  const todayRawFailed = Number.isFinite(Number(agents.todayRawFailed))
+    ? Math.max(0, Number(agents.todayRawFailed))
+    : todayFailed + todayAborted + todayUpstreamFailed
   const activeUsers = Number(users.activeToday || 0)
 
   /* 头部结论：基于今日窗口 + 样本量门槛（今日调用 <20 时只看失败绝对数），
      避免历史失败永久粘住"需要关注"，也避免低流量单次失败误报 */
-  const head = buildOverviewHead({ todayCalls, todaySuccessRate, todayFailed, activeUsers, todayCallsAll })
+  const head = buildOverviewHead({
+    todayCalls, todaySuccessRate, todayFailed, activeUsers, todayCallsAll,
+    todayEffectiveCalls, todayAborted, todayUpstreamFailed,
+  })
 
   /* 旧「学习漏斗」funnel / rates 已删（2026-10-14 KPI 审计）：全仓无消费方——它们算出的
      五段漏斗与逐段比率没有任何模板/脚本读取，属死数据；首页读数现走 Overview.vue 的
@@ -349,22 +317,24 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     {
       key: 'todaySuccessRate' as const,
       label: TERMS.healthScore,
-      value: todayCalls > 0 && !todaySuccessRateMissing ? `${todaySuccessRate}%` : '—',
+      value: todayEffectiveCalls > 0 && !todaySuccessRateMissing ? `${todaySuccessRate}%` : '—',
       /* 2026-12-08 走查：卡面原只写「失败 N」，与下方闭环「课后评估 24 次总结里失败 6」
          及待处理「今日失败 2 次」并排时，三个失败数分母各不相同却都不写在可见位，
          人第一眼 97.4%、右移两屏看到「失败 6」会怀疑数字对不上。
          分母写进价值行（valueNote，读数自证），不另加解释型文案；foot 仍留完整句进 tooltip。 */
       valueNote: todaySuccessRateMissing
         ? ''
-        : todayCalls > 0
-          ? `/ ${fmt(todayCalls)} 次`
+        : todayEffectiveCalls > 0
+          ? todayEffectiveCalls < todayCalls
+            ? `/ ${fmt(todayEffectiveCalls)} 次有效`
+            : `/ ${fmt(todayEffectiveCalls)} 次`
           : '',
       foot: todaySuccessRateMissing
         ? '成功率未取到'
-        : todayCalls > 0
-          ? `今日 ${fmt(todayCalls)} 次调用${todayFailed > 0 ? ` · 失败 ${todayFailed}` : ' · 无失败'}`
-          : todayFailed > 0
-            ? `失败 ${todayFailed}（今日无真实调用）`
+        : todayEffectiveCalls > 0
+          ? `今日 ${fmt(todayCalls)} 次调用 · 有效 ${fmt(todayEffectiveCalls)}${todayAborted > 0 ? ` · 中止 ${fmt(todayAborted)}` : ''}${todayUpstreamFailed > 0 ? ` · 上游失败 ${fmt(todayUpstreamFailed)}` : ''}${todayFailed > 0 ? ` · 失败 ${todayFailed}` : ' · 无失败'}（失败率按有效调用计）`
+          : todayRawFailed > 0
+            ? `今日 ${fmt(todayCalls)} 次调用均为中止/上游失败，无有效调用`
             : todayOnlySimulated ? '今日无真实调用' : '无失败',
       hint: '',
     },
@@ -416,11 +386,16 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
   /* 近 7 天 LLM 用量与失败归因 */
   const usageRaw = (stats.usage || {}) as {
     calls7d?: number
+    effectiveCalls7d?: number
     failed7d?: number
+    rawFailed7d?: number
+    aborted7d?: number
+    upstreamFailed7d?: number
     logFailed7d?: number
     totalTokens7d?: number
     models7d?: { model: string; calls: number; tokens: number }[]
     failures7d?: { category: string; count: number }[]
+    excludedFailures7d?: { category: string; count: number }[]
     calls7dAll?: number
     totalTokens7dAll?: number
     todayCostUsd?: number | null
@@ -431,12 +406,17 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
   }
   const usage = {
     calls7d: Number(usageRaw.calls7d || 0),
+    effectiveCalls7d: usageRaw.effectiveCalls7d == null ? undefined : Number(usageRaw.effectiveCalls7d || 0),
     failed7d: Number(usageRaw.failed7d || 0),
+    rawFailed7d: usageRaw.rawFailed7d == null ? undefined : Number(usageRaw.rawFailed7d || 0),
+    aborted7d: usageRaw.aborted7d == null ? undefined : Number(usageRaw.aborted7d || 0),
+    upstreamFailed7d: usageRaw.upstreamFailed7d == null ? undefined : Number(usageRaw.upstreamFailed7d || 0),
     // 旧快照没有这个字段：留 undefined，页面据此把「同窗共 N 次」那句省略，不显 0
     logFailed7d: usageRaw.logFailed7d === undefined ? undefined : Number(usageRaw.logFailed7d || 0),
     totalTokens7d: Number(usageRaw.totalTokens7d || 0),
     models7d: (usageRaw.models7d || []).slice(0, 5),
     failures7d: (usageRaw.failures7d || []).slice(0, 5),
+    excludedFailures7d: usageRaw.excludedFailures7d ? usageRaw.excludedFailures7d.slice(0, 5) : undefined,
     calls7dAll: Number(usageRaw.calls7dAll || 0),
     totalTokens7dAll: Number(usageRaw.totalTokens7dAll || 0),
     // 成本三态：number=已定价金额，null=有调用但单价未配置，undefined=旧快照未下发
@@ -483,6 +463,10 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     /* 统计不可用（成功率缺字段）时不给数字：undefined 让消费方走「没有已发布读数」分支，
        不冒充 0（2026-11-22 拆雷：Overview「今日失败」待办行改读本字段） */
     todayFailed: todaySuccessRateMissing ? undefined : todayFailed,
+    todayEffectiveCalls,
+    todayAborted,
+    todayUpstreamFailed,
+    todayRawFailed,
     actions,
     loop: {
       conversationsActive: Number(conv.active || 0),

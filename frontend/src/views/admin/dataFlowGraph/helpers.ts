@@ -58,3 +58,15 @@ export function shouldDefaultShowSidecars(f: StageFlow | undefined): boolean {
   const fieldMainSteps = f.steps.filter((s) => !s.sidecar && (s.inputs.length > 0 || s.outputs.length > 0)).length
   return fieldMainSteps <= 1
 }
+
+/* 字段流转口径说明（2026-12-22 R16）：用户把步骤卡产出组头「目标理解 32 移交 28」
+   读成「32 个移交」，再去和右侧出口卡「目标理解 28 移交」对账，才会觉得两边差 1
+   （去重前右侧是 33，已由 stageFlow 按 fieldId 去重修掉）。这里把三个数放在同一条
+   可见说明里：入口=上游声明、出口=实际到达、产出组「移交 N」=组内到达出口的字段数，
+   组头数字只是该组字段总数。口径直接写在画布上方，不靠悬停 title 才看得到。 */
+export function dfgScopeNote(flow: StageFlow, entryCount: number, exitCount: number): string {
+  const base = '口径：左入口 = 上游声明（按字段去重）· 右出口 = 实际到达（按字段去重）· 步骤卡产出组「移交 N」= 组内到达出口的字段数，组头数字 = 该组字段总数'
+  const entry = flow.entryFrom ? `入口 ${entryCount} 字段` : '本阶段为链首，无上游入口'
+  const exitLabel = flow.exitKind === 'state' ? '写回状态' : flow.exitKind === 'orchestrator' ? '回传编排层' : '出口'
+  return `${base}。${entry} · ${exitLabel} ${exitCount} 字段。`
+}

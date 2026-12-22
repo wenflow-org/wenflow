@@ -215,8 +215,8 @@
               <span class="rankrow__idx"></span>
               <span class="rankrow__grow">调用方</span>
               <span class="rankrow__bar"></span>
-              <span class="rankrow__val rankrow__calls rankrow__val--col">调用次数</span>
-              <span class="rankrow__val rankrow__col-failed">失败次数</span>
+              <span class="rankrow__val rankrow__calls rankrow__val--col">有效调用</span>
+              <span class="rankrow__val rankrow__col-failed">失败</span>
               <span class="rankrow__val rankrow__col-rate">失败率</span>
             </div>
             <div
@@ -238,7 +238,9 @@
                    「teaching-opening · 课…」，被吃掉的是 id 本身。id 是监控键，
                    优先保它完整：id 长到 22 字符以上就不再续别名（别名仍在悬停里）。 -->
               <span class="rankrow__grow" :title="skillNameTitle(s.agentId)">
-                {{ skillIdOf(s.agentId) }}<template v-if="skillAliasOf(s.agentId) && skillIdOf(s.agentId).length <= 22"> · {{ skillAliasOf(s.agentId) }}</template>
+                <span class="rankrow__name">{{ skillIdOf(s.agentId) }}<template v-if="skillAliasOf(s.agentId) && skillIdOf(s.agentId).length <= 22"> · {{ skillAliasOf(s.agentId) }}</template></span>
+                <!-- R16 逐行对账：原始 = 有效 + 中止 + 上游（失败/失败率按有效调用） -->
+                <span v-if="topSkillRecon(s)" class="rankrow__recon">{{ topSkillRecon(s) }}</span>
               </span>
               <!-- 占比条（mk-minibar 共享原语）：名次数字只给序，条给「梯队差距」一眼可读；
                    无金银铜——排序徽章是装饰不编码信息。
@@ -275,6 +277,7 @@
           <!-- 0 行空态（2026-10-24 用户「最近事件设计有问题」同页同律）：不落在卡底，
                改为在卡内剩余高度居中，与同页另两张卡的 0 行态同一形态 -->
           <MkEmptyState v-if="!data.topSkills.length" class="ov-card__empty" :title="`${RECENT_WINDOW_LABEL}暂无调用`" />
+          <p v-if="data.topSkills.length && topSkillsBasisNote" class="ov-topnote">{{ topSkillsBasisNote }}</p>
         </div>
       </div>
 
@@ -484,6 +487,7 @@ import { failureRateTone } from './rate-utils'
 import { RECENT_WINDOW_LABEL } from '@/utils/recentWindow'
 import { formatPct, formatUsd } from './costFormat'
 import { appClockLabel, appTimeZoneLabel } from './appClock'
+import { topSkillRecon, buildTopSkillsBasisNote, buildFailureTodo, usageFailureCounts } from './overviewRecon'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 
@@ -985,7 +989,7 @@ const simTitle = computed(() => {
 
 /* 全页唯一的告警面是「待处理事项」卡：原顶部状态条的取色/结论/动作逻辑随横幅一并退役
    （2026-11-11 用户「功能重叠了，上方的就不要了，放到下面的待处理卡片里面吧」）。 */
-const failed7d = computed(() => Number(data.value?.usage?.failed7d ?? 0))
+const { failed7d, aborted7d, upstreamFailed7d, rawFailed7d } = usageFailureCounts(data)
 /* 执行日志同窗失败行数（全账号、含网关层）：与 failed7d 是两个范围，只用于悬停说明
    把「8 次」与侧栏「93」对上。旧快照没这个字段时为 undefined（说明里省略该句）。 */
 const logFailed7d = computed(() => data.value?.usage?.logFailed7d)
@@ -1377,6 +1381,7 @@ function topBarWidths(s: { calls: number; failed: number }) {
   const failedPct = calls > 0 ? (failed / calls) * totalPct : 0;
   return { success: `${totalPct - failedPct}%`, failed: `${failedPct}%` };
 }
+const topSkillsBasisNote = computed(() => buildTopSkillsBasisNote(data.value?.usage));
 /** Top5 行 agentId 形如 "skill:goal-conversation"（agent_call_logs 口径）；Skill 详情二级页
     与四个只读端点（effective-prompt / skill-model-configs / field-routings / prompt-lab-core）
     都按注册表裸 id 取数——直接透传前缀会让子视图全线 404/400/500、指标恒 0（FN8）。
@@ -1396,25 +1401,13 @@ const todoItems = computed<TodoItem[]>(() => {
   /* 1) 失败排查（最高信号）：把「今日失败 / 近 7 天失败 / 多 Skill 失败」合成一条，
      红/琥珀由「今天是否仍在发生」决定，动作直达执行日志失败视图。 */
   if (failed7d.value > 0 || todayFailed.value > 0) {
-    const parts: string[] = [];
-    if (todayFailed.value > 0) parts.push(`今日失败 ${todayFailed.value} 次`);
-    const log7 = logFailed7d.value
-    if (log7 != null && log7 > 0) parts.push(`近 7 天日志失败 ${log7} 次`, ...(failed7d.value > 0 && failed7d.value !== log7 ? [`业务层 ${failed7d.value} 次`] : []))
-    else if (failed7d.value > 0) parts.push(`近 7 天失败 ${failed7d.value} 次`)
-    if (failingTopSkillCount.value > 0) parts.push(`Top 5 中 ${failingTopSkillCount.value} 个 Skill 有失败`);
-    const text = parts.join(' · ');
-    items.push({
-      key: 'failures',
-      text,
-      main: text,
-      /* 范围：日志失败=执行日志全体（含网关/虚拟/测试）；业务层=非虚拟非网关（旧待办口径）。旧快照无 logFailed7d 时退回原措辞。 */
-      title: logFailed7d.value === undefined
-        ? `按非虚拟账号统计（含测试/审计账号），且只数 Skill/Agent 执行（不含网关层）：${text}。点击落到执行日志的失败筛选，日志另含虚拟学习者与网关层记录，总数会更多`
-        : `近 7 天日志失败 ${logFailed7d.value} 次 = 执行日志「近 7 天 + 仅失败」全体（同窗日志的失败共 ${logFailed7d.value} 次，另含虚拟学习者与网关层记录）；其中业务层 ${failed7d.value} 次 = 非虚拟账号且不含网关的 Skill/Agent 执行失败（原待办口径）。点击落执行日志失败筛选，与成本分析/日志同口径`,
-      tone: todayFailed.value > 0 ? 'bad' : 'warn',
-      actLabel: '去排查',
-      action: todayFailed.value > 0 ? investigateTodayFailures : () => jumpToFailures(''),
+    const item = buildFailureTodo({
+      todayFailed: todayFailed.value, failed7d: failed7d.value, logFailed7d: logFailed7d.value,
+      aborted7d: aborted7d.value, upstreamFailed7d: upstreamFailed7d.value, rawFailed7d: rawFailed7d.value,
+      failingTopSkillCount: failingTopSkillCount.value,
+      onToday: investigateTodayFailures, onJump: () => jumpToFailures(''),
     });
+    if (item) items.push(item);
   }
 
   /* 2) 运行与健康：健康检查异常与仿真系统失败率同属「系统是否稳」，合成一条。
@@ -1892,7 +1885,13 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
      剩余宽度全部给进度条（最长 280px）。 */
   flex: 0 1 200px; min-width: 96px; font-size: var(--mk-fs-micro); color: var(--mk-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: flex; flex-direction: column; justify-content: center; gap: 1px;
 }
+/* R16：名称下的一行对账（原始 = 有效 + 中止 + 上游）；不改三列读数与排序口径。 */
+.rankrow__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rankrow__recon { color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+/* Top 5 表尾口径行：与卡内读数同一档微字，安静但不进 hover。 */
+.ov-topnote { margin: 8px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.5; }
 .rankrow--link { cursor: pointer; }
 .rankrow--link:hover .rankrow__grow { color: var(--mk-blue-text); }
 .rankrow__bar { flex: 1 1 72px; min-width: 56px; max-width: 280px; width: auto; }
@@ -2027,6 +2026,8 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   .rankrow:not(.rankrow--todo) { display: grid; grid-template-columns: 20px minmax(0, 1fr) 68px 56px 56px; column-gap: var(--wf-space-2); row-gap: 2px; }
   .rankrow:not(.rankrow--todo) .rankrow__bar { display: none; }
   .rankrow:not(.rankrow--todo) .rankrow__grow { grid-column: 2 / -1; grid-row: 1; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .rankrow:not(.rankrow--todo) .rankrow__name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .rankrow:not(.rankrow--todo) .rankrow__recon { white-space: normal; overflow: visible; text-overflow: clip; }
   .rankrow:not(.rankrow--todo) .rankrow__calls { grid-column: 3; grid-row: 2; }
   .rankrow:not(.rankrow--todo) .rankrow__failed, .rankrow:not(.rankrow--todo) .rankrow__col-failed { grid-column: 4; grid-row: 2; }
   .rankrow:not(.rankrow--todo) .rankrow__rate, .rankrow:not(.rankrow--todo) .rankrow__col-rate { grid-column: 5; grid-row: 2; }

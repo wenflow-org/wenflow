@@ -19,6 +19,29 @@ describe('live.buildOverviewHead（健康环口径）', () => {
     expect(head.subline).toContain('18 次失败');
   });
 
+  it('R16 有效口径：原始 18 = 有效 8 + 中止 10，阈值/副文按有效调用（不把中止算失败）', () => {
+    const head = buildOverviewHead({
+      todayCalls: 18, todaySuccessRate: 62.5, todayFailed: 3, activeUsers: 2,
+      todayEffectiveCalls: 8, todayAborted: 10,
+    });
+    // 有效调用 8 低于 20 的样本门槛，但失败 3 次仍触发 bad（旧口径 18 次里 10 次中止也计入失败，会误报）
+    expect(head.tone).toBe('bad');
+    expect(head.score).toBe(62.5);
+    expect(head.subline).toContain('有效 8');
+    expect(head.subline).toContain('中止/上游 10');
+    expect(head.subline).toContain('3 次失败');
+  });
+
+  it('R16 全部中止：原始调用仍在，但有效 0 → 不报失败/不误判需要关注', () => {
+    const head = buildOverviewHead({
+      todayCalls: 18, todaySuccessRate: 100, todayFailed: 0, activeUsers: 2,
+      todayEffectiveCalls: 0, todayAborted: 18,
+    });
+    expect(head.tone).toBe('ok');
+    expect(head.subline).toContain('有效 0');
+    expect(head.subline).toContain('中止/上游 18');
+  });
+
   it('成功率 100 → score=100，tone=ok', () => {
     const head = buildOverviewHead({ todayCalls: 20, todaySuccessRate: 100, todayFailed: 0, activeUsers: 2 });
     expect(head.score).toBe(100);

@@ -433,11 +433,12 @@ onMounted(() => {
 .fb-row { cursor: pointer; }
 /* 列表评分：点阵 + 数值必须保持一行。inline-flex 的 gap 让星星与数字留出间距（各星级一致）；
    nowrap 防止窄格把数值折到下一行。R10 走查：1 星曾是「●○○○○1」粘连。
+   2026-12-22 R16：gap 4px → 6px（用户「评分数字紧贴圆点」），列表与详情保持同一值；
    弹窗内同一组规则在 feedback/detail.css（子组件 scoped）。 */
 .fb-rating {
   display: inline-flex;
   align-items: center;
-  gap: var(--wf-space-1);
+  gap: 6px;
   white-space: nowrap;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);

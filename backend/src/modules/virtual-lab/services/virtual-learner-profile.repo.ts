@@ -344,6 +344,7 @@ export function findProfilesForCardWall() {
       struggleConcepts: true,
       personalityTraits: true,
       presetKey: true,
+      source: true,
       notes: true,
       createdAt: true,
       users: { select: { name: true, email: true } },

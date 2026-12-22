@@ -365,8 +365,9 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
   overflow-wrap: anywhere;
 }
 .dfg-step__auxnote::before {
-  /* 2026-12-21：原为 ↳ / ↲（U+21B3 / U+21B2，部分字体栈缺字成 ☒）；改用中文/西文常用箭头 → / ← */
-  content: '→ ';
+  /* 2026-12-22 R16：连 → / ← 也不依赖字体覆盖（部分 Windows 字体栈会把符号渲染成 ☒）；
+     这两行本来就是说明性前缀，直接用中文「产出 / 来源」更稳也更好读。 */
+  content: '产出：';
   color: color-mix(in srgb, var(--mk-muted) 70%, transparent);}
 /* 输入来源行（2026-12-10）：与产物行同字号，但箭头朝内、颜色更浅——
    它解释「为什么没有入边」，不是第二条产物。 */
@@ -374,7 +375,7 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
   padding-top: 0;
 }
 .dfg-step__auxconsume::before {
-  content: '← ';
+  content: '来源：';
 }
 /* 运行时对象行（2026-12-09）：代码服务的真实产物（pendingCheckpoint / exitTicket / scenario…）。
    虚线框 + 等宽字，与实线字段芯片很清楚地区分开——它不是路由字段，别让人去别处找它的去向。 */

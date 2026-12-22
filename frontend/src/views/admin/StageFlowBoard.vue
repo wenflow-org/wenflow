@@ -143,7 +143,7 @@
           <dd>编排里不调模型的确定性判断（硬闸），与需要模型裁决的关卡（决策门）。</dd>
         </div>
       </dl>
-      <RouterLink to="/admin/glossary" class="sfb__gloss-link">完整术语表 →</RouterLink>
+      <RouterLink to="/admin/glossary" class="sfb__gloss-link">完整术语表</RouterLink>
     </div>
 
     <StageFieldTable
@@ -197,7 +197,7 @@ const VIEWS: Array<{ id: View; label: string; hint: string }> = [
   {
     id: 'graph',
     label: '连线图',
-    hint: '串联形状图：入口 → 步骤链 → 出口，看整体怎么串起来。支持缩放、跨阶段追踪、字段详情。',
+    hint: '串联形状图：入口 · 步骤链 · 出口，看整体怎么串起来。支持缩放、跨阶段追踪、字段详情。',
   },
 ]
 

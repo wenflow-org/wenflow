@@ -199,4 +199,41 @@ describe('总览 · 决策信息设计（2026-12-02）', () => {
     expect(w.find('.todo-text').attributes('title')).toContain('总数会更多');
     w.unmount();
   });
+
+  /* R16：总览 Top5 与 Skill 目录/详情统一 caller_abort 口径——原始 18 = 有效 8 + 中止 10，
+     失败 3 / 失败率 37.5% 都按有效调用计；页面逐行对账 + 表尾口径行，18 与 8/3 当场可算。 */
+  it('R16 Top5 caller_abort 对账：原始 18 = 有效 8 + 中止 10，失败 3 / 37.5%，待办不把中止算失败', async () => {
+    const w = await mountOverview();
+    const base = liveOverviewFull.value!;
+    liveOverviewFull.value = {
+      ...base,
+      topSkills: [{
+        agentId: 'skill:profile-learning-predict', calls: 8, failed: 3,
+        aborted: 10, upstreamFailed: 0, rawCalls: 18, rawFailed: 13, successRate: 62.5,
+      }],
+      usage: {
+        ...base.usage,
+        calls7d: 1307, effectiveCalls7d: 1233, failed7d: 11,
+        aborted7d: 49, upstreamFailed7d: 25, rawFailed7d: 85, logFailed7d: 344,
+      },
+    };
+    await nextTick();
+
+    const row = w.findAll('.rankrow--link')[0];
+    expect(row.find('.rankrow__calls').text()).toBe('8');
+    expect(row.find('.rankrow__failed').text()).toBe('3');
+    expect(row.find('.rankrow__rate').text()).toBe('37.5%');
+    expect(row.find('.rankrow__recon').text()).toBe('原始 18 = 有效 8 + 中止 10');
+    expect(w.find('.ov-topnote').text()).toContain('有效调用 = 原始 − 调用方中止 − 上游失败');
+    expect(w.find('.ov-topnote').text()).toContain('原始 1307 = 有效 1233 + 中止 49 + 上游 25');
+
+    const todo = w.findAll('.rankrow--todo').find((t) => t.text().includes('失败'))!;
+    expect(todo.text()).toContain('近 7 天日志失败 344 次');
+    expect(todo.text()).toContain('另中止 49 / 上游 25 不计失败');
+    expect(todo.text()).not.toContain('85');
+    expect(todo.text()).toContain('业务层有效失败 11 次');
+    expect(todo.find('.todo-text').attributes('title')).toContain('业务层有效失败 11 次');
+    expect(todo.find('.todo-text').attributes('title')).toContain('原始业务失败 85 次');
+    w.unmount();
+  });
 });

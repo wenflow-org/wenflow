@@ -33,6 +33,7 @@
           />
         </div>
         <span class="mk-card__head-right">
+          <AppTimeZoneNote />
           <!-- 2026-12-09 文案降噪：此处原有一枚「共 N 条 · 草稿 N」，与独立页状态条、分页器
                「共 N 条」同屏三处同数（嵌入宿主时又只剩它与分页器两处）。总数由分页器单源承担，
                草稿数在「状态」下拉选项里带计数，这枚 meta 整条撤除。 -->
@@ -317,6 +318,7 @@ import Pagination from './Pagination.vue'
 import { Megaphone } from 'lucide-vue-next'
 import { NOTICE_TITLE_MAX } from '@/utils/noticeTitle'
 import { fmtAppDate as fmtDate, fmtAppDateFull } from './appDate'
+import AppTimeZoneNote from './AppTimeZoneNote.vue'
 /** 嵌入模式：作为「通知与公告」页「公告」tab 渲染（仅去掉外层壳，状态条/新建/编辑弹窗保留）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 

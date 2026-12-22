@@ -64,10 +64,32 @@ type OverviewPayload = {
     todayCallsAll: number
     todayCallsVirtual: number
     todayCallsBaseline: number
+    todayEffectiveCalls: number
+    todayFailed: number
+    todayAborted: number
+    todayUpstreamFailed: number
+    todayRawFailed: number
+    todaySuccessRate: string | null
+    topSkills: Array<{
+      agentId: string
+      calls: number
+      failed: number
+      aborted: number
+      upstreamFailed: number
+      rawCalls: number
+      rawFailed: number
+      successRate: number | null
+    }>
+    trend7d: Array<{ date: string; calls: number; failed: number; aborted: number; upstreamFailed: number; rawFailed: number }>
   }
   usage: {
     failures7d: FailureCategoryRow[]
+    excludedFailures7d: FailureCategoryRow[]
     failed7d: number
+    rawFailed7d: number
+    aborted7d: number
+    upstreamFailed7d: number
+    effectiveCalls7d: number
     logFailed7d: number
     calls7d: number
     calls7dAll: number
@@ -367,13 +389,72 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     await handler({}, res);
 
     const usage = res.json.mock.calls[0][0].data.usage as OverviewPayload['usage'];
-    expect(usage.failed7d).toBe(8);
+    // R16：caller_abort 与上游失败不计入有效失败；rawFailed7d = 有效失败 + 中止 + 上游
+    expect(usage.failed7d).toBe(3);
+    expect(usage.rawFailed7d).toBe(8);
+    expect(usage.aborted7d).toBe(4);
+    expect(usage.upstreamFailed7d).toBe(1);
+    expect(usage.effectiveCalls7d).toBe(3);
     const byCategory = Object.fromEntries(usage.failures7d.map((f) => [f.category, f.count] as [string, number]));
-    expect(byCategory.caller_abort).toBe(4);
+    expect(byCategory.caller_abort).toBeUndefined();
     expect(byCategory.protocol).toBe(1);
-    expect(byCategory.provider_timeout).toBe(1);
+    expect(byCategory.provider_timeout).toBeUndefined();
     expect(byCategory.internal).toBe(2);
-    expect(usage.failures7d.reduce((s, f) => s + f.count, 0)).toBe(8);
+    expect(usage.failures7d.reduce((s, f) => s + f.count, 0)).toBe(3);
+    const excluded = Object.fromEntries(usage.excludedFailures7d.map((f) => [f.category, f.count] as [string, number]));
+    expect(excluded.caller_abort).toBe(4);
+    expect(excluded.provider_timeout).toBe(1);
+    expect(usage.excludedFailures7d.reduce((s, f) => s + f.count, 0)).toBe(5);
+    // 归因不丢行：有效归因 + 剔除归因 = 原始失败
+    expect(usage.failures7d.reduce((s, f) => s + f.count, 0) + usage.excludedFailures7d.reduce((s, f) => s + f.count, 0)).toBe(usage.rawFailed7d);
+  });
+
+  it('R16 caller_abort 口径统一：原始 18 = 有效 8 + 中止 10，失败 3 / 失败率 37.5% 按有效调用计（Top5 与今日成功率同源）', async () => {
+    const now = new Date();
+    const mk = (success: boolean, errorCategory: string | null, errorCode: string | null) => ({
+      calledAt: now, success, userId: 'u1', agentId: 'skill:profile-learning-predict',
+      errorCategory, errorCode, error: null, triageCategory: null,
+    });
+    const rows = [
+      ...Array.from({ length: 5 }, () => mk(true, null, null)),
+      ...Array.from({ length: 3 }, () => mk(false, 'internal', 'SKILL_EXECUTION_FAILED')),
+      ...Array.from({ length: 10 }, () => mk(false, 'caller_abort', 'CALLER_ABORTED')),
+    ];
+    mockAgentCallLogs.findMany.mockImplementation((args: QueryArgs) =>
+      args?.select?.output ? Promise.resolve([]) : Promise.resolve(rows)
+    );
+
+    const handler = getRouteHandler('/overview/stats', 'get');
+    const res = createResponse();
+    await handler({}, res);
+
+    const payload = res.json.mock.calls[0][0].data as OverviewPayload;
+    const usage = payload.usage;
+    // 原始 18 = 有效 8 + 中止 10；失败 3 是有效调用内的失败，不含 10 条 caller_abort
+    expect(usage.calls7d).toBe(18);
+    expect(usage.effectiveCalls7d).toBe(8);
+    expect(usage.failed7d).toBe(3);
+    expect(usage.aborted7d).toBe(10);
+    expect(usage.upstreamFailed7d).toBe(0);
+    expect(usage.rawFailed7d).toBe(13);
+    expect(usage.failures7d).toEqual([{ category: 'internal', count: 3 }]);
+    expect(usage.excludedFailures7d).toEqual([{ category: 'caller_abort', count: 10 }]);
+    // Top5 与 Skill 目录/详情同口径：有效调用 8 / 失败 3 / 中止 10 / 失败率 3÷8=37.5%
+    expect(payload.agents.topSkills).toEqual([{
+      agentId: 'skill:profile-learning-predict',
+      calls: 8, failed: 3, aborted: 10, upstreamFailed: 0,
+      rawCalls: 18, rawFailed: 13, successRate: 62.5,
+    }]);
+    // 今日 KPI 同源：原始 18 次，有效 8 次，成功 5 → 62.5%；失败 3（不是 13）
+    expect(payload.agents.todayCalls).toBe(18);
+    expect(payload.agents.todayEffectiveCalls).toBe(8);
+    expect(payload.agents.todayFailed).toBe(3);
+    expect(payload.agents.todayAborted).toBe(10);
+    expect(payload.agents.todayRawFailed).toBe(13);
+    expect(payload.agents.todaySuccessRate).toBe('62.5');
+    // 趋势桶同口径：failed 只计有效失败，aborted 单列，rawFailed 可对账
+    const todayBucket = payload.agents.trend7d[payload.agents.trend7d.length - 1];
+    expect(todayBucket).toMatchObject({ failed: 3, aborted: 10, rawFailed: 13 });
   });
 
   it('R5 口径：agent/llm 统计按真实用户 id 过滤，且全量副口径字段返回', async () => {
@@ -485,7 +566,17 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     expect(payload.usage.totalTokens7d).toBe(300000);
     expect(payload.usage.totalTokens7dAll).toBe(1200000);
     // 失败归因行数 = 真实口径失败行（12 真实行中 i%3===0 的 4 行）
-    expect(payload.usage.failed7d).toBe(4);
+    // 这 4 行是 ATTEMPT_TIMEOUT（上游失败），R16 起不计入有效失败，单列 upstreamFailed7d
+    expect(payload.usage.failed7d).toBe(0);
+    expect(payload.usage.rawFailed7d).toBe(4);
+    expect(payload.usage.upstreamFailed7d).toBe(4);
+    expect(payload.usage.aborted7d).toBe(0);
+    expect(payload.usage.effectiveCalls7d).toBe(8);
+    // 今日成功率按有效调用计：8 成功 / 8 有效 = 100.0（原始 12 次中 4 次上游失败已剔除）
+    expect(payload.agents.todaySuccessRate).toBe('100.0');
+    expect(payload.agents.todayEffectiveCalls).toBe(8);
+    expect(payload.agents.todayFailed).toBe(0);
+    expect(payload.agents.todayUpstreamFailed).toBe(4);
     // 模型分布只收真实口径
     expect(payload.usage.models7d).toEqual([{ model: 'm1', calls: 12, tokens: 300000 }]);
     // KPI 趋势基线字段在位（mock 行全部落在今日 → 昨日同时刻窗口为 0）

@@ -169,9 +169,44 @@ export function tierLabel(tier: string): string {
   return name ? `${t} · ${name}` : t
 }
 
-/** 卡上的档位（没有就空串）：取第一个命中 TIER_RE 的标签 */
-export function cardTier(tags: string[]): string {
-  return (tags || []).find((t) => TIER_RE.test(String(t).trim())) || ''
+/**
+ * 从卡号回推档位（tags 没带档位码时的兜底，不编造）：
+ * golden 批的卡号嵌了档位码——`golden-E03-catti-ce-only` → `E`。
+ * frontier 的 `F02` 是卡号不是档位（F1–F5B 只写在 tags 里），`vl-*` / 自定义卡号没有档位信息，
+ * 一律不猜。优先级始终是 tags 的显式档位码 > 卡号回推。
+ */
+export function cardTierFromKey(key: string): string {
+  const m = /^golden-([A-E])\d{1,4}(?:-|$)/i.exec(String(key || '').trim())
+  return m ? m[1].toUpperCase() : ''
+}
+
+/** 卡上的档位（没有就空串）：取第一个命中 TIER_RE 的标签；没有再看卡号是否自带档位码 */
+export function cardTier(tags: string[], cardKey?: string | null): string {
+  const fromTags = (tags || []).find((t) => TIER_RE.test(String(t).trim()))
+  return fromTags ? String(fromTags).trim() : cardTierFromKey(cardKey || '')
+}
+
+/** 卡档位单点解析（R16）：后端 tier 字段 → tags 的档位码 → golden 卡号回推。 */
+export function resolveCardTier(c: { tags?: string[] | null; cardKey?: string | null; tier?: string | null }): string {
+  return String(c.tier || '').trim() || cardTier(c.tags || [], c.cardKey || '')
+}
+
+/** 可清理候选数（R16）：后端 summary.cleanupCandidates 为准；旧后端按卡墙同口径推导（非预置、无账号、无派生实例）。 */
+export function countCleanupCandidates(
+  cards: Array<{ preset?: boolean; userId?: string | null; derivedCount?: number }>,
+  reported?: number | null,
+): number {
+  if (typeof reported === 'number') return reported
+  return cards.filter((c) => !c.preset && !c.userId && !(c.derivedCount || 0)).length
+}
+
+/** 卡面档位徽标兜底（R16）：tags 没档位码但 tier / golden 卡号能识别时补一枚，卡片与表格不再分叉。 */
+export function tierWallTag(
+  c: { tags?: string[] | null; cardKey?: string | null; tier?: string | null },
+): { text: string; title: string } | null {
+  const t = resolveCardTier(c)
+  if (!t || (c.tags || []).some((tag) => TIER_RE.test(String(tag).trim()))) return null
+  return { text: tierLabel(t), title: `卡库档位：${tierLabel(t)}` }
 }
 
 /** 档位排序：A–E 在前，F1…F5A/B 在后（同批 A 在 B 前） */

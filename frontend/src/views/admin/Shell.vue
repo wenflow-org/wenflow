@@ -314,7 +314,7 @@ import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref
 import { ChevronLeft, CircleHelp, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RotateCw, Search, Sun } from 'lucide-vue-next'
 import { ADMIN_SCENES, type AdminSceneDef } from './manifest'
 import type { Router } from 'vue-router'
-import { liveNavBadges, liveNavDots, exceptionNavBadges, loadLiveData, liveLoading, liveFailures } from './live'
+import { liveNavBadges, liveNavDots, liveOpsBadgeBreakdown, exceptionNavBadges, loadLiveData, liveLoading, liveFailures } from './live'
 import { adminAuthApi, clearAdminSession } from '@/api/adminApi'
 import { askConfirm } from './useConfirm'
 import { useEscape, hasActiveEscapeLayer } from './useEscape'
@@ -756,7 +756,7 @@ function dotTitle(item: AdminSceneDef): string {
 }
 
 function badgeTitle(item: AdminSceneDef): string {
-  return navBadgeTitle(item, badgeOf(item))
+  return navBadgeTitle(item, badgeOf(item), liveOpsBadgeBreakdown.value)
 }
 
 /* 动态异常角标一律浅红；不再按「已读」转灰——待办/异常只有真正清零才消失。 */

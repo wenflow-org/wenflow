@@ -91,13 +91,16 @@ function agentLabel(agentId: string) {
   background: var(--mk-surface);
 }
 .flb__node + .flb__node::before {
-  content: '→';
+  /* 2026-12-22 R16：节点箭头改纯 CSS 折线（不依赖 → 字体字形）。 */
+  content: '';
   position: absolute;
   left: -18px;
   top: 50%;
-  transform: translateY(-50%);
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid var(--mk-faint);
+  border-right: 1.5px solid var(--mk-faint);
+  transform: translateY(-50%) rotate(45deg);
 }
 .flb__node--produce { --flb-role: var(--mk-blue); }
 .flb__node--transit { --flb-role: var(--mk-faint); }

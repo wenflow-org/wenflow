@@ -232,7 +232,7 @@ const pickerSourceOptions = computed(() => {
   return [{ value: '', label: '全部来源' }, ...keys.map((k) => ({ value: k, label: labels[k] || k }))]
 })
 const pickerTierOptions = computed(() => {
-  const tiers = [...new Set(pickerCards.value.map((c) => cardTier(c.tags || [])).filter(Boolean))].sort(compareTier)
+  const tiers = [...new Set(pickerCards.value.map((c) => String(c.tier || '').trim() || cardTier(c.tags || [], c.cardKey || '')).filter(Boolean))].sort(compareTier)
   return [
     { value: '', label: '全部档位' },
     ...tiers.map((t) => ({ value: t, label: tierLabel(t) }))
@@ -242,7 +242,7 @@ const filteredPickerCards = computed(() => {
   const kw = pickerKeyword.value.trim().toLowerCase()
   return pickerCards.value.filter((c) => {
     if (pickerSource.value && pickerSourceKey(c) !== pickerSource.value) return false
-    if (pickerTier.value && cardTier(c.tags || []) !== pickerTier.value) return false
+    if (pickerTier.value && (String(c.tier || '').trim() || cardTier(c.tags || [], c.cardKey || '')) !== pickerTier.value) return false
     if (!kw) return true
     return [c.name, c.profileId, c.goal, c.summary, c.cardKey]
       .filter(Boolean)

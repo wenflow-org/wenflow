@@ -161,6 +161,30 @@ describe('Announcements 列表布局（P1：空白灰区消除）', () => {
       resetServerTimeZoneForTest();
     }
   });
+
+  /* 2026-12-22 R16：用户所报「正文 2026-12-21 03:35 / 左侧发布 2026-12-20 03:35」是 R10 修复前的
+     PST 本地格式化（浏览器本地时间 12-20 11:35），且原公告已被 R10-ops 删除，当前 dev.db 公告 0 行。
+     这里用原公告的真实 publishedAt（2026-12-21 03:35 北京 = 2026-12-20T19:35Z）锁死：
+     应用时区 Asia/Shanghai 下「发布」列与正文手写维护时间同为 2026-12-21 03:35，并在卡头可见标注。 */
+  it('2026-12-21 03:35（北京）不改正文也显示 2026-12-21 03:35，卡头带可见时区标注', async () => {
+    setServerTimeZone('Asia/Shanghai');
+    try {
+      liveAnnouncements.value = [{
+        ...makeAnnouncement('a1'),
+        title: '[R10-ops] 维护公告 2026-12-21',
+        body: '维护时间：2026-12-21（北京时间）03:35 起，预计 30 分钟完成。',
+        publishedAt: '2026-12-21T03:35:00+08:00'
+      }];
+      const w = await mountAnnouncements();
+      const cells = w.findAll('tbody tr')[0].findAll('td');
+      expect(cells[4].text()).toBe('2026-12-21 03:35');
+      expect(cells[4].attributes('title')).toContain('2026-12-21 03:35:00 北京时间（UTC+8）');
+      expect(w.text()).toContain('时间口径：北京时间（UTC+8）');
+      w.unmount();
+    } finally {
+      resetServerTimeZoneForTest();
+    }
+  });
 });
 
 /* 2026-12-21 R10：编辑公告未改动任何字段时「保存修改」不得可点（避免空写/误以为有改动）。 */

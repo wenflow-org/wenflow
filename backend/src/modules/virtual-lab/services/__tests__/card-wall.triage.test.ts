@@ -73,7 +73,8 @@ describe('getCardWallIndex 排除 triage 卡', () => {
     const index = await getCardWallIndex()
     expect(index.cards.map((c) => c.profileId).sort()).toEqual(['p-normal', 'p-preset'])
     expect(index.cards.every((c) => c.triage === false)).toBe(true)
-    expect(index.summary).toEqual({ total: 2, builtin: 1, custom: 1, derived: 1 })
+    // p-normal 已有 1 个派生实例（受保护）、p-preset 为预置卡 → 无可清理候选
+    expect(index.summary).toEqual({ total: 2, builtin: 1, custom: 1, derived: 1, cleanupCandidates: 0 })
     expect(index.cards.find((c) => c.profileId === 'p-normal')?.derivedCount).toBe(1)
   })
 
@@ -81,7 +82,48 @@ describe('getCardWallIndex 排除 triage 卡', () => {
     repoMock.findProfilesForCardWall.mockResolvedValue([triageRow(), triageRow({ id: 'p-triage-2' })])
     const index = await getCardWallIndex()
     expect(index.cards).toEqual([])
-    expect(index.summary).toEqual({ total: 0, builtin: 0, custom: 0, derived: 0 })
+    expect(index.summary).toEqual({ total: 0, builtin: 0, custom: 0, derived: 0, cleanupCandidates: 0 })
+  })
+})
+
+describe('getCardWallIndex 档位与可清理候选（R16）', () => {
+  const cardRow = (id: string, cardKey: string, tags: string[] | null, extra: Record<string, unknown> = {}) => row({
+    id,
+    tags: tags ? JSON.stringify(tags) : null,
+    profile: JSON.stringify({
+      cardKey,
+      personaSeed: { scenarioCard: { cardKey } },
+      storyPool: [{ id: 'story-1', title: '故事', goalSeed: { expectPlan: true } }],
+    }),
+    ...extra,
+  })
+
+  it('tier：tags 档位码优先；tags 缺失时 golden 卡号可回推；frontier 卡号不误判；无档位不编造', async () => {
+    repoMock.findProfilesForCardWall.mockResolvedValue([
+      cardRow('p-tags', 'golden-E03-catti-ce-only', ['golden-100', 'E', 'mastery']),
+      cardRow('p-key', 'golden-B14-c-pointer', null),
+      cardRow('p-frontier', 'frontier-F02', ['frontier-100', 'F1', 'repair']),
+      cardRow('p-none', 'vl-12345678', null),
+    ])
+    const index = await getCardWallIndex()
+    const tierById = Object.fromEntries(index.cards.map((c) => [c.profileId, c.tier]))
+    expect(tierById).toEqual({ 'p-tags': 'E', 'p-key': 'B', 'p-frontier': 'F1', 'p-none': '' })
+  })
+
+  it('cleanupCandidates：只数无实例、非预置、非 builtin 的身份卡', async () => {
+    repoMock.findProfilesForCardWall.mockResolvedValue([
+      cardRow('p-clean', 'golden-A01-clean', ['golden-100', 'A']),
+      cardRow('p-derived', 'golden-A02-derived', ['golden-100', 'A']),
+      cardRow('p-derived-instance', 'vl-derived', null, {
+        userId: 'u-inst',
+        profile: JSON.stringify({ cardKey: 'vl-derived', derivedFrom: { profileId: 'p-derived', name: '派生' } }),
+      }),
+      cardRow('p-preset', 'preset-1', null, { presetKey: 'preset-1' }),
+      cardRow('p-builtin', 'builtin-1', null, { source: 'builtin' }),
+    ])
+    const index = await getCardWallIndex()
+    expect(index.cards.map((c) => c.profileId).sort()).toEqual(['p-builtin', 'p-clean', 'p-derived', 'p-preset'])
+    expect(index.summary.cleanupCandidates).toBe(1)
   })
 })
 

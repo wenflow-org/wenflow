@@ -4,7 +4,7 @@
  * （数据拉取链路已被 AdminConsole 冒烟覆盖，此处只测纯函数与可推导 computed）
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { timeAgo, errMsg, shortId, liveNavBadges, liveNavDots, alarmNavBadges, exceptionNavBadges, liveHealthAbnormal, liveOpsPending, liveVirtualRunStats, liveVirtuals, liveSkillProfiles, liveExtraProfiles, liveAnnouncements, liveAnnouncementsLoaded, setLiveOpsPendingCounts, totalPagesOf, mapLogsToSpans, gatewayPairWindowMs, mergeSpanPages, recentActivityText, isVirtualsSnapshotStale } from '../live';
+import { timeAgo, errMsg, shortId, liveNavBadges, liveNavDots, liveOpsBadgeBreakdown, alarmNavBadges, exceptionNavBadges, liveHealthAbnormal, liveOpsPending, liveVirtualRunStats, liveVirtuals, liveSkillProfiles, liveExtraProfiles, liveAnnouncements, liveAnnouncementsLoaded, setLiveOpsPendingCounts, totalPagesOf, mapLogsToSpans, gatewayPairWindowMs, mergeSpanPages, recentActivityText, isVirtualsSnapshotStale } from '../live';
 import { liveSpans } from '../store';
 import type { TraceSpan } from '../store';
 
@@ -204,6 +204,23 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
     expect(liveOpsPending.value).toEqual({ feedback: 2, loaded: true });
     setLiveOpsPendingCounts({ feedback: 1 });
     expect(liveOpsPending.value).toEqual({ feedback: 1, loaded: true });
+  });
+
+  /* 2026-12-22 R16：侧栏 3、反馈页只看到 2 条 → title 必须能拆出「待处理反馈 2 + 草稿公告 1」，
+     明细与 liveNavBadges 求和同源（同一份 liveOpsPending / liveAnnouncements）。 */
+  it('R16：liveOpsBadgeBreakdown 与角标同源，能拆出反馈 N + 草稿公告 M', () => {
+    liveOpsPending.value = { feedback: 2, loaded: true };
+    liveAnnouncements.value = [
+      { status: 'published' } as never,
+      { status: 'draft' } as never,
+      { status: 'draft' } as never,
+    ];
+    expect(liveOpsBadgeBreakdown.value).toEqual({ feedback: 2, drafts: 2 });
+    expect(liveNavBadges.value['ops-hub']).toBe('4');
+    // 公告草稿清零时角标 = 反馈数（与反馈页可见待办一致）
+    liveAnnouncements.value = [];
+    expect(liveOpsBadgeBreakdown.value).toEqual({ feedback: 2, drafts: 0 });
+    expect(liveNavBadges.value['ops-hub']).toBe('2');
   });
 
   it('异常角标集合覆盖待办 / 健康 / 执行失败；执行日志仍保留报警语义', () => {

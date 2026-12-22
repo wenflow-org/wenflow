@@ -68,7 +68,7 @@
       <span v-else-if="isLegacy(step)" class="dfg-step__badge dfg-step__badge--legacy" title="只在旧版 assisted 运行详情接入；blackbox 主链不调用这一步">仅 assisted</span>
       <span class="dfg-step__spacer"></span>
       <!-- 阶段名是中文，等宽只留给 agentId 这类机器串 -->
-      <button v-if="step.fromStage" type="button" class="dfg-step__stage" @click="$emit('switch-stage', step.fromStage!)" title="跳到该阶段">→ {{ stageZh(step.fromStage) }}</button>
+      <button v-if="step.fromStage" type="button" class="dfg-step__stage" @click="$emit('switch-stage', step.fromStage!)" title="跳到该阶段">前往 {{ stageZh(step.fromStage) }}</button>
     </header>
     <div class="dfg-step__sub">
       <span v-if="step.kind === 'orphan' || step.kind === 'aux' || step.kind === 'service'" class="dfg-step__agent mono" :title="step.agentId">{{ step.agentId }}</span>
@@ -91,14 +91,15 @@
     <!-- 对象交给了谁（2026-12-10 用户：看不出装配给了谁）：虚线对象边在缩小时几乎看不见，
          卡上再写一行，任何缩放下都能读到。 -->
     <div v-if="step.feeds?.length" class="dfg-step__vars dfg-step__feeds" :title="`运行时对象直接传给：${step.feeds.map(cardLabelOf).join(' / ')}（不是字段路由，所以画虚线）`">
-      <span class="dfg-step__varslabel">对象 →</span>
+      <!-- 2026-12-22 R16：箭头说明改成中文标签，不再依赖符号字形（部分字体栈渲染成 ☒） -->
+      <span class="dfg-step__varslabel">对象去向</span>
       <span v-for="t in step.feeds" :key="t" class="dfg-step__feed">{{ cardLabelOf(t) }}</span>
     </div>
     <!-- 内部 LLM（2026-12-10 用户：「代码服务」被读成纯代码，对外看很奇怪）。
          这一步由代码入口直接调用，但内部会发起真实的模型调用——标出来，别让运营
          以为这几张卡不花 token。 -->
     <div v-if="step.callsSkills?.length" class="dfg-step__vars dfg-step__llm" :title="`这一步内部会调用 LLM skill：${step.callsSkills.map(agentLabelOf).join(' / ')}（代码服务 ≠ 纯代码）`">
-      <span class="dfg-step__varslabel">内部 LLM →</span>
+      <span class="dfg-step__varslabel">内部 LLM 调用</span>
       <span v-for="t in step.callsSkills" :key="t" class="dfg-step__llmname">{{ agentLabelOf(t) }}</span>
     </div>
     <!-- aux 产物去向（替换原来的「0 产出」读数）：说明它产出了什么、进了哪里。

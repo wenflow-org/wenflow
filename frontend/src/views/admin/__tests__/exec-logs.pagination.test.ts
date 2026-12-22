@@ -704,10 +704,25 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     expect(item.attributes('title')).toBeUndefined();
   });
 
-  it('空态只给一个出口：窄时间窗 → 「查看全部时间」（只动时间范围，不清筛选）', async () => {
+  it('空态有筛选（时间窗+节点）→ 主按钮「清除筛选」，不再给只放宽时间的「查看全部时间」（2026-12-22 R16）', async () => {
     liveLogsTotal.value = 0;
     liveLogsFiltered.value = [];
     const w = await mountExecAt('/admin/execution-logs?range=today&agent=a1');
+    await nextTick();
+    const btn = w.find('.mk-empty__action');
+    expect(btn.text()).toBe('清除筛选');
+    await btn.trigger('click');
+    await flushPromises();
+    const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+    // 清除筛选同时清掉节点与窄时间窗（回到默认近 7 天），点一次就能恢复列表
+    expect(q.agentId).toBeUndefined();
+    expect(q.timeRange).toBe('week');
+  });
+
+  it('只有时间窗收窄、没有其它筛选 → 仍给「查看全部时间」并只放宽时间（2026-12-22 R16）', async () => {
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const w = await mountExecAt('/admin/execution-logs?range=today');
     await nextTick();
     const btn = w.find('.mk-empty__action');
     expect(btn.text()).toBe('查看全部时间');
@@ -715,8 +730,45 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     await flushPromises();
     const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
     expect(q.timeRange).toBe('all');
-    // 筛选（节点）不被这个动作清掉
-    expect(q.agentId).toBe('a1');
+  });
+
+  it('Trace ID 未命中 → 「清除筛选」清掉 trace（不再空转「查看全部时间」）（2026-12-22 R16）', async () => {
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const w = await mountExecAt('/admin/execution-logs?trace=tr-zzznomatch99999999');
+    await nextTick();
+    expect(w.find('.mk-empty').text()).toContain('未找到');
+    const btn = w.find('.mk-empty__action');
+    expect(btn.text()).toBe('清除筛选');
+    await btn.trigger('click');
+    await flushPromises();
+    const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(q.traceId).toBeUndefined();
+    expect(q.timeRange).toBe('week');
+  });
+
+  it('会话 ID 未命中 → 「清除筛选」清掉 session 并回默认时间窗（2026-12-22 R16）', async () => {
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const w = await mountExecAt('/admin/execution-logs?session=se-zzznomatch99999999');
+    await nextTick();
+    expect(w.find('.mk-empty').text()).toContain('未找到');
+    const btn = w.find('.mk-empty__action');
+    expect(btn.text()).toBe('清除筛选');
+    await btn.trigger('click');
+    await flushPromises();
+    const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(q.sessionId).toBeUndefined();
+    expect(q.timeRange).toBe('week');
+  });
+
+  it('无筛选且已是全部时间仍无日志 → 不渲染会空转的动作按钮（2026-12-22 R16）', async () => {
+    liveLogsTotal.value = 0;
+    liveLogsFiltered.value = [];
+    const w = await mountExecAt('/admin/execution-logs?range=all');
+    await nextTick();
+    expect(w.find('.mk-empty').exists()).toBe(true);
+    expect(w.find('.mk-empty__action').exists()).toBe(false);
   });
 
   it('关键词无匹配 → CTA 为「清空关键词」，不再错给「查看全部时间」（2026-12-21 R10）', async () => {

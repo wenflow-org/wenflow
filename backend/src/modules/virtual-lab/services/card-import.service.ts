@@ -304,9 +304,31 @@ export async function getCardWallIndex() {
     if (!srcId) continue;
     derivedCountBySource.set(srcId, (derivedCountBySource.get(srcId) || 0) + 1);
   }
+  /* 2026-12-22 R16：档位单点解析（tags 的显式档位码优先，golden 批卡号可回推时兜底）——
+     后端直接随卡给出 `tier`，前端表格/卡片/筛选/排序/派生选卡共用，避免「有的视图能识别、
+     有的全是 —」两套口径。 */
+  const TIER_CODE_RE = /^(?:[A-E]|F\d[A-Z]?)$/;
+  const tierOf = (tags: string[], cardKey: string | null): string => {
+    const hit = (tags || []).find((t) => TIER_CODE_RE.test(String(t).trim()));
+    if (hit) return String(hit).trim();
+    const m = /^golden-([A-E])\d{1,4}(?:-|$)/i.exec(cardKey || '');
+    return m ? m[1].toUpperCase() : '';
+  };
   const cards = all
     .filter((c) => !c.isInstance && !c.triage)
-    .map((c) => ({ ...c, derivedCount: derivedCountBySource.get(c.profileId) || 0 }));
+    .map((c) => ({
+      ...c,
+      derivedCount: derivedCountBySource.get(c.profileId) || 0,
+      tier: tierOf(c.tags, c.cardKey),
+    }));
+  /* 可清理候选数（与 selectLibraryClearTargets scope=all 同判据：非预置 / 无账号 / 无派生实例）：
+     卡库菜单据此决定「清理 / 清空卡库」是红色可点还是禁用中性——没有可清理对象时不再给危险入口。 */
+  const rowById = new Map(rows.map((r) => [r.id, r]));
+  const cleanupCandidates = cards.filter((c) => {
+    const r = rowById.get(c.profileId);
+    if (!r || r.userId || r.presetKey || r.source === 'builtin') return false;
+    return (c.derivedCount || 0) === 0;
+  }).length;
   /* 已创建实例：derivedFrom ∪ origin 两类实例（与列表侧 INSTANCE_PROFILE_WHERE 同判据）。
      此前只按 derivedFrom 排除，批量实验实例既上墙又不在 KPI 里，两个数永远差一截。
      分诊哨兵实例同样不计入 summary（与 cards 排除口径一致）。 */
@@ -318,6 +340,7 @@ export async function getCardWallIndex() {
       builtin: cards.filter((c) => c.preset).length,
       custom: cards.filter((c) => !c.preset).length,
       derived,
+      cleanupCandidates,
     },
   };
 }

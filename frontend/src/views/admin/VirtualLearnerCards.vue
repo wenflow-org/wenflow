@@ -73,14 +73,7 @@
               title="按当前内置卡库覆盖刷新同 cardKey 身份卡的人设、故事池与随卡资料"
               @click="doOverwriteSync"
             >覆盖刷新内置卡库</button>
-            <button
-              v-if="wallCards.length"
-              type="button"
-              class="mk-menu__item mk-menu__item--danger"
-              role="menuitem"
-              title="按范围清理历史旧卡，或清空全部无实例身份卡"
-              @click="openCleanup('all')"
-            >清理 / 清空卡库…</button>
+            <CardCleanupMenuItem v-if="wallCards.length" :candidates="cleanupCandidateCount" @open="openCleanup('all')" />
           </div>
         </div>
       </template>
@@ -283,7 +276,7 @@
                 <span class="mk-badge vlc-chip" :class="sourceChip(c)" :title="sourceTitle(c)">{{ sourceText(c) }}</span>
               </td>
               <td class="vlc-c-tier">
-                <span v-if="tierText(c)">{{ tierText(c) }}</span>
+                <span v-if="tierLabel(resolveCardTier(c))">{{ tierLabel(resolveCardTier(c)) }}</span>
                 <span v-else class="mk-na">—</span>
               </td>
               <td class="vlc-row-goal" :title="goalText(c)">
@@ -455,7 +448,8 @@ import Pagination from './Pagination.vue'
 import VirtualLearnerCreate from './VirtualLearnerCreate.vue'
 import CardDeriveDialog from './CardDeriveDialog.vue'
 import CardLibraryCleanupModal, { type CardCleanupScope } from './CardLibraryCleanupModal.vue'
-import { cardDisplayTitle, shortCardKey, cardTier, compareTier, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText } from './cardDisplay'
+import CardCleanupMenuItem from './CardCleanupMenuItem.vue'
+import { cardDisplayTitle, shortCardKey, compareTier, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText, resolveCardTier, countCleanupCandidates, tierWallTag } from './cardDisplay'
 import { isInternalTag, isPlaceholderCardKey, tagDisplayText } from './cardTags'
 import { plainMathText } from './plainText'
 import { openSubPage } from './store'
@@ -489,6 +483,8 @@ interface CardWallEntry {
   opening: string | null
   knowledgeLevel: string
   tags: string[]
+  /** 后端索引给出的档位码；旧后端缺省时回退 tags / golden 卡号 */
+  tier?: string
   preset: boolean
   sourceKind: string | null
   email: string | null
@@ -509,7 +505,7 @@ interface CardWallEntry {
 
 /* ===== 卡墙 ===== */
 const cards = ref<CardWallEntry[]>([])
-const summary = ref<{ total: number; builtin: number; custom: number; derived: number } | null>(null)
+const summary = ref<{ total: number; builtin: number; custom: number; derived: number; cleanupCandidates?: number } | null>(null)
 const indexLoading = ref(false)
 /** 索引拉取失败原因（非空 = 渲染持久错误态 + 重试入口，而不是把失败画成空态） */
 const indexError = ref('')
@@ -539,7 +535,7 @@ function onViewChange(key: string) {
 /** 档位筛选胶囊（2026-12-12 三层 tab 收口）：从「一排 13 个 tab」改成带计数的下拉。
  *  选项仍从墙上真实存在的标签里算，不维护固定词表；「全部」的计数是卡墙底册张数。 */
 const tierFilterOptions = computed<FilterOption[]>(() => {
-  const tiers = [...new Set(cards.value.map((c) => cardTier(c.tags || [])).filter(Boolean))].sort(compareTier)
+  const tiers = [...new Set(cards.value.map((c) => resolveCardTier(c)).filter(Boolean))].sort(compareTier)
   return [
     { value: '', label: '全部', count: wallCards.value.length },
     ...tiers.map((t) => ({ value: t, label: tierLabel(t), count: tierCounts.value[t] || 0 }))
@@ -549,7 +545,7 @@ const tierFilterOptions = computed<FilterOption[]>(() => {
 const tierCounts = computed<Record<string, number>>(() => {
   const out: Record<string, number> = {}
   for (const c of cards.value) {
-    const t = cardTier(c.tags || [])
+    const t = resolveCardTier(c)
     if (t) out[t] = (out[t] || 0) + 1
   }
   return out
@@ -562,6 +558,8 @@ const tierCounts = computed<Record<string, number>>(() => {
    旧服务端没有 isInstance 字段时才退回只看 derivedFrom。 */
 const isInstanceCard = (c: CardWallEntry) => c.isInstance ?? !!c.derivedFrom
 const wallCards = computed(() => cards.value.filter((c) => !isInstanceCard(c)))
+
+const cleanupCandidateCount = computed(() => countCleanupCandidates(wallCards.value, summary.value?.cleanupCandidates))
 
 /** 来源归类（与卡脚徽章同一口径）：预置 / 合成 / 其余算自建。
  *  2026-12-20 走查：平台预置虽已退役，旧库仍可能留有 preset=true 的记录；此前卡墙把
@@ -598,7 +596,7 @@ function clearFilters() {
 const sourcedCardsOfTier = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   return wallCards.value.filter((c) => {
-    if (tier.value && cardTier(c.tags || []) !== tier.value) return false
+    if (tier.value && resolveCardTier(c) !== tier.value) return false
     if (!kw) return true
     return [
       c.name, c.cardKey, c.goal, c.opening, c.email,
@@ -632,8 +630,8 @@ const derivedOnlyCount = computed(() =>
  *  而不是按 cardKey 倒序把 F5B 负样本顶到最前（用户走查：前两排全是分诊负样本，
  *  A·学科体系被压到最底下）。compareTier 已按 A..E / 1000+F… 编好序，此处只做应用。 */
 function compareWallCards(a: CardWallEntry, b: CardWallEntry): number {
-  const ta = cardTier(a.tags || [])
-  const tb = cardTier(b.tags || [])
+  const ta = resolveCardTier(a)
+  const tb = resolveCardTier(b)
   if (ta || tb) {
     const d = compareTier(ta, tb)
     if (d) return d
@@ -647,7 +645,7 @@ const filtered = computed(() => {
     if (tab.value && cardCategory(c) !== tab.value) return false
     // 「只看已派生」是独立开关，与来源档可同时生效
     if (derivedOnly.value && !(c.derivedCount || 0)) return false
-    if (tier.value && cardTier(c.tags || []) !== tier.value) return false
+    if (tier.value && resolveCardTier(c) !== tier.value) return false
     if (!kw) return true
     // 搜索只认卡面能看见的标签（场景 / 目标的中文名 + 自定义卡的原样标签）；
     // preset: / hash: 这些内部标记不上墙，也就不该在搜索里命中（2026-10-24）
@@ -716,7 +714,7 @@ async function loadIndex(quiet = false) {
   }
   try {
     const res = await adminVirtualLearnersApi.cardsIndex()
-    const d = (res.data?.data ?? res.data) as { cards: CardWallEntry[]; summary: { total: number; builtin: number; custom: number; derived: number } }
+    const d = (res.data?.data ?? res.data) as { cards: CardWallEntry[]; summary: { total: number; builtin: number; custom: number; derived: number; cleanupCandidates?: number } }
     cards.value = d?.cards ?? []
     summary.value = d?.summary ?? null
   } catch (e) {
@@ -908,11 +906,6 @@ function sourceChip(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
   if (category === 'synthetic') return 'vlc-chip--synthetic'
   return 'vlc-chip--custom'
 }
-/** 表格视图的档位列：没有档位码时显示 — */
-function tierText(c: CardWallEntry): string {
-  const t = cardTier(c.tags || [])
-  return t ? tierLabel(t) : ''
-}
 function sourceTitle(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
   if (c.preset) return '来源：平台预置卡'
   if (c.sourceKind === 'web') return '来源：网络采集卡'
@@ -937,6 +930,8 @@ interface WallTag {
 }
 function wallTags(c: CardWallEntry): WallTag[] {
   const out: WallTag[] = []
+  const tt = tierWallTag(c)
+  if (tt) out.push(tt)
   for (const tag of c.tags) {
     if (isInternalTag(tag)) continue
     if (isWallHiddenTag(tag)) continue

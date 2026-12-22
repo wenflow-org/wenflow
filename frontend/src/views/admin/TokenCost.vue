@@ -366,7 +366,7 @@ import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import { toast } from '@/utils/toast'
 import { formatUsd, formatTokens as fmtTokens, formatPct } from './costFormat'
-import { appClockLabel, appTimeZoneLabel } from './appClock'
+import { appClockLabel, appTimeZoneLabel, formatAppDateTime } from './appClock'
 import { buildTokenCostTrend } from './tokenCostTrend'
 import { buildPricedCallsHint, buildPricedCallsNote, resolveCallComposition } from './costComposition'
 
@@ -775,7 +775,8 @@ function exportCsv() {
   const costSharePct = (usd: number | null | undefined) =>
     skillCostTotal.value > 0 && typeof usd === 'number' ? ((usd / skillCostTotal.value) * 100).toFixed(1) : '—'
   const lines: string[] = [
-    `成本分析 · 近 ${days.value} 天 · ${scopeLabel.value} · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
+    /* R16 时区统一：导出表头也用应用时区（appClock）并标注，不再用浏览器本地 new Date().toLocaleString。 */
+    `成本分析 · 近 ${days.value} 天 · ${scopeLabel.value} · 导出于 ${formatAppDateTime(new Date(), { seconds: true })} ${appTimeZoneLabel(summary.value?.timeZone)}`,
     '',
     `[${skillTableTitle.value}]`,
     'Skill,调用,Token,输入,输出,成本USD,Token占比%,成本占比%',
@@ -805,7 +806,8 @@ function exportCsv() {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `token-cost-${days.value}d-${new Date().toISOString().slice(0, 10)}.csv`
+  /* 文件名日期与页面「今日」同源（后端 todayKey=应用时区）；旧数据才回退 appClock 本地日。 */
+  a.download = `token-cost-${days.value}d-${summary.value?.todayKey || formatAppDateTime(new Date()).slice(0, 10)}.csv`
   a.click()
   URL.revokeObjectURL(url)
   toast.success(`报表已导出（${bySkill.value.length} 个 Skill · 近 ${days.value} 天）`)

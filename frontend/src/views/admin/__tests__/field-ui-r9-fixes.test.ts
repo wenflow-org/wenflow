@@ -54,10 +54,10 @@ describe('A · 字段流转画布缺字字形 → SVG / 安全文字', () => {
     expect(read('src/views/admin/dataFlowGraph/DfgStepCard.vue')).not.toContain("'↳'")
   })
 
-  it('aux 说明前缀与折叠块不再用 CSS content 输出非常用字形', () => {
+  it('aux 说明前缀与折叠块不再用 CSS content 输出符号字形（R16 起前缀改中文标签）', () => {
     const cards = read('src/views/admin/dataFlowGraph/dfg-cards.css')
-    expect(cards).toMatch(/\.dfg-step__auxnote::before\s*\{[\s\S]*?content: '→ '/)
-    expect(cards).toMatch(/\.dfg-step__auxconsume::before\s*\{\s*content: '← '/)
+    expect(cards).toMatch(/\.dfg-step__auxnote::before\s*\{[\s\S]*?content: '产出：'/)
+    expect(cards).toMatch(/\.dfg-step__auxconsume::before\s*\{\s*content: '来源：'/)
     expect(read('src/views/admin/dataFlowGraph/dfg-tail.css')).not.toContain("content: '▸'")
   })
 })

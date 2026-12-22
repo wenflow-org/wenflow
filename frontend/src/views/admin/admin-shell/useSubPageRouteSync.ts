@@ -13,7 +13,7 @@
  * 唯一的 URL 构造入口（见 store.ts），不再需要第二个写入者。
  */
 import { watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   asSubPageStage, subPage,
   type SubPageFrom, type SubPageState, type SubPageView
@@ -31,6 +31,7 @@ function queryString(value: unknown): string {
 
 export function useSubPageRouteSync() {
   const route = useRoute()
+  const router = useRouter()
 
   /* 来源链持久化（2026-11-11）：?fromView=&fromId=&fromLabel=(&fromStage=&fromTab=)。
      刷新/深链/前进后退后 subPage.from 不再丢失：面包屑保留「用户账号 / cs / 课堂」，
@@ -77,6 +78,15 @@ export function useSubPageRouteSync() {
       if (!id) {
         if (subPage.value) subPage.value = null
         return
+      }
+
+      /* 2026-12-22 R16：详情 URL 绝不携带列表的 ?size= —— 即便旧深链 / 站外链接 / 某条列表
+         透传把 size 带进了详情地址，也在详情落定后按 subPageQuery 的清理口径原地摘掉
+         （size 只属于列表路由）；其余筛选（q / page / tier / tab…）原样保留。 */
+      if (route.query.size != null) {
+        const q = { ...route.query }
+        delete q.size
+        void router.replace({ path: route.path, query: q })
       }
 
       const includeTest = String(route.query.includeTest || '') === 'true'

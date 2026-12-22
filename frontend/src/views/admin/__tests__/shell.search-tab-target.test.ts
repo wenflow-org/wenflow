@@ -21,6 +21,7 @@ vi.mock('../live', () => ({
   liveLoading: ref(false),
   liveNavBadges: ref<Record<string, string>>({}),
   liveNavDots: ref<Record<string, string>>({}),
+  liveOpsBadgeBreakdown: ref({ feedback: 0, drafts: 0 }),
   alarmNavBadges: new Set<string>([]),
   exceptionNavBadges: new Set<string>([])
 }));
