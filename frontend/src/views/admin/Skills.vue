@@ -47,7 +47,7 @@
         label="成功率"
         :value="rangeRefreshing ? '…' : (overallRateText ?? '—')"
         :tone="overallRateTone"
-        :title="`统计窗口：${rangeLabel} · 非虚拟账号（含测试/审计，不含虚拟学习者）；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE || ''}（与总览页 Top 5、Skill 详情同口径：非虚拟账号 · 本地 7 个自然日）`"
+        :title="`统计窗口：${rangeLabel}`"
       />
       <MkKpi
         label="平均耗时"
@@ -174,7 +174,7 @@
             <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 非虚拟账号（含测试/审计，不含虚拟学习者）；与总览 Top 5 / Skill 详情同口径（本地 7 个自然日）`" @click.stop="toggle('calls')">调用次数<span class="mk-th__caret" aria-hidden="true"></span></button>
               </th>
               <th scope="col" class="sk-c-rate mk-th--right mk-num mk-th--sortable" :aria-sort="sortState('rate')" @click="toggle('rate')">
-            <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 非虚拟账号（含测试/审计，不含虚拟学习者）；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE || ''}`" @click.stop="toggle('rate')">成功率<span class="mk-th__caret" aria-hidden="true"></span></button>
+            <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel}`" @click.stop="toggle('rate')">成功率<span class="mk-th__caret" aria-hidden="true"></span></button>
               </th>
               <th scope="col" class="sk-c-act mk-c-act mk-th--right">操作</th>
             </tr>
@@ -334,7 +334,7 @@ import { skillStatOf, isLive, intent, investigateAgent, openSubPage } from './st
 import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, refreshLiveSkills, liveFailures, liveLoading, errMsg, liveRefreshSeq, loadLiveData } from './live'
 import { completionMetaOf } from './glossaryMeta'
 import { formatTime } from './cockpitFormat'
-import { RATE_THRESHOLD_NOTE, RATE_BASIS_NOTE, successRateOf, successRateText, successRateTone, rateToneOf } from './rate-utils'
+import { RATE_THRESHOLD_NOTE, successRateOf, successRateText, successRateTone, rateToneOf } from './rate-utils'
 import AdminSkeletonTable from './SkeletonTable.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
@@ -519,7 +519,7 @@ function rowRateTitle(s: { calls: number; errors: number; excludedCallerAbort?: 
   if (!s.calls) return '该窗口内暂无调用，暂无成功率'
   const excluded = (s.excludedCallerAbort || 0) + (s.excludedUpstream || 0)
   const excludedNote = excluded ? `本窗口另有 ${excluded} 条调用方中止/上游失败未计入。` : ''
-  return `成功率 ${s.calls - s.errors}/${s.calls}。${RATE_BASIS_NOTE}。${excludedNote}${RATE_THRESHOLD_NOTE}`
+  return `成功率 ${s.calls - s.errors}/${s.calls}。${excludedNote}${RATE_THRESHOLD_NOTE}`
 }
 
 /** 最近更新的悬停：绝对时刻统一 YYYY-MM-DD HH:mm（全站口径）。

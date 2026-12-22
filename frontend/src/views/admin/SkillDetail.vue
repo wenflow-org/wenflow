@@ -93,7 +93,7 @@
                 :tone="stat.calls > 0 && stat.errors > 0 ? 'bad' : ''"
                 :hint="failKpiHint"
               />
-              <MkKpi label="成功率" :value="successRate" :tone="rateTone" :title="`${statsRangeLabel}窗口 · 非虚拟账号（含测试/审计，不含虚拟学习者）；${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE}`" />
+              <MkKpi label="成功率" :value="successRate" :tone="rateTone" :title="`${statsRangeLabel}窗口`" />
               <MkKpi label="平均耗时" :value="stat.calls ? fmtMs(stat.avgMs) : '—'" />
             </section>
           </div>
@@ -410,7 +410,7 @@ import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, liveRefreshS
    删本页本地 versionStatusText（只映射 ACTIVE/DRAFT，ARCHIVED 直出英文） */
 import { categoryText } from './statusText'
 import { formatTime } from './cockpitFormat'
-import { successRateText, successRateTone, RATE_THRESHOLD_NOTE, RATE_BASIS_NOTE } from './rate-utils'
+import { successRateText, successRateTone, RATE_THRESHOLD_NOTE } from './rate-utils'
 import {
   adminSkillsApi,
   adminSkillWorkbenchApi,
@@ -769,7 +769,7 @@ const healthBadge = computed<{ cls: string; text: string; title: string }>(() =>
   }
   const rate = successRateText(stat.value.calls, stat.value.errors) ?? '—'
   const tone = successRateTone(stat.value.calls, stat.value.errors)
-const detail = `${statsRangeLabel.value}窗口 ${stat.value.calls} 次调用 · ${stat.value.errors} 次失败 · 成功率 ${rate}。${RATE_BASIS_NOTE}。${RATE_THRESHOLD_NOTE}`
+const detail = `${statsRangeLabel.value}窗口 ${stat.value.calls} 次调用 · ${stat.value.errors} 次失败 · 成功率 ${rate}。${RATE_THRESHOLD_NOTE}`
   if (tone === 'bad') return { cls: 'mk-badge--bad', text: '异常', title: detail }
   if (tone === 'warn') return { cls: 'mk-badge--warn', text: '有失败', title: detail }
   return { cls: 'mk-badge--ok', text: '健康', title: detail }

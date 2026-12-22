@@ -185,7 +185,7 @@ import { useEscape } from '../useEscape'
 import { useMaskClose, useOverlay } from '../useOverlay'
 import { toast } from '@/utils/toast'
 import { errText } from './sdp-shared'
-import { formatRate, RATE_BASIS_NOTE } from '../rate-utils'
+import { formatRate } from '../rate-utils'
 import { liveSkillStatsRange, SKILL_STATS_RANGE_LABELS } from '../live'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
@@ -277,7 +277,7 @@ function variantCallsText(calls: number, value: unknown = calls) {
   return calls === 0 ? '—' : String(value)
 }
 const variantMetricTitle = computed(() => variantBasis.value === 'kpi'
-  ? `同上方 KPI 窗口（${statsRangeLabel.value}、本地自然日桶）与同剔除规则：${RATE_BASIS_NOTE}；按 Prompt 调用归因。账号口径含虚拟学习者，仅窗口/剔除与 KPI 对齐；上方 KPI 的调用次数优先取 Skill 执行行（一次执行可能包含多次模型调用），所以次数仍可能不同；未归因 / 其他版本在表格末行单列。`
+  ? `同上方 KPI 窗口（${statsRangeLabel.value}、本地自然日桶）与同剔除规则；按 Prompt 调用归因，未归因 / 其他版本在表格末行单列。`
   : VARIANT_METRIC_TITLE)
 /** 当前选中的口径下这一行要显示哪组指标；同 KPI 口径读取失败时为 null，界面显 — 并提示，不冒充 0。 */
 function rowMetrics(row: VariantRow): VariantMetrics | null {
