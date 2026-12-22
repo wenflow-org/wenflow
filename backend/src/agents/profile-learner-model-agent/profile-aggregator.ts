@@ -750,9 +750,14 @@ export class ProfileAggregator {
        判据从原三档条件直接收缩为 classifyLoad 两分支。 */
     const verdict = classifyLoadWithSafety(profile.learning);
 
+    /* R21：effectiveTeachingPattern 在「未观察到理论/实践偏好」时为空串，旧实现会拼出「采用平衡推进：」
+       裸冒号。空时回退到完整默认建议；有值时去掉值尾多余冒号再拼。 */
+    const teachingPattern = String(profile.narrativeInsights.effectiveTeachingPattern || '').trim().replace(/[：:]\s*$/, '');
     const progressionStrategyNote = verdict.pacing === 'slow' || verdict.fatigueRisk !== 'low'
       ? '先用小任务建立连续完成感，再逐步串成完整阶段。'
-      : `采用平衡推进：${profile.narrativeInsights.effectiveTeachingPattern}`;
+      : teachingPattern
+        ? `采用平衡推进：${teachingPattern}`
+        : '采用平衡推进：先建立理解，再用小任务验证，再逐步扩展。';
 
     return {
       ...DEFAULT_CURRICULUM_CONTROLS,

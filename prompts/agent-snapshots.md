@@ -327,6 +327,7 @@ sandbox:teaching-agent.board.schema
 sandbox:teaching-agent.classroomContext
 sandbox:teaching-agent.classroomEventContext
 sandbox:teaching-agent.controls.teachingControlContext
+sandbox:teaching-agent.estimatedMinutes
 sandbox:teaching-agent.evaluation.sessionKtl
 sandbox:teaching-agent.evaluation.sessionLf
 sandbox:teaching-agent.evaluation.sessionLss

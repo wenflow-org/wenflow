@@ -1881,13 +1881,14 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   /* 2026-12-02：名称列固定 200px（可缩到 96px）——所有行的进度条从同一条竖线起跑，
      才能横向比较梯队；名称与条之间只隔 10px，不再出现短名后面拖一大段空白。
      剩余宽度全部给进度条（最长 280px）。 */
-  flex: 0 1 200px; min-width: 96px; font-size: var(--mk-fs-micro); color: var(--mk-muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 0 1 220px; min-width: 140px; font-size: var(--mk-fs-micro); color: var(--mk-muted);
+  /* R21：Top5 名称/对账不再截断——允许在词边界/长标识符内换行，长 id 完整可读。 */
+  overflow: visible; text-overflow: clip; white-space: normal;
   display: flex; flex-direction: column; justify-content: center; gap: 1px;
 }
 /* R16：名称下的一行对账（原始 = 有效 + 中止 + 上游）；不改三列读数与排序口径。 */
-.rankrow__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rankrow__recon { color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.rankrow__name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.rankrow__recon { color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 /* Top 5 表尾口径行：与卡内读数同一档微字，安静但不进 hover。 */
 .ov-topnote { margin: 8px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.5; }
 .rankrow--link { cursor: pointer; }

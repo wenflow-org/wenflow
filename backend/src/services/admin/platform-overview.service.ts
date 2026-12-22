@@ -651,13 +651,20 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
        skill:* 记录（如 emergent-kc-extract）算进对账；非 skill 调用方（path-agent 等）
        仍可进 Top5，但不进「Skill 目录全量」表尾（页面文案已写明）。 */
     let catalogSkillNames: Set<string> | null = null;
+    /* R21：总览写 35、Skill 目录只有 32 —— 差额是外挂能力 Skill（web-search / web-fetch /
+       path-material-collect，目录页按 capabilityCatalog 归外部能力页，不列主目录）。
+       目录内名单单独收一份，Skill 目录全量计数/scope 只算主目录 32；Top5 仍可用完整注册名册。 */
+    const DIRECTORY_HIDDEN_SKILLS = new Set(['web-search', 'web-fetch', 'path-material-collect']);
+    let directorySkillNames: Set<string> | null = null;
     try {
       const { getGateway } = await import('../../gateway');
       const registered = getGateway().matchSkills({});
       catalogSkillNames = new Set(registered.map((s) => s.definition.name));
+      directorySkillNames = new Set([...catalogSkillNames].filter((name) => !DIRECTORY_HIDDEN_SKILLS.has(name)));
     } catch {
       // Gateway 未初始化（单测 / CLI）：退回「所有 skill:* 行都算目录内」，不因取不到名册丢行
       catalogSkillNames = null;
+      directorySkillNames = null;
     }
 
     /* ===== G1/G4 前置：趋势桶 + TopSkill 表（真实口径 pass 2 一并产出） ===== */
@@ -725,6 +732,8 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       const isSkillPrefix = skillKey.startsWith('skill:');
       const isCatalogSkill = isSkillPrefix
         && (catalogSkillNames === null || catalogSkillNames.has(skillKey.slice('skill:'.length)));
+      const isDirectorySkill = isSkillPrefix
+        && (directorySkillNames === null || directorySkillNames.has(skillKey.slice('skill:'.length)));
       if (!isSkillPrefix || isCatalogSkill) {
         const skill = skillMap.get(skillKey) || { rawCalls: 0, rawFailed: 0, failed: 0, aborted: 0, upstreamFailed: 0 };
         skill.rawCalls += 1;
@@ -734,7 +743,7 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
         else if (kind === 'failure') skill.failed += 1;
         skillMap.set(skillKey, skill);
       }
-      if (isCatalogSkill) {
+      if (isDirectorySkill) {
         skillScope.rawCalls += 1;
         if (row.success) skillScope.success += 1;
         if (kind === 'caller_abort') skillScope.aborted += 1;
@@ -949,7 +958,7 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       skillFailed7d: skillScope.failed,
       skillAborted7d: skillScope.aborted,
       skillUpstreamFailed7d: skillScope.upstreamFailed,
-      skillCount7d: catalogSkillNames ? catalogSkillNames.size : new Set(
+      skillCount7d: directorySkillNames ? directorySkillNames.size : new Set(
         [...skillMap.keys()].filter((k) => k.startsWith('skill:')),
       ).size,
       /* 执行日志同窗失败行数（全账号、含网关层）：与 failed7d（非虚拟 + 不含网关）是两个

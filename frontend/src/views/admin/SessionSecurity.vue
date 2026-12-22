@@ -328,9 +328,9 @@ const statusSelect = computed({
   set: (v: string) => { statusFilter.value = (v as 'active' | 'ended' | '') }
 })
 const statusSelectOptions = computed(() => [
-  { value: 'active', label: `活跃（${activeCount.value}）` },
-  { value: 'ended', label: `已结束（${endedCount.value}）` },
-  { value: '', label: `全部（${totalCount.value}）` },
+  { value: 'active', label: loaded.value ? `活跃（${activeCount.value}）` : '活跃' },
+  { value: 'ended', label: loaded.value ? `已结束（${endedCount.value}）` : '已结束' },
+  { value: '', label: loaded.value ? `全部（${totalCount.value}）` : '全部' },
 ])
 
 function statusOf(s: AdminSessionRow): SessionStatus {
@@ -382,7 +382,8 @@ const bulkCleanupCount = computed(() => endedCount.value)
    当前会话固定置顶，其余活跃在前、已结束在后，各自按登录时间倒序。 */
 const adminNameOf = (s: AdminSessionRow) => s.adminName || s.adminEmail || s.adminId
 const adminEmailOf = (s: AdminSessionRow) => (s.adminEmail && s.adminEmail !== adminNameOf(s) ? s.adminEmail : '')
-const adminTitle = (s: AdminSessionRow) => [adminNameOf(s), adminEmailOf(s), s.adminId].filter(Boolean).join(' · ')
+/* R21：native title 按宽度在 @/./ 处硬折词（admin@wenflow.lo / cal、Chrome / 156）；分隔符两侧加零宽 word joiner，每个字段独占一行。 */
+const adminTitle = (s: AdminSessionRow) => [adminNameOf(s), adminEmailOf(s).replace(/([./@])/g, '\u2060$1\u2060'), s.adminId].filter(Boolean).join('\n')
 
 function matchesSearch(s: AdminSessionRow, q: string): boolean {
   if (!q) return true
@@ -475,7 +476,7 @@ async function applyFilters() {
 
 /** 设备完整 UA（单元格 title / 下线确认弹窗用，不截断） */
 function uaFull(s: AdminSessionRow): string {
-  return s.userAgent || '未知设备'
+  return String(s.userAgent || '未知设备').replace(/([./@])/g, '\u2060$1\u2060')
 }
 
 /** 即将过期的活跃会话高亮阈值（2026-11-09 设计语言收敛）。

@@ -1159,9 +1159,9 @@ const primaryCoverageText = computed(() =>
   font-size: var(--mk-fs-micro);
   line-height: 1.4;
   color: var(--mk-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
 }
 /* 副行的英文 ID（2026-11-08 主次对调）：等宽 + 浅灰，读者一眼知道那是内部标识不是名字 */
 .sk-alias--mono { font-family: var(--mk-mono); }
@@ -1192,9 +1192,9 @@ const primaryCoverageText = computed(() =>
   max-width: 100%;
   font-weight: 700;
   line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
 }
 /* 主行是 canonical id（目录未登记中文名）：机器串走等宽 */
 .sk-name-main--id { font-family: var(--mk-mono); }

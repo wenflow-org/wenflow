@@ -163,7 +163,7 @@ export function useLearnerProfileCards(options: {
        小数 ≥5 位 → 四舍五入到 2 位（2026-10-11 走查） */
     const tidy = (v: unknown) => {
       const s = zh(v)
-      return /^-?\d+\.\d{5,}$/.test(s) ? Number(s).toFixed(2) : s
+      const t = /^-?\d+\.\d{5,}$/.test(s) ? Number(s).toFixed(2) : s; return t.replace(/^采用平衡推进[：:]\s*$/, '采用平衡推进。')
     }
     return Object.entries(labels)
       .filter(([key]) => obj[key] != null && obj[key] !== '')

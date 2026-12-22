@@ -1,0 +1,14 @@
+/* R21：成本明细的「目录外 / 编排器」行徽标；与目录内 Skill 区分，不改变金额/占比聚合。 */
+.tc-scope-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--wf-radius-xs);
+  color: var(--mk-faint);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  vertical-align: 1px;
+}

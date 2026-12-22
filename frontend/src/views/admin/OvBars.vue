@@ -166,20 +166,38 @@ function placeTip() {
   const PAD_X = 8;
   const PAD_Y = 4;
   const maxLeft = Math.max(PAD_X, rr.width - tipW - PAD_X);
-  const left = Math.min(Math.max(cr.left - rr.left + cr.width / 2 - tipW / 2, PAD_X), maxLeft);
+  let left = Math.min(Math.max(cr.left - rr.left + cr.width / 2 - tipW / 2, PAD_X), maxLeft);
   const num = col.querySelector<HTMLElement>('.ovbars__num');
   const nr = num?.getBoundingClientRect();
+  const maxTop = Math.max(PAD_Y, rr.height - tipH - PAD_Y);
   let top: number;
   if (nr && nr.height > 0) {
     const above = nr.top - rr.top - 6 - tipH;
-    top = above >= PAD_Y ? above : nr.bottom - rr.top + 6;
+    if (above >= PAD_Y) {
+      top = above;
+    } else {
+      /* R21：最高柱上方没有空位时，旧实现退到读数下方 6px → 直接盖住柱体。
+         改为优先贴本列左/右外侧（仍在绘图区内），不遮住正在悬停的柱。 */
+      const gap = 8;
+      const canRight = cr.right - rr.left + gap + tipW <= rr.width - PAD_X;
+      const canLeft = cr.left - rr.left - gap - tipW >= PAD_X;
+      if (canRight || canLeft) {
+        const spaceRight = rr.width - (cr.right - rr.left);
+        const spaceLeft = cr.left - rr.left;
+        left = canRight && (!canLeft || spaceRight >= spaceLeft)
+          ? cr.right - rr.left + gap
+          : cr.left - rr.left - gap - tipW;
+        top = PAD_Y;
+      } else {
+        top = nr.bottom - rr.top + 6;
+      }
+    }
   } else {
     const bar = col.querySelector<HTMLElement>('.ovbars__bar');
     top = (bar ? bar.getBoundingClientRect().top : cr.top) - rr.top - 6 - tipH;
   }
-  const maxTop = Math.max(PAD_Y, rr.height - tipH - PAD_Y);
   top = Math.min(Math.max(top, PAD_Y), maxTop);
-  tipStyle.value = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` };
+  tipStyle.value = { left: `${Math.round(Math.max(PAD_X, Math.min(left, maxLeft)))}px`, top: `${Math.round(top)}px` };
 }
 
 watch(hoverIndex, async () => {
@@ -278,7 +296,8 @@ const colsSummary = computed(() => {
   color: var(--mk-surface);
   font-size: var(--mk-fs-micro);
   line-height: 1.5;
-  white-space: normal;
+  /* R21：tip 文案自带两行（日期/成本、Token/调用/失败）；pre-line 保留换行，避免折行后第二行以孤立 · 开头。 */
+  white-space: pre-line;
   text-align: left;
   pointer-events: none;
   box-shadow: var(--wf-shadow-raised);

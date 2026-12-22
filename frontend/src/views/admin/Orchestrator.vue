@@ -101,7 +101,7 @@
               <span class="orch-legend__item" title="学情闭环：底座向主干反向校准"><i class="orch-legend__line orch-legend__line--base" aria-hidden="true"></i>闭环</span>
               <span class="orch-legend__item" title="仿真注入：虚拟学习者旁路驱动"><i class="orch-legend__line orch-legend__line--bypass" aria-hidden="true"></i>旁路</span>
             </div>
-            <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle" data-testid="orch-node-count">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点</span>
+            <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle" data-testid="orch-node-count">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点<template v-if="skillCountRecon.directory">（Skill 目录 {{ skillCountRecon.directory }} 个）</template></span>
           </div>
         </div>
         <!-- R18 节点数对账：编排节点（阶段挂载去重）与 Skill 目录不是同一集合，但必须能逐项对上。

@@ -226,7 +226,7 @@
         <div class="mk-card__head">
           <h3 class="mk-card__title">{{ skillTableTitle }}</h3>
           <div class="mk-card__head-right">
-            <span class="mk-card__meta">{{ bySkill.length }} 个 Skill</span>
+            <span class="mk-card__meta" :title="skillScopeHintOf(directorySkillIds, directoryReady)">{{ skillScopeMetaOf(bySkill, directorySkillIds, directoryReady) }}</span>
             <!-- 未配置单价是可执行的配置缺口：与「调用成本」卡同落点，直接去补单价 -->
             <button v-if="skillAllUnpriced" type="button" class="mk-badge mk-badge--muted tc-unpriced" @click="goModelConfig">均未配置单价</button>
             <button v-else-if="skillUnpriced > 0" type="button" class="mk-badge mk-badge--muted tc-unpriced" @click="goModelConfig">{{ skillUnpriced }} 个未配置单价</button>
@@ -273,7 +273,7 @@
             <!-- Skill 列用**英文原名**（注册表 id，2026-11-10 用户要求）：
                  这列是「哪条链」的对号入座，执行日志、字段路由、Prompt 文件里都是这个 id；
                  中文显示名退到 title（需要认读时再看）。 -->
-            <span class="tc-st__name" role="cell"><strong class="mono-id" :title="r.display || r.key">{{ r.key }}</strong></span>
+            <span class="tc-st__name" role="cell"><strong class="mono-id" :title="r.display || r.key">{{ r.key }}</strong><span v-if="skillScope(r) === 'out' || skillScope(r) === 'orchestrator'" class="tc-scope-badge" :title="skillScopeTitleOf(r.key, directorySkillIds, directoryReady)">{{ skillScopeLabelOf(r.key, directorySkillIds, directoryReady) }}</span></span>
             <span class="tc-st__num num-tabular" role="cell">{{ r.calls.toLocaleString() }}</span>
             <span class="tc-st__num num-tabular" role="cell">{{ fmtTokens(r.tokens) }}</span>
             <!-- 输入 / 缓存命中 / 输出三列各自独立（2026-12-04）：此前「含缓存」贴在输入格里，
@@ -351,7 +351,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intent, tokenCostCacheKey, tokenCostFilters } from './store'
 import { isPageCacheFresh, markPageFetched, liveRefreshSeq } from './live'
-import { adminTokenCostApi } from '@/api/adminApi'
+import { adminSkillsApi, adminTokenCostApi } from '@/api/adminApi'
+import { directoryIdsFromSkillItems, skillScopeHintOf, skillScopeLabelOf, skillScopeMetaOf, skillScopeOf, skillScopeTitleOf } from './tokenCostSkillScope'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import OvBars from './OvBars.vue'
 import TcRankTable, { type RankRow } from './TcRankTable.vue'
@@ -487,6 +488,19 @@ interface SkillCostRow extends RankRow {
 const bySkill = ref<SkillCostRow[]>([])
 const byUser = ref<RankRow[]>([])
 const byModel = ref<RankRow[]>([])
+
+/* R21：成本明细按真实 LLM 调用方归因，天然含目录外 handler-only/实验/编排器；拉目录后逐行标出。 */
+const directorySkillIds = ref<Set<string>>(new Set())
+const directoryReady = ref(false)
+async function loadSkillDirectory() {
+  try {
+    const res = await adminSkillsApi.getSkills({ range: '7d' })
+    const body = res.data?.data ?? res.data ?? {}
+    directorySkillIds.value = directoryIdsFromSkillItems(Array.isArray(body) ? body : body.skills || body.items || [])
+    directoryReady.value = true
+  } catch { /* 目录拉取失败不阻断成本页；徽标退回「调用方」 */ }
+}
+const skillScope = (r: SkillCostRow) => skillScopeOf(r.key, directorySkillIds.value, directoryReady.value)
 
 /** Skill 排行默认展示行数；超出可一键展开全部 */
 const skillLimit = 6
@@ -1005,6 +1019,7 @@ async function load(force = false) {
     loadedKey.value = key
     statsAt.value = appClockLabel({ generatedAt: (body as Summary | null)?.generatedAt, timeZone: (body as Summary | null)?.timeZone })
     markPageFetched(key)
+    void loadSkillDirectory()
   } catch {
     if (seq !== loadSeq) return
     loadFailed.value = true
@@ -1233,7 +1248,7 @@ const trendCols = computed(() => trendModel.value.cols)
 .tc-skilltable__row:hover { background: var(--mk-table-row-hover-bg); }
 /* EG19：行可键盘聚焦，补可见焦点环（与 vl-cell--click:focus-visible 同判例） */
 .tc-skilltable__row:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
-.tc-st__name { min-width: 0; }
+.tc-st__name { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .tc-st__name strong {
   display: block;
   font-size: var(--mk-admin-fs-body);
@@ -1300,3 +1315,4 @@ html[data-theme='dark'] {
   .tc-st__share { grid-template-columns: minmax(0, 1fr) 64px; }
 }
 </style>
+<style scoped src="./tokenCostScope.css"></style>
