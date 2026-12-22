@@ -94,6 +94,33 @@ export function normalizeCandidateLabel(value: unknown): string {
   return String(value ?? '').trim().normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 }
 
+/**
+ * 锚点匹配键（2026-12-22 R19）：仅用于 `anchorKc` ↔ 现有概念名/节点名的**精确**比对，
+ * 不用于候选身份（candidateId/label 去重仍用 normalizeCandidateLabel）。
+ *
+ * 在 NFKC + 小写 + 去空白之外，再吃掉模型转述概念名时常见的装饰差异：
+ * - 书名号/引号/括号包裹（《概念》/「概念」/“概念”）与两端标点；
+ * - 前置序号（「1. 概念」「（2）概念」「① 概念」「第三点：概念」）；
+ * - 零宽字符。
+ * 不做包含/相似/编辑距离匹配——归一后仍必须整串相等；候选=2 个以上不同节点时不猜（见 graph resolver）。
+ */
+export function normalizeAnchorMatchKey(value: unknown): string {
+  let text = String(value ?? '').trim().normalize('NFKC').toLowerCase();
+  if (!text) return '';
+  text = text.replace(/[\u200B-\u200D\uFEFF]/g, '');
+  // 前置序号：1. / 1、/ (1) / （1） / ① / 第三点： / 一、 等。
+  // 必须带分隔符或量词后缀才剥，避免误伤「3D 打印」「第一性原理」这类正常概念名。
+  text = text.replace(/^(?:第\s*[0-9一二三四五六七八九十百]+\s*(?:[章节部分课讲点条项]\s*[、，,.:：\-—]?\s*|[、，,.:：\-—]\s*)|[(（]\s*[0-9一二三四五六七八九十]+\s*[)）]\s*|[0-9一二三四五六七八九十]+\s*[、，,.:：)）]\s*|[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳]\s*)+/g, '');
+  // 装饰性引号/书名号/括号与端点标点（只在两端剥，避免吃掉概念名内部有意义的字符）
+  let previous = '';
+  while (text !== previous) {
+    previous = text;
+    text = text.replace(/^[\s"'“”‘’「」『』《》〈〉【】\[\]()（）]+/, '').replace(/[\s"'“”‘’「」『』《》〈〉【】\[\]()（）]+$/, '');
+    text = text.replace(/^[。.!！?？:：;；,，、·•]+/, '').replace(/[。.!！?？:：;；,，、·•]+$/, '');
+  }
+  return text.replace(/\s+/g, '');
+}
+
 export function parseEmergentKcCandidatePayload(payload: unknown): EmergentKcCandidatePayload | null {
   try {
     const record = typeof payload === 'string' ? JSON.parse(payload) as unknown : payload;

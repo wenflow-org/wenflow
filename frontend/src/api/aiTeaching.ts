@@ -1,6 +1,6 @@
 import api, { AI_REQUEST_TIMEOUT } from '../utils/api';
 import { streamSsePost } from '../utils/sse';
-import { runFinalizeSessionReliably } from './teachingFinalizeReliable';
+import { FINALIZATION_REQUEST_TIMEOUT_MS, runFinalizeSessionReliably } from './teachingFinalizeReliable';
 import type {
   ActiveSessionInfo, CheckpointSubmitPayload, CheckpointSubmitResult, EndSessionResponse, FinalizationResult,
   FinalizeSessionRequest, LearningState, MessageResult, PeerMessageResult, RegenerateWrapupResponse,
@@ -317,8 +317,11 @@ export const aiTeachingAPI = {
   async finalizeSession(
     sessionId: string, payload: FinalizeSessionRequest, operationId = finalizationKey()
   ): Promise<FinalizationResult> {
+    // 2026-12-22 R19：不能用 AI_REQUEST_TIMEOUT(300s)——它比后端 wrapup 预算短，超时断开连接会
+    // 经 acp-context 的 res.close→abortSignal 把服务端正在跑的 wrapup 中止并让重试继承已中止上下文。
+    // 超时必须覆盖后端首试+重试（teaching-session-end.ts 的 540s）。
     const result = await api.post(`/ai-teaching/sessions/${sessionId}/finalize`, payload, {
-      timeout: AI_REQUEST_TIMEOUT, headers: { 'Idempotency-Key': operationId }
+      timeout: FINALIZATION_REQUEST_TIMEOUT_MS, headers: { 'Idempotency-Key': operationId }
     });
     return result.data || result;
   },

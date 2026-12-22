@@ -114,6 +114,27 @@ interface WrapupSkillOutput {
   runtimeEnvelope?: SessionWrapupResult['runtimeEnvelope'];
 }
 
+/**
+ * 收束 wrapup 的硬预算（2026-12-22 R19 结算卡死修复）。
+ *
+ * 背景：complete_task 在会话未关闭时会先同步跑完整条 endSession（含 wrapup LLM），
+ * 之后才 claim 任务结算。旧实现首试 480s + 重试 240s + 归因 90s = 最坏 810s，而
+ * 前端 reliable deadline 只有 660s、finalize POST 的 axios 超时只有 300s——
+ * 前者会先判「结算未完成」而服务端还在跑；后者更糟：POST 超时断开触发 acp-context
+ * 的 res.close → abortSignal，把正在跑的 wrapup 中止，随后的重试也继承同一个已中止
+ * 的上下文立即失败 → 总结被降级为 fallback。
+ *
+ * 这里把首试/重试/归因三段时间统一收紧到可预期预算内：
+ *   360s + 120s + 60s = 540s，加上收束前后的常规开销仍 < 前端 finalize POST 超时
+ *   （600s）与 reliable deadline（720s），保证最坏情况下也是服务端先落 fallback、
+ *   前端仍能收到 taskCompletion=completed，而不是两边各说各话。
+ */
+export const WRAPUP_FIRST_ATTEMPT_TIMEOUT_MS = 360_000;
+export const WRAPUP_RETRY_TIMEOUT_MS = 120_000;
+export const REPLAN_ATTRIBUTION_TIMEOUT_MS = 60_000;
+export const END_SESSION_WRAPUP_BUDGET_MS = WRAPUP_FIRST_ATTEMPT_TIMEOUT_MS + WRAPUP_RETRY_TIMEOUT_MS;
+export const END_SESSION_WORST_CASE_MS = END_SESSION_WRAPUP_BUDGET_MS + REPLAN_ATTRIBUTION_TIMEOUT_MS;
+
 export function buildShadowHardSignals(report: unknown): SessionHardSignals | null {
   if (!report || typeof report !== 'object') return null;
   const record = report as { evidence?: unknown; met?: unknown };
@@ -344,13 +365,13 @@ export async function endSession(
     ]);
     try {
       try {
-        wrapupOutput = await runWrapupAttempt(480_000);
+        wrapupOutput = await runWrapupAttempt(WRAPUP_FIRST_ATTEMPT_TIMEOUT_MS);
       } catch (firstError) {
         logger.warn('[AITeaching] 课后产出生成异常，重试一次后再降级', {
           sessionId,
           firstAttemptError: firstError instanceof Error ? firstError.message : String(firstError),
         });
-        wrapupOutput = await runWrapupAttempt(240_000);
+        wrapupOutput = await runWrapupAttempt(WRAPUP_RETRY_TIMEOUT_MS);
       }
   } catch (error) {
     wrapupFallbackReason = degradationCause(error);
@@ -729,7 +750,7 @@ export async function endSession(
       const attribution = await Promise.race([
         attributeWithScope(),
         new Promise<null>((resolve) => {
-          const timer = setTimeout(() => resolve(null), 90_000);
+          const timer = setTimeout(() => resolve(null), REPLAN_ATTRIBUTION_TIMEOUT_MS);
           if (typeof timer === 'object' && timer && 'unref' in timer) timer.unref();
         }),
       ]).catch((error) => {

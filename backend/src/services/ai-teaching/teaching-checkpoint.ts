@@ -34,6 +34,7 @@ import {
 // board-state 不 import 本模块，无循环依赖。
 import { describeBoardForTeacher, markSupersededBoardFigures } from './board-state';
 import { countTeachingAssistantTurns, isMainTeachingAssistantMessage, lastMainAssistantMessage } from './teaching-main-transcript';
+import { sanitizeLearnerWordingDeep } from './learner-wording';
 
 /** 检查点历史行的松散存储形状（JSON 列，字段按写入时实际可能缺省） */
 type CheckpointHistoryRow = {
@@ -1103,7 +1104,9 @@ export function projectMessagesForClient<T extends object>(messages: T[]): T[] {
     const { promptDebug, peerDebug, ...rest } = message as unknown as Record<string, unknown>;
     void promptDebug;
     void peerDebug;
-    return rest as unknown as T;
+    // 2026-12-22 R19：学员出口去掉模型复述的内部审校用语（「待审校的试教材料」「示例材料」
+    // 「truthCard」…）；存量会话也生效。只改展示文案，不改原消息/证据/评分。
+    return sanitizeLearnerWordingDeep(rest) as unknown as T;
   });
   // 旧板版本只加 supersededBy 标记，不删 spec：前端据此折叠，离线审计仍拿到当时的真实快照。
   const marked = markSupersededBoardFigures(

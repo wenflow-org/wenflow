@@ -16,56 +16,55 @@
           <div v-if="durationStat" class="finish__stats">
             <span><b>{{ durationStat.value }}</b>{{ durationStat.label }}</span>
           </div>
-          <!-- 证据派生四标签（C3，2026-12-21）：只读 learner_evidence(transfer:evidence) 投影，不是 lessonReport 换算；
-               covered 只叫「覆盖」；未掌握/待复测按 blocked reason 如实显示；met 仍 advisory，不因本卡改门。
-               无真值表（旧后端/加载失败/未命中）时保留原契约口径：covered 只能叫「已覆盖」，不得冒充「独立完成」。 -->
-          <div v-if="hasTruthTable" class="finish__truth" data-testid="finish-truth-table">
+          <!-- 掌握数（2026-12-22 R19）：与课内要点条、学习反馈页同源（displayMasteredCount / knowledgePoints.length）。
+               不再读证据真值表的 mastered：那是「≥24h 后再次独立答对」的长期确认口径，truthCard 默认 draft 时恒为 0，
+               正是完成弹窗 0/2 与课内/反馈页 2/2 打架的来源。 -->
+          <p v-if="masteryTotal > 0" class="finish__mastery" data-testid="finish-mastery">
+            <span>已掌握要点 <b>{{ masteryMastered }}/{{ masteryTotal }}</b></span>
+          </p>
+          <!-- 作答记录（可选）：只有真值表里确实有可计入的作答时才展示；内部审校态/字段名一律不下发到学员文案。
+               无真值表、或没有可计入作答（如 truthCard 仍为 draft）时回退课堂契约口径（已覆盖 + 独立证据）。 -->
+          <div v-if="showEvidenceSummary" class="finish__truth" data-testid="finish-truth-table">
             <p class="finish__truth-labels">
-              <span>覆盖 {{ truthTotals.covered }}/{{ truthTotals.total }}</span>
-              <span>· 独立 {{ truthTotals.independent }}/{{ truthTotals.total }}</span>
-              <span>· 已学会 {{ truthTotals.learned }}/{{ truthTotals.total }}</span>
-              <span>· 已掌握 {{ truthTotals.mastered }}/{{ truthTotals.total }}</span>
-              <button type="button" class="finish__truth-refresh" @click="emit('refresh-evidence')">刷新证据</button>
+              <span>已练到 {{ truthTotals.covered }}/{{ truthTotals.total }}</span>
+              <span>· 独立答对 {{ truthTotals.independent }}/{{ truthTotals.total }}</span>
+              <span v-if="truthTotals.mastered > 0">· 已巩固 {{ truthTotals.mastered }}/{{ truthTotals.total }}</span>
+              <button type="button" class="finish__truth-refresh" @click="emit('refresh-evidence')">刷新记录</button>
             </p>
-            <p v-if="truthBlockedSummary" class="finish__truth-blocked" role="note">
-              待完成：{{ truthBlockedSummary }}
-            </p>
+            <p v-if="truthHint" class="finish__truth-hint" role="note">{{ truthHint }}</p>
             <details class="finish__evidence">
-              <summary>证据卡（{{ truthKcs.length }} 个要点）</summary>
+              <summary>作答记录（{{ truthKcs.length }} 个要点）</summary>
               <ul class="finish__evidence-list">
                 <li v-for="kc in truthKcs" :key="kc.kcId" class="finish__evidence-kc">
                   <p class="finish__evidence-head">
                     <b>{{ kc.kcName || kc.kcId }}</b>
                     <span class="finish__evidence-tags">
-                      <span :class="['finish__tag', kc.covered ? 'is-on' : '']">覆盖</span>
-                      <span :class="['finish__tag', kc.independent ? 'is-on' : '']">独立</span>
-                      <span :class="['finish__tag', kc.learned ? 'is-on' : '']">已学会</span>
-                      <span :class="['finish__tag', kc.mastered ? 'is-on' : '']">已掌握</span>
+                      <span :class="['finish__tag', kc.covered ? 'is-on' : '']">已练到</span>
+                      <span :class="['finish__tag', kc.independent ? 'is-on' : '']">独立答对</span>
+                      <span :class="['finish__tag', kc.mastered ? 'is-on' : '']">已巩固</span>
                     </span>
                   </p>
-                  <p v-if="kc.blockedReasons?.length" class="finish__evidence-blocked">
-                    {{ kc.blockedReasons.map((r) => r.message).join('；') }}
-                  </p>
+                  <p v-if="kcHint(kc)" class="finish__evidence-blocked">{{ kcHint(kc) }}</p>
                   <ul v-if="kc.evidence?.length" class="finish__evidence-rows">
                     <li v-for="ev in kc.evidence" :key="ev.evidenceId" :class="['finish__evidence-row', { 'is-uncounted': !ev.counted }]">
                       <q v-if="ev.quoteText" class="finish__evidence-quote">{{ ev.quoteText }}</q>
                       <span class="finish__evidence-meta">{{ cardMeta(ev) }}</span>
                     </li>
                   </ul>
-                  <p v-else class="finish__evidence-empty">暂无该要点的迁移证据</p>
+                  <p v-else class="finish__evidence-empty">暂无该要点的作答记录</p>
                 </li>
               </ul>
             </details>
             <p v-if="truthNotice" class="finish__truth-note">{{ truthNotice }}</p>
           </div>
-          <!-- 无真值表时保留原契约口径（覆盖只叫已覆盖；独立证据另列）。 -->
-          <p v-else-if="lessonContract && contractCoreKcs.length" class="finish__contract">
+          <!-- 没有可计入作答时保留原契约口径（覆盖只叫已覆盖；独立证据另列）。 -->
+          <p v-if="!showEvidenceSummary && lessonContract && contractCoreKcs.length" class="finish__contract">
             本课重点：已覆盖 {{ contractCoveredCount }}/{{ contractCoreKcs.length }}
             <template v-if="lessonReport"> · 独立证据：{{ independentProgressLabel }}</template>
             <template v-if="lessonReport?.overloadDowngraded"> · 已按负荷保护放宽完成要求</template>
             <template v-if="contractParkingLot.length"> · 课后待探索 {{ contractParkingLot.length }} 个问题</template>
           </p>
-          <p v-if="hasTruthTable && lessonContract && contractCoreKcs.length && (lessonReport?.overloadDowngraded || contractParkingLot.length)" class="finish__contract">
+          <p v-if="showEvidenceSummary && lessonContract && contractCoreKcs.length && (lessonReport?.overloadDowngraded || contractParkingLot.length)" class="finish__contract">
             <template v-if="lessonReport?.overloadDowngraded">已按负荷保护放宽完成要求</template>
             <template v-if="lessonReport?.overloadDowngraded && contractParkingLot.length"> · </template>
             <template v-if="contractParkingLot.length">课后待探索 {{ contractParkingLot.length }} 个问题</template>
@@ -112,8 +111,11 @@ const props = defineProps<{
   contractCoreKcs: Array<{ id?: string; kcId?: string; name?: string }>;
   contractCoveredCount: number;
   lessonReport: LessonReport | null;
-  /** C3：证据派生真值表（只读投影）。缺省/null 时回退原契约口径；不影响 met/收束。 */
+  /** C3：证据派生真值表（只读投影，仅用于「作答记录」参考）。缺省/null 时回退原契约口径；不影响 met/收束。 */
   truthTable?: EvidenceTruthTableView | null;
+  /** 与课内要点条 / 学习反馈页同源的掌握数（displayMasteredCount 与 knowledgePoints.length）。 */
+  masteredCount?: number;
+  totalCount?: number;
   independentProgressLabel: string;
   contractParkingLot: Array<{ at?: string; topic?: string }>;
   isDialoguePhase: boolean;
@@ -139,12 +141,16 @@ const summaryText = computed(() => {
   if (!raw || /^本次学习记录生成遇到问题/.test(raw)) return '这次学习已经记录，详细总结可在学习反馈中查看。';
   return raw;
 });
-/* 浮层只保留「用时」这一个数字；掌握数/对话数等放学习反馈，避免一行三组数字互相抢。 */
+/* 浮层只保留「用时」这一个数字；掌握数另起一行与课内/反馈页对齐，对话数等放学习反馈，避免一行多组数字互相抢。 */
 const durationStat = computed(() => props.finishStats.find((s) => s.label === '分钟') || null);
 
-/* ---------- C3：证据派生四标签 + 证据卡 ----------
-   只展示后端只读投影的 learner_evidence(transfer:evidence) 结果（覆盖/独立/已学会/已掌握 + blocked reason）；
-   不从这里反推 met、不把覆盖当独立、不把待审校/待复测显示成「没学会」。 */
+/* ---------- 掌握数 + 作答记录（2026-12-22 R19 口径修复） ----------
+   掌握数不再读证据真值表的 mastered：它统计的是「≥24h 后再次独立答对」的长期确认，
+   且 truthCard 默认 draft 时恒为 0（本地第 2 课实测：课内看板 2/2、真值表全 0）——
+   直接展示就会与课内要点条 / 学习反馈页打架。这里改用父级传入的 displayMasteredCount /
+   knowledgePoints.length（与课内、反馈页同一平台掌握口径）。
+   真值表只作「作答记录」参考：内部审校态/字段名（truthCard、待审校、待证据…）一律翻译成
+   学员能理解的话；没有可计入作答时整块不展示，回退课堂契约口径（已覆盖 + 独立证据）。 */
 const hasTruthTable = computed(() => Array.isArray(props.truthTable?.kcs) && props.truthTable!.kcs.length > 0);
 const truthKcs = computed<EvidenceTruthTableKc[]>(() => (hasTruthTable.value ? props.truthTable!.kcs : []));
 const truthTotals = computed(() => {
@@ -162,64 +168,105 @@ const truthTotals = computed(() => {
     mastered: count('mastered'),
   };
 });
-const truthBlockedSummary = computed(() => {
-  const top = Array.isArray(props.truthTable?.blockedReasons) ? props.truthTable!.blockedReasons! : [];
-  if (top.length > 0) {
-    return top
-      .map((r) => `${r.message}${typeof r.count === 'number' && r.count > 1 ? ` ×${r.count}` : ''}`)
-      .join('；');
-  }
-  const seen = new Map<string, { message: string; count: number }>();
-  for (const kc of truthKcs.value) {
-    for (const r of kc.blockedReasons || []) {
-      const current = seen.get(r.code);
-      if (current) current.count += 1;
-      else seen.set(r.code, { message: r.message, count: 1 });
+const masteryTotal = computed(() => {
+  const fromProps = Number(props.totalCount);
+  if (Number.isFinite(fromProps) && fromProps > 0) return fromProps;
+  return hasTruthTable.value ? truthTotals.value.total : 0;
+});
+const masteryMastered = computed(() => {
+  const raw = props.masteredCount;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, Math.min(masteryTotal.value || raw, raw));
+  return hasTruthTable.value ? truthTotals.value.learned : 0;
+});
+/** 只有真值表里确实有可计入作答时才展示「作答记录」；否则回退课堂契约口径。 */
+const showEvidenceSummary = computed(() => hasTruthTable.value && truthTotals.value.covered > 0);
+
+/** 内部阻断码 → 学员能看懂的一句话（绝不透出 truthCard/待审校/待证据等内部词）。 */
+const LEARNER_REASON_TEXT: Record<string, string> = {
+  'no-transfer-evidence': '还没留下可计入的作答记录',
+  'evidence-needs-review': '部分作答还在确认中，暂未计入本次统计',
+  'truthcard-not-verified': '部分要点的表述还在核对，暂未计入本次统计',
+  'truthcard-disputed': '部分要点的表述还在核对，暂未计入本次统计',
+  'evidence-unavailable': '本次作答评估暂不可用，这不代表你没学会',
+  'covered-not-independent': '目前只有带提示的作答，再独立答对一次就能记为已学会',
+  'far-evidence-missing': '再在新情境里独立答对一次，就能记为已学会',
+  'wrong-concept-open': '还有一个错误概念需要先修正',
+  'delayed-confirmation-pending': '已学会的要点隔天再独立答对一次，就会记为已巩固',
+  'delayed-confirmation-due': '已到复习确认时间，再做对一次就能记为已巩固',
+  'evidence-not-counted': '部分作答未计入本次统计',
+};
+const learnerReasonText = (code: string | undefined | null): string => {
+  const key = String(code || '');
+  return LEARNER_REASON_TEXT[key] || '部分作答未计入本次统计';
+};
+const uniqueCodes = (lists: Array<Array<{ code?: string }> | undefined>): string[] => {
+  const out: string[] = [];
+  for (const list of lists) {
+    for (const item of list || []) {
+      const code = String(item?.code || '');
+      if (code && !out.includes(code)) out.push(code);
     }
   }
-  return Array.from(seen.values())
-    .map((r) => `${r.message}${r.count > 1 ? ` ×${r.count}` : ''}`)
-    .join('；');
+  return out;
+};
+const truthHint = computed(() => {
+  if (!showEvidenceSummary.value) return '';
+  const top = Array.isArray(props.truthTable?.blockedReasons) ? props.truthTable!.blockedReasons! : [];
+  const codes = top.length
+    ? uniqueCodes([top])
+    : uniqueCodes(truthKcs.value.map((kc) => kc.blockedReasons || []));
+  return Array.from(new Set(codes.map(learnerReasonText))).join('；');
 });
+function kcHint(kc: EvidenceTruthTableKc): string {
+  const codes = uniqueCodes([kc.blockedReasons || []]);
+  return Array.from(new Set(codes.map(learnerReasonText))).join('；');
+}
 const truthNotice = computed(() => {
   const bits: string[] = [];
   const pending = Number(props.truthTable?.totals?.needsReviewRows || 0);
   const ignored = Number(props.truthTable?.totals?.ignoredRetentionProbeRows || 0);
-  if (pending > 0) bits.push(`另有 ${pending} 条证据待审校/复核，未计入四标签`);
-  if (ignored > 0) bits.push(`24–72h 保持探针 ${ignored} 条不计入掌握`);
+  if (pending > 0) bits.push(`另有 ${pending} 条作答还在确认中，暂未计入本次统计`);
+  if (ignored > 0) bits.push(`课后复习作答 ${ignored} 条不计入本节统计`);
   return bits.join('；');
 });
-const LEVEL_LABELS: Record<string, string> = { far: '未见情境 far', near: '同情境 near', restate: '复述 restate', none: '无 none' };
+const LEVEL_LABELS: Record<string, string> = { far: '新情境', near: '同情境', restate: '复述', none: '未作答' };
 const INDEPENDENCE_LABELS: Record<string, string> = {
-  spontaneous: '自发 spontaneous', open_invite: '邀答 open_invite', cued: '提示后 cued', none: '无 none', scaffolded: 'scaffolded', told: 'told',
+  spontaneous: '自发作答', open_invite: '邀请后独立作答', cued: '提示后作答', none: '未独立作答', scaffolded: '扶助作答', told: '被告知答案',
 };
 const NOT_COUNTED_LABELS: Record<string, string> = {
-  'evidence-needs-review': '待审校/复核',
-  'truthcard-not-verified': 'truthCard 未验证',
-  'truthcard-disputed': 'truthCard 有争议',
+  'evidence-needs-review': '还在确认中',
+  'truthcard-not-verified': '要点核对中',
+  'truthcard-disputed': '要点核对中',
   'evidence-not-counted': '未计入',
   'wrong-concept-open': '含错误概念',
+  'no-transfer-evidence': '尚无记录',
+  'covered-not-independent': '仅有提示后作答',
+  'far-evidence-missing': '还缺新情境作答',
+  'delayed-confirmation-pending': '等待隔天确认',
+  'delayed-confirmation-due': '等待复习确认',
+  'evidence-unavailable': '评估暂不可用',
 };
 function cardMeta(ev: EvidenceTruthTableEvidenceCard): string {
   const bits: string[] = [];
-  bits.push(ev.level ? (LEVEL_LABELS[ev.level] || ev.level) : 'level 未记录');
-  bits.push(ev.independence ? (INDEPENDENCE_LABELS[ev.independence] || ev.independence) : 'independence 未记录');
-  if (typeof ev.confidence === 'number') bits.push(`置信 ${ev.confidence}`);
-  if (ev.counted) bits.push(ev.countedForIndependent ? '计入独立' : '计入覆盖');
+  if (ev.level) bits.push(LEVEL_LABELS[ev.level] || '已作答');
+  if (ev.independence) bits.push(INDEPENDENCE_LABELS[ev.independence] || '作答方式未记录');
+  if (ev.counted) bits.push(ev.countedForIndependent ? '计入独立答对' : '计入已练到');
   else {
-    const reasons = (ev.notCountedReasons || []).map((r) => NOT_COUNTED_LABELS[r] || r);
-    bits.push(reasons.length > 0 ? `未计入（${reasons.join('、')}）` : '未计入');
+    const reasons = Array.from(new Set((ev.notCountedReasons || []).map((r) => NOT_COUNTED_LABELS[r] || '未计入')));
+    bits.push(reasons.length > 0 ? `未计入本次统计（${reasons.join('、')}）` : '未计入本次统计');
   }
   return bits.join(' · ');
 }
-const hasFacts = computed(() => !!durationStat.value || hasTruthTable.value || !!(props.lessonContract && props.contractCoreKcs.length));
+const hasFacts = computed(() => !!durationStat.value || masteryTotal.value > 0 || showEvidenceSummary.value || !!(props.lessonContract && props.contractCoreKcs.length));
 </script>
 
 <style scoped>
+.finish__mastery { margin: 8px 0 0; font-size: 13px; }
+.finish__mastery b { font-weight: 600; }
 .finish__truth { margin-top: 10px; text-align: left; }
 .finish__truth-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0; font-size: 13px; }
 .finish__truth-refresh { margin-left: 4px; padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font-size: 12px; cursor: pointer; opacity: .75; }
-.finish__truth-blocked { margin: 6px 0 0; font-size: 12px; line-height: 1.5; opacity: .85; }
+.finish__truth-hint { margin: 6px 0 0; font-size: 12px; line-height: 1.5; opacity: .85; }
 .finish__evidence { margin-top: 8px; font-size: 12px; }
 .finish__evidence summary { cursor: pointer; opacity: .85; }
 .finish__evidence-list { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }

@@ -135,4 +135,17 @@ describe('长期状态四维：KTL = 学习负荷（高=坏）', () => {
     }
     expect(w.text()).not.toContain('NaN');
   });
+
+  it('R19：会话级 LSS/LF 也展示 0–100（2.5→25），与长期压力同尺度', () => {
+    const w = mountCard(wrapup({
+      evaluation: {
+        ...wrapup().evaluation,
+        sessionLss: 2.5, sessionLf: 2.5,
+      } as never,
+    }));
+    expect(card(w, '本节学习压力')!.value).toBe('25.0');
+    expect(card(w, '本节疲劳累积')!.value).toBe('25.0');
+    // 同值 25 在「学习压力」与「本节学习压力」上档位一致
+    expect(card(w, '本节学习压力')!.level).toBe(card(w, '学习压力')!.level);
+  });
 });

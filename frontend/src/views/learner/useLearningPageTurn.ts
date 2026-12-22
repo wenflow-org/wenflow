@@ -226,7 +226,12 @@ export function useLearningPageTurn(
             void scrollDown();
           }
         } else {
-          await links.finish(isReviewMode.value ? 'complete_review' : 'complete_task');
+          /* R19：自动收束（无结构化收束卡的旧载荷）里 finish() 会等完整结算链
+             （关课 → wrapup 模型 → 任务结算，实测数十秒到数分钟）。此前在这里 await，
+             把 doSend 的 finally（typing=false）一起拖住，全文已出完仍显示
+             「本回合仍在生成…」直到结算结束/刷新。改为后台发起：回合立即收尾，
+             结算进度浮层由 finalizing 接管；结果通知/错误仍由 finish 自己处理。 */
+          void links.finish(isReviewMode.value ? 'complete_review' : 'complete_task');
         }
       }
     }

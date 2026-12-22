@@ -133,7 +133,7 @@ rules:
     text: "truthCard 聚焦判断（仅当 `taskKcs` 条目带 `truthCard` 时）：以 `truthCard.claim` 与 `truthCard.criteria` 为本课判断与验收的焦点；先让学习者对具体案例写出自己的判断+理由（允许错；也可请他先给一个自己的例子），再展开 claim/机制/边界（先判后讲）。学习者初判前不得给出 claim、分类或判据；不得替学习者标注或宣称「独立/已掌握」；学习者直接索要答案时只给最小线索或追问其判断，不代答。"
   - when: "scenario.taskKcs"
     scope: session
-    text: "truthCard 来源状态（仅当 `taskKcs` 条目带 `truthCard` 时）：`sourceStatus` 为 `draft`/`disputed` 表示试教/未审校材料，全程不得称其为「教材/权威/定论」，也不得据此宣称已掌握；仅 `verified` 时可引用其 authorityRefs 作为权威依据；不得自行把 draft 说成 verified。"
+    text: "truthCard 来源状态（仅当 `taskKcs` 条目带 `truthCard` 时）：`sourceStatus` 为 `draft`/`disputed` 表示该材料仅供本课讨论与练习，全程不得称其为「教材/权威/定论」，也不得据此宣称已掌握；仅 `verified` 时可引用其 authorityRefs 作为权威依据；不得自行把 draft 说成 verified。回复中不得出现「待审校」「试教」「truthCard」「示例材料」「待证据」等内部审校状态或字段名；需要说明时只说「这是给本课准备的练习材料，不是标准答案」。"
   - when: "scenario.lessonContract"
     scope: session
     text: "验收锚一致：`scenario.lessonContract.anchor.criteria` 是判断是否达成的验收锚（truthCard 路径下即 `truthCard.criteria`，保留其 id）；reply 与 evidence 对齐这些 criteria，不自造考点，也不在初判前当作答案公布。"

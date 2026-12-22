@@ -8,7 +8,7 @@
  * 定义在 @/utils/learnerMetrics（纯定义，学习端组件也能引）；出处文案在 ../opsShared。
  */
 import { describe, expect, it, vi } from 'vitest';
-import { LEARNER_METRICS, LEARNER_METRIC_CODES, learnerMetric, toDisplayHundred, toneOfHundred } from '@/utils/learnerMetrics';
+import { LEARNER_METRICS, LEARNER_METRIC_CODES, learnerMetric, longTermMetricLevelOf, toDisplayHundred, toneOfHundred } from '@/utils/learnerMetrics';
 import { loadCaliber, panelScopeNote } from '../opsShared';
 
 describe('四读数共享口径', () => {
@@ -146,5 +146,16 @@ describe('刻度换算 toDisplayHundred / toneOfHundred（0–10 → 0–100）'
     expect(toneOfHundred('lsb', 0.5)).toBe('ok')
     expect(toneOfHundred('lsb', -7)).toBe('warn')
     expect(toneOfHundred('lsb', -35)).toBe('bad')
+  })
+})
+
+describe('R19：同值 58 的负荷 / 疲劳档位文案一致', () => {
+  it('KTL 58 与 LF 58 都叫「适中」；≤40 才叫「较低」，>60 疲劳才警戒', () => {
+    expect(longTermMetricLevelOf('ktl', 58).level).toBe('适中')
+    const lf58 = longTermMetricLevelOf('lf', 58)
+    expect(lf58.level).toBe('适中')
+    expect(lf58.tone).toBe('normal')
+    expect(longTermMetricLevelOf('lf', 40).level).toBe('较低')
+    expect(longTermMetricLevelOf('lf', 61).level).toBe('偏高')
   })
 })

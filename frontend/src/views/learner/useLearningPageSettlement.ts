@@ -11,6 +11,7 @@ import { aiTeachingAPI, type ExitTicket, type FinalizationResult } from '@/api/a
 import { toast } from '@/utils/toast';
 import { askConfirm } from '@/views/admin/useConfirm';
 import { END_WITHOUT_FINISH_LABEL, buildFinishConfirmCopy } from './closureGate';
+import { applyMasteredNamesToKnowledgePoints } from './learningKp';
 import type { AppRequestError, FinishAction, FinishOptions, LearningPageRuntime } from './learningPageRuntime';
 import type { LearningPageStage } from './useLearningPageStage';
 import type { LearningPageSession } from './useLearningPageSession';
@@ -49,7 +50,7 @@ export function useLearningPageSettlement(
     extensionMode,
   } = rt;
   const {
-    showSettleGate, pulseCheckpoint, masteredCount,
+    showSettleGate, pulseCheckpoint, displayMasteredCount,
     checkpoint, checkpointPassed, checkpointPending, finishMissingItems,
   } = stage;
   const {
@@ -71,8 +72,8 @@ export function useLearningPageSettlement(
     }
     finalizing.value = true;
     finishAction.value = action;
-    startSettleProgress(action === 'end_only' ? 'end' : 'complete', opts.enterEvaluation === true);
     try {
+      startSettleProgress(action === 'end_only' ? 'end' : 'complete', opts.enterEvaluation === true);
       // 结算前向前同步 revision：complete/end 的入口会先 abort 在途流式（不走 stopGeneration），
       // 同步兜住这条路径的陈旧 revision——finalize 无 STALE 自愈，409 后只能整单失败
       await syncRevisionFromServer();
@@ -90,6 +91,16 @@ export function useLearningPageSettlement(
       // 结算成功：此前若残留门禁提示（例如上一轮 409 后用户已补答），一并收掉
       settleBlock.value = null;
       const wrapup = r.wrapup;
+      /* 2026-12-22 R19：结算成功后把 wrapup.progress 已确认掌握的点同步回本地知识看板。
+         完成弹窗读的就是这里的 displayMasteredCount / knowledgePoints；结算前快照若落后于
+         最终 knowledgeState，会出现弹窗与反馈页（读最终看板）两个掌握数。只升不降，不改评分。 */
+      const masteredFromWrapup = [
+        ...(Array.isArray(wrapup?.progress?.newlyMastered) ? wrapup!.progress!.newlyMastered : []),
+        ...(Array.isArray(wrapup?.progress?.unchangedMastered) ? wrapup!.progress!.unchangedMastered : []),
+      ];
+      if (masteredFromWrapup.length) {
+        knowledgePoints.value = applyMasteredNamesToKnowledgePoints(knowledgePoints.value, masteredFromWrapup) as typeof knowledgePoints.value;
+      }
       // 收尾寄语兜底链：topicSummary → learningEvaluation → practiceAdvice → knowledgeSummary，
       // 最后才落「这次学习已经记录。」（避免 wrapup 缺字段时干巴巴收尾）
       wrapupText.value =
@@ -98,7 +109,7 @@ export function useLearningPageSettlement(
         wrapup?.summary?.practiceAdvice ||
         wrapup?.summary?.knowledgeSummary ||
         (knowledgePoints.value.length
-          ? `本次课堂已记录：掌握 ${masteredCount.value}/${knowledgePoints.value.length} 个知识点。详细总结可在学习反馈中查看。`
+          ? `本次课堂已记录：掌握 ${displayMasteredCount.value}/${knowledgePoints.value.length} 个知识点。详细总结可在学习反馈中查看。`
           : '本次课堂已记录，详细总结可在学习反馈中查看。');
       const stats: Array<{ label: string; value: string | number }> = [];
       if (wrapup?.progress?.newlyMastered?.length) stats.push({ label: '新掌握知识点', value: wrapup.progress.newlyMastered.length });
@@ -114,7 +125,7 @@ export function useLearningPageSettlement(
         stats.push({ label: '分钟', value: minutes });
         const userTurns = msgs.value.filter((m) => m.role === 'user').length;
         if (userTurns) stats.push({ label: '轮对话', value: userTurns });
-        if (knowledgePoints.value.length) stats.push({ label: '知识点', value: `${masteredCount.value}/${knowledgePoints.value.length}` });
+        if (knowledgePoints.value.length) stats.push({ label: '知识点', value: `${displayMasteredCount.value}/${knowledgePoints.value.length}` });
       }
       finishStats.value = stats;
       evaluationUrl.value = `/learn/${taskId.value}/evaluation/${session.value.sessionId}${pathId.value ? `?pathId=${encodeURIComponent(pathId.value)}` : ''}`;

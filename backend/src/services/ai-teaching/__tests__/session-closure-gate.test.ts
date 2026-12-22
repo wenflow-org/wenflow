@@ -3,7 +3,11 @@ import {
   buildClosureAudit,
   COMPLETION_GATE_RELEASE_KEY,
   evaluateSessionClosable,
+  isDanglingQuestionFragment,
+  isQuestionOrRequestText,
+  lastTeacherUtterance,
 } from '../teaching-closure'
+import { stripTrailingAskForCompletion } from '../teaching-turn-preparation'
 
 /**
  * #51 P-25：endSession 前机械门禁。放弃/异常终态豁免；检查点到顶后允许带错收束。
@@ -513,3 +517,58 @@ describe('#164 收束入口与回合门禁同源', () => {
     expect(decision.code).toBe('FINALIZATION_OPEN_QUESTION')
   })
 })
+
+// R19（2026-12-22）：老师以「……你会怎么回他？说说你的依据。」收尾时，旧 lastTeacherUtterance 只取
+// 最后一句（无问号）→ 把「说说你的依据。」写进 actionPlan；现在必须并回前一句题面。
+describe('R19 末问抽取：无问号短追问依赖前句，不得截成无上下文残句', () => {
+  const fullClosing = '你这一步把总耗时拆成分段相加，抓得很稳。\n\n'
+    + '顺着这个，假如朋友看到 Initial connection 加 SSL 有 80 多毫秒，你会怎么回他？说说你的依据。';
+
+  it('「……？说说你的依据。」→ 并回问句，返回完整题面；不写成孤立的「说说你的依据。」', () => {
+    const question = lastTeacherUtterance([
+      { role: 'user', content: '我先把各段相加。' },
+      { role: 'assistant', content: fullClosing },
+    ]);
+    expect(question).toBe('顺着这个，假如朋友看到 Initial connection 加 SSL 有 80 多毫秒，你会怎么回他？说说你的依据。');
+    expect(isDanglingQuestionFragment('说说你的依据。')).toBe(true);
+    expect(isQuestionOrRequestText('说说你的依据。')).toBe(true);
+    const audit = buildClosureAudit({
+      messages: [{ role: 'user', content: '我先把各段相加。' }, { role: 'assistant', content: fullClosing }],
+      teachingState: { awaitingLearnerResponse: true },
+    });
+    expect(audit.question).toBe(question);
+    const summary = appendClosureFollowUp({ actionPlan: ['下节课先练 Timing 分段。'], topicSummary: 'x' }, audit);
+    expect(summary.actionPlan[0]).toBe(`待验证：${question}`);
+    expect(summary.actionPlan[0]).not.toBe('待验证：说说你的依据。');
+  });
+
+  it('孤立短追问 / 纯陈述结尾 → 不冒充完整末问（返回 null，由通用说明兜底）', () => {
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '说说你的依据。' }])).toBeNull();
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '你先说这一句就行。' }])).toBeNull();
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '你刚才自己写出了系数，说明这个「凑出来」的画面你已经抓住了。' }])).toBeNull();
+  });
+
+  it('仍保留完整问句 / 请学员提交的要求（不误伤）', () => {
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '算得不错。那这一步为什么要先乘？' }]))
+      .toBe('那这一步为什么要先乘？');
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '核对完成。请更新后的 8 行标签发给我做最后确认。' }]))
+      .toContain('发给我');
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '数据很清晰。现在请回答下面的快速题，确认我们对忙闲倾向的判断：' }]))
+      .toContain('请回答');
+  });
+});
+
+describe('R19 完成轮剪除末尾追问：收束卡与未答新问互斥', () => {
+  it('整段只有追问 → 整段去掉；反馈 + 问句同段 → 只去掉问句，保留反馈', () => {
+    expect(stripTrailingAskForCompletion('你这一步抓得很稳。\n\n你会怎么回他？说说你的依据。'))
+      .toBe('你这一步抓得很稳。');
+    expect(stripTrailingAskForCompletion('你这一步抓得很稳。那如果分母换成 x-2，第一步会写什么条件？'))
+      .toBe('你这一步抓得很稳。');
+    expect(stripTrailingAskForCompletion('你会怎么回他？说说你的依据。')).toBe('');
+  });
+
+  it('非追问收尾（收束说明/下一步建议）原样保留', () => {
+    expect(stripTrailingAskForCompletion('这一节先收在这里，你可以点完成并结算，或者再练一会儿。'))
+      .toBe('这一节先收在这里，你可以点完成并结算，或者再练一会儿。');
+  });
+});

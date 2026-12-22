@@ -391,7 +391,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(15, 23, 42, 0.72);
+  background: rgba(15, 23, 42, 0.94);
   animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* 板书灯箱（全页唯一放大层，2026-12-05 走查）：标题栏 + 明确关闭键 + 遮罩/Esc 关闭。
@@ -402,7 +402,7 @@
   display: flex;
   flex-direction: column;
   width: calc(96vw / var(--vp-zoom, 1));
-  max-height: calc(88vh / var(--vp-zoom, 1));
+  max-height: calc(92vh / var(--vp-zoom, 1));
   overflow: hidden;
   background: var(--surface);
   border-radius: var(--wf-radius-xl);
@@ -427,7 +427,8 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 8px;
+  /* R19：底部留 24px，最后一条关系/图注滚动到底时不再贴边被裁半截。 */
+  padding: 8px 8px 24px;
 }
 .boardmodal__close {
   flex: none;

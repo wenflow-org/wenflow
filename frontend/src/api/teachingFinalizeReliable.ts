@@ -18,17 +18,31 @@
  */
 import type { FinalizationResult, FinalizeAction, FinalizeSessionRequest } from '@wenflow/contracts';
 
-export const FINALIZATION_RELIABLE_DEADLINE_MS = 660_000;
+/**
+ * 前端等待整条结算链的上限。必须**严格大于**后端 wrapup 最坏预算
+ * （teaching-session-end.ts：首试 360s + 重试 120s + 归因 60s = 540s）再加常规开销；
+ * 旧值 660s 会把 480+240+90=810s 的旧后端截断（前端先判失败、服务端仍在跑）。
+ * 2026-12-22 R19：后端预算收紧到 540s，POST 超时放到 600s，deadline 放到 720s。
+ */
+export const FINALIZATION_RELIABLE_DEADLINE_MS = 720_000;
+/**
+ * POST /finalize 自身的 axios 超时。旧实现复用 AI_REQUEST_TIMEOUT=300s：超时会
+ * **断开连接** → acp-context 的 res.close 触发 abortSignal → 正在跑的 wrapup LLM 被中止，
+ * 重试还继承同一个已中止上下文立即失败 → 总结被降级 fallback。必须覆盖后端 wrapup 预算（540s）。
+ */
+export const FINALIZATION_REQUEST_TIMEOUT_MS = 600_000;
 
 /** 「现在不可能成功、重试无意义」的服务端明确拒绝码（不做状态补偿，原样抛给用户看原文）。 */
 export const FINALIZATION_UNACTIONABLE_ERROR_CODES = new Set([
   'FINALIZATION_PENDING_CHECKPOINT',
   'FINALIZATION_OPEN_QUESTION',
   'FINALIZATION_LAST_CHECKPOINT_FAILED',
-  'FINALIZATION_SESSION_NOT_CLOSED',
-  'TEACHING_SESSION_STALE',
   'LESSON_CONTRACT_NOT_MET',
 ]);
+// 2026-12-22 R19：FINALIZATION_SESSION_NOT_CLOSED / TEACHING_SESSION_STALE 不再视为「不可行动」。
+// 二者都是并发竞态（收束/课堂状态刚被别的请求推进），旧实现直接整单失败；现在交给下方
+// 已有的「GET 对账 → 用服务端最新 revision + 新 Idempotency-Key 补偿一次」自愈，
+// 补偿一次仍失败才把原始错误抛给调用方。
 
 export function finalizationStepCompleted(result: FinalizationResult, action: FinalizeAction): boolean {
   if (action === 'end_only') {
@@ -58,6 +72,51 @@ export function finalizationErrorCode(error: unknown): string {
   const e = error as { code?: string; response?: { data?: { error?: { code?: string } | string } } } | null;
   const fromBody = e?.response?.data?.error;
   return String(e?.code || (typeof fromBody === 'string' ? fromBody : fromBody?.code) || '');
+}
+
+/**
+ * 结算失败时给用户看的人话（2026-12-22 R19）。
+ *
+ * 旧实现直接把后端内部码当错误文案（`课堂结算未完成：TASK_COMPLETION_FAILED`），
+ * 或只给一句「课堂结算遇到问题」。失败必须**看得懂**才知道要不要重试。
+ */
+export const FINALIZATION_FAILURE_COPY: Record<string, string> = {
+  TASK_COMPLETION_FAILED: '任务完成状态没有写成功',
+  FINALIZATION_TERMINAL_INCONSISTENCY: '任务完成状态核对未通过，需要人工核查',
+  FINALIZATION_LEASE_EXPIRED: '结算处理超时，服务端已释放本次操作',
+  FINALIZATION_LEASE_LOST: '结算操作被并发请求接管或超时',
+  FINALIZATION_PREVIOUSLY_FAILED: '同一结算请求此前已失败且不可重试',
+  FINALIZATION_IDEMPOTENCY_KEY_REUSED: '结算请求与已有请求不一致',
+  FINALIZATION_PERSISTENCE_FAILED: '结算结果保存失败',
+  FINALIZATION_PROVIDER_TIMEOUT: '生成学习总结超时',
+  FINALIZATION_PROVIDER_RATE_LIMITED: '生成学习总结被限流',
+  FINALIZATION_PROVIDER_UNAVAILABLE: '生成学习总结的上游服务暂时不可用',
+  FINALIZATION_PROVIDER_AUTH_INVALID: '生成学习总结的上游鉴权失败',
+  TEACHING_SESSION_STALE: '课堂状态刚刚更新过',
+  FINALIZATION_SESSION_NOT_CLOSED: '课堂还没有完成收束',
+  SESSION_FINALIZATION_FAILED: '课堂收束失败',
+};
+
+/** 明确重试也不会变好的失败码（重试只会重复同一笔错账/同一份冲突请求）。 */
+export const FINALIZATION_NON_RETRYABLE_CODES = new Set([
+  'FINALIZATION_TERMINAL_INCONSISTENCY',
+  'FINALIZATION_PREVIOUSLY_FAILED',
+  'FINALIZATION_IDEMPOTENCY_KEY_REUSED',
+  'FINALIZATION_ACTION_MODE_MISMATCH',
+]);
+
+/** 把错误码/原始 message 翻成可读失败原因；已带业务中文文案时原样保留。 */
+export function finalizationFailureCopy(code: string, fallback?: string): string {
+  const key = String(code || '').trim();
+  if (key && FINALIZATION_FAILURE_COPY[key]) return FINALIZATION_FAILURE_COPY[key];
+  const raw = String(fallback || '').trim();
+  if (raw && FINALIZATION_FAILURE_COPY[raw]) return FINALIZATION_FAILURE_COPY[raw];
+  if (raw) return raw;
+  return '课堂结束处理尚未完成';
+}
+
+export function isRetryableFinalizationFailure(code: string): boolean {
+  return !FINALIZATION_NON_RETRYABLE_CODES.has(String(code || '').trim());
 }
 
 /** 不把「已确认终态」的结果回退成较旧快照（POST 返回 completed 后 GET 偶发旧 body）。 */

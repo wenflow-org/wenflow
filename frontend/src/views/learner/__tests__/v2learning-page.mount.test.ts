@@ -484,6 +484,33 @@ describe('V2LearningPage 挂载回归', () => {
     w.unmount();
   });
 
+  it('R19：自动收束等待结算时，回合先收尾（不再拖着「本回合仍在生成…」）', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_done_slow',
+      revision: 2,
+      mode: 'new',
+      opening: { message: '我们开始吧。', question: '准备好了吗？' },
+    });
+    api.streamSendMessage.mockResolvedValue({
+      revision: 3,
+      aiResponse: '这节课到这儿就可以了。',
+      isCompletion: true,
+    });
+    // 结算链（wrapup LLM 等）很慢：一直不返回
+    api.finalizeSessionReliably.mockReturnValue(new Promise(() => {}));
+
+    const w = await mountPage();
+    await w.find('textarea').setValue('我明白了');
+    await w.find('[aria-label="发送"]').trigger('click');
+    await flushPromises();
+    await flushPromises();
+
+    // 结算浮层已接管；回合不再显示「本回合仍在生成…」
+    expect(w.find('.settle, .finish').exists()).toBe(true);
+    expect(w.text()).not.toContain('本回合仍在生成');
+    w.unmount();
+  });
+
   it('收束卡：完课信号不再自动结算，学员点「完成并结算」才 finalize', async () => {
     api.startSession.mockResolvedValue({
       sessionId: 's_close',

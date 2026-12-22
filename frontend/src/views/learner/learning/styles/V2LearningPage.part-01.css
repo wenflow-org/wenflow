@@ -147,6 +147,8 @@
   /* 阶段条通栏：它自己就是滚动区的顶栏，不能被内容列的 880 上限截成一条缝。 */
   .learn__body--with-board .tutor__scroll > .lessonbar { max-width: none; }
   .learn__body--with-board .tutor { height: 100%; min-height: 0; }
+  /* R19：有板书左栏时正文列右缘贴近视口，右下伴学球会压住发送/停止按钮边缘；抬到输入区上方。 */
+  .learn .learn__body--with-board .peerfab { bottom: 132px; }
   /* 页头与加宽后的正文列对齐：500 规则按 900 列居中，正文放到 1520 后会左移一截。 */
   .v2-page.learn .learn__head.learn__head--with-board {
     padding-left: max(30px, calc((100% - 1520px) / 2 + 30px));

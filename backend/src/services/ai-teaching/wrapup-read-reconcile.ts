@@ -6,7 +6,7 @@ type WrapupSummaryLike = {
   actionPlan: string[];
   [key: string]: unknown;
 };
-import { isDanglingQuestionFragment, lastTeacherUtterance } from './teaching-closure';
+import { isDanglingQuestionFragment, isQuestionOrRequestText, lastTeacherUtterance } from './teaching-closure';
 
 /**
  * 读侧收口（2026-12-19，LLM-CLASS-02 / LLM-CLASS-03）：把**历史上已落库**、口径不一致的 wrapup 投影
@@ -37,7 +37,8 @@ export function reconcileWrapupForRead<T extends Record<string, unknown> | null 
       changed = true;
     }
   }
-  if (summary && typeof summary === 'object' && Array.isArray(summary.actionPlan) && Array.isArray(context?.messages)) {
+  if (summary && typeof summary === 'object' && Array.isArray(summary.actionPlan)
+    && Array.isArray(context?.messages) && context.messages.length > 0) {
     const repaired = repairLegacyClosureFollowUp(summary, context.messages);
     if (repaired) {
       summary = repaired;
@@ -55,14 +56,19 @@ function repairLegacyClosureFollowUp(
   const items = summary.actionPlan;
   if (!Array.isArray(items) || !items.some((item) => typeof item === 'string' && item.startsWith('待验证：'))) return null;
   const rebuilt = lastTeacherUtterance(messages);
-  if (!rebuilt || isDanglingQuestionFragment(rebuilt)) return null;
+  const usable = !!rebuilt && !isDanglingQuestionFragment(rebuilt) && isQuestionOrRequestText(rebuilt);
   let changed = false;
   const actionPlan = items.map((item) => {
     if (typeof item !== 'string' || !item.startsWith('待验证：')) return item;
     const current = item.slice('待验证：'.length).trim();
-    if (!isDanglingQuestionFragment(current)) return item;
+    // 2026-12-22 R19：旧数据里两类坏项都修：① 缺上下文碎句（「说说你的依据。」）；
+    // ② 陈述句被误当「待验证问题」（「你刚才自己写出了系数…」）。
+    const currentUsable = !!current && !isDanglingQuestionFragment(current) && isQuestionOrRequestText(current);
+    if (currentUsable) return item;
+    const replacement = usable ? `待验证：${rebuilt}` : '待验证：最后提出的问题尚未得到学员回答';
+    if (replacement === item) return item;
     changed = true;
-    return `待验证：${rebuilt}`;
+    return replacement;
   });
   return changed ? { ...summary, actionPlan } : null;
 }

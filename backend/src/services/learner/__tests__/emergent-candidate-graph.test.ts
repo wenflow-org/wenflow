@@ -580,4 +580,36 @@ describe('A12 graph：NFKC 身份归一只用于 legacy id / anchorKc 精确映�
     expect(resolveEmergentCandidateAnchor({ anchorKc: 'ABC定义与' }, nodes))
       .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
   });
+
+  it('R19 anchorKc 归一：引号/书名号/序号/全角空白/端点标点可命中；kcId 可映射节点 id；撞名歧义不猜', () => {
+    const nodes: EmergentCandidateAnchorNode[] = [
+      { id: 'n_float', label: '浮点数精度' },
+      { id: 'n_chain', label: '因果链条' },
+      { id: 'kc-2', label: '控制体动量分析' },
+      { id: 'n_first', label: '第一性原理' },
+    ];
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '「浮点数精度」' }, nodes))
+      .toEqual({ anchorNodeId: 'n_float', anchorNodeLabel: '浮点数精度' });
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '《因果链条》' }, nodes))
+      .toEqual({ anchorNodeId: 'n_chain', anchorNodeLabel: '因果链条' });
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '1. 浮点数精度' }, nodes))
+      .toEqual({ anchorNodeId: 'n_float', anchorNodeLabel: '浮点数精度' });
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '浮点数　精度。' }, nodes))
+      .toEqual({ anchorNodeId: 'n_float', anchorNodeLabel: '浮点数精度' });
+    expect(resolveEmergentCandidateAnchor({ anchorKc: 'kc-2' }, nodes))
+      .toEqual({ anchorNodeId: 'kc-2', anchorNodeLabel: '控制体动量分析' });
+    // 序号归一不得误伤以「第一」开头的正常概念名
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '第一性原理' }, nodes))
+      .toEqual({ anchorNodeId: 'n_first', anchorNodeLabel: '第一性原理' });
+    // 歧义保护：两个不同节点归一后同名 → 不猜（宁可未锚定，不可锚错）
+    const ambiguous: EmergentCandidateAnchorNode[] = [
+      { id: 'n_a', label: '浮点数精度' },
+      { id: 'n_b', label: '《浮点数精度》' },
+    ];
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '「浮点数精度」' }, ambiguous))
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
+    // 仍不做包含/相似匹配
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '浮点数' }, nodes))
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
+  });
 });

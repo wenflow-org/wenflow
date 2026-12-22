@@ -177,7 +177,7 @@
               class="task__edit-lock"
             >微调中</span>
             <button type="button" v-else-if="task.id === currentTask?.id && canLearn" class="task__cta" @click="emit('start-learning', task.id)">
-              {{ task.status === 'in_progress' || hasProgress ? '继续学习' : '开始学习' }}
+              {{ task.status === 'in_progress' ? '继续学习' : '开始学习' }}
             </button>
             <button type="button" v-else-if="task.status === 'completed'" class="task__done-label" @click="emit('view-feedback', task)">查看反馈</button>
             <span v-else-if="taskCls(task) === 'locked'" class="task__lock-label visually-hidden">{{ taskLockReason(task) }}</span>
@@ -360,8 +360,7 @@ function stageLocked(stage: PathStageRow): boolean {
 }
 
 const allTasks = computed(() => props.stages.flatMap((stage) => stageTasks(stage)));
-/** 路径已有学习痕迹（完成过 / 正在学）：当前课次的按钮说「继续学习」，不再从零开始。 */
-const hasProgress = computed(() => allTasks.value.some((t) => t.status === 'completed' || t.status === 'in_progress'));
+/* R19：按钮动词只看这一课自己的状态——路径里前面课已完成，不代表未开始的下一课是「继续学习」。 */
 const allStagesOpen = computed(() => props.stages.length > 0 && props.stages.every((_, i) => props.openStages.includes(i)));
 
 /** 无阶段时的说明：生成中正向可理解、失败不冒充「准备中」、其余保留原空态。 */

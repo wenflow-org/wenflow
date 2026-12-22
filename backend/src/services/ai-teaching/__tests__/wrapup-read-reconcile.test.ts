@@ -76,4 +76,39 @@ describe('reconcileWrapupForRead（历史 completed 会话只读修正）', () =
     expect(reconcileWrapupForRead(source, { knowledgePoints: [], messages: [] })).toBe(source);
     expect(reconcileWrapupForRead(source, undefined)).toBe(source);
   });
+
+  // R19（2026-12-22）：真实 completed 会话里出现过 `待验证：说说你的依据。`（教师末句
+  // 「你会怎么回他？说说你的依据。」被旧 lastTeacherUtterance 只取末句）。读侧要补回完整问句。
+  it('R19：旧「待验证：说说你的依据。」按 messages 补全为「……你会怎么回他？说说你的依据。」', () => {
+    const summary: SessionWrapupSummary = {
+      ...legacyWrapup().summary,
+      actionPlan: [
+        '待验证：说说你的依据。',
+        '打开你自己博客的 Network 面板，找一张慢图，把各段毫秒数抄下来相加。',
+      ],
+    };
+    const legacy = { ...legacyWrapup(), summary };
+    const result = reconcileWrapupForRead(legacy, {
+      knowledgePoints: PLATFORM_POINTS,
+      messages: [
+        { role: 'user', content: '我先把各段耗时相加。' },
+        { role: 'assistant', content: '你这一步抓得很稳。\n\n顺着这个，假如朋友看到 Initial connection 加 SSL 有 80 多毫秒，你会怎么回他？说说你的依据。' },
+      ],
+    }) as ReturnType<typeof legacyWrapup>;
+    expect(result.summary.actionPlan[0]).toBe('待验证：顺着这个，假如朋友看到 Initial connection 加 SSL 有 80 多毫秒，你会怎么回他？说说你的依据。');
+    expect(result.summary.actionPlan[1]).toContain('Network 面板');
+  });
+
+  it('R19：旧「待验证：<纯陈述>」不是问题 → 无完整末问时落通用说明，不把陈述句当建议', () => {
+    const summary: SessionWrapupSummary = {
+      ...legacyWrapup().summary,
+      actionPlan: ['待验证：你刚才自己写出了系数，说明这个「凑出来」的画面你已经抓住了。'],
+    };
+    const legacy = { ...legacyWrapup(), summary };
+    const result = reconcileWrapupForRead(legacy, {
+      knowledgePoints: PLATFORM_POINTS,
+      messages: [{ role: 'assistant', content: '你刚才自己写出了系数，说明这个「凑出来」的画面你已经抓住了。' }],
+    }) as ReturnType<typeof legacyWrapup>;
+    expect(result.summary.actionPlan[0]).toBe('待验证：最后提出的问题尚未得到学员回答');
+  });
 });

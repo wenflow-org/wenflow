@@ -16,7 +16,7 @@ import type { LessonPhaseName, LessonPhaseStatePayload, LessonPhaseSummary } fro
 import { nowTime } from './learningChat';
 import { END_WITHOUT_FINISH_LABEL, resolveClosureGateCopy, shouldShowFinishGapBanner } from './closureGate';
 import { formatIndependentProgressLabel, isOverloadRelaxedReport, resolveEffectiveRequiredIndependent } from './lessonProgress';
-import { useKnowledgePanel } from './learningKp';
+import { countMasteredKnowledgePoints, useKnowledgePanel } from './learningKp';
 import type { LearningPageFrame } from './useLearningPageFrame';
 import type { LearningPageRuntime, SettleGate, TaskDetailPayload } from './learningPageRuntime';
 
@@ -467,21 +467,20 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
 
   const { masteredCount, weightedProgressPct } = useKnowledgePanel(knowledgePoints);
 
+  /* 掌握数唯一口径（2026-12-22 R19）：课内要点条 / 完成弹窗 / 学习反馈页共用
+     countMasteredKnowledgePoints（看板 mastered + 契约 independentKcs + 结算 wrapup.progress）。
+     旧实现把「平台看板 mastered」和「契约独立证据」分开算，弹窗又另读证据真值表的 mastered
+     （那是 ≥24h 延迟确认口径，且默认 truthCard 为 draft 时恒为 0）→ 同一节课出现 2/2 与 0/2。 */
   const displayMasteredCount = computed(() => {
     const total = knowledgePoints.value.length;
     if (!total) return 0;
-    if (lessonReport.value?.met !== true) return masteredCount.value;
-    const indKcs = new Set(lessonReport.value.independentKcs || []);
-    let verifiedCount = 0;
-    for (const kp of knowledgePoints.value) {
-      const name = String(kp?.name || '').trim();
-      const id = String(kp?.id || kp?.kcId || '').trim();
-      if (kp?.status === 'mastered' || (name && indKcs.has(name)) || (id && indKcs.has(id))) {
-        verifiedCount += 1;
-      }
-    }
-    if (verifiedCount === 0 && total === 1) verifiedCount = 1;
-    return Math.min(total, Math.max(masteredCount.value, verifiedCount));
+    const contractMet = lessonReport.value?.met === true;
+    const count = countMasteredKnowledgePoints(knowledgePoints.value, {
+      independentKcs: contractMet ? (lessonReport.value?.independentKcs || []) : [],
+    });
+    // 单 KC 课的既有兜底：契约已达成但模型没把该点标 mastered 时仍显示 1/1（判定阈值不动）。
+    if (contractMet && total === 1 && count === 0) return 1;
+    return count;
   });
   const allKpMastered = computed(() => knowledgePoints.value.length > 0 && displayMasteredCount.value >= knowledgePoints.value.length);
   /* 完课入口不提前摆页头（2026-11-20 走查）；想提前离开走 ⋯「结束学习」；完成=已学完并计入进度，结束=不结算。 */

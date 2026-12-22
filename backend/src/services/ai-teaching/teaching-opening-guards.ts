@@ -1,4 +1,5 @@
 import { extractTaskMaterialExcerpt, looksLikeNumericTaskMaterial } from './teaching-material-shape';
+import { sanitizeLearnerWording } from './learner-wording';
 import type { TeachingOpening } from './AITeachingCoordinator';
 import type { TeachingScenarioContext } from './TeachingContextBuilder';
 
@@ -448,6 +449,37 @@ export function ensureOpeningSampleHonesty(
   return { ...opening, message: rewritten };
 }
 
+/**
+ * 开场文案归一（2026-12-22 R19）：把模型偶尔复述的内部审校态/字段名（「待审校的试教材料」
+ * 「示例材料」「truthCard」「待证据」…）换成学员能理解的话；只改展示文案，不改判定。
+ * 在 LLM 开场落库前执行（groundOpening 最外层），与学员出口的 projectMessagesForClient 双保险。
+ */
+export function ensureOpeningLearnerWording(opening: TeachingOpening): TeachingOpening {
+  const message = sanitizeLearnerWording(String(opening.message || ''));
+  const question = typeof opening.question === 'string' ? sanitizeLearnerWording(opening.question) : opening.question;
+  const material = opening.material && typeof opening.material.text === 'string'
+    ? { ...opening.material, title: opening.material.title ? sanitizeLearnerWording(opening.material.title) : opening.material.title, text: sanitizeLearnerWording(opening.material.text) }
+    : opening.material;
+  let changed = message !== opening.message || question !== opening.question || material !== opening.material;
+  const quickReplies = Array.isArray(opening.quickReplies)
+    ? opening.quickReplies.map((item) => {
+      const raw = item as unknown;
+      if (typeof raw === 'string') {
+        const next = sanitizeLearnerWording(raw);
+        if (next !== raw) changed = true;
+        return { text: next };
+      }
+      if (raw && typeof raw === 'object' && typeof (raw as { text?: unknown }).text === 'string') {
+        const text = (raw as { text: string }).text;
+        const next = sanitizeLearnerWording(text);
+        if (next !== text) { changed = true; return { ...(raw as Record<string, unknown>), text: next }; }
+      }
+      return item;
+    }) as TeachingOpening['quickReplies']
+    : opening.quickReplies;
+  if (!changed) return opening;
+  return { ...opening, message, ...(question !== undefined ? { question } : {}), ...(material !== undefined ? { material } : {}), quickReplies };
+}
 /**
  * 开场正文拼装：`question` 是可选字段（与 quickReplies 互斥，见 TeachingOpening 契约；
  * 确定性兜底 `buildDeterministicOpening` 就只给 quickReplies），裸 `${message}\n\n${question}`

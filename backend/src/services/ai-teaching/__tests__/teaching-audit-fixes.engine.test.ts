@@ -566,6 +566,41 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
       teachingState: committed,
     })).toEqual({ closable: true })
   })
+
+  it('R19：close 到 cap+1 放行完成时，末轮不再同时抛出待答新问题（正文剪掉追问 + awaiting 归零）', async () => {
+    const session = sessionRecord({
+      messages: [
+        ...MESSAGES_WITH_ANALYSIS,
+        { role: 'assistant', content: '你把分段相加这一步对上了。', timestamp: new Date().toISOString(), analysis: { understanding: 0.85, engagement: 0.7 } },
+      ],
+      teachingState: {
+        pendingCheckpoint: null,
+        checkpointHistory: [],
+        classroomContext: { stage: { current: 'teaching' } },
+        // dialogue 收束第 4 轮（cap+1）：completionHold 的 liveness 放行点；旧行为会把收束卡和这一问同屏。
+        lessonPhase: phaseState('close', { profile: 'dialogue', phaseTurns: 4, totalTurns: 10, segment: 1, segments: [SEGMENTS[0]] }),
+        awaitingLearnerResponse: true,
+        sessionArtifacts: {},
+      },
+    })
+    mockClaimOperation.mockResolvedValue(claim(session))
+    mockTurnSkill.mockResolvedValue(turnSkillResult(
+      '你这一步把总耗时拆成分段相加，抓得很稳。\n\n顺着这个，假如朋友看到 Initial connection 加 SSL 有 80 多毫秒，你会怎么回他？说说你的依据。',
+      { isCompletionCandidate: false, awaitingLearnerResponse: true },
+    ))
+
+    await processStudentMessage('sess-1', '因为我先把每段耗时逐项相加对账。', { operationClaim: claim(session) as never })
+
+    const committed = committedAt(0)
+    const state = committed.teachingState as Record<string, unknown>
+    const lastAssistant = [...committed.messages].reverse().find((message) => message.role === 'assistant')
+    expect(state.completionCandidate).toBe(true)
+    expect(state.closureProposal).toBeTruthy()
+    expect(state.awaitingLearnerResponse).toBe(false)
+    expect(String(lastAssistant?.content || '')).toContain('抓得很稳')
+    expect(String(lastAssistant?.content || '')).not.toContain('说说你的依据')
+    expect(String(lastAssistant?.content || '')).not.toContain('你会怎么回他')
+  })
 })
 
 describe('三课型结课 & 终检矩阵（full / compact / dialogue，真实 processStudentMessage）', () => {

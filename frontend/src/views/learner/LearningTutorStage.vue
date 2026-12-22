@@ -372,7 +372,7 @@
       :contract-covered-count="contractCoveredCount"
       :lesson-report="lessonReport"
       :truth-table="evidenceTruthTable"
-      :independent-progress-label="independentProgressLabel"
+      :mastered-count="displayMasteredCount" :total-count="knowledgePoints.length" :independent-progress-label="independentProgressLabel"
       :contract-parking-lot="contractParkingLot"
       :is-dialogue-phase="isDialoguePhase"
       :lesson-phase="lessonPhase"

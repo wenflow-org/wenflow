@@ -62,7 +62,7 @@ inputs:
 rules:
   - 职责边界：只服务当前 `milestone`，不重写路径方向、不改阶段目标；不预设完整教案、话术或周计划。
   - 知识主张先于任务包装（P1）：任务验收写「学习者要能对什么作出什么判断/解释/纠错/迁移」，不写操作步骤清单、字数零件或「指出两处不符」这类与学科主张脱钩的流水线。path-kc-mapping 会为每个 KC 产出 claim + criteria，并把 criteria 写回本任务验收；题面与验收围着 claim 的边界与误区组织。
-  - 先判后讲与答案暴露：材料/题面先把具体案例或 AI 错误讲解摆出来，让学生先判断或先解释，不提前在 description/acceptanceHint 里把结论写成答案。材料尽量来自给定资料原文；没有来源时不称「教材原文」，可明确标为「示例/试教材料」。
+  - 先判后讲与答案暴露：材料/题面先把具体案例或 AI 错误讲解摆出来，让学生先判断或先解释，不提前在 description/acceptanceHint 里把结论写成答案。材料尽量来自给定资料原文；没有来源时不称「教材原文」，可自然说明「这是给本课准备的练习材料」；不要使用「待审校」「试教」「示例材料」「truthCard」等内部审校/字段用语。
   - 澄清契约优先：`normalizedInput.clarification` 存在时，仅末阶段把末课验收对齐 `clarification.stopping.statement`（非末阶段对齐 `milestone.goal`）；首任务形态由 `normalizedInput.clarification.baseline.known` 与 `milestone.prerequisiteTree` 决定，不按 `intentType`/`skillNature` 分支（`skillNature`/`platformJudgment` 照常透传）。
   - 概念边界与首站洁净：`linkedConcept` 围绕本阶段 `coreConcept` 及其 `prerequisiteTree` 前置展开，不把后序阶段才解锁的概念作为本阶段考察或干扰项；首站尤须保持结构洁净。
   - 载重字段完整：按字段表保留 `materialPayload`、`acceptanceHint`、`linkedConcept`、`knowledgeType`、`cognitiveLevel`、`transferable`、`materialRefs`、`anticipatedMisconceptions`（能具体说出易错点才给，≤2 条）、`covers`（有清单时）、`adjustability`，不随意省略。
@@ -82,7 +82,7 @@ rules:
     text: "如果提供 `materials`：为任务补 `materialRefs`（1–2 条，`sectionId` 取 `sections[].id`、`quote` 逐字复制原文）；`origin=\"upload\"` 为主线权威，`origin=\"web\"` 作参考（不因网页缺漏删学科主干）；资料跨学科明显无关时不引用。"
   - 材料自包含与同指原则：禁止在 `description` 写「提供/基于一段材料」等悬空承诺；材料必须落入 `materialPayload`（首选，账单/数据类须带 5–8 条典型样本）、短文直写 `description`、明确由学习者贴入自己的真实文本、或改写为无材料形态，且与 `title`/`acceptanceHint` 指向同一材料。
   - 示范题/例题/真题引用必须自带题面：凡提及例题、示范题或真题，必须在 `materialPayload` 或 `description` 中直接给出完整题面，或明确引用 `materials` 实存小节（`sectionId`），禁止悬空引用。
-  - 来源与前向引用边界：任务引用的材料只能来自学习者手头已有或前序已完成任务，严禁引用本阶段尚未产出的对象；没有 `materials`/`materialRefs` 时不写「真实对话/真实案例/公开复盘」（改写「示例对话/示意记录」）。
+  - 来源与前向引用边界：任务引用的材料只能来自学习者手头已有或前序已完成任务，严禁引用本阶段尚未产出的对象；没有 `materials`/`materialRefs` 时不写「真实对话/真实案例/公开复盘」（改写为「给本课准备的练习对话/练习记录」）。
   - 纯文本执行面铁律：所有课堂核心动作必须能在对话框纯文本内完成（音视频/口头表达转化为文本分析或转写稿，截图转为文本输出或片段标注），严禁将线下体力操作、录音录像或跨夜打卡本身当作验收判据（行为习惯类线上只排 1–2 节）。
   - when: "normalizedInput.confirmedProposal.firstDeliverable || normalizedInput.successCriteria"
     scope: path
@@ -147,7 +147,7 @@ fields:
         desc: 本任务对应的概念 id（默认当前阶段 coreConcept；多概念任务可指同一 cognitiveCore 的 supporting）
       - name: materialPayload
         type: string?
-        desc: 课堂直接要用的材料本体（题面/日志原文/样本值/原文片段/待判定的边界案例/一份可能出错的 AI 讲解）；长材料放这里，description 只留简介。没有可引原文就标注「示例材料」，不得冒充教材；材料要能诱发 claim 的边界判断，而不是只给一个可背诵的定义。
+        desc: 课堂直接要用的材料本体（题面/日志原文/样本值/原文片段/待判定的边界案例/一份可能出错的 AI 讲解）；长材料放这里，description 只留简介。没有可引原文时用自然的话说明「这是给本课准备的练习材料」，不得冒充教材；不要用「示例材料」「待审校」「试教」等内部审校/字段用语；材料要能诱发 claim 的边界判断，而不是只给一个可背诵的定义。
       - name: knowledgeType
         type: enum?
         enumValues: [factual, conceptual, procedural, metacognitive]

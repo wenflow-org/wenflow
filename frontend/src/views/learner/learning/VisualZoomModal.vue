@@ -22,7 +22,7 @@ defineEmits<{ (e: 'close'): void }>();
 .visualmodal {
   position: fixed; inset: 0; z-index: 96; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 10px; padding: 20px;
-  background: rgba(15, 23, 42, .78);
+  background: rgba(15, 23, 42, .94);
   animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .visualmodal img {

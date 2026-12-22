@@ -563,3 +563,47 @@ describe('A12：NFKC 身份归一 / 码点截断 / 严格软校验（全部被�
     expect(retry.maxAttempts).toBe(2);
   });
 });
+
+describe('R19 anchorKc 归一：引号/书名号/序号/全半角空白/概念键/现有知识点同名', () => {
+  it('同名概念经归一后精确命中并返回白名单原文；kcId 与 knowledgeState 名也可作锚点', async () => {
+    const input = baseInput({
+      coreKcs: [{ kcId: 'kc-1', name: '浮点数精度' }, { kcId: 'kc-3', name: '因果链条' }],
+      taskKcs: [{ kcId: 'kc-2', name: '控制体动量分析' }],
+      knowledgeState: [{ name: '现有知识点甲', status: 'learning', progress: 0.4 }],
+      maxCandidates: 10,
+    });
+    mockSuccess([
+      rawCandidate({ label: '候选引号', anchorKc: '「浮点数精度」' }),
+      rawCandidate({ label: '候选书名号', anchorKc: '《因果链条》' }),
+      rawCandidate({ label: '候选序号', anchorKc: '1. 浮点数精度' }),
+      rawCandidate({ label: '候选全角空白', anchorKc: '浮点数　精度' }),
+      rawCandidate({ label: '候选概念键', anchorKc: 'kc-2' }),
+      rawCandidate({ label: '候选现有知识点', anchorKc: '现有知识点甲' }),
+      rawCandidate({ label: '候选编造', anchorKc: '编造的锚点' }),
+    ]);
+    const result = await extractEmergentKcCandidatesSemantically(input);
+    const byLabel = new Map(result.candidates.map((candidate) => [candidate.label, candidate.anchorKc]));
+    expect(byLabel.get('候选引号')).toBe('浮点数精度');
+    expect(byLabel.get('候选书名号')).toBe('因果链条');
+    expect(byLabel.get('候选序号')).toBe('浮点数精度');
+    expect(byLabel.get('候选全角空白')).toBe('浮点数精度');
+    expect(byLabel.get('候选概念键')).toBe('控制体动量分析');
+    expect(byLabel.get('候选现有知识点')).toBe('现有知识点甲');
+    expect(byLabel.get('候选编造')).toBeNull();
+  });
+
+  it('歧义保护：两个不同原名归一后同键 → 不猜，anchorKc 归 null', async () => {
+    const input = baseInput({
+      coreKcs: [{ kcId: 'kc-1', name: '浮点数精度' }, { kcId: 'kc-2', name: '《浮点数精度》' }],
+      taskKcs: [],
+      knowledgeState: [],
+    });
+    mockSuccess([
+      rawCandidate({ label: '候选歧义一', anchorKc: '浮点数精度' }),
+      rawCandidate({ label: '候选歧义二', anchorKc: '《浮点数精度》' }),
+    ]);
+    const result = await extractEmergentKcCandidatesSemantically(input);
+    expect(result.candidates.map((candidate) => candidate.anchorKc)).toEqual([null, null]);
+    expect(result.dropReasons.anchor_rejected).toBe(2);
+  });
+});

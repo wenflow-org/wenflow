@@ -18,7 +18,7 @@
        class="oscene oscene--compact" :class="`oscene--${openingScene.kind || 'first'}`">
     <span class="oscene__tag">{{ sceneTag }}</span>
     <span class="oscene__compact-title" :title="sceneUnresolved.length ? `上次待巩固：${sceneUnresolved.join('、')}` : undefined">{{ openingScene.title || sceneDefaultTitle }}</span>
-    <button type="button" class="oscene__expand" @click="emit('update:sceneCollapsed', false)">展开详情 ▾</button>
+    <button type="button" class="oscene__expand" aria-expanded="false" @click="emit('update:sceneCollapsed', false)">展开详情 ▾</button>
   </div>
   <!-- 2026-12-19 头部降噪：标签+标题+主按钮并成一行；摘要最多两行；待巩固与基础提醒合成一块；
        去掉重复的 lead（有摘要时不再多说一句）与长 criteria 列表，把首屏还给老师正文。 -->

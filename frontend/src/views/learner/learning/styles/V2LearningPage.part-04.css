@@ -139,7 +139,7 @@
   /* 批次 D（2026-10-02）：backdrop-filter: blur(2px) 已删，规范材质一律平面。
      遮罩走 var(--canvas) 混色：亮色下浅纱、暗色下暗纱，随主题自动翻转
      （等价原 rgba(244,247,252,.72) / 暗色 rgba(15,22,32,.78) 双写字面量）。 */
-  background: color-mix(in srgb, var(--canvas) 76%, transparent);
+  background: var(--canvas);
   z-index: 5;
 }
 .learn .finish__card {
@@ -182,7 +182,7 @@
   position: absolute; inset: 0;
   display: grid; place-items: center;
   padding: 24px;
-  background: color-mix(in srgb, var(--canvas) 82%, transparent);
+  background: var(--canvas);
   z-index: 6;
 }
 .learn .settle__card {

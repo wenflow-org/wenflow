@@ -115,7 +115,7 @@
 
         <CompletionCard
           :topic="sessionDetail.topic"
-          :mastered-count="knowledgePoints.filter(kp => kp.status === 'mastered').length"
+          :mastered-count="masteredCount"
           :total-count="knowledgePoints.length"
           :duration="formatTime(durationSeconds)"
           :wrapup="wrapup"
@@ -373,6 +373,7 @@ import EmergentAdoptionCard from '@/components/learning/EmergentAdoptionCard.vue
 import AiContentNote from '@/components/AiContentNote.vue';
 import ImmersiveMenu from '@/components/ImmersiveMenu.vue';
 import { END_WITHOUT_FINISH_LABEL } from '@/views/learner/closureGate';
+import { countMasteredKnowledgePoints } from '@/views/learner/learningKp';
 import { EXPORT_PDF_LABEL, EVAL_NOT_FOUND_MSG, useEvaluationState } from './learningEvaluation/useEvaluationState';
 import { useEvaluationTranscript } from './learningEvaluation/useEvaluationTranscript';
 import { useEvaluationPolling } from './learningEvaluation/useEvaluationPolling';
@@ -386,6 +387,15 @@ const {
   wrapup, knowledgePoints, evaluationDegraded, isTimeoutFallback, wrapupSummaryDegraded,
   canRetryWrapup, terminalIncompleteSession, canSubmitSessionFeedback, mainDialogueMessages,
 } = state;
+
+/** 掌握数（2026-12-22 R19）：与课内要点条、完成弹窗同一口径 —— 看板 mastered + 结算 wrapup.progress
+ *  已确认掌握的点名（旧数据看板未及时回写时仍与课内/弹窗一致）。只做展示对账，不改评分语义。 */
+const masteredCount = computed(() => countMasteredKnowledgePoints(knowledgePoints.value, {
+  masteredNames: [
+    ...(wrapup.value?.progress?.newlyMastered || []),
+    ...(wrapup.value?.progress?.unchangedMastered || []),
+  ],
+}));
 
 /** A10：仅当课后页带着 pathId（从路径/课堂结算进入）时才展示采纳卡；历史页无 pathId → 不渲染。 */
 const evaluationPathId = computed(() => {

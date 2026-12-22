@@ -203,7 +203,8 @@ export function longTermMetricLevelOf(
     return { key: 'overloaded', level: '过高', tone: 'warn' }
   }
   // lf
-  if (value <= 60) return { key: 'fresh', level: '较低', tone: 'good' }
+  if (value <= 40) return { key: 'fresh', level: '较低', tone: 'good' }
+  if (value <= 60) return { key: 'optimal', level: '适中', tone: 'normal' }
   if (value <= 85) return { key: 'draining', level: '偏高', tone: 'normal' }
   return { key: 'overloaded', level: '过高', tone: 'warn' }
 }

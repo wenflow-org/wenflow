@@ -28,6 +28,7 @@ import {
   EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
   EMERGENT_KC_CANDIDATE_SCHEMA,
   isEmergentCandidateFeedEligible,
+  normalizeAnchorMatchKey,
   normalizeCandidateLabel,
   parseEmergentKcCandidatePayload,
 } from '../../utils/emergent-kc-candidate-feed';
@@ -125,9 +126,16 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   }
 }
 
-/** 归一：唯一口径 = utils 的 normalizeCandidateLabel（trim + NFKC + 小写 + 去空白；A12）；仅用于 anchorKc 精确映射与旧 id。 */
-function normalizeAnchorText(value: unknown): string {
+/** 旧 id 的 label 归一（身份口径，保持 A12 原样）。 */
+function normalizeLegacyLabelText(value: unknown): string {
   return normalizeCandidateLabel(value);
+}
+/**
+ * 锚点匹配键（2026-12-22 R19）：在 NFKC + 小写 + 去空白之外吃掉引号/书名号/序号/两端标点，
+ * 仍要求整串相等（不做包含/编辑距离/相似度）。只用于 anchorKc ↔ 节点 label/id 的精确匹配。
+ */
+function normalizeAnchorText(value: unknown): string {
+  return normalizeAnchorMatchKey(value);
 }
 
 /**
@@ -139,6 +147,9 @@ function normalizeAnchorText(value: unknown): string {
  * anchorNodeLabel=null（不伪装成已锚定节点；payload.anchorKc 原文仍保留在 item.anchorKc 字段，
  * 供前端在「未挂接现有概念」组内弱化提示模型提出的锚点）。
  * 精确匹配成功时 anchorNodeId=node.id、anchorNodeLabel=node.label（前端仅按 anchorNodeId 判已锚定）。
+ * 2026-12-22 R19：归一升级为 normalizeAnchorMatchKey（空白/引号/书名号/全半角/序号/端点标点），
+ * 仍只做整串精确匹配；同时可用 coreKcs kcId 对应的概念键兜底（节点 id 精确匹配）。
+ * **歧义保护**：归一后命中 ≥2 个不同节点 id 时不猜，返回 null（宁可未锚定，不可锚错）。
  */
 export function resolveEmergentCandidateAnchor(
   candidate: { label?: string; anchorKc?: string | null },
@@ -148,14 +159,29 @@ export function resolveEmergentCandidateAnchor(
   const anchorKc = nonEmptyString(candidate?.anchorKc);
   if (!anchorKc) return { anchorNodeId: null, anchorNodeLabel: null };
   const anchorKey = normalizeAnchorText(anchorKc);
-  const exact = nodes.find((node) => normalizeAnchorText(node.label) === anchorKey);
-  if (!exact) return { anchorNodeId: null, anchorNodeLabel: null };
-  return { anchorNodeId: exact.id, anchorNodeLabel: exact.label };
+  if (!anchorKey) return { anchorNodeId: null, anchorNodeLabel: null };
+  const uniqueById = (list: EmergentCandidateAnchorNode[]) => {
+    const byId = new Map<string, EmergentCandidateAnchorNode>();
+    for (const node of list) {
+      const id = nonEmptyString(node?.id);
+      if (id && !byId.has(id)) byId.set(id, node);
+    }
+    return [...byId.values()];
+  };
+  const labelHits = uniqueById(nodes.filter((node) => normalizeAnchorText(node?.label) === anchorKey));
+  if (labelHits.length === 1) {
+    return { anchorNodeId: labelHits[0].id, anchorNodeLabel: labelHits[0].label };
+  }
+  if (labelHits.length > 1) return { anchorNodeId: null, anchorNodeLabel: null };
+  // 概念键（kcId）兜底：模型把 anchorKc 填成 KC 的 key 时，节点 id 整串相等仍可命中；同样做唯一性保护。
+  const idHits = uniqueById(nodes.filter((node) => normalizeAnchorText(node?.id) === anchorKey));
+  if (idHits.length === 1) return { anchorNodeId: idHits[0].id, anchorNodeLabel: idHits[0].label };
+  return { anchorNodeId: null, anchorNodeLabel: null };
 }
 
 /** 旧 payload 没有 candidateId 时，用 sessionId + 归一 label 合成稳定 id（便于跨行去重）。 */
 function legacyCandidateId(sessionId: string, label: string): string {
-  const digest = createHash('sha1').update(`${sessionId}|${normalizeAnchorText(label)}`, 'utf8').digest('hex').slice(0, 20);
+  const digest = createHash('sha1').update(`${sessionId}|${normalizeLegacyLabelText(label)}`, 'utf8').digest('hex').slice(0, 20);
   return `kcc_legacy_${digest}`;
 }
 

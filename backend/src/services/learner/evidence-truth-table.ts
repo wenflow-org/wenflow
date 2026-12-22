@@ -54,18 +54,23 @@ export type TruthTableBlockedReasonCode =
   | 'delayed-confirmation-due'
   | 'evidence-not-counted';
 
+/**
+ * 学员可见的阻断原因文案（2026-12-22 R19）： learner-facing，绝不出现 truthCard / 待审校 /
+ * 待证据 / 延迟探针 等内部审校态与字段名；只换成学员能理解的话。内部判定仍看 code，
+ * 评分语义（covered/independent/learned/mastered 的阈值与延迟确认规则）不变。
+ */
 export const BLOCKED_REASON_MESSAGES: Record<TruthTableBlockedReasonCode, string> = {
-  'no-transfer-evidence': '待证据：还没有可计入的迁移证据',
-  'evidence-needs-review': '待审校：有证据待复核，暂不计入',
-  'truthcard-not-verified': '待审校：truthCard 尚未通过学科审校',
-  'truthcard-disputed': '待审校：truthCard 有争议，暂不计入',
-  'evidence-unavailable': '评测未完成：证据判定暂不可用，未记为没学会',
-  'covered-not-independent': '待独立证据：目前只有带提示的证据',
-  'far-evidence-missing': '待迁移证据：还没有未见情境（far）的独立证据',
-  'wrong-concept-open': '有待修复的错误概念',
-  'delayed-confirmation-pending': '待延迟确认：需 ≥24h 后再次独立正确（或延迟探针）',
-  'delayed-confirmation-due': '延迟确认已到期：待复测',
-  'evidence-not-counted': '有证据未计入（字段不满足计入条件）',
+  'no-transfer-evidence': '还没留下可计入的作答记录',
+  'evidence-needs-review': '部分作答还在确认中，暂未计入本次统计',
+  'truthcard-not-verified': '部分要点的表述还在核对，暂未计入本次统计',
+  'truthcard-disputed': '部分要点的表述还在核对，暂未计入本次统计',
+  'evidence-unavailable': '本次作答评估暂不可用，未记为没学会',
+  'covered-not-independent': '目前只有带提示的作答，独立答对后才会计入',
+  'far-evidence-missing': '还缺一次新情境中的独立答对',
+  'wrong-concept-open': '还有一个错误概念需要先修正',
+  'delayed-confirmation-pending': '已学会，隔天再独立答对一次就会记为已巩固',
+  'delayed-confirmation-due': '已到复习确认时间，再做对一次就能记为已巩固',
+  'evidence-not-counted': '部分作答未计入本次统计',
 };
 
 export interface TruthTableBlockedReason {
@@ -680,7 +685,7 @@ export function deriveEvidenceTruthTable(input: DeriveEvidenceTruthTableInput): 
     blockedReasons,
     delayedMasteryPlan,
     evidenceCards,
-    note: '只读投影：仅来自 learner_evidence 的 transfer:evidence 行；不读 lessonReport；met 仍为 advisory，未接硬门；retention:probe:result 不计入掌握。',
+    note: '这份记录只统计本课的练习作答，不代表最终成绩；隔天再独立答对一次，才会记为「已巩固」。',
   };
 }
 

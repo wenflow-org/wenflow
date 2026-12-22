@@ -7,7 +7,7 @@ import { parseAssessmentQuestion } from '../../utils/assessment-question';
 import { executeSkill, executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { normalizeForKeywordMatch } from './checkpoint-shared';
 import { deriveTeachingRuntimeSignals, withTimeoutSignal } from './teaching-classroom-flow';
-import { buildDeterministicOpening, ensureOpeningActionLine, ensureOpeningMaterialGrounding, ensureOpeningSampleHonesty, ensureOpeningTaskMaterial, OPENING_GENERATION_TIMEOUT_MS } from './teaching-session-views';
+import { buildDeterministicOpening, ensureOpeningActionLine, ensureOpeningLearnerWording, ensureOpeningMaterialGrounding, ensureOpeningSampleHonesty, ensureOpeningTaskMaterial, OPENING_GENERATION_TIMEOUT_MS } from './teaching-session-views';
 import { ensureOpeningFigure } from './teaching-opening-figure';
 import { figureKindCap } from './teaching-visual.service';
 import { teachingSessionRepository } from './TeachingSessionRepository';
@@ -349,7 +349,7 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
       process.env.LESSON_PHASE_PROTOCOL !== '0'
       && context.taskMode !== 'productiveFailure'
       && opening.mode === 'predict';
-    const groundOpening = (opening: TeachingOpening): TeachingOpening => ensureOpeningSampleHonesty(
+    const groundOpening = (opening: TeachingOpening): TeachingOpening => ensureOpeningLearnerWording(ensureOpeningSampleHonesty(
       ensureOpeningFigure(
         ensureOpeningTaskMaterial(
           ensureOpeningMaterialGrounding(opening, context),
@@ -359,7 +359,7 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
         context,
       ),
       context,
-    );
+    ));
     let parsed: unknown = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -459,10 +459,10 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
     taskId: context.taskId,
     topic: context.topic,
   });
-  return ensureOpeningSampleHonesty(
+  return ensureOpeningLearnerWording(ensureOpeningSampleHonesty(
     ensureOpeningFigure(ensureOpeningMaterialGrounding(buildDeterministicOpening(context), context), context),
     context,
-  );
+  ));
 }
 
 /**
@@ -569,6 +569,31 @@ export function stripTrailingQuestionParagraph(reply: string): string {
     if (/[?？]/.test(last.split('\n').slice(-2).join('\n'))) paragraphs.pop();
   }
   return paragraphs.join('\n\n');
+}
+
+/** 末尾是否在向学员索要回答/产出（问句，或「说说你的依据。」「请…发给我」这类作答要求）。 */
+const COMPLETION_ASK_SENTENCE = /(?:[?？]\s*$|^(?:你)?(?:先|再|也|试着)?(?:说|讲|谈|解释|说明|举例|写|列|判断|分析|想|回答|补|核对|确认)|(?:请|麻烦).{0,24}(?:说|讲|谈|解释|说明|回答|写|列|举|补|发|提交|确认|判断|分析|想))/;
+
+/**
+ * 2026-12-22 R19：收束轮/完成提议轮不得再抛「不让作答的新问题」。
+ * 与 `stripTrailingQuestionParagraph`（整段丢）不同：只剪掉末尾连续的提问/作答要求句，保留同一段里的
+ * 肯定与反馈；若整个末尾段都是追问，则整段去掉。返回空串表示原回复只有追问，调用方需兜底文案。
+ */
+export function stripTrailingAskForCompletion(reply: string): string {
+  const paragraphs = String(reply || '').split(/\n{2,}/).map((item) => item.trim());
+  while (paragraphs.length > 0) {
+    const last = paragraphs[paragraphs.length - 1];
+    if (!last) { paragraphs.pop(); continue; }
+    const sentences = last.split(/(?<=[。！？!?])/).map((sentence) => sentence.trim()).filter(Boolean);
+    if (sentences.length === 0) { paragraphs.pop(); continue; }
+    let cut = sentences.length;
+    while (cut > 0 && COMPLETION_ASK_SENTENCE.test(sentences[cut - 1])) cut -= 1;
+    if (cut === sentences.length) break;
+    const kept = sentences.slice(0, cut).join('').trim();
+    if (kept) { paragraphs[paragraphs.length - 1] = kept; break; }
+    paragraphs.pop();
+  }
+  return paragraphs.map((item) => item.trim()).filter(Boolean).join('\n\n').trim();
 }
 
 /** 把终检题追加到本轮教师回复（学生必须能在对话里看到题面与选项）。 */

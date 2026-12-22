@@ -123,4 +123,12 @@ describe('renderAiMessageHtml 功能存活', () => {
     const plainEnd = renderAiMessageHtmlWithMermaid('第一段解释。\n\n今天先收在这里，下节课继续。');
     expect(doc(plainEnd).querySelector('p.wf-turn-ask')).toBeNull();
   });
+
+  it('R19：中文句末标点收尾的加粗后紧跟汉字时仍正常渲染（不露 **）', () => {
+    const out = renderAiMessageHtml('前面那**问题从「做什么」变成了「凭什么知道」。**接下来我们看例子。');
+    expect(doc(out).querySelector('strong')?.textContent).toBe('问题从「做什么」变成了「凭什么知道」。');
+    expect(doc(out).body.textContent).not.toContain('**');
+    const withMermaid = renderAiMessageHtmlWithMermaid('前面那**问题从「做什么」变成了「凭什么知道」。**接下来我们看例子。');
+    expect(doc(withMermaid).querySelector('strong')?.textContent).toContain('凭什么知道');
+  });
 });

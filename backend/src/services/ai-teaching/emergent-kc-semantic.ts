@@ -17,7 +17,7 @@
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import type { PromptValidationResult } from '../../composers/types';
-import { normalizeCandidateLabel } from '../../utils/emergent-kc-candidate-feed';
+import { normalizeAnchorMatchKey, normalizeCandidateLabel } from '../../utils/emergent-kc-candidate-feed';
 import { fenceUntrustedValue } from './input-fence';
 
 export interface EmergentCandidateBaselineSignals {
@@ -257,19 +257,34 @@ function extractParkingTexts(input: SemanticExtractInput): string[] {
   return texts;
 }
 
-/** anchorKc 白名单：仅 coreKcs / taskKcs 的 name 原文（大小写/空白差异可归一，返回值取原文）。 */
-function buildAnchorIndex(input: SemanticExtractInput): Map<string, string> {
-  const index = new Map<string, string>();
-  const all = [
-    ...(Array.isArray(input.coreKcs) ? input.coreKcs : []),
-    ...(Array.isArray(input.taskKcs) ? input.taskKcs : []),
-  ];
-  for (const item of all) {
-    if (!isRecord(item)) continue;
+/**
+ * anchorKc 白名单（2026-12-22 R19）：coreKcs / taskKcs 的 name 原文（主口径）+ 本节 knowledgeState 里
+ * 已存在的知识点名（模型把锚点落到「现有知识点」而非契约 KC 时，同名应能匹配而不是被判越界）；
+ * 同时接受 coreKcs/taskKcs 的 kcId（概念键）指向其 name。
+ *
+ * 归一用 normalizeAnchorMatchKey（NFKC/空白/引号/书名号/序号）而非 label 身份键；返回值永远是原文，
+ * 不改写展示。同一归一键撞到两个不同原名时不猜（置 null 占位 → 候选 anchorKc=null，保留歧义保护）。
+ */
+function buildAnchorIndex(input: SemanticExtractInput): Map<string, string | null> {
+  const index = new Map<string, string | null>();
+  const add = (rawKey: unknown, canonicalName: string) => {
+    const key = normalizeAnchorMatchKey(rawKey);
+    if (!key || !canonicalName) return;
+    if (!index.has(key)) { index.set(key, canonicalName); return; }
+    if (index.get(key) !== canonicalName) index.set(key, null);
+  };
+  const addItem = (item: unknown) => {
+    if (!isRecord(item)) return;
     const name = asTrimmedString(item.name);
-    const key = normalizeLabelKey(name);
-    if (name && key && !index.has(key)) index.set(key, name);
-  }
+    if (!name) return;
+    add(name, name);
+    // 概念键（kcId）也可作为锚点输入：解析回同一个 name 原文。
+    const kcId = asTrimmedString(item.kcId);
+    if (kcId) add(kcId, name);
+  };
+  for (const item of Array.isArray(input.coreKcs) ? input.coreKcs : []) addItem(item);
+  for (const item of Array.isArray(input.taskKcs) ? input.taskKcs : []) addItem(item);
+  for (const item of Array.isArray(input.knowledgeState) ? input.knowledgeState : []) addItem(item);
   return index;
 }
 
@@ -325,7 +340,7 @@ function resolveQuoteMatch(
 interface NormalizeContext {
   messages: NormalizedMessage[];
   parkingTexts: string[];
-  anchorIndex: Map<string, string>;
+  anchorIndex: Map<string, string | null>;
   dropReasons: EmergentKcDropReasons;
 }
 
@@ -361,7 +376,7 @@ function normalizeCandidate(raw: unknown, ctx: NormalizeContext): SemanticEmerge
   if (!kind || !source || !actor || !relation || !novelty || !relevance) return rejectCandidate(ctx, 'invalid_enum');
 
   const rawAnchor = asTrimmedString(raw.anchorKc);
-  const anchorKc = rawAnchor ? (ctx.anchorIndex.get(normalizeLabelKey(rawAnchor)) ?? null) : null;
+  const anchorKc = rawAnchor ? (ctx.anchorIndex.get(normalizeAnchorMatchKey(rawAnchor)) ?? null) : null;
   if (rawAnchor && !anchorKc) ctx.dropReasons.anchor_rejected = (ctx.dropReasons.anchor_rejected ?? 0) + 1;
   const confidence = normalizeConfidence(raw.confidence);
   const rawRationale = asTrimmedString(raw.rationale);

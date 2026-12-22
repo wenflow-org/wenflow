@@ -37,21 +37,48 @@ function tailSentences(reply: string, count = 2): string[] {
 
 /** 依存前句才能成立的续问开头（「或者还有哪块想接着问？」）；不是独立题面。 */
 const TRAILING_FRAGMENT_OPENER = /^(?:或者|还是|还有|另外|以及|然后|同时|顺便|对了|除此之外|再说|此外)/;
+/**
+ * 末尾作答要求开头（2026-12-22 R19）：「说说你的依据。」「你先说这一句就行。」这类
+ * 不带问号、但依赖前句题面/情境的短追问。旧实现只认续问词开头，把这类句子当成完整题面
+ * 写进「待验证：…」，再被反馈页当作「下一步建议」。
+ */
+const FOLLOW_UP_REQUEST_OPENER = /^(?:你)?(?:先|再|也|试着)?(?:说|讲|谈|解释|说明|举例|写|列|判断|分析|想|回答|补|核对|确认)/;
 const QUESTION_ENDING = /[？?]\s*$/;
 
 function isQuestionSentence(sentence: string): boolean {
   return QUESTION_ENDING.test(String(sentence || '').trim());
 }
 
+/** 末尾是否在向学员索要回答/产出（非问号结尾的作答要求；用于补回前句语境与识别残句）。 */
+function isAnswerRequestSentence(sentence: string): boolean {
+  const raw = String(sentence || '').trim();
+  if (!raw || QUESTION_ENDING.test(raw)) return false;
+  const compact = raw.replace(/[\s，,。.!！?？…、；;：:]+/g, '');
+  if (!compact) return false;
+  if (/(?:请|麻烦)/.test(compact)) return true;
+  return compact.length <= 32 && FOLLOW_UP_REQUEST_OPENER.test(compact);
+}
+
+/** 文本是否仍像一道可留痕的待验证问题/作答要求（供读侧修旧数据时判断残句/陈述句）。 */
+export function isQuestionOrRequestText(text: string): boolean {
+  const raw = String(text ?? '').trim();
+  if (!raw) return false;
+  if (/[?？]/.test(raw)) return true;
+  return isAnswerRequestSentence(raw);
+}
+
 /**
  * 是否为「缺上下文就语义残缺」的续问碎句（LLM-CLASS-03）。
  * 判定保守：只有以续问词开头且去标点后 ≤24 字的短句才算；完整长问句 / 独立题面不动。
+ * 2026-12-22 R19：补「说说你的依据。」这类无问号短追问——同样依赖前句题面，不是独立建议。
  */
 export function isDanglingQuestionFragment(text: string): boolean {
-  const compact = String(text ?? '').replace(/[\s，,。.!！?？…、；;：:]+/g, '');
+  const raw = String(text ?? '').trim();
+  const compact = raw.replace(/[\s，,。.!！?？…、；;：:]+/g, '');
   if (!compact) return true;
-  if (!TRAILING_FRAGMENT_OPENER.test(compact)) return false;
-  return compact.length <= 24;
+  if (TRAILING_FRAGMENT_OPENER.test(compact)) return compact.length <= 24;
+  if (!QUESTION_ENDING.test(raw) && compact.length <= 24 && FOLLOW_UP_REQUEST_OPENER.test(compact)) return true;
+  return false;
 }
 
 export interface ClosureGateInput {
@@ -364,13 +391,39 @@ export function lastTeacherUtterance(messages: Array<{ role?: string; content?: 
     if (!text) continue;
     const sentences = splitSentences(text).map((sentence) => sentence.trim()).filter(Boolean);
     if (sentences.length === 0) return null;
-    let start = sentences.length - 1;
-    if (isQuestionSentence(sentences[start])) {
+    const lastIndex = sentences.length - 1;
+    const last = sentences[lastIndex];
+    let start: number | null = null;
+    if (isQuestionSentence(last)) {
       // 结尾连续问句组：同一段收尾里一口气抛出的几个问句视为同一道「末问」
+      start = lastIndex;
       while (start > 0 && isQuestionSentence(sentences[start - 1])) start -= 1;
       // 组首仍是缺上下文的续问（依赖前一句），把前一句并回来补全题面
       if (start > 0 && isDanglingQuestionFragment(sentences[start])) start -= 1;
+    } else if (isAnswerRequestSentence(last)) {
+      // 2026-12-22 R19：无问号的作答要求。若前一句就是问句（「你会怎么回他？说说你的依据。」），
+      // 必须把它并回来——否则「说说你的依据。」被单独当成完整建议；没有前句题面时返回 null。
+      if (lastIndex > 0 && isQuestionSentence(sentences[lastIndex - 1])) {
+        start = lastIndex - 1;
+        while (start > 0 && isQuestionSentence(sentences[start - 1])) start -= 1;
+        if (start > 0 && isDanglingQuestionFragment(sentences[start])) start -= 1;
+      } else if (isDanglingQuestionFragment(last)) {
+        start = null;
+      } else {
+        start = lastIndex;
+      }
+    } else {
+      // 末句是纯陈述（如「你刚才自己写出了系数，说明…」）：不把陈述句冒充「待验证问题」；
+      // 回看同一段里是否还有结尾问句组可留痕。
+      for (let q = lastIndex; q >= 0; q -= 1) {
+        if (!isQuestionSentence(sentences[q])) continue;
+        start = q;
+        while (start > 0 && isQuestionSentence(sentences[start - 1])) start -= 1;
+        if (start > 0 && isDanglingQuestionFragment(sentences[start])) start -= 1;
+        break;
+      }
     }
+    if (start === null) return null;
     const question = sentences.slice(start).join('').replace(/\s+/g, ' ').trim();
     if (!question || isDanglingQuestionFragment(question)) return null;
     return question.length > 240 ? question.slice(0, 240) + '…' : question;

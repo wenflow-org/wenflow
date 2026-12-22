@@ -40,3 +40,60 @@ export function useKnowledgePanel(knowledgePoints: Ref<Array<Record<string, any>
   });
   return { masteredCount, inProgressCount, weightedProgressPct };
 }
+
+function normalizeMasteryKey(value: unknown): string {
+  return String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export interface MasteryCountOptions {
+  /** 契约最终承认的独立证据点名（lessonReport.independentKcs；调用方仅在 met=true 时传入） */
+  independentKcs?: readonly string[] | null;
+  /** 结算 wrapup.progress 已确认掌握的点名（newlyMastered + unchangedMastered） */
+  masteredNames?: readonly string[] | null;
+}
+
+/**
+ * 掌握数唯一口径（2026-12-22 R19 掌握数打架）：
+ * 课内要点条（displayMasteredCount）、完成弹窗、学习反馈页（CompletionCard）共用本函数。
+ *
+ * 归并三类同源事实（只做展示对账，不改任何评分/晋升阈值）：
+ *  1. 平台知识看板 status 为 mastered/completed/done 的点；
+ *  2. 契约最终承认的独立证据点名（lessonReport.independentKcs，调用方仅在 met=true 时传入）；
+ *  3. 结算 wrapup.progress 已确认掌握的点名（兼容看板未及时回写/旧数据）。
+ */
+export function countMasteredKnowledgePoints(
+  knowledgePoints: ReadonlyArray<Record<string, any>> | null | undefined,
+  opts: MasteryCountOptions = {},
+): number {
+  const list = Array.isArray(knowledgePoints) ? knowledgePoints.filter((kp) => !!kp) : [];
+  if (!list.length) return 0;
+  const independent = new Set((opts.independentKcs || []).map(normalizeMasteryKey).filter(Boolean));
+  const named = new Set((opts.masteredNames || []).map(normalizeMasteryKey).filter(Boolean));
+  let count = 0;
+  for (const kp of list) {
+    const name = normalizeMasteryKey(kp.name);
+    const id = normalizeMasteryKey(kp.id ?? kp.kcId);
+    if (isMastered(kp) || (name && independent.has(name)) || (id && independent.has(id)) || (name && named.has(name))) {
+      count += 1;
+    }
+  }
+  return Math.min(list.length, count);
+}
+
+/**
+ * 结算成功后把 wrapup.progress 已确认掌握的点同步进本地知识看板（只升不降、只影响展示）。
+ * 返回新数组（不改入参）；没有命中时返回原数组的浅拷贝。
+ */
+export function applyMasteredNamesToKnowledgePoints<T extends Record<string, any>>(
+  knowledgePoints: readonly T[] | null | undefined,
+  masteredNames: readonly string[] | null | undefined,
+): T[] {
+  const list = Array.isArray(knowledgePoints) ? [...knowledgePoints] : [];
+  const names = new Set((masteredNames || []).map(normalizeMasteryKey).filter(Boolean));
+  if (!list.length || !names.size) return list;
+  return list.map((kp) => {
+    if (!kp || isMastered(kp)) return kp;
+    if (!names.has(normalizeMasteryKey(kp.name))) return kp;
+    return { ...kp, status: 'mastered', progress: Math.max(Number(kp.progress) || 0, 100) };
+  });
+}

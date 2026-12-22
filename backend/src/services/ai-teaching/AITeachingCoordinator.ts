@@ -43,6 +43,7 @@ export {buildSessionOpeningScene, buildReplanAttributionEvidence, RECOVERY_WINDO
 export {pickPeerStrategy, computeSessionEvidence } from './teaching-session-views';
 export {KnowledgePointStatus } from './teaching-knowledge-state';
 import { parseSessionArtifacts } from './checkpoint-shared';
+import { getSessionFinalizationState } from './SessionFinalizationPolicy';
 export {WARMUP_FUZZY_MIN_LENGTH, WARMUP_FUZZY_OVERLAP_MIN } from './teaching-warmup';
 export {parseSessionArtifacts } from './checkpoint-shared';
 import {
@@ -448,6 +449,100 @@ export class AITeachingOrchestrator {
     return retried;
   }
 
+  /**
+   * 任务结算补偿（2026-12-22 R19 结算卡死修复）。
+   *
+   * 缺口：complete_task 会先自动关课（status=completed, endReason=task-completed）再 claim 任务结算。
+   * 若第二步因 5xx / 进程重启 / 租约过期失败：会话已是 completed、任务仍 in_progress → 阶段保持待解锁。
+   * retryFailedFinalizations 只捞 status=finalization_failed，永远看不到这种「课已关、任务没结」的会话；
+   * 此前只靠「学员重新进入该课堂」或管理员手动恢复。
+   *
+   * 候选：status=completed、finalization.taskCompletion=failed（可重试）或 not_started 且 endReason=task-completed。
+   * 排除：processing（仍有人持有租约）、review/extension、不可重试失败、重试预算耗尽（attemptCount≥上限）。
+   * 复用 finalize(complete_task) 的既有幂等/租约/CAS；稳定键 auto-task-completion-retry:<id> 让 attemptCount 持久计数。
+   */
+  private async retryPendingTaskCompletions(): Promise<number> {
+    const cooldownCutoff = new Date(Date.now() - this.finalizationRetryCooldownMs);
+    const candidates = await prisma.teaching_sessions.findMany({
+      where: {
+        status: 'completed',
+        updatedAt: { lte: cooldownCutoff },
+        OR: [
+          { teachingState: { contains: '"taskCompletion":"failed"' } },
+          { teachingState: { contains: '"taskCompletion":"not_started"' } },
+        ],
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: 5,
+      select: { id: true, userId: true, revision: true, teachingState: true, mode: true },
+    });
+    if (candidates.length === 0) return 0;
+    let retried = 0;
+    for (const session of candidates) {
+      try {
+        let teachingState: Record<string, unknown> | null = null;
+        try {
+          teachingState = session.teachingState ? JSON.parse(String(session.teachingState)) : null;
+        } catch {
+          teachingState = null;
+        }
+        if (!teachingState) continue;
+        const finalization = getSessionFinalizationState(teachingState);
+        if (!finalization) continue;
+        if (finalization.taskCompletion === 'processing' || finalization.taskCompletion === 'completed') continue;
+        if (session.mode && session.mode !== 'tutor') continue;
+        // 只有「为完成而自动关课」的 not_started 会话才补结算；用户主动 end_only（manual-end）不计入完成
+        if (finalization.taskCompletion === 'not_started') {
+          const artifacts = parseSessionArtifacts(teachingState);
+          if (artifacts.endReason !== 'task-completed') continue;
+        }
+        // 最近一次 complete_task 操作：在途 / 不可重试失败 / 已成功 都不补跑
+        const latestTaskOp = await prisma.session_finalization_operations.findFirst({
+          where: { sessionId: session.id, action: 'complete_task' },
+          orderBy: { createdAt: 'desc' },
+          select: { status: true, retryable: true, errorCode: true },
+        });
+        if (latestTaskOp?.status === 'processing') continue;
+        if (latestTaskOp?.status === 'failed' && latestTaskOp.retryable === false) continue;
+        const retryKey = `auto-task-completion-retry:${session.id}`;
+        const ledger = await prisma.session_finalization_operations.findUnique({
+          where: { sessionId_idempotencyKey: { sessionId: session.id, idempotencyKey: retryKey } },
+          select: { status: true, attemptCount: true, retryable: true },
+        });
+        if (ledger?.status === 'processing') continue;
+        if (ledger?.status === 'failed' && ledger.retryable === false) continue;
+        if (ledger?.status === 'failed' && ledger.attemptCount >= this.finalizationAutoRetryCap) continue;
+        // 动态导入：SessionFinalizationService 反向依赖本模块的实例（endSession），静态导入成环
+        const { sessionFinalizationService } = await import('./SessionFinalizationService');
+        const result: { status?: string } = await sessionFinalizationService.finalize({
+          sessionId: session.id,
+          userId: session.userId,
+          action: 'complete_task',
+          operationId: retryKey,
+          revision: session.revision,
+          endReason: 'task-completed',
+        } as never);
+        retried += 1;
+        logger.info('[AITeaching] 已完成课堂的任务结算补跑', {
+          sessionId: session.id,
+          attempt: (ledger?.attemptCount || 0) + 1,
+          status: result?.status ?? 'ok',
+          lastErrorCode: latestTaskOp?.errorCode ?? null,
+        });
+      } catch (error) {
+        // 预检失败（revision 竞争/租约占用等）不产生 operation 行：推进冷却时间窗，避免热循环
+        await prisma.teaching_sessions
+          .updateMany({ where: { id: session.id }, data: { updatedAt: new Date() } })
+          .catch(() => undefined);
+        logger.warn('[AITeaching] 任务结算补跑未受理（冷却后下一轮再试）', {
+          sessionId: session.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return retried;
+  }
+
   private async checkIdleSessions(): Promise<void> {
     const cutoff = new Date(Date.now() - this.idleTimeoutMs);
     const sessions = await prisma.teaching_sessions.findMany({
@@ -514,6 +609,16 @@ export class AITeachingOrchestrator {
       await this.retryFailedFinalizations();
     } catch (error) {
       logger.warn('[AITeaching] 收束失败自愈巡检出错（不影响其它巡检）', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    // 任务结算补偿（R19）：课已关（completed/auto-end）但 complete_task 未落地 → 自动补跑，
+    // 不用等学员重新进课堂；补跑成功即任务 completed、阶段解锁。
+    try {
+      await this.retryPendingTaskCompletions();
+    } catch (error) {
+      logger.warn('[AITeaching] 任务结算补跑巡检出错（不影响其它巡检）', {
         error: error instanceof Error ? error.message : String(error),
       });
     }

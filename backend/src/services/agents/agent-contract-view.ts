@@ -185,6 +185,9 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     // generateExitTicketForLesson 时注入）。未登记会让 prompt-lab 契约闭环测试
     // 判 sandbox-ref-unregistered。
     'board.schema',
+    // 教学开场 core 输入 estimatedMinutes（本课真实预计学习时长，来自 subtasks）由编排层直接注入；
+    // 未登记会让 prompt-lab 契约闭环测试判 sandbox-ref-unregistered。
+    'estimatedMinutes',
   ],
   'profile-agent': [
     'snapshot.dynamicState',

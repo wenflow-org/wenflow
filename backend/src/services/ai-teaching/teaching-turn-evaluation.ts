@@ -20,6 +20,7 @@ import {
   computeLearnerShortAckStreak,
   generateExitTicketForLesson,
   resolveCompletionScope,
+  stripTrailingAskForCompletion,
   stripTrailingQuestionParagraph,
 } from './teaching-turn-preparation';
 import {
@@ -516,6 +517,29 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
       loopBreakKind: shortAckInstructionLoopBreak ? 'short-ack-instruction-loop' : 'frozen-targets',
       avgTargetProgress: Number(avgTargetProgress?.toFixed?.(3) ?? avgTargetProgress),
     });
+  }
+  // 2026-12-22 R19：最后一轮不再抛「不让作答的新问题」。
+  // completionReady 的回合会下发收束确认卡；若模型仍以追问收尾（close cap+1 的 liveness 放行、
+  // 收尾循环打断、或模型把 awaitingLearnerResponse 标错），收束卡与未答新问会同屏——学员一点
+  // 「完成并结算」就再也答不到这道题。这里在完成信号落地时确定性剪掉末尾提问/作答要求，并把
+  // awaitingLearnerResponse 归零（与持久化同源），保证末轮只留下反馈与收束。
+  if (completionReady && !extensionMode) {
+    const originalReply = String(teachingOutput.reply || '');
+    const awaitingBefore = teachingOutput.control?.awaitingLearnerResponse === true;
+    const stripped = stripTrailingAskForCompletion(originalReply);
+    if (stripped !== originalReply) {
+      teachingOutput.reply = stripped || '这一节先收在这里。';
+      if (teachingOutput.control) teachingOutput.control.awaitingLearnerResponse = false;
+      logger.info('[AITeaching] 完成轮末尾追问已剪除（收束卡与未答新问互斥）', {
+        sessionId: session.id,
+        taskId: session.taskId,
+        awaitingBefore,
+        strippedEmpty: !stripped,
+      });
+    } else if (awaitingBefore) {
+      // 正文没有可剪的追问（例如模型只声明 awaiting 但文本是陈述）：仍按完成轮口径清掉待答旗标。
+      if (teachingOutput.control) teachingOutput.control.awaitingLearnerResponse = false;
+    }
   }
   const envelopeCompletionSignal =
     turnRuntimeEnvelope?.businessState?.phase === 'completion-candidate'
