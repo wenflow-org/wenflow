@@ -8,6 +8,9 @@ import {
   ADJACENT_REPEAT_MAX_NOVEL_RATIO,
   ADJACENT_REPEAT_MIN_CHARS,
   assessAdjacentRepetition,
+  assessRecentRepetition,
+  assessRecentRepetitionFromMessages,
+  isRecapRequest,
   findPreviousAssistantReply,
   isRetrievalOrConsolidationQuestion,
   normalizeReplyForSimilarity,
@@ -160,5 +163,36 @@ describe('findPreviousAssistantReply 取上一轮教师回复', () => {
     expect(findPreviousAssistantReply([{ role: 'assistant', content: '   ' }, { role: 'user', content: 'x' }])).toBeNull();
     expect(findPreviousAssistantReply([])).toBeNull();
     expect(findPreviousAssistantReply(null)).toBeNull();
+  });
+});
+
+describe('2026-12-22 段级跨轮重复（整段复读）', () => {
+  const rock = '**单看动词会被骗**：目标里写了「分析」，可对象只是一个孤立术语，它照样停在低层。';
+  const prev = '这就说到认知层级怎么判：看两样东西——动词和对象的复杂度。「说出三种岩石的名字」，动词低、对象是孤立名词，层级就低。' + rock + ' 你这么看下来，背古诗那个例子怎么算？';
+  const now = '背古诗这个例子挑得好。' + rock + ' 那换个问法：如果目标是「解释这三类岩石的形成条件有什么不同」，层级算哪一层？';
+  it('相邻两轮整段（句级）复制同一段 → repeated，并返回重复段', () => {
+    const result = assessRecentRepetition([prev], now);
+    expect(result.repeated).toBe(true);
+    expect(result.hits.some((h) => h.block.includes('单看动词会被骗'))).toBe(true);
+  });
+  it('正常换法、无整段重复 → 不误报', () => {
+    const result = assessRecentRepetition([prev], '换个角度：刚才你用「背下来」举例，那如果改成「讲清作者为什么这样写」，你会怎么安排课堂？');
+    expect(result.repeated).toBe(false);
+  });
+  it('学生明确要求回顾/再讲一遍 → 豁免，不触发去重重调', () => {
+    expect(isRecapRequest('老师，你再讲一遍认知层级怎么判的吧')).toBe(true);
+    const result = assessRecentRepetition([prev], now, { exemptRecap: true });
+    expect(result.repeated).toBe(false);
+    expect(result.reason).toBe('exempt-recap');
+  });
+  it('从 messages 取最近 3 条主教师回复（跳过伴学/开场也在内），当前 reply 命中即 repeated', () => {
+    const messages = [
+      { role: 'user', content: '背古诗那个……' },
+      { role: 'assistant', content: prev },
+      { role: 'user', content: '那再往深一层呢' },
+      { role: 'assistant', content: '伴学插话', peer: true },
+    ];
+    const result = assessRecentRepetitionFromMessages(messages, now);
+    expect(result.repeated).toBe(true);
   });
 });

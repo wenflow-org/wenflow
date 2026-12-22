@@ -26,6 +26,7 @@ import type { TeachingTurnInput } from '../../skills/teaching-turn';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
 import { buildAnchorPromptTarget, type AnchorPromptTarget } from './anchor-probe-emit';
 import { deriveTurnMoveSignals, logTurnMoveShadow, resolveTurnMove, resolveTurnMoveMode } from './turn-move';
+import { buildMaterialCoverage, buildRecentTeachingContext } from './teaching-recent-context';
 import type { TeachingPrecheck, TeachingTurnOutput } from '../../skills/teaching-turn';
 
 function toMessageRole(role: string): 'user' | 'assistant' | 'system' {
@@ -333,8 +334,17 @@ export async function buildTeachingTurnInput(
     controls.temporalGap = context.temporalGap;
   }
 
+  // 2026-12-22：从当堂会话历史派生显式「已讲/重复压力」与材料漏项；模型看得到 messages 但常忽略，
+  // 另给结构化卡片，并由 prompt 规则 + softValidate 去重重调共同兜底（不针对具体 case）。
+  const recentTeaching = buildRecentTeachingContext(session.messages, {
+    gapKcs: Array.isArray(options.lessonPhase?.gapKcs) ? options.lessonPhase.gapKcs : [],
+  });
+  const materialCoverage = buildMaterialCoverage(context.taskMaterialPayload, session.messages);
+
   return {
     messages: compression.messages,
+    ...(recentTeaching ? { recentTeaching } : {}),
+    ...(materialCoverage ? { materialCoverage } : {}),
     learner: context.learnerProjection,
     scenario,
     classroomContext,

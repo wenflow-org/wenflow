@@ -10,6 +10,7 @@ import type { TeachingLearnerProjection } from '../../agents/profile-learner-mod
 import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
+import { assessRecentRepetitionFromMessages } from '../../services/ai-teaching/teaching-repetition-guard';
 import {
   evaluateBoardReferences,
   type KnowledgeCanvasBoardFacts,
@@ -348,6 +349,8 @@ function buildPromptInput(input: TeachingTurnInput) {
       ...(scenarioMaterialVisibilityIssue ? { materialVisibilityIssue: scenarioMaterialVisibilityIssue } : {}),
       // 课堂阶段协议（2026-11-26）：本轮阶段与指令，逐回合变化 → 载荷尾部（离输出最近，最不会被忽略）
       ...(input.lessonPhase ? { lessonPhase: input.lessonPhase } : {}),
+      ...(input.recentTeaching ? { recentTeaching: input.recentTeaching } : {}),
+      ...(input.materialCoverage ? { materialCoverage: input.materialCoverage } : {}),
     };
   }
 
@@ -372,6 +375,8 @@ function buildPromptInput(input: TeachingTurnInput) {
     // 双引擎试点：第一段（推理模型）产出的 analysis 作为第二段的既定认知判定
     ...(input._analysisStage ? { analysisStage: input._analysisStage } : {}),
     ...(input.lessonPhase ? { lessonPhase: input.lessonPhase } : {}),
+      ...(input.recentTeaching ? { recentTeaching: input.recentTeaching } : {}),
+      ...(input.materialCoverage ? { materialCoverage: input.materialCoverage } : {}),
     ...conditionalRulesPayload,
   };
 }
@@ -900,6 +905,19 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
         violations: boardRef.mismatches.slice(0, 4).map((m) => `${m.kind}:${m.text}`),
       };
     }
+    // 2026-12-22：段级重复（跨相邻轮/同知识点复读）→ 带「去重换法」指令软重试一次；
+    // 学生明确要求回顾时豁免（assessRecentRepetitionFromMessages 内处理）。
+    const replyForRepeat = (parsed as { reply?: unknown } | null)?.reply;
+    if (typeof replyForRepeat === 'string' && replyForRepeat.trim()) {
+      const repeat = assessRecentRepetitionFromMessages(input.messages, replyForRepeat);
+      if (repeat.repeated) {
+        return {
+          valid: false as const,
+          failureReason: 'TEACHING_TURN_REPLY_REPEATS_RECENT',
+          violations: repeat.hits.slice(0, 3).map((hit) => `重复段：「${hit.block}」`),
+        };
+      }
+    }
     return { valid: true as const };
   },
   mapEnvelope: (output, _input, runtimeContract) => {
@@ -927,7 +945,7 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
     // 传输层有界重试（修复批 5a）：watchdog 中途掐断原是一击毙命（u04 整课终局）。
     // 1 次传输重试 + 退避 ≈ 最坏再加 ~100s，仍在教学回合 300s 墙钟预算内。
     transportMaxRetries: 1,
-    onValidationFail: ({ failureReason }) => `上一次输出未通过校验，原因是：${failureReason}。请重新输出一个严格 JSON，特别注意：`
+    onValidationFail: ({ failureReason, violations }) => `上一次输出未通过校验，原因是：${failureReason}。请重新输出一个严格 JSON，特别注意：`
       // reply 是**用户可见文本**：实测（2026-09-22）模型有时只给了 knowledge/pedagogy 而漏掉 reply，
       // 导致整轮以 TEACHING_TURN_REPLY_MISSING 失败（用户看到"这节课没回应"）。这里点名要求。
       + `0) **必须包含全部顶层块**：reply（非空字符串，老师这一轮真正说给学生听的话，Markdown 文本）、analysis（对象）、`
@@ -952,6 +970,9 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
         : '')
       + (failureReason === 'TEACHING_TURN_BOARD_REFERENCE_MISMATCH'
         ? '\n4) 你的 reply 指称了当前板面 facts 里不存在的结构（行/轴号/端点/连线/拖动/左右侧等）。请只按 boardContext 里「板面事实」列出的元素指称：存在的轴写「第 N 条轴」或端点名；没有真实控件就不要说拖动/滑块；没有连线就不要说连起来；没有行就不要说第 N 行；把不存在的方位指代删掉或改成事实清单里的名称。'
+        : '')
+      + (failureReason === 'TEACHING_TURN_REPLY_REPEATS_RECENT'
+        ? `\n4) 你的 reply 与最近教师回复有整段重复：${(violations || []).slice(0, 3).join('；')}。本轮必须带来新增量：只保留一句承接，删除与上轮重复的定义/结论/例子，换一个新情境/新反例，或改为让学生独立判断、对照、产出；不要把同一段改几个词再讲一遍。`
         : ''),
   },
 };
