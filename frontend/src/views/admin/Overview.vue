@@ -193,16 +193,14 @@
     <div class="row3">
       <div class="mk-card ov-card--rank">
         <div class="mk-card__head">
-          <span class="mk-card__title">调用量 Top 5</span>
-          <!-- 卡头 meta = 时间窗。R18 跨页口径统一：总览 Top5 / 表尾「Skill 目录全量」/
-               Skill 目录 / Skill 详情 = 非虚拟账号（含测试/审计，不含虚拟学习者） × 本地 7 个
-               自然日（今日 00:00 起往前 6 天） × 目录内 Skill；失败分类同走 classifyFailureKind。
-               Top5 含 path-agent 等编排器（非 Skill 调用方），表尾只累加目录内 Skill。
-               2026-11-11（困惑测试 #1）：过滤的是**发起账号**，不是 Skill 名——
-               Skill 名里带 virtual-learner 的调用若由普通/演示账号发起，照常计入。 -->
+          <span class="mk-card__title">Skill 调用量 Top 5</span>
+          <!-- 卡头 meta = 时间窗。只统计 Skill 调用方：path-agent 等编排器不是 Skill，不进榜；
+               非虚拟账号 × 本地 7 个自然日 × 目录内 Skill，失败分类同走 classifyFailureKind。
+               2026-11-11：过滤的是发起账号，不是 Skill 名——Skill 名里带 virtual-learner
+               的调用若由普通/演示账号发起，照常计入。 -->
           <span
             class="mk-card__meta"
-            title="近 7 天 = 本地 7 个自然日（今日 00:00 起往前 6 天）；按发起账号统计：虚拟学习者账号与无归属账号发起的调用不计入。Skill 名里带 virtual-learner 的调用若由普通 / 演示账号发起，照常计入。Top 5 含 path-agent 等编排器；表尾「Skill 目录全量」只累加目录内 Skill，与 Skill 目录页同口径。"
+            title="近 7 天 = 本地 7 个自然日（今日 00:00 起往前 6 天）；按发起账号统计：虚拟学习者账号与无归属账号发起的调用不计入。仅统计 Skill 调用方（path-agent 等编排器不计入），与 Skill 目录/详情同口径。"
           >{{ RECENT_WINDOW_LABEL }}</span>
         </div>
         <div class="ov-card__body">
@@ -211,7 +209,7 @@
                  用户不用再靠 meta 文案猜「4497 · 683」哪段是哪口径 -->
             <div v-if="data.topSkills.length" class="rankrow rankrow--head" aria-hidden="true">
               <span class="rankrow__idx"></span>
-              <span class="rankrow__grow">调用方</span>
+              <span class="rankrow__grow">Skill</span>
               <span class="rankrow__bar"></span>
               <span class="rankrow__val rankrow__calls rankrow__val--col">有效调用</span>
               <span class="rankrow__val rankrow__col-failed">失败</span>
@@ -1247,18 +1245,11 @@ interface FeedView { time: string; text: string; desc: string; tone: BriefData['
    注册表裸 id 取数——直接透传前缀会让子视图全线 404/400/500、指标恒 0（FN8）。 */
 const skillIdOf = (agentId: string) => String(agentId || '').replace(/^(?:skill|agent):/, '')
 /**
- * 调用量行点击（2026-12-04 高分屏逐按钮验收）：
- * 榜单同时含 Skill（skill:xxx）与无 Skill 注册的 Agent（path-agent 等）。后者此前
- * 一律跳 Skill 详情，页面落「未找到该 Skill」并连打 3 个 404；这类行只由编排流程
- * 记录、没有可打开的详情。
- *
- * 2026-12-12 走查：判「有没有详情」不能只看 `skill:` 前缀——teaching-turn 这类
- * 「既是 Agent 又是 Skill」的调用方在 agent_call_logs 里记成裸 id，但它确实在
- * Skill 目录里、详情页可达（实测 /admin/overview?view=skill&id=teaching-turn 正常）。
- * 原实现让榜单第 1 名（674 次调用，页面最大的可下钻对象）独独点不动，只有悬停
- * 才说明「没有独立 Skill 详情」，与下面四行形成假 affordance。
- * 现在：带前缀 或 目录里登记过 → 可点；两者都不满足（path-agent 等纯编排 Agent）
- * 才保持不可点，避免 404。 */
+ * 调用量行点击：
+ * 榜单现在只收 Skill 调用方（后端过滤 path-agent 等编排器）；这里保留兜底：
+ * 旧缓存/异常数据若有非 Skill 调用方，不跳 Skill 详情（会 404），行保持不可点。
+ * 判「有没有详情」不能只看 `skill:` 前缀——teaching-turn 这类「既是 Agent 又是
+ * Skill」的调用方记成裸 id，但目录里登记过、详情可达；带前缀或目录登记过才可点。 */
 const isSkillCaller = (agentId: string) => String(agentId || '').startsWith('skill:') || isKnownSkillId(agentId)
 function openCaller(agentId: string) {
   if (!isSkillCaller(agentId)) return

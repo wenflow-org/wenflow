@@ -647,9 +647,8 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
     }
 
     /* R18 跨页口径：Skill 目录（getUnifiedSkillStats）只统计注册表内的 Skill。
-       总览 Top5 / 表尾「Skill 目录全量」也按同一份名单过滤 skill:* 行，避免把目录外
-       skill:* 记录（如 emergent-kc-extract）算进对账；非 skill 调用方（path-agent 等）
-       仍可进 Top5，但不进「Skill 目录全量」表尾（页面文案已写明）。 */
+       总览 Top5 也按同一份名单，只收 Skill 调用方；path-agent 等编排器不是 Skill，
+       不再进 Top5（它们仍计入业务层全量/今日调用，口径不变）。 */
     let catalogSkillNames: Set<string> | null = null;
     /* R21：总览写 35、Skill 目录只有 32 —— 差额是外挂能力 Skill（web-search / web-fetch /
        path-material-collect，目录页按 capabilityCatalog 归外部能力页，不列主目录）。
@@ -730,11 +729,14 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       }
       const skillKey = String(row.agentId ?? '');
       const isSkillPrefix = skillKey.startsWith('skill:');
-      const isCatalogSkill = isSkillPrefix
-        && (catalogSkillNames === null || catalogSkillNames.has(skillKey.slice('skill:'.length)));
       const isDirectorySkill = isSkillPrefix
         && (directorySkillNames === null || directorySkillNames.has(skillKey.slice('skill:'.length)));
-      if (!isSkillPrefix || isCatalogSkill) {
+      /* Top5 只收 Skill：带 skill: 前缀且登记在目录；裸 id 也必须登记为 Skill（如 teaching-turn）。
+         path-agent 等编排器无 Skill 详情，不能混进「Skill 调用量 Top 5」。 */
+      const isSkillCaller = isSkillPrefix
+        ? (catalogSkillNames === null || catalogSkillNames.has(skillKey.slice('skill:'.length)))
+        : (catalogSkillNames !== null && catalogSkillNames.has(skillKey));
+      if (isSkillCaller) {
         const skill = skillMap.get(skillKey) || { rawCalls: 0, rawFailed: 0, failed: 0, aborted: 0, upstreamFailed: 0 };
         skill.rawCalls += 1;
         if (!row.success) skill.rawFailed += 1;

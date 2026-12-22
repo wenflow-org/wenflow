@@ -466,7 +466,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
 
   /* R18 跨页口径统一：总览表尾「Skill 目录全量」= Skill 目录 35 个 Skill 的累加，
      同一 classifyFailureKind（error 文本 'API request canceled' 判 caller_abort，与目录同源），
-     非虚拟账号；path-agent 等编排器只进 Top5 / 业务层全量，不进 Skill 目录全量。 */
+     非虚拟账号；path-agent 等编排器只进业务层全量，不进 Top5 / Skill 目录全量。 */
   it('R18 Skill 目录全量对账：error 文本 cancel 判中止、目录外调用方不入 skillCalls7d，Top5 逐 Skill 同口径', async () => {
     const now = new Date();
     const mk = (agentId: string, success: boolean, errorCategory: string | null, errorCode: string | null, error: string | null) => ({
@@ -502,8 +502,9 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     // Top5：goal-conversation 与目录/详情逐 Skill 同口径（原始 12 = 有效 10 + 中止 2，失败 0）
     const goal = payload.agents.topSkills.find((s) => s.agentId === 'skill:goal-conversation')!;
     expect(goal).toMatchObject({ calls: 10, failed: 0, aborted: 2, upstreamFailed: 0, rawCalls: 12, successRate: 100 });
-    // path-agent 仍留在 Top5（有独立调用量），但不计入 Skill 目录全量
-    expect(payload.agents.topSkills.some((s) => s.agentId === 'path-agent')).toBe(true);
+    // path-agent 是编排器不是 Skill：不进 Top5，也不计入 Skill 目录全量（业务层全量仍含它）
+    expect(payload.agents.topSkills.some((s) => s.agentId === 'path-agent')).toBe(false);
+    expect(payload.agents.topSkills.map((s) => s.agentId)).toEqual(['skill:goal-conversation']);
   });
 
   it('R5 口径：agent/llm 统计按真实用户 id 过滤，且全量副口径字段返回', async () => {
