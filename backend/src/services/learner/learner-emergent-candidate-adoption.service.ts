@@ -15,6 +15,7 @@ import {
   type CandidateKcMappingInput,
 } from './emergent-kc-promotion';
 import { listEmergentCandidateGraph } from './emergent-candidate-graph.service';
+import { conceptGraphService } from './concept-graph.service';
 import { logger } from '../../utils/logger';
 
 export interface LearnerAdoptableEmergentCandidate {
@@ -51,10 +52,23 @@ export async function listLearnerAdoptableCandidates(
   options: { limit?: number } = {},
 ): Promise<LearnerAdoptableEmergentCandidate[]> {
   if (!userId || !pathId) return [];
-  const [board, graph] = await Promise.all([
-    listEmergentCandidateBoard(userId, { pathId }),
-    listEmergentCandidateGraph(userId, { pathId, limit: Math.max(1, Math.min(60, Math.floor(Number(options.limit ?? 30) || 30))) }),
-  ]);
+  const board = await listEmergentCandidateBoard(userId, { pathId });
+  // A10 锚点修复（2026-12-22）：可采纳列表此前没传 anchorNodes → anchorNodeId 恒 null、卡片永远显示「未匹配现有概念」。
+  // 复用主图同一份 nodes（仅 id+label）做 anchorKc 的精确映射；图读取失败时 fail-open 退回未锚定，不影响候选展示。
+  let anchorNodes: Array<{ id: string; label: string }> = [];
+  try {
+    const view = await conceptGraphService.buildGraphView(userId, { pathId });
+    anchorNodes = (view.nodes || []).map((node) => ({ id: node.id, label: node.label }));
+  } catch (error) {
+    logger.warn('[learner-emergent-candidate-adoption] 读取概念图锚点失败，候选按未锚定展示（best-effort）', {
+      userId, pathId, error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  const graph = await listEmergentCandidateGraph(userId, {
+    pathId,
+    anchorNodes,
+    limit: Math.max(1, Math.min(60, Math.floor(Number(options.limit ?? 30) || 30))),
+  });
   const graphByCandidate = new Map(graph.map((item) => [item.candidateId, item]));
   const out: LearnerAdoptableEmergentCandidate[] = [];
   for (const item of board.items) {

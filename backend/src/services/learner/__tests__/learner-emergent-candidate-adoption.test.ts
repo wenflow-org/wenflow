@@ -3,6 +3,7 @@
  */
 const mockListBoard = jest.fn();
 const mockListGraph = jest.fn();
+const mockBuildGraphView = jest.fn();
 const mockListVerified = jest.fn();
 const mockRecordReview = jest.fn();
 jest.mock('../emergent-kc-promotion', () => ({
@@ -10,6 +11,7 @@ jest.mock('../emergent-kc-promotion', () => ({
   listVerifiedCandidateKcs: (...a: unknown[]) => mockListVerified(...a),
   recordEmergentCandidateReview: (...a: unknown[]) => mockRecordReview(...a),
 }));
+jest.mock('../concept-graph.service', () => ({ conceptGraphService: { buildGraphView: (...a: unknown[]) => mockBuildGraphView(...a) } }));
 jest.mock('../emergent-candidate-graph.service', () => ({
   listEmergentCandidateGraph: (...a: unknown[]) => mockListGraph(...a),
 }));
@@ -31,7 +33,7 @@ function graphItem(candidateId: string, overrides: Record<string, unknown> = {})
     anchorKc: '锚点', anchorNodeId: null, anchorNodeLabel: null, ...overrides,
   };
 }
-beforeEach(() => { jest.clearAllMocks(); mockListBoard.mockResolvedValue({ items: [], counts: {} }); mockListGraph.mockResolvedValue([]); mockRecordReview.mockResolvedValue({}); mockListVerified.mockResolvedValue([]); });
+beforeEach(() => { jest.clearAllMocks(); mockListBoard.mockResolvedValue({ items: [], counts: {} }); mockListGraph.mockResolvedValue([]); mockBuildGraphView.mockResolvedValue({ nodes: [{ id: 'k1', label: '主干 KC' }] }); mockRecordReview.mockResolvedValue({}); mockListVerified.mockResolvedValue([]); });
 
 describe('listLearnerAdoptableCandidates（多 case）', () => {
   it('未审校→pending；学习者已验证→accepted；教师已验证→pending；拒绝/暂缓/缺图/缺 quote 不展示', async () => {
@@ -51,7 +53,8 @@ describe('listLearnerAdoptableCandidates（多 case）', () => {
     const items = await listLearnerAdoptableCandidates('u1', 'p1');
     expect(items.map((i) => [i.candidateId, i.state])).toEqual([['c1', 'pending'], ['c2', 'accepted'], ['c3', 'pending']]);
     expect(items[0].anchorNodeLabel).toBe('主干 KC');
-    expect(mockListGraph).toHaveBeenCalledWith('u1', { pathId: 'p1', limit: 30 });
+    expect(mockListGraph).toHaveBeenCalledWith('u1', { pathId: 'p1', anchorNodes: [{ id: 'k1', label: '主干 KC' }], limit: 30 });
+    expect(mockBuildGraphView).toHaveBeenCalledWith('u1', { pathId: 'p1' });
   });
   it('空 path/user 或空候选列表安全返回空数组', async () => {
     expect(await listLearnerAdoptableCandidates('', 'p1')).toEqual([]);
