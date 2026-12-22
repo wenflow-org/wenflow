@@ -192,11 +192,18 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
   });
 
   it('契约报告存在时以 met 为准：课末终检未过不提前摆完成，改提示去作答', () => {
-    expect(source).toContain('if (lessonReport.value) return lessonReport.value.met === true');
+    expect(source).toContain('if (lessonReport.value) return lessonReport.value.met === true || isEvidenceV2Report(lessonReport.value)');
     expect(source).toContain('const showFinishBlocked = computed');
     expect(source).toContain('课末检查还没通过');
     expect(source).toContain('finishMissingItems');
     expect(source).toContain('goAnswerFinishGate');
+  });
+
+  it('evidence-v2 报告不被课内 met=false 拦完成（独立证据由课后 judge 生成，与后端 gate 同口径）', () => {
+    expect(source).toContain('isEvidenceV2Report(lessonReport.value)');
+    expect(source).toContain('if (lessonReport.value && lessonReport.value.met === false && !evidenceV2)');
+    expect(source).toContain('if (isEvidenceV2Report(lessonReport.value)) return items');
+    expect(gateCopySource).toContain('export function isEvidenceV2Report');
   });
 
   it('恢复会话从 sessionArtifacts 回填契约/报告，刷新后不会只看 4/4 就放完成', () => {

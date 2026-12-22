@@ -10,7 +10,7 @@ import { computed } from 'vue';
 import { aiTeachingAPI, type ExitTicket, type FinalizationResult } from '@/api/aiTeaching';
 import { toast } from '@/utils/toast';
 import { askConfirm } from '@/views/admin/useConfirm';
-import { END_WITHOUT_FINISH_LABEL, buildFinishConfirmCopy } from './closureGate';
+import { END_WITHOUT_FINISH_LABEL, buildFinishConfirmCopy, isEvidenceV2Report } from './closureGate';
 import { applyMasteredNamesToKnowledgePoints } from './learningKp';
 import type { AppRequestError, FinishAction, FinishOptions, LearningPageRuntime } from './learningPageRuntime';
 import type { LearningPageStage } from './useLearningPageStage';
@@ -214,7 +214,9 @@ export function useLearningPageSettlement(
 
     // 2026-12-22 用户评审后的硬门：契约未达成时不再弹「仍然完成并结算」——先回页内门禁，
     // 列出真实缺口并引导继续练习；end_only 仍可随时退出（不计完成）。
-    if (lessonReport.value && lessonReport.value.met === false) {
+    // evidence-v2 例外：独立证据由课后 judge 生成，课内 met=false 不是缺口（后端 gate enforced=false）。
+    const evidenceV2 = isEvidenceV2Report(lessonReport.value);
+    if (lessonReport.value && lessonReport.value.met === false && !evidenceV2) {
       const items = finishMissingItems.value;
       showSettleGate('LESSON_CONTRACT_NOT_MET', items.length ? `还有 ${items.join('；')}，先继续练习再完成本节。` : '还有核心学习目标没有达成，先继续练习再完成本节。');
       return;
@@ -223,8 +225,8 @@ export function useLearningPageSettlement(
        不再用「先核验再计入」这种并不存在的核验动作误导学员；无缺口时才是普通确认。
        2026-12-21 用户截图反馈：「这个拦截没什么用，直接就进入结算了」。 */
     const copy = buildFinishConfirmCopy({
-      missingItems: finishMissingItems.value,
-      contractMet: lessonReport.value?.met,
+      missingItems: evidenceV2 ? [] : finishMissingItems.value,
+      contractMet: evidenceV2 ? true : lessonReport.value?.met,
     });
     const ok = await askConfirm({ ...copy, danger: false });
     if (!ok) return;

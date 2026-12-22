@@ -14,7 +14,7 @@ import { useCheckpointFlow } from './useCheckpointFlow';
 import { useEvidenceTruthTable } from './useEvidenceTruthTable';
 import type { LessonPhaseName, LessonPhaseStatePayload, LessonPhaseSummary } from '@/api/aiTeaching';
 import { nowTime } from './learningChat';
-import { END_WITHOUT_FINISH_LABEL, resolveClosureGateCopy, shouldShowFinishGapBanner } from './closureGate';
+import { END_WITHOUT_FINISH_LABEL, isEvidenceV2Report, resolveClosureGateCopy, shouldShowFinishGapBanner } from './closureGate';
 import { formatIndependentProgressLabel, isOverloadRelaxedReport, resolveEffectiveRequiredIndependent } from './lessonProgress';
 import { countMasteredKnowledgePoints, useKnowledgePanel } from './learningKp';
 import type { LearningPageFrame } from './useLearningPageFrame';
@@ -488,9 +488,9 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     if (!session.value || completed.value || extensionMode.value) return false
     /* 2026-12-22：取消「close 阶段就放行」的例外——课已收束但核心契约未达成时，不再摆完成入口；
        改由 showFinishBlocked 给「还差哪几条 + 继续练习」。这是用户 0b6ca353 亲历后的修正：
-       上一版 met 只做报告，结果 8 轮、缺 1 个核心 KC 也能把 task 标 completed。 */
+       上一版 met 只做报告，结果 8 轮、缺 1 个核心 KC 也能把 task 标 completed。evidence-v2 例外：课后才出证据（后端同 gate 放行）。 */
     /* lessonReport 是后端契约权威口径（含课末终检）；没有报告时按知识点全部掌握兜底。 */
-    if (lessonReport.value) return lessonReport.value.met === true
+    if (lessonReport.value) return lessonReport.value.met === true || isEvidenceV2Report(lessonReport.value)
     if (knowledgePoints.value.length === 0) return true
     return allKpMastered.value
   });
@@ -522,7 +522,7 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     return et?.asked === true && et.passed !== true;
   });
   const finishMissingItems = computed(() => {
-    const items: string[] = [];
+    const items: string[] = []; if (isEvidenceV2Report(lessonReport.value)) return items
     const report = lessonReport.value;
     const coreKcs = lessonContract.value?.coreKcs || [];
     if (!overloadRelaxed.value && coreKcs.length) {

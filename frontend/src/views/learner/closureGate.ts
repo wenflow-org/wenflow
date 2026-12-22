@@ -39,6 +39,11 @@ export const CLOSURE_GATE_CODES: ClosureGateCode[] = [
   'LESSON_CONTRACT_NOT_MET',
 ]
 
+/** evidence-v2 报告：契约 met 只做报告，结算入口不据此拦截（与 evaluateLessonContractGate 同口径）。 */
+export function isEvidenceV2Report(report: { evidenceMode?: string } | null | undefined): boolean {
+  return report?.evidenceMode === 'v2'
+}
+
 export function isClosureGateCode(code: unknown): code is ClosureGateCode {
   return typeof code === 'string' && (CLOSURE_GATE_CODES as string[]).includes(code)
 }

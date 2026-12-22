@@ -7,7 +7,7 @@
  * 新口径：契约未达成 + 课堂已收束（phase=close / 知识点已全掌握）→ 显示缺口卡。
  */
 import { describe, expect, it } from 'vitest';
-import { buildFinishConfirmCopy, shouldShowFinishGapBanner, type FinishGapInput } from '../closureGate';
+import { buildFinishConfirmCopy, isEvidenceV2Report, shouldShowFinishGapBanner, type FinishGapInput } from '../closureGate';
 
 const base: FinishGapInput = {
   hasLessonReport: true,
@@ -71,5 +71,14 @@ describe('完成确认文案：有缺口时如实告知，不再伪装「先核�
     expect(copy.message).not.toContain('缺口');
     expect(copy.confirmText).toBe('完成并结算');
     expect(copy.cancelText).toBe('取消');
+  });
+});
+
+describe('evidence-v2 报告识别', () => {
+  it('只有 evidenceMode==="v2" 才算课后取证报告；baseline / 空报告不误判', () => {
+    expect(isEvidenceV2Report({ evidenceMode: 'v2' })).toBe(true);
+    expect(isEvidenceV2Report({ evidenceMode: 'legacy' })).toBe(false);
+    expect(isEvidenceV2Report({})).toBe(false);
+    expect(isEvidenceV2Report(null)).toBe(false);
   });
 });

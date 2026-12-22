@@ -200,6 +200,8 @@ export interface LessonReport {
   reasons: string[];
   generatedAt: string;
   teachingTurns: number;
+  /** evidence-v2 试点报告：met 仍如实写 false，但结算入口不把该契约当硬门（见 evaluateLessonContractGate） */
+  evidenceMode?: 'v2';
   evidence: Array<{
     kcId: string | null;
     kcName: string;
