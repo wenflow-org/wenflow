@@ -92,7 +92,6 @@
             v-model="agentFilter"
             label="节点"
             aria-label="按节点（Skill）筛选"
-            mono
             :options="agentSelectOptions"
             :active="!!agentFilter"
           />

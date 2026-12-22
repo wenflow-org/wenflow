@@ -101,7 +101,6 @@
             aria-label="按生效模型筛选"
             :options="modelOptions"
             :active="!!modelFilter"
-            :mono="!!modelFilter"
           />
         </div>
         <!-- 卡头右组（全站列表页语法）：搜索 → 排序。排序走下拉 + 方向按钮

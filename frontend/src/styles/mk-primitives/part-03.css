@@ -214,8 +214,8 @@ html[data-theme='dark'] .mk-pill__count { background: var(--mk-surface-3); }
 }
 /* button 复位：.mk-pill 已给 border/background/font，这里只清掉 UA 的居中与最小宽 */
 .mk-pillselect { text-align: left; }
-/* 维度名与当前值同一字重/字号，只靠颜色分主副：此前 400 vs 600 被读成两种字体。 */
-.mk-pillselect__k { color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); font-weight: 600; flex: none; }
+/* 维度名：浅灰、常规字重——它是标签不是值，不能与右侧当前值抢层级（标签 400 / 值 600）。 */
+.mk-pillselect__k { color: var(--mk-faint); font-weight: 400; flex: none; }
 /* 值盒：定位锚点，箭头绝对定位到右缘 */
 .mk-pillselect__pick { position: relative; display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto; }
 /* 可见文本层：宽度只由当前值决定，超长值 ellipsis + title 全值。
