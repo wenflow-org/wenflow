@@ -42,7 +42,7 @@ const MAINLINE_CALLBACK_CLAUSE = new RegExp(
 );
 
 const CLAUSE_SPLIT = /[，,；;。！？!?\n]/;
-const QUOTES_RE = /[「」『』“”"'‘’（）()《》【】\[\]]/g;
+const QUOTES_RE = /[「」『』“”"'‘’（）()《》【】[\]]/g;
 const TEMPLATE_MARKERS = ['主线', '脉络', '线索', '框架', '轨道', '问题转向', '新场景中复用', '复用它', '回到', '沿着', '承接'];
 
 function normalizeClause(value: string): string {
