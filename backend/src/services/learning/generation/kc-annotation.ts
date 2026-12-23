@@ -112,7 +112,15 @@ function mergeConceptKcs(
       ...(Array.isArray(item.kcs) ? item.kcs as Array<Record<string, unknown>> : []),
     ]) {
       const kcId = String(kc?.kcId ?? kc?.name ?? '');
-      if (kcId) kcMap.set(kcId, kc);
+      if (kcId) {
+        // P1：同 kcId 后出现定义覆盖前值时，若后值没带 truthCard，保留前值的 truthCard，
+        // 避免后一阶段复用 KC 时把已生成的知识主张静默清空。
+        const previous = kcMap.get(kcId) as Record<string, unknown> | undefined;
+        const next = (previous && previous.truthCard && !kc?.truthCard)
+          ? { ...kc, truthCard: previous.truthCard }
+          : kc;
+        kcMap.set(kcId, next);
+      }
     }
     byConcept.set(conceptId, { ...existing, ...item, kcs: Array.from(kcMap.values()) });
   }
@@ -220,10 +228,28 @@ function remapCollidingStageKcs(
           kcs: rawKcs.map((kc) => {
             if (!kc || typeof kc !== 'object') return kc;
             const rec = kc as Record<string, unknown>;
+            const originalId = typeof rec.kcId === 'string' ? rec.kcId.trim() : '';
             const mappedId = mapId(rec.kcId);
+            const truthCard = rec.truthCard && typeof rec.truthCard === 'object'
+              ? (() => {
+                  const card = rec.truthCard as Record<string, unknown>;
+                  const nextCard: Record<string, unknown> = { ...card, kcId: mappedId };
+                  // criteria id 约定为 `${kcId}.cN；kcId 被重映射时同步前缀，避免 evidence 引用旧 KC。
+                  if (Array.isArray(card.criteria) && originalId && mappedId !== originalId) {
+                    nextCard.criteria = card.criteria.map((criterion) => {
+                      if (!criterion || typeof criterion !== 'object') return criterion;
+                      const c = criterion as Record<string, unknown>;
+                      const id = typeof c.id === 'string' ? c.id : '';
+                      return id.startsWith(originalId + '.') ? { ...c, id: mappedId + id.slice(originalId.length) } : c;
+                    });
+                  }
+                  return nextCard;
+                })()
+              : rec.truthCard;
             return {
               ...rec,
               kcId: mappedId,
+              ...(truthCard ? { truthCard } : {}),
               ...(Array.isArray(rec.prerequisiteKCs)
                 ? {
                     prerequisiteKCs: Array.from(
@@ -412,10 +438,10 @@ export async function persistKcAnnotationToPath(pathId: string, kcAnnotation: Kc
 /** 从已解析的 aiPromptTemplate.kcAnnotation 提取前序阶段已建好的 KC 清单（供 Stage 2+ 语义复用） */
 export function extractExistingKcsFromTemplate(
   template: KcAnnotationTemplate | null | undefined,
-): Array<{ kcId: string; name: string; taxonomy: string }> {
+): Array<{ kcId: string; name: string; taxonomy: string; shortLabel?: string; claim?: string; truthCard?: unknown }> {
   const kcAnn = template && typeof template === 'object' ? (template as { kcAnnotation?: KcAnnotation }).kcAnnotation : null;
   if (!kcAnn || typeof kcAnn !== 'object') return [];
-  const byId = new Map<string, { kcId: string; name: string; taxonomy: string }>();
+  const byId = new Map<string, { kcId: string; name: string; taxonomy: string; shortLabel?: string; claim?: string; truthCard?: unknown }>();
   const graphNodes = (kcAnn.kcGraph as { nodes?: Array<Record<string, unknown>> } | undefined)?.nodes;
   for (const node of Array.isArray(graphNodes) ? graphNodes : []) {
     const kcId = typeof node?.kcId === 'string' ? node.kcId.trim() : '';
@@ -423,18 +449,33 @@ export function extractExistingKcsFromTemplate(
     const taxonomy = typeof node?.taxonomy === 'string' && node.taxonomy.trim() ? node.taxonomy.trim() : 'conceptual';
     if (kcId && name && !byId.has(kcId)) byId.set(kcId, { kcId, name, taxonomy });
   }
+  // P1：conceptKcs 中后出现的完整定义覆盖 kcGraph 的简版节点，带上 truthCard/claim/shortLabel，
+  // 让 Stage 2+ 复用 KC 时能看到并沿用同一知识主张，不凭记忆重造。
   for (const group of Array.isArray(kcAnn.conceptKcs) ? kcAnn.conceptKcs : []) {
     const kcs = Array.isArray((group as { kcs?: unknown[] })?.kcs) ? (group as { kcs: Array<Record<string, unknown>> }).kcs : [];
     for (const kc of kcs) {
       const kcId = typeof kc?.kcId === 'string' ? kc.kcId.trim() : '';
       const name = typeof kc?.name === 'string' ? kc.name.trim() : '';
       const taxonomy = typeof kc?.taxonomy === 'string' && kc.taxonomy.trim() ? kc.taxonomy.trim() : 'conceptual';
-      if (kcId && name && !byId.has(kcId)) byId.set(kcId, { kcId, name, taxonomy });
+      if (!kcId || !name) continue;
+      const grip = byId.get(kcId);
+      const enriched: { kcId: string; name: string; taxonomy: string; shortLabel?: string; claim?: string; truthCard?: unknown } = { kcId, name, taxonomy };
+      if (grip?.shortLabel) enriched.shortLabel = grip.shortLabel;
+      if (grip?.claim) enriched.claim = grip.claim;
+      if (typeof kc.shortLabel === 'string' && kc.shortLabel.trim()) enriched.shortLabel = kc.shortLabel.trim();
+      if (typeof kc.claim === 'string' && kc.claim.trim()) enriched.claim = kc.claim.trim();
+      if (kc.truthCard && typeof kc.truthCard === 'object') enriched.truthCard = kc.truthCard;
+      if (grip?.truthCard && !enriched.truthCard) enriched.truthCard = grip.truthCard;
+      if (!enriched.shortLabel || !enriched.claim) {
+        const card = enriched.truthCard as { shortLabel?: unknown; claim?: unknown } | undefined;
+        if (!enriched.shortLabel && typeof card?.shortLabel === 'string' && card.shortLabel.trim()) enriched.shortLabel = card.shortLabel.trim();
+        if (!enriched.claim && typeof card?.claim === 'string' && card.claim.trim()) enriched.claim = card.claim.trim();
+      }
+      byId.set(kcId, enriched);
     }
   }
   return Array.from(byId.values());
 }
-
 /**
  * 执行 KC 映射并持久化。返回落库的标注（失败/无输出返回 null，调用方无需判空分支）。
  */
@@ -446,7 +487,14 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
   let kcAnnotation: KcAnnotation | null = null;
   try {
     const runSkill: (definition: unknown, input: unknown) => Promise<KcSkillResult> =
-      callSkill ?? ((definition, input) => executeSkillWithResult(definition as SkillDefinition, input));
+      callSkill ?? (async (definition, input) => {
+        const result = await executeSkillWithResult(definition as SkillDefinition, input);
+        return {
+          success: result.success,
+          output: result.output as KcAnnotation | null | undefined,
+          quality: result.quality,
+        };
+      });
     const kcResult = await runSkill(kcMapperDefinition, {
       cognitiveCore,
       milestones: milestones.map((m) => ({

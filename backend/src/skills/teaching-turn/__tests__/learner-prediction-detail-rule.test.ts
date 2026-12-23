@@ -13,15 +13,19 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import yaml from 'js-yaml';
 import { loadPromptFile } from '../../../composers/prompt-files/loader';
+import { coreRuleText, isStructuredCoreRule, type CoreRuleEntry } from '../../../services/prompt-lab/core-file-loader';
 
 // 本文件位于 backend/src/skills/teaching-turn/__tests__/ → 仓库根上溯 5 层
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const read = (p: string) => fs.readFileSync(path.join(REPO_ROOT, p), 'utf8');
 const CORE_TEXT = read('prompts/core/teaching-turn.yaml');
 const MD = loadPromptFile('skill:teaching-turn')?.systemPrompt ?? '';
-const CORE = yaml.load(CORE_TEXT) as { rules: string[] };
+const CORE = yaml.load(CORE_TEXT) as { rules: CoreRuleEntry[] };
 
-const RULE = CORE.rules.find((r) => r.includes('scenario.learnerPrediction')) || '';
+const MATCHED = CORE.rules.find((r) =>
+  isStructuredCoreRule(r) ? r.when.includes('scenario.learnerPrediction') : r.includes('scenario.learnerPrediction')
+);
+const RULE = MATCHED ? coreRuleText(MATCHED) : '';
 
 describe('P1-13：learnerPrediction 自由描述字段契约', () => {
   it('core yaml：规则点名 toneDetail/depthDetail 字段', () => {

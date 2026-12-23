@@ -17,13 +17,22 @@
  * - KC_PROMOTION_MODE=apply：落判决 + 挂图；
  * - 默认：虚拟学习者 apply，真实学习者 decision-only（KC_PROMOTION_ALLOW_REAL=1 放开）。
  * - KC_PROMOTION_ENABLED=0 整体关闭。
+ * - 2026-12-20（A10）：新增显式审校入口 applyReviewedEmergentKcPromotion（学习者主动提出/真实用户
+ *   补丁只在人工 verified 审校后 apply；不接自动链，规则见文件尾注释）。
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
+import {
+  isDecisionEnabled,
+  isJudgeGatewayConfigured,
+  registerJudge,
+  runJudge,
+} from '../decision';
+import type { JudgeDefinition } from '../decision';
 import { fallbackOf, gateVerdict, recordGateTelemetry, type GateFallback } from '../gates';
 import { conceptRegistryService } from './concept-registry.service';
 import { normalizeConceptKey } from '../memory/concept-key';
+import { EMERGENT_CANDIDATE_REVIEW_MIN_QUOTE_LENGTH, isValidReviewerId, listEmergentCandidateBoard } from './emergent-kc-promotion';
 
 export type KcPromotionAction = 'promote' | 'attach' | 'hold' | 'skip';
 export type KcPromotionMode = 'decision-only' | 'apply';
@@ -71,6 +80,60 @@ const MAX_BACKBONE_LABELS = 40;
 const DECISION_TIMEOUT_MS = 8000;
 
 type BackboneConcept = { id: string; label: string };
+
+interface KcPromotionJudgeInput {
+  candidate: {
+    source: 'misconception_ledger';
+    status: string;
+    confidence: number;
+    occurrenceCount: number;
+    conceptKey: string;
+    label: string | null;
+    hypothesis: string;
+    evidence: string | null;
+  };
+  backboneKcs: string[];
+  taskContext: string;
+}
+
+interface KcPromotionJudgeOutput {
+  realGap: number;
+  covered: number;
+}
+
+const kcPromotionJudge: JudgeDefinition<KcPromotionJudgeInput, KcPromotionJudgeOutput> = {
+  id: 'kc-promotion-decision',
+  label: '用户 KC 升格判定',
+  stage: 'profile',
+  policy: { timeoutMs: DECISION_TIMEOUT_MS, failMode: 'closed' },
+  buildRequest(input) {
+    return {
+      state: {
+        candidate: input.candidate,
+        backbone_kcs: input.backboneKcs,
+        task_context: input.taskContext,
+      },
+      questions: {
+        real_gap: {
+          type: 'noul',
+          instructions: '候选是否代表一个真实、独立可测的知识断层（会影响后续任务验收），而不是一次性口误、兴趣支线或已解决的问题？',
+        },
+        covered: {
+          type: 'noul',
+          instructions: '这个断层是否已经被 backbone_kcs 中的某个 KC 覆盖（应挂到该 KC 下作为补丁，而不是新建节点）？',
+        },
+      },
+    };
+  },
+  parse(response) {
+    return {
+      realGap: response.answers.real_gap?.noul ?? 0,
+      covered: response.answers.covered?.noul ?? 0,
+    };
+  },
+};
+
+registerJudge(kcPromotionJudge);
 
 export function resolveKcPromotionMode(isVirtual: boolean): KcPromotionMode {
   const mode = process.env.KC_PROMOTION_MODE;
@@ -369,7 +432,7 @@ export async function evaluateLessonKcPromotion(input: KcPromotionLessonInput): 
     prisma.users.findUnique({ where: { id: input.userId }, select: { isVirtualLearner: true } }),
   ]);
   const mode = resolveKcPromotionMode(Boolean(user?.isVirtualLearner));
-  const decisionReady = isDecisionEnabled() && isDecisionConfigured();
+  const decisionReady = await isJudgeGatewayConfigured('kc-promotion-decision');
   const summary = emptySummary();
   summary.candidates = candidates.length;
 
@@ -410,8 +473,9 @@ export async function evaluateLessonKcPromotion(input: KcPromotionLessonInput): 
         decision.parentConceptId = deterministic.parentConceptId;
       } else {
         try {
-          const response = await decide({
-            state: {
+          const outcome = await runJudge<KcPromotionJudgeInput, KcPromotionJudgeOutput>(
+            'kc-promotion-decision',
+            {
               candidate: {
                 source: 'misconception_ledger',
                 status: candidate.status,
@@ -422,32 +486,48 @@ export async function evaluateLessonKcPromotion(input: KcPromotionLessonInput): 
                 hypothesis: candidate.hypothesis,
                 evidence: candidate.evidence,
               },
-              backbone_kcs: backbone.map((b) => b.label),
-              task_context: path?.title || input.pathId,
+              backboneKcs: backbone.map((b) => b.label),
+              taskContext: path?.title || input.pathId,
             },
-            questions: {
-              real_gap: {
-                type: 'noul',
-                instructions: '候选是否代表一个真实、独立可测的知识断层（会影响后续任务验收），而不是一次性口误、兴趣支线或已解决的问题？',
-              },
-              covered: {
-                type: 'noul',
-                instructions: '这个断层是否已经被 backbone_kcs 中的某个 KC 覆盖（应挂到该 KC 下作为补丁，而不是新建节点）？',
-              },
-            },
-          }, { timeoutMs: DECISION_TIMEOUT_MS });
-          decision = resolvePromotionAction({
-            status: candidate.status,
-            occurrenceCount: candidate.occurrenceCount,
-            confidence: candidate.confidence,
-            realGap: response.answers.real_gap?.noul ?? 0,
-            covered: response.answers.covered?.noul ?? 0,
-            mode: 'decision',
-          });
-          decision.provider = response.provider;
-          decision.model = response.model;
-          decision.latencyMs = Date.now() - started;
-          decision.parentConceptId = candidate.conceptId ?? deterministic.parentConceptId;
+            { timeoutMs: DECISION_TIMEOUT_MS }
+          );
+          if (outcome.ok && outcome.value) {
+            decision = resolvePromotionAction({
+              status: candidate.status,
+              occurrenceCount: candidate.occurrenceCount,
+              confidence: candidate.confidence,
+              realGap: outcome.value.realGap,
+              covered: outcome.value.covered,
+              mode: 'decision',
+            });
+            decision.provider = outcome.provider;
+            decision.model = outcome.model;
+            decision.latencyMs = Date.now() - started;
+            decision.parentConceptId = candidate.conceptId ?? deterministic.parentConceptId;
+          } else if (
+            outcome.reason === 'disabled'
+            || outcome.reason === 'not-configured'
+            || outcome.reason === 'off'
+          ) {
+            decision = resolvePromotionAction({
+              status: candidate.status,
+              occurrenceCount: candidate.occurrenceCount,
+              confidence: candidate.confidence,
+              realGap: 1,
+              covered: deterministic.covered ? 1 : 0,
+              mode: 'deterministic-fallback',
+            });
+            decision.fallback = outcome.reason === 'disabled' ? 'disabled' : 'not-configured';
+            decision.parentConceptId = deterministic.parentConceptId;
+          } else {
+            decision = {
+              action: 'hold', reason: 'decision-unavailable', realGap: null, covered: null,
+              confidence: 0, mode: 'decision',
+              fallback: fallbackOf(outcome.error ?? new Error(outcome.reason || 'judge-error')),
+              latencyMs: Date.now() - started,
+            };
+            summary.fallbacks += 1;
+          }
         } catch (error) {
           decision = {
             action: 'hold', reason: 'decision-unavailable', realGap: null, covered: null,
@@ -515,4 +595,242 @@ export async function runKcPromotionForLesson(input: KcPromotionLessonInput): Pr
       error: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+/* ============================================================================
+ * 学习者主动提出 / 真实用户补丁的显式审校入口（A10，2026-12-20 夜）
+ * ----------------------------------------------------------------------------
+ * 上方的 evaluateLessonKcPromotion 仍是「课后自动判定」路径（默认真实学习者 decision-only），
+ * 这里新增的是**显式审校驱动**的 user-scope 补丁入口，只做两件事：
+ * - 复用同一条 applyAttach / applyPromote 挂载逻辑（别名 / 个体补丁 + part_of + FSRS）；
+ * - 前置门槛：候选存在且带 quote；最新审校记录 = verified 且 reviewerId 为显式人工（非占位）；
+ *   targetKcId 能在本用户本路径主干里解析到 conceptId；label 由审校人显式给出（代码不改写语义）。
+ *
+ * 边界（与自动路径一致，绝不越界）：
+ * - 只写用户级 concept 补丁/别名 + part_of 边 + FSRS + kc:promotion-decision 证据；
+ * - 不进 lessonContract.coreKcs / 分母 / taskKcLinks / kcAnnotation / gate / BKT，也没有 truthCard；
+ * - 只有显式调用本入口才会执行：课后 enrichment 不会调用它；无 verified 审校 → hold（不挂任何东西）；
+ * - KC_PROMOTION_ENABLED=0 整体关闭；显式审校是本入口的授权（真实学习者也可 apply），
+ *   不受 resolveKcPromotionMode 的 real-learner decision-only 默认约束。
+ * ========================================================================== */
+
+export interface ReviewedKcPromotionInput {
+  userId: string;
+  pathId: string;
+  candidateId: string;
+  /** 幂等键（同 eventId 重试 upsert 同一行；缺省由 candidateId/targetKcId/action/reviewId 派生）。 */
+  eventId?: string | null;
+  action: 'attach' | 'promote';
+  /** 审校人显式选择的主干 kcId（`kc:<pathId>:<kcId>` 锚键解析；代码不做语义匹配）。 */
+  targetKcId: string;
+  /** 审校人确认的措辞（个体补丁/别名一律用它，不从候选 label 自动推断）。 */
+  label: string;
+  /** 审校人确认的可判真假主张（只存证据审计；用户补丁没有 truthCard）。 */
+  claim?: string | null;
+  now?: Date;
+}
+
+export interface ReviewedKcPromotionResult {
+  applied: boolean;
+  action: 'attach' | 'promote' | 'hold';
+  reason: string;
+  parentConceptId?: string;
+  patchConceptId?: string;
+  edgeId?: string | null;
+  aliasRegistered?: boolean;
+  fsrsSeeded?: boolean;
+  reviewId?: string;
+  reviewerId?: string;
+  evidenceWritten: boolean;
+}
+
+async function writeReviewedPromotionEvidence(input: {
+  userId: string;
+  pathId: string;
+  candidateId: string;
+  eventId: string;
+  sessionId: string | null;
+  occurredAt: Date;
+  action: string;
+  reason: string;
+  applied: boolean;
+  applyResult?: KcPromotionApplyResult;
+  reviewerId?: string;
+  reviewedAt?: string;
+  reviewId?: string;
+  targetKcId?: string;
+  targetConceptId?: string;
+  label?: string;
+  claim?: string | null;
+}): Promise<boolean> {
+  const evidenceKey = `kc:promotion:reviewed:${input.candidateId}`;
+  const payload = JSON.stringify({
+    candidateId: input.candidateId,
+    source: 'emergent-candidate',
+    scope: 'user',
+    action: input.action,
+    reason: input.reason,
+    mode: 'explicit-review',
+    applied: input.applied,
+    applyResult: input.applyResult ?? null,
+    reviewerId: input.reviewerId ?? null,
+    reviewedAt: input.reviewedAt ?? null,
+    reviewId: input.reviewId ?? null,
+    targetKcId: input.targetKcId ?? null,
+    targetKcConceptId: input.targetConceptId ?? null,
+    label: input.label ?? null,
+    claim: input.claim ?? null,
+  });
+  try {
+    await prisma.learner_evidence.upsert({
+      where: { eventId_evidenceKey: { eventId: input.eventId, evidenceKey } },
+      create: {
+        id: `lev_${input.eventId}_kcp_reviewed_${input.candidateId}`,
+        eventId: input.eventId,
+        evidenceKey,
+        userId: input.userId,
+        pathId: input.pathId,
+        sessionId: input.sessionId,
+        evidenceType: 'kc:promotion-decision',
+        actorType: 'user',
+        sourceType: 'review',
+        scorerType: 'human-review',
+        measurementType: 'kc-promotion-reviewed',
+        payload,
+        confidence: 1,
+        occurredAt: input.occurredAt,
+      },
+      update: { payload, occurredAt: input.occurredAt },
+    });
+    return true;
+  } catch (error) {
+    logger.warn('[kc-promotion] 显式审校判决证据写入失败（不改变已发生的挂载结果）', {
+      candidateId: input.candidateId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
+/**
+ * 显式审校驱动的 user-scope 补丁挂载（A10）。只由审校动作显式调用；不接课后自动链。
+ * 返回结构化结果（不向调用方抛 DB/校验错误；输入非法 action 才抛）。
+ */
+export async function applyReviewedEmergentKcPromotion(input: ReviewedKcPromotionInput): Promise<ReviewedKcPromotionResult> {
+  const userId = typeof input?.userId === 'string' ? input.userId.trim() : '';
+  const pathId = typeof input?.pathId === 'string' ? input.pathId.trim() : '';
+  const candidateId = typeof input?.candidateId === 'string' ? input.candidateId.trim() : '';
+  const targetKcId = typeof input?.targetKcId === 'string' ? input.targetKcId.trim() : '';
+  const label = typeof input?.label === 'string' ? input.label.trim() : '';
+  if (input?.action !== 'attach' && input?.action !== 'promote') {
+    throw new Error('KC_PROMOTION_INVALID_ACTION');
+  }
+  const now = input.now instanceof Date ? input.now : new Date();
+  if (process.env.KC_PROMOTION_ENABLED === '0') {
+    return { applied: false, action: 'hold', reason: 'disabled-by-env', evidenceWritten: false };
+  }
+  if (!userId || !pathId || !candidateId || !targetKcId || !label) {
+    return { applied: false, action: 'hold', reason: 'missing-context', evidenceWritten: false };
+  }
+
+  const eventId = (typeof input.eventId === 'string' && input.eventId.trim())
+    ? input.eventId.trim()
+    : `kcp-review:${candidateId}:${targetKcId}:${input.action}`;
+
+  const board = await listEmergentCandidateBoard(userId, { pathId });
+  const item = board.items.find((candidate) => candidate.candidateId === candidateId);
+  const sessionId = item?.sessionId || null;
+
+  const recordHold = async (
+    reason: string,
+    extra: { reviewerId?: string; reviewedAt?: string; reviewId?: string; targetConceptId?: string } = {},
+  ): Promise<ReviewedKcPromotionResult> => {
+    const evidenceWritten = await writeReviewedPromotionEvidence({
+      userId, pathId, candidateId, eventId, sessionId, occurredAt: now,
+      action: 'hold', reason, applied: false,
+      reviewerId: extra.reviewerId, reviewedAt: extra.reviewedAt, reviewId: extra.reviewId,
+      targetKcId, targetConceptId: extra.targetConceptId, label, claim: input.claim ?? null,
+    });
+    return { applied: false, action: 'hold', reason, evidenceWritten, reviewId: extra.reviewId, reviewerId: extra.reviewerId };
+  };
+
+  if (!item) return recordHold('candidate-not-found');
+  if (item.quote.trim().length < EMERGENT_CANDIDATE_REVIEW_MIN_QUOTE_LENGTH) return recordHold('candidate-missing-quote');
+  if (!item.review) return recordHold('review-required');
+  if (item.review.decision !== 'verified') {
+    return recordHold('review-not-verified', {
+      reviewerId: item.review.reviewerId, reviewedAt: item.review.reviewedAt, reviewId: item.review.reviewId,
+    });
+  }
+  if (!isValidReviewerId(item.review.reviewerId)) return recordHold('invalid-reviewer');
+  const review = item.review;
+
+  // 审校人显式选择的主干 KC：`kc:<pathId>:<kcId>` 锚键（用户级唯一）→ conceptId → 本用户 level=kc 概念。
+  let parentConceptId: string | null = null;
+  try {
+    const aliases = await prisma.concept_aliases.findMany({
+      where: { userId, aliasNorm: `kc:${pathId}:${targetKcId}` },
+      select: { conceptId: true },
+    });
+    const ids = [...new Set((aliases as Array<{ conceptId?: string | null }>).map((a) => a.conceptId).filter((id): id is string => typeof id === 'string' && !!id))];
+    if (ids.length > 0) {
+      const concepts = await prisma.concepts.findMany({
+        where: { id: { in: ids }, userId, level: 'kc' },
+        select: { id: true },
+      });
+      parentConceptId = (concepts as Array<{ id?: string }>).map((c) => c.id).find((id): id is string => typeof id === 'string' && !!id) ?? null;
+    }
+  } catch (error) {
+    logger.warn('[kc-promotion] 显式审校：主干 KC 解析失败（fail-closed hold）', {
+      candidateId, targetKcId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return recordHold('target-kc-lookup-failed', { reviewerId: review.reviewerId, reviewedAt: review.reviewedAt, reviewId: review.reviewId });
+  }
+  if (!parentConceptId) {
+    return recordHold('target-kc-not-found', { reviewerId: review.reviewerId, reviewedAt: review.reviewedAt, reviewId: review.reviewId });
+  }
+
+  const candidate = { conceptKey: label, canonicalLabel: label };
+  let applyResult: KcPromotionApplyResult | undefined;
+  try {
+    applyResult = input.action === 'attach'
+      ? await applyAttach(userId, candidate, parentConceptId, 1)
+      : await applyPromote({ userId, pathId, sessionId, eventId, occurredAt: now }, candidate, parentConceptId, 1);
+  } catch (error) {
+    logger.warn('[kc-promotion] 显式审校挂载失败（fail-closed，保留判决证据）', {
+      candidateId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    const evidenceWritten = await writeReviewedPromotionEvidence({
+      userId, pathId, candidateId, eventId, sessionId, occurredAt: now,
+      action: input.action, reason: 'apply-failed', applied: false,
+      reviewerId: review.reviewerId, reviewedAt: review.reviewedAt, reviewId: review.reviewId,
+      targetKcId, targetConceptId: parentConceptId, label, claim: input.claim ?? null,
+    });
+    return {
+      applied: false, action: 'hold', reason: 'apply-failed', evidenceWritten,
+      parentConceptId, reviewId: review.reviewId, reviewerId: review.reviewerId,
+    };
+  }
+
+  const evidenceWritten = await writeReviewedPromotionEvidence({
+    userId, pathId, candidateId, eventId, sessionId, occurredAt: now,
+    action: input.action, reason: 'explicit-review-verified', applied: true, applyResult,
+    reviewerId: review.reviewerId, reviewedAt: review.reviewedAt, reviewId: review.reviewId,
+    targetKcId, targetConceptId: parentConceptId, label, claim: input.claim ?? null,
+  });
+  logger.info('[kc-promotion] 显式审校：user-scope 补丁已挂载', {
+    userId, pathId, candidateId, action: input.action, reviewerId: review.reviewerId,
+  });
+  return {
+    applied: true,
+    action: input.action,
+    reason: 'explicit-review-verified',
+    ...applyResult,
+    parentConceptId,
+    reviewId: review.reviewId,
+    reviewerId: review.reviewerId,
+    evidenceWritten,
+  };
 }

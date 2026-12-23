@@ -9,8 +9,8 @@
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { executeSkill, peerAgentDefinition } from '../../skills';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
-import { teachingSessionRepository, TeachingSessionConflictError, type TeachingSessionRecord, type TeachingSessionMessage } from './TeachingSessionRepository';
+import { now } from '../../core/clock';
+import { teachingSessionRepository, TeachingSessionConflictError, type TeachingFigure, type TeachingKnowledgePointState, type TeachingSessionRecord, type TeachingSessionMessage } from './TeachingSessionRepository';
 import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
 import { applyWarmupExtractionForSession } from './warmup-writeback';
 import { parseSessionArtifacts } from './checkpoint-shared';
@@ -29,8 +29,11 @@ import {
   stripCheckpointAnswerKeys,
 } from './teaching-checkpoint';
 import { buildTeachingStateWithArtifacts } from './teaching-classroom-flow';
-import { cloneKnowledgePoints } from './teaching-knowledge-state';
+import { cloneKnowledgePoints, type KnowledgePointStatus } from './teaching-knowledge-state';
+import { lastMainAssistantMessage } from './teaching-main-transcript';
+import type { ExitTicket, LessonContract, LessonReport } from './lesson-contract';
 import { computeEffectiveDurationMinutes, hasLearnerTurn, pickPeerStrategy, projectWrapupForStudent } from './teaching-session-views';
+import { reconcileWrapupForRead } from './wrapup-read-reconcile';
 import { requireTeachingRevision } from './teaching-turn-shared';
 import { processStudentMessage } from './teaching-turn-engine';
 import learningStateService from '../learning/learning-state.service';
@@ -42,6 +45,14 @@ import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
  * 检查点提交的对外结果（提交路由与幂等重放共用）：
  * 回合载荷 → `{passed, feedback, hint?, revision, checkpoint?, lessonContract?, lessonReport?, exitTicket?, branch?, lessonPhase?, figures?, diagrams?, images?, knowledgePoint?, knowledgePoints?, confirmCheck?, peerTriggered?, peerMessage?, peerStrategy?, peerFollowUpQuestions?, isCompletion?}`。
  */
+interface CheckpointSubmitBranch {
+  kind: string;
+  need: string;
+  active: string | null;
+  remaining: number;
+  parkingLot: Array<{ at: string; topic: string }>;
+}
+
 export function buildCheckpointSubmitResult(turn: {
   aiResponse: string;
   revision: number;
@@ -50,20 +61,20 @@ export function buildCheckpointSubmitResult(turn: {
   /** 引擎已按 checkpointForMessageResult 剥答案键；答错换题面重答时非空（2026-11-22 走查实锤） */
   checkpoint?: TeachingCheckpoint | null;
   /** 契约四件套随提交回合下发：小测是拿证据的主通道，漏了它契约卡只能等下一条普通消息才刷新 */
-  lessonContract?: Record<string, any> | null;
-  lessonReport?: Record<string, any> | null;
-  exitTicket?: Record<string, any> | null;
-  branch?: Record<string, any> | null;
+  lessonContract?: LessonContract | null;
+  lessonReport?: LessonReport | null;
+  exitTicket?: ExitTicket | null;
+  branch?: CheckpointSubmitBranch | null;
   /**
    * 课堂阶段摘要：提交回合也必须下发。实测（2026-11-26）作答后的响应缺这个键，
    * 前端阶段条直接从「整合/迁移」跳回「协议未生效」——阶段机在跑，读数却断了。
    */
-  lessonPhase?: Record<string, any> | null;
-  figures?: any[];
+  lessonPhase?: Record<string, unknown> | null;
+  figures?: TeachingFigure[];
   diagrams?: Array<{ engine: string; code: string; caption?: string | null }>;
   images?: Array<{ url: string; caption?: string | null; prompt?: string; kind?: string | null }>;
   knowledgePoint?: string | null;
-  knowledgePoints?: any[];
+  knowledgePoints?: KnowledgePointStatus[];
   confirmCheck?: { prompt?: string; actions: Array<{ label: string; message: string }> } | null;
   peerTriggered?: boolean;
   peerMessage?: string | null;
@@ -87,10 +98,10 @@ export function buildCheckpointSubmitResult(turn: {
     // 契约卡实时读数（2026-11-22 链路#1 走查实锤：首答即对后页面仍显 0/1，
     // 库里报告已 1/1——契约四件套只随 /messages 下发，提交响应把它丢了）。
     // 出站与 /detail、/messages 同一把深剥离，裁决键绝不随行。
-    ...(turn.lessonContract ? { lessonContract: stripCheckpointAnswerKeys(turn.lessonContract) } : {}),
-    ...(turn.lessonReport ? { lessonReport: stripCheckpointAnswerKeys(turn.lessonReport) } : {}),
-    ...(turn.exitTicket ? { exitTicket: stripCheckpointAnswerKeys(turn.exitTicket) } : {}),
-    ...(turn.branch ? { branch: stripCheckpointAnswerKeys(turn.branch) } : {}),
+    ...(turn.lessonContract ? { lessonContract: stripCheckpointAnswerKeys(turn.lessonContract as unknown as Record<string, unknown>) } : {}),
+    ...(turn.lessonReport ? { lessonReport: stripCheckpointAnswerKeys(turn.lessonReport as unknown as Record<string, unknown>) } : {}),
+    ...(turn.exitTicket ? { exitTicket: stripCheckpointAnswerKeys(turn.exitTicket as unknown as Record<string, unknown>) } : {}),
+    ...(turn.branch ? { branch: stripCheckpointAnswerKeys(turn.branch as unknown as Record<string, unknown>) } : {}),
     // 阶段摘要只含阶段名/段号/露出程度，无答案信息，不参与深剥离（同一把剥离也无副作用，但没必要）
     ...(turn.lessonPhase ? { lessonPhase: turn.lessonPhase } : {}),
     // 板书/结构图/配图、知识点进度、伴学触发与完课信号同步随提交响应下发，
@@ -144,7 +155,7 @@ export function resolveCheckpointAnswer(
   return selectedOptions.map((option) => `${option!.id}. ${option!.text}`).join('；');
 }
 
-export async function getSessionHistory(userId: string): Promise<Array<{
+export async function getSessionHistory(userId: string, statuses?: string[]): Promise<Array<{
   id: string;
   subject: string;
   topic: string;
@@ -157,7 +168,7 @@ export async function getSessionHistory(userId: string): Promise<Array<{
   /** 最近一条消息的时间（无消息回退到 startTime）：通知面板据此区分「进行中 / 空闲中」 */
   lastActiveAt: Date;
 }>> {
-  const sessions = await teachingSessionRepository.listByUser(userId);
+  const sessions = await teachingSessionRepository.listByUser(userId, 50, statuses);
   return sessions.map((session) => ({
     id: session.id,
     subject: session.subject,
@@ -195,17 +206,18 @@ function lastMessageAt(messages: TeachingSessionMessage[]): Date | null {
  * wrapup 其余字段（总结/知识点/建议）保持冻结不变。
  */
 async function withPmcLongTermState(
-  wrapup: any,
+  wrapup: Record<string, unknown> | null | undefined,
   userId: string,
   asOf: Date | null,
-): Promise<any> {
+): Promise<Record<string, unknown> | null | undefined> {
   if (!wrapup || !asOf) return wrapup;
   const pmcState = await learningStateService.getCurrentState(userId, { asOf });
   if (!pmcState) return wrapup;
+  const stateUpdate = (wrapup.stateUpdate ?? {}) as Record<string, unknown>;
   return {
     ...wrapup,
     stateUpdate: {
-      ...(wrapup.stateUpdate ?? {}),
+      ...stateUpdate,
       lss: pmcState.lss,
       ktl: pmcState.ktl,
       lf: pmcState.lf,
@@ -225,10 +237,10 @@ export async function getSessionDetail(sessionId: string, userId: string): Promi
   endTime: Date | null;
   duration: number | null;
   status: string;
-  messages: Array<{ role: string; content: string; timestamp: string; analysis?: any }>;
-  state: any;
-  knowledgePoints?: any[];
-  wrapup?: any | null;
+  messages: TeachingSessionMessage[];
+  state: Record<string, unknown>;
+  knowledgePoints?: TeachingKnowledgePointState[];
+  wrapup?: Record<string, unknown> | null;
   advisory?: ReplanAdvisory | null;
   pendingCheckpoint?: TeachingCheckpoint | null;
   revision: number;
@@ -251,8 +263,11 @@ export async function getSessionDetail(sessionId: string, userId: string): Promi
     messages: projectMessagesForClient(session.messages),
     state: stripCheckpointAnswerKeys(session.teachingState || {}),
     knowledgePoints: session.knowledgeState,
-    wrapup: projectWrapupForStudent(await withPmcLongTermState(session.wrapup, userId, session.endTime)),
-    advisory: (session.advisory as ReplanAdvisory | null) || null,
+    wrapup: projectWrapupForStudent(reconcileWrapupForRead(
+      await withPmcLongTermState(session.wrapup, userId, session.endTime),
+      { knowledgePoints: session.knowledgeState, messages: session.messages },
+    )),
+    advisory: (session.advisory as unknown as ReplanAdvisory | null) || null,
     // 答案键剔除后再给客户端：它只用于服务端代码裁决（审计 §7 P1-1）
     pendingCheckpoint: stripCheckpointAnswerKeys({ pendingCheckpoint: getPendingCheckpoint(session.teachingState) }).pendingCheckpoint ?? null,
     revision: session.revision,
@@ -290,7 +305,7 @@ export async function submitCheckpoint(
       if (checkpoint.allowSkip !== true) {
         throw new Error('该检查点不允许跳过');
       }
-      const teachingState: Record<string, any> = { ...(session.teachingState || {}) };
+      const teachingState: Record<string, unknown> = { ...(session.teachingState || {}) };
       delete teachingState.pendingCheckpoint;
       const nextArtifacts = { ...parseSessionArtifacts(teachingState) };
       delete nextArtifacts.pendingCheckpoint;
@@ -333,7 +348,7 @@ export async function submitCheckpoint(
         taskId: session.taskId,
         userId: session.userId,
         ...(idempotencyKey
-          ? { settlement: { idempotencyKey, attemptToken: idempotencyAttemptToken, result: skippedResult as unknown as Record<string, any>, revision: skippedResult.revision } }
+          ? { settlement: { idempotencyKey, attemptToken: idempotencyAttemptToken, result: skippedResult as unknown as Record<string, unknown>, revision: skippedResult.revision } }
           : {}),
       });
 
@@ -381,7 +396,7 @@ export async function submitCheckpoint(
         idempotencyKey,
         idempotencyAttemptToken,
         // 账本存的是检查点对外结果而非回合原始载荷：重放时直接返回同一形状
-        ...(idempotencyKey ? { settlementResult: (base: any) => buildCheckpointSubmitResult(base) } : {}),
+        ...(idempotencyKey ? { settlementResult: (base: Record<string, unknown>) => buildCheckpointSubmitResult(base as unknown as Parameters<typeof buildCheckpointSubmitResult>[0]) } : {}),
       }
     );
     const passed = turn.checkpointResolution?.passed === true;
@@ -556,7 +571,7 @@ export async function resetSession(sessionId: string, userId: string, expectedRe
   try {
     await teachingSessionRepository.commitLifecycleState(sessionId, operationClaim.operationId, {
       status: 'discarded',
-      endTime: simulatedNowOr(),
+      endTime: now(),
       duration: computeEffectiveDurationMinutes(operationClaim.session),
       clearOpenKey: true,
       teachingState: buildTeachingStateWithArtifacts(operationClaim.session.teachingState, {
@@ -589,16 +604,17 @@ export async function syncVirtualSessionTimeout(sessionId: string): Promise<void
   });
 
   for (const session of sessions) {
-    let stageResults: Record<string, any> = {};
+    let stageResults: Record<string, unknown> = {};
     try {
       stageResults = JSON.parse(session.stageResults || '{}') || {};
     } catch {
       stageResults = {};
     }
 
-    const learningState = stageResults.teaching || {};
+    const learningState = (stageResults.teaching || {}) as Record<string, unknown>;
     if (learningState?.teachingSessionId !== sessionId) continue;
 
+    const taskRuntime = (learningState.taskRuntime || {}) as Record<string, unknown>;
     const nextLearningState = {
       ...learningState,
       // 注意：不写 manualStop —— 这是系统自动超时而非人工停止，
@@ -607,21 +623,24 @@ export async function syncVirtualSessionTimeout(sessionId: string): Promise<void
       stoppedAt: new Date().toISOString(),
       stoppedReason: 'teaching-session-timeout',
       taskRuntime: {
-        ...(learningState.taskRuntime || {}),
+        ...taskRuntime,
         status: 'timeout',
         error: '授课会话已超时，请重新开始 Learn',
         updatedAt: new Date().toISOString()
       }
     };
 
-    let logs: any[] = [];
+    let logs: unknown[] = [];
     try {
       logs = JSON.parse(session.logs || '[]');
     } catch {
       logs = [];
     }
 
-    const hasTimeoutLog = logs.some((entry: any) => entry?.phase === 'error' && entry?.details?.error === 'TEACHING_SESSION_TIMEOUT');
+    const hasTimeoutLog = logs.some((entry) => {
+      const log = entry as { phase?: unknown; details?: { error?: unknown } | null } | null | undefined;
+      return log?.phase === 'error' && log?.details?.error === 'TEACHING_SESSION_TIMEOUT';
+    });
     const nextLogs = hasTimeoutLog
       ? logs
       : [
@@ -662,15 +681,11 @@ export async function getLatestTaskEvaluation(taskId: string, userId: string): P
   endTime: Date | null;
   duration: number;
   messageCount: number;
-  knowledgePoints: any[];
-  wrapup: any;
+  knowledgePoints: TeachingKnowledgePointState[];
+  wrapup: Record<string, unknown> | null;
   advisory?: ReplanAdvisory | null;
 } | null> {
-  const sessions = await teachingSessionRepository.listByUser(userId);
-  const target = sessions
-    .filter((session) => session.taskId === taskId && session.status === 'completed' && session.wrapup)
-    .sort((a, b) => (b.endTime?.getTime() || 0) - (a.endTime?.getTime() || 0))[0];
-
+  const target = await teachingSessionRepository.findLatestCompletedWithWrapup(userId, taskId);
   if (!target || !target.wrapup) {
     return null;
   }
@@ -678,7 +693,10 @@ export async function getLatestTaskEvaluation(taskId: string, userId: string): P
   // 长期学习状态必须读 PMC 权威口径（与 /state/current、/state/trends 同源）。
   // wrapup.stateUpdate 是结课时写入侧冻结的旧「按课 EWMA」快照：PMC 改造后它会与
   // 学习状态页并排矛盾（实测反馈页 KTL 8.6 / LSB 6.2 vs 状态页 KTL 1.2 / LSB -6）。
-  const wrapup = projectWrapupForStudent(await withPmcLongTermState(target.wrapup, userId, target.endTime));
+  const wrapup: Record<string, unknown> | null = projectWrapupForStudent(reconcileWrapupForRead(
+    await withPmcLongTermState(target.wrapup, userId, target.endTime),
+    { knowledgePoints: target.knowledgeState, messages: target.messages },
+  ));
 
   return {
     sessionId: target.id,
@@ -693,7 +711,7 @@ export async function getLatestTaskEvaluation(taskId: string, userId: string): P
     messageCount: target.messages.filter((message) => message.role === 'user').length,
     knowledgePoints: target.knowledgeState,
     wrapup,
-    advisory: (target.advisory as ReplanAdvisory | null) || null,
+    advisory: (target.advisory as unknown as ReplanAdvisory | null) || null,
   };
 }
 /**
@@ -743,8 +761,8 @@ export async function applyTimeoutWrapupFallback(sessionId: string): Promise<voi
             status: claimMastered ? 'review' : p.status,
             progress: claimMastered ? Math.min(p.progress ?? 0, 90) : (p.progress ?? 0),
             evidence: claimMastered
-              ? '本次会话未生成课堂证据，此为知识看板快照，建议课后自测确认。'
-              : '本次会话未完成确认，此条仍需通过练习确认。',
+              ? '这条先按知识看板上的进度保留；建议课后自测确认是否真的掌握。'
+              : '这条暂时还没在课堂上确认；建议用一道小题再确认。',
           };
         }),
         keyTakeaways: [] as string[],
@@ -791,11 +809,11 @@ export async function applyTimeoutWrapupFallback(sessionId: string): Promise<voi
           const state = session.teachingState && typeof session.teachingState === 'object'
             ? { ...session.teachingState }
             : {};
-          delete (state as Record<string, any>).pendingCheckpoint;
+          delete (state as Record<string, unknown>).pendingCheckpoint;
           const artifacts = state.sessionArtifacts && typeof state.sessionArtifacts === 'object'
             ? { ...state.sessionArtifacts }
             : {};
-          delete (artifacts as Record<string, any>).pendingCheckpoint;
+          delete (artifacts as Record<string, unknown>).pendingCheckpoint;
           state.sessionArtifacts = artifacts;
           return { teachingState: JSON.stringify(state) };
         })()
@@ -826,6 +844,19 @@ export async function applyTimeoutWrapupFallback(sessionId: string): Promise<voi
   }
 }
 
+interface PeerSkillOutput {
+  internal?: {
+    ext?: {
+      peer?: {
+        message?: string;
+        strategy?: string;
+        followUpQuestions?: unknown;
+      };
+    };
+  };
+  userVisible?: string;
+}
+
 export async function processPeerMessage(
   sessionId: string,
   message: string
@@ -844,12 +875,18 @@ export async function processPeerMessage(
 
   // 伴学历史从已落库消息中恢复（peer 标记），不再依赖进程内 Map
   const peerHistory = session.messages
-    .filter((item: any) => item.peer === true)
-    .map((item: any) => ({ role: item.role, content: item.content }));
+    .filter((item) => item.peer === true)
+    .map((item) => ({ role: item.role, content: item.content }));
 
-  const peerState = (session.teachingState as any)?.analysis ?? {};
-  const lastAssistantReply = [...session.messages].reverse().find((item: any) => item.role === 'assistant')?.content || '';
-  const peerResult = await executeSkill(peerAgentDefinition, {
+  const peerState = ((session.teachingState as Record<string, unknown> | null)?.analysis ?? {}) as {
+    cognitiveLevel?: unknown;
+    understanding?: unknown;
+    loadIndex?: unknown;
+    emotionalState?: unknown;
+  };
+  // 老师最近一句：跳过伴学的 assistant（peer:true），否则下一轮伴学会把上一句伴学当老师口径。
+  const lastAssistantReply = lastMainAssistantMessage(session.messages)?.content || '';
+  const peerResult = (await executeSkill(peerAgentDefinition, {
     input: {
       topic: session.topic,
       strategy: pickPeerStrategy(peerState.cognitiveLevel),
@@ -877,7 +914,7 @@ export async function processPeerMessage(
       principal: { userId: session.userId },
       session: { sessionId: session.id, taskId: session.taskId },
     },
-  });
+  })) as PeerSkillOutput;
 
   const peerResponse = peerResult.internal?.ext?.peer?.message || peerResult.userVisible || '';
   const peerExt = peerResult.internal?.ext?.peer || null;

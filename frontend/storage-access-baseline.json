@@ -1,0 +1,5 @@
+{
+  "generatedAt": "2026-12-14",
+  "rule": "src/** 不得直接访问 localStorage/sessionStorage，必须经 utils/storage.ts",
+  "files": []
+}

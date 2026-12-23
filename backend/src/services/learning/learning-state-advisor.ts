@@ -5,7 +5,7 @@
  * （布鲁姆分类法关键词启发式 + 静态建议文案）。服务类保留同名薄委托，既有调用方不受影响。
  */
 import { type LearningStateMetrics } from './learning-state-types';
-import { classifyLoad } from './learning-load-verdict';
+import { classifyLoad, classifyLoadWithSafety, isAbsoluteFatigueHigh, isAbsoluteFatigueWarning } from './learning-load-verdict';
 
 // 认知层级
 export enum CognitiveLevel {
@@ -125,14 +125,23 @@ export function generateSuggestion(metrics: LearningStateMetrics): {
   message: string;
 } {
   const { lss, ktl, lf } = metrics;
-  const verdict = classifyLoad({ ktl, lf });
+  const verdict = classifyLoadWithSafety({ ktl, lf });
 
   // 高疲劳（ACWR 高档）
-  if (verdict.fatigueRisk === 'high') {
+  if (verdict.fatigueRisk === 'high' || isAbsoluteFatigueHigh(lf)) {
     return {
       type: 'fatigue',
       title: '需要休息',
       message: '你的学习疲劳度较高，建议休息后再继续。',
+    };
+  }
+
+  // 绝对疲劳预警带（lf>6）：页面显示「疲劳累积，建议减量」；建议器不能同时说「状态良好」。
+  if (isAbsoluteFatigueWarning(lf)) {
+    return {
+      type: 'fatigue',
+      title: '需要减量',
+      message: '近期疲劳已累积，建议降低强度、减少新内容，优先巩固已学。',
     };
   }
 
@@ -163,7 +172,19 @@ export function generateSuggestion(metrics: LearningStateMetrics): {
     };
   }
 
-  // 默认
+  // 中性推进（2026-12-16 T7-01/状态口径）：ACWR 落在甜区（< 1.15）且未失衡时，没有任何证据支持
+  // 「效率下降」。最典型是首课后 ktl≈lf≈lss（ACWR≈1.0、fatigueRisk=low、recovered=false）：
+  // 旧实现直接落入下面的默认 efficiency_drop，与 /api/state/current 的「正常学习状态」矛盾。
+  // 与 buildDisplaySuggestion 的 else 分支（low+未失衡 → normal）同口径；不改 classifyLoad 阈值。
+  if (verdict.fatigueRisk === 'low' && !verdict.imbalanced && lss < 5 && !isAbsoluteFatigueHigh(lf)) {
+    return {
+      type: 'good',
+      title: '状态平稳',
+      message: '当前学习负荷平稳，按自己的节奏继续即可。',
+    };
+  }
+
+  // 默认：低/中疲劳但本节压力偏高（lss ≥ 5）时，才提示关注效率（efficiency_drop 仍可达）。
   return {
     type: 'efficiency_drop',
     title: '注意效率',

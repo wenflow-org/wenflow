@@ -1,0 +1,47 @@
+/** 总览失败待办（从 Overview.vue 拆出）；逐行/表尾口径说明段已删。 */
+import { computed, type Ref } from 'vue'
+
+export interface FailureTodoInput {
+  todayFailed: number; failed7d: number; logFailed7d?: number; aborted7d: number; upstreamFailed7d: number
+  rawFailed7d: number; failingTopSkillCount: number; onToday: () => void; onJump: () => void
+}
+
+export function buildFailureTodo(i: FailureTodoInput) {
+  if (!(i.failed7d > 0 || i.todayFailed > 0)) return null
+  const parts: string[] = []
+  if (i.todayFailed > 0) parts.push(`今日失败 ${i.todayFailed} 次`)
+  if (i.logFailed7d != null && i.logFailed7d > 0) parts.push(`近 7 天日志失败 ${i.logFailed7d} 次`, ...(i.failed7d > 0 && i.failed7d !== i.logFailed7d ? [`业务层有效失败 ${i.failed7d} 次`] : []))
+  else if (i.failed7d > 0) parts.push(`近 7 天失败 ${i.failed7d} 次`)
+  if (i.aborted7d > 0 || i.upstreamFailed7d > 0) {
+    const extra: string[] = []
+    if (i.aborted7d > 0) extra.push(`中止 ${i.aborted7d}`)
+    if (i.upstreamFailed7d > 0) extra.push(`上游 ${i.upstreamFailed7d}`)
+    parts.push(`另${extra.join(' / ')} 不计失败`)
+  }
+  if (i.failingTopSkillCount > 0) parts.push(`Top 5 中 ${i.failingTopSkillCount} 个 Skill 有失败`)
+  const text = parts.join(' · ')
+  return {
+    key: 'failures',
+    text,
+    main: text,
+    title: i.logFailed7d === undefined
+      ? `按非虚拟账号统计（含测试/审计账号），且只数 Skill/Agent 执行（不含网关层）：${text}。有效失败已剔除调用方中止与上游失败；点击落到执行日志的失败筛选（原始口径，含中止/上游），总数会更多`
+      : `近 7 天日志失败 ${i.logFailed7d} 次 = 执行日志「近 7 天 + 仅失败」全体（同窗日志的失败共 ${i.logFailed7d} 次，另含虚拟学习者与网关层记录，含调用方中止与上游失败）；其中业务层有效失败 ${i.failed7d} 次 = 非虚拟账号且不含网关，并剔除调用方中止 ${i.aborted7d} 次、上游失败 ${i.upstreamFailed7d} 次后仍失败（原始业务失败 ${i.rawFailed7d} 次）。点击落执行日志失败筛选（执行日志按原始失败，含中止/上游）`,
+    tone: (i.todayFailed > 0 ? 'bad' : 'warn') as 'bad' | 'warn',
+    actLabel: '去排查',
+    action: i.todayFailed > 0 ? i.onToday : i.onJump,
+  }
+}
+
+export interface UsageFailureShape { usage?: { failed7d?: number; rawFailed7d?: number; aborted7d?: number; upstreamFailed7d?: number } }
+/** failed7d 现为有效失败；原始业务失败 = 有效失败 + 中止 + 上游失败（缺 raw 时相加）。 */
+export function usageFailureCounts(data: Ref<UsageFailureShape | null | undefined>) {
+  const failed7d = computed(() => Number(data.value?.usage?.failed7d ?? 0))
+  const aborted7d = computed(() => Number(data.value?.usage?.aborted7d ?? 0))
+  const upstreamFailed7d = computed(() => Number(data.value?.usage?.upstreamFailed7d ?? 0))
+  const rawFailed7d = computed(() => {
+    const raw = data.value?.usage?.rawFailed7d
+    return typeof raw === 'number' ? raw : failed7d.value + aborted7d.value + upstreamFailed7d.value
+  })
+  return { failed7d, aborted7d, upstreamFailed7d, rawFailed7d }
+}

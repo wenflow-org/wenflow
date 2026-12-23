@@ -170,7 +170,7 @@
       <div ref="detailPanel" class="uc-dialog uc-dialog--detail" role="dialog" aria-modal="true" aria-label="日志详情与诊断">
         <div class="uc-dialog__head">
           <h3>日志详情与诊断</h3>
-          <button type="button" class="uc-dialog__close" aria-label="关闭" @click="closeDetail">✕</button>
+          <button type="button" class="uc-dialog__close" aria-label="关闭" @click="closeDetail"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
         </div>
         <div class="uc-dialog__body">
           <div v-if="detailError" class="uc-errorbar" role="alert" style="margin-bottom: 12px">
@@ -246,9 +246,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { toast } from '../../utils/toast';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import { getAgentLogDetail, getAgentLogs, exportAgentLogs } from '@/api/userCustom';
-import { formatWaited } from '../v2/learningPathProgress';
-import { useEscape } from '@/views/admin-redesign/useEscape';
-import { useOverlay } from '@/views/admin-redesign/useOverlay';
+import { formatWaited } from '../learner/learningPathProgress';
+import { useEscape } from '@/views/admin/useEscape';
+import { useOverlay } from '@/views/admin/useOverlay';
 import dayjs from 'dayjs';
 import MkSelect from '@/components/mk/MkSelect.vue';
 import '@/components/user/uc.css';
@@ -791,7 +791,7 @@ const formatAgentId = (logOrAgentId: string | AgentLogItem | null | undefined) =
     'skill:path-task-design': '课程阶段设计',
     'skill:stage-designer': '课程阶段设计',
     'skill:path-reviewer': '路径评审',
-    'skill:path-kc-mapping': '知识点映射',
+    'skill:path-kc-mapping': '知识点映射', 'skill:final-alignment-reviewer': '最终导向对齐评审',
     'skill:kc-mapper': '知识点映射',
     'teaching-agent': 'AI 授课',
     'skill:teaching-turn': 'AI 授课',
@@ -804,6 +804,7 @@ const formatAgentId = (logOrAgentId: string | AgentLogItem | null | undefined) =
     // 2026-12-07：补齐 manifest 登记后同步显示名（此前 manifest 缺条目，用户任务列表会直出内部 id）
     'skill:teaching-exit-ticket': '课末终检题',
     'skill:teaching-retention-probe': '延迟保持探针',
+    'skill:emergent-kc-extract': '课堂涌现语义抽取', 'skill:emergent-kc-feed-gate': '课堂涌现候选语义门',
     'skill:teaching-board-design': '课堂板书',
     'skill:board-designer': '课堂板书',
     'ai-teaching-agent': 'AI 授课',
@@ -872,7 +873,7 @@ const getCapabilityType = (agentId?: string) => {
     'skill:path-task-design': 'path',
     'skill:stage-designer': 'path',
     'skill:path-reviewer': 'path',
-    'skill:path-kc-mapping': 'path',
+    'skill:path-kc-mapping': 'path', 'skill:final-alignment-reviewer': 'path',
     'skill:kc-mapper': 'path',
     'path-agent': 'path',
     'teaching-agent': 'teaching',
@@ -904,6 +905,7 @@ const getCapabilityType = (agentId?: string) => {
     'skill:concept-load-estimator': 'profile',
     'skill:teaching-replan-attribution': 'profile',
     'skill:replan-attribution': 'profile',
+    'skill:emergent-kc-extract': 'teaching', 'skill:emergent-kc-feed-gate': 'teaching',
     'skill:profile-learning-predict': 'profile',
     'skill:learning-predictor': 'profile',
     'profile-learner-model-agent': 'profile',
@@ -1049,12 +1051,13 @@ const copyText = async (text: string, successMessage: string) => {
   margin: 0;
   padding: 14px 16px;
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface, #fff);
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--wf-space-3) var(--wf-space-4);
+  /* 2026-12-18 C-DESKTOP-01：列间距 16→12，给加宽后的日期输入让位，1440 仍单行不折行。 */
+  gap: var(--wf-space-3);
   align-items: flex-end;
 }
 
@@ -1081,7 +1084,8 @@ const copyText = async (text: string, successMessage: string) => {
 }
 
 .filter-dates input {
-  width: 130px;
+  /* 130px 下 Chromium 原生 date 占位符被截成 yyyy/mm/c；156px 容得下完整 yyyy/mm/dd + 日历钮。 */
+  width: 156px;
   height: 42px;
 }
 /* 日期输入的日历钮是浏览器自绘：压到与其它图标同一灰度，悬停再提亮；
@@ -1140,7 +1144,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
 .stat-card {
   padding: 14px 16px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   border: 1px solid var(--line, #e3e9f4);
   background: var(--canvas, #f3f6fb);
   box-shadow: none;
@@ -1197,7 +1201,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 }
 
 .logs-table tbody tr {
-  transition: background-color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background-color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .logs-table tbody tr:hover {
   background: color-mix(in srgb, var(--blue) 4%, transparent);
@@ -1249,17 +1253,15 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
 .detail-collapse {
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--surface, #fff);
   overflow: hidden;
 }
 
-/* 2026-11-04 走查：弹窗体是 display:grid，三个折叠节被均分压扁（「输出 (output)」块可见 0px，
-   body 又因内容被裁而无滚动余量）。min-height:min-content 让节拒绝被压到内容以下——
-   总高超出弹窗时由 .uc-dialog__body 的 overflow-y 兜底滚动，输入/输出永远可达。 */
-.detail-collapse {
-  min-height: min-content;
-}
+/* 2026-12-18 C-STATES-01：共享 .uc-dialog__body 是 display:grid，折叠节会被均分压扁并互相覆盖。
+   detail 弹窗改为纵向 flex：子项 flex:none 按内容高度排开，总高超出时由 body 的 overflow-y 滚动。 */
+.uc-dialog--detail .uc-dialog__body { display: flex; flex-direction: column; }
+.uc-dialog--detail .uc-dialog__body > * { flex: none; }
 
 .detail-collapse summary {
   padding: 10px 14px;
@@ -1272,7 +1274,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   display: flex;
   align-items: center;
   gap: 6px;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 
 .detail-collapse summary:hover {
@@ -1344,7 +1346,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
   /* 墨色走 token：写死的 #c0454a 在暗色下对比度不足 */
   color: var(--red-ink, #c0454a);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   padding: 12px;
   margin: 12px;
   line-height: 1.6;
@@ -1358,7 +1360,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   background: var(--canvas, #f3f6fb);
   border: 1px solid var(--line, #e3e9f4);
   padding: 10px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   max-height: 300px;
   overflow: auto;
   white-space: pre-wrap;
@@ -1406,7 +1408,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
   .logs-scroll::-webkit-scrollbar-thumb {
     background: var(--line, #cbd5e1);
-    border-radius: var(--mk-radius-xs);
+    border-radius: var(--wf-radius-xs);
   }
 
   .stats {
@@ -1462,9 +1464,9 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   .detail-facts {
     grid-template-columns: 1fr;
   }
-
   .detail-fact--wide {
     grid-column: auto;
   }
 }
+@media (min-width: 2560px) { .filter-dates input { width: max(156px, 10.75em); } .filter-select { width: max(150px, 8.8em); } .filter-actions .uc-btn--sm { min-height: var(--mk-ctrl-h); } } /* HIGHRES-C-01：3400 字 19.83px 时 156px 吞 dd → em 随字号，2560 前原尺寸 */
 </style>

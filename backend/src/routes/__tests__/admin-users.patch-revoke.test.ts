@@ -2,7 +2,21 @@
  * PATCH /api/admin/users/:id 会话吊销边界（审计 P1）：
  * 只有实际改密才允许吊销管理员/用户会话；仅改 name/xp/email 等资料字段不得把用户踢下线。
  */
-type Handler = (req: any, res: any, next: (error?: unknown) => void) => Promise<unknown> | unknown
+type Handler = (req: unknown, res: unknown, next: (error?: unknown) => void) => Promise<unknown> | unknown
+
+function chain(handlers: Handler[]): Handler {
+  return async (req, res, outerNext?: (err?: unknown) => unknown) => {
+    for (const handler of handlers) {
+      let advanced = false; let failed = false; let forwarded: unknown;
+      await handler(req, res, (err?: unknown) => {
+        if (err !== undefined) { failed = true; forwarded = err; return; }
+        advanced = true;
+      });
+      if (failed) { if (outerNext) return outerNext(forwarded); throw forwarded; }
+      if (!advanced) return;
+    }
+  };
+}
 
 const patchHandlers: Handler[] = []
 
@@ -15,15 +29,15 @@ jest.mock('express', () => ({
       post: jest.fn(),
       put: jest.fn(),
       delete: jest.fn(),
-      patch: (path: string, handler: Handler) => {
-        if (path === '/:id') patchHandlers.push(handler)
+      patch: (path: string, ...handlers: Handler[]) => {
+        if (path === '/:id') patchHandlers.push(chain(handlers))
       },
     }),
   },
 }))
 
 const mockCheckIsAdmin = jest.fn()
-jest.mock('../../services/admin-access.service', () => ({
+jest.mock('../../services/admin/admin-access.service', () => ({
   checkIsAdmin: (...args: unknown[]) => mockCheckIsAdmin(...args),
 }))
 
@@ -48,7 +62,7 @@ jest.mock('../../services/users/user.repo', () => ({
 }))
 
 const mockRevokeAdminSessions = jest.fn()
-jest.mock('../../services/admin-session.service', () => ({
+jest.mock('../../services/admin/admin-session.service', () => ({
   revokeAdminSessions: (...args: unknown[]) => mockRevokeAdminSessions(...args),
 }))
 
@@ -89,13 +103,13 @@ import '../admin/users'
 
 function createResponse() {
   return {
-    body: undefined as any,
+    body: undefined as unknown,
     statusCode: undefined as number | undefined,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
+    json(payload: unknown) {
       this.body = payload
       return this
     },

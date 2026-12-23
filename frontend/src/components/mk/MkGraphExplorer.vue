@@ -1,18 +1,17 @@
 <template>
   <div class="mk-ge">
-    <!-- 整屏三态（原型知识图谱屏 wf-view--loading / --empty / --error）：状态视图整体替换
-         「路径筛选轨 + 图卡」，结构与用户侧 V2ResultState 的整屏用法一致（组件本体不动）。
-         动作按钮按宿主接线渲染：V2KnowledgeMap 传入文案并监听事件；admin 未接线 → 只读说明。 -->
+    <!-- 整屏三态：错误 / 加载 / 空态；空态可由宿主用 #empty 插槽换成自己的空态（admin 用 MkEmptyState）。 -->
     <div v-if="error" class="mk-ge__state">
-      <V2ResultState
-        tone="error"
-        title="图谱加载失败"
-        :description="error"
-        :action-text="errorActionText"
-        @action="onRetry"
-      />
+      <slot name="error" :message="error" :action-text="errorActionText">
+        <V2ResultState
+          tone="error"
+          title="图谱加载失败"
+          :description="error"
+          :action-text="errorActionText"
+          @action="onRetry"
+        />
+      </slot>
     </div>
-    <!-- 骨架三段：短条 + 与画布同高的占位块 + 长条（原型 wf-skel 的 bar / bar--xl / bar--lg） -->
     <div v-else-if="loading" class="mk-ge__state" role="status">
       <p class="visually-hidden">图谱加载中…</p>
       <SkeletonLoader variant="lines" :count="1" />
@@ -20,18 +19,19 @@
       <SkeletonLoader variant="lines" :count="1" />
     </div>
     <div v-else-if="!nodes.length" class="mk-ge__state">
-      <V2ResultState
-        tone="empty"
-        title="图谱还是空的"
-        :description="emptyHint"
-        :action-text="emptyActionText"
-        @action="onEmptyAction"
-      />
+      <slot name="empty" :hint="emptyHint" :action-text="emptyActionText">
+        <V2ResultState
+          tone="empty"
+          title="图谱还是空的"
+          :description="emptyHint"
+          :action-text="emptyActionText"
+          @action="onEmptyAction"
+        />
+      </slot>
     </div>
 
     <template v-else>
-      <!-- 图卡：卡壳（border / radius / padding 10px 10px 4px）由宿主出——
-           页面走 .km__card :deep(.mk-ge__card)，admin 嵌在 .mk-card 里不再套一层 -->
+      <!-- 图卡：卡壳由宿主出；页面走 .km__card :deep(.mk-ge__card)，admin 嵌在 .mk-card 里不再套一层 -->
       <div class="mk-ge__card">
         <!-- 工具条：左路径切换、中统计、右视图筛选。统计口径与画布着色一致，四档名见 utils/conceptBands。
              路径切换（§5 2026-11-06 定稿）：原先图卡上方独立的平铺胶囊轨 + 右侧「更多（N）」浮层
@@ -68,10 +68,13 @@
                 @click="level = opt.value"
               >{{ opt.label }}</button>
             </div>
-            <label class="mk-ge__check">
-              <input type="checkbox" :checked="!hideIsolated" @change="onIsolatedChange" />
+            <MkCheckbox
+              class="mk-ge__check"
+              :model-value="!hideIsolated"
+              @update:model-value="(v) => (hideIsolated = !v)"
+            >
               孤立概念<template v-if="unassessedIsolatedCount"> ({{ unassessedIsolatedCount }})</template>
-            </label>
+            </MkCheckbox>
           </div>
         </div>
 
@@ -110,7 +113,7 @@
           </div>
         </div>
 
-        <div class="mk-ge__body" :class="{ 'mk-ge__body--full': !(selected && sideOpen) }">
+        <div class="mk-ge__body" :class="{ 'mk-ge__body--full': !(selected && sideOpen), 'mk-ge__body--side-open': !!(selected && sideOpen) }">
           <div class="mk-ge__canvas">
             <MkGraph
               ref="graphComp"
@@ -121,7 +124,8 @@
               :hide-isolated="hideIsolated"
               :selected-id="selected?.id ?? null"
               :layout="graphLayout"
-              :reserve-right="selected && sideOpen ? 32 : 0"
+              :reserve-right="0"
+              :overlay-right="selected && sideOpen ? 300 : 0"
               :emphasis-id="emphasisId"
               @select="onCanvasSelect"
             />
@@ -299,6 +303,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import MkGraph, { relationStyleOf } from './MkGraph.vue'
 import MkSelect from './MkSelect.vue'
+import MkCheckbox from './MkCheckbox.vue'
 import { useIsDark } from '@/composables/useIsDark'
 import type { MkGraphConceptFacts, MkGraphEdge, MkGraphNode } from './MkGraph.vue'
 import { CONCEPT_BAND_LABEL, type ConceptBandKey } from '@/utils/conceptBands'
@@ -516,9 +521,11 @@ watch(listNodes, (rows) => {
   if (cur && !rows.some((n) => n.id === cur.id)) selected.value = null
 })
 
-/** 掌握度读屏文案与侧栏同口径（百分比）：raw 0-1 小数直接念出来很难懂 */
+/** 掌握度读屏文案与侧栏同口径（百分比）：raw 0-1 小数直接念出来很难懂。
+    没有作答信号时说「未评估」而不是「未知」——统计口径里同样这批节点叫「待学习」，
+    「未知」会被读成数据缺失（2026-12-12 复查）。 */
 function masteryText(n: MkGraphNode): string {
-  return hasMasterySignal(n) ? `${Math.round((n.masteryScore ?? 0) * 100)}%` : '未知'
+  return hasMasterySignal(n) ? `${Math.round((n.masteryScore ?? 0) * 100)}%` : '未评估'
 }
 
 /* ---------- 掌握状态四档（统计 / 徽章 / 图例共用一个口径） ---------- */
@@ -702,10 +709,6 @@ const graphLayout = computed<'layered' | 'force'>(() =>
   listNodes.value.length <= 24 ? 'layered' : 'force'
 )
 
-function onIsolatedChange(event: Event) {
-  hideIsolated.value = !(event.target as HTMLInputElement).checked
-}
-
 function onRetry() {
   emit('retry')
 }
@@ -732,7 +735,7 @@ function onPractice() {
 }
 /* 骨架中段占位块（原型 wf-skel__bar--xl 的画布块）：不做 shimmer，条形占位由 SkeletonLoader 承担 */
 .mk-ge__skel-graph {
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   background: color-mix(in srgb, var(--line) 55%, var(--surface));
 }
 /* 路径切换：单个下拉（§5 2026-11-06 定稿），与统计、视图筛选同在 .mk-ge__bar 一栏左端。
@@ -810,25 +813,24 @@ function onPractice() {
   width: 8px;
   height: 8px;
   margin-right: var(--mk-space-1);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   vertical-align: middle;
 }
 .mk-ge__stat--ok i { background: var(--mk-green); }
 .mk-ge__stat--mid i { background: var(--mk-amber); }
 .mk-ge__stat--weak i { background: var(--mk-red); }
-.mk-ge__stat--none i { background: var(--mk-line); }
+.mk-ge__stat--none i { background: var(--mk-faint); }
 .mk-ge__controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--mk-space-3);
 }
-input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 .mk-ge__seg {
   display: inline-flex;
   overflow: hidden;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
 }
 .mk-ge__seg-btn {
   /* §1（2026-11-06）：卡内控件收敛到 32px 高（30~34 档），不再靠 4px 内衬凑出 27px 的矮条 */
@@ -847,7 +849,9 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   color: inherit;
   font-weight: 600;
 }
-.mk-ge__check {
+/* 2026-12-16：孤立概念勾选改用 MkCheckbox 原语（根 label，内部保留原生 input）。
+   文字/计数仍在默认插槽；行内只保留颜色/字号与窄屏热区约束。 */
+.mk-ge__controls .mk-ge__check {
   display: inline-flex;
   align-items: center;
   gap: var(--mk-space-1);
@@ -855,21 +859,31 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   color: var(--mk-muted);
   cursor: pointer;
 }
+.mk-ge__controls .mk-ge__check :deep(.mk-checkbox__label) {
+  font-size: var(--mk-fs-micro);
+  line-height: 1.4;
+}
 .mk-ge__body {
   position: relative;
-  display: grid;
-  /* 2026-11-29：详情栏只在选中节点时出现（宽 300，与 MkGraph 的 reserveRight 对齐）；
-     未选中时 --full 单栏，画布吃满卡宽。 */
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: var(--mk-space-4);
-  align-items: stretch;
+  /* 仍要保留「父级 flex 链给高度」：画布/图表靠 flex 高度撑开（纯 block 会让 .mk-graph 高 0） */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* 2026-12-21 r4：详情栏改 overlay（绝对定位盖在画布右侧），画布始终吃满卡宽、不 resize 不重排。
+     旧 grid 让出 300px 侧栏 → 机翼路径 10 节点/6 层点节点后 canvas 1103→787、分层缩到 0.386
+     （x span 895→579，列距 179→116）= 用户“点节点横向挤压成窄条”。选中节点若会被 overlay 盖住，
+     MkGraph 用 overlayPanShift 只把取景盒左移（不改缩放）。 */
 }
-/* 收起侧栏（2026-11-06 走查）：单栏后画布吃满卡宽，100% 全屏看图 */
-.mk-ge__body--full { grid-template-columns: minmax(0, 1fr); }
 .mk-ge__body--full .mk-ge__side { display: none; }
+/* 侧栏 overlay 打开时把画布右下角缩放/图例工具条让到侧栏左侧，避免被盖住 */
+.mk-ge__body--side-open .mk-ge__canvas-tools { right: calc(300px + 10px); }
 .mk-ge__canvas {
   position: relative;
   min-width: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 /* 画布右下角工具条（2026-11-29）：缩放 + 图例不再占摘要条一行，也不压节点。
    取景盒底部留了 112px，工具条和展开的图例都落在这一条留白内。 */
@@ -895,7 +909,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   place-items: center;
   list-style: none;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-muted);
   font-size: var(--mk-admin-fs-body);
@@ -918,9 +932,9 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   gap: var(--wf-space-2);
   padding: 8px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-modal);
+  box-shadow: var(--wf-shadow-modal);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
 }
@@ -941,7 +955,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   vertical-align: -1px;
 }
 .mk-ge__shape--round { border-radius: 50%; }
-.mk-ge__shape--square { border-radius: var(--mk-radius-xs); }
+.mk-ge__shape--square { border-radius: var(--wf-radius-xs); }
 .mk-ge__legend-item {
   display: inline-flex;
   align-items: center;
@@ -957,7 +971,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   width: 32px; height: 32px;
   display: grid; place-items: center;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-muted);
   cursor: pointer;
@@ -973,7 +987,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   min-height: 26px;
   padding: 2px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-muted);
   font: inherit;
@@ -1005,7 +1019,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   width: 26px; height: 26px;
   display: grid; place-items: center;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-muted);
   cursor: pointer;
@@ -1013,17 +1027,22 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 }
 .mk-ge__side-toggle:hover { color: var(--mk-ink); border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
 .mk-ge__side {
-  position: relative;
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 15;
+  width: 300px;
+  max-width: 100%;
   padding: var(--mk-space-3);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface);
   /* 2026-11-29：详情按内容自适应高度（细看时才展开），不再拉满整列；
      超出画布高度时自己滚。 */
   align-self: start;
   max-height: 100%;
   overflow-y: auto;
-  box-shadow: none;
+  box-shadow: var(--wf-shadow-modal);
   display: flex; flex-direction: column;
   min-height: 0;
   box-sizing: border-box;
@@ -1050,7 +1069,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   height: 20px;
   padding: 1px 6px;
   border: 0;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   font-weight: 600;
 }
 /* 建议 + 统计摘要条（2026-11-29）：横向一条，替代原先常驻右栏的「图谱概览」。
@@ -1089,7 +1108,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   max-width: 320px;
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-2);
   color: var(--mk-ink);
   font: inherit;
@@ -1101,7 +1120,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   -webkit-box-orient: vertical;
   overflow: hidden;
   cursor: pointer;
-  transition: border-color var(--mk-dur-fast, 120ms) ease, background var(--mk-dur-fast, 120ms) ease;
+  transition: border-color var(--wf-duration-fast, 120ms) ease, background var(--wf-duration-fast, 120ms) ease;
 }
 .mk-ge__suggest-chip:hover,
 .mk-ge__suggest-chip:focus-visible {
@@ -1132,7 +1151,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 .mk-ge__mastery {
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface-2);
 }
 .mk-ge__mastery-head {
@@ -1177,13 +1196,13 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 .mk-ge__meter {
   height: 6px;
   overflow: hidden;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--line) 60%, transparent);
 }
 .mk-ge__meter i {
   display: block;
   height: 100%;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: linear-gradient(90deg, var(--blue), var(--cyan));
   transition: width 0.3s ease;
 }
@@ -1208,7 +1227,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
      ≤900 媒体块里单独抬回 36（mobile:spec 的 lt36 硬下沿）。 */
   min-height: 32px;
   padding: 0 14px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font: inherit;
   font-size: var(--mk-fs-micro);
   font-weight: 600;
@@ -1247,7 +1266,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 }
 .mk-ge__cell {
   padding: 5px 9px 6px;
-  border-radius: var(--mk-radius-sm, 8px);
+  border-radius: var(--wf-radius-sm, 8px);
   background: var(--mk-surface-3);
 }
 .mk-ge__cell dt {
@@ -1294,7 +1313,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
      上下 padding 抬到 10px → 命中高 ≈37px 达标，微字号视觉密度不变。 */
   padding: 10px 7px;
   border: 0;
-  border-radius: var(--mk-radius-sm, 8px);
+  border-radius: var(--wf-radius-sm, 8px);
   background: transparent;
   color: inherit;
   font-size: var(--mk-fs-micro);
@@ -1309,8 +1328,18 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 }
 @media (max-width: 900px) {
   .mk-ge__body {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
+  /* 窄屏回到「图 + 详情」上下堆叠：overlay 会让详情盖住整张画布 */
+  .mk-ge__side {
+    position: static;
+    width: auto;
+    max-width: none;
+    z-index: auto;
+    box-shadow: none;
+  }
+  .mk-ge__body--side-open .mk-ge__canvas-tools { right: 10px; }
   /* 2026-12-02 手机走查：摘要条原来让建议 chip 内部横向滚动、统计靠右 flex:none，
      390 档第二个 chip 右缘到 446px、被卡片 overflow:hidden 裁掉，统计的「待学习 2」
      也整段消失。窄屏改为纵向堆叠 + chip 换行，统计单独一行，全部内容都留在视口内。 */
@@ -1331,7 +1360,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    border-radius: var(--mk-radius-md);
+    border-radius: var(--wf-radius-md);
     white-space: normal;
     -webkit-line-clamp: unset;
   }
@@ -1360,7 +1389,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
     align-items: center;
     padding: 0 var(--mk-space-3);
   }
-  /* 「显示无关系的概念」是一行 label + 原生 18px checkbox：点 label 任意处都能切换，
+  /* 「显示无关系的概念」是一行 MkCheckbox（根 label，含真实原生 input）：点 label 任意处都能切换，
      所以手势目标是 label 本身——它原来只有 ~19px 高，补齐到 36（mobile:spec 按 label 量） */
   .mk-ge__check { min-height: 36px; }
   /* 节点详情主 CTA 桌面 32px（§1 卡内按钮档），触屏抬回 36（mobile:spec lt36 硬下沿） */

@@ -6,6 +6,7 @@
  * 本测试锁住新语义：DB 行只回填已注册 Skill 的统计，未注册的一律跳过。
  */
 import { SkillRegistry } from '../skill-registry';
+import type { SkillDefinition } from '../../../skills/protocol';
 
 function makePrismaStub(rows: Array<{ name: string; callCount?: number; successRate?: number }>) {
   return {
@@ -27,10 +28,10 @@ function makePrismaStub(rows: Array<{ name: string; callCount?: number; successR
       // register() 会顺手 upsert 一行；本测试只关心"读"，写路径给个空实现
       upsert: jest.fn().mockResolvedValue({}),
     },
-  } as any;
+  } as unknown as ConstructorParameters<typeof SkillRegistry>[0];
 }
 
-function def(name: string) {
+function def(name: string): SkillDefinition {
   return {
     name,
     version: '1.0.0',

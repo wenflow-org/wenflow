@@ -48,6 +48,8 @@ function Write-EnvLinesUtf8 {
         [Parameter(Mandatory = $true)]
         [string]$Path,
         [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [AllowEmptyCollection()]
         [string[]]$Lines
     )
 

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #173-1①：回合证据写入必须晚于 `commitTurnState` 成功。
  *
@@ -9,6 +8,9 @@
  * 本测试用 mock 让 `commitTurnState` 抛错，断言三条证据写一次都没发生；
  * 正对照（提交成功）再断言三处都写了、且调用顺序在 commit 之后。
  */
+
+// 真实 processStudentMessage 多回合链路；单条 2–6s，默认 10s 在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()
@@ -85,7 +87,7 @@ jest.mock('../../memory/memory-trace.service', () => ({
 jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
 }))
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
 }))
 jest.mock('../TeachingOperationLeaseGuard', () => ({
@@ -109,10 +111,10 @@ jest.mock('../teaching-checkpoint', () => {
   const actual = jest.requireActual('../teaching-checkpoint')
   return {
     ...actual,
-    recordCheckpointResultEvidence: (...args: any[]) => mockRecordCheckpointEvidence(...(args as [])),
-    recordCheckpointAttemptEvidence: (...args: any[]) => mockRecordCheckpointAttemptEvidence(...(args as [])),
-    recordAnchorProbeResult: (...args: any[]) => mockRecordAnchorProbeResult(...(args as [])),
-    resolveAnchorProbeTarget: (...args: any[]) => mockResolveAnchorTarget(...(args as [])),
+    recordCheckpointResultEvidence: (...args: unknown[]) => mockRecordCheckpointEvidence(...(args as unknown as [])),
+    recordCheckpointAttemptEvidence: (...args: unknown[]) => mockRecordCheckpointAttemptEvidence(...(args as unknown as [])),
+    recordAnchorProbeResult: (...args: unknown[]) => mockRecordAnchorProbeResult(...(args as unknown as [])),
+    resolveAnchorProbeTarget: (...args: unknown[]) => mockResolveAnchorTarget(...(args as unknown as [])),
   }
 })
 

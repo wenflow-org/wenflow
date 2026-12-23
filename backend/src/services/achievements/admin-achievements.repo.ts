@@ -39,10 +39,18 @@ export function findUserGrantTarget(userId: string) {
   return prisma.users.findUnique({ where: { id: userId }, select: { id: true, isVirtualLearner: true } });
 }
 
-/** 发放去重：同用户同类型同标题已解锁则拒绝 */
-export function findUserAchievementOfType(userId: string, type: string, title: string) {
+/** 发放去重：同用户同类型同标题（含 2026-12-16 改名前的历史旧名）已解锁则拒绝。
+ *  调用方还会先按稳定记录 id（ach_{userId}_{achievementId}）查一次；旧记录 title 仍是
+ *  旧名时，这里用别名列表兜底，避免改名后手动发放重复 +XP。 */
+export function findUserAchievementOfType(
+  userId: string,
+  type: string,
+  title: string,
+  legacyTitles: readonly string[] = []
+) {
+  const titles = Array.from(new Set([title, ...legacyTitles]));
   return prisma.achievements.findFirst({
-    where: { userId, type, title },
+    where: { userId, type, title: { in: titles } },
   });
 }
 

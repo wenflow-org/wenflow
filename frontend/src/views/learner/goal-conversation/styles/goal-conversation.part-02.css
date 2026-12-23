@@ -1,0 +1,474 @@
+/* 分片来源：frontend/src/views/learner/goal-conversation/goal-conversation.css（拆分前原始顺序段；目标规划页样式（goal-conversation）） */
+
+/* 「新目标」不属于 composer 元数据条：移动端由底部「目标规划」导航回到无参路由，
+   route.params watcher 负责 resetToEntry，并保留「继续上次的规划」恢复入口。 */
+
+/* ---------- 工作台布局 ---------- */
+.goal .work {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  /* 会话态整体 1180px 居中（2026-12-05）：原 880 在宽屏两侧各空 ~400px，
+     左栏被压到 284 后文字处处截断；放宽后左栏 292、右侧阅读幅约 700–780。 */
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 12px 20px 16px;
+  display: grid;
+  grid-template-columns: 292px minmax(0, 1fr);  /* 左栏 292：280–300 档内，值可两行折行 */
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--wf-space-4);
+  align-content: stretch;
+  align-items: stretch;
+  box-sizing: border-box;
+}
+
+/* 会话常态与方案弹层态保持同宽，弹窗打开时不触发底层网格重排 */
+
+/* ---------- 左：信息清单（移动端默认折叠为头部横条，点击展开；桌面恒展开） ----------
+   原型 .wf-goalinfo 自身是白面 + 发丝线 + radius-modal + shadow-sm 的卡片；
+   卡壳（包住阶段导航/线程的那层白底）已按原型去掉，此卡保留 */
+.goal .panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-overlay);
+  /* 1.2 一致性：信息面板卡平面 0 阴影。 */
+  box-shadow: none;
+  padding: 14px 16px;
+  display: flex; flex-direction: column; gap: var(--wf-space-3);
+  min-height: 0;
+  overflow: auto;
+}
+.goal .panel__head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
+  border: 0; background: transparent; padding: 0; margin: 0;
+  font: inherit; color: inherit; text-align: left;
+  cursor: default;
+}
+.goal .panel__head strong { font-size: calc(14px * var(--mk-fs-scale)); }
+.goal .panel__count { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--blue-deep); font-variant-numeric: tabular-nums; }
+.goal .panel__count-total { color: var(--faint); font-weight: 600; }
+/* 折叠指示箭头：仅移动端显示 */
+.goal .panel__caret { display: none; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); flex-shrink: 0; }
+.goal .panel__body { display: flex; flex-direction: column; min-height: 0; }
+/* 面板内容滚动层（2026-11-05）：面板壳（描边/圆角/投影）与内容滚动分离——
+   底缘渐隐 mask 只作用于内容层，不会把壳一起淡掉。桌面不滚动，mask 不生效 */
+.goal .panel__scroll { display: flex; flex-direction: column; gap: var(--wf-space-3); min-height: 0; }
+.goal .panel__bar {
+  display: flex;
+  /* 面板内容溢出时 flex 子项默认会被压扁：进度条必须锁死 6px，否则整条高度塌成 0 */
+  flex: 0 0 6px;
+  height: 6px; border-radius: var(--wf-radius-pill);
+  background: color-mix(in srgb, var(--line) 55%, transparent);
+  overflow: hidden;
+}
+.goal .panel__bar i { display: block; height: 100%; transition: width var(--wf-duration-slow) var(--wf-ease-out); }
+/* 已确认段：品牌蓝；默认段：中性灰——两者合起来才是「已填」，但视觉权重明确分层 */
+.goal .panel__bar-done { background: linear-gradient(90deg, var(--blue), var(--cyan)); }
+.goal .panel__bar-default { background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.goal .panel__confidence { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+
+/* 目标信息字段：独立圆角浅灰块（2026-11-06 走查「斑马纹」改造）——
+   已收集项各成 8px 圆角小卡（墨 4% 浅底），块间距 8px，不再直角色块上下连排；
+   待补充项收拢到底部 todo__tags 两列小标签。发丝线平铺行判例（2026-11-05）随之退役 */
+.goal .checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-2); }
+.goal .field {
+  position: relative;
+  display: grid; grid-template-columns: 16px 1fr; gap: 9px;
+  padding: 10px 12px;
+  border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--ink) 4%, var(--surface));
+}
+.goal .field__mark {
+  width: 16px; height: 16px; border-radius: 50%;
+  margin-top: 2px;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: transparent;
+}
+.goal .field__mark svg { width: 10px; height: 10px; }
+.goal .field--done .field__mark { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green-ink); }
+/* 系统默认/推断项：中性虚线卡，不再用黄底黄标抢过已确认项（2026-11-18 视觉降噪）；
+   不参与「已确认」计数。用户明确不要每张卡重复「默认 · 待校准」标签，
+   组状态由虚线卡与面板头的「N 默认」承担，卡片内只留字段名与值。 */
+.goal .checklist--default .field {
+  grid-template-columns: 16px 1fr;
+  padding: 8px 11px;
+  background: color-mix(in srgb, var(--ink) 3%, var(--surface));
+  border: 1px dashed color-mix(in srgb, var(--line) 82%, var(--ink) 18%);
+}
+/* 默认项的圆标与已确认项同构（2026-12-05）：此前默认组没有 mark 列，
+   整卡「无框无点」，读起来像两张不同组件拼在一起 */
+.goal .field__mark--default {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--ink) 26%, transparent);
+  color: var(--faint);
+  font-size: calc(10px * var(--mk-fs-scale));
+}
+.goal .field__label { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 500; color: var(--faint); }
+/* 正文常规字重（2026-11-05 用户裁定）：大段描述全用 600/700 会糊成一团、显得笨重；
+   只留短标签/短数值的重音，正文回到 400 + 柔和浅色 + 1.5 行高。
+   2026-11-18：画像卡压到「标签 1 行 + 值 1 行」共 2 行（完整值进 title）；
+   2026-12-05：改为 2 行折行——左栏 292 宽下 1 行只剩约 11 字，
+   「我想和别人聊天的时候更有…」看不出 AI 有没有理解偏；完整值仍在 title。 */
+.goal .field__value {
+  margin-top: 3px;
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 400; line-height: 1.5;
+  color: color-mix(in srgb, var(--ink) 84%, transparent);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* 待补充组：标题 + 两列紧凑小标签（○ 维度名），不再每项占两行高 */
+.goal .todo__head { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); margin-bottom: 8px; }
+.goal .todo__tags { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-2); }
+.goal .todo__tag {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-md);
+  font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
+}
+.goal .todo__o { flex: none; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1; opacity: .8; }
+/* 「刚收录」行内高亮（2026-11-06 审计 §1）：唯一的新增标记就靠这一条行级脉冲——
+   左侧绿勾 + 行底色/文字短促变蓝，已经说清「这一项刚被收录」；
+   原先标签旁的 6px 蓝点与其同义重复，已移除（.field__fresh 规则随之退役） */
+.goal .field--fresh { background: color-mix(in srgb, var(--blue) 6%, transparent); }
+/* 刚收录闪显：值写入时一次蓝色高亮脉冲（reduced-motion 下被全局规则压掉） */
+@media (prefers-reduced-motion: no-preference) {
+  .goal .field--fresh { animation: field-flash 1.4s ease-out 1; }
+  .goal .field--fresh .field__value { animation: field-value-flash 1.4s ease-out 1; }
+}
+@keyframes field-flash {
+  0% { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--blue) 14%, transparent); }
+  100% { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--blue) 6%, transparent); }
+}
+@keyframes field-value-flash {
+  0%, 30% { color: var(--blue-deep); }
+  100% { color: var(--ink); }
+}
+
+
+/* ---------- 右：聊天区 ----------
+   画布直铺判例（原型 .wf-goal--chat 去卡壳）在 PC 档退役（2026-11-06 走查「灰底上贴
+   上下两块直角白膏药」）：头部白条 + 输入区白补丁 + 中间漏灰底，三截右缘还不齐。
+   方案 A——PC ≥1101 整体包回与左栏同族的白卡（等高顶底对齐由 .work 的 stretch 保证）；
+   ≤1100 维持画布直铺（移动端 composer 脱壳/贴 Canvas 判例不动） */
+.goal .chat {
+  position: relative;
+  display: flex; flex-direction: column;
+  /* overflow hidden：锁高之后内容若比视口高，只允许在 chat 内部滚，不许把文档撑出滚动条 */
+  overflow: hidden;
+  min-height: 0;
+  height: 100%;
+}
+/* 桌面（>1100px）：与移动端同一套锁高方案——.goal 锁 100dvh、main.work flex:1、
+   .chat height:100%。此前用 max-height 上限法，chat 比工作区矮 ~74px，
+   对话区域底部悬空不贴底（手动流程问题测试 2026-09-26）。锁高后消息区内部滚动，
+   头部/输入框恒在屏内，chat 底沿与视口底部对齐。 */
+@media (min-width: 1101px) {
+  /* overflow:hidden：锁高之后内容若比视口高，只允许在 entry/chat 内部滚，
+     不许把文档撑出滚动条。
+     2026-12-05：入口态（.goal--entry）解除锁高——它下面多了一条页脚，锁 100dvh +
+     overflow:hidden 会把页脚整条裁掉，且 entry 自己 overflow:auto 会变成「页脚永远
+     滚不出来」的第二层滚动。入口态本就是落地页，交给文档滚动即可。 */
+  .goal.goal:not(.goal--entry) { height: calc((var(--vvh, 100dvh) - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; overflow: hidden; }
+  /* 2026-12-16 按钮级走查 P3：公告横幅在场时本页高度已扣除 --wf-anb-h，且本页
+     overflow:hidden 自成一个滚动容器；V2Nav 的 sticky top 若仍取 --wf-anb-h，会相对
+     本页再下移一整个横幅高度（1920 实测 nav y=84–144），压住对话头部「开始新规划」。
+     页内顶栏贴本容器 top:0，就落在横幅下缘（y=42–103），与页面顶部对齐。 */
+  .goal.goal:not(.goal--entry) > .v2nav-bar { top: 0; }
+  /* 方案 A（2026-11-06 走查）：右侧整体包进一张白卡——头部/输入区的两块白底从此
+     同属一张卡，中间聊天流不再漏画布灰；与左栏画像卡同圆角/描边/投影同族等高 */
+  .goal .chat {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--wf-radius-overlay);
+    /* 1.2 一致性：右侧对话流卡壳平面 0 阴影；气泡/浮层语义不变。 */
+    box-shadow: none;
+  }
+  /* AI 声明已在输入框正下方（.chat__under-hint），全断面对话流顶部不再重复 */
+  /* 输入框正下方的合并元数据行：AI 声明 + 快捷键（+ ≥3500 字数计数）居中一行浅灰小字 */
+  .goal .chat__under-hint {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    flex: 0 0 auto;
+    padding: 0 16px 10px;
+    font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
+  }
+  .goal .chat__under-hint-sep { opacity: .6; }
+}
+/* 原型 .wf-chathead：直接坐在画布上，无分隔线、无底色（分区靠留白）。
+   内边距 10/16 保留：移动端 .panel 的零占位锚点带高 47px，正是按这条头部带对齐的 */
+.goal .chat__head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3);
+  /* 上下 10→6（2026-11-05 屏效比）：步条带 60→52；移动端「目标信息」药丸锚点带
+     （.panel 的 padding）与本值保持同一条上下 padding，两条带中线才重合（pill-align 门禁） */
+  padding: 6px 16px;
+  /* 实色底 + 抬层（2026-11-05 穿模修复）：聊天流滚动时气泡文字从本条下缘的
+     半透明缝里透上来（截图实证第一行字穿进步骤条下方）；surface 实色不透明 +
+     z-index 高于滚动区，滚过的内容在条下干净裁断 */
+  background: var(--surface);
+  position: relative;
+  z-index: 6;
+}
+.goal .stage-nav { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+/* 「查看方案」是步条带里的次级动作（2026-11-06 审计 §1 去肥胖化）：
+   原全圆胶囊 + 4/12 内衬在 25px 高度上读作一颗胖药丸；改 8px 控件圆角 + 30px 定高。
+   高度与同一行的 .stage-nav__item 严格相等（桌面都 30、窄屏都 36，见 ≤1100 块）：
+   此前写成 36 而基础档导航只有 ~24，按钮一出现就把 .chat__head 撑高约 12px、
+   对话区跟着上下跳——等高的两件东西才不会改变头部带的高度（2026-11-06 复核）。 */
+.goal .chat__show-proposal {
+  margin-left: auto;
+  display: inline-flex; align-items: center;
+  min-height: 30px; padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
+  background: color-mix(in srgb, var(--blue) 8%, var(--surface)); color: var(--blue-deep);
+  border-radius: var(--wf-radius-md);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
+}
+.goal .chat__show-proposal:hover { background: color-mix(in srgb, var(--blue) 18%, var(--surface)); }
+.goal .chat__show-proposal:active:not(:disabled) { transform: scale(0.98); }
+/* 极简面包屑（2026-11-05 屏效比）：胶囊叠胶囊退役——已完成=青绿 ✓ + 文字压暗（翻篇不抢焦点）、
+   进行中=亮白粗体 + 前置呼吸蓝点 + 正下方 2px 指示条、未开始=暗灰序号，步骤间「›」极细连接 */
+.goal .stage-nav__item {
+  display: inline-flex; align-items: center; gap: 5px;
+  position: relative;
+  /* min-height 基线（2026-11-06 复核）：与 .chat__show-proposal 同档 30，
+     两者任一出现/消失都不改变 .chat__head 的高度；窄屏档统一抬到 36（触控下沿） */
+  min-height: 30px;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint);
+  padding: 5px 2px;
+}
+.goal .stage-nav__item + .stage-nav__item::before {
+  content: '›';
+  margin-right: 7px;
+  color: var(--faint);
+  opacity: .7;
+  font-weight: 400;
+}
+.goal .stage-nav__item i {
+  width: auto; height: auto; border-radius: 0; background: none;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; font-style: normal;
+  display: inline; place-items: initial;
+}
+.goal .stage-nav__item--done { color: var(--muted); }
+.goal .stage-nav__item--done i { color: var(--green-ink); }
+/* 确认后被拒（硬阻断）：第 3 步打叉，停止呼吸——终局不是「还在生成」 */
+.goal .stage-nav__item--failed { color: var(--muted); }
+.goal .stage-nav__item--failed i { color: var(--red-ink); }
+.goal .stage-nav__item--current { color: var(--ink); font-weight: 800; }
+.goal .stage-nav__item--current i {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--blue);
+  animation: stage-dot-breathe 1.6s ease-in-out infinite;
+}
+/* 底部 2px 蓝下划线已撤（2026-11-05 用户裁定）：它与步条带的灰分割线平行且悬空 5px，
+   读作「两条线打架」，而左侧还会探到「›」分隔符下方。当前步态由三样东西已经说清——
+   ✓/●/序号 步标 + 白色 800 粗体 + 呼吸蓝点，再画一根线纯属重复。 */
+@keyframes stage-dot-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
+}
+/* 深色模式：当前步呼吸点提亮（--blue #2f6ae0 在黑底上读作深藏青，叠呼吸 0.35 档几乎
+   隐形）；用暗色 hover 提亮档 #6a9cf3（token），与用户点名的 #60A5FA 同档 */
+html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk-blue-hover); }
+.goal .chat__clear {
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); cursor: pointer;
+  padding: 4px 8px; border-radius: var(--wf-radius-sm);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), background var(--wf-duration-fast) var(--wf-ease-out);
+}
+.goal .chat__clear:hover { color: var(--red-ink); background: color-mix(in srgb, var(--red) 8%, transparent); }
+
+.goal .chat__scroll {
+  flex: 1;
+  overflow-y: auto;
+  /* 左右与 .chat__head 的 16px 对齐；底衬 16 —— 渐隐遮罩退役后不再需要为它让位 */
+  padding: 16px 16px 16px;
+  display: flex; flex-direction: column; gap: 18px;
+  /* 2026-11-18 走查：flex column 默认 align-items:stretch，会让每条 .msg 都被拉到
+     92%/78% 上限——短回复也变成整幅宽卡片，typing 三点也成一整条横杠。
+     改成 flex-start 后由内容决定气泡宽度；用户消息仍靠 .msg--user 的 align-self:flex-end。 */
+  align-items: flex-start;
+  transition: opacity var(--wf-duration-normal) var(--wf-ease-out), filter var(--wf-duration-normal) var(--wf-ease-out);
+  /* 原生滚动条隐藏（2026-11-05 屏效比）：桌面 Windows 的经典粗滚动条在移动视口仿真里
+     出戏且挤占右缘；触屏滚动手势/滚轮不受影响，内容可达性不变 */
+  scrollbar-width: none;
+}
+.goal .chat__scroll::-webkit-scrollbar { display: none; }
+/* 回到底部浮标（2026-11-11）：钉在输入坞上方居中，不参与 flex 高度分配，不遮最新气泡。
+   深浅色都走 surface + line 描边；触控高度 36/44 两档。 */
+.goal .chat__jump {
+  position: absolute;
+  left: 50%;
+  bottom: 118px;
+  z-index: 6;
+  transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 36px; padding: 0 13px;
+  border: 1px solid var(--line);
+  /* 2026-12-16 设计契约：回到底部是按钮 → 8px 控件档。 */
+  border-radius: var(--wf-radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--muted);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
+  cursor: pointer;
+  animation: v2-jump-in var(--wf-duration-fast) var(--wf-ease-out);
+  transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+.goal .chat__jump:hover { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 40%, transparent); }
+/* AI 生成声明（2026-11-05 屏效比改造自输入区元数据条迁来）：对话流顶部居中一行，
+   随内容滚动；消息少时由移动端「贴底」规则带着一起贴在最新消息上方 */
+/* 消息从上方开始、向下生长：桌面**刻意不做贴底**。
+   2026-10-05 曾把窄屏那条贴底规则提到基础档（当时理由是「短会话消息与下方快捷块之间空一截」），
+   结果桌面整段对话吊在底部：1440×1250 实测首条消息距对话区顶部 141px，看起来像对话从下往上长。
+   2026-10-06 用户否掉（「消息不应该是从上面往下面走吗」），回退为窄屏专属（见 ≤1100 档）。 */
+
+.goal .chat__scroll--dim { filter: blur(2px); opacity: .45; pointer-events: none; }
+/* pill / 待确认条的「底部让位底衬」判例退役（2026-11-06 走查）：两者都是 .chat 的
+   普通 flex 子项（现收进 .chat__dock），滚动区本就在它们上方结束，不需要再用 padding
+   假装留白——需要的是不重叠的布局，不是补偿性的底衬。 */
+.goal .chat__dock {
+  flex: 0 0 auto;
+  display: flex; flex-direction: column; gap: 14px;
+  background: transparent;
+}
+
+.goal .msg { display: flex; flex-direction: column; gap: 5px; max-width: 78%; } /* 82→78：随两栏同步收窄后的读感档（2026-09-27 三改） */
+/* 三改：聊天列本身已收窄，气泡 74% 配合 work 1000px 总宽即可 */
+/* 消息入场：新气泡浮出 */
+@media (prefers-reduced-motion: no-preference) {
+  .goal .msg { animation: msg-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both; }
+}
+@keyframes msg-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.goal .msg--user { align-self: flex-end; align-items: flex-end; position: relative; }
+.goal .msg--user .msg__bubble {
+  /* 原型 .wf-msg--me p：右上 4px 圆角 + 实色蓝底（蓝渐变与 24% 蓝色投影已退役） */
+  background: var(--blue);
+  color: var(--text-on-primary);
+  border-radius: var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xs) var(--wf-radius-xl);
+  white-space: pre-wrap;
+}
+/* 用户消息编辑按钮（hover 显示；触屏常显） */
+/* 编辑入口收进 meta 行：你 · 时间（左）… 铅笔（右），hover 消息显现；
+   原绝对定位悬浮在气泡外侧空白处，位置语义不明且会盖到别的内容 */
+.goal .msg--user .msg__meta { display: inline-flex; align-items: center; gap: 7px; }
+.goal .msg--user .msg__edit-btn {
+  position: relative;
+  /* 热区（2026-11-05 UX 审计）：桌面档原 20×20 低于本仓 36px 口径（审计在 iPhone UA
+     量到 20×20 即此档）；抬 36 后负 margin 抵消占位，meta 行高度不变。触屏档 40 不变。 */
+  width: 36px; height: 36px;
+  margin: -8px;
+  display: inline-grid; place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--wf-radius-sm);
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+.goal .msg--user:hover .msg__edit-btn, .goal .msg--user .msg__edit-btn:focus-visible { opacity: 1; }
+.goal .msg--user .msg__edit-btn:hover { color: var(--blue-deep); }
+@media (hover: none) {
+  .goal .msg--user .msg__edit-btn {
+    opacity: 1;
+    /* EG20：触屏触控地板 40（与 AI 操作条同口径），图标居中——本体达标后不再依赖 ::before 扩热区 */
+    width: 40px;
+    height: 40px;
+    margin: -10px;
+  }
+}
+/* 编辑态 */
+.goal .msg--editing { align-self: flex-end; align-items: flex-end; }
+.goal .msg__edit {
+  display: grid; gap: 6px;
+  min-width: min(320px, 70vw);
+}
+.goal .msg__edit-input {
+  width: 100%;
+  border: 1px solid color-mix(in srgb, var(--blue) 40%, transparent);
+  border-radius: var(--wf-radius-xl);
+  padding: 9px 12px;
+  font: inherit; font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.6;
+  color: var(--ink);
+  background: var(--surface);
+  resize: vertical;
+  outline: none;
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out);
+}
+.goal .msg__edit-input:focus, .goal .msg__edit-input:focus-visible {
+  border-color: var(--blue);
+  box-shadow: var(--mk-focus-ring);
+}
+.goal .msg__edit-actions { display: flex; gap: var(--wf-space-2); justify-content: flex-end; }
+.goal .msg__edit-save, .goal .msg__edit-cancel {
+  display: inline-flex; align-items: center;
+  min-height: 30px; padding: 0 12px;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
+  /* 8px 控件圆角（2026-11-06 审计 §1）：编辑动作是紧凑内嵌按钮，不是全圆胶囊 */
+  border-radius: var(--wf-radius-md);
+  cursor: pointer;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
+}
+.goal .msg__edit-save {
+  color: var(--text-on-primary);
+  /* 实色主按钮（原蓝渐变退役）；按压 scale(.98) 补回交互反馈 */
+  background: var(--blue);
+}
+.goal .msg__edit-save:hover { background: var(--blue-deep); }
+.goal .msg__edit-save:not(:disabled):active { transform: scale(0.98); }
+.goal .msg__edit-cancel {
+  color: var(--muted);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.goal .msg__edit-cancel:hover { background: color-mix(in srgb, var(--ink) 5%, var(--surface)); color: var(--ink); }
+.goal .msg__edit-cancel:active { transform: scale(0.98); }
+.goal .msg__bubble {
+  /* 原型 .wf-msg p：11/13 内边距、13.5px 行高、16px 圆角基线；
+     2026-11-05 屏效比微调：12/14 + 行高 1.55——卡片更紧凑、易读性不降档
+     2026-11-18：行高回到 1.68（用户走查 1.6–1.75 档），长回复不再压成字墙 */
+  padding: 12px 14px;
+  font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.68;
+  border-radius: var(--wf-radius-xl); /* 圆角阶梯：卡片/弹层 */
+  background: var(--surface); color: var(--ink);
+}
+/* AI 气泡（原型 .wf-msg--ai p）：白面 + 发丝线 + 左上 5px；2026-12-16 P3 收口：
+   静态气泡不是悬浮控件/弹层，去投影（阴影只留给悬浮/弹层/模态/Toast）。 */
+.goal .msg--ai .msg__bubble {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top-left-radius: 4px; /* 圆角阶梯：内芯尾角 */
+  box-shadow: none;
+}
+/* W 头像已全断面退役（2026-11-06 走查）：气泡与快选、输入框共用同一条左缘 */
+.goal .msg--ai { max-width: 92%; }
+.goal .msg--ai .msg__content { display: grid; gap: 5px; min-width: 0; }
+.goal .msg--ai .msg__bubble b, .goal .msg--ai .msg__bubble strong { color: var(--blue-deep); }
+.goal .msg__bubble--html p { margin: 0 0 10px; line-height: inherit; }
+.goal .msg__bubble--html p:last-child { margin-bottom: 0; }
+.goal .msg__bubble--html ul, .goal .msg__bubble--html ol { margin: 4px 0; padding-left: 18px; }
+.goal .msg__bubble--html li { margin: 2px 0; }
+.goal .msg__bubble--html code {
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue-deep);
+  padding: 1px 6px; border-radius: var(--wf-radius-sm);
+  font-size: calc(12.5px * var(--mk-fs-scale));
+}
+/* 流式渐进渲染气泡：末尾光标提示仍在生成 */
+.goal .msg__bubble--streaming::after {
+  content: '';
+  display: inline-block;
+  width: 2px; height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  background: var(--blue-deep);
+  animation: goal-stream-caret 0.9s steps(2, start) infinite;
+}

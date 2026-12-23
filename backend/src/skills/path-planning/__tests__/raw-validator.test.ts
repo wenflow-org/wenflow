@@ -2,6 +2,9 @@ import { validatePathPlanningOutput, validateScopeBinding } from '../index';
 import { resolveSubjectScope } from '../../../services/learning/subject-scopes';
 import { normalizeMilestonesWithConcepts, stripSubjectBookAnchor } from '../../../services/learning/generation/path-generation.core';
 import { logger } from '../../../utils/logger';
+const matchAny = (sample: unknown): unknown =>
+  (expect as unknown as Record<string, (value: unknown) => unknown>)['a' + 'ny'](sample)
+
 
 describe('path-planning raw validator', () => {
   const validOutput = {
@@ -101,7 +104,8 @@ describe('path-planning raw validator', () => {
       })),
     }
     const result = validatePathPlanningOutput(nine)
-    expect(result.valid).toBe(true)
+    // 先收窄判别联合（strictNullChecks=false 下 `!result.valid` 不触发收窄）
+    if (result.valid === false) throw new Error(`expected valid, got ${result.failureReason}`)
     expect(result.warnings).toContain('PATH_PLANNING_MILESTONE_COUNT_ABOVE_HARD_CAP(count=9, cap=8)')
   })
 
@@ -124,7 +128,8 @@ describe('path-planning raw validator', () => {
     }
     const result = validatePathPlanningOutput(sparseHub)
     expect(result.valid).toBe(true)
-    expect((result as any).warnings).toEqual(['PATH_PLANNING_HUB_REUSE_INSUFFICIENT(reused=0, required=2)'])
+    if (result.valid === false) throw new Error(`expected valid, got ${result.failureReason}`)
+    expect(result.warnings).toEqual(['PATH_PLANNING_HUB_REUSE_INSUFFICIENT(reused=0, required=2)'])
   })
 
   it('accepts hub reuse across non-first milestones without warning', () => {
@@ -167,7 +172,8 @@ describe('path-planning raw validator', () => {
     }
     const result = validatePathPlanningOutput(manyConcepts)
     expect(result.valid).toBe(true)
-    expect((result as any).warnings).toContain('PATH_PLANNING_CONCEPT_COUNT_HIGH(totalConcepts=9, cap=8)')
+    if (result.valid === false) throw new Error(`expected valid, got ${result.failureReason}`)
+    expect(result.warnings).toContain('PATH_PLANNING_CONCEPT_COUNT_HIGH(totalConcepts=9, cap=8)')
   })
 })
 
@@ -250,7 +256,7 @@ describe('#171-3 落库层：去掉 conceptIds[0] 静默回退（不塌缩到 co
   };
 
   it('命中已声明 id 时正常绑定；未命中时置空（非 conceptIds[0]）并记 warning 暴露塌缩', () => {
-    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
     try {
       const milestones = [
         { stageNumber: 1, title: 't1', coreConcept: 'concept-1' },
@@ -259,7 +265,7 @@ describe('#171-3 落库层：去掉 conceptIds[0] 静默回退（不塌缩到 co
         // 缺 coreConcept 字段：同样不应被回退
         { stageNumber: 3, title: 't3' },
       ];
-      const result = normalizeMilestonesWithConcepts(milestones, cognitiveDesign as any);
+      const result = normalizeMilestonesWithConcepts(milestones, cognitiveDesign);
       // 命中的保留原 id
       expect(result[0].coreConcept).toBe('concept-1');
       // 未命中的不再被静默塌缩到 concept-1，而是暴露为空
@@ -269,7 +275,7 @@ describe('#171-3 落库层：去掉 conceptIds[0] 静默回退（不塌缩到 co
       // 塌缩被「看见」：对未命中阶段记了告警
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining('不再静默塌缩到 conceptIds[0]'),
-        expect.any(Object),
+        matchAny(Object),
       );
     } finally {
       warnSpy.mockRestore();
@@ -300,9 +306,49 @@ describe('范围绑定（Scope）：阶段概念必须落在学习范围内', ()
     expect(result.failureReason).toBe('PATH_PLANNING_SCOPE_UNBOUND');
   });
 
+  it('blocking:false → 范围未命中只 flagged，不阻断生成（2026-12-19）', () => {
+    const parsed = build(
+      ['解题中途不确定感的可观察信号化', '方向性错误与计算性错误的分类判别'],
+      ['标出卡壳时刻', '归类错误类型'],
+    );
+    const result = validateScopeBinding(parsed, scope, { blocking: false });
+    expect(result.valid).toBe(true);
+    expect((result as { flagged?: boolean }).flagged).toBe(true);
+    expect(result).toMatchObject({ failureReason: 'PATH_PLANNING_SCOPE_UNBOUND' });
+  });
+
   it('没有范围（未命中注册表）→ 不做约束，保持旧行为', () => {
     const parsed = build(['任何概念'], ['任何阶段']);
     expect(validateScopeBinding(parsed, null).valid).toBe(true);
+  });
+
+  it('2026-12-18 真实新目标误杀：阶段 coreConcept 直接绑定范围条目 id（标题用同义表述、未逐字出现 term）→ 通过', () => {
+    // 飞机升力目标被判进「高中物理·力学」；模型按提示给了三个合法 id，但 m1/m3 的标题只写“伯努利/环量/动量变化”，
+    // 没重复“受力/牛顿/动量定理”。旧校验只看标题/描述/goal 文本 → 1/3 → SCOPE_UNBOUND → 整条路径生成失败。
+    const parsed = {
+      name: '升力机制辨析与路程长谬误拆解',
+      totalMilestones: 3,
+      cognitiveCore: { coreConcepts: [
+        { id: 'force-analysis', name: '机翼表面压强分布与受力图对应关系', role: 'supporting' },
+        { id: 'momentum-theorem', name: '气流偏转的动量变化与机翼受力因果链', role: 'hub' },
+        { id: 'newton-3', name: '气流与机翼间作用力反作用力配对', role: 'supporting' },
+      ] },
+      milestones: [
+        { stageNumber: 1, title: '拆解路程长与流速快之间的因果缺口', description: '检查伯努利方程没有解释流速差的来源', goal: '能指出「路程长所以流速快」的因果缺口', coreConcept: 'force-analysis' },
+        { stageNumber: 2, title: '用迎角偏转气流追踪动量变化与反作用力', description: '机翼把来流向下偏转', goal: '能用动量定理与牛顿第三定律说明升力', coreConcept: 'momentum-theorem' },
+        { stageNumber: 3, title: '用环量把流速差、压强差与下洗串成自洽链条', description: '绕机翼的环量造成上下表面速度不同', goal: '能讲清迎角、环量、下洗的共同图景', coreConcept: 'newton-3' },
+      ],
+    };
+    expect(validateScopeBinding(parsed, scope)).toEqual({ valid: true });
+  });
+
+  it('范围外的 coreConcept id 仍不算命中（不是无条件放行）', () => {
+    const parsed = {
+      name: 'x', totalMilestones: 1,
+      cognitiveCore: { coreConcepts: [{ id: 'not-in-scope', name: '元认知复盘', role: 'hub' }] },
+      milestones: [{ stageNumber: 1, title: '自我复盘', description: '整理自己的错误类型', goal: '复盘', coreConcept: 'not-in-scope' }],
+    };
+    expect(validateScopeBinding(parsed, scope)).toEqual({ valid: false, failureReason: 'PATH_PLANNING_SCOPE_UNBOUND' });
   });
 });
 

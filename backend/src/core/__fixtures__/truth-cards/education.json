@@ -1,0 +1,87 @@
+{
+  "schema": "truthCard/v1",
+  "truthCardVersion": "truthCard/v1@2026-12-17.1",
+  "conceptId": "cpt_edu_kc1a_essence",
+  "kcId": "kc-1a",
+  "name": "教育本质的属加种差界定",
+  "shortLabel": "属加种差",
+  "claim": "教育是「有目的地培养人的社会活动」：属概念是社会活动（人类社会特有，非动物本能），种差是有目的地培养人。",
+  "criteria": [
+    {
+      "id": "kc-1a.c1",
+      "text": "能在新案例中指出「社会活动」排除的是动物本能，而非个人/少数人"
+    },
+    {
+      "id": "kc-1a.c2",
+      "text": "能用属+种差解释为何家庭教育算教育、海豚顶球不算"
+    }
+  ],
+  "mechanism": "属加种差：先归入社会活动（排除生物本能），再以「有目的地培养人」与其他社会活动区分。",
+  "coreContrasts": [
+    "社会活动 vs 动物本能",
+    "有影响 vs 有目的的教育",
+    "形态（家庭/学校/社会） vs 本质判据"
+  ],
+  "boundaryCases": [
+    {
+      "caseId": "b1",
+      "text": "C：我昨天在教育我儿子，让他别老玩手机",
+      "kind": "in",
+      "why": "家庭教育；目的性+培养人+社会活动齐",
+      "sourceRef": "a1"
+    },
+    {
+      "caseId": "b2",
+      "text": "D：动物园科普展板，无人讲解",
+      "kind": "contested",
+      "why": "展板是教育材料/影响；是否成为教育活动看是否被组织进有目的培养活动",
+      "sourceRef": "a1"
+    },
+    {
+      "caseId": "b3",
+      "text": "E：用零食教海豚顶球",
+      "kind": "out",
+      "why": "动物训练，非人类社会活动",
+      "sourceRef": "a1"
+    }
+  ],
+  "commonMisconceptions": [
+    {
+      "label": "社会活动=多人/组织/互动",
+      "claim": "C 父子在家缺社会活动",
+      "correction": "社会活动是相对动物本能的属概念；家庭教育也是社会活动",
+      "teacherInduced": true
+    }
+  ],
+  "caseBank": [
+    {
+      "caseId": "c1",
+      "text": "爷爷清明上坟讲家史",
+      "role": "near"
+    },
+    {
+      "caseId": "c2",
+      "text": "爸爸看新闻，孩子跟着听",
+      "role": "counterexample"
+    }
+  ],
+  "masteryAction": "对未见案例写出算/不算教育 + 属加种差依据 + 一条边界；能给错误 AI 讲解挑错并改正",
+  "transferProbeSeeds": [
+    "社区志愿者教老人用手机算不算教育？为什么？",
+    "无人讲解的互动展项呢？"
+  ],
+  "authorityRefs": [
+    {
+      "refId": "a1",
+      "sourceType": "textbook",
+      "citation": "王道俊、郭文安《教育学》第七版，人民教育出版社2016",
+      "quote": "教育是有目的地培养人的社会活动。有目的地培养人，是教育这一社会现象与其他社会现象的根本区别，是教育的本质特点。",
+      "locator": "第一章 教育的概念（页码待补）",
+      "verifiedBy": null,
+      "verifiedAt": null
+    }
+  ],
+  "sourceStatus": "draft",
+  "reviewedBy": null,
+  "halfLifeTier": "core"
+}

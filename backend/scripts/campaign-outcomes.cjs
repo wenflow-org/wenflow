@@ -2,7 +2,7 @@
 /**
  * Campaign 终态 / 阶段范围 / 功能证据（CJS 纯函数，run 与 report 共用）。
  *
- * 与 backend/src/virtual-lab/run-outcome.ts 同一口径（枚举与 expectedTerminal 映射一致），
+ * 与 backend/src/modules/virtual-lab/run-outcome.ts 同一口径（枚举与 expectedTerminal 映射一致），
  * 但保持零依赖，供 `node scripts/*.mjs` 直接复用：
  * - run 侧不再用 exitCode 粗暴二分，而是落 canonical `outcome`；
  * - report 侧直接读同一 `outcome`，不再各自猜 `goal-failed/stopped/incomplete`；

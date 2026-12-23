@@ -38,10 +38,10 @@ import { clamp01 } from '../memory/actr';
 import { fsrsSchedule, fsrsStateFromLegacy, FSRS_MIN_STABILITY, type FsrsGradeCode, type FsrsMemoryState } from '../memory/fsrs';
 import { resolveConceptIdSafe, mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
 import { isPlaceholderConceptKey, normalizeConceptKey } from '../memory/concept-key';
-import { getActiveForConcepts } from './misconception-ledger.service';
+import { getActiveForConcepts, type ActiveMisconceptionLookupClient } from './misconception-ledger.service';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
-import { getSimulatedAsOf, runWithSimulatedClock } from '../virtual-lab/simulation-clock-context';
-import { resolveUserSimulatedNow } from '../virtual-lab/simulation-clock-resolver';
+import { getSimulatedAsOf, runWithSimulatedClock } from '../../core/clock';
+import { resolveUserSimulatedNow } from '../../core/simulation-clock-resolver';
 import { inferReviewProvenance, resolveActorTypeForUser } from './evidence-provenance';
 
 const CONSUMER_ID = 'review-completed-consumer-v1';
@@ -119,6 +119,23 @@ const EMPTY_APPLY_SUMMARY: ReviewApplySummary = {
   skippedNegativeInterval: 0,
 };
 
+type ReviewEventData = Omit<ReviewCompletedPayload, 'sessionId' | 'reviewItems' | 'mode'> & {
+  sessionId?: string;
+  mode?: string;
+  reviewItems: ReviewCompletedItem[];
+};
+
+/** 事件载荷在持久化层是 Record<string, unknown>：按审查过的形状精确收窄，回归到 ReviewCompletedPayload 语义 */
+function parseReviewEventData(value: unknown): ReviewEventData {
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  return {
+    sessionId: typeof record.sessionId === 'string' ? record.sessionId : undefined,
+    mode: typeof record.mode === 'string' ? record.mode : undefined,
+    reviewAttemptId: typeof record.reviewAttemptId === 'string' ? record.reviewAttemptId : null,
+    reviewItems: Array.isArray(record.reviewItems) ? (record.reviewItems as ReviewCompletedItem[]) : [],
+  };
+}
+
 function parseEvidenceAttemptId(payload: string | null | undefined): string {
   try {
     const parsed = payload ? JSON.parse(payload) : null;
@@ -174,7 +191,7 @@ export class ReviewCompletedConsumer {
     // 且 event.userId 的类型收窄进不了下方的事务回调。
     const userId = event.userId;
     if (!userId) return EMPTY_APPLY_SUMMARY;
-    const data = (event.data || {}) as ReviewCompletedPayload;
+    const data = parseReviewEventData(event.data);
     const items = Array.isArray(data.reviewItems) ? data.reviewItems : [];
     if (items.length === 0) return { ...EMPTY_APPLY_SUMMARY, totalItems: 0 };
 
@@ -292,7 +309,12 @@ export class ReviewCompletedConsumer {
         let activeMisconceptions: Awaited<ReturnType<typeof getActiveForConcepts>> = [];
         let misconceptionLookupDegraded = false;
         try {
-          activeMisconceptions = await getActiveForConcepts(userId, [conceptKey], 1, { rethrowOnError: true });
+          // SQLite connection_limit=1：本回调已持有唯一连接，必须复用 tx；
+          // 用全局 prisma 会等不到连接直到事务超时（P2028）。
+          activeMisconceptions = await getActiveForConcepts(userId, [conceptKey], 1, {
+            rethrowOnError: true,
+            db: tx as unknown as ActiveMisconceptionLookupClient,
+          });
         } catch (error) {
           misconceptionLookupDegraded = true;
           degradedItems += 1;
@@ -321,6 +343,10 @@ export class ReviewCompletedConsumer {
             userId: userId,
             sessionId: data.sessionId || null,
             evidenceType: 'review:completed',
+            // 来源路径与 memory_traces.pathId 同源（会话 → 路径）：概念归并的归属路径
+            // （attachOriginPaths / pathTitles）读的是 learner_evidence.pathId，此前只写了
+            // sessionId 没写 pathId，归属路径永远取不到——复习证据是路径上下文的一手来源。
+            pathId: sessionPathId,
             actorType,
             sourceType: reviewProvenance.sourceType,
             scorerType: reviewProvenance.scorerType,

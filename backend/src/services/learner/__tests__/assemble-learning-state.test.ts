@@ -84,7 +84,7 @@ describe('assembleLearningState · 无 active 路径不清零（#155）', () => 
     expect(assembled!.primaryPath?.id).toBe('p1');
     expect(assembled!.learnerSnapshot).toBeTruthy();
     // 回退路径被并入 paths，payload 口径自洽
-    expect(assembled!.paths.map((p: any) => p.id)).toContain('p1');
+    expect(assembled!.paths.map((p) => p.id)).toContain('p1');
     // 回退查询排除 abandoned
     expect(prisma.learning_paths.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: 'u1', status: { not: 'abandoned' } } }),
@@ -214,7 +214,7 @@ describe('assembleLearningState · 进度口径统一到主路径（#188）', ()
 
   it('tasks 只数主路径（不再是全路径总和），并显式声明口径', async () => {
     const assembled = await assembleLearningState('u1', { snapshotScope: 'path' });
-    const tasks = assembled!.learningState.tasks as any;
+    const tasks = assembled!.learningState.tasks;
 
     expect(tasks.scope).toBe('primary-path');
     expect(tasks.total).toBe(4);          // 修复前 = 7（A+B）
@@ -226,7 +226,7 @@ describe('assembleLearningState · 进度口径统一到主路径（#188）', ()
 
   it('同一载荷内 tasks 派生值与 summary.path.progressPercent 同口径', async () => {
     const assembled = await assembleLearningState('u1', { snapshotScope: 'path' });
-    const tasks = assembled!.learningState.tasks as any;
+    const tasks = assembled!.learningState.tasks;
     const summary = learnerStateSummaryService.build({
       learnerSnapshot: assembled!.learnerSnapshot,
       learningState: assembled!.learningState,
@@ -257,7 +257,7 @@ describe('assembleLearningState · 上节总结不跨路径（多路径不串味
     refresh.mockResolvedValue({ knowledgeMemory: { globalSignals: {} } });
   });
 
-  it('主路径没有会话时返回 null，不借用另一条路径的最近总结', async () => {
+  it('两条 active 路径中最近上过课的是 p2：主路径跟到 p2，只取 p2 自己的上节总结', async () => {
     prisma.learning_paths.findMany.mockResolvedValue([pathRow('p1', 'active'), pathRow('p2', 'active')]);
     prisma.teaching_sessions.findMany.mockResolvedValue([
       {
@@ -269,6 +269,30 @@ describe('assembleLearningState · 上节总结不跨路径（多路径不串味
         updatedAt: NOW,
         status: 'completed',
         wrapup: JSON.stringify({ summary: '另一条路径的上节总结' }),
+        advisory: null,
+        messages: null,
+        teachingState: null,
+      },
+    ]);
+
+    const assembled = await assembleLearningState('u1', { snapshotScope: 'global' });
+
+    expect(assembled!.primaryPath?.id).toBe('p2');
+    expect(assembled!.sessionWrapup).toEqual({ summary: '另一条路径的上节总结' });
+  });
+
+  it('最近有课的路径不在 active 候选里：保持默认主路径，且不借用那条会话的总结', async () => {
+    prisma.learning_paths.findMany.mockResolvedValue([pathRow('p1', 'active'), pathRow('p2', 'active')]);
+    prisma.teaching_sessions.findMany.mockResolvedValue([
+      {
+        id: 's3',
+        learningPathId: 'p3',
+        duration: 8,
+        startTime: NOW,
+        endTime: NOW,
+        updatedAt: NOW,
+        status: 'completed',
+        wrapup: JSON.stringify({ summary: '别处的上节总结' }),
         advisory: null,
         messages: null,
         teachingState: null,
@@ -399,5 +423,50 @@ describe('assembleLearningState · 显式主路径 primaryPathId', () => {
 
     expect(assembled!.primaryPath?.id).toBe('pa');
     expect(refresh.mock.calls[0][0].pathId).toBe('pa');
+  });
+
+  it('不传 primaryPathId：多条 active 都有课可做时，默认主路径跟最近上过课的路径，而不是 updatedAt 更新的那条', async () => {
+    const pa = pathWithTasks('pa', ['completed', 'todo']);
+    pa.updatedAt = new Date('2026-10-01T12:00:00.000Z');
+    const pb = pathWithTasks('pb', ['completed', 'todo']);
+    pb.updatedAt = new Date('2026-10-01T09:00:00.000Z');
+    prisma.learning_paths.findMany.mockResolvedValue([pa, pb]);
+    prisma.teaching_sessions.findMany.mockResolvedValue([
+      { ...sessionRow('s-a', 'pa', 'pa 旧课'), endTime: new Date('2026-10-01T09:30:00.000Z'), updatedAt: new Date('2026-10-01T09:30:00.000Z') },
+      { ...sessionRow('s-b', 'pb', 'pb 新课'), endTime: new Date('2026-10-01T11:00:00.000Z'), updatedAt: new Date('2026-10-01T11:00:00.000Z') },
+    ]);
+
+    const assembled = await assembleLearningState('u1', { snapshotScope: 'path' });
+
+    expect(assembled!.primaryPath?.id).toBe('pb');
+    expect(refresh.mock.calls[0][0].pathId).toBe('pb');
+    expect(assembled!.sessionWrapup).toEqual({ summary: 'pb 新课' });
+  });
+
+  it('allowCompletedPrimaryPath：显式指定 completed 路径可出完成态 review（4/4、100%），但快照不锚 completed', async () => {
+    prisma.learning_paths.findMany.mockResolvedValue([pathWithTasks('pa', ['todo', 'todo'])]);
+    const pc = { ...pathWithTasks('pc', ['completed', 'completed', 'completed', 'completed']), status: 'completed' };
+    prisma.learning_paths.findFirst.mockResolvedValue(pc);
+    prisma.teaching_sessions.findMany.mockResolvedValue([
+      { ...sessionRow('s-c', 'pc', 'pc 完成总结'), endTime: new Date('2026-10-01T11:00:00.000Z') },
+    ]);
+
+    const assembled = await assembleLearningState('u1', {
+      snapshotScope: 'path',
+      primaryPathId: 'pc',
+      allowCompletedPrimaryPath: true,
+    });
+
+    expect(assembled!.primaryPath?.id).toBe('pc');
+    expect(assembled!.learningState.tasks.total).toBe(4);
+    expect(assembled!.learningState.tasks.completed).toBe(4);
+    expect(assembled!.learningState.tasks.completionRate).toBe(100);
+    expect(assembled!.sessionWrapup).toEqual({ summary: 'pc 完成总结' });
+    // #205：completed 只用于 summary/review 口径，不当快照锚点、不伪造 currentPath
+    expect(refresh.mock.calls[0][0].pathId).toBeUndefined();
+    expect(refresh.mock.calls[0][0].scope).toBe('global');
+    expect(prisma.learning_paths.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'pc', userId: 'u1', status: 'completed' },
+    }));
   });
 });

@@ -1,4 +1,8 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { selectModelForAlias } from '../model-alias'
+import { reloadLlmProvidersIfChanged } from '../../../config/models.config'
 
 describe('selectModelForAlias（逻辑名 → 部署）', () => {
   it('非别名（具体模型 id / 未知值）返回 null，由调用方原样使用', () => {
@@ -24,24 +28,48 @@ describe('selectModelForAlias（逻辑名 → 部署）', () => {
     expect(selectModelForAlias('  CHAT ')?.model).toBe('deepseek-v4.1-flash')
   })
 
-  it('requireThinking 按能力过滤：chat 别名会跳过不支持思考的成员', () => {
-    // chat 声明里第一位 agnes-2.5-flash 不支持思考 → 跳过它选 v4.1-flash
+  it('requireThinking 按能力过滤：agnes-2.5-flash 已声明支持思考（LP-1），按声明顺序选中第一位', () => {
+    // 2026-12-15 实测：agnes-2.5-flash 默认就思考（reasoning_content），不再是「非思考模型」
     const selection = selectModelForAlias('chat', {
       overrides: { chat: ['agnes-2.5-flash', 'deepseek-v4.1-flash'] },
       requireThinking: true
     })
-    expect(selection?.model).toBe('deepseek-v4.1-flash')
+    expect(selection?.model).toBe('agnes-2.5-flash')
     expect(selection?.degraded).toBe(false)
   })
 
   it('无成员满足 requireThinking 时降级为第一位并标记 degraded', () => {
-    // 覆盖只含 agnes-2.5-flash（不支持思考）→ 降级
-    const selection = selectModelForAlias('light', {
-      overrides: { light: ['agnes-2.5-flash'] },
-      requireThinking: true
-    })
-    expect(selection?.model).toBe('agnes-2.5-flash')
-    expect(selection?.degraded).toBe(true)
+    // 启用注册表里已没有非思考模型，用临时注册表构造「非思考成员」覆盖降级分支
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-alias-'))
+    const tmpConfig = path.join(tmpDir, 'llm-providers.json')
+    fs.writeFileSync(tmpConfig, JSON.stringify({
+      providers: {
+        platform: {
+          name: '平台',
+          models: {
+            'plain-chat': { label: 'Plain Chat', tier: 'chat', supportsThinking: false },
+            'think-chat': { label: 'Think Chat', tier: 'chat', supportsThinking: true },
+          },
+        },
+      },
+      aliases: { chat: ['plain-chat', 'think-chat'], light: ['plain-chat'] },
+      defaults: {},
+    }))
+    const previous = process.env.LLM_PROVIDERS_CONFIG
+    process.env.LLM_PROVIDERS_CONFIG = tmpConfig
+    try {
+      reloadLlmProvidersIfChanged(true)
+      // chat 会跳过非思考的 plain-chat 选 think-chat；light 只有非思考成员 → 降级
+      expect(selectModelForAlias('chat', { requireThinking: true })?.model).toBe('think-chat')
+      const selection = selectModelForAlias('light', { requireThinking: true })
+      expect(selection?.model).toBe('plain-chat')
+      expect(selection?.degraded).toBe(true)
+    } finally {
+      if (previous === undefined) delete process.env.LLM_PROVIDERS_CONFIG
+      else process.env.LLM_PROVIDERS_CONFIG = previous
+      reloadLlmProvidersIfChanged(true)
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 
   it('reasoning 别名在能力过滤下选支持思考的 v4.1-flash（2026-10-18 起唯一成员）', () => {

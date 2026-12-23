@@ -10,16 +10,16 @@ jest.mock('../../field-dispatcher', () => ({
   getAgentRoutings: jest.fn(),
 }))
 
-jest.mock('../../agent-manifest.service', () => ({
+jest.mock('../../agents/agent-manifest.service', () => ({
   getAgentOfSkill: jest.fn(() => ({ id: 'path-agent' })),
 }))
 
-jest.mock('../../agent-contract-view', () => ({
+jest.mock('../../agents/agent-contract-view', () => ({
   validateSandboxPath: jest.fn(),
 }))
 
 import { getAgentRoutings } from '../../field-dispatcher'
-import { validateSandboxPath } from '../../agent-contract-view'
+import { validateSandboxPath } from '../../agents/agent-contract-view'
 
 const mockGetAgentRoutings = getAgentRoutings as jest.MockedFunction<typeof getAgentRoutings>
 const mockValidateSandboxPath = validateSandboxPath as jest.MockedFunction<typeof validateSandboxPath>
@@ -187,5 +187,18 @@ describe('checkRuleInputDeclarations（#197 规则引用键 ↔ inputs 声明）
     core.rules = ['若输入提供 `visualOpportunity.suggested === true`：这是编排层判定的出图时机']
     core.inputs = [{ ref: 'sandbox:teaching.scenario', kind: 'sandbox', skill: '', fieldPath: '', sandboxPath: 'teaching.scenario', userPath: '', name: 'scenario' }]
     expect(checkRuleInputDeclarations(core)).toHaveLength(0)
+  })
+
+  it('结构化条件规则 when 路径未声明 → rule-when-path-undeclared；语法非法 → rule-when-syntax-invalid', () => {
+    const core = makeWrapupCore(true)
+    core.inputs = [{ ref: 'sandbox:teaching.scenario', kind: 'sandbox', skill: '', fieldPath: '', sandboxPath: 'teaching.scenario', userPath: '', name: 'scenario' }]
+    core.rules = [
+      { when: 'scenario.materials', scope: 'session', text: '合法路径通过' },
+      { when: 'typoScenario.materials', scope: 'session', text: '拼错路径被拦' },
+      { when: 'controls..bad ===', scope: 'turn', text: '非法语法被拦' },
+    ]
+    const issues = checkRuleInputDeclarations(core)
+    expect(issues.some((i) => i.code === 'rule-when-path-undeclared' && i.message.includes('typoScenario.materials'))).toBe(true)
+    expect(issues.some((i) => i.code === 'rule-when-syntax-invalid')).toBe(true)
   })
 })

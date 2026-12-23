@@ -11,6 +11,15 @@
  *   现口径：16px 实色卡 + 8px 控件圆角 + 16px 弹层圆角 + 999px 药丸
  *          + 纯色主按钮 + 中性三档投影。
  *
+ * 2026-12-16（设计契约首批）圆角再对齐：
+ *   · 控件（按钮/输入/下拉/分段项）8px（--wf-radius-md）；
+ *   · 徽章/状态标签 4px（--wf-radius-xs，不再 pill）；
+ *   · 分段器外轨 12px（--wf-radius-lg），分段项 8px；
+ *   · 卡片 16px 平面；弹层/模态保留既有 shadow；
+ *   · 轻量 tag/chip（≤28px）、头像、开关、进度条继续 pill。
+ *   现口径：16px 实色卡 + 8px 控件圆角 + 12px 分段器外轨 + 16px 弹层圆角
+ *          + 纯色主按钮 + 中性三档投影（999px 仅限轻量 tag/头像/开关/进度条）。
+ *
  * 颜色一律走令牌层（--wf-* 为唯一事实源，--mk-* 为别名）；
  * 仅少量 v2 独有档沿用 --ink/--muted/--faint/--line/--canvas/--surface 别名，
  * 它们在 v2.css 里已全部指向 --mk-*。
@@ -70,7 +79,8 @@
   justify-content: center;
   gap: 6px;
   padding: 10px 18px;
-  border-radius: var(--mk-radius-xl);
+  /* 2026-12-16 设计契约首批：按钮属控件档 8px（原 16px） */
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
@@ -129,7 +139,8 @@
 .uc-btn--sm {
   padding: 6px 12px;
   font-size: calc(12.5px * var(--mk-fs-scale));
-  border-radius: var(--mk-radius-lg);
+  /* 2026-12-16 设计契约首批：小按钮同为控件档 8px（原 12px），高度下限 36 不变 */
+  border-radius: var(--wf-radius-md);
   /* 桌面档触控下沿（走查 2026-10-08 发现 #49）：6px 上下内边距 + 12.5px 字只有 32px 高，
      调用日志页头的「导出 JSON / 导出 CSV / 复制排查信息」与筛选区的「查询 / 重置」
      实测 88×32 / 79×32 / 99×32 / 49×31 / 50×32，低于仓库「可点元素不得低于 36px」硬线。
@@ -143,7 +154,7 @@
   background: transparent;
   color: var(--blue-deep);
   padding: 4px 8px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: calc(12.5px * var(--mk-fs-scale));
   /* 桌面档触控下沿：4px 上下内边距 + 12.5px 字只有 ~27px 高，
      是全页最小的可点元素（走查 2026-10-08 发现 #48：账户页「编辑」41×27）。
@@ -173,7 +184,8 @@
 .uc-field__input {
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  /* 2026-12-16 设计契约首批：输入框/下拉触发器统一 8px 控件档（原 16px） */
+  border-radius: var(--wf-radius-md);
   padding: 10px 14px;
   font: inherit;
   font-size: calc(14px * var(--mk-fs-scale));
@@ -240,7 +252,7 @@ select.uc-field__input {
   align-items: center;
   gap: 8px;
   padding: 12px 16px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: color-mix(in srgb, var(--wf-color-danger) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--wf-color-danger) 30%, transparent);
   color: var(--red-ink);
@@ -268,7 +280,7 @@ select.uc-field__input {
   padding: 32px 20px;
   text-align: center;
   border: 1px dashed var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--canvas);
   color: var(--faint);
   font-size: calc(13px * var(--mk-fs-scale));
@@ -288,7 +300,8 @@ select.uc-field__input {
   align-items: center;
   gap: 4px;
   padding: 3px 10px;
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约首批：徽章/状态标签 4px（--wf-radius-xs），不再 pill */
+  border-radius: var(--wf-radius-xs);
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   line-height: 1.5;
@@ -327,7 +340,7 @@ select.uc-field__input {
 .uc-switch__track {
   width: 40px;
   height: 22px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--line) 70%, transparent);
   border: 1px solid var(--line);
   position: relative;
@@ -342,7 +355,7 @@ select.uc-field__input {
   left: 2px;
   width: 16px;
   height: 16px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-on-fill);
   /* 旋钮微投影 0 1px 3px rgba(23,32,51,.25)：四档外的小元件 affordance，无对应档，保留登记 */ 
   box-shadow: 0 1px 3px rgba(23, 32, 51, 0.25);
@@ -493,7 +506,7 @@ table.uc-table {
   cursor: pointer;
   width: 28px;
   height: 28px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -534,7 +547,7 @@ table.uc-table {
   );
   background-size: 220% 100%;
   animation: uc-shimmer 1.4s linear infinite;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
 }
 
 @keyframes uc-shimmer {
@@ -566,7 +579,7 @@ table.uc-table {
 .uc-spinner {
   width: 22px;
   height: 22px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   border: 3px solid color-mix(in srgb, var(--blue) 15%, transparent);
   border-top-color: var(--blue);
   animation: uc-spin 0.9s linear infinite;
@@ -655,10 +668,10 @@ table.uc-table {
   /* 原规则删除，无替代。 */
 
   /* 弹窗与表单控件（2026-09-24 密度轮）：圆角 20px 不在 token 刻度上（…10/12/16/pill），
-     收到 --mk-radius-modal；遮罩 20→14（390 下 20px 遮罩边距让弹窗内容过窄）；
+     收到 --wf-radius-overlay；遮罩 20→14（390 下 20px 遮罩边距让弹窗内容过窄）；
      关闭键 28→36（触屏热区，它是弹窗里唯一的退出路径）；
      文本域 72→64（默认高度按两行正文够用，需要时可拖拽放大）。 */
-  .uc-dialog { border-radius: var(--mk-radius-modal); }
+  .uc-dialog { border-radius: var(--wf-radius-overlay); }
   .uc-dialog-mask { padding: 14px; }
   .uc-dialog__close { width: 36px; height: 36px; }
   .uc-field textarea.uc-field__input { min-height: 64px; }

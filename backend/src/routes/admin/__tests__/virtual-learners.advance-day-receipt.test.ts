@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * assisted advance-day 持久化回执（2026-11-21）：
  *  - 同 Idempotency-Key 同请求：只跑一次，第二次回放（reused=true）；
@@ -6,35 +5,47 @@
  *  - stale processing：先按库内模拟钟对账。时钟已推进 → 不重跑；未推进 → 接管重试；
  *  - 不带 key：保持旧行为（每次直通）。
  */
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 const rows = new Map<string, Row>();
 
 function composite(scope: string, scopeId: string, kind: string, requestKey: string): string {
   return `${scope}\u0000${scopeId}\u0000${kind}\u0000${requestKey}`;
 }
 
-function fromWhere(where: any): string | null {
-  const nested = where?.scope_scopeId_kind_requestKey;
+interface CompositeKeyWhere {
+  scope: string;
+  scopeId: string;
+  kind: string;
+  requestKey: string;
+}
+
+function fromWhere(where: Record<string, unknown> | null | undefined): string | null {
+  const nested = where?.scope_scopeId_kind_requestKey as CompositeKeyWhere | undefined;
   if (nested) return composite(nested.scope, nested.scopeId, nested.kind, nested.requestKey);
   if (where?.scope && where?.scopeId && where?.kind && where?.requestKey) {
-    return composite(where.scope, where.scopeId, where.kind, where.requestKey);
+    return composite(
+      where.scope as string,
+      where.scopeId as string,
+      where.kind as string,
+      where.requestKey as string
+    );
   }
   return null;
 }
 
-function matches(row: Row, where: any): boolean {
+function matches(row: Row, where: Record<string, unknown>): boolean {
   for (const [key, value] of Object.entries(where || {})) {
     if (key === 'scope_scopeId_kind_requestKey') continue;
     if (key === 'updatedAt') {
       if (value instanceof Date) {
-        if (new Date(row.updatedAt).getTime() !== value.getTime()) return false;
-      } else if (value && typeof value === 'object' && 'lt' in (value as any)) {
-        if (!(new Date(row.updatedAt) < new Date((value as any).lt))) return false;
+        if (new Date(row.updatedAt as string | number | Date).getTime() !== value.getTime()) return false;
+      } else if (value && typeof value === 'object' && 'lt' in value) {
+        if (!(new Date(row.updatedAt as string | number | Date) < new Date((value as { lt: string | number | Date }).lt))) return false;
       }
       continue;
     }
-    if (value && typeof value === 'object' && 'in' in (value as any)) {
-      if (!(value as any).in.includes(row[key])) return false;
+    if (value && typeof value === 'object' && 'in' in value) {
+      if (!(value as { in: unknown[] }).in.includes(row[key])) return false;
       continue;
     }
     if (row[key] !== value) return false;
@@ -42,18 +53,18 @@ function matches(row: Row, where: any): boolean {
   return true;
 }
 
-const mockFindUnique: jest.Mock = jest.fn(async ({ where }: any) => {
+const mockFindUnique: jest.Mock = jest.fn(async ({ where }: { where?: Record<string, unknown> }) => {
   const key = fromWhere(where);
   return key ? rows.get(key) ?? null : null;
 });
-const mockCreate: jest.Mock = jest.fn(async ({ data }: any) => {
+const mockCreate: jest.Mock = jest.fn(async ({ data }: { data: CompositeKeyWhere & Record<string, unknown> }) => {
   const key = composite(data.scope, data.scopeId, data.kind, data.requestKey);
   if (rows.has(key)) throw Object.assign(new Error('unique'), { code: 'P2002' });
   const row = { ...data };
   rows.set(key, row);
   return row;
 });
-const mockUpdateMany: jest.Mock = jest.fn(async ({ where, data }: any) => {
+const mockUpdateMany: jest.Mock = jest.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
   let count = 0;
   for (const row of rows.values()) {
     if (!matches(row, where)) continue;
@@ -67,9 +78,9 @@ jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
     virtual_operation_receipts: {
-      findUnique: (...args: any[]) => mockFindUnique(...args),
-      create: (...args: any[]) => mockCreate(...args),
-      updateMany: (...args: any[]) => mockUpdateMany(...args),
+      findUnique: (...args: unknown[]) => mockFindUnique(...args),
+      create: (...args: unknown[]) => mockCreate(...args),
+      updateMany: (...args: unknown[]) => mockUpdateMany(...args),
     },
   },
 }));
@@ -78,33 +89,40 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-const mockSessionState: { session: any } = { session: null };
+const mockSessionState: { session: ReturnType<typeof makeSession> | null } = { session: null };
 const mockFindSessionById: jest.Mock = jest.fn(async () => mockSessionState.session);
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   __esModule: true,
-  findSessionById: (...args: any[]) => mockFindSessionById(...args),
+  findSessionById: (...args: unknown[]) => mockFindSessionById(...args),
   updateSessionStageResults: jest.fn(),
 }));
-jest.mock('../../../services/virtual-lab/virtual-learner-profile.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-learner-profile.repo', () => ({
   __esModule: true,
   findProfileJsonById: jest.fn(async () => ({ profile: '{}' })),
 }));
 
 const mockRunDayLearning: jest.Mock = jest.fn();
-const mockMergeStageResults: jest.Mock = jest.fn(async (_sessionId: string, patch: any) => {
-  const stageResults = JSON.parse(mockSessionState.session.stageResults || '{}');
-  mockSessionState.session.stageResults = JSON.stringify({ ...stageResults, ...patch });
+const mockMergeStageResults: jest.Mock = jest.fn(async (_sessionId: string, patch: Record<string, unknown>) => {
+  const session = mockSessionState.session;
+  if (!session) throw new Error('missing mock session');
+  const stageResults = JSON.parse(session.stageResults || '{}');
+  session.stageResults = JSON.stringify({ ...stageResults, ...patch });
 });
-jest.mock('../virtual-learners.assisted-shared', () => ({
+jest.mock('../../../modules/virtual-lab/routes/virtual-learners.assisted-shared', () => ({
   __esModule: true,
-  getAssistedCommandId: (req: any) => String(req.get?.('Idempotency-Key') || req.body?.commandId || '').trim(),
-  runAssistedSessionMutation: async (_sessionId: string, work: any) =>
-    work(mockSessionState.session, async () => undefined),
-  runDayLearning: (...args: any[]) => mockRunDayLearning(...args),
-  mergeSessionStageResults: (...args: any[]) => mockMergeStageResults(...args),
+  // assisted-shared 是重模块（会拉起 coordinator/学习链）；只补路由注册所需的 schema
+  assistedCommandBodySchema: require('zod').z.object({}).passthrough(),
+  getAssistedCommandId: (req: { get?: (name: string) => string | undefined; body?: { commandId?: string } }) =>
+    String(req.get?.('Idempotency-Key') || req.body?.commandId || '').trim(),
+  runAssistedSessionMutation: async (
+    _sessionId: string,
+    work: (session: ReturnType<typeof makeSession> | null, assertLeaseOwned: () => Promise<void>) => unknown
+  ) => work(mockSessionState.session, async () => undefined),
+  runDayLearning: (...args: unknown[]) => mockRunDayLearning(...args),
+  mergeSessionStageResults: (...args: unknown[]) => mockMergeStageResults(...args),
 }));
 
-jest.mock('../../../virtual-lab/session-factory', () => ({
+jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   __esModule: true,
   SIMULATION_FRICTION_BUDGETS: ['none', 'low', 'normal', 'high', 'stress_test'],
   parseJson: (raw: unknown, fallback: unknown) => {
@@ -112,14 +130,15 @@ jest.mock('../../../virtual-lab/session-factory', () => ({
   },
 }));
 
-jest.mock('../../../services/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../../services/virtual-lab-settings.service');
+jest.mock('../../../modules/virtual-lab/services/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../../modules/virtual-lab/services/virtual-lab-settings.service');
   return { ...actual, getVirtualLabSettings: jest.fn(async () => actual.DEFAULT_VIRTUAL_LAB_SETTINGS) };
 });
 
-import { registerAssistedSimulationRoutes } from '../virtual-learners.assisted-simulation';
-import simulatedDayService from '../../../services/virtual-lab/simulated-day.service';
-import { operationReceiptRequestHash } from '../../../services/virtual-lab/operation-receipt.service';
+import { registerAssistedSimulationRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-simulation';
+import type { Request, Response, Router } from 'express';
+import simulatedDayService from '../../../modules/virtual-lab/services/simulated-day.service';
+import { operationReceiptRequestHash } from '../../../modules/virtual-lab/services/operation-receipt.service';
 
 const BASE_DATE = '2026-09-14'; // 周一
 
@@ -142,14 +161,30 @@ function makeSession(dayIndex: number) {
   };
 }
 
+type RouteHandler = (
+  req: Request,
+  res: Response,
+  next: (err?: unknown) => void
+) => unknown | Promise<unknown>;
+
 function routeHandler() {
-  const handlers = new Map<string, (req: any, res: any) => Promise<unknown>>();
-  const router: any = {
-    put: (path: string, handle: any) => handlers.set(`PUT ${path}`, handle),
-    post: (path: string, handle: any) => handlers.set(`POST ${path}`, handle),
-  };
+  const handlers = new Map<string, RouteHandler[]>();
+  const router = {
+    put: (path: string, ...hs: RouteHandler[]) => handlers.set(`PUT ${path}`, hs),
+    post: (path: string, ...hs: RouteHandler[]) => handlers.set(`POST ${path}`, hs),
+  } as unknown as Router;
   registerAssistedSimulationRoutes(router);
-  return handlers.get('POST /sessions/:sessionId/advance-day')!;
+  const chain = handlers.get('POST /sessions/:sessionId/advance-day')!;
+  return async (req: Request, res: Response) => {
+    for (const handler of chain) {
+      let advanced = false;
+      await handler(req, res, (err?: unknown) => {
+        if (err) throw err;
+        advanced = true;
+      });
+      if (!advanced) return;
+    }
+  };
 }
 
 function createRequest(body: Record<string, unknown>, idempotencyKey?: string) {
@@ -160,19 +195,38 @@ function createRequest(body: Record<string, unknown>, idempotencyKey?: string) {
   };
 }
 
+interface MockResponseBody {
+  data: {
+    advancedDayIndexes?: number[];
+    simulatedDay?: string;
+    reconciled?: boolean;
+    reused?: boolean;
+    [key: string]: unknown;
+  };
+  code?: string;
+  [key: string]: unknown;
+}
+
+interface MockResponse {
+  statusCode: number;
+  body: MockResponseBody;
+  status: jest.Mock;
+  json: jest.Mock;
+}
+
 function createResponse() {
-  const res: any = {
+  const res: MockResponse = {
     statusCode: 200,
-    body: undefined,
-    status: jest.fn(function (this: any, code: number) { this.statusCode = code; return this; }),
-    json: jest.fn(function (this: any, payload: unknown) { this.body = payload; return this; }),
+    body: undefined as unknown as MockResponseBody,
+    status: jest.fn(function (this: MockResponse, code: number) { this.statusCode = code; return this; }),
+    json: jest.fn(function (this: MockResponse, payload: unknown) { this.body = payload as MockResponseBody; return this; }),
   };
   return res;
 }
 
 async function call(body: Record<string, unknown>, key?: string) {
   const res = createResponse();
-  await routeHandler()(createRequest(body, key) as any, res);
+  await routeHandler()(createRequest(body, key) as unknown as Request, res as unknown as Response);
   return res;
 }
 
@@ -201,7 +255,7 @@ beforeEach(() => {
   mockSessionState.session = makeSession(1);
   mockFindSessionById.mockImplementation(async () => mockSessionState.session);
   mockRunDayLearning.mockResolvedValue({ started: true, chunks: 1 });
-  jest.spyOn(simulatedDayService, 'getSimulationClock').mockResolvedValue(null as any);
+  jest.spyOn(simulatedDayService, 'getSimulationClock').mockResolvedValue(null);
 });
 
 afterEach(() => {

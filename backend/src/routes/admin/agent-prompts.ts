@@ -15,10 +15,11 @@ import { Router, Request, Response } from 'express';
 import {
   listAgentPrompts,
   findAgentPromptById,
-} from '../../services/agent-prompt.service';
+} from '../../services/agents/agent-prompt.service';
 import { logger } from '../../utils/logger';
-import { getAgentManifest, getCanonicalAgentId } from '../../services/agent-manifest.service';
+import { getAgentManifest, getCanonicalAgentId } from '../../services/agents/agent-manifest.service';
 import { rejectAgentPromptMutation } from '../../middleware/prompt-file-truth.middleware';
+import { BadRequestError, NotFoundError } from '../../core/app-error';
 
 const router = Router();
 router.use(rejectAgentPromptMutation);
@@ -37,11 +38,11 @@ function resolveAgentPromptIds(agentId: string): string[] {
 
 // GET /api/admin/agent-prompts
 // 列出所有 Agent 的 Prompt 版本
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response, next) => {
   try {
     const { agentId, status } = req.query;
 
-    const where: any = {};
+    const where: Parameters<typeof listAgentPrompts>[0] = {};
     if (agentId) {
       where.agentId = { in: resolveAgentPromptIds(agentId as string) };
     }
@@ -52,7 +53,7 @@ router.get('/', async (req: Request, res: Response) => {
     const prompts = await listAgentPrompts(where);
 
     // 按 agentId 分组
-    const grouped = prompts.reduce((acc: any, prompt) => {
+    const grouped = prompts.reduce<Record<string, typeof prompts>>((acc, prompt) => {
       if (!acc[prompt.agentId]) {
         acc[prompt.agentId] = [];
       }
@@ -70,10 +71,7 @@ router.get('/', async (req: Request, res: Response) => {
     });
   } catch (error) {
     logger.error('获取 Agent Prompts 失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '获取 Agent Prompts 失败' },
-    });
+    next(error);
   }
 });
 
@@ -84,12 +82,12 @@ router.get('/', async (req: Request, res: Response) => {
  * GET /api/admin/agent-prompts/compare?a=<promptId>&b=<promptId>
  * 返回并排对比，含 systemPrompt diff
  */
-router.get('/compare', async (req: Request, res: Response) => {
+router.get('/compare', async (req: Request, res: Response, next) => {
   try {
     const idA = typeof req.query.a === 'string' ? req.query.a : '';
     const idB = typeof req.query.b === 'string' ? req.query.b : '';
     if (!idA || !idB) {
-      return res.status(400).json({ success: false, error: '缺少 a 或 b 参数' });
+      throw new BadRequestError('缺少 a 或 b 参数');
     }
 
     const [promptA, promptB] = await Promise.all([
@@ -97,8 +95,8 @@ router.get('/compare', async (req: Request, res: Response) => {
       findAgentPromptById(idB),
     ]);
 
-    if (!promptA) return res.status(404).json({ success: false, error: `Prompt ${idA} 未找到` });
-    if (!promptB) return res.status(404).json({ success: false, error: `Prompt ${idB} 未找到` });
+    if (!promptA) throw new NotFoundError(`Prompt ${idA} 未找到`);
+    if (!promptB) throw new NotFoundError(`Prompt ${idB} 未找到`);
 
     const linesA = (promptA.systemPrompt || '').split('\n');
     const linesB = (promptB.systemPrompt || '').split('\n');
@@ -131,7 +129,7 @@ router.get('/compare', async (req: Request, res: Response) => {
     });
   } catch (error) {
     logger.error('Prompt 对比失败:', error);
-    res.status(500).json({ success: false, error: { message: 'Prompt 对比失败' } });
+    next(error);
   }
 });
 

@@ -14,6 +14,11 @@ import {
   type SessionWrapupInput,
 } from '../index';
 
+// 本文件只验证主模型 evaluation → 0-10 的唯一映射。统一判定层的决策模型若本地已配置，
+// 会在 generate 内把档位改成它的独立裁决（mid/low/low），让用例随本机配置红绿；显式关掉该 judge。
+process.env.JUDGE_TEACHING_WRAPUP_METRICS_DECISION_MODE = 'off';
+afterAll(() => { delete process.env.JUDGE_TEACHING_WRAPUP_METRICS_DECISION_MODE; });
+
 const VALID_SUMMARY = {
   topicSummary: '本节课围绕"闭包"进行了学习。',
   knowledgeSummary: '本节共涉及2个知识点。',

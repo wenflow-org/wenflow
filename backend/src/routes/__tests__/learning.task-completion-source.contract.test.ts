@@ -41,6 +41,7 @@ jest.mock('../../services/learning/path-mutation-safety', () => ({
 }));
 
 import router from '../learning';
+import { toErrorPayload } from '../../core/app-error';
 
 type RouteHandler = (req: unknown, res: unknown, next: (error?: unknown) => void) => Promise<void>;
 
@@ -67,6 +68,15 @@ function createResponse() {
   status.mockReturnValue(res);
   json.mockReturnValue(res);
   return res;
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return jest.fn((error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  });
 }
 
 type CompletionSourcePayload = { taskId: string; userId: string; completionSource: string };
@@ -168,6 +178,11 @@ describe('#105 任务结算通道按调用方身份分流（completionSource）'
   });
 
   it('带 teachingSessionId 时补记 VL 课堂 finalization 台账（P1-3）', async () => {
+    // 现在必须先校验该会话属于本人且对应本任务；VL 场景是已 end_only 的 completed 课堂。
+    mockGetTeachingSessionById.mockResolvedValue({
+      id: 'teaching-vl', userId: 'user-vl', taskId: 'task-vl', mode: 'tutor', status: 'completed',
+      teachingState: {}, messages: [],
+    });
     mockRecordDirectTaskCompletion.mockResolvedValue('completed');
     const handler = getPostHandler('/tasks/:taskId/complete');
     const res = createResponse();
@@ -217,7 +232,7 @@ describe('#105 任务结算通道按调用方身份分流（completionSource）'
   });
 });
 
-describe('课堂契约门：任务结算与课堂 finalize 同源（2026-11-19）', () => {
+describe('任务结算的课堂校验（2026-12-18：met 仅报告；末问门保留）', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockLearningService.completeTask.mockResolvedValue({
@@ -246,7 +261,7 @@ describe('课堂契约门：任务结算与课堂 finalize 同源（2026-11-19�
         },
         lessonReport: {
           met: false,
-          reasons: ['独立证据不足：1/2（支线/提示证据不计入）'],
+          reasons: ['还要 1 次独立作答（提示和支线不算，当前 1/2）'],
         },
       },
     },
@@ -256,7 +271,7 @@ describe('课堂契约门：任务结算与课堂 finalize 同源（2026-11-19�
   const invoke = async (request: Record<string, unknown>) => {
     const handler = getPostHandler('/tasks/:taskId/complete');
     const res = createResponse();
-    const next = jest.fn();
+    const next = createNext(res);
     await handler(request, res, next);
     return { res, next };
   };
@@ -268,17 +283,12 @@ describe('课堂契约门：任务结算与课堂 finalize 同源（2026-11-19�
     body: { actualMinutes: 30 },
   });
 
-  it('最近一节正课契约未达成 → 409 LESSON_CONTRACT_NOT_MET，且不进入结算', async () => {
+  it('最近一节正课 met=false → 2026-12-22 重新硬拦 409，不进入任务完成', async () => {
     mockFindLatestTutorSession.mockResolvedValue(contractSession());
-    const { res, next } = await invoke(baseRequest());
+    const { res } = await invoke(baseRequest());
 
     expect(mockLearningService.completeTask).not.toHaveBeenCalled();
-    expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(409);
-    expect(res.json).toHaveBeenCalledWith({
-      success: false,
-      error: expect.objectContaining({ code: 'LESSON_CONTRACT_NOT_MET', status: 409 }),
-    });
   });
 
   it('契约已达成 → 正常结算', async () => {
@@ -303,13 +313,13 @@ describe('课堂契约门：任务结算与课堂 finalize 同源（2026-11-19�
     expect(res.status).not.toHaveBeenCalledWith(409);
   });
 
-  it('带 teachingSessionId（blackbox 补记通道）→ 按该课堂判定，未达成同样 409', async () => {
+  it('带 teachingSessionId（blackbox 补记通道）→ 归属/匹配仍校验，met=false 硬拦 409', async () => {
     mockGetTeachingSessionById.mockResolvedValue(contractSession({
       id: 'teaching-vl',
       userId: 'user-vl',
       taskId: 'task-vl',
     }));
-    const { res, next } = await invoke({
+    const { res } = await invoke({
       headers: { 'x-caller-agent': 'virtual-learner-lab' },
       user: { userId: 'user-vl' },
       params: { taskId: 'task-vl' },
@@ -317,8 +327,6 @@ describe('课堂契约门：任务结算与课堂 finalize 同源（2026-11-19�
     });
     expect(mockGetTeachingSessionById).toHaveBeenCalledWith('teaching-vl');
     expect(mockLearningService.completeTask).not.toHaveBeenCalled();
-    expect(mockRecordDirectTaskCompletion).not.toHaveBeenCalled();
-    expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(409);
   });
 
@@ -329,8 +337,44 @@ describe('课堂契约门：任务结算与课堂 finalize 同源（2026-11-19�
     expect(res.status).not.toHaveBeenCalledWith(409);
   });
 
-  it('teachingSessionId 不属于该用户 → 不做归属外判定，交给结算侧鉴权', async () => {
+  it('teachingSessionId 不属于该用户 → 403，不进入结算', async () => {
     mockGetTeachingSessionById.mockResolvedValue(contractSession({ userId: 'someone-else' }));
+    const { res, next } = await invoke({
+      headers: {},
+      user: { userId: 'user-human' },
+      params: { taskId: 'task-human' },
+      body: { teachingSessionId: 'teaching-1' },
+    });
+    expect(mockLearningService.completeTask).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it('teachingSessionId 与 taskId 不匹配 → 409，不进入结算', async () => {
+    mockGetTeachingSessionById.mockResolvedValue(contractSession({ taskId: 'another-task' }));
+    const { res, next } = await invoke({
+      headers: {},
+      user: { userId: 'user-human' },
+      params: { taskId: 'task-human' },
+      body: { teachingSessionId: 'teaching-1' },
+    });
+    expect(mockLearningService.completeTask).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(409);
+  });
+
+  it('活跃课堂末问未答 → 显式任务完成不再被 open-question 旗标拦（2026-12-18）；正常结算', async () => {
+    mockGetTeachingSessionById.mockResolvedValue(contractSession({
+      status: 'active',
+      messages: [{ role: 'assistant', content: '最后问你一句：这算不算教育？' }],
+      teachingState: {
+        awaitingLearnerResponse: true,
+        sessionArtifacts: {
+          lessonContract: { coreKcs: [{ kcId: 'kc-1', name: '识别工具返回' }] },
+          lessonReport: { met: true, reasons: [] },
+        },
+      },
+    }));
     const { res } = await invoke({
       headers: {},
       user: { userId: 'user-human' },

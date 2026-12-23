@@ -26,6 +26,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'vue/compiler-sfc';
+import { readCssBundle } from '../../test-utils/cssBundle';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(here, '../..'); // src/styles/__tests__ → src
@@ -117,9 +118,10 @@ describe('减少动态效果护栏（reduced-motion 块不得制造过渡）', (
 
   it('两个全局兜底块用 transition-property: none 关过渡（不是把时长压成 0.01ms）', () => {
     for (const rel of ['styles/main.css', 'styles/mk-primitives.css']) {
-      const target = files.find((f) => f.file.replace(/\\/g, '/').endsWith(rel));
-      expect(target, `${rel} 未被打描到`).toBeTruthy();
-      const bodies = reducedMotionBodies(target!.css);
+      // 2026-12-16 拆包后 mk-primitives.css 入口只有 @import：兜底块可能落在任一分片，
+      // 这里按展开后的整表检查（全仓逐文件扫描仍由下面的用例覆盖）。
+      const css = stripComments(readCssBundle(resolve(SRC, rel)));
+      const bodies = reducedMotionBodies(css);
       expect(bodies.length, `${rel} 里找不到 prefers-reduced-motion: reduce 块`).toBeGreaterThan(0);
       const hasPropertyNone = bodies.some((b) => /transition-property\s*:\s*none/i.test(b));
       expect(hasPropertyNone, `${rel} 的减少动态效果块里缺少 transition-property: none`).toBe(true);

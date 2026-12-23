@@ -11,3 +11,5 @@
  */
 export const SHOW_CUSTOM_MODEL_API = false;
 export const SHOW_MCP_TOOLS = false;
+/** 调用日志（/user/agent-logs）与自定义模型接入同属开发者/排查视角，对普通学习者默认收起，保留直达 URL。 */
+export const SHOW_USER_AGENT_LOGS = false;

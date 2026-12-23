@@ -330,6 +330,136 @@ export async function clearLoginLockout(username: string): Promise<void> {
   })));
 }
 
+/** 管理端只读查看：当前这个登录名还有没有生效的登录限速。 */
+export interface LoginLockoutStatus {
+  /** 账号级锁定（换 IP 也登不上）；单个来源 IP 的组合桶不算账号已锁 */
+  locked: boolean;
+  accountLocked: boolean;
+  /** 有「同一登录名 + 某来源 IP」桶达到上限：只拦该来源，不等于整个账号锁死 */
+  nameIpLocked: boolean;
+  /** 当前仍生效的锁定中最长的剩余秒数；UI 仅用于提示“约多久自动解除” */
+  remainingSeconds: number;
+  scopes: LoginRateLimitScope[];
+  checkedAt: string;
+}
+
+const emptyLockoutStatus = (): LoginLockoutStatus => ({
+  locked: false,
+  accountLocked: false,
+  nameIpLocked: false,
+  remainingSeconds: 0,
+  scopes: [],
+  checkedAt: new Date().toISOString(),
+});
+
+const remainingFromLastFailure = (lastAt: Date | string, now: number): number => {
+  const at = new Date(lastAt).getTime();
+  if (!Number.isFinite(at)) return 0;
+  return Math.max(0, Math.ceil((LOCK_DURATION_MS - (now - at)) / 1000));
+};
+
+/**
+ * 读取某个登录名（name 或 email 由调用方分别查后 merge）的真实锁定状态。
+ * - 先看内存桶（快路径）：账号级与 name+IP；
+ * - 再用与登录复核同口径的 DB 窗口兜底（重启/多实例后内存为空）；
+ * - 不用当前管理员 IP 去查询，所以不会把管理员的来源误报成用户被锁。
+ * DB 查询失败直接抛出，由 UI 显示「读取失败」，不能静默说未锁定。
+ */
+export async function getLoginLockoutStatus(username: string): Promise<LoginLockoutStatus> {
+  const safeUsername = String(username || '').slice(0, 64).trim();
+  if (!safeUsername) return emptyLockoutStatus();
+
+  const prisma = loadPrisma();
+  const now = Date.now();
+  const since = new Date(now - LOCK_DURATION_MS);
+  const status = emptyLockoutStatus();
+
+  for (const scope of ['user', 'admin'] as const) {
+    const accountRemaining = checkBlock(
+      accountLoginAttempts.get(`${scope}:account:${safeUsername}`) || [],
+      ACCOUNT_MAX_ATTEMPTS
+    ).remainingTime;
+    let nameIpRemaining = 0;
+    const nameIpPrefix = `${scope}:${safeUsername}:`;
+    for (const [key, attempts] of loginAttempts) {
+      if (!key.startsWith(nameIpPrefix)) continue;
+      const check = checkBlock(attempts, MAX_ATTEMPTS);
+      if (check.blocked) nameIpRemaining = Math.max(nameIpRemaining, check.remainingTime);
+    }
+
+    /* DB 兜底与 checkDbLockout 同窗口：只统计最后一次成功之后的失败。 */
+    const lastSuccess = await prisma.login_attempts.findFirst({
+      where: { scope, username: safeUsername, success: true, createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true }
+    });
+    const failureSince = lastSuccess
+      ? new Date(Math.max(since.getTime(), lastSuccess.createdAt.getTime()))
+      : since;
+    const failures = await prisma.login_attempts.findMany({
+      where: { scope, username: safeUsername, success: false, createdAt: { gte: failureSince } },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true, ip: true }
+    });
+    const recent = failures.filter((row: { createdAt: Date }) => now - new Date(row.createdAt).getTime() < LOCK_DURATION_MS);
+
+    let accountLocked = accountRemaining > 0;
+    let nameIpLocked = nameIpRemaining > 0;
+    let dbAccountRemaining = 0;
+    let dbNameIpRemaining = 0;
+
+    if (recent.length >= ACCOUNT_MAX_ATTEMPTS) {
+      accountLocked = true;
+      dbAccountRemaining = remainingFromLastFailure(recent[0].createdAt, now);
+    }
+    const ipCounts = new Map<string, { count: number; lastAt: Date }>();
+    for (const row of recent) {
+      const ip = String(row.ip || '');
+      if (!ip) continue;
+      const previous = ipCounts.get(ip);
+      ipCounts.set(ip, previous
+        ? { count: previous.count + 1, lastAt: previous.lastAt }
+        : { count: 1, lastAt: new Date(row.createdAt) });
+    }
+    for (const entry of ipCounts.values()) {
+      if (entry.count < MAX_ATTEMPTS) continue;
+      nameIpLocked = true;
+      dbNameIpRemaining = Math.max(dbNameIpRemaining, remainingFromLastFailure(entry.lastAt, now));
+    }
+
+    if (!accountLocked && !nameIpLocked) continue;
+    status.scopes.push(scope);
+    status.accountLocked = status.accountLocked || accountLocked;
+    status.nameIpLocked = status.nameIpLocked || nameIpLocked;
+    status.remainingSeconds = Math.max(
+      status.remainingSeconds,
+      accountRemaining,
+      nameIpRemaining,
+      dbAccountRemaining,
+      dbNameIpRemaining
+    );
+  }
+
+  status.locked = status.accountLocked;
+  return status;
+}
+
+/** name 与 email 是两套登录 key；合并后只要任一账号级锁定就算 locked。 */
+export function mergeLoginLockoutStatuses(statuses: LoginLockoutStatus[]): LoginLockoutStatus {
+  const merged = emptyLockoutStatus();
+  for (const status of statuses) {
+    merged.accountLocked = merged.accountLocked || status.accountLocked;
+    merged.nameIpLocked = merged.nameIpLocked || status.nameIpLocked;
+    merged.remainingSeconds = Math.max(merged.remainingSeconds, status.remainingSeconds);
+    for (const scope of status.scopes) {
+      if (!merged.scopes.includes(scope)) merged.scopes.push(scope);
+    }
+  }
+  merged.locked = merged.accountLocked;
+  merged.checkedAt = new Date().toISOString();
+  return merged;
+}
+
 export const resetLoginAttemptsForTests = () => {
   loginAttempts.clear();
   ipLoginAttempts.clear();

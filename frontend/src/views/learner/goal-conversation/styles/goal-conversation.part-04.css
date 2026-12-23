@@ -1,0 +1,275 @@
+/* 分片来源：frontend/src/views/learner/goal-conversation/goal-conversation.css（拆分前原始顺序段；目标规划页样式（goal-conversation）） */
+
+
+
+/* logo 头像 */
+
+
+.goal .login-gate__logo {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  border-radius: var(--wf-radius-overlay);
+  box-shadow: var(--wf-shadow-overlay); /* 弹层档 */
+}
+
+
+/* 暗色模式适配（scoped 确保优先级与组件样式一致） */
+/* AI 气泡：暗色档用 --bubble-ai-bg（半透明深底）。只限 .msg--ai ——
+   用户气泡已是 var(--blue)→var(--blue-deep) 渐变（令牌暗色自适配），
+   整类覆写会把蓝渐变压回灰底（2026-09-30 对齐原型时改为白/蓝双态气泡）。 */
+[data-theme='dark'] .goal .msg--ai .msg__bubble {
+  background: var(--bubble-ai-bg);
+  color: var(--ink);
+}
+[data-theme='dark'] .goal .msg--ai .msg__bubble b, [data-theme='dark'] .goal .msg--ai .msg__bubble strong {
+  color: var(--blue-deep);
+}
+/* .proposal__row / .pstep 暗色档（2026-09-30）：底色已改令牌派生
+   （surface 92%+ink、var(--surface)），--mk-surface/--mk-ink 暗色自动翻转，
+   原「白 3% 覆写」与逐主题字面量已冗余，随死 CSS 一并移除。 */
+/* 暗色适配（scoped 确保优先级与组件样式一致）
+   底色/描边/阴影已全部令牌化（--surface/--line/--bubble-ai-bg/--wf-shadow-* 与
+   color-mix(--ink/--amber/--blue) 派生），随 [data-theme='dark'] 自动翻转——
+   原逐条暗色字面量覆写（rgba 纯黑/纯白影、琥珀底、shimmer 白纱）整块退役。 */
+
+/* 初始态内容列的中间档（2026-11-09 全站巡检 准则1 + DPI 缩放专项）
+   问题：.entry__hero / .entry__cards / .entry .composer--entry 三处都钉 640，而 .entry 容器
+   在 1024–1679 是 1080；实测 1280 下容器 1080、内容仅 640（两侧各空 220），1366/1536 同样
+   空 220/360，属「单列拉面条 + 中间空洞」。v2.css 的 960 拓宽只在 ≥1680 生效，中间整段是空档。
+   修法：紧接本块给出连续档 clamp(640px, 62vw, 960px)——1280 → 794、1366 → 847、1536 → 952、
+   1680 起由 v2.css 的 960 接管（上下档衔接，不出现跳变）。对话态 .work 的双栏口径不受影响。 */
+@media (min-width: 1024px) and (max-width: 1679.98px) {
+  .goal .entry__hero, .goal .entry__cards, .goal .entry > .resume, .goal .entry > .errorbar, .goal .entry .composer--entry, .goal .entry .recent, .goal .entry__hero p { max-width: clamp(640px, 62vw, 960px); }
+  .goal .entry .composer--entry .composer__box, .goal .entry .composer--entry .composer__hint { max-width: none; }
+}
+
+/* 桌面阅读宽度：>1100 对话内容限 ~760px 居中（同课堂页批10） */
+@media (min-width: 1101px) {
+  .goal .chat__scroll > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
+  .goal .composer__box { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
+  /* 提示行跟输入框同一列：输入框收在 760 而 hint 仍通栏时，hint 右侧内容（计数/AI 声明）
+     会比输入框右缘多出 (列宽−760)/2 —— 1920 实测 26px，看起来像多伸出来一截。
+     width:100% + 同款左右 auto 让两端都与输入框对齐（与课堂页 .composer__hint 同法）。 */
+  .goal .composer__hint { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
+  /* 完成态浮层只有「查看我的路径」一个下一步：动作行撑满卡片宽、主按钮独占余宽。
+     原先动作行按内容宽（247px）居中在 620px 卡片里，主钮 142、次钮 93，左右各空 ~187px，
+     下一步在视觉上没有重心（2026-10-08 用户侧走查 1440 实测）。桌面专属——窄屏浮层本就窄。 */
+  .goal .proposal__actions--center { width: 100%; }
+  .goal.v2-page .proposal__actions--center .btn-primary { flex: 1; justify-content: center; }
+}
+
+/* 4K zoom 档（≥2000，zoom 1.15/1.3）动作行收回对话框比例：flex:1 撑满 620 卡
+   再叠 zoom，主钮渲染出 650px+ 的色块（2026-10-09 用户反馈「按钮太大了」）。
+   行宽封顶 460 设计 px（随 zoom 等比、与卡片保持同倍率），主钮在行内仍 flex:1 保重心。 */
+@media (min-width: 2000px) {
+  .goal .proposal__actions--center { max-width: 460px; margin-inline: auto; }
+}
+
+@media (max-width: 1100px) {
+  /* 窄屏阶段导航一行放不下「澄清问题 + 已收集 5/7」（390 实测该行只有 ~11px 余量，
+     与右上「目标信息」按钮共享）。移动端计数已由面板角标承担，这里隐藏随行计数。 */
+}
+
+/* 沉浸式顶栏（2026-11-05 屏效比第 5 刀·大胆档）：goal tab ≤768 撤品牌栏——
+   dock 已高亮「目标规划」表达位置，步骤条带吸顶承担阶段语境，顶部再省 65px；
+   铃铛/头像菜单（含主题切换）在「学习台」tab 与设置页仍可达，本页为纯沉浸对话。
+   平板竖屏 769-1100 保留导航（该档是移动布局但已接近桌面导航尺寸）。 */
+@media (max-width: 768px) {
+  /* 只在真正进入会话后撤品牌栏：入口态没有步骤条带，撤掉顶栏会让空态顶部
+     只剩一块无标识的空白（2026-12-11 C 端移动走查）。 */
+  .goal.goal:not(.goal--entry) .v2nav-bar { display: none; }
+  /* 步条带成为吸顶：不透明画布底 + 发丝线下缘，气泡从下方穿过时边界不生硬 */
+  .goal .chat__head {
+    background: var(--canvas);
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+/* PC 入口态（2026-12-11 用户走查）：textarea 独占首行、回形针/发送落到底部，
+   三者不在一条中线上——占位文字在上沿、图标在下沿，读作一张空壳大卡。
+   桌面空间足够，改回单行：附件在左、文字居中、发送在右，盒子高度收到 ~68。
+   移动档继续保留下半行动作区（拇指可达），不受这条影响。 */
+@media (min-width: 1101px) {
+  .goal .entry .composer--entry .composer__box {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 68px;
+    padding: 10px 14px;
+  }
+  .goal .entry .composer--entry .composer__textarea {
+    order: 1;
+    flex: 1 1 auto;
+    min-height: 44px;
+    /* 单行档必须把行盒垂直居中：textarea 的文字默认贴顶，height 44 + line-height 24 时
+       占位符比左右 44px 图标高约 10px（2026-12-13 用户实拍「基本的输入框都没对齐」）。
+       上下各 9px 内衬 + 24px 行盒 < 44px，既居中又不会因 0.4px 溢出冒出滚动条。 */
+    padding: 9px 0;
+    align-self: center;
+  }
+  .goal .entry .composer--entry .composer__attach { order: 0; align-self: center; }
+  .goal .entry .composer--entry .composer__send { order: 2; align-self: center; }
+}
+
+/* PC 方案确认（2026-12-11 用户走查）：确认面板 620px 居中在视口，
+   而输入框 760px 居中在右侧聊天列，左右各差 154px。把确认面板对齐到聊天列，
+   并同宽到 760——「下方确认」与输入框现在共用同一条左右边界。 */
+@media (min-width: 1101px) {
+  .goal .overlay .proposal.proposal--confirm {
+    /* 预览卡只跟输入框同宽，仍在视口居中；不要再按左栏宽度右移。
+       1101–1799 760 / 1800+ 900 / 2200+ 960 / 2800+ 1040，与 .composer__box 同档。
+       2026-12-11 复查：上一版加了 left:154px 对齐聊天列，结果在 1920/4K 下整张预览
+       明显偏右；用户要的是「同宽」，不是「贴到输入框左缘」。 */
+    --gc-proposal-w: 760px;
+    width: min(var(--gc-proposal-w), calc(100vw - 48px));
+  }
+}
+@media (min-width: 1800px) {
+  .goal .overlay .proposal.proposal--confirm { --gc-proposal-w: 900px; }
+}
+@media (min-width: 2200px) {
+  .goal .overlay .proposal.proposal--confirm { --gc-proposal-w: 960px; }
+}
+@media (min-width: 2800px) {
+  .goal .overlay .proposal.proposal--confirm { --gc-proposal-w: 1040px; }
+}
+
+/* 内部滚动层统一隐去原生滚动槽（2026-11-05 去肥胖化补 / 2026-11-06 审计 §6）：
+   目标面板浮层 / 方案预览浮层 / 生成进度文本 / 入口叙事块都自带 overflow，Windows Chromium
+   会在内容右缘画一条 15px 经典滚动槽（灰杠 + 上下箭头）——它把行内文字挤窄一截，还会和
+   面板自己的渐隐遮罩叠成「双边框」，读起来像内容没对齐。与 .chat__scroll 同一口径
+   （审计允许「隐藏或极简化」，这里取更干净的隐藏：内容外缘不被滚动槽再切一刀，
+   滚轮 / 触控 / 键盘滚动、焦点滚入视野均不变）。 */
+.goal .panel, .goal .panel__body, .goal .proposal__body, .goal .proposal--center, .goal .entry { scrollbar-width: none; }
+.goal .panel::-webkit-scrollbar, .goal .panel__body::-webkit-scrollbar, .goal .proposal__body::-webkit-scrollbar, .goal .proposal--center::-webkit-scrollbar, .goal .entry::-webkit-scrollbar { width: 0; height: 0; }
+
+/* 2026-12-16 同 1101+ 档修复：≤1100 会话态同样是锁高滚动容器；sticky top 若再取
+   --wf-anb-h 会在 1024 等宽度再下移一整个横幅高（实测 nav y=82–143 遮住工作区顶部）。
+   放在 part-04 末尾保持同一媒体档且不突破 part-03 体积棘轮。 */
+@media (max-width: 1100px) {
+  .goal.goal:not(.goal--entry) > .v2nav-bar { top: 0; }
+}
+
+/* 2026-12-17 PC 入口态呼吸感（用户走查「PC 太紧凑、压迫感足」）：
+   1) 加大标题—输入框—灵感胶囊三段之间的留白：entry 30 / 标题下 16 / 提示行 12 / 胶囊上 30；
+   2) 主标题、输入框、胶囊在桌面档整体抬一档：30px 标题、80px 输入大卡、40px 胶囊；
+   3) 只在 ≥1101 生效，≤1100 的多行面板与手机单列布局不动。 */
+@media (min-width: 1101px) {
+  .goal .entry { gap: 30px; }
+  .goal .entry__hero { margin-bottom: 16px; }
+  .goal .entry__hero-text { gap: 14px; }
+  .goal .entry__hero h1 { font-size: clamp(27px, 2vw, 30px); }
+  .goal .entry__hero p { font-size: calc(15px * var(--mk-fs-scale)); line-height: 1.75; }
+  .goal .entry .composer--entry { gap: 12px; }
+  .goal .entry .composer--entry .composer__box { min-height: 78px; padding: 14px 18px; }
+  .goal .entry .composer--entry .composer__textarea { min-height: 50px; padding: 11px 0; font-size: calc(16px * var(--mk-fs-scale)); }
+  .goal .entry__cards { margin-top: 30px; gap: var(--wf-space-3); }
+  .goal .entry__cards-title { font-size: calc(13px * var(--mk-fs-scale)); }
+  .goal .entry__cards .scene-card { height: 40px; padding: 0 14px; font-size: calc(14px * var(--mk-fs-scale)); }
+  .goal .entry__cards .scene-card__body strong { font-size: calc(14px * var(--mk-fs-scale)); }
+  .goal .entry__cards .scene-card__icon svg { width: 16px; height: 16px; }
+  .goal .entry__cards .cards-nav__btn { width: 40px; height: 40px; }
+}
+
+/* 2026-12-17 移动端入口态：输入框与「试试这些」拉开距离（原来 20px，现在 42px）；
+   按钮只留图标，文字标签在 ≤1100 不再显示（见 part-03 的移动档）。 */
+@media (max-width: 1100px) {
+  .goal .entry__cards { margin-top: 24px; }
+}
+
+/* ---------- 已完成会话：常驻「查看我的路径」入口（GOAL-01，2026-12-19） ----------
+   重进已完成会话、或从完成面板点「留在本页」后，方案入口与 done 面板都已收起，
+   坞里原先没有去路径的入口（旧 AI 气泡却还让点「查看并确认」）。终态且路径已创建时
+   在输入区上方给一条常驻入口；版式沿用 .proposal-invite（同宽、同对齐、同 36px 按钮档）。 */
+.goal .path-ready {
+  flex: 0 0 auto; width: 100%; max-width: 760px; margin: 0 auto;
+  padding: 6px 10px 6px 12px; display: flex; align-items: center; gap: 10px;
+  border: 1px solid color-mix(in srgb, var(--blue) 34%, transparent);
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--blue) 8%, var(--surface));
+}
+@media (min-width: 1800px) { .goal .path-ready { max-width: 900px; } }
+@media (min-width: 2200px) { .goal .path-ready { max-width: 960px; } }
+@media (min-width: 2800px) { .goal .path-ready { max-width: 1040px; } }
+.goal .path-ready__doc {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px;
+  border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue-deep);
+}
+.goal .path-ready__text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.goal .path-ready__title {
+  font-size: calc(14px * var(--mk-fs-scale)); line-height: 1.35; font-weight: 800; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.goal .path-ready__sub {
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.35; color: var(--mk-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.goal.v2-page .path-ready__btn {
+  flex: 0 0 auto; min-height: 36px; height: 36px; padding: 0 12px;
+  border-radius: var(--wf-radius-md); font-size: calc(12px * var(--mk-fs-scale));
+}
+/* 终态下给最后一条 AI 历史回复补的状态注（其「点旁边查看并确认」指引已失效）。 */
+.goal .msg__terminal-note {
+  margin: 0; padding-left: 2px;
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--mk-muted);
+}
+
+/* ---------- 恢复已有会话的首屏骨架（R13-C） ----------
+   深链 / 刷新 / 点「继续规划」或最近会话时，在 GET 快照回来前先给稳定的工作台骨架；
+   此前先渲染入口态，会闪出空白起始页、禁用的停止方块与指向自身的「上次规划」横幅。 */
+.goal .goal-hydrating {
+  flex: 1; width: 100%; max-width: 1080px; margin: 0 auto;
+  padding: 40px 28px 5vh;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+}
+.goal .goal-hydrating__inner {
+  width: 100%; display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 24px; align-items: start;
+}
+.goal .goal-hydrating__aside,
+.goal .goal-hydrating__chat {
+  display: flex; flex-direction: column; gap: 14px; padding: 22px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+.goal .goal-hydrating__bar {
+  display: block; height: 12px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.goal .goal-hydrating__bar--short { width: 34%; }
+.goal .goal-hydrating__bar--mid { width: 62%; }
+.goal .goal-hydrating__bar--long { width: 88%; }
+.goal .goal-hydrating__bubble {
+  display: block; height: 52px; border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.goal .goal-hydrating__bubble--user { width: 62%; margin-left: auto; background: color-mix(in srgb, var(--blue) 12%, transparent); }
+.goal .goal-hydrating__bubble--ai { width: 84%; }
+.goal .goal-hydrating__label {
+  margin: 0; display: inline-flex; align-items: center; gap: 8px;
+  font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted);
+}
+.goal .goal-hydrating__spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--blue) 26%, transparent);
+  border-top-color: var(--blue);
+  animation: goal-hydrating-spin 0.8s linear infinite;
+}
+.goal .goal-hydrating__aside .goal-hydrating__bar,
+.goal .goal-hydrating__chat .goal-hydrating__bar,
+.goal .goal-hydrating__bubble { animation: goal-hydrating-pulse 1.4s ease-in-out infinite; }
+@keyframes goal-hydrating-spin { to { transform: rotate(360deg); } }
+@keyframes goal-hydrating-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@media (max-width: 900px) {
+  .goal .goal-hydrating { padding: 24px 16px 5vh; justify-content: flex-start; }
+  .goal .goal-hydrating__inner { grid-template-columns: minmax(0, 1fr); }
+  .goal .goal-hydrating__aside { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .goal .goal-hydrating__spinner,
+  .goal .goal-hydrating__aside .goal-hydrating__bar,
+  .goal .goal-hydrating__chat .goal-hydrating__bar,
+  .goal .goal-hydrating__bubble { animation: none; }
+}

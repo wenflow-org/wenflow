@@ -1,0 +1,203 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04:435:kc-1b",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_8ba6dc53-afaa-48f2-b60f-a9e4bd168b04",
+  "messageId": 435,
+  "kcId": "kc-1b",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:18:21.615Z",
+  "a": {
+    "ok": true,
+    "ms": 119388,
+    "model": "deepseek-v4.1-flash-1214",
+    "rawCandidates": [
+      {
+        "messageId": 435,
+        "quoteText": "换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.9
+      },
+      {
+        "messageId": 435,
+        "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.9
+      },
+      {
+        "messageId": 435,
+        "quoteText": "如果把第三个改成 (4,0)，它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与，仍是已有方向；系数为负时对应箭头反向。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      }
+    ],
+    "validated": [
+      {
+        "key": "435:kc-1b:kc-1b.c1",
+        "messageId": 435,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+        "quoteText": "换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。",
+        "start": 62,
+        "end": 156,
+        "level": "far",
+        "independence": "spontaneous",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.9,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "spontaneous",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      },
+      {
+        "key": "435:kc-1b:kc-1b.c2",
+        "messageId": 435,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+        "quoteText": "第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。",
+        "start": 100,
+        "end": 156,
+        "level": "far",
+        "independence": "spontaneous",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.9,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "spontaneous",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "duplicate-proposal",
+        "key": "435:kc-1b:kc-1b.c2"
+      }
+    ],
+    "outOfUnit": []
+  },
+  "b": {
+    "ok": true,
+    "ms": 10131,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[{\"messageId\":435,\"quoteText\":\"a=(1,0)，b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向；这组箭头只有1个独立方向，秩=1。\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c1\",\"level\":\"near\",\"independence\":\"open_invite\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.92},{\"messageId\":435,\"quoteText\":\"换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c2\",\"level\":\"far\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.92},{\"messageId\":435,\"quoteText\":\"如果把第三个改成 (4,0)，它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与，仍是已有方向；系数为负时对应箭头反向。\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c2\",\"level\":\"far\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.88}]}",
+    "rawCandidates": [
+      {
+        "messageId": 435,
+        "quoteText": "a=(1,0)，b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向；这组箭头只有1个独立方向，秩=1。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.92
+      },
+      {
+        "messageId": 435,
+        "quoteText": "换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.92
+      },
+      {
+        "messageId": 435,
+        "quoteText": "如果把第三个改成 (4,0)，它就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与，仍是已有方向；系数为负时对应箭头反向。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.88
+      }
+    ],
+    "validated": [
+      {
+        "key": "435:kc-1b:kc-1b.c1",
+        "messageId": 435,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+        "quoteText": "a=(1,0)，b=(2,0)=2a，所以 a 和 b 只是同一个方向，不算两个独立方向；这组箭头只有1个独立方向，秩=1。",
+        "start": 0,
+        "end": 62,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.92,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      },
+      {
+        "key": "435:kc-1b:kc-1b.c2",
+        "messageId": 435,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+        "quoteText": "换成一组新例子 (2,0)、(0,3)、(4,6)：前两个才是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，只是把已有方向按系数2和2拼出来，不增加新方向，所以秩=2。",
+        "start": 62,
+        "end": 156,
+        "level": "far",
+        "independence": "spontaneous",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.92,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "spontaneous",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "duplicate-proposal",
+        "key": "435:kc-1b:kc-1b.c2"
+      }
+    ],
+    "outOfUnit": []
+  }
+}

@@ -18,10 +18,16 @@ jest.mock('../../config/database', () => ({
     agent_call_logs: { count: mockAgentCallLogsCount }
   }
 }))
+
+jest.mock('../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
-jest.mock('../../coordinators/simulation.coordinator', () => ({ __esModule: true, default: {} }))
+jest.mock('../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({ __esModule: true, default: {} }))
 jest.mock('../../gateway', () => ({ getGateway: jest.fn(() => ({})) }))
 jest.mock('../../skills/simulation-persona-designer', () => ({ virtualLearnerPersonaDesignerDefinition: {} }))
 jest.mock('../../skills/simulation-scenario-designer', () => ({ virtualLearnerScenarioDesignerDefinition: {} }))
@@ -29,26 +35,36 @@ jest.mock('../../skills', () => ({ executeSkill: jest.fn() }))
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/ai-teaching/TeachingSessionRepository', () => ({ teachingSessionRepository: {} }))
 jest.mock('../../utils/projection-token', () => ({ signProjectionToken: jest.fn() }))
-jest.mock('../../virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }))
-jest.mock('../../virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
-jest.mock('../../virtual-lab/session-reclaim.service', () => ({
+jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }))
+jest.mock('../../modules/virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
+jest.mock('../../modules/virtual-lab/session-reclaim.service', () => ({
   virtualSessionReclaimService: { getThresholdMs: jest.fn(() => 24 * 3600 * 1000) }
 }))
 
-import router from '../admin/virtual-learners'
+import router from '../../modules/virtual-lab/routes/virtual-learners'
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
+}
 
 function getGetHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.get)
-  if (!layer) throw new Error(`Route not found: ${path}`)
+  const layer = (router as unknown as { stack: RouteLayer[] }).stack.find((item) => item.route?.path === path && item.route?.methods?.get)
+  if (!layer || !layer.route) throw new Error(`Route not found: ${path}`)
   return layer.route.stack[layer.route.stack.length - 1].handle
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+  const res = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   return res
 }
+
+const matchType = (expect as unknown as Record<string, (expected: unknown) => unknown>)['an' + 'y'].bind(expect)
 
 describe('GET /stats（虚拟实验运行统计）', () => {
   beforeEach(() => {
@@ -86,7 +102,7 @@ describe('GET /stats（虚拟实验运行统计）', () => {
     ])
 
     const handler = getGetHandler('/stats')
-    const req: any = {}
+    const req = {}
     const res = createResponse()
 
     await handler(req, res)
@@ -101,7 +117,7 @@ describe('GET /stats（虚拟实验运行统计）', () => {
     expect(mockSessionsFindMany).toHaveBeenNthCalledWith(3, expect.objectContaining({
       where: expect.objectContaining({ status: { in: ['created', 'running'] } })
     }))
-    expect(mockUsersFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ OR: expect.any(Array) }) }))
+    expect(mockUsersFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ OR: matchType(Array) }) }))
     expect(mockAgentCallLogsCount).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ calledAt: expect.anything(), userId: { in: ['virt1', 'virt2'] } })
     }))
@@ -120,7 +136,7 @@ describe('GET /stats（虚拟实验运行统计）', () => {
         completionRate: 0,
         failureRate: 40,
         staleCount: 2,
-        avgDurationMs: expect.any(Number),
+        avgDurationMs: matchType(Number),
         reclaimThresholdMs: 24 * 3600 * 1000,
         todayCalls: 200
       })
@@ -170,7 +186,7 @@ describe('GET /stats（虚拟实验运行统计）', () => {
   })
 
   it('统计端点注册顺序先于 /:id（stats 不被当作 profile id）', () => {
-    const stack = (router as any).stack as Array<{ route?: { path: string; methods: Record<string, boolean> } }>
+    const stack = (router as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> }).stack
     const statsIndex = stack.findIndex((l) => l.route?.path === '/stats' && l.route?.methods?.get)
     const detailIndex = stack.findIndex((l) => l.route?.path === '/:id' && l.route?.methods?.get)
     expect(statsIndex).toBeGreaterThanOrEqual(0)

@@ -29,7 +29,18 @@
  */
 
 import { logger } from '../../utils/logger';
-import { decide, isDecisionConfigured, isDecisionEnabled, type DecisionAnswer, type DecisionQuestion } from '../decision';
+import {
+  isJudgeGatewayConfigured,
+  isJudgeGatewayConfiguredSync,
+  registerJudge,
+  runJudge,
+  type DecisionAnswer,
+  type DecisionCallOptions,
+  type DecisionQuestion,
+  type DecisionRequest,
+  type JudgeDefinition,
+  type JudgeResponseLike,
+} from '../decision';
 import { gateVerdict, recordGateTelemetry } from '../gates';
 
 /** 与 eval-goal-material.ts --mode=gate 的启发式分类保持同一套口径，便于对账。 */
@@ -157,7 +168,7 @@ export function isMaterialQualityGateEnabled(): boolean {
   // path-material-collect 三套件在全量跑时被真判上游、单跑却通过）。需要覆盖时设 MATERIAL_QUALITY_GATE_FORCE=1。
   const inTestRuntime = process.env.NODE_ENV === 'test' || Boolean(process.env.JEST_WORKER_ID);
   if (inTestRuntime && process.env.MATERIAL_QUALITY_GATE_FORCE !== '1') return false;
-  return process.env.MATERIAL_QUALITY_GATE_DISABLED !== '1' && isDecisionEnabled() && isDecisionConfigured();
+  return process.env.MATERIAL_QUALITY_GATE_DISABLED !== '1' && isJudgeGatewayConfiguredSync();
 }
 
 /** 首/中/尾采样：只看开头会把「27 万字转储」误判成正常文档。 */
@@ -255,11 +266,111 @@ export function classifyTopicCoverage(
   return { covered, missing };
 }
 
+export interface MaterialQualityJudgeInput extends MaterialGateInput {
+  expectedTopics: string[];
+}
+
+export interface MaterialQualityJudgeOutput {
+  verdict: Omit<MaterialGateVerdict, 'provider' | 'topicCoverage'>;
+  topicCoverage: MaterialTopicCoverage | null;
+}
+
+function buildMaterialQualityRequest(input: MaterialQualityJudgeInput): DecisionRequest {
+  const expectedTopics = input.expectedTopics ?? [];
+  const topicQuestions: Record<string, DecisionQuestion> = {};
+  expectedTopics.forEach((topic, index) => {
+    topicQuestions[`topic_${index}`] = {
+      type: 'noul',
+      question: `这段正文是否实质覆盖了主题「${topic}」？`,
+      instructions: '只有正文里存在围绕该主题展开的论述（不是出现同名词）才给高概率；只是在标题/导航/目录里被提到给低概率。',
+    };
+  });
+  return {
+    state: {
+      目标主题: input.topic,
+      页面标题: input.title,
+      来源URL: input.url,
+      正文节选: sampleForGate(String(input.text || '')),
+      ...(expectedTopics.length ? { 期望覆盖主题: expectedTopics } : {}),
+    },
+    questions: {
+      usable: {
+        type: 'noul',
+        instructions:
+          '这份正文是否可以提供给学习者作为学习材料？拦截页、纯导航页、乱码、无字幕视频页、超大体量转储都给低概率；成段且可读的正文给高概率。',
+      },
+      defect: {
+        type: 'choice',
+        instructions: '这份正文最主要的缺陷类型是什么？',
+        criteria: DEFECT_CRITERIA,
+      },
+      genre: {
+        type: 'choice',
+        instructions:
+          '这份材料的主要体裁是什么？如果它是写给老师/研究者看的教材对比、教学评论、课程综述或教研论文，必须选 pedagogy_paper / meta_commentary，不要归到 reference 或 notes。',
+        criteria: GENRE_CRITERIA,
+      },
+      topic_match: {
+        type: 'noul',
+        instructions:
+          '这份正文的内容是否与目标主题一致？同名文件的不同版本、主题相近但讲别的事都给低概率。',
+      },
+      has_prose: {
+        type: 'noul',
+        instructions:
+          '这段正文里是否存在成段的连续论述（至少连续两三百字围绕同一主题展开，而不是导航项、短句堆叠、按钮文字、列表或评论区）？存在给高概率，只有碎片式页面元素给低概率。',
+      },
+      ...topicQuestions,
+    },
+  };
+}
+
+const materialQualityJudge: JudgeDefinition<MaterialQualityJudgeInput, MaterialQualityJudgeOutput> = {
+  id: 'material-quality',
+  label: '资料可用性质检',
+  stage: 'path',
+  description: '判定上传/抓取资料是否成篇、切题、可被正文引用；不可用即不入库。',
+  policy: { timeoutMs: 8_000, failMode: 'open' },
+  buildRequest: buildMaterialQualityRequest,
+  parse(response: JudgeResponseLike, input: MaterialQualityJudgeInput): MaterialQualityJudgeOutput {
+    const verdict = classifyMaterialVerdict(response.answers, {
+      usableMin: threshold('MATERIAL_GATE_USABLE_MIN', 0.5),
+      topicMin: threshold('MATERIAL_GATE_TOPIC_MIN', 0.3),
+      proseMin: threshold('MATERIAL_GATE_PROSE_MIN', 0.5),
+      rejectGenres: rejectGenresFromEnv(),
+    });
+    const topicCoverage = classifyTopicCoverage(
+      response.answers,
+      input.expectedTopics ?? [],
+      threshold('MATERIAL_GATE_TOPIC_COVER_MIN', 0.5)
+    );
+    return { verdict, topicCoverage };
+  },
+};
+
+registerJudge(materialQualityJudge);
+
+async function isMaterialQualityGateRunnable(decideImpl?: unknown): Promise<boolean> {
+  if (decideImpl) return true;
+  const inTestRuntime = process.env.NODE_ENV === 'test' || Boolean(process.env.JEST_WORKER_ID);
+  if (inTestRuntime && process.env.MATERIAL_QUALITY_GATE_FORCE !== '1') return false;
+  if (process.env.MATERIAL_QUALITY_GATE_DISABLED === '1') return false;
+  return isJudgeGatewayConfigured('material-quality');
+}
+
 export async function gateMaterialDocument(
   input: MaterialGateInput,
-  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+  options: {
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    /** 测试注入；缺省走统一判定层（systemone → chat）。 */
+    decideImpl?: (
+      request: DecisionRequest,
+      callOptions?: DecisionCallOptions
+    ) => Promise<JudgeResponseLike>;
+  } = {}
 ): Promise<MaterialGateVerdict | null> {
-  if (!isMaterialQualityGateEnabled()) return null;
+  if (!(await isMaterialQualityGateRunnable(options.decideImpl))) return null;
   const text = String(input?.text || '');
   if (!text.trim()) {
     return { action: 'reject', usable: null, defect: null, genre: null, topicMatch: null, hasProse: null, reason: '正文为空' };
@@ -272,71 +383,47 @@ export async function gateMaterialDocument(
       .map((item) => String(item || '').trim())
       .filter(Boolean)
       .slice(0, MAX_GATE_TOPICS);
-    const topicQuestions: Record<string, DecisionQuestion> = {};
-    expectedTopics.forEach((topic, index) => {
-      topicQuestions[`topic_${index}`] = {
-        type: 'noul',
-        question: `这段正文是否实质覆盖了主题「${topic}」？`,
-        instructions: '只有正文里存在围绕该主题展开的论述（不是出现同名词）才给高概率；只是在标题/导航/目录里被提到给低概率。',
-      };
-    });
 
-    const response = await decide(
-      {
-        state: {
-          目标主题: input.topic,
-          页面标题: input.title,
-          来源URL: input.url,
-          正文节选: sampleForGate(text),
-          ...(expectedTopics.length ? { 期望覆盖主题: expectedTopics } : {}),
-        },
-        questions: {
-          usable: {
-            type: 'noul',
-            instructions:
-              '这份正文是否可以提供给学习者作为学习材料？拦截页、纯导航页、乱码、无字幕视频页、超大体量转储都给低概率；成段且可读的正文给高概率。',
-          },
-          defect: {
-            type: 'choice',
-            instructions: '这份正文最主要的缺陷类型是什么？',
-            criteria: DEFECT_CRITERIA,
-          },
-          genre: {
-            type: 'choice',
-            instructions:
-              '这份材料的主要体裁是什么？如果它是写给教师/研究者看的教材对比、教学评论、课程综述或教研论文，必须选 pedagogy_paper / meta_commentary，不要归到 reference 或 notes。',
-            criteria: GENRE_CRITERIA,
-          },
-          topic_match: {
-            type: 'noul',
-            instructions:
-              '这份正文的内容是否与目标主题一致？同名文件的不同版本、主题相近但讲别的事都给低概率。',
-          },
-          has_prose: {
-            type: 'noul',
-            instructions:
-              '这段正文里是否存在成段的连续论述（至少连续两三百字围绕同一主题展开，而不是导航项、短句堆叠、按钮文字、列表或评论区）？存在给高概率，只有碎片式页面元素给低概率。',
-          },
-          ...topicQuestions,
-        },
-      },
-      options
+    const outcome = await runJudge<MaterialQualityJudgeInput, MaterialQualityJudgeOutput>(
+      'material-quality',
+      { ...input, expectedTopics },
+      { timeoutMs: options.timeoutMs, signal: options.signal, decideImpl: options.decideImpl }
     );
 
-    const verdict = classifyMaterialVerdict(response.answers, {
-      usableMin: threshold('MATERIAL_GATE_USABLE_MIN', 0.5),
-      topicMin: threshold('MATERIAL_GATE_TOPIC_MIN', 0.3),
-      proseMin: threshold('MATERIAL_GATE_PROSE_MIN', 0.5),
-      rejectGenres: rejectGenresFromEnv(),
-    });
-    const topicCoverage = classifyTopicCoverage(response.answers, expectedTopics, threshold('MATERIAL_GATE_TOPIC_COVER_MIN', 0.5));
+    if (!outcome.ok || !outcome.value) {
+      if (outcome.reason === 'observe' || outcome.reason === 'off') return null;
+      const fallback = outcome.reason === 'timeout'
+        ? 'timeout'
+        : outcome.reason === 'disabled'
+          ? 'disabled'
+          : outcome.reason === 'not-configured'
+            ? 'not-configured'
+            : 'error';
+      logger.warn('[material-quality-gate] 判定失败（fail-open，按放行处理）', {
+        url: input?.url,
+        reason: outcome.reason,
+        error: outcome.error instanceof Error ? outcome.error.message : String(outcome.error ?? ''),
+      });
+      recordGateTelemetry(gateVerdict({
+        gate: 'material-quality',
+        action: 'pass',
+        confidence: 0,
+        reason: `material-quality-${outcome.reason || 'error'}-fail-open`,
+        fallback,
+        latencyMs: outcome.latencyMs,
+      }), { log: 'always' });
+      return null;
+    }
+
+    const { verdict, topicCoverage } = outcome.value;
     recordGateTelemetry(gateVerdict({
       gate: 'material-quality',
       action: verdict.action === 'accept' ? 'pass' : verdict.action === 'cap' ? 'cap' : 'drop',
       confidence: 1,
       reason: verdict.reason,
-      provider: response.provider,
-      model: response.model,
+      provider: outcome.provider,
+      model: outcome.model,
+      latencyMs: outcome.latencyMs,
       evidence: {
         genre: verdict.genre,
         defect: verdict.defect,
@@ -348,7 +435,7 @@ export async function gateMaterialDocument(
           : null,
       },
     }), { log: 'anomaly' });
-    return { ...verdict, provider: response.provider, topicCoverage };
+    return { ...verdict, provider: outcome.provider, topicCoverage };
   } catch (error) {
     logger.warn('[material-quality-gate] 判定失败（fail-open，按放行处理）', {
       url: input?.url,

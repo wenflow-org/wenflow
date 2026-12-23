@@ -1,6 +1,7 @@
 import type { TaskDifficultyAdjustment } from './TaskDifficultyAdjustmentService';
 import { projectWrapupForPrompt } from './wrapup-prompt-projection';
 import type {
+  LearnerPathKnowledgeMemory,
   LearnerPlanningProjection,
   LearnerReplanProjection,
   LearnerSnapshot,
@@ -10,7 +11,7 @@ import type {
 /** dashboard / learning-state 呈现层（profile-adaptive-copy）专用投影：裁剪掉与文案无关的大字段 */
 export interface GuidanceCopyProjection {
   learnerSnapshot: LearnerSnapshot;
-  path: Record<string, any> | null;
+  path: Record<string, unknown> | null;
 }
 
 /** 状态评审诊断层（profile-state-review）专用投影：只带状态摘要与知识线索 */
@@ -30,17 +31,29 @@ export interface ReviewProjection {
     currentPath: {
       learningPathId?: string;
       pathTitle?: string;
-      progress?: any;
-      currentPosition?: any;
+      progress?: LearnerPathKnowledgeMemory['progress'];
+      currentPosition?: LearnerPathKnowledgeMemory['currentPosition'];
     } | null;
   };
 }
 
+// 2026-12-13 前缀缓存优化：剔除逐次变动的 updatedAt（prompts/core/profile-adaptive-copy.yaml 零引用），
+// 防止稳定前缀里的 path 键因路径时间戳刷新而击穿前缀缓存。
 const GUIDANCE_PATH_FIELDS = [
   'id', 'title', 'name', 'description', 'subject', 'status', 'difficulty',
-  'estimatedHours', 'totalMilestones', 'completedMilestones', 'updatedAt',
+  'estimatedHours', 'totalMilestones', 'completedMilestones',
   'deadlineText', 'replanMode', 'replanReason',
 ] as const;
+
+/**
+ * 历史别名兼容：部分快照把等级写在 profile.level / profile.learning.level
+ * （聚合器未回填 learning 段时的兜底读取，运行时行为与改造前一致）。
+ */
+type SnapshotProfileView = LearnerSnapshot['profile'] & {
+  name?: string | null;
+  level?: number | null;
+  learning?: LearnerSnapshot['profile']['learning'] & { level?: number | null };
+};
 
 /**
  * guidance 文案不用的收束摘要键（2026-11-08 前缀缓存优化）。
@@ -57,20 +70,21 @@ export class LearnerProjectionService {
    *    与 globalBackground 全量台账，只保留 globalSignals + 顶部若干台账项
    * 语义不变：profile-adaptive-copy 只需状态摘要与少量概念。
    */
-  toGuidanceProjection(snapshot: LearnerSnapshot, path?: Record<string, any> | null): GuidanceCopyProjection {
-    const anySnapshot = snapshot as any;
-    const knowledgeMemory = anySnapshot?.knowledgeMemory ?? {};
-    const currentPath = knowledgeMemory?.currentPath;
-    const globalSignals = knowledgeMemory?.globalSignals ?? {
+  toGuidanceProjection(snapshot: LearnerSnapshot, path?: Record<string, unknown> | null): GuidanceCopyProjection {
+    // 最小快照（测试/冷启动）可能没有 knowledgeMemory：显式兜底空对象，语义与改造前一致。
+    const knowledgeMemory = (snapshot.knowledgeMemory ?? {}) as LearnerSnapshot['knowledgeMemory'];
+    const currentPath = knowledgeMemory.currentPath;
+    const globalSignals = (knowledgeMemory.globalSignals ?? {
       masteredConcepts: [], fragileConcepts: [], strugglingConcepts: [],
-    };
-    const globalBackground = knowledgeMemory?.globalBackground ?? {};
-    const profile = anySnapshot?.profile ?? {};
-    const dynamicState = anySnapshot?.dynamicState ?? {};
+    }) as LearnerSnapshot['knowledgeMemory']['globalSignals'];
+    const globalBackground = (knowledgeMemory.globalBackground ?? {}) as LearnerSnapshot['knowledgeMemory']['globalBackground'];
+    // 历史别名：部分快照把等级写在 profile.level（聚合器未回填 learning 段时兜底）
+    const profile = (snapshot.profile ?? {}) as SnapshotProfileView;
+    const dynamicState = snapshot.dynamicState;
 
     const trimmedSnapshot = {
-      snapshotVersion: anySnapshot?.snapshotVersion,
-      scope: anySnapshot?.scope,
+      snapshotVersion: snapshot.snapshotVersion,
+      scope: snapshot.scope,
       // 2026-11-08 前缀缓存优化（实测驱动）：只保留提示词规则真正读取的画像字段。
       // 真实载荷 28.3KB 中 profile 占 5.3KB，其中 narratives(1.5KB)/history(0.65KB)/认知·
       // 行为·情绪子块等从未被任何规则引用；且 profile 逐次变化会打断整段前缀缓存。
@@ -90,9 +104,9 @@ export class LearnerProjectionService {
         fatigueRisk: dynamicState?.fatigueRisk,
         recommendedPacing: dynamicState?.recommendedPacing,
       },
-      learningControlState: anySnapshot?.learningControlState,
-      replanSignal: anySnapshot?.replanSignal,
-      teachingHints: anySnapshot?.teachingHints,
+      learningControlState: snapshot.learningControlState,
+      replanSignal: snapshot.replanSignal,
+      teachingHints: snapshot.teachingHints,
       knowledgeMemory: {
         ...(currentPath
           ? {
@@ -133,9 +147,9 @@ export class LearnerProjectionService {
 
     const pathProjection = path
       ? {
-          ...Object.fromEntries(GUIDANCE_PATH_FIELDS.map((field) => [field, (path as any)[field]])),
+          ...Object.fromEntries(GUIDANCE_PATH_FIELDS.map((field) => [field, path[field]])),
           milestones: Array.isArray(path.milestones)
-            ? path.milestones.map((milestone: any) => ({
+            ? path.milestones.map((milestone: { id?: string; title?: string; stageNumber?: number; status?: string }) => ({
                 id: milestone?.id,
                 title: milestone?.title,
                 stageNumber: milestone?.stageNumber,
@@ -153,9 +167,9 @@ export class LearnerProjectionService {
    * 只用于 profile-adaptive-copy 的输入载荷；summary/progress/evidence/evaluation
    * 等语义字段原样保留。
    */
-  toGuidanceWrapup(wrapup: Record<string, any> | null | undefined): Record<string, any> | null {
+  toGuidanceWrapup(wrapup: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
     // 清单与投影实现见 wrapup-prompt-projection.ts（两个消费方共用，防漂移）
-    return projectWrapupForPrompt(wrapup) as Record<string, any> | null;
+    return projectWrapupForPrompt(wrapup);
   }
 
   /**
@@ -163,30 +177,31 @@ export class LearnerProjectionService {
    * 不含逐任务/逐证据明细；证据引用由调用方按 DB 事件 id 另附（见设计 §4.2）。
    */
   toReviewProjection(snapshot: LearnerSnapshot): ReviewProjection {
-    const anySnapshot = snapshot as any;
-    const metrics = anySnapshot?.dynamicState?.metrics ?? {};
-    const knowledgeMemory = anySnapshot?.knowledgeMemory ?? {};
-    const globalSignals = knowledgeMemory?.globalSignals ?? {};
-    const currentPath = knowledgeMemory?.currentPath;
+    // 最小快照（测试/冷启动）可能缺段：逐段兜底空对象，语义与改造前一致。
+    const metrics = (snapshot.dynamicState?.metrics ?? {}) as LearnerSnapshot['dynamicState']['metrics'];
+    const knowledgeMemory = (snapshot.knowledgeMemory ?? {}) as LearnerSnapshot['knowledgeMemory'];
+    const globalSignals = (knowledgeMemory.globalSignals ?? {}) as LearnerSnapshot['knowledgeMemory']['globalSignals'];
+    const currentPath = knowledgeMemory.currentPath;
+    const profile = (snapshot.profile ?? {}) as SnapshotProfileView;
 
     return {
       learnerDigest: {
-        level: anySnapshot?.profile?.learning?.level ?? null,
+        level: profile.learning?.level ?? null,
         metrics: {
           lss: Number(metrics.lss) || 0,
           ktl: Number(metrics.ktl) || 0,
           lf: Number(metrics.lf) || 0,
           lsb: Number(metrics.lsb) || 0,
         },
-        trend: anySnapshot?.dynamicState?.recentTrend,
-        fatigue: anySnapshot?.dynamicState?.fatigueRisk,
-        pacing: anySnapshot?.dynamicState?.recommendedPacing,
+        trend: snapshot.dynamicState?.recentTrend,
+        fatigue: snapshot.dynamicState?.fatigueRisk,
+        pacing: snapshot.dynamicState?.recommendedPacing,
       },
       knowledgeDigest: {
         mastered: (globalSignals.masteredConcepts ?? []).slice(0, 12),
         fragile: (globalSignals.fragileConcepts ?? []).slice(0, 12),
         struggling: (globalSignals.strugglingConcepts ?? []).slice(0, 12),
-        prerequisiteGaps: (currentPath?.prerequisiteGaps ?? []).slice(0, 8).map((gap: any) => ({
+        prerequisiteGaps: (currentPath?.prerequisiteGaps ?? []).slice(0, 8).map((gap) => ({
           label: gap?.label,
           reason: gap?.reason,
           severity: gap?.severity,

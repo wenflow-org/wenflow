@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 教学回合上下文/模型产出的动态形状，字段由上游契约与运行时校验兜底 */
 /**
  * 教学回合回复守卫与修复重调（2026-11-27 从 teaching-turn-engine.ts 拆出）。
  *
@@ -22,6 +21,7 @@ import type { TeachingScenarioContext } from './TeachingContextBuilder';
 import { findArithmeticMismatches } from './teaching-arithmetic-guard';
 import { findUnfurnishedChoiceQuestion, isCheckpointVerdictTrustedForReplyGate, type TeachingCheckpoint } from './teaching-checkpoint';
 import { parseSessionArtifacts } from './checkpoint-shared';
+import { mainAssistantMessages } from './teaching-main-transcript';
 import { collectSpecTextFragments, findUnmatchedBoardReferences, findDanglingBoardPositionReferences, referencesBoardWithoutBoardAvailable } from './board-intent';
 import type { BoardState } from './board-state';
 import { fixBoardAxisDeixis } from './board-lesson';
@@ -118,8 +118,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
       0,
       { matrixCells: true },
     ).join(' ');
-    const priorTeacherText = updatedMessages
-      .filter((m) => m?.role === 'assistant')
+    const priorTeacherText = mainAssistantMessages(updatedMessages)
       .map((m) => String((m as { content?: unknown }).content ?? ''))
       .join('\n');
     const priorBoardText = (parseSessionArtifacts(session.teachingState).boardHistory as

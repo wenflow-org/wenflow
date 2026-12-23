@@ -10,8 +10,7 @@
 import { logger } from '../utils/logger';
 import learningService from '../services/learning/learning.service';
 import { reconcileTaskCompletionMetric } from '../services/metrics/LearningMetricService';
-import { startRpmLimitSync } from '../services/rpm-limit-config.service';
-import { failOrphanedProcessingReceipts } from '../services/virtual-lab/operation-receipt.service';
+import { startRpmLimitSync } from '../services/agents/rpm-limit-config.service';
 import { dashboardGuidanceSnapshotService } from '../services/learner/DashboardGuidanceSnapshotService';
 import { DurableEventConsumerRegistry } from '../events/consumer-registry';
 import { DurableOutboxWorker } from '../events/outbox.worker';
@@ -24,64 +23,78 @@ import { reviewCompletedConsumer } from '../services/learner/ReviewCompletedCons
 import { learnerProfileService } from '../services/learner/LearnerProfileService';
 import { learnerSnapshotRefreshService } from '../services/learner/LearnerSnapshotRefreshService';
 import type { DurableEventType } from '../events/contracts';
-import { autopilotService } from '../virtual-lab/autopilot.service';
-import { startSimulatedDayScheduler } from '../services/virtual-lab/simulated-day-scheduler';
+import {
+  registerVirtualLabBackgroundJobHandlers,
+  runVirtualLabStartupRecovery as runVirtualLabStartupRecoveryEntry,
+  startVirtualLabSchedulers,
+} from '../modules/virtual-lab';
 import { startDeadlinePaceScheduler } from '../services/learner/deadline-pace-scheduler';
-import { auditCleanupService } from '../services/audit-cleanup.service';
-import { logRetentionService } from '../services/log-retention.service';
-import { virtualSessionReclaimService } from '../virtual-lab/session-reclaim.service';
-import { backgroundTaskTracker, runBackgroundTask } from '../services/background-task-tracker.service';
-import type { ApplicationLifecycle } from '../services/application-lifecycle.service';
+import { auditCleanupService } from '../services/platform/audit-cleanup.service';
+import { failInterruptedValidationRuns } from '../services/topic-pack/topic-pack-validation.service';
+import { logRetentionService } from '../services/platform/log-retention.service';
+import { ttlCleanupService } from '../services/platform/ttl-cleanup.service';
+import {
+  backgroundJobFollowupWorker,
+  backgroundJobWorker,
+} from '../services/jobs/background-job.worker';
+import { registerLearningPathBackgroundJobHandlers } from '../services/jobs/handlers/learning-path.jobs';
+import { registerTeachingMaterialBackgroundJobHandlers } from '../services/jobs/handlers/teaching-material.jobs';
+import { registerFollowupBackgroundJobHandlers } from '../services/jobs/handlers/learner-followup.jobs';
+import { installFollowupJobActions } from './followup-job-actions';
+import { installLearningPathJobDependencies } from './learning-path-job-dependencies';
+import { registerMaterialCollectionBackgroundJobHandlers } from '../coordinators/path.coordinator.materials';
+import { registerPathGenerationBackgroundJobHandlers } from '../coordinators/path-generation.jobs';
+import { registerCoreRecoveryBackgroundJobHandlers } from '../services/learning/generation/core-recovery.jobs';
+import { registerDownstreamReplanBackgroundJobHandlers } from '../services/learning/replan/path-replan.service';
+import { backgroundTaskTracker, runBackgroundTask } from '../services/jobs/background-task-tracker.service';
+import type { ApplicationLifecycle } from '../services/platform/application-lifecycle.service';
 import type { AssertActive } from './seeds';
 
 const ENRICHMENT_RETRY_POLL_INTERVAL_MS = 60 * 1000;
 
-/** 维护型调度器：日志保留、审计清理、会话回收、日期模拟自动推进 */
+/** 维护型调度器：日志保留、审计清理、到期数据 TTL 清理、会话回收、日期模拟自动推进 */
 export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): void {
   logRetentionService.start(lifecycle);
   auditCleanupService.start(lifecycle);
-  virtualSessionReclaimService.start(lifecycle);
-  // 日期模拟自动推进（默认关；仅对 simulationClock.autoAdvance=true 的非终态会话生效）
-  startSimulatedDayScheduler();
+  ttlCleanupService.start(lifecycle);
+  // 重型任务队列（Phase 2.4）：先注册 handler，再启动 worker（无注册 handler 时不启定时器）
+  registerLearningPathBackgroundJobHandlers();
+  registerTeachingMaterialBackgroundJobHandlers();
+  registerMaterialCollectionBackgroundJobHandlers();
+  registerPathGenerationBackgroundJobHandlers();
+  registerCoreRecoveryBackgroundJobHandlers();
+  registerDownstreamReplanBackgroundJobHandlers();
+  registerVirtualLabBackgroundJobHandlers();
+  installLearningPathJobDependencies();
+  installFollowupJobActions();
+  registerFollowupBackgroundJobHandlers();
+  // P1-8：队列 worker 不能在初始化前启动（Prompt seed/网关未就绪），改由 startOutboxWorker()
+  // 在 initializeGateway 之后调 startBackgroundJobWorkers()。
+  // 出站 RPM 限流配置对齐（平台全局 + 虚拟学习者专属两条通道）：平台级配置，始终启动
+  startRpmLimitSync();
+  // 虚拟实验室域（可选挂载）：ENABLE_VIRTUAL_LAB 关闭时不启动回收/日期模拟调度器
+  startVirtualLabSchedulers(lifecycle);
   // deadline 落后评估（不访问状态页的学习者也要被判落后；只评估+去重通知，不自动重排）
   startDeadlinePaceScheduler();
 }
 
 /**
- * 虚拟实验室启动恢复：
- * - 进程重启后内存自动驾驶循环已清空：复位 DB 中残留的 running/queued 僵尸态，避免永久阻塞重启；
- * - 运行期状态错位（如会话已终态但 autopilot 仍 running）也靠同一实现周期收敛；
- * - 重启后立即做一次「短周期收敛」：把重启前在跑、重启后已无驱动的虚拟会话从「假运行中」
- *   收敛掉（阈值默认 30min；硬阈值 24h 回收继续兜底）。仅虚拟实验室会话，不影响真实用户课堂；
- * - 出站 RPM 限流配置对齐（平台全局 + 虚拟学习者专属两条通道）。
+ * 虚拟实验室启动恢复（委托 modules/virtual-lab）：
+ * - 进程重启后复位残留的 running/queued 僵尸态、清理残留租约与在途收据；
+ * - 重启后立即做一次短周期收敛（仅虚拟会话）；
+ * - 启动 autopilot 周期对账。
+ * `ENABLE_VIRTUAL_LAB=false` 时入口内部直接跳过（零数据库写入）。
+ * RPM 限流配置对齐属于平台级配置，已移到 startMaintenanceSchedulers 中始终启动。
  */
 export async function runVirtualLabStartupRecovery(): Promise<void> {
-  // 先清进程重启残留的会话写租约：崩溃不会 release，10 分钟 TTL 内的残留会让
-  // 「重新拉起 autopilot」直接 409（2026-12-01 实证）。随后再对账僵尸自动驾驶状态。
-  await autopilotService.clearOrphanedLeases().catch((err) => {
-    logger.warn('[startup] 清理残留虚拟会话租约失败（不阻断启动）', {
+  await runVirtualLabStartupRecoveryEntry();
+  // 专题验课也是后台跑批：进程重启后 DB 里的 running 行没人收尾，
+  // 不对账的话抽屉会永远显示「跑批中」。
+  await failInterruptedValidationRuns().catch((err) => {
+    logger.warn('[startup] 专题验课僵尸运行对账失败（不阻断启动）', {
       error: err instanceof Error ? err.message : String(err),
     });
   });
-  // 同型问题、另一张表（2026-12-10 实证）：幂等收据停在 processing 时，同 key 请求会被
-  // 409 挡住直到 15 分钟 TTL 过期——重启后虚拟学习者干等约 8 分钟。租约清了，收据也得清。
-  await failOrphanedProcessingReceipts().catch((err) => {
-    logger.warn('[startup] 释放重启遗留的在途收据失败（不阻断启动）', {
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
-  await autopilotService.reconcileStaleRuns().catch((err) => {
-    logger.warn('[startup] 自动驾驶僵尸状态对账失败（不阻断启动）', {
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
-  autopilotService.startReconcileScheduler();
-  await virtualSessionReclaimService.runFastReclaimOnce().catch((err) => {
-    logger.warn('[startup] 虚拟会话短周期收敛失败（不阻断启动）', {
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
-  startRpmLimitSync();
 }
 
 /** 课后增强泳道拾取的事件类型（#144：与学习者线分开取数，不占主泳道的批处理时间） */
@@ -158,6 +171,9 @@ export function startOutboxWorker(): DurableOutboxWorker {
     ownsWakeListener: false,
   }));
   worker.start();
+  // P1-8：startup-sequence 在 initializeGateway 之后才调用本函数；后台任务队列 worker
+  // 同样必须在此启动（而不能在 startMaintenanceSchedulers 里提前 kick）。
+  startBackgroundJobWorkers();
   return worker;
 }
 
@@ -217,9 +233,11 @@ export function runDashboardGuidanceBackfill(): void {
 }
 
 /**
- * Token 成本缓存预热 + 周期刷新（2026-10-04 页面加载性能批）：延迟 20s 算一次默认口径进 5min TTL 缓存，
+ * Token 成本缓存预热 + 周期刷新（2026-10-04 页面加载性能批）：延迟 90s 算一次默认口径进 5min TTL 缓存，
  * 此后每 4 分钟后台刷新（< 5min TTL）→ 成本分析页恒命中缓存，消除 TTL 边界上的重算停顿（实测冷算 9.7s）；
  * 失败静默（用户访问成本分析页时自然重算，口径/新鲜度约束不变）。
+ * 2026-12-16：首次预热从 20s 错峰到 90s，与 overview 预热(25s)/冷读预热(65s) 分开，
+ * 避免 SQLite 单连接下多个重算任务同时排队阻塞用户请求。
  */
 export function runTokenCostCacheWarmup(): void {
   const refresh = (logFirst = false) => {
@@ -229,7 +247,7 @@ export function runTokenCostCacheWarmup(): void {
       if (logFirst) logger.info('Token 成本缓存预热完成', { days: 7, tokens: data.totals.tokens });
     });
   };
-  const timer = setTimeout(() => refresh(true), 20_000);
+  const timer = setTimeout(() => refresh(true), 90_000);
   timer.unref?.();
   const interval = setInterval(() => refresh(false), 4 * 60 * 1000);
   interval.unref?.();
@@ -263,6 +281,7 @@ export function runOverviewStatsCacheWarmup(): void {
  *   把 60 分钟新鲜度窗内到期的 281 人投影分批重建挪到后台（冷首触实测 ~2s）。
  */
 export function runAdminPageColdWarmup(): void {
+  // 65s 错峰：避开 overview 预热（25s 起，冷算可达 20s+）与 token 成本预热（90s 起）。
   const timer = setTimeout(() => {
     runBackgroundTask('admin.pages.cold-warmup', async () => {
       const [{ warmSkillListStatsCache }, { warmExecLogsStatsCache }, { learnerSnapshotRefreshService }] = await Promise.all([
@@ -275,16 +294,27 @@ export function runAdminPageColdWarmup(): void {
       await learnerSnapshotRefreshService.listForAdmin({ limit: 500 });
       logger.info('管理端页面冷读预热完成');
     });
-  }, 30_000);
+  }, 65_000);
   timer.unref?.();
 
-  // 执行日志默认视图缓存保活：60s force 刷新（读路径 SWR 兜底，条目 180s 才过期）；
-  // 夜批争抢下重算可长达数秒，force+SWR 保证用户请求永不为重算等待
+  // 执行日志默认视图缓存保活：120s force 刷新（读路径 SWR 兜底，条目 180s 才过期）；
+  // 夜批争抢下重算可长达数秒，force+SWR 保证用户请求永不为重算等待。
+  // 2026-12-16：60s→120s 降低后台重算占单连接的频率，仍早于 180s 过期留出重算窗口。
   const refresh = setInterval(() => {
     runBackgroundTask('admin.exec-logs.cache-refresh', async () => {
       const { refreshExecLogsCache } = await import('../routes/admin/platform');
       await refreshExecLogsCache();
     });
-  }, 60_000);
+  }, 120_000);
   refresh.unref?.();
+}
+
+/**
+ * 启动 durable 后台任务队列 worker（主泳道 + 课后跟进泳道）。
+ * P1-8：调用点必须在 Prompt seed 与 initializeGateway 之后（startOutboxWorker 内），
+ * 让重启积压任务能读到 ACTIVE prompt / 已水合的模型与网络配置。
+ */
+export function startBackgroundJobWorkers(): void {
+  backgroundJobWorker.start();
+  backgroundJobFollowupWorker.start();
 }

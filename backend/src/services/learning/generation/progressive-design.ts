@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 渐进式 stage 设计（活的 path 批次 D，2026-09-25）。
  *
@@ -15,16 +14,34 @@
  */
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
-import { runBackgroundTask } from '../../background-task-tracker.service';
+import { enqueueBackgroundJob } from '../../jobs/background-job.service';
+import { captureBackgroundJobContext } from '../../jobs/background-job.context';
+import type { StageDesignNextJobPayload } from '../../jobs/handlers/learning-path.jobs';
 import { ownerContextOverride } from './owner-context';
-import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
+import { learnerSnapshotRefreshService, listLearnerAcceptedCandidatesForReplan } from '../../learner/LearnerSnapshotRefreshService';
 import { parseSessionArtifacts } from '../../ai-teaching/checkpoint-shared';
+import {
+  buildEmergentCandidateFeed,
+  selectEmergentCandidatesForFeedFromRows,
+  EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
+  MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
+  type EmergentKcCandidateFeedItem,
+} from '../../../utils/emergent-kc-candidate-feed';
+import { applyEmergentFeedGate, logEmergentCaptureRaceMetric } from '../../../utils/emergent-kc-feed-gate-feed';
 
 /**
  * 渐进式 stage 设计开关（2026-11-18 起默认开启）。
  * 语义：创建时只设计 stage 1，stage N 完成后后台设计 N+1（带上一阶段真实学习信号）。
  * 显式 `PROGRESSIVE_STAGE_DESIGN=0|false` 可回到一次性全量设计（保留回滚路径）。
  */
+/**
+ * A10（学习者决定版）：重排/阶段设计读取学习者已采纳候选的统一入口（与上一阶段学习信号同源域，
+ * 复用本文件已存在的 learner import 线，不新增跨域 runtime import 计数）。
+ */
+export async function listAcceptedCandidatesForReplan(userId: string, pathId: string) {
+  return listLearnerAcceptedCandidatesForReplan(userId, pathId);
+}
+
 export function isProgressiveStageDesignEnabled(): boolean {
   const raw = String(process.env.PROGRESSIVE_STAGE_DESIGN ?? '').trim().toLowerCase();
   if (!raw) return true;
@@ -66,6 +83,11 @@ export interface PreviousStageOutcome {
   parkingLotTopics?: string[];
   /** 停车区里标记为先修缺口的条目（≤5，下一阶段先补） */
   prerequisitePatches?: string[];
+  /**
+   * 上一阶段课堂涌现的候选知识点（2026-12-20）：契约外新点 / 学生总结 / 教师补充等，
+   * 带原始 quote（≤5）。**仅是未验证候选**，不是已掌握事实；不得写进旧 coreKcs 或当验收已过。
+   */
+  emergentKcCandidates?: EmergentKcCandidateFeedItem[];
 }
 
 const SIGNAL_CAP = 5;
@@ -119,17 +141,17 @@ export function extractLessonReportSignals(
   };
   const normalize = (value: unknown) => String(value ?? '').trim().toLowerCase();
   for (const session of sessions) {
-    let teachingState: Record<string, any> | null = null;
+    let teachingState: Record<string, unknown> | null = null;
     try {
       const raw = session?.teachingState;
       teachingState = typeof raw === 'string'
-        ? JSON.parse(raw)
-        : (raw && typeof raw === 'object' ? raw as Record<string, any> : null);
+        ? JSON.parse(raw) as unknown as Record<string, unknown>
+        : (raw && typeof raw === 'object' ? raw as Record<string, unknown> : null);
     } catch {
       teachingState = null;
     }
-    const artifacts = parseSessionArtifacts(teachingState) as Record<string, any>;
-    const report = artifacts.lessonReport as Record<string, any> | undefined;
+    const artifacts = parseSessionArtifacts(teachingState);
+    const report = artifacts.lessonReport;
     if (!report) continue;
     for (const name of Array.isArray(report.missingKcs) ? report.missingKcs : []) {
       pushUnique(contractGapSet, name);
@@ -142,7 +164,7 @@ export function extractLessonReportSignals(
       const name = typeof kc?.name === 'string' ? kc.name.trim() : '';
       if (name && !independentNames.has(normalize(name))) pushUnique(weakKcSet, name);
     }
-    const exitTicket = report.exitTicket as Record<string, any> | undefined;
+    const exitTicket = report.exitTicket;
     if (exitTicket?.asked === true && exitTicket?.passed !== true) {
       pushUnique(exitTicketGapSet, exitTicket.conceptName);
     }
@@ -201,7 +223,7 @@ export async function buildPreviousStageOutcome(
             mode: 'tutor',
           },
           orderBy: { endTime: 'desc' },
-          take: 20,
+          take: 40,
           select: { id: true, taskId: true, wrapup: true, teachingState: true },
         })
       : [];
@@ -220,20 +242,74 @@ export async function buildPreviousStageOutcome(
     }
 
     const lessonReportSignals = extractLessonReportSignals(stageSessions);
+    const learnerSignals = extractLearnerSignals(knowledgeMemory, wrapup);
+    // 课堂涌现候选回流（2026-12-20）：只读 kc:emergent-candidate ledger，按上一阶段各课候选聚合，
+    // 仅带原话 quote 的条目进入设计输入；不读本课 coreKcs / 不改任何 gate 事实。
+    let emergentKcCandidates: EmergentKcCandidateFeedItem[] = [];
+    let droppedEmergentCandidates: Array<{ label: string }> = [];
+    if (stageSessions.length > 0) {
+      try {
+        const candidateRows = await prisma.learner_evidence.findMany({
+          where: {
+            userId,
+            pathId,
+            evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY,
+            sessionId: { in: stageSessions.map((session) => session.id) },
+          },
+          orderBy: { occurredAt: 'desc' },
+          take: 20,
+          select: { payload: true, taskId: true },
+        });
+        // 先按模型分诊字段过滤 relevance，再 label 身份去重，最后 cap 5；代码不做字面相似去重。
+        const candidatePool = buildEmergentCandidateFeed(candidateRows, 100);
+        const noveltyFiltered = selectEmergentCandidatesForFeedFromRows(candidateRows, {
+          allowedRelevance: ['next_stage'],
+          limit: 5,
+        });
+        emergentKcCandidates = noveltyFiltered.candidates;
+        droppedEmergentCandidates = noveltyFiltered.dropped;
+        // feed 级语义 gate（2026-12-20 调研 P0-3）：默认 shadow（只落 gate run，不改主 feed）；
+        // KC_EMERGENT_FEED_GATE=on 才按 LLM keep/duplicateOf 决策取原候选（candidateId 精确映射）；失败回退字段运输。
+        const gateApplied = await applyEmergentFeedGate({
+          target: {
+            kind: 'stage', pathId, stageNumber: previousStageNumber + 1, title: '下一阶段设计',
+            stillLearning: learnerSignals.stillLearning ?? [],
+          },
+          fieldFeed: emergentKcCandidates,
+          pool: candidatePool,
+          maxKeep: MAX_EMERGENT_KC_CANDIDATES_IN_FEED,
+          userId,
+        });
+        emergentKcCandidates = gateApplied.candidates;
+      } catch (error) {
+        logger.warn('[progressive-design] 涌现候选读取失败（best-effort，其他信号照常）', {
+          pathId,
+          userId,
+          previousStageNumber,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    // A12：detached-capture 竞态观察（只读、best-effort、内部吞错不阻塞设计）：
+    // 回看窗口内已结束的 tutor 课里，哪些既无候选行也无 run 判决行（pending/stale），记 info 指标。
+    if (stageSessions.length > 0) {
+      await logEmergentCaptureRaceMetric({ userId, pathId });
+    }
 
     const outcome: PreviousStageOutcome = {
       source: 'learner-snapshot',
       previousStageNumber,
-      ...extractLearnerSignals(knowledgeMemory, wrapup),
+      ...learnerSignals,
       // 课堂契约回流（2026-11-19）：未达成 KC / 独立证据缺口 / 终检未过 / 停车区先修补丁
       // 都作为「已发生的学习事实」进入下一阶段设计输入；无 lessonReport 的旧课不产生这些键。
       ...lessonReportSignals,
+      ...(emergentKcCandidates.length ? { emergentKcCandidates } : {}),
       // 动态规划（2026-10-17）：不只传「哪几个概念没掌握」，还传系统对下一阶段的建议方向
       // 与当前负荷档——path-task-design 据此决定坡度、补强位置与任务可调整性，而不是只看到
       // 一份概念清单后自行猜测该加速还是减速。
       ...((): Partial<PreviousStageOutcome> => {
         // 快照是学习者 agent 的账本投影，这三块由不同写入方维护，这里只取需要的字段
-        // （形状未知时按 unknown 收窄，避免 as any 把类型检查整段关掉）。
+        // （形状未知时按 unknown 收窄，避免宽泛断言把类型检查整段关掉）。
         const snapshotView = (snapshot || {}) as {
           replanSignal?: { recommendation?: unknown; reasonCodes?: unknown[] };
           dynamicState?: { fatigueRisk?: unknown };
@@ -275,6 +351,8 @@ export async function buildPreviousStageOutcome(
       exitTicketGaps: outcome.exitTicketGaps?.length || 0,
       parkingLot: outcome.parkingLotTopics?.length || 0,
       prerequisitePatches: outcome.prerequisitePatches?.length || 0,
+      emergentKcCandidates: outcome.emergentKcCandidates?.length || 0,
+      emergentDropped: droppedEmergentCandidates.length,
     });
     return outcome;
   } catch (error) {
@@ -290,7 +368,7 @@ export async function buildPreviousStageOutcome(
 
 /**
  * stage N 完成 → 后台设计 stage N+1（append-only，restrict 到该 stage）。
- * fire-and-forget：失败只记 warn——学习者可等冷启动兜底（到达未设计 stage 时同步触发）
+ * Durable 队列：失败按指数退避重试；学习者可等冷启动兜底（到达未设计 stage 时同步触发）
  * 或下次生成走库优先/重试链补齐。
  */
 export async function triggerNextStageDesign(
@@ -300,47 +378,29 @@ export async function triggerNextStageDesign(
   nextStageNumber: number,
   previousStageNumber: number
 ): Promise<void> {
-  runBackgroundTask('learning.path.stage-design-next', async () => {    const previousStageOutcome = await buildPreviousStageOutcome(pathId, userId, previousStageNumber);
-    const { createAndClaimGenerationRun } = await import('./run-lifecycle');
-    const { enrichLearningPathWithAnderson } = await import('./stage-enrichment');
-    const path = await prisma.learning_paths.findUnique({
-      where: { id: pathId },
-      select: { description: true, title: true, name: true, subject: true, userId: true, activeGenerationRunId: true },
+  const payload: StageDesignNextJobPayload = {
+    pathId,
+    userId,
+    nextMilestoneId,
+    nextStageNumber,
+    previousStageNumber,
+    context: captureBackgroundJobContext(await ownerContextOverride(userId)),
+  };
+  try {
+    // 幂等键 = 路径 × 目标阶段：同一 stage 的在途/成功任务只设计一次。
+    // 终态 failed 的旧行不会锁死重试（enqueueBackgroundJob 对 failed 幂等键会新建重试行）。
+    await enqueueBackgroundJob({
+      jobType: 'learning.path.stage-design-next',
+      dedupeKey: `learning.path.stage-design-next:${pathId}:${nextMilestoneId}`,
+      payload,
+      maxAttempts: 5,
     });
-    if (!path) return;
-    const run = await createAndClaimGenerationRun(
+  } catch (error) {
+    logger.warn('[progressive-design] 下一阶段设计入队失败（fail-open，等待冷启动/重试链补齐）', {
       pathId,
-      'stageDesign',
-      'stageDesign',
-      1,
-      'append-tasks',
-      path.activeGenerationRunId,
-      { milestoneIds: [nextMilestoneId] }
-    );
-    const { updatePathGenerationStatus } = await import('./run-lifecycle');
-    await updatePathGenerationStatus(pathId, {
-      stageDesign: 'processing',
-      lastError: null,
-      updatedAt: new Date().toISOString(),
-    }, run.id);
-    await enrichLearningPathWithAnderson(
-      pathId,
-      run.id,
-      {
-        userId,
-        description: path.description || path.title || path.name || '个性化学习路径',
-        subject: path.subject || undefined,
-        generationRunId: run.id,
-        userProfile: {},
-      },
-      null,
-      {
-        appendOnly: true,
-        progressive: true,
-        restrictMilestoneIds: [nextMilestoneId],
-        previousStageOutcome,
-      }
-    );
-    logger.info('[progressive-design] 下一阶段设计完成', { pathId, userId, nextStageNumber });
-  }, { pathId, userId, nextStageNumber }, await ownerContextOverride(userId));
+      userId,
+      nextStageNumber,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }

@@ -1,0 +1,9 @@
+/* 目标规划页样式（goal-conversation） · 入口（2026-12-16 CSS 拆包首批）
+ * 原单文件约 1755 行 / 104KB，按原顶层规则顺序拆为 4 个分片；
+ * 级联顺序由下面 @import 顺序决定，与原单文件等价。新增/修改规则请进对应分片，
+ * 不要在本入口追加规则；需要整表文本的测试/工具请走 test-utils/cssBundle.ts（展开 @import）。
+ */
+@import './styles/goal-conversation.part-01.css';
+@import './styles/goal-conversation.part-02.css';
+@import './styles/goal-conversation.part-03.css';
+@import './styles/goal-conversation.part-04.css';

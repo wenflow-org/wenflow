@@ -9,6 +9,14 @@
  *
  * `{{learnerId}}` / `{{pathId}}` / `{{taskId}}` / `{{sessionId}}` 由调用方注入；
  * 缺少上下文的详情页直接跳过，不生成 `/undefined` 这类假页面。
+ * - 管理端：`{{learnerId}}` 用于 /admin/people/:id，`{{pathId}}` 用于 /admin/learning-paths/:id
+ *   （路径深链适配层，解析后会换成对应会话座舱），`{{sessionId}}` 用于
+ *   /admin/learning-paths/real-sessions/:id?stage=path —— 这里的 id 是真实会话
+ *   （goal conversation，`gc_…`），不是教学会话 UUID；用户端 `{{sessionId}}` 仍是
+ *   评估页的课堂会话 UUID。两侧上下文可由调用方分别传入，互不污染。
+ * - 2026-12-18（B-F2）：矩阵只登记现行 canonical 路由；旧深链别名（orchestrator ?tab=routing|
+ *   governance、execution-logs ?tab=logs|trace、?tab=cost、skills?tab=run、system-settings?tab=addons、
+ *   `?view=&id=` 详情）不再入场——它们由 router 规范化到 canonical 地址，另有单测守住。
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

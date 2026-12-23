@@ -1,8 +1,13 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { resolve } from 'path';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, 'VITE_');
+  const devHost = env.VITE_DEV_HOST || '127.0.0.1';
+  const devApiTarget = env.VITE_DEV_API_TARGET || 'http://127.0.0.1:3001';
+
+  return {
   // element-plus 已整体移除（markup 与样式面先清零，本批删依赖、解析器与分包），仅保留 vue 插件
   plugins: [vue()],
   resolve: {
@@ -40,23 +45,33 @@ export default defineConfig({
       output: {
         // 函数形式分包:对象形式会把 Vite 的 __vitePreload 助手卷进具名分块,
         // 导致入口被 modulepreload mermaid/vendor-content(首屏强载 ~1MB 无关 JS)。
-        // mermaid/katex 不再具名:mermaid 本就是动态 import 自然独立成块(且按图类型再拆),
-        // katex 由默认算法收敛进共享 chunk,均不进首屏。
+        // mermaid 动态 import 自然独立成块并按图类型再拆，不进首屏。
+        // 2026-12-16 性能：把 base markdown（markdown-it + dompurify，纯气泡渲染用）与
+        // 重型内容渲染（katex/texmath/highlight 语言包）拆开——Goal 等只用 sanitize 的页面
+        // 不再下载整套 KaTeX/highlight（原 vendor-content 525KB）。
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
           if (/[\\/]node_modules[\\/](vue|vue-router|pinia|@vue)[\\/]/.test(id)) return 'vendor-vue';
-          if (/[\\/]node_modules[\\/](markdown-it|markdown-it-texmath|dompurify|highlight\.js)[\\/]/.test(id)) return 'vendor-content';
+          if (/[\\/]node_modules[\\/](markdown-it|dompurify)[\\/]/.test(id)) return 'vendor-markdown';
+          // KaTeX（数学公式）与 highlight.js（代码高亮）继续拆开：只用代码高亮的课堂气泡
+          // 页面不再下载整套 KaTeX；管理端 MarkdownRenderer 才同时加载两者。
+          if (/[\/]node_modules[\/](markdown-it-texmath|katex)[\/]/.test(id)) return 'vendor-katex';
+          if (/[\/]node_modules[\/]highlight\.js[\/]/.test(id)) return 'vendor-highlight';
           return undefined;
         }
       }
     }
   },
   server: {
-    host: '0.0.0.0',
+    // 默认只监听本机回环；LAN 真机调试由 `npm run dev -- -Lan` / VITE_DEV_HOST=0.0.0.0 显式开放。
+    host: devHost,
     port: 5173,
+    strictPort: true,
+    // 测试/校验进程会在工作区生成 .tmpdir；Windows 下文件句柄被占用会让 Vite watch 触发 EBUSY 崩溃。
+    watch: { ignored: ['**/*.tmpdir/**', '**/node_modules/**', '**/.git/**'] },
     proxy: {
       '/api': {
-        target: process.env.VITE_DEV_API_TARGET || 'http://localhost:3001',
+        target: devApiTarget,
         changeOrigin: false,
         /* 2026-11-29：把真实来源写进 X-Forwarded-For，后端配 TRUST_PROXY=127.0.0.1 后
            「管理后台访问范围（入站）」才能看到局域网来源，否则所有请求都被当成本机代理。 */
@@ -73,4 +88,5 @@ export default defineConfig({
       }
     }
   }
+  };
 });

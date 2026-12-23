@@ -29,7 +29,7 @@ import {
   isExtensionActive,
   shouldCompleteExtension,
   LEARN_EXTENSION_MAX_TURNS,
-} from '../simulation.learn.steps'
+} from '../../modules/virtual-lab/coordinators/simulation.learn.steps'
 
 const runtime = (overrides: Partial<{ active: boolean; turns: number; maxTurns: number }> = {}) => ({
   active: true,

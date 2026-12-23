@@ -22,7 +22,7 @@
 
 import express, { Request, Response } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { listAgentManifest } from '../../services/agent-manifest.service';
+import { listAgentManifest } from '../../services/agents/agent-manifest.service';
 import {
   accumulateCost,
   createCostBucket,
@@ -43,8 +43,9 @@ import {
   type CostScope,
 } from '../../services/cost/token-cost.service';
 import { logger } from '../../utils/logger';
-import { dayKeyOf, addDaysToDayKey, parseDayKeyStart, recentDaysStart } from '../../services/time/day-boundary';
+import { dayKeyOf, addDaysToDayKey, parseDayKeyStart, recentDaysStart, getAppTimeZone } from '../../services/time/day-boundary';
 import { getLlmRegistryStatus } from '../../config/models.config';
+import type { TokenCostScope } from '@wenflow/contracts';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -84,7 +85,7 @@ function parseDays(raw: unknown): number {
  * 解析账号口径（2026-12-02）：默认 all；非法值回落 all，不静默变成某个子集。
  * real = 非虚拟账号（含测试/审计，与总览「真实口径」一致），virtual = 虚拟学习者。
  */
-function parseScope(raw: unknown): CostScope {
+function parseScope(raw: unknown): TokenCostScope {
   return raw === 'real' || raw === 'virtual' ? raw : 'all';
 }
 
@@ -130,7 +131,12 @@ const TOKEN_CACHE_TTL_MS = 300_000;
 interface TokenDataResult {
   /* cacheSavedUsd（2026-12-04）：KPI 卡副指标「缓存省 ≈ $x」要分子；
      没有它，页面只能给总额，读者分不清便宜来自缓存还是模型本身便宜。 */
-  totals: CostBucket & { tokens: number; failed: number; cachedPromptTokens?: number; cacheSavedUsd?: number | null };
+  totals: CostBucket & {
+    tokens: number; failed: number; cachedPromptTokens?: number; cacheSavedUsd?: number | null;
+    /* 调用构成（2026-12-21 R12）：calls=全量行，pricedCalls/callsMissingPricing 只来自带 Token 的网关行；
+       显式拆分出无 Token 行，避免「已定价 87 / 未定价 0 / 总调用 214」看起来对不上账。 */
+    tokenCalls: number; nonTokenCalls: number; tokenFailed: number; nonTokenFailed: number;
+  };
   trend: Array<{
     date: string;
     tokens: number;
@@ -276,11 +282,17 @@ async function loadTokenData(days: number, scope: CostScope) {
   /* 缓存省下的金额（2026-12-04）：KPI 副指标。null = 没有可计价的缓存命中（不写 0 冒充）。 */
   let cacheSavedUsdTotal: number | null = null;
   const costTotals = createCostBucket();
+  /* 带 Token 的网关行（tokenGroups 的口径）累计调用/失败，用于把 totals 拆成
+     「有 Token（已定价 + 未定价）」与「无 Token」；calls/failed 仍是窗口全量行。 */
+  let tokenCallsTotal = 0;
+  let tokenFailedTotal = 0;
 
   for (const g of tokenGroups) {
     totalTokens += g.tokens;
     totalPrompt += g.promptTokens;
     totalCompletion += g.completionTokens;
+    tokenCallsTotal += g.calls;
+    tokenFailedTotal += g.failed;
 
     const umKey = `${g.userId ?? ''}\0${g.model ?? ''}`;
     const bucketCached = userModelCached.get(umKey) ?? 0;
@@ -369,6 +381,11 @@ async function loadTokenData(days: number, scope: CostScope) {
       pricingKnown: costTotals.pricingKnown,
       callsMissingPricing: costTotals.callsMissingPricing,
       pricedCalls: costTotals.pricedCalls,
+      // 调用构成：tokenCalls = pricedCalls + callsMissingPricing（同一批 tokenGroups）
+      tokenCalls: tokenCallsTotal,
+      nonTokenCalls: Math.max(0, windowTotals.calls - tokenCallsTotal),
+      tokenFailed: tokenFailedTotal,
+      nonTokenFailed: Math.max(0, windowTotals.failed - tokenFailedTotal),
       /* 缓存省额（2026-12-04）：命中部分「按输入全价应付 − 按缓存价实付」的差额合计。
          null = 窗口内没有可计价的缓存命中（前端据此不渲染副指标，而不是显示 ≈ $0）。 */
       cacheSavedUsd: cacheSavedUsdTotal,
@@ -413,11 +430,13 @@ function withPricing(rows: RankEntry[]): RankEntry[] {
 /**
  * GET /api/admin/token-cost/summary?days=7&scope=all|real|virtual
  */
-router.get('/summary', async (req: Request, res: Response) => {
+router.get('/summary', async (req: Request, res: Response, next) => {
   try {
     const days = parseDays(req.query.days);
     const scope = parseScope(req.query.scope);
     const data = await loadTokenDataCached(days, scope);
+    // 统计时刻与应用时区随摘要下发：前端不能再用浏览器日期标「今日」/「统计截至」。
+    const generatedAt = new Date();
     res.json({
       success: true,
       // 响应顶层：运维据此定位待补单价的模型（configuredModels / missingPricingModels）
@@ -425,28 +444,31 @@ router.get('/summary', async (req: Request, res: Response) => {
       data: {
         days,
         scope,
+        generatedAt: generatedAt.toISOString(),
+        todayKey: dayKeyOf(generatedAt),
+        timeZone: getAppTimeZone(),
         totals: data.totals,
         trend: data.trend,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('token-cost summary 失败:', error);
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
 /**
  * GET /api/admin/token-cost/by-skill?days=7&scope=all|real|virtual
  */
-router.get('/by-skill', async (req: Request, res: Response) => {
+router.get('/by-skill', async (req: Request, res: Response, next) => {
   try {
     const days = parseDays(req.query.days);
     const scope = parseScope(req.query.scope);
     const data = await loadTokenDataCached(days, scope);
     res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items: data.bySkill } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('token-cost by-skill 失败:', error);
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
@@ -455,7 +477,7 @@ router.get('/by-skill', async (req: Request, res: Response) => {
  * q（D13，2026-10-05）：按 用户ID / 昵称 / 邮箱 过滤（大小写不敏感），先在全量 byUser 上过滤再取 limit；
  * 无 q 时保持原行为（只 enrich Top-limit，避免无谓的全量用户信息查询）。
  */
-router.get('/by-user', async (req: Request, res: Response) => {
+router.get('/by-user', async (req: Request, res: Response, next) => {
   try {
     const days = parseDays(req.query.days);
     const scope = parseScope(req.query.scope);
@@ -490,24 +512,24 @@ router.get('/by-user', async (req: Request, res: Response) => {
     const items = matched.slice(0, limit);
 
     res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('token-cost by-user 失败:', error);
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
 /**
  * GET /api/admin/token-cost/by-model?days=7&scope=all|real|virtual
  */
-router.get('/by-model', async (req: Request, res: Response) => {
+router.get('/by-model', async (req: Request, res: Response, next) => {
   try {
     const days = parseDays(req.query.days);
     const scope = parseScope(req.query.scope);
     const data = await loadTokenDataCached(days, scope);
     res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items: data.byModel } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('token-cost by-model 失败:', error);
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 

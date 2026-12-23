@@ -19,6 +19,9 @@
  */
 export type ConditionalItemKind = 'rule' | 'constraint';
 
+export const CORE_RULE_SCOPES = ['session', 'path', 'turn'] as const;
+export type CoreRuleScope = (typeof CORE_RULE_SCOPES)[number];
+
 export interface ConditionalRule {
   /**
    * 条目正文里引用的输入字段路径（旧版按开头猜出来的键，供既有脚本/诊断按 key 取条目）。
@@ -27,6 +30,8 @@ export interface ConditionalRule {
   key: string;
   /** 显式条件（`〔when:…〕` 标记里的原文）；null = 旧版规则（按 key 判存在 / 走 overrides） */
   when: string | null;
+  /** 缓存作用域（可选；来自结构化 rule `{ when, scope, text }` 或 `〔when:...; scope:...〕`） */
+  scope?: CoreRuleScope | null;
   /** 来源段：rule = 执行规则，constraint = 边界约束 */
   kind: ConditionalItemKind;
   /** 条目正文（去掉编号/项目符号与标记） */
@@ -35,7 +40,18 @@ export interface ConditionalRule {
 
 const CONDITIONAL_RULE_LEAD = /^(?:若输入提供|如果输入提供|若 classroomEventContext)/;
 /** 显式条件标记：条目正文以此开头（〔〕 不是 YAML 指示符，plain scalar 可直接以它起头） */
-const CONDITIONAL_MARKER = /^〔when:(.*?)〕/;
+const CONDITIONAL_MARKER = /^〔when:(.*?)(?:;\s*scope:(session|path|turn))?〕/;
+
+/** 将结构化条件条目序列化为编译器标准标记前缀 */
+export function formatConditionalRuleMarker(
+  when: string,
+  text: string,
+  scope?: CoreRuleScope | null
+): string {
+  const cleanWhen = when.trim();
+  const cleanText = text.trim();
+  return scope ? `〔when:${cleanWhen}; scope:${scope}〕${cleanText}` : `〔when:${cleanWhen}〕${cleanText}`;
+}
 
 /** 参与切分的段：执行规则按编号切条，边界约束按项目符号切条 */
 const CONDITIONAL_SECTIONS: ReadonlyArray<{ heading: string; kind: ConditionalItemKind; itemStart: RegExp }> = [
@@ -241,6 +257,27 @@ function compileCondition(source: string): ConditionFn | null {
 
 const CONDITION_CACHE = new Map<string, ConditionFn | null>();
 
+/** 校验条件表达式语法是否合法 */
+export function validateConditionSyntax(when: string): boolean {
+  return compileCondition(when.trim()) !== null;
+}
+
+/** 提取条件表达式中的全部输入路径；语法非法时返回 null */
+export function extractConditionPaths(when: string): string[] | null {
+  const trimmed = when.trim();
+  const tokens = tokenizeCondition(trimmed);
+  if (!tokens || !compileCondition(trimmed)) return null;
+  const seen = new Set<string>();
+  const paths: string[] = [];
+  for (const token of tokens) {
+    if (token.type === 'path' && !seen.has(token.value)) {
+      seen.add(token.value);
+      paths.push(token.value);
+    }
+  }
+  return paths;
+}
+
 /** 单条显式条件的求值入口（也供测试/诊断直接调用）；语法不合法 → null */
 export function isConditionMet(when: string, input: unknown): boolean | null {
   let compiled = CONDITION_CACHE.get(when);
@@ -256,12 +293,14 @@ function classifyConditionalItem(body: string, kind: ConditionalItemKind): Condi
   const marker = body.match(CONDITIONAL_MARKER);
   if (marker) {
     const text = body.slice(marker[0].length).replace(/^\s+/, '');
+    const scope = (marker[2] as CoreRuleScope | undefined) ?? null;
     // key 从正文（而非标记）里抽：与旧版按开头猜出来的键保持一致，既有按 key 取条目的脚本不受影响；
     // 正文里没有路径时退回条件里的第一个路径（仅供诊断/按 key 取条目，判定一律以 when 为准）
     const textKey = extractRuleField(text);
     return {
       key: textKey || marker[1].match(/[A-Za-z_][\w]*(?:\.[\w]+)*/)?.[0] || '',
       when: marker[1].trim(),
+      scope,
       kind,
       text,
     };
@@ -309,6 +348,10 @@ export function splitConditionalRules(systemPrompt: string): { stable: string; r
       else resident.push(body);
     };
     for (let index = start + 1; index < end; index += 1) {
+      if (/^###\s/.test(lines[index])) {
+        flush();
+        break;
+      }
       const match = lines[index].match(section.itemStart);
       if (match) {
         flush();
@@ -358,4 +401,49 @@ export function selectApplicableItems(rules: ConditionalRule[], input: unknown):
 /** 本轮适用的条件条款正文（保持原顺序：执行规则在前、边界约束在后）。 */
 export function selectApplicableRules(rules: ConditionalRule[], input: unknown): string[] {
   return selectApplicableItems(rules, input).map((rule) => rule.text);
+}
+
+/**
+ * 提取条件条款引用的全部输入路径（用于前缀缓存分层：区分「整课恒定条款」与「逐回合变化条款」）。
+ * 显式标记按词法器抽取（不把引号字面量或 true/false/null 误当路径）；语法非法时返回空数组（保守判为动态）。
+ */
+export function extractRuleConditionPaths(rule: Pick<ConditionalRule, 'when' | 'key'>): string[] {
+  if (rule.when != null) {
+    const tokens = tokenizeCondition(rule.when);
+    if (!tokens || !compileCondition(rule.when)) return [];
+    return tokens
+      .filter((token): token is { type: 'path'; value: string } => token.type === 'path')
+      .map((token) => token.value);
+  }
+  return rule.key ? [rule.key] : [];
+}
+
+/**
+ * 将已命中的条件条款按「会话内恒定 / 逐回合可变」拆分为两桶（2026-12-13 前缀缓存优化）。
+ * 只有当一条条款引用的**全部**路径都满足 `isStablePath` 时才归入 `stable`（可并入 system 参与 KV 复用）；
+ * 任一路径可变或无法确定时一律留在 `dynamic`（保守兜底，绝不污染 system 前缀）。
+ */
+export function partitionConditionalItems(
+  items: readonly ConditionalRule[],
+  isStablePath: (path: string) => boolean
+): { stable: ConditionalRule[]; dynamic: ConditionalRule[] } {
+  const stable: ConditionalRule[] = [];
+  const dynamic: ConditionalRule[] = [];
+  for (const item of items) {
+    if (item.scope === 'session' || item.scope === 'path') {
+      stable.push(item);
+      continue;
+    }
+    if (item.scope === 'turn') {
+      dynamic.push(item);
+      continue;
+    }
+    const paths = extractRuleConditionPaths(item);
+    if (paths.length > 0 && paths.every(isStablePath)) {
+      stable.push(item);
+    } else {
+      dynamic.push(item);
+    }
+  }
+  return { stable, dynamic };
 }

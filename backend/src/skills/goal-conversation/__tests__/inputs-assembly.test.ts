@@ -9,7 +9,7 @@
  */
 
 import { buildGoalConversationUserPayload } from '../index'
-import { loadCoreFieldDeclarations } from '../../../services/skill-output-validator'
+import { loadCoreFieldDeclarations } from '../../../services/skill-registry/skill-output-validator'
 
 describe('goal-conversation inputs 声明与装配一致性', () => {
   it('声明的三个 inputs 均在实际 payload 中有对应注入', () => {
@@ -56,7 +56,7 @@ describe('goal-conversation inputs 声明与装配一致性', () => {
   })
 
   it('声明的沙盘键在注册表中合法', async () => {
-    const { validateSandboxPath } = await import('../../../services/agent-contract-view')
+    const { validateSandboxPath } = await import('../../../services/agents/agent-contract-view')
     expect(await validateSandboxPath('goal.collectedData.state')).toBeNull()
     expect(await validateSandboxPath('goal.collectedData.history')).toBeNull()
   })

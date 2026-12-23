@@ -14,11 +14,12 @@ import { logger } from '../../utils/logger';
 import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
+import type { LearnerReplanProjection } from '../../agents/profile-learner-model-agent/types';
 import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence, stripUnfoundedProblemAdvice } from '../../skills/teaching-wrapup';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { createDomainEvent } from '../../events/contracts';
 import { enqueueDomainEvent } from '../../events/outbox.repository';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
 import { classifyFinalizationError } from './FinalizationErrors';
 import { hasReliableSessionEvaluation, getSessionFinalizationState, mergeFinalTeachingState } from './SessionFinalizationPolicy';
@@ -64,6 +65,7 @@ import {
   hasLearnerTurn,
 } from './teaching-session-views';
 import { generateOpening } from './teaching-turn-engine';
+import { resolvePredictionWaitMs, waitWithinBudget } from './prediction-budget';
 import { buildLessonContract, type LessonContract, type LessonReport } from './lesson-contract';
 import { AI_TEACHING_AGENT_ID, requireTeachingRevision } from './teaching-turn-shared';
 import { conceptConsolidatorService } from '../learner/ConceptConsolidatorService';
@@ -85,7 +87,7 @@ import { memoryTraceService } from '../memory/memory-trace.service';
 import { reviewQuotaService } from '../memory/review-quota.service';
 import { reviewPlanService } from '../memory/review-plan.service';
 import { dashboardGuidanceSnapshotService } from '../learner/DashboardGuidanceSnapshotService';
-import { runBackgroundTask } from '../background-task-tracker.service';
+import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import type {
   SessionOpeningScene,
   SessionResumeMode,
@@ -201,7 +203,7 @@ export function logAbnormalSessionClosure(input: {
  */
 export function buildReplanAttributionEvidence(input: {
   wrapup: SessionWrapupArtifact;
-  learnerReplanProjection: any;
+  learnerReplanProjection: LearnerReplanProjection | null;
   nextMilestoneTitle?: string | null;
 }): ReplanAttributionEvidence[] {
   const { wrapup, learnerReplanProjection, nextMilestoneTitle } = input;
@@ -211,29 +213,30 @@ export function buildReplanAttributionEvidence(input: {
     if (trimmed) evidence.push({ id, kind, text: trimmed.slice(0, 120) });
   };
 
-  const topicSummary = (wrapup as any)?.summary?.topicSummary ?? (wrapup as any)?.topicSummary;
+  const topicSummary = wrapup.summary?.topicSummary
+    ?? (wrapup as unknown as { topicSummary?: unknown }).topicSummary;
   push('wrapup:summary', 'session_summary', String(topicSummary || ''));
-  const unresolved = Array.isArray((wrapup as any)?.progress?.stillLearning)
-    ? (wrapup as any).progress.stillLearning
+  const unresolved = Array.isArray(wrapup.progress?.stillLearning)
+    ? wrapup.progress.stillLearning
     : [];
   push('wrapup:still-learning', 'still_learning', unresolved.slice(0, 4).join('、'));
   // 本节已学会名单（2026-11-08 外评 #3）：归因只看不稳一路时，会产出与评估数据
   // 「2/2 已学会」当面打架的文案（「几个关键点还没稳」vs「全部学会」）。把已学会
   // 一起给到归因器，理由必须写清这种张力（哪几个是本课新学会、哪些旧点仍挂着）。
-  const newlyMastered = Array.isArray((wrapup as any)?.progress?.newlyMastered)
-    ? (wrapup as any).progress.newlyMastered
+  const newlyMastered = Array.isArray(wrapup.progress?.newlyMastered)
+    ? wrapup.progress.newlyMastered
     : [];
   push('wrapup:mastered', 'newly_mastered', newlyMastered.slice(0, 4).join('、'));
-  const confusions = Array.isArray((wrapup as any)?.evidence?.topConfusionPoints)
-    ? (wrapup as any).evidence.topConfusionPoints
+  const confusions = Array.isArray(wrapup.evidence?.topConfusionPoints)
+    ? wrapup.evidence.topConfusionPoints
     : [];
   push('wrapup:confusions', 'confusions', confusions.slice(0, 4).join('、'));
-  const movedToReview = Array.isArray((wrapup as any)?.progress?.movedToReview)
-    ? (wrapup as any).progress.movedToReview
+  const movedToReview = Array.isArray(wrapup.progress?.movedToReview)
+    ? wrapup.progress.movedToReview
     : [];
   push('wrapup:moved-to-review', 'moved_to_review', movedToReview.slice(0, 4).join('、'));
 
-  const evaluation = (wrapup as any)?.evaluation;
+  const evaluation = wrapup.evaluation;
   if (evaluation) {
     push('signal:metrics', 'session_metrics',
       `sessionKtl=${evaluation.sessionKtl ?? '—'} sessionLss=${evaluation.sessionLss ?? '—'} sessionLf=${evaluation.sessionLf ?? '—'}`);
@@ -246,7 +249,7 @@ export function buildReplanAttributionEvidence(input: {
   push('signal:struggling', 'struggling_concepts',
     (learnerReplanProjection?.mastery?.strugglingConcepts ?? []).slice(0, 6).join('、'));
   push('signal:gaps', 'prerequisite_gaps',
-    (learnerReplanProjection?.risk?.prerequisiteGaps ?? []).slice(0, 4).map((gap: any) => `${gap.label}( ${gap.severity} )`).join('、'));
+    (learnerReplanProjection?.risk?.prerequisiteGaps ?? []).slice(0, 4).map((gap) => `${gap.label}( ${gap.severity} )`).join('、'));
   push('path:next-milestone', 'next_milestone', String(nextMilestoneTitle || ''));
   return evidence;
 }
@@ -264,7 +267,7 @@ export async function recordTaskDifficultyAnchor(
       pathId: context.learningPathId ?? null,
       milestoneId: context.milestoneId ?? null,
       sessionId,
-      occurredAt: simulatedNowOr(),
+      occurredAt: now(),
       baseline: decision.baseline,
       adjusted: decision.adjusted,
       direction: decision.direction,
@@ -296,6 +299,8 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
   topic: string;
   startTime: Date;
   welcomeMessage: string;
+  /** 本课真实预计学习时长（分钟，subtasks.estimatedMinutes；缺失为 null，不编造） */
+  estimatedMinutes?: number | null;
   opening: TeachingOpening;
   knowledgePoints: KnowledgePointStatus[];
   mode: SessionResumeMode;
@@ -306,7 +311,12 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
   lessonContract?: LessonContract | null;
   scene?: SessionOpeningScene;
 }> {
-  const context = await buildTeachingScenarioContext(input.userId, input.taskId, null);
+  // 预测只是开场软提示：不再在 startSession 里同步等满 15s；只给一个软预算，超时照常开场。
+  const context = await buildTeachingScenarioContext(input.userId, input.taskId, null, undefined, { deferPrediction: true });
+  const predictionWithinBudget = waitWithinBudget(
+    (context as typeof context & { pendingLearnerPrediction?: Promise<void> }).pendingLearnerPrediction ?? Promise.resolve(),
+    resolvePredictionWaitMs(),
+  );
   const seededKnowledgeState = cloneKnowledgePoints(context.taskKnowledgeSeeds);
   // 课堂契约（2026-11-19）：建课时冻结「最低必须完成集」，模型之后不能改。
   const lessonContract: LessonContract = buildLessonContract(context);
@@ -410,7 +420,7 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
     try {
       const previousSession = claim.session;
       const sessionArtifacts = parseSessionArtifacts(previousSession.teachingState);
-      const resumedContext = await buildTeachingScenarioContext(input.userId, input.taskId, previousSession);
+      const resumedContext = await buildTeachingScenarioContext(input.userId, input.taskId, previousSession, undefined, { deferPrediction: true });
       const effectiveInitialKnowledgeState = cloneKnowledgePoints(
         Array.isArray(sessionArtifacts.initialKnowledgeState) && sessionArtifacts.initialKnowledgeState.length > 0
           ? sessionArtifacts.initialKnowledgeState
@@ -457,6 +467,7 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
         subject: previousSession.subject,
         topic: previousSession.topic,
         startTime: previousSession.startTime,
+        estimatedMinutes: resumedContext.taskEstimatedMinutes ?? null,
         welcomeMessage: previousSession.messages[0]?.content || composeWelcome(opening),
         opening,
         knowledgePoints: normalizeKnowledgePoints(resumedKnowledgeState),
@@ -479,6 +490,7 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
   const initLeaseGuard = new TeachingOperationLeaseGuard(sessionId, operationId);
   initLeaseGuard.start();
   try {
+    await predictionWithinBudget;
     const opening = await generateOpening(context);
     const welcomeMessage = composeWelcome(opening);
     /* 开场白落库**只存 message 正文，不再把 question 拼进去**（2026-11-02 走查实锤）：
@@ -503,7 +515,8 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
           quickReplies: opening.quickReplies,
           ...(openingQuestionForPanel ? { question: opening.question } : {}),
           ...(opening.material ? { openingMaterial: opening.material } : {}),
-        }
+        },
+        ...(opening.figure ? { figures: [opening.figure] } : {}),
       }
     ];
     const teachingState = {
@@ -592,6 +605,7 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
       subject: session.subject,
       topic: session.topic,
       startTime: session.startTime,
+      estimatedMinutes: context.taskEstimatedMinutes ?? null,
       welcomeMessage,
       opening,
       knowledgePoints: normalizeKnowledgePoints(seededKnowledgeState),
@@ -622,5 +636,3 @@ export { endSession } from './teaching-session-end';
 
 import { loadRetrievabilityHints } from './retention-hints';
 export { loadRetrievabilityHints };
-
-

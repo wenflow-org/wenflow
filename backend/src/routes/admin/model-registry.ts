@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { getModelRegistryOverview } from '../../services/model-registry.service';
+import { getModelRegistryOverview } from '../../services/agents/model-registry.service';
+import { AppError, isAppError } from '../../core/app-error';
 
 const router = Router();
 
@@ -15,15 +16,16 @@ const router = Router();
  *
  * 模型能力的唯一写源仍是 `config/models.config.ts`；本接口不提供写操作。
  */
-router.get('/', async (_req, res) => {
+router.get('/', async (_req, res, next) => {
   try {
     const data = await getModelRegistryOverview();
     res.json({ success: true, data });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : String(error)
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : String(error), { status: 500, expose: true }));
   }
 });
 

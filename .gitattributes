@@ -1,6 +1,11 @@
 # Shell scripts must use LF line endings for Linux/Docker compatibility
 *.sh text eol=lf
 
+# Docker build inputs must use LF: CRLF in .dockerignore breaks ignore matching on Windows
+/.gitattributes text eol=lf
+/.dockerignore text eol=lf
+Dockerfile* text eol=lf
+
 # 自动生成的沙盘说明书：健康中心按字节比对（LF），Windows autocrlf 检出为 CRLF
 # 会导致 snapshots 检查误报 drifted；强制 LF 保持与生成器输出一致
 /prompts/agent-snapshots.md text eol=lf
@@ -11,3 +16,8 @@
 /doc/PIPELINE_MAP.md text eol=lf
 /doc/PIPELINE_PROMPTS.md text eol=lf
 /doc/pipeline-map.json text eol=lf
+
+# Agent 自述手册：`prompts:self-intro:check` 按字节比对，生成器写 LF。
+# 与上面两条同因（2026-12-09 在合并后的工作树复现）：Windows autocrlf 检出为 CRLF，
+# `--check` 恒定报漂移，而重新生成后 `git diff` 又是空的。
+/prompts/AGENTS_SELF_INTRO.md text eol=lf

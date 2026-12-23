@@ -37,11 +37,15 @@ export const refreshTokenExpiry = (): Date => new Date(Date.now() + REFRESH_TOKE
 export const registerUserSession = async (
   userId: string,
   refreshToken: string,
-  tokenVersion: number
+  tokenVersion: number,
+  sessionId?: string
 ): Promise<void> => {
   try {
     await prisma.user_sessions.create({
       data: {
+        // F-03：登录/注册时由 auth.service 预生成会话 id，并写入 access/refresh 的 sid 声明；
+        // 未传时沿用数据库默认 uuid（兼容旧调用与测试）。
+        ...(sessionId ? { id: sessionId } : {}),
         userId,
         tokenHash: hashRefreshToken(refreshToken),
         tokenVersion,
@@ -142,6 +146,45 @@ export const rotateUserSession = async (
 
   // 3) 未登记令牌：拒绝，维持「每个可用的 refresh token 都有会话行」不变量
   return 'unknown-token';
+};
+
+/**
+ * F-03：access token 的会话有效性校验（仅对带 sid 的 access token 调用）。
+ * 要求会话行存在、归属一致、未登出/未吊销、未过期，且 tokenVersion 与令牌一致。
+ * 任何一项不满足都 fail-closed 返回 false。
+ */
+export const isUserSessionActive = async (
+  userId: string,
+  sessionId: string,
+  tokenVersion?: number
+): Promise<boolean> => {
+  try {
+    const session = await prisma.user_sessions.findUnique({
+      where: { id: sessionId },
+      select: { userId: true, revokedAt: true, expiresAt: true, tokenVersion: true },
+    });
+    if (!session) return false;
+    if (session.userId !== userId || session.revokedAt !== null) return false;
+    if (session.expiresAt.getTime() <= Date.now()) return false;
+    if (typeof tokenVersion === 'number' && session.tokenVersion !== tokenVersion) return false;
+    return true;
+  } catch (error) {
+    // 查询失败不放行：带 sid 的令牌在无法确认会话状态时按失效处理（调用方仍记录错误）。
+    logger.error('[user-session] 校验会话有效性失败（按失效处理）:', error);
+    return false;
+  }
+};
+
+/** 登出：按 access sid 吊销当前会话（用于登出请求只带 access、无 refresh Cookie 时的兜底） */
+export const revokeUserSessionById = async (sessionId: string, userId: string): Promise<void> => {
+  try {
+    await prisma.user_sessions.updateMany({
+      where: { id: sessionId, userId, revokedAt: null },
+      data: { revokedAt: new Date() }
+    });
+  } catch (error) {
+    logger.error('[user-session] 按会话 id 吊销失败:', error);
+  }
 };
 
 /** 登出：按令牌吊销当前会话（未登记令牌静默跳过；失败不阻断登出） */

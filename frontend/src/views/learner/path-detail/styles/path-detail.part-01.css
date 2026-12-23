@@ -1,0 +1,431 @@
+/* 分片来源：frontend/src/views/learner/path-detail/path-detail.css（拆分前原始顺序段；学习路径详情页样式（path-detail）） */
+/* 学习路径详情页样式（2026-12 拆分自 views/learner/V2LearningPathDetail.vue 的 4 个 scoped 样式块）
+ * 拆分后 Hero / 阶段任务 / 路径说明弹层 / 调整弹窗 / 全文阅读器分别下沉到 path-detail/ 子组件，
+ * 样式随之集中到本表（声明逐字未改）。为避免 scoped 作用域消失后的全局泄漏：
+ *   - 页面内规则统一以 .detail 限定；
+ *   - Teleport 到 body 的弹层以 .detail-portal 限定（遮罩自身用 .detail-portal.xxx 复合选择器）；
+ *   - 全文阅读器以 .reader 命名空间限定；
+ *   - .card / .kicker / .tag 同时服务于页面与弹层，用 :is(.detail, .detail-portal) 限定。
+ * 主 SFC 通过 import './path-detail/path-detail.css' 引入，不再保留内联样式块。 */
+
+/* wrapper 沉底：AI 提示与页脚一起贴近底部 */
+.detail__foot { margin-top: auto; }
+.detail__ai-note {
+  display: flex; justify-content: center;
+  padding: 10px 28px 4px;
+}
+.detail__ai-note :deep(.ai-note) { font-size: calc(12px * var(--mk-fs-scale)); }
+
+.detail__main {
+  max-width: 1080px; margin: 0 auto;
+  padding: 20px 28px 48px;
+  /* 2026-12-09 多分辨率走查：隐式列按内容 min-content 撑宽，阶段列表里一行长串把这一列
+     顶到 1843px，max-width 形同虚设——1440 视口实测横向溢出 561px、1920 溢出 179px，
+     而 390 下只是被外壳 overflow:hidden 裁掉。显式 minmax(0,1fr) 让列宽跟随容器。 */
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4);
+}
+.detail .crumbs { display: flex; align-items: center; gap: var(--wf-space-2); font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); min-width: 0; }
+/* 电脑档热区 36px（2026-10-08 走查 #64）：padding 5px 0 实测 61×30，低于仓库 36px 硬线；
+   手机档已由文末媒体查询抬到 44px，两档不一致。补 min-height，配色/字号不动。 */
+.detail .crumbs__back { font-weight: 600; color: var(--muted); cursor: pointer; padding: 5px 0; display: inline-flex; align-items: center; min-height: 36px; }
+.detail .crumbs__back:hover { color: var(--blue-deep); }
+.detail .crumbs__toggle { flex: 0 0 auto; margin-left: auto; }
+
+:is(.detail, .detail-portal) .card {
+  background: var(--surface);
+  /* 2026-12-16 1.2 一致性：与学习台/路径列表同档——平面 1px solid var(--line) + 0 阴影。 */
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-xl);
+  box-shadow: none;
+}
+/* 2026-12-16 封板审计回归：上面这条平面规则会连带命中 Teleport 到 .detail-portal 的两个
+   模态本体（路径说明 .side-modal、调整路径 .adjust-dialog 都带 .card）。它们是弹层，
+   按 DESIGN_SYSTEM_CONTRACT 必须保留模态阴影；用更高优先级（0,3,0）单独恢复。 */
+.detail-portal .side-modal.card {
+  box-shadow: var(--wf-shadow-modal);
+}
+.detail-portal .adjust-dialog.card {
+  box-shadow: var(--wf-shadow-modal);
+}
+:is(.detail, .detail-portal) .kicker { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: .06em; color: var(--blue-deep); }
+/* 状态标签（2026-11-06 §1 标签规范）：非点击类标签禁「全圆胶囊 + 大内边距」，
+   收敛为紧凑小方签——高 22px、内边距 1px 6px、半径 6px（--wf-radius-sm）、
+   12px 常规偏中字重（原 800 过重），柔和半透明底、无描边。 */
+.detail .badge {
+  display: inline-flex; align-items: center;
+  height: 22px; padding: 1px 6px;
+  border-radius: var(--wf-radius-sm);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
+  border: 0;
+}
+.detail .badge--blue { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
+.detail .badge--muted { color: var(--muted); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+
+.detail .hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--wf-space-6); padding: 26px 28px; align-items: center; }
+.detail .hero__tags { display: flex; align-items: center; gap: 10px; }
+.detail .hero h1 { margin: 8px 0 6px; font-size: calc(20px * var(--mk-fs-scale)); letter-spacing: -0.01em; }
+/* 描述性正文（2026-11-06 §4）：常规字重 400（未声明即默认）+ 行高 1.5 */
+.detail .hero p { margin: 0; font-size: calc(14px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
+/* Hero 描述：默认 3 行截断，展开后完整显示（老数据无 summary 时兜底原文，避免整段糊屏） */
+.detail .hero__desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.detail .hero__desc--expanded { display: block; overflow: visible; }
+.detail .hero__desc-toggle {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue-deep);
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+/* 指标一行 meta（批18）：去卡片框，值+标签同基线排列——hero 右侧已有进度环，
+   这些辅助计数不该再各占一个盒子（KPI 盒子墙观感） */
+.detail .hero__metrics { display: flex; gap: 18px; margin-top: 14px; flex-wrap: wrap; }
+.detail .metric {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  padding: 0; background: none; border: 0;
+  font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint);
+}
+.detail .metric b { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); font-variant-numeric: tabular-nums; }
+.detail .hero__actions { display: flex; gap: var(--wf-space-3); margin-top: 18px; flex-wrap: wrap; align-items: center; }
+/* 已完成说明（2026-11-11 走查）：状态不再是按钮；说明与「查看学习记录」文字链同排，
+   窄屏整体换行，不挤压「调整路径」。 */
+.detail .hero__done { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: calc(13px * var(--mk-fs-scale)); }
+.detail .hero__done-state { color: var(--muted); }
+.detail .hero__done-link { color: var(--blue-deep); font-weight: 700; text-decoration: none; }
+.detail .hero__done-link:hover { text-decoration: underline; }
+/* 主/次按钮不再在本页复制一份：本文件曾自带 .btn-primary（11px 22px / 16px 圆角 / 14px 字，
+   实测约 39px 高）与 .btn-ghost 副本，与 .card / .adjust-dialog 的 16px 圆角同档，正是 §1
+   要消除的「内层与外层同圆角 + 肥大」；且页内 scoped 副本晚于入口样式表加载，会把
+   v2.css 已统一的控件档（32px / 0 14px / --wf-radius-md / 13px，移动档 44px）压回去。
+   删除副本后由 v2.css「SPEC §1 控件档」唯一承载，hero、生成失败横幅、调整弹窗页脚同规格。 */
+.detail .hero__ring { position: relative; width: 120px; height: 120px; }
+/* svg 铺满容器而不是写死 120：窄屏容器收到 96 时，写死宽高的 svg 会被裁成 96×120、
+   环图与居中文字错位（2026-10-15 移动端重设计实测）。 */
+.detail .hero__ring-svg { display: block; width: 100%; height: 100%; }
+.detail .progress-track { stroke: var(--mk-surface-2); }
+.detail .hero__ring circle[stroke="url(#v2ringGrad)"] { transition: stroke-dashoffset .6s ease; }
+.detail .hero__ring-text {
+  position: absolute; inset: 0;
+  display: grid; place-content: center; text-align: center; gap: 2px;
+}
+/* 22 → 20：数字档 */
+.detail .hero__ring-text b { font-size: calc(20px * var(--mk-fs-scale)); }
+.detail .hero__ring-text small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+
+/* 2026-11-25 单栏化：右栏依据型信息收进「路径说明」弹层，主列吃满 1080px */
+.detail__grid { display: block; }
+.detail .stages { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-3); scroll-margin-top: 76px; }
+
+.detail .stages__empty {
+  padding: 28px 24px;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.detail .stages__empty strong {
+  font-size: calc(15px * var(--mk-fs-scale));
+  color: var(--ink);
+}
+.detail .stages__empty p {
+  margin: 0;
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.detail .stage { overflow: hidden; }
+.detail .stage__head {
+  display: grid; grid-template-columns: 34px 1fr auto 24px;
+  align-items: center; gap: var(--wf-space-3);
+  width: 100%;
+  padding: 15px 18px;
+  background: transparent; border: 0;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.detail .stage__no {
+  width: 30px; height: 30px; border-radius: var(--wf-radius-lg);
+  background: var(--canvas); color: var(--faint);
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800;
+  display: grid; place-items: center;
+}
+.detail .stage__no--done { background: var(--green); color: var(--text-on-primary); }
+.detail .stage__no--current { background: var(--blue); color: var(--text-on-primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 13%, transparent); }
+.detail .stage__title strong { display: block; font-size: calc(15px * var(--mk-fs-scale)); }
+/* 「学完能拿到」是一整句承诺，12px 灰字读不清（2026-12-03 多分辨率走查 P2-1）：抬到 13px */
+.detail .stage__title small { display: block; margin-top: 2px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); }
+/* 折叠态保留 1 行概要（2026-11-29 用户走查）：编号 + 标题 + 一行说明 + 右侧状态，
+   不展开也知道这阶段学什么；原先 2026-11-25 的整行隐藏让待解锁阶段只剩一个标题。
+   仍是单行截断，避免两行验收细则把折叠卡重新撑高。 */
+.detail .stage:not(.stage--open) .stage__title > small {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* 2026-11-30 走查：待解锁阶段折叠态只留标题 + 锁定标记；
+   整行满宽灰字说明收进展开态，折叠卡不再铺半屏小字。
+   2026-12-18 C-04：锁定标记由「待解锁」文字改为锁图标（读屏文字保留 visually-hidden），
+   不再与阶段体提示、逐任务原因三处复读。 */
+.detail .stage--todo:not(.stage--open) .stage__title > small { display: none; }
+.detail .stage__prog { display: inline-flex; align-items: center; gap: 4px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--muted); }
+.detail .stage__prog-lock { display: block; flex: 0 0 auto; opacity: .72; }
+.detail .stage--current .stage__prog { color: var(--blue-deep); }
+.detail .stage__chev { color: var(--faint); font-size: calc(15px * var(--mk-fs-scale)); transition: transform .18s ease; justify-self: end; }
+.detail .stage__chev--open { transform: rotate(180deg); }
+
+.detail .stage__body {
+  display: grid; grid-template-rows: 0fr;
+  border-top: 1px solid transparent;
+  transition: grid-template-rows 0.32s cubic-bezier(0.32, 0.72, 0.24, 1), border-color 0.24s ease;
+}
+.detail .stage__body--open { grid-template-rows: 1fr; border-top-color: var(--line); }
+.detail .stage__body-inner {
+  overflow: hidden; min-height: 0;
+  padding: 0 12px;
+  display: grid; gap: var(--wf-space-1);
+  opacity: 0;
+  transition: opacity 0.22s ease, padding 0.32s cubic-bezier(0.32, 0.72, 0.24, 1);
+}
+.detail .stage__body--open .stage__body-inner { padding: 8px 12px 12px; opacity: 1; }
+.detail .task {
+  /* 两行结构（2026-11-06 定稿）：第一行「图标 + 完整标题」（标题独占整宽，不被按钮挤压）；
+     第二行 .task__line 左放时长属性、右放操作按钮。 */
+  display: grid; grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start; gap: 4px 11px;
+  padding: 9px 10px;
+  border-radius: var(--wf-radius-lg); /* 圆角阶梯：面板 */
+  border: 1px solid transparent;
+}
+.detail .task__body { grid-column: 2; min-width: 0; }
+/* 第二行：两端对齐；装不下时按钮整枚换行，靠 margin-left:auto 仍贴右缘 */
+.detail .task__line {
+  grid-column: 2;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--wf-space-2); flex-wrap: wrap;
+  margin-top: 2px;
+}
+/* 时长属性（左）：类型标签 + 时长，与右侧操作按钮同基线 */
+/* 属性行（左）：类型 · 时长 · 引用签同一行，窄屏自动折行 */
+.detail .task__meta {
+  min-width: 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px;
+}
+/* 行内引用签（2026-11-06 二次走查）：贴着属性行，不再独占一行；
+   前置一个「·」把它和「约 45 分钟」隔开，与原型写法一致 */
+.detail .task__meta .material-ref--inline:first-of-type::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--faint);
+}
+.detail .material-ref--inline { margin: 0; padding: 0; }
+.detail .task__ops {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-2);
+  margin-left: auto;
+}
+/* #64 P-39：任务微调入口（只在校验通过的任务上出现）
+   尺寸（2026-11-06 §1 内嵌按钮）：高 32px、圆角 8px（卡面 16px 的同心内档）、12px 字号 */
+.detail .task__edit {
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted);
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--wf-radius-md); padding: 0 11px; height: 32px;
+  display: inline-flex; align-items: center;
+  cursor: pointer;
+}
+.detail .task__edit:hover, .detail .task__edit[aria-expanded="true"] { color: var(--blue); }
+
+/* ---------- 任务微调抽屉（2026-11-06 二次走查重构） ----------
+   原先它是任务卡**外面**的一个虚线框（夹在任务 1 与任务 2 之间），既不归属任何任务、
+   又读作「未完成占位」；内部 6 个控件挤一排，红色「删除」与「插入」只隔 6px。
+   现在：收进任务卡内部（grid-column 1/-1 整宽）、底部一条细分割线表示「正在微调这一条」，
+   并拆成上下两行——第一行时长步进器 + 右端删除，第二行插入（独占整行，远离删除键）。
+   分割线用 color-mix(--ink 8%) 而不是写死的 rgba(255,255,255,.08)：后者在亮色主题下
+   是一条看不见的白线，暗色才对。 */
+.detail .task-edit {
+  grid-column: 1 / -1;
+  display: grid; gap: var(--wf-space-2);
+  margin-top: 8px; padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
+}
+.detail .task-edit__row { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
+.detail .task-edit__row--split { justify-content: space-between; }
+/* 删除是这条抽屉里唯一的破坏性动作：独立在右端，与下面的「插入」上下错开 */
+.detail .task-edit__danger {
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); height: 32px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 5px;
+  border-radius: var(--wf-radius-md);
+  border: 1px solid color-mix(in srgb, var(--red) 30%, var(--line));
+  background: transparent; color: var(--red-ink); cursor: pointer;
+}
+.detail .task-edit__danger:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 8%, transparent); }
+.detail .task-edit__danger:disabled { opacity: .55; cursor: not-allowed; }
+/* 插入：组合输入框占满整行，插入键内嵌在右端（不额外吃一行） */
+.detail .task-edit__insert {
+  display: flex; align-items: stretch; min-height: 32px;
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
+  background: var(--surface); overflow: hidden;
+}
+.detail .task-edit__insert:focus-within { border-color: var(--blue); box-shadow: var(--mk-focus-ring); }
+.detail .task-edit__plus { display: inline-flex; align-items: center; padding-left: 9px; color: var(--faint); }
+.detail .task-edit__input {
+  flex: 1 1 auto; min-width: 0;
+  padding: 0 8px; border: 0; background: none;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); color: var(--ink);
+}
+.detail .task-edit__input::placeholder { color: var(--faint); }
+.detail .task-edit__input:focus { outline: none; }
+.detail .task-edit__submit {
+  flex: none; padding: 0 14px;
+  border: 0; border-left: 1px solid var(--line);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep);
+  cursor: pointer;
+}
+.detail .task-edit__submit:hover:not(:disabled) { background: color-mix(in srgb, var(--blue) 16%, transparent); }
+.detail .task-edit__submit:disabled { color: var(--faint); background: transparent; cursor: not-allowed; }
+.detail .task--current { background: color-mix(in srgb, var(--blue) 6%, transparent); border-color: color-mix(in srgb, var(--blue) 20%, transparent); }
+/* 锁定态（2026-10-08 走查 #65）：原 `.task--locked { opacity: .62 }` 把整行连文字一起压暗，
+   --faint 对卡面只剩 2.45:1（亮）/ 2.91:1（暗），任务名与「待解锁」读不清；
+   改为弱化只做在图标上，正文保持 token 原色（--faint 亮 5.07:1 / 暗 5.29:1）。 */
+.detail .task__icon {
+  width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center;
+}
+.detail .task--completed .task__icon { background: var(--green); color: var(--text-on-primary); }
+.detail .task--current .task__icon { border: 2px solid var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 14%, transparent); }
+.detail .task--todo .task__icon { border: 2px dashed color-mix(in srgb, var(--blue) 15%, var(--line)); }
+.detail .task--locked .task__icon { color: var(--faint); background: var(--canvas); opacity: .62; }
+.detail .task__kcs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.detail .task__kc {
+  font-size: var(--mk-fs-micro); line-height: 1; padding: 4px 7px; border-radius: var(--wf-radius-pill);
+  /* 2026-11-25 走查：KC 是任务的二级属性，不再用高饱和蓝底抢「任务标题/开始学习」的焦点 */
+  color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  white-space: nowrap;
+}
+/* 2026-11-30 走查：知识点是静态属性，不再跟随当前任务变蓝——
+   浅灰底 + 深灰字，蓝色只留给「开始学习」这类行动。 */
+/* 「+N」折叠标：同色系但更淡，读作计数而不是第 4 个概念 */
+.detail .task__kc--more { cursor: default; color: var(--faint); background: transparent; border-style: dashed; }
+/* 2026-11-25 走查：交付物从大色块收成一行，不再和右栏/设计意图复读整段 */
+.detail .hero__deliverable {
+  margin-top: 12px; display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0;
+}
+.detail .hero__deliverable-tag { flex: 0 0 auto; font-size: var(--mk-fs-micro); font-weight: 800; letter-spacing: .04em; color: var(--blue-deep); }
+.detail .hero__deliverable-line {
+  margin: 0; min-width: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted);
+  /* 2026-11-30 走查：单行截断会停在「……补齐条件，函数...」这种半句话上；
+     放宽到两行，仍保留完整 title 兜底。 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+}
+/* 展开态：解除 clamp（与 .hero__desc--expanded 同构）。
+   2026-12-02 曾用 media query 在 390 档放宽到 3 行，但 2026-12-09 实测同一段 88 字
+   在 390 下需要 5 行、768 下需要 3 行却被 2 行截断——行数阈值靠猜治不了，
+   改由 measureDeliverable 实测溢出后给「展开全文」。 */
+.detail .hero__deliverable-line--expanded {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: none;
+}
+.detail .badge--topology { background: transparent; border: 1px dashed color-mix(in srgb, var(--blue) 35%, transparent); color: var(--blue-deep); }
+/* 手动微调模式的顶部条：明确「这不是常规学习态」，并给唯一出口 */
+.detail .structural-edit-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--wf-space-3); flex-wrap: wrap;
+  margin-bottom: 10px; padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--blue) 20%, transparent);
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--blue-deep);
+}
+.detail .structural-edit-bar__done {
+  flex: none; height: 30px; padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, transparent);
+  border-radius: var(--wf-radius-md);
+  background: var(--surface); color: var(--blue-deep);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
+}
+.detail .structural-edit-bar__done:hover { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
+/* 阶段末尾「插入任务」（2026-12-05）：逐条微调必须有常驻加号，不能只藏在某条任务的
+   「微调」面板里（那条只挂在未锁的 todo 上，阶段里全锁住或还没生成课表时就彻底没入口）。 */
+.detail .stage-insert {
+  display: flex; align-items: center; gap: var(--wf-space-2);
+  margin-top: 8px; padding: 7px 10px;
+  border: 1px dashed color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+.detail .stage-insert__plus {
+  flex: none;
+  color: var(--faint);
+  font-size: calc(14px * var(--mk-fs-scale));
+  line-height: 1;
+}
+.detail .stage-insert__input {
+  flex: 1 1 auto; min-width: 0;
+  height: 30px; padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit; font-size: calc(12.5px * var(--mk-fs-scale));
+}
+.detail .stage-insert__input:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.detail .stage-insert__submit {
+  flex: none;
+  height: 30px; padding: 0 14px;
+  border: 0;
+  border-radius: var(--wf-radius-md);
+  background: var(--blue);
+  color: var(--wf-text-on-primary);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
+  cursor: pointer;
+}
+.detail .stage-insert__submit:disabled { background: var(--mk-surface-2); color: var(--faint); cursor: default; }
+.detail .stage-insert__locked {
+  margin: 8px 2px 0;
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--faint);
+}
+/* 微调态占掉「开始学习」的位：告诉用户这里本来有入口、现在只是让位给编辑 */
+.detail .task__edit-lock {
+  display: inline-flex; align-items: center;
+  height: 32px; padding: 0 10px;
+  font-size: calc(12px * var(--mk-fs-scale));
+  color: var(--faint);
+}
+.detail .stages__toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px 12px;
+  padding: 0 2px 10px;
+}
+.detail .stages__toolbar-title {
+  display: inline-flex; align-items: baseline; gap: var(--wf-space-2);
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink);
+}
+.detail .stages__toolbar-title small { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 500; color: var(--faint); }
+/* 空课表占位（2026-12-11 走查）：原先一行灰字从卡片左缘 26px 起排，比任务标题还靠左，
+   读起来像掉出内容区。现在给图标槽 + 文案，文字起点与任务标题对齐（约 57px），
+   锁 / 准备中的语义也由图标先承接。2026-12-18 C-04：未来阶段只留一行「学完上一阶段后
+   自动生成」，不再叠「课表待解锁」；准备中的阶段保留两行。 */
+.detail .stage__pending {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 11px;
+  margin: 6px 2px 2px; padding: 11px 12px;
+  border: 1px dashed color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}

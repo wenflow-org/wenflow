@@ -22,14 +22,14 @@ const DEFS = [
   { key: 'c', label: '列 C' }
 ]
 
-function harness(defaultHidden?: string[], storageKey = 'wf_test_hidden_cols', locked?: string[]) {
+function harness(defaultHidden?: string[], storageKey = 'wf_test_hidden_cols', locked?: string[], alwaysOn?: string[]) {
   const Harness = defineComponent({
     components: { MkCols },
     setup() {
       const hidden = ref(new Set<string>())
-      return { hidden, DEFS, defaultHidden, storageKey, locked }
+      return { hidden, DEFS, defaultHidden, storageKey, locked, alwaysOn }
     },
-    template: `<MkCols :col-defs="DEFS" :storage-key="storageKey" :default-hidden="defaultHidden" :locked="locked" v-model:hidden="hidden" />`
+    template: `<MkCols :col-defs="DEFS" :storage-key="storageKey" :default-hidden="defaultHidden" :locked="locked" :always-on="alwaysOn" v-model:hidden="hidden" />`
   })
   return mount(Harness)
 }
@@ -121,6 +121,32 @@ describe('MkCols 列显隐', () => {
     await w.vm.$nextTick()
     expect([...w.vm.hidden]).toEqual(['b'])
     expect(localStorage.getItem('wf_test_hidden_cols_locked_old')).toBe('["b"]')
+  })
+
+  it('alwaysOn 常驻列：不进菜单、不计入显示列 n/m、旧隐藏记录与默认集都剔除、不可取消', async () => {
+    localStorage.setItem('wf_test_hidden_cols_always_old', '["a","b","x"]')
+    const w = harness(['a', 'b'], 'wf_test_hidden_cols_always_old', undefined, ['a', 'x'])
+    await w.vm.$nextTick()
+    // a 在 colDefs 里被隐藏为常驻；x 是页面侧常驻 key（不在 colDefs）；旧记录两者都剔除
+    expect([...w.vm.hidden]).toEqual(['b'])
+    expect(localStorage.getItem('wf_test_hidden_cols_always_old')).toBe('["b"]')
+
+    await w.find('.mk-cols__trigger').trigger('click')
+    const labels = w.findAll('.mk-cols__item span').map((s) => s.text())
+    expect(labels).toEqual(['列 B', '列 C'])
+    expect(w.find('.mk-cols__menu').text()).not.toContain('列 A')
+    expect(w.find('.mk-cols__hint').text()).toBe('1 / 2')
+
+    // b 原先隐藏（未勾选）→ 勾上后重新显示；常驻列始终不在 hidden 集
+    await w.findAll('.mk-cols__item input')[0].setValue(true)
+    await w.vm.$nextTick()
+    expect([...w.vm.hidden]).toEqual([])
+    expect(w.find('.mk-cols__hint').text()).toBe('2 / 2')
+    // 恢复默认也不会把常驻列塞进隐藏集
+    await w.find('.mk-cols__reset').trigger('click')
+    expect([...w.vm.hidden]).toEqual(['b'])
+    expect(w.find('.mk-cols__hint').text()).toBe('1 / 2')
+    w.unmount()
   })
 })
 

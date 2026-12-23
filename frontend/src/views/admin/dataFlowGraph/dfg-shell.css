@@ -1,0 +1,387 @@
+/* 工作区卡：fill 布局下根与 frame 占满编排页工作区高度，画布内部滚动 */
+.dfg {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  /* 阶段身份色（2026-12-05 第四轮重做）：
+     上一轮我把它读成「去彩虹化」= 全站去色，把五阶段、数据族、触发胶囊、连线
+     全部压成同一支 muted，结果整块画布退化成黑白线框草稿。
+     Quiet UI 的真意是**容器安静、颜色克制**，不是没有颜色。现在按 3+1 语义色板：
+       主干流程 / 主 LLM   → 蓝（--mk-role-trunk）
+       共享底座 / 硬闸 / 出口 → 青绿（--mk-role-base）
+       旁路仿真 / 决策门   → 紫（--mk-role-bypass）
+       触发 / 循环 / 截断   → 柔琥珀（--mk-role-trigger，极少量）
+     五个阶段不再各给一支彩（那才是彩虹），而是按角色归入三色：三个阶段主干蓝，
+     profile 青绿（它是底座），simulation 紫（它是旁路）。 */
+  --dfg-hue-goal: var(--mk-role-trunk);
+  --dfg-hue-path: var(--mk-role-trunk);
+  --dfg-hue-teaching: var(--mk-role-trunk);
+  --dfg-hue-profile: var(--mk-role-base);
+  --dfg-hue-simulation: var(--mk-role-bypass);
+  /* 折叠分组的静默底线：2026-12-11 浅色走查——原来直接用 --mk-line（发丝线色）
+     再叠 0.45 透明度，白底上等于消失；分组连线和普通连线一样是「结构证据」，
+     不能只在悬停时才看得见。改用 muted 墨色（暗色档自动翻成亮灰）。 */
+  --dfg-edge-quiet: var(--mk-muted);
+}
+/* 数据族的族色恢复（2026-12-05 第四轮）：上一轮用 !important 把 --hz 压成 muted，
+   连小圆点都涂灰了。现在族色回归——它是「这个字段属于哪一族」的唯一视觉线索，
+   十几组平铺时全靠色点分块。芯片与分组背景仍是中性，只有：
+     · 组头/芯片前缀的 6px 色点
+     · 连线贝塞尔曲线的 35% 同源色（见下方 edge 渲染）
+   这两处承担颜色，其余保持中性。 */
+.dfg :deep(.dfg-group__dot) {
+  background: var(--hz, var(--mk-faint)) !important;
+}
+/* 悬停 / 聚焦点亮当前链路：族色提到满饱和（唯一「给满」的时刻） */
+.dfg :deep(.dfg-group.is-on .dfg-group__head),
+.dfg :deep(.dfg-chip.is-focused) {
+  --hz: var(--mk-blue) !important;
+}
+.dfg-frame {
+  position: relative;
+  border: 1px solid var(--mk-line);
+  border-radius: 12px;
+  background: var(--mk-graph-canvas);
+  overflow: hidden;
+  box-shadow: none;
+  /* 画布铺满工作区（2026-12-09 用户）：与「总览」一致——点阵底吃掉剩余高度，
+     不随卡片数收高。内容超高时由 .dfg-view 内部滚动，外框始终撑住页面。 */
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* 画布定位层：字段详情抽屉是页级浮层（fixed），不参与这层布局，
+   所以打开抽屉时卡片位置零位移、画布尺寸零变化。 */
+.dfg-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.dfg-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  /* 右侧留 18（2026-12-09 用户走查「数据族按钮差一点被裁切」）：
+     实测最右控件右缘 = 工具栏内边距边（1245 = 1245），焦点环、下拉箭头和
+     `.dfg-legend` 的浮层边框全都贴着裁切边，视觉上就是「被切了一半」。
+     多让 4px 让最右控件不再与边框共线。 */
+  padding: 8px 18px 8px 14px;
+  background: var(--mk-graph-toolbar-b); /* 渐变退役（材质一律平面），取原纵向洗底的收束色 */
+  border-bottom: 1px solid var(--mk-line);
+}
+.dfg-toolbar__status { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.dfg-stage-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 3px color-mix(in srgb, var(--mk-muted) 12%, transparent); }
+.dfg-title { font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink); }
+/* 阶段名与 agent 名之间用不换行空格（2026-11-02 评审：普通空格会被 Vue 编译器压掉，
+   实测 outerHTML 是「规划<span>path-agent</span>」，页面上读作「规划path-agent」）。
+   &nbsp; 既留在文本里（读屏/复制得到空格），也不会被压缩；顺带避免两段在窄档分行 */
+.dfg-title__agent { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-faint); }
+.dfg-meta { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-faint); font-variant-numeric: tabular-nums; }
+/* 搜索命中反馈（审核 #114）：0 命中用琥珀强调，与「命中 N」的中性读数区分 */
+.dfg-hitnote { color: var(--mk-muted); }
+.dfg-hitnote--none { color: var(--mk-amber); }
+
+/* 工具栏控件统一高度（2026-12-10 用户「这小细节都没对齐」）：
+   实测同一行里四种高度混排——搜索框 31.1 / 按钮 32 / 数据族胶囊 28 / 开关 19.8，
+   其中胶囊的中心比其余控件高 2px，上下边缘各自错开 1–4px。文字本来就对齐（都在同一条
+   基线上），是**盒子**没对齐。统一到 30px，开关也占满这一档，点按区域顺带变大。 */
+.dfg-toolbar__controls {
+  --dfg-ctl-h: 30px;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.dfg-toolbar__controls > .mk-btn { height: var(--dfg-ctl-h); padding: 0 11px; }
+.dfg-search { position: relative; display: inline-flex; align-items: center; }
+.dfg-search__input {
+  width: 200px;
+  height: var(--dfg-ctl-h);
+  padding: 0 26px 0 10px;
+  border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm);
+  font: inherit; font-size: var(--mk-fs-micro);
+  background: var(--mk-graph-field);
+  outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.dfg-search__input:focus { outline: none; border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); }
+.dfg-search__clear {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; /* 16→24：WCAG 2.5.8 */
+  border: 0; border-radius: 50%; background: var(--mk-graph-clear-bg); color: var(--mk-muted);
+  font-size: var(--mk-fs-micro); line-height: 1; cursor: pointer; padding: 0;
+}
+.dfg-search__clear:hover { background: var(--mk-graph-clear-bg-hover); color: var(--mk-ink); }
+/* 开关与胶囊同样占满 30px：文字仍按 12px 居中，勾选框跟着行高走 */
+.dfg-switch {
+  display: inline-flex; align-items: center; gap: 6px; height: var(--dfg-ctl-h);
+  font-size: var(--mk-fs-micro); color: var(--mk-muted); cursor: pointer;
+}
+/* 两个勾选框是同一控件，必须同色同尺寸：留 auto 会一蓝一灰（系统 accent），
+   而且 16px 的方框比 12px 的文字大一圈，看着比旁边的按钮「重」。 */
+.dfg-switch input[type='checkbox'] {
+  width: 14px; height: 14px; margin: 0;
+  accent-color: var(--mk-blue);
+  cursor: pointer;
+}
+
+/* 跨阶段血缘条：画布上方一条横向带，不抢画布高度（内容可换行） */
+.dfg-lineage {
+  display: grid;
+  gap: 8px;
+  padding: 9px 14px 10px;
+  background: var(--mk-graph-canvas-2);
+  border-bottom: 1px solid var(--mk-line);
+}
+.dfg-lineage__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dfg-lineage__head strong { font-size: var(--mk-fs-micro); color: var(--mk-ink); }
+.dfg-lineage__head .mk-btn { margin-left: auto; }
+
+/* 流水线画布（2026-10-13 拆成两层：视口 + 内容层，见模板注释）：
+   视口 = 滚动 + 满宽 + 画布底；内容层 = 网格排版 + zoom（缩放）。 */
+.dfg-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* 满宽（2026-10-13 用户问「为什么没做全窗口，左右还有空白」）：
+     原 `max-width: 1060px + margin: 0 auto` 是 2026-09-03 重构时手挑的「阅读栏」宽
+     （无注释、无别处依赖），但同一张卡里的工具条 / 图性质说明 / 底部图例都是满宽，
+     画布独自内缩 262×2 反而与上下元素错位；字段芯片是流式网格，宽了就是每行多放几枚、
+     少滚几屏。width: 100% 保留（margin:auto 会让交叉轴失去 stretch，宽度跟内容缩）。 */
+  width: 100%;
+  /* 三段并列的折档判据挂在本层（容器查询，见 .dfg-cols 上方注释） */
+  container-type: inline-size;
+  /* 画布底：亮色无底（none）、暗色纵向渐变；此前只有暗色档、亮色缺配对 */
+  background-color: var(--mk-surface-2);
+  background-image: radial-gradient(color-mix(in srgb, var(--mk-line) 80%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+  /* 滚动条槽位常驻：缩放让滚动条出现/消失，否则 clientWidth 会跳，基准宽（= clientWidth）
+     跟着抖，画布宽度与量测基准都要重算一遍 */
+  scrollbar-gutter: stable;
+  overflow: auto; /* 放大后两轴都要能滚（原先 overflow-x: hidden，因为 100% 时内容不超栏宽） */
+  cursor: grab;
+  /* 内容横向居中、纵向贴顶（2026-12-02 分组折叠后画布变矮）：
+     原先 margin:auto 会同时吃上下余量，29 字段收成 6 行后整块卡悬在画面正中、
+     上下各空一大片，读成「白板中央漂着两张卡」。横向仍居中；纵向从工具条下沿开始，
+     内容超高时 auto 边距照旧塌成 0，滚动从第一格开始。 */
+  display: flex;
+}
+.dfg-view.is-panning, .dfg-view.is-panning * { cursor: grabbing; }
+/* 少节点阶段（steps ≤ 3）：内容一屏放得下，去掉抓取光标与多余上下留白，
+   让它读起来是「一张说明图」而不是「一块可操作的画布」。 */
+.dfg-view.is-compact { cursor: default; }
+.dfg-view.is-compact .dfg-pipe { padding-top: 10px; padding-bottom: 14px; }
+.dfg-pipe {
+  position: relative;
+  padding: 22px 24px 26px;
+  /* 三段并列的排布在 .dfg-cols；本层只管内边距 + 定位（SVG/量测都以本层为基准） */
+  transition: opacity 0.15s ease;
+  /* flex:none 必给：视口已是 flex，默认 flex-shrink:1 会为塞进视口而压缩内容层，
+     放大（zoom>1）就压不出滚动条、缩没 */
+  flex: none;
+  /* 内容层不能被视口「拉伸到等高」：默认 align-items:stretch 会把 .dfg-pipe 的高度
+     钉在视口高，而卡片/汇总条可以比视口高——连线层 SVG 是 inset:0 的绝对定位，
+     于是跟着只有视口高，超出部分整段被裁掉（2026-12-13 实测仿真页汇总条在 1110px，
+     SVG 只有 768px，所有回传线在页底断掉，看起来「没连上」）。贴顶后高度由内容决定。 */
+  align-self: flex-start;
+  /* 横向流水线：内容宽于视口时由 .dfg-view 横向滚动；width 由缩放脚本写基准宽 */
+  min-width: max-content;
+  margin: 0 auto;
+}
+/* 横向流水线（2026-12-09）：上游卡 300 ｜ 本阶段 N 张 300 ｜ 下游卡 300。
+   列间距 110–140 是贝塞尔走廊；整组在视口内居中，宽于视口时由 .dfg-view 横滚。 */
+/* 三段并列（2026-12-10 由 flex 改 grid）：汇总出口要能整行折到最下面，
+   `grid-column: 1 / -1` 是唯一不靠 JS 量宽就能跨满三列的写法。
+   flex + flex-basis:100% 在 `width: max-content` 的容器里会反过来把画布撑宽
+   （实测 1900 → 2178，适配缩放 56% → 84%）。 */
+.dfg-cols {
+  display: grid;
+  grid-template-columns: max-content max-content max-content;
+  align-items: start;
+  column-gap: clamp(110px, 8vw, 140px);
+  row-gap: 14px;
+  width: max-content;
+  margin: 0 auto;
+}
+/* 汇总出口：整行 + 撑满，线从各列垂直到它顶边 */
+.dfg-cols.is-sink-band > .dfg-col--down { grid-column: 1 / -1; width: auto; margin-top: 4px; }
+.dfg-cols.is-sink-band > .dfg-col--down > .dfg-col__head { display: none; }
+.dfg-cols.is-sink-band .dfg-gate--exit {
+  width: 100%;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.dfg-cols.is-sink-band .dfg-gate__head { flex: 0 1 auto; }
+.dfg-cols.is-sink-band .dfg-gate__sink { margin: 0; flex: 1 1 320px; min-width: 0; }
+.dfg-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.dfg-col__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 2px;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--mk-faint);
+}
+.dfg-col__sub { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* 业务流程一句（2026-12-09）：工具栏里的「装配 → 开场 → 回合循环 ⟲ → 收尾」。
+   放在工具栏而不是画布列头，是因为列头在 .dfg-pipe 里、跟着 zoom 一起缩到 26%；
+   这句要承担整屏视图下的可读性，必须待在缩放层外面。 */
+.dfg-flowline {
+  min-width: 0;
+  max-width: 340px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mk-blue) 9%, transparent);
+  color: color-mix(in srgb, var(--mk-blue-text) 82%, var(--mk-muted));
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dfg-col--up > .dfg-col__head,
+.dfg-col--down > .dfg-col__head {
+  margin-bottom: -4px;
+  padding-left: 2px;
+}
+.dfg-steps {
+  /* 2026-12-10：由 grid 改 flex 列容器。grid 的行高跨列共享，相位转置后一张高卡会把
+     同索引的短卡撑出大片空白（实测入口胶囊下方空 400px、装配卡被挤出视口）。
+     无相位阶段 = 一行主链 + 一行旁路；有相位阶段 = 每相位一列（见 .has-rows）。 */
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: flex-start;
+  min-width: 0;
+}
+/* 一条「车道」：无相位时是横排卡片行，相位布局下是纵排列 */
+.dfg-lane-col {
+  display: flex;
+  flex-direction: row;
+  gap: 64px;
+  align-items: flex-start;
+  min-width: 0;
+}
+/* 旁路车道的分隔块必须独占一行（2026-12-10）：它是个 126px 的 flex 项，
+   留在行里会把后面三张旁路卡整体右推 190px（实测 434 → 624），
+   于是「主链列」和「旁路列」左缘错位、列缝中点落进卡片内部，旁路→出口的线整段穿卡。 */
+.dfg-lane-col.is-sidecar-lane { flex-wrap: wrap; }
+.dfg-lane-col.is-sidecar-lane > .dfg-sidecar-sep { flex: 0 0 100%; }
+/* 相位分行布局下卡片仍按内容高度、顶部对齐。
+   2026-12-09 试过 stretch 等高 + 剩余高度均分给字段组：同行最短的「伴学补强」
+   被拉到 439px 高，两组字段之间裂出 200px 空白，反而读成「这里缺内容」。
+   卡片高度本来就该由它有多少字段决定——图里高度不齐是信息，不是缺陷。 */
+/* 闸口胶囊窄轨道（2026-12-09）：胶囊自然宽 156px；轨道仍按 300px 排的话，
+   右侧会空出 144px 假走廊，看起来像「这里本来有张卡、内容没加载出来」。
+
+   ⚠ CSS Grid 的列宽对**所有行**同时生效：旁路行第一张卡会落进这条 156px 列被压扁
+   （实测 path-kc-mapping 被压到 92px、字段名截成「学…」）。所以模板在旁路行首插了
+   一个 `.dfg-sidecar-pad` 占位，把旁路卡推到第 2 列（300px）——它仍与主链第 2/3 列
+   对齐，连线的「同列」判定不受影响。 */
+.dfg-steps.has-pill { grid-template-columns: 156px repeat(calc(var(--lane-cols, 1) - 1), 300px); }
+/* 相位分行布局下不再给胶囊开窄轨道（2026-12-09）：一整行只有 1–4 张卡，
+   156px 的窄列会把它后面的卡全部左移、相位头也跟着错位。胶囊宽度自己收窄即可，
+   它所在的那一格仍是 300px，右侧留出的空白正好当走廊。 */
+/* 车道内「列宽即卡宽」（2026-12-10）：grid 时代卡宽由格子钉死，改成 flex 车道后
+   卡按 shrink-to-fit 自己算宽——长文案卡（旧模式徽章 / 宽 skill id / 字段族芯片）
+   实测撑到 493px，越过 300 的列宽压到隔壁相位列上（仿真页 3 处重叠）。
+   这里把宽度重新钉回列宽；卡内超长内容仍由既有的 overflow:hidden + 省略号处理。 */
+.dfg-lane-col > .dfg-step { width: 300px; }
+/* 相位头跟着列宽走，否则分隔线只有 202px 宽、右侧空一截，像是列被截断 */
+.dfg-lane-col > .dfg-lane { width: 100%; }
+/* 相位列布局（2026-12-10）：车道横排、列内卡片纵排；旁路车道整行折到下面 */
+.dfg-steps.has-rows { flex-direction: row; flex-wrap: wrap; gap: 14px 64px; }
+.dfg-steps.has-rows > .dfg-lane-col { flex-direction: column; gap: 14px; width: 300px; }
+.dfg-steps.has-rows > .dfg-lane-col.is-sidecar-lane {
+  flex: 1 0 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 14px 64px;
+}
+.dfg-steps.has-rows > .dfg-lane-col.is-sidecar-lane .dfg-sidecar-sep { flex: 0 0 100%; }
+.dfg-sidecar-pad { grid-column: 1; }
+.dfg-steps.is-standalone { max-width: none; }
+/* 业务相位分行（2026-12-09 用户：布局太长，用一些纵向空间）。
+   行首那条相位头是**整行宽的 grid 项**（grid-column: 1 / -1），卡片按 DOM 序接着排，
+   一行排满 laneCols 格后自动换行到下一相位头之后再起一行。
+   这样卡片仍是 300px 一格、列距不变，只是整条链从「一条 4100px 的横带」
+   折成「4 行、最宽 4 格」——同样的视口可以放大一倍多，相位也是靠行的位置读出来的。 */
+.dfg-lane {
+  /* 列头（2026-12-10 转置后）：一列一个头，宽度 = 列宽（flex 车道里自然撑满） */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 0 2px 5px;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  color: var(--mk-faint);
+  border-bottom: 1px solid color-mix(in srgb, var(--mk-line) 90%, transparent);
+}
+/* 第一行不留上边距：它紧贴列头「本阶段编排」 */
+.dfg-lane:first-child { margin-top: 0; }
+.dfg-lane__name { flex: none; font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink); white-space: nowrap; }
+.dfg-lane__repeat { flex: none; color: var(--mk-faint); white-space: nowrap; }
+.dfg-lane__loop { flex: none; display: inline-flex; align-items: center; color: var(--mk-blue-text); }
+.dfg-lane__loop > svg { display: block; }
+.dfg-lane__rule { flex: 1; min-width: 12px; height: 1px; background: color-mix(in srgb, var(--mk-line) 80%, transparent); }
+.dfg-lane__count { flex: none; font-variant-numeric: tabular-nums; }
+/* 相位色只落在名字上：四段同属一条主链，不该读成四块同等重要的面板 */
+.dfg-lane.is-enter .dfg-lane__name { color: var(--mk-muted); }
+.dfg-lane.is-build .dfg-lane__name { color: var(--mk-muted); }
+.dfg-lane.is-open .dfg-lane__name { color: color-mix(in srgb, var(--mk-blue-text) 70%, var(--mk-muted)); }
+.dfg-lane.is-loop .dfg-lane__name { color: var(--mk-blue-text); }
+.dfg-lane.is-loop { border-bottom-style: dashed; }
+.dfg-lane.is-close .dfg-lane__name { color: color-mix(in srgb, var(--mk-muted) 80%, var(--mk-ink)); }
+/* 仿真链（05）的四个相位：陪跑澄清 / 陪跑规划 / 陪跑教学 / 评测与沉淀。
+   语气与主链区分开（虚线相位头），提醒「这条链是旁路验证，不是生产主链」。 */
+.dfg-lane.is-claim .dfg-lane__name,
+.dfg-lane.is-plan .dfg-lane__name,
+.dfg-lane.is-teach .dfg-lane__name,
+.dfg-lane.is-grade .dfg-lane__name { color: color-mix(in srgb, var(--mk-blue-text) 65%, var(--mk-muted)); }
+.dfg-lane.is-grade { border-bottom-style: dashed; }
+/* 相位行布局下的行距：卡片上下各 14，行与行之间靠相位头分开，不必再加大 */
+.dfg-sidecar-sep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 0;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  color: var(--mk-faint);
+}
+.dfg-sidecar-sep::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--mk-line);
+}
+/* 上下游两列给固定档宽：它们只放一张交接卡，撑满或塌缩都会让中间链失去比例。 */
+.dfg-col--up, .dfg-col--down { flex: 0 0 300px; width: 300px; }
+/* 本阶段列不再套第二层带边框的「俄罗斯套娃」：列头与上下游同构，卡片直接排成一条链 */
+.dfg-col--main { flex: 0 0 auto; }
+.dfg-col--main > .dfg-col__head { justify-content: flex-start; gap: 10px; }
+/* 相位分行后（2026-12-09）：本阶段变高了（4 行），左右两张交接卡原本钉在顶部。
+   - 左侧「入口」不该居中：它喂的是第 1 行的闸口胶囊，居中会在左上角拉一根空竖线。
+   - 右侧「状态写回」要收 4 行的产出，钉在顶部就得从最后一行拉回最上面，读起来像倒着流；
+     让它落在垂直中段，四条上行线的长度才对称。
+   先让两列拉满高度（父级默认 flex-start 会让它们塌成内容高），
+   再给出口卡上下 auto 边距吸收余量。 */
+.dfg-cols.has-rows { align-items: stretch; }
+.dfg-cols.has-rows .dfg-col--down > .dfg-gate { margin-block: auto; }

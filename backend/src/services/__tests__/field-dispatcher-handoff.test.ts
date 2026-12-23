@@ -36,7 +36,7 @@ const GOAL_SKILL_PATH_HANDOFF_FIELDS = GOAL_PATH_HANDOFF_ROUTINGS
   .filter((r) => r.agentId === 'skill:goal-conversation')
   .map((r) => r.fieldId);
 
-function buildGoalSkillOutput(overrides: Record<string, any> = {}) {
+function buildGoalSkillOutput(overrides: Record<string, unknown> = {}) {
   return {
     userVisible: '我已经了解你的目标了。',
     internal: {
@@ -99,6 +99,8 @@ function buildGoalSkillOutput(overrides: Record<string, any> = {}) {
           // 2026-12-06 澄清契约：clarification 是唯一事实源；nextQuestions 由后端派生
           clarification: {
             core: { question: '汇报时缺的是结构还是表达', evidence: ['每次汇报被追问逻辑就乱'] },
+            motivation: '想升职，汇报时能立住逻辑',
+            painPoints: ['逻辑混乱', '紧张'],
             baseline: { known: ['做过几次汇报'], unknown: [], misconceptions: [], evidence: ['上次汇报被领导打断'] },
             stopping: { kind: 'do', scope: 'class', evidence: 'platform', statement: '独立完成一次 15 分钟汇报' },
             constraints: { timePerSessionMin: 45, deadline: '2026-11-24', environment: ['纯文字', '不能占用工作时间'] },

@@ -17,7 +17,7 @@ import {
   serializeUserMcpSecretJson,
   USER_MCP_SECRET_CONTEXTS
 } from '../user-mcp-config.service'
-import { getAgentManifest, validateManifest } from '../../agent-manifest.service'
+import { getAgentManifest, validateManifest } from '../../agents/agent-manifest.service'
 import { SecretCryptoError } from '../../../utils/secret-crypto'
 
 function validTool(overrides: Record<string, unknown> = {}) {

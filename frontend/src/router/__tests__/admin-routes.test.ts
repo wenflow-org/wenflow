@@ -32,12 +32,10 @@ afterEach(() => {
 });
 
 describe('Admin 路由重定向', () => {
-  it('/admin 解析到 AdminConsole 路由（无 page 参数，组件内回退 overview）', async () => {
-    // 注：/admin/:page?（可选参数）在 vue-router 评分中先于静态 /admin 命中，
-    // 静态 redirect 记录不生效——由 AdminConsole 组件自身回退 overview（冒烟测试覆盖）
+  it('/admin 归一为 /admin/overview（嵌套路由空子路径 redirect）', async () => {
     await router.push('/admin');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('');
+    expect(router.currentRoute.value.path).toBe('/admin/overview');
+    expect(router.currentRoute.value.meta.sceneId).toBe('overview');
   });
 
   it('旧 URL 重定向矩阵（控制台别名 / 已下线页 / 改名深链）', async () => {
@@ -52,15 +50,17 @@ describe('Admin 路由重定向', () => {
       { from: '/admin/event-center', path: '/admin/execution-logs' },
       { from: '/admin/prompt-call-logs', path: '/admin/execution-logs' },
       { from: '/admin/prompt-workbench', path: '/admin/skill-workbench' },
+      // 答案暴露日志并入执行日志页第二页签（2026-12-22）
+      { from: '/admin/answer-exposure-logs', path: '/admin/execution-logs', query: { tab: 'answer-exposure' } },
       // 旧拓扑页改投总览，不再带 ?tab=topology 掉进某阶段旅程
       { from: '/admin/topology', path: '/admin/orchestrator', absentQuery: ['tab'] },
       // 旧注册表路由兼容，不带页签
       { from: '/admin/agent-registry/goal-agent', path: '/admin/orchestrator', absentQuery: ['tab'] },
-      // 旧工作台详情深链兼容；设计页已平铺
+      // 旧工作台详情深链兼容；设计页已平铺（详情现在直接落路径）
       {
         from: '/admin/skill-workbench/goal-agent',
-        path: '/admin/skills',
-        query: { view: 'skill', id: 'goal-agent' },
+        path: '/admin/skills/goal-agent',
+        absentQuery: ['view', 'id'],
       },
       { from: '/admin/prompt-eval', path: '/admin/skills' },
     ];
@@ -119,9 +119,10 @@ describe('Admin 路由重定向', () => {
       // 2026-12-06：插件页签下线，联网搜索并入「模型与外部接入」（下面单独断言旧路径改投 tab=api）。
       // 2026-11-01：运维工具/数据导出/会话安全/访问与注册 从运营中心迁入「系统设置」
       ['/admin/session-security', '/admin/system-settings', 'security'],
-      // 2026-11-11：运维工具页签下线，旧入口改投健康中心（事件投递卡在那里）
+      // 2026-12-17：运维工具放回系统设置 tools 页签；ops-center 默认无 tab 仍落健康中心
       ['/admin/ops-center', '/admin/health-center', undefined],
-      ['/admin/devtools', '/admin/health-center', undefined],
+      ['/admin/devtools', '/admin/system-settings', 'tools'],
+      ['/admin/ops-tools', '/admin/system-settings', 'tools'],
       ['/admin/export-data', '/admin/system-settings', 'export'],
     ];
     for (const [from, toPath, tab] of cases) {
@@ -142,6 +143,39 @@ describe('Admin 路由重定向', () => {
     expect(router.currentRoute.value.path).toBe('/admin/system-settings');
     expect(router.currentRoute.value.query.tab).toBe('api');
     expect(router.currentRoute.value.query.focus).toBe('web');
+  });
+
+  it('系统设置 ?tab= 规范化（2026-12-18 B-F2）：addons/未知/缺失 → ?tab=api，合法五键原样保留', async () => {
+    // 旧插件页签：URL 与内容一致地收敛为 api，其它定位参数原样带走
+    await router.push('/admin/system-settings?tab=addons&focus=web');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query).toMatchObject({ tab: 'api', focus: 'web' });
+
+    // 未知 tab 同样清脏；带尾斜杠的旧地址也归一到无尾斜杠的规范路径
+    await router.push('/admin/system-settings?tab=nonsense');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('api');
+    await router.push('/admin/system-settings/?tab=addons');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('api');
+
+    // 裸地址补默认 api
+    await router.push('/admin/overview');
+    await router.push('/admin/system-settings');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('api');
+
+    // 五个合法页签（含 2026-12-17 放回的 tools）原样保留，不被写脏
+    for (const tab of ['export', 'security', 'access', 'tools', 'api']) {
+      await router.push(`/admin/system-settings?tab=${tab}&user=admin`);
+      expect(router.currentRoute.value.path, `tab=${tab}`).toBe('/admin/system-settings');
+      expect(router.currentRoute.value.query.tab, `tab=${tab}`).toBe(tab);
+      expect(router.currentRoute.value.query.user, `tab=${tab}`).toBe('admin');
+    }
+
+    // 规范化结果稳定：再推同一条旧深链（再次点旧书签）仍落 api，不回环
+    await router.push('/admin/system-settings?tab=addons');
+    expect(router.currentRoute.value.query.tab).toBe('api');
   });
 
   it('退役场景深链保留业务 query（会话安全 ?user= 透传）', async () => {
@@ -187,19 +221,23 @@ describe('Admin 路由重定向', () => {
     expect(router.currentRoute.value.query.tab).toBe('api');
   });
 
-  it('运营中心系统页签的老深链改投（2026-11-01 拆页；2026-11-11 运维工具并入健康中心）', async () => {
+  it('运营中心系统页签的老深链改投（2026-11-01 拆页；2026-12-17 运维工具暂放系统设置 tools 页签）', async () => {
     for (const t of ['export', 'security', 'access']) {
       await router.push(`/admin/ops-hub?tab=${t}`);
       expect(router.currentRoute.value.path, `tab=${t}`).toBe('/admin/system-settings');
       expect(router.currentRoute.value.query.tab, `tab=${t}`).toBe(t);
     }
     await router.push('/admin/ops-hub?tab=tools');
-    expect(router.currentRoute.value.path).toBe('/admin/health-center');
-    expect(router.currentRoute.value.query.tab).toBeUndefined();
-    // 旧书签直接指向已下线的设置页签，同样改投健康中心
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('tools');
+    // 旧书签 /admin/system-settings?tab=tools 现在就是运维工具页签本体（不再改投健康中心）
     await router.push('/admin/system-settings?tab=tools');
-    expect(router.currentRoute.value.path).toBe('/admin/health-center');
-    expect(router.currentRoute.value.query.tab).toBeUndefined();
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('tools');
+    // 旧独立页 /admin/ops-tools 改投 tools 页签，并保留 sessionId 等定位参数
+    await router.push('/admin/ops-tools?sessionId=sess_1&foo=bar');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query).toMatchObject({ tab: 'tools', sessionId: 'sess_1', foo: 'bar' });
     // 内容运营四页签仍留在运营中心（2026-11-09 空壳「运营待办」下线后为四个）
     for (const t of ['feedback', 'achievements', 'announce', 'inapp']) {
       await router.push(`/admin/ops-hub?tab=${t}`);
@@ -221,9 +259,28 @@ describe('Admin 路由重定向', () => {
 
   it('/admin/memory-review?userId= → 学习者详情「记忆与复习」页签（路由级改投，页面不必先挂载转发）', async () => {
     await router.push('/admin/memory-review?userId=user_abc');
-    expect(router.currentRoute.value.path).toBe('/admin/learner-state');
-    expect(router.currentRoute.value.query).toMatchObject({ view: 'learner', id: 'user_abc', tab: 'memory' });
+    expect(router.currentRoute.value.path).toBe('/admin/learner-state/user_abc');
+    // 账号级复习积压深链必须带全部路径口径；缺 pathScope 会落默认当前单路径（可能 0 条）
+    expect(router.currentRoute.value.query).toMatchObject({ tab: 'memory', pathScope: 'all' });
+    expect(router.currentRoute.value.query.view).toBeUndefined();
+    expect(router.currentRoute.value.query.id).toBeUndefined();
     expect(router.currentRoute.value.query.userId).toBeUndefined();
+  });
+
+  it('旧详情 query 重定向到路径并保留伴随参数（stage/tab/from*/includeTest/列表筛选）', async () => {
+    await router.push(
+      '/admin/people?view=session-real&id=ts_1&stage=path&tab=sessions&includeTest=true'
+      + '&fromView=user&fromId=u1&fromLabel=cs&q=a'
+    );
+    const route = router.currentRoute.value;
+    expect(route.path).toBe('/admin/people/real-sessions/ts_1');
+    expect(route.query).toMatchObject({
+      stage: 'path', tab: 'sessions', includeTest: 'true',
+      fromView: 'user', fromId: 'u1', fromLabel: 'cs', q: 'a',
+    });
+    // 已路径化的身份键不得残留
+    expect(route.query.view).toBeUndefined();
+    expect(route.query.id).toBeUndefined();
   });
 
   it('/admin/ops-hub?status= 只认当前页签枚举，非法值丢弃（反馈的 new 落到公告会筛成空表）', async () => {
@@ -243,57 +300,127 @@ describe('Admin 路由重定向', () => {
 describe('Admin 主路由解析', () => {
   it('/admin/users → /admin/people（2026-10-04 学习状态拆页后单视图，tab 归零）', async () => {
     await router.push('/admin/users');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('people');
+    expect(router.currentRoute.value.path).toBe('/admin/people');
+    expect(router.currentRoute.value.meta.sceneId).toBe('people');
     expect(router.currentRoute.value.query.tab).toBeUndefined();
   });
 
-  it('/admin/skills/:agentId → Skill 详情二级页重定向（2026-10-15：设计页平铺后收敛；?tab= 映射进 ?skdTab=）', async () => {
+  it('/admin/skills/:agentId → Skill 详情路径（2026-10-15：设计页平铺后收敛；?tab= 映射进 ?skdTab=）', async () => {
     await router.push('/admin/skills/goal-agent');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.path).toBe('/admin/skills');
-    expect(router.currentRoute.value.query).toMatchObject({ view: 'skill', id: 'goal-agent' });
+    expect(router.currentRoute.value.path).toBe('/admin/skills/goal-agent');
+    expect(router.currentRoute.value.meta.sceneId).toBe('skills');
+    expect(router.currentRoute.value.meta.subPageView).toBe('skill');
+    expect(router.currentRoute.value.query.view).toBeUndefined();
     // 旧页签参数映射进详情页独立键（不与列表 ?tab= 串键）
     await router.push('/admin/skills/goal-agent?tab=versions');
+    expect(router.currentRoute.value.path).toBe('/admin/skills/goal-agent');
     expect(router.currentRoute.value.query.skdTab).toBe('versions');
     expect(router.currentRoute.value.query.tab).toBeUndefined();
   });
 
-  it('/admin/skill-workbench → AdminConsole 场景（Skill 工作台，旧 :agentId? 路由不再吞单段路径）', async () => {
+  it('/admin/skill-workbench → 隐藏场景路由（Skill 工作台，旧 :agentId? 路由不再吞单段路径）', async () => {
     await router.push('/admin/skill-workbench');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('skill-workbench');
+    expect(router.currentRoute.value.path).toBe('/admin/skill-workbench');
+    expect(router.currentRoute.value.meta.sceneId).toBe('skill-workbench');
+  });
+
+  /* 详情路径化后最容易踩的回归：旧 `/admin/virtual-learners/:pathMatch(.*)+` 兜底重定向
+     会吞掉详情子路径；静态段（card-import）也可能被 `:id` 抢走。这里锁住解析结果。 */
+  it('详情路径在各场景下正确解析（含 virtual-learners 旧兜底与 card-import 静态段）', async () => {
+    const cases: Array<{ path: string; scene: string; view: string }> = [
+      { path: '/admin/people/user_abc', scene: 'people', view: 'learner' },
+      { path: '/admin/virtual-learners/vl_1', scene: 'virtual-learners', view: 'virtual' },
+      { path: '/admin/virtual-learners/sessions/s_1', scene: 'virtual-learners', view: 'session' },
+      { path: '/admin/teaching-sessions/ts_1', scene: 'teaching-sessions', view: 'session-real' },
+      { path: '/admin/virtual-learner-cards/card-import', scene: 'virtual-learner-cards', view: 'card-import' },
+      { path: '/admin/learning-paths/p_1', scene: 'learning-paths', view: 'path' },
+    ];
+    for (const { path, scene, view } of cases) {
+      await router.push(path);
+      const route = router.currentRoute.value;
+      expect(route.path, `${path} 被重定向`).toBe(path);
+      expect(route.meta.sceneId, `${path} scene`).toBe(scene);
+      expect(route.meta.subPageView, `${path} view`).toBe(view);
+    }
   });
 
   it('/admin/health-center → 健康中心独立场景（2026-09-29 从 Skill 宿主 tab 释放）', async () => {
     await router.push('/admin/health-center?refresh=1');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('health-center');
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(router.currentRoute.value.meta.sceneId).toBe('health-center');
     expect(router.currentRoute.value.query.refresh).toBe('1');
   });
 
   it('/admin/health → /admin/health-center（直觉 URL 兼容，query 透传）', async () => {
     await router.push('/admin/health?refresh=1');
-    expect(router.currentRoute.value.params.page).toBe('health-center');
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(router.currentRoute.value.meta.sceneId).toBe('health-center');
+    expect(router.currentRoute.value.query.refresh).toBe('1');
+  });
+
+  /* 2026-12-18：技能核查页签并入 Skill 目录，健康中心收成单页。*/
+  it('/admin/health-center?tab=recon|completion → /admin/skills（清掉旧对账键，保留 refresh）', async () => {
+    for (const tab of ['recon', 'completion']) {
+      await router.push(`/admin/health-center?tab=${tab}&diff=abnormal&recon=1&check=w1-active&refresh=1`);
+      const route = router.currentRoute.value;
+      expect(route.path, `tab=${tab} 应改投技能目录`).toBe('/admin/skills');
+      expect(route.meta.sceneId).toBe('skills');
+      expect(route.query.tab).toBeUndefined();
+      expect(route.query.diff).toBeUndefined();
+      expect(route.query.recon).toBeUndefined();
+      expect(route.query.check).toBeUndefined();
+      expect(route.query.refresh).toBe('1');
+    }
+  });
+
+  it('/admin/health-center?tab=health|drift → 单页（抹掉 tab，保留 check / refresh）', async () => {
+    await router.push('/admin/health-center?tab=health&check=w4-corehash&refresh=1');
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(router.currentRoute.value.query.tab).toBeUndefined();
+    expect(router.currentRoute.value.query.check).toBe('w4-corehash');
+    expect(router.currentRoute.value.query.refresh).toBe('1');
+    await router.push('/admin/health-center?tab=drift');
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(router.currentRoute.value.query.tab).toBeUndefined();
+  });
+
+  it('/admin/skills?tab=recon|completion 留在技能目录（不再改投健康中心）', async () => {
+    for (const tab of ['recon', 'completion']) {
+      await router.push(`/admin/skills?tab=${tab}&diff=unmet&recon=1&refresh=1`);
+      const route = router.currentRoute.value;
+      expect(route.path, `tab=${tab} 应留在 /admin/skills`).toBe('/admin/skills');
+      expect(route.meta.sceneId).toBe('skills');
+      expect(route.query.tab).toBeUndefined();
+      expect(route.query.diff).toBeUndefined();
+      expect(route.query.recon).toBeUndefined();
+      expect(route.query.refresh).toBe('1');
+    }
+    // 健康检查 / 漂移仍照旧改投健康中心
+    await router.push('/admin/skills?tab=health&refresh=1');
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(router.currentRoute.value.query.tab).toBeUndefined();
     expect(router.currentRoute.value.query.refresh).toBe('1');
   });
 
   it('/admin/batch-experiments → /admin/virtual-learners（批量实验 2026-10-04 下线，旧深链兼容）', async () => {
     await router.push('/admin/batch-experiments?includeTest=true');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('virtual-learners');
+    expect(router.currentRoute.value.path).toBe('/admin/virtual-learners');
+    expect(router.currentRoute.value.meta.sceneId).toBe('virtual-learners');
     expect(router.currentRoute.value.query.includeTest).toBe('true');
   });
 
-  it('未知 page 仍解析到 AdminConsole（组件内回退 overview）', async () => {
+  it('未知 page 由 catch-all 子路由提示并归一 /admin/overview', async () => {
     await router.push('/admin/bogus-page');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('bogus-page');
+    expect(router.currentRoute.value.path).toBe('/admin/overview');
+    expect(router.currentRoute.value.meta.sceneId).toBe('overview');
   });
 });
 
 describe('Admin 鉴权守卫', () => {
   it('无会话访问受保护页 → 重定向 /admin/login 并携带 redirect', async () => {
+    // 先离开 /admin 落点：上一用例的未知 page 已在路由层归一为 /admin/overview，
+    // 同一地址重复 push 不会触发导航守卫。
+    await router.push('/login');
     setAdminSession(false);
     // 2026-12-08：标记缺失时守卫会用 HttpOnly cookie 自举一次，这里显式给出「后端没有会话」
     const getMeSpy = vi.spyOn(adminAuthApi, 'getMe').mockRejectedValue({ message: '会话已失效，请重新登录', status: 401 });
@@ -311,6 +438,7 @@ describe('Admin 鉴权守卫', () => {
      但 HttpOnly cookie 仍有效时，此前直接被踢回登录页——注释承诺过的 cookie 自举只做在
      相反的方向（有标记访问登录页）。现在补上这一侧。 */
   it('标记丢失但 cookie 会话有效 → 自举恢复标记并放行，不弹登录页', async () => {
+    await router.push('/login');
     setAdminSession(false);
     const getMeSpy = vi.spyOn(adminAuthApi, 'getMe').mockResolvedValue({ status: 200 } as never);
     try {

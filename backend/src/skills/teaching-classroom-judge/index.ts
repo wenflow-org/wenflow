@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * teaching-classroom-judge —— 课堂级独立 LLM 评审（handler-only 小 skill，2026-11-13）。
  *
@@ -125,21 +124,30 @@ function text(value: unknown, limit = 1000): string {
   return typeof value === 'string' ? value.trim().slice(0, limit) : '';
 }
 
+function includesLiteral<T extends string>(list: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (list as readonly string[]).includes(value);
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
 function normalizeEvidence(value: unknown, input: ClassroomQualityJudgeInput): ClassroomQualityJudgeOutput['evidence'] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
-  return value.flatMap<ClassroomQualityJudgeOutput['evidence'][number]>((item: any) => {
-    const path = EVIDENCE_PATHS.includes(item?.path) ? item.path as ClassroomQualityJudgeOutput['evidence'][number]['path'] : null;
+  return value.flatMap<ClassroomQualityJudgeOutput['evidence'][number]>((item: unknown) => {
+    const entry = asRecord(item);
+    const path = includesLiteral(EVIDENCE_PATHS, entry.path) ? entry.path : null;
     if (!path) return [];
-    const rawIndex = item?.index === null || item?.index === undefined ? null : Number(item.index);
+    const rawIndex = entry.index === null || entry.index === undefined ? null : Number(entry.index);
     // wrapup 证据不挂轮次；transcript 证据的 index 必须落在记录范围内
     const isTopLevelBoard = path === 'board' && rawIndex == null && Boolean(input.board?.present);
     const index = path === 'wrapup' || isTopLevelBoard
       ? null
-      : (Number.isInteger(rawIndex) && rawIndex! >= 0 && rawIndex! < input.transcript.length ? rawIndex : null);
+      : (rawIndex !== null && Number.isInteger(rawIndex) && rawIndex >= 0 && rawIndex < input.transcript.length ? rawIndex : null);
     if (path !== 'wrapup' && !isTopLevelBoard && index === null) return [];
     const stableId = path === 'wrapup' ? 'W:wrapup' : (isTopLevelBoard ? 'B:board' : `T${index}:${path}`);
-    const id = text(item?.id, 40) || stableId;
+    const id = text(entry.id, 40) || stableId;
     if (seen.has(id)) return [];
     seen.add(id);
     return [{
@@ -148,42 +156,49 @@ function normalizeEvidence(value: unknown, input: ClassroomQualityJudgeInput): C
       source: path === 'wrapup' ? 'wrapup' : 'transcript',
       index,
       path,
-      excerpt: text(item?.excerpt, 500),
-      interpretation: text(item?.interpretation, 600),
+      excerpt: text(entry.excerpt, 500),
+      interpretation: text(entry.interpretation, 600),
     }];
   }).slice(0, 40);
 }
 
-export function normalizeClassroomJudgeOutput(parsed: any, input: ClassroomQualityJudgeInput): ClassroomQualityJudgeOutput {
-  const evidence = normalizeEvidence(parsed?.evidence, input);
+export function normalizeClassroomJudgeOutput(parsed: unknown, input: ClassroomQualityJudgeInput): ClassroomQualityJudgeOutput {
+  const parsedRecord = asRecord(parsed);
+  const evidence = normalizeEvidence(parsedRecord.evidence, input);
   const evidenceIds = new Set(evidence.map(item => item.id));
-  const findings = (Array.isArray(parsed?.findings) ? parsed.findings : []).flatMap((item: any, index: number) => {
-    const refs = (Array.isArray(item?.evidenceIds) ? item.evidenceIds : []).map((id: unknown) => text(id, 40)).filter(id => evidenceIds.has(id));
+  const rawFindings: unknown[] = Array.isArray(parsedRecord.findings) ? parsedRecord.findings : [];
+  const findings = rawFindings.flatMap<ClassroomQualityJudgeOutput['findings'][number]>((item: unknown, index: number) => {
+    const entry = asRecord(item);
+    const evidenceIdList: unknown[] = Array.isArray(entry.evidenceIds) ? entry.evidenceIds : [];
+    const refs = evidenceIdList.map((id: unknown) => text(id, 40)).filter((id: string) => evidenceIds.has(id));
     if (!refs.length) return [];
-    if (!SEVERITIES.includes(item?.severity)) return [];
-    const category = CATEGORIES.includes(item?.category) ? item.category : 'boundary';
+    if (!includesLiteral(SEVERITIES, entry.severity)) return [];
+    const severity = entry.severity;
+    const category = includesLiteral(CATEGORIES, entry.category) ? entry.category : 'boundary';
     return [{
-      code: text(item?.code, 80) || `FINDING_${index + 1}`,
-      severity: item.severity,
+      code: text(entry.code, 80) || `FINDING_${index + 1}`,
+      severity,
       category,
-      title: text(item?.title, 180) || '未命名发现',
-      detail: text(item?.detail, 1000),
+      title: text(entry.title, 180) || '未命名发现',
+      detail: text(entry.detail, 1000),
       evidenceIds: refs,
     }];
-  }).slice(0, 24) as ClassroomQualityJudgeOutput['findings'];
+  }).slice(0, 24);
   const findingCodes = new Set(findings.map(item => item.code));
-  const recommendations = (Array.isArray(parsed?.recommendations) ? parsed.recommendations : []).flatMap((item: any) => {
-    const action = text(item?.action, 500);
+  const rawRecommendations: unknown[] = Array.isArray(parsedRecord.recommendations) ? parsedRecord.recommendations : [];
+  const recommendations = rawRecommendations.flatMap<ClassroomQualityJudgeOutput['recommendations'][number]>((item: unknown) => {
+    const entry = asRecord(item);
+    const action = text(entry.action, 500);
     if (!action) return [];
     return [{
-      priority: ['P0', 'P1', 'P2', 'P3'].includes(item?.priority) ? item.priority : 'P2',
+      priority: includesLiteral(['P0', 'P1', 'P2', 'P3'] as const, entry.priority) ? entry.priority : 'P2',
       action,
-      rationale: text(item?.rationale, 700),
-      findingCodes: (Array.isArray(item?.findingCodes) ? item.findingCodes : []).map((code: unknown) => text(code, 80)).filter(code => findingCodes.has(code)),
+      rationale: text(entry.rationale, 700),
+      findingCodes: (Array.isArray(entry.findingCodes) ? entry.findingCodes : []).map((code: unknown) => text(code, 80)).filter((code: string) => findingCodes.has(code)),
     }];
-  }).slice(0, 16) as ClassroomQualityJudgeOutput['recommendations'];
+  }).slice(0, 16);
 
-  const rawScores = parsed?.scores && typeof parsed.scores === 'object' ? parsed.scores : {};
+  const rawScores = asRecord(parsedRecord.scores);
   const hasBoardPayload = Boolean(input.board?.present) || input.transcript.some(turn => turn.board || turn.figure);
   const overall = normalizeTier(rawScores.overall);
   const scores: ClassroomQualityJudgeOutput['scores'] = {
@@ -198,13 +213,12 @@ export function normalizeClassroomJudgeOutput(parsed: any, input: ClassroomQuali
   // 证据不足（2026-11-21）：没有任何可定位证据，或模型给了 findings 但所有引用都失效时，
   // 不得给出结论性 verdict——统一标 inconclusive，让上游按「证据不足」处理而不是误采信。
   // 2026-12-07：综合档位缺失/非法同样不能给结论（旧实现会 clamp 成 0 分继续判）。
-  const findingsDropped = Array.isArray(parsed?.findings)
-    && parsed.findings.length > 0
+  const findingsDropped = rawFindings.length > 0
     && findings.length === 0;
   const evidenceInsufficient = evidence.length === 0 || findingsDropped || overall === null;
   const verdict: ClassroomQualityJudgeOutput['verdict'] = evidenceInsufficient
     ? 'inconclusive'
-    : (VERDICTS.includes(parsed?.verdict) ? parsed.verdict : 'inconclusive');
+    : (includesLiteral(VERDICTS, parsedRecord.verdict) ? parsedRecord.verdict : 'inconclusive');
   return { verdict, scores, findings, recommendations, evidence };
 }
 
@@ -226,13 +240,16 @@ export async function executeClassroomQualityJudge(
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         return { valid: false, failureReason: 'CLASSROOM_JUDGE_OUTPUT_NOT_OBJECT' };
       }
-      const scores = (parsed as any).scores;
-      if (!scores || typeof scores !== 'object' || Array.isArray(scores)
-        || !normalizeTier(scores.overall)) {
+      const record = parsed as Record<string, unknown>;
+      const scores = record.scores;
+      const rawScores = scores !== null && typeof scores === 'object' && !Array.isArray(scores)
+        ? scores as Record<string, unknown>
+        : null;
+      if (!rawScores || !normalizeTier(rawScores.overall)) {
         return { valid: false, failureReason: 'CLASSROOM_JUDGE_SCORES_MISSING' };
       }
-      const findings = (parsed as any).findings;
-      const evidence = (parsed as any).evidence;
+      const findings = record.findings;
+      const evidence = record.evidence;
       if (!Array.isArray(findings) || !Array.isArray(evidence)) {
         return { valid: false, failureReason: 'CLASSROOM_JUDGE_EVIDENCE_MISSING' };
       }

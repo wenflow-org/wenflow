@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 新发现问题 #3：教学回合「模型抖动」（如 TEACHING_TURN_REPLY_MISSING）不再终局化会话。
  *
@@ -28,7 +27,7 @@ jest.mock('../../config/database', () => ({
       createMany: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({}))
     },
-    $transaction: async (callback: (tx: any) => Promise<any>) => callback({
+    $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({
       virtual_sessions: {
         findUnique: mockVirtualSessionFindUnique,
         update: mockVirtualSessionUpdate
@@ -61,7 +60,7 @@ jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({
     getSessionDetail: mockGetSessionDetail
   }
 }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: mockExecuteSkill,
   virtualLearnerGoalDialogueSimulatorDefinition: {},
@@ -76,25 +75,38 @@ jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoa
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
-jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   default: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   simulatedDayService: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator, isTeachingTurnHiccupError } from '../simulation.coordinator'
+import { SimulationOrchestrator, isTeachingTurnHiccupError } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
+
+interface SessionRecordFixture {
+  id: string
+  userId: string
+  status: string
+  currentStage: string
+  learningPathId: string
+  currentTaskId: string
+  stageResults: string
+  logs: string
+  virtual_learner_profiles: Record<string, unknown>
+  [key: string]: unknown
+}
 
 describe('SimulationOrchestrator 教学回合抖动（新发现问题 #3）', () => {
-  let sessionRecord: any
-  let learningPath: any
+  let sessionRecord!: SessionRecordFixture
+  let learningPath: unknown
   let coordinator: SimulationOrchestrator
 
   const task = (id: string, title: string, status = 'active') => ({
     id, title, status, estimatedMinutes: 20, order: 1
   })
 
-  const buildPath = (...tasks: any[]) => ({
+  const buildPath = (...tasks: Array<ReturnType<typeof task>>) => ({
     id: 'path-1',
     milestones: [{ id: 'milestone-1', stageNumber: 1, title: '里程碑一', subtasks: tasks }]
   })
@@ -141,7 +153,7 @@ describe('SimulationOrchestrator 教学回合抖动（新发现问题 #3）', ()
     }
 
     mockVirtualSessionFindUnique.mockImplementation(async () => sessionRecord)
-    mockVirtualSessionUpdate.mockImplementation(async ({ data }: any) => {
+    mockVirtualSessionUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       for (const [key, value] of Object.entries(data)) {
         if (value !== undefined) sessionRecord[key] = value
       }
@@ -179,7 +191,7 @@ describe('SimulationOrchestrator 教学回合抖动（新发现问题 #3）', ()
     mockProcessStudentMessage.mockRejectedValue(new Error('TEACHING_TURN_REPLY_MISSING'))
 
     jest.useFakeTimers()
-    let result: any
+    let result: Awaited<ReturnType<SimulationOrchestrator['executeLearningStep']>>
     try {
       const pending = coordinator.executeLearningStep('simulation-1')
       await jest.advanceTimersByTimeAsync(20_000)
@@ -230,7 +242,7 @@ describe('SimulationOrchestrator 教学回合抖动（新发现问题 #3）', ()
       })
 
     jest.useFakeTimers()
-    let result: any
+    let result: Awaited<ReturnType<SimulationOrchestrator['executeLearningStep']>>
     try {
       const pending = coordinator.executeLearningStep('simulation-1')
       await jest.advanceTimersByTimeAsync(20_000)
@@ -273,7 +285,7 @@ describe('SimulationOrchestrator 教学回合抖动（新发现问题 #3）', ()
 
     // 验收断言：会话不进入 failed，且下一回合可续（taskRuntime 保持 active、回合已记入历史）
     expect(sessionRecord.status).toBe('running')
-    expect(mockVirtualSessionUpdate.mock.calls.some(([input]: any) => input?.data?.status === 'failed')).toBe(false)
+    expect(mockVirtualSessionUpdate.mock.calls.some(([input]: unknown[]) => (input as { data?: { status?: unknown } } | null | undefined)?.data?.status === 'failed')).toBe(false)
     expect(getLearningState().taskRuntime.status).toBe('active')
     expect(getLearningState().conversationHistory).toHaveLength(2)
   })
@@ -292,7 +304,7 @@ describe('SimulationOrchestrator 教学回合抖动（新发现问题 #3）', ()
     expect(result).toEqual(expect.objectContaining({ success: false }))
     // 会话非终局：保持 running，落可续跑标记，不写 failed、不收束
     expect(sessionRecord.status).toBe('running')
-    expect(mockVirtualSessionUpdate.mock.calls.some(([input]: any) => input?.data?.status === 'failed')).toBe(false)
+    expect(mockVirtualSessionUpdate.mock.calls.some(([input]: unknown[]) => (input as { data?: { status?: unknown } } | null | undefined)?.data?.status === 'failed')).toBe(false)
     expect(mockEndSession).not.toHaveBeenCalled()
     const stats = JSON.parse(sessionRecord.stageResults).runtimeStats
     expect(stats.lastError).toEqual(expect.objectContaining({

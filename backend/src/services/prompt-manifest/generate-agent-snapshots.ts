@@ -11,9 +11,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { SANDBOX_AGENT_IDS, SANDBOX_EXTRA_KEYS } from '../../services/agent-contract-view';
+import { SANDBOX_AGENT_IDS, SANDBOX_EXTRA_KEYS } from '../agents/agent-contract-view';
 import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
-import { loadCoreFieldDeclarations } from '../../services/skill-output-validator';
+import { loadCoreFieldDeclarations } from '../skill-registry/skill-output-validator';
 
 interface SeedRoutingLike {
   agentId: string;
@@ -21,29 +21,31 @@ interface SeedRoutingLike {
   handoff: string[];
 }
 
-// 字段路由声明源：编排文件（seed TS 已退役）；displayName 保留既有展示文案
-const STAGES_BY_NAME = new Map(loadOrchestrationFiles().map((s) => [s.stage, s]));
-const stageData = (stage: string) => STAGES_BY_NAME.get(stage)!;
-
-const STAGE_SEEDS: Array<{
+// 字段路由声明源：编排文件（seed TS 已退役）；每次渲染重新读取，热重载后不吃启动快照。
+type StageSeed = {
   agentId: string;
   displayName: string;
   fields: Array<{ fieldId: string; valueType?: string; pathInRawOutput?: string; description: string }>;
   routings: SeedRoutingLike[];
-}> = [
-  { agentId: 'goal-agent', displayName: '目标 Agent（Goal）', fields: stageData('goal').fields, routings: stageData('goal').routings },
-  { agentId: 'path-agent', displayName: '路径 Agent（Path）', fields: stageData('path').fields, routings: stageData('path').routings },
-  { agentId: 'teaching-agent', displayName: '教学 Agent（Teaching）', fields: stageData('teaching').fields, routings: stageData('teaching').routings },
-  { agentId: 'profile-agent', displayName: '学习者 Agent（Profile）', fields: stageData('profile').fields, routings: stageData('profile').routings },
-];
+};
+function buildStageSeeds(): StageSeed[] {
+  const stagesByName = new Map(loadOrchestrationFiles().map((s) => [s.stage, s]));
+  const stageData = (stage: string) => stagesByName.get(stage)!;
+  return [
+    { agentId: 'goal-agent', displayName: '目标 Agent（Goal）', fields: stageData('goal').fields, routings: stageData('goal').routings },
+    { agentId: 'path-agent', displayName: '路径 Agent（Path）', fields: stageData('path').fields, routings: stageData('path').routings },
+    { agentId: 'teaching-agent', displayName: '教学 Agent（Teaching）', fields: stageData('teaching').fields, routings: stageData('teaching').routings },
+    { agentId: 'profile-agent', displayName: '学习者 Agent（Profile）', fields: stageData('profile').fields, routings: stageData('profile').routings },
+  ];
+}
 
-async function resolveType(fieldId: string, ownerAgentId: string, fallbackType?: string): Promise<string> {
+async function resolveType(fieldId: string, ownerAgentId: string, fallbackType: string | undefined, stageSeeds: StageSeed[]): Promise<string> {
   // 字段类型从所属 skill 的 core fields 声明解析（ownerAgentId 形如 skill:goal-conversation 或 goal-agent）
   const skillIds = ownerAgentId.startsWith('skill:')
     ? [ownerAgentId.replace(/^skill:/, '')]
     : (() => {
         // agent 名：尝试其成员 skill（按阶段编排文件的 handoff 推断太绕，直接试常见映射）
-        const stage = STAGE_SEEDS.find((s) => s.agentId === ownerAgentId);
+        const stage = stageSeeds.find((s) => s.agentId === ownerAgentId);
         if (!stage) return [];
         const memberSkillIds = new Set<string>();
         for (const row of stage.routings) {
@@ -66,6 +68,7 @@ async function resolveType(fieldId: string, ownerAgentId: string, fallbackType?:
 }
 
 async function render(): Promise<string> {
+  const stageSeeds = buildStageSeeds();
   const lines: string[] = [];
   lines.push('# Agent 沙盘说明书（自动生成，勿手改）');
   lines.push('');
@@ -83,7 +86,7 @@ async function render(): Promise<string> {
   lines.push('');
 
   for (const agentId of SANDBOX_AGENT_IDS) {
-    const seed = STAGE_SEEDS.find((s) => s.agentId === agentId);
+    const seed = stageSeeds.find((s) => s.agentId === agentId);
     const extraKeys = SANDBOX_EXTRA_KEYS[agentId] || [];
     const displayName = seed?.displayName || agentId;
     lines.push(`## ${displayName}（${agentId}）`);
@@ -106,7 +109,7 @@ async function render(): Promise<string> {
         lines.push('|---|---|---|---|');
         for (const row of channelRows) {
           const field = seed.fields.find((f) => f.fieldId === row.fieldId);
-          const type = await resolveType(row.fieldId, row.agentId, field?.valueType);
+          const type = await resolveType(row.fieldId, row.agentId, field?.valueType, stageSeeds);
           lines.push(`| \`sandbox:${agentId}.${row.fieldId}\` | \`${row.fieldId}\` | ${type} | ${field?.pathInRawOutput || '—'} |`);
         }
         lines.push('');
@@ -126,7 +129,7 @@ async function render(): Promise<string> {
           if (seen.has(row.fieldId)) continue;
           seen.add(row.fieldId);
           const field = seed.fields.find((f) => f.fieldId === row.fieldId);
-          const type = await resolveType(row.fieldId, row.agentId, field?.valueType);
+          const type = await resolveType(row.fieldId, row.agentId, field?.valueType, stageSeeds);
           lines.push(`| \`${row.fieldId}\` | ${type} | ${row.handoff.join(', ') || '—'} |`);
         }
         lines.push('');

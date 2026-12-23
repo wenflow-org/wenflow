@@ -1,5 +1,5 @@
 import { classifyFinalizationError } from '../FinalizationErrors';
-import { virtualSessionErrorStatus } from '../../../routes/admin/virtual-session-http';
+import { virtualSessionErrorStatus } from '../../../core/virtual-session-http';
 
 describe('错误分类与 HTTP 状态码映射 · 类型化 code 优先', () => {
   it('classifyFinalizationError 优先认类型化 code/status，不被中文文案抢先覆盖', () => {

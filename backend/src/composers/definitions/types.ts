@@ -8,8 +8,8 @@ export interface RuntimeDefinitionRecord {
   displayName: string;
   description?: string;
   category: 'agent' | 'skill';
-  inputSchema?: Record<string, any>;
-  outputSchema?: Record<string, any>;
+  inputSchema?: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
   variableBindings?: VariableBindings;
   capabilities?: string[];
   defaultMaxTokens?: number;

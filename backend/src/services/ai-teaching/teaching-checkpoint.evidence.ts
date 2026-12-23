@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { getAPIGateway } from '../../gateway/api-gateway';
@@ -19,7 +18,7 @@ import {
   buildAnchorResultEvidence,
   anchorResultEvidenceKey,
 } from './anchor-probe-emit';
-import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { buildEvidenceProvenance } from '../learner/evidence-provenance';
 import {
   CHECKPOINT_MAX_ATTEMPTS,
@@ -88,7 +87,7 @@ export async function recordCheckpointResultEvidence(
 ): Promise<void> {
   try {
     // 时间戳只进 `occurredAt`（观测时刻），**不进**幂等键：同 key 的重试必须命中同一行。
-    const at = simulatedNowOr();
+    const at = now();
     const eventId = checkpointResultEventId(checkpoint.id);
     const evidenceKey = `checkpoint:result:${checkpoint.id}`;
     const payload = JSON.stringify({
@@ -218,7 +217,7 @@ export async function recordCheckpointAttemptEvidence(
   },
 ): Promise<void> {
   try {
-    const at = simulatedNowOr();
+    const at = now();
     const eventId = `checkpoint-attempt:${checkpoint.id}`;
     const evidenceKey = `checkpoint:attempt:${checkpoint.id}`;
     const payload = JSON.stringify({
@@ -302,7 +301,7 @@ export async function recordCheckpointAttemptEvidence(
  */
 export async function resolveAnchorProbeTarget(params: {
   userId: string;
-  teachingState: Record<string, any> | null | undefined;
+  teachingState: Record<string, unknown> | null | undefined;
   emitCheckpoint: boolean;
   learnerProjection: TeachingScenarioContext['learnerProjection'] | null | undefined;
   /** 全量已掌握概念 lastSeenAt（不受 recentConceptLedger 12 条截断；见 TeachingContextBuilder） */
@@ -372,7 +371,7 @@ export async function resolveAnchorProbeTarget(params: {
       hasPendingCheckpoint: getPendingCheckpoint(params.teachingState) !== null,
       turnsSinceLastProbe: deriveTurnsSinceLastProbe(
         params.messageCount,
-        params.teachingState?.lastCheckpointTurn,
+        params.teachingState?.lastCheckpointTurn as number,
       ),
       probesSinceLastFlag,
     });
@@ -432,7 +431,7 @@ export async function recordAnchorProbeResult(
       pathId: session.learningPathId ?? null,
       taskId: session.taskId ?? null,
       sessionId: session.id,
-      occurredAt: simulatedNowOr(),
+      occurredAt: now(),
     });
     const { eventId, evidenceKey } = anchorResultEvidenceKey(checkpoint.id);
     const prov = await buildEvidenceProvenance(session.userId, 'anchor', 'code', 'observation');

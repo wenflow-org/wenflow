@@ -10,7 +10,17 @@
 
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
+
+interface RouterLike {
+  stack: Array<{
+    route?: {
+      path?: string
+      methods?: Record<string, boolean>
+      stack: Array<{ handle: RouteHandler }>
+    }
+  }>
+}
 
 const findMany = jest.fn()
 const count = jest.fn()
@@ -23,6 +33,12 @@ jest.mock('../../../config/database', () => ({
     users: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
   },
 }))
+
+jest.mock('../../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: { $executeRawUnsafe: jest.fn().mockResolvedValue([]), $disconnect: jest.fn() },
@@ -43,28 +59,42 @@ jest.mock('../../../services/learning/goal-conversation.service', () => ({
 import platformRouter, { __clearExecLogsCachesForTests } from '../platform'
 import { execLogsRowsKey } from '../platform.caches'
 
-function getRouteHandler(router: any, path: string, method: string): RouteHandler {
-  const layer = router.stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method]
+function getRouteHandler(router: unknown, path: string, method: string): RouteHandler {
+  const layer = (router as RouterLike).stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method]
   )
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
   return layer.route.stack[layer.route.stack.length - 1].handle
 }
 
-function createResponse() {
-  const res: any = { statusCode: 200, body: undefined }
-  res.status = jest.fn((code: number) => {
-    res.statusCode = code
-    return res
-  })
-  res.json = (payload: any) => {
-    res.body = payload
-    return res
+interface TestResponse {
+  statusCode: number
+  body: unknown
+  status: (code: number) => TestResponse
+  json: (payload: unknown) => TestResponse
+}
+
+interface TestRequest {
+  query: Record<string, string | undefined>
+}
+
+function createResponse(): TestResponse {
+  const res: TestResponse = {
+    statusCode: 200,
+    body: undefined,
+    status: jest.fn((code: number) => {
+      res.statusCode = code
+      return res
+    }),
+    json: (payload: unknown) => {
+      res.body = payload
+      return res
+    },
   }
   return res
 }
 
-async function run(handler: RouteHandler, req: any): Promise<any> {
+async function run(handler: RouteHandler, req: TestRequest): Promise<TestResponse> {
   const res = createResponse()
   await handler(req, res, jest.fn())
   return res

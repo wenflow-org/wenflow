@@ -1,12 +1,13 @@
 # Prompt 调整指引（PROMPT_ADJUSTMENT_GUIDE）
 
-> 📌 类型：活规范（提示词调整的操作动线、字段与模型调整、验证步骤）｜索引见 [doc/README.md](../README.md)。
+> 类型：活规范（提示词调整的操作动线、字段与模型调整、验证步骤）｜索引见 [doc/README.md](../README.md)。
+> 摘要：提示词调整的操作动线、参数与模型调整、结构变更与改完后的分级验证步骤。
 
 > 面向需要调整提示词的开发者与运营人员。Prompt 体系**只有一个真源入口**：所有内容调整统一修改
 > `prompts/core/<skillId>.yaml`，由 v4 确定性编译器在**内存**编译后同步写入数据库，
 > 机制详见 `doc/architecture/SKILL_PROTOCOL_V4.md` 与 `prompts/_README.md`。
 
-## 一句话原则
+## 1. 一句话原则
 
 **一切文本调整统一从 `prompts/core/<skillId>.yaml` 进入**。编译是纯函数、只在内存执行（loader / lint /
 seed / 发布守门），编译结果同步写入数据库（`agent_prompts` ACTIVE 行）后对线上生效。运行时直接读取
@@ -18,11 +19,11 @@ DB 镜像中的 `systemPrompt` 原文。
 
 | 层 | 位置 | 能否手改 |
 |---|---|---|
-| 真源 SSOT | `prompts/core/*.yaml` | ✅ 唯一人工编辑入口 |
-| 只读例外 | `prompts/skill.teaching-board-design.md`（无 core 源） | ❌ 勿手改 |
-| DB 镜像 | system 库 `agent_prompts` | ❌ 直改会被 `prompt-file-truth` 中间件拦截（409） |
+| 真源 SSOT | `prompts/core/*.yaml` | 唯一人工编辑入口 |
+| 只读例外 | `prompts/skill.teaching-board-design.md`（无 core 源） | 勿手改 |
+| DB 镜像 | system 库 `agent_prompts` | 直改会被 `prompt-file-truth` 中间件拦截（409） |
 
-## 动线 A：管理台可视化（推荐，防呆最全）
+## 2. 动线 A：管理台可视化（推荐，防呆最全）
 
 ```
 侧栏「引擎编排 → Skill 目录」→ 列表行「设计 →」直达设计页（或点行开抽屉速览 →「打开 Prompt 设计页」）
@@ -38,7 +39,7 @@ DB 镜像中的 `systemPrompt` 原文。
   `cd backend && npx ts-node --transpile-only scripts/scaffold-skill.ts --skill-id=... --kind=...`
   然后按 `doc/guides/SKILL_DEVELOPMENT_GUIDE.md` §4 完成三处接线。
 
-## 动线 B：本地 CLI（日常开发）
+## 3. 动线 B：本地 CLI（日常开发）
 
 ```bash
 # 1. 编辑 prompts/core/<skillId>.yaml（coreVersion 随发布自动递增）
@@ -54,13 +55,13 @@ npm run prompts:snapshots
 
 快捷同步：改完 yaml 后也可直接在管理台**健康中心**点击 W4 漂移的「一键修复」（从 `core.yaml` 重新同步 DB，并修复字段路由等漂移项）。服务启动时的 bootstrap seed 也会兜底刷新镜像，但开发调试建议显式同步。
 
-## 参数与模型（不动文本）
+## 4. 参数与模型（不动文本）
 
 - **temperature / maxTokens**：修改 `core.yaml` 的 `params` 段，**同时**对齐 `skills/<skill>/definition.ts`
   里的代码声明——两处不一致会触发健康中心 `params-consistency` 告警（需人工对齐）。
 - **换模型**：模型绑定与提示词解耦，在管理台「模型与接入」的 `skill_model_configs` 路由配置中调整。
 
-## 字段/契约调整（结构变更）
+## 5. 字段/契约调整（结构变更）
 
 字段增删在 `core.yaml` 字段表维护（字段冻结由编译器构造性保证），同时需同步对齐：
 
@@ -72,7 +73,7 @@ npm run prompts:snapshots
 
 跨层字段改动建议先阅读 `prompts/orchestration/_README.md` 与 `SKILL_PROTOCOL_V4.md` 的字段契约章节。
 
-## 改完怎么验证（按成本递增）
+## 6. 改完怎么验证（按成本递增）
 
 1. **守门巡检**：在 `backend/` 下执行 `npm run prompts:lint`、`prompts:drift-check`、`prompts:snapshots:check` 或一键运行 `npm run prompts:check:all`；
 2. **单 skill 试跑**：设计页「试跑」页签，使用真实输入与真实模型执行，支持最近调用一键重跑；
@@ -80,13 +81,14 @@ npm run prompts:snapshots
 4. **真模型探针**：`backend/src/scripts/probe-*.ts` 系列；
 5. **长链路回归**：`verify-from-zero` E2E（跨日/收束类改动建议执行）。
 
-## 常见注意事项
+## 7. 常见注意事项
 
 1. `prompts:sync` 是**全量**对账，会把工作区中所有未提交的 `core.yaml` 同步进共享 `system.db`；单点微调请使用 `backend/scripts/sync-one-prompt.ts --dry` 预览后再同步；
 2. 修改字段声明后必须运行 `prompts:snapshots`，否则 `prompts:snapshots:check` 会报说明书漂移；
 3. 字段种子默认**只建不更新**：本地旧库修改编排字段描述后若残留旧值导致 `prompts:drift-check` 报错，可用 `backend/scripts/align-field-description.ts` 对齐本地库；
 4. 直改 DB 中的 `agent_prompts` 会被 `prompt-file-truth` 中间件返回 409 拦截，所有改动须经 `core.yaml` 或管理台发布链路；
-5. 多人协作时先检查 `git status`，按路径精确 `git add`；PR 除单元测试外，建议过一遍真模型探针以确认措辞对模型行为的实际影响。
+5. 多人协作时先检查 `git status`，按路径精确 `git add`；PR 除单元测试外，建议过一遍真模型探针以确认措辞对模型行为的实际影响；
+6. 多轮稀疏条件条款（`teaching-turn`、`path-task-design`）在 `core.yaml` 中使用结构化写法 `{ when, scope: session|path|turn, text }`，由 `prompts:check:all` 静态校验语法与 `inputs` 路径可达性（详见 `SKILL_PROTOCOL_V4.md` §2.4.5）。
 
 ## 相关文档
 

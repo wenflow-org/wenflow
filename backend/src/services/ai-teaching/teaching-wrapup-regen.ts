@@ -1,7 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 本模块全程在读写「动态形状」载荷：
-   wrapup JSON 列（历史行可能是字符串，键随版本演进）、LLM 运行信封（output.internal.ext.*）
-   与 Prisma JSON 输入转换。为这些形状写全量类型只会把 `any` 换成更长的断言，
-   故与仓库既有 94 处同类豁免（探针/测试/动态载荷模块）同口径。 */
 /**
  * 降级 wrapup 重生成（2026-10-11 补轮，用户令「补一轮」）
  *
@@ -21,10 +17,15 @@
  */
 import prisma from '../../config/database';
 import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
+import { alignKnowledgeSummaryToPlatformState } from '../../utils/wrapup-knowledge-alignment';
+import type { AgentOutput } from '../../agents/protocol';
+import type { SessionWrapupArtifact, SessionWrapupResult } from '../../skills/teaching-wrapup';
+import type { Prisma } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import { teachingSessionRepository, type TeachingSessionRecord } from './TeachingSessionRepository';
 import { buildTeachingScenarioContext } from './TeachingContextBuilder';
 import { parseSessionArtifacts } from './checkpoint-shared';
+import { countTeachingAssistantTurns } from './teaching-main-transcript';
 import { deriveTeachingRuntimeSignals } from './teaching-classroom-flow';
 import { computeKnowledgeDelta } from './teaching-knowledge-state';
 import { computeEffectiveDurationMinutes, computeSessionEvidence, hasLearnerTurn } from './teaching-session-views';
@@ -32,6 +33,7 @@ import { aggregateSessionEvaluationFromMessages, buildSessionEvaluationShadow } 
 import { hasReliableSessionEvaluation } from './SessionFinalizationPolicy';
 import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
 import { loadRetrievabilityHints } from './teaching-session-lifecycle';
+import { startBackgroundTask } from '../jobs/background-task-tracker.service';
 
 const inFlight = new Set<string>();
 
@@ -41,15 +43,21 @@ const REGEN_COOLDOWN_MS = 120_000;
 export type WrapupRegenOperator = { adminId?: string | null; adminName?: string | null };
 
 function isDegradedWrapup(wrapup: unknown): boolean {
-  const w = wrapup as Record<string, any> | null;
+  const w = wrapup as Record<string, unknown> | null;
   if (!w) return false;
   if (w.status === 'summary-only') return true;
-  const sources = w.sources as Record<string, string> | undefined;
-  return String(sources?.summary || '').includes('fallback') || sources?.evaluation === 'unavailable';
+  /* R20：与前端 wrapupSummaryDegraded/evaluationDegraded 同口径，兼容只写顶层 summarySource/evaluationSource 的旧/部分产物；
+     否则前端看得到「重新生成完整总结」按钮，后端守卫却答「未退化，无需重生成」。 */
+  if (w.summarySource === 'fallback') return true;
+  if (w.evaluationSource === 'unavailable' || w.evaluationSource === 'failed') return true;
+  const sources = (w.sources && typeof w.sources === 'object'
+    ? w.sources
+    : undefined) as Record<string, unknown> | undefined;
+  return String(sources?.summary || '').includes('fallback') || sources?.evaluation === 'unavailable' || sources?.evaluation === 'failed';
 }
 
 type RegenTarget =
-  | { session: TeachingSessionRecord; existing: Record<string, any> | null }
+  | { session: TeachingSessionRecord; existing: Record<string, unknown> | null }
   | { error: string }
   | { skipped: string };
 
@@ -62,7 +70,7 @@ async function resolveRegenTarget(sessionId: string): Promise<RegenTarget> {
   // repository 的 mapRecord 已把 wrapup 解析成对象（历史行也可能是字符串，双形态兼容）
   const existing = (typeof session.wrapup === 'string'
     ? (() => { try { return JSON.parse(session.wrapup as string); } catch { return null; } })()
-    : session.wrapup) as Record<string, any> | null;
+    : session.wrapup) as Record<string, unknown> | null;
   if (!isDegradedWrapup(existing)) return { skipped: 'wrapup 未退化，无需重生成' };
   const lastRegenAt = Date.parse(String(existing?.regeneratedAt || ''));
   if (Number.isFinite(lastRegenAt) && Date.now() - lastRegenAt < REGEN_COOLDOWN_MS) {
@@ -74,7 +82,7 @@ async function resolveRegenTarget(sessionId: string): Promise<RegenTarget> {
 async function runWrapupRegeneration(
   sessionId: string,
   session: TeachingSessionRecord,
-  existing: Record<string, any> | null,
+  existing: Record<string, unknown> | null,
   operator: WrapupRegenOperator
 ): Promise<{ regenerated: boolean; skipped?: string; error?: string }> {
   inFlight.add(sessionId);
@@ -107,7 +115,7 @@ async function runWrapupRegeneration(
             topic: session.topic,
             durationMinutes,
             userMessageCount: session.messages.filter((m) => m.role === 'user').length,
-            assistantMessageCount: session.messages.filter((m) => m.role === 'assistant').length,
+            assistantMessageCount: countTeachingAssistantTurns(session.messages),
             taskType: session.taskType,
             taskTitle: context.taskTitle,
             taskDescription: context.taskDescription,
@@ -139,17 +147,32 @@ async function runWrapupRegeneration(
       }),
     ]);
 
-    let output: any = null;
+    let output: AgentOutput | null = null;
     try {
-      output = await runAttempt(480_000);
+      output = await runAttempt(480_000) as AgentOutput;
     } catch (firstError) {
       logger.warn('[wrapup-regen] 首试失败，重试一次', { sessionId, firstAttemptError: firstError instanceof Error ? firstError.message : String(firstError) });
-      output = await runAttempt(240_000);
+      output = await runAttempt(240_000) as AgentOutput;
     }
-    const ext = output?.internal?.ext?.sessionWrapup;
+    const rawExt = output?.internal?.ext?.sessionWrapup;
+    const ext = rawExt && typeof rawExt === 'object'
+      ? rawExt as { result?: SessionWrapupResult; artifact?: SessionWrapupArtifact }
+      : null;
     const result = ext?.result;
     const artifact = ext?.artifact;
     if (!result || !artifact) return { regenerated: false, error: 'wrapup 技能未产出结果（ext 缺失）' };
+
+    // LLM-CLASS-02：重生成路径与首次收束同口径——知识点状态/进度/分母以平台知识看板为单一事实源
+    const knowledgeAligned = alignKnowledgeSummaryToPlatformState(result.summary, session.knowledgeState);
+    if (knowledgeAligned.changed) {
+      result.summary = knowledgeAligned.summary;
+      artifact.summary = knowledgeAligned.summary;
+      logger.warn('[wrapup-regen] 知识点口径与平台看板不一致，已按平台对齐', {
+        sessionId,
+        corrected: knowledgeAligned.corrected,
+        dropped: knowledgeAligned.dropped,
+      });
+    }
 
     // 指标补写：原退化会话 scoreInput=null 从未写 learning_metrics；评估可靠时补一次
     // （与 completeWithEvent 的 metric 块同语义：revision 守卫 + sourceKey deleteMany/create）
@@ -174,7 +197,7 @@ async function runWrapupRegeneration(
           });
           if (claimed.count !== 1) throw new Error('TEACHING_LEARNING_STATE_STALE');
           await tx.learning_metrics.deleteMany({ where: { sourceKey: commit.sourceKey } });
-          await tx.learning_metrics.create({ data: commit.data as any });
+          await tx.learning_metrics.create({ data: commit.data as unknown as Prisma.learning_metricsUncheckedCreateInput });
         });
         finalState = commit.metrics;
       } catch (metricError) {
@@ -192,7 +215,7 @@ async function runWrapupRegeneration(
     const persistedWrapup = {
       ...artifact,
       duration: durationMinutes,
-      stateUpdate: finalState ?? (existing as any)?.stateUpdate ?? null,
+      stateUpdate: finalState ?? existing?.stateUpdate ?? null,
       summarySource: result.summarySource,
       evaluationSource: result.evaluationSource,
       runtimeEnvelope: output?.runtimeEnvelope || result?.runtimeEnvelope || null,
@@ -216,7 +239,7 @@ async function runWrapupRegeneration(
         targetId: sessionId,
         before: { status: existing?.status, summarySource: existing?.summarySource, evaluationSource: existing?.evaluationSource },
         after: { status: persistedWrapup.status, summarySource: persistedWrapup.summarySource, evaluationSource: persistedWrapup.evaluationSource },
-      } as any,
+      } as unknown as Prisma.admin_audit_logsUncheckedCreateInput,
     }).catch(() => []);
 
     logger.info('[wrapup-regen] 重生成完成', { sessionId, summarySource: persistedWrapup.summarySource, evaluationSource: persistedWrapup.evaluationSource, metricsBackfilled: !!finalState });
@@ -252,7 +275,15 @@ export async function startWrapupRegeneration(
   const target = await resolveRegenTarget(sessionId);
   if ('error' in target) return { started: false, error: target.error };
   if ('skipped' in target) return { started: false, skipped: target.skipped };
-  void runWrapupRegeneration(sessionId, target.session, target.existing, operator)
+  /* 后台执行必须脱离请求级 abortSignal：HTTP 应答 202 后连接关闭，
+     acp-context 中间件会 abort 请求上下文；直接 void 调用会继承该信号，
+     executeSkill 立刻以 CALLER_ABORTED 失败（2026-12-14 E2E：两次尝试在同一秒被中止）。
+     startBackgroundTask 会剥掉 abortSignal，只保留 traceId/userId 等溯源字段。 */
+  void startBackgroundTask(
+    'teaching.wrapup-regenerate',
+    () => runWrapupRegeneration(sessionId, target.session, target.existing, operator),
+    { sessionId, userId: target.session.userId }
+  )
     .then((result) => {
       if (!result.regenerated) {
         logger.warn('[wrapup-regen] 后台重生成未完成', { sessionId, error: result.error || result.skipped || 'unknown' });

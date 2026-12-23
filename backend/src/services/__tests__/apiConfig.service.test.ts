@@ -28,7 +28,7 @@ import { logger } from '../../utils/logger'
 const findUnique = systemPrisma.platform_api_configs.findUnique as jest.Mock
 const upsert = systemPrisma.platform_api_configs.upsert as jest.Mock
 
-type ServiceModule = typeof import('../apiConfig.service')
+type ServiceModule = typeof import('../platform/api-config.service')
 
 /** defaultConfig 在模块加载期读 env → 用 isolateModules 让每个用例拿到 freshly-imported 服务 */
 function loadService(env: Record<string, string>): ServiceModule['default'] {
@@ -39,7 +39,7 @@ function loadService(env: Record<string, string>): ServiceModule['default'] {
     let exported: ServiceModule | undefined
     jest.isolateModules(() => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
-      exported = require('../apiConfig.service') as ServiceModule
+      exported = require('../platform/api-config.service') as ServiceModule
     })
     return exported!.default
   } finally {

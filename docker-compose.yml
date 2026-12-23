@@ -1,3 +1,9 @@
+# 固定默认 compose 项目名（T6-02）：主数据卷实际名 = <project>_wenflow_data。
+# 若项目名随克隆目录名变化（如 wenflow-main），docker-compose.operations.yml 的
+# 外部卷 `wenflow_wenflow_data` 就找不到主卷。可用 COMPOSE_PROJECT_NAME 覆盖，
+# 但操作备份时必须使用同一个值。
+name: ${COMPOSE_PROJECT_NAME:-wenflow}
+
 services:
   migrate:
     build:
@@ -28,7 +34,6 @@ services:
       - "3001"
     volumes:
       - wenflow_data:/app/data
-      - ./backend/src:/backend/src:ro
       - ./virtual-learners:/virtual-learners:ro
     env_file:
       - backend/.env
@@ -36,6 +41,8 @@ services:
       - DATABASE_URL=file:/app/data/dev.db
       - SYSTEM_DATABASE_URL=file:/app/data/system.db
       - NODE_ENV=production
+      # 容器内必须监听所有地址供 Nginx 容器访问；宿主机暴露仍由 ports 仅绑定 127.0.0.1 控制。
+      - HOST=0.0.0.0
       # 显式钉死生产 SSRF 姿态：即使 backend/.env 由开发示例复制而来，
       # 也不继承 SAFE_HTTP_ALLOW_PRIVATE_NETWORK=true（需要内网模型服务时用
       # SAFE_HTTP_PRIVATE_HOSTS 精确放行，或经 Admin 平台策略覆盖）。

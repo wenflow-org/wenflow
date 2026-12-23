@@ -7,12 +7,21 @@
  * - 合法片段交由前端 `<iframe sandbox="allow-scripts">` + 严格 CSP 隔离渲染（第二道防线）。
  */
 
+import {
+  deriveBoardFacts,
+  renderKnowledgeCanvasSvg,
+  validateKnowledgeCanvas,
+  type KnowledgeCanvasV1,
+} from '../../core/knowledge-canvas';
+
 export interface VisualCanvasSpec {
   title: string;
   html: string;
   visualSummary: string;
   interactive: boolean;
   mode: 'grow' | 'replace';
+  /** typed knowledge-canvas/v1（可选）：存在且校验通过时 html/visualSummary 由 facts 确定性派生。 */
+  knowledgeCanvas?: KnowledgeCanvasV1;
 }
 
 export const VISUAL_CANVAS_HTML_MAX = 24000;
@@ -56,6 +65,18 @@ export function validateVisualCanvasHtml(html: string): { ok: true } | { ok: fal
     }
   }
   return { ok: true };
+}
+
+/**
+ * visual-canvas 的 interactive 必须由真实控件推导，不能信模型自报（board.md P0）。
+ * 要求同时存在「可操作控件」与「绑定行为」：只有 raw.interactive=true 或只有静态 SVG 都判 false；
+ * 只有 script 也没有可操作控件，同样判 false（避免“脚本在画但用户没有可操作入口”的假交互）。
+ */
+export function hasRealInteractiveControls(html: string): boolean {
+  const source = String(html || '');
+  const hasControl = /<\s*(?:input\b(?=[^>]*\btype\s*=\s*["']?(?:range|checkbox|radio)["']?)|button\b|select\b)/i.test(source);
+  const hasBehavior = /<\s*script\b|\bon(?:input|change|click|pointerdown|pointermove|mousedown|mousemove|touchstart|touchmove|keydown)\s*=/i.test(source);
+  return hasControl && hasBehavior;
 }
 
 export interface VisualCanvasGeometryIssue {
@@ -468,6 +489,35 @@ export function auditVisualCanvasGeometry(html: string): VisualCanvasGeometryIss
 export function normalizeVisualCanvasSpec(
   raw: Record<string, unknown>,
 ): { spec: VisualCanvasSpec; reason: 'ok' } | { spec: null; reason: string } {
+  // typed knowledge-canvas 优先（board.md §1：typed 走确定性 SVG，visual-canvas 仅作表现层 escape hatch）。
+  // 合法 typed spec → html 由 renderKnowledgeCanvasSvg 生成、visualSummary 由 deriveBoardFacts 派生，
+  // 不读模型自写的 html / visualSummary / interactive（模型自报只能被忽略，不能当事实）。
+  // typed spec 无效 → fail-open 回退旧 html 路径（不发明语义、不因语义层坏而拒掉整块板）。
+  const rawTyped = raw.knowledgeCanvas;
+  let typedCanvas: KnowledgeCanvasV1 | null = null;
+  if (rawTyped !== undefined) {
+    const checkedTyped = validateKnowledgeCanvas(rawTyped);
+    if (checkedTyped.ok) typedCanvas = checkedTyped.canvas;
+  }
+  if (typedCanvas) {
+    const facts = deriveBoardFacts(typedCanvas);
+    const html = renderKnowledgeCanvasSvg(typedCanvas);
+    const htmlCheck = validateVisualCanvasHtml(html);
+    if (htmlCheck.ok) {
+      return {
+        spec: {
+          title: facts.title,
+          html,
+          visualSummary: facts.summary,
+          // typed spec 只提供结构化事实，不提供自由控件 → 永远不是 interactive。
+          interactive: false,
+          mode: raw.mode === 'grow' ? 'grow' : 'replace',
+          knowledgeCanvas: typedCanvas,
+        },
+        reason: 'ok',
+      };
+    }
+  }
   const title = String(raw.title ?? '').trim().slice(0, VISUAL_CANVAS_TITLE_MAX);
   if (!title) return { spec: null, reason: 'missing-title' };
 
@@ -478,9 +528,8 @@ export function normalizeVisualCanvasSpec(
   const summaryRaw = String(raw.visualSummary ?? raw.summary ?? '').trim().slice(0, VISUAL_CANVAS_SUMMARY_MAX);
   const visualSummary = summaryRaw || title;
 
-  const interactive = raw.interactive === true
-    || /<\s*script\b/i.test(htmlRaw)
-    || /<\s*(?:button|select|input)\b/i.test(htmlRaw);
+  // board.md P0-③：interactive 只由 HTML 中的真实控件 + 行为推导，不再采信 raw.interactive。
+  const interactive = hasRealInteractiveControls(htmlRaw);
   const mode: 'grow' | 'replace' = raw.mode === 'grow' ? 'grow' : 'replace';
 
   return {

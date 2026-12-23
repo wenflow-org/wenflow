@@ -15,7 +15,7 @@ import {
   lintDeclaredSkillPromptContract,
   normalizeSkillPromptContract,
   type SkillPromptContract,
-} from '../../services/skill-prompt-contract';
+} from '../skill-registry/skill-prompt-contract';
 import {
   ensureCoreAgentPrompts,
   normalizeDeclaredPromptRuntimeContract,

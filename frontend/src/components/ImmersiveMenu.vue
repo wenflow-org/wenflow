@@ -70,7 +70,7 @@ onBeforeUnmount(() => {
   width: 44px; height: 44px;
   display: grid; place-items: center;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   color: var(--muted);
   font-size: calc(17px * var(--mk-fs-scale));
@@ -100,11 +100,11 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--line);
   /* 菜单弹层 → 卡片·弹层档 16（§0.5 圆角阶梯）；阴影 → 浮层档 token（0 14px 34px 自写档退役） */
-  border-radius: var(--mk-radius-xl);
-  box-shadow: var(--mk-shadow-pop);
+  border-radius: var(--wf-radius-xl);
+  box-shadow: var(--wf-shadow-overlay);
 }
 .imm-pop-enter-active,
-.imm-pop-leave-active { transition: opacity var(--mk-dur-fast, 120ms) var(--mk-ease-out, ease), transform var(--mk-dur-fast, 120ms) var(--mk-ease-out, ease); }
+.imm-pop-leave-active { transition: opacity var(--wf-duration-fast, 120ms) var(--wf-ease-out, ease), transform var(--wf-duration-fast, 120ms) var(--wf-ease-out, ease); }
 .imm-pop-enter-from,
 .imm-pop-leave-to { opacity: 0; transform: translateY(-4px); }
 </style>

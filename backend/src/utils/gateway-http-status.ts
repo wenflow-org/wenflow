@@ -20,11 +20,32 @@ export function gatewayErrorHttpStatus(error: unknown): GatewayHttpStatus | null
   const code = typeof e.code === 'string' ? e.code : '';
   const statusCode = typeof e.statusCode === 'number' ? e.statusCode : undefined;
 
+  // 必须先判配额：QUOTA_EXHAUSTED 的 HTTP 状态码同样是 429，若先按 statusCode=429 归类会丢配额语义。
+  if (code === 'QUOTA_EXHAUSTED' || category === 'quota') {
+    return { status: 503, code: 'QUOTA_EXHAUSTED', message: '上游模型额度不足，请稍后重试' };
+  }
   if (code === 'RATE_LIMITED' || category === 'rate_limit' || statusCode === 429) {
     return { status: 429, code: 'RATE_LIMITED', message: '上游模型限流，请稍后重试' };
   }
-  if (code === 'QUOTA_EXHAUSTED' || category === 'quota') {
-    return { status: 503, code: 'QUOTA_EXHAUSTED', message: '上游模型额度不足，请稍后重试' };
+  // 以下为「配置/上游可用性」类错误：必须让用户/管理员能区分「Key 错 / 地址错 / 离线 /
+  // 超时 / 返回非 JSON」，否则一律 500 + 通用文案会把可操作问题伪装成服务端故障。
+  if (code === 'AUTH_INVALID' || category === 'authentication') {
+    return { status: 503, code: 'AUTH_INVALID', message: '上游模型鉴权失败，请检查模型配置中的 API Key' };
+  }
+  if (code === 'PROVIDER_CONFIGURATION_ERROR' || category === 'configuration') {
+    return { status: 503, code: 'PROVIDER_CONFIGURATION_ERROR', message: '模型服务地址或配置有误，请检查模型配置' };
+  }
+  if (code === 'ATTEMPT_TIMEOUT' || category === 'provider_timeout') {
+    return { status: 504, code: 'ATTEMPT_TIMEOUT', message: '上游模型响应超时，请稍后重试' };
+  }
+  if (code === 'NETWORK_TRANSIENT' || category === 'network') {
+    return { status: 503, code: 'NETWORK_TRANSIENT', message: '上游模型服务暂时不可用，请稍后重试' };
+  }
+  if (code === 'NETWORK_POLICY_BLOCKED' || category === 'security') {
+    return { status: 503, code: 'NETWORK_POLICY_BLOCKED', message: '模型服务地址被网络策略拦截，请检查模型配置' };
+  }
+  if (category === 'protocol' || code === 'NON_JSON_RESPONSE' || code === 'INVALID_RESPONSE_SCHEMA' || code === 'INVALID_JSON_RESPONSE' || code === 'TRUNCATED_OUTPUT' || code === 'TRUNCATED_EMPTY_OUTPUT') {
+    return { status: 502, code: code || 'PROTOCOL_ERROR', message: '上游模型响应格式异常，请稍后重试' };
   }
   return null;
 }

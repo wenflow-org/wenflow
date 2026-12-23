@@ -28,7 +28,7 @@ vi.mock('@/api/aiTeaching', () => ({
 vi.mock('@/utils/toast', () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 vi.mock('@/utils/api', () => ({ default: { get: apiGetMock, post: vi.fn(async () => ({ data: {} })) } }));
 vi.mock('@/utils/projection', () => ({ isProjectionMode: vi.fn(() => false) }));
-vi.mock('@/views/admin-redesign/useConfirm', () => ({ askConfirm: vi.fn(async () => true) }));
+vi.mock('@/views/admin/useConfirm', () => ({ askConfirm: vi.fn(async () => true) }));
 vi.mock('@/components/MarkdownRenderer.vue', () => ({ default: { template: '<div class="stub-md" />' } }));
 vi.mock('@/components/learning/SessionFeedbackPanel.vue', () => ({ default: { template: '<div class="stub-feedback" />' } }));
 vi.mock('@/components/CompletionCard.vue', () => ({

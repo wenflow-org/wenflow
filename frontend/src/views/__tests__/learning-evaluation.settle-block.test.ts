@@ -28,7 +28,7 @@ const toastMock = vi.hoisted(() => ({
 vi.mock('@/utils/toast', () => ({ toast: toastMock }));
 vi.mock('@/utils/api', () => ({ default: { post: vi.fn(async () => ({ data: {} })) } }));
 vi.mock('@/utils/projection', () => ({ isProjectionMode: vi.fn(() => false) }));
-vi.mock('@/views/admin-redesign/useConfirm', () => ({ askConfirm: vi.fn(async () => true) }));
+vi.mock('@/views/admin/useConfirm', () => ({ askConfirm: vi.fn(async () => true) }));
 vi.mock('@/components/MarkdownRenderer.vue', () => ({ default: { template: '<div class="stub-md" />' } }));
 vi.mock('@/components/learning/SessionFeedbackPanel.vue', () => ({ default: { template: '<div class="stub-feedback" />' } }));
 vi.mock('@/components/CompletionCard.vue', () => ({
@@ -89,7 +89,7 @@ describe('LearningEvaluationPage 结算门禁恢复', () => {
   it('契约门 409 也走同一恢复卡，且所有门禁都给同一持久出口「结束学习（不计入完成）」', async () => {
     finalizeSessionReliablyMock
       .mockRejectedValueOnce({
-        response: { data: { error: { code: 'LESSON_CONTRACT_NOT_MET', message: '本课还有契约目标未达成：独立证据不足' } } },
+        response: { data: { error: { code: 'LESSON_CONTRACT_NOT_MET', message: '本课还有目标没完成：还要 1 次独立作答（提示和支线不算，当前 1/2）' } } },
       })
       .mockResolvedValueOnce({
         status: 'completed',
@@ -106,7 +106,7 @@ describe('LearningEvaluationPage 结算门禁恢复', () => {
     const block = w.find('.settle-block');
     expect(block.exists(), '契约门此前会落到通用失败 toast，现在必须常驻恢复卡').toBe(true);
     expect(block.text()).toContain('还差几步才能完成本节课');
-    expect(block.text()).toContain('独立证据不足');
+    expect(block.text()).toContain('独立作答');
 
     const endOnly = block.findAll('button').find((b) => b.text().includes('提前结束（不计完成）'));
     expect(endOnly, '每条门禁都应给同一颗持久出口').toBeTruthy();

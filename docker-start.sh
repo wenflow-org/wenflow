@@ -2,7 +2,7 @@
 set -e
 
 # 错误时暂停窗口，防止一闪而过
-trap 'echo ""; echo -e "${RED}启动失败，请检查上方错误信息。${NC}"; read -r -p "按回车键退出..."; exit 1' ERR
+trap 'echo ""; echo -e "${RED}启动失败，请检查上方错误信息。${NC}"; if [ "${NON_INTERACTIVE:-false}" != true ]; then read -r -p "按回车键退出..."; fi; exit 1' ERR
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="$SCRIPT_DIR/backend/.env"
@@ -63,34 +63,70 @@ get_env() {
 set_env() {
     local key="$1"
     local value="$2"
-    if grep -qE "^${key}=" "$ENV_FILE" 2>/dev/null; then
-        case "$(uname -s)" in
-            Darwin) sed -i '' "s|^${key}=.*|${key}=${value}|" "$ENV_FILE" ;;
-            *)      sed -i "s|^${key}=.*|${key}=${value}|" "$ENV_FILE" ;;
-        esac
-    else
-        echo "${key}=${value}" >> "$ENV_FILE"
+    local tmp
+    # 不再用 sed 直接替换：密钥/URL 里的 |、&、反斜杠会被 sed 当语法。
+    # awk 通过 ENVIRON 取字面值，避免转义；写完保持 600 权限。
+    tmp="$(mktemp "${ENV_FILE}.XXXXXX" 2>/dev/null)" || {
+        echo -e "${RED}> 无法创建临时文件写入 ${ENV_FILE}${NC}" >&2
+        return 1
+    }
+    if ! KEY="$key" VALUE="$value" awk '
+        BEGIN { prefix = ENVIRON["KEY"] "="; printed = 0 }
+        index($0, prefix) == 1 {
+            if (!printed) { print ENVIRON["KEY"] "=" ENVIRON["VALUE"]; printed = 1 }
+            next
+        }
+        { print }
+        END { if (!printed) print ENVIRON["KEY"] "=" ENVIRON["VALUE"] }
+    ' "$ENV_FILE" > "$tmp"; then
+        rm -f "$tmp"
+        echo -e "${RED}> 写入 ${ENV_FILE} 失败${NC}" >&2
+        return 1
     fi
+    mv "$tmp" "$ENV_FILE"
+    chmod 600 "$ENV_FILE" 2>/dev/null || true
 }
 
 generate_secret() {
     if command -v openssl &>/dev/null; then
         openssl rand -base64 48 2>/dev/null
-    elif [ -c /dev/urandom ]; then
-        head -c 48 /dev/urandom 2>/dev/null | base64 2>/dev/null || echo ""
+    elif [ -r /dev/urandom ]; then
+        head -c 48 /dev/urandom 2>/dev/null | base64 2>/dev/null
+    elif command -v node &>/dev/null; then
+        node -e "process.stdout.write(require('crypto').randomBytes(48).toString('base64'))"
     else
-        date +%s | sha256sum 2>/dev/null | cut -c1-64 || date +%s | shasum -a 256 2>/dev/null | cut -c1-64 || echo ""
+        echo "" # 不退回时间戳弱随机；由调用方判定失败并退出
     fi
 }
 
 generate_encryption_key() {
     if command -v openssl &>/dev/null; then
         openssl rand -base64 32 2>/dev/null
-    elif [ -c /dev/urandom ]; then
-        head -c 32 /dev/urandom 2>/dev/null | base64 2>/dev/null || echo ""
+    elif [ -r /dev/urandom ]; then
+        head -c 32 /dev/urandom 2>/dev/null | base64 2>/dev/null
+    elif command -v node &>/dev/null; then
+        node -e "process.stdout.write(require('crypto').randomBytes(32).toString('base64'))"
     else
         echo ""
     fi
+}
+
+generate_admin_password() {
+    local raw
+    raw=$(generate_encryption_key | tr -dc 'A-Za-z0-9' | head -c 12)
+    if [ "${#raw}" -ne 12 ]; then
+        return 1
+    fi
+    printf 'Wf26%saA9' "$raw"
+}
+
+print_generated_admin_password() {
+    local admin_name
+    admin_name=$(get_env "INIT_ADMIN_NAME")
+    [ -z "$admin_name" ] && admin_name="admin"
+    echo -e "${YELLOW}> 首次自动生成的管理员凭据（已写入 backend/.env，请及时修改或妥善保存）:${NC}"
+    echo -e "    用户名: ${admin_name}"
+    echo -e "    密  码: ${GENERATED_ADMIN_PWD}"
 }
 
 is_placeholder() {
@@ -118,7 +154,7 @@ port_in_use() {
 # ==========================================
 
 NON_INTERACTIVE=false
-if [ -n "${JWT_SECRET:-}" ] || [ -n "${AI_API_KEY:-}" ]; then
+if [ -n "${JWT_SECRET:-}" ] || [ -n "${AI_API_KEY:-}" ] || [ -n "${INIT_ADMIN_PASSWORD:-}" ]; then
     NON_INTERACTIVE=true
     echo -e "${YELLOW}> 检测到环境变量传入，跳过交互提示${NC}"
     echo ""
@@ -134,6 +170,10 @@ if [ ${#JWT} -lt 32 ]; then
         JWT="$JWT_SECRET"
     else
         JWT=$(generate_secret)
+        if [ -z "$JWT" ]; then
+            echo -e "${RED}> 无法安全生成 JWT_SECRET（需要 openssl、/dev/urandom 或 node）${NC}"
+            exit 1
+        fi
         echo -e "${GREEN}> 已自动生成 JWT_SECRET${NC}"
     fi
     set_env "JWT_SECRET" "$JWT"
@@ -217,13 +257,36 @@ if [ "$NON_INTERACTIVE" != true ]; then
             set_env "INIT_ADMIN_PASSWORD" "$input"
         else
             # 生产容器（NODE_ENV=production）留空不会创建管理员，自动生成强口令避免锁在门外
-            RAW_RAND=$(generate_encryption_key | tr -dc 'A-Za-z0-9' | head -c 12)
-            GENERATED_ADMIN_PWD="Wf26${RAW_RAND}aA9"
+            GENERATED_ADMIN_PWD=$(generate_admin_password) || {
+                echo -e "${RED}> 无法安全生成初始管理员口令（需要 openssl、/dev/urandom 或 node）${NC}" >&2
+                exit 1
+            }
             set_env "INIT_ADMIN_PASSWORD" "$GENERATED_ADMIN_PWD"
             echo -e "${GREEN}> 已自动生成初始管理员强口令${NC}"
+            print_generated_admin_password
         fi
     fi
     echo ""
+else
+    # 非交互模式同样不能留空：生产镜像会跳过创建管理员，导致首次部署无账号可登录。
+    EXISTING_ADMIN_PWD=$(get_env "INIT_ADMIN_PASSWORD")
+    if [ -z "$EXISTING_ADMIN_PWD" ]; then
+        if [ -n "${INIT_ADMIN_PASSWORD:-}" ]; then
+            set_env "INIT_ADMIN_PASSWORD" "$INIT_ADMIN_PASSWORD"
+            echo -e "${GREEN}> 非交互模式已使用环境变量 INIT_ADMIN_PASSWORD（写入 backend/.env，不回显）${NC}"
+        else
+            GENERATED_ADMIN_PWD=$(generate_admin_password) || {
+                echo -e "${RED}> 无法安全生成初始管理员口令（需要 openssl、/dev/urandom 或 node）${NC}" >&2
+                exit 1
+            }
+            set_env "INIT_ADMIN_PASSWORD" "$GENERATED_ADMIN_PWD"
+            echo -e "${GREEN}> 非交互模式已自动配置初始管理员强口令（首次登录后请及时修改）${NC}"
+            # 生成后立刻输出一次：即使随后镜像构建/健康检查失败退出，管理员仍能拿到首次登录凭据。
+            print_generated_admin_password
+        fi
+    elif [ -n "${INIT_ADMIN_PASSWORD:-}" ] && [ "$INIT_ADMIN_PASSWORD" != "$EXISTING_ADMIN_PWD" ]; then
+        echo -e "${YELLOW}> 环境变量 INIT_ADMIN_PASSWORD 与 backend/.env 已有值不同；保留已有口令，如需更换请直接编辑 backend/.env${NC}"
+    fi
 fi
 
 # ==========================================
@@ -305,6 +368,9 @@ export NGINX_PORT
 echo ""
 echo -e "${CYAN}${BOLD}> 构建并启动 Docker 容器...${NC}"
 echo ""
+# 先停掉本项目已有容器再重建：后端运行时持有 SQLite，若 migrate 因 .env/镜像变化被重建，
+# 会与在跑的后端抢锁并报 database is locked。down 不删除数据卷；这里只停本项目容器/网络。
+docker compose down --remove-orphans
 docker compose up -d --build
 
 # ==========================================
@@ -370,4 +436,6 @@ echo "  docker compose down         # 停止并清理容器"
 echo "  docker compose restart      # 重启服务"
 echo ""
 
-read -r -p "按回车键退出..."
+if [ "${NON_INTERACTIVE:-false}" != true ]; then
+    read -r -p "按回车键退出..."
+fi

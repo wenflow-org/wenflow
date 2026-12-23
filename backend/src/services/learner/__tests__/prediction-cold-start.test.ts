@@ -54,7 +54,7 @@ describe('isColdStartRow：历史行的读时判定（不依赖新增列）', ()
     ['有摘要且有实判断依据', { summaryEcho: '上一节在形状兼容上反复混淆', rationale: '疲劳 high + 认知负荷 0.9' }],
     ['无摘要但 rationale 是具体判断', { summaryEcho: null, rationale: '前序任务在边界判断上反复混淆，本任务同构，故中高风险' }],
   ])('%s → 不是冷启动（宁可少剔，不可多剔）', (_label, row) => {
-    expect(isColdStartRow(row as any)).toBe(false);
+    expect(isColdStartRow(row)).toBe(false);
   });
 
   it('空 echo 且空 rationale 不判冷启动（没有证据就不推断）', () => {

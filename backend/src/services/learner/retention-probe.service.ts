@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 延迟保持探针（2026-11-19）
  *
@@ -17,8 +16,9 @@
 import crypto from 'node:crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { getSimulatedAsOf, simulatedNowOr } from '../virtual-lab/simulation-clock-context';
-import { resolveUserSimulatedNow } from '../virtual-lab/simulation-clock-resolver';
+import { getSimulatedAsOf } from '../../core/clock';
+import { now as clockNow } from '../../core/clock';
+import { resolveUserSimulatedNow } from '../../core/simulation-clock-resolver';
 import { executeSkill, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import type { LessonReport } from '../ai-teaching/lesson-contract';
@@ -28,6 +28,7 @@ import { parseAssessmentQuestion, type AssessmentQuestion } from '../../utils/as
 import { gateVerdict, recordGateTelemetry } from '../gates';
 import { reviewCompletedConsumer, type ReviewApplySummary } from './ReviewCompletedConsumer';
 import { resolveActorTypeForUser } from './evidence-provenance';
+import { refreshLearnerViewsAfterReview } from './review-result-cache-refresh';
 import type { DurableDomainEvent } from '../../events/contracts';
 
 export type RetentionProbeMode = 'observation' | 'intervention';
@@ -86,6 +87,9 @@ export interface RetentionProbePublicView {
   id: string;
   conceptKey: string;
   label: string;
+  /** 来源课程 / 任务，供学习台标出处（多路径混排时不再像凭空冒出的题）。 */
+  subject?: string;
+  taskTitle?: string;
   scheduledAt: string;
   windowEndsAt: string;
   attempts: number;
@@ -139,8 +143,15 @@ export interface RetentionProbeDeps {
   applyFailedProbe: (probe: RetentionProbeRecord, occurredAt: Date) => Promise<ReviewApplySummary>;
   /** 通过时也推进 FSRS（成功提取应延长间隔、更新 lastSeenAt），但不额外抬高掌握度 */
   applyPassedProbe: (probe: RetentionProbeRecord, occurredAt: Date) => Promise<ReviewApplySummary>;
+  /**
+   * 干预模式 applyReview 成功后的画像缓存失效 + 快照刷新（与 schedulers.ts review:completed
+   * 消费包装同源：clear + invalidate + await refresh）。默认走共享 helper；测试可注入替身。
+   */
+  refreshAfterReview?: (probe: RetentionProbeRecord, occurredAt: Date) => Promise<void>;
   /** 简答题异构复核入口（缺省走 resolveCheckpointJudgement：Decision → Rubric LLM → code 兜底） */
   judgeShortAnswer?: typeof resolveCheckpointJudgement;
+  /** 来源路径是否仍存在；缺省时由 defaultDeps 查库，测试不注入则不启用孤儿过滤。 */
+  pathExists?: (pathId: string) => Promise<boolean>;
   now: () => Date;
 }
 
@@ -248,6 +259,8 @@ export function toRetentionProbePublicView(probe: RetentionProbeRecord): Retenti
     id: probe.id,
     conceptKey: probe.conceptKey,
     label: probe.label,
+    ...(probe.subject ? { subject: probe.subject } : {}),
+    ...(probe.taskTitle ? { taskTitle: probe.taskTitle } : {}),
     scheduledAt: probe.scheduledAt,
     windowEndsAt: probe.windowEndsAt,
     attempts: probe.attempts,
@@ -261,10 +274,12 @@ export function toRetentionProbePublicView(probe: RetentionProbeRecord): Retenti
   };
 }
 
-function coerceQuestion(raw: any, conceptName: string): RetentionProbeQuestion | null {
-  const out = raw?.output ?? raw;
+function coerceQuestion(raw: unknown, conceptName: string): RetentionProbeQuestion | null {
+  const holder = raw !== null && typeof raw === 'object' ? raw as { output?: unknown } : null;
+  const out = holder?.output ?? raw;
   const question = parseAssessmentQuestion(out);
-  if (!question || normalizeConceptKey(out.conceptName) !== normalizeConceptKey(conceptName)) return null;
+  const outRecord = out !== null && typeof out === 'object' ? out as { conceptName?: unknown } : null;
+  if (!question || normalizeConceptKey(outRecord?.conceptName) !== normalizeConceptKey(conceptName)) return null;
   return { ...question, conceptName };
 }
 
@@ -323,16 +338,24 @@ const defaultDeps: RetentionProbeDeps = {
     const lesson = await prisma.teaching_sessions.findFirst({ where: { id: sessionId, userId }, select: { teachingState: true } });
     return readLessonQuestions(lesson?.teachingState ?? null);
   },
+  pathExists: async (pathId) => {
+    const path = await prisma.learning_paths.findUnique({ where: { id: pathId }, select: { id: true } });
+    return !!path;
+  },
   generateQuestion: async (input) => {
     const definition = auxSkillDefinitionMap['teaching-retention-probe'];
     if (!definition) return null;
-    const result: any = await executeSkill(definition, {
+    const result = await executeSkill(definition, {
       subject: input.subject,
       topic: input.topic,
       taskTitle: input.taskTitle,
       coreKcs: [{ name: input.conceptName, hasIndependentEvidence: true }],
       recentDialogue: input.priorQuestions.slice(-8).map((content) => ({ role: 'assistant', content })),
-    } as any);
+    }) as {
+      success?: boolean;
+      error?: string | { message?: string } | null;
+      output?: unknown;
+    } | null | undefined;
     if (result?.success === false) {
       throw new Error(typeof result.error === 'string' ? result.error : result.error?.message || 'RETENTION_PROBE_FAILED');
     }
@@ -460,7 +483,16 @@ const defaultDeps: RetentionProbeDeps = {
     };
     return await reviewCompletedConsumer.applyReview(event);
   },
-  now: () => simulatedNowOr(),
+  refreshAfterReview: async (probe, occurredAt) => {
+    await refreshLearnerViewsAfterReview({
+      userId: probe.userId,
+      pathId: probe.pathId ?? null,
+      // 与 applyPassedProbe / applyFailedProbe 构造的复习事件同 id（快照去重键同源）
+      eventId: `retention-probe:${probe.id}`,
+      occurredAt,
+    });
+  },
+  now: () => clockNow(),
 };
 
 export class RetentionProbeService {
@@ -477,9 +509,9 @@ export class RetentionProbeService {
    * 因此优先 ALS，其次解析该用户持久化的模拟时刻，最后才回落墙钟。
    */
   private async resolveNow(userId: string): Promise<Date> {
-    if (getSimulatedAsOf()) return simulatedNowOr();
+    if (getSimulatedAsOf()) return clockNow();
     const asOf = await resolveUserSimulatedNow(userId).catch(() => null);
-    return asOf ?? simulatedNowOr();
+    return asOf ?? clockNow();
   }
 
   /**
@@ -492,6 +524,18 @@ export class RetentionProbeService {
       lessonReport: input.lessonReport || null,
       knowledgeState: input.knowledgeState || null,
     });
+    // 同一概念在用户级只保留一条待答探针：多节课各排一条会让到期清单出现同题三连，
+    // 答完一条又立刻冒下一条（2026-12-19 学习台走查）。答完/过期后不占位，可再次排。
+    const pendingConcepts = new Set<string>();
+    try {
+      const pendingRows = await this.deps.listProjections(input.userId);
+      for (const row of pendingRows) {
+        const pending = parsePayload(row.payload);
+        if (pending?.status === 'pending') pendingConcepts.add(normalizeConceptKey(pending.conceptKey || pending.label));
+      }
+    } catch {
+      /* 读不到既有待答时退回按 session+concept 幂等，不阻断排期 */
+    }
     let scheduled = 0;
     let skipped = 0;
     for (const label of concepts) {
@@ -499,6 +543,10 @@ export class RetentionProbeService {
       const probeId = retentionProbeIdFor(input.sessionId, conceptKey);
       const projectionKey = projectionKeyFor(probeId);
       try {
+        if (pendingConcepts.has(conceptKey)) {
+          skipped += 1;
+          continue;
+        }
         const existing = await this.deps.findProjection(projectionKey, input.userId);
         if (existing) {
           skipped += 1;
@@ -535,6 +583,7 @@ export class RetentionProbeService {
           pathId: input.pathId ?? null,
           payload: JSON.stringify(probe),
         });
+        pendingConcepts.add(conceptKey);
         scheduled += 1;
       } catch (error) {
         skipped += 1;
@@ -579,9 +628,19 @@ export class RetentionProbeService {
       }
       if (isRetentionProbeDue(probe, now)) due.push(probe);
     }
-    due.sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+    // 读侧兜底：已删路径留下的探针不再占到期前排（写侧 cleanupPathLearningData 已同步清理）。
+    // 同一概念在多节课堂各排一条时，只露最早到期的一条，避免同题三连。
+    const seenConcepts = new Set<string>();
+    const candidates: RetentionProbeRecord[] = [];
+    for (const probe of due.sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())) {
+      if (probe.pathId && this.deps.pathExists && !(await this.deps.pathExists(probe.pathId))) continue;
+      const conceptKey = probe.conceptKey || probe.label;
+      if (seenConcepts.has(conceptKey)) continue;
+      seenConcepts.add(conceptKey);
+      candidates.push(probe);
+    }
     const views: RetentionProbePublicView[] = [];
-    for (const probe of due.slice(0, limit)) {
+    for (const probe of candidates.slice(0, limit)) {
       const ready = await this.ensureQuestion(probe, now);
       if (ready) views.push(toRetentionProbePublicView(ready));
     }
@@ -704,9 +763,14 @@ export class RetentionProbeService {
     });
     let downgraded = false;
     if (mode === 'intervention') {
+      // applyReview 是否真的返回（成功落库，含 appliedItems=0 的去重返回）：只有它成功后
+      // 才刷新画像/快照。applyFailedProbe / applyPassedProbe 直接走 reviewCompletedConsumer，
+      // 不经过 schedulers 的 review:completed 消费包装，因此这里补齐同一套缓存失效 + 快照重算。
+      let reviewApplied = false;
       if (!judgement.passed) {
         try {
           const summary = await this.deps.applyFailedProbe(answered, now);
+          reviewApplied = true;
           // 状态口径（外部评审 P1.1）：事件被课堂稳定键去重或无条目 ≠ 已降级。
           // 只有真的驱动了记忆台账（appliedItems>0）才报 downgraded=true；
           // 证据行总是已留痕（writeEvidence），这里只如实反映记忆侧是否被改写。
@@ -737,11 +801,25 @@ export class RetentionProbeService {
           });
           return null;
         });
+        reviewApplied = summary !== null;
         if (summary && summary.appliedItems === 0) {
           logger.warn('[retention-probe] 通过但 FSRS 推进未应用任何条目（被去重或为空）', {
             probeId: answered.id,
             conceptKey: answered.conceptKey,
             skippedDuplicateItems: summary.skippedDuplicateItems,
+          });
+        }
+      }
+      if (reviewApplied) {
+        try {
+          // 与 schedulers.ts review:completed 消费包装同源：clear + invalidate + await refresh。
+          // 刷新失败不影响已落库的作答/证据/记忆台账（fail-open，只记告警）。
+          await this.deps.refreshAfterReview?.(answered, now);
+        } catch (error) {
+          logger.warn('[retention-probe] 干预后画像/快照刷新失败（作答与记忆台账已落库）', {
+            probeId: answered.id,
+            conceptKey: answered.conceptKey,
+            error: error instanceof Error ? error.message : String(error),
           });
         }
       }

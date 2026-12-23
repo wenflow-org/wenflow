@@ -1,9 +1,9 @@
 import telemetryPrisma from '../../config/telemetry-database';
 import systemPrisma from '../../config/system-database';
-import { getAgentCatalog } from '../agent-catalog.service';
-import { listAgentManifest, getCanonicalAgentId } from '../agent-manifest.service';
+import { getAgentCatalog } from '../agents/agent-catalog.service';
+import { listAgentManifest, getCanonicalAgentId } from '../agents/agent-manifest.service';
 import { loadSkillsBookRaw, getActiveSkillIds } from '../skill-registry/skills-file';
-import { analyzeW2 } from '../skills-readiness.service';
+import { analyzeW2 } from '../skill-registry/skills-readiness.service';
 
 /**
  * Agent Manifest 一致性诊断（GET /api/admin/manifest/diagnostics 的数据层）。
@@ -15,24 +15,25 @@ type OutputContractBucket = 'v1' | 'legacy' | 'mixed' | 'unknown';
 
 const LEGACY_OUTPUT_KEYS = ['goalConversation', 'path', 'progress', 'output'];
 
-const parseOutputPayload = (raw: string | null): any | null => {
+const parseOutputPayload = (raw: string | null): unknown | null => {
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw) as unknown;
   } catch {
     return null;
   }
 };
 
-const classifyOutputContract = (payload: any): OutputContractBucket => {
+const classifyOutputContract = (payload: unknown): OutputContractBucket => {
   if (!payload || typeof payload !== 'object') {
     return 'unknown';
   }
 
-  const hasLegacy = LEGACY_OUTPUT_KEYS.some((key) => payload[key] !== undefined);
+  const record = payload as Record<string, unknown>;
+  const hasLegacy = LEGACY_OUTPUT_KEYS.some((key) => record[key] !== undefined);
   const hasV1 =
-    payload.schemaVersion === 'agent-output-v1' ||
-    (typeof payload.userVisible === 'string' && payload.internal && typeof payload.internal === 'object');
+    record.schemaVersion === 'agent-output-v1' ||
+    (typeof record.userVisible === 'string' && record.internal && typeof record.internal === 'object');
 
   if (hasV1 && hasLegacy) return 'mixed';
   if (hasV1) return 'v1';

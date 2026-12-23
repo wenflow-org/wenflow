@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * PUT /:id/stories/:storyIndex 故事级预算校验：
  * 显式传入的越界值返回 400（中文错误说明允许区间），不再静默 clamp；
@@ -21,7 +20,7 @@ jest.mock('../../config/database', () => ({
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
-jest.mock('../../coordinators/simulation.coordinator', () => ({ __esModule: true, default: {} }))
+jest.mock('../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({ __esModule: true, default: {} }))
 jest.mock('../../gateway', () => ({ getGateway: jest.fn(() => ({})) }))
 jest.mock('../../skills/simulation-persona-designer', () => ({ virtualLearnerPersonaDesignerDefinition: {} }))
 jest.mock('../../skills/simulation-scenario-designer', () => ({ virtualLearnerScenarioDesignerDefinition: {} }))
@@ -29,31 +28,52 @@ jest.mock('../../skills', () => ({ executeSkill: jest.fn() }))
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/ai-teaching/TeachingSessionRepository', () => ({ teachingSessionRepository: {} }))
 jest.mock('../../utils/projection-token', () => ({ signProjectionToken: jest.fn() }))
-jest.mock('../../virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }))
-jest.mock('../../virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
-jest.mock('../../virtual-lab/session-reclaim.service', () => ({
+jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }))
+jest.mock('../../modules/virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
+jest.mock('../../modules/virtual-lab/session-reclaim.service', () => ({
   virtualSessionReclaimService: { getThresholdMs: jest.fn(() => 24 * 3600 * 1000) }
 }))
 
-import router from '../admin/virtual-learners'
+import router from '../../modules/virtual-lab/routes/virtual-learners'
+import { toErrorPayload } from '../../core/app-error'
 
 const STORY = { id: 'story_a', title: '故事一', storyOutline: 'o', budget: { maxRetriesPerStep: 3 } }
 
+type RouteLayer = {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean | undefined>
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
+}
+
 function getPutHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.put)
-  if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const stack = (router as unknown as { stack: RouteLayer[] }).stack
+  const layer = stack.find((item: RouteLayer) => item.route?.path === path && item.route?.methods?.put)
+  if (!layer?.route) throw new Error(`Route not found: ${path}`)
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+  const res: { status: jest.Mock; json: jest.Mock; next: (err?: unknown) => void } = {
+    status: jest.fn(),
+    json: jest.fn(),
+    next: () => undefined,
+  }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
   return res
 }
 
 function makeReq(body: Record<string, unknown>) {
-  return { params: { id: 'p-1', storyIndex: '0' }, body } as any
+  return { params: { id: 'p-1', storyIndex: '0' }, body }
 }
 
 describe('PUT /:id/stories/:storyIndex 故事级预算校验', () => {
@@ -64,7 +84,7 @@ describe('PUT /:id/stories/:storyIndex 故事级预算校验', () => {
       userId: 'u-1',
       profile: JSON.stringify({ storyPool: [{ ...STORY, budget: { ...STORY.budget } }] }),
     })
-    mockProfileUpdate.mockImplementation(async ({ data }: any) => ({
+    mockProfileUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
       id: 'p-1',
       profile: data.profile || '{}',
     }))
@@ -75,7 +95,14 @@ describe('PUT /:id/stories/:storyIndex 故事级预算校验', () => {
     const res = createResponse()
     await handler(makeReq({ budget: { maxRetriesPerStep: 25 } }), res)
     expect(res.status).toHaveBeenCalledWith(400)
-    expect(res.json).toHaveBeenCalledWith({ success: false, error: '单步重试须为 1–20 的整数（或留空继承角色级）' })
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      error: {
+        message: '单步重试须为 1–20 的整数（或留空继承角色级）',
+        code: 'BAD_REQUEST',
+        status: 400,
+      },
+    })
     // 中止时不落库
     expect(mockProfileUpdate).not.toHaveBeenCalled()
   })
@@ -85,7 +112,14 @@ describe('PUT /:id/stories/:storyIndex 故事级预算校验', () => {
     const res = createResponse()
     await handler(makeReq({ budget: { maxRetriesTotal: 0 } }), res)
     expect(res.status).toHaveBeenCalledWith(400)
-    expect(res.json).toHaveBeenCalledWith({ success: false, error: '会话调用上限须为 1–1000 的整数（或留空继承角色级）' })
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      error: {
+        message: '会话调用上限须为 1–1000 的整数（或留空继承角色级）',
+        code: 'BAD_REQUEST',
+        status: 400,
+      },
+    })
     expect(mockProfileUpdate).not.toHaveBeenCalled()
   })
 

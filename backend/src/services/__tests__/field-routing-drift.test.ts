@@ -2,8 +2,9 @@ import {
   detectFieldRoutingDrift,
   validateFieldRoutingSeedSemantics,
   FIELD_ROUTING_SEED_MANIFEST,
-} from '../field-routing-bootstrap.service'
+} from '../field-routing/field-routing-bootstrap.service'
 import { loadOrchestrationFiles, type OrchestrationStage } from '../field-routing/orchestration-file'
+import * as orchestrationFile from '../field-routing/orchestration-file'
 
 // 字段路由声明源：编排文件（seed TS 已退役）
 const ORCHESTRATION_STAGES: OrchestrationStage[] = loadOrchestrationFiles()
@@ -18,19 +19,32 @@ const CONTRACTS = [...GOAL.contracts, ...PATH.contracts, ...TEACHING.contracts, 
 const FIELDS = ORCHESTRATION_STAGES.flatMap((s) => s.fields.map((f) => ({ stage: s.stage, ...f })))
 const ROUTINGS = [...GOAL.routings, ...PATH.routings, ...TEACHING.routings, ...PROFILE.routings]
 
+interface DriftDatabaseLike {
+  agent_contracts: { findMany: jest.Mock }
+  field_definitions: { findMany: jest.Mock }
+  agent_field_routings: { findMany: jest.Mock }
+}
+
 function buildDatabase(overrides: {
-  contracts?: Array<Record<string, any>>
-  fields?: Array<Record<string, any>>
-  routings?: Array<Record<string, any>>
-} = {}) {
+  contracts?: Array<Record<string, unknown>>
+  fields?: Array<Record<string, unknown>>
+  routings?: Array<Record<string, unknown>>
+} = {}): DriftDatabaseLike {
   return {
     agent_contracts: { findMany: jest.fn(async () => overrides.contracts || []) },
     field_definitions: { findMany: jest.fn(async () => overrides.fields || []) },
     agent_field_routings: { findMany: jest.fn(async () => overrides.routings || []) },
-  } as any
+  } as unknown as DriftDatabaseLike
 }
 
 describe('detectFieldRoutingDrift', () => {
+  it('每次对账都重新读取编排文件（热重载后不吃模块加载时的旧快照）', async () => {
+    const spy = jest.spyOn(orchestrationFile, 'loadOrchestrationFiles')
+    await detectFieldRoutingDrift(buildDatabase())
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
   it('编排文件声明与 DB 一致时不报告漂移', async () => {
     const contracts = CONTRACTS
       .map((c) => ({ agentId: c.agentId, displayName: c.displayName, description: c.description, stage: 'goal', managedByCode: true }))

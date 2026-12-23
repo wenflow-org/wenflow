@@ -21,7 +21,7 @@ jest.mock('../../learner/LearnerSnapshotRefreshService', () => ({
   learnerSnapshotRefreshService: { refresh: jest.fn() },
 }));
 jest.mock('../../learner/LearnerProgressService', () => ({ learnerProgressService: {} }));
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: (_name: string, task: () => Promise<unknown>) => {
     void task().catch(() => undefined);
   },
@@ -33,11 +33,12 @@ jest.mock('../path-mutation-safety', () => ({
 }));
 
 import { deleteLearningPath } from '../tasks/task-completion.service';
+import { REVIEW_HISTORY_EVIDENCE_TYPES } from '../path-learning-data-cleanup';
 
 function makeTx() {
   return {
     learning_paths: {
-      findUnique: jest.fn(async () => ({ userId: 'u-1' })),
+      findUnique: jest.fn(async (): Promise<{ userId: string } | null> => ({ userId: 'u-1' })),
       updateMany: jest.fn(async () => ({ count: 1 })),
       delete: jest.fn(async () => ({ id: 'lp-1' })),
     },
@@ -48,7 +49,10 @@ function makeTx() {
     memory_traces: { updateMany: jest.fn(async () => ({ count: 3 })) },
     concept_edges: { deleteMany: jest.fn(async () => ({ count: 4 })) },
     learner_projections: { deleteMany: jest.fn(async () => ({ count: 2 })) },
-    learner_evidence: { deleteMany: jest.fn(async () => ({ count: 5 })) },
+    learner_evidence: {
+      deleteMany: jest.fn(async () => ({ count: 5 })),
+      updateMany: jest.fn(async () => ({ count: 2 })),
+    },
   };
 }
 
@@ -99,7 +103,14 @@ describe('deleteLearningPath（#90 用户侧同事务清软指针）', () => {
   it('删路径同事务清理 path 级证据/投影/边，且 traces 只置空不删行', async () => {
     await deleteLearningPath('lp-1', 'u-1');
 
-    expect(tx.learner_evidence.deleteMany).toHaveBeenCalledWith({ where: { pathId: 'lp-1' } });
+    // P1-10：复习历史证据属用户级记忆历史，只置空 pathId 保留；其余 path 级证据才删除。
+    expect(tx.learner_evidence.updateMany).toHaveBeenCalledWith({
+      where: { pathId: 'lp-1', evidenceType: { in: [...REVIEW_HISTORY_EVIDENCE_TYPES] } },
+      data: { pathId: null },
+    });
+    expect(tx.learner_evidence.deleteMany).toHaveBeenCalledWith({
+      where: { pathId: 'lp-1', evidenceType: { notIn: [...REVIEW_HISTORY_EVIDENCE_TYPES] } },
+    });
     expect(tx.learner_projections.deleteMany).toHaveBeenCalledWith({
       where: { pathId: 'lp-1', scope: 'path' },
     });
@@ -115,6 +126,7 @@ describe('deleteLearningPath（#90 用户侧同事务清软指针）', () => {
     // 清理必须在删路径行之前（删行后 pathId 已无从匹配），且仍在同一事务内
     const cleanOrder = Math.max(
       tx.learner_evidence.deleteMany.mock.invocationCallOrder[0],
+      tx.learner_evidence.updateMany.mock.invocationCallOrder[0],
       tx.learner_projections.deleteMany.mock.invocationCallOrder[0],
       tx.concept_edges.deleteMany.mock.invocationCallOrder[0],
       tx.memory_traces.updateMany.mock.invocationCallOrder[0],

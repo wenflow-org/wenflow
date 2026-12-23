@@ -63,6 +63,18 @@ export function classifyActorType(
 
 const actorCache = new Map<string, { value: EvidenceActorType; expiresAt: number }>();
 const ACTOR_CACHE_TTL_MS = 5 * 60 * 1000;
+const ACTOR_CACHE_MAX_ENTRIES = 1000;
+
+function pruneActorCache(now: number): void {
+  for (const [key, entry] of actorCache) {
+    if (entry.expiresAt <= now) actorCache.delete(key);
+  }
+  while (actorCache.size >= ACTOR_CACHE_MAX_ENTRIES) {
+    const oldestKey = actorCache.keys().next().value as string | undefined;
+    if (oldestKey === undefined) break;
+    actorCache.delete(oldestKey);
+  }
+}
 
 export async function resolveActorTypeForUser(userId: string): Promise<EvidenceActorType> {
   if (!userId) return 'human';
@@ -80,6 +92,7 @@ export async function resolveActorTypeForUser(userId: string): Promise<EvidenceA
       select: { isVirtualLearner: true, email: true },
     });
     const actorType = classifyActorType(user);
+    pruneActorCache(now);
     actorCache.set(userId, { value: actorType, expiresAt: now + ACTOR_CACHE_TTL_MS });
     return actorType;
   } catch {

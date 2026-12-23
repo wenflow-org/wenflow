@@ -79,6 +79,30 @@ describe('applyPathStructuralEdit', () => {
     });
   });
 
+  it('insert_task：已有已完成课堂记录时仍可追加（提前结束会留下 completed+wrapup、任务却仍是 todo）', async () => {
+    mockTx.teaching_sessions.findFirst.mockResolvedValue({ id: 's-done' });
+    const result = await applyPathStructuralEdit({
+      op: 'insert_task',
+      pathId: 'p1',
+      userId: 'u1',
+      milestoneId: 'm1',
+      title: '复盘：用自己的话复述间接法',
+    });
+    expect(result.op).toBe('insert_task');
+    expect(mockTx.subtasks.create).toHaveBeenCalled();
+  });
+
+  it('delete_task：已有已完成课堂记录仍拒绝删除', async () => {
+    mockTx.teaching_sessions.findFirst.mockResolvedValue({ id: 's-done' });
+    await expect(applyPathStructuralEdit({
+      op: 'delete_task',
+      pathId: 'p1',
+      userId: 'u1',
+      taskId: 't2',
+    })).rejects.toMatchObject({ status: 409, code: 'PATH_MUTATION_HAS_COMPLETED_TEACHING_EVIDENCE' });
+    expect(mockTx.subtasks.delete).not.toHaveBeenCalled();
+  });
+
   it('extend_task / shrink_task：按 delta 调整且受 5–600 边界约束', async () => {
     await applyPathStructuralEdit({ op: 'extend_task', pathId: 'p1', userId: 'u1', taskId: 't2', deltaMinutes: 20 });
     expect(mockTx.subtasks.update).toHaveBeenCalledWith({

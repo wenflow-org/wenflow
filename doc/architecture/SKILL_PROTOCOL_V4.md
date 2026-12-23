@@ -1,6 +1,7 @@
 # 统一 Skill 协议 v4（规则文档）
 
-> 📌 类型：活规范（Skill 协议 SSOT）｜索引见 [doc/README.md](../README.md)。
+> 类型：活规范（Skill 协议 SSOT）｜索引见 [doc/README.md](../README.md)。
+> 摘要：Skill 协议的唯一真理源：core.yaml 与编排文件规范、编译链、运行时链路、版本与漂移检测。
 
 > 版本：v4.1（现行规范）。性质：规范性协议——本文件定义"什么是合法的"，不含迁移计划。
 
@@ -41,18 +42,18 @@ inputs:                      # 可选，输入契约声明（§2.5）；ref 前�
     ref: string              #   必填，skill:<skillId>.<fieldPath> | sandbox:<agentId>.<key> | user:<path>
     desc: string             #   可选，用途说明（自文档化，编译进产物）
     note: string             #   可选，旧版用途说明（保留兼容）
-rules: [string, ...]         # 必填，业务执行规则，有序数组，至少一条
+rules: [string | { when, scope?, text }, ...]  # 必填，业务执行规则，有序数组，至少一条
 fields:                      # 必填，输出字段表，至少一行
   - name: string             #   必填，camelCase 或 snake_case，全表唯一
     type: 受控类型           #   必填，见 §2.3
     desc: string             #   必填，功能描述（生成指令）
     turn: boolean            #   可选，默认 false；true = 当轮消费即弃
-constraints: [string, ...]   # 必填，业务边界约束，可为空数组
+constraints: [string | { when, scope?, text }, ...]  # 必填，业务边界约束，可为空数组
 params:                      # 必填，执行参数
   temperature: number        #   必填
   maxTokens: integer         #   必填
   failurePolicy: enum        #   必填，retry | propagate（纯重试 + 明确失败）
-examples: [string, ...]      # 可选，编译参考用例，不进字段表
+examples: [string, ...]      # 可选，Canonical Few-Shot 典型示范（渲染于「## 执行规则」尾部）
 outputMedia: enum            # 可选，json（默认）| markdown | text；决定 §4.3 注入条款分支
 deltaOutput: boolean         # 可选，默认 false；试验性条款，见 §5.4（仅 outputMedia=json 时生效）
 ```
@@ -75,6 +76,24 @@ deltaOutput: boolean         # 可选，默认 false；试验性条款，见 §5
 3. **平台字段禁出**：`success`、`quality`、`stage`、`raw` 等与 SkillResult/meta 碰撞的平台包装字段禁止出现在 fields 表（stage 推进以规则文字描述，由平台状态机仲裁）。注意：`debug` 不在禁出名单——部分 skill（如 virtual-learner 模拟器）的 debug 对象本身就是模型产出的业务字段，由字段表正常声明。
 4. **残留输入注记**：skill 特有输入（放不进六池的配置物料）在 rules 首条以"输入："前缀注记，不开输入侧字段表。
 
+#### 2.4.5 条件条款与前缀缓存分层（`when` / `scope`）
+
+对于多轮循环调用且含大量稀疏条件分支的 Skill（目前为 `teaching-turn` 与 `path-task-design`），`rules` / `constraints` 支持结构化对象 `{ when, scope?, text }`（同时兼容旧版行内 `〔when:...〕` 字符串）：
+
+```yaml
+rules:
+  - when: "scenario.materials"
+    scope: session   # session | path | turn
+    text: "资料包约束：引用 `scenario.materials` 时须讲清章节或条目依据。"
+```
+
+- **三层 KV 前缀缓存分流**（实现见 `backend/src/services/prompt-lab/conditional-rules.ts`）：
+  1. 无 `when` 的常驻条款 → 留在 `system` 稳定前缀（跨会话/跨轮命中缓存）；
+  2. `scope: session | path` → 条件成立时冻结在 `system` 尾部（整节课或整条路径 M1→M8 复用缓存）；
+  3. `scope: turn` → 条件成立时注入每轮变化的 `user` 载荷尾部 `conditionalRules`（不破坏前置缓存）。
+- **静态契约门禁**：`prompts:check-handoff:strict`（已纳入 `npm run check:contracts`）静态校验所有 `when` 表达式的语法合法性，并校验其中引用的每个根路径均已在 `inputs` 声明或 `RULE_KEY_SOURCES` 登记，防止字段改名导致条款静默失效。
+- **适用门槛**：仅建议在「单次任务连续多轮复用前缀 + ≥30% 规则仅稀疏触发」的大型 Skill 上接入；其余中小型 Skill 保持普通字符串规则即可。
+
 ### 2.5 输入契约声明（inputs）
 
 `inputs` 声明本 Skill 消费的输入。**ref 前缀 = 来源分类（kind）**，三分类正交于 §3 六池（内容轴）：
@@ -95,7 +114,7 @@ deltaOutput: boolean         # 可选，默认 false；试验性条款，见 §5
 - `field_definitions.pathInRawOutput`：字段值在产出方原始输出的物理抽取路径。
 - `assembleGoalHandoff`（field-dispatcher）：按 routings 表 goal-agent 交付行 + pathInRawOutput 从 skill 输出抽取 goal→path 字段；`buildNormalizedInputV1`（path.coordinator）按"handoff 字段优先 + visibleSummary 回退"装配（有 golden 等价验证）。
 - 输入通道：teaching 回合 4 条「配置式」通道（learner.learnerProjection/knowledge.state/controls.teachingControlContext/classroomContext）已登记（teaching-agent 注入行，可按 pathInRawOutput 装配）；另有「编排层整块组装」通道 scenario（承载 taskKcs/cognitiveFrame/materials/taskProfile/pathProgress 等）——由 buildTeachingTurnInput 组装成单个顶层对象注入、无单点抽取路径，故不设 routings 行，在编排文件 `prompts/orchestration/teaching.yaml` 以 fields 行声明，并在 core inputs（`sandbox:teaching.scenario`）+ 沙盘键注册表（`SANDBOX_EXTRA_KEYS`）登记；classroomEventContext / interactionProfile 属同类（不设 routings 行）。path-task-design 的 milestones/previousMilestone/normalizedInput 通道已有等价验证。
-- 治理：`prompts:check-handoff --strict`（inputs↔routings 双向对账）、`detectFieldRoutingDrift`（声明 vs DB 漂移启动 warn）、`validateFieldRoutingSeedSemantics`（handoff 白名单/组合语义 fail-fast）。
+- 治理：`prompts:check-handoff --strict`（inputs与routings 双向对账）、`detectFieldRoutingDrift`（声明 vs DB 漂移启动 warn）、`validateFieldRoutingSeedSemantics`（handoff 白名单/组合语义 fail-fast）。
 
 ### 2.6 数据面配置（编排文件）
 
@@ -371,7 +390,7 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 | Delta 写 | 缺席=不变、null=清空、输出=覆盖 的增量输出模式（试验） |
 | 基准 v1 | 现行 prompt 在版本体系中的登记身份 |
 
-## 附录 A. 受约束 skill 清单与退役登记
+## 附录 A：受约束 skill 清单与退役登记
 
 以 `prompts/core/` 实际文件与 `prompts/skills.yaml` 注册面为准；本清单只说明分类。
 
@@ -412,3 +431,11 @@ acceptance-evidence-evaluator、goal-understanding-composer、teaching-strategy-
 退役名单的单源是 `backend/src/skills/retired-skills.ts`：`PURGED_SKILLS`（启动即清理存量数据）、`ALL_RETIRED_SKILLS`（在其上追加仅做残留清理的项）、`RESIDUE_ONLY_SKILLS`（从未注册、仅 manifest 残留）。`retired:check` 门禁（`backend/src/scripts/check-retired-skill-lists.ts`，已挂入 `prompts:check:all`）守卫「`PURGED ⊆ ALL`、名单 ∩ 注册集 = ∅、无 core/manifest 残留」三项不变量。
 
 参照样例：`prompts/core/goal-conversation.yaml`。
+
+---
+
+## 相关文档
+
+- [SKILL_DEVELOPMENT_GUIDE.md](../guides/SKILL_DEVELOPMENT_GUIDE.md)：新建/改造 Skill 的流程与规格：选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试
+- [AGENT_SKILL_MANUAL.md](./AGENT_SKILL_MANUAL.md)：每个顶层 Agent 与 Skill 为什么存在：功能缘由、设计意图、边界
+- [设计文档索引](../README.md)：全量文档导航与格式约定

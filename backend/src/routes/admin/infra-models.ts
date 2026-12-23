@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { embedTexts, rerankDocuments, EmbeddingError } from '../../services/embedding';
 import { resolveInfraModelsBaseUrl, type InfraModelKind } from '../../services/embedding/infra-config';
 import { inferModelType } from '../../config/model-type';
-import apiConfigService from '../../services/apiConfig.service';
+import apiConfigService from '../../services/platform/api-config.service';
 import { decide } from '../../services/decision';
 import {
   InfraConfigError,
@@ -12,8 +12,35 @@ import {
   type InfraModelsUpdateInput,
 } from '../../services/embedding/infra-config.service';
 import { setAuditAction, setAuditAfter } from '../../middleware/audit-context';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, isAppError } from '../../core/app-error';
 
 const router = Router();
+
+/**
+ * PUT / 输入透传给 infra-config.service（字段级校验与 provider 白名单都在 service），
+ * 路由只保证「请求体是对象」（缺省给 `{}`），未知字段透传，避免把旧客户端字段剥掉。
+ */
+const infraModelsUpdateBodySchema = z.object({
+  embedding: z.unknown().optional(),
+  rerank: z.unknown().optional(),
+  decision: z.unknown().optional(),
+  required: z.unknown().optional(),
+}).passthrough().prefault({});
+
+/** 拉取清单：kind 只认三种，未知值按 embedding 处理（与 infraKindOf 同语义）。 */
+const infraModelsPullBodySchema = z.object({
+  kind: z.enum(['embedding', 'rerank', 'decision']).optional().catch('embedding'),
+  endpoint: z.unknown().optional(),
+  apiKey: z.unknown().optional(),
+}).passthrough().prefault({});
+
+/** 连通性测试：kind 同上；model 仅字符串生效，非字符串按未指定处理（handler 保留 typeof 判定）。 */
+const infraModelsTestBodySchema = z.object({
+  kind: z.enum(['embedding', 'rerank', 'decision']).optional().catch('embedding'),
+  model: z.unknown().optional(),
+}).passthrough().prefault({});
 
 /** 只接受三种已知 kind；未知值按 embedding 处理（保持旧客户端兼容）。 */
 function infraKindOf(value: unknown): InfraModelKind {
@@ -33,18 +60,19 @@ function infraKindOf(value: unknown): InfraModelKind {
  * 读取是管理端「模型与接入 → 接入与模型 → 基础设施模型」卡的数据源；
  * PUT 只写配置与密钥，不触发流程；POST /test 发一次真实最小请求验证连通性。
  */
-router.get('/', async (_req, res) => {
+router.get('/', async (_req, res, next) => {
   try {
     res.json({ success: true, data: await getInfraModelsView() });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : String(error), { status: 500, expose: true }));
   }
 });
 
-router.put('/', async (req, res) => {
+router.put('/', validateBody(infraModelsUpdateBodySchema), async (req, res, next) => {
   try {
     const body = (req.body ?? {}) as InfraModelsUpdateInput;
     const data = await saveInfraModels(body);
@@ -58,13 +86,14 @@ router.put('/', async (req, res) => {
     res.json({ success: true, data });
   } catch (error) {
     if (error instanceof InfraConfigError) {
-      res.status(error.status).json({ success: false, error: error.message, code: error.code });
+      next(new AppError(error.message, { status: error.status, code: error.code }));
       return;
     }
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : String(error), { status: 500, expose: true }));
   }
 });
 
@@ -77,11 +106,11 @@ router.put('/', async (req, res) => {
  * 剥掉类型段再交给 testConnection（它按 `/v1` 约定补齐 `/models`）。
  * 返回的是上游全量清单，按用途过滤交给界面（role 判据与对话侧同一套）。
  */
-router.post('/pull', async (req, res) => {
+router.post('/pull', validateBody(infraModelsPullBodySchema), async (req, res, next) => {
   const kind = infraKindOf(req.body?.kind);
   if (kind === 'decision') {
     // SystemOne 端点是判定协议，不提供 OpenAI 风格的 /models 清单；模型 ID 直接填写。
-    res.status(400).json({ success: false, error: '决策模型不支持拉取清单，请直接填写模型 ID。' });
+    next(new BadRequestError('决策模型不支持拉取清单，请直接填写模型 ID。'));
     return;
   }
   try {
@@ -97,23 +126,19 @@ router.post('/pull', async (req, res) => {
     const endpoint = draftEndpoint || savedEndpoint;
     const endpointChanged = Boolean(draftEndpoint) && draftEndpoint !== savedEndpoint;
     if (endpointChanged && !draftKey) {
-      res.status(400).json({ success: false, error: '换服务地址后需要重新填密钥再拉取。' });
-      return;
+      throw new BadRequestError('换服务地址后需要重新填密钥再拉取。');
     }
     const apiKey = draftKey || savedKey;
     if (!endpoint || !apiKey) {
-      res.status(400).json({
-        success: false,
-        error: '这条能力还没有可用连接：先填服务地址与密钥，或切到「复用对话模型的连接」。',
-      });
-      return;
+      throw new BadRequestError(
+        '这条能力还没有可用连接：先填服务地址与密钥，或切到「复用对话模型的连接」。',
+      );
     }
     // 剥掉类型路径段回到 base（`…/v1/embeddings` → `…/v1`），testConnection 再按约定拼 /models
     const base = resolveInfraModelsBaseUrl(endpoint);
     const result = await apiConfigService.testConnection(base, apiKey);
     if (!result.success) {
-      res.status(400).json({ success: false, error: result.error || '拉取模型清单失败' });
-      return;
+      throw new BadRequestError(result.error || '拉取模型清单失败');
     }
     res.json({
       success: true,
@@ -127,14 +152,15 @@ router.post('/pull', async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : String(error), { status: 500, expose: true }));
   }
 });
 
-router.post('/test', async (req, res) => {
+router.post('/test', validateBody(infraModelsTestBodySchema), async (req, res) => {
   const kind = infraKindOf(req.body?.kind);
   /* 指定模型（2026-11-05 模型池）：一条连接可能挂着好几个模型，
      行内「测试」测的必须是**那一行**的模型，否则 B 行会显示 A 的结果。

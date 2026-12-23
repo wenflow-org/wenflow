@@ -3,7 +3,7 @@ import {
   MIN_OUTPUT_TOKENS,
   hoistLlmParamsFromContext,
   resolveLlmGenerationParams,
-} from '../resolve-llm-call-params'
+} from '../agents/resolve-llm-call-params'
 
 describe('resolveLlmGenerationParams (source-level single read path)', () => {
   it('声明值即权威：prompt 的 maxTokens 不再被抬到模型硬上限', () => {

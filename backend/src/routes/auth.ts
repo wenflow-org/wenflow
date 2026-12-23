@@ -1,8 +1,11 @@
 // 认证路由
 import express from 'express';
 import { z } from 'zod';
+import { loginRequestSchema, registerRequestSchema } from '@wenflow/contracts/schemas';
+import { validateBody } from '../core/validation';
+import { AppError, BadRequestError, UnauthorizedError, ValidationError } from '../core/app-error';
 import authService, { InvalidCredentialsError, ResetTokenInvalidError, UsernameTakenError } from '../services/auth/auth.service';
-import { getPlatformSettings } from '../services/platform-settings.service';
+import { getPlatformSettings } from '../services/platform/platform-settings.service';
 import { loginRateLimitMiddleware, recordLoginAttempt } from '../middleware/login-rate-limit.middleware';
 import { authMiddleware } from '../middleware/auth.middleware';
 import {
@@ -11,10 +14,11 @@ import {
   setRefreshCookie,
   clearRefreshCookie,
   resolveRefreshToken,
+  resolveAuthToken,
   THIRTY_DAYS_MS,
 } from '../utils/auth-cookie';
-import { verifyRefreshToken, classifyTokenError } from '../utils/session-token';
-import { rotateUserSession, revokeUserSessionByToken } from '../services/auth/user-session.service';
+import { verifyRefreshToken, verifyAccessToken, classifyTokenError } from '../utils/session-token';
+import { rotateUserSession, revokeUserSessionByToken, revokeUserSessionById } from '../services/auth/user-session.service';
 import { logger } from '../utils/logger';
 import {
   registerQuotaService,
@@ -25,6 +29,15 @@ import {
 import { isPasswordResetMailDeliveryAvailable } from '../services/auth/password-reset-mailer';
 
 const router = express.Router();
+
+interface ZodValidationErrorLike {
+  name: 'ZodError';
+  issues?: Array<{ message?: string }>;
+}
+
+function isZodValidationError(error: unknown): error is ZodValidationErrorLike {
+  return Boolean(error && typeof error === 'object' && (error as { name?: unknown }).name === 'ZodError');
+}
 
 // ---- 注册治理（R6）：每日注册数量上限（Admin 后台热控开关，默认关；旧 env 仅作启动默认） ----
 const IP_DAILY_QUOTA_FROM_ENV = resolveIpDailyQuota(process.env.REGISTER_IP_DAILY_QUOTA);
@@ -140,48 +153,23 @@ router.get('/registration-status', async (req, res, next) => {
         maxAccountsPerIpPerDay: effectiveQuota
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
 
-// 验证 schema
-// 用户名白名单：Unicode 字母/数字/下划线/连字符（禁止控制字符与 HTML 注入面）
-const USERNAME_PATTERN = /^[\p{L}\p{N}_-]+$/u;
-const registerSchema = z.object({
-  name: z.string()
-    .min(2, '用户名至少 2 位')
-    .max(64, '用户名最长 64 位')
-    .regex(USERNAME_PATTERN, '用户名仅支持字母、数字、下划线和连字符'),
-  password: z.string()
-    .min(8, '密码至少 8 位')
-    .max(1024, '密码最长 1024 位')
-    .regex(/[a-zA-Z]/, '密码必须包含字母')
-    .regex(/[0-9]/, '密码必须包含数字'),
-  remember: z.boolean().optional(),
-});
-
-const loginSchema = z.object({
-  name: z.string().min(1, '用户名不能为空').max(64, '用户名最长 64 位'),
-  password: z.string().min(1, '密码不能为空').max(1024, '密码最长 1024 位'),
-  remember: z.boolean().optional(),
-});
+// 验证 schema：认证域契约统一由 @wenflow/contracts 提供（前端同步引用同一份字段定义）
+const registerSchema = registerRequestSchema;
+const loginSchema = loginRequestSchema;
 
 // 注册
-router.post('/register', async (req, res, next) => {
+router.post('/register', validateBody(registerSchema), async (req, res, next) => {
   let clientIP = 'unknown';
 
   try {
     const settings = await getPlatformSettings();
     if (!settings.registrationEnabled) {
-      return res.status(403).json({
-        success: false,
-        error: {
-          message: '平台注册已关闭，请联系管理员',
-          code: 'REGISTRATION_DISABLED',
-          status: 403
-        }
-      });
+      return next(new AppError('平台注册已关闭，请联系管理员', { status: 403, code: 'REGISTRATION_DISABLED' }));
     }
 
     // 注册限速：防止用户名枚举与批量注册（G1）
@@ -223,7 +211,7 @@ router.post('/register', async (req, res, next) => {
     }
 
     // 验证请求数据
-    const data = registerSchema.parse(req.body) as { name: string; password: string; remember?: boolean };
+    const data = req.body as { name: string; password: string; remember?: boolean };
 
     // 调用服务
     const result = await authService.register(data);
@@ -243,27 +231,14 @@ router.post('/register', async (req, res, next) => {
       success: true,
       data: safeResult
     });
-  } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: error.errors?.[0]?.message || '数据验证失败',
-          details: error.errors
-        }
-      });
+  } catch (error) {
+    if (isZodValidationError(error)) {
+      return next(new ValidationError(error.issues?.[0]?.message || '数据验证失败', error.issues));
     }
 
     // 用户名冲突以 409 返回（统一业务错误码，消除 500/201 的枚举差异）
     if (error instanceof UsernameTakenError) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          message: error.message,
-          code: error.code,
-          status: error.status
-        }
-      });
+      return next(new AppError(error.message, { status: 409, code: error.code }));
     }
 
     recordRegisterAttempt(clientIP, false);
@@ -272,12 +247,12 @@ router.post('/register', async (req, res, next) => {
 });
 
 // 登录
-router.post('/login', loginRateLimitMiddleware, async (req, res, next) => {
+router.post('/login', loginRateLimitMiddleware, validateBody(loginSchema), async (req, res, next) => {
   let loginName: string | undefined;
 
   try {
     // 验证请求数据
-    const data = loginSchema.parse(req.body) as { name: string; password: string; remember?: boolean };
+    const data = req.body as { name: string; password: string; remember?: boolean };
     loginName = data.name;
     const clientIP = req.ip || 'unknown';
 
@@ -296,28 +271,15 @@ router.post('/login', loginRateLimitMiddleware, async (req, res, next) => {
       success: true,
       data: safeResult
     });
-  } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: error.errors?.[0]?.message || '数据验证失败',
-          details: error.errors
-        }
-      });
+  } catch (error) {
+    if (isZodValidationError(error)) {
+      return next(new ValidationError(error.issues?.[0]?.message || '数据验证失败', error.issues));
     }
 
     if (error instanceof InvalidCredentialsError && loginName) {
       const clientIP = req.ip || 'unknown';
       recordLoginAttempt(loginName, clientIP.toString(), false, 'user', 'invalid_credentials');
-      return res.status(401).json({
-        success: false,
-        error: {
-          message: '用户名或密码错误',
-          code: error.code,
-          status: error.status
-        }
-      });
+      return next(new AppError('用户名或密码错误', { status: error.status, code: error.code }));
     }
 
     next(error);
@@ -330,6 +292,19 @@ router.post('/logout', async (req, res) => {
   const refreshTokenCookie = resolveRefreshToken(req);
   if (refreshTokenCookie) {
     await revokeUserSessionByToken(refreshTokenCookie);
+  }
+  // F-03：登出请求也携带 access 时按 sid 一并吊销当前会话（覆盖只带 access、refresh 已过期的客户端）。
+  // 只吊销该 access 绑定的单设备会话，不影响同用户其它设备；无效/过期 access 静默忽略。
+  const accessTokenForLogout = resolveAuthToken(req, 'user');
+  if (accessTokenForLogout) {
+    try {
+      const accessPayload = verifyAccessToken(accessTokenForLogout);
+      if (typeof accessPayload.sid === 'string' && accessPayload.sid) {
+        await revokeUserSessionById(accessPayload.sid, accessPayload.userId);
+      }
+    } catch {
+      /* 过期/无效 access 不影响登出；refresh 吊销与清 Cookie 照常 */
+    }
   }
   clearAuthCookie(res, 'user');
   clearRefreshCookie(res);
@@ -346,7 +321,7 @@ router.post('/logout', async (req, res) => {
  * - cookieNames：只记名字，便于发现代理/域名把 cookie 吃掉或改名；
  * - origin / forwardedProto / ua / ip：区分跨域、HTTPS 终止与多实例来源。
  */
-function refreshDiagnostics(req: any): Record<string, unknown> {
+function refreshDiagnostics(req: express.Request): Record<string, unknown> {
   const raw = String(req?.headers?.cookie || '');
   const names = raw.split(';').map((part: string) => part.split('=')[0].trim()).filter(Boolean);
   return {
@@ -359,7 +334,7 @@ function refreshDiagnostics(req: any): Record<string, unknown> {
   };
 }
 
-function logRefreshFailure(req: any, reason: string, extra: Record<string, unknown> = {}): void {
+function logRefreshFailure(req: express.Request, reason: string, extra: Record<string, unknown> = {}): void {
   logger.warn('[auth.refresh] 刷新失败', { reason, ...refreshDiagnostics(req), ...extra });
 }
 
@@ -368,10 +343,7 @@ router.post('/refresh', async (req, res, next) => {
     const refreshTokenCookie = resolveRefreshToken(req);
     if (!refreshTokenCookie) {
       logRefreshFailure(req, 'cookie_missing');
-      return res.status(401).json({
-        success: false,
-        error: { message: '未提供刷新令牌', code: 'REFRESH_COOKIE_MISSING' }
-      });
+      return next(new AppError('未提供刷新令牌', { status: 401, code: 'REFRESH_COOKIE_MISSING' }));
     }
 
     // 验证 refresh token
@@ -382,10 +354,7 @@ router.post('/refresh', async (req, res, next) => {
 
     if (!userRecord || userRecord.deletedAt) {
       logRefreshFailure(req, 'user_invalid', { userId: payload.userId });
-      return res.status(401).json({
-        success: false,
-        error: { message: '会话已失效，请重新登录', code: 'REFRESH_USER_INVALID' }
-      });
+      return next(new AppError('会话已失效，请重新登录', { status: 401, code: 'REFRESH_USER_INVALID' }));
     }
 
     if (typeof payload.tokenVersion !== 'number'
@@ -395,17 +364,16 @@ router.post('/refresh', async (req, res, next) => {
         tokenVersion: payload.tokenVersion,
         currentVersion: userRecord.tokenVersion ?? 0,
       });
-      return res.status(401).json({
-        success: false,
-        error: { message: '会话已失效，请重新登录', code: 'REFRESH_TOKEN_VERSION_MISMATCH' }
-      });
+      return next(new AppError('会话已失效，请重新登录', { status: 401, code: 'REFRESH_TOKEN_VERSION_MISMATCH' }));
     }
 
     // 签发新的 token pair（rotation）
+    // F-03：轮换沿用原会话 sid（refresh payload 携带；修复前旧 refresh 无 sid 时保持无 sid 兼容路径）
     const { accessToken, refreshToken: newRefreshToken } = authService.generateTokenPair(
       userRecord.id,
       userRecord.name,
-      userRecord.tokenVersion ?? 0
+      userRecord.tokenVersion ?? 0,
+      payload.sid
     );
 
     // 会话轮换（安全审计 M2）：旧令牌登记换新 + 重用检测。
@@ -432,16 +400,16 @@ router.post('/refresh', async (req, res, next) => {
       logRefreshFailure(req, `rotation_${rotation}`, { userId: userRecord.id });
       clearAuthCookie(res, 'user');
       clearRefreshCookie(res);
-      return res.status(401).json({
-        success: false,
-        error: {
-          message: rotation === 'reuse-detected'
-            ? '检测到会话异常，请重新登录'
-            : '会话已失效，请重新登录',
+      return next(new AppError(
+        rotation === 'reuse-detected'
+          ? '检测到会话异常，请重新登录'
+          : '会话已失效，请重新登录',
+        {
+          status: 401,
           code: rotation === 'reuse-detected' ? 'REFRESH_REUSE_DETECTED' : 'REFRESH_ROTATION_REJECTED',
-          rotation,
+          details: { rotation }
         }
-      });
+      ));
     }
 
     // 设置新 cookies
@@ -452,23 +420,17 @@ router.post('/refresh', async (req, res, next) => {
       success: true,
       data: { message: '令牌已刷新' }
     });
-  } catch (error: any) {
+  } catch (error) {
     /* 按错误类分类，不只认 TokenExpiredError / JsonWebTokenError 两个 name
        （2026-12-09：`nbf` 在未来的 NotBeforeError 会被漏成 500）。 */
     const kind = classifyTokenError(error);
     if (kind === 'expired') {
-      logRefreshFailure(req, 'token_expired', { expiredAt: error.expiredAt || null });
-      return res.status(401).json({
-        success: false,
-        error: { message: '刷新令牌已过期，请重新登录', code: 'REFRESH_TOKEN_EXPIRED' }
-      });
+      logRefreshFailure(req, 'token_expired', { expiredAt: (error as { expiredAt?: unknown } | null)?.expiredAt || null });
+      return next(new AppError('刷新令牌已过期，请重新登录', { status: 401, code: 'REFRESH_TOKEN_EXPIRED' }));
     }
     if (kind === 'not_before' || kind === 'invalid') {
-      logRefreshFailure(req, 'token_invalid', { error: String(error.message || '').slice(0, 120) });
-      return res.status(401).json({
-        success: false,
-        error: { message: '无效的刷新令牌', code: 'REFRESH_TOKEN_INVALID' }
-      });
+      logRefreshFailure(req, 'token_invalid', { error: String(error instanceof Error ? error.message : '').slice(0, 120) });
+      return next(new AppError('无效的刷新令牌', { status: 401, code: 'REFRESH_TOKEN_INVALID' }));
     }
     logger.error('刷新令牌失败:', error);
     next(error);
@@ -484,11 +446,27 @@ const changePasswordSchema = z.object({
     .regex(/[0-9]/, '新密码必须包含数字'),
 });
 
-router.post('/change-password', authMiddleware, changePasswordLimiter, async (req: any, res, next) => {
+/** 验证 token：空令牌在入口就 400，不再把任意 body 带进 service。 */
+const verifyBodySchema = z.object({
+  token: z.string().trim().min(1, 'Token 不能为空').max(4096, 'Token 过长'),
+});
+
+/** 忘记密码：用户名必填、去空白、限长（防枚举扫描与超长输入）。 */
+const forgotPasswordBodySchema = z.object({
+  name: z.string().trim().min(1, '请输入正确的用户名').max(64, '请输入正确的用户名'),
+});
+
+/** 重置密码：一次性令牌 + 与改密同口径的新密码规则。 */
+const resetPasswordBodySchema = z.object({
+  token: z.string().trim().min(1, '重置令牌不能为空').max(4096, '重置令牌过长'),
+  newPassword: changePasswordSchema.shape.newPassword,
+});
+
+router.post('/change-password', authMiddleware, changePasswordLimiter, async (req: express.Request, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
-      return res.status(401).json({ success: false, error: { message: '未登录' } });
+      throw new UnauthorizedError('未登录');
     }
 
     const data = changePasswordSchema.parse(req.body);
@@ -498,42 +476,26 @@ router.post('/change-password', authMiddleware, changePasswordLimiter, async (re
       success: true,
       data: { message: '密码已更新' }
     });
-  } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: error.errors?.[0]?.message || '数据验证失败',
-          details: error.errors
-        }
-      });
+  } catch (error) {
+    if (isZodValidationError(error)) {
+      return next(new ValidationError(error.issues?.[0]?.message || '数据验证失败', error.issues));
     }
     if (error instanceof InvalidCredentialsError) {
       // 注意：这里不能返回 401——前端拦截器会把任何 401 当作会话失效强制登出。
       // 当前密码错误是业务校验失败，用 400 表达。
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: '当前密码不正确',
-          code: 'PASSWORD_MISMATCH',
-          status: 400
-        }
-      });
+      return next(new AppError('当前密码不正确', { status: 400, code: 'PASSWORD_MISMATCH' }));
     }
     next(error);
   }
 });
 
 // 验证 Token (protected endpoint)
-router.post('/verify', verifyLimiter, async (req, res, next) => {
+router.post('/verify', verifyLimiter, validateBody(verifyBodySchema), async (req, res, next) => {
   try {
     const { token } = req.body;
 
     if (!token) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'Token 不能为空' }
-      });
+      throw new BadRequestError('Token 不能为空');
     }
 
     const user = await authService.verifyToken(token);
@@ -542,20 +504,17 @@ router.post('/verify', verifyLimiter, async (req, res, next) => {
       success: true,
       data: { user }
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
 
 // 忘记密码：提交用户名，若存在则生成重置令牌并发送（统一响应防枚举）
-router.post('/forgot-password', forgotPasswordLimiter, async (req, res, next) => {
+router.post('/forgot-password', forgotPasswordLimiter, validateBody(forgotPasswordBodySchema), async (req, res, next) => {
   try {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     if (!name || name.length > 64) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '请输入正确的用户名' }
-      });
+      throw new BadRequestError('请输入正确的用户名');
     }
 
     await authService.requestPasswordReset(name);
@@ -568,51 +527,35 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res, next) =>
         mailDeliveryAvailable: isPasswordResetMailDeliveryAvailable(),
       }
     });
-  } catch (error: any) {
+  } catch (error) {
+    // 本 handler 自带兜底 500：业务错误必须原样交给全局处理器，不能被兜底改写成 500。
+    if (error instanceof AppError) return next(error);
     logger.error('申请密码重置失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '申请密码重置失败，请稍后重试' }
-    });
+    next(new AppError('申请密码重置失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
 // 重置密码：携带一次性令牌 + 新密码
-router.post('/reset-password', resetPasswordLimiter, async (req, res, next) => {
+router.post('/reset-password', resetPasswordLimiter, validateBody(resetPasswordBodySchema), async (req, res, next) => {
   try {
-    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-    if (!token) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '重置令牌不能为空' }
-      });
-    }
-
-    const data = changePasswordSchema.pick({ newPassword: true }).parse(req.body);
-    await authService.resetPassword(token, data.newPassword);
+    const { token, newPassword } = req.body as z.infer<typeof resetPasswordBodySchema>;
+    await authService.resetPassword(token, newPassword);
 
     res.status(200).json({
       success: true,
       data: { message: '密码已重置，请使用新密码登录' }
     });
-  } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
+  } catch (error) {
+    // 本 handler 自带兜底 500：业务错误必须原样交给全局处理器，不能被兜底改写成 500。
+    if (error instanceof AppError) return next(error);
+    if (isZodValidationError(error)) {
+      return next(new ValidationError('数据验证失败', error.issues));
     }
     if (error instanceof ResetTokenInvalidError) {
-      return res.status(400).json({
-        success: false,
-        error: { message: error.message, code: error.code, status: error.status }
-      });
+      return next(new AppError(error.message, { status: 400, code: error.code }));
     }
     logger.error('重置密码失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '重置密码失败，请稍后重试' }
-    });
+    next(new AppError('重置密码失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 

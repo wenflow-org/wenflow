@@ -14,7 +14,7 @@
  */
 
 import { safeHttpRequest } from '../../../utils/safe-http';
-import { readPluginProviderField, readPluginProviderSecret } from '../../plugin-providers.service';
+import { readPluginProviderField, readPluginProviderSecret } from '../../../core/plugin-provider-runtime';
 import { FetchError } from '../types';
 import type {
   FetchCallOptions,

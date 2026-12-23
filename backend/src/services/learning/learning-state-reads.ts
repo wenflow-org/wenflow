@@ -11,12 +11,12 @@
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 // 时钟域：读取侧的自然衰减必须与写入侧同用模拟时刻（见服务壳顶部"时钟域"注释）
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 // 日界单一真理源（应用时区本地日）——所有"按天归组/比较"必须走这里
 import { dayKeyOf, startOfDay, dayDiffInDays, DAY_BOUNDARY_DAY_MS } from '../time/day-boundary';
 import { replayDailyPmc } from './learning-load-pmc.service';
 import { loadLatestCheckpoint, maybeWriteCheckpoint } from './learning-pmc-checkpoint';
-import { classifyLoad } from './learning-load-verdict';
+import { classifyLoad, classifyLoadWithSafety, isAbsoluteFatigueHigh, isAbsoluteFatigueWarning } from './learning-load-verdict';
 import {
   AGGREGATION_ACTIVE_WINDOW_DAYS,
   type AggregatedLearningState,
@@ -100,10 +100,10 @@ export class LearningStateReadService {
     preloadedPmcRows?: PmcPreloadedMetricRow[]
   ): Promise<LearningStateMetrics | null> {
     // 行过滤与 until 必须**同一时间基准**（2026-10-17 修）：此前行查询用原始 options.asOf（可能
-    // undefined ⇒ 不过滤），而 until 用 `options.asOf ?? simulatedNowOr()`，于是 calculatedAt 落在
+    // undefined ⇒ 不过滤），而 until 用 `options.asOf ?? now()`，于是 calculatedAt 落在
     // 未来的残留行会**进序列**（贡献当日负荷）却不受 until 影响 —— 实测把一户 LSS 抬到 8.57（真值 1.97）。
     // 写侧早已统一 simulatedNowOr（见服务壳顶部"时钟域"注释），读侧同口径。
-    const asOf = options.asOf ?? simulatedNowOr();
+    const asOf = options.asOf ?? now();
     // PMC 滚动 checkpoint（架构优化批 2b）：全局序列、且调用方未预取全量行时，
     // 从最新 checkpoint 续放——只拉 checkpoint 日之后的行（30 天一段，读取成本封顶）。
     // 预取路径（趋势窗口/聚合）拿的是全量行，跳过种子但仍可全量重放，行为不变。
@@ -158,8 +158,8 @@ export class LearningStateReadService {
     const round = (value: number) => Math.round(value * 1000) / 1000;
     // LSS 是**单节瞬时压力**（非累加量）：仍按自然衰减折算到 asOf——否则"5 天前那节难课"
     // 会永远读成"现在压力大"。KTL/LF/LSB 由 PMC 重放（空闲日以 0 参与，已自带回落），不再叠加。
-    const lessonAt = series.latestLessonAt ?? simulatedNowOr();
-    const lssDayDiff = this.getNaturalDayDiff(lessonAt, options.asOf ?? simulatedNowOr());
+    const lessonAt = series.latestLessonAt ?? now();
+    const lssDayDiff = this.getNaturalDayDiff(lessonAt, options.asOf ?? now());
     const lss = toInternalTenScale(
       (series.latestLessonLss ?? 0) * Math.pow(NATURAL_DECAY.LSS_DAILY_FACTOR, lssDayDiff),
     );
@@ -266,7 +266,7 @@ export class LearningStateReadService {
     userId: string,
     options: { asOf?: Date } = {}
   ): Promise<AggregatedLearningState | null> {
-    const asOf = options.asOf ?? simulatedNowOr();
+    const asOf = options.asOf ?? now();
     const snapshots = await this.deps.listCommittedSnapshots(userId, undefined, undefined, asOf);
     if (snapshots.length === 0) return null;
 
@@ -446,7 +446,7 @@ export class LearningStateReadService {
   }
 
   async getTrends(userId: string, days: number = 7): Promise<LearningStateMetrics[]> {
-    const since = new Date(startOfDay(simulatedNowOr()).getTime() - days * DAY_BOUNDARY_DAY_MS);
+    const since = new Date(startOfDay(now()).getTime() - days * DAY_BOUNDARY_DAY_MS);
 
     return this.deps.getTrendsSince(userId, since);
   }
@@ -476,8 +476,8 @@ export class LearningStateReadService {
       if (!metrics) return null;
       const displayMetrics = this.deps.toDisplayMetrics(metrics);
       if (!this.hasUsableDisplayMetrics(displayMetrics)) return null;
-      // 相对量判据与 /state/warnings 同源：未成熟的适应基座不做「严重疲劳」判定。
-      const verdict = classifyLoad({ ktl: metrics.ktl, lf: metrics.lf });
+      // 相对量判据 + 绝对安全阀/预警带，与 /state/warnings、页面 suggestion、课堂同源。
+      const verdict = classifyLoadWithSafety({ ktl: metrics.ktl, lf: metrics.lf });
       return {
         lss: displayMetrics.lss,
         ktl: displayMetrics.ktl,
@@ -530,7 +530,7 @@ export class LearningStateReadService {
       });
 
       // 日界走 day-boundary（应用时区本地日，与自然衰减 / 当日课量 / 温故配额 / 日期模拟同口径）。
-      const today = startOfDay(simulatedNowOr());
+      const today = startOfDay(now());
 
       const registeredAt = user?.createdAt ? startOfDay(user.createdAt) : new Date(today);
 
@@ -557,7 +557,7 @@ export class LearningStateReadService {
       // 重放。现在一次取回 ≤ max(windowEnd, now) 的全部行（含合成占位行，与 PMC 读侧口径
       // 一致），在内存按 asOf 分区给「当前状态」与「逐日序列」共用；逐日重放本身 O(天数)，便宜。
       // latestMetricBeforeWindow 走 getLatestCommittedMetricBefore 的 DB 级 take-1 快路径。
-      const nowForWindow = simulatedNowOr();
+      const nowForWindow = now();
       const preloadedPmcRows = await prisma.learning_metrics.findMany({
         where: committedMetricWhere(
           userId,
@@ -590,7 +590,7 @@ export class LearningStateReadService {
 
       const trends: LearningStateTrendPoint[] = [];
       let lastKnownMetric = latestMetricBeforeWindow;
-      const todayKey = dayKeyOf(simulatedNowOr());
+      const todayKey = dayKeyOf(now());
 
       for (let i = 0; i < actualDays; i += 1) {
         // 每个本地日的展示锚点：本地正午
@@ -693,8 +693,42 @@ export class LearningStateReadService {
           item.lss !== null && item.ktl !== null && item.lf !== null && item.lsb !== null
       );
 
+      // 绝对疲劳安全阀与页面 verdict / suggestion / 课堂同口径。
+      // 注意：trends 是展示 0-100 刻度（toDisplayMetrics），LF 的原始值被 ×10 并封顶；
+      // 因此这里用 lf/10 判断内部 >8.5，而不是直接对展示值用 8.5。
+      const latestLfTrend = [...trends].reverse().find((item) => item.lf !== null);
+      const absoluteFatigueHighNow = latestLfTrend != null
+        ? isAbsoluteFatigueHigh(Number(latestLfTrend.lf) / 10)
+        : false;
+      const absoluteFatigueWarningNow = latestLfTrend != null
+        ? isAbsoluteFatigueWarning(Number(latestLfTrend.lf) / 10)
+        : false;
+      const pushAbsoluteFatigueWarning = () => {
+        if (warnings.some((warning) => warning.type === 'fatigue')) return;
+        warnings.push({
+          type: 'fatigue',
+          level: 'critical',
+          title: '学习疲劳预警',
+          message: '你当前的学习疲劳已到「过高」档，今天优先休息，或只做轻量复习。',
+          suggestion: '建议暂停新任务，先做轻量复习或休息，等疲劳降下来再加量。'
+        });
+      };
+      const pushFatigueAccumulationWarning = () => {
+        if (warnings.some((warning) => warning.type === 'fatigue')) return;
+        warnings.push({
+          type: 'fatigue',
+          level: 'warning',
+          title: '学习疲劳提醒',
+          message: '你近期的疲劳已累积到偏高区间，建议今天降低强度、减少新内容，优先巩固已学。',
+          suggestion: '今天安排轻量复习或难度较低的任务，等疲劳回落后再恢复节奏。'
+        });
+      };
+
       if (validTrends.length < 2) {
-        return warnings; // 数据不足，不产生预警
+        // 数据不足不做连续趋势判断，但当前已经到绝对过高档时必须有预警。
+        if (absoluteFatigueHighNow) pushAbsoluteFatigueWarning();
+        else if (absoluteFatigueWarningNow) pushFatigueAccumulationWarning();
+        return warnings;
       }
 
       // 1. 连续高疲劳：用 PMC 相对量（ACWR/form），不再用绝对 LF>70。
@@ -709,6 +743,20 @@ export class LearningStateReadService {
           suggestion: '建议暂停学习1-2天，做一些轻松的事情恢复精力，后续降低学习强度。'
         });
       }
+      // 单日急性超载（ACWR≥1.5）也必须与 critical 建议同屏：不等连续 3 天才报，
+      // 否则急性爬升日会出现「建议已 critical、/state/warnings 却为空」的断层。
+      if (recentVerdicts[recentVerdicts.length - 1]?.fatigueRisk === 'high' && !warnings.some((warning) => warning.type === 'fatigue')) {
+        warnings.push({
+          type: 'fatigue',
+          level: 'critical',
+          title: '学习疲劳预警',
+          message: '你当前的急性负荷明显高于适应基座（ACWR ≥ 1.5），是突然加量带来的高疲劳。',
+          suggestion: '建议先休息 1–2 天或只做轻量复习，等急性负荷回落再加量。'
+        });
+      }
+      // 连续 3 天相对量判据之外，当前绝对过高也必须让 /state/warnings 与 critical 建议一致。
+      if (absoluteFatigueHighNow) pushAbsoluteFatigueWarning();
+      else if (absoluteFatigueWarningNow) pushFatigueAccumulationWarning();
 
       // 2. 检查负荷失衡（form<0 且适应基座已成熟；冷启动爬升期不算）——与上一条共用同一组 verdict
       if (recentVerdicts.length >= 2 && recentVerdicts.slice(-2).every((v) => v.imbalanced)) {

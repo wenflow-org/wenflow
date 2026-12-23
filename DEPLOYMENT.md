@@ -22,12 +22,15 @@ npm run dev
 
 脚本会自动：
 - 自动创建并补齐 `backend/.env`（自动生成强随机 `JWT_SECRET` 与 `SECRET_ENCRYPTION_KEYS`，**不再要求先填 `AI_API_KEY`**）
-- 自动安装依赖（缺少 `node_modules` 时）
+- 自动安装依赖（缺少 `node_modules` 或缺关键运行时模块时，统一用 `npm ci`）
 - 生成双 Prisma Client，并对主库和 System DB 分别执行 `prisma migrate deploy`
 - 自动将核心 agent / skill prompts 从当前代码同步到数据库 ACTIVE 版本
 - 检查开发端口（3001、5173）可用（被占用时报错退出，需要先手动停掉占用进程）
 - 启动后端与前端开发服务
 - 自动打开浏览器：若尚未配置模型密钥，直接打开 `/admin/overview` 欢迎引导并在终端打印默认管理员账号；已配好模型时打开学习端首页
+- 后端/前端健康检查超时、Nginx 网关不可用或依赖安装失败时以非零退出码结束，不再打印“启动完成”
+
+默认仅监听本机回环（后端 `127.0.0.1:3001`、Vite `127.0.0.1:5173`）；只有显式 `-Lan` 才开放局域网，见下文“局域网调试”。
 
 如需在 Windows 下跳过 Prisma 初始化：
 
@@ -61,26 +64,27 @@ npm run dev
 ### 方式三：手动启动
 
 ```powershell
-# 后端
+# 先初始化 backend/.env（自动生成强随机 JWT_SECRET / 加密 Keyring；必须先于迁移）
+npm run env:setup -- --auto
+
+# 终端 A：后端（src 目录命令需在仓库根先装 contracts，再进 backend）
+npm --prefix packages/contracts ci
 cd backend
 npm ci
-Copy-Item .env.example .env
-npx prisma generate
-npx prisma generate --schema=prisma/system/schema.prisma
-npm run prisma:migrate:deploy:all
+npm run prisma:prepare
 npm run prompts:sync-core
-npm run dev
+npm run dev:server
 
-# 前端
-cd ..\frontend
+# 终端 B：前端
+cd frontend
 npm ci
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 npm run dev
 ```
 
 补充说明：
 - 依赖安装统一用 `npm ci`（不要用 `npm install`）：`npm install` 会按当前解析结果重写 `package-lock.json`，把来自镜像（registry.npmmirror.com）的 optional / peer 条目（如 `@parcel/watcher` 全平台、`@bufbuild/protobuf`）整批删除；`npm ci` 严格按 lockfile 安装且不改写 lockfile，CI 亦统一使用 `npm ci`。
-- 后端 `npm run dev` 已内置 `npm run prisma:prepare`（生成双 Client + 双库 migrate deploy），上面的 `npx prisma generate` / `prisma:migrate:deploy:all` 手动分步可替换为一条 `npm run prisma:prepare`。
+- 上面的 `npm run prisma:prepare` 已统一完成双 Prisma Client 生成和双库 `migrate deploy`；若需要由后端脚本再跑一次准备，也可改用 `npm run dev`（内置 `prisma:prepare && dev:server`）。
 - `npm run prompts:sync-core` 会把当前仓库代码中的核心 prompts 同步到数据库 ACTIVE 版本。
 - 如果代码与数据库 ACTIVE 不一致，系统会自动创建新版本并切到 ACTIVE，以保证新拉取项目的默认运行版本和代码一致。
 - 如果你直接在 `backend/` 目录执行 `npm run dev`，后端启动时也会做一次相同的 core prompt sync。
@@ -103,9 +107,11 @@ cd backend
 ./docker-start.sh
 ```
 
-说明：该脚本会检查 Docker/Compose v2，自动生成 `JWT_SECRET` 与加密密钥环，并交互引导设置管理员口令（留空可自动生成强口令）与可选 `AI_API_KEY`（回车可跳过，启动后进 `/admin` 管理后台界面配置），适配 nginx 端口与 `FRONTEND_URL`/`CORS_ORIGIN` 后执行 `docker compose up -d --build`。支持环境变量非交互传入（`JWT_SECRET`、`AI_API_KEY`、`SECRET_ENCRYPTION_KEYS` 等），也支持 `NGINX_PORT` 覆盖默认 80 端口。
+说明：该脚本会检查 Docker/Compose v2，自动生成 `JWT_SECRET` 与加密密钥环，并交互引导设置管理员口令（留空可自动生成强口令）与可选 `AI_API_KEY`（回车可跳过，启动后进 `/admin` 管理后台界面配置），适配 nginx 端口与 `FRONTEND_URL`/`CORS_ORIGIN` 后先停止本项目已有容器（保留数据卷），再执行 `docker compose up -d --build`，避免重建 migrate 时与运行中的后端争抢 SQLite 锁。支持环境变量非交互传入（`JWT_SECRET`、`AI_API_KEY`、`SECRET_ENCRYPTION_KEYS` 等），也支持 `NGINX_PORT` 覆盖默认 80 端口；非交互模式下若 `INIT_ADMIN_PASSWORD` 未设置，脚本会自动生成并写入强口令，**生成后立即打印一次并在结尾汇总**（即使随后构建/就绪检查失败也能拿到首次登录凭据）；经环境变量传入的口令只写入 `.env`、不在日志回显，也不会被误标为自动生成。
 
 Compose 默认发布到 `127.0.0.1`，适合本机试用。远程访问请在宿主机用反向代理提供 HTTPS，并转发至 `127.0.0.1:<NGINX_PORT>`。将 `backend/.env` 中的 `FRONTEND_URL` 和 `CORS_ORIGIN` 配置为外部 HTTPS 地址。生产登录使用 Secure Cookie，浏览器必须通过 HTTPS 访问远程入口。
+
+反向代理应**覆盖** `X-Forwarded-For` 而不是追加客户端自带值（同机 Nginx：`proxy_set_header X-Forwarded-For $remote_addr;`；随附 `nginx.docker.conf` 已按此配置）。说明：`TRUST_PROXY` 配显式代理 IP/CIDR 名单时，Express 取最右未受信地址，追加链**不能**用于远程伪造 `req.ip`；覆盖是为了让审计/限流与日志的来源 IP 单一、不携带客户端自带值。真正可让远程伪造 `req.ip` 的是 `TRUST_PROXY=true` 或非零跳数（生产已拒绝/判可伪造）；本机直连时客户端仍可自带单条 XFF（仅影响本机来源的审计/限流 IP 口径）。
 
 Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app/data/prompts`。后续容器重建会保留管理台已发布的文件，镜像附带的新文件会补入，新版本的已有文件需要通过提示词发布流程合入。
 
@@ -114,11 +120,13 @@ Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app
 ### 局域网调试（Windows）
 
 ```powershell
-npm run dev:lan                       # 自动获取局域网 IP
-.\start-lan.ps1 -LanIP 192.168.31.26  # 或手动指定
+npm run dev -- -Lan                         # 自动获取局域网 IP
+npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 ```
 
-脚本会把局域网 IP 加入 `CORS_ORIGIN`，适合手机 / 平板真机调试；不会放宽 `ADMIN_ACCESS_MODE` 的限制。
+默认 `npm run dev` 只监听回环，局域网其他设备无法直连。显式加 `-Lan` 后脚本才会把 Vite 与后端临时绑定 `0.0.0.0`，并把检测到的局域网 IP 加入 `CORS_ORIGIN`（不持久修改 `HOST`）。该模式适合手机 / 平板真机调试；不会放宽 `ADMIN_ACCESS_MODE` 的限制。若 `INIT_ADMIN_PASSWORD` 为空，脚本会先提示默认管理员口令风险并要求确认，建议先设置强口令。结束调试后正常重启（不带 `-Lan`）即恢复仅回环监听。
+
+`-UseNginx` 模式生成的 Nginx 配置默认仅监听 `127.0.0.1:80`；同时传 `-Lan` 才监听 `0.0.0.0:80`。
 
 ---
 
@@ -138,7 +146,7 @@ npm run dev:lan                       # 自动获取局域网 IP
 | 初始管理员 | 开发环境不配 `INIT_ADMIN_PASSWORD` 时用内置默认 `ChangeMe_2026_Admin`；生产必须显式设置（≥12 位含大小写与数字） | 生产留空则跳过创建，无管理员可登录 |
 | 数据库 | 默认 `DATABASE_URL=file:./dev.db` + `SYSTEM_DATABASE_URL=file:../system.db`，SQLite 零外部依赖；`npm run dev` 内置迁移部署 | — |
 
-首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建；100 张默认金标学习者卡不再随启动自动播种，改为在卡库页按需点击「加载卡库」导入。
+首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建；内置 **100 张**金标学习者卡（golden 53 张 + frontier 47 张）不随启动自动播种，改为在卡库页按需点击「加载卡库」导入。
 
 **第 2 档：按需增强（不配 → 对应能力整体降级，fail-open，不报错）**
 
@@ -146,14 +154,16 @@ npm run dev:lan                       # 自动获取局域网 IP
 |------|----------|-----------|---------------|
 | 基础设施模型 · Embedding | `EMBEDDING_API_URL/KEY/MODEL`（默认 `BAAI/bge-m3`） | 资料语义检索、语义打包、向量侧车 | 回退关键词/窗口路径；也可在管理端「模型与接入 → 基础设施模型」配置（优先生效） |
 | 基础设施模型 · Rerank | `RERANK_API_URL/KEY/MODEL`（默认 `BAAI/bge-reranker-v2-m3`；密钥留空沿用 Embedding 的） | 召回后语义重排 | 同上 |
-| 决策模型（decision-gate） | `DECISION_PROVIDER`（默认 `alibaba`）+ 对应密钥 | 资料质量闸门的判定 | 闸门自动按放行处理，不阻塞路径生成 |
+| 决策模型（decision-gate） | `DECISION_PROVIDER`（默认 `startlux`；也支持 `custom`）+ `STARTLUX_DECISION_API_KEY`（或 `DECISION_CUSTOM_*`） | 资料质量闸门的判定 | 闸门自动按放行处理，不阻塞路径生成 |
 | 联网搜索 / 抓取 | `SEARCH_*` / `FETCH_*`（TinyFish 免费） | 目标资料采集（找 URL + 取正文） | 资料采集外挂不可用，其余流程正常 |
-| 生图 | `IMAGE_PROVIDER/URL/KEY/MODEL` | 插件生图外挂 | 插件页显示不可用 |
+| 生图 | `IMAGE_PROVIDER/URL/KEY/MODEL` | 仅环境变量配置的后端生图能力（无管理界面；产品面已下线） | 不配置则不可用 |
 | 离线质量评审 | `OFFLINE_EVAL_*` | 课堂/路径质量离线评审 | 评审不可用，不影响在线教学 |
 
 **第 3 档：访问拓扑（本机玩可全部默认；远程/反代必改）**
 
-`CORS_ORIGIN`（去掉尾部 `/`）、`TRUST_PROXY`（直连后端的代理 IP/CIDR，禁止 `true`）、`ADMIN_ACCESS_MODE`（`private` 默认 = 本机+局域网）、`ADMIN_ALLOWED_IPS`、`FRONTEND_URL`。
+`CORS_ORIGIN`（去掉尾部 `/`）、`TRUST_PROXY`（直连后端的代理 IP/CIDR 或逗号分隔列表，也接受非负跳数；生产禁止 `true`，非法值启动即失败）、`ADMIN_ACCESS_MODE`（`private` 默认 = 本机+局域网）、`ADMIN_ALLOWED_IPS`、`FRONTEND_URL`。
+
+> `TRUST_PROXY` 决定 Express 是否采信客户端可自带的 `X-Forwarded-For`。管理端按 IP 放行（`private`/`loopback`）与 `TRUST_PROXY=true` 或非零跳数同时生效时，伪造 `X-Forwarded-For: 127.0.0.1` 可穿过白名单：生产环境启动即拒绝，非生产高声告警；反代场景请只登记直连后端的代理 IP/CIDR。
 
 判定是否配够：`npm run doctor`（只读体检）与 `/readyz`（`aiConfiguration=warning` 即第 1 档 AI 密钥未配真实值）。
 
@@ -167,7 +177,7 @@ npm run dev:lan                       # 自动获取局域网 IP
 | `DATABASE_URL` / `SYSTEM_DATABASE_URL` | 必需 | 默认使用本地 SQLite 双库（见「数据库与迁移」） |
 | `AI_API_URL` / `AI_API_KEY` / `AI_MODEL` | UI 或 env 可选 | 允许空 Key 启动（`/readyz` 报 `aiConfiguration = warning`，`/admin` 总览弹出欢迎引导）；需填真实密钥并选择默认模型后 AI 教学才可用 |
 | Embedding / Rerank | 可选 | 留空正常启动，语义检索与重排自动 fail-open 回退关键词检索与窗口截断 |
-| 联网 / 决策 / 生图 / MCP 插件 | 可选 | 新库默认启用 4 个插件 bundle，缺密钥时界面提示「缺少密钥」，全部停用后仍保持 ready；MCP 内置本机工具 `file-reader`，可在插件页停用或移除 |
+| 联网插件（web） | 可选 | 插件目录仅保留「联网」（`web-search` / `web-fetch` / `path-material-collect`），默认启用；开关在「模型与外部接入 → 外部检索」，缺密钥时提示未配置，停用后仍保持 ready。决策/生图/MCP 已不在插件目录（2026-12-06 插件页签下线；MCP 本机文件读取收回系统原生解析） |
 | `INIT_ADMIN_PASSWORD` | 开发可选 / 生产必需 | 开发环境留空使用内置默认密码；生产环境留空则跳过初始管理员创建 |
 
 ### 无 AI Key 直接启动与后台 UI 配置
@@ -224,15 +234,16 @@ node -e "console.log('v1:'+require('crypto').randomBytes(32).toString('base64'))
 | `SECRET_ENCRYPTION_KEYS` | `keyId:32字节Base64` Keyring，生产必填 | `v1:base64-key` |
 | `AI_API_URL` | AI 服务地址 | `https://api.deepseek.com` |
 | `AI_API_KEY` | AI API 密钥（对话/推理/评测 LLM 网关共用的主密钥） | `sk-xxx` |
-| `AI_MODEL` / `AI_MODEL_REASONING` | 对话与推理槽默认模型（评测槽沿用对话槽） | `deepseek-v4.1-flash` |
+| `AI_MODEL` | 平台唯一默认模型（不再有独立 `AI_MODEL_REASONING`；某 Skill 是否长思考由思考模式/推理强度决定） | `deepseek-v4.1-flash` |
 | `EMBEDDING_API_URL` / `EMBEDDING_MODEL` | 基础设施模型：向量化（资料语义层；不配则 fail-open 回退关键词） | `https://…/v1`、`BAAI/bge-m3` |
 | `RERANK_API_URL` / `RERANK_MODEL` | 基础设施模型：重排（密钥留空沿用 `EMBEDDING_API_KEY`） | `BAAI/bge-reranker-v2-m3` |
-| `DECISION_PROVIDER` | 决策模型 provider 降级链（资料质量闸门） | `alibaba` |
+| `DECISION_PROVIDER` | 决策模型 provider（当前已实现 `startlux` / `custom`；旧 `alibaba` 等已下线） | `startlux` |
+| `HOST` | 后端监听地址；开发/裸机默认 `127.0.0.1`，容器内显式 `0.0.0.0`（`-Lan` 临时覆盖为 `0.0.0.0`） | `127.0.0.1` |
 | `SEARCH_API_KEY` / `FETCH_API_KEY` | 联网搜索与抓取外挂密钥（TinyFish 免费） | `tfk-…` |
 | `DATABASE_URL` | 本地 SQLite 数据库路径 | `file:./dev.db` |
 | `CORS_ORIGIN` | 允许来源（逗号分隔） | `https://demo.example.com` |
 | `FRONTEND_URL` | 前端主地址 | `https://demo.example.com` |
-| `TRUST_PROXY` | 直接连接后端的受信代理 IP/CIDR；生产禁止 `true` | `127.0.0.1` |
+| `TRUST_PROXY` | 直接连接后端的受信代理 IP/CIDR（或逗号分隔列表 / 非负跳数）；生产禁止 `true`（启动拒绝），非法值启动失败；`ADMIN_ACCESS_MODE` 非 `any` 时 `true`/跳数会被判为可伪造管理端白名单 | `127.0.0.1` |
 | `SHUTDOWN_DEADLINE_MS` | SIGTERM 后 HTTP drain 和后台组件停止的总时限 | `25000` |
 | `INIT_ADMIN_NAME` | 初始管理员用户名 | `admin` |
 | `INIT_ADMIN_PASSWORD` | 初始管理员密码，至少 12 位且包含大小写字母和数字 | 无默认值 |
@@ -242,6 +253,7 @@ node -e "console.log('v1:'+require('crypto').randomBytes(32).toString('base64'))
 ```env
 NODE_ENV=production
 PORT=3001
+HOST=127.0.0.1
 DATABASE_URL=file:./dev.db
 
 JWT_SECRET=replace-with-strong-secret
@@ -257,7 +269,6 @@ SHUTDOWN_DEADLINE_MS=25000
 AI_API_URL=https://api.deepseek.com
 AI_API_KEY=sk-your-api-key
 AI_MODEL=deepseek-v4.1-flash
-AI_MODEL_REASONING=deepseek-v4.1-flash
 
 INIT_ADMIN_NAME=admin
 # 必须 ≥12 位且含大小写字母和数字；下面这行是**会被启动校验拒绝**的反例，请自行生成强口令
@@ -272,6 +283,12 @@ INIT_ADMIN_PASSWORD=CHANGE_ME_before_deploy
 4. 运行 `npm run secrets:migrate` 执行幂等迁移。
 5. 再次运行 `npm run secrets:audit`，确认 `pending=0` 且 `failed=0`。
 6. 完成备份恢复验证后再部署或重启服务；旧 Key 只能在确认所有历史密文和备份都不再需要后删除。
+
+启动期 Keyring 连续性校验（T9-03）：后端会在运行目录（本地默认 `backend/.runtime/keyring-fingerprint.json`，容器为 `WENFLOW_RUNTIME_DIR` 下的同类标记）记录**曾经用过的 Key 指纹**（只有 `sha256:` 指纹，不含密钥原文）。之后重启时若 `SECRET_ENCRYPTION_KEYS` 缺少任一历史 Key（或同 keyId 的值变了），进程会拒绝启动并打印缺失的 keyId、标记文件路径与修复命令，而不是带着解不开的密文继续运行、让 `/readyz` 误报「AI 未配置」。
+
+- 轮换时按上面步骤**保留旧 Key** 即可正常启动，并与 T9-02 的备份校验兼容。
+- 完成 `secrets:migrate` 并确认所有密文已迁到新 Key 后，若要真正删除旧 Key：先删除该标记文件，或仅以 `WENFLOW_ALLOW_KEYRING_KEY_REMOVAL=1` 启动一次（启动后会把标记更新为当前 Keyring，之后不再需要该开关）。
+- 数据卷保留但 `backend/.env` 丢失时，`docker-start.sh` 会生成全新 Keyring；此时启动会被上述校验拦截并列出缺失 keyId——请用备份中的旧 `SECRET_ENCRYPTION_KEYS`（或旧 `.env`）恢复，而不是继续用新 Key 初始化。
 
 数据库和 Keyring 备份必须位于 Git 工作区之外。Windows 可使用专用目录并限制 ACL：
 
@@ -320,7 +337,26 @@ docker compose -f docker-compose.operations.yml run --rm backup
 docker compose start backend
 ```
 
-独立的 `docker-compose.operations.yml` 不影响常规 `docker compose up`。`backup` service 只读挂载现有主数据卷，并将备份写入独立宿主目录；`COMPOSE_PROJECT_NAME` 必须与常规部署一致。不要把 `/app/backups` 映射回 `wenflow_data`。
+独立的 `docker-compose.operations.yml` 不影响常规 `docker compose up`。两个 compose 文件的默认项目名都已固定为 `wenflow`，主数据卷默认名因此是 `wenflow_wenflow_data`，与 operations 外部卷默认值一致；若自定义 `COMPOSE_PROJECT_NAME`，备份/还原命令必须使用同一个值。若此前是从非 `wenflow` 目录启动的旧部署，请继续用当时的目录名作为 `COMPOSE_PROJECT_NAME`（否则会指向新卷），或先确认数据已迁移再切换。`backup` service 在 `stop backend` 后以读写方式短时挂载现有主数据卷（SQLite 主库/系统库固定为 WAL 模式，需要可写目录创建 `-shm`；备份程序只用只读连接读库），并将备份写入独立宿主目录。不要把 `/app/backups` 映射回 `wenflow_data`。
+
+不要在数据卷仍保留时删除/重建 `backend/.env`：`docker-start.sh` 会为新 `.env` 生成新的 `SECRET_ENCRYPTION_KEYS`（`v1`），旧库里的加密密钥将无法解密且不会在启动时被阻止。先备份 `.env` 或至少保留旧 `SECRET_ENCRYPTION_KEYS`。
+
+#### 从备份还原（停写窗口）
+
+还原会覆盖当前 SQLite 库文件，**必须先停止后端**；工具先执行与 `verify` 相同的完整校验（SHA-256、完整性、外键、表归属、migration、Keyring），随后逐库写入临时文件、清掉旧库遗留的 `-wal`/`-shm`/`-journal` 并原子替换。备份包含的库（2 或 3 个）必须与当前 `DATABASE_URL` / `SYSTEM_DATABASE_URL` / `TELEMETRY_DATABASE_URL` 配置一致，否则拒绝（避免三库部署只还原两库）；当前 `SECRET_ENCRYPTION_KEYS` 必须仍包含备份 manifest 所需的历史密钥。
+
+```bash
+# 本地（需先构建 dist；会覆盖 backend/prisma 下当前配置的库）
+npm run database:restore -- '/path/to/backups/<backup-id>' --confirm-quiesced
+
+# Docker：停后端 → 用同一数据卷跑一次性还原 → 启动后端
+docker compose stop backend
+docker compose -f docker-compose.operations.yml run --rm --entrypoint node backup dist/operations/database-backup.cli.js restore /app/backups/<backup-id> --confirm-quiesced
+docker compose start backend
+curl -fsS http://127.0.0.1:${NGINX_PORT:-80}/readyz
+```
+
+还原后 Observability/遥测库以 manifest 中记录的同一组库为准；若备份 manifest 没有 telemetry 条目而当前已配置 `TELEMETRY_DATABASE_URL`，需先移除该变量（或改用含三库的备份）。还原前建议先对当前库再做一次备份。
 
 应用提供只读权限审计和显式修复命令：
 
@@ -421,7 +457,7 @@ INIT_ADMIN_PASSWORD=CHANGE_ME_before_deploy
 - 首次启动会校验密码强度：少于 12 位、缺少大小写字母或数字、或使用文档示例口令都会导致启动失败
 - 建议首次登录后立即修改密码
 
-管理员登录默认 `ADMIN_ACCESS_MODE=private`（仅本机与局域网），可设为 `loopback` 或 `any`，并用 `ADMIN_ALLOWED_IPS` 精确放行；该策略可在管理端「系统设置 → 访问与注册」调整。确有公网远程管理需求时，请配合 VPN 或精确 IP 白名单。
+管理员登录默认 `ADMIN_ACCESS_MODE=private`（仅本机与局域网），可设为 `loopback` 或 `any`，并用 `ADMIN_ALLOWED_IPS` 精确放行；该策略可在管理端「系统设置 → 访问与安全」调整。确有公网远程管理需求时，请配合 VPN 或精确 IP 白名单。
 
 详见 [`doc/admin/ADMIN_OPERATIONS_MANUAL.md`](doc/admin/ADMIN_OPERATIONS_MANUAL.md)。
 
@@ -488,6 +524,8 @@ npm --prefix backend run prisma:prepare
 TRUST_PROXY=127.0.0.1
 ```
 
+若启动报 `生产环境禁止 TRUST_PROXY=true` 或 `TRUST_PROXY 只允许代理 IP、CIDR、逗号分隔地址或非负跳数`，按提示改为显式代理地址；不要用 `true` / 跳数来绕开管理端 IP 白名单的伪造防护。
+
 ### 4) 访问到 Welcome to nginx 默认页
 
 说明系统 Nginx 默认站点在响应。使用 `-UseNginx` 时脚本会先停止系统 nginx 并启动 runtime 配置。
@@ -501,7 +539,7 @@ TRUST_PROXY=127.0.0.1
 curl http://localhost:3001/health
 curl http://localhost:3001/livez
 
-# 双库、ACTIVE Prompt、字段路由和 Gateway 注册就绪
+# 三库（拆分遥测时）、迁移、ACTIVE Prompt、字段路由和 Gateway 注册就绪
 curl http://localhost:3001/readyz
 
 # 生产 Docker 只经 Nginx 访问，宿主机不会发布后端 3001
@@ -509,6 +547,8 @@ curl http://127.0.0.1/readyz
 ```
 
 `/readyz` 失败返回 HTTP 503，并且不会返回数据库路径、SQL 或异常堆栈。外部 AI/MCP Provider 健康度不作为实例 readiness 的硬条件。
+
+`migrations` 检查除核对 `_prisma_migrations` 存在且无未完成/已回滚行外，还会把磁盘迁移目录（`prisma/migrations`、`prisma/system/migrations`，拆分遥测时含 `prisma/telemetry/migrations`）中的迁移名与已应用集合比对：磁盘有而 DB 未应用的迁移判失败（503）；迁移目录缺失/不可读时降级为只校验 DB 行状态。`aiConfiguration` 仍为 warning-only，不计入 ready。
 
 收到 `SIGTERM` 或 `SIGINT` 后，后端会立即进入 drain，`/readyz` 返回 503，并停止接受新连接。Background Task Tracker 会先拒绝新后台生成或刷新任务，并等待已经启动的路径生成、阶段补全、Dashboard/学习者快照和启动回填完成。随后依次停止 HTTP 活跃请求、Teaching/协作、Outbox、Gateway/EventBus 和双 Prisma 连接。默认总时限为 25 秒；超时会强制关闭 HTTP 连接并以非零状态退出。Docker `stop_grace_period` 为 35 秒，应始终大于 `SHUTDOWN_DEADLINE_MS`。
 

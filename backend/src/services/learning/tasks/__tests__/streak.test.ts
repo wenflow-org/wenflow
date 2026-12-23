@@ -26,7 +26,7 @@ beforeAll(() => {
   originalTz = getAppTimeZone();
   setAppTimeZone(TZ);
 });
-afterAll(() => setAppTimeZone(originalTz));
+afterAll(() => { setAppTimeZone(originalTz); });
 
 describe('advanceStreak：连续天数推进规则', () => {
   it('从未学过 → 从 1 开始，并记下今天', () => {

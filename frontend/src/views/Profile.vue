@@ -14,28 +14,20 @@
       </div>
 
       <template v-if="!profileLoading && !profileLoadError">
-        <!-- 资料卡（原型 2026-09-30 wf-profile）：头像 + 名字 + 身份行，XP 收进身份行不再单独立卡 -->
+        <!-- 资料卡（原型 2026-09-30 wf-profile）：头像 + 名字 + 身份行。2026-12-16 去游戏化：
+             身份行不再展示等级与奖励数值，改为中性的「学习者 · 个人学习档案」。 -->
         <article class="uc-card profile-hero">
           <div class="profile-identity">
             <span class="profile-avatar" aria-hidden="true">{{ user.name?.charAt(0) || '用' }}</span>
             <div class="profile-identity__main">
               <div class="profile-name-row">
-                <template v-if="editingName">
-                  <input
-                    ref="nameInputEl"
-                    v-model="nameDraft"
-                    class="uc-field__input profile-name-input"
-                    maxlength="64"
-                    placeholder="输入新用户名"
-                    aria-label="用户名"
-                    @keyup.enter="handleSaveName"
-                    @keyup.esc="cancelEditName"
-                  />
-                  <button type="button" class="uc-btn uc-btn--primary uc-btn--sm" :disabled="nameSubmitting" @click="handleSaveName">
-                    {{ nameSubmitting ? '保存中…' : '保存' }}
-                  </button>
-                  <button type="button" class="uc-btn uc-btn--sm" :disabled="nameSubmitting" @click="cancelEditName">取消</button>
-                </template>
+                <!-- 行内改用户名：校验/内联错误/保存门禁在 ProfileNameEditor（R14）。 -->
+                <ProfileNameEditor
+                  v-if="editingName"
+                  :name="user.name || ''"
+                  @saved="onNameSaved"
+                  @cancel="editingName = false"
+                />
                 <template v-else>
                   <h2>{{ user.name || '未命名用户' }}</h2>
                   <button
@@ -43,11 +35,11 @@
                     class="uc-btn uc-btn--link"
                     aria-label="编辑用户名"
                     title="修改显示名称"
-                    @click="startEditName"
+                    @click="editingName = true"
                   >编辑</button>
                 </template>
               </div>
-              <span class="profile-identity__role">学习者 · Lv.{{ user.level || 1 }} · {{ user.xp || 0 }} XP</span>
+              <span class="profile-identity__role">学习者 · 个人学习档案</span>
               <!-- 2026-11-24 走查：邮箱 / 注册 / 最近登录三段各占一行——原来用「·」连成一句，
                    窄屏会在日期中间断行，读起来像一句话被切碎。 -->
               <p class="profile-meta">
@@ -83,11 +75,6 @@
             </div>
           </template>
         </div>
-        <!-- 口径说明：连续天数为 0 时，今天新开始、尚未产生学习时长的任务会让用户误读成
-             「今天白学了」（2026-10-15 走查 #42）。给 0 值补一行可见口径，不用悬停提示。 -->
-        <p v-if="!kpiLoading && kpi.streak === 0" class="profile-kpis__note">
-          产生有效学习时长后计入连续天数。
-        </p>
         <!-- 「—」不能既表示 0 又表示没加载出来：失败时给明确说明与重试入口 -->
         <p v-if="!kpiLoading && kpiFailed" class="profile-kpis__note profile-kpis__note--warn" role="status">
           部分统计暂时不可用。
@@ -104,7 +91,7 @@
                 <span class="profile-menu__chev" aria-hidden="true">›</span>
               </router-link>
             </li>
-            <li>
+            <li v-if="SHOW_USER_AGENT_LOGS">
               <router-link to="/user/agent-logs" class="profile-menu__item">
                 <ScrollText :size="18" :stroke-width="1.75" aria-hidden="true" />
                 <span>调用日志</span>
@@ -122,25 +109,27 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { BookOpen, ScrollText } from 'lucide-vue-next'
 import CapabilityShell from '@/components/user/CapabilityShell.vue'
+import ProfileNameEditor from '@/components/user/ProfileNameEditor.vue'
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue'
-import { toast } from '@/utils/toast'
 import request from '@/utils/api'
 import { learningAPI } from '@/api/learning'
-import { unwrapArray } from '@/views/v2/unwrap'
+import { unwrapArray } from '@/views/learner/unwrap'
 import { conceptBandOf } from '@/utils/graphSemantics'
-import { computeStreakDays } from '@/views/v2/streak'
-import { calendarSessionParams } from '@/views/v2/sessionWindow'
+import { computeStreakDays } from '@/views/learner/streak'
+import { calendarSessionParams } from '@/views/learner/sessionWindow'
+import { clientTimeZoneParams } from '@/utils/clientTimeZone'
 import { localDateKeyFromIso } from '@/utils/date'
 import { useUserStore } from '../stores/user'
+import { SHOW_USER_AGENT_LOGS } from './user/settings-features'
 import '@/components/user/uc.css'
 
 const userStore = useUserStore()
 
 /* ---------- 学习概览 KPI（原型 wf-kpis 三卡） ----------
-   连续天数走全站唯一口径 computeStreakDays（views/v2/streak.ts，P1-1 2026-10-04）：
+   连续天数走全站唯一口径 computeStreakDays（views/learner/streak.ts，P1-1 2026-10-04）：
    原先直读 users.streakDays 库字段快照（无实时刷新机制），与学习状态页的实时推算
    跨页打架（同账号同天 1 vs 0），现拉会话按同一算法推算；成就与概念掌握各发一个
    轻请求，失败静默显示「—」，不阻塞资料卡渲染。 */
@@ -156,7 +145,7 @@ async function loadKpis() {
   try {
     const [sessionsRes, achievementsRes, graphRes] = await Promise.allSettled([
       request.get('/users/me/sessions', { params: calendarSessionParams() }),
-      request.get('/achievements/all'),
+      request.get('/achievements/all', { params: clientTimeZoneParams() }),
       learningAPI.getConceptGraph(),
     ])
 
@@ -203,8 +192,6 @@ async function loadKpis() {
 const user = ref({
   name: '',
   email: '',
-  xp: 0,
-  level: 1,
   role: 'user',
   createdAt: '',
   lastLoginAt: null as string | null
@@ -213,8 +200,6 @@ const profileLoading = ref(true)
 const profileLoadError = ref('')
 // 用户名编辑
 const editingName = ref(false)
-const nameDraft = ref('')
-const nameSubmitting = ref(false)
 onMounted(async () => {
   await loadUserProfile()
   void loadKpis()
@@ -246,8 +231,6 @@ async function loadUserProfile() {
     user.value = {
       name: userStore.user.name,
       email: userStore.user.email,
-      xp: userStore.user.xp,
-      level: userStore.user.level,
       role: (userStore.user as any).role || 'user',
       createdAt: (userStore.user as any).createdAt || '',
       lastLoginAt: (userStore.user as any).lastLoginAt || null
@@ -259,43 +242,10 @@ async function loadUserProfile() {
   }
 }
 
-// ---- 用户名编辑 ----
-const nameInputEl = ref<HTMLInputElement | null>(null)
-function startEditName() {
-  nameDraft.value = user.value.name || ''
-  editingName.value = true
-  void nextTick(() => {
-    nameInputEl.value?.focus()
-    nameInputEl.value?.select()
-  })
-}
-
-function cancelEditName() {
+// ---- 用户名编辑（校验/内联错误/保存门禁在 ProfileNameEditor，R14） ----
+function onNameSaved(name: string) {
+  user.value.name = name
   editingName.value = false
-  nameDraft.value = ''
-}
-
-async function handleSaveName() {
-  const trimmed = nameDraft.value.trim()
-  if (!trimmed) {
-    toast.error('用户名不能为空')
-    return
-  }
-  if (!/^[\p{L}\p{N}_-]+$/u.test(trimmed)) {
-    toast.error('用户名仅支持字母、数字、下划线和连字符')
-    return
-  }
-  nameSubmitting.value = true
-  try {
-    const updated = await userStore.updateProfile({ name: trimmed })
-    user.value.name = updated.name || trimmed
-    editingName.value = false
-    toast.success('用户名已更新')
-  } catch (error: any) {
-    toast.error(getErrorMessage(error, '更新用户名失败'))
-  } finally {
-    nameSubmitting.value = false
-  }
 }
 </script>
 
@@ -359,12 +309,7 @@ async function handleSaveName() {
   letter-spacing: -0.01em;
 }
 
-.profile-name-input {
-  width: 220px;
-  max-width: 100%;
-}
-
-/* 身份行（原型：学习者 · Lv.4 · 240 XP） */
+/* 身份行（2026-12-16 去游戏化：不再展示等级与奖励数值，改为中性的「学习者 · 个人学习档案」） */
 .profile-identity__role {
   font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--faint);
@@ -401,7 +346,7 @@ async function handleSaveName() {
 .profile-kpi {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal, 16px);
+  border-radius: var(--wf-radius-overlay, 16px);
   padding: 13px 8px;
   display: grid;
   justify-items: center;
@@ -437,13 +382,13 @@ async function handleSaveName() {
   margin-left: 4px;
   padding: 0 6px;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: none;
   color: var(--blue-deep);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .profile-kpis__retry:hover:not(:disabled) { color: var(--blue); }
 .profile-kpis__retry:active:not(:disabled) { transform: scale(0.98); }
@@ -471,7 +416,7 @@ async function handleSaveName() {
   min-height: 52px;
   padding: 4px 2px;
   border-top: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--ink);
@@ -580,4 +525,5 @@ async function handleSaveName() {
   .profile-kpi { padding: 8px 6px; }
   .profile-kpi strong { font-size: calc(16px * var(--mk-fs-scale)); }
 }
+@media (min-width: 2560px) { .profile-page { margin-inline: auto; width: 100%; } } /* HIGHRES-C-05：4K 保 820 窄列、在版心内居中，不再贴左成小岛 */
 </style>

@@ -3,6 +3,7 @@
 // 401 策略（user 静默刷新重试 / admin 受保护路径守卫重定向）。
 // 其余（取消归一化、错误信封归一化、网络错误文案）为两实例共享的单套实现——后续改进自动双向生效。
 import axios, { type AxiosError, type AxiosInstance, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
+import { setServerTimeZone } from './serverClock';
 
 const isDev = import.meta.env.DEV;
 
@@ -68,7 +69,11 @@ export function createApiClient(profile: ApiClientProfile): AxiosInstance {
   );
 
   client.interceptors.response.use(
-    (response) => (profile.unwrapResponse ? response.data : response),
+    (response) => {
+      /* 管理端统一时间显示：后端每个 /api 响应带 x-server-timezone（虚拟日中间件）。 */
+      setServerTimeZone(response.headers?.['x-server-timezone']);
+      return profile.unwrapResponse ? response.data : response;
+    },
     async (error: AxiosError) => {
       // 取消（离页中止 / 用户停止生成）：归一化为可判定的 cancelled 标记
       if (axios.isCancel(error) || error.name === 'CanceledError' || error.name === 'AbortError') {
@@ -77,6 +82,7 @@ export function createApiClient(profile: ApiClientProfile): AxiosInstance {
 
       if (error.response) {
         const { status, data } = error.response;
+        setServerTimeZone(error.response.headers?.['x-server-timezone']);
         const url = typeof error.config?.url === 'string' ? error.config.url : '';
 
         // 401：非凭证错误端点且未重试过 → 交给画像策略（静默刷新重试 / 守卫重定向）

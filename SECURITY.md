@@ -16,6 +16,18 @@ npm run security:scan:history
 
 The history baseline contains SHA-256 fingerprints only. It does not make an exposed credential safe and must not be used to allow new occurrences in the current tree.
 
+## Quality & Security Baselines
+
+The following checked-in baselines are ratchets: existing debt may shrink, but new occurrences must not increase the recorded counts.
+
+- `.secret-scan-baseline.json` — historical credential fingerprints (SHA-256 only).
+- `backend/eslint-boundary-baseline.json` — database-boundary import violations in routes.
+- `backend/layering-budget-baseline.json` — oversized non-test backend files (per-directory budgets) and frozen cross-layer imports.
+- `frontend/scripts/token-literal-baseline.json` — raw design-token literals per file.
+- `prompts/orchestration/_reachability-baseline.json` — declared orchestration field reachability.
+
+Update a baseline only in the same change that removes debt; never regenerate one to hide new violations.
+
 ## Credential Exposure Response
 
 1. Revoke or rotate the credential at the provider before changing repository files.
@@ -25,10 +37,26 @@ The history baseline contains SHA-256 fingerprints only. It does not make an exp
 5. Scan the current tree and all reachable Git refs again.
 6. Do not test a suspected leaked credential by sending a live API request from a developer machine.
 
-Known historical credential fingerprints requiring provider-side revocation and verification:
+Known historical credential fingerprints requiring provider-side revocation and verification
+(same five entries as the history allowlist in `.secret-scan-baseline.json`; all must be revoked/rotated):
 
 - `fcbc76263741`
 - `b940ad0f5a28`
+- `17c55e919064`
+- `fe378c96ef44`
+- `4800af1fb4d4`
+
+## Session, Logout & Proxy Boundaries
+
+- Authentication cookies (`wenflow_token`, `wenflow_refresh_token`, `wenflow_admin_token`) are `HttpOnly`, `SameSite=Strict`, and `Secure` in production; refresh tokens rotate on use, and password change/reset bumps `tokenVersion` and revokes all user sessions (see `backend/src/utils/auth-cookie.ts`, `backend/src/services/auth/`).
+- User access tokens carry a `sid` claim bound to a `user_sessions` row. The authentication chain rejects a token whose session is revoked, expired, or whose `tokenVersion` no longer matches (`401 SESSION_INVALID`). `POST /api/auth/logout` revokes the current device's session by refresh token and/or the access token's `sid`, so both access and refresh stop working immediately for that device only. Legacy tokens issued before this change (no `sid`) remain accepted until they expire.
+- `TRUST_PROXY` accepts only explicit proxy IPs/CIDRs, a comma-separated list, or a non-negative hop count; invalid values fail startup, and `TRUST_PROXY=true` is rejected in production. When `ADMIN_ACCESS_MODE` is not `any`, `TRUST_PROXY=true` or a non-zero hop count would allow a client-supplied `X-Forwarded-For` to spoof `req.ip` and pass the admin IP allowlist: production refuses to start, non-production logs a warning. With an explicit proxy IP/CIDR list, an appended client-supplied value does not override `req.ip` (only the right-most untrusted address is used); the bundled `nginx.docker.conf` additionally overwrites `X-Forwarded-For` with `$remote_addr` so audit and rate-limit IPs stay single-sourced. Residual: in local loopback development (`TRUST_PROXY=127.0.0.1`), a client on the same machine can still send a single `X-Forwarded-For` value; local clients are already inside the access allowlist, and the impact is limited to audit/rate-limit IP attribution (per-account login limits still apply).
+- `/readyz` returns 503 without database paths, SQL, or stack traces. `migrations` compares migration names on disk (main/system, plus telemetry when split) against the applied `_prisma_migrations` rows, so a migration present in the repo but not applied to the database makes the instance not ready; if a migration directory is missing or unreadable the check degrades to the database state only. AI configuration remains warning-only by product decision.
+
+## Dependency Advisories
+
+- 2026-12-16 (round 1): upgraded `multer` to 2.5.0, `dompurify` to 3.5.1, and pinned overrides `tar` 8.1.9, `follow-redirects` 1.16.3, `body-parser` 1.20.9, `qs` 6.17.2, `semver` 7.8.6, `undici` 6.29.2. `npm audit --omit=dev` high findings dropped from 10 to 3 and moderate from 2 to 0 across the three workspaces.
+- 2026-12-16 (round 2): upgraded `zod` 3.25.76 to 4.6.7 in `backend` and `packages/contracts`, removed the unused `openai` dependency (the only transitive consumer of zod 3), and migrated zod 4 breaking usages (`required_error` / `invalid_type_error` / `errorMap` to `error`, `ZodError.errors` to `.issues`, strict unknown-key messages via the object error map, `z.record(key, value)`, `.default({})` to `.prefault({})`) across backend source and the runtime env validator. `npm audit --omit=dev` now reports **0 vulnerabilities** in `backend`, `frontend` and `packages/contracts`; backend typecheck, full tests, quality gate, build and health:fresh were re-run after the migration. Re-run after any dependency change.
 
 ## Database Backups
 

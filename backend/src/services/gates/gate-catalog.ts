@@ -2,7 +2,14 @@ import { isDecisionConfigured, isDecisionEnabled } from '../decision';
 import { snapshotGateStats } from './telemetry';
 
 export type GateStageId = 'goal' | 'path' | 'teaching' | 'profile';
-export type GateCatalogKind = 'code-gate' | 'decision-gate';
+/**
+ * 门控目录类型（2026-12-16 语义对齐）：
+ * - decision-gate：经统一判定层（systemone / chat 可选 provider）的语义判定；
+ * - llm-judge：走主对话模型 rubric/结构化复核的 LLM 判定（不是 SystemOne 决策模型）；
+ * - rerank-gate：交叉编码器/重排模型打分；
+ * - code-gate：确定性代码硬闸。
+ */
+export type GateCatalogKind = 'code-gate' | 'decision-gate' | 'llm-judge' | 'rerank-gate';
 export type GateRuntimeStatus = 'active' | 'idle' | 'disabled' | 'not-configured';
 
 export interface GateCatalogEntry {
@@ -41,6 +48,13 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
     kind: 'decision-gate',
     label: '目标分诊裁判',
     description: '高置信度判定是否信息已足可进入方案，或需继续澄清。',
+  },
+  {
+    id: 'response-triage-support-need-decision',
+    stage: 'goal',
+    kind: 'decision-gate',
+    label: '响应分诊支持需求判定',
+    description: '可选决策增强：判断除学习路径外是否需要情绪支持或现实条件转介（RESPONSE_TRIAGE_DECISION=1）。',
   },
   {
     id: 'goal-clarification-gate',
@@ -89,9 +103,17 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
     description: '判定资料是否匹配当前学习目标；默认 fail-closed（不契合即淘汰）。',
   },
   {
-    id: 'material-rerank',
+    id: 'material-selection-rank',
     stage: 'path',
     kind: 'decision-gate',
+    label: '资料决策重排',
+    description: '在词面短名单上用决策模型按目标相关性重排；未配置/异常退回词面序。',
+  },
+  {
+    id: 'material-rerank',
+    stage: 'path',
+    // 2026-12-16：交叉编码器打分，不是 SystemOne 决策模型判定。
+    kind: 'rerank-gate',
     label: '资料注入重排',
     description: '交叉编码器为「目标、资料」打分并重排注入顺序；未配置时 fail-open 全放行。',
   },
@@ -103,6 +125,20 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
     description: '识别先别考、口头掌握、看不到图、索要答案与情绪挫败。',
   },
   {
+    id: 'teaching-schema-hypothesis-decision',
+    stage: 'teaching',
+    kind: 'decision-gate',
+    label: '假设推演结构变更判定',
+    description: '回合提交后判定学员是否要求改变已定结构；回合前 precheck 已命中时直接复用。',
+  },
+  {
+    id: 'teaching-argument-task-decision',
+    stage: 'teaching',
+    kind: 'decision-gate',
+    label: '论证分类课判别',
+    description: '可选决策增强：判定任务是否为句子归属/论证分类课（TEACHING_ARGUMENT_TASK_DECISION=1）。',
+  },
+  {
     id: 'teaching-precheck-arbiter',
     stage: 'teaching',
     kind: 'code-gate',
@@ -112,7 +148,8 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
   {
     id: 'checkpoint-short-answer-decision',
     stage: 'teaching',
-    kind: 'decision-gate',
+    // 2026-12-07 起生产判分走主对话模型 rubric 复核，不再是决策模型门。
+    kind: 'llm-judge',
     label: '简答检查点复核',
     description: '对简答题做同义改写捞回与事实错误一票否决。',
   },
@@ -149,7 +186,8 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
   {
     id: 'retention-probe-decision',
     stage: 'profile',
-    kind: 'decision-gate',
+    // 复用课堂简答 rubric 复核（主对话模型），不是 SystemOne 决策模型判定。
+    kind: 'llm-judge',
     label: '延迟保持探针判分',
     description: '简答型跨天保持探针走同一 rubric 语义复核，但在探针调用点独立记遥测（与课堂内检查点分开观测）。',
   },
@@ -208,8 +246,10 @@ export function getGateTelemetryOverview(deps: GateTelemetryDeps = {}): GateTele
     const avgLatencyMs = raw?.avgLatencyMs ?? 0;
 
     let status: GateRuntimeStatus;
-    if (entry.kind === 'code-gate') {
+    if (entry.kind === 'code-gate' || entry.kind === 'rerank-gate') {
       status = 'active';
+    } else if (entry.kind === 'llm-judge') {
+      status = calls > 0 ? 'active' : 'idle';
     } else if (!decisionEnabled) {
       status = 'disabled';
     } else if (!decisionConfigured) {
@@ -219,8 +259,8 @@ export function getGateTelemetryOverview(deps: GateTelemetryDeps = {}): GateTele
     }
 
     const bucket = byStage[entry.stage];
-    if (entry.kind === 'code-gate') bucket.codeGates += 1;
-    else bucket.decisionGates += 1;
+    if (entry.kind === 'decision-gate') bucket.decisionGates += 1;
+    else bucket.codeGates += 1;
     bucket.calls += calls;
     bucket.fallbacks += fallbacks;
 

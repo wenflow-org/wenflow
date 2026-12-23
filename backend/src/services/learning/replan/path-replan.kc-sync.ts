@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 路径重排的 KC 同步域（#168 / #192）。
  *
@@ -23,6 +22,7 @@ import { conceptRegistryService } from '../../learner/concept-registry.service';
 import { conceptGraphService, type CognitiveCoreLike } from '../../learner/concept-graph.service';
 import { auditPathStageAgentsSandboxRefs } from '../generation/stage-sandbox-ref-audit';
 import { normalizeConceptKey } from '../../memory/concept-key';
+import type { CandidateKcMappingInput } from '../../learner/emergent-kc-promotion';
 import type { PathCognitiveDesign } from '../learning.types';
 import {
   bindKcLinksToSubtaskIds,
@@ -99,6 +99,8 @@ export async function prepareReplanKcSync(input: {
   normalizedInput: unknown;
   stageDesignerInput: Record<string, unknown> | null;
   skipSandboxAudit: boolean;
+  /** A10（学习者决定版）：学习者已采纳的课堂补充发现；只运输，不改既有 KC。 */
+  acceptedEmergentCandidateKcs?: CandidateKcMappingInput[] | null;
 }): Promise<ReplanKcSync> {
   const resolvedConcepts = input.newTasks.map((taskData) =>
     resolveTaskConcept(
@@ -139,7 +141,7 @@ export async function prepareReplanKcSync(input: {
   // 让模型直接复用既有 kcId，避免重排新任务再造成近义新 KC。
   const existingKcs = extractExistingKcsFromTemplate(input.parsedTemplate);
   let stageKcAnnotation: KcAnnotation | null = null;
-  const kcMapperInput = {
+  const baseKcMapperInput = {
     cognitiveCore: replanCognitiveCore,
     ...(existingKcs.length > 0 ? { existingKcs } : {}),
     milestones: input.sortedMilestones.map((m) => ({
@@ -168,6 +170,10 @@ export async function prepareReplanKcSync(input: {
     }),
     prerequisiteTree: replanCognitiveCore?.prerequisiteTree || null,
   };
+  // A10：学习者已采纳候选随输入下发；空数组时不改变旧载荷（buildUserPayload 也不会发空 candidateKcs）。
+  const kcMapperInput = input.acceptedEmergentCandidateKcs && input.acceptedEmergentCandidateKcs.length > 0
+    ? { ...baseKcMapperInput, candidateKcs: input.acceptedEmergentCandidateKcs }
+    : baseKcMapperInput;
   try {
     const kcResult = await executeSkillWithResult(kcMapperDefinition, kcMapperInput);
     stageKcAnnotation = kcResult?.success && kcResult?.output ? (kcResult.output as KcAnnotation) : null;
@@ -234,8 +240,9 @@ export function recordReplanTaskSidecars(
     sync.materialRefsByTask[subtaskId] = taskData.materialRefs;
   }
   // 任务 → 课堂材料本体（2026-11-18）：与 description 分离，课堂优先读它
-  if (typeof (taskData as any).materialPayload === 'string' && (taskData as any).materialPayload.trim()) {
-    sync.materialPayloadsByTask[subtaskId] = (taskData as any).materialPayload.trim().slice(0, 6000);
+  const materialPayload = (taskData as { materialPayload?: unknown }).materialPayload;
+  if (typeof materialPayload === 'string' && materialPayload.trim()) {
+    sync.materialPayloadsByTask[subtaskId] = materialPayload.trim().slice(0, 6000);
   }
   // 任务 → 迷思预判：规范化后按 subtaskId 落进 aiPromptTemplate.misconceptionHints.byTask
   if (Array.isArray(taskData.anticipatedMisconceptions) && taskData.anticipatedMisconceptions.length) {

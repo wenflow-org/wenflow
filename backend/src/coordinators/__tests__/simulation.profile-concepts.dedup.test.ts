@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 画像概念字段回写去重（A/B 报告 D13，2026-10-13）。
  *
@@ -32,7 +31,7 @@ jest.mock('../../skills', () => ({
   virtualLearnerMemoryCuratorDefinition: {},
 }));
 
-import { persistProfileConcepts } from '../simulation.memory';
+import { persistProfileConcepts } from '../../modules/virtual-lab/coordinators/simulation.memory';
 
 beforeEach(() => {
   jest.clearAllMocks();

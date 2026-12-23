@@ -180,8 +180,15 @@ export async function applyPathStructuralEdit(input: PathStructuralEditInput): P
       if (!milestone) {
         throw new PathMutationConflictError('阶段不存在或不属于该路径', 'PATH_STRUCTURAL_EDIT_STAGE_NOT_FOUND');
       }
-      // 开放课堂检查收在阶段范围：正在上课时插任务会让当轮上下文与看板错位
-      await assertPathMutationSafe(tx, input.pathId, 'replan-stage', { milestoneId: input.milestoneId });
+      // 开放课堂检查收在阶段范围：正在上课时插任务会让当轮上下文与看板错位。
+      // 2026-12-12 破坏性流程走查：插入是纯追加（只改后续 order），不删除/覆盖任何课堂记录，
+      // 却与删除共用「已有已完成课堂记录」护栏——提前结束过的课次会把任务留成 todo 但会话已 completed，
+      // 于是「逐条微调」永远只能看到这条拦截，连加一个新任务都做不到。这里只对完成历史放行，
+      // 开放课堂拦截仍然生效；删除/改时长继续走下面的严格护栏。
+      await assertPathMutationSafe(tx, input.pathId, 'replan-stage', {
+        milestoneId: input.milestoneId,
+        allowCompleted: true,
+      });
 
       const tasks = await tx.subtasks.findMany({
         where: { milestoneId: input.milestoneId },

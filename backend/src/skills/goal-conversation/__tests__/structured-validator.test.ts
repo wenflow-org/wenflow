@@ -3,7 +3,7 @@ import {
   hasValidStructuredPayload,
 } from '../structured-validator';
 import { normalizeGoalConversationModelPayload } from '../index';
-import { buildCollected } from '../../goal-understanding-composer';
+import { buildCollected } from '../understanding';
 
 const VALID_UNDERSTANDING = {
   surface_goal: '掌握 React',
@@ -11,7 +11,7 @@ const VALID_UNDERSTANDING = {
   motivation: '职业转型',
 };
 
-function buildValidPayload(overrides: Record<string, any> = {}): string {
+function buildValidPayload(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     reply: '这是一条回复',
     state: { stage: 'understanding', confidence: 0.4, done: false },
@@ -22,7 +22,7 @@ function buildValidPayload(overrides: Record<string, any> = {}): string {
   });
 }
 
-function buildStateNestedUnderstanding(overrides: Record<string, any> = {}): string {
+function buildStateNestedUnderstanding(overrides: Record<string, unknown> = {}): string {
   // 模型按输入形状回写：understanding 嵌进 state，无顶层 understanding
   return JSON.stringify({
     reply: '这是一条回复',
@@ -38,7 +38,7 @@ function buildStateNestedUnderstanding(overrides: Record<string, any> = {}): str
   });
 }
 
-function buildGoalConversationWrapped(overrides: Record<string, any> = {}): string {
+function buildGoalConversationWrapped(overrides: Record<string, unknown> = {}): string {
   // 旧版 goalConversation 包装
   return JSON.stringify({
     reply: '这是一条回复',
@@ -230,7 +230,7 @@ describe('validateGoalConversationStructuredOutput', () => {
  * 新字段写错会导致下游预算静默走兜底，必须 invalid_goal_payload 触发 retry。
  */
 describe('R8 time_dimensions 校验', () => {
-  const withTimeDimensions = (timeDimensions: any) =>
+  const withTimeDimensions = (timeDimensions: unknown) =>
     buildValidPayload({
       understanding: { ...VALID_UNDERSTANDING, time_dimensions: timeDimensions },
     });

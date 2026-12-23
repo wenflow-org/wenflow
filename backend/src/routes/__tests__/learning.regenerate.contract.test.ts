@@ -55,10 +55,10 @@ jest.mock('../../services/learning/learning-routes.repo', () => ({
 }));
 
 jest.mock('../../middleware/auth.middleware', () => ({
-  authMiddleware: (_req: any, _res: any, next: () => void) => next(),
+  authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../middleware/api-rate-limit.middleware', () => ({
-  learningPathsPollingLimiter: (_req: any, _res: any, next: () => void) => next(),
+  learningPathsPollingLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn() } }));
 jest.mock('../../services/learning/goal-path-visible-summary', () => ({
@@ -69,23 +69,41 @@ jest.mock('../../services/learning/path-mutation-safety', () => ({
 }));
 
 import router from '../learning';
+import { toErrorPayload } from '../../core/app-error';
+
+interface RouteLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
 
 function getPostHandler(path: string) {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.post
+  const layer = (router as unknown as { stack: RouteLayer[] }).stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.post
   );
-  if (!layer) throw new Error(`POST route not found: ${path}`);
+  if (!layer || !layer.route) throw new Error(`POST route not found: ${path}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
 }
 
-function createRequest(overrides: Record<string, any> = {}) {
+function createNext(res: { status: (code: number) => { json: (payload: unknown) => unknown }; json: (payload: unknown) => unknown }) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+}
+
+function createRequest(overrides: Record<string, unknown> = {}) {
   return {
     user: { userId: 'user-1' },
     params: { pathId: 'path-1' },
@@ -94,7 +112,7 @@ function createRequest(overrides: Record<string, any> = {}) {
   };
 }
 
-function basePath(overrides: Record<string, any> = {}) {
+function basePath(overrides: Record<string, unknown> = {}) {
   return {
     id: 'path-1',
     userId: 'user-1',
@@ -138,7 +156,7 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
     const req = createRequest({ body: { adjustments: '第二阶段太难，放慢节奏' } });
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     expect(mockFindUnique).toHaveBeenCalled();
     expect(mockClaimPathCoreGeneration).toHaveBeenCalledWith('path-1', null);
@@ -178,7 +196,7 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
     const req = createRequest({ body: { adjustments: '第三阶段太难' } });
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     // 有进度 → 不重建，转 replan
     expect(mockClaimPathCoreGeneration).not.toHaveBeenCalled();
@@ -215,7 +233,7 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
     const req = createRequest({ body: { adjustments: '整体节奏太快' } });
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     expect(mockClaimPathCoreGeneration).not.toHaveBeenCalled();
     expect(mockRequestPathReplan).toHaveBeenCalledWith(expect.objectContaining({
@@ -257,7 +275,7 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
     const req = createRequest({ body: { adjustments: '从阶段 2 起，后面都侧重实操', fromStageNumber: 2 } });
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     expect(mockClaimPathCoreGeneration).not.toHaveBeenCalled();
     expect(mockRequestPathReplan).toHaveBeenCalledWith(expect.objectContaining({
@@ -281,7 +299,7 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
     const req = createRequest({ body: {} });
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     expect(mockRunGoalAsync).toHaveBeenCalledTimes(1);
     const goalRequest = mockRunGoalAsync.mock.calls[0][0];
@@ -310,7 +328,7 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
     const req = createRequest({ body: { adjustments: '之前选错了方向，想整条重来', mode: 'rebuild-all' } });
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     // 有进度 + rebuild-all → 整建优先，不转 replan
     expect(mockRequestPathReplan).not.toHaveBeenCalled();
@@ -347,7 +365,7 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
     const req = createRequest({ body: { adjustments: '新说明', mode: 'rebuild-all' } });
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     expect(mockRunRebuildFromGoalAsync).toHaveBeenCalledTimes(1);
     const runInput = mockRunRebuildFromGoalAsync.mock.calls[0][0];
@@ -380,7 +398,7 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
     const req = createRequest({ body: { adjustments: '太短了，改成半年节奏', mode: 'rebuild-all' } });
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     expect(mockRunRebuildFromGoalAsync).toHaveBeenCalledTimes(1);
     const runInput = mockRunRebuildFromGoalAsync.mock.calls[0][0];
@@ -401,7 +419,7 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
     const req = createRequest({ body: { adjustments: '调整说明', mode: 'rebuild-all' } });
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     expect(mockRunRebuildFromGoalAsync).toHaveBeenCalledTimes(1);
     const runInput = mockRunRebuildFromGoalAsync.mock.calls[0][0];
@@ -424,20 +442,20 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
       ],
     }));
     mockClaimPathCoreGeneration.mockImplementation(() => {
-      const err: any = new Error('学习路径已有学习进度，不能覆盖重新生成');
+      const err: Error & { status?: number; code?: string } = new Error('学习路径已有学习进度，不能覆盖重新生成');
       err.status = 409;
       err.code = 'PATH_MUTATION_HAS_LEARNING_PROGRESS';
       return Promise.reject(err);
     });
     // sendPathMutationConflict 依赖 isPathMutationConflictError mock 返回 true 以转发 409
-    (jest.requireMock('../../services/learning/path-mutation-safety') as any).isPathMutationConflictError
+    (jest.requireMock('../../services/learning/path-mutation-safety') as { isPathMutationConflictError: jest.Mock }).isPathMutationConflictError
       .mockReturnValueOnce(true);
 
     const handler = getPostHandler('/paths/:pathId/regenerate');
     const req = createRequest({ body: { mode: 'rebuild-all' } });
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     // 整建遇到进行中任务：不静默放行 —— 前端应提示先结束当前任务
     expect(res.status).toHaveBeenCalledWith(409);
@@ -450,7 +468,7 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
     const req = createRequest();
     const res = createResponse();
 
-    await handler(req, res, jest.fn());
+    await handler(req, res, createNext(res));
 
     expect(res.status).toHaveBeenCalledWith(404);
   });

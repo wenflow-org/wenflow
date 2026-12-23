@@ -15,7 +15,8 @@
  */
 import { logger } from '../../utils/logger';
 import { decide } from '../decision';
-import { runTeachingPrecheck } from './teaching-precheck.service';
+import { fallbackOf, gateVerdict, recordGateTelemetry } from '../gates';
+import { runTeachingPrecheck, type TeachingPrecheck } from './teaching-precheck.service';
 
 /** 假设态最多持续多少个回合（兜底，防止一直粘到结课）。 */
 export const SCHEMA_HYPOTHESIS_TTL_TURNS = 6;
@@ -23,10 +24,25 @@ export const SCHEMA_HYPOTHESIS_TTL_TURNS = 6;
 interface PendingSignal {
   revision: number;
   active: boolean;
+  /** 写入时刻：信号只在短窗口内有效，session 没有下一回合时由 TTL 清扫，防 Map 无界增长。 */
+  createdAt: number;
 }
 
 /** 进程内待取信号：key=sessionId。晚到即丢（与 turn_observations 同口径）。 */
 const pendingSignals = new Map<string, PendingSignal>();
+const PENDING_SIGNAL_TTL_MS = 30 * 60 * 1000;
+const PENDING_SIGNAL_MAX_ENTRIES = 1000;
+
+function prunePendingSignals(now: number): void {
+  for (const [key, signal] of pendingSignals) {
+    if (now - signal.createdAt > PENDING_SIGNAL_TTL_MS) pendingSignals.delete(key);
+  }
+  while (pendingSignals.size >= PENDING_SIGNAL_MAX_ENTRIES) {
+    const oldestKey = pendingSignals.keys().next().value as string | undefined;
+    if (oldestKey === undefined) break;
+    pendingSignals.delete(oldestKey);
+  }
+}
 
 export interface SchemaHypothesisDetectionInput {
   sessionId: string;
@@ -35,11 +51,30 @@ export interface SchemaHypothesisDetectionInput {
   learnerMessage: string;
   teacherReply: string;
   boardPresent: boolean;
+  /**
+   * 本轮回合前已经拿到的 precheck。若其中 schemaChangeRequest 已为 true，
+   * 直接复用信号，不再为同一句话发第二次决策调用。
+   */
+  preTurnPrecheck?: TeachingPrecheck | null;
 }
 
 export interface SchemaHypothesisDetectionOptions {
   /** 测试注入；缺省走 services/decision.decide */
   decideImpl?: typeof decide;
+}
+
+function recordSchemaHypothesisTelemetry(
+  confidence: number,
+  reason: string,
+  extra: { fallback?: 'disabled' | 'not-configured' | 'timeout' | 'error'; latencyMs?: number; provider?: string } = {},
+): void {
+  recordGateTelemetry(gateVerdict({
+    gate: 'teaching-schema-hypothesis-decision',
+    action: 'pass',
+    confidence,
+    reason,
+    ...extra,
+  }), { log: 'anomaly' });
 }
 
 /**
@@ -53,7 +88,22 @@ export function enqueueSchemaHypothesisDetection(
   if (!input.boardPresent) return;
   const learnerMessage = String(input.learnerMessage || '').trim();
   if (!learnerMessage) return;
+
+  // 回合前 precheck 已经判出 true：同一句话不必再发一次判定（省一次 2~3s 外部调用）。
+  if (input.preTurnPrecheck?.schemaChangeRequest === true) {
+    const now = Date.now();
+    prunePendingSignals(now);
+    pendingSignals.set(input.sessionId, { revision: input.revision, active: true, createdAt: now });
+    recordSchemaHypothesisTelemetry(
+      input.preTurnPrecheck.schemaChangeConfidence ?? 1,
+      'reused-turn-precheck',
+      { provider: 'teaching-precheck' },
+    );
+    return;
+  }
+
   const timeoutMs = Number(process.env.TEACHING_SCHEMA_HYPOTHESIS_TIMEOUT_MS || 15000);
+  const startedAt = Date.now();
 
   void runTeachingPrecheck({
     message: learnerMessage,
@@ -63,10 +113,22 @@ export function enqueueSchemaHypothesisDetection(
     recentMessages: input.teacherReply
       ? [{ role: 'assistant', content: String(input.teacherReply).slice(0, 600) }]
       : [],
-  }, { decideImpl: options.decideImpl ?? decide, timeoutMs })
+  }, {
+    decideImpl: options.decideImpl ?? decide,
+    timeoutMs,
+    // 这里只关心 schema_change_request，不再重复发 14 个意图问题。
+    questionKeys: ['schema_change_request'],
+  })
     .then((result) => {
+      recordSchemaHypothesisTelemetry(
+        result?.schemaChangeConfidence ?? 0,
+        result?.schemaChangeRequest === true ? 'schema-change' : 'no-change',
+        { latencyMs: Date.now() - startedAt },
+      );
       if (result?.schemaChangeRequest !== true) return;
-      pendingSignals.set(input.sessionId, { revision: input.revision, active: true });
+      const now = Date.now();
+      prunePendingSignals(now);
+      pendingSignals.set(input.sessionId, { revision: input.revision, active: true, createdAt: now });
       logger.info('[teaching-schema-hypothesis] 检测到改结构请求（异步，下一回合生效）', {
         sessionId: input.sessionId,
         revision: input.revision,
@@ -74,6 +136,10 @@ export function enqueueSchemaHypothesisDetection(
       });
     })
     .catch((error) => {
+      recordSchemaHypothesisTelemetry(0, 'schema-hypothesis-error', {
+        fallback: fallbackOf(error),
+        latencyMs: Date.now() - startedAt,
+      });
       logger.warn('[teaching-schema-hypothesis] 异步判定失败（忽略）', {
         sessionId: input.sessionId,
         errorMessage: error instanceof Error ? error.message : String(error),
@@ -109,7 +175,8 @@ export function resolveSchemaHypothesisState(input: SchemaHypothesisStateInput):
   const signal = pendingSignals.get(input.sessionId);
   if (signal) {
     pendingSignals.delete(input.sessionId);
-    if (signal.revision === input.previousRevision && signal.active) {
+    if (signal.revision === input.previousRevision && signal.active
+      && Date.now() - signal.createdAt <= PENDING_SIGNAL_TTL_MS) {
       return { active: true, sinceMessages: input.messageCount };
     }
   }

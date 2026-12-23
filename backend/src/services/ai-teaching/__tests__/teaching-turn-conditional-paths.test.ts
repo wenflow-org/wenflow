@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：载荷形状内在动态（对齐 teaching-turn-verdict-input 先例） */
 /**
  * 条件条款的「路径 ↔ 真实装配」对账（2026-11-30）。
  *
@@ -64,6 +63,11 @@ const SKELETON = {
 
 const SESSION_BARE = { id: 'sess-bare', userId: 'user-1', mode: 'learn', messages: [], knowledgeState: [], teachingState: {} } as never;
 
+const PATH_ANCHOR = {
+  bigQuestion: '追及问题为什么要看速度差？',
+  skeleton: ['先看清谁追谁', '再找路程差与速度差', '最后列式并检验'],
+};
+
 const SESSION_RICH = {
   id: 'sess-rich',
   userId: 'user-1',
@@ -91,6 +95,7 @@ const CONTEXT_RICH = {
   priorLearningContext: { adjacent: { unresolvedPoints: [] }, sameTask: null, priorMilestoneMastery: [] },
   learnerInsights: [{ type: 'pacing', claim: '示例之后更顺', action: '先给例子再提问' }],
   taskKcs: [{ kcId: 'KC-1', name: '区分速度和与速度差' }],
+  pathAnchor: PATH_ANCHOR,
   teachingStrategyGuidance: {
     explanationStyle: 'worked-example',
     interactionPattern: 'guided',
@@ -227,12 +232,13 @@ describe('条件条款路径 ↔ 真实装配对账（teaching-turn.yaml 的 〔
     expect(isConditionMet('controls.emitCheckpoint === true', emitInput)).toBe(true);
   });
 
-  it('真实装配的空载回合：正向条件只剩「无板回合」「自由流模式」与「任务上下文恒在」三类', async () => {
+  it('真实装配的空载回合：正向条件为「无板回合」「自由流模式」「任务上下文恒在」与「缺材料提示」', async () => {
     const input = await buildTeachingTurnInput(SESSION_BARE, SKELETON as never, {});
 
     const met = WHENS.filter((when) => isConditionMet(when, input));
     // `boardPresent !== true` 在空载回合恒成立：本轮屏幕上没有板书，文本自足规则本就该下发。
     expect(met.filter((when) => when !== '!lessonPhase').sort()).toEqual([
+      '!scenario.taskMaterial',
       'boardPresent !== true',
       'scenario.currentTaskContext.description || scenario.currentTaskContext.acceptanceCriteria',
     ]);
@@ -253,5 +259,61 @@ describe('条件条款路径 ↔ 真实装配对账（teaching-turn.yaml 的 〔
     ).map((rule) => rule.when);
     expect(phase).toContain('lessonPhase');
     expect(phase).not.toContain('!lessonPhase');
+  });
+
+  it('P1：scenario 装配 pathAnchor，taskKcs 的 truthCard 随条目下发；旧上下文不注入 pathAnchor', async () => {
+    const built = await buildTeachingTurnInput(
+      SESSION_RICH,
+      {
+        ...(CONTEXT_RICH as unknown as Record<string, unknown>),
+        taskKcs: [{
+          kcId: 'KC-1',
+          name: '区分速度和与速度差',
+          taxonomy: 'conceptual',
+          truthCard: {
+            claim: '追及问题的关键是速度差',
+            criteria: [{ id: 'KC-1.c1', text: '能说出先找速度差' }],
+            sourceStatus: 'draft',
+          },
+        }],
+      } as never,
+      {},
+    );
+    const scenario = built.scenario as {
+      pathAnchor?: { bigQuestion: string | null; skeleton: string[] };
+      taskKcs?: Array<{ truthCard?: { claim?: string; criteria?: Array<{ id: string }> } }>;
+    };
+    expect(scenario.pathAnchor).toEqual(PATH_ANCHOR);
+    expect(scenario.taskKcs?.[0]?.truthCard?.claim).toBe('追及问题的关键是速度差');
+    expect(scenario.taskKcs?.[0]?.truthCard?.criteria?.[0]?.id).toBe('KC-1.c1');
+
+    const legacy = await buildTeachingTurnInput(SESSION_BARE, SKELETON as never, {});
+    expect(legacy.scenario).not.toHaveProperty('pathAnchor');
+  });
+});
+
+describe('2026-12-22 当堂历史去重 / 材料覆盖注入', () => {
+  it('buildTeachingTurnInput 把最近重复段与材料漏项挂进本轮输入（真实装配）', async () => {
+    const repeated = '**单看动词会被骗**：目标里写了「分析」，可对象只是一个孤立术语，它照样停在低层。';
+    const session = {
+      ...SESSION_RICH,
+      messages: [
+        { role: 'assistant', content: '讲授、案例教学、PBL、苏格拉底式提问都摆出来。' + repeated + ' 三种岩石：……', knowledgePoint: '认知层级按目标动词与对象复杂度判定' },
+        { role: 'user', content: '背古诗……' },
+        { role: 'assistant', content: '背古诗这个例子挑得好。' + repeated + ' 那如果目标是解释形成条件，层级算哪一层？', knowledgePoint: '认知层级按目标动词与对象复杂度判定' },
+        { role: 'user', content: '估计就是背下来吧' },
+      ],
+    } as never;
+    const context = {
+      ...CONTEXT_RICH,
+      taskMaterialPayload: ['示例材料（五种方法的常见描述）：', '讲授：教师系统讲解，学生接收并整理。', '案例教学：围绕真实或仿真案例展开分析与讨论。', '探究式学习：学生围绕问题自主收集证据、形成解释。', 'PBL：以真实问题组织持续探究，产出解决方案。', '苏格拉底式提问：教师连续追问，暴露并修正学生的推理。'].join('\n'),
+    } as never;
+    const options = { ...OPTIONS_RICH, lessonPhase: { ...OPTIONS_RICH.lessonPhase, gapKcs: ['认知层级按目标动词与对象复杂度判定'] } } as never;
+    const input = await buildTeachingTurnInput(session, context, options);
+    expect(input.recentTeaching?.repeatPressure).toBe(true);
+    expect(input.recentTeaching?.repeatedBlocks?.length).toBeGreaterThan(0);
+    expect(input.recentTeaching?.recentTurns.at(-1)?.knowledgePoint).toContain('认知层级');
+    expect(input.materialCoverage).toMatchObject({ total: 5, missing: ['探究式学习'] });
+    expect(input.materialCoverage?.directive).toContain('探究式学习');
   });
 });

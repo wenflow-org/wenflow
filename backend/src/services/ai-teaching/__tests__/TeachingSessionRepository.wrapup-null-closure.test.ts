@@ -14,6 +14,10 @@ const mockTx = {
     findUnique: jest.fn(),
     updateMany: jest.fn(),
   },
+  // 消息水合改传事务客户端后，事务内也要能读 messages 侧表
+  teaching_session_messages: {
+    findMany: jest.fn(async () => []),
+  },
   session_finalization_operations: {
     findUnique: jest.fn(),
     findFirst: jest.fn(),
@@ -37,6 +41,12 @@ jest.mock('../../../utils/logger', () => ({
 
 import prisma from '../../../config/database';
 import { teachingSessionRepository } from '../TeachingSessionRepository';
+
+type ClaimFinalizationResult = Awaited<ReturnType<typeof teachingSessionRepository.claimFinalization>>;
+type CompleteFinalizationStepResult = Awaited<ReturnType<typeof teachingSessionRepository.completeFinalizationStep>>;
+const prismaMock = prisma as unknown as {
+  teaching_sessions: { findUnique: jest.Mock };
+};
 
 function ghostRecord(overrides: Record<string, unknown> = {}) {
   return {
@@ -97,18 +107,18 @@ describe('claimFinalization / recordDirectTaskCompletion：completed + wrapup=NU
   });
 
   it('recordDirectTaskCompletion 放行 completed + wrapup=NULL 的会话（补记台账）', async () => {
-    (prisma as any).teaching_sessions.findUnique.mockResolvedValue({ ...ghostRecord() });
+    prismaMock.teaching_sessions.findUnique.mockResolvedValue({ ...ghostRecord() });
     const claimSpy = jest
       .spyOn(teachingSessionRepository, 'claimFinalization')
       .mockResolvedValue({
         status: 'claimed',
         operationId: 'direct-task-completion:human-ui',
         leaseOwner: 'lease-1',
-        session: ghostRecord() as any,
+        session: ghostRecord() as unknown as ClaimFinalizationResult['session'],
       });
     const stepSpy = jest
       .spyOn(teachingSessionRepository, 'completeFinalizationStep')
-      .mockResolvedValue(ghostRecord() as any);
+      .mockResolvedValue(ghostRecord() as unknown as CompleteFinalizationStepResult);
 
     await expect(
       teachingSessionRepository.recordDirectTaskCompletion('session-ghost', 'user-1', 'human-ui')
@@ -125,7 +135,7 @@ describe('claimFinalization / recordDirectTaskCompletion：completed + wrapup=NU
   });
 
   it('recordDirectTaskCompletion 仍拒绝未收束（active）的会话', async () => {
-    (prisma as any).teaching_sessions.findUnique.mockResolvedValue({
+    prismaMock.teaching_sessions.findUnique.mockResolvedValue({
       ...ghostRecord({ status: 'active', wrapup: null }),
     });
     const claimSpy = jest.spyOn(teachingSessionRepository, 'claimFinalization');

@@ -12,7 +12,7 @@ import { teachingStrategyConfig } from '../../config/pedagogy.config';
 import type { TeachingKnowledgePointState, TeachingSessionRecord } from './TeachingSessionRepository';
 import { learnerProjectionService } from '../learner/LearnerProjectionService';
 import { decideTaskDifficulty, resolveBaselineLevel } from '../learner/TaskDifficultyAdjustmentService';
-import { classifyLoad } from '../learning/learning-load-verdict';
+import { classifyLoadWithSafety } from '../learning/learning-load-verdict';
 import { resolveSuccessBandVerdict, type SuccessBandVerdict } from '../learner/independent-success-band.service';
 import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
 import { executeSkill } from '../../skills';
@@ -25,6 +25,8 @@ import { getActiveForConcepts } from '../learner/misconception-ledger.service';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { buildMasteredLastSeenAtMap } from './anchor-probe-emit';
 import { logger } from '../../utils/logger';
+import { buildEmergentCandidateFeed, selectEmergentCandidatesForFeedFromRows, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from '../../utils/emergent-kc-candidate-feed';
+import { applyEmergentFeedGate, logEmergentCaptureRaceMetric, resolveEmergentFeedGateMode } from '../../utils/emergent-kc-feed-gate-feed';
 import { conceptRegistryService } from '../learner/concept-registry.service';
 import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 // 2026-10-24 架构优化批 1 拆分：类型与纯助手迁至 teaching-context-* 四模块；此处再导出保持既有导入路径
@@ -37,6 +39,7 @@ import {
   normalizeConcept,
   parsePathSummary,
   pickPrerequisiteConcepts,
+  resolvePathAnchorFromPath,
   resolveTaskConceptFromPath,
   resolveTaskKcsFromPath,
 } from './teaching-context-knowledge';
@@ -186,12 +189,32 @@ async function buildTeachingScenarioContextImpl(
   const successBand: SuccessBandVerdict = await resolveSuccessBandVerdict(userId, { pathId: path.id }).catch(
     (): SuccessBandVerdict => ({ action: 'hold', rate: null, sample: 0, reason: '带读取失败 → 不动（fail-closed）' }),
   );
-  const learnerProjection = learnerProjectionService.toTeachingProjection(learnerSnapshot, {
+  const frozenTeachingPrefix = (() => {
+    if (options?.forceLearnerSnapshotRefresh || previousSession?.status !== 'active') return null;
+    const raw: unknown = (previousSession.teachingState as { sessionArtifacts?: { frozenTeachingPrefix?: unknown } } | null | undefined)
+      ?.sessionArtifacts?.frozenTeachingPrefix;
+    if (!raw || typeof raw !== 'object' || String((raw as { taskId?: unknown }).taskId || '') !== String(task.id)) return null;
+    return raw as {
+      taskId: string;
+      learnerProjectionStable?: Record<string, unknown>;
+      learnerInsights?: TeachingScenarioContext['learnerInsights'];
+      learnerPrediction?: LearnerPredictionContext | null;
+      materials?: TeachingScenarioContext['materials'];
+      activeTaskMaterialExcerpts?: TeachingScenarioContext['activeTaskMaterialExcerpts'];
+      lastLessonRecap?: TeachingScenarioContext['lastLessonRecap'];
+      priorLearningContext?: TeachingScenarioContext['priorLearningContext'];
+      temporalGap?: TeachingScenarioContext['temporalGap'];
+      taskKcs?: TeachingScenarioContext['taskKcs'];
+      verifiedFacts?: TeachingScenarioContext['verifiedFacts'];
+    };
+  })();
+
+  const rawLearnerProjection = learnerProjectionService.toTeachingProjection(learnerSnapshot, {
     // 任务级难度：由学习者状态（课内=本路径、全局=总负担）确定档位，代码判定、可审计（不用 LLM）
     taskDifficulty: decideTaskDifficulty({
       baselineLevel: resolveBaselineLevel({
-        cognitiveLoad: (task as any).cognitiveLoad,
-        cognitiveLevel: (task as any).cognitiveLevel,
+        cognitiveLoad: task.cognitiveLoad,
+        cognitiveLevel: task.cognitiveLevel,
       }),
       globalMetrics: learnerSnapshot.dynamicState.metrics,
       lessonMetrics: learnerSnapshot.dynamicState.lessonMetrics ?? null,
@@ -211,6 +234,17 @@ async function buildTeachingScenarioContextImpl(
       successBand,
     }),
   });
+  // 2026-12-13 前缀缓存冻结：同一活跃课内（Turn 2+），复用开课首轮冻结的稳定画像块，
+  // 避免 60s 快照过期重算导致 systemContent 字节漂移并击穿整段 KV 缓存；
+  // liveState 与 taskDifficulty 保持每轮新鲜（二者均在 wire 层进入动态尾部，不污染前缀）。
+  const learnerProjection: TeachingLearnerProjection = frozenTeachingPrefix?.learnerProjectionStable
+    ? {
+        ...rawLearnerProjection,
+        ...(frozenTeachingPrefix.learnerProjectionStable as Partial<TeachingLearnerProjection>),
+        liveState: rawLearnerProjection.liveState,
+        ...(rawLearnerProjection.taskDifficulty ? { taskDifficulty: rawLearnerProjection.taskDifficulty } : {}),
+      }
+    : rawLearnerProjection;
   // Q8 延迟锚题数据供给修复：从**未截断**的权威来源为所有已掌握概念派生 lastSeenAt。
   // 优先 currentPath.conceptStates（**本路径全量**，正是 masteredConcepts 的出处）；再并入全局账本
   // ——但注意 globalBackground.conceptLedger 是**已按 lastSeenAt 排序并截断到 60 条**的产物
@@ -238,8 +272,9 @@ async function buildTeachingScenarioContextImpl(
   const prerequisiteAnchor = primaryConcepts.length > 0
     ? primaryConcepts
     : [normalizeConcept(resolvedConcept.name)].filter((name): name is string => !!name);
-  const suspectedPrerequisites = Array.isArray((learnerSnapshot.profile as any)?.narratives?.suspectedPrerequisites)
-    ? ((learnerSnapshot.profile as any).narratives.suspectedPrerequisites as unknown[])
+  const suspectedPrerequisitesRaw = learnerSnapshot.profile?.narratives?.suspectedPrerequisites;
+  const suspectedPrerequisites = Array.isArray(suspectedPrerequisitesRaw)
+    ? suspectedPrerequisitesRaw
       .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
       .slice(0, 2)
     : [];
@@ -256,7 +291,7 @@ async function buildTeachingScenarioContextImpl(
   const canStartLearning = previousSession?.status === 'active'
     ? true
     : path.status === 'active';
-  const learningSignalRaw = (learnerSnapshot.profile as any)?.narratives?.learningSignal;
+  const learningSignalRaw = learnerSnapshot.profile?.narratives?.learningSignal;
   const learningSignal = typeof learningSignalRaw === 'string' && learningSignalRaw.trim()
     ? learningSignalRaw.trim()
     : null;
@@ -282,9 +317,9 @@ async function buildTeachingScenarioContextImpl(
   const behavioralProfile = await fetchBehavioralProfile(userId, previousSession);
   const milestone = task.milestones;
   const taskProfile = {
-    knowledgeType: (task as any).knowledgeType || null,
-    cognitiveLevel: (task as any).cognitiveLevel || null,
-    displayLabel: (task as any).displayLabel || null,
+    knowledgeType: task.knowledgeType || null,
+    cognitiveLevel: task.cognitiveLevel || null,
+    displayLabel: task.displayLabel || null,
     learningObjectives: primaryConcepts,
     coreConcept: resolvedConcept.name,
     linkedConceptId: resolvedConcept.id,
@@ -310,7 +345,14 @@ async function buildTeachingScenarioContextImpl(
   // 本课知识组件（path-kc-mapping 拆出的最小单元）：既是注入字段，也参与误解台账检索——
   // 台账的 conceptKey 往往就是 KC 名（教学回合按 KC 粒度报误解），只按上面三个概念槽位去查
   // 会一条都拉不到；模型看不到既往标签就只能每轮重编一个 hypothesis（实测 22 行里 6 行标签为 null）。
-  const taskKcs = resolveTaskKcsFromPath(task, path);
+  const taskKcs = frozenTeachingPrefix && 'taskKcs' in frozenTeachingPrefix && Array.isArray(frozenTeachingPrefix.taskKcs)
+    ? frozenTeachingPrefix.taskKcs
+    : resolveTaskKcsFromPath(task, path);
+  // P1 整条路径框架：bigQuestion/skeleton 从 path.aiPromptTemplate.cognitiveCore 读取；
+  // 旧路径缺字段时稳定回落 null/[]（同一路径每轮解析结果一致，不破坏前缀缓存）。
+  const resolvedPathAnchor = resolvePathAnchorFromPath(path);
+  // 旧路径没有 bigQuestion/skeleton 时保持 undefined，避免给旧场景注入空壳 pathAnchor。
+  const pathAnchor = resolvedPathAnchor.bigQuestion || resolvedPathAnchor.skeleton.length > 0 ? resolvedPathAnchor : undefined;
   const supportingConcepts = dedupeConcepts([
     ...cognitiveFrame.neighboringConcepts,
     ...prerequisiteConcepts,
@@ -345,83 +387,174 @@ async function buildTeachingScenarioContextImpl(
     return merged.length > 0 ? merged : null;
   });
   const orderedTasks = Array.isArray(milestone?.subtasks) ? milestone.subtasks : [];
-  const currentTaskOrder = typeof (task as any).order === 'number'
-    ? (task as any).order
-    : Math.max(1, orderedTasks.findIndex((item: any) => item.id === task.id) + 1);
+  const currentTaskOrder = typeof task.order === 'number'
+    ? task.order
+    : Math.max(1, orderedTasks.findIndex((item) => item.id === task.id) + 1);
 
   // 前序学习上下文：按路径位置接续（同阶段前一任务 → 上一阶段 → 同任务历史 → 最近任意）
-  const { recap: lastLessonRecap, sameTaskSessions, lastSourceEndTime } = await fetchPriorLearningRecap({
-    userId,
-    learningPathId: path.id,
-    currentMilestoneId: task.milestoneId,
-    currentTaskId: task.id,
-    currentStageNumber: Number.isFinite(Number(milestone.stageNumber)) ? Number(milestone.stageNumber) : 1,
-    milestoneTitle: milestone.title || milestone.goal || '当前阶段',
-  });
-  // 真实侧时间信号：优先"同路径最近一节已完成课"的 endTime；查询无果/异常时兜底用 recap 源课 endTime。
-  // 无任何前序（含 endTime）→ null，调用方省略 controls.temporalGap，行为与改造前一致。
-  const latestPriorSessionEndTime = await fetchLatestPriorSessionEndTime({
-    userId,
-    learningPathId: path.id,
-    excludeSessionId: previousSession?.id ?? null,
-  });
-  const temporalGap = computeTemporalGap(
-    latestPriorSessionEndTime ?? lastSourceEndTime,
-    new Date(),
-    resolveTemporalLongGapThresholdDays(process.env.TEACHING_TEMPORAL_LONG_GAP_DAYS),
+  // 同一活跃课 Turn 2+ 若已冻结，直接复用首轮快照，避免中途后台事件刷新打断 KV 前缀缓存。
+  const priorFrozen = Boolean(
+    frozenTeachingPrefix
+    && 'lastLessonRecap' in frozenTeachingPrefix
+    && 'priorLearningContext' in frozenTeachingPrefix
+    && 'temporalGap' in frozenTeachingPrefix
   );
-  const priorMilestoneMastery = buildPriorMilestoneMastery(learnerSnapshot);
-  const priorLearningContext: TeachingScenarioContext['priorLearningContext'] = (lastLessonRecap || sameTaskSessions > 0 || priorMilestoneMastery.length > 0)
-    ? {
-        hasPriorLearning: true,
-        adjacent: lastLessonRecap && (lastLessonRecap.relation === 'same-milestone-prev-task' || lastLessonRecap.relation === 'prev-milestone')
-          ? {
-              relation: lastLessonRecap.relation,
-              stageNumber: lastLessonRecap.sourceStageNumber ?? 0,
-              milestoneTitle: lastLessonRecap.sourceMilestoneTitle || '',
-              taskTitle: lastLessonRecap.sourceTaskTitle || '',
-              topicSummary: lastLessonRecap.topicSummary,
-              retrievalCue: lastLessonRecap.retrievalCue,
-              unresolvedPoints: lastLessonRecap.unresolvedPoints,
-              actionPlan: lastLessonRecap.sameTaskHistory?.lastActionPlan || [],
-              newlyMastered: [],
-              stillLearning: lastLessonRecap.unresolvedPoints,
-            }
-          : null,
-        sameTask: sameTaskSessions > 0 && lastLessonRecap?.relation === 'same-task'
-          ? {
-              attemptCount: sameTaskSessions,
-              lastStatus: lastLessonRecap.sameTaskHistory?.lastStatus || 'completed',
-              lastSummary: lastLessonRecap.sameTaskHistory?.lastSummary || null,
-              lastUnresolved: lastLessonRecap.sameTaskHistory?.lastUnresolvedPoints || [],
-              lastActionPlan: lastLessonRecap.sameTaskHistory?.lastActionPlan || [],
-              lastEndTime: lastLessonRecap.sameTaskHistory?.lastEndTime || null,
-            }
-          : null,
-        priorMilestoneMastery,
+  const {
+    lastLessonRecap,
+    temporalGap,
+    priorLearningContext,
+  } = await (async (): Promise<{
+    lastLessonRecap: TeachingScenarioContext['lastLessonRecap'];
+    temporalGap: TeachingScenarioContext['temporalGap'];
+    priorLearningContext: TeachingScenarioContext['priorLearningContext'];
+  }> => {
+    if (priorFrozen) {
+      return {
+        lastLessonRecap: frozenTeachingPrefix!.lastLessonRecap ?? null,
+        temporalGap: frozenTeachingPrefix!.temporalGap ?? null,
+        priorLearningContext: frozenTeachingPrefix!.priorLearningContext ?? null,
+      };
+    }
+    const { recap, sameTaskSessions, lastSourceEndTime } = await fetchPriorLearningRecap({
+      userId,
+      learningPathId: path.id,
+      currentMilestoneId: task.milestoneId,
+      currentTaskId: task.id,
+      currentStageNumber: Number.isFinite(Number(milestone.stageNumber)) ? Number(milestone.stageNumber) : 1,
+      milestoneTitle: milestone.title || milestone.goal || '当前阶段',
+    });
+    // 上一课涌现候选（2026-12-20）：只读、带 quote 的未验证候选，供下节课开场/教学自然接续；
+    // 不进入 taskKcs / coreKcs / 本课评价。读取失败不影响开课（recap 照常）。
+    let emergentCandidates: NonNullable<TeachingScenarioContext['lastLessonRecap']>['emergentCandidates'] = [];
+    if (recap) {
+      try {
+        const candidateRows = await prisma.learner_evidence.findMany({
+          where: { userId, pathId: path.id, evidenceType: EMERGENT_KC_CANDIDATE_EVIDENCE_KEY },
+          orderBy: { occurredAt: 'desc' },
+          take: 30,
+          select: { payload: true, taskId: true },
+        });
+        // 先按模型分诊字段（novelty/relation/relevance）过滤，再 label 身份去重，最后取 3；代码不做字面相似去重。
+        const candidatePool = buildEmergentCandidateFeed(candidateRows, 100);
+        const filtered = selectEmergentCandidatesForFeedFromRows(candidateRows, {
+          allowedRelevance: ['next_stage', 'next_lesson'],
+          limit: 3,
+        });
+        emergentCandidates = filtered.candidates;
+        // feed 级语义 gate（默认 shadow 只落 run；KC_EMERGENT_FEED_GATE=on 才按 LLM keep 决策取原候选；失败回退字段运输）。
+        const gateMode = resolveEmergentFeedGateMode()
+        const gatePromise = applyEmergentFeedGate({
+          target: {
+            kind: 'lesson', pathId: path.id,
+            stageNumber: Number.isFinite(Number(milestone.stageNumber)) ? Number(milestone.stageNumber) : null,
+            title: milestone.title || null, goal: milestone.goal || null,
+            coreKcs: recap.unresolvedPoints ?? [], stillLearning: recap.unresolvedPoints ?? [],
+            taskId: task.id,
+          },
+          fieldFeed: emergentCandidates,
+          pool: candidatePool,
+          maxKeep: 3,
+          userId,
+        });
+        /* 2026-12-21 r4：默认 shadow 模式下 gate 仍会真实调 LLM（deadline 25s），此前无条件 await
+           把它塞进每次开课/回合的上下文构建——实测第 2 课开课被拖到 34~37s，日志 25s gate 超时。
+           shadow 的返回值按约定恒为 fieldFeed，不参与任何后续判断，故只旁路执行/落账，不阻塞课堂；
+           on 模式（真正采用 gate 决策）才等待。 */
+        if (gateMode === 'shadow') {
+          void gatePromise.catch((error) => {
+            logger.warn('[teaching-context] 涌现 feed gate（shadow）后台执行失败', {
+              userId, pathId: path.id, error: error instanceof Error ? error.message : String(error),
+            });
+          })
+        } else {
+          const gateApplied = await gatePromise
+          emergentCandidates = gateApplied.candidates;
+        }
+      } catch (error) {
+        logger.warn('[teaching-context] 上一课涌现候选读取失败（best-effort）', {
+          userId, pathId: path.id, error: error instanceof Error ? error.message : String(error),
+        });
       }
-    : null;
+      // A12：detached-capture 竞态观察（只读、best-effort、内部吞错）：已结束但候选/判决尚未落地的课。
+      await logEmergentCaptureRaceMetric({ userId, pathId: path.id });
+    }
+    const recapWithEmergent = recap && emergentCandidates.length ? { ...recap, emergentCandidates } : recap;
+    // 真实侧时间信号：优先"同路径最近一节已完成课"的 endTime；查询无果/异常时兜底用 recap 源课 endTime。
+    // 无任何前序（含 endTime）→ null，调用方省略 controls.temporalGap，行为与改造前一致。
+    const latestPriorSessionEndTime = await fetchLatestPriorSessionEndTime({
+      userId,
+      learningPathId: path.id,
+      excludeSessionId: previousSession?.id ?? null,
+    });
+    const gap = computeTemporalGap(
+      latestPriorSessionEndTime ?? lastSourceEndTime,
+      new Date(),
+      resolveTemporalLongGapThresholdDays(process.env.TEACHING_TEMPORAL_LONG_GAP_DAYS),
+    );
+    const priorMilestoneMastery = buildPriorMilestoneMastery(learnerSnapshot);
+    const priorContext: TeachingScenarioContext['priorLearningContext'] = (recap || sameTaskSessions > 0 || priorMilestoneMastery.length > 0)
+      ? {
+          hasPriorLearning: true,
+          adjacent: recap && (recap.relation === 'same-milestone-prev-task' || recap.relation === 'prev-milestone')
+            ? {
+                relation: recap.relation,
+                stageNumber: recap.sourceStageNumber ?? 0,
+                milestoneTitle: recap.sourceMilestoneTitle || '',
+                taskTitle: recap.sourceTaskTitle || '',
+                topicSummary: recap.topicSummary,
+                retrievalCue: recap.retrievalCue,
+                unresolvedPoints: recap.unresolvedPoints,
+                actionPlan: recap.sameTaskHistory?.lastActionPlan || [],
+                newlyMastered: [],
+                stillLearning: recap.unresolvedPoints,
+                ...(recapWithEmergent?.emergentCandidates?.length ? { emergentCandidates: recapWithEmergent.emergentCandidates } : {}),
+              }
+            : null,
+          sameTask: sameTaskSessions > 0 && recap?.relation === 'same-task'
+            ? {
+                attemptCount: sameTaskSessions,
+                lastStatus: recap.sameTaskHistory?.lastStatus || 'completed',
+                lastSummary: recap.sameTaskHistory?.lastSummary || null,
+                lastUnresolved: recap.sameTaskHistory?.lastUnresolvedPoints || [],
+                lastActionPlan: recap.sameTaskHistory?.lastActionPlan || [],
+                lastEndTime: recap.sameTaskHistory?.lastEndTime || null,
+              }
+            : null,
+          priorMilestoneMastery,
+        }
+      : null;
+    return {
+      lastLessonRecap: recapWithEmergent,
+      temporalGap: gap,
+      priorLearningContext: priorContext,
+    };
+  })();
 
   // 诊断洞察回注（设计 §4：top-N active insights）：只读投影、不调 LLM；失败即视为无洞察。
   // 动态 import 避免与 LearnerStateReviewService 形成静态循环依赖（同 sandbox-resolver 的既有写法）。
+  // 同一活跃课 Turn 2+ 直接复用首轮冻结的洞察，防止后台评审中途落库打断 system 前缀缓存。
   let learnerInsights: TeachingScenarioContext['learnerInsights'] = null;
-  try {
-    const { learnerStateReviewService } = await import('../learner/LearnerStateReviewService');
-    const insights = await learnerStateReviewService.getActiveInsights(userId, path.id, { limit: 3 });
-    if (insights.length > 0) {
-      learnerInsights = insights;
-      logger.info('[teaching-context] 注入活跃诊断洞察', {
+  if (frozenTeachingPrefix && 'learnerInsights' in frozenTeachingPrefix) {
+    learnerInsights = frozenTeachingPrefix.learnerInsights ?? null;
+  } else {
+    try {
+      const { learnerStateReviewService } = await import('../learner/LearnerStateReviewService');
+      const insights = await learnerStateReviewService.getActiveInsights(userId, path.id, { limit: 3 });
+      if (insights.length > 0) {
+        learnerInsights = insights;
+        logger.info('[teaching-context] 注入活跃诊断洞察', {
+          userId,
+          pathId: path.id,
+          count: insights.length,
+          types: insights.map((item) => item.type),
+        });
+      }
+    } catch (error) {
+      logger.warn('[teaching-context] 诊断洞察注入失败（教学照常）', {
         userId,
-        pathId: path.id,
-        count: insights.length,
-        types: insights.map((item) => item.type),
+        error: error instanceof Error ? error.message : String(error),
       });
     }
-  } catch (error) {
-    logger.warn('[teaching-context] 诊断洞察注入失败（教学照常）', {
-      userId,
-      error: error instanceof Error ? error.message : String(error),
-    });
   }
 
   const context = {
@@ -434,23 +567,29 @@ async function buildTeachingScenarioContextImpl(
     taskTitle: task.title,
     taskDescription: task.description || '',
     taskType: (task.taskType as 'reading' | 'practice' | 'project' | 'quiz') || 'practice',
+    // R15：任务真实预计分钟（subtasks.estimatedMinutes）只作开场体量投影/界面「预计学习时长」单源，
+    // 不进课堂契约、不驱动到点收束（原「去时间化」口径不变）。
+    taskEstimatedMinutes: typeof task.estimatedMinutes === 'number' ? task.estimatedMinutes : null,
     taskKnowledgeScope: {
       primaryConcepts,
       prerequisiteConcepts,
       supportingConcepts,
     },
     taskKcs,
+    pathAnchor,
     taskKnowledgeSeeds,
     taskProfile,
     currentTaskContext: {
       description: task.description || null,
-      acceptanceCriteria: (task as any).acceptanceCriteria || null,
+      acceptanceCriteria: task.acceptanceCriteria || null,
     },
     // 2026-11-25 去时间化：任务分钟不再进课堂契约。它是生成期的估算，不是学习者给的
     // 硬约束；带进课堂会让模型到点收束，把一场完整争论切成两半。
     // 课堂材料本体（2026-11-18）：与 description 分离；缺失时退回旧行为（按 description 组织）
     taskMaterialPayload: resolveTaskMaterialPayloadForTeaching(path.aiPromptTemplate, task.id),
-    verifiedFacts: resolveVerifiedFactsForTeaching(path.aiPromptTemplate, task.id),
+    verifiedFacts: frozenTeachingPrefix && 'verifiedFacts' in frozenTeachingPrefix && Array.isArray(frozenTeachingPrefix.verifiedFacts)
+      ? frozenTeachingPrefix.verifiedFacts
+      : resolveVerifiedFactsForTeaching(path.aiPromptTemplate, task.id),
     teachingStrategyGuidance: buildTeachingStrategyGuidance(taskProfile),
     cognitiveFrame,
     canStartLearning,
@@ -467,6 +606,7 @@ async function buildTeachingScenarioContextImpl(
     // 探索起步段改由持久化拓扑派生——pathTopology==='exploratory' 是课堂唯一的起步段信号。
     entryState: resolveEntryStateForTeaching(path.aiPromptTemplate)
       ?? (resolvePathTopologyForTeaching(path.aiPromptTemplate) === 'exploratory' ? 'exploratory' : null),
+    pathTopology: resolvePathTopologyForTeaching(path.aiPromptTemplate) as TeachingScenarioContext['pathTopology'],
     schoolAnchor: resolveSchoolAnchorForTeaching(path.aiPromptTemplate) ?? { background: null, baselineEvidence: null },
     learnerPersona,
     learningState: learningState ? {
@@ -483,16 +623,20 @@ async function buildTeachingScenarioContextImpl(
       pathSummary: parsePathSummary(path.aiPromptTemplate),
       subject: path.subject,
     },
-    // 资料 → 课堂：从路径模板里取回资料包并投影（见 resolvePathMaterialsForTeaching）
-    materials: resolvePathMaterialsForTeaching(path.aiPromptTemplate),
-    // 章节 → 课堂：当前任务引用的章节原文窗口（按章节取回；无引用时语义兜底，两者皆空则 null）
-    activeTaskMaterialExcerpts: await resolveActiveTaskMaterialExcerpts({
-      aiPromptTemplate: path.aiPromptTemplate,
-      taskId: task.id,
-      userId,
-      // 语义召回的查询词 = 本任务标题 + 描述（结构化引用缺失/未命中时的兜底依据）
-      query: [task.title, task.description].filter(Boolean).join(' '),
-    }),
+    // 资料 → 课堂：从路径模板里取回资料包并投影（Turn 2+ 优先复用冻结前缀）
+    materials: frozenTeachingPrefix && 'materials' in frozenTeachingPrefix
+      ? (frozenTeachingPrefix.materials ?? null)
+      : resolvePathMaterialsForTeaching(path.aiPromptTemplate),
+    // 章节 → 课堂：当前任务引用的章节原文窗口（Turn 2+ 复用冻结前缀，避免向量重召回波动击穿 KV 缓存）
+    activeTaskMaterialExcerpts: frozenTeachingPrefix && 'activeTaskMaterialExcerpts' in frozenTeachingPrefix
+      ? (frozenTeachingPrefix.activeTaskMaterialExcerpts ?? null)
+      : await resolveActiveTaskMaterialExcerpts({
+          aiPromptTemplate: path.aiPromptTemplate,
+          taskId: task.id,
+          userId,
+          // 语义召回的查询词 = 本任务标题 + 描述（结构化引用缺失/未命中时的兜底依据）
+          query: [task.title, task.description].filter(Boolean).join(' '),
+        }),
     previousSession: previousSession ? {
       sessionId: previousSession.id,
       messages: previousSession.messages,
@@ -527,18 +671,24 @@ async function buildTeachingScenarioContextImpl(
     paceMode: (learnerSnapshot.learningControlState as { paceMode?: 'recover' | 'push' | 'steady' } | null | undefined)?.paceMode,
   };
   const predictionCall = () => buildLearnerPrediction(userId, path.id, task.id, milestone?.id, previousSession?.id, {
-    fatigueSignal: learningState ? classifyLoad({ ktl: learningState.ktl, lf: learningState.lf }).fatigueRisk : undefined,
+    fatigueSignal: learningState ? classifyLoadWithSafety({ ktl: learningState.ktl, lf: learningState.lf }).fatigueRisk : undefined,
     // issue #194：摘要取自本次教学上下文已加载的画像快照，与 conceptLedger 等同一数据源；
     // 预测器不再自己查 learner_evidence（旧行为见 fetchLatestKnowledgeSummary 已删除）。
     knowledgeStateSummary: learnerSnapshot.knowledgeMemory.globalBackground.knowledgeStateSummary,
     taskContext: {
       title: task.title,
-      knowledgeType: (task as any).knowledgeType,
+      knowledgeType: task.knowledgeType,
       learningObjectives: primaryConcepts,
     },
     hardEvidence,
   });
-  if (options?.deferPrediction) {
+  if (frozenTeachingPrefix && 'learnerPrediction' in frozenTeachingPrefix) {
+    context.learnerPrediction = frozenTeachingPrefix.learnerPrediction ?? null;
+    if (options?.deferPrediction) {
+      (context as typeof context & { pendingLearnerPrediction?: Promise<void> }).pendingLearnerPrediction =
+        Promise.resolve();
+    }
+  } else if (options?.deferPrediction) {
     // 并行模式：先把上下文交回去，预测结果由调用方在合适的时点 await（引擎与板书设计并行）。
     // buildLearnerPrediction 内部吞掉全部异常、只会 resolve，这里不会产生无人接住的 rejection。
     (context as typeof context & { pendingLearnerPrediction?: Promise<void> }).pendingLearnerPrediction =
@@ -571,6 +721,31 @@ const PREDICTION_TIMEOUT_COOLDOWN_MS = 10 * 60 * 1000;
 /** 失败冷却登记（进程内，`userId:taskId` → 冷却截止时刻；多实例各自维护，最坏只是多试几次） */
 const predictionFailureCooldown = new Map<string, number>();
 
+function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
+  const controller = new AbortController();
+  const listeners = new Map<AbortSignal, () => void>();
+  const cleanup = () => {
+    for (const [signal, listener] of listeners) signal.removeEventListener('abort', listener);
+    listeners.clear();
+  };
+  const abortFrom = (signal: AbortSignal) => {
+    cleanup();
+    controller.abort((signal as { reason?: unknown }).reason);
+  };
+  for (const signal of signals) {
+    if (signal.aborted) {
+      abortFrom(signal);
+      return controller.signal;
+    }
+  }
+  for (const signal of signals) {
+    const listener = () => abortFrom(signal);
+    listeners.set(signal, listener);
+    signal.addEventListener('abort', listener, { once: true });
+  }
+  return controller.signal;
+}
+
 /** 登记一次预测失败，短时内不再重试（清理过期项，避免 Map 无界增长）；`cooldownMs` 缺省用通用冷却 */
 function markPredictionFailure(cooldownKey: string, cooldownMs: number = PREDICTION_FAILURE_COOLDOWN_MS): void {
   const now = Date.now();
@@ -596,7 +771,7 @@ export async function buildLearnerPrediction(
   sessionId: string | undefined,
   opts: {
     fatigueSignal?: 'low' | 'medium' | 'high';
-    taskContext: { title: string; knowledgeType?: string; learningObjectives?: string[] };
+    taskContext: { title: string; knowledgeType?: string | null; learningObjectives?: string[] };
     /**
      * 最近一次课后知识状态摘要（issue #194）：由调用方从**画像快照**
      * （knowledgeMemory.globalBackground.knowledgeStateSummary）取，不再由本函数直查 learner_evidence。
@@ -671,7 +846,7 @@ export async function buildLearnerPrediction(
     // 故把客户端断开信号并入，否则「切页/断开即时取消」在本调用点会退化为仅守住本地超时。
     const parentSignal = getRequestContext().abortSignal;
     const abortSignal = parentSignal
-      ? AbortSignal.any([parentSignal, controller.signal])
+      ? combineAbortSignals([parentSignal, controller.signal])
       : controller.signal;
     predictionStartedAt = Date.now();
     const prediction = (await executeSkill(learningPredictorDefinition, process.env.PAYLOAD_STABLE_PREFIX !== '0'
@@ -843,19 +1018,30 @@ export async function fetchBehavioralProfile(
         .map((session) => messagesById.get(session.id) ?? (Array.isArray(session.messages) ? session.messages : [])),
       ...(currentSession && Array.isArray(currentSession.messages) ? [currentSession.messages] : []),
     ];
-    const allAnalysis: any[] = [];
+    const allAnalysis: Array<{
+      understanding?: unknown;
+      loadIndex?: unknown;
+      engagement?: unknown;
+      emotionalState?: unknown;
+      helpSeekingType?: unknown;
+    }> = [];
     for (const msgs of orderedMessageLists) {
-      for (const msg of msgs as any[]) {
-        if (msg?.role === 'assistant' && msg?.analysis) allAnalysis.push(msg.analysis);
+      for (const msg of msgs) {
+        if (!msg || typeof msg !== 'object' || Array.isArray(msg)) continue;
+        const msgRecord = msg as Record<string, unknown>;
+        if (msgRecord.role === 'assistant' && msgRecord.analysis) {
+          const analysis = msgRecord.analysis;
+          allAnalysis.push(typeof analysis === 'object' ? analysis as Record<string, unknown> : {});
+        }
       }
     }
     if (allAnalysis.length === 0) return null;
 
     const avg = (vals: number[]) => vals.reduce((a, b) => a + b, 0) / vals.length || 0;
-    const understandings = allAnalysis.map((a) => a.understanding).filter((v) => Number.isFinite(v));
-    const loadIndices = allAnalysis.map((a) => a.loadIndex).filter((v) => Number.isFinite(v));
-    const engagements = allAnalysis.map((a) => a.engagement).filter((v) => Number.isFinite(v));
-    const emotions = allAnalysis.map((a) => a.emotionalState).filter((v) => typeof v === 'string');
+    const understandings = allAnalysis.map((a) => a.understanding).filter((v): v is number => Number.isFinite(v));
+    const loadIndices = allAnalysis.map((a) => a.loadIndex).filter((v): v is number => Number.isFinite(v));
+    const engagements = allAnalysis.map((a) => a.engagement).filter((v): v is number => Number.isFinite(v));
+    const emotions = allAnalysis.map((a) => a.emotionalState).filter((v): v is string => typeof v === 'string');
     const frustratedCount = emotions.filter((e) => e === 'frustrated').length;
 
     const ktEmaRows = await prisma.memory_traces.findMany({
@@ -898,4 +1084,3 @@ export async function fetchBehavioralProfile(
     };
   } catch { return null; }
 }
-

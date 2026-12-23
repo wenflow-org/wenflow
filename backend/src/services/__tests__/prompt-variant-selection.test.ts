@@ -4,7 +4,7 @@
  * 覆盖：旧行为零变化（无变体/无 key → 基线）、override 钉变体与诚实回退、
  * 权重分流命中率与稳定性、基线缺失兜底、分桶函数确定性。
  */
-import { variantBucket, pickActivePromptRow, type ActivePromptRow } from '../agentConfig.service';
+import { variantBucket, pickActivePromptRow, type ActivePromptRow } from '../agents/agent-config.service';
 
 function row(partial: Partial<ActivePromptRow> & { id: string; version: number }): ActivePromptRow {
   return { variant: null, trafficWeight: null, ...partial } as ActivePromptRow;

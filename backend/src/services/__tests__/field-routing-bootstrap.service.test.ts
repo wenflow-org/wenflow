@@ -1,7 +1,7 @@
-import * as service from '../field-routing-bootstrap.service'
+import * as service from '../field-routing/field-routing-bootstrap.service'
 import { loadOrchestrationFiles, type OrchestrationStage } from '../field-routing/orchestration-file'
 
-jest.mock('../node-config-change-audit', () => ({
+jest.mock('../platform/node-config-change-audit', () => ({
   writeNodeConfigChange: jest.fn(async () => 'audit-id'),
 }))
 
@@ -12,18 +12,26 @@ const stubStage = (stage: string): OrchestrationStage => ({
   routings: [],
 })
 
-const emptyDatabase = (): any => ({
+interface ContractUpsertArgs {
+  create: Record<string, unknown> & { agentId: string }
+}
+
+interface SeedUpsertArgs {
+  create: Record<string, unknown>
+}
+
+const emptyDatabase = () => ({
   agent_contracts: {
-    findUnique: jest.fn(async () => null),
-    upsert: jest.fn(async (args: any) => ({ id: 'id', ...args.create })),
+    findUnique: jest.fn(async (_args: { where: { agentId: string } }): Promise<unknown> => null),
+    upsert: jest.fn(async (args: ContractUpsertArgs) => ({ id: 'id', ...args.create })),
   },
   field_definitions: {
     findUnique: jest.fn(async () => null),
-    upsert: jest.fn(async (args: any) => ({ id: 'id', ...args.create })),
+    upsert: jest.fn(async (args: SeedUpsertArgs) => ({ id: 'id', ...args.create })),
   },
   agent_field_routings: {
     findUnique: jest.fn(async () => null),
-    upsert: jest.fn(async (args: any) => ({ id: 'id', ...args.create })),
+    upsert: jest.fn(async (args: SeedUpsertArgs) => ({ id: 'id', ...args.create })),
   },
 })
 
@@ -33,19 +41,19 @@ describe('field routing bootstrap', () => {
     const order = ['goal', 'path', 'teaching', 'profile', 'simulation']
 
     await service.bootstrapFieldRoutings({
-      database: database as any,
+      database: database as unknown as Parameters<typeof service.bootstrapFieldRoutings>[0]['database'],
       stagesOverride: order.map((name) => stubStage(name)),
     })
 
     const createdAgentIds = database.agent_contracts.upsert.mock.calls.map(
-      (call: any[]) => call[0].create.agentId
+      (call) => call[0].create.agentId
     )
     expect(createdAgentIds).toEqual(order.map((name) => `agent:${name}`))
   })
 
   it('阶段失败时停止后续 seed 并传播错误', async () => {
     const database = emptyDatabase()
-    database.agent_contracts.findUnique.mockImplementation(async (args: any) => {
+    database.agent_contracts.findUnique.mockImplementation(async (args: { where: { agentId: string } }) => {
       if (args.where.agentId === 'agent:path') throw new Error('path seed failed')
       return null
     })
@@ -53,13 +61,13 @@ describe('field routing bootstrap', () => {
 
     await expect(
       service.bootstrapFieldRoutings({
-        database: database as any,
+        database: database as unknown as Parameters<typeof service.bootstrapFieldRoutings>[0]['database'],
         stagesOverride: order.map((name) => stubStage(name)),
       })
     ).rejects.toThrow('path seed failed')
 
     const createdAgentIds = database.agent_contracts.upsert.mock.calls.map(
-      (call: any[]) => call[0].create.agentId
+      (call) => call[0].create.agentId
     )
     expect(createdAgentIds).toEqual(['agent:goal'])
   })
@@ -98,7 +106,7 @@ describe('field routing bootstrap', () => {
     const declaredField = stages.find((s) => s.fields.length > 0)!.fields[0]
     const declaredStage = stages.find((s) => s.fields.length > 0)!.stage
     // admin 覆盖行与 stale 行都按 managedByCode=true 返回（真实查询里 managedByCode=false 被 where 排除）
-    const database: any = {
+    const database = {
       field_definitions: {
         findMany: jest.fn(async () => [
           { id: 'keep-1', stage: declaredStage, fieldId: declaredField.fieldId },
@@ -108,7 +116,9 @@ describe('field routing bootstrap', () => {
         deleteMany: jest.fn(async () => ({ count: 2 })),
       },
     }
-    const result = await service.reconcileStaleFieldDefinitions(database)
+    const result = await service.reconcileStaleFieldDefinitions(
+      database as unknown as Parameters<typeof service.reconcileStaleFieldDefinitions>[0],
+    )
     expect(result.deleted).toBe(2)
     expect(result.keys).toEqual(['teaching/__moved_away_field__', 'profile/__renamed_field__'])
     expect(database.field_definitions.deleteMany).toHaveBeenCalledWith({
@@ -121,15 +131,17 @@ describe('field routing bootstrap', () => {
   })
 
   it('对账清理：无残留行时不删除、不写审计', async () => {
-    const { writeNodeConfigChange } = jest.requireMock('../node-config-change-audit')
+    const { writeNodeConfigChange } = jest.requireMock('../platform/node-config-change-audit')
     ;(writeNodeConfigChange as jest.Mock).mockClear()
-    const database: any = {
+    const database = {
       field_definitions: {
         findMany: jest.fn(async () => []),
         deleteMany: jest.fn(async () => ({ count: 0 })),
       },
     }
-    const result = await service.reconcileStaleFieldDefinitions(database)
+    const result = await service.reconcileStaleFieldDefinitions(
+      database as unknown as Parameters<typeof service.reconcileStaleFieldDefinitions>[0],
+    )
     expect(result).toEqual({ deleted: 0, keys: [] })
     expect(database.field_definitions.deleteMany).not.toHaveBeenCalled()
     expect(writeNodeConfigChange).not.toHaveBeenCalled()

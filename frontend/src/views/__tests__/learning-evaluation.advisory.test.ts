@@ -39,7 +39,7 @@ vi.mock('@/utils/projection', () => ({
   isProjectionMode: vi.fn(() => false),
 }));
 
-vi.mock('@/views/admin-redesign/useConfirm', () => ({
+vi.mock('@/views/admin/useConfirm', () => ({
   askConfirm: askConfirmMock,
 }));
 

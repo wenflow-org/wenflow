@@ -1,0 +1,553 @@
+/* 分片来源：frontend/src/styles/mk-primitives.css（拆分前原始顺序段；Admin 共享原语（mk-primitives）） */
+
+.sbl__sw { width: 10px; height: 10px; border-radius: var(--wf-radius-xs); flex: none; }
+.sbl__name { color: var(--mk-muted); }
+.sbl__n { font-weight: 700; font-variant-numeric: tabular-nums; }
+/* min-height 24：分布条图例是可点筛选入口，实测只有 23px 高（14px 字号 × 行高），
+   低于 WCAG 2.5.8 AA 的 24×24 目标下限；只给可点档补足，只读档 .sbl 不动。 */
+.sbl--link { border: 0; background: transparent; padding: 0; font: inherit; cursor: pointer; min-height: 24px; }
+.sbl--link:hover .sbl__name { color: var(--mk-ink); }
+.sbl--on .sbl__name { color: var(--mk-ink); font-weight: 700; }
+
+/* ----- 业务徽章档位（mk-badge 扩展：字段路由角色 / render / 流转 / 锁定 / core / 完成度五档） -----
+   FieldRoutingTable / Skills 两处收敛共用；色值全部走 token */
+.mk-badge--role-hard-required { background: var(--mk-red-bg); color: var(--mk-red-strong); }
+.mk-badge--role-soft-info { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
+.mk-badge--role-hidden-inference { background: var(--mk-badge-hidden-bg); color: var(--mk-badge-hidden-fg); }
+.mk-badge--role-public-reply { background: var(--mk-green-bg); color: var(--mk-green); }
+.mk-badge--role-proposal-output { background: var(--mk-badge-proposal-bg); color: var(--mk-teal); }
+.mk-badge--role-derived-presentation { background: var(--mk-amber-bg); color: var(--mk-amber); }
+.mk-badge--role-control-signal { background: var(--mk-surface-3); color: var(--mk-muted); }
+.mk-badge--render-visible { background: var(--mk-badge-visible-bg); color: var(--mk-green); }
+.mk-badge--render-hidden { background: var(--mk-surface-3); color: var(--mk-muted); }
+/* 亮色前景提亮到 --mk-accent-deep（#1f57cc）：--mk-blue 压 #eef2ff 只有 4.41:1 < 4.5
+   （2026-10-06 渲染探针亮色 1920 实测 span.mk-badge--flow-handoff）。暗色档由下方
+   html[data-theme='dark'] 覆写取 --mk-badge-info-fg(#9db8f5)。 */
+.mk-badge--flow-handoff { background: var(--mk-badge-handoff-bg); color: var(--mk-accent-deep, var(--mk-blue)); }
+.mk-badge--flow-internal { background: var(--mk-badge-internal-bg); color: var(--mk-badge-internal-fg); }
+.mk-badge--flow-accumulate { background: var(--mk-badge-accumulate-bg); color: var(--mk-green); }
+.mk-badge--lock-system { background: var(--mk-red-bg); color: var(--mk-red); }
+.mk-badge--lock-structure { background: var(--mk-amber-bg); color: var(--mk-amber); border: 1px dashed rgba(180, 83, 9, 0.45); padding: 1px 8px; }
+.mk-badge--lock-editable { background: var(--mk-green-bg); color: var(--mk-green); }
+.mk-badge--core-declared { background: var(--mk-green-bg); color: var(--mk-green); }
+.mk-badge--core-missing { background: var(--mk-red-bg); color: var(--mk-red); }
+.mk-badge--core-mismatch, .mk-badge--core-orphan { background: var(--mk-amber-bg); color: var(--mk-amber); }
+/* 完成度五档（draft → live）：Quiet UI 轻量徽章。
+   2026-12-01 收敛：原先五档全是实心白字，41 颗深绿「已上线」把正常态画成主操作按钮；
+   正常/进行中一律浅底，实心高饱和只留给错误与主按钮。 */
+.mk-badge--rec-draft { background: var(--mk-surface-3); color: var(--mk-muted); }
+.mk-badge--rec-handler-ready { background: var(--mk-surface-3); color: var(--mk-muted); }
+.mk-badge--rec-core-ready { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
+.mk-badge--rec-fields-synced { background: var(--mk-amber-bg); color: var(--mk-amber); }
+.mk-badge--rec-live { background: var(--mk-green-bg); color: var(--mk-green); }
+
+/* ----- 筛选行 ----- */
+.mk-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mk-filter__input,
+.mk-filter__select {
+  /* 上下内衬 5px（原 7px）：32 - 2×(5+1) = 20 ≥ 12px 字号 × 1.4 行高（16.8）。
+     7px 时内容盒只剩 16px，比行盒矮 3.6px，Chrome 对 select 的原生文本渲染会
+     裁掉字形下缘——2026-10-22 用户截图「筛选里面的字体显示不全」即此。 */
+  padding: 5px 11px;
+  border-radius: var(--wf-radius-sm);
+  border: 1px solid var(--mk-line);
+  background: var(--mk-surface);
+  color: var(--mk-ink);
+  font: inherit;
+  font-size: var(--mk-admin-fs-aux);
+  outline: none;
+  /* 与 .mk-pill / .mk-btn 同源（2026-12-06 走查）：写死 32 在高档位上比按钮矮一头。 */
+  height: var(--mk-ctrl-h);
+  box-sizing: border-box;
+  line-height: 1.4;
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out);
+}
+/* 下拉筛选：固定最小宽度，避免选中不同长度选项时 select 宽度跳动导致布局抖动。
+   另给原生箭头留专属空档（1.75em，随字号缩放）：Chrome 的固有宽度把「文字 + 箭头」
+   算得刚好贴边，中文字形又没有侧边空白，15px 档下「全部状态」末字会被裁掉一点点。 */
+.mk-filter__select {
+  min-width: 104px;
+  width: auto;
+  padding-right: 1.75em;
+}
+/* 输入族焦点只留「蓝边 + 3px ring」一圈：全局 `:root :focus-visible` 的 2px outline
+   特异度 (0,2,0) 压过输入类基础的 outline:none，键盘/点击聚焦时会在蓝边外再画一道
+   2px 蓝圈（中间留缝）——2026-12-03 用户走查搜索框「这么粗一圈」即此。
+   在 :focus 同档关掉 outline（本源规则位于全局规则之后，同特异度后者生效）。 */
+.mk-filter__input:focus,
+.mk-filter__select:focus { outline: none; border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); }
+/* 180px 下限只服务「筛选工具条」语境：.mk-filter（全站列表页筛选行）与
+   .log-advpanel（执行日志高级面板）。此前为全局规则，会泄漏到表单输入框：
+   撑破 ApiConfig 两列/三列栅格（服务地址挤掉 API Key）、并压过 VL RPM 的内联
+   width:84px。表单输入框宽度由各自容器（.mk-field width:100% / 内联）决定。 */
+.mk-filter .mk-filter__input,
+.log-advpanel .mk-filter__input { min-width: 180px; }
+/* 2026-10-15 用户拍板：列表卡头搜索统一移到右组（.mk-card__head-right）首位。
+   搜索框不再落在 .mk-filter 语境里，需在此补同一 180px 下限（否则回落到 input 默认 ~20ch 的窄宽）。
+   2026-10-27 表头复核：固定 180px 会把占位文本裁掉（目标对话页「搜索用户 / 邮箱 / 目标摘要」
+   需要 191px，实际显示成「…目标摘」）。改为按内容自适应（field-sizing: content，Chrome 123+），
+   下限提到 200px 覆盖最长占位、上限 320px 防长占位把工具条撑开；不支持该属性的浏览器
+   仍拿到 200px（比原来宽 20px，最长占位不再被裁）。 */
+.mk-card__head-right .mk-search > .mk-filter__input {
+  min-width: 200px;
+  max-width: 320px;
+  field-sizing: content;
+}
+/* 视图/筛选切换：**独立描边胶囊**（原型 .chips / .chip），不再是灰底分段控件。
+   2026-09-26 曾定「顶层切换走分段控件（灰轨+白片）」，本次按 newui「UI-分支优化设计」
+   原型改回胶囊：原型里根本没有分段轨道，切换控件一律是描边胶囊（筛选）或下划线页签
+   （视图，见 MkSubTabs）——灰轨在页面里是一块额外的实色面，页头会被读成两级容器。
+   容器类名保持不变（25 个页面无需改标记）；页面里对 .mk-pills 写的 padding 随之失效，
+   属预期（胶囊行不再有内衬）。 */
+.mk-pills { display: inline-flex; flex-wrap: wrap; gap: var(--mk-space-2); }
+/* 并排的两组胶囊（状态单选 + 标志多选，2026-10-27）：组间距必须明显大于组内间距，
+   否则一排同形胶囊里换组没人看得出来——行为差异只能靠点下去试。
+   发丝竖线是最低成本的边界；勾（✓）仍只在激活的开关上出现。 */
+.mk-pills + .mk-pills {
+  padding-left: 12px;
+  border-left: 1px solid var(--mk-line);
+}
+/* 页签语言分工（2026-09-26 钉死，2026-09-30 按原型修订）：
+   ① 顶层视图/筛选切换 → .mk-pills（描边胶囊，如 People/GoalConversations 视图 pills）；
+   ② 抽屉/弹窗**内部**内容分区 → 下划线式 tab（MkSubTabs/ts-tabs/pe-tabs 形态：底线+sticky），与胶囊是两种合法 genre，勿互改；
+   ③ 管线步骤可视化（阶段流转）→ stepper（RunStageBar/orch-stage-tabs/cp-stage），语义是流程不是选择，禁改成 pills。
+   已核验 LearnerDetail ld-tabs / VirtualProfile vp-tabsrow 实际用的就是 mk-pill，勿另起私搓容器。 */
+/* 主视图切换（.mk-page 的直接子级 pills）：统一左对齐 + 按内容宽度收缩。
+   否则在 grid / flex 列容器里会被 justify-self:stretch / align-items:stretch 拉伸成整行
+   ——虚拟学习者、执行日志、系统工具曾出现 pills 占满整行的「超长」形态。 */
+.mk-page > .mk-pills { width: fit-content; justify-self: start; align-self: flex-start; }
+.mk-pill {
+  /* 描边胶囊 = 原型 .chip：底色与卡片同面（--mk-surface），靠 1px 发丝线定形 */
+  border: 1px solid var(--mk-line);
+  background: var(--mk-surface);
+  /* 与工具条里的输入框/下拉同高（32px）：此前 pill 33px、pillselect 29px、input 32px，
+     同一条工具条上三种高度，行盒跟着最高的走，其余控件看着都在「浮」 */
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  /* 高度走 --mk-ctrl-h（2026-12-06 走查）：原先写死 32，字号在 2560/3400 抬到 14/16 后
+     与同排被撑高的按钮差一头。 */
+  height: var(--mk-ctrl-h);
+  padding: 0 12px;
+  border-radius: var(--wf-radius-md);
+  font: inherit;
+  font-size: var(--mk-admin-fs-aux);
+  font-weight: 600;
+  color: var(--mk-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.mk-pill:hover {
+  color: var(--mk-blue-text);
+  border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line));
+}
+.mk-pill:focus-visible {
+  outline: none;
+  box-shadow: var(--mk-focus-ring);
+}
+/* 胶囊里的图标（多选开关激活时的勾、已应用视图的叉）：文字两侧各留 4px，
+   不靠源码里的空格排版（空格在不同字宽下会挤成 0 或撑开）。
+   计数徽章自己的 margin-left 不受影响。 */
+.mk-pill > svg { margin-right: 4px; }
+.mk-pill > svg:last-child { margin-right: 0; margin-left: 4px; }
+/* 激活 = 筛选生效：浅蓝底 + 主色字 + 主色描边（原型 .chip[aria-pressed=true]），
+   不再用内描边单线——胶囊现在自带描边，激活要换的是「底 + 描边色」两个通道 */
+.mk-pill--active {
+  background: var(--mk-blue-bg);
+  color: var(--mk-pill-active-fg);
+  font-weight: 700;
+  border-color: color-mix(in srgb, var(--mk-blue) 44%, var(--mk-line));
+}
+html[data-theme='dark'] .mk-pill--active {
+  background: var(--mk-blue-bg);
+  border-color: color-mix(in srgb, var(--mk-blue) 44%, var(--mk-line));
+}
+/* 筛选 pill 内的计数徽章：默认弱化，激活态跟随主色 */
+.mk-pill__count {
+  /* 与胶囊的 gap 4px 相加 = 视觉 6px。此前胶囊非 flex，靠 margin 单独让位 */
+  margin-left: 2px;
+  padding: 0 6px;
+  border-radius: var(--wf-radius-xs);
+  background: var(--mk-surface-3);
+  color: var(--mk-muted);
+  font-size: var(--mk-admin-fs-aux);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mk-pill--active .mk-pill__count {
+  background: var(--mk-blue-bg-strong);
+  color: var(--mk-pill-count-active-fg);
+}
+html[data-theme='dark'] .mk-pill__count { background: var(--mk-surface-3); }
+
+/* ----- 胶囊内嵌下拉（.mk-pillselect，2026-10-27 改为自绘 listbox）-----
+   卡头里的「维度下拉」统一形态：外壳是 .mk-pill（描边胶囊），前面一枚浅灰维度名
+   （时间范围 / 节点 / 级别 / 状态），后面是深色粗体当前值 + ▾。
+
+   为什么不用裸 .mk-filter__select：裸下拉看不出「这一维是否偏离默认」——时间范围被改成
+   近 30 天，外观与「今天」一模一样，用户得点开才知道。胶囊内嵌下拉沿用 .mk-pill--active
+   的激活态（浅蓝底 + 主色描边），一维筛过就一眼可见；且与 chips 同为胶囊语言，
+   卡头里不再出现「胶囊 + 方框」两种控件形态。
+
+   为什么不再用透明原生 <select>：原生弹层由浏览器进程绘制，option 只能改文字色/底色，
+   改不了弹层的圆角、描边、行内边距、选中态——点开就是系统默认的蓝底白字菜单，
+   与页面其它浮层（列设置、行菜单）是两套语言（2026-10-27 用户「这个下拉，完全没有设计」）。
+   现在触发器是 button[role=combobox]，弹层是与 MkCols 同参数的自绘 listbox：
+   surface + 1px 发丝线 + shadow-pop + radius-xl，行内 hover、选中行勾选、键盘可操作。 */
+.mk-pillselect-wrap { position: relative; display: inline-flex; }
+.mk-pillselect {
+  /* 内衬比普通 pill 小：左侧维度名只需 2px 让位，右侧值自带 ▾ 的 16px 内衬。
+     高度/行盒继承 .mk-pill（32px），只覆盖左右内衬 */
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wf-space-1);
+  padding: 0 8px 0 11px;
+  /* 整枚上限：长节点名/长动作名不许把胶囊撑成一条长条（值层另有 180px 截断，
+     但 flex 容器会按内容 max-content 撑开，上限必须落在胶囊本身上） */
+  max-width: 260px;
+}
+/* button 复位：.mk-pill 已给 border/background/font，这里只清掉 UA 的居中与最小宽 */
+.mk-pillselect { text-align: left; }
+/* 维度名：浅灰、常规字重——它是标签不是值，不能与右侧当前值抢层级（标签 400 / 值 600）。 */
+.mk-pillselect__k { color: var(--mk-faint); font-weight: 400; flex: none; }
+/* 值盒：定位锚点，箭头绝对定位到右缘 */
+.mk-pillselect__pick { position: relative; display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto; }
+/* 可见文本层：宽度只由当前值决定，超长值 ellipsis + title 全值。
+   右内衬 16px 给 ▾ 让位。
+   2026-12-11 字体巡检：值从 700 落到 600——它与维度名是同一行同一字号（12px），
+   700 让「全部 / goal-agent」比工具栏其他文字都重，读起来像标题而不是当前值。 */
+.mk-pillselect__txt {
+  font-size: var(--mk-admin-fs-aux);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--mk-ink);
+  padding-right: 16px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* 激活态（= 该维偏离默认值）：整枚胶囊走 .mk-pill--active 的浅蓝底；
+   值本身也跟随主色，避免「底变了字没变」的半个激活态 */
+.mk-pill--active > .mk-pillselect__pick > .mk-pillselect__txt { color: var(--mk-pill-active-fg); }
+.mk-pillselect:hover .mk-pillselect__txt { color: var(--mk-blue-text); }
+.mk-pill--active:hover > .mk-pillselect__pick > .mk-pillselect__txt { color: var(--mk-pill-active-fg); }
+.mk-pillselect:focus-visible { outline: none; border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); }
+.mk-pillselect__pick > svg {
+  position: absolute;
+  right: 0;
+  color: var(--mk-muted);
+  pointer-events: none;
+  transition: transform 0.15s ease;
+}
+/* 展开时箭头翻转：闭合 ▾ / 展开 ▴，状态不必靠弹层本身提示 */
+.mk-pillselect--open .mk-pillselect__pick > svg { transform: rotate(180deg); }
+
+/* 卡头次级动作触发器（「筛选」弹层的按钮，2026-10-26 提升为共享）：
+   与「列」同为文字链 + 图标 —— 卡头右组是一排次级工具，同档才成组；
+   描边按钮（.mk-btn）留给页头主操作，两级层次才立得住。
+   提升前 ExecLogs/AuditLogs 各有一份 `.logs-adv-trigger` / `.al-adv-trigger`，
+   TeachingSessions 用的却是描边小按钮——同一语义两种档。 */
+.mk-adv-trigger { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 搜索框清空按钮（输入有值时显示）：包一层 .mk-search 提供定位锚点 */
+.mk-search { position: relative; display: inline-flex; align-items: center; }
+/* 清空按钮的右内衬只在有值时占用：无值时输入文本可多用约 12px 宽（2026-10-24 列表走查）。 */
+.mk-search--filled > .mk-filter__input { padding-right: 28px; }
+.mk-search__clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px; /* 18→24：WCAG 2.5.8 目标尺寸下限（盒扩大，图标视觉不变） */
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mk-search-clear-bg);
+  color: var(--mk-search-clear-fg);
+  font-size: var(--mk-fs-micro);
+  line-height: 1;
+  cursor: pointer;
+}
+.mk-search__clear:hover { background: var(--mk-search-clear-hover-bg); color: var(--mk-ink); }
+/* 卡头元信息：暗色下 --mk-faint 对比不足（审计 AA 边缘），提到 --mk-muted */
+html[data-theme='dark'] .mk-card__meta { color: var(--mk-muted); }
+html[data-theme='dark'] .mk-card__note { color: var(--mk-muted); }
+
+/* ----- 链接按钮 ----- */
+/* 2026-11-09 设计语言收敛 · 动作变体规范（唯一判据，不再按页面手感挑）：
+     1) 会改服务状态的命令 → .mk-btn / .mk-btn--sm（测试连接、保存、修复、新建、导入、发布）；
+     2) 只是跳转 / 展开收起 / 打开表单 / 表格行内操作 → .mk-link（查看、编辑、配置、删除、
+        重试、修改连接、详情、收起），危险动作用 .mk-link--danger；
+     3) 选中语义（默认 / 当前 / 推荐）→ .mk-badge--default，不写裸文字也不自造同义类。
+   反例（本次清掉的）：同一个「修改连接」在对话卡是描边按钮、在向量卡是文字链接；
+   字段路由同一格里「编辑」是按钮、「删除」是链接——同标签、同层级必须同一种皮。 */
+/* 返回按钮：子页面顶部"← 返回"统一样式（原散落在 ud-back/ld-back/vp-back 三处局部定义） */
+.mk-back {
+  border: 0;
+  background: transparent;
+  color: var(--mk-back-color, var(--mk-blue));
+  font: inherit;
+  font-size: var(--mk-fs-body);
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 8px;
+  margin-left: -8px;
+  border-radius: var(--wf-radius-sm);
+  width: fit-content;
+  transition: background 0.12s ease;
+}
+.mk-back:hover { background: var(--mk-hover-surface); }
+.mk-back:active { transform: scale(0.98); }
+
+.mk-link {
+  border: 0;
+  background: transparent;
+  color: var(--mk-blue-text);
+  font: inherit;
+  font-weight: 700;
+  font-size: var(--mk-admin-fs-body);
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: var(--wf-radius-sm);
+  white-space: nowrap;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
+}
+.mk-link:hover { background: var(--mk-hover-surface); }
+/* 2026-11-09 全站巡检 准则5（深色模式对比度）：--mk-blue 在暗色档被「主按钮蓝底白字」
+   决策固定成 #2f6ae0（白字 4.9:1 达 AA），但这个 token 同时被当链接文字色用——
+   #2f6ae0 压暗色卡面 #202124 只有 2.6:1，审计日志等页的「详情」读不清。
+   链接文字在暗色下改用 --mk-accent-deep（#7aa2ff，#202124 上 6.5:1），与
+   .mk-badge--self 等既有的「亮色前景提亮到 accent-deep」判例一致；浅色档不变。 */
+html[data-theme='dark'] .mk-link,
+.dark .mk-link { color: var(--mk-accent-deep, var(--mk-blue)); }
+/* 文案会在忙碌时变长的链接按钮（测试 → 测试中…）：
+   用一条不可见的 ::after 把盒子撑到**最长文案**的宽度，两个状态同一尺寸，
+   切换时不再把左边那颗「配置」推走（2026-11-05 用户「测试中的时候宽度就变了」）。
+   各调用处只给最长文案，不写死像素——字号变了也不用改。
+   用法：class="mk-link mk-link--hold"，再给 `--mk-link-hold: '测试中…';`；
+   这一对文案（测试 / 测试中…）另有全局档 .mk-link--hold-test，四个页面共用，不必各写一遍。 */
+.mk-link--hold { display: inline-block; }
+.mk-link--hold::after {
+  content: var(--mk-link-hold, '');
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+/* 「测试 / 测试中…」这一对在各页反复出现（模型行 / 向量重排行 / 添加模型弹窗 / 插件页），
+   写成全局档，免得四个组件各写一遍同样的 var（含测试结果的那两处卡片还会各自 scoped）。 */
+.mk-link--hold-test { --mk-link-hold: '测试中…'; }
+
+/* 行内测试结果：判词 + 读数。三张模型卡（对话 / 向量 / 重排）共用同一条读法——
+   判词带色并加粗（通过绿 / 失败红），时延与维度这类附加读数退到弱色，
+   免得整行同色同重、全都在喊。它自带一行：与 id 行同一左缘，不占动作列
+   （2026-11-05 用户「调用通过确实还是换行好看一些」）。 */
+.mk-rowres { display: inline-flex; align-items: baseline; gap: 5px; font-size: var(--mk-admin-fs-aux); white-space: nowrap; }
+.mk-rowres__verdict { color: var(--mk-green); font-weight: 600; }
+.mk-rowres--bad .mk-rowres__verdict { color: var(--mk-red); }
+.mk-rowres__meta { color: var(--mk-muted); }
+.mk-link--danger { color: var(--mk-red, #dc2626); }
+.mk-link--danger:hover { background: var(--mk-red-bg, #fef2f2); }
+/* 链接按钮「激活/展开中」态（ExecLogs 筛选、MkCols 列设置共用）。
+   此前全局零定义 → 展开态无任何视觉反馈（视觉审计 附 A #7）。 */
+.mk-link--active { background: var(--mk-hover-surface); }
+.mk-link--active:hover { background: var(--mk-link-active-hover-bg); }
+/* 弱化链接（例：计数为 0 时的次要入口）：原 VirtualLearners 页内私有，收敛为全局 */
+.mk-link--muted { opacity: 0.55; }
+/* 表格用户格里的姓名 → 学习者详情（2026-10-18）：继承单元格排版，hover 才上色。
+   整列姓名都染蓝会被读成「操作列」，所以常态保持正文色（spec §4：hover 只许变色/底/边）。 */
+/* 2026-10-24 用户走查「几个页面的 pill 都把字体压住了」：姓名是 <button> 时没有截断规则，
+   长名（e2e_long_…）按 max-content 撑出格子，后面的「测试」备注徽章叠在字上。
+   容器改 minmax(0,1fr) + 按钮自身 block/100%/ellipsis，与 .mk-cell-main strong 同契约。 */
+.mk-user-link {
+  display: block;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  /* 桌面命中区：21px 文本行补 4px 透明内衬到 25px，负外边距抵消，不改行高 */
+  padding: 2px 0;
+  margin-block: -2px;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mk-user-link:hover { color: var(--mk-blue-text); }
+/* 图标按钮：操作列高频操作改为 SVG 图标 + tooltip，节省列宽 */
+.mk-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--mk-faint);
+  cursor: pointer;
+  border-radius: var(--wf-radius-sm);
+  transition: background 0.12s, color 0.12s;
+}
+.mk-icon-btn:hover { background: var(--mk-hover-surface); color: var(--mk-blue, #2f6ae0); }
+.mk-icon-btn--danger:hover { background: var(--mk-red-bg, #fef2f2); color: var(--mk-red, #dc2626); }
+.mk-icon-btn svg { width: 15px; height: 15px; }
+
+/* ----- 通用工具类 ----- */
+.mono { font-family: var(--mk-mono); }
+/* 技术标识（Skill ID / Trace / UUID / IP / 路径）：等宽是语义，不是装饰。
+   页面不要再给这些值单独写 font-family，统一挂 .mono-id。 */
+.mono-id { font-family: var(--mk-mono); font-variant-numeric: tabular-nums; }
+/* 所有 KPI / 表格数值 / 金额 / 百分比 / 耗时：等宽数字保证上下行对齐。
+   MkKpi 与 .mk-table 已内置；自定义数字格必须补这个类。 */
+.num-tabular { font-variant-numeric: tabular-nums; }
+/* 深色代码区只在详情抽屉 / 试跑台内部使用；禁止出现在表格主干里（见 admin:ui:check）。 */
+.code-block {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--mk-code-border);
+  border-radius: var(--wf-radius-sm);
+  background: var(--mk-code-bg);
+  color: var(--mk-code-fg);
+  font: 11px/1.6 var(--mk-mono);
+  overflow: auto;
+  max-height: 240px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.mk-th--right { text-align: right; }
+.mk-table th.mk-th--right { text-align: right; }
+/* 可排序表头的 caret 一律跟在文字右侧（2026-11-09 用户走查）：此前右对齐列把 caret
+   绝对定位到 `left: -12px`，同一张表里首尾列箭头在右、中间数字列箭头在左，读起来像
+   两套排序控件。改为全部走 `.mk-th__btn` 的行内 inline-flex 顺序（文字 → caret）：
+   右对齐列整组贴右缘，caret 仍在文字右侧，跨列位置一致。
+   代价：右对齐表头文字比数据右缘内缩一个 caret 宽（8px + gap 5px），这是
+   「箭头统一在右」的必要取舍（文字仍贴右，箭头在其后）。 */
+.mk-table th.mk-th--right .mk-th__caret,
+.mk-table th.mk-num .mk-th__caret { position: static; right: auto; left: auto; top: auto; transform: none; }
+.mk-empty--compact { padding: 24px 16px; }
+
+/* ----- 页面级视图切换页签（原型 .tabs）-----
+   2026-10-05 CM1：AuditLogs / ExecLogs / OpsAchievements / OpsCenter / OpsHub /
+   Orchestrator / Skills / HealthCenter 八处逐字 scoped 拷贝收敛为全局原语（保留既有
+   `.tabs/.tab/.tab__count` 类名，测试与各页模板零改动）。与 MkSubTabs（.mk-subtab）
+   同视觉（12px/600、激活蓝字 + 2px 蓝下划线、通栏底线），区别在用途：本类是宿主页
+   顶层视图/分区切换；MkSubTabs 是详情页 hero 下的分区页签。
+   HTML 契约：<div class="tabs" role="tablist"> + <button class="tab" role="tab" aria-selected>
+   窄视口（≤390px 运营中心实测）页签溢出裁切 → flex-wrap: wrap 收行（与 .mk-subtabs 同配方）。
+   勿改 overflow-x:auto 横滚：定高 grid 页（.mk-page）的 auto 行轨按「最小贡献」收缩，
+   overflow 非 visible 会把贡献清零 → 组件被压成 1px、页签被裁剪到点不到（MkSubTabs.vue 同注）。 */
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--mk-line); flex-wrap: wrap; }
+.tab {
+  border: 0;
+  background: transparent;
+  color: var(--mk-muted);
+  padding: 9px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  font-size: var(--mk-fs-micro);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+.tab:hover { color: var(--mk-ink); }
+.tab:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.tab[aria-selected='true'] { color: var(--mk-blue-text); border-bottom-color: var(--mk-blue-text); }
+.tab__count { margin-left: 5px; color: var(--mk-faint); font-weight: 600; }
+.tab[aria-selected='true'] .tab__count {
+  /* 2026-12-13 对比度复核：继承蓝字再压 72% 只有 2.89:1；选中态计数直接用品蓝字（6.95:1）。 */
+  color: inherit;
+}
+
+/* ----- 空态 -----
+   2026-11-06 用户「有的空态是这样有的空态又是图二这样，全站的空态都要检查」：
+   统一到一套解剖——图标盘 + 标题 + 一句为什么 + 可选动作。数值与学习者侧
+   V2ResultState（.v2result__art 66 / 标题 16px 800 / 说明 13.5px 1.6）同源，
+   两个外壳不再各长一副样子。compact 档不渲染图标盘（卡内小槽位）。 */
+.mk-empty {
+  padding: 44px 20px;
+  text-align: center;
+  color: var(--mk-muted);
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+/* 一行式空态（CM7）：卡内表格/列表筛选后 0 行的内联空态——
+   与 .mk-empty 的居中大块空态区分：单行、左对齐、不占最小高度。
+   口径：一句「为什么空 + 现状结论」，不塞图标/动作（动作留给筛选条）。 */
+.mk-empty--line {
+  display: block;
+  padding: 14px 16px;
+  margin: 0;
+  color: var(--mk-faint);
+  font-size: var(--mk-admin-fs-body);
+  text-align: left;
+}
+.mk-empty strong { color: var(--mk-ink); font-size: var(--mk-admin-fs-body); font-weight: 600; }
+/* 说明行：排除图标盘（它也是 <span>，纯元素选择器会连图标一起改字号/颜色） */
+.mk-empty > span:not(.mk-empty__icon) {
+  /* 40ch → 40em：下文注释想约束的是「一行多少字」，而 ch 量的是数字「0」宽度，
+     中文下只有汉字的 0.58 倍——40ch 实际只放 23 字，于是末行常剩一个字。 */
+  max-width: 40em;
+  font-size: var(--mk-admin-fs-body);
+  line-height: 1.6;
+  color: var(--mk-muted);
+  /* 中文断行均衡：40ch 按 0 宽算，中文实际一行只放得下 23 个字，
+     不均衡时最后一行常常只剩一个字（实测「…自动生 / 成。」） */
+  text-wrap: balance;
+}
+.mk-empty__icon {
+  width: 66px;
+  height: 66px;
+  margin-bottom: 8px;
+  border-radius: var(--wf-radius-xl);
+  background: var(--mk-surface-2);
+  color: var(--mk-blue-text);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 800;
+}
+.mk-empty__icon svg { display: block; }
+/* 主操作并进管理台按钮档（2026-11-06 视觉走查）：此前是 7px/16px + 6px 圆角 + 描边的
+   次级样（实测 39px 高），而插槽里写 mk-btn--primary 的空态是 32px / 8px——同一类动作两种按钮。
+   现在与 .mk-btn--primary 同形同高，插槽与 action-text 两条路径读起来一样。 */
+.mk-empty__action {
+  margin-top: 10px;
+  min-height: 32px;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: var(--wf-radius-md);
+  background: var(--mk-blue-fill, #2f6ae0);
+  color: var(--mk-on-fill);
+  font: inherit;
+  font-size: var(--mk-fs-body);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out);
+}
+.mk-empty__action:hover:not(:disabled) { background: var(--mk-blue-fill-hover); }
+/* 次级引导动作（2026-12-05）：子页签空态不该和页头唯一主操作抢焦点。
+   描边 + 次级文字，仍是可点的正常按钮（不是禁用态）。 */
+.mk-empty__action--quiet {
+  border: 1px solid var(--mk-input-line, var(--mk-line));
+  background: transparent;
+  color: var(--mk-ink-soft);
+  font-weight: 400;
+}

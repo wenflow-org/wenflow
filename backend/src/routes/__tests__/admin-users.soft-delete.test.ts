@@ -2,7 +2,23 @@
 // 列表/详情默认隐藏已删账号、行数据仍保留在库中。
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => Promise<unknown>
+
+interface MockResponseBody {
+  success?: boolean
+  data: {
+    deletedCount?: number
+    pagination?: { total: number; page: number; limit: number }
+  }
+  error: { code?: string; message?: string }
+}
+
+interface MockResponse {
+  statusCode: number
+  body: MockResponseBody
+  status(code: number): MockResponse
+  json(payload: unknown): MockResponse
+}
 
 const routes: Record<string, RouteHandler[]> = {}
 
@@ -53,17 +69,18 @@ jest.mock('../../middleware/auth.middleware', () => ({ authMiddleware: jest.fn()
 jest.mock('../../utils/logger', () => ({ logger: { info: loggerInfo, error: jest.fn(), warn: jest.fn() } }))
 
 require('../admin/users')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
-function createResponse() {
+function createResponse(): MockResponse {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as MockResponseBody,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as MockResponseBody
       return this
     }
   }
@@ -74,10 +91,16 @@ function mockOperatorAdmin() {
   usersFindUnique.mockImplementationOnce(() => Promise.resolve({ isAdmin: true }))
 }
 
-function runHandler(route: string, req: any): Promise<any> {
+function runHandler(route: string, req: unknown): Promise<MockResponse> {
   const res = createResponse()
   const handlers = routes[route]
-  return handlers[handlers.length - 1](req, res, jest.fn()).then(() => res)
+  const next = (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
+  return handlers[handlers.length - 1](req, res, next).then(() => res)
 }
 
 describe('DELETE /admin/users/:id 软删除', () => {
@@ -98,11 +121,14 @@ describe('DELETE /admin/users/:id 软删除', () => {
     expect(usersUpdate).toHaveBeenCalledWith({
       where: { id: 'u2' },
       data: {
-        deletedAt: expect.any(Date),
+        deletedAt: expect.anything(),
         deletedBy: 'admin-1',
-        updatedAt: expect.any(Date)
+        updatedAt: expect.anything()
       }
     })
+    const updateData = (usersUpdate.mock.calls[0][0] as { data: { deletedAt: unknown; updatedAt: unknown } }).data
+    expect(updateData.deletedAt).toBeInstanceOf(Date)
+    expect(updateData.updatedAt).toBeInstanceOf(Date)
     expect(usersDelete).not.toHaveBeenCalled()
     expect(usersDeleteMany).not.toHaveBeenCalled()
     expect(loggerInfo).toHaveBeenCalledWith('用户已软删除', { userId: 'u2', deletedBy: 'admin-1' })
@@ -183,11 +209,14 @@ describe('POST /admin/users/batch-delete 批量软删除', () => {
     expect(usersUpdateMany).toHaveBeenCalledWith({
       where: { id: { in: ['u2', 'u3'] }, deletedAt: null },
       data: {
-        deletedAt: expect.any(Date),
+        deletedAt: expect.anything(),
         deletedBy: 'admin-1',
-        updatedAt: expect.any(Date)
+        updatedAt: expect.anything()
       }
     })
+    const updateManyData = (usersUpdateMany.mock.calls[0][0] as { data: { deletedAt: unknown; updatedAt: unknown } }).data
+    expect(updateManyData.deletedAt).toBeInstanceOf(Date)
+    expect(updateManyData.updatedAt).toBeInstanceOf(Date)
     expect(usersDeleteMany).not.toHaveBeenCalled()
   })
 
@@ -312,7 +341,7 @@ describe('POST /admin/users/:id/restore 恢复已软删用户（Phase 2）', () 
       data: {
         deletedAt: null,
         deletedBy: null,
-        updatedAt: expect.any(Date)
+        updatedAt: expect.anything()
       },
       select: {
         id: true,
@@ -323,6 +352,8 @@ describe('POST /admin/users/:id/restore 恢复已软删用户（Phase 2）', () 
       }
     })
     expect(loggerInfo).toHaveBeenCalledWith('用户已恢复', { userId: 'u2', restoredBy: 'admin-1' })
+    const restoreData = (usersUpdate.mock.calls[0][0] as { data: { updatedAt: unknown } }).data
+    expect(restoreData.updatedAt).toBeInstanceOf(Date)
     // 恢复过程不触发任何查重/删除
     expect(usersFindUnique).toHaveBeenCalledTimes(2) // 操作者鉴权 + 目标查询
     expect(usersDeleteMany).not.toHaveBeenCalled()

@@ -1,0 +1,163 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11:445:kc-1b",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+  "messageId": 445,
+  "kcId": "kc-1b",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:16:44.961Z",
+  "a": {
+    "ok": true,
+    "ms": 4623,
+    "model": "deepseek-v4.1-flash-1214",
+    "rawCandidates": [
+      {
+        "messageId": 445,
+        "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 445,
+        "quoteText": "换成新例子 (2,0)、(0,3)、(4,6)：前两个独立；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.8
+      },
+      {
+        "messageId": 445,
+        "quoteText": "如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.75
+      }
+    ],
+    "validated": [
+      {
+        "key": "445:kc-1b:kc-1b.c2",
+        "messageId": 445,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+        "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。",
+        "start": 0,
+        "end": 80,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "duplicate-proposal",
+        "key": "445:kc-1b:kc-1b.c2"
+      },
+      {
+        "reason": "duplicate-proposal",
+        "key": "445:kc-1b:kc-1b.c2"
+      }
+    ],
+    "outOfUnit": []
+  },
+  "b": {
+    "ok": true,
+    "ms": 14050,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[{\"messageId\":445,\"quoteText\":\"c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c2\",\"level\":\"near\",\"independence\":\"open_invite\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.85},{\"messageId\":445,\"quoteText\":\"换成新例子 (2,0)、(0,3)、(4,6)：前两个独立；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2。\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c2\",\"level\":\"far\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.9},{\"messageId\":445,\"quoteText\":\"如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c2\",\"level\":\"far\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.8}]}",
+    "rawCandidates": [
+      {
+        "messageId": 445,
+        "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 445,
+        "quoteText": "换成新例子 (2,0)、(0,3)、(4,6)：前两个独立；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.9
+      },
+      {
+        "messageId": 445,
+        "quoteText": "如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.8
+      }
+    ],
+    "validated": [
+      {
+        "key": "445:kc-1b:kc-1b.c2",
+        "messageId": 445,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+        "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向；a 和 b 才是两个独立方向，这组秩=2。",
+        "start": 0,
+        "end": 80,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "duplicate-proposal",
+        "key": "445:kc-1b:kc-1b.c2"
+      },
+      {
+        "reason": "duplicate-proposal",
+        "key": "445:kc-1b:kc-1b.c2"
+      }
+    ],
+    "outOfUnit": []
+  }
+}

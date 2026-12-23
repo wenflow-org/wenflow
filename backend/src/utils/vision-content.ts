@@ -12,7 +12,7 @@
  * 能力把关不在这里：生效模型是否声明 vision 由调用层（prompt-composer）按模型注册表判定，
  * 网关执行器再做硬闸门（带图请求打到未声明视觉的模型直接拒绝，见 executor.assertVisionAllowed）。
  */
-import type { ChatContentPart, ChatMessageContent } from '../gateway/api-gateway/types';
+import type { ChatContentPart, ChatMessageContent } from '../core/types';
 import { logger } from './logger';
 
 /** 单条消息（一次请求的一个 content 块数组）最多携带的图片数 */

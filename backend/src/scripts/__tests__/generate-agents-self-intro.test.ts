@@ -6,6 +6,7 @@
 
 import {
   buildSelfIntroSections,
+  normalizeSelfIntroLineEndings,
   renderSelfIntro,
   type SelfIntroSources,
 } from '../generate-agents-self-intro';
@@ -146,16 +147,24 @@ describe('renderSelfIntro', () => {
     expect(second).toBe(first);
   });
 
-  it('条件条款标记（〔when:…〕）不照搬进手册：正文在前、条件改写成后缀', () => {
+  it('条件条款标记（〔when:…〕与结构化 { when, scope, text }）不照搬进手册：正文在前、条件改写成后缀', () => {
     const sources = fixture();
     sources.cores[0].constraints.push(
       '〔when:controls.checkpointVerdict〕检查点作答的代码裁决。',
       '〔when:!lessonPhase〕主动提议收尾。',
+      { when: 'controls.emitCheckpoint === true', scope: 'turn', text: '出题契约与答案键。' },
     );
     const content = renderSelfIntro(buildSelfIntroSections(sources));
     expect(content).toContain('- 不编造信息'); // 没有标记的条款原样渲染
     expect(content).toContain('- 检查点作答的代码裁决。（条件条款：仅当 `controls.checkpointVerdict`）');
     expect(content).toContain('- 主动提议收尾。（条件条款：仅当 `!lessonPhase`）');
+    expect(content).toContain('- 出题契约与答案键。（条件条款：仅当 `controls.emitCheckpoint === true`）');
     expect(content).not.toContain('〔when:');
+  });
+
+  it('CRLF 检出不应被误判为漂移（Git Windows 工作区）', () => {
+    const lf = renderSelfIntro(buildSelfIntroSections(fixture()));
+    const crlf = lf.replace(/\n/g, '\r\n');
+    expect(normalizeSelfIntroLineEndings(crlf)).toBe(normalizeSelfIntroLineEndings(lf));
   });
 });

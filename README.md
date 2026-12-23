@@ -65,7 +65,7 @@ AI 已经把“获取知识”和“拿到答案”的成本压得很低，但�
 
 - **个人资料库（`/library`）**：支持上传课程讲义或专业书籍，切块后建立向量索引（Embedding + Rerank 语义重排），教学时自动检索并引用对应阶段的原文段落。
 - **多模型与外部接入**：统一 OpenAI 兼容网关，支持对话 / 向量 / 重排三类模型槽位、单默认模型与学习者自有 Key（BYOK）、结构化输出与思考模式控制；外部接入支持联网搜索与网页抓取（系统设置 → 模型与外部接入）。
-- **管理与仿真后台（`/admin`）**：独立可观测控制台，数据全部来自真实 API，涵盖平台总览、Token 成本分析、Agent 执行链路与审计日志、字段流转与字段血缘、Prompt / Skill 版本 A/B 实验，以及**虚拟学习者实验室**（内置可按需加载的 100 张金标学习者卡库、跨日仿真与独立 LLM 裁判）。
+- **管理与仿真后台（`/admin`）**：独立可观测控制台，数据全部来自真实 API，涵盖平台总览、Token 成本分析、Agent 执行链路与审计日志、字段流转与字段血缘、Prompt / Skill 版本 A/B 实验、运维工具（后台任务重排/取消、结算失败重试），以及**虚拟学习者实验室**（内置可按需加载的 100 张金标学习者卡库、跨日仿真与独立 LLM 裁判）。
 
 <details>
 <summary>查看截图：管理后台（/admin）平台总览</summary>
@@ -98,7 +98,7 @@ cd wenflow
 # 1) 克隆仓库并安装依赖（请使用 npm ci，勿用 npm install）
 git clone https://github.com/wenflow-org/wenflow.git
 cd wenflow
-npm ci && npm --prefix backend ci && npm --prefix frontend ci
+npm ci && npm --prefix packages/contracts ci && npm --prefix backend ci && npm --prefix frontend ci
 
 # 2) 一键启动（自动生成 backend/.env 密钥、建库迁移、同步 Prompt 并拉起服务）
 npm run dev

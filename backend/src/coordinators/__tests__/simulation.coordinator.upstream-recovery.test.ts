@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 错误链回归（全量测试报告 #9/#12）：
  *  - 上游重试预算耗尽（RETRY_BUDGET_EXHAUSTED，transient）→ 非终局暂停：会话保持 running、
@@ -25,7 +24,7 @@ jest.mock('../../config/database', () => ({
       createMany: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({}))
     },
-    $transaction: async (callback: (tx: any) => Promise<any>) => callback({
+    $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({
       virtual_sessions: {
         findUnique: mockVirtualSessionFindUnique,
         update: mockVirtualSessionUpdate
@@ -58,7 +57,7 @@ jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({
     getSessionDetail: mockGetSessionDetail
   }
 }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: mockExecuteSkill,
   virtualLearnerGoalDialogueSimulatorDefinition: {},
@@ -73,14 +72,14 @@ jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoa
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
-jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   default: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   simulatedDayService: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 /** 网关重试预算耗尽的终止错误（category 决定 transient 归类，与 executor.ts:1136 同形状） */
 function retryBudgetError() {
@@ -96,9 +95,49 @@ function poolRotationError() {
   return new Error('API request failed with status 404: {"error":{"message":"Model \\"deepseek-v4.1-flash\\" is not supported by any configured account in this group","type":"model_not_found"}}')
 }
 
+interface SimulationTaskRecord {
+  id: string
+  title: string
+  status: string
+  estimatedMinutes: number
+  order: number
+}
+
+interface SimulationLearningPathRecord {
+  id: string
+  milestones: Array<{
+    id: string
+    stageNumber: number
+    title: string
+    subtasks: SimulationTaskRecord[]
+  }>
+}
+
+interface SimulationSessionRecord {
+  id: string
+  userId: string
+  status: string
+  currentStage: string
+  learningPathId: string
+  currentTaskId: string
+  stageResults: string
+  logs: string
+  virtual_learner_profiles: {
+    id: string
+    userId: string
+    profile: string
+    learningGoal: string
+    knowledgeLevel: string
+    knownConcepts: string
+    struggleConcepts: string
+    personalityTraits: string
+  }
+  [key: string]: unknown
+}
+
 describe('上游重试耗尽 → 暂停 → 续跑到 completed（报告 #9/#12）', () => {
-  let sessionRecord: any
-  let learningPath: any
+  let sessionRecord: SimulationSessionRecord
+  let learningPath: SimulationLearningPathRecord
   let coordinator: SimulationOrchestrator
   let addSessionLogsSpy: jest.SpyInstance
   let completeTaskSpy: jest.SpyInstance
@@ -108,7 +147,7 @@ describe('上游重试耗尽 → 暂停 → 续跑到 completed（报告 #9/#12�
     id, title, status, estimatedMinutes: 20, order: 1
   })
 
-  const buildPath = (...tasks: any[]) => ({
+  const buildPath = (...tasks: SimulationTaskRecord[]) => ({
     id: 'path-1',
     milestones: [{ id: 'milestone-1', stageNumber: 1, title: '里程碑一', subtasks: tasks }]
   })
@@ -167,7 +206,7 @@ describe('上游重试耗尽 → 暂停 → 续跑到 completed（报告 #9/#12�
     }
 
     mockVirtualSessionFindUnique.mockImplementation(async () => sessionRecord)
-    mockVirtualSessionUpdate.mockImplementation(async ({ data }: any) => {
+    mockVirtualSessionUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       for (const [key, value] of Object.entries(data)) {
         if (value !== undefined) sessionRecord[key] = value
       }
@@ -190,10 +229,10 @@ describe('上游重试耗尽 → 暂停 → 续跑到 completed（报告 #9/#12�
     })
     mockEndSession.mockResolvedValue({ revision: 3 })
 
-    addSessionLogsSpy = jest.spyOn(coordinator, 'addSessionLogs').mockResolvedValue(undefined as any)
+    addSessionLogsSpy = jest.spyOn(coordinator, 'addSessionLogs').mockResolvedValue(undefined)
     completeTaskSpy = jest.spyOn(coordinator, 'completeCheckpointedSimulationTask')
-      .mockResolvedValue({ success: true, isPathCompleted: true, taskCompleted: true } as any)
-    wrapupSpy = jest.spyOn(coordinator, 'generateWrapupForSession').mockResolvedValue({ success: true } as any)
+      .mockResolvedValue({ success: true, isPathCompleted: true, taskCompleted: true } as unknown as Awaited<ReturnType<SimulationOrchestrator['completeCheckpointedSimulationTask']>>)
+    wrapupSpy = jest.spyOn(coordinator, 'generateWrapupForSession').mockResolvedValue({ success: true })
   })
 
   it('重试预算耗尽 → 非终局暂停：保持 running、保留 task、不伪造回复、不终局化', async () => {
@@ -213,7 +252,7 @@ describe('上游重试耗尽 → 暂停 → 续跑到 completed（报告 #9/#12�
     }))
 
     // 暂停证据落日志（action 区分上游突发 vs 模型抖动）
-    const pauseLog = result.logs?.find((entry: any) => entry.phase === 'teaching-interrupted')
+    const pauseLog = result.logs?.find((entry) => entry.phase === 'teaching-interrupted')
     expect(pauseLog?.details?.output?.action).toBe('teaching-step-upstream-paused')
     expect(pauseLog?.details?.output?.retryable).toBe(true)
 
@@ -243,7 +282,7 @@ describe('上游重试耗尽 → 暂停 → 续跑到 completed（报告 #9/#12�
       retryable: true
     }))
 
-    const pauseLog = result.logs?.find((entry: any) => entry.phase === 'teaching-interrupted')
+    const pauseLog = result.logs?.find((entry) => entry.phase === 'teaching-interrupted')
     expect(pauseLog?.details?.output?.action).toBe('teaching-step-upstream-paused')
     expect(pauseLog?.details?.output?.retryable).toBe(true)
     expect(mockEndSession).not.toHaveBeenCalled()
@@ -275,12 +314,12 @@ describe('上游重试耗尽 → 暂停 → 续跑到 completed（报告 #9/#12�
 
     // 会话没有因一次上游突发而停摆：推进到了 task/path 完成
     expect(completed.success).toBe(true)
-    expect((completed as any).isPathCompleted).toBe(true)
+    expect(completed.isPathCompleted).toBe(true)
     expect(completeTaskSpy).toHaveBeenCalled()
     expect(mockEndSession).toHaveBeenCalled()
 
     // 完成留痕：stage-transition → completed + 生成学习总结
-    const persistedLogs = addSessionLogsSpy.mock.calls.flatMap((call) => call[1] as any[])
+    const persistedLogs = addSessionLogsSpy.mock.calls.flatMap((call) => call[1] as Parameters<SimulationOrchestrator['addSessionLogs']>[1])
     expect(persistedLogs).toEqual(expect.arrayContaining([
       expect.objectContaining({
         phase: 'stage-transition',

@@ -17,12 +17,13 @@
  * 出口不写库：纯读取 + 纯函数，便于单测与复用（首页计数、课内注入共用同一份计划）。
  */
 import prisma from '../../config/database';
+import type { Prisma } from '@prisma/client';
 import { memoryTraceService, normalizeConceptKey } from './memory-trace.service';
 import { conceptLoadService, mapProfileToLoad, type ConceptLoadProfile } from './concept-load.service';
 import { getDailyState as defaultGetDailyState, type ReviewDailyState } from './review-quota.service';
 import { mapReviewStatusToRating, type ReviewRating } from '../learner/ReviewCompletedConsumer';
 import { conceptBeliefService } from '../learner/concept-belief.service';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 import { endOfDay, dayKeyOf } from '../time/day-boundary';
 
 /** 基准负担预算（负担单位）：约等于**两个原子点**（1.0+1.0），或一个复合/流程点（1.5） */
@@ -213,6 +214,23 @@ export interface ReviewPlan {
   tomorrowCount: number;
 }
 
+export interface ReviewEvidenceRow {
+  payload?: unknown;
+  occurredAt: Date | string;
+  sessionId?: string | null;
+  evidenceKey?: string | null;
+}
+
+export interface ReviewSessionRow {
+  id: string;
+  learningPathId: string | null;
+}
+
+export interface ReviewPathRow {
+  id: string;
+  title: string;
+}
+
 /** 数据访问口（默认走 prisma；单测注入替身，避免全局 mock） */
 export interface ReviewPlanDeps {
   getDueTraces: (userId: string, options: { limit: number; now: Date }) => Promise<Array<{
@@ -223,9 +241,9 @@ export interface ReviewPlanDeps {
     reason: string;
     extractionCount: number;
   }>>;
-  findEvidence: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
-  findSessions: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
-  findPaths: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findEvidence: (args: Record<string, unknown>) => Promise<ReviewEvidenceRow[]>;
+  findSessions: (args: Record<string, unknown>) => Promise<ReviewSessionRow[]>;
+  findPaths: (args: Record<string, unknown>) => Promise<ReviewPathRow[]>;
   /** 概念负担档位（**只读缓存**；LLM 判定由课后预热负责，见 concept-load.service） */
   loadProfiles: (userId: string, conceptKeys: string[]) => Promise<Map<string, ConceptLoadProfile>>;
   /** 当日温故额度（跨会话共享；见 review-quota.service） */
@@ -240,10 +258,16 @@ export interface ReviewPlanDeps {
 }
 
 const defaultDeps: ReviewPlanDeps = {
-  getDueTraces: (userId, options) => memoryTraceService.getDueTraces(userId, options) as any,
-  findEvidence: (args) => prisma.learner_evidence.findMany(args as any) as any,
-  findSessions: (args) => prisma.teaching_sessions.findMany(args as any) as any,
-  findPaths: (args) => prisma.learning_paths.findMany(args as any) as any,
+  getDueTraces: (userId, options) => memoryTraceService.getDueTraces(userId, options),
+  findEvidence: (args) => prisma.learner_evidence.findMany(
+    args as unknown as Prisma.learner_evidenceFindManyArgs,
+  ),
+  findSessions: (args) => prisma.teaching_sessions.findMany(
+    args as unknown as Prisma.teaching_sessionsFindManyArgs,
+  ),
+  findPaths: (args) => prisma.learning_paths.findMany(
+    args as unknown as Prisma.learning_pathsFindManyArgs,
+  ),
   loadProfiles: (userId, conceptKeys) => conceptLoadService.resolveCachedProfiles(userId, conceptKeys),
   getDailyState: (userId) => defaultGetDailyState(userId),
   countDueBetween: async (userId, from, to) => prisma.memory_traces.count({
@@ -274,16 +298,21 @@ export async function loadRecentOutcomes(
     const outcomes: WarmupOutcome[] = [];
     for (const row of rows) {
       try {
-        const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
-        const conceptKey = String((payload as any)?.conceptKey || '').trim();
-        const rating = String((payload as any)?.rating || '');
+        const payload: unknown = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
+        const record = payload && typeof payload === 'object' && !Array.isArray(payload)
+          ? payload as Record<string, unknown>
+          : {};
+        const conceptKey = String(record.conceptKey || '').trim();
+        const rating = String(record.rating || '');
         if (!conceptKey || !['again', 'hard', 'good', 'easy'].includes(rating)) continue;
         outcomes.push({
           conceptKey: normalizeConceptKey(conceptKey),
           rating: rating as ReviewRating,
-          status: String((payload as any)?.status || ''),
-          progress: Number((payload as any)?.progress) || 0,
-          occurredAt: new Date(row.occurredAt),
+          status: String(record.status || ''),
+          progress: Number(record.progress) || 0,
+          occurredAt: row.occurredAt instanceof Date
+            ? new Date(row.occurredAt.getTime())
+            : new Date(row.occurredAt),
         });
       } catch {
         // 单条 payload 损坏不影响整体统计
@@ -425,9 +454,9 @@ export async function buildReviewPlan(
   } = {},
 ): Promise<ReviewPlan> {
   const deps = options.deps ?? defaultDeps;
-  // 读侧也要走模拟时钟：写侧（dueAt/lastSeenAt 由 memory-trace 写入）用的是 simulatedNowOr()，
+  // 读侧也要走模拟时钟：写侧（dueAt/lastSeenAt 由 memory-trace 写入）用的是 clockNow()，
   // 若读侧用墙钟，日期模拟下"到期"会算错（模拟到未来 → 永远算不出到期；模拟到过去 → 全部算到期）。
-  const now = options.now ?? simulatedNowOr();
+  const now = options.now ?? clockNow();
   const maxItems = Math.max(1, options.maxItems ?? MAX_WARMUP_ITEMS);
   const candidateLimit = Math.max(maxItems, options.candidateLimit ?? 60);
 

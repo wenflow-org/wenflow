@@ -170,14 +170,129 @@ export function assessAdjacentRepetition(
  * 无教师回复（首轮）返回 null。
  */
 export function findPreviousAssistantReply(
-  messages: ReadonlyArray<{ role?: string | null; content?: unknown }> | null | undefined,
+  messages: ReadonlyArray<{ role?: string | null; content?: unknown; peer?: unknown }> | null | undefined,
 ): string | null {
   if (!Array.isArray(messages)) return null;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message?.role !== 'assistant') continue;
+    // 伴学 assistant 不是老师上一句；用它做相邻重复比较会错位。
+    if (message?.role !== 'assistant' || message.peer === true) continue;
     const content = typeof message.content === 'string' ? message.content.trim() : '';
     if (content) return content;
   }
   return null;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+ * 2026-12-22：从「相邻整轮 Jaccard」扩到「最近多轮里任意整段重复」。
+ * 背景：真实课堂 #1.1 出现了两轮整段复制「认知层级看动词+对象复杂度+三种岩石」；
+ * 整轮 Jaccard 被新内容稀释到阈值以下，且原护栏只告警、不重调。这里按段（句/行）比对，
+ * 命中后由 teaching-turn 的 softValidate 带「去重改写」指令重试一次。
+ * ─────────────────────────────────────────────────────────────────────────── */
+
+/** 学生明确要求回顾/再讲一遍：此时允许复述，不触发去重重调（但仍尽量换结构）。 */
+const RECAP_REQUEST_RE = /(再说一遍|再讲一遍|再讲一次|再解释一遍|没听清|没听懂|复述|总结一下|回顾一下|刚才讲什么|前面讲什么|再说说|再回顾)/;
+
+export function isRecapRequest(text: unknown): boolean {
+  return RECAP_REQUEST_RE.test(String(text ?? ''));
+}
+
+/** 段级重复判定下限（归一化后字符数）：太短（「对，继续」）不判。 */
+export const RECENT_REPEAT_BLOCK_MIN_CHARS = 28;
+/** 段级相似度阈值：字三元组 Jaccard ≥ 0.62，或一方完整包含另一方（短者 ≥ 24 字）。 */
+export const RECENT_REPEAT_BLOCK_JACCARD = 0.62;
+/** 包含式命中的短块下限。 */
+export const RECENT_REPEAT_CONTAINMENT_MIN_CHARS = 24;
+
+export interface RepeatedBlockHit {
+  /** 本轮重复段（截断到 80 字） */
+  block: string;
+  /** 上一轮已有段 */
+  matchedBlock: string;
+  /** 命中的上一条教师回复在 previousReplies 中的下标（0 起） */
+  previousIndex: number;
+  similarity: number;
+}
+
+export interface RecentRepetitionAssessment {
+  repeated: boolean;
+  reason: 'ok' | 'repeated' | 'exempt-recap' | 'no-baseline';
+  hits: RepeatedBlockHit[];
+}
+
+function meaningfulBlocks(text: unknown): Array<{ raw: string; norm: string }> {
+  const raw = String(text ?? '').replace(/\r/g, '').split(/\n+|(?<=[。！？!?；;])/).map((x) => x.trim()).filter(Boolean);
+  const seen = new Set<string>();
+  const out: Array<{ raw: string; norm: string }> = [];
+  for (const block of raw) {
+    const norm = normalizeReplyForSimilarity(block);
+    if (norm.length < RECENT_REPEAT_BLOCK_MIN_CHARS || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push({ raw: block, norm });
+  }
+  return out;
+}
+
+function blockSimilarity(a: string, b: string): number {
+  if (a.includes(b) || b.includes(a)) {
+    if (Math.min(a.length, b.length) >= RECENT_REPEAT_CONTAINMENT_MIN_CHARS) return 1;
+  }
+  return trigramJaccard(replyTrigrams(a), replyTrigrams(b));
+}
+
+/** 段级重复：本轮 reply 的任一句/行与最近 N 条教师回复里的段高度相似（跨相邻轮也查）。 */
+export function assessRecentRepetition(
+  previousReplies: ReadonlyArray<string | null | undefined>,
+  currentReply: unknown,
+  options: { exemptRecap?: boolean } = {},
+): RecentRepetitionAssessment {
+  const currentBlocks = meaningfulBlocks(currentReply);
+  const previous = previousReplies.map((text) => String(text ?? '')).filter((text) => text.trim().length > 0);
+  if (!currentBlocks.length || previous.length === 0) {
+    return { repeated: false, reason: 'no-baseline', hits: [] };
+  }
+  if (options.exemptRecap) return { repeated: false, reason: 'exempt-recap', hits: [] };
+  const hits: RepeatedBlockHit[] = [];
+  for (const cur of currentBlocks) {
+    let best: RepeatedBlockHit | null = null;
+    for (let pi = 0; pi < previous.length; pi += 1) {
+      for (const prev of meaningfulBlocks(previous[pi])) {
+        const similarity = blockSimilarity(cur.norm, prev.norm);
+        if (similarity >= RECENT_REPEAT_BLOCK_JACCARD && (!best || similarity > best.similarity)) {
+          best = { block: cur.raw.slice(0, 80), matchedBlock: prev.raw.slice(0, 80), previousIndex: pi, similarity };
+        }
+      }
+    }
+    if (best) hits.push(best);
+  }
+  return { repeated: hits.length > 0, reason: hits.length > 0 ? 'repeated' : 'ok', hits };
+}
+
+/** 从消息序列取最近 N 条主课堂教师回复（不含伴学），供段级重复比对。 */
+export function recentMainAssistantReplies(
+  messages: ReadonlyArray<{ role?: string | null; content?: unknown; peer?: unknown }> | null | undefined,
+  max = 3,
+): string[] {
+  if (!Array.isArray(messages)) return [];
+  const out: string[] = [];
+  for (let index = messages.length - 1; index >= 0 && out.length < max; index -= 1) {
+    const message = messages[index];
+    if (message?.role !== 'assistant' || message.peer === true) continue;
+    const content = typeof message.content === 'string' ? message.content.trim() : '';
+    if (content) out.push(content);
+  }
+  return out.reverse();
+}
+
+/** 给 teaching-turn softValidate 用：上一条学生消息要求回顾时豁免。 */
+export function assessRecentRepetitionFromMessages(
+  messages: ReadonlyArray<{ role?: string | null; content?: unknown; peer?: unknown }> | null | undefined,
+  currentReply: unknown,
+  options: { maxPrevious?: number } = {},
+): RecentRepetitionAssessment {
+  const replies = recentMainAssistantReplies(messages, options.maxPrevious ?? 3);
+  const lastUser = Array.isArray(messages)
+    ? [...messages].reverse().find((m) => m?.role === 'user' && m.peer !== true)
+    : undefined;
+  return assessRecentRepetition(replies, currentReply, { exemptRecap: isRecapRequest(lastUser?.content) });
 }

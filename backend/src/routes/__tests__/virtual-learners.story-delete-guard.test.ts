@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * DELETE /:id/stories/:storyIndex 在用守卫（issue #90 方案 B）
  *
@@ -23,7 +22,7 @@ jest.mock('../../config/database', () => ({
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
-jest.mock('../../coordinators/simulation.coordinator', () => ({ __esModule: true, default: {} }))
+jest.mock('../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({ __esModule: true, default: {} }))
 jest.mock('../../gateway', () => ({ getGateway: jest.fn(() => ({})) }))
 jest.mock('../../skills/simulation-persona-designer', () => ({ virtualLearnerPersonaDesignerDefinition: {} }))
 jest.mock('../../skills/simulation-scenario-designer', () => ({ virtualLearnerScenarioDesignerDefinition: {} }))
@@ -31,34 +30,65 @@ jest.mock('../../skills', () => ({ executeSkill: jest.fn() }))
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/ai-teaching/TeachingSessionRepository', () => ({ teachingSessionRepository: {} }))
 jest.mock('../../utils/projection-token', () => ({ signProjectionToken: jest.fn() }))
-jest.mock('../../virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }))
-jest.mock('../../virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
-jest.mock('../../virtual-lab/session-reclaim.service', () => ({
+jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }))
+jest.mock('../../modules/virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
+jest.mock('../../modules/virtual-lab/session-reclaim.service', () => ({
   virtualSessionReclaimService: { getThresholdMs: jest.fn(() => 24 * 3600 * 1000) }
 }))
 
-import router from '../admin/virtual-learners'
+import router from '../../modules/virtual-lab/routes/virtual-learners'
+import { toErrorPayload } from '../../core/app-error'
 
 const STORIES = [
   { id: 'story_a', title: '故事一', storyTriggerEvent: 'trig_a', storyOutline: 'o1' },
   { id: 'story_b', title: '故事二', storyTriggerEvent: 'trig_b', storyOutline: 'o2' },
 ]
 
+interface RouteHandler {
+  (req: unknown, res: unknown, next?: (err?: unknown) => void): unknown;
+}
+
+interface RouteLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: RouteHandler }>;
+  };
+}
+
 function getDeleteHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.delete)
-  if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const routerStack = (router as unknown as { stack: RouteLayer[] }).stack;
+  const layer = routerStack.find((item) => item.route?.path === path && item.route?.methods?.delete);
+  if (!layer?.route) throw new Error(`Route not found: ${path}`);
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle;
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next);
+}
+
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  next: (err?: unknown) => void;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
-  res.status.mockReturnValue(res)
-  res.json.mockReturnValue(res)
-  return res
+  const res: MockResponse = {
+    status: jest.fn(),
+    json: jest.fn(),
+    next: () => {},
+  };
+  res.status.mockReturnValue(res);
+  res.json.mockReturnValue(res);
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+  return res;
 }
 
 function makeReq(storyIndex: string) {
-  return { params: { id: 'p-1', storyIndex }, body: {} } as any
+  return { params: { id: 'p-1', storyIndex }, body: {} };
 }
 
 function sessionWithStory(story: Record<string, unknown> | null) {
@@ -77,7 +107,7 @@ describe('DELETE /:id/stories/:storyIndex 在用守卫（#90）', () => {
       userId: 'u-1',
       profile: JSON.stringify({ storyPool: STORIES.map((s) => ({ ...s })) }),
     })
-    mockProfileUpdate.mockImplementation(async ({ data }: any) => ({ id: 'p-1', profile: data.profile }))
+    mockProfileUpdate.mockImplementation(async ({ data }: { data: { profile: string } }) => ({ id: 'p-1', profile: data.profile }))
     mockSessionFindMany.mockResolvedValue([])
   })
 
@@ -90,7 +120,15 @@ describe('DELETE /:id/stories/:storyIndex 在用守卫（#90）', () => {
 
     expect(res.status).toHaveBeenCalledWith(409)
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ success: false, code: 'STORY_IN_USE', data: { sessionCount: 1 } })
+      expect.objectContaining({
+        success: false,
+        error: expect.objectContaining({
+          code: 'STORY_IN_USE',
+          status: 409,
+          message: expect.stringContaining('该故事已被 1 个会话使用'),
+          details: { data: { sessionCount: 1 } },
+        }),
+      })
     )
     expect(mockProfileUpdate).not.toHaveBeenCalled()
   })
@@ -123,8 +161,8 @@ describe('DELETE /:id/stories/:storyIndex 在用守卫（#90）', () => {
     await getDeleteHandler('/:id/stories/:storyIndex')(makeReq('0'), res)
 
     expect(res.status).not.toHaveBeenCalledWith(409)
-    const saved = JSON.parse(mockProfileUpdate.mock.calls[0][0].data.profile)
-    expect(saved.storyPool.map((s: any) => s.id)).toEqual(['story_b'])
+    const saved = JSON.parse(mockProfileUpdate.mock.calls[0][0].data.profile) as { storyPool: Array<{ id: string }> }
+    expect(saved.storyPool.map((s) => s.id)).toEqual(['story_b'])
   })
 
   it('stageResults 解析失败/无 story 字段 → 不视为引用，不阻塞删除', async () => {

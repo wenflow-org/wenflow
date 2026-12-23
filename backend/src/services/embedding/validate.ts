@@ -28,7 +28,7 @@ export const MAX_BATCH_SIZE = 128;
 /** rerank 单批候选数上限（上游普遍支持较大 batch，但太大单请求易超时） */
 export const MAX_RERANK_DOCUMENTS = 128;
 
-const textField = z.string({ invalid_type_error: '文本必须是字符串' }).trim().max(
+const textField = z.string({ error: '文本必须是字符串' }).trim().max(
   MAX_TEXT_CHARS,
   `单条文本不能超过 ${MAX_TEXT_CHARS} 个字符（上游为 token 上限，中文按字粗略换算）`
 );
@@ -40,13 +40,13 @@ const embeddingRequestSchema = z
       z.array(textField.min(1, '单条文本不能为空')).min(1, 'input 数组不能为空').max(MAX_BATCH_SIZE, `单次批量不能超过 ${MAX_BATCH_SIZE} 条`),
     ]),
     model: z
-      .string({ invalid_type_error: 'model 必须是字符串' })
+      .string({ error: 'model 必须是字符串' })
       .trim()
       .min(1, 'model 不能为空')
       .max(128, 'model 不能超过 128 个字符')
       .optional(),
-  })
-  .strict('embedding 参数包含不支持的字段');
+  }, { error: (iss) => iss.code === 'unrecognized_keys' ? 'embedding 参数包含不支持的字段' : undefined })
+  .strict();
 
 const rerankRequestSchema = z
   .object({
@@ -56,18 +56,18 @@ const rerankRequestSchema = z
       .min(1, 'documents 不能为空')
       .max(MAX_RERANK_DOCUMENTS, `候选不能超过 ${MAX_RERANK_DOCUMENTS} 条`),
     model: z
-      .string({ invalid_type_error: 'model 必须是字符串' })
+      .string({ error: 'model 必须是字符串' })
       .trim()
       .min(1, 'model 不能为空')
       .max(128, 'model 不能超过 128 个字符')
       .optional(),
     topN: z
-      .number({ invalid_type_error: 'topN 必须是数字' })
+      .number({ error: 'topN 必须是数字' })
       .int('topN 必须是整数')
       .min(1, 'topN 不能小于 1')
       .optional(),
-  })
-  .strict('rerank 参数包含不支持的字段');
+  }, { error: (iss) => iss.code === 'unrecognized_keys' ? 'rerank 参数包含不支持的字段' : undefined })
+  .strict();
 
 /** 把 string | string[] 统一成数组（保持原始顺序） */
 export function toInputArray(input: string | string[]): string[] {

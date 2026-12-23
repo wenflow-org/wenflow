@@ -19,29 +19,38 @@ jest.mock('../../utils/logger', () => ({
   logger: { error: jest.fn(), warn: jest.fn() }
 }))
 
+import type { Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import { adminAuthMiddleware, authMiddleware, authWithProjectionGrant } from '../auth.middleware'
 import { signSessionToken } from '../../utils/session-token'
 
-function createResponse() {
-  return {
+interface TestResponse {
+  statusCode: number
+  body: unknown
+  status(code: number): TestResponse
+  json(payload: unknown): TestResponse
+}
+
+function createResponse(): Response & TestResponse {
+  const response: TestResponse = {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
+    json(payload: unknown) {
       this.body = payload
       return this
     }
   }
+  return response as unknown as Response & TestResponse
 }
 
-function createRequest(token: string) {
+function createRequest(token: string): Request {
   return {
     headers: { authorization: `Bearer ${token}` }
-  } as any
+  } as unknown as Request
 }
 
 describe('auth middleware session domains', () => {
@@ -51,7 +60,7 @@ describe('auth middleware session domains', () => {
     const res = createResponse()
     const next = jest.fn()
 
-    await authMiddleware(req, res as any, next)
+    await authMiddleware(req, res, next)
 
     expect(next).toHaveBeenCalledTimes(1)
     expect(req.user).toEqual({
@@ -68,7 +77,7 @@ describe('auth middleware session domains', () => {
     const res = createResponse()
     const next = jest.fn()
 
-    await authMiddleware(req, res as any, next)
+    await authMiddleware(req, res, next)
 
     expect(res.statusCode).toBe(401)
     expect(next).not.toHaveBeenCalled()
@@ -84,7 +93,7 @@ describe('auth middleware session domains', () => {
     const res = createResponse()
     const next = jest.fn()
 
-    await authMiddleware(req, res as any, next)
+    await authMiddleware(req, res, next)
 
     expect(res.statusCode).toBe(401)
     expect(next).not.toHaveBeenCalled()
@@ -96,7 +105,7 @@ describe('auth middleware session domains', () => {
     const res = createResponse()
     const next = jest.fn()
 
-    await adminAuthMiddleware(req, res as any, next)
+    await adminAuthMiddleware(req, res, next)
 
     expect(res.statusCode).toBe(401)
     expect(next).not.toHaveBeenCalled()
@@ -110,24 +119,24 @@ describe('auth middleware session domains', () => {
     ['POST', 'write-enabled', true, 200],
     ['POST', 'write-enabled', false, 403],
   ] as const)('%s 的 %s 授权（路由开放 %s）返回 %s', async (method, accessMode, enabled, status) => {
-    const req: any = {
+    const req = {
       headers: {}, method, path: '/test',
       user: { userId: 'user-1', projection: { active: true, grantSource: 'access-grant', scope: 'full', scopeDefinition: JSON.stringify({ accessMode }) } },
-    }
+    } as unknown as Request
     const res = createResponse()
     const next = jest.fn()
     const middleware = enabled ? authWithProjectionGrant() : authMiddleware
-    await middleware(req, res as any, next)
+    await middleware(req, res, next)
     expect(res.statusCode).toBe(status)
     expect(next).toHaveBeenCalledTimes(status === 200 ? 1 : 0)
     if (status === 200) {
-      await authMiddleware(req, res as any, next)
+      await authMiddleware(req, res, next)
       expect(next).toHaveBeenCalledTimes(2)
     }
   })
 
   it('外层 Admin 认证建立上下文后，旧子路由的重复普通认证保持幂等', async () => {
-    const req: any = {
+    const req = {
       headers: {},
       user: {
         userId: 'admin-1',
@@ -135,11 +144,11 @@ describe('auth middleware session domains', () => {
         isAdmin: true,
         sessionType: 'admin'
       }
-    }
+    } as unknown as Request
     const res = createResponse()
     const next = jest.fn()
 
-    await authMiddleware(req, res as any, next)
+    await authMiddleware(req, res, next)
 
     expect(next).toHaveBeenCalledTimes(1)
   })
@@ -156,7 +165,7 @@ describe('令牌失败状态码（NotBeforeError 回归）', () => {
     const req = createRequest(token)
     const res = createResponse()
     const next = jest.fn()
-    await authMiddleware(req, res as any, next)
+    await authMiddleware(req, res, next)
     return { res, next }
   }
 
@@ -180,7 +189,7 @@ describe('令牌失败状态码（NotBeforeError 回归）', () => {
     const req = createRequest(token)
     const res = createResponse()
     const next = jest.fn()
-    await adminAuthMiddleware(req, res as any, next)
+    await adminAuthMiddleware(req, res, next)
     expect(res.statusCode).toBe(401)
     expect(next).not.toHaveBeenCalled()
   })

@@ -89,6 +89,8 @@ export interface VacuumOptions {
   backendRoot: string;
   databaseUrl: string | undefined;
   systemDatabaseUrl: string | undefined;
+  /** 未配置独立遥测库时，scope='both' 只处理主库 + system */
+  telemetryDatabaseUrl?: string | undefined;
   confirmQuiesced: boolean;
   scope?: VacuumScope;
 }
@@ -99,7 +101,18 @@ async function resolveDatabasePaths(options: VacuumOptions): Promise<Array<{ rol
     { role: 'main', url: options.databaseUrl, schemaDirectory: join(options.backendRoot, 'prisma') },
     { role: 'system', url: options.systemDatabaseUrl, schemaDirectory: join(options.backendRoot, 'prisma', 'system') }
   ];
+  if ((options.telemetryDatabaseUrl || '').trim()) {
+    candidates.push({
+      role: 'telemetry',
+      url: options.telemetryDatabaseUrl,
+      // 与运行时主库 PrismaClient 的相对路径锚点一致（backend/prisma）。
+      schemaDirectory: join(options.backendRoot, 'prisma')
+    });
+  }
   const scope = options.scope || 'both';
+  if (scope === 'telemetry' && !candidates.some(candidate => candidate.role === 'telemetry')) {
+    throw new Error('vacuum 范围包含 telemetry，但未配置 TELEMETRY_DATABASE_URL');
+  }
   const resolved: Array<{ role: DatabaseRole; path: string }> = [];
   for (const candidate of candidates) {
     if (scope !== 'both' && scope !== candidate.role) continue;
@@ -109,8 +122,8 @@ async function resolveDatabasePaths(options: VacuumOptions): Promise<Array<{ rol
     resolved.push({ role: candidate.role, path: await realpath(path) });
   }
   if (resolved.length === 0) throw new Error('vacuum 范围为空');
-  if (resolved.length === 2 && resolved[0].path === resolved[1].path) {
-    throw new Error('主库和 System DB 不能指向同一个文件');
+  if (new Set(resolved.map(entry => entry.path)).size !== resolved.length) {
+    throw new Error('主库 / System DB / 遥测库不能指向同一个文件');
   }
   return resolved;
 }

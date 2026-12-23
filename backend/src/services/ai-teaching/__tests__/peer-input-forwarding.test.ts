@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * P1-14（实录同型样本）与 P2-11 的**引擎链路**验收：
  *
@@ -13,6 +12,9 @@
  *  ② model-control（老师显式要求、且不在等作答）时伴学可触发，peerHistory 已转发；
  *     老师等作答时 model-control 也被压掉（2026-12-07）。
  */
+
+// 该 suite 走真实 processStudentMessage 多回合链路，单条 3–6s；默认 10s 上限易在并跑时误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn();
 const mockCommitTurnState = jest.fn();
 const mockReleaseOperation = jest.fn();
@@ -81,7 +83,7 @@ jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
   rerouteMisconceptionConceptKey: jest.fn(),
 }));
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
 }));
 jest.mock('../TeachingOperationLeaseGuard', () => ({
@@ -141,7 +143,7 @@ function sessionRecord(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function claim(session: any) {
+function claim(session: { messages: unknown[] }) {
   return { operationId: 'op-1', session, messagesBaseCount: session.messages.length };
 }
 
@@ -174,7 +176,7 @@ describe('教学链路 contextEnvelope 会话亲和（2026-10-08 缓存键退化
   it('teaching-turn 与 peer 的 executeSkill 调用双写 conversationId=教学会话 id', async () => {
     const session = sessionRecord();
     mockClaimOperation.mockResolvedValue(claim(session));
-    mockExecuteSkill.mockImplementation(async (definition: any) => {
+    mockExecuteSkill.mockImplementation(async (definition: unknown) => {
       if (definition === mockPeerDefinition) {
         return { internal: { ext: { peer: { message: '嗯', strategy: 'analogy', followUpQuestions: [] } } } };
       }
@@ -190,7 +192,8 @@ describe('教学链路 contextEnvelope 会话亲和（2026-10-08 缓存键退化
     // 否则 resolveCacheSessionKey 退化为 agentId → 全体用户共享同一暖前缀实例。
     expect(mockExecuteSkill.mock.calls.length).toBeGreaterThan(0);
     for (const [, , options] of mockExecuteSkill.mock.calls) {
-      expect((options as any)?.contextEnvelope?.session).toEqual({
+      const opts = options as { contextEnvelope?: { session?: unknown } } | undefined;
+      expect(opts?.contextEnvelope?.session).toEqual({
         sessionId: 'sess-peer-1',
         conversationId: 'sess-peer-1',
         taskId: 'task-1',
@@ -226,7 +229,7 @@ describe('P2-11：引擎路径伴学历史转发 + P1-14 修复③策略降级',
     });
     mockClaimOperation.mockResolvedValue(claim(session));
     const TUTOR_REPLY = '对，这一栏填的是具体的几何量。';
-    mockExecuteSkill.mockImplementation(async (definition: any) => {
+    mockExecuteSkill.mockImplementation(async (definition: unknown) => {
       if (definition === mockPeerDefinition) {
         return { internal: { ext: { peer: { message: '换个角度想想。', strategy: 'counterexample', followUpQuestions: [] } } } };
       }
@@ -239,7 +242,9 @@ describe('P2-11：引擎路径伴学历史转发 + P1-14 修复③策略降级',
 
     const peerCalls = mockExecuteSkill.mock.calls.filter(([definition]) => definition === mockPeerDefinition);
     expect(peerCalls).toHaveLength(1);
-    const peerInput = (peerCalls[0][1] as any).input;
+    const peerInput = (peerCalls[0][1] as {
+      input: { strategy?: string; tutorLatestReply?: string; peerHistory?: unknown };
+    }).input;
     expect(peerInput.strategy).toBe('counterexample'); // apply 层级，老师未在等作答
     expect(peerInput.tutorLatestReply).toBe(TUTOR_REPLY);
     // P2-11：伴学历史已转发（此前恒为空）
@@ -253,7 +258,7 @@ describe('P2-11：引擎路径伴学历史转发 + P1-14 修复③策略降级',
   it('老师等作答时即使 model-control 也不调用伴学（2026-12-07 压掉误触发）', async () => {
     const session = sessionRecord();
     mockClaimOperation.mockResolvedValue(claim(session));
-    mockExecuteSkill.mockImplementation(async (definition: any) => {
+    mockExecuteSkill.mockImplementation(async (definition: unknown) => {
       if (definition === mockPeerDefinition) {
         return { internal: { ext: { peer: { message: '你先自己写。', strategy: 'encourage', followUpQuestions: [] } } } };
       }
@@ -269,7 +274,7 @@ describe('P2-11：引擎路径伴学历史转发 + P1-14 修复③策略降级',
   it('无伴学历史时 peerHistory 为空数组（规则 11 不凭空假设追问次数）', async () => {
     const session = sessionRecord();
     mockClaimOperation.mockResolvedValue(claim(session));
-    mockExecuteSkill.mockImplementation(async (definition: any) => {
+    mockExecuteSkill.mockImplementation(async (definition: unknown) => {
       if (definition === mockPeerDefinition) {
         return { internal: { ext: { peer: { message: '嗯', strategy: 'analogy', followUpQuestions: [] } } } };
       }
@@ -280,7 +285,10 @@ describe('P2-11：引擎路径伴学历史转发 + P1-14 修复③策略降级',
 
     const peerCalls = mockExecuteSkill.mock.calls.filter(([definition]) => definition === mockPeerDefinition);
     expect(peerCalls).toHaveLength(1);
-    expect((peerCalls[0][1] as any).input.peerHistory).toEqual([]);
-    expect((peerCalls[0][1] as any).input.strategy).toBe('counterexample'); // apply 层级，老师未在等作答
+    const peerInput = (peerCalls[0][1] as {
+      input: { strategy?: string; peerHistory?: unknown };
+    }).input;
+    expect(peerInput.peerHistory).toEqual([]);
+    expect(peerInput.strategy).toBe('counterexample'); // apply 层级，老师未在等作答
   });
 });

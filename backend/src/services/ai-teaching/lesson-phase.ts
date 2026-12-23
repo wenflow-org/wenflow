@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 课堂阶段协议（2026-11-26 课堂重设计）。
  *
@@ -29,8 +28,8 @@
  *   `resolveLessonPhaseTurn`（回合开始：算出本轮所处阶段、能否出题、板书露到哪一段、给老师的阶段指令）
  *   `settleLessonPhase`（回合结束：记下本轮结果，持久化进 teachingState.lessonPhase）。
  */
-import type { LessonContract, LessonEvidence } from './lesson-contract';
-import { evaluateLessonContract, isKcMentioned } from './lesson-contract';
+import type { ExitTicket, LessonContract, LessonEvidence } from './lesson-contract';
+import { evaluateLessonContract, isKcMentioned, MAX_EXIT_TICKET_ATTEMPTS } from './lesson-contract';
 import type { LessonAnchor } from './lesson-anchor';
 
 export type LessonPhase = 'orient' | 'build' | 'integrate' | 'transfer' | 'audit' | 'close';
@@ -46,8 +45,8 @@ export interface LessonSegment {
   frames?: number[];
 }
 
-/** full = 完整六阶段；compact = 单段小课（点名 → 建构 → 迁移 → 收束） */
-export type LessonProfile = 'full' | 'compact';
+/** full = 完整六阶段（备考/强考核）；compact = 单段小课；dialogue = 认知对话课（去考场化默认态） */
+export type LessonProfile = 'full' | 'compact' | 'dialogue';
 
 /**
  * 阶段/分段为什么推进（只留痕，不参与推进决策）。
@@ -70,13 +69,15 @@ export type LessonAdvanceReason =
   | 'end_intent'
   | 'forced_close'
   | 'overload_downgrade'
+  | 'evidence_gap_cap'
   | 'scaffold_faded'
-  | 'scaffold_reclaimed';
+  | 'scaffold_reclaimed'
+  | 'contract_repair';
 
 const ADVANCE_REASONS: readonly LessonAdvanceReason[] = [
   'orient_done', 'orient_cap', 'learner_skip', 'segment_done', 'segment_cap',
-  'check_passed', 'check_attempted', 'turn_cap', 'end_intent', 'forced_close',
-  'overload_downgrade', 'scaffold_faded', 'scaffold_reclaimed',
+  'check_passed', 'check_attempted', 'turn_cap', 'end_intent', 'forced_close', 'evidence_gap_cap',
+  'overload_downgrade', 'scaffold_faded', 'scaffold_reclaimed', 'contract_repair',
 ];
 
 export interface LessonPhaseAdvance {
@@ -112,6 +113,13 @@ export interface LessonPhaseState {
   challengesUpheld: number;
   /** 本课各道检查已经考核过的核心知识点（按考核先后）：新检查优先考还没考过的 */
   targetedKcs: string[];
+  /**
+   * 最近一回合算出的「尚无独立证据的核心知识点」。派生值，但随阶段状态一起落库：
+   * 只放在回合响应里的话，刷新后阶段条能还原、「待验证 N 个」却消失（2026-12-12 走查）。
+   */
+  gapKcs?: string[];
+  /** 连续多少个主教学回合没有新增“独立证据 KC”（2026-12-19，用于证据缺口收束）；新证据到来时清零 */
+  evidenceGapTurns?: number;
   /** 本课各原因推进的累计次数 */
   advanceCounts: Partial<Record<LessonAdvanceReason, number>>;
   /** 最近一次推进；没推进过为 null */
@@ -124,6 +132,8 @@ export interface LessonPhaseState {
   scaffoldFaded?: boolean;
   /** 退场直测暴露盲区后触发的一次性支架临时回收 */
   scaffoldReclaimed?: boolean;
+  /** 原 Issue 409：close 阶段契约未达且终检通道已不可用时的**一次性**补证重开（close→检查阶段） */
+  contractRepairUsed?: boolean;
 }
 
 const MAX_ADVANCES = 64;
@@ -131,11 +141,46 @@ const MAX_ADVANCES = 64;
 export const LESSON_PHASE_TURN_CAP = 30;
 /** 一段最多讲几个教师回合（学生持续追问时不无限停留） */
 const BUILD_SEGMENT_TURN_CAP = 3;
-/** 收束阶段最多等几轮学生总结 */
-const CLOSE_TURN_CAP = 3;
+/** 收束阶段最多走几轮（机械上限；不再用“总结”语义猜时机，2026-12-17） */
+export const CLOSE_TURN_CAP = 3;
+/**
+ * 2026-12-19 证据缺口收束：dialogue 课堂连续这么多主教学回合没有新增独立证据 KC 时，
+ * 下一回合结束前由阶段机转入 close（不伪造 met；进入 close 后最多再走 CLOSE_TURN_CAP 轮）。
+ * 只对 dialogue profile 启用——full/compact 有检查点/终检的显式补证通道，不因此提前收束。
+ */
+export const EVIDENCE_GAP_CLOSE_TURNS = 8;
+
+export type CompletionHoldReason = 'awaiting-learner';
+
+/**
+ * 收束卡的结构 hold（2026-12-17 晚）。
+ *
+ * 这是机械的「老师本轮 control.awaitingLearnerResponse === true（明确还在等回答）」情况：
+ * 不在同一轮贴「这一节可以结了」，免得收束卡和未答问题同屏。它**不是**语义判断，
+ * 不猜学员懂没懂、是不是总结；也不作为课程合格的依据（2026-12-17 用户口径：代码不做
+ * 第二语义法官）。真正的「课有没有学会」要看 criteria 证据 / 独立 judge（P2），见
+ * REVERSE-AUDIT-20261217.md。
+ * 收束卡点现在是 close 且 phaseTurns>=CLOSE_TURN_CAP；若该轮老师仍 awaiting，再压这一轮
+ * （phaseTurns<=CLOSE_TURN_CAP），到 CLOSE_TURN_CAP+1 放行，保留 liveness 兜底。
+ * 终检刚通过（exitTicketJustPassed）或学员明确结束（endIntent）不压。
+ */
+export function completionHoldReason(input: {
+  awaitingLearnerResponse?: boolean;
+  exitTicketJustPassed?: boolean;
+  endIntent?: boolean;
+  phase?: string | null;
+  phaseTurns?: number;
+}): CompletionHoldReason | null {
+  if (input.exitTicketJustPassed === true || input.endIntent === true) return null;
+  if (input.phase !== 'close') return null;
+  if ((Number(input.phaseTurns) || 0) > CLOSE_TURN_CAP) return null;
+  if (input.awaitingLearnerResponse === true) return 'awaiting-learner';
+  return null;
+}
 
 const FULL_SEQUENCE: LessonPhase[] = ['orient', 'build', 'integrate', 'transfer', 'audit', 'close'];
 const COMPACT_SEQUENCE: LessonPhase[] = ['orient', 'build', 'transfer', 'close'];
+const DIALOGUE_SEQUENCE: LessonPhase[] = ['orient', 'build', 'transfer', 'close'];
 
 export const CHECK_PHASES: readonly LessonPhase[] = ['integrate', 'transfer', 'audit'];
 
@@ -230,8 +275,15 @@ export function normalizeLessonPhaseState(raw: unknown): LessonPhaseState | null
     ? record.segments.map((item, index) => normalizeSegment(item, index + 1)).filter((item): item is LessonSegment => !!item)
     : [];
   if (segments.length === 0) return null;
-  const profile: LessonProfile = record.profile === 'compact' || segments.length <= 1 ? 'compact' : 'full';
-  const sequence = profile === 'compact' ? COMPACT_SEQUENCE : FULL_SEQUENCE;
+  const profile: LessonProfile = record.profile === 'dialogue'
+    ? 'dialogue'
+    // P0-6：显式 full 必须被尊重——close repair 会把 compact 升回 full 重开 integrate（3 个检查槽）；
+    // 若这里仍按 segments.length<=1 强行压回 compact，integrate 不在 compact sequence 会被重置为
+    // build，单段课的 3 槽修复退化成 1 槽（多缺口仍死锁）。只有缺省/compact 时才用段数兜底。
+    : record.profile === 'full'
+      ? 'full'
+      : (record.profile === 'compact' || segments.length <= 1 ? 'compact' : 'full');
+  const sequence = sequenceOf(profile);
   const phase: LessonPhase = sequence.includes(record.phase) ? record.phase : 'build';
   return {
     version: 1,
@@ -252,13 +304,23 @@ export function normalizeLessonPhaseState(raw: unknown): LessonPhaseState | null
     targetedKcs: Array.isArray(record.targetedKcs)
       ? record.targetedKcs.filter((item): item is string => typeof item === 'string' && !!item.trim())
       : [],
+    // 随状态持久化的派生缺口（旧课堂没有该字段：读成空数组，下一回合会重新算出）
+    ...(Array.isArray(record.gapKcs)
+      ? {
+          gapKcs: record.gapKcs
+            .filter((item): item is string => typeof item === 'string' && !!item.trim())
+            .map((item) => item.trim()),
+        }
+      : {}),
     // 存量课堂没有这几项：按「没推进过」读回，不因缺字段判整份状态失效
     advanceCounts: normalizeAdvanceCounts(record.advanceCounts),
     lastAdvance: normalizeLastAdvance(record.lastAdvance),
     advances: normalizeAdvances(record.advances),
+    evidenceGapTurns: Math.max(0, Number(record.evidenceGapTurns) || 0),
     overloadDowngraded: record.overloadDowngraded === true,
     scaffoldFaded: record.scaffoldFaded === true,
     scaffoldReclaimed: record.scaffoldReclaimed === true,
+    contractRepairUsed: record.contractRepairUsed === true,
   };
 }
 
@@ -318,6 +380,8 @@ export interface LessonPhaseTurnContext {
   evidence: LessonEvidence[];
   segments: LessonSegment[];
   exploratory: boolean;
+  /** 认知对话模式（非 exam 拓扑默认开启）：自然对话建构与迁移，不强制弹 3+1 考核题卡 */
+  dialogueMode?: boolean;
   /** 本课已出现的教师可见文本 + 板面文字（点名检查用） */
   taughtText: string;
   /** 任务验收标准（收束时让学生对照） */
@@ -337,6 +401,9 @@ export interface LessonPhaseTurnContext {
   scaffoldFaded?: boolean;
   /** 学生在检验阶段显式请求“带我理一下/先讲讲”（触发一次性支架临时回收） */
   learnerReclaimRequested?: boolean;
+  /** 当前终检状态与已用次数（供 close 阶段判断终检通道是否还能补证；P0-6c） */
+  exitTicketState?: ExitTicket | null;
+  exitTicketAttempts?: number;
 }
 
 export type LessonCheckKind = 'integrate' | 'transfer' | 'audit';
@@ -359,7 +426,7 @@ export interface LessonPhaseTurnView {
    * skeleton 只有行列名 / partial 露到某一段 / full 全图
    */
   boardReveal: 'none' | 'whole' | 'skeleton' | 'partial' | 'full';
-  /** 收束阶段学生已给出总结：本轮进入课末终检 / 完成判定 */
+  /** 收束阶段走满 CLOSE_TURN_CAP 轮：本轮进入课末终检 / 完成判定 */
   completionDue: boolean;
   /** 给老师的阶段指令（注入本轮载荷尾部） */
   directive: string;
@@ -369,8 +436,9 @@ function initialLessonPhaseState(
   segments: LessonSegment[],
   exploratory: boolean,
   scaffoldFaded = false,
+  dialogueMode = false,
 ): LessonPhaseState {
-  const shouldFade = scaffoldFaded && !exploratory;
+  const shouldFade = scaffoldFaded && !exploratory && !dialogueMode;
   const initialAdvance: LessonPhaseAdvance | null = shouldFade
     ? {
         from: 'orient',
@@ -381,9 +449,12 @@ function initialLessonPhaseState(
         totalTurns: 0,
       }
     : null;
+  const profile: LessonProfile = dialogueMode
+    ? 'dialogue'
+    : (segments.length <= 1 ? 'compact' : 'full');
   return {
     version: 1,
-    profile: segments.length <= 1 ? 'compact' : 'full',
+    profile,
     exploratory,
     phase: shouldFade ? 'transfer' : 'orient',
     phaseTurns: 0,
@@ -399,13 +470,16 @@ function initialLessonPhaseState(
     advanceCounts: shouldFade ? { scaffold_faded: 1 } : {},
     lastAdvance: initialAdvance,
     advances: initialAdvance ? [initialAdvance] : [],
+    evidenceGapTurns: 0,
     overloadDowngraded: false,
     scaffoldFaded: shouldFade,
     scaffoldReclaimed: false,
+    contractRepairUsed: false,
   };
 }
 
 function sequenceOf(profile: LessonProfile): LessonPhase[] {
+  if (profile === 'dialogue') return DIALOGUE_SEQUENCE;
   return profile === 'compact' ? COMPACT_SEQUENCE : FULL_SEQUENCE;
 }
 
@@ -427,10 +501,9 @@ function nextPhaseOf(state: LessonPhaseState, phase: LessonPhase): LessonPhase {
   return sequence[Math.min(sequence.length - 1, at + 1)];
 }
 
-function isSubstantiveSummary(message: string): boolean {
-  const text = String(message || '').replace(/[^\p{L}\p{N}]/gu, '');
-  return text.length >= 12;
-}
+// 2026-12-17 晚（逆序调查后）：原 `isSubstantiveSummary` 长度>=12 哨兵已删除。
+// 它不判语义，却驱动 transfer→close 与 completionDue；现在两个推进都只看机械的回合上限，
+// 不再根据学员一句话的长度猜“总结/想结束”。真正的完成语义由教师 control / 独立 judge（P2）负责。
 
 /**
  * 本轮检查考核哪个核心知识点：契约缺口里**还没考过**的第一个（按契约顺序）。
@@ -438,6 +511,22 @@ function isSubstantiveSummary(message: string): boolean {
  * 同样没考过的里面，**这节课讲到过的优先**——没讲过的点出题就是考没教过的东西；
  * 缺口全都考过了（都在补测）→ 回到第一个缺口。
  */
+/**
+ * 缺口 = 契约核心 KC 里没有独立证据的那些。
+ * 单列成函数，是因为提交小测的那一回合：阶段视图在看到判分之前算过一次 gapKcs，
+ * 落库时若照抄，学生刚答对的点仍会挂在「待自测」上（2026-12-12 实测：最后一题答对，
+ * 反馈写「已学会」、阶段条仍写「待自测 1 个」）。落库要用判分后的 contractEvaluation 重算。
+ */
+export function gapKcsFromEvaluation(
+  contract: { coreKcs?: Array<{ name: string }> } | null | undefined,
+  evaluation: { independentKcs?: string[] } | null | undefined,
+): string[] {
+  const independent = new Set((evaluation?.independentKcs ?? []).map((name) => name.trim()));
+  return (contract?.coreKcs ?? [])
+    .map((kc) => kc.name)
+    .filter((name) => !independent.has(name.trim()));
+}
+
 function pickTargetKc(gapKcs: string[], targetedKcs: string[], taughtText: string): string | null {
   if (gapKcs.length === 0) return null;
   const fresh = gapKcs.filter((name) => !targetedKcs.includes(name));
@@ -485,13 +574,26 @@ export function resolveLessonPhaseTurn(
 ): LessonPhaseTurnView | null {
   if (!previous) {
     if (ctx.teachingTurns > 0) return null;
-    previous = initialLessonPhaseState(ctx.segments, ctx.exploratory, ctx.scaffoldFaded === true);
+    previous = initialLessonPhaseState(
+      ctx.segments,
+      ctx.exploratory,
+      ctx.scaffoldFaded === true,
+      ctx.dialogueMode === true,
+    );
   }
 
   let state: LessonPhaseState = { ...previous };
   const skip = ctx.learnerSkipRequested && !ctx.isResume;
   const forcedClose = ctx.forcedClose === true;
   let advanceReason: LessonAdvanceReason | null = null;
+
+  // 契约评估只读取 contract/evidence/teachingTurns，与阶段推进无关：提前算好，供 close 补证判断复用。
+  const evaluation = ctx.contract
+    ? evaluateLessonContract({ contract: ctx.contract, evidence: ctx.evidence, teachingTurns: ctx.teachingTurns })
+    : null;
+  const coreKcs = (ctx.contract?.coreKcs ?? []).map((kc) => kc.name);
+  const gapKcs = gapKcsFromEvaluation(ctx.contract, evaluation);
+  const untaughtKcs = coreKcs.filter((name) => !isKcMentioned(name, ctx.taughtText));
 
   const advanceFrom = (phase: LessonPhase): LessonPhaseState => {
     const next = nextPhaseOf(state, phase);
@@ -504,6 +606,17 @@ export function resolveLessonPhaseTurn(
   } else if (!ctx.isResume && ctx.endIntent && state.phase !== 'close') {
     state = enterPhase(state, 'close', state.segment);
     advanceReason = 'end_intent';
+  } else if (
+    !ctx.isResume
+    && state.profile === 'dialogue'
+    && state.phase !== 'close'
+    && gapKcs.length > 0
+    && (Number(state.evidenceGapTurns) || 0) >= EVIDENCE_GAP_CLOSE_TURNS
+  ) {
+    // 证据缺口专用收束（2026-12-19）：dialogue 用对话独立证据；连续多轮没有新增证据时不无限聊，
+    // 转入 close 由老师做“待验证点 + 下节怎么办”的收束。met 仍由合同如实计算，绝不伪造。
+    state = enterPhase(state, 'close', state.segment);
+    advanceReason = 'evidence_gap_cap';
   } else {
     if (!ctx.isResume && ctx.inSessionOverload === true && state.profile === 'full' && !state.overloadDowngraded) {
       state = { ...state, profile: 'compact', overloadDowngraded: true };
@@ -516,7 +629,46 @@ export function resolveLessonPhaseTurn(
       }
     }
     if (advanceReason !== 'overload_downgrade') {
-      if (state.phase === 'orient') {
+      // 原 Issue 409：close 阶段契约未达，且终检通道已不能再补证（已通过但仍缺 KC /
+      // 失败次数用尽 / 超时一直发不出题）→ 一次性重开补证，避免 close 不可逆锁死。
+      // 2026-12-22：dialogue 没有终检槽位，但硬契约门后 close+met=false 会让学员卡在
+      // 「老师已收束 / 本节还差练习」——允许同样的一次补证重开（只修一次），
+      // 让「继续练习」真的能再开一轮；不会无限循环。
+      const exitTicketUnavailable = state.profile === 'dialogue' || (
+        ctx.exitTicketState?.status === 'passed'
+        || (ctx.exitTicketState?.status === 'failed'
+          && (Number(ctx.exitTicketAttempts) || 0) >= MAX_EXIT_TICKET_ATTEMPTS)
+        || (ctx.exitTicketState == null && state.phaseTurns >= CLOSE_TURN_CAP + 1)
+      );
+      const needsContractRepair = state.phase === 'close'
+        && state.contractRepairUsed !== true
+        // 2026-12-16：过载降级是系统主动放宽课内负荷的合法信号——不能再借 close 补证把
+        // 已降为 compact 的课升回 full（会重新加回 integrate/audit 检查槽，抵消负荷保护），
+        // 也不再重开 transfer。由 lesson-contract 的过载放宽口径 + finalize 门同源认账。
+        && state.overloadDowngraded !== true
+        && ctx.contract != null
+        && evaluation != null
+        && evaluation.met === false
+        && ctx.exitTicketState?.status !== 'pending'
+        && exitTicketUnavailable
+        && !ctx.isResume
+        && !ctx.endIntent
+        && !ctx.forcedClose
+        && state.totalTurns < LESSON_PHASE_TURN_CAP;
+      if (needsContractRepair) {
+        // 缺口 >1 个 KC（compact 只有 1 个 transfer 检查槽）时升回 full 并重开 integrate：
+        // integrate→transfer→audit 共 3 个检查槽；否则只重开 transfer。contractRepairUsed
+        // 保证只发生一次（之后必停在 close），不会无限循环。过载降级的课不走本分支（见上）。
+        const neededKcs = new Set([...(evaluation!.missingKcs || []), ...gapKcs]);
+        const escalateToFull = state.profile === 'compact' && neededKcs.size > 1;
+        const repairEntry: LessonPhase = escalateToFull ? 'integrate' : 'transfer';
+        state = {
+          ...enterPhase(state, repairEntry, state.segments.length),
+          ...(escalateToFull ? { profile: 'full' as const } : {}),
+          contractRepairUsed: true,
+        };
+        advanceReason = 'contract_repair';
+      } else if (state.phase === 'orient') {
         // 困惑不消耗点名的唯一一轮：学生说「不知道/啥意思」时先在点名里把材料摆出来，
         // 下一轮再进入建构（最多多留一轮，phaseTurns>=2 强制推进，避免卡在点名）。
         if (!ctx.isResume
@@ -526,7 +678,7 @@ export function resolveLessonPhaseTurn(
           // 原因在改写 state 之前取：enterPhase 会把 phaseTurns 清零
           advanceReason = skip ? 'learner_skip' : (state.phaseTurns >= 2 ? 'orient_cap' : 'orient_done');
           state = skip
-            ? enterPhase(state, state.profile === 'compact' ? 'transfer' : 'integrate', state.segments.length)
+            ? enterPhase(state, state.profile === 'compact' || state.profile === 'dialogue' ? 'transfer' : 'integrate', state.segments.length)
             : enterPhase(state, 'build', 1);
         }
       } else if (state.phase === 'build') {
@@ -534,7 +686,7 @@ export function resolveLessonPhaseTurn(
           && ctx.anchor?.learnerBaseline === 'novice'
           && state.phaseTurns < 2;
         if (!ctx.isResume && skip) {
-          state = enterPhase(state, state.profile === 'compact' ? 'transfer' : 'integrate', state.segments.length);
+          state = enterPhase(state, state.profile === 'compact' || state.profile === 'dialogue' ? 'transfer' : 'integrate', state.segments.length);
           advanceReason = 'learner_skip';
         } else if (!ctx.isResume && !holdNoviceCompact && (state.phaseTurns >= BUILD_SEGMENT_TURN_CAP || state.segmentDone)) {
           // 模型自己说「讲完了」记 segment_done（它的主动收段）；没说讲完却到了回合上限才是被推走
@@ -542,6 +694,15 @@ export function resolveLessonPhaseTurn(
           state = state.segment < state.segments.length
             ? enterPhase(state, 'build', state.segment + 1)
             : advanceFrom('build');
+        }
+      } else if (state.profile === 'dialogue' && state.phase === 'transfer') {
+        // 认知对话模式的迁移阶段：在自然对话里完成 1–2 轮新情境迁移/反例碰撞后自然收束，不走强制题卡
+        if (state.totalTurns >= LESSON_PHASE_TURN_CAP) {
+          state = enterPhase(state, 'close', state.segments.length);
+          advanceReason = 'turn_cap';
+      } else if (!ctx.isResume && state.phaseTurns >= 2) {
+          advanceReason = 'segment_done';
+          state = advanceFrom('transfer');
         }
       } else if (CHECK_PHASES.includes(state.phase)) {
         if (state.totalTurns >= LESSON_PHASE_TURN_CAP) {
@@ -581,14 +742,8 @@ export function resolveLessonPhaseTurn(
 
   const segmentCount = state.segments.length;
   const inCheck = CHECK_PHASES.includes(state.phase) ? state.phase as LessonCheckKind : null;
-  const evaluation = ctx.contract
-    ? evaluateLessonContract({ contract: ctx.contract, evidence: ctx.evidence, teachingTurns: ctx.teachingTurns })
-    : null;
-  const independent = new Set((evaluation?.independentKcs ?? []).map((name) => name.trim()));
-  const coreKcs = (ctx.contract?.coreKcs ?? []).map((kc) => kc.name);
-  const gapKcs = coreKcs.filter((name) => !independent.has(name.trim()));
-  const untaughtKcs = coreKcs.filter((name) => !isKcMentioned(name, ctx.taughtText));
-  const emitCheckpoint = inCheck !== null
+  const emitCheckpoint = state.profile !== 'dialogue'
+    && inCheck !== null
     && state.checksInPhase === 0
     && !ctx.isSubmission
     && !ctx.isResume
@@ -612,9 +767,9 @@ export function resolveLessonPhaseTurn(
           ? 'full'
           : 'partial';
 
-  const completionDue = state.phase === 'close'
-    && (state.phaseTurns >= CLOSE_TURN_CAP
-      || (state.phaseTurns >= 1 && !ctx.isResume && isSubstantiveSummary(ctx.studentMessage)));
+  // 只有机械的收束轮数上限：close 阶段走满 CLOSE_TURN_CAP 轮才 completionDue。
+  // 不再从学员消息长度推导“已经给出总结”。
+  const completionDue = state.phase === 'close' && state.phaseTurns >= CLOSE_TURN_CAP;
 
   const directive = buildDirective(state, {
     inCheck,
@@ -666,6 +821,32 @@ function buildDirective(
       : '板上是一整块图（不按段露出）：指板只指本段对应的部位，其它部位不要展开。';
 
   if (state.phase === 'orient') {
+    if (state.profile === 'dialogue') {
+      const anchor = ctx.anchor;
+      const anchorLine = anchor?.mainQuestion ? `本节核心主题：「${anchor.mainQuestion}」。` : '';
+      if (ctx.learnerConfused === true) {
+        return [
+          head,
+          anchorLine,
+          '【认知对话·先讲透再聊】学生现在对背景或问题本身没储备、发懵。**本轮严禁再追问、严禁抛选择题或让人盲猜！**',
+          '本轮先当一个耐心的真人好老师，用 4–6 句大白话做三件事：',
+          '① 先说清**为什么要学这件事**——它在整门学科/现实生活里解决什么真困惑（给足意义感，不要上来就拆零碎例句）；',
+          '② 直接把本节最核心的一个道理或概念讲清楚，配 1 个贴近生活的小例子帮他建立画面感；',
+          '③ 收尾只留一句**零压力的轻松确认**（如「这层意思听下来顺一些了吗？哪块觉得抽象随时说」），不要立刻出题考他。',
+          '本轮对话自足，不要指着左边板书说「看图/看那个圆/看虚线」。',
+        ].filter(Boolean).join('\n');
+      }
+      return [
+        head,
+        anchorLine,
+        '【认知对话·立意引入】不要上来就考学生或甩一堆零碎例句让人盲猜，也不要照念后台知识点短标签。',
+        '用 4–6 句自然平实的中文完成三件事：',
+        '① **先立意义与全局位置**：用 1–2 句大白话讲清本节在整门学问里回答什么核心问题、搞懂它对看懂现实有什么用；',
+        '② **直接给出第一块扎实的讲解与具象例子**：把核心视角先亮出来讲清（零基础学习者需要储备，不要藏着机制逼着猜）；',
+        '③ **温和开启对话**：收尾抛一个零压力、好开口的开放式聊点（如「说到这儿，你脑子里有没有浮现一个类似的场景，或者哪一点让你觉得有点意外？」），不要用二选一猜题或审讯式追问。',
+        '本轮对话自足，不强制依赖左侧板书，更不得编造板上没有的图形/连线。',
+      ].filter(Boolean).join('\n');
+    }
     if (ctx.learnerConfused === true) {
       // 困惑回退（2026-11-27 真课）：学生说「我都不知道是什么事情啊」，老师给完背景仍在问
       // 「没有连接词还有没有结论」这种抽象题——他连要拆的句子都没见过。本轮不考预测，
@@ -708,6 +889,26 @@ function buildDirective(
   }
 
   if (state.phase === 'build') {
+    if (state.profile === 'dialogue') {
+      const title = segmentTitle(state, state.segment);
+      const anchorCue = ctx.anchor?.mainQuestion ? `本节核心主题：「${ctx.anchor.mainQuestion}」。` : '';
+      return [
+        head,
+        `本段聚焦：「${title}」`,
+        anchorCue,
+        ctx.learnerConfused === true
+          ? '【学生刚说没明白/不知道】先接住他的困惑，放慢节奏换一个更贴近日常生活的比喻或例子把这一块**彻底讲透**（5–8 句）。**本轮严禁讲完立刻又抛一道新题/新例句考他！** 收尾只需温柔确认「这样顺一点了吗，还是哪一步还有点绕？」，把呼吸感还给学习者。'
+          : '① **扎实讲透，不敷衍**：用 5–8 句自然流畅的话，把本段的核心道理、为什么会这样、以及它跟现实生活的联系讲明白（零基础时把背景铺足，不要 2 句话草草收尾就甩题）；',
+        ctx.learnerConfused === true
+          ? ''
+          : '② **自然对话，不审讯、不跳题**：不要强行要求「猜下一段会怎样」或「按零件逐句过堂 D 句」；可以结合生活现象轻轻问一句学习者的真实感受、经验或疑惑，如果本段刚讲完一个大块道理，也可以以一句轻松的确认收尾。',
+        '本轮对话自足：不要硬指左侧板书，更严禁提及板上不存在的圆、虚线或格子；不出小测（emitCheckpoint=false）。',
+        untaughtKcs.length > 0 && state.segment >= state.segments.length
+          ? `这是最后一段探讨，若前面还没自然聊到，请把「${untaughtKcs.join('、')}」融进讲解里带清。`
+          : '',
+        '学生仍在追问或还没听懂本段时 control.segmentDone 设 false（留在本段讲透再走）；本段确实聊透了再设 true。',
+      ].filter(Boolean).join('\n');
+    }
     const title = segmentTitle(state, state.segment);
     const rowsInSegment = state.segments[state.segment - 1]?.rows?.length ?? 0;
     const nextTitle = state.segment < state.segments.length ? segmentTitle(state, state.segment + 1) : '';
@@ -724,8 +925,8 @@ function buildDirective(
         : state.segment % 3 === 2
           ? '让他用自己的话把这一段压成一句（限一句，不超过 30 字）；'
           : '给一个换了对象或条件的小例子，让他判断这一步还成不成立；';
-    const anchorCue = ctx.anchor?.criteria?.length
-      ? `本节要帮学生真正搞懂「${ctx.anchor.mainQuestion}」，过关标准：${ctx.anchor.criteria.map((c) => c.text).join('；')}。`
+    const anchorCue = ctx.anchor?.mainQuestion
+      ? `本节要帮学生真正搞懂「${ctx.anchor.mainQuestion}」。`
       : '';
     return [
       head,
@@ -758,6 +959,15 @@ function buildDirective(
         ? '【支架临时回收】学生跳过讲解直测时暴露了盲区：本轮只针对刚暴露的卡点做 1 轮精准微补（不从头重讲），补完立刻交回检验。'
         : '',
     ].filter(Boolean).join('\n');
+  }
+
+  if (state.profile === 'dialogue' && state.phase === 'transfer') {
+    return [
+      head,
+      '【认知对话·迁移碰撞】本轮不弹题卡、不做判卷（emitCheckpoint=false）。',
+      '用自然聊天口吻，把刚建立的核心视角带进一个贴近生活/文本的新情境，或者抛出一个常见误解/反例，请学习者用自己的话谈谈他怎么看、依据是什么。',
+      '若学生已经给出了有理有据的解释或迁移，先正面肯定他看清了哪一层，再顺势回应或轻轻追问一个边界视角；不要把对话变成选择题考试。',
+    ].join('\n');
   }
 
   if (inCheck) {
@@ -822,7 +1032,7 @@ function buildDirective(
   if (completionDue) {
     return [
       head,
-      '学生已经给出总结：用 1–2 句回应（点出最扎实的一处、最该再练的一处），然后照系统安排进行结课（如附带终检题，不要再追加别的问题）；不要自己宣布任务完成。',
+      '收束阶段已到：用 1–2 句回应（点出最扎实的一处、最该再练的一处），然后照系统安排进行结课（如附带终检题，不要再追加别的问题）；不要自己宣布任务完成。',
     ].join('\n');
   }
   // 学生要离开（结束意图）：不要再要求总结/作答（2026-11-26 A5 实录：学生说「今天就到这里，谢谢」，
@@ -836,6 +1046,13 @@ function buildDirective(
       '不要再要求他做总结、答题或补一句复述；一句话回应本课最扎实的一处，给一句带得走的判据 + 一个具体下一步，干净收束。',
       '不要自己宣布任务完成。',
     ].filter(Boolean).join('\n');
+  }
+  if (state.profile === 'dialogue') {
+    return [
+      head,
+      '【认知对话·自然收束】邀请学习者用自己的话说说这节课最受启发的一个视角，或者还有哪处想接着追问；不念验收标准清单，不发选择题终检。',
+      '老师不代答、不补充长篇讲义；等学习者说完后温和收口。',
+    ].join('\n');
   }
   const criteriaLine = ctx.anchor?.criteria?.length
     ? ctx.anchor.criteria.map((c) => c.text).join('；')
@@ -899,7 +1116,7 @@ export function settleLessonPhase(state: LessonPhaseState, outcome: LessonPhaseT
 }
 
 /** 给前端/管理端看的阶段摘要（随回合响应与 detail 下发）。 */
-export function lessonPhaseSummary(view: LessonPhaseTurnView | null): Record<string, any> | null {
+export function lessonPhaseSummary(view: LessonPhaseTurnView | null): Record<string, unknown> | null {
   if (!view) return null;
   return {
     phase: view.state.phase,

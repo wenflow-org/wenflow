@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../../config/database';
 import telemetryPrisma from '../../../config/telemetry-database';
 import { resolvePathTopologyPolicy } from '../path-topology-policy';
@@ -45,6 +44,54 @@ import { readRecord } from '../../materials/material-store';
 import { resolvePathKcStatus } from '../path-kc-status';
 import type { PathSceneFraming, PathStageTraceItem } from '../learning.types';
 
+type PathViewTask = {
+  id: string;
+  title?: string | null;
+  status?: string | null;
+  knowledgeType?: string | null;
+  cognitiveLevel?: string | null;
+  displayLabel?: string | null;
+  learningObjectives?: string | null;
+  linkedConceptId?: string | null;
+  linkedConceptName?: string | null;
+  coreConcept?: string | null;
+  transferable?: boolean | null;
+  annotationConfidence?: number | null;
+};
+
+type PathViewMilestone = {
+  id: string;
+  stageNumber?: number | null;
+  title?: string | null;
+  goal?: string | null;
+  coreConceptId?: string | null;
+  coreConceptName?: string | null;
+  subtasks?: PathViewTask[] | null;
+};
+
+type PathViewPath = {
+  aiPromptTemplate?: string | null;
+  userId?: string;
+  milestones?: PathViewMilestone[] | null;
+};
+
+type PathViewMilestoneWithMinutes = Omit<PathViewMilestone, 'subtasks'> & {
+  coreConceptId: string | null;
+  coreConceptName: string | null;
+  coreConceptDescription: string | null;
+  coreConceptSource: 'linked-concept' | 'fallback-text' | 'missing';
+  subtasks: Array<PathViewTask & {
+    actualMinutes: number | null;
+    hasTeachingWrapup: boolean;
+    latestTeachingSessionAt: string | null;
+    latestWrapupStatus: string | null;
+  }>;
+};
+
+type PathViewWithActualMinutes<T extends PathViewPath> = Omit<T, 'milestones'> & {
+  milestones: PathViewMilestoneWithMinutes[];
+};
+
 /** 路径详情里的资料章节数要和「资料库」同口径：
  *  prompt sections 是切分块（一份 5 章的卷子会变 24 块），不能当章节数。
  *  这里按 materialId 回填资料库原始锚点标题，前端用共享清洗函数去重/滤英文后计数。 */
@@ -67,7 +114,7 @@ export function attachMaterialChapterHeadings<T extends { materialId?: string | 
   });
 }
 
-export function buildPathProcessDetail(path: any) {
+export function buildPathProcessDetail(path: PathViewPath) {
   const parsedTemplate = parsePathPromptTemplate(path.aiPromptTemplate || null);
   const generationStatus = parsePathGenerationStatus(path.aiPromptTemplate || null);
   const sceneFraming = parsedTemplate?.sceneFraming && typeof parsedTemplate.sceneFraming === 'object'
@@ -102,7 +149,7 @@ export function buildPathProcessDetail(path: any) {
       title: item.title,
     });
   });
-  const milestoneConcepts = (path.milestones || []).map((milestone: any, index: number) => {
+  const milestoneConcepts = (path.milestones || []).map((milestone, index) => {
     const stageNumber = Number.isFinite(Number(milestone?.stageNumber)) ? Number(milestone.stageNumber) : index + 1;
     const binding = milestoneConceptBindingMap.get(stageNumber);
     const resolvedMilestoneConcept = resolveMilestoneConcept(
@@ -119,8 +166,8 @@ export function buildPathProcessDetail(path: any) {
   });
   // 概念 Map 建一次供全部任务复用（旧口径每任务重建整张 Map）
   const taskConceptMap = buildConceptMap(cognitiveDesign);
-  const taskProfiles = (path.milestones || []).flatMap((milestone: any) =>
-    (milestone.subtasks || []).map((task: any) => ({
+  const taskProfiles = (path.milestones || []).flatMap((milestone) =>
+    (milestone.subtasks || []).map((task) => ({
       ...resolveTaskConcept(task.linkedConceptId || task.coreConcept, cognitiveDesign, task.linkedConceptName || task.coreConcept, taskConceptMap),
       taskId: task.id,
       milestoneId: milestone.id,
@@ -140,8 +187,8 @@ export function buildPathProcessDetail(path: any) {
     suspiciousDomain: isSuspiciousCognitiveDomain(cognitiveDesign?.cognitiveDomain),
     suspiciousConcepts: Array.isArray(cognitiveDesign?.coreConcepts)
       ? cognitiveDesign.coreConcepts
-          .filter((concept: any) => isSuspiciousCoreConceptName(concept?.name))
-          .map((concept: any) => ({ id: concept.id, name: concept.name }))
+          .filter((concept) => isSuspiciousCoreConceptName(concept?.name))
+          .map((concept) => ({ id: concept.id, name: concept.name }))
       : [],
   };
 
@@ -492,7 +539,7 @@ export function getPathLearningAccessState(
   };
 }
 
-export function getPathSceneSummary(raw: string | null, fallbackMilestones?: any[]): Record<string, any> | null {
+export function getPathSceneSummary(raw: string | null, fallbackMilestones?: Array<{ subtasks?: unknown }>): Record<string, unknown> | null {
   const generationScene = parsePathGenerationStatus(raw)?.scene;
   if (generationScene && typeof generationScene === 'object') {
     return generationScene;
@@ -504,14 +551,17 @@ export function getPathSceneSummary(raw: string | null, fallbackMilestones?: any
     : null;
   const milestoneCount = Array.isArray(fallbackMilestones) ? fallbackMilestones.length : undefined;
   const taskCount = Array.isArray(fallbackMilestones)
-    ? fallbackMilestones.reduce((sum: number, milestone: any) => sum + ((milestone?.subtasks || []).length), 0)
+    ? fallbackMilestones.reduce((sum: number, milestone) => {
+        const subtasks = Array.isArray(milestone?.subtasks) ? milestone.subtasks : [];
+        return sum + subtasks.length;
+      }, 0)
     : undefined;
 
   return buildSceneSummaryFromFraming(sceneFraming, milestoneCount, taskCount);
 }
 
 /** 把完成课堂的真实分钟（终态取 duration，进行中按活跃估算）挂到任务视图上 */
-export async function attachActualMinutesToPath(path: any): Promise<any> {
+export async function attachActualMinutesToPath<T extends PathViewPath>(path: T): Promise<PathViewWithActualMinutes<T>> {
   const milestones = path?.milestones || [];
   const cognitiveDesign = parsePathCognitiveDesign(path?.aiPromptTemplate || null);
   const milestoneConceptBindings = parsePathMilestoneConceptBindings(path?.aiPromptTemplate || null);
@@ -522,11 +572,11 @@ export async function attachActualMinutesToPath(path: any): Promise<any> {
       title: item.title,
     });
   });
-  const allSubtasks = milestones.flatMap((milestone: any) => milestone.subtasks || []);
-  const taskIds = allSubtasks.map((task: any) => task.id).filter(Boolean);
+  const allSubtasks = milestones.flatMap((milestone) => milestone.subtasks || []);
+  const taskIds = allSubtasks.map((task) => task.id).filter(Boolean);
 
   if (taskIds.length === 0) {
-    return path;
+    return path as unknown as PathViewWithActualMinutes<T>;
   }
 
   const sessions = await prisma.teaching_sessions.findMany({
@@ -571,7 +621,7 @@ export async function attachActualMinutesToPath(path: any): Promise<any> {
 
   return {
     ...path,
-    milestones: milestones.map((milestone: any, index: number) => {
+    milestones: milestones.map((milestone, index) => {
       const stageNumber = Number.isFinite(Number(milestone?.stageNumber)) ? Number(milestone.stageNumber) : index + 1;
       const milestoneConcept = resolveMilestoneConcept(
         milestone?.coreConceptId || milestoneConceptBindingMap.get(stageNumber)?.coreConcept || null,
@@ -585,7 +635,7 @@ export async function attachActualMinutesToPath(path: any): Promise<any> {
         coreConceptName: milestoneConcept.coreConceptName,
         coreConceptDescription: milestoneConcept.coreConceptDescription,
         coreConceptSource: milestoneConcept.conceptSource,
-        subtasks: (milestone.subtasks || []).map((task: any) => ({
+        subtasks: (milestone.subtasks || []).map((task) => ({
           ...task,
           actualMinutes: actualMinutesMap.get(task.id) ?? null,
           hasTeachingWrapup: latestSessionAtMap.has(task.id),
@@ -594,6 +644,6 @@ export async function attachActualMinutesToPath(path: any): Promise<any> {
         })),
       };
     }),
-  };
+  } as PathViewWithActualMinutes<T>;
 }
 

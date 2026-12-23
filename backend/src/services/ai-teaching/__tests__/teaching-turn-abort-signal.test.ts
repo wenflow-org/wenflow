@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 175-3：教学回合 wall-clock 超时必须能真正取消底层调用。
  *
@@ -9,6 +8,9 @@
  * 本用例跑真实引擎链（只 mock 外部协作者），让教学回合的 executeSkill 永不 resolve 模拟模型挂起，
  * 断言：超时后传给 executeSkill 的 abortSignal 为 aborted，且 releaseOperation 发生时底层已取消。
  */
+
+// 真实 processStudentMessage 多回合链路；单条 2–6s，默认 10s 在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()
@@ -86,7 +88,7 @@ jest.mock('../../memory/memory-trace.service', () => ({
 jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
 }))
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
 }))
 jest.mock('../TeachingOperationLeaseGuard', () => ({
@@ -110,10 +112,10 @@ jest.mock('../teaching-checkpoint', () => {
   const actual = jest.requireActual('../teaching-checkpoint')
   return {
     ...actual,
-    recordCheckpointResultEvidence: (...args: any[]) => mockRecordCheckpointEvidence(...(args as [])),
-    recordCheckpointAttemptEvidence: (...args: any[]) => mockRecordCheckpointAttemptEvidence(...(args as [])),
-    recordAnchorProbeResult: (...args: any[]) => mockRecordAnchorProbeResult(...(args as [])),
-    resolveAnchorProbeTarget: (...args: any[]) => mockResolveAnchorTarget(...(args as [])),
+    recordCheckpointResultEvidence: (...args: unknown[]) => mockRecordCheckpointEvidence(...(args as unknown as [])),
+    recordCheckpointAttemptEvidence: (...args: unknown[]) => mockRecordCheckpointAttemptEvidence(...(args as unknown as [])),
+    recordAnchorProbeResult: (...args: unknown[]) => mockRecordAnchorProbeResult(...(args as unknown as [])),
+    resolveAnchorProbeTarget: (...args: unknown[]) => mockResolveAnchorTarget(...(args as unknown as [])),
   }
 })
 
@@ -141,7 +143,7 @@ function sessionRecord(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function claim(session: any) {
+function claim(session: ReturnType<typeof sessionRecord>) {
   return { operationId: 'op-1', session, messagesBaseCount: session.messages.length };
 }
 
@@ -201,6 +203,8 @@ describe('教学回合超时取消（175-3）', () => {
     });
     const rejection = expect(pending).rejects.toThrow('TEACHING_TURN_TIMEOUT');
     // 阈值 300s（对齐 defaultRequestTimeoutMs）
+    await jest.advanceTimersByTimeAsync(300_001);
+    // 进入 withTimeoutSignal 前的真实异步准备可能在该轮 fake-clock 推进后才结束；再推进一轮让 300s 计时器真正触发
     await jest.advanceTimersByTimeAsync(300_001);
     await rejection;
 

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 健康中心（基准体系版）服务测试
  *
  * 1. 聚合结构：每项携带基准元数据（base/semantics/severity/action 枚举合法），
@@ -16,13 +16,14 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   buildHealthCenterReport,
+  collectHealthCenterScan,
   getHealthCenterReport,
   resetHealthCenterCache,
   runHealthCenterFix,
   HEALTH_CENTER_FIXABLE_IDS,
   type HealthCenterDbAdapter,
   type HealthCenterFixDeps,
-} from '../health-center.service';
+} from '../platform/health-center.service';
 
 const BASE_ENUM = [
   'file:core.yaml',
@@ -180,7 +181,9 @@ describe('健康中心聚合（基准体系版）', () => {
     const runtime = byId.get('runtime-prompt')!;
     expect(runtime.semantics).toBe('runtime-info');
     expect(runtime.base).toBe('runtime');
-    expect(runtime.severity).toBe('info');
+    // 2026-12-21：无漂移时是 ok（不是常驻 info）；有漂移时才升级为 warn（见下方用例）
+    expect(runtime.severity).toBe('ok');
+    expect(runtime.status).toBe('none');
 
     // baseline-drift 各项 action 归属：可修 4 项，人工 2 项（contract-parity/yaml）。
     // params-consistency 2026-09-29 重分类为 consistency（core↔definition 镜像比对，无方向性）
@@ -253,6 +256,35 @@ describe('健康中心聚合（基准体系版）', () => {
     expect(ageDays).toBeLessThan(7.1)
   })
 
+  it('运行时漂移有读数 → warn + observed（计入异常，不再按 info 只读观测放过）', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      { agentId: 'skill:goal-conversation', createdAt: new Date() },
+      { agentId: 'skill:goal-conversation', createdAt: new Date() },
+    ])
+    const db: HealthCenterDbAdapter = { ...EMPTY_DB, prompt_call_logs: { findMany } }
+    resetHealthCenterCache()
+    const report = await buildHealthCenterReport(db)
+    const runtime = report.items.find((i) => i.id === 'runtime-prompt')!
+    expect(runtime.count).toBe(2)
+    expect(runtime.status).toBe('observed')
+    expect(runtime.severity).toBe('warn')
+    expect(runtime.semantics).toBe('runtime-info')
+    expect(runtime.detail[0]).toContain('skill:goal-conversation ×2')
+  })
+
+  it('运行时漂移查询失败（unavailable）保持 info + 未判定，不计入 ok', async () => {
+    const db: HealthCenterDbAdapter = {
+      ...EMPTY_DB,
+      prompt_call_logs: { findMany: jest.fn().mockRejectedValue(new Error('telemetry down')) },
+    }
+    resetHealthCenterCache()
+    const report = await buildHealthCenterReport(db)
+    const runtime = report.items.find((i) => i.id === 'runtime-prompt')!
+    expect(runtime.status).toBe('unavailable')
+    expect(runtime.severity).toBe('info')
+    expect(runtime.count).toBe(0)
+  })
+
   it('术语统一：漂移三义在健康区 label 上区分（契约漂移 / W4 漂移 / 运行时漂移）', async () => {
     const report = await buildHealthCenterReport(EMPTY_DB);
     const byId = new Map(report.items.map((item) => [item.id, item]));
@@ -323,6 +355,24 @@ describe('健康中心一键修复（POST /fix 分支）', () => {
     expect(deps.ensureCoreAgentPromptsSync).not.toHaveBeenCalled();
     expect(deps.syncAllFieldRoutings).not.toHaveBeenCalled();
     expect(db.node_config_changes.create).not.toHaveBeenCalled();
+  });
+
+  it('ACTIVE 查询只取基线行（variant: null），不吃 A/B 实验臂行', async () => {
+    await collectHealthCenterScan(EMPTY_DB);
+    expect(EMPTY_DB.agent_prompts.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'ACTIVE', variant: null },
+    }));
+  });
+
+  it('全部 manual 项都返回 409 + 人工指引（含 orchestration-steps）', async () => {
+    for (const id of ['contract-parity', 'orchestration-steps', 'yaml-crosscheck', 'params-consistency', 'fields-sync', 'w1-active', 'w2-registration', 'w3-wiring']) {
+      const result = await runHealthCenterFix({ db: EMPTY_DB, id, deps: makeDeps(), backupsRoot: tempBackupRoot() });
+      expect(result.ok).toBe(false);
+      if (result.ok === false) {
+        expect(result.status).toBe(409);
+        expect(result.fixHint).toBeTruthy();
+      }
+    }
   });
 
   it('consistency 项（fields-sync/w1/w2/w3）→ 409 + 人工指引', async () => {

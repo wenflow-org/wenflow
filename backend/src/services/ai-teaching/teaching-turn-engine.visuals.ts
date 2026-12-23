@@ -1,112 +1,37 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../background-task-tracker.service';
-import { executeSkill, peerAgentDefinition } from '../../skills';
-import { teachingTurnAgentDefinition } from '../../skills/teaching-turn';
-import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
-import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
-import { teachingSessionRepository, type TeachingImage, type TeachingDiagram, type TeachingFigure } from './TeachingSessionRepository';import { } from './KnowledgeStateService';
-import { peerTriggerService } from './PeerTriggerService';
-import { buildTeachingScenarioContext, } from './TeachingContextBuilder';
+import { } from './KnowledgeStateService';
+import { countPreviousTeachingAssistantTurns, countTeachingAssistantTurns, mainAssistantMessages } from './teaching-main-transcript';
 import {
-  buildBranchDirective,
-  buildLessonContract,
-  buildLessonReport,
-  normalizeBranchState,
-  type ExitTicket,
-  type LessonContract,
-  type LessonReport,
-} from './lesson-contract';
-import { fenceLearnerMessagesForModel } from './input-fence';
-import { memoryTraceService } from '../memory/memory-trace.service';
-import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner/misconception-ledger.service';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
-import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveUnderstandingReading } from './checkpoint-shared';
-import { applyVoidPendingCheckpoint } from './checkpoint-void';
-import {
-  promoteSupplementSlot,
-  fetchSupplementMaterial,
-  fetchSupplementMaterialSync,
-  supplementStatusForScenario,
-  supplementSyncPlan,
-  planStudentLinkRead,
-  readStudentLink,
-  buildSupplementPayload,
-  type SupplementSlot,
-  type SupplementSyncOutcome,
-} from './teaching-supplement.service';
-import { getRequestContext } from '../../gateway/api-gateway/context';
-import { CHECKPOINT_MAX_ATTEMPTS, normalizeForKeywordMatch } from './checkpoint-shared';
-import {
-  TeachingCheckpoint,
-  checkpointForMessageResult,
-  getPendingCheckpoint,
-  inheritTeachingState,
-  isCheckpointAnswerAlreadyGiven,
-  isDuplicateCheckpointQuestion, normalizeCheckpointWithTelemetry,
-  isCheckpointRetryCoolingDown,
-  hasOnlyAlreadyFailedGaps,
-  recordAnchorProbeResult,
-  recordCheckpointAttemptEvidence,
-  recordCheckpointResultEvidence,
-  resolveAnchorProbeTarget,
-  resolveCheckpointConsumption,
-  shouldEmitCheckpoint,
-  } from './teaching-checkpoint';
-import { resolveCheckpointPrediction } from './checkpoint-prediction';
-import {
-  markWarmupAsked,
-  mergeWarmupOutcomes,
-  resolveTurnMemoryWarmup,
-} from './teaching-warmup';
-import {
-  LearnStage,
-  buildClassroomContext,
-  buildClassroomEvent,
-  buildLearnerStateContext,
-  buildPathBackgroundContext,
-  buildTeachingControlContext,
-  determineNextStage,
-  extractTeachingStateMetrics,
-  withTimeoutSignal,
-} from './teaching-classroom-flow';
-import {
-  KnowledgePointStatus,
-  cloneKnowledgePoints,
   hasPrematureNextStepLanguage,
-  normalizeFrozenKnowledgeState,
-  normalizeKnowledgePoints,
 } from './teaching-knowledge-state';
-import { pickPeerStrategy, collectPeerHistory, ensureConfusionMaterialOnScreen } from './teaching-session-views';
-import { generateTeachingVisual, buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
-import { isArgumentClassificationTask } from './teaching-argument-task';
-import { applyTurnFigureAnswerGate, type BoardAnswerSource } from './board-answer-leak';
+import { buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
 
-import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
-import { normalizeTaskTypeForMetrics } from './AITeachingCoordinator';
-import { emitEarlyReplyDelta } from './teaching-stream-emit';
-import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
-import type { TeachingSessionMessage } from './TeachingSessionRepository';
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
-import { evaluateTeachingTurn } from './teaching-turn-evaluation';
 import { resolveTurnPhaseView } from './teaching-turn-phase';
-import { runTeachingReplyGuards } from './teaching-turn-reply-guards';
-import {
-  describeCorrectAnswer,
-} from './checkpoint-feedback-guard';
 import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
-import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, collectTurnBoardFaceText, type BoardCorrectionNote } from './board-intent';
-import { applyBoardOp } from './board-controller';
-import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, studentVisibleBoard, type BoardState } from './board-state';
+import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, type BoardCorrectionNote } from './board-intent';
+import {
+  applyBoardOp,
+  applyBoardPatch,
+  buildBoardEvidenceEventsFromLesson,
+  resolveBoardAction,
+  summarizeBoardPatchUsage,
+} from './board-controller';
+import {
+  applyTypedCanvasPatchToBoard,
+  BOARD_DESIGN_BASE_INSTRUCTION,
+  decideBoardAttachment,
+  isDegenerateFirstBoard,
+  knowledgeCanvasFromBoard,
+  openBoard,
+  type BoardState,
+} from './board-state';
 import { designBoard, designVisualCanvasBoard, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
-import { enqueueTurnObservation } from './teaching-observer.service';
+import { awaitVisualCanvasDesign, resolveVisualCanvasTimeoutMs } from './visual-canvas-timeout';
+import { resolvePredictionWaitMs, waitWithinBudget } from './prediction-budget';
 import { applyBoardPresenceGate, resolveTeachingPrecheckMode, type TeachingPrecheck } from './teaching-precheck.service';
 import { resolveEndIntent, resolveSkipExplanationRequest } from './student-intent';
 import {
-  lessonPhaseSummary,
   normalizeLessonPhaseState,
-  settleLessonPhase,
-  type LessonPhaseState,
 } from './lesson-phase';
 import {
   BOARD_DESIGN_MAX_ATTEMPTS,
@@ -116,26 +41,82 @@ import {
   resolveBoardMaterial,
   revealBoardTo,
 } from './board-lesson';
-import { planVisualFigure, intentFromOpportunity, shouldDeferWholeStructureFigure } from './visual-planner';
+import { planVisualFigure, intentFromOpportunity } from './visual-planner';
 import { extractTeacherNumberBindings, maskMismatchedBoardNumberLabels } from './board-intent';
 import { recordDegradation } from '../../skills/degradation-telemetry';
-import type { ReplanAdvisory } from './ReplanAdvisoryService';
 import {
-  buildTeachingTurnInput,
-  extractPeerDebug,
-  extractTeachingOutput,
-  extractTeachingPromptDebug,
-  requireTeachingRevision,
-} from './teaching-turn-shared';
-import {
-  ensureCheckpointQuestionVisible,
-  assertLearnerTurnInput,
-  buildUpdatedMessages,
-  gradePendingExitTicket,
-  buildContractGapDirective,
-  stripLearnerNarrationOpening,
   figureGateSnapshot,
 } from './teaching-turn-preparation';
+import type { TeachingSessionMessage } from './TeachingSessionRepository';
+import type { LessonAnchorCriterion } from './lesson-anchor';
+import type { TeachingTurnOutput } from '../../skills/teaching-turn';
+import { normalizeKnowledgeRefs } from '../../core/knowledge-canvas';
+
+type TurnPhaseParamsShape = Parameters<typeof resolveTurnPhaseView>[0];
+type TurnPhaseResolutionShape = ReturnType<typeof resolveTurnPhaseView>;
+type VisualOpportunityShape = ReturnType<typeof buildVisualOpportunity>;
+
+interface BoardPrepContext {
+  sessionId: string;
+  session: TurnPhaseParamsShape['session'];
+  message: string;
+  options: { checkpointJudgement: TurnPhaseParamsShape['checkpointJudgement'] };
+  context: TurnPhaseParamsShape['context'];
+  updatedMessages: TeachingSessionMessage[];
+  previousTeachingState: TurnPhaseParamsShape['previousTeachingState'];
+  sessionArtifacts: unknown;
+  lessonContract: TurnPhaseParamsShape['lessonContract'];
+  previousLessonReport?: unknown;
+  isResumeContinue: boolean;
+  turnInput?: unknown;
+  effectiveInitialKnowledgeState?: unknown;
+  frozenKnowledgeState?: unknown;
+  previousClassroomStage?: unknown;
+  nextStageDecision?: unknown;
+  turnMemoryWarmup?: unknown;
+  supplementPromotion?: unknown;
+  submittedCheckpoint: TurnPhaseParamsShape['submittedCheckpoint'];
+  exitTicketState: TurnPhaseParamsShape['exitTicketState'];
+  boardLessonPlan?: unknown;
+  lessonPhaseEnabled: boolean;
+  predictionReady: Promise<unknown>;
+  precheckPending?: Promise<TeachingPrecheck | null> | null;
+}
+
+interface TurnVisualsContext {
+  sessionId: string;
+  session: TurnPhaseParamsShape['session'];
+  message: string;
+  options?: unknown;
+  context: TurnPhaseParamsShape['context'];
+  updatedMessages: TeachingSessionMessage[];
+  previousTeachingState: TurnPhaseParamsShape['previousTeachingState'];
+  sessionArtifacts: unknown;
+  lessonContract: TurnPhaseParamsShape['lessonContract'];
+  teachingOutput: TeachingTurnOutput;
+  effectiveTeachingOutput: TeachingTurnOutput;
+  assistantMessage: TeachingSessionMessage;
+  boardDesignFailures: number;
+  boardDesignAttempts: number;
+  phaseView: TurnPhaseResolutionShape['phaseView'];
+  completionReady: boolean;
+  isResumeContinue: boolean;
+  opportunityForTurn: VisualOpportunityShape;
+  deferWholeStructureFigure?: unknown;
+  visualOpportunity: VisualOpportunityShape;
+  nextStageDecision: { stage?: unknown };
+  turnInput?: unknown;
+  deliveredSupplement?: unknown;
+  narratedReply?: unknown;
+  isFirstTurnOfTask: boolean;
+  boardViewForTurn: (source: BoardState | null) => BoardState | null;
+  board: BoardState | null;
+  boardForTurn: BoardState | null;
+  /** D2：本轮 evaluation（lessonEvidence/dialogueEvidence 供 typed 板证据 patch；无 → 不 patch）。 */
+  evaluation?: { lessonEvidence?: unknown; dialogueEvidence?: unknown } | null;
+  /** D2：evaluation.teachingTurns（上一回合计数；与设计请求的 turnIndex 同口径）。 */
+  teachingTurns?: number;
+}
 
 /**
  * 进板书准备之前就知道的板书在场性：本任务已有持久板 → 有；还没有 → 未知（本轮可能要现画）。
@@ -150,15 +131,16 @@ export function boardPresenceBeforeTurn(
   return stored && stored.taskId === String(taskId) && stored.figure ? true : undefined;
 }
 
-export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, turnInput, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage, nextStageDecision, turnMemoryWarmup, supplementPromotion, submittedCheckpoint, exitTicketState, boardLessonPlan, lessonPhaseEnabled, predictionReady, precheckPending } = ctx;
+export async function prepareTurnBoardContext(ctx: Record<string, unknown>): Promise<void> {
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, turnInput, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage, nextStageDecision, turnMemoryWarmup, supplementPromotion, submittedCheckpoint, exitTicketState, boardLessonPlan, lessonPhaseEnabled, predictionReady, precheckPending } = ctx as unknown as BoardPrepContext;
   // 共享白板（2026-10-28 接线）：任务级持久板书，不是一次性配图。
   // 首轮先建板、再把「板上真实有什么」送进老师输入；后续轮老师先说、同轮刷新板（方案 A）。
   // 开课消息（analysis.openingMode）是系统欢迎语，不是教学回合：首课首轮时它已经在历史里，
   // 按「assistant 消息数 === 0」判首轮会永远不成立，白板整节课都建不起来。
-  const previousTeachingAssistantCount = session.messages.filter(
-    (m) => m.role === 'assistant' && !(m.analysis as { openingMode?: unknown } | undefined)?.openingMode,
-  ).length;
+  // 伴学消息带 peer:true 与主课堂同表落库，但不是教学回合；不得让首轮前用过伴学被判成“存量课堂”而禁用 lessonPhase。
+  const previousTeachingAssistantCount = countPreviousTeachingAssistantTurns(session.messages);
+  // 软预测不再挡住关键路径：最多等预算（默认 4s），超时继续；后台预测完成可供下轮复用。
+  const predictionWithinBudget = waitWithinBudget(predictionReady, resolvePredictionWaitMs());
   const storedBoard = (sessionArtifacts as { board?: BoardState | null }).board ?? null;
   const taskChanged = !!storedBoard && storedBoard.taskId !== String(session.taskId);
   let board: BoardState | null = storedBoard && !taskChanged ? storedBoard : null;
@@ -217,7 +199,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
       questionIntent: intent,
       lastTeacherReply: null,
       lessonAnchor: lessonContract.anchor
-        ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c) => c.text) }
+        ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c: LessonAnchorCriterion) => c.text) }
         : null,
       instruction:
         BOARD_DESIGN_BASE_INSTRUCTION
@@ -226,7 +208,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
         + (lessonPhaseEnabled ? BOARD_LESSON_PLAN_INSTRUCTION : ''),
     }, { userId: session.userId, sessionId: session.id, taskId: session.taskId }, { lessonPlan: lessonPhaseEnabled });
     // 首轮本就要花约 10s 画板：预测藏在这段时间里，不再额外占学生等待
-    const designed = await Promise.all([designedPromise, predictionReady]).then(([result]) => result);
+    const designed = await Promise.all([designedPromise, predictionWithinBudget]).then(([result]) => result);
     if (boardRetryDue) {
       logger.info('[AITeaching] 首轮板书未生成，阶段协议下重试设计', {
         sessionId,
@@ -258,7 +240,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
       });
     }
   }
-  await predictionReady;
+  await predictionWithinBudget;
 
   // 学生意图（结束本课 / 跳过讲解）要在算阶段视图之前定下来。前置判定在进板书准备前就起跑了，
   // 板书设计、学习预测这段时间它一直在并行跑，这里等到它为止。意图门现在只认模型判定
@@ -319,9 +301,9 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
   Object.assign(ctx, { board, boardDesignFailures, boardDesignAttempts, phaseView, boardForTurn, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, lessonPhaseEnabled, predictionReady, isFirstTurnOfTask, boardViewForTurn, precheck, promptPrecheck, endIntent });
 }
 
-export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, boardDesignFailures, boardDesignAttempts, phaseView, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn } = ctx;
-  let { board, boardForTurn } = ctx;
+export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Promise<void> {
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, boardDesignFailures, boardDesignAttempts, phaseView, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn, evaluation: evaluationForBoard, teachingTurns: teachingTurnsForBoard } = ctx as unknown as TurnVisualsContext;
+  let { board, boardForTurn } = ctx as unknown as TurnVisualsContext;
   if (!board && (teachingOutput.figure || teachingOutput.diagram)) {
     logger.info('[AITeaching] 本轮无 boardContext，丢弃模型输出的 figure/diagram', {
       sessionId,
@@ -333,6 +315,11 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
     delete teachingOutput.diagram;
   }
 
+  // 模型本轮显式要视觉（visualIntent.need=true）：生成式白板的增量更新判据要读它。
+  // 有板时下面会把这条意图从输出里删掉（一次性配图由板书承载，不留不会兑现的承诺），
+  // 但删除发生在前的话，后面 `teacherExplicitVisual` 恒为 false →「已有 visual-canvas 旧板 +
+  // 模型显式要求更新」的增量分支永远不可达（P2-1）。故在任何删除之前快照该判据。
+  const teacherExplicitVisual = teachingOutput.visualIntent?.need === true;
   // 有板时视觉由板书承载：模型若仍交了视觉意图，平台不会出图（下方节点只在无板时跑），
   // 留着这条意图等于给前端/日志一个不会兑现的承诺——直接丢。
   if (board && teachingOutput.visualIntent) {
@@ -563,12 +550,109 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
     return applyBoardOp(source, { type: 'update', reason }, merged) ?? source;
   };
   // 2026-12-10 生成式知识可视化白板（visual-canvas）：
-  // 运行在 emitEarlyReplyDelta 之后——老师正文已呈现给学生，白板紧跟本轮讲解按需生成或增量生长。
-  if (visualCanvasEnabled && process.env.BOARD_DESIGN_DISABLED !== '1' && !isResumeContinue && teachingOutput.reply) {
-    const prevSpec = board?.figure?.kind === 'visual-canvas'
-      ? (board.figure.maskedSpec as Record<string, unknown>)
-      : null;
-    const designed = await designVisualCanvasBoard({
+  // 运行在 emitEarlyReplyDelta 之后——老师正文已呈现给学生。
+  // 2026-12-14 耗时审计优化：此前每轮无条件同步重绘整块 HTML 白板，实测在正文输出完后额外阻塞
+  // 10s～47s（「本回合仍在生成…」卡死输入框），且重绘内容常与老师正文指代错位。
+  // 改为：① 遵循「一块板管一节课」——已有白板时默认不每轮同步重绘（仅非 dialogue 模式且模型显式
+  // visualIntent.need=true 时才增量更新）；② 首次生成/显式更新加超时保护（fail-open），绝不卡死回合。
+  // 2026-12-18 LLM-F1：上限从写死的 15s 抬到默认 45s→90s（BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调）——
+  // 15s 切在正常设计耗时中间，超时后回合结束、响应关闭又会 abort 请求级信号，把在途设计直接
+  // 掐成 CALLER_ABORTED（6/7 次、2/3 会话整节无板）。根因与取值见 visual-canvas-timeout.ts。
+  const isDialogueProfile = phaseView?.state.profile === 'dialogue';
+  const prevSpec = board?.figure?.kind === 'visual-canvas'
+    ? (board.figure.maskedSpec as Record<string, unknown>)
+    : null;
+  // D2（board.md §2）：typed knowledge-canvas 的证据驱动 patch。
+  // 合法 typed 板存在时：本轮不再走「模型显式要图才重绘」的旧冻结点；先按已计算证据尝试 patch，
+  // 没有新证据 → keep（不调 LLM 重画）。legacy visual-canvas（无合法 typed spec）仍走原判据，行为不变。
+  const prevTypedCanvas = board ? knowledgeCanvasFromBoard(board) : null;
+  const shouldRunVisualCanvas = visualCanvasEnabled
+    && process.env.BOARD_DESIGN_DISABLED !== '1'
+    && !isResumeContinue
+    && Boolean(teachingOutput.reply)
+    && !prevTypedCanvas
+    && (!prevSpec || (!isDialogueProfile && teacherExplicitVisual));
+
+  if (
+    visualCanvasEnabled
+    && process.env.BOARD_DESIGN_DISABLED !== '1'
+    && !isResumeContinue
+    && board
+    && prevTypedCanvas
+  ) {
+    // 事件只来自本轮已计算的 lesson evidence（dialogue 行 + 原话）：不读 LLM 文本、不做关键词/语义推断、不调 LLM。
+    // resolveBoardAction：≤1/回合、≤6/课、非 evidence 需隔 1 回合、appliedPatchIds 幂等 → patch | keep。
+    const patchTurnIndex = Math.max(1, Number(teachingTurnsForBoard ?? countTeachingAssistantTurns(session.messages)) + 1);
+    const events = buildBoardEvidenceEventsFromLesson({
+      lessonEvidence: evaluationForBoard?.lessonEvidence,
+      dialogueEvidence: evaluationForBoard?.dialogueEvidence,
+    });
+    const history = board.figure?.patchHistory ?? [];
+    const usage = summarizeBoardPatchUsage(history, patchTurnIndex);
+    // 兼容老会话（无 patchHistory）：用 appliedPatchIds 数当本课已用配额（仍受 ≤6 约束）。
+    if (history.length === 0 && (prevTypedCanvas.appliedPatchIds?.length ?? 0) > 0) {
+      usage.patchesThisLesson = Math.max(usage.patchesThisLesson, prevTypedCanvas.appliedPatchIds!.length);
+    }
+    const action = resolveBoardAction({
+      sessionId: session.id,
+      prevCanvas: prevTypedCanvas,
+      events,
+      taskChanged: false,
+      turnIndex: patchTurnIndex,
+      usage,
+    });
+    if (action.type === 'patch') {
+      const applied = applyBoardPatch(prevTypedCanvas, action.event, {
+        sessionId: session.id,
+        turnIndex: patchTurnIndex,
+        at: new Date().toISOString(),
+      });
+      if (applied.outcome === 'applied' && applied.record) {
+        const patchedBoard = applyTypedCanvasPatchToBoard(board, applied.canvas, applied.record);
+        if (patchedBoard) {
+          board = patchedBoard;
+          logger.info('[AITeaching] typed knowledge-canvas 证据 patch 已应用', {
+            sessionId,
+            taskId: session.taskId,
+            revision: board.revision,
+            patchSeq: applied.canvas.patchSeq,
+            eventId: applied.record.eventId,
+            anchorIds: applied.record.changedAnchorIds,
+          });
+        } else {
+          logger.warn('[AITeaching] typed knowledge-canvas patch 落板失败（fail-open 保持旧板）', { sessionId, taskId: session.taskId });
+        }
+      } else {
+        logger.warn('[AITeaching] typed knowledge-canvas patch 未应用（fail-open 保持旧板）', {
+          sessionId,
+          taskId: session.taskId,
+          outcome: applied.outcome,
+          patchId: action.patchId,
+        });
+      }
+    } else if (action.type === 'keep') {
+      logger.info('[AITeaching] typed knowledge-canvas 本轮保持（不调 LLM 重画）', {
+        sessionId,
+        taskId: session.taskId,
+        reason: action.reason,
+        revision: board.revision,
+      });
+    }
+  }
+
+  if (shouldRunVisualCanvas) {
+    // 2026-12-18 LLM-F1：默认上限 90s（旧 15s 的 6 倍；45s 时真实长课仍有 3/5 次超时），BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调；超时仍 fail-open。
+    const visualCanvasTimeoutMs = resolveVisualCanvasTimeoutMs();
+    const designStartedAt = Date.now();
+    // D1 typed 生成：从本课 taskKcs 取可信 truthCard 标识（kcId + truthCard.truthCardVersion）；缺任一不传、不编造。
+    // 不传 → prompt 走 legacy html（旧行为不变）；传了 → prompt 优先产 typed knowledgeCanvas，service 校验出处。
+    const boardKnowledgeRefs = normalizeKnowledgeRefs(
+      (Array.isArray(context?.taskKcs) ? context.taskKcs : []).map((kc) => ({
+        kcId: kc?.kcId,
+        truthCardVersion: kc?.truthCard?.truthCardVersion,
+      })),
+    );
+    const designPromise = designVisualCanvasBoard({
       task: {
         title: context.taskTitle,
         description: context.taskDescription,
@@ -595,10 +679,13 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
           }
         : null,
       lessonAnchor: lessonContract.anchor
-        ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c) => c.text) }
+        ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c: LessonAnchorCriterion) => c.text) }
         : null,
-      turnIndex: Math.max(1, session.messages.filter((m: any) => m.role === 'assistant').length + 1),
+      ...(boardKnowledgeRefs.length ? { knowledgeRefs: boardKnowledgeRefs } : {}),
+      turnIndex: Math.max(1, countTeachingAssistantTurns(session.messages) + 1),
     }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
+
+    const designed = await awaitVisualCanvasDesign(designPromise, visualCanvasTimeoutMs);
 
     if (designed.outcome === 'figure') {
       board = board
@@ -610,25 +697,31 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
         action: designed.action,
         revision: board.revision,
         interactive: Boolean((designed.figure.spec as Record<string, unknown> | undefined)?.interactive),
+        elapsedMs: Date.now() - designStartedAt,
       });
     } else if (designed.outcome === 'keep') {
       logger.info('[AITeaching] 生成式白板本轮保持不变', {
         sessionId,
         taskId: session.taskId,
         reason: designed.reason,
+        elapsedMs: Date.now() - designStartedAt,
       });
     } else {
       logger.warn('[AITeaching] 生成式白板未产出（fail-open，保持原状）', {
         sessionId,
         taskId: session.taskId,
         reason: designed.reason,
+        timeoutMs: visualCanvasTimeoutMs,
+        elapsedMs: Date.now() - designStartedAt,
       });
     }
   }
 
   // 阶段协议下板书只设计一次（一块板管一节课）：逐轮重画——换例也好、纠正也好——都会把学生正在对照的
   // 参照物换掉；而且矩阵板换例必然换行列名，画完也会被轴冻结退回，白等一次绘图。新例子、新数值写进正文。
-  if (!visualCanvasEnabled && board && !isFirstTurnOfTask && !phaseView) {
+  // typed knowledge-canvas 板不走旧固定图型的换例/纠正重绘（它由上面的 D2 patch/keep 管线管；
+  // 即便 BOARD_VISUAL_CANVAS 中途关掉，也不拿旧图型设计器覆盖 typed 板）。
+  if (!visualCanvasEnabled && board && !isFirstTurnOfTask && !phaseView && !prevTypedCanvas) {
     const intent = decideBoardIntent({
       taskType: context.taskType,
       kind: board.figure?.kind ?? null,
@@ -676,7 +769,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
           questionIntent: intent,
           lastTeacherReply: teachingOutput.reply,
           lessonAnchor: lessonContract.anchor
-            ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c) => c.text) }
+            ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c: LessonAnchorCriterion) => c.text) }
             : null,
           instruction:
             (intent.exampleChange === 'scene'
@@ -691,9 +784,9 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
           // ?（答案不上板纪律：让学习者按教师口径填，不错着抄）。绑定取最近 6 条教师发言。
           const numberBindings = extractTeacherNumberBindings([
             teachingOutput.reply,
-            ...session.messages.filter((m) => m.role === 'assistant').slice(-6).map((m) => String(m.content || '')),
+            ...mainAssistantMessages(session.messages).slice(-6).map((m: TeachingSessionMessage) => String(m.content || '')),
           ]);
-          const numberGuard = maskMismatchedBoardNumberLabels(designed.figure as any, numberBindings);
+          const numberGuard = maskMismatchedBoardNumberLabels(designed.figure, numberBindings);
           if (numberGuard.masked.length > 0) {
             logger.warn('[AITeaching] 板面数字与教师绑定冲突，已挖空待学习者按教师口径填写', {
               sessionId,
@@ -728,7 +821,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
           questionIntent: intent,
           lastTeacherReply: teachingOutput.reply,
           lessonAnchor: lessonContract.anchor
-            ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c) => c.text) }
+            ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c: LessonAnchorCriterion) => c.text) }
             : null,
           instruction: '老师本轮纠正了学生的一个错误理解。把板面改成**老师本轮纠正后的正确口径**；'
             + '不得保留学生被纠正前的错误版本。结构、图型、副标注写法不变。'
@@ -740,9 +833,9 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
           // ?（答案不上板纪律：让学习者按教师口径填，不错着抄）。绑定取最近 6 条教师发言。
           const numberBindings = extractTeacherNumberBindings([
             teachingOutput.reply,
-            ...session.messages.filter((m) => m.role === 'assistant').slice(-6).map((m) => String(m.content || '')),
+            ...mainAssistantMessages(session.messages).slice(-6).map((m: TeachingSessionMessage) => String(m.content || '')),
           ]);
-          const numberGuard = maskMismatchedBoardNumberLabels(designed.figure as any, numberBindings);
+          const numberGuard = maskMismatchedBoardNumberLabels(designed.figure, numberBindings);
           if (numberGuard.masked.length > 0) {
             logger.warn('[AITeaching] 板面数字与教师绑定冲突，已挖空待学习者按教师口径填写', {
               sessionId,

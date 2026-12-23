@@ -12,6 +12,17 @@ jest.mock('../../config/database', () => ({
   }
 }));
 
+interface LoginTestResponseBody {
+  error: { remainingTime: number }
+}
+
+interface LoginTestResponse {
+  statusCode: number
+  body?: LoginTestResponseBody
+  status(code: number): LoginTestResponse
+  json(payload: unknown): LoginTestResponse
+}
+
 describe('loginRateLimitMiddleware', () => {
   const originalEnv = process.env.LOGIN_LOCK_DURATION_SECONDS
   const originalLegacyEnv = process.env.LOGIN_LOCK_DURATION
@@ -54,8 +65,8 @@ describe('loginRateLimitMiddleware', () => {
       recordLoginAttempt('alice', '127.0.0.1', false)
     }
 
-    const req: any = { body: { name: 'alice' }, ip: '127.0.0.1', headers: {} }
-    const res: any = {
+    const req = { body: { name: 'alice' }, ip: '127.0.0.1', headers: {} }
+    const res: LoginTestResponse = {
       statusCode: 200,
       body: undefined,
       status(code: number) {
@@ -63,7 +74,7 @@ describe('loginRateLimitMiddleware', () => {
         return this
       },
       json(payload: unknown) {
-        this.body = payload
+        this.body = payload as LoginTestResponseBody
         return this
       }
     }
@@ -71,7 +82,7 @@ describe('loginRateLimitMiddleware', () => {
 
     await loginRateLimitMiddleware(req, res, next)
     expect(res.statusCode).toBe(429)
-    expect(res.body.error.remainingTime).toBe(900)
+    expect(res.body!.error.remainingTime).toBe(900)
 
     jest.advanceTimersByTime(899_000)
     const nextBeforeExpiry = jest.fn()
@@ -101,22 +112,22 @@ describe('loginRateLimitMiddleware', () => {
       recordLoginAttempt('legacy-user', '127.0.0.1', false)
     }
 
-    const req: any = { body: { name: 'legacy-user' }, ip: '127.0.0.1', headers: {} }
-    const res: any = {
+    const req = { body: { name: 'legacy-user' }, ip: '127.0.0.1', headers: {} }
+    const res: LoginTestResponse = {
       statusCode: 200,
       status(code: number) {
         this.statusCode = code
         return this
       },
       json(payload: unknown) {
-        this.body = payload
+        this.body = payload as LoginTestResponseBody
         return this
       }
     }
 
     loginRateLimitMiddleware(req, res, jest.fn())
     expect(res.statusCode).toBe(429)
-    expect(res.body.error.remainingTime).toBe(60)
+    expect(res.body!.error.remainingTime).toBe(60)
   })
 
   it('兼容旧启动脚本生成的 LOGIN_LOCK_DURATION 毫秒配置', () => {
@@ -136,22 +147,22 @@ describe('loginRateLimitMiddleware', () => {
       recordLoginAttempt('legacy-ms-user', '127.0.0.1', false)
     }
 
-    const req: any = { body: { name: 'legacy-ms-user' }, ip: '127.0.0.1', headers: {} }
-    const res: any = {
+    const req = { body: { name: 'legacy-ms-user' }, ip: '127.0.0.1', headers: {} }
+    const res: LoginTestResponse = {
       statusCode: 200,
       status(code: number) {
         this.statusCode = code
         return this
       },
       json(payload: unknown) {
-        this.body = payload
+        this.body = payload as LoginTestResponseBody
         return this
       }
     }
 
     loginRateLimitMiddleware(req, res, jest.fn())
     expect(res.statusCode).toBe(429)
-    expect(res.body.error.remainingTime).toBe(900)
+    expect(res.body!.error.remainingTime).toBe(900)
   })
 
   it('成功登录后清除同一账号和来源的失败记录', async () => {
@@ -167,14 +178,15 @@ describe('loginRateLimitMiddleware', () => {
     }
     recordLoginAttempt('recovered-user', '127.0.0.1', true)
 
-    const req: any = { body: { name: 'recovered-user' }, ip: '127.0.0.1', headers: {} }
-    const res: any = {
+    const req = { body: { name: 'recovered-user' }, ip: '127.0.0.1', headers: {} }
+    const res: LoginTestResponse = {
+      statusCode: 200,
       status(code: number) {
         this.statusCode = code
         return this
       },
       json(payload: unknown) {
-        this.body = payload
+        this.body = payload as LoginTestResponseBody
         return this
       }
     }
@@ -198,7 +210,7 @@ describe('loginRateLimitMiddleware', () => {
       recordLoginAttempt('shared-name', '127.0.0.1', false, 'user')
     }
 
-    const req: any = { body: { name: 'shared-name' }, ip: '127.0.0.1', headers: {} }
+    const req = { body: { name: 'shared-name' }, ip: '127.0.0.1', headers: {} }
     const userRes = createResponse()
     const adminRes = createResponse()
     const userNext = jest.fn()
@@ -229,13 +241,13 @@ describe('loginRateLimitMiddleware', () => {
       recordLoginAttempt('fallback-user', '127.0.0.1', false)
     }
 
-    const req: any = { body: { name: 'fallback-user' }, ip: '127.0.0.1', headers: {} }
+    const req = { body: { name: 'fallback-user' }, ip: '127.0.0.1', headers: {} }
     const res = createResponse()
 
     loginRateLimitMiddleware(req, res, jest.fn())
 
     expect(res.statusCode).toBe(429)
-    expect(res.body.error.remainingTime).toBe(900)
+    expect(res.body!.error.remainingTime).toBe(900)
   })
 
   it('管理员解除锁定后同一账号可立即再登录', async () => {
@@ -255,7 +267,7 @@ describe('loginRateLimitMiddleware', () => {
       recordLoginAttempt('locked-user', '127.0.0.1', false)
     }
 
-    const req: any = { body: { name: 'locked-user' }, ip: '127.0.0.1', headers: {} }
+    const req = { body: { name: 'locked-user' }, ip: '127.0.0.1', headers: {} }
     let res = createResponse()
     await loginRateLimitMiddleware(req, res, jest.fn())
     expect(res.statusCode).toBe(429)
@@ -276,17 +288,20 @@ describe('loginRateLimitMiddleware', () => {
   })
 })
 
-function createResponse() {
+function createResponse(): LoginTestResponse {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as LoginTestResponseBody
       return this
     }
   }
 }
+
+// 模块化标记：本文件曾无 import/export，被 TS 视为全局脚本，顶层 function 与其他测试文件合并冲突（TS2393）。
+export {};

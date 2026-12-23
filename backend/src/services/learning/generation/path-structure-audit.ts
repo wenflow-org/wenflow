@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 路径结构确定性审计（2026-10-24，离线评审基线：前置缺失 30%、重复任务 20%）
  *
@@ -60,6 +59,7 @@ const norm = (s: unknown): string => String(s ?? '').replace(/\s+/g, '').toLower
 interface TaskKcLinkLike {
   taskTitle?: unknown;
   linkedKCs?: unknown;
+  linkedKC?: unknown;
   kcIds?: unknown;
   linkedKcIds?: unknown;
   kcs?: unknown;
@@ -67,7 +67,7 @@ interface TaskKcLinkLike {
 
 function linkedKcIds(link: TaskKcLinkLike | undefined): string[] {
   if (!link) return [];
-  const raw = link.linkedKCs ?? (link as any).linkedKC ?? link.kcIds ?? link.linkedKcIds ?? link.kcs;
+  const raw = link.linkedKCs ?? link.linkedKC ?? link.kcIds ?? link.linkedKcIds ?? link.kcs;
   if (!Array.isArray(raw)) return [];
   return raw.map((item) => String(item ?? '').trim()).filter(Boolean);
 }

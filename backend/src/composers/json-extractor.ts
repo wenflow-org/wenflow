@@ -60,7 +60,7 @@ function escapeInnerQuotes(raw: string): string {
  * （`"{\"reply\":\"…\",\"learnerState\":{…}}"`）。直接 JSON.parse 得到的是字符串，
  * 上层按字段取值就变成 missing reply——2026-10-22 夜间跑批里韩磊连续三次栽在这上面。
  */
-function unwrapStringifiedJson(parsed: any): any {
+function unwrapStringifiedJson(parsed: unknown): unknown {
   let value = parsed;
   for (let i = 0; i < 2 && typeof value === 'string'; i += 1) {
     const text = value.trim();
@@ -108,7 +108,7 @@ function findBalancedJsonObjectBounds(text: string): { start: number; end: numbe
   return null;
 }
 
-function parseJsonLooseRaw(raw: string): { json: string; parsed: any } | null {
+function parseJsonLooseRaw(raw: string): { json: string; parsed: unknown } | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   // 1) 直接 parse
   try {
@@ -154,7 +154,7 @@ function parseJsonLooseRaw(raw: string): { json: string; parsed: any } | null {
   return null;
 }
 
-function parseJsonLoose(raw: string): { json: string; parsed: any } | null {
+function parseJsonLoose(raw: string): { json: string; parsed: unknown } | null {
   const result = parseJsonLooseRaw(raw);
   if (!result) return null;
   const unwrapped = unwrapStringifiedJson(result.parsed);
@@ -162,7 +162,7 @@ function parseJsonLoose(raw: string): { json: string; parsed: any } | null {
   return { json: typeof unwrapped === 'string' ? result.json : JSON.stringify(unwrapped), parsed: unwrapped };
 }
 
-export function extractJsonObject(raw: string): { extractedJson: string | null; parsed: any | null } {
+export function extractJsonObject(raw: string): { extractedJson: string | null; parsed: unknown | null } {
   const result = parseJsonLoose(raw);
   return result
     ? { extractedJson: result.json, parsed: result.parsed }
@@ -176,7 +176,7 @@ export function extractJsonObject(raw: string): { extractedJson: string | null; 
 export type StructuredParseMode = 'json-marker' | 'code-fence' | 'raw-json' | 'none';
 
 export interface StructuredPayloadParseResult {
-  parsedJson: any | null;
+  parsedJson: unknown | null;
   dialogueText: string;
   parseMode: StructuredParseMode;
   /** 任一策略检测到 JSON 片段但解析失败（用于失败归因：json_parse_error vs missing_json_block） */
@@ -267,7 +267,7 @@ function fixIncompleteJson(jsonStr: string): string {
   return fixed;
 }
 
-function safeJsonParse(jsonStr: string): any {
+function safeJsonParse(jsonStr: string): unknown {
   try {
     return JSON.parse(jsonStr);
   } catch {
@@ -275,7 +275,7 @@ function safeJsonParse(jsonStr: string): any {
   }
 }
 
-function extractJsonFromJsonMarker(content: string): { parsedJson: any | null; dialogueText: string; parseError: boolean } {
+function extractJsonFromJsonMarker(content: string): { parsedJson: unknown | null; dialogueText: string; parseError: boolean } {
   const jsonIndex = content.lastIndexOf('JSON:');
   if (jsonIndex === -1) return { parsedJson: null, dialogueText: content, parseError: false };
 
@@ -297,7 +297,7 @@ function extractJsonFromJsonMarker(content: string): { parsedJson: any | null; d
   }
 }
 
-function extractJsonFromCodeFence(content: string): { parsedJson: any | null; dialogueText: string; parseError: boolean } {
+function extractJsonFromCodeFence(content: string): { parsedJson: unknown | null; dialogueText: string; parseError: boolean } {
   const patterns = [/```json\s*([\s\S]*?)\s*```/, /```\s*([\s\S]*?\})\s*```/];
   let sawFence = false;
 
@@ -316,7 +316,7 @@ function extractJsonFromCodeFence(content: string): { parsedJson: any | null; di
   return { parsedJson: null, dialogueText: content, parseError: sawFence };
 }
 
-function extractRawTrailingJson(content: string): { parsedJson: any | null; dialogueText: string; parseError: boolean } {
+function extractRawTrailingJson(content: string): { parsedJson: unknown | null; dialogueText: string; parseError: boolean } {
   const rawJsonMatch = content.match(/\{[\s\S]*\}$/);
   if (!rawJsonMatch) return { parsedJson: null, dialogueText: content, parseError: false };
 
@@ -342,7 +342,7 @@ export function extractStructuredPayloadWithDialogue(content: string): Structure
     const unwrapped = unwrapStringifiedJson(r.parsedJson);
     return unwrapped === r.parsedJson ? r : { ...r, parsedJson: unwrapped };
   };
-  let parsedJson: any | null = null;
+  let parsedJson: unknown | null = null;
   let dialogueText = content;
   let parseError = false;
 

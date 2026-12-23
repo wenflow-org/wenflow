@@ -1,0 +1,433 @@
+/* 分片来源：frontend/src/views/admin/learner-detail/learner-detail.css（拆分前原始顺序段；学习者详情页样式（learner-detail）） */
+
+.ld-state[data-tone='ok'] { color: var(--mk-muted); }
+.ld-state[data-tone='ok'] .ld-state__dot { background: var(--mk-faint); }
+.ld-state[data-tone='warn'] .ld-state__dot { background: var(--mk-amber); }
+.ld-state[data-tone='bad'] .ld-state__dot { background: var(--mk-red); }
+.ld-state[data-tone='bad'] { color: var(--mk-red); }
+.ld-state[data-tone='muted'] { color: var(--mk-faint); }
+.ld-state[data-tone='muted'] .ld-state__dot { background: transparent; border: 1px solid var(--mk-faint); }
+
+/* 学习状态汇总（2026-11-30 左分右总）：2×2 指标格。
+   原「label / track / val」三列条形已撤——LSB 是差值，负数画成正向条会读反；
+   改为大数值 + 档位标签，四格同尺、同屏可扫读。
+   2026-12-09 材质收口：四格原为灰底 + 圆角 + 四边框的子块（白卡里的第三层材质）。
+   改为矩阵内部 1px 分隔线：gap 归零、只画 border-top / border-left，首行去上边、
+   首列去左边，相邻单元不会叠成 2px；单元自身无底色、无圆角、无外框。 */
+.ld-lsm { padding: 14px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
+.ld-lsm__cell {
+  display: grid;
+  gap: var(--wf-space-1);
+  min-width: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--mk-line);
+  border-left: 1px solid var(--mk-line);
+}
+.ld-lsm__cell:nth-child(-n + 2) { border-top: 0; }
+.ld-lsm__cell:nth-child(odd) { border-left: 0; }
+.ld-lsm__cell-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-1); min-width: 0; }
+.ld-lsm__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.ld-lsm__band { flex: none; font-size: var(--mk-fs-micro); line-height: 1; color: var(--mk-faint); }
+.ld-lsm__val { font-size: var(--mk-fs-display); line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* 正常态不上色，只有异常才提亮；LSB 的「负向」同样走红/琥珀，不靠条形方向 */
+.ld-lsm__cell[data-tone='bad'] .ld-lsm__val,
+.ld-lsm__cell[data-tone='bad'] .ld-lsm__band { color: var(--mk-red); }
+.ld-lsm__cell[data-tone='warn'] .ld-lsm__band { color: var(--mk-amber); }
+/* 缺观测空态（2026-11-11 困惑测试 #11）：横跨两列 */
+.ld-lsm__empty { grid-column: 1 / -1; margin: 2px 0 0; font-size: var(--mk-admin-fs-body); line-height: 1.6; color: var(--mk-muted); }
+/* 四线趋势（2026-12-05 从证据页底部迁入）：独立成卡后只是一层内衬 + 图例间距。
+   卡头右组已由 .mk-card__head 的 flex 排布承接区间胶囊与区间状态标。 */
+.ld-lsm__trend-body { display: grid; gap: var(--wf-space-2); padding: 4px 16px 14px; }
+/* 卡头小问号：18px 圆圈，默认只是一颗灰点，点开后列出四行参考带。
+   ⚠ 卡是 overflow:clip（粘性表头需要），弹层必须落在卡内：右贴齐、宽 360 时
+   四行各单行、总高低卡高，1280 实测不裁。 */
+.ld-lsm__help { position: relative; display: inline-flex; }
+.ld-lsm__help-btn {
+  cursor: pointer;
+  list-style: none;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  /* 桌面命中区：18px 圆圈补 3px 内衬到 24px，负外边距抵消布局；
+     边框挪到 ::before，视觉圆圈仍是 18px */
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  margin: -3px;
+  box-sizing: content-box;
+  border: 0;
+  color: var(--mk-faint);
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  line-height: 1;
+}
+.ld-lsm__help-btn::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid var(--mk-line);
+  border-radius: 50%;
+}
+.ld-lsm__help-btn::-webkit-details-marker { display: none; }
+.ld-lsm__help-btn:hover { color: var(--mk-blue-text); }
+.ld-lsm__help-btn:hover::before { border-color: var(--mk-blue-text); }
+.ld-lsm__help[open] .ld-lsm__help-btn { color: var(--mk-blue-text); }
+.ld-lsm__help[open] .ld-lsm__help-btn::before { border-color: var(--mk-blue-text); }
+.ld-lsm__help-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: var(--mk-z-menu);
+  width: min(360px, calc(100vw - 48px));
+  margin: 0;
+  padding: 10px 12px;
+  list-style: none;
+  display: grid;
+  gap: var(--wf-space-1);
+  background: var(--mk-surface);
+  border: 1px solid var(--mk-line);
+  border-radius: var(--wf-radius-lg);
+  box-shadow: var(--wf-shadow-overlay);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  line-height: 1.5;
+}
+.ld-lsm__help-pop b { color: var(--mk-ink); font-weight: 700; }
+
+/* 学习路径卡栅格样式已随「学习路径」页签撤销（审核 #22，2026-10-06）：
+   里程碑分母 / 路径状态徽章并入概览「当前进度」卡，下钻入口沿用卡头「查看路径结构 →」。 */
+
+/* 表格 pane（教学会话 / 记忆与复习）：行可点击 + 等宽列 */
+.ld-pane-row { cursor: pointer; }
+/* 课堂 ID 列已撤（2026-12-05 走查 P0）：142px 的等宽短 ID 把「课堂」列压到 257px、
+   任务标题整列 `…`。ID 是纯排查用的机器串，改由抽屉副标题承载（可复制），
+   列表只留这一行读得懂的内容。
+   撤列腾出的宽度必须显式分给「课堂」——auto 布局把余量按内容摊，实测 1280 下 8 列
+   刚好铺满、课堂列仍只有 248px。改 fixed + 逐列定宽（与平台「教学会话」页同一做法）：
+   课堂吃掉全部余量，其余列按各自内容给够，不再互相挤压。 */
+#ld-panel-sessions table { table-layout: fixed; min-width: 900px; }
+#ld-panel-sessions thead th:nth-child(2) { width: 96px; }
+#ld-panel-sessions thead th:nth-child(3) { width: 140px; }
+#ld-panel-sessions thead th:nth-child(4) { width: 80px; }
+#ld-panel-sessions thead th:nth-child(5) { width: 76px; }
+/* 互动列 104 → 140：主行 `1 小时 42 分` 约 86px；副行 `13 回合 · 知识 3 点` 实测
+   102px，加两侧内衬 32px 至少要 134px——132px 仍会把它截成「13 回合 · 知识…」。 */
+#ld-panel-sessions thead th:nth-child(6) { width: 140px; }
+#ld-panel-sessions thead th:nth-child(7) { width: 148px; }
+/* 时间列 64 → 76（2026-12-05 走查）：`12 天前` 在 64px 里差一个字的宽度，
+   Chromium 把「5 天」与「前」折成两行、整列被拉到两行高。这里靠加宽解决，
+   不再对 td 覆写 nowrap——那张表是 fixed 布局，整表 nowrap 会把「课堂」主列的
+   长标题硬切掉（见表级修饰类 .mk-table--nowrap 的适用前提）。 */
+#ld-panel-sessions thead th:nth-child(8) { width: 76px; }
+/* 主行宽度上限（--mk-cell-main-max 300/340px）是给自动布局的通用表设的保险丝；
+   本表已改 fixed、课堂列拿到 295–904px，再套 300px 上限等于撤列白撤——
+   标题仍断在 300px 处。列宽已经定死，这里放开上限跟着列宽走。 */
+#ld-panel-sessions .mk-cell-main strong { max-width: 100%; }
+/* 表头筛选工具栏（会话页签的视角/阶段、记忆页签的复习状态共用一套形态）：
+   两组 chips 同排、以竖分隔线分域；默认档（有效 / 全部）把噪声挡在默认视野外。
+   下内边距不可省：实测 0 间距时胶囊底边与表头上边线贴合（用户走查「和下面重叠了」），
+   给 12px 与区块节奏一致 */
+.ld-filtbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1) 14px; padding: 12px 16px; }
+/* 页签 + 路径作用域同一行（2026-10-24 用户「这个切换位置换一下」）。
+   页签 flex 撑满，下划线从页签一直画到作用域左侧；作用域靠右、与页签垂直居中。
+   窄屏放不下时作用域整组换行并右对齐（不压缩 select 到不可读）。 */
+.ld-tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--wf-space-3); }
+.ld-scope {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-left: auto;
+  /* 2026-12-12 窄屏走查：默认 min-width:auto 让「路径范围 + 长路径名」按 min-content
+     撑到 411px，390 屏上整块右溢被裁（选择器右半边点不到）。允许收缩后内部自动换行。 */
+  min-width: 0; max-width: 100%;
+}
+.ld-scope__label { font-size: var(--mk-admin-fs-aux); color: var(--mk-faint); }
+/* 路径名 +「（学习中）· 当前」经常超过 340px；原生 select 不会自动省略，
+   340 封顶会把末字和箭头一起切掉（Windows 显示缩放不改变 CSS 布局，不是成因）。
+   与页签同排后收紧到 360，给 8 个页签留出不下折的宽度；窄屏回落整行。
+   纵向：共享档 height:32 + 上下 7px 内衬后内容区只剩 16px，而行高 1.4≈20px，
+   中文字形底部会被切；本控件压缩上下内衬并收紧行高，保持 32px 外观高度。 */
+.ld-scope__select {
+  /* 只定宽：触发器视觉由 MkSelect 承担；360 上限避免长路径名把页签行挤折 */
+  max-width: min(360px, 100%);
+}
+/* 2026-12-12 高分辨率走查：2560 下页签行右侧空着，路径名却仍在 360px 里被切
+   （实测文字 426 > 可视 320）；宽屏把选择器放宽到 480。 */
+@media (min-width: 1920px) {
+  .ld-scope__select { max-width: min(480px, 100%); }
+}
+/* 路径清单取数失败（2026-11-22 审计）：就地报错 + 重试，不复用「暂无」占位 */
+.ld-scope__error {
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
+  font-size: var(--mk-fs-micro); color: var(--mk-red); white-space: nowrap;
+}
+.ld-scope__error .mk-link { font-size: var(--mk-fs-micro); }
+/* 表格不做全出血：末行底边此前贴死卡底（实测仅剩 1px 边框），补 12px 收尾（同卡头下节奏） */
+#ld-panel-sessions .mk-table-scroll,
+#ld-panel-memory .mk-table-scroll { padding-bottom: 12px; }
+.ld-filtbar__grp { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
+.ld-filtbar__grp + .ld-filtbar__grp { padding-left: 14px; border-left: 1px solid var(--mk-line); }
+/* 会话身份真按钮（审核 #20 键盘可达）：mk-cell-main strong 的截断对 inline-block 按钮不生效，
+   故按钮自带 block + 省略号，hover 用链接蓝（同 mk-link 语义，但不吃全局下划线） */
+.ld-topic-btn {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.ld-topic-btn:hover { color: var(--mk-blue-text); }
+/* 互动列：时长主值 + 副行（回合 · 知识点）——档位与平台页同阈值（<60s 秒退弱化 / ≥1500s 长时琥珀） */
+.ld-ia { display: grid; gap: 1px; min-width: 0; }
+.ld-ia__dur { font-size: var(--mk-fs-micro); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ld-ia__dur--long { color: var(--mk-amber); }
+/* 进度列：任务 x/y + minibar（口径与平台页共享 statusText.sessionProgress*） */
+.ld-prog { display: inline-flex; align-items: center; gap: var(--wf-space-1); }
+.ld-prog__num { font-size: var(--mk-fs-micro); white-space: nowrap; }
+.ld-prog__bar { width: 56px; }
+/* 产物列的建议徽章：截断必须落在**内层 span**（平台页 .ts-adv-badge__txt 同法）——
+   加在徽章本体上时 overflow 会先吃掉圆角内边距，长标题还会把末字竖切（用户走查
+   「pill 字体尾部被压缩」）；内层截断则只会出干净省略号，徽章 padding 始终完整。
+   横向内边距抬到 10px（.mk-badge 默认 7）：CJK 字形墨迹左右各外扩 1px（侧边距），
+   10 字标题会占满胶囊约 88% 宽度，实测末字墨迹离帽仅 6px → 观感「尾巴贴帽」。
+   选择器带 #ld-panel-sessions 前缀以抬高优先级，压过页内通用徽章内边距规则 */
+#ld-panel-sessions .ld-adv { margin-left: 4px; max-width: 168px; padding-inline: 10px; }
+.ld-adv__txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 完整总结退成纯文本（2026-12-05 教学会话列降噪）：一屏 15 行里 12 行同值，
+   绿徽章连排就把常态画成了成就。字号/颜色取 .ld-sub 一档，只剩一个词在那里占位。 */
+.ld-sess-out__ok { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
+/* .ld-mono 已随「课堂 ID」列撤出删除（2026-12-05）：唯一使用者是那一列，等宽样式
+   现在挂在抽屉副标题的 code 里（LearnerSessionPreviewDrawer 自带）。 */
+.ld-sub { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
+.ld-strong { font-weight: 600; }
+
+/* 操作记录 feed（原型 .feed/.feedrow 297-304：62px mono 时间列 + 动作/详情） */
+
+/* 学习压力曲线卡头部当前读数行（2026-10-11 自页宽 KPI 横排合流）：四格 mini hit，
+   语气色沿用 is-good/is-bad（与预测校准 hit 同词汇），口径进 title */
+/* 读数行来源标注（2026-11-01 外部评审 P1 收尾）：本行是当前快照，下方带日期的是当日记录。
+   2026-11-29 移到卡头与标题同排，不再占 4 列栅格中的一格。 */
+.ld-load__hits {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--wf-space-2);
+  padding: 12px 14px 0;
+}
+.ld-load__hit { display: grid; gap: 2px; min-width: 0; }
+.ld-load__hit span { font-size: var(--mk-fs-micro); color: var(--mk-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-load__hit strong { font-size: var(--mk-fs-emphasis); font-variant-numeric: tabular-nums; color: var(--mk-ink); }
+.ld-load__hit span { display: inline-flex; align-items: center; }
+
+.ld-insights { padding: 12px 16px; display: grid; gap: var(--wf-space-2); }
+/* 路径作用域说明（2026-11-11）：该路径没有目标对话叙述时的可见说明。
+   用行内提示条而不是空态卡：同一张卡里还有该路径的探索主题/挣扎概念。 */
+.ld-narr-scope {
+  margin: 12px 16px 0; padding: 8px 10px;
+  border-left: 3px solid var(--mk-amber);
+  background: var(--mk-surface-2);
+  border-radius: var(--wf-radius-sm);
+  font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6;
+}
+.ld-insights p { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.7; }
+/* 通栏叙述卡：语义分区 + 多栏文本流（栏内行长维持可扫读宽度）；分区不跨栏断开；
+   ≤1100px 回退单栏（见窄屏媒体块），≥2000px 升三栏（见 4K 媒体块） */
+.ld-insights--cols { display: block; columns: 2; column-gap: var(--wf-space-8); padding-top: 14px; }
+.ld-insights__sec { break-inside: avoid; display: grid; gap: var(--wf-space-2); margin-bottom: 14px; }
+.ld-insights__sec:last-child { margin-bottom: 0; }
+.ld-insights__h { margin: 0 0 2px; font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-ink); opacity: 0.88; }
+/* 历史主题 / 挣扎概念逐条列（2026-12-05 折叠）：清单要能逐条扫，顿号连排成一段时
+   条目边界全靠「、」，8 条会在通栏卡里糊成 177 字的一团。折起部分默认收起。 */
+.ld-insights__list { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.ld-insights__list li { font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; overflow-wrap: anywhere; }
+.ld-insights__more > summary {
+  margin-top: 4px;
+  cursor: pointer;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-blue-text);
+  list-style: none;
+}
+.ld-insights__more > summary::-webkit-details-marker { display: none; }
+.ld-insights__more[open] > summary { margin-bottom: 4px; }
+/* 开合两态文案：默认只露「展开其余 N 条」，展开后换成「收起」 */
+.ld-insights__more .ld-more-open { display: none; }
+.ld-insights__more[open] .ld-more-closed { display: none; }
+.ld-insights__more[open] .ld-more-open { display: inline; }
+
+/* 概念信号与背景（证据页签）：三档分段占比条 + 基础清单（清单式降噪，外部评审采纳项） */
+.ld-sigbody { padding: 14px 16px 16px; display: grid; gap: var(--wf-space-4); }
+/* 三组常驻（2026-10-11 用户走查：撤堆条与折叠）——组标题沿用分区头语法（细线衬底） */
+.ld-sig-sec { display: grid; gap: var(--wf-space-2); }
+/* 概念与证据轻表格（2026-12-03）：四列一行读完，取代顶部四色胶囊墙；
+   默认 6 条、按风险排序，证据数可点下钻。 */
+.ld-ce { display: grid; gap: var(--wf-space-2); }
+.ld-ce__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-3); }
+.ld-ce__title { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-ink); }
+.ld-ce__note { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+/* 表格与容器同宽（2026-12-05 走查）：此前锁 1120px 上限，宽屏下表头只铺到容器
+   约 3/4、右侧空出一条空白带，与卡头右端的提示文字错位。现在概念列吃剩余宽度，
+   三列读数定宽，任何视口都铺满且右缘与卡头对齐。
+   2026-12-06：概念列原吃满剩余宽度，宽屏下概念名与状态列之间空出 60% 死黑；
+   补一列「最近证据」（台账 lastSeenAt）并把列宽按内容重排：概念 26%（够最长概念名）→
+   最近证据 15% → 状态 18% → 掌握度 16% → 证据 25%（右对齐，贴住表右缘），
+   读数不再被甩到最右，空带也不会全堆在概念与状态之间。 */
+.ld-ce__table { margin: 0; width: 100%; --mk-list-row-h: 40px; }
+@media (min-width: 900px) {
+  .ld-ce__table { table-layout: fixed; }
+  .ld-ce__table th:nth-child(1) { width: 26%; }
+  .ld-ce__table th:nth-child(2) { width: 15%; }
+  .ld-ce__table th:nth-child(3) { width: 18%; }
+  .ld-ce__table th:nth-child(4) { width: 16%; }
+  .ld-ce__table th:nth-child(5) { width: 25%; }
+}
+.ld-ce__time { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }
+.ld-ce__ev { font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ld-ce__more { justify-self: start; font-size: var(--mk-fs-micro); }
+/* 状态胶囊：只有「记忆薄弱」保留警示色，其余压成低饱和中性底（2026-12-03）。 */
+.ld-cstatus {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--wf-radius-pill);
+  background: color-mix(in srgb, var(--mk-ink) 6%, transparent);
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.ld-cstatus.is-mastered { background: color-mix(in srgb, var(--mk-green) 10%, transparent); }
+.ld-cstatus.is-learning { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
+/* 2026-12-06 降噪：「记忆脆弱」原是一块实心琥珀底，与时间线里三颗高饱和实心标一起抢视线。
+   现在与信号徽章同语言——圆点 + 文字，色只落在 6px 点上。 */
+.ld-cstatus.is-fragile { background: none; color: var(--mk-amber); padding: 0; gap: 5px; }
+.ld-cstatus.is-fragile::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+/* 单列诊断 Tab：一次只展开一组，默认前 5 条；展开后组内限高内滚。
+   2026-12-09 降噪：这三组只在「概念信号与背景」卡内（概念表下方），原 .mk-seg 的
+   灰底胶囊槽在白卡里叠出「灰页 → 白卡 → 灰子块」第三层。改下划线式页签：
+   一条 1px 底线即本分区唯一分隔线（与卡头同一档发丝线），选中项 2px 下划线，
+   不再有外框、圆角块或第二层灰底。 */
+.ld-sig-block { display: grid; gap: var(--wf-space-2); }
+.ld-sig-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 18px;
+  border-bottom: 1px solid var(--mk-line);
+}
+.ld-sig-tab {
+  border: 0;
+  background: transparent;
+  margin-bottom: -1px;
+  padding: 6px 0 7px;
+  border-bottom: 2px solid transparent;
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+.ld-sig-tab:hover { color: var(--mk-ink); }
+.ld-sig-tab[aria-selected='true'] {
+  color: var(--mk-blue-text);
+  border-bottom-color: var(--mk-blue);
+}
+.ld-sig-tab:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
+.ld-sig-list { max-height: none; overflow: visible; padding-right: 6px; }
+.ld-sig-list--expanded { max-height: 300px; overflow-y: auto; }
+.ld-sig-list__more { justify-self: start; font-size: var(--mk-fs-micro); }
+.ld-sig-list::-webkit-scrollbar { width: 4px; }
+.ld-sig-list::-webkit-scrollbar-track { background: transparent; }
+.ld-sig-list::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--mk-muted) 45%, transparent);
+  border-radius: var(--wf-radius-pill);
+}
+.ld-sig-list::-webkit-scrollbar-thumb:hover { background: var(--mk-muted); }
+/* 脚注（2026-11-02 P1-6）：只在有标签落在卡头概念清单外时出现，点名它们去哪儿了。
+   四档加总自检已不印给用户（实现侧的验证，不是读者要的信息） */
+.ld-sig-sec__foot { margin: 6px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+/* 反复困惑行（2026-10-11 外部评审二轮）：概念加粗句首、说明降一档灰、频次改右侧轻徽标 */
+.ld-fnd--rc .ld-fnd__item { display: flex; align-items: baseline; gap: var(--wf-space-2); }
+/* R18：同 LearnerEvidenceTab —— 琥珀标记改内联 SVG，不再依赖 U+21BB 字形。 */
+.ld-fnd__warnico { position: absolute; left: 9px; top: 9px; color: var(--mk-amber); }
+.ld-rc__main { flex: 1; min-width: 0; }
+.ld-rc__label { font-weight: 600; color: var(--mk-ink); opacity: 0.9; margin-right: 8px; }
+.ld-rc__count {
+  flex: none;
+  font-style: normal;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  color: var(--mk-muted);
+  background: var(--mk-surface-2);
+  border-radius: var(--wf-radius-sm);
+  padding: 1px 7px;
+  font-variant-numeric: tabular-nums;
+}
+.ld-rc__pattern { color: var(--mk-faint); }
+/* 长句清单双栏排布（multicol，窄屏回退单栏见媒体块）；行条化：长短句参差时裸文本像文字墙，
+   微底行条给出扫读节拍 */
+/* 基础清单（2026-10-11 外部评审二轮）：单列大栏 + 行分隔线（不再是双栏碎片/行条小卡）；
+   悬挂缩进保留——✓/✕ 绝对定位，换行后文字对齐 27px 基线 */
+.ld-fnd { margin: 0; padding: 0; list-style: none; }
+.ld-fnd__item {
+  position: relative;
+  padding: 7px 4px 7px 27px;
+  break-inside: avoid;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  line-height: 1.6;
+  border-bottom: 1px solid var(--mk-line);
+}
+.ld-fnd__item:last-child { border-bottom: 0; }
+.ld-fnd__item::before { position: absolute; left: 10px; top: 8px; font-weight: 700; }
+.ld-fnd__item--ok::before { content: '✓'; color: var(--mk-green); }
+.ld-fnd__item--bad::before { content: '×'; color: var(--mk-red); }
+
+/* 证据时间线：竖线时间轴 + 信号徽章 + 置信度条 + 来源 */
+.ld-evidence { display: grid; }
+.ld-ev {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--wf-space-3);
+  padding: 12px 16px 12px 22px;
+  border-bottom: 1px solid var(--mk-line);
+}
+.ld-ev:last-child { border-bottom: none; }
+/* P2 可点下钻（带 sessionId 的行 → 会话座舱）：悬停只换背景/光标，不做位移 */
+.ld-ev--link { cursor: pointer; }
+.ld-ev--link:hover { background: var(--mk-surface-2); }
+.ld-ev--link:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; }
+/* 竖线时间轴：贯穿每行左侧；单条时不显示（避免断裂） */
+.ld-ev__rail {
+  position: absolute;
+  left: 15px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--mk-line); /* 原渐隐渐变已退役（材质一律平面），改 1px 发丝线同源实色 */
+}
+.ld-ev:first-child .ld-ev__rail { top: 50%; }
+.ld-ev:last-child .ld-ev__rail { bottom: 50%; }
+.ld-ev:only-child .ld-ev__rail { display: none; }
+.ld-evidence:has(.ld-ev:only-child) .ld-ev__rail { display: none; }
+/* 信号圆点：压在竖线上 */
+.ld-ev__dot {
+  position: relative;
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-top: 4px;
+  box-shadow: 0 0 0 3px var(--mk-surface);
+}
+.ld-ev__dot.is-ok { background: var(--mk-green); }
+.ld-ev__dot.is-warn { background: var(--mk-amber); }

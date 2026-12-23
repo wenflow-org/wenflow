@@ -198,14 +198,16 @@ export function mapSkillOutputEnvelope(
   } = {}
 ): RuntimeEnvelope {
   const phase = options.phase || contract.businessState.defaultPhase;
+  const outputRecord = output && typeof output === 'object'
+    ? output as Record<string, unknown>
+    : null;
+  const learnerState = outputRecord?.learnerState ?? null;
   const nextState =
     options.nextState !== undefined
       ? options.nextState
       : contract.contextUpdate.mode === 'none'
         ? null
-        : (output && typeof output === 'object' && (output as any).learnerState
-          ? (output as any).learnerState
-          : null);
+        : (learnerState ? learnerState : null);
 
   return adaptToRuntimeEnvelope({
     contract,

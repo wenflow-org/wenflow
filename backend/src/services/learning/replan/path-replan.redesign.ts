@@ -1,13 +1,13 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../../config/database';
 import { withTransaction } from '../../../utils/with-transaction';
 import { logger } from '../../../utils/logger';
 import { executeSkill } from '../../../skills';
-import { stageDesignerDefinition } from '../../../skills/path-task-design';
+import { stageDesignerDefinition, type StageDesignerExecutionOutput } from '../../../skills/path-task-design';
 import { getRequestContext, runWithContext } from '../../../gateway/api-gateway/context';
 import { assertGenerationRunFence, assertStageTasksPresent } from '../path-generation-status';
 import { clampStageTasksToHints, withPlanningHintsForPrompt } from '../path-planning-hints';
-import { buildPreviousStageOutcome } from '../generation/progressive-design';
+import { buildPreviousStageOutcome, listAcceptedCandidatesForReplan } from '../generation/progressive-design';
+import type { CandidateKcMappingInput } from '../../learner/emergent-kc-promotion';
 import { extractPromptMaterials, STAGE_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import {
@@ -35,6 +35,7 @@ import {
   latestReplanSnapshot,
   readReplanSnapshots,
 } from './path-replan-snapshot';
+import { appendReplanAfterSnapshot } from './path-replan-history';
 import type { PathReplanRequest } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
@@ -49,7 +50,7 @@ import {
   resetReplanSyncCollectors,
   resolveReplanCanonicalConceptId,
 } from './path-replan.kc-sync';
-import { runBackgroundTask } from '../../background-task-tracker.service';
+import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
 import {
   createAndClaimGenerationRun,
   failGenerationRun,
@@ -132,11 +133,54 @@ export function resolveReplanTaskRatio(mode?: string | null, advisoryAction?: st
  * 兼容老客户端：只传 `evidence.advisory`（完整建议对象）而不传 `advisoryAction` 时，
  * 从 `recommendation` 派生动作。否则 accelerate 建议会被当等量重排（审计 P2 33:0）。
  */
-export function resolveAdvisoryAction(evidence?: Record<string, any> | null): string | undefined {
-  const explicit = typeof evidence?.advisoryAction === 'string' ? evidence.advisoryAction.trim() : '';
+interface ReplanSubtaskRow {
+  id: string;
+  status: string;
+  updatedAt: Date | string;
+  title?: string | null;
+  taskType?: string | null;
+  estimatedMinutes?: number | null;
+  order?: number | null;
+  materialRefs?: unknown;
+}
+
+interface ReplanMilestoneRow {
+  id: string;
+  stageNumber: number;
+  status: string;
+  updatedAt?: Date | string;
+  title?: string | null;
+  coreConceptId?: string | null;
+  description?: string | null;
+  goal?: string | null;
+  estimatedHours?: number | null;
+  subtasks?: ReplanSubtaskRow[] | null;
+  [key: string]: unknown;
+}
+
+interface ReplanMilestoneSnapshotRow extends ReplanMilestoneRow {
+  updatedAt: Date | string;
+}
+
+interface ReplanPathRow {
+  id: string;
+  userId?: string;
+  aiPromptTemplate?: string | null;
+  estimatedHours?: number | null;
+  milestones?: ReplanMilestoneRow[] | null;
+  [key: string]: unknown;
+}
+
+export function resolveAdvisoryAction(evidence?: Record<string, unknown> | null): string | undefined {
+  const rawExplicit = evidence?.advisoryAction;
+  const explicit = typeof rawExplicit === 'string' ? rawExplicit.trim() : '';
   if (explicit) return explicit;
-  const recommendation = typeof evidence?.advisory?.recommendation === 'string'
-    ? evidence.advisory.recommendation.trim()
+  const rawAdvisory = evidence?.advisory;
+  const rawRecommendation = rawAdvisory && typeof rawAdvisory === 'object'
+    ? (rawAdvisory as { recommendation?: unknown }).recommendation
+    : undefined;
+  const recommendation = typeof rawRecommendation === 'string'
+    ? rawRecommendation.trim()
     : '';
   return recommendation || undefined;
 }
@@ -158,33 +202,34 @@ export function resolveTaskAdjustability(
   return FLEXIBLE_TASK_TYPES.has(String(task?.taskType || '')) ? 'flexible' : 'core';
 }
 
-export function resolveStageReplanTarget(path: any, requestedStageNumber?: number | null) {
+export function resolveStageReplanTarget(path: ReplanPathRow, requestedStageNumber?: number | null): ReplanMilestoneSnapshotRow | null {
+  const milestones = path.milestones as ReplanMilestoneRow[];
   if (requestedStageNumber) {
-    const requested = path.milestones.find((milestone: any) => milestone.stageNumber === requestedStageNumber) || null;
-    return requested?.status === 'completed' ? null : requested;
+    const requested = milestones.find((milestone) => milestone.stageNumber === requestedStageNumber) || null;
+    return requested?.status === 'completed' ? null : requested as ReplanMilestoneSnapshotRow | null;
   }
 
-  const activeMilestone = path.milestones.find((milestone: any) => {
+  const activeMilestone = milestones.find((milestone) => {
     if (milestone.status === 'completed') return false;
     const tasks = milestone.subtasks || [];
-    return tasks.length === 0 || tasks.some((task: any) => task.status !== 'completed');
+    return tasks.length === 0 || tasks.some((task) => task.status !== 'completed');
   });
 
-  return activeMilestone || null;
+  return activeMilestone as ReplanMilestoneSnapshotRow | null || null;
 }
 
 export async function redesignMilestoneTasks(
-  path: any,
-  milestone: any,
+  path: ReplanPathRow,
+  milestone: ReplanMilestoneRow,
   data: PathReplanRequest,
-  learnerReplanProjection: any,
+  learnerReplanProjection: unknown,
   runId: string,
   snapshot: PathReplanSnapshot,
   options: {
     skipFinalizeRun?: boolean;
     eventRunTotal?: number;
     /** 多阶段重排：由首个阶段一次性写入覆盖全范围的**内容快照**（回退用），其余阶段 skip */
-    contentSnapshotMilestones?: any[] | null;
+    contentSnapshotMilestones?: unknown[] | null;
     skipContentSnapshot?: boolean;
   } = {}
 ) {
@@ -196,11 +241,11 @@ export async function redesignMilestoneTasks(
   const contentSnapshot = !skipContentSnapshot && contentSnapshotMilestones && contentSnapshotMilestones.length
     ? buildReplanContentSnapshot({
         pathId: path.id,
-        milestones: contentSnapshotMilestones,
+        milestones: contentSnapshotMilestones as Parameters<typeof buildReplanContentSnapshot>[0]['milestones'],
         reason: data.reason || null,
         triggerSource: data.triggerSource || null,
         mode: data.mode || 'overwrite',
-        fromStageNumber: (data as any).fromStageNumber ?? null,
+        fromStageNumber: data.fromStageNumber ?? null,
         pathEstimatedHours: path.estimatedHours ?? null,
       })
     : null;
@@ -211,28 +256,31 @@ export async function redesignMilestoneTasks(
   const sceneFraming = parsedTemplate?.sceneFraming && typeof parsedTemplate.sceneFraming === 'object'
     ? parsedTemplate.sceneFraming
     : null;
-  const completedTasks = (milestone.subtasks || []).filter((task: any) => task.status === 'completed');
+  const completedTasks = (milestone.subtasks || []).filter((task) => task.status === 'completed');
   // 保留的已完成任务耗时（下方 stageNewHours 汇总时用同一个值）
-  const completedMinutes = completedTasks.reduce((sum: number, t: any) => sum + (Number(t?.estimatedMinutes) || 0), 0);
+  const completedMinutes = completedTasks.reduce((sum: number, t) => sum + (Number(t?.estimatedMinutes) || 0), 0);
   // 重排规模信号：系数经 repairHints.replanRatio 交给模型（见文件头说明）。
   const replanRatio = resolveReplanTaskRatio(data.mode, resolveAdvisoryAction(data.evidence));
-  const sourceHints = (normalizedInput as any)?.planningHints || null;
-  const sortedMilestones = [...(path.milestones || [])].sort((a: any, b: any) => a.stageNumber - b.stageNumber);
-  const milestoneIndex = sortedMilestones.findIndex((m: any) => m.id === milestone.id);
+  const sourceHints = (normalizedInput?.planningHints || null) as unknown as {
+    subtasksPerStageRange?: [number, number];
+    subtaskMinutesRange?: [number, number];
+  } | null;
+  const sortedMilestones = [...(path.milestones || [])].sort((a, b) => a.stageNumber - b.stageNumber);
+  const milestoneIndex = sortedMilestones.findIndex((m) => m.id === milestone.id);
   const previousMilestone = milestoneIndex > 0 ? sortedMilestones[milestoneIndex - 1] : null;
 
   // 动态规划（2026-10-17）：把「本阶段现有骨干任务」作为重排输入。
   // 已完成任务由重排原样保留（preserveCompletedTasks），这里只保护**未完成的 core 任务**——
   // 压缩时它们承载的能力必须在新任务里合并保留，而不是被 flexible 任务挤掉。
-  const adjustabilityByTaskRaw = (parsedTemplate as any)?.taskAdjustability?.byTask;
+  const adjustabilityByTaskRaw = parsedTemplate?.taskAdjustability?.byTask;
   const adjustabilityByTask = adjustabilityByTaskRaw && typeof adjustabilityByTaskRaw === 'object'
     ? (adjustabilityByTaskRaw as Record<string, unknown>)
     : null;
   const preserveCoreTasks = (milestone.subtasks || [])
-    .filter((task: any) => task.status !== 'completed')
-    .filter((task: any) => resolveTaskAdjustability(task, adjustabilityByTask) === 'core')
+    .filter((task) => task.status !== 'completed')
+    .filter((task) => resolveTaskAdjustability(task, adjustabilityByTask) === 'core')
     .slice(0, 6)
-    .map((task: any) => ({ id: task.id, title: task.title, taskType: task.taskType || null }));
+    .map((task) => ({ id: task.id, title: task.title, taskType: task.taskType || null }));
   // 资料投影（2026-10-17）：重排此前完全不传 materials —— path-task-design 的
   // 「任务必须长在资料上」规则拿不到输入，重排出来的任务全部丢失 materialRefs。
   // 与生成链同口径：按阶段位次切章节窗口，末阶段才能引用到资料后部。
@@ -250,6 +298,15 @@ export async function redesignMilestoneTasks(
     ? await buildPreviousStageOutcome(path.id, path.userId, milestone.stageNumber - 1)
     : null;
 
+  // A10（学习者决定版）：只带学习者本人已采纳的课堂补充发现；失败不阻断重排。
+  let acceptedEmergentCandidateKcs: CandidateKcMappingInput[] = [];
+  try {
+    acceptedEmergentCandidateKcs = await listAcceptedCandidatesForReplan(path.userId, path.id);
+  } catch (error) {
+    logger.warn('[path-replan] 读取学习者已采纳课堂补充发现失败（best-effort，本次不纳入）', {
+      pathId: path.id, error: error instanceof Error ? error.message : String(error),
+    });
+  }
   const stageDesignerInput = {
     milestone: {
       stageNumber: milestone.stageNumber,
@@ -277,14 +334,19 @@ export async function redesignMilestoneTasks(
       evidence: data.evidence || null,
       replanRatio,
       learnerReplanProjection,
-      preserveCompletedTasks: completedTasks.map((task: any) => ({ id: task.id, title: task.title })),
+      preserveCompletedTasks: completedTasks.map((task) => ({ id: task.id, title: task.title })),
       preserveCoreTasks: preserveCoreTasks.length ? preserveCoreTasks : null,
+      ...(acceptedEmergentCandidateKcs.length
+        ? { acceptedEmergentCandidates: acceptedEmergentCandidateKcs.map((candidate) => ({
+            candidateId: candidate.candidateId, label: candidate.label, claim: candidate.claim, quote: candidate.quote,
+          })) }
+        : {}),
     },
   };
   // 【A/B 归因修复 2026-10-01】重排链路同样补 userId 上下文（变体分流 + 调用日志归因）
-  const stageResult = await runWithContext({ ...getRequestContext(), userId: path.userId }, () =>
+  const stageResult = (await runWithContext({ ...getRequestContext(), userId: path.userId }, () =>
     executeSkill(stageDesignerDefinition, stageDesignerInput)
-  );
+  )) as StageDesignerExecutionOutput | null | undefined;
 
   // 与生成链同口径：只钳单课分钟上界（学习者自己说的单次时长），课数不裁
   const newTasks = clampStageTasksToHints<ReplanTaskDraft>(
@@ -298,7 +360,9 @@ export async function redesignMilestoneTasks(
   // 与生成链同口径，保证「一旦微调就断链」的缺口在重排时也能被看见。
   const replanMaterialSummary = stageMaterials
     ? summarizeSectionRefPositions(
-        (newTasks as any[]).flatMap((task: any) => (Array.isArray(task?.materialRefs) ? task.materialRefs : [])),
+        (newTasks as Array<ReplanTaskDraft & { materialRefs?: unknown }>).flatMap(
+          (task) => (Array.isArray(task?.materialRefs) ? task.materialRefs : []),
+        ),
       )
     : null;
   if (stageMaterials && replanMaterialSummary && replanMaterialSummary.count === 0) {
@@ -319,6 +383,7 @@ export async function redesignMilestoneTasks(
   const kcSync = await prepareReplanKcSync({
     userId: data.userId, pathId: path.id, stageNumber: milestone.stageNumber, newTasks, pathCognitiveDesign,
     parsedTemplate, sortedMilestones, normalizedInput, stageDesignerInput, skipSandboxAudit: skipContentSnapshot,
+    acceptedEmergentCandidateKcs,
   });
 
   await withTransaction(async (tx) => {
@@ -326,10 +391,11 @@ export async function redesignMilestoneTasks(
     resetReplanSyncCollectors(kcSync);
     await assertGenerationRunFence(tx, path.id, runId);
     await claimPathReplanSnapshot(tx, snapshot);
+    const clearedSessionIds = data.evidence?.clearedSessionIds;
     await assertPathMutationSafe(tx, path.id, 'replan-stage', {
       milestoneId: milestone.id,
-      ...(Array.isArray((data.evidence as any)?.clearedSessionIds) && (data.evidence as any).clearedSessionIds.length
-        ? { ignoreCompletedSessionIds: (data.evidence as any).clearedSessionIds as string[] }
+      ...(Array.isArray(clearedSessionIds) && clearedSessionIds.length
+        ? { ignoreCompletedSessionIds: clearedSessionIds as string[] }
         : {})
     });
     // 事务内重读模板（写回基准）：多阶段重排循环共享循环外的旧 path，
@@ -378,7 +444,7 @@ export async function redesignMilestoneTasks(
           learningObjectives: null,
           transferable: taskData.transferable ?? false,
           annotationConfidence: null,
-          order: Math.max(-1, ...completedTasks.map((task: any) => Number(task.order) || 0)) + 1 + index,
+          order: Math.max(-1, ...completedTasks.map((task) => Number(task.order) || 0)) + 1 + index,
           status: 'todo',
           updatedAt: new Date(),
         }
@@ -406,26 +472,54 @@ export async function redesignMilestoneTasks(
       where: { milestones: { learningPathId: path.id } },
       select: { estimatedMinutes: true, milestoneId: true },
     });
-    const designedMilestoneIds = new Set(allPathTasks.map((t: any) => t.milestoneId));
+    const designedMilestoneIds = new Set(allPathTasks.map((t) => t.milestoneId));
     const undesignedMilestones = await tx.milestones.findMany({
       where: { learningPathId: path.id, id: { notIn: [...designedMilestoneIds] } },
       select: { estimatedHours: true },
     });
     const undesignedHours = undesignedMilestones.reduce(
-      (sum: number, m: any) => sum + (Number(m?.estimatedHours) || 0),
+      (sum: number, m) => sum + (Number(m?.estimatedHours) || 0),
       0
     );
-    const pathTotalMinutes = allPathTasks.reduce((sum, t: any) => sum + (Number(t?.estimatedMinutes) || 0), 0);
+    const pathTotalMinutes = allPathTasks.reduce((sum, t) => sum + (Number(t?.estimatedMinutes) || 0), 0);
     const pathHoursFromTasks = allPathTasks.length > 0 ? taskMinutesToDisplayHours(pathTotalMinutes) : 0;
     const pathHours = Math.round((pathHoursFromTasks + undesignedHours) * 10) / 10;
 
+    // 调整后内容快照（append-only）：与回退用 replanSnapshots 分开，不影响回退语义。
+    // 同事务内从刚写入的 stage 任务构建，供 before/after 审计。
+    const afterMilestone = await tx.milestones.findUnique({
+      where: { id: milestone.id },
+      include: { subtasks: { orderBy: { order: 'asc' } } },
+    });
+    const afterSnapshot = afterMilestone
+      ? {
+          ...buildReplanContentSnapshot({
+            pathId: path.id,
+            milestones: [afterMilestone as unknown as Record<string, unknown>],
+            reason: data.reason || null,
+            triggerSource: data.triggerSource || null,
+            mode: data.mode || 'overwrite',
+            fromStageNumber: milestone.stageNumber,
+            pathEstimatedHours: pathHours ?? null,
+          }),
+          runId,
+          stageNumber: milestone.stageNumber,
+          capturedAt: new Date().toISOString(),
+        }
+      : null;
+    const templateForWrite = afterSnapshot ? appendReplanAfterSnapshot(txParsed, afterSnapshot) : txParsed;
+
     // 可调整性 sidecar 合并：保留已完成任务的标注，清掉被本次重排删除任务的旧键
     const staleAdjustabilityIds = (milestone.subtasks || [])
-      .filter((task: any) => task.status !== 'completed')
-      .map((task: any) => String(task.id));
+      .filter((task) => task.status !== 'completed')
+      .map((task) => String(task.id));
+    const txTaskAdjustability: Record<string, unknown> = txParsed.taskAdjustability && typeof txParsed.taskAdjustability === 'object'
+      ? txParsed.taskAdjustability as Record<string, unknown>
+      : {};
+    const txAdjustabilityByTask = txTaskAdjustability.byTask;
     const mergedAdjustabilityByTask: Record<string, 'core' | 'flexible'> = {
-      ...(((txParsed as any)?.taskAdjustability?.byTask && typeof (txParsed as any).taskAdjustability.byTask === 'object')
-        ? (txParsed as any).taskAdjustability.byTask
+      ...((txAdjustabilityByTask && typeof txAdjustabilityByTask === 'object')
+        ? (txAdjustabilityByTask as Record<string, 'core' | 'flexible'>)
         : {}),
       ...newAdjustabilityByTask,
     };
@@ -442,7 +536,7 @@ export async function redesignMilestoneTasks(
         replanTriggerSource: data.triggerSource || 'api',
         replanReason: data.reason || null,
         aiPromptTemplate: JSON.stringify({
-          ...txParsed,
+          ...templateForWrite,
           stageDesigns: {
             ...(txParsed?.stageDesigns && typeof txParsed.stageDesigns === 'object' ? txParsed.stageDesigns : {}),
             [`stage-${milestone.stageNumber}`]: {
@@ -461,9 +555,7 @@ export async function redesignMilestoneTasks(
           ...(Object.keys(mergedAdjustabilityByTask).length
             ? {
                 taskAdjustability: {
-                  ...(((txParsed as any)?.taskAdjustability && typeof (txParsed as any).taskAdjustability === 'object')
-                    ? (txParsed as any).taskAdjustability
-                    : {}),
+                  ...txTaskAdjustability,
                   byTask: mergedAdjustabilityByTask,
                 },
               }

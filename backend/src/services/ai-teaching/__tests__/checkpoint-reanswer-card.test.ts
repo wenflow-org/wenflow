@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 答错重答卡断链修复（2026-11-22 链路#1 真实课堂走查实锤）：
  * 答错后引擎就地换题面重答（#50，同 cpId 保留 pendingCheckpoint），回合结果里带着
@@ -133,14 +132,14 @@ describe('buildCheckpointSubmitResult：重答卡随提交响应带回', () => {
       revision: 8,
       checkpointResolution: { passed: true },
       checkpoint: null,
-      lessonContract: { ...contract, correctOptionIds: ['B'] } as any,
-      lessonReport: report as any,
-      exitTicket: { asked: false } as any,
-      branch: { kind: 'spine', active: false } as any,
+      lessonContract: { ...contract, correctOptionIds: ['B'] } as unknown as Parameters<typeof buildCheckpointSubmitResult>[0]['lessonContract'],
+      lessonReport: report as unknown as Parameters<typeof buildCheckpointSubmitResult>[0]['lessonReport'],
+      exitTicket: { asked: false } as unknown as Parameters<typeof buildCheckpointSubmitResult>[0]['exitTicket'],
+      branch: { kind: 'spine', active: false } as unknown as Parameters<typeof buildCheckpointSubmitResult>[0]['branch'],
     });
     expect(result.lessonContract?.coreKcs).toEqual(contract.coreKcs);
     // 契约载荷里混进的答案键在出站被同一把深剥离剥掉
-    expect('correctOptionIds' in (result.lessonContract as any)).toBe(false);
+    expect('correctOptionIds' in (result.lessonContract as Record<string, unknown>)).toBe(false);
     expect(result.lessonReport?.independentCount).toBe(1);
     expect(result.exitTicket).toEqual({ asked: false });
     expect(result.branch).toEqual({ kind: 'spine', active: false });
@@ -149,8 +148,8 @@ describe('buildCheckpointSubmitResult：重答卡随提交响应带回', () => {
   it('幂等结算共用同一组装：重放形状与首跑一致', () => {
     const turn = { aiResponse: '讲解', revision: 7, checkpointResolution: { passed: false }, checkpoint: REARMED }
     // settlementResult 把回合载荷转成账本结果；重放直接返回同一形状
-    const settled = buildCheckpointSubmitResult(turn as any)
-    expect(settled).toEqual(buildCheckpointSubmitResult(turn as any))
+    const settled = buildCheckpointSubmitResult(turn)
+    expect(settled).toEqual(buildCheckpointSubmitResult(turn))
     expect(settled.checkpoint?.id).toBe('cp-1')
   })
 
@@ -186,7 +185,7 @@ describe('buildCheckpointSubmitResult：重答卡随提交响应带回', () => {
       revision: 10,
       checkpointResolution: { passed: true },
       checkpoint: null,
-      figures: [{ engine: 'svg', kind: 'concept-map', board: true, boardRevision: 2 } as any],
+      figures: [{ engine: 'svg', kind: 'concept-map', board: true, boardRevision: 2 }] as unknown as Parameters<typeof buildCheckpointSubmitResult>[0]['figures'],
       diagrams: [{ engine: 'mermaid', code: 'graph LR; A-->B;' }],
       knowledgePoint: '作用域查找链',
       knowledgePoints: [{ name: '作用域查找链', status: 'mastered', progress: 100 }],

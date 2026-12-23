@@ -3,6 +3,8 @@
  * 背景见函数注释——重复 stage item 行曾致 74 个「路径×阶段」组合出现互相矛盾的状态。
  */
 import { pruneSupersededStageItems } from '../stage-enrichment';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 function fakeClient(count: number | null = 3) {
   const deleteMany = jest.fn(async (_args: unknown) => (count === null ? {} : { count }));
@@ -39,5 +41,18 @@ describe('pruneSupersededStageItems', () => {
     const args = deleteMany.mock.calls[0][0] as PruneArgs;
     expect(args.where.runId.not).toBe('run_keep');
     expect(args.where.run.learningPathId).toBe('lp_2');
+  });
+
+  it('同一 run 重试时 stage item 必须按 (runId, stageNumber) upsert，不再 create 撞唯一键 P2002', () => {
+    // 2026-12-19 真实虚拟学习者运行：backend 重启后同 runId 重试，已有 processing 行 →
+    // create 抛 P2002，stage-enrichment 三次重试全失败、PATH_ENRICHMENT_FAILED；
+    // 改为 upsert 复用同一行并重置 processing 才能续跑（vlab 真实故障回归）。
+    const src = readFileSync(resolve(__dirname, '../stage-enrichment.design-worker.ts'), 'utf8');
+    expect(src).toContain('where: { runId_stageNumber: { runId, stageNumber: milestone.stageNumber } }');
+    expect(src).toContain('prisma.path_generation_stage_items.upsert({');
+    expect(src).not.toContain('prisma.path_generation_stage_items.create({');
+    // retry 时清掉上一次失败/中断状态，成功路径仍用 stageItem.id 更新为 succeeded
+    expect(src).toMatch(/update: \{[\s\S]*?status: 'processing',[\s\S]*?finishedAt: null,[\s\S]*?errorCode: null,/);
+    expect(src).toContain('const stageItemId = stageItem.id;');
   });
 });

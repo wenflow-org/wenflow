@@ -16,6 +16,59 @@ import type {
 import { DISPLAY_LABEL_MAP, NEW_PATH_TASK_TYPES } from './learning.constants';
 import type { PathGenerationPhase } from './path-generation-status';
 
+type LooseObject = Record<string, unknown>;
+
+interface PromptCognitiveSection {
+  prerequisiteTree?: unknown;
+  coreConcepts?: Array<{ id?: unknown; name?: unknown; [key: string]: unknown }>;
+  [key: string]: unknown;
+}
+
+interface PromptKcAnnotation extends Record<string, unknown> {
+  conceptKcs?: Array<Record<string, unknown>>;
+  taskKcLinks?: Array<Record<string, unknown>>;
+}
+
+interface PromptGoalFinalPayload extends Record<string, unknown> {
+  sourceConversationId?: string | null;
+  rawGoal?: string | null;
+  finalUserVisible?: string | null;
+  visibleSummary?: unknown;
+  conversationHistory?: unknown[];
+}
+
+interface ParsedPathPromptTemplate extends Record<string, unknown> {
+  _generation?: Record<string, unknown> | null;
+  sceneFraming?: (PathSceneFraming & Record<string, unknown>) | null;
+  sceneFramingRaw?: unknown;
+  sceneFramingInput?: Record<string, unknown> | null;
+  pathAgentInput?: Record<string, unknown> | null;
+  pathAgentRaw?: unknown;
+  stageDesigns?: Record<string, unknown> | null;
+  normalizedInput?: unknown;
+  normalizedInputSnapshot?: unknown;
+  goalFinalPayload?: PromptGoalFinalPayload | null;
+  cognitiveCore?: PromptCognitiveSection | null;
+  cognitiveDesign?: PromptCognitiveSection | null;
+  materialRefs?: Record<string, unknown> | null;
+  misconceptionHints?: Record<string, unknown> | null;
+  taskMaterials?: Record<string, unknown> | null;
+  taskAdjustability?: Record<string, unknown> | null;
+  kcAnnotation?: PromptKcAnnotation | null;
+  suggestedMilestones?: unknown[] | null;
+  replanSnapshots?: unknown;
+  source?: unknown;
+  mode?: unknown;
+}
+
+function asLooseObject(value: unknown): LooseObject | null {
+  return value !== null && typeof value === 'object' ? value as LooseObject : null;
+}
+
+function readTaskEstimatedMinutes(value: unknown): number {
+  return Number(asLooseObject(value)?.estimatedMinutes) || 0;
+}
+
 /**
  * 以任务分钟汇总归一「预计投入」展示时长（唯一用户可逐条核对的真实来源）：
  * - path.estimatedHours / milestone.estimatedHours 在骨架期由 path-planning LLM 粗估，
@@ -41,19 +94,19 @@ export function taskMinutesToDisplayHours(totalMinutes: number): number {
 }
 
 export function normalizePathHoursFromTasks(
-  path: { estimatedHours?: number | null; milestones?: Array<Record<string, any>> }
-): { estimatedHours: number | null; estimatedHoursRaw: number | null; milestones: Array<Record<string, any>> } {
-  const milestones = Array.isArray(path.milestones) ? path.milestones : [];
-  const hasAnyTask = milestones.some((m: any) => Array.isArray(m?.subtasks) && m.subtasks.length > 0);
+  path: { estimatedHours?: number | null; milestones?: Array<Record<string, unknown>> | null }
+): { estimatedHours: number | null; estimatedHoursRaw: number | null; milestones: Array<Record<string, unknown>> } {
+  const milestones: Array<Record<string, unknown>> = Array.isArray(path.milestones) ? path.milestones : [];
 
   // 阶段级归一：任务分钟 → 小时（1 位小数）。无任务的阶段保留 LLM 原值。
-  const normalizedMilestones = milestones.map((m: any) => {
-    const tasks = Array.isArray(m?.subtasks) ? m.subtasks : [];
-    const rawHours = typeof m?.estimatedHours === 'number' && m.estimatedHours > 0 ? m.estimatedHours : null;
+  const normalizedMilestones: Array<Record<string, unknown>> = milestones.map((rawMilestone): Record<string, unknown> => {
+    const m = asLooseObject(rawMilestone) ?? {};
+    const tasks = Array.isArray(m.subtasks) ? m.subtasks as unknown[] : [];
+    const rawHours = typeof m.estimatedHours === 'number' && m.estimatedHours > 0 ? m.estimatedHours : null;
     if (tasks.length === 0) {
       return { ...m, estimatedHours: rawHours, estimatedHoursRaw: rawHours };
     }
-    const totalMinutes = tasks.reduce((sum: number, t: any) => sum + (Number(t?.estimatedMinutes) || 0), 0);
+    const totalMinutes = tasks.reduce<number>((sum, t) => sum + readTaskEstimatedMinutes(t), 0);
     const normalized = taskMinutesToDisplayHours(totalMinutes);
     return { ...m, estimatedHours: normalized, estimatedHoursRaw: rawHours };
   });
@@ -62,14 +115,17 @@ export function normalizePathHoursFromTasks(
   // 无任务的阶段（骨架期/未展开）仍按其 LLM 原值计入，避免丢估算。
   // 旧实现是 Σ「各阶段向上取整后的小时」——每阶段的零头各自进位再累加，
   // 系统性偏高（走查 P8：45+60+45+75+60+90 = 375min = 6.25h，旧算法 2+2+3 = 7h）。
-  const allTasks = normalizedMilestones.flatMap((m: any) => m?.subtasks || []);
+  const allTasks = normalizedMilestones.flatMap((m) => {
+    const tasks = Array.isArray(m?.subtasks) ? m.subtasks as unknown[] : [];
+    return tasks;
+  });
   const rawPathHours = typeof path.estimatedHours === 'number' && path.estimatedHours > 0 ? path.estimatedHours : null;
   if (allTasks.length === 0) {
     return { estimatedHours: rawPathHours, estimatedHoursRaw: rawPathHours, milestones: normalizedMilestones };
   }
-  const totalTaskMinutes = allTasks.reduce((sum: number, t: any) => sum + (Number(t?.estimatedMinutes) || 0), 0);
-  const tasklessStageHours = normalizedMilestones.reduce((sum: number, m: any) => {
-    const tasks = Array.isArray(m?.subtasks) ? m.subtasks : [];
+  const totalTaskMinutes = allTasks.reduce<number>((sum, t) => sum + readTaskEstimatedMinutes(t), 0);
+  const tasklessStageHours = normalizedMilestones.reduce<number>((sum, m) => {
+    const tasks = Array.isArray(m?.subtasks) ? m.subtasks as unknown[] : [];
     return sum + (tasks.length === 0 && typeof m?.estimatedHours === 'number' ? m.estimatedHours : 0);
   }, 0);
   const normalizedPathHours = Math.round(((totalTaskMinutes / 60) + tasklessStageHours) * 10) / 10;
@@ -83,7 +139,7 @@ export function normalizePathHoursFromTasks(
 export function parsePathSummary(raw: string | null): string | null {
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw);
+    const parsed = asLooseObject(JSON.parse(raw));
     const summary = parsed?.summary;
     return typeof summary === 'string' && summary.trim() ? summary.trim() : null;
   } catch {
@@ -129,7 +185,7 @@ export function resolvePathSubject(subject: unknown, fallbackTitle: string): str
 }
 
 /** JSON 列（Prisma 里是字符串）→ 对象/数组；已是对象则原样返回 */
-function parseJsonColumn(value: unknown): any {
+function parseJsonColumn(value: unknown): unknown {
   if (value && typeof value === 'object') return value;
   if (typeof value !== 'string') return null;
   try {
@@ -142,8 +198,11 @@ function parseJsonColumn(value: unknown): any {
 /** 消息时间戳（升序，毫秒） */
 function readMessageTimestamps(messages: unknown): number[] {  const list = parseJsonColumn(messages);
   if (!Array.isArray(list)) return [];
-  return list
-    .map((m: any) => (m?.timestamp ? new Date(m.timestamp).getTime() : NaN))
+  return (list as unknown[])
+    .map((m) => {
+      const timestamp = asLooseObject(m)?.timestamp;
+      return timestamp ? new Date(timestamp as string | number | Date).getTime() : NaN;
+    })
     .filter((t: number) => Number.isFinite(t))
     .sort((a: number, b: number) => a - b);
 }
@@ -162,10 +221,11 @@ function estimateActiveMinutes(
   /** 预解析的消息时间戳（调用方已 parse 过 messages 时传入，避免同一大 JSON 解析两遍） */
   precomputedTimes?: number[]
 ): number {
-  const state = parseJsonColumn(session?.teachingState);
-  const artifacts = (state?.sessionArtifacts && typeof state.sessionArtifacts === 'object')
-    ? state.sessionArtifacts
-    : (state && typeof state === 'object' ? state : {});
+  const state = asLooseObject(parseJsonColumn(session?.teachingState));
+  const rawArtifacts = state?.sessionArtifacts;
+  const artifacts: Record<string, unknown> = (rawArtifacts && typeof rawArtifacts === 'object')
+    ? rawArtifacts as Record<string, unknown>
+    : (state ?? {});
   let pausedDurationMs = Number(artifacts?.pausedDurationMs ?? 0);
   if (!Number.isFinite(pausedDurationMs) || pausedDurationMs < 0) pausedDurationMs = 0;
 
@@ -224,11 +284,12 @@ export function normalizeSessionDurationMinutes(session: {
   // 不算学习证据，时长归零。此前这类会话在 duration>0 分支被兜成 1 分钟，学习台与成就
   // 按「当日时长 > 0」计连续天数，一次误点开课就能续上连续记录。
   // 空数组 = 调用方明确水合到「没有任何消息」；无 role 字段的历史夹具保持原口径。
-  const messageList = parseJsonColumn(session.messages);
-  if (Array.isArray(messageList)
+  const rawMessageList = parseJsonColumn(session.messages);
+  const messageList: unknown[] | null = Array.isArray(rawMessageList) ? rawMessageList as unknown[] : null;
+  if (messageList
     && (messageList.length === 0
-      || (messageList.some((m: any) => typeof m?.role === 'string')
-        && !messageList.some((m: any) => m?.role === 'user')))) {
+      || (messageList.some((m) => typeof asLooseObject(m)?.role === 'string')
+        && !messageList.some((m) => asLooseObject(m)?.role === 'user')))) {
     return 0;
   }
   const rawDuration = session.duration ?? 0;
@@ -254,24 +315,27 @@ export function normalizeSessionDurationMinutes(session: {
   return Math.max(1, Math.min(30, estimateActiveMinutes(session, start, messageTimes)));
 }
 
-export function normalizeStringArray(value: any): string[] {
+export function normalizeStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value
+  return (value as unknown[])
     .map((item) => typeof item === 'string' ? item.trim() : '')
     .filter(Boolean);
 }
 
-export function normalizeConversationHistory(value: any): Array<{ role: string; content: string }> {
+export function normalizeConversationHistory(value: unknown): Array<{ role: string; content: string }> {
   if (!Array.isArray(value)) return [];
-  return value
-    .map((message: any) => ({
-      role: typeof message?.role === 'string' ? message.role : 'user',
-      content: typeof message?.content === 'string' ? message.content : ''
-    }))
-    .filter((message: { role: string; content: string }) => message.content);
+  return (value as unknown[])
+    .map((rawMessage) => {
+      const message = asLooseObject(rawMessage);
+      return {
+        role: typeof message?.role === 'string' ? message.role : 'user',
+        content: typeof message?.content === 'string' ? message.content : ''
+      };
+    })
+    .filter((message) => message.content);
 }
 
-export function normalizeConceptText(value: any): string | null {
+export function normalizeConceptText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
@@ -347,11 +411,12 @@ export function resolveMilestoneConcept(
   };
 }
 
-export function inferMilestoneConceptFromTasks(tasks: any[]): string | null {
+export function inferMilestoneConceptFromTasks(tasks: unknown[]): string | null {
   const counts = new Map<string, number>();
   for (const task of Array.isArray(tasks) ? tasks : []) {
-    const conceptId = typeof task?.linkedConcept === 'string' && task.linkedConcept.trim()
-      ? task.linkedConcept.trim()
+    const record = asLooseObject(task);
+    const conceptId = typeof record?.linkedConcept === 'string' && record.linkedConcept.trim()
+      ? record.linkedConcept.trim()
       : null;
     if (!conceptId) continue;
     counts.set(conceptId, (counts.get(conceptId) || 0) + 1);
@@ -375,23 +440,24 @@ export function getSceneFramingNormalizedInput(sceneFraming: PathSceneFraming | 
   return sceneFraming.normalizedInput;
 }
 
-export function isStructuredNormalizedInput(value: any): value is PathSceneFramingNormalizedInput {
-  if (!value || typeof value !== 'object') return false;
+export function isStructuredNormalizedInput(value: unknown): value is PathSceneFramingNormalizedInput {
+  const record = asLooseObject(value);
+  if (!record) return false;
   return !!(
-    value.learnerProfile
-    || value.problemSpace
-    || value.resources
-    || value.successCriteria
-    || value.planningHints
+    record.learnerProfile
+    || record.problemSpace
+    || record.resources
+    || record.successCriteria
+    || record.planningHints
   );
 }
 
-export function resolvePersistedNormalizedInput(parsedTemplate: Record<string, any> | null | undefined): PathSceneFramingNormalizedInput | null {
+export function resolvePersistedNormalizedInput(parsedTemplate: Record<string, unknown> | null | undefined): PathSceneFramingNormalizedInput | null {
   const candidate = parsedTemplate?.normalizedInput;
   return isStructuredNormalizedInput(candidate) ? candidate : null;
 }
 
-export function resolveNormalizedInputSnapshot(parsedTemplate: Record<string, any> | null | undefined): PathNormalizedInputSnapshot | null {
+export function resolveNormalizedInputSnapshot(parsedTemplate: Record<string, unknown> | null | undefined): PathNormalizedInputSnapshot | null {
   const snapshot = parsedTemplate?.normalizedInputSnapshot;
   return snapshot && typeof snapshot === 'object' ? (snapshot as PathNormalizedInputSnapshot) : null;
 }
@@ -443,19 +509,21 @@ export function parsePathCognitiveDesign(raw: string | null): PathCognitiveDesig
   if (!raw) return null;
 
   try {
-    const parsed = JSON.parse(raw);
-    const candidate = parsed?.cognitiveCore || parsed?.cognitiveDesign;
+    const parsed = asLooseObject(JSON.parse(raw));
+    const rawCandidate = parsed?.cognitiveCore || parsed?.cognitiveDesign;
 
-    if (!candidate || typeof candidate !== 'object') {
+    if (!rawCandidate || typeof rawCandidate !== 'object') {
       return null;
     }
+    const candidate = rawCandidate as Record<string, unknown>;
 
     const cognitiveDomain = typeof candidate.cognitiveDomain === 'string' && candidate.cognitiveDomain.trim()
       ? candidate.cognitiveDomain.trim()
       : null;
-    const coreConcepts = Array.isArray(candidate.coreConcepts)
-      ? candidate.coreConcepts
-          .map((concept: any, index: number) => {
+    const coreConcepts: PathCognitiveConcept[] = Array.isArray(candidate.coreConcepts)
+      ? (candidate.coreConcepts as unknown[])
+          .map((rawConcept, index): PathCognitiveConcept | null => {
+            const concept = asLooseObject(rawConcept);
             const name = typeof concept?.name === 'string' ? concept.name.trim() : '';
             if (!name) return null;
             const role = concept?.role === 'hub' ? 'hub' : 'supporting';
@@ -467,24 +535,41 @@ export function parsePathCognitiveDesign(raw: string | null): PathCognitiveDesig
               name,
               role,
               description,
-            } as PathCognitiveConcept;
+            };
           })
-          .filter(Boolean) as PathCognitiveConcept[]
+          .filter((concept): concept is PathCognitiveConcept => concept !== null)
       : [];
 
     if (!cognitiveDomain && coreConcepts.length === 0) {
       return null;
     }
 
+    // 路径大问题 / 答案骨架（P1）：与 domainAnchors/topology 同为读回白名单字段；
+    // 旧模板没有这两个键时不凭空造键，保留「未提供」语义。
+    const bigQuestion = typeof candidate.bigQuestion === 'string' && candidate.bigQuestion.trim()
+      ? candidate.bigQuestion.trim()
+      : null;
+    const skeleton: string[] = Array.isArray(candidate.skeleton)
+      ? (candidate.skeleton as unknown[])
+          .map((item) => (typeof item === 'string' ? item.trim() : ''))
+          .filter((item) => item.length > 0)
+      : [];
+
     return {
       cognitiveDomain,
       coreConcepts,
+      ...(bigQuestion ? { bigQuestion } : {}),
+      ...(skeleton.length > 0 ? { skeleton } : {}),
       // loadProfile 已退役（2026-12-05）：path-planning 自贴的负荷序数标签不再落库、不再下发。
       ...(candidate.prerequisiteTree !== undefined ? { prerequisiteTree: candidate.prerequisiteTree } : {}),
       // 2026-11-19 端到端审计：本函数是「落库后读回 cognitiveCore」的唯一入口。白名单漏字段，
       // domainAnchors/topology 就会在 stage-enrichment 与 replan 侧凭空消失（生成侧有、读侧没有）。
-      ...(candidate.domainAnchors !== undefined ? { domainAnchors: candidate.domainAnchors } : {}),
-      ...(candidate.topology !== undefined ? { topology: candidate.topology } : {}),
+      ...(candidate.domainAnchors !== undefined
+        ? { domainAnchors: candidate.domainAnchors as PathCognitiveDesign['domainAnchors'] }
+        : {}),
+      ...(candidate.topology !== undefined
+        ? { topology: candidate.topology as PathCognitiveDesign['topology'] }
+        : {}),
     };
   } catch {
     return null;
@@ -495,18 +580,23 @@ export function parsePathMilestoneConceptBindings(raw: string | null): Array<{ s
   if (!raw) return [];
 
   try {
-    const parsed = JSON.parse(raw);
-    const milestones = Array.isArray(parsed?.taskChain?.milestones)
-      ? parsed.taskChain.milestones
+    const parsed = asLooseObject(JSON.parse(raw));
+    const taskChain = asLooseObject(parsed?.taskChain);
+    const milestones: unknown[] = Array.isArray(taskChain?.milestones)
+      ? taskChain.milestones as unknown[]
       : Array.isArray(parsed?.milestones)
-        ? parsed.milestones
+        ? parsed.milestones as unknown[]
         : [];
 
-    return milestones.map((milestone: any, index: number) => ({
-      stageNumber: Number.isFinite(Number(milestone?.stageNumber)) ? Number(milestone.stageNumber) : index + 1,
-      coreConcept: typeof milestone?.coreConcept === 'string' && milestone.coreConcept.trim() ? milestone.coreConcept.trim() : null,
-      title: typeof milestone?.title === 'string' && milestone.title.trim() ? milestone.title.trim() : null,
-    }));
+    return milestones.map((rawMilestone, index) => {
+      const milestone = asLooseObject(rawMilestone);
+      const rawStageNumber = Number(milestone?.stageNumber);
+      return {
+        stageNumber: Number.isFinite(rawStageNumber) ? rawStageNumber : index + 1,
+        coreConcept: typeof milestone?.coreConcept === 'string' && milestone.coreConcept.trim() ? milestone.coreConcept.trim() : null,
+        title: typeof milestone?.title === 'string' && milestone.title.trim() ? milestone.title.trim() : null,
+      };
+    });
   } catch {
     return [];
   }
@@ -516,27 +606,32 @@ export function parsePathAdjustmentPolicy(raw: string | null): PathAdjustmentPol
   if (!raw) return null;
 
   try {
-    const parsed = JSON.parse(raw);
-    const candidate = parsed?.adjustmentPolicy;
+    const parsed = asLooseObject(JSON.parse(raw));
+    const candidate = asLooseObject(parsed?.adjustmentPolicy);
 
-    if (!candidate || typeof candidate !== 'object') {
+    if (!candidate) {
       return null;
     }
 
-    const allowedModes = Array.isArray(candidate.allowedModes)
-      ? candidate.allowedModes.filter((mode: any) => mode === 'expand' || mode === 'compress' || mode === 'replan')
+    const allowedModes: Array<'expand' | 'compress' | 'replan'> = Array.isArray(candidate.allowedModes)
+      ? (candidate.allowedModes as unknown[]).filter(
+          (mode): mode is 'expand' | 'compress' | 'replan' =>
+            mode === 'expand' || mode === 'compress' || mode === 'replan'
+        )
       : [];
-    const recommendedMode = candidate.recommendedMode === 'expand'
-      || candidate.recommendedMode === 'compress'
-      || candidate.recommendedMode === 'replan'
-      ? candidate.recommendedMode
+    const rawRecommendedMode = candidate.recommendedMode;
+    const recommendedMode: PathAdjustmentPolicy['recommendedMode'] = rawRecommendedMode === 'expand'
+      || rawRecommendedMode === 'compress'
+      || rawRecommendedMode === 'replan'
+      ? rawRecommendedMode
       : null;
-    const triggerSource = candidate.triggerSource === 'learn'
-      || candidate.triggerSource === 'ai-teaching'
-      || candidate.triggerSource === 'profile-learner-model-agent'
-      || candidate.triggerSource === 'skill:profile-learner-model'
-      || candidate.triggerSource === 'system'
-      ? candidate.triggerSource
+    const rawTriggerSource = candidate.triggerSource;
+    const triggerSource: PathAdjustmentPolicy['triggerSource'] = rawTriggerSource === 'learn'
+      || rawTriggerSource === 'ai-teaching'
+      || rawTriggerSource === 'profile-learner-model-agent'
+      || rawTriggerSource === 'skill:profile-learner-model'
+      || rawTriggerSource === 'system'
+      ? rawTriggerSource
       : null;
 
     if (allowedModes.length === 0 && !recommendedMode && !triggerSource) {
@@ -557,17 +652,18 @@ export function parsePathAdjustmentEvidence(raw: string | null): PathAdjustmentE
   if (!raw) return null;
 
   try {
-    const parsed = JSON.parse(raw);
-    const candidate = parsed?.adjustmentEvidence;
+    const parsed = asLooseObject(JSON.parse(raw));
+    const candidate = asLooseObject(parsed?.adjustmentEvidence);
 
-    if (!candidate || typeof candidate !== 'object') {
+    if (!candidate) {
       return null;
     }
 
-    const pacingSignal = candidate.pacingSignal === 'fast'
-      || candidate.pacingSignal === 'slow'
-      || candidate.pacingSignal === 'balanced'
-      ? candidate.pacingSignal
+    const rawPacingSignal = candidate.pacingSignal;
+    const pacingSignal: PathAdjustmentEvidence['pacingSignal'] = rawPacingSignal === 'fast'
+      || rawPacingSignal === 'slow'
+      || rawPacingSignal === 'balanced'
+      ? rawPacingSignal
       : null;
 
     const evidence: PathAdjustmentEvidence = {
@@ -643,20 +739,20 @@ export function parsePathGenerationStatus(raw: string | null): ParsedPathGenerat
   if (!raw) return null;
 
   try {
-    const parsed = JSON.parse(raw);
-    const generation = parsed?._generation;
+    const parsed = asLooseObject(JSON.parse(raw));
+    const generation = asLooseObject(parsed?._generation);
 
-    if (!generation || typeof generation !== 'object') {
+    if (!generation) {
       return null;
     }
 
-    const normalizeStageStatus = (value: any) => {
+    const normalizeStageStatus = (value: unknown): ParsedPathGenerationStatus['core'] => {
       return value === 'pending' || value === 'processing' || value === 'succeeded' || value === 'failed'
         ? value
         : undefined;
     };
 
-    const normalizeCoreStep = (value: any): PathCoreStep | undefined => {
+    const normalizeCoreStep = (value: unknown): PathCoreStep | undefined => {
       return value === 'framing' || value === 'planning' || value === 'persist' || value === 'completed'
         ? value
         : undefined;
@@ -686,7 +782,7 @@ export function parsePathGenerationStatus(raw: string | null): ParsedPathGenerat
         ? generation.lastStageDesignRetryAt
         : null,
       scene: generation.scene && typeof generation.scene === 'object'
-        ? generation.scene
+        ? generation.scene as Record<string, unknown>
         : null
     };
   } catch {
@@ -694,10 +790,10 @@ export function parsePathGenerationStatus(raw: string | null): ParsedPathGenerat
   }
 }
 
-export function parseJsonSafe(raw: any): any {
+export function parseJsonSafe<T = Record<string, unknown>>(raw: unknown): T | null {
   if (!raw || typeof raw !== 'string') return null;
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw) as T;
   } catch {
     return null;
   }
@@ -718,9 +814,9 @@ export function isSuspiciousCoreConceptName(value: string | null | undefined): b
 export function parseTaskLearningObjectives(raw: string | null | undefined): string[] {
   if (!raw || typeof raw !== 'string') return [];
   try {
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed
+      return (parsed as unknown[])
         .map((item) => typeof item === 'string' ? item.trim() : '')
         .filter(Boolean);
     }
@@ -733,7 +829,7 @@ export function parseTaskLearningObjectives(raw: string | null | undefined): str
   return [];
 }
 
-export function normalizePathTaskType(value: any): NewPathTaskType | 'reading' | 'practice' | 'project' | 'quiz' {
+export function normalizePathTaskType(value: unknown): NewPathTaskType | 'reading' | 'practice' | 'project' | 'quiz' {
   const normalized = typeof value === 'string' ? value.trim() : '';
   if ((NEW_PATH_TASK_TYPES as readonly string[]).includes(normalized)) {
     return normalized as NewPathTaskType;
@@ -747,11 +843,14 @@ export function normalizePathTaskType(value: any): NewPathTaskType | 'reading' |
 export function buildNormalizedPathInputSnapshot(data: GeneratePathData): PathNormalizedInputSnapshot {
   const conversationHistory = Array.isArray(data.userProfile?.conversationHistory)
     ? data.userProfile.conversationHistory
-        .map((message: any) => ({
-          role: typeof message?.role === 'string' ? message.role : 'user',
-          content: typeof message?.content === 'string' ? message.content : '',
-        }))
-        .filter((message: { role: string; content: string }) => message.content)
+        .map((rawMessage) => {
+          const message = asLooseObject(rawMessage);
+          return {
+            role: typeof message?.role === 'string' ? message.role : 'user',
+            content: typeof message?.content === 'string' ? message.content : '',
+          };
+        })
+        .filter((message) => message.content)
     : [];
   const sceneFramingNormalizedInput = getSceneFramingNormalizedInput(data.userProfile?.pathSceneFraming);
   const orchestratorNormalizedInput = data.userProfile?.normalizedInput && typeof data.userProfile.normalizedInput === 'object'
@@ -825,22 +924,22 @@ export function buildGoalToPathHandoffSnapshot(data: GeneratePathData): GoalToPa
   };
 }
 
-export function normalizeStageTraceStatus(value: any): 'started' | 'succeeded' | 'failed' | null {
+export function normalizeStageTraceStatus(value: unknown): 'started' | 'succeeded' | 'failed' | null {
   return value === 'started' || value === 'succeeded' || value === 'failed' ? value : null;
 }
 
-export function normalizeStageTracePhase(value: any): PathGenerationPhase | null {
+export function normalizeStageTracePhase(value: unknown): PathGenerationPhase | null {
   if (value === 'core' || value === 'stageDesign') return value;
   if (value === 'enrichment') return 'stageDesign';
   return null;
 }
 
 /** 解析 path.aiPromptTemplate 中持久化的 JSON 模板（坏数据/空值返回空对象，绝不抛错） */
-export function parsePathPromptTemplate(raw: string | null): Record<string, any> {
+export function parsePathPromptTemplate(raw: string | null): ParsedPathPromptTemplate {
   if (!raw) return {};
   try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed as ParsedPathPromptTemplate : {};
   } catch {
     return {};
   }

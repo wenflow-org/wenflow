@@ -50,8 +50,8 @@ function assertNoLiveInstance(): void {
 function parseScope(): VacuumScope {
   const value = argumentValue('--db');
   if (!value || value === 'both') return 'both';
-  if (value === 'main' || value === 'system') return value;
-  throw new Error(`--db 仅支持 main | system | both，收到: ${value}`);
+  if (value === 'main' || value === 'system' || value === 'telemetry') return value;
+  throw new Error(`--db 仅支持 main | system | telemetry | both，收到: ${value}`);
 }
 
 async function main() {
@@ -59,7 +59,8 @@ async function main() {
   const { backendRoot } = resolveRoots();
   const urls = {
     databaseUrl: process.env.DATABASE_URL,
-    systemDatabaseUrl: process.env.SYSTEM_DATABASE_URL
+    systemDatabaseUrl: process.env.SYSTEM_DATABASE_URL,
+    telemetryDatabaseUrl: process.env.TELEMETRY_DATABASE_URL
   };
 
   if (command === 'status') {
@@ -81,7 +82,7 @@ async function main() {
     console.log(JSON.stringify({ success: true, results }, null, 2));
     return;
   }
-  throw new Error('用法: database-vacuum.cli status | vacuum --confirm-quiesced [--db main|system|both]');
+  throw new Error('用法: database-vacuum.cli status | vacuum --confirm-quiesced [--db main|system|telemetry|both]');
 }
 
 main().catch(error => {

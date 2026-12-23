@@ -12,13 +12,14 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { toErrorPayload } from '../../../core/app-error';
 
 const mockEnsureStageFieldRoutings = jest.fn();
 const mockPruneStageFieldRoutings = jest.fn();
-const mockNodeConfigCreate = jest.fn(async (args: any) => ({ id: 'audit-1', ...args.data }));
-const mockNodeConfigFindMany = jest.fn(async (_args: unknown) => []);
-const mockContractsFindMany = jest.fn(async (_args: unknown) => []);
-const mockFieldsFindMany = jest.fn(async (_args: unknown) => []);
+const mockNodeConfigCreate = jest.fn(async (args: { data: Record<string, unknown> }) => ({ id: 'audit-1', ...args.data }));
+const mockNodeConfigFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
+const mockContractsFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
+const mockFieldsFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
 
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
@@ -26,7 +27,7 @@ jest.mock('../../../config/system-database', () => ({
     agent_contracts: { findMany: (args: unknown) => mockContractsFindMany(args) },
     field_definitions: { findMany: (args: unknown) => mockFieldsFindMany(args) },
     node_config_changes: {
-      create: (args: unknown) => mockNodeConfigCreate(args),
+      create: (args: unknown) => mockNodeConfigCreate(args as { data: Record<string, unknown> }),
       findMany: (args: unknown) => mockNodeConfigFindMany(args),
     },
   },
@@ -36,7 +37,7 @@ jest.mock('../../../services/field-dispatcher', () => ({ clearRoutingCache: jest
 
 jest.mock('../../../services/prompt-composer', () => ({ clearSupplementRenderCache: jest.fn() }));
 
-jest.mock('../../../services/field-routing-bootstrap.service', () => ({
+jest.mock('../../../services/field-routing/field-routing-bootstrap.service', () => ({
   detectFieldRoutingDrift: jest.fn(async () => ({ driftCount: 0, items: [] })),
   ensureStageFieldRoutings: (...args: unknown[]) => mockEnsureStageFieldRoutings(...args),
   syncStageFieldRoutingsFromFile: jest.fn(async () => ({})),
@@ -55,8 +56,16 @@ fields: []
 routings: []
 `;
 
+interface RouterLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
+}
+
 let tempRoot = '';
-let router: any;
+let router: { stack: RouterLayer[] };
 
 beforeAll(() => {
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wenflow-orch-route-'));
@@ -84,17 +93,29 @@ beforeEach(() => {
 });
 
 function getRouteHandler(p: string, method = 'get') {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === p && item.route?.methods?.[method],
+  const layer = router.stack.find(
+    (item) => item.route?.path === p && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  next: (err?: unknown) => void;
+}
+
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn(), next: () => undefined };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
   return res;
 }
 
@@ -107,7 +128,7 @@ describe('编排文件 PUT 保存（P2 审计补强）', () => {
       const before = fs.readFileSync(path.join(process.env.ORCHESTRATION_DIR!, 'goal.yaml'), 'utf-8');
       const handler = getRouteHandler('/orchestration/:stage', 'put');
       const res = createResponse();
-      await handler({ params: { stage: 'goal' }, body: { content: MINIMAL_GOAL_YAML }, user: { userId: 'u1' } }, res);
+      await handler({ params: { stage: 'goal' }, body: { content: MINIMAL_GOAL_YAML }, user: { userId: 'u1' } }, res, res.next);
 
       expect(res.status).toHaveBeenCalledWith(503);
       expect(res.json.mock.calls[0][0].error.code).toBe('ORCHESTRATION_READ_ONLY');
@@ -128,7 +149,7 @@ describe('编排文件 PUT 保存（P2 审计补强）', () => {
     );
     const handler = getRouteHandler('/orchestration/:stage', 'put');
     const res = createResponse();
-    await handler({ params: { stage: 'goal' }, body: { content: newContent }, user: { userId: 'u1' } }, res);
+    await handler({ params: { stage: 'goal' }, body: { content: newContent }, user: { userId: 'u1' } }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
     expect(res.json.mock.calls[0][0].success).toBe(true);
@@ -144,8 +165,8 @@ describe('编排文件 PUT 保存（P2 审计补强）', () => {
     expect(data.targetTable).toBe('orchestration');
     expect(data.targetId).toBe('goal');
     expect(data.actorId).toBe('u1');
-    const before = JSON.parse(data.before);
-    const after = JSON.parse(data.after);
+    const before = JSON.parse(data.before as string);
+    const after = JSON.parse(data.after as string);
     expect(before.lineCount).toBe(MINIMAL_GOAL_YAML.split('\n').length);
     expect(after.lineCount).toBe(newContent.split('\n').length);
     expect(before.charCount).toBe(MINIMAL_GOAL_YAML.length);
@@ -155,7 +176,7 @@ describe('编排文件 PUT 保存（P2 审计补强）', () => {
   it('保存语义不变：ensure（只建不更新）仍被调用，response 带 syncHint', async () => {
     const handler = getRouteHandler('/orchestration/:stage', 'put');
     const res = createResponse();
-    await handler({ params: { stage: 'goal' }, body: { content: MINIMAL_GOAL_YAML }, user: {} }, res);
+    await handler({ params: { stage: 'goal' }, body: { content: MINIMAL_GOAL_YAML }, user: {} }, res, res.next);
     expect(mockEnsureStageFieldRoutings).toHaveBeenCalled();
     expect(res.json.mock.calls[0][0].data.syncHint).toContain('已有行属性修改需执行同步后生效');
   });
@@ -167,7 +188,7 @@ describe('编排文件 PUT 保存（P2 审计补强）', () => {
 
     const handler = getRouteHandler('/orchestration/:stage', 'put');
     const res = createResponse();
-    await handler({ params: { stage: 'goal' }, body: { content: newContent }, user: { userId: 'u1' } }, res);
+    await handler({ params: { stage: 'goal' }, body: { content: newContent }, user: { userId: 'u1' } }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
     const onDisk = fs.readFileSync(filePath, 'utf-8');
@@ -189,11 +210,11 @@ describe('GET /orchestration/:stage 相关审计查询', () => {
     ]);
     const handler = getRouteHandler('/changes', 'get');
     const res = createResponse();
-    await handler({ query: { stage: 'goal' } }, res);
+    await handler({ query: { stage: 'goal' } }, res, res.next);
 
-    const findWhere: any = (mockNodeConfigFindMany.mock.calls[0][0] as any)?.where;
+    const findWhere = (mockNodeConfigFindMany.mock.calls[0][0] as { where?: { OR?: unknown[] } })?.where;
     // stage 级审计（无 agentId/fieldId）按 targetTable+targetId 命中
-    expect(findWhere.OR).toEqual(
+    expect(findWhere!.OR).toEqual(
       expect.arrayContaining([{ targetTable: 'orchestration', targetId: 'goal' }]),
     );
     const body = res.json.mock.calls[0][0];
@@ -206,7 +227,7 @@ describe('POST /orchestration/:stage/prune（孤儿行清理）', () => {
   it('未知 stage → 404', async () => {
     const handler = getRouteHandler('/orchestration/:stage/prune', 'post');
     const res = createResponse();
-    await handler({ params: { stage: 'nope' }, body: {}, user: {} }, res);
+    await handler({ params: { stage: 'nope' }, body: {}, user: {} }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(404);
     expect(mockPruneStageFieldRoutings).not.toHaveBeenCalled();
   });
@@ -220,7 +241,7 @@ describe('POST /orchestration/:stage/prune（孤儿行清理）', () => {
     });
     const handler = getRouteHandler('/orchestration/:stage/prune', 'post');
     const res = createResponse();
-    await handler({ params: { stage: 'goal' }, body: {}, user: { userId: 'u1' } }, res);
+    await handler({ params: { stage: 'goal' }, body: {}, user: { userId: 'u1' } }, res, res.next);
 
     const [prisma, stageObj, opts] = mockPruneStageFieldRoutings.mock.calls[0];
     expect(prisma).toBeDefined();
@@ -243,7 +264,7 @@ describe('POST /orchestration/:stage/prune（孤儿行清理）', () => {
     });
     const handler = getRouteHandler('/orchestration/:stage/prune', 'post');
     const res = createResponse();
-    await handler({ params: { stage: 'goal' }, body: { dryRun: false }, user: {} }, res);
+    await handler({ params: { stage: 'goal' }, body: { dryRun: false }, user: {} }, res, res.next);
 
     const opts = mockPruneStageFieldRoutings.mock.calls[0][2];
     expect(opts).toEqual({ dryRun: false, actorId: 'admin' });

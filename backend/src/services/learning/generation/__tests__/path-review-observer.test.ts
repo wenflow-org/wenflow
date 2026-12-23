@@ -1,6 +1,6 @@
 import type { DurableDomainEvent } from '../../../../events/contracts';
 
-const mockPrisma: any = {
+const mockPrisma = {
   learning_paths: {
     findUnique: jest.fn(),
     update: jest.fn(),
@@ -15,7 +15,7 @@ jest.mock('../../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 jest.mock('../../../../utils/with-transaction', () => ({
-  withTransaction: async (fn: (tx: any) => Promise<any>) => fn(mockPrisma),
+  withTransaction: async (fn: (tx: typeof mockPrisma) => Promise<unknown>) => fn(mockPrisma),
 }));
 jest.mock('../path-review-replan', () => ({
   requestPathReviewSnapshot: jest.fn(),
@@ -54,7 +54,7 @@ function buildTemplate(overrides: {
   });
 }
 
-function buildEvent(overrides: Partial<any> = {}): DurableDomainEvent {
+function buildEvent(overrides: Record<string, unknown> = {}): DurableDomainEvent {
   return {
     id: 'pqr_run-1',
     type: 'path:quality-review',
@@ -80,9 +80,26 @@ function buildEvent(overrides: Partial<any> = {}): DurableDomainEvent {
   };
 }
 
-function updatedGeneration(): any {
+interface GenerationReviewFields {
+  pathVersion: string;
+  stageDesign: string;
+  pathReview: {
+    status: string;
+    passed: boolean;
+    reviewEventId: string;
+    reviewedGenerationRunId: string;
+    replanRecommended: boolean;
+    score: number;
+    evidence: { reason: string; errorCode?: string };
+    [key: string]: unknown;
+  };
+  pathReviewHistory: unknown[];
+  [key: string]: unknown;
+}
+
+function updatedGeneration(): GenerationReviewFields {
   const data = mockPrisma.learning_paths.update.mock.calls[0][0].data;
-  return JSON.parse(data.aiPromptTemplate)._generation;
+  return JSON.parse(data.aiPromptTemplate)._generation as GenerationReviewFields;
 }
 
 function highScoreOutput() {

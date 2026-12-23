@@ -351,11 +351,10 @@ describe('判定入口 / 模式', () => {
     expect(resolveTeachingPrecheckMode()).toBe('off');
   });
 
-  it('什么都不设时默认 shadow（2026-12-09 起；off 只能显式选择）', () => {
-    // 影子判定不注入、不阻塞，是给 TurnMove 定阈值的数据来源；默认 off 等于永远没有数据。
+  it('什么都不设时默认 on（配置驱动：未接入决策模型时由调用前配置检查跳过，off 只能显式选择）', () => {
     delete process.env.TEACHING_PRECHECK_MODE;
     delete process.env.TEACHING_PRECHECK_DECISION;
-    expect(resolveTeachingPrecheckMode()).toBe('shadow');
+    expect(resolveTeachingPrecheckMode()).toBe('on');
     process.env.TEACHING_PRECHECK_MODE = 'off';
     expect(resolveTeachingPrecheckMode()).toBe('off');
   });

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由归一化兜底 */
 /**
  * teaching-observer —— 课堂回合旁路观测器（handler-only 小 skill，2026-11-30）。
  *
@@ -70,21 +69,33 @@ function text(value: unknown, limit: number): string {
  * 归一化观测结果：枚举外的自评信号丢弃；解法尝试缺方法描述的项丢弃，outcome 收敛到四值
  * （非法值回落 partial，与 speaker 侧一致），evidence 可缺省。模型给什么都不抛。
  */
-export function normalizeTurnObservation(parsed: any): TurnObservation {
+export function normalizeTurnObservation(parsed: unknown): TurnObservation {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const record = parsed as Record<string, unknown>;
   const result: TurnObservation = {};
-  if (SELF_ASSESSMENT_VALUES.includes(parsed.selfAssessmentSignal)) {
-    result.selfAssessmentSignal = parsed.selfAssessmentSignal;
+  const selfAssessmentSignal = record.selfAssessmentSignal;
+  if (SELF_ASSESSMENT_VALUES.includes(selfAssessmentSignal as ObservedSelfAssessment)) {
+    result.selfAssessmentSignal = selfAssessmentSignal as ObservedSelfAssessment;
   }
-  if (Array.isArray(parsed.rsmAttempts)) {
-    const attempts = parsed.rsmAttempts
-      .filter((item: any) => item && typeof item?.method === 'string' && item.method.trim())
+  if (Array.isArray(record.rsmAttempts)) {
+    const attempts = (record.rsmAttempts as unknown[])
+      .filter((item: unknown) => {
+        if (!item || typeof item !== 'object') return false;
+        const method = (item as Record<string, unknown>).method;
+        return typeof method === 'string' && method.trim();
+      })
       .slice(0, MAX_ATTEMPTS)
-      .map((item: any) => ({
-        method: String(item.method).trim().slice(0, METHOD_LIMIT),
-        outcome: ATTEMPT_OUTCOMES.includes(item?.outcome) ? item.outcome : 'partial',
-        evidence: text(item?.evidence, EVIDENCE_LIMIT),
-      }));
+      .map((item: unknown) => {
+        const attempt = item as Record<string, unknown>;
+        const outcome = attempt.outcome;
+        return {
+          method: String(attempt.method).trim().slice(0, METHOD_LIMIT),
+          outcome: ATTEMPT_OUTCOMES.includes(outcome as ObservedAttemptOutcome)
+            ? outcome as ObservedAttemptOutcome
+            : 'partial',
+          evidence: text(attempt.evidence, EVIDENCE_LIMIT),
+        };
+      });
     if (attempts.length > 0) result.rsmAttempts = attempts;
   }
   return result;

@@ -1,10 +1,17 @@
-const mockPrisma: any = {
+const mockPrisma = {
   teaching_sessions: {
     findMany: jest.fn()
   }
 }
 const mockCommitDerivedDisplayMetrics = jest.fn()
-const mockToDisplayMetrics = jest.fn((metrics: any) => ({
+interface DisplayMetricsInput {
+  lss: number
+  ktl: number
+  lf: number
+  lsb: number
+  [key: string]: unknown
+}
+const mockToDisplayMetrics = jest.fn((metrics: DisplayMetricsInput) => ({
   ...metrics,
   lss: metrics.lss * 10,
   ktl: metrics.ktl * 10,
@@ -60,9 +67,10 @@ describe('LearningMetricService task completion persistence', () => {
 
     expect(mockCommitDerivedDisplayMetrics).toHaveBeenCalledWith(
       'user-1',
-      expect.any(Function),
+      expect.anything(),
       { sourceKey: 'task-completion:task-1', reuseExisting: true }
     )
+    expect(typeof mockCommitDerivedDisplayMetrics.mock.calls[0][1]).toBe('function')
   })
 
   it('reconciles the durable task event through the same stable metric path', async () => {
@@ -85,9 +93,10 @@ describe('LearningMetricService task completion persistence', () => {
 
     expect(mockCommitDerivedDisplayMetrics).toHaveBeenCalledWith(
       'user-1',
-      expect.any(Function),
+      expect.anything(),
       { sourceKey: 'task-completion:task-1', reuseExisting: true, asOf: occurredAt }
     )
+    expect(typeof mockCommitDerivedDisplayMetrics.mock.calls[0][1]).toBe('function')
     const deriveMetrics = mockCommitDerivedDisplayMetrics.mock.calls[0][1]
     await expect(deriveMetrics(null)).resolves.toEqual(expect.objectContaining({ timestamp: occurredAt }))
   })
@@ -114,8 +123,18 @@ describe('LearningMetricService task completion persistence', () => {
   it('派生回调输出 display 刻度（0-100），落库时再收敛到 internal-10（KTL/LF EWMA）', async () => {
     const asOf = new Date('2026-07-19T08:30:00.000Z')
     mockPrisma.teaching_sessions.findMany.mockResolvedValue([])
-    let derived: any = null
-    mockCommitDerivedDisplayMetrics.mockImplementation(async (_userId: string, derive: any) => {
+    interface DerivedMetrics {
+      lss: number
+      ktl: number
+      lf: number
+      lsb: number
+      timestamp?: Date
+      source?: string
+      primaryMetric?: string
+      synthetic?: boolean
+    }
+    let derived: DerivedMetrics | null = null
+    mockCommitDerivedDisplayMetrics.mockImplementation(async (_userId: string, derive: (previous: unknown) => Promise<DerivedMetrics> | DerivedMetrics) => {
       derived = await derive(null)
       return { lss: derived.lss, ktl: derived.ktl, lf: derived.lf, lsb: derived.lsb, timestamp: asOf }
     })
@@ -130,22 +149,22 @@ describe('LearningMetricService task completion persistence', () => {
     })
 
     expect(derived).toEqual(expect.objectContaining({
-      lss: expect.any(Number),
-      ktl: expect.any(Number),
-      lf: expect.any(Number),
-      lsb: expect.any(Number),
+      lss: expect.anything(),
+      ktl: expect.anything(),
+      lf: expect.anything(),
+      lsb: expect.anything(),
     }))
     // 断言**具体刻度**而不是"落在某个范围里"：difficulty 6 → 内部 LSS = 6×10×0.8 ÷10 = 4.8
     // → display 契约 = 48；无前值：ktl = 48×0.5 = 24、lf = 48×0.3 = 14.4、lsb = 9.6。
     // 只有具体值才能拦住"多除/少除一个 10"这类错误（范围断言对 0.4 与 40 都放行）。
-    expect(derived.lss).toBe(48)
-    expect(derived.ktl).toBeCloseTo(24, 6)
-    expect(derived.lf).toBeCloseTo(14.4, 6)
-    expect(derived.lsb).toBeCloseTo(9.6, 6)
+    expect(derived!.lss).toBe(48)
+    expect(derived!.ktl).toBeCloseTo(24, 6)
+    expect(derived!.lf).toBeCloseTo(14.4, 6)
+    expect(derived!.lsb).toBeCloseTo(9.6, 6)
     // 落库后经 /10 收敛到 internal-10（品牌类型保证这一步只能走转换器）
-    expect(toInternalTenScale(derived.lss)).toBe(4.8)
-    expect(derived.source).toBe('task-completion')
-    expect(derived.primaryMetric).toBe('lsb')
+    expect(toInternalTenScale(derived!.lss)).toBe(4.8)
+    expect(derived!.source).toBe('task-completion')
+    expect(derived!.primaryMetric).toBe('lsb')
   })
 
   it('rejects metric commit errors instead of returning fallback metrics', async () => {
@@ -167,12 +186,19 @@ describe('LearningMetricService task completion persistence', () => {
    */
   describe('synthetic（占位值）标记', () => {
     const captureDerive = () => {
-      let derived: any = null
-      mockCommitDerivedDisplayMetrics.mockImplementation(async (_userId: string, derive: any) => {
+      interface CapturedDerivedMetrics {
+        lss: number
+        ktl: number
+        lf: number
+        lsb: number
+        synthetic: boolean
+      }
+      let derived: CapturedDerivedMetrics | null = null
+      mockCommitDerivedDisplayMetrics.mockImplementation(async (_userId: string, derive: (previous: unknown) => Promise<CapturedDerivedMetrics> | CapturedDerivedMetrics) => {
         derived = await derive(null)
         return { lss: derived.lss, ktl: derived.ktl, lf: derived.lf, lsb: derived.lsb, timestamp: new Date() }
       })
-      return () => derived
+      return () => derived as CapturedDerivedMetrics
     }
 
     it('无 subjectiveDifficulty 且无显式 lssScore → synthetic=true', async () => {

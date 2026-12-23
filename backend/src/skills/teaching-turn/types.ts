@@ -109,6 +109,36 @@ export interface TeachingTurnKnowledgePoint {
   progress: number;
 }
 
+/** 当堂最近几轮教师已讲内容（2026-12-22 复盘：模型看得到历史却仍整段复读）。
+ * 只从**本会话** assistant 历史派生，供模型显式看到「已讲/已举例」并触发换法。 */
+export interface RecentTeachingTurn {
+  /** 第几个主教学回合（含开场=1；从 1 起） */
+  turn: number;
+  knowledgePoint?: string | null;
+  excerpt: string;
+}
+
+export interface RecentTeachingContext {
+  recentTurns: RecentTeachingTurn[];
+  /** 最近 AI 回复之间已出现整段重复（跨相邻轮/同知识点重复讲） */
+  repeatPressure: boolean;
+  /** 最近两轮反复出现的知识点；无则 null */
+  repeatedFocusKc?: string | null;
+  /** 被判定为重复的片段（截断，供模型看清哪些不要再说） */
+  repeatedBlocks?: Array<{ matchedTurn: number; excerpt: string; similarity: number }>;
+  /** 给模型的本轮换法指令（repeatPressure=true 时非空） */
+  directive: string | null;
+}
+
+/** 本课材料逐项覆盖（通用材料清单，不针对具体 case）：缺失项必须在收束前补齐。 */
+export interface MaterialCoverageContext {
+  total: number;
+  covered: string[];
+  missing: string[];
+  /** 给模型的覆盖指令（missing 非空时） */
+  directive: string | null;
+}
+
 export interface TeachingTurnInput {
   /**
    * 对话消息（#123 起可携带课堂配图）：images 仅用于**模型可见历史**，
@@ -470,6 +500,11 @@ export interface TeachingTurnInput {
     emitCheckpoint: boolean;
     directive: string;
   } | null;
+
+  /** 2026-12-22：本会话最近教师回复的显式摘要 + 重复压力；模型看历史仍会复读时靠它强制换法。 */
+  recentTeaching?: RecentTeachingContext | null;
+  /** 2026-12-22：本课清单材料逐项覆盖（缺失项提示）。 */
+  materialCoverage?: MaterialCoverageContext | null;
 }
 
 /**
@@ -514,7 +549,7 @@ export interface TeachingTurnOutput {
      * normalizeKtEstimate 的黑名单丢弃（2026-10-22，见 KT_MODEL_NARRATION_RE）。
      */
     ktEstimate?: {
-      conceptMastery?: Array<{ conceptKey: string; kcId?: string; mastery: number; evidence?: string }>;
+      conceptMastery?: Array<{ conceptKey: string; kcId?: string; mastery: number; /** 2026-12-22：离散掌握判定（完成门只看 verdict；mastery 仅连续遥测）。 */ verdict?: 'pass' | 'partial' | 'fail'; evidence?: string; /** R22：边界/反例辨析闸（学生自己回答“什么条件下失效/直觉陷阱”） */ depthCheck?: { kind?: string; evidence?: string; passed?: boolean } }>;
       currentTaskDifficulty?: number;
       recommendation?: string;
     };

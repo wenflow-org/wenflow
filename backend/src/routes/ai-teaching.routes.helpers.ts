@@ -1,10 +1,11 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import aiTeachingCoordinator from '../services/ai-teaching/AITeachingCoordinator';
 import learningStateService from '../services/learning/learning-state.service';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { logger } from '../utils/logger';
+import { AppError, UnauthorizedError, ValidationError } from '../core/app-error';
+import { gatewayErrorHttpStatus } from '../utils/gateway-http-status';
 import learningService from '../services/learning/learning.service';
 import {
   isTeachingSessionConflictError,
@@ -32,6 +33,15 @@ import {
   ADVISORY_RESPONSE_ACTIONS,
   type AdvisoryResponseAction,
 } from '../services/ai-teaching/ReplanAdvisoryService';
+import type {
+  SseEventName,
+  SseDeltaEventPayload,
+  SseRestartEventPayload,
+  SseProgressEventPayload,
+  SseErrorEventPayload,
+  SseDoneEventPayload,
+  SseFinalEventPayload,
+} from '@wenflow/contracts';
 
 
 export const parseRateLimitEnvValue = (value: string | undefined, fallback: number): number => {
@@ -48,12 +58,12 @@ export const teachingMessagesUserLimiter = rateLimit({
   message: { success: false, error: { message: '消息发送过于频繁，请稍后重试', code: 'RATE_LIMITED', status: 429 } },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: any) => req.user?.userId || ipKeyGenerator(req.ip, 56),
+  keyGenerator: (req) => req.user?.userId || ipKeyGenerator(req.ip ?? '', 56),
 });
 
 /**
  * 学习者单条消息的应用级上限（#224）。
- * 口径与前端输入框一致：frontend/src/views/v2/V2LearningPage.vue 的编辑器与编辑态
+ * 口径与前端输入框一致：frontend/src/views/learner/V2LearningPage.vue 的编辑器与编辑态
  * textarea 均为 maxlength=800、计数显示 "x / 800"。前端拦的是产品层，这里拦 API 层，
  * 防止绕过前端直接打接口把整段文本送进模型并落库（每条消息会触发 1-2 次 LLM 调用）。
  * 注意这是业务上限，不是传输层上限（bootstrap/http-app.ts 的 express.json({ limit: '2mb' })）。
@@ -68,7 +78,7 @@ export const requireExpectedRevision = (value: unknown): number => {
   const revision = parseExpectedRevision(value);
   if (revision === undefined) {
     const error = new Error('缺少有效的课堂 revision');
-    (error as any).code = 'TEACHING_REVISION_REQUIRED';
+    (error as { code?: string }).code = 'TEACHING_REVISION_REQUIRED';
     throw error;
   }
   return revision;
@@ -146,7 +156,7 @@ export const requireIdempotencyKey = (value: unknown): string => {
       sample: typeof value === 'string' ? value.slice(0, 32) : typeof value,
     });
     const error = new Error('缺少有效的 Idempotency-Key');
-    (error as any).code = 'FINALIZATION_IDEMPOTENCY_KEY_REQUIRED';
+    (error as { code?: string }).code = 'FINALIZATION_IDEMPOTENCY_KEY_REQUIRED';
     throw error;
   }
   return key;
@@ -157,23 +167,18 @@ export const requireIdempotencyKey = (value: unknown): string => {
  * 调用方应立即 return；false 表示本次请求拿到了处理权，继续执行业务。
  */
 export const resolveIdempotentReservation = (
-  res: any,
+  res: Response,
   reservation: Awaited<ReturnType<typeof reserveTeachingOperation>>,
   wantsStream: boolean,
-  projectReplay?: (result: Record<string, any>) => Record<string, any>
+  projectReplay?: (result: Record<string, unknown>) => Record<string, unknown>
 ): boolean => {
   if (reservation.kind === 'in_flight') {
     res.setHeader('Retry-After', '2');
-    res.status(409).json({
-      success: false,
-      error: {
-        code: 'TEACHING_MESSAGE_IN_FLIGHT',
-        message: '该请求仍在处理中，请等待完成后重试同一 Idempotency-Key',
-        status: 409,
-        startedAt: reservation.startedAt.toISOString(),
-      },
+    throw new AppError('该请求仍在处理中，请等待完成后重试同一 Idempotency-Key', {
+      status: 409,
+      code: 'TEACHING_MESSAGE_IN_FLIGHT',
+      details: { startedAt: reservation.startedAt.toISOString() },
     });
-    return true;
   }
   if (reservation.kind === 'replay') {
     // 回合类结果由引擎在提交事务内写入原始载荷（不含 synthetic 投影），重放时补齐一次
@@ -205,7 +210,7 @@ export const settleIdempotentOperation = async (
     idempotencyKey: string;
     /** reserve/takeover 返回的 fencing token；旧 attempt 的迟到结算写 0 行 */
     attemptToken?: string;
-    result?: Record<string, any>;
+    result?: Record<string, unknown>;
     revision?: number | null;
     errorCode?: string;
   }
@@ -236,15 +241,29 @@ export const settleIdempotentOperation = async (
   }
 };
 
-export const resolveTeachingError = (error: any, fallbackMessage: string): { status: number; code: string; message: string } => {
+export const resolveTeachingError = (error: unknown, fallbackMessage: string): { status: number; code: string; message: string } => {
+  const errorRecord = error && typeof error === 'object'
+    ? error as { status?: unknown; code?: unknown }
+    : null;
   const message = error instanceof Error ? error.message : String(error || fallbackMessage);
-  const hasExplicitClientStatus = Number.isInteger(error?.status) && error.status >= 400 && error.status < 500;
-  let status = hasExplicitClientStatus ? error.status : 500;
-  let code = typeof error?.code === 'string' && error.code.trim().length > 0 ? error.code : 'INTERNAL_ERROR';
+  const hasExplicitClientStatus = typeof errorRecord?.status === 'number'
+    && Number.isInteger(errorRecord.status)
+    && errorRecord.status >= 400
+    && errorRecord.status < 500;
+  let status = hasExplicitClientStatus ? errorRecord.status as number : 500;
+  const rawCode = errorRecord?.code;
+  let code = typeof rawCode === 'string' && rawCode.trim().length > 0 ? rawCode : 'INTERNAL_ERROR';
 
   // 类型化错误码优先于中文文案启发式，避免修改错误提示语意外改变 HTTP 状态码契约
   if (hasExplicitClientStatus && code !== 'INTERNAL_ERROR') {
     return { status, code, message };
+  }
+
+  // 网关已分类错误（429/配额/鉴权/地址配置/超时/非 JSON）：按语义状态码与可操作文案透出，
+  // 不能被下方中文文案启发式吞成 500 + 通用 fallback。仅「未识别」的错误继续回落 500。
+  const gateway = gatewayErrorHttpStatus(error);
+  if (gateway) {
+    return gateway;
   }
 
   if (isTeachingSessionConflictError(error)) {
@@ -282,11 +301,18 @@ export const resolveTeachingError = (error: any, fallbackMessage: string): { sta
   return { status, code, message: status >= 500 ? fallbackMessage : message };
 };
 
-export const sendTeachingError = (res: any, error: any, fallbackMessage: string) => {
+export const sendTeachingError = (res: Response, error: unknown, fallbackMessage: string) => {
   const { status, code, message } = resolveTeachingError(error, fallbackMessage);
+  const details = error instanceof AppError
+    && error.details
+    && typeof error.details === 'object'
+    && !Array.isArray(error.details)
+    ? error.details as Record<string, unknown>
+    : {};
   return res.status(status).json({
     success: false,
     error: {
+      ...details,
       message,
       code,
       status
@@ -295,22 +321,25 @@ export const sendTeachingError = (res: any, error: any, fallbackMessage: string)
 };
 
 /** 回合失败留痕（174-2）：此前时间线上只有 turn.committed。失败不推进 revision → 记基线 revision；流式/非流式共用。 */
-export const recordTurnFailed = (sessionId: string, revision: number, error: any, streamed: boolean) => {
+export const recordTurnFailed = (sessionId: string, revision: number, error: unknown, streamed: boolean) => {
   const { code, message } = resolveTeachingError(error, '处理消息失败');
   return recordSessionEvent({ sessionId, kind: 'turn.failed', actor: 'system', status: 'failed', revision, payload: { code, message, streamed } });
 };
 
-export const sendUnauthorized = (res: any) =>
-  res.status(401).json({ success: false, error: { message: '未登录', code: 'UNAUTHORIZED', status: 401 } });
+export const sendUnauthorized = (_res: unknown) => {
+  throw new UnauthorizedError('未登录');
+};
 
-export const sendValidationError = (res: any, message: string) =>
-  res.status(400).json({ success: false, error: { message, code: 'VALIDATION_ERROR', status: 400 } });
+export const sendValidationError = (_res: unknown, message: string) => {
+  throw new ValidationError(message);
+};
 
 /**
  * 写一条 SSE 事件。HTTP 200 已提交后无法再改状态码，
  * 业务失败统一以 event: error 带内下发。
+ * 事件名/载荷以 `@wenflow/contracts` 的 SSE DTO 为准（运行时不引入契约模块）。
  */
-export const writeSseEvent = (res: any, event: string, data: unknown) => {
+export const writeSseEvent = (res: Response, event: SseEventName, data: unknown) => {
   if (!res || res.destroyed || res.writableEnded) return;
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 };
@@ -321,7 +350,7 @@ export const writeSseEvent = (res: any, event: string, data: unknown) => {
  * 与上层停滞看门狗（#128：健康慢回合此前在 90s 被看门狗整段误杀，CALLER_ABORTED）。
  */
 const SSE_HEARTBEAT_INTERVAL_MS = 15_000;
-export const startSseHeartbeat = (res: any) => {
+export const startSseHeartbeat = (res: Response) => {
   const timer = setInterval(() => {
     if (!res || res.destroyed || res.writableEnded) return;
     res.write(': hb\n\n');
@@ -348,10 +377,12 @@ export const safeParseJson = (raw: string): unknown => {
 };
 
 /** 消息端点统一响应载荷（流式 final 事件与非流式 JSON 共用） */
-export const buildMessageResultData = (result: any, synthetic: boolean): Record<string, unknown> => {
+export const buildMessageResultData = (result: Record<string, unknown>, synthetic: boolean): Record<string, unknown> => {
   // 幂等重放可能读到旧账本行（改造前存的是已投影载荷）：这里必须容忍缺字段，
   // 否则升级后第一次重放旧 key 就 500。
-  const analysis = (result?.analysis && typeof result.analysis === 'object') ? result.analysis : {};
+  const analysis = (result?.analysis && typeof result.analysis === 'object')
+    ? result.analysis as Record<string, unknown>
+    : {};
   if (synthetic) {
     /**
      * 合成用户（全流程 VL）载荷：只给**学生在教室里真的看得见/用得上**的东西。
@@ -361,22 +392,23 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
      * 内部推理（analysis / strategies / promptDebug）仍然不下发；检查点/契约/终检
      * 统一走 `stripCheckpointAnswerKeys`，答案键不回流学习者。
      */
-    const syntheticCheckpoint = result.checkpoint ? stripCheckpointAnswerKeys(result.checkpoint) : null
-    const syntheticExitTicket = result.exitTicket ? stripCheckpointAnswerKeys(result.exitTicket) : null
-    const syntheticLessonContract = result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract) : null
-    const syntheticLessonReport = result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport) : null
-    const syntheticBranch = result.branch ? stripCheckpointAnswerKeys(result.branch) : null
+    const syntheticCheckpoint = result.checkpoint ? stripCheckpointAnswerKeys(result.checkpoint as object) : null
+    const syntheticExitTicket = result.exitTicket ? stripCheckpointAnswerKeys(result.exitTicket as object) : null
+    const syntheticLessonContract = result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract as object) : null
+    const syntheticLessonReport = result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport as object) : null
+    const syntheticBranch = result.branch ? stripCheckpointAnswerKeys(result.branch as object) : null
     /**
      * 收束确认面板（2026-12-10）：合成用户和真人看到的是同一张卡。
      * 此前白名单漏了这一项，虚拟学习者整局都收不到面板，runner 只能退回
      * 「自评做完 + 别问了」结算——等于没看卡就被扣成完成（走查实锤）。
      */
+    const closureProposal = result.closureProposal as Record<string, unknown> | null | undefined
     const syntheticClosureProposal = result.closureProposal
       ? {
-          kind: result.closureProposal.kind,
-          title: result.closureProposal.title,
-          lines: Array.isArray(result.closureProposal.lines) ? result.closureProposal.lines : [],
-          revision: result.closureProposal.revision,
+          kind: closureProposal?.kind,
+          title: closureProposal?.title,
+          lines: Array.isArray(closureProposal?.lines) ? closureProposal.lines : [],
+          revision: closureProposal?.revision,
         }
       : null
     return {
@@ -390,18 +422,24 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
       peerFollowUpQuestions: result.peerTriggered && Array.isArray(result.peerFollowUpQuestions) ? result.peerFollowUpQuestions : [],
       // 课堂白板：结构图 / 位置线图 / 配图（配图只给 url/caption/kind，不带生成 prompt 与服务商信息）
       images: Array.isArray(result.images)
-        ? result.images.map((image: any) => ({
-            url: image?.url,
-            caption: image?.caption ?? null,
-            kind: image?.kind ?? null,
-          })).filter((image: any) => typeof image.url === 'string' && image.url)
+        ? result.images.map((rawImage: unknown) => {
+            const image = (rawImage && typeof rawImage === 'object' ? rawImage : {}) as Record<string, unknown>;
+            return {
+              url: image.url,
+              caption: image.caption ?? null,
+              kind: image.kind ?? null,
+            };
+          }).filter((image) => typeof image.url === 'string' && image.url)
         : [],
       diagrams: Array.isArray(result.diagrams)
-        ? result.diagrams.map((diagram: any) => ({
-            engine: diagram?.engine,
-            code: diagram?.code,
-            caption: diagram?.caption ?? null,
-          })).filter((diagram: any) => typeof diagram.code === 'string' && diagram.code)
+        ? result.diagrams.map((rawDiagram: unknown) => {
+            const diagram = (rawDiagram && typeof rawDiagram === 'object' ? rawDiagram : {}) as Record<string, unknown>;
+            return {
+              engine: diagram.engine,
+              code: diagram.code,
+              caption: diagram.caption ?? null,
+            };
+          }).filter((diagram) => typeof diagram.code === 'string' && diagram.code)
         : [],
       figures: Array.isArray(result.figures) ? result.figures : [],
       // 持久白板的学生可见面（本轮未重发 figure 时仍要告诉学习者「板上有什么」）
@@ -424,15 +462,21 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
       schemaVersion: 'synthetic-user-v1'
     };
   }
+  const currentState = result.currentState as {
+    lss?: number;
+    ktl?: number;
+    lf?: number;
+    lsb?: number;
+  } | null | undefined;
   return {
     aiResponse: result.aiResponse,
     analysis: buildTurnAnalysisView(analysis),
     state: {
       // 0-10 内部尺度 → 0-100 展示尺度（与 /api/state/current 一致）
-      lss: Math.round((result.currentState?.lss ?? 0) * 10),
-      ktl: Math.round((result.currentState?.ktl ?? 0) * 10),
-      lf: Math.round((result.currentState?.lf ?? 0) * 10),
-      lsb: Math.round((result.currentState?.lsb ?? 0) * 10),
+      lss: Math.round((currentState?.lss ?? 0) * 10),
+      ktl: Math.round((currentState?.ktl ?? 0) * 10),
+      lf: Math.round((currentState?.lf ?? 0) * 10),
+      lsb: Math.round((currentState?.lsb ?? 0) * 10),
     },
     strategies: Array.isArray(result.strategies) ? result.strategies : [],
     knowledgePoint: result.knowledgePoint ?? null,
@@ -465,10 +509,10 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
     // 课堂契约/报告/终检/支线随回合下发（2026-11-22 走查实锤：前端本就读这四个字段更新
     // 契约卡与完成门，白名单漏列导致实时回合永远收不到，只能靠刷新后 /detail 补回）。
     // 答案键剥离与 /detail 的 teachingState 出口同一把深剥离，learners 侧不泄露裁决键。
-    lessonContract: result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract) : null,
-    lessonReport: result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport) : null,
-    exitTicket: result.exitTicket ? stripCheckpointAnswerKeys(result.exitTicket) : null,
-    branch: result.branch ? stripCheckpointAnswerKeys(result.branch) : null,
+    lessonContract: result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract as object) : null,
+    lessonReport: result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport as object) : null,
+    exitTicket: result.exitTicket ? stripCheckpointAnswerKeys(result.exitTicket as object) : null,
+    branch: result.branch ? stripCheckpointAnswerKeys(result.branch as object) : null,
     // 课堂阶段摘要（课堂阶段协议，2026-11-26）：学生端顶部阶段条消费；协议未生效为 null
     lessonPhase: result.lessonPhase ?? null,
     revision: result.revision,
@@ -477,8 +521,8 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
 
 /** 流式消息处理：SSE 逐字推送 aiResponse，final 事件带完整 MessageResult */
 export const handleStreamingMessage = async (
-  req: any,
-  res: any,
+  req: Request,
+  res: Response,
   sessionId: string,
   message: string,
   expectedRevision: number,
@@ -498,14 +542,14 @@ export const handleStreamingMessage = async (
     enabled: true,
     onStream: (event: PromptStreamEvent) => {
       if (event.type === 'delta') {
-        writeSseEvent(res, 'delta', { text: event.text });
+        writeSseEvent(res, 'delta', { text: event.text } satisfies SseDeltaEventPayload);
       } else if (event.type === 'restart') {
-        writeSseEvent(res, 'restart', { attempt: event.attempt });
+        writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
       } else if (event.type === 'error') {
-        writeSseEvent(res, 'error', { code: event.code, message: event.message });
+        writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
       } else if (event.type === 'progress') {
         // 编排层阶段提示（2026-11-23 补充材料同轮复调）：前端「正在查阅外部资料：xxx」状态行
-        writeSseEvent(res, 'progress', { stage: event.stage, topic: event.topic });
+        writeSseEvent(res, 'progress', { stage: event.stage, topic: event.topic } satisfies SseProgressEventPayload);
       }
     },
   };
@@ -533,10 +577,12 @@ export const handleStreamingMessage = async (
         revision: typeof data.revision === 'number' ? data.revision : null,
       });
     }
-    writeSseEvent(res, 'final', data);
-    writeSseEvent(res, 'done', {});
-  } catch (error: any) {
-    const errorCode = typeof error?.code === 'string' ? error.code : 'TEACHING_MESSAGE_FAILED';
+    writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
+    writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
+  } catch (error) {
+    const errorCode = error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+      ? (error as { code: string }).code
+      : 'TEACHING_MESSAGE_FAILED';
     if (idempotencyKey) {
       await settleIdempotentOperation('fail', {
         sessionId,
@@ -547,7 +593,7 @@ export const handleStreamingMessage = async (
     }
     const { status, code, message: errorMessage } = resolveTeachingError(error, '处理消息失败');
     await recordTurnFailed(sessionId, expectedRevision, error, true);
-    writeSseEvent(res, 'error', { status, code, message: errorMessage });
+    writeSseEvent(res, 'error', { status, code, message: errorMessage } satisfies SseErrorEventPayload);
   } finally {
     stopHeartbeat();
     if (!res.destroyed && !res.writableEnded) res.end();
@@ -556,15 +602,15 @@ export const handleStreamingMessage = async (
 
 /** 通用流式 Session 出口（开场白 / 伴学）：final 事件携带业务 data 整包 */
 export const handleStreamingSession = async (
-  req: any,
-  res: any,
+  req: Request,
+  res: Response,
   task: () => Promise<Record<string, unknown>>,
   sessionId?: string,
   /**
    * 可选前奏：在跑 task（含 LLM 回合）**之前**先推一个事件。
    * 用于"代码已经判定了对错、不必等模型讲解"的场景（走查 B-1）。
    */
-  prelude?: (emit: (event: string, data: unknown) => void) => void | Promise<void>
+  prelude?: (emit: (event: SseEventName, data: unknown) => void) => void | Promise<void>
 ) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -576,11 +622,11 @@ export const handleStreamingSession = async (
     enabled: true,
     onStream: (event: PromptStreamEvent) => {
       if (event.type === 'delta') {
-        writeSseEvent(res, 'delta', { text: event.text });
+        writeSseEvent(res, 'delta', { text: event.text } satisfies SseDeltaEventPayload);
       } else if (event.type === 'restart') {
-        writeSseEvent(res, 'restart', { attempt: event.attempt });
+        writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
       } else if (event.type === 'error') {
-        writeSseEvent(res, 'error', { code: event.code, message: event.message });
+        writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
       }
     },
   };
@@ -591,15 +637,27 @@ export const handleStreamingSession = async (
   try {
     if (prelude) await prelude((event, data) => writeSseEvent(res, event, data));
     const data = await task();
-    writeSseEvent(res, 'final', data);
-    writeSseEvent(res, 'done', {});
-  } catch (error: any) {
+    writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
+    writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
+  } catch (error) {
     const { status, code, message: errorMessage } = resolveTeachingError(error, '处理失败');
-    writeSseEvent(res, 'error', { status, code, message: errorMessage });
+    writeSseEvent(res, 'error', { status, code, message: errorMessage } satisfies SseErrorEventPayload);
   } finally {
     stopHeartbeat();
     if (!res.destroyed && !res.writableEnded) res.end();
   }
+};
+
+/** 错误对象上的 code 字段（保持旧有可选链读取语义，避免手写宽类型）。 */
+export const readErrorCode = (error: unknown, fallback: string): string => {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' ? code : fallback;
+};
+
+/** 从业务结果中安全读取数字 revision（缺失/非数字回落 null）。 */
+export const readRevision = (value: unknown): number | null => {
+  const revision = (value as { revision?: unknown } | null | undefined)?.revision;
+  return typeof revision === 'number' ? revision : null;
 };
 
 // 应用认证中间件

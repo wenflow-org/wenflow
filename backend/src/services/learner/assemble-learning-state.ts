@@ -4,25 +4,81 @@
  * 此前逐段重复，统一收敛到本 helper；两服务仅保留差异化尾部（executeSkill 视图/缓存策略/落库）。
  */
 import prisma from '../../config/database';
+import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
 import { learnerSnapshotRefreshService } from './LearnerSnapshotRefreshService';
 import { learnerStateSummaryService } from './LearnerStateSummaryService';
 import { notifyDeadlineBehindOnce } from './deadline-notify.service';
 import stateTrackingService from '../learning/learning-state.service';
+import type {
+  LearningStateDisplayMetrics,
+  LearningStateWarning,
+} from '../learning/learning-state.service';
+import type { LearningStateDisplaySuggestion } from '../learning/learning-state-suggestion';
 import { normalizeSessionDurationMinutes } from '../learning/learning.helpers';
 import { loadTeachingMessagesForIds } from '../ai-teaching/teaching-session-message-store';
 import { getLevelFromXp } from './level.util';
 import { dayKeyOf } from '../time/day-boundary';
 
+type AssembledMilestoneSubtask = {
+  id: string;
+  title: string;
+  status: string;
+  estimatedMinutes: number | null;
+  completedAt: Date | null;
+};
+
+type AssembledPathMilestone = {
+  id: string;
+  stageNumber: number;
+  title: string;
+  subtasks: AssembledMilestoneSubtask[];
+};
+
+export type AssembledPath = {
+  [key: string]: unknown;
+  id: string;
+  userId: string;
+  title: string | null;
+  name: string | null;
+  description: string | null;
+  subject: string | null;
+  status: string;
+  deadline: Date | null;
+  updatedAt: Date;
+  replanReason: string | null;
+  replanTriggerSource: string | null;
+  replanMode: string | null;
+  milestones: AssembledPathMilestone[];
+};
+
+type AssembledSubtaskProgress = {
+  status: string;
+  estimatedMinutes: number | null;
+  completedAt: Date | null;
+};
+
+type AssembledSession = {
+  id: string;
+  learningPathId: string | null;
+  duration: number | null;
+  startTime: Date;
+  endTime: Date | null;
+  updatedAt: Date;
+  wrapup: string | null;
+  advisory: string | null;
+  status: string;
+};
+
 export interface AssembledLearningState {
   user: { id: string; name: string | null; xp: number } | null;
-  paths: any[];
-  subtasks: any[];
-  sessions: any[];
-  primaryPath: any | null;
-  learnerSnapshot: any;
-  warnings: any[];
-  currentState: any | null;
-  suggestion: any | null;
+  paths: AssembledPath[];
+  subtasks: AssembledSubtaskProgress[];
+  sessions: AssembledSession[];
+  primaryPath: AssembledPath | null;
+  learnerSnapshot: LearnerSnapshot;
+  warnings: LearningStateWarning[];
+  currentState: LearningStateDisplayMetrics | null;
+  suggestion: LearningStateDisplaySuggestion | null;
   learningState: {
     user: { id: string; name: string | null; xp: number; level: number };
     tasks: {
@@ -52,11 +108,11 @@ export interface AssembledLearningState {
       /** 时长/天数按**全部路径**的会话累计（与 tasks 的主路径口径不同，标签须区分） */
       sessionScope: 'all-paths';
     };
-    state: any | null;
-    suggestion: any | null;
+    state: LearningStateDisplayMetrics | null;
+    suggestion: LearningStateDisplaySuggestion | null;
   };
-  sessionWrapup: any | null;
-  advisory: any | null;
+  sessionWrapup: Record<string, unknown> | null;
+  advisory: Record<string, unknown> | null;
 }
 
 export interface AssembleLearningStateOptions {
@@ -73,15 +129,20 @@ export interface AssembleLearningStateOptions {
    * 教学侧才会按同一条路径读到它（见 LearnerStateReviewService.refresh）。
    */
   primaryPathId?: string | null;
+  /**
+   * 仅用于「给已完成路径补一份完成态 review」：允许 primaryPathId 指向本用户的 completed 路径。
+   * 默认 false（active-only）；completed 路径不进入快照锚点（#205），只用作 summary/review 的路径口径。
+   */
+  allowCompletedPrimaryPath?: boolean;
 }
 
 export async function assembleLearningState(
   userId: string,
   options: AssembleLearningStateOptions = {}
 ): Promise<AssembledLearningState | null> {
-  const { snapshotScope = 'global', pathId = null, pathsTake, primaryPathId = null } = options;
+  const { snapshotScope = 'global', pathId = null, pathsTake, primaryPathId = null, allowCompletedPrimaryPath = false } = options;
 
-  const [user, paths, subtasks, sessions, timeSessions] = await Promise.all([
+  const [user, fetchedPaths, subtasks, sessions, timeSessions] = await Promise.all([
     prisma.users.findUnique({
       where: { id: userId },
       select: { id: true, name: true, xp: true },
@@ -154,20 +215,49 @@ export async function assembleLearningState(
   ]);
 
   if (!user) return null;
+  const paths: AssembledPath[] = fetchedPaths;
 
   // messages 大列侧表化：store 批量权威读水合（无侧表行 → []，与「无消息=0」口径一致）。
   // 消息的消费者是 timeSessions（normalizeSessionDurationMinutes 的活跃时长估算分支）。
   const messagesById = await loadTeachingMessagesForIds(timeSessions.map((s) => s.id));
   const timeSessionsHydrated = timeSessions.map((s) => ({ ...s, messages: messagesById.get(s.id) ?? s.messages ?? [] }));
 
-  let primaryPath = pickPrimaryPath(paths) || paths[0] || null;
+  const activePrimaryPath: AssembledPath | null = pickPrimaryPath(paths, sessions) || paths[0] || null;
+  let primaryPath: AssembledPath | null = activePrimaryPath;
+  let primaryIsActive = Boolean(activePrimaryPath);
   // 指定的主路径只在本次查到的 active 路径里认（paths 已按 userId + status:'active' 过滤，
   // 所以别人的路径、已归档/已完成的路径都匹配不上；pathsTake 截断后不在结果里的同样不认）。
+  // 例外：review 为「刚走完的路径」补完成态评审时显式开启 allowCompletedPrimaryPath，
+  // 只按 userId + id + status='completed' 精确取这一条；快照锚点仍不锚到 completed（#205）。
   if (primaryPathId) {
-    primaryPath = paths.find((path: any) => path.id === primaryPathId) || primaryPath;
+    const activeHit = paths.find((path) => path.id === primaryPathId);
+    if (activeHit) {
+      primaryPath = activeHit;
+      primaryIsActive = true;
+    } else if (allowCompletedPrimaryPath) {
+      const completedHit = await prisma.learning_paths.findFirst({
+        where: { id: primaryPathId, userId, status: 'completed' },
+        include: {
+          milestones: {
+            orderBy: { stageNumber: 'asc' },
+            include: {
+              subtasks: {
+                orderBy: { order: 'asc' },
+                select: { id: true, title: true, status: true, estimatedMinutes: true, completedAt: true },
+              },
+            },
+          },
+        },
+      });
+      if (completedHit) {
+        primaryPath = completedHit;
+        primaryIsActive = false;
+        paths.push(completedHit);
+      }
+    }
   }
-  // paths 查询已带 status:'active'，故 primaryPath 非空 ⇔ 存在 active 路径。
-  const hasActivePath = Boolean(primaryPath);
+  // paths 查询已带 status:'active'；completedHit 只服务 review，不算「有 active 路径」。
+  const hasActivePath = Boolean(activePrimaryPath);
   if (!primaryPath) {
     // #155：无 active 路径（路径已完成/归档）时，用户级画像不再整体清零。这里回退到该用户最近的
     // 非 abandoned 路径，让 dashboard / learning-state-guidance 仍有路径可展示、结构口径自洽
@@ -198,11 +288,11 @@ export async function assembleLearningState(
       subtasks,
       sessions,
       primaryPath: null,
-      learnerSnapshot: null,
+      learnerSnapshot: null as unknown as LearnerSnapshot,
       warnings: [],
       currentState: null,
       suggestion: null,
-      learningState: null as any,
+      learningState: null as unknown as AssembledLearningState['learningState'],
       sessionWrapup: null,
       advisory: null,
     };
@@ -214,7 +304,7 @@ export async function assembleLearningState(
   // continue-learning（复核第二轮点名：显式 pathId 逃生口仍能重现 #205）。非 active 一律走 global
   // 口径：globalSignals / globalBackground 仍非空（LearnerKnowledgeMemoryService #155 按 userId 聚合），
   // currentPath 留空、不伪造。
-  let anchorPathId: string | undefined = hasActivePath ? primaryPath.id : undefined;
+  let anchorPathId: string | undefined = hasActivePath && primaryIsActive ? primaryPath.id : undefined;
   if (pathId) {
     const requestedActive = await prisma.learning_paths.findFirst({
       where: { id: pathId, userId, status: 'active' },
@@ -236,42 +326,54 @@ export async function assembleLearningState(
     pathId: primaryPath.id,
     pathTitle: primaryPath.title ?? primaryPath.name ?? null,
     deadline: primaryPath.deadline ?? null,
-    replanSignal: (learnerSnapshot as any)?.replanSignal ?? null,
+    replanSignal: learnerSnapshot?.replanSignal ?? null,
   }).catch(() => undefined);
 
   // 只取主路径自己的最近会话。旧实现在主路径无会话时回退 `sessions[0]`（用户最近一条，可能属于
   // 另一条路径），于是新路径的 dashboard 问候会把别的路径的课后总结当成本路径「上节」：
   // 「上节刚把有氧呼吸…今天拆 SQL」——一条不存在的连续性（2026-11-29 生命周期走查）。
   // 单路径/老会话（learningPathId 为空）仍可回退，避免丢失既有总结；只要存在其他路径的会话就不跨。
-  const ownPathSession = sessions.find((session: any) => session.learningPathId === primaryPath.id) || null;
+  const ownPathSession = sessions.find((session) => session.learningPathId === primaryPath.id) || null;
   const latestPathSession = ownPathSession
-    || (sessions.every((session: any) => !session.learningPathId || session.learningPathId === primaryPath.id)
+    || (sessions.every((session) => !session.learningPathId || session.learningPathId === primaryPath.id)
       ? sessions[0] || null
       : null);
-  const sessionWrapup = latestPathSession?.wrapup ? parseJsonSafe(latestPathSession.wrapup) : null;
-  const advisory = latestPathSession?.advisory ? parseJsonSafe(latestPathSession.advisory) : null;
-  const warnings = await stateTrackingService.checkWarnings(userId).catch(() => []);
-  const currentState = await stateTrackingService.getCurrentStateDisplay(userId).catch(() => null);
-  const suggestion = currentState ? stateTrackingService.generateDisplaySuggestion(currentState) : null;
+  const sessionWrapup = latestPathSession?.wrapup
+    ? parseJsonSafe<Record<string, unknown>>(latestPathSession.wrapup)
+    : null;
+  const advisory = latestPathSession?.advisory
+    ? parseJsonSafe<Record<string, unknown>>(latestPathSession.advisory)
+    : null;
+  const warnings: LearningStateWarning[] = await stateTrackingService.checkWarnings(userId).catch(() => []);
+  const currentState: LearningStateDisplayMetrics | null = await stateTrackingService
+    .getCurrentStateDisplay(userId)
+    .catch(() => null);
+  const suggestion: LearningStateDisplaySuggestion | null = currentState
+    ? stateTrackingService.generateDisplaySuggestion(currentState)
+    : null;
 
   // #188：任务进度统一到**主路径**口径——页面进度条与 summary.path.progressPercent 都是主路径，
   // 此处不能再数全部路径（否则同一载荷两套百分比）。`subtasks` 全量仍随载荷返回，供跨路径用途。
-  const primarySubtasks: any[] = (primaryPath.milestones || []).flatMap((milestone: any) => milestone?.subtasks || []);
-  const primaryCompleted = primarySubtasks.filter((task: any) => task.status === 'completed');
-  const primaryInProgress = primarySubtasks.filter((task: any) => task.status === 'in_progress');
-  const primaryTodo = primarySubtasks.filter((task: any) => task.status === 'todo');
+  const primarySubtasks: AssembledMilestoneSubtask[] = (primaryPath.milestones || [])
+    .flatMap((milestone) => milestone?.subtasks || []);
+  const primaryCompleted = primarySubtasks.filter((task) => task.status === 'completed');
+  const primaryInProgress = primarySubtasks.filter((task) => task.status === 'in_progress');
+  const primaryTodo = primarySubtasks.filter((task) => task.status === 'todo');
   const primaryTotal = primarySubtasks.length;
   const primaryCompletionRate = primaryTotal > 0
     ? Number((primaryCompleted.length / primaryTotal * 100).toFixed(1))
     : 0;
-  const totalEstimatedMinutes = primarySubtasks.reduce((sum: number, task: any) => sum + (task.estimatedMinutes || 0), 0);
-  const sessionMinutes = timeSessionsHydrated.map((session: any) => normalizeSessionDurationMinutes(session));
+  const totalEstimatedMinutes = primarySubtasks.reduce(
+    (sum: number, task) => sum + (task.estimatedMinutes || 0),
+    0
+  );
+  const sessionMinutes = timeSessionsHydrated.map((session) => normalizeSessionDurationMinutes(session));
   const totalMinutes = sessionMinutes.reduce((sum: number, minutes: number) => sum + minutes, 0);
   // 学习日只算真正有时长的会话：空会话（无学生回合）不再凭 startTime 占一天（2026-12-02）
   const activeLearningDays = new Set(
     timeSessionsHydrated
-      .filter((_: any, index: number) => sessionMinutes[index] > 0)
-      .map((session: any) => dayKeyOf(session.startTime))
+      .filter((_session, index: number) => sessionMinutes[index] > 0)
+      .map((session) => dayKeyOf(session.startTime))
   ).size;
   const avgDailyMinutes = activeLearningDays > 0 ? Number((totalMinutes / activeLearningDays).toFixed(1)) : 0;
 
@@ -327,24 +429,55 @@ export async function assembleLearningState(
   };
 }
 
-/** 选主路径：有可做任务（非 completed 的 subtask）的 active 路径优先，否则第一个 */
-export function pickPrimaryPath(paths: any[]) {
-  const activePaths = paths.filter((path: any) => path.status === 'active');
-  return activePaths.find((path: any) => Boolean(getPrimaryActionTask(path))) || activePaths[0] || null;
+/**
+ * 选主路径：有可做任务（非 completed 的 subtask）的 active 路径优先；多条时选**最近上过课**的那条。
+ * 2026-12-18：仅按 updatedAt 会被「另一条路径刚被 replan/改任务」抢走——刚学完的路径 updatedAt
+ * 只到结算，而别的 active 路径改一下更新就更晚。以该路径最近一节课的 endTime/updatedAt 为准，
+ * 让「当前学习路径」跟学习行为走；都没上过课时保持原顺序（updatedAt 倒序）。
+ */
+export function pickPrimaryPath(
+  paths: AssembledPath[],
+  sessions: Array<{ learningPathId?: string | null; status?: string | null; endTime?: Date | string | null; updatedAt?: Date | string | null }> = []
+): AssembledPath | null {
+  const activePaths = paths.filter((path) => path.status === 'active');
+  const withAction = activePaths.filter((path) => Boolean(getPrimaryActionTask(path)));
+  const candidates = withAction.length ? withAction : activePaths;
+  if (candidates.length <= 1 || sessions.length === 0) return candidates[0] || null;
+  const latestByPath = new Map<string, number>();
+  for (const session of sessions) {
+    const pathId = session.learningPathId;
+    if (!pathId) continue;
+    const at = session.endTime
+      ? new Date(session.endTime).getTime()
+      : session.status === 'completed' && session.updatedAt
+        ? new Date(session.updatedAt).getTime()
+        : 0;
+    if (Number.isFinite(at) && at > (latestByPath.get(pathId) || 0)) latestByPath.set(pathId, at);
+  }
+  let best = candidates[0];
+  let bestAt = latestByPath.get(best.id) || 0;
+  for (const candidate of candidates.slice(1)) {
+    const at = latestByPath.get(candidate.id) || 0;
+    if (at > bestAt) {
+      best = candidate;
+      bestAt = at;
+    }
+  }
+  return best;
 }
 
-function getPrimaryActionTask(path: any) {
+function getPrimaryActionTask(path: AssembledPath): AssembledMilestoneSubtask | null {
   for (const milestone of path.milestones || []) {
-    const task = (milestone.subtasks || []).find((sub: any) => sub.status !== 'completed');
+    const task = (milestone.subtasks || []).find((sub) => sub.status !== 'completed');
     if (task) return task;
   }
   return null;
 }
 
-function parseJsonSafe<T>(raw: string | null | undefined, fallback: T = null as any): T {
+function parseJsonSafe<T>(raw: string | null | undefined, fallback: T | null = null): T | null {
   if (!raw) return fallback;
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw) as T;
   } catch {
     return fallback;
   }

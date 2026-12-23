@@ -7,6 +7,8 @@ import {
   type SessionEvaluationTier,
 } from '../../services/learning/session-evaluation-scale';
 import type { SessionWrapupEvaluation, SessionWrapupInput, SessionWrapupSummary } from './index';
+import { formatKnowledgeSummary, alignKnowledgeSummaryToPlatformState } from '../../utils/wrapup-knowledge-alignment';
+export { formatKnowledgeSummary, alignKnowledgeSummaryToPlatformState };
 
 export function parseContent(content: string): Record<string, unknown> | null {
   const candidates: string[] = [content];
@@ -544,24 +546,6 @@ function formatEvaluationHighlights(value: unknown): string {
   ].filter(Boolean).join('；');
 }
 
-function formatKnowledgeSummary(value: unknown): string {
-  if (!Array.isArray(value)) return '';
-  const items = value.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object');
-  const namesBy = (status: string) => items
-    .filter((item) => item.status === status && typeof item.name === 'string' && item.name.trim())
-    .map((item) => String(item.name).trim())
-    .slice(0, 5);
-  const mastered = namesBy('mastered');
-  const learning = items
-    .filter((item) => ['learning', 'review', 'pending'].includes(String(item.status)))
-    .map((item) => (typeof item.name === 'string' ? item.name.trim() : ''))
-    .filter(Boolean)
-    .slice(0, 5);
-  return [
-    mastered.length ? `已掌握：${mastered.join('、')}` : '',
-    learning.length ? `仍在学：${learning.join('、')}` : '',
-  ].filter(Boolean).join('；') || (items.length === 0 ? '本节暂无可评估的知识点。' : '');
-}
 
 /**
  * 给 summary 补齐后端固定常量与**兼容字段**（2026-12-07）：

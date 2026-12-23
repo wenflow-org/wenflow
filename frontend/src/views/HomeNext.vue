@@ -20,7 +20,9 @@
           </div>
         </div>
 
-        <aside class="hn-stage" aria-label="产品示意" ref="stageEl">
+        <!-- 2026-12-20 P2：页脚 Demo 不再指回站点根（https://wenflow.org/ 是本站，等同重载首页）；
+             给 Hero 交互演示一个本页锚点，页脚「产品演示」落到这里。 -->
+        <aside id="demo" class="hn-stage" aria-label="产品演示" ref="stageEl">
           <div class="hn-stage__chat">
             <div class="hn-stage__bar">
               <span>目标规划</span>
@@ -152,7 +154,9 @@
           <router-link to="/">首页</router-link>
           <router-link to="/vision">愿景</router-link>
           <a href="https://github.com/wenflow-org/wenflow" target="_blank" rel="noreferrer">GitHub</a>
-          <a href="https://wenflow.org/" target="_blank" rel="noreferrer">Demo</a>
+          <!-- 2026-12-20 P2：仓库无独立 Demo 路由/域名，原外链是本站根地址（点回自己）。
+               改为本页 Hero 交互演示锚点（真实目标 #demo，平滑滚动同 scrollToHow）。 -->
+          <a href="#demo" @click.prevent="scrollToDemo">产品演示</a>
         </div>
       </div>
     </footer>
@@ -162,6 +166,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useIsDark } from '@/composables/useIsDark';
+import { scrollToDemo, scrollToHow } from '@/utils/homeDemoAnchor';
 
 const isDark = useIsDark();
 import { hasUserSession } from '@/utils/api'
@@ -178,12 +183,6 @@ const steps = [
 
 const primaryPath = computed(() => (loggedIn.value ? '/goal-conversation' : '/register'))
 const primaryLabel = computed(() => (loggedIn.value ? '规划新目标' : '从一个问题开始'))
-
-/** 锚点平滑滚动（2026-11-28）：全局 html smooth 撤除后，锚点平滑在此显式给出。
-    target 取 #how 实际落点（兼容深链带 hash 直开时重复点击）。 */
-function scrollToHow() {
-  document.getElementById('how')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
 
 function syncAuthState() {
   loggedIn.value = hasUserSession()
@@ -291,7 +290,7 @@ onUnmounted(() => {
   --green: var(--mk-green);
   --green-deep: color-mix(in srgb, var(--mk-green) 78%, var(--mk-ink));
   --accent: var(--mk-purple);
-  --ease: var(--mk-ease-out);
+  --ease: var(--wf-ease-out);
   [data-theme='dark'] & {
     --ink: var(--mk-ink);
     --muted: var(--mk-muted);
@@ -377,7 +376,7 @@ main {
 .hn-pill {
   width: fit-content;
   padding: 7px 12px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--blue) 9%, transparent);
   color: var(--blue-deep);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -420,7 +419,8 @@ main {
   justify-content: center;
   min-height: 44px;
   padding: 0 18px;
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约首批：主 CTA 走控件档 8px（原 pill）；高度/内边距/字号不变 */
+  border-radius: var(--wf-radius-md);
   font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 800;
   text-decoration: none;
@@ -495,18 +495,19 @@ main {
   display: grid;
   gap: 0;
   /* 单卡聚焦（2026-11-30）：原来上下两张各自旋转的微缩卡，视觉上像两个独立浮层；
-     现在收成一张完整的产品卡——外层承担圆角/边框/弥散阴影，内部两段用分隔线分区。 */
+     现在收成一张完整的产品卡——外层承担圆角/边框，内部两段用分隔线分区。
+     2026-12-16 1.2 一致性：平面 1px solid var(--line)、0 阴影。 */
   background: var(--surface);
-  border: 1px solid var(--wf-card-border-soft);
-  border-radius: var(--mk-radius-xl);
-  box-shadow: var(--wf-shadow-learn);
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-xl);
+  box-shadow: none;
   padding: 12px;
 }
 .hn-stage__chat,
 .hn-stage__desk {
   background: transparent;
   border: 0;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   padding: 14px;
   /* 去旋转：单卡内不再需要错位装饰；入场位移也一并取消，避免首屏截图出现半透明歪卡 */
   transform: none;
@@ -520,13 +521,13 @@ main {
   margin-top: 4px;
   padding-top: 16px;
 }
-/* 首屏之外的面板仍保持独立卡片语言（学习状态预览等） */
+/* 首屏之外的面板仍保持独立卡片语言（学习状态预览等）；1.2：平面 1px line + 0 阴影 */
 .hn-panel {
   background: var(--surface);
-  border: 1px solid var(--wf-card-border-soft);
-  border-radius: var(--mk-radius-xl);
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-xl);
   padding: 18px;
-  box-shadow: var(--wf-shadow-learn);
+  box-shadow: none;
 }
 .hn-stage__bar {
   display: flex;
@@ -543,7 +544,7 @@ main {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   padding: 4px 9px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 .hn-chip--green {
   color: var(--green-deep);
@@ -560,7 +561,7 @@ main {
      420px 上限只在宽卡时生效，桌面 420 卡和手机 362 卡都保持原宽度。 */
   max-width: min(92%, 420px);
   padding: 10px 13px;
-  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xs) var(--wf-radius-xl);
   color: var(--text-on-primary);
   /* 用户气泡同样退掉渐变，改实心品牌蓝（主色实心化是全站口径） */
   background: var(--blue);
@@ -572,7 +573,7 @@ main {
 .hn-bubble--ai img {
   width: 24px;
   height: 24px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--line);
   background: var(--surface);
   flex: 0 0 auto;
@@ -581,7 +582,7 @@ main {
   position: relative;
   background: var(--soft);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xs) var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xl);
   padding: 10px 13px;
   color: var(--ink);
 }
@@ -606,7 +607,7 @@ main {
   border: 1px solid var(--line);
   background: var(--surface);
   padding: 4px 9px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 .hn-tag--on {
   color: var(--blue-deep);
@@ -619,7 +620,7 @@ main {
   gap: var(--wf-space-1);
   margin-top: 8px;
   padding: 14px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--blue) 5%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--blue) 18%, transparent);
 }
@@ -727,7 +728,7 @@ main {
 }
 .hn-stage__prog {
   height: 6px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   overflow: hidden;
   margin-bottom: 12px;
@@ -736,7 +737,7 @@ main {
   display: block;
   height: 100%;
   width: var(--w, 0);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: linear-gradient(90deg, var(--blue), var(--cyan));
 }
 /* hero 进度条随入场充能；desk 卡片的进度条随 v-reveal 充能 */
@@ -759,7 +760,8 @@ main {
 .hn-stage__go {
   display: inline-flex;
   padding: 9px 15px;
-  border-radius: var(--mk-radius-pill);
+  /* 演示卡里的伪按钮（视觉/命中同按钮）→ 2026-12-16 设计契约首批：控件档 8px */
+  border-radius: var(--wf-radius-md);
   font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--text-on-primary);
@@ -785,7 +787,7 @@ main {
   display: grid;
   gap: var(--wf-space-2);
   padding: 22px;
-  border-radius: var(--mk-radius-xl);   /* 批次 D：22px（档外）→ 16px */
+  border-radius: var(--wf-radius-xl);   /* 批次 D：22px（档外）→ 16px */
   background: var(--surface);
   border: 1px solid var(--line);
 }
@@ -888,9 +890,9 @@ main {
   align-content: start;
   min-height: 196px;
   padding: 20px 18px;
-  /* 批次 D：22px 圆角（档外）→ --mk-radius-xl；第四档投影 ink@6% 删除。
+  /* 批次 D：22px 圆角（档外）→ --wf-radius-xl；第四档投影 ink@6% 删除。
      步骤卡是静态卡，靠 border 分层即可。 */
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface);
   border: 1px solid var(--line);
 }
@@ -925,7 +927,7 @@ main {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   padding: 4px 9px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 
 /* Desk */
@@ -983,7 +985,7 @@ main {
   display: grid;
   gap: 3px;
   padding: 12px 14px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--surface);
   border: 1px solid var(--line);
 }
@@ -1119,7 +1121,6 @@ main {
 .hn-foot__links a:hover {
   color: var(--blue-deep);
 }
-
 @media (max-width: 1023px) {
   .hn-hero {
     grid-template-columns: 1fr;
@@ -1168,7 +1169,6 @@ main {
     display: none;
   }
 }
-
 @media (max-width: 640px) {
   .hn-shell {
     width: min(100% - 28px, 1180px);
@@ -1185,7 +1185,6 @@ main {
     padding: 10px 8px;
   }
 }
-
 /* ---------- 超大屏（2K/4K）：随视口放大容器与字号，避免整页缩在中间 ---------- */
 /* 超大屏档（≥2000）。字号纪律见 ADMIN_VISUAL_LAYER_SPEC §7.5 与守卫规则 13：
    文本只有三个角色 token（micro 12 / body 14 / emphasis 15），档位块**只覆写 token**，
@@ -1203,7 +1202,7 @@ main {
     --mk-fs-emphasis: 17.25px;
   }
   .hn-shell {
-    width: min(1560px, calc(100% - 64px));
+    width: min(clamp(1560px, 52vw, 1960px), calc(100% - 96px)); /* C-06：4K 随视口放宽（3400→1768、3840→1960），不再 41% 小岛 */
   }
   .hn-btn {
     min-height: 48px;
@@ -1213,6 +1212,9 @@ main {
     min-height: 56px;
     padding: 0 28px;
   }
+  /* HIGHRES-C-03（2026-12-19 高分屏走查）：3400/3840 档 22.67px 时 200px 定宽把「从一个问题开始」
+     折成「从一个问题开 / 始」；放宽为内容宽 + 240 最小宽（两键仍等宽同排、不折行）。 */
+  .hn-hero__cta .hn-btn { width: auto; min-width: 240px; white-space: nowrap; }
   /* hero 超大屏档：随新口径（基础档 64/52 + clamp(34,5vw,58)）等比放大，不再有 120px 顶部让位 */
   .hn-hero {
     grid-template-columns: minmax(0, 1fr) minmax(400px, 560px);

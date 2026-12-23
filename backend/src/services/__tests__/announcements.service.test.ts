@@ -11,7 +11,7 @@ jest.mock('../../config/database', () => ({
   default: { announcements: { findMany: (...args: unknown[]) => mockFindMany(...args) } },
 }))
 
-import { listActiveAnnouncements } from '../announcements.service'
+import { listActiveAnnouncements } from '../notifications/announcements.service'
 
 describe('listActiveAnnouncements（受众过滤）', () => {
   beforeEach(() => mockFindMany.mockReset())

@@ -12,9 +12,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(here, '../../../..');
 const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
 
-const dashboard = read('frontend/src/views/v2/V2Dashboard.vue');
-const state = read('frontend/src/views/v2/V2LearningState.vue');
-const overview = read('frontend/src/views/admin-redesign/Overview.vue');
+const dashboard = read('frontend/src/views/learner/V2Dashboard.vue');
+const state = read('frontend/src/views/learner/V2LearningState.vue');
+const overview = read('frontend/src/views/admin/Overview.vue');
 const backend = read('backend/src/services/admin/platform-overview.service.ts');
 
 describe('近 7 天窗口契约', () => {
@@ -45,7 +45,7 @@ describe('近 7 天窗口契约', () => {
 
   it('运营看板的「近 7 天」文案来自同一常量', () => {
     expect(overview).toContain('RECENT_WINDOW_LABEL');
-    expect(overview).toContain('{{ RECENT_WINDOW_LABEL }}活跃学习者');
+    expect(overview).toContain('{{ RECENT_WINDOW_LABEL }}课堂活跃学习者');
   });
 
   it('后端运营看板同用 7 个本地日桶（今天 + 前 6 天，与前端 recentDays 逐日对齐）', () => {

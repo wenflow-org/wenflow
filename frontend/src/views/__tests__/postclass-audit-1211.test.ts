@@ -12,15 +12,17 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../test-utils/learningPageSource';
+import { readEvaluationPageSource } from '../../test-utils/evaluationPageSource';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path: string) => readFileSync(resolve(here, path), 'utf8');
 
 const sandbox = read('../../components/VisualCanvasSandbox.vue');
 const feedback = read('../../components/learning/SessionFeedbackPanel.vue');
-const evaluation = read('../LearningEvaluationPage.vue');
+const evaluation = readEvaluationPageSource();
 const teachingFigure = read('../../components/TeachingFigure.vue');
-const learningPage = read('../v2/V2LearningPage.vue');
+const learningPage = readLearningPageSource();
 
 describe('课后总结：知识图谱窄屏重排', () => {
   it('窄屏把被挤扁的三列网格折成「首列独占 + 后两列左右」', () => {
@@ -76,11 +78,12 @@ describe('结算后继续练习：竞态防护', () => {
     expect(learningPage).toContain('延伸课还在准备中，请稍后重新尝试');
   });
 
-  it('boot 单飞 + runId 丢弃迟到结果；60s 后才亮卡死重试', () => {
+  it('boot 单飞 + runId 丢弃迟到结果；20s 温和说明，90s 才给重试，5min 硬上限（2026-12-22 r15）', () => {
     expect(learningPage).toContain('let bootInFlight = false');
     expect(learningPage).toContain('let bootRunId = 0');
     expect(learningPage).toContain('if (bootInFlight && !initStuck.value) return');
     expect(learningPage).toContain('if (runId !== bootRunId) return');
-    expect(learningPage).toContain('}, 60000)');
+    expect(learningPage).toContain('startBootWaitClock((sec) => {');
+    expect(learningPage).toContain('withBootAttemptDeadline(startSessionByMode())');
   });
 });

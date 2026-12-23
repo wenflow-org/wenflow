@@ -14,7 +14,7 @@
  * 长期状态里的 `ktl` 才是学习负荷。两者同名不同义，别互相套用框法。
  *
  * 本文件只放**纯定义**（无任何 import），好让 src/components/ 下的学习端组件也能引；
- * 管理端的读数出处文案在 views/admin-redesign/opsShared.ts 的 loadCaliber()。
+ * 管理端的读数出处文案在 views/admin/opsShared.ts 的 loadCaliber()。
  */
 export type LearnerMetricKey = 'lss' | 'ktl' | 'lf' | 'lsb'
 /** '' = 不判色（缺值 / 中性）；ok = 低负荷（好）、warn = 中间档、bad = 高负荷（坏） */
@@ -203,7 +203,8 @@ export function longTermMetricLevelOf(
     return { key: 'overloaded', level: '过高', tone: 'warn' }
   }
   // lf
-  if (value <= 60) return { key: 'fresh', level: '较低', tone: 'good' }
+  if (value <= 40) return { key: 'fresh', level: '较低', tone: 'good' }
+  if (value <= 60) return { key: 'optimal', level: '适中', tone: 'normal' }
   if (value <= 85) return { key: 'draining', level: '偏高', tone: 'normal' }
   return { key: 'overloaded', level: '过高', tone: 'warn' }
 }

@@ -27,8 +27,8 @@ describe('时间降维 · path-planning 提示词只带单次坐姿与截止日'
         calendarCapacityHours: 120,
         totalSessions: 30,
       },
-    } as any);
-    const td = built.normalizedInput.timeDimensions as Record<string, unknown>;
+    });
+    const td = built!.normalizedInput.timeDimensions as Record<string, unknown>;
     expect(td.sessionsLengthMin).toBe(60);
     expect(td.deadlineDate).toBe('2027-01-05');
     expect(td.timeModelVersion).toBe(2);
@@ -65,7 +65,7 @@ describe('时间降维 · path-planning 提示词只带单次坐姿与截止日'
         targetHoursPerMilestone: 9,
         targetMinutesPerTask: 45,
       },
-    } as any);
+    });
     const hints = built!.normalizedInput.planningHints as Record<string, unknown>;
     expect(hints.scopeSize).toBe('medium');
     expect(hints.milestoneRange).toEqual([3, 5]);

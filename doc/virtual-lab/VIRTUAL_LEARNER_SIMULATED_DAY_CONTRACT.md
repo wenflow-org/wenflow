@@ -1,12 +1,13 @@
 # 虚拟学习者 · 日期模拟 接口契约
 
-> 📌 类型：活规范（系统层与页面层之间日期模拟的机制契约与接口规格）｜索引见 [doc/README.md](../README.md)。
+> 类型：活规范（系统层与页面层之间日期模拟的机制契约与接口规格）｜索引见 [doc/README.md](../README.md)。
+> 摘要：系统层与页面层之间日期模拟的机制契约、时间注入点、不变式与负担评估矩阵。
 
 > **定位**：定义「学习分散在各自然天」仿真的分工边界、接口契约、时间注入点与负担评估口径。
 
 ---
 
-## 一、核心机制
+## 1. 核心机制
 
 **不做 mock 时钟**，采用**历史日期重放 + `asOf` 读回**：
 
@@ -17,37 +18,37 @@
 - **隔离**：仅对 `isVirtualLearner = 1` 生效；`asOf` 上界（`calculatedAt <= asOf`）天然隔离真实行。
 - **推进方向**：顺序向前（day0 → day1 → …）；审计/运维列（`createdAt` / `updatedAt`）保持真实墙钟。
 
-参考实现：`backend/src/services/learning/learning-state.service.ts`（窗口 `lte: asOf`）、`backend/src/scripts/simulate-learner-days.ts`。
+参考实现：`backend/src/services/learning/learning-state.service.ts`（窗口 `lte: asOf`）、`backend/tools/experiments/simulate-learner-days.ts`。
 
 ---
 
-## 二、责任边界
+## 2. 责任边界
 
 | 归属 | 负责内容 |
 |---|---|
-| **系统层** | ① 各时间读取点经模拟钟注入 `asOf/now`（见 §四）；② `advance-day` 的重放执行（写当天业务时间戳并跑任务）；③ `simulationClock` 下推与 `history` 维护；④ 跨日续跑调度切口。 |
+| **系统层** | ① 各时间读取点经模拟钟注入 `asOf/now`（见 §4）；② `advance-day` 的重放执行（写当天业务时间戳并跑任务）；③ `simulationClock` 下推与 `history` 维护；④ 跨日续跑调度切口。 |
 | **页面层** | ① 只读聚合 `simulated-day.service`（`getAggregatedState` / `derivePacing` / `ReviewQuotaService` / `learner_evidence` / `memory_traces`）；② 全局设置 `dateSimulation`；③ 前端 `DayTimeline` / 日程 tab / 设置区。 |
 
 **页面层只读**：不写任何业务表；进度字段由服务端唯一维护。
 
 ---
 
-## 三、接口契约
+## 3. 接口契约
 
-### ① `GET /api/admin/virtual-learners/sessions/:sessionId/simulation-clock`
+### 3.1 ① `GET /api/admin/virtual-learners/sessions/:sessionId/simulation-clock`
 ```jsonc
 { "enabled": false, "status": "disabled|ready|in_progress",
   "timezone": "Asia/Shanghai", "baseDate": "YYYY-MM-DD",
   "dayIndex": 0, "simulatedNow": "ISO", "maxSimulatedDays": 90 }
 ```
 
-### ② `GET /api/admin/virtual-learners/sessions/:sessionId/day-timeline?from=&to=&baseDate=`
+### 3.2 ② `GET /api/admin/virtual-learners/sessions/:sessionId/day-timeline?from=&to=&baseDate=`
 按天返回每日聚合状态：
 `dayLoad{lessons,minutes,fatigueBonus}` / `metrics{lss,ktl,lf,lsb}` / `pacing` / `perPath[]` /
 `signals[]` / `tasks[]` / `difficultyAdjustments[]` / `reviewQuota{limitLoad,usedLoad,remainingLoad}` /
 `memory{traceCount,dueCount,fragileCount,stableCount,avgRetention}`。
 
-### ③ `POST /api/admin/virtual-learners/sessions/:sessionId/advance-day`
+### 3.3 ③ `POST /api/admin/virtual-learners/sessions/:sessionId/advance-day`
 ```jsonc
 // body
 { "days": 1, "runTasks": true }
@@ -58,13 +59,13 @@
 // - 写：simulationClock.dayIndex++ / simulatedNow=endOfDay(baseDate+dayIndex) / history.push({...})
 // - runTasks=true 时：在模拟时钟上下文内用 baseDate+dayIndex 作为业务时间戳跑当天分配任务（重放）
 ```
-> 实现位于 `backend/src/routes/admin/virtual-learners.assisted-simulation.ts`（经 `virtual-learners.assisted-runtime.ts` 挂载），接受 `days` 与 `runTasks` 参数。
+> 实现位于 `backend/src/modules/virtual-lab/routes/virtual-learners.assisted-simulation.ts`（经 `virtual-learners.assisted-runtime.ts` 挂载），接受 `days` 与 `runTasks` 参数。
 
 ---
 
-## 四、时间注入点（`asOf/now`）
+## 4. 时间注入点（`asOf/now`）
 
-8 处时间读取点统一经环境模拟钟 `simulatedNowOr()` 注入（`backend/src/virtual-lab/simulation-clock-context.ts`），无模拟上下文时回落真实时钟，现网行为不变。
+8 处时间读取点统一经环境模拟钟 `simulatedNowOr()` 注入（`backend/src/modules/virtual-lab/services/simulation-clock-context.ts`），无模拟上下文时回落真实时钟，现网行为不变。
 
 | # | 位置 | 契约要求 | 实现机制 |
 |---|---|---|---|
@@ -81,7 +82,7 @@
 
 ---
 
-## 五、不变式
+## 5. 不变式
 
 1. **不改 Path 契约**（`learning_paths` / `milestones` / `subtasks` schema 与 `path-status` 既有字段）。
 2. **不改 `virtual-learners/presets.yaml`**。
@@ -93,13 +94,13 @@
 
 ---
 
-## 六、日界与会话锚点
+## 6. 日界与会话锚点
 
 日界统一为**应用时区本地日**（单一真理源 `backend/src/services/time/day-boundary.ts`；`getNaturalDayDiff` 走 `dayDiffInDays`，与 `getAggregatedState.dayLoad` / `ReviewQuotaService` / `resolveDayWindow` 同口径）。`baseDate` 默认取**会话创建日**，可在会话级覆盖；`advance-day` 在模拟时钟上下文内走真实会话路径（写 `baseDate + dayIndex`、按 `asOf` 读回）。
 
 ---
 
-## 七、技能时间感知与负担评估矩阵
+## 7. 技能时间感知与负担评估矩阵
 
 ### 7.1 技能时间感知与进入通道
 
@@ -145,3 +146,12 @@
 | 节奏 | `derivePacing(lf, ktl)` / `deriveLearningControlState` | `slow / moderate / fast`；`paceMode / challengeLevelCap` |
 | 预测校准 | `profile-learning-predict` + 实收 | `stallRisk / reliability` vs 任务结果 |
 | 课后主观负荷 | `teaching-wrapup.evaluation` | `sessionLss / sessionKtl / sessionLf` |
+
+---
+
+## 相关文档
+
+- [VIRTUAL_LEARNER_DESIGN.md](./VIRTUAL_LEARNER_DESIGN.md)：虚拟学习者的数据模型、人设/故事规范、扮演机制与评测纪律
+- [VIRTUAL_LEARNER_CHAIN.md](./VIRTUAL_LEARNER_CHAIN.md)：故事 → Goal → Path 的链路契约与当次诉求优先级
+- [LEARNER_STATE_AND_EVALUATION.md](../architecture/LEARNER_STATE_AND_EVALUATION.md)：学习者维度判别、状态融合、LLM 诊断层、可配置 BKT、难度裁决与校准闭环的现行架构
+- [设计文档索引](../README.md)：全量文档导航与格式约定

@@ -13,18 +13,148 @@
  *   - 不动 callPrompt / defaultSystemPrompt
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { rejectPromptOpsRuntimeMutation } from '../../middleware/prompt-file-truth.middleware';
 import { randomUUID } from 'crypto';
 import { listAllActiveAgentPrompts, findEnabledEvalCasesByIds, listEnabledEvalCasesByAgent, createEvalRun } from '../../services/admin/prompt-ops.repo';
 import { logger } from '../../utils/logger';
-import { getCanonicalAgentId } from '../../services/agent-manifest.service';
+import { getCanonicalAgentId } from '../../services/agents/agent-manifest.service';
 import { parsePromptSchema } from '../../services/prompt-schema';
-import { listTopLevelAgents, listSkillsOfAgent } from '../../services/agent-manifest.service';
-import { promptHotReloadService } from '../../services/prompt-hot-reload.service';
+import { listTopLevelAgents, listSkillsOfAgent } from '../../services/agents/agent-manifest.service';
+import { promptHotReloadService } from '../../services/prompt-lab/prompt-hot-reload.service';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, isAppError } from '../../core/app-error';
 
 const router = Router();
 router.use(rejectPromptOpsRuntimeMutation);
+
+interface RunEvalBody {
+  agentId?: unknown;
+  promptVersionId?: string | null;
+  promptVersion?: number | null;
+  customPrompt?: string;
+  model?: string;
+  repeatCount?: number;
+  caseIds?: unknown;
+  adhocCases?: unknown;
+}
+
+interface AdhocEvalCaseInput {
+  id?: string;
+  name?: string;
+  messages?: EvalCaseMessage[];
+  previousState?: unknown;
+  expectations?: unknown;
+  inputPayload?: unknown;
+  input?: unknown;
+}
+
+type RunEvalCase = EvalCaseItem & {
+  id: string;
+  name: string;
+  messages: EvalCaseMessage[];
+  previousState: unknown;
+  expectations: unknown;
+  inputPayload: unknown;
+  input?: unknown;
+};
+
+interface SkillCatalogField {
+  path: string;
+  name: string;
+  valueType: string | null;
+  enumValues: string[] | null;
+  note: string;
+}
+
+interface EvalRunResult {
+  caseId: string;
+  caseName: string;
+  runIndex: number;
+  durationMs: number;
+  input: {
+    userInput: string;
+    conversationContextCount: number;
+    previousState: unknown;
+  };
+  output: {
+    userVisible: string;
+    stage: string;
+    confidence: number;
+    fields: Record<string, unknown> | null;
+  };
+  debug: {
+    promptVersion: number | null;
+    attemptCount: number;
+    parseMode: string;
+    failureType: string;
+    structuredOutputValid: boolean;
+  };
+  checks: Record<string, boolean>;
+  passed: boolean;
+  transcript?: Array<Record<string, unknown>>;
+  studentTurns?: number;
+  converged?: boolean;
+  simMeta?: {
+    persona: Record<string, unknown> | null;
+    story: {
+      title: unknown;
+      surfaceGoal: unknown;
+      realProblem: unknown;
+    } | null;
+    demandText: string;
+    frictionBudget: string;
+    dialogueRounds: number;
+  };
+}
+
+function asUnknownArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function readErrorMessage(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === 'string' ? message : undefined;
+}
+
+function pickSimStoryMeta(story: unknown): {
+  title: unknown;
+  surfaceGoal: unknown;
+  realProblem: unknown;
+} | null {
+  if (!story) return null;
+  const record = (typeof story === 'object' ? story : {}) as {
+    title?: unknown;
+    visibleOpening?: unknown;
+    goalSeed?: { surfaceGoal?: unknown; realProblem?: unknown } | null;
+  };
+  return {
+    title: record.title || record.visibleOpening || null,
+    surfaceGoal: record.goalSeed?.surfaceGoal || null,
+    realProblem: record.goalSeed?.realProblem || null,
+  };
+}
+
+/**
+ * run-eval 的请求信封：此前只校验 agentId 非空，其余字段（prompt 版本、用例、临时参数）
+ * 由 resolvePrompt / 评测引擎按需读取。schema 只固化 agentId 必填与数字转换，
+ * 未知字段透传，避免提前收紧 adhocCases 等自由结构。
+ */
+const runEvalBodySchema = z.object({
+  agentId: z.preprocess(
+    (value) => (value ? String(value) : ''),
+    z.string().trim().min(1, 'agentId 必填'),
+  ),
+  promptVersionId: z.unknown().optional(),
+  promptVersion: z.unknown().optional(),
+  customPrompt: z.unknown().optional(),
+  model: z.unknown().optional(),
+  repeatCount: z.coerce.number().optional(),
+  caseIds: z.unknown().optional(),
+  adhocCases: z.unknown().optional(),
+}).passthrough();
 
 // 只读总览簇（agent-overview / skill-rules-overview / sandbox-view / protocol-view）：见 prompt-ops-overviews.ts
 import { registerPromptOpsOverviewRoutes } from './prompt-ops-overviews';
@@ -32,6 +162,7 @@ registerPromptOpsOverviewRoutes(router);
 
 // 模拟评测引擎（run-eval 背后的执行/检查/解析）：见 services/prompt-ops/simulated-eval-engine.ts
 import { extractSimConfig, resolveSimulatedEvalInput, partitionSimulatedEvalCases, computeGoalChecks, runSimulatedGoalLoop, runSkillEvalCase, runSkillChecks, resolvePrompt, safeParse, pickGoalCoreFields, pickPersonaSummary } from '../../services/prompt-ops/simulated-eval-engine';
+import type { EvalCaseItem, EvalCaseMessage, SimLearner, SimStory } from '../../services/prompt-ops/simulated-eval-engine';
 
 // 兼容再导出：既有测试/脚本直接从本文件取引擎入口
 export { partitionSimulatedEvalCases };
@@ -61,15 +192,14 @@ export { partitionSimulatedEvalCases };
 //     adhocCases?: Array<{...}>          // 临时未保存的用例
 //   }
 // ============================================================
-router.post('/run-eval', async (req: Request, res: Response) => {
-  const body = req.body || {};
+router.post('/run-eval', validateBody(runEvalBodySchema), async (req: Request, res: Response, next: NextFunction) => {
+  const body = (req.body || {}) as RunEvalBody;
   const requestedAgentId = String(body.agentId || '').trim();
   const canonicalAgentId = getCanonicalAgentId(requestedAgentId);
 
   if (!canonicalAgentId) {
-    return res
-      .status(400)
-      .json({ success: false, error: { message: 'agentId 必填' } });
+    next(new BadRequestError('agentId 必填'));
+    return;
   }
 
   const SUPPORTED_EVAL_SKILLS = new Set([
@@ -79,14 +209,11 @@ router.post('/run-eval', async (req: Request, res: Response) => {
   ]);
 
   if (!SUPPORTED_EVAL_SKILLS.has(canonicalAgentId)) {
-    return res.status(400).json({
-      success: false,
-      error: {
-        message:
-          `当前评测器支持：${[...SUPPORTED_EVAL_SKILLS].join(', ')}；` +
-          '其他 agent 请使用单条试跑（runtime-definitions/test），或实现对应的 evalAdapter',
-      },
-    });
+    next(new BadRequestError(
+      `当前评测器支持：${[...SUPPORTED_EVAL_SKILLS].join(', ')}；` +
+      '其他 agent 请使用单条试跑（runtime-definitions/test），或实现对应的 evalAdapter',
+    ));
+    return;
   }
 
   try {
@@ -98,27 +225,27 @@ router.post('/run-eval', async (req: Request, res: Response) => {
     //  - 显式 caseIds        → 只跑指定 DB 用例
     //  - adhocCases 且无 caseIds → 只跑 adhoc（单条试跑）
     //  - 都没有             → 全部 enabled DB 用例（批量评估）
-    const hasExplicitCaseFilter = Array.isArray(body.caseIds) && body.caseIds.length > 0;
-    const hasAdhocOnly = !hasExplicitCaseFilter && Array.isArray(body.adhocCases) && body.adhocCases.length > 0;
+    const caseIds = asUnknownArray(body.caseIds);
+    const adhocCases = asUnknownArray(body.adhocCases) as AdhocEvalCaseInput[];
+    const hasExplicitCaseFilter = caseIds.length > 0;
+    const hasAdhocOnly = !hasExplicitCaseFilter && adhocCases.length > 0;
     const dbCases = hasExplicitCaseFilter
-      ? await findEnabledEvalCasesByIds(canonicalAgentId, body.caseIds.map((s: any) => String(s)))
+      ? await findEnabledEvalCasesByIds(canonicalAgentId, caseIds.map((s) => String(s)))
       : hasAdhocOnly
         ? []
         : await listEnabledEvalCasesByAgent(canonicalAgentId);
 
-    const adhocCases = Array.isArray(body.adhocCases) ? body.adhocCases : [];
-
-    const evalCases = [
-      ...dbCases.map((c) => ({
+    const evalCases: RunEvalCase[] = [
+      ...dbCases.map((c): RunEvalCase => ({
         id: c.caseId,
         name: c.name,
-        messages: safeParse(c.messagesJson, []),
-        previousState: safeParse(c.previousStateJson, null),
-        expectations: safeParse(c.expectationsJson, null),
+        messages: safeParse<EvalCaseMessage[]>(c.messagesJson, []),
+        previousState: safeParse<unknown>(c.previousStateJson, null),
+        expectations: safeParse<unknown>(c.expectationsJson, null),
         // DB 用例的结构化输入复用 previousStateJson 承载（path/stage 的 goal/milestone/cognitiveCore/expectedMilestones 等）
-        inputPayload: safeParse(c.previousStateJson, null),
+        inputPayload: safeParse<unknown>(c.previousStateJson, null),
       })),
-      ...adhocCases.map((c: any, idx: number) => ({
+      ...adhocCases.map((c, idx): RunEvalCase => ({
         id: c.id || `adhoc-${idx + 1}`,
         name: c.name || `Ad-hoc ${idx + 1}`,
         messages: Array.isArray(c.messages) ? c.messages : [],
@@ -131,10 +258,7 @@ router.post('/run-eval', async (req: Request, res: Response) => {
     ].filter((c) => c.messages.length > 0 || extractSimConfig(c.expectations) !== null);
 
     if (!evalCases.length) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '没有可用的评估用例（DB 用例或 ad-hoc）' },
-      });
+      throw new BadRequestError('没有可用的评估用例（DB 用例或 ad-hoc）');
     }
 
     // ---- 虚拟学习者模拟输入展开 ----
@@ -146,7 +270,7 @@ router.post('/run-eval', async (req: Request, res: Response) => {
     evalCases.push(...keptCases);
     const repeatCount = Math.max(1, Math.min(5, Number(body.repeatCount || 1)));
     const startedAt = Date.now();
-    const results: any[] = [];
+    const results: EvalRunResult[] = [];
     const previousEnvModel = process.env.AI_MODEL;
     if (promptConfig.model) {
       process.env.AI_MODEL = promptConfig.model;
@@ -165,10 +289,10 @@ router.post('/run-eval', async (req: Request, res: Response) => {
               systemPrompt: promptConfig.systemPrompt,
               caseItem: item,
               simConfig: sim,
-              simInput: simInputs[ci] as { learner: any; story: any },
+              simInput: simInputs[ci] as { learner: SimLearner; story: SimStory },
             });
             const lastAgentTurn = [...loop.transcript].reverse().find((t) => t.role === 'goal_agent');
-            const simIn = simInputs[ci] as { learner: any; story: any } | null;
+            const simIn = simInputs[ci];
             results.push({
               caseId: item.id,
               caseName: item.name,
@@ -201,13 +325,7 @@ router.post('/run-eval', async (req: Request, res: Response) => {
               // 输入侧信息：人设摘要 + 故事 + 当次诉求（结果区展示"输入/输出"）
               simMeta: {
                 persona: pickPersonaSummary(simIn?.learner),
-                story: simIn?.story
-                  ? {
-                      title: simIn.story.title || simIn.story.visibleOpening || null,
-                      surfaceGoal: simIn.story.goalSeed?.surfaceGoal || null,
-                      realProblem: simIn.story.goalSeed?.realProblem || null,
-                    }
-                  : null,
+                story: pickSimStoryMeta(simIn?.story),
                 demandText: loop.transcript[0]?.content || '',
                 frictionBudget: sim.frictionBudget,
                 dialogueRounds: sim.dialogueRounds,
@@ -249,7 +367,7 @@ router.post('/run-eval', async (req: Request, res: Response) => {
             durationMs,
             input: {
               userInput: String(
-                [...item.messages].reverse().find((m: any) => m.role === 'user')?.content || ''
+                [...item.messages].reverse().find((m) => m.role === 'user')?.content || ''
               ),
               conversationContextCount: item.messages.length - 1,
               previousState: item.previousState || {},
@@ -277,14 +395,8 @@ router.post('/run-eval', async (req: Request, res: Response) => {
               ? {
                   simMeta: {
                     persona: pickPersonaSummary(simInputs[ci]?.learner),
-                    story: (simInputs[ci] as any)?.story
-                      ? {
-                          title: (simInputs[ci] as any).story.title || (simInputs[ci] as any).story.visibleOpening || null,
-                          surfaceGoal: (simInputs[ci] as any).story.goalSeed?.surfaceGoal || null,
-                          realProblem: (simInputs[ci] as any).story.goalSeed?.realProblem || null,
-                        }
-                      : null,
-                    demandText: String([...item.messages].reverse().find((m: any) => m.role === 'user')?.content || ''),
+                    story: pickSimStoryMeta(simInputs[ci]?.story),
+                    demandText: String([...item.messages].reverse().find((m) => m.role === 'user')?.content || ''),
                     frictionBudget: sim.frictionBudget,
                     dialogueRounds: sim.dialogueRounds,
                   },
@@ -346,7 +458,7 @@ router.post('/run-eval', async (req: Request, res: Response) => {
         summaryJson: JSON.stringify(summary),
         resultsJson: JSON.stringify(results.slice(0, 50)),
         durationMs: totalDuration,
-        triggeredBy: (req as any).user?.userId || null,
+        triggeredBy: req.user?.userId || null,
       },
     });
 
@@ -359,12 +471,13 @@ router.post('/run-eval', async (req: Request, res: Response) => {
         skipped: skippedCases,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-prompt-ops] run-eval failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '评估运行失败' },
-    });
+    next(new AppError(readErrorMessage(error) || '评估运行失败', { status: 500, expose: true }));
   }
 });
 
@@ -375,7 +488,7 @@ router.post('/run-eval', async (req: Request, res: Response) => {
 /**
  * 从模型输出提取 JSON（code-fence / raw / marker）
  */
-router.get('/skill-catalog', async (_req: Request, res: Response) => {
+router.get('/skill-catalog', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const topAgents = listTopLevelAgents();
 
@@ -401,8 +514,8 @@ router.get('/skill-catalog', async (_req: Request, res: Response) => {
         monitoringGroup: agent.monitoringGroup,
         skills: skills.map((skill) => {
           const prompt = promptMap.get(skill.id);
-          let inputFields: any[] = [];
-          let outputFields: any[] = [];
+          let inputFields: SkillCatalogField[] = [];
+          let outputFields: SkillCatalogField[] = [];
           let hasPrompt = false;
           let promptVersion: number | null = null;
           if (prompt && prompt.systemPrompt) {
@@ -424,8 +537,8 @@ router.get('/skill-catalog', async (_req: Request, res: Response) => {
                 enumValues: f.enumValues || null,
                 note: f.note || '',
               }));
-            } catch (err: any) {
-              logger.warn(`parse prompt schema failed for ${skill.id}: ${err?.message}`);
+            } catch (err) {
+              logger.warn(`parse prompt schema failed for ${skill.id}: ${readErrorMessage(err)}`);
             }
           }
           return {
@@ -455,12 +568,13 @@ router.get('/skill-catalog', async (_req: Request, res: Response) => {
         ),
       },
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('skill-catalog 失败:', error);
-    res.status(500).json({
-      success: false,
-      error: error.message || '加载 skill 目录失败',
-    });
+    next(new AppError(readErrorMessage(error) || '加载 skill 目录失败', { status: 500, expose: true }));
   }
 });
 
@@ -471,14 +585,15 @@ router.get('/reload-status', (_req: Request, res: Response) => {
   });
 });
 
-router.post('/reload', async (_req: Request, res: Response) => {
+router.post('/reload', async (_req: Request, res: Response, next: NextFunction) => {
   const result = await promptHotReloadService.reloadNow('manual');
   if (!result.ok) {
-    return res.status(500).json({
-      success: false,
-      error: { message: result.error || '提示词热重载失败' },
-      data: result,
-    });
+    next(new AppError(result.error || '提示词热重载失败', {
+      status: 500,
+      expose: true,
+      details: result,
+    }));
+    return;
   }
   return res.json({
     success: true,

@@ -4,7 +4,7 @@ import path from 'path';
 
 /**
  * jest 库地址隔离的口径（backend/scripts/jest-isolate-db.js，见其头部注释）。
- * 决策的三条分支各对应一个真实调用方：本地裸跑 jest、CI 预设 ci-*.db、门控的 DB 集成测试。
+ * 决策分支对应真实调用方：本地裸跑 jest、CI 预设 ci-*.db、门控的 DB 集成测试（默认安全隔离）。
  * apply / claim / ensure 用注入的 env 对象、临时目录和迁移函数，不碰本进程的 process.env、
  * 真实临时目录和真实迁移模板。
  */
@@ -53,8 +53,10 @@ const OTHER_LIVE_PID = process.ppid;
 /** 把 schema 与 migration.sql 写进一个假的 backend 根目录，用来验证迁移指纹。 */
 function writeFakeMigrations(root: string, migrations: string[]): void {
   fs.mkdirSync(path.join(root, 'prisma', 'system'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'prisma', 'telemetry'), { recursive: true });
   fs.writeFileSync(path.join(root, 'prisma', 'schema.prisma'), 'datasource db {}');
   fs.writeFileSync(path.join(root, 'prisma', 'system', 'schema.prisma'), 'datasource db {}');
+  fs.writeFileSync(path.join(root, 'prisma', 'telemetry', 'schema.prisma'), 'datasource db {}');
   for (const sql of migrations) {
     fs.mkdirSync(path.join(root, 'prisma', 'migrations', `2026010${migrations.indexOf(sql)}_m`), { recursive: true });
     fs.writeFileSync(path.join(root, 'prisma', 'migrations', `2026010${migrations.indexOf(sql)}_m`, 'migration.sql'), sql);
@@ -86,17 +88,58 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
       expect(isolateDb.decideDatabaseEnv({ SYSTEM_DATABASE_URL: 'file:./ci-system.db' })).toBe('keep');
     });
 
-    it('门控的 DB 集成测试保持原行为；只认 RUN_DB_INTEGRATION_TESTS=1，与门控条件一致', () => {
-      expect(isolateDb.decideDatabaseEnv({ RUN_DB_INTEGRATION_TESTS: '1' })).toBe('keep');
+    it('门控集成测试默认也隔离：RUN_DB_INTEGRATION_TESTS=1 本身不再放行 .env 主库', () => {
+      expect(isolateDb.decideDatabaseEnv({ RUN_DB_INTEGRATION_TESTS: '1' })).toBe('isolate');
       expect(isolateDb.decideDatabaseEnv({ RUN_DB_INTEGRATION_TESTS: 'true' })).toBe('isolate');
+      // 显式指向本地默认 dev.db / system.db 仍不放行（防手滑把 .env 值带进来）
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:./dev.db',
+        SYSTEM_DATABASE_URL: 'file:../system.db'
+      })).toBe('isolate');
+      // 只给一个地址：另一个仍会落回 .env 主库，不满足默认安全
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:./ci-main.db'
+      })).toBe('isolate');
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:./dev.db',
+        SYSTEM_DATABASE_URL: 'file:./ci-system.db'
+      })).toBe('isolate');
+    });
+
+    it('门控集成测试仅在显式非默认库或 ALLOW_DB_INTEGRATION_ON_MAIN=1 时保留', () => {
+      // CI：workflow 级 env 预置 ci-*.db
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:./ci-main.db',
+        SYSTEM_DATABASE_URL: 'file:./ci-system.db'
+      })).toBe('keep');
+      // 显式隔离库绝对路径（本轮审计的 isolated-db 用法）
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:E:/audit/isolated-db/main.db',
+        SYSTEM_DATABASE_URL: 'file:E:/audit/isolated-db/system.db'
+      })).toBe('keep');
+      // 明确 opt-in 才允许在主库上跑
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        ALLOW_DB_INTEGRATION_ON_MAIN: '1'
+      })).toBe('keep');
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        ALLOW_DB_INTEGRATION_ON_MAIN: 'true'
+      })).toBe('isolate');
     });
   });
 
   describe('createIsolatedDatabaseEnv：地址形态', () => {
-    it('两个库都在进程专用目录下，file: URL 只用正斜杠', () => {
+    it('三个库都在进程专用目录下，file: URL 只用正斜杠', () => {
       const env = isolateDb.createIsolatedDatabaseEnv(path.join('C:', 'temp', `${isolateDb.DIR_PREFIX}4242`));
       expect(env.DATABASE_URL).toBe(`file:C:/temp/${isolateDb.DIR_PREFIX}4242/main.db`);
       expect(env.SYSTEM_DATABASE_URL).toBe(`file:C:/temp/${isolateDb.DIR_PREFIX}4242/system.db`);
+      expect(env.TELEMETRY_DATABASE_URL).toBe(`file:C:/temp/${isolateDb.DIR_PREFIX}4242/telemetry.db`);
     });
   });
 
@@ -127,20 +170,21 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
       fs.writeFileSync(dbFile, `migrated for ${schema.urlEnv}`);
     };
 
-    it('首次建模板：两个库都迁移、写下指纹；指纹不变时不重建', () => {
+    it('首次建模板：三个库都迁移、写下指纹；指纹不变时不重建', () => {
       const calls: string[] = [];
 
       const templateDir = isolateDb.ensureMigratedTemplate({ cacheDir: tmpBase, stamp: 's1', migrate: recordMigrate(calls) });
 
-      expect(calls).toEqual(['prisma/schema.prisma', 'prisma/system/schema.prisma']);
+      expect(calls).toEqual(['prisma/schema.prisma', 'prisma/system/schema.prisma', 'prisma/telemetry/schema.prisma']);
       expect(fs.readFileSync(path.join(templateDir, 'main.db'), 'utf8')).toBe('migrated for DATABASE_URL');
       expect(fs.readFileSync(path.join(templateDir, 'system.db'), 'utf8')).toBe('migrated for SYSTEM_DATABASE_URL');
+      expect(fs.readFileSync(path.join(templateDir, 'telemetry.db'), 'utf8')).toBe('migrated for TELEMETRY_DATABASE_URL');
       expect(fs.readFileSync(path.join(templateDir, 'stamp'), 'utf8')).toBe('s1');
 
       expect(isolateDb.ensureMigratedTemplate({ cacheDir: tmpBase, stamp: 's1', migrate: recordMigrate(calls) })).toBe(
         templateDir
       );
-      expect(calls).toHaveLength(2);
+      expect(calls).toHaveLength(3);
     });
 
     it('指纹变了（迁移文件有变）就重建', () => {
@@ -149,7 +193,7 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
 
       const templateDir = isolateDb.ensureMigratedTemplate({ cacheDir: tmpBase, stamp: 's2', migrate: recordMigrate(calls) });
 
-      expect(calls).toHaveLength(4);
+      expect(calls).toHaveLength(6);
       expect(fs.readFileSync(path.join(templateDir, 'stamp'), 'utf8')).toBe('s2');
       expect(fs.readdirSync(tmpBase)).toEqual(['jest-db-template']);
     });
@@ -267,8 +311,10 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
       const dir = path.join(tmpBase, `${isolateDb.DIR_PREFIX}${process.pid}`);
       expect(env.DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/main.db`);
       expect(env.SYSTEM_DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/system.db`);
+      expect(env.TELEMETRY_DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/telemetry.db`);
       expect(fs.readFileSync(path.join(dir, 'main.db'), 'utf8')).toBe('migrated');
       expect(fs.readFileSync(path.join(dir, 'system.db'), 'utf8')).toBe('migrated');
+      expect(fs.readFileSync(path.join(dir, 'telemetry.db'), 'utf8')).toBe('migrated');
     });
 
     it('地址已被调用方指定时不做任何事', () => {
@@ -277,6 +323,31 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
       expect(isolateDb.applyDatabaseEnv(env, { tmpBase, ensureTemplate: () => { throw new Error('must not run'); } })).toBe(false);
       expect(env).toEqual({ DATABASE_URL: 'file:./ci-main.db', SYSTEM_DATABASE_URL: 'file:./ci-system.db' });
       expect(fs.readdirSync(tmpBase)).toEqual([]);
+    });
+
+    it('RUN_DB_INTEGRATION_TESTS=1 但未提供显式非默认库：行为上真的落到临时库（不触主库）', () => {
+      const templateDir = fs.mkdtempSync(path.join(tmpBase, 'template-'));
+      for (const { file } of isolateDb.SCHEMAS) fs.writeFileSync(path.join(templateDir, file), 'migrated');
+      const env: Record<string, string | undefined> = { RUN_DB_INTEGRATION_TESTS: '1' };
+
+      expect(isolateDb.applyDatabaseEnv(env, { tmpBase, ensureTemplate: () => templateDir })).toBe(true);
+      const dir = path.join(tmpBase, `${isolateDb.DIR_PREFIX}${process.pid}`);
+      expect(env.DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/main.db`);
+      expect(env.SYSTEM_DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/system.db`);
+      expect(env.TELEMETRY_DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/telemetry.db`);
+      expect(env.DATABASE_URL).not.toContain('dev.db');
+    });
+
+    it('RUN_DB_INTEGRATION_TESTS=1 + ci-*.db：保留调用方地址', () => {
+      const env: Record<string, string | undefined> = {
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:./ci-main.db',
+        SYSTEM_DATABASE_URL: 'file:./ci-system.db'
+      };
+
+      expect(isolateDb.applyDatabaseEnv(env, { tmpBase, ensureTemplate: () => { throw new Error('must not run'); } })).toBe(false);
+      expect(env.DATABASE_URL).toBe('file:./ci-main.db');
+      expect(env.SYSTEM_DATABASE_URL).toBe('file:./ci-system.db');
     });
   });
 

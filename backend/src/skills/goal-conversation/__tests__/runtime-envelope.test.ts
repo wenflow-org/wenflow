@@ -8,7 +8,7 @@ jest.mock('../../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({ execute: executeMock }),
 }))
 
-jest.mock('../../../services/agentConfig.service', () => ({
+jest.mock('../../../services/agents/agent-config.service', () => ({
   agentConfigService: { getActivePrompt: getActivePromptMock },
 }))
 
@@ -18,9 +18,9 @@ jest.mock('../../../services/prompt-composer', () => ({
   getRoutingSnapshotHash: jest.fn(async () => 'test-routing-hash'),
 }))
 
-jest.mock('../../../services/telemetry-writer.service', () => ({
+jest.mock('../../../services/metrics/telemetry-writer.service', () => ({
   telemetryWriter: {
-    createPromptCall: (...args: any[]) => createPromptCallMock(...args),
+    createPromptCall: (...args: unknown[]) => createPromptCallMock(...args),
   },
 }))
 
@@ -117,7 +117,7 @@ describe('goal-conversation runtime envelope contract', () => {
 
     const result = await goalConversationAgentHandler(
       { goal: '学习 TypeScript', metadata: {} },
-      { userId: 'user-1', conversationHistory: [] } as any
+      { userId: 'user-1', conversationHistory: [] } as unknown as Parameters<typeof goalConversationAgentHandler>[1]
     )
 
     expect(result.success).toBe(true)
@@ -188,11 +188,14 @@ describe('goal-conversation runtime envelope contract', () => {
 
     const result = await goalConversationAgentHandler(
       { goal: '按指南设计活动', metadata: {} },
-      { userId: 'user-1', conversationHistory: [] } as any
+      { userId: 'user-1', conversationHistory: [] } as unknown as Parameters<typeof goalConversationAgentHandler>[1]
     )
 
     expect(result.success).toBe(true)
-    expect((result.internal as any).ext.goalConversation.understanding.needsMaterial).toEqual(
+    const internal = result.internal as unknown as {
+      ext: { goalConversation: { understanding: { needsMaterial: unknown } } }
+    };
+    expect(internal.ext.goalConversation.understanding.needsMaterial).toEqual(
       expect.objectContaining({ title: '《3-6 岁儿童学习与发展指南》' })
     )
   })
@@ -205,7 +208,7 @@ describe('goal-conversation runtime envelope contract', () => {
 
     const result = await goalConversationAgentHandler(
       { goal: '学习 TypeScript', metadata: {} },
-      { userId: 'user-1', conversationHistory: [] } as any,
+      { userId: 'user-1', conversationHistory: [] } as unknown as Parameters<typeof goalConversationAgentHandler>[1],
       { maxFormatRetries: 0 }
     )
 
@@ -239,7 +242,7 @@ describe('goal-conversation runtime envelope contract', () => {
 
     const result = await goalConversationAgentHandler(
       { goal: '学习 TypeScript', metadata: {} },
-      { userId: 'user-1', conversationHistory: [] } as any,
+      { userId: 'user-1', conversationHistory: [] } as unknown as Parameters<typeof goalConversationAgentHandler>[1],
       { maxFormatRetries: 0, allowInvalidStructuredOutput: true }
     )
 
@@ -269,7 +272,7 @@ describe('goal-conversation runtime envelope contract', () => {
 
     const result = await goalConversationAgentHandler(
       { goal: '学习 TypeScript', metadata: {} },
-      { userId: 'user-1', conversationHistory: [] } as any
+      { userId: 'user-1', conversationHistory: [] } as unknown as Parameters<typeof goalConversationAgentHandler>[1]
     )
 
     expect(result.success).toBe(true)

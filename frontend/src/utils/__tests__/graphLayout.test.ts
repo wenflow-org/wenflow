@@ -162,4 +162,26 @@ describe('fitLayeredView（取景盒等比收缩）', () => {
     const insets = fitLayeredView({ width: 600, height: 300 }, { width: 0, height: 0 }, BASE);
     for (const v of Object.values(insets)) expect(Number.isFinite(v)).toBe(true);
   });
+
+  it('稀疏图传 maxScale：3 节点 300×176 取景盒放大到 2.4 倍并保持居中', () => {
+    const span = { width: 300, height: 176 };
+    const avail = { width: 1634, height: 1387 };
+    const insets = fitLayeredView(span, avail, BASE, 2.4);
+    const view = viewOf(insets, avail);
+    expect(view.width).toBeCloseTo(300 * 2.4, 5);
+    expect(view.height).toBeCloseTo(176 * 2.4, 5);
+    expect(insets.left - BASE.left).toBeCloseTo(insets.right - BASE.right, 5);
+    expect(insets.top - BASE.top).toBeCloseTo(insets.bottom - BASE.bottom, 5);
+  });
+
+  it('maxScale 受可用区 contain 限制；不传/传 1 保持 1:1（1440/1920 不退化）', () => {
+    const span = { width: 300, height: 176 };
+    const tight = { width: 800, height: 300 };
+    const tightView = viewOf(fitLayeredView(span, tight, BASE, 4), tight);
+    expect(tightView.height).toBeCloseTo(300, 5);
+    expect(tightView.width / tightView.height).toBeCloseTo(300 / 176, 5);
+    const wide = { width: 1634, height: 1387 };
+    expect(viewOf(fitLayeredView(span, wide, BASE), wide).width).toBeCloseTo(300, 5);
+    expect(viewOf(fitLayeredView(span, wide, BASE, 1), wide).width).toBeCloseTo(300, 5);
+  });
 });

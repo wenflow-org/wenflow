@@ -28,7 +28,7 @@
  * 后续在 skill-output-validator.ts / 结构化输出链路上做「是否具备严格编译条件」的门禁。
  */
 
-import { CORE_FIELD_TYPES, stripOptionalSuffix } from '../yaml-vocabulary';
+import { CORE_FIELD_TYPES, stripOptionalSuffix } from './yaml-vocabulary';
 
 /** JSON Schema 标量（string / number / boolean；enum 降级为 string + enum 或仅 description） */
 export interface JsonSchemaScalar {

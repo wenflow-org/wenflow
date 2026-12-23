@@ -1,6 +1,53 @@
 export {}
 
-type RouteHandler = (...args: any[]) => any
+import { toErrorPayload } from '../../core/app-error'
+
+type RouteHandler = (...args: unknown[]) => Promise<unknown>
+
+interface UserApiConfigBody {
+  data: {
+    chatModel: string
+    reasoningModel: string
+    [key: string]: unknown
+  }
+  error: {
+    message: string
+    [key: string]: unknown
+  }
+}
+
+interface MockResponse {
+  statusCode: number
+  body: UserApiConfigBody
+  status(code: number): MockResponse
+  json(payload: unknown): MockResponse
+}
+
+/** 依次执行路由中间件链：mock 捕获全部 handler，含 validateBody */
+function chain(handlers: RouteHandler[]): RouteHandler {
+  return (async (req: unknown, res: MockResponse, outerNext?: (err?: unknown) => unknown) => {
+    for (const handler of handlers) {
+      let advanced = false
+      let forwarded: unknown
+      let failed = false
+      await handler(req, res, (err?: unknown) => {
+        if (err !== undefined) {
+          failed = true
+          forwarded = err
+          return
+        }
+        advanced = true
+      })
+      if (failed) {
+        const payload = toErrorPayload(forwarded, false)
+        res.status(payload.status).json(payload.body)
+        if (outerNext) return outerNext(forwarded)
+        return
+      }
+      if (!advanced) return
+    }
+  }) as RouteHandler
+}
 
 const routes: Record<string, RouteHandler> = {}
 const findUnique = jest.fn()
@@ -13,10 +60,10 @@ jest.mock('express', () => ({
   __esModule: true,
   default: {
     Router: () => ({
-      get: (path: string, handler: RouteHandler) => { routes[`GET ${path}`] = handler },
-      put: (path: string, handler: RouteHandler) => { routes[`PUT ${path}`] = handler },
-      post: (path: string, handler: RouteHandler) => { routes[`POST ${path}`] = handler },
-      delete: (path: string, handler: RouteHandler) => { routes[`DELETE ${path}`] = handler }
+      get: (path: string, ...handlers: RouteHandler[]) => { routes[`GET ${path}`] = chain(handlers) },
+      put: (path: string, ...handlers: RouteHandler[]) => { routes[`PUT ${path}`] = chain(handlers) },
+      post: (path: string, ...handlers: RouteHandler[]) => { routes[`POST ${path}`] = chain(handlers) },
+      delete: (path: string, ...handlers: RouteHandler[]) => { routes[`DELETE ${path}`] = chain(handlers) }
     })
   }
 }))
@@ -36,7 +83,7 @@ jest.mock('../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({ invalidateCache })
 }))
 
-jest.mock('../../services/apiConfig.service', () => ({
+jest.mock('../../services/platform/api-config.service', () => ({
   __esModule: true,
   default: { getPlatformDefault: jest.fn() }
 }))
@@ -44,19 +91,20 @@ jest.mock('../../services/apiConfig.service', () => ({
 jest.mock('../../utils/safe-http', () => ({ safeHttpRequest }))
 
 require('../user-api-config')
+const { logger: appLogger } = require('../../utils/logger') as { logger: { error: (...args: unknown[]) => unknown } }
 
 import { runWithContext } from '../../gateway/api-gateway/context'
 
-function createResponse() {
+function createResponse(): MockResponse {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as UserApiConfigBody,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as UserApiConfigBody
       return this
     }
   }
@@ -77,7 +125,7 @@ describe('用户 API 配置连接测试', () => {
 
   it('用户 Endpoint 始终使用公网策略和请求取消信号', async () => {
     const controller = new AbortController()
-    const req: any = {
+    const req = {
       user: { userId: 'user-1' },
       body: {
         endpoint: 'https://provider.example/v1/',
@@ -110,7 +158,7 @@ describe('用户 API 配置连接测试', () => {
       chatModel: 'saved-model',
       enabled: true
     })
-    const req: any = {
+    const req = {
       user: { userId: 'user-1' },
       body: {
         endpoint: 'https://attacker.example/v1',
@@ -135,7 +183,7 @@ describe('用户 API 配置连接测试', () => {
       reasoningModel: 'saved-model',
       enabled: true
     })
-    const req: any = {
+    const req = {
       user: { userId: 'user-1' },
       body: {
         endpoint: 'https://new-provider.example/v1',
@@ -153,7 +201,7 @@ describe('用户 API 配置连接测试', () => {
   })
 
   it('不能保存未绑定 Endpoint 的用户密钥', async () => {
-    const req: any = {
+    const req = {
       user: { userId: 'user-1' },
       body: { endpoint: null, apiKey: 'orphan-secret', enabled: false }
     }
@@ -174,7 +222,7 @@ describe('用户 API 配置连接测试', () => {
       reasoningModel: 'deepseek-v4-pro',
       enabled: false
     })
-    const req: any = { user: { userId: 'user-1' } }
+    const req = { user: { userId: 'user-1' } }
     const res = createResponse()
 
     await routes['GET /'](req, res, jest.fn())
@@ -186,7 +234,7 @@ describe('用户 API 配置连接测试', () => {
 
   it('已下线模型禁止写回：PUT 提交 v4-flash 直接 400', async () => {
     findUnique.mockResolvedValue(null)
-    const req: any = {
+    const req = {
       user: { userId: 'user-1' },
       body: { endpoint: 'https://provider.example/v1', apiKey: 'user-secret', chatModel: 'deepseek-v4-flash', enabled: false }
     }
@@ -200,6 +248,28 @@ describe('用户 API 配置连接测试', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it('传输层错误走 logger（脱敏通道）而不是 console.error，避免 AxiosError 携带 Authorization 明文上屏（S-1）', async () => {
+    const transportError = new Error('socket hang up')
+    safeHttpRequest.mockRejectedValue(transportError)
+    const loggerSpy = jest.spyOn(appLogger, 'error').mockImplementation((() => undefined) as unknown as typeof appLogger.error)
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const req = {
+        user: { userId: 'user-1' },
+        body: { endpoint: 'https://provider.example/v1', apiKey: 'user-secret', model: 'test-model' }
+      }
+      const res = createResponse()
+      const next = jest.fn()
+      await routes['POST /test'](req, res, next)
+      expect(res.statusCode).toBe(400)
+      expect(loggerSpy).toHaveBeenCalledWith('[user-api-config] 测试连接失败:', transportError)
+      expect(consoleSpy).not.toHaveBeenCalled()
+    } finally {
+      loggerSpy.mockRestore()
+      consoleSpy.mockRestore()
+    }
+  })
+
   it('用户自有端点的未注册模型名照旧透传（不误伤 BYOK）', async () => {
     findUnique.mockResolvedValue({
       userId: 'user-1',
@@ -209,7 +279,7 @@ describe('用户 API 配置连接测试', () => {
       reasoningModel: 'my-self-hosted-model',
       enabled: true
     })
-    const req: any = { user: { userId: 'user-1' } }
+    const req = { user: { userId: 'user-1' } }
     const res = createResponse()
 
     await routes['GET /'](req, res, jest.fn())

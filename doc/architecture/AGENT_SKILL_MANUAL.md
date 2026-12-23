@@ -1,6 +1,7 @@
 # Agent / Skill 全景与缘由（开发者向）
 
-> 📌 类型：活规范（每个顶层 Agent 与 Skill 为什么存在：功能缘由、设计意图、边界）｜索引见 [doc/README.md](../README.md)。
+> 类型：活规范（每个顶层 Agent 与 Skill 为什么存在：功能缘由、设计意图、边界）｜索引见 [doc/README.md](../README.md)。
+> 摘要：每个顶层 Agent 与 Skill 为什么存在：功能缘由、设计意图、边界，以及新增/改造的落点指引。
 
 > 本文回答一个问题：**每个顶层 Agent 和每个 Skill 为什么存在**——功能缘由、设计意图、解决什么问题、边界在哪。
 >
@@ -16,7 +17,7 @@
 >
 > **权威口径**：本文只解释"为什么"。**"是什么"以 `prompts/core/*.yaml`（控制面）为准，"怎么流"以 `prompts/orchestration/<stage>.yaml`（数据面唯一声明源）为准，"属于哪类/挂在哪个 Agent 下"以 `prompts/skills.yaml`（户口簿）为准。**
 >
-> **诚实约定**：凡"缘由"在现有文档/代码里**没有显式记载**的，本文会写明 **「缘由：代码/文档未显式记载，按实现推断为…」**，绝不编造。汇总见 [§6](#6-未能从现有文档代码落地的缘由显式标注)。
+> **诚实约定**：凡"缘由"在现有文档/代码里**没有显式记载**的，本文会写明 **「缘由：代码/文档未显式记载，按实现推断为…」**，绝不编造。汇总见 [§6](#6-参考索引)。
 
 ---
 
@@ -38,8 +39,7 @@
   - [3.5 Simulation 阶段](#35-simulation-阶段)
 - [4. 辅助 Skill 与 handler-only 组件（一句话）](#4-辅助-skill-与-handler-only-组件一句话)
 - [5. 如何新增 / 改造一个 Agent 或 Skill](#5-如何新增--改造一个-agent-或-skill)
-- [6. 未能从现有文档/代码落地的"缘由"（显式标注）](#6-未能从现有文档代码落地的缘由显式标注)
-- [7. 参考索引](#7-参考索引)
+- [6. 参考索引](#6-参考索引)
 
 ---
 
@@ -61,9 +61,9 @@
 
 | 类别 | 一句话 | 是否进字段路由 | 是否有 LLM prompt |
 |---|---|---|---|
-| **mainline** | 阶段主链的决策/产出节点 | ✅ 是（编排 `contracts` + `routings`） | ✅ `core.yaml` |
-| **aux** | 旁挂能力（开场/诊断/归并/守门），`runAux` 执行 | ❌ 否 | ✅ `core.yaml`（多数） |
-| **handler-only** | 纯函数/查库/工具执行器 | ❌ 否 | ❌ `noPromptFile: true`（有独立提示词产物时，改填 `promptArtifact` + `noPromptFile: false`） |
+| **mainline** | 阶段主链的决策/产出节点 | 是（编排 `contracts` + `routings`） | `core.yaml` |
+| **aux** | 旁挂能力（开场/诊断/归并/守门），`runAux` 执行 | 否 | `core.yaml`（多数） |
+| **handler-only** | 纯函数/查库/工具执行器 | 否 | `noPromptFile: true`（有独立提示词产物时，改填 `promptArtifact` + `noPromptFile: false`） |
 
 ### 0.3 五阶段数据旅程（一句话）
 
@@ -148,12 +148,12 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 - **编排什么 Skill**：`skill:profile-lesson-enrich`（step2，`when lesson ends`）；`learner.definition.ts` 的其余步骤都是确定性 service（step1 `LearnerEvidenceProjector` 证据投影、step3 `LearnerProfileService` 清画像缓存、step4 `LearnerSnapshotRefreshService` 快照重算，真实序列见 `backend/src/events/learner-event-consumer.ts`）。`skill:profile-learner-model` 不在事件链 steps 内——它是按 `action` 取快照/写增量的拉取式 API（`agents/profile-learner-model-agent/index.ts`）；`profile-learning-predict` 不在 `learner.definition.ts` steps 内，由 `TeachingContextBuilder` 任务前调用（`skills.yaml` notes）；`profile-adaptive-copy` 也不在 steps 内，由 dashboard 侧 `DashboardGuidanceSnapshotService` 调用，登记在 `profile.yaml contracts`。`profile.yaml` 的 routing 终点为 `handoff: []`（画像终点，写 snapshot 与 projection）。
 - **输入/输出**：输入 = `goal:understanding:updated` / `path:generated` / `lesson:completed` / `task:completed` / `path:adjusted` 事件；输出 = `snapshot.dynamicState` / `snapshot.learningControlState` / `snapshot.replanSignal` / `snapshot.teachingHints` / `snapshot.knowledgeMemory.*` / `profile.curriculumControls`（全部 `render: hidden`，内部沉淀）。
 - **边界与不负责**：不生成课堂回复/路径结构、不直接改写路径；admin v1 **只读 + 重算**，不做人工编辑 snapshot / mastery / teaching hints（[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md) §10.1）。
-- **画像概念字段契约**：`virtual_learner_profiles.knownConcepts` / `struggleConcepts` 是**虚拟学习者专用**字段——真实学习者**没有本表行**（该表随虚拟学习者档案创建，受 `isVirtualLearner` 门约束），因此这两列对真人是 **N/A**，不是「写了但为空」。真实侧概念台账的权威由 `memory_traces` / `misconception_ledger` / `learner_evidence` 聚合承担（`snapshot.knowledgeMemory.*` 与 `profile-lesson-enrich` 的 `conceptLedger`）。**禁止**给真实用户在本表建行补写概念：会造成双写双源，并污染卡库导出、故事与投影。（写入路径为 `backend/src/virtual-lab/learner-memory.ts` 的 `writeProfileConceptsAfterLesson`。）
+- **画像概念字段契约**：`virtual_learner_profiles.knownConcepts` / `struggleConcepts` 是**虚拟学习者专用**字段——真实学习者**没有本表行**（该表随虚拟学习者档案创建，受 `isVirtualLearner` 门约束），因此这两列对真人是 **N/A**，不是「写了但为空」。真实侧概念台账的权威由 `memory_traces` / `misconception_ledger` / `learner_evidence` 聚合承担（`snapshot.knowledgeMemory.*` 与 `profile-lesson-enrich` 的 `conceptLedger`）。**禁止**给真实用户在本表建行补写概念：会造成双写双源，并污染卡库导出、故事与投影。（写入路径为 `backend/src/modules/virtual-lab/learner-memory.ts` 的 `writeProfileConceptsAfterLesson`。）
 - **失败/降级行为**：事件驱动刷新 + 按需读取；`profile-learning-predict` 进入校准闭环，样本 `n<5` 不展示置信度（[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md) §6.5）。降级必须结构化打标，不允许未打标降级。BKT 参数有启动校验，`pKnowL` 只做**有界**消费（信念背离→回路径重学建议），**不驱动间隔/难度**。
 
 ### 2.5 simulation-agent（Simulation 阶段）
 
-- **依据**：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)、`backend/src/coordinators/simulation.definition.ts`、`prompts/orchestration/simulation.yaml`。
+- **依据**：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)、`backend/src/modules/virtual-lab/coordinators/simulation.definition.ts`、`prompts/orchestration/simulation.yaml`。
 - **缘由（要解决什么）**：**虚拟学习者实验室是本项目核心的端到端验证手段**（"实验室保真度 = 产品的测量仪器"）。没有大量真实用户时，只有靠合成学习者把 Goal→Path→Learn 整条链跑起来，才能暴露链路缺陷、做 A/B、检验教学策略。
 - **为什么单独设 Agent**：它的目标函数与真实教学链**相反**——真实 Agent 服务学习者，simulation-agent 服务**平台自我验证**。它要在同一编排里驱动"虚拟学习者模拟 Skill"和"真实链路 Agent（goal-agent/path-agent/teaching-agent）"，并产出**独立旁路审计**（referee/actor-auditor）。这套编排既不能塞进 teaching，也不能塞进 profile。
 - **编排什么 Skill**（`simulation.definition.ts` steps）：
@@ -248,7 +248,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 
 - **一句话缘由**：课末产出**双份**结果——给学生看的课后总结（`summary` v2）+ 给系统用的会话评估（LSS/KTL/LF + confidence + 效度元数据），供跨课闭环与状态机消费。
 - **关键输入/输出**：输入 `messages`（含 analysis）、`knowledgePoints`、`sessionInfo`、`learningState`、`sessionEvidence`、`knowledgeContext`（课前初始知识点快照 + 本节 delta + 记忆保持率提示 reviewHints）、`sessionStructure`（路径背景/课堂最终状态/课堂事件历史/阶段轨迹/结束原因）——后两个由编排层现场拼装（`teaching-session-lifecycle` / `wrapup-regen`），是「证据优先级」与「记忆保持率引用」两条规则直接依赖的键；输出 `summary.*`（topicSummary/knowledgeSummary/knowledgeItems/practiceAdvice/learningEvaluation/keyTakeaways/actionPlan/evaluationHighlights/metricInterpretation/summaryVersion="v2"）、`evaluation.*`（sessionLss/sessionKtl/sessionLf/confidence/reasoning/metricMetadata）。
-- **设计意图/边界**：只基于输入证据、不虚构；summary 不直接复述内部字段名/状态码；不把历史已掌握误写为本节新增。`metricMetadata` 明确标注 LSS/LF 是**基于对话的代理推断、非生理测量**（内容诚实层）。**风险**：其 LLM 自评是状态机输入，存在自证回路。规则引用的键必须能在 `inputs` 声明层定位到，由 `prompts:check-handoff` 的「规则引用键 ↔ inputs 声明」对账拦下；存量合法的子键简写/编排注入键逐条登记在 `backend/src/services/prompt-lab/input-handoff-check.ts` 的 `RULE_KEY_SOURCES`。
+- **设计意图/边界**：只基于输入证据、不虚构；summary 不直接复述内部字段名/状态码；不把历史已掌握误写为本节新增。`metricMetadata` 明确标注 LSS/LF 是**基于对话的代理推断、非生理测量**（内容诚实层）。**风险**：其 LLM 自评是状态机输入，存在自证回路。规则引用的键必须能在 `inputs` 声明层定位到，由 `prompts:check-handoff` 的「规则引用键 与 inputs 声明」对账拦下；存量合法的子键简写/编排注入键逐条登记在 `backend/src/services/prompt-lab/input-handoff-check.ts` 的 `RULE_KEY_SOURCES`。
 - **依据**：core identity、`teaching.yaml`。
 
 ### 3.4 Profile 阶段
@@ -289,7 +289,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 
 - **一句话缘由**：生成**稳定人物身份**（人格底稿），且**明确不生成**故事/情境/任务——因为"story 必须服从 persona，而不是反过来"。
 - **关键输入/输出**：输入 `preferredLevels/candidatePersonas/recentPersonaHints/existingPersonaSeed`；输出 `personaSeed`（背景/人格/情绪基线/求助与对抗模式/过载反应/记忆修复模式/人格驱动/失败模式等）。
-- **设计意图/边界**：生成**稳定画像**而非当次任务设定；前置配置阶段（`routes/admin/virtual-learners.ts`），不在主链 steps。**契约差异（有意保留，非缺陷）**：core 要求"必填字段具体非空、禁止安全兜底句"，而代码 normalize 会为缺失字段填默认值以保成功率——prompt 定质量下限，代码兜底是最后一道防线（`skills.yaml` notes）。
+- **设计意图/边界**：生成**稳定画像**而非当次任务设定；前置配置阶段（`modules/virtual-lab/routes/virtual-learners.ts`），不在主链 steps。**契约差异（有意保留，非缺陷）**：core 要求"必填字段具体非空、禁止安全兜底句"，而代码 normalize 会为缺失字段填默认值以保成功率——prompt 定质量下限，代码兜底是最后一道防线（`skills.yaml` notes）。
 - **依据**：core identity、`simulation.yaml`、`skills.yaml` notes。
 
 #### `simulation-scenario-designer`（虚拟学习者场景设计 Skill）
@@ -416,3 +416,12 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 ---
 
 > 维护提示：本文是开发者文档，**不是平台功能/能力说明**。它与 [`prompts/AGENTS_SELF_INTRO.md`](../../prompts/AGENTS_SELF_INTRO.md)（自动生成的 what）互补：**自述会随数据源自动更新，本文的 why 需要人工维护**。
+
+---
+
+## 相关文档
+
+- [SKILL_DEVELOPMENT_GUIDE.md](../guides/SKILL_DEVELOPMENT_GUIDE.md)：新建/改造 Skill 的流程与规格：选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试
+- [SKILL_PROTOCOL_V4.md](./SKILL_PROTOCOL_V4.md)：Skill 协议 SSOT
+- [LEARNER_MODEL_ARCHITECTURE.md](./LEARNER_MODEL_ARCHITECTURE.md)：定义学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径
+- [设计文档索引](../README.md)：全量文档导航与格式约定

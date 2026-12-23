@@ -1,0 +1,63 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:464:kc-1b",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+  "messageId": 464,
+  "kcId": "kc-1b",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:17:26.780Z",
+  "a": {
+    "ok": true,
+    "ms": 35955,
+    "model": "deepseek-v4.1-flash",
+    "rawCandidates": [
+      {
+        "messageId": 466,
+        "quoteText": "D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "level": "near",
+        "independence": "cued",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 466,
+        "quoteText": "k=2，(2,4)=2×(1,2)。D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "near",
+        "independence": "cued",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.8
+      }
+    ],
+    "validated": [],
+    "rejected": [],
+    "outOfUnit": [
+      {
+        "messageId": 466,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "quoteText": "D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2"
+      },
+      {
+        "messageId": 466,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "quoteText": "k=2，(2,4)=2×(1,2)。D 组里 (1,2) 和 (2,4) 是同一个方向，只有 (0,1) 是另一个独立方向，所以独立方向有 2 个，秩=2"
+      }
+    ]
+  },
+  "b": {
+    "ok": true,
+    "ms": 3182,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[]}",
+    "rawCandidates": [],
+    "validated": [],
+    "rejected": [],
+    "outOfUnit": []
+  }
+}

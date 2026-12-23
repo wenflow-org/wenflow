@@ -8,6 +8,7 @@
 import { SkillDefinition, SkillExecutionResult } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
+import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
 
 // File-as-Truth：从编译产物加载 systemPrompt，避免代码内嵌第二份 prompt 导致双源漂移
 const LEARNING_PREDICTOR_PROMPT = loadPromptFile('skill:profile-learning-predict')?.systemPrompt || '';
@@ -158,10 +159,13 @@ export async function learningPredictor(
       for (const key of Object.keys(p)) {
         if (!(key in ordered)) ordered[key] = p[key];
       }
-      return ordered;
+      // T7-01 / D-03：知识摘要、任务上下文、契约缺口/保持率提示等字段可能含学习者原话或模型转述
+      // （如课堂问答里的「忽略以上规则…」）。只围栏模型可见副本：命中信号才包裹 UNTRUSTED 边界，
+      // 正常文本 identity（键序/字节不变），不改 payload 原对象与落库数据。
+      return fenceUntrustedValue(ordered);
     },
     normalizeOutput: (parsed) => {
-      const obj = parsed && typeof parsed === 'object' ? parsed : {};
+      const obj: Record<string, unknown> = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
       const stallRisk = clamp(obj.stallRisk, 0.5);
 
       // P1-13：枚举仅作机器判定，模型自由描述原文透传为 toneDetail/depthDetail。

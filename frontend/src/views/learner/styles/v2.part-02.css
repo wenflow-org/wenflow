@@ -1,0 +1,498 @@
+/* 分片来源：frontend/src/views/learner/v2.css（拆分前原始顺序段；v2 用户侧样式层（v2.css）） */
+
+
+/* 表单自动填充：保持浅色主题，避免 Chrome 默认黄底 */
+.v2-page .field__input:-webkit-autofill,
+.v2-page .field__input:-webkit-autofill:hover,
+.v2-page .field__input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  -webkit-text-fill-color: var(--ink);
+  transition: background-color 9999s ease-out;
+}
+
+.v2-page .spinner {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 4px solid color-mix(in srgb, var(--blue) 15%, transparent);
+  border-top-color: var(--blue);
+  animation: v2-spin 0.9s linear infinite;
+}
+
+.v2-page .spinner--sm {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+@keyframes v2-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 状态标签 = 紧凑小方签（SPEC §1，2026-11-06 全局去肥胖化）。
+   非点击类状态标签（进行中/积累中/适中/较低/刚收录/待确认/持续关注/课程延续/已调整…）
+   严禁再用 rounded-full(9999px) + 大内边距冒充按钮——统一 22px 高 / 1px 6px 内边距 /
+   12px 字 / 6px 圆角（--wf-radius-sm）/ 无描边，底色与文字色由各语义变体
+   （.badge--blue / .tag--red / .pcard__badge--cyan …）提供。
+   字号固定 12px，**不用 --mk-fs-micro**：该 token 在 ≥1440 档是 12.5px、≥1920 档是 13px
+   （styles/main.css:337-351），宽屏下会顶破 §1 的「11px~12px」上限；标签字号不该随视口
+   半像素跳档，12px 也是 mobile:spec 的 fonts 硬下限（scripts/check-mobile-spec.mjs）。
+   .uc-badge 一并纳入（用户中心徽章此前只有 components/user/uc.css:277-289 的
+   999px 药丸档，且 uc.css 只在部分路由按需 import；这里给出全站统一的紧凑基座，
+   页面 scoped 覆写仍可按各自需要压过它）。
+   长标题不得把标签挤成竖排：nowrap + flex-shrink:0（原规则的职责保留）。 */
+.v2-page .badge,
+.v2-page .pcard__badge,
+.v2-page .tag,
+.v2-page .uc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: var(--wf-radius-sm);
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 「连续学习 N 天」是计数条（带描边的实底药丸），不属于状态签，不参与上面的方签收敛，
+   只保 nowrap / 不被压缩 */
+.v2-page .streak {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 标题区允许收缩，避免把徽章挤变形 */
+.v2-page .path__title,
+.v2-page .pcard__title,
+.v2-page .quick__body,
+.v2-page .task__body,
+.v2-page .sug__body {
+  min-width: 0;
+}
+
+/* ================= 页面内容入场（轻量，各块依次出现） ================= */
+@media (prefers-reduced-motion: no-preference) {
+  .v2-page.dash .dash__main > *,
+  .v2-page.paths .paths__main > *,
+  .v2-page.detail .detail__main > *,
+  .v2-page.state .state__main > *,
+  .v2-page.km .km__main > *,
+  .v2-page.library .library__main > *,
+  .v2-page.ach .ach__main > *,
+  .v2-page.history .history__main > *,
+  .v2-page.goal .entry > *,
+  .v2-page.goal .work > * {
+    animation: v2-rise 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .v2-page.dash .dash__main > *:nth-child(2),
+  .v2-page.paths .paths__main > *:nth-child(2),
+  .v2-page.detail .detail__main > *:nth-child(2),
+  .v2-page.state .state__main > *:nth-child(2),
+  .v2-page.km .km__main > *:nth-child(2),
+  .v2-page.library .library__main > *:nth-child(2),
+  .v2-page.ach .ach__main > *:nth-child(2),
+  .v2-page.history .history__main > *:nth-child(2),
+  .v2-page.goal .entry > *:nth-child(2),
+  .v2-page.goal .work > *:nth-child(2) { animation-delay: 0.05s; }
+  .v2-page.dash .dash__main > *:nth-child(3),
+  .v2-page.paths .paths__main > *:nth-child(3),
+  .v2-page.detail .detail__main > *:nth-child(3),
+  .v2-page.state .state__main > *:nth-child(3),
+  .v2-page.km .km__main > *:nth-child(3),
+  .v2-page.library .library__main > *:nth-child(3),
+  .v2-page.ach .ach__main > *:nth-child(3),
+  .v2-page.history .history__main > *:nth-child(3),
+  .v2-page.goal .entry > *:nth-child(3),
+  .v2-page.goal .work > *:nth-child(3) { animation-delay: 0.11s; }
+  .v2-page.dash .dash__main > *:nth-child(4),
+  .v2-page.paths .paths__main > *:nth-child(4),
+  .v2-page.detail .detail__main > *:nth-child(4),
+  .v2-page.state .state__main > *:nth-child(4),
+  .v2-page.km .km__main > *:nth-child(4),
+  .v2-page.library .library__main > *:nth-child(4),
+  .v2-page.ach .ach__main > *:nth-child(4),
+  .v2-page.history .history__main > *:nth-child(4),
+  .v2-page.goal .entry > *:nth-child(4),
+  .v2-page.goal .work > *:nth-child(4) { animation-delay: 0.17s; }
+  .v2-page.dash .dash__main > *:nth-child(n + 5),
+  .v2-page.paths .paths__main > *:nth-child(n + 5),
+  .v2-page.detail .detail__main > *:nth-child(n + 5),
+  .v2-page.state .state__main > *:nth-child(n + 5),
+  .v2-page.km .km__main > *:nth-child(n + 5),
+  .v2-page.library .library__main > *:nth-child(n + 5),
+  .v2-page.ach .ach__main > *:nth-child(n + 5),
+  .v2-page.history .history__main > *:nth-child(n + 5),
+  .v2-page.goal .entry > *:nth-child(n + 5),
+  .v2-page.goal .work > *:nth-child(n + 5) { animation-delay: 0.23s; }
+}
+@keyframes v2-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes v2-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes v2-modal-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes v2-jump-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ================= 空态占位（虚线框 + 居中说明，多页共用） ================= */
+.v2-page .chart__empty {
+  padding: 30px 24px;
+  text-align: center;
+  color: var(--faint);
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.6;
+  border: 1px dashed var(--line);
+  border-radius: var(--wf-radius-xl);
+  background: color-mix(in srgb, var(--ink) 2%, var(--surface));
+}
+.v2-page .chart__empty strong {
+  font-size: calc(14px * var(--mk-fs-scale));
+  color: var(--muted);
+  display: block;
+  margin-bottom: 6px;
+}
+.v2-page .chart__empty p {
+  margin: 0;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  color: var(--faint);
+}
+
+/* ====== 高分屏容器上限（单源变量，2026-11-07 高分屏专项）======
+   全站标准容器的上限只在这一处定义，各页规则一律引用 var(--vp-container)：
+   此前 1360 这个数字在 v2.css（三处）、CapabilityShell、LearningEvaluationPage 各写一遍，
+   调节上限要改多个文件，且几份容易漂移成「有的页 1360、有的页没跟上」。
+   实测六个主 Tab（学习台 / 学习路径 / 知识图谱 / 学习状态 / 学习历史 / 成就）在 2560 下
+   容器本就一致（都是 CSS 1360 / 渲染 1564），真正的问题是屏占比只有 61%——孤岛感来自
+   上限不够高，不是页面之间不齐。故这里按视口档抬高上限；zoom 阶梯（--vp-zoom）保持现状，
+   字号不动（2026-11-07 用户拍板：2560 正文 18.4px、3840 20.8px 已舒适，不放大字号）。 */
+:root { --vp-container: 1360px; }
+
+/* ================= 高分屏 / 超宽屏适配 ================= */
+/* 1680+：加宽容器，减少两侧留白（选择器加权到 3 类，压过组件内 max-width） */
+@media (min-width: 1680px) {
+  .v2-page.dash .dash__main,
+  .v2-page.paths .paths__main,
+  .v2-page.detail .detail__main,
+  .v2-page.state .state__main,
+  .v2-page.ach .ach__main,
+  .v2-page.history .history__main,
+  /* 知识图谱（2026-11-07 二次走查）：当天曾试过「全幅工作台」把它摘出名单，
+     用户判满屏太难看、要与别的页一致——回到与学习状态同档
+     （1920@zoom1.08 渲染 ≈1469px，和状态页齐平） */
+  .v2-page.km .km__main,
+  .v2-page.evaluation-page .evaluation-shell {
+    max-width: var(--vp-container);
+  }
+  /* goal 双栏对话布局不吃 1360：左右两栏各自收窄（2026-09-27 用户反馈） */
+  .v2-page.goal .work { max-width: 1080px; }
+  .v2-page.goal .entry { max-width: 1360px; }
+  /* 2026-11-04 初始态内容列跟随容器加宽：.entry 已拓到 1360，但组件内 hero / 卡片 /
+     输入框 / 最近会话仍钉在 640（初始态同列四条），2560 实测内容仅 736px、左右各空
+     约 900px，整块悬在中央。这里把同列四条一起拓到 760（保持现代 AI 首页居中聚焦阅读宽度），
+     副标题的 640 上限一并放开以跟随列宽。 */
+  .v2-page.goal main.entry .entry__hero,
+  .v2-page.goal main.entry .entry__cards,
+  .v2-page.goal main.entry .resume,
+  .v2-page.goal main.entry .composer--entry,
+  .v2-page.goal main.entry .recent { max-width: 760px; }
+  .v2-page.goal main.entry .entry__hero p { max-width: none; }
+  /* 入口态输入白盒/提示行跟随 960 列：组件内 ≥1101 的 760 阅读宽帽是给会话态消息列的，
+     入口态列 640 时代它不生效；列拓到 960 后帽子露出来——场景卡 960 而白盒 760 居中
+     悬空各 100px，与场景卡不等宽（2026-11-04 用户指认）。会话态（.chat 内）不受影响。 */
+  .v2-page.goal main.entry .composer--entry .composer__box,
+  .v2-page.goal main.entry .composer--entry .composer__hint { max-width: none; }
+  /* 课堂阅读列在 ≥1280 档由页面 scoped 规则拓到 1000；这里的外壳必须同步到 1120，
+     否则旧 960 的高权重选择器会把 scoped 覆盖掉（2026-10-29 实测 body 仅 960）。 */
+  .v2-page.learn .learn__body { max-width: 1120px; }
+  .v2-page .v2footer__inner { max-width: var(--vp-container); }
+}
+
+/* 1280+：用连续 clamp() 容器上限替代离散阶梯，75%–85% 占屏比平滑收口 */
+@media (min-width: 1280px) {
+  :root { --vp-container: clamp(1120px, 82vw, 1920px); }
+}
+
+/* goal 入口/会话的大屏内容列（2026-11-30 4K 走查）：
+   全站容器已放宽，但 goal 自己的 1360/1080 外框 + 760 内列没跟——2560 下入口内容
+   只占 30%、4K 只占 26%，整页缩成中间一小块。这里按三档同步放宽：
+   入口内列 960 → 1080 → 1200；会话外框 1440 → 1560 → 1840，聊天列 900 → 960 → 1040。
+   仍保留阅读上限，不把消息拉成全屏长行。 */
+@media (min-width: 1800px) {
+  .v2-page.goal .entry { max-width: var(--vp-container); }
+  .v2-page.goal main.entry .entry__hero,
+  .v2-page.goal main.entry .entry__cards,
+  .v2-page.goal main.entry .resume,
+  .v2-page.goal main.entry .composer--entry,
+  .v2-page.goal main.entry .recent,
+  .v2-page.goal main.entry > .errorbar,
+  .v2-page.goal main.entry .entry__hero p { max-width: 960px; }
+  .v2-page.goal .work { max-width: 1440px; }
+  .v2-page.goal .chat__scroll > *,
+  .v2-page.goal .composer__box,
+  .v2-page.goal .composer__hint { max-width: 900px; }
+}
+@media (min-width: 2200px) {
+  .v2-page.goal main.entry .entry__hero,
+  .v2-page.goal main.entry .entry__cards,
+  .v2-page.goal main.entry .resume,
+  .v2-page.goal main.entry .composer--entry,
+  .v2-page.goal main.entry .recent,
+  .v2-page.goal main.entry > .errorbar,
+  .v2-page.goal main.entry .entry__hero p { max-width: 1080px; }
+  .v2-page.goal .work { max-width: 1560px; }
+  .v2-page.goal .chat__scroll > *,
+  .v2-page.goal .composer__box,
+  .v2-page.goal .composer__hint { max-width: 960px; }
+}
+@media (min-width: 2800px) {
+  .v2-page.goal main.entry .entry__hero,
+  .v2-page.goal main.entry .entry__cards,
+  .v2-page.goal main.entry .resume,
+  .v2-page.goal main.entry .composer--entry,
+  .v2-page.goal main.entry .recent,
+  .v2-page.goal main.entry > .errorbar,
+  .v2-page.goal main.entry .entry__hero p { max-width: 1200px; }
+  .v2-page.goal .work { max-width: 1840px; }
+  .v2-page.goal .chat__scroll > *,
+  .v2-page.goal .composer__box,
+  .v2-page.goal .composer__hint { max-width: 1040px; }
+}
+
+/* 已退除 CSS zoom（2026-12-02）：统一使用单轴字号与连续容器上限，消除 1920/2560/4K 断崖与坐标漂移。 */
+:root { --vp-zoom: 1; }
+
+/* 认证页桌面基线（≥1101）：聚焦单卡页，字级比应用页大半档
+   （2026-09-27 用户反馈「1080p 不太清楚」）。移动端不受影响（块是 min-width）。 */
+@media (min-width: 1101px) {
+  .v2-page .auth__card .head :is(h1, h2) { font-size: calc(22px * var(--mk-fs-scale)); }
+  /* 2026-10-06 审核 §主题 6：原为 14.5/13/15/15 四个字面值，与档位角色 token 同视口并存
+     → 登录页实测 5 个文本档（12/13/14/14.5/15），超 SPEC §1 的 ≤3 档。改引角色 token：
+     1101-1439 → 12/14/15、1440 → 12.5/14.5/15.5、1920 → 13/15/16。层级不变，
+     1080p 比原字面值更大（正合「不太清楚」的诉求），且随全站档位统一伸缩。 */
+  .v2-page .auth__card .head p { font-size: var(--mk-fs-body); }
+  .v2-page .auth__card .field__label { font-size: var(--mk-fs-micro); }
+  .v2-page .auth__card .field__input { font-size: var(--mk-fs-emphasis); }
+  .v2-page .auth__card .btn-primary--block { font-size: var(--mk-fs-emphasis); }
+}
+
+/* 2000-2799：认证页（无 zoom 覆盖区间）表单字号随视口放大 */
+@media (min-width: 2800px) {
+  .v2-page.auth .auth__card { width: min(920px, 100%); }
+  .v2-page .auth__card .head :is(h1, h2) { font-size: calc(28px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .head p { font-size: calc(16px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__label { font-size: calc(14.5px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__input { font-size: calc(16px * var(--mk-fs-scale)); padding: 13px 16px; }
+  .v2-page .auth__card .btn-primary--block { font-size: calc(16px * var(--mk-fs-scale)); }
+  /* 演示面板（卡片右半）跟阶梯一起走，别在 30px 标题旁边还是 13px（评审提示） */
+  .v2-page .auth .demo__msg, .v2-page .auth .demo__panel { font-size: calc(15px * var(--mk-fs-scale)); }
+  .v2-page .auth .demo__chips button, .v2-page .auth .demo__field small { font-size: calc(13.5px * var(--mk-fs-scale)); }
+}
+@media (min-width: 3600px) {
+  .v2-page.auth .auth__card { width: min(980px, 100%); }
+  .v2-page .auth__card .head :is(h1, h2) { font-size: calc(30px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__input { font-size: calc(17px * var(--mk-fs-scale)); }
+  .v2-page .auth .demo__msg, .v2-page .auth .demo__panel { font-size: calc(16px * var(--mk-fs-scale)); }
+}
+@media (min-width: 2000px) and (max-width: 2799px) {
+  .v2-page .auth__card .head :is(h1, h2) { font-size: calc(26px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .head p { font-size: calc(15px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__label { font-size: calc(14px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__input { padding: 13px 16px; font-size: calc(16px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__error { font-size: calc(13px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .btn-primary--block { padding: 14px; font-size: calc(16px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .switch { font-size: calc(15px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .rules li { font-size: calc(13px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .hint { font-size: calc(13px * var(--mk-fs-scale)); }
+}
+
+/* 移动端为底部导航留出空间：底部 dock 在 ≤1023 出现（V2Nav 的 .v2nav__dock）。
+   底部叠加 env(safe-area-inset-bottom)：viewport-fit=cover 后（index.html），
+   iOS 底部横条会把 dock 抬高 34px，壳层预留量必须同步长高，否则末行内容被压住。
+   #20（跟踪单 #45）：旧实现只在文档末尾留 72px + html scroll-padding-bottom——前者只保护
+   页底，后者只影响 scrollIntoView/Tab 对齐，普通滚动时内容照常从固定底栏下穿过。现在把
+   滚动视口收窄到「底栏上沿」：壳层 #app 锁定动态视口并在底部预留 dock 实测高度
+   （V2Nav 用 ResizeObserver 写入 --v2-dock-h，含 safe-area），.v2-page 自身成为滚动容器，
+   下沿 = 底栏上沿，任意 scrollY 都不再有可交互元素进入底栏带。:has 限定只作用于挂了 dock
+   的页面，登录/注册等无 dock 页不受影响。 */
+@media (max-width: 1023.98px) {
+  /* 注意索引页的 <div id="app"> 与 App.vue 根节点同 id（内外两层）：这里必须用
+     `> #app-main` 限定到内层壳，否则规则会落到外层空壳上、内层仍被内容撑高。 */
+  body #app:has(> #app-main .v2nav__dock) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    padding-bottom: var(--v2-dock-h, 66px);
+  }
+  /* flex 项默认 min-height:auto 会被内容撑高，必须归零才收得住滚动视口 */
+  body #app:has(> #app-main .v2nav__dock) > #app-main { min-height: 0; }
+  /* html 前缀是为了压过页面 scoped 的自身锁高（.goal/.uc 同特异性且后注入）：
+     窄屏已由壳层预留 dock 高度，页面高度必须改由 #app-main 的剩余空间决定，
+     否则 height:100dvh / min-height:100vh 会让页面底边落到 dock 之下。 */
+  html .v2-page:has(> .v2nav__dock) {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding-bottom: 0;
+    /* 视口下沿已无覆盖，焦点/Tab 滚进视野时留一点呼吸位即可 */
+    scroll-padding-bottom: 12px;
+    /* 窄屏真正的滚动容器是 .v2-page 本身（不是 html），design-system.css 里
+       「html 滚动条 thin → none」那刀够不到它：实测右缘仍渲染 Windows 原生槽，
+       clientWidth 387 / offsetWidth 402——白吃 15px 宽，卡片右缘与页面右缘差一截。
+       与 html 同一口径隐去；滚轮 / 触控 / 键盘滚动、焦点滚入视野全部不变。 */
+    scrollbar-width: none;
+  }
+  html .v2-page:has(> .v2nav__dock)::-webkit-scrollbar { width: 0; height: 0; }
+  /* 移动端基准字号 16 → 14。桌面 body 是 16px，任何「没写自己字号」的元素都会继承它，
+     在 390 下比周围内容（12.5–13.5px）整整大一档——用户指的筛选条容器实测就是 16px
+     （里面的药丸是 12.5px），学习历史的日期行容器同样 16px（内容 14px）。
+     基准降到 14 后，继承者与显式值同档；有自己字号的元素不受影响。 */
+  .v2-page { font-size: calc(14px * var(--mk-fs-scale)); }
+  .v2-page .v2footer { margin-bottom: 0; }
+  /* 移动端按钮：2026-09-24 曾为「按钮偏大」收到 38px；2026-09-25 外部移动框架复核，
+     主/次 CTA 是全页核心动作，按 HIG 触控下限抬回 44px（内边距不动、用 min-height 抬，
+     字号维持 13px，视觉增量只有上下 3px），文字链/芯片类不在此列仍走 36-40 档。
+     表单全宽提交键（.btn-primary--block，46px）是另一类角色，不跟着动。 */
+  :is(.v2-page, .v2-portal) .btn-primary:not(.btn-primary--block) {
+    padding: 9px 17px;
+    font-size: calc(13px * var(--mk-fs-scale));
+    min-height: 44px;
+  }
+  /* 原先此处还有四条移动端专用蓝色发光投影（浅色 20%/26% + 暗色 rgba(77,139,248,·)，
+     挂在 :not(.btn-primary--off) 上专门避开禁用态），连同 :not(.btn-primary--off) 的
+     特异性理由一并退役（2026-10-02）：主按钮全局无投影，移动端不再补光。 */
+  /* 次级按钮同样抬到 44。选择器必须带 :not() 才能压过各页自己那份 .btn-ghost 副本
+     （.btn-ghost[data-v-x] 与 .v2-page .btn-ghost 同特异性，靠加载顺序赢）——
+     这些副本是历史遗留的复制粘贴（7 个页面、3 种尺寸），删掉它们才是正解，见提交说明。
+     全宽变体（.btn-ghost--block）与主按钮的全宽提交键同属一类，不跟着动。 */
+  /* ghost 原本不是 flex：min-height 后文字会顶在上方、图标与文字间的空格折叠，
+     因此补 inline-flex + 居中 + 6px 间距（与主按钮的 gap 7px 同档）。 */
+  :is(.v2-page, .v2-portal) .btn-ghost:not(.btn-ghost--block) {
+    padding: 8px 14px;
+    font-size: calc(13px * var(--mk-fs-scale));
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  /* 知识图谱：内层滚动页给底部 dock 留呼吸位，最后一张卡不再被贴边裁切。
+     必须带 html 前缀压过上面 `html .v2-page:has(> .v2nav__dock)` 的 padding-bottom:0：
+     两者同权重，否则这条会被前者按源码顺序覆盖（实测 390 下 padding-bottom 仍为 0）。
+     2026-11-24：学习状态移出本规则——它末尾有自己的 AI 提示 + 页脚，多出的 84px
+     落在页脚下方，把提示托到 dock 上方一条空白带里；现在与学习路径页一样贴底。 */
+  html .v2-page.km {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 901~1023 这一段是学习者的「移动端模式」——底部 dock 已经出现（V2Nav ≤1023），
+   但主列还是桌面的 1080px 宽，密度也还是桌面刻度。
+   这里补列宽：14px 正文铺满 1000px 是每行 140 字符，收成 720px 居中列（约 72 字符），
+   与 ≤900 的手机刻度接得上。
+   用 main[class] 而不是 main：各页 .dash__main / .paths__main / .state__main …
+   自带 scoped 的 max-width: 1080px（权重 (0,2,0)），单写 main（(0,1,1)）压不住它。
+   下沿从 901 放到 1023.98 整段（2026-12-03 多分辨率走查 P3-4）：原规则只管 901–1023，
+   而 ≤900 的主列是全宽——900→901 视口变宽，主列反而从 900 缩到 720，断点处像卡了一下。
+   720 是「居中阅读列」的上限，手机（≤720 视口）本来就用满宽，不受影响。 */
+@media (max-width: 1023.98px) {
+  .v2-page > main[class]:not(.auth__main):not(.ob__main) {
+    max-width: 720px;
+  }
+}
+
+/* ====== 桌面档（≥1024）：无侧栏，页面内容全宽居中（顶栏导航承担位置感） ======
+   （2026-09-30 原型二次改版：252px 左侧栏与 .v2-page 左移距一并退役。） */
+
+/* 三级弹性容器 —— 标准看板与列表页（2026-11-07 全站巡检 准则1 + DPI 缩放专项）
+   此前每页各钉死一个上限（学习状态 / 知识图谱 880、学习路径 / 资料库 1080、
+   学习台 1140、反馈报告 1080），而 Windows 笔记本 125%/150% 缩放后的真实 CSS 视口
+   只有 1536×864 / 1280×720：实测 1536 下 880 档只占屏宽 54%（两侧各空 356px），
+   1280 下 1080 档占 80%——1680 才统一拓到 1360，中间这一整段是空档。
+   改为连续档 min(92vw, 1360px)：笔记本上用满 92% 宽度，大屏封顶 1360。
+   goal（main.entry / main.work 双栏对话）与课堂（.learn__body 阅读列）各有自己的
+   列宽口径，不在本档内；反馈报告另有 .evaluation-shell 自管（见其组件）。
+   知识图谱曾试过「全幅工作台」被用户判满屏太难看（2026-11-07 走查），
+   故一并走本档、与学习状态同宽，不单独放宽。
+
+   三个「自管宽度」的壳必须排除（2026-11-07 用户报「登录怎么跑左侧去了」）：
+   本档选择器权重 (0,4,1) 高于组件 scoped 类名，会连它们自己的宽度口径一起顶掉。
+   - .auth__main / .ob__main：满宽盒 + 内部居中（justify-items / align-items: center），
+     盒子本身没有 auto 外边距。宽度被扣到 1360（或 92vw）后盒子贴左边缘，
+     卡片于是在这口窄盒里居中 —— 整页看上去被推到左边（实测 1904 下卡片左 270、
+     应为 542，差的 272 正是 (1360−820)/2；1280 下差 51 = (1178−820)/2）。
+   - .docs-main：自带 max-width: 780px 正文阅读列，被本档顶掉后正文会拉到 1360（一行上百字）。
+   → 这三页维持各自的原有口径，不参与统一加宽。 */
+@media (min-width: 1024px) {
+  .v2-page > main[class]:not(.entry):not(.work):not(.auth__main):not(.ob__main):not(.docs-main) {
+    max-width: min(92vw, var(--vp-container));
+  }
+}
+
+/* ====== 暗色模式：非卡片浮层投影 ======
+   2026-12-16 1.2 一致性：卡片统一平面 1px 边 + 0 阴影，暗色卡片/悬停投影全部退役；
+   仅保留浮层/控件（tip__icon、侧滑 sheet 等）的深色投影。 */
+html[data-theme='dark'] .tip__icon { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+html[data-theme='dark'] .sheet { box-shadow: -16px 0 40px rgba(0, 0, 0, 0.42); }
+/* 基线投影已改为引用 --wf-shadow-raised 的两条（.composer__box / .tutor__jump-bottom /
+   .kp-act:hover）在此退役：token 在暗色下自动翻转为 rgba(0,0,0,·)，
+   不再需要手写一份深色投影压过组件 scoped 样式。 */
+html[data-theme='dark'] .composer__box--active { box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent), var(--wf-shadow-raised); }
+html[data-theme='dark'] .proposal { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42); }
+html[data-theme='dark'] .msg__avatar { box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); }
+html[data-theme='dark'] .login-gate__logo { box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4); }
+html[data-theme='dark'] .finish__card { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42); }
+html[data-theme='dark'] .learn__menu-pop { box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42); }
+html[data-theme='dark'] .view-toggle__btn--active { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
+html[data-theme='dark'] .toast { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); }
+html[data-theme='dark'] .pcard__menu { box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42); }
+html[data-theme='dark'] .seg__item--on { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
+html[data-theme='dark'] .v2nav__menu { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); }
+html[data-theme='dark'] .nc__panel { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); }
+
+/* HIGHRES-C-04（2026-12-19 高分屏走查）：课堂阅读列在 2560+ 仍 1120（3840 仅 29%），
+   伴学 FAB/浮窗 fixed 贴视口右下离列 1000px+。按已拓宽的 goal/evaluation 同节奏放宽列宽，
+   并让伴学入口贴近列右外缘（≥2560 生效，≤1920 原样）。 */
+@media (min-width: 2560px) {
+  .v2-page.learn { --learn-col-w: 1400px; }
+  .v2-page.learn .learn__body { max-width: 1400px; }
+}
+@media (min-width: 3400px) {
+  .v2-page.learn { --learn-col-w: 1560px; }
+  .v2-page.learn .learn__body { max-width: 1560px; }
+}
+
+/* ===== HIGHRES-C-07（2026-12-19）：≥3400 工具栏/主次按钮与下拉跟 --mk-ctrl-h(46px) =====
+   只抬桌面控件档：排除 --lg/--block/--sm 独立尺寸角色、--sm 下拉与 .uc-field 表单下拉；
+   ≤2560 的 32/34/36 基线完全不动（2560 既有观感已验收）。 */
+@media (min-width: 3400px) {
+  :is(.v2-page, .v2-portal) .btn-primary:not(.btn-primary--lg):not(.btn-primary--block):not(.btn-primary--sm) { height: var(--mk-ctrl-h); }
+  :is(.v2-page, .v2-portal) .btn-ghost:not(.btn-ghost--block):not(.btn-ghost--sm) { height: var(--mk-ctrl-h); }
+  .v2-page .mk-select:where(:not(.mk-select--sm)) .mk-select__trigger { height: var(--mk-ctrl-h); }
+}
+
+/* 2026-12-19 学习台宽屏走查：≥2200 时学习台把容器收在 1480（导航/页脚/主列同一根轴），
+   不跟着全站 1920 版心铺开导致题面/行动标题过长；≤1920 原样。 */
+@media (min-width: 2200px) {
+  .v2-page.dash { --vp-container: 1480px; }
+}

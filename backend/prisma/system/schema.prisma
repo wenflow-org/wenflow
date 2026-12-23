@@ -11,7 +11,6 @@ datasource db {
 model agent_lab_configs {
   id           String   @id
   agentName    String   @unique
-  apiKey       String?
   extraConfig  String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime
@@ -42,7 +41,7 @@ model agent_prompts {
   trafficWeight Int?
   createdBy    String
   createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
   metadata     String?
   useCount     Int       @default(0)
   avgLatency   Float?
@@ -70,7 +69,7 @@ model agent_registrations {
   callCount    Int      @default(0)
   successRate  Float    @default(1.0)
   createdAt    DateTime @default(now())
-  updatedAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
   endpoint     String?
 }
 
@@ -85,7 +84,7 @@ model platform_api_configs {
   connectionStatus       String    @default("unknown")
   lastCheckedAt          DateTime?
   createdAt              DateTime  @default(now())
-  updatedAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
   defaultTemperature     Float     @default(0.7)
   /// 2026-12-09 由 2000 提到 64000：网关把 finish_reason=length 改判 TRUNCATED_OUTPUT 失败后，
   /// 过小的输出预算会把「本来写得完的回复」变成整轮失败。真正上限仍由模型 maxOutputTokens clamp。
@@ -163,7 +162,7 @@ model skill_registrations {
   callCount    Int      @default(0)
   successRate  Float    @default(1.0)
   createdAt    DateTime @default(now())
-  updatedAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 // ============================================================
@@ -196,7 +195,7 @@ model field_definitions {
   bindings        String?
   metadata        String?
   createdAt       DateTime @default(now())
-  updatedAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   // fieldId 唯一约束为 stage 内唯一（跨 stage 允许同名，如 teaching/simulation 的 reply）
   @@unique([stage, fieldId])
@@ -215,7 +214,7 @@ model agent_contracts {
   managedByCode Boolean  @default(true)
   metadata      String?
   createdAt     DateTime @default(now())
-  updatedAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@index([stage])
 }
@@ -236,7 +235,7 @@ model agent_field_routings {
   systemLocked     Boolean  @default(false)
   structureLocked  Boolean  @default(false)
   createdAt        DateTime @default(now())
-  updatedAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@unique([agentId, fieldId])
   @@index([agentId])
@@ -283,7 +282,7 @@ model prompt_eval_cases {
   enabled           Boolean  @default(true)
   createdBy         String?
   createdAt         DateTime @default(now())
-  updatedAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   @@unique([agentId, caseId])
   @@index([agentId])

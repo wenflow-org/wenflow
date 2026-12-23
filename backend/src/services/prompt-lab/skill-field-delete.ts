@@ -21,7 +21,7 @@ import { deleteStageFieldRowsNow } from '../field-routing/admin-field-routings.r
 import { clearRoutingCache } from '../field-dispatcher';
 import { clearSupplementRenderCache } from '../prompt-composer';
 import { analyzeCoreFieldsSync } from '../prompt-manifest/check-core-fields-sync';
-import { writeNodeConfigChangeToSystemDb } from '../node-config-change-audit';
+import { writeNodeConfigChangeToSystemDb } from '../../core/node-config-change-audit';
 import {
   FIELD_ADD_BACKUPS_DIR,
   SkillFieldEditError,

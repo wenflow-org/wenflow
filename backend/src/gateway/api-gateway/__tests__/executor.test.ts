@@ -11,7 +11,13 @@ jest.mock('../../../config/database', () => ({
   }
 }))
 
-jest.mock('../../../services/agentRequestTimeout.service', () => ({
+jest.mock('../../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
+
+jest.mock('../../../services/agents/agent-request-timeout.service', () => ({
   getDefaultAIRequestTimeoutMs: () => 5000
 }))
 
@@ -33,16 +39,24 @@ jest.mock('../../../utils/safe-http', () => ({
 }))
 
 import { APIExecutor, resolveConcurrencyKey } from '../executor'
-import type { ResolvedRoute } from '../types'
+import type { ChatRequest, ResolvedRoute } from '../types'
 import type { RetryBudget } from '../retry-budget'
 import { createRetryBudget } from '../retry-budget'
 import { logger } from '../../../utils/logger'
 import { safeHttpRequest, safeHttpStreamRequest } from '../../../utils/safe-http'
 import { getModelDefinition, providerSupportsSystemRole, resolveModelRef } from '../../../config/models.config'
 import { getInFlight, resetModelConcurrency } from '../model-concurrency'
+import type { SafeHttpResponse, SafeHttpStreamRequestOptions } from '../../../utils/safe-http'
 
 const safeHttpRequestMock = safeHttpRequest as jest.Mock
 const streamRequestMock = safeHttpStreamRequest as jest.Mock
+
+function spyDelay() {
+  return jest.spyOn(
+    APIExecutor.prototype as unknown as { delay: (ms: number, signal?: AbortSignal) => Promise<void> },
+    'delay'
+  ).mockResolvedValue(undefined)
+}
 
 const route: ResolvedRoute = {
   providerType: 'openai-compatible',
@@ -56,14 +70,14 @@ const route: ResolvedRoute = {
   source: 'platform'
 }
 
-function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}) {
+function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}): SafeHttpResponse<string> {
   return {
     status,
     url: 'https://example.com/v1/chat/completions',
     headers: { 'content-type': 'application/json', ...headers },
     statusText: status >= 200 && status < 300 ? 'OK' : 'Error',
     data: JSON.stringify(body)
-  } as any
+  }
 }
 
 describe('APIExecutor retry attempts', () => {
@@ -82,7 +96,7 @@ describe('APIExecutor retry attempts', () => {
         model: 'test-model',
         choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
       }))
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
 
     const response = await new APIExecutor().execute(
       route,
@@ -117,7 +131,7 @@ describe('APIExecutor retry attempts', () => {
         model: 'test-model',
         choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
       }))
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
 
     const budget: RetryBudget = {
       id: 'rb-three-attempts',
@@ -147,7 +161,7 @@ describe('APIExecutor retry attempts', () => {
     safeHttpRequestMock.mockResolvedValue(
       jsonResponse(401, { error: 'invalid api key' })
     )
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
     const errorLog = jest.spyOn(logger, 'error').mockImplementation(() => logger)
 
     await expect(new APIExecutor().execute(
@@ -178,7 +192,7 @@ describe('APIExecutor retry attempts', () => {
         model: 'test-model',
         choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
       }))
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
 
     const response = await new APIExecutor().execute(
       route,
@@ -192,7 +206,7 @@ describe('APIExecutor retry attempts', () => {
 
   it('429 quota exhaustion 不重试', async () => {
     safeHttpRequestMock.mockResolvedValue(jsonResponse(429, { error: 'quota exceeded today' }))
-    const delay = jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    const delay = spyDelay()
 
     await expect(new APIExecutor().execute(
       route,
@@ -208,9 +222,53 @@ describe('APIExecutor retry attempts', () => {
     }))
   })
 
+  it('403 上游临时访问限制会重试', async () => {
+    safeHttpRequestMock
+      .mockResolvedValueOnce(jsonResponse(403, {
+        error: {
+          message: "We've detected unusual activity on your account. Access has been temporarily restricted.",
+          type: 'AgnesAI_error'
+        }
+      }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-after-transient-403',
+        model: 'test-model',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
+      }))
+    spyDelay()
+
+    const response = await new APIExecutor().execute(
+      route,
+      { messages: [{ role: 'user', content: 'hello' }] },
+      { traceId: 'trace-transient-403' }
+    )
+
+    expect(response.choices[0].message.content).toBe('ok')
+    expect(safeHttpRequestMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('403 永久认证失败不重试', async () => {
+    safeHttpRequestMock.mockResolvedValue(jsonResponse(403, { error: 'invalid api key' }))
+    const delay = spyDelay()
+
+    await expect(new APIExecutor().execute(
+      route,
+      { messages: [{ role: 'user', content: 'hello' }] },
+      { traceId: 'trace-permanent-403' }
+    )).rejects.toThrow('status 403')
+
+    expect(safeHttpRequestMock).toHaveBeenCalledTimes(1)
+    expect(delay).not.toHaveBeenCalled()
+    expect(attemptCreate.mock.calls[0][0].data).toEqual(expect.objectContaining({
+      retryable: false,
+      errorCategory: 'authentication',
+      errorCode: 'AUTH_INVALID'
+    }))
+  })
+
   it('阻止数据库密文进入 Authorization', async () => {
     const encryptedRoute = { ...route, apiKey: 'wfsec:v1:v1:iv:cipher:tag' }
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
 
     await expect(new APIExecutor().execute(
       encryptedRoute,
@@ -406,7 +464,7 @@ describe('APIExecutor retry attempts', () => {
       { error: 'rate limit exceeded' },
       { 'retry-after': '60' }
     ))
-    const delay = jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    const delay = spyDelay()
 
     await expect(new APIExecutor().execute(
       route,
@@ -448,7 +506,7 @@ describe('APIExecutor retry attempts', () => {
 
   it('客户端取消后不重试', async () => {
     safeHttpRequestMock.mockRejectedValue(Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' }))
-    const delay = jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    const delay = spyDelay()
 
     await expect(new APIExecutor().execute(
       route,
@@ -462,7 +520,7 @@ describe('APIExecutor retry attempts', () => {
 
   it('识别 safe-http 的 ETIMEDOUT 并按超时重试', async () => {
     safeHttpRequestMock.mockRejectedValue(Object.assign(new Error('HTTP 请求超时'), { code: 'ETIMEDOUT' }))
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
     // 显式收紧 transport 预算，使断言不随平台默认值漂移（默认值由 reliability-settings 测试钉死）
     const budget = createRetryBudget({ maxTransportRetries: 1 })
 
@@ -501,7 +559,7 @@ describe('APIExecutor streaming (SSE)', () => {
   })
 
   function sseResponse(status: number, body: string, headers: Record<string, string> = {}) {
-    return async (url: string, options: any) => {
+    return async (url: string, options: SafeHttpStreamRequestOptions) => {
       const responseHeaders = { 'content-type': 'text/event-stream', ...headers }
       options.onHeaders?.(status, responseHeaders)
       options.onChunk?.(Buffer.from(body))
@@ -549,7 +607,7 @@ describe('APIExecutor streaming (SSE)', () => {
   })
 
   it('内容增量已透传后传输失败不重试', async () => {
-    streamRequestMock.mockImplementation(async (url: string, options: any) => {
+    streamRequestMock.mockImplementation(async (url: string, options: SafeHttpStreamRequestOptions) => {
       options.onHeaders?.(200, { 'content-type': 'text/event-stream' })
       options.onChunk?.(Buffer.from('data: {"choices":[{"index":0,"delta":{"content":"半截"}}]}\n\n'))
       throw Object.assign(new Error('connection reset'), { code: 'ECONNRESET' })
@@ -565,7 +623,7 @@ describe('APIExecutor streaming (SSE)', () => {
   })
 
   it('首个内容增量之前失败按重试预算重试', async () => {
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
     const budget = createRetryBudget()
     streamRequestMock
       .mockRejectedValueOnce(Object.assign(new Error('HTTP 请求超时'), { code: 'ETIMEDOUT' }))
@@ -584,10 +642,10 @@ describe('APIExecutor streaming (SSE)', () => {
   })
 
   it('非 2xx 状态码在无内容增量时可重试', async () => {
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
     const rateBody = JSON.stringify({ error: 'rate limit exceeded' })
     streamRequestMock
-      .mockImplementationOnce(async (url: string, options: any) => {
+      .mockImplementationOnce(async (url: string, options: SafeHttpStreamRequestOptions) => {
         options.onHeaders?.(429, { 'content-type': 'application/json' })
         options.onChunk?.(Buffer.from(rateBody))
         return { status: 429, headers: { 'content-type': 'application/json' }, url, totalBytes: rateBody.length }
@@ -611,7 +669,7 @@ describe('APIExecutor streaming (SSE)', () => {
       choices: [{ index: 0, message: { role: 'assistant', content: '完整内容' }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 }
     })
-    streamRequestMock.mockImplementation(async (url: string, options: any) => {
+    streamRequestMock.mockImplementation(async (url: string, options: SafeHttpStreamRequestOptions) => {
       options.onHeaders?.(200, { 'content-type': 'application/json' })
       options.onChunk?.(Buffer.from(jsonBody))
       return { status: 200, headers: { 'content-type': 'application/json' }, url, totalBytes: jsonBody.length }
@@ -650,9 +708,9 @@ describe('APIExecutor streaming (SSE)', () => {
 
   it('provider 拒绝 stream_options 时去参数重试一次', async () => {
     const errorBody = JSON.stringify({ error: { message: 'unknown parameter: stream_options' } })
-    const bodies: any[] = []
-    streamRequestMock.mockImplementation(async (url: string, options: any) => {
-      bodies.push(options.body)
+    const bodies: ChatRequest[] = []
+    streamRequestMock.mockImplementation(async (url: string, options: SafeHttpStreamRequestOptions) => {
+      bodies.push(options.body as ChatRequest)
       if (bodies.length === 1) {
         options.onHeaders?.(400, { 'content-type': 'application/json' })
         options.onChunk?.(Buffer.from(errorBody))
@@ -720,7 +778,7 @@ describe('APIExecutor P1：重试耗尽与截断空输出', () => {
         model: 'test-model',
         choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
       }))
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
 
     const response = await new APIExecutor().execute(
       route,
@@ -748,7 +806,7 @@ describe('APIExecutor P1：重试耗尽与截断空输出', () => {
         model: 'test-model',
         choices: [{ index: 0, message: { role: 'assistant', content: '{"reply":"ok"}' }, finish_reason: 'stop' }]
       }))
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
 
     const response = await new APIExecutor().execute(
       route,
@@ -759,6 +817,86 @@ describe('APIExecutor P1：重试耗尽与截断空输出', () => {
     expect(response.choices[0].message.content).toBe('{"reply":"ok"}')
     expect(safeHttpRequestMock).toHaveBeenCalledTimes(2)
     expect(safeHttpRequestMock.mock.calls[1][1].body.thinking).toEqual({ type: 'disabled' })
+  })
+
+  it('LP-5：canDisableThinking:false 的模型空输出重试不发 disabled，改追加推理预算（LP-2 默认模式也先预留）', async () => {
+    definitionMock.mockImplementation((id: string) => (id === 'muse-ember-1.1' ? {
+      id,
+      supportsThinking: true,
+      canDisableThinking: false,
+      reasoningReserveTokens: 8192,
+      reasoningEfforts: ['low', 'medium', 'high'],
+      maxOutputTokens: 131072
+    } : undefined))
+    safeHttpRequestMock
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-muse-empty',
+        model: 'muse-ember-1.1',
+        choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }]
+      }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-muse-ok',
+        model: 'muse-ember-1.1',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
+      }))
+    spyDelay()
+
+    const museRoute: ResolvedRoute = { ...route, model: 'muse-ember-1.1' }
+    const response = await new APIExecutor().execute(
+      museRoute,
+      { messages: [{ role: 'user', content: 'hello' }], max_tokens: 32 },
+      { traceId: 'trace-muse-no-disable' }
+    )
+
+    expect(response.choices[0].message.content).toBe('ok')
+    expect(safeHttpRequestMock).toHaveBeenCalledTimes(2)
+    const first = safeHttpRequestMock.mock.calls[0][1].body
+    const second = safeHttpRequestMock.mock.calls[1][1].body
+    // 首趟：default 模式也预留推理预算（32 + 8192），但不显式发 thinking
+    expect(first.thinking).toBeUndefined()
+    expect(first.max_tokens).toBe(32 + 8192)
+    // 重试：不再发无效的 disabled，声明预算 +1 reserve → wire 32 + 2×8192
+    expect(second.thinking).toBeUndefined()
+    expect(second.max_tokens).toBe(32 + 8192 + 8192)
+  })
+
+  it('LP-5：路由显式 disabled + 关不掉思考的模型（agnes-2.5）：不发 disabled，仍预留并在重试追加预算', async () => {
+    definitionMock.mockImplementation((id: string) => (id === 'agnes-2.5-flash' ? {
+      id,
+      supportsThinking: true,
+      canDisableThinking: false,
+      reasoningReserveTokens: 8192,
+      reasoningEfforts: ['low', 'medium', 'high'],
+      maxOutputTokens: 65536
+    } : undefined))
+    safeHttpRequestMock
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-agnes-empty',
+        model: 'agnes-2.5-flash',
+        choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }]
+      }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-agnes-ok',
+        model: 'agnes-2.5-flash',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
+      }))
+    spyDelay()
+
+    const agnesRoute: ResolvedRoute = { ...route, model: 'agnes-2.5-flash', thinkingMode: 'disabled' }
+    const response = await new APIExecutor().execute(
+      agnesRoute,
+      { messages: [{ role: 'user', content: 'hello' }], max_tokens: 32 },
+      { traceId: 'trace-agnes-disabled' }
+    )
+
+    expect(response.choices[0].message.content).toBe('ok')
+    expect(safeHttpRequestMock).toHaveBeenCalledTimes(2)
+    const first = safeHttpRequestMock.mock.calls[0][1].body
+    const second = safeHttpRequestMock.mock.calls[1][1].body
+    expect(first.thinking).toBeUndefined()
+    expect(first.max_tokens).toBe(32 + 8192)
+    expect(second.thinking).toBeUndefined()
+    expect(second.max_tokens).toBe(32 + 8192 + 8192)
   })
 })
 
@@ -776,7 +914,7 @@ describe('APIExecutor：截断判失败的语义（2026-12-09）', () => {
   }
 
   it('parseChatResponseBody：length + 有内容 → TRUNCATED_OUTPUT；length + 空 → TRUNCATED_EMPTY_OUTPUT', () => {
-    const executor = new APIExecutor() as any
+    const executor = new APIExecutor() as unknown as { parseChatResponseBody: (responseText: string, requestUrl: string, contentType: string, statusCode: number) => unknown }
     expect(() => executor.parseChatResponseBody(
       JSON.stringify({ choices: [{ message: { content: '半句' }, finish_reason: 'length' }] }),
       'https://example.com/v1/chat/completions', 'application/json', 200
@@ -789,7 +927,7 @@ describe('APIExecutor：截断判失败的语义（2026-12-09）', () => {
   })
 
   it('流式 finish_reason=length 且内容非空 → TRUNCATED_OUTPUT（不再当成功返回）', async () => {
-    streamRequestMock.mockImplementation(async (url: string, options: any) => {
+    streamRequestMock.mockImplementation(async (url: string, options: SafeHttpStreamRequestOptions) => {
       options.onHeaders?.(200, { 'content-type': 'text/event-stream' })
       options.onChunk?.(sseContentChunk('{"reply":"半句话'))
       options.onChunk?.(Buffer.from(
@@ -806,7 +944,7 @@ describe('APIExecutor：截断判失败的语义（2026-12-09）', () => {
   })
 
   it('超时重试时关闭思考（不在原地再撞一次同样的墙）', async () => {
-    const timeoutError: any = new Error('API request timed out after 120ms (per-attempt cap 5000ms)')
+    const timeoutError: Error & { code?: string } = new Error('API request timed out after 120ms (per-attempt cap 5000ms)')
     timeoutError.code = 'ETIMEDOUT'
     safeHttpRequestMock
       .mockRejectedValueOnce(timeoutError)
@@ -815,7 +953,7 @@ describe('APIExecutor：截断判失败的语义（2026-12-09）', () => {
         model: 'test-model',
         choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
       }))
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
 
     const response = await new APIExecutor().execute(
       route,
@@ -846,8 +984,8 @@ describe('APIExecutor P2：本地并发闸门', () => {
   it('配置上限后，超出的并发请求不发往上游（与 429 同构 → 走失败/降级链路）', async () => {
     // 通过 models.config 的能力注册表声明 test-model 的并发上限 = 1
     definitionMock.mockImplementation((id: string) => (id === 'test-model' ? { id, maxParallelRequests: 1 } : undefined))
-    let releaseHttp: (value: any) => void = () => {}
-    safeHttpRequestMock.mockImplementation(() => new Promise((resolve) => { releaseHttp = resolve }))
+    let releaseHttp: (value: SafeHttpResponse<string>) => void = () => {}
+    safeHttpRequestMock.mockImplementation(() => new Promise<SafeHttpResponse<string>>((resolve) => { releaseHttp = resolve }))
 
     const first = new APIExecutor().execute(
       route,
@@ -884,7 +1022,7 @@ describe('APIExecutor onWireRequest（最终请求体测试缝）', () => {
     safeHttpRequestMock.mockReset()
     agentLogCreate.mockReset().mockResolvedValue({})
     attemptCreate.mockReset().mockResolvedValue({})
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    spyDelay()
     safeHttpRequestMock.mockResolvedValue(jsonResponse(200, {
       id: 'completion-wire',
       model: 'test-model',
@@ -899,7 +1037,7 @@ describe('APIExecutor onWireRequest（最终请求体测试缝）', () => {
 
   it('折叠通道：钩子拿到的是折叠后请求体（无 system 角色）', async () => {
     providerSupportsMock.mockReturnValue(false)
-    let captured: any = null
+    let captured: ChatRequest | null = null
     await new APIExecutor().execute(
       route,
       {
@@ -912,15 +1050,15 @@ describe('APIExecutor onWireRequest（最终请求体测试缝）', () => {
       { traceId: 'trace-wire-fold', onWireRequest: (body) => { captured = body } }
     )
     expect(captured).not.toBeNull()
-    expect(captured.messages).toEqual([{ role: 'user', content: 'SYS-RULES\n\n---\nU1' }])
+    expect(captured!.messages).toEqual([{ role: 'user', content: 'SYS-RULES\n\n---\nU1' }])
     // 参数同样以最终生效值出现在请求体里
-    expect(captured.top_p).toBe(0.9)
-    expect(captured.model).toBe('test-model')
+    expect(captured!.top_p).toBe(0.9)
+    expect(captured!.model).toBe('test-model')
   })
 
   it('标准通道：钩子拿到保留 system 的原始消息数组', async () => {
     providerSupportsMock.mockReturnValue(true)
-    let captured: any = null
+    let captured: ChatRequest | null = null
     await new APIExecutor().execute(
       route,
       {
@@ -931,7 +1069,7 @@ describe('APIExecutor onWireRequest（最终请求体测试缝）', () => {
       },
       { traceId: 'trace-wire-native', onWireRequest: (body) => { captured = body } }
     )
-    expect(captured.messages).toEqual([
+    expect(captured!.messages).toEqual([
       { role: 'system', content: 'SYS-RULES' },
       { role: 'user', content: 'U1' },
     ])
@@ -1018,7 +1156,7 @@ describe('resolveConcurrencyKey & SSE trailing flush', () => {
   });
 
   it('SSE 流末尾缺少空行时仍通过 parser.finish() 刷出最后的 usage 帧', async () => {
-    streamRequestMock.mockImplementation(async (_url: string, opts: any) => {
+    streamRequestMock.mockImplementation(async (_url: string, opts: SafeHttpStreamRequestOptions) => {
       opts.onHeaders(200, { 'content-type': 'text/event-stream' });
       opts.onChunk(Buffer.from('data: {"id":"s1","model":"test-model","choices":[{"delta":{"content":"hello"}}]}\n\n'));
       // 最后一帧没有尾部空行

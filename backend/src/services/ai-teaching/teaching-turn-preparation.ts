@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 教学回合的独立准备/收尾助手（2026-11-19 从 teaching-turn-engine 拆出，压到分层硬顶以内）。
  * 只放不依赖回合内可变状态的纯函数与小助手；processStudentMessage 主回路仍留在引擎。
@@ -8,7 +7,8 @@ import { parseAssessmentQuestion } from '../../utils/assessment-question';
 import { executeSkill, executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { normalizeForKeywordMatch } from './checkpoint-shared';
 import { deriveTeachingRuntimeSignals, withTimeoutSignal } from './teaching-classroom-flow';
-import { buildDeterministicOpening, ensureOpeningActionLine, ensureOpeningMaterialGrounding, ensureOpeningSampleHonesty, ensureOpeningTaskMaterial, OPENING_GENERATION_TIMEOUT_MS } from './teaching-session-views';
+import { buildDeterministicOpening, ensureOpeningActionLine, ensureOpeningLearnerWording, ensureOpeningMaterialGrounding, ensureOpeningSampleHonesty, ensureOpeningTaskMaterial, OPENING_GENERATION_TIMEOUT_MS } from './teaching-session-views';
+import { ensureOpeningFigure } from './teaching-opening-figure';
 import { figureKindCap } from './teaching-visual.service';
 import { teachingSessionRepository } from './TeachingSessionRepository';
 import { AI_TEACHING_AGENT_ID, appendTimestamp } from './teaching-turn-shared';
@@ -17,7 +17,7 @@ import type { TeachingScenarioContext } from './TeachingContextBuilder';
 import type { TeachingOpening, ProcessStudentMessageOptions } from './AITeachingCoordinator';
 import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { LessonReport } from './lesson-contract';
-import { parseExitTicketSubmission, type ExitTicket, type LessonContract, type LessonEvidence } from './lesson-contract';
+import { matchKc, parseExitTicketSubmission, type ExitTicket, type LessonContract, type LessonEvidence } from './lesson-contract';
 import { buildLessonAnchor } from './lesson-anchor';
 import { buildJudgeContext, judgeCheckpointAnswer, resolveCheckpointJudgement } from './teaching-checkpoint';
 
@@ -268,12 +268,28 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
     recentTrend: runtimeSignals.recentTrend,
     recommendedPacing: runtimeSignals.recommendedPacing,
   });
+  // P1：把本课 truthCard 的来源状态汇总进 opening 的 lessonAnchor（不新增载荷通道）；
+  // 只有全部 verified 才算 verified，含 disputed 记 disputed，其余（含混合）保守记 draft。
+  const truthCardStatuses = (Array.isArray(context.taskKcs) ? context.taskKcs : [])
+    .map((kc) => kc?.truthCard?.sourceStatus)
+    .filter((status): status is 'verified' | 'draft' | 'disputed' =>
+      status === 'verified' || status === 'draft' || status === 'disputed');
+  const truthCardSourceStatus = truthCardStatuses.length === 0
+    ? null
+    : truthCardStatuses.includes('disputed')
+      ? 'disputed'
+      : truthCardStatuses.every((status) => status === 'verified')
+        ? 'verified'
+        : 'draft';
   const openingInput = {
     subject: context.subject,
     topic: context.topic,
     taskTitle: context.taskTitle,
     taskDescription: context.taskDescription,
     taskType: context.taskType,
+    ...(typeof context.taskEstimatedMinutes === 'number' && context.taskEstimatedMinutes > 0
+      ? { estimatedMinutes: context.taskEstimatedMinutes }
+      : {}),
     // 阶段协议下材料由整课板书承载（2026-11-26）：开场只做定位，不复制整表。
     // 与 teaching-turn 的 lessonPhaseEnabled 同口径（复习/延伸课不传本字段）。
     ...(lessonPhasePlanned ? { singleBoardPlanned: true } : {}),
@@ -311,6 +327,10 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
           criteria: anchor.criteria.map((c) => c.text),
           learnerBaseline: anchor.learnerBaseline,
           baselineNote: anchor.baselineNote,
+          // P1：整条路径框架（旧路径缺省这两个键，保持原载荷）
+          ...(context.pathAnchor?.bigQuestion ? { bigQuestion: context.pathAnchor.bigQuestion } : {}),
+          ...(context.pathAnchor?.skeleton?.length ? { skeleton: context.pathAnchor.skeleton } : {}),
+          ...(truthCardSourceStatus ? { sourceStatus: truthCardSourceStatus } : {}),
         },
         scopeGuard: '开场只聚焦本节 taskTitle 与 lessonAnchor 要解决的问题，不要把所属阶段的宏大主题或后面几节课才讲的内容承诺进本节开场。',
         // #181：开场生成器此前不在输入白名单里带预测 ⇒ 预测对「学生第一印象/首轮节奏」
@@ -329,15 +349,18 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
       process.env.LESSON_PHASE_PROTOCOL !== '0'
       && context.taskMode !== 'productiveFailure'
       && opening.mode === 'predict';
-    const groundOpening = (opening: TeachingOpening): TeachingOpening => ensureOpeningSampleHonesty(
-      ensureOpeningTaskMaterial(
-        ensureOpeningMaterialGrounding(opening, context),
+    const groundOpening = (opening: TeachingOpening): TeachingOpening => ensureOpeningLearnerWording(ensureOpeningSampleHonesty(
+      ensureOpeningFigure(
+        ensureOpeningTaskMaterial(
+          ensureOpeningMaterialGrounding(opening, context),
+          context,
+          { deferToBoard: deferMaterialToBoard(opening) },
+        ),
         context,
-        { deferToBoard: deferMaterialToBoard(opening) },
       ),
       context,
-    );
-    let parsed: any = null;
+    ));
+    let parsed: unknown = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         // 首试 60s；重试只给 30s（2026-12-01）：上游首字慢时两次都等满 60s 会把开课拖到
@@ -436,7 +459,10 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
     taskId: context.taskId,
     topic: context.topic,
   });
-  return ensureOpeningSampleHonesty(ensureOpeningMaterialGrounding(buildDeterministicOpening(context), context), context);
+  return ensureOpeningLearnerWording(ensureOpeningSampleHonesty(
+    ensureOpeningFigure(ensureOpeningMaterialGrounding(buildDeterministicOpening(context), context), context),
+    context,
+  ));
 }
 
 /**
@@ -493,7 +519,7 @@ export async function generateExitTicketForLesson(input: {
     hasIndependentEvidence: independentNames.has(kc.name.trim()),
   }));
   try {
-    const result: any = await executeSkill(definition, {
+    const result = await executeSkill(definition, {
       subject: input.subject,
       topic: input.topic,
       taskTitle: input.taskTitle,
@@ -503,13 +529,19 @@ export async function generateExitTicketForLesson(input: {
       ...(input.avoidQuestions?.length
         ? { avoidQuestions: input.avoidQuestions.slice(-12).map((item) => String(item).slice(0, 240)) }
         : {}),
-    } as any);
+    }) as {
+      success?: boolean;
+      error?: string | { message?: string } | null;
+      output?: unknown;
+    } | null | undefined;
     if (result?.success === false) {
       throw new Error(typeof result.error === 'string' ? result.error : result.error?.message || 'EXIT_TICKET_FAILED');
     }
-    const out: any = result?.output ?? result;
+    const out = result?.output ?? result;
     const question = parseAssessmentQuestion(out);
-    const conceptName = coreKcs.find((kc) => kc.name === out?.conceptName)?.name;
+    const outRecord = out !== null && typeof out === 'object' ? out as { conceptName?: unknown } : null;
+    // 与证据匹配同口径（matchKc 的归一/包含兜底）：模型把 KC 名写长或写短不再整题丢弃。
+    const conceptName = matchKc(input.contract, outRecord?.conceptName)?.name;
     if (!question || !conceptName) return null;
     return {
       id: `et_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -517,7 +549,9 @@ export async function generateExitTicketForLesson(input: {
       conceptName,
       askedAt: new Date().toISOString(),
       status: 'pending',
-      attempts: Math.max(1, input.attempts + 1),
+      // P0-5：每道终检都是新题，单题作答次数从 1 起；本课第几道新题用 sequence 另记。
+      attempts: 1,
+      sequence: Math.max(1, input.attempts + 1),
     };
   } catch (error) {
     logger.warn('[AITeaching] 课末终检题生成失败（fail-open，不阻断收束）', {
@@ -535,6 +569,31 @@ export function stripTrailingQuestionParagraph(reply: string): string {
     if (/[?？]/.test(last.split('\n').slice(-2).join('\n'))) paragraphs.pop();
   }
   return paragraphs.join('\n\n');
+}
+
+/** 末尾是否在向学员索要回答/产出（问句，或「说说你的依据。」「请…发给我」这类作答要求）。 */
+const COMPLETION_ASK_SENTENCE = /(?:[?？]\s*$|^(?:你)?(?:先|再|也|试着)?(?:说|讲|谈|解释|说明|举例|写|列|判断|分析|想|回答|补|核对|确认)|(?:请|麻烦).{0,24}(?:说|讲|谈|解释|说明|回答|写|列|举|补|发|提交|确认|判断|分析|想))/;
+
+/**
+ * 2026-12-22 R19：收束轮/完成提议轮不得再抛「不让作答的新问题」。
+ * 与 `stripTrailingQuestionParagraph`（整段丢）不同：只剪掉末尾连续的提问/作答要求句，保留同一段里的
+ * 肯定与反馈；若整个末尾段都是追问，则整段去掉。返回空串表示原回复只有追问，调用方需兜底文案。
+ */
+export function stripTrailingAskForCompletion(reply: string): string {
+  const paragraphs = String(reply || '').split(/\n{2,}/).map((item) => item.trim());
+  while (paragraphs.length > 0) {
+    const last = paragraphs[paragraphs.length - 1];
+    if (!last) { paragraphs.pop(); continue; }
+    const sentences = last.split(/(?<=[。！？!?])/).map((sentence) => sentence.trim()).filter(Boolean);
+    if (sentences.length === 0) { paragraphs.pop(); continue; }
+    let cut = sentences.length;
+    while (cut > 0 && COMPLETION_ASK_SENTENCE.test(sentences[cut - 1])) cut -= 1;
+    if (cut === sentences.length) break;
+    const kept = sentences.slice(0, cut).join('').trim();
+    if (kept) { paragraphs[paragraphs.length - 1] = kept; break; }
+    paragraphs.pop();
+  }
+  return paragraphs.map((item) => item.trim()).filter(Boolean).join('\n\n').trim();
 }
 
 /** 把终检题追加到本轮教师回复（学生必须能在对话里看到题面与选项）。 */
@@ -616,7 +675,7 @@ export async function gradePendingExitTicket(input: {
   kind?: string;
   message: string;
   /** 本课会话状态：仅用于取判分上下文（材料/板书口径），不参与判分口径本身 */
-  teachingState?: Record<string, any> | null;
+  teachingState?: Record<string, unknown> | null;
 }): Promise<{
   state: ExitTicket | null;
   history: ExitTicket[];
@@ -680,7 +739,9 @@ export async function gradePendingExitTicket(input: {
 export function buildContractGapDirective(
   previousLessonReport: LessonReport | undefined,
   lessonContract: LessonContract,
+  options: { allowCheckpointDemand?: boolean } = {},
 ): { directive: string | null; independentGapKcs: string[] } {
+  const allowCheckpointDemand = options.allowCheckpointDemand !== false;
   const previousIndependentNames = new Set(
     (Array.isArray(previousLessonReport?.evidence) ? previousLessonReport.evidence : [])
       .filter((item) => item?.independent === true && typeof item.kcName === 'string')
@@ -689,16 +750,28 @@ export function buildContractGapDirective(
   const independentGapKcs = lessonContract.coreKcs
     .filter((kc) => !previousIndependentNames.has(kc.name.trim()))
     .map((kc) => kc.name);
+  // P0-6(c)：阶段协议下非检查阶段（点名/建构/close）本轮不许出题——此时不能把「本轮必须出
+  // 检查点」的完整指令硬塞给模型（会与阶段指令正面打架），但缺口信息仍必须保留，等检查阶段补证。
   const directive = previousLessonReport && previousLessonReport.met === false
-    ? [
-        Array.isArray(previousLessonReport.missingKcs) && previousLessonReport.missingKcs.length > 0
-          ? `本课契约还缺证据的 KC：${previousLessonReport.missingKcs.join('、')}。本轮必须回到这些 KC，先给认知积木，再通过 control.checkpoint 出一次独立检查点；`
-          : '',
-        independentGapKcs.length > 0
-          ? `独立证据不足（${previousLessonReport.independentCount}/${previousLessonReport.requiredIndependent}）：本轮必须通过 control.checkpoint 出一次独立检查点（只口头追问不算证据），题目落在以下尚无独立证据的核心 KC 之一——「${independentGapKcs.join('」「')}」，无提示、首答计分；`
-          : '',
-        '不要继续收尾。',
-      ].filter(Boolean).join('')
+    ? (allowCheckpointDemand
+      ? [
+          Array.isArray(previousLessonReport.missingKcs) && previousLessonReport.missingKcs.length > 0
+            ? `本课契约还缺证据的 KC：${previousLessonReport.missingKcs.join('、')}。本轮必须回到这些 KC，先给认知积木，再通过 control.checkpoint 出一次独立检查点；`
+            : '',
+          independentGapKcs.length > 0
+            ? `独立证据不足（${previousLessonReport.independentCount}/${previousLessonReport.requiredIndependent}）：本轮必须通过 control.checkpoint 出一次独立检查点（只口头追问不算证据），题目落在以下尚无独立证据的核心 KC 之一——「${independentGapKcs.join('」「')}」，无提示、首答计分；`
+            : '',
+          '不要继续收尾。',
+        ].filter(Boolean).join('')
+      : [
+          Array.isArray(previousLessonReport.missingKcs) && previousLessonReport.missingKcs.length > 0
+            ? `本课契约还缺证据的 KC：${previousLessonReport.missingKcs.join('、')}。`
+            : '',
+          independentGapKcs.length > 0
+            ? `独立证据不足（${previousLessonReport.independentCount}/${previousLessonReport.requiredIndependent}）：需在检查点或课末终检的独立作答中补齐（口头追问/总结不算证据），题目落在以下尚无独立证据的核心 KC 之一——「${independentGapKcs.join('」「')}」；`
+            : '',
+          '按本轮阶段指令推进；若阶段指令明确不出题，不要强行出题，等检查阶段再补证。',
+        ].filter(Boolean).join(''))
     : null;
   return { directive, independentGapKcs };
 }

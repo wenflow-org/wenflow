@@ -11,13 +11,21 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../background-task-tracker.service';
+import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
+import { enqueueProfileStateReviewRefreshJob } from '../jobs/followup-tasks';
 import { assembleLearningState } from './assemble-learning-state';
 import { learnerProjectionService, type ReviewProjection } from './LearnerProjectionService';
+import { learnerKnowledgeMemoryService } from './LearnerKnowledgeMemoryService';
 import { learnerStateSummaryService, type LearnerStateSummaryOutput } from './LearnerStateSummaryService';
 import { learningDecisionFeedService, type LearningDecisionCard } from './LearningDecisionFeedService';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { conceptBeliefService, resolveBktParamsForDifficulty } from './concept-belief.service';
+import {
+  applyActiveTransferEvidenceToBeliefs,
+  buildTransferEvidenceDigestEntries,
+  hasUnavailableTransferEvidenceJobs,
+  type TransferEvidenceDigestEntry,
+} from './transfer-evidence-bkt';
 import { conceptLoadService } from '../memory/concept-load.service';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import { insightCalibrationService, type InsightRecord, type InsightReliability } from './insight-calibration.service';
@@ -28,6 +36,7 @@ import {
   type ConceptTruthClaimInput,
 } from './concept-truth-fusion';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
+import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
 
 export const REVIEW_PROJECTION_SCOPE = 'review';
 
@@ -82,10 +91,66 @@ export interface LearnerStateReviewPayload {
    * 落进本评审投影（`learner_projections` scope=review），可审计、可回溯；无诊断时为 null。
    */
   truthDiscovery?: ConceptTruthAdjudication[] | null;
+  /** A/B 标识：v2 试点走 evidence-digest、BKT 不由 review LLM 写入；缺省 legacy。 */
+  evidenceMode?: 'v2';
+  /**
+   * 结构化证据摘要（C4）：只含 status=active 的 transfer:evidence 行（recordClass 若已知则必须为 evidence），
+   * 保留 evidenceId/kcId/conceptId/taskId/sessionId/level/independence/correct/wrongConcept/quote/truthCardVersion。
+   * 仅落在评审投影里供审计/下游只读；review LLM 的 recentEvidence 仍按既有 {id,signal,concepts,at} 形状。
+   */
+  evidenceDigest?: TransferEvidenceDigestEntry[];
+  /** 是否存在尚未成功取证的 transfer-evidence job（pending/failed）→ 语义层为空（评测未完成），不是「没学会」。 */
+  evidenceUnavailable?: boolean;
 }
 
 export function reviewProjectionKey(userId: string, pathId?: string | null): string {
   return `profile-state-review-v1:${userId}:${pathId || 'global'}`;
+}
+
+interface CompletedPathSource {
+  id: string;
+  title?: string | null;
+  name?: string | null;
+  milestones?: Array<{
+    id?: string;
+    title?: string | null;
+    stageNumber?: number;
+    subtasks?: Array<{ id?: string; title?: string | null }>;
+  }>;
+}
+
+interface CompletedPathLearningState {
+  tasks?: { total?: number; completed?: number } | null;
+}
+
+/** 完成态 review 的 currentPath 投影：进度取学习态 8/8，位置取最后一个里程碑/任务。 */
+function buildCompletedPathContext(primaryPath: CompletedPathSource, learningState: CompletedPathLearningState | null): {
+  learningPathId: string;
+  pathTitle: string;
+  progress: { totalTasks: number; completedTasks: number };
+  currentPosition: { milestoneId?: string; stageNumber?: number; milestoneTitle?: string; taskId?: string; taskTitle?: string };
+  prerequisiteGaps: [];
+} {
+  const milestones = primaryPath?.milestones || [];
+  const lastMilestone = milestones[milestones.length - 1] || null;
+  const tasks = lastMilestone?.subtasks || [];
+  const lastTask = tasks[tasks.length - 1] || null;
+  return {
+    learningPathId: primaryPath.id,
+    pathTitle: primaryPath.title ?? primaryPath.name ?? '已完成路径',
+    progress: {
+      totalTasks: learningState?.tasks?.total ?? 0,
+      completedTasks: learningState?.tasks?.completed ?? 0,
+    },
+    currentPosition: {
+      milestoneId: lastMilestone?.id,
+      stageNumber: lastMilestone?.stageNumber,
+      milestoneTitle: lastMilestone?.title,
+      taskId: lastTask?.id,
+      taskTitle: lastTask?.title,
+    },
+    prerequisiteGaps: [],
+  };
 }
 
 class LearnerStateReviewService {
@@ -170,8 +235,8 @@ class LearnerStateReviewService {
     if (pending) return pending;
 
     const task = this.perform(userId, pathId)
-      .catch((error: any) => {
-        logger.warn('[profile-state-review] refresh failed', { userId, pathId, error: error?.message || String(error) });
+      .catch((error) => {
+        logger.warn('[profile-state-review] refresh failed', { userId, pathId, error: error instanceof Error ? error.message : String(error) });
         return null;
       })
       .finally(() => {
@@ -183,35 +248,80 @@ class LearnerStateReviewService {
   }
 
   refreshInBackground(userId: string, pathId?: string | null): void {
-    runBackgroundTask('profile-state-review.refresh', () => this.refresh(userId, pathId), { userId, pathId });
+    // 迁移前是进程内 runBackgroundTask：重启即丢。入队失败 fail-open（下次课堂/任务完成会再刷）。
+    void enqueueProfileStateReviewRefreshJob(userId, pathId).catch((error) => {
+      logger.warn('[profile-state-review] 后台刷新入队失败（fail-open）', {
+        userId,
+        pathId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
   }
 
   private async perform(userId: string, pathId?: string | null): Promise<LearnerStateReviewPayload | null> {
     // 不再把 pathId 当「快照锚点」单独传（assembleLearningState 的 #205 语义）：非 active 的 pathId
     // 会把锚点打回 global，而评审其余部分仍按默认主路径——一份评审两套口径。指定主路径后
     // 锚点自然跟随（active 才生效），下方全部读写也就都落在 primaryPath 这一条路径上。
-    const assembled = await assembleLearningState(userId, { snapshotScope: 'path', primaryPathId: pathId ?? null });
+    // 2026-12-18：刚走完的路径在结算后 status='completed'，不再属于 active；不开启 allowCompletedPrimaryPath
+    // 时这里会静默退回别的 active 路径（已完成路径的 review 永远停在 7/8，还容易带上别的路径的 carryover）。
+    // 只允许明确指定的本用户 completed 路径作 summary/review 口径；快照锚点仍不锚 completed（#205）。
+    const assembled = await assembleLearningState(userId, {
+      snapshotScope: 'path',
+      primaryPathId: pathId ?? null,
+      allowCompletedPrimaryPath: true,
+    });
     if (!assembled || !assembled.primaryPath) return null;
 
     const { paths, sessions, primaryPath, learnerSnapshot, learningState, warnings } = assembled;
 
+    // 完成态 review：assemble 允许 completed 路径做 summary 口径，但快照按 #205 不锚 completed，
+    // snapshot.currentPath 可能还是别的 active 路径（或空）。这里只在 review 用的快照副本里把
+    // currentPath 指向这条刚走完的路径，让 summary.path=100%、LLM 诊断看到的是这节课；
+    // 不改快照持久层、不产生 continue-learning（summary 侧已抑制）。
+    let snapshotForReview = learnerSnapshot;
+    if (primaryPath.status === 'completed') {
+      // 用 KnowledgeMemory 按这条 completed 路径重建完整 currentPath（含 recentEvidence、
+      // conceptStates），否则只有空 currentPath：review 没有本路径证据，LLM 会拿旧路径去编。
+      const completedMemory = await learnerKnowledgeMemoryService
+        .build({ userId, learningPathId: primaryPath.id })
+        .catch(() => null);
+      const completedCurrentPath = completedMemory?.currentPath
+        ?? buildCompletedPathContext(primaryPath, learningState);
+      snapshotForReview = {
+        ...learnerSnapshot,
+        knowledgeMemory: {
+          ...learnerSnapshot.knowledgeMemory,
+          currentPath: completedCurrentPath,
+        },
+      } as typeof learnerSnapshot;
+    }
+
     const summary = learnerStateSummaryService.build({
-      learnerSnapshot,
+      learnerSnapshot: snapshotForReview,
       learningState,
       path: primaryPath,
       warningCount: warnings.length,
     });
-    const insights = learningDecisionFeedService.build({ paths, sessions, learnerSnapshot, summary });
-    const projection = learnerProjectionService.toReviewProjection(learnerSnapshot);
+    const insights = learningDecisionFeedService.build({ paths, sessions, learnerSnapshot, summary, primaryPathId: primaryPath.id });
+    const projection = learnerProjectionService.toReviewProjection(snapshotForReview);
 
-    const { source, diagnosis } = await runModelDiagnosis(learnerSnapshot, projection, userId, primaryPath.id);
+    // A/B 隔离（evidence-v2）：review 只拿 evidence 行 digest，不再用 recentEvidence signal 投票；
+    // BKT 也不在这里由 LLM 的 conceptAssessments 推进。
+    const evidenceV2 = resolveEvidenceV2Assignment({ userId, pathId: primaryPath.id }).enabled;
+    const evidenceV2Data = evidenceV2 ? await buildEvidenceV2Digest(userId, primaryPath.id) : null;
+    const reviewRecentEvidence = evidenceV2Data ? evidenceV2Data.recentEvidence : buildRecentEvidence(snapshotForReview);
+    // 完成态 review 不注入 priorInsights：旧实现可能给这条路径写过别的路径的评审，继续回注只会把错诊断带下去。
+    const priorInsights = primaryPath.status === 'completed'
+      ? []
+      : await learnerStateReviewService.getActiveInsights(userId, primaryPath.id, { limit: 5 }).catch(() => []);
+    const { source, diagnosis } = await runModelDiagnosis(snapshotForReview, projection, userId, primaryPath.id, reviewRecentEvidence, priorInsights);
 
     // 3a：用诊断观测做 BKT 时序更新（零训练），并把信念摘要附入评审载荷。
     // Q7 接线：观测不再直接采用 LLM 的 mastered/not，而是把 LLM 推断与**代码裁决锚题**等
     // 多源主张交给 truth-discovery 融合——代码裁决优先，LLM/自评不静默覆盖（来源拆解留痕）。
     let beliefs: Record<string, number> | null = null;
     let truthDiscovery: ConceptTruthAdjudication[] | null = null;
-    if (diagnosis?.conceptAssessments?.length) {
+    if (!evidenceV2 && diagnosis?.conceptAssessments?.length) {
       const conceptKeys = diagnosis.conceptAssessments.map((item) => item.conceptKey);
       // 难度档位来自 concept-load 的 LLM 判定（**只读缓存**，不在此处调 LLM）；
       // 缺档位即走 medium，行为与旧版一致。
@@ -241,10 +351,52 @@ class LearnerStateReviewService {
       }
     }
 
+    if (evidenceV2) {
+      // P2：只有 verified/active/independent/correct/conf≥.70 的 transfer:evidence 才驱动 BKT；
+      // 每个 evidenceId 只应用一次（appliedEvidenceIds 账本，重复 review 不追加观测）。
+      // 不因 review LLM 的 conceptAssessments 再写观察；reducer 失败 fail-open，不阻断 review。
+      try {
+        await applyActiveTransferEvidenceToBeliefs(userId, primaryPath.id);
+      } catch (error) {
+        logger.warn('[learner-state-review] transfer evidence → BKT reducer failed (fail-open)', {
+          userId, pathId: primaryPath.id, error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      // 再读现有信念显示（上一轮 LEGACY 或刚才 reducer 的更新）。
+      const existingBeliefs = await conceptBeliefService.getBeliefs(userId, primaryPath.id).catch(() => null);
+      if (existingBeliefs) {
+        const entries = Object.entries(existingBeliefs.beliefs) as Array<[string, { pKnowL: number }]>;
+        beliefs = Object.fromEntries(entries.map(([key, value]) => [key, value.pKnowL]));
+      }
+    }
+
+    // 证据评测可用性：有 pending/failed 的 transfer-evidence job → evidenceUnavailable（不伪造 0 证据语义）；
+    // 读失败 fail-open（保持缺省，不阻断 review）。
+    let evidenceUnavailable: boolean | undefined;
+    if (evidenceV2) {
+      try {
+        const jobFindMany = (prisma.learner_projections as { findMany?: unknown }).findMany;
+        const jobRows = typeof jobFindMany === 'function'
+          ? await prisma.learner_projections.findMany({
+            where: { userId, pathId: primaryPath.id, scope: 'transfer-evidence-job' },
+            select: { payload: true },
+          })
+          : [];
+        // 单测把 transfer-evidence-bkt 整体 mock 成仅 applyActiveTransferEvidenceToBeliefs 时保持缺省。
+        evidenceUnavailable = typeof hasUnavailableTransferEvidenceJobs === 'function'
+          ? hasUnavailableTransferEvidenceJobs(jobRows.map((jobRow) => jobRow?.payload))
+          : false;
+      } catch (error) {
+        logger.warn('[learner-state-review] transfer-evidence job availability read failed (fail-open)', {
+          userId, pathId: primaryPath.id, error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
     const generatedAt = new Date().toISOString();
 
     // 3b：先结算历史待核对断言，再把本次诊断断言入账，最后取可信度
-    const recentEvidenceDigest = buildRecentEvidence(learnerSnapshot);
+    const recentEvidenceDigest = reviewRecentEvidence;
     const opportunityAt = learnerSnapshot?.freshness?.basedOn?.latestTaskCompletionAt
       || learnerSnapshot?.freshness?.basedOn?.latestTeachingSessionAt
       || null;
@@ -315,6 +467,9 @@ class LearnerStateReviewService {
       calibration,
       claimCalibration,
       truthDiscovery,
+      ...(evidenceV2 ? { evidenceMode: 'v2' as const } : {}),
+      ...(evidenceV2Data ? { evidenceDigest: evidenceV2Data.digest } : {}),
+      ...(evidenceUnavailable !== undefined ? { evidenceUnavailable } : {}),
     };
 
     await prisma.learner_projections.upsert({
@@ -349,24 +504,27 @@ function parseJsonSafe<T>(raw: string | null | undefined): T | null {
   }
 }
 
+/** `profile-state-review` skill 归一化后的产出（与 LearnerStateReviewDiagnosis 同形）。 */
+type StateReviewModelOutput = Partial<LearnerStateReviewDiagnosis>;
+
 /** 调 LLM 诊断 skill；失败/空产出时回退规则洞察（source='rules'）。 */
 async function runModelDiagnosis(
-  learnerSnapshot: any,
+  learnerSnapshot: LearnerSnapshot,
   projection: ReviewProjection,
   userId: string,
   pathId: string,
+  recentEvidenceForReview: Array<{ id: string; signal: string; concepts: string[]; at: string }>,
+  priorInsights: Array<{ type: string; claim: string; action: string }> = [],
 ): Promise<{ source: 'rules' | 'model'; diagnosis: LearnerStateReviewDiagnosis | null }> {
   try {
     const result = await executeSkillWithResult(auxSkillDefinitionMap['profile-state-review'], {
       learnerDigest: projection.learnerDigest,
       knowledgeDigest: projection.knowledgeDigest,
-      recentEvidence: buildRecentEvidence(learnerSnapshot),
+      recentEvidence: recentEvidenceForReview,
       // 上一轮评审的洞察回注（此前硬编码 []）：让模型能"接着上次说"，而不是每轮都从零开始（审计 §3.19 P0④）
-      priorInsights: await learnerStateReviewService
-        .getActiveInsights(userId, pathId, { limit: 5 })
-        .catch(() => []),
+      priorInsights,
     });
-    const output: any = (result as any)?.output;
+    const output = (result as { output?: StateReviewModelOutput | null } | null)?.output;
     // 2026-11-21 修复：此前只输出 falsifiableClaims（无 insights/assessments/narrative）时整份
     // diagnosis 被丢弃——断言是评审的核心产物之一，不应因其它字段为空而蒸发。
     if (output && (output.insights?.length || output.conceptAssessments?.length || output.narrative || output.falsifiableClaims?.length)) {
@@ -380,11 +538,11 @@ async function runModelDiagnosis(
         },
       };
     }
-  } catch (error: any) {
+  } catch (error) {
     logger.warn('[profile-state-review] LLM 诊断失败，回退规则洞察', {
       userId,
       pathId,
-      error: error?.message || String(error),
+      error: error instanceof Error ? error.message : String(error),
     });
   }
   return { source: 'rules', diagnosis: null };
@@ -449,10 +607,10 @@ function conceptsForEvidenceRefs(
  * 用「概念标签/键与 claim 文本互相包含」从台账与本路径概念态里认领，取 ≤3 个。
  * 认领不到 → conceptKeys 为空 → 结算时按 unknown 处理（不计入命中率），与洞察口径一致。
  */
-function conceptsForClaimText(claim: string, snapshot: any): string[] {
+function conceptsForClaimText(claim: string, snapshot: LearnerSnapshot): string[] {
   const text = normalizeConceptKey(claim);
   if (!text) return [];
-  const knowledgeMemory = snapshot?.knowledgeMemory;
+  const knowledgeMemory = snapshot.knowledgeMemory;
   const ledger = Array.isArray(knowledgeMemory?.globalBackground?.conceptLedger)
     ? knowledgeMemory.globalBackground.conceptLedger
     : [];
@@ -469,11 +627,49 @@ function conceptsForClaimText(claim: string, snapshot: any): string[] {
   return Array.from(candidates).slice(0, 3);
 }
 
+type ReviewEvidenceItem = { id: string; signal: string; concepts: string[]; at: string };
+
+/** v2：review 只读 learner_evidence 的 transfer 行；不再从任务/摘要 signal 生成投票清单。 */
+async function buildEvidenceV2Digest(
+  userId: string,
+  pathId: string,
+): Promise<{ recentEvidence: ReviewEvidenceItem[]; digest: TransferEvidenceDigestEntry[] }> {
+  const rows = await prisma.learner_evidence.findMany({
+    where: { userId, pathId, evidenceType: 'transfer:evidence' },
+    orderBy: { occurredAt: 'desc' },
+    take: 10,
+    select: { id: true, payload: true, occurredAt: true, taskId: true, sessionId: true, recordClass: true },
+  });
+  const recentEvidence: ReviewEvidenceItem[] = [];
+  for (const row of rows) {
+    const payload = parseJsonSafe<Record<string, unknown>>(row.payload) || {};
+    // P2 transfer:evidence 的 status 是资格门：只有 active 行进入 review digest；
+    // needs_review / disputed / superseded 只留审计，不投票（draft truthCard 的 pilot 行也在其中）。
+    if (payload.status !== 'active') continue;
+    // C4：recordClass 已知时必须为 evidence（旧行/迁移前/单测缺省按兼容口径视为 evidence）。
+    const recordClass = (row as { recordClass?: unknown }).recordClass;
+    if (typeof recordClass === 'string' && recordClass && recordClass !== 'evidence') continue;
+    const name = typeof payload.kcName === 'string' && payload.kcName.trim()
+      ? payload.kcName.trim()
+      : (typeof payload.kcId === 'string' ? payload.kcId : '');
+    const level = typeof payload.level === 'string' ? payload.level : 'unknown';
+    const independence = typeof payload.independence === 'string' ? payload.independence : 'unknown';
+    const at = row.occurredAt ? new Date(row.occurredAt).toISOString() : '';
+    recentEvidence.push({ id: row.id, signal: `${level}/${independence}`, concepts: name ? [name] : [], at });
+  }
+  // 结构化 digest 由 BKT 模块的纯函数构建（只取 active；recordClass 已知时必须 evidence）；
+  // 单测把 transfer-evidence-bkt 整体 mock 成仅 applyActiveTransferEvidenceToBeliefs 时降级为空数组。
+  const digest: TransferEvidenceDigestEntry[] = typeof buildTransferEvidenceDigestEntries === 'function'
+    ? buildTransferEvidenceDigestEntries(rows)
+    : [];
+  return { recentEvidence, digest };
+}
+
 /** 从快照取最近证据，赋予稳定引用 id（诊断输出的 evidenceRefs 引用它）。 */
-function buildRecentEvidence(snapshot: any): Array<{ id: string; signal: string; concepts: string[]; at: string }> {
-  const currentPath = snapshot?.knowledgeMemory?.currentPath;
+function buildRecentEvidence(snapshot: LearnerSnapshot): Array<{ id: string; signal: string; concepts: string[]; at: string }> {
+  const currentPath = snapshot.knowledgeMemory?.currentPath;
   const rows = Array.isArray(currentPath?.recentEvidence) ? currentPath.recentEvidence : [];
-  return rows.slice(0, 10).map((entry: any, index: number) => ({
+  return rows.slice(0, 10).map((entry, index: number) => ({
     id: entry?.taskId || (entry?.sessionId ? `${entry.sessionId}#${index}` : `ev_${index}`),
     signal: entry?.signal || 'incomplete',
     concepts: Array.isArray(entry?.conceptKeys) ? entry.conceptKeys : [],

@@ -1,11 +1,10 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '../utils/logger';
 import prisma from '../config/database';
 import {
   BackgroundTaskRejectedError,
   backgroundTaskTracker,
   runBackgroundTask
-} from '../services/background-task-tracker.service';
+} from '../services/jobs/background-task-tracker.service';
 import learningService from '../services/learning/learning.service';
 import { resolvePathTopologyPolicy } from '../services/learning/path-topology-policy';
 import { buildFramedNormalizedInput, type LearnerLoadProfile, type TriageHint } from '../services/learning/path-planning-hints';
@@ -44,13 +43,14 @@ import {
 import {
   getPathAgentInputConfig,
   type PathAgentInputConfig
-} from '../services/agentConfig.service';
+} from '../services/agents/agent-config.service';
 import type { GoalPathTimeBudgetCadence, GoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
 import { normalizeSchoolAnchorShape, normalizeSkillNature, normalizePlatformJudgment } from '../services/learning/goal-path-visible-summary';
 import { normalizeDeadlineDate } from '../services/learning/deadline-date';
 import { isDeadlineExplicitlyUnspecified, deriveRelativeDeadline, parseAbsoluteDeadline } from '../services/learning/deadline-text';
 import { resolveCapacity, clampSessionLength } from '../services/learning/capacity-authority';
 import type { MaterialNeed, MaterialPackResult } from '../skills/path-material-collect/types';
+import type { GeneratePathData } from '../services/learning/learning.types';
 
 
 export interface PathGenerationInput {
@@ -65,7 +65,7 @@ export interface PathGenerationInput {
   existingPathId?: string;
   generationRunId?: string;
   createdPlaceholder?: boolean;
-  userProfile?: any;
+  userProfile?: GeneratePathData['userProfile'];
   systemPromptOverrides?: {
     pathAgent?: string;
   };
@@ -100,7 +100,7 @@ export interface GoalFinalPayload {
   conversationHistory?: Array<{ role: string; content: string }>;
   finalUserVisible?: string | null;
   /** 配置式值流转（P1 试点）：routings 表 goal-agent 交付行抽取的 goal→path 字段 */
-  goalHandoffFields?: Record<string, any>;
+  goalHandoffFields?: Record<string, unknown>;
   /** 用户侧补充说明（path 页面"补充说明重新生成"） */
   adjustments?: string | null;
   /** 前置知识探测结果（goal 层 prerequisiteCheckResults 透传，供 prerequisiteTree.knownConcepts 校准） */
@@ -211,6 +211,13 @@ export interface NormalizedPathInputV1 {
    * `buildFramedNormalizedInput` 原样透传并交给 `derivePlanningHints` 收紧体量上界。
    */
   triage?: TriageHint | null;
+  /**
+   * 开放专题包归属（2026-12-07）：由 path.coordinator.materials 在合入资料后写入。
+   * 出现即表示本次路径按专题档位生成（12 份资料 + 边界声明）；缺省=普通路径，行为不变。
+   */
+  topicPackId?: string;
+  /** 专题边界声明快照（形状同 GoalPathRequest.topicScope）：path-planning 按 `exclude` 守硬边界。 */
+  topicScope?: GoalPathRequest['topicScope'];
 }
 
 export interface GoalPathRequest {
@@ -228,11 +235,11 @@ export interface GoalPathRequest {
   conversationHistory?: Array<{ role: string; content: string }>;
   finalUserVisible?: string;
   /** goal skill 产出的结构化画像（learner.identity/learning_context 等），供 path-planning scenario 判定 */
-  structuredData?: Record<string, any> | null;
+  structuredData?: Record<string, unknown> | null;
   /** 前置知识探测结果（goal 层 prerequisiteCheckResults 透传） */
   prerequisiteCheckResults?: PrerequisiteCheckResult[] | null;
   /** goal→path 配置式值流转字段（routings 表 goal-agent 交付行抽取，装配时优先于 visibleSummary） */
-  goalHandoffFields?: Record<string, any> | null;
+  goalHandoffFields?: Record<string, unknown> | null;
   /** 学习者负荷画像（虚拟学习者链路注入 `availableTime`/`cognitiveLoadTolerance`；真实用户不传 ⇒ 行为不变） */
   learnerLoadProfile?: LearnerLoadProfile | null;
   /**
@@ -255,6 +262,23 @@ export interface GoalPathRequest {
    * POST /paths/generate）=沿用资料库自动扫库语义，行为与今天一致。
    */
   materialIds?: string[];
+  /**
+   * 开放专题包归属（2026-12-07）：会话从专题入口发起时携带包 id。
+   * 出现即表示本次路径按专题档位生成（12 份资料 + 边界声明）；缺省=普通路径，行为不变。
+   */
+  topicPackId?: string;
+  /**
+   * 专题边界声明快照：`{ id, slug, title, audience, include[], exclude[] }`。
+   * `exclude` 是路径生成的硬底线（不得进入里程碑/任务）；`audience` 供对齐起点。
+   */
+  topicScope?: {
+    id: string;
+    slug: string;
+    title: string;
+    audience: string | null;
+    include: string[];
+    exclude: string[];
+  };
   systemPromptOverrides?: {
     pathAgent?: string;
   };
@@ -267,6 +291,6 @@ export interface LearnPathRequest {
   taskId?: string;
   source: 'learn' | 'replan';
   mode: 'expand' | 'compress' | 'replan';
-  evidence?: Record<string, any>;
+  evidence?: Record<string, unknown>;
 }
 

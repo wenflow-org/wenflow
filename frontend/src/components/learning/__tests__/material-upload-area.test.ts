@@ -9,6 +9,8 @@
  *   5. accept 只放开文本型扩展名；同一文件可重复选择（input.value 必须清空）。
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { mount, flushPromises } from '@vue/test-utils';
 import MaterialUploadArea from '../MaterialUploadArea.vue';
 import type { UploadedMaterial } from '@/api/materials';
@@ -41,6 +43,7 @@ function libraryOf(items: Array<Record<string, unknown>>) {
 const mountGlobal = {
   stubs: {
     RouterLink: { template: '<a><slot /></a>' },
+    teleport: true,
   },
 };
 
@@ -91,6 +94,15 @@ describe('MaterialUploadArea（挂载器语义）', () => {
     expect(w.classes()).toContain('mat-upload--empty');
   });
 
+  it('空库点「资料」：弹层打开时不再套空态 display:none（否则弹层被祖先一起藏掉）', async () => {
+    const w = mount(MaterialUploadArea, { global: mountGlobal });
+    await flushPromises();
+    await (w.vm as unknown as { openPicker: () => Promise<void> }).openPicker();
+    await flushPromises();
+    expect(w.classes(), '弹层打开仍带空态类 → position:fixed 弹层随祖先 display:none 消失').not.toContain('mat-upload--empty');
+    expect(w.find('.mat-upload__picker').exists()).toBe(true);
+  });
+
   it('库里有文件但未挂载 → 不渲染任何说明行（不占输入框上方空间），库文件也不冒充 chips', async () => {
     mockLibrary.mockResolvedValue(libraryOf([baseMaterial()]));
     const w = mount(MaterialUploadArea, { global: mountGlobal });
@@ -103,17 +115,26 @@ describe('MaterialUploadArea（挂载器语义）', () => {
     expect(w.find('.mat-upload__chips').exists()).toBe(false);
   });
 
-  it('挂载弹层底栏交代挂载语义并保留库管理入口', async () => {
+  it('挂载弹层底栏只留上传新文件与完成；无管理资料库、无「最多 3 份/勾选后」冗余文案', async () => {
     mockLibrary.mockResolvedValue(libraryOf([baseMaterial()]));
     const w = mount(MaterialUploadArea, { global: mountGlobal });
     await flushPromises();
     await (w.vm as unknown as { openPicker: () => Promise<void> }).openPicker();
     await flushPromises();
-    // 2026-12-09 文案降噪：挂载语义收进 chips 的 title，底栏只留资料库入口
-    expect(w.find('.mat-upload__picker-hint').text()).toContain('管理资料库');
-    const lib = w.find('.mat-upload__picker-lib');
-    expect(lib.exists()).toBe(true);
-    expect(lib.text()).toBe('管理资料库');
+    expect(w.text()).not.toContain('管理资料库');
+    expect(w.find('.mat-upload__picker-lib').exists()).toBe(false);
+    expect(w.find('.mat-upload__picker-browse').exists()).toBe(false);
+    expect(w.find('.mat-upload__picker-upload').text()).toContain('上传新文件');
+    expect(w.find('.mat-upload__picker-done').text()).toBe('完成');
+    // 空挂载打开 → 默认直接进资料库 tab，不用先点「从资料库选择」
+    const tabs = w.findAll('.mk-subtab');
+    expect(tabs.map((t) => t.text())).toEqual(['本次挂载0', '资料库1']);
+    expect(tabs[1].attributes('aria-selected')).toBe('true');
+    expect(w.find('.mat-upload__picker-hint').exists()).toBe(false);
+    expect(w.find('.mat-upload__picker-sub').exists()).toBe(false);
+    expect(w.text()).not.toContain('勾选后');
+    expect(w.text()).not.toContain('最多');
+    expect(w.text()).not.toContain('随本次目标进入路径生成');
   });
 
   it('v-model 挂载列表 → chips 展示；× 只摘挂载并 emit 全量列表，不删库文件', async () => {
@@ -140,7 +161,7 @@ describe('MaterialUploadArea（挂载器语义）', () => {
     expect(mockRemove).not.toHaveBeenCalled();
   });
 
-  it('挂载选择弹层：默认空态不列资料库，展开后只列上传来源、勾选回填、第 4 份被禁用', async () => {
+  it('挂载选择弹层：有挂载先看本次已挂载；切资料库后只列上传来源、勾选回填、第 4 份被禁用', async () => {
     const uploads = [1, 2, 3, 4].map((i) => baseMaterial({ id: `m${i}`, name: `资料${i}.txt` }));
     const web = baseMaterial({ id: 'w1', name: '联网资料.md', origin: 'web' });
     mockLibrary.mockResolvedValue(libraryOf([...uploads, web]));
@@ -153,12 +174,15 @@ describe('MaterialUploadArea（挂载器语义）', () => {
     await (w.vm as unknown as { openPicker: () => Promise<void> }).openPicker();
     await flushPromises();
 
-    // 默认收起：列表只显示本次已挂载的 3 份，资料库不冒出来
+    // 已挂载时默认先看本次已挂载的 3 份，资料库不抢首屏
     expect(w.findAll('.mat-upload__picker-row').length).toBe(3);
+    const libraryTab = w.findAll('.mk-subtab').find((t) => t.text().includes('资料库'))!;
+    expect(libraryTab.attributes('aria-selected')).toBe('false');
 
-    // 点「从资料库选择」展开 → 未挂载的第 4 份出现，联网资料仍不进弹层
-    await w.find('.mat-upload__picker-browse').trigger('click');
+    // 切到资料库 tab → 未挂载的第 4 份出现，联网资料仍不进弹层
+    await libraryTab.trigger('click');
     await flushPromises();
+    expect(w.findAll('.mk-subtab').find((t) => t.text().includes('资料库'))!.attributes('aria-selected')).toBe('true');
     const rows = w.findAll('.mat-upload__picker-row');
     expect(rows.length).toBe(4); // 已挂载 3 + 库里未挂载 1；联网资料被过滤
     expect(w.text()).not.toContain('联网资料.md');
@@ -168,19 +192,56 @@ describe('MaterialUploadArea（挂载器语义）', () => {
     expect((boxes[3].element as HTMLInputElement).disabled).toBe(true);
   });
 
-  it('新对话（什么都没挂）打开弹层 → 空态一句话，不列任何资料', async () => {
+  it('新对话（什么都没挂）打开弹层直接落在资料库页；切「本次挂载」才看空态', async () => {
     mockLibrary.mockResolvedValue(libraryOf([baseMaterial()]));
     const w = mount(MaterialUploadArea, { global: mountGlobal });
     await flushPromises();
     await (w.vm as unknown as { openPicker: () => Promise<void> }).openPicker();
     await flushPromises();
 
+    expect(w.findAll('.mat-upload__picker-row').length).toBe(1);
+    expect(w.find('.mat-upload__picker-empty').exists()).toBe(false);
+    await w.findAll('.mk-subtab')[0].trigger('click');
+    await flushPromises();
     expect(w.findAll('.mat-upload__picker-row').length).toBe(0);
     expect(w.find('.mat-upload__picker-empty').text()).toContain('还没有挂载资料');
-    // 点「从资料库选择」→ 资料库才展开
-    await w.find('.mat-upload__picker-browse').trigger('click');
+  });
+
+  it('资料多时：本地搜索按文件名过滤，显示匹配计数，无结果给空态', async () => {
+    const many = Array.from({ length: 24 }, (_, i) => baseMaterial({
+      id: `m${i}`,
+      name: i === 0 ? '量子力学笔记.pdf' : `课程资料-${i}.txt`,
+    }));
+    mockLibrary.mockResolvedValue(libraryOf(many));
+    const w = mount(MaterialUploadArea, { global: mountGlobal });
+    await flushPromises();
+    await (w.vm as unknown as { openPicker: () => Promise<void> }).openPicker();
+    await flushPromises();
+
+    expect(w.findAll('.mat-upload__picker-row').length).toBe(24);
+    expect(w.find('.mat-upload__picker-result').text()).toBe('共 24 份');
+    const search = w.find('.mat-upload__picker-search');
+    await search.setValue('量子');
     await flushPromises();
     expect(w.findAll('.mat-upload__picker-row').length).toBe(1);
+    expect(w.findAll('.mat-upload__picker-row')[0].text()).toContain('量子力学笔记.pdf');
+    expect(w.find('.mat-upload__picker-result').text()).toBe('找到 1 / 24 份');
+    await search.setValue('不存在的关键词');
+    await flushPromises();
+    expect(w.findAll('.mat-upload__picker-row').length).toBe(0);
+    expect(w.find('.mat-upload__picker-empty').text()).toContain('没有找到匹配的资料');
+    await search.setValue('');
+    await flushPromises();
+    expect(w.findAll('.mat-upload__picker-row').length).toBe(24);
+  });
+
+  it('设计色：挂载器的交互强调用暗色可读的 --mk-blue-text，不回到暗底深蓝 --blue-deep', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/components/learning/MaterialUploadArea.vue'), 'utf8');
+    expect(src).not.toContain('--blue-deep');
+    expect(src).toContain('--mk-blue-text');
+    // 次操作「上传新文件」常态是正文色描边按钮，悬停才提亮；不做成暗底蓝字。
+    const uploadRule = src.slice(src.indexOf('.mat-upload__picker-upload {'), src.indexOf('}', src.indexOf('.mat-upload__picker-upload {')));
+    expect(uploadRule).toContain('color: var(--ink)');
   });
 
   it('弹层取消勾选 → emit 列表摘掉该项', async () => {

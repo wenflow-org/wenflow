@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import {
   copyFile,
   lstat,
@@ -15,7 +15,7 @@ import {
 import { homedir, tmpdir } from 'os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import sqlite3 from 'sqlite3';
-import { auditSensitivePaths } from '../services/sensitive-storage-permissions.service';
+import { auditSensitivePaths } from '../services/security/sensitive-storage-permissions.service';
 import { getSecretKeyringFingerprint, SecretKeyringFingerprint } from '../utils/secret-crypto';
 import { validateSecretEncryptionConfig } from '../utils/secret-crypto';
 import { resolveSqlitePath, validateRuntimeDatabaseUrls } from '../utils/runtime-paths';
@@ -28,8 +28,16 @@ import {
 } from './sqlite-database';
 
 interface BackupLike {
-  step(pages: number, callback: (error: any, done: boolean) => void): void;
+  step(pages: number, callback: (error: unknown, done: boolean) => void): void;
   finish(callback: () => void): void;
+}
+
+type DatabaseWithBackup = sqlite3.Database & {
+  backup(destinationPath: string, callback: (error: Error | null) => void): BackupLike;
+};
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 }
 
 export interface BackupDatabaseManifest {
@@ -60,6 +68,8 @@ export interface CreateBackupOptions {
   projectRoot?: string;
   databaseUrl: string | undefined;
   systemDatabaseUrl: string | undefined;
+  /** 配置了独立遥测库（TELEMETRY_DATABASE_URL）时一并备份；未配置则只备份主库 + system */
+  telemetryDatabaseUrl?: string | undefined;
   outputRoot?: string;
   confirmQuiesced: boolean;
   skipPermissionAudit?: boolean;
@@ -115,7 +125,7 @@ export async function backupSqliteOnline(
   let backupFinished = false;
   try {
     backup = await new Promise<BackupLike>((resolveBackup, reject) => {
-      const instance: BackupLike = (database as any).backup(destinationPath, (error: Error | null) => {
+      const instance: BackupLike = (database as DatabaseWithBackup).backup(destinationPath, (error: Error | null) => {
         if (error) reject(error);
         else resolveBackup(instance);
       });
@@ -125,13 +135,14 @@ export async function backupSqliteOnline(
       if (Date.now() >= deadline) throw new Error('SQLite 在线备份超时');
       try {
         completed = await new Promise<boolean>((resolveStep, reject) => {
-          backup!.step(pagesPerStep, (error: any, done: boolean) => {
+          backup!.step(pagesPerStep, (error, done) => {
             if (error) reject(error);
             else resolveStep(done);
           });
         });
-      } catch (error: any) {
-        if (error?.errno !== sqlite3.BUSY && error?.errno !== sqlite3.LOCKED) throw error;
+      } catch (error) {
+        const errno = (error as { errno?: unknown } | null)?.errno;
+        if (errno !== sqlite3.BUSY && errno !== sqlite3.LOCKED) throw error;
         await sleep(50);
       }
     }
@@ -160,12 +171,14 @@ async function backupOne(
   destinationPath: string,
   backendRoot: string
 ): Promise<BackupDatabaseManifest> {
-  const source = await validateSqliteDatabase(sourcePath, role, backendRoot);
+  // 升级前备份（T9-01）：源库允许落后于当前代码（已应用迁移是代码迁移列表的前缀）。
+  const source = await validateSqliteDatabase(sourcePath, role, backendRoot, undefined, { allowPendingMigrations: true });
   const backupStartedAt = new Date().toISOString();
   await backupSqliteOnline(sourcePath, destinationPath);
   await syncFile(destinationPath);
   const backupCompletedAt = new Date().toISOString();
-  await validateSqliteDatabase(destinationPath, role, backendRoot);
+  // 备份产物与源库同状态：按源库实际已应用的迁移逐条核对（精确匹配，不放松）。
+  await validateSqliteDatabase(destinationPath, role, backendRoot, source.migrations);
   const metadata = await stat(destinationPath);
   return {
     role,
@@ -190,14 +203,30 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
   validateRuntimeDatabaseUrls(options.databaseUrl, options.systemDatabaseUrl);
   const mainPath = resolveSqlitePath(options.databaseUrl, join(options.backendRoot, 'prisma'));
   const systemPath = resolveSqlitePath(options.systemDatabaseUrl, join(options.backendRoot, 'prisma', 'system'));
-  if (!mainPath || !systemPath) throw new Error('正式备份仅支持两个 SQLite file: 数据库');
-  for (const sourcePath of [mainPath, systemPath]) {
+  if (!mainPath || !systemPath) throw new Error('正式备份仅支持 SQLite file: 数据库');
+  const telemetryUrl = (options.telemetryDatabaseUrl || '').trim();
+  const telemetryPath = telemetryUrl
+    // 运行时遥测客户端复用主库 schema（backend/prisma）解析相对路径；脚本必须同锚点。
+    ? resolveSqlitePath(telemetryUrl, join(options.backendRoot, 'prisma'))
+    : null;
+  if (telemetryUrl && !telemetryPath) throw new Error('TELEMETRY_DATABASE_URL 必须是 SQLite file: 路径');
+  const sources: Array<{ role: DatabaseRole; path: string }> = [
+    { role: 'main', path: mainPath },
+    { role: 'system', path: systemPath },
+    ...(telemetryPath ? [{ role: 'telemetry' as const, path: telemetryPath }] : [])
+  ];
+  for (const { path: sourcePath } of sources) {
     const sourceStat = await lstat(sourcePath);
     if (sourceStat.isSymbolicLink()) throw new Error('源数据库不能是符号链接或 Junction');
   }
-  const [canonicalMain, canonicalSystem] = await Promise.all([realpath(mainPath), realpath(systemPath)]);
-  if (canonicalMain === canonicalSystem) throw new Error('主库和 System DB 不能指向同一个文件');
-  for (const sourcePath of [canonicalMain, canonicalSystem]) {
+  const canonicalSources = await Promise.all(sources.map(async source => ({
+    role: source.role,
+    path: await realpath(source.path)
+  })));
+  if (new Set(canonicalSources.map(source => source.path)).size !== canonicalSources.length) {
+    throw new Error('主库 / System DB / 遥测库不能指向同一个文件');
+  }
+  for (const { path: sourcePath } of canonicalSources) {
     const sourceStat = await lstat(sourcePath);
     if (!sourceStat.isFile() || sourceStat.isSymbolicLink()) throw new Error('源数据库必须是普通文件');
   }
@@ -205,7 +234,7 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
   const outputRoot = await ensureSafeOutputRoot(
     resolve(options.outputRoot || process.env.WENFLOW_BACKUP_DIR || defaultBackupRoot()),
     options.projectRoot,
-    [canonicalMain, canonicalSystem]
+    canonicalSources.map(source => source.path)
   );
   if (!options.skipPermissionAudit) {
     const findings = await auditSensitivePaths([{ path: outputRoot, kind: 'directory' }]);
@@ -220,8 +249,10 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
   const published = join(outputRoot, backupId);
   await mkdir(staging, { mode: 0o700 });
   try {
-    const main = await backupOne('main', canonicalMain, join(staging, 'main.db'), options.backendRoot);
-    const system = await backupOne('system', canonicalSystem, join(staging, 'system.db'), options.backendRoot);
+    const databases: BackupDatabaseManifest[] = [];
+    for (const source of canonicalSources) {
+      databases.push(await backupOne(source.role, source.path, join(staging, `${source.role}.db`), options.backendRoot));
+    }
     const manifest: DatabaseBackupManifest = {
       schemaVersion: 'wenflow-sqlite-backup/v1',
       backupId,
@@ -230,7 +261,7 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
       method: 'sqlite-online-backup',
       pairAtomic: false,
       quiescence: 'operator-confirmed',
-      databases: [main, system],
+      databases,
       keyring: getSecretKeyringFingerprint()
     };
     const manifestPath = join(staging, 'manifest.json');
@@ -244,41 +275,61 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
   }
 }
 
-function assertSafeManifest(manifest: any): asserts manifest is DatabaseBackupManifest {
-  if (!manifest || manifest.schemaVersion !== 'wenflow-sqlite-backup/v1'
-    || manifest.method !== 'sqlite-online-backup' || manifest.pairAtomic !== false
-    || !Array.isArray(manifest.databases) || manifest.databases.length !== 2) {
+function assertSafeManifest(manifest: unknown): asserts manifest is DatabaseBackupManifest {
+  const candidate = asRecord(manifest);
+  if (!manifest || typeof manifest !== 'object' || candidate.schemaVersion !== 'wenflow-sqlite-backup/v1'
+    || candidate.method !== 'sqlite-online-backup' || candidate.pairAtomic !== false
+    || !Array.isArray(candidate.databases)
+    || (candidate.databases.length !== 2 && candidate.databases.length !== 3)) {
     throw new Error('备份 manifest 格式无效');
   }
-  const roles = new Set(manifest.databases.map((database: any) => database.role));
-  if (!roles.has('main') || !roles.has('system')) throw new Error('备份 manifest 缺少双库');
-  for (const database of manifest.databases) {
-    if (!['main.db', 'system.db'].includes(database.file)
-      || !/^[a-f0-9]{64}$/.test(database.sha256)
-      || !Number.isSafeInteger(database.bytes) || database.bytes <= 0
-      || !Array.isArray(database.migrations) || database.migrations.length === 0
-      || database.migrations.some((migration: any) =>
-        !migration || typeof migration.name !== 'string' || !/^\d{14}_[A-Za-z0-9_-]+$/.test(migration.name)
-        || typeof migration.checksum !== 'string' || !/^[a-f0-9]{64}$/.test(migration.checksum))) {
+  const roles = new Set(candidate.databases.map((database) => asRecord(database).role));
+  if (!roles.has('main') || !roles.has('system') || roles.size !== candidate.databases.length) {
+    throw new Error('备份 manifest 缺少主库或 System DB');
+  }
+  for (const database of candidate.databases) {
+    const row = asRecord(database);
+    if (!['main', 'system', 'telemetry'].includes(String(row.role))
+      || row.file !== `${String(row.role)}.db`
+      || typeof row.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(row.sha256)
+      || typeof row.bytes !== 'number' || !Number.isSafeInteger(row.bytes) || row.bytes <= 0
+      || !Array.isArray(row.migrations) || row.migrations.length === 0
+      || row.migrations.some((migration) => {
+        const entry = asRecord(migration);
+        return !migration || typeof entry.name !== 'string' || !/^\d{14}_[A-Za-z0-9_-]+$/.test(entry.name)
+          || typeof entry.checksum !== 'string' || !/^[a-f0-9]{64}$/.test(entry.checksum);
+      })) {
       throw new Error('备份 manifest 数据库条目无效');
     }
   }
-  if (!manifest.keyring || manifest.keyring.exported !== false
-    || typeof manifest.keyring.currentKeyId !== 'string' || !manifest.keyring.currentKeyId
-    || !Array.isArray(manifest.keyring.keys) || manifest.keyring.keys.length === 0
-    || manifest.keyring.keys.some((key: any) =>
-      !key || typeof key.keyId !== 'string'
-      || typeof key.fingerprint !== 'string'
-      || !/^sha256:[a-f0-9]{64}$/.test(key.fingerprint))
-    || !manifest.keyring.keys.some((key: any) => key.keyId === manifest.keyring.currentKeyId)) {
+  const keyring = asRecord(candidate.keyring);
+  const keys = Array.isArray(keyring.keys) ? keyring.keys : [];
+  if (!candidate.keyring || keyring.exported !== false
+    || typeof keyring.currentKeyId !== 'string' || !keyring.currentKeyId
+    || !Array.isArray(keyring.keys) || keys.length === 0
+    || keys.some((key) => {
+      const entry = asRecord(key);
+      return !key || typeof entry.keyId !== 'string'
+        || typeof entry.fingerprint !== 'string'
+        || !/^sha256:[a-f0-9]{64}$/.test(entry.fingerprint);
+    })
+    || !keys.some((key) => asRecord(key).keyId === keyring.currentKeyId)) {
     throw new Error('备份 manifest Keyring 指纹无效');
   }
 }
 
 function assertKeyringMatches(expected: SecretKeyringFingerprint) {
   const current = getSecretKeyringFingerprint();
-  if (JSON.stringify(current) !== JSON.stringify(expected)) {
-    throw new Error('当前 Keyring 与备份 manifest 指纹不匹配');
+  // T9-02：只要求 manifest 记录的**每一把**历史密钥在当前 Keyring 里仍存在且指纹一致。
+  // 按文档轮换（加新 Key、切 currentKeyId、保留旧 Key）后，旧备份仍可验证；
+  // 只有把旧 Key 从 SECRET_ENCRYPTION_KEYS 删除后才失败——并给出具体缺哪把的明确报错。
+  const currentByKeyId = new Map(current.keys.map((key) => [key.keyId, key.fingerprint]));
+  const missing = expected.keys.filter((key) => currentByKeyId.get(key.keyId) !== key.fingerprint);
+  if (missing.length > 0) {
+    throw new Error(
+      `当前 Keyring 缺少备份所需的历史密钥: ${missing.map((key) => key.keyId).join(', ')}；`
+      + '请把这些旧密钥保留在 SECRET_ENCRYPTION_KEYS 中后再验证/还原'
+    );
   }
 }
 
@@ -321,4 +372,87 @@ export async function verifyDatabaseBackup(
   } finally {
     await rm(tempDirectory, { recursive: true, force: true });
   }
+}
+
+export interface RestoreDatabaseBackupOptions {
+  backupDirectory: string;
+  backendRoot: string;
+  databaseUrl: string | undefined;
+  systemDatabaseUrl: string | undefined;
+  telemetryDatabaseUrl?: string | undefined;
+  confirmQuiesced: boolean;
+}
+
+export interface RestoreDatabaseBackupResult {
+  backupDirectory: string;
+  manifest: DatabaseBackupManifest;
+  restored: Array<{ role: DatabaseRole; file: string }>;
+}
+
+/**
+ * 从已校验备份还原当前配置的 SQLite 库（T9-04）。
+ *
+ * 安全约束：
+ * - 必须先停止后端/写流量并显式 --confirm-quiesced（与 create 同一口径）；
+ * - 先走 verifyDatabaseBackup：SHA-256 / 完整性 / 外键 / 表归属 / migration / Keyring 全部通过才动手；
+ * - 备份包含的库（2 或 3 个）必须与当前 DATABASE_URL / SYSTEM_DATABASE_URL / TELEMETRY_DATABASE_URL 完全一致，
+ *   避免「三库部署只还原两库」留下陈旧遥测库；
+ * - 逐库写到同目录临时文件、fsync，清掉旧库遗留的 -wal/-shm/-journal 后原子 rename，随后再校验一次。
+ */
+export async function restoreDatabaseBackup(options: RestoreDatabaseBackupOptions): Promise<RestoreDatabaseBackupResult> {
+  if (!options.confirmQuiesced) {
+    throw new Error('还原会覆盖当前数据库文件，请先停止后端/写流量并确认后使用 --confirm-quiesced');
+  }
+  validateSecretEncryptionConfig(true);
+  validateRuntimeDatabaseUrls(options.databaseUrl, options.systemDatabaseUrl);
+  const mainPath = resolveSqlitePath(options.databaseUrl, join(options.backendRoot, 'prisma'));
+  const systemPath = resolveSqlitePath(options.systemDatabaseUrl, join(options.backendRoot, 'prisma', 'system'));
+  if (!mainPath || !systemPath) throw new Error('正式还原仅支持 SQLite file: 数据库');
+  const telemetryUrl = (options.telemetryDatabaseUrl || '').trim();
+  const telemetryPath = telemetryUrl
+    ? resolveSqlitePath(telemetryUrl, join(options.backendRoot, 'prisma'))
+    : null;
+  if (telemetryUrl && !telemetryPath) throw new Error('TELEMETRY_DATABASE_URL 必须是 SQLite file: 路径');
+  const targets: Array<{ role: DatabaseRole; path: string }> = [
+    { role: 'main', path: mainPath },
+    { role: 'system', path: systemPath },
+    ...(telemetryPath ? [{ role: 'telemetry' as const, path: telemetryPath }] : [])
+  ];
+  const manifest = await verifyDatabaseBackup(options.backupDirectory, options.backendRoot);
+  const manifestRoles = manifest.databases.map((database) => database.role).sort().join(',');
+  const targetRoles = targets.map((target) => target.role).sort().join(',');
+  if (manifestRoles !== targetRoles) {
+    throw new Error(
+      `备份包含的数据库（${manifestRoles}）与当前配置的数据库（${targetRoles}）不一致；`
+      + '请对齐 DATABASE_URL / SYSTEM_DATABASE_URL / TELEMETRY_DATABASE_URL 后再还原（独立遥测库必须一并还原）'
+    );
+  }
+  const canonicalBackup = await realpath(resolve(options.backupDirectory));
+  const restored: Array<{ role: DatabaseRole; file: string }> = [];
+  for (const target of targets) {
+    const entry = manifest.databases.find((database) => database.role === target.role);
+    if (!entry) throw new Error(`备份缺少 ${target.role} 数据库条目`);
+    const source = join(canonicalBackup, entry.file);
+    await mkdir(dirname(target.path), { recursive: true, mode: 0o700 });
+    const existing = await lstat(target.path).catch(() => null);
+    if (existing && (existing.isSymbolicLink() || !existing.isFile())) {
+      throw new Error(`${target.role} 目标数据库不是普通文件，拒绝还原: ${target.path}`);
+    }
+    const temp = `${target.path}.restore-${randomUUID()}`;
+    try {
+      await copyFile(source, temp);
+      await syncFile(temp);
+      // 旧库的 -wal/-shm/-journal 相对于旧 main 文件，保留会让新库读到旧提交：先清掉再原子替换。
+      await rm(`${target.path}-wal`, { force: true });
+      await rm(`${target.path}-shm`, { force: true });
+      await rm(`${target.path}-journal`, { force: true });
+      await rename(temp, target.path);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
+    await validateSqliteDatabase(target.path, target.role, options.backendRoot, entry.migrations);
+    restored.push({ role: target.role, file: entry.file });
+  }
+  return { backupDirectory: canonicalBackup, manifest, restored };
 }

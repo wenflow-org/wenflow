@@ -20,7 +20,14 @@
  * 高于词面排序；fail-open——没配置/超时/报错一律退回词面顺序，绝不阻塞 goal/path。
  */
 import { listMaterials, type MaterialRecord } from './material-store';
-import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision';
+import type {
+  DecisionCallOptions,
+  DecisionRequest,
+  DecisionResponse,
+  JudgeDefinition,
+  JudgeResponseLike,
+} from '../decision';
+import { gateVerdict, recordGateTelemetry } from '../gates';
 
 export type MaterialSelectionStrategy = 'relevance' | 'recent' | 'decision';
 
@@ -235,78 +242,107 @@ function rankTimeoutMs(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : 3_000;
 }
 
-function rankConcurrency(): number {
-  const raw = Number(process.env.MATERIAL_RANK_DECISION_CONCURRENCY);
-  return Number.isFinite(raw) && raw > 0 ? Math.min(8, Math.floor(raw)) : 4;
+interface MaterialSelectionRankJudgeInput {
+  query: string;
+  records: MaterialRecord[];
 }
+
+/** 单次调用批量判短名单相关性（key 为 relevance_<index>）。 */
+const materialSelectionRankJudge: JudgeDefinition<MaterialSelectionRankJudgeInput, Record<string, number>> = {
+  id: 'material-selection-rank',
+  label: '资料决策重排',
+  stage: 'path',
+  description: '在词面短名单上按目标相关性重排；未配置/异常退回词面序。',
+  policy: { timeoutMs: 3_000, failMode: 'open' },
+  buildRequest(input: MaterialSelectionRankJudgeInput): DecisionRequest {
+    const overrideModel = rankModel();
+    const questions: DecisionRequest['questions'] = {};
+    input.records.forEach((_, index) => {
+      questions[`relevance_${index}`] = {
+        type: 'noul',
+        question: '这份资料对学习目标的相关性有多高？',
+        instructions: RANK_INSTRUCTIONS,
+      };
+    });
+    return {
+      ...(overrideModel ? { model: overrideModel } : {}),
+      state: [
+        `学习目标：${truncateRank(input.query, 500)}`,
+        ...input.records.map((record, index) =>
+          `资料 ${index}：\n标题：${record.name}\n摘要：${truncateRank(materialSelectionText(record), 900)}`),
+      ].join('\n\n'),
+      questions,
+    };
+  },
+  parse(response: JudgeResponseLike, input: MaterialSelectionRankJudgeInput): Record<string, number> {
+    const scores: Record<string, number> = {};
+    input.records.forEach((record, index) => {
+      const noul = response.answers?.[`relevance_${index}`]?.noul;
+      if (typeof noul === 'number' && Number.isFinite(noul)) scores[record.id] = noul;
+    });
+    if (Object.keys(scores).length === 0) {
+      throw new Error('决策模型未返回任何 relevance');
+    }
+    return scores;
+  },
+};
 
 /**
  * 词面排序 + 决策模型重排。流程：selectMaterials 得到词面序 → 取短名单（上限
- * RANK_SHORTLIST_MAX）并发打 noul 分 → 分数降序重排短名单 → 截 limit。
+ * RANK_SHORTLIST_MAX）→ **一次**决策调用批量打 noul 分 → 分数降序重排短名单 → 截 limit。
  * 短名单外的候选按词面序缀在选中之后（omitted 记账不受影响）。
  * 任何异常/未配置都退回词面结果（fail-open，strategy 不升级为 'decision'）。
  */
 export async function selectMaterialsRanked(options: MaterialSelectionRankedOptions): Promise<MaterialSelection> {
   const base = selectMaterials(options);
   const disabled = process.env.MATERIAL_RANK_DECISION_DISABLED === '1';
-  const decideImpl = options.decideImpl;
+  const recordRankFallback = (reason: 'not-configured' | 'error' | 'timeout'): void => {
+    recordGateTelemetry(gateVerdict({
+      gate: 'material-selection-rank',
+      action: 'pass',
+      confidence: 0,
+      reason: `material-selection-rank-${reason}`,
+      fallback: reason,
+    }), { log: 'anomaly' });
+  };
   if (disabled || base.selected.length + base.omitted.length < 2 || !String(options.query || '').trim()) {
     return base;
-  }
-  let decide: DecisionRankFn;
-  if (decideImpl) {
-    decide = decideImpl;
-  } else {
-    // 惰性 require 等价物：静态 import 会拖 material-store 测试进 decision 依赖；
-    // 这里用动态 import 保持 selectMaterials 纯同步路径零外部依赖。
-    // 走平台当前配置的 provider 顺序（默认 StartLux），不再写死 custom/jev：
-    // 换供应商后若继续指定 custom，重排会静默绕开新通道。
-    try {
-      const mod = await import('../decision');
-      if (!mod.isDecisionEnabled() || !mod.isDecisionConfigured()) return base;
-      decide = (request, opts) => mod.decide(request, opts) as Promise<Pick<DecisionResponse, 'answers' | 'model'>>;
-    } catch {
-      return base;
-    }
   }
 
   const queryText = String(options.query || '').trim();
   const shortlist = [...base.selected, ...base.omitted].slice(0, RANK_SHORTLIST_MAX);
-  const scores = new Map<string, { noul: number; index: number }>();
-  let cursor = 0;
-  let okCount = 0;
-  async function worker(): Promise<void> {
-    while (cursor < shortlist.length) {
-      const index = cursor;
-      cursor += 1;
-      const record = shortlist[index];
-      try {
-        const overrideModel = rankModel();
-        const { answers } = await decide(
-          {
-            ...(overrideModel ? { model: overrideModel } : {}),
-            state: `学习目标：${truncateRank(queryText, 500)}\n资料标题：${record.name}\n资料摘要：${truncateRank(materialSelectionText(record), 900)}`,
-            questions: {
-              relevance: { type: 'noul', question: '这份资料对学习目标的相关性有多高？', instructions: RANK_INSTRUCTIONS },
-            },
-          },
-          { timeoutMs: rankTimeoutMs() }
-        );
-        const noul = answers?.relevance?.noul;
-        if (typeof noul === 'number' && Number.isFinite(noul)) {
-          scores.set(record.id, { noul, index });
-          okCount += 1;
-        }
-      } catch {
-        // 单条失败保持词面位置，不中断其余打分
-      }
-    }
+  let mod: typeof import('../decision');
+  try {
+    // 惰性 import：保持 selectMaterials 纯同步路径零外部依赖。
+    mod = await import('../decision');
+  } catch {
+    recordRankFallback('error');
+    return base;
   }
-  await Promise.all(Array.from({ length: Math.min(rankConcurrency(), shortlist.length) }, () => worker()));
+  const outcome = await mod.runJudgeDefinition<MaterialSelectionRankJudgeInput, Record<string, number>>(
+    materialSelectionRankJudge,
+    { query: queryText, records: shortlist },
+    { timeoutMs: rankTimeoutMs(), decideImpl: options.decideImpl }
+  );
+  if (!outcome.ok || !outcome.value) {
+    if (outcome.reason === 'observe' || outcome.reason === 'off') return base;
+    const reason = outcome.reason === 'timeout'
+      ? 'timeout'
+      : outcome.reason === 'not-configured' || outcome.reason === 'disabled'
+        ? 'not-configured'
+        : 'error';
+    recordRankFallback(reason);
+    return base;
+  }
 
-  if (okCount === 0) return base;
+  const scoreByRecord = outcome.value;
+  const okCount = Object.keys(scoreByRecord).length;
   const reranked = shortlist
-    .map((record, index) => ({ record, index, score: scores.get(record.id) }))
+    .map((record, index) => ({
+      record,
+      index,
+      score: typeof scoreByRecord[record.id] === 'number' ? { noul: scoreByRecord[record.id] } : undefined,
+    }))
     .sort((a, b) => {
       if (a.score && b.score && b.score.noul !== a.score.noul) return b.score.noul - a.score.noul;
       if (a.score && !b.score) return -1;
@@ -316,6 +352,16 @@ export async function selectMaterialsRanked(options: MaterialSelectionRankedOpti
     .map((item) => item.record);
   const selected = reranked.slice(0, base.selected.length).map((record) => record);
   const rest = reranked.slice(base.selected.length);
+  recordGateTelemetry(gateVerdict({
+    gate: 'material-selection-rank',
+    action: 'pass',
+    confidence: 1,
+    reason: 'decision-ranked',
+    provider: outcome.provider,
+    model: outcome.model,
+    latencyMs: outcome.latencyMs,
+    evidence: { shortlist: shortlist.length, scored: okCount },
+  }), { log: 'anomaly' });
   return {
     selected,
     omitted: [...rest, ...base.omitted.slice(shortlist.length)],

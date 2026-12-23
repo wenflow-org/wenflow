@@ -1,0 +1,142 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:469:kc-1a",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+  "messageId": 469,
+  "kcId": "kc-1a",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:17:22.940Z",
+  "a": {
+    "ok": true,
+    "ms": 6232,
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+    "rawCandidates": [
+      {
+        "messageId": 469,
+        "quoteText": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.6
+      },
+      {
+        "messageId": 469,
+        "quoteText": "系数为负时箭头反向，系数为零不参与。",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.65
+      },
+      {
+        "messageId": 471,
+        "quoteText": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.6
+      }
+    ],
+    "validated": [],
+    "rejected": [
+      {
+        "reason": "confidence-below-threshold",
+        "messageId": 469,
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "quoteText": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。"
+      },
+      {
+        "reason": "level-invalid",
+        "messageId": 469,
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "open_invite",
+        "quoteText": "系数为负时箭头反向，系数为零不参与。"
+      }
+    ],
+    "outOfUnit": [
+      {
+        "messageId": 471,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "quoteText": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。"
+      }
+    ]
+  },
+  "b": {
+    "ok": true,
+    "ms": 16139,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[{\"messageId\":469,\"quoteText\":\"因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向\",\"kcId\":\"kc-1a\",\"criterionId\":\"kc-1a.c1\",\"level\":\"near\",\"independence\":\"open_invite\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.72},{\"messageId\":469,\"quoteText\":\"系数为负时箭头反向，系数为零不参与\",\"kcId\":\"kc-1a\",\"criterionId\":\"kc-1a.c2\",\"level\":\"restate\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.85}]}",
+    "rawCandidates": [
+      {
+        "messageId": 469,
+        "quoteText": "因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.72
+      },
+      {
+        "messageId": 469,
+        "quoteText": "系数为负时箭头反向，系数为零不参与",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      }
+    ],
+    "validated": [
+      {
+        "key": "469:kc-1a:kc-1a.c1",
+        "messageId": 469,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+        "quoteText": "因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向",
+        "start": 15,
+        "end": 82,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.72,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "level-invalid",
+        "messageId": 469,
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "spontaneous",
+        "quoteText": "系数为负时箭头反向，系数为零不参与"
+      }
+    ],
+    "outOfUnit": []
+  }
+}

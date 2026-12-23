@@ -25,7 +25,7 @@ import {
 } from '../contract-closure-check';
 import { scanCoreFiles } from '../core-file-loader';
 import { loadOrchestrationFiles } from '../../field-routing/orchestration-file';
-import { SANDBOX_EXTRA_KEYS } from '../../agent-contract-view';
+import { SANDBOX_EXTRA_KEYS } from '../../agents/agent-contract-view';
 
 function core(partial: Partial<ClosureCoreLike> & { skillId: string }): ClosureCoreLike {
   return { fields: [], ...partial };

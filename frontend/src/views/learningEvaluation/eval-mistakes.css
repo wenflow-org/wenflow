@@ -1,0 +1,348 @@
+.evaluation-shell :deep(.section-title) {
+  font-size: calc(15px * var(--mk-fs-scale));
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 12px;
+}
+
+.evaluation-shell :deep(.section-content) {
+  font-size: calc(14px * var(--mk-fs-scale));
+  line-height: 1.8;
+  color: var(--muted);
+}
+
+.evaluation-shell :deep(.section-hint) {
+  font-size: calc(13px * var(--mk-fs-scale));
+  color: var(--muted);
+}
+
+.evaluation-shell :deep(.metrics-grid) {
+  gap: var(--wf-space-3);
+}
+
+.evaluation-shell :deep(.metrics-grid--three) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.evaluation-shell :deep(.metric-card) {
+  padding: 14px 16px;
+  border-radius: var(--wf-radius-lg);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
+}
+
+.evaluation-shell :deep(.metric-label) {
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.evaluation-shell :deep(.metric-badge) {
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: var(--wf-radius-pill);
+}
+
+.evaluation-shell :deep(.metric-card--good .metric-badge) {
+  background: var(--wf-color-success-bg);
+  color: var(--green);
+}
+
+.evaluation-shell :deep(.metric-card--normal .metric-badge) {
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  color: var(--blue-deep);
+}
+
+.evaluation-shell :deep(.metric-card--warn .metric-badge) {
+  background: color-mix(in srgb, var(--wf-color-danger) 8%, transparent);
+  color: var(--red);
+}
+
+.evaluation-shell :deep(.metric-value) {
+  font-size: calc(26px * var(--mk-fs-scale));
+  font-weight: 800;
+  color: var(--ink);
+  /* 标签与读数 6px 紧凑（2026-11-06）：原先 8px 且卡片被全局 text-align:center 拉成「标题居中、
+     读数在左下」的错位；对齐已在 CompletionCard 里显式锁定 text-align: left */
+  margin-top: 6px;
+}
+
+.evaluation-shell :deep(.knowledge-list) {
+  gap: 10px;
+}
+
+.evaluation-shell :deep(.knowledge-item) {
+  padding: 14px 16px;
+  border-radius: var(--wf-radius-lg);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
+}
+
+.evaluation-shell :deep(.knowledge-name) {
+  font-size: calc(14px * var(--mk-fs-scale));
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.evaluation-shell :deep(.knowledge-evidence) {
+  font-size: calc(13px * var(--mk-fs-scale));
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.evaluation-shell :deep(.ordered-list) {
+  font-size: calc(14px * var(--mk-fs-scale));
+  line-height: 1.75;
+  color: var(--muted);
+}
+
+.evaluation-shell :deep(.evaluation-line) {
+  font-size: calc(14px * var(--mk-fs-scale));
+  line-height: 1.75;
+  color: var(--muted);
+}
+
+.evaluation-shell :deep(.advisory-section) {
+  border-radius: var(--wf-radius-lg);
+}
+
+.evaluation-shell :deep(.completion-actions) {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  gap: 10px;
+}
+
+.evaluation-transcript-card {
+  padding: 24px 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-xl);
+  background: var(--surface);
+  display: grid;
+  /* minmax(0,1fr)：宽表格 max-content 撑破链的中间层（P0，根因注释见 .evaluation-transcript-list） */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.evaluation-transcript-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--wf-space-4);
+}
+
+.evaluation-transcript-card__kicker {
+  margin: 0 0 6px;
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 600;
+  color: var(--blue-deep);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.evaluation-transcript-card__head h2 {
+  margin: 0;
+  font-size: calc(22px * var(--mk-fs-scale));
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.evaluation-transcript-card__intro {
+  min-width: 0;
+}
+
+.evaluation-transcript-card__sub {
+  margin: 5px 0 0;
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.evaluation-transcript-card__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.evaluation-transcript-card__stats span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
+  border-radius: var(--wf-radius-pill);
+  background: color-mix(in srgb, var(--blue) 5%, var(--surface));
+  color: var(--blue-deep);
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+}
+
+.evaluation-transcript-list {
+  display: grid;
+  /* minmax(0,1fr)（2026-11-05 UX 审计 P0）：缺省 auto 轨道按 max-content 取宽，讲解消息里的
+     markdown 表格（width:max-content）会把整条轨道撑到 534px，连带页头/结算卡一起横向溢出
+     （402 视口实测 scrollWidth=600，正文右切、导出按钮出屏）。0 下限把轨道钳回容器宽，
+     表格自身的 display:block+overflow:auto 随即在容器内横向滚动而不是撑破页面。 */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+/* 课堂阶段锚点：只在开场/白板出现/检查点/收束四个真实节点出现，避免每条消息都加标签 */
+.evaluation-transcript-stage {
+  display: flex;
+  align-items: center;
+  gap: var(--wf-space-2);
+  margin: 8px 0 -2px 42px;
+  font-size: var(--mk-fs-micro);
+  color: var(--muted);
+}
+
+.evaluation-transcript-stage__dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 10%, transparent);
+}
+
+.evaluation-transcript-stage__label {
+  font-weight: 700;
+  color: var(--blue-deep);
+  letter-spacing: 0.03em;
+}
+
+/* 折叠开关（2026-11-06 走查）：此前是卡内一根 100% 满宽、亮蓝描边的长条按钮——比页面任何
+   按钮都抢戏，而且和卡头那颗静态「N 条记录」胶囊说的是同一件事。现在合并进卡头右上角，
+   做成一颗轻量小按钮（数量即入口；2026-12-16 设计契约：按钮走 8px 控件档，不再 pill）。
+   选择器带卡片类是因为 v2 的按钮 reset
+   （.v2-page button:where(...)，权重 0-1-1）比单类选择器更高。 */
+.evaluation-transcript-card .evaluation-transcript-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
+}
+
+.evaluation-transcript-card .evaluation-transcript-toggle:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--blue) 35%, transparent);
+  color: var(--blue-deep);
+}
+
+.evaluation-transcript-card .evaluation-transcript-toggle:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+.evaluation-transcript-card .evaluation-transcript-toggle:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.evaluation-transcript-toggle__caret {
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+  transition: transform 180ms ease;
+}
+
+.evaluation-transcript-toggle__caret.is-open {
+  transform: rotate(180deg);
+}
+
+/* 导出图片时隐藏开关：报告成品里不该出现交互控件（打印同理，见 @media print） */
+.evaluation-shell.is-exporting .evaluation-transcript-toggle {
+  display: none;
+}
+
+/* 课堂回看的消息行（2026-11-24）：从「整块卡片列表」改成双人对话结构——
+   头像在气泡外、教师靠左、学生靠右；气泡本身才承载底色与描边。这样长讲解仍是
+   通栏宽度，学生短答也不会被拉成一整张卡。 */
+.evaluation-transcript-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.evaluation-transcript-item--assistant {
+  justify-self: start;
+}
+
+.evaluation-transcript-item--user {
+  justify-self: end;
+  flex-direction: row-reverse;
+  max-width: min(100%, 720px);
+}
+
+/* 伴学单独发言（peer 标记行）：气泡换成蓝底，头像也标“伴”，回看时能认出这是伴学说的 */
+.evaluation-transcript-item--peer .evaluation-transcript-item__main {
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+  border-color: color-mix(in srgb, var(--blue) 20%, var(--line));
+}
+
+.evaluation-transcript-avatar {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  margin-top: 17px;
+  border-radius: var(--wf-radius-md);
+  display: grid;
+  place-items: center;
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 800;
+  line-height: 1;
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 9%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
+}
+
+.evaluation-transcript-avatar--user {
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--blue) 22%, var(--line));
+}
+
+.evaluation-transcript-avatar--peer {
+  background: color-mix(in srgb, var(--blue) 7%, var(--surface));
+}
+
+.evaluation-transcript-avatar--checkpoint {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--green) 20%, var(--line));
+}
+
+.evaluation-transcript-item__main {
+  display: grid;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-xs) var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xl);
+  background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
+}
+
+.evaluation-transcript-item--user .evaluation-transcript-item__main {
+  border-radius: var(--wf-radius-xl) var(--wf-radius-xs) var(--wf-radius-xl) var(--wf-radius-xl);
+  border-color: color-mix(in srgb, var(--blue) 22%, transparent);
+  background: color-mix(in srgb, var(--blue) 7%, var(--surface));
+}

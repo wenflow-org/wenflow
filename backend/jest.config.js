@@ -6,22 +6,27 @@ process.env.TZ = 'Asia/Shanghai';
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
-  roots: ['<rootDir>/src'],
+  // tools/ 收纳迁出 src 的实验与运维脚本（Phase 1.1）；其测试随之迁移，这里必须一并纳入
+  // 否则「移出去」会静默变成「不再跑」。
+  roots: ['<rootDir>/src', '<rootDir>/tools'],
   testMatch: ['**/__tests__/**/*.test.ts'],
   // 默认走快速 transform（isolatedModules，只转译、不做类型诊断）。ts-jest 的完整模式会在转译时
   // 逐文件做语义检查——冷缓存下实测 48 个 service 套件 1m55s → 37s（2026-12-05）。
-  // 类型信号不丢：源码的类型检查由 npm run typecheck（tsconfig.typecheck.json）承担，CI 的
-  // quality job 一直是这样分工的。要把测试文件也纳入类型检查时，用 JEST_FAST_TRANSFORM=0
-  // 退回完整模式——命令行下只有它会检查测试文件（tsconfig.build.json 的 exclude 把它们排除了）。
+  // 类型信号不丢：源码的类型检查由 npm run typecheck（tsconfig.typecheck.json）承担，测试文件的
+  // 类型检查由 npm run typecheck:tests（tsconfig.tests.json，strictNullChecks）承担，两者都挂在
+  // check:quality。JEST_FAST_TRANSFORM=0 仍可退回完整 transform 做逐文件诊断。
   transform: {
     '^.+\\.tsx?$': process.env.JEST_FAST_TRANSFORM === '0'
       ? 'ts-jest'
       : ['ts-jest', { isolatedModules: true, diagnostics: false }]
   },
+  // tools/ 的测试由 roots 正常执行，但覆盖率统计显式排除：tools 多为实验/运维 CLI 与一次性
+  // 评估脚本，纳入会把全局阈值稀释到产品代码覆盖率之外；如未来决定纳入需单独评审并调整阈值。
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.d.ts',
-    '!src/**/*.test.ts'
+    '!src/**/*.test.ts',
+    '!tools/**'
   ],
   // 防劣化门槛（2026-09 审计接入）：按当时实测 49.69/37.91/48.3/50.45 略降设置，
   // 只允许上调、不允许为过 CI 下调。

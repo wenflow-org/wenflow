@@ -2,7 +2,7 @@
 // 挂载: /api/admin/export
 // 功能：用户 / 执行日志 / 教学会话 / 反馈 / 目标对话 / 审计日志 导出为 CSV
 import express, { Request, Response } from 'express';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import {
   listExportUsers,
   listExportAgentLogs,
@@ -12,9 +12,10 @@ import {
   listExportAuditLogs,
 } from '../../services/admin/export.repo';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { createAuditLog } from '../../services/audit-log.service';
+import { createAuditLog } from '../../services/platform/audit-log.service';
 import { logger } from '../../utils/logger';
 import { buildRealUserWhere } from '../../utils/test-account';
+import { ForbiddenError } from '../../core/app-error';
 
 const router = express.Router();
 
@@ -94,11 +95,11 @@ function writeExportAudit(
   });
 }
 
-router.get('/users', async (req: Request, res: Response) => {
+router.get('/users', async (req: Request, res: Response, next) => {
   const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const includeTest = String(req.query.includeTest || '') === 'true';
     /* 审核 #157：脚注承诺「排除虚拟学习者与测试账号」，但原实现只排 isVirtualLearner——
@@ -106,9 +107,9 @@ router.get('/users', async (req: Request, res: Response) => {
        2026-12-05 口径走查：本条注释当时写着「改用 buildRealUserWhere()」，但代码实际仍是
        buildNonVirtualUserWhere——注释承诺的排除从未生效，CSV 里混着 66 个测试账号。
        现在按注释落地：与统计口径同源（buildRealUserWhere），deletedAt 叠加在外层。 */
-    const where: any = includeTest
+    const where: Parameters<typeof listExportUsers>[0] = includeTest
       ? { deletedAt: null }
-      : await buildRealUserWhere({ deletedAt: null });
+      : await buildRealUserWhere({ deletedAt: null }) as Parameters<typeof listExportUsers>[0];
 
     const users = await listExportUsers(where, MAX_ROWS);
 
@@ -120,17 +121,17 @@ router.get('/users', async (req: Request, res: Response) => {
       users.map((u) => [u.id, u.name, u.email, u.role, u.isAdmin ? '是' : '否', u.isVirtualLearner ? '是' : '否', u.xp, u.currentLevel, u.createdAt.toISOString(), u.lastLoginAt?.toISOString() || ''])
     );
     sendCsv(res, `users-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出用户失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 
-router.get('/agent-logs', async (req: Request, res: Response) => {
+router.get('/agent-logs', async (req: Request, res: Response, next) => {
   const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const limit = Math.min(MAX_ROWS, Math.max(1, Number(req.query.limit) || 1000));
     const logs = await listExportAgentLogs(limit);
@@ -141,17 +142,17 @@ router.get('/agent-logs', async (req: Request, res: Response) => {
       logs.map((l) => [l.id, l.agentId, l.userId, l.sourceEntry, l.traceId || '', l.success ? '是' : '否', l.durationMs, l.errorCode || '', l.errorCategory || '', l.error || '', l.model || '', l.promptTokens ?? '', l.completionTokens ?? '', l.calledAt.toISOString()])
     );
     sendCsv(res, `agent-logs-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出执行日志失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 
-router.get('/teaching-sessions', async (req: Request, res: Response) => {
+router.get('/teaching-sessions', async (req: Request, res: Response, next) => {
   const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const sessions = await listExportTeachingSessions(MAX_ROWS);
     writeExportAudit(req, 'teaching-sessions', 'teaching-session', {}, sessions.length, startedAt);
@@ -161,17 +162,17 @@ router.get('/teaching-sessions', async (req: Request, res: Response) => {
       sessions.map((s) => [s.id, s.userId, s.taskId, s.subject, s.topic, s.taskType, s.mode, s.status, s.duration ?? '', s.startTime.toISOString(), s.endTime?.toISOString() || ''])
     );
     sendCsv(res, `teaching-sessions-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出教学会话失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 
-router.get('/feedback', async (req: Request, res: Response) => {
+router.get('/feedback', async (req: Request, res: Response, next) => {
   const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const items = await listExportFeedback(MAX_ROWS);
     writeExportAudit(req, 'feedback', 'feedback', {}, items.length, startedAt);
@@ -181,17 +182,17 @@ router.get('/feedback', async (req: Request, res: Response) => {
       items.map((f) => [f.id, f.userId, f.sessionId, f.agentId, f.rating, f.difficulty ?? '', f.comment || '', f.status, f.createdAt.toISOString()])
     );
     sendCsv(res, `feedback-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出反馈失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 
-router.get('/goal-conversations', async (req: Request, res: Response) => {
+router.get('/goal-conversations', async (req: Request, res: Response, next) => {
   const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const items = await listExportGoalConversations(MAX_ROWS);
     writeExportAudit(req, 'goal-conversations', 'goal-conversation', {}, items.length, startedAt);
@@ -201,16 +202,16 @@ router.get('/goal-conversations', async (req: Request, res: Response) => {
       items.map((g) => [g.id, g.userId, g.status, g.stage, g.description || '', g.createdAt.toISOString(), g.updatedAt.toISOString()])
     );
     sendCsv(res, `goal-conversations-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出目标对话失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 
-router.get('/audit-logs', async (req: Request, res: Response) => {
+router.get('/audit-logs', async (req: Request, res: Response, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const limit = Math.min(MAX_ROWS, Math.max(1, Number(req.query.limit) || 2000));
     const logs = await listExportAuditLogs(limit);
@@ -220,9 +221,9 @@ router.get('/audit-logs', async (req: Request, res: Response) => {
       logs.map((l) => [l.id, l.adminName || '', l.action, l.targetType || '', l.targetId || '', l.method, l.path, l.statusCode, l.success ? '是' : '否', l.ip || '', l.durationMs ?? '', l.createdAt.toISOString()])
     );
     sendCsv(res, `audit-logs-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出审计日志失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 

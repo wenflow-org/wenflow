@@ -78,17 +78,20 @@ export interface LayeredViewInsets {
  * 这里只算**一个**缩放系数：装得下就保持自然间距（上限 1），装不下就等比缩小；
  * 再把取景盒居中放进可用区。这样 viewW / viewH === dataW / dataH，ECharts 的
  * 两轴缩放恒等。单层 / 单行时数据跨度为 0（ECharts 会把该轴扩成 2），同口径处理。
+ * maxScale 默认 1；≥2560 的稀疏图由调用方传入 >1 放大取景盒（仍等比 contain）。
  */
 export function fitLayeredView(
   span: { width: number; height: number },
   avail: { width: number; height: number },
-  base: LayeredViewInsets
+  base: LayeredViewInsets,
+  maxScale = 1
 ): LayeredViewInsets {
   const dataW = span.width > 0 ? span.width : 2
   const dataH = span.height > 0 ? span.height : 2
   const roomW = Math.max(0, avail.width)
   const roomH = Math.max(0, avail.height)
-  const scale = Math.min(1, roomW / dataW, roomH / dataH)
+  const cap = Number.isFinite(maxScale) && maxScale > 1 ? maxScale : 1
+  const scale = Math.min(cap, roomW / dataW, roomH / dataH)
   const extraX = Math.max(0, roomW - dataW * scale) / 2
   const extraY = Math.max(0, roomH - dataH * scale) / 2
   return {

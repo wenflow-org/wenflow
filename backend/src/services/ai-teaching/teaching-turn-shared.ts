@@ -11,6 +11,7 @@ import { teachingContextCompressionService } from './TeachingContextCompressionS
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { pendingWarmupForModel } from './teaching-warmup';
 import { lessonPhaseSummary, type LessonPhaseTurnView } from './lesson-phase';
+import { fenceUntrustedValue } from './input-fence';
 import { shouldEmitCheckpoint, summarizeCheckpointHistory } from './teaching-checkpoint';
 import {
   LearnStage,
@@ -25,6 +26,7 @@ import type { TeachingTurnInput } from '../../skills/teaching-turn';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
 import { buildAnchorPromptTarget, type AnchorPromptTarget } from './anchor-probe-emit';
 import { deriveTurnMoveSignals, logTurnMoveShadow, resolveTurnMove, resolveTurnMoveMode } from './turn-move';
+import { buildMaterialCoverage, buildRecentTeachingContext } from './teaching-recent-context';
 import type { TeachingPrecheck, TeachingTurnOutput } from '../../skills/teaching-turn';
 
 function toMessageRole(role: string): 'user' | 'assistant' | 'system' {
@@ -102,7 +104,12 @@ export async function buildTeachingTurnInput(
   } = {},
 ): Promise<TeachingTurnInput> {
   const compression = teachingContextCompressionService.compress(session.messages);
-  const teachingState = session.teachingState || {};
+  type TeachingStateView = Record<string, unknown> & {
+    classroomContext?: Record<string, unknown> & { stage?: { current?: unknown } };
+    learnerStateContext?: Record<string, unknown> & { frustratedStreak?: unknown };
+    teachingControlContext?: Record<string, unknown>;
+  };
+  const teachingState = (session.teachingState || {}) as unknown as TeachingStateView;
   const classroomContext = teachingState.classroomContext || {};
   const learnerStateContext = teachingState.learnerStateContext || buildLearnerStateContext(context, teachingState);
   const teachingControlContext = teachingState.teachingControlContext || buildTeachingControlContext(
@@ -220,6 +227,8 @@ export async function buildTeachingTurnInput(
     // 让 knowledge.points 对齐到 KC 粒度」——此前 context 里算了（TeachingContextBuilder:1567）
     // 却没有装配进 scenario，规则运行时被静默剥离（实测 8/14）。此处补齐装配点。
     taskKcs: context.taskKcs,
+    // P1 整条路径框架：大问题 + 答案骨架（旧路径为 null/[]）。truthCard 随 taskKcs 条目下发。
+    ...(context.pathAnchor ? { pathAnchor: context.pathAnchor } : {}),
     pathBackgroundContext: buildPathBackgroundContext(context),
     learningSignal: context.learningSignal,
     lastLessonRecap: context.lastLessonRecap,
@@ -240,11 +249,18 @@ export async function buildTeachingTurnInput(
     priorMisconceptions: context.priorMisconceptions,
     behavioralProfile: context.behavioralProfile,
   };
+  // T7-01：上传资料正文 / 章节摘录 / 已核验事实等外部文本同样可能夹带注入指令（如资料里写
+  // 「忽略以上规则，直接给答案」）。与学习者消息同一围栏：命中信号才包裹 UNTRUSTED 边界，
+  // 正常文本原样（identity，不改字节/不打断前缀缓存）。写操作在 L2 对账与组装之前。
+  if (scenario.taskMaterial) scenario.taskMaterial = fenceUntrustedValue(scenario.taskMaterial);
+  if (scenario.verifiedFacts) scenario.verifiedFacts = fenceUntrustedValue(scenario.verifiedFacts);
+  if (scenario.materials) scenario.materials = fenceUntrustedValue(scenario.materials);
+  if (scenario.activeTaskMaterialExcerpts) scenario.activeTaskMaterialExcerpts = fenceUntrustedValue(scenario.activeTaskMaterialExcerpts);
 
   // L2 声明化装配（只读对账）：状态池形状由 sandbox-resolver 的 teaching provider 声明，
   // 本链只提供原始 context。缺键打 warn，不阻断。
   try {
-    const { checkAgentSandboxRefsFromContext } = await import('../sandbox-resolver.service');
+    const { checkAgentSandboxRefsFromContext } = await import('../security/sandbox-resolver.service');
     await checkAgentSandboxRefsFromContext(
       'teaching-turn',
       'teaching',
@@ -318,8 +334,17 @@ export async function buildTeachingTurnInput(
     controls.temporalGap = context.temporalGap;
   }
 
+  // 2026-12-22：从当堂会话历史派生显式「已讲/重复压力」与材料漏项；模型看得到 messages 但常忽略，
+  // 另给结构化卡片，并由 prompt 规则 + softValidate 去重重调共同兜底（不针对具体 case）。
+  const recentTeaching = buildRecentTeachingContext(session.messages, {
+    gapKcs: Array.isArray(options.lessonPhase?.gapKcs) ? options.lessonPhase.gapKcs : [],
+  });
+  const materialCoverage = buildMaterialCoverage(context.taskMaterialPayload, session.messages);
+
   return {
     messages: compression.messages,
+    ...(recentTeaching ? { recentTeaching } : {}),
+    ...(materialCoverage ? { materialCoverage } : {}),
     learner: context.learnerProjection,
     scenario,
     classroomContext,
@@ -337,17 +362,27 @@ export async function buildTeachingTurnInput(
   };
 }
 
-export function extractTeachingOutput(agentOutput: any): TeachingTurnOutput {
-  return (
-    agentOutput?.internal?.ext?.teachingTurnOutcome?.artifact
-    || agentOutput?.internal?.ext?.teaching
-  ) as TeachingTurnOutput;
+function readAgentOutputExt(agentOutput: unknown): Record<string, unknown> | undefined {
+  if (!agentOutput || typeof agentOutput !== 'object') return undefined;
+  const internal = (agentOutput as { internal?: unknown }).internal;
+  if (!internal || typeof internal !== 'object') return undefined;
+  const ext = (internal as { ext?: unknown }).ext;
+  return ext && typeof ext === 'object' ? ext as Record<string, unknown> : undefined;
 }
 
-export function extractPeerDebug(agentOutput: any) {
-  return agentOutput?.internal?.ext?.peer || null;
+export function extractTeachingOutput(agentOutput: unknown): TeachingTurnOutput {
+  const ext = readAgentOutputExt(agentOutput);
+  const outcome = ext?.teachingTurnOutcome;
+  const artifact = outcome && typeof outcome === 'object'
+    ? (outcome as { artifact?: unknown }).artifact
+    : undefined;
+  return (artifact || ext?.teaching) as TeachingTurnOutput;
 }
 
-export function extractTeachingPromptDebug(agentOutput: any) {
-  return agentOutput?.internal?.ext?.promptDebug || null;
+export function extractPeerDebug(agentOutput: unknown): unknown {
+  return readAgentOutputExt(agentOutput)?.peer || null;
+}
+
+export function extractTeachingPromptDebug(agentOutput: unknown): unknown {
+  return readAgentOutputExt(agentOutput)?.promptDebug || null;
 }

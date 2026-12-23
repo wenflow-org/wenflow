@@ -6,12 +6,75 @@ import { logger } from '../../utils/logger';
 import { conceptRegistryService } from '../learner/concept-registry.service';
 import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 import { sanitizeUserFacingText } from '../learning/user-facing-text';
-import type { TeachingScenarioContext } from './teaching-context-types';
+import type { PathSceneFraming } from '../learning/learning.types';
+import { normalizeTruthCard } from '../../core/truth-card';
+import type { TeachingPathAnchor, TeachingScenarioContext, TeachingTaskKc } from './teaching-context-types';
 
-export function parseJsonSafe(raw: string | null | undefined): any {
+interface CognitiveCoreSection {
+  coreConcepts?: unknown;
+  bigQuestion?: unknown;
+  skeleton?: unknown;
+  [key: string]: unknown;
+}
+
+interface ParsedPathPromptTemplate extends Record<string, unknown> {
+  sceneFraming?: PathSceneFraming | null;
+  normalizedInput?: unknown;
+  normalizedInputSnapshot?: unknown;
+  cognitiveCore?: CognitiveCoreSection | null;
+  kcAnnotation?: Record<string, unknown> | null;
+  misconceptionHints?: Record<string, unknown> | null;
+  materialRefs?: Record<string, unknown> | null;
+  taskMaterials?: Record<string, unknown> | null;
+  pathTopology?: unknown;
+}
+
+interface TeachingTaskLike {
+  id?: unknown;
+  title?: unknown;
+  linkedConceptId?: unknown;
+  coreConcept?: unknown;
+  linkedConceptName?: unknown;
+  knowledgeType?: unknown;
+  taskType?: unknown;
+  transferable?: unknown;
+  description?: unknown;
+  milestones?: {
+    goal?: unknown;
+    title?: unknown;
+  } | null;
+}
+
+interface TeachingMilestoneLike {
+  goal?: unknown;
+  title?: unknown;
+}
+
+interface TeachingPathLike {
+  aiPromptTemplate?: string | null;
+}
+
+interface TaskKcLinkRecord {
+  taskId?: unknown;
+  taskTitle?: unknown;
+  linkedKCs?: unknown;
+  linkedKC?: unknown;
+  kcIds?: unknown;
+  linkedKcIds?: unknown;
+  kcs?: unknown;
+}
+
+interface KcGraphRecord {
+  nodes?: unknown;
+  edges?: unknown;
+}
+
+export type ResolvedTaskKc = TeachingTaskKc;
+
+export function parseJsonSafe(raw: unknown): unknown {
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw as string);
   } catch {
     return null;
   }
@@ -19,28 +82,30 @@ export function parseJsonSafe(raw: string | null | undefined): any {
 
 export function parsePathSummary(raw: string | null | undefined): string | null {
   const parsed = parseJsonSafe(raw);
-  const summary = parsed?.summary;
+  const summary = parsed && typeof parsed === 'object'
+    ? (parsed as { summary?: unknown }).summary
+    : undefined;
   return typeof summary === 'string' && summary.trim() ? summary.trim() : null;
 }
 
-export function parsePathPromptTemplate(raw: string | null | undefined): any {
+export function parsePathPromptTemplate(raw: string | null | undefined): ParsedPathPromptTemplate | null {
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed as ParsedPathPromptTemplate : null;
   } catch {
     return null;
   }
 }
 
-export function normalizeConcept(value: string | null | undefined): string | null {
+export function normalizeConcept(value: unknown): string | null {
   if (!value || typeof value !== 'string') return null;
   const normalized = value.trim().replace(/\s+/g, ' ');
   return normalized || null;
 }
 
 export function dedupeConcepts(values: Array<string | null | undefined>): string[] {
-  return Array.from(new Set(values.map((value) => normalizeConcept(value)).filter(Boolean) as string[]));
+  return Array.from(new Set(values.map((value) => normalizeConcept(value)).filter((value): value is string => value !== null)));
 }
 
 /**
@@ -59,41 +124,104 @@ function taskTitleKey(value: unknown): string | null {
 }
 
 /** 契约是 linkedKCs，但实测弱模型/漂移模型会写成 linkedKC / kcIds / linkedKcIds / kcs（2026-09-22 / 2026-11-18）。 */
-function linkedKcIdsOf(link: any): unknown[] {
+function linkedKcIdsOf(link: unknown): unknown[] {
   if (!link || typeof link !== 'object') return [];
-  if (Array.isArray(link.linkedKCs)) return link.linkedKCs;
-  if (Array.isArray(link.linkedKC)) return link.linkedKC;
-  if (Array.isArray(link.kcIds)) return link.kcIds;
-  if (Array.isArray(link.linkedKcIds)) return link.linkedKcIds;
-  if (Array.isArray(link.kcs)) return link.kcs;
+  const record = link as Record<string, unknown>;
+  if (Array.isArray(record.linkedKCs)) return record.linkedKCs;
+  if (Array.isArray(record.linkedKC)) return record.linkedKC;
+  if (Array.isArray(record.kcIds)) return record.kcIds;
+  if (Array.isArray(record.linkedKcIds)) return record.linkedKcIds;
+  if (Array.isArray(record.kcs)) return record.kcs;
   return [];
 }
 
-function parsePathPromptTemplateCore(path: any) {
+function parsePathPromptTemplateCore(path: TeachingPathLike | null | undefined): CognitiveCoreSection | null {
   const promptTemplate = parsePathPromptTemplate(path?.aiPromptTemplate);
   // #9 退役：统一读 cognitiveCore（旧数据需先跑 scripts/migrate-cognitive-core.ts 迁移）
   return promptTemplate?.cognitiveCore || null;
 }
 
+/**
+ * 整条路径的大问题 / 答案骨架（P1）：读 `aiPromptTemplate.cognitiveCore.bigQuestion/skeleton`。
+ * 旧路径没有这两个键（或载荷脏）时返回 `{ bigQuestion: null, skeleton: [] }`，不抛错、不臆造。
+ */
+export function resolvePathAnchorFromPath(path: TeachingPathLike | null | undefined): TeachingPathAnchor {
+  const cognitiveCore = parsePathPromptTemplateCore(path);
+  const bigQuestion = normalizeConcept(cognitiveCore?.bigQuestion);
+  const skeleton = (Array.isArray(cognitiveCore?.skeleton) ? cognitiveCore.skeleton : [])
+    .map((item) => normalizeConcept(typeof item === 'string' ? item : null))
+    .filter((item): item is string => !!item)
+    .slice(0, 5);
+  return { bigQuestion, skeleton };
+}
+
+interface ConceptKcRecord {
+  conceptId?: unknown;
+  kcId?: unknown;
+  name?: unknown;
+  shortLabel?: unknown;
+  claim?: unknown;
+  taxonomy?: unknown;
+  truthCard?: unknown;
+  [key: string]: unknown;
+}
+
+/**
+ * 按 kcId 索引 `kcAnnotation.conceptKcs[].kcs[]`（P1 truthCard 的权威来源）。
+ * - conceptId 优先取父组 `conceptKcs[].conceptId`，缺失再取 KC 自身；
+ * - 兼容旧 v1 扁平形态（conceptKcs 项本身即 KC 对象，无 kcs[]）。
+ */
+function indexConceptKcs(annotation: { conceptKcs?: unknown }): Map<string, ConceptKcRecord> {
+  const out = new Map<string, ConceptKcRecord>();
+  for (const group of Array.isArray(annotation.conceptKcs) ? annotation.conceptKcs : []) {
+    if (!group || typeof group !== 'object') continue;
+    const groupRecord = group as ConceptKcRecord & { kcs?: unknown };
+    const groupConceptId = normalizeConcept(groupRecord.conceptId);
+    const kcs = Array.isArray(groupRecord.kcs)
+      ? groupRecord.kcs
+      : (typeof groupRecord.kcId === 'string' ? [groupRecord] : []);
+    for (const kc of kcs) {
+      if (!kc || typeof kc !== 'object') continue;
+      const kcRecord = kc as ConceptKcRecord;
+      const kcId = normalizeConcept(kcRecord.kcId);
+      if (!kcId || out.has(kcId)) continue;
+      out.set(kcId, { ...kcRecord, conceptId: groupConceptId || normalizeConcept(kcRecord.conceptId) });
+    }
+  }
+  return out;
+}
+
 /** 从 kcAnnotation.taskKcLinks 解析当前任务的细粒度知识组件（KC）列表（path-kc-mapping 下游激活 3b） */
-export function resolveTaskKcsFromPath(task: any, path: any): Array<{ kcId: string; name: string; taxonomy: string }> {
+export function resolveTaskKcsFromPath(
+  task: TeachingTaskLike,
+  path: TeachingPathLike | null | undefined,
+): ResolvedTaskKc[] {
   try {
-    const template = path?.aiPromptTemplate ? JSON.parse(path.aiPromptTemplate) : {};
-    const kcAnnotation = template?.kcAnnotation;
+    const template: unknown = path?.aiPromptTemplate ? JSON.parse(path.aiPromptTemplate) : {};
+    const kcAnnotation = template && typeof template === 'object'
+      ? (template as { kcAnnotation?: unknown }).kcAnnotation
+      : undefined;
     if (!kcAnnotation || typeof kcAnnotation !== 'object') return [];
-    const taskKcLinks = Array.isArray(kcAnnotation.taskKcLinks) ? kcAnnotation.taskKcLinks : [];
+    const annotation = kcAnnotation as { taskKcLinks?: unknown; kcGraph?: unknown };
+    const taskKcLinks: unknown[] = Array.isArray(annotation.taskKcLinks) ? annotation.taskKcLinks : [];
     // 连接键优先用稳定键 subtasks.id（写侧落库时回填，见 stage-enrichment）；旧标注无 id 时回退标题。
     // 回退也必须**收集全部同键链接**而非取首条——同一标题的不同任务各有一条链接，
     // `find` 取首条会把别的任务的 KC 挂到本任务上（静默挂错，比丢失更难发现）。
     const taskIdKey = normalizeConcept(typeof task?.id === 'string' ? task.id : null);
     const matchedById = taskIdKey
-      ? taskKcLinks.filter((link: any) => normalizeConcept(typeof link?.taskId === 'string' ? link.taskId : null) === taskIdKey)
+      ? taskKcLinks.filter((link) => {
+        const record = link as TaskKcLinkRecord | null | undefined;
+        return normalizeConcept(typeof record?.taskId === 'string' ? record.taskId : null) === taskIdKey;
+      })
       : [];
     const normalizedTaskTitle = taskTitleKey(task?.title);
     const matched = matchedById.length > 0
       ? matchedById
       : (normalizedTaskTitle
-        ? taskKcLinks.filter((link: any) => taskTitleKey(link?.taskTitle) === normalizedTaskTitle)
+        ? taskKcLinks.filter((link) => {
+          const record = link as TaskKcLinkRecord | null | undefined;
+          return taskTitleKey(record?.taskTitle) === normalizedTaskTitle;
+        })
         : []);
     // 同键多条时取并集（保序去重），不再只取首条
     const seenKc = new Set<string>();
@@ -107,26 +235,59 @@ export function resolveTaskKcsFromPath(task: any, path: any): Array<{ kcId: stri
       }
     }
     if (linkedKcIds.length === 0) return [];
-    const kcGraphNodes = Array.isArray(kcAnnotation.kcGraph?.nodes) ? kcAnnotation.kcGraph.nodes : [];
-    const resolved = linkedKcIds.map((kcId: any) => {
-      const node = kcGraphNodes.find((n: any) => normalizeConcept(n?.kcId) === normalizeConcept(kcId));
+    const kcGraph = annotation.kcGraph as KcGraphRecord | null | undefined;
+    const kcGraphNodes: unknown[] = Array.isArray(kcGraph?.nodes) ? kcGraph.nodes : [];
+    const kcDefs = indexConceptKcs(annotation as { conceptKcs?: unknown });
+    const resolved = linkedKcIds.map((kcId) => {
+      const normalizedKcId = normalizeConcept(kcId) || String(kcId || '');
+      const node = kcGraphNodes.find((candidate) => {
+        const record = candidate as { kcId?: unknown } | null | undefined;
+        return normalizeConcept(record?.kcId) === normalizeConcept(kcId);
+      });
+      const nodeRecord = node as { name?: unknown; shortLabel?: unknown; claim?: unknown; taxonomy?: unknown } | null | undefined;
+      const def = kcDefs.get(normalizedKcId);
+      // truthCard 身份由父组 conceptId + KC kcId 收口；未知/损坏的卡不进课堂，也不降级成假卡。
+      const truthCard = def
+        ? normalizeTruthCard(def.truthCard, {
+            conceptId: normalizeConcept(def.conceptId),
+            kcId: normalizedKcId,
+          })
+        : null;
+      const name = normalizeConcept(nodeRecord?.name)
+        || normalizeConcept(def?.name)
+        || normalizeConcept(truthCard?.name)
+        || '';
+      const taxonomy = normalizeConcept(nodeRecord?.taxonomy) || normalizeConcept(def?.taxonomy) || '';
+      const shortLabel = normalizeConcept(nodeRecord?.shortLabel)
+        || normalizeConcept(def?.shortLabel)
+        || normalizeConcept(truthCard?.shortLabel);
+      const claim = normalizeConcept(nodeRecord?.claim)
+        || normalizeConcept(def?.claim)
+        || normalizeConcept(truthCard?.claim);
+      // 只在有效 truthCard 存在时暴露 conceptId：旧路径（无 truthCard）保持原返回形状不变。
+      const conceptId = normalizeConcept(truthCard?.conceptId);
       return {
-        kcId: normalizeConcept(kcId) || String(kcId || ''),
-        name: normalizeConcept(node?.name) || '',
-        taxonomy: normalizeConcept(node?.taxonomy) || '',
+        kcId: normalizedKcId,
+        ...(conceptId ? { conceptId } : {}),
+        name,
+        ...(shortLabel ? { shortLabel } : {}),
+        ...(claim ? { claim } : {}),
+        taxonomy,
+        ...(truthCard ? { truthCard } : {}),
       };
-    }).filter((item: any) => item.kcId);
+    }).filter((item) => item.kcId);
 
     // 2026-12-11 审计修复：综合课有时把整条前置链（4~5 个 KC）都挂进了 linkedKCs，
     // 稀释单课焦点并压低结课覆盖率。当单课 KC > 3 且 kcGraph.edges 中存在同课内部前置边
     // （from → to 均在本课内）时，优先只保留汇点主测 KC（非同课内其他 KC 的纯前置）。
     if (resolved.length > 3) {
-      const edges = Array.isArray(kcAnnotation.kcGraph?.edges) ? kcAnnotation.kcGraph.edges : [];
+      const edges: unknown[] = Array.isArray(kcGraph?.edges) ? kcGraph.edges : [];
       const localSet = new Set(resolved.map((r) => r.kcId));
       const internalPrereqs = new Set<string>();
       for (const e of edges) {
-        const from = normalizeConcept(e?.from);
-        const to = normalizeConcept(e?.to);
+        const edgeRecord = e as { from?: unknown; to?: unknown } | null | undefined;
+        const from = normalizeConcept(edgeRecord?.from);
+        const to = normalizeConcept(edgeRecord?.to);
         if (from && to && from !== to && localSet.has(from) && localSet.has(to)) {
           internalPrereqs.add(from);
         }
@@ -142,25 +303,29 @@ export function resolveTaskKcsFromPath(task: any, path: any): Array<{ kcId: stri
   }
 }
 
-export function resolveTaskConceptFromPath(task: any, path: any): { id: string | null; name: string | null; description: string | null } {
-  const linkedConceptId = normalizeConcept((task as any).linkedConceptId || (task as any).coreConcept);
+export function resolveTaskConceptFromPath(task: TeachingTaskLike, path: TeachingPathLike | null | undefined): { id: string | null; name: string | null; description: string | null } {
+  const linkedConceptId = normalizeConcept(task.linkedConceptId || task.coreConcept);
   const cognitiveCore = parsePathPromptTemplateCore(path);
-  const concepts = Array.isArray(cognitiveCore?.coreConcepts) ? cognitiveCore.coreConcepts : [];
+  const concepts: unknown[] = Array.isArray(cognitiveCore?.coreConcepts) ? cognitiveCore.coreConcepts : [];
 
   if (linkedConceptId) {
-    const matched = concepts.find((concept: any) => normalizeConcept(concept?.id) === linkedConceptId);
+    const matched = concepts.find((concept) => {
+      const record = concept as { id?: unknown } | null | undefined;
+      return normalizeConcept(record?.id) === linkedConceptId;
+    });
     if (matched) {
+      const conceptRecord = matched as { id?: unknown; name?: unknown; description?: unknown };
       return {
-        id: normalizeConcept(matched.id),
-        name: normalizeConcept(matched.name),
-        description: normalizeConcept(matched.description)
+        id: normalizeConcept(conceptRecord.id),
+        name: normalizeConcept(conceptRecord.name),
+        description: normalizeConcept(conceptRecord.description)
       };
     }
   }
 
   return {
     id: linkedConceptId,
-    name: normalizeConcept((task as any).linkedConceptName) || linkedConceptId,
+    name: normalizeConcept(task.linkedConceptName) || linkedConceptId,
     description: null
   };
 }
@@ -206,7 +371,7 @@ export async function fetchGraphNeighbors(params: {
  */
 export function pickNeighboringConcepts(params: {
   graphNeighbors?: string[];
-  coreConcepts: any[];
+  coreConcepts: unknown[];
   currentConceptId: string | null;
   currentConceptName: string | null;
 }): string[] {
@@ -219,14 +384,15 @@ export function pickNeighboringConcepts(params: {
   if (graphNeighborList.length > 0) return graphNeighborList.slice(0, 3);
   return dedupeConcepts(
     coreConcepts
-      .filter((concept: any) => {
-        const conceptId = normalizeConcept(concept?.id);
-        const conceptName = normalizeConcept(concept?.name);
+      .filter((concept) => {
+        const record = concept as { id?: unknown; name?: unknown } | null | undefined;
+        const conceptId = normalizeConcept(record?.id);
+        const conceptName = normalizeConcept(record?.name);
         if (!conceptId && !conceptName) return false;
         return conceptId !== currentConceptId && conceptName !== currentConceptName;
       })
       .slice(0, 3)
-      .map((concept: any) => normalizeConcept(concept?.name))
+      .map((concept) => normalizeConcept((concept as { name?: unknown } | null | undefined)?.name))
   );
 }
 
@@ -256,9 +422,9 @@ export function pickPrerequisiteConcepts(
 }
 
 export function buildCognitiveFrame(params: {
-  task: any;
-  milestone: any;
-  path: any;
+  task: TeachingTaskLike;
+  milestone: TeachingMilestoneLike | null | undefined;
+  path: TeachingPathLike | null | undefined;
   resolvedConcept: { id: string | null; name: string | null; description: string | null };
   primaryConcepts: string[];
   prerequisiteConcepts: string[];
@@ -268,7 +434,7 @@ export function buildCognitiveFrame(params: {
 }) {
   const { task, milestone, path, resolvedConcept, primaryConcepts, prerequisiteConcepts, taskProfile, graphNeighbors } = params;
   const cognitiveCore = parsePathPromptTemplateCore(path);
-  const coreConcepts = Array.isArray(cognitiveCore?.coreConcepts) ? cognitiveCore.coreConcepts : [];
+  const coreConcepts: unknown[] = Array.isArray(cognitiveCore?.coreConcepts) ? cognitiveCore.coreConcepts : [];
   const currentConceptId = normalizeConcept(resolvedConcept.id);
   const currentConceptName = normalizeConcept(resolvedConcept.name);
   // 邻域来源优先级：① 概念图 1-hop（有语义依据）→ ② 旧行为（取前 3 个其它 coreConcept，任意切片）
@@ -318,8 +484,8 @@ export function buildCognitiveFrame(params: {
  * 取不到 KC 时回落任务自身的 canonical 概念（`coreConcept`/`linkedConceptName`，覆盖率 100%）。
  */
 export function buildTaskKnowledgeSeeds(params: {
-  task: any;
-  path: any;
+  task: TeachingTaskLike;
+  path: TeachingPathLike | null | undefined;
   resolvedConcept: { id: string | null; name: string | null; description: string | null };
 }): TeachingKnowledgePointState[] {
   const kcNames = resolveTaskKcsFromPath(params.task, params.path)
@@ -347,7 +513,7 @@ export function buildTaskKnowledgeSeeds(params: {
  * 那才是被填充的通道。
  */
 export function determineTaskMode(
-  task: any,
+  task: TeachingTaskLike,
   cognitiveFrame: { targetRelation: string | null },
 ): 'normal' | 'productiveFailure' {
   const isConceptual = task.knowledgeType === 'conceptual';
@@ -361,5 +527,3 @@ export function determineTaskMode(
 
 /** 真实侧长间隔阈值（天）：距上一节课达到该天数即视为"保留率下降"的长间隔回归。 */
 export const DEFAULT_TEMPORAL_LONG_GAP_DAYS = 14;
-
-

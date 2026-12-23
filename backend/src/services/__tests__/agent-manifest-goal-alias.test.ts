@@ -1,4 +1,4 @@
-import { getCanonicalAgentId, getAgentManifest } from '../agent-manifest.service'
+import { getCanonicalAgentId, getAgentManifest } from '../agents/agent-manifest.service'
 
 describe('goal-conversation alias (Phase 3)', () => {
   it('resolves bare goal-conversation to skill, not goal-agent', () => {

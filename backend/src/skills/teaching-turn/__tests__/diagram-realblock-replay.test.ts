@@ -1,9 +1,8 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 一次性诊断：真实块回放 */
 const mockCallPrompt = jest.fn();
 
 jest.mock('../../../composers/prompt-composer', () => ({ callPrompt: mockCallPrompt }));
 
-import { teachingTurnAgentHandler, type TeachingTurnInput } from '../index';
+import { teachingTurnAgentHandler, type TeachingTurnInput, type TeachingTurnOutput } from '../index';
 
 const input: TeachingTurnInput = {
   messages: [{ role: 'user', content: '把流程串给我看' }],
@@ -29,14 +28,14 @@ const REAL_DIAGRAM = {
 
 it('真实块回放：normalizeDiagram 应保留（不丢）', async () => {
   mockCallPrompt.mockReset();
-  mockCallPrompt.mockImplementation(async (spec: any) => ({
+  mockCallPrompt.mockImplementation(async (spec: { normalizeOutput: (parsed: unknown, input: TeachingTurnInput) => TeachingTurnOutput }) => ({
     success: true,
     output: spec.normalizeOutput({ ...basePayload, diagram: REAL_DIAGRAM }, input),
     runtimeEnvelope: null,
     debug: {},
   }));
   const output = await teachingTurnAgentHandler(input);
-  const teaching = (output.internal?.ext as any)?.teaching;
+  const teaching = output.internal?.ext?.teaching as TeachingTurnOutput;
   // eslint-disable-next-line no-console
   console.log('diagram kept:', !!teaching.diagram, '| engine:', teaching.diagram?.engine, '| codeLen:', teaching.diagram?.code?.length);
   expect(teaching.diagram).toBeTruthy();

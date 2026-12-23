@@ -15,11 +15,9 @@ import type { MaterialExtractionDraft, MaterialExtractionRequest, MaterialExtrac
 // File-as-Truth：从编译产物加载 systemPrompt，避免代码内嵌第二份 prompt 导致双源漂移
 export const MATERIAL_COLLECTOR_PROMPT = loadPromptFile('skill:path-material-collect')?.systemPrompt || '';
 
-// 载荷形状经 normalizeOutput 收敛为 MaterialExtractionDraft，此处 any 为类型桥（改 unknown 会破坏下游推断）
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function asRecord(value: unknown): Record<string, any> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, any>) : {};
+// 载荷形状经 normalizeOutput 收敛为 MaterialExtractionDraft，字段按契约类型断言（运行时仍由后处理兜底）
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 /**
@@ -62,25 +60,28 @@ export function createPromptExtractor(): MaterialExtractor {
       coerceParsedForContract: (parsed) => coerceCollectorParsed(parsed),
       normalizeOutput: (parsed) => {
         const obj = asRecord(parsed);
+        const pack = asRecord(obj.pack);
+        const sections = Array.isArray(obj.sections)
+          ? obj.sections
+          : Array.isArray(pack.sections)
+            ? pack.sections
+            : null;
+        const keyPoints = Array.isArray(obj.keyPoints)
+          ? obj.keyPoints
+          : Array.isArray(pack.keyPoints)
+            ? pack.keyPoints
+            : null;
         return {
-          status: obj.status,
-          title: obj.title ?? asRecord(obj.pack).title ?? null,
-          publisher: obj.publisher ?? asRecord(obj.pack).publisher ?? null,
-          version: obj.version ?? asRecord(obj.pack).version ?? null,
-          license: obj.license ?? asRecord(obj.pack).license ?? null,
-          sourceTier: obj.sourceTier ?? asRecord(obj.pack).sourceTier ?? null,
-          tldr: obj.tldr ?? asRecord(obj.pack).tldr ?? null,
-          sections: Array.isArray(obj.sections)
-            ? obj.sections
-            : Array.isArray(asRecord(obj.pack).sections)
-              ? asRecord(obj.pack).sections
-              : null,
-          keyPoints: Array.isArray(obj.keyPoints)
-            ? obj.keyPoints
-            : Array.isArray(asRecord(obj.pack).keyPoints)
-              ? asRecord(obj.pack).keyPoints
-              : null,
-          notes: Array.isArray(obj.notes) ? obj.notes : null,
+          status: obj.status as MaterialExtractionDraft['status'],
+          title: (obj.title ?? pack.title ?? null) as MaterialExtractionDraft['title'],
+          publisher: (obj.publisher ?? pack.publisher ?? null) as MaterialExtractionDraft['publisher'],
+          version: (obj.version ?? pack.version ?? null) as MaterialExtractionDraft['version'],
+          license: (obj.license ?? pack.license ?? null) as MaterialExtractionDraft['license'],
+          sourceTier: (obj.sourceTier ?? pack.sourceTier ?? null) as MaterialExtractionDraft['sourceTier'],
+          tldr: (obj.tldr ?? pack.tldr ?? null) as MaterialExtractionDraft['tldr'],
+          sections: sections as MaterialExtractionDraft['sections'],
+          keyPoints: keyPoints as MaterialExtractionDraft['keyPoints'],
+          notes: (Array.isArray(obj.notes) ? obj.notes : null) as MaterialExtractionDraft['notes'],
         };
       },
       validateParsedOutput: (parsed) =>

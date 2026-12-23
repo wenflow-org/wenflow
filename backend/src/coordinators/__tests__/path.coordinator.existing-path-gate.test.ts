@@ -1,6 +1,7 @@
 /**
- * #227：既有路径的闸门（`pathCoordinator.runAsync` → `generate`）跑**真实**凭证解析
- * （`resolveGoalTriageEvidenceForPathId` 读桩掉的 DB）与**真实**闸门，只桩掉生成侧。
+ * #227：既有路径的闸门（`pathCoordinator.runAsync` → 入队 → `executeQueuedPathGeneration`）
+ * 跑**真实**凭证解析（`resolveGoalTriageEvidenceForPathId` 读桩掉的 DB）与**真实**闸门，
+ * 只桩掉生成侧与队列落库。
  *
  * 这是根因所在的唯一守卫：此前 `if (!input.existingPathId) assertPathGenerationAllowed(...)`
  * 让「带 existingPathId」整条跳过判定。本文件证明空壳路径（POST /paths 建、无 goal 产物）
@@ -8,8 +9,7 @@
  * 而携带服务端判定投影的路径照常生成。
  */
 const mockGenerateLearningPath = jest.fn();
-const mockRunBackgroundTask = jest.fn();
-const mockIsAccepting = jest.fn(() => true);
+const mockEnqueueBackgroundJob = jest.fn();
 const mockPathFindFirst = jest.fn();
 const mockGoalFindFirst = jest.fn();
 
@@ -17,12 +17,16 @@ jest.mock('../../services/learning/learning.service', () => ({
   __esModule: true,
   default: { generateLearningPath: mockGenerateLearningPath }
 }));
-jest.mock('../../services/background-task-tracker.service', () => ({
-  runBackgroundTask: mockRunBackgroundTask,
-  backgroundTaskTracker: { isAccepting: mockIsAccepting },
-  BackgroundTaskRejectedError: class BackgroundTaskRejectedError extends Error {}
+jest.mock('../../services/jobs/background-job.service', () => ({
+  __esModule: true,
+  NonRetryableBackgroundJobError: class NonRetryableBackgroundJobError extends Error {},
+  enqueueBackgroundJob: (...args: unknown[]) => mockEnqueueBackgroundJob(...args),
 }));
-jest.mock('../../services/agentConfig.service', () => ({
+jest.mock('../../services/jobs/background-job.context', () => ({
+  __esModule: true,
+  captureBackgroundJobContext: () => ({}),
+}));
+jest.mock('../../services/agents/agent-config.service', () => ({
   getPathAgentInputConfig: jest.fn()
 }));
 jest.mock('../../config/database', () => ({
@@ -37,6 +41,7 @@ jest.mock('../../utils/logger', () => ({
 }));
 
 import { pathCoordinator } from '../path.coordinator';
+import type { QueuedPathGenerationPayload } from '../path-generation.queue';
 import { MANUAL_PATH_PROMPT_TEMPLATE } from '../../services/learning/path-generation-gate';
 
 const WEDDING = '三个月后在婚礼上自弹自唱一首民谣吉他';
@@ -53,27 +58,30 @@ function pathRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function lastPayload(): QueuedPathGenerationPayload {
+  const calls = mockEnqueueBackgroundJob.mock.calls;
+  return (calls[calls.length - 1][0] as { payload: QueuedPathGenerationPayload }).payload;
+}
+
 describe('既有路径的闸门（#227）', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockIsAccepting.mockReturnValue(true);
+    mockEnqueueBackgroundJob.mockResolvedValue({ id: 'job-1' });
     mockGenerateLearningPath.mockResolvedValue({ id: 'path-1' });
     mockGoalFindFirst.mockResolvedValue(null);
   });
 
   it('空壳路径（无 goal 产物、无关联会话）→ GOAL_TRIAGE_REQUIRED，不进入 generation', async () => {
     mockPathFindFirst.mockResolvedValue(pathRow());
-    const onError = jest.fn().mockResolvedValue(undefined);
 
     pathCoordinator.runAsync(
-      { userId: 'user-1', description: WEDDING, existingPathId: 'lp_shell' },
-      { onError }
+      { userId: 'user-1', description: WEDDING, existingPathId: 'lp_shell' }
     );
 
-    const task = mockRunBackgroundTask.mock.calls[0][1];
-    await expect(task()).rejects.toThrow(/目标判定结论/);
+    await expect(
+      pathCoordinator.executeQueuedPathGeneration(lastPayload())
+    ).rejects.toThrow(/目标判定结论/);
     expect(mockGenerateLearningPath).not.toHaveBeenCalled();
-    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it('既有路径自带服务端判定投影 → 放行，照常进入 generation', async () => {
@@ -91,8 +99,7 @@ describe('既有路径的闸门（#227）', () => {
       { userId: 'user-1', description: 'TypeScript 学习', existingPathId: 'lp_goal' }
     );
 
-    const task = mockRunBackgroundTask.mock.calls[0][1];
-    await task();
+    await pathCoordinator.executeQueuedPathGeneration(lastPayload());
     expect(mockGenerateLearningPath).toHaveBeenCalledTimes(1);
   });
 
@@ -105,15 +112,14 @@ describe('既有路径的闸门（#227）', () => {
         },
       }),
     }));
-    const onError = jest.fn().mockResolvedValue(undefined);
 
     pathCoordinator.runAsync(
-      { userId: 'user-1', description: WEDDING, existingPathId: 'lp_shell' },
-      { onError }
+      { userId: 'user-1', description: WEDDING, existingPathId: 'lp_shell' }
     );
 
-    const task = mockRunBackgroundTask.mock.calls[0][1];
-    await expect(task()).rejects.toThrow(/这类目标当前不会生成学习路径/);
+    await expect(
+      pathCoordinator.executeQueuedPathGeneration(lastPayload())
+    ).rejects.toThrow(/这类目标当前不会生成学习路径/);
     expect(mockGenerateLearningPath).not.toHaveBeenCalled();
   });
 
@@ -139,8 +145,7 @@ describe('既有路径的闸门（#227）', () => {
       { userId: 'user-1', description: WEDDING, existingPathId: 'lp_shell' }
     );
 
-    const task = mockRunBackgroundTask.mock.calls[0][1];
-    await task();
+    await pathCoordinator.executeQueuedPathGeneration(lastPayload());
     expect(mockGenerateLearningPath).toHaveBeenCalledTimes(1);
   });
 });

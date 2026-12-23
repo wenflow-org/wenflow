@@ -1,6 +1,7 @@
 // 认证服务
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'crypto';
+import type { SignOptions } from 'jsonwebtoken';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import {
@@ -67,7 +68,7 @@ export class ResetTokenInvalidError extends Error {
 }
 
 class AuthService {
-  private JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+  private JWT_EXPIRES_IN: SignOptions['expiresIn'] = (process.env.JWT_EXPIRES_IN || '7d') as SignOptions['expiresIn'];
 
   constructor() {
     if (!process.env.JWT_SECRET) {
@@ -81,10 +82,11 @@ class AuthService {
   generateTokenPair(
     userId: string,
     name: string,
-    tokenVersion: number
+    tokenVersion: number,
+    sessionId?: string
   ): { accessToken: string; refreshToken: string } {
-    const accessToken = signAccessToken(userId, name, tokenVersion);
-    const refreshToken = signRefreshToken(userId, tokenVersion);
+    const accessToken = signAccessToken(userId, name, tokenVersion, sessionId);
+    const refreshToken = signRefreshToken(userId, tokenVersion, sessionId);
     return { accessToken, refreshToken };
   }
 
@@ -127,13 +129,15 @@ class AuthService {
         }
       });
 
-      // 生成 JWT
+      // 生成 JWT（F-03：预生成会话 id 并写入令牌 sid / user_sessions.id，登出可即时吊销 access）
+      const sessionId = randomUUID();
       const { accessToken, refreshToken } = this.generateTokenPair(
         user.id,
         user.name,
-        user.tokenVersion || 0
+        user.tokenVersion || 0,
+        sessionId
       );
-      await registerUserSession(user.id, refreshToken, user.tokenVersion || 0);
+      await registerUserSession(user.id, refreshToken, user.tokenVersion || 0, sessionId);
       // 登录时机顺带惰性清理过期会话（不等待、失败内部自吞）
       void pruneUserSessions();
 
@@ -197,13 +201,15 @@ class AuthService {
         data: { lastLoginAt: new Date() }
       });
 
-      // 生成 JWT（携带 tokenVersion，供改密/重置后吊销旧令牌）
+      // 生成 JWT（携带 tokenVersion 供改密/重置吊销；F-03：同带 sid 绑定当前 user_sessions 行，登出可吊销 access）
+      const sessionId = randomUUID();
       const { accessToken, refreshToken } = this.generateTokenPair(
         user.id,
         user.name,
-        user.tokenVersion || 0
+        user.tokenVersion || 0,
+        sessionId
       );
-      await registerUserSession(user.id, refreshToken, user.tokenVersion || 0);
+      await registerUserSession(user.id, refreshToken, user.tokenVersion || 0, sessionId);
       // 登录时机顺带惰性清理过期会话（不等待、失败内部自吞）
       void pruneUserSessions();
 
@@ -320,7 +326,7 @@ class AuthService {
 
   // 生成旧版单 token（保留供 verifyToken 等场景使用）
   private generateToken(payload: JWTPayload): string {
-    return signSessionToken(payload, 'user', this.JWT_EXPIRES_IN as any);
+    return signSessionToken(payload, 'user', this.JWT_EXPIRES_IN);
   }
 
   // 忘记密码：生成一次性重置令牌（tokenHash 落库，明文仅经 provider 发送）

@@ -1,4 +1,5 @@
 import { buildThinkingPolicy } from '../thinking-policy'
+import type { ThinkingPolicyInput } from '../thinking-policy'
 
 describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
   it('模型不支持思考时一律不发 thinking / reasoning_effort', () => {
@@ -19,7 +20,7 @@ describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
   })
 
   it('thinkingMode 非 enabled/disabled（如 default）时不显式发 thinking', () => {
-    const policy = buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'default' as any })
+    const policy = buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'default' } as unknown as ThinkingPolicyInput)
     expect(policy.thinking).toBeUndefined()
   })
 
@@ -33,7 +34,7 @@ describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
     ).toBeUndefined()
     // 非法 effort 值不发
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', reasoningEffort: 'maxx' as any }).reasoningEffort
+      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', reasoningEffort: 'maxx' }).reasoningEffort
     ).toBeUndefined()
   })
 
@@ -70,5 +71,67 @@ describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
     expect(
       buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled' }).maxTokens
     ).toBeUndefined()
+  })
+
+  /* ---------- 2026-12-15 LP-1 / LP-2 / LP-5（live LLM 协议实测） ---------- */
+
+  it('LP-1：agnes-2.5-flash 已声明支持思考，低预算同样预留推理预算', () => {
+    // 实测会返回 reasoning_content；默认模式 32 token 预算下必须叠加 reserve
+    expect(buildThinkingPolicy({ modelId: 'agnes-2.5-flash', maxTokens: 32 }))
+      .toEqual({ maxTokens: 32 + 8192 })
+    expect(buildThinkingPolicy({ modelId: 'agnes-2.5-flash', thinkingMode: 'enabled', maxTokens: 32 }))
+      .toEqual({ thinking: { type: 'enabled' }, maxTokens: 32 + 8192 })
+  })
+
+  it('LP-2：default 模式的思考模型也预留推理预算（不显式发 thinking）', () => {
+    const deepseekDefault = buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'default', maxTokens: 8000 })
+    expect(deepseekDefault).toEqual({ maxTokens: 8000 + 8192 })
+    expect(deepseekDefault.thinking).toBeUndefined()
+
+    // muse 默认就思考：default 模式下 32 token 预算 → wire 8224
+    const museDefault = buildThinkingPolicy({ modelId: 'muse-ember-1.1', thinkingMode: 'default', maxTokens: 32 })
+    expect(museDefault).toEqual({ maxTokens: 32 + 8192 })
+    expect(museDefault.thinking).toBeUndefined()
+
+    // 未传 thinkingMode（等价 default）同样预留
+    expect(buildThinkingPolicy({ modelId: 'muse-ember-1.1', maxTokens: 32 })).toEqual({ maxTokens: 32 + 8192 })
+    // 无预算时仍不凭空造 max_tokens
+    expect(buildThinkingPolicy({ modelId: 'muse-ember-1.1', thinkingMode: 'default' })).toEqual({})
+  })
+
+  it('LP-2：default 模式的预留同样受模型输出硬上限约束', () => {
+    expect(
+      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'default', maxTokens: 131072 }).maxTokens
+    ).toBe(131072)
+    expect(
+      buildThinkingPolicy({ modelId: 'meta/muse-ember-1.1:free', thinkingMode: 'default', maxTokens: 131072 }).maxTokens
+    ).toBe(131072)
+  })
+
+  it('LP-5：canDisableThinking:false 的模型显式 disabled 时不发无效的 thinking 字段，但仍预留推理预算', () => {
+    // 实测 newapi 的 agnes-2.5 / muse 收到 thinking:{type:disabled} 仍会推理（reasoning 吃满预算、正文为空）
+    for (const modelId of ['agnes-2.5-flash', 'muse-ember-1.1', 'meta/muse-ember-1.1:free']) {
+      const policy = buildThinkingPolicy({ modelId, thinkingMode: 'disabled', reasoningEffort: 'high', maxTokens: 32 })
+      expect(policy.thinking).toBeUndefined()
+      expect(policy.reasoningEffort).toBeUndefined()
+      expect(policy.maxTokens).toBe(32 + (modelId === 'meta/muse-ember-1.1:free' ? 16384 : 8192))
+    }
+  })
+
+  it('LP-5：能真正关闭思考的模型（未声明 canDisableThinking 或为 true）行为不变', () => {
+    // deepseek 未声明该字段 → 默认 true：disabled 发 thinking:{disabled}、不预留、不发 effort
+    expect(
+      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'disabled', reasoningEffort: 'high', maxTokens: 8000 })
+    ).toEqual({ thinking: { type: 'disabled' } })
+  })
+
+  it('LP-5：关不掉思考的模型 enabled 模式仍正常发 thinking + 已声明 effort', () => {
+    expect(
+      buildThinkingPolicy({ modelId: 'muse-ember-1.1', thinkingMode: 'enabled', reasoningEffort: 'medium', maxTokens: 64 })
+    ).toEqual({
+      thinking: { type: 'enabled' },
+      reasoningEffort: 'medium',
+      maxTokens: 64 + 8192,
+    })
   })
 })

@@ -1,25 +1,25 @@
-node_modules
-dist
+**/node_modules
+**/dist
 
 .git
 .gitignore
 .gitattributes
 
-*.db
-*.sqlite
-*.sqlite3
+**/*.db
+**/*.sqlite
+**/*.sqlite3
 
-.env
-.env.local
-.env.production
+**/.env
+**/.env.local
+**/.env.production
 
-coverage
-logs
-uploads
-runtime
+**/coverage
+**/logs
+**/uploads
+**/runtime
 
-*.log
-*.tgz
+**/*.log
+**/*.tgz
 
 doc
 docs
@@ -38,6 +38,9 @@ screenshots
 outputs
 .zcode
 frontend/src/.zcode
+backend/config/backups
+backend/vlab-runs
+audit-reports
 WenFlow-Design-System*
 data
 .tmp-*

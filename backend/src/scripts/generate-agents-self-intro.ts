@@ -32,7 +32,12 @@
 
 import fs from 'fs';
 import path from 'path';
-import { scanCoreFiles, type CoreInputRef } from '../services/prompt-lab/core-file-loader';
+import {
+  isStructuredCoreRule,
+  scanCoreFiles,
+  type CoreInputRef,
+  type CoreRuleEntry,
+} from '../services/prompt-lab/core-file-loader';
 import { loadOrchestrationFiles } from '../services/field-routing/orchestration-file';
 import { loadSkillsFile, type SkillEntry } from '../services/skill-registry/skills-file';
 
@@ -62,7 +67,7 @@ export interface SelfIntroCoreInput {
   channels: string[];
   inputs: SelfIntroInputDecl[];
   fields: SelfIntroFieldDecl[];
-  constraints: string[];
+  constraints: CoreRuleEntry[];
   baseVersion?: number;
 }
 
@@ -114,7 +119,7 @@ export interface SelfIntroSection {
   fields: SelfIntroFieldDecl[];
   /** 去重后的下游交接对象（保持声明顺序） */
   handoff: string[];
-  constraints: string[];
+  constraints: CoreRuleEntry[];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -237,8 +242,11 @@ function renderFieldLine(field: SelfIntroFieldDecl): string {
  * 条款开头的条件标记（`〔when:<条件>〕`，见 skills/teaching-turn「条件条款」）不照搬进手册：
  * 正文照旧在前，条件改写成可读后缀。运行时标记由 skill 自己剥掉，这里只管手册可读性。
  */
-export function renderConstraintLine(constraint: string): string {
-  const marker = /^〔when:(.*?)〕\s*([\s\S]*)$/.exec(constraint);
+export function renderConstraintLine(constraint: CoreRuleEntry): string {
+  if (isStructuredCoreRule(constraint)) {
+    return `- ${inline(constraint.text)}（条件条款：仅当 \`${constraint.when.trim()}\`）`;
+  }
+  const marker = /^〔when:(.*?)(?:;\s*scope:(?:session|path|turn))?〕\s*([\s\S]*)$/.exec(constraint);
   if (!marker) return `- ${inline(constraint)}`;
   return `- ${inline(marker[2])}（条件条款：仅当 \`${marker[1].trim()}\`）`;
 }
@@ -404,13 +412,19 @@ export function generateAgentsSelfIntroContent(): string {
 
 export const AGENTS_SELF_INTRO_TARGET = path.resolve(__dirname, '../../../prompts/AGENTS_SELF_INTRO.md');
 
+/** 换行归一：Git 在 Windows 检出为 CRLF，生成器写 LF；两者内容相同不应判漂移 */
+export function normalizeSelfIntroLineEndings(text: string): string {
+  return text.replace(/\r\n/g, '\n');
+}
+
 /** 自述手册漂移检测：渲染正文 vs 磁盘产物（--check 共用同一实现） */
 export function checkAgentsSelfIntroDrift(
   target = AGENTS_SELF_INTRO_TARGET,
 ): { drifted: boolean; detail: string } {
   const content = generateAgentsSelfIntroContent();
   const existing = fs.existsSync(target) ? fs.readFileSync(target, 'utf-8') : null;
-  if (existing !== content) {
+  if (existing === null
+    || normalizeSelfIntroLineEndings(existing) !== normalizeSelfIntroLineEndings(content)) {
     return {
       drifted: true,
       detail: 'prompts/AGENTS_SELF_INTRO.md 与 core/orchestration/skills 声明不一致，请重新生成并提交',

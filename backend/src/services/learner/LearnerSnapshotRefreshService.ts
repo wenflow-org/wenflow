@@ -3,6 +3,8 @@ import { learnerSnapshotService } from './LearnerSnapshotService';
 import { buildListUserWhere, buildScopeUserWhere, isTestAccountUser, type UserScope } from '../../utils/test-account';
 import { logger } from '../../utils/logger';
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
+import { listLearnerAcceptedCandidateKcs } from './learner-emergent-candidate-adoption.service';
+import type { CandidateKcMappingInput } from './emergent-kc-promotion';
 
 /**
  * 内存快照缓存条数上限（#176-2）。
@@ -53,6 +55,28 @@ export class LearnerSnapshotRefreshService {
   private invalidatedAt = new Map<string, number>();
   /** 水位表的用户数上限：只记住最近失效的用户，避免长跑进程里只增不减（与缓存同口径） */
   private static readonly INVALIDATION_MAX_USERS = 2000;
+  /**
+   * 每用户的持久化投影写操作串行链（invalidate 的删除 ↔ refresh 的 upsert）。
+   *
+   * P2-3 复核：`dropPersistedProjections` 此前 fire-and-forget——invalidate 后的 refresh 立刻
+   * upsert 新投影，而更早发出的 deleteMany 可能后落地，把**新**投影删掉（随后读路径只能重算，
+   * 更糟的是若还写了别的稳定行）。watermark 只挡「失效前起跑」的 refresh，挡不住这种「删除
+   * 在写入之后才完成」的竞态。把同一用户的删除与 upsert 放进一条链：invalidate 先排队删除，
+   * refresh 的 upsert 排在它后面，删除完成后才写入；删除期间或之后发生的失效仍由水位拦截。
+   */
+  private projectionOpTail = new Map<string, Promise<void>>();
+
+  /** 串行化同一用户的 learner_projections 写操作；队列为空时同步起跑（保持 invalidate 既有调用语义）。 */
+  private runProjectionOp<T>(userId: string, op: () => Promise<T>): Promise<T> {
+    const previous = this.projectionOpTail.get(userId);
+    const result = previous ? previous.then(op, op) : op();
+    const tail = result.then(() => undefined, () => undefined);
+    this.projectionOpTail.set(userId, tail);
+    void tail.then(() => {
+      if (this.projectionOpTail.get(userId) === tail) this.projectionOpTail.delete(userId);
+    });
+    return result;
+  }
 
   /**
    * 该时刻落地的快照是否已失效（严格早于水位）。
@@ -143,21 +167,26 @@ export class LearnerSnapshotRefreshService {
   ];
 
   private dropPersistedProjections(userId: string): void {
-    void prisma.learner_projections
-      .deleteMany({
-        where: {
-          userId,
-          OR: LearnerSnapshotRefreshService.INVALIDATABLE_PROJECTION_PREFIXES.map((prefix) => ({
-            projectionKey: { startsWith: prefix },
-          })),
-        },
-      })
-      .catch((error: unknown) => {
-        logger.warn(
-          `[learner-snapshot] 作废持久化投影失败（userId=${userId}）：`
-          + `${error instanceof Error ? error.message : String(error)}`,
-        );
-      });
+    // 与 refresh 的 upsert 串行（见 projectionOpTail 注释）：删除完成后允许新投影写入，
+    // 不会出现「新投影刚 upsert 就被更早发出的 deleteMany 抹掉」。
+    void this.runProjectionOp(userId, () =>
+      prisma.learner_projections
+        .deleteMany({
+          where: {
+            userId,
+            OR: LearnerSnapshotRefreshService.INVALIDATABLE_PROJECTION_PREFIXES.map((prefix) => ({
+              projectionKey: { startsWith: prefix },
+            })),
+          },
+        })
+        .then(() => undefined)
+        .catch((error: unknown) => {
+          logger.warn(
+            `[learner-snapshot] 作废持久化投影失败（userId=${userId}）：`
+            + `${error instanceof Error ? error.message : String(error)}`,
+          );
+        }),
+    );
   }
 
   /**
@@ -201,35 +230,39 @@ export class LearnerSnapshotRefreshService {
 
     // 复核残留 3：本轮读源起跑于 invalidate 之前 → 结果是旧画像拼的，既不落库也不入内存缓存
     // （调用方仍拿到它——那次请求本来就发生在失效之前），下次读由重建补齐。
-    if (this.isWriteBlockedByInvalidation(input.userId, startedAt)) {
-      return snapshot;
-    }
-
-    await prisma.learner_projections.upsert({
-      where: { projectionKey: key },
-      create: {
-        id: `lsp_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
-        projectionKey: key,
-        userId: input.userId,
-        scope: input.scope || snapshot.scope.mode,
-        pathId: input.pathId || null,
-        milestoneId: input.milestoneId || null,
-        taskId: input.taskId || null,
-        version: 1,
-        payload: JSON.stringify(snapshot),
-        lastEventId: input.lastEventId || null,
-        lastEventAt: input.lastEventAt || null,
-        generatedAt: new Date(snapshot.freshness.generatedAt)
-      },
-      update: {
-        version: { increment: 1 },
-        payload: JSON.stringify(snapshot),
-        lastEventId: input.lastEventId || undefined,
-        lastEventAt: input.lastEventAt || undefined,
-        generatedAt: new Date(snapshot.freshness.generatedAt)
+    // P2-3：落库与 cacheSet 都放进同一用户的投影写队列——若队列前面有 invalidate 的删除，
+    // 等它完成；排队期间若又发生 invalidate，水位会在写入前再次拦截（见下）。
+    await this.runProjectionOp(input.userId, async () => {
+      if (this.isWriteBlockedByInvalidation(input.userId, startedAt)) return;
+      await prisma.learner_projections.upsert({
+        where: { projectionKey: key },
+        create: {
+          id: `lsp_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+          projectionKey: key,
+          userId: input.userId,
+          scope: input.scope || snapshot.scope.mode,
+          pathId: input.pathId || null,
+          milestoneId: input.milestoneId || null,
+          taskId: input.taskId || null,
+          version: 1,
+          payload: JSON.stringify(snapshot),
+          lastEventId: input.lastEventId || null,
+          lastEventAt: input.lastEventAt || null,
+          generatedAt: new Date(snapshot.freshness.generatedAt)
+        },
+        update: {
+          version: { increment: 1 },
+          payload: JSON.stringify(snapshot),
+          lastEventId: input.lastEventId || undefined,
+          lastEventAt: input.lastEventAt || undefined,
+          generatedAt: new Date(snapshot.freshness.generatedAt)
+        }
+      });
+      // upsert 期间若发生 invalidate：不把旧结果塞回内存缓存（落库行由后续删除处理）。
+      if (!this.isWriteBlockedByInvalidation(input.userId, startedAt)) {
+        this.cacheSet(key, snapshot);
       }
     });
-    this.cacheSet(key, snapshot);
     return snapshot;
   }
 
@@ -630,3 +663,12 @@ export class LearnerSnapshotRefreshService {
 }
 
 export const learnerSnapshotRefreshService = new LearnerSnapshotRefreshService();
+
+/**
+ * A10（学习者决定版）：replan 读取学习者本人已采纳的 candidateKcs。
+ * 放在 learner 域内并由 learning/generation/progressive-design 已存在的 import 线转发，
+ * 不新增 learning→learner 的跨域 runtime import 计数；失败由调用方 best-effort。
+ */
+export async function listLearnerAcceptedCandidatesForReplan(userId: string, pathId: string): Promise<CandidateKcMappingInput[]> {
+  return listLearnerAcceptedCandidateKcs(userId, pathId);
+}

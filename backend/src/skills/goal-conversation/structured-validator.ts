@@ -9,8 +9,31 @@ export type GoalStructuredFailureType =
   | 'invalid_stage'
   | 'invalid_goal_payload';
 
+export type GoalStructuredStage = 'understanding' | 'proposing' | 'ready' | 'completed';
+
+export interface GoalStructuredState {
+  [key: string]: unknown;
+  stage: GoalStructuredStage;
+  understanding?: unknown;
+  clarification?: unknown;
+  nextQuestions?: unknown;
+}
+
+export interface GoalStructuredPayload {
+  [key: string]: unknown;
+  reply?: unknown;
+  stage: GoalStructuredStage;
+  state: GoalStructuredState;
+  goalConversation?: GoalStructuredPayload | null;
+  clarification?: unknown;
+  understanding?: unknown;
+  nextQuestions?: unknown;
+  hints?: { quickReplies?: unknown } | null;
+  proposalAction?: unknown;
+}
+
 export interface StructuredParseResult {
-  parsedJson: any | null;
+  parsedJson: GoalStructuredPayload | null;
   dialogueText: string;
   parseMode: GoalStructuredParseMode;
   /** 检测到 JSON 片段但解析失败（失败归因：json_parse_error vs missing_json_block） */
@@ -20,7 +43,7 @@ export interface StructuredParseResult {
 export interface StructuredValidationResult {
   valid: boolean;
   parseMode: GoalStructuredParseMode;
-  parsedJson: any | null;
+  parsedJson: GoalStructuredPayload | null;
   dialogueText: string;
   failureType: GoalStructuredFailureType;
   violations: string[];
@@ -44,18 +67,26 @@ const R8_NUMERIC_TIME_FIELDS: ReadonlyArray<{ key: string; min: number; max: num
   { key: 'objectiveScopeHours', min: 0.1, max: 2000 },
 ];
 
-function collectTimeDimensionViolations(payload: any): string[] {
-  if (!payload || typeof payload !== 'object') return [];
-  const raw = payload.understanding?.time_dimensions
-    ?? payload.goalConversation?.understanding?.time_dimensions
-    ?? payload.state?.understanding?.time_dimensions;
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function collectTimeDimensionViolations(payload: unknown): string[] {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
+  const record = payload as Record<string, unknown>;
+  const raw = asRecord(record.understanding)?.time_dimensions
+    ?? asRecord(asRecord(record.goalConversation)?.understanding)?.time_dimensions
+    ?? asRecord(asRecord(record.state)?.understanding)?.time_dimensions;
   if (raw === undefined || raw === null) return [];
   if (typeof raw !== 'object' || Array.isArray(raw)) {
     return ['understanding.time_dimensions 必须是对象'];
   }
+  const rawRecord = raw as Record<string, unknown>;
   const violations: string[] = [];
   for (const { key, min, max } of R8_NUMERIC_TIME_FIELDS) {
-    const value = (raw as Record<string, unknown>)[key];
+    const value = rawRecord[key];
     if (value === undefined || value === null) continue;
     if (typeof value !== 'number' || !Number.isFinite(value)) {
       violations.push(`understanding.time_dimensions.${key} 必须是数字`);
@@ -65,11 +96,11 @@ function collectTimeDimensionViolations(payload: any): string[] {
       violations.push(`understanding.time_dimensions.${key} 超出合理范围 [${min}, ${max}]`);
     }
   }
-  const deadline = (raw as Record<string, unknown>).deadlineDate;
+  const deadline = rawRecord.deadlineDate;
   if (deadline !== undefined && deadline !== null && !normalizeDeadlineDate(deadline)) {
     violations.push('understanding.time_dimensions.deadlineDate 必须是 YYYY-MM-DD 或 null');
   }
-  const version = (raw as Record<string, unknown>).timeModelVersion;
+  const version = rawRecord.timeModelVersion;
   if (version !== undefined && version !== null) {
     if (typeof version !== 'number' || version < 1 || version > 2) {
       violations.push('understanding.time_dimensions.timeModelVersion 必须是 1 或 2');
@@ -85,7 +116,7 @@ function collectTimeDimensionViolations(payload: any): string[] {
 export function extractStructuredPayload(content: string): StructuredParseResult {
   const result = extractStructuredPayloadWithDialogue(content);
   return {
-    parsedJson: result.parsedJson,
+    parsedJson: result.parsedJson as GoalStructuredPayload | null,
     dialogueText: result.dialogueText,
     parseMode: result.parseMode as GoalStructuredParseMode,
     parseError: result.parseError,
@@ -198,15 +229,15 @@ export function validateGoalConversationStructuredOutput(
   // 2026-12-06 澄清契约：clarification 是唯一事实源，nextQuestions 由后端从
   // clarification.unknowns 派生。只输出 clarification 的响应是合法形态——
   // 此处接受「显式 nextQuestions」或「clarification 对象」二者之一。
-  const payload: any = goalConversation || parsedJson;
+  const payload = asRecord(goalConversation || parsedJson);
   const hasUnderstanding =
-    (payload.understanding && typeof payload.understanding === 'object')
+    (payload?.understanding && typeof payload.understanding === 'object')
     || (parsedJson.state?.understanding && typeof parsedJson.state.understanding === 'object');
   const hasClarification =
-    (payload.clarification && typeof payload.clarification === 'object')
+    (payload?.clarification && typeof payload.clarification === 'object')
     || (parsedJson.state?.clarification && typeof parsedJson.state.clarification === 'object');
   const hasNextQuestions =
-    Array.isArray(payload.nextQuestions)
+    Array.isArray(payload?.nextQuestions)
     || Array.isArray(parsedJson.state?.nextQuestions)
     || hasClarification;
 

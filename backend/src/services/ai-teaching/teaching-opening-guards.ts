@@ -1,4 +1,5 @@
 import { extractTaskMaterialExcerpt, looksLikeNumericTaskMaterial } from './teaching-material-shape';
+import { sanitizeLearnerWording } from './learner-wording';
 import type { TeachingOpening } from './AITeachingCoordinator';
 import type { TeachingScenarioContext } from './TeachingContextBuilder';
 
@@ -29,18 +30,18 @@ export function buildOpeningActionChips(
     // 没有候选时宁可不出选项，让 question 单独成一条行动线。
     if (mode === 'predict') return [];
     if (mode === 'self-assess') {
-      return [{ text: '先讲背景和要点' }, { text: '拿个例子试一小步' }, { text: '跳过自评，直接练' }];
+      return [{ text: '先讲背景和核心视角' }, { text: '拿个具体现象聊聊' }, { text: '直接进入本节正题' }];
     }
-    return [{ text: '从背景和核心概念讲起' }, { text: '先带我看本节材料' }, { text: '我有基础，直接出题测我' }];
+    return [{ text: '从背景和核心视角聊起' }, { text: '先带我看本节材料' }, { text: '我有些基础，直接聊进阶问题' }];
   }
   if (mode === 'predict') {
     // 同上：这里没有 question/材料可抽，硬造只会得到空转项。
     return [];
   }
   if (mode === 'self-assess') {
-    return [{ text: `先讲「${core}」` }, { text: `拿「${core}」试一小步` }, { text: '跳过自评，直接练' }];
+    return [{ text: `先讲「${core}」` }, { text: `拿「${core}」聊个例子` }, { text: '直接进入本节正题' }];
   }
-  return [{ text: `拿「${core}」看个例子` }, { text: '我先试一小步' }, { text: '先讲要点，再拿例子练' }];
+  return [{ text: `拿「${core}」看个例子` }, { text: '我先说说我的看法' }, { text: '先讲要点，再结合例子聊' }];
 }
 
 /**
@@ -191,6 +192,8 @@ export function ensureOpeningActionLine(
     question: questionOut,
     quickReplies: safeReplies,
     mode,
+    // R15：开场图（A/B/C 对比抓手）由调用方归一化后挂入；此处只透传，不因行动线收口丢掉。
+    ...(opening?.figure ? { figure: opening.figure } : {}),
   };
 }
 
@@ -273,6 +276,26 @@ export function materialExcerptPresent(text: string, excerpt: string): boolean {
  */
 export const OPENING_TASK_MATERIAL_REF_RE = /(材料|表格|表里|(?:这|那)张表|对比表|读数|数据|样本|曲线|片段|原文|选段|清单|示例|转述|小段|两段|三段|这段|那段|段话|例句|语录|对话|台词)/;
 
+/** 把已经写进开场气泡的材料行剥出来：只有材料内容行 ≥60% 在气泡里时才剥（避免把「先看一条典型目标」的引用例子删掉）。 */
+function stripInlineTaskMaterial(message: string, excerpt: string): string | null {
+  const materialLines = excerpt.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('（') && !line.startsWith('…') && !/^示例材料/.test(line));
+  const normalize = (line: string) => line.replace(/^\s*(?:>\s*)+/, '').replace(/^\s*(?:[-*•]\s*|\d{1,2}\s*[.、)]\s*)/, '').replace(/\s+/g, '').trim();
+  const targets = new Set(materialLines.map(normalize).filter((line) => line.length >= 8));
+  if (targets.size === 0) return null;
+  const labels = materialLines.map((line) => normalize(line).split(/[:：]/)[0]).filter((label) => label.length >= 2);
+  const isMaterialLine = (line: string) => {
+    const n = normalize(line);
+    if (targets.has(n)) return true;
+    // 模型转述会改一两个字（如少「一个」）：带引用/列表前缀、且以材料标签开头的行也算材料行。
+    return /^\s*(?:>\s*|[-*•]\s*|\d{1,2}\s*[.、)]\s*)/.test(line) && labels.some((label) => n.startsWith(label));
+  };
+  const messageLines = message.split(/\r?\n/);
+  const matched = messageLines.filter(isMaterialLine).length;
+  if (matched < Math.ceil(materialLines.length * 0.6)) return null;
+  const remaining = messageLines.filter((line) => !isMaterialLine(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return remaining || null;
+}
+
 export function ensureOpeningTaskMaterial(
   opening: TeachingOpening,
   context: TeachingScenarioContext,
@@ -282,15 +305,24 @@ export function ensureOpeningTaskMaterial(
   if (!material) return opening;
   const message = String(opening.message || '');
   const tableLike = looksLikeNumericTaskMaterial(material);
-  if (!tableLike && !OPENING_TASK_MATERIAL_REF_RE.test(message)) return opening;
+  // 2026-12-22：编号目标/清单（≥3 条）本身就是学生要逐条处理的材料；开场即使没提「材料/示例」，
+  // 也必须把清单摆上屏（上一节 6 条教学目标只用了 2 条，学生从头到尾没看见完整 6 条）。
+  const numberedItems = material.split(/\r?\n/).filter((line) => /^\s*\d{1,2}\s*[.、)]\s+/.test(line));
+  const numberedMaterial = numberedItems.length >= 3;
+  // 2026-12-22 换 case：`讲授：…` 这种「标签：说明」清单（≥3 行）同样是学生要逐条处理的材料，不能因没有数字序号就藏起来。
+  const listedItems = material.split(/\r?\n/).filter((line) => /^\s*[^\s：:]{1,16}\s*[:：]\s*\S/.test(line));
+  const listedMaterial = listedItems.length >= 3;
+  const materialMustShow = numberedMaterial || listedMaterial;
+  if (!tableLike && !materialMustShow && !OPENING_TASK_MATERIAL_REF_RE.test(message)) return opening;
   const excerpt = extractTaskMaterialExcerpt(material);
   if (!excerpt) return opening;
   // 已摆出材料（取内容行前 16 字做锚）→ 不重复补挂。
-  if (materialExcerptPresent(message, excerpt)) return opening;
+  const excerptPresent = materialExcerptPresent(message, excerpt);
+  if (excerptPresent && !materialMustShow) return opening;
   // 阶段协议下材料由整课板书逐段展开（2026-11-26）：开场只给表头 + 第一行做定位，
   // 不把整张表复制进第一条气泡——否则同一份材料在开场与板上各出现一次，
   // 且整表一次曝光违反分段（segmenting）。板书失败时后续回合仍可用纯文本自足兜底。
-  const shown = options.deferToBoard
+  const shown = options.deferToBoard && !materialMustShow
     ? deferMaterialForBoard(excerpt, { firstOnly: opening.mode === 'predict' && !tableLike })
     : excerpt;
   if (!shown) return opening;
@@ -302,6 +334,17 @@ export function ensureOpeningTaskMaterial(
     ? noteMatch[1].trim()
     : (/^（([^）]{4,80})）\s*\n?/.exec(excerpt)?.[1].trim() ?? '');
   const body = (noteMatch ? shown.slice(noteMatch[0].length) : shown).trim();
+
+  // 2026-12-22：编号材料即使模型把全文写进气泡，也统一收成材料卡；全文都在气泡里时从 message 剥掉，避免同一段看两遍。
+  if (materialMustShow) {
+    const stripped = stripInlineTaskMaterial(message, excerpt);
+    return {
+      ...opening,
+      ...(stripped ? { message: stripped } : {}),
+      material: { title: '本课材料', text: body },
+    };
+  }
+
   if (!body) return opening;
   return {
     ...opening,
@@ -406,6 +449,37 @@ export function ensureOpeningSampleHonesty(
   return { ...opening, message: rewritten };
 }
 
+/**
+ * 开场文案归一（2026-12-22 R19）：把模型偶尔复述的内部审校态/字段名（「待审校的试教材料」
+ * 「示例材料」「truthCard」「待证据」…）换成学员能理解的话；只改展示文案，不改判定。
+ * 在 LLM 开场落库前执行（groundOpening 最外层），与学员出口的 projectMessagesForClient 双保险。
+ */
+export function ensureOpeningLearnerWording(opening: TeachingOpening): TeachingOpening {
+  const message = sanitizeLearnerWording(String(opening.message || ''));
+  const question = typeof opening.question === 'string' ? sanitizeLearnerWording(opening.question) : opening.question;
+  const material = opening.material && typeof opening.material.text === 'string'
+    ? { ...opening.material, title: opening.material.title ? sanitizeLearnerWording(opening.material.title) : opening.material.title, text: sanitizeLearnerWording(opening.material.text) }
+    : opening.material;
+  let changed = message !== opening.message || question !== opening.question || material !== opening.material;
+  const quickReplies = Array.isArray(opening.quickReplies)
+    ? opening.quickReplies.map((item) => {
+      const raw = item as unknown;
+      if (typeof raw === 'string') {
+        const next = sanitizeLearnerWording(raw);
+        if (next !== raw) changed = true;
+        return { text: next };
+      }
+      if (raw && typeof raw === 'object' && typeof (raw as { text?: unknown }).text === 'string') {
+        const text = (raw as { text: string }).text;
+        const next = sanitizeLearnerWording(text);
+        if (next !== text) { changed = true; return { ...(raw as Record<string, unknown>), text: next }; }
+      }
+      return item;
+    }) as TeachingOpening['quickReplies']
+    : opening.quickReplies;
+  if (!changed) return opening;
+  return { ...opening, message, ...(question !== undefined ? { question } : {}), ...(material !== undefined ? { material } : {}), quickReplies };
+}
 /**
  * 开场正文拼装：`question` 是可选字段（与 quickReplies 互斥，见 TeachingOpening 契约；
  * 确定性兜底 `buildDeterministicOpening` 就只给 quickReplies），裸 `${message}\n\n${question}`

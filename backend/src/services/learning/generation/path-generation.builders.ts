@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
 import { ownerContextOverride } from './owner-context';
@@ -57,7 +56,7 @@ import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefr
 import { resolvePathTopologyPolicy } from '../path-topology-policy';
 import { learnerProjectionService } from '../../learner/LearnerProjectionService';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
-import { runBackgroundTask } from '../../background-task-tracker.service';
+import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
 import { getLearningPath } from '../queries/path-views.queries';
 import {
   createAndClaimGenerationRun,
@@ -73,6 +72,42 @@ import {
 import { enrichLearningPathWithAnderson } from './stage-enrichment';
 import { isProgressiveStageDesignEnabled } from './progressive-design';
 
+
+type RawMilestoneTask = {
+  title?: string;
+  description?: string;
+  type?: unknown;
+  estimatedMinutes?: number;
+  acceptanceCriteria?: string;
+  linkedConcept?: unknown;
+};
+
+type RawMilestoneInput = {
+  stage?: number;
+  stageNumber?: number;
+  title?: string;
+  name?: string;
+  description?: string;
+  goal?: string;
+  estimatedHours?: number;
+  coreConcept?: unknown;
+  rationale?: unknown;
+  materialRefs?: unknown;
+  tasks?: unknown;
+  [key: string]: unknown;
+};
+
+type SuggestedMilestoneInput = {
+  stageNumber?: number;
+  title?: string;
+  coreConcept?: unknown;
+  description?: string;
+  goal?: string;
+  estimatedHours?: number;
+  rationale?: unknown;
+  materialRefs?: unknown;
+  [key: string]: unknown;
+};
 
 export const PATH_TOPOLOGIES: readonly PathTopology[] = ['exploratory', 'builder', 'exam', 'diagnostic', 'subject'];
 
@@ -130,10 +165,11 @@ export function normalizeDomainAnchors(value: unknown): PathCognitiveDesign['dom
   const pick = (raw: unknown): string[] => Array.isArray(raw)
     ? raw.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean).slice(0, 4)
     : [];
+  const record = value as Record<string, unknown>;
   const anchors = {
-    canonicalModels: pick((value as any).canonicalModels),
-    canonicalArtifacts: pick((value as any).canonicalArtifacts),
-    commonMisconceptions: pick((value as any).commonMisconceptions),
+    canonicalModels: pick(record.canonicalModels),
+    canonicalArtifacts: pick(record.canonicalArtifacts),
+    commonMisconceptions: pick(record.commonMisconceptions),
   };
   const hasAny = anchors.canonicalModels.length || anchors.canonicalArtifacts.length || anchors.commonMisconceptions.length;
   return hasAny ? anchors : undefined;
@@ -192,11 +228,22 @@ export function normalizeCognitiveDesign(
       : (index === hubIndex ? 'hub' : 'supporting');
   });
 
+  // 路径大问题 / 答案骨架（P1）：可选字段；旧输出缺省时不注入空壳键。
+  // 只做 trim + 去空项，不改写内容、不按条数截断（2–5 条是 prompt 约束，不是校验门）。
+  const bigQuestion = typeof candidate?.bigQuestion === 'string' ? candidate.bigQuestion.trim() : '';
+  const skeleton = Array.isArray(candidate?.skeleton)
+    ? candidate.skeleton
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter((item) => item.length > 0)
+    : [];
+
   return {
     cognitiveDomain: typeof candidate?.cognitiveDomain === 'string' && candidate.cognitiveDomain.trim()
       ? candidate.cognitiveDomain.trim()
       : fallbackDomain,
     coreConcepts: normalizedConcepts,
+    ...(bigQuestion ? { bigQuestion } : {}),
+    ...(skeleton.length > 0 ? { skeleton } : {}),
     ...(candidate?.prerequisiteTree ? { prerequisiteTree: candidate.prerequisiteTree } : {}),
     ...(candidate?.domainAnchors ? { domainAnchors: candidate.domainAnchors } : {}),
     ...(candidate?.topology ? { topology: candidate.topology } : {}),
@@ -205,10 +252,11 @@ export function normalizeCognitiveDesign(
 
 
 export function normalizeMilestoneTasks(
-  tasks: any[],
+  tasks: unknown,
   conceptIds: string[]
 ): NormalizedPathTask[] {
-  return (Array.isArray(tasks) ? tasks : []).map((task: any) => {
+  return (Array.isArray(tasks) ? tasks : []).map((rawTask) => {
+    const task = rawTask as RawMilestoneTask;
     const requestedConceptId = typeof task?.linkedConcept === 'string' ? task.linkedConcept.trim() : '';
     // #171-3②：不再用 conceptIds[0] 静默兜底——未命中已声明概念的任务概念直接置空，
     // 由阶段概念（下方 normalizeMilestonesWithConcepts 的 coreConcept）兜底，避免塌缩到 concept-1。
@@ -228,14 +276,15 @@ export function normalizeMilestoneTasks(
 }
 
 
-export function normalizeMilestonesWithConcepts(milestonesData: any[], cognitiveDesign: PathCognitiveDesign): NormalizedPathMilestone[] {
+export function normalizeMilestonesWithConcepts(milestonesData: unknown, cognitiveDesign: PathCognitiveDesign): NormalizedPathMilestone[] {
   const conceptIds = Array.isArray(cognitiveDesign.coreConcepts)
     ? cognitiveDesign.coreConcepts.map((concept) => concept.id)
     : [];
 
-  return (Array.isArray(milestonesData) ? milestonesData : []).map((milestone: any, index: number) => {
+  return (Array.isArray(milestonesData) ? milestonesData : []).map((rawMilestone, index: number) => {
+    const milestone = rawMilestone as RawMilestoneInput;
     const requestedCoreConcept = typeof milestone?.coreConcept === 'string' ? milestone.coreConcept.trim() : '';
-    const inferredCoreConcept = inferMilestoneConceptFromTasks(milestone?.tasks || []);
+    const inferredCoreConcept = inferMilestoneConceptFromTasks((milestone?.tasks || []) as unknown[]);
     let coreConcept: string | null = null;
     if (requestedCoreConcept && conceptIds.includes(requestedCoreConcept)) {
       coreConcept = requestedCoreConcept;
@@ -270,20 +319,28 @@ export function normalizeMilestonesWithConcepts(milestonesData: any[], cognitive
   });
 }
 
-export function buildPathCognitiveDesign(data: GeneratePathData, analysis: any): PathCognitiveDesign {
+export function buildPathCognitiveDesign(data: GeneratePathData, analysis: PathReviewAnalysis & { subject?: string }): PathCognitiveDesign {
   const sceneFraming = (analysis?.sceneFraming as PathSceneFraming | undefined)
     || (data.userProfile?.pathSceneFraming as PathSceneFraming | undefined);
   const generatedCognitiveDesignRaw = analysis?.cognitiveCore || analysis?.cognitiveDesign;
   const generatedCognitiveDesign = generatedCognitiveDesignRaw && typeof generatedCognitiveDesignRaw === 'object'
-    ? generatedCognitiveDesignRaw
+    ? generatedCognitiveDesignRaw as {
+        coreConcepts?: unknown;
+        cognitiveDomain?: unknown;
+        bigQuestion?: unknown;
+        skeleton?: unknown;
+        prerequisiteTree?: unknown;
+        domainAnchors?: unknown;
+        topology?: unknown;
+      }
     : null;
   const confirmedStages = Array.isArray(data.userProfile?.confirmedProposal?.key_stages)
-    ? data.userProfile.confirmedProposal.key_stages.filter((item: any) => typeof item === 'string' && item.trim())
+    ? data.userProfile.confirmedProposal.key_stages.filter((item): item is string => typeof item === 'string' && !!item.trim())
     : [];
   const milestoneNames = Array.isArray(analysis?.suggestedMilestones)
     ? analysis.suggestedMilestones
-        .map((milestone: any) => milestone?.name || milestone?.title || milestone?.goal)
-        .filter((item: any) => typeof item === 'string' && item.trim())
+        .map((milestone) => milestone?.name || milestone?.title || milestone?.goal)
+        .filter((item): item is string => typeof item === 'string' && !!item.trim())
     : [];
   const normalizedSceneInput = getSceneFramingNormalizedInput(sceneFraming);
   const normalizedSceneStages = normalizeStringArray(normalizedSceneInput?.confirmedProposal?.keyStages);
@@ -294,8 +351,13 @@ export function buildPathCognitiveDesign(data: GeneratePathData, analysis: any):
       : milestoneNames;
 
   const generatedCoreConcepts = Array.isArray(generatedCognitiveDesign?.coreConcepts)
-    ? generatedCognitiveDesign.coreConcepts
-        .map((concept: any, index: number) => {
+    ? (generatedCognitiveDesign.coreConcepts as Array<{
+        id?: unknown;
+        name?: unknown;
+        role?: unknown;
+        description?: unknown;
+      }>)
+        .map((concept, index: number) => {
           const name = typeof concept?.name === 'string' ? concept.name.trim() : '';
           if (!name) return null;
           return {
@@ -316,9 +378,11 @@ export function buildPathCognitiveDesign(data: GeneratePathData, analysis: any):
         ? generatedCognitiveDesign.cognitiveDomain.trim()
         : getSceneFramingFallbackDomain(sceneFraming) || analysis?.subject || data.description,
       coreConcepts: generatedCoreConcepts,
-      prerequisiteTree: (generatedCognitiveDesign as any)?.prerequisiteTree ?? undefined,
-      domainAnchors: normalizeDomainAnchors((generatedCognitiveDesign as any)?.domainAnchors),
-      topology: normalizePathTopology((generatedCognitiveDesign as any)?.topology) ?? undefined,
+      bigQuestion: typeof generatedCognitiveDesign?.bigQuestion === 'string' ? generatedCognitiveDesign.bigQuestion : undefined,
+      skeleton: Array.isArray(generatedCognitiveDesign?.skeleton) ? generatedCognitiveDesign.skeleton as string[] : undefined,
+      prerequisiteTree: generatedCognitiveDesign?.prerequisiteTree ?? undefined,
+      domainAnchors: normalizeDomainAnchors(generatedCognitiveDesign?.domainAnchors),
+      topology: normalizePathTopology(generatedCognitiveDesign?.topology) ?? undefined,
     },
     getSceneFramingFallbackDomain(sceneFraming) || analysis?.subject || data.description,
     focusSource,
@@ -346,7 +410,7 @@ export function buildPathAdjustmentEvidence(data: GeneratePathData): PathAdjustm
   const strugglingConcepts = normalizeStringArray(learnerProjection?.mastery?.strugglingConcepts);
   const prerequisiteGaps = Array.isArray(learnerProjection?.risk?.prerequisiteGaps)
     ? learnerProjection.risk.prerequisiteGaps
-        .map((item: any) => typeof item?.label === 'string' ? item.label.trim() : '')
+        .map((item: { label?: unknown }) => typeof item?.label === 'string' ? item.label.trim() : '')
         .filter(Boolean)
     : [];
 
@@ -406,7 +470,8 @@ export function buildPathAgentInput(data: GeneratePathData): AgentInput {
  * `rationale`。而 `MilestoneRationale` 审计读的正是 aiPromptTemplate.suggestedMilestones，
  * 丢在这里 ⇒ 每次生成都被判「缺少 rationale」。新增可追溯字段必须同步加进本白名单。
  */
-export function buildSuggestedMilestoneSnapshot(m: any, idx: number) {
+export function buildSuggestedMilestoneSnapshot(rawMilestone: unknown, idx: number) {
+  const m = rawMilestone as SuggestedMilestoneInput;
   return {
     stage: m.stageNumber || idx + 1,
     name: m.title,
@@ -457,4 +522,3 @@ export function readPathSchoolAnchor(data: GeneratePathData): { textbook?: strin
   if (!anchor || typeof anchor !== 'object') return null;
   return anchor as { textbook?: string | null };
 }
-

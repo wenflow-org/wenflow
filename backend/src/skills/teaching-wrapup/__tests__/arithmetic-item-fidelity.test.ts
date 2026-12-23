@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- wrapup 探针：模型 I/O 载荷形状内在动态（对齐 retention-claim-fidelity 先例） */
 /**
  * wrapup summary 文本要点的算式自检（内容正确性第二刀，2026-10-08）。
  *

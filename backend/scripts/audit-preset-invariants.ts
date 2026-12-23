@@ -11,13 +11,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import prisma from '../src/config/database';
-import { BUILTIN_LEARNERS_FILE, loadBuiltinLearnerPresets } from '../src/virtual-lab/builtin-learners/loader';
+import { BUILTIN_LEARNERS_FILE, loadBuiltinLearnerPresets } from '../src/modules/virtual-lab/builtin-learners/loader';
 import {
   buildInvariantReport,
   checkPresetInstances,
   checkPresetSet,
   type InvariantFinding,
-} from '../src/virtual-lab/builtin-learners/preset-invariants';
+} from '../src/modules/virtual-lab/builtin-learners/preset-invariants';
 
 const args = process.argv.slice(2);
 const AS_JSON = args.includes('--json');

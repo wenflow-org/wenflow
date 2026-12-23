@@ -15,7 +15,7 @@ const mockDashboardGet = jest.fn()
 const mockLearningStateGet = jest.fn()
 
 jest.mock('../../middleware/auth.middleware', () => ({
-  authMiddleware: (_req: any, _res: any, next: () => void) => next(),
+  authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next(),
 }))
 jest.mock('../../services/learner/DashboardGuidanceSnapshotService', () => ({
   dashboardGuidanceSnapshotService: { get: mockDashboardGet },
@@ -33,18 +33,38 @@ jest.mock('../../utils/logger', () => ({
 
 import router from '../adaptive-guidance.routes'
 import { GUIDANCE_VIEWS } from '../../skills/profile-adaptive-copy/views'
+import { toErrorPayload } from '../../core/app-error'
+
+interface RouterLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: (req: unknown, res: unknown, next: (err?: unknown) => void) => unknown }>
+  }
+}
 
 function getCopyHandler() {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === '/copy' && item.route?.methods?.get)
-  if (!layer) throw new Error('Route not found: /copy')
+  const layer = (router as unknown as { stack: RouterLayer[] }).stack.find(
+    (item) => item.route?.path === '/copy' && item.route?.methods?.get
+  )
+  if (!layer?.route) throw new Error('Route not found: /copy')
   return layer.route.stack[layer.route.stack.length - 1].handle
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+  const res = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   return res
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
 }
 
 describe('adaptive-guidance /copy 视图契约（#187）', () => {
@@ -71,7 +91,7 @@ describe('adaptive-guidance /copy 视图契约（#187）', () => {
       mockDashboardGet.mockResolvedValue({ view: 'dashboard', copy: { headline: 'dash' }, summary: {}, decisions: [] })
     }
     const res = createResponse()
-    await handler({ query: { view }, user: { userId: 'u1' } }, res, jest.fn())
+    await handler({ query: { view }, user: { userId: 'u1' } }, res, createNext(res))
 
     expect(res.status).not.toHaveBeenCalledWith(400)
     const body = res.json.mock.calls[0][0]
@@ -81,7 +101,7 @@ describe('adaptive-guidance /copy 视图契约（#187）', () => {
 
   it('learning-state 走本视图服务，**不**回落到 dashboard 快照（复用即 #187 复发）', async () => {
     const res = createResponse()
-    await handler({ query: { view: 'learning-state' }, user: { userId: 'u1' } }, res, jest.fn())
+    await handler({ query: { view: 'learning-state' }, user: { userId: 'u1' } }, res, createNext(res))
 
     expect(mockLearningStateGet).toHaveBeenCalledWith('u1', { forceRefresh: false })
     expect(mockDashboardGet).not.toHaveBeenCalled()
@@ -93,7 +113,7 @@ describe('adaptive-guidance /copy 视图契约（#187）', () => {
   it('dashboard 只读快照，不触发 learning-state 生成', async () => {
     mockDashboardGet.mockResolvedValue({ view: 'dashboard', copy: { headline: 'dash' }, summary: {}, decisions: [] })
     const res = createResponse()
-    await handler({ query: {}, user: { userId: 'u1' } }, res, jest.fn())
+    await handler({ query: {}, user: { userId: 'u1' } }, res, createNext(res))
 
     expect(mockDashboardGet).toHaveBeenCalledWith('u1')
     expect(mockLearningStateGet).not.toHaveBeenCalled()
@@ -102,7 +122,7 @@ describe('adaptive-guidance /copy 视图契约（#187）', () => {
 
   it.each(['path-list', 'path-detail'])('view=%s 未在任何声明中登记 → 400，且不调用任何生成路径', async (view) => {
     const res = createResponse()
-    await handler({ query: { view }, user: { userId: 'u1' } }, res, jest.fn())
+    await handler({ query: { view }, user: { userId: 'u1' } }, res, createNext(res))
 
     expect(res.status).toHaveBeenCalledWith(400)
     expect(mockDashboardGet).not.toHaveBeenCalled()

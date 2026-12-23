@@ -7,7 +7,7 @@ jest.mock('axios', () => ({
 }))
 
 const canAccessPrivateNetworkMock = jest.fn()
-jest.mock('../../services/runtime-network-policy.service', () => ({
+jest.mock('../../core/runtime-network-policy', () => ({
   canAccessPrivateNetwork: (...args: unknown[]) => canAccessPrivateNetworkMock(...args)
 }))
 
@@ -31,7 +31,7 @@ const streamResponse = (status: number, body?: (stream: PassThrough) => void, he
     headers: { 'content-type': 'text/event-stream', ...headers },
     data: stream,
     body: stream
-  } as any
+  }
 }
 
 describe('safeHttpStreamRequest', () => {

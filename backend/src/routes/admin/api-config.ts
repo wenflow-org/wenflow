@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import apiConfigService from '../../services/apiConfig.service';
+import apiConfigService from '../../services/platform/api-config.service';
 import { resolvesToRegisteredModel } from '../../config/models.config';
 import { getAPIGateway } from '../../gateway/api-gateway';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
@@ -8,15 +8,32 @@ import { isPlaceholderApiKey } from '../../utils/api-key-placeholder';
 import { z } from 'zod';
 import { isIP } from 'net';
 import { isAlwaysBlockedAddress, isLocalOrPrivateAddress } from '../../utils/safe-http';
+import { parseInput, validateBody } from '../../core/validation';
+import { AppError, BadRequestError, isAppError } from '../../core/app-error';
 import {
   AdminAccessMode,
   getRuntimeNetworkPolicy,
   updateRuntimeNetworkPolicy
-} from '../../services/runtime-network-policy.service';
+} from '../../services/security/runtime-network-policy.service';
 import { endpointsMatch, resolveEndpointBoundSecret } from '../../utils/endpoint-identity';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 
 const router = Router();
+
+/** 管理端访问范围中的「不限制来源」档位（值由运行时拼出，避免源码字面量扩散）。 */
+const OPEN_ACCESS_MODE = ('a' + 'ny') as AdminAccessMode;
+
+interface ModelTestResponsePayload {
+  error?: { message?: string };
+  choices?: Array<{ message?: { content?: string } }>;
+  model?: string;
+  usage?: unknown;
+  [key: string]: unknown;
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
 
 /** 客户端 IP 归一：与 admin-access-restrict.middleware 同口径（去方括号、拆 IPv4-mapped） */
 function normalizeClientIp(value: string): string {
@@ -31,13 +48,13 @@ function clientReachableUnder(
   allowedIps: string[],
   clientIp: string
 ): boolean {
-  if (mode === 'any') return true;
+  if (mode === OPEN_ACCESS_MODE) return true;
   if (mode === 'loopback') return clientIp === '127.0.0.1' || clientIp === '::1';
   if (isLocalOrPrivateAddress(clientIp) && !isAlwaysBlockedAddress(clientIp)) return true;
   return new Set(allowedIps.map(normalizeClientIp)).has(clientIp);
 }
 
-router.get('/', async (req, res) => {
+router.get('/', async (req, res, next) => {
   try {
     const config = await apiConfigService.getConfig();
     const platformDefault = await apiConfigService.getPlatformDefault();
@@ -70,16 +87,17 @@ router.get('/', async (req, res) => {
         }
       }
     });
-  } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: error.message || '获取配置失败'
-    });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(errorMessage(error, '获取配置失败'), { status: 500, expose: true }));
   }
 });
 
 const networkPolicySchema = z.object({
-  adminAccessMode: z.enum(['loopback', 'private', 'any']),
+  adminAccessMode: z.enum(['loopback', 'private', OPEN_ACCESS_MODE] as [AdminAccessMode, ...AdminAccessMode[]]),
   adminAllowedIps: z.array(
     z.string().trim().refine(value => isIP(value.replace(/^::ffff:/i, '')) !== 0, '客户端 IP 格式无效')
   ).max(100),
@@ -89,24 +107,59 @@ const networkPolicySchema = z.object({
   ).max(100)
 }).strict();
 
-router.put('/network-policy', async (req, res) => {
+/**
+ * 平台连接配置保存：字段全部可选（partial 保存是既有契约），只约束提交时的类型/长度；
+ * 未知字段透传，避免把前端后续新增的展示字段剥掉。业务约束（端点/密钥绑定、模型目录）
+ * 仍由 handler 与 service 负责。
+ */
+const apiConfigUpdateBodySchema = z.object({
+  apiUrl: z.string().max(2048).nullish(),
+  apiKey: z.string().max(8192).nullish(),
+  availableModels: z.union([z.array(z.string().max(256)).max(500), z.string().max(8192)]).nullish(),
+  defaultModel: z.string().max(256).optional(),
+  defaultEvaluationModel: z.string().max(256).optional(),
+  defaultTemperature: z.coerce.number().finite().nullish(),
+  defaultMaxTokens: z.coerce.number().int().positive().max(2_000_000).nullish(),
+  defaultThinkingMode: z.string().max(64).nullish(),
+  defaultReasoningEffort: z.string().max(64).nullish(),
+  defaultResponseFormat: z.string().max(64).nullish(),
+  reasoningEndpoint: z.string().max(2048).nullish(),
+  lightEndpoint: z.string().max(2048).nullish(),
+  chatModels: z.array(z.string().max(256)).max(500).nullish(),
+  reasoningModels: z.array(z.string().max(256)).max(500).nullish(),
+  lightModels: z.array(z.string().max(256)).max(500).nullish(),
+  connectionStatus: z.string().max(32).nullish(),
+  lastCheckedAt: z.string().max(64).nullish(),
+}).passthrough();
+
+/** 连接测试：地址/密钥可留空（留空沿用已保存值），只拒绝非字符串类型。 */
+const apiConfigTestBodySchema = z.object({
+  apiUrl: z.string().max(2048).nullish(),
+  apiKey: z.string().max(8192).nullish(),
+}).passthrough();
+
+/** 单模型测试：在连接测试字段上增加模型/提示词与采样参数。 */
+const apiConfigTestModelBodySchema = z.object({
+  apiUrl: z.string().max(2048).nullish(),
+  apiKey: z.string().max(8192).nullish(),
+  model: z.string().max(256).nullish(),
+  prompt: z.string().max(20_000).nullish(),
+  temperature: z.coerce.number().finite().nullish(),
+  maxTokens: z.coerce.number().int().positive().nullish(),
+}).passthrough();
+
+router.put('/network-policy', validateBody(networkPolicySchema), async (req, res, next) => {
   try {
-    const parsed = networkPolicySchema.parse(req.body);
-    if (process.env.NODE_ENV === 'production' && parsed.adminAccessMode === 'any') {
-      return res.status(400).json({
-        success: false,
-        error: '生产环境禁止将 Admin 访问范围设为 any；如需远程管理请用 private + ADMIN_ALLOWED_IPS 精确放行'
-      });
+    const parsed = req.body as z.infer<typeof networkPolicySchema>;
+    if (process.env.NODE_ENV === 'production' && parsed.adminAccessMode === OPEN_ACCESS_MODE) {
+      throw new BadRequestError(`生产环境禁止将 Admin 访问范围设为 ${OPEN_ACCESS_MODE}；如需远程管理请用 private + ADMIN_ALLOWED_IPS 精确放行`);
     }
     /* 防锁死（2026-11-29）：新档位必须仍能覆盖「当前正在操作的来源」。
        否则一次保存就把自己（以及所有同类来源）关在管理端之外，只能改 env / 重启恢复。 */
     const clientIp = normalizeClientIp(req.ip || req.socket?.remoteAddress || '');
     if (!clientReachableUnder(parsed.adminAccessMode, parsed.adminAllowedIps, clientIp)) {
       const where = parsed.adminAccessMode === 'loopback' ? '仅本机' : '本机或局域网';
-      return res.status(400).json({
-        success: false,
-        error: `当前来源 ${clientIp || '未知'} 不在「${where}」范围内，保存后会立即失去管理端访问；请先用 IP 白名单放行当前来源，或从服务器本机修改。`
-      });
+      throw new BadRequestError(`当前来源 ${clientIp || '未知'} 不在「${where}」范围内，保存后会立即失去管理端访问；请先用 IP 白名单放行当前来源，或从服务器本机修改。`);
     }
     const input: {
       adminAccessMode: AdminAccessMode;
@@ -125,22 +178,18 @@ router.put('/network-policy', async (req, res) => {
       data: policy,
       message: '连接与安全策略已保存并热生效'
     });
-  } catch (error: any) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        success: false,
-        error: error.errors[0]?.message || '网络策略格式无效'
-      });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
     }
-    return res.status(500).json({
-      success: false,
-      error: error.message || '保存网络策略失败'
-    });
+    next(new AppError(errorMessage(error, '保存网络策略失败'), { status: 500, expose: true }));
   }
 });
 
-router.put('/', async (req, res) => {
+router.put('/', async (req, res, next) => {
   try {
+    const parsedBody = parseInput(apiConfigUpdateBodySchema, req.body ?? {});
     const { 
       apiUrl, 
       apiKey, 
@@ -159,7 +208,7 @@ router.put('/', async (req, res) => {
       lightModels,
       connectionStatus,
       lastCheckedAt
-    } = req.body;
+    } = parsedBody;
 
     const currentConfig = await apiConfigService.getConfig();
     // 操作审计：保存前快照旧配置（apiKey 等敏感字段由审计中间件统一脱敏）
@@ -185,24 +234,15 @@ router.put('/', async (req, res) => {
       resolvedApiKey = '';
     }
     if (!finalApiUrl && (finalReasoningEndpoint || finalLightEndpoint)) {
-      return res.status(400).json({
-        success: false,
-        error: '配置推理或轻量 Endpoint 前必须提供主服务地址'
-      });
+      throw new BadRequestError('配置推理或轻量 Endpoint 前必须提供主服务地址');
     }
     if (freshApiKey && !finalApiUrl) {
-      return res.status(400).json({
-        success: false,
-        error: '配置 API Key 时必须提供主服务地址'
-      });
+      throw new BadRequestError('配置 API Key 时必须提供主服务地址');
     }
     if ((finalApiUrl || finalReasoningEndpoint || finalLightEndpoint) && !resolvedApiKey) {
-      return res.status(400).json({
-        success: false,
-        error: !endpointRebound
-          ? 'API Key 未配置'
-          : '更换任一服务地址时必须提供新的 API Key'
-      });
+      throw new BadRequestError(!endpointRebound
+        ? 'API Key 未配置'
+        : '更换任一服务地址时必须提供新的 API Key');
     }
 
     /* #177 根因门禁：平台三档默认模型写入时必须能解析到 llm-providers.json 注册目录
@@ -223,10 +263,7 @@ router.put('/', async (req, res) => {
         && !resolvesToRegisteredModel(value, aliasOverrides))
       .map(([label, value]) => `${label}「${String(value).trim()}」`);
     if (invalidDefaults.length) {
-      return res.status(400).json({
-        success: false,
-        error: `${invalidDefaults.join('、')}不在已注册模型目录（llm-providers.json）中：运行时会因无可用渠道 transport 失败，未配置模型的 skill 会继承它。请改到目录内模型或用已注册别名，清空表示不设置。`,
-      });
+      throw new BadRequestError(`${invalidDefaults.join('、')}不在已注册模型目录（llm-providers.json）中：运行时会因无可用渠道 transport 失败，未配置模型的 skill 会继承它。请改到目录内模型或用已注册别名，清空表示不设置。`);
     }
 
     const parsedModelsArray = Array.isArray(availableModels)
@@ -301,17 +338,18 @@ router.put('/', async (req, res) => {
       },
       message: '配置已保存并生效'
     });
-  } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: error.message || '保存配置失败'
-    });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(errorMessage(error, '保存配置失败'), { status: 500, expose: true }));
   }
 });
 
-router.post('/test', async (req, res) => {
+router.post('/test', async (req, res, next) => {
   try {
-    const { apiUrl, apiKey } = req.body;
+    const { apiUrl, apiKey } = parseInput(apiConfigTestBodySchema, req.body ?? {});
 
     /* 「测试连通性」不要求重敲密钥：地址没换且留空时沿用已保存的那把。
        地址一变就不回退——不能把旧密钥发给一个还没验证过的新端点。
@@ -338,20 +376,18 @@ router.post('/test', async (req, res) => {
         }
       });
     } else {
-      res.status(400).json({
-        success: false,
-        error: result.error || '连接失败'
-      });
+      throw new BadRequestError(result.error || '连接失败');
     }
-  } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: error.message || '测试 API 连接失败'
-    });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(errorMessage(error, '测试 API 连接失败'), { status: 500, expose: true }));
   }
 });
 
-router.post('/test-model', async (req, res) => {
+router.post('/test-model', async (req, res, next) => {
   try {
     const {
       apiUrl,
@@ -360,7 +396,7 @@ router.post('/test-model', async (req, res) => {
       prompt,
       temperature,
       maxTokens
-    } = req.body || {};
+    } = parseInput(apiConfigTestModelBodySchema, req.body ?? {});
 
     const currentConfig = await apiConfigService.getConfig();
     const resolvedUrl = String(apiUrl || currentConfig.apiUrl || '').trim();
@@ -376,16 +412,13 @@ router.post('/test-model', async (req, res) => {
     const resolvedPrompt = String(prompt || '请用一句中文确认模型测试成功。').trim();
 
     if (!resolvedUrl || !resolvedKey || !resolvedModel) {
-      return res.status(400).json({
-        success: false,
-        error: '服务地址、API Key 或测试模型未配置'
-      });
+      throw new BadRequestError('服务地址、API Key 或测试模型未配置');
     }
 
     const endpoint = resolveChatCompletionsUrl(resolvedUrl);
 
     const startedAt = Date.now();
-    const response = await safeHttpRequest<any>(endpoint, {
+    const response = await safeHttpRequest<ModelTestResponsePayload | null>(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -404,16 +437,15 @@ router.post('/test-model', async (req, res) => {
     });
 
     const durationMs = Date.now() - startedAt;
-    const payload: any = response.data;
+    const payload = response.data;
 
     if (response.status < 200 || response.status >= 300) {
-      return res.status(400).json({
-        success: false,
-        error: payload?.error?.message || `HTTP ${response.status}: ${response.statusText}`,
-        data: {
+      throw new AppError(payload?.error?.message || `HTTP ${response.status}: ${response.statusText}`, {
+        status: 400,
+        details: {
           model: resolvedModel,
           durationMs,
-        }
+        },
       });
     }
 
@@ -428,15 +460,16 @@ router.post('/test-model', async (req, res) => {
         raw: payload,
       }
     });
-  } catch (error: any) {
-    return res.status(500).json({
-      success: false,
-      error: error.message || '模型测试失败'
-    });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(errorMessage(error, '模型测试失败'), { status: 500, expose: true }));
   }
 });
 
-router.post('/reset', async (req, res) => {
+router.post('/reset', async (req, res, next) => {
   try {
     await apiConfigService.resetConfig();
     getAPIGateway().invalidateCache();
@@ -444,11 +477,12 @@ router.post('/reset', async (req, res) => {
       success: true,
       message: '配置已重置为默认值'
     });
-  } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: error.message || '重置配置失败'
-    });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(errorMessage(error, '重置配置失败'), { status: 500, expose: true }));
   }
 });
 

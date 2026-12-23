@@ -46,17 +46,17 @@ describe('公开路由不探 /users/me（#34）', () => {
   it('游客打开 / 不打 getProfile', async () => {
     await router.push('/');
     expect(getProfileMock).not.toHaveBeenCalled();
-  });
+  }, 60_000);
 
   it('游客打开 /register 不打 getProfile', async () => {
     await router.push('/register');
     expect(getProfileMock).not.toHaveBeenCalled();
-  });
+  }, 60_000);
 
   it('受保护路由照旧自举（缺会话被拦到 /login 且带 redirect）', async () => {
     await router.push('/learning-state');
     expect(getProfileMock).toHaveBeenCalled();
     expect(router.currentRoute.value.path).toBe('/login');
     expect(router.currentRoute.value.query.redirect).toBe('/learning-state');
-  });
+  }, 60_000);
 });

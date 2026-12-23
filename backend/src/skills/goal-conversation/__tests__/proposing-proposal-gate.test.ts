@@ -40,7 +40,10 @@ const COMPLETE_PROPOSAL = {
   scope_size: '中等偏小：核心是合并与汇总两个能力面',
 };
 
-function proposingContent(overrides: { understanding?: any; confirmedProposal?: any } = {}): string {
+function proposingContent(overrides: {
+  understanding?: Record<string, unknown>;
+  confirmedProposal?: Record<string, unknown>;
+} = {}): string {
   const payload: Record<string, unknown> = {
     reply: '这一版先聚焦两段：先把三张表对齐字段合成一张明细，再按商品和日期汇总出销售额。',
     state: { stage: 'proposing', confidence: 0.85, done: false },
@@ -119,7 +122,7 @@ describe('#162 proposing 门禁：提案为空不得进入 proposing', () => {
     const parsed = parseGoalConversationResponse(
       proposingContent(),
       COMPLETE_UNDERSTANDING,
-      { previousState: { stage: 'proposing', confirmedProposal: COMPLETE_PROPOSAL } } as any
+      { previousState: { stage: 'proposing', confirmedProposal: COMPLETE_PROPOSAL } }
     );
     expect(parsed.internal.core.stage).toBe('proposing');
   });
@@ -128,7 +131,7 @@ describe('#162 proposing 门禁：提案为空不得进入 proposing', () => {
     const parsed = parseGoalConversationResponse(
       proposingContent(),
       COMPLETE_UNDERSTANDING,
-      { previousState: { stage: 'proposing', confirmedProposal: null } } as any
+      { previousState: { stage: 'proposing', confirmedProposal: null } }
     );
     expect(parsed.internal.core.stage).toBe('understanding');
   });

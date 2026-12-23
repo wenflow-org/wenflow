@@ -14,7 +14,9 @@ import {
   type ReviewPlanDeps,
   type WarmupOutcome,
 } from '../review-plan.service';
-import { runWithSimulatedClock } from '../../virtual-lab/simulation-clock-context';
+import { runWithSimulatedClock } from '../../../core/clock';
+
+type FindEvidenceArgs = { select?: { evidenceKey?: unknown } };
 
 const trace = (over: Partial<{ conceptKey: string; label: string | null; masteryScore: number; retention: number; reason: string; extractionCount: number }> = {}) => ({
   conceptKey: 'CAP 定理',
@@ -369,7 +371,7 @@ describe('buildReviewPlan（课内温故计划）', () => {
 
   it('跨 path 来源：解析出所属路径标题；解析失败为 null', async () => {
     const deps = buildDeps({
-      findEvidence: jest.fn().mockImplementation(async (args: any) => {
+      findEvidence: jest.fn().mockImplementation(async (args: FindEvidenceArgs) => {
         if (args?.select?.evidenceKey) {
           return [{ evidenceKey: 'review:result:CAP 定理', sessionId: 's1' }];
         }
@@ -413,7 +415,7 @@ describe('buildReviewPlan（课内温故计划）', () => {
 
   it('来源解析抛错不影响计划生成', async () => {
     const deps = buildDeps({
-      findEvidence: jest.fn().mockImplementation(async (args: any) => {
+      findEvidence: jest.fn().mockImplementation(async (args: FindEvidenceArgs) => {
         if (args?.select?.evidenceKey) throw new Error('boom');
         return [];
       }),
@@ -436,13 +438,16 @@ describe('buildReviewPlan（课内温故计划）', () => {
     const plan = await buildReviewPlan('u1', { deps, now: new Date('2026-09-15') });
     expect(plan.items[0].originPathTitle).toBe('分布式系统入门');
     // 关键：没有走"来源反查"那条路（它只服务老数据；注意成功率查询也会用 findEvidence，故按 select 精确判定）
-    const originLookups = findEvidence.mock.calls.filter((args: any[]) => args?.[0]?.select?.evidenceKey);
+    const originLookups = findEvidence.mock.calls.filter((args: unknown[]) => {
+      const first = args[0] as FindEvidenceArgs | undefined;
+      return Boolean(first?.select?.evidenceKey);
+    });
     expect(originLookups).toHaveLength(0);
   });
 
   it('痕迹有 pathId、老数据没有 → 两者可共存（各自解析）', async () => {
     const deps = buildDeps({
-      findEvidence: jest.fn().mockImplementation(async (args: any) => {
+      findEvidence: jest.fn().mockImplementation(async (args: FindEvidenceArgs) => {
         if (args?.select?.evidenceKey) {
           return [{ evidenceKey: 'review:result:幂等性', sessionId: 's9' }];
         }

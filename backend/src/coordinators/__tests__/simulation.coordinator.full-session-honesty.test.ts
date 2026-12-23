@@ -52,7 +52,7 @@ jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({
   __esModule: true,
   default: {}
 }))
-jest.mock('../../services/agentConfig.service', () => ({
+jest.mock('../../services/agents/agent-config.service', () => ({
   getSimulationAgentConfig: jest.fn().mockResolvedValue({ maxRounds: 10 })
 }))
 jest.mock('../../skills', () => ({
@@ -74,12 +74,9 @@ jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
-  let coordinator: SimulationOrchestrator
-  let sessionRecord: any
-
   const buildSession = (stage: string, status = 'running') => ({
     id: 'simulation-1',
     userId: 'user-1',
@@ -103,12 +100,24 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
     }
   })
 
+  type SessionRecord = ReturnType<typeof buildSession> & Record<string, unknown>
+
+  let coordinator: SimulationOrchestrator
+  let sessionRecord: SessionRecord
+  const coordinatorOverrides = () => coordinator as unknown as {
+    executeAutoLoop: unknown
+    executeAutoLearning: unknown
+    waitForPathReady: unknown
+    restartLearningPhase: unknown
+    executeSingleStep: unknown
+  }
+
   beforeEach(() => {
     jest.clearAllMocks()
     coordinator = new SimulationOrchestrator()
     sessionRecord = buildSession('goal')
     mockVirtualSessionFindUnique.mockImplementation(async () => sessionRecord)
-    mockVirtualSessionUpdate.mockImplementation(async ({ data }: any) => {
+    mockVirtualSessionUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       for (const [key, value] of Object.entries(data)) {
         if (value !== undefined) sessionRecord[key] = value
       }
@@ -120,7 +129,7 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
 
   it('Goal 未在 maxRounds 内收敛 → error，不再静默 success', async () => {
     // eslint-disable-next-line no-extra-semi
-    ;(coordinator as any).executeAutoLoop = jest.fn().mockResolvedValue([
+    ;coordinatorOverrides().executeAutoLoop = jest.fn().mockResolvedValue([
       { success: true, goalReady: false, error: undefined }
     ])
 
@@ -133,7 +142,7 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
 
   it('Goal 已收敛但未进入 Path 生成（阶段停在 goal）→ error', async () => {
     // eslint-disable-next-line no-extra-semi
-    ;(coordinator as any).executeAutoLoop = jest.fn().mockResolvedValue([
+    ;coordinatorOverrides().executeAutoLoop = jest.fn().mockResolvedValue([
       { success: true, goalReady: true }
     ])
 
@@ -145,10 +154,10 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
 
   it('Path 未就绪（waitForPathReady 不 ready）→ error', async () => {
     sessionRecord = buildSession('path')
-    ;(coordinator as any).executeAutoLoop = jest.fn().mockResolvedValue([
+    ;coordinatorOverrides().executeAutoLoop = jest.fn().mockResolvedValue([
       { success: true, goalReady: true }
     ])
-    ;(coordinator as any).waitForPathReady = jest.fn().mockResolvedValue({
+    ;coordinatorOverrides().waitForPathReady = jest.fn().mockResolvedValue({
       ready: false,
       reason: '路径生成未产出里程碑（path status=failed）'
     })
@@ -174,7 +183,7 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
       .mockImplementationOnce(async () => (sessionRecord.completedTasks = 3, { success: true, totalSteps: 5 }))
       .mockImplementationOnce(async () => (sessionRecord.completedTasks = 4, { success: true, totalSteps: 2 }))
       .mockImplementationOnce(async () => (sessionRecord.status = 'completed', { success: true, totalSteps: 1 }))
-    ;(coordinator as any).executeAutoLearning = learnStub
+    ;coordinatorOverrides().executeAutoLearning = learnStub
 
     const result = await coordinator.executeFullSession('simulation-1', {
       maxRounds: 10,
@@ -194,7 +203,7 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
     ])
     // 2 任务 → budget = 2+2 = 4；循环 4 次后仍未 completed
     const learnStub = jest.fn().mockImplementation(async () => ({ success: true, totalSteps: 3 }))
-    ;(coordinator as any).executeAutoLearning = learnStub
+    ;coordinatorOverrides().executeAutoLearning = learnStub
 
     const result = await coordinator.executeFullSession('simulation-1', {})
 
@@ -209,9 +218,9 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
     const learnStub = jest.fn()
       .mockResolvedValueOnce({ success: false, error: 'LEARN_CLASSROOM_UNBOUND: 当前 Learn 没有绑定教学会话' })
       .mockImplementationOnce(async () => (sessionRecord.status = 'completed', { success: true, totalSteps: 3 }))
-    ;(coordinator as any).executeAutoLearning = learnStub
+    ;coordinatorOverrides().executeAutoLearning = learnStub
     const restartStub = jest.fn().mockResolvedValue({ success: true, teachingSessionId: 'ts-2' })
-    ;(coordinator as any).restartLearningPhase = restartStub
+    ;coordinatorOverrides().restartLearningPhase = restartStub
 
     const result = await coordinator.executeFullSession('simulation-1', {})
 
@@ -226,7 +235,7 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
     mockMilestonesFindMany.mockResolvedValue([
       { subtasks: [{ id: 't1' }] }
     ])
-    ;(coordinator as any).executeAutoLearning = jest.fn()
+    ;coordinatorOverrides().executeAutoLearning = jest.fn()
       .mockResolvedValue({ success: true, totalSteps: 0 })
 
     const result = await coordinator.executeFullSession('simulation-1', {})
@@ -239,12 +248,12 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
     mockMilestonesCount
       .mockResolvedValueOnce(0)
       .mockResolvedValue(1)
-    const immediateSetTimeout = jest.spyOn(global, 'setTimeout').mockImplementation((fn: any) => {
+    const immediateSetTimeout = jest.spyOn(global, 'setTimeout').mockImplementation((fn) => {
       if (typeof fn === 'function') fn()
-      return 0 as any
+      return 0 as unknown as ReturnType<typeof setTimeout>
     })
     try {
-      const result = await (coordinator as any).waitForPathReady('simulation-1', 'path-1', 200)
+      const result = await coordinator.waitForPathReady('simulation-1', 'path-1', 200)
       expect(result).toEqual({ ready: true })
     } finally {
       immediateSetTimeout.mockRestore()
@@ -254,12 +263,12 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
   it('waitForPathReady：path 已 failed 且无里程碑 → 拒绝等待并说明原因', async () => {
     mockMilestonesCount.mockResolvedValue(0)
     mockLearningPathFindUnique.mockResolvedValue({ id: 'path-1', status: 'failed' })
-    const immediateSetTimeout = jest.spyOn(global, 'setTimeout').mockImplementation((fn: any) => {
+    const immediateSetTimeout = jest.spyOn(global, 'setTimeout').mockImplementation((fn) => {
       if (typeof fn === 'function') fn()
-      return 0 as any
+      return 0 as unknown as ReturnType<typeof setTimeout>
     })
     try {
-      const result = await (coordinator as any).waitForPathReady('simulation-1', 'path-1', 200)
+      const result = await coordinator.waitForPathReady('simulation-1', 'path-1', 200)
       expect(result.ready).toBe(false)
       expect(result.reason).toContain('未产出里程碑')
     } finally {
@@ -268,7 +277,7 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
   })
 
   it('学习者离场 → 正常收尾，不再报「未收敛」', async () => {
-    (coordinator as any).executeAutoLoop = jest.fn().mockResolvedValue([
+    coordinatorOverrides().executeAutoLoop = jest.fn().mockResolvedValue([
       { success: true, goalReady: false, learnerEnded: true, learnerEndReason: 'time-up' }
     ])
 
@@ -281,7 +290,7 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
   })
 
   it('分诊不排课 → 正常收尾，不再报「未收敛」', async () => {
-    (coordinator as any).executeAutoLoop = jest.fn().mockResolvedValue([
+    coordinatorOverrides().executeAutoLoop = jest.fn().mockResolvedValue([
       { success: true, goalReady: false, noPath: true }
     ])
 
@@ -300,7 +309,7 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
       learnerEnded: true,
       learnerEndReason: 'task-done'
     })
-    ;(coordinator as any).executeSingleStep = stepStub
+    ;coordinatorOverrides().executeSingleStep = stepStub
 
     const results = await coordinator.executeAutoLoop(
       { sessionId: 'simulation-1', userId: 'user-1', mode: 'auto-loop' },
@@ -313,7 +322,7 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
 
   it('executeAutoLoop：分诊不排课后立即停止', async () => {
     const stepStub = jest.fn().mockResolvedValue({ success: true, goalReady: false, noPath: true })
-    ;(coordinator as any).executeSingleStep = stepStub
+    ;coordinatorOverrides().executeSingleStep = stepStub
 
     const results = await coordinator.executeAutoLoop(
       { sessionId: 'simulation-1', userId: 'user-1', mode: 'auto-loop' },

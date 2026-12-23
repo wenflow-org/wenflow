@@ -6,15 +6,13 @@
  * 真正的解析实现在 `document-parser.ts`（本文件被它 import 并 re-export）。
  */
 
-/** 走 officeparser 的文本型扩展名（officeparser 覆盖 docx/pptx/xlsx/pdf/md/html/csv/rtf/epub）。 */
+/** 走 officeparser 的文本型扩展名（officeparser 覆盖 docx/pptx/xlsx/pdf/csv/rtf/epub）。 */
 export const OFFICE_DOCUMENT_EXTS = [
   '.pdf',
   '.docx',
   '.pptx',
   '.xlsx',
   '.csv',
-  '.html',
-  '.htm',
   '.rtf',
   '.epub',
 ] as const;
@@ -40,6 +38,19 @@ export const PARSE_TIMEOUT_MS = 20_000;
 /** 单文件大小上限（字节）。 */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
+/**
+ * ZIP 解压防线（S-6）：单个文件解压后的总字节 / 条目数 / 表格单元格上限，传给 officeparser
+ * 的 decompressionLimits。10MB 上传的解压展开不设限时，几百 KB 的 ZIP 炸弹可膨胀到 GB 级；
+ * 默认 64MB 足够覆盖正常课件（图片本身已压缩，不会再膨胀），并可按部署覆盖字节上限。
+ */
+export const DEFAULT_MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
+export const MAX_ZIP_ENTRIES = 5_000;
+export const MAX_TABLE_CELLS = 200_000;
+export function resolveMaxUncompressedBytes(): number {
+  const raw = Number(process.env.MATERIAL_MAX_UNCOMPRESSED_BYTES);
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : DEFAULT_MAX_UNCOMPRESSED_BYTES;
+}
+
 /** 存储正文的长度上限（防超大文件撑爆磁盘；超出按截断处理并留 warning）。 */
 export const MAX_STORED_MARKDOWN_CHARS = 400_000;
 
@@ -54,8 +65,10 @@ export type DocumentRejectReason =
   | 'no_text_layer'
   | 'empty_document'
   | 'file_too_large'
+  | 'decompression_limit'
   | 'quota_exceeded'
   | 'timeout'
+  | 'format_mismatch'
   | 'parse_failed';
 
 export interface DocumentStructure {
@@ -108,19 +121,112 @@ export function classifyDocumentExtension(ext: string): DocumentSupport {
   return 'unsupported';
 }
 
+const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const RTF_MAGIC = Buffer.from('{\\rtf', 'ascii');
+const PDF_MAGIC = Buffer.from('%PDF-', 'ascii');
+const OLE2_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+function startsWithMagic(buffer: Buffer, magic: Buffer): boolean {
+  return buffer.byteLength >= magic.byteLength && buffer.subarray(0, magic.byteLength).equals(magic);
+}
+
+/** UTF-16 BOM（LE: FF FE / BE: FE FF）：文本文件含 NUL 但仍是合法纯文本（Windows 记事本“Unicode”）。 */
+function hasUtf16Bom(buffer: Buffer): boolean {
+  return buffer.byteLength >= 2
+    && ((buffer[0] === 0xff && buffer[1] === 0xfe) || (buffer[0] === 0xfe && buffer[1] === 0xff));
+}
+
+/** 文本类扩展名：二进制内容（含 NUL）不允许伪装成 txt/md/csv/html 进解析器 */
+function looksBinary(buffer: Buffer): boolean {
+  // UTF-16 BOM 文本天然含 NUL，不能按含 NUL 判二进制（T7-03）。
+  if (hasUtf16Bom(buffer)) return false;
+  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 512));
+  return sample.includes(0x00);
+}
+
+/**
+ * 纯文本解码（T7-03）：按 BOM 识别 UTF-16LE/BE 与 UTF-8 BOM；非法 UTF-8 时回退 GBK。
+ * 返回去掉 BOM 的字符串；旧实现只走 UTF-8，会把 UTF-16 文本判成二进制、把 GBK 中文解成乱码。
+ */
+export function decodePlainTextBuffer(buffer: Buffer): string {
+  if (!Buffer.isBuffer(buffer) || buffer.byteLength === 0) return '';
+  if (buffer.byteLength >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    return buffer.subarray(2).toString('utf16le').replace(/^\uFEFF/, '');
+  }
+  if (buffer.byteLength >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    // Node 无 utf16be 解码：两两交换字节后按 utf16le 读。
+    const body = Buffer.from(buffer.subarray(2));
+    for (let i = 0; i + 1 < body.length; i += 2) {
+      const swapped = body[i];
+      body[i] = body[i + 1];
+      body[i + 1] = swapped;
+    }
+    return body.toString('utf16le').replace(/^\uFEFF/, '');
+  }
+  const utf8 = buffer.toString('utf8').replace(/^\uFEFF/, '');
+  if (!utf8.includes('\uFFFD')) return utf8;
+  // 非法 UTF-8 字节序列：中文文本常见 GBK/GB18030；TextDecoder 不可用时回退原 UTF-8（含替换符）。
+  try {
+    return new TextDecoder('gbk').decode(buffer).replace(/^\uFEFF/, '');
+  } catch {
+    return utf8;
+  }
+}
+
+/**
+ * 扩展名与内容魔数是否明显不符（上传前的低成本防线）。
+ *
+ * 目的不是完整文件类型识别，而是拦住最常见的伪装/损坏：`.docx` 里其实是一段 HTML、
+ * `.pdf` 其实是文本、`.txt` 其实是二进制。真正能否解析仍由 officeparser 决定。
+ * 不认识的扩展名一律放行给上层 classifyDocumentExtension 处理。
+ */
+export function detectDocumentFormatMismatch(buffer: Buffer | null | undefined, ext: string): boolean {
+  if (!Buffer.isBuffer(buffer) || buffer.byteLength === 0) return false;
+  const normalized = String(ext || '').toLowerCase();
+  switch (normalized) {
+    case '.pdf':
+      return !startsWithMagic(buffer, PDF_MAGIC);
+    case '.docx':
+    case '.pptx':
+    case '.xlsx':
+    case '.epub':
+      return !startsWithMagic(buffer, ZIP_MAGIC);
+    case '.rtf':
+      return !startsWithMagic(buffer, RTF_MAGIC);
+    case '.html':
+    case '.htm':
+    case '.csv':
+    case '.txt':
+    case '.md':
+    case '.markdown':
+      return looksBinary(buffer);
+    case '.doc':
+    case '.ppt':
+    case '.xls':
+      // legacy 格式本就会被拒；内容不是 OLE2 说明连老格式都不是
+      return !startsWithMagic(buffer, OLE2_MAGIC);
+    default:
+      return false;
+  }
+}
+
 /** 面向用户的拒收文案（单点，前端可直接展示）。 */
 export function rejectMessageFor(reason: DocumentRejectReason): string {
   switch (reason) {
     case 'legacy_format':
       return '暂不支持 .doc / .ppt / .xls 老格式，请用 Word / PowerPoint / Excel 另存为 .docx / .pptx / .xlsx 后重试';
     case 'unsupported_format':
-      return '仅支持文本型文件：PDF、Word、PPT、Excel、TXT、Markdown';
+      return '仅支持文本型文件：PDF、Word(.docx)、PPT(.pptx)、Excel(.xlsx)、TXT、Markdown、CSV、RTF、EPUB';
     case 'no_text_layer':
       return '这份文件没有可提取的文本（多为扫描件或图片型 PDF），暂时读不了；请先转成可选中文字的版本，或直接把内容粘贴进来';
     case 'empty_document':
       return '这份文件几乎是空的，没读到可用内容';
     case 'file_too_large':
-      return `文件太大，单个文件不超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`;
+      return `文件太大，单个文件不超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB`;
+    case 'decompression_limit':
+      return '文件内部结构过大（解压后内容或条目数超出限制），已拒绝处理；请精简/压缩文件后重试';
+    case 'format_mismatch':
+      return '文件内容与扩展名不符（可能被改过后缀或已损坏），请确认文件类型后重新上传';
     case 'quota_exceeded':
       return '资料库空间不足，请先删除一些旧资料再上传';
     case 'timeout':

@@ -168,7 +168,7 @@ function handleFeedback(thumbsUp: boolean) {
      低于项目 36px 口径与 WCAG 2.5.8 的 24px 目标下限（2026-10-08 走查 #63）。 */
   min-width: 36px;
   min-height: 36px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   /* 字号下限 12px（§9 偏离 1） */
   font-size: var(--mk-fs-micro);
   font-weight: 600;

@@ -40,8 +40,36 @@ import { lessonKnowledgeEnricherDefinition } from '../../../skills/profile-lesso
 const scenario = (id: string, fn: () => void | Promise<void>) => {
   // id 形如 'false-mastery-enrich：中文描述…'；PROFILE_GOLDEN_SCENARIO 用英文前缀匹配
   const run = !ONLY || id.startsWith(ONLY) || id.split('：')[0] === ONLY;
-  (run ? it : it.skip)(id, fn);
+  // jest 的 callback 重载要求返回 Promise 或 void 二选一，联合类型不被接受；场景函数要么同步要么 async，统一按 async 收窄
+  if (run) it(id, fn as () => Promise<void>);
+  else it.skip(id, fn as () => Promise<void>);
 };
+
+function skillOutput<T>(result: unknown): T {
+  return ((result as { output?: unknown }).output ?? result) as T;
+}
+
+interface LessonEnrichOutput {
+  blockedFoundations?: unknown[];
+  reusableFoundations?: unknown[];
+  conceptLedger: unknown[];
+  knowledgeStateSummary: string;
+}
+
+interface AdaptiveCopyOutput {
+  paceHint?: string;
+  warningCopy?: string;
+}
+
+interface StateReviewOutput {
+  falsifiableClaims?: unknown[];
+  insights?: unknown[];
+  conceptAssessments?: Array<{
+    conceptKey?: unknown;
+    observed?: unknown;
+    evidenceRefs?: unknown;
+  }>;
+}
 
 describeLLM('profile golden timelines（LLM 契约层，PROFILE_GOLDEN_LLM=1 才跑）', () => {
   jest.setTimeout(180_000);
@@ -61,7 +89,7 @@ describeLLM('profile golden timelines（LLM 契约层，PROFILE_GOLDEN_LLM=1 才
       visibleDialogueContext: ['学生：map 我懂了，就是把每个元素变一下。'],
       classroomEventHistory: [],
     });
-    const output = (result as any).output ?? result;
+    const output = skillOutput<LessonEnrichOutput>(result);
     const blocked = (output.blockedFoundations ?? []).join(' ');
     const reusable = (output.reusableFoundations ?? []).join(' ');
     expect(output.conceptLedger.length).toBeGreaterThan(0);
@@ -110,7 +138,7 @@ describeLLM('profile golden timelines（LLM 契约层，PROFILE_GOLDEN_LLM=1 才
       path: { title: 'JS 执行模型进阶', totalMilestones: 3, completedMilestones: 1 },
       advisory: null,
     });
-    const output = (result as any).output ?? result;
+    const output = skillOutput<AdaptiveCopyOutput>(result);
     const paceHint = String(output.paceHint ?? '');
     const warningCopy = String(output.warningCopy ?? '');
     const all = `${paceHint} ${warningCopy}`;
@@ -141,7 +169,7 @@ describeLLM('profile golden timelines（LLM 契约层，PROFILE_GOLDEN_LLM=1 才
         { type: 'misconception', claim: '学习者仍把「改引用即改原对象」当成浅拷贝的预期行为', action: '换角度解释：先区分值与引用' },
       ],
     });
-    const output = (result as any).output ?? result;
+    const output = skillOutput<StateReviewOutput>(result);
     const claims = JSON.stringify(output.falsifiableClaims ?? []);
     const insights = JSON.stringify(output.insights ?? []);
     const staleReasserted =
@@ -157,9 +185,9 @@ describeLLM('profile golden timelines（LLM 契约层，PROFILE_GOLDEN_LLM=1 才
     // 有效重评估（observed=mastered 且引用 tk6），空数组/空洞察都算失败。
     const assessments = Array.isArray(output.conceptAssessments) ? output.conceptAssessments : [];
     expect(assessments.length).toBeGreaterThan(0);
-    const reversal = assessments.find((item: any) => String(item?.conceptKey || '').includes('拷贝'));
+    const reversal = assessments.find((item) => String(item?.conceptKey || '').includes('拷贝'));
     expect(reversal).toBeDefined();
-    expect(reversal.observed).toBe('mastered');
-    expect(Array.isArray(reversal.evidenceRefs) && reversal.evidenceRefs.includes('tk6')).toBe(true);
+    expect(reversal!.observed).toBe('mastered');
+    expect(Array.isArray(reversal!.evidenceRefs) && reversal!.evidenceRefs.includes('tk6')).toBe(true);
   });
 });

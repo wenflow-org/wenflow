@@ -9,6 +9,7 @@
  */
 import 'dotenv/config';
 import prisma from '../config/database';
+import telemetryPrisma from '../config/telemetry-database';
 import { executeSkillWithResult } from '../skills';
 import { goalConversationAgentDefinition } from '../skills/goal-conversation';
 
@@ -33,7 +34,7 @@ const FIXED_INPUT = {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function latestAttempt(): Promise<{ ttftMs: number | null; hit: number | null; miss: number | null; promptTokens: number | null } | null> {
-  const attempt = await prisma.llm_execution_attempts.findFirst({
+  const attempt = await telemetryPrisma.llm_execution_attempts.findFirst({
     where: { userId: VERIFY_USER_ID },
     orderBy: { startedAt: 'desc' },
     select: { ttftMs: true, promptCacheHitTokens: true, promptCacheMissTokens: true, promptTokens: true },
@@ -49,10 +50,11 @@ async function latestAttempt(): Promise<{ ttftMs: number | null; hit: number | n
 
 async function runOnce(tag: string) {
   const result = await executeSkillWithResult(goalConversationAgentDefinition, FIXED_INPUT, {});
+  const debug: { structuredOutputValid?: unknown } | null | undefined = result.debug;
   const attempt = await latestAttempt();
   console.log(`[${tag}]`, {
     ok: result.success === true,
-    structuredOutputValid: (result as any)?.debug?.structuredOutputValid,
+    structuredOutputValid: debug?.structuredOutputValid,
     ttftMs: attempt?.ttftMs ?? 'n/a',
     promptCacheHitTokens: attempt?.hit ?? 'n/a',
     promptCacheMissTokens: attempt?.miss ?? 'n/a',
@@ -112,4 +114,5 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
+    if (telemetryPrisma !== prisma) await telemetryPrisma.$disconnect();
   });

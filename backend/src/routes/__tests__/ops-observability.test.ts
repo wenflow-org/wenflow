@@ -1,8 +1,7 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 路由测试桩按 Express 动态分发，handler 签名无需精确 */
 // 运营可观测读侧路由测试：吞吐口径 / 空闲判定 / 参数夹取 / 洞察可靠性入参
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
 
 const routes: Record<string, RouteHandler[]> = {}
 const attemptsFindMany = jest.fn()
@@ -12,6 +11,7 @@ const batchJobsUpsert = jest.fn()
 const batchJobsUpdateMany = jest.fn()
 const leasesCount = jest.fn()
 const getReliability = jest.fn()
+const listAnswerExposureLogsForAdmin = jest.fn()
 
 const mockRouter = () => ({
   get: (path: string, ...handlers: RouteHandler[]) => { routes[`GET ${path}`] = handlers },
@@ -37,35 +37,72 @@ jest.mock('../../config/database', () => ({
   }
 }))
 
+jest.mock('../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
+
 jest.mock('../../services/learner/insight-calibration.service', () => ({
   insightCalibrationService: { getReliability }
 }))
 
+jest.mock('../../services/ai-teaching/transfer-evidence', () => ({
+  listAnswerExposureLogsForAdmin
+}))
+
 require('../admin/ops-observability')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
+
+interface ResponseBody {
+  success?: boolean
+  data: {
+    idle?: boolean
+    alert?: boolean
+    alertReason?: unknown
+    longestLowRun?: number
+    activeSessions?: number
+    activeLeases?: number
+    windowMinutes?: number
+    minRpm?: number
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
 
 function createResponse() {
   return {
     statusCode: 200,
-    body: undefined as any,
+    headers: {} as Record<string, string>,
+    body: undefined as unknown as ResponseBody,
+    setHeader(name: string, value: string) {
+      this.headers[name] = value
+      return this
+    },
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as ResponseBody
       return this
     }
   }
 }
 
 function httpReq(query: Record<string, unknown> = {}, body: Record<string, unknown> = {}) {
-  return { query, body, headers: {}, params: {} } as any
+  return { query, body, headers: {}, params: {} }
 }
 
-async function run(method: string, path: string, req: any) {
+async function run(method: string, path: string, req: unknown) {
   const res = createResponse()
   const handlers = routes[`${method} ${path}`]
-  const next = jest.fn()
+  const next = jest.fn((error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
+    }
+  })
   await handlers[handlers.length - 1](req, res, next)
   return { res, next }
 }
@@ -76,6 +113,7 @@ beforeEach(() => {
   sessionsCount.mockResolvedValue(0)
   batchJobsCount.mockResolvedValue(0)
   leasesCount.mockResolvedValue(0)
+  listAnswerExposureLogsForAdmin.mockResolvedValue([])
 })
 
 describe('GET /throughput', () => {
@@ -167,5 +205,58 @@ describe('GET /insight-reliability', () => {
       onlyInsightTypes: ['replan_attribution'],
     })
     expect(res.body.data.hitRate).toBe(0.8)
+  })
+})
+
+describe('GET /answer-exposure-logs', () => {
+  const item = {
+    id: 'aex_1', eventId: 'aex:sess-1:7', userId: 'u-1', pathId: 'p-1', taskId: 't-1', sessionId: 'sess-1', messageId: 7,
+    mode: 'shadow', decisionSource: 'semantic-llm', cap: 'none', lexicalCap: 'none', semanticCap: 'cued', semanticOk: true,
+    exposureUnavailable: false, occurredAt: '2026-12-20T01:02:03.000Z', payload: { schemaVersion: 'answer-exposure-log/v1' },
+  }
+
+  it('成功：透传 userId/pathId/sessionId/limit，返回 items/count 并设 no-store', async () => {
+    listAnswerExposureLogsForAdmin.mockResolvedValue([item])
+    const { res } = await run('GET', '/answer-exposure-logs', httpReq({ userId: 'u-1', pathId: 'p-1', sessionId: 'sess-1', limit: '20' }))
+
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['Cache-Control']).toBe('no-store')
+    expect(listAnswerExposureLogsForAdmin).toHaveBeenCalledWith({ userId: 'u-1', pathId: 'p-1', sessionId: 'sess-1', limit: 20 })
+    expect(res.body).toEqual({ success: true, data: { items: [item], count: 1 } })
+  })
+
+  it('无 userId 也能查（管理端跨用户）；空串/缺省不过滤，limit 默认 50', async () => {
+    const { res } = await run('GET', '/answer-exposure-logs', httpReq({ userId: '   ', pathId: '  ' }))
+
+    expect(res.statusCode).toBe(200)
+    expect(listAnswerExposureLogsForAdmin).toHaveBeenCalledWith({ userId: null, pathId: null, sessionId: null, limit: 50 })
+    expect(res.body.data).toEqual({ items: [], count: 0 })
+  })
+
+  it('参数 trim；limit 越界/非数字夹取', async () => {
+    await run('GET', '/answer-exposure-logs', httpReq({ userId: ' u-1 ', pathId: ' p-1 ', sessionId: ' sess-1 ', limit: '999' }))
+    expect(listAnswerExposureLogsForAdmin).toHaveBeenLastCalledWith({ userId: 'u-1', pathId: 'p-1', sessionId: 'sess-1', limit: 200 })
+
+    await run('GET', '/answer-exposure-logs', httpReq({ limit: '0' }))
+    expect(listAnswerExposureLogsForAdmin).toHaveBeenLastCalledWith({ userId: null, pathId: null, sessionId: null, limit: 1 })
+
+    await run('GET', '/answer-exposure-logs', httpReq({ limit: 'oops' }))
+    expect(listAnswerExposureLogsForAdmin).toHaveBeenLastCalledWith({ userId: null, pathId: null, sessionId: null, limit: 50 })
+
+    await run('GET', '/answer-exposure-logs', httpReq({ limit: '' }))
+    expect(listAnswerExposureLogsForAdmin).toHaveBeenLastCalledWith({ userId: null, pathId: null, sessionId: null, limit: 50 })
+
+    // 重复 query 参数按首个值 trim，不因数组退化成「全量」
+    await run('GET', '/answer-exposure-logs', httpReq({ userId: [' u-1 ', 'u-2'], pathId: ['p-1'] }))
+    expect(listAnswerExposureLogsForAdmin).toHaveBeenLastCalledWith({ userId: 'u-1', pathId: 'p-1', sessionId: null, limit: 50 })
+  })
+
+  it('service 抛错 → 统一 AppError 500 信封，不泄漏内部错误文案', async () => {
+    listAnswerExposureLogsForAdmin.mockRejectedValue(new Error('DB_DOWN: postgres detail'))
+    const { res } = await run('GET', '/answer-exposure-logs', httpReq())
+
+    expect(res.statusCode).toBe(500)
+    expect(res.body).toMatchObject({ success: false, error: { message: '读取答案暴露日志失败', status: 500 } })
+    expect(JSON.stringify(res.body)).not.toContain('DB_DOWN')
   })
 })

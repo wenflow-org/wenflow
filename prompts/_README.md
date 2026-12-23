@@ -48,7 +48,7 @@ prompts/
 ## 校验与对账
 
 - `npm run prompts:lint` —— 核心文件 schema 与编译后五块结构校验（内存编译，不读盘上产物）
-- `npm run prompts:core:check` —— coreHash 两方对账（核心文件 ↔ DB ACTIVE；2026-12-01 起无产物层）
+- `npm run prompts:core:check` —— coreHash 两方对账（核心文件与 DB ACTIVE 对账；2026-12-01 起无产物层）
 - `npm run prompts:skills:check` —— skill 户口簿（`prompts/skills.yaml`）F1~F12 全量门禁：
   schema/唯一性/stage 归属/mainline contracts 铁律/parentAgent 合法性/handlerRef 与 coreFile
   存在性/退役互斥/alias 冲突/coordinator 挂接点/注册存在性/manifest 双向一致 + agentMembers
@@ -61,3 +61,4 @@ prompts/
 - `archetype=code-only` 的 skill（如 structured-output-parser）没有 core 文件，由代码内联，不参与编译。
 - 核心文件已改但未发布时，健康中心的「W4 漂移」会报 coreHash 不一致；一键修复 = 从 core.yaml 重新 sync DB（不生成文件）。
 - 在线编辑（Admin UI 直接改 prompt 内容）已禁用；正式修改必须走 core.yaml → 校验 → publish 链路。
+- 多轮稀疏条件条款（`teaching-turn`、`path-task-design`）在 `core.yaml` 中使用 `{ when, scope: session|path|turn, text }`，由 `prompts:check:all` 静态校验语法与 `inputs` 路径声明，详见 `doc/architecture/SKILL_PROTOCOL_V4.md` §2.4.5。

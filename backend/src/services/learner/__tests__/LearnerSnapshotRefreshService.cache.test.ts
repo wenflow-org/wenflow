@@ -15,9 +15,9 @@ jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
     learner_projections: {
-      findUnique: (...args: any[]) => projectionsFindUnique(...args),
-      upsert: (...args: any[]) => projectionsUpsert(...args),
-      deleteMany: (...args: any[]) => projectionsDeleteMany(...args),
+      findUnique: (...args: unknown[]) => projectionsFindUnique(...args),
+      upsert: (...args: unknown[]) => projectionsUpsert(...args),
+      deleteMany: (...args: unknown[]) => projectionsDeleteMany(...args),
     },
   },
 }));
@@ -32,6 +32,10 @@ const {
   LEARNER_SNAPSHOT_CACHE_MAX_ENTRIES,
 } = require('../LearnerSnapshotRefreshService');
 const { learnerSnapshotService } = jest.requireMock('../LearnerSnapshotService');
+
+const serviceInternals = learnerSnapshotRefreshService as unknown as {
+  cache: Map<string, unknown>;
+};
 
 const snapshotFor = (userId: string) => ({
   snapshotVersion: 'learner-snapshot-v1',
@@ -89,7 +93,7 @@ describe('#176-2 缓存条数上限（LRU）', () => {
     for (let i = 0; i < total; i += 1) {
       await learnerSnapshotRefreshService.getLatest({ userId: `u-lru-${i}`, scope: 'global' });
     }
-    expect((learnerSnapshotRefreshService as any).cache.size).toBe(LEARNER_SNAPSHOT_CACHE_MAX_ENTRIES);
+    expect(serviceInternals.cache.size).toBe(LEARNER_SNAPSHOT_CACHE_MAX_ENTRIES);
 
     const callsBefore = snapshotOf.mock.calls.length;
     // 最久未用的 u-lru-0 已被淘汰 → 再取要重算
@@ -114,7 +118,7 @@ describe('#176-2 复核：invalidate 必须管住持久化投影（只删内存�
     projectionsFindUnique.mockResolvedValue(persistedRow({ ...snapshotFor('u-wm-a'), marker: 'old-profile' }, 30_000));
 
     learnerSnapshotRefreshService.invalidate('u-wm-a');
-    const got = (await learnerSnapshotRefreshService.getLatest({ userId: 'u-wm-a', scope: 'global' })) as any;
+    const got = (await learnerSnapshotRefreshService.getLatest({ userId: 'u-wm-a', scope: 'global' })) as unknown as { marker?: unknown };
 
     expect(got.marker).toBeUndefined();
     expect(snapshotOf).toHaveBeenCalledTimes(1);
@@ -123,7 +127,7 @@ describe('#176-2 复核：invalidate 必须管住持久化投影（只删内存�
   it('未失效时仍走持久化窗口（水位不能把缓存打穿）', async () => {
     projectionsFindUnique.mockResolvedValue(persistedRow({ ...snapshotFor('u-wm-b'), marker: 'persisted' }, 30_000));
 
-    const got = (await learnerSnapshotRefreshService.getLatest({ userId: 'u-wm-b', scope: 'global' })) as any;
+    const got = (await learnerSnapshotRefreshService.getLatest({ userId: 'u-wm-b', scope: 'global' })) as unknown as { marker?: unknown };
 
     expect(got.marker).toBe('persisted');
     expect(snapshotOf).not.toHaveBeenCalled();
@@ -137,7 +141,7 @@ describe('#176-2 复核：invalidate 必须管住持久化投影（只删内存�
       userId: 'u-wm-c',
       scope: 'global',
       lastEventId: 'evt-1',
-    })) as any;
+    })) as unknown as { marker?: unknown };
 
     expect(got.marker).toBeUndefined();
     expect(snapshotOf).toHaveBeenCalledTimes(1);
@@ -191,9 +195,53 @@ describe('#176-2 复核：invalidate 必须管住持久化投影（只删内存�
     expect(snapshot).toBeDefined();
     expect(projectionsUpsert).not.toHaveBeenCalled();
     // 也没进内存缓存：下一次读会重建
-    expect((learnerSnapshotRefreshService as any).cache.has(
+    expect(serviceInternals.cache.has(
       ['learner-snapshot-v1', 'u-race', 'global', 'global', 'none', 'none'].join(':'),
     )).toBe(false);
+  });
+
+  // P2-3：invalidate 的持久化删除是异步的（fire-and-forget）。invalidate 后立刻 refresh
+  // 时，旧实现会先 upsert 新投影、更早发出的 deleteMany 后落地把新行删掉。修复：同一用户的
+  // 删除与 upsert 串行，refresh 必须等前面排队的删除完成再写。
+  it('invalidate 的删除未完成时 refresh 的 upsert 排队等待，删除后写入的新投影不被抹掉（P2-3）', async () => {
+    let releaseDelete: (value: unknown) => void = () => {};
+    const rows = new Map<string, string>();
+    projectionsDeleteMany.mockImplementation(() => new Promise((resolve) => {
+      releaseDelete = () => { rows.clear(); resolve({ count: 1 }); };
+    }));
+    projectionsUpsert.mockImplementation(async (args: {
+      where: { projectionKey: string };
+      create?: { payload?: string };
+      update?: { payload?: string };
+    }) => {
+      rows.set(args.where.projectionKey, args.create?.payload ?? args.update?.payload ?? '');
+      return {};
+    });
+
+    learnerSnapshotRefreshService.invalidate('u-race-order');
+    expect(projectionsDeleteMany).toHaveBeenCalledTimes(1);
+
+    const key = ['learner-snapshot-v1', 'u-race-order', 'global', 'global', 'none', 'none'].join(':');
+    const pending = learnerSnapshotRefreshService.refresh({ userId: 'u-race-order', scope: 'global' });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // 删除仍在飞：upsert 不得先落地（否则删除随后把它抹掉）
+    expect(projectionsUpsert).not.toHaveBeenCalled();
+    expect(rows.size).toBe(0);
+
+    releaseDelete(null);
+    await pending;
+
+    expect(projectionsUpsert).toHaveBeenCalledTimes(1);
+    expect(rows.has(key)).toBe(true);
+    expect(rows.get(key)).toContain('u-race-order');
+  });
+
+  it('删除失败只记日志，不阻断排队中的 refresh upsert（队列继续串行）', async () => {
+    projectionsDeleteMany.mockRejectedValueOnce(new Error('database is locked'));
+    learnerSnapshotRefreshService.invalidate('u-race-fail');
+    await learnerSnapshotRefreshService.refresh({ userId: 'u-race-fail', scope: 'global' });
+    expect(projectionsUpsert).toHaveBeenCalledTimes(1);
   });
 
   it('作废持久化失败只记日志，不把失效调用打成异常', async () => {
@@ -229,17 +277,17 @@ describe('maxAgeMs：按调用场景收紧可接受的陈旧度', () => {
     const got = (await learnerSnapshotRefreshService.getLatest({
       userId: 'u-age',
       scope: 'global',
-    })) as any;
+    })) as unknown as { marker?: unknown };
     expect(got.marker).toBe('persisted');
     expect(snapshotOf).not.toHaveBeenCalled();
 
     // 只清内存键，不动失效水位：让第二次调用真正走到持久化窗口判定
-    (learnerSnapshotRefreshService as any).cache.clear();
+    serviceInternals.cache.clear();
 
     const fresh = (await learnerSnapshotRefreshService.getLatest(
       { userId: 'u-age', scope: 'global' },
       { maxAgeMs: 60_000 },
-    )) as any;
+    )) as unknown as { marker?: unknown };
     expect(fresh.marker).toBeUndefined();
     expect(snapshotOf).toHaveBeenCalledTimes(1);
   });

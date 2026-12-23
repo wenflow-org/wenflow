@@ -9,7 +9,7 @@
  * 覆盖项：
  *  - Node 版本、前后端依赖
  *  - backend/.env 必需键（JWT/双密钥环/AI 网关/初始管理员/双库 URL）与占位值检测
- *  - 双 SQLite 库路径风格（旧嵌套路径检测）与文件存在性
+ *  - 双 SQLite 库路径风格（旧嵌套路径检测）与文件存在性；配置独立遥测库时一并检查
  *  - CORS_ORIGIN 是否同时覆盖 localhost 与 127.0.0.1（历史事故：浏览器走 127.0.0.1
  *    被「请求来源不被允许」拦下，症状与登录失效极难区分）
  *  - 3001/5173 端口与服务健康（已在跑时直接探活，而不是报端口冲突）
@@ -21,12 +21,14 @@
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const backendDir = join(root, 'backend');
 const frontendDir = join(root, 'frontend');
+const contractsDir = join(root, 'packages', 'contracts');
 const envPath = join(backendDir, '.env');
 const deep = process.argv.includes('--deep');
 
@@ -64,8 +66,16 @@ async function main() {
     if (existsSync(join(dir, 'node_modules'))) {
       pass(`${name} 依赖已安装`);
     } else {
-      fail(`${name} 依赖缺失`, '', `cd ${name} && npm install（或直接 npm run dev，会自动装）`);
+      fail(`${name} 依赖缺失`, '', `cd ${name} && npm ci（或直接 npm run dev，会自动装）`);
     }
+  }
+  // 契约包是 file: 链接依赖，npm 不会代装它自己的运行期依赖；后端 /schemas 启动即 require('zod')
+  const contractsRequire = createRequire(join(contractsDir, 'package.json'));
+  try {
+    contractsRequire.resolve('zod');
+    pass('contracts 运行时依赖已安装（zod）');
+  } catch {
+    fail('contracts 运行时依赖缺失', '无法从 packages/contracts 解析 zod', 'npm --prefix packages/contracts ci（或直接 npm run dev，会自动装）');
   }
 
   // ── backend/.env ──────────────────────────────────────────
@@ -125,6 +135,24 @@ async function main() {
         }
       } else {
         pass(`${key} 已配置（非 sqlite 本地路径）`);
+      }
+    }
+
+    // 第三库（可选）：配置独立遥测库时，运行期与部署脚本（deploy-telemetry-schema.js）
+    // 都按 backend/prisma 解析相对 file: 路径；文件不存在/0 字节说明没迁移。
+    const telemetryUrl = (env.get('TELEMETRY_DATABASE_URL') || '').trim();
+    if (!telemetryUrl) {
+      info('TELEMETRY_DATABASE_URL 未配置：遥测表复用主库');
+    } else if (!telemetryUrl.startsWith('file:')) {
+      pass('TELEMETRY_DATABASE_URL 已配置（非 sqlite 本地路径）');
+    } else {
+      const dbFile = resolve(join(backendDir, 'prisma'), telemetryUrl.replace(/^file:/, '').split('?')[0]);
+      if (existsSync(dbFile) && statSync(dbFile).size > 0) {
+        const mb = (statSync(dbFile).size / 1024 / 1024).toFixed(1);
+        pass(`TELEMETRY_DATABASE_URL → ${dbFile.split(/[\\/]/).pop()}（${mb} MB）`);
+      } else {
+        warn('TELEMETRY_DATABASE_URL 指向的遥测库文件不存在', telemetryUrl,
+          'cd backend && npm run telemetry:migrate:deploy（或 npm run prisma:migrate:deploy:all）');
       }
     }
 

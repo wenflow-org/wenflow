@@ -7,13 +7,17 @@
  * 名下会话 createdAt 参与取值；且 orderBy 不再走 updatedAt。
  */
 const mockPrisma = {
-  learning_paths: { findMany: jest.fn() },
+  users: { findMany: jest.fn() },
+  learning_paths: { findMany: jest.fn(), count: jest.fn(), groupBy: jest.fn() },
+  milestones: { count: jest.fn() },
+  subtasks: { count: jest.fn() },
   teaching_sessions: { groupBy: jest.fn() },
 };
 
 jest.mock('../../../config/database', () => ({ __esModule: true, default: mockPrisma }));
 
-import { findLearningPathsForAdmin } from '../learning-content.repo';
+import { findLearningPathsForAdmin, getLearningContentStats } from '../learning-content.repo';
+import { buildListScopeWhere, buildScopeUserWhere } from '../../../utils/test-account';
 
 const row = (id: string, createdAt: string, updatedAt: string) => ({
   id,
@@ -37,6 +41,16 @@ beforeEach(() => {
   mockPrisma.learning_paths.findMany.mockReset();
   mockPrisma.teaching_sessions.groupBy.mockReset();
   mockPrisma.teaching_sessions.groupBy.mockResolvedValue([]);
+  mockPrisma.users.findMany.mockReset();
+  mockPrisma.users.findMany.mockResolvedValue([]);
+  mockPrisma.learning_paths.count.mockReset();
+  mockPrisma.learning_paths.count.mockResolvedValue(0);
+  mockPrisma.learning_paths.groupBy.mockReset();
+  mockPrisma.learning_paths.groupBy.mockResolvedValue([]);
+  mockPrisma.milestones.count.mockReset();
+  mockPrisma.milestones.count.mockResolvedValue(0);
+  mockPrisma.subtasks.count.mockReset();
+  mockPrisma.subtasks.count.mockResolvedValue(0);
 });
 
 describe('findLearningPathsForAdmin · 真墙钟「最近活动」', () => {
@@ -72,5 +86,52 @@ describe('findLearningPathsForAdmin · 真墙钟「最近活动」', () => {
 
     const [p] = await findLearningPathsForAdmin({}, 0, 10);
     expect(p.lastActivityAt?.toISOString()).toBe('2026-10-05T00:00:00.000Z');
+  });
+});
+
+/*
+ * R11（2026-12-21）：用户选「真实」仍见 wf_test_/wenflow_trial。根因是账号前缀清单漏收（不是
+ * scope 参数丢失）：/paths 与 /stats 都经 buildScopeUserWhere('real')，同一份 users where。
+ * 这里锁：两端入口产出的 where 完全一致 → KPI 与列表同源；且三档对 wf_test_/wenflow_trial 归类正确。
+ */
+describe('R11 · 学习路径 scope=real：列表与 KPI 同源，wf_test_/wenflow_trial 不算真实账号', () => {
+  const users = [
+    { id: 'u-real', name: '陈晓', email: 'chenxiao@example.com', isVirtualLearner: false },
+    { id: 'u-wf-test', name: 'wf_test_20261219', email: 'wf_test_20261219@wenflow.local', isVirtualLearner: false },
+    { id: 'u-trial', name: 'wenflow_trial_20261220', email: 'wenflow_trial_20261220@wenflow.local', isVirtualLearner: false },
+    { id: 'u-qa', name: 'vcheck_abc', email: 'vcheck_abc@wenflow.local', isVirtualLearner: false },
+    { id: 'u-virtual', name: '虚拟', email: 'virtual_1@test.local', isVirtualLearner: true },
+  ];
+  const expectedRealNotIn = ['u-qa', 'u-trial', 'u-wf-test'];
+
+  beforeEach(() => {
+    mockPrisma.users.findMany.mockResolvedValue(users);
+  });
+
+  it('列表 where = 统计 where（同一份 real where），排除 wf_test_/wenflow_trial/QA/虚拟', async () => {
+    const listWhere = await buildListScopeWhere({ scope: 'real' });
+    const statsWhere = await buildScopeUserWhere('real');
+    expect(listWhere).toEqual(statsWhere);
+    expect(statsWhere.isVirtualLearner).toBe(false);
+    expect(statsWhere.deletedAt).toBeNull();
+    // 复制后排序，别原地改 statsWhere（后面还要用同一对象比对 KPI 查询入参）
+    expect([...(statsWhere.id as { notIn: string[] }).notIn].sort()).toEqual([...expectedRealNotIn].sort());
+
+    await getLearningContentStats(false, true, 'real');
+    // 5 个 KPI 查询共用同一份 users where（总/按状态/按学科/里程碑/子任务）
+    expect(mockPrisma.learning_paths.count).toHaveBeenCalledWith({ where: { users: statsWhere } });
+    expect(mockPrisma.learning_paths.groupBy).toHaveBeenNthCalledWith(1, expect.objectContaining({ where: { users: statsWhere } }));
+    expect(mockPrisma.learning_paths.groupBy).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: { users: statsWhere } }));
+    expect(mockPrisma.milestones.count).toHaveBeenCalledWith({ where: { learning_paths: { users: statsWhere } } });
+    expect(mockPrisma.subtasks.count).toHaveBeenCalledWith({ where: { milestones: { learning_paths: { users: statsWhere } } } });
+  });
+
+  it('scope=test 正清单含 wf_test_/wenflow_trial 且不含虚拟；scope=all 仅排虚拟', async () => {
+    const testWhere = await buildScopeUserWhere('test');
+    expect((testWhere.id as { in: string[] }).in.sort()).toEqual(['u-qa', 'u-trial', 'u-wf-test'].sort());
+    expect(testWhere.deletedAt).toBeNull();
+    const allWhere = await buildScopeUserWhere('all');
+    expect(allWhere).toMatchObject({ isVirtualLearner: false, deletedAt: null });
+    expect(allWhere.id).toBeUndefined();
   });
 });

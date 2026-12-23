@@ -71,7 +71,7 @@ const adminSession = hasAdminSession();
   display: inline-flex;
   align-items: center;
   padding: 10px 22px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 500;
   text-decoration: none;
@@ -105,7 +105,7 @@ const adminSession = hasAdminSession();
 
 @media (prefers-reduced-motion: no-preference) {
   .not-found-card {
-    animation: nf-card-in 0.36s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+    animation: nf-card-in 0.36s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
   }
 }
 

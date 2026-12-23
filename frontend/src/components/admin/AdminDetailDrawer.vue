@@ -24,7 +24,7 @@
             <slot name="subtitle" />
           </p>
         </div>
-        <button type="button" class="admin-drawer__close" :aria-label="closeLabel" @click="emit('close')">✕</button>
+        <button type="button" class="admin-drawer__close" :aria-label="closeLabel" @click="emit('close')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
       </header>
       <div class="admin-drawer__body">
         <slot />
@@ -97,11 +97,17 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
   inset: 0;
   pointer-events: auto;
   background: var(--wf-overlay);
-  animation: admin-drawer-fade var(--mk-dur-fast) var(--mk-ease-out);
+  animation: admin-drawer-fade var(--wf-duration-fast) var(--wf-ease-out);
 }
 @keyframes admin-drawer-fade { from { opacity: 0; } to { opacity: 1; } }
 .admin-drawer__panel {
   pointer-events: auto;
+  /* 遮罩是 position:absolute，面板是 flex item（static）——不抬层级时，
+     绝对定位的遮罩会画在面板**上面**，连抽屉一起压灰（2026-12-12 用户
+     「点击 YAML 配置，全屏幕灰色遮罩」：整张截图连面板都是 overlay 色）。
+     面板显式定位并高于遮罩，遮罩才只作用于下层页面。 */
+  position: relative;
+  z-index: 1;
   max-width: 100%;
   height: 100%;
   display: flex;
@@ -109,9 +115,9 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
   min-width: 0;
   overflow: hidden;
   background: var(--mk-surface);
-  border-radius: var(--mk-radius-xl);
-  box-shadow: var(--mk-shadow-drawer);
-  animation: admin-drawer-in var(--mk-dur) var(--mk-ease-out);
+  border-radius: var(--wf-radius-xl);
+  box-shadow: var(--wf-shadow-overlay);
+  animation: admin-drawer-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 @keyframes admin-drawer-in {
   from { transform: translateX(28px); opacity: 0; }
@@ -148,7 +154,7 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-drawer-close-bg);
   color: var(--mk-muted);
   cursor: pointer;

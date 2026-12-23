@@ -71,6 +71,25 @@ export const TEST_ACCOUNT_PREFIXES: string[] = [
   'flow_verify_',
   'ui_after_',
   'ui_res_',
+  // 2026-12-21 R11 运营走查：验收/自动化脚本用的 wf_* 账号族与 wenflow_trial* 仍混在「真实」里。
+  // 本机 dev.db 在库：wf_smoke_* / wf_long_* / wf_freeze_* / wf_fixboard_*（历史 iso 库另有
+  // wf_learner_* / wf_register_* / wf_onboard_* / wfprobe*）；用户库里实测 wf_test_* / wenflow_trial*。
+  // 这些都是走查脚本批量注册的合成账号（无真人自选），补进同一前缀单点，前后端清单保持同步。
+  // 注意：只进统计/展示口径（TEST_ACCOUNT_PREFIXES），不进 LOGIN_BLOCKED——不影响这些账号登录。
+  'wf_test',
+  'wf_smoke_',
+  'wf_long_',
+  'wf_freeze_',
+  'wf_fixboard_',
+  'wf_learner_',
+  'wf_register_',
+  'wf_onboard_',
+  'wf_fix_',
+  'wf_ui_',
+  'wf_admin_',
+  'wf_btn_',
+  'wfprobe',
+  'wenflow_trial',
 ];
 
 /** 前缀按字面拼进正则（当前清单只有字母/数字/`_`/`-`，仍显式转义，避免以后加前缀踩坑）。 */

@@ -150,7 +150,7 @@ class LearningStateGuidanceService {
           cached: result.cached === true,
           generatedAt: new Date().toISOString(),
         };
-      } catch (error: any) {
+      } catch (error) {
         copy = buildFallback({
           view: LEARNING_STATE_VIEW,
           learnerSnapshot: guidanceProjection.learnerSnapshot,
@@ -163,7 +163,7 @@ class LearningStateGuidanceService {
         source = 'fallback';
         logger.warn('[learning-state-guidance] skill failed, using static copy', {
           userId,
-          error: error?.message || String(error),
+          error: error instanceof Error ? error.message : String(error),
         });
       }
 
@@ -172,6 +172,7 @@ class LearningStateGuidanceService {
         sessions,
         learnerSnapshot,
         summary,
+        primaryPathId: primaryPath?.id ?? null,
       });
 
       const generatedAt = new Date().toISOString();
@@ -186,8 +187,8 @@ class LearningStateGuidanceService {
         review: await loadLatestReview(userId, primaryPath?.id ?? null),
         debug,
       };
-    } catch (error: any) {
-      logger.warn('[learning-state-guidance] refresh failed', { userId, error: error?.message || String(error) });
+    } catch (error) {
+      logger.warn('[learning-state-guidance] refresh failed', { userId, error: error instanceof Error ? error.message : String(error) });
       return null;
     }
   }

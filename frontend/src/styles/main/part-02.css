@@ -1,0 +1,490 @@
+/* main.css 拆包 part-02/03（2026-12-17，按原顺序；原 main.css 第 462–951 行）：其余令牌、暗色档、全局规则。 */
+:root {
+  /* 间距阶梯 token（A 组设计改进）：替代散落 10/12/14/16/18px 硬编码。
+     改指 --wf-space-*（原为同值字面量双写）；--mk-space-7 零消费已删，--mk-space-5/6 零消费已删（2026-12-16），
+     -8 按 tokens.css 别名映射表转接（8 → space-12）。 */
+  --mk-space-1: var(--wf-space-1);
+  --mk-space-2: var(--wf-space-2);
+  --mk-space-3: var(--wf-space-3);
+  --mk-space-4: var(--wf-space-4);
+  --mk-space-8: var(--wf-space-12);
+
+  /* 列表尺度（2026-12-03）：表头/行高/单元格内衬单一来源。
+     标准档：44 表头 / 64 行 / 16×10 内衬；紧凑档：12×8（仅日志类密集表）。
+     ≥2800 档在 mk-primitives 里覆写为 20px 横衬与 13/14 纵衬。 */
+  --mk-list-head-h: 44px;
+  --mk-list-row-h: 64px;
+  --mk-list-cell-x: 16px;
+  --mk-list-head-py: 10px;
+  --mk-list-row-py: 10px;
+  --mk-list-dense-x: 12px;
+  --mk-list-dense-py: 8px;
+
+  /* 区块堆叠节拍（2026-10-03 布局细查收敛）：.mk-page 的纵向 gap 单一来源。
+     12px = 既有大多数列表页的私有栈 gap 事实值；全局密度档 2026-12-01 下线后
+     不再有宽屏 16 / 紧凑 10 的覆盖，固定单档。 */
+  --mk-stack-gap: var(--mk-space-3);
+
+  /* 列宽 token（doc/admin/ADMIN_VISUAL_LAYER_SPEC.md §8 落地）：全站表格列宽单一来源。
+     工具类 mk-col--*（shared.css）与三张 grid 行式表（ExecLogs/AuditLogs/SessionSecurity）
+     共同引用；4K 三档覆盖值集中在 shared.css 4K 段（一处变量、全站同步）。 */
+  --mk-col-id: 128px;            /* ID/短码：展示 8-12 字符 + …，长 ID 入库前 shortId() 截段 */
+  --mk-col-time: 72px;           /* 纯时刻 HH:mm:ss */
+  --mk-col-time-full: 110px;     /* 相对时间 / 含日期时间戳 */
+  --mk-col-datetime: 176px;      /* 完整日期时间戳 YYYY-MM-DD HH:mm（:ss），mono */
+  --mk-col-text: 320px;          /* 文本列基准宽：fixed 表所有列都带宽度，余量按各列宽度权重摊开（无单一吸收列） */
+  --mk-col-text-sm: 168px;       /* 短文本列：阶段/类别/目标类型/「observe · 11 小时前」这类固定短语。
+                                    补 badge(64) 与 text(320) 之间的空档——此前这些列只能借用
+                                    model-wide(140) 或 num-wide(108) 凑合，或直接写死像素。 */
+  --mk-col-badge: 64px;          /* 状态徽章（最长词 3 字 ≈ 64px 预算） */
+  --mk-col-num: 56px;            /* 纯数字右对齐 */
+  --mk-col-num-wide: 108px;      /* 组合数字（12,345 · 6,789） */
+  --mk-col-model: 116px;         /* 模型名/技能名 */
+  --mk-col-model-wide: 140px;    /* 长模型名（含别名标注） */
+  --mk-col-actions: 72px;        /* 操作列：1 按钮 */
+  --mk-col-actions-wide: 120px;  /* 操作列：2-3 按钮 / 含 ⋯ 菜单 */
+  --mk-col-flex-min: 180px;      /* 弹性列 min（≈12-16 个中文字符） */
+  --mk-col-flex-max: 720px;      /* 弹性列 max（宽屏防白区，超出即 ellipsis） */
+  --mk-cell-main-max: 300px;     /* mk-cell-main 主行截断上限（2026-10-24 260→300：fixed 列宽下主列被过早截断） */
+  --mk-close-bg: #f0f2f5;        /* 抽屉/弹窗关闭按钮背景（原散落在 3 个文件硬编码） */
+  --mk-back-color: var(--mk-blue); /* 返回按钮文字色 */
+
+  /* 图形页专属 token（DataFlowGraph / TraceWaterfall）：
+     这两页的深底/渐变/状态描边在主色板中没有等值语义色，故按「角色」单独建档。
+     亮值在此，暗值见下方 html[data-theme='dark']；不得用语义相近的 --mk-* 顶替
+     （取值不同会破坏零视觉变化）。仅这两页消费。 */
+  --mk-graph-canvas: #ffffff;          /* 画布 / 卡面底（frame / step / drawer / legend） */
+  --mk-graph-canvas-2: #fafbfd;        /* 次级凹陷面（bare / locked / empty / 空节点） */
+  --mk-graph-inset: #ffffff;           /* 混色/渐变基色（chip--in / orphan 卡） */
+  --mk-graph-field: #fbfcfe;           /* 输入框底（搜索 / 行级编辑） */
+  --mk-graph-node-bg: #ffffff;         /* 节点/芯片底（journey node / chip / chip--more / 卡头混色基） */
+  --mk-graph-node-top: #ffffff;        /* 节点/卡头渐变浅端基色 */
+  --mk-graph-gate: #ffffff;            /* 进出闸口卡混色基色 */
+  --mk-graph-line: #e6ebf4;            /* 画布描边 / 分隔线 */
+  --mk-graph-toolbar-b: #f6f8fc;       /* 工具栏收束底（渐变退役后的平涂档；-a 零消费已删） */
+  --mk-graph-journey-a: #f8fafd;       /* 旅程条渐变起 / 出口闸口混色基 */
+  --mk-graph-node-ink: #1a2a44;        /* 卡内主文字 */
+  --mk-graph-on-accent: #ffffff;       /* 实心强调底上的白字（图标/序号/移交芯片） */
+  --mk-graph-blue-ink: #2f6ae0;        /* 蓝色强调文字 */
+  --mk-graph-blue-ink-hover: #2f6ae0;  /* 蓝色强调文字（悬停） */
+  --mk-graph-flow-soft-ink: #1f57cc;   /* 淡蓝芯片文字 */
+  --mk-graph-accent-purple-ink: #7c3aed; /* 紫色强调文字（跨阶段 / 终点） */
+  --mk-graph-flag-purple-ink: #7c3aed;   /* 内部信令旗标文字 */
+  --mk-graph-warn-ink: #b45309;          /* 警示文字（条件 / 累积 / 警告徽章） */
+  --mk-graph-flow-out: #8aa6d8;          /* 数据旅程「移交」芯片底 */
+  --mk-graph-port-ink: #2f6ae0;          /* 长程端口徽标文字 */
+  --mk-graph-badge-bg: #eef2fa;          /* 中性徽章底（闸口计数 / 步骤徽章） */
+  --mk-graph-tag-bg: #f0f2f5;            /* 中性标签底（服务/Skill 类型 / 调用类型） */
+  --mk-graph-hover-bg: #eff6ff;          /* 图例项悬停底 */
+  --mk-graph-flow-bg: #f0f5ff;           /* 数据旅程 / 保存消息底 */
+  --mk-graph-flow-soft-bg: #dbeafe;      /* 淡蓝芯片底 */
+  --mk-graph-stage-hover-bg: #dbeafe;    /* 阶段链接悬停底 */
+  /* 数据范围分段器（2026-12-05）：全站「真实 / 测试 / 全部」共用，亮色档走中性灰阶梯。
+     暗色档见 html.dark 块（那里才是主用场景）。刻意不用语义色：这是「换个范围看」，
+     不是状态；染绿/染蓝会让一颗常规筛选成为全屏最亮的元素——正是本次要拆掉的问题。 */
+  --mk-scope-track-bg: #f4f5f7;              /* 外槽底：比卡面深半级 */
+  --mk-scope-track-line: rgba(15, 23, 42, 0.10);
+  --mk-scope-thumb-bg: #ffffff;              /* 激活滑块 */
+  --mk-scope-thumb-line: rgba(15, 23, 42, 0.12);
+  --mk-scope-thumb-ink: #18181b;             /* 激活项文字 */
+  --mk-scope-idle-ink: #667085;              /* 未激活项文字：对槽底 #f4f5f7 4.56:1（#6b7280 仅 4.43） */
+  --mk-scope-idle-ink-hover: #374151;
+  --mk-graph-clear-bg: #e2e8f0;          /* 搜索清除按钮底 */
+  --mk-graph-clear-bg-hover: #cbd5e1;    /* 搜索清除按钮悬停底 */
+  --mk-graph-flag-purple-bg: #f3e8ff;    /* 内部信令旗标底 */
+  --mk-graph-badge-cross-bg: #f4f0ff;    /* 跨阶段徽章底 */
+  --mk-graph-port-bg: #eef4ff;           /* 长程端口徽标底 */
+  --mk-graph-port-bg-hover: #dbe9ff;     /* 长程端口徽标悬停底 */
+  --mk-graph-port-line: #d8e5fb;         /* 长程端口徽标描边 */
+  /* （--mk-graph-flow-line 零消费已删：数据旅程描边实际画在页面 scoped 里。） */
+}
+
+/* ========================================
+   原生控件基座：未显式声明 color 的 <button> 在浅色下取 UA buttontext（纯黑），
+   深底不可读；统一继承父级文字色（组件仍可自行覆盖）。
+   字体同理：浏览器给 button/input/select/textarea 默认 `font: 400 13.33px Arial`，
+   不写 font-family 的地方会冒出第三套字体（2026-10-23 用户「全站字体检查」：
+   编排图节点名、Skill 设计页左侧页签、图谱分段钮、toast 关闭钮都中了这一条）。
+   ======================================== */
+button { color: inherit; }
+button, input, select, textarea, optgroup { font-family: inherit; }
+html.dark { color-scheme: dark; }
+
+/* ========================================
+   暗色模式（D1 设计改进）
+   机制：html[data-theme='dark'] 覆写 --mk-* 语义 token；组件尽量引用 token，
+   少量硬编码色由 shared.css 暗色段兜底覆写。切换开关见 Shell.vue。
+
+   ---- 别名层带来的简化（2026-10-02）----
+   凡 :root 里写成 var(--wf-*) 的别名，暗色值由 tokens.css 的暗色块自动翻转，
+   **本块不再重复声明**。下面只保留两类：
+     · --wf-* 无对应物、或值有意不同的档位（注释登记原因与归属批次）；
+     · 业务 tint（badge- / graph- / overlay- / side- 前缀族）——它们不是设计语言的一部分。
+   因此从本批起，以下档位的暗色覆写已删除且行为不变（值由 --wf-* 暗色档给出）：
+     --mk-ink(#efeff0) --mk-muted(#afb1b6) --mk-line(#36373c) --mk-bg(#141415)
+     --mk-surface(#202124) --mk-blue(#5b8def) --wf-shadow-raised --wf-shadow-modal
+   ======================================== */
+html[data-theme='dark'] {
+  color-scheme: dark;
+  /* ---- 弱化文字：规范无对应物，保留字面量（待规范补「弱化文字」档） ---- */
+  /* #7a7e85→#90949b（2026-10-03）：旧值对卡面 #202124 仅 3.95:1（<4.5 AA，11-12px 微字）；
+     新值 card 5.29 / surface-2 4.83 全过，且仍低于 --mk-muted 7.5 一档保持层级。
+     2026-11-09 全站巡检再抬一档到 #9aa0a6：13px 微字压 surface-3(#34363b) 实测 3.97
+     （审计日志时间列 / 结果码、筛选器维度名），低于 4.5；新值同底 4.58，card 6.10。 */
+  --mk-faint: #9aa8bc;
+  --mk-faint-soft: #a8b5c7;     /* 弱化文字亮档（暗色下可读性补足） */
+  /* 2026-12-03 全站深色巡检：--mk-ink-soft 在 :root 固定 #475569（亮色档的次级墨色），
+     深色下没跟着翻 → 记忆/复习表 mk-meter 读数（20-35%）只有 2.1:1，整列几乎看不见。
+     暗色取 #c5d0de：保持次级语义且读数清晰。 */
+  --mk-ink-soft: #c5d0de;
+  /* 日志表两级文字（2026-12-03）：深底上不再靠缩字号区分主次，只靠亮度 + 单主列 600。 */
+  --mk-table-primary: #f0f4f8;
+  --mk-table-secondary: #a8b5c7;
+  --mk-surface-2: #1c222b;      /* 次级表面（通透深炭冷灰阶梯） */
+  /* ---- 交互蓝派生：规范暗色 primary-dark 为 #3f74d6，本仓 hover 实测为更亮的 #6a9cf3。
+         值不同故保留字面量，待规范确认「暗色 hover 提亮」是否为一档 → batch D ---- */
+  /* 2026-12-03 深色巡检：#7aa2ff 压 22% 蓝 tint（#34466a）只有 3.8:1，
+     「当前设备」「流转移交」等 tint 徽章的小字不达标。提到 #9db8f5（同底 5.2:1），
+     与 --mk-pill-count-active-fg 同值；纯卡面 8.1:1。 */
+  --mk-accent-deep: #9db8f5;
+  /* 前景蓝暗色档（2026-11-09 全站巡检 准则5）：--mk-blue 固定 #2f6ae0 供实心底配白字，
+     文字复用它在深底仅 3.26:1。这里提亮到 #7aa2ff（对 #202124 6.47:1 / #141415 7.40:1）。 */
+  --mk-blue-text: #7aa2ff;
+  --mk-blue-hover: #6a9cf3;
+  /* 语义三色暗色档（2026-12-05 编排页调色收口）：浅色档的 600/700 级压到深底
+     只剩 2–3:1，读不清也「不发光」。这里换成 400 级，并把角标底压到 12–14%
+     ——深底上 10% 太弱、20% 变成实心块，12–14% 才是「微光」。
+     这是 Quiet UI 在暗色下的正确做法：底色仍然中性黑灰，只让语义标识微微发亮。 */
+  --mk-role-trunk: #60a5fa;        /* blue-400 */
+  --mk-role-trunk-ink: #93bbfd;    /* 对 #202124 约 7:1 */
+  --mk-role-base: #34d399;         /* emerald-400 */
+  --mk-role-base-ink: #6ee7b7;
+  --mk-role-bypass: #a78bfa;       /* violet-400 */
+  --mk-role-bypass-ink: #c4b5fd;
+  --mk-role-trigger: #fbbf24;      /* amber-400 */
+  --mk-role-trigger-ink: #fcd34d;
+  /* 暗色档的角标底提高一档（10% → 13%）：深底上等比例透明度看起来比浅色档更弱 */
+  --mk-role-trunk-line: color-mix(in srgb, var(--mk-role-trunk) 28%, transparent);
+  --mk-green: #4ade80;
+  --mk-green-bg: rgba(74, 222, 128, 0.14);
+  --mk-amber: #fbbf24;
+  --mk-amber-bg: rgba(251, 191, 36, 0.14);
+  --mk-red: #f87171;
+  /* 红 tint 压到 11%：失败徽章「失败」#f87171 原 4.44:1（12px 粗体仍属正文级，差 0.06），
+     降底后 4.9:1；其他红 tint 仅略变深，不改变语义。 */
+  --mk-red-bg: rgba(248, 113, 113, 0.11);
+  --mk-blue-bg: rgba(91, 141, 239, 0.16);
+  --mk-blue-bg-strong: rgba(91, 141, 239, 0.26);
+  /* 组件级表面/悬停对的暗色档（与 :root 同名；取代原 shared.css 暗色补丁段） */
+  --mk-surface-3: #262e3b;
+  /* 卡片描边暗色档（VS4）：独立提亮到 #58657a，保持清晰边界。 */
+  --mk-card-line: #58657a;
+  /* 输入框描边暗色档（VS6）：与卡片描边同深度。 */
+  --mk-input-line: var(--mk-card-line);
+  --mk-table-head-bg: #1c222c;        /* 暗色：亮卡面台阶 */
+  --mk-table-row-line: #242c38;
+  --mk-table-row-hover-bg: #1e2633;
+  --mk-menu-btn-hover-bg: #242c3a;
+  --mk-menu-item-hover-bg: #212936;
+  --mk-pills-bg: #1c222b;
+  --mk-minibar-bg: #262e3b;
+  --mk-hover-surface: #212936;
+  --mk-btn-hover-bg: #212936;
+  --mk-blue-hover: #6a9cf3;
+  /* 徽章族 / 按钮族 / 其余组件对的暗色档（与 :root 同名） */
+  --mk-badge-info-bg: rgba(91, 141, 239, 0.18);
+  --mk-badge-info-fg: #9db8f5;   /* 暗色提亮：压蓝 tint 底 ≥5:1（同 --mk-toast-info-fg 一族） */
+  --mk-badge-virtual-line: #3f4146;
+  --mk-badge-deleted-bg: #2e3035;
+  --mk-badge-deleted-fg: #a2a5a9;
+  --mk-badge-hidden-bg: rgba(167, 139, 250, 0.16);
+  --mk-badge-hidden-fg: #c4b5fd;
+  --mk-badge-proposal-bg: rgba(45, 212, 191, 0.14);
+  --mk-badge-visible-bg: rgba(74, 222, 128, 0.16);
+  --mk-badge-handoff-bg: rgba(91, 141, 239, 0.18);
+  --mk-badge-internal-bg: rgba(244, 114, 182, 0.16);
+  --mk-badge-internal-fg: #f9a8d4;
+  --mk-badge-accumulate-bg: rgba(74, 222, 128, 0.14);
+  --mk-ghost-line: rgba(91, 141, 239, 0.4);
+  --mk-ghost-fg: #9db8f5;
+  --mk-btn-ok-bg: rgba(74, 222, 128, 0.14);
+  --mk-btn-ok-line: rgba(74, 222, 128, 0.35);
+  --mk-btn-ok-fg: #6ee7a0;
+  --mk-btn-ok-bg-hover: rgba(74, 222, 128, 0.22);
+  --mk-btn-ok-line-hover: rgba(74, 222, 128, 0.5);
+  --mk-toast-info-fg: #9db8f5;
+  /* toast 成对 token 的暗色档：底色不随 --mk-ink 翻成浅色（保持「深底浅字胶囊」），
+     固定深红底上的文字固定浅红（原用 --wf-text-inverse 近黑，2.14:1 不可读）。 */
+  --mk-toast-bg: #212834;
+  --mk-toast-fg: #f0f4f8;
+  --mk-pill-active-bg: rgba(91, 141, 239, 0.22);
+  --mk-pill-active-fg: #9db8f5;
+  --mk-pill-count-active-fg: #9db8f5;
+  --mk-meta-link-on-fg: #9db8f5;
+  --mk-search-clear-bg: #2e3746;
+  --mk-search-clear-fg: #b4c0d0;
+  --mk-meta-link-on-bg: rgba(91, 141, 239, 0.22);
+  /* 禁用输入底色要和面板面拉开一档，否则暗色下禁用态读不出来 */
+  --mk-input-disabled-bg: #10141b;
+  --mk-btn-disabled-bg: #212834;
+  --mk-modal-close-bg: #212834;
+  --mk-modal-close-hover-bg: #2b3444;
+  --mk-drawer-close-bg: #212834;
+  --mk-drawer-close-hover-bg: #2b3444;
+  --mk-card-foot-bg: #1b212b;
+  --mk-card-foot-line: #303846;
+  --mk-batchbar-bg: #161b22;
+  --mk-batchbar-line: #303846;
+  --mk-alert-ok-bg: rgba(74, 222, 128, 0.12);
+  --mk-alert-ok-fg: #6ee7a0;
+  --mk-alert-info-bg: #131923;
+  --mk-alert-info-fg: #b4c0d0;
+  --mk-skeleton-from: #1c222b;
+  --mk-skeleton-to: #283140;
+  /* 会话校验遮罩 + EP 覆写调色板的暗色档（与 :root 同名） */
+  --mk-search-clear-hover-bg: #3b4659;
+  --mk-link-active-hover-bg: rgba(91, 141, 239, 0.26);
+  --mk-overlay-bg: #0d1117;
+  --mk-overlay-card-line: #303846;
+  --mk-overlay-fg: #f0f4f8;
+  --mk-overlay-sub: #b4c0d0;
+  --mk-overlay-btn-bg: #161b22;
+  --mk-overlay-btn-line: #303846;
+  --mk-overlay-btn-fg: #f0f4f8;
+  --mk-overlay-btn-hover-bg: #1d2430;
+  --mk-overlay-btn-hover-line: #49566b;
+  /* 壳层专用档（暗色；与 :root 同名） */
+  --mk-side-bg: #11161e;
+  --mk-side-line: #2a3240;
+  --mk-side-item-fg: #c8d2df;
+  --mk-side-inset: #19202b;
+  --mk-side-hover: #1d2532;
+  --mk-red-bg-strong: rgba(220, 38, 38, 0.28);
+  --mk-purple: #a78bfa;          /* 规范暗色 accent 为 #a98fff，值不同 → batch D */
+  --mk-teal: #2dd4bf;
+  --mk-red-strong: #f87171;
+  --mk-code-bg: #0a0e14;
+  --mk-code-fg: #c3cedd;
+  --mk-code-border: #263040;
+  --mk-close-bg: #262e3b;
+  /* --wf-shadow-raised / --wf-shadow-modal 的暗色覆写已删：:root 里是 var(--wf-shadow-raised)
+     / var(--wf-shadow-modal)，由 tokens.css 暗色块自动翻转，值与原先字面量逐字相同。 */
+  --mk-focus-ring: 0 0 0 3px rgba(91, 141, 239, 0.32);
+  /* 暗色档的 pop / drawer 覆写已删：:root 里是 var(--wf-shadow-overlay)，
+     由 tokens.css 暗色块自动翻转（0 16px 40px rgba(0,0,0,.6)）。 */
+
+  /* 图形页 token 暗色覆写（值 = 通透深炭冷灰阶梯）。
+     on-accent / err-ink / notice-ink / down / bar-* / attempt-bg 暗色不变，故不在此覆写。 */
+  --mk-graph-canvas: #11161e;
+  --mk-graph-canvas-2: #11161e;
+  --mk-graph-inset: #11161e;
+  --mk-graph-field: #11161e;
+  --mk-graph-node-bg: #161b22;
+  --mk-graph-node-top: #161b22;
+  --mk-graph-gate: #0f141c;
+  --mk-graph-line: #283140;
+  --mk-graph-toolbar-b: #161b22;
+  --mk-graph-journey-a: #19191a;
+  --mk-graph-node-ink: #d7d8da;
+  --mk-graph-blue-ink: #9db8f5;
+  --mk-graph-blue-ink-hover: #c7d8ff;
+  --mk-graph-flow-soft-ink: #9db8f5;
+  --mk-graph-accent-purple-ink: #c4b5fd;
+  --mk-graph-flag-purple-ink: #d8b4fe;
+  --mk-graph-warn-ink: #fcd34d;
+  /* 暗色覆写（2026-10-06 审核 §主题 1/6）：原注释记「err-ink 暗色不变，故不在此覆写」，
+     但亮色档 #dc2626 压暗面卡 #202124 实测 3.33:1（小字 AA 需 4.5:1）——失败定位的
+     核心信息恰是暗色下最难读的一列（.wf-row__errcode / .wf-fact--bad 共用本令牌）。
+     #f87171 = 暗色 --mk-red，对暗面实测 5.82:1。 */
+  --mk-graph-flow-out: #343537;
+  --mk-graph-port-ink: #8fb3ff;
+  --mk-graph-badge-bg: #2d2d2f;
+  --mk-graph-tag-bg: #2d2d2f;
+  --mk-graph-hover-bg: #252627;
+  --mk-graph-flow-bg: #252627;
+  --mk-graph-flow-soft-bg: #252627;
+  --mk-graph-stage-hover-bg: rgba(91, 141, 239, 0.26);
+  /* 数据范围分段器暗色档（2026-12-05 用户定稿）：靠明度差，不用亮色。
+     槽 #121418 比页面底(#141415)再深半级 → 读作「嵌进去的一条槽」；
+     滑块 #27272a 只比槽亮一档 + 10% 白描边 → 激活项被读出来但不发光。
+     未激活文字 #8a8a93 对槽底 ≈5.39:1，过 AA。 */
+  --mk-scope-track-bg: #121418;
+  --mk-scope-track-line: rgba(255, 255, 255, 0.08);
+  --mk-scope-thumb-bg: #27272a;
+  --mk-scope-thumb-line: rgba(255, 255, 255, 0.10);
+  --mk-scope-thumb-ink: #f4f4f5;
+  --mk-scope-idle-ink: #8a8a93;
+  --mk-scope-idle-ink-hover: #d4d4d8;
+  --mk-graph-clear-bg: #313235;
+  --mk-graph-clear-bg-hover: #434447;
+  --mk-graph-flag-purple-bg: rgba(192, 132, 252, 0.16);
+  --mk-graph-badge-cross-bg: rgba(167, 139, 250, 0.16);
+  --mk-graph-port-bg: #252627;
+  --mk-graph-port-bg-hover: #313235;
+  --mk-graph-port-line: #393a3c;
+}
+
+/* 现代化增强包 */
+/*（@import 已统一上移至文件顶部）*/
+
+/* 无障碍工具类：视觉隐藏但保留给读屏器（sr-only 标准实现）。
+   注意：此前 .visually-hidden 在全库无定义导致 label 泄漏渲染成可见文字 */
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* ========================================
+   AI学习平台 - 主样式入口
+   引入设计系统和组件样式
+   ======================================== */
+
+/*（@import 已统一上移至文件顶部）*/
+
+/* ==========================================
+   全局重置与基础样式
+   ========================================== */
+
+*,
+*::before,
+*::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  /* 不设全局 scroll-behavior: smooth（2026-11-28 性能走查）：html 级平滑会让所有
+     scrollIntoView / scrollIntoViewIfNeeded（含 Playwright 等自动化、辅助技术的
+     定位滚动）走平滑动画，长页面上滚动被持续布局变化打断后 actionability 的
+     stable 检查永不通过——课堂消息堆多后自动化通道整体 3s 超时的根因。
+     需要平滑的入口单独声明（营销页锚点见 .hn-anchor-smooth）；
+     prefers-reduced-motion 下的 auto 回退（下方 media 块）保持不变。 */
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--leading-normal);
+  background: var(--bg-body);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* 1.2 数字排版：所有统计数值、时长、百分比统一等宽数字（保留 tabular-nums 继承；
+     各页局部规则可继续声明同一属性，不再用 normal/proportional 回退）。 */
+  font-variant-numeric: tabular-nums;
+  min-height: 100vh;
+  transition: background-color var(--transition-normal), 
+              color var(--transition-normal);
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+#app {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+body {
+  overflow-wrap: anywhere;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+
+textarea,
+input,
+select {
+  font: inherit;
+}
+
+/* 搜索框原生清除钮抑制（#22）：`type=search` 在 WebKit/Blink 下聚焦时 UA 会自绘
+   `::-webkit-search-cancel-button`，与页面自绘的 `.paths__search-clear` 并排成两个 ×。
+   本文件在用户侧与 admin 侧都全局加载（main.ts / AdminConsole 均引），规则放这里才能覆盖全站
+   ——原先放在 mk-primitives.css（仅 admin 页引入），用户侧根本没加载，故一直并存。 */
+input[type='search']::-webkit-search-cancel-button,
+input[type='search']::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.mobile-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@supports (padding: max(0px)) {
+  body {
+    padding-left: var(--safe-area-left);
+    padding-right: var(--safe-area-right);
+  }
+}
+
+@media (max-width: 768px) {
+  body {
+    overflow-x: hidden;
+  }
+
+  .container {
+    padding: 0 var(--spacing-3);
+  }
+}
+
+/* ==========================================
+   v-reveal 滚动揭示（指令见 src/directives/reveal.ts）
+   reduced-motion 下过渡被下方全局规则压到瞬时，元素正常出现
+   ========================================== */
+
+.rv {
+  opacity: 0;
+  transform: translateY(24px);
+  transition:
+    opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.rv-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    /* 不能写 transition-duration: 0.01ms：transition-property 的初值就是 all，
+       给 `*` 下 0.01ms 等于凭空给每个元素造一条「全属性过渡」——任何「写样式后同步量
+       尺寸」的代码量到的是过渡起始值而非终值。实测课堂 mermaid 结构图在减少动态效果
+       下量到标签 38×8（真值 112×24）、节点间距 104px→2077px，整图被放大到
+       4476×6313px 把课堂页撑到 1.2 万 px（评审 F23）。none 语义等价（用户要的就是
+       「没有过渡」），且不再污染度量。 */
+    transition-property: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -14,26 +14,16 @@ import { parseAllowedOrigins, isSameOriginRequest } from '../config/allowed-orig
 import { resolveTrustProxySetting, assessAdminAllowlistRisk } from '../utils/trust-proxy';
 import { adminApiLimiter, globalApiLimiter, writeApiLimiter } from '../middleware/api-rate-limit.middleware';
 import { csrfMiddleware } from '../middleware/csrf.middleware';
-import type { ApplicationLifecycle } from '../services/application-lifecycle.service';
-import type { ReadinessService } from '../services/readiness.service';
-
-/** Express 错误处理中间件收到的错误形状（next(err) 传入，通常为 Error 带可选 status/code） */
-interface RequestError {
-  message?: string;
-  stack?: string;
-  status?: number;
-  code?: string;
-  /** http-errors 风格错误的机器可读类型（body-parser 超限为 'entity.too.large'） */
-  type?: string;
-}
-
-/**
- * 请求体超限（body-parser 的 PayloadTooLargeError）识别。
- * raw-body 抛出时带 status=413 与 type='entity.too.large'，两者任一命中即视为超限。
- */
-function isPayloadTooLargeError(err: RequestError): boolean {
-  return err.type === 'entity.too.large' || err.status === 413;
-}
+import { httpCompressionMiddleware } from '../middleware/http-compression.middleware';
+import type { ApplicationLifecycle } from '../services/platform/application-lifecycle.service';
+import type { ReadinessService } from '../services/platform/readiness.service';
+import { toErrorPayload } from '../core/app-error';
+import { isTopicPackImportRequest } from '../services/topic-pack/topic-pack.contract';
+import {
+  createVirtualDayMiddleware,
+  VIRTUAL_DAY_REQUEST_HEADERS,
+  VIRTUAL_DAY_RESPONSE_HEADERS,
+} from './virtual-day';
 
 export interface HttpAppDeps {
   lifecycle: ApplicationLifecycle;
@@ -50,6 +40,7 @@ export function createHttpApp({ lifecycle, readinessService }: HttpAppDeps): exp
   const adminAllowlistRisk = assessAdminAllowlistRisk({
     trustProxy: trustProxySetting,
     adminAccessMode: process.env.ADMIN_ACCESS_MODE,
+    nodeEnvironment: process.env.NODE_ENV,
   });
   if (adminAllowlistRisk.spoofable && adminAllowlistRisk.reason) {
     if (process.env.NODE_ENV === 'production') throw new Error(`[安全] ${adminAllowlistRisk.reason}`);
@@ -103,15 +94,27 @@ export function createHttpApp({ lifecycle, readinessService }: HttpAppDeps): exp
           credentials: true,
           optionsSuccessStatus: 200,
           methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-          allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Idempotency-Key', 'X-Projection-Token', 'X-Expected-Trace-Count'],
+          allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Idempotency-Key', 'X-Projection-Token', 'X-Expected-Trace-Count', ...VIRTUAL_DAY_REQUEST_HEADERS],
+          // E4 虚拟日：客户端需读 x-server-now/date 与 x-virtual-day 才能和服务端同频（默认关闭，仅本地/测试）。
+          exposedHeaders: [...VIRTUAL_DAY_RESPONSE_HEADERS],
         }
       : { origin: false });
   }));
 
   // 请求体上限:默认 100kb 会把长文本导入/批量接口/大 prompt 编辑等正常 JSON 拒之门外(413);
   // 与 nginx 层 client_max_body_size 2m 对齐
-  app.use(express.json({ limit: '2mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+  // E4 虚拟日（默认关闭，NODE_ENV!=production 且 ENABLE_VIRTUAL_DAY=true 才生效）：仅在当前请求调用链内
+  // 注入模拟时钟；未启用/无头/非法头 fail-open 真实时钟。必须早于限流/路由挂载，且只作用于 /api 路径。
+  app.use(createVirtualDayMiddleware());
+
+  const defaultJsonParser = express.json({ limit: '2mb' });
+  const defaultUrlencodedParser = express.urlencoded({ extended: true, limit: '2mb' });
+  // 专题包导入：整包 JSON（12 份正文）可大于 2MB。这里只跳过通用解析器，由 admin 路由在
+  // 鉴权链（adminAccessRestrict → adminAuth → adminMiddleware → CSRF）之后按 20MB 单独解析，
+  // 避免未认证请求就把大 body 读进内存；其余路径仍保持 2mb。
+  const skipForTopicPackImport = (req: express.Request) => isTopicPackImportRequest(req.method, req.path);
+  app.use((req, res, next) => (skipForTopicPackImport(req) ? next() : defaultJsonParser(req, res, next)));
+  app.use((req, res, next) => (skipForTopicPackImport(req) ? next() : defaultUrlencodedParser(req, res, next)));
   app.use(cookieParser());
 
   // HTTP 请求日志（dev 调试用，debug 级别；不记录 body，仅 method/path/status/耗时）
@@ -145,6 +148,9 @@ export function createHttpApp({ lifecycle, readinessService }: HttpAppDeps): exp
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     next();
   });
+
+  // 大 JSON/文本响应启用 gzip（管理端记录流/概览等载荷可达数百 KB；SSE 自动跳过）
+  app.use(httpCompressionMiddleware);
 
   // /health 保留兼容并明确作为 liveness。
   const livezHandler = (req: express.Request, res: express.Response) => {
@@ -191,62 +197,39 @@ export function createHttpApp({ lifecycle, readinessService }: HttpAppDeps): exp
  */
 export function registerErrorHandlers(app: express.Express): void {
   // 错误处理中间件（next 仅用于声明 4 参错误处理器签名，不显式调用）
-  app.use((err: RequestError, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    // 记录错误日志（包含完整堆栈）
-    logger.error('Request error:', {
-      message: err.message,
-      stack: err.stack,
-      status: err.status,
-      path: req.path,
-      method: req.method
-    });
-
-    // #215：请求体超限是客户端错误，单独映射为 413 / PAYLOAD_TOO_LARGE，
-    // 不落入通用 500 / INTERNAL_ERROR 通道（否则会污染服务端错误率且语义不符）。
-    if (isPayloadTooLargeError(err)) {
-      res.status(413).json({
-        success: false,
-        error: {
-          message: '请求体过大',
-          code: 'PAYLOAD_TOO_LARGE',
-          status: 413
-        }
-      });
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    // 响应已开始写出时交给 Express 默认处理（关闭连接），避免二次写头。
+    if (res.headersSent) {
+      next(err);
       return;
     }
 
     const isProduction = process.env.NODE_ENV === 'production';
+    const { status, body } = toErrorPayload(err, isProduction);
+    const errorLike = err as { message?: unknown; stack?: unknown } | null;
 
-    // #215：错误响应永不回吐 stack（含服务器绝对路径与依赖版本路径），
-    // 完整堆栈只进上面的服务端日志。
-    // 生产环境隐藏敏感信息
-    if (isProduction) {
-      res.status(err.status || 500).json({
-        success: false,
-        error: {
-          message: '服务器错误，请稍后重试',
-          code: err.code || 'INTERNAL_ERROR',
-          status: err.status || 500
-        }
-      });
-    } else {
-      // 开发环境返回详细错误信息（不含堆栈）
-      res.status(err.status || 500).json({
-        success: false,
-        error: {
-          message: err.message || 'Internal Server Error',
-          code: err.code || 'INTERNAL_ERROR',
-          status: err.status || 500
-        }
-      });
-    }
+    // 完整堆栈只进服务端日志；4xx 是可预期的客户端错误，降为 warn 且不记 stack，
+    // 避免正常校验失败把日志刷成「看起来像故障」的堆栈。
+    const logPayload = {
+      message: errorLike?.message,
+      status,
+      path: req.path,
+      method: req.method
+    };
+    if (status >= 500) logger.error('Request error:', { ...logPayload, stack: errorLike?.stack });
+    else logger.warn('Request rejected:', logPayload);
+
+    // #215：错误响应永不回吐 stack（含服务器绝对路径与依赖版本路径）。
+    res.status(status).json(body);
   });
 
-  // 404处理
+  // 404处理：与错误响应同形，前端只需判断 success=false。
   app.use((req, res) => {
     res.status(404).json({
+      success: false,
       error: {
         message: 'Not Found',
+        code: 'NOT_FOUND',
         status: 404
       }
     });

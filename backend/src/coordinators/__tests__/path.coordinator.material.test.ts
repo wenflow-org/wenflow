@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态（对齐 verify-from-zero 先例） */
 /**
  * goal→path 资料采集接线单测（全 mock：无网络、无 LLM）。
  *
@@ -19,8 +18,8 @@ import { writeMaterial } from '../../services/materials/material-store'
 
 // 2026-10-08：原手写 mock 用 `goalFinalPayload.xxx` 旧路径（与内部 source 形状不匹配，
 // pick() 全落空）；改为 requireActual 真默认配置，与现网（agent_lab_configs 为空）一致。
-jest.mock('../../services/agentConfig.service', () => {
-  const actual = jest.requireActual('../../services/agentConfig.service')
+jest.mock('../../services/agents/agent-config.service', () => {
+  const actual = jest.requireActual('../../services/agents/agent-config.service')
   return {
     getPathAgentInputConfig: jest.fn(async () => actual.DEFAULT_PATH_AGENT_INPUT_CONFIG),
   }
@@ -43,14 +42,22 @@ jest.mock('../../skills/path-material-collect', () => ({
 }))
 
 // 联网插件开关（2026-12-10）：path 侧直调采集，不经 executeSkill 的 plugin-gate，必须自检。
-jest.mock('../../services/plugin-states.service', () => ({
+jest.mock('../../services/plugins/plugin-states.service', () => ({
   isPluginEnabledSync: jest.fn(() => true),
 }))
 
 import pathOrchestrator from '../path.coordinator'
 import { collectMaterialForGoal } from '../../skills/path-material-collect'
-import { isPluginEnabledSync } from '../../services/plugin-states.service'
+import { isPluginEnabledSync } from '../../services/plugins/plugin-states.service'
 import { logger } from '../../utils/logger'
+
+// 绝对适配门（material-fit）在统一判定层配置好时会真的打决策模型，结果随网络波动，导致
+// 「自动扫库/附件注入」用例时红时绿。本文件是资料接线单测（全 mock），文件级关掉 fit gate，
+// 只验证选择→注入链路；rerank 闸在自动扫库用例里单独关。
+process.env.MATERIAL_FIT_GATE_DISABLED = '1';
+afterAll(() => { delete process.env.MATERIAL_FIT_GATE_DISABLED; });
+
+type PreviewInput = Parameters<typeof pathOrchestrator.previewNormalizedGoalInput>[0]
 
 const collectMock = collectMaterialForGoal as jest.Mock
 const pluginEnabledMock = isPluginEnabledSync as jest.Mock
@@ -64,7 +71,7 @@ const NEED = {
   queries: ['3-6岁儿童学习与发展指南'],
 }
 
-const VISIBLE_BASE: any = {
+const VISIBLE_BASE: Record<string, unknown> = {
   surfaceGoal: '按指南设计幼儿活动',
   realProblem: '没读过指南，活动设计没依据',
   painPoints: ['不知道从哪下手'],
@@ -207,7 +214,7 @@ describe('path.coordinator 资料采集接线', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_BASE,
-    } as any)
+    } as unknown as PreviewInput)
 
     expect(collectMock).not.toHaveBeenCalled()
     expect(result.userProfile.normalizedInput.resources.materials).toBeUndefined()
@@ -220,7 +227,7 @@ describe('path.coordinator 资料采集接线', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_WITH_NEED,
-    } as any)
+    } as unknown as PreviewInput)
 
     expect(collectMock).not.toHaveBeenCalled()
     expect(result.userProfile.normalizedInput.resources.materials).toBeUndefined()
@@ -233,7 +240,7 @@ describe('path.coordinator 资料采集接线', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_WITH_NEED,
-    } as any)
+    } as unknown as PreviewInput)
 
     expect(collectMock).toHaveBeenCalledTimes(1)
     const [needsArg, optionsArg] = collectMock.mock.calls[0]
@@ -263,13 +270,13 @@ describe('path.coordinator 资料采集接线', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_WITH_NEED,
-    } as any)
+    } as unknown as PreviewInput)
 
     const materials = result.userProfile.normalizedInput.resources.materials
     expect(materials).toHaveLength(1)
     // 采集链原本只给 1 个章节；宽化后按入库正文重建（标题 8 条 + 正文行兜底，与「库优先」同口径）
     expect(materials[0].pack.sections.length).toBeGreaterThan(5)
-    expect(materials[0].pack.sections.map((section: any) => section.title)).toContain('八、家园共育')
+    expect(materials[0].pack.sections.map((section: unknown) => (section as { title?: string }).title)).toContain('八、家园共育')
     // 采集链判定的缺口与状态保留（不能被重建包的空覆盖冒充完整）
     expect(materials[0].coverage.missing).toEqual(['社会领域'])
     expect(materials[0].status).toBe('partial')
@@ -292,7 +299,7 @@ describe('path.coordinator 资料采集接线', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_WITH_NEED,
-    } as any)
+    } as unknown as PreviewInput)
 
     const materials = result.userProfile.normalizedInput.resources.materials
     expect(materials).toHaveLength(1)
@@ -309,7 +316,7 @@ describe('path.coordinator 资料采集接线', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_WITH_NEED,
-    } as any)
+    } as unknown as PreviewInput)
 
     // 路径生成继续：基础输入仍在
     expect(result.userProfile.normalizedInput.learnerProfile.surfaceGoal).toBe('按指南设计幼儿活动')
@@ -327,7 +334,7 @@ describe('path.coordinator 资料采集接线', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_WITH_NEED,
-    } as any)
+    } as unknown as PreviewInput)
 
     expect(collectMock).not.toHaveBeenCalled()
     expect(result.userProfile.normalizedInput.resources.materials).toBeUndefined()
@@ -341,7 +348,7 @@ describe('path.coordinator 资料采集接线', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_WITH_NEED,
-    } as any)
+    } as unknown as PreviewInput)
 
     const materials = result.userProfile.normalizedInput.resources.materials
     expect(materials[0].status).toBe('not_found')
@@ -357,7 +364,7 @@ describe('path.coordinator 附件注入（附件是主线）', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_BASE,
-    } as any)
+    } as unknown as PreviewInput)
 
     expect(collectMock).not.toHaveBeenCalled()
     const materials = result.userProfile.normalizedInput.resources.materials
@@ -377,7 +384,7 @@ describe('path.coordinator 附件注入（附件是主线）', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_WITH_NEED,
-    } as any)
+    } as unknown as PreviewInput)
 
     const materials = result.userProfile.normalizedInput.resources.materials
     expect(materials).toHaveLength(2)
@@ -392,7 +399,7 @@ describe('path.coordinator 附件注入（附件是主线）', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_BASE,
-    } as any)
+    } as unknown as PreviewInput)
 
     expect(result.userProfile.normalizedInput.resources.materials).toBeUndefined()
   })
@@ -405,7 +412,7 @@ describe('path.coordinator 附件注入（附件是主线）', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_BASE,
-    } as any)
+    } as unknown as PreviewInput)
 
     expect(result.userProfile.normalizedInput.resources.materials).toBeUndefined()
   })
@@ -419,7 +426,7 @@ describe('path.coordinator 附件注入（附件是主线）', () => {
       userId: 'u1',
       rawGoal: '按指南设计活动',
       visibleSummary: VISIBLE_BASE,
-    } as any)
+    } as unknown as PreviewInput)
 
     expect(collectMock).not.toHaveBeenCalled()
     expect(result.userProfile.normalizedInput.resources.materials).toHaveLength(1)
@@ -452,7 +459,7 @@ describe('path.coordinator 显式挂载分支（资料跟路径生成走，2026-
       warnings: [],
       createdAt: '2026-11-21T00:00:00.000Z',
       origin: 'upload',
-    } as any, '正文')
+    } as unknown as Parameters<typeof writeMaterial>[0], '正文')
   }
 
   it('materialIds 提供时只按给定 id 直取记录建 pack（顺序保留），不做资料库排序', async () => {
@@ -464,11 +471,11 @@ describe('path.coordinator 显式挂载分支（资料跟路径生成走，2026-
       rawGoal: '学点东西',
       visibleSummary: VISIBLE_BASE,
       materialIds: ['11111111-2222-3333-4444-555555555002', '11111111-2222-3333-4444-555555555001'],
-    } as any)
+    } as unknown as PreviewInput)
 
     const materials = result.userProfile.normalizedInput.resources.materials
     expect(materials).toHaveLength(2)
-    expect(materials.map((entry: any) => entry.pack.materialId)).toEqual(['11111111-2222-3333-4444-555555555002', '11111111-2222-3333-4444-555555555001'])
+    expect((materials as unknown as Array<{ pack: { materialId?: unknown } }>).map((entry) => entry.pack.materialId)).toEqual(['11111111-2222-3333-4444-555555555002', '11111111-2222-3333-4444-555555555001'])
     expect(infoMock.mock.calls.some((call) => String(call[0]) === '[path-coordinator] 资料挂载')).toBe(true)
   })
 
@@ -480,13 +487,13 @@ describe('path.coordinator 显式挂载分支（资料跟路径生成走，2026-
       rawGoal: '学点东西',
       visibleSummary: VISIBLE_BASE,
       materialIds: ['missing-id', '11111111-2222-3333-4444-555555555001'],
-    } as any)
+    } as unknown as PreviewInput)
 
     const materials = result.userProfile.normalizedInput.resources.materials
     expect(materials).toHaveLength(1)
     expect(materials[0].pack.materialId).toBe('11111111-2222-3333-4444-555555555001')
     const attachLog = infoMock.mock.calls.find((call) => String(call[0]) === '[path-coordinator] 资料挂载')
-    expect((attachLog?.[1] as any)?.missing).toEqual(['missing-id'])
+    expect((attachLog?.[1] as { missing?: unknown } | null | undefined)?.missing).toEqual(['missing-id'])
   })
 
   it('显式空数组 → 零注入零扫描（新对话干净起步）', async () => {
@@ -497,11 +504,11 @@ describe('path.coordinator 显式挂载分支（资料跟路径生成走，2026-
       rawGoal: '学点东西',
       visibleSummary: VISIBLE_BASE,
       materialIds: [],
-    } as any)
+    } as unknown as PreviewInput)
 
     expect(result.userProfile.normalizedInput.resources.materials).toBeUndefined()
     const attachLog = infoMock.mock.calls.find((call) => String(call[0]) === '[path-coordinator] 资料挂载')
-    expect((attachLog?.[1] as any)?.mode).toBe('explicit-empty')
+    expect((attachLog?.[1] as { mode?: unknown } | null | undefined)?.mode).toBe('explicit-empty')
   })
 
   it('显式挂载 + goal 声明 needsMaterial → 不触发联网采集，避免外部结果顶掉挂载资料', async () => {
@@ -513,12 +520,32 @@ describe('path.coordinator 显式挂载分支（资料跟路径生成走，2026-
       rawGoal: '按指南设计幼儿活动',
       visibleSummary: VISIBLE_WITH_NEED,
       materialIds: ['11111111-2222-3333-4444-555555555001'],
-    } as any)
+    } as unknown as PreviewInput)
 
     const materials = result.userProfile.normalizedInput.resources.materials
     expect(materials).toHaveLength(1)
     expect(materials[0].pack.materialId).toBe('11111111-2222-3333-4444-555555555001')
     expect(collectMock).not.toHaveBeenCalled()
+  })
+
+  it('显式空数组 + goal 声明 needsMaterial → 仍联网补公开资料（本地资料仍为零注入）', async () => {
+    seedMaterial('u-explicit', '11111111-2222-3333-4444-555555555001', '第一份资料.md')
+    collectMock.mockClear()
+    collectMock.mockResolvedValue([FAKE_PACK_RESULT])
+
+    const result = await pathOrchestrator.previewNormalizedGoalInput({
+      userId: 'u-explicit',
+      rawGoal: '按指南设计幼儿活动',
+      visibleSummary: VISIBLE_WITH_NEED,
+      materialIds: [],
+    } as unknown as PreviewInput)
+
+    // C 端新对话默认 materialIds=[]：不注入库里的本地附件，但 goal 明确要公开资料时仍应联网采集。
+    // 若这里为 0，说明显式空数组把联网采料也锁死了（C 端新目标永远无联网资料）。
+    expect(collectMock).toHaveBeenCalledTimes(1)
+    const materials = result.userProfile.normalizedInput.resources.materials
+    expect(materials).toHaveLength(1)
+    expect(materials[0].pack.title).toContain('指南')
   })
 
   it('materialIds undefined（存量/VL/直连）→ 沿用资料库自动扫库，行为不变', async () => {
@@ -533,7 +560,7 @@ describe('path.coordinator 显式挂载分支（资料跟路径生成走，2026-
         userId: 'u-explicit',
         rawGoal: '学点东西',
         visibleSummary: VISIBLE_BASE,
-      } as any)
+      } as unknown as PreviewInput)
 
       const materials = result.userProfile.normalizedInput.resources.materials
       expect(materials).toHaveLength(2)

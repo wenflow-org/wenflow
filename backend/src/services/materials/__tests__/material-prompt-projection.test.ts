@@ -61,7 +61,7 @@ describe('buildPromptFriendlyMaterials', () => {
   });
 
   it('采集不完整（partial）→ 投影带 completeness；完整资料不带该键', () => {
-    const partial = pack() as Record<string, any>;
+    const partial = pack() as Record<string, unknown>;
     partial.status = 'partial';
     partial.coverage = { covered: ['章节1'], missing: ['社会领域', '科学领域'] };
     const result = buildPromptFriendlyMaterials([partial], PATH_MATERIAL_LIMITS)!;

@@ -1,12 +1,13 @@
 const findUnique = jest.fn()
 const upsert = jest.fn()
 const learnerEvidenceFindMany = jest.fn()
+const applyActiveTransferEvidenceToBeliefs = jest.fn()
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: { learner_projections: { findUnique, upsert }, learner_evidence: { findMany: learnerEvidenceFindMany } },
 }))
-jest.mock('../../background-task-tracker.service', () => ({ runBackgroundTask: jest.fn() }))
+jest.mock('../../jobs/background-task-tracker.service', () => ({ runBackgroundTask: jest.fn() }))
 jest.mock('../assemble-learning-state', () => ({ assembleLearningState: jest.fn() }))
 jest.mock('../LearnerStateSummaryService', () => ({
   learnerStateSummaryService: { build: jest.fn(() => ({ global: { stateLevel: 'balanced' } })) },
@@ -21,6 +22,9 @@ jest.mock('../../../skills', () => ({
 jest.mock('../../../utils/logger', () => ({
   logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
+jest.mock('../transfer-evidence-bkt', () => ({
+  applyActiveTransferEvidenceToBeliefs: (...args: unknown[]) => applyActiveTransferEvidenceToBeliefs(...args),
+}))
 
 import { executeSkillWithResult } from '../../../skills'
 import { assembleLearningState } from '../assemble-learning-state'
@@ -30,6 +34,9 @@ import { insightCalibrationService } from '../insight-calibration.service'
 describe('LearnerStateReviewService (Slice 2a)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    applyActiveTransferEvidenceToBeliefs.mockResolvedValue({
+      rowsScanned: 0, eligible: 0, alreadyApplied: 0, newlyApplied: 0, skippedReasons: {}, beliefsCreatedOrUpdated: false,
+    })
     ;(assembleLearningState as jest.Mock).mockResolvedValue({
       primaryPath: { id: 'lp1', title: 'T' },
       paths: [{ id: 'lp1' }],
@@ -229,7 +236,7 @@ describe('LearnerStateReviewService (Slice 2a)', () => {
 
       const payload = await learnerStateReviewService.refresh('u1', 'lp-lesson')
 
-      expect(assembleLearningState).toHaveBeenCalledWith('u1', { snapshotScope: 'path', primaryPathId: 'lp-lesson' })
+      expect(assembleLearningState).toHaveBeenCalledWith('u1', { snapshotScope: 'path', primaryPathId: 'lp-lesson', allowCompletedPrimaryPath: true })
       expect(payload?.pathId).toBe('lp-lesson')
       const call = upsert.mock.calls.at(-1)![0]
       expect(call.where.projectionKey).toBe(reviewProjectionKey('u1', 'lp-lesson'))
@@ -239,19 +246,19 @@ describe('LearnerStateReviewService (Slice 2a)', () => {
     it('不带 pathId：与旧行为一致（聚合层不指定主路径，落默认主路径的键）', async () => {
       await learnerStateReviewService.refresh('u1')
 
-      expect(assembleLearningState).toHaveBeenCalledWith('u1', { snapshotScope: 'path', primaryPathId: null })
+      expect(assembleLearningState).toHaveBeenCalledWith('u1', { snapshotScope: 'path', primaryPathId: null, allowCompletedPrimaryPath: true })
       expect(upsert.mock.calls.at(-1)![0].where.projectionKey).toBe(reviewProjectionKey('u1', 'lp1'))
     })
 
-    it('指定的路径认不出来（非本用户 active 路径，如刚好学完的路径）：评审落在聚合层退回的主路径上——内容与键不分离', async () => {
-      (assembleLearningState as jest.Mock).mockResolvedValue(assembledFor('lp-fallback'))
+    it('指定的路径是刚好走完的 completed 路径：允许它做 review 主路径，落库键也留在它身上（完成态 100%）', async () => {
+      (assembleLearningState as jest.Mock).mockResolvedValue(assembledFor('lp-just-completed'))
 
       const payload = await learnerStateReviewService.refresh('u1', 'lp-just-completed')
 
-      // 绝不把「别的路径的评审内容」写到一个读得到这条路径的键下
-      expect(payload?.pathId).toBe('lp-fallback')
-      expect(upsert.mock.calls.at(-1)![0].where.projectionKey).toBe(reviewProjectionKey('u1', 'lp-fallback'))
-      expect(upsert.mock.calls.at(-1)![0].create.pathId).toBe('lp-fallback')
+      expect(assembleLearningState).toHaveBeenCalledWith('u1', { snapshotScope: 'path', primaryPathId: 'lp-just-completed', allowCompletedPrimaryPath: true })
+      expect(payload?.pathId).toBe('lp-just-completed')
+      expect(upsert.mock.calls.at(-1)![0].where.projectionKey).toBe(reviewProjectionKey('u1', 'lp-just-completed'))
+      expect(upsert.mock.calls.at(-1)![0].create.pathId).toBe('lp-just-completed')
     })
 
     it('不同路径的评审不再互相去重（旧实现两条路径共用 :global 一个在途键，第二条直接拿第一条的结果）', async () => {
@@ -273,4 +280,107 @@ describe('LearnerStateReviewService (Slice 2a)', () => {
       expect(keys).toEqual(expect.arrayContaining([reviewProjectionKey('u1', 'lp-a'), reviewProjectionKey('u1', 'lp-b')]))
     })
   })
+  describe('evidence-v2 隔离试点（review 不再用 LLM/recentEvidence 投票）', () => {
+    const ENV_KEYS = ['EVIDENCE_V2_DISABLED', 'EVIDENCE_V2_PATH_IDS', 'EVIDENCE_V2_USER_IDS', 'EVIDENCE_V2_PERCENT', 'EVIDENCE_V2_SALT'];
+    const savedEnv: Record<string, string | undefined> = {};
+    beforeEach(() => {
+      for (const k of ENV_KEYS) {
+        savedEnv[k] = process.env[k];
+        delete process.env[k];
+      }
+      process.env.EVIDENCE_V2_PATH_IDS = 'lp1';
+      findUnique.mockResolvedValue(null);
+    });
+    afterEach(() => {
+      for (const k of ENV_KEYS) {
+        if (savedEnv[k] === undefined) delete process.env[k];
+        else process.env[k] = savedEnv[k];
+      }
+    });
+
+    function masteredDiagnosis() {
+      (executeSkillWithResult as jest.Mock).mockResolvedValue({
+        success: true,
+        output: {
+          insights: [],
+          conceptAssessments: [{ conceptKey: 'c1', observed: 'mastered', masteryBand: 'high', rationale: '', evidenceRefs: [] }],
+          falsifiableClaims: [],
+          narrative: 'n',
+        },
+      });
+    }
+
+    it('v2 忽略 review LLM 的 conceptAssessments 对 BKT 的写入，并改读 transfer evidence digest', async () => {
+      masteredDiagnosis();
+      learnerEvidenceFindMany.mockResolvedValue([]);
+
+      const payload = await learnerStateReviewService.refresh('u1', 'lp1');
+
+      expect(payload?.evidenceMode).toBe('v2');
+      // LLM 仍可给洞察，但不允许把它的 mastered/not 当 observation 写 BKT。
+      expect(payload?.beliefs?.c1).toBeUndefined();
+      expect(payload?.truthDiscovery).toBeNull();
+      expect(learnerEvidenceFindMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ userId: 'u1', pathId: 'lp1', evidenceType: 'transfer:evidence' }),
+      }));
+      const input = (executeSkillWithResult as jest.Mock).mock.calls.at(-1)![1] as { recentEvidence: unknown[] };
+      expect(input.recentEvidence).toEqual([]);
+    });
+
+    it('v2 的 review 输入只映射 transfer:evidence 行（带 evidence id / 枚举信号），不带旧 signal 列表', async () => {
+      masteredDiagnosis();
+      learnerEvidenceFindMany.mockResolvedValue([
+        {
+          id: 'lev1',
+          payload: JSON.stringify({ kcName: 'c1', level: 'far', independence: 'spontaneous', status: 'active' }),
+          occurredAt: new Date('2026-12-17T01:00:00.000Z'),
+        },
+        {
+          id: 'lev-old',
+          payload: JSON.stringify({ kcName: 'c1', level: 'near', independence: 'told', status: 'superseded' }),
+          occurredAt: new Date('2026-12-16T01:00:00.000Z'),
+        },
+        {
+          id: 'lev-draft',
+          payload: JSON.stringify({ kcName: 'c1', level: 'far', independence: 'spontaneous', status: 'needs_review' }),
+          occurredAt: new Date('2026-12-17T02:00:00.000Z'),
+        },
+      ]);
+
+      const payload = await learnerStateReviewService.refresh('u1', 'lp1');
+
+      expect(payload?.evidenceMode).toBe('v2');
+      const input = (executeSkillWithResult as jest.Mock).mock.calls.at(-1)![1] as {
+        recentEvidence: Array<{ id: string; signal: string; concepts: string[]; at: string }>;
+      };
+      expect(input.recentEvidence).toEqual([
+        { id: 'lev1', signal: 'far/spontaneous', concepts: ['c1'], at: '2026-12-17T01:00:00.000Z' },
+      ]);
+    });
+
+    it('baseline（未配置 v2）仍走旧路径并保留 evidenceMode 缺省', async () => {
+      delete process.env.EVIDENCE_V2_PATH_IDS;
+      masteredDiagnosis();
+      const payload = await learnerStateReviewService.refresh('u1', 'lp1');
+      expect(payload?.evidenceMode).toBeUndefined();
+      expect(payload?.beliefs?.c1).toBeGreaterThan(0.3);
+    });
+
+    it('v2 会调用 evidence→BKT reducer；reducer 抛错时 fail-open 不阻断 review', async () => {
+      masteredDiagnosis();
+      learnerEvidenceFindMany.mockResolvedValue([]);
+      const ok = await learnerStateReviewService.refresh('u1', 'lp1');
+      expect(ok?.evidenceMode).toBe('v2');
+      expect(applyActiveTransferEvidenceToBeliefs).toHaveBeenCalledWith('u1', 'lp1');
+
+      applyActiveTransferEvidenceToBeliefs.mockRejectedValueOnce(new Error('bkt down'));
+      const failed = await learnerStateReviewService.refresh('u1', 'lp1');
+      expect(failed?.evidenceMode).toBe('v2');
+      expect(failed?.source).toBe('model');
+      expect(failed?.beliefs?.c1).toBeUndefined();
+      expect(failed?.truthDiscovery).toBeNull();
+      expect(applyActiveTransferEvidenceToBeliefs).toHaveBeenCalledTimes(2);
+    });
+  });
+
 })

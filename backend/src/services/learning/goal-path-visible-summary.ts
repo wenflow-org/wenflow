@@ -154,14 +154,20 @@ export interface GoalPathVisibleSummary {
   } | null;
 }
 
-function normalizeString(value: any): string | null {
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function normalizeString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-function normalizeStringArray(value: any): string[] {
+function normalizeStringArray(value: unknown): string[] {
   if (Array.isArray(value)) {
-    return value
-      .map((item) => normalizeString(item))
+    return (value as unknown[])
+      .map((item: unknown) => normalizeString(item))
       .filter((item): item is string => !!item);
   }
 
@@ -169,7 +175,7 @@ function normalizeStringArray(value: any): string[] {
   return singleValue ? [singleValue] : [];
 }
 
-export function inferTimeBudgetCadence(value: any): GoalPathTimeBudgetCadence | null {
+export function inferTimeBudgetCadence(value: unknown): GoalPathTimeBudgetCadence | null {
   const text = normalizeString(value);
   if (!text) return null;
 
@@ -185,22 +191,27 @@ export function inferTimeBudgetCadence(value: any): GoalPathTimeBudgetCadence | 
     return 'per_week';
   }
 
-  if (/(每天|每日|每一天|每晚|每天可用|每天能拿出)/.test(text)) {
+  if (/(每天|每日|每一天|每晚|工作日|每天可用|每天能拿出)/.test(text)) {
     return 'per_day';
   }
 
   return 'unclear';
 }
 
-function normalizeNeedsMaterial(value: any): MaterialNeed | MaterialNeed[] | null {
+function normalizeNeedsMaterial(value: unknown): MaterialNeed | MaterialNeed[] | null {
   if (!value) return null;
   if (Array.isArray(value)) {
-    const items = value.filter(
-      (item): item is MaterialNeed => !!item && typeof item === 'object' && !!normalizeString(item.title)
+    const items = (value as unknown[]).filter(
+      (item: unknown): item is MaterialNeed =>
+        !!item
+        && typeof item === 'object'
+        && !!normalizeString((item as Record<string, unknown>).title)
     );
     return items.length > 0 ? items : null;
   }
-  return typeof value === 'object' && normalizeString(value.title) ? (value as MaterialNeed) : null;
+  return typeof value === 'object' && normalizeString((value as Record<string, unknown>).title)
+    ? (value as MaterialNeed)
+    : null;
 }
 
 /**
@@ -209,10 +220,11 @@ function normalizeNeedsMaterial(value: any): MaterialNeed | MaterialNeed[] | nul
  */
 export { normalizeDeadlineDate } from './deadline-date';
 
-function buildCurrentBaseline(understanding: any) {
-  const currentBaseline = understanding?.current_baseline;
-  const level = normalizeString(currentBaseline?.level) || normalizeString(understanding?.background?.current_level);
-  const evidence = normalizeString(currentBaseline?.evidence);
+function buildCurrentBaseline(understanding: Record<string, unknown>) {
+  const currentBaseline = asRecord(understanding.current_baseline);
+  const level = normalizeString(currentBaseline.level)
+    || normalizeString(asRecord(understanding.background).current_level);
+  const evidence = normalizeString(currentBaseline.evidence);
 
   if (!level && !evidence) return null;
 
@@ -222,8 +234,8 @@ function buildCurrentBaseline(understanding: any) {
   };
 }
 
-function buildBackgroundExperience(understanding: any): string | null {
-  const rawValue = understanding?.background_experience;
+function buildBackgroundExperience(understanding: Record<string, unknown>): string | null {
+  const rawValue = understanding.background_experience;
   if (Array.isArray(rawValue)) {
     const items = normalizeStringArray(rawValue);
     return items.length > 0 ? items.join('；') : null;
@@ -231,68 +243,76 @@ function buildBackgroundExperience(understanding: any): string | null {
   return normalizeString(rawValue);
 }
 
-function buildScenario(understanding: any, backgroundExperience: string | null, realProblem: string | null): string | null {
-  return normalizeString(understanding?.recent_failure_scenario)
-    || normalizeString(understanding?.recent_failure_context)
-    || normalizeString(understanding?.scenario)
+function buildScenario(
+  understanding: Record<string, unknown>,
+  backgroundExperience: string | null,
+  realProblem: string | null
+): string | null {
+  return normalizeString(understanding.recent_failure_scenario)
+    || normalizeString(understanding.recent_failure_context)
+    || normalizeString(understanding.scenario)
     || backgroundExperience
     || realProblem
     || null;
 }
 
 export function buildGoalPathVisibleSummary(params: {
-  understanding?: any;
-  confirmedProposal?: any;
-  collected?: any;
+  understanding?: unknown;
+  confirmedProposal?: unknown;
+  collected?: unknown;
 }): GoalPathVisibleSummary {
-  const understanding = params.understanding || {};
-  const confirmedProposal = params.confirmedProposal || {};
-  const collected = params.collected || {};
+  const understanding = asRecord(params.understanding);
+  const confirmedProposal = asRecord(params.confirmedProposal);
+  const collected = asRecord(params.collected);
+  const availableResources = asRecord(understanding.available_resources);
+  const background = asRecord(understanding.background);
+  const successCriteria = asRecord(understanding.success_criteria);
 
-  const surfaceGoal = normalizeString(understanding?.surface_goal);
-  const entryStateRaw = normalizeString(understanding?.entry_state);
+  const surfaceGoal = normalizeString(understanding.surface_goal);
+  const entryStateRaw = normalizeString(understanding.entry_state);
   const entryState: 'focused' | 'exploratory' | null = entryStateRaw === 'focused' || entryStateRaw === 'exploratory'
     ? entryStateRaw
     : null;
-  const intentType = normalizeString(understanding?.intent_type);
-  const realProblem = normalizeString(understanding?.real_problem);
+  const intentType = normalizeString(understanding.intent_type);
+  const realProblem = normalizeString(understanding.real_problem);
   const backgroundExperience = buildBackgroundExperience(understanding);
-  const painPoints = normalizeStringArray(understanding?.pain_points);
-  const constraintsAndBoundaries = normalizeStringArray(understanding?.constraints_and_boundaries);
-  const currentPainPoint = normalizeString(understanding?.current_pain_point) || painPoints[0] || null;
-  const timeBudget = normalizeString(understanding?.available_resources?.time_budget)
-    || normalizeString(understanding?.background?.available_time)
-    || normalizeString(collected?.timePerDay)
+  const painPoints = normalizeStringArray(understanding.pain_points);
+  const constraintsAndBoundaries = normalizeStringArray(understanding.constraints_and_boundaries);
+  const currentPainPoint = normalizeString(understanding.current_pain_point) || painPoints[0] || null;
+  const timeBudget = normalizeString(availableResources.time_budget)
+    || normalizeString(background.available_time)
+    || normalizeString(collected.timePerDay)
     || null;
   const timeBudgetCadence = inferTimeBudgetCadence(timeBudget);
-  const timePerSession = normalizeString(understanding?.available_resources?.time_per_session)
-    || normalizeString(collected?.timePerSession)
+  const timePerSession = normalizeString(availableResources.time_per_session)
+    || normalizeString(collected.timePerSession)
     || (timeBudgetCadence === 'per_session' ? timeBudget : null);
-  const timeHorizon = normalizeString(understanding?.available_resources?.time_horizon);
-  const deadlineText = normalizeString(understanding?.deadline_text);
+  const timeHorizon = normalizeString(availableResources.time_horizon);
+  const deadlineText = normalizeString(understanding.deadline_text);
   // P0.1 + R8：优先 understanding.deadline_date（路由主源），其次 time_dimensions.deadlineDate（镜像）。
   // 无期限时两者都应为 null；相对表述不会进这里。
-  const deadlineDate = normalizeDeadlineDate(understanding?.deadline_date)
-    ?? normalizeDeadlineDate(understanding?.time_dimensions?.deadlineDate);
-  const timeDimensions = buildTimeDimensions(understanding?.time_dimensions, deadlineDate);
+  const timeDimensionsRaw = asRecord(understanding.time_dimensions);
+  const deadlineDate = normalizeDeadlineDate(understanding.deadline_date)
+    ?? normalizeDeadlineDate(timeDimensionsRaw.deadlineDate);
+  const timeDimensions = buildTimeDimensions(understanding.time_dimensions, deadlineDate);
   const scenario = buildScenario(understanding, backgroundExperience, realProblem);
   const currentBaseline = buildCurrentBaseline(understanding);
-  const needsMaterial = normalizeNeedsMaterial(understanding?.needsMaterial);
+  const needsMaterial = normalizeNeedsMaterial(understanding.needsMaterial);
   // 目标学科 / 应用背景（2026-11-23 槽位拆分）：只做归一化透传，不猜、不互相顶替
-  const targetDiscipline = normalizeString(understanding?.targetDiscipline);
-  const applicationContext = normalizeString(understanding?.applicationContext);
-  const schoolAnchor = normalizeSchoolAnchorShape(understanding?.school_anchor);
-  const skillNature = normalizeSkillNature(understanding?.skill_nature);
-  const platformJudgment = normalizePlatformJudgment(understanding?.platform_judgment);
+  const targetDiscipline = normalizeString(understanding.targetDiscipline);
+  const applicationContext = normalizeString(understanding.applicationContext);
+  const schoolAnchor = normalizeSchoolAnchorShape(understanding.school_anchor);
+  const skillNature = normalizeSkillNature(understanding.skill_nature);
+  const platformJudgment = normalizePlatformJudgment(understanding.platform_judgment);
 
   const hasResources = !!(timeBudget || timePerSession || timeHorizon || deadlineText || deadlineDate);
-  const observableResult = normalizeString(understanding?.success_criteria?.observable_result);
-  const acceptanceCheck = normalizeString(understanding?.success_criteria?.acceptance_check);
-  const learningDirection = normalizeString(confirmedProposal?.learning_direction);
-  const firstDeliverable = normalizeString(confirmedProposal?.first_deliverable);
-  const keyStages = normalizeStringArray(confirmedProposal?.key_stages);
-  const outOfScope = normalizeStringArray(confirmedProposal?.out_of_scope);
-  const scopeSize = normalizeString(confirmedProposal?.scope_size);
+  const observableResult = normalizeString(successCriteria.observable_result);
+  const acceptanceCheck = normalizeString(successCriteria.acceptance_check);
+  const learningDirection = normalizeString(confirmedProposal.learning_direction);
+  const firstDeliverable = normalizeString(confirmedProposal.first_deliverable);
+  const keyStages = normalizeStringArray(confirmedProposal.key_stages);
+  const outOfScope = normalizeStringArray(confirmedProposal.out_of_scope);
+  const scopeSize = normalizeString(confirmedProposal.scope_size);
 
   return {
     surfaceGoal,
@@ -300,11 +320,11 @@ export function buildGoalPathVisibleSummary(params: {
     intentType,
     schoolAnchor,
     realProblem,
-    motivation: normalizeString(understanding?.motivation),
-    urgency: normalizeString(understanding?.urgency),
+    motivation: normalizeString(understanding.motivation),
+    urgency: normalizeString(understanding.urgency),
     backgroundExperience,
-    learningSignal: normalizeString(understanding?.learning_signal),
-    goalOrientation: normalizeString(understanding?.goal_orientation),
+    learningSignal: normalizeString(understanding.learning_signal),
+    goalOrientation: normalizeString(understanding.goal_orientation),
     painPoints,
     constraintsAndBoundaries,
     suspectedPrerequisites: normalizeStringArray(understanding?.suspected_prerequisites),
@@ -381,12 +401,13 @@ function buildTimeDimensions(
 }
 
 /** 校内锚形状归一化（LLM 产出口径）：三项都可空，但至少一项有值；否则按无锚处理（不编造） */
-export function normalizeSchoolAnchorShape(raw: any): GoalPathVisibleSummary['schoolAnchor'] {
+export function normalizeSchoolAnchorShape(raw: unknown): GoalPathVisibleSummary['schoolAnchor'] {
   if (!raw || typeof raw !== 'object') return null;
-  const str = (v: any): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : null);
-  const textbook = str(raw.textbook);
-  const examScope = str(raw.examScope);
-  const schoolPace = str(raw.schoolPace);
+  const source = raw as Record<string, unknown>;
+  const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : null);
+  const textbook = str(source.textbook);
+  const examScope = str(source.examScope);
+  const schoolPace = str(source.schoolPace);
   if (!textbook && !examScope && !schoolPace) return null;
   return { textbook, examScope, schoolPace };
 }

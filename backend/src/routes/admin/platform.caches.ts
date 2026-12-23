@@ -1,7 +1,6 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import express, { Request, Response } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { getPlatformSettings, updatePlatformSettings } from '../../services/platform-settings.service';
+import { getPlatformSettings, updatePlatformSettings } from '../../services/platform/platform-settings.service';
 import { startOfDay, recentDaysStart } from '../../services/time/day-boundary';
 import {
   getAgentManifest,
@@ -9,23 +8,23 @@ import {
   getMonitoringGroupMappings,
   getAgentRelations,
   isManifestAgent
-} from '../../services/agent-manifest.service';
+} from '../../services/agents/agent-manifest.service';
 import { getGateway } from '../../gateway';
 import {
   DEFAULT_PATH_AGENT_INPUT_CONFIG,
   getPathAgentInputConfig,
   savePathAgentInputConfig
-} from '../../services/agentConfig.service';
+} from '../../services/agents/agent-config.service';
 import pathCoordinator from '../../coordinators/path.coordinator';
 import { logger } from '../../utils/logger';
 import {
   getPlatformReliabilitySettings,
   getReliabilityHardLimits,
   updatePlatformReliabilitySettings
-, isFallbackEffectivelyDisabled } from '../../services/reliability-settings.service';
-import { applyRpmLimitsFromSettings } from '../../services/rpm-limit-config.service';
-import { telemetryWriter } from '../../services/telemetry-writer.service';
-import { checkIsAdmin } from '../../services/admin-access.service';
+, isFallbackEffectivelyDisabled } from '../../services/agents/reliability-settings.service';
+import { applyRpmLimitsFromSettings } from '../../services/agents/rpm-limit-config.service';
+import { telemetryWriter } from '../../services/metrics/telemetry-writer.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import {
   timeoutErrorSignals,
   buildErrorCategoryWhere,
@@ -33,11 +32,11 @@ import {
   classifyFailureCategory
 } from '../../services/admin/failure-classification';
 import { computeOverviewStats, clearOverviewAllTimeCache, computeClosureCompletionSummary } from '../../services/admin/platform-overview.service';
-import { fetchAgentLogRows, fetchAgentLogStats, fetchAgentLogWithAttempts, type AgentLogStatsTuple } from '../../services/admin/platform-agent-logs.service';
+import { fetchAgentLogRows, fetchAgentLogStats, fetchAgentLogWithAttempts, type AgentLogStatsTuple, type AgentLogRow } from '../../services/admin/platform-agent-logs.service';
 import { getPlatformActivityFeed } from '../../services/admin/platform-activity.service';
 import { listTeachingSessionsDebug } from '../../services/admin/platform-teaching-sessions.service';
 import { triageUnclassifiedFailuresAuto } from '../../services/admin/log-triage.service';
-import { runBackgroundTask } from '../../services/background-task-tracker.service';
+import { runBackgroundTask } from '../../services/jobs/background-task-tracker.service';
 import { runManualLogTriage } from './platform-log-triage';
 
 
@@ -59,12 +58,18 @@ export function clearOverviewStatsCache(): void {
   clearOverviewAllTimeCache();
 }
 
+/** 概览统计缓存键（与路由读取、后台预热共用，避免 key 口径漂移）。 */
+export function overviewStatsCacheKey(excludeTest: boolean): string {
+  return `overview-stats:${excludeTest ? 'real' : 'nonvirtual'}`;
+}
+
 /** 预热/后台刷新（schedulers 装配调用）：把总览重算成本搬离用户请求路径。
  *  按 4 分钟节奏刷新（< 5min 主 TTL）→ 请求恒命中缓存；内部同时填服务层两个长缓存子层。
- *  失败静默（调用方 runBackgroundTask 记账），请求路径仍会按需重算，无功能依赖。 */
+ *  预热口径与路由默认口径一致（parseExcludeTest 缺省 true → real），失败静默（调用方记账）。 */
 export async function warmOverviewStatsCache(): Promise<void> {
-  const data = await computeOverviewStats(false);
-  overviewStatsCache.set('overview-stats', { payload: data, cachedAt: Date.now() });
+  const excludeTest = true;
+  const data = await computeOverviewStats(false, excludeTest);
+  overviewStatsCache.set(overviewStatsCacheKey(excludeTest), { payload: data, cachedAt: Date.now() });
 }
 
 /* ===== 执行日志缓存（2026-10-04 性能批三段/四段） =====
@@ -80,8 +85,8 @@ export const EXEC_LOGS_STATS_TTL_MS = 3 * 60 * 1000;
 export const EXEC_LOGS_ROWS_TTL_MS = 3 * 60 * 1000;
 export const execLogsStatsCache = new Map<string, { payload: AgentLogStatsTuple; cachedAt: number }>();
 export const execLogsStatsInflight = new Map<string, Promise<AgentLogStatsTuple>>();
-export const execLogsRowsCache = new Map<string, { payload: any[]; cachedAt: number }>();
-export const execLogsRowsInflight = new Map<string, Promise<any[]>>();
+export const execLogsRowsCache = new Map<string, { payload: AgentLogRow[]; cachedAt: number }>();
+export const execLogsRowsInflight = new Map<string, Promise<AgentLogRow[]>>();
 
 /** 统计缓存键：覆盖一切影响统计的筛选参数（page/limit/sort 不影响统计，不入键） */
 export function execLogsStatsKey(query: Record<string, unknown>): string {
@@ -148,7 +153,7 @@ export async function getExecLogsStatsCached(key: string, compute: () => Promise
   return getExecLogsCached(execLogsStatsCache, execLogsStatsInflight, key, compute, EXEC_LOGS_STATS_TTL_MS, force);
 }
 
-export async function getExecLogsRowsCached(key: string, compute: () => Promise<any[]>, force = false): Promise<any[]> {
+export async function getExecLogsRowsCached(key: string, compute: () => Promise<AgentLogRow[]>, force = false): Promise<AgentLogRow[]> {
   return getExecLogsCached(execLogsRowsCache, execLogsRowsInflight, key, compute, EXEC_LOGS_ROWS_TTL_MS, force);
 }
 
@@ -167,15 +172,22 @@ export function execLogsWeekStart(now: Date = new Date()): Date {
 
 /** 默认视图 where：周窗/今日两档（与路由 timeRange 分支同构；壳层 span 样本用 week、
  *  执行日志页默认筛选用 today）。canary 排除子句与路由默认视图逐字对齐。 */
-export function defaultExecLogsWhereFor(timeRange: 'week' | 'today'): { where: any; statsWhere: any; canaryWhere: any } {
+type AgentLogsWhere = Parameters<typeof fetchAgentLogStats>[0]['where'];
+
+export type ExecLogsDefaultWhere = AgentLogsWhere & {
+  AND: AgentLogsWhere[];
+  calledAt: { gte: Date };
+};
+
+export function defaultExecLogsWhereFor(timeRange: 'week' | 'today'): { where: ExecLogsDefaultWhere; statsWhere: ExecLogsDefaultWhere; canaryWhere: ExecLogsDefaultWhere } {
   const today = startOfDay(new Date());
   const gte = timeRange === 'week' ? execLogsWeekStart() : today;
-  const where: any = {
+  const where: ExecLogsDefaultWhere = {
     AND: [{ NOT: { agentId: 'path-agent' } }, { sourceEntry: { not: 'system-canary' } }],
     calledAt: { gte },
   };
-  const statsWhere: any = { ...where, AND: [where.AND[0]] };
-  const canaryWhere: any = { ...where, AND: [where.AND[0], { sourceEntry: 'system-canary' }] };
+  const statsWhere: ExecLogsDefaultWhere = { ...where, AND: [where.AND[0]] };
+  const canaryWhere: ExecLogsDefaultWhere = { ...where, AND: [where.AND[0], { sourceEntry: 'system-canary' }] };
   return { where, statsWhere, canaryWhere };
 }
 

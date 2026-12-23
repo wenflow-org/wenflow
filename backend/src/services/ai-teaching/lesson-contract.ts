@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 课堂契约与自由支线（2026-11-19 课堂全面改造）。
  *
@@ -66,6 +65,8 @@ export interface LessonContract {
   branchBudgets: LessonBranchBudgets;
   /** 课堂锚（2026-11-28）：以主问题与自然过关判据锚定教学与白板，KC 退回后台图谱 */
   anchor?: LessonAnchor;
+  /** R22 深度放行闸：对话课须至少完成一次边界/反例辨析（学生自己的判断）才许 met；旧契约缺省不启用。 */
+  requireDepthCheck?: boolean;
 }
 
 export interface ParkingItem {
@@ -96,15 +97,38 @@ export interface BranchState {
 export type LessonEvidenceSource =
   | 'code'
   | 'model-rubric'
+  | 'dialogue-semantic'
   | 'model-reference'
   | 'knowledge-board';
+
+export interface DialogueSemanticEvidence {
+  kcId?: string | null;
+  kcName: string;
+  evidence: string;
+  turn?: number;
+  at?: string;
+  /** R22：本证据是否来自一次已通过的边界/反例辨析（学生回答“什么条件下失效/错觉陷阱”）。 */
+  depthChecked?: boolean;
+}
+
+/**
+ * 2026-12-22：对话证据的完成门只看离散 verdict（pass/partial/fail），不再看 0.75 连续阈值。
+ * verdict 必须配 evidence（LLM 对学生支持证据的摘要）；旧输出无 verdict 时才回落 mastery>=0.75。
+ */
+export function dialogueMasteryPassed(item: { verdict?: unknown; mastery?: unknown }): boolean {
+  const verdict = typeof item?.verdict === 'string' ? item.verdict.trim().toLowerCase() : '';
+  if (verdict === 'pass' || verdict === 'partial' || verdict === 'fail') return verdict === 'pass';
+  const mastery = Number(item?.mastery);
+  return Number.isFinite(mastery) && mastery >= 0.75;
+}
+
 
 export interface LessonEvidence {
   /** 稳定证据 ID（审计/回放引用；同一检查点/终检题跨重算不变，不随数组下标漂移） */
   evidenceId: string;
   kcId: string | null;
   kcName: string;
-  kind: 'checkpoint' | 'knowledge' | 'test_out' | 'exit-ticket';
+  kind: 'checkpoint' | 'knowledge' | 'test_out' | 'exit-ticket' | 'dialogue';
   /** 判分来源；`knowledge-board` 表示看板投影（非课堂作答证据） */
   source: LessonEvidenceSource;
   /** 是否为**首答**（attempts<=1）；多轮重答通过不是独立证据 */
@@ -112,10 +136,14 @@ export interface LessonEvidence {
   /** 作答次数（看板投影为 0；缺省历史行按 1 处理） */
   attempts: number;
   independent: boolean;
+  /** T7d：复习/全局已掌握 KC 的软覆盖（不冒充独立作答；仅当课前已掌握且当前看板仍 mastered） */
+  softIndependent?: boolean;
   correct: boolean;
   at: string;
   /** 回合引用：检查点行自带 turn 时用它，否则回落到最近教学回合数 */
   turn: number;
+  /** R22：该证据是否同时构成一次边界/反例辨析 */
+  depthChecked?: boolean;
 }
 
 function normalizeEvidenceSource(raw: unknown): LessonEvidenceSource {
@@ -153,6 +181,8 @@ export interface ExitTicket {
   askedAt: string;
   status: 'pending' | 'passed' | 'failed';
   attempts: number;
+  /** 本课第几道新终检题（全局序号，1 起）；与单题作答次数 attempts 分离（P0-5） */
+  sequence?: number;
   judgedBy?: 'code' | 'model-rubric' | 'model-reference';
   passed?: boolean;
   answeredAt?: string;
@@ -167,10 +197,16 @@ export interface LessonContractEvaluation {
   independentKcs: string[];
   independentCount: number;
   requiredIndependent: number;
+  /** 通过「课前已掌握 + 当前看板 mastered」软覆盖独立证据缺口的 KC（审计透明） */
+  softCoveredKcs: string[];
+  /** R22：深度放行闸是否通过（不适用时 true） */
+  depthCheckMet?: boolean;
   reasons: string[];
 }
 
 export interface LessonReport extends LessonContractEvaluation {
+  /** A/B 标识：v2 试点（停用 ktEstimate 自述独立证据）；缺省即 legacy。 */
+  evidenceMode?: 'v2';
   generatedAt: string;
   teachingTurns: number;
   evidence: LessonEvidence[];
@@ -186,10 +222,22 @@ export interface LessonReport extends LessonContractEvaluation {
     asked: boolean;
     passed: boolean;
     attempts: number;
+    /** 本课第几道新终检题（全局序号）；旧数据缺省 */
+    sequence?: number;
     conceptName: string | null;
     judgedBy: string | null;
     question: string | null;
   };
+  /**
+   * 过载降级放宽（2026-12-16）：系统因学生过载主动把课从 full 降为 compact 后，
+   * 不再用原始硬契约/补考把课强拉回 full；此时 met 按放宽口径为 true。
+   * independentCount / requiredIndependent / missingKcs 等证据事实仍如实保留，便于解释。
+   */
+  overloadDowngraded?: boolean;
+  /** 本报告的完成结论实际依赖过载放宽时才为 true（原本正常门槛不 met，放宽后 met）；0 证据仍 false 时不写。 */
+  relaxedByOverload?: boolean;
+  /** 过载放宽后的有效独立证据门槛（min(requiredIndependent, 1)，下限 0）；原始 requiredIndependent 仍保留。 */
+  effectiveRequiredIndependent?: number;
 }
 
 const DEFAULT_BUDGETS: LessonBranchBudgets = {
@@ -230,7 +278,10 @@ export function buildLessonContract(context: TeachingScenarioContext): LessonCon
   const fromKcs = (Array.isArray(context.taskKcs) ? context.taskKcs : [])
     .map((kc) => ({ kcId: String(kc.kcId || ''), name: String(kc.name || '') }));
   const fromSeeds = (Array.isArray(context.taskKnowledgeSeeds) ? context.taskKnowledgeSeeds : [])
-    .map((seed) => ({ kcId: String((seed as any)?.kcId || ''), name: String((seed as any)?.name || '') }));
+    .map((seed) => {
+      const record = seed as { kcId?: unknown; name?: unknown } | null | undefined;
+      return { kcId: String(record?.kcId || ''), name: String(record?.name || '') };
+    });
   const fallback = context.taskProfile?.coreConcept
     ? [{ kcId: '', name: String(context.taskProfile.coreConcept) }]
     : [];
@@ -239,7 +290,9 @@ export function buildLessonContract(context: TeachingScenarioContext): LessonCon
   return {
     version: 1,
     coreKcs,
-    minIndependentEvidence: coreKcs.length > 0 ? Math.max(1, Math.ceil(coreKcs.length / 2)) : 0,
+    /* R22：过关门槛变硬——每个 core KC 都要有独立证据（旧口径只要求一半），且对话课须过一次边界/反例闸。 */
+    minIndependentEvidence: coreKcs.length,
+    requireDepthCheck: true,
     minTurns: MIN_TURNS,
     // 2026-11-25 去时间化：课堂不以任务分钟为硬预算。字段保留是为了兼容已落库的旧契约，
     // 新契约恒为 null；结束条件回到「核心 KC 是否讲透」，不是「25 分钟到了」。
@@ -492,15 +545,18 @@ export function isKcMentioned(kcName: string, taughtText: string): boolean {
   return tokens.some((token) => hay.includes(normalizeForMention(token)));
 }
 
-function matchKc(contract: LessonContract, rawName: unknown, rawKcId?: unknown): LessonCoreKc | null {
+export function matchKc(contract: LessonContract, rawName: unknown, rawKcId?: unknown): LessonCoreKc | null {
   const kcId = String(rawKcId ?? '').trim();
+  const name = normalizeName(rawName);
+  const exact = name ? contract.coreKcs.find((kc) => normalizeName(kc.name) === name) : null;
   if (kcId) {
     const byId = contract.coreKcs.find((kc) => kc.kcId === kcId);
-    if (byId) return byId;
+    // T7-02：kcId 与概念名指向不同 KC 时，以**契约内精确命中的名字**为准——模型常把相邻 KC 的
+    // kcId 抄错（如 conceptName=「观察与推测分离」却带 kc-1），旧实现先按 id 命中会把证据记到错误 KC。
+    // 名字没有精确命中其他 KC 时才信任 kcId（允许同一 KC 的合理改名/缩写）。
+    if (byId && (!exact || exact.kcId === byId.kcId)) return byId;
   }
-  const name = normalizeName(rawName);
   if (!name) return null;
-  const exact = contract.coreKcs.find((kc) => normalizeName(kc.name) === name);
   if (exact) return exact;
   // 模型在看板/检查点里常把 KC 写长或写短（「识别工具返回」vs「识别工具返回的观察结果」）：
   // 中文短语用包含关系兜底（双方至少 3 字），避免契约因命名漂移永远达不成。
@@ -521,6 +577,7 @@ export function collectLessonEvidence(input: {
   contract: LessonContract;
   checkpointHistory?: unknown;
   exitTickets?: ExitTicket[];
+  dialogueEvidence?: DialogueSemanticEvidence[];
   knowledgeState?: unknown;
   teachingTurns?: number;
   now?: string;
@@ -529,6 +586,8 @@ export function collectLessonEvidence(input: {
    * 一次都没被提到，就不算已覆盖（2026-11-26）。不给（null/缺省）时保持旧行为。
    */
   taughtText?: string | null;
+  /** T7d：课前（initialKnowledgeState）已 mastered 的 KC 名——复习 KC 软覆盖依据 */
+  priorMasteredKcs?: string[];
 }): LessonEvidence[] {
   const now = input.now || new Date().toISOString();
   const turn = Math.max(0, Number(input.teachingTurns) || 0);
@@ -552,13 +611,13 @@ export function collectLessonEvidence(input: {
       independent: source !== 'model-reference' && attempts <= 1,
       correct: true,
       at: String(ticket.answeredAt || ticket.askedAt || now),
-      turn: resolveTurnRef((ticket as any).turn, turn),
+      turn: resolveTurnRef((ticket as { turn?: unknown }).turn, turn),
     });
   }
   const history = Array.isArray(input.checkpointHistory) ? input.checkpointHistory : [];
   history.forEach((row, index) => {
     if (!row || typeof row !== 'object') return;
-    const record = row as Record<string, any>;
+    const record = row as Record<string, unknown>;
     if (record.passed !== true) return;
     const kc = matchKc(input.contract, record.conceptName ?? record.knowledgePoint ?? record.conceptKey, record.kcId);
     if (!kc) return;
@@ -584,10 +643,39 @@ export function collectLessonEvidence(input: {
       turn: resolveTurnRef(record.turn ?? record.turnIndex, turn),
     });
   });
+  // 对话内建构语义证据（2026-12-14 认知课堂双轨采证）：学生在自然对话中无提示地用自己话解释、
+  // 迁移或指出反例，经模型原话举证且非口头宣称掌握，与题卡裁决同等计入独立证据。
+  const dialogueRows = Array.isArray(input.dialogueEvidence) ? input.dialogueEvidence : [];
+  dialogueRows.forEach((row, index) => {
+    if (!row || typeof row !== 'object') return;
+    const excerpt = String(row.evidence || '').trim();
+    if (excerpt.replace(/\s+/g, '').length < 4) return;
+    const kc = matchKc(input.contract, row.kcName, row.kcId);
+    if (!kc) return;
+    const at = String(row.at || now);
+    const turnRef = resolveTurnRef(row.turn, turn);
+    evidence.push({
+      evidenceId: `dialogue:${kc.kcId || kc.name}:${turnRef}:${index}`,
+      kcId: kc.kcId,
+      kcName: kc.name,
+      kind: 'dialogue',
+      source: 'dialogue-semantic',
+      firstAttempt: true,
+      attempts: 1,
+      independent: true,
+      correct: true,
+      at,
+      turn: turnRef,
+      ...(row.depthChecked === true ? { depthChecked: true } : {}),
+    });
+  });
+  const priorMasteredNames = new Set((Array.isArray(input.priorMasteredKcs) ? input.priorMasteredKcs : [])
+    .map((name) => normalizeName(name))
+    .filter(Boolean));
   const points = Array.isArray(input.knowledgeState) ? input.knowledgeState : [];
   for (const point of points) {
     if (!point || typeof point !== 'object') continue;
-    const record = point as Record<string, any>;
+    const record = point as Record<string, unknown>;
     const mastered = record.status === 'mastered' || Number(record.progress) >= 80;
     if (!mastered) continue;
     const kc = matchKc(input.contract, record.name, record.kcId);
@@ -602,6 +690,9 @@ export function collectLessonEvidence(input: {
       firstAttempt: false,
       attempts: 0,
       independent: false,
+      // T7d 保守软覆盖：仅当该 KC 课前已掌握（复习 KC）且当前看板仍 mastered 时，
+      // 才允许把看板掌握作为独立证据缺口的软放行；正常新课（课前 pending）完全不受影响。
+      ...(priorMasteredNames.has(normalizeName(kc.name)) ? { softIndependent: true } : {}),
       correct: true,
       at: now,
       turn,
@@ -624,12 +715,14 @@ export function evaluateLessonContract(input: {
       independentKcs: [],
       independentCount: 0,
       requiredIndependent: 0,
+      softCoveredKcs: [],
       reasons: [],
     };
   }
   const coveredKcs: string[] = [];
   const missingKcs: string[] = [];
   const independentKcs: string[] = [];
+  const softCoveredKcs: string[] = [];
   for (const kc of contract.coreKcs) {
     const rows = input.evidence.filter((item) => item.correct && (
       (kc.kcId && item.kcId === kc.kcId)
@@ -637,26 +730,44 @@ export function evaluateLessonContract(input: {
     ));
     if (rows.length > 0) coveredKcs.push(kc.name);
     else missingKcs.push(kc.name);
-    if (rows.some((item) => item.independent)) independentKcs.push(kc.name);
+    const hasHardIndependent = rows.some((item) => item.independent);
+    const hasSoftIndependent = rows.some((item) => item.softIndependent === true);
+    if (hasHardIndependent || hasSoftIndependent) independentKcs.push(kc.name);
+    if (hasSoftIndependent && !hasHardIndependent) softCoveredKcs.push(kc.name);
   }
   const independentCount = independentKcs.length;
   const reasons: string[] = [];
-  if (missingKcs.length > 0) reasons.push(`缺少证据的 KC：${missingKcs.join('、')}`);
+  if (missingKcs.length > 0) reasons.push(`还没掌握：${missingKcs.join('、')}`);
   if (independentCount < contract.minIndependentEvidence) {
-    reasons.push(`独立证据不足：${independentCount}/${contract.minIndependentEvidence}（支线/提示证据不计入）`);
+    const need = contract.minIndependentEvidence - independentCount;
+    reasons.push(`还要 ${need} 次独立作答（提示和支线不算，当前 ${independentCount}/${contract.minIndependentEvidence}）`);
   }
   if (input.teachingTurns < contract.minTurns) {
-    reasons.push(`教学回合不足：${input.teachingTurns}/${contract.minTurns}`);
+    const need = contract.minTurns - input.teachingTurns;
+    reasons.push(`还要完成 ${need} 轮对话（当前 ${input.teachingTurns}/${contract.minTurns}）`);
   }
+  /* R22 深度放行闸：对话课若已有对话独立证据，至少一条必须来自边界/反例辨析（学生自己回答
+     “什么条件下失效/最容易选错的直觉陷阱”）。只靠正面判断/关键词复述不能过关。检查点/终检
+     主导的课不适用（它们本身有题卡裁决）。 */
+  const depthGateApplies = contract.requireDepthCheck === true
+    && input.evidence.some((item) => item.kind === 'dialogue');
+  const depthChecked = input.evidence.some((item) => item.depthChecked === true && item.correct);
+  if (depthGateApplies && !depthChecked) {
+    reasons.push('还要一次边界/反例辨析：答对主判断后，先追问“在什么条件下失效 / 最容易选错的直觉陷阱是什么”，拿到学生自己的回答再放行');
+  }
+  const depthCheckMet = !depthGateApplies || depthChecked;
   return {
     met: missingKcs.length === 0
       && independentCount >= contract.minIndependentEvidence
-      && input.teachingTurns >= contract.minTurns,
+      && input.teachingTurns >= contract.minTurns
+      && depthCheckMet,
     coveredKcs,
     missingKcs,
     independentKcs,
     independentCount,
     requiredIndependent: contract.minIndependentEvidence,
+    softCoveredKcs,
+    depthCheckMet,
     reasons,
   };
 }
@@ -669,13 +780,37 @@ export function buildLessonReport(input: {
   teachingTurns: number;
   /** 最近一次课末终检（未发题时缺省）；一旦发过题，未通过即视为契约未达成 */
   exitTicket?: ExitTicket | null;
+  /** 系统已因过载降级（persisted lessonPhase.overloadDowngraded / 本轮 phaseView）：契约门按合法放宽处理 */
+  overloadDowngraded?: boolean;
+  evidenceMode?: 'v2';
   now?: string;
 }): LessonReport {
   const ticket = input.exitTicket && typeof input.exitTicket === 'object' ? input.exitTicket : null;
   const ticketAsked = !!ticket;
   const ticketPassed = ticket?.status === 'passed';
+  // P0-5：attempts 是单题作答次数；sequence 才是本课第几道新题（旧数据缺省回落 attempts）。
+  const ticketSequence = Math.max(1, Number(ticket?.sequence ?? ticket?.attempts) || 1);
+  // T6 防死锁：终检两次都不通过（额度耗尽）后，该通道视为已关闭——契约看独立证据本身，
+  // 不再让一条无法重开的终检把结算永久钉在 409。待作答/还有重试额度时仍照旧拦。
+  const ticketExhausted = ticket?.status === 'failed' && ticketSequence >= MAX_EXIT_TICKET_ATTEMPTS;
+  const normalMet = input.evaluation.met && (!ticketAsked || ticketPassed || ticketExhausted);
+  // 过载降级只放宽「最低门槛」，不是无条件 met：仍要求 ≥1 个独立证据 + 达到 minTurns；
+  // 忽略 missingKcs（不要求覆盖所有 KC）与终检未通过/待答。原始 evaluation/counts 不伪造。
+  const relaxed = input.overloadDowngraded === true
+    ? evaluateOverloadRelaxedContract({
+        contract: input.contract,
+        evaluation: input.evaluation,
+        teachingTurns: input.teachingTurns,
+      })
+    : null;
+  const relaxedMet = relaxed?.met === true;
+  const met = relaxed ? (input.evaluation.met || relaxedMet) : normalMet;
+  // 语义选择：overloadDowngraded = 课堂已因系统判定过载而降级的事实（总是记）；
+  // relaxedByOverload = 放宽实际改变了结论（正常口径不 met → 放宽后 met）才写；
+  // effectiveRequiredIndependent = 过载下的有效门槛，只要降级就写（供 UI 与审计解释）。
+  const relaxedByOverload = relaxed !== null && met && !normalMet;
   const reasons = [...input.evaluation.reasons];
-  if (ticketAsked && !ticketPassed) {
+  if (ticketAsked && !ticketPassed && !ticketExhausted) {
     // detail 里可能带「正确 A」这类答案键（teaching-checkpoint 生成），只留服务端审计；
     // report.reasons 会原样回给客户端并显示在结算门禁上，不能把正确选项泄给学员。
     reasons.push(ticket?.status === 'failed'
@@ -684,8 +819,15 @@ export function buildLessonReport(input: {
   }
   return {
     ...input.evaluation,
-    // 结课报告口径：课末终检一旦发出，就是完成前的最后一道验证——未通过/未作答不算达成。
-    met: input.evaluation.met && (!ticketAsked || ticketPassed),
+    // 结课报告口径：正常课堂终检未通过/未作答不算达成；过载降级时按上面的最低门槛放宽，
+    // 忽略终检/缺失 KC（见 relaxed）。原始 independentCount/requiredIndependent/missingKcs/
+    // reasons/evidence 仍如实保留，不冒充已达标。
+    met,
+    ...(relaxed ? {
+      overloadDowngraded: true,
+      ...(relaxedByOverload ? { relaxedByOverload: true } : {}),
+      effectiveRequiredIndependent: relaxed.effectiveRequiredIndependent,
+    } : {}),
     reasons,
     generatedAt: input.now || new Date().toISOString(),
     teachingTurns: input.teachingTurns,
@@ -697,12 +839,14 @@ export function buildLessonReport(input: {
       examplesUsed: Object.values(input.branchState.exampleUsedByKc).reduce((sum, value) => sum + (Number(value) || 0), 0),
     },
     parkingLot: input.branchState.parkingLot.slice(-20),
+    ...(input.evidenceMode ? { evidenceMode: input.evidenceMode } : {}),
     ...(ticketAsked
       ? {
           exitTicket: {
             asked: true,
             passed: ticketPassed,
             attempts: Math.max(1, Number(ticket?.attempts) || 1),
+            sequence: ticketSequence,
             conceptName: ticket?.conceptName || null,
             judgedBy: ticket?.judgedBy || null,
             question: ticket?.question || null,
@@ -793,6 +937,38 @@ export interface LessonContractGate {  /** 建课时已冻结契约且未被环�
   reasons: string[];
 }
 
+/** 过载降级标记读取（纯对象判定）：lessonPhase 顶层记录，报告/门禁/完成门共用同一口径。 */
+export function isOverloadRelaxedLessonPhase(value: unknown): boolean {
+  return !!value && typeof value === 'object'
+    && (value as { overloadDowngraded?: unknown }).overloadDowngraded === true;
+}
+
+/**
+ * 过载降级下的最低完成门槛（2026-12-16 复核后的收窄口径）：
+ * - effectiveRequiredIndependent = clamp(min(requiredIndependent ?? contract.minIndependentEvidence, 1), 0, 1)
+ *   （过载课堂最多只要求 1 个独立证据；required 为 0 时不为负）
+ * - met = independentCount >= effectiveRequiredIndependent && teachingTurns >= contract.minTurns
+ * - 忽略 missingKcs 与 exitTicket 未通过/待答：过载课堂不要求覆盖所有 KC，也不再加考终检。
+ * 这是纯判定函数，不改写 evaluation/evidence，也不虚构计数；调用方继续保留原始计数与 reasons。
+ */
+export function evaluateOverloadRelaxedContract(input: {
+  contract: Pick<LessonContract, 'minIndependentEvidence' | 'minTurns'>;
+  evaluation: { independentCount?: unknown; requiredIndependent?: unknown } | null | undefined;
+  teachingTurns?: unknown;
+}): { met: boolean; effectiveRequiredIndependent: number } {
+  const requested = Number(input.evaluation?.requiredIndependent ?? input.contract.minIndependentEvidence ?? 0);
+  const effectiveRequiredIndependent = Math.max(0, Math.min(Number.isFinite(requested) ? requested : 0, 1));
+  const independentCount = Number(input.evaluation?.independentCount);
+  const teachingTurns = Number(input.teachingTurns);
+  const minTurnsRaw = Number(input.contract.minTurns);
+  const minTurns = Number.isFinite(minTurnsRaw) ? Math.max(0, minTurnsRaw) : 0;
+  return {
+    met: (Number.isFinite(independentCount) ? independentCount : 0) >= effectiveRequiredIndependent
+      && (Number.isFinite(teachingTurns) ? teachingTurns : 0) >= minTurns,
+    effectiveRequiredIndependent,
+  };
+}
+
 /**
  * 从已落库的 teachingState 读「契约完成门」（纯读，无 IO）。
  *
@@ -801,18 +977,33 @@ export interface LessonContractGate {  /** 建课时已冻结契约且未被环�
  * 结算入口（finalize / VL 收束）共用本函数，避免「一处拦一处漏」。
  */
 export function evaluateLessonContractGate(
-  teachingState: Record<string, any> | null | undefined,
+  teachingState: Record<string, unknown> | null | undefined,
 ): LessonContractGate {
   const artifacts = parseSessionArtifacts(teachingState);
   const contract = artifacts.lessonContract as LessonContract | undefined;
   const report = artifacts.lessonReport as LessonReport | undefined;
+  // evidence-v2 试点：报告仍写 met=false 与原因，但不再把该数值汇总当硬门拦截
+  // 完成/结算。baseline 报告没有 evidenceMode，行为不变。
+  const evidenceV2 = report?.evidenceMode === 'v2';
   const enforced = !!contract
     && Array.isArray(contract.coreKcs)
     && contract.coreKcs.length > 0
-    && process.env.LESSON_CONTRACT_ENFORCE !== '0';
+    && process.env.LESSON_CONTRACT_ENFORCE !== '0'
+    && !evidenceV2;
+  // 2026-12-16：过载降级是系统主动放宽课内负荷的合法信号；直接读 lessonPhase 而不是只信旧报告，
+  // 这样修复前已落库（report.met=false、无 overload 字段）的过载课也能按同一最低门槛结算。
+  // 复核收窄：旧报告 fallback 不再无条件 met —— 0 独立证据/未达 minTurns 仍必须拦；enforced 语义不变。
+  const overloadDowngraded = isOverloadRelaxedLessonPhase(teachingState?.lessonPhase);
+  const relaxedMet = overloadDowngraded && contract
+    ? evaluateOverloadRelaxedContract({
+        contract,
+        evaluation: report,
+        teachingTurns: report?.teachingTurns,
+      }).met
+    : false;
   return {
     enforced,
-    met: report?.met === true,
+    met: report?.met === true || relaxedMet,
     reasons: Array.isArray(report?.reasons) ? report.reasons : [],
   };
 }

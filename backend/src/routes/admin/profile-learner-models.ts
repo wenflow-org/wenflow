@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 import express from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { learnerSnapshotRefreshService } from '../../services/learner/LearnerSnapshotRefreshService';
@@ -7,13 +6,38 @@ import { findCalibrationEvidence, findDisplayPathFallback, findPathHistory, find
 import { profileAggregator } from '../../agents/profile-learner-model-agent/profile-aggregator';
 import learningStateService from '../../services/learning/learning-state.service';
 import { dayKeyOf } from '../../services/time/day-boundary';
-import { checkIsAdmin } from '../../services/admin-access.service';
-import { withUserSimulatedClock as withLearnerSimulatedClock } from '../../services/virtual-lab/simulated-clock-scope';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
+import { withUserSimulatedClock as withLearnerSimulatedClock } from '../../modules/virtual-lab/services/simulated-clock-scope';
 import { parseExcludeTest, parseUserScope } from '../../utils/test-account';
 import { buildCalibrationDetail, type CalibrationDetailItem } from './profile-learner-models.calibration';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
+import { ForbiddenError, NotFoundError } from '../../core/app-error';
 
 const router = express.Router();
 router.use(authMiddleware);
+
+/**
+ * 重算入口：body 可选（pathId 优先于 query，scope 缺省 global）。字段仅做「对象 + 透传」，
+ * 取值与回落顺序保持原 handler 逻辑。
+ */
+const recomputeLearnerModelBodySchema = z.object({
+  pathId: z.unknown().optional(),
+  scope: z.unknown().optional(),
+}).passthrough().prefault({});
+
+interface DomainEvidencePayload {
+  stageNumbers?: unknown;
+  stageNumber?: unknown;
+  taskCount?: unknown;
+  milestoneCount?: unknown;
+  conceptKeys?: unknown;
+  pathTitle?: unknown;
+  title?: unknown;
+  understanding?: { surface_goal?: unknown; [key: string]: unknown } | null;
+  surfaceGoal?: unknown;
+  [key: string]: unknown;
+}
 
 /** 安全解析 JSON 文本（learner_evidence.payload 等），失败返回 null */
 function safeJsonParse<T>(raw: string | null | undefined): T | null {
@@ -29,11 +53,11 @@ async function ensureAdmin(userId?: string) {
   return checkIsAdmin(userId);
 }
 
-router.get('/', async (req, res) => {
+router.get('/', async (req, res, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     // 默认 = 真实账号（与其余四页同口径）；2026-12-05 页面改用三档 scope（real|test|all）。
@@ -55,8 +79,8 @@ router.get('/', async (req, res) => {
     });
 
     return res.json({ success: true, data });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, error: { message: error.message || '获取学习者模型列表失败' } });
+  } catch (error) {
+    return next(error);
   }
 });
 
@@ -66,19 +90,16 @@ async function ensureVirtualVisible(userId: string, includeTest: boolean): Promi
   return !(await learnerSnapshotRefreshService.isVirtualLearner(userId));
 }
 
-router.get('/:userId', async (req, res) => {
+router.get('/:userId', async (req, res, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const includeTest = String(req.query.includeTest || '') === 'true';
     if (!(await ensureVirtualVisible(req.params.userId, includeTest))) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '虚拟学习者数据需显式包含（includeTest=true 可查）' },
-      });
+      throw new NotFoundError('虚拟学习者数据需显式包含（includeTest=true 可查）');
     }
 
     const pathId = req.query.pathId as string | undefined;
@@ -161,16 +182,16 @@ router.get('/:userId', async (req, res) => {
           : null,
       },
     });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, error: { message: error.message || '获取学习者模型详情失败' } });
+  } catch (error) {
+    return next(error);
   }
 });
 
-router.post('/:userId/recompute', async (req, res) => {
+router.post('/:userId/recompute', validateBody(recomputeLearnerModelBodySchema), async (req, res, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const pathId = (req.body?.pathId as string | undefined) || (req.query.pathId as string | undefined);
@@ -180,24 +201,21 @@ router.post('/:userId/recompute', async (req, res) => {
     );
 
     return res.json({ success: true, data: snapshot, message: '学习者模型已重算' });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, error: { message: error.message || '重算学习者模型失败' } });
+  } catch (error) {
+    return next(error);
   }
 });
 
-router.get('/:userId/evidence', async (req, res) => {
+router.get('/:userId/evidence', async (req, res, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const includeTest = String(req.query.includeTest || '') === 'true';
     if (!(await ensureVirtualVisible(req.params.userId, includeTest))) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '虚拟学习者数据需显式包含（includeTest=true 可查）' },
-      });
+      throw new NotFoundError('虚拟学习者数据需显式包含（includeTest=true 可查）');
     }
 
     const evidencePathId = req.query.pathId as string | undefined;
@@ -226,10 +244,10 @@ router.get('/:userId/evidence', async (req, res) => {
        不同阶段不会被折叠。
        排序与折叠共用同一口径：先折叠再排名，阶段号不会因为被折叠的行而跳号。 */
     const generatedSignature = (e: { pathId: string | null; payload: string | null }) => {
-      const payload = safeJsonParse<Record<string, any>>(e.payload) || {};
+      const payload = safeJsonParse<DomainEvidencePayload>(e.payload) || {};
       return [
         e.pathId || '',
-        Array.isArray(payload?.stageNumbers) ? [...payload.stageNumbers].map(Number).sort().join(',') : '',
+        Array.isArray(payload?.stageNumbers) ? [...(payload.stageNumbers as unknown[])].map(Number).sort().join(',') : '',
         String(payload?.taskCount ?? ''),
         String(payload?.milestoneCount ?? ''),
       ].join('|');
@@ -260,9 +278,9 @@ router.get('/:userId/evidence', async (req, res) => {
     }
 
     const domainEvidence = domainItemsDeduped.map((e) => {
-      const payload = safeJsonParse<Record<string, any>>(e.payload) || {};
+      const payload = safeJsonParse<DomainEvidencePayload>(e.payload) || {};
       const declaredStages = Array.isArray(payload?.stageNumbers)
-        ? payload.stageNumbers.map(Number).filter((n: number) => Number.isFinite(n))
+        ? (payload.stageNumbers as unknown[]).map(Number).filter((n: number) => Number.isFinite(n))
         : [];
       let stageText = '';
       if (declaredStages.length) {
@@ -340,24 +358,21 @@ router.get('/:userId/evidence', async (req, res) => {
         calibrationDetails,
       },
     });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, error: { message: error.message || '获取学习证据失败' } });
+  } catch (error) {
+    return next(error);
   }
 });
 
-router.get('/:userId/predictions', async (req, res) => {
+router.get('/:userId/predictions', async (req, res, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const includeTest = String(req.query.includeTest || '') === 'true';
     if (!(await ensureVirtualVisible(req.params.userId, includeTest))) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '虚拟学习者数据需显式包含（includeTest=true 可查）' },
-      });
+      throw new NotFoundError('虚拟学习者数据需显式包含（includeTest=true 可查）');
     }
 
     // 实证命中率 + 校准桶（预测器可信度的统计口径）
@@ -392,8 +407,8 @@ router.get('/:userId/predictions', async (req, res) => {
         })),
       },
     });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, error: { message: error.message || '获取预测校准数据失败' } });
+  } catch (error) {
+    return next(error);
   }
 });
 

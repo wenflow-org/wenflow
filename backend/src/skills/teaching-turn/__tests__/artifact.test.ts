@@ -8,6 +8,9 @@ import {
   type TeachingTurnInput,
   type TeachingTurnOutput,
 } from '../index'
+import type { PromptCallSpec } from '../../../composers/types'
+
+type TeachingTurnSpec = PromptCallSpec<TeachingTurnInput, TeachingTurnOutput>
 
 const input: TeachingTurnInput = {
   messages: [{ role: 'user', content: '我觉得条件类型会根据条件选择结果。' }],
@@ -89,8 +92,8 @@ describe('teaching-turn canonical artifact', () => {
   })
 
   it('透传 knowledge.confirmCheck（2 个合法动作）', async () => {
-    let capturedNormalize: ((parsed: any, i: any) => any) | null = null;
-    mockCallPrompt.mockImplementation(async (spec: any) => {
+    let capturedNormalize: TeachingTurnSpec['normalizeOutput'] | null = null;
+    mockCallPrompt.mockImplementation(async (spec: TeachingTurnSpec) => {
       capturedNormalize = spec.normalizeOutput;
       const raw = {
         reply: '这个点讲完了，你感觉如何？',
@@ -123,7 +126,7 @@ describe('teaching-turn canonical artifact', () => {
     })
 
     const output = await teachingTurnAgentHandler(input)
-    const teaching = (output.internal?.ext as any)?.teaching as TeachingTurnOutput;
+    const teaching = (output.internal?.ext as unknown as { teaching?: TeachingTurnOutput })?.teaching as TeachingTurnOutput;
     // 万能确认词被改写成带当前点名的具体动作（2026-11-02 用户反馈「快选没什么意义」）
     expect(teaching.knowledge.confirmCheck).toEqual({
       prompt: '这个点感觉怎么样？',
@@ -135,8 +138,8 @@ describe('teaching-turn canonical artifact', () => {
   })
 
   it('knowledge.confirmCheck 动作数非 2 时丢弃（回退无按钮）', async () => {
-    let capturedNormalize: ((parsed: any, i: any) => any) | null = null;
-    mockCallPrompt.mockImplementation(async (spec: any) => {
+    let capturedNormalize: TeachingTurnSpec['normalizeOutput'] | null = null;
+    mockCallPrompt.mockImplementation(async (spec: TeachingTurnSpec) => {
       capturedNormalize = spec.normalizeOutput;
       const raw = {
         reply: '我们先看看你的理解。',
@@ -166,13 +169,13 @@ describe('teaching-turn canonical artifact', () => {
     })
 
     const output = await teachingTurnAgentHandler(input)
-    const teaching = (output.internal?.ext as any)?.teaching as TeachingTurnOutput;
+    const teaching = (output.internal?.ext as unknown as { teaching?: TeachingTurnOutput })?.teaching as TeachingTurnOutput;
     expect(teaching.knowledge.confirmCheck).toBeUndefined();
   })
 
   it('Q9 契约漂移容错：把平铺到顶层的 knowledge 子字段收敛回 knowledge（不丢看板）', async () => {
-    let capturedSpec: any = null
-    mockCallPrompt.mockImplementation(async (spec: any) => {
+    let capturedSpec: TeachingTurnSpec | null = null
+    mockCallPrompt.mockImplementation(async (spec: TeachingTurnSpec) => {
       capturedSpec = spec
       return { success: true, output: artifact, runtimeEnvelope: null, debug: {} }
     })
@@ -199,15 +202,15 @@ describe('teaching-turn canonical artifact', () => {
       control: { isCompletionCandidate: false, shouldTriggerPeer: false },
     }
 
-    expect(capturedSpec.validateParsedOutput(flat, input)).toEqual({ valid: true })
+    expect(capturedSpec!.validateParsedOutput!(flat, input)).toEqual({ valid: true })
 
-    const coerced = capturedSpec.coerceParsedForContract(flat, input)
+    const coerced = capturedSpec!.coerceParsedForContract!(flat, input) as TeachingTurnOutput
     expect(coerced.knowledge).toMatchObject({
       currentPoint: '闭包',
       points: [{ name: '闭包', status: 'learning', progress: 40 }],
     })
 
-    const normalized = capturedSpec.normalizeOutput(flat, input)
+    const normalized = capturedSpec!.normalizeOutput(flat, input)
     expect(normalized.knowledge.currentPoint).toBe('闭包')
     expect(normalized.knowledge.points).toEqual([{ name: '闭包', status: 'learning', progress: 40 }])
     expect(normalized.knowledge.confirmCheck).toEqual({
@@ -220,8 +223,8 @@ describe('teaching-turn canonical artifact', () => {
   })
 
   it('Q9 契约漂移容错：嵌套 knowledge 存在时优先于顶层同名平铺键', async () => {
-    let capturedSpec: any = null
-    mockCallPrompt.mockImplementation(async (spec: any) => {
+    let capturedSpec: TeachingTurnSpec | null = null
+    mockCallPrompt.mockImplementation(async (spec: TeachingTurnSpec) => {
       capturedSpec = spec
       return { success: true, output: artifact, runtimeEnvelope: null, debug: {} }
     })
@@ -241,7 +244,7 @@ describe('teaching-turn canonical artifact', () => {
       control: { isCompletionCandidate: false, shouldTriggerPeer: false },
     }
 
-    const normalized = capturedSpec.normalizeOutput(both, input)
+    const normalized = capturedSpec!.normalizeOutput(both, input)
     expect(normalized.knowledge.currentPoint).toBe('嵌套点')
     expect(normalized.knowledge.points).toEqual([{ name: '嵌套点', status: 'learning', progress: 80 }])
   })

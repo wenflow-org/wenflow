@@ -212,8 +212,8 @@ describe('ConceptLoadService.resolveProfiles（缓存 + 只判缺项 + 失败降
   });
 
   it('判定超时 → 立即降级（不把开课卡住）', async () => {
-    const never = jest.fn(() => new Promise(() => { /* 永不 resolve */ }));
-    const { service } = build({ callSkill: never as any });
+    const never = jest.fn(() => new Promise<never>(() => { /* 永不 resolve */ }));
+    const { service } = build({ callSkill: never });
     const started = Date.now();
     const result = await service.resolveProfiles('u1', ['A'], {
       now: new Date('2026-09-15T01:00:00Z'),

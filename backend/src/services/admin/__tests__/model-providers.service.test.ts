@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试桩：system.db mock 的 upsert 入参与读回文件无类型导出（对齐 auth.middleware 先例） */
 /**
  * 模型供应商注册表写服务（管理台 BYOK 编辑器后端）：
  * 写前三道闸（结构校验 / defaults 自洽 / 备份）、原子写与热重载、$header 保真、
@@ -19,11 +18,11 @@ jest.mock('../../../config/system-database', () => ({
     provider_secrets: {
       findUnique: async ({ where }: { where: { providerId: string } }) => mockSecretRows.get(where.providerId) ?? null,
       findMany: async () => [...mockSecretRows.values()],
-      upsert: async ({ where, create, update }: { where: { providerId: string }; create: any; update: any }) => {
+      upsert: async ({ where, create, update }: { where: { providerId: string }; create: { apiKey?: string | null; apiKeyEnv?: string | null }; update: { apiKey?: string | null; apiKeyEnv?: string | null } }) => {
         const prev = mockSecretRows.get(where.providerId);
         mockSecretRows.set(where.providerId, {
           providerId: where.providerId,
-          apiKey: update.apiKey ?? create.apiKey,
+          apiKey: (update.apiKey ?? create.apiKey) as string,
           apiKeyEnv: update.apiKeyEnv ?? create.apiKeyEnv ?? prev?.apiKeyEnv ?? null
         });
       },
@@ -37,7 +36,7 @@ jest.mock('../../../config/system-database', () => ({
   }
 }));
 
-jest.mock('../../apiConfig.service', () => ({
+jest.mock('../../platform/api-config.service', () => ({
   __esModule: true,
   default: { getConfig: (...args: unknown[]) => mockGetConfig(...args) }
 }));
@@ -63,7 +62,7 @@ import {
   updateProvider
 } from '../model-providers.service';
 import * as modelsConfig from '../../../config/models.config';
-import { invalidateProviderSecretCache, resolveProviderApiKey } from '../../provider-secrets.service';
+import { invalidateProviderSecretCache, resolveProviderApiKey } from '../../security/provider-secrets.service';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-providers-test-'));
 const tempConfig = path.join(tmpDir, 'llm-providers.json');
@@ -113,8 +112,36 @@ function canonical(value: unknown, eol: '\n' | '\r\n'): string {
   return eol === '\r\n' ? text.replace(/\n/g, '\r\n') : text;
 }
 
-function readFile(): any {
-  return JSON.parse(fs.readFileSync(tempConfig, 'utf-8'));
+interface RegistryModelEntry {
+  label?: string;
+  tier?: string;
+  vision?: boolean;
+  defaultMaxTokens?: number;
+  maxOutputTokens?: number;
+  reasoningEfforts?: unknown;
+  [key: string]: unknown;
+}
+
+interface RegistryProviderEntry {
+  name?: string;
+  enabled?: boolean;
+  baseUrl?: string;
+  apiKeyEnv?: string;
+  models: Record<string, RegistryModelEntry>;
+  [key: string]: unknown;
+}
+
+interface RegistryFile {
+  $header?: string;
+  $rules?: string[];
+  providers: Record<string, RegistryProviderEntry>;
+  aliases?: Record<string, string[]>;
+  defaults?: Record<string, string>;
+  [key: string]: unknown;
+}
+
+function readFile(): RegistryFile {
+  return JSON.parse(fs.readFileSync(tempConfig, 'utf-8')) as RegistryFile;
 }
 
 function providerIds(): string[] {
@@ -300,8 +327,13 @@ describe('模型', () => {
   it('新增模型的拒绝面：重复 id / id 非法 / 勾强度没勾思考', async () => {
     await addModel('custom', { id: 'cm-1', tier: 'chat' });
     await expectEditError(() => addModel('custom', { id: 'cm-1', tier: 'chat' }), 409, '已有模型');
-    await expectEditError(() => addModel('custom', { id: 'cm/1', tier: 'chat' }), 400, '只能用字母');
+    await expectEditError(() => addModel('custom', { id: 'cm 1', tier: 'chat' }), 400, '只能用字母');
     await expectEditError(() => addModel('custom', { id: 'cm-3', tier: 'chat', supportsReasoningEffort: true }), 400, '必须同时支持思考模式');
+  });
+
+  it('上游原样模型 ID：允许 / 与 :（OpenRouter 式 ID 可直接登记）', async () => {
+    await addModel('custom', { id: 'meta/muse-ember-1.1:free', tier: 'chat' });
+    expect(readFile().providers.custom.models['meta/muse-ember-1.1:free']).toBeTruthy();
   });
 
   it('批量引入：一次写入多个模型并带上推断出的能力标签', async () => {

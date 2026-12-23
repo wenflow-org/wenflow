@@ -1,14 +1,77 @@
 import { Router } from 'express';
-import skillModelConfigService from '../../services/skillModelConfig.service';
+import skillModelConfigService from '../../services/skill-registry/skill-model-config.service';
 import { preserveConfiguredSecret, toSecretSafeResponse } from '../../utils/secret-redaction';
 import { normalizeEndpointIdentity } from '../../utils/endpoint-identity';
-import { getPlatformReliabilitySettings } from '../../services/reliability-settings.service';
+import { getPlatformReliabilitySettings } from '../../services/agents/reliability-settings.service';
 import { buildVisionBindingWarning } from '../../config/vision-capability';
 import { scanAuthoritativePromptFiles } from '../../composers/prompt-files/loader';
-import apiConfigService from '../../services/apiConfig.service';
+import apiConfigService from '../../services/platform/api-config.service';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
+import { BadRequestError, isAppError, NotFoundError } from '../../core/app-error';
+import type { SkillModelConfig } from '../../services/skill-registry/skill-model-config.service';
 
 const router = Router();
+
+const SKILL_IDS_EMPTY_MESSAGE = 'skillIds 不能为空';
+const REQUEST_TIMEOUT_MESSAGE = 'requestTimeoutMs 必须是 10000 到 300000 的整数或 null';
+const MAX_LOGICAL_RETRIES_MESSAGE = 'maxLogicalRetries 必须是 0 到 2 的整数或 null';
+const ENDPOINT_TYPE_MESSAGE = 'endpoint 必须是字符串或 null';
+
+/**
+ * 批量套用：skillIds 为必填非空数组（逐项 String 由 handler 完成，保持旧口径）；
+ * 其余字段形状自由，参数范围/冲突/兜底链均在 handler 内校验。
+ */
+const bulkApplySkillModelConfigBodySchema = z.object({
+  // 非数组按空数组处理（同旧 `Array.isArray(...) ? ... : []`），再落到「不能为空」文案。
+  skillIds: z.preprocess(
+    (value) => (Array.isArray(value) ? value : []),
+    z.array(z.unknown()).min(1, SKILL_IDS_EMPTY_MESSAGE),
+  ),
+  endpoint: z.unknown().optional(),
+  apiKey: z.unknown().optional(),
+  model: z.unknown().optional(),
+  clearModel: z.unknown().optional(),
+  paramOverrides: z.unknown().optional(),
+  tier: z.unknown().optional(),
+  thinkingMode: z.unknown().optional(),
+  reasoningEffort: z.unknown().optional(),
+  requestTimeoutMs: z.unknown().optional(),
+  maxLogicalRetries: z.unknown().optional(),
+  enabled: z.unknown().optional(),
+}).passthrough();
+
+/**
+ * 单技能配置更新：只把「类型 + 数值区间」搬进 schema；endpoint/apiKey 绑定、
+ * 平台上限、paramOverrides 明细仍由 handler 按原顺序校验（错误文案不变）。
+ */
+const updateSkillModelConfigBodySchema = z.object({
+  tier: z.unknown().optional(),
+  model: z.unknown().optional(),
+  thinkingMode: z.unknown().optional(),
+  reasoningEffort: z.unknown().optional(),
+  endpoint: z.string({
+    error: (iss) => (iss.input === undefined ? ENDPOINT_TYPE_MESSAGE : ENDPOINT_TYPE_MESSAGE),
+  }).nullable().optional(),
+  apiKey: z.unknown().optional(),
+  paramOverrides: z.unknown().optional(),
+  requestTimeoutMs: z.number({ error: REQUEST_TIMEOUT_MESSAGE })
+    .int(REQUEST_TIMEOUT_MESSAGE)
+    .min(10_000, REQUEST_TIMEOUT_MESSAGE)
+    .max(300_000, REQUEST_TIMEOUT_MESSAGE)
+    .nullable()
+    .optional(),
+  maxLogicalRetries: z.number({ error: MAX_LOGICAL_RETRIES_MESSAGE })
+    .int(MAX_LOGICAL_RETRIES_MESSAGE)
+    .min(0, MAX_LOGICAL_RETRIES_MESSAGE)
+    .max(2, MAX_LOGICAL_RETRIES_MESSAGE)
+    .nullable()
+    .optional(),
+  enabled: z.unknown().optional(),
+  temperature: z.unknown().optional(),
+  maxTokens: z.unknown().optional(),
+}).passthrough().prefault({});
 
 /** endpoint 必须带 scheme（executor.resolveChatCompletionsUrl 才能拼出合法 URL） */
 function hasValidScheme(endpoint: string): boolean {
@@ -68,32 +131,39 @@ function validateParamOverrides(raw: unknown):
  * 生成参数默认仍由 File-as-Truth（agent_prompts ACTIVE）提供，被覆盖时以覆盖为准，
  * 生效值与来源以 GET /:skillId 的 generationParams.sources 投影为准。
  */
-function pickEditableConfig(body: any) {
+function pickEditableConfig(body: Record<string, unknown>): Partial<SkillModelConfig> {
   return {
-    tier: body?.tier,
-    model: body?.model,
-    thinkingMode: body?.thinkingMode,
-    reasoningEffort: body?.reasoningEffort,
-    endpoint: body?.endpoint,
-    apiKey: body?.apiKey,
-    paramOverrides: body?.paramOverrides ?? undefined,
-    requestTimeoutMs: body?.requestTimeoutMs,
-    maxLogicalRetries: body?.maxLogicalRetries,
-    enabled: body?.enabled,
+    tier: body?.tier as string | undefined,
+    model: body?.model as string | null | undefined,
+    thinkingMode: body?.thinkingMode as string | null | undefined,
+    reasoningEffort: body?.reasoningEffort as string | null | undefined,
+    endpoint: body?.endpoint as string | null | undefined,
+    apiKey: body?.apiKey as string | null | undefined,
+    paramOverrides: (body?.paramOverrides ?? undefined) as string | null | undefined,
+    requestTimeoutMs: body?.requestTimeoutMs as number | null | undefined,
+    maxLogicalRetries: body?.maxLogicalRetries as number | null | undefined,
+    enabled: body?.enabled as boolean | undefined,
   };
 }
 
-router.get('/', async (req, res) => {
+function errorMessage(error: unknown): string {
+  if (error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string') {
+    return (error as { message: string }).message;
+  }
+  return String(error);
+}
+
+router.get('/', async (req, res, next) => {
   try {
     const configs = await skillModelConfigService.getAll();
     // 幽灵行标注：skill: 前缀行是展示名，运行时按裸 skillId 读取，写它无效
-    const data = toSecretSafeResponse(configs).map((c: any) => ({
+    const data = toSecretSafeResponse(configs).map((c) => ({
       ...c,
       ghost: typeof c.skillId === 'string' && c.skillId.startsWith(GHOST_PREFIX),
     }));
     res.json({ success: true, data });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+  } catch (error) {
+    next(error);
   }
 });
 
@@ -117,7 +187,7 @@ const PLATFORM_DEFAULT_ALLOWLIST: readonly string[] = [
  * 覆盖矩阵：权威 prompt 集合（core.yaml 编译 + 无 core 源的遗留产物）（技能全集）× skill_model_configs 实际行。
  * 未配置行 = 走平台默认路由（2026-09-28 教训：7 个课后链技能曾因此静默落到旧 key）。
  */
-router.get('/coverage', async (req, res) => {
+router.get('/coverage', async (req, res, next) => {
   try {
     const files = scanAuthoritativePromptFiles();
     const skillIds = files.files
@@ -165,8 +235,8 @@ router.get('/coverage', async (req, res) => {
         skills,
       },
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+  } catch (error) {
+    next(error);
   }
 });
 
@@ -175,12 +245,12 @@ router.get('/coverage', async (req, res) => {
  * 逐技能校验（与 PUT 一致：scheme/参数范围/兜底链），单个失败不影响其他，
  * 全部走操作审计（before=旧配置数组，after=新配置数组）。
  */
-router.post('/bulk-apply', async (req, res) => {
+router.post('/bulk-apply', validateBody(bulkApplySkillModelConfigBodySchema), async (req, res, next) => {
   try {
     const body = req.body || {};
     const skillIds: string[] = Array.isArray(body.skillIds) ? body.skillIds.map(String) : [];
     if (!skillIds.length) {
-      return res.status(400).json({ success: false, error: 'skillIds 不能为空' });
+      throw new BadRequestError('skillIds 不能为空');
     }
     const endpoint = typeof body.endpoint === 'string' ? normalizeEndpointIdentity(body.endpoint) : '';
     const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
@@ -198,25 +268,22 @@ router.post('/bulk-apply', async (req, res) => {
         body.thinkingMode !== undefined ? 'thinkingMode' : '',
       ].filter(Boolean);
       if (conflicting.length) {
-        return res.status(400).json({
-          success: false,
-          error: `清空模型覆盖不能同时修改 ${conflicting.join('、')}，请分开提交`,
-        });
+        throw new BadRequestError(`清空模型覆盖不能同时修改 ${conflicting.join('、')}，请分开提交`);
       }
     }
     if (endpoint) {
       if (!hasValidScheme(endpoint)) {
-        return res.status(400).json({ success: false, error: 'endpoint 必须带 http/https scheme' });
+        throw new BadRequestError('endpoint 必须带 http/https scheme');
       }
       if (!apiKey) {
-        return res.status(400).json({ success: false, error: '配置独立 endpoint 时必须同时提供 apiKey' });
+        throw new BadRequestError('配置独立 endpoint 时必须同时提供 apiKey');
       }
     }
     const paramOverridesRaw = body.paramOverrides ?? undefined;
     let paramOverridesValue: string | null | undefined;
     if (paramOverridesRaw !== undefined) {
       const v = validateParamOverrides(paramOverridesRaw);
-      if ('error' in v) return res.status(400).json({ success: false, error: v.error });
+      if ('error' in v) throw new BadRequestError(v.error);
       paramOverridesValue = v.value === null ? null : JSON.stringify(v.value);
     }
     const before = await Promise.all(skillIds.map(id => skillModelConfigService.get(id).catch(() => null)));
@@ -224,20 +291,20 @@ router.post('/bulk-apply', async (req, res) => {
     setAuditBefore(res, before);
 
     const results: Array<{ skillId: string; ok: boolean; error?: string }> = [];
-    const after: any[] = [];
+    const after: SkillModelConfig[] = [];
     for (const skillId of skillIds) {
       try {
         // 只清模型：其余字段（thinking/超时/覆盖参数/独立通道）保持原样，
         // 否则「跟随平台默认」会顺手抹掉行为差异配置。
-        const input: any = clearModel
+        const input: Partial<SkillModelConfig> = clearModel
           ? { model: null }
           : pickEditableConfig({ ...body, skillIdChecked: true });
         if (paramOverridesValue !== undefined) input.paramOverrides = paramOverridesValue;
         const saved = await skillModelConfigService.upsert(skillId, input);
         after.push(saved);
         results.push({ skillId, ok: true });
-      } catch (e: any) {
-        results.push({ skillId, ok: false, error: e.message });
+      } catch (e) {
+        results.push({ skillId, ok: false, error: errorMessage(e) });
       }
     }
     setAuditAfter(res, after);
@@ -260,18 +327,22 @@ router.post('/bulk-apply', async (req, res) => {
           ? '已清空模型覆盖，改为跟随平台默认'
           : '批量套用完成',
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(error);
   }
 });
 
-router.get('/:skillId', async (req, res) => {
+router.get('/:skillId', async (req, res, next) => {
   try {
     const config = await skillModelConfigService.get(req.params.skillId);
     if (!config) {
-      return res.status(404).json({ success: false, error: '配置不存在' });
+      throw new NotFoundError('配置不存在');
     }
-    const { resolveLlmCallParams } = await import('../../services/resolve-llm-call-params');
+    const { resolveLlmCallParams } = await import('../../services/agents/resolve-llm-call-params');
     const llm = await resolveLlmCallParams({
       skillId: req.params.skillId,
       includeRouteFallback: true,
@@ -294,12 +365,16 @@ router.get('/:skillId', async (req, res) => {
         routingOnly: false,
       },
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(error);
   }
 });
 
-router.put('/:skillId', async (req, res) => {
+router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (req, res, next) => {
   try {
     const existing = await skillModelConfigService.get(req.params.skillId);
     // 操作审计：保存前快照旧配置（apiKey 等敏感字段由审计中间件统一脱敏）
@@ -314,34 +389,28 @@ router.put('/:skillId', async (req, res) => {
       && body.requestTimeoutMs !== null
       && (!Number.isInteger(body.requestTimeoutMs) || body.requestTimeoutMs < 10_000 || body.requestTimeoutMs > 300_000)
     ) {
-      return res.status(400).json({ success: false, error: 'requestTimeoutMs 必须是 10000 到 300000 的整数或 null' });
+      throw new BadRequestError('requestTimeoutMs 必须是 10000 到 300000 的整数或 null');
     }
     if (
       body.maxLogicalRetries !== undefined
       && body.maxLogicalRetries !== null
       && (!Number.isInteger(body.maxLogicalRetries) || body.maxLogicalRetries < 0 || body.maxLogicalRetries > 2)
     ) {
-      return res.status(400).json({ success: false, error: 'maxLogicalRetries 必须是 0 到 2 的整数或 null' });
+      throw new BadRequestError('maxLogicalRetries 必须是 0 到 2 的整数或 null');
     }
     if (body.maxLogicalRetries != null) {
       const reliabilitySettings = await getPlatformReliabilitySettings();
       if (body.maxLogicalRetries > reliabilitySettings.maxLogicalRetries) {
-        return res.status(400).json({
-          success: false,
-          error: `maxLogicalRetries 不能超过平台上限 ${reliabilitySettings.maxLogicalRetries}`
-        });
+        throw new BadRequestError(`maxLogicalRetries 不能超过平台上限 ${reliabilitySettings.maxLogicalRetries}`);
       }
     }
     // 幽灵行治理：skill: 前缀行运行时不可见（按裸 skillId 读取），写入它只会造出哑配置
     if (req.params.skillId.startsWith(GHOST_PREFIX)) {
-      return res.status(400).json({
-        success: false,
-        error: `skillId 不允许 '${GHOST_PREFIX}' 前缀（前缀行是展示名，运行时读取裸 skillId 行；请改用裸名写入）`
-      });
+      throw new BadRequestError(`skillId 不允许 '${GHOST_PREFIX}' 前缀（前缀行是展示名，运行时读取裸 skillId 行；请改用裸名写入）`);
     }
     const endpointProvided = Object.prototype.hasOwnProperty.call(body, 'endpoint');
     if (endpointProvided && body.endpoint !== null && typeof body.endpoint !== 'string') {
-      return res.status(400).json({ success: false, error: 'endpoint 必须是字符串或 null' });
+      throw new BadRequestError('endpoint 必须是字符串或 null');
     }
     const endpointChanged = endpointProvided
       && normalizeEndpointIdentity(body.endpoint) !== normalizeEndpointIdentity(existing?.endpoint);
@@ -349,31 +418,31 @@ router.put('/:skillId', async (req, res) => {
       ? normalizeEndpointIdentity(body.endpoint)
       : normalizeEndpointIdentity(existing?.endpoint);
     if (typeof body.apiKey === 'string' && body.apiKey.trim() && !finalEndpoint) {
-      return res.status(400).json({ success: false, error: '配置独立 apiKey 时必须同时提供 endpoint' });
+      throw new BadRequestError('配置独立 apiKey 时必须同时提供 endpoint');
     }
     if (endpointChanged
       && normalizeEndpointIdentity(body.endpoint)
       && !(typeof body.apiKey === 'string' && body.apiKey.trim())) {
-      return res.status(400).json({ success: false, error: '更换 endpoint 时必须提供新的 apiKey' });
+      throw new BadRequestError('更换 endpoint 时必须提供新的 apiKey');
     }
     // endpoint scheme 校验（2026-09-28 教训：无 scheme 会在 executor 拼 URL 时炸 NETWORK_POLICY_BLOCKED）
     if (finalEndpoint && !hasValidScheme(finalEndpoint)) {
-      return res.status(400).json({ success: false, error: 'endpoint 必须带 http/https scheme（如 http://host:30001）' });
+      throw new BadRequestError('endpoint 必须带 http/https scheme（如 http://host:30001）');
     }
 
     // 参数覆盖校验
     let paramOverridesValue: Record<string, number | string> | null | undefined;
     if (body.paramOverrides !== undefined) {
       const v = validateParamOverrides(body.paramOverrides);
-      if ('error' in v) return res.status(400).json({ success: false, error: v.error });
+      if ('error' in v) throw new BadRequestError(v.error);
       paramOverridesValue = v.value;
     }
 
     // 保存告警（视觉绑定提示等）；2026-11-04 之前这里还挂着兜底链校验的告警
     const warnings: string[] = [];
-    const input = preserveConfiguredSecret(
+    const input = preserveConfiguredSecret<Partial<SkillModelConfig>>(
       pickEditableConfig(body),
-      endpointChanged ? { ...existing, apiKey: null } as any : existing as any
+      endpointChanged ? { ...(existing ?? {}), apiKey: null } : existing
     );
     if (endpointChanged && !(typeof body.apiKey === 'string' && body.apiKey.trim())) {
       input.apiKey = null;
@@ -384,7 +453,7 @@ router.put('/:skillId', async (req, res) => {
     const config = await skillModelConfigService.upsert(req.params.skillId, input);
     // 操作审计：保存后快照新配置
     setAuditAfter(res, config);
-    const { resolveLlmCallParams } = await import('../../services/resolve-llm-call-params');
+    const { resolveLlmCallParams } = await import('../../services/agents/resolve-llm-call-params');
     const llm = await resolveLlmCallParams({
       skillId: req.params.skillId,
       includeRouteFallback: true,
@@ -413,17 +482,21 @@ router.put('/:skillId', async (req, res) => {
       },
       message: '配置已更新（paramOverrides 同表管理；生效值见 generationParams.sources）',
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(error);
   }
 });
 
-router.delete('/:skillId', async (req, res) => {
+router.delete('/:skillId', async (req, res, next) => {
   try {
     await skillModelConfigService.delete(req.params.skillId);
     res.json({ success: true, message: '配置已删除' });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+  } catch (error) {
+    next(error);
   }
 });
 

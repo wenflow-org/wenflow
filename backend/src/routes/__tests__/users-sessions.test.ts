@@ -1,7 +1,42 @@
 process.env.JWT_SECRET = 'test-jwt-secret-with-at-least-thirty-two-characters';
 
-type RouteHandler = (...args: any[]) => any;
+type RouteHandler = (...args: unknown[]) => unknown;
 const routes: Record<string, RouteHandler> = {};
+
+interface MockResponse {
+  headers: Record<string, string>;
+  body: unknown;
+  setHeader(name: string, value: string): void;
+  json(payload: unknown): MockResponse;
+  send(payload: unknown): MockResponse;
+}
+
+interface SessionRow {
+  id: string;
+  durationMinutes: number;
+  [key: string]: unknown;
+}
+
+interface ParsedSessionState {
+  pendingCheckpoint: { question?: string; options?: unknown; [key: string]: unknown };
+  lastRuntimeEnvelope: { artifact: { control: { checkpoint: Record<string, unknown> } } };
+  classroomContext: { risk: { confusionPoints: string[] } };
+  checkpointHistory: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
+interface SessionDetailRow {
+  messages: string;
+  parsedState: ParsedSessionState;
+  teachingState: string;
+  durationMinutes: number;
+  [key: string]: unknown;
+}
+
+interface SessionsBody {
+  data: SessionDetailRow[];
+  total?: number;
+}
 
 jest.mock('express', () => ({
   __esModule: true,
@@ -42,18 +77,18 @@ jest.mock('../../services/ai-teaching/teaching-session-message-store', () => ({
 
 import '../users';
 
-function createResponse() {
+function createResponse(): MockResponse {
   return {
-    headers: {} as Record<string, string>,
-    body: undefined as any,
+    headers: {},
+    body: undefined,
     setHeader(name: string, value: string) {
       this.headers[name] = value;
     },
-    json(payload: any) {
+    json(payload: unknown) {
       this.body = payload;
       return this;
     },
-    send(payload: any) {
+    send(payload: unknown) {
       this.body = payload;
       return this;
     },
@@ -61,7 +96,7 @@ function createResponse() {
 }
 
 async function callSessions(query: Record<string, unknown>) {
-  const req: any = { user: { userId: 'user-1' }, query };
+  const req = { user: { userId: 'user-1' }, query };
   const res = createResponse();
   await routes['GET /me/sessions'](req, res, jest.fn());
   return res;
@@ -107,7 +142,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
       { id: 's2', taskId: null, status: 'completed', duration: 42, startTime: new Date('2026-01-02T00:00:00Z'), endTime: new Date('2026-01-02T05:00:00Z'), teachingState: null },
     ]);
     const res = await callSessions({});
-    const items = (res.body as any).data as Array<{ id: string; durationMinutes: number }>;
+    const items = (res.body as { data: SessionRow[] }).data;
     expect(items.find((i) => i.id === 's1')?.durationMinutes).toBe(30); // 17 天 → 封顶 30
     expect(items.find((i) => i.id === 's2')?.durationMinutes).toBe(42); // 有 duration 列则优先
   });
@@ -134,7 +169,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     const res = await callSessions({});
     expect(mockLoadMessages).toHaveBeenCalledWith(['p1']);
     // 旁表也没有消息 → 仍按「无学习证据 = 0」，不许猜
-    expect(((res.body as any).data as Array<{ durationMinutes: number }>)[0].durationMinutes).toBe(0);
+    expect((res.body as { data: SessionRow[] }).data[0].durationMinutes).toBe(0);
 
     // 有 duration 的会话直接走列值，不做多余查询
     mockLoadMessages.mockClear();
@@ -153,7 +188,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     ]);
     const res2 = await callSessions({});
     expect(mockLoadMessages).not.toHaveBeenCalled();
-    expect(((res2.body as any).data as Array<{ durationMinutes: number }>)[0].durationMinutes).toBe(42);
+    expect((res2.body as { data: SessionRow[] }).data[0].durationMinutes).toBe(42);
   });
 
   it('fields=calendar 只回聚合列：不下发课堂正文，也不查任务标题', async () => {
@@ -173,7 +208,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     ]);
     teachingSessionMocks.count.mockResolvedValue(1);
     const res = await callSessions({ limit: '500', fields: 'calendar' });
-    const items = (res.body as any).data as Array<Record<string, any>>;
+    const items = (res.body as { data: Array<Record<string, unknown>> }).data;
     expect(items).toHaveLength(1);
     expect(items[0]).toEqual({
       id: 'c1', taskId: 't1',
@@ -183,7 +218,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     });
     // 学习台/学习状态/个人中心只用日期×时长：任务标题与课堂正文都不该再进响应
     expect(subtaskMocks.findMany).not.toHaveBeenCalled();
-    expect((res.body as any).total).toBe(1);
+    expect((res.body as { total?: number }).total).toBe(1);
   });
 
   it('fields=calendar：无 duration 且无任何消息的会话 → 0 分钟（空会话不计学习日）', async () => {
@@ -206,7 +241,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     mockLoadMessages.mockResolvedValue(new Map([['empty', null]]));
 
     const res = await callSessions({ limit: '500', fields: 'calendar' });
-    expect(((res.body as any).data as Array<{ durationMinutes: number }>)[0].durationMinutes).toBe(0);
+    expect((res.body as { data: SessionRow[] }).data[0].durationMinutes).toBe(0);
   });
 });
 
@@ -272,7 +307,7 @@ describe('GET /me/sessions：检查点答案键绝不下发（#240）', () => {
     ]);
 
     const res = await callSessions({});
-    const body = res.body as any;
+    const body = res.body as SessionsBody;
     expect(countAnswerKeys(body)).toBe(0);
     const row = body.data[0];
     expect(row.parsedState.pendingCheckpoint).not.toHaveProperty('correctOptionIds');
@@ -294,7 +329,7 @@ describe('GET /me/sessions：检查点答案键绝不下发（#240）', () => {
 
     const res = await callSessions({});
     expect(countAnswerKeys(res.body)).toBe(0);
-    const row = (res.body as any).data[0];
+    const row = (res.body as SessionsBody).data[0];
     expect(row.messages).not.toMatch(/correctOptionIds|expectedKeywords|promptDebug/);
   });
 
@@ -323,13 +358,13 @@ describe('GET /me/sessions：检查点答案键绝不下发（#240）', () => {
     ]);
 
     const res = await callSessions({});
-    const row = (res.body as any).data[0];
+    const row = (res.body as SessionsBody).data[0];
     expect(row.durationMinutes).toBe(42);
-    // 学习历史页用它拼摘要（frontend/src/views/v2/V2LearningHistory.vue:301）
+    // 学习历史页用它拼摘要（frontend/src/views/learner/V2LearningHistory.vue:301）
     const parsedMessages = JSON.parse(row.messages);
     expect(parsedMessages).toHaveLength(2);
     expect(parsedMessages[1].content).toBe('B');
-    // 仪表盘用它画课堂时间线（frontend/src/views/v2/V2Dashboard.vue:1138）
+    // 仪表盘用它画课堂时间线（frontend/src/views/learner/V2Dashboard.vue:1138）
     expect(row.parsedState.classroomContext.risk.confusionPoints).toEqual(['类型判断']);
     expect(row.parsedState.pendingCheckpoint.question).toBe(checkpoint.question);
     expect(row.parsedState.pendingCheckpoint.options).toEqual(checkpoint.options);
@@ -341,6 +376,83 @@ describe('GET /me/sessions：检查点答案键绝不下发（#240）', () => {
       selectedOptionIds: ['B'],
       submittedOptionIds: ['B'],
       passed: true,
+    });
+  });
+});
+
+/**
+ * 学习历史「整月节奏」一致性（2026-12-20 P1）：
+ * 月请求带 startDate/endDate 时不能把进行中（paused/active、endTime 与 duration 为空）的会话排除；
+ * 已学分钟按旁表消息估算，与列表/学习状态/streak 的 durationMinutes 同口径（30 分钟）。
+ * 日期键按调用方 tz（浏览器本地日）解析，跨时区用户月区间与列表的 localDateKey 归组同源。
+ */
+describe('GET /me/sessions：整月区间 + 进行中会话 + 调用方时区', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    teachingSessionMocks.count.mockResolvedValue(1);
+    subtaskMocks.findMany.mockResolvedValue([]);
+  });
+
+  it('进行中会话（endTime/duration 为空）不会被整月区间排除，已学 30 分钟照常返回', async () => {
+    const start = new Date('2026-12-19T16:00:00.000Z');
+    teachingSessionMocks.findMany.mockResolvedValue([
+      {
+        id: 'live30', userId: 'user-1', taskId: null, status: 'paused',
+        duration: null, startTime: start, endTime: null,
+        updatedAt: new Date('2026-12-19T16:30:00.000Z'),
+        messages: null, teachingState: null, topic: '进行中30分钟',
+      },
+    ]);
+    // 每 7 分钟一条消息（升至 28 分钟）+ 末条后 2 分钟收尾 = 30 分钟（estimateActiveMinutes 同口径）
+    mockLoadMessages.mockResolvedValue(new Map([['live30', [0, 7, 14, 21, 28].map((m, i) => ({
+      role: i % 2 === 0 ? 'assistant' : 'user',
+      content: 'probe ' + i,
+      timestamp: new Date(start.getTime() + m * 60000).toISOString(),
+    }))]]));
+
+    const res = await callSessions({ startDate: '2026-12-01', endDate: '2026-12-31', tz: 'Asia/Shanghai', limit: '500' });
+    const findCall = teachingSessionMocks.findMany.mock.calls[0][0];
+    // where 只排除 superseded；不按 status=completed 或 endTime 非空过滤
+    expect(findCall.where.status).toEqual({ notIn: ['superseded'] });
+    expect(findCall.where.startTime).toEqual({
+      gte: new Date('2026-11-30T16:00:00.000Z'),
+      lte: new Date('2026-12-31T15:59:59.999Z'),
+    });
+    expect(findCall.where.startTime.gte.getTime()).toBeLessThanOrEqual(start.getTime());
+    const row = (res.body as SessionsBody).data[0];
+    expect(row.status).toBe('paused');
+    expect(row.endTime).toBeNull();
+    expect(row.durationMinutes).toBe(30);
+    expect((res.body as { total?: number }).total).toBe(1);
+  });
+
+  it('tz 参数：按浏览器本地日界解析（洛杉矶 12 月 = 本地 12-01 00:00 → 12-31 23:59:59.999）', async () => {
+    teachingSessionMocks.findMany.mockResolvedValue([]);
+    await callSessions({ startDate: '2026-12-01', endDate: '2026-12-31', tz: 'America/Los_Angeles' });
+    const la = teachingSessionMocks.findMany.mock.calls[0][0].where.startTime;
+    expect(la.gte).toEqual(new Date('2026-12-01T08:00:00.000Z')); // 本地 12-01 00:00 PST
+    expect(la.lte).toEqual(new Date('2027-01-01T07:59:59.999Z')); // 本地 12-31 23:59:59.999 PST
+    // 本地 11-30 23:30 的会话（UTC 12-01 07:30）在洛杉矶的 12 月之外，但在上海时区的 12 月之内
+    const boundary = new Date('2026-12-01T07:30:00.000Z');
+    expect(boundary.getTime() < la.gte.getTime()).toBe(true);
+    teachingSessionMocks.findMany.mockClear();
+    await callSessions({ startDate: '2026-12-01', endDate: '2026-12-31', tz: 'Asia/Shanghai' });
+    const sh = teachingSessionMocks.findMany.mock.calls[0][0].where.startTime;
+    expect(sh.gte.getTime()).toBeLessThanOrEqual(boundary.getTime());
+  });
+
+  it('tz 缺省或非法时退回应用时区 Asia/Shanghai（旧调用方口径不变）', async () => {
+    teachingSessionMocks.findMany.mockResolvedValue([]);
+    await callSessions({ startDate: '2026-12-01', endDate: '2026-12-31' });
+    expect(teachingSessionMocks.findMany.mock.calls[0][0].where.startTime).toEqual({
+      gte: new Date('2026-11-30T16:00:00.000Z'),
+      lte: new Date('2026-12-31T15:59:59.999Z'),
+    });
+    teachingSessionMocks.findMany.mockClear();
+    await callSessions({ startDate: '2026-12-01', endDate: '2026-12-31', tz: 'Mars/Olympus' });
+    expect(teachingSessionMocks.findMany.mock.calls[0][0].where.startTime).toEqual({
+      gte: new Date('2026-11-30T16:00:00.000Z'),
+      lte: new Date('2026-12-31T15:59:59.999Z'),
     });
   });
 });

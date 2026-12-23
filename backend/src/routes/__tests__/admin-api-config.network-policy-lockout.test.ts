@@ -5,20 +5,20 @@ export {}
  * 场景：管理员在局域网 / 公网来源上把档位切成「仅本机」，保存后自己立即失联。
  * 约束：新档位必须仍覆盖「当前请求来源」，否则 400，且不落库。
  */
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
 
-const routes: Record<string, RouteHandler> = {}
-const updateRuntimeNetworkPolicy = jest.fn(async (input: any) => input)
+const routes: Record<string, RouteHandler[]> = {}
+const updateRuntimeNetworkPolicy = jest.fn(async (input: unknown) => input)
 
 jest.mock('express', () => ({
   Router: () => ({
-    get: (path: string, handler: RouteHandler) => { routes[`GET ${path}`] = handler },
-    put: (path: string, handler: RouteHandler) => { routes[`PUT ${path}`] = handler },
-    post: (path: string, handler: RouteHandler) => { routes[`POST ${path}`] = handler }
+    get: (path: string, ...handlers: RouteHandler[]) => { routes[`GET ${path}`] = handlers },
+    put: (path: string, ...handlers: RouteHandler[]) => { routes[`PUT ${path}`] = handlers },
+    post: (path: string, ...handlers: RouteHandler[]) => { routes[`POST ${path}`] = handlers }
   })
 }))
 
-jest.mock('../../services/apiConfig.service', () => ({
+jest.mock('../../services/platform/api-config.service', () => ({
   __esModule: true,
   default: {
     getConfig: jest.fn(),
@@ -39,23 +39,28 @@ jest.mock('../../utils/safe-http', () => ({
   isAlwaysBlockedAddress: (ip: string) => ip === '0.0.0.0' || ip === '169.254.169.254'
 }))
 
-jest.mock('../../services/runtime-network-policy.service', () => ({
+jest.mock('../../services/security/runtime-network-policy.service', () => ({
   getRuntimeNetworkPolicy: jest.fn(() => ({ adminAccessMode: 'private', adminAllowedIps: [] })),
   updateRuntimeNetworkPolicy
 }))
 
 require('../admin/api-config')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
+
+interface ErrorBody {
+  error: { message: string };
+}
 
 function createResponse() {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as ErrorBody,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as ErrorBody
       return this
     }
   }
@@ -69,10 +74,27 @@ const baseBody = {
 }
 
 async function put(mode: 'loopback' | 'private' | 'any', ip: string, allowedIps: string[] = []) {
-  const handler = routes['PUT /network-policy']
+  const handlers = routes['PUT /network-policy']
   const req = { ip, body: { ...baseBody, adminAccessMode: mode, adminAllowedIps: allowedIps } }
   const res = createResponse()
-  await handler(req, res)
+  // 路由链含校验中间件：按真实 Express 顺序执行，直到某个 handler 响应（不再调用 next）。
+  let index = 0
+  while (index < handlers.length) {
+    let advanced = false
+    let failed = false
+    const step = (error?: unknown) => {
+      advanced = true
+      if (error !== undefined) {
+        const payload = toErrorPayload(error, false)
+        res.status(payload.status).json(payload.body)
+        failed = true
+        return
+      }
+      index += 1
+    }
+    await handlers[index](req, res, step)
+    if (failed || !advanced) break
+  }
   return res
 }
 
@@ -82,8 +104,8 @@ describe('PUT /network-policy 防锁死', () => {
   it('局域网来源改成「仅本机」→ 400，且不落库', async () => {
     const res = await put('loopback', '192.168.1.9')
     expect(res.statusCode).toBe(400)
-    expect(res.body.error).toContain('192.168.1.9')
-    expect(res.body.error).toContain('失去管理端访问')
+    expect(res.body.error.message).toContain('192.168.1.9')
+    expect(res.body.error.message).toContain('失去管理端访问')
     expect(updateRuntimeNetworkPolicy).not.toHaveBeenCalled()
   })
 
@@ -101,7 +123,7 @@ describe('PUT /network-policy 防锁死', () => {
   it('公网来源选「本机与局域网」但未放行自己 → 400', async () => {
     const res = await put('private', '203.0.113.5')
     expect(res.statusCode).toBe(400)
-    expect(res.body.error).toContain('203.0.113.5')
+    expect(res.body.error.message).toContain('203.0.113.5')
   })
 
   it('公网来源选「本机与局域网」且白名单包含自己 → 放行', async () => {

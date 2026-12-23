@@ -38,6 +38,7 @@
 | `understanding.needsMaterial` | object | goal-agent, path |
 | `understanding.surface_goal` | string | goal-agent |
 | `understanding.real_problem` | string | goal-agent |
+| `understanding.motivation` | string | goal-agent |
 | `understanding.background_experience` | string | goal-agent |
 | `understanding.constraints_and_boundaries` | array<string> | goal-agent |
 | `understanding.pain_points` | array<string> | goal-agent |
@@ -54,6 +55,8 @@
 | `understanding.time_dimensions` | object | goal-agent |
 | `understanding.support_need` | string | goal-agent |
 | `clarification.core` | object | goal-agent |
+| `clarification.motivation` | string | goal-agent |
+| `clarification.painPoints` | array<string> | goal-agent |
 | `clarification.baseline` | object | goal-agent |
 | `clarification.stopping` | object | goal-agent |
 | `clarification.constraints` | object | goal-agent |
@@ -79,6 +82,8 @@ sandbox:goal-agent.clarification.baseline
 sandbox:goal-agent.clarification.blockingNeed
 sandbox:goal-agent.clarification.constraints
 sandbox:goal-agent.clarification.core
+sandbox:goal-agent.clarification.motivation
+sandbox:goal-agent.clarification.painPoints
 sandbox:goal-agent.clarification.stopping
 sandbox:goal-agent.clarification.unknowns
 sandbox:goal-agent.collectedData.confirmedProposal
@@ -103,6 +108,7 @@ sandbox:goal-agent.understanding.deadline_date
 sandbox:goal-agent.understanding.deadline_text
 sandbox:goal-agent.understanding.goal_orientation
 sandbox:goal-agent.understanding.learning_signal
+sandbox:goal-agent.understanding.motivation
 sandbox:goal-agent.understanding.needsMaterial
 sandbox:goal-agent.understanding.pain_points
 sandbox:goal-agent.understanding.platform_judgment
@@ -199,8 +205,10 @@ sandbox:goal-agent.understanding.time_dimensions
 
 ```
 sandbox:path-agent.allPreviousStageTasks
+sandbox:path-agent.candidateKcs
 sandbox:path-agent.cognitiveCore
 sandbox:path-agent.existingKcs
+sandbox:path-agent.finalAlignmentReviewPacket
 sandbox:path-agent.materials
 sandbox:path-agent.milestones
 sandbox:path-agent.milestones.goal
@@ -225,6 +233,7 @@ sandbox:path-agent.normalizedInput.problemSpace.scenario
 sandbox:path-agent.normalizedInput.resources.timeBudget
 sandbox:path-agent.normalizedInput.resources.timeBudgetCadence
 sandbox:path-agent.normalizedInput.successCriteria.observableResult
+sandbox:path-agent.normalizedInput.topicScope
 sandbox:path-agent.normalizedInput.understanding.adjustments
 sandbox:path-agent.path.name
 sandbox:path-agent.path.summary
@@ -318,6 +327,7 @@ sandbox:teaching-agent.board.schema
 sandbox:teaching-agent.classroomContext
 sandbox:teaching-agent.classroomEventContext
 sandbox:teaching-agent.controls.teachingControlContext
+sandbox:teaching-agent.estimatedMinutes
 sandbox:teaching-agent.evaluation.sessionKtl
 sandbox:teaching-agent.evaluation.sessionLf
 sandbox:teaching-agent.evaluation.sessionLss

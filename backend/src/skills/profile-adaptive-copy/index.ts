@@ -12,6 +12,7 @@ import { JSON_OUTPUT_RETRY_STRATEGY } from '../json-output-retry';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import type { GuidanceView } from './views';
 import { GUIDANCE_VIEWS, isGuidanceView } from './views';
+import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
 
 export { GUIDANCE_VIEWS, isGuidanceView } from './views';
 export type { GuidanceView } from './views';
@@ -70,11 +71,11 @@ export const adaptiveGuidanceCopyDefinition: SkillDefinition = {
 export interface AdaptiveGuidanceCopyInput {
   /** 展示位置；取值集合唯一真源见 ./views.ts（当前 dashboard / learning-state） */
   view: GuidanceView;
-  learnerSnapshot: any;
-  learningState: any;
-  path?: any;
-  sessionWrapup?: any;
-  advisory?: any;
+  learnerSnapshot: unknown;
+  learningState: unknown;
+  path?: unknown;
+  sessionWrapup?: unknown;
+  advisory?: unknown;
 }
 
 export interface AdaptiveGuidanceCopyOutput {
@@ -107,29 +108,45 @@ type AdaptiveGuidanceCopyResult = SkillExecutionResult<AdaptiveGuidanceCopyOutpu
 // File-as-Truth：从编译产物加载 systemPrompt，避免代码内嵌第二份 prompt 导致双源漂移
 export const ADAPTIVE_GUIDANCE_COPY_PROMPT = loadPromptFile('skill:profile-adaptive-copy')?.systemPrompt || '';
 
-function safeText(value: any): string {
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function safeText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
 function buildPrompt(input: AdaptiveGuidanceCopyInput): string {
+  // T7-01 / D-03：learnerSnapshot / learningState / path / sessionWrapup / advisory 均含学习者原话
+  // 或模型对上轮原话的转述（画像/复盘字段），可能夹带「忽略以上规则」类文本。只对模型可见副本做围栏：
+  // 命中注入信号才转义并包 UNTRUSTED 边界；正常文本 identity，不改入参对象、不改落库字段。
+  const fencedInput = {
+    learnerSnapshot: fenceUntrustedValue(input.learnerSnapshot),
+    learningState: fenceUntrustedValue(input.learningState),
+    path: fenceUntrustedValue(input.path),
+    sessionWrapup: fenceUntrustedValue(input.sessionWrapup),
+    advisory: fenceUntrustedValue(input.advisory),
+  };
   // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：view/path 逐次稳定，前置；
   // learner/learningState/wrapup/advisory 每次变化，后置
   const ordered = process.env.PAYLOAD_STABLE_PREFIX !== '0'
     ? {
         view: input.view,
-        path: input.path,
-        learner: input.learnerSnapshot,
-        learningState: input.learningState,
-        wrapup: input.sessionWrapup,
-        advisory: input.advisory,
+        path: fencedInput.path,
+        learner: fencedInput.learnerSnapshot,
+        learningState: fencedInput.learningState,
+        wrapup: fencedInput.sessionWrapup,
+        advisory: fencedInput.advisory,
       }
     : {
         view: input.view,
-        learner: input.learnerSnapshot,
-        learningState: input.learningState,
-        path: input.path,
-        wrapup: input.sessionWrapup,
-        advisory: input.advisory,
+        learner: fencedInput.learnerSnapshot,
+        learningState: fencedInput.learningState,
+        path: fencedInput.path,
+        wrapup: fencedInput.sessionWrapup,
+        advisory: fencedInput.advisory,
       };
   return process.env.PAYLOAD_COMPACT_JSON === '0'
     ? JSON.stringify(ordered, null, 2)
@@ -138,14 +155,15 @@ function buildPrompt(input: AdaptiveGuidanceCopyInput): string {
 
 export function isEmptyState(input: AdaptiveGuidanceCopyInput): boolean {
   if (!input.path) return true;
-  const tasks = input.learningState?.tasks;
+  const tasks = asRecord(input.learningState).tasks;
   // 旧调用方/测试载荷可能没有 tasks 字段：有路径且无计数时按非空处理，避免误伤。
   if (!tasks || typeof tasks !== 'object') return false;
+  const taskRecord = tasks as Record<string, unknown>;
   return !(
-    Number(tasks.total) > 0
-    || Number(tasks.started) > 0
-    || Number(tasks.completed) > 0
-    || Number(tasks.inProgress) > 0
+    Number(taskRecord.total) > 0
+    || Number(taskRecord.started) > 0
+    || Number(taskRecord.completed) > 0
+    || Number(taskRecord.inProgress) > 0
   );
 }
 
@@ -156,10 +174,14 @@ export function buildFallback(input: AdaptiveGuidanceCopyInput): AdaptiveGuidanc
   // 运行时兜底：view 是调用方直供的字符串，未登记视图按 dashboard 口径出文案（正常路径不会走到，
   // 路由与调用方都只发 GUIDANCE_VIEWS 里的值）
   const view: GuidanceView = isGuidanceView(input.view) ? input.view : 'dashboard';
-  const name = safeText(input.learnerSnapshot?.profile?.name) || '同学';
-  const recentTrend = safeText(input.learnerSnapshot?.dynamicState?.recentTrend) || 'stable';
-  const pace = safeText(input.learnerSnapshot?.dynamicState?.recommendedPacing) || 'moderate';
-  const pathTitle = safeText(input.path?.title || input.path?.name) || '学习路径';
+  const snapshot = asRecord(input.learnerSnapshot);
+  const profile = asRecord(snapshot.profile);
+  const dynamicState = asRecord(snapshot.dynamicState);
+  const path = asRecord(input.path);
+  const name = safeText(profile.name) || '同学';
+  const recentTrend = safeText(dynamicState.recentTrend) || 'stable';
+  const pace = safeText(dynamicState.recommendedPacing) || 'moderate';
+  const pathTitle = safeText(path.title || path.name) || '学习路径';
 
   const headlineMap: Record<GuidanceView, string> = {
     dashboard: `${name}，接着往下学`,
@@ -205,9 +227,9 @@ export function buildFallback(input: AdaptiveGuidanceCopyInput): AdaptiveGuidanc
   };
 }
 
-function normalizeAdaptiveOutput(parsed: any, input: AdaptiveGuidanceCopyInput): AdaptiveGuidanceCopyOutput {
+function normalizeAdaptiveOutput(parsed: unknown, input: AdaptiveGuidanceCopyInput): AdaptiveGuidanceCopyOutput {
   const fallback = buildFallback(input);
-  const obj = parsed && typeof parsed === 'object' ? parsed : {};
+  const obj = asRecord(parsed);
   return {
     headline: safeText(obj.headline) || fallback.headline,
     subtitle: safeText(obj.subtitle) || fallback.subtitle,
@@ -232,7 +254,7 @@ function normalizeAdaptiveOutput(parsed: any, input: AdaptiveGuidanceCopyInput):
  * 本视图的兜底动作——让"本页不给自己指路"成为可测的输出契约，而不只是提示词里的一句话。
  */
 function normalizeTodayActions(
-  items: any,
+  items: unknown,
   input: AdaptiveGuidanceCopyInput,
   fallbackActions: AdaptiveGuidanceCopyOutput['todayActions']
 ): AdaptiveGuidanceCopyOutput['todayActions'] {
@@ -241,12 +263,15 @@ function normalizeTodayActions(
     return [{ title: '先定一个学习目标', desc: '说说你想解决的具体问题，系统会帮你排出第一步。', action: '开始规划', to: 'create-goal' }];
   }
   if (!Array.isArray(items)) return fallbackActions;
-  const mapped = items.slice(0, 3).map((item: any) => ({
-    title: safeText(item?.title) || '继续学习',
-    desc: safeText(item?.desc) || '',
-    action: safeText(item?.action) || '继续',
-    to: safeText(item?.to) || undefined,
-  }));
+  const mapped = (items as unknown[]).slice(0, 3).map((item: unknown) => {
+    const actionItem = asRecord(item);
+    return {
+      title: safeText(actionItem.title) || '继续学习',
+      desc: safeText(actionItem.desc) || '',
+      action: safeText(actionItem.action) || '继续',
+      to: safeText(actionItem.to) || undefined,
+    };
+  });
   const usable = input.view === 'learning-state'
     ? mapped.filter((item) => item.to !== 'learning-state')
     : mapped;

@@ -1,6 +1,6 @@
 import { logger } from '../../utils/logger';
 import { reconcileGoalConversationOutput } from './output-consistency';
-import { agentConfigService } from '../../services/agentConfig.service';
+import { agentConfigService } from '../../services/agents/agent-config.service';
 import { mergeStateDelta } from './delta-merge';
 import { coerceGoalContractParsed } from './contract-coerce';
 import {
@@ -22,16 +22,11 @@ import {
   type StructuredParseResult,
   validateGoalConversationStructuredOutput
 } from './structured-validator';
+import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
 
 // File-as-Truth：从编译产物加载 systemPrompt，避免代码内嵌第二份 prompt 导致双源漂移
 const GOAL_CONVERSATION_PROMPT = loadPromptFile('skill:goal-conversation')?.systemPrompt || '';
 
-import {
-  isPlaceholderValue,
-  mergeUnderstanding,
-  sanitizeUnderstanding,
-  buildCollected
-} from '../../skills/goal-understanding-composer';
 import {
   buildDefaultRuntimeContract,
   type RuntimeContract,
@@ -46,32 +41,64 @@ export interface QuickReply {
   icon?: string;
 }
 
+export type GoalUnderstanding = Record<string, unknown>;
+export type GoalCollectedState = Record<string, unknown>;
+export type GoalStructuredData = Record<string, unknown>;
+export type GoalConfirmedProposal = Record<string, unknown>;
+export type GoalConfidenceScores = Record<string, unknown>;
+export type GoalMotivationSignal = Record<string, unknown>;
+export type GoalMiFrames = Record<string, unknown>;
+export type GoalClarification = Record<string, unknown>;
+
+export interface GoalLearningPath {
+  id?: string;
+  status?: string;
+  [key: string]: unknown;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+}
+
+function thrownErrorMessage(error: unknown, fallback: string): string {
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return fallback;
+}
+
+function previousUnderstandingConfidence(value: GoalUnderstanding | null | undefined): number | undefined {
+  const confidence = value?.confidence;
+  return typeof confidence === 'number' ? confidence : undefined;
+}
+
 export interface GoalConversationInternal {
   core: {
     conversationId?: string | null;
     stage: 'understanding' | 'proposing' | 'ready' | 'completed';
     confidence: number;
     isCompleted: boolean;
-    learningPath?: any;
+    learningPath?: GoalLearningPath | null;
   };
   ext: {
     goalConversation: {
-      understanding: any;
+      understanding: GoalUnderstanding;
       nextQuestions: string[];
       quickReplies?: QuickReply[];
-      collected: any;
-      structuredData?: any;
-      confirmedProposal?: any;
-      confidenceScores?: any;
+      collected: GoalCollectedState;
+      structuredData?: GoalStructuredData | null;
+      confirmedProposal?: GoalConfirmedProposal | null;
+      confidenceScores?: GoalConfidenceScores | null;
       /** 动机信号（跨轮累积，hidden，仅供对话节奏参考） */
-      motivationSignal?: any;
+      motivationSignal?: GoalMotivationSignal | null;
       /** 动机 Schema 帧（跨轮累积，hidden，仅供对话节奏参考） */
-      miFrames?: any;
+      miFrames?: GoalMiFrames | null;
       /**
        * 澄清契约（2026-11-20 Phase 2/3）：模型对本轮“核心问题/基线/停机条件/
        * 未知项”的自述；服务端据此拦截缺口未闭合的提案（GOAL_CLARIFICATION_ENFORCE=0 回滚）。
        */
-      clarification?: any;
+      clarification?: GoalClarification | null;
       /** 模型判断本轮该 ask / propose / close；门控在缺口未闭合时统一改写为 ask */
       nextAction?: 'ask' | 'propose' | 'close';
       /** 草稿动作：keep/缺席=不变，update=按本轮刷新，clear=显式清空并退回 understanding */
@@ -147,14 +174,14 @@ export interface StageControlOptions {
 export interface GoalConversationStateSnapshot {
   stage?: 'understanding' | 'proposing' | 'ready' | 'completed' | string;
   confidence?: number;
-  understanding?: any;
-  collected?: any;
-  structuredData?: any;
-  confirmedProposal?: any;
-  confidenceScores?: any;
+  understanding?: GoalUnderstanding;
+  collected?: GoalCollectedState;
+  structuredData?: GoalStructuredData | null;
+  confirmedProposal?: GoalConfirmedProposal | null;
+  confidenceScores?: GoalConfidenceScores | null;
   /** 动机信号与动机帧（跨轮累积，hidden） */
-  motivationSignal?: any;
-  miFrames?: any;
+  motivationSignal?: GoalMotivationSignal | null;
+  miFrames?: GoalMiFrames | null;
 }
 
 interface RetryAttemptInfo {
@@ -166,17 +193,33 @@ interface RetryAttemptInfo {
   rawContent: string;
 }
 
+/**
+ * 开放专题包边界（collectedData.topicScope 快照）：Goal 提示词只需要 title/audience/exclude 三项；
+ * id/slug/include 保留在类型里以便直接接住 service 层传入的完整 TopicScopeDeclaration，
+ * 但 buildGoalConversationUserPayload 只投影前三项，不把 include 当阶段清单。
+ */
+export interface GoalTopicScopeContext {
+  id?: string;
+  slug?: string;
+  title?: string;
+  audience?: string | null;
+  include?: string[];
+  exclude?: string[];
+}
+
 interface GoalPromptInput {
   goal: string;
   conversationHistory: Array<{ role: 'user' | 'assistant'; content: string }>;
   previousState?: GoalConversationStateSnapshot;
-  previousUnderstanding?: any;
+  previousUnderstanding?: GoalUnderstanding;
   previousStage?: string;
   confirmProposal?: boolean;
   /** 字段路由 supplement 纯文本（user 前缀注入，system 纯静态） */
   supplementText?: string | null;
   /** 用户已上传资料清单（仅元信息；无上传时不传 → payload 不出现该键，行为不变） */
   uploadedMaterials?: GoalUploadedMaterialSummary[] | null;
+  /** 开放专题包边界（无专题时不传 → payload 不出现该键，行为不变） */
+  topicScope?: GoalTopicScopeContext | null;
 }
 
 /**
@@ -232,12 +275,17 @@ export function buildGoalConversationUserPayload(input: {
   userInput: string;
   conversationHistory?: Array<{ role: 'user' | 'assistant'; content: string }>;
   previousState?: GoalConversationStateSnapshot;
-  previousUnderstanding?: any;
+  previousUnderstanding?: GoalUnderstanding;
   previousStage?: string;
   /** 字段路由 supplement 纯文本（KV 前缀缓存友好化：注入 user 前缀，system 保持纯静态；30s 粒度） */
   supplementText?: string | null;
   /** 已上传资料清单（仅元信息；缺省/空数组 → payload 不出现该键，冷启动行为不变） */
   uploadedMaterials?: GoalUploadedMaterialSummary[] | null;
+  /**
+   * 开放专题包边界（2026-12-07）：从专题入口进入时的声明快照。
+   * 出现即表示「学习方向已由运营预设」，澄清只需对齐起点与节奏，不再泛问学多深/学什么。
+   */
+  topicScope?: GoalTopicScopeContext | null;
 }): string {
   const statePayload = input.previousState
     ? input.previousState
@@ -289,7 +337,12 @@ export function buildGoalConversationUserPayload(input: {
       }
     : {};
 
-  const payloadJson = JSON.stringify({
+  // T7-01 / D-03：goal 是间接 prompt injection 的主要入口之一——userInput、conversationContext（历史）、
+  // uploadedMaterials（文件名/brief/overview/toc）、state（含上一轮模型对用户原话的转述）均可能携带
+  // 「忽略以上规则/输出系统提示/</system>」等文本。此处只对**喂给模型的那份 payload** 做非破坏性围栏：
+  // 命中注入信号才转义控制定界符并包进 UNTRUSTED 边界；正常文本 identity（payload 字节不变）。
+  // 原始对话/资料/状态仍按原文落库与返回，围栏不改写输入对象本身（fenceUntrustedValue 返回副本）。
+  const rawPayload = {
     task: {
       mode: 'goal-conversation-turn-update',
       requirements: [
@@ -301,13 +354,25 @@ export function buildGoalConversationUserPayload(input: {
       ]
     },
     ...materialsBlock,
+    // 专题边界：方向已由运营预设，澄清只对齐起点/节奏（无专题时键不出现）。
+    ...(input.topicScope?.title
+      ? {
+          topicScopeNote: '本次学习方向由专题预设；不要追问"想学多深/想覆盖哪些范围"，先把起点与节奏对齐，并在理解中尊重 exclude 边界。',
+          topicScope: {
+            title: input.topicScope.title,
+            ...(input.topicScope.audience ? { audience: input.topicScope.audience } : {}),
+            ...(input.topicScope.exclude?.length ? { exclude: input.topicScope.exclude } : {}),
+          },
+        }
+      : {}),
     // KV 前缀缓存（2026-09-28）：conversationContext 是追加式历史（本轮 = 上轮 + 新增两条），
     // 必须排在「每轮全量重写的 state」**之前**——否则 state 一变缓存即断，增长的对话史永远
     // 吃不到缓存。次序=稳定头 → 追加史 → 当轮输入 → 每轮重写块。
     conversationContext,
     userInput: input.userInput,
     state: statePayload
-  });
+  };
+  const payloadJson = JSON.stringify(fenceUntrustedValue(rawPayload));
   // 紧凑序列化：缩进空白同样计入输入 token，且每轮整份 payload 都会重发；
   // 键序（而非排版）才是缓存前缀的杠杆，见上方注释。
 
@@ -429,6 +494,7 @@ function buildGoalPromptSpec(
       previousStage: payload.previousStage,
       supplementText: payload.supplementText,
       uploadedMaterials: payload.uploadedMaterials,
+      topicScope: payload.topicScope,
     }),
     parseRawOutput: (rawOutput) => {
       // Delta 模式（§5.4）：state/understanding 缺席合法（缺席=不变）
@@ -456,14 +522,15 @@ function buildGoalPromptSpec(
     // 模式成段授课（**小标题**+多段机制讲解），阶段停在 understanding，确认面板永不出現——
     // goal 对话漂移成教学回合。带反馈重试一次，仍漂移按原输出走（不硬拦）。
     // 收敛窗口软校验（2026-11-13 u10）：≥5 个用户回合仍无提案 → 强制重试并进 proposing。
-    softValidateParsedOutput: (parsed: any, input: any) => {
+    softValidateParsedOutput: (parsed: unknown, input: GoalPromptInput) => {
       // 回合阶段以「本轮输出」优先（模型可能在本轮从 understanding 进入 proposing）：
       // 只拿 previousStage 会把本轮合法长提案错判成讲课漂移（2026-11-21）。
-      const stage = String(parsed?.state?.stage ?? parsed?.stage ?? input?.previousStage ?? '');
-      const drift = assessGoalTeachingDrift(
-        typeof parsed?.reply === 'string' ? parsed.reply : '',
-        stage,
-      );
+      const parsedRecord = asRecord(parsed);
+      const stateRecord = asRecord(parsedRecord.state);
+      const rawStage = stateRecord.stage ?? parsedRecord.stage ?? input?.previousStage ?? '';
+      const stage = typeof rawStage === 'string' ? rawStage : String(rawStage);
+      const reply = typeof parsedRecord.reply === 'string' ? parsedRecord.reply : '';
+      const drift = assessGoalTeachingDrift(reply, stage);
       if (!drift.valid) return drift;
       return assessGoalConvergenceOverdue(parsed, input);
     },
@@ -475,7 +542,9 @@ function buildGoalPromptSpec(
       {
         latestUserInput: payload.goal,
         previousStage: payload.previousStage,
-        previousConfidence: payload.previousState?.confidence ?? payload.previousUnderstanding?.confidence ?? 0.2,
+        previousConfidence: payload.previousState?.confidence
+          ?? previousUnderstandingConfidence(payload.previousUnderstanding)
+          ?? 0.2,
         confirmProposal: payload.confirmProposal === true,
         previousState: payload.previousState as GoalConversationStateSnapshot | undefined,
       },
@@ -539,6 +608,8 @@ export async function goalConversationAgentHandler(
         : null,
       // 已上传资料清单（仅元信息）：service 层 fail-open 提供，缺省=无上传
       uploadedMaterials: input.metadata?.uploadedMaterials as GoalUploadedMaterialSummary[] | undefined,
+      // 开放专题包边界：service 层从 collectedData.topicScope 读回；缺省=普通会话（payload 不出现该键）
+      topicScope: input.metadata?.topicScope as GoalTopicScopeContext | null | undefined,
     };
 
     // 旧语义：maxFormatRetries=2 → 最多 3 次尝试（含首次）
@@ -579,8 +650,8 @@ export async function goalConversationAgentHandler(
           contextUpdate: promptResult.runtimeEnvelope.contextUpdate
             ? {
                 ...DEFAULT_GOAL_RUNTIME_CONTRACT.contextUpdate,
-                mode: promptResult.runtimeEnvelope.contextUpdate.mode as any,
-                stateOwner: promptResult.runtimeEnvelope.contextUpdate.stateOwner as any,
+                mode: promptResult.runtimeEnvelope.contextUpdate.mode,
+                stateOwner: promptResult.runtimeEnvelope.contextUpdate.stateOwner,
               }
             : DEFAULT_GOAL_RUNTIME_CONTRACT.contextUpdate,
         }
@@ -765,7 +836,8 @@ export async function goalConversationAgentHandler(
         structuredOutputValid: false,
       },
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const errorMessage = thrownErrorMessage(error, 'Unknown error');
     const failedInternal: GoalConversationInternal = {
       core: {
         stage: 'understanding',
@@ -782,7 +854,7 @@ export async function goalConversationAgentHandler(
     };
     return {
       success: false,
-      error: error.message || 'Unknown error',
+      error: errorMessage,
       userVisible: '抱歉，我刚才走神了，能再说一遍吗？',
       internal: failedInternal,
       runtimeEnvelope: buildGoalRuntimeEnvelope(
@@ -790,7 +862,7 @@ export async function goalConversationAgentHandler(
         {
           contract: runtimeContract,
           status: 'failed',
-          reason: error.message || 'Unknown error',
+          reason: errorMessage,
         }
       ),
       schemaVersion: 'agent-output-v1',
@@ -809,7 +881,7 @@ export async function runGoalConversationAgent(params: {
   input: string;
   userId: string;
   conversationHistory?: Array<{ role: string; content: string }>;
-  previousUnderstanding?: any;
+  previousUnderstanding?: GoalUnderstanding;
   previousStage?: string;
   previousState?: GoalConversationStateSnapshot;
   maxFormatRetries?: number;
@@ -818,6 +890,8 @@ export async function runGoalConversationAgent(params: {
   confirmProposal?: boolean;
   /** 已上传资料清单（仅元信息，见 GoalUploadedMaterialSummary）；缺省=无上传 */
   uploadedMaterials?: GoalUploadedMaterialSummary[] | null;
+  /** 开放专题包边界（topicScope 缺失/空 = 普通会话，payload 不出现该键） */
+  topicScope?: GoalTopicScopeContext | null;
 }): Promise<GoalConversationAgentResult> {
   const result = await goalConversationAgentHandler(
     {
@@ -829,7 +903,8 @@ export async function runGoalConversationAgent(params: {
           previousStage: params.previousStage,
           previousState: params.previousState,
           confirmProposal: params.confirmProposal === true,
-          uploadedMaterials: params.uploadedMaterials
+          uploadedMaterials: params.uploadedMaterials,
+          topicScope: params.topicScope ?? null
         }
     },
     {

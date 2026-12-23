@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #252：无板任务里的板指代回合——改写重试两次都失败，整轮不得 500，学生这句不得丢。
  *
@@ -17,6 +16,9 @@
  * 单测层面的接线（spec 硬/软校验分工）见 skills/teaching-turn/__tests__/board-deixis-guard.test.ts；
  * 本文件补的是「spec + composer + 引擎」这条真实链路。
  */
+
+// 真实 processStudentMessage 多回合链路；单条 2–6s，默认 10s 在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()
@@ -54,7 +56,7 @@ jest.mock('../../../skills', () => {
 jest.mock('../../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({ execute: mockGatewayExecute, resolveRoute: mockGatewayResolveRoute }),
 }))
-jest.mock('../../../services/agentConfig.service', () => ({
+jest.mock('../../agents/agent-config.service', () => ({
   agentConfigService: { getActivePrompt: (...args: unknown[]) => mockGetActivePrompt(...args) },
 }))
 jest.mock('../teaching-board-design.service', () => ({
@@ -130,7 +132,7 @@ jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
   rerouteMisconceptionConceptKey: jest.fn(() => ''),
 }))
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
 }))
 jest.mock('../TeachingOperationLeaseGuard', () => ({
@@ -200,7 +202,7 @@ function boardlessSession() {
   }
 }
 
-function claim(session: any) {
+function claim(session: { messages: unknown[] }) {
   return { operationId: 'op-1', session, messagesBaseCount: session.messages.length }
 }
 
@@ -212,7 +214,9 @@ beforeEach(() => {
   mockPromptCallCreate.mockResolvedValue({})
   mockGatewayResolveRoute.mockRejectedValue(new Error('no route in test'))
 
-  const { __teachingTurnAgentHandler } = jest.requireMock('../../../skills') as any
+  const { __teachingTurnAgentHandler } = jest.requireMock('../../../skills') as {
+    __teachingTurnAgentHandler: (input: unknown) => unknown
+  }
   mockExecuteSkill.mockImplementation((_definition: unknown, input: unknown) => __teachingTurnAgentHandler(input))
 
   // 假模型：两次都返回同一条无板指代 reply（改写指令对假模型无效——这正是要兜住的形态）
@@ -238,7 +242,10 @@ describe('#252 无板指代两次改写均失败：整轮不 500、学生输入�
 
     // ① 前置：确实是「无板任务」的生产形态——引擎注入的 boardContext 是「本任务暂无板书」提示串
     // （非空！旧判据 `!input.boardContext` 恒 false，见 #244），boardPresent=false 才让守卫可触发。
-    const turnInput = mockExecuteSkill.mock.calls[0][1] as any
+    const turnInput = mockExecuteSkill.mock.calls[0][1] as {
+      boardPresent?: boolean
+      boardContext?: string
+    }
     expect(turnInput.boardPresent).toBe(false)
     expect(turnInput.boardContext).toBe(describeBoardForTeacher(null))
     expect(turnInput.boardContext).toContain('本任务暂无板书')
@@ -261,8 +268,10 @@ describe('#252 无板指代两次改写均失败：整轮不 500、学生输入�
     })
 
     expect(mockCommitTurnState).toHaveBeenCalledTimes(1)
-    const payload = mockCommitTurnState.mock.calls[0][2] as any
-    const messages = payload.messages as any[]
+    const payload = mockCommitTurnState.mock.calls[0][2] as {
+      messages: Array<{ role: string; content: string }>
+    }
+    const messages = payload.messages
     // ③ 学生原文落库（原文而非围栏后的文本）
     const lastUser = [...messages].reverse().find((message) => message.role === 'user')
     expect(lastUser?.content).toBe(STUDENT_MESSAGE)

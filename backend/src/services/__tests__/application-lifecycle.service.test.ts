@@ -2,7 +2,7 @@ import type { Server } from 'http'
 import {
   ApplicationLifecycle,
   resolveShutdownDeadlineMs
-} from '../application-lifecycle.service'
+} from '../platform/application-lifecycle.service'
 
 function server(options: { close?: (callback: (error?: Error) => void) => void } = {}) {
   return {
@@ -82,10 +82,28 @@ describe('ApplicationLifecycle', () => {
       databases: []
     }, 1000)
 
-    await Promise.resolve()
+    // schedulers 停机现在也走 deadline 包装（多几层 microtask）；等一轮宏任务再看。
+    await new Promise<void>(resolve => setImmediate(resolve))
     expect(trackerDrain).toHaveBeenCalledTimes(1)
     closeHttp()
     await shuttingDown
+  })
+
+  it('schedulers 停机卡住（如在途 LLM handler）时受 deadline 约束并强制收尾', async () => {
+    const httpServer = server()
+    const never = new Promise<void>(() => undefined)
+    const lifecycle = new ApplicationLifecycle()
+    const startedAt = Date.now()
+    const report = await lifecycle.shutdown('SIGTERM', {
+      httpServer,
+      stopSchedulers: () => never,
+      databases: []
+    }, 20)
+
+    expect(report.timedOut).toBe(true)
+    expect(Date.now() - startedAt).toBeLessThan(1000)
+    expect(httpServer.closeAllConnections).toHaveBeenCalledTimes(1)
+    expect(lifecycle.getState()).toBe('stopped')
   })
 
   it('收集清理错误并继续执行后续阶段', async () => {

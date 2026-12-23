@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试桩动态访问私有方法，形状随实现演进 */
 /**
  * ProfileAggregator 回归用例。
  *
@@ -128,9 +127,10 @@ describe('画像叙述：单对话观测 + 出处', () => {
       ),
       learningPathId: 'lp_psych',
     });
-    const out = await new ProfileAggregator().buildPathNarrative('u1', 'lp_psych', {
+    const base = {
       cognitive: {}, preferences: {}, emotional: {}, learning: {}, history: {},
-    } as any);
+    } as unknown as Parameters<ProfileAggregator['buildPathNarrative']>[2];
+    const out = await new ProfileAggregator().buildPathNarrative('u1', 'lp_psych', base);
 
     expect(mockGoalFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -164,7 +164,7 @@ describe('画像叙述：单对话观测 + 出处', () => {
     const result = await new ProfileAggregator().applyUpdate('u1', {
       agentId: 'test',
       timestamp: new Date().toISOString(),
-      dataType: 'behavioral' as any,
+      dataType: 'behavioral' as unknown as Parameters<ProfileAggregator['applyUpdate']>[1]['dataType'],
       data: {},
       confidence: 0.5,
     });
@@ -262,7 +262,10 @@ describe('P1-2 画像已掌握概念不得吃 KT 幽灵痕', () => {
   it('查询条件带 extractionCount>0，只把真正提取过的痕迹当掌握证据', async () => {
     mockMemoryFindMany.mockResolvedValue([{ label: '真实提取过的概念' }]);
 
-    const labels = await (new ProfileAggregator() as any).fetchMasteredConcepts('u1');
+    const aggregator = new ProfileAggregator() as unknown as {
+      fetchMasteredConcepts(userId: string): Promise<string[]>;
+    };
+    const labels = await aggregator.fetchMasteredConcepts('u1');
     const query = mockMemoryFindMany.mock.calls.at(-1)![0] as { where: Record<string, unknown> };
 
     expect(labels).toEqual(['真实提取过的概念']);

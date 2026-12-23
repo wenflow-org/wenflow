@@ -5,17 +5,17 @@ import {
   analyzeW4,
   W3_STEPS_EMPTY_EXEMPT,
   ZOMBIE_SKILL_IDS,
-} from '../skills-readiness.service';
+} from '../skill-registry/skills-readiness.service';
 import type { SkillsBook } from '../skill-registry/skills-file';
 import type { CoreHashParityReport } from '../../services/prompt-manifest/check-core-hash-parity';
 
-function makeEntry(overrides: Partial<Record<string, unknown>>): SkillsBook['skills'][number] {
+function makeEntry(overrides: Partial<SkillsBook['skills'][number]>): SkillsBook['skills'][number] {
   return {
     skillId: 'x',
     kind: 'mainline',
     handlerRef: 'backend/src/skills/x/index.ts',
     coreFile: 'prompts/core/x.yaml',
-    ...(overrides as any),
+    ...overrides,
   };
 }
 

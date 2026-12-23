@@ -1,6 +1,8 @@
-import { ReadinessService } from '../readiness.service'
-import { FIELD_ROUTING_SEED_MANIFEST } from '../field-routing-bootstrap.service'
+import { ReadinessService } from '../platform/readiness.service'
+import { FIELD_ROUTING_SEED_MANIFEST } from '../field-routing/field-routing-bootstrap.service'
 import { encryptSecret } from '../../utils/secret-crypto'
+import fs from 'fs'
+import path from 'path'
 
 const originalSecretKeys = process.env.SECRET_ENCRYPTION_KEYS
 const originalSecretKeyId = process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID
@@ -9,6 +11,27 @@ const originalSecretKeyId = process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID
 const originalAiKey = process.env.AI_API_KEY
 const originalAiUrl = process.env.AI_API_URL
 const originalAiModel = process.env.AI_MODEL
+
+const PRISMA_ROOT = path.resolve(__dirname, '../../../prisma')
+
+function diskMigrationNames(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(dir, entry.name, 'migration.sql')))
+    .map((entry) => entry.name)
+    .sort()
+}
+
+function appliedRows(names: string[]) {
+  return names.map((name) => ({ name, pending: 0 }))
+}
+
+function migrationDirs() {
+  return {
+    main: path.join(PRISMA_ROOT, 'migrations'),
+    system: path.join(PRISMA_ROOT, 'system', 'migrations'),
+    telemetry: path.join(PRISMA_ROOT, 'telemetry', 'migrations'),
+  }
+}
 
 function createDatabases() {
   const main = {
@@ -70,6 +93,8 @@ describe('ReadinessService', () => {
     expect(result.checks).toEqual({
       mainDatabase: 'ok',
       systemDatabase: 'ok',
+      telemetryDatabase: 'skipped',
+      migrations: 'skipped',
       corePrompts: 'ok',
       aiConfiguration: 'ok',
       fieldRouting: 'ok',
@@ -217,5 +242,132 @@ describe('ReadinessService', () => {
     expect(result.ready).toBe(false)
     expect(main.users.findFirst).not.toHaveBeenCalled()
     expect(system.agent_prompts.findMany).not.toHaveBeenCalled()
+  })
+
+  it('遥测库不可读时 not ready（第三库纳入就绪）', async () => {
+    const { main, system } = createDatabases()
+    const telemetry = {
+      agent_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      prompt_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      llm_execution_attempts: { findFirst: jest.fn().mockRejectedValue(new Error('no such table')) },
+    }
+    const result = await new ReadinessService(main, system, 2000, () => false, telemetry).check()
+
+    expect(result.ready).toBe(false)
+    expect(result.checks.telemetryDatabase).toBe('failed')
+  })
+
+  it('迁移历史有未完成/回滚行时 not ready', async () => {
+    const { main, system } = createDatabases()
+    const dirs = migrationDirs()
+    const mainRows = appliedRows(diskMigrationNames(dirs.main))
+    const systemRows = appliedRows(diskMigrationNames(dirs.system))
+    systemRows[0] = { ...systemRows[0], pending: 1 }
+    Object.assign(main, { $queryRawUnsafe: jest.fn().mockResolvedValue(mainRows) })
+    Object.assign(system, { $queryRawUnsafe: jest.fn().mockResolvedValue(systemRows) })
+    const result = await new ReadinessService(main, system).check()
+
+    expect(result.ready).toBe(false)
+    expect(result.checks.migrations).toBe('failed')
+  })
+
+  it('三库迁移历史完整时 migrations=ok', async () => {
+    const { main, system } = createDatabases()
+    const dirs = migrationDirs()
+    Object.assign(main, { $queryRawUnsafe: jest.fn().mockResolvedValue(appliedRows(diskMigrationNames(dirs.main))) })
+    Object.assign(system, { $queryRawUnsafe: jest.fn().mockResolvedValue(appliedRows(diskMigrationNames(dirs.system))) })
+    const telemetry = {
+      agent_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      prompt_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      llm_execution_attempts: { findFirst: jest.fn().mockResolvedValue(null) },
+      $queryRawUnsafe: jest.fn().mockResolvedValue(appliedRows(diskMigrationNames(dirs.telemetry))),
+    }
+    const result = await new ReadinessService(main, system, 2000, () => false, telemetry).check()
+
+    expect(result.ready).toBe(true)
+    expect(result.checks.telemetryDatabase).toBe('ok')
+    expect(result.checks.migrations).toBe('ok')
+  })
+
+  it('R-01：磁盘存在但 DB 未应用的迁移时 not ready', async () => {
+    const { main, system } = createDatabases()
+    const dirs = migrationDirs()
+    const expectedMain = diskMigrationNames(dirs.main)
+    expect(expectedMain.length).toBeGreaterThan(0)
+    // 模拟：最新一个迁移已落盘，但尚未 migrate deploy（DB 里没有它的已完成行）
+    Object.assign(main, { $queryRawUnsafe: jest.fn().mockResolvedValue(appliedRows(expectedMain.slice(0, -1))) })
+    Object.assign(system, { $queryRawUnsafe: jest.fn().mockResolvedValue(appliedRows(diskMigrationNames(dirs.system))) })
+    const telemetry = {
+      agent_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      prompt_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      llm_execution_attempts: { findFirst: jest.fn().mockResolvedValue(null) },
+      $queryRawUnsafe: jest.fn().mockResolvedValue(appliedRows(diskMigrationNames(dirs.telemetry))),
+    }
+    const result = await new ReadinessService(main, system, 2000, () => false, telemetry).check()
+
+    expect(result.ready).toBe(false)
+    expect(result.checks.migrations).toBe('failed')
+  })
+
+  it('R-01：遥测库少一个已落盘迁移时 not ready', async () => {
+    const { main, system } = createDatabases()
+    const dirs = migrationDirs()
+    Object.assign(main, { $queryRawUnsafe: jest.fn().mockResolvedValue(appliedRows(diskMigrationNames(dirs.main))) })
+    Object.assign(system, { $queryRawUnsafe: jest.fn().mockResolvedValue(appliedRows(diskMigrationNames(dirs.system))) })
+    const expectedTelemetry = diskMigrationNames(dirs.telemetry)
+    expect(expectedTelemetry.length).toBeGreaterThan(0)
+    const telemetry = {
+      agent_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      prompt_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      llm_execution_attempts: { findFirst: jest.fn().mockResolvedValue(null) },
+      $queryRawUnsafe: jest.fn().mockResolvedValue(appliedRows(expectedTelemetry.slice(0, -1))),
+    }
+    const result = await new ReadinessService(main, system, 2000, () => false, telemetry).check()
+
+    expect(result.ready).toBe(false)
+    expect(result.checks.migrations).toBe('failed')
+  })
+
+  it('R-01：迁移历史为空时 not ready', async () => {
+    const { main, system } = createDatabases()
+    Object.assign(main, { $queryRawUnsafe: jest.fn().mockResolvedValue([]) })
+    Object.assign(system, { $queryRawUnsafe: jest.fn().mockResolvedValue([]) })
+    const result = await new ReadinessService(main, system).check()
+
+    expect(result.ready).toBe(false)
+    expect(result.checks.migrations).toBe('failed')
+  })
+
+  it('R-01：迁移目录缺失/不可读时降级为只校验 DB 状态，不误报失败', async () => {
+    const { main, system } = createDatabases()
+    const missing = path.join(__dirname, '__no_such_migrations_dir__')
+    Object.assign(main, { $queryRawUnsafe: jest.fn().mockResolvedValue([{ name: 'any_applied_migration', pending: 0 }]) })
+    Object.assign(system, { $queryRawUnsafe: jest.fn().mockResolvedValue([{ name: 'any_system_migration', pending: 0 }]) })
+    const result = await new ReadinessService(main, system, 2000, () => false, null, {
+      main: missing, system: missing, telemetry: missing,
+    }).check()
+
+    expect(result.ready).toBe(true)
+    expect(result.checks.migrations).toBe('ok')
+  })
+
+  it('R-01：未分库时遥测客户端复用主库，不因独立 telemetry baseline 未应用到主库而误报', async () => {
+    const { main, system } = createDatabases()
+    const dirs = migrationDirs()
+    const raw = jest.fn().mockResolvedValue(appliedRows(diskMigrationNames(dirs.main)))
+    Object.assign(main, {
+      $queryRawUnsafe: raw,
+      // 未分库时同一个 PrismaClient 同时承载遥测三表
+      agent_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      prompt_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      llm_execution_attempts: { findFirst: jest.fn().mockResolvedValue(null) },
+    })
+    Object.assign(system, { $queryRawUnsafe: jest.fn().mockResolvedValue(appliedRows(diskMigrationNames(dirs.system))) })
+    // 未分库：telemetryPrisma === prisma（同一引用）；主库只应用了 main 迁移，没有 telemetry baseline
+    const result = await new ReadinessService(main, system, 2000, () => false, main as never).check()
+
+    expect(result.ready).toBe(true)
+    expect(result.checks.migrations).toBe('ok')
+    expect(raw).toHaveBeenCalledTimes(1)
   })
 })

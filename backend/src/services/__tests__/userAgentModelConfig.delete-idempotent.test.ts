@@ -7,20 +7,20 @@ const invalidateCache = jest.fn()
 
 jest.mock('../../config/database', () => ({
   __esModule: true,
-  default: { user_agent_model_configs: { delete: (...a: any[]) => uamcDelete(...a), update: jest.fn(), upsert: jest.fn() } }
+  default: { user_agent_model_configs: { delete: (...a: unknown[]) => uamcDelete(...a), update: jest.fn(), upsert: jest.fn() } }
 }))
 jest.mock('../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({ invalidateCache }),
 }))
 jest.mock('../../utils/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
-import userAgentModelConfigService from '../userAgentModelConfig.service'
+import userAgentModelConfigService from '../agents/user-agent-model-config.service'
 
 beforeEach(() => jest.clearAllMocks())
 
 describe('userAgentModelConfigService.delete 幂等性', () => {
   it('无行（P2025）→ 静默成功且不抛错', async () => {
-    const err: any = new Error('Record not found')
+    const err: Error & { code?: string } = new Error('Record not found')
     err.code = 'P2025'
     uamcDelete.mockRejectedValue(err)
 

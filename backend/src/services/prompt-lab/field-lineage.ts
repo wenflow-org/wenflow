@@ -20,40 +20,35 @@ export interface FieldLineageEntry {
   note?: string;
 }
 
-/** 静态血缘注册表（随消费者变更由开发维护） */
+/** 内置兜底注册表：必须与 prompts/field-lineage.yaml 内容一致（prompts:lineage:check 校验） */
 export const FIELD_LINEAGE: FieldLineageEntry[] = [
-  // goal-conversation
-  { skillId: 'goal-conversation', field: 'reply', consumers: ['frontend: GoalConversation.vue（对话气泡）', 'frontend: v2/useGoalLive.ts', 'frontend: redesign/useGoalLive.ts'] },
-  { skillId: 'goal-conversation', field: 'nextQuestions', consumers: ['frontend: GoalConversation.vue（追问提示）'] },
+  { skillId: 'goal-conversation', field: 'reply', consumers: ['frontend: GoalConversation.vue（对话气泡）', 'frontend: v2/useGoalLive.ts'] },
+  { skillId: 'goal-conversation', field: 'nextQuestions', consumers: ['frontend: GoalConversation.vue（追问提示；core 新字段为 nextAction，兼容旧名）'] },
   { skillId: 'goal-conversation', field: 'quickReplies', consumers: ['frontend: GoalConversation.vue renderHints', 'frontend: useGoalLive ×2', 'frontend: constants/fieldBindings/goal.ts'] },
   { skillId: 'goal-conversation', field: 'state', consumers: ['backend: goal-conversation.service resolveStage/Confidence（阶段推进）', 'backend: runtimeEnvelope businessState'] },
   { skillId: 'goal-conversation', field: 'understanding', consumers: ['backend: goal-conversation.service updateCollectedData（主记忆持久化）', 'backend: learning.service（path-planning 输入）'] },
   { skillId: 'goal-conversation', field: 'confirmedProposal', consumers: ['backend: learning.service（path-planning confirmedProposal）', 'frontend: GoalConversation.vue（方案确认卡）'] },
   { skillId: 'goal-conversation', field: 'confidenceScores', consumers: ['backend: prompt-stability 观测（debug）'] },
-  // teaching-turn
+  { skillId: 'goal-conversation', field: 'needsMaterial', consumers: ['backend: material-collector（采集输入来源·goal→path 接线缝）', 'backend: path.coordinator（透传/落盘到 normalizedInput.resources，接口预留未接线）'] },
+  { skillId: 'path-material-collect', field: '*', consumers: ['backend: path-planning（用资料大纲/要点设计路径）', 'backend: teaching 层按需引用选段（接口预留，未接线）'] },
   { skillId: 'teaching-turn', field: 'reply', consumers: ['frontend: LearningPage.vue（aiResponse）', 'backend: AITeachingCoordinator（消息持久化）'] },
   { skillId: 'teaching-turn', field: 'analysis', consumers: ['frontend: LearningPage.vue', 'frontend: CognitiveStatePanel.vue（confusionPoints）'] },
   { skillId: 'teaching-turn', field: 'knowledge', consumers: ['backend: AITeachingCoordinator reconcileTeachingKnowledgeState（看板回灌）', 'frontend: LearningPage.vue（knowledgePoints）'] },
-  // pedagogy.strategies 不进学习者 UI（此前误登记为 LearningPage.vue 渲染）：它随消息落库，
-  // 供反馈归因取本轮策略；课堂页只展示 peerStrategy（同伴策略），两者不是同一字段。
-  { skillId: 'teaching-turn', field: 'pedagogy', consumers: ['backend: feedback-collection.service（策略归因，取 message.strategies[0]）', 'backend: AITeachingCoordinator（随消息落库，供审计脚本 inspect-strategy-*）'] },
+  { skillId: 'teaching-turn', field: 'pedagogy', consumers: ['frontend: LearningPage.vue（strategies）'] },
   { skillId: 'teaching-turn', field: 'control', consumers: ['backend: AITeachingCoordinator（课堂收束判断）', 'backend: peerTriggerService.shouldTrigger（同伴触发）'] },
-  // teaching-wrapup
-  { skillId: 'teaching-wrapup', field: 'summary', consumers: ['frontend: CompletionCard.vue', 'backend: learner.coordinator / LessonKnowledgeEnrichmentConsumer（回灌蒸馏器）'] },
+  { skillId: 'teaching-turn', field: 'visualIntent', consumers: ['backend: teaching-turn-engine（visualIntent 归一化后交绘图节点）'] },
+  { skillId: 'teaching-turn', field: 'diagram', consumers: ['backend: teaching-turn-engine（防答案泄漏硬闸后随消息落库）', 'backend: routes/ai-teaching.routes buildMessageResultData（白名单下发）', 'frontend: TeachingDiagram.vue（mermaid 渲染）', 'frontend: V2LearningPage.vue（实况 + 历史两条映射）'] },
+  { skillId: 'teaching-turn', field: 'figure', consumers: ['backend: teaching-turn-engine（防答案泄漏硬闸后随消息落库）', 'backend: routes/ai-teaching.routes buildMessageResultData（白名单下发）', 'frontend: TeachingFigure.vue（确定性 SVG 渲染）', 'frontend: V2LearningPage.vue（实况 + 历史两条映射）'] },
+  { skillId: 'teaching-wrapup', field: 'summary', consumers: ['frontend: CompletionCard.vue', 'backend: learner.coordinator / profile-lesson-enrich consumer（回灌蒸馏器）'] },
   { skillId: 'teaching-wrapup', field: 'evaluation', consumers: ['backend: AITeachingCoordinator.endSession（持久化）', 'frontend: LearningEvaluationPage.vue'] },
-  // teaching-peer-reinforcement
   { skillId: 'teaching-peer-reinforcement', field: 'message', consumers: ['frontend: LearningPage.vue（peerMessage）'] },
   { skillId: 'teaching-peer-reinforcement', field: 'followUpQuestions', consumers: ['frontend: LearningPage.vue'] },
-  // profile-adaptive-copy
   { skillId: 'profile-adaptive-copy', field: '*', consumers: ['frontend: Dashboard.vue（引导文案）', 'frontend: V2Dashboard.vue（nextStep）'] },
-  // 蒸馏/抽取家族（后台消费，无前端直接绑定）
-  { skillId: 'profile-lesson-enrich', field: '*', consumers: ['backend: LessonKnowledgeEnrichmentConsumer（learner_evidence 表）'] },
-  // path 家族
+  { skillId: 'profile-lesson-enrich', field: '*', consumers: ['backend: profile-lesson-enrich consumer（learner_evidence 表）'] },
   { skillId: 'path-planning', field: '*', consumers: ['backend: learning.service persistGeneratedPath（learning_paths/milestones 表）', 'frontend: LearningPaths.vue / LearningPathDetail.vue（间接）'] },
   { skillId: 'path-task-design', field: 'subtasks', consumers: ['backend: learning.service（subtasks.create / replan 重建）', 'frontend: LearningPathDetail.vue（间接）'] },
-  // virtual-learner 家族
   { skillId: 'simulation-goal-dialogue', field: '*', consumers: ['backend: simulation.coordinator（stageResults.goal）'] },
-  { skillId: 'simulation-learn-turn', field: '*', consumers: ['backend: simulation.coordinator（stageResults.teaching）'] },
+  { skillId: 'simulation-learn-turn', field: '*', consumers: ['backend: simulation.coordinator / quick-learn.service（transcript/report）'] },
   { skillId: 'simulation-path-evaluate', field: '*', consumers: ['backend: simulation.coordinator（stageResults.path_review）'] },
   { skillId: 'simulation-persona-designer', field: 'personaSeed', consumers: ['backend: admin virtual-learners 路由（persona 持久化）'] },
   { skillId: 'simulation-scenario-designer', field: '*', consumers: ['backend: admin virtual-learners 路由'] },

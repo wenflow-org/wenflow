@@ -48,12 +48,12 @@ jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({
   }
 }))
 
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../services/learning/goal-conversation.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../path.coordinator', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoalPathVisibleSummary: jest.fn() }))
-jest.mock('../../virtual-lab/learner-memory', () => ({
+jest.mock('../../modules/virtual-lab/learner-memory', () => ({
   buildLearnerMemorySnapshot: jest.fn(async () => null),
   recordCompletedArtifact: jest.fn(),
   writeProfileConceptsAfterLesson: jest.fn()
@@ -78,7 +78,7 @@ import {
   resolveCheckpointSubmitAction,
   normalizeCheckpointSubmitTurn,
   buildCheckpointLearnerVisibleMessage
-} from '../simulation.coordinator'
+} from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 import { logger } from '../../utils/logger'
 
 describe('resolveCheckpointSubmitAction（纯决策）', () => {
@@ -355,7 +355,7 @@ describe('SimulationOrchestrator.runTeachingTurnWithStepRetry（#153 revision �
     // #206：STATE_CHANGED 是「课堂本身已变」的终局类错误，与中断窗口语义相反——必须原样抛给
     // 上层分类器（该终局化就终局化），否则会永远按可续跑暂停反复空转、真实原因只剩一条 warn。
     // 原始 STALE 作为「已重试过」的附加信息保留（staleRetry），主错误码不变。
-    let caught: any
+    let caught: { code?: string; staleRetry?: unknown } | undefined
     try {
       await coordinator.runTeachingTurnWithStepRetry({
         sessionId: 'sim-1',
@@ -367,7 +367,7 @@ describe('SimulationOrchestrator.runTeachingTurnWithStepRetry（#153 revision �
         checkpointAnswer: null
       })
     } catch (error: unknown) {
-      caught = error
+      caught = error as { code?: string; staleRetry?: unknown }
     }
     expect(caught?.code).toBe('TEACHING_SESSION_STATE_CHANGED')
     expect(caught?.staleRetry).toEqual(expect.objectContaining({ code: 'TEACHING_SESSION_STALE' }))
@@ -387,7 +387,7 @@ describe('SimulationOrchestrator.runTeachingTurnWithStepRetry（#153 revision �
         category: 'lease'
       }))
 
-    let caught: any
+    let caught: { code?: string; staleRetry?: unknown } | undefined
     try {
       await coordinator.runTeachingTurnWithStepRetry({
         sessionId: 'sim-1',
@@ -399,7 +399,7 @@ describe('SimulationOrchestrator.runTeachingTurnWithStepRetry（#153 revision �
         checkpointAnswer: null
       })
     } catch (error: unknown) {
-      caught = error
+      caught = error as { code?: string; staleRetry?: unknown }
     }
     expect(caught?.code).toBe('FINALIZATION_LEASE_LOST')
     expect(caught?.staleRetry).toEqual(expect.objectContaining({ code: 'TEACHING_SESSION_STALE' }))

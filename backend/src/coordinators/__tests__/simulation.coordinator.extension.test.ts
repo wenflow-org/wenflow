@@ -73,7 +73,7 @@ jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({
     getSessionDetail: mockGetSessionDetail
   }
 }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: mockExecuteSkill,
   virtualLearnerGoalDialogueSimulatorDefinition: {},
@@ -89,15 +89,15 @@ jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoa
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
-jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   default: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   simulatedDayService: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
-import { LEARN_EXTENSION_MAX_TURNS } from '../simulation.learn.steps'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
+import { LEARN_EXTENSION_MAX_TURNS } from '../../modules/virtual-lab/coordinators/simulation.learn.steps'
 import { teachingSessionRepository } from '../../services/ai-teaching/TeachingSessionRepository'
 
 describe('#124 assisted 延伸学：正课收束 → 延伸课堂 → 结算', () => {

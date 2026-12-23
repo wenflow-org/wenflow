@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { isTestAccountUser } from '../../utils/test-account';
 import { buildListUserWhere, buildScopeUserWhere, type UserScope } from '../../utils/test-account';
-import { deriveTeachingSessionProgress } from '../teaching-session-progress.service';
+import { deriveTeachingSessionProgress } from '../ai-teaching/teaching-session-progress.service';
 import { parseClosureObservation, type ClosureObservation } from '../learning/closure-observability';
 
 /**
@@ -134,7 +134,12 @@ export async function listTeachingSessionsDebug(params: {
         ],
       }
     : {};
-  const where: any = {
+  const userWhere = includeTest
+    ? undefined
+    : params.scope
+      ? await buildScopeUserWhere(params.scope)
+      : await buildListUserWhere(params.excludeTest !== false);
+  const where: Prisma.teaching_sessionsWhereInput = {
     ...(userId ? { userId } : {}),
     ...(pathId ? { learningPathId: pathId } : {}),
     ...(status ? { status } : {}),
@@ -144,11 +149,7 @@ export async function listTeachingSessionsDebug(params: {
     ...(onlyMissingWrapup
       ? { OR: [{ wrapup: null }, { NOT: { wrapup: { contains: 'topicSummary' } } }] }
       : {}),
-    ...(includeTest ? {} : {
-      users: params.scope
-        ? await buildScopeUserWhere(params.scope)
-        : await buildListUserWhere(params.excludeTest !== false),
-    }),
+    ...(userWhere ? { users: userWhere as Prisma.usersWhereInput } : {}),
   };
 
   const [total, sessions] = await Promise.all([
@@ -195,9 +196,9 @@ export async function listTeachingSessionsDebug(params: {
   );
 
   const items = sessions.map((session) => {
-    const wrapup = parseJsonSafe<any>(session.wrapup, null);
-    const advisory = parseJsonSafe<any>(session.advisory, null);
-    const knowledgePoints = parseJsonSafe<any[]>(session.knowledgeState, []);
+    const wrapup = parseJsonSafe<Record<string, unknown> | null>(session.wrapup, null);
+    const advisory = parseJsonSafe<Record<string, unknown> | null>(session.advisory, null);
+    const knowledgePoints = parseJsonSafe<unknown[]>(session.knowledgeState, []);
     const facts = factsById.get(session.id);
     const endReason = facts?.endReason ?? null;
 

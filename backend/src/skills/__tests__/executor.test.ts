@@ -20,6 +20,12 @@ jest.mock('../../config/database', () => ({
   }
 }))
 
+jest.mock('../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
+
 jest.mock('../../utils/logger', () => ({
   logger: {
     info: jest.fn(),
@@ -31,7 +37,7 @@ jest.mock('../../utils/logger', () => ({
 
 import { getRequestContext, runInAgentScope, runWithContext } from '../../gateway/api-gateway/context'
 import { consumeUpstreamAttempt } from '../../gateway/api-gateway/retry-budget'
-import { getAgentOfSkill } from '../../services/agent-manifest.service'
+import { getAgentOfSkill } from '../../services/agents/agent-manifest.service'
 import { executeSkillHandler } from '../executor'
 
 describe('统一 Skill Executor', () => {
@@ -43,7 +49,7 @@ describe('统一 Skill Executor', () => {
   })
 
   it('为业务与 Gateway handler 提供相同的 Agent/Skill 上下文和结果包装', async () => {
-    const handler = jest.fn(async (_input: any) => ({ success: true, output: 0, duration: 999 }))
+    const handler = jest.fn(async (_input: unknown) => ({ success: true, output: 0, duration: 999 }))
 
     const result = await runWithContext({
       userId: 'user-1',

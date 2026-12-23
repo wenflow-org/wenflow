@@ -15,6 +15,14 @@ const ALLOWED_DIRECT_CALLERS = new Set([
   // 复核调用（要点键为出题时预注册 + 防泄漏过滤后的 rubric，temperature 0，只回 {passed,reason}）。
   // 同材料判定一个理由：为瞬态判定新增 agent/prompt manifest 条目属于扩大范围；受控直连登记。
   'services/ai-teaching/teaching-checkpoint.ts',
+  // P2 transfer:evidence pilot（2026-12-20）：单 judge 只看 truthCard criteria + 学习者逐字原话，
+  // 返回候选 quote/level/independence/correct；不做新 skill/agent manifest，temp 0 + 固定 JSON 输出，
+  // 失败/超时写 0 行（不回落 dialogueEvidence/ktEstimate）。受控直连登记。
+  'services/ai-teaching/transfer-evidence.ts',
+  // 统一判定层的 chat-structured provider（2026-12-16）：瞬态判定（rubric/分类/评分），
+  // 只为可选降级复用平台已配置的对话模型；不为它新增 skill/agent prompt manifest 条目，
+  // 与上面两处同一口径登记为受控直连。userId/traceId/sessionId 由 APIGateway 从上下文继承。
+  'services/decision/providers/chat-structured.ts',
 ]);
 const FORBIDDEN_IMPORT_PATTERNS = [
   /inline-prompt-call/,

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试内省 express router/mock 形状（对齐同目录既有豁免先例） */
 /**
  * POST /paths/:id/retry-generation —— 重试路径生成（failed/停滞运营救援）契约测试
  *
@@ -16,6 +15,8 @@ const mockRunLeasedExclusive = jest.fn();
 const mockRetryPathGeneration = jest.fn();
 const mockCheckIsAdmin = jest.fn();
 const mockRegenerateFromGoal = jest.fn();
+const mockGetPathGenerationRetry = jest.fn();
+const mockRetryPathEnrichment = jest.fn();
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
@@ -43,7 +44,7 @@ jest.mock('../../../services/admin/learning-content.repo', () => ({
   }),
 }));
 
-jest.mock('../../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: {
     runLeasedExclusive: (...args: unknown[]) => mockRunLeasedExclusive(...args),
@@ -51,13 +52,21 @@ jest.mock('../../../coordinators/simulation.coordinator', () => ({
   },
 }));
 
-jest.mock('../../../services/admin-access.service', () => ({
+jest.mock('../../../services/admin/admin-access.service', () => ({
   checkIsAdmin: (...args: unknown[]) => mockCheckIsAdmin(...args),
 }));
 
 jest.mock('../../../services/learning/path-regeneration.service', () => ({
   __esModule: true,
   regeneratePathCoreFromStoredGoal: (...args: unknown[]) => mockRegenerateFromGoal(...args),
+}));
+
+jest.mock('../../../services/learning/learning.service', () => ({
+  __esModule: true,
+  default: {
+    getPathGenerationRetry: (...args: unknown[]) => mockGetPathGenerationRetry(...args),
+    retryPathEnrichment: (...args: unknown[]) => mockRetryPathEnrichment(...args),
+  },
 }));
 
 jest.mock('../../../middleware/auth.middleware', () => ({
@@ -79,23 +88,49 @@ jest.mock('../../../utils/test-account', () => ({
 }));
 
 import router from '../learning-content';
+import { toErrorPayload } from '../../../core/app-error';
+
+type RouteLayer = {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean | undefined>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+};
 
 function getPostHandler(path: string) {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.post
+  const stack = (router as unknown as { stack: RouteLayer[] }).stack;
+  const layer = stack.find(
+    (item: RouteLayer) => item.route?.path === path && item.route?.methods?.post
   );
-  if (!layer) throw new Error(`POST route not found: ${path}`);
+  if (!layer?.route) throw new Error(`POST route not found: ${path}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
+interface ErrorResponse {
+  status: (code: number) => { json: (payload: unknown) => unknown };
+}
+
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res: { status: jest.Mock; json: jest.Mock } & ErrorResponse = {
+    status: jest.fn(),
+    json: jest.fn(),
+  };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
 }
 
-function createRequest(overrides: Record<string, any> = {}) {
+function createNext(res: ErrorResponse) {
+  return (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+}
+
+function createRequest(overrides: Record<string, unknown> = {}) {
   return {
     user: { userId: 'admin-1' },
     params: { id: 'path-1' },
@@ -111,6 +146,8 @@ describe('POST /paths/:id/retry-generation（重试路径生成）', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCheckIsAdmin.mockResolvedValue(true);
+    mockGetPathGenerationRetry.mockResolvedValue({ allowed: false, retryType: null, reason: 'not-failed' });
+    mockRetryPathEnrichment.mockReset();
     // 默认租约直通：注入 no-op assertLeaseOwned（路由 work 首行会 await 它）并回传 retry 结果
     mockRunLeasedExclusive.mockImplementation(async (_sid: string, work: (assert: () => Promise<void>) => Promise<unknown>) =>
       work(async () => {})
@@ -120,7 +157,7 @@ describe('POST /paths/:id/retry-generation（重试路径生成）', () => {
   it('非管理员 → 403', async () => {
     mockCheckIsAdmin.mockResolvedValue(false);
     const res = createResponse();
-    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res);
+    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res, createNext(res));
     expect(res.status).toHaveBeenCalledWith(403);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false }));
   });
@@ -128,7 +165,7 @@ describe('POST /paths/:id/retry-generation（重试路径生成）', () => {
   it('路径不存在 → 404', async () => {
     mockFindLearningPathById.mockResolvedValue(null);
     const res = createResponse();
-    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res);
+    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res, createNext(res));
     expect(res.status).toHaveBeenCalledWith(404);
     expect(mockFindFirst).not.toHaveBeenCalled();
   });
@@ -140,7 +177,7 @@ describe('POST /paths/:id/retry-generation（重试路径生成）', () => {
     mockFindFirst.mockResolvedValue(null);
     mockRegenerateFromGoal.mockResolvedValue({ runId: 'pgr_goal', mode: 'goal' });
     const res = createResponse();
-    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res);
+    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res, createNext(res));
 
     expect(mockRegenerateFromGoal).toHaveBeenCalledWith(failedPath);
     expect(mockRunLeasedExclusive).not.toHaveBeenCalled();
@@ -150,15 +187,50 @@ describe('POST /paths/:id/retry-generation（重试路径生成）', () => {
     });
   });
 
+  /* stageDesign 失败时 path.status 仍是 active（core 骨架可学）：真实路径没有虚拟会话，
+     也要能重试——复用学员侧 retryPathEnrichment（补齐阶段任务），不再一律 409。 */
+  it('无虚拟会话 + active 但 stageDesign 失败（retryAllowed）→ retryPathEnrichment，200 + retryType=stageDesign', async () => {
+    mockFindLearningPathById.mockResolvedValue({
+      ...failedPath, status: 'active',
+      aiPromptTemplate: JSON.stringify({ _generation: { core: 'succeeded', stageDesign: 'failed', lastError: '阶段任务设计超时' } }),
+    });
+    mockFindFirst.mockResolvedValue(null);
+    mockGetPathGenerationRetry.mockResolvedValue({ allowed: true, retryType: 'stageDesign', reason: 'failed' });
+    mockRetryPathEnrichment.mockResolvedValue({ accepted: true, retryType: 'stageDesign', mode: 'replace', retryCount: 1, runId: 'pgr_enrich' });
+    const res = createResponse();
+    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res, createNext(res));
+
+    expect(mockGetPathGenerationRetry).toHaveBeenCalledWith('path-1', 'user-1');
+    expect(mockRetryPathEnrichment).toHaveBeenCalledWith('path-1', 'user-1');
+    expect(mockRegenerateFromGoal).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({
+      success: true,
+      data: { success: true, retryType: 'stageDesign', runId: 'pgr_enrich', mode: 'replace' },
+    });
+  });
+
+  it('无虚拟会话 + active 但生成未失败 → 仍 409（不误开重建）', async () => {
+    mockFindLearningPathById.mockResolvedValue({ ...failedPath, status: 'active' });
+    mockFindFirst.mockResolvedValue(null);
+    mockGetPathGenerationRetry.mockResolvedValue({ allowed: false, retryType: null, reason: 'not-failed' });
+    const res = createResponse();
+    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res, createNext(res));
+    expect(mockRetryPathEnrichment).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(409);
+  });
+
   it('无虚拟会话 + 非失败态 → 仍 409（重试不是通用重建按钮）', async () => {
     mockFindLearningPathById.mockResolvedValue({ ...failedPath, status: 'active' });
     mockFindFirst.mockResolvedValue(null);
     const res = createResponse();
-    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res);
+    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res, createNext(res));
     expect(mockRegenerateFromGoal).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(409);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ success: false, error: { message: '该路径没有关联的虚拟学习会话，无法重试生成', status: 409 } })
+      expect.objectContaining({
+        success: false,
+        error: expect.objectContaining({ message: '该路径没有关联的虚拟学习会话，无法重试生成', status: 409 }),
+      })
     );
   });
 
@@ -168,7 +240,7 @@ describe('POST /paths/:id/retry-generation（重试路径生成）', () => {
     const conflict = Object.assign(new Error('该路径已有进行中的生成任务'), { code: 'PATH_MUTATION_IN_PROGRESS', status: 409 });
     mockRegenerateFromGoal.mockRejectedValue(conflict);
     const res = createResponse();
-    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res);
+    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res, createNext(res));
     expect(res.status).toHaveBeenCalledWith(409);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({ success: false, error: expect.objectContaining({ message: '该路径已有进行中的生成任务', status: 409 }) })
@@ -181,7 +253,7 @@ describe('POST /paths/:id/retry-generation（重试路径生成）', () => {
     mockRetryPathGeneration.mockResolvedValue({ success: true, retryType: 'core', runId: 'pgr_1' });
 
     const res = createResponse();
-    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res);
+    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res, createNext(res));
 
     expect(mockFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { learningPathId: 'path-1' }, orderBy: { createdAt: 'desc' } })
@@ -201,7 +273,7 @@ describe('POST /paths/:id/retry-generation（重试路径生成）', () => {
     mockRetryPathGeneration.mockResolvedValue({ success: false, error: '当前生成任务未失败或未过期，不能重试' });
 
     const res = createResponse();
-    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res);
+    await getPostHandler('/paths/:id/retry-generation')(createRequest(), res, createNext(res));
 
     expect(res.status).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({

@@ -10,30 +10,65 @@ jest.mock('../../coordinators/requirement.coordinator', () => ({
   default: mockRequirementOrchestrator,
 }));
 jest.mock('../../middleware/auth.middleware', () => ({
-  authMiddleware: (_req: any, _res: any, next: () => void) => next(),
+  authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn() } }));
+// 专题归属在路由层解析（学习者对专题无感）：真实解析器会查库，这里整体替掉。
+const mockResolveLearnerTopicPack = jest.fn();
+jest.mock('../../services/topic-pack/topic-pack.service', () => ({
+  resolveLearnerTopicPack: (...args: unknown[]) => mockResolveLearnerTopicPack(...args),
+}));
 
+import bcrypt from 'bcryptjs';
 import router from '../goal-conversation';
 import { PathMutationConflictError } from '../../services/learning/path-mutation-safety';
+import { toErrorPayload } from '../../core/app-error';
+import prisma from '../../config/database';
 
-function getRouteHandler(path: string, method: 'post' | 'get' = 'post') {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+type RouteHandler = (req: unknown, res: unknown, next?: unknown) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean | undefined>
+    stack?: Array<{ handle: RouteHandler }>
+  }
 }
 
-function createResponse() {
-  const res: any = {
+type TestResponse = {
+  status: jest.Mock;
+  json: jest.Mock;
+  next: (err?: unknown) => void;
+}
+
+const anyObject = { asymmetricMatch: (actual: unknown) => actual !== null && typeof actual === 'object' };
+
+function getRouteHandler(path: string, method: 'post' | 'get' = 'post'): RouteHandler {
+  const stack = (router as unknown as { stack?: RouteLayer[] }).stack ?? [];
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  const handle = layer?.route?.stack?.[layer.route.stack.length - 1]?.handle;
+  if (!handle) throw new Error(`Route not found: ${path}`);
+  return handle;
+}
+
+function createResponse(): TestResponse {
+  const res: TestResponse = {
     status: jest.fn(),
     json: jest.fn(),
+    next: () => {},
   };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
   return res;
 }
 
-function goalResult(overrides: Record<string, any> = {}) {
+function goalResult(overrides: Record<string, unknown> = {}) {
   return {
     userVisible: '我会先了解你的学习背景。',
     internal: {
@@ -61,9 +96,9 @@ function goalResult(overrides: Record<string, any> = {}) {
   };
 }
 
-function expectPublicGoalEnvelope(response: any, expected: {
+function expectPublicGoalEnvelope(response: unknown, expected: {
   conversationId: string;
-  runtimeEnvelope: any;
+  runtimeEnvelope: unknown;
 }) {
   expect(response).toEqual({
     success: true,
@@ -100,6 +135,8 @@ function expectPublicGoalEnvelope(response: any, expected: {
 describe('goal-conversation public route contracts', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockResolveLearnerTopicPack.mockReset();
+    mockResolveLearnerTopicPack.mockResolvedValue(null);
   });
 
   it('projects POST /start into the public agent-output-v1 DTO', async () => {
@@ -111,7 +148,7 @@ describe('goal-conversation public route contracts', () => {
     await handler({
       user: { userId: 'user-1' },
       body: { input: { text: '  学习 TypeScript  ' }, contextMode: 'full' },
-    }, res);
+    }, res, res.next);
 
     expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习 TypeScript', {
       contextMode: 'full',
@@ -119,6 +156,67 @@ describe('goal-conversation public route contracts', () => {
     expectPublicGoalEnvelope(res.json.mock.calls[0][0], {
       conversationId: 'conversation-created',
       runtimeEnvelope: result.runtimeEnvelope,
+    });
+  });
+
+  // 专题对学习者无感（2026-12-13）：会话归属在路由层解析——显式 topicPackId → 入口链接的
+  // slug + 口令 → 部署默认专题，取第一个成立的；解析不出 = 普通会话，下传选项不带专题。
+  it('POST /start 解析出专题时，把专题 id 作为 topicPackId 交给编排器', async () => {
+    mockRequirementOrchestrator.start.mockResolvedValue(goalResult());
+    mockResolveLearnerTopicPack.mockResolvedValue({ scope: { id: 'pack-1' }, materialIds: ['m-1'] });
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      body: { input: { text: '学习二次函数' }, topicSlug: ' adult-attachment ', topicCode: ' ab12 ' },
+    }, res);
+
+    expect(mockResolveLearnerTopicPack).toHaveBeenCalledWith({
+      topicPackId: undefined,
+      topicSlug: 'adult-attachment',
+      topicCode: 'ab12',
+    });
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习二次函数', expect.objectContaining({
+      topicPackId: 'pack-1',
+    }));
+  });
+
+  it('POST /start 解析不出专题：引用照常交给解析器，下传选项不带专题', async () => {
+    mockRequirementOrchestrator.start.mockResolvedValue(goalResult());
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      body: { input: { text: '学习 SQL' }, topicPackId: 'pack-closed' },
+    }, res);
+
+    expect(mockResolveLearnerTopicPack).toHaveBeenCalledWith({
+      topicPackId: 'pack-closed',
+      topicSlug: undefined,
+      topicCode: undefined,
+    });
+    const options = mockRequirementOrchestrator.start.mock.calls[0][2];
+    expect(options.topicPackId).toBeUndefined();
+    expect(options).not.toHaveProperty('topicSlug');
+    expect(options).not.toHaveProperty('topicCode');
+  });
+
+  it('POST /start 非法形态的专题引用按未提供处理', async () => {
+    mockRequirementOrchestrator.start.mockResolvedValue(goalResult());
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      body: { input: { text: '学习 SQL' }, topicPackId: 'x'.repeat(65), topicSlug: 123, topicCode: '' },
+    }, res);
+
+    expect(mockResolveLearnerTopicPack).toHaveBeenCalledWith({
+      topicPackId: undefined,
+      topicSlug: undefined,
+      topicCode: undefined,
     });
   });
 
@@ -145,7 +243,7 @@ describe('goal-conversation public route contracts', () => {
     await handler({
       user: { userId: 'user-1' },
       body: { input: { text: '学习 TypeScript' } },
-    }, res);
+    }, res, res.next);
 
     const envelope = res.json.mock.calls[0][0];
     expect(envelope.data.internal.ext.goalConversation.responseTriage).toEqual(triage);
@@ -171,7 +269,7 @@ describe('goal-conversation public route contracts', () => {
     const handler = getRouteHandler('/:conversationId', 'get');
     const res = createResponse();
 
-    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res);
+    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res, res.next);
 
     expect(res.json.mock.calls[0][0].data.internal.ext.goalConversation.responseTriage).toEqual(triage);
   });
@@ -198,7 +296,7 @@ describe('goal-conversation public route contracts', () => {
         contextMode: 'full',
         confirmProposal: true,
       },
-    }, res);
+    }, res, res.next);
 
     expect(mockRequirementOrchestrator.step).toHaveBeenCalledWith(
       'conversation-route-reply',
@@ -230,13 +328,13 @@ describe('goal-conversation public route contracts', () => {
       user: { userId: 'user-1' },
       params: { conversationId: 'conversation-route-regenerate' },
       body: { adjustments: '  增加项目练习  ' },
-    }, res);
+    }, res, res.next);
 
     expect(mockRequirementOrchestrator.step).toHaveBeenCalledWith(
       'conversation-route-regenerate',
       '增加项目练习',
       'user-1',
-      expect.any(Object),
+      anyObject,
     );
     // 关键回归：用户入口不得触碰「同步生成并锁定路径」——那是虚拟侧 path-review→replan 的直调入口
     expect(mockRequirementOrchestrator.regenerate).not.toHaveBeenCalled();
@@ -250,7 +348,7 @@ describe('goal-conversation public route contracts', () => {
     const handler = getRouteHandler('/:conversationId/regenerate');
     const res = createResponse();
 
-    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'c1' }, body: {} }, res);
+    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'c1' }, body: {} }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(400);
     expect(mockRequirementOrchestrator.step).not.toHaveBeenCalled();
@@ -263,7 +361,7 @@ describe('goal-conversation public route contracts', () => {
     const handler = getRouteHandler('/:conversationId/regenerate');
     const res = createResponse();
 
-    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'c1' }, body: { adjustments: '调整一下' } }, res);
+    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'c1' }, body: { adjustments: '调整一下' } }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(409);
     expect(res.json).toHaveBeenCalledWith({
@@ -291,7 +389,7 @@ describe('goal-conversation public route contracts', () => {
       user: { userId: 'user-1' },
       params: { conversationId: 'c1' },
       body: { input: { text: '确认' }, confirmProposal: true },
-    }, res);
+    }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(409);
     const payload = res.json.mock.calls[0][0];
@@ -317,7 +415,7 @@ describe('goal-conversation public route contracts', () => {
     await handler({
       user: { userId: 'synthetic-user-1', projection: { grantSource: 'synthetic' } },
       body: { input: { text: '学习 TypeScript' } },
-    }, res);
+    }, res, res.next);
 
     const response = res.json.mock.calls[0][0];
     expect(response).toEqual({
@@ -340,9 +438,21 @@ describe('goal-conversation public route contracts', () => {
   });
 
   describe('SSE 流式', () => {
+    type SseResponse = {
+      status: jest.Mock;
+      json: jest.Mock;
+      setHeader: jest.Mock;
+      flushHeaders: jest.Mock;
+      write: jest.Mock;
+      end: jest.Mock;
+      destroyed: boolean;
+      writableEnded: boolean;
+      next: (err?: unknown) => void;
+    };
+
     function createSseResponse() {
       const writes: string[] = [];
-      const res: any = {
+      const res: SseResponse = {
         status: jest.fn(),
         json: jest.fn(),
         setHeader: jest.fn(),
@@ -351,9 +461,16 @@ describe('goal-conversation public route contracts', () => {
         end: jest.fn(),
         destroyed: false,
         writableEnded: false,
+        next: () => {},
       };
       res.status.mockReturnValue(res);
       res.json.mockReturnValue(res);
+      res.next = (err?: unknown) => {
+        if (err !== undefined) {
+          const payload = toErrorPayload(err, false);
+          res.status(payload.status).json(payload.body);
+        }
+      };
       return { res, writes };
     }
 
@@ -366,11 +483,15 @@ describe('goal-conversation public route contracts', () => {
         user: { userId: 'user-1' },
         headers: { accept: 'text/event-stream' },
         body: { input: { text: '学习 TypeScript' } },
-      }, res);
+      }, res, res.next);
 
       expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'text/event-stream; charset=utf-8');
       expect(res.flushHeaders).toHaveBeenCalled();
-      expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习 TypeScript', { contextMode: 'recent' });
+      // SSE start 额外携带早期会话回调（前端据 conversation 事件早写 URL），其余选项不变
+      expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习 TypeScript', expect.objectContaining({
+        contextMode: 'recent',
+        onConversation: expect.any(Function),
+      }));
       const joined = writes.join('');
       expect(joined).toContain('event: final\n');
       expect(joined).toContain('"userVisible":"我会先了解你的学习背景。"');
@@ -390,7 +511,7 @@ describe('goal-conversation public route contracts', () => {
         user: { userId: 'user-1' },
         headers: { accept: 'text/event-stream' },
         body: { input: { text: '学习 TypeScript' } },
-      }, res);
+      }, res, res.next);
 
       const joined = writes.join('');
       expect(joined).toContain('event: error\n');
@@ -410,7 +531,7 @@ describe('goal-conversation public route contracts', () => {
         params: { conversationId: 'conversation-1' },
         headers: { accept: 'text/event-stream' },
         body: { input: { text: '每周五小时' }, confirmProposal: true },
-      }, res);
+      }, res, res.next);
 
       expect(mockRequirementOrchestrator.step).toHaveBeenCalledWith('conversation-1', '每周五小时', 'user-1', {
         contextMode: 'recent',
@@ -421,10 +542,58 @@ describe('goal-conversation public route contracts', () => {
       expect(joined).toContain('event: done\ndata: {}');
       expect(res.end).toHaveBeenCalled();
     });
+
+    it('start SSE：落完用户消息先推 conversation 事件（前端早写 URL），final 仍带同一 cid', async () => {
+      const base = goalResult();
+      mockRequirementOrchestrator.start.mockImplementation(async (_u: string, _g: string, opts: { onConversation?: (id: string) => void }) => {
+        opts.onConversation?.('gc-early');
+        return { ...base, internal: { ...base.internal, core: { ...base.internal.core, conversationId: 'gc-early' } } };
+      });
+      const handler = getRouteHandler('/start');
+      const { res, writes } = createSseResponse();
+
+      await handler({
+        user: { userId: 'user-1' },
+        headers: { accept: 'text/event-stream', 'idempotency-key': 'key-start-1' },
+        body: { input: { text: '学习 TypeScript' } },
+      }, res, res.next);
+
+      const joined = writes.join('');
+      const earlyAt = joined.indexOf('event: conversation\n');
+      expect(earlyAt).toBeGreaterThanOrEqual(0);
+      expect(earlyAt).toBeLessThan(joined.indexOf('event: final\n'));
+      expect(joined).toContain('"conversationId":"gc-early"');
+      expect(mockRequirementOrchestrator.start.mock.calls[0][2]).toMatchObject({ idempotencyKey: 'key-start-1' });
+    });
+
+    it('SSE 回合硬超时：下发 GOAL_TURN_TIMEOUT error 并结束响应（不靠心跳永挂）', async () => {
+      jest.useFakeTimers();
+      try {
+        mockRequirementOrchestrator.start.mockImplementation(() => new Promise(() => {}));
+        const handler = getRouteHandler('/start');
+        const { res, writes } = createSseResponse();
+        const pending = handler({
+          user: { userId: 'user-1' },
+          headers: { accept: 'text/event-stream' },
+          body: { input: { text: '学习 TypeScript' } },
+        }, res, res.next);
+        await Promise.resolve();
+        await Promise.resolve();
+        jest.advanceTimersByTime(180_000);
+        await pending;
+        const joined = writes.join('');
+        expect(joined).toContain('event: error\n');
+        expect(joined).toContain('GOAL_TURN_TIMEOUT');
+        expect(joined).toContain('504');
+        expect(res.end).toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   describe('GET /:conversationId · userVisible 契约（#221）', () => {
-    function getSnapshot(overrides: Record<string, any> = {}) {
+    function getSnapshot(overrides: Record<string, unknown> = {}) {
       return {
         id: 'gc-1',
         stage: 'proposing',
@@ -445,7 +614,7 @@ describe('goal-conversation public route contracts', () => {
       const handler = getRouteHandler('/:conversationId', 'get');
       const res = createResponse();
 
-      await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res);
+      await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res, res.next);
 
       expect(res.json.mock.calls[0][0].data.userVisible).toBeNull();
     });
@@ -457,9 +626,138 @@ describe('goal-conversation public route contracts', () => {
       const handler = getRouteHandler('/:conversationId', 'get');
       const res = createResponse();
 
-      await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res);
+      await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res, res.next);
 
       expect(res.json.mock.calls[0][0].data.userVisible).toBe('先确认一下你平时用什么器具？');
     });
+
+    it('进行中快照透出 pendingTurn（尾随 user 可恢复）及非在途=failed 状态', async () => {
+      mockRequirementOrchestrator.getConversation.mockResolvedValue(getSnapshot({
+        messages: [{ role: 'user', content: '我零基础，大学概率论忘得差不多了。', time: '2026-12-20T00:00:00.000Z' }],
+        pendingTurn: { text: '我零基础，大学概率论忘得差不多了。', idempotencyKey: 'key-reply-1', action: 'reply' },
+      }));
+      const handler = getRouteHandler('/:conversationId', 'get');
+      const res = createResponse();
+
+      await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res, res.next);
+
+      const data = res.json.mock.calls[0][0].data;
+      expect(data.meta.messages).toHaveLength(1);
+      expect(data.meta.pendingTurn).toMatchObject({
+        text: '我零基础，大学概率论忘得差不多了。',
+        idempotencyKey: 'key-reply-1',
+        action: 'reply',
+        status: 'failed',
+      });
+    });
+  });
+});
+
+// 专题对学习者无感：上面的用例替掉了解析器；这里用真实解析器打隔离库，验证
+// 「请求体里的链接 slug → 真实查库 → 专题 id 下传编排器」这一段粘合。
+describe('POST /start 与真实解析器的粘合（隔离库）', () => {
+  const actualResolver = jest.requireActual('../../services/topic-pack/topic-pack.service') as {
+    resolveLearnerTopicPack: typeof mockResolveLearnerTopicPack;
+  };
+
+  const cleanup = async () => {
+    await prisma.topic_pack_materials.deleteMany({ where: { packId: 'pack-route-1' } });
+    await prisma.topic_packs.deleteMany({ where: { id: 'pack-route-1' } });
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockRequirementOrchestrator.start.mockResolvedValue(goalResult());
+    mockResolveLearnerTopicPack.mockReset();
+    mockResolveLearnerTopicPack.mockImplementation(actualResolver.resolveLearnerTopicPack);
+    await cleanup();
+  });
+
+  afterAll(cleanup);
+
+  it('链接 slug 查到开放中的包：专题 id 下传给编排器', async () => {
+    await prisma.topic_packs.create({
+      data: { id: 'pack-route-1', slug: 'route-link', title: '路由专题', status: 'active', entryEnabled: true },
+    });
+
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+    await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicSlug: 'route-link' } }, res);
+
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习', expect.objectContaining({
+      topicPackId: 'pack-route-1',
+    }));
+  });
+
+  it('显式 topicPackId 指向带口令的包：缺口令不绑定，带对 topicCode 才绑定', async () => {
+    const accessCodeHash = await bcrypt.hash('ab12', 4);
+    await prisma.topic_packs.create({
+      data: { id: 'pack-route-1', slug: 'route-link', title: '路由专题', status: 'active', entryEnabled: true, accessCodeHash },
+    });
+
+    const handler = getRouteHandler('/start');
+    await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicPackId: 'pack-route-1' } }, createResponse());
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledTimes(1);
+    expect(mockRequirementOrchestrator.start.mock.calls[0][2].topicPackId).toBeUndefined();
+
+    mockRequirementOrchestrator.start.mockClear();
+    await handler(
+      { user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicPackId: 'pack-route-1', topicCode: 'ab12' } },
+      createResponse(),
+    );
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习', expect.objectContaining({
+      topicPackId: 'pack-route-1',
+    }));
+  });
+
+  it('链接 slug 指向带口令的包：缺口令不绑定，带对 topicCode 才绑定', async () => {
+    const accessCodeHash = await bcrypt.hash('ab12', 4);
+    await prisma.topic_packs.create({
+      data: { id: 'pack-route-1', slug: 'route-link', title: '路由专题', status: 'active', entryEnabled: true, accessCodeHash },
+    });
+
+    const handler = getRouteHandler('/start');
+    await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicSlug: 'route-link' } }, createResponse());
+    expect(mockRequirementOrchestrator.start.mock.calls[0][2].topicPackId).toBeUndefined();
+
+    mockRequirementOrchestrator.start.mockClear();
+    await handler(
+      { user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicSlug: 'route-link', topicCode: 'ab12' } },
+      createResponse(),
+    );
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习', expect.objectContaining({
+      topicPackId: 'pack-route-1',
+    }));
+  });
+
+  it('链接指向未开入口的包、库里也没有部署默认专题：普通会话，不报错', async () => {
+    await prisma.topic_packs.create({
+      data: { id: 'pack-route-1', slug: 'route-link', title: '路由专题', status: 'draft', entryEnabled: false },
+    });
+
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+    await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicSlug: 'route-link' } }, res);
+
+    expect(mockRequirementOrchestrator.start.mock.calls[0][2].topicPackId).toBeUndefined();
+    expect(res.status).not.toHaveBeenCalledWith(500);
+  });
+
+  it('部署默认专题：请求不带任何引用也会绑定', async () => {
+    const previous = process.env.DEFAULT_TOPIC_PACK_SLUG;
+    process.env.DEFAULT_TOPIC_PACK_SLUG = 'route-default';
+    try {
+      await prisma.topic_packs.create({
+        data: { id: 'pack-route-1', slug: 'route-default', title: '部署默认专题', status: 'active', entryEnabled: true },
+      });
+      const handler = getRouteHandler('/start');
+      const res = createResponse();
+      await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' } } }, res);
+
+      expect(mockRequirementOrchestrator.start.mock.calls[0][2].topicPackId).toBe('pack-route-1');
+    } finally {
+      if (previous === undefined) delete process.env.DEFAULT_TOPIC_PACK_SLUG;
+      else process.env.DEFAULT_TOPIC_PACK_SLUG = previous;
+    }
   });
 });

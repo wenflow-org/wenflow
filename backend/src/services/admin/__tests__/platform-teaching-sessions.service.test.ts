@@ -18,7 +18,7 @@ const mockPrisma = {
 };
 
 jest.mock('../../../config/database', () => ({ __esModule: true, default: mockPrisma }));
-jest.mock('../../teaching-session-progress.service', () => ({
+jest.mock('../../ai-teaching/teaching-session-progress.service', () => ({
   deriveTeachingSessionProgress: jest.fn(async () => new Map()),
 }));
 

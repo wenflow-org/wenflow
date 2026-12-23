@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试内省 express router/mock 形状（对齐同目录既有豁免先例） */
 /**
  * #9 回归：Skill 设计页「保存并编译」在无任何编辑时不得重排 core/*.yaml。
  *
@@ -21,7 +20,7 @@ jest.mock('../../config/system-database', () => ({
     agent_contracts: { findMany: async () => [] },
     field_definitions: { findMany: async () => [] },
     agent_field_routings: { findMany: async () => [] },
-    node_config_changes: { create: async (args: any) => ({ id: 'audit-1', ...args.data }) },
+    node_config_changes: { create: async (args: { data: Record<string, unknown> }) => ({ id: 'audit-1', ...args.data }) },
   },
 }));
 
@@ -72,7 +71,15 @@ const EQUAL_PAYLOAD = {
 let tempRoot = '';
 let coreDir = '';
 let coreFile = '';
-let router: any;
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
+let router: { stack: RouterLayer[] };
 
 beforeAll(() => {
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wenflow-core-save-'));
@@ -112,15 +119,15 @@ beforeEach(() => {
 });
 
 function getRouteHandler(p: string, method: string) {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === p && item.route?.methods?.[method],
+  const layer = router.stack.find(
+    (item) => item.route?.path === p && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;

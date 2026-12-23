@@ -1,4 +1,13 @@
-import { appendClosureFollowUp, buildClosureAudit, evaluateSessionClosable } from '../teaching-closure'
+import {
+  appendClosureFollowUp,
+  buildClosureAudit,
+  COMPLETION_GATE_RELEASE_KEY,
+  evaluateSessionClosable,
+  isDanglingQuestionFragment,
+  isQuestionOrRequestText,
+  lastTeacherUtterance,
+} from '../teaching-closure'
+import { stripTrailingAskForCompletion } from '../teaching-turn-preparation'
 
 /**
  * #51 P-25：endSession 前机械门禁。放弃/异常终态豁免；检查点到顶后允许带错收束。
@@ -220,6 +229,61 @@ describe('evaluateSessionClosable', () => {
     }
   })
 
+  /* 2026-12-16：引擎按同题到顶 / 全会话到顶 / 循环打断把完成信号放行（completionGateRelease /
+     旧键 closureLoopBreakReleased）时，pendingCheckpoint 与末问门都已同源认账；唯独末次检查
+     答错但还有重答机会这一条仍硬拦 → 引擎放完成、用户点结算又 409。这里补同源口径。 */
+  it('末次检查失败且还有重答机会 + 引擎释放（三种 release / 旧键）→ 放行；无释放仍 409', () => {
+    for (const release of ['same-question-cap', 'absolute-cap', 'forced-loop-break'] as const) {
+      expect(evaluateSessionClosable({
+        ...base,
+        teachingState: {
+          checkpointHistory: [{ passed: false, attempts: 1 }],
+          [COMPLETION_GATE_RELEASE_KEY]: release,
+        },
+      })).toEqual({ closable: true })
+    }
+    expect(evaluateSessionClosable({
+      ...base,
+      teachingState: { checkpointHistory: [{ passed: false, attempts: 1 }], closureLoopBreakReleased: true },
+    })).toEqual({ closable: true })
+    for (const noRelease of [undefined, 'not-a-release']) {
+      const decision = evaluateSessionClosable({
+        ...base,
+        teachingState: {
+          checkpointHistory: [{ passed: false, attempts: 1 }],
+          ...(noRelease ? { [COMPLETION_GATE_RELEASE_KEY]: noRelease } : {}),
+        },
+      })
+      expect(decision.closable).toBe(false)
+      expect(decision.code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
+    }
+  })
+
+  it('末次检查失败不靠派生 backstop 放行：预算耗尽宽限但无 engine release 仍 409（与未答检查点同口径）', () => {
+    const decision = evaluateSessionClosable({
+      ...base,
+      teachingState: {
+        checkpointHistory: [{ passed: false, attempts: 1 }],
+        completionDeferrals: 6,
+        completionCapGraceUsed: true,
+        awaitingLearnerResponse: true,
+      },
+    })
+    expect(decision.closable).toBe(false)
+    expect(decision.code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
+  })
+
+  it('engineReleased 不改变 allowOpenQuestion / waiveOpenQuestion 的对象边界：释放可放行，未释放时 allow/waive 仍各自按原口径', () => {
+    const lastFailed = [{ passed: false, attempts: 1 }]
+    expect(evaluateSessionClosable({ ...base, teachingState: { checkpointHistory: lastFailed }, allowOpenQuestion: true }).closable).toBe(true)
+    expect(evaluateSessionClosable({ ...base, teachingState: { checkpointHistory: lastFailed }, waiveOpenQuestion: true }).code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
+    expect(evaluateSessionClosable({
+      ...base,
+      teachingState: { checkpointHistory: lastFailed, [COMPLETION_GATE_RELEASE_KEY]: 'same-question-cap' },
+      waiveOpenQuestion: true,
+    }).closable).toBe(true)
+  })
+
   it('放弃/异常终态一律放行（未答完不等于缺陷）', () => {
     for (const endReason of ['learner-abandoned', 'timeout', 'error']) {
       expect(evaluateSessionClosable({
@@ -325,6 +389,55 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
     expect(audit.openQuestion).toBe(false)
     expect(audit.question).toBeNull()
   })
+
+  // LLM-CLASS-03（2026-12-19）：老师常以连续问句收尾；旧实现只取最后一句，把
+  // 「或者还有哪块想接着问？」这种缺前句语境的续问拍成「下一步建议」首条。
+  it('结尾连续问句 → 待验证合并完整问句，不再截出续问碎句', () => {
+    const closing = '对，你这一步把 TypeScript 的判断口径说透了。\n\n'
+      + '这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？'
+    const audit = buildClosureAudit({
+      messages: [{ role: 'user', content: '能过。' }, { role: 'assistant', content: closing }],
+      teachingState: { awaitingLearnerResponse: true },
+    })
+    expect(audit.question).toBe('这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？')
+    const summary = { actionPlan: ['下节课开场先判这个现场。'], topicSummary: 'x' }
+    const once = appendClosureFollowUp(summary, audit)
+    expect(once.actionPlan[0]).toBe('待验证：这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？')
+    expect(once.actionPlan[0]).not.toContain('待验证：或者还有哪块想接着问？')
+    // 原本正常的建议不丢
+    expect(once.actionPlan[1]).toBe('下节课开场先判这个现场。')
+  })
+
+  it('只有孤立续问碎句（无前句可补）→ audit.question=null，待验证落通用说明而非碎句', () => {
+    const audit = buildClosureAudit({
+      messages: [{ role: 'user', content: '嗯' }, { role: 'assistant', content: '或者还有哪块想接着问？' }],
+      teachingState: { awaitingLearnerResponse: true },
+    })
+    expect(audit.openQuestion).toBe(true)
+    expect(audit.question).toBeNull()
+    const once = appendClosureFollowUp({ actionPlan: ['继续练习'], topicSummary: 'x' }, audit)
+    expect(once.actionPlan[0]).toBe('待验证：最后提出的问题尚未得到学员回答')
+    expect(once.actionPlan.join('')).not.toContain('或者还有哪块想接着问')
+  })
+
+  it('旧调用方直接传入碎句 audit 也兜底：不把碎句写进 actionPlan', () => {
+    const once = appendClosureFollowUp(
+      { actionPlan: ['继续练习'], topicSummary: 'x' },
+      { openQuestion: true, code: 'FINALIZATION_OPEN_QUESTION', question: '或者还有哪块想接着问？', deferredTimes: 0 },
+    )
+    expect(once.actionPlan[0]).toBe('待验证：最后提出的问题尚未得到学员回答')
+    expect(once.actionPlan[1]).toBe('继续练习')
+  })
+
+  it('独立单问句 / 请学员提交的要求仍原样保留（不误伤）', () => {
+    const single = buildClosureAudit({
+      messages: [{ role: 'user', content: '做完了' }, { role: 'assistant', content: '算得不错。那这一步为什么要先乘？' }],
+      teachingState: { awaitingLearnerResponse: true },
+    })
+    expect(single.question).toBe('那这一步为什么要先乘？')
+    const excerpt = appendClosureFollowUp({ actionPlan: ['继续练习'] }, single)
+    expect(excerpt.actionPlan[0]).toBe('待验证：那这一步为什么要先乘？')
+  })
 })
 
 /**
@@ -404,3 +517,58 @@ describe('#164 收束入口与回合门禁同源', () => {
     expect(decision.code).toBe('FINALIZATION_OPEN_QUESTION')
   })
 })
+
+// R19（2026-12-22）：老师以「……你会怎么回他？说说你的依据。」收尾时，旧 lastTeacherUtterance 只取
+// 最后一句（无问号）→ 把「说说你的依据。」写进 actionPlan；现在必须并回前一句题面。
+describe('R19 末问抽取：无问号短追问依赖前句，不得截成无上下文残句', () => {
+  const fullClosing = '你这一步把总耗时拆成分段相加，抓得很稳。\n\n'
+    + '顺着这个，假如朋友看到 Initial connection 加 SSL 有 80 多毫秒，你会怎么回他？说说你的依据。';
+
+  it('「……？说说你的依据。」→ 并回问句，返回完整题面；不写成孤立的「说说你的依据。」', () => {
+    const question = lastTeacherUtterance([
+      { role: 'user', content: '我先把各段相加。' },
+      { role: 'assistant', content: fullClosing },
+    ]);
+    expect(question).toBe('顺着这个，假如朋友看到 Initial connection 加 SSL 有 80 多毫秒，你会怎么回他？说说你的依据。');
+    expect(isDanglingQuestionFragment('说说你的依据。')).toBe(true);
+    expect(isQuestionOrRequestText('说说你的依据。')).toBe(true);
+    const audit = buildClosureAudit({
+      messages: [{ role: 'user', content: '我先把各段相加。' }, { role: 'assistant', content: fullClosing }],
+      teachingState: { awaitingLearnerResponse: true },
+    });
+    expect(audit.question).toBe(question);
+    const summary = appendClosureFollowUp({ actionPlan: ['下节课先练 Timing 分段。'], topicSummary: 'x' }, audit);
+    expect(summary.actionPlan[0]).toBe(`待验证：${question}`);
+    expect(summary.actionPlan[0]).not.toBe('待验证：说说你的依据。');
+  });
+
+  it('孤立短追问 / 纯陈述结尾 → 不冒充完整末问（返回 null，由通用说明兜底）', () => {
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '说说你的依据。' }])).toBeNull();
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '你先说这一句就行。' }])).toBeNull();
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '你刚才自己写出了系数，说明这个「凑出来」的画面你已经抓住了。' }])).toBeNull();
+  });
+
+  it('仍保留完整问句 / 请学员提交的要求（不误伤）', () => {
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '算得不错。那这一步为什么要先乘？' }]))
+      .toBe('那这一步为什么要先乘？');
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '核对完成。请更新后的 8 行标签发给我做最后确认。' }]))
+      .toContain('发给我');
+    expect(lastTeacherUtterance([{ role: 'assistant', content: '数据很清晰。现在请回答下面的快速题，确认我们对忙闲倾向的判断：' }]))
+      .toContain('请回答');
+  });
+});
+
+describe('R19 完成轮剪除末尾追问：收束卡与未答新问互斥', () => {
+  it('整段只有追问 → 整段去掉；反馈 + 问句同段 → 只去掉问句，保留反馈', () => {
+    expect(stripTrailingAskForCompletion('你这一步抓得很稳。\n\n你会怎么回他？说说你的依据。'))
+      .toBe('你这一步抓得很稳。');
+    expect(stripTrailingAskForCompletion('你这一步抓得很稳。那如果分母换成 x-2，第一步会写什么条件？'))
+      .toBe('你这一步抓得很稳。');
+    expect(stripTrailingAskForCompletion('你会怎么回他？说说你的依据。')).toBe('');
+  });
+
+  it('非追问收尾（收束说明/下一步建议）原样保留', () => {
+    expect(stripTrailingAskForCompletion('这一节先收在这里，你可以点完成并结算，或者再练一会儿。'))
+      .toBe('这一节先收在这里，你可以点完成并结算，或者再练一会儿。');
+  });
+});

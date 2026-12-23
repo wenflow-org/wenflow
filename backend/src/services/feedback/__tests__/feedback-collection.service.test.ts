@@ -1,4 +1,18 @@
-const mockPrisma: any = {
+interface MockPrisma {
+  teaching_sessions: { findUnique: jest.Mock }
+  teaching_session_messages: { findMany: jest.Mock }
+  content_feedback: {
+    upsert: jest.Mock
+    findUnique: jest.Mock
+    findMany: jest.Mock
+    count: jest.Mock
+    update: jest.Mock
+    aggregate: jest.Mock
+    groupBy: jest.Mock
+  }
+}
+
+const mockPrisma: MockPrisma = {
   teaching_sessions: { findUnique: jest.fn() },
   teaching_session_messages: { findMany: jest.fn().mockResolvedValue([]) },
   content_feedback: {
@@ -36,7 +50,7 @@ describe('FeedbackCollectionService', () => {
         { role: 'assistant', content: '回答', strategies: ['scaffold'] }
       ])
     })
-    mockPrisma.content_feedback.upsert.mockImplementation(async ({ create, update }: any) => ({
+    mockPrisma.content_feedback.upsert.mockImplementation(async ({ create, update }: { create: Record<string, unknown>; update: Record<string, unknown> }) => ({
       ...create,
       ...update,
       id: 'feedback-1',

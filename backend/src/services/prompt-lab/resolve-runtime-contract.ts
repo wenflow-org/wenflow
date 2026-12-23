@@ -37,7 +37,7 @@ export function extractRuntimeContractFromPromptMetadata(
   options: { archetype?: string } = {}
 ): RuntimeContract | null {
   if (metadata == null) return null;
-  let parsed: any = metadata;
+  let parsed: unknown = metadata;
   if (typeof metadata === 'string') {
     try {
       parsed = JSON.parse(metadata);
@@ -45,7 +45,13 @@ export function extractRuntimeContractFromPromptMetadata(
       return null;
     }
   }
-  const candidate = parsed?.promptLab?.runtimeContract;
+  const parsedRecord = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown>
+    : {};
+  const promptLab = parsedRecord.promptLab;
+  const candidate = promptLab && typeof promptLab === 'object' && !Array.isArray(promptLab)
+    ? (promptLab as Record<string, unknown>).runtimeContract
+    : undefined;
   if (!candidate || typeof candidate !== 'object') return null;
   return normalizeRuntimeContract(candidate, {
     skillId: toSkillId(agentId),
@@ -119,10 +125,11 @@ export async function resolveRuntimeContract(
     };
     runtimeContractCache.set(cacheKey, resolved);
     return resolved;
-  } catch (error: any) {
-    if (error?.code !== 'ENOENT') {
+  } catch (error) {
+    const errorRecord = error && typeof error === 'object' ? error as { code?: unknown; message?: unknown } : {};
+    if (errorRecord.code !== 'ENOENT') {
       // 坏 yaml 时回退默认，避免 overview 整页挂掉
-      console.warn(`[resolveRuntimeContract] failed for ${skillId}:`, error?.message || error);
+      console.warn(`[resolveRuntimeContract] failed for ${skillId}:`, typeof errorRecord.message === 'string' && errorRecord.message ? errorRecord.message : error);
     }
     const resolved = {
       skillId,

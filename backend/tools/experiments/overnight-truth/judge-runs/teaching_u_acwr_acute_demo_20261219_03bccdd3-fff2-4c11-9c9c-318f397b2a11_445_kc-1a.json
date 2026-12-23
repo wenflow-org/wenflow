@@ -1,0 +1,203 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11:445:kc-1a",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_03bccdd3-fff2-4c11-9c9c-318f397b2a11",
+  "messageId": 445,
+  "kcId": "kc-1a",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:16:36.062Z",
+  "a": {
+    "ok": true,
+    "ms": 10855,
+    "model": "DeepSeek-V4.1-Flash-1214",
+    "rawCandidates": [
+      {
+        "messageId": 445,
+        "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 445,
+        "quoteText": "换成新例子 (2,0)、(0,3)、(4,6)：前两个独立；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2。",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.8
+      },
+      {
+        "messageId": 445,
+        "quoteText": "如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.8
+      }
+    ],
+    "validated": [
+      {
+        "key": "445:kc-1a:kc-1a.c1",
+        "messageId": 445,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+        "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向",
+        "start": 0,
+        "end": 58,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      },
+      {
+        "key": "445:kc-1a:kc-1a.c2",
+        "messageId": 445,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "criterionText": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接",
+        "quoteText": "如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向。",
+        "start": 147,
+        "end": 203,
+        "level": "far",
+        "independence": "spontaneous",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.8,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "spontaneous",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "duplicate-proposal",
+        "key": "445:kc-1a:kc-1a.c1"
+      }
+    ],
+    "outOfUnit": []
+  },
+  "b": {
+    "ok": true,
+    "ms": 13834,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[{\"messageId\":445,\"quoteText\":\"c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向\",\"kcId\":\"kc-1a\",\"criterionId\":\"kc-1a.c1\",\"level\":\"near\",\"independence\":\"open_invite\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.85},{\"messageId\":445,\"quoteText\":\"换成新例子 (2,0)、(0,3)、(4,6)：前两个独立；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2\",\"kcId\":\"kc-1a\",\"criterionId\":\"kc-1a.c1\",\"level\":\"far\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.92},{\"messageId\":445,\"quoteText\":\"如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向\",\"kcId\":\"kc-1a\",\"criterionId\":\"kc-1a.c2\",\"level\":\"far\",\"independence\":\"spontaneous\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.88}]}",
+    "rawCandidates": [
+      {
+        "messageId": 445,
+        "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 445,
+        "quoteText": "换成新例子 (2,0)、(0,3)、(4,6)：前两个独立；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，秩=2",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.92
+      },
+      {
+        "messageId": 445,
+        "quoteText": "如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.88
+      }
+    ],
+    "validated": [
+      {
+        "key": "445:kc-1a:kc-1a.c1",
+        "messageId": 445,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "criterionText": "能把「β 被 α₁、α₂ 凑出来」翻译成 β = k₁α₁ + k₂α₂ 并给出具体系数",
+        "quoteText": "c=(2,2)=2×(1,0)+2×(0,1)=2a+2b，所以 c 只是把 a、b 按系数2和2拼出来，不算新方向",
+        "start": 0,
+        "end": 58,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      },
+      {
+        "key": "445:kc-1a:kc-1a.c2",
+        "messageId": 445,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "criterionText": "能说明系数为负表示箭头反向、系数为零表示该箭头不参与拼接",
+        "quoteText": "如果把第三个改成 (4,0)，就是 2×(2,0)+0×(0,3)，系数0表示第二根不参与；系数为负时箭头反向",
+        "start": 147,
+        "end": 202,
+        "level": "far",
+        "independence": "spontaneous",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.88,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "spontaneous",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [
+      {
+        "reason": "duplicate-proposal",
+        "key": "445:kc-1a:kc-1a.c1"
+      }
+    ],
+    "outOfUnit": []
+  }
+}

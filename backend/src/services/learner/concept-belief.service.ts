@@ -91,6 +91,8 @@ export function resolveBktParamsForDifficulty(
 export interface ConceptObservation {
   conceptKey: string;
   observed: boolean;
+  /** 证据驱动观测的幂等键（transfer:evidence.id 等）：同一 evidenceId 只应用一次（P2 evidence reducer）。 */
+  evidenceId?: string;
   /** 该概念的参数（按难度分档）；缺省用默认表 */
   params?: BktParams;
   /** 该概念使用的难度档位（写进信念便于事后审计"这条信念是按哪档算的"） */
@@ -105,12 +107,39 @@ export interface ConceptBelief {
   tier?: 'easy' | 'medium' | 'hard';
 }
 
+/** 单条证据观测的账本条目：支持 evidence 被重判后撤销并按剩余账本重放（P2 C4 回退/对账）。 */
+export interface ConceptBeliefEvidenceEntry {
+  evidenceId: string;
+  conceptKey: string;
+  observed: boolean;
+  tier: 'easy' | 'medium' | 'hard';
+  params: BktParams;
+  appliedAt: string;
+  pKnowLBefore: number;
+  pKnowLAfter: number;
+}
+
+/** 证据账本应用前的信念快照：撤销全部证据观测时回到这个基线（保护更早的非证据观测/旧信念）。 */
+export interface ConceptBeliefEvidenceBase {
+  pKnowL: number;
+  observations: number;
+  lastObservedAt?: string;
+  tier?: 'easy' | 'medium' | 'hard';
+  existed: boolean;
+}
+
 export interface ConceptBeliefsPayload {
   schemaVersion: 'learner-concept-beliefs-v1';
   generatedAt: string;
   pathId: string | null;
   params: BktParams;
   beliefs: Record<string, ConceptBelief>;
+  /** 已应用过的 evidenceId 账本；缺省（旧投影）视为空。仅 evidence reducer 写入。 */
+  appliedEvidenceIds?: string[];
+  /** 证据观测明细账本（按应用顺序）；缺省（旧投影）无法精确回退，只会保留 appliedEvidenceIds。 */
+  appliedEvidenceLedger?: ConceptBeliefEvidenceEntry[];
+  /** 各概念在首次被证据观测前的基线快照（用于回退/重放）。 */
+  appliedEvidenceBase?: Record<string, ConceptBeliefEvidenceBase>;
 }
 
 export function clamp01(value: number): number {
@@ -173,11 +202,12 @@ class ConceptBeliefService {
     userId: string,
     pathId: string | null,
     observations: ConceptObservation[],
-    options: { params?: BktParams } = {},
+    options: { params?: BktParams; reconcileEvidenceIds?: string[] } = {},
   ): Promise<ConceptBeliefsPayload | null> {
     const params = options.params ?? DEFAULT_BKT_PARAMS;
     const now = new Date().toISOString();
     const projectionKey = beliefProjectionKey(userId, pathId);
+    const hasReconcileEligibility = Array.isArray(options.reconcileEvidenceIds);
 
     for (let attempt = 0; attempt < APPLY_OBSERVATIONS_MAX_ATTEMPTS; attempt += 1) {
       const currentRow = await prisma.learner_projections.findUnique({
@@ -186,21 +216,106 @@ class ConceptBeliefService {
       });
       const current = parseJsonSafe<ConceptBeliefsPayload>(currentRow?.payload);
       const beliefs: Record<string, ConceptBelief> = { ...(current?.beliefs ?? {}) };
+      const appliedEvidenceIds = new Set<string>(Array.isArray(current?.appliedEvidenceIds) ? current.appliedEvidenceIds : []);
+      let ledger: ConceptBeliefEvidenceEntry[] = Array.isArray(current?.appliedEvidenceLedger)
+        ? current.appliedEvidenceLedger
+          .filter((entry) => entry && typeof entry.evidenceId === 'string' && typeof entry.conceptKey === 'string')
+          .map((entry) => ({ ...entry }))
+        : [];
+      const bases: Record<string, ConceptBeliefEvidenceBase> = { ...(current?.appliedEvidenceBase ?? {}) };
+      let appliedCount = 0;
+      let reconciledCount = 0;
+
+      // 1) 对账：evidence 被重判（cued/disputed/superseded/wrongConcept 等）后不再 eligible →
+      //    撤销曾应用的观测，并按「基线 + 剩余账本」重放该概念的信念（不靠反向公式猜）。
+      if (hasReconcileEligibility) {
+        const eligibleIds = new Set((options.reconcileEvidenceIds ?? []).map((id) => String(id)));
+        const stale = ledger.filter((entry) => !eligibleIds.has(entry.evidenceId));
+        if (stale.length > 0) {
+          const staleIds = new Set(stale.map((entry) => entry.evidenceId));
+          const affected = new Set(stale.map((entry) => entry.conceptKey));
+          ledger = ledger.filter((entry) => !staleIds.has(entry.evidenceId));
+          for (const id of staleIds) appliedEvidenceIds.delete(id);
+          for (const conceptKey of affected) {
+            const remaining = ledger.filter((entry) => entry.conceptKey === conceptKey);
+            const base = bases[conceptKey];
+            if (remaining.length === 0) {
+              if (base?.existed) {
+                beliefs[conceptKey] = {
+                  pKnowL: base.pKnowL,
+                  observations: base.observations,
+                  lastObservedAt: base.lastObservedAt ?? now,
+                  ...(base.tier ? { tier: base.tier } : {}),
+                };
+              } else {
+                delete beliefs[conceptKey];
+              }
+              delete bases[conceptKey];
+              continue;
+            }
+            let prior = base ? base.pKnowL : (remaining[0].params?.pL0 ?? params.pL0);
+            let tier: ConceptBelief['tier'] = base?.tier ?? remaining[0].tier;
+            for (const entry of remaining) {
+              prior = updateBelief(prior, entry.observed === true, entry.params ?? params);
+              tier = entry.tier ?? tier;
+            }
+            beliefs[conceptKey] = {
+              pKnowL: prior,
+              observations: (base?.observations ?? 0) + remaining.length,
+              lastObservedAt: remaining[remaining.length - 1].appliedAt,
+              ...(tier ? { tier } : {}),
+            };
+          }
+          reconciledCount += stale.length;
+        }
+      }
 
       for (const observation of observations) {
         const conceptKey = String(observation?.conceptKey || '').trim();
         if (!conceptKey) continue;
+        const evidenceId = typeof observation?.evidenceId === 'string' ? observation.evidenceId.trim() : '';
+        // 同一 evidenceId 只允许改变一次信念：重放/重试/重复 review 不得再次 +observation。
+        if (evidenceId && appliedEvidenceIds.has(evidenceId)) continue;
         // 按概念难度分档：观测可自带参数（由调用方按 LLM 判定的难度档位解析），否则用批次参数
         const conceptParams = observation.params ?? params;
-        const prev = beliefs[conceptKey]?.pKnowL ?? conceptParams.pL0;
-        const nextTier = observation.tier ?? beliefs[conceptKey]?.tier;
+        const previousBelief = beliefs[conceptKey];
+        const before = previousBelief?.pKnowL ?? conceptParams.pL0;
+        const nextTier = observation.tier ?? previousBelief?.tier;
+        const after = updateBelief(before, observation.observed === true, conceptParams);
+        // 仅对带 evidenceId 的证据观测记基线/明细；旧式无 evidenceId 调用行为不变。
+        if (evidenceId && !bases[conceptKey]) {
+          bases[conceptKey] = {
+            pKnowL: before,
+            observations: previousBelief?.observations ?? 0,
+            ...(previousBelief?.lastObservedAt ? { lastObservedAt: previousBelief.lastObservedAt } : {}),
+            ...(previousBelief?.tier ? { tier: previousBelief.tier } : {}),
+            existed: !!previousBelief,
+          };
+        }
         beliefs[conceptKey] = {
-          pKnowL: updateBelief(prev, observation.observed === true, conceptParams),
-          observations: (beliefs[conceptKey]?.observations ?? 0) + 1,
+          pKnowL: after,
+          observations: (previousBelief?.observations ?? 0) + 1,
           lastObservedAt: now,
           ...(nextTier ? { tier: nextTier } : {}),
         };
+        if (evidenceId) {
+          appliedEvidenceIds.add(evidenceId);
+          ledger.push({
+            evidenceId,
+            conceptKey,
+            observed: observation.observed === true,
+            tier: nextTier ?? 'medium',
+            params: { ...conceptParams },
+            appliedAt: now,
+            pKnowLBefore: before,
+            pKnowLAfter: after,
+          });
+        }
+        appliedCount += 1;
       }
+
+      // 全部观测都因 evidenceId 已应用而跳过：不写新版本、不虚增 observations（返回原载荷）。
+      if (appliedCount === 0 && reconciledCount === 0 && current) return current;
 
       const payload: ConceptBeliefsPayload = {
         schemaVersion: 'learner-concept-beliefs-v1',
@@ -208,6 +323,9 @@ class ConceptBeliefService {
         pathId: pathId ?? null,
         params,
         beliefs,
+        ...(appliedEvidenceIds.size > 0 ? { appliedEvidenceIds: Array.from(appliedEvidenceIds) } : {}),
+        ...(ledger.length > 0 ? { appliedEvidenceLedger: ledger } : {}),
+        ...(Object.keys(bases).length > 0 ? { appliedEvidenceBase: bases } : {}),
       };
 
       try {
@@ -237,9 +355,9 @@ class ConceptBeliefService {
           },
         });
         if (updated.count === 1) return payload;
-      } catch (error: any) {
-        if (error?.code === 'P2002') continue; // 并发首建冲突：重读重放
-        logger.warn('[concept-belief] 落库失败（不影响主流程）', { userId, pathId, error: error?.message || String(error) });
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code === 'P2002') continue; // 并发首建冲突：重读重放
+        logger.warn('[concept-belief] 落库失败（不影响主流程）', { userId, pathId, error: error instanceof Error ? error.message : String(error) });
         return payload;
       }
     }

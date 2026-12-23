@@ -13,10 +13,11 @@ import {
 import { createHash, randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { simulatedNowOr } from '../../core/clock';
 import {
   commitTeachingMessages,
   hydrateTeachingSessionMessages,
+  loadTeachingMessagesForIds,
   appendTeachingMessages,
   TeachingMessageBaseStaleError,
   type TeachingMessageStoreClient
@@ -33,9 +34,9 @@ import {
   FINALIZATION_LEASE_RENEW_MS,
   TEACHING_OPERATION_LEASE_MS,
   TEACHING_OPERATION_RENEW_MS,
-} from '../../virtual-lab/lease-protocol';
+} from '../../core/lease-protocol';
 import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
-import { recordSessionEvent } from './session-events.service';
+import { recordSessionEvent, type SessionEventClient } from './session-events.service';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
 
 /**
@@ -52,6 +53,35 @@ export {
   FINALIZATION_LEASE_RENEW_MS,
 };
 const RECOVERABLE_SESSION_STATUSES = ['active', 'paused', 'timeout'] as const;
+
+function isRecoverableSessionStatus(status: string): boolean {
+  return (RECOVERABLE_SESSION_STATUSES as readonly string[]).includes(status);
+}
+
+interface TeachingSessionArtifactsSupplement {
+  status?: string | null;
+  requestedAt?: string | null;
+  materialId?: string | null;
+  sourceUrl?: string | null;
+  [key: string]: unknown;
+}
+
+interface TeachingSessionArtifactsPatch {
+  endReason?: unknown;
+  supplement?: TeachingSessionArtifactsSupplement | null;
+  [key: string]: unknown;
+}
+
+interface TeachingSessionStatePatch {
+  sessionArtifacts?: TeachingSessionArtifactsPatch | null;
+  [key: string]: unknown;
+}
+
+function readTeachingStatePatch(value: unknown): TeachingSessionStatePatch | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as TeachingSessionStatePatch
+    : null;
+}
 
 import {
   TeachingSessionConflictError,
@@ -86,7 +116,10 @@ export class TeachingSessionRepository {
     const openKey = buildOpenKey(input.userId, input.taskId);
 
     try {
-      return await withTransaction(async (tx) => {
+      // 事务内只返回原始行，消息水合放到提交之后：mapRecordHydrated 在 messages 为空时
+      // 会走全局 prisma 查侧表，而 SQLite 连接池是 connection_limit=1——事务占着唯一连接，
+      // 这次全局查询会排到事务 10s 超时（P2028: commit on an expired transaction），开课必失败。
+      const outcome = await withTransaction(async (tx) => {
         const task = await tx.subtasks.findFirst({
           where: { id: input.taskId, userId: input.userId },
           select: { id: true }
@@ -131,7 +164,7 @@ export class TeachingSessionRepository {
           }
 
           const recoveryExpired = recoveryWindowMs !== undefined
-            && RECOVERABLE_SESSION_STATUSES.includes(existing.status as any)
+            && isRecoverableSessionStatus(existing.status)
             && existing.updatedAt < new Date(now.getTime() - recoveryWindowMs);
           const initializingLeaseExpired = existing.status === 'initializing'
             && (!existing.operationLeaseExpiresAt || existing.operationLeaseExpiresAt <= now);
@@ -145,7 +178,7 @@ export class TeachingSessionRepository {
             && (recoveryExpired || initializingLeaseExpired || finalizationFailedRecoverable || failedRecoverable);
 
           if (!canSupersede) {
-            return { session: await mapRecordHydrated(existing, { lazy: true }), created: false, operationId: null };
+            return { record: existing, created: false, operationId: null };
           }
 
           const superseded = await tx.teaching_sessions.updateMany({
@@ -197,8 +230,13 @@ export class TeachingSessionRepository {
           }
         });
 
-        return { session: await mapRecordHydrated(record, { lazy: true }), created: true, operationId };
+        return { record, created: true, operationId };
       });
+      return {
+        session: await mapRecordHydrated(outcome.record, { lazy: true }),
+        created: outcome.created,
+        operationId: outcome.operationId,
+      };
     } catch (error) {
       if (!isUniqueConstraintError(error)) throw error;
       const existing = await prisma.teaching_sessions.findUnique({ where: { openKey } });
@@ -213,7 +251,7 @@ export class TeachingSessionRepository {
     payload: {
       messages: TeachingSessionMessage[];
       knowledgeState: TeachingKnowledgePointState[];
-      teachingState: Record<string, any>;
+      teachingState: Record<string, unknown>;
     }
   ): Promise<TeachingSessionRecord> {
     // 原子化（2026-10-20）：状态转 active 与开场消息落侧表必须同事务——此前先更新行、
@@ -264,7 +302,7 @@ export class TeachingSessionRepository {
           openingMessages: payload.messages.length,
           knowledgePoints: payload.knowledgeState.length,
         },
-      }, tx as any);
+      }, tx as unknown as SessionEventClient);
     }, { label: 'teaching.completeInitialization' });
 
     const session = await this.getById(sessionId);
@@ -340,8 +378,12 @@ export class TeachingSessionRepository {
     return figures;
   }
 
-  async assertOwnership(sessionId: string, userId: string): Promise<TeachingSessionRecord> {
-    const session = await this.getById(sessionId);
+  async assertOwnership(
+    sessionId: string,
+    userId: string,
+    options: { light?: boolean } = {}
+  ): Promise<TeachingSessionRecord> {
+    const session = options.light ? await this.getByIdLight(sessionId) : await this.getById(sessionId);
     if (!session) {
       throw new Error('会话不存在');
     }
@@ -349,6 +391,69 @@ export class TeachingSessionRepository {
       throw new Error('无权访问此会话');
     }
     return session;
+  }
+
+  /**
+   * 管理端虚拟会话运行时投影所需的轻量授课摘要：知识状态 + 课堂状态 + 最近一条带
+   * knowledgePoint 的消息。不水合整条消息历史（原先 getById 每次读全量 messages + 子表）。
+   */
+  async getRuntimeSummaryById(sessionId: string): Promise<Pick<TeachingSessionRecord, 'knowledgeState' | 'teachingState' | 'messages'> | null> {
+    const row = await prisma.teaching_sessions.findUnique({
+      where: { id: sessionId },
+      select: { messages: true, knowledgeState: true, teachingState: true },
+    });
+    if (!row) return null;
+    const knowledgeState = parseJsonSafe<TeachingKnowledgePointState[]>(row.knowledgeState, []);
+    const teachingState = parseJsonSafe<Record<string, unknown> | null>(row.teachingState, null);
+    const legacyMessages = parseJsonSafe<TeachingSessionMessage[]>(row.messages, []);
+    let messages: TeachingSessionMessage[] = legacyMessages;
+    if (!messages.some((message) => message?.knowledgePoint)) {
+      const recentRows = await prisma.teaching_session_messages.findMany({
+        where: { sessionId },
+        orderBy: { id: 'desc' },
+        take: 5,
+        select: { payload: true },
+      });
+      const recent = recentRows
+        .map((r) => parseJsonSafe<TeachingSessionMessage | null>(r.payload, null))
+        .filter((m): m is TeachingSessionMessage => !!m);
+      messages = [...messages, ...recent];
+    }
+    return { knowledgeState, teachingState, messages };
+  }
+
+  /** 只读状态/归属检查：不读 messages 大列、不水合消息子表（状态轮询等高频读点用）。 */
+  async getByIdLight(sessionId: string): Promise<TeachingSessionRecord | null> {
+    const row = await prisma.teaching_sessions.findUnique({
+      where: { id: sessionId },
+      select: {
+        id: true,
+        userId: true,
+        taskId: true,
+        learningPathId: true,
+        milestoneId: true,
+        subject: true,
+        topic: true,
+        taskType: true,
+        mode: true,
+        status: true,
+        teachingState: true,
+        wrapup: true,
+        advisory: true,
+        startTime: true,
+        endTime: true,
+        duration: true,
+        revision: true,
+        openKey: true,
+        operationId: true,
+        operationKind: true,
+        operationLeaseExpiresAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    if (!row) return null;
+    return mapRecord({ ...row, messages: null, knowledgeState: null });
   }
 
   /**
@@ -361,7 +466,7 @@ export class TeachingSessionRepository {
     sessionId: string,
     userId: string,
     action: AdvisoryResponseAction
-  ): Promise<{ status: 'ok' | 'not_found' | 'no_advisory'; advisory?: Record<string, any> }> {
+  ): Promise<{ status: 'ok' | 'not_found' | 'no_advisory'; advisory?: Record<string, unknown> }> {
     const session = await this.getById(sessionId);
     if (!session || session.userId !== userId) {
       return { status: 'not_found' };
@@ -511,7 +616,7 @@ export class TeachingSessionRepository {
     });
     for (const record of records) {
       const session = await mapRecordHydrated(record, { lazy: true });
-      const artifacts = (session.teachingState as Record<string, any> | null)?.sessionArtifacts;
+      const artifacts = readTeachingStatePatch(session.teachingState)?.sessionArtifacts;
       const finalization = getSessionFinalizationState(session.teachingState);
       if (artifacts?.endReason === 'task-completed' && finalization?.taskCompletion !== 'completed') {
         return session;
@@ -597,14 +702,41 @@ export class TeachingSessionRepository {
   async abandonSessionFinalization(sessionId: string, endReason: string): Promise<TeachingSessionRecord> {
     const current = await prisma.teaching_sessions.findUnique({ where: { id: sessionId } });
     if (!current) throw new Error(`异常闭课失败：会话不存在 ${sessionId}`);
+    // P1-5：迟到的 end_only / beacon 不得把已 completed（或已 abandoned）的会话覆盖成 abandoned。
+    // 幂等返回当前终态，不降级、不递增 revision。
+    if (current.status === 'completed' || current.status === 'abandoned') {
+      return mapRecordHydrated(current, { lazy: true });
+    }
+    // 另一条正常收束/回合仍持有有效操作租约时同样不得抢写（无租约的 finalizing 视为陈旧可收）。
+    const nowDate = simulatedNowOr();
+    const leaseActive = !!current.operationId
+      && !!current.operationLeaseExpiresAt
+      && new Date(current.operationLeaseExpiresAt).getTime() > nowDate.getTime();
+    if (leaseActive) {
+      return mapRecordHydrated(current, { lazy: true });
+    }
     let teachingState: Record<string, unknown> = {};
     try { teachingState = JSON.parse(current.teachingState || '{}') as Record<string, unknown>; } catch { /* 坏 state 按空处理 */ }
-    const mergedTeachingState = JSON.stringify({ ...teachingState, endReason });
+    const artifacts = teachingState.sessionArtifacts && typeof teachingState.sessionArtifacts === 'object' && !Array.isArray(teachingState.sessionArtifacts)
+      ? teachingState.sessionArtifacts as Record<string, unknown>
+      : {};
+    const mergedTeachingState = JSON.stringify({
+      ...teachingState,
+      endReason,
+      // P1-5：读侧（AITeachingCoordinator / teaching-session-end / classroom-flow）统一读
+      // sessionArtifacts.endReason；此前只写顶层 → 读侧永远拿不到弃课理由。
+      sessionArtifacts: { ...artifacts, endReason },
+    });
     const updated = await prisma.teaching_sessions.updateMany({
-      where: { id: sessionId },
+      where: {
+        id: sessionId,
+        status: current.status,
+        revision: current.revision,
+        ...(current.operationId ? { operationId: current.operationId } : { operationId: null }),
+      },
       data: {
         status: 'abandoned',
-        endTime: simulatedNowOr(),
+        endTime: nowDate,
         teachingState: mergedTeachingState,
         operationId: null,
         operationKind: null,
@@ -613,7 +745,19 @@ export class TeachingSessionRepository {
         updatedAt: new Date(),
       },
     });
-    if (updated.count !== 1) throw new Error(`异常闭课落库失败：更新 0 行 ${sessionId}`);
+    if (updated.count !== 1) {
+      const latest = await prisma.teaching_sessions.findUnique({ where: { id: sessionId } });
+      if (!latest) throw new Error(`会话不存在 ${sessionId}`);
+      // 并发中已被正常收束（completed/abandoned）或已有新租约：不覆盖，返回最新状态。
+      if (latest.status === 'completed' || latest.status === 'abandoned') {
+        return mapRecordHydrated(latest, { lazy: true });
+      }
+      if (latest.operationId && latest.operationLeaseExpiresAt
+        && new Date(latest.operationLeaseExpiresAt).getTime() > nowDate.getTime()) {
+        return mapRecordHydrated(latest, { lazy: true });
+      }
+      throw new Error(`异常闭课落库失败：更新 0 行 ${sessionId}`);
+    }
     const session = await prisma.teaching_sessions.findUnique({ where: { id: sessionId } });
     if (!session) throw new Error(`会话不存在 ${sessionId}`);
     return mapRecordHydrated(session, { lazy: true });
@@ -639,16 +783,45 @@ export class TeachingSessionRepository {
     });
   }
 
-  async listByUser(userId: string, limit: number = 50): Promise<TeachingSessionRecord[]> {
+  async listByUser(userId: string, limit: number = 50, statuses?: string[]): Promise<TeachingSessionRecord[]> {
     // 已知限制（L5）：固定 take 50，无分页；历史消息较多的用户只返回最近 50 条。
-    // 完整历史需引入游标/offset 分页，且需同步调整调用方（getSessionHistory / getLatestTaskEvaluation）。
+    // 完整历史需引入游标/offset 分页。
     const records = await prisma.teaching_sessions.findMany({
-      where: { userId },
+      where: {
+        userId,
+        ...(statuses && statuses.length ? { status: { in: statuses } } : {}),
+      },
       orderBy: { startTime: 'desc' },
       take: limit,
     });
+    const sessions = records.map(mapRecord);
+    // 批量水合消息子表：原先逐会话 findMany = N+1（50 会话最多 51 次查询，单连接 SQLite 下排队明显）。
+    const needHydration = sessions.filter((session) => session.messages.length === 0).map((session) => session.id);
+    if (needHydration.length) {
+      const hydrated = await loadTeachingMessagesForIds(needHydration);
+      for (const session of sessions) {
+        if (session.messages.length) continue;
+        const rows = hydrated.get(session.id);
+        if (rows && rows.length) session.messages = rows;
+      }
+    }
+    return sessions;
+  }
 
-    return Promise.all(records.map((record) => mapRecordHydrated(record, { lazy: true })));
+  /** 指定任务下最近一节已完成且带 wrapup 的会话：评估查询直接命中，避免拉取用户全部会话与消息。 */
+  async findLatestCompletedWithWrapup(userId: string, taskId: string): Promise<TeachingSessionRecord | null> {
+    const record = await prisma.teaching_sessions.findFirst({
+      where: { userId, taskId, status: 'completed', wrapup: { not: null } },
+      orderBy: [{ endTime: 'desc' }, { updatedAt: 'desc' }],
+    });
+    if (!record) return null;
+    const session = mapRecord(record);
+    if (session.messages.length === 0) {
+      const hydrated = await loadTeachingMessagesForIds([session.id]);
+      const rows = hydrated.get(session.id);
+      if (rows && rows.length) session.messages = rows;
+    }
+    return session;
   }
 
   async commitTurnState(
@@ -659,7 +832,7 @@ export class TeachingSessionRepository {
       /** 消息快照基线（claim 时侧表行数）：校验一致后仅落 slice(baseCount) 的新增 */
       messagesBaseCount: number;
       knowledgeState: TeachingKnowledgePointState[];
-      teachingState?: Record<string, any> | null;
+      teachingState?: Record<string, unknown> | null;
       taskId?: string;
       userId?: string;
       markTaskInProgress?: boolean;
@@ -673,7 +846,7 @@ export class TeachingSessionRepository {
         idempotencyKey: string;
         /** reserve/takeover 返回的 fencing token：旧 attempt 的迟到结算写 0 行 */
         attemptToken?: string;
-        result: Record<string, any>;
+        result: Record<string, unknown>;
         revision?: number | null;
       } | null;
       /**
@@ -690,10 +863,11 @@ export class TeachingSessionRepository {
     await withTransaction(async (tx) => {
       // 补充槽 materialId 抢救合并（报告 #28）：仅在外发状态存在「待回写的 requested 槽位」时
       // 多读一次当前行走窄合并——等待窗口外零成本；把并发回写的 id 并入本次整包写入。
+      const incomingSupplement = readTeachingStatePatch(payload.teachingState)?.sessionArtifacts?.supplement;
       if (
         payload.teachingState
-        && (payload.teachingState as any)?.sessionArtifacts?.supplement?.status === 'requested'
-        && !(payload.teachingState as any)?.sessionArtifacts?.supplement?.materialId
+        && incomingSupplement?.status === 'requested'
+        && !incomingSupplement.materialId
       ) {
         const currentRow = await tx.teaching_sessions.findUnique({
           where: { id: sessionId },
@@ -790,7 +964,7 @@ export class TeachingSessionRepository {
           operationId,
           idempotencyKey: payload.settlement?.idempotencyKey ?? null,
         },
-      }, tx as any);
+      }, tx as unknown as SessionEventClient);
     });
   }
 
@@ -810,7 +984,7 @@ export class TeachingSessionRepository {
         where: { id: sessionId },
         select: { teachingState: true },
       });
-      const teachingState = parseJsonSafe(row?.teachingState ?? null, null as Record<string, any> | null);
+      const teachingState = parseJsonSafe<TeachingSessionStatePatch | null>(row?.teachingState ?? null, null);
       const slot = teachingState?.sessionArtifacts?.supplement;
       if (!teachingState || !slot || slot.status !== 'requested') return false;
       if (String(slot.requestedAt || '') !== String(request.requestedAt || '')) return false;
@@ -874,7 +1048,7 @@ export class TeachingSessionRepository {
     operationId: string,
     payload: {
       status: string;
-      teachingState?: Record<string, any> | null;
+      teachingState?: Record<string, unknown> | null;
       endTime?: Date | null;
       duration?: number | null;
       clearOpenKey?: boolean;

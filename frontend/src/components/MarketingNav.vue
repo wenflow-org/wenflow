@@ -72,68 +72,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Moon, Sun } from 'lucide-vue-next'
-import { useIsDark } from '@/composables/useIsDark';
-import { applyDocumentTheme, writeTheme } from '@/utils/theme';
-
-const isDark = useIsDark();
-import { useRoute } from 'vue-router'
+import { useMarketingNav } from './useMarketingNav'
 
 const props = defineProps<{ loggedIn: boolean }>()
-
-const route = useRoute()
-const menuOpen = ref(false)
-/* 顶栏只在离开页首后浮出实底：首页/愿景都滚 window */
-const scrolled = ref(false)
-function updateScrolled() {
-  scrolled.value = (window.scrollY || 0) > 4
-}
-
-/* 主题切换：与用户侧唯一事实源同一套读写（v2_theme + 兼容 key），
-   公开页此前没有任何切换入口（原型 wf-pnav 带降噪图标钮） */
-function toggleTheme() {
-  const next = !isDark.value
-  applyDocumentTheme(next ? 'dark' : 'light')
-  writeTheme(next ? 'dark' : 'light')
-}
-
-const primaryPath = computed(() => (props.loggedIn ? '/goal-conversation' : '/register'))
-const secondaryPath = computed(() => (props.loggedIn ? '/dashboard' : '/login'))
-const primaryLabel = computed(() => (props.loggedIn ? '规划新目标' : '从一个问题开始'))
-const secondaryLabel = computed(() => (props.loggedIn ? '回到学习台' : '登录'))
-
-function closeMenu() {
-  menuOpen.value = false
-}
-
-/* 已在首页时点击「首页」→ 平滑回到顶部 */
-function onNavHome() {
-  if (route.path === '/') {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-  closeMenu()
-}
-
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && menuOpen.value) closeMenu()
-}
-
-watch(menuOpen, (open) => {
-  document.body.style.overflow = open ? 'hidden' : ''
-})
-
-onMounted(() => {
-  window.addEventListener('keydown', onKeydown)
-  window.addEventListener('scroll', updateScrolled, { passive: true })
-  updateScrolled()
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', onKeydown)
-  window.removeEventListener('scroll', updateScrolled)
-  document.body.style.overflow = ''
-})
+const {
+  isDark, route, menuOpen, scrolled, toggleTheme,
+  primaryPath, secondaryPath, primaryLabel, secondaryLabel, closeMenu, onNavHome,
+} = useMarketingNav(props)
 </script>
 
 <style scoped>
@@ -151,11 +97,13 @@ onUnmounted(() => {
   --burger-bg: var(--surface);
   --drawer-bg: var(--surface);
   --link-row-bg: color-mix(in srgb, var(--blue) 6%, transparent);
-  --ease: var(--mk-ease-out);
+  --ease: var(--wf-ease-out);
   [data-theme='dark'] & {
     --link-row-bg: color-mix(in srgb, var(--blue) 8%, transparent);
   }
-  /* 与学习端同一套壳：页首透明、滚动后实底；只有中间导航组进白胶囊，
+  /* 与学习端同一套壳：页首透明、滚动后实底；中间导航组是紧凑分段器
+     （2026-12-16 设计契约首批：外轨 12px / 项 8px / 高约 36px；这是全站顶栏品牌导航，
+     非页内二级导航，保留三区居中布局与既有 shadow，不改左对齐），
      logo/操作仍贴正文左右轴线（shell 与首页/愿景正文同宽）。 */
   position: sticky;
   top: 0;
@@ -194,7 +142,7 @@ onUnmounted(() => {
   justify-self: start;
   display: inline-flex;
   align-items: center;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
 }
 .mknav__logo img {
   height: 44px;
@@ -205,16 +153,21 @@ onUnmounted(() => {
   justify-self: center;
   display: flex;
   gap: 2px;
-  padding: 4px;
+  /* 高约 36px = 30px 项 + 2px 上下内衬 + 1px 上下边框；外轨 12px、分段项 8px */
+  padding: 2px;
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-lg);
   box-shadow: var(--wf-shadow-raised);
 }
 .mknav__link {
-  padding: 9px 14px;
-  /* 外层是白胶囊，内层选中态也用 pill，避免「胶囊里再套圆角方块」的层级噪音 */
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约首批：页内导航项 8px（外轨 12px），不再用 pill */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 14px;
+  border-radius: var(--wf-radius-md);
   font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
@@ -244,7 +197,7 @@ onUnmounted(() => {
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -262,9 +215,11 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: var(--mk-radius-pill);
+  --mk-nav-btn-h: 44px; --mk-nav-btn-px: 18px;
+  min-height: var(--mk-nav-btn-h);
+  padding: 0 var(--mk-nav-btn-px);
+  /* 2026-12-16 设计契约首批：顶栏 CTA 走控件档 8px（原 pill），高度/内边距/字号不变 */
+  border-radius: var(--wf-radius-md);
   font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 800;
   text-decoration: none;
@@ -287,6 +242,9 @@ onUnmounted(() => {
 .mknav__btn--primary {
   color: var(--wf-text-on-primary);
   background: var(--blue);
+  /* 光学补偿：实心蓝视觉外扩；主 CTA 比同排描边钮矮/窄一档（相对约 8% 高、6% 宽），按断点变量自动缩放 */
+  min-height: calc(var(--mk-nav-btn-h) - 3px);
+  padding-inline: calc(var(--mk-nav-btn-px) - 3px);
 }
 /* 悬停改用 darker 蓝档（--blue-deep 即 --wf-color-primary-dark），不给投影 */
 .mknav__btn--primary:hover {
@@ -296,8 +254,7 @@ onUnmounted(() => {
    否则会和中间导航的当前选中态撞脸（2026-11-30 用户走查）。 */
 @media (min-width: 1024px) {
   .mknav__acts .mknav__btn {
-    min-height: 38px;
-    padding: 0 14px;
+    --mk-nav-btn-h: 38px; --mk-nav-btn-px: 14px;
     font-size: calc(14px * var(--mk-fs-scale));
   }
 }
@@ -316,7 +273,7 @@ onUnmounted(() => {
   width: 42px;
   height: 42px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--burger-bg);
   cursor: pointer;
   transition: background 0.18s var(--ease), border-color 0.18s var(--ease);
@@ -335,7 +292,7 @@ onUnmounted(() => {
   height: 2px;
   margin: 4px auto;
   background: var(--ink);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   transition: transform 0.28s var(--ease), opacity 0.2s var(--ease);
 }
 .mknav__burger--open span:nth-child(1) {
@@ -402,7 +359,7 @@ onUnmounted(() => {
     gap: var(--wf-space-2);
     margin: 0 auto;
     padding: 16px;
-    border-radius: var(--mk-radius-xl);
+    border-radius: var(--wf-radius-xl);
     background: var(--drawer-bg);
     border: 1px solid var(--line);
     /* 悬浮抽屉：投影对齐中性 overlay 档（--wf-shadow-overlay），去掉原先自定的 4 档阴影值 */
@@ -410,7 +367,7 @@ onUnmounted(() => {
   }
   .mknav__drawer a:not(.mknav__btn) {
     padding: 12px;
-    border-radius: var(--mk-radius-xl);
+    border-radius: var(--wf-radius-xl);
     text-decoration: none;
     color: var(--ink);
     font-weight: 700;
@@ -423,6 +380,7 @@ onUnmounted(() => {
   /* 两颗 CTA 并排各占半格：次级 ghost 在左、主 primary 在右（与页头同序） */
   .mknav__cta-row {
     display: grid;
+    align-items: center;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--wf-space-2);
   }
@@ -442,8 +400,7 @@ onUnmounted(() => {
     gap: var(--wf-space-2);
   }
   .mknav__btn {
-    min-height: 40px;
-    padding: 0 14px;
+    --mk-nav-btn-h: 40px; --mk-nav-btn-px: 14px;
     font-size: calc(14px * var(--mk-fs-scale));
   }
 }
@@ -488,8 +445,7 @@ onUnmounted(() => {
     padding: 10px 18px;
   }
   .mknav__btn {
-    min-height: 48px;
-    padding: 0 20px;
+    --mk-nav-btn-h: 48px; --mk-nav-btn-px: 20px;
     font-size: calc(16px * var(--mk-fs-scale));
   }
 }

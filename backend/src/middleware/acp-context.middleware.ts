@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { RequestContext, SourceEntry, requestContextStorage } from '../gateway/api-gateway/context';
+import { RequestContext, SourceEntry, requestContextStorage } from '../core/request-context';
 
 /**
  * ACP (Agent Call Protocol) 上下文中间件
@@ -43,10 +43,11 @@ export const acpContextMiddleware = (defaultSourceEntry: SourceEntry) => {
     res.once?.('close', abort);
 
     const traceId = req.headers['x-trace-id'] as string || generateTraceId();
+    const acpReq = req as Request & { agentId?: string; action?: string };
     const context: RequestContext = {
-      userId: (req as any).user?.userId,
-      agentId: (req as any).agentId,
-      action: (req as any).action,
+      userId: req.user?.userId,
+      agentId: acpReq.agentId,
+      action: acpReq.action,
       sourceEntry,
       traceId,
       callerAgent: req.headers['x-caller-agent'] as string,

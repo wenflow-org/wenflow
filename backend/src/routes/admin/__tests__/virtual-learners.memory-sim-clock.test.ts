@@ -25,7 +25,7 @@ jest.mock('../../../config/database', () => ({
     memory_traces: { findMany: tracesFindMany },
   },
 }))
-jest.mock('../../../services/virtual-lab-settings.service', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-lab-settings.service', () => ({
   getVirtualLabSettings: jest.fn(),
   DEFAULT_VIRTUAL_LAB_SETTINGS: {
     dateSimulation: {
@@ -40,22 +40,23 @@ jest.mock('../../../services/virtual-lab-settings.service', () => ({
     },
   },
 }))
-jest.mock('../../../virtual-lab/learner-memory', () => ({
+jest.mock('../../../modules/virtual-lab/learner-memory', () => ({
   buildLearnerMemorySnapshot: (userId: string, options: unknown) => buildLearnerMemorySnapshot(userId, options),
 }))
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() },
 }))
 
-import { registerProjectionRoutes } from '../virtual-learners.projections'
-import { getVirtualLabSettings } from '../../../services/virtual-lab-settings.service'
+import { registerProjectionRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.projections'
+import { getVirtualLabSettings } from '../../../modules/virtual-lab/services/virtual-lab-settings.service'
 
 interface RouteLayer {
   route?: { path?: string; methods?: Record<string, boolean | undefined>; stack: Array<{ handle: (req: unknown, res: unknown, next: unknown) => unknown }> }
 }
 
-function getRouteHandler(router: { stack: RouteLayer[] }, path: string, method: string) {
-  const layer = router.stack.find(
+function getRouteHandler(router: unknown, path: string, method: string) {
+  const layers = (router as { stack: RouteLayer[] }).stack
+  const layer = layers.find(
     (item) => item.route?.path === path && item.route?.methods?.[method]
   )
   if (!layer || !layer.route) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
@@ -173,7 +174,7 @@ describe('GET /:id/memory 的实例模拟钟口径（M-16）', () => {
     expect(call[1].limit).toBe(12)
     expect(call[1].now).toBeUndefined()
     // asOf 回落真实墙钟（ISO 可解析即视为现行为）
-    expect(Number.isNaN(new Date(res.body?.data?.asOf).getTime())).toBe(false)
+    expect(Number.isNaN(new Date(String(res.body?.data?.asOf)).getTime())).toBe(false)
   })
 
   it('会话无钟但画像级 clock 启用 → 画像级生效（session > profile > settings 链路）', async () => {

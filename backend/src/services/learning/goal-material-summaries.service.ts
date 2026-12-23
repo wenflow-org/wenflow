@@ -56,6 +56,11 @@ export interface GoalMaterialSummaryOptions {
    * 全部标 selectedForPath=true；不提供（undefined）=存量自动排序语义。
    */
   materialIds?: string[];
+  /**
+   * 开放专题包归属键（2026-12-07）：专题资料在 `topic-<packId>` 目录。
+   * 提供时把该目录的记录并入候选池（账号自己的资料优先，同 id 不重复）。
+   */
+  topicOwnerKey?: string;
 }
 
 interface GoalMaterialRankCacheEntry {
@@ -197,6 +202,17 @@ export async function collectGoalUploadedMaterialSummaries(
     // records 入参，避免它内部再读一遍盘。
     const records = listMaterials(id);
     const pool = records.filter((record) => record.origin !== 'web');
+    // 专题包资料池并入（2026-12-07）：专题记录在 `topic-<packId>` 目录，
+    // 同 id 以账号自己的记录为准（不重复、不覆盖）。
+    const topicOwner = typeof options?.topicOwnerKey === 'string' ? options.topicOwnerKey.trim() : '';
+    if (topicOwner) {
+      const known = new Set(pool.map((record) => record.id));
+      for (const record of listMaterials(topicOwner)) {
+        if (record.origin === 'web' || known.has(record.id)) continue;
+        known.add(record.id);
+        pool.push(record);
+      }
+    }
     if (pool.length === 0) return [];
 
     const conversationId = typeof options?.conversationId === 'string' ? options.conversationId.trim() : '';

@@ -2,12 +2,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import type { OrchestrationStage } from '../field-routing/orchestration-file';
-import type { FieldRoutingFullSyncReport } from '../field-routing-bootstrap.service';
+import type { FieldRoutingFullSyncReport } from '../field-routing/field-routing-bootstrap.service';
 import type { CoreAgentPromptEnsureResult } from '../prompt-manifest/seed-core-agent-prompts';
 import {
   PromptHotReloadService,
   type PromptHotReloadDeps,
-} from '../prompt-hot-reload.service';
+} from '../prompt-lab/prompt-hot-reload.service';
 
 function makeStage(stage: string): OrchestrationStage {
   return {
@@ -60,16 +60,18 @@ describe('PromptHotReloadService', () => {
   });
 
   function createMockDeps(overrides: Partial<PromptHotReloadDeps> = {}) {
-    const deps: jest.Mocked<PromptHotReloadDeps> = {
+    // jest.fn 的返回类型与 jest.Mocked 的 MockInstance 交叉类型在 @types/jest 29 下不能直接匹配，
+    // 用断言收敛；依赖签名仍由 PromptHotReloadDeps 约束（构造器入参）。
+    const deps = {
       syncPrompts: jest.fn(async () => makeSyncResult()),
       loadOrchestration: jest.fn(() => [makeStage('goal'), makeStage('teaching')]),
-      syncStage: jest.fn(async (stage) => makeStageReport(stage.stage)),
+      syncStage: jest.fn(async (stage: OrchestrationStage) => makeStageReport(stage.stage)),
       clearYamlCache: jest.fn(),
       clearPromptCache: jest.fn(),
       clearAllPromptCaches: jest.fn(),
       clearRoutingCache: jest.fn(),
       ...overrides,
-    };
+    } as unknown as jest.Mocked<PromptHotReloadDeps>;
     return deps;
   }
 

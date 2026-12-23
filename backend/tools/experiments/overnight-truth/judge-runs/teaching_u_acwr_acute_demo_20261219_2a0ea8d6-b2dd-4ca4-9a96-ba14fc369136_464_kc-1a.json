@@ -1,0 +1,63 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136:464:kc-1a",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_2a0ea8d6-b2dd-4ca4-9a96-ba14fc369136",
+  "messageId": 464,
+  "kcId": "kc-1a",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:16:50.824Z",
+  "a": {
+    "ok": true,
+    "ms": 5264,
+    "model": "DeepSeek-V4.1-Flash-1214",
+    "rawCandidates": [
+      {
+        "messageId": 466,
+        "quoteText": "k=2，(2,4)=2×(1,2)",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "near",
+        "independence": "cued",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 466,
+        "quoteText": "系数为负箭头反向，系数0不参与",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.6
+      }
+    ],
+    "validated": [],
+    "rejected": [],
+    "outOfUnit": [
+      {
+        "messageId": 466,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "quoteText": "k=2，(2,4)=2×(1,2)"
+      },
+      {
+        "messageId": 466,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "quoteText": "系数为负箭头反向，系数0不参与"
+      }
+    ]
+  },
+  "b": {
+    "ok": true,
+    "ms": 3479,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[]}",
+    "rawCandidates": [],
+    "validated": [],
+    "rejected": [],
+    "outOfUnit": []
+  }
+}

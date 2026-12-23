@@ -37,7 +37,7 @@ describe('runtime network policy service', () => {
       allowPrivateNetwork: null,
       privateNetworkHosts: null
     })
-    const service = require('../runtime-network-policy.service')
+    const service = require('../security/runtime-network-policy.service')
 
     const policy = await service.refreshRuntimeNetworkPolicy()
 
@@ -50,7 +50,7 @@ describe('runtime network policy service', () => {
 
   it('保存后立即更新运行时快照', async () => {
     upsert.mockResolvedValue({})
-    const service = require('../runtime-network-policy.service')
+    const service = require('../security/runtime-network-policy.service')
 
     const policy = await service.updateRuntimeNetworkPolicy({
       adminAccessMode: 'loopback',
@@ -71,7 +71,7 @@ describe('runtime network policy service', () => {
   })
 
   it('production 门禁：applyProductionAccessGuard 仅在生产降级 any', () => {
-    const service = require('../runtime-network-policy.service')
+    const service = require('../security/runtime-network-policy.service')
     expect(service.applyProductionAccessGuard('any', true)).toBe('private')
     expect(service.applyProductionAccessGuard('any', false)).toBe('any')
     expect(service.applyProductionAccessGuard('private', true)).toBe('private')
@@ -86,7 +86,7 @@ describe('runtime network policy service', () => {
       allowPrivateNetwork: true,
       privateNetworkHosts: null
     })
-    const service = require('../runtime-network-policy.service')
+    const service = require('../security/runtime-network-policy.service')
 
     const policy = await service.refreshRuntimeNetworkPolicy()
 
@@ -102,7 +102,7 @@ describe('runtime network policy service', () => {
       allowPrivateNetwork: true,
       privateNetworkHosts: null
     })
-    const service = require('../runtime-network-policy.service')
+    const service = require('../security/runtime-network-policy.service')
 
     const policy = await service.refreshRuntimeNetworkPolicy()
 

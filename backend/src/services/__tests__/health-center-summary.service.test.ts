@@ -13,16 +13,16 @@ import {
   buildHealthCenterSummaryReport,
   getHealthCenterSummaryReport,
   resetHealthCenterSummaryCache,
-} from '../health-center-summary.service';
+} from '../platform/health-center-summary.service';
 import {
   buildHealthCenterReport,
   collectHealthCenterScan,
   type HealthCenterDbAdapter,
-} from '../health-center.service';
-import { runSkillReadinessChecks } from '../skills-readiness.service';
+} from '../platform/health-center.service';
+import { runSkillReadinessChecks, type SkillsReadinessQueryAdapter } from '../skill-registry/skills-readiness.service';
 import { getSkillCompletion } from '../skill-registry/skill-completion.service';
 import { loadSkillsBookRaw } from '../skill-registry/skills-file';
-import { listRawManifestEntries } from '../agent-manifest.service';
+import { listRawManifestEntries } from '../agents/agent-manifest.service';
 
 jest.mock('../../skills/degradation-telemetry', () => ({
   readDegradationEvents: jest.fn(async () => []),
@@ -39,6 +39,11 @@ const EMPTY_DB: HealthCenterDbAdapter = {
   agent_field_routings: { findMany: jest.fn().mockResolvedValue([]) },
   node_config_changes: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
   prompt_call_logs: { findMany: jest.fn().mockResolvedValue([]) },
+};
+
+const EMPTY_READINESS_DB: SkillsReadinessQueryAdapter = {
+  agent_prompts: { findMany: jest.fn().mockResolvedValue([]) },
+  skill_registrations: { findMany: jest.fn().mockResolvedValue([]) },
 };
 
 beforeEach(() => {
@@ -115,7 +120,7 @@ describe('巡检聚合（health-center/summary）', () => {
   it('与现有端点一致：reconciliation 与 /skills/readiness 同源计数一致', async () => {
     const [summary, readiness] = await Promise.all([
       buildHealthCenterSummaryReport(EMPTY_DB),
-      runSkillReadinessChecks(EMPTY_DB as any),
+      runSkillReadinessChecks(EMPTY_READINESS_DB),
     ]);
 
     expect(summary.reconciliation.missingRegistration).toBe(readiness.checks.W2.missingRegistration.length);
@@ -126,6 +131,13 @@ describe('巡检聚合（health-center/summary）', () => {
     expect(summary.reconciliation.unwired).toBe(
       readiness.checks.W3.stepWithoutBook.length + readiness.checks.W3.bookWithoutStep.length,
     );
+    /* 2026-12-18：技能核查页签从健康中心移出后，W1/W2/W3 的异常必须都能在健康检查行定位。
+       count 取 readiness.items 全量（W1 = missingActive + zombieActive；W2 = missingRegistration +
+       zombieRegistration；W3 = stepWithoutBook + bookWithoutStep），不能沿用只统计可定位子集的旧口径。 */
+    const healthById = new Map(summary.health.items.map((item) => [item.id, item]));
+    expect(healthById.get('w1-active')!.count).toBe(readiness.checks.W1.items.length);
+    expect(healthById.get('w2-registration')!.count).toBe(readiness.checks.W2.items.length);
+    expect(healthById.get('w3-wiring')!.count).toBe(readiness.checks.W3.items.length);
   });
 
   it('漂移摘要与健康清单对应项 count 一致（同一检测口径）', async () => {
@@ -227,6 +239,23 @@ describe('巡检聚合（health-center/summary）', () => {
     expect(Object.values(report.completion.distribution).every((n) => n === 0)).toBe(true);
     expect(report.completion.live).toBe(0);
     expect(report.global).toEqual({ total: 0, aux: 0, mainline: 0, handlerOnly: 0, abnormalSkills: 0 });
+  });
+
+  it('运行时漂移有读数 → 计入 abnormal（「检查异常」KPI / 「只看异常」同口径）', async () => {
+    const db: HealthCenterDbAdapter = {
+      ...EMPTY_DB,
+      prompt_call_logs: { findMany: jest.fn().mockResolvedValue([{ agentId: 'skill:goal-conversation', createdAt: new Date() }]) },
+    };
+    const report = await buildHealthCenterSummaryReport(db);
+    const runtime = report.health.items.find((i) => i.id === 'runtime-prompt')!;
+    expect(runtime.severity).toBe('warn');
+    expect(runtime.status).toBe('observed');
+    expect(runtime.count).toBe(1);
+    expect(report.drift.runtime).toBe(1);
+    expect(report.health.abnormal).toBe(
+      report.health.items.filter((i) => i.severity === 'error' || i.severity === 'warn' || i.status === 'unavailable').length,
+    );
+    expect(report.health.abnormal).toBeGreaterThanOrEqual(1);
   });
 
   it('缓存：60s 内复用同一对象，skipCache 强制重算', async () => {

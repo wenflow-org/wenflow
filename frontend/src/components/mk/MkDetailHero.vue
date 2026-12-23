@@ -75,6 +75,10 @@ defineProps<{ avatar?: string; title: string; sub?: string; desc?: string; tone?
   letter-spacing: -0.01em;
   color: var(--mk-ink);
   line-height: 1.25;
+  /* MOBILE360-BC-03（2026-12-19 360 走查）：窄屏平衡两行并启用中文分词断行，
+     避免「泛 / 型」这类词中被 24px 标题硬切；宽屏单行不受影响。 */
+  text-wrap: balance;
+  word-break: auto-phrase;
 }
 .mk-hero__sub {
   margin: 0;

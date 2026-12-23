@@ -22,6 +22,13 @@ import { maskFigureAnswers, stripInLessonAnnotations } from './teaching-visual.s
 import { applyBoardIntent, describeIntentForTeacher, guardTitleAgainstContent, type BoardIntent } from './board-intent';
 import { describeMatrixRows, isDegenerateMatrixFigure } from './board-lesson';
 import { protectBoardAgainstAnswers, type BoardAnswerSource } from './board-answer-leak';
+import {
+  deriveBoardFacts,
+  renderKnowledgeCanvasSvg,
+  validateKnowledgeCanvas,
+  type KnowledgeCanvasBoardFacts,
+  type KnowledgeCanvasV1,
+} from '../../core/knowledge-canvas';
 
 /** 白板阶段：搭骨架（提问态）→ 等待学生（仍提问态）→ 揭晓（完整态） */
 export type BoardStage = 'setup' | 'awaiting' | 'revealed';
@@ -39,6 +46,21 @@ export type BoardStage = 'setup' | 'awaiting' | 'revealed';
  * 后者才需要遮蔽。两者共用一个渲染器、共用一块板，只是 `conceal` 不同。
  */
 export type BoardConcealMode = 'none' | 'takeaway' | 'full';
+
+/** D2 patch 历史条目（存在 figure.patchHistory，随 board 一起落 sessionArtifacts）。 */
+export interface BoardPatchHistoryEntry {
+  patchId: string;
+  eventId: string;
+  kind: string;
+  targetId: string;
+  basePatchSeq: number;
+  patchSeq: number;
+  baseSkeletonHash: string;
+  changedNodeIds: string[];
+  changedAnchorIds: string[];
+  turnIndex?: number;
+  at?: string;
+}
 
 export interface BoardFigureState {
   /** 图型（与 render.ts 的 kind 同一套） */
@@ -58,6 +80,13 @@ export interface BoardFigureState {
   stage: BoardStage;
   /** 老师本轮指向的锚点（行/帧/节点），前端据此高亮；null 表示不指 */
   focusId?: string | null;
+  /**
+   * typed knowledge-canvas 的确定性 facts（只读；由 spec 派生，不读模型自写 visualSummary）。
+   * 仅当前板是合法 typed knowledge-canvas 时存在；不写证据、不计分。
+   */
+  facts?: KnowledgeCanvasBoardFacts | null;
+  /** typed knowledge-canvas 的 evidence patch 历史（幂等 + 每课 ≤6 / 回合间隔频控用；见 board-controller）。 */
+  patchHistory?: BoardPatchHistoryEntry[];
 }
 
 export interface BoardState {
@@ -205,14 +234,25 @@ export function deriveBoardFigure(
     } = figure as Record<string, unknown>;
     Object.assign(rawSpec, topLevel);
   }
-  const isVisualCanvas = String(deReviewed.kind ?? '') === 'visual-canvas';
-  const fullSpec = isVisualCanvas ? rawSpec : guardTitleAgainstContent(rawSpec);
-  const hiddenTakeaway = isVisualCanvas ? null : extractHiddenConclusion({ kind: deReviewed.kind, spec: fullSpec });
+  const kind = String(deReviewed.kind ?? '');
+  // typed knowledge-canvas（board.md D1）：spec 里带合法 knowledge-canvas/v1（或 kind 本身即 knowledge-canvas）
+  // → summary/facts 全部由 deriveBoardFacts 派生，不读模型自写的 visualSummary / interactive。
+  // typed spec 无效 → 忽略它、按普通板处理（语义层坏 = fail-open，不发明 facts）。
+  const typedCanvas = readTypedKnowledgeCanvas(kind, rawSpec);
+  const typedFacts = typedCanvas ? deriveBoardFacts(typedCanvas) : null;
+  if (typedFacts) {
+    rawSpec.visualSummary = typedFacts.summary;
+    rawSpec.interactive = false;
+  }
+  const isVisualCanvas = kind === 'visual-canvas';
+  const isTypedBoard = typedFacts !== null;
+  const fullSpec = isVisualCanvas || isTypedBoard ? rawSpec : guardTitleAgainstContent(rawSpec);
+  const hiddenTakeaway = isVisualCanvas || isTypedBoard ? null : extractHiddenConclusion({ kind: deReviewed.kind, spec: fullSpec });
 
   // 减负模式（none / takeaway）：材料、步骤、副标注一律照发——它们正是替学生省力的部分
   // 旧口径（full）：挖答案位 + 撤副标注 + 藏结论，供「检索练习」用
   let maskedSpec: Record<string, unknown>;
-  if (isVisualCanvas) {
+  if (isVisualCanvas || isTypedBoard) {
     maskedSpec = { ...fullSpec };
   } else if (conceal === 'none' || conceal === 'takeaway') {
     maskedSpec = prunePlaceholderRows({ ...fullSpec });
@@ -250,6 +290,58 @@ export function deriveBoardFigure(
     intent,
     stage: slots > 0 ? 'setup' : 'revealed',
     focusId: null,
+    ...(typedFacts ? { facts: typedFacts } : {}),
+  };
+}
+
+/** 从 board spec 读取 typed knowledge-canvas（kind=knowledge-canvas 本身，或 visual-canvas.spec.knowledgeCanvas）。 */
+function readTypedKnowledgeCanvas(kind: string, spec: Record<string, unknown>): KnowledgeCanvasV1 | null {
+  const candidate = kind === 'knowledge-canvas' ? spec : spec.knowledgeCanvas;
+  if (candidate === undefined || candidate === null) return null;
+  const checked = validateKnowledgeCanvas(candidate);
+  return checked.ok ? checked.canvas : null;
+}
+
+/** 从当前 BoardState 取 typed knowledge-canvas（无/非法 → null；legacy 板返回 null）。 */
+export function knowledgeCanvasFromBoard(board: BoardState | null | undefined): KnowledgeCanvasV1 | null {
+  const figure = board?.figure;
+  if (!figure) return null;
+  return readTypedKnowledgeCanvas(figure.kind, (figure.maskedSpec ?? {}) as Record<string, unknown>);
+}
+
+/**
+ * D2：把 patch 后的 typed canvas 落回 BoardState（纯函数）。
+ * 重新派生 facts、重渲染确定性 html（否则学生看到的还是旧板）、revision+1、追加 patchHistory。
+ * canvas 非法或 board 无 figure → null（调用方 fail-open 保持旧板）。
+ */
+export function applyTypedCanvasPatchToBoard(
+  board: BoardState,
+  canvas: KnowledgeCanvasV1,
+  record?: BoardPatchHistoryEntry | null,
+): BoardState | null {
+  const figure = board.figure;
+  if (!figure) return null;
+  const checked = validateKnowledgeCanvas(canvas);
+  if (checked.ok === false) return null;
+  const nextCanvas = checked.canvas;
+  const facts = deriveBoardFacts(nextCanvas);
+  const html = renderKnowledgeCanvasSvg(nextCanvas);
+  const nextSpecPatch = {
+    knowledgeCanvas: nextCanvas,
+    visualSummary: facts.summary,
+    interactive: false,
+    html,
+  };
+  return {
+    ...board,
+    revision: board.revision + 1,
+    figure: {
+      ...figure,
+      fullSpec: { ...figure.fullSpec, ...nextSpecPatch },
+      maskedSpec: { ...figure.maskedSpec, ...nextSpecPatch },
+      facts,
+      ...(record ? { patchHistory: [...(figure.patchHistory ?? []), record] } : {}),
+    },
   };
 }
 
@@ -531,9 +623,16 @@ export function boardReachesStudent(board: BoardState | null | undefined): boole
  */
 export function boardPromptInputForTeacher(
   board: BoardState | null | undefined,
-): { boardContext: string; boardPresent: boolean } {
+): { boardContext: string; boardPresent: boolean; boardFacts?: KnowledgeCanvasBoardFacts; boardRevision?: number } {
   const onScreen = boardReachesStudent(board) ? board : null;
-  return { boardContext: describeBoardForTeacher(onScreen), boardPresent: !!onScreen };
+  const facts = onScreen?.figure?.facts ?? null;
+  return {
+    boardContext: describeBoardForTeacher(onScreen),
+    boardPresent: !!onScreen,
+    // typed 板：把同一份 facts 一并注入 turnInput（Object.assign），供 teaching-turn 指板 guard 做
+    // 「回复里的结构指代是否在 facts 里存在」的引用校验；不进 prompt 载荷（buildPromptInput 白名单）。
+    ...(onScreen && facts ? { boardFacts: facts, boardRevision: onScreen.revision } : {}),
+  };
 }
 
 /**
@@ -551,6 +650,18 @@ export function describeBoardSchemaForTicket(
   const head = title ? `「${title}」` : '';
   const labels = (value: unknown) =>
     Array.isArray(value) ? value.map((item) => String(item ?? '').trim()).filter(Boolean) : [];
+
+  const typed = readTypedKnowledgeCanvas(String(figure?.kind ?? ''), spec);
+  if (typed) {
+    const facts = deriveBoardFacts(typed);
+    const parts = [`本课白板是知识画布「${facts.title}」（骨架 ${facts.skeleton.kind}）`];
+    const nodeLabels = facts.nodes.map((n) => n.label).filter(Boolean);
+    if (nodeLabels.length) parts.push(`节点（逐字）= ${nodeLabels.join(' / ')}`);
+    if (facts.axisPoints?.axes.length) {
+      parts.push(`轴（逐字）= ${facts.axisPoints.axes.map((a, i) => `第${i + 1}条：${a.left.label}↔${a.right.label}`).join(' / ')}`);
+    }
+    return parts.join('；');
+  }
 
   if (figure?.kind === 'matrix') {
     const cols = labels(spec.colLabels);
@@ -612,6 +723,8 @@ export const BOARD_CONTEXT_AUTHORITY_BOUNDARY =
 
 /** visual-canvas 的画面描述标签：与事实源声明分开，避免教师把视图描述当结论 */
 export const BOARD_VISUAL_SUMMARY_LABEL = '画面结构（视图描述，不是事实源）';
+/** typed knowledge-canvas 的板面事实标签：与 legacy visualSummary 区分（facts 才是派生源）。 */
+export const BOARD_TYPED_FACTS_LABEL = '板面事实（由 knowledge-canvas/v1 确定性派生，不是事实源）';
 
 /**
  * 给老师的白板描述。`board` 为 null（本任务从未生成过板书）时返回那句正向的
@@ -624,7 +737,13 @@ export function describeBoardForTeacher(board: BoardState | null | undefined): s
   if (!f) return '【白板】本任务暂无板书。请纯用语言推进，不要提及或假设任何图。';
 
   const spec = visibleSpec(f);
-  const title = typeof spec.title === 'string' && spec.title.trim() ? spec.title.trim() : '';
+  // typed 板：facts 以 BoardFigureState 上存的那份为准；旧会话没存 facts 时从 spec 现派生（同源）。
+  const facts = f.facts
+    ?? (() => {
+      const typed = readTypedKnowledgeCanvas(f.kind, spec);
+      return typed ? deriveBoardFacts(typed) : null;
+    })();
+  const title = facts?.title || (typeof spec.title === 'string' && spec.title.trim() ? spec.title.trim() : '');
   const stageCN =
     f.conceal !== 'full'
       ? '完整板书'
@@ -638,13 +757,17 @@ export function describeBoardForTeacher(board: BoardState | null | undefined): s
     BOARD_CONTEXT_AUTHORITY_BOUNDARY,
   ];
 
-  const perKind = describeByKind(f.kind, spec);
-  if (perKind.length) lines.push(...perKind);
-  else {
+  if (facts) {
+    lines.push(...describeTypedBoardFacts(facts));
+  } else {
+    const perKind = describeByKind(f.kind, spec);
+    if (perKind.length) lines.push(...perKind);
+    else {
     const refs: TextRef[] = [];
     collectText(spec, '', refs);
     const texts = refs.map((r) => (isBlankSlot(r.text) ? '（空槽）' : r.text)).filter(Boolean).slice(0, 14);
     if (texts.length) lines.push(`板上文字（按顺序）：${texts.join(' / ')}`);
+    }
   }
 
   // 结论到底在不在板上，以「实际下发的那份 spec」为准——意图收口后可能被撤掉
@@ -663,6 +786,13 @@ export function describeBoardForTeacher(board: BoardState | null | undefined): s
         ? `共 ${f.slots} 个空槽待学生补。规则：只谈板上已有的内容与空槽，不要替学生补空槽，不要描述图的画法。`
         : '规则：只谈板上已有的内容，不要描述图的画法。',
     );
+  } else if (facts) {
+    lines.push(
+      '规则（typed knowledge-canvas）：板面由 knowledge-canvas/v1 确定性 SVG 渲染（轴/端点/点/关系/锚点），'
+        + '以上「板面事实」是唯一可指称清单。只允许指称上面列出的：第 N 条轴、轴名/端点名、点标签与 chips、关系、层、锚点；'
+        + '上面没有列出的元素（如不存在的行/轴号/端点/连线/拖动控件/左右侧）一律不要说；'
+        + '讲解讲的是「为什么、怎么判」，不要用文字复述整板，也不要描述图的画法。',
+    );
   } else {
     lines.push(
       '规则（减负模式）：板面已经把背景、数据与结构完整摆出来了，它就是学生的外部工作记忆。' +
@@ -677,6 +807,32 @@ export function describeBoardForTeacher(board: BoardState | null | undefined): s
   }
   if (f.intent) lines.push(describeIntentForTeacher(f.intent));
   return lines.join('\n');
+}
+
+function describeTypedBoardFacts(facts: KnowledgeCanvasBoardFacts): string[] {
+  const out: string[] = [];
+  out.push(`${BOARD_TYPED_FACTS_LABEL}：${facts.summary}`);
+  out.push(`- 骨架：${facts.skeleton.kind}${facts.skeleton.frozen ? '（已冻结，只增不改）' : ''}`);
+  const nodeLabel = new Map(facts.nodes.map((n) => [n.id, n.label]));
+  out.push(`- 节点（${facts.nodes.length}）：${facts.nodes.map((n) => `${n.label}（${n.role}/${n.status}${n.truthCardRef ? `，依据 ${n.truthCardRef}` : ''}）`).join('、') || '无'}`);
+  out.push(`- 关系（${facts.edges.length}）：${facts.edges.map((e) => `${nodeLabel.get(e.from) ?? e.from} —${e.relation}→ ${nodeLabel.get(e.to) ?? e.to}`).join('；') || '无'}`);
+  if (facts.axisPoints) {
+    facts.axisPoints.axes.forEach((axis, i) => {
+      const pts = axis.points.map((p) => `${p.label}（${p.side === 'left' ? '左' : '右'}侧，x=${Math.round(p.x * 100)}%，chip=「${p.chip}」）`).join('、');
+      out.push(`- 第 ${i + 1} 条轴：「${axis.left.label}」（左端）↔「${axis.right.label}」（右端）${pts ? `；轴上的点：${pts}` : '；轴上暂无点'}`);
+    });
+    out.push(`- 点侧：左侧点 x=10–15%，右侧点 x=85–90%（由 side 派生，点侧与 chip 一致：${facts.axisPoints.points.map((p) => `${p.label}[${p.chips.join('/')}]`).join('、') || '暂无'}）`);
+  }
+  const layerKeys = (Object.keys(facts.layers) as Array<keyof typeof facts.layers>).filter((k) => facts.layers[k]);
+  out.push(`- 层：${layerKeys.join('、') || '无'}`);
+  out.push(facts.evidenceAnchors.length
+    ? `- 证据锚点（view-only，不计分）：${facts.evidenceAnchors.map((a, i) => `${i + 1}. ${a.quote ? `「${a.quote}」` : a.anchorId}${typeof a.turn === 'number' ? `（T${a.turn}）` : ''}`).join('；')}`
+    : '- 证据锚点：无');
+  if (facts.misconceptions.length) {
+    out.push(`- 误解层：${facts.misconceptions.map((m) => `${m.id}（${m.status}${m.truthCardRef ? `，${m.truthCardRef}` : ''}）`).join('、')}`);
+  }
+  out.push(`- patchSeq：${facts.patchSeq}；交互：interactive=false（无真实控件，不得描述拖动/滑块/点击交互）。`);
+  return out;
 }
 
 /** 按图型把可见内容分行描述（尽量保留「哪一栏/哪一帧/哪个节点」的结构） */
@@ -794,7 +950,7 @@ export function diffBoardStages(figure: BoardFigureState): Array<{ path: string;
  */
 export function studentVisibleBoard(
   board: BoardState | null | undefined,
-  options: { answerSource?: BoardAnswerSource | null; revealAnswers?: boolean } = {},
+  options: { answerSource?: BoardAnswerSource | null; revealAnswers?: boolean; kcNameById?: Record<string, string> } = {},
 ): {
   revision: number;
   kind: string;
@@ -802,6 +958,8 @@ export function studentVisibleBoard(
   conceal: BoardConcealMode;
   focusId: string | null;
   spec: Record<string, unknown>;
+  /** typed knowledge-canvas 的确定性 facts（若有）；与教师侧同源。 */
+  facts?: KnowledgeCanvasBoardFacts | null;
 } | null {
   if (!board?.figure || isDegenerateFirstBoard(board)) return null;
   // 下发前的最后一道确定性硬闸：答案键/未揭晓结论不得出现在学生可见面。
@@ -811,12 +969,19 @@ export function studentVisibleBoard(
     : board;
   const figure = guardedBoard.figure;
   if (!figure) return null;
+  /* 2026-12-21：旧会话存下来的 typed canvas HTML 可能是旧的窄宽 SVG；读时按当前
+     确定性渲染器重算一次（不改库、不改 facts），让已生成的板书也吃到新版式。 */
+  const typedCanvas = readTypedKnowledgeCanvas(figure.kind, figure.maskedSpec as Record<string, unknown>);
+  const visibleSpec = typedCanvas
+    ? { ...figure.maskedSpec, html: renderKnowledgeCanvasSvg(typedCanvas, options.kcNameById ? { kcNameById: options.kcNameById } : undefined) }
+    : figure.maskedSpec;
   return {
     revision: guardedBoard.revision,
     kind: figure.kind,
     stage: figure.stage,
     conceal: figure.conceal,
     focusId: figure.focusId ?? null,
-    spec: figure.maskedSpec,
+    spec: visibleSpec,
+    ...(figure.facts ? { facts: figure.facts } : {}),
   };
 }

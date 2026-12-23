@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #137 回归：调用方中止（caller_abort）不得把会话打成终态 failed——第三条漏网路径。
  *
@@ -25,7 +24,12 @@ const mockStartSession = jest.fn()
 jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
-    $transaction: async (callback: (tx: any) => Promise<any>) => callback({
+    $transaction: async (callback: (tx: {
+      virtual_sessions: {
+        findUnique: typeof mockTxFindUnique
+        update: typeof mockTxUpdate
+      }
+    }) => Promise<unknown>) => callback({
       virtual_sessions: {
         findUnique: mockTxFindUnique,
         update: mockTxUpdate
@@ -63,12 +67,12 @@ jest.mock('../../services/ai-teaching/warmup-writeback', () => ({
   applyWarmupExtractionForSession: jest.fn(async () => undefined)
 }))
 // 本用例只覆盖「开下一课被打断」的收尾语义；画像/成果物回写另有测试，这里隔离掉数据库噪声。
-jest.mock('../simulation.memory', () => ({
+jest.mock('../../modules/virtual-lab/coordinators/simulation.memory', () => ({
   __esModule: true,
-  ...jest.requireActual('../simulation.memory'),
+  ...jest.requireActual('../../modules/virtual-lab/coordinators/simulation.memory'),
   persistAssistedLearnerMemory: jest.fn(async () => undefined)
 }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: jest.fn(),
   virtualLearnerGoalDialogueSimulatorDefinition: {},
@@ -84,20 +88,34 @@ jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoa
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
-jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   default: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   simulatedDayService: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 import { runWithContext } from '../../gateway/api-gateway/context'
+import type { SimulationLogEntry } from '../../modules/virtual-lab/coordinators/simulation.types'
+import type { SimulationMilestone, VirtualSessionWithProfile } from '../../modules/virtual-lab/vlab-types'
+
+interface SessionRecord {
+  id: string
+  userId: string
+  status: string
+  [key: string]: unknown
+}
+
+interface StageResultsShape {
+  teaching: { taskRuntime: { status?: string; taskId?: string } }
+  runtimeStats: { lastError?: unknown }
+}
 
 describe('#137 caller_abort 非终局（开下一课被打断）', () => {
   let coordinator: SimulationOrchestrator
-  let sessionRecord: any
-  let learningPath: any
+  let sessionRecord: SessionRecord
+  let learningPath: { id: string; milestones: SimulationMilestone[] }
 
   const task = (id: string, title: string) => ({ id, title, status: 'active', estimatedMinutes: 20, order: 1 })
 
@@ -121,7 +139,7 @@ describe('#137 caller_abort 非终局（开下一课被打断）', () => {
     }
   })
 
-  const getStageResults = () => JSON.parse(sessionRecord.stageResults)
+  const getStageResults = () => JSON.parse(String(sessionRecord.stageResults)) as StageResultsShape
   const getLearningState = () => getStageResults().teaching
   const getRuntimeStats = () => getStageResults().runtimeStats
 
@@ -173,15 +191,15 @@ describe('#137 caller_abort 非终局（开下一课被打断）', () => {
       }
     }
     mockVirtualSessionFindUnique.mockImplementation(async () => sessionRecord)
-    mockVirtualSessionUpdate.mockImplementation(async ({ data }: any) => { merge(data); return sessionRecord })
+    mockVirtualSessionUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => { merge(data); return sessionRecord })
     mockTxFindUnique.mockImplementation(async () => ({ stageResults: sessionRecord.stageResults }))
-    mockTxUpdate.mockImplementation(async ({ data }: any) => { merge(data); return sessionRecord })
+    mockTxUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => { merge(data); return sessionRecord })
     mockCompleteTask.mockResolvedValue({ id: 'record-1' })
     mockEndSession.mockResolvedValue({ status: 'completed', revision: 4 })
   })
 
   it('本课结算后开下一课撞 caller_abort → 保持 running + completed 运行时，可续开下一课', async () => {
-    const logs: any[] = []
+    const logs: SimulationLogEntry[] = []
     const learningState = buildLearningState()
     const controller = new AbortController()
     controller.abort() // 客户端在 advance-day 中途断开
@@ -189,10 +207,10 @@ describe('#137 caller_abort 非终局（开下一课被打断）', () => {
     const result = await runWithContext({ abortSignal: controller.signal }, () =>
       coordinator.completeCheckpointedSimulationTask(
         'simulation-1',
-        sessionRecord,
-        learningState as any,
-        learningPath.milestones as any,
-        learningState.taskRuntime as any,
+        sessionRecord as unknown as VirtualSessionWithProfile,
+        learningState,
+        learningPath.milestones,
+        learningState.taskRuntime,
         logs
       )
     )
@@ -232,7 +250,7 @@ describe('#137 caller_abort 非终局（开下一课被打断）', () => {
   it('最后防线：persistLearningFailure 对 abort-like 错误改写为暂停标记，不写终态', async () => {
     const abortError = await captureRealAbortError()
     expect(abortError).toEqual(expect.objectContaining({ code: 'REQUEST_ABORTED' }))
-    const addSessionLogSpy = jest.spyOn(coordinator, 'addSessionLog').mockResolvedValue(undefined as any)
+    const addSessionLogSpy = jest.spyOn(coordinator, 'addSessionLog').mockResolvedValue(undefined)
 
     await coordinator.persistLearningFailure('simulation-1', abortError, [])
 

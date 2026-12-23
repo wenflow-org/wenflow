@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #154：advance-day 的当天学习（runDayLearning）在课堂被解绑（LEARN_CLASSROOM_UNBOUND）时
  * 应像 batch 驱动一样重开本课再试，而不是见 !success 直接 break（→ started:false → 时钟回滚、逐日空转）。
@@ -12,7 +11,7 @@ const mockFindLiveSessionsByProfiles = jest.fn()
 const mockDeleteSessionLeases = jest.fn()
 const mockAutopilotStop = jest.fn()
 
-jest.mock('../../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: {
     resolvePathReview: (...a: unknown[]) => mockResolvePathReview(...a),
@@ -20,7 +19,7 @@ jest.mock('../../../coordinators/simulation.coordinator', () => ({
     restartLearningPhase: (...a: unknown[]) => mockRestartLearningPhase(...a)
   }
 }))
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   __esModule: true,
   findSessionById: jest.fn(),
   findSessionStageFields: (...a: unknown[]) => mockFindSessionStageFields(...a),
@@ -30,21 +29,21 @@ jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
   markSessionAbandoned: jest.fn(),
   createAdminAuditLog: jest.fn()
 }))
-jest.mock('../../../virtual-lab/autopilot.service', () => ({
+jest.mock('../../../modules/virtual-lab/autopilot.service', () => ({
   __esModule: true,
   autopilotService: { stop: (...a: unknown[]) => mockAutopilotStop(...a) }
 }))
-jest.mock('../../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   resolveSimulationClock: jest.fn(),
   resolutionEnteredLearn: () => true,
-  summarizeDayLearning: (attempts: any[]) => {
+  summarizeDayLearning: (attempts: Array<{ success?: boolean; error?: unknown }>) => {
     const chunks = attempts.filter((a) => a?.success === true).length
     if (chunks > 0) return { started: true, chunks }
     return { started: false, chunks: 0, error: attempts.find((a) => a?.error)?.error || 'none' }
   }
 }))
-jest.mock('../../../virtual-lab/session-budget', () => ({
+jest.mock('../../../modules/virtual-lab/session-budget', () => ({
   __esModule: true,
   resolveSessionBudget: () => ({ turnChunkPerLesson: 8 })
 }))
@@ -52,7 +51,7 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 
-import { runDayLearning, stopLiveRunsForProfile } from '../virtual-learners.assisted-shared'
+import { runDayLearning, stopLiveRunsForProfile } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-shared'
 
 describe('#154 advance-day 当天学习：解绑课堂自动续课', () => {
   beforeEach(() => {
@@ -82,6 +81,53 @@ describe('#154 advance-day 当天学习：解绑课堂自动续课', () => {
 
     expect(mockRestartLearningPhase).not.toHaveBeenCalled()
     expect(result.started).toBe(false)
+  })
+
+  it('会话被教学回合失败打成 failed → 自动 restart-learning 续课，不再要求人工介入', async () => {
+    mockExecuteAutoLearning
+      .mockResolvedValueOnce({ success: false, error: '学习已停止（failed）' })
+      .mockResolvedValueOnce({ success: true, totalSteps: 3, completedMilestones: 1 })
+    mockFindSessionStatus.mockResolvedValueOnce({ status: 'failed' })
+    mockRestartLearningPhase.mockResolvedValue({ success: true, teachingSessionId: 'ts-2' })
+
+    const result = await runDayLearning('s1', { lessonsPerDay: 1, stageResults: {}, profileData: {} })
+
+    expect(mockRestartLearningPhase).toHaveBeenCalledWith('s1')
+    expect(mockExecuteAutoLearning).toHaveBeenCalledTimes(2)
+    expect(result.started).toBe(true)
+    expect(result.chunks).toBe(1)
+  })
+
+  it('教学回合抛错且会话 failed → 同样自动续课（closure 先置 failed 再 throw）', async () => {
+    mockExecuteAutoLearning
+      .mockRejectedValueOnce(new Error('上游调用失败'))
+      .mockResolvedValueOnce({ success: true, totalSteps: 2, completedMilestones: 1 })
+    mockFindSessionStatus.mockResolvedValueOnce({ status: 'failed' })
+    mockRestartLearningPhase.mockResolvedValue({ success: true })
+
+    const result = await runDayLearning('s1', { lessonsPerDay: 1, stageResults: {}, profileData: {} })
+
+    expect(mockRestartLearningPhase).toHaveBeenCalledTimes(1)
+    expect(result.started).toBe(true)
+  })
+
+  it('failed 恢复达到当天上限后不再重启（确定性错误不空转）', async () => {
+    // lesson1 失败→重启→成功；lesson2 失败→重启→成功；lesson3 失败时已达上限，不再重启
+    mockExecuteAutoLearning
+      .mockResolvedValueOnce({ success: false, error: '学习已停止（failed）' })
+      .mockResolvedValueOnce({ success: true, totalSteps: 1, completedMilestones: 1 })
+      .mockResolvedValueOnce({ success: false, error: '学习已停止（failed）' })
+      .mockResolvedValueOnce({ success: true, totalSteps: 1, completedMilestones: 1 })
+      .mockResolvedValueOnce({ success: false, error: '学习已停止（failed）' })
+    mockFindSessionStatus.mockResolvedValue({ status: 'failed' })
+    mockRestartLearningPhase.mockResolvedValue({ success: true })
+
+    const result = await runDayLearning('s1', { lessonsPerDay: 3, stageResults: {}, profileData: {} })
+
+    expect(mockRestartLearningPhase).toHaveBeenCalledTimes(2)
+    expect(mockExecuteAutoLearning).toHaveBeenCalledTimes(5)
+    expect(result.started).toBe(true)
+    expect(result.chunks).toBe(2)
   })
 })
 

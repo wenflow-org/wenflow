@@ -69,7 +69,7 @@ export interface PromptAttemptTrace {
   transportAttemptCount?: number;
 }
 
-export interface PromptDebugTrace<TOutput = any> {
+export interface PromptDebugTrace<TOutput = unknown> {
   promptCallId: string;
   agentId: string;
   systemPrompt: string;
@@ -100,7 +100,7 @@ export interface PromptCallError {
 export type { RuntimeEnvelope as PromptRuntimeEnvelope } from '../services/prompt-lab/envelope-adapter';
 import type { RuntimeContract } from '../services/prompt-lab/runtime-contract';
 import type { RuntimeEnvelope } from '../services/prompt-lab/envelope-adapter';
-import type { SkillPromptContract } from '../services/skill-prompt-contract';
+import type { SkillPromptContract } from '../services/skill-registry/skill-prompt-contract';
 
 export interface PromptCallResult<TOutput> {
   success: boolean;
@@ -139,7 +139,7 @@ export interface PromptValidationResult {
 }
 
 export interface PromptRawParseResult {
-  parsed: any | null;
+  parsed: unknown | null;
   extractedJson: string | null;
   failureReason?: string;
   violations?: string[];
@@ -178,8 +178,8 @@ export interface PromptCallSpec<TInput, TOutput> {
       promptContract: SkillPromptContract;
     };
   }) => Array<{ role: 'system' | 'user' | 'assistant'; content: ChatMessageContent }>;
-  normalizeOutput: (parsed: any, input: TInput) => TOutput;
-  validateParsedOutput?: (parsed: any, input: TInput) => PromptValidationResult;
+  normalizeOutput: (parsed: unknown, input: TInput) => TOutput;
+  validateParsedOutput?: (parsed: unknown, input: TInput) => PromptValidationResult;
   /**
    * 软校验：**质量要求**，不阻断主流程。
    * 不通过时带失败原因重试（走 retryStrategy.onValidationFail）；最后一次仍不通过则
@@ -187,13 +187,13 @@ export interface PromptCallSpec<TInput, TOutput> {
    * 适合“该有但缺失不应阻断生成”的检查（如资料引用覆盖度）。
    * 与 validateParsedOutput（硬契约）分开使用。
    */
-  softValidateParsedOutput?: (parsed: any, input: TInput) => PromptValidationResult;
+  softValidateParsedOutput?: (parsed: unknown, input: TInput) => PromptValidationResult;
   /**
    * 契约校验前的容错归一：把模型输出的等价变体收敛为 core fields 声明的规范形态
    * （例如模型把 object[] 字段写成 string[] 时补成 [{ text }]）。
    * 仅作用于 core fields 契约校验；normalizeOutput 仍各自负责最终业务形态。
    */
-  coerceParsedForContract?: (parsed: any, input: TInput) => any;
+  coerceParsedForContract?: (parsed: unknown, input: TInput) => unknown;
   /** 覆盖默认 extractJsonObject；用于 goal 等专用结构化解析 */
   parseRawOutput?: (rawOutput: string, input: TInput) => PromptRawParseResult;
   /** ACTIVE/default system 解析后、发请求前再加工（如 field routing supplement） */

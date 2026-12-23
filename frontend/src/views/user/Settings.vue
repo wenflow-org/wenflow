@@ -178,27 +178,27 @@
            双栏沿用 .settings-cols 的栅格与断点，仅覆写 align-items 让两卡等高（改密按钮贴底）。 -->
       <h2 class="settings-sec__title">账号安全</h2>
       <div class="settings-cols settings-cols--security">
-        <article class="uc-card uc-card--pwd">
+        <form class="uc-card uc-card--pwd" novalidate aria-labelledby="pwd-title" @submit.prevent="handleChangePassword">
           <div class="uc-card__head">
             <div>
-              <h3>修改密码</h3>
+              <h3 id="pwd-title">修改密码</h3>
               <!-- 原「定期更换密码，保障账号安全」是无信息量泛化提示（走查 2026-09-27），删 -->
             </div>
           </div>
           <div class="pwd-grid">
-            <label class="uc-field pwd-field pwd-field--wide">
+            <label class="uc-field pwd-field pwd-field--wide" for="pwd-old">
               <span class="uc-field__label">当前密码</span>
               <div class="uc-field__pwd">
                 <input
-                  ref="pwdOldEl"
-                  v-model="pwdForm.oldPassword"
+                  id="pwd-old" name="oldPassword" ref="pwdOldEl" v-model="pwdForm.oldPassword"
                   :type="showPwd.old ? 'text' : 'password'"
                   class="uc-field__input"
                   autocomplete="current-password"
+                  placeholder="输入当前密码"
                   :aria-invalid="!!pwdErrors.old"
                   :aria-describedby="pwdErrors.old ? 'pwd-old-error' : undefined"
                   @input="clearPwdError('old')"
-                  @keyup.enter="handleChangePassword"
+                  @keydown.enter.prevent="handleChangePassword"
                 />
                 <button
                   type="button"
@@ -209,12 +209,11 @@
               </div>
               <span v-if="pwdErrors.old" id="pwd-old-error" class="uc-field__error" role="alert">{{ pwdErrors.old }}</span>
             </label>
-            <label class="uc-field pwd-field">
+            <label class="uc-field pwd-field" for="pwd-new">
               <span class="uc-field__label">新密码</span>
               <div class="uc-field__pwd">
                 <input
-                  ref="pwdNewEl"
-                  v-model="pwdForm.newPassword"
+                  id="pwd-new" name="newPassword" ref="pwdNewEl" v-model="pwdForm.newPassword"
                   :type="showPwd.new ? 'text' : 'password'"
                   class="uc-field__input"
                   autocomplete="new-password"
@@ -222,7 +221,7 @@
                   :aria-invalid="!!pwdErrors.new"
                   :aria-describedby="pwdErrors.new ? 'pwd-new-error' : 'pwd-rule'"
                   @input="onPwdInput('new')"
-                  @keyup.enter="handleChangePassword"
+                  @keydown.enter.prevent="handleChangePassword"
                 />
                 <button
                   type="button"
@@ -233,12 +232,11 @@
               </div>
               <span v-if="pwdErrors.new" id="pwd-new-error" class="uc-field__error" role="alert">{{ pwdErrors.new }}</span>
             </label>
-            <label class="uc-field pwd-field">
+            <label class="uc-field pwd-field" for="pwd-confirm">
               <span class="uc-field__label">确认新密码</span>
               <div class="uc-field__pwd">
                 <input
-                  ref="pwdConfirmEl"
-                  v-model="pwdForm.confirmPassword"
+                  id="pwd-confirm" name="confirmPassword" ref="pwdConfirmEl" v-model="pwdForm.confirmPassword"
                   :type="showPwd.confirm ? 'text' : 'password'"
                   class="uc-field__input"
                   autocomplete="new-password"
@@ -246,7 +244,7 @@
                   :aria-invalid="!!pwdErrors.confirm"
                   :aria-describedby="pwdErrors.confirm ? 'pwd-confirm-error' : undefined"
                   @input="onPwdInput('confirm')"
-                  @keyup.enter="handleChangePassword"
+                  @keydown.enter.prevent="handleChangePassword"
                 />
                 <button
                   type="button"
@@ -262,47 +260,48 @@
           <p v-if="pwdErrors.general" class="uc-field__error" role="alert">{{ pwdErrors.general }}</p>
           <div class="uc-card__foot">
             <button
-              type="button"
+              type="submit"
               class="uc-btn uc-btn--primary"
               :disabled="!pwdCanSubmit || pwdSubmitting"
               :title="pwdCanSubmit ? '保存新密码' : '请填写当前密码，并设置至少 8 位的新密码'"
-              @click="handleChangePassword"
             >
-              {{ pwdSubmitting ? '更新中…' : '更新密码' }}
+              {{ pwdSubmitting ? '修改中…' : '修改密码' }}
             </button>
           </div>
-        </article>
+        </form>
 
         <!-- 危险操作：注销 -->
-        <article class="uc-card uc-card--danger" aria-labelledby="danger-title" aria-describedby="danger-desc">
+        <form class="uc-card uc-card--danger" aria-labelledby="danger-title" aria-describedby="danger-desc" novalidate @submit.prevent="handleDeactivate">
           <div class="uc-card__head">
             <div>
               <h3 id="danger-title">停用账号 <span class="danger-tag">可联系管理员恢复</span></h3>
-              <p id="danger-desc">停用后账号将无法登录，学习数据暂时不可访问。</p>
+              <p id="danger-desc">停用后账号将无法登录，学习数据暂时不可访问。如需恢复，请联系管理员 <a href="mailto:admin@wenflow.local" class="danger-contact">admin@wenflow.local</a>。</p>
             </div>
           </div>
           <div class="danger-form">
-            <input
-              v-model="deactivatePassword"
-              type="password"
-              class="uc-field__input"
-              placeholder="输入当前密码确认注销"
-              aria-label="当前密码（确认注销）"
-              :disabled="deactivating"
-              autocomplete="current-password"
-              @keyup.enter="handleDeactivate"
-            />
+            <div class="uc-field__pwd danger-form__pwd">
+              <label class="visually-hidden" for="deactivate-password">当前密码（确认停用）</label>
+              <input
+                id="deactivate-password" name="deactivatePassword" v-model="deactivatePassword"
+                :type="showDeactivatePwd ? 'text' : 'password'"
+                class="uc-field__input"
+                placeholder="输入当前密码确认停用"
+                aria-label="当前密码（确认停用）"
+                :disabled="deactivating" autocomplete="current-password"
+                @keydown.enter.prevent="handleDeactivate"
+              />
+              <button type="button" class="uc-field__eye" :aria-label="showDeactivatePwd ? '隐藏停用确认密码' : '显示停用确认密码'" :title="showDeactivatePwd ? '隐藏停用确认密码' : '显示停用确认密码'" @click="showDeactivatePwd = !showDeactivatePwd">{{ showDeactivatePwd ? '隐藏' : '显示' }}</button>
+            </div>
             <button
-              type="button"
+              type="submit"
               class="uc-btn uc-btn--danger"
               :disabled="!deactivatePassword || deactivating"
-              :title="deactivatePassword ? '永久注销此账号' : '输入当前密码后可注销'"
-              @click="handleDeactivate"
+              :title="deactivatePassword ? '停用此账号（可联系管理员恢复）' : '输入当前密码后可停用'"
             >
               {{ deactivating ? '停用中…' : '停用账号' }}
             </button>
           </div>
-        </article>
+        </form>
       </div>
 
       <!-- 我的 MCP 工具（独立于自定义 API 的加载状态；2026-11-08 随模型接入一并隐藏） -->
@@ -422,12 +421,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import MkModelPicker from '@/components/mk/MkModelPicker.vue';
 import MkSelect from '@/components/mk/MkSelect.vue';
-import { askConfirm, doneConfirm, failConfirm } from '@/views/admin-redesign/useConfirm';
+import { askConfirm, doneConfirm, failConfirm } from '@/views/admin/useConfirm';
 import { toast } from '../../utils/toast';
 import request from '@/utils/api';
 import { useUserStore } from '@/stores/user';
@@ -488,10 +487,9 @@ onMounted(async () => {
   if (SHOW_CUSTOM_MODEL_API) jobs.push(loadApiConfig());
   if (SHOW_MCP_TOOLS) jobs.push(loadMcpConfig());
   await Promise.all(jobs);
-  /* 本页当前只剩「修改密码 + 注销」，进入即把焦点放到第一个密码框：
-     键盘用户不用先 Tab 穿过顶部导航；preventScroll 避免整页被拽动。 */
-  await nextTick();
-  pwdOldEl.value?.focus({ preventScroll: true });
+  /* 2026-12-21 R11：进入页面不再自动聚焦「当前密码」。此前 onMounted 直接 focus，
+     切进设置页就抢走焦点（顶栏/读屏/鼠标用户都被打断）；只有用户点「更新密码」
+     触发表单校验失败时，才把焦点送到对应出错字段（见 handleChangePassword）。 */
 });
 
 const loadApiConfig = async () => {
@@ -959,12 +957,12 @@ const handleChangePassword = async () => {
   }
 };
 
-const deactivatePassword = ref('');
+const deactivatePassword = ref(''); const showDeactivatePwd = ref(false);
 const deactivating = ref(false);
 
 const handleDeactivate = async () => {
   if (!deactivatePassword.value) {
-    toast.error('请输入当前密码以确认注销');
+    toast.error('请输入当前密码以确认停用');
     return;
   }
   const ok = await askConfirm({
@@ -987,11 +985,11 @@ const handleDeactivate = async () => {
     await router.replace('/login');
     doneConfirm();
   } catch (error: any) {
-    toast.error(secErrorText(error, '注销失败，请稍后重试'));
+    toast.error(secErrorText(error, '停用失败，请稍后重试'));
     failConfirm();
   } finally {
     deactivating.value = false;
-    deactivatePassword.value = '';
+    deactivatePassword.value = ''; showDeactivatePwd.value = false;
   }
 };
 </script>
@@ -1002,7 +1000,6 @@ const handleDeactivate = async () => {
   gap: var(--wf-space-4);
   min-width: 0;
 }
-
 /* P2-32（设计评审 4.2）：移动端顶栏已承载页名（meta.title「设置」），页内 deeptitle H1 同屏复读——
    ≤1023.98px 撤视觉呈现（sr-only 保读屏大纲，对齐壳层 .uc__vh 惯例）；桌面顶栏不显标题，
    deeptitle 仍是唯一可见页名，保留 */
@@ -1028,9 +1025,8 @@ const handleDeactivate = async () => {
   gap: var(--wf-space-4);
   padding: 14px 18px;
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface, #fff);
-  box-shadow: var(--mk-shadow-sm);
   flex-wrap: wrap;
 }
 
@@ -1170,7 +1166,7 @@ const handleDeactivate = async () => {
   align-items: center;
   height: 20px;
   padding: 0 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--red) 12%, transparent);
   color: var(--red-ink);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -1196,9 +1192,8 @@ const handleDeactivate = async () => {
   flex-wrap: wrap;
 }
 
-.danger-form .uc-field__input {
-  max-width: 320px;
-}
+.danger-form__pwd { flex: 1 1 200px; max-width: 320px; min-width: 0; }
+.danger-contact { color: var(--red-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 
 .settings-side {
   display: grid;
@@ -1232,7 +1227,7 @@ const handleDeactivate = async () => {
 .help-tip {
   margin-top: 16px;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--canvas, #f3f6fb);
   border: 1px dashed var(--line, #e3e9f4);
   font-size: calc(12.5px * var(--mk-fs-scale));
@@ -1302,8 +1297,8 @@ const handleDeactivate = async () => {
   display: inline-flex;
   align-items: center;
   padding: 6px 8px;
-  border-radius: var(--mk-radius-md);
-  transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
+  border-radius: var(--wf-radius-md);
+  transition: background var(--wf-duration-fast, 120ms) ease, color var(--wf-duration-fast, 120ms) ease;
 }
 
 .uc-field__eye:hover {
@@ -1332,7 +1327,7 @@ const handleDeactivate = async () => {
 
 .model-chip {
   padding: 2px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   color: var(--blue-deep, #1f57cc);
   font-family: var(--mk-mono);
@@ -1369,7 +1364,7 @@ const handleDeactivate = async () => {
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--surface, #fff);
 }
 
@@ -1378,7 +1373,7 @@ const handleDeactivate = async () => {
   place-items: center;
   min-width: 46px;
   padding: 2px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: 0.03em;
@@ -1432,7 +1427,7 @@ const handleDeactivate = async () => {
   max-width: 640px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .mcp-form { animation: settings-reveal 0.15s var(--mk-ease-out, ease) both; }
+  .mcp-form { animation: settings-reveal 0.15s var(--wf-ease-out, ease) both; }
 }
 @keyframes settings-reveal {
   from { opacity: 0; transform: translateY(-4px); }
@@ -1442,7 +1437,7 @@ const handleDeactivate = async () => {
 .mcp-hint {
   margin: 0;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--canvas, #f3f6fb);
   border: 1px dashed var(--line, #e3e9f4);
   font-size: calc(12.5px * var(--mk-fs-scale));
@@ -1456,7 +1451,7 @@ const handleDeactivate = async () => {
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   color: var(--blue-deep, #1f57cc);
   padding: 1px 5px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
 }
 .settings-off__hint {
   margin: 0;
@@ -1465,4 +1460,5 @@ const handleDeactivate = async () => {
   line-height: 1.7;
 }
 .uc-btn--sm { height: 36px; padding: 0 12px; font-size: calc(12px * var(--mk-fs-scale)); }
+@media (min-width: 2560px) { .user-settings-page { margin-inline: auto; width: 100%; max-width: 720px; } } /* HIGHRES-C-05：4K 保 720 窄列、在版心内居中，不再贴左成小岛 */
 </style>

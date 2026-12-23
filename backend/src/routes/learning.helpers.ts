@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import express from 'express';
 import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
@@ -11,6 +10,7 @@ import {
 } from '../services/learning/learning-routes.repo';
 import learningService from '../services/learning/learning.service';
 import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
+import { evaluateSessionClosable } from '../services/ai-teaching/teaching-closure';
 import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contract';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
@@ -32,6 +32,8 @@ import {
 import { conceptGraphService } from '../services/learner/concept-graph.service';
 import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
 import { setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
+import { AppError, isAppError } from '../core/app-error';
+import type { LearningPath } from '@wenflow/contracts';
 
 
 // ---- G5：LLM 计费端点按用户维度限速（额度可经环境变量调整）----
@@ -62,38 +64,53 @@ export const withPathContext = (req: express.Request, pathId?: string | null, co
   });
 };
 
-export const sendPathMutationConflict = (res: express.Response, error: unknown) => {
-  if (!isPathMutationConflictError(error)) return false;
+export const toPathMutationConflictError = (error: unknown): AppError | null => {
+  if (isAppError(error)) {
+    return error.status === 409 && error.code.startsWith('PATH_') ? error : null;
+  }
+  if (!isPathMutationConflictError(error)) return null;
 
   const conflict = error as { message: string; code: string; details?: unknown };
-  res.status(409).json({
-    success: false,
-    error: {
-      message: conflict.message,
-      code: conflict.code,
-      status: 409,
-      ...(conflict.details ? { details: conflict.details } : {})
-    }
+  return new AppError(conflict.message, {
+    status: 409,
+    code: conflict.code,
+    ...(conflict.details ? { details: conflict.details } : {})
   });
-  return true;
 };
 
 /** goal 层闸门的两种拒绝（#217/#222/#227）：均 422（语义错误而非服务端故障），文案原样透出。 */
-export const sendGoalTriageRejection = (res: express.Response, error: any): boolean => {
-  if (error?.code !== 'GOAL_TRIAGE_REQUIRED' && error?.code !== 'GOAL_NOT_JUDGEABLE') return false;
-  res.status(422).json({
-    success: false,
-    error: {
-      message: error.message,
-      code: error.code,
-      ...(error.triage ? { responseTriage: error.triage } : {})
-    }
+export const toGoalTriageRejectionError = (error: unknown): AppError | null => {
+  if (isAppError(error)) {
+    return error.code === 'GOAL_TRIAGE_REQUIRED' || error.code === 'GOAL_NOT_JUDGEABLE' ? error : null;
+  }
+  if (!error || typeof error !== 'object') return null;
+  const rejection = error as { code?: unknown; message?: string; triage?: unknown };
+  if (rejection.code !== 'GOAL_TRIAGE_REQUIRED' && rejection.code !== 'GOAL_NOT_JUDGEABLE') return null;
+  return new AppError(rejection.message ?? '请求参数校验失败', {
+    status: 422,
+    code: rejection.code,
+    ...(rejection.triage ? { details: { responseTriage: rejection.triage } } : {})
   });
-  return true;
 };
 
-export const stripPathGenerationInternals = (path: any) => {
-  if (!path || typeof path !== 'object') return path;
+/**
+ * 兼容旧调用点：冲突/分诊拒绝统一转成 AppError 交给路由的 next（由全局错误处理器出信封）。
+ * 路由注册处负责把本文件抛出的 AppError 转为 next(err)，调用方不再手写错误响应。
+ */
+export const sendPathMutationConflict = (_res: express.Response, error: unknown): boolean => {
+  const appError = toPathMutationConflictError(error);
+  if (!appError) return false;
+  throw appError;
+};
+
+export const sendGoalTriageRejection = (_res: express.Response, error: unknown): boolean => {
+  const appError = toGoalTriageRejectionError(error);
+  if (!appError) return false;
+  throw appError;
+};
+
+export const stripPathGenerationInternals = <T>(path: T): LearningPath => {
+  if (!path || typeof path !== 'object') return path as LearningPath;
   const {
     aiPromptTemplate: _aiPromptTemplate,
     processDetail: _processDetail,
@@ -101,9 +118,9 @@ export const stripPathGenerationInternals = (path: any) => {
     activeGenerationRunId: _activeGenerationRunId,
     generationRun: _generationRun,
     ...safePath
-  } = path;
+  } = path as Record<string, unknown>;
   if (safePath.generationStatus && typeof safePath.generationStatus === 'object') {
-    const { core, stageDesign, updatedAt } = safePath.generationStatus;
+    const { core, stageDesign, updatedAt } = safePath.generationStatus as Record<string, unknown>;
     safePath.generationStatus = { core, stageDesign, updatedAt };
   }
   // 保留 generationRun 的轻量子集（含阶段进度/重试信息），供前端 normalizeGenerationLifecycle 首帧准确推断；
@@ -114,7 +131,7 @@ export const stripPathGenerationInternals = (path: any) => {
     const {
       runId, phase, status, progress, completedItems, totalItems,
       error, errorCode, retryType, retryAllowed,
-    } = _generationRun;
+    } = _generationRun as Record<string, unknown>;
     const subset: Record<string, unknown> = {
       runId, phase, status, progress, completedItems, totalItems,
       error, errorCode, retryType, retryAllowed,
@@ -126,7 +143,7 @@ export const stripPathGenerationInternals = (path: any) => {
       safePath.generationRun = filtered;
     }
   }
-  return safePath;
+  return safePath as unknown as LearningPath;
 };
 
 // 所有学习路由都需要认证
@@ -157,10 +174,10 @@ export const generatePathSchema = z.object({
     learningGoal: z.string().max(4096).optional(),
     deadline: z.string().optional(),
     deadlineText: z.string().optional(),
-    problemContext: z.any().optional(),
-    priorKnowledge: z.array(z.any()).optional(),
+    problemContext: z.unknown().optional(),
+    priorKnowledge: z.array(z.unknown()).optional(),
     daysPerWeek: z.number().min(1).max(7).optional(),
-    confirmedProposal: z.record(z.any()).optional(),
+    confirmedProposal: z.record(z.string(), z.unknown()).optional(),
     conversationHistory: z.array(z.object({ role: z.string(), content: z.string() })).optional()
   }).optional()
 });
@@ -192,7 +209,7 @@ export const replanPathSchema = z.object({
   mode: z.enum(['new_version', 'overwrite', 'compress']).optional(),
   stageNumber: z.number().int().positive().optional(),
   fromStageNumber: z.number().int().positive().optional(),
-  evidence: z.record(z.any()).optional(),
+  evidence: z.record(z.string(), z.unknown()).optional(),
   requireConfirmation: z.boolean().optional(),
   previewOnly: z.boolean().optional(),
   clearedSessionIds: z.array(z.string()).optional()
@@ -259,16 +276,10 @@ export const resolveTaskCompletionSource = (req: express.Request): TaskCompletio
 };
 
 /**
- * 任务结算的课堂契约门（2026-11-19）：与 `SessionFinalizationService.finalize(complete_task)`
- * **同源同口径**——都走 `evaluateLessonContractGate`。
- *
- * 背景：本端点原先直接 `completeTask`，程序化调用方（learning-api / 脚本 / blackbox）可以在
- * 契约未达成时把任务刷成完成，绕开课堂里的 409 门。完成权威必须只有一个：未达成 → 409。
- *
- * 判定对象：
- * - 请求带 `teachingSessionId`（blackbox 补记通道）→ 用该课堂；
- * - 未带 → 用本任务最近一节**正课**（tutor）；复习/延伸课不是任务完成课，不参与判定。
- * - 无课堂（纯路径任务）或旧会话无持久化契约 → 不阻断（enforced=false）。
+ * 任务结算前的课堂校验（2026-12-18 用户口径）：
+ * - 课堂归属 / 任务匹配仍校验；
+ * - `met` 只做报告，不再作为 `LESSON_CONTRACT_NOT_MET` 硬门（语义判断不做第二法官）；
+ * - 仍走 evaluateSessionClosable 的结构性待答检查点门。
  */
 export async function assertLessonContractMetForTaskCompletion(input: {
   userId: string;
@@ -278,17 +289,49 @@ export async function assertLessonContractMetForTaskCompletion(input: {
   const session = input.teachingSessionId
     ? await teachingSessionRepository.getById(input.teachingSessionId)
     : await teachingSessionRepository.findLatestTutorSession(input.userId, input.taskId);
+  // 带 sessionId 时，必须是本人的、本任务的课堂：旧实现遇到他人/不匹配会静默 return 放行。
+  if (input.teachingSessionId) {
+    if (!session) {
+      throw new AppError('课堂会话不存在', { status: 404, code: 'TEACHING_SESSION_NOT_FOUND' });
+    }
+    if (session.userId !== input.userId) {
+      throw new AppError('无权访问该课堂会话', { status: 403, code: 'TEACHING_SESSION_FORBIDDEN' });
+    }
+    if (session.taskId !== input.taskId) {
+      throw new AppError('课堂会话与当前任务不匹配', { status: 409, code: 'TEACHING_SESSION_TASK_MISMATCH' });
+    }
+  }
   if (!session) return;
-  if (session.userId !== input.userId) return;
   if (session.mode === 'review' || session.mode === 'extension') return;
-  const gate = evaluateLessonContractGate(session.teachingState as Record<string, any> | null);
-  if (!gate.enforced || gate.met) return;
-  const error = new Error(
-    `本课还有契约目标未达成：${gate.reasons.join('；') || '尚无课堂证据'}。可以继续作答/检查点，或选择「结束学习（不计入完成）」。`
-  );
-  (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
-  (error as { status?: number }).status = 409;
-  throw error;
-}
 
+  // 2026-12-22：与 SessionFinalizationService 的 complete_task 同一道契约硬门。
+  // 未达成核心契约时，不能通过评价页「完成任务」旁路把 task 标完成；end_only 仍可退出（不计完成）。
+  if (session.status !== undefined) {
+    const gate = evaluateLessonContractGate(session.teachingState as Record<string, unknown>);
+    if (gate.enforced && !gate.met) {
+      const detail = gate.reasons.length ? gate.reasons.join('；') : '核心学习目标还没有达成';
+      const error = new Error(`本课还有学习目标没有达成：${detail}。先继续练习，或选择「结束学习（不计入完成）」。`);
+      (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
+      (error as { code?: string; status?: number }).status = 409;
+      throw error;
+    }
+  }
+  // 与 SessionFinalizationService.finalize(complete_task) 同一道收束门：
+  // 这条直接完成任务的旁路也要先看末问/检查点/末次检查，不能让未闭合课堂静默结算。
+  // endReason 不由客户端 body 决定（complete_task 的异常原因只会来自服务端状态）。
+  const closable = evaluateSessionClosable({
+    messages: session.messages,
+    teachingState: session.teachingState as Record<string, unknown> | null,
+    allowOpenQuestion: false,
+    // 显式任务完成即学员确认；未答末问留待 wrapup 审计，不再以语义旗标拦完成。
+    waiveOpenQuestion: true,
+    sessionAlreadyClosed: session.status === 'completed',
+  });
+  if (!closable.closable) {
+    const error = new Error(closable.message || '课堂还有未完成的问答');
+    (error as { code?: string; status?: number }).code = closable.code;
+    (error as { status?: number }).status = 409;
+    throw error;
+  }
+}
 // 完成任务

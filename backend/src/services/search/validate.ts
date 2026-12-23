@@ -19,30 +19,30 @@ const dateSchema = z.string().trim().regex(DATE_PATTERN, '日期格式必须为 
 const searchQuerySchema = z
   .object({
     query: z
-      .string({ required_error: 'query 必填', invalid_type_error: 'query 必须是字符串' })
+      .string({ error: (iss) => (iss.input === undefined ? 'query 必填' : 'query 必须是字符串') })
       .trim()
       .min(1, 'query 不能为空')
       .max(2000, 'query 不能超过 2000 个字符'),
-    maxResults: z.number({ invalid_type_error: 'maxResults 必须是数字' }).int('maxResults 必须是整数').min(1, 'maxResults 不能小于 1').max(50, 'maxResults 不能超过 50').optional(),
+    maxResults: z.number({ error: 'maxResults 必须是数字' }).int('maxResults 必须是整数').min(1, 'maxResults 不能小于 1').max(50, 'maxResults 不能超过 50').optional(),
     depth: z.enum(['basic', 'advanced'], {
-      errorMap: () => ({ message: 'depth 仅支持 basic 或 advanced' }),
+      error: 'depth 仅支持 basic 或 advanced',
     }).optional(),
-    location: z.string({ invalid_type_error: 'location 必须是字符串' }).trim().max(64, 'location 不能超过 64 个字符').optional(),
-    language: z.string({ invalid_type_error: 'language 必须是字符串' }).trim().max(32, 'language 不能超过 32 个字符').optional(),
-    recencyMinutes: z.number({ invalid_type_error: 'recencyMinutes 必须是数字' }).int('recencyMinutes 必须是整数').min(1, 'recencyMinutes 不能小于 1').max(5_256_000, 'recencyMinutes 不能超过 5256000').optional(),
+    location: z.string({ error: 'location 必须是字符串' }).trim().max(64, 'location 不能超过 64 个字符').optional(),
+    language: z.string({ error: 'language 必须是字符串' }).trim().max(32, 'language 不能超过 32 个字符').optional(),
+    recencyMinutes: z.number({ error: 'recencyMinutes 必须是数字' }).int('recencyMinutes 必须是整数').min(1, 'recencyMinutes 不能小于 1').max(5_256_000, 'recencyMinutes 不能超过 5256000').optional(),
     afterDate: dateSchema.optional(),
     beforeDate: dateSchema.optional(),
     domainType: z.enum(['web', 'news', 'research_paper'], {
-      errorMap: () => ({ message: 'domainType 仅支持 web、news 或 research_paper' }),
+      error: 'domainType 仅支持 web、news 或 research_paper',
     }).optional(),
     includeDomains: z.array(z.string().trim().min(1, 'includeDomains 不能包含空字符串').max(255, 'includeDomains 单条不能超过 255 个字符')).max(50, 'includeDomains 不能超过 50 条').optional(),
     excludeDomains: z.array(z.string().trim().min(1, 'excludeDomains 不能包含空字符串').max(255, 'excludeDomains 单条不能超过 255 个字符')).max(50, 'excludeDomains 不能超过 50 条').optional(),
-    page: z.number({ invalid_type_error: 'page 必须是数字' }).int('page 必须是整数').min(0, 'page 不能小于 0').max(10, 'page 不能超过 10').optional(),
-    purpose: z.string({ invalid_type_error: 'purpose 必须是字符串' }).trim().max(2000, 'purpose 不能超过 2000 个字符').optional(),
-    pubYearMin: z.number({ invalid_type_error: 'pubYearMin 必须是数字' }).int('pubYearMin 必须是整数').min(0, 'pubYearMin 不能小于 0').max(9999, 'pubYearMin 不能超过 9999').optional(),
-    pubYearMax: z.number({ invalid_type_error: 'pubYearMax 必须是数字' }).int('pubYearMax 必须是整数').min(0, 'pubYearMax 不能小于 0').max(9999, 'pubYearMax 不能超过 9999').optional(),
-  })
-  .strict('搜索参数包含不支持的字段')
+    page: z.number({ error: 'page 必须是数字' }).int('page 必须是整数').min(0, 'page 不能小于 0').max(10, 'page 不能超过 10').optional(),
+    purpose: z.string({ error: 'purpose 必须是字符串' }).trim().max(2000, 'purpose 不能超过 2000 个字符').optional(),
+    pubYearMin: z.number({ error: 'pubYearMin 必须是数字' }).int('pubYearMin 必须是整数').min(0, 'pubYearMin 不能小于 0').max(9999, 'pubYearMin 不能超过 9999').optional(),
+    pubYearMax: z.number({ error: 'pubYearMax 必须是数字' }).int('pubYearMax 必须是整数').min(0, 'pubYearMax 不能小于 0').max(9999, 'pubYearMax 不能超过 9999').optional(),
+  }, { error: (iss) => iss.code === 'unrecognized_keys' ? '搜索参数包含不支持的字段' : undefined })
+  .strict()
   .superRefine((value, ctx) => {
     if (value.recencyMinutes !== undefined && (value.afterDate || value.beforeDate)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'recencyMinutes 不能与 afterDate / beforeDate 同时使用' });

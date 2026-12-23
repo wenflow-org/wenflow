@@ -55,7 +55,7 @@ export {
 } from './simulation-agent';
 
 // 所有 Agent 定义
-import { AgentDefinition } from './protocol';
+import type { AgentDefinition, AgentInput, AgentContext, AgentOutput } from './protocol';
 import { pathAgentDefinition, pathAgentHandler as pathAgentHandlerFn } from '../skills/path-planning';
 import { learnerModelAgentDefinition, learnerModelAgentHandler as learnerModelAgentHandlerFn } from './profile-learner-model-agent';
 import { goalConversationAgentDefinition, goalConversationAgentHandler } from '../skills/goal-conversation';
@@ -63,7 +63,7 @@ import { teachingTurnAgentDefinition, teachingTurnAgentHandler } from '../skills
 import { peerAgentDefinition, peerAgentHandler } from '../skills/teaching-peer-reinforcement';
 import { sessionWrapupAgentDefinition, sessionWrapupAgentHandler } from '../skills/teaching-wrapup';
 import { simulationOrchestratorAgentDefinition, simulationOrchestratorAgentHandler } from './simulation-agent';
-import { getAgentManifest } from '../services/agent-manifest.service';
+import { getAgentManifest } from '../services/agents/agent-manifest.service';
 import { logger } from '../utils/logger';
 
 export const allAgentDefinitions: AgentDefinition[] = [
@@ -76,7 +76,11 @@ export const allAgentDefinitions: AgentDefinition[] = [
   simulationOrchestratorAgentDefinition
 ];
 
-export const agentHandlers: Record<string, (input: any, context: any) => Promise<any>> = {
+type AgentHandler = {
+  bivarianceHack(input: unknown, context: unknown): Promise<unknown>;
+}['bivarianceHack'];
+
+export const agentHandlers: Record<string, AgentHandler> = {
   'skill:path-planning': pathAgentHandlerFn,
   'skill:profile-learner-model': learnerModelAgentHandlerFn,
   'skill:goal-conversation': goalConversationAgentHandler,
@@ -96,7 +100,7 @@ export const agentHandlers: Record<string, (input: any, context: any) => Promise
  * 此处的 gateway.registerAgent 仅用于 gateway 侧 agent-registry 的可发现性。
  */
 export async function registerOfficialAgents(gateway: {
-  registerAgent: (definition: AgentDefinition, handler: any) => Promise<string>
+  registerAgent: (definition: AgentDefinition, handler: (input: AgentInput, context: AgentContext) => Promise<AgentOutput>) => Promise<string>
 }): Promise<void> {
   const registered: Array<{ id: string; name: string }> = [];
   const skipped: Array<{ id: string; name: string }> = [];
@@ -109,7 +113,10 @@ export async function registerOfficialAgents(gateway: {
 
     const handler = agentHandlers[definition.id];
     if (handler) {
-      await gateway.registerAgent(definition, handler);
+      await gateway.registerAgent(
+        definition,
+        handler as (input: AgentInput, context: AgentContext) => Promise<AgentOutput>
+      );
       registered.push({ id: definition.id, name: definition.name });
     }
   }

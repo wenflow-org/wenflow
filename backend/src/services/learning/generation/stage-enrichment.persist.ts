@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
 import { withTransaction } from '../../../utils/with-transaction';
@@ -80,8 +79,226 @@ import {
 import { listEmptyMilestoneIds } from './retry-policy';
 import { buildStageMutationScope } from './stage-enrichment';
 
-export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promise<void> {
-    const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, existingStageTitles, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignerBaseInput, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, stageTaskSummaries, buildStageHints, triggerSource, startTime, inFlightStageItemIds, ctxState, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis } = ctx;
+interface StagePersistTask {
+  taskKey?: string;
+  title?: string | null;
+  description?: string | null;
+  type?: string | null;
+  estimatedMinutes?: number | null;
+  acceptanceHint?: string | null;
+  linkedConcept?: string | null;
+  knowledgeType?: string | null;
+  cognitiveLevel?: string | null;
+  transferable?: boolean | null;
+  adjustability?: unknown;
+  materialRefs?: unknown;
+  materialPayload?: unknown;
+  anticipatedMisconceptions?: unknown;
+  [key: string]: unknown;
+}
+
+interface StageDesignOutputLike {
+  milestoneId: string;
+  stageNumber: number;
+  subtasks?: StagePersistTask[];
+}
+
+interface StageMaterialAuditLike {
+  stageNumber: number;
+  refs: number;
+  combinedRefs: number;
+  materialSupplement?: ZeroRefSupplementAudit;
+}
+
+type ParsedTemplateLike = ReturnType<typeof parsePathPromptTemplate>;
+type CognitiveDesignLike = ReturnType<typeof parsePathCognitiveDesign>;
+type TaskConceptMapLike = ReturnType<typeof buildConceptMap>;
+
+interface StageMilestoneLike {
+  id: string;
+  stageNumber: number;
+  title: string | null;
+  goal?: string | null;
+  coreConceptId?: string | null;
+  estimatedHours?: number | null;
+}
+
+interface StageLearningPathLike {
+  id: string;
+  description?: string | null;
+  estimatedHours?: number | null;
+  milestones: StageMilestoneLike[];
+}
+
+interface StageEnrichmentContext {
+  pathId: string;
+  runId: string;
+  data: GeneratePathData;
+  options: { allowCompleted?: boolean; [key: string]: unknown };
+  progressive: boolean;
+  appendOnly: boolean;
+  appendMilestoneIds: string[];
+  restrictMilestoneIds: string[] | null;
+  learningPath: StageLearningPathLike;
+  allMilestones: Array<{ estimatedHours?: number | null }>;
+  parsedTemplate: ParsedTemplateLike;
+  normalizedInput: unknown;
+  pathCognitiveDesign: CognitiveDesignLike;
+  pathSchoolAnchor: PathSchoolAnchor | null;
+  stageDesignRawOutputs: Record<string, unknown>;
+  stageMaterialAudit: StageMaterialAuditLike[];
+  zeroRefSupplementGate: { used: boolean };
+  stageDesignOutputs: StageDesignOutputLike[];
+  triggerSource: string;
+  ctxState: { designedTaskCount: number; anchorGoalNotes: number; kcAnnotation: KcAnnotation | null };
+  /** 本轮 KC 映射落空前读到的最新既有标注；progressive/appendOnly 回退保留用（P0-3）。 */
+  preservedKcAnnotation?: KcAnnotation | null;
+  subtaskIdByTaskKey: Map<string, string>;
+  kcMappingDegraded: boolean;
+  kcMappingError: string | null;
+  materialRefsByTask: Record<string, unknown[]>;
+  misconceptionHintsByTask: Record<string, unknown[]>;
+  adjustabilityByTask: Record<string, 'core' | 'flexible'>;
+  materialPayloadByTask: Record<string, string>;
+  canonicalConceptIdsByName: Map<string, string>;
+  taskConceptMap: TaskConceptMapLike;
+  analysis: unknown;
+  [key: string]: unknown;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+function existingByTask(container: unknown): Record<string, unknown> {
+  const record = asRecord(container);
+  return record.byTask && typeof record.byTask === 'object'
+    ? record.byTask as Record<string, unknown>
+    : {};
+}
+
+/**
+ * P0-3：progressive/appendOnly 落盘时，本阶段 KC 映射失败/空输出（next 为 null）
+ * 不得覆盖整条路径既有 kcAnnotation——回退保留最新模板里的旧标注；
+ * eager replace 语义不变（本轮映射失败即写 null，由降级标记暴露）。
+ */
+export function resolveKcAnnotationToPersist(params: {
+  progressive: boolean;
+  appendOnly: boolean;
+  nextKcAnnotation: KcAnnotation | null | undefined;
+  preservedKcAnnotation?: KcAnnotation | null;
+  previousKcAnnotation?: unknown;
+}): KcAnnotation | null {
+  if (params.nextKcAnnotation) return params.nextKcAnnotation;
+  if (!(params.progressive || params.appendOnly)) return null;
+  if (params.preservedKcAnnotation && typeof params.preservedKcAnnotation === 'object') {
+    return params.preservedKcAnnotation;
+  }
+  const previous = params.previousKcAnnotation;
+  return previous && typeof previous === 'object' ? previous as KcAnnotation : null;
+}
+
+/**
+ * P0 回归（2026-12-16）：`kcAnnotationToWrite` 必须在 `bindKcLinksToSubtaskIds` 之后计算。
+ * 旧实现事务前先取快照、事务内绑定 `ctxState.kcAnnotation`，但落盘仍写旧快照 →
+ * `taskKcLinks` 只剩 `taskKey`、`taskId` 丢失，读侧只能退回可能被改写的标题匹配。
+ * 这里把「先按 taskKey 绑真实 subtaskId，再按渐进/追加/兜底语义决定写什么」收成一个纯函数，
+ * 调用方在子任务创建完、`subtaskIdByTaskKey` 填满之后调用；事务重试时也会按本轮新 id 重绑。
+ */
+export function resolveBoundKcAnnotationForPersistence(params: {
+  progressive: boolean;
+  appendOnly: boolean;
+  nextKcAnnotation: KcAnnotation | null | undefined;
+  preservedKcAnnotation?: KcAnnotation | null;
+  previousKcAnnotation?: unknown;
+  subtaskIdByTaskKey: Map<string, string>;
+}): { boundKcAnnotation: KcAnnotation | null; kcAnnotationToWrite: KcAnnotation | null } {
+  const boundKcAnnotation = params.nextKcAnnotation
+    ? (bindKcLinksToSubtaskIds(params.nextKcAnnotation, params.subtaskIdByTaskKey) ?? null)
+    : null;
+  return {
+    boundKcAnnotation,
+    kcAnnotationToWrite: resolveKcAnnotationToPersist({
+      progressive: params.progressive,
+      appendOnly: params.appendOnly,
+      nextKcAnnotation: boundKcAnnotation,
+      preservedKcAnnotation: params.preservedKcAnnotation,
+      previousKcAnnotation: params.previousKcAnnotation,
+    }),
+  };
+}
+
+/**
+ * P0-3：progressive/appendOnly 的 stageDesigns 是逐阶段追加的快照，
+ * 落盘必须合并旧+新；eager replace 仍旧整体替换（旧阶段任务已被删除）。
+ */
+export function mergeStageDesignSnapshots(params: {
+  progressive: boolean;
+  appendOnly: boolean;
+  previousStageDesigns?: unknown;
+  incomingStageDesigns: Record<string, unknown>;
+}): Record<string, unknown> {
+  if (!(params.progressive || params.appendOnly)) return params.incomingStageDesigns;
+  const previous = params.previousStageDesigns && typeof params.previousStageDesigns === 'object' && !Array.isArray(params.previousStageDesigns)
+    ? params.previousStageDesigns as Record<string, unknown>
+    : {};
+  return { ...previous, ...params.incomingStageDesigns };
+}
+
+const STAGE_DESIGN_REVIEW_KEYS = ['pathReview', 'pathReviewHistory', 'pathReviewExperiment', 'finalAlignmentReview', 'finalAlignmentReviewHistory'] as const;
+
+/**
+ * stageDesign 与 path-review 并发时，stageDesign 通常拿着评审前的 parsedTemplate；
+ * 写前重读最新 aiPromptTemplate，把评审字段合并回来，避免 pathReview 被旧 _generation 覆盖。
+ */
+export function mergeLatestReviewGeneration(
+  previousGeneration: unknown,
+  latestGeneration: unknown
+): Record<string, unknown> {
+  const base = previousGeneration && typeof previousGeneration === 'object' && !Array.isArray(previousGeneration)
+    ? { ...previousGeneration as Record<string, unknown> }
+    : {};
+  const latest = latestGeneration && typeof latestGeneration === 'object' && !Array.isArray(latestGeneration)
+    ? latestGeneration as Record<string, unknown>
+    : {};
+  for (const key of STAGE_DESIGN_REVIEW_KEYS) {
+    if (latest[key] !== undefined) base[key] = latest[key];
+  }
+  return base;
+}
+
+/**
+ * P1-3③：_generation 的自动重试/追加预算原为全路径累计且永不重置——
+ * 3 次 append 预算耗尽后，后续阶段不再自动恢复。阶段设计成功即清零，
+ * 让下一阶段的自动恢复重新拥有完整预算（当阶段失败仍由退避档位限流）。
+ */
+export function buildStageDesignSuccessGeneration(
+  previousGeneration: unknown,
+  patch: Record<string, unknown>
+): Record<string, unknown> {
+  const previous = previousGeneration && typeof previousGeneration === 'object' && !Array.isArray(previousGeneration)
+    ? previousGeneration as Record<string, unknown>
+    : {};
+  return {
+    ...previous,
+    ...patch,
+    stageDesignRetryCount: 0,
+    stageDesignAppendCount: 0,
+  };
+}
+
+export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Promise<void> {
+    const typedCtx = ctx as unknown as StageEnrichmentContext;
+    const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, triggerSource, ctxState, preservedKcAnnotation, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis } = typedCtx;
+    const stageDesignsToWrite = mergeStageDesignSnapshots({
+      progressive,
+      appendOnly,
+      previousStageDesigns: parsedTemplate?.stageDesigns,
+      incomingStageDesigns: stageDesignRawOutputs,
+    });
+    const normalizedInputRecord = normalizedInput && typeof normalizedInput === 'object'
+      ? normalizedInput as Record<string, unknown>
+      : {};
     await withTransaction(async (tx) => {
       // 事务可能因瞬时冲突整体重试：计数必须随每次尝试重置，避免重复累加
       ctxState.designedTaskCount = 0;
@@ -107,12 +324,12 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
         if (!appendOnly) {
           await tx.subtasks.deleteMany({ where: { milestoneId: milestone.id } });
         }
-        const stageOutput = stageDesignOutputs.find((item) => item.milestoneId === milestone.id);
+        const stageOutput = stageDesignOutputs.find((item: StageDesignOutputLike) => item.milestoneId === milestone.id);
         const stageTasks = stageOutput?.subtasks || [];
         // R6-1 filler 观测（只观测不阻断）：R5 容量扩容后评审实证 filler ~10-15%
         //（同对象第三遍、同卡三遍、循环多跑轮次、回锅填空四模式）。强删会误伤合法
         // consolidation（同对象第二遍整合是设计内），故只落 log 供后续决策。
-        const fillerReport = detectStageFiller(stageTasks as Array<{ title?: string }>);
+        const fillerReport = detectStageFiller(stageTasks as unknown as Array<{ title?: string }>);
         if (isStageFiller(fillerReport)) {
           logger.warn('[stage-enrichment] 阶段任务检出 filler 形态（观测，不阻断）', {
             pathId: learningPath.id,
@@ -124,7 +341,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
           });
         }
         // 阶段估时回写：以本阶段任务分钟汇总为准（ceil 到整小时），供各处展示与路径汇总使用
-        const stageTotalMinutes = (stageTasks as Array<{ estimatedMinutes?: number }>)
+        const stageTotalMinutes = stageTasks
           .reduce((sum, t) => sum + (Number(t?.estimatedMinutes) || 0), 0);
         // 2026-10-26 迭代 1：ceil 改保留一位小数（见下方 stageHours 同源修复说明）；
         // 下限同为 0.1 而非 1（短课路径不该被抬到 1 小时，见下方说明）。
@@ -146,27 +363,32 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
           const subtaskId = `st_${Date.now()}_${Math.random().toString(36).substring(2, 9)}_${milestone.stageNumber}_${j}`;
           // 稳定键 → 真实 id 登记（issue #179）：键在 path-kc-mapping 之前按原顺序分配并写在任务对象上，
           // 同阶段重排的浅拷贝会带着它流动，这里按属性取回即可（不再依赖对象身份）。
-          const taskKey = (taskData as any)?.taskKey;
+          const taskKey = taskData?.taskKey;
           if (taskKey) subtaskIdByTaskKey.set(taskKey, subtaskId);
           // 任务 → 可调整性（动态规划）：skill 侧已归一为 core|flexible，未给值时按 core 保守处理
-          adjustabilityByTask[subtaskId] = (taskData as any).adjustability === 'flexible' ? 'flexible' : 'core';
+          adjustabilityByTask[subtaskId] = taskData.adjustability === 'flexible' ? 'flexible' : 'core';
           // 任务 → 资料条目（skill 侧已逐字核对）：按 subtaskId 落进 aiPromptTemplate.materialRefs.byTask
-          if (Array.isArray((taskData as any).materialRefs) && (taskData as any).materialRefs.length) {
-            materialRefsByTask[subtaskId] = (taskData as any).materialRefs;
+          if (Array.isArray(taskData.materialRefs) && taskData.materialRefs.length) {
+            materialRefsByTask[subtaskId] = taskData.materialRefs;
           }
           // 任务 → 课堂材料本体（2026-11-18）：与 description 分离，列表页保持短简介
-          if (typeof (taskData as any).materialPayload === 'string' && (taskData as any).materialPayload.trim()) {
-            materialPayloadByTask[subtaskId] = (taskData as any).materialPayload.trim().slice(0, 6000);
+          const materialPayload = taskData.materialPayload;
+          if (typeof materialPayload === 'string' && materialPayload.trim()) {
+            materialPayloadByTask[subtaskId] = materialPayload.trim().slice(0, 6000);
           }
           // 任务 → 迷思预判（课前注入半条链）：规范化后按 subtaskId 落进 aiPromptTemplate.misconceptionHints.byTask
-          if (Array.isArray((taskData as any).anticipatedMisconceptions) && (taskData as any).anticipatedMisconceptions.length) {
-            misconceptionHintsByTask[subtaskId] = (taskData as any).anticipatedMisconceptions
-              .map((hint: any) => ({
-                conceptKey: typeof hint?.conceptKey === 'string' ? hint.conceptKey.trim() : '',
-                label: typeof hint?.label === 'string' ? hint.label.trim() : '',
-                why: typeof hint?.why === 'string' ? hint.why.trim() : '',
-              }))
-              .filter((hint: { conceptKey: string; label: string }) => hint.conceptKey && hint.label)
+          const anticipatedMisconceptions = taskData.anticipatedMisconceptions;
+          if (Array.isArray(anticipatedMisconceptions) && anticipatedMisconceptions.length) {
+            misconceptionHintsByTask[subtaskId] = anticipatedMisconceptions
+              .map((hint: unknown) => {
+                const hintRecord = asRecord(hint);
+                return {
+                  conceptKey: typeof hintRecord.conceptKey === 'string' ? hintRecord.conceptKey.trim() : '',
+                  label: typeof hintRecord.label === 'string' ? hintRecord.label.trim() : '',
+                  why: typeof hintRecord.why === 'string' ? hintRecord.why.trim() : '',
+                };
+              })
+              .filter((hint) => hint.conceptKey && hint.label)
               .slice(0, 2);
           }
           // 用户可见文本收口（2026-10-12）：任务标题/描述不得含内部流程术语（如「回捞」）——
@@ -219,13 +441,13 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
       // #55：路径级对账要的是「计划」而不是回写后的任务汇总——必须在循环前从骨架锚取
       // （循环内 tx.milestones.update 之后 learningPath.milestones 仍是旧值，语义上也是锚）。
       const plannedAnchorHours = allMilestones.reduce(
-        (sum, milestone) => sum + (Number(milestone.estimatedHours) || 0),
+        (sum: number, milestone: { estimatedHours?: number | null }) => sum + (Number(milestone.estimatedHours) || 0),
         0,
       );
       for (const milestone of learningPath.milestones) {
-        const stageOutput = stageDesignOutputs.find((item) => item.milestoneId === milestone.id);
+        const stageOutput = stageDesignOutputs.find((item: StageDesignOutputLike) => item.milestoneId === milestone.id);
         const stageTasks = stageOutput?.subtasks || [];
-        const stageTotalMinutes = (stageTasks as Array<{ estimatedMinutes?: number }>)
+        const stageTotalMinutes = stageTasks
           .reduce((sum, t) => sum + (Number(t?.estimatedMinutes) || 0), 0);
         pathTotalMinutes += stageTotalMinutes;
         // 阶段学时回写（2026-10-26 迭代 1）：此前用 Math.ceil 向上取整，N 个阶段各取整一次，
@@ -289,9 +511,19 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
       // 自然语言（落库前经 sanitizeUserFacingText），同名任务更无法在标题上区分。落库前按模型
       // 逐字回显的 taskKey 把链路绑到真实 subtasks.id 上，读侧即可按 id 精确匹配，标题退为兜底键。
       // 未回显 taskKey 的链接（旧标注 / 模型漏回显）原样保留，由读侧回退标题并集。
-      if (ctxState.kcAnnotation) {
-        ctxState.kcAnnotation = bindKcLinksToSubtaskIds(ctxState.kcAnnotation, subtaskIdByTaskKey);
-      }
+      // P0 回归（2026-12-16）：kcAnnotationToWrite 必须在这里（绑定之后）计算，不能再在事务前
+      // 预取旧快照，否则写回的 taskKcLinks 只有 taskKey 没有 taskId。事务重试时 subtaskIdByTaskKey
+      // 会重新填充，这里也随每次尝试重新绑定，确保 taskId 是最终创建的那批 subtask。
+      const kcPersistValues = resolveBoundKcAnnotationForPersistence({
+        progressive,
+        appendOnly,
+        nextKcAnnotation: ctxState.kcAnnotation,
+        preservedKcAnnotation,
+        previousKcAnnotation: parsedTemplate?.kcAnnotation,
+        subtaskIdByTaskKey,
+      });
+      ctxState.kcAnnotation = kcPersistValues.boundKcAnnotation;
+      const kcAnnotationToWrite = kcPersistValues.kcAnnotationToWrite;
       // 路径总学时 = 全部任务分钟一次换算（2026-11-11 R9）：逐阶段 round 再相加会把
       // 375min 算成 6.4h（1.7+1.7+1.3+1.7），与任务明细对不上。
       pathNormalizedHours = pathTotalMinutes > 0
@@ -305,12 +537,12 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
       // 时平台给的是排不完的计划）。结构化容量（sessionsLengthMin × totalSessions）存在时
       // 如实记账并 warn：优先保证可执行性口径，不裁剪——超出只做可见提示（见下）。
       const capacityMinutes = (() => {
-        const td = (normalizedInput as any)?.timeDimensions;
-        const len = Number(td?.sessionsLengthMin);
-        const sessions = Number(td?.totalSessions);
+        const td = asRecord(normalizedInputRecord.timeDimensions);
+        const len = Number(td.sessionsLengthMin);
+        const sessions = Number(td.totalSessions);
         if (Number.isFinite(len) && len > 0 && Number.isFinite(sessions) && sessions > 0) return len * sessions;
-        const weeks = Number(td?.totalWeeks);
-        const perWeek = Number(td?.sessionsPerWeek);
+        const weeks = Number(td.totalWeeks);
+        const perWeek = Number(td.sessionsPerWeek);
         if (Number.isFinite(len) && len > 0 && Number.isFinite(weeks) && weeks > 0 && Number.isFinite(perWeek) && perWeek > 0) return len * weeks * perWeek;
         return null;
       })();
@@ -351,7 +583,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
       const fullPathRun = !appendOnly && !progressive && !restrictMilestoneIds;
       const reconciledConservation = fullPathRun
         ? reconcileDeliveryConservation({
-            conservation: (parsedTemplate as any)?.budgetConservation,
+            conservation: parsedTemplate.budgetConservation,
             deliveredHours: pathNormalizedHours,
             declaration: 'none',
           })
@@ -381,7 +613,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
       // 由 `npx ts-node --transpile-only scripts/audit-stage-budget.ts` 汇总存量比例。怎么重新分配是产品决策，不在此处擅自裁剪。
       const stageBudgetAudit = auditStageBudget({
         pathEstimatedHours: pathNormalizedHours || null,
-        upstreamBudgetHours: Number((analysis as any)?.estimatedTotalHours) || Number(learningPath.estimatedHours) || null,
+        upstreamBudgetHours: Number(asRecord(analysis).estimatedTotalHours) || Number(learningPath.estimatedHours) || null,
         stages: stageHoursForAudit,
         capacityMinutes,
       });
@@ -403,10 +635,10 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
       const stagesInOrder = [...stageDesignOutputs].sort((a, b) => a.stageNumber - b.stageNumber);
       const structureAudit = ctxState.kcAnnotation
         ? auditGeneratedPath({
-            stages: stagesInOrder,
+            stages: stagesInOrder as unknown as Parameters<typeof auditGeneratedPath>[0]['stages'],
             kcAnnotation: ctxState.kcAnnotation,
             totalMinutes: pathTotalMinutes,
-            afterHours: Number((parsedTemplate as any)?.budgetConservation?.after) || null,
+            afterHours: Number(asRecord(parsedTemplate.budgetConservation).after) || null,
             delivery: (reconciledConservation as { delivery?: string } | null)?.delivery ?? null,
           })
         : null;
@@ -423,7 +655,16 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
         });
       }
 
-      const priorKcMapping = (parsedTemplate as any)?._generation?.kcMapping;
+      // 评审回写与 stageDesign 并发：parsedTemplate 可能在评审完成前读取；写前重读最新评审字段。
+      const latestTemplateBeforeWrite = parsePathPromptTemplate(
+        (await tx.learning_paths.findUnique({ where: { id: learningPath.id }, select: { aiPromptTemplate: true } }))?.aiPromptTemplate || null
+      );
+      const latestGenerationBeforeWrite = latestTemplateBeforeWrite?._generation;
+      const previousGenerationForStageDesign = mergeLatestReviewGeneration(
+        parsedTemplate?._generation,
+        latestGenerationBeforeWrite
+      );
+      const priorKcMapping = parsedTemplate?._generation?.kcMapping;
       // 只有本阶段真的降级才覆盖；「本轮无任务而 skipped」不能把前一轮的 degraded 洗白。
       const nextKcMapping: 'succeeded' | 'degraded' | 'skipped' = ctxState.kcAnnotation
         ? 'succeeded'
@@ -438,8 +679,8 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
           ...(descriptionWithNotes ? { description: descriptionWithNotes } : {}),
           aiPromptTemplate: JSON.stringify({
             ...parsedTemplate,
-            stageDesigns: stageDesignRawOutputs,
-            kcAnnotation: ctxState.kcAnnotation,
+            stageDesigns: stageDesignsToWrite,
+            kcAnnotation: kcAnnotationToWrite,
             ...(capacityOverload ? { capacityOverload } : {}),
             ...(reconciledConservation ? { budgetConservation: reconciledConservation } : {}),
             ...(stageBudgetAudit.ok ? {} : { stageBudgetAudit: stageBudgetAudit.violations }),
@@ -454,9 +695,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
                     // （旧 subtaskId 已随 replace 失效，合并只会留垃圾键）。
                     byTask: (appendOnly || progressive)
                       ? {
-                          ...((parsedTemplate?.materialRefs as any)?.byTask && typeof (parsedTemplate as any).materialRefs.byTask === 'object'
-                            ? (parsedTemplate as any).materialRefs.byTask
-                            : {}),
+                          ...existingByTask(parsedTemplate?.materialRefs),
                           ...materialRefsByTask,
                         }
                       : materialRefsByTask,
@@ -470,9 +709,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
                     ...(parsedTemplate?.misconceptionHints && typeof parsedTemplate.misconceptionHints === 'object' ? parsedTemplate.misconceptionHints : {}),
                     byTask: (appendOnly || progressive)
                       ? {
-                          ...((parsedTemplate?.misconceptionHints as any)?.byTask && typeof (parsedTemplate as any).misconceptionHints.byTask === 'object'
-                            ? (parsedTemplate as any).misconceptionHints.byTask
-                            : {}),
+                          ...existingByTask(parsedTemplate?.misconceptionHints),
                           ...misconceptionHintsByTask,
                         }
                       : misconceptionHintsByTask,
@@ -486,9 +723,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
                     ...(parsedTemplate?.taskMaterials && typeof parsedTemplate.taskMaterials === 'object' ? parsedTemplate.taskMaterials : {}),
                     byTask: (appendOnly || progressive)
                       ? {
-                          ...((parsedTemplate?.taskMaterials as any)?.byTask && typeof (parsedTemplate as any).taskMaterials.byTask === 'object'
-                            ? (parsedTemplate as any).taskMaterials.byTask
-                            : {}),
+                          ...existingByTask(parsedTemplate?.taskMaterials),
                           ...materialPayloadByTask,
                         }
                       : materialPayloadByTask,
@@ -502,17 +737,14 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
                     ...(parsedTemplate?.taskAdjustability && typeof parsedTemplate.taskAdjustability === 'object' ? parsedTemplate.taskAdjustability : {}),
                     byTask: (appendOnly || progressive)
                       ? {
-                          ...((parsedTemplate?.taskAdjustability as any)?.byTask && typeof (parsedTemplate as any).taskAdjustability.byTask === 'object'
-                            ? (parsedTemplate as any).taskAdjustability.byTask
-                            : {}),
+                          ...existingByTask(parsedTemplate?.taskAdjustability),
                           ...adjustabilityByTask,
                         }
                       : adjustabilityByTask,
                   },
                 }
               : {}),
-            _generation: {
-              ...(parsedTemplate?._generation && typeof parsedTemplate._generation === 'object' ? parsedTemplate._generation : {}),
+            _generation: buildStageDesignSuccessGeneration(previousGenerationForStageDesign, {
               stageDesign: 'succeeded',
               kcMapping: nextKcMapping,
               ...(kcMappingDegraded ? { kcMappingError, kcMappingAt: new Date().toISOString() } : { kcMappingError: null }),
@@ -532,23 +764,23 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
                       refScope: 'task',
                       stages: [...stageMaterialAudit].sort((a, b) => a.stageNumber - b.stageNumber),
                       zeroRefStages: stageMaterialAudit
-                        .filter((item) => item.refs === 0)
-                        .map((item) => item.stageNumber)
-                        .sort((a, b) => a - b),
+                        .filter((item: StageMaterialAuditLike) => item.refs === 0)
+                        .map((item: StageMaterialAuditLike) => item.stageNumber)
+                        .sort((a: number, b: number) => a - b),
                       // 里程碑级 + 任务级（与 collectRefs / milestoneRefs 度量同口径）的零引用阶段。
                       // 旧读数只报任务级，复算时误以为能从路径对象对出 issue 里的 3/74——见 #119。
                       zeroCombinedRefStages: stageMaterialAudit
-                        .filter((item) => item.combinedRefs === 0)
-                        .map((item) => item.stageNumber)
-                        .sort((a, b) => a - b),
+                        .filter((item: StageMaterialAuditLike) => item.combinedRefs === 0)
+                        .map((item: StageMaterialAuditLike) => item.stageNumber)
+                        .sort((a: number, b: number) => a - b),
                       // 零引用补课审计（#119 优化项 1）：闸是否被消耗 + 逐阶段补课结果。
                       // `attempted=false` 表示未发起调用（无窗口章节/已满/闸已耗尽），
                       // `gateUsed=false` 表示本路径的补课额度未被消耗（下次生成还有机会）。
-                      ...(stageMaterialAudit.some((item) => item.materialSupplement)
+                      ...(stageMaterialAudit.some((item: StageMaterialAuditLike) => item.materialSupplement)
                         ? {
                             zeroRefSupplement: {
                               gateUsed: zeroRefSupplementGate.used,
-                              stages: stageMaterialAudit.flatMap((item) => (item.materialSupplement
+                              stages: stageMaterialAudit.flatMap((item: StageMaterialAuditLike) => (item.materialSupplement
                                 ? [{ stageNumber: item.stageNumber, ...item.materialSupplement }]
                                 : [])),
                             },
@@ -558,7 +790,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
                   }
                 : {}),
               updatedAt: new Date().toISOString()
-            }
+            })
           }),
           updatedAt: new Date(),
         }
@@ -594,7 +826,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
           /* 2026-11-30：渐进式生成每次 run 只设计下一阶段，时间线上却只剩重复的「路径生成」。
              把本次 run 实际落地的阶段号带进 payload，管理端就能读成「阶段 3 · 生成 4 个任务」；
              全量生成会含多个阶段，读侧按区间展示。 */
-          stageNumbers: Array.from(new Set<number>(stageDesignOutputs.map((item: any) => Number(item.stageNumber)))).sort((a, b) => a - b),
+          stageNumbers: Array.from(new Set<number>(stageDesignOutputs.map((item) => Number(item.stageNumber)))).sort((a, b) => a - b),
           sourceConversationId: data.sourceConversationId || null,
           triggerSource
         }

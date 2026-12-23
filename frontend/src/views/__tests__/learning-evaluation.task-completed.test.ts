@@ -39,7 +39,7 @@ vi.mock('@/utils/api', () => ({
 }));
 
 vi.mock('@/utils/projection', () => ({ isProjectionMode: vi.fn(() => false) }));
-vi.mock('@/views/admin-redesign/useConfirm', () => ({ askConfirm: vi.fn(async () => true) }));
+vi.mock('@/views/admin/useConfirm', () => ({ askConfirm: vi.fn(async () => true) }));
 vi.mock('@/components/MarkdownRenderer.vue', () => ({ default: { template: '<div class="stub-md" />' } }));
 vi.mock('@/components/learning/SessionFeedbackPanel.vue', () => ({ default: { template: '<div class="stub-feedback" />' } }));
 
@@ -73,7 +73,7 @@ describe('LearningEvaluationPage 已结算任务的入口口径', () => {
     getSessionDetailMock.mockResolvedValue(finishedDetail);
   });
 
-  it('首屏加载即探测，课次已完成 → 桌面操作栏与窄屏吸底条都收起「完成任务」', async () => {
+  it('首屏加载即探测，课次已完成 → 桌面操作栏与窄屏吸底条都收起「核验完成」', async () => {
     apiGetMock.mockResolvedValue({ data: { status: 'completed' } });
     const w = mount(LearningEvaluationPage);
     await flushPromises();
@@ -83,18 +83,18 @@ describe('LearningEvaluationPage 已结算任务的入口口径', () => {
        口径断言改在入口本身（顶栏 + 吸底条，两处必须一致） */
     expect(w.find('.evaluation-head__complete').exists()).toBe(false);
     const barBtns = w.findAll('.evaluation-ctabar button').map((b) => b.text());
-    expect(barBtns).not.toContain('完成任务');
+    expect(barBtns).not.toContain('核验完成');
     expect(barBtns).toEqual(['继续练习', '返回']);
   });
 
-  it('课次未完成 → 顶栏与吸底条都递「完成任务」', async () => {
+  it('课次未完成 → 顶栏与吸底条都递「核验完成」', async () => {
     apiGetMock.mockResolvedValue({ data: { status: 'in_progress' } });
     const w = mount(LearningEvaluationPage);
     await flushPromises();
 
     expect(w.find('.evaluation-head__complete').exists()).toBe(true);
     const barBtns = w.findAll('.evaluation-ctabar button').map((b) => b.text());
-    expect(barBtns).toEqual(['继续练习', '返回', '完成任务']);
+    expect(barBtns).toEqual(['继续练习', '返回', '核验完成']);
   });
 
   it('探测失败按未结算处理，不改变既有入口', async () => {

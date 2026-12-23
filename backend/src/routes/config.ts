@@ -16,24 +16,30 @@ const router = Router();
  * 目录来自 File-as-Truth（config/llm-providers.json，经 models.config 加载，支持热重载）；
  * models 条目自带 providerId/providerName/providerEndpoint，前端选择器按供应商分组。
  * providers 仅返回 enabled 的条目（示例/停用条目走管理端 model-registry 总览）。
+ *
+ * 这是**无需认证**的公开端点：providers 只回展示用字段。上游 `baseUrl`、密钥环境变量名
+ * `apiKeyEnv`、`keyConfigured` 属于内部拓扑/凭据存在性信息，只走管理端 model-registry。
  */
+type PublicProviderSource = ReturnType<typeof getProviderCatalog>[number];
+
+/** 公开供应商视图：只保留模型选择器需要的展示字段，绝不透出上游端点或密钥环境变量名。 */
+export function toPublicProvider(p: PublicProviderSource) {
+  return {
+    id: p.id,
+    name: p.name,
+    description: p.description ?? null,
+    recommended: p.recommended,
+    endpointSource: p.endpointSource,
+    modelIds: p.models.map((m) => m.id)
+  };
+}
+
 router.get('/available-models', (req, res) => {
   // 读路径同样触发热重载检查：改完 llm-providers.json 刷新选择器即可见，无需等下一次 LLM 调用
   reloadLlmProvidersIfChanged();
   const providers = getProviderCatalog()
     .filter((p) => p.enabled)
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      description: p.description ?? null,
-      recommended: p.recommended,
-      endpointSource: p.endpointSource,
-      baseUrl: p.baseUrl ?? null,
-      apiKeyEnv: p.apiKeyEnv ?? null,
-      /** 继承通道无自有密钥（null）；自带端点的供应商返回 env 是否已配置 */
-      keyConfigured: p.apiKeyEnv ? Boolean((process.env[p.apiKeyEnv] || '').trim()) : null,
-      modelIds: p.models.map((m) => m.id)
-    }));
+    .map(toPublicProvider);
   res.json({
     success: true,
     data: {

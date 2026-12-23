@@ -41,21 +41,43 @@ const mockDailyGroups = aggregateDailyTokenGroups as jest.Mock;
 const mockDailyCached = aggregateDailyCachedByModel as jest.Mock;
 const mockListUserIds = listUserIdsByScope as jest.Mock;
 
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack?: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+}
+
+interface TrendPoint {
+  date: string;
+  tokens: number;
+  failed: number;
+  usd?: number | null;
+  pricingKnown?: boolean;
+}
+
 function getRouteHandler(path: string, method: 'get' | 'post') {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  const stack = (router as unknown as { stack: RouterLayer[] }).stack;
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  if (!layer?.route?.stack) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
 }
 
 function createRequest(query: Record<string, unknown> = {}) {
-  return { query, user: { userId: 'admin-1' } } as any;
+  return { query, user: { userId: 'admin-1' } };
 }
 
 /** 分组聚合行（= SQL (skillId,userId,model) GROUP BY 的产出；prompt/completion 默认 80/20 拆分） */
@@ -158,6 +180,19 @@ describe('GET /token-cost/summary', () => {
     expect(res2.json.mock.calls[0][0].data.totals.tokens).toBe(100);
   });
 
+  it('摘要带时间口径：generatedAt / todayKey / timeZone 与后端日键同源', async () => {
+    mockWindow();
+    mockAggregateTokenGroups.mockResolvedValue([group('teaching-turn', 'u1', 'm1', { tokens: 100 })]);
+    const handler = getRouteHandler('/summary', 'get');
+    const res = createResponse();
+    await handler(createRequest({ days: '7' }), res);
+    const body = res.json.mock.calls[0][0];
+    expect(typeof body.data.generatedAt).toBe('string');
+    expect(body.data.timeZone).toBeTruthy();
+    expect(body.data.todayKey).toBe(dayKeyOf(new Date(body.data.generatedAt)));
+    expect(body.data.trend[body.data.trend.length - 1].date).toBe(body.data.todayKey);
+  });
+
   it('注册表版本变化即失效缓存（配完单价不必等 TTL，金额立刻按新单价算）', async () => {
     mockWindow();
     mockAggregateTokenGroups.mockResolvedValue([group('teaching-turn', 'u1', 'm1', { tokens: 100 })]);
@@ -205,9 +240,10 @@ describe('GET /token-cost/summary', () => {
     expect(body.data.trend).toHaveLength(7);
     expect(body.data.trend[0].date).toBe(addDaysToDayKey(dayKeyOf(new Date()), -6));
     expect(body.data.trend[body.data.trend.length - 1].date).toBe(dayKeyOf(new Date()));
-    const sum = body.data.trend.reduce((s: number, t: any) => s + t.tokens, 0);
+    const trend = body.data.trend as TrendPoint[];
+    const sum = trend.reduce((s: number, t: TrendPoint) => s + t.tokens, 0);
     expect(sum).toBe(300);
-    const failedDay = body.data.trend.find((t: any) => t.failed > 0);
+    const failedDay = trend.find((t: TrendPoint) => t.failed > 0);
     expect(failedDay).toBeDefined();
   });
 
@@ -262,11 +298,94 @@ describe('GET /token-cost/summary', () => {
     await handler(createRequest({ days: '7' }), res);
 
     const body = res.json.mock.calls[0][0];
-    const todayRow = body.data.trend.find((t: any) => t.date === today);
+    const trend = body.data.trend as TrendPoint[];
+    const todayRow = trend.find((t: TrendPoint) => t.date === today);
     expect(todayRow).toBeTruthy();
     // deepseek-v4-flash 在仓库单价表里有配置 → 当天金额是数字而非 null
     expect(typeof todayRow.usd).toBe('number');
     expect(todayRow.pricingKnown).toBe(true);
+  });
+
+  /* R12（2026-12-21 用户走查）：已定价调用 87 次 / 全部已定价 vs 总调用 214（含 42 失败）——
+     差额 127 是无 Token 行（85 成功 + 42 失败），必须由聚合显式给出，不能靠前端文案猜。 */
+  it('调用构成同型 214/42/87/85：nonTokenCalls=127、nonTokenFailed=42、无 Token 成功=85', async () => {
+    mockWindow({ calls: 214, failed: 42, tokens: 1500 });
+    mockAggregateTokenGroups.mockResolvedValue([
+      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 1000, calls: 50 }),
+      group('goal-conversation', 'u2', 'deepseek-v4.1-flash', { tokens: 500, calls: 37 }),
+    ]);
+
+    const handler = getRouteHandler('/summary', 'get');
+    const res = createResponse();
+    await handler(createRequest({ days: '7' }), res);
+    const t = res.json.mock.calls[0][0].data.totals;
+
+    expect(t.calls).toBe(214);
+    expect(t.failed).toBe(42);
+    expect(t.pricedCalls).toBe(87);
+    expect(t.callsMissingPricing).toBe(0);
+    // 三分账恒等式：总调用 = 已定价 + 未定价 + 无 Token
+    expect(t.tokenCalls).toBe(87);
+    expect(t.nonTokenCalls).toBe(127);
+    expect(t.calls - t.pricedCalls - t.callsMissingPricing).toBe(t.nonTokenCalls);
+    // 失败是总调用的子集：本窗口失败全在无 Token 行；成功 172 - 已定价 87 = 无 Token 成功 85
+    expect(t.tokenFailed).toBe(0);
+    expect(t.nonTokenFailed).toBe(42);
+    expect(t.calls - t.failed - t.pricedCalls).toBe(85);
+  });
+
+  it('真实形态 3100/319：已定价 1500 + 未定价 167 + 无 Token 1433，失败 319 均无 Token', async () => {
+    mockWindow({ calls: 3100, failed: 319, tokens: 1_100_000 });
+    mockAggregateTokenGroups.mockResolvedValue([
+      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 1_000_000, calls: 1500 }),
+      group('goal-conversation', 'u2', 'model-without-price-r12', { tokens: 100_000, calls: 167 }),
+    ]);
+
+    const handler = getRouteHandler('/summary', 'get');
+    const res = createResponse();
+    await handler(createRequest({ days: '7' }), res);
+    const t = res.json.mock.calls[0][0].data.totals;
+
+    expect(t.pricedCalls).toBe(1500);
+    expect(t.callsMissingPricing).toBe(167);
+    expect(t.tokenCalls).toBe(1667);
+    expect(t.nonTokenCalls).toBe(1433);
+    expect(t.tokenFailed).toBe(0);
+    expect(t.nonTokenFailed).toBe(319);
+    expect(t.nonTokenCalls - t.nonTokenFailed).toBe(1114); // 无 Token 成功
+  });
+
+  it('零差额（1d/virtual 形态 9/0/9/0）：nonTokenCalls=0，不虚报缺口', async () => {
+    mockWindow({ calls: 9, failed: 0, tokens: 900 });
+    mockAggregateTokenGroups.mockResolvedValue([
+      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 900, calls: 9 }),
+    ]);
+
+    const handler = getRouteHandler('/summary', 'get');
+    const res = createResponse();
+    await handler(createRequest({ days: '1', scope: 'virtual' }), res);
+    const t = res.json.mock.calls[0][0].data.totals;
+    expect(t.pricedCalls).toBe(9);
+    expect(t.callsMissingPricing).toBe(0);
+    expect(t.nonTokenCalls).toBe(0);
+    expect(t.nonTokenFailed).toBe(0);
+  });
+
+  it('失败中既有带 Token 也有无 Token：nonTokenFailed = failed − tokenFailed，不把带 Token 失败算进无 Token', async () => {
+    mockWindow({ calls: 10, failed: 3, tokens: 500 });
+    mockAggregateTokenGroups.mockResolvedValue([
+      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 400, calls: 4, failed: 1 }),
+      group('goal-conversation', 'u2', 'model-without-price-r12', { tokens: 100, calls: 1, failed: 0 }),
+    ]);
+
+    const handler = getRouteHandler('/summary', 'get');
+    const res = createResponse();
+    await handler(createRequest({ days: '7' }), res);
+    const t = res.json.mock.calls[0][0].data.totals;
+    expect(t.tokenCalls).toBe(5);
+    expect(t.tokenFailed).toBe(1);
+    expect(t.nonTokenCalls).toBe(5);
+    expect(t.nonTokenFailed).toBe(2);
   });
 });
 

@@ -1,0 +1,154 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02:469:kc-1b",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_1e1faf5f-2a10-4824-a02e-e52d131d4f02",
+  "messageId": 469,
+  "kcId": "kc-1b",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:19:29.356Z",
+  "a": {
+    "ok": true,
+    "ms": 126414,
+    "model": "deepseek-v4.1-flash-1214",
+    "rawCandidates": [
+      {
+        "messageId": 469,
+        "quoteText": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.86
+      },
+      {
+        "messageId": 471,
+        "quoteText": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.9
+      }
+    ],
+    "validated": [
+      {
+        "key": "469:kc-1b:kc-1b.c1",
+        "messageId": 469,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+        "quoteText": "我觉得这组有 2 个独立方向：因为 (2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向。所以剩下 (1,2)、(0,1) 两个独立方向，秩=2；系数为负时箭头反向，系数为零不参与。",
+        "start": 0,
+        "end": 129,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.86,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [],
+    "outOfUnit": [
+      {
+        "messageId": 471,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "quoteText": "再确认：如果再加 (4,8)=4×(1,2)，它也只是 (1,2) 的方向，不增加独立方向，秩还是 2。"
+      }
+    ]
+  },
+  "b": {
+    "ok": true,
+    "ms": 14146,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[{\"messageId\":469,\"quoteText\":\"所以剩下 (1,2)、(0,1) 两个独立方向，秩=2\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c1\",\"level\":\"near\",\"independence\":\"open_invite\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.85},{\"messageId\":469,\"quoteText\":\"(2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向\",\"kcId\":\"kc-1b\",\"criterionId\":\"kc-1b.c2\",\"level\":\"near\",\"independence\":\"open_invite\",\"correct\":true,\"wrongConcept\":null,\"confidence\":0.88}]}",
+    "rawCandidates": [
+      {
+        "messageId": 469,
+        "quoteText": "所以剩下 (1,2)、(0,1) 两个独立方向，秩=2",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85
+      },
+      {
+        "messageId": 469,
+        "quoteText": "(2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向",
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "level": "near",
+        "independence": "open_invite",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.88
+      }
+    ],
+    "validated": [
+      {
+        "key": "469:kc-1b:kc-1b.c1",
+        "messageId": 469,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c1",
+        "criterionText": "能对给定二维或三维箭头组说出独立方向个数并指出哪些箭头是重复方向",
+        "quoteText": "所以剩下 (1,2)、(0,1) 两个独立方向，秩=2",
+        "start": 83,
+        "end": 110,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.85,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      },
+      {
+        "key": "469:kc-1b:kc-1b.c2",
+        "messageId": 469,
+        "kcId": "kc-1b",
+        "criterionId": "kc-1b.c2",
+        "criterionText": "能说明多出来的箭头由哪几个独立箭头按什么系数拼出，从而解释它不增加秩",
+        "quoteText": "(2,4)=2×(1,2)，只是 (1,2) 拉长两倍；(0,2)=2×(0,1)，只是 (0,1) 拉长两倍，都没有增加新方向",
+        "start": 18,
+        "end": 82,
+        "level": "near",
+        "independence": "open_invite",
+        "independent": true,
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.88,
+        "gateEligible": true,
+        "status": "active",
+        "coveredEligible": true,
+        "cappedIndependence": "open_invite",
+        "cappedIndependent": true,
+        "cappedGateEligible": true,
+        "exposureCap": "none",
+        "exposureApplied": false
+      }
+    ],
+    "rejected": [],
+    "outOfUnit": []
+  }
+}

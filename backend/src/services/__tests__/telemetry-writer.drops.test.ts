@@ -1,11 +1,19 @@
 // telemetry-writer 丢弃计数：缺行可证伪（区分「调用没发生」与「INSERT 被吞」）
+const mockTelemetryClient = {
+  agent_call_logs: { create: jest.fn() },
+  prompt_call_logs: { create: jest.fn() },
+  llm_execution_attempts: { create: jest.fn() }
+};
+
 jest.mock('../../config/database', () => ({
   __esModule: true,
-  default: {
-    agent_call_logs: { create: jest.fn() },
-    prompt_call_logs: { create: jest.fn() },
-    llm_execution_attempts: { create: jest.fn() }
-  }
+  default: mockTelemetryClient
+}));
+
+jest.mock('../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: mockTelemetryClient,
+  isTelemetryDatabaseSplit: () => false
 }));
 
 jest.mock('../../utils/logger', () => ({
@@ -13,7 +21,7 @@ jest.mock('../../utils/logger', () => ({
 }));
 
 import prisma from '../../config/database';
-import { telemetryWriter } from '../telemetry-writer.service';
+import { telemetryWriter } from '../metrics/telemetry-writer.service';
 
 type MockedDelegate = { create: jest.Mock };
 const db = prisma as unknown as Record<string, MockedDelegate | undefined>;

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #173-3（方案 B）：assisted 最贵入口的幂等键。
  *
@@ -16,25 +15,25 @@ const mockExecuteAutoLearning = jest.fn()
 const mockFindSessionById = jest.fn()
 const mockFindProfileJsonById = jest.fn()
 
-jest.mock('../../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: {
-    runLeasedExclusive: async (_sessionId: string, work: (assertLeaseOwned: () => Promise<void>) => Promise<any>) =>
+    runLeasedExclusive: async (_sessionId: string, work: (assertLeaseOwned: () => Promise<void>) => Promise<unknown>) =>
       work(async () => undefined),
-    executeLearningStep: (...args: any[]) => mockExecuteLearningStep(...args),
-    executeAutoLearning: (...args: any[]) => mockExecuteAutoLearning(...args),
+    executeLearningStep: (...args: unknown[]) => mockExecuteLearningStep(...args),
+    executeAutoLearning: (...args: unknown[]) => mockExecuteAutoLearning(...args),
   },
 }))
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   __esModule: true,
-  findSessionById: (...args: any[]) => mockFindSessionById(...args),
+  findSessionById: (...args: unknown[]) => mockFindSessionById(...args),
 }))
-jest.mock('../../../services/virtual-lab/virtual-learner-profile.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-learner-profile.repo', () => ({
   __esModule: true,
-  findProfileJsonById: (...args: any[]) => mockFindProfileJsonById(...args),
+  findProfileJsonById: (...args: unknown[]) => mockFindProfileJsonById(...args),
 }))
-jest.mock('../../../services/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../../services/virtual-lab-settings.service')
+jest.mock('../../../modules/virtual-lab/services/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../../modules/virtual-lab/services/virtual-lab-settings.service')
   return {
     ...actual,
     getVirtualLabSettings: jest.fn(async () => ({
@@ -48,8 +47,8 @@ jest.mock('../../../utils/logger', () => ({
 }))
 
 import express from 'express'
-import { registerAssistedTeachingRoutes } from '../virtual-learners.assisted-teaching'
-import { resetAssistedIdempotencyStore } from '../virtual-learners.assisted-shared'
+import { registerAssistedTeachingRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-teaching'
+import { resetAssistedIdempotencyStore } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-shared'
 
 function buildRouter() {
   const router = express.Router()
@@ -57,11 +56,20 @@ function buildRouter() {
   return router
 }
 
+interface RouteLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean | undefined>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown | Promise<unknown> }>;
+  };
+}
+
 function getPostHandler(path: string) {
-  const layer = (buildRouter() as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.post
+  const router = buildRouter() as unknown as { stack: RouteLayer[] };
+  const layer = router.stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.post
   )
-  if (!layer) throw new Error(`Route not found: ${path}`)
+  if (!layer || !layer.route) throw new Error(`Route not found: ${path}`)
   return layer.route.stack[layer.route.stack.length - 1].handle
 }
 
@@ -70,11 +78,17 @@ function createRequest(body: Record<string, unknown>, idempotencyKey?: string) {
     params: { sessionId: 'session-1' },
     body,
     get: (name: string) => (name.toLowerCase() === 'idempotency-key' ? idempotencyKey : undefined),
-  } as any
+  }
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn(), setHeader: jest.fn() }
+interface TestResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  setHeader: jest.Mock;
+}
+
+function createResponse(): TestResponse {
+  const res: TestResponse = { status: jest.fn(), json: jest.fn(), setHeader: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   return res

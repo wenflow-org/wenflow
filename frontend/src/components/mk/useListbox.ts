@@ -1,5 +1,5 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { resolveZoomScale, visualViewportHeight } from '@/utils/zoom'
+import { resolveZoomScale, visualViewportHeight, visualViewportWidth } from '@/utils/zoom'
 
 let seq = 0
 
@@ -110,11 +110,25 @@ export function useListbox<O>(
        会拿到 z=60，被 z=240 的抽屉整块盖住——看得见触发器、点不到弹层。
        现在沿祖先链找第一个「position:fixed 且 z-index ≥ 抽屉层」的容器。 */
     const inOverlay = isInsideOverlay(el)
+    /* 贴右边缘的触发器（表单最右一列、抽屉里的选择器）：弹层按左对齐会伸出视口，
+       长选项直接被裁掉半截（2026-12-12 学习状态「全部概念」实测）。这里按弹层实际
+       宽度把 left 夹回视口内；首次渲染前 offsetWidth=0，退回 minWidth 估算。 */
+    const viewportW = visualViewportWidth()
+    const menuW = Math.max(
+      Math.round(rect.width / scale),
+      layout?.minMenuWidth ?? 0,
+      menuEl.value?.offsetWidth ?? 0
+    )
+    const rawLeft = rect.left / scale
+    const left = viewportW ? Math.max(8, Math.min(rawLeft, viewportW / scale - menuW - 8)) : rawLeft
     popStyle.value = {
-      left: `${Math.round(rect.left / scale)}px`,
+      left: `${Math.round(left)}px`,
       top: up ? 'auto' : `${Math.round(rect.bottom / scale + 4)}px`,
       bottom: up ? `${Math.round(below + 4)}px` : 'auto',
       minWidth: `${Math.max(Math.round(rect.width / scale), layout?.minMenuWidth ?? 0)}px`,
+      /* 长选项（概念名 / 学习者姓名）也不能把弹层撑出视口：上限按局部坐标系收窄，
+         标签本身已是 ellipsis，收窄后不会截字。 */
+      maxWidth: viewportW ? `${Math.max(160, Math.floor(viewportW / scale - 16))}px` : '',
       /* 弹层已 Teleport 到 body（脱离缩放子树），用自身 zoom 还原页面视觉比例：
          left 先按 scale 换算，再由 zoom 放大回触发框的视觉坐标。 */
       zoom: String(scale),

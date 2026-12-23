@@ -64,6 +64,19 @@ interface ActionRule {
 
 // method+path → 语义动作映射表（未知路径回退为 `${method} ${path}` 原文）
 const ACTION_RULES: ActionRule[] = [
+  // 开放专题包（2026-12-07）：声明增删改 + 三源资料同步 + 口令与排序。
+  // 同步动作按来源分开命名，审计里能直接看出「这批资料是从哪接进来的」。
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs\/import$/, action: 'topic-pack-import', targetType: 'topic_pack' },
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/validate$/, action: 'topic-pack-validate', targetType: 'topic_pack' },
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs$/, action: 'topic-pack-create', targetType: 'topic_pack' },
+  { method: 'PUT', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/access-code$/, action: 'topic-pack-access-code', targetType: 'topic_pack' },
+  { method: 'PUT', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/materials\/order$/, action: 'topic-pack-material-order', targetType: 'topic_pack' },
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/materials\/upload$/, action: 'topic-pack-sync-upload', targetType: 'topic_pack' },
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/materials\/sync-local$/, action: 'topic-pack-sync-local', targetType: 'topic_pack' },
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/materials\/sync-mcp$/, action: 'topic-pack-sync-mcp', targetType: 'topic_pack' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/materials\/[^/]+$/, action: 'topic-pack-material-detach', targetType: 'topic_pack' },
+  { method: 'PUT', pattern: /^\/api\/admin\/topic-packs\/[^/]+$/, action: 'topic-pack-update', targetType: 'topic_pack' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/topic-packs\/[^/]+$/, action: 'topic-pack-delete', targetType: 'topic_pack' },
   { method: 'POST', pattern: /^\/api\/admin\/users$/, action: 'user-create', targetType: 'user' },
   { method: 'PATCH', pattern: /^\/api\/admin\/users\/[^/]+\/role$/, action: 'user-role-change', targetType: 'user' },
   { method: 'PATCH', pattern: /^\/api\/admin\/users\/[^/]+$/, action: 'user-update', targetType: 'user' },
@@ -98,9 +111,11 @@ const ACTION_RULES: ActionRule[] = [
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/sessions\/[^/]+\/teaching-step$/, action: 'virtual-session-step', targetType: 'virtual-session' },
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/sessions\/[^/]+\/restart-learning$/, action: 'virtual-session-restart', targetType: 'virtual-session' },
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/sessions\/[^/]+\/autopilot\/start$/, action: 'virtual-session-autopilot-start', targetType: 'virtual-session' },
-  { method: 'POST', pattern: /^\/api\/admin\/prompt-ops\/run-eval$/, action: 'prompt-eval-run' },
-  { method: 'POST', pattern: /^\/api\/admin\/prompt-lab\/compile-core$/, action: 'prompt-compile-core' },
-  { method: 'POST', pattern: /^\/api\/admin\/prompt-lab\/publish-core$/, action: 'prompt-publish-core' },
+  // 子资源已统一到 canonical 前缀（admin-path-rewrite 在审计前改写 req.url），
+  // 这里必须匹配改写后的路径，否则动作列退化为原始 HTTP 串。
+  { method: 'POST', pattern: /^\/api\/admin\/prompts\/ops\/run-eval$/, action: 'prompt-eval-run' },
+  { method: 'POST', pattern: /^\/api\/admin\/prompts\/lab\/compile-core$/, action: 'prompt-compile-core' },
+  { method: 'POST', pattern: /^\/api\/admin\/prompts\/lab\/publish-core$/, action: 'prompt-publish-core' },
   { method: 'POST', pattern: /^\/api\/admin\/prompt-workbench\/compile-core$/, action: 'prompt-compile-core' },
   { method: 'POST', pattern: /^\/api\/admin\/achievements\/grant$/, action: 'achievement-grant', targetType: 'user' },
   // 低频但会在审计里出现的虚拟学习者/配置类接口：补齐语义名，避免动作列显示原始 HTTP 串
@@ -114,13 +129,13 @@ const ACTION_RULES: ActionRule[] = [
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/sessions\/[^/]+\/blackbox-action$/, action: 'virtual-session-blackbox-action', targetType: 'virtual-session' },
   { method: 'POST', pattern: /^\/api\/admin\/projection-access-grants\/[^/]+\/projection-token$/, action: 'projection-access-token' },
   // 模型供应商注册表编辑（2026-10-18 BYOK 编辑器）：动作名要能看出改了哪一层
-  { method: 'POST', pattern: /^\/api\/admin\/model-providers$/, action: 'model-provider-create', targetType: 'model-provider' },
-  { method: 'PATCH', pattern: /^\/api\/admin\/model-providers\/[^/]+$/, action: 'model-provider-update', targetType: 'model-provider' },
-  { method: 'DELETE', pattern: /^\/api\/admin\/model-providers\/[^/]+$/, action: 'model-provider-delete', targetType: 'model-provider' },
-  { method: 'DELETE', pattern: /^\/api\/admin\/model-providers\/[^/]+\/secret$/, action: 'model-provider-key-clear', targetType: 'model-provider' },
-  { method: 'POST', pattern: /^\/api\/admin\/model-providers\/[^/]+\/models$/, action: 'model-provider-model-add', targetType: 'model-provider' },
-  { method: 'PATCH', pattern: /^\/api\/admin\/model-providers\/[^/]+\/models\/[^/]+$/, action: 'model-provider-model-update', targetType: 'model-provider' },
-  { method: 'DELETE', pattern: /^\/api\/admin\/model-providers\/[^/]+\/models\/[^/]+$/, action: 'model-provider-model-delete', targetType: 'model-provider' },
+  { method: 'POST', pattern: /^\/api\/admin\/models\/providers$/, action: 'model-provider-create', targetType: 'model-provider' },
+  { method: 'PATCH', pattern: /^\/api\/admin\/models\/providers\/[^/]+$/, action: 'model-provider-update', targetType: 'model-provider' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/models\/providers\/[^/]+$/, action: 'model-provider-delete', targetType: 'model-provider' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/models\/providers\/[^/]+\/secret$/, action: 'model-provider-key-clear', targetType: 'model-provider' },
+  { method: 'POST', pattern: /^\/api\/admin\/models\/providers\/[^/]+\/models$/, action: 'model-provider-model-add', targetType: 'model-provider' },
+  { method: 'PATCH', pattern: /^\/api\/admin\/models\/providers\/[^/]+\/models\/[^/]+$/, action: 'model-provider-model-update', targetType: 'model-provider' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/models\/providers\/[^/]+\/models\/[^/]+$/, action: 'model-provider-model-delete', targetType: 'model-provider' },
 ];
 
 /** 去掉末尾斜杠后匹配映射表（路由注册在挂载点下时 baseUrl+path 即为完整路径） */
@@ -131,6 +146,19 @@ function inferAction(req: Request, effectivePath: string): ActionRule | undefine
       return rule;
     }
   }
+  return undefined;
+}
+
+/** 规则表里没登记、但路由显式写了 setAuditAction 的路径：至少把「目标类型」按资源域补齐，
+ *  不再让审计页的目标类型列落成「—」。本地 64 条里 9 条为空，集中在 Skill 试跑 / 模型测试 /
+ *  会话恢复 / 卡库加载。动作名仍由显式 setAuditAction 给出，这里只兜底类型。 */
+function inferTargetTypeFromPath(effectivePath: string): string | undefined {
+  const path = effectivePath.replace(/\/+$/, '');
+  if (/^\/api\/admin\/prompts\/skills\/[^/]+(?:\/.*)?$/.test(path)) return 'skill';
+  if (/^\/api\/admin\/models\/providers(?:\/.*)?$/.test(path)) return 'model-provider';
+  if (/^\/api\/admin\/models\/api-config(?:\/.*)?$/.test(path)) return 'api-config';
+  if (/^\/api\/admin\/virtual-learners\/sessions(?:\/.*)?$/.test(path)) return 'virtual-session';
+  if (/^\/api\/admin\/virtual-learners(?:\/.*)?$/.test(path)) return 'virtual-learner';
   return undefined;
 }
 
@@ -150,6 +178,26 @@ function redactQueryString(originalUrl: string): string {
   if (!changed) return originalUrl;
   const query = searchParams.toString();
   return query ? `${pathname}?${query}` : pathname;
+}
+
+/**
+ * 路由级敏感 body 字段：字段名本身不在 isSecretFieldName 的凭据词表里（例如专题入口口令的字段叫 `code`），
+ * 但值是明文凭据，必须在写入审计 requestJson 前显式抹掉。只按「方法 + 具体路径」命中，避免误伤通用 `code` 字段。
+ */
+const SENSITIVE_BODY_FIELDS_BY_PATH: Array<{ method: string; pattern: RegExp; fields: string[] }> = [
+  { method: 'PUT', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/access-code$/, fields: ['code'] },
+];
+
+/** 返回用于审计快照的 body 副本；命中敏感字段的路径把对应字段置为 [REDACTED]，其余原样。 */
+function redactSensitiveAuditBody(req: Request, effectivePath: string): unknown {
+  const path = effectivePath.replace(/\/+$/, '');
+  const rule = SENSITIVE_BODY_FIELDS_BY_PATH.find((item) => item.method === req.method && item.pattern.test(path));
+  if (!rule || !req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return req.body;
+  const clone: Record<string, unknown> = { ...(req.body as Record<string, unknown>) };
+  for (const field of rule.fields) {
+    if (field in clone) clone[field] = '[REDACTED]';
+  }
+  return clone;
 }
 
 /** req.body 脱敏摘要（复用 redactLogValue，≤4KB）；空对象/不可序列化返回 undefined */
@@ -227,15 +275,21 @@ export const adminAuditMiddleware = (req: Request, res: Response, next: NextFunc
         ? String(Array.isArray(rawTrace) ? rawTrace[0] : rawTrace).slice(0, 128)
         : null;
 
+      // 去重键沿用脱敏前的通用快照（仅在内存中比较，不落库）：否则两次改口令被同样抹成
+      // [REDACTED] 后会在 3s 幂等窗口里被误判成重复、丢掉第二条审计。未命中路由级脱敏的请求
+      // 复用同一份快照，避免 20MB 的导入包在审计 finish 时被重复 JSON 序列化两次。
+      const auditRequestBody = redactSensitiveAuditBody(req, effectivePath);
+      const requestJson = buildRequestBodySnapshot(auditRequestBody);
+      const dedupBodySnapshot = auditRequestBody === req.body ? requestJson : buildRequestBodySnapshot(req.body);
       const record = {
         adminId: req.user?.userId ?? null,
         adminName: req.user?.email ?? null,
         action: context.action || inferred?.action || `${req.method} ${effectivePath}`,
-        targetType: context.targetType || inferred?.targetType || null,
+      targetType: context.targetType || inferred?.targetType || inferTargetTypeFromPath(effectivePath) || null,
         targetId,
         beforeJson: context.before !== undefined ? serializeSnapshot(context.before) : null,
         afterJson: context.after !== undefined ? serializeSnapshot(context.after) : null,
-        requestJson: buildRequestBodySnapshot(req.body),
+        requestJson,
         method: req.method,
         path: redactQueryString(req.originalUrl),
         statusCode: res.statusCode,
@@ -248,7 +302,7 @@ export const adminAuditMiddleware = (req: Request, res: Response, next: NextFunc
         durationMs: Date.now() - startedAt
       };
 
-      const dedupKey = `${record.adminId ?? ''}|${record.method}|${record.path}|${record.requestJson ?? ''}`;
+      const dedupKey = `${record.adminId ?? ''}|${record.method}|${record.path}|${dedupBodySnapshot ?? ''}`;
       if (isDuplicateAudit(dedupKey)) {
         logger.warn('[admin-audit] 丢弃窗口内重复写操作（幂等去重）', {
           method: record.method,

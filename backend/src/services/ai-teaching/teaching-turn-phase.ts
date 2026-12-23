@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 教学回合上下文/模型产出的动态形状，字段由上游契约与运行时校验兜底 */
 /**
  * 教学回合的阶段协议解析（2026-11-27 从 teaching-turn-engine.ts 拆出）。
  *
@@ -17,6 +16,9 @@ import {
   type ExitTicket,
   type LessonContract,
 } from './lesson-contract';
+import { parseSessionArtifacts, resolveDialogueEvidence } from './checkpoint-shared';
+import { isMainTeachingAssistantMessage } from './teaching-main-transcript';
+import { isExitTicketFormatMiss } from './teaching-turn-preparation';
 import {
   resolveLessonPhaseTurn,
   segmentsFromBoard,
@@ -25,8 +27,7 @@ import {
   type LessonPhaseTurnView,
   type LessonSegment,
 } from './lesson-phase';
-import { segmentsFromAnchor } from './lesson-anchor';
-import { classifyLoad } from '../learning/learning-load-verdict';
+import { classifyLoadWithSafety } from '../learning/learning-load-verdict';
 import type { TeachingPrecheck } from './teaching-precheck.service';
 
 export interface TurnPhaseResolution {
@@ -46,7 +47,7 @@ export interface TurnPhaseParams {
   isResumeContinue: boolean;
   submittedCheckpoint: TeachingCheckpoint | null;
   checkpointJudgement: ProcessStudentMessageOptions['checkpointJudgement'];
-  previousTeachingState: Record<string, any>;
+  previousTeachingState: Record<string, unknown>;
   previousCheckpointRows: unknown[];
   endIntentIsEnd: boolean;
   /** 学生是否明确要求跳过讲解直接练/考：由调用方按裁决来源定好（student-intent.ts），这里不再看词面 */
@@ -62,12 +63,16 @@ export interface TurnPhaseParams {
  * 避免轻微卡壳（答错 1 次）过早触发降级而砍掉合意困难。
  */
 export function deriveInSessionOverload(params: {
-  previousTeachingState: Record<string, any>;
+  previousTeachingState: Record<string, unknown>;
   context: TeachingScenarioContext;
   precheck?: TeachingPrecheck | null;
 }): boolean {
-  const frustratedStreak = Number(params.previousTeachingState?.learnerStateContext?.frustratedStreak ?? 0);
-  const struggleDetected = params.previousTeachingState?.learnerStateContext?.struggleDetected === true;
+  const rawLearnerState = params.previousTeachingState?.learnerStateContext;
+  const learnerState = rawLearnerState && typeof rawLearnerState === 'object'
+    ? rawLearnerState as Record<string, unknown>
+    : null;
+  const frustratedStreak = Number(learnerState?.frustratedStreak ?? 0);
+  const struggleDetected = learnerState?.struggleDetected === true;
   const fatigueHigh = params.context.learnerProjection?.liveState?.fatigueRisk === 'high';
   const distress = params.precheck?.emotionalDistress === true;
   return distress || frustratedStreak >= 2 || (fatigueHigh && (struggleDetected || frustratedStreak >= 1));
@@ -95,7 +100,7 @@ export function deriveScaffoldFaded(params: {
 
   const pushPace = projection?.learningControlState?.paceMode === 'push';
   const loadAccelerate = params.context.learningState
-    ? classifyLoad({ ktl: params.context.learningState.ktl, lf: params.context.learningState.lf }).accelerateReady
+    ? classifyLoadWithSafety({ ktl: params.context.learningState.ktl, lf: params.context.learningState.lf }).accelerateReady
     : false;
   const difficultyReasons = (projection as { taskDifficulty?: { reasons?: unknown } } | null | undefined)?.taskDifficulty?.reasons;
   const difficultyAccelerate = Array.isArray(difficultyReasons) && difficultyReasons.includes('ready_to_accelerate');
@@ -109,23 +114,20 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
     previousTeachingState, previousCheckpointRows, endIntentIsEnd, learnerSkipRequested, message, exitTicketState, precheck,
   } = params;
 
+  // 主课堂教师已教内容：排除开课 welcome 与伴学（peer:true）对话，避免伴学内容被当作“老师已讲”。
   const taughtSoFar = session.messages
-    .filter((m) => m.role === 'assistant' && !(m.analysis as { openingMode?: unknown } | undefined)?.openingMode)
+    .filter((m) => isMainTeachingAssistantMessage(m, { excludeOpening: true }))
     .map((m) => String(m.content || ''))
     .join('\n');
   const boardSegments = board ? segmentsFromBoard(board.figure?.maskedSpec) : [];
   // 单一坐标系（2026-11-26 工程外审）：有分段板书时，教学段一律取板书分段。
-  // 此前「持久化段优先」——板晚到或板段数与持久段数不等时，boardReveal 按教学段算、
-  // 实际露板按板段算，两套坐标互相矛盾（教学 2 段 / 板 4 段时，整合阶段指令说「还有空行」、
-  // 板上却已全露）。板是「一块板管一节课」的真理源，段数跟板走。
-  const anchorSegments = segmentsFromAnchor(lessonContract.anchor, context.taskTitle);
+  // 2026-12-14 认知课堂改造：不再拿 acceptanceCriteria（评分细则）切教学段，避免把「三句都能指出…/不算过关」
+  // 当成课堂讲授段落；无分段板书时直接按核心知识点/本课主题切段。
   const lessonSegments: LessonSegment[] = boardSegments.length > 0
     ? boardSegments
     : persistedPhaseState?.segments?.length
       ? persistedPhaseState.segments
-      : anchorSegments.length > 0
-        ? anchorSegments
-        : segmentsFromKcs(lessonContract.coreKcs.map((kc) => kc.name), context.taskTitle);
+      : segmentsFromKcs(lessonContract.coreKcs.map((kc) => kc.name), context.taskTitle);
   // 段数变了就把持久状态里的段列表与当前段号一起夹回来（不改阶段、不清进度）
   const phaseStateForTurn = persistedPhaseState && persistedPhaseState.segments.length !== lessonSegments.length
     ? { ...persistedPhaseState, segments: lessonSegments, segment: Math.min(persistedPhaseState.segment, lessonSegments.length) }
@@ -144,6 +146,12 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
   // 「带我理一下/有点乱」——那套词表会把复述材料原句误判成要求重讲。
   const learnerReclaimRequested = precheck?.reclaimExplanationRequest === true;
   const learnerConfused = precheck?.contentConfusion === true;
+  // 原 Issue 409：close 阶段判断「终检通道是否还能补证」需要已用次数（与 gradePendingExitTicket 同口径：
+  // 格式未识别不计入失败次数）。
+  const exitTicketHistoryRaw = (previousTeachingState.sessionArtifacts as { exitTicketHistory?: unknown } | undefined)?.exitTicketHistory;
+  const exitTicketAttempts = Array.isArray(exitTicketHistoryRaw)
+    ? exitTicketHistoryRaw.filter((item) => !isExitTicketFormatMiss(item as ExitTicket | null | undefined)).length
+    : 0;
   const phaseView: LessonPhaseTurnView | null = !lessonPhaseEnabled ? null : resolveLessonPhaseTurn(phaseStateForTurn, {
     teachingTurns: previousTeachingAssistantCount,
     isResume: isResumeContinue,
@@ -159,11 +167,21 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
       contract: lessonContract,
       checkpointHistory: previousCheckpointRows,
       exitTickets: exitTicketState ? [exitTicketState] : [],
+      // P0-4：与 commit-state 写入层一致，从 sessionArtifacts 读取对话语义证据。
+      dialogueEvidence: resolveDialogueEvidence(previousTeachingState),
       knowledgeState: session.knowledgeState,
       teachingTurns: previousTeachingAssistantCount,
+      priorMasteredKcs: (() => {
+        const initial = parseSessionArtifacts(previousTeachingState).initialKnowledgeState ?? context.taskKnowledgeSeeds ?? [];
+        return (Array.isArray(initial) ? initial : [])
+          .filter((point) => (point as { status?: string } | null)?.status === 'mastered' || Number((point as { progress?: number } | null)?.progress) >= 80)
+          .map((point) => String((point as { name?: string } | null)?.name || ''))
+          .filter(Boolean);
+      })(),
     }),
     segments: lessonSegments,
     exploratory: context.entryState === 'exploratory',
+    dialogueMode: context.pathTopology != null && context.pathTopology !== 'exam',
     taughtText: taughtSoFar,
     acceptanceCriteria: context.currentTaskContext.acceptanceCriteria ?? null,
     anchor: lessonContract.anchor ?? null,
@@ -173,6 +191,8 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
     inSessionOverload,
     scaffoldFaded,
     learnerReclaimRequested,
+    exitTicketState,
+    exitTicketAttempts,
   });
 
   return { taughtSoFar, lessonSegments, phaseView };

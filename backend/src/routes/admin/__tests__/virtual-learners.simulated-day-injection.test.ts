@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #172-5 回归：模拟日注入旧值 + 黑盒轨边界未声明
  *
@@ -21,24 +20,26 @@ const mockGetVirtualLabSettings = jest.fn()
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   __esModule: true,
   findSessionById: (...args: unknown[]) => mockFindSessionById(...args),
   updateSessionStageResults: (...args: unknown[]) => mockUpdateSessionStageResults(...args),
 }))
-jest.mock('../../../services/virtual-lab/virtual-learner-profile.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-learner-profile.repo', () => ({
   __esModule: true,
   findProfileJsonById: (...args: unknown[]) => mockFindProfileJsonById(...args),
 }))
 // 路由层依赖的共享 helper：本次只测入口护栏，不给它拖整条学习链
-jest.mock('../virtual-learners.assisted-shared', () => ({
+jest.mock('../../../modules/virtual-lab/routes/virtual-learners.assisted-shared', () => ({
   __esModule: true,
+  // assisted-shared 是重模块（会拉起 coordinator/学习链）；只补路由注册所需的 schema
+  assistedCommandBodySchema: require('zod').z.object({}).passthrough(),
   runAssistedSessionMutation: (...args: unknown[]) => mockRunAssistedSessionMutation(...args),
   runDayLearning: (...args: unknown[]) => mockRunDayLearning(...args),
   mergeSessionStageResults: (...args: unknown[]) => mockMergeSessionStageResults(...args),
 }))
 // session-factory 会拉起 blackbox-runner 等重模块；这里只需 parseJson / 预算枚举
-jest.mock('../../../virtual-lab/session-factory', () => ({
+jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   __esModule: true,
   SIMULATION_FRICTION_BUDGETS: ['none', 'low', 'normal', 'high', 'stress_test'],
   parseJson: (raw: unknown, fallback: unknown) => {
@@ -46,19 +47,20 @@ jest.mock('../../../virtual-lab/session-factory', () => ({
   },
 }))
 // 只替换读库的设置读取，其余（DEFAULT_VIRTUAL_LAB_SETTINGS 等）用真实实现
-jest.mock('../../../services/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../../services/virtual-lab-settings.service')
+jest.mock('../../../modules/virtual-lab/services/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../../modules/virtual-lab/services/virtual-lab-settings.service')
   return { ...actual, getVirtualLabSettings: (...args: unknown[]) => mockGetVirtualLabSettings(...args) }
 })
 
-import { registerAssistedSimulationRoutes } from '../virtual-learners.assisted-simulation'
+import { registerAssistedSimulationRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-simulation'
+import type { Request, Response, Router } from 'express'
 import simulatedDayService, {
   resolveDayWindow,
   temporalContextFromClock,
   resolveSimulationClock,
-} from '../../../services/virtual-lab/simulated-day.service'
-import { runWithSimulatedClock, getSimulatedAsOf } from '../../../services/virtual-lab/simulation-clock-context'
-import { DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../../services/virtual-lab-settings.service'
+} from '../../../modules/virtual-lab/services/simulated-day.service'
+import { runWithSimulatedClock, getSimulatedAsOf } from '../../../modules/virtual-lab/services/simulation-clock-context'
+import { DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../../modules/virtual-lab/services/virtual-lab-settings.service'
 
 const BASE_DATE = '2026-09-14' // 周一
 const SETTINGS = {
@@ -83,9 +85,21 @@ function staleSession() {
   }
 }
 
+interface FakeBody {
+  success?: boolean
+  error?: unknown
+  code?: string
+  data?: {
+    advancedDayIndexes?: number[]
+    simulatedDay?: string
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
+
 interface FakeResponse {
   statusCode: number
-  body: any
+  body: FakeBody
   status: (code: number) => FakeResponse
   json: (payload: unknown) => FakeResponse
 }
@@ -93,35 +107,60 @@ interface FakeResponse {
 function createResponse(): FakeResponse {
   const res: FakeResponse = {
     statusCode: 200,
-    body: undefined,
+    body: undefined as unknown as FakeBody,
     status: function (this: FakeResponse, code: number) { this.statusCode = code; return this },
-    json: function (this: FakeResponse, payload: unknown) { this.body = payload; return this },
+    json: function (this: FakeResponse, payload: unknown) { this.body = payload as FakeBody; return this },
   }
   return res
 }
+
+type RouteHandler = (
+  req: Request,
+  res: Response,
+  next: (err?: unknown) => void
+) => unknown | Promise<unknown>
 
 function routeHandlers() {
-  const handlers = new Map<string, (req: any, res: any) => Promise<unknown>>()
-  const router: any = {
-    put: (path: string, handle: any) => handlers.set(`PUT ${path}`, handle),
-    post: (path: string, handle: any) => handlers.set(`POST ${path}`, handle),
-  }
+  const handlers = new Map<string, RouteHandler[]>()
+  const router = {
+    put: (path: string, ...hs: RouteHandler[]) => handlers.set(`PUT ${path}`, hs),
+    post: (path: string, ...hs: RouteHandler[]) => handlers.set(`POST ${path}`, hs),
+  } as unknown as Router
   registerAssistedSimulationRoutes(router)
-  return handlers
+  // 注册链包含 validateBody + handler：按顺序执行，任一环节不调用 next 即视为已响应
+  return {
+    get: (key: string) => {
+      const chain = handlers.get(key)
+      if (!chain) return undefined
+      return async (req: Request, res: Response) => {
+        for (const handler of chain) {
+          let advanced = false
+          await handler(req, res, (err?: unknown) => {
+            if (err) throw err
+            advanced = true
+          })
+          if (!advanced) return
+        }
+      }
+    },
+  }
 }
 
-async function call(handler: (req: any, res: any) => Promise<unknown>, req: unknown) {
+async function call(handler: (req: Request, res: Response) => Promise<unknown>, req: unknown) {
   const res = createResponse()
-  await handler(req as any, res)
+  await handler(req as Request, res as unknown as Response)
   return res
 }
+
+type AssistedSession = { id: string; stageResults: string; createdAt: Date }
+type AssistedMutationWork = (session: AssistedSession, assertLeaseOwned: () => Promise<void>) => Promise<unknown>
 
 beforeEach(() => {
   jest.restoreAllMocks()
   jest.clearAllMocks()
   mockGetVirtualLabSettings.mockResolvedValue(SETTINGS)
   mockFindProfileJsonById.mockResolvedValue(null)
-  mockRunAssistedSessionMutation.mockImplementation(async (_id: string, work: any) => work(
+  mockRunAssistedSessionMutation.mockImplementation(async (_id: string, work: AssistedMutationWork) => work(
     { id: 's1', stageResults: '{}', createdAt: new Date() },
     async () => {},
   ))
@@ -159,17 +198,21 @@ describe('#172-5 (a) 模拟日内注入的 dayIndex 必须是推进后的值', (
       }),
     }
     mockFindSessionById.mockResolvedValue(sessionRow)
-    mockRunAssistedSessionMutation.mockImplementation(async (_id: string, work: any) =>
+    mockRunAssistedSessionMutation.mockImplementation(async (_id: string, work: AssistedMutationWork) =>
       work(sessionRow, async () => {}),
     )
     jest.spyOn(simulatedDayService, 'getSimulationClock').mockResolvedValue(null)
 
-    let injected: Awaited<ReturnType<typeof simulatedDayService.getTemporalContext>> = null
-    let boundAsOf: Date | null = null
+    // 捕获容器用属性而非局部 let：赋值发生在回调内，局部变量会被 CFA 收窄成初始的 null，
+    // 属性访问不会跨调用收窄，断言处才能拿到声明的联合类型。
+    const captured: {
+      injected: Awaited<ReturnType<typeof simulatedDayService.getTemporalContext>>;
+      boundAsOf: Date | null;
+    } = { injected: null, boundAsOf: null }
     mockRunDayLearning.mockImplementation(async () => {
-      boundAsOf = getSimulatedAsOf()
+      captured.boundAsOf = getSimulatedAsOf()
       // 还原 learn-phase 的注入点：模拟日上下文内、用库内（未落库推进）的 session 派生
-      injected = await simulatedDayService.getTemporalContext(sessionRow)
+      captured.injected = await simulatedDayService.getTemporalContext(sessionRow)
       return { started: true, chunks: 1 }
     })
 
@@ -182,11 +225,11 @@ describe('#172-5 (a) 模拟日内注入的 dayIndex 必须是推进后的值', (
     expect(res.statusCode).toBe(200)
     expect(res.body?.data?.advancedDayIndexes).toEqual([3])
     expect(res.body?.data?.simulatedDay).toBe('2026-09-17')
-    expect(boundAsOf?.toISOString()).toBe(resolveDayWindow(BASE_DATE, 3, 'Asia/Shanghai').asOf.toISOString())
+    expect(captured.boundAsOf?.toISOString()).toBe(resolveDayWindow(BASE_DATE, 3, 'Asia/Shanghai').asOf.toISOString())
     // 核心断言：注入的不是推进前的 2，而是当天的 3
-    expect(injected?.dayIndex).toBe(3)
-    expect(injected?.simulatedDay).toBe('2026-09-17')
-    expect(injected?.sinceLastSessionDays).toBe(1)
+    expect(captured.injected?.dayIndex).toBe(3)
+    expect(captured.injected?.simulatedDay).toBe('2026-09-17')
+    expect(captured.injected?.sinceLastSessionDays).toBe(1)
     expect(mockMergeSessionStageResults).toHaveBeenCalledWith('s1', expect.objectContaining({
       simulationClock: expect.objectContaining({ dayIndex: 3 }),
     }))

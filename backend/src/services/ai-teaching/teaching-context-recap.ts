@@ -7,6 +7,34 @@ import type { ReviewPlan } from '../memory/review-plan.service';
 import { DEFAULT_TEMPORAL_LONG_GAP_DAYS, parseJsonSafe } from './teaching-context-knowledge';
 import type { TeachingScenarioContext, TeachingTemporalGap } from './teaching-context-types';
 
+interface TeachingSessionMessageLookupRow {
+  sessionId: string;
+  payload: string | null;
+}
+
+interface TeachingSessionMessageLookupDelegate {
+  findMany(args: {
+    where: { sessionId: { in: string[] } };
+    select: { sessionId: true; payload: true };
+  }): Promise<TeachingSessionMessageLookupRow[]>;
+}
+
+interface PrismaWithTeachingSessionMessageLookup {
+  teaching_session_messages: TeachingSessionMessageLookupDelegate;
+}
+
+interface PriorMilestoneProgressItem {
+  stageNumber: number;
+  masteryState: 'unknown' | 'partial' | 'stable' | 'at-risk';
+  completedTasks?: unknown;
+  totalTasks?: unknown;
+  title?: unknown;
+}
+
+type PriorMilestoneMasteryList = NonNullable<
+  TeachingScenarioContext['priorLearningContext']
+>['priorMilestoneMastery'];
+
 /** 长间隔阈值解析：env `TEACHING_TEMPORAL_LONG_GAP_DAYS` 优先，非法/缺失回退默认值。 */
 export function resolveTemporalLongGapThresholdDays(raw?: string | null): number {
   const parsed = Number(String(raw ?? '').trim());
@@ -21,10 +49,12 @@ export function resolveTemporalLongGapThresholdDays(raw?: string | null): number
 export const MIN_EFFECTIVE_USER_TURNS = 2;
 
 function countLegacyUserTurns(raw: unknown): number {
-  const list = parseJsonSafe(raw as any);
-  return Array.isArray(list)
-    ? list.filter((m: any) => m && typeof m === 'object' && m.role === 'user').length
-    : 0;
+  const list: unknown = parseJsonSafe(raw);
+  if (!Array.isArray(list)) return 0;
+  return (list as unknown[]).filter((m) => {
+    if (!m || typeof m !== 'object') return false;
+    return (m as { role?: unknown }).role === 'user';
+  }).length;
 }
 
 /** 批量数每个会话的学生发言轮数（侧表优先；旧会话无侧表行时回退 messages 列）。 */
@@ -40,7 +70,8 @@ export async function countUserTurnsBySession(
   const ids = sessions.map((s) => s.id);
   if (!ids.length) return counts;
   try {
-    const rows = await (prisma as any).teaching_session_messages.findMany({
+    const db = prisma as unknown as PrismaWithTeachingSessionMessageLookup;
+    const rows = await db.teaching_session_messages.findMany({
       where: { sessionId: { in: ids } },
       select: { sessionId: true, payload: true },
     });
@@ -129,16 +160,20 @@ export async function fetchLatestPriorSessionEndTime(params: {
  * （DB 实测顶层键无这三样：129/129 条 recap 全空），但历史产物/别处写入仍可能走顶层结构。
  * 因此「嵌套优先、顶层兜底」两态都读——与 `teaching-session-lifecycle.ts:243` 的双形读取同款。
  */
-export function readWrapupSummaryFields(wrapup: any): {
+export function readWrapupSummaryFields(wrapup: unknown): {
   topicSummary: string | null;
   actionPlan: string[];
-  knowledgeItems: any[];
+  knowledgeItems: unknown[];
   unresolvedPoints: string[];
 } {
-  const summary = wrapup && typeof wrapup === 'object' && wrapup.summary && typeof wrapup.summary === 'object'
-    ? wrapup.summary
+  const wrapupRecord = wrapup && typeof wrapup === 'object'
+    ? wrapup as Record<string, unknown>
     : null;
-  const rawTopicSummary = summary?.topicSummary ?? wrapup?.topicSummary;
+  const rawSummary = wrapupRecord?.summary;
+  const summary = rawSummary && typeof rawSummary === 'object'
+    ? rawSummary as Record<string, unknown>
+    : null;
+  const rawTopicSummary = summary?.topicSummary ?? wrapupRecord?.topicSummary;
   // 模型失败时的 summary-only 兜底会写「本次学习记录生成遇到问题…」——它是故障说明，
   // 不是上一节课的复盘。原样透传会让恢复卡一开屏就报警，也会把它当上下文喂给下一课。
   const isDegradedTopicSummary = typeof rawTopicSummary === 'string'
@@ -146,15 +181,19 @@ export function readWrapupSummaryFields(wrapup: any): {
   const topicSummary = typeof rawTopicSummary === 'string' && rawTopicSummary.trim() && !isDegradedTopicSummary
     ? rawTopicSummary.trim()
     : null;
-  const rawActionPlan = summary?.actionPlan ?? wrapup?.actionPlan;
+  const rawActionPlan = summary?.actionPlan ?? wrapupRecord?.actionPlan;
   const actionPlan = Array.isArray(rawActionPlan)
-    ? rawActionPlan.filter((item: any) => typeof item === 'string' && item.trim())
+    ? (rawActionPlan as unknown[]).filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
     : [];
-  const rawKnowledgeItems = summary?.knowledgeItems ?? wrapup?.knowledgeItems;
-  const knowledgeItems = Array.isArray(rawKnowledgeItems) ? rawKnowledgeItems : [];
+  const rawKnowledgeItems = summary?.knowledgeItems ?? wrapupRecord?.knowledgeItems;
+  const knowledgeItems: unknown[] = Array.isArray(rawKnowledgeItems) ? rawKnowledgeItems as unknown[] : [];
   const unresolvedPoints = knowledgeItems
-    .filter((item: any) => item && typeof item.name === 'string' && item.name.trim() && item.status !== 'mastered')
-    .map((item: any) => String(item.name).trim())
+    .filter((item) => {
+      if (!item || typeof item !== 'object') return false;
+      const record = item as { name?: unknown; status?: unknown };
+      return typeof record.name === 'string' && record.name.trim().length > 0 && record.status !== 'mastered';
+    })
+    .map((item) => String((item as { name?: unknown }).name).trim())
     .slice(0, 3);
   return { topicSummary, actionPlan, knowledgeItems, unresolvedPoints };
 }
@@ -222,7 +261,7 @@ export async function fetchPriorLearningRecap(params: {  userId: string;
       select: { topic: true, wrapup: true, endTime: true, status: true },
     });
     const sameTaskLatest = sameTaskSessions[0] || null;
-    const sameTaskWrapup = sameTaskLatest ? parseJsonSafe(sameTaskLatest.wrapup as any) : null;
+    const sameTaskWrapup = sameTaskLatest ? parseJsonSafe(sameTaskLatest.wrapup) : null;
     const sameTaskFields = sameTaskWrapup ? readWrapupSummaryFields(sameTaskWrapup) : null;
     const sameTaskUnresolved = sameTaskFields?.unresolvedPoints ?? [];
     const sameTaskActionPlan = sameTaskFields ? sameTaskFields.actionPlan.slice(0, 3) : [];
@@ -241,8 +280,8 @@ export async function fetchPriorLearningRecap(params: {  userId: string;
       orderBy: { createdAt: 'desc' },
       select: { id: true, status: true, endTime: true, createdAt: true, wrapup: true, messages: true },
     });
-    const userTurns = await countUserTurnsBySession(sameTaskAttempts as any[]);
-    const effectiveAttempts = (sameTaskAttempts as any[]).filter((attempt) => {
+    const userTurns = await countUserTurnsBySession(sameTaskAttempts);
+    const effectiveAttempts = sameTaskAttempts.filter((attempt) => {
       if (attempt.status === 'completed' && attempt.wrapup) return true;
       return (userTurns.get(attempt.id) ?? countLegacyUserTurns(attempt.messages)) >= MIN_EFFECTIVE_USER_TURNS;
     });
@@ -250,7 +289,7 @@ export async function fetchPriorLearningRecap(params: {  userId: string;
 
     // 从教学会话里提取 recap 数据
     const toRecap = (
-      session: any,
+      session: { topic?: unknown; wrapup?: unknown },
       relation: NonNullable<TeachingScenarioContext['lastLessonRecap']>['relation'],
     ) => {
       const wrapup = session.wrapup ? parseJsonSafe(session.wrapup) : null;
@@ -317,7 +356,7 @@ export async function fetchPriorLearningRecap(params: {  userId: string;
             where: {
               userId,
               learningPathId,
-              taskId: { in: prevMsRecentTaskIds.map((t: any) => t.id) },
+              taskId: { in: prevMsRecentTaskIds.map((t) => t.id) },
               status: 'completed',
               wrapup: { not: null },
             },
@@ -436,17 +475,27 @@ export function readRecentFrustrationStreak(previousSession: unknown): number {
  *
  * @internal 导出供单测锁定上述口径
  */
-export function buildPriorMilestoneMastery(learnerSnapshot: any): TeachingScenarioContext['priorLearningContext'] extends infer _ ? NonNullable<TeachingScenarioContext['priorLearningContext']>['priorMilestoneMastery'] : never {
-  const progress = learnerSnapshot?.knowledgeMemory?.currentPath?.milestoneProgress;
+export function buildPriorMilestoneMastery(learnerSnapshot: unknown): PriorMilestoneMasteryList {
+  const snapshot = learnerSnapshot && typeof learnerSnapshot === 'object'
+    ? learnerSnapshot as {
+      knowledgeMemory?: {
+        currentPath?: {
+          milestoneProgress?: unknown;
+        } | null;
+      } | null;
+    }
+    : null;
+  const progress = snapshot?.knowledgeMemory?.currentPath?.milestoneProgress;
   if (!Array.isArray(progress)) return [];
-  return progress
-    .filter((item: any) =>
-      item
-      && typeof item.stageNumber === 'number'
-      && typeof item.masteryState === 'string'
-      && Number(item.completedTasks) > 0
-    )
-    .map((item: any) => ({
+  return (progress as unknown[])
+    .filter((item): item is PriorMilestoneProgressItem => {
+      if (!item || typeof item !== 'object') return false;
+      const record = item as Record<string, unknown>;
+      return typeof record.stageNumber === 'number'
+        && typeof record.masteryState === 'string'
+        && Number(record.completedTasks) > 0;
+    })
+    .map((item) => ({
       stageNumber: item.stageNumber,
       title: typeof item.title === 'string' ? item.title : '',
       masteryState: item.masteryState,
@@ -463,7 +512,7 @@ export function buildPriorMilestoneMastery(learnerSnapshot: any): TeachingScenar
  * 导出：profile golden timelines 回放（profile-golden-timelines.test.ts）用它把夹具
  * 里的上一节 teachingState 折算成预测硬证据，钉住「契约缺口进预测载荷」的接线。
  */
-export function readPreviousLessonReport(previousSession?: { teachingState?: Record<string, any> | null } | null): {
+export function readPreviousLessonReport(previousSession?: { teachingState?: Record<string, unknown> | null } | null): {
   met?: boolean;
   missingKcs?: string[];
   exitTicketPassed?: boolean | null;
@@ -473,8 +522,9 @@ export function readPreviousLessonReport(previousSession?: { teachingState?: Rec
   } | null | undefined)?.sessionArtifacts;
   const report = artifacts?.lessonReport;
   if (!report || typeof report !== 'object') return undefined;
-  const missingKcs = Array.isArray(report.missingKcs)
-    ? report.missingKcs.map((item) => String(item || '').trim()).filter(Boolean).slice(0, 5)
+  const rawMissingKcs: unknown = report.missingKcs;
+  const missingKcs = Array.isArray(rawMissingKcs)
+    ? (rawMissingKcs as unknown[]).map((item) => String(item || '').trim()).filter(Boolean).slice(0, 5)
     : undefined;
   const exitTicket = (report as { exitTicket?: { passed?: unknown } }).exitTicket;
   const exitTicketPassed = exitTicket && typeof exitTicket === 'object' && typeof exitTicket.passed === 'boolean'

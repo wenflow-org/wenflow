@@ -1,6 +1,7 @@
 import { CallerInfo } from '../../gateway/api-gateway';
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
+import { fenceUntrustedText, fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
 import { buildDefaultRuntimeContract } from '../../services/prompt-lab/runtime-contract';
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import { PromptCallSpec } from '../../composers/types';
@@ -15,9 +16,16 @@ import {
   SESSION_EVALUATION_ZERO_EVIDENCE,
   type SessionEvaluationTier,
 } from '../../services/learning/session-evaluation-scale';
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../../services/decision';
-import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../../services/decision/types';
-import { fallbackOf, gateVerdict, recordGateTelemetry } from '../../services/gates';
+import {
+  registerJudge,
+  runJudge,
+  type DecisionCallOptions,
+  type DecisionRequest,
+  type DecisionResponse,
+  type JudgeDefinition,
+  type JudgeResponseLike,
+} from '../../services/decision';
+import { gateVerdict, recordGateTelemetry } from '../../services/gates';
 
 export interface SessionWrapupInput {
   messages: Array<{
@@ -45,6 +53,8 @@ export interface SessionWrapupInput {
     pathTitle?: string | null;
     learnerGoal?: string | null;
     pathSummary?: string | null;
+    /** evidence-v2 A/B 标记：v2 不再让代码二次改写 wrapup 的语义结论。 */
+    evidenceMode?: 'v2';
   };
   learningState?: {
     lss: number;
@@ -86,10 +96,10 @@ export interface SessionWrapupInput {
     completionCandidateSeen: boolean;
   };
   sessionStructure?: {
-    pathBackground?: Record<string, any> | null;
-    finalClassroomContext?: Record<string, any> | null;
-    classroomEventHistory?: Array<Record<string, any>>;
-    stageHistory?: Array<Record<string, any>>;
+    pathBackground?: Record<string, unknown> | null;
+    finalClassroomContext?: Record<string, unknown> | null;
+    classroomEventHistory?: Array<Record<string, unknown>>;
+    stageHistory?: Array<Record<string, unknown>>;
     /** 课堂契约报告（met/coveredKcs/missingKcs/independentCount/parkingLot/exitTicket）。
      *  规则「课堂契约报告」消费；缺省表示本节未生成契约报告。 */
     lessonReport?: {
@@ -100,8 +110,8 @@ export interface SessionWrapupInput {
       independentCount?: number;
       requiredIndependent?: number;
       reasons?: string[];
-      parkingLot?: Array<Record<string, any>>;
-      exitTicket?: Record<string, any> | null;
+      parkingLot?: Array<Record<string, unknown>>;
+      exitTicket?: Record<string, unknown> | null;
     } | null;
     endReason?: string | null;
   };
@@ -112,7 +122,16 @@ export interface SessionWrapupSummary {
   knowledgeSummary: string;
   practiceAdvice: string;
   learningEvaluation: string;
-  knowledgeItems: Array<{ name: string; status: string; progress: number; evidence: string }>;
+  knowledgeItems: Array<{
+    name: string;
+    status: string;
+    progress: number;
+    evidence: string;
+    /** 证据未能回链到学员原话（verifyKnowledgeEvidence 降级时写入，随 summary 留档） */
+    evidenceUnverified?: boolean;
+    /** 证据整句来自教师口径，不算学员独立产出 */
+    teacherSuppliedEvidence?: boolean;
+  }>;
   keyTakeaways: string[];
   actionPlan: string[];
   evaluationHighlights: {
@@ -282,8 +301,87 @@ export interface WrapupDecisionTierResult {
   confidence: number;
 }
 
+interface WrapupMetricsJudgeOutput {
+  ktlChoice: string;
+  lssChoice: string;
+  lfChoice: string;
+  confidences: number[];
+}
+
+const wrapupMetricsJudge: JudgeDefinition<SessionWrapupInput, WrapupMetricsJudgeOutput> = {
+  id: 'teaching-wrapup-metrics-decision',
+  label: '课后指标分档',
+  stage: 'teaching',
+  description: '对 sessionKtl / sessionLss / sessionLf 做离散分档。',
+  policy: { timeoutMs: 8_000, failMode: 'open' },
+  buildRequest(input: SessionWrapupInput): DecisionRequest {
+    const anchorGuide = SESSION_EVALUATION_TIER_ANCHORS
+      .map((a) => `${a.tier} (${a.min}-${a.max}): ${a.anchor}`)
+      .join('\n');
+    const transcript = (input.messages || [])
+      .slice(-10)
+      .map((m, idx) => `${idx + 1}. ${m.role === 'user' ? '学生' : '教师'}: ${String(m.content || '').slice(0, 180)}`)
+      .join('\n');
+    const state = [
+      `学科=${input.sessionInfo.subject} | 主题=${input.sessionInfo.topic} | 任务=${input.sessionInfo.taskTitle || input.sessionInfo.topic}`,
+      `时长=${input.sessionInfo.durationMinutes}m | 学生消息=${input.sessionInfo.userMessageCount} | 教师消息=${input.sessionInfo.assistantMessageCount}`,
+      `知识点=${JSON.stringify((input.knowledgePoints || []).map((k) => ({ name: k.name, status: k.status, progress: k.progress })))}`,
+      `课堂证据=${JSON.stringify(input.sessionEvidence || null)}`,
+      `评分锚点参考:\n${anchorGuide}`,
+      `最近对话:\n${transcript}`,
+    ].join('\n');
+    return {
+      state,
+      questions: {
+        sessionKtl: {
+          type: 'choice',
+          question: '本节课知识迁移与掌握达成度（KTL）属于哪一档？',
+          criteria: {
+            low: '反复卡住未能完成核心任务，或关键误解仍未解决',
+            mid: '引导下能推进，但对核心概念仍模糊或应用不稳定',
+            high: '能独立完成核心任务，或修正关键误解后稳定应用核心知识点',
+          },
+        },
+        sessionLss: {
+          type: 'choice',
+          question: '本节课学习阻塞与吃力程度（LSS）属于哪一档？',
+          criteria: {
+            low: '课堂整体顺畅，无明显阻塞',
+            mid: '有明显吃力和停顿，但引导下仍能推进',
+            high: '多轮阻塞、反复困惑、高负荷',
+          },
+        },
+        sessionLf: {
+          type: 'choice',
+          question: '本节课学习疲劳与投入下降程度（LF）属于哪一档？',
+          criteria: {
+            low: '精力基本稳定，课堂参与和回应效率良好',
+            mid: '存在一定疲劳或重复，但仍能维持参与',
+            high: '明显疲劳、低效重复、情绪受挫或持续投入下降',
+          },
+        },
+      },
+    };
+  },
+  parse(response: JudgeResponseLike): WrapupMetricsJudgeOutput {
+    const ktl = response?.answers?.sessionKtl;
+    const lss = response?.answers?.sessionLss;
+    const lf = response?.answers?.sessionLf;
+    const confidences = [ktl?.confidence, lss?.confidence, lf?.confidence]
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    return {
+      ktlChoice: typeof ktl?.choice === 'string' ? ktl.choice : '',
+      lssChoice: typeof lss?.choice === 'string' ? lss.choice : '',
+      lfChoice: typeof lf?.choice === 'string' ? lf.choice : '',
+      confidences,
+    };
+  },
+};
+
+registerJudge(wrapupMetricsJudge);
+
 /**
- * 可选决策模型异构复核（System One）：
+ * 可选决策模型异构复核（统一判定层）：
  * 对非零证据课堂，用 3×choice（low|mid|high）独立裁决 sessionKtl / sessionLss / sessionLf 档位，
  * 并通过 sessionEvaluationTierToValue 映射为唯一数值口径。
  * 未启用、未配置、零证据或任何异常均返回 null，无缝保留主总结模型自评的 metricTiers。
@@ -299,119 +397,68 @@ export async function judgeWrapupMetricTiersByDecisionModel(
   } = {},
 ): Promise<WrapupDecisionTierResult | null> {
   if (isZeroEvidenceSessionInput(input)) return null;
-  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
-    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
-    recordGateTelemetry(
-      gateVerdict({ gate: 'teaching-wrapup-metrics-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
-    );
-    return null;
-  }
 
-  const startedAt = Date.now();
-  const callDecide = options.decideImpl
-    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
-  const anchorGuide = SESSION_EVALUATION_TIER_ANCHORS
-    .map((a) => `${a.tier} (${a.min}-${a.max}): ${a.anchor}`)
-    .join('\n');
-  const transcript = (input.messages || [])
-    .slice(-10)
-    .map((m, idx) => `${idx + 1}. ${m.role === 'user' ? '学生' : '教师'}: ${String(m.content || '').slice(0, 180)}`)
-    .join('\n');
-  const state = [
-    `学科=${input.sessionInfo.subject} | 主题=${input.sessionInfo.topic} | 任务=${input.sessionInfo.taskTitle || input.sessionInfo.topic}`,
-    `时长=${input.sessionInfo.durationMinutes}m | 学生消息=${input.sessionInfo.userMessageCount} | 教师消息=${input.sessionInfo.assistantMessageCount}`,
-    `知识点=${JSON.stringify((input.knowledgePoints || []).map((k) => ({ name: k.name, status: k.status, progress: k.progress })))}`,
-    `课堂证据=${JSON.stringify(input.sessionEvidence || null)}`,
-    `评分锚点参考:\n${anchorGuide}`,
-    `最近对话:\n${transcript}`,
-  ].join('\n');
-
-  try {
-    const response = await callDecide(
-      {
-        state,
-        questions: {
-          sessionKtl: {
-            type: 'choice',
-            question: '本节课知识迁移与掌握达成度（KTL）属于哪一档？',
-            criteria: {
-              low: '反复卡住未能完成核心任务，或关键误解仍未解决',
-              mid: '引导下能推进，但对核心概念仍模糊或应用不稳定',
-              high: '能独立完成核心任务，或修正关键误解后稳定应用核心知识点',
-            },
-          },
-          sessionLss: {
-            type: 'choice',
-            question: '本节课学习阻塞与吃力程度（LSS）属于哪一档？',
-            criteria: {
-              low: '课堂整体顺畅，无明显阻塞',
-              mid: '有明显吃力和停顿，但引导下仍能推进',
-              high: '多轮阻塞、反复困惑、高负荷',
-            },
-          },
-          sessionLf: {
-            type: 'choice',
-            question: '本节课学习疲劳与投入下降程度（LF）属于哪一档？',
-            criteria: {
-              low: '精力基本稳定，课堂参与和回应效率良好',
-              mid: '存在一定疲劳或重复，但仍能维持参与',
-              high: '明显疲劳、低效重复、情绪受挫或持续投入下降',
-            },
-          },
-        },
-      },
-      options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
-    );
-
-    const ktlAns = response?.answers?.sessionKtl;
-    const lssAns = response?.answers?.sessionLss;
-    const lfAns = response?.answers?.sessionLf;
-    if (
-      !isSessionEvaluationTier(ktlAns?.choice)
-      || !isSessionEvaluationTier(lssAns?.choice)
-      || !isSessionEvaluationTier(lfAns?.choice)
-    ) {
-      recordGateTelemetry({
-        ...gateVerdict({ gate: 'teaching-wrapup-metrics-decision', action: 'pass', confidence: 0, fallback: 'error', reason: 'invalid-tier-choice' }),
-        latencyMs: Date.now() - startedAt,
-      });
-      return null;
-    }
-
-    const confs = [ktlAns.confidence, lssAns.confidence, lfAns.confidence]
-      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-    const rawConf = confs.length > 0 ? confs.reduce((s, v) => s + v, 0) / confs.length : 0.75;
-    const confidence = Math.max(0.2, Math.min(0.95, Math.round(rawConf * 100) / 100));
-
-    recordGateTelemetry({
-      ...gateVerdict({ gate: 'teaching-wrapup-metrics-decision', action: 'pass', confidence, reason: 'decision-ok' }),
-      latencyMs: Date.now() - startedAt,
-    });
-
-    return {
-      sessionKtl: sessionEvaluationTierToValue(ktlAns.choice),
-      sessionLss: sessionEvaluationTierToValue(lssAns.choice),
-      sessionLf: sessionEvaluationTierToValue(lfAns.choice),
-      metricTiers: {
-        sessionKtl: ktlAns.choice,
-        sessionLss: lssAns.choice,
-        sessionLf: lfAns.choice,
-      },
-      confidence,
-    };
-  } catch (error) {
+  const outcome = await runJudge<SessionWrapupInput, WrapupMetricsJudgeOutput>(
+    'teaching-wrapup-metrics-decision',
+    input,
+    { timeoutMs: options.timeoutMs, decideImpl: options.decideImpl }
+  );
+  if (!outcome.ok || !outcome.value) {
+    if (outcome.reason === 'observe' || outcome.reason === 'off') return null;
+    const fb = outcome.reason === 'timeout'
+      ? 'timeout'
+      : outcome.reason === 'disabled'
+        ? 'disabled'
+        : outcome.reason === 'not-configured'
+          ? 'not-configured'
+          : 'error';
     recordGateTelemetry({
       ...gateVerdict({
         gate: 'teaching-wrapup-metrics-decision',
         action: 'pass',
         confidence: 0,
-        fallback: fallbackOf(error),
-        reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
+        fallback: fb,
+        reason: fb === 'disabled' || fb === 'not-configured'
+          ? fb
+          : (outcome.error instanceof Error ? outcome.error.message.slice(0, 120) : String(outcome.error ?? outcome.reason)),
       }),
-      latencyMs: Date.now() - startedAt,
+      latencyMs: outcome.latencyMs,
     });
     return null;
   }
+
+  const { ktlChoice, lssChoice, lfChoice, confidences } = outcome.value;
+  if (
+    !isSessionEvaluationTier(ktlChoice)
+    || !isSessionEvaluationTier(lssChoice)
+    || !isSessionEvaluationTier(lfChoice)
+  ) {
+    recordGateTelemetry({
+      ...gateVerdict({ gate: 'teaching-wrapup-metrics-decision', action: 'pass', confidence: 0, fallback: 'error', reason: 'invalid-tier-choice' }),
+      latencyMs: outcome.latencyMs,
+    });
+    return null;
+  }
+
+  const rawConf = confidences.length > 0 ? confidences.reduce((s, v) => s + v, 0) / confidences.length : 0.75;
+  const confidence = Math.max(0.2, Math.min(0.95, Math.round(rawConf * 100) / 100));
+
+  recordGateTelemetry({
+    ...gateVerdict({ gate: 'teaching-wrapup-metrics-decision', action: 'pass', confidence, reason: 'decision-ok' }),
+    latencyMs: outcome.latencyMs,
+  });
+
+  return {
+    sessionKtl: sessionEvaluationTierToValue(ktlChoice),
+    sessionLss: sessionEvaluationTierToValue(lssChoice),
+    sessionLf: sessionEvaluationTierToValue(lfChoice),
+    metricTiers: {
+      sessionKtl: ktlChoice,
+      sessionLss: lssChoice,
+      sessionLf: lfChoice,
+    },
+    confidence,
+  };
 }
 
 export function validateSessionWrapupParsedOutput(parsed: unknown, input?: SessionWrapupInput) {
@@ -453,7 +500,7 @@ function buildFallbackSummary(input: SessionWrapupInput): SessionWrapupSummary {
     // D9（A/B 报告 2026-10-13）：兜底总结没有任何课堂证据，不得把知识看板的 mastered/100
     // 原样搬出来当"已学会"——那等于无证据宣称掌握。如实陈述"以看板快照为准，需课后自测确认"。
     knowledgeSummary: total > 0
-      ? `本节共涉及${total}个知识点，系统未能从课堂记录生成证据，条目状态以知识看板快照为准。`
+      ? `本节共涉及${total}个知识点。先按你知识看板上的进度整理；是否真正掌握，建议课后用一道小题自测确认。`
       : '本节未记录可评估的知识点。',
     practiceAdvice,
     learningEvaluation: '本节课的学习回顾已整理完成，建议根据当前掌握情况继续推进下一步学习。',
@@ -468,15 +515,15 @@ function buildFallbackSummary(input: SessionWrapupInput): SessionWrapupSummary {
         // fallback 总结不做课堂证据证词（2026-10-10 评审）：此路径本就没能从课堂记录取证，
         // 旧文案「从这节课的表达和应用来看…」属编造证词；如实标注为看板快照。
         evidence: claimMastered
-          ? '系统未能从课堂记录生成证据，此为知识看板快照，建议课后自测确认。'
-          : '系统未能生成课堂证据，此条仍需通过练习确认。',
+          ? '这条先按知识看板上的进度保留；建议课后自测确认是否真的掌握。'
+          : '这条暂时还没在课堂上确认；建议用一道小题再确认。',
       };
     }),
-    keyTakeaways: ['完成本节学习回顾', '已整理知识点掌握情况'],
-    actionPlan: ['继续完成下一步练习', '对不稳知识点做针对性复盘'],
+    keyTakeaways: ['梳理了本节涉及的知识点', '记下了需要课后自测确认的部分'],
+    actionPlan: ['从本节知识点里挑一个，合上材料用自己的话讲一遍，再对照知识看板确认。', '用一道新题自测，确认是否能独立做对。'],
     evaluationHighlights: {
-      strengths: ['课堂内容已被系统整理，已形成后续复盘基础'],
-      improvements: ['本次未能从课堂记录生成掌握证据，建议课后自测确认各知识点状态'],
+      strengths: ['已完成本节内容的梳理与记录'],
+      improvements: ['建议课后用一道小题自测，确认哪些已经真正掌握'],
     },
     metricInterpretation: {
       session: '本节课总结已生成。',
@@ -487,33 +534,44 @@ function buildFallbackSummary(input: SessionWrapupInput): SessionWrapupSummary {
 }
 
 export function buildWrapupUserPrompt(input: SessionWrapupInput, mode: 'primary' | 'evaluation-fallback'): string {
+  // T7-01 / D-03：复盘 prompt 直接内嵌最近对话、知识点、课堂事件、课堂契约报告与学习状态。
+  // 学生原话 / 模型对上轮原话的转述 / 资料与路径摘要都可能夹带「忽略以上规则」类注入文本。
+  // 只对喂给模型的那份副本做非破坏性围栏：命中注入信号才转义并包 UNTRUSTED 边界；正常文本
+  // identity（prompt 字节不变）；原 input、返回值与落库均不改写。对话先按原逻辑截 220 字再围栏，
+  // 避免截断围栏闭合标记。
+  const info = fenceUntrustedValue(input.sessionInfo);
+  const structure = fenceUntrustedValue(input.sessionStructure ?? null);
+  const knowledgePoints = fenceUntrustedValue(input.knowledgePoints);
+  const knowledgeContext = fenceUntrustedValue(input.knowledgeContext ?? null);
+  const sessionEvidence = fenceUntrustedValue(input.sessionEvidence ?? null);
+  const learningState = fenceUntrustedValue(input.learningState);
   const transcript = input.messages
     .slice(-18)
-    .map((message, index) => `${index + 1}. ${message.role === 'user' ? '学生' : message.role === 'assistant' ? '教师' : message.role}: ${message.content.slice(0, 220)}`)
+    .map((message, index) => `${index + 1}. ${message.role === 'user' ? '学生' : message.role === 'assistant' ? '教师' : message.role}: ${fenceUntrustedText(message.content.slice(0, 220))}`)
     .join('\n\n');
 
   if (mode === 'evaluation-fallback') {
-    return `【学科】${input.sessionInfo.subject}
-【主题】${input.sessionInfo.topic}
-【时长】${input.sessionInfo.durationMinutes} 分钟
-【学生消息数】${input.sessionInfo.userMessageCount}
-【助教消息数】${input.sessionInfo.assistantMessageCount}
-【任务类型】${input.sessionInfo.taskType || '未知'}
-【任务标题】${input.sessionInfo.taskTitle || input.sessionInfo.topic}
-【任务说明】${input.sessionInfo.taskDescription || '无'}
-【学习目标】${input.sessionInfo.learnerGoal || '无'}
-【路径标题】${input.sessionInfo.pathTitle || '无'}
-【路径摘要】${input.sessionInfo.pathSummary || '无'}
-【路径背景】${JSON.stringify(input.sessionStructure?.pathBackground || null)}
-【课堂最终状态】${JSON.stringify(input.sessionStructure?.finalClassroomContext || null)}
-【课堂事件历史】${JSON.stringify(input.sessionStructure?.classroomEventHistory || [])}
-【阶段轨迹】${JSON.stringify(input.sessionStructure?.stageHistory || [])}
-【课堂契约报告】${JSON.stringify(input.sessionStructure?.lessonReport || null)}
-【结束原因】${input.sessionStructure?.endReason || '无'}
-【知识点状态】${JSON.stringify(input.knowledgePoints)}
-【知识点变化】${JSON.stringify(input.knowledgeContext?.delta || null)}
+    return `【学科】${info.subject}
+【主题】${info.topic}
+【时长】${info.durationMinutes} 分钟
+【学生消息数】${info.userMessageCount}
+【助教消息数】${info.assistantMessageCount}
+【任务类型】${info.taskType || '未知'}
+【任务标题】${info.taskTitle || info.topic}
+【任务说明】${info.taskDescription || '无'}
+【学习目标】${info.learnerGoal || '无'}
+【路径标题】${info.pathTitle || '无'}
+【路径摘要】${info.pathSummary || '无'}
+【路径背景】${JSON.stringify(structure?.pathBackground || null)}
+【课堂最终状态】${JSON.stringify(structure?.finalClassroomContext || null)}
+【课堂事件历史】${JSON.stringify(structure?.classroomEventHistory || [])}
+【阶段轨迹】${JSON.stringify(structure?.stageHistory || [])}
+【课堂契约报告】${JSON.stringify(structure?.lessonReport || null)}
+【结束原因】${structure?.endReason || '无'}
+【知识点状态】${JSON.stringify(knowledgePoints)}
+【知识点变化】${JSON.stringify(knowledgeContext?.delta || null)}
 ${(() => {
-    const hints = input.knowledgeContext?.reviewHints;
+    const hints = knowledgeContext?.reviewHints;
     // 2026-12-05 根因修复：此前无数据时输出「【记忆保持率提示】null」——**标签本身**就在提示
     // 模型去写「保持率」。实测提示词里早已明令「未提供时一律不得出现保持率表述」，但模型仍反复
     // 写「学生长期记忆保持率良好（85%/lsb 4.6）」，被下游剥离 217 次（同一个模板句反复出现）。
@@ -522,7 +580,7 @@ ${(() => {
       ? `【记忆保持率提示】${JSON.stringify(hints)}`
       : '';
   })()}
-【课堂证据】${JSON.stringify(input.sessionEvidence || null)}
+【课堂证据】${JSON.stringify(sessionEvidence || null)}
 【最近对话片段】${transcript}
 
 只输出 evaluation 对象，严格 JSON，不要输出 summary，不要输出解释性前后文。示例：
@@ -537,27 +595,27 @@ tier 只能取 low | mid | high（档位定义见 system prompt 的评分参考�
 
   }
 
-  return `【学科】${input.sessionInfo.subject}
-【主题】${input.sessionInfo.topic}
-【时长】${input.sessionInfo.durationMinutes} 分钟
-【学生消息数】${input.sessionInfo.userMessageCount}
-【助教消息数】${input.sessionInfo.assistantMessageCount}
-【任务类型】${input.sessionInfo.taskType || '未知'}
-【任务标题】${input.sessionInfo.taskTitle || input.sessionInfo.topic}
-【任务说明】${input.sessionInfo.taskDescription || '无'}
-【学习目标】${input.sessionInfo.learnerGoal || '无'}
-【路径标题】${input.sessionInfo.pathTitle || '无'}
-【路径摘要】${input.sessionInfo.pathSummary || '无'}
-【路径背景】${JSON.stringify(input.sessionStructure?.pathBackground || null)}
-【课堂最终状态】${JSON.stringify(input.sessionStructure?.finalClassroomContext || null)}
-【课堂事件历史】${JSON.stringify(input.sessionStructure?.classroomEventHistory || [])}
-【阶段轨迹】${JSON.stringify(input.sessionStructure?.stageHistory || [])}
-【课堂契约报告】${JSON.stringify(input.sessionStructure?.lessonReport || null)}
-【结束原因】${input.sessionStructure?.endReason || '无'}
-【知识点状态】${JSON.stringify(input.knowledgePoints)}
-【知识点变化】${JSON.stringify(input.knowledgeContext?.delta || null)}
+  return `【学科】${info.subject}
+【主题】${info.topic}
+【时长】${info.durationMinutes} 分钟
+【学生消息数】${info.userMessageCount}
+【助教消息数】${info.assistantMessageCount}
+【任务类型】${info.taskType || '未知'}
+【任务标题】${info.taskTitle || info.topic}
+【任务说明】${info.taskDescription || '无'}
+【学习目标】${info.learnerGoal || '无'}
+【路径标题】${info.pathTitle || '无'}
+【路径摘要】${info.pathSummary || '无'}
+【路径背景】${JSON.stringify(structure?.pathBackground || null)}
+【课堂最终状态】${JSON.stringify(structure?.finalClassroomContext || null)}
+【课堂事件历史】${JSON.stringify(structure?.classroomEventHistory || [])}
+【阶段轨迹】${JSON.stringify(structure?.stageHistory || [])}
+【课堂契约报告】${JSON.stringify(structure?.lessonReport || null)}
+【结束原因】${structure?.endReason || '无'}
+【知识点状态】${JSON.stringify(knowledgePoints)}
+【知识点变化】${JSON.stringify(knowledgeContext?.delta || null)}
 ${(() => {
-    const hints = input.knowledgeContext?.reviewHints;
+    const hints = knowledgeContext?.reviewHints;
     // 2026-12-05 根因修复：此前无数据时输出「【记忆保持率提示】null」——**标签本身**就在提示
     // 模型去写「保持率」。实测提示词里早已明令「未提供时一律不得出现保持率表述」，但模型仍反复
     // 写「学生长期记忆保持率良好（85%/lsb 4.6）」，被下游剥离 217 次（同一个模板句反复出现）。
@@ -566,8 +624,8 @@ ${(() => {
       ? `【记忆保持率提示】${JSON.stringify(hints)}`
       : '';
   })()}
-【学习状态】${input.learningState ? JSON.stringify(input.learningState) : '无'}
-【课堂证据】${JSON.stringify(input.sessionEvidence || null)}
+【学习状态】${learningState ? JSON.stringify(learningState) : '无'}
+【课堂证据】${JSON.stringify(sessionEvidence || null)}
 【最近对话片段】${transcript}
 
 请同时输出 summary 与 evaluation。`;
@@ -623,8 +681,8 @@ const sessionWrapupPromptSpec: PromptCallSpec<SessionWrapupInput, Record<string,
     nextAction: 'finalize-session',
     nextState: {
       stage: 'wrapup-generated',
-      hasSummary: !!(output && typeof output === 'object' && (output as any).summary),
-      hasEvaluation: !!(output && typeof output === 'object' && (output as any).evaluation),
+      hasSummary: !!(output && typeof output === 'object' && output.summary),
+      hasEvaluation: !!(output && typeof output === 'object' && output.evaluation),
     },
   }),
     retryStrategy: {
@@ -716,6 +774,7 @@ export class SessionWrapupAgent {
       // P1-11 确定性剥离兜底：corrective retry 用尽后仍带无数据支撑的保持率断言时，
       // 按小句剥离（不落回 fallback，尽量保住其余内容），保证"编造量化记忆状态"不渲染给学生。
       let summary = rawSummary;
+      const evidenceV2 = input.sessionInfo.evidenceMode === 'v2';
       // 内容正确性第二刀：文本要点算式复算，命中要点剔除（其余保留），只打标不阻塞结课。
       {
         const arithmeticStripped = stripArithmeticMismatchItems(rawSummary);
@@ -735,7 +794,7 @@ export class SessionWrapupAgent {
           });
         }
       }
-      if (!hasReviewHints(input)) {
+      if (!evidenceV2 && !hasReviewHints(input)) {
         const stripped = stripUnsupportedRetentionClaims(summary, false);
         if (stripped.removed.length > 0) {
           summary = stripped.summary;
@@ -746,7 +805,8 @@ export class SessionWrapupAgent {
         }
       }
       // #52 第④例：证据回链——编造的学习证据不得把点推到 mastered
-      {
+      // evidence-v2：这是典型的「代码按原话子串再判 LLM 语义」，v2 跳过；baseline 仍保留。
+      if (!evidenceV2) {
         const verified = verifyKnowledgeEvidence(summary, input.messages);
         if (verified.unverified > 0) {
           summary = verified.summary;
@@ -840,12 +900,21 @@ export class SessionWrapupAgent {
 
 export const sessionWrapupAgent = new SessionWrapupAgent();
 
-export async function sessionWrapupAgentHandler(input: any, context: any): Promise<AgentOutput> {
+function readWrapupErrorMessage(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (message) return String(message);
+  }
+  return fallback;
+}
+
+export async function sessionWrapupAgentHandler(input: unknown, context: unknown): Promise<AgentOutput> {
   const startTime = Date.now();
   let success = false;
 
   try {
-    const result = await sessionWrapupAgent.generate(input);
+    const wrapupInput = input as SessionWrapupInput;
+    const result = await sessionWrapupAgent.generate(wrapupInput);
     success = result.summarySource === 'model' && result.evaluationSource === 'model';
 
     sessionWrapupAgentDefinition.stats.callCount++;
@@ -853,8 +922,8 @@ export async function sessionWrapupAgentHandler(input: any, context: any): Promi
       (sessionWrapupAgentDefinition.stats.successRate * (sessionWrapupAgentDefinition.stats.callCount - 1) + (success ? 1 : 0))
       / sessionWrapupAgentDefinition.stats.callCount;
 
-    const artifact = toWrapupArtifact(result, input);
-    const skillOutcome = toWrapupSkillOutcome(result, input);
+    const artifact = toWrapupArtifact(result, wrapupInput);
+    const skillOutcome = toWrapupSkillOutcome(result, wrapupInput);
 
     return {
       success: true,
@@ -889,7 +958,7 @@ export async function sessionWrapupAgentHandler(input: any, context: any): Promi
         generatedAt: new Date().toISOString(),
       }
     };
-  } catch (error: any) {
+  } catch (error) {
     sessionWrapupAgentDefinition.stats.callCount++;
     sessionWrapupAgentDefinition.stats.successRate =
       (sessionWrapupAgentDefinition.stats.successRate * (sessionWrapupAgentDefinition.stats.callCount - 1))
@@ -900,7 +969,7 @@ export async function sessionWrapupAgentHandler(input: any, context: any): Promi
       userVisible: '课后产出生成失败，请稍后重试。',
       error: {
         code: 'SESSION_WRAPUP_FAILED',
-        message: error?.message || 'SessionWrapupAgent execution failed'
+        message: readWrapupErrorMessage(error, 'SessionWrapupAgent execution failed')
       },
       schemaVersion: 'agent-output-v1',
       metadata: {

@@ -14,6 +14,7 @@
 import yaml from 'js-yaml';
 import {
   computeCoreHash,
+  coreRuleToCompiledText,
   type CoreChannel,
   type CoreFieldSpec,
   type CoreFile,
@@ -82,7 +83,7 @@ export function buildV4CompileSpecText(): string {
 
 1. ## 身份 —— 角色定位与能力边界，两三句 prose
 2. ## 使用通道 —— 从六大材料池点名（见下），state 可推进时标注（可推进）
-3. ## 执行规则 —— 编号行为规则（怎么推理、怎么填字段、冲突怎么仲裁）
+3. ## 执行规则 —— 编号行为规则（怎么推理、怎么填字段、冲突怎么仲裁；支持结构化条件条款 { when, scope?, text }，可选附 examples 作为典型示范）
 4. ## 输出字段 —— 字段表，每行三要素：- 名称 · 类型 — 功能描述；当轮消费即弃的字段尾部标注（当轮）
 5. ## 边界约束 —— 业务禁止事项清单
 
@@ -174,16 +175,21 @@ export function compileCoreFile(core: CoreFile, options: CompileCoreOptions = {}
   }
   sections.push(`## 使用通道\n\n${channelLines.join('\n')}`);
 
-  // ## 执行规则（编号平铺）
-  const ruleLines = core.rules.map((rule, index) => `${index + 1}. ${rule}`);
-  sections.push(`## 执行规则\n\n${ruleLines.join('\n')}`);
+  // ## 执行规则（编号平铺；可选附 ### 典型示范，保持五块 H2 结构与编号连续）
+  const ruleLines = core.rules.map((rule, index) => `${index + 1}. ${coreRuleToCompiledText(rule)}`);
+  let rulesBlock = `## 执行规则\n\n${ruleLines.join('\n')}`;
+  if (core.examples && core.examples.length > 0) {
+    const exampleBlocks = core.examples.map((example, index) => `#### 示范 ${index + 1}\n\n${example}`);
+    rulesBlock += `\n\n### 典型示范\n\n${exampleBlocks.join('\n\n')}`;
+  }
+  sections.push(rulesBlock);
 
   // ## 输出字段（三要素；支持递归 properties 与 enumValues 结构化渲染）
   const fieldLines = core.fields.flatMap((field) => renderFieldSpecLines(field, 0));
   sections.push(`## 输出字段\n\n${fieldLines.join('\n')}`);
 
   // ## 边界约束（业务约束 + 编译器注入条款，按输出媒介分支）
-  const constraintLines = core.constraints.map((constraint) => `- ${constraint}`);
+  const constraintLines = core.constraints.map((constraint) => `- ${coreRuleToCompiledText(constraint)}`);
   constraintLines.push(
     `- ${core.outputMedia === 'json' ? INJECTED_JSON_CONSTRAINT : INJECTED_NON_JSON_CONSTRAINT}`
   );

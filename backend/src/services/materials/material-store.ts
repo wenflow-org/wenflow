@@ -158,6 +158,43 @@ export function readRecord(userId: string, id: string): MaterialRecord | null {
   return null;
 }
 
+/**
+ * 按归属键列表顺序查找单份资料（2026-12-07 开放专题包）。
+ *
+ * 场景：学习者在专题入口发起目标，挂载的是专题归属目录 `topic-<packId>` 下的资料，
+ * 不在自己的账号目录。路径生成的「显式挂载」分支只拿到 materialId，需要按
+ * `[学习者 userId, 专题归属键]` 依次查询。顺序即优先级：学习者自己的同 id 记录优先。
+ *
+ * 只做读，**不**进 `listMaterials`——专题资料不得被自动扫库误注入无关路径。
+ */
+export function readRecordFromOwners(ownerKeys: readonly (string | null | undefined)[], id: string): MaterialRecord | null {
+  const seen = new Set<string>();
+  for (const owner of ownerKeys) {
+    const key = typeof owner === 'string' ? owner.trim() : '';
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const record = readRecord(key, id);
+    if (record) return record;
+  }
+  return null;
+}
+
+/** 按归属键列表读取正文（与 readRecordFromOwners 同一优先级）。 */
+export function readMaterialFromOwners(
+  ownerKeys: readonly (string | null | undefined)[],
+  id: string
+): { record: MaterialRecord; markdown: string; ownerKey: string } | null {
+  const seen = new Set<string>();
+  for (const owner of ownerKeys) {
+    const key = typeof owner === 'string' ? owner.trim() : '';
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const material = readMaterial(key, id);
+    if (material) return { ...material, ownerKey: key };
+  }
+  return null;
+}
+
 /** 写入一份资料（正文 + 记录）。 */
 export function writeMaterial(record: MaterialRecord, markdown: string): void {
   const directory = userDirectory(record.userId);

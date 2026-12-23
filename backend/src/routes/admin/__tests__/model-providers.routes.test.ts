@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试桩：Express req/res 外观与 mock 入参本无类型导出（对齐 auth.middleware 先例） */
 /**
  * 模型供应商编辑接口（`/api/admin/model-providers`）：错误映射、平台通道特例、
  * 两个「真实调用」端点的护栏（无模型/无密钥时不发请求）。
@@ -21,7 +20,7 @@ jest.mock('../../../config/system-database', () => ({
     provider_secrets: {
       findUnique: async ({ where }: { where: { providerId: string } }) => mockSecretRows.get(where.providerId) ?? null,
       findMany: async () => [...mockSecretRows.values()],
-      upsert: async ({ where, create, update }: any) => {
+      upsert: async ({ where, create, update }: { where: { providerId: string }; create: { apiKey?: string | null }; update: { apiKey?: string | null } }) => {
         mockSecretRows.set(where.providerId, { providerId: where.providerId, apiKey: update.apiKey ?? create.apiKey, apiKeyEnv: null });
       },
       deleteMany: async ({ where }: { where: { providerId: string } }) => {
@@ -54,7 +53,7 @@ jest.mock('../../../utils/safe-http', () => ({
   safeHttpRequest: (...args: unknown[]) => mockSafeHttpRequest(...args)
 }));
 
-jest.mock('../../../services/apiConfig.service', () => ({
+jest.mock('../../../services/platform/api-config.service', () => ({
   __esModule: true,
   default: {
     testConnection: (...args: unknown[]) => mockTestConnection(...args),
@@ -63,8 +62,9 @@ jest.mock('../../../services/apiConfig.service', () => ({
 }));
 
 import router from '../model-providers';
-import { invalidateProviderSecretCache } from '../../../services/provider-secrets.service';
+import { invalidateProviderSecretCache } from '../../../services/security/provider-secrets.service';
 import { reloadLlmProvidersIfChanged } from '../../../config/models.config';
+import { toErrorPayload } from '../../../core/app-error';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-providers-route-test-'));
 const tempConfig = path.join(tmpDir, 'llm-providers.json');
@@ -82,20 +82,53 @@ const FIXTURE = {
   defaults: { chat: 'm-chat', reasoning: 'm-chat' }
 };
 
-function createRes(): any {
-  const res: any = { status: jest.fn(), json: jest.fn(), locals: {} };
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  locals: Record<string, unknown>;
+}
+
+function createRes(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn(), locals: {} };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
 }
 
+type RouteLayer = {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean | undefined>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+};
+
 function handlerFor(method: 'get' | 'post' | 'patch' | 'delete', routePath: string) {
-  const layer = (router as any).stack.find(
-    (l: any) => l.route && l.route.path === routePath && l.route.methods[method]
+  const routeStack = (router as unknown as { stack: RouteLayer[] }).stack;
+  const layer = routeStack.find(
+    (l: RouteLayer) => l.route && l.route.path === routePath && l.route.methods?.[method]
   );
-  if (!layer) throw new Error(`没有找到路由 ${method.toUpperCase()} ${routePath}`);
+  if (!layer?.route) throw new Error(`没有找到路由 ${method.toUpperCase()} ${routePath}`);
   const stack = layer.route.stack;
-  return stack[stack.length - 1].handle as (req: any, res: any) => Promise<void>;
+  interface TestRes {
+    status: (code: number) => TestRes;
+    json: (payload: unknown) => TestRes;
+  }
+  const handler = stack[stack.length - 1].handle as (
+    req: unknown,
+    res: TestRes,
+    next: (error?: unknown) => void
+  ) => Promise<void>;
+  return (req: unknown, res: unknown) => {
+    const testRes = res as TestRes;
+    const next = (error?: unknown) => {
+      if (error !== undefined) {
+        const payload = toErrorPayload(error, false);
+        testRes.status(payload.status).json(payload.body);
+      }
+    };
+    return handler(req, testRes, next);
+  };
 }
 
 beforeAll(() => {
@@ -153,14 +186,19 @@ describe('错误映射', () => {
     const res = createRes();
     await handlerFor('patch', '/:id')({ params: { id: 'custom' }, body: { baseUrl: '' } }, res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, code: 'invalid', error: expect.stringContaining('服务地址不能清空') }));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      success: false,
+      error: expect.objectContaining({ code: 'invalid', message: expect.stringContaining('服务地址不能清空') })
+    }));
   });
 
   it('未知供应商 → 404 + code=not-found', async () => {
     const res = createRes();
     await handlerFor('delete', '/:id')({ params: { id: 'ghost' }, body: {} }, res);
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'not-found' }));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ code: 'not-found' })
+    }));
   });
 
   it('写成功时把告警一起回吐（前端要展示）', async () => {
@@ -276,7 +314,9 @@ describe('真实调用端点', () => {
     const res = createRes();
     await handlerFor('post', '/:id/test')({ params: { id: 'custom' }, body: {} }, res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining('先添加一个') }));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ message: expect.stringContaining('先添加一个') })
+    }));
     expect(mockSafeHttpRequest).not.toHaveBeenCalled();
   });
 
@@ -284,7 +324,9 @@ describe('真实调用端点', () => {
     const testRes = createRes();
     await handlerFor('post', '/:id/test')({ params: { id: 'custom' }, body: {} }, testRes);
     expect(testRes.status).toHaveBeenCalledWith(400);
-    expect(testRes.json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining('密钥') }));
+    expect(testRes.json).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ message: expect.stringContaining('密钥') })
+    }));
 
     const pullRes = createRes();
     await handlerFor('post', '/:id/models/pull')({ params: { id: 'custom' }, body: {} }, pullRes);
@@ -303,6 +345,9 @@ describe('真实调用端点', () => {
     expect(endpoint).toBe('https://api.example.com/v1/chat/completions');
     expect(options.headers.Authorization).toBe('Bearer sk-gateway-key');
     expect(options.body.model).toBe('cm-1');
+    /* 2026-12-13：64 会让思考型模型把预算全花在 reasoning 上、正文为空，
+       测试却回「通过」；预算固定 512。 */
+    expect(options.body.max_tokens).toBe(512);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({ success: true, data: expect.objectContaining({ content: '可以', model: 'cm-1' }) })
     );
@@ -315,7 +360,9 @@ describe('真实调用端点', () => {
     const res = createRes();
     await handlerFor('post', '/:id/test')({ params: { id: 'custom' }, body: {} }, res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'invalid api key: xxx' }));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ message: 'invalid api key: xxx' })
+    }));
   });
 
   it('拉取模型列表：走既有 testConnection，并回吐已登记项', async () => {

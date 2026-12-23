@@ -1,21 +1,28 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
 import { getGateway } from '../../gateway';
+import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 import { APIRouter } from '../../gateway/api-gateway/router';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
-import { AgentConfigService } from '../../services/agentConfig.service';
-import { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } from '../../services/agent-manifest.service';
+import { AgentConfigService } from '../../services/agents/agent-config.service';
+import { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } from '../../services/agents/agent-manifest.service';
 import {
   getUnifiedSkillStats,
   getSkillSampleInput,
   resolveEffectiveSkillRuntimeConfig,
   toLegacySkillRuntimeStats,
   type SkillStatsRange,
-} from '../../services/skill-runtime-contract.service';
+} from '../../services/skill-registry/skill-runtime-contract.service';
 import { STAGE_DESIGNER_PROMPT } from '../../skills/path-task-design';
 import { buildThinkingPolicy, type ReasoningEffort, type ThinkingMode } from '../../gateway/api-gateway/thinking-policy';
-import { validateExternalUrl } from '../../utils/safe-http';
-import { GLOBAL_DEFAULT_MAX_TOKENS } from '../../services/resolve-llm-call-params';
+import {
+  SafeHttpBodyLimitError,
+  SafeHttpTimeoutError,
+  safeHttpStreamRequest,
+  validateExternalUrl,
+} from '../../utils/safe-http';
+import { GLOBAL_DEFAULT_MAX_TOKENS } from '../../services/agents/resolve-llm-call-params';
 import { ADAPTIVE_GUIDANCE_COPY_PROMPT } from '../../skills/profile-adaptive-copy';
 import { VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT } from '../../skills/simulation-persona-designer';
 import { VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT } from '../../skills/simulation-scenario-designer';
@@ -24,10 +31,8 @@ import { VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT } from '../../skills/simulation-p
 import { VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT } from '../../skills/simulation-learn-turn';
 import { VIRTUAL_LEARNER_REFEREE_PROMPT } from '../../skills/simulation-referee';
 import { VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT } from '../../skills/simulation-actor-audit';
-import { GOAL_UNDERSTANDING_COMPOSER_PROMPT } from '../../skills/goal-understanding-composer';
-import { ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT } from '../../skills/acceptance-evidence-evaluator';
-import { checkSkillsReadinessFromSystemDb } from '../../services/skills-readiness.service';
-import { analyzeW2, isRetiredSkill } from '../../services/skills-readiness.service';
+import { checkSkillsReadinessFromSystemDb } from '../../services/skill-registry/skills-readiness.service';
+import { analyzeW2, isRetiredSkill } from '../../services/skill-registry/skills-readiness.service';
 import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
 import { getSkillCompletion } from '../../services/skill-registry/skill-completion.service';
 import { listSkillRegistrationNames } from '../../services/skill-registry/skill-registration.service';
@@ -37,22 +42,33 @@ import {
   listActiveAgentPromptAgentIds,
   listActiveAgentPrompts,
   pickActivePromptPerAgent,
-} from '../../services/agent-prompt.service';
+} from '../../services/agents/agent-prompt.service';
 import {
   scaffoldSkill,
   getScaffoldMeta,
   ScaffoldInputError,
   ScaffoldConflictError,
 } from '../../services/skill-registry/skill-scaffold.service';
-import { listRawManifestEntries } from '../../services/agent-manifest.service';
+import { listRawManifestEntries } from '../../services/agents/agent-manifest.service';
 import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
-import { writeNodeConfigChangeToSystemDb } from '../../services/node-config-change-audit';
+import { writeNodeConfigChangeToSystemDb } from '../../services/platform/node-config-change-audit';
 
 import {
   SKILL_FALLBACK_PROMPTS,
   normalizePromptText,
   buildGeneratedSkillPrompt,
 } from './skills.helpers';
+
+/**
+ * POST /:name/model-probe 请求体：四个覆盖项全部可选，缺省跟随 resolve/默认值；
+ * timeoutMs 沿用 Number() 口径（数字字符串可转换）。未知字段透传，不收紧既有行为。
+ */
+const modelProbeBodySchema = z.object({
+  thinkingMode: z.string().optional(),
+  reasoningEffort: z.string().optional(),
+  testInput: z.string().optional(),
+  timeoutMs: z.coerce.number().optional(),
+}).passthrough().prefault({});
 
 export function registerSkillDiagnosticRoutes(router: Router): void {
 /**
@@ -68,7 +84,7 @@ export function registerSkillDiagnosticRoutes(router: Router): void {
  * - testInput: 附加的 user 消息（默认给个最小探测指令）
  * - timeoutMs: 覆盖超时（默认 180s）
  */
-router.post('/:name/model-probe', async (req: Request, res: Response) => {
+router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   const startedAt = Date.now();
   try {
     const { name } = req.params;
@@ -81,7 +97,7 @@ router.post('/:name/model-probe', async (req: Request, res: Response) => {
 
     // 1) resolve 真实路由（继承 skill_model_configs / agent / platform）
     const routerInstance = new APIRouter();
-    const route = await routerInstance.resolve({ skillId: name }, (req as any).user?.userId);
+    const route = await routerInstance.resolve({ skillId: name }, req.user?.userId);
 
     // 2) 加载 ACTIVE prompt（与 gateway 同源，编译产物优先）
     const agentId = `skill:${name}`;
@@ -89,7 +105,7 @@ router.post('/:name/model-probe', async (req: Request, res: Response) => {
     const active = await agentConfig.getActivePrompt(agentId);
     const systemPrompt = active?.systemPrompt || '';
     if (!systemPrompt) {
-      return res.status(400).json({ success: false, error: `Skill「${name}」无 ACTIVE prompt` });
+      throw new BadRequestError(`Skill「${name}」无 ACTIVE prompt`);
     }
 
     // 3) 档位覆盖（低层已支持 low 透传；提 max 收敛 high）
@@ -110,10 +126,9 @@ router.post('/:name/model-probe', async (req: Request, res: Response) => {
     try {
       await validateExternalUrl(endpoint, { privateNetworkPolicy: probePrivateNetworkPolicy });
     } catch (error) {
-      return res.status(400).json({
-        success: false,
-        error: `探测目标地址被拒绝：${error instanceof Error ? error.message : String(error)}`,
-      });
+      throw new BadRequestError(
+        `探测目标地址被拒绝：${error instanceof Error ? error.message : String(error)}`,
+      );
     }
 
     const userMsg = body.testInput?.trim() || '请用一句简短的中文说明你接到的指令并输出一个最小 JSON 示例。';
@@ -129,7 +144,7 @@ router.post('/:name/model-probe', async (req: Request, res: Response) => {
       maxTokens: declaredMaxTokens,
     });
 
-    const requestBody: Record<string, any> = {
+    const requestBody: Record<string, unknown> = {
       model: route.model,
       messages: [
         { role: 'system', content: systemPrompt },
@@ -142,98 +157,48 @@ router.post('/:name/model-probe', async (req: Request, res: Response) => {
       ...(thinkingPolicy.reasoningEffort ? { reasoning_effort: thinkingPolicy.reasoningEffort } : {}),
     };
 
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    let upstreamFetch: Awaited<ReturnType<typeof fetch>>;
-    try {
-      upstreamFetch = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${route.apiKey}`,
-        },
-        body: JSON.stringify(requestBody),
-        signal: ctrl.signal,
-        // 禁止重定向：原生 fetch 跟随重定向时不会重新做 safe-http 校验，可能被 302 绕过
-        redirect: 'error',
-      });
-    } catch (error: any) {
-      clearTimeout(timer);
-      const aborted = error?.name === 'AbortError';
-      return res.status(aborted ? 504 : 502).json({
-        success: false,
-        data: {
-          durationMs: Date.now() - startedAt,
-          resolved: {
-            model: route.model,
-            thinkingMode,
-            reasoningEffort: effectiveEffort,
-            source: route.source,
-            endpoint,
-          },
-          aborted,
-        },
-        error: aborted ? `上游 ${timeoutMs}ms 内未响应（超时）` : error?.message || '上游请求失败',
-      });
-    }
-    clearTimeout(timer);
-
-    const upstream = upstreamFetch;
-    if (upstream.status !== 200) {
-      const errText = (await upstream.text()).slice(0, 300);
-      return res.status(502).json({
-        success: false,
-        data: {
-          durationMs: Date.now() - startedAt,
-          upstreamStatus: upstream.status,
-          resolved: {
-            model: route.model,
-            thinkingMode,
-            reasoningEffort: effectiveEffort,
-            source: route.source,
-            endpoint,
-          },
-          errText,
-        },
-        error: `上游返回 ${upstream.status}`,
-      });
-    }
-
-    // 5) 流式解析：区分 content / reasoning，统计 TTFT 与 usage
-    const reader = upstream.body?.getReader();
-    if (!reader) return res.status(502).json({ success: false, error: '上游流式响应不可读' });
-
+    // 探测响应体硬上限：SSE 正常远小于此值；只防“无上限流缓冲”把内存吃满。
+    // 同时 safeHttpStreamRequest 会按校验过的 IP 钉选连接，消除 validate 与 fetch 之间的
+    // DNS 重绑定窗口（旧实现在这里用裸 fetch，是全站唯一绕过 safe-http 的出口）。
+    const PROBE_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
     const decoder = new TextDecoder();
     let buf = '';
     let content = '';
     let reasoning = '';
     let finish = '';
-    let usage: any = null;
+    interface ProbeUsage {
+      completion_tokens?: number;
+      prompt_tokens?: number;
+      completion_tokens_details?: { reasoning_tokens?: number };
+    }
+    let usage: ProbeUsage | null = null;
     let firstContentAt: number | null = null;
     let firstReasonAt: number | null = null;
-    let done = false;
+    let upstreamStatus = 0;
+    let errText = '';
+    let sseDone = false;
 
-    const readTimer = setTimeout(() => ctrl.abort(), timeoutMs);
-    while (!done) {
-      let value: Uint8Array | undefined;
-      let streamDone = false;
-      try {
-        ({ value, done: streamDone } = await reader.read());
-      } catch {
-        break;
+    const consumeChunk = (chunk: Buffer) => {
+      if (upstreamStatus && upstreamStatus !== 200) {
+        if (errText.length < 300) {
+          errText += chunk.toString('utf8', 0, Math.min(chunk.length, 300 - errText.length));
+        }
+        return;
       }
-      done = streamDone;
-      if (!value) break;
-      buf += decoder.decode(value, { stream: true });
+      if (sseDone) return;
+      buf += decoder.decode(chunk, { stream: true });
       let idx: number;
       while ((idx = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, idx).trim();
         buf = buf.slice(idx + 1);
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
-        if (data === '[DONE]') { done = true; break; }
+        if (data === '[DONE]') { sseDone = true; break; }
         try {
-          const evt = JSON.parse(data);
+          const evt = JSON.parse(data) as {
+            choices?: Array<{ delta?: { content?: unknown; reasoning_content?: unknown }; finish_reason?: unknown }>;
+            usage?: ProbeUsage;
+          };
           const delta = evt.choices?.[0]?.delta;
           if (delta) {
             if (typeof delta.content === 'string' && delta.content) {
@@ -251,8 +216,72 @@ router.post('/:name/model-probe', async (req: Request, res: Response) => {
           if (evt?.usage) usage = evt.usage;
         } catch { /* partial chunk */ }
       }
+    };
+
+    try {
+      const streamResult = await safeHttpStreamRequest(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${route.apiKey}`,
+        },
+        body: requestBody,
+        timeoutMs,
+        totalTimeoutMs: timeoutMs,
+        maxResponseBytes: PROBE_MAX_RESPONSE_BYTES,
+        privateNetworkPolicy: probePrivateNetworkPolicy,
+        onHeaders: (status) => { upstreamStatus = status; },
+        onChunk: consumeChunk,
+      });
+      upstreamStatus = streamResult.status;
+    } catch (error: unknown) {
+      const timedOut = error instanceof SafeHttpTimeoutError;
+      const tooLarge = error instanceof SafeHttpBodyLimitError;
+      const errorMessage = error && typeof error === 'object' && 'message' in error
+        ? String((error as { message?: unknown }).message || '')
+        : '';
+      throw new AppError(
+        timedOut
+          ? `上游 ${timeoutMs}ms 内未响应（超时）`
+          : tooLarge
+            ? `上游响应超过 ${Math.round(PROBE_MAX_RESPONSE_BYTES / 1024 / 1024)}MB 上限`
+            : errorMessage || '上游请求失败',
+        {
+          status: timedOut ? 504 : 502,
+          expose: true,
+          details: {
+            durationMs: Date.now() - startedAt,
+            resolved: {
+              model: route.model,
+              thinkingMode,
+              reasoningEffort: effectiveEffort,
+              source: route.source,
+              endpoint,
+            },
+            aborted: timedOut,
+          },
+        },
+      );
     }
-    clearTimeout(readTimer);
+
+    if (upstreamStatus !== 200) {
+      throw new AppError(`上游返回 ${upstreamStatus}`, {
+        status: 502,
+        expose: true,
+        details: {
+          durationMs: Date.now() - startedAt,
+          upstreamStatus,
+          resolved: {
+            model: route.model,
+            thinkingMode,
+            reasoningEffort: effectiveEffort,
+            source: route.source,
+            endpoint,
+          },
+          errText: errText.trim(),
+        },
+      });
+    }
 
     const durationMs = Date.now() - startedAt;
     const opens = (content.match(/\{/g) || []).length;
@@ -287,19 +316,26 @@ router.post('/:name/model-probe', async (req: Request, res: Response) => {
         contentPreview: content.slice(0, 400),
       },
     });
-  } catch (error: any) {
-    return res.status(500).json({
-      success: false,
-      data: { durationMs: Date.now() - startedAt },
-      error: error?.message || '模型延迟探测失败',
-    });
+  } catch (error: unknown) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    const errorMessage = error && typeof error === 'object' && 'message' in error
+      ? String((error as { message?: unknown }).message || '')
+      : '';
+    next(new AppError(errorMessage || '模型延迟探测失败', {
+      status: 500,
+      expose: true,
+      details: { durationMs: Date.now() - startedAt },
+    }));
   }
 });
 
 /**
  * 获取 Skill 当前生效 Prompt
  */
-router.get('/:name/effective-prompt', async (req: Request, res: Response) => {
+router.get('/:name/effective-prompt', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { name } = req.params;
     const gateway = getGateway();
@@ -366,10 +402,7 @@ router.get('/:name/effective-prompt', async (req: Request, res: Response) => {
         });
       }
 
-      return res.status(404).json({
-        success: false,
-        error: 'Skill not found',
-      });
+      throw new NotFoundError('Skill not found');
     }
 
     const promptService = new AgentConfigService();
@@ -461,10 +494,14 @@ router.get('/:name/effective-prompt', async (req: Request, res: Response) => {
       },
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : 'Unknown error', {
+      status: 500,
+      expose: true,
+    }));
   }
 });
 

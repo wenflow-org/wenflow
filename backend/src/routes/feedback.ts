@@ -5,6 +5,8 @@ import {
   feedbackCollectionService
 } from '../services/feedback/feedback-collection.service';
 import { logger } from '../utils/logger';
+import { validateBody } from '../core/validation';
+import { AppError, UnauthorizedError, ValidationError } from '../core/app-error';
 
 const router = Router();
 
@@ -28,32 +30,23 @@ const messageFeedbackBodySchema = z.object({
   comment: z.string().trim().max(500).optional()
 }).strict();
 
-function sendFeedbackError(res: Response, error: unknown, fallback: string) {
+function sendFeedbackError(next: (error?: unknown) => void, error: unknown, fallback: string) {
   if (error instanceof z.ZodError) {
-    return res.status(400).json({
-      success: false,
-      error: { message: error.errors[0]?.message || '反馈格式无效', code: 'VALIDATION_ERROR' }
-    });
+    return next(new ValidationError(error.issues[0]?.message || '反馈格式无效'));
   }
   if (error instanceof FeedbackCollectionError) {
-    return res.status(error.status).json({
-      success: false,
-      error: { message: error.message, code: error.code, status: error.status }
-    });
+    return next(error);
   }
 
   logger.error(fallback, error);
-  return res.status(500).json({
-    success: false,
-    error: { message: fallback, code: 'INTERNAL_ERROR', status: 500 }
-  });
+  return next(new AppError(fallback, { status: 500, expose: true }));
 }
 
-async function submitSessionFeedback(req: Request, res: Response, sessionId: string) {
+async function submitSessionFeedback(req: Request, res: Response, next: (error?: unknown) => void, sessionId: string) {
   try {
     const userId = req.user?.userId;
-    if (!userId) return res.status(401).json({ success: false, error: { message: '未登录' } });
-    const input = feedbackBodySchema.parse(req.body);
+    if (!userId) throw new UnauthorizedError('未登录');
+    const input = req.body as z.infer<typeof feedbackBodySchema>;
     const feedback = await feedbackCollectionService.submitFeedback({
       userId,
       sessionId,
@@ -74,20 +67,20 @@ async function submitSessionFeedback(req: Request, res: Response, sessionId: str
       data: feedback
     });
   } catch (error) {
-    return sendFeedbackError(res, error, '提交反馈失败，请重试');
+    return sendFeedbackError(next, error, '提交反馈失败，请重试');
   }
 }
 
-router.put('/sessions/:sessionId', async (req, res) => {
-  return submitSessionFeedback(req, res, req.params.sessionId);
+router.put('/sessions/:sessionId', validateBody(feedbackBodySchema), async (req, res, next) => {
+  return submitSessionFeedback(req, res, next, req.params.sessionId);
 });
 
 /** 消息级点赞/点踩：PUT /feedback/sessions/:sessionId/message-thumbs */
-router.put('/sessions/:sessionId/message-thumbs', async (req, res) => {
+router.put('/sessions/:sessionId/message-thumbs', validateBody(messageFeedbackBodySchema), async (req, res, next) => {
   try {
     const userId = req.user?.userId;
-    if (!userId) return res.status(401).json({ success: false, error: { message: '未登录' } });
-    const input = messageFeedbackBodySchema.parse(req.body);
+    if (!userId) throw new UnauthorizedError('未登录');
+    const input = req.body as z.infer<typeof messageFeedbackBodySchema>;
     const feedback = await feedbackCollectionService.submitMessageFeedback({
       userId,
       sessionId: req.params.sessionId,
@@ -101,25 +94,25 @@ router.put('/sessions/:sessionId/message-thumbs', async (req, res) => {
       data: feedback
     });
   } catch (error) {
-    return sendFeedbackError(res, error, '提交反馈失败，请重试');
+    return sendFeedbackError(next, error, '提交反馈失败，请重试');
   }
 });
 
-router.get('/sessions/:sessionId', async (req, res) => {
+router.get('/sessions/:sessionId', async (req, res, next) => {
   try {
     const userId = req.user?.userId;
-    if (!userId) return res.status(401).json({ success: false, error: { message: '未登录' } });
+    if (!userId) throw new UnauthorizedError('未登录');
     const feedback = await feedbackCollectionService.getSessionFeedback(userId, req.params.sessionId);
     return res.json({ success: true, data: feedback });
   } catch (error) {
-    return sendFeedbackError(res, error, '获取反馈失败，请重试');
+    return sendFeedbackError(next, error, '获取反馈失败，请重试');
   }
 });
 
-router.get('/my-feedback', async (req, res) => {
+router.get('/my-feedback', async (req, res, next) => {
   try {
     const userId = req.user?.userId;
-    if (!userId) return res.status(401).json({ success: false, error: { message: '未登录' } });
+    if (!userId) throw new UnauthorizedError('未登录');
     const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
     const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || '50'), 10) || 50));
     const result = await feedbackCollectionService.getUserFeedback(userId, page, limit);
@@ -134,7 +127,7 @@ router.get('/my-feedback', async (req, res) => {
       }
     });
   } catch (error) {
-    return sendFeedbackError(res, error, '获取反馈历史失败，请重试');
+    return sendFeedbackError(next, error, '获取反馈历史失败，请重试');
   }
 });
 

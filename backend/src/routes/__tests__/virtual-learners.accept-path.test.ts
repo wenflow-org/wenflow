@@ -21,7 +21,7 @@ jest.mock('../../config/database', () => ({
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
-jest.mock('../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: {
     runLeasedExclusive: mockRunLeasedExclusive,
@@ -38,22 +38,38 @@ jest.mock('../../skills', () => ({ executeSkill: jest.fn() }))
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/ai-teaching/TeachingSessionRepository', () => ({ teachingSessionRepository: {} }))
 jest.mock('../../utils/projection-token', () => ({ signProjectionToken: jest.fn() }))
-jest.mock('../../virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }))
-jest.mock('../../virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
-jest.mock('../../virtual-lab/session-reclaim.service', () => ({
+jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }))
+jest.mock('../../modules/virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
+jest.mock('../../modules/virtual-lab/session-reclaim.service', () => ({
   virtualSessionReclaimService: { getThresholdMs: jest.fn(() => 24 * 3600 * 1000) }
 }))
 
-import router from '../admin/virtual-learners'
+import router from '../../modules/virtual-lab/routes/virtual-learners'
 
-function getPostHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post)
-  if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+type RouteHandler = (req: unknown, res: unknown, next?: (error?: unknown) => void) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack?: Array<{ handle: RouteHandler }>
+  }
+}
+
+interface RouterLike {
+  stack: RouteLayer[]
+}
+
+function getPostHandler(path: string): RouteHandler {
+  const stack = (router as unknown as RouterLike).stack
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.post)
+  const routeStack = layer?.route?.stack
+  if (!routeStack || routeStack.length === 0) throw new Error(`Route not found: ${path}`)
+  return routeStack[routeStack.length - 1].handle
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+  const res = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   return res
@@ -63,13 +79,13 @@ describe('POST /sessions/:sessionId/accept-path（强制接受逃生口）', () 
   beforeEach(() => {
     jest.clearAllMocks()
     mockVirtualSessionFindUnique.mockResolvedValue({ id: 's1', userId: 'u1', stageResults: '{}' })
-    mockRunLeasedExclusive.mockImplementation(async (_id: string, work: any) => work(async () => undefined))
+    mockRunLeasedExclusive.mockImplementation(async (_id: string, work: (fn: () => Promise<unknown>) => Promise<unknown>) => work(async () => undefined))
     mockAcceptPathReview.mockResolvedValue({ success: true })
   })
 
   it('body.force=true → 透传 { force: true }（modify/reject 也能接受）', async () => {
     const handler = getPostHandler('/sessions/:sessionId/accept-path')
-    const req: any = { params: { sessionId: 's1' }, body: { force: true }, user: {} }
+    const req = { params: { sessionId: 's1' }, body: { force: true }, user: {} }
     const res = createResponse()
     await handler(req, res)
     expect(mockAcceptPathReview).toHaveBeenCalledWith('s1', { force: true })
@@ -78,7 +94,7 @@ describe('POST /sessions/:sessionId/accept-path（强制接受逃生口）', () 
 
   it('未带 force → 透传 { force: false }（保持默认语义）', async () => {
     const handler = getPostHandler('/sessions/:sessionId/accept-path')
-    const req: any = { params: { sessionId: 's1' }, body: {}, user: {} }
+    const req = { params: { sessionId: 's1' }, body: {}, user: {} }
     const res = createResponse()
     await handler(req, res)
     expect(mockAcceptPathReview).toHaveBeenCalledWith('s1', { force: false })

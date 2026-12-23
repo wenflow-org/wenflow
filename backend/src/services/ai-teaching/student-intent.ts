@@ -82,12 +82,13 @@ export function resolveContentConfusion(
 /**
  * 回合入口：起跑本轮的前置判定。
  *
- * `exposeInShadow`：shadow 模式原本只记日志、返回 null。但意图门（结束/跳过/求助）
- * 已经没有词面兜底了，必须拿到模型判定才能工作；所以这里要求 shadow 也返回判定。
- * 提示词控制是否注入仍由调用方按模式决定（见 teaching-turn-engine 的 promptPrecheck）。
+ * `forIntentGates`：shadow 模式原本只记日志、返回 null。但意图门（结束/跳过/求助）
+ * 已经没有词面兜底了，必须拿到模型判定才能工作；所以这里明确声明用于意图门，
+ * 让 shadow 也返回判定。提示词控制仍由调用方按模式决定（见 teaching-turn-engine 的 promptPrecheck）。
+ * 注意：`observe` 模式即使带此标记也永远是纯观测（不返回结果）。
  */
 export function startTurnPrecheck(
   input: Parameters<typeof resolveTeachingPrecheckForTurn>[0],
 ): Promise<TeachingPrecheck | null> {
-  return resolveTeachingPrecheckForTurn({ ...input, exposeInShadow: true });
+  return resolveTeachingPrecheckForTurn({ ...input, forIntentGates: true });
 }

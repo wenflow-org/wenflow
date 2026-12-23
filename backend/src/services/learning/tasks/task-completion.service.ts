@@ -17,8 +17,7 @@ import achievementService from '../../achievements/achievement.service';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import { learnerStateReviewService } from '../../learner/LearnerStateReviewService';
 import { conceptConsolidatorService } from '../../learner/ConceptConsolidatorService';
-import { runBackgroundTask } from '../../background-task-tracker.service';
-import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
+import { enqueueLearnerSnapshotTaskCompletedJob, enqueuePathFinalAlignmentReviewJob } from '../../jobs/followup-tasks';
 import { learnerProgressService } from '../../learner/LearnerProgressService';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
@@ -177,7 +176,7 @@ export async function deleteLearningPath(pathId: string, userId: string) {
       // #176-3：证据/投影的 pathId 也是无 FK 普通列，读侧只按现存路径取数——不清理会留下
       // 「永久读不到但仍占库」的孤儿行。path 级学习事实随路径删除，用户级记忆保留（traces 只置空）。
       const cleaned = await cleanupPathLearningData(tx, pathId);
-      if (cleaned.evidenceDeleted || cleaned.projectionsDeleted || cleaned.tracesDetached || cleaned.pathEdgesDeleted) {
+      if (cleaned.evidenceDeleted || cleaned.evidenceDetached || cleaned.projectionsDeleted || cleaned.retentionProbesDeleted || cleaned.tracesDetached || cleaned.pathEdgesDeleted) {
         logger.info('删除学习路径：已清理该路径的学习事实', { pathId, ...cleaned });
       }
       await tx.learning_paths.delete({
@@ -448,6 +447,21 @@ export async function completeTask(data: CompleteTaskData) {
       return { task: updatedTask, alreadyCompleted: false, nextUnlockedMilestone };
     });
 
+    // 整条路径完成 → 自动排独立 final-alignment reviewer（followup 泳道；失败不阻断任务结算）。
+    if (pathId) {
+      try {
+        const pathState = await prisma.learning_paths.findUnique({ where: { id: pathId }, select: { status: true } });
+        if (pathState?.status === 'completed') {
+          await enqueuePathFinalAlignmentReviewJob({ pathId, userId: data.userId });
+        }
+      } catch (error) {
+        logger.warn('[learning] 最终对齐评审任务入队失败（fail-open）', {
+          pathId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
     const subtask = completionResult.task;
     const updatedSubtask = completionResult.task;
 
@@ -457,13 +471,22 @@ export async function completeTask(data: CompleteTaskData) {
     // 否则该次收尾对投影键 0 次刷新（快照静默陈旧至 getLatest 的 10 分钟兜底）。
     // 注意 alreadyCompleted 早退（下面）也在其列：重进补结算时任务可能已由上一跳写完成。
     const scheduleEagerSnapshotRefresh = () => {
-      runBackgroundTask('learner-snapshot.task-completed', () => learnerSnapshotRefreshService.refresh({
+      // 迁移前是进程内 runBackgroundTask：重启即丢。DB-only 的投影刷新放进课后跟进泳道，
+      // 入队失败 fail-open（该投影键仍有 getLatest 的 10 分钟兜底）。
+      void enqueueLearnerSnapshotTaskCompletedJob({
         userId: data.userId,
         pathId: subtask.milestones?.learningPathId || pathId || undefined,
         taskId: data.taskId,
         milestoneId: subtask.milestoneId,
         scope: 'teaching',
-      }), { userId: data.userId, taskId: data.taskId });
+        sessionId: data.sessionId ?? null,
+      }).catch((error) => {
+        logger.warn('[learning] 教学快照补刷入队失败（fail-open）', {
+          userId: data.userId,
+          taskId: data.taskId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
     };
 
     if (completionResult.alreadyCompleted) {

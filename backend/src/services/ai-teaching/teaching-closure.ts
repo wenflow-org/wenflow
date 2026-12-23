@@ -35,6 +35,52 @@ function tailSentences(reply: string, count = 2): string[] {
   return splitSentences(reply).slice(-count);
 }
 
+/** 依存前句才能成立的续问开头（「或者还有哪块想接着问？」）；不是独立题面。 */
+const TRAILING_FRAGMENT_OPENER = /^(?:或者|还是|还有|另外|以及|然后|同时|顺便|对了|除此之外|再说|此外)/;
+/**
+ * 末尾作答要求开头（2026-12-22 R19）：「说说你的依据。」「你先说这一句就行。」这类
+ * 不带问号、但依赖前句题面/情境的短追问。旧实现只认续问词开头，把这类句子当成完整题面
+ * 写进「待验证：…」，再被反馈页当作「下一步建议」。
+ */
+const FOLLOW_UP_REQUEST_OPENER = /^(?:你)?(?:先|再|也|试着)?(?:说|讲|谈|解释|说明|举例|写|列|判断|分析|想|回答|补|核对|确认)/;
+const QUESTION_ENDING = /[？?]\s*$/;
+
+function isQuestionSentence(sentence: string): boolean {
+  return QUESTION_ENDING.test(String(sentence || '').trim());
+}
+
+/** 末尾是否在向学员索要回答/产出（非问号结尾的作答要求；用于补回前句语境与识别残句）。 */
+function isAnswerRequestSentence(sentence: string): boolean {
+  const raw = String(sentence || '').trim();
+  if (!raw || QUESTION_ENDING.test(raw)) return false;
+  const compact = raw.replace(/[\s，,。.!！?？…、；;：:]+/g, '');
+  if (!compact) return false;
+  if (/(?:请|麻烦)/.test(compact)) return true;
+  return compact.length <= 32 && FOLLOW_UP_REQUEST_OPENER.test(compact);
+}
+
+/** 文本是否仍像一道可留痕的待验证问题/作答要求（供读侧修旧数据时判断残句/陈述句）。 */
+export function isQuestionOrRequestText(text: string): boolean {
+  const raw = String(text ?? '').trim();
+  if (!raw) return false;
+  if (/[?？]/.test(raw)) return true;
+  return isAnswerRequestSentence(raw);
+}
+
+/**
+ * 是否为「缺上下文就语义残缺」的续问碎句（LLM-CLASS-03）。
+ * 判定保守：只有以续问词开头且去标点后 ≤24 字的短句才算；完整长问句 / 独立题面不动。
+ * 2026-12-22 R19：补「说说你的依据。」这类无问号短追问——同样依赖前句题面，不是独立建议。
+ */
+export function isDanglingQuestionFragment(text: string): boolean {
+  const raw = String(text ?? '').trim();
+  const compact = raw.replace(/[\s，,。.!！?？…、；;：:]+/g, '');
+  if (!compact) return true;
+  if (TRAILING_FRAGMENT_OPENER.test(compact)) return compact.length <= 24;
+  if (!QUESTION_ENDING.test(raw) && compact.length <= 24 && FOLLOW_UP_REQUEST_OPENER.test(compact)) return true;
+  return false;
+}
+
 export interface ClosureGateInput {
   /** 本回合老师的回复文本（只用于延迟题面去重键，不参与判定） */
   reply?: string;
@@ -60,6 +106,12 @@ export interface ClosureGateInput {
   capGraceUsed?: boolean;
 }
 
+/** 引擎侧「为什么放行完成」的释放理由——收束入口 evaluateSessionClosable 必须同源认账（P0-6）。 */
+export type CompletionGateRelease = 'same-question-cap' | 'absolute-cap' | 'forced-loop-break';
+
+/** teachingState 上持久化的释放标记键（commit-state 写、evaluateSessionClosable 读）。 */
+export const COMPLETION_GATE_RELEASE_KEY = 'completionGateRelease';
+
 export interface ClosureGateDecision {
   /** true = 本回合压住完成信号，延迟一轮 */
   defer: boolean;
@@ -69,6 +121,8 @@ export interface ClosureGateDecision {
   questionKey: string | null;
   /** true = 这是绝对上限后的最后一次宽限延迟（只发生一次） */
   capGrace?: boolean;
+  /** 非 defer 时：放行依据（同题延迟到顶 / 全会话延迟到顶）；正常放行为 null/缺省 */
+  release?: Exclude<CompletionGateRelease, 'forced-loop-break'> | null;
 }
 
 /** 全会话延迟总上限：防止「老师每回合都换一道新题」把课拖到永不收敛 */
@@ -90,6 +144,11 @@ function resolveClosureQuestionKey(reply: string | undefined, pendingCheckpoint:
   return lastSentence ? normalizeQuestionKey(lastSentence) : null;
 }
 
+/**
+ * @deprecated 2026-12-17 第一性原理修正：生产路径不再调用。模型完成信号已变为
+ * 「这一节可以结了」的收束卡提议，由真人确认；不再用同题/绝对上限/宽限计数去压完成。
+ * 该纯函数与相关预算状态只留给历史单测；evaluateSessionClosable 仍保留给真人主动完成结算。
+ */
 export function shouldDeferCompletionForClosure(input: ClosureGateInput): ClosureGateDecision {
   const priorDeferrals = Number(input.priorDeferrals) || 0;
   const questionKey = resolveClosureQuestionKey(input.reply, input.pendingCheckpoint, input.emittedCheckpointQuestion);
@@ -113,13 +172,13 @@ export function shouldDeferCompletionForClosure(input: ClosureGateInput): Closur
     if (gateReason && !input.capGraceUsed) {
       return { defer: true, reason: gateReason, questionKey, capGrace: true };
     }
-    return { defer: false, reason: null, questionKey };
+    return { defer: false, reason: null, questionKey, release: 'absolute-cap' };
   }
   // 同一道题被延迟到上限后放行；换了一道新题则重新获得延迟额度
   const sameQuestion = !!questionKey && questionKey === normalizeQuestionKey(String(input.previousDeferredQuestion || ''));
   const sameQuestionDeferrals = sameQuestion ? Number(input.priorDeferralsForSameQuestion) || 0 : 0;
   if (sameQuestionDeferrals >= COMPLETION_DEFERRAL_CAP) {
-    return { defer: false, reason: null, questionKey };
+    return { defer: false, reason: null, questionKey, release: 'same-question-cap' };
   }
   if (gateReason) {
     return { defer: true, reason: gateReason, questionKey };
@@ -212,7 +271,16 @@ export function evaluateSessionClosable(input: {
   const state = input.teachingState || {};
   // 已闭合的课：待答/末答判据全部失效（题已不可答），由契约门兜底。
   if (input.sessionAlreadyClosed) return { closable: true };
-  if (state.pendingCheckpoint && !input.allowOpenQuestion) {
+  // P0-6 同源：引擎本回合若按「同题到顶2次 / 全会话到顶6次 / 收尾循环打断」释放了完成信号，
+  // 收束入口必须按同一释放理由认账，不能引擎刚放行、用户一点结算就 409。
+  const persistedRelease = (state as Record<string, unknown>)[COMPLETION_GATE_RELEASE_KEY];
+  // 三种 release 都要认（含 forced-loop-break，与 CompletionGateRelease 类型同源）；旧键
+  // closureLoopBreakReleased 继续兼容——历史会话/旧写侧只有它。
+  const engineReleased = persistedRelease === 'same-question-cap'
+    || persistedRelease === 'absolute-cap'
+    || persistedRelease === 'forced-loop-break'
+    || state.closureLoopBreakReleased === true;
+  if (state.pendingCheckpoint && !input.allowOpenQuestion && !engineReleased) {
     return {
       closable: false,
       code: 'FINALIZATION_PENDING_CHECKPOINT',
@@ -234,9 +302,9 @@ export function evaluateSessionClosable(input: {
   // 收尾循环打断（2026-11-13 u07 实证）与延迟预算放行同源认账：引擎强制放行完成信号时
   // 会落 closureLoopBreakReleased，这里不再按末句问号拦 409（未答末问由
   // buildClosureAudit / appendClosureFollowUp 写进总结 actionPlan，与 backstop 同约定）。
-  const closureBackstopReleased = (Number(state.completionDeferrals) >= COMPLETION_DEFERRAL_ABSOLUTE_CAP
-    && state.completionCapGraceUsed === true)
-    || state.closureLoopBreakReleased === true;
+  const closureBackstopReleased = engineReleased
+    || (Number(state.completionDeferrals) >= COMPLETION_DEFERRAL_ABSOLUTE_CAP
+      && state.completionCapGraceUsed === true);
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i];
     if (message?.role === 'user') break;
@@ -269,7 +337,12 @@ export function evaluateSessionClosable(input: {
       // 避免把「记复习清单 → 收课」这条合法收束路径重新焊死。
       // allowOpenQuestion（复习课有界收束 / end_only 主动退出）同样放行：
       // 退出通道不该被「先答题」挡住，否则真人只能关页走 abandoned 豁免。
+      // 2026-12-16 P0-6 同源收尾：引擎已按同题到顶 / 全会话到顶 / 循环打断释放完成信号
+      // （engineReleased）时，末次检查尚有重答机会也不能再拦——否则引擎刚放行、用户点结算
+      // 又 409 FINALIZATION_LAST_CHECKPOINT_FAILED。与上方 pendingCheckpoint 门同一释放口径；
+      // 注意 waiveOpenQuestion 只豁免末问，不单独豁免客观答错，只有 engineReleased 才放行。
       if (!input.allowOpenQuestion
+        && !engineReleased
         && Number.isFinite(attempts) && attempts < CLOSURE_CHECKPOINT_MAX_ATTEMPTS) {
         return {
           closable: false,
@@ -301,6 +374,12 @@ export interface ClosureAudit {
 /**
  * 末条教师消息的收尾句（只做标点切分，**不判是否提问**）。
  * 用途仅限收口审计的「待验证」留痕文案；是否还有未闭合问答由结构化状态决定。
+ *
+ * LLM-CLASS-03（2026-12-19）：老师常以**连续多个问句**收尾（「最让你觉得…的是哪一处？或者还有哪块
+ * 想接着问？」）。旧实现只取最后一句，把依存前句的续问拍成「待验证：或者还有哪块想接着问？」——语义残缺、
+ * 还被摆成「下一步建议」。这里确定性取「结尾连续问句组」：从末句起把紧邻的问句一并纳入；若组首仍是
+ * 续问碎句，再把前一句（非问句也收）作为上下文并入。仍无法脱离上下文时返回 null（由 appendClosureFollowUp
+ * 落通用说明，绝不把碎句当建议）。
  */
 export function lastTeacherUtterance(messages: Array<{ role?: string; content?: string }> | null | undefined): string | null {
   const list = Array.isArray(messages) ? messages : [];
@@ -310,9 +389,43 @@ export function lastTeacherUtterance(messages: Array<{ role?: string; content?: 
     if (message?.role !== 'assistant') continue;
     const text = String(message.content || '').trim();
     if (!text) continue;
-    const sentences = splitSentences(text);
-    const last = sentences[sentences.length - 1] || text;
-    const question = last.replace(/\s+/g, ' ').trim();
+    const sentences = splitSentences(text).map((sentence) => sentence.trim()).filter(Boolean);
+    if (sentences.length === 0) return null;
+    const lastIndex = sentences.length - 1;
+    const last = sentences[lastIndex];
+    let start: number | null = null;
+    if (isQuestionSentence(last)) {
+      // 结尾连续问句组：同一段收尾里一口气抛出的几个问句视为同一道「末问」
+      start = lastIndex;
+      while (start > 0 && isQuestionSentence(sentences[start - 1])) start -= 1;
+      // 组首仍是缺上下文的续问（依赖前一句），把前一句并回来补全题面
+      if (start > 0 && isDanglingQuestionFragment(sentences[start])) start -= 1;
+    } else if (isAnswerRequestSentence(last)) {
+      // 2026-12-22 R19：无问号的作答要求。若前一句就是问句（「你会怎么回他？说说你的依据。」），
+      // 必须把它并回来——否则「说说你的依据。」被单独当成完整建议；没有前句题面时返回 null。
+      if (lastIndex > 0 && isQuestionSentence(sentences[lastIndex - 1])) {
+        start = lastIndex - 1;
+        while (start > 0 && isQuestionSentence(sentences[start - 1])) start -= 1;
+        if (start > 0 && isDanglingQuestionFragment(sentences[start])) start -= 1;
+      } else if (isDanglingQuestionFragment(last)) {
+        start = null;
+      } else {
+        start = lastIndex;
+      }
+    } else {
+      // 末句是纯陈述（如「你刚才自己写出了系数，说明…」）：不把陈述句冒充「待验证问题」；
+      // 回看同一段里是否还有结尾问句组可留痕。
+      for (let q = lastIndex; q >= 0; q -= 1) {
+        if (!isQuestionSentence(sentences[q])) continue;
+        start = q;
+        while (start > 0 && isQuestionSentence(sentences[start - 1])) start -= 1;
+        if (start > 0 && isDanglingQuestionFragment(sentences[start])) start -= 1;
+        break;
+      }
+    }
+    if (start === null) return null;
+    const question = sentences.slice(start).join('').replace(/\s+/g, ' ').trim();
+    if (!question || isDanglingQuestionFragment(question)) return null;
     return question.length > 240 ? question.slice(0, 240) + '…' : question;
   }
   return null;
@@ -360,7 +473,10 @@ export function appendClosureFollowUp<T extends Record<string, unknown> | null |
 ): T {
   if (!audit.openQuestion) return summary;
   const source = (summary || {}) as Record<string, unknown>;
-  const note = `待验证：${audit.question || '最后提出的问题尚未得到学员回答'}`;
+  // LLM-CLASS-03：绝不把缺上下文的续问碎句写进「下一步建议」（旧调用方传进来的 audit 也再兜一道）
+  const rawQuestion = String(audit.question || '').trim();
+  const question = rawQuestion && !isDanglingQuestionFragment(rawQuestion) ? rawQuestion : '';
+  const note = `待验证：${question || '最后提出的问题尚未得到学员回答'}`;
   const plan = Array.isArray(source.actionPlan)
     ? source.actionPlan.filter((item) => !String(item || '').startsWith('待验证'))
     : [];

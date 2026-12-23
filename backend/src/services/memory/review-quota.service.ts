@@ -16,7 +16,7 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 import { dayKeyOf } from '../time/day-boundary';
 
 /** 每日温故负担上限（负担单位）：≈ 3 节课 × 会话基准预算 2.0 */
@@ -57,12 +57,14 @@ export interface ReviewQuotaDeps {
   write: (args: Record<string, unknown>) => Promise<unknown>;
 }
 
+type LearnerProjectionUpsertArgs = Parameters<typeof prisma.learner_projections.upsert>[0];
+
 const defaultDeps: ReviewQuotaDeps = {
   read: (projectionKey) => prisma.learner_projections.findUnique({
     where: { projectionKey },
     select: { payload: true },
-  }) as any,
-  write: (args) => prisma.learner_projections.upsert(args as any) as any,
+  }),
+  write: (args) => prisma.learner_projections.upsert(args as unknown as LearnerProjectionUpsertArgs),
 };
 
 /** 当日额度上限：env 可覆盖（`REVIEW_DAILY_LOAD_LIMIT`），非法值回落默认 */
@@ -73,7 +75,7 @@ export function resolveDailyLoadLimit(): number {
 }
 
 /** 应用时区（本地日）日期口径；走模拟时钟，与写侧同一口径。日界单一真理源见 services/time/day-boundary。 */
-export function quotaDateKey(now: Date = simulatedNowOr()): string {
+export function quotaDateKey(now: Date = clockNow()): string {
   return dayKeyOf(now);
 }
 
@@ -107,7 +109,7 @@ export async function getDailyState(
   options: { now?: Date; deps?: ReviewQuotaDeps; limitLoad?: number } = {},
 ): Promise<ReviewDailyState> {
   const deps = options.deps ?? defaultDeps;
-  const now = options.now ?? simulatedNowOr();
+  const now = options.now ?? clockNow();
   const date = quotaDateKey(now);
   const limitLoad = options.limitLoad ?? resolveDailyLoadLimit();
   try {
@@ -138,7 +140,7 @@ export async function reserveDailyQuota(
   options: { now?: Date; deps?: ReviewQuotaDeps; limitLoad?: number } = {},
 ): Promise<ReviewDailyState | null> {
   const deps = options.deps ?? defaultDeps;
-  const now = options.now ?? simulatedNowOr();
+  const now = options.now ?? clockNow();
   const date = quotaDateKey(now);
   const limitLoad = options.limitLoad ?? resolveDailyLoadLimit();
   if (!input.keys.length || !(input.load > 0)) return getDailyState(userId, { now, deps, limitLoad });

@@ -36,7 +36,7 @@ import {
 import { loadCoreFile, type CoreFile } from '../prompt-lab/core-file-loader';
 import { loadOrchestrationFiles, type OrchestrationStage } from '../field-routing/orchestration-file';
 import { analyzeCoreFieldsSync } from '../prompt-manifest/check-core-fields-sync';
-import { listRawManifestEntries } from '../agent-manifest.service';
+import { listRawManifestEntries } from '../agents/agent-manifest.service';
 
 export const COMPLETION_STATES = ['draft', 'handler-ready', 'core-ready', 'fields-synced', 'live'] as const;
 export type CompletionState = (typeof COMPLETION_STATES)[number];

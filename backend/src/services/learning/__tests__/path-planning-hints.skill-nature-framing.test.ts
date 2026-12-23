@@ -153,7 +153,7 @@ describe('#242 下游载荷：path-planning 提示词投影也必须带出这两
 
   it('投影后 learnerProfile 内仍能读到两个键（否则提示词里是死引用）', () => {
     const built = buildPromptFriendlyNormalizedInput(base);
-    const lp = built.normalizedInput.learnerProfile as Record<string, unknown>;
+    const lp = built!.normalizedInput.learnerProfile as Record<string, unknown>;
     expect(lp.skillNature).toBe('cognitive_internalized');
     expect(lp.platformJudgment).toBe('judgeable_output');
   });
@@ -163,7 +163,7 @@ describe('#242 下游载荷：path-planning 提示词投影也必须带出这两
       ...base,
       learnerProfile: { surfaceGoal: 'g' },
     });
-    const lp = built.normalizedInput.learnerProfile as Record<string, unknown>;
+    const lp = built!.normalizedInput.learnerProfile as Record<string, unknown>;
     expect(Object.prototype.hasOwnProperty.call(lp, 'skillNature')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(lp, 'platformJudgment')).toBe(false);
   });

@@ -72,11 +72,18 @@ function toggle(e: MouseEvent, on: boolean) {
   font: inherit;
   color: inherit;
   cursor: pointer;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   /* 2026-12-06 用户走查：开态原先是高饱和荧光绿轨道 + 暗色旋钮，像霓虹灯。
-     改为低饱和轨道（与中性面混色），旋钮亮色；绿色只做「开」的语义提示，不抢视线。 */
-  --mk-switch-track-on: color-mix(in srgb, var(--mk-green) 28%, var(--mk-surface-3));
-  --mk-switch-track-warn: color-mix(in srgb, var(--mk-amber) 28%, var(--mk-surface-3));
+     改为低饱和轨道（与中性面混色），旋钮亮色；绿色只做「开」的语义提示，不抢视线。
+     2026-12-12 用户走查「右下角启用为什么有个灰色」：28% 混色在浅色下算出来是
+     #b3d2c1 的灰绿，粗看就是一枚浅灰轨，与「关」的 #f0f2f5 只差一点；状态词是绿的、
+     轨道是灰的，读起来自相矛盾。提到 52%（≈#7eb695）才是一眼能认出的「开」，
+     暗色主题下同理（#305f4e → #388a5f），同时仍不是荧光色。 */
+  --mk-switch-track-on: color-mix(in srgb, var(--mk-green) 52%, var(--mk-surface-3));
+  --mk-switch-track-warn: color-mix(in srgb, var(--mk-amber) 52%, var(--mk-surface-3));
+  /* 轨道描边（2026-12-13 对比度复核）：原先只剩 --mk-line，对白卡 1.21:1，关态开关
+     几乎读成空白。50% 墨混线约 #808b9c，对白卡 3.45:1，两种状态共用一道清晰边界。 */
+  --mk-switch-track-line: color-mix(in srgb, var(--mk-ink) 50%, var(--mk-line));
   /* 旋钮恒为亮面：用「实心底上的白色」（--mk-on-fill，明暗同值）兑一点墨，两个主题都近似白。
      不能拿 --mk-ink 与 --mk-surface 混色——暗色下两者都是深色，会混出一颗黑芯（2026-12-06 走查实测 #353638）。 */
   --mk-switch-knob: color-mix(in srgb, var(--mk-on-fill) 90%, var(--mk-ink));
@@ -89,10 +96,10 @@ function toggle(e: MouseEvent, on: boolean) {
   flex: none;
   width: 36px;
   height: 20px;
-  border-radius: var(--mk-radius-pill);
-  border: 1px solid var(--mk-line);
+  border-radius: var(--wf-radius-pill);
+  border: 1px solid var(--mk-switch-track-line);
   background: var(--mk-surface-3);
-  transition: background 0.15s var(--mk-ease-out), border-color 0.15s var(--mk-ease-out);
+  transition: background 0.15s var(--wf-ease-out), border-color 0.15s var(--wf-ease-out);
 }
 .mk-switch__knob {
   position: absolute;
@@ -100,21 +107,24 @@ function toggle(e: MouseEvent, on: boolean) {
   left: 2px;
   width: 14px;
   height: 14px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-switch-knob);
-  border: 1px solid color-mix(in srgb, var(--mk-ink) 12%, transparent);
+  /* 旋钮边界同样要能看见：12% 只有 1.07:1，55% 墨在轨道上约 3.2:1。 */
+  border: 1px solid color-mix(in srgb, var(--mk-ink) 55%, transparent);
   box-sizing: border-box;
-  transition: transform 0.15s var(--mk-ease-out);
+  transition: transform 0.15s var(--wf-ease-out);
 }
 .mk-switch--on .mk-switch__track {
   background: var(--mk-switch-track-on);
-  border-color: color-mix(in srgb, var(--mk-green) 38%, var(--mk-line));
 }
 .mk-switch--on .mk-switch__knob { transform: translateX(16px); }
+/* 2026-12-11 用户走查「启用颜色不对」：轨道是绿的，状态词却还是 muted 灰——
+   读起来像「开关开着，但状态是未知」。开态状态词与轨道同源给绿；
+   警告档（开了但缺配置）仍由下面的琥珀规则覆盖。 */
+.mk-switch--on .mk-switch__state { color: var(--mk-green); font-weight: 600; }
 /* 已开启但未就绪：仍是「开」，颜色改琥珀——绿色只留给「开了且能跑」 */
 .mk-switch--warn.mk-switch--on .mk-switch__track {
   background: var(--mk-switch-track-warn);
-  border-color: color-mix(in srgb, var(--mk-amber) 38%, var(--mk-line));
 }
 .mk-switch--warn .mk-switch__state { color: var(--mk-amber); font-weight: 700; }
 .mk-switch__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); }

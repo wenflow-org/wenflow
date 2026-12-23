@@ -7,12 +7,13 @@
  */
 
 import { Router } from 'express';
-import { buildGlossaryPayload } from '../../services/glossary-content';
+import { buildGlossaryPayload } from '../../services/learning/glossary-content';
+import type { GlossaryPayload } from '@wenflow/contracts';
 
 const router = Router();
 
 router.get('/', (_req, res) => {
-  res.json({ success: true, data: buildGlossaryPayload() });
+  res.json({ success: true, data: buildGlossaryPayload() satisfies GlossaryPayload });
 });
 
 export default router;

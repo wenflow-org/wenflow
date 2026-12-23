@@ -14,6 +14,8 @@ import {
   CORE_FAILURE_POLICIES,
   CORE_FIELD_TYPES,
   CORE_OUTPUT_MEDIA,
+  CORE_RULE_SCOPES,
+  isStructuredCoreRule,
   parseInputRef,
   type CoreChannel,
   type CoreFailurePolicy,
@@ -21,6 +23,8 @@ import {
   type CoreInputRef,
   type CoreFileIssue,
   type CoreOutputMedia,
+  type CoreRuleEntry,
+  type CoreRuleScope,
 } from './core-file-loader';
 
 /** 表单提交的核心文件松散形状（全部可选，缺省由 normalize 兜底） */
@@ -46,6 +50,31 @@ function asTrimmedStringList(value: unknown): string[] {
   return value
     .map((item) => (typeof item === 'string' ? item.trim() : ''))
     .filter((item) => item.length > 0);
+}
+
+function asRuleEntryList(value: unknown): CoreRuleEntry[] {
+  if (!Array.isArray(value)) return [];
+  const entries: CoreRuleEntry[] = [];
+  for (const item of value) {
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (trimmed) entries.push(trimmed);
+      continue;
+    }
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const obj = item as Record<string, unknown>;
+      const when = typeof obj.when === 'string' ? obj.when.trim() : '';
+      const text = typeof obj.text === 'string' ? obj.text.trim() : '';
+      const rawScope = typeof obj.scope === 'string' ? obj.scope.trim() : '';
+      const scope = (CORE_RULE_SCOPES as readonly string[]).includes(rawScope)
+        ? (rawScope as CoreRuleScope)
+        : undefined;
+      if (when || text) {
+        entries.push({ when, ...(scope ? { scope } : {}), text });
+      }
+    }
+  }
+  return entries;
 }
 
 function asFiniteNumber(value: unknown, fallback: number): number {
@@ -152,9 +181,9 @@ export function normalizeCoreFormInput(
     channels,
     stateAdvance: raw.stateAdvance === true,
     ...(inputs.length ? { inputs } : {}),
-    rules: asTrimmedStringList(raw.rules),
+    rules: asRuleEntryList(raw.rules),
     fields,
-    constraints: asTrimmedStringList(raw.constraints),
+    constraints: asRuleEntryList(raw.constraints),
     params: {
       temperature: asFiniteNumber(rawParams.temperature, 0.5),
       maxTokens,
@@ -207,9 +236,17 @@ export function serializeCoreFile(core: CoreFile, headerComment?: string): strin
           })),
         }
       : {}),
-    rules: core.rules,
+    rules: core.rules.map((entry) =>
+      isStructuredCoreRule(entry)
+        ? { when: entry.when, ...(entry.scope ? { scope: entry.scope } : {}), text: entry.text }
+        : entry
+    ),
     fields: serializeFieldList(core.fields),
-    constraints: core.constraints,
+    constraints: core.constraints.map((entry) =>
+      isStructuredCoreRule(entry)
+        ? { when: entry.when, ...(entry.scope ? { scope: entry.scope } : {}), text: entry.text }
+        : entry
+    ),
     ...(core.examples && core.examples.length ? { examples: core.examples } : {}),
     params: {
       temperature: core.params.temperature,

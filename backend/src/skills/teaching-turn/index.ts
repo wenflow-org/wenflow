@@ -5,12 +5,17 @@ import { PromptCallSpec, type PromptCallResult } from '../../composers/types';
 import type { BranchState, LessonContract } from '../../services/ai-teaching/lesson-contract';
 import { logger } from '../../utils/logger';
 import type { AgentDefinition, AgentOutput } from '../../agents/protocol';
-import { evaluateByCriteria, evaluateByProfile } from '../../skills/acceptance-evidence-evaluator';
-import { getFallbackStrategies, normalizeStrategy } from '../../skills/teaching-strategy-selector';
+import { evaluateByCriteria, evaluateByProfile } from './acceptance-evidence';
 import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
 import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
+import { assessRecentRepetitionFromMessages } from '../../services/ai-teaching/teaching-repetition-guard';
+import {
+  evaluateBoardReferences,
+  type KnowledgeCanvasBoardFacts,
+  type KnowledgeCanvasBoardReferenceEvaluation,
+} from '../../core/knowledge-canvas';
 import { normalizeForKeywordMatch, resolveUnderstandingReading } from '../../services/ai-teaching/checkpoint-shared';
 import { applyObservableEvidenceGate, detectObservableEvidence } from './observable-evidence';
 import type { ChatContentPart, ChatMessageContent } from '../../gateway/api-gateway/types';
@@ -40,6 +45,8 @@ export {
   splitConditionalRules,
   selectApplicableItems,
   selectApplicableRules,
+  extractRuleConditionPaths,
+  partitionConditionalItems,
 } from './conditional-rules';
 
 import {
@@ -63,6 +70,7 @@ import {
   splitConditionalRules,
   selectApplicableItems,
   selectApplicableRules,
+  partitionConditionalItems,
 } from './conditional-rules';
 
 import {
@@ -261,6 +269,9 @@ function buildPromptInput(input: TeachingTurnInput) {
     // 课堂契约支线（2026-11-19）：预算/指令逐回合变化，放载荷尾部，避免打断稳定前缀缓存。
     branchState: scenarioBranchState,
     branchDirective: scenarioBranchDirective,
+    // 空气读数课视觉求助标志（2026-12-13 前缀缓存审计）：逐回合由 precheck.visualIssue 驱动，
+    // 留在 scenario（并入 system）会在触发与消退两轮各击穿一次完整 KV 缓存 → 提取到尾部。
+    materialVisibilityIssue: scenarioMaterialVisibilityIssue,
     ...stableScenario
   } = input.scenario;
   // learner 唯一的动态子键：编排层逐回合改写的难度档位（baseline/adjusted/reasons/evidence）
@@ -335,8 +346,11 @@ function buildPromptInput(input: TeachingTurnInput) {
       // 课堂契约支线（逐回合变化 → 载荷尾部）：预算、停车区、本轮指令
       ...(scenarioBranchState ? { branchState: scenarioBranchState } : {}),
       ...(scenarioBranchDirective ? { branchDirective: scenarioBranchDirective } : {}),
+      ...(scenarioMaterialVisibilityIssue ? { materialVisibilityIssue: scenarioMaterialVisibilityIssue } : {}),
       // 课堂阶段协议（2026-11-26）：本轮阶段与指令，逐回合变化 → 载荷尾部（离输出最近，最不会被忽略）
       ...(input.lessonPhase ? { lessonPhase: input.lessonPhase } : {}),
+      ...(input.recentTeaching ? { recentTeaching: input.recentTeaching } : {}),
+      ...(input.materialCoverage ? { materialCoverage: input.materialCoverage } : {}),
     };
   }
 
@@ -361,6 +375,8 @@ function buildPromptInput(input: TeachingTurnInput) {
     // 双引擎试点：第一段（推理模型）产出的 analysis 作为第二段的既定认知判定
     ...(input._analysisStage ? { analysisStage: input._analysisStage } : {}),
     ...(input.lessonPhase ? { lessonPhase: input.lessonPhase } : {}),
+      ...(input.recentTeaching ? { recentTeaching: input.recentTeaching } : {}),
+      ...(input.materialCoverage ? { materialCoverage: input.materialCoverage } : {}),
     ...conditionalRulesPayload,
   };
 }
@@ -472,10 +488,40 @@ function hasRealBoard(input: TeachingTurnInput): boolean {
   return !context.includes(NO_BOARD_CONTEXT_MARKER);
 }
 
-export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput) {
+type TeachingTurnInputWithBoardFacts = TeachingTurnInput & {
+  boardFacts?: KnowledgeCanvasBoardFacts | null;
+  boardRevision?: number | null;
+};
+
+/**
+ * D3 教师真看板 guard（facts 版）：只在 typed knowledge-canvas 板存在时生效。
+ * facts 与 boardContext 同源（board-state.boardPromptInputForTeacher 一并注入 turnInput）；
+ * 返回 null = 没有 facts（legacy 板/无板）→ 不改变既有行为。
+ * 校验的是「reply 里的结构指代能否在 facts 里找到」的引用完整性，不判学科语义。
+ */
+export function evaluateTeachingTurnBoardReferences(
+  parsed: unknown,
+  input: TeachingTurnInput,
+): KnowledgeCanvasBoardReferenceEvaluation | null {
+  if (!parsed || typeof parsed !== 'object') return null;
+  if (!hasRealBoard(input)) return null;
+  const withFacts = input as TeachingTurnInputWithBoardFacts;
+  const facts = withFacts.boardFacts;
+  if (!facts || typeof facts !== 'object') return null;
+  const replyRaw = (parsed as { reply?: unknown }).reply;
+  const reply = typeof replyRaw === 'string' ? replyRaw : '';
+  if (!reply.trim()) return null;
+  const revision = typeof withFacts.boardRevision === 'number' && Number.isFinite(withFacts.boardRevision)
+    ? withFacts.boardRevision
+    : facts.patchSeq;
+  return evaluateBoardReferences({ reply, facts, revision });
+}
+
+export function validateTeachingTurnOutput(parsed: unknown, input: TeachingTurnInput) {
   if (!parsed || typeof parsed !== 'object') {
     return { valid: false, failureReason: 'TEACHING_TURN_OUTPUT_NOT_OBJECT' };
   }
+  const output = parsed as Record<string, unknown>;
 
   // reply 缺失在这里仍返回失败原因，但由 validateParsedOutput/softValidateParsedOutput 降级
   // 为软失败（2026-12-07 真人测试）：模型偶发只回 analysis+control 就停，硬失败两次后整轮
@@ -483,23 +529,24 @@ export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput
   // 下一句「明白了…」直接被吞，重发才接上）。与 #252「无板指代」同一条纪律——宁可降级也要
   // 保住学员输入：先带「必须包含 reply」指令重试；最后一次仍缺就按 normalizeOutput 的中性
   // 兜底句继续（回合照常提交，下一轮可正常接话），并留遥测。
-  if (typeof parsed.reply !== 'string' || !parsed.reply.trim()) {
+  if (typeof output.reply !== 'string' || !output.reply.trim()) {
     return { valid: false, failureReason: 'TEACHING_TURN_REPLY_MISSING' };
   }
 
   // Q9 契约漂移容错：knowledge 缺失时允许其子字段平铺在顶层（见 resolveKnowledgeBlock），
   // 避免模型把 knowledge 拆平时整轮被判缺块丢弃。
-  const hasNestedKnowledge = !!parsed.knowledge
-    && typeof parsed.knowledge === 'object'
-    && !Array.isArray(parsed.knowledge);
-  const hasFlatKnowledge = KNOWLEDGE_SUBFIELD_KEYS.some((key) => parsed[key] !== undefined);
-  if (!parsed.analysis || typeof parsed.analysis !== 'object'
+  const knowledge = output.knowledge;
+  const hasNestedKnowledge = !!knowledge
+    && typeof knowledge === 'object'
+    && !Array.isArray(knowledge);
+  const hasFlatKnowledge = KNOWLEDGE_SUBFIELD_KEYS.some((key) => output[key] !== undefined);
+  if (!output.analysis || typeof output.analysis !== 'object'
     || (!hasNestedKnowledge && !hasFlatKnowledge)
-    || !parsed.control || typeof parsed.control !== 'object') {
+    || !output.control || typeof output.control !== 'object') {
     return { valid: false, failureReason: 'TEACHING_TURN_REQUIRED_BLOCK_MISSING' };
   }
 
-  const reply = typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
+  const reply = typeof output.reply === 'string' ? output.reply.trim() : '';
   // #163（缺口③）：此前这里用「模型自称完成 + input.knowledge.points 全 mastered」派生
   // `completionLanguageAllowed`。但课中 points 含冻结的 pending 点，该门禁几乎恒 false，
   // 且这里的 mastered 读数发生在知识合并之前（引擎后续会以「冻结目标集」与 soft 收口重判）——
@@ -507,7 +554,7 @@ export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput
   // 改为**信任模型自己的完成信号**（与收束判据完全同源）：`control.isCompletionCandidate=true`
   // 即放行收束措辞，其正确性由引擎的冻结目标集 / soft 收口门禁兜底（虚假完成仍会被 soft-AND 拦）。
   // 收窄后的 `PREMATURE_COMPLETION_LANGUAGE` 只捕获会被硬门禁误伤的边界，不会放大检查成本。
-  const rawCompletionCandidate = parsed.control?.isCompletionCandidate === true;
+  const rawCompletionCandidate = (output.control as { isCompletionCandidate?: unknown } | null)?.isCompletionCandidate === true;
   const hasPrematureCompletionLanguage = PREMATURE_COMPLETION_LANGUAGE.some((pattern) => pattern.test(reply));
   const completionLanguageAllowed = rawCompletionCandidate;
 
@@ -527,9 +574,11 @@ export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput
   // #244：本轮模型「自称出了图」不算数——无板回合的 figure/diagram 会在引擎里被删掉
   // （teaching-turn-engine 的「无 boardContext ⇒ 丢弃模型输出的 figure/diagram」闸），
   // reply 却已按「有图」写完，学生屏幕上一片空白。所以只在本轮**真有板**时承认自出图。
-  const emittedVisualThisTurn = hasRealBoard(input) && !!(parsed.figure || parsed.diagram
-    || (Array.isArray(parsed.figures) && parsed.figures.length)
-    || (Array.isArray(parsed.diagrams) && parsed.diagrams.length));
+  const emittedVisualThisTurn = hasRealBoard(input) && !!(
+    output.figure || output.diagram
+    || (Array.isArray(output.figures) && output.figures.length)
+    || (Array.isArray(output.diagrams) && output.diagrams.length)
+  );
   if (!hasRealBoard(input) && !emittedVisualThisTurn && BOARD_DEIXIS_RE.test(reply)) {
     return { valid: false, failureReason: 'TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD' };
   }
@@ -562,6 +611,50 @@ const OUTPUT_CONTRACT_TAIL =
 /** 会话内恒定、可安全并入 system 尾部的载荷键（buildPromptInput 已把动态子键从这两块里抽出）。 */
 const STABLE_CONTEXT_KEYS = new Set(['scenario', 'learner']);
 
+/**
+ * 整节课恒定不变的条件路径白名单（legacy fallback；core.yaml 显式声明 `scope: session | path | turn` 时优先按 scope 分桶）：
+ * 仅当未声明 `scope` 的条件规则引用的全部路径都在此集合内时，wire 组装阶段才把该条款从尾部动态 `user`
+ * 提升到 `systemContent`（第 2 回合起全额复用 KV 缓存）。
+ *
+ * 注意：`lessonPhase` 仅精确匹配裸路径（表示阶段协议开关本身，整课恒定），
+ * 其子路径（如 `lessonPhase.phase`/`lessonPhase.directive`）逐回合变化，不在白名单内。
+ */
+const SESSION_STABLE_RULE_EXACT_PATHS = new Set(['lessonPhase']);
+const SESSION_STABLE_RULE_PREFIXES = [
+  'scenario.pathBackgroundContext',
+  'scenario.lastLessonRecap',
+  'scenario.materials',
+  'scenario.priorLearningContext',
+  'scenario.taskKcs',
+  'scenario.currentTaskContext',
+  'scenario.taskMaterial',
+  'scenario.teachingStrategyGuidance',
+  'scenario.lessonContract',
+  'scenario.taskMode',
+  'scenario.cognitiveFrame',
+  'scenario.taskProfile',
+  'scenario.activeTaskMaterialExcerpts',
+  'scenario.verifiedFacts',
+  'scenario.learnerPrediction',
+  'scenario.learnerInsights',
+  'controls.temporalGap',
+  'learner.stableProfile',
+  'learner.pathContext',
+  'learner.teachingHints',
+  'learner.backgroundKnowledge',
+];
+
+export function isTeachingTurnSessionStableRulePath(path: string): boolean {
+  if (SESSION_STABLE_RULE_EXACT_PATHS.has(path)) return true;
+  return SESSION_STABLE_RULE_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}.`)
+  );
+}
+
+function formatConditionalRuleLines(items: readonly { kind: string; text: string }[]): string[] {
+  return items.map((item) => (item.kind === 'constraint' ? '- 【边界约束】' : '- ') + item.text);
+}
+
 function buildTeachingTurnMessages(args: {
   input: TeachingTurnInput;
   systemPrompt: string;
@@ -569,11 +662,17 @@ function buildTeachingTurnMessages(args: {
   retryMessage?: string | null;
 }): Array<{ role: 'system' | 'user' | 'assistant'; content: ChatMessageContent }> {
   // 历史外移为真 message（前缀缓存修正，2026-09-25）；形态保持纯文本（判据与缓存前缀都不动）。
+  // 压缩摘要（role==='system'）不伪装成 user 对话轮，而是并入 systemContent 尾部（4 轮块对齐稳定）。
   const wire = toWireMessages(args.input.messages);
-  const history = wire.map((message) => ({
-    role: (message.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
-    content: message.content,
-  }));
+  const recapLines = wire
+    .filter((message) => message.role === 'system' && typeof message.content === 'string' && message.content.trim().length > 0)
+    .map((message) => message.content.trim());
+  const history = wire
+    .filter((message) => message.role !== 'system')
+    .map((message) => ({
+      role: (message.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+      content: message.content,
+    }));
   // 图片（#123 老师板书 + 2026-11-12 学生发图）：统一附加到**本轮 user 消息**尾部
   // （上游拒收 assistant 消息里的 image_url 块，见 partitionTurnImages 注释）；
   // 无图时 userContent 与改动前逐字节一致。历史保持纯文本形态（缓存前缀不动）。
@@ -603,12 +702,55 @@ function buildTeachingTurnMessages(args: {
       }
       // 两个稳定块齐备才分流；否则维持整体载荷在 user（旧形状/异常输入的兜底）
       if (stable.scenario && stable.learner && Object.keys(stable).length === STABLE_CONTEXT_KEYS.size) {
-        systemContent = `${args.systemPrompt}\n\n【课堂稳定上下文】以下是本节课内保持不变的背景数据（任务情境与学习者画像），全程有效、与动态状态配合使用：\n${JSON.stringify(stable)}`;
+        // 2026-12-13 前缀缓存深化 ①：learner.liveState（lss/ktl/lf/lsb/trend/pacing/fatigueRisk）
+        // 随课中状态与快照刷新变化，不该留在 system 体内打断整段缓存 → wire 层剥到 dynamic 尾部。
+        let stableLearnerForWire = stable.learner;
+        if (stableLearnerForWire && typeof stableLearnerForWire === 'object' && !Array.isArray(stableLearnerForWire)) {
+          const learnerRecord = stableLearnerForWire as Record<string, unknown>;
+          if ('liveState' in learnerRecord && learnerRecord.liveState !== undefined) {
+            const { liveState, ...restLearner } = learnerRecord;
+            stableLearnerForWire = restLearner;
+            dynamic.learnerLiveState = liveState;
+          }
+        }
+        const stableForWire = { ...stable, learner: stableLearnerForWire };
+
+        // 2026-12-13 前缀缓存深化 ②：将「整课恒定」的条件条款（如 lessonContract/lessonPhase开关/
+        // taskMaterial/materials/taskKcs/teachingStrategyGuidance 等，约 3K+ tok）从尾部 user
+        // 提升至 system 尾部，第 2 轮起全额进入 KV 缓存；仅把逐回合动态条件条款留在 user 载荷。
+        let sessionStableRulesBlock = '';
+        if (typeof dynamic.conditionalRules === 'string' && args.input) {
+          const applicable = selectApplicableItems(CONDITIONAL_RULES, args.input);
+          const { stable: stableRules, dynamic: dynamicRules } = partitionConditionalItems(
+            applicable,
+            isTeachingTurnSessionStableRulePath
+          );
+          if (stableRules.length > 0) {
+            sessionStableRulesBlock =
+              '\n\n【本课常驻适用规则】以下条款由本课固定上下文确定，整节课持续有效（承接常驻的执行规则与边界约束，同等生效）：\n'
+              + formatConditionalRuleLines(stableRules).join('\n');
+            if (dynamicRules.length > 0) {
+              dynamic.conditionalRules =
+                '【本轮适用规则】以下条款按本轮输入按需下发（承接常驻的执行规则与边界约束，同等生效）：\n'
+                + formatConditionalRuleLines(dynamicRules).join('\n');
+            } else {
+              delete dynamic.conditionalRules;
+            }
+          }
+        }
+
+        const recapBlock = recapLines.length > 0
+          ? `\n\n【课堂历史摘要】\n${recapLines.join('\n')}`
+          : '';
+        systemContent = `${args.systemPrompt}\n\n【课堂稳定上下文】以下是本节课内保持不变的背景数据（任务情境与学习者画像），全程有效、与动态状态配合使用：\n${JSON.stringify(stableForWire)}${sessionStableRulesBlock}${recapBlock}`;
         userContent = `${JSON.stringify(dynamic)}${suffix}`;
       }
     } catch {
       // userPayload 非法 JSON（不应发生）时退回整体载荷形态
     }
+  }
+  if (recapLines.length > 0 && systemContent === args.systemPrompt) {
+    systemContent = `${args.systemPrompt}\n\n【课堂历史摘要】\n${recapLines.join('\n')}`;
   }
 
   // 配图归属声明（#123 + 2026-11-12 学生发图）：图只能挂在 user 消息上（上游拒收 assistant 里的
@@ -695,11 +837,11 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   prepareSystemPrompt: (systemPrompt) => splitConditionalRules(systemPrompt).stable,
   // 历史外移为真 message（前缀缓存修正，2026-09-25；实验依据见 buildTeachingTurnMessages）
   buildMessages: (args) => buildTeachingTurnMessages(args),
-  normalizeOutput: (parsed, input) => normalizeOutput(parsed, input),
+  normalizeOutput: (parsed, input) => normalizeOutput(parsed as unknown as Record<string, unknown>, input),
   // Q9 契约漂移容错：core fields 契约校验前把平铺的 knowledge 子字段收敛回 knowledge 对象，
   // 不改变最终业务形态（最终形态仍由 normalizeOutput 决定）。
   coerceParsedForContract: (parsed) => (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? { ...parsed, knowledge: resolveKnowledgeBlock(parsed) }
+    ? { ...parsed, knowledge: resolveKnowledgeBlock(parsed as unknown as Record<string, unknown>) }
     : parsed),
   // #252：无板指代（TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD）从硬失败降为**软**失败。
   // 硬失败时两次改写都救不回来就整轮 throw → 接口 500，而引擎只在成功路径提交回合状态，
@@ -709,6 +851,22 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   // 代价是极少数回合正文里残留一处不存在的板书指代，换掉「报错 + 丢输入」。
   validateParsedOutput: (parsed, input) => {
     const result = validateTeachingTurnOutput(parsed, input);
+    // D3 指板遥测（每个结构合法的回合一条，带 revision）：离线按 revision 聚合可查「每 revision ≥1 次准确指板」。
+    // 遥测只是观测，不改写/不拦截；真正的「错指 → 重写一次」在 softValidateParsedOutput。
+    if (result.valid) {
+      const boardRef = evaluateTeachingTurnBoardReferences(parsed, input);
+      if (boardRef) {
+        logger.info('[teaching-turn] board-reference telemetry', {
+          revision: boardRef.revision,
+          factsVersion: boardRef.factsVersion,
+          referencedBoard: boardRef.referencedBoard,
+          accurate: boardRef.accurate,
+          accurateReferences: boardRef.accurateReferences,
+          mismatchCount: boardRef.mismatches.length,
+          mismatches: boardRef.mismatches.slice(0, 4).map((m) => `${m.kind}:${m.text}`),
+        });
+      }
+    }
     if (!result.valid && result.failureReason === 'TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD') {
       return { valid: true as const };
     }
@@ -737,6 +895,29 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
     if (!result.valid && result.failureReason === 'TEACHING_TURN_REPLY_MISSING') {
       return result;
     }
+    // D3：reply 指称了 facts 里不存在的结构（行/轴号/端点/连线/拖动/左右侧）→ 软失败带反馈重写一次；
+    // 最后一次仍命中由 prompt-composer 放行（fail-open，不因指代措辞丢掉学员这一轮输入）。
+    const boardRef = evaluateTeachingTurnBoardReferences(parsed, input);
+    if (boardRef && boardRef.mismatches.length > 0) {
+      return {
+        valid: false as const,
+        failureReason: 'TEACHING_TURN_BOARD_REFERENCE_MISMATCH',
+        violations: boardRef.mismatches.slice(0, 4).map((m) => `${m.kind}:${m.text}`),
+      };
+    }
+    // 2026-12-22：段级重复（跨相邻轮/同知识点复读）→ 带「去重换法」指令软重试一次；
+    // 学生明确要求回顾时豁免（assessRecentRepetitionFromMessages 内处理）。
+    const replyForRepeat = (parsed as { reply?: unknown } | null)?.reply;
+    if (typeof replyForRepeat === 'string' && replyForRepeat.trim()) {
+      const repeat = assessRecentRepetitionFromMessages(input.messages, replyForRepeat);
+      if (repeat.repeated) {
+        return {
+          valid: false as const,
+          failureReason: 'TEACHING_TURN_REPLY_REPEATS_RECENT',
+          violations: repeat.hits.slice(0, 3).map((hit) => `重复段：「${hit.block}」`),
+        };
+      }
+    }
     return { valid: true as const };
   },
   mapEnvelope: (output, _input, runtimeContract) => {
@@ -764,7 +945,7 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
     // 传输层有界重试（修复批 5a）：watchdog 中途掐断原是一击毙命（u04 整课终局）。
     // 1 次传输重试 + 退避 ≈ 最坏再加 ~100s，仍在教学回合 300s 墙钟预算内。
     transportMaxRetries: 1,
-    onValidationFail: ({ failureReason }) => `上一次输出未通过校验，原因是：${failureReason}。请重新输出一个严格 JSON，特别注意：`
+    onValidationFail: ({ failureReason, violations }) => `上一次输出未通过校验，原因是：${failureReason}。请重新输出一个严格 JSON，特别注意：`
       // reply 是**用户可见文本**：实测（2026-09-22）模型有时只给了 knowledge/pedagogy 而漏掉 reply，
       // 导致整轮以 TEACHING_TURN_REPLY_MISSING 失败（用户看到"这节课没回应"）。这里点名要求。
       + `0) **必须包含全部顶层块**：reply（非空字符串，老师这一轮真正说给学生听的话，Markdown 文本）、analysis（对象）、`
@@ -786,6 +967,12 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
           + `本轮 control.isCompletionCandidate 为 false，请改写为仍在当前环节推进的说法——`
           + `子步骤的进度陈述是允许的（例如「这个练习已完成了一半」「第一个小任务已完成」），`
           + `不要用它们宣告整节课结束。`
+        : '')
+      + (failureReason === 'TEACHING_TURN_BOARD_REFERENCE_MISMATCH'
+        ? '\n4) 你的 reply 指称了当前板面 facts 里不存在的结构（行/轴号/端点/连线/拖动/左右侧等）。请只按 boardContext 里「板面事实」列出的元素指称：存在的轴写「第 N 条轴」或端点名；没有真实控件就不要说拖动/滑块；没有连线就不要说连起来；没有行就不要说第 N 行；把不存在的方位指代删掉或改成事实清单里的名称。'
+        : '')
+      + (failureReason === 'TEACHING_TURN_REPLY_REPEATS_RECENT'
+        ? `\n4) 你的 reply 与最近教师回复有整段重复：${(violations || []).slice(0, 3).join('；')}。本轮必须带来新增量：只保留一句承接，删除与上轮重复的定义/结论/例子，换一个新情境/新反例，或改为让学生独立判断、对照、产出；不要把同一段改几个词再讲一遍。`
         : ''),
   },
 };
@@ -805,9 +992,13 @@ const teachingAnalysisPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingTurn
   buildUserPayload: (input) => buildAnalysisOnlyPayload(input),
   prepareSystemPrompt: (systemPrompt) => splitConditionalRules(systemPrompt).stable,
   buildMessages: (args) => buildTeachingTurnMessages(args),
-  normalizeOutput: (parsed) => ({ ...parsed }),
+  normalizeOutput: (parsed) => ({ ...(parsed as Record<string, unknown>) } as unknown as TeachingTurnOutput),
   validateParsedOutput: (parsed) => {
-    if (!parsed || typeof parsed !== 'object' || !parsed.analysis || typeof parsed.analysis !== 'object') {
+    if (!parsed || typeof parsed !== 'object') {
+      return { valid: false, failureReason: 'TEACHING_TURN_ANALYSIS_MISSING' };
+    }
+    const candidate = parsed as { analysis?: unknown };
+    if (!candidate.analysis || typeof candidate.analysis !== 'object') {
       return { valid: false, failureReason: 'TEACHING_TURN_ANALYSIS_MISSING' };
     }
     return { valid: true };

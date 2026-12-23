@@ -38,6 +38,13 @@ const TITLE_WORDS = new Set([
 
 /** 目录行：以省略号/点线连页码，或行尾是纯页码。 */
 const TOC_LINE_RE = /(\.{3,}|…{2,}|·{3,})|[\s.·．]{2,}\d{1,4}\s*$/;
+/**
+ * 章节编号与页码**连写**的目录行（一、健康3 / （一）身心状况3 / 1.2 目标14）。
+ * 2026-12-21 R10：真实《指南》网页/PDF 文本里目录条目没有点线，旧 TOC_LINE_RE 认不出，
+ * 被补成标题后同一章在目录、正文各成一条，还把目录页码粘进章节名（「一、健康3」）。
+ * 只认「结构编号开头 + 末尾 1~4 位页码」的短行，正文里的「2024」等不误伤。
+ */
+const NUMBERED_PAGED_TOC_RE = /^(?:[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十\d]+[）)]|\d{1,2}(?:[.．]\d{1,2})+[、.．]?|\d{1,2}[、.．])\s*[^\d\s].{0,36}?\d{1,4}\s*$/;
 const PAGE_NO_RE = /^[-—–\s]*(第\s*)?\d{1,4}\s*(页)?[-—–\s]*$/;
 const URL_ONLY_RE = /^(https?:\/\/|www\.)\S+$/i;
 const SENTENCE_PUNCT_RE = /[。，；：！？,;:!?]/;
@@ -57,6 +64,7 @@ function headingLevelOf(rawLine: string): number | null {
   if (line.length < 2 || line.length > 40) return null;
   if (ATX_RE.test(line) || BULLET_RE.test(line)) return null;
   if (PAGE_NO_RE.test(line) || URL_ONLY_RE.test(line) || TOC_LINE_RE.test(line)) return null;
+  if (NUMBERED_PAGED_TOC_RE.test(line)) return null;
   if (SENTENCE_PUNCT_RE.test(line)) return null;
 
   const compact = line.replace(/\s+/g, '');

@@ -13,17 +13,34 @@ const mockMarkActiveGenerationFailed = jest.fn();
 const mockAssembleGoalHandoff = jest.fn();
 const mockPlatformSettingFindUnique = jest.fn();
 
+interface ConversationRecord {
+  id: string;
+  userId: string;
+  description: string;
+  stage: string;
+  status: string;
+  revision: number;
+  learningPathId: string | null;
+  collectedData: string;
+  messages?: unknown;
+}
+
+interface GoalConversationUpdateData {
+  collectedData?: string;
+  messages?: unknown;
+}
+
 // 会话状态（整包读改写模拟）
-let conversationRecord: any;
+let conversationRecord: ConversationRecord;
 
 const mockGoalFindFirst = jest.fn(async () => conversationRecord);
 const mockGoalFindUnique = jest.fn(async () => conversationRecord);
-const mockGoalUpdateMany = jest.fn(async ({ data }: any) => {
+const mockGoalUpdateMany = jest.fn(async ({ data }: { data?: GoalConversationUpdateData }) => {
   if (data?.collectedData) conversationRecord.collectedData = data.collectedData;
   if (data?.messages) conversationRecord.messages = data.messages;
   return { count: 1 };
 });
-const mockGoalUpdate = jest.fn(async ({ data }: any) => {
+const mockGoalUpdate = jest.fn(async ({ data }: { data?: GoalConversationUpdateData }) => {
   if (data?.collectedData) conversationRecord.collectedData = data.collectedData;
   return conversationRecord;
 });
@@ -31,7 +48,7 @@ const mockGoalUpdate = jest.fn(async ({ data }: any) => {
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
-    $transaction: async (cb: any) => cb({
+    $transaction: async (cb: (tx: unknown) => unknown) => cb({
       goal_conversations: {
         findUnique: async () => conversationRecord,
         update: mockGoalUpdate,
@@ -47,7 +64,7 @@ jest.mock('../../../config/database', () => ({
     learning_paths: {
       findFirst: jest.fn(async () => null),
       findUnique: jest.fn(async () => null),
-      create: jest.fn(async ({ data }: any) => ({ id: data.id, status: 'generating' })),
+      create: jest.fn(async ({ data }: { data: { id: string } }) => ({ id: data.id, status: 'generating' })),
     },
   },
 }));
@@ -56,14 +73,14 @@ jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: {
     platform_settings: {
-      findUnique: (...args: any[]) => mockPlatformSettingFindUnique(...args),
+      findUnique: (...args: unknown[]) => mockPlatformSettingFindUnique(...args),
     },
   },
 }));
 
 jest.mock('../../../skills', () => ({
   __esModule: true,
-  executeSkill: (...args: any[]) => mockExecuteSkill(...args),
+  executeSkill: (...args: unknown[]) => mockExecuteSkill(...args),
 }));
 jest.mock('../../../skills/goal-conversation', () => ({
   __esModule: true,
@@ -72,13 +89,13 @@ jest.mock('../../../skills/goal-conversation', () => ({
 jest.mock('../../../coordinators/path.coordinator', () => ({
   __esModule: true,
   default: {
-    runGoalAsync: (...args: any[]) => mockRunGoalAsync(...args),
-    generateFromGoal: (...args: any[]) => mockGenerateFromGoal(...args),
+    runGoalAsync: (...args: unknown[]) => mockRunGoalAsync(...args),
+    generateFromGoal: (...args: unknown[]) => mockGenerateFromGoal(...args),
   },
 }));
 jest.mock('../../field-dispatcher', () => ({
   __esModule: true,
-  assembleGoalHandoff: (...args: any[]) => mockAssembleGoalHandoff(...args),
+  assembleGoalHandoff: (...args: unknown[]) => mockAssembleGoalHandoff(...args),
 }));
 jest.mock('../../learning/goal-path-visible-summary', () => ({
   __esModule: true,
@@ -87,17 +104,17 @@ jest.mock('../../learning/goal-path-visible-summary', () => ({
 jest.mock('../../learning/learning.service', () => ({
   __esModule: true,
   default: {
-    claimPathCoreGeneration: (...args: any[]) => mockClaimPathCoreGeneration(...args),
-    markActiveGenerationFailed: (...args: any[]) => mockMarkActiveGenerationFailed(...args),
+    claimPathCoreGeneration: (...args: unknown[]) => mockClaimPathCoreGeneration(...args),
+    markActiveGenerationFailed: (...args: unknown[]) => mockMarkActiveGenerationFailed(...args),
   },
 }));
-jest.mock('../../sandbox-resolver.service', () => ({
+jest.mock('../../security/sandbox-resolver.service', () => ({
   __esModule: true,
   checkAgentSandboxRefsFromContext: jest.fn(async () => undefined),
 }));
 jest.mock('../../../events/contracts', () => ({
   __esModule: true,
-  createDomainEvent: jest.fn((input: any) => input),
+  createDomainEvent: jest.fn((input: unknown) => input),
 }));
 jest.mock('../../../events/outbox.repository', () => ({
   __esModule: true,
@@ -108,6 +125,12 @@ jest.mock('../../../utils/logger', () => ({
 }));
 
 import goalConversationService from '../goal-conversation.service';
+
+interface GoalConversationResultExt {
+  confirmedProposal?: ({ learning_direction?: string } & Record<string, unknown>) | null;
+  structuredData?: unknown;
+  confidenceScores?: unknown;
+}
 
 const PERSISTED_PROPOSAL = {
   learning_direction: '复盘写作',
@@ -178,7 +201,7 @@ describe('#159 响应回填已持久化的 confirmedProposal', () => {
       'user-1'
     );
 
-    const ext = result.internal.ext.goalConversation;
+    const ext = result.internal.ext.goalConversation as unknown as GoalConversationResultExt;
     expect(ext.confirmedProposal).toBeTruthy();
     expect(ext.confirmedProposal).toEqual(expect.objectContaining({
       learning_direction: '复盘写作',
@@ -218,8 +241,8 @@ describe('#159 响应回填已持久化的 confirmedProposal', () => {
       'user-1'
     );
 
-    const ext = result.internal.ext.goalConversation;
-    expect(ext.confirmedProposal.learning_direction).toBe('复盘写作（新版）');
+    const ext = result.internal.ext.goalConversation as unknown as GoalConversationResultExt;
+    expect(ext.confirmedProposal!.learning_direction).toBe('复盘写作（新版）');
   });
 
   it('proposalAction=clear：清空旧提案并停在 understanding，不被自动提升回 proposing', async () => {
@@ -249,7 +272,7 @@ describe('#159 响应回填已持久化的 confirmedProposal', () => {
     );
 
     expect(result.internal.core.stage).toBe('understanding');
-    expect(result.internal.ext.goalConversation.confirmedProposal).toBeNull();
+    expect((result.internal.ext.goalConversation as unknown as GoalConversationResultExt).confirmedProposal).toBeNull();
     const persisted = JSON.parse(conversationRecord.collectedData);
     expect(persisted.confirmedProposal).toBeNull();
     expect(persisted.stage).toBe('understanding');

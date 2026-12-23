@@ -60,6 +60,10 @@ jest.mock('../../decision', () => ({
   decide: jest.fn(),
   isDecisionEnabled: () => false,
   isDecisionConfigured: () => false,
+  isJudgeGatewayConfiguredSync: () => false,
+  isJudgeGatewayConfigured: async () => false,
+  registerJudge: jest.fn(),
+  runJudge: jest.fn(),
 }));
 
 jest.mock('../concept-registry.service', () => ({

@@ -53,7 +53,7 @@ jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({
   __esModule: true,
   default: { resetSession: jest.fn(async () => ({})) }
 }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: jest.fn(),
   virtualLearnerGoalDialogueSimulatorDefinition: {},
@@ -71,7 +71,7 @@ jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 describe('SimulationOrchestrator.retryPathGeneration', () => {
   let coordinator: SimulationOrchestrator
@@ -128,9 +128,11 @@ describe('SimulationOrchestrator.retryPathGeneration', () => {
     expect(result).toMatchObject({ success: true, retryType: 'core', runId: 'run-9' })
     expect(mockClaimPathCoreGeneration).toHaveBeenCalledWith('path-1', 'run-0')
     expect(mockRunGoalAsync).toHaveBeenCalledTimes(1)
-    const [request, hooks] = mockRunGoalAsync.mock.calls[0]
+    const [request, options] = mockRunGoalAsync.mock.calls[0]
     expect(request).toMatchObject({ existingPathId: 'path-1', generationRunId: 'run-9', source: 'goal' })
-    expect(typeof hooks.onError).toBe('function')
+    expect(options).toEqual({
+      failureAction: { type: 'markActiveGenerationFailed', pathId: 'path-1', runId: 'run-9' }
+    })
     expect(mockRetryPathEnrichment).not.toHaveBeenCalled()
   })
 

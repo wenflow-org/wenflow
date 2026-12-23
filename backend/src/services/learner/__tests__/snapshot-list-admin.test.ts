@@ -7,7 +7,12 @@ export {}
 
 // 风险队列默认视图会先按单点口径扫一次 users 拿排除 id（utils/test-account），
 // 与列表查询共用 mock：按入参形状分流，业务断言仍取 usersFindMany.mock.calls[0]
-const mockTestAccountRows: any[] = [
+const mockTestAccountRows: Array<{
+  id: string;
+  name: string;
+  email: string;
+  isVirtualLearner: boolean;
+}> = [
   { id: 'u-test', name: 'e2e_ms0fz3yx', email: 'e2e_ms0fz3yx@example.com', isVirtualLearner: false },
 ];
 
@@ -23,14 +28,14 @@ jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
     users: {
-      findMany: (args: any) =>
+      findMany: (args: { select?: { isVirtualLearner?: boolean }; where?: unknown }) =>
         args?.select?.isVirtualLearner === true && !args?.where
           ? Promise.resolve(mockTestAccountRows)
           : usersFindMany(args),
-      count: (...args: any[]) => usersCount(...args),
+      count: (...args: unknown[]) => usersCount(...args),
     },
     learning_paths: {
-      findMany: (...args: any[]) => learningPathsFindMany(...args),
+      findMany: (...args: unknown[]) => learningPathsFindMany(...args),
     },
     learner_projections: {
       findMany: projectionsFindMany,
@@ -51,7 +56,16 @@ jest.mock('../LearnerSnapshotService', () => ({
 // 用 require 而非 import：避免 import 提升导致 mock 工厂在 jest.fn() 初始化前被求值（TDZ）
 const { learnerSnapshotRefreshService } = require('../LearnerSnapshotRefreshService');
 
-const baseSnapshot: any = {
+type SnapshotFixture = {
+  freshness: { generatedAt: string; confidence: number; basedOn?: Record<string, string | undefined> };
+  dynamicState: { recentTrend: string; fatigueRisk: string };
+  knowledgeMemory: {
+    currentPath: { currentPosition: { milestoneTitle: string; taskTitle: string } };
+    globalSignals: { masteredConcepts: string[]; fragileConcepts: string[]; strugglingConcepts: string[] };
+  };
+};
+
+const baseSnapshot: SnapshotFixture = {
   freshness: { generatedAt: new Date().toISOString(), confidence: 0.6 },
   dynamicState: { recentTrend: 'stable', fatigueRisk: 'low' },
   knowledgeMemory: {

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态（对齐 verify-from-zero 先例） */
 /**
  * A 项：条件条款按需注入（2026-09-23；2026-11-30 补全为显式条件）。
  *
@@ -21,6 +20,7 @@ import * as path from 'path';
 import yaml from 'js-yaml';
 import {
   isConditionMet,
+  isTeachingTurnSessionStableRulePath,
   selectApplicableRules,
   splitConditionalRules,
   teachingTurnAgentHandler,
@@ -352,13 +352,31 @@ function basePayload() {
   };
 }
 
+interface CapturedPayload {
+  conditionalRules: string;
+  scenario: Record<string, unknown>;
+  studentLinkMaterial?: unknown;
+  linkStatus?: unknown;
+  supplementStatus?: unknown;
+  branchState?: unknown;
+  branchDirective?: string;
+  [key: string]: unknown;
+}
+
+type CapturedSpec = {
+  defaultSystemPrompt: string;
+  prepareSystemPrompt: NonNullable<typeof teachingTurnPromptSpec.prepareSystemPrompt>;
+  buildUserPayload: typeof teachingTurnPromptSpec.buildUserPayload;
+  normalizeOutput: typeof teachingTurnPromptSpec.normalizeOutput;
+};
+
 async function capture(input: TeachingTurnInput) {
   mockCallPrompt.mockReset();
-  let payload: any = null;
-  let spec: any = null;
-  mockCallPrompt.mockImplementation(async (capturedSpec: any, payloadInput: any) => {
+  let payload!: CapturedPayload;
+  let spec!: CapturedSpec;
+  mockCallPrompt.mockImplementation(async (capturedSpec: CapturedSpec, payloadInput: TeachingTurnInput) => {
     spec = capturedSpec;
-    payload = capturedSpec.buildUserPayload(payloadInput, {} as never);
+    payload = capturedSpec.buildUserPayload(payloadInput, {} as never) as unknown as CapturedPayload;
     return {
       success: true,
       output: capturedSpec.normalizeOutput(basePayload(), payloadInput),
@@ -375,7 +393,13 @@ const ARTIFACT = splitConditionalRules(teachingTurnPromptSpec.defaultSystemPromp
 
 /** 编译产物里条件命中 fragment 的条款（用于断言注入与否，不锁提示词正文）。 */
 function rulesForWhen(fragment: string): ConditionalRule[] {
-  const found = ARTIFACT.rules.filter((rule) => String(rule.when ?? '').includes(fragment));
+  const found = ARTIFACT.rules.filter((rule) => {
+    const when = String(rule.when ?? '');
+    // 2026-12-19：`!scenario.taskMaterial` 也是 `scenario.taskMaterial` 的子串；
+    // 正/负条件必须分开取，否则“材料存在”用例会误把缺材料规则当正条款。
+    if (!fragment.startsWith('!') && when.startsWith('!')) return false;
+    return when.includes(fragment);
+  });
   expect(found.length).toBeGreaterThan(0);
   return found;
 }
@@ -436,7 +460,7 @@ describe('条件规则接线（真实编译产物）', () => {
     const original: string = spec.defaultSystemPrompt;
     const stripped: string = await spec.prepareSystemPrompt(original, INPUT, {} as never);
 
-    expect(original).toMatch(/若输入提供/); // 编译产物里本来有
+    expect(original).toContain('〔when:'); // 编译产物里本来有条件条款标记
     // 剥离后**不再有条件条款行**（执行规则 + 边界约束两段），也不留标记
     expect(stripped).not.toMatch(/^\d+\.\s*(若输入提供|如果输入提供|若 classroomEventContext)/m);
     expect(stripped).not.toMatch(/^- (若输入提供|〔when:)/m);
@@ -445,8 +469,20 @@ describe('条件规则接线（真实编译产物）', () => {
     expect(stripped).toContain('## 执行规则');
     expect(stripped).toContain('## 输出字段');
     expect(stripped).toContain('## 边界约束');
-    // 剥掉的量 ≈ 条件条款总量（2026-11-30 实测 54 条 / 1.6 万字量级）
-    expect(original.length - stripped.length).toBeGreaterThan(8000);
+    // 剥掉的量 ≈ 条件条款总量（黄金海拔瘦身后约 4k+ 字）
+    expect(original.length - stripped.length).toBeGreaterThan(3000);
+  });
+
+  it('scenario.taskMaterial 缺失时，缺材料如实提示+方案调整规则进入本轮载荷', async () => {
+    const { payload } = await capture({
+      ...INPUT,
+      scenario: { ...INPUT.scenario, taskMaterial: undefined },
+    } as never);
+    const missingRules = ARTIFACT.rules.filter((rule) => rule.when === '!scenario.taskMaterial');
+    expect(missingRules.length).toBeGreaterThan(0);
+    for (const rule of missingRules) {
+      expect(payload.conditionalRules).toContain(rule.text);
+    }
   });
 
   it('scenario.taskMaterial 存在时，材料本体规则进入本轮载荷（键位与装配一致）', async () => {
@@ -543,16 +579,25 @@ describe('条件规则接线（真实编译产物）', () => {
 
   // ───────────── 2026-11-30：显式条件 × 真实编译产物 ─────────────
 
-  it('yaml 里每个标记都进了条件池（改了 yaml 忘了重编译会在这里现形），且条件语法全部合法', () => {
+  it('yaml 里每个条件条款都进了条件池（改了 yaml 忘了重编译会在这里现形），且条件语法与 scope 全部合法', () => {
     const core = yaml.load(
       fs.readFileSync(path.resolve(process.cwd(), '..', 'prompts', 'core', 'teaching-turn.yaml'), 'utf8'),
-    ) as { rules?: string[]; constraints?: string[] };
-    const marked = [...(core.rules ?? []), ...(core.constraints ?? [])].filter((item) => /^〔when:.*〕/.test(item));
+    ) as { rules?: Array<string | { when: string; scope?: string; text: string }>; constraints?: Array<string | { when: string; scope?: string; text: string }> };
+    const entries = [...(core.rules ?? []), ...(core.constraints ?? [])];
+    const marked = entries.filter((item) =>
+      typeof item === 'string' ? /^〔when:.*〕/.test(item) : typeof item?.when === 'string',
+    );
     expect(marked).toHaveLength(ARTIFACT.rules.length);
+    // 所有条件条款均使用结构化对象且显式声明 scope（session | turn）
+    for (const item of marked) {
+      expect(typeof item).toBe('object');
+      expect(['session', 'turn']).toContain((item as { scope?: string }).scope);
+    }
     // 条件池里的条目全部来自显式标记——没有靠「开头猜」兜底的漏网条目
     expect(ARTIFACT.rules.filter((rule) => rule.when === null)).toHaveLength(0);
     for (const rule of ARTIFACT.rules) {
       expect({ when: rule.when, valid: isConditionMet(rule.when as string, INPUT) !== null }).toEqual({ when: rule.when, valid: true });
+      expect(['session', 'turn']).toContain(rule.scope);
     }
   });
 
@@ -678,5 +723,38 @@ describe('条件规则接线（真实编译产物）', () => {
     const phase = await capture({ ...INPUT, visualOpportunity: opportunity, lessonPhase: PHASE_VIEW } as never);
     expect(phase.payload.conditionalRules).toContain('matrix 只表达对账判定');
     expect(phase.payload.conditionalRules).not.toContain('「材料表格写正文」');
+  });
+
+  it('已冻结字段 learnerPrediction / learnerInsights 归入会话稳定规则前缀', () => {
+    expect(isTeachingTurnSessionStableRulePath('scenario.learnerPrediction')).toBe(true);
+    expect(isTeachingTurnSessionStableRulePath('scenario.learnerInsights')).toBe(true);
+    expect(isTeachingTurnSessionStableRulePath('controls.checkpointVerdict')).toBe(false);
+  });
+
+  it('执行规则段尾部的 ### 典型示范 完整保留在常驻提示词中，不被最后一条条件规则吞并', () => {
+    const withExamples = [
+      '## 身份',
+      '你是老师。',
+      '',
+      '## 执行规则',
+      '',
+      '1. 常驻规则。',
+      '2. 〔when:scenario.materials〕若输入提供资料：引用资料。',
+      '',
+      '### 典型示范',
+      '',
+      '#### 示范 1',
+      '',
+      '学生：不懂。\n老师：先看第一步。',
+      '',
+      '## 输出字段',
+      '- reply',
+    ].join('\n');
+    const { stable, rules } = splitConditionalRules(withExamples);
+    expect(rules).toHaveLength(1);
+    expect(rules[0].text).toBe('若输入提供资料：引用资料。');
+    expect(stable).toContain('### 典型示范');
+    expect(stable).toContain('#### 示范 1');
+    expect(stable).toContain('老师：先看第一步。');
   });
 });

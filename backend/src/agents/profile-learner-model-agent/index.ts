@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * Learner Model Agent
  * 
@@ -87,7 +86,7 @@ class LearnerModelAgent {
     const action = input.metadata?.action || 'get';
     
     try {
-      let result: any;
+      let result: unknown;
       
       switch (action) {
         case 'get':
@@ -127,6 +126,7 @@ class LearnerModelAgent {
           result = await this.getProfile(context.userId);
       }
       
+      const resultRecord = (result && typeof result === 'object' ? result : {}) as Record<string, unknown>;
       const duration = Date.now() - startTime;
       learnerModelAgentDefinition.stats.callCount++;
       learnerModelAgentDefinition.stats.avgLatency = 
@@ -141,13 +141,13 @@ class LearnerModelAgent {
         internal: {
           core: {
             stage: 'snapshot-ready',
-            confidence: result.confidence || 0.8,
+            confidence: (resultRecord.confidence || 0.8) as number,
             isCompleted: true,
           },
           ext: {
             learner: {
               action,
-              ...result,
+              ...resultRecord,
             }
           }
         },
@@ -156,7 +156,7 @@ class LearnerModelAgent {
           agentId: 'skill:profile-learner-model',
           agentName: '学习者画像与状态中心',
           agentType: 'custom',
-          confidence: result.confidence || 0.8,
+          confidence: (resultRecord.confidence || 0.8) as number,
           generatedAt: new Date().toISOString()
         }
       };

@@ -140,4 +140,48 @@ describe('goal-conversation 流式渐进渲染', () => {
       streamStartGoalConversation('x', {}, { onDelta: () => undefined, signal: controller.signal })
     ).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  it('流正常结束但没有 final（代理截断/服务端异常收尾）：标 transport 以同 key 回退非流式', async () => {
+    sseMock.streamSsePost.mockImplementationOnce((_url: string, _body: unknown, handlers: { onEvent: (e: string, d: unknown) => void }) => {
+      handlers.onEvent('done', {});
+      return Promise.resolve();
+    });
+    const err = await streamStartGoalConversation('x', {}, {}).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toContain('未收到最终结果');
+    expect(err.transport).toBe(true);
+  });
+
+  it('已收到 delta 后断流：保留 partialStream 且标 transport（同 key 可安全回退，不重复调模型）', async () => {
+    sseMock.streamSsePost.mockImplementationOnce((_url: string, _body: unknown, handlers: { onEvent: (e: string, d: unknown) => void }) => {
+      handlers.onEvent('delta', { text: '部分文本' });
+      return Promise.reject(new Error('network reset'));
+    });
+    const err = await streamReplyGoalConversation('gc_test_1', '继续', {}, {}).catch((e) => e);
+    expect(err.partialStream).toBe(true);
+    expect(err.transport).toBe(true);
+  });
+
+  it('conversation 早事件立即回调 onConversation（前端据此早写 URL）', async () => {
+    driveSse([
+      ['conversation', { conversationId: 'gc_early_1' }],
+      ['final', { data: makeEnvelope('好的') }],
+      ['done', {}],
+    ]);
+    const seen: string[] = [];
+    await streamStartGoalConversation('我想学贝叶斯', {}, { onConversation: (id) => seen.push(id) });
+    expect(seen).toEqual(['gc_early_1']);
+  });
+
+  it('收到带内 error 后连接才断：保留 serverError 与 422 恢复信封，不当传输失败回落', async () => {
+    const envelope = makeEnvelope('模型部分产出');
+    sseMock.streamSsePost.mockImplementationOnce((_url: string, _body: unknown, handlers: { onEvent: (e: string, d: unknown) => void }) => {
+      handlers.onEvent('error', { status: 422, code: 'STRUCTURED_OUTPUT_INVALID', message: 'STRUCTURED_OUTPUT_INVALID', data: envelope });
+      return Promise.reject(new Error('socket hang up'));
+    });
+    const err = await streamReplyGoalConversation('gc_test_1', '继续', {}, {}).catch((e) => e);
+    expect(err.serverError).toBe(true);
+    expect(err.transport).toBeUndefined();
+    expect(err.recoveryEnvelope).toEqual(envelope);
+  });
 });

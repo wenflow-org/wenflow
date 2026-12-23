@@ -4,7 +4,15 @@
 
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean | undefined>
+    stack?: Array<{ handle: RouteHandler }>
+  }
+}
 
 const notifFindMany = jest.fn()
 const notifCount = jest.fn()
@@ -38,13 +46,16 @@ jest.mock('../../../services/achievements/achievement.service', () => ({
 
 import notificationsRouter from '../notifications'
 import achievementsRouter from '../achievements'
+import { toErrorPayload } from '../../../core/app-error'
 
-function getRouteHandler(router: any, path: string, method: string): RouteHandler {
-  const layer = router.stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method]
+function getRouteHandler(router: unknown, path: string, method: string): RouteHandler {
+  const stack = (router as { stack?: RouteLayer[] }).stack ?? []
+  const layer = stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method]
   )
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const handler = layer?.route?.stack?.[layer.route.stack.length - 1]?.handle
+  if (!handler) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
+  return handler
 }
 
 beforeEach(() => {
@@ -55,22 +66,35 @@ beforeEach(() => {
   ])
 })
 
-function createResponse() {
-  const res: any = { statusCode: 200, body: undefined }
-  res.status = jest.fn((code: number) => {
+type TestResponse = {
+  statusCode: number
+  body: unknown
+  status: jest.Mock
+  json: jest.Mock
+}
+
+function createResponse(): TestResponse {
+  const res: TestResponse = { statusCode: 200, body: undefined, status: jest.fn(), json: jest.fn() }
+  res.status.mockImplementation((code: number) => {
     res.statusCode = code
     return res
   })
-  res.json = (payload: any) => {
+  res.json.mockImplementation((payload: unknown) => {
     res.body = payload
     return res
-  }
+  })
   return res
 }
 
-async function run(handler: RouteHandler, req: any): Promise<any> {
+async function run(handler: RouteHandler, req: unknown): Promise<TestResponse> {
   const res = createResponse()
-  await handler(req, res, jest.fn())
+  const next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
+  await handler(req, res, next)
   return res
 }
 

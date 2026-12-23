@@ -4,6 +4,27 @@ import type { ActiveTaskMaterialExcerpt } from '../materials/material-sections';
 import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import type { BranchState, LessonContract } from './lesson-contract';
+import type { TruthCardV1 } from '../../core/truth-card';
+import type { EmergentKcCandidateFeedItem } from '../../utils/emergent-kc-candidate-feed';
+
+/** 本课细粒度知识组件（path-kc-mapping 产出）：truthCard 为 P1 课堂知识主张的单一事实源。 */
+export interface TeachingTaskKc {
+  kcId: string;
+  /** 本 KC 的 canonical 概念身份（truthCard 归一化时由父组/KC 补齐）。 */
+  conceptId?: string;
+  name: string;
+  shortLabel?: string;
+  claim?: string;
+  taxonomy: string;
+  truthCard?: TruthCardV1;
+}
+
+/** 整条路径的大问题与答案骨架（path.aiPromptTemplate.cognitiveCore；旧路径缺省为 null/[]）。 */
+export interface TeachingPathAnchor {
+  bigQuestion: string | null;
+  skeleton: string[];
+}
+
 export interface TeachingScenarioContext {
   userId: string;
   taskId: string;
@@ -20,7 +41,9 @@ export interface TeachingScenarioContext {
     supportingConcepts: string[];
   };
   /** 本课细粒度知识组件（path-kc-mapping 产出，含 kcId）：教学提示词按 KC 粒度对齐 knowledge.points 的依据 */
-  taskKcs: Array<{ kcId: string; name: string; taxonomy: string }>;
+  taskKcs: TeachingTaskKc[];
+  /** 整条路径的大问题/答案骨架：开场与回合据此建立 whole-path frame（旧路径为 null/[]）。 */
+  pathAnchor?: TeachingPathAnchor;
   taskKnowledgeSeeds: TeachingKnowledgePointState[];
   taskProfile: {
     knowledgeType: 'factual' | 'conceptual' | 'procedural' | 'metacognitive' | null;
@@ -35,7 +58,7 @@ export interface TeachingScenarioContext {
     description: string | null;
     acceptanceCriteria: string | null;
   };
-  /** @deprecated 2026-11-25 去时间化：任务分钟不再进课堂契约；保留字段仅为兼容旧快照。 */
+  /** 任务真实预计分钟（subtasks.estimatedMinutes）：仅作开场体量/「预计学习时长」投影，不进课堂契约。 */
   taskEstimatedMinutes?: number | null;
   /** 本节课最低必须完成集（lifecycle 建课契约，engine 每轮读取）。 */
   lessonContract?: LessonContract | null;
@@ -90,6 +113,8 @@ export interface TeachingScenarioContext {
   /** 起步路径标记：goal 的 understanding.entry_state 随 normalizedInput 落库；
    *  课堂据此区分探索起步段与完整路径；缺失时按 focused/通用口径处理。 */
   entryState?: 'focused' | 'exploratory' | null;
+  /** 路径拓扑（exploratory|subject|builder|diagnostic|exam）：由路径模板解析，用于区分认知对话课与 exam 备考课。 */
+  pathTopology?: 'exploratory' | 'subject' | 'builder' | 'diagnostic' | 'exam' | null;
   /** 学校体系锚（2026-09-30）：教材版本/考纲/在校进度。数据在 goal 提取的 learnerProfile 自由文本里，
    *  此前教学层从不读取（实测 64 回合 0 引用）——见 resolveSchoolAnchorForTeaching。 */
   schoolAnchor: {
@@ -166,6 +191,8 @@ export interface TeachingScenarioContext {
       lastUnresolvedPoints: string[];
       lastActionPlan: string[];
     } | null;
+    /** 上一课涌现的候选知识点（未验证、带原话 quote；只读，不能当作已掌握或本课目标） */
+    emergentCandidates?: EmergentKcCandidateFeedItem[];
   } | null;
   /**
    * 真实侧时间信号（跨会话"时间维度"）：距上一节相关课程结束的间隔。
@@ -188,6 +215,7 @@ export interface TeachingScenarioContext {
       actionPlan: string[];
       newlyMastered: string[];
       stillLearning: string[];
+      emergentCandidates?: EmergentKcCandidateFeedItem[];
     } | null;
     /** 当前任务自己的历史 */
     sameTask?: {
@@ -301,4 +329,3 @@ export interface TeachingTemporalGap {
   /** 是否达到长间隔阈值（`>= thresholdDays`） */
   isLongGap: boolean;
 }
-

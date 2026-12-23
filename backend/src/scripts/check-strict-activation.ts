@@ -14,7 +14,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { scanCoreFiles } from '../services/prompt-lab/core-file-loader';
-import { resolveStrictSchemaActivation } from '../services/skill-output-validator';
+import { resolveStrictSchemaActivation } from '../services/skill-registry/skill-output-validator';
 import {
   diffStrictActivation,
   formatStrictActivationDrift,

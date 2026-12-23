@@ -1,4 +1,50 @@
 {
+  "emergent-kc-extract": {
+    "candidates": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "emergent-kc-feed-gate": {
+    "decisions": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "final-alignment-reviewer": {
+    "adjustedStopping": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "caveats": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "confidence": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "evidence": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "summary": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "verdict": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    }
+  },
   "goal-conversation": {
     "clarification": {
       "type": "object",
@@ -49,6 +95,11 @@
       "optional": true,
       "enumValues": null
     },
+    "clarification.constraints.availableTime": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
     "clarification.constraints.deadline": {
       "type": "string",
       "optional": true,
@@ -76,6 +127,16 @@
     },
     "clarification.core.question": {
       "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "clarification.motivation": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "clarification.painPoints": {
+      "type": "string[]",
       "optional": true,
       "enumValues": null
     },

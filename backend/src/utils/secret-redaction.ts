@@ -91,14 +91,17 @@ export function toSecretSafeResponse<T>(
   return result as T
 }
 
-export function preserveConfiguredSecret<T extends Record<string, any>>(
+export function preserveConfiguredSecret<T extends object>(
   incoming: T,
   existing: T | null | undefined,
   fields: string[] = ['apiKey']
 ): T {
-  const result: Record<string, any> = { ...incoming }
+  const result: Record<string, unknown> = { ...(incoming as Record<string, unknown>) }
+  const existingRecord = existing && typeof existing === 'object'
+    ? existing as Record<string, unknown>
+    : undefined
   for (const field of fields) {
-    const configured = existing?.[field]
+    const configured = existingRecord?.[field]
     if (isBlankSecretValue(result[field]) && hasConfiguredSecret(configured)) {
       result[field] = configured
     }
@@ -106,67 +109,75 @@ export function preserveConfiguredSecret<T extends Record<string, any>>(
   return result as T
 }
 
-export function preserveNestedSecretsById<T extends Record<string, any>>(
+export function preserveNestedSecretsById<T extends object>(
   incoming: T[],
   existing: T[],
   fields: string[] = []
 ): T[] {
+  const idOf = (item: T): unknown => (item as { id?: unknown }).id
   const existingById = new Map(
     existing
-      .filter(item => item.id !== undefined && item.id !== null && String(item.id).trim())
-      .map(item => [String(item.id).trim().toLowerCase(), item])
+      .filter(item => idOf(item) !== undefined && idOf(item) !== null && String(idOf(item)).trim())
+      .map(item => [String(idOf(item)).trim().toLowerCase(), item])
   )
   return incoming.map(item => {
-    const id = item.id !== undefined && item.id !== null ? String(item.id).trim().toLowerCase() : ''
+    const rawId = idOf(item)
+    const id = rawId !== undefined && rawId !== null ? String(rawId).trim().toLowerCase() : ''
     return preserveNestedSecrets(item, id ? existingById.get(id) : undefined, fields) as T
   })
 }
 
-export function preserveNestedSecrets(
-  incoming: any,
-  existing: any,
+export function preserveNestedSecrets<T>(
+  incoming: T,
+  existing: unknown,
   fields: string[] = [],
   forceSecretFields = false
-): any {
+): T {
   if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return incoming
-  const result: Record<string, any> = { ...incoming }
+  const result: Record<string, unknown> = { ...(incoming as Record<string, unknown>) }
+  const readExisting = (key: string): unknown => (
+    existing && typeof existing === 'object'
+      ? (existing as Record<string, unknown>)[key]
+      : undefined
+  )
   for (const [key, value] of Object.entries(result)) {
     const secretField = forceSecretFields || isSecretFieldName(key) || fields.includes(key)
-    if (secretField && isBlankSecretValue(value) && hasConfiguredSecret(existing?.[key])) {
-      result[key] = existing[key]
+    const existingValue = readExisting(key)
+    if (secretField && isBlankSecretValue(value) && hasConfiguredSecret(existingValue)) {
+      result[key] = existingValue
       continue
     }
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       result[key] = preserveNestedSecrets(
         value,
-        existing?.[key],
+        existingValue,
         fields,
         forceSecretFields || OPAQUE_SECRET_CONTAINERS.has(key.toLowerCase())
       )
     }
   }
   if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-    for (const [key, value] of Object.entries(existing)) {
+    for (const [key, value] of Object.entries(existing as Record<string, unknown>)) {
       if (!Object.prototype.hasOwnProperty.call(result, key)) {
         const preserved = extractSecretSubtree(value, key, fields, forceSecretFields)
         if (preserved !== undefined) result[key] = preserved
       }
     }
   }
-  return result
+  return result as T
 }
 
 function extractSecretSubtree(
-  value: any,
+  value: unknown,
   key: string,
   fields: string[],
   forceSecretFields = false
-): any {
+): unknown {
   if (forceSecretFields || isSecretFieldName(key) || fields.includes(key)) {
     return hasConfiguredSecret(value) ? value : undefined
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-  const result: Record<string, any> = {}
+  const result: Record<string, unknown> = {}
   const forceChildSecrets = OPAQUE_SECRET_CONTAINERS.has(key.toLowerCase())
   for (const [childKey, childValue] of Object.entries(value)) {
     const preserved = extractSecretSubtree(childValue, childKey, fields, forceChildSecrets)

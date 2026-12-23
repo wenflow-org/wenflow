@@ -1,0 +1,611 @@
+/* 分片来源：frontend/src/styles/mk-primitives.css（拆分前原始顺序段；Admin 共享原语（mk-primitives）） */
+
+.mk-empty__action--quiet:hover:not(:disabled) {
+  border-color: var(--mk-blue);
+  background: var(--mk-surface-2);
+  color: var(--mk-blue-text);
+}
+.mk-empty__action:active:not(:disabled) { transform: scale(0.98); }
+.mk-empty__action:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.mk-empty__action:disabled { cursor: default; opacity: 0.6; }
+/* 手机档空态 CTA 抬到 44 触控下限（2026-12-11 C 端移动走查）：原 32 + 内边距
+   实测约 40，是空态页唯一出口，不该比页头按钮更小。 */
+@media (max-width: 767px) {
+  .mk-empty__action { min-height: 44px; padding: 8px 18px; }
+}
+
+/* 错误态空态（R3 的第三种状态）：标题用正文色、图标底色换成红系，
+   与「为什么这里是空的」（中性空态）在语义上区分开，而不是各页自己写 --error。 */
+.mk-empty--error strong { color: var(--mk-ink); }
+.mk-empty--error .mk-empty__icon { background: var(--mk-red-bg, #fef2f2); color: var(--mk-red, #dc2626); }
+
+/* 稀疏页空态平衡（审计 C2/E5）：min-height + 垂直居中，消除「贴顶 + 大片空白」；
+   默认按视口扣除 顶栏52 + 状态条~53 + 页脚~40 + 页面内边距与间距 ≈ 230px 计算，
+   页面可覆盖 --mk-empty-min-h 调整 */
+.mk-empty--min {
+  min-height: var(--mk-empty-min-h, calc((100dvh - 230px) / var(--admin-zoom, 1)));
+  place-content: center;
+}
+/* fill 卡 / fill 页内的空态：直接吃掉剩余高度并在其中居中，不再走上面的视口常量。
+   视口常量按「顶栏 + 状态条 + 页脚 + 内衬」估算（≈230px），卡头/页签/筛选行越高就越不准，
+   窗口一矮就顶破下缘（AuditLogs 审核 #156 实测溢出 5px 被裁）。
+   本规则原是 AuditLogs 的页级补丁，因同一形态在多页复现（Skills/记忆与复习/目标对话/执行日志…）
+   提升为共享口径：宿主已是 flex 列，flex:1 + min-height:0 恒定不溢、也不依赖任何手工常量。
+   例外两处：① Announcements 页明确要求贴顶（用户「太靠下了」），页内覆盖为 start center；
+   ② display:contents 的包装器（ExecLogs 的 .exec-tabpanel）按 DOM 匹配不到本规则，页内自补。 */
+.mk-card--fill > .mk-empty--min,
+.mk-page--fill > .mk-empty--min {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ----- 加载态 -----
+   .mk-loading / --inline / --min / __text 已移入 styles/mk-shared-primitives.css
+   （用户端 MkLoading 依赖；此前只在 admin 懒加载层，spinner 零命中）。 */
+
+/* ----- 骨架屏 -----
+   .mk-skeleton（shimmer 视觉层）与版式类（rows/cards/identity/bars）已移入
+   styles/mk-shared-primitives.css：用户端首屏骨架与 admin 表格骨架同一套。 */
+
+/* ----- 分段控件（mk-seg：互斥选项的按钮组）-----
+   与 .mk-pills 的区别是**语义**：pills = 筛选/切换（多标签过滤），seg = 互斥选择（单选）。
+   两者容器形态同源（同 gap/padding/圆角/底色），但激活态不同：
+     pills 激活 = 蓝字 + 蓝环（表示"筛选生效"）
+     seg   激活 = 正文色 + 白底微阴影（表示"当前选中项"，不争夺注意力）
+   提升自 ApiConfig.vue 的 .ac-seg（值原样搬运；底色与激活底改走 token，
+   顺带修好它在暗色下没有覆写、会留浅底的问题）。 */
+/* ===== 数据范围分段器（2026-12-05 用户定稿）=====
+   全站「真实 / 测试 / 全部」共用（组件 ScopeSegmentedControl.vue）。
+   与上面 .mk-seg 的分工：.mk-seg 是「当前选中项」的通用分段（激活 = 白底微阴影），
+   本原语专供「数据范围」——层级更高（管整页 KPI 与列表），所以要更安静：
+   只靠明暗差，不用绿、不用蓝、不刷亮白块。绿/蓝会把「换个范围看」画成「状态告警」。
+
+   外槽底色比页面底再深半级 → 读作「嵌进去的一条槽」，而不是又一块卡片。
+   高度 = 工具条档（--mk-ctrl-h），与页头下拉/按钮严格等高。
+   2026-12-06 二次走查（用户「这个右上角没有统一设计」）：原先比工具条矮 4（28），
+   而页头已同步取消紧凑档抬到 32，两者并排会上下错字（成本分析页实测）；
+   现在全站只有一种可点控件高度，里外两层随 --mk-ctrl-h 同比抬。 */
+.mk-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--mk-ctrl-h);
+  padding: 2px;
+  box-sizing: border-box;
+  border: 1px solid var(--mk-scope-track-line);
+  border-radius: var(--wf-radius-sm);
+  background: var(--mk-scope-track-bg);
+  flex: none;
+  vertical-align: middle;
+}
+.mk-scope__item {
+  /* 滑块 = 外槽减上下内衬与描边（2×2 + 2×1 = 6），再留 4 给字距 */
+  height: calc(var(--mk-ctrl-h) - 6px);
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--wf-radius-xs);
+  background: transparent;
+  font: inherit;
+  font-size: var(--mk-admin-fs-aux);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--mk-scope-idle-ink);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s var(--wf-ease-out), background 0.12s var(--wf-ease-out);
+}
+.mk-scope__item:hover:not(:disabled):not(.mk-scope__item--on) { color: var(--mk-scope-idle-ink-hover); }
+.mk-scope__item:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
+.mk-scope__item:disabled { cursor: not-allowed; opacity: 0.55; }
+/* 激活：只比槽亮一档 + 10% 白描边，不发光
+   2026-12-13 字体复核：字重 500 在雅黑上落到 400，选中项与未选中项只剩底色差异；
+   提到 600，选中态在缩略图/灰色底上也有字形差。 */
+.mk-scope__item--on {
+  background: var(--mk-scope-thumb-bg);
+  border-color: var(--mk-scope-thumb-line);
+  color: var(--mk-scope-thumb-ink);
+  font-weight: 600;
+}
+/* 大屏只调内衬与字级；高度交给 --mk-ctrl-h 的档位，避免同页两个分段控件一大一小。
+   档位内的间距走 token（design:check 规则 9：媒体查询内的硬编码间距只降不升）。 */
+@media (min-width: 2000px) {
+  /* 只放松左右内衬；上下内衬与描边必须留 2+1，否则滑块（= 档位 -6）撑不进槽里 */
+  .mk-scope__item { padding: 0 var(--mk-space-4); font-size: var(--mk-fs-micro); }
+}
+@media (max-width: 700px) {
+  /* 窄屏折到 H1 下方时只收紧左右内衬，不缩字号 */
+  .mk-scope__item { padding: 0 var(--mk-space-2); }
+}
+
+.mk-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  background: var(--mk-pills-bg);
+  border-radius: var(--wf-radius-xl);
+  width: fit-content;
+  /* 高度取工具条标准档（2026-12-06 全站视觉走查）：此前只有 padding + item 的 6px 上下内衬，
+     实际高度跟着字号/行高漂——实测同一个 .mk-seg 在卡库卡头 35px、在详情页卡头 39px，
+     而同一排的搜索框 32、下拉 32、按钮 32，卡头里总有一个控件高出一头。
+     成因：item 6px 上下衬 + 行高 1.65 × 字号 → 字号 12.5/13/14 三档下算出 33/33/36，
+     容器再 +6 → 39/39/42。现在直接取 --mk-ctrl-h（= .mk-pill / .mk-filter__input /
+     .mk-select__trigger），item 高 = 档位减 6 承接。
+     用 min-height 而不是 height（2026-12-06 二次修正）：本控件 flex-wrap: wrap，
+     卡头槽位被挤窄时折成两行，写死 height 会把第二行直接裁掉（学习者详情「概览」
+     实测 3 个时段项折行后 scrollHeight 59 对 client 32，第三项点不到）。单行仍是 32。
+     flex: none 同理：卡头首个子元素默认 flex:1 1 auto + min-width:0 会把它压到折行。 */
+  min-height: var(--mk-ctrl-h);
+  flex: none;
+  box-sizing: border-box;
+  align-items: center;
+}
+.mk-seg__item {
+  border: 0;
+  background: transparent;
+  /* 定高后只留左右内衬，垂直居中交给 flex——靠 line-height 撑出来的正是 33/36 那些档。 */
+  height: calc(var(--mk-ctrl-h) - 6px);
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--wf-radius-sm);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
+}
+/* 大屏：高度跟 --mk-ctrl-h 同源，这里只放松**左右**内衬——
+   上下内衬保持 3px（item = 档位 -6），改成 4 会让整条高 48 而不是 46。 */
+@media (min-width: 2000px) {
+  .mk-seg__item { padding: 0 var(--mk-space-4); }
+}
+.mk-seg__item--active { background: var(--mk-pill-active-bg); color: var(--mk-ink); /* 2026-10-02：`0 1px 2px rgba(23,32,51,.1)` 是三档之外的第四档（色值 23,32,51 也不在调色板里）。激活分段要的是「轻微抬起」，正是 raised 档的职责，改引 token。 */ box-shadow: var(--wf-shadow-raised); }
+
+/* ----- 弹窗（表单/编辑） ----- */
+.mk-modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--mk-z-modal);
+  background: var(--wf-overlay);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  /* 2026-12-21：遮罩不做 opacity 淡入（首帧须到位，面板见 mk-modal-in）。 */
+}
+.mk-modal__panel {
+  width: min(var(--mk-modal-w, 480px), 100%);
+  max-height: calc(100vh - 60px);
+  /* 头部/底部固定，仅 body 滚动：避免内容超长时把底部主操作按钮推出视口 */
+  overflow: hidden;
+  /* 入场只做位移+缩放、不动 opacity：2026-12-21 高优，原先 200ms 淡入的首帧会让面板半透明，
+     透出底页「学习者 a123 / 完整对话 · N 条」（原始数据弹层实测）；底色首帧即 --mk-surface。 */
+  animation: mk-modal-in var(--wf-duration-normal) var(--wf-ease-out);
+  background: var(--mk-surface, #fff);
+  border-radius: var(--wf-radius-overlay);
+  box-shadow: var(--wf-shadow-modal);
+  display: flex;
+  flex-direction: column;
+}
+@keyframes mk-modal-in {
+  from { transform: translateY(10px) scale(0.98); }
+  to { transform: none; }
+}
+.mk-modal__panel--wide { width: min(var(--mk-modal-w-wide, 720px), 100%); }
+.mk-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wf-space-2);
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--mk-line, #e1e8f2);
+  flex-shrink: 0;
+}
+.mk-modal__title { margin: 0; font-size: var(--mk-fs-emphasis); font-weight: 700; }
+.mk-modal__close {
+  border: 0;
+  background: var(--mk-modal-close-bg);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--wf-radius-sm);
+  cursor: pointer;
+  color: var(--mk-muted);
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  flex-shrink: 0;
+  font-size: var(--mk-fs-emphasis);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
+}
+.mk-modal__close:hover { background: var(--mk-modal-close-hover-bg); color: var(--mk-ink); }
+.mk-modal__body { padding: 16px 18px; display: grid; gap: var(--wf-space-4); overflow-y: auto; min-height: 0; }
+.mk-modal__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--mk-line, #e1e8f2);
+  flex-shrink: 0;
+}
+/* 2026-12-18 390 走查：页脚按钮不参与收缩，标签不再被按字折成「取/消」「创建并发/布」。 */
+.mk-modal__foot > .mk-btn { flex: none; white-space: nowrap; }
+/* 置灰主按钮的缺项提示（2026-12-12 走查）：margin-right:auto 贴左、动作右对齐；仅必填未齐时渲染。 */
+.mk-modal__need {
+  margin-right: auto;
+  align-self: center;
+  min-width: 0;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 表单字段 */
+.mk-field { display: grid; gap: var(--wf-space-1); }
+/* 横向布局：标签与控件同行（紧凑行，原 ApiConfig ac-field--row） */
+.mk-field--row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--wf-space-2);
+}
+.mk-field--row > .mk-field__label { white-space: nowrap; }
+.vp-budget-row { display: flex; gap: 12px; }
+.vp-budget-row .mk-field--row { flex: 0 0 auto; }
+/* 开关布局：label + 控件在同一行，左对齐 */
+.mk-field--switch { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
+.mk-field__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted, #5b6577); }
+/* 字段标签内的次级提示（「（可选）」「（进阶）」等）：原 PromptEval 页内私有，收敛为全局。
+   2026-12-13 字体复核：500 在雅黑栈里等于 400，直接写 400，语义与渲染一致。 */
+.mk-field__opt { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 400; }
+.mk-field__req { color: var(--mk-red, #dc2626); font-style: normal; font-weight: 700; margin-left: 2px; }
+.mk-field__hint { font-size: var(--mk-fs-micro); color: var(--mk-faint, #8492ab); margin-top: 2px; }
+.mk-field__input,
+.mk-field__select,
+.mk-field__textarea {
+  width: 100%;
+  /* 单行控件（input/select）的高度走 --mk-field-h，垂直衬距清零，靠盒子居中——
+     原 8px 上下衬让高度随字号算出来，4K 档比同排的 .mk-select--block 高出 15px
+     （2026-12-06 全站走查）。textarea 是多行，高度由行数与 min-height 决定，
+     在下面的单条规则里单独给上下衬。 */
+  padding: 0 11px;
+  border-radius: var(--wf-radius-sm);
+  border: 1px solid var(--mk-line, #e1e8f2);
+  background: var(--mk-surface, #fff);
+  color: var(--mk-ink, #1a2a44);
+  font: inherit;
+  font-size: var(--mk-fs-body);
+  outline: none;
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out);
+}
+/* 与 .mk-filter__input 同一口径：蓝边 + ring 是唯一一圈，focus 时关掉全局 outline
+   （否则键盘聚焦叠出「描边 + 光圈」两道，2026-12-03 输入族统一）。 */
+.mk-field__input:focus,
+.mk-field__select:focus,
+.mk-field__textarea:focus { outline: none; border-color: var(--mk-blue, #2f6ae0); box-shadow: var(--mk-focus-ring); }
+.mk-field__input,
+.mk-field__select {
+  height: var(--mk-field-h);
+  box-sizing: border-box;
+}
+.mk-field__textarea { min-height: 96px; padding: 8px 11px; resize: vertical; line-height: 1.6; }
+.mk-field--error .mk-field__input,
+.mk-field--error .mk-field__textarea,
+.mk-field--error .mk-filter__input,
+.mk-field--error .mk-filter__select { border-color: var(--mk-red, #dc2626); }
+.mk-field__err { font-size: var(--mk-fs-micro); color: var(--mk-red, #dc2626); font-weight: 600; }
+
+/* 通用输入框（input/select/textarea 三合一）：Teleport/子组件场景必须用全局类，
+   页面级 scoped 输入类不作用于子组件内部元素（原 sdp-input 缺陷的替代方案） */
+.mk-input {
+  width: 100%;
+  padding: 0 11px;
+  height: var(--mk-field-h);
+  border-radius: var(--wf-radius-sm);
+  border: 1px solid var(--mk-line, #e6ebf4);
+  background: var(--mk-surface, #fff);
+  color: var(--mk-ink, #1a2a44);
+  font: inherit;
+  font-size: var(--mk-fs-body);
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out);
+}
+.mk-input:focus { outline: none; border-color: var(--mk-blue, #2f6ae0); box-shadow: var(--mk-focus-ring); }
+.mk-input:disabled { background: var(--mk-input-disabled-bg); color: var(--mk-faint, #5f6f8c); cursor: not-allowed; }
+/* 字段输入禁用态与 .mk-input:disabled 同基调（原只给了暗色值，亮色下无底色） */
+/* 禁用态必须一眼可辨（2026-10-31 四轮评审 P0-3）：底色暗一档 + 字淡 + 光标 not-allowed，
+   边框弱化——此前只换底色，暗色主题下几乎无差，编辑弹窗里的主键字段被当成可改 */
+.mk-field__input:disabled {
+  background: var(--mk-input-disabled-bg);
+  color: var(--mk-faint, #5f6f8c);
+  border-color: var(--mk-line, #e1e8f2);
+  cursor: not-allowed;
+  -webkit-text-fill-color: currentColor;
+}
+textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: vertical; }
+/* 按钮 */
+.mk-btn {
+  /* 高度显式声明（2026-12-06 全站走查）：随字号抬档时 padding+行高会自己长到 55px，
+     与同排 40/46 的按钮错位。取令牌 +2（34 / 42 / 48）成固定三档；inline-flex 居中。 */
+  height: calc(var(--mk-ctrl-h) + 2px);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 14px;
+  /* 圆角 8px = 原型 .btn（--r-md）；字重 600、字号保留 14px 是有意偏离原型 12px：
+     两级按钮多一维区分，12px 中文在密集管理台偏小。 */
+  border-radius: var(--wf-radius-md);
+  border: 1px solid var(--mk-line, #e1e8f2);
+  background: var(--mk-surface, #fff);
+  color: var(--mk-ink, #1a2a44);
+  font: inherit;
+  font-size: var(--mk-fs-body);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
+}
+.mk-btn svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 6px; }
+.mk-btn:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.mk-btn:hover { background: var(--mk-btn-hover-bg); }
+.mk-btn--primary {
+  /* 实心底走 --mk-blue-fill（明暗两态恒 #2f6ae0）：不用 --mk-blue，
+     后者暗色档提亮成 #5b8def，白字只有 3.23:1（审计 VS1）。 */
+  background: var(--mk-blue-fill, #2f6ae0);
+  border-color: var(--mk-blue-fill, #2f6ae0);
+  color: var(--mk-on-fill);
+}
+.mk-btn--primary:hover { background: var(--mk-blue-fill-hover, #1f57cc); border-color: var(--mk-blue-fill-hover, #1f57cc); }
+/* 危险按钮：红底白字（规格对齐 .mk-btn--primary），悬停/按下加深 */
+.mk-btn--danger {
+  background: var(--mk-red-fill, #dc2626);
+  border-color: var(--mk-red-fill, #dc2626);
+  color: var(--mk-on-fill);
+}
+.mk-btn--danger:hover,
+.mk-btn--danger:active {
+  background: var(--mk-red-fill-strong, #b91c1c);
+  border-color: var(--mk-red-fill-strong, #b91c1c);
+}
+/* 危险操作「低强调」变体：红字描边，避免大面积实心红稀释警示级别（悬停才实心） */
+.mk-btn--danger-ghost {
+  background: transparent;
+  border-color: rgba(220, 38, 38, 0.4);
+  color: var(--mk-red, #dc2626);
+}
+.mk-btn--danger-ghost:hover,
+.mk-btn--danger-ghost:active {
+  background: var(--mk-red-fill, #dc2626);
+  border-color: var(--mk-red-fill, #dc2626);
+  color: var(--mk-on-fill);
+}
+/* 幽灵按钮：浅蓝底 + 深蓝字 + 蓝描边（次级强调，与主按钮同族） */
+.mk-btn--ghost {
+  background: var(--mk-blue-bg);
+  border-color: var(--mk-ghost-line);
+  color: var(--mk-ghost-fg);
+}
+.mk-btn--ghost:hover { background: var(--mk-blue-bg-strong); }
+/* 成功/通过按钮：绿色（解决反馈等正向操作） */
+.mk-btn--ok {
+  background: var(--mk-btn-ok-bg);
+  border-color: var(--mk-btn-ok-line);
+  color: var(--mk-btn-ok-fg);
+}
+.mk-btn--ok:hover { background: var(--mk-btn-ok-bg-hover); border-color: var(--mk-btn-ok-line-hover); }
+/* --sm 显式定高（2026-12-06 走查）：原靠 `padding: 3px 10px` + 行高自然撑，
+   2560/3400 档字号抬到 14/17px 后行盒比外框高 → 页头/卡头按钮文字被裁。
+   现在高度与下拉、胶囊同源（--mk-ctrl-h），只留左右内衬；垂直居中交给按钮默认行为。 */
+.mk-btn--sm {
+  height: var(--mk-ctrl-h);
+  padding: 0 10px;
+  font-size: var(--mk-fs-micro);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* 通栏按钮：弹窗底部主操作占满一行。
+   此前 VirtualLearners.vue:498 使用但全局零定义 → 按钮未按预期占满（视觉审计 附 A #8）。 */
+.mk-btn--block { display: block; width: 100%; }
+/* 实心按钮禁用态置灰（2026-10-31 二轮评审 P1×2；三轮扩到全部实心档）：
+   65% 透明度只把颜色压暗，暗色下仍读作「亮着可点」（派生弹窗 0 选亮蓝、清理 0 人亮红、
+   批量模型配置 0 选灰蓝难辨）。实心档禁用 = 中性灰底 + 弱文字，透明度归 1 防叠加；
+   幽灵变体（--danger-ghost）无底色可灰，保持淡化。 */
+.mk-btn:disabled { cursor: not-allowed; }
+.mk-btn:disabled:not(.mk-btn--danger-ghost) {
+  background: var(--mk-btn-disabled-bg, var(--mk-input-disabled-bg, #f4f6fa));
+  border-color: transparent;
+  color: var(--mk-faint, #8b97aa);
+  opacity: 1;
+}
+.mk-btn--danger-ghost:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* 按压反馈：按钮/状态条操作/筛选胶囊/链接按钮（SPEC §0.5：:active 只允许
+   scale(0.98) 类按压反馈；原 translateY(1px) 下沉属规范外位移，已换成缩放。
+   transform 不进 transition——无渐变可过渡，按下即时生效，同 .mk-kpi--clickable 先例） */
+.mk-btn:active:not(:disabled),
+.mk-status__action:active:not(:disabled),
+.mk-pill:active:not(:disabled),
+.mk-link:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* 禁用态统一：状态条操作/链接按钮/筛选胶囊 */
+.mk-status__action:disabled,
+.mk-link:disabled,
+.mk-pill:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* 行内提示条 */
+.mk-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: var(--wf-radius-sm);
+  font-size: var(--mk-fs-body);
+  font-weight: 600;
+}
+.mk-toast--ok { background: var(--mk-green-bg, #ecfdf5); color: var(--mk-green, #15803d); }
+.mk-toast--bad { background: var(--mk-red-bg, #fef2f2); color: var(--mk-red, #dc2626); }
+.mk-toast--info { background: var(--mk-blue-bg); color: var(--mk-toast-info-fg); }
+
+/* ----- 列表追加脚注（「加载更多」统一形态：与 mk-pagination 页脚同构的虚线分隔行） -----
+   适用：分组/明细类列表（会话安全活跃会话、Skill 对账、核心文件清单、执行日志 demo 追加等），
+   主列表页一律用 <Pagination> 页码器，两类页脚视觉一致 */
+.mk-list-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 14px 11px;
+  border-top: 1px dashed var(--mk-line);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+}
+
+/* 加载点（.mk-spinner / --lg / @keyframes mk-spin）已移入 styles/mk-shared-primitives.css。 */
+
+/* ----- 抽屉（mk-drawer：覆盖层通用骨架）。收敛情况：
+   已全部迁入：GoalConversations / TeachingSessions / DataFlowGraph / SkillDrawer / AdminGlossaryDrawer / Feedback 等；
+   页面仅保留各自的额外类（如 agd__panel / msk__head 的布局补充）。
+   2026-10-18：抽屉是「离边浮起的浮层卡片」，不是贴着窗口右缘的侧栏——容器留 padding
+   让面板四周透出遮罩（常规 12px，4K 阶梯 16/20/24px），面板取规范半径表「卡片·弹层」
+   档的 16px。留边后 max-width 必须按容器而非视口计，否则 100vw 会溢出。
+   窄屏例外：≤720px 时留缝会把面板挤到不可用，此时恢复满宽满高、去圆角。
+   4K 档只覆写 --mk-drawer-pad（不写 padding 字面量），与档内「只换 token」的判例一致。 ----- */
+.mk-drawer {
+  --mk-drawer-pad: 12px;
+  position: fixed;
+  inset: 0;
+  z-index: var(--mk-z-drawer);
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--mk-drawer-pad);
+  overscroll-behavior: contain;
+}
+.mk-drawer__mask {
+  position: absolute;
+  inset: 0;
+  background: var(--wf-overlay);
+  animation: mk-fade-in var(--wf-duration-fast) var(--wf-ease-out);
+}
+.mk-drawer__panel {
+  position: relative;
+  width: var(--mk-drawer-w, 560px);
+  max-width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: var(--mk-surface, #fff);
+  border-radius: var(--wf-radius-xl);
+  box-shadow: var(--wf-shadow-overlay);
+  animation: mk-drawer-in var(--wf-duration-normal) var(--wf-ease-out);
+  /* 子元素不得撑开面板或越界（宽内容只在 __body 内滚动） */
+  min-width: 0;
+  overflow: hidden;
+}
+/* 宽度档（2026-12-09 抽屉审计）：把阶梯补成 sm / base / md / wide(lg) 四档，
+   组件不再自己写 `width: min(480px, 92vw)` 这类字面量——4K 档的抬升也因此
+   自动跟上（见下方两个 @media），不必每加一个抽屉就抄一遍断点。 */
+.mk-drawer__panel--sm { width: var(--mk-drawer-w-sm, 480px); }
+.mk-drawer__panel--md { width: var(--mk-drawer-w-md, 640px); }
+/* 宽版抽屉（含表格/多列的详情）：统一比常规高一档 */
+.mk-drawer__panel--wide { width: var(--mk-drawer-w-lg, 700px); }
+/* 超宽档：整段 JSON / 变更前后对照这类要横向读的详情页 */
+.mk-drawer__panel--xl { width: var(--mk-drawer-w-xl, 880px); }
+@keyframes mk-drawer-in {
+  from { transform: translateX(28px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.mk-drawer__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--mk-line, #e6ebf4);
+}
+.mk-drawer__title { margin: 0; font-size: var(--mk-fs-emphasis); font-weight: 700; color: var(--mk-ink, #1a2a44); }
+.mk-drawer__sub { font-size: var(--mk-fs-micro); color: var(--mk-faint, #5f6f8c); }
+.mk-drawer__close {
+  border: 0;
+  background: var(--mk-drawer-close-bg);
+  color: var(--mk-muted, #5b6577);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--wf-radius-sm);
+  cursor: pointer;
+  font-size: var(--mk-fs-emphasis);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
+}
+.mk-drawer__close:hover { background: var(--mk-drawer-close-hover-bg); color: var(--mk-ink, #1a2a44); }
+.mk-drawer__body {
+  overflow-y: auto;
+  padding: 14px 18px 20px;
+  min-width: 0;
+  /* 宽内容只在本层滚动，且不把滚动链传给页面；滚动条常驻以免内容变化时抖动 */
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+/* 抽屉内的代码 / 表格自己滚，不撑宽正文（长 id、JSON、宽表是横向滚动的常见来源） */
+.mk-drawer__body pre { max-width: 100%; overflow-x: auto; }
+.mk-drawer__body pre code { word-break: normal; white-space: pre; }
+.mk-drawer__body table { max-width: 100%; }
+/* 底栏（原型 .ovl__foot：上边框、右对齐、常驻滚动区外）——此前 4 页各写一份
+   私有类（fb-detail__foot/be-detail__foot/pe-detail__foot/dfg-drawer__foot 同款拷贝） */
+.mk-drawer__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--mk-line, #e6ebf4);
+  background: var(--mk-surface, #fff);
+}
+/* 头部 title+sub 包裹块（此前 4 页各一套私有命名 be-detail__title/dfg-drawer__title/…） */
+.mk-drawer__heading { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+/* 窄屏：抽屉变成全宽面板（浮层语义下比留一条缝更可用） */
+@media (max-width: 720px) {
+  /* 窄屏仍满宽满高：浮层语义下留缝会窄到不可用（保留原判例） */
+  .mk-drawer { padding: 0; }
+  .mk-drawer__panel { width: 100%; border-radius: 0; }
+}
+
+/* 2026-12-18 390 走查：窄屏页脚缺项提示独占一行不省略，按钮按可用宽均分、放不下自动换行。 */
+@media (max-width: 560px) {
+  .mk-modal__foot > .mk-btn { flex: 1 1 auto; }
+  .mk-modal__need { flex: 1 0 100%; white-space: normal; overflow: visible; text-overflow: clip; }
+}
+
+/* ----- 抽屉内的「事实栅格」（2026-09-29 收敛）-----
+   标签在上、值在下的三列栅格：目标对话 / 反馈 / 教学会话三个抽屉各写了一套
+   （.gc-facts / .fb-facts / .ts-facts），连 4K 字号阶梯都各抄一遍，且三份已经漂移
+   （> div 的 min-width:0 只有反馈有；值的省略号只有两份有）。此处合一：
+   值一律单行省略——事实格是「一眼扫」的定位信息，换行会把三列栅格撑成参差高度。
+   用法：<div class="mk-facts"><div><span>标签</span><strong>值</strong></div>…</div> */
+.mk-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--wf-space-2);
+}
+/* 长值档（2026-12-09 抽屉审计）：执行/审计抽屉的事实条里放的是模型 ID、Trace ID、
+   会话 ID——3 等分时每格 ~180px，长 ID 永远只剩半截。改用 --facts-min 控制
+   「一格至少多宽才不截」，靠 auto-fit 自动决定列数（放不下就落 2 列 / 1 列）。
+   与默认档的区别只在列宽策略，字号与省略行为同一份。 */
+.mk-facts--wide {
+  grid-template-columns: repeat(auto-fit, minmax(var(--mk-facts-min, 170px), 1fr));
+}

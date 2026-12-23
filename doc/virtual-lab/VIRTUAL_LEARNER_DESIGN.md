@@ -1,6 +1,7 @@
 # 虚拟学习者设计文档（Virtual Learner Design）
 
-> 📌 类型：活规范（虚拟学习者的数据模型、人设/故事规范、扮演机制与评测纪律）｜索引见 [doc/README.md](../README.md)。
+> 类型：活规范（虚拟学习者的数据模型、人设/故事规范、扮演机制与评测纪律）｜索引见 [doc/README.md](../README.md)。
+> 摘要：虚拟学习者的数据模型、人设/故事规范、扮演机制、记忆、评测入口与已知偏置及评测纪律。
 
 > **定位**：`doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md` 定义了**链路契约**（故事 → Goal → Path 的传递规则与硬约束）。本文覆盖虚拟学习者的**人设与故事规范、扮演机制、记忆、生成流水线、评测跑批入口，以及作为评测语料的已知偏差与评测纪律**。
 >
@@ -20,7 +21,7 @@
 运行方式 ──────┴── blackbox-api 链：黑盒实验（step / observe / evaluate / checkpoint）
 ```
 
-- 模式开关：`backend/src/virtual-lab/session-mode.ts` → `'assisted' | 'blackbox-api'`（互斥，混用会抛 `VirtualSessionModeError`）。
+- 模式开关：`backend/src/modules/virtual-lab/session-mode.ts` → `'assisted' | 'blackbox-api'`（互斥，混用会抛 `VirtualSessionModeError`）。
 - 关键点：系统由 LLM **扮演**学习者，与真实的 Goal / Path / 教学 agent 对话（§6）。
 
 ---
@@ -32,7 +33,7 @@
 | 账号 | `users`（`isVirtualLearner = true`） | 生产统计（overview/stats）据此排除合成数据 |
 | 人设 | `virtual_learner_profiles` + JSON `profile` | 33 字段人设 + `storyPool`；`source` = `builtin` / `custom`；`presetKey`+`presetVersion` 仅内置预设携带 |
 | 会话 | `virtual_sessions` | `status` / `currentStage`(goal/path/…)、`goalConversationId`、`learningPathId`、`stageResults`(JSON，含故事全文、实验配置、自动驾驶状态)、`logs` |
-| 故事 | `profile.storyPool[]`（JSON，非独立表） | 见 §4；无硬 FK，故事↔Path 是软关联 |
+| 故事 | `profile.storyPool[]`（JSON，非独立表） | 见 §4；无硬 FK，故事与Path 是软关联 |
 | 记忆 | `memory_traces`（含 FSRS/ACT-R 状态）+ 画像 `knownConcepts` / `struggleConcepts` / `recentCompleted` | 见 §7 |
 
 ---
@@ -57,7 +58,7 @@
 | 记忆回写 | `recentCompleted` | string[]（由 `recordCompletedArtifact` 写入） |
 | 行为参数 | `personalityTraits` | `{verbosity, enthusiasm, confusionStyle, patience, questionStyle, emotionalRange}`（enum 见 scenario-designer 约束） |
 
-### 三个结构注意事项
+### 3.1 三个结构注意事项
 
 1. **枚举与自由文本混用**：`availableTime` 为严格枚举（代码精确匹配），`cognitiveLoadTolerance` 为自由文本（代码正则推断），二者在负荷判定中存在精度差异（§11）。
 2. **字段语义重叠**：人设中 `overloadReaction` 与 `cognitiveLoadTolerance` 语义相近，当前逻辑读取后者。
@@ -129,7 +130,7 @@ learnerMemory: ← 长期记忆注入（见 §7）
 
 ## 7. 记忆（三链统一）
 
-`backend/src/virtual-lab/learner-memory.ts`：
+`backend/src/modules/virtual-lab/learner-memory.ts`：
 
 - **写**：课后把知识看板回写画像（`mastered → knownConcepts`；`review/learning → struggleConcepts`）；任务结算登记已完成事项（`recentCompleted`）。
 - **读**：`buildLearnerMemorySnapshot(userId)` → `{mastered, dueReview（memory_traces 到期点）, recentCompleted, …}`。
@@ -185,7 +186,7 @@ persona.availableTime / cognitiveLoadTolerance
 
 ## 11. 已知偏置与注意事项
 
-### 影响度量可信度
+### 11.1 影响度量可信度
 
 | # | 偏置 / 局限 | 说明 |
 |---|---|---|
@@ -195,7 +196,7 @@ persona.availableTime / cognitiveLoadTolerance
 | 4 | **`cognitiveLoadTolerance` 自由文本正则推断** | 散文描述靠正则匹配存在漏判与误判风险 |
 | 5 | **`pace`（上界 3/5/8）正则匹配局限** | 非标准时间表达（如口语化紧急期限、具体日期跨度）可能与预期档位存在偏差 |
 
-### 实现层已知项
+### 11.2 实现层已知项
 
 | # | 事项 | 说明 |
 |---|---|---|
@@ -237,15 +238,23 @@ persona.availableTime / cognitiveLoadTolerance
 
 ---
 
-## 附录：关键代码位置
+## 附录 A：关键代码位置
 
 | 关注点 | 文件 |
 |---|---|
-| 人设/故事/会话 CRUD、生成、跑批入口 | `backend/src/routes/admin/virtual-learners.ts` |
-| 模拟编排（Goal/Learn 扮演、记忆注入） | `backend/src/coordinators/simulation.{coordinator,execution,goal.steps,learn.steps,helpers}.ts` |
-| 记忆三链统一 | `backend/src/virtual-lab/learner-memory.ts` |
+| 人设/故事/会话 CRUD、生成、跑批入口 | `backend/src/modules/virtual-lab/routes/virtual-learners.ts` |
+| 模拟编排（Goal/Learn 扮演、记忆注入） | `backend/src/modules/virtual-lab/coordinators/simulation.{coordinator,execution,goal.steps,learn.steps,helpers}.ts` |
+| 记忆三链统一 | `backend/src/modules/virtual-lab/learner-memory.ts` |
 | 摩擦预算/隐性状态 | `backend/src/skills/virtual-learner-shared/schemas.ts` |
-| 故事→诉求传递 | `backend/src/virtual-lab/story-demand.ts`（另见 `doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md`） |
-| 会话模式/工厂/预算 | `backend/src/virtual-lab/session-{mode,factory,budget}.ts` |
-| 黑盒实验 | `backend/src/virtual-lab/blackbox-{runner,checkpoint}.ts` |
+| 故事→诉求传递 | `backend/src/modules/virtual-lab/story-demand.ts`（另见 `doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md`） |
+| 会话模式/工厂/预算 | `backend/src/modules/virtual-lab/session-{mode,factory,budget}.ts` |
+| 黑盒实验 | `backend/src/modules/virtual-lab/blackbox-{runner,checkpoint}.ts` |
 | 体量收敛（受 §10 影响） | `backend/src/services/learning/path-planning-hints.ts` + `backend/src/skills/path-planning/index.ts` |
+
+---
+
+## 相关文档
+
+- [VIRTUAL_LEARNER_CHAIN.md](./VIRTUAL_LEARNER_CHAIN.md)：故事 → Goal → Path 的链路契约与当次诉求优先级
+- [VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md](./VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md)：系统层与页面层之间日期模拟的机制契约与接口规格
+- [设计文档索引](../README.md)：全量文档导航与格式约定

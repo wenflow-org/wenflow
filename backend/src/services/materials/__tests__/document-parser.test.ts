@@ -2,10 +2,13 @@ import fs from 'fs';
 import path from 'path';
 import {
   classifyDocumentExtension,
+  collectPdfPageLabels,
+  detectDocumentFormatMismatch,
   evaluateTextLayer,
   gatePageCountForFormat,
   getDocumentExt,
   parseDocument,
+  resolveAnchorLocation,
 } from '../document-parser';
 
 const FIXTURE_DOCX = path.join(__dirname, 'fixtures', 'sample.docx');
@@ -36,12 +39,45 @@ describe('classifyDocumentExtension', () => {
     }
   });
 
-  it('其它（含图片、压缩包）→ unsupported', () => {
-    for (const ext of ['.png', '.jpg', '.zip', '.exe', '']) {
+  it('其它（含图片、压缩包、HTML）→ unsupported', () => {
+    for (const ext of ['.png', '.jpg', '.zip', '.exe', '.html', '.htm', '']) {
       expect(classifyDocumentExtension(ext)).toBe('unsupported');
     }
   });
 });
+
+describe('detectDocumentFormatMismatch · 魔数防线', () => {
+  it('真实 docx（ZIP）通过', () => {
+    const buffer = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    expect(detectDocumentFormatMismatch(buffer, '.docx')).toBe(false);
+  })
+
+  it('HTML 伪装成 docx/pdf 被识破', () => {
+    const html = Buffer.from('<!doctype html><html><body>x</body></html>', 'utf8')
+    expect(detectDocumentFormatMismatch(html, '.docx')).toBe(true)
+    expect(detectDocumentFormatMismatch(html, '.pdf')).toBe(true)
+  })
+
+  it('二进制伪装成 txt/md/csv/html 被识破', () => {
+    const binary = Buffer.from([0x25, 0x00, 0x50, 0x44])
+    for (const ext of ['.txt', '.md', '.markdown', '.csv', '.html']) {
+      expect(detectDocumentFormatMismatch(binary, ext)).toBe(true)
+    }
+  })
+
+  it('正常 PDF/RTF 魔数通过；未知扩展名不拦', () => {
+    expect(detectDocumentFormatMismatch(Buffer.from('%PDF-1.7\n'), '.pdf')).toBe(false)
+    expect(detectDocumentFormatMismatch(Buffer.from('{\\rtf1'), '.rtf')).toBe(false)
+    expect(detectDocumentFormatMismatch(Buffer.from('anything'), '.bin')).toBe(false)
+  })
+
+  it('parseDocument 对伪装文件返回 format_mismatch，而不是交给 officeparser', async () => {
+    const result = await parseDocument(Buffer.from('<!doctype html><html></html>', 'utf8'), 'fake.docx')
+    expect(result.status).toBe('rejected')
+    expect(result.rejectReason).toBe('format_mismatch')
+    expect(result.message).toContain('扩展名不符')
+  })
+})
 
 describe('evaluateTextLayer · 文本层闸门', () => {
   it('真实坏例（MIT 讲义 PDF：489 字 / 8 页）判无文本层', () => {
@@ -194,10 +230,29 @@ describe('parseDocument', () => {
     expect(result.anchors[0].preview.length).toBeGreaterThan(0);
   });
 
-  it('损坏的 docx 不抛异常，落到 parse_failed', async () => {
+  it('损坏的 docx 不抛异常，落到 format_mismatch/parse_failed', async () => {
     const result = await parseDocument(Buffer.from('not a zip at all'), '坏的.docx');
     expect(result.status).toBe('rejected');
-    expect(['parse_failed', 'empty_document']).toContain(result.rejectReason as string);
+    expect(['format_mismatch', 'parse_failed', 'empty_document']).toContain(result.rejectReason as string);
     expect(result.message).toBeTruthy();
+  });
+});
+
+describe('PDF 页码映射（2026-12-21 R10）', () => {
+  it('收集 page 节点的印刷页标签，锚点位置优先用标签、缺失时回退物理页码', () => {
+    const ast = {
+      type: 'pdf',
+      content: [
+        { type: 'page', metadata: { pageNumber: 1, pageLabel: '封面' }, children: [] },
+        { type: 'page', metadata: { pageNumber: 2 }, children: [] },
+        { type: 'page', metadata: { pageNumber: 3, pageLabel: '1' }, children: [] },
+      ],
+    };
+    const labels = collectPdfPageLabels(ast.content);
+    expect(labels.get(1)).toBe('封面');
+    expect(labels.get(3)).toBe('1');
+    expect(resolveAnchorLocation({ pageNumber: 3 }, labels)).toBe('1');
+    expect(resolveAnchorLocation({ pageNumber: 2 }, labels)).toBe('2');
+    expect(resolveAnchorLocation({ slideNumber: 4 }, labels)).toBe('4');
   });
 });

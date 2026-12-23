@@ -30,7 +30,7 @@
  *
  * 2026-08-25 定稿：上述 5 条经逐项证据复核（见 ORPHAN_EXEMPT_FIELDS），均确认
  * "由路由子字段 / 后续阶段 / 退役语义承载"，移入豁免清单不再报孤儿——保留登记而非删除
- * core 声明（删除会对 core 哈希与编译产物产生连锁漂移）。
+ * core 声明（删除会改变 coreHash，导致 W4 哈希漂移）。
  *
  * 用法：
  *   ts-node src/scripts/check-core-fields-sync.ts            # --report 全量人审（默认）
@@ -44,7 +44,7 @@ import {
   type SkillEntry,
 } from '../../services/skill-registry/skills-file';
 import { loadCoreFile, type CoreFile } from '../../services/prompt-lab/core-file-loader';
-import { coreTypeToValueType } from '../../services/yaml-vocabulary';
+import { coreTypeToValueType } from '../../core/yaml-vocabulary';
 
 export interface ExemptRootSpec {
   root: string;
@@ -137,7 +137,7 @@ export const CORE_ALIAS_TO_EXEMPT_ROOT: ReadonlyMap<string, string> = new Map(
  * - 顶层声明为冗余镜像，正式数据走另一路由根（cognitiveDesign = cognitiveCore）
  * - 输出经 handoff 由其他 agent 承接，本 skill 无需路由（personaSeed）
  * - 语义已退役，由下游池承接（story → profileData.storyPool）
- * 保留登记而非删除 core 声明：删除会对 core 哈希 / 编译产物 / DB ACTIVE 产生连锁漂移。
+ * 保留登记而非删除 core 声明：删除会改变 coreHash，导致 W4 与 DB ACTIVE 哈希漂移。
  */
 export const ORPHAN_EXEMPT_FIELDS: ReadonlyArray<{ skillId: string; field: string; evidence: string }> = [
   {

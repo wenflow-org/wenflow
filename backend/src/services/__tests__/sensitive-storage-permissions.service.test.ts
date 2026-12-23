@@ -6,7 +6,7 @@ import {
   isPosixModeTooOpen,
   isWindowsAclTooOpen,
   repairSensitivePaths
-} from '../sensitive-storage-permissions.service'
+} from '../security/sensitive-storage-permissions.service'
 
 describe('permission rules', () => {
   it('识别 POSIX 目录和文件的过宽权限', () => {

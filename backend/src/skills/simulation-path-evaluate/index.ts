@@ -24,12 +24,12 @@ export const VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT =
   loadPromptFile('skill:simulation-path-evaluate')?.systemPrompt || '';
 
 export interface VirtualLearnerPathEvaluatorInput {
-  learner: VirtualLearnerPersona | Record<string, any>;
-  story?: VirtualLearnerStory | Record<string, any> | null;
-  pathProposal: Record<string, any>;
-  goalState?: Record<string, any> | null;
-  previousReaction?: Record<string, any> | null;
-  learnerState?: Record<string, any> | null;
+  learner: VirtualLearnerPersona | Record<string, unknown>;
+  story?: VirtualLearnerStory | Record<string, unknown> | null;
+  pathProposal: Record<string, unknown>;
+  goalState?: Record<string, unknown> | null;
+  previousReaction?: Record<string, unknown> | null;
+  learnerState?: Record<string, unknown> | null;
   /** 学习者长期记忆（已掌握/到期复习/最近完成），供评审时自然引用 */
   learnerMemory?: {
     mastered?: string[];
@@ -93,26 +93,30 @@ export const virtualLearnerPathEvaluatorDefinition: SkillDefinition = {
   }
 };
 
-function clamp01(value: any, fallback: number) {
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+function clamp01(value: unknown, fallback: number) {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(0, Math.min(1, num));
 }
 
-function safeText(value: any): string {
+function safeText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function safeBool(value: any, fallback = false): boolean {
+function safeBool(value: unknown, fallback = false): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
-function normalizeStringArray(value: any): string[] {
+function normalizeStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.map((item) => safeText(item)).filter(Boolean).slice(0, 5);
 }
 
-function sanitizeText(text: string): string {
+function sanitizeText(text: unknown): string {
   return safeText(text)
     .replace(/<[^>]+>/g, ' ')
     .replace(/\r\n/g, '\n')
@@ -122,12 +126,16 @@ function sanitizeText(text: string): string {
 }
 
 function buildFallback(input: VirtualLearnerPathEvaluatorInput): VirtualLearnerPathEvaluatorOutput {
-  const learner = (input.learner || {}) as Record<string, any>;
-  const availableTime = safeText(learner.profile?.availableTime || learner.availableTime);
-  const domainFamiliarity = safeText(input.story?.problemKnowledge?.domainFamiliarity).toLowerCase();
-  const storyStruggles = normalizeStringArray(input.story?.problemKnowledge?.struggleConcepts);
-  const estimatedHours = Number(input.pathProposal?.estimatedHours || 0);
-  const difficultText = safeText(input.pathProposal?.difficulty).toLowerCase();
+  const learner = asRecord(input.learner);
+  const profile = asRecord(learner.profile);
+  const availableTime = safeText(profile.availableTime || learner.availableTime);
+  const storyRecord = asRecord(input.story);
+  const problemKnowledge = asRecord(storyRecord.problemKnowledge);
+  const domainFamiliarity = safeText(problemKnowledge.domainFamiliarity).toLowerCase();
+  const storyStruggles = normalizeStringArray(problemKnowledge.struggleConcepts);
+  const pathProposal = asRecord(input.pathProposal);
+  const estimatedHours = Number(pathProposal.estimatedHours || 0);
+  const difficultText = safeText(pathProposal.difficulty).toLowerCase();
   const overload = availableTime === 'minimal' && estimatedHours >= 30;
   const tooHard = (domainFamiliarity === 'low' || storyStruggles.length > 0)
     && ['hard', 'advanced'].includes(difficultText);
@@ -168,28 +176,35 @@ function isPathDecision(value: unknown): value is 'accept' | 'modify' | 'reject'
  * 作为顶层字段输出，因此优先读 `parsed.internalDecision`；`debug.internalDecision` 与
  * 更早的 `parsed.decision` 保留为向后兼容（旧产物/回归夹具仍可能只给这两处）。
  */
-function readRawDecision(parsed: any): unknown {
-  return parsed?.internalDecision ?? parsed?.debug?.internalDecision ?? parsed?.decision;
+function readRawDecision(parsed: unknown): unknown {
+  const record = asRecord(parsed);
+  const debug = asRecord(record.debug);
+  return record.internalDecision ?? debug.internalDecision ?? record.decision;
 }
 
-function readRawConfidence(parsed: any): unknown {
-  return parsed?.internalConfidence ?? parsed?.debug?.internalConfidence ?? parsed?.confidence;
+function readRawConfidence(parsed: unknown): unknown {
+  const record = asRecord(parsed);
+  const debug = asRecord(record.debug);
+  return record.internalConfidence ?? debug.internalConfidence ?? record.confidence;
 }
 
-function pathFieldProvided(parsed: any, field: string): boolean {
-  if (field === 'reaction') return !!safeText(parsed?.reaction);
-  if (field === 'visibleRequestedChanges') return Array.isArray(parsed?.visibleRequestedChanges) && parsed.visibleRequestedChanges.length > 0;
+function pathFieldProvided(parsed: unknown, field: string): boolean {
+  const record = asRecord(parsed);
+  if (field === 'reaction') return !!safeText(record.reaction);
+  if (field === 'visibleRequestedChanges') return Array.isArray(record.visibleRequestedChanges) && record.visibleRequestedChanges.length > 0;
   if (field === 'internalDecision') return isPathDecision(readRawDecision(parsed));
   if (field === 'internalConfidence') return !!readRawConfidence(parsed);
   return false;
 }
 
-function normalizeOutput(parsed: any, input: VirtualLearnerPathEvaluatorInput): VirtualLearnerPathEvaluatorOutput {
+function normalizeOutput(parsed: unknown, input: VirtualLearnerPathEvaluatorInput): VirtualLearnerPathEvaluatorOutput {
+  const record = asRecord(parsed);
+  const debugRecord = asRecord(record.debug);
   const fallback = buildFallback(input);
   const rawDecision = readRawDecision(parsed);
   const decision = isPathDecision(rawDecision) ? rawDecision : (fallback.debug?.internalDecision ?? 'accept');
-  const requestedChanges = normalizeStringArray(parsed?.visibleRequestedChanges);
-  const modifyRequest = sanitizeText(parsed?.modifyRequest || '');
+  const requestedChanges = normalizeStringArray(record.visibleRequestedChanges);
+  const modifyRequest = sanitizeText(record.modifyRequest || '');
   // 归一化补齐检测：LLM 未输出的字段由代码用 fallback 默认值填充，供审计区分
   const normalizedFallback = {
     fieldCount: PATH_OUTPUT_FIELDS.filter((field) => !pathFieldProvided(parsed, field)).length,
@@ -197,15 +212,15 @@ function normalizeOutput(parsed: any, input: VirtualLearnerPathEvaluatorInput): 
   };
 
   return {
-    reaction: sanitizeText(parsed?.reaction) || fallback.reaction,
+    reaction: sanitizeText(record.reaction) || fallback.reaction,
     visibleRequestedChanges: requestedChanges.length
       ? requestedChanges
       : decision === 'modify' && modifyRequest
         ? [modifyRequest]
         : fallback.visibleRequestedChanges || [],
     debug: {
-      visibleSignal: sanitizeText(parsed?.debug?.visibleSignal || ''),
-      stateChangeReason: sanitizeText(parsed?.debug?.stateChangeReason || ''),
+      visibleSignal: sanitizeText(debugRecord.visibleSignal || ''),
+      stateChangeReason: sanitizeText(debugRecord.stateChangeReason || ''),
       internalDecision: decision,
       internalConfidence: clamp01(readRawConfidence(parsed), fallback.debug?.internalConfidence || 0.6),
       normalizedFallback,
@@ -267,6 +282,15 @@ function buildUserPayload(input: VirtualLearnerPathEvaluatorInput) {
   return body;
 }
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return fallback;
+}
+
 export async function virtualLearnerPathEvaluator(input: VirtualLearnerPathEvaluatorInput): Promise<SkillExecutionResult<VirtualLearnerPathEvaluatorOutput>> {
   const startTime = Date.now();
   try {
@@ -275,15 +299,15 @@ export async function virtualLearnerPathEvaluator(input: VirtualLearnerPathEvalu
       defaultSystemPrompt: VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT,
       requireActivePrompt: true,
       caller: { skillId: 'simulation-path-evaluate' },
-            buildUserPayload: (value: any) => projectSimulatorPayload(buildUserPayload(value)),
+      buildUserPayload: (value) => projectSimulatorPayload(buildUserPayload(value)),
       validateParsedOutput: (parsed) => ({
-        valid: !!safeText(parsed?.reaction),
+        valid: !!safeText(asRecord(parsed).reaction),
         failureReason: 'missing reaction'
       }),
       normalizeOutput,
       mapEnvelope: (output, _input, runtimeContract) => mapSkillOutputEnvelope(runtimeContract, output, {
         phase: 'simulation-step-completed',
-        nextState: (output as any)?.learnerState ?? null,
+        nextState: asRecord(output).learnerState ?? null,
       }),
       retryStrategy: {
         maxAttempts: 2,
@@ -303,27 +327,33 @@ export async function virtualLearnerPathEvaluator(input: VirtualLearnerPathEvalu
       };
     }
 
+    const debugPayload: NonNullable<VirtualLearnerPathEvaluatorOutput['debug']> & {
+      rawModelOutput?: string;
+      extractedJson?: string;
+      systemPromptVersion?: number;
+    } = {
+      ...(result.output.debug || {}),
+      rawModelOutput: result.debug.rawModelOutput,
+      extractedJson: result.debug.extractedJson || undefined,
+      systemPromptVersion: result.debug.systemPromptVersion || undefined,
+    };
+
     return {
       success: true,
       output: {
         ...result.output,
         runtimeEnvelope: result.runtimeEnvelope,
-        debug: {
-          ...(result.output.debug || {}),
-          rawModelOutput: result.debug.rawModelOutput,
-          extractedJson: result.debug.extractedJson || undefined,
-          systemPromptVersion: result.debug.systemPromptVersion || undefined,
-        } as any,
+        debug: debugPayload,
       },
       duration: result.debug.durationMs,
       quality: 'model',
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
       success: false,
       error: {
         code: VIRTUAL_LEARNER_PATH_EVALUATION_FAILED,
-        message: error?.message || 'Unknown error',
+        message: getErrorMessage(error, 'Unknown error'),
       },
       duration: 0,
     };

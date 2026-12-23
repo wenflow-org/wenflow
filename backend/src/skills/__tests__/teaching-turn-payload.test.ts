@@ -7,9 +7,17 @@ jest.mock('../../composers/prompt-composer', () => ({
 import fs from 'fs'
 import path from 'path'
 import yaml from 'js-yaml'
-import { teachingTurnAgentHandler, teachingTurnPromptSpec, splitConditionalRules } from '../teaching-turn'
+import { teachingTurnAgentHandler, teachingTurnPromptSpec, splitConditionalRules, type TeachingTurnInput } from '../teaching-turn'
 
 type DeclaredFieldRole = { direction: string; visibility: string; owner?: string; export?: string }
+
+const stringShape = {
+  $$typeof: Symbol.for('jest.asymmetricMatcher'),
+  asymmetricMatch: (value: unknown): boolean => typeof value === 'string' || value instanceof String,
+  toString: () => 'Any',
+  getExpectedType: () => 'string',
+  toAsymmetricMatcher: () => 'Any<String>'
+}
 
 /**
  * 读取平台层契约的 promptContract.fields，与 runtime 键对账。
@@ -17,8 +25,8 @@ type DeclaredFieldRole = { direction: string; visibility: string; owner?: string
  */
 function loadDeclaredFields(fileName: string): Record<string, DeclaredFieldRole> {
   const raw = fs.readFileSync(path.resolve(__dirname, '../../../../prompts/manifests', fileName), 'utf-8')
-  const meta = yaml.load(raw) as any
-  return (meta?.promptContract?.fields || {}) as Record<string, DeclaredFieldRole>
+  const meta = yaml.load(raw) as { promptContract?: { fields?: Record<string, DeclaredFieldRole> } } | null | undefined
+  return meta?.promptContract?.fields || {}
 }
 
 const MINIMAL_INPUT = {
@@ -69,7 +77,7 @@ describe('teaching-turn payload snapshot parity', () => {
   })
 
   it('payload contains exactly the keys the prompt input spec declares', async () => {
-    await teachingTurnAgentHandler(MINIMAL_INPUT as any)
+    await teachingTurnAgentHandler(MINIMAL_INPUT as unknown as TeachingTurnInput)
 
     expect(mockCallPrompt).toHaveBeenCalledTimes(1)
     const [spec, input] = mockCallPrompt.mock.calls[0]
@@ -90,8 +98,8 @@ describe('teaching-turn payload snapshot parity', () => {
     expect(payload).not.toHaveProperty('promptDirectives')
     // conditionalRules 的正文随 core 条款变，不进快照（逐条注入与否见 teaching-turn/__tests__/conditional-rules.test.ts）
     expect(payload).toMatchSnapshot({
-      latestLearnerMessage: expect.any(String),
-      conditionalRules: expect.any(String),
+      latestLearnerMessage: stringShape,
+      conditionalRules: stringShape,
     })
   })
 
@@ -99,7 +107,7 @@ describe('teaching-turn payload snapshot parity', () => {
     await teachingTurnAgentHandler({
       ...MINIMAL_INPUT,
       lessonPhase: { phase: 'build', label: '建构', segment: 1, segmentCount: 3, emitCheckpoint: false, directive: '讲本段' },
-    } as any)
+    } as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(input, {})
@@ -119,7 +127,7 @@ describe('teaching-turn payload snapshot parity', () => {
   })
 
   it('latestLearnerMessage picks the most recent user message', async () => {
-    await teachingTurnAgentHandler(MINIMAL_INPUT as any)
+    await teachingTurnAgentHandler(MINIMAL_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(input, {})
@@ -134,7 +142,7 @@ describe('teaching-turn payload snapshot parity', () => {
         mode: 'tutor' as const,
         checkpointVerdict: { passed: false, detail: '缺少要点：再做/手动' },
       },
-    } as any)
+    } as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(input, {})
@@ -143,7 +151,7 @@ describe('teaching-turn payload snapshot parity', () => {
   })
 
   it('fields declaration reconciles with real payload and output keys (File-as-Truth)', async () => {
-    await teachingTurnAgentHandler(MINIMAL_INPUT as any)
+    await teachingTurnAgentHandler(MINIMAL_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(input, {})
@@ -193,7 +201,7 @@ describe('teaching-turn payload snapshot parity', () => {
         supplementaryMaterial: { title: '补的材料', excerpt: '…' },
       },
     }
-    await teachingTurnAgentHandler(input as any)
+    await teachingTurnAgentHandler(input as unknown as TeachingTurnInput)
 
     const [spec, built] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(built, {})
@@ -225,7 +233,7 @@ describe('teaching-turn payload snapshot parity', () => {
   })
 
   it('buildMessages 分流：scenario/learner 并入 system 尾部，user 只留动态块（会话内缓存前缀最大化）', async () => {
-    await teachingTurnAgentHandler(MINIMAL_INPUT as any)
+    await teachingTurnAgentHandler(MINIMAL_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(input, {})
@@ -248,14 +256,57 @@ describe('teaching-turn payload snapshot parity', () => {
     expect(userParsed.knowledge).toBeDefined()
     expect(user.content).toContain('【输出契约】')
     // 历史消息夹在中间、角色映射不变
-    expect(messages.slice(1, -1).every((m: any) => m.role === 'user' || m.role === 'assistant')).toBe(true)
+    expect(messages.slice(1, -1).every((m: { role?: string }) => m.role === 'user' || m.role === 'assistant')).toBe(true)
+  })
+
+  it('buildMessages 分流深化（2026-12-13）：会话级条件规则进 system，动态条件规则、learner.liveState 与 materialVisibilityIssue 留 user', async () => {
+    const richInput = {
+      ...MINIMAL_INPUT,
+      learner: {
+        ...MINIMAL_INPUT.learner,
+        liveState: { lss: 0.4, ktl: 0.6, lf: 0.2, lsb: 0.5, recentTrend: 'stable', recommendedPacing: 'moderate', fatigueRisk: 'low' },
+      },
+      scenario: {
+        ...MINIMAL_INPUT.scenario,
+        materials: [{ title: '资料.pdf' }],
+        materialVisibilityIssue: true,
+      },
+      controls: {
+        mode: 'tutor' as const,
+        emitCheckpoint: true,
+      },
+    }
+    await teachingTurnAgentHandler(richInput as unknown as TeachingTurnInput)
+
+    const [spec, input] = mockCallPrompt.mock.calls[0]
+    const payload = spec.buildUserPayload(input, {})
+    // materialVisibilityIssue 已从 scenario 剥离到动态尾，不污染稳定 scenario
+    expect(payload.scenario).not.toHaveProperty('materialVisibilityIssue')
+    expect(payload.materialVisibilityIssue).toBe(true)
+
+    const messages = spec.buildMessages({ input, systemPrompt: 'SYSTEM', userPayload: JSON.stringify(payload) })
+    const systemContent = String(messages[0].content)
+    const userRaw = String(messages[messages.length - 1].content)
+    const userParsed = JSON.parse(userRaw.replace(/【输出契约】[\s\S]*$/, ''))
+
+    // 会话级条件规则（scenario.materials / !lessonPhase）进入 system 缓存前缀
+    expect(systemContent).toContain('【本课常驻适用规则】')
+    expect(systemContent).toContain('scenario.materials')
+    // learner.liveState 与 materialVisibilityIssue 不进 system，落在动态 user 尾
+    expect(systemContent).not.toContain('"liveState"')
+    expect(systemContent).not.toContain('"materialVisibilityIssue"')
+    expect(userParsed.learnerLiveState).toEqual(richInput.learner.liveState)
+    expect(userParsed.materialVisibilityIssue).toBe(true)
+    // 回合级动态条件规则（controls.emitCheckpoint === true）留在 user 载荷
+    expect(String(userParsed.conditionalRules || '')).toContain('出题内容与答案键')
+    expect(systemContent).not.toContain('出题内容与答案键')
   })
 
   it('buildMessages 分流可用 PAYLOAD_STABLE_PREFIX=0 关闭（回退整体载荷形态）', async () => {
     const prev = process.env.PAYLOAD_STABLE_PREFIX
     process.env.PAYLOAD_STABLE_PREFIX = '0'
     try {
-      await teachingTurnAgentHandler(MINIMAL_INPUT as any)
+      await teachingTurnAgentHandler(MINIMAL_INPUT as unknown as TeachingTurnInput)
       const [spec, input] = mockCallPrompt.mock.calls[0]
       const payload = spec.buildUserPayload(input, {})
       const messages = spec.buildMessages({ input, systemPrompt: 'SYSTEM', userPayload: JSON.stringify(payload) })
@@ -276,7 +327,7 @@ describe('teaching-turn normalizeOutput（负荷档位与默认值）', () => {
   })
 
   it('normalizeOutput defaults loadIndex 0.5 / loadBasis absent when model omits them', async () => {
-    await teachingTurnAgentHandler(MINIMAL_INPUT as any)
+    await teachingTurnAgentHandler(MINIMAL_INPUT as unknown as TeachingTurnInput)
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const normalized = spec.normalizeOutput({
@@ -292,7 +343,7 @@ describe('teaching-turn normalizeOutput（负荷档位与默认值）', () => {
   })
 
   it('normalizeOutput clamps loadIndex into 0-1 and validates loadBasis enum', async () => {
-    await teachingTurnAgentHandler(MINIMAL_INPUT as any)
+    await teachingTurnAgentHandler(MINIMAL_INPUT as unknown as TeachingTurnInput)
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const normalized = spec.normalizeOutput({
@@ -308,7 +359,7 @@ describe('teaching-turn normalizeOutput（负荷档位与默认值）', () => {
   })
 
   it('normalizeOutput keeps valid loadIndex and loadBasis from model', async () => {
-    await teachingTurnAgentHandler(MINIMAL_INPUT as any)
+    await teachingTurnAgentHandler(MINIMAL_INPUT as unknown as TeachingTurnInput)
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const normalized = spec.normalizeOutput({
@@ -352,7 +403,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   }
 
   it('LLM 判定完成（isCompletionCandidate=true）即放行，即使学生措辞与验收标准完全不同', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const normalized = spec.normalizeOutput({
@@ -373,7 +424,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('LLM 判定未完成（isCompletionCandidate=false）时保持不完成', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const normalized = spec.normalizeOutput({
@@ -391,7 +442,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：LLM 完成 + 知识点全 mastered 时允许宣布完成', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const validation = spec.validateParsedOutput({
@@ -409,7 +460,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：LLM 未完成但回复宣称完成时降级为观测（不硬拒整轮，交由下游 completionReady 裁决）', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const validation = spec.validateParsedOutput({
@@ -427,7 +478,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：回复含「已完成一半」的进度陈述但非完成候选时不判废（#163）', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const validation = spec.validateParsedOutput({
@@ -445,7 +496,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：模型自标完成候选、知识点未全 mastered 时收束语不再判废整轮（#163 拆掉 allKnowledgeMastered 硬门禁）', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     // 复现 issue 点名的「常态误伤」：课中 points 含冻结的 pending/learning 点，旧门禁几乎恒 false，
@@ -465,7 +516,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：句中推进语（非句末结论）非完成候选时不判废（#163 推进模式同样收窄）', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const validation = spec.validateParsedOutput({
@@ -483,7 +534,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：句末「进入下一环节。」推进结论降级为观测，不再硬拒整轮', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const validation = spec.validateParsedOutput({
@@ -501,7 +552,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：句末「已经完成。」非完成候选时不新判废（#163 收窄不得新增命中）', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     // 旧裸词 `/已完成/` 本就不命中「已经完成。」（已-经-完-成不连续）；收窄时若扩成 `(?:已|已经)`，
@@ -521,7 +572,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：句末「满足要求。」（不含「已」）非完成候选时降级为观测，不再硬拒', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     const validation = spec.validateParsedOutput({
@@ -539,7 +590,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：句末子步进度陈述（「已完成。」）非完成候选时不判废（#163 收窄到范围主语）', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     // 复核实测点名的误伤：句末「已完成。」是对**子步骤**最自然的进度陈述，
@@ -566,7 +617,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：带范围主语的句末收束结论降级为观测，不再硬拒整轮', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     for (const reply of ['本节已完成。', '好，这节课就到这儿，本任务已完成。', '本次课的教学目标已完成。']) {
@@ -589,7 +640,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('validateParsedOutput：课中合法进度陈述不因「完成了」措辞判废（#163 范围主语 + 句末双约束）', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
     for (const reply of ['本节课我们完成了三件事：先定标准、再筛线索、最后复盘。', '这一节内容完成度大约一半。']) {
@@ -609,7 +660,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
   })
 
   it('retryStrategy.onValidationFail：COMPLETION_MISMATCH 时把该约束显式回灌给重试（#163）', async () => {
-    await teachingTurnAgentHandler(EDITING_INPUT as any)
+    await teachingTurnAgentHandler(EDITING_INPUT as unknown as TeachingTurnInput)
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const notice = spec.retryStrategy.onValidationFail({ failureReason: 'TEACHING_TURN_REPLY_COMPLETION_MISMATCH' })

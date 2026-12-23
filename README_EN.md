@@ -65,7 +65,7 @@ Taking *"I want to understand why users make choices that look irrational, start
 
 - **Personal library (`/library`)**: upload lecture notes or books for chunking and vector indexing (Embedding + Rerank); relevant passages are retrieved and cited automatically during matching stages.
 - **Multi-model gateway & external integrations**: unified OpenAI-compatible gateway supporting Chat, Embedding, and Rerank slots, a single platform default plus user BYOK (Bring Your Own Key), structured outputs, and thinking-mode control; external integrations include web search and web fetch (System settings → Models & integrations).
-- **Admin & virtual lab console (`/admin`)**: a dedicated observability and operations console backed 100% by live APIs—covering platform overview, token cost analytics, execution traces, field flow & lineage, Prompt / Skill version A/B experiments, and the **Virtual Learner Lab** (100 on-demand golden learner cards, cross-day simulation, and an independent LLM judge).
+- **Admin & virtual lab console (`/admin`)**: a dedicated observability and operations console backed 100% by live APIs—covering platform overview, token cost analytics, execution traces, field flow & lineage, Prompt / Skill version A/B experiments, ops tools (background-job requeue/cancel and finalization retry), and the **Virtual Learner Lab** (100 on-demand golden learner cards, cross-day simulation, and an independent LLM judge).
 
 <details>
 <summary>Screenshot: Admin console (/admin) platform overview</summary>
@@ -98,7 +98,7 @@ Requirement: **Node.js >= 22.23.4** (check with `node -v`).
 # 1) Clone and install dependencies (use npm ci, not npm install)
 git clone https://github.com/wenflow-org/wenflow.git
 cd wenflow
-npm ci && npm --prefix backend ci && npm --prefix frontend ci
+npm ci && npm --prefix packages/contracts ci && npm --prefix backend ci && npm --prefix frontend ci
 
 # 2) One-command start (auto-creates backend/.env secrets, runs migrations, syncs prompts, starts services)
 npm run dev

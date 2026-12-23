@@ -39,7 +39,7 @@ function legacyArbitrateTurnPrecheck(
     lockMasteryPromotion: precheck?.masteryClaim === true,
   };
 
-  let primaryDirective = null;
+  let primaryDirective: TurnPrecheckArbitrationResult['primaryDirective'] = null;
   if (input.exitTicketVerdict || input.checkpointVerdict) {
     primaryDirective = {
       source: 'verdict' as const,
@@ -132,7 +132,7 @@ function buildCases(): Array<{ label: string; input: TurnPrecheckArbitrationInpu
               for (const lessonPhaseDirective of lessonPhaseDirectives) {
                 cases.push({
                   label: JSON.stringify({
-                    flags: precheck ? FLAG_KEYS.filter((key) => (precheck as any)[key] === true) : 'null',
+                    flags: precheck ? FLAG_KEYS.filter((key) => (precheck as unknown as Record<string, unknown>)[key] === true) : 'null',
                     baseEmitCheckpoint, hasTaskMaterial, baseMaterialVisibilityIssue,
                     verdictKind, activeHypothetical, lessonPhaseDirective,
                   }),

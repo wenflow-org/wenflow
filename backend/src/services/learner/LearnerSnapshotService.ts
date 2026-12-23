@@ -13,7 +13,7 @@ import type {
 import { learnerKnowledgeMemoryService } from './LearnerKnowledgeMemoryService';
 import { loadRecentDistressSignal } from './distress-signal';
 // 相对量判据（ACWR/form）单一真理源——把"疲劳/节奏/可加速"从绝对阈值迁到尺度无关的判据上。
-import { classifyLoad, LOAD_VERDICT_THRESHOLDS } from '../learning/learning-load-verdict';
+import { classifyLoad, classifyLoadWithSafety, isAbsoluteFatigueHigh, LOAD_VERDICT_THRESHOLDS } from '../learning/learning-load-verdict';
 // 会话 LSS 高压门槛的唯一来源（mid 的中点=6 不是高压，见 session-evaluation-scale）。
 import { SESSION_LSS_HIGH_THRESHOLD } from '../learning/session-evaluation-scale';
 
@@ -25,10 +25,10 @@ export interface LearnerSnapshotScopeInput {
   mode?: 'global' | 'path' | 'teaching';
 }
 
-function parseJsonSafe(raw: string | null | undefined): any {
+function parseJsonSafe(raw: string | null | undefined): unknown {
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw) as unknown;
   } catch {
     return null;
   }
@@ -39,8 +39,9 @@ function parseJsonSafe(raw: string | null | undefined): any {
  * 绝对阈值在 PMC 日负荷口径下失效——习惯每天多课的学习者（已适应）KTL/LF 会同步升高，
  * 但 acwr≈1（稳态）；绝对 `lf>=6` 会把他永久判成"高疲劳"。相对量尺度无关。
  */
-function deriveFatigueRisk(ktl: number, lf: number): 'low' | 'medium' | 'high' {
-  return classifyLoad({ ktl, lf }).fatigueRisk;
+export function deriveFatigueRisk(ktl: number, lf: number): 'low' | 'medium' | 'high' {
+  // 绝对疲劳安全阀 + 预警带与 ACWR 相对量并列；见 learning-load-verdict 注释（页面/快照/控制面同口径）。
+  return classifyLoadWithSafety({ ktl, lf }).fatigueRisk;
 }
 
 /**
@@ -51,14 +52,14 @@ function deriveFatigueRisk(ktl: number, lf: number): 'low' | 'medium' | 'high' {
  *   重排信号（减速/补强）各司其职。节奏只回答"该快还是该慢"。
  */
 export function derivePacing(lf: number, ktl: number): 'slow' | 'moderate' | 'fast' {
-  return classifyLoad({ ktl, lf }).pacing;
+  return classifyLoadWithSafety({ ktl, lf }).pacing;
 }
 
 /** 本节质量（**相对量判据**）：恢复良好 → strong；爬升过快 → weak；否则 mixed。 */
 function deriveSessionQuality(ktl: number, lf: number): 'strong' | 'mixed' | 'weak' {
-  const v = classifyLoad({ ktl, lf });
-  if (v.recovered) return 'strong';
+  const v = classifyLoadWithSafety({ ktl, lf });
   if (v.fatigueRisk === 'high') return 'weak';
+  if (v.recovered) return 'strong';
   return 'mixed';
 }
 
@@ -93,12 +94,15 @@ export function deriveLearningControlState(input: {
   // 那是"正在建立适应"，不是失衡（旧模型播种 ktl/lf 掩盖了这一点）。
   const lessonVerdict = classifyLoad({ ktl: lesson.ktl, lf: lesson.lf });
   const globalVerdict = classifyLoad({ ktl: dynamicState.metrics.ktl, lf: dynamicState.metrics.lf });
+  const absoluteFatigueHigh = isAbsoluteFatigueHigh(lesson.lf) || isAbsoluteFatigueHigh(dynamicState.metrics.lf);
   // 2026-11-23 复核：全局疲劳是学习者级信号，不能被「本路径这节还轻松」掩盖——并入 recover 判定
   // （与 TaskDifficultyAdjustmentService 的 fatigue_high 降档理由同口径）。
   const overloaded = lessonVerdict.fatigueRisk === 'high'
     || lessonVerdict.imbalanced
     || dynamicState.fatigueRisk === 'high'
-    || globalVerdict.fatigueRisk === 'high';
+    || dynamicState.fatigueRisk === 'medium'
+    || globalVerdict.fatigueRisk === 'high'
+    || absoluteFatigueHigh;
 
   // 单课压力大 → 课内降档/加支架。
   // LSS 是**会话级**量：只有拿到了"本节课所在路径"的状态时才成立；
@@ -281,7 +285,9 @@ export function deriveReplanSignal(input: {
   // 相对量判据（尺度无关）：全局疲劳由 ACWR 定，失衡由 form 定（imbalanced 已含"基座成熟"门，
   // 避免 PMC 爬升期新学习者 lsb 天然 <0 被误报）。
   const globalVerdict = classifyLoad({ ktl: dynamicState.metrics.ktl, lf: dynamicState.metrics.lf });
-  const fatigueHigh = globalVerdict.fatigueRisk === 'high';
+  const fatigueHigh = globalVerdict.fatigueRisk === 'high'
+    || dynamicState.fatigueRisk === 'high'
+    || isAbsoluteFatigueHigh(dynamicState.metrics.lf);
 
   if (fatigueHigh) reasonCodes.push('fatigue_high');
   if (globalVerdict.imbalanced) reasonCodes.push('lsb_negative');
@@ -689,7 +695,9 @@ export class LearnerSnapshotService {
     });
 
     const parsed = parseJsonSafe(path?.aiPromptTemplate);
-    return typeof parsed?.summary === 'string' && parsed.summary.trim() ? parsed.summary.trim() : null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const summary = (parsed as { summary?: unknown }).summary;
+    return typeof summary === 'string' && summary.trim() ? summary.trim() : null;
   }
 
   private async resolvePathUpdatedAt(learningPathId: string): Promise<string | undefined> {

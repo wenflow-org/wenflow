@@ -7,15 +7,15 @@
  *
  * 2026-12-04 用户拍板「不再预制，以加载 / 导入为主」：
  * - 内置卡库不再随启动播种，改为卡库页显式「加载卡库」
- *   （`services/virtual-lab/card-library-load.service.ts`）；
+ *   （`modules/virtual-lab/services/card-library-load.service.ts`）；
  * - 平台预置 VL 实例不再有任何同步入口（种子数据与账号已清库）。
  */
 import systemPrisma from '../config/system-database';
 import { logger } from '../utils/logger';
 import { ensureCoreAgentPrompts } from '../services/prompt-manifest/seed-core-agent-prompts';
 import { initializeAdmin } from '../services/auth/init-admin.service';
-import { bootstrapFieldRoutings, reconcileStaleFieldDefinitions } from '../services/field-routing-bootstrap.service';
-import { seedSkillModelConfigsIfEmpty } from '../services/seed-skill-model-configs';
+import { bootstrapFieldRoutings, reconcileStaleFieldDefinitions } from '../services/field-routing/field-routing-bootstrap.service';
+import { seedSkillModelConfigsIfEmpty } from '../services/skill-registry/seed-skill-model-configs';
 
 /** 启动仍应继续时返回；进入 draining 时抛错终止后续步骤 */
 export type AssertActive = () => void;

@@ -27,10 +27,12 @@ import { getPathCompletionProjection } from './goal-conversation.path-projection
 import { isConfirmableProposal } from './goal-proposal-guard';
 import { enforceClarificationGate, type GoalGateResponse } from './goal-clarification-gate';
 import learningService from './learning.service';
+import type { QuickReply } from '../../skills/goal-conversation';
 
 /** service 侧 GoalConversationOptions 的结构子集（重判链路只读 meta / systemPromptOverrides 并原样透传） */
 interface RejudgeConversationOptions {
   meta?: Record<string, number> | null;
+  idempotencyKey?: string;
   systemPromptOverrides?: {
     goalAgent?: string;
     pathAgent?: string;
@@ -48,6 +50,37 @@ interface AiTurnResponse {
   internal?: unknown;
   debug?: { attemptCount?: number } | null;
 }
+
+type RejudgeGoalConversation = {
+  [key: string]: unknown;
+  quickReplies?: Array<QuickReply | string>;
+  responseTriage?: unknown;
+};
+
+type RejudgeEnvelope = {
+  userVisible: string;
+  internal: {
+    [key: string]: unknown;
+    core?: {
+      [key: string]: unknown;
+      conversationId?: string;
+      stage?: string;
+      confidence?: number;
+      isCompleted?: boolean;
+      learningPath?: unknown;
+      hardBlocked?: boolean;
+      terminalKind?: string | null;
+    };
+    ext?: {
+      [key: string]: unknown;
+      goalConversation?: RejudgeGoalConversation;
+    };
+  };
+  runtimeEnvelope?: {
+    [key: string]: unknown;
+    businessState?: { [key: string]: unknown; phase?: string; isTerminal?: boolean };
+  } | null;
+};
 
 /**
  * service 以 `.bind(this)` 注入的私有方法集合（避免本模块反向依赖 service）。
@@ -91,10 +124,13 @@ export interface GoalConversationRejudgeDeps {
     role: string,
     content: string,
     meta?: Record<string, number> | null,
-    extra?: { quickReplies?: unknown; idempotentUserTurn?: boolean }
+    extra?: { quickReplies?: unknown; idempotentUserTurn?: boolean; idempotencyKey?: string; idempotencyAction?: string }
   ) => Promise<void>;
   getGoalExt: (internal: unknown) => { quickReplies?: unknown; confirmedProposal?: unknown };
-  updateCollectedData: (conversationId: string, aiResponse: unknown) => Promise<void>;
+  updateCollectedData: (
+    conversationId: string,
+    aiResponse: { userVisible: string; internal: unknown; runtimeEnvelope?: unknown }
+  ) => Promise<unknown>;
   buildConfirmedResult: (
     conversationId: string,
     data: Record<string, unknown>,
@@ -252,13 +288,7 @@ export async function kickPathGeneration(
   }
 
   pathOrchestrator.runGoalAsync(request, {
-    onSuccess: () => {
-      logger.info('硬规则触发：异步学习路径生成成功', { conversationId: input.conversation.id, pathId: input.pathId });
-    },
-    onError: async (pathError) => {
-      logger.error('硬规则触发：异步学习路径生成失败', { conversationId: input.conversation.id, pathId: input.pathId, error: String(pathError) });
-      await learningService.markActiveGenerationFailed(input.pathId, pathError, input.runId);
-    }
+    failureAction: { type: 'markActiveGenerationFailed', pathId: input.pathId, runId: input.runId },
   });
 }
 
@@ -284,10 +314,7 @@ export async function rejudgeHardBlockedCompletion(
   userReply: string,
   userId: string,
   options?: RejudgeConversationOptions
-  // 抽出前签名即 `Promise<any | null>`：continueConversation 的返回联合依赖这里的 any 收口
-  // （any | T = any），消费方（simulation.execution.ts 等）按宽松信封读取 internal.core.*。
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): Promise<any | null> {
+): Promise<RejudgeEnvelope | null> {
   const data = JSON.parse(conversation.collectedData || '{}');
   const storedTriage = resolveResponseTriageFromCollectedData(data);
   if (!isHardBlockResponseTriage(storedTriage, data.understanding)) {
@@ -303,7 +330,11 @@ export async function rejudgeHardBlockedCompletion(
   // 用户补充说明**先落库再调模型**（#160：落库与调用解耦，callAI 非结构化失败也不丢这一轮输入）。
   // 本条已在历史里，故 callAI 侧传 excludeTrailingUserInput 把它剔出上下文，避免重复喂入；
   // 失败重试由 saveMessage 的回合级幂等（pendingUserTurn）护栏挡住重复写入。
-  await deps.saveMessage(conversation.id, 'user', userReply, options?.meta, { idempotentUserTurn: true });
+  await deps.saveMessage(conversation.id, 'user', userReply, options?.meta, {
+    idempotentUserTurn: true,
+    ...(options?.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+    idempotencyAction: 'reply'
+  });
 
   const aiResponse = (await deps.callAI(conversation.id, userReply, false, userId, options, {
     excludeTrailingUserInput: true
@@ -350,7 +381,7 @@ export async function rejudgeHardBlockedCompletion(
             canStartLearning: boundPath.canStartLearning,
           }
         : null
-    );
+    ) as RejudgeEnvelope;
   }
 
   const rejudgedTriage = resolveResponseTriageFromCollectedData(latestData)
@@ -411,7 +442,7 @@ export async function rejudgeHardBlockedCompletion(
   }
 
   // 补充说明不是确认。只有本轮产出的可用提案能进入下一次确认，旧目标的提案应失效。
-  const goalExt = deps.getGoalExt(responseWithConversationId.internal);
+  const goalExt = deps.getGoalExt(responseWithConversationId.internal) as RejudgeGoalConversation;
   const proposal = isConfirmableProposal(goalExt.confirmedProposal) ? goalExt.confirmedProposal : null;
   const stage = proposal ? 'proposing' : 'understanding';
   await deps.updateConversationLifecycle(conversation.id, stage, {

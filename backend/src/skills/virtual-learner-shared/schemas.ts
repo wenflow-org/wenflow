@@ -94,6 +94,29 @@ export interface VirtualLearnerStoryProblemKnowledge {
   hiddenGaps?: string[];
 }
 
+export interface VirtualLearnerGoalSeed {
+  domain?: string;
+  goalType?: 'problem_driven' | 'foundation_building' | 'project_based' | 'exam_prep' | 'interest_exploration' | null;
+  surfaceGoal?: string;
+  realProblem?: string;
+  primaryBlockType?: string | null;
+  recurrence?: string | null;
+  blockTypeEvidence?: string | null;
+  motivation?: string;
+  urgencyHint?: string;
+  constraints?: string[];
+  expectedOutcome?: string;
+  [key: string]: unknown;
+}
+
+export interface VirtualLearnerDisclosurePlan {
+  opening?: string;
+  revelationTriggers?: string[];
+  resistancePoints?: string[];
+  idealProbe?: string;
+  [key: string]: unknown;
+}
+
 export interface VirtualLearnerStory {
   id?: string;
   title?: string;
@@ -107,8 +130,8 @@ export interface VirtualLearnerStory {
   misdiagnosis?: string;
   behaviorHooks?: string[];
   problemKnowledge?: VirtualLearnerStoryProblemKnowledge;
-  goalSeed?: any;
-  disclosurePlan?: any;
+  goalSeed?: VirtualLearnerGoalSeed;
+  disclosurePlan?: VirtualLearnerDisclosurePlan;
   /**
    * WARNING：本声明已失真（2026-11-22 字段联动审查）。运行时 story.sourceType 的实际词表是
    * scenario-designer 产出的**问题来源**枚举 'work | life | study | self_management'（见

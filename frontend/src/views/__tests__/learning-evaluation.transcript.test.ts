@@ -2,7 +2,8 @@
  * LearningEvaluationPage（当堂对话折叠）回归测试：
  * 2026-11-06 走查改为**默认整块折叠**（此前默认铺开最近两条）：用户进报告是看总结的，
  * 不是把聊天记录再读一遍；长讲解一条就几百字，底部模块仍然占掉小半屏。
- * 展开/收起可切换，且导出图片/打印前会临时全展开（导出的报告不能缺内容）。
+ * 展开/收起可切换，且导出图片/打印前会临时全展开（导出的报告不能缺内容）；
+ * 展开长报告超出单张 canvas 上限时，图片版退回摘要图并带说明（2026-12-16 按钮级走查）。
  * 数量只出现在卡头统计 Pill（「N 条对话 / 小测 N 道」），按钮只讲展开/收起
  * （2026-11-28 文案查重：按钮不再复读 Pill 的数字；历史上「47 条消息 / 展开 54 条」
  * 的双计数错位也因此结构上不可能再出现）。
@@ -10,6 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import LearningEvaluationPage from '../LearningEvaluationPage.vue';
+import { toast } from '@/utils/toast';
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { taskId: 't1', sessionId: 's1' } }),
@@ -81,6 +83,9 @@ describe('LearningEvaluationPage 当堂对话折叠', () => {
   beforeEach(() => {
     getSessionDetailMock.mockReset();
     getSessionDetailMock.mockResolvedValue(detail);
+    html2canvasMock.mockReset();
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
   });
 
   it('默认整块折叠：一条都不渲染，只留标题行与展开入口', async () => {
@@ -238,6 +243,72 @@ describe('LearningEvaluationPage 当堂对话折叠', () => {
 
     expect(itemsAtExport).toBe(5);
     expect(w.findAll('.evaluation-transcript-item').length, '导出后回到折叠态').toBe(0);
+  });
+
+  it('长报告展开超出 canvas 上限：图片版折叠回看并带说明，导出后恢复折叠态', async () => {
+    const w = await mountReady();
+    const shell = w.find('.evaluation-shell').element as HTMLElement;
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    let itemsAtExport = -1;
+    let noteAtExport = '';
+    html2canvasMock.mockImplementation(async () => {
+      itemsAtExport = w.findAll('.evaluation-transcript-item').length;
+      noteAtExport = w.find('.evaluation-export-note').text();
+      return { toDataURL: () => `data:image/png;base64,${'A'.repeat(100)}` };
+    });
+    // jsdom 没有布局：用取决于对话是否展开的 scrollHeight 模拟展开后 66,385px 的长报告
+    Object.defineProperty(shell, 'scrollHeight', {
+      configurable: true,
+      get: () => (w.findAll('.evaluation-transcript-item').length > 0 ? 70000 : 3000)
+    });
+    Object.defineProperty(shell, 'scrollWidth', { configurable: true, get: () => 1500 });
+
+    await w.find('.evaluation-head__actions .btn-ghost').trigger('click');
+    await flushPromises();
+    anchorClick.mockRestore();
+
+    expect(itemsAtExport, '超限时图片不展开长回看').toBe(0);
+    expect(noteAtExport).toContain('图片版仅导出报告摘要');
+    expect(noteAtExport).toContain('打印或另存为 PDF');
+    expect(w.find('.evaluation-export-note').exists()).toBe(false);
+    expect(w.findAll('.evaluation-transcript-item').length).toBe(0);
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('报告较长'));
+  });
+
+  it('用户原本已展开长回看：导出临时折叠并在完成后恢复展开', async () => {
+    const w = await mountReady();
+    await w.find('.evaluation-transcript-toggle').trigger('click');
+    const shell = w.find('.evaluation-shell').element as HTMLElement;
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    html2canvasMock.mockImplementation(async () => ({ toDataURL: () => 'data:image/png;base64,AAAA' }));
+    Object.defineProperty(shell, 'scrollHeight', {
+      configurable: true,
+      get: () => (w.findAll('.evaluation-transcript-item').length > 0 ? 70000 : 3000)
+    });
+    Object.defineProperty(shell, 'scrollWidth', { configurable: true, get: () => 1500 });
+
+    await w.find('.evaluation-head__actions .btn-ghost').trigger('click');
+    await flushPromises();
+    anchorClick.mockRestore();
+
+    expect(w.findAll('.evaluation-transcript-item').length, '用户原本的展开态要还原').toBe(5);
+    expect(w.find('.evaluation-transcript-toggle').text()).toContain('收起对话');
+  });
+
+  it('canvas 返回空 data URL 时报错，不下载也不提示成功', async () => {
+    const w = await mountReady();
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    html2canvasMock.mockResolvedValue({ toDataURL: () => 'data:,' });
+
+    await w.find('.evaluation-head__actions .btn-ghost').trigger('click');
+    await flushPromises();
+    anchorClick.mockRestore();
+
+    expect(anchorClick).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('打印或另存为 PDF'));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(w.findAll('.evaluation-transcript-item').length).toBe(0);
+    expect(w.find('.evaluation-export-note').exists()).toBe(false);
   });
 
   it('小测按 submittedAt 编进时间线（2026-11-04：此前评估页完全不回放小测）', async () => {

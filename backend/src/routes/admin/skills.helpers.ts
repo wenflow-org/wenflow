@@ -1,21 +1,20 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Router, Request, Response } from 'express';
 import { getGateway } from '../../gateway';
 import { APIRouter } from '../../gateway/api-gateway/router';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
-import { AgentConfigService } from '../../services/agentConfig.service';
-import { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } from '../../services/agent-manifest.service';
+import { AgentConfigService } from '../../services/agents/agent-config.service';
+import { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } from '../../services/agents/agent-manifest.service';
 import {
   getUnifiedSkillStats,
   getSkillSampleInput,
   resolveEffectiveSkillRuntimeConfig,
   toLegacySkillRuntimeStats,
   type SkillStatsRange,
-} from '../../services/skill-runtime-contract.service';
+} from '../../services/skill-registry/skill-runtime-contract.service';
 import { STAGE_DESIGNER_PROMPT } from '../../skills/path-task-design';
 import { buildThinkingPolicy, type ReasoningEffort, type ThinkingMode } from '../../gateway/api-gateway/thinking-policy';
 import { validateExternalUrl } from '../../utils/safe-http';
-import { GLOBAL_DEFAULT_MAX_TOKENS } from '../../services/resolve-llm-call-params';
+import { GLOBAL_DEFAULT_MAX_TOKENS } from '../../services/agents/resolve-llm-call-params';
 import { ADAPTIVE_GUIDANCE_COPY_PROMPT } from '../../skills/profile-adaptive-copy';
 import { VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT } from '../../skills/simulation-persona-designer';
 import { VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT } from '../../skills/simulation-scenario-designer';
@@ -24,10 +23,8 @@ import { VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT } from '../../skills/simulation-p
 import { VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT } from '../../skills/simulation-learn-turn';
 import { VIRTUAL_LEARNER_REFEREE_PROMPT } from '../../skills/simulation-referee';
 import { VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT } from '../../skills/simulation-actor-audit';
-import { GOAL_UNDERSTANDING_COMPOSER_PROMPT } from '../../skills/goal-understanding-composer';
-import { ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT } from '../../skills/acceptance-evidence-evaluator';
-import { checkSkillsReadinessFromSystemDb } from '../../services/skills-readiness.service';
-import { analyzeW2, isRetiredSkill } from '../../services/skills-readiness.service';
+import { checkSkillsReadinessFromSystemDb } from '../../services/skill-registry/skills-readiness.service';
+import { analyzeW2, isRetiredSkill } from '../../services/skill-registry/skills-readiness.service';
 import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
 import { getSkillCompletion } from '../../services/skill-registry/skill-completion.service';
 import { listSkillRegistrationNames } from '../../services/skill-registry/skill-registration.service';
@@ -37,16 +34,16 @@ import {
   listActiveAgentPromptAgentIds,
   listActiveAgentPrompts,
   pickActivePromptPerAgent,
-} from '../../services/agent-prompt.service';
+} from '../../services/agents/agent-prompt.service';
 import {
   scaffoldSkill,
   getScaffoldMeta,
   ScaffoldInputError,
   ScaffoldConflictError,
 } from '../../services/skill-registry/skill-scaffold.service';
-import { listRawManifestEntries } from '../../services/agent-manifest.service';
+import { listRawManifestEntries } from '../../services/agents/agent-manifest.service';
 import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
-import { writeNodeConfigChangeToSystemDb } from '../../services/node-config-change-audit';
+import { writeNodeConfigChangeToSystemDb } from '../../services/platform/node-config-change-audit';
 
 
 export const SKILL_FALLBACK_PROMPTS: Record<string, string> = {
@@ -59,8 +56,6 @@ export const SKILL_FALLBACK_PROMPTS: Record<string, string> = {
   'simulation-learn-turn': VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT,
   'simulation-referee': VIRTUAL_LEARNER_REFEREE_PROMPT,
   'simulation-actor-audit': VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT,
-  'goal-understanding-composer': GOAL_UNDERSTANDING_COMPOSER_PROMPT,
-  'acceptance-evidence-evaluator': ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT,
 };
 
 export type SkillRuntimeStats = {
@@ -68,6 +63,12 @@ export type SkillRuntimeStats = {
   successRate: number;
   avgLatency: number;
   lastCalledAt: Date | null;
+  /** 统计来源（前端据此决定「查看失败记录」是否有执行层记录可跳） */
+  source: 'prompt_call_logs' | 'agent_call_logs' | 'none';
+  /** 被成功率口径剔除的调用数（与 callCount 同源同窗）：调用方中止 / 上游失败。
+      前端据此写出「原始 N = 有效 M + 调用方中止 K」，不改成功率语义。 */
+  excludedCallerAbort: number;
+  excludedUpstream: number;
 };
 
 export function emptyRuntimeStats(): SkillRuntimeStats {
@@ -76,6 +77,9 @@ export function emptyRuntimeStats(): SkillRuntimeStats {
     successRate: 1,
     avgLatency: 0,
     lastCalledAt: null,
+    source: 'none',
+    excludedCallerAbort: 0,
+    excludedUpstream: 0,
   };
 }
 
@@ -98,7 +102,19 @@ export function normalizePromptText(value: string | null | undefined): string {
     : '';
 }
 
-export function buildGeneratedSkillPrompt(skill: any, name: string): string {
+type GeneratedSkillDefinition = {
+  displayName?: string;
+  name?: string;
+  description?: string;
+  capabilities?: string[];
+  inputSchema?: unknown;
+  outputSchema?: unknown;
+};
+
+export function buildGeneratedSkillPrompt(
+  skill: { definition?: GeneratedSkillDefinition } | null | undefined,
+  name: string
+): string {
   const definition = skill?.definition || {};
   const capabilities = Array.isArray(definition.capabilities) && definition.capabilities.length
     ? definition.capabilities.join('、')

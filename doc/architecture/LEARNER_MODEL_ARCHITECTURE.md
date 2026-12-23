@@ -1,6 +1,7 @@
 # 学习者模型架构设计
 
-> 📌 类型：活规范（定义学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径）｜索引见 [doc/README.md](../README.md)。
+> 类型：活规范（定义学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径）｜索引见 [doc/README.md](../README.md)。
+> 摘要：学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径的架构定义。
 >
 > **文档分工**：本文聚焦**数据契约、信号作用域、快照与投影架构**（what / where）；状态融合、诊断层、`profile-state-review`、BKT、难度裁决与校准闭环见 [`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md)；概念身份与图谱物化细节见 [`KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md`](./KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md)。
 
@@ -59,7 +60,7 @@
 
 只有当出现以下任一需求时，才值得把刷新扩展成多子 Agent 的编排链：多个子 Agent 共同产出快照、刷新成为明显的多阶段流程、存在高成本异步批量重算、需要失败重试 / 阶段日志 / 后台运行状态管理。
 
-### 当前形态
+### 3.1 当前形态
 
 - 对外：`profile-learner-model`
 - 对内：若干 deterministic service
@@ -495,7 +496,7 @@ admin v1 优先做：
 
 #### 1. Learner Models 列表页
 
-实现于 `frontend/src/views/admin-redesign/LearnerCenter.vue`。
+实现于 `frontend/src/views/admin/LearnerCenter.vue`。
 
 展示：
 
@@ -512,7 +513,7 @@ admin v1 优先做：
 
 #### 2. Learner Model 详情页
 
-实现于 `frontend/src/views/admin-redesign/LearnerDetail.vue`。
+实现于 `frontend/src/views/admin/LearnerDetail.vue`。
 
 tab：
 
@@ -606,7 +607,7 @@ query：
 
 ## 14. 文件落点
 
-### 后端 Agent
+### 14.1 后端 Agent
 
 - `backend/src/agents/profile-learner-model-agent/index.ts`
 - `backend/src/agents/profile-learner-model-agent/definition.ts`
@@ -615,27 +616,27 @@ query：
 - `backend/src/agents/profile-learner-model-agent/profile-aggregator.helpers.ts`
 - `backend/src/agents/profile-learner-model-agent/personalization.ts`
 
-### 后端 Service
+### 14.2 后端 Service
 
 - `backend/src/services/learner/LearnerSnapshotService.ts`
 - `backend/src/services/learner/LearnerKnowledgeMemoryService.ts`
 - `backend/src/services/learner/LearnerProjectionService.ts`
 - `backend/src/services/learner/LearnerSnapshotRefreshService.ts`
 
-### Teaching 接入
+### 14.3 Teaching 接入
 
 - `backend/src/services/ai-teaching/TeachingContextBuilder.ts`
 - `backend/src/services/ai-teaching/AITeachingCoordinator.ts`
 - `backend/src/skills/teaching-turn/`
 
-### Admin API
+### 14.4 Admin API
 
 - `backend/src/routes/admin/profile-learner-models.ts`（前端路由 `/admin/learner-state`）
 
-### Admin 前端
+### 14.5 Admin 前端
 
-- `frontend/src/views/admin-redesign/LearnerCenter.vue`
-- `frontend/src/views/admin-redesign/LearnerDetail.vue`
+- `frontend/src/views/admin/LearnerCenter.vue`
+- `frontend/src/views/admin/LearnerDetail.vue`
 - `frontend/src/api/adminApi.ts`
 - `frontend/src/router/index.ts`
 
@@ -652,3 +653,11 @@ replan 消费：milestone/path replan 从 learner memory 读状态，而不是�
 3. 学习者模型主链 orchestrator 已在编排层注册（id `profile-agent`、`managedByCode: true`；链路 `profile-learner-model` → `profile-lesson-enrich` → `LearnerSnapshotRefreshService`）。
 4. learner snapshot 采用“事件刷新 + 按需读取”模型。
 5. admin v1 只做“只读 + 重算”，不做人工编辑。
+
+---
+
+## 相关文档
+
+- [LEARNER_STATE_AND_EVALUATION.md](./LEARNER_STATE_AND_EVALUATION.md)：学习者维度判别、状态融合、LLM 诊断层、可配置 BKT、难度裁决与校准闭环的现行架构
+- [KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md](./KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md)：概念身份注册表、概念边表与调控接入的现行规则
+- [设计文档索引](../README.md)：全量文档导航与格式约定

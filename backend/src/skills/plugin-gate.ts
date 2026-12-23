@@ -7,7 +7,7 @@
  * 两个分发点都调用它，新增成员 Skill 或新增入口都不会漏判。
  */
 import { pluginIdOfSkill, pluginNameOf } from '../config/plugin-catalog';
-import { getPluginStates } from '../services/plugin-states.service';
+import { getPluginStates } from '../services/plugins/plugin-states.service';
 
 /** Skill 所属插件被停用时抛错；未登记插件的 Skill 直接放行。 */
 export async function assertSkillPluginEnabled(skillId: string): Promise<void> {

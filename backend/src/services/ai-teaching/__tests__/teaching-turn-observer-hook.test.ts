@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * teaching-observer 的引擎接线（2026-11-30 shadow 双写）：
  * 回合观测只能在 `commitTurnState` **成功之后**入队，且入队是同步的（调用方不 await）。
@@ -7,6 +6,9 @@
  * - 提交成功 → 恰好一次，参数是本轮真实载荷：revision = 提交前 + 1、历史 = 提交前消息
  * - 恢复续讲 / 检查点作答回合把各自的标记带给服务，由服务决定跳过
  */
+
+// 真实 processStudentMessage 多回合链路；单条 2–6s，默认 10s 在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn();
 const mockCommitTurnState = jest.fn();
 const mockReleaseOperation = jest.fn();
@@ -82,7 +84,7 @@ jest.mock('../../memory/memory-trace.service', () => ({
 jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
 }))
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
 }))
 jest.mock('../TeachingOperationLeaseGuard', () => ({

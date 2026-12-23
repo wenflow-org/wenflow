@@ -1,15 +1,15 @@
 jest.mock('../../../middleware/auth.middleware', () => ({
-  authMiddleware: (req: any, _res: any, next: any) => {
+  authMiddleware: (req: { user?: unknown }, _res: unknown, next: () => void) => {
     req.user = { userId: 'admin-1', email: 'admin@example.com', isAdmin: true, sessionType: 'admin' };
     next();
   },
 }));
 
-jest.mock('../../../services/admin-access.service', () => ({
+jest.mock('../../../services/admin/admin-access.service', () => ({
   checkIsAdmin: jest.fn(async () => true),
 }));
 
-jest.mock('../../../services/audit-log.service', () => ({
+jest.mock('../../../services/platform/audit-log.service', () => ({
   createAuditLog: jest.fn(async () => undefined),
 }));
 
@@ -20,7 +20,7 @@ jest.mock('../../../utils/logger', () => ({
 /* 2026-12-05 口径走查：导出改为按注释落地 buildRealUserWhere（排除虚拟+测试），
    mock 同步换名——原 mock 只有 buildNonVirtualUserWhere，改口径后解得 undefined → 500。 */
 jest.mock('../../../utils/test-account', () => ({
-  buildRealUserWhere: jest.fn(async (extra: any) => ({ ...extra })),
+  buildRealUserWhere: jest.fn(async (extra: Record<string, unknown>) => ({ ...extra })),
 }));
 
 jest.mock('../../../services/admin/export.repo', () => ({
@@ -34,14 +34,23 @@ jest.mock('../../../services/admin/export.repo', () => ({
 
 import express from 'express';
 import exportRouter from '../export';
-import { createAuditLog } from '../../../services/audit-log.service';
+import { createAuditLog } from '../../../services/platform/audit-log.service';
 
 function getRouteHandler(path: string) {
-  const layer = (exportRouter as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.get
+  const stack = (exportRouter as unknown as {
+    stack: Array<{
+      route?: {
+        path?: string;
+        methods?: { get?: boolean };
+        stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+      };
+    }>;
+  }).stack;
+  const layer = stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.get
   );
-  if (!layer) throw new Error(`Route not found: GET ${path}`);
-  const handlers = layer.route.stack.map((s: any) => s.handle);
+  if (!layer?.route) throw new Error(`Route not found: GET ${path}`);
+  const handlers = layer.route.stack.map((s) => s.handle);
   return handlers[handlers.length - 1];
 }
 
@@ -81,7 +90,7 @@ describe('admin export 敏感导出审计闭环', () => {
     ['/goal-conversations', 'goal-conversation'],
   ])('GET %s 写入 export-data 审计日志（targetType=%s）', async (routePath, expectedTargetType) => {
     const handler = getRouteHandler(routePath);
-    const req: any = {
+    const req = {
       method: 'GET',
       originalUrl: `/api/admin/export${routePath}`,
       query: {},
@@ -109,7 +118,7 @@ describe('admin export 敏感导出审计闭环', () => {
 
   it('GET /audit-logs 豁免导出审计以避免自激循环', async () => {
     const handler = getRouteHandler('/audit-logs');
-    const req: any = {
+    const req = {
       method: 'GET',
       originalUrl: '/api/admin/export/audit-logs',
       query: {},

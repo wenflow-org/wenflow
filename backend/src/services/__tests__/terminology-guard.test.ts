@@ -15,7 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-const ADMIN_REDESIGN_DIR = path.resolve(__dirname, '../../../../frontend/src/views/admin-redesign');
+const ADMIN_REDESIGN_DIR = path.resolve(__dirname, '../../../../frontend/src/views/admin');
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 /** 读取 admin-redesign 下相对路径文件（正斜杠） */
@@ -48,8 +48,8 @@ describe('前端术语单源守卫（阶段 1D）', () => {
     const expected: Array<[string, string]> = [
       ["driftContract: '不一致'", '主叫法（文件↔DB）'],
       ["driftContractQualified: '文件与线上不一致'", '限定词（编排契约↔线上）'],
-      ["driftHash: '编译产物不一致'", '编译产物不一致（W4 哈希）'],
-      ["driftHashQualified: '哈希不一致'", '哈希不一致限定词'],
+      ["driftHash: '哈希不一致'", 'W4 两方哈希不一致'],
+      ["driftHashQualified: 'W4 哈希不一致'", 'W4 哈希不一致限定词'],
       ["driftRuntime: '运行时不一致'", '运行时不一致（遥测）'],
       ["driftTab: '不一致与审计'", '不一致与审计 tab'],
       ["syncToDb: '同步到 DB'", '同步按钮（文件→DB 生效动作）'],
@@ -80,13 +80,16 @@ describe('前端术语单源守卫（阶段 1D）', () => {
       'ExecLogs.vue',
       'HealthCenter.vue',
       // Overview.vue → live.ts（2026-10-01）：总览的健康族文案单源消费点移至数据组装层
-      'live.ts',
+      // 2026-12-14：live.ts 拆成 views/admin/live/*，总览组装落在 live/overview.ts
+      'live/overview.ts',
       // 2026-12-02：Orchestrator.vue 不再直接渲染同步/不一致族按钮，改为跳转健康中心查看漂移
       // 2026-12-01：FieldRoutingTable 只保留只读流向表（不再展示同步/不一致族文案）；
       // SkillFieldRouting / FieldAddWizard 已随契约编辑视图一起下线，不再登记。
     ];
     for (const file of mustImport) {
-      expect(read(file)).toContain("from './terms'");
+      // 拆分后消费点可能位于子目录（live/overview.ts → ../terms），断言「直接 import terms」
+      // 而不是固定相对深度。
+      expect(read(file)).toMatch(/from '(?:\.\.\/|\.\/)terms'/);
     }
     // 2026-11-04：SkillDetail 的失败行重构为 failureText（错误类别人话 → 错误码字典 → 执行失败），
     // 该函数由 sdp-shared 承接、与试跑页共用，SkillDetail.vue 不再直接出现 "from './terms'"。

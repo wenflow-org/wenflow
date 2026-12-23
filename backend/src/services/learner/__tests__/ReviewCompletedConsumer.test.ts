@@ -40,14 +40,14 @@ jest.mock('../../../skills/degradation-telemetry', () => ({
 
 // M-15：实例模拟钟解析在消费者测试里整体 mock（真实实现会连带拉起 settings/repo 依赖）
 const mockResolveUserSimulatedNow = jest.fn()
-jest.mock('../../../services/virtual-lab/simulation-clock-resolver', () => ({
+jest.mock('../../../core/simulation-clock-resolver', () => ({
   __esModule: true,
   resolveUserSimulatedNow: (...args: unknown[]) => mockResolveUserSimulatedNow(...args),
 }))
 
 import { mapReviewStatusToRating, ReviewCompletedConsumer } from '../ReviewCompletedConsumer'
 import { createDomainEvent } from '../../../events/contracts'
-import { getSimulatedAsOf, runWithSimulatedClock } from '../../../services/virtual-lab/simulation-clock-context'
+import { getSimulatedAsOf, runWithSimulatedClock } from '../../../core/clock'
 
 describe('mapReviewStatusToRating（复习结果 → FSRS 语义评分映射）', () => {
   it('mastered 满进度 → easy + 0.9', () => {
@@ -167,9 +167,22 @@ describe('ReviewCompletedConsumer 稳定键去重', () => {
     expect(tx.learner_evidence.create).toHaveBeenCalledTimes(1)
     expect(tx.memory_traces.upsert).toHaveBeenCalledTimes(1)
     expect(tx.learner_evidence.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ evidenceKey: 'review:result:光合作用', sessionId: 'ts-1' }) })
+      expect.objectContaining({ data: expect.objectContaining({ evidenceKey: 'review:result:光合作用', sessionId: 'ts-1', pathId: 'path-1' }) })
     )
     expect(tx.domain_event_inbox.create).toHaveBeenCalledTimes(1)
+  })
+
+  // B1 / P1-10：learner_evidence.pathId 必须与 memory_traces.pathId 同源（事务内从同一
+  // sessionPathId 写入）。概念归并的 attachOriginPaths 按 learner_evidence.pathId 取
+  // 归属路径标题（pathTitles）；此前证据行不带 pathId，归属路径永远为空。
+  it('learner_evidence.pathId 与 memory_traces.pathId 同源（会话所属路径）', async () => {
+    await new ReviewCompletedConsumer().handle(event('evt-path', 1_700_000_000_000))
+
+    const evidenceData = tx.learner_evidence.create.mock.calls[0][0].data
+    const traceCreate = tx.memory_traces.upsert.mock.calls[0][0].create
+    expect(evidenceData.pathId).toBe('path-1')
+    expect(traceCreate.pathId).toBe('path-1')
+    expect(evidenceData.sessionId).toBe('ts-1')
   })
 
   it('FSRS 调度基准 = 事件 occurredAt 而非处理时刻（C4 时钟漏点：模拟日历下 dueAt 不漂移）', async () => {
@@ -477,6 +490,7 @@ describe('ReviewCompletedConsumer memory 投影写入（B2）', () => {
     memory_traces: {
       findUnique: jest.fn().mockResolvedValue(null),
       upsert: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
       findMany: jest.fn().mockResolvedValue([
         {
           conceptKey: '光合作用', label: '光合作用', masteryScore: 0.5, stability: 'fragile',
@@ -699,6 +713,7 @@ describe('ReviewCompletedConsumer 模拟钟绑定（M-15）', () => {
         return {}
       }),
       findMany: jest.fn().mockResolvedValue([{ conceptKey: '光合作用' }]),
+      update: jest.fn().mockResolvedValue({}),
       count: jest.fn().mockResolvedValue(1),
     },
     learner_projections: { upsert: jest.fn().mockResolvedValue({}) },

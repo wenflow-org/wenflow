@@ -1,6 +1,7 @@
 # Goal 与 Path 的澄清契约
 
-> 📌 类型：活规范（澄清契约的字段、服务端门控与 Path 消费方式；提示词细则以 [`goal-conversation.yaml`](../../prompts/core/goal-conversation.yaml)、[`path-planning.yaml`](../../prompts/core/path-planning.yaml) 为准）｜索引见 [doc/README.md](../README.md)。
+> 类型：活规范（澄清契约的字段、服务端门控与 Path 消费方式；提示词细则以 [`goal-conversation.yaml`](../../prompts/core/goal-conversation.yaml)、[`path-planning.yaml`](../../prompts/core/path-planning.yaml) 为准）｜索引见 [doc/README.md](../README.md)。
+> 摘要：Goal 与 Path 的澄清契约：字段定义、服务端门控与 Path 对契约的消费方式。
 
 ## 0. 一句话结论
 
@@ -468,3 +469,11 @@ Path 的三块基础设施直接消费澄清契约：RPKT 前提递归、CLT 负
 | Path 生成 | `backend/src/services/learning/generation/path-generation.core.ts` | `assertClarificationRationalesReadyForPersistence`：落库前硬阻断 |
 | Skill | `backend/src/skills/path-planning/index.ts` | 输出校验时审计 rationale，缺失即带反馈重试一次 |
 | 测试 | `goal-clarification-contract.test.ts`、`goal-clarification-gate.test.ts`、`path-generation.rationale.test.ts` | 门控语义、改写行为、rationale 两级防线 |
+
+---
+
+## 相关文档
+
+- [PATH_PRODUCTION_REPLAN_CONTRACT.md](./PATH_PRODUCTION_REPLAN_CONTRACT.md)：路径生产与 replan / regenerate 重调的输入输出约定、重调模式与拦截规则
+- [LEARNER_MODEL_ARCHITECTURE.md](./LEARNER_MODEL_ARCHITECTURE.md)：定义学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径
+- [设计文档索引](../README.md)：全量文档导航与格式约定

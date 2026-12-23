@@ -33,7 +33,7 @@ jest.mock('../../services/learning/goal-conversation.service', () => ({ __esModu
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../path.coordinator', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({ __esModule: true, default: {} }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: jest.fn(),
   virtualLearnerGoalDialogueSimulatorDefinition: {},
@@ -49,7 +49,7 @@ jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 import { runWithContext } from '../../gateway/api-gateway/context'
 
 interface ProfileRow {

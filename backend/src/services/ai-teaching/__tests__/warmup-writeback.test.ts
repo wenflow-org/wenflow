@@ -17,6 +17,15 @@ jest.mock('../../../utils/logger', () => ({
 }))
 
 import { applyWarmupExtractionForSession } from '../warmup-writeback'
+import type { TeachingSessionRecord } from '../TeachingSessionRepository'
+
+interface ReviewCompletedEvent {
+  type: string
+  occurredAt: Date
+  data: {
+    reviewItems: Array<{ conceptKey: string; label: string | null; rating: string }>
+  }
+}
 
 const sessionWith = (items: unknown[]) => ({
   id: 's1',
@@ -24,7 +33,7 @@ const sessionWith = (items: unknown[]) => ({
   mode: 'teaching',
   messages: [],
   teachingState: { sessionArtifacts: { memoryWarmup: { items } } },
-}) as any
+}) as unknown as TeachingSessionRecord
 
 describe('applyWarmupExtractionForSession（温故结果回写记忆引擎）', () => {
   beforeEach(() => jest.clearAllMocks())
@@ -35,10 +44,11 @@ describe('applyWarmupExtractionForSession（温故结果回写记忆引擎）', 
     ]))
 
     expect(mockEnqueue).toHaveBeenCalledTimes(1)
-    const event = mockEnqueue.mock.calls[0][1] as any
+    const event = mockEnqueue.mock.calls[0][1] as ReviewCompletedEvent
     expect(event.type).toBe('review:completed')
     expect(event.data.reviewItems).toHaveLength(1)
-    expect(event.data.reviewItems[0]).toMatchObject({ conceptKey: 'c1', rating: expect.any(String) })
+    expect(event.data.reviewItems[0]).toMatchObject({ conceptKey: 'c1' })
+    expect(typeof event.data.reviewItems[0].rating).toBe('string')
   })
 
   it('温故计划为空 → 不入队（不产生空事件）', async () => {
@@ -51,7 +61,7 @@ describe('applyWarmupExtractionForSession（温故结果回写记忆引擎）', 
       { conceptKey: 'c1', label: '概念一', outcome: { status: 'mastered', progress: 100 } },
     ]))
 
-    const event = mockEnqueue.mock.calls[0][1] as any
+    const event = mockEnqueue.mock.calls[0][1] as ReviewCompletedEvent
     // createDomainEvent 的兜底是 new Date()；修复后必须显式传 simulatedNowOr()——
     // 断言「字段存在」即可钉死契约（真机 VL 验证由 measurement-verify 长程跑批覆盖）
     expect(event.occurredAt).toBeInstanceOf(Date)

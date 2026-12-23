@@ -67,7 +67,7 @@ jest.mock('../../services/learning/goal-conversation.service', () => ({
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../path.coordinator', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({ __esModule: true, default: {} }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: mockExecuteSkill,
   virtualLearnerGoalDialogueSimulatorDefinition: { id: 'goal-simulator' },
@@ -79,7 +79,7 @@ jest.mock('../../skills/virtual-learner-shared', () => ({
 }))
 jest.mock('../../skills/teaching-wrapup', () => ({ sessionWrapupAgent: { generate: jest.fn() } }))
 jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoalPathVisibleSummary: jest.fn() }))
-jest.mock('../../virtual-lab/learner-memory', () => ({
+jest.mock('../../modules/virtual-lab/learner-memory', () => ({
   buildLearnerMemorySnapshot: jest.fn(async () => null),
   recordCompletedArtifact: jest.fn(),
   writeProfileConceptsAfterLesson: jest.fn()
@@ -88,7 +88,7 @@ jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 
-import { SimulationOrchestrator, VirtualSessionLeaseLostError } from '../simulation.coordinator'
+import { SimulationOrchestrator, VirtualSessionLeaseLostError } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 function deferred() {
   let resolve!: () => void

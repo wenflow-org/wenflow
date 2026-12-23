@@ -20,12 +20,13 @@ import {
   setAuthCookie,
   setRefreshCookie,
 } from '../utils/auth-cookie';
-import { rotateUserSession, type RotateUserSessionResult } from '../services/auth/user-session.service';
+import { isUserSessionActive, rotateUserSession, type RotateUserSessionResult } from '../services/auth/user-session.service';
 
 interface JwtPayload {
   userId: string;
   email: string;
   tokenVersion?: number;
+  sid?: string;
 }
 
 // 扩展Request类型
@@ -96,10 +97,11 @@ const issueAndSetTokens = async (
   oldRefreshToken: string,
   userId: string,
   name: string,
-  tokenVersion: number
+  tokenVersion: number,
+  sessionId?: string
 ): Promise<RotateUserSessionResult> => {
-  const accessToken = signAccessToken(userId, name, tokenVersion);
-  const refreshToken = signRefreshToken(userId, tokenVersion);
+  const accessToken = signAccessToken(userId, name, tokenVersion, sessionId);
+  const refreshToken = signRefreshToken(userId, tokenVersion, sessionId);
   const rotation = await rotateUserSession(oldRefreshToken, refreshToken, { userId, tokenVersion });
   if (rotation === 'rotated') {
     setAuthCookie(res, accessToken, 'user');
@@ -224,7 +226,7 @@ const authenticate = async (
       if (!token) {
         return res.status(401).json({
           success: false,
-          error: { message: '未提供认证Token' }
+          error: { message: '未提供认证Token', code: 'UNAUTHORIZED' }
         });
       }
 
@@ -250,8 +252,21 @@ const authenticate = async (
         if (!userRecord) {
           return res.status(401).json({
             success: false,
-            error: { message: '会话已失效，请重新登录' }
+            error: { message: '会话已失效，请重新登录', code: 'SESSION_INVALID' }
           });
+        }
+
+        // F-03：新签发的 access token 携带 sid（对应 user_sessions.id）。登出/管理员吊销该会话后
+        // revokedAt 置位，这里 fail-closed 拒绝；其它设备各自会话行不受影响。旧 token 无 sid 时
+        // 保持原有行为（兼容迁移期已签发凭证）。
+        if (typeof decoded.sid === 'string' && decoded.sid) {
+          const sessionActive = await isUserSessionActive(decoded.userId, decoded.sid, decoded.tokenVersion);
+          if (!sessionActive) {
+            return res.status(401).json({
+              success: false,
+              error: { message: '会话已失效，请重新登录', code: 'SESSION_INVALID' }
+            });
+          }
         }
 
         req.user = {
@@ -262,16 +277,19 @@ const authenticate = async (
         };
         next();
         return;
-      } catch (atError: any) {
+      } catch (atError: unknown) {
+        const errorName = atError && typeof atError === 'object' && 'name' in atError
+          ? (atError as { name?: unknown }).name
+          : undefined;
         // Access token invalid/expired — fall through to try refresh token
-        if (atError.name !== 'TokenExpiredError' && atError.name !== 'JsonWebTokenError') {
+        if (errorName !== 'TokenExpiredError' && errorName !== 'JsonWebTokenError') {
           throw atError;
         }
         // If access token expired, try silent refresh
-        if (atError.name !== 'TokenExpiredError') {
+        if (errorName !== 'TokenExpiredError') {
           return res.status(401).json({
             success: false,
-            error: { message: '无效的Token' }
+            error: { message: '无效的Token', code: 'INVALID_TOKEN' }
           });
         }
       }
@@ -282,7 +300,7 @@ const authenticate = async (
     if (!refreshTokenCookie) {
       return res.status(401).json({
         success: false,
-        error: { message: '未提供认证Token' }
+        error: { message: '未提供认证Token', code: 'UNAUTHORIZED' }
       });
     }
 
@@ -296,7 +314,7 @@ const authenticate = async (
       if (!userRecord) {
         return res.status(401).json({
           success: false,
-          error: { message: '会话已失效，请重新登录' }
+          error: { message: '会话已失效，请重新登录', code: 'SESSION_INVALID' }
         });
       }
 
@@ -306,14 +324,15 @@ const authenticate = async (
         refreshTokenCookie,
         refreshPayload.userId,
         refreshPayload.name || '',
-        refreshPayload.tokenVersion ?? 0
+        refreshPayload.tokenVersion ?? 0,
+        refreshPayload.sid
       );
       // #116 方案 A：'concurrent'（容忍窗内的上一代令牌 = 并发双刷新的落败方）不算失败——
       // 另一方已完成轮换，本响应不清也不覆盖 Cookie，请求按现有有效会话继续（下一步置 req.user）。
       if (rotation !== 'rotated' && rotation !== 'concurrent') {
         return res.status(401).json({
           success: false,
-          error: { message: '会话已失效，请重新登录' }
+          error: { message: '会话已失效，请重新登录', code: 'SESSION_INVALID' }
         });
       }
       if (rotation === 'concurrent') {
@@ -332,17 +351,22 @@ const authenticate = async (
 
       next();
       return;
-    } catch (rtError: any) {
+    } catch {
       return res.status(401).json({
         success: false,
         error: { message: '会话已过期，请重新登录' }
       });
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     /* 令牌类失败一律 401（2026-12-09 修）：原来只按 name 认 TokenExpiredError /
        JsonWebTokenError，`nbf` 在未来的 NotBeforeError 不匹配，落到末尾 500「认证失败」。
        capability 那句保留：投影令牌的失败文案不进 jwt 错误类，靠文案兜。 */
     const kind = classifyTokenError(error);
+    const errorMessage = error instanceof Error
+      ? error.message
+      : error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
+        ? (error as { message: string }).message
+        : String(error ?? '');
     if (kind === 'expired') {
       return res.status(401).json({
         success: false,
@@ -357,10 +381,10 @@ const authenticate = async (
       });
     }
 
-    if (kind === 'invalid' || String(error.message || '').includes('capability')) {
+    if (kind === 'invalid' || errorMessage.includes('capability')) {
       return res.status(401).json({
         success: false,
-        error: { message: '无效的Token' }
+        error: { message: '无效的Token', code: 'INVALID_TOKEN' }
       });
     }
 

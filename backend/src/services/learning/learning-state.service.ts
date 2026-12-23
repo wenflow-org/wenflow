@@ -22,11 +22,12 @@ export * from './learning-state-types';
 export * from './learning-state-advisor';
 
 import prisma from '../../config/database';
+import type { Prisma } from '@prisma/client';
 import { withTransaction } from '../../utils/with-transaction';
 import { logger } from '../../utils/logger';
 // 时钟域：状态写入侧早已用模拟时刻（simulatedNowOr），读取侧的自然衰减必须同口径——
 // 否则跨日模拟里"隔了一个模拟日"的疲劳恢复会按真实墙钟差（≈0 或夸张天数）计算。
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 // 日界单一真理源（应用时区本地日）——所有"按天归组/比较"必须走这里
 import { dayDiffInDays } from '../time/day-boundary';
 import {
@@ -71,7 +72,7 @@ export class LearningStateService {
   private readonly committedMetricVersion = COMMITTED_METRIC_VERSION;
 
   /** 读侧实例：依赖经闭包注入（调用时解析 this.xxx，保住本类方法上的 spy 可见性） */
-  private readonly reads = new LearningStateReadService({
+  private readonly reads: LearningStateReadService = new LearningStateReadService({
     listCommittedSnapshots: (...args) => this.listCommittedSnapshots(...args),
     restoreMetrics: (input, asOf) => this.restoreMetrics(input, asOf),
     toDisplayMetrics: (metrics) => this.toDisplayMetrics(metrics),
@@ -130,7 +131,7 @@ export class LearningStateService {
     return committedMetricWhere(userId, since, excludedSourceKey, asOf, pathId, includeSynthetic);
   }
 
-  coerceMetrics(input: any, fallbackTimestamp: Date = simulatedNowOr()): LearningStateMetrics | null {
+  coerceMetrics(input: unknown, fallbackTimestamp: Date = now()): LearningStateMetrics | null {
     return coerceMetricsInternal(input, fallbackTimestamp);
   }
 
@@ -146,7 +147,7 @@ export class LearningStateService {
       ktlInput?: number;
       lfInput?: number;
     },
-    timestamp: Date = simulatedNowOr()
+    timestamp: Date = now()
   ): LearningStateMetrics {
     const effectiveKtlInput = this.normalizeTenScale(input.ktlInput ?? input.lss);
     const effectiveLfInput = this.normalizeTenScale(input.lfInput ?? input.lss);
@@ -195,7 +196,7 @@ export class LearningStateService {
       return committedSnapshots;
     }
 
-    const sessionWhere: Record<string, any> = {
+    const sessionWhere: Prisma.teaching_sessionsWhereInput = {
       userId,
       status: 'completed',
       wrapup: { not: null },
@@ -276,7 +277,7 @@ export class LearningStateService {
     lf: number | null | undefined;
     lsb: number | null | undefined;
     timestamp: Date;
-  }, asOf: Date = simulatedNowOr()): LearningStateMetrics {
+  }, asOf: Date = now()): LearningStateMetrics {
     const normalized: LearningStateMetrics = {
       lss: this.normalizeTenScale(input.lss),
       ktl: this.normalizeTenScale(input.ktl),
@@ -437,7 +438,7 @@ export class LearningStateService {
 
     if (!latestSnapshot) return null;
 
-    return this.restoreMetrics(latestSnapshot.metrics, options.asOf ?? simulatedNowOr());
+    return this.restoreMetrics(latestSnapshot.metrics, options.asOf ?? now());
   }
 
   async getCommittedMetricBySourceKey(
@@ -485,7 +486,7 @@ export class LearningStateService {
     return {
       revision: user.learningStateRevision,
       metrics: latestSnapshot
-        ? this.restoreMetrics(latestSnapshot.metrics, options.asOf || simulatedNowOr())
+        ? this.restoreMetrics(latestSnapshot.metrics, options.asOf || now())
         : null
     };
   }
@@ -675,7 +676,7 @@ export class LearningStateService {
       ktl: this.displayTenScaleToInternal(input.ktl),
       lf: this.displayTenScaleToInternal(input.lf),
       lsb: this.displayBalanceScaleToInternal(input.lsb),
-      timestamp: input.timestamp || simulatedNowOr(),
+      timestamp: input.timestamp || now(),
     };
     const inputs: LSSInputs = {
       difficulty: Math.max(1, Math.min(10, metrics.lss)),
@@ -762,7 +763,7 @@ export class LearningStateService {
     options: LearningStateMetricPersistOptions = {}
   ): Promise<void> {
     const data = await this.buildMetricCreateData(userId, metrics, inputs, options);
-    await prisma.learning_metrics.create({ data: data as any });
+    await prisma.learning_metrics.create({ data: data as Prisma.learning_metricsUncheckedCreateInput });
   }
 
   private async buildMetricCreateData(
@@ -770,7 +771,7 @@ export class LearningStateService {
     metrics: LearningStateMetrics,
     _inputs: LSSInputs,
     options: LearningStateMetricPersistOptions = {}
-  ): Promise<Record<string, any>> {
+  ): Promise<Prisma.learning_metricsUncheckedCreateInput> {
     // 2026-10-24 架构优化批 2c：停写 lssHistory。该列唯一真实消费者就是这里的继承链本身
     // （每写一行都 findFirst 上一行、解 JSON、push/slice 再存回），而读侧 getLearningHistory
     // 早已改为从已提交行按 getTrendsSince 现算——继承链只贡献写放大与 O(1) 查询成本。
@@ -835,7 +836,7 @@ export class LearningStateService {
       if (prepared.data.sourceKey) {
         await tx.learning_metrics.deleteMany({ where: { sourceKey: prepared.data.sourceKey } });
       }
-      await tx.learning_metrics.create({ data: prepared.data as any });
+      await tx.learning_metrics.create({ data: prepared.data as Prisma.learning_metricsUncheckedCreateInput });
     }, { label: 'learning-state.commitPreparedMetric' });
   }
 

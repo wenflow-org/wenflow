@@ -23,6 +23,27 @@ const GOAL_IDEMPOTENCY_KEY_MAX_CHARS = 128;
 
 const goalIdempotencyStore = new Map<string, IdempotencyEntry<unknown>>();
 
+function buildGoalIdempotencyCompositeKey(params: {
+  userId: string;
+  action: GoalIdempotentAction;
+  conversationId?: string | null;
+  idempotencyKey: string;
+}): string {
+  return `${params.userId}:${params.action}:${params.conversationId || 'start'}:${params.idempotencyKey}`;
+}
+
+/** 该幂等键对应的回合是否仍在执行（GET 恢复快照据此区分「仍在生成」与「已失败」）。 */
+export function isGoalTaskInFlight(params: {
+  userId: string;
+  action: GoalIdempotentAction;
+  conversationId?: string | null;
+  idempotencyKey?: string;
+}): boolean {
+  const key = params.idempotencyKey?.trim();
+  if (!key) return false;
+  return Boolean(goalIdempotencyStore.get(buildGoalIdempotencyCompositeKey({ ...params, idempotencyKey: key }))?.inFlight);
+}
+
 export function readGoalIdempotencyKey(rawHeader: unknown): string | undefined {
   if (typeof rawHeader !== 'string') return undefined;
   const trimmed = rawHeader.trim();
@@ -58,7 +79,7 @@ export async function runIdempotentGoalTask<T>(
   }
 
   const now = Date.now();
-  const compositeKey = `${params.userId}:${params.action}:${params.conversationId || 'start'}:${key}`;
+  const compositeKey = buildGoalIdempotencyCompositeKey({ ...params, idempotencyKey: key });
   const existing = goalIdempotencyStore.get(compositeKey);
   if (existing) {
     if (existing.inFlight) {

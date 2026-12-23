@@ -1,0 +1,732 @@
+/* 分片来源：frontend/src/views/learner/goal-conversation/goal-conversation.css（拆分前原始顺序段；目标规划页样式（goal-conversation）） */
+
+@keyframes goal-stream-caret {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+/* MessageActions（👍👎🔄📋）已在本页退役（2026-11-06 走查）：
+   定位容器 / hover 占位网格 / 双列操作条三组规则随之删除——AI 气泡回归单列 grid，
+   meta 行只剩失败时的内联「重试」。 */
+
+/* 紧凑等待态（2026-12-05）：三点 + 一句状态，统一所有轮次。
+   不套 .msg__bubble——那张白底卡正是「首轮横跨整栏的空黑框」的来源。 */
+.goal .msg--typing { width: auto; }
+.goal .msg__typing {
+  display: inline-flex; align-items: center; gap: var(--wf-space-2);
+  padding: 6px 2px;
+  color: var(--faint);
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5;
+}
+.goal .msg__typing-dots { display: inline-flex; gap: var(--wf-space-1); align-items: center; }
+.goal .msg__typing-dots i {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--faint);
+  animation: typing 1.2s ease-in-out infinite;
+}
+.goal .msg__typing-dots i:nth-child(2) { animation-delay: .15s; }
+.goal .msg__typing-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes typing { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+
+.goal .msg__meta { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.goal .msg__retry {
+  /* 时间戳撤除后重试就是 meta 行首个子项，不再吃 8px 左偏移（2026-11-05 屏效比） */
+  color: var(--red-ink); font-weight: 800;
+  text-decoration: underline; cursor: pointer;
+}
+
+/* ---------- 快捷补充（skill 每轮返回）：原型 .wf-replies / .wf-reply ----------
+   胶囊按钮组：1px 蓝 28% 描边 + 蓝 5% 底 + blue-deep 文字；选中加 ✓（前置蓝点已撤） */
+.goal .replies {
+  display: flex; flex-wrap: wrap; gap: var(--wf-space-2);
+  /* 快选行仍是整行容器；只有消息气泡改为内容宽（见 .chat__scroll 的 align-items） */
+  align-self: stretch;
+}
+/* 2026-11-02 用户反馈「快选太宽」：整行大按钮改成自动宽度的胶囊，
+   多个选项并排换行，不再一条占满一整行。（历史轮次 .msg__reply 已随「旧选项销毁」退役） */
+/* 紧凑方签（2026-11-06 走查）：8px 小圆角 + 30px 定高，全圆胖胶囊退役；
+   深浅色都走 token 混色（柔和半透明蓝底 + 细边框），不再依赖暗色投影 */
+.goal .reply {
+  display: inline-flex; align-items: center;
+  width: auto; max-width: 100%;
+  min-height: 30px; padding: 5px 12px;
+  border-radius: var(--wf-radius-md);
+  text-align: left;
+  /* 2026-12-05：底/边各降一档，别和坞内主按钮「查看并确认」抢焦点 */
+  border: 1px solid color-mix(in srgb, var(--blue) 18%, transparent);
+  background: color-mix(in srgb, var(--blue) 6%, transparent);
+  color: var(--blue-deep);
+  font: inherit; font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.45;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.goal .reply:active:not(:disabled) { transform: scale(0.98); }
+/* 前置 6px 蓝点已撤（2026-11-06 走查）：胶囊本体就是可点项，再挂一颗点只是噪声；
+   选中态的 ✓ 仍走 ::before（见 .reply--on）。左缘对齐：.replies 的 margin-left 40
+   = AI 头像 30 + 列间距 10，与上方 AI 气泡左缘同一条竖线 */
+.goal .reply:hover {
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 40%, transparent);
+}
+.goal .reply:disabled { cursor: default; opacity: .55; }
+/* 选中：边蓝 72% / 底蓝 15% / 内描边 1px 蓝 34%，前缀圆点变 ✓ */
+.goal .reply--on {
+  border-color: color-mix(in srgb, var(--blue) 72%, transparent);
+  background: color-mix(in srgb, var(--blue) 15%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 34%, transparent);
+}
+.goal .reply--on::before {
+  content: "✓";
+  color: var(--blue); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.45;
+}
+/* 历史轮次快捷补充（.msg__replies/.msg__reply）已随「旧选项销毁」改造退役（2026-11-05）：
+   活快选由下方 .replies 常驻面板承担，样式同语言见 .reply */
+@media (prefers-reduced-motion: no-preference) {
+  .goal .replies { animation: replies-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both; }
+}
+@keyframes replies-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- 方案协商入口条（2026-10-31 一锤定音修复） ----------
+   proposing 不再自动盖 modal 后，这里是「确认动作」在对话流里的常驻入口：
+   左提示（回复可继续调整）+ 右按钮（打开方案卡审阅）。宽度同对话列，贴输入区上方。 */
+.goal .proposal-invite {
+  flex: 0 0 auto;
+  /* 与输入框同宽：父级 .chat__dock 在 1440 档比 760 输入列宽，
+     原先只留左右 16px 会让这条待确认条比输入框宽出约 100px（2026-12-11 用户指认）。
+     现在按输入框同一组上限居中，≤760 时仍吃满对话列。 */
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 6px 10px 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid color-mix(in srgb, var(--blue) 34%, transparent);
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--blue) 8%, var(--surface));
+}
+@media (min-width: 1800px) { .goal .proposal-invite { max-width: 900px; } }
+@media (min-width: 2200px) { .goal .proposal-invite { max-width: 960px; } }
+@media (min-width: 2800px) { .goal .proposal-invite { max-width: 1040px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .goal .proposal-invite { animation: invite-in var(--wf-duration-normal) var(--wf-ease-out) both; }
+}
+@keyframes invite-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+/* 对话流内联版已退役（2026-11-18 用户复选：确认面板回到输入框上方）。
+   保留基础 .proposal-invite 作为坞内条目：左右 16px 与输入区对齐。 */
+/* 方案预览微卡片（2026-11-05 用户裁定方案 A）：左 65% 方案摘要两行（文档图标 + 主标/副标），
+   右侧「查看并确认」——总高 ≈54px，比旧 hint 单行条更薄且信息量更高 */
+.goal .proposal-invite__doc {
+  flex: none;
+  display: grid; place-items: center;
+  width: 32px; height: 32px;
+  /* 同心圆角：外卡 12 内芯 8（2026-11-05 去肥胖化） */
+  border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--blue) 14%, transparent);
+  color: var(--blue-deep);
+}
+.goal .proposal-invite__text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.goal .proposal-invite__title {
+  font-size: calc(14px * var(--mk-fs-scale)); line-height: 1.35; font-weight: 800; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.goal .proposal-invite__sub {
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.35; color: var(--mk-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 内嵌按钮（2026-11-05 去肥胖化）：外卡 12px 圆角里塞全圆胶囊产生圆角冲突——
+   改 8px 同心圆角；高度保 36（mobile:spec lt36:0 硬门槛，不再压到 32），
+   从描边/圆角/内边距去体重而不是压矮触控目标。
+   .v2-page 前缀：压过 v2.css 的 `.v2-page .btn-primary`（0,2,0）对 border-radius 的设定 */
+.goal.v2-page .proposal-invite__btn {
+  flex: 0 0 auto;
+  min-height: 36px; height: 36px; padding: 0 12px;
+  border-radius: var(--wf-radius-md);
+  font-size: calc(12px * var(--mk-fs-scale));
+}
+
+/* ---------- 输入区：对话卡内的底条（2026-10-06 归位） ----------
+   它是 .chat（对话卡）的最后一个 flex 子项：宽度 = 对话列，与上方气泡同列同左右缘。
+   历史教训：2026-10-02 曾把输入区拆成「页级通栏底条 + 复刻 .work 栅格的 .composer__inner」，
+   靠 284px 空列把内容凑到对话列下面——一旦 .work 在宽屏放宽（≥1680 的 1180 档）或 zoom
+   档生效，两套宽度立刻错开：1080P 实测气泡 821px、输入框 583px，输入区与对话割裂。
+   宽度只有一处来源（= 对话列）才不会漂。 */
+/* 底部 Footer 透明无边框（2026-11-06 走查暗色）：96% 混色在暗色卡里读作「更黑一度的
+   直角条」并盖住卡底圆角；输入区直接浮在卡底上，与聊天区零色差 */
+.goal .chat__dock > .composer {
+  flex: 0 0 auto;
+  /* 左右 16 = .chat__scroll 的左右内边距：输入框左右缘与上方气泡严格同一条竖线 */
+  padding: 12px 16px;
+  /* 自带 safe-area：无底部导航的设备上输入条不压 home 指示条
+     （移动端媒体查询里会改掉，因为那档有底部 tab 栏接管该区域） */
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+/* 方案浮层打开期间（P21 走查）：遮罩本就物理挡住输入区，此前它却保持高亮可点的样子——
+   点发送无请求、焦点落 overlay，看起来像坏了。与消息流（.chat__scroll--dim）同款哑火档，
+   控件再配真实 disabled（读屏也不给假象）；不追加 blur：草稿隔着遮罩仍要能认出来 */
+/* 输入框正下方的合并元数据行（2026-11-06 走查）：AI 声明 + 快捷键（+ 字数计数）居中
+   一行浅灰小字；基础档隐藏（移动端位置被底部导航接管，声明走对话流顶部），PC 档显示 */
+/* PC 档显示规则在文件前段第一个 ≥1101 媒体块（与右侧白卡同块，见 .goal 处） */
+.goal .chat__under-hint { display: none; }
+.goal .composer--locked { opacity: .45; pointer-events: none; }
+/* ---------- 方案确认浮层 ---------- */
+/* 页面级模态（原型 .wf-modal / .wf-dialog）：fixed 铺满视口，
+   遮罩盖住页级 composer 与导航（原先 absolute 只盖住 .chat 一块） */
+.goal .overlay {
+  position: fixed; inset: 0;
+  /* R14：弹窗/确认浮层打开时顶部版本更新横幅也要被遮罩压暗——遮罩铺满整个视口
+     （不再从横幅底边以下才开始），层级提到吸顶横幅（.anb z-index:200）之上。
+     AnnouncementBanner 另有 body:has(...) 规则在浮层打开期把横幅压到遮罩之下，
+     两者共同保证 goal 浮层与全站 .mk-modal 下横幅都变暗；横幅自身的 sticky 吸顶不变。 */
+  top: 0;
+  display: grid; place-items: center;
+  padding: 24px;
+  /* 遮罩跟随主题：原先写死浅色 rgba(244,247,252,.55)，深色下是一层白纱（2026-09-24 反馈） */
+  background: color-mix(in srgb, var(--canvas) 62%, transparent);
+  /* 批次 D（2026-10-02）：backdrop-filter: blur(1px) 已删。
+     1px 模糊在任何设备上都读不出来，只是白白多一次全屏合成；
+     遮罩靠 62% 的 canvas 混色表达「压暗隔断」，足够。 */
+  z-index: 260;
+  animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
+}
+/* dialog 三段：head（可关） / body（滚动） / foot（贴底不随内容滚） */
+.goal .proposal__head {
+  flex: none;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3);
+  padding: 24px 28px 0;
+}
+.goal .proposal__head-text { display: grid; gap: 6px; min-width: 0; }
+/* 关闭 ×（原型 .wf-dialog__x）：36px 而非原型 32px —— 本仓触屏门禁「任何可点元素 ≥36px」 */
+.goal .proposal__x {
+  flex: none; width: 36px; height: 36px;
+  border: 0; border-radius: var(--wf-radius-md); /* 圆角阶梯：控件 */
+  background: color-mix(in srgb, var(--ink) 8%, var(--surface));
+  color: var(--muted);
+  font: inherit; font-size: calc(17px * var(--mk-fs-scale)); line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, transform var(--wf-duration-fast) var(--wf-ease-out);
+}
+.goal .proposal__x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, var(--surface)); }
+.goal .proposal__x:active:not(:disabled) { transform: scale(0.98); }
+/* done/generating 态无 head 段：× 钉在卡片右上角，给触屏一个显式关闭出口（此前仅 Esc） */
+.goal .proposal__x--corner { position: absolute; top: 12px; right: 12px; }
+.goal .proposal__body {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto;
+  padding: 18px 28px 4px;
+  display: grid; gap: var(--wf-space-4); align-content: start;
+}
+.goal .proposal__foot {
+  flex: none;
+  position: sticky; bottom: 0; z-index: 1;
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+  padding: 14px 28px 20px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+/* 底部双钮收形（2026-11-05 用户裁定）：15px 字 + 13px 竖内衬 + 16px 圆角在 40px 高度上
+   读作两颗胖胶囊。改成 40px 定高 + 8px 同心圆角 + 左 1 : 右 2（次按钮「继续微调方向」是
+   退路、主按钮「确认，生成我的路径」是终局，宽度比例应写进版式而不是靠字数自然形成）。
+   加 .v2-page 前缀：与 v2.css 的 `.v2-page .btn-primary`（0,2,0）同权重时只靠加载顺序，
+   那是上一版「页面副本赢全局」的同一类坑——这里提到 (0,3,0)，谁后加载都不影响结果。 */
+.goal.v2-page .proposal__foot .btn-ghost, .goal.v2-page .proposal__foot .btn-primary {
+  flex: 1 1 0; min-height: 40px; padding: 0 12px;
+  justify-content: center;
+  border-radius: var(--wf-radius-md);
+  font-size: calc(14px * var(--mk-fs-scale));
+}
+/* 主按钮吃左 1 : 右 2（终局动作比退路宽），次按钮只按内容宽 */
+.goal.v2-page .proposal__foot .btn-primary { flex: 2 1 0; }
+/* 确认面板已抽到 GoalProposalPanel（自带外卡）；生成中 / 终局状态仍在本页，
+   这里补回原 `.proposal` 的外卡材质，避免只剩内容没有卡片。 */
+.goal .proposal--center {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--wf-space-3);
+  width: min(620px, 100%);
+  max-height: 100%;
+  padding: 34px 28px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent);
+  border-radius: var(--wf-radius-xl);
+  box-shadow: var(--wf-shadow-overlay);
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
+}
+/* 卡片内嵌按钮（2026-11-06 审计 §1 同心圆角）：外卡 16/12 圆角里不再塞全圆胶囊，
+   改 8px 控件圆角；高度保 34（审计档 30~34 的上限）——它落在 .proposal--center
+   卡片里、窄屏生成态也可见，不去碰 36 触控档（本钮不出现在移动端门禁量测的入口态） */
+.goal .proposal__stop {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 34px; padding: 0 14px;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
+  border-radius: var(--wf-radius-md);
+  cursor: pointer;
+  transition: background 0.15s ease, transform var(--wf-duration-fast) var(--wf-ease-out);
+}
+.goal .proposal__stop:hover { background: color-mix(in srgb, var(--blue) 14%, transparent); }
+.goal .proposal__stop:active:not(:disabled) { transform: scale(0.98); }
+.goal .proposal__eyebrow { display: block; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: .07em; color: var(--blue-deep); }
+.goal .proposal__title { margin: 0; font-size: calc(18px * var(--mk-fs-scale)); letter-spacing: -0.01em; }
+.goal .proposal__generating-note { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7; max-width: 44em; }
+.goal .proposal__rows { display: grid; gap: 10px; width: 100%; }
+.goal .proposal__row {
+  display: grid; gap: var(--wf-space-1);
+  padding: 12px 14px;
+  border-radius: var(--wf-radius-lg);
+  /* 原型 .wf-proposal__row：软底无边（去掉原硬编码 #e8eefb 边框） */
+  background: color-mix(in srgb, var(--surface) 92%, var(--ink));
+  text-align: left;
+}
+.goal .proposal__row span { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.goal .proposal__row p { margin: 0; font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.6; color: var(--ink); }
+.goal .proposal__stages { display: grid; gap: 10px; width: 100%; text-align: left; }
+.goal .proposal__stages-label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--muted); }
+/* 路径大纲：原型 .wf-pstages —— 纵向列表行（24px 序号 + 标题），非四列网格 */
+.goal .proposal__stages ol {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: var(--wf-space-2);
+}
+.goal .pstep {
+  display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-lg); /* 圆角阶梯：面板 */
+  background: var(--surface);
+}
+.goal .pstep i {
+  width: 24px; height: 24px; border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue-deep);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; font-style: normal;
+  display: grid; place-items: center;
+}
+/* 阶段行两档字重（2026-11-05 用户裁定）：整句 700 的长描述读起来糊且笨重，
+   改成「短标签重 + 描述常规」——strong 是冒号前的标签，其余是描述 */
+.goal .pstep > div { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.5; color: color-mix(in srgb, var(--ink) 84%, transparent); }
+.goal .pstep strong { font-weight: 700; color: var(--ink); }
+.goal .proposal__actions { display: flex; align-items: center; gap: var(--wf-space-3); flex-wrap: wrap; }
+.goal .proposal__actions--center { justify-content: center; }
+/* 完成态动作行：主按钮吃剩余宽（flex-basis auto），次按钮按内容宽——原等分
+   （flex:1 1 0）把「查看我的路径」压到 99px 折成「查看我的路/径」两行（双机实测），
+   主 CTA 折词是可避免副作用。nowrap 保证 6 字标签永不折行；空间不足时 flex-wrap
+   让次按钮落到第二行，不裁字。 */
+.goal.v2-page .proposal__actions--center .btn-primary {
+  flex: 1 1 auto; justify-content: center;
+  min-width: fit-content;
+  white-space: nowrap;
+}
+.goal.v2-page .proposal__actions--center .btn-ghost { flex: 0 0 auto; justify-content: center; }
+/* 完成态动作行（2026-11-06 走查 图1）：35/65 两栏、等高 40 + 8px 同心圆角。
+   主次只由宽度表达——此前主钮吃 --lg 档（13/26 内衬 + 15px 字 ≈52px）、次钮 32px 基座，
+   两颗并排一高一矮，读作「排版错位」而不是「主次」。 */
+.goal .proposal__final {
+  display: grid; grid-template-columns: 35fr 65fr; gap: 10px;
+  width: 100%;
+}
+.goal.v2-page .proposal__final .btn-primary, .goal.v2-page .proposal__final .btn-ghost {
+  width: 100%; height: 40px; min-height: 40px; padding: 0 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--wf-radius-md);
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700;
+  white-space: nowrap;
+}
+/* 主/次按钮基座不再在本页复制（2026-11-06 UI 排查 §1）：v2.css 的
+   .v2-page .btn-primary / .btn-ghost 已是单源（32px / 0 14px / --wf-radius-md / 13px）。
+   本页只留「大幅 CTA」这一档——--lg 不吃紧凑档，全局给它 height:auto + 16px 圆角，
+   竖内衬与字号由这里给；加 .v2-page 前缀是为了稳定压过全局同名规则，而不是靠加载顺序。 */
+.goal.v2-page .btn-primary--lg { padding: 13px 26px; font-size: calc(15px * var(--mk-fs-scale)); }
+/* 原型 .wf-proposal__note：竖排四号字说明，不是「两端对齐的一行」 */
+.goal .proposal__note {
+  display: grid; gap: var(--wf-space-1);
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--faint);
+}
+.goal .proposal__note .ai-note {
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5;
+}
+/* 浮层内补充表单已退役（2026-11-05 用户裁定：补充改道聊天界面） */
+
+/* 生成中 */
+.goal .spinner {
+  width: 44px; height: 44px; border-radius: 50%;
+  border: 4px solid color-mix(in srgb, var(--blue) 15%, transparent);
+  border-top-color: var(--blue);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.goal .skeleton { display: grid; gap: var(--wf-space-2); width: 100%; }
+.goal .skeleton i {
+  height: 12px; border-radius: var(--wf-radius-sm);
+  /* 骨架 shimmer：规范的豁免渐变（加载动效）；底色走令牌派生 */
+  background: linear-gradient(90deg, var(--mk-surface-2) 25%, var(--surface) 50%, var(--mk-surface-2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease infinite;
+}
+@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+/* 成功 */
+.goal .done-ring {
+  width: 52px; height: 52px; border-radius: 50%;
+  background: var(--wf-color-success-bg);
+  color: var(--green);
+  display: grid; place-items: center;
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--wf-color-success) 7%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .goal .done-ring { animation: done-ring-in var(--wf-duration-normal) var(--wf-ease-out) both; }
+}
+@keyframes done-ring-in {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+/* 硬阻断终局：非失败也非成功，中性琥珀提示（令牌派生，随主题翻转） */
+.goal .done-ring--blocked {
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  color: var(--amber);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--amber) 6%, transparent);
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 1100px) {
+  /* 移动端保留顶部导航：与其余页面一致的 logo+铃铛+头像（CTA 已在 V2Nav ≤900 隐藏），
+     底部 tabs 同时保留。本页 .goal 锁 100dvh，头部 56px 入流后由 main flex:1 自动让位。 */
+  /* 锁定视口高度：会话态整页不滚动，chat 内部滚动、composer 吸底在底部导航之上。
+     flex-grow:0 显式置零（.v2-page 全局 flex:1 会把 height:100dvh 拉伸到内容高度）。
+     v2.css 全局 .v2-page { padding-bottom:72px } 为底部导航让位，此处保留。
+     入口态同桌面档一并不锁：那一页有页脚，锁高会把页脚裁掉。 */
+  .goal.goal:not(.goal--entry) { height: calc((var(--vvh, 100dvh) - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; overflow: hidden; }
+  .goal .work {
+    grid-template-columns: 1fr;
+    /* 信息面板在移动端改绝对定位（零占位锚点），chat 独占整行撑满 */
+    grid-template-rows: minmax(0, 1fr);
+    /* 上内边距 8→4（2026-11-05 屏效比）：导航栏与步骤条带之间不再多留一道缝 */
+    padding: 4px 10px;
+    gap: var(--wf-space-2);
+    overflow: hidden;
+    min-height: 0;
+  }
+  /* 目标信息：不再占一整行（原 43px 横条 + 8px gap），触发按钮挪到 chat 头部行的右上角
+     （该行移动端只剩阶段导航，右侧是空的）。aside 绝对定位成「零占位锚点」：
+     盒子与 .chat__head 同一水平带（等高即中线重合，高度随 .panel__head 的 min-height 走，
+     不写死），悬浮层从它的下沿展开。
+     空白区 pointer-events:none，否则会盖住下面阶段导航的点击。
+     展开态原先是流内限高 45dvh，380px 面板把 chat 压到 311px、消息区只剩 160px。 */
+  .goal .panel {
+    position: absolute;
+    /* 与 chat 同框：top/left/right 就是 .work 的内边距（4/10/10）。
+       头部带高度**不能写死**：.chat__head = 上下 padding 6 + .stage-nav__item
+       min-height 40 = 52px。此前写死 47（早于「阶段导航抬到 40px 触控下限」那次改动），
+       两条带各自 align-items:center → 药丸中心实测 96.2、阶段导航中心 102.7，
+       药丸比它该在的那一行高 6.5px，看起来是「浮」在阶段导航上方的孤立小卡。
+       改成与 .chat__head 同一条上下 padding（6），两条带的中线自动重合。 */
+    top: 4px; left: 10px; right: 10px;
+    height: auto;
+    display: flex; flex-direction: row; align-items: center; justify-content: flex-end;
+    /* 与 .chat__head 同一条上下 padding（6）。配合下方 .panel__head 的 min-height 40
+       （= .stage-nav__item 的 min-height），两条带的高度都是 6+40+6=52，
+       align-items:center 后药丸中心与阶段导航中心严格重合。 */
+    padding: 6px 0;
+    border: 0;
+    background: none;
+    /* 桌面档给 .panel 上了 shadow-sm（对齐原型 .wf-goalinfo）：移动端这里是零占位锚点带，
+       不能带投影，否则透明带上浮出一块方影 */
+    box-shadow: none;
+    max-height: none;
+    overflow: visible;
+    z-index: 25;
+    pointer-events: none;
+  }
+  /* 小按钮：触发入口就是这一颗药丸，空带不挡事件（下方阶段导航要能点） */
+  .goal .panel__head {
+    position: relative;
+    pointer-events: auto;
+    display: inline-flex; align-items: center; gap: 5px;
+    margin-right: 16px;
+    padding: 7px 10px;
+    /* EG20（2026-10-05 复测）：触屏下该药丸实测 81×34，低于 36px 触控下限 → 抬到 38。
+       2026-10-07：再抬到 40，与 .stage-nav__item 的 min-height 严格同高 —— 两条头部带
+       （.chat__head / .panel 锚点带）同 padding + 同子高，药丸中线才与阶段导航重合。
+       2026-11-05 去肥胖化：触控下限 36 是硬门槛（mobile:spec lt36:0），高度不能再压，
+       改从「体重」下手——全圆胶囊 → 8px 小圆角、描边撤销只留 6% 底色，视觉不再比文字壮。 */
+    min-height: 36px;
+    border: 0;
+    border-radius: var(--wf-radius-md);
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    color: var(--muted);
+    font-size: calc(12px * var(--mk-fs-scale));
+    transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
+  }
+  .goal .panel__head:active { transform: scale(0.98); }
+  .goal .panel__head strong { font-size: calc(12px * var(--mk-fs-scale)); }
+  /* 展开箭头是 9px 的字形「▸」，12px 字号下渲染成一个几乎认不出的小点
+     （2026-10-07 放大核对：它和「息」字之间还隔着 5px，读起来像个孤立标点）。
+     抬到 13px，让「目标 ▸」读成一个整体（2026-11-05 窄屏标签已收「目标信息」→「目标」）。 */
+  .goal .panel__caret { display: inline; font-size: calc(13px * var(--mk-fs-scale)); }
+  /* 计数角标：绝对定位不吃宽度（右上角那一条带要和阶段导航挤在同一行），
+     「已收集」三字省掉只留「3 / 7」。
+     2026-10-07 收形：原来是实心蓝底白字（--blue + --text-on-primary），在 40px 白药丸的
+     右上角读作一块「压上去的蓝色补丁」——它和药丸描边互相切角，比药丸本身还抢眼，
+     而它承载的只是一个次要计数。改成柔和的蓝底蓝字，并加一圈 surface 描边（用
+     box-shadow 而非 border，不占布局尺寸），让角标与药丸之间有一道干净的呼吸缝。 */
+  /* 计数分子与分母必须同时可见：只留「/7」会让「已了解」读成一句没有主语的残句
+     （2026-12-11 C 端移动走查）。药丸已在右上角独立成行，放得下 3/7。 */
+  /* 「已了解 3/7 ▸」（2026-11-05 极简进度条 / 2026-12-05 C 端文案）：
+     窄屏只留「已了解」三字（桌面是「已了解的情况」）；
+     三字与阶段导航共享一行，仍留得下计数。 */
+  .goal .panel__head-ext { display: none; }
+  .goal .panel__count {
+    position: static;
+    min-width: 0; padding: 0;
+    background: none; box-shadow: none;
+    border-radius: 0;
+    color: var(--muted);
+    font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; line-height: 16px;
+    text-align: left;
+  }
+  .goal .panel--collapsed .panel__body { display: none; }
+  .goal .panel:not(.panel--collapsed) .panel__body {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 16px; right: 16px;
+    z-index: 26;
+    /* 高度上限：60% → 70% 视口（2026-11-05 用户裁定「一屏装下」），下沿改成
+       「留出 composer + 底部导航 ≈ 240px」的硬约束——短屏（320×568）靠这一项兜住，
+       长屏则真的能把 7 项清单一次排完。内容仍超高时由内层 .panel__scroll 滚动 */
+    max-height: min(calc(70dvh / var(--vp-zoom, 1)), calc((100dvh - 240px) / var(--vp-zoom, 1)));
+    /* 壳层只裁不滚（overflow hidden）：滚动在内层 .panel__scroll，底缘渐隐才有作用对象 */
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--wf-radius-overlay);
+    box-shadow: var(--wf-shadow-modal); /* 模态档 */
+  }
+  .goal .panel:not(.panel--collapsed) .panel__scroll {
+    /* 底衬 28（2026-11-05）：滚到底时最后一行完整停在渐隐带上方 */
+    padding: 12px 12px 28px;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    /* 底缘渐隐（2026-11-05 用户指出「下边没有了」）：内容被滚动视口硬切在底边读作破版。
+       mask 只罩内容层（.panel__scroll），壳的描边/圆角/投影不动；
+       与 MkGraphExplorer 轨条两端渐隐同一写法 */
+    mask-image: linear-gradient(to bottom, black calc(100% - 26px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 26px), transparent 100%);
+  }
+  .goal .panel:not(.panel--collapsed) .panel__scroll::-webkit-scrollbar { display: none; }
+  /* 开始新规划钉在面板底部（滚动层之外，2026-11-05 二次反馈）：之前它在滚动层末尾，
+     静止时整颗溶进底缘渐隐带里，用户以为按钮没了。钉死后永远完整可见，
+     滚动层里只剩清单，配合渐隐带也不会再出现半颗按钮 */
+  .goal .panel__clear {
+    display: block;
+    flex: none;
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 12px 10px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: calc(13px * var(--mk-fs-scale));
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+  }
+  .goal .panel__clear:hover { color: var(--red-ink); }
+  /* 面板遮罩（2026-11-05 用户裁定 / 2026-11-06 审计 §4）：浮层直接盖在聊天字上、右缘还露
+     半截气泡，压暗一层后面板才是唯一焦点；z-index 取 21（> 步条带 6 / 消息流，< 面板 26），
+     点击即收起（悬浮层点外部关闭是默认心智，不需要再找 ▾）。
+     pointer-events:auto 不能省：.panel 锚点带整体是 pointer-events:none（否则空带会挡住
+     下方阶段导航），子元素不单独声明就收不到点击——此前的「点遮罩收起」实际是哑的。
+     底色走 --wf-overlay（tokens.css 定义的模态压暗档，亮 rgba(15,23,42,.45) / 暗
+     rgba(3,7,14,.62)），与 .mk-drawer__mask / .sheet-mask / 同页 .overlay 同一族：
+     原先取 --ink 混色，而 --ink 在暗色档是近白（--wf-text-primary #efeff0），
+     深色下把整个视口刷成 58% 白纱，与「压暗一层」的注释正好相反（2026-11-06 复核）。 */
+  .goal .panel__mask {
+    position: fixed; inset: 0; z-index: 21;
+    pointer-events: auto;
+    background: var(--wf-overlay);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .goal .panel__mask { animation: panel-mask-in 0.16s ease-out both; }
+    .goal .panel:not(.panel--collapsed) .panel__body { animation: panel-drop-in var(--wf-duration-normal) var(--wf-ease-out) both; }
+  }
+  @keyframes panel-mask-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes panel-drop-in {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: none; }
+  }
+  /* 面板紧凑化（.field 已是圆角浅灰块）：块内边距 10→7、gap 9→8、值 13→12.5；
+     待补充已收拢为底部两列小标签（todo__tags），行内并排判例随之退役 */
+  .goal .field { padding: 7px 10px; grid-template-columns: 16px 1fr; gap: var(--wf-space-2); }
+  .goal .field__value { margin-top: 2px; font-size: calc(12.5px * var(--mk-fs-scale)); }
+  .goal .todo__tags { gap: 6px; }
+  .goal .todo__tag { padding: 6px 8px; }
+  .goal .panel__bar { height: 5px; }
+  /* 移动端信息清单默认折叠：头部横条可点，收起时隐藏进度条/清单/提示 */
+  .goal .panel__head { cursor: pointer; }
+  .goal .panel__caret { display: inline; }
+  .goal .panel--collapsed .panel__body { display: none; }
+  /* chat 撑满第二行：内部滚动、composer 吸底 */
+  .goal .chat { min-height: 0; height: 100%; }
+  /* overscroll-behavior:contain 隔断滚动链——列表滚到边缘时不再触发整页橡皮筋
+     （本页 height:100dvh 不随文档滚动，iOS 上链式滚动会把底部导航一起拽动）。
+     padding 16/20→10/16、消息间距 18→16（2026-11-05 屏效比）：对话区首屏多装半轮问答 */
+  .goal .chat__scroll { min-height: 0; overscroll-behavior: contain; padding: 16px 16px 16px; gap: var(--wf-space-4); }
+  /* 2026-12-19 C 端移动走查（C-MOBILE-03）：回到底部胶囊改 .chat 普通 flex 子项，独占滚动区与输入坞之间一行（居中），不再压历史气泡文字；桌面 >1100 保留 absolute 浮标。 */
+  .goal .chat__jump { position: static; align-self: center; transform: none; flex: 0 0 auto; margin: 4px 0 8px; min-height: 44px; }
+  /* AI 头像左列撤除（2026-11-05 屏效比）：30px 圆 + 10px gap 把整段回复推开 40px 宽，
+     同样字数多折 2~3 行；品牌已由顶栏承载，气泡不再需要逐条自报家门 */
+  .goal .msg--ai { max-width: 100%; }
+  /* AI 回复占满对话列宽（2026-11-05 屏效比第 2 刀）：内容自然宽会在右侧留出空白带，
+     flex:1 让卡片与步条带/输入框同缘（≈屏宽 92%），长文再省 1~2 行 */
+  .goal .msg--ai .msg__content { flex: 1; }
+  /* 横滑判例退役（2026-11-06 走查）：第 3 项截断成「说不…」等于废掉一个选项，
+     鼠标也没法左右滚；快选回归自适应折行（基础档 flex-wrap: wrap），配合
+     「单条 ≤8 字」的文案口径，三个短签一行排得下 */
+  /* 贴底判例退役（2026-11-06 走查）：消息少时首项吃 auto 空间，步骤条与首条消息之间
+     撑出 ~100px 空洞（暗色下是「大黑洞」）；消息流回归从顶部生长（桌面同款） */
+  .goal .msg { max-width: 96%; }
+  /* 编辑按钮触屏即 40×40 本体（EG20 复验收口，见 (hover: none) 块），不再用 ::before 扩热区 */
+  /* 旧「hint 行 dock 缝」整套退役（2026-11-06）：主输入区的元数据行已并入 PC 档
+     .chat__under-hint；触屏无快捷键提示，≥3500 的字数计数在手机上属极端边缘，
+     不再为其保留绝对定位缝。脱壳判例保留：胶囊直接浮在画布上 */
+  /* 脱壳（2026-11-05 屏效比第 4 刀）：基础档的 border-top + 96% surface 背景在移动端
+     是输入框外多套的一层矩形（暗色下色差尤其明显）——撤掉，胶囊直接浮在画布上；
+     上下内边距收到 4/8（基础档的 safe-area padding-bottom 被本简写整体覆盖，
+     移动端底部有 tab 栏接管该区域，不留双份空缝） */
+  .goal .chat__dock > .composer {
+    padding: 4px 16px 8px;
+    border-top: 0;
+    background: transparent;
+  }
+  /* iOS Safari 聚焦 <16px 的输入框会触发视口自动放大，打完字还要 pinch 收回——
+     textarea 必须留 16px；想让空态看着轻一点只能压 placeholder（占位符字号不影响聚焦判定）。
+     盒内继续收紧：外内边距左 12→8、gap 10→8、textarea 上下 10→8、发送键 40→36，盒高 62→54。
+     左右内边距都收到 6：回形针/发送键的图标视觉内缩 ≈14.5 / 16.5px，两侧基本对称且贴边。
+     回形针不再写 margin-top：按钮与内容区等高时 flex-start 的中心本就落在首行中线上。 */
+  .goal .composer__box { padding: 6px; gap: var(--wf-space-2); }
+  .goal .composer__textarea { font-size: calc(16px * var(--mk-fs-scale)); padding: 8px 0; }
+  .goal .composer__textarea::placeholder { font-size: calc(15px * var(--mk-fs-scale)); }
+  .goal .composer__attach svg { width: 14px; height: 14px; }
+  .goal .composer__send { width: 44px; height: 44px; }
+  .goal .composer__send:not(.composer__send--stop) svg { width: 15px; height: 15px; }
+  /* 入口态纯图标入口 / 换一批保持 44 触控高；2026-12-17 移动端不再补文字标签，
+     按钮自带 aria-label 与 title，图标已能自解释。 */
+  .goal .entry .composer--entry .composer__attach {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+  /* 灵感胶囊 36 → 44（HIG 触控下限）；「换一批」保持 44×44 图标键。 */
+  .goal .scene-card { height: 44px; padding: 0 14px; }
+  .goal .cards-nav__btn {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  /* 会话态底条比入口态更紧凑：入口态是首屏 hero 输入，保留 44 触控档（它也是 mobile:spec
+     的量测态，改动会动到门禁口径）；会话态是常驻底条，控件收到 36 后输入盒由 61 收到 ≈49，
+     盒子贴着单行文字，不再被回形针撑出一圈死白，红色停止键也不再是整条最重的一块。 */
+  .goal .chat__dock > .composer .composer__box { min-height: 48px; }
+  .goal .chat__dock > .composer .composer__attach { width: 36px; height: 36px; }
+  .goal .chat__dock > .composer .composer__send { width: 36px; height: 36px; }
+  /* 会话底条保持 36 的视觉盒（输入盒才收得住），热区外扩到 44：
+     回形针/发送是常驻高频入口，不能因为是图标就低于触控下限。 */
+  .goal .chat__dock > .composer .composer__attach, .goal .chat__dock > .composer .composer__send { position: relative; }
+  .goal .chat__dock > .composer .composer__attach::before, .goal .chat__dock > .composer .composer__send::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
+  .goal .chat__dock > .composer .composer__textarea { padding: 6px 0; }
+  /* 图标随按钮同档放大到 16：14px 图标落在 36 的键里会显得更小、与发送键不同权重 */
+  .goal .chat__dock > .composer .composer__attach svg, .goal .chat__dock > .composer .composer__send:not(.composer__send--stop) svg { width: 16px; height: 16px; }
+  /* 方案确认卡（三段 head/body/foot，body 内部滚动、foot 已贴底固定）：
+     窄屏收紧三段内边距（24/28 在 320 下只剩 250px 内容宽）。
+     旧的 `.proposal { padding }` + `.proposal__actions { position:sticky }` 补丁已废——
+     内边距归各段自己持有，「确认，生成我的路径」由 foot 常驻贴底，不再会沉到可视区外。 */
+  .goal .overlay { padding: 12px; }
+  .goal .proposal__head { padding: 18px 16px 0; }
+  .goal .proposal__body { padding: 14px 16px 0; }
+  .goal .proposal__foot { padding: 12px 16px 16px; }
+  .goal .entry__hero { align-items: stretch; flex-direction: column; }
+  .goal .resume { width: 100%; justify-content: flex-start; }
+  /* 整行铺满后「继续 ›」原本紧跟两行正文、悬在正文中线高度上，读起来像个孤立标签；
+     推到行尾后成为标准的「列表行 + 行尾动作」。 */
+  .goal .resume__go { margin-left: auto; }
+  /* 灵感胶囊在窄屏自然换行（.entry__cards 是 flex + wrap）。手机档把「试试这些」标签
+     顶到自己一行：与胶囊同处一行时它会占掉首个位置，3 枚胶囊被挤成「1+2」，
+     行尾的「换一批」还会单独掉到第三行。
+     2026-12-11 C 端移动走查：换一批补文字后更宽，第三颗胶囊和它同排时会被推离中轴
+     （与前两颗不在一条竖线）。手机档改成单列网格，标签、三颗胶囊、换一批各自居中。 */
+  @media (max-width: 640px) {
+    .goal .entry__cards {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+      row-gap: 8px;
+    }
+    .goal .entry__cards-title { flex-basis: 100%; text-align: center; }
+    .goal .cards-nav__btn { justify-self: center; }
+  }
+  /* 初始态窄屏：基线 justify-content:center 会留下上下两块对称死白——旧结构
+     （标题左对齐 + 单行输入）内容本来就矮，靠 space-evenly 才把两块留白摊开。
+     2026-11-07 重排后内容变成「居中标题 → 大输入卡 → 胶囊」的紧凑单列，space-evenly
+     反而把输入框与胶囊顶到视口两端（用户走查 图2：中间断开 ~180px 大白洞）。
+     回到 center：整块居中、内部间距就是各处声明的固定值（标题→输入 28、输入→胶囊 20）。 */
+  .goal .entry { padding: 28px 16px; justify-content: center; }
+  /* 阶段导航在窄屏收紧，给右上角的目标信息按钮腾位置（390 下两者刚好共处一行，
+     合计 ~325px ≤ 头部带内容宽 336px） */
+  .goal .stage-nav { gap: 2px; }
+  /* 40→36（2026-11-05 去肥胖化）：36 是 mobile:spec 的硬触控下沿，顶栏得以收 4px；
+     与 .panel__head 同高（pill-align 门禁等式）；左右 padding 去掉（无胶囊底） */
+  .goal .stage-nav__item { padding: 4px 2px; font-size: calc(12px * var(--mk-fs-scale)); gap: var(--wf-space-1); min-height: 36px; }
+  /* 窄屏「查看方案」与阶段导航同抬到 36（触控下沿 + 头部带等高，2026-11-06 复核）：
+     基础档两者都是 30，这里必须同步改，否则按钮一出现仍会把这一条顶高 6px */
+  .goal .chat__show-proposal { min-height: 36px; }
+  /* ≤360：非当前阶段只留序号（那三个字的宽度换 4 字标签+计数角标的位置） */
+  @media (max-width: 360px) {
+    .goal .stage-nav__item:not(.stage-nav__item--current) { font-size: 0; gap: 0; padding: 4px 3px; }
+    .goal .stage-nav__item i { font-size: calc(12px * var(--mk-fs-scale)); }
+    /* AI 声明（226px）已占满对齐后的列宽（390 实测 hint 内容 283.5px），
+       ≤335 时「计数 + 声明」放不进输入框那条列宽，会向左溢出压到 composer 内边距上。
+       字号不能再降（mobile:spec 的 fonts 门禁），故此处让位的是计数——
+       textarea 有 maxlength 强约束，超限本身不可能发生，计数只是提示。 */
+    .goal .composer__count { display: none; }
+    /* 320 档输入框只剩 ~143px：终态占位「路径已创建；去「学习路径」继续」14 字折成两行，
+       而锁定态输入框只有一行高（36px），第二行被裁掉。锁定态放到两行（2×24 行高 + 上下 6 内边距），
+       文案完整可见。 */
+    .goal .composer__textarea--terminal { min-height: 60px; }
+  }
+  .goal .chat__clear { display: none; }
+  /* 开始新规划移动端入口的样式在上方 .panel:not(--collapsed) 区块（钉在面板底部，
+     2026-11-05 从滚动层挪出）；此处不再重复声明 */
+
+  /* ===== 移动端密度（2026-09-24，2026-09-30 随原型对齐更新）=====
+     判据：页面主容器左右 14px、卡片内边距 12–16、hero/h1 22px、区块标题 15–17px。
+     实测 390 下：.chat__scroll 左右各 14px（同页 .work 已收到 8/10px）、登录门 48×32 +
+     h1 26px；hero h1 与方案标题随桌面档（clamp 下限 22 / 18px），不再单独压字号。
+     这几块只在对应状态下出现（登录门＝未登录、会话面板＝会话中），
+     登录态巡检量不到，按基线推导。
+     刻意不动的：.stage-nav__item(11.5px) 与 .panel__caret(9px)——前者与右上角目标信息
+     按钮共享一行、注释里记着 390 下只有 11px 余量，后者是纯装饰字形。
+     （2026-09-27 死 CSS 清理：.nav 及 .nav__ 系列、.live-badge、.proposal__skip、
+     .peerdock 暗色档均已移除——模板早已不渲染这些类。.replies 当时被误列入：
+     2026-09-30 快捷补充面板改名 .replies 后重新启用，移动端 margin-left 归零规则仍在。） */
+  /* 底衬 14 → 40（2026-11-05）：本条整条覆盖上面的 padding，底部必须显式带上渐变让位值 */
+  .goal .chat__scroll { padding: 14px 14px 16px; }
+  .goal .login-gate { padding: 28px 20px; border-radius: var(--wf-radius-overlay); }
+  .goal .login-gate h1 { font-size: calc(18px * var(--mk-fs-scale)); }
+}

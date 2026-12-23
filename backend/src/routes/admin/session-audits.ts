@@ -11,32 +11,81 @@
  * 方法、同一租约），仅路径与归属面不同。
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { logger } from '../../utils/logger';
-import blackboxVirtualLearnerRunner from '../../virtual-lab/blackbox-runner';
-import { sendVirtualSessionError } from './virtual-session-http';
+import { AppError, isAppError } from '../../core/app-error';
+import blackboxVirtualLearnerRunner from '../../modules/virtual-lab/blackbox-runner';
+import { sendVirtualSessionError } from '../../core/virtual-session-http';
 import { requireUser } from '../../middleware/require-user';
-import { findRecentAuditableSessions } from '../../services/virtual-lab/virtual-session.repo';
+import { findRecentAuditableSessions } from '../../modules/virtual-lab/services/virtual-session.repo';
+import { startBackgroundTask } from '../../services/jobs/background-task-tracker.service';
+import { beginAuditJob, finishAuditJob, readAuditJob } from '../../modules/virtual-lab/services/session-audit-jobs';
 
 const router = Router();
 
-// POST /api/admin/session-audits/sessions/:sessionId/evaluations
-// 双评估：platform=referee 终局评审（verdict 平台重算派生）+ actor=角色保真审计（含摩擦校准反馈）。
-// 报告按 inputFingerprint 幂等复用，最多保留最近 10 份。
+const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
+
+/**
+ * POST /api/admin/session-audits/sessions/:sessionId/evaluations
+ * 双评估：platform=referee 终局评审（verdict 平台重算派生）+ actor=角色保真审计（含摩擦校准反馈）。
+ * 报告按 inputFingerprint 幂等复用，最多保留最近 10 份。
+ *
+ * 2026-12-12 走查：双评估是 1–4 分钟的模型调用，原先同步等待——用户离开页面就断开请求。
+ * 现在改为后台任务启动 + 202，前端轮询 status；已落库的报告仍同步直接返回（复用不重复计费）。
+ */
 router.post('/sessions/:sessionId/evaluations', async (req: Request, res: Response) => {
+  const sessionId = req.params.sessionId;
   try {
-    const result = await blackboxVirtualLearnerRunner.runLeasedExclusive(
-      req.params.sessionId,
-      async () => ({
-        platform: await blackboxVirtualLearnerRunner.referee(req.params.sessionId, requireUser(req).userId),
-        actor: await blackboxVirtualLearnerRunner.actorAudit(req.params.sessionId, requireUser(req).userId)
-      })
-    );
-    res.json({ success: true, data: result });
+    const stored = await blackboxVirtualLearnerRunner.getStoredReports(sessionId).catch(() => null);
+    if (stored?.platform && stored?.actor) {
+      return res.json({ success: true, data: stored });
+    }
+    if (!beginAuditJob(sessionId)) {
+      return res.status(202).json({ success: true, data: { status: 'running' } });
+    }
+    const userId = requireUser(req).userId;
+    void startBackgroundTask(
+      'session-audit-evaluations',
+      async () => {
+        const result = await blackboxVirtualLearnerRunner.runLeasedExclusive(
+          sessionId,
+          async () => ({
+            platform: await blackboxVirtualLearnerRunner.referee(sessionId, userId),
+            actor: await blackboxVirtualLearnerRunner.actorAudit(sessionId, userId)
+          })
+        );
+        finishAuditJob(sessionId);
+        return result;
+      },
+      { sessionId }
+    ).catch(error => {
+      finishAuditJob(sessionId, errorMessage(error));
+      logger.error('生成黑盒双评估报告失败:', error);
+    });
+    return res.status(202).json({ success: true, data: { status: 'running' } });
   } catch (error) {
+    finishAuditJob(sessionId, errorMessage(error));
     logger.error('生成黑盒双评估报告失败:', error);
     sendVirtualSessionError(res, error, '生成黑盒双评估报告失败', 502);
   }
+});
+
+/**
+ * GET /api/admin/session-audits/sessions/:sessionId/evaluations/status
+ * 后台生成状态：running / done / failed / idle（进程重启后回落到报告是否已落库）。
+ */
+router.get('/sessions/:sessionId/evaluations/status', async (req: Request, res: Response) => {
+  const sessionId = req.params.sessionId;
+  const job = readAuditJob(sessionId);
+  if (job?.status === 'running' || job?.status === 'failed') {
+    return res.json({ success: true, data: job });
+  }
+  if (job?.status === 'done') {
+    return res.json({ success: true, data: job });
+  }
+  const stored = await blackboxVirtualLearnerRunner.getStoredReports(sessionId).catch(() => null);
+  const done = !!(stored?.platform || stored?.actor);
+  res.json({ success: true, data: { status: done ? 'done' : 'idle' } });
 });
 
 // GET /api/admin/session-audits/sessions/:sessionId/reports
@@ -63,7 +112,7 @@ router.get('/sessions/:sessionId/reports', async (req: Request, res: Response) =
  * 标「已有报告 / 未生成」——已有报告点开走 GET /sessions/:id/reports 直接读，
  * 未生成才走 POST 的幂等生成（不重复计费）。
  */
-router.get('/sessions', async (req: Request, res: Response) => {
+router.get('/sessions', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const raw = Number(req.query.limit)
     const limit = Math.min(50, Math.max(1, Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 20))
@@ -107,8 +156,12 @@ router.get('/sessions', async (req: Request, res: Response) => {
 
     res.json({ success: true, data: { sessions } })
   } catch (error) {
+    if (isAppError(error)) {
+      next(error)
+      return
+    }
     logger.error('读取最近可评审会话失败:', error)
-    res.status(500).json({ success: false, error: { message: '读取最近可评审会话失败' } })
+    next(new AppError('读取最近可评审会话失败', { status: 500, expose: true }))
   }
 });
 

@@ -120,4 +120,92 @@ describe('lesson-anchor：课堂锚构建与自然分段', () => {
     expect(anchor.criteria.length).toBe(1);
     expect(segmentsFromAnchor(anchor, anchor.mainQuestion)).toEqual([]);
   });
+
+  it('P1：有 pathAnchor.bigQuestion 时主问题优先用它，旧路径无 bigQuestion 时回退 taskTitle', () => {
+    const withBigQuestion = buildLessonAnchor(makeContext({
+      pathAnchor: { bigQuestion: '教育是什么，怎样判断一个活动是不是教育？', skeleton: ['属加种差', '社会活动 vs 动物本能'] },
+    }));
+    expect(withBigQuestion.mainQuestion).toBe('教育是什么，怎样判断一个活动是不是教育？');
+
+    const withBlankBigQuestion = buildLessonAnchor(makeContext({
+      pathAnchor: { bigQuestion: '   ', skeleton: [] },
+    }));
+    expect(withBlankBigQuestion.mainQuestion).toBe('「土气」在《乡土本色》开篇里到底指什么');
+  });
+
+  it('P1：taskKcs 带 truthCard.criteria 时直接采用其判据并保留 id（不再拆 acceptanceCriteria）', () => {
+    const anchor = buildLessonAnchor(makeContext({
+      taskKcs: [{
+        kcId: 'kc-1a',
+        name: '教育本质的属加种差界定',
+        taxonomy: 'conceptual',
+        truthCard: {
+          criteria: [
+            { id: 'kc-1a.c1', text: '能在新案例中指出「社会活动」排除的是动物本能，而非个人/少数人' },
+            { id: 'kc-1a.c2', text: '能用属+种差解释为何家庭教育算教育、海豚顶球不算' },
+          ],
+        },
+      }] as never,
+      currentTaskContext: {
+        description: null,
+        acceptanceCriteria: '旧验收：找出两处不符；说清目的性；只背定义不算过关。',
+      },
+    }));
+    expect(anchor.criteria).toEqual([
+      { id: 'kc-1a.c1', text: '能在新案例中指出「社会活动」排除的是动物本能，而非个人/少数人' },
+      { id: 'kc-1a.c2', text: '能用属+种差解释为何家庭教育算教育、海豚顶球不算' },
+    ]);
+    // 不会混入旧 acceptanceCriteria 的拆分条款
+    expect(anchor.criteria.some((criterion) => criterion.text.includes('旧验收'))).toBe(false);
+  });
+
+  it('P1：多条 truthCard.criteria 按 taskKcs 顺序合并，保留 id 且最多 4 条', () => {
+    const anchor = buildLessonAnchor(makeContext({
+      taskKcs: [
+        {
+          kcId: 'kc-1a', name: 'KC A', taxonomy: 'conceptual',
+          truthCard: { criteria: [
+            { id: 'kc-1a.c1', text: 'A 判据 1' },
+            { id: 'kc-1a.c2', text: 'A 判据 2' },
+            { id: 'kc-1a.c3', text: 'A 判据 3' },
+          ] },
+        },
+        {
+          kcId: 'kc-1b', name: 'KC B', taxonomy: 'conceptual',
+          truthCard: { criteria: [
+            { id: 'kc-1b.c1', text: 'B 判据 1' },
+            { id: 'kc-1b.c2', text: 'B 判据 2' },
+          ] },
+        },
+      ] as never,
+    }));
+    expect(anchor.criteria.map((criterion) => criterion.id)).toEqual(['kc-1a.c1', 'kc-1a.c2', 'kc-1a.c3', 'kc-1b.c1']);
+    expect(anchor.criteria).toHaveLength(4);
+  });
+
+  it('P1：truthCard 只有 1 条 criteria 时保留 1 条，不从验收标准或学习目标补拆', () => {
+    const anchor = buildLessonAnchor(makeContext({
+      taskKcs: [{
+        kcId: 'kc-1a', name: 'KC A', taxonomy: 'conceptual',
+        truthCard: { criteria: [{ id: 'kc-1a.c1', text: '唯一判据' }] },
+      }] as never,
+      taskProfile: {
+        ...makeContext().taskProfile,
+        learningObjectives: ['学习目标一', '学习目标二'],
+      },
+      currentTaskContext: { description: null, acceptanceCriteria: '验收一；验收二；验收三。' },
+    }));
+    expect(anchor.criteria).toEqual([{ id: 'kc-1a.c1', text: '唯一判据' }]);
+  });
+
+  it('P1 旧路径回归：无 truthCard/无 bigQuestion 时保持原 acceptanceCriteria 拆分与 anc id 不变', () => {
+    const anchor = buildLessonAnchor(makeContext({
+      pathAnchor: { bigQuestion: null, skeleton: [] },
+      taskKcs: [{ kcId: 'kc-1a', name: '还原土气的谋生根据', taxonomy: 'understand' }],
+    }));
+    expect(anchor.mainQuestion).toBe('「土气」在《乡土本色》开篇里到底指什么');
+    expect(anchor.criteria.map((criterion) => criterion.id)).toEqual(['anc-1', 'anc-2']);
+    expect(anchor.criteria[0].text).toContain('给「土」下界定的那一句');
+    expect(anchor.softConcepts).toEqual(['还原土气的谋生根据']);
+  });
 });

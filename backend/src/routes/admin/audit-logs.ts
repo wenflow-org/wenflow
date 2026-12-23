@@ -8,8 +8,9 @@ import {
   countAuditLogs,
   findAuditLogs,
   type AuditLogScope,
-} from '../../services/audit-log.service';
+} from '../../services/platform/audit-log.service';
 import { startOfDay } from '../../services/time/day-boundary';
+import { AppError } from '../../core/app-error';
 
 const router = Router();
 
@@ -152,7 +153,21 @@ function buildFilter(query: Record<string, unknown>): AuditFilter {
   const adminName = optionalString(query.adminName);
   if (adminName) where.adminName = adminName;
   const action = optionalString(query.action);
-  if (action) where.action = action;
+  if (action) {
+    /* 失败动作下钻传的是 /stats 归一化后的动作（动态 id 已折叠成 :id），
+       而库里老行仍带真实 id。纯等值匹配会 0 命中，按「:id 前后缀」匹配原始行。
+       2026-12-12 走查：此前前端只塞 keyword=/api，选「恢复虚拟会话 4」却列出 30 行。 */
+    const parts = action.split('/:id');
+    if (parts.length > 1) {
+      const prefix = parts[0];
+      const suffix = parts[parts.length - 1];
+      const and = (Array.isArray(where.AND) ? where.AND : []) as unknown[];
+      and.push({ action: { startsWith: prefix, endsWith: suffix } });
+      where.AND = and;
+    } else {
+      where.action = action;
+    }
+  }
   const targetType = optionalString(query.targetType);
   if (targetType) where.targetType = targetType;
   if (query.success !== undefined && query.success !== null) {
@@ -185,10 +200,7 @@ function buildFilter(query: Record<string, unknown>): AuditFilter {
 
 function handleError(error: unknown, res: Response, next: NextFunction) {
   if (error instanceof FilterError) {
-    return res.status(400).json({
-      success: false,
-      error: { message: error.message, status: 400 },
-    });
+    return next(new AppError(error.message, { status: 400, code: 'BAD_REQUEST' }));
   }
   next(error);
 }

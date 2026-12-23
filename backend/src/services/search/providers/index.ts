@@ -8,7 +8,7 @@
 
 import { SearchError } from '../types';
 import type { SearchProvider, SearchProviderId } from '../types';
-import { readPluginChannelOrder } from '../../plugin-providers.service';
+import { readPluginChannelOrder } from '../../../core/plugin-provider-runtime';
 import { TinyFishSearchProvider } from './tinyfish';
 import { TavilySearchProvider } from './tavily';
 import { ExaSearchProvider } from './exa';

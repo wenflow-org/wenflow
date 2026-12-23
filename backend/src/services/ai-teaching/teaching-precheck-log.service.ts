@@ -1,9 +1,9 @@
 /**
  * 课堂前置判定留痕（2026-12-09）：把 teaching-precheck 的影子期数据落库。
  *
- * 为什么要有这张表：`teaching-precheck` 默认 shadow 模式 → `resolveTeachingPrecheckForTurn`
- * 直接返回 null，判定结果此前只进**进程内计数 + 日志**（`recordGateTelemetry` 明确「不新建表」，
- * 进程重启即归零）。而 turn-move 的 8 个 precheck 分支（rescue / yield_check / yield_pace /
+ * 为什么要有这张表：`teaching-precheck` 曾默认 shadow（或不接入即不调用）→ 判定结果此前只进
+ * **进程内计数 + 日志**（`recordGateTelemetry` 明确「不新建表」，进程重启即归零）。
+ * 而 turn-move 的 8 个 precheck 分支（rescue / yield_check / yield_pace /
  * answerSeeking / schemaChange / masteryClaim / visualIssue / perfunctory）都依赖这些字段——
  * 没有一个持久化的分布，「这条规则该留还是该删、阈值定多少」就只能靠猜。
  *

@@ -4,6 +4,7 @@ import { getProjectionToken } from './projection';
 import { setAuthFlashMessage } from './authFlash';
 import { clearUserLocalState } from './sessionCleanup';
 import { createApiClient, resolveApiBaseUrl } from './http';
+import { localStorageSafe } from './storage';
 
 // baseURL 解析与拦截器实现单点在 utils/http.ts（admin 侧 adminApi.ts 走同一工厂）；
 // 此处 re-export 保持既有导入路径（API_BASE_URL / resolveApiBaseUrl）稳定
@@ -29,7 +30,7 @@ async function tryRefresh(): Promise<boolean> {
       const resp = await axios.post(`${resolveApiBaseUrl()}/auth/refresh`, null, { withCredentials: true });
       if (resp.data?.success === true) {
         // 刷新成功说明 HttpOnly 会话仍有效,补回本地标记,避免存储被清后守卫误判未登录
-        localStorage.setItem(USER_SESSION_KEY, '1');
+        localStorageSafe.setItem(USER_SESSION_KEY, '1');
         return true;
       }
       return false;
@@ -55,16 +56,20 @@ export async function refreshSessionSilently(): Promise<boolean> {
 export const USER_SESSION_KEY = 'wenflow_session';
 
 export const hasUserSession = (): boolean =>
-  localStorage.getItem(USER_SESSION_KEY) === '1';
+  localStorageSafe.getItem(USER_SESSION_KEY) === '1';
 
 const redirectToLoginOnce = () => {
   if (!unauthorizedRedirect) {
     unauthorizedRedirect = Promise.resolve().then(() => {
       clearUserLocalState();
       setAuthFlashMessage('登录状态已过期，请重新登录。');
-      // 保留回跳地址，重新登录后可返回原页面
-      const redirect = encodeURIComponent(window.location.pathname + window.location.search);
-      window.location.replace(`/login?redirect=${redirect}`);
+      // 保留回跳地址，重新登录后可返回原页面；登录/注册页自身触发的 401 不再回指自身
+      // （否则登录页会显示“登录后继续前往登录”）。
+      const path = window.location.pathname;
+      const target = path === '/login' || path === '/register'
+        ? '/login'
+        : `/login?redirect=${encodeURIComponent(path + window.location.search)}`;
+      window.location.replace(target);
     });
   }
 

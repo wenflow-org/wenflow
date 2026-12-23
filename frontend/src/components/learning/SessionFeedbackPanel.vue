@@ -35,7 +35,7 @@
               <path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z" fill="currentColor" />
             </svg>
           </button>
-          <span class="rating-stars__label" :class="{ 'is-placeholder': !(hoverRating || rating) }">{{ (hoverRating || rating) ? ratingLabels[(hoverRating || rating) - 1] : '点星评分' }}</span>
+          <span class="rating-stars__label" :class="{ 'is-placeholder': !(hoverRating || rating) }">{{ (hoverRating || rating) ? ratingLabels[(hoverRating || rating) - 1] : '未评分' }}</span>
         </div>
       </fieldset>
 
@@ -243,7 +243,7 @@ onMounted(load)
 .session-feedback {
   padding: 24px 28px;
   border: 1px solid var(--border-default);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--bg-surface);
   color: var(--text-primary);
 }
@@ -270,7 +270,7 @@ onMounted(load)
 
 .session-feedback__saved {
   padding: 5px 10px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--color-success-bg);
   color: var(--color-success);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -316,7 +316,7 @@ onMounted(load)
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: none;
   color: var(--border-default);
   cursor: pointer;
@@ -373,7 +373,7 @@ onMounted(load)
      是 15/12px，同一组选项两个字号。显式声明后两组都落在 13px（与 legend 13px 同级） */
   font-size: calc(13px * var(--mk-fs-scale));
   border: 1px solid var(--border-default);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -388,6 +388,7 @@ onMounted(load)
   background: color-mix(in srgb, var(--color-primary) 9%, transparent);
   color: var(--color-primary-dark);
 }
+html[data-theme='dark'] :is(.fit-option, .reason-option):is(:hover, .is-active) { color: var(--wf-color-primary-light); } /* DARK-BC-01：原 #1f57cc 2.50:1 → light */
 
 .fit-option:active,
 .reason-option:active {
@@ -402,7 +403,7 @@ onMounted(load)
   font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 600;
   border: 1px solid var(--border-default);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -426,7 +427,9 @@ onMounted(load)
   gap: var(--wf-space-3);
   margin-top: 18px;
   padding: 10px 12px;
-  border-left: 3px solid var(--color-danger);
+  /* 1.2：错误提示走平面淡底 + 1px 边，不再用 3px 危险色左竖条。 */
+  border: 1px solid color-mix(in srgb, var(--wf-color-danger) 38%, var(--line));
+  border-radius: var(--wf-radius-md);
   /* 2026-10-02：--color-danger-bg 不存在（全仓零定义，规则 8 扩面查出；此前靠
      兜底 rgba(239,117,120,.08) 静默渲染）。规范令牌层有 --wf-color-danger-bg，
      语义相同（危险态 10% 淡底），且自带明暗两档 —— 这里必须用规范名而不是
@@ -472,7 +475,7 @@ onMounted(load)
   box-sizing: border-box;
   padding: 5px 11px;
   border: none;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: var(--bg-surface);
   color: var(--text-primary);
   box-shadow: 0 0 0 1px var(--border-default) inset;
@@ -521,7 +524,8 @@ onMounted(load)
   padding: 8px 15px;
   font-size: calc(14px * var(--mk-fs-scale));
   border: 1px solid transparent;
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-16 设计契约：提交反馈是主操作 → 8px 控件档（各断点原就已是 md）。 */
+  border-radius: var(--wf-radius-md);
   transition: all var(--transition-fast);
 }
 
@@ -602,7 +606,7 @@ onMounted(load)
     height: 36px;
     padding: 0 16px;
     font-size: calc(13px * var(--mk-fs-scale));
-    border-radius: var(--mk-radius-md);
+    border-radius: var(--wf-radius-md);
   }
 }
 
@@ -661,11 +665,10 @@ onMounted(load)
   .session-feedback__actions .feedback-btn {
     width: 100%;
     height: 44px;
-    border-radius: var(--mk-radius-md);
+    border-radius: var(--wf-radius-md);
     font-size: calc(13px * var(--mk-fs-scale));
   }
 }
-
 @media (prefers-reduced-motion: reduce) {
   .rating-option,
   .fit-option,

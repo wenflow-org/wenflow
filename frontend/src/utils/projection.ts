@@ -11,14 +11,16 @@
  * 兼容旧版：老实现写在 localStorage 的同名键（token + context）不迁移、只清除——
  * 迁移会把旧残留继续带下去，与本次收紧的目标相反。
  */
+import { localStorageSafe, sessionStorageSafe } from './storage'
+
 const PROJECTION_TOKEN_KEY = 'projection_token'
 const PROJECTION_CONTEXT_KEY = 'projection_context'
 
 /** 清除旧版留在 localStorage 的投影键（幂等；隐私模式取不到存储则跳过） */
 const purgeLegacyLocalStorageKeys = () => {
   try {
-    localStorage.removeItem(PROJECTION_TOKEN_KEY)
-    localStorage.removeItem(PROJECTION_CONTEXT_KEY)
+    localStorageSafe.removeItem(PROJECTION_TOKEN_KEY)
+    localStorageSafe.removeItem(PROJECTION_CONTEXT_KEY)
   } catch {
     /* 存储被禁用：无残留可清 */
   }
@@ -26,25 +28,25 @@ const purgeLegacyLocalStorageKeys = () => {
 
 export const getProjectionToken = (): string | null => {
   purgeLegacyLocalStorageKeys()
-  return sessionStorage.getItem(PROJECTION_TOKEN_KEY)
+  return sessionStorageSafe.getItem(PROJECTION_TOKEN_KEY)
 }
 
 export const setProjectionToken = (token: string, context?: unknown) => {
   purgeLegacyLocalStorageKeys()
-  sessionStorage.setItem(PROJECTION_TOKEN_KEY, token)
+  sessionStorageSafe.setItem(PROJECTION_TOKEN_KEY, token)
   if (context) {
-    sessionStorage.setItem(PROJECTION_CONTEXT_KEY, JSON.stringify(context))
+    sessionStorageSafe.setItem(PROJECTION_CONTEXT_KEY, JSON.stringify(context))
   }
 }
 
 export const clearProjectionToken = () => {
-  sessionStorage.removeItem(PROJECTION_TOKEN_KEY)
-  sessionStorage.removeItem(PROJECTION_CONTEXT_KEY)
+  sessionStorageSafe.removeItem(PROJECTION_TOKEN_KEY)
+  sessionStorageSafe.removeItem(PROJECTION_CONTEXT_KEY)
   purgeLegacyLocalStorageKeys()
 }
 
 export const getProjectionContext = () => {
-  const raw = sessionStorage.getItem(PROJECTION_CONTEXT_KEY)
+  const raw = sessionStorageSafe.getItem(PROJECTION_CONTEXT_KEY)
   if (!raw) return null
   try {
     return JSON.parse(raw)

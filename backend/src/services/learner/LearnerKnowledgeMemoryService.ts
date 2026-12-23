@@ -2,13 +2,14 @@ import { buildLearnerKnowledgeMemorySynthesis } from './learner-knowledge-memory
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { conceptRegistryService } from './concept-registry.service';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { conceptGraphService } from './concept-graph.service';
 // 注册表口径的归一化（比本文件的本地 normalizeConceptKey 更强：还去引号/冒号从句/尾部标点）。
 // 查别名表必须用它，否则会 miss——本文件那个本地版只做 trim+空白压缩。
 import { isKtGhostTrace } from '../memory/kt-ghost';
 import { resolveMasteryScore } from './concept-mastery';
 import { normalizeConceptKey as normalizeConceptKeyCanonical } from '../memory/concept-key';
+import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
 import type {
   LearnerBackgroundConceptLedgerItem,
   LearnerGlobalBackgroundKnowledge,
@@ -45,6 +46,28 @@ import {
   resolveEvaluationSignal,
 } from './learner-knowledge-memory.helpers';
 export * from './learner-knowledge-memory.helpers';
+
+/** `session-knowledge-distilled` 证据行的载荷（写入见 LessonKnowledgeEnrichmentConsumer）。 */
+interface DistilledLessonKnowledgePayload {
+  conceptLedger?: LearnerBackgroundConceptLedgerItem[];
+  reusableFoundations?: string[];
+  blockedFoundations?: string[];
+  transferSignals?: LearnerTransferSignal[];
+  knowledgeStateSummary?: string;
+}
+
+/** `dialogue-concepts-extracted` 证据行的载荷。 */
+interface ExtractedDialogueConceptsPayload {
+  recurringConfusions?: LearnerRecurringConfusion[];
+  transferSignals?: LearnerTransferSignal[];
+}
+
+/** `task:completed` / `lesson:completed` 证据行的载荷中被记忆聚合读取的片段。 */
+interface CompletedEvidencePayload {
+  linkedConceptName?: string;
+  conceptKeys?: string[];
+  knowledgeState?: Array<{ name?: string; status?: string | null }>;
+}
 
 export class LearnerKnowledgeMemoryService {
   async build(input: BuildInput): Promise<LearnerKnowledgeMemory> {
@@ -206,7 +229,10 @@ export class LearnerKnowledgeMemoryService {
        key → 命中该键的蒸馏/提取行 id 集合（id 形如 d<序号>，与主索引的数字下标不相交）。 */
     const enrichedEvidenceRowIdsByKey = new Map<string, Set<string>>();
     let enrichedEvidenceRowSeq = 0;
-    const recordEnrichedEvidenceRow = (items: any[], rowId: string) => {
+    const recordEnrichedEvidenceRow = (
+      items: Array<{ label?: string | null; conceptKey?: string | null; name?: string | null }>,
+      rowId: string
+    ) => {
       for (const item of items) {
         for (const key of dedupe([item?.label, item?.conceptKey, item?.name])) {
           if (!key) continue;
@@ -225,7 +251,7 @@ export class LearnerKnowledgeMemoryService {
       const isCurrentPath = evidencePathId === path?.id;
       // payload 只在确认要消费该类型后才解析（旧口径对每行先 parse 再判类型）
       if (evidence.evidenceType === 'session-knowledge-distilled') {
-        const payload = parseJsonSafe<any>(evidence.payload, {});
+        const payload = parseJsonSafe<DistilledLessonKnowledgePayload>(evidence.payload, {});
         // issue #156（复核补修）：概念台账「最旧证据覆盖最新证据」。模型行本身不带时间戳
         // （profile-lesson-enrich 输出无 lastSeenAt），需用**同源业务时间**补齐才能按证据
         // 新旧取胜；此处取所属会话的 endTime（确定性通道用的是同一个 session.endTime），
@@ -233,7 +259,7 @@ export class LearnerKnowledgeMemoryService {
         // 掌握度仍可复现。查不到业务时间（会话未结束/未加载）就**不记**时间，绝不回退墙钟。
         const businessAtIso = evidence.sessionId ? sessionEndTimeById.get(evidence.sessionId) : undefined;
         if (Array.isArray(payload.conceptLedger)) {
-          enrichedLedger.push(...payload.conceptLedger.map((item: any) => businessAtIso
+          enrichedLedger.push(...payload.conceptLedger.map((item) => businessAtIso
             ? { ...item, firstSeenAt: item?.firstSeenAt ?? businessAtIso, lastSeenAt: businessAtIso }
             : item));
           // 台账「证据条数」把这条蒸馏证据也算上（2026-11-09）：此前证据倒排索引只收
@@ -259,11 +285,11 @@ export class LearnerKnowledgeMemoryService {
         continue;
       }
       if (evidence.evidenceType === 'dialogue-concepts-extracted') {
-        const payload = parseJsonSafe<any>(evidence.payload, {});
+        const payload = parseJsonSafe<ExtractedDialogueConceptsPayload>(evidence.payload, {});
         if (Array.isArray(payload.recurringConfusions)) {
           // 同上：recurringConfusions 的 lastSeenAt 取所属会话业务 endTime，不用证据墙钟 occurredAt。
           const businessAtIso = evidence.sessionId ? sessionEndTimeById.get(evidence.sessionId) : undefined;
-          const confusions = payload.recurringConfusions.map((item: any) => businessAtIso
+          const confusions = payload.recurringConfusions.map((item) => businessAtIso
             ? { ...item, lastSeenAt: businessAtIso }
             : item);
           enrichedConfusions.push(...confusions);
@@ -276,11 +302,11 @@ export class LearnerKnowledgeMemoryService {
       if (evidence.evidenceType !== 'task:completed' && evidence.evidenceType !== 'lesson:completed') {
         continue;
       }
-      const payload = parseJsonSafe<any>(evidence.payload, {});
+      const payload = parseJsonSafe<CompletedEvidencePayload>(evidence.payload, {});
       const conceptKeys = dedupe([
         payload.linkedConceptName,
         ...(Array.isArray(payload.conceptKeys) ? payload.conceptKeys : []),
-        ...(Array.isArray(payload.knowledgeState) ? payload.knowledgeState.map((item: any) => item?.name) : [])
+        ...(Array.isArray(payload.knowledgeState) ? payload.knowledgeState.map((item) => item?.name) : [])
       ]);
       const type: LearnerRecentEvidence['type'] = evidence.evidenceType === 'task:completed'
         ? 'task-completed'
@@ -436,7 +462,7 @@ export class LearnerKnowledgeMemoryService {
     for (const session of allSessions) {
       const rawKnowledgeState = parseJsonSafe<Array<{ name?: string }>>(session.knowledgeState, []);
       for (const point of rawKnowledgeState) if (point?.name) sessionConceptNames.push(point.name);
-      const rawWrapup = parseJsonSafe<any>(session.wrapup, null);
+      const rawWrapup = parseJsonSafe<SessionWrapupArtifact | null>(session.wrapup, null);
       // 与下方 `summaryIsReliable` 同口径：降级摘要不进掌握证据，其知识点名也无需解析。
       if (rawWrapup?.status !== 'summary-only' && rawWrapup?.sources?.summary !== 'fallback') {
         const items = rawWrapup?.summary?.knowledgeItems;
@@ -471,7 +497,7 @@ export class LearnerKnowledgeMemoryService {
         session.knowledgeState,
         []
       );
-      const wrapup = parseJsonSafe<any>(session.wrapup, null);
+      const wrapup = parseJsonSafe<SessionWrapupArtifact | null>(session.wrapup, null);
       const summaryPayload = wrapup?.summary || null;
       const evaluationPayload = wrapup?.evaluation || null;
       // 降级总结不得进掌握证据（#70 P-45）：summary-only / summarySource=fallback 是模板兜底产物，
@@ -563,7 +589,7 @@ export class LearnerKnowledgeMemoryService {
           type: 'summary',
           taskId: session.taskId,
           sessionId: session.id,
-          conceptKeys: summaryPayload.knowledgeItems.map((item: any) => item?.name).filter(Boolean),
+          conceptKeys: summaryPayload.knowledgeItems.map((item) => item?.name).filter(Boolean),
           signal: signalFromKnowledgeState(summaryPayload.knowledgeItems),
           happenedAt,
         });
@@ -591,7 +617,7 @@ export class LearnerKnowledgeMemoryService {
     //      （痕迹是用户级、天然跨 path，不该被"这条路径有没有会话"门控）；
     //   ② **重复注入**：N 个会话就把同一条痕迹推 N 次。
     // 痕迹派生自 `memoryTraces`（与 session 无关），故移出到会话循环之后、与 tasks/sessions 平级。
-    const traceNow = simulatedNowOr().getTime();
+    const traceNow = now().getTime();
     for (const trace of memoryTraces) {
       const conceptKey = normalizeConceptKey(trace.conceptKey);
       if (!isRealConceptKey(conceptKey)) continue;

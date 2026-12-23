@@ -10,10 +10,11 @@ export interface RelationStyle {
   type: 'solid' | 'dashed'
 }
 export function relationStyleOf(relation: string, dark: boolean): RelationStyle {
-  if (relation === 'prerequisite') return { color: dark ? '#8ea6c8' : '#7a8ba6', width: 1.6, type: 'solid' }
-  if (relation === 'part_of') return { color: dark ? '#7c828c' : '#b9bec7', width: 1, type: 'dashed' }
+  /* r4：亮色连线加深一档（part_of #b9bec7 叠 0.55 透明近乎隐身）；暗色不变 */
+  if (relation === 'prerequisite') return { color: dark ? '#8ea6c8' : '#6b7a90', width: 1.6, type: 'solid' }
+  if (relation === 'part_of') return { color: dark ? '#7c828c' : '#788496', width: 1, type: 'dashed' }
   // 未知关系沿用"属于"的灰色，但保持实线（与旧版兜底一致）
-  return { color: dark ? '#7c828c' : '#b9bec7', width: 1, type: 'solid' }
+  return { color: dark ? '#7c828c' : '#788496', width: 1, type: 'solid' }
 }
 // 节点/边的类型导出放普通 <script> 块：<script setup> 与普通块并存时，
 // setup 内的 type 导出不再出现在模块导出面（vue-tsc 实测），消费方的 import type 会断
@@ -153,7 +154,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useIsDark } from '@/composables/useIsDark'
 import { conceptBandOf, hasMasterySignal } from '@/utils/graphSemantics'
 import { wrapGraphLabel } from '@/utils/graphLabel'
-import { fitLayeredView, layeredGraphPositions } from '@/utils/graphLayout'
+import { GRAPH_DIM_OPACITY, bandColorOf, dismissHoverIfAny, escapeGraphHtml, fitLayeredWithOverlay, hoverFocusState, hoverLinkSets, lowerLinkLayer, resolveGraphLabelWrap, syncHoverBeforeRender } from './graphRuntime'
+import { layeredGraphPositions } from '@/utils/graphLayout'
+import { graphLabelFontSize } from '@/utils/graphTypography'
 import * as echarts from 'echarts/core'
 import { GraphChart } from 'echarts/charts'
 import { TooltipComponent } from 'echarts/components'
@@ -182,6 +185,8 @@ const props = withDefaults(
     layout?: 'force' | 'layered'
     /** 分层布局的右侧预留（像素）：宿主侧栏以浮层盖在画布右侧时，节点不钻到卡片底下 */
     reserveRight?: number
+    /** 桌面侧栏 overlay 宽度（px）：画布保全宽不缩放；仅选中节点被盖住时取景盒左移。0=无 */
+    overlayRight?: number
     /** 外部悬停联动（侧栏「建议先看」划过时在画布上描边对应节点） */
     emphasisId?: string | null
   }>(),
@@ -193,6 +198,7 @@ const props = withDefaults(
     selectedId: null,
     layout: 'force',
     reserveRight: 0,
+    overlayRight: 0,
     emphasisId: null
   }
 )
@@ -320,18 +326,16 @@ const visibleNodes = computed<MkGraphNode[]>(() => {
   return kept.length > 0 ? kept : props.nodes
 })
 
-/** 掌握度 → 语义色（亮/暗各一套；未评估走中性灰）。
- *  2026-10-31 外部评审 P2-4：原实现漏了「进行中」的琥珀分支——在学节点落到末行橄榄灰，
- *  读成灰/待学习，图例却承诺黄色（🟡进行中 1 画布上永远找不到黄点）。补琥珀档，
- *  色值与图例 --mk-amber 同族（亮 #b45309 系 / 暗 #fbbf24 系，做柔化与红/绿拉开）。 */
+/** 运行时读 <html> 上的 CSS token（主题切换后重取）；取不到返回空串走 fallback */
+function readCssToken(name: string): string {
+  if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') return ''
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+}
+
+/** 掌握度 → 语义色：与 MkGraphExplorer 图例同一 token（--mk-green/amber/red/faint）。
+ *  旧暗色写死 #6f8f86 灰绿 vs 图例 #4ade80 亮绿（2026-12-20 暗色实测色差）；现运行时取 token。 */
 function colorOf(node: MkGraphNode, dark: boolean): string {
-  /* 分档走 conceptBandOf（单一判据）；这里只负责「档 → 色」 */
-  switch (conceptBandOf(node)) {
-    case 'unknown': return dark ? '#5b5f66' : '#a8adb7'
-    case 'fragile': return dark ? '#c2726a' : '#b4544a'
-    case 'stable': return dark ? '#6f8f86' : '#4f7d70'
-    default: return dark ? '#d09a3e' : '#b08020'
-  }
+  return bandColorOf(conceptBandOf(node), dark, readCssToken)
 }
 
 /**
@@ -354,15 +358,7 @@ function labelSurface(dark: boolean): string {
     const v = getComputedStyle(document.documentElement).getPropertyValue('--mk-surface').trim()
     if (v) return v
   }
-  return dark ? '#2a2c30' : '#ffffff'
-}
-
-/** tooltip formatter 输出的是 HTML：label 来自概念名（课程/用户数据），
- *  不转义会把名字里的 & <> 直接吃进标记——既毁排版也是注入面 */
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (ch) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] ?? ch
-  ))
+  return dark ? '#161b22' : '#ffffff'
 }
 
 /** ECharts 实例的私有取模型面（类型层未公开，运行时稳定）：力导向节点布局的唯一来源。
@@ -471,12 +467,21 @@ function fitGraphView(padding = 48, maxZoom = 1.5) {
     const chartLike = chart as unknown as { getWidth?: () => number; getHeight?: () => number }
     const viewW = rect?.width || chartLike.getWidth?.() || 0
     const viewH = rect?.height || chartLike.getHeight?.() || 0
-    /* 有取景盒就按「盒内四周留 padding」算缩放；读不到时退化为 1（力导向本身在盒内收敛，
-       只居中、不缩放，也远好于缩在角落）。
-       2026-12-05 走查：小图（≤8 节点）只有 4 个点时，1.5 上限仍把它压成画布正中一小团、
-       标签 12px 在暗色下读不动；小图放宽上限到 2.4，节点与标签一起放大。 */
+    /* 有取景盒就按盒内铺满算缩放；读不到时退化为 1（力导向本身在盒内收敛，只居中、不缩放，也远好于缩在角落）。
+       ⚠ 取景盒已经是 series 扣掉 graphInsets（top/bottom/left/right）后的可画区域，
+       节点包围盒也已外扩 NODE_EXTENT 给标签留位；这里再减 padding 等于把留白扣两遍。
+       2026-12-13 390 宽首屏实测：rect 241×270，再减 96 后 zoom 只剩 0.334，
+       节点缩成画布中间一小团、标签也全在阈值下不显示。取景盒存在时直接按盒宽高比取小；
+       只有退回整张画布（无 rect）时才需要自己补 padding。
+       2026-12-05 走查：小图（≤8 节点）只有 4 个点时，1.5 上限仍把它压成画布正中一小团、标签 12px 在暗色下读不动；小图放宽上限到 2.4，节点与标签一起放大。 */
+    /* 没有取景盒时退回整张画布，只能自己补留白；但留白上限 48：
+       松散回退档传 96 是为宽屏两侧长标签留的，341px 窄画布上 96×2 会吃掉 56% 宽度，
+       把 9 个节点压成 0.334 档（2026-12-13 手机首屏实测）。 */
+    const pad = rect ? 0 : Math.min(padding, 48)
     const zoom = viewW && viewH
-      ? Math.max(0.3, Math.min(maxZoom, Math.min((viewW - padding * 2) / boxW, (viewH - padding * 2) / boxH)))
+      ? Math.max(0.3, Math.min(maxZoom, rect
+        ? Math.min(viewW / boxW, viewH / boxH)
+        : Math.min((viewW - pad * 2) / boxW, (viewH - pad * 2) / boxH)))
       : 1
     chart.setOption({
       series: [
@@ -563,6 +568,8 @@ function symbolAtPixel(x: number, y: number): MkGraphNode | null {
 
 function buildOption(viewState?: { zoom?: number; center?: [number | string, number | string] } | null): EChartsCoreOption {
   const dark = resolvedTheme.value === 'dark'
+  /* 亮色下选中/悬停的压暗系数不能照搬暗色（0.42/0.55 叠在白底≈隐身）：按主题分档见 graphRuntime */
+  const dim = dark ? GRAPH_DIM_OPACITY.dark : GRAPH_DIM_OPACITY.light
   const nodes = visibleNodes.value
   const nodeIds = new Set(nodes.map((n) => n.id))
   const edges = props.edges.filter((e) => nodeIds.has(e.fromConceptId) && nodeIds.has(e.toConceptId))
@@ -585,27 +592,16 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
       ])
     : null
   lastGraphNodeCount = nodes.length
-  /* 悬停链路（2026-12-05 图谱走查）：hover 某颗点时把「它 + 上下游邻点」算成集合，
-     入边/出边单独一条路径提亮。与选中态互不影响——选中是「锁定后看邻域」，
-     悬停是「移动中确认这条链」。两者同时存在时以悬停为准（更即时）。 */
+  /* 悬停链路（r4：hover 选中节点自身时不覆盖选中档，否则点选后整图被更狠的 hover 档压暗） */
   const hoveredId = hoveredIdRef.value
-  const hoveredLinks = new Set<string>()
-  const hoveredNeighbors = hoveredId
-    ? new Set<string>([hoveredId])
-    : null
-  if (hoveredId) {
-    for (const edge of edges) {
-      const from = edge.fromConceptId
-      const to = edge.toConceptId
-      if (from !== hoveredId && to !== hoveredId) continue
-      hoveredLinks.add(`${from}|${to}|${edge.relation}`)
-      hoveredNeighbors!.add(from === hoveredId ? to : from)
-    }
-  }
+  const hoverActive = hoverFocusState(hoveredId, selectedId).active
+  const { links: hoveredLinks, neighbors: hoveredNeighbors } = hoverLinkSets(hoverActive ? hoveredId : null, edges)
   /* 节点标签亮度（2026-12-05 图谱走查）：暗色下原 #c9ccd1 压在纯黑画布上偏灰，
      未选中节点的名字看不清；抬到 #d8dbe0（仍是 muted 档，不与高亮的 #ffe08a 抢）。
      亮色同批微调，保持「比正文浅、比占位深」的层级。 */
   const textColor = dark ? '#d8dbe0' : '#343a43'
+  /* 标签字号跟全站字号阶梯（--mk-fs-scale）：4K 档 12px 不再比 20px 正文小一截 */
+  const labelFontSize = graphLabelFontSize()
   const RELATION_LABEL: Record<string, string> = { prerequisite: '前置依赖', part_of: '属于' }
   /* 标签分级（2026-11-29 用户走查）：
      - 小图（<60 节点）：常显名字，压字交给 labelLayout.hideOverlap；
@@ -666,10 +662,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
              不必再套用桌面的 280px 保守阈值（否则手机永远回退力导向）。 */
           minInnerWidth: narrow ? 190 : 280,
           minInnerHeight: narrow ? 140 : 160,
-          /* 压缩后仍要留出的标签像素：窄屏 6 字×12px≈72、四行标签≈69；
-             桌面 12 字≈144、两行≈37（默认 150/46）。低于它就回退力导向，
-             否则同一层节点会被压成一根叠字的竖列。 */
-          ...(narrow ? { minColumnGap: 88, minRowGap: 72 } : {}),
+          /* 桌面 150→88→66（P1：抽屉开合画布 1103→787 时不再退回力导向；2026-12-20 夜：
+             23 节点/49 边/8 层图打开侧栏后列距约 86、行距约 50，旧 88/46 仍在抽屉打开瞬间
+             丢掉分层、退回力导向竖团。网格已让出 300px 侧栏，不再额外 reserveRight。）；窄屏仍 88/72 */
+          ...(narrow ? { minColumnGap: 88, minRowGap: 72 } : { minColumnGap: 66, minRowGap: 36 }),
           /* 间距放宽（2026-12-05 图谱走查）：23 节点 / 51 关系时，260×150 的层间距下
              标签与邻层文字只隔十几像素，连线也从字中间穿过。桌面放到 300×176，
              窄屏仍走 260×150（画布本身就窄，再放宽只会把图压小）。 */
@@ -678,6 +674,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
       )
     : null
   let layeredInsets = baseInsets
+  let layeredPitch = 0 // 分层图实际列距（px）：窄画布折行收紧用
   if (layeredPositions) {
     let minX = Infinity
     let maxX = -Infinity
@@ -693,11 +690,13 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
        不能两轴各自 min(avail, natural)——宽度装不下、高度够用时只缩 x，
        盒宽高比就与数据包围盒脱钩，ECharts 会把整张图非等比铺进去。
        统一缩放系数 + 居中见 fitLayeredView（含单层/单行跨度为 0 的口径）。 */
-    layeredInsets = fitLayeredView(
-      { width: maxX - minX, height: maxY - minY },
-      { width: availW, height: availH },
-      baseInsets
-    )
+    const spanW = Math.max(1, maxX - minX)
+    const spanH = Math.max(1, maxY - minY)
+    const viewCap = canvasW >= 1700 ? (window.innerWidth >= 3400 ? 2.4 : 2.0) : 1 // HIGHRES-C-02
+    /* r4 overlay：画布保持全宽、缩放不变；仅选中节点会被右侧 overlay 盖住时左移取景盒（见 graphRuntime） */
+    const fitted = fitLayeredWithOverlay({ spanW, spanH, availW, availH, base: baseInsets, viewCap, selectedRelX: !narrow && selectedIdRef.value && layeredPositions.has(selectedIdRef.value) ? layeredPositions.get(selectedIdRef.value)!.x - minX : null, overlayRight: Math.max(0, props.overlayRight || 0), canvasWidth: canvasW })
+    layeredInsets = fitted.insets
+    layeredPitch = (narrow ? 260 : 300) * fitted.pitchScale
   }
   const layered = !!layeredPositions
   /* 分层布局因「同层过挤」被拒（多概念没有前置边）时，力导向需要更松的骨架：
@@ -726,8 +725,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
   /* 2026-12-05 走查：小图（≤8 节点）在宽画布上放宽行宽——4~6 个概念时标签本来就少，
      10~12 字会把「事实信息与情绪信号」这种 9 字名拆成两行；小图放大到 2.4 档后
      横向空间足够，一行读完更清楚。窄画布仍按 6 字（画布本身只有 300 多像素）。 */
-  const perLine = narrow ? 6 : (nodes.length <= 8 ? 14 : (layered ? 12 : 10))
-  const labelLines = narrow ? 4 : 2
+  const { perLine, lines: labelLines } = resolveGraphLabelWrap({ layered, narrow, pitch: layeredPitch, fontSize: labelFontSize, basePerLine: narrow ? 6 : (nodes.length <= 8 ? 14 : (layered ? 12 : 10)) })
   // 命中判据与画出来的点同源：data.map 里顺手抄下的 symbolSize/2（见 symbolPixels）
   lastSymbolHalf = symbolHalves
   /* 首帧缩放档：大图全览时标签按档位关掉（见 labelsOnAt），
@@ -752,7 +750,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           ? '未评估'
           : `${Math.round(node.masteryScore * 100)}%`
         return [
-          `<b>${escapeHtml(node.label)}</b>`,
+          `<b>${escapeGraphHtml(node.label)}</b>`,
           `${node.level === 'concept' ? '核心概念' : '知识组件'}`,
           `掌握度：${mastery}`,
           `提取次数：${node.extractionCount ?? 0}`
@@ -773,16 +771,13 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
         layout: layered ? 'none' : 'force',
         roam: true,
         draggable: true,
-        // 约 8% 的留白：力导向只按节点符号收敛，标签（尤其右侧长概念名）会伸出画布。
-        // 缩小 viewport 让最外圈节点离边留出标签宽度，避免被 canvas 裁掉。
+        // 约 8% 的留白：力导向只按节点符号收敛，标签（尤其右侧长概念名）会伸出画布；缩小 viewport 让最外圈节点离边留出标签宽度，避免被 canvas 裁掉。
         // 课堂浮窗有高亮节点时整体左移 4%：本节知识点标签在右侧，避免贴边被裁。
         zoom: initialZoom,
         center: viewState?.center
           ?? ((layered ? ['50%', '50%'] : [highlightSet.size ? '46%' : '50%', '50%']) as [string, string]),
-        // 布局盒留边：四边都要给节点半径 + 底部标签留空间，否则力导向收边时
-        // 最外圈节点会贴住画布边缘，底部标签被 canvas 的 overflow:clip 切掉。
-        // 2026-11-05 知识图谱页走查（P2）：narrow 档余量不够两行标签——12px 字号 ×
-        // lineHeight 16 的两行标签 ≈37px 高（distance 5 + 32 文字），bottom 36 仍把
+        // 布局盒留边：四边都要给节点半径 + 底部标签留空间，否则力导向收边时最外圈节点会贴住画布边缘，底部标签被 canvas 的 overflow:clip 切掉。
+        // 2026-11-05 知识图谱页走查（P2）：narrow 档余量不够两行标签——12px 字号 × lineHeight 16 的两行标签 ≈37px 高（distance 5 + 32 文字），bottom 36 仍把
         // 「第二个动词的角色判定」第二行拦腰截断；left 28 放不下以节点为中心的
         // 6 字行半宽（36px），首字左半被裁。抬到 top 44 / bottom 46 / left 44。
         // 分层布局的留白由取景盒承担（坐标从 0 铺到可用宽高，见 graphLayout 注释）。
@@ -800,11 +795,12 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           color: textColor,
           // 画布内文字统一 12px（仓库文本下限）；窄画布不再靠缩字号塞标签，
           // 大图全览直接不常显标签（见 labelsOnAt）。
-          fontSize: 12,
-          lineHeight: 16,
-          /* 2026-11-29：不再铺不透明底衬——白色背景块盖在相邻节点上，会把方块
-             「切掉一大块」（用户实拍：10 个节点里 4 个被削平/只剩底边）。改成与画布
-             同色的文字描边（textBorder）只避让字形边缘，节点保持完整。 */
+          fontSize: labelFontSize,
+          lineHeight: 16 * (labelFontSize / 12),
+          /* P2 虚线穿字（2026-12-20）：ECharts 把连线画在标签之上 → 不透明同色底衬 + lowerLinkLayer 把边降到字下 */
+          backgroundColor: labelSurface(dark),
+          padding: [2, 4],
+          borderRadius: 3,
           textBorderColor: labelSurface(dark),
           textBorderWidth: 3,
           formatter: (params: { name?: string }) => wrapGraphLabel(params?.name ?? '', perLine, labelLines)
@@ -931,10 +927,11 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                  0.42 透明度下几乎看不见。
                  2026-12-05：hover 链路压到 0.18——比选中更狠，因为 hover 是瞬时的，
                  此刻读者只想看清这一条链。 */
+              /* r4：压暗按主题分档（亮色 0.75/0.7/0.35；旧 0.42 叠白底仅 1.8:1 近乎隐身） */
               opacity: emphasized ? 1
-                : dimmed === 'hover' ? 0.18
-                  : dimmed === 'highlight' ? 0.48
-                    : dimmed === 'select' ? 0.42 : 1
+                : dimmed === 'hover' ? dim.nodeHover
+                  : dimmed === 'highlight' ? dim.nodeHighlight
+                    : dimmed === 'select' ? dim.nodeSelect : 1
             },
             // 层级：coreConcept 用圆、KC 用圆角方块，一眼区分粒度
             symbol: node.level === 'concept' ? 'circle' : 'roundRect',
@@ -956,7 +953,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                  穿过去（实测「乡土本色·面对面如何决定信息传法」被三条前置线切过），
                  字与线的灰度接近时读不出字形。给标签描一圈画布底色：线到字的边界就断开，
                  不靠加粗或提亮（那会和「已掌握 / 进行中」的语义色抢）。 */
-              textBorderColor: dark ? '#0d0f12' : '#ffffff',
+              textBorderColor: labelSurface(dark),
               textBorderWidth: 3,
               position: highlighted && highlightIndex > 0 ? 'top' : 'bottom'
             },
@@ -985,10 +982,11 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                    「先看主干、再看全貌」两级才立得住。
                    悬停链路优先：hover 那颗点的入/出边提到 1、其余压到 0.12，
                    读者移动鼠标就能逐条走通「这颗点上承什么、下启什么」。 */
-                opacity: hoveredId
-                  ? (hoveredLinks.has(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`) ? 1 : 0.12)
-                  : touchesSelected ? 1 : 0.55,
-                width: hoveredId && hoveredLinks.has(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`)
+                /* 亮色无关边 0.55 + #b9bec7 叠白底仅 1.39:1（隐身）→ 用按主题的 dim 档（亮色 0.88/0.3） */
+                opacity: hoverActive
+                  ? (hoveredLinks.has(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`) ? 1 : dim.edgeHoverOther)
+                  : touchesSelected ? 1 : dim.edgeSelect,
+                width: hoverActive && hoveredLinks.has(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`)
                   ? relationStyleOf(edge.relation, dark).width + 0.6
                   : relationStyleOf(edge.relation, dark).width
               }
@@ -1005,6 +1003,11 @@ function render() {
   if (!el.value) return
   // 主题是 echarts.init 时烘进实例的（tooltip 底色/文字色跟着主题走），setOption 换不掉：
   // 运行时切主题必须 dispose 重建，否则暗色页面里还弹亮底 tooltip。
+  const themeChanged = Boolean(chart) && chartTheme !== resolvedTheme.value
+  /* r4：先抄 viewport 再 dispose（旧顺序→null→zoom=1；force 93 节点暗→亮后溢出，仅 57/93 在画内） */
+  const viewBeforeDispose = readGraphViewport()
+  /* r5：旧实例 dispose 后 hover 的 mouseout 不会再触发；不清悬停会把新图整片按 hover 档压暗（只剩标签） */
+  syncHoverBeforeRender(hoveredIdRef, themeChanged, visibleNodes.value.map((n) => n.id))
   if (chart && chartTheme !== resolvedTheme.value) {
     chart.dispose()
     chart = null
@@ -1051,7 +1054,8 @@ function render() {
   const sig = graphDataSig()
   const dataChanged = sig !== lastGraphSig
   lastGraphSig = sig
-  chart.setOption(buildOption(readGraphViewport()), true)
+  chart.setOption(buildOption(themeChanged ? viewBeforeDispose : readGraphViewport()), true)
+  lowerLinkLayer(chart)
   if (dataChanged) {
     userRoamed = false
     /* 分层布局的坐标已经按画布算好并扣过留白，再 fit 会把右侧标签区一起缩进去；
@@ -1161,7 +1165,10 @@ function bindZrInteractions(instance: echarts.ECharts) {
     }
     if (e.target) return
     cursorTarget.style.cursor = 'grab'
+    /* 重建/数据换新后旧 mouseout 可能丢失：空白命中与离开画布都退出悬停（防 hover 档压暗） */
+    dismissHoverIfAny(hoveredIdRef, render)
   })
+  zrender.on('globalout', () => dismissHoverIfAny(hoveredIdRef, render))
   zrender.on('mousedown', (e: { target?: unknown }) => {
     if (!cursorTarget) return
     if (!e.target) {
@@ -1307,6 +1314,7 @@ onMounted(() => {
   ro = new ResizeObserver(() => {
     const next = el.value?.clientWidth ?? 0
     const nextH = el.value?.clientHeight ?? 0
+    if (!next || !nextH) return // 过渡/隐藏时读到 0 不能 resize 成 0
     /* 宽高任一变化都要 resize：宿主把画布高度交给 flex 后，窗口变高/图例换行/卡片留白
        都会只改高度不改宽度（此前 `next === width.value` 直接 return，画布尺寸留在旧值） */
     if (next === width.value && nextH === boxHeight.value) return
@@ -1334,7 +1342,7 @@ onMounted(() => {
 })
 
 watch(
-  () => [props.nodes, props.edges, resolvedTheme.value, props.hideIsolated, props.layout, props.reserveRight, props.emphasisId],
+  () => [props.nodes, props.edges, resolvedTheme.value, props.hideIsolated, props.layout, props.reserveRight, props.overlayRight, props.emphasisId],
   () => render(),
   { deep: true }
 )

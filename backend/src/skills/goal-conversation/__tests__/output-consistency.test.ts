@@ -18,6 +18,13 @@ import {
 import { parseGoalConversationResponse } from '..';
 
 const proposal = (stages: string[]) => ({ key_stages: stages });
+type GoalUnderstandingView = {
+  success_criteria: { observable_result?: unknown; acceptance_check?: unknown };
+  time_dimensions: { sessionsLengthMin?: unknown };
+  available_resources: { time_per_session?: unknown };
+};
+const asUnderstandingView = (value: Record<string, unknown>): GoalUnderstandingView =>
+  value as unknown as GoalUnderstandingView;
 const FOUR = proposal(['古希腊', '笛卡尔到休谟', '康德', '二十世纪']);
 const FIVE = proposal(['古希腊', '笛卡尔到休谟', '康德', '二十世纪·语言', '二十世纪·生活', '原文对读'].slice(0, 5));
 
@@ -53,9 +60,10 @@ describe('成功标准：只改主线计数，不动原文选段数', () => {
       },
     };
     const { understanding, changed } = reconcileSuccessCriteriaCount(input, 4);
-    expect(understanding.success_criteria.observable_result)
+    const view = asUnderstandingView(understanding);
+    expect(view.success_criteria.observable_result)
       .toBe('能用自己的话讲清四段主线各在追问什么，并读完四段原文选段');
-    expect(understanding.success_criteria.acceptance_check).toBe('四段主线都能说清');
+    expect(view.success_criteria.acceptance_check).toBe('四段主线都能说清');
     expect(changed).toBe(2);
   });
 
@@ -98,7 +106,7 @@ describe('默认时间假设不冒充用户信息', () => {
     expect(removed).toBe(true);
     expect(understanding.available_resources).toEqual({ other: 1 });
     expect(understanding.background).toEqual({});
-    expect(understanding.time_dimensions.sessionsLengthMin).toBe(25);
+    expect(asUnderstandingView(understanding).time_dimensions.sessionsLengthMin).toBe(25);
   });
 
   it('用户明确给过时长（source=explicit）时保留文本', () => {
@@ -124,9 +132,9 @@ describe('reconcileGoalConversationOutput：一次收敛', () => {
       stage: 'proposing',
     });
     expect(result.reply).toContain('这么一来是四站');
-    expect(result.understanding.success_criteria.observable_result).toBe('讲清四段主线');
+    expect(asUnderstandingView(result.understanding).success_criteria.observable_result).toBe('讲清四段主线');
     expect(result.quickReplies.map((q) => q.text)).toEqual(['还是三段吧']);
-    expect(result.understanding.available_resources.time_per_session).toBeUndefined();
+    expect(asUnderstandingView(result.understanding).available_resources.time_per_session).toBeUndefined();
     expect(result.notes).toMatchObject({
       stageCount: 4,
       replyCountsRewritten: 1,
@@ -145,7 +153,7 @@ describe('reconcileGoalConversationOutput：一次收敛', () => {
       stage: 'proposing',
     });
     expect(result.reply).toBe('这么一来是五站。');
-    expect(result.understanding.success_criteria.observable_result).toBe('五段主线');
+    expect(asUnderstandingView(result.understanding).success_criteria.observable_result).toBe('五段主线');
     expect(result.notes.replyCountsRewritten).toBe(0);
   });
 });
@@ -170,11 +178,17 @@ describe('接线：parseGoalConversationResponse 出参口生效', () => {
       },
     };
     const result = parseGoalConversationResponse(JSON.stringify(payload));
-    const ext = (result.internal as any).ext.goalConversation;
+    const ext = result.internal.ext.goalConversation as unknown as {
+      understanding: {
+        success_criteria: { observable_result: string };
+        available_resources: { time_per_session?: string };
+      };
+      quickReplies: Array<{ text: string }>;
+    };
     expect(result.userVisible).toContain('这么一来是四站');
     expect(ext.understanding.success_criteria.observable_result)
       .toBe('讲清四段主线，读完四段原文选段');
-    expect(ext.quickReplies.map((q: any) => q.text)).toEqual(['还是三段吧']);
+    expect(ext.quickReplies.map((q) => q.text)).toEqual(['还是三段吧']);
     expect(ext.understanding.available_resources.time_per_session).toBeUndefined();
   });
 });

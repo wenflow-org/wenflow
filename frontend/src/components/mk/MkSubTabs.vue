@@ -115,7 +115,7 @@ function onKeydown(e: KeyboardEvent) {
   height: 18px;
   margin-left: 6px;
   padding: 0 5px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-3);
   color: var(--mk-faint);
   font-size: var(--mk-fs-micro);

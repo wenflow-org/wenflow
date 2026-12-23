@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试夹具：session 只用时长计算需要的字段 */
 /**
  * #172-4 暂停时长被计入学习时长（回归）。
  *
@@ -10,7 +9,7 @@
  * 口径：判暂停只认 artifacts.pausedAt（pausedAt 非空 = 有一段未结算的暂停），不再看 status。
  */
 import { computeEffectiveDurationMinutes } from '../teaching-session-views';
-import { runWithSimulatedClock } from '../../virtual-lab/simulation-clock-context';
+import { runWithSimulatedClock } from '../../../core/clock';
 import type { TeachingSessionRecord } from '../TeachingSessionRepository';
 
 const NOW = new Date('2026-11-07T12:00:00.000Z');
@@ -22,7 +21,7 @@ function buildSession(overrides: {
   startTime: Date;
   endTime?: Date | null;
   messages?: Array<{ role: 'user' | 'assistant'; timestamp: string }>;
-  artifacts?: Record<string, any>;
+  artifacts?: Record<string, unknown>;
 }): TeachingSessionRecord {
   return {
     id: 'sess_paused_172_4',

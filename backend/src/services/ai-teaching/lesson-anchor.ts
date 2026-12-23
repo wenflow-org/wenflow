@@ -78,12 +78,43 @@ function resolveBaseline(context: TeachingScenarioContext): {
 }
 
 /**
+ * truthCard.criteria → 课堂锚判据（P1）：ids 原样保留，多条 truthCard 按 taskKcs 顺序合并，最多 4 条。
+ * 无 truthCard / criteria 为空时返回 []，调用方保持旧的 acceptanceCriteria 拆分逻辑。
+ */
+function resolveTruthCardCriteria(
+  taskKcs: TeachingScenarioContext['taskKcs'] | undefined,
+): LessonAnchorCriterion[] {
+  const criteria: LessonAnchorCriterion[] = [];
+  const seenIds = new Set<string>();
+  for (const kc of Array.isArray(taskKcs) ? taskKcs : []) {
+    const cardCriteria = kc?.truthCard?.criteria;
+    if (!Array.isArray(cardCriteria)) continue;
+    for (const criterion of cardCriteria) {
+      const text = cleanText(criterion?.text);
+      if (!text) continue;
+      const id = cleanText(criterion?.id) || `anc-${criteria.length + 1}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      criteria.push({ id, text });
+      if (criteria.length >= 4) return criteria;
+    }
+  }
+  return criteria;
+}
+
+/**
  * 构建本节课的「课堂锚（LessonAnchor）」：
  * 以任务主问题 + 自然语言过关判据 + 学习者基线作为教学与白板的第一锚，
  * 将后台细粒度 KC 退回 `softConcepts` 供图谱/评估沉淀。
  */
 export function buildLessonAnchor(context: TeachingScenarioContext): LessonAnchor {
-  const mainQuestion = cleanText(context.taskTitle) || cleanText(context.topic) || '本节核心内容';
+  const mainQuestion = cleanText(context.pathAnchor?.bigQuestion)
+    || cleanText(context.taskTitle)
+    || cleanText(context.topic)
+    || '本节核心内容';
+  // P1：有 truthCard 的课程以 truthCard.criteria 为验收锚（ids 保留），不再拆 acceptanceCriteria；
+  // 旧路径无 truthCard 时完全沿用既有拆分逻辑。
+  const truthCardCriteria = resolveTruthCardCriteria(context.taskKcs);
   const rawCriteria = cleanText(context.currentTaskContext?.acceptanceCriteria);
   const clauses = splitRawClauses(rawCriteria);
 
@@ -134,10 +165,12 @@ export function buildLessonAnchor(context: TeachingScenarioContext): LessonAncho
     criteriaTexts.push(descFirst || mainQuestion);
   }
 
-  const criteria: LessonAnchorCriterion[] = criteriaTexts.slice(0, 3).map((text, idx) => ({
-    id: `anc-${idx + 1}`,
-    text,
-  }));
+  const criteria: LessonAnchorCriterion[] = truthCardCriteria.length > 0
+    ? truthCardCriteria
+    : criteriaTexts.slice(0, 3).map((text, idx) => ({
+        id: `anc-${idx + 1}`,
+        text,
+      }));
 
   const { learnerBaseline, baselineNote } = resolveBaseline(context);
 

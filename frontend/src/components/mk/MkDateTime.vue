@@ -86,7 +86,7 @@ function onPick(e: Event): void {
   place-items: center;
   border: 0;
   border-left: 1px solid var(--mk-line);
-  border-radius: 0 var(--mk-radius-sm) var(--mk-radius-sm) 0;
+  border-radius: 0 var(--wf-radius-sm) var(--wf-radius-sm) 0;
   background: transparent;
   color: var(--mk-muted);
   cursor: pointer;

@@ -26,12 +26,12 @@
 
 ## 四个用途角色（按用途放行，不按数据放行）
 
-1. **尺子 ❌ 永久不可**：把 mastery/wrapup 等学习效果标签当作教学有效性/学习效果证据。
+1. **尺子：永久不可**：把 mastery/wrapup 等学习效果标签当作教学有效性/学习效果证据。
    旧测量层缺陷 + 合成学员双重不可信，**与封条无关，永久禁止**。新测量口径须由修复层重新产出数据。
-2. **靶子 ✅ 可用于审计**：把会话当「平台行为层」证据（bug 复现、流程诊断、状态机对账、失败归因）。
+2. **靶子：可用于审计**：把会话当「平台行为层」证据（bug 复现、流程诊断、状态机对账、失败归因）。
    `measurement_sealed` 不影响此类使用。
-3. **档案 ✅ 可用于聚合**：计数/活跃度/采纳率等平台运营统计（注意 `synthetic_student` 需在口径中声明）。
-4. **回归语料 ✅ 限代码裁决层**：`judgedBy='code'` 等确定性判定、状态机行为的回归测试语料；
+3. **档案：可用于聚合**：计数/活跃度/采纳率等平台运营统计（注意 `synthetic_student` 需在口径中声明）。
+4. **回归语料：限代码裁决层**：`judgedBy='code'` 等确定性判定、状态机行为的回归测试语料；
    凡涉模型自证（`judgedBy='model-reference'`）或学习效果标签，按第 1 条禁止。
 
 ## 安全查询配方
@@ -52,7 +52,7 @@ SELECT provenance, COUNT(*) FROM v_session_provenance GROUP BY provenance;
 SELECT email, provenance, sessionCount, sealedSessionCount
 FROM v_user_provenance WHERE provenance IN ('vl','mechanical','demo','test-round');
 
--- ❌ 禁止：拿封条会话的学习效果标签做证据
+-- 禁止：拿封条会话的学习效果标签做证据
 SELECT * FROM v_session_provenance WHERE measurement_sealed = 1 AND ... mastery/wrapup ...
 ```
 

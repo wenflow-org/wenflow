@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // 运维/验证脚本启用严格类型检查（覆盖根 tsconfig 的 strict: false）
+    "strict": true,
+    "noEmit": true
+  },
+  "include": ["src/scripts/**/*.ts"],
+  "exclude": ["node_modules", "dist", "**/*.test.ts"]
+}

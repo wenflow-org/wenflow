@@ -49,7 +49,7 @@ describe('coerceKcMapperParsed', () => {
         edges: [{ from: 'kc-1a', to: 'kc-1b', relation: 'prerequisite' }],
       },
     });
-    expect(out.kcGraph.nodes.some((n: any) => n.kcId === 'kc-legacy')).toBe(true);
+    expect(out.kcGraph.nodes.some((n) => n.kcId === 'kc-legacy')).toBe(true);
     expect(out.kcGraph.edges).toHaveLength(2);
   });
 
@@ -70,7 +70,7 @@ describe('coerceKcMapperParsed', () => {
       ],
     });
     expect(out.taskKcLinks[0].linkedKCs).toEqual(['kc-main']);
-    const nodeIds = out.kcGraph.nodes.map((n: any) => n.kcId);
+    const nodeIds = out.kcGraph.nodes.map((n) => n.kcId);
     expect(nodeIds).toContain('kc-pre');
     expect(nodeIds).toContain('kc-main');
     expect(nodeIds).not.toContain('kc-orphan');

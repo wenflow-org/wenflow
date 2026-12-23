@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * H-3（2026-10-29 夜间审计）：收课解绑后的并发步不得把会话判死。
  *
@@ -24,7 +23,7 @@ jest.mock('../../config/database', () => ({
       createMany: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({}))
     },
-    $transaction: async (callback: (tx: any) => Promise<any>) => callback({
+    $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({
       virtual_sessions: {
         findUnique: mockVirtualSessionFindUnique,
         update: mockVirtualSessionUpdate
@@ -57,7 +56,7 @@ jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({
     getSessionDetail: jest.fn()
   }
 }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: mockExecuteSkill,
   virtualLearnerGoalDialogueSimulatorDefinition: {},
@@ -72,25 +71,26 @@ jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoa
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
-jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   default: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   simulatedDayService: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 describe('H-3：收课解绑后并发步不终局会话', () => {
-  let sessionRecord: any
-  let learningPath: any
+  let sessionRecord: Record<string, unknown>
+  let learningPath: { id: string; milestones: Array<{ id: string; stageNumber: number; title: string; subtasks: TaskFixture[] }> }
   let coordinator: SimulationOrchestrator
 
   const task = (id: string, title: string, status = 'active') => ({
     id, title, status, estimatedMinutes: 20, order: 1
   })
+  type TaskFixture = ReturnType<typeof task>
 
-  const buildPath = (...tasks: any[]) => ({
+  const buildPath = (...tasks: TaskFixture[]) => ({
     id: 'path-1',
     milestones: [{ id: 'milestone-1', stageNumber: 1, title: '里程碑一', subtasks: tasks }]
   })
@@ -135,7 +135,7 @@ describe('H-3：收课解绑后并发步不终局会话', () => {
     }
 
     mockVirtualSessionFindUnique.mockImplementation(async () => sessionRecord)
-    mockVirtualSessionUpdate.mockImplementation(async ({ data }: any) => {
+    mockVirtualSessionUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       for (const [key, value] of Object.entries(data)) {
         if (value !== undefined) sessionRecord[key] = value
       }
@@ -150,7 +150,7 @@ describe('H-3：收课解绑后并发步不终局会话', () => {
   })
 
   it('无绑定教学会话 → 跳过本步（不写 failed，保留 currentTaskStopped 信号）', async () => {
-    const result: any = await coordinator.executeLearningStep('simulation-1')
+    const result = await coordinator.executeLearningStep('simulation-1')
 
     expect(result.success).toBe(false)
     expect(result.error).toContain('没有绑定教学会话')
@@ -195,7 +195,7 @@ describe('H-3：收课解绑后并发步不终局会话', () => {
   it('#154 卡死收课（taskRuntime.timeout）→ error 带 LEARN_CLASSROOM_UNBOUND，交由驱动续课', async () => {
     sessionRecord.stageResults = JSON.stringify({ teaching: buildStuckLearningState(), runtimeStats: { aiCalls: 0 } })
 
-    const result: any = await coordinator.executeLearningStep('simulation-1')
+    const result = await coordinator.executeLearningStep('simulation-1')
 
     expect(result.success).toBe(false)
     expect(result.error).toContain('LEARN_CLASSROOM_UNBOUND')

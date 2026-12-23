@@ -7,6 +7,13 @@ import { dayKeyOf, addDaysToDayKey } from '../time/day-boundary';
 import type { Prisma } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import AchievementSystem, { ACHIEVEMENTS, type AchievementDefinition } from './achievement-system';
+import {
+  achievementRecordId,
+  achievementTitleAliases,
+  canonicalAchievementTitle,
+  findAchievementRecordForDefinition,
+  renderableAchievementIconUrl,
+} from './achievement-compat';
 import { computeEffectiveDurationMinutes, hasLearnerTurn } from '../ai-teaching/teaching-session-views';
 import { loadTeachingMessagesForIds } from '../ai-teaching/teaching-session-message-store';
 
@@ -24,14 +31,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** 「已掌握」判定：与 profile-learner-model-agent/profile-aggregator 同口径（masteryScore 0-1）。 */
 const MASTERED_SCORE_THRESHOLD = 0.8;
 
-function achievementRecordId(userId: string, achievementId: string): string {
-  return `ach_${userId}_${achievementId}`;
-}
-
-export function calculateCurrentStreak(endTimes: Date[], now = new Date()): number {
-  // 连击按**应用时区本地日**（与 task-completion 的 streakDays 同口径；此前 UTC 切日会错一天）
-  const dateKeys = new Set(endTimes.map((date) => dayKeyOf(date)));
-  const todayKey = dayKeyOf(now);
+export function calculateCurrentStreak(endTimes: Date[], now = new Date(), tz?: string): number {
+  // 连击按**本地日**：调用方传浏览器 IANA 时区时与学习台/账户的 localDateKey 同源；
+  // 缺省时 dayKeyOf 回落应用时区 Asia/Shanghai（旧口径不变）。
+  const dateKeys = new Set(endTimes.map((date) => dayKeyOf(date, tz)));
+  const todayKey = dayKeyOf(now, tz);
   const yesterdayKey = addDaysToDayKey(todayKey, -1);
 
   let cursor: string | null = dateKeys.has(todayKey)
@@ -57,7 +61,7 @@ export interface LearningEvidenceSession {
 }
 
 /**
- * 连续学习天数——与学习台/学习状态页 `views/v2/streak.ts` 同一口径（2026-12-01 统一）：
+ * 连续学习天数——与学习台/学习状态页 `views/learner/streak.ts` 同一口径（2026-12-01 统一）：
  * 从今天（今天没学则从昨天）往前数「当日学习时长 > 0」的连续天数。
  *
  * 旧成就在这里只认 `status='completed' && wrapup != null`，于是同账号会出现
@@ -76,19 +80,20 @@ export function learningEvidenceDates(sessions: LearningEvidenceSession[]): Date
 
 export function calculateLearningEvidenceStreak(
   sessions: LearningEvidenceSession[],
-  now = new Date()
+  now = new Date(),
+  tz?: string
 ): number {
-  return calculateCurrentStreak(learningEvidenceDates(sessions), now);
+  return calculateCurrentStreak(learningEvidenceDates(sessions), now, tz);
 }
 
 class AchievementService {
   /**
    * 检查并解锁成就
    */
-  async checkAndUnlockAchievements(userId: string): Promise<AchievementDefinition[]> {
+  async checkAndUnlockAchievements(userId: string, tz?: string): Promise<AchievementDefinition[]> {
     try {
       // 1. 获取用户统计
-      const stats = await this.getUserStats(userId);
+      const stats = await this.getUserStats(userId, tz);
 
       // 2. 检查哪些成就可以解锁
       const unlocked = AchievementSystem.checkAchievements(stats);
@@ -97,11 +102,17 @@ class AchievementService {
       const newAchievements: AchievementDefinition[] = [];
 
       for (const achievement of unlocked) {
+        const recordId = achievementRecordId(userId, achievement.id);
+        // 2026-12-16 去游戏化改名兼容：旧记录的 title 仍是旧名（如「知识小成」）。
+        // 先认稳定主键 ach_{userId}_{achievementId}，再按 type + [新名, 旧名] 兜底；
+        // 命中即视为已解锁，不重建记录、不重复 addXp（不做库迁移）。
         const exists = await prisma.achievements.findFirst({
           where: {
             userId,
-            type: achievement.type,
-            title: achievement.name
+            OR: [
+              { id: recordId },
+              { type: achievement.type, title: { in: achievementTitleAliases(achievement) } }
+            ]
           }
         });
 
@@ -112,12 +123,12 @@ class AchievementService {
           await withTransaction(async (tx) => {
             await tx.achievements.create({
               data: {
-                id: achievementRecordId(userId, achievement.id),
+                id: recordId,
                 userId,
                 type: achievement.type,
                 title: achievement.name,
                 description: achievement.description,
-                iconUrl: achievement.icon,
+                iconUrl: renderableAchievementIconUrl(achievement.icon),
                 completed: true,
                 xpReward: achievement.xpReward,
                 unlockedAt,
@@ -170,9 +181,10 @@ class AchievementService {
       return achievements.map(a => ({
         id: a.id,
         type: a.type ?? 'milestone',
-        title: a.title,
+        // 2026-12-16 去游戏化改名兼容：历史旧 title 在读取路径归一为当前规范名。
+        title: canonicalAchievementTitle(a.type, a.title),
         description: a.description ?? '',
-        iconUrl: a.iconUrl,
+        iconUrl: renderableAchievementIconUrl(a.iconUrl),
         xpReward: a.xpReward ?? 0,
         earnedAt: a.unlockedAt || a.earnedAt
       }));
@@ -186,7 +198,8 @@ class AchievementService {
    * 获取所有成就及其解锁状态
    */
   async getAllAchievementsWithStatus(
-    userId: string
+    userId: string,
+    tz?: string
   ): Promise<
     Array<{
       id: string;
@@ -212,21 +225,19 @@ class AchievementService {
         where: { userId }
       });
 
-      let unlockedSet = new Set(
-        userAchievements.map(a => `${a.type}-${a.title}`)
-      );
-
       // 获取用户统计
-      const stats = await this.getUserStats(userId);
+      const stats = await this.getUserStats(userId, tz);
 
       const buildRows = () =>
         ACHIEVEMENTS.map(achievement => {
-          const key = `${achievement.type}-${achievement.name}`;
-          const unlocked = unlockedSet.has(key);
-
-          const userAchievement = userAchievements.find(
-            a => a.type === achievement.type && a.title === achievement.name
+          // 2026-12-16 去游戏化改名兼容：旧 title 记录仍算已解锁（优先稳定记录 id，
+          // 再按 type + 当前名/旧名别名）；earnedAt 沿用旧行，缺失时退回 unlockedAt。
+          const userAchievement = findAchievementRecordForDefinition(
+            userAchievements,
+            userId,
+            achievement
           );
+          const unlocked = Boolean(userAchievement);
 
           // 计算进度
           const progress = AchievementSystem.getAchievementProgress(
@@ -243,14 +254,16 @@ class AchievementService {
             type: achievement.type,
             unlocked,
             progress,
-            earnedAt: userAchievement?.earnedAt
+            earnedAt: userAchievement
+              ? (userAchievement.earnedAt ?? userAchievement.unlockedAt ?? null)
+              : undefined
           };
         });
 
       let rows = buildRows();
 
       // 自愈补授（2026-11-05 UX 审计 P1 state/iphone/9）：解锁复评此前只挂在
-      // task_completed 事件——概念掌握达标（mastered_concepts 类，如「知识小成」3/3）
+      // task_completed 事件——概念掌握达标（mastered_concepts 类，如「知识积累」3/3）
       // 不触发复评，成就页出现「未解锁 · 3 / 3」、学习台周节奏卡同步显示
       // 「即将解锁 · 进度 3/3」（unlocked 取持久化集合 vs progress 实时计算，两处口径脱节）。
       // 读取时发现「实时已达标但未持久化解锁」就跑一次既有检测链补授（幂等：
@@ -260,13 +273,10 @@ class AchievementService {
         r => !r.unlocked && r.progress && r.progress.total > 0 && r.progress.current >= r.progress.total
       );
       if (hasStaleUnlocked) {
-        await this.checkAndUnlockAchievements(userId);
+        await this.checkAndUnlockAchievements(userId, tz);
         userAchievements = await prisma.achievements.findMany({
           where: { userId }
         });
-        unlockedSet = new Set(
-          userAchievements.map(a => `${a.type}-${a.title}`)
-        );
         rows = buildRows();
       }
 
@@ -280,7 +290,7 @@ class AchievementService {
   /**
    * 获取用户统计（用于成就检测）
    */
-  private async getUserStats(userId: string): Promise<UserStats> {
+  private async getUserStats(userId: string, tz?: string): Promise<UserStats> {
     try {
       // 完成的任务数
       const completedTasks = await prisma.subtasks.count({
@@ -320,14 +330,15 @@ class AchievementService {
         }
       });
 
-      // streak 只需覆盖最长 30 天成就；口径与学习台一致：当日有学习时长 > 0。
-      // 不再只认「completed + wrapup」——那会把 paused/超时但有真实学习时长的边界日排除，
-      // 同一账号出现「展示 10 天 / 成就 0」。
+      // streak 只需覆盖最长 30 天成就；口径与学习台/账户（/users/me/sessions 的 fields=calendar）一致：
+      // 当日有学习时长 > 0；状态只排除 superseded（无真实进展的回收重开行），保留 discarded
+      // （用户点「重新开始」的旧会话，duration 是真实有效时长）。此前 not:'discarded' 既漏算
+      // discarded 又把 superseded 算进来，同一批会话的连续天数会与学习台/账户对不上。
       const streakWindowStart = new Date(Date.now() - 31 * DAY_MS);
       const rawSessions = await prisma.teaching_sessions.findMany({
         where: {
           userId,
-          status: { not: 'discarded' },
+          status: { not: 'superseded' },
           startTime: { gte: streakWindowStart }
         },
         select: {
@@ -372,7 +383,7 @@ class AchievementService {
         };
       });
 
-      const currentStreak = calculateLearningEvidenceStreak(sessions);
+      const currentStreak = calculateLearningEvidenceStreak(sessions, new Date(), tz);
 
       return {
         completedTasks,

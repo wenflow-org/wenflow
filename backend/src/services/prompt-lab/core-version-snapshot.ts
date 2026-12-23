@@ -9,7 +9,7 @@ export interface CoreSnapshotResolution {
 }
 
 export function resolveCoreSnapshot(metadata: unknown, skillId: string): CoreSnapshotResolution {
-  let parsed: any = metadata;
+  let parsed: unknown = metadata;
   if (typeof metadata === 'string') {
     try {
       parsed = JSON.parse(metadata);
@@ -17,7 +17,11 @@ export function resolveCoreSnapshot(metadata: unknown, skillId: string): CoreSna
       return { core: null, raw: null, error: '历史版本 metadata 不是合法 JSON' };
     }
   }
-  const raw = parsed?.promptLab?.coreSnapshot;
+  const parsedRecord = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+  const promptLab = parsedRecord.promptLab && typeof parsedRecord.promptLab === 'object'
+    ? parsedRecord.promptLab as Record<string, unknown>
+    : {};
+  const raw = promptLab.coreSnapshot;
   if (typeof raw !== 'string' || !raw.trim()) {
     return { core: null, raw: null, error: '历史版本缺少 coreSnapshot；请先执行 prompts:sync 回填' };
   }
@@ -38,8 +42,8 @@ export interface DeveloperApproval {
 /** 结构变更必须引用已完成消费者同步的开发提交或变更单。 */
 export function normalizeDeveloperApproval(value: unknown): DeveloperApproval | null {
   if (!value || typeof value !== 'object') return null;
-  const reference = typeof (value as any).reference === 'string'
-    ? (value as any).reference.trim()
+  const reference = typeof (value as { reference?: unknown }).reference === 'string'
+    ? (value as { reference: string }).reference.trim()
     : '';
   return reference ? { reference: reference.slice(0, 200) } : null;
 }

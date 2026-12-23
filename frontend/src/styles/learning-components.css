@@ -13,20 +13,10 @@
   border-radius: var(--radius-lg);
   padding: var(--spacing-6);
   text-align: center;
-  transition: box-shadow var(--transition-normal);
 }
 
-/* 悬停只留投影反馈，不做位移（批次 D，2026-10-02）。
-   原为 transform: translateY(-2px) + box-shadow: var(--shadow-md)：
-   「禁止 hover 抬升」——抬升会让整块卡片在页面里位移，旁边的卡片不动，
-   于是列表在鼠标经过时「活了一下」，读作跳动而非状态反馈。
-   规范允许 hover 只改变背景/边框/文字，投影属于唯一的一档中性反馈；
-   --shadow-md 现在指向 --wf-shadow-raised（悬浮档），不再是原来的浮层档。
-   transform 已从 transition 列表中移除：没有 transform 变化可过渡，
-   留着会让浏览器多建一个合成层。 */
-.metric-card:hover {
-  box-shadow: var(--shadow-md);
-}
+/* 2026-12-16 1.2 一致性：卡片 0 阴影——hover 不再投影/抬升。
+   原批次 D「只留投影反馈」的 --shadow-md 规则随学习端卡片统一平面化一并撤除。 */
 
 .metric-card__icon {
   width: 48px;
@@ -184,5 +174,5 @@
    两组共 20 枚令牌至此全部清零，不需要「重定向到中性档」这种过渡处理：
    规范里本来就没有 ZPD 专用的阴影档，徽章要投影就用 --wf-shadow-raised。
 
-   保留 .metric-card 时顺手修了一处 hover 抬升（见上）。
+   保留 .metric-card 的 hover 投影已于 2026-12-16 1.2 一致性撤除（卡片 0 阴影）。
    ========================================== */

@@ -1,12 +1,23 @@
 <template>
   <Transition name="anb">
-    <div v-if="current" ref="bannerEl" class="anb" :class="`anb--${current.severity}`" role="alert">
-      <span class="anb__dot"></span>
-      <div class="anb__main">
-        <strong class="anb__title notice-title" :title="current.title">{{ current.title }}</strong>
-        <span class="anb__body">{{ current.body }}</span>
+    <div v-if="visible.length" ref="bannerEl" class="anb anb-stack" role="region" aria-label="平台公告">
+      <!-- 2026-12-21 R11：生效中的公告要一次全部可见（此前只渲染第一条未关闭的，第二条必须关掉
+           第一条才轮到，用户读成「后台 2 条、C 端只有 1 条」）。每行各自可关；外层 .anb 仍是
+           唯一 sticky 容器，高度变量 / 各浮层 `.anb` 底边量法自然覆盖整叠。 -->
+      <div
+        v-for="a in visible"
+        :key="a.id"
+        class="anb__row"
+        :class="`anb__row--${a.severity}`"
+        role="alert"
+      >
+        <span class="anb__dot"></span>
+        <div class="anb__main">
+          <strong class="anb__title notice-title" :title="a.title">{{ a.title }}</strong>
+          <span class="anb__body">{{ a.body }}</span>
+        </div>
+        <button type="button" class="anb__close" :aria-label="`关闭公告：${a.title}`" @click="dismiss(a.id)">×</button>
       </div>
-      <button type="button" class="anb__close" aria-label="关闭公告" @click="dismiss">×</button>
     </div>
   </Transition>
 </template>
@@ -16,6 +27,7 @@
  * 平台公告横幅（用户端）
  * 位置：全站最顶部（导航栏上方）
  * 数据：GET /api/announcements/active（需登录）
+ * 2026-12-21 R11：同时列出全部未关闭的生效公告（最多 3 条，由接口 limit 约束）。
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -23,6 +35,7 @@ import api from '@/utils/api'
 import { resolveVisualScale } from '@/utils/zoom'
 import { useUserStore } from '@/stores/user'
 import { usePageData } from '@/composables/usePageData'
+import { localStorageSafe } from '@/utils/storage'
 
 /* 吸顶叠层协调（2026-11-21 公告遮住导航修复）：
    本横幅与 V2Nav 顶栏都是 sticky top:0——横幅展示期两者同点吸顶，z-index 200 的横幅
@@ -52,7 +65,7 @@ function watchBannerHeight() {
   heightObserver?.disconnect()
   heightObserver = null
   const el = bannerEl.value
-  if (!el || !current.value) {
+  if (!el || !visible.value.length) {
     syncHeightVar()
     return
   }
@@ -91,7 +104,7 @@ const dismissedIds = ref<string[]>(loadDismissed())
 
 function loadDismissed(): string[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]')
+    const raw = JSON.parse(localStorageSafe.getItem(DISMISS_KEY) || '[]')
     return Array.isArray(raw) ? raw.map(String) : []
   } catch {
     return []
@@ -106,18 +119,18 @@ const isUserAppPage = computed(() => {
   return true
 })
 
-const current = computed(() => {
-  if (!userStore.isLoggedIn || !isUserAppPage.value) return null
+/** 当前应展示的全部公告：生效中且未被用户逐条关闭（新→旧，保持接口顺序）。 */
+const visible = computed(() => {
+  if (!userStore.isLoggedIn || !isUserAppPage.value) return []
   const dismissed = new Set(dismissedIds.value)
-  return items.value.find((a) => !dismissed.has(a.id)) || null
+  return items.value.filter((a) => !dismissed.has(a.id))
 })
 
-function dismiss() {
-  if (!current.value) return
-  const id = current.value.id
+function dismiss(id: string) {
+  if (!id) return
   const next = [...new Set([...dismissedIds.value, id])]
   dismissedIds.value = next
-  localStorage.setItem(DISMISS_KEY, JSON.stringify(next))
+  localStorageSafe.setItem(DISMISS_KEY, JSON.stringify(next))
 }
 
 async function fetchActive() {
@@ -154,7 +167,7 @@ watch(
 // 公告出现/消失/切换 → 同步吸顶偏移变量（等 DOM 渲染后再量高度）。
 // bannerEl 一并纳入：离场动画结束后 v-if 卸载元素、ref 置 null，此时也要把变量清掉，
 // 否则导航会永久停在一个不存在的横幅高度下方。
-watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: true })
+watch([visible, bannerEl], () => void nextTick(watchBannerHeight), { immediate: true })
 </script>
 
 <style scoped>
@@ -163,27 +176,33 @@ watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   top: 0;
   z-index: 200;
   display: flex;
+  flex-direction: column;
+  /* 吸顶横幅 → 悬浮阴影档（0 4px 14px 自写档退役） */
+  box-shadow: var(--wf-shadow-raised);
+}
+/* 2026-12-21 R11：多条公告叠放时每条自带级别色与底边线；外层 .anb 只负责 sticky/阴影，
+   高度由全部 .anb__row 撑开（--wf-anb-h 与 `.anb` 底边量法因此对多条同时生效）。 */
+.anb__row {
+  display: flex;
   align-items: flex-start;
   gap: 10px;
   padding: 10px 20px;
   font-size: calc(13px * var(--mk-fs-scale));
-  border-bottom: 1px solid;
-  /* 吸顶横幅 → 悬浮阴影档（0 4px 14px 自写档退役） */
-  box-shadow: var(--mk-shadow-sm);
+  border-bottom: 1px solid var(--mk-line);
 }
 /* 2026-12-03 视觉走查：浅色档 --brand-soft(#eef5ff) 与页面底(#f7f9fc) 几乎同色，
    吸顶信息条读成一行悬空文字。与暗色档同法，用画布底混 10% 主蓝，保留「浅蓝条」语义。 */
-.anb--info {
+.anb__row--info {
   background: color-mix(in srgb, var(--mk-blue) 10%, var(--canvas));
   border-color: color-mix(in srgb, var(--mk-blue) 25%, transparent);
   color: var(--wf-color-primary-dark);
 }
-.anb--warning {
+.anb__row--warning {
   background: var(--mk-amber-bg);
   border-color: color-mix(in srgb, var(--mk-amber) 28%, transparent);
   color: #92610a;
 }
-.anb--critical {
+.anb__row--critical {
   background: var(--mk-red-bg);
   border-color: color-mix(in srgb, var(--mk-red-fill) 28%, transparent);
   color: var(--mk-red-strong);
@@ -192,17 +211,17 @@ watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
    2026-12-02 视觉走查：横幅是吸顶层，暗色档原先把底色混到 transparent 上，
    页面内容滚到横幅下方时会透过横幅继续可见（学习状态页顶部统计卡最明显）。
    这里改用不透明画布底混色，保证吸顶区域完全遮盖滚动内容。 */
-[data-theme='dark'] .anb--info {
+[data-theme='dark'] .anb__row--info {
   background: color-mix(in srgb, var(--mk-blue) 16%, var(--canvas));
   border-color: color-mix(in srgb, var(--mk-blue) 30%, transparent);
   color: var(--mk-ghost-fg);
 }
-[data-theme='dark'] .anb--warning {
+[data-theme='dark'] .anb__row--warning {
   background: color-mix(in srgb, var(--mk-amber) 14%, var(--canvas));
   border-color: color-mix(in srgb, var(--mk-amber) 30%, transparent);
   color: #f6bb63;
 }
-[data-theme='dark'] .anb--critical {
+[data-theme='dark'] .anb__row--critical {
   background: color-mix(in srgb, var(--mk-red) 14%, var(--canvas));
   border-color: color-mix(in srgb, var(--mk-red) 30%, transparent);
   color: #fca5a5;
@@ -248,4 +267,18 @@ watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
 .anb-leave-active { transition: all 0.2s ease; }
 .anb-enter-from,
 .anb-leave-to { opacity: 0; transform: translateY(-6px); }
+</style>
+
+<!-- R14：弹窗/确认浮层（全站 .mk-modal 与目标页方案浮层）打开期间，顶部吸顶横幅必须
+     落在遮罩之下一起被压暗——不打开时保持 z-index:200 与既有 sticky 吸顶逻辑不变。
+     用 :has() 让横幅只在浮层实际挂载时让位，不用 JS 改横幅状态。 -->
+<style>
+body:has(.mk-modal) .anb,
+body:has(.goal .overlay) .anb {
+  z-index: 0;
+}
+/* R20：教学图放大层打开时，顶部公告横幅整条隐藏，关闭键不再与横幅 × 在同一角叠放。 */
+body:has(.figure-zoom) .anb {
+  visibility: hidden;
+}
 </style>

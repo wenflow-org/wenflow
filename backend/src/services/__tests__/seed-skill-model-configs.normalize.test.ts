@@ -31,11 +31,25 @@ function writeRegistry(defaults: { chat: string; reasoning: string }): void {
   )
 }
 
-function prismaStub(record: Record<string, unknown>) {
+interface PlatformConfigRecord {
+  defaultModel: string | null
+  defaultReasoningModel: string | null
+  defaultEvaluationModel: string | null
+  chatModels?: string | null
+  reasoningModels?: string | null
+  lightModels?: string | null
+  defaultThinkingMode?: string | null
+}
+
+function prismaStub(record: PlatformConfigRecord) {
   const update = jest.fn().mockResolvedValue(undefined)
   return {
     update,
     prisma: {
+      skill_model_configs: {
+        findUnique: async () => null,
+        create: async () => undefined,
+      },
       platform_api_configs: {
         findUnique: async () => record,
         update,
@@ -58,7 +72,7 @@ describe('#177 平台默认归一化', () => {
     writeRegistry({ chat: 'good-chat', reasoning: 'good-reason' })
     const { reloadLlmProvidersIfChanged } = await import('../../config/models.config')
     reloadLlmProvidersIfChanged(true)
-    const { normalizePlatformModelDefaults } = await import('../seed-skill-model-configs')
+    const { normalizePlatformModelDefaults } = await import('../skill-registry/seed-skill-model-configs')
     const { prisma, update } = prismaStub({
       defaultModel: 'judge-outside',
       defaultReasoningModel: 'good-reason',
@@ -80,7 +94,7 @@ describe('#177 平台默认归一化', () => {
     writeRegistry({ chat: 'bad-chat', reasoning: 'bad-reason' })
     const { reloadLlmProvidersIfChanged } = await import('../../config/models.config')
     reloadLlmProvidersIfChanged(true)
-    const { normalizePlatformModelDefaults } = await import('../seed-skill-model-configs')
+    const { normalizePlatformModelDefaults } = await import('../skill-registry/seed-skill-model-configs')
     const { prisma, update } = prismaStub({
       defaultModel: 'judge-outside',
       defaultReasoningModel: 'judge-outside',
@@ -107,7 +121,7 @@ describe('#177 平台默认归一化', () => {
     writeRegistry({ chat: 'good-chat', reasoning: 'good-reason' })
     const { reloadLlmProvidersIfChanged } = await import('../../config/models.config')
     reloadLlmProvidersIfChanged(true)
-    const { normalizePlatformModelDefaults } = await import('../seed-skill-model-configs')
+    const { normalizePlatformModelDefaults } = await import('../skill-registry/seed-skill-model-configs')
     const { prisma, update } = prismaStub({
       defaultModel: 'good-chat',
       defaultReasoningModel: 'good-reason',

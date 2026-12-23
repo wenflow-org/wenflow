@@ -1,0 +1,9 @@
+/* 学习路径详情页样式（path-detail） · 入口（2026-12-16 CSS 拆包后续批；2026-12-17 追加 part-04）
+ * 原单文件 1300 行 / 约 67KB，按原顶层规则顺序拆为 3 个分片，2026-12-17 追加 part-04 重设计分片（共 4 片）；
+ * 级联顺序由下面 @import 顺序决定，与原单文件等价。新增/修改规则请进对应分片，
+ * 不要在本入口追加规则；需要整表文本的测试/工具请走 test-utils/cssBundle.ts（展开 @import）。
+ */
+@import './styles/path-detail.part-01.css';
+@import './styles/path-detail.part-02.css';
+@import './styles/path-detail.part-03.css';
+@import './styles/path-detail.part-04.css';

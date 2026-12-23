@@ -24,16 +24,22 @@ import { assessPlanningSourceHonesty } from '../../services/learning/generation/
 import { recordDegradation } from '../degradation-telemetry';
 import { resolvePathTopologyPolicy } from '../../services/learning/path-topology-policy';
 import type { PathTopology } from '../../services/learning/learning.types';
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../../services/decision';
-import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../../services/decision/types';
-import { fallbackOf, gateVerdict, recordGateTelemetry } from '../../services/gates';
+import {
+  registerJudge,
+  runJudge,
+  type DecisionCallOptions,
+  type DecisionRequest,
+  type DecisionResponse,
+  type JudgeDefinition,
+  type JudgeResponseLike,
+} from '../../services/decision';
+import { gateVerdict, recordGateTelemetry } from '../../services/gates';
 import {
   auditMilestoneRationales,
   isClarificationEnforceEnabled,
 } from '../../services/learning/goal-clarification-contract';
 
 import { logger } from '../../utils/logger';
-import { buildPromptFriendlyMaterials } from '../../services/materials/material-prompt-projection';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import { normalizeMaterialRefs } from '../../services/materials/material-refs';
 import type { PromptMaterial } from '../../services/materials/material-prompt-projection';
@@ -52,14 +58,17 @@ import {
   readMilestonesForRationaleAudit,
   coercePathPlanningParsed,
   reportBudgetConservation,
+  fillMissingMilestoneEstimatedHours,
   buildPathValidationRepairNotice,
   validateScopeBinding,
   buildPromptFriendlyNormalizedInput,
+  resolvePathPromptMaterials,
   renderReplanSection,
   validatePathPlanningOutput,
   type PathOutput,
 } from './path-planning.helpers';
 export * from './path-planning.helpers';
+import { assessStageDescriptionCopy } from './stage-copy-quality';
 
 export const pathAgentDefinition: AgentDefinition = {
   id: 'skill:path-planning',
@@ -156,17 +165,175 @@ export const pathAgentDefinition: AgentDefinition = {
   }
 };
 
+interface ConversationMessage {
+  role?: string;
+  content?: string;
+  [key: string]: unknown;
+}
+
+interface StageLike {
+  title?: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+type KeyStage = string | StageLike;
+
+interface ConfirmedProposalLike {
+  learningDirection?: string | null;
+  learning_direction?: string | null;
+  firstDeliverable?: string | null;
+  first_deliverable?: string | null;
+  keyStages?: KeyStage[];
+  key_stages?: KeyStage[];
+  outOfScope?: string[];
+  out_of_scope?: string[];
+  [key: string]: unknown;
+}
+
+interface StructuredDataLike {
+  learner?: {
+    identity?: string;
+    skill_level?: string;
+    [key: string]: unknown;
+  };
+  end_user?: {
+    pain_points?: string[];
+    identity?: string;
+    [key: string]: unknown;
+  };
+  learning_context?: {
+    urgency?: string;
+    motivation?: string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+interface PlanningHintsLike {
+  milestoneRange?: unknown;
+  [key: string]: unknown;
+}
+
+interface NormalizedInputLike {
+  confirmedProposal?: ConfirmedProposalLike | null;
+  successCriteria?: {
+    observableResult?: string | null;
+    acceptanceCheck?: string | null;
+    [key: string]: unknown;
+  } | null;
+  planningHints?: PlanningHintsLike | null;
+  pathTopologyHint?: unknown;
+  schoolAnchor?: {
+    examScope?: string | null;
+    [key: string]: unknown;
+  } | null;
+  resources?: {
+    materials?: unknown;
+    [key: string]: unknown;
+  } | null;
+  learnerProfile?: {
+    painPoints?: string[];
+    currentBaseline?: {
+      level?: string;
+      [key: string]: unknown;
+    } | null;
+    targetDiscipline?: string;
+    [key: string]: unknown;
+  } | null;
+  problemSpace?: {
+    scenario?: string;
+    currentPainPoint?: string;
+    [key: string]: unknown;
+  } | null;
+  [key: string]: unknown;
+}
+
+type ReplanLike = Record<string, unknown>;
+
+interface PathMilestoneLike {
+  title?: unknown;
+  materialRefs?: unknown;
+  [key: string]: unknown;
+}
+
+interface PathPlanningRawOutput {
+  name: string;
+  summary?: unknown;
+  pathDeliverable?: unknown;
+  totalMilestones?: number;
+  estimatedHours?: unknown;
+  estimatedWeeks?: unknown;
+  cognitiveCore?: PathOutput['cognitiveCore'];
+  cognitiveDesign?: PathOutput['cognitiveDesign'];
+  topology?: unknown;
+  milestones?: Array<MilestoneOutput & PathMilestoneLike>;
+}
+
 const PATH_TOPOLOGIES: readonly PathTopology[] = ['exploratory', 'builder', 'exam', 'diagnostic', 'subject'];
 const TOPOLOGY_CONFIDENCE_MIN = 0.75;
 
+interface PathTopologyJudgeInput {
+  goal: string;
+  subject?: string;
+  context?: string;
+  level?: string;
+}
+
+interface PathTopologyJudgeOutput {
+  choice: string;
+  confidence: number;
+}
+
+const pathTopologyJudge: JudgeDefinition<PathTopologyJudgeInput, PathTopologyJudgeOutput> = {
+  id: 'path-planning-topology-decision',
+  label: '路径拓扑分类',
+  stage: 'path',
+  description: '判定路径适用 diagnostic / subject / builder 拓扑形态。',
+  policy: { timeoutMs: 8_000, failMode: 'open' },
+  buildRequest(input: PathTopologyJudgeInput): DecisionRequest {
+    const state = [
+      `原始目标=${String(input.goal || '').slice(0, 400)}`,
+      input.subject ? `学科主题=${input.subject}` : '',
+      input.level ? `目标水平=${input.level}` : '',
+      input.context ? `应用场景=${input.context.slice(0, 200)}` : '',
+    ].filter(Boolean).join('\n');
+    return {
+      state,
+      questions: {
+        topology: {
+          type: 'choice',
+          question: '这个学习目标最符合哪一种路径拓扑类型？',
+          criteria: {
+            exploratory: '探索认知/建立视角/概念图谱型学习，无固定工程产物或考试大纲',
+            builder: '动手构建/项目产出/实操交付型学习，以可运行作品或实操交付为终点',
+            exam: '备考/考证/刷题提分型学习，有明确考纲与题型验收',
+            diagnostic: '排障/复盘/解决具体卡点或真实问题型学习',
+            subject: '完整学科体系/教材章节系统学习（非单点目标）',
+          },
+        },
+      },
+    };
+  },
+  parse(response: JudgeResponseLike): PathTopologyJudgeOutput {
+    const ans = response.answers?.topology;
+    return {
+      choice: typeof ans?.choice === 'string' ? ans.choice : '',
+      confidence: typeof ans?.confidence === 'number' && Number.isFinite(ans.confidence) ? ans.confidence : 0,
+    };
+  },
+};
+
+registerJudge(pathTopologyJudge);
+
 /**
- * 可选决策模型前置拓扑分类（System One）：
+ * 可选决策模型前置拓扑分类（System One / 统一判定层）：
  * 在 path-planning 生成路径之前独立判定 topology（exploratory|builder|exam|diagnostic|subject），
  * 防止规划 LLM 随意自报 `subject` 以自我豁免交付物与核心概念复用契约。
  * 未启用、未配置、置信度 < 0.75 或异常一律返回 null，完全不影响原有规划链。
  */
 export async function classifyPathTopologyByDecisionModel(
-  input: { goal: string; subject?: string; context?: string; level?: string },
+  input: PathTopologyJudgeInput,
   options: {
     timeoutMs?: number;
     decideImpl?: (
@@ -175,84 +342,60 @@ export async function classifyPathTopologyByDecisionModel(
     ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>>;
   } = {},
 ): Promise<PathTopology | null> {
-  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
-    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
-    recordGateTelemetry(
-      gateVerdict({ gate: 'path-planning-topology-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
-    );
-    return null;
-  }
-
-  const startedAt = Date.now();
-  const callDecide = options.decideImpl
-    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
-  const state = [
-    `原始目标=${String(input.goal || '').slice(0, 400)}`,
-    input.subject ? `学科主题=${input.subject}` : '',
-    input.level ? `目标水平=${input.level}` : '',
-    input.context ? `应用场景=${input.context.slice(0, 200)}` : '',
-  ].filter(Boolean).join('\n');
-
-  try {
-    const response = await callDecide(
-      {
-        state,
-        questions: {
-          topology: {
-            type: 'choice',
-            question: '这个学习目标最符合哪一种路径拓扑类型？',
-            criteria: {
-              exploratory: '探索认知/建立视角/概念图谱型学习，无固定工程产物或考试大纲',
-              builder: '动手构建/项目产出/实操交付型学习，以可运行作品或实操交付为终点',
-              exam: '备考/考证/刷题提分型学习，有明确考纲与题型验收',
-              diagnostic: '排障/复盘/解决具体卡点或真实问题型学习',
-              subject: '完整学科体系/教材章节系统学习（非单点目标）',
-            },
-          },
-        },
-      },
-      options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
-    );
-    const ans = response?.answers?.topology;
-    const choice = ans?.choice;
-    const confidence = typeof ans?.confidence === 'number' && Number.isFinite(ans.confidence) ? ans.confidence : 0;
-    const valid = typeof choice === 'string' && (PATH_TOPOLOGIES as readonly string[]).includes(choice);
-    if (!valid || confidence < TOPOLOGY_CONFIDENCE_MIN) {
-      recordGateTelemetry({
-        ...gateVerdict({
-          gate: 'path-planning-topology-decision',
-          action: 'pass',
-          confidence,
-          reason: valid ? 'below-confidence-threshold' : 'invalid-topology-choice',
-        }),
-        latencyMs: Date.now() - startedAt,
-      });
-      return null;
-    }
-
-    recordGateTelemetry({
-      ...gateVerdict({
-        gate: 'path-planning-topology-decision',
-        action: 'pass',
-        confidence,
-        reason: `topology:${choice}`,
-      }),
-      latencyMs: Date.now() - startedAt,
-    });
-    return choice as PathTopology;
-  } catch (error) {
+  const outcome = await runJudge<PathTopologyJudgeInput, PathTopologyJudgeOutput>(
+    'path-planning-topology-decision',
+    input,
+    { timeoutMs: options.timeoutMs, decideImpl: options.decideImpl }
+  );
+  if (!outcome.ok || !outcome.value) {
+    if (outcome.reason === 'observe' || outcome.reason === 'off') return null;
+    const fb = outcome.reason === 'timeout'
+      ? 'timeout'
+      : outcome.reason === 'disabled'
+        ? 'disabled'
+        : outcome.reason === 'not-configured'
+          ? 'not-configured'
+          : 'error';
     recordGateTelemetry({
       ...gateVerdict({
         gate: 'path-planning-topology-decision',
         action: 'pass',
         confidence: 0,
-        fallback: fallbackOf(error),
-        reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
+        fallback: fb,
+        reason: fb === 'disabled' || fb === 'not-configured'
+          ? fb
+          : (outcome.error instanceof Error ? outcome.error.message.slice(0, 120) : String(outcome.error ?? outcome.reason)),
       }),
-      latencyMs: Date.now() - startedAt,
+      latencyMs: outcome.latencyMs,
     });
     return null;
   }
+
+  const { choice, confidence } = outcome.value;
+  const valid = typeof choice === 'string' && (PATH_TOPOLOGIES as readonly string[]).includes(choice);
+  if (!valid || confidence < TOPOLOGY_CONFIDENCE_MIN) {
+    recordGateTelemetry({
+      ...gateVerdict({
+        gate: 'path-planning-topology-decision',
+        action: 'pass',
+        confidence,
+        reason: valid ? 'below-confidence-threshold' : 'invalid-topology-choice',
+      }),
+      latencyMs: outcome.latencyMs,
+    });
+    return null;
+  }
+
+  recordGateTelemetry({
+    ...gateVerdict({
+      gate: 'path-planning-topology-decision',
+      action: 'pass',
+      confidence,
+      reason: `topology:${choice}`,
+    }),
+    latencyMs: outcome.latencyMs,
+  });
+  return choice as PathTopology;
 }
 
 /**
@@ -334,19 +477,19 @@ async function analyzeGoal(input: AgentInput, context: AgentContext): Promise<{
   focus: string[];
   context: string;
   confidence: number;
-  structuredData?: any;
-  confirmedProposal?: any;
-  conversationHistory?: any[];
+  structuredData?: StructuredDataLike;
+  confirmedProposal?: ConfirmedProposalLike;
+  conversationHistory?: ConversationMessage[];
   scenario?: string;
-  replan?: any;
-  normalizedInput?: any;
+  replan?: ReplanLike;
+  normalizedInput?: NormalizedInputLike | null;
 }> {
   const caller: CallerInfo = { agentId: 'path-agent', skillId: 'path-planning' };
    
-  const structuredData = input.structuredData as any;
-  const confirmedProposal = input.confirmedProposal as any;
-  const conversationHistory = input.conversationHistory as any[] || [];
-  const replan = input.metadata?.replan as any;
+  const structuredData = input.structuredData as StructuredDataLike | undefined;
+  const confirmedProposal = input.confirmedProposal as ConfirmedProposalLike | undefined;
+  const conversationHistory = (input.conversationHistory as ConversationMessage[] | undefined) || [];
+  const replan = input.metadata?.replan as ReplanLike | undefined;
   const framingNormalizedInput = input.metadata?.normalizedInput && typeof input.metadata.normalizedInput === 'object'
     ? input.metadata.normalizedInput
     : null;
@@ -438,11 +581,11 @@ async function generatePath(
     context: string; 
     confidence: number;
     scenario?: string;
-    structuredData?: any;
-    confirmedProposal?: any;
-    conversationHistory?: any[];
-    replan?: any;
-    normalizedInput?: any;
+    structuredData?: StructuredDataLike;
+    confirmedProposal?: ConfirmedProposalLike;
+    conversationHistory?: ConversationMessage[];
+    replan?: ReplanLike;
+    normalizedInput?: NormalizedInputLike | null;
   }
 ): Promise<PathOutput> {
   
@@ -484,12 +627,12 @@ async function generatePath(
   // 只作为给模型的软提示与复盘口径，validator 只把它写进 warnings。
   // 代码层唯一硬边界是全局 1..8（MILESTONE_COUNT_HARD_CAP），且超限也只告警不重调。
   // 这让 replan 动态重排（阶段数理应可增可减）不会被初始静态区间卡死。
-  const framingMilestoneRange = (framingNormalizedInput?.planningHints as any)?.milestoneRange;
+  const framingMilestoneRange = framingNormalizedInput?.planningHints?.milestoneRange;
   const expectedMilestoneRange: [number, number] | null =
     Array.isArray(framingMilestoneRange)
     && framingMilestoneRange.length === 2
-    && framingMilestoneRange.every((n: any) => Number.isInteger(n))
-      ? [framingMilestoneRange[0], framingMilestoneRange[1]]
+    && framingMilestoneRange.every((n: unknown) => Number.isInteger(n))
+      ? [framingMilestoneRange[0] as number, framingMilestoneRange[1] as number]
       : (confirmedStages.length > 0
           // 旧数据/重规划兜底：围绕方向数给 ±1 的软提示区间（仅用于 warning 与提示词参考）。
           // 下限 1（2026-12-05）：单点概念的一站方案不该被兜底区间顶成两站。
@@ -502,16 +645,17 @@ async function generatePath(
 
   // 学习范围：叙事里没有「该学什么」，这里按考试范围/学科文本解析出权威清单。
   // 命中不了就返回 null，行为与旧版一致（绝不拿错的清单去逼模型）。
+  const inputNormalizedInput = input.metadata?.normalizedInput as NormalizedInputLike | undefined;
   const learningScope: SubjectScope | null = resolveSubjectScope(
-    (input as any)?.metadata?.normalizedInput?.schoolAnchor?.examScope,
+    inputNormalizedInput?.schoolAnchor?.examScope,
     analysis.subject,
     analysis.context,
     input.goal,
   );
   const scopeSection = learningScope ? String.fromCharCode(10, 10) + formatScopeForPrompt(learningScope) + String.fromCharCode(10) : '';
-  logger.info('[path-planning] 学习范围', { scope: learningScope ? learningScope.name : null, scopeChars: scopeSection.length, examScope: (input as any)?.metadata?.normalizedInput?.schoolAnchor?.examScope ?? null, subject: analysis.subject ?? null, goal: String(input.goal || '').slice(0, 40) });
+  logger.info('[path-planning] 学习范围', { scope: learningScope ? learningScope.name : null, scopeChars: scopeSection.length, examScope: inputNormalizedInput?.schoolAnchor?.examScope ?? null, subject: analysis.subject ?? null, goal: String(input.goal || '').slice(0, 40) });
 
-  const explicitTopologyHint = (framingNormalizedInput as any)?.pathTopologyHint;
+  const explicitTopologyHint = framingNormalizedInput?.pathTopologyHint;
   const decisionTopologyHint = !explicitTopologyHint
     ? await classifyPathTopologyByDecisionModel({
         goal: input.goal ?? '',
@@ -546,7 +690,7 @@ ${JSON.stringify(promptFriendlySceneFraming, null, 2)}
 
 ${conversationHistory && conversationHistory.length > 0 ? `
 完整对话历史（用于验证关键信息）：
-${conversationHistory.map((m: any) => `${m.role}: ${m.content}`).join('\n')}
+${conversationHistory.map((m: ConversationMessage) => `${m.role}: ${m.content}`).join('\n')}
 
 【重要】如果对某些信息不确定（如学习者身份），请查看对话历史验证。` : ''}
 
@@ -575,11 +719,10 @@ ${replan ? renderReplanSection(replan) : ''}
 6. coreConcepts 必须先表达底层认知关系，再用于绑定里程碑；如果概念名仍像功能名、页面名、模块名、栏目名或任务动作句，必须继续抽象。`;
 
   const userId = context?.userId || input?.metadata?.userId;
-  const systemPromptOverride = (context as any)?.metadata?.pathAgentSystemPromptOverride as string | undefined;
-  // 资料（投影后）：既用于提示词，也用于 materialRefs 的**逐字核对**与覆盖度观测
-  const promptMaterials = buildPromptFriendlyMaterials(
-    (input as any)?.metadata?.normalizedInput?.resources?.materials,
-  );
+  const systemPromptOverride = context.metadata?.pathAgentSystemPromptOverride as string | undefined;
+  // 资料（投影后）：既用于提示词，也用于 materialRefs 的**逐字核对**与覆盖度观测。
+  // 必须与 promptFriendlySceneFraming 用同一投影档位：专题包 12 份，其余 3 份。
+  const promptMaterials = resolvePathPromptMaterials(framingNormalizedInput);
   // 引用覆盖度的相关性闸门用“路径诉求”而不是模型输出：资料是否该被引用，取决于目标
   // 与资料本身的相关性；模型若跑题，不应该反过来为无关资料补引用。
   const materialRelevanceText = [
@@ -588,15 +731,15 @@ ${replan ? renderReplanSection(replan) : ''}
     confirmedFirstDeliverable,
     observableResult,
     acceptanceCheck,
-    ...confirmedStages.map((stage: any) => (
+    ...confirmedStages.map((stage: KeyStage) => (
       typeof stage === 'string' ? stage : stage?.title || stage?.name || ''
     )),
   ].filter(Boolean).join(' ');
-  const materialCoverageNodes = (milestones: any[]) => milestones.map((milestone: any, index: number) => ({
+  const materialCoverageNodes = (milestones: PathMilestoneLike[]) => milestones.map((milestone: PathMilestoneLike, index: number) => ({
     label: `里程碑 ${index + 1}「${normalizePromptString(milestone?.title) || '未命名'}」`,
     refs: milestone?.materialRefs,
   }));
-    const result = await callPrompt<any, PathOutput>({
+    const result = await callPrompt<AgentInput, PathOutput>({
     agentId: 'skill:path-planning',
     defaultSystemPrompt: PATH_PLANNING_PROMPT,
     requireActivePrompt: true,
@@ -604,15 +747,16 @@ ${replan ? renderReplanSection(replan) : ''}
         buildUserPayload: () => decisionTopologyHint
           ? `${userPayload}\n\n【前置拓扑判定参考】独立判定建议 topology="${decisionTopologyHint}"；如无充分反证请优先采用，不要随意改报 subject 以豁免交付物与核心概念复用约束。`
           : userPayload,
-    normalizeOutput: (pathData) => {
+    normalizeOutput: (rawPathData) => {
+      const pathData = rawPathData as PathPlanningRawOutput;
       // estimatedHours 合法性收敛：非有限/负值/超合理上限 → 置 null（让下游 0 兜底）。
       // 保留 1 位小数：骨架期总学时是各阶段学时之和，此前取整会把 0.4h 的课标成 1h。
-      const clampHours = (v: any): number | null => {
+      const clampHours = (v: unknown): number | null => {
         const n = Number(v);
         if (!Number.isFinite(n) || n <= 0 || n > 10000) return null;
         return Math.round(n * 10) / 10;
       };
-      const clampWeeks = (v: any): number | null => {
+      const clampWeeks = (v: unknown): number | null => {
         const n = Number(v);
         if (!Number.isFinite(n) || n <= 0 || n > 104) return null;
         return n;
@@ -622,7 +766,12 @@ ${replan ? renderReplanSection(replan) : ''}
       // 此前这里按 [0.6, 1.8]×目标学时等比放大/压缩并按结构容量钳制，实测留下过 0.17× 的
       // 扭曲（内容原样、标签被硬压）。学时是展示用粗估，不参与阶段数/课数/任务编排；
       // 参考预算只进对账报告（budgetConservation）供复盘。
-      const hints = (input as any)?.metadata?.normalizedInput?.planningHints || null;
+      const hints = inputNormalizedInput?.planningHints || null;
+      // 模型偶尔只给顶层 estimatedHours、漏写每阶段 estimatedHours；先用顶层粗估补齐，
+      // 否则 stage-enrichment 会按已生成阶段的任务分钟回写，路径总学时被压成 0.8h 之类。
+      if (Array.isArray(pathData.milestones)) {
+        pathData.milestones = fillMissingMilestoneEstimatedHours(pathData.milestones, pathData.estimatedHours) as typeof pathData.milestones;
+      }
       const conservation = reportBudgetConservation(pathData.milestones, hints);
       const estimatedHours = conservation.totalAfter > 0
         ? Math.round(conservation.totalAfter * 10) / 10
@@ -668,7 +817,7 @@ ${replan ? renderReplanSection(replan) : ''}
         budgetConservation: conservation.report,
         // materialRefs 在**这里**做逐字核对（normalizeOutput 拿得到 input 侧的投影资料）：
         // coerce 只影响契约校验，真正落库的是本函数的产物。
-        milestones: (Array.isArray(pathData.milestones) ? pathData.milestones : []).map((milestone: any) => {
+        milestones: (Array.isArray(pathData.milestones) ? pathData.milestones : []).map((milestone) => {
           if (!milestone || typeof milestone !== 'object') return milestone;
           const refs = normalizeMaterialRefs(milestone.materialRefs, promptMaterials);
           const next = { ...milestone };
@@ -682,17 +831,18 @@ ${replan ? renderReplanSection(replan) : ''}
         }
       };
     },
-    coerceParsedForContract: (parsed: any) => coercePathPlanningParsed(parsed, promptMaterials),
+    coerceParsedForContract: (parsed: unknown) => coercePathPlanningParsed(parsed, promptMaterials),
     validateParsedOutput: (parsed) => {
+      const parsedRecord = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
       const base = validatePathPlanningOutput(parsed, expectedMilestones, expectedMilestoneRange, forcedMilestones);
       // 阶段数软提示（2026-12-09）：上游 milestoneRange / targetMilestones 已降级为 warning，
       // 这里把它记进日志供复盘——不消费掉等于白算，评审也就看不到「模型偏离了上游体量预期」。
-      if (base.valid && Array.isArray((base as any).warnings) && (base as any).warnings.length) {
+      if (base.valid && Array.isArray(base.warnings) && base.warnings.length) {
         logger.info('[path-planning] 阶段数软提示（不重调）', {
-          warnings: (base as any).warnings,
-          milestones: Array.isArray(parsed?.milestones) ? parsed.milestones.length : 0,
+          warnings: base.warnings,
+          milestones: Array.isArray(parsedRecord.milestones) ? parsedRecord.milestones.length : 0,
           hint: expectedMilestoneRange,
-          triggerSource: (input as any)?.metadata?.replan?.triggerSource ?? null,
+          triggerSource: (input.metadata?.replan as ReplanLike | undefined)?.triggerSource ?? null,
         });
       }
       if (!base.valid) return base;
@@ -703,7 +853,7 @@ ${replan ? renderReplanSection(replan) : ''}
       if (clarification && isClarificationEnforceEnabled()) {
         const audit = auditMilestoneRationales(readMilestonesForRationaleAudit(parsed), clarification, {
           // 拓扑策略：没有单一收口作品的拓扑（教材/多单元）不强制末阶段 serves=stopping。
-          requireStopping: resolvePathTopologyPolicy(parsed?.topology).requiresStoppingRationale,
+          requireStopping: resolvePathTopologyPolicy(parsedRecord.topology).requiresStoppingRationale,
         });
         if (!audit.ok) {
           return {
@@ -712,18 +862,32 @@ ${replan ? renderReplanSection(replan) : ''}
           };
         }
       }
-      const scoped = validateScopeBinding(parsed, learningScope);
-      // 范围绑定通过时，把阶段数软提示一并带回（上面已经记过日志，这里保证不丢给调用方）。
-      return scoped.valid && Array.isArray((base as any).warnings) && (base as any).warnings.length
-        ? { ...scoped, warnings: (base as any).warnings }
-        : scoped;
+      const scoped = validateScopeBinding(parsed, learningScope, { blocking: false });
+      if ('flagged' in scoped && scoped.flagged) {
+        logger.warn('[path-planning] 范围绑定观测（flagged-only，不重调、不阻断）', {
+          failureReason: scoped.failureReason,
+          milestones: Array.isArray(parsedRecord.milestones) ? parsedRecord.milestones.length : 0,
+        });
+        recordDegradation({
+          source: 'skills/path-planning',
+          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+          severity: 'P3_NOTICE',
+          impactedDimensions: ['path.scopeBinding'],
+          mitigationApplied: 'flagged-only',
+          rootCauseMessage: scoped.failureReason,
+        });
+      }
+      // 范围绑定只作观测，不阻断生成（2026-12-19 非学科 builder 误杀实证）；保留阶段数软提示。
+      return Array.isArray(base.warnings) && base.warnings.length
+        ? { ...base, warnings: base.warnings }
+        : base;
     },
     // 来源诚实（2026-11-12）：无材料时 summary/milestone 不得宣称「真实/公开记录」——
     // goal 层的口头承诺（「都是公开日志能查到的」）不得被抄进路径合同当事实。
     // 2026-12-07：这是中文词表判语义，命中后不再触发整条路径重生成（一次重调 64k），
     // 只落遥测供离线评审；文案纠正交给提示词与 eval 的 SOFT 判定。
-    softValidateParsedOutput: (parsed: any) => {
-      const plan = parsed?.path || parsed || {};
+    softValidateParsedOutput: (parsed: unknown) => {
+      const plan = ((parsed as { path?: unknown } | null | undefined)?.path || parsed || {}) as { summary?: unknown; milestones?: unknown };
       const honesty = assessPlanningSourceHonesty(
         {
           summary: typeof plan.summary === 'string' ? plan.summary : undefined,
@@ -743,6 +907,21 @@ ${replan ? renderReplanSection(replan) : ''}
           mitigationApplied: 'flagged-only',
           rootCauseMessage: [honesty.failureReason, ...(honesty.violations || [])].filter(Boolean).join(' | ').slice(0, 300),
         });
+      }
+      // R15：阶段 2/3/4 的 description 反复套同一句「回到/沿着…主线」模板。
+      // 确定性检测只触发一次带反馈的重写（softValidate 语义：最后一次仍命中按当前输出继续，
+      // 不阻断整条路径生成）；不在这里改文案，避免伪造内容或删掉阶段递进逻辑。
+      const stageCopy = assessStageDescriptionCopy(plan.milestones);
+      if (!stageCopy.valid) {
+        logger.warn('[path-planning] 阶段简介模板重复（触发一次带反馈重写）', {
+          failureReason: stageCopy.failureReason,
+          issues: stageCopy.issues,
+        });
+        return {
+          valid: false as const,
+          failureReason: stageCopy.failureReason,
+          violations: stageCopy.issues.map((issue) => `${issue.code}: stages=${issue.stageNumbers.join(',')}; sample=${issue.sample}`),
+        };
       }
       return { valid: true as const };
     },

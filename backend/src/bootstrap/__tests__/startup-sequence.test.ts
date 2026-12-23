@@ -22,6 +22,7 @@ function makeDeps(order: string[], overrides: Partial<StartupSequenceDeps> = {})
       order.push('bindHttpServer');
       return { } as never;
     },
+    reclaimOrphanedTeachingOperations: asyncRecord('reclaimOrphanedTeachingOperations'),
     startMaintenanceSchedulers: record('startMaintenanceSchedulers'),
     runVirtualLabStartupRecovery: asyncRecord('runVirtualLabStartupRecovery'),
     refreshAppTimeZone: async () => { order.push('refreshAppTimeZone'); return 'Asia/Shanghai'; },
@@ -56,6 +57,7 @@ function makeDeps(order: string[], overrides: Partial<StartupSequenceDeps> = {})
 
 /** #143 的核心断言口径：绑定端口之后才允许出现任何初始化/写副作用步骤。 */
 const INIT_STEPS = [
+  'reclaimOrphanedTeachingOperations',
   'startMaintenanceSchedulers',
   'runVirtualLabStartupRecovery',
   'refreshAppTimeZone',
@@ -118,6 +120,20 @@ describe('startup-sequence（#143 端口先绑定，零写库副作用失败）'
     // 锁已持有没有释放——句柄留给调用方 shutdown 兜底释放
     expect(handles.instanceLock).not.toBeNull();
     expect(handles.httpServer).toBeNull();
+  });
+
+  it('P1-8：后台任务队列 worker 随 startOutboxWorker 在 Prompt seed 与网关初始化之后启动', async () => {
+    const order: string[] = [];
+    await runStartupSequence(makeDeps(order), makeHandles());
+
+    // startOutboxWorker 内部调 startBackgroundJobWorkers()，所以这两个步骤的顺序即队列 worker 的启动顺序。
+    expect(order.indexOf('runPromptFileSeed')).toBeGreaterThan(-1);
+    expect(order.indexOf('initializeGateway')).toBeGreaterThan(-1);
+    expect(order.indexOf('refreshNetworkPolicyBootstrap')).toBeGreaterThan(-1);
+    expect(order.indexOf('startOutboxWorker')).toBeGreaterThan(order.indexOf('runPromptFileSeed'));
+    expect(order.indexOf('startOutboxWorker')).toBeGreaterThan(order.indexOf('initializeGateway'));
+    expect(order.indexOf('startOutboxWorker')).toBeGreaterThan(order.indexOf('refreshNetworkPolicyBootstrap'));
+    expect(order.indexOf('startOutboxWorker')).toBeGreaterThan(order.indexOf('startMaintenanceSchedulers'));
   });
 
   it('绑定成功后初始化失败（runAdminSeed 抛错）：错误上抛、后续步骤不再执行，已建句柄保留给 shutdown 清理', async () => {

@@ -12,13 +12,18 @@ import { loadTeachingMessagesForIds } from '../../ai-teaching/teaching-session-m
 import { logger } from '../../../utils/logger';
 import stateTrackingService from '../learning-state.service';
 import {
+  applyProgressiveStageDesignRetryGate,
   buildGenerationRunStatus,
   getSafeGenerationErrorMessage,
   isGenerationRunStale,
+  isMootProgressiveStageDesignFailure,
+  isProgressivePathTemplate,
+  needsProgressiveStageDesign,
   resolveGenerationRetry,
   type PersistedPathGenerationRun,
 } from '../path-generation-status';
 import { getActiveGenerationRun } from '../generation/run-lifecycle';
+import { sortPathsPinnedFirst } from './path-list-order';
 import { dayKeyOf } from '../../time/day-boundary';
 import {
   buildSceneSummaryFromFraming,
@@ -70,6 +75,61 @@ export {
   getPathSceneSummary,
 } from './path-views.builders';
 
+/**
+ * R15：从绑定的目标会话提取「目标原文」（列表/详情生成中标题用）。
+ * 确认瞬间占位路径的 title/name 固定为「个性化学习路径」，目标原文只在会话
+ * collectedData 的 understanding.surface_goal（与 goal 层 narrativeSource.goalTitle 同源）；
+ * core 完成后 path.description 会被 AI 摘要覆盖，所以不能只靠 description 还原目标主题。
+ * 优先 understanding.surface_goal → collected.surface_goal → understanding.goal → 会话 description。
+ */
+export function extractGoalTitleFromConversation(row: {
+  description?: string | null;
+  collectedData?: string | null;
+}): string {
+  let collected: Record<string, unknown> | null = null;
+  if (row.collectedData) {
+    try {
+      const parsed = JSON.parse(row.collectedData) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        collected = parsed as Record<string, unknown>;
+      }
+    } catch {
+      collected = null;
+    }
+  }
+  const understanding = collected?.understanding && typeof collected.understanding === 'object'
+    ? collected.understanding as Record<string, unknown>
+    : null;
+  const collectedSlots = collected?.collected && typeof collected.collected === 'object'
+    ? collected.collected as Record<string, unknown>
+    : null;
+  for (const raw of [understanding?.surface_goal, collectedSlots?.surface_goal, understanding?.goal, row.description]) {
+    if (typeof raw === 'string' && raw.trim()) return raw.trim();
+  }
+  return '';
+}
+
+/** 批量读取路径绑定的目标会话，产出 pathId → goalTitle；读失败只降级不阻塞列表/详情。 */
+async function loadGoalTitlesByPathId(pathIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!pathIds.length) return out;
+  try {
+    const rows = await prisma.goal_conversations.findMany({
+      where: { learningPathId: { in: pathIds } },
+      select: { learningPathId: true, description: true, collectedData: true, updatedAt: true },
+      orderBy: { updatedAt: 'asc' },
+    });
+    for (const row of rows) {
+      if (!row.learningPathId) continue;
+      const title = extractGoalTitleFromConversation(row);
+      if (title) out.set(row.learningPathId, title);
+    }
+  } catch (error) {
+    logger.warn('读取路径目标主题失败，回退 description:', error);
+  }
+  return out;
+}
+
 export async function getLearningPath(pathId: string) {
   try {
     const path = await prisma.learning_paths.findUnique({
@@ -90,6 +150,8 @@ export async function getLearningPath(pathId: string) {
       throw new Error('学习路径不存在');
     }
 
+    const goalTitleByPathId = await loadGoalTitlesByPathId([path.id]);
+    const goalTitle = goalTitleByPathId.get(path.id) || null;
     const pathWithActualMinutes = await attachActualMinutesToPath(path);
     // 资料：从路径模板取回（sceneFraming 优先，回退持久化快照）——供学习者侧展示
     const pathTemplate = parsePathPromptTemplate(path.aiPromptTemplate || null);
@@ -97,17 +159,25 @@ export async function getLearningPath(pathId: string) {
       || resolvePersistedNormalizedInput(pathTemplate);
     // 资料引用（materialRefs）：byStage 键=阶段号、byTask 键=subtaskId（生成期已逐字核对）
     const materialRefsRaw = pathTemplate?.materialRefs && typeof pathTemplate.materialRefs === 'object'
-      ? pathTemplate.materialRefs as Record<string, any>
+      ? pathTemplate.materialRefs as Record<string, unknown>
       : null;
-    const materialRefsByStage: Record<string, any[]> = materialRefsRaw?.byStage || {};
-    const materialRefsByTask: Record<string, any[]> = materialRefsRaw?.byTask || {};
+    const byStageRaw = materialRefsRaw?.byStage;
+    const byTaskRaw = materialRefsRaw?.byTask;
+    const materialRefsByStage: Record<string, unknown[]> = byStageRaw && typeof byStageRaw === 'object'
+      ? byStageRaw as Record<string, unknown[]>
+      : {};
+    const materialRefsByTask: Record<string, unknown[]> = byTaskRaw && typeof byTaskRaw === 'object'
+      ? byTaskRaw as Record<string, unknown[]>
+      : {};
     // 任务级 KC 胶囊（2026-11-18 方向五）：taskKcLinks 已按 taskId 绑到 subtasks.id；
     // kcId → name/taxonomy 从 conceptKcs（优先）与 kcGraph.nodes 建索引。
     const kcMetaById = new Map<string, { kcId: string; name: string; taxonomy: string }>();
-    const kcAnnotation = (pathTemplate as any)?.kcAnnotation;
+    const kcAnnotation = pathTemplate?.kcAnnotation;
     for (const item of Array.isArray(kcAnnotation?.conceptKcs) ? kcAnnotation.conceptKcs : []) {
-      for (const kc of Array.isArray(item?.kcs) ? item.kcs : []) {
-        if (!kc || typeof kc.kcId !== 'string') continue;
+      for (const rawKc of Array.isArray(item?.kcs) ? item.kcs : []) {
+        if (!rawKc || typeof rawKc !== 'object') continue;
+        const kc = rawKc as Record<string, unknown>;
+        if (typeof kc.kcId !== 'string') continue;
         kcMetaById.set(kc.kcId, {
           kcId: kc.kcId,
           name: typeof kc.name === 'string' ? kc.name : kc.kcId,
@@ -115,8 +185,14 @@ export async function getLearningPath(pathId: string) {
         });
       }
     }
-    for (const node of Array.isArray(kcAnnotation?.kcGraph?.nodes) ? kcAnnotation.kcGraph.nodes : []) {
-      if (!node || typeof node.kcId !== 'string' || kcMetaById.has(node.kcId)) continue;
+    const kcGraph = kcAnnotation?.kcGraph;
+    const kcGraphNodes = kcGraph && typeof kcGraph === 'object' && !Array.isArray(kcGraph)
+      ? (kcGraph as Record<string, unknown>).nodes
+      : null;
+    for (const rawNode of Array.isArray(kcGraphNodes) ? kcGraphNodes : []) {
+      if (!rawNode || typeof rawNode !== 'object') continue;
+      const node = rawNode as Record<string, unknown>;
+      if (typeof node.kcId !== 'string' || kcMetaById.has(node.kcId)) continue;
       kcMetaById.set(node.kcId, {
         kcId: node.kcId,
         name: typeof node.name === 'string' ? node.name : node.kcId,
@@ -124,37 +200,45 @@ export async function getLearningPath(pathId: string) {
       });
     }
     const kcIdsByTaskId = new Map<string, string[]>();
-    for (const link of Array.isArray(kcAnnotation?.taskKcLinks) ? kcAnnotation.taskKcLinks : []) {
-      const taskId = typeof link?.taskId === 'string' ? link.taskId : null;
-      const ids = Array.isArray(link?.linkedKCs) ? link.linkedKCs
-        : Array.isArray(link?.linkedKC) ? link.linkedKC
-        : Array.isArray(link?.kcIds) ? link.kcIds
+    for (const rawLink of Array.isArray(kcAnnotation?.taskKcLinks) ? kcAnnotation.taskKcLinks : []) {
+      if (!rawLink || typeof rawLink !== 'object') continue;
+      const link = rawLink as Record<string, unknown>;
+      const taskId = typeof link.taskId === 'string' ? link.taskId : null;
+      const ids = Array.isArray(link.linkedKCs) ? link.linkedKCs
+        : Array.isArray(link.linkedKC) ? link.linkedKC
+        : Array.isArray(link.kcIds) ? link.kcIds
         : null;
       if (!taskId || !ids) continue;
       kcIdsByTaskId.set(taskId, ids.map((id: unknown) => String(id || '')).filter(Boolean));
     }
-    const adjustabilityByTaskRaw = (pathTemplate as any)?.taskAdjustability?.byTask;
+    const adjustabilityByTaskRaw = pathTemplate?.taskAdjustability?.byTask;
     const adjustabilityByTask = adjustabilityByTaskRaw && typeof adjustabilityByTaskRaw === 'object'
       ? adjustabilityByTaskRaw as Record<string, unknown>
       : {};
-    const attachMaterialRefs = (milestones: any[]) => (Array.isArray(milestones) ? milestones : []).map((milestone: any) => ({
-      ...milestone,
-      materialRefs: materialRefsByStage[String(milestone?.stageNumber ?? milestone?.stage ?? '')] || undefined,
-      subtasks: Array.isArray(milestone?.subtasks)
-        ? milestone.subtasks.map((task: any) => ({
-            ...task,
-            materialRefs: materialRefsByTask[String(task?.id)] || undefined,
-            // 知识组件胶囊：前端直接渲染，不再二次请求概念图
-            kcs: (kcIdsByTaskId.get(String(task?.id)) || [])
-              .map((kcId) => kcMetaById.get(kcId) || { kcId, name: kcId, taxonomy: 'conceptual' }),
-            // 可调整性：core=骨干课，flexible=时间紧时可跳过（前端「只看主干」过滤）
-            adjustability: adjustabilityByTask[String(task?.id)] === 'flexible' ? 'flexible' : 'core',
-          }))
-        : milestone?.subtasks,
-    }));
+    const attachMaterialRefs = (milestones: Array<Record<string, unknown>>) =>
+      (Array.isArray(milestones) ? milestones : []).map((milestone) => ({
+        ...milestone,
+        materialRefs: materialRefsByStage[String(milestone?.stageNumber ?? milestone?.stage ?? '')] || undefined,
+        subtasks: Array.isArray(milestone?.subtasks)
+          ? milestone.subtasks.map((rawTask) => {
+              const task = rawTask && typeof rawTask === 'object'
+                ? rawTask as Record<string, unknown>
+                : {};
+              return {
+                ...task,
+                materialRefs: materialRefsByTask[String(task?.id)] || undefined,
+                // 知识组件胶囊：前端直接渲染，不再二次请求概念图
+                kcs: (kcIdsByTaskId.get(String(task?.id)) || [])
+                  .map((kcId) => kcMetaById.get(kcId) || { kcId, name: kcId, taxonomy: 'conceptual' }),
+                // 可调整性：core=骨干课，flexible=时间紧时可跳过（前端「只看主干」过滤）
+                adjustability: adjustabilityByTask[String(task?.id)] === 'flexible' ? 'flexible' : 'core',
+              };
+            })
+          : milestone?.subtasks,
+      }));
     const activeRun = await getActiveGenerationRun(path.id, path.activeGenerationRunId);
     const taskCount = pathWithActualMinutes.milestones.reduce(
-      (sum: number, milestone: any) => sum + ((milestone.subtasks || []).length),
+      (sum: number, milestone: { subtasks?: unknown[] }) => sum + ((milestone.subtasks || []).length),
       0
     );
     const accessState = getPathLearningAccessState(
@@ -178,6 +262,8 @@ export async function getLearningPath(pathId: string) {
       ...pathWithActualMinutes,
       estimatedHours: normalized.estimatedHours,
       estimatedHoursRaw: normalized.estimatedHoursRaw,
+      // R15：生成中标题的目标原文投影（正式标题仍以 title 为准；前端仅占位时消费）
+      goalTitle,
       // 权威学习进度（与 generationStatus/设计进度分离）：详情页可直接用，也能兜底旧前端。
       learningProgress: buildPathLearningProgress(path.milestones),
       // KC 图谱生成状态（2026-12-01）：degraded 时学习台/路径详情显式提示，不再把残缺图谱当完整。
@@ -185,12 +271,30 @@ export async function getLearningPath(pathId: string) {
       summary: parsePathSummary(path.aiPromptTemplate),
       generationStatus: accessState.generationStatus,
       generationRun: buildGenerationRunStatus(activeRun),
+      // H-01：详情页此前只拿到 generationStatus/generationRun，由前端自行推导 lifecycle，
+      // 与 /generation-status 的权威判定（渐进式门禁 / #241 空阶段 / H-01 陈旧失败对账）不一致：
+      // generation-status 说 ready，详情却仍按 generationRun failed 弹红色「课程准备失败」。
+      // 这里直接下发与 /generation-status 同源的 lifecycle，前端 normalize 优先采用它。
+      generationLifecycle: buildPathGenerationLifecycleView({
+        status: path.status,
+        aiGenerated: path.aiGenerated,
+        aiPromptTemplate: path.aiPromptTemplate,
+        activeGenerationRunId: path.activeGenerationRunId,
+        totalMilestones: path.totalMilestones,
+        updatedAt: path.updatedAt,
+        activeGenerationRun: activeRun,
+        milestones: path.milestones.map((milestone) => ({
+          stageNumber: milestone.stageNumber,
+          status: milestone.status,
+          subtasks: (milestone.subtasks || []).map((task) => ({ id: task.id, status: task.status })),
+        })),
+      }),
       sceneSummary: getPathSceneSummary(path.aiPromptTemplate, normalized.milestones),
       cognitiveDesign: parsePathCognitiveDesign(path.aiPromptTemplate),
       // 路径拓扑（2026-11-18）：前端展示拓扑徽标；旧路径缺省时不显示。
       // 交付物取法随策略下发（2026-11-25）：前端不再自己写 topology === 'builder'。
       ...(() => {
-        const topology = (pathTemplate as any)?.pathTopology || (pathTemplate as any)?.cognitiveCore?.topology || null;
+        const topology = pathTemplate?.pathTopology || pathTemplate?.cognitiveCore?.topology || null;
         return {
           pathTopology: topology,
           deliverableFromLastStage: resolvePathTopologyPolicy(topology).deliverableFromLastStage,
@@ -200,7 +304,7 @@ export async function getLearningPath(pathId: string) {
       // 2026-11-25：优先取规划层合成的 pathDeliverable（覆盖全部阶段的核心能力）；
       // 它缺省时才回退到目标确认时的 firstDeliverable——后者是提案期的近端成果，
       // 实测会只写第一阶段（经济）或漏掉中间阶段（高数），不能当整条路径的总成果。
-      firstDeliverable: (pathTemplate as any)?.pathDeliverable
+      firstDeliverable: pathTemplate?.pathDeliverable
         || pathMaterialsNormalizedInput?.confirmedProposal?.firstDeliverable
         || null,
       adjustmentPolicy: parsePathAdjustmentPolicy(path.aiPromptTemplate),
@@ -242,6 +346,7 @@ export interface PathLifecycleSource {
   activeGenerationRun: PersistedPathGenerationRun | null;
   milestones: Array<{
     stageNumber: number;
+    status?: string | null;
     subtasks: Array<{ id: string; status: string | null }>;
   }>;
 }
@@ -249,15 +354,9 @@ export interface PathLifecycleSource {
 export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now = Date.now()) {
   const run = path.activeGenerationRun;
   const legacy = parsePathGenerationStatus(path.aiPromptTemplate);
-  // 渐进式（批次 D）探针：_generation.progressive 标记 + 已设计阶段数（供 run 分支与返回值共用）
-  const progressive = (() => {
-    try {
-      const template = path.aiPromptTemplate ? JSON.parse(path.aiPromptTemplate) : null;
-      return template?._generation?.progressive === true;
-    } catch {
-      return false;
-    }
-  })();
+  // 渐进式（批次 D）探针：与重试门禁/自动重试共用同一路径级判定（模板显式标记优先，
+  // 旧模板缺省时按已设计产物/全局开关回落，见 isProgressivePathTemplate）。
+  const progressive = isProgressivePathTemplate(path.aiPromptTemplate);
   const designedStages = path.milestones.filter((milestone) => milestone.subtasks.length > 0).length;
   const totalPathStages = Math.max(path.totalMilestones || 0, path.milestones.length, 0);
   // 学习进度（权威、只看真实任务）与设计进度（run / designedStages）分开计算：
@@ -283,7 +382,30 @@ export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now 
   // 渐进式路径的「后续阶段尚未设计」是预期状态（空里程碑不是缺陷），排除以防误报。
   const hasEmptyMilestones = !progressive
     && path.milestones.some((milestone) => milestone.subtasks.length === 0);
-  const retry = resolveGenerationRetry(path.status, legacy, run, path.updatedAt, now, hasEmptyMilestones);
+  // P1-3①：渐进式不能简单把空阶段都当缺陷，但「最早未完成阶段 0 任务」是真实待设计缺口
+  // （如 stage N 解锁时 triggerNextStageDesign 入队丢失 / 旧 completed 幂等键挡住）。
+  // 此时生命周期不得报 ready，否则前端重试条（仅 phase !== 'ready' 且 failed/stale）被隐藏。
+  const progressiveNeedsDesign = progressive && needsProgressiveStageDesign(path.milestones);
+  // H-01：渐进式无待设计缺口时，上一轮 stageDesign 的 failed / 租约过期只是历史失败，
+  // 不应把可学路径长期挂成 failed（红条「课程准备失败」）——按 ready 收口；
+  // 重试入口仍可通过「对账」清掉陈旧失败（见 retryPathEnrichment / getPathGenerationRetry）。
+  const progressiveStageDesignFailureMoot = isMootProgressiveStageDesignFailure({
+    progressive,
+    needsDesign: progressiveNeedsDesign,
+    canStartLearning: accessState.canStartLearning,
+    generationStatus: legacy,
+    activeRun: run,
+    pathUpdatedAt: path.updatedAt,
+    now
+  });
+  // 与 getPathGenerationRetry 共用同一渐进式门禁：没有待设计目标时不得对外报可重试
+  // （否则 PATCH /retry 先放行、retryPathEnrichment 却 400「已准备完成」）。
+  const retry = applyProgressiveStageDesignRetryGate(
+    resolveGenerationRetry(path.status, legacy, run, path.updatedAt, now, hasEmptyMilestones || progressiveNeedsDesign),
+    progressive,
+    progressiveNeedsDesign,
+    progressiveStageDesignFailureMoot
+  );
 
   let phase: 'core' | 'stage_design' | 'ready' = 'ready';
   let status: 'queued' | 'processing' | 'stale' | 'failed' | 'ready' = 'ready';
@@ -297,8 +419,14 @@ export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now 
     // 仍在 queued/processing 的追加设计 run **保持 stage_design 状态**：设计进度继续轮询，
     // 但是否可学由 canStartLearning 单独表达（学习进度与设计进度分离）。
     if (runSucceeded && (run.phase === 'stageDesign' || (progressive && accessState.canStartLearning))) {
-      phase = 'ready';
-      status = 'ready';
+      if (progressiveNeedsDesign) {
+        // 已有阶段可学，但下一阶段已解锁却仍未设计：以 stale 暴露「可重试」，不阻塞学习。
+        phase = 'stage_design';
+        status = 'stale';
+      } else {
+        phase = 'ready';
+        status = 'ready';
+      }
     } else {
       phase = run.phase === 'stageDesign' ? 'stage_design' : 'core';
       if (stale) status = 'stale';
@@ -322,6 +450,19 @@ export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now 
   } else if (!accessState.canStartLearning) {
     phase = 'stage_design';
     status = 'stale';
+  }
+
+  // 无活动 run 且 legacy 状态也未标失败时（如上一轮 run 已 succeeded、下一阶段设计未建 run），
+  // 上面的分支会落回 ready；渐进式最早未完成阶段仍为空时必须暴露为可重试的待设计态。
+  if (progressiveNeedsDesign && phase === 'ready') {
+    phase = 'stage_design';
+    status = 'stale';
+  }
+
+  // H-01：无待设计缺口 + 已有可学阶段 → 陈旧 stageDesign 失败按 ready 收口（errorMessage 随之为 null）。
+  if (progressiveStageDesignFailureMoot) {
+    phase = 'ready';
+    status = 'ready';
   }
 
   const lifecycle = phase === 'ready'
@@ -408,6 +549,7 @@ export async function getPathGenerationLifecycle(pathId: string, userId: string)
       milestones: {
         select: {
           stageNumber: true,
+          status: true,
           subtasks: { select: { id: true, status: true } }
         },
         orderBy: { stageNumber: 'asc' }
@@ -438,6 +580,8 @@ export async function getUserLearningPathOverview(userId: string) {
         activeGenerationRunId: true,
         totalMilestones: true,
         updatedAt: true,
+        createdAt: true,
+        pinnedAt: true,
         activeGenerationRun: {
         select: {
           id: true, phase: true, status: true, retryType: true, retryAllowed: true,
@@ -448,15 +592,16 @@ export async function getUserLearningPathOverview(userId: string) {
         milestones: {
           select: {
             stageNumber: true,
+            status: true,
             subtasks: { select: { id: true, status: true } }
           },
           orderBy: { stageNumber: 'asc' }
         }
-      },
-      orderBy: { createdAt: 'desc' }
+      }
     });
 
-    return paths.map((path) => ({
+    // 置顶优先（pinnedAt 倒序）→ 其余按 createdAt 倒序；内存排序规避 NULLS FIRST/LAST 方言差异
+    return sortPathsPinnedFirst(paths).map((path) => ({
       id: path.id,
       title: path.title,
       status: path.status,
@@ -488,6 +633,7 @@ export async function getUserLearningPaths(userId: string) {
         estimatedHours: true,
         totalMilestones: true,
         completedMilestones: true,
+        pinnedAt: true,
         aiGenerated: true,
         aiPromptTemplate: true,
         createdAt: true,
@@ -531,14 +677,15 @@ export async function getUserLearningPaths(userId: string) {
             }
           }
         }
-      },
-      orderBy: { createdAt: 'desc' }
+      }
     });
 
-    return paths.map(path => {
-      const allTasks = path.milestones.flatMap((m: any) => m.subtasks || []);
+    // 置顶路径恒在最前；其余保持原「新建在前」口径（用户级置顶/取消置顶即时生效）
+    const goalTitleByPathId = await loadGoalTitlesByPathId(paths.map((path) => path.id));
+    return sortPathsPinnedFirst(paths).map(path => {
+      const allTasks = path.milestones.flatMap((m) => m.subtasks || []);
       const totalTaskCount = allTasks.length;
-      const completedTaskCount = allTasks.filter((t: any) => t.status === 'completed').length;
+      const completedTaskCount = allTasks.filter((t) => t.status === 'completed').length;
       const learningProgress = buildPathLearningProgress(path.milestones);
       const accessState = getPathLearningAccessState(
         path.status,
@@ -553,6 +700,8 @@ export async function getUserLearningPaths(userId: string) {
 
       return {
         ...path,
+        // R15：占位标题「个性化学习路径」期间，列表卡用绑定的目标会话原文当主题
+        goalTitle: goalTitleByPathId.get(path.id) || null,
         name: path.title,
         estimatedHours: normalized.estimatedHours,
         estimatedHoursRaw: normalized.estimatedHoursRaw,
@@ -656,6 +805,14 @@ export async function getTaskDetail(taskId: string, userId?: string) {
       }
     }
 
+    // 任务详情只下发学习台需要的路径元数据；aiPromptTemplate 含完整生成过程（单行可达数百 KB），
+    // 留在服务端用于计算 accessState，绝不随任务详情重复序列化（性能：学习台/评估轮询高频调用）。
+    let learningPathForResponse: Omit<NonNullable<typeof learningPath>, 'aiPromptTemplate'> | null = null;
+    if (learningPath) {
+      const { aiPromptTemplate: _aiPromptTemplate, ...pathWithoutTemplate } = learningPath;
+      learningPathForResponse = pathWithoutTemplate;
+    }
+
     return {
       ...subtask,
       hasTeachingWrapup: !!latestTeachingSession,
@@ -663,14 +820,14 @@ export async function getTaskDetail(taskId: string, userId?: string) {
       latestWrapupStatus,
       week: subtask.milestones,
       milestone: subtask.milestones,
-      learningPath: learningPath
+      learningPath: learningPathForResponse
         ? {
-            ...learningPath,
+            ...learningPathForResponse,
             generationStatus: accessState.generationStatus,
             canStartLearning: accessState.canStartLearning,
             learningBlockedReason: accessState.learningBlockedReason
           }
-        : learningPath,
+        : learningPathForResponse,
     };
   } catch (error) {
     logger.error('获取任务详情失败:', error);
@@ -810,4 +967,3 @@ export async function getLearningStats(userId: string) {
     throw error;
   }
 }
-

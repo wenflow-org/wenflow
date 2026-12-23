@@ -11,7 +11,7 @@ import prisma from '../../config/database';
 import type { Prisma } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import { findTestAccountUserIds } from '../../utils/test-account';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { simulatedNowOr } from '../../core/clock';
 import { conceptRegistryService } from '../learner/concept-registry.service';
 import { kcAnchorKey } from '../learner/kc-anchor';
 import {

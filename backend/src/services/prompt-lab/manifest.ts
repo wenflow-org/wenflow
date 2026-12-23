@@ -13,7 +13,7 @@ import {
   buildDefaultSkillPromptContract,
   normalizeSkillPromptContract,
   type SkillPromptContract,
-} from '../skill-prompt-contract';
+} from '../skill-registry/skill-prompt-contract';
 import { parsePromptFrontmatterMeta, PROMPTS_DIR } from '../../composers/prompt-files/loader';
 import { resetPromptContractCache } from './resolve-prompt-contract';
 import { resetRuntimeContractCache } from './resolve-runtime-contract';
@@ -133,13 +133,15 @@ function buildDefaultManifest(skillId: string, sourceContent = ''): PromptLabMan
   };
 }
 
-function normalizeManifest(skillId: string, manifestInput: any, sourceContent = ''): PromptLabManifest {
+function normalizeManifest(skillId: string, manifestInput: unknown, sourceContent = ''): PromptLabManifest {
   const base = buildDefaultManifest(skillId, sourceContent);
-  const manifest = manifestInput && typeof manifestInput === 'object' ? manifestInput : {};
+  const manifest: Record<string, unknown> = manifestInput && typeof manifestInput === 'object'
+    ? manifestInput as Record<string, unknown>
+    : {};
   // runtimeDefaults 已废弃（P0-1：参数唯一写源 = core.yaml params）：仅容忍历史文件
   // 携带该段（缺省即 undefined），serialize 时不再写出。
   const runtimeDefaults = manifest.runtimeDefaults && typeof manifest.runtimeDefaults === 'object'
-    ? manifest.runtimeDefaults
+    ? manifest.runtimeDefaults as Record<string, unknown>
     : undefined;
   const runtimeContract = manifest.runtimeContract && typeof manifest.runtimeContract === 'object'
     ? manifest.runtimeContract
@@ -148,10 +150,10 @@ function normalizeManifest(skillId: string, manifestInput: any, sourceContent = 
     ? manifest.promptContract
     : {};
   const publish = manifest.publish && typeof manifest.publish === 'object'
-    ? manifest.publish
+    ? manifest.publish as Record<string, unknown>
     : {};
   const ownership = manifest.ownership && typeof manifest.ownership === 'object'
-    ? manifest.ownership
+    ? manifest.ownership as Record<string, unknown>
     : {};
 
   const normalizedRuntimeContract = normalizeRuntimeContract(runtimeContract, {
@@ -223,31 +225,32 @@ async function loadPromptFrontmatter(skillId: string) {
   try {
     const raw = await fs.readFile(filePath, 'utf-8');
     const meta = parsePromptFrontmatterMeta(raw);
-    return Object.keys(meta).length > 0 ? meta as any : null;
+    return Object.keys(meta).length > 0 ? meta : null;
   } catch {
     return null;
   }
 }
 
-function mergeManifestWithPromptFrontmatter(skillId: string, manifest: PromptLabManifest, frontmatter: any, sourceContent = '') {
+function mergeManifestWithPromptFrontmatter(skillId: string, manifest: PromptLabManifest, frontmatter: unknown, sourceContent = '') {
   if (!frontmatter || typeof frontmatter !== 'object') {
     return manifest;
   }
+  const meta = frontmatter as Record<string, unknown>;
   return normalizeManifest(skillId, {
     ...manifest,
-    agentId: sanitizeString(frontmatter.agentId, manifest.agentId),
-    name: sanitizeString(frontmatter.name, manifest.name),
-    archetype: sanitizeString(frontmatter.archetype, manifest.archetype),
-    description: sanitizeString(frontmatter.description, manifest.description),
-    acceptableAgentIds: Array.isArray(frontmatter.acceptableAgentIds)
-      ? frontmatter.acceptableAgentIds
+    agentId: sanitizeString(meta.agentId, manifest.agentId),
+    name: sanitizeString(meta.name, manifest.name),
+    archetype: sanitizeString(meta.archetype, manifest.archetype),
+    description: sanitizeString(meta.description, manifest.description),
+    acceptableAgentIds: Array.isArray(meta.acceptableAgentIds)
+      ? meta.acceptableAgentIds
       : manifest.acceptableAgentIds,
     // runtimeDefaults 已废弃（P0-1）：不再从 frontmatter 重建该段；参数唯一写源 = core.yaml params
-    runtimeContract: frontmatter.runtimeContract && typeof frontmatter.runtimeContract === 'object'
-      ? frontmatter.runtimeContract
+    runtimeContract: meta.runtimeContract && typeof meta.runtimeContract === 'object'
+      ? meta.runtimeContract
       : manifest.runtimeContract,
-    promptContract: frontmatter.promptContract && typeof frontmatter.promptContract === 'object'
-      ? frontmatter.promptContract
+    promptContract: meta.promptContract && typeof meta.promptContract === 'object'
+      ? meta.promptContract
       : manifest.promptContract
   }, sourceContent);
 }
@@ -263,8 +266,11 @@ export async function loadManifest(skillId: string, sourceContent = '') {
       filePath,
       manifest: normalizeManifest(skillId, parsed, sourceContent)
     };
-  } catch (error: any) {
-    if (error?.code === 'ENOENT') {
+  } catch (error: unknown) {
+    const code = error && typeof error === 'object' && 'code' in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+    if (code === 'ENOENT') {
       const promptFrontmatter = await loadPromptFrontmatter(skillId);
       const migrated = mergeManifestWithPromptFrontmatter(
         skillId,
@@ -282,7 +288,7 @@ export async function loadManifest(skillId: string, sourceContent = '') {
   }
 }
 
-export async function writeManifest(skillId: string, manifestInput: any, sourceContent = '') {
+export async function writeManifest(skillId: string, manifestInput: unknown, sourceContent = '') {
   assertValidSkillId(skillId); // manifest 文件名由 skillId 拼接，写盘前复验（防穿越，勿删）
   const manifest = normalizeManifest(skillId, manifestInput, sourceContent);
   const filePath = path.join(MANIFESTS_DIR, `${skillId}.yaml`);

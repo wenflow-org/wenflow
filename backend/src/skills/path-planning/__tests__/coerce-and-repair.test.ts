@@ -78,7 +78,8 @@ describe('coercePathPlanningParsed', () => {
       },
     });
 
-    expect(out.cognitiveCore.coreConcepts.map((c: { description?: string }) => c.description))
+    const core = out.cognitiveCore as { coreConcepts: Array<{ description?: string }> };
+    expect(core.coreConcepts.map((c) => c.description))
       .toEqual(['写成 understanding 的描述', '写成 desc 的描述', '本来就对']);
   });
 });

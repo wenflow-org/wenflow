@@ -24,7 +24,7 @@ jest.mock('../../config/database', () => ({
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
-jest.mock('../../coordinators/simulation.coordinator', () => ({ __esModule: true, default: {} }))
+jest.mock('../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({ __esModule: true, default: {} }))
 jest.mock('../../gateway', () => ({ getGateway: jest.fn(() => ({})) }))
 jest.mock('../../skills/simulation-persona-designer', () => ({ virtualLearnerPersonaDesignerDefinition: {} }))
 jest.mock('../../skills/simulation-scenario-designer', () => ({ virtualLearnerScenarioDesignerDefinition: {} }))
@@ -32,24 +32,46 @@ jest.mock('../../skills', () => ({ executeSkill: jest.fn() }))
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/ai-teaching/TeachingSessionRepository', () => ({ teachingSessionRepository: {} }))
 jest.mock('../../utils/projection-token', () => ({ signProjectionToken: jest.fn() }))
-jest.mock('../../virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }))
-jest.mock('../../virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
-jest.mock('../../virtual-lab/session-reclaim.service', () => ({
+jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }))
+jest.mock('../../modules/virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
+jest.mock('../../modules/virtual-lab/session-reclaim.service', () => ({
   virtualSessionReclaimService: { getThresholdMs: jest.fn(() => 24 * 3600 * 1000) }
 }))
 
-import router from '../admin/virtual-learners'
+import router from '../../modules/virtual-lab/routes/virtual-learners'
+import { toErrorPayload } from '../../core/app-error'
 
-function getPostHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post)
-  if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+interface RouterLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+interface MockResponse {
+  status: jest.Mock
+  json: jest.Mock
+  next: (err?: unknown) => void
+}
+
+function getPostHandler(path: string) {
+  const layer = (router as unknown as { stack: RouterLayer[] }).stack.find((item) => item.route?.path === path && item.route?.methods?.post)
+  if (!layer?.route) throw new Error(`Route not found: ${path}`)
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
+}
+
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn(), next: () => undefined }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
   return res
 }
 
@@ -76,7 +98,7 @@ describe('POST /sessions/terminate（批量终止）', () => {
   it('默认 dryRun=true：只报告将终止的会话，不落地状态、不写审计', async () => {
     mockVirtualSessionsFindMany.mockResolvedValue([sessionRow()])
     const handler = getPostHandler('/sessions/terminate')
-    const req: any = { body: { sessionIds: ['s-1'] }, user: { userId: 'op-1' } }
+    const req = { body: { sessionIds: ['s-1'] }, user: { userId: 'op-1' } }
     const res = createResponse()
 
     await handler(req, res)
@@ -96,7 +118,7 @@ describe('POST /sessions/terminate（批量终止）', () => {
   it('dryRun=false：非终态会话标记 abandoned + 撤销活跃租约 + 写审计', async () => {
     mockVirtualSessionsFindMany.mockResolvedValue([sessionRow()])
     const handler = getPostHandler('/sessions/terminate')
-    const req: any = { body: { sessionIds: ['s-1'], dryRun: false }, user: { userId: 'op-1', name: '管理员甲' } }
+    const req = { body: { sessionIds: ['s-1'], dryRun: false }, user: { userId: 'op-1', name: '管理员甲' } }
     const res = createResponse()
 
     await handler(req, res)
@@ -105,8 +127,9 @@ describe('POST /sessions/terminate（批量终止）', () => {
     expect(mockLeaseDeleteMany).toHaveBeenCalledWith({ where: { sessionId: 's-1' } })
     expect(mockVirtualSessionsUpdate).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 's-1' },
-      data: expect.objectContaining({ status: 'abandoned', completedAt: expect.any(Date) })
+      data: expect.objectContaining({ status: 'abandoned', completedAt: expect.anything() })
     }))
+    expect(mockVirtualSessionsUpdate.mock.calls[0][0].data.completedAt).toBeInstanceOf(Date)
     expect(mockAuditCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         action: 'virtual-session-batch-terminate',
@@ -123,7 +146,7 @@ describe('POST /sessions/terminate（批量终止）', () => {
   it('profileIds 单独提供：按虚拟人过滤全部非终态会话', async () => {
     mockVirtualSessionsFindMany.mockResolvedValue([sessionRow({ id: 's-2', virtualProfileId: 'p-2' })])
     const handler = getPostHandler('/sessions/terminate')
-    const req: any = { body: { profileIds: ['p-2'], dryRun: true }, user: { userId: 'op-1' } }
+    const req = { body: { profileIds: ['p-2'], dryRun: true }, user: { userId: 'op-1' } }
     const res = createResponse()
 
     await handler(req, res)
@@ -141,7 +164,7 @@ describe('POST /sessions/terminate（批量终止）', () => {
       sessionRow({ id: 's-done', status: 'completed' })
     ])
     const handler = getPostHandler('/sessions/terminate')
-    const req: any = { body: { sessionIds: ['s-1', 's-terminal', 's-done'], dryRun: false }, user: { userId: 'op-1' } }
+    const req = { body: { sessionIds: ['s-1', 's-terminal', 's-done'], dryRun: false }, user: { userId: 'op-1' } }
     const res = createResponse()
 
     await handler(req, res)
@@ -154,7 +177,7 @@ describe('POST /sessions/terminate（批量终止）', () => {
 
   it('sessionIds 与 profileIds 都为空 → 400', async () => {
     const handler = getPostHandler('/sessions/terminate')
-    const req: any = { body: {} }
+    const req = { body: {} }
     const res = createResponse()
 
     await handler(req, res)
@@ -166,7 +189,7 @@ describe('POST /sessions/terminate（批量终止）', () => {
   it('失败时返回 500 与错误信息', async () => {
     mockVirtualSessionsFindMany.mockRejectedValue(new Error('terminate failed'))
     const handler = getPostHandler('/sessions/terminate')
-    const req: any = { body: { sessionIds: ['s-1'] } }
+    const req = { body: { sessionIds: ['s-1'] } }
     const res = createResponse()
 
     await handler(req, res)

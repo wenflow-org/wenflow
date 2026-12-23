@@ -53,9 +53,11 @@ beforeEach(() => {
 });
 
 describe('设置页：修改密码', () => {
-  it('进入页面聚焦当前密码（键盘用户不用先穿过顶部导航）', async () => {
+  it('进入页面不自动抢占焦点（2026-12-21 R11：切进设置页不再 focus 当前密码）', async () => {
     const w = await mountSettings();
-    expect(document.activeElement).toBe(pwdInputs(w)[0].element);
+    expect(document.activeElement).not.toBe(pwdInputs(w)[0].element);
+    // 不主动抢焦点：用户还没做任何操作时焦点留在 body（由用户自己决定 Tab / 点击）
+    expect(document.activeElement).toBe(document.body);
     w.unmount();
   });
 
@@ -82,10 +84,13 @@ describe('设置页：修改密码', () => {
     await inputs[0].setValue('oldpass');
     await inputs[1].setValue('short');
     await inputs[2].setValue('short');
-    await inputs[0].trigger('keyup.enter');
+    await inputs[0].trigger('keydown.enter');
     await flushPromises();
 
     expect(w.text()).toContain('新密码至少 8 位');
+    expect(w.find('#pwd-new-error').attributes('role')).toBe('alert');
+    expect(inputs[1].attributes('aria-invalid')).toBe('true');
+    expect(inputs[1].attributes('aria-describedby')).toBe('pwd-new-error');
     expect(document.activeElement).toBe(inputs[1].element);
     expect(post).not.toHaveBeenCalled();
     w.unmount();
@@ -97,7 +102,7 @@ describe('设置页：修改密码', () => {
     await inputs[0].setValue('oldpass');
     await inputs[1].setValue('abcdefgh');
     await inputs[2].setValue('abcdefgh');
-    await inputs[0].trigger('keyup.enter');
+    await inputs[0].trigger('keydown.enter');
     await flushPromises();
 
     expect(w.text()).toContain('新密码需同时包含字母和数字');
@@ -111,10 +116,13 @@ describe('设置页：修改密码', () => {
     await inputs[0].setValue('oldpass');
     await inputs[1].setValue('abcd1234');
     await inputs[2].setValue('abcd12345');
-    await inputs[0].trigger('keyup.enter');
+    await inputs[0].trigger('keydown.enter');
     await flushPromises();
 
     expect(w.text()).toContain('两次输入的新密码不一致');
+    expect(w.find('#pwd-confirm-error').attributes('role')).toBe('alert');
+    expect(inputs[2].attributes('aria-invalid')).toBe('true');
+    expect(inputs[2].attributes('aria-describedby')).toBe('pwd-confirm-error');
     expect(document.activeElement).toBe(inputs[2].element);
     expect(post).not.toHaveBeenCalled();
     w.unmount();
@@ -129,7 +137,7 @@ describe('设置页：修改密码', () => {
     await inputs[1].setValue('abcd1234');
     await inputs[2].setValue('abcd1234');
 
-    const submit = w.findAll('button').find((b) => b.text().includes('更新密码'))!;
+    const submit = w.findAll('button').find((b) => b.text().includes('修改密码'))!;
     await submit.trigger('click');
     await submit.trigger('click');
 
@@ -152,10 +160,11 @@ describe('设置页：修改密码', () => {
     await inputs[0].setValue('wrong');
     await inputs[1].setValue('abcd1234');
     await inputs[2].setValue('abcd1234');
-    await w.findAll('button').find((b) => b.text().includes('更新密码'))!.trigger('click');
+    await w.findAll('button').find((b) => b.text().includes('修改密码'))!.trigger('click');
     await flushPromises();
 
     expect(w.text()).toContain('当前密码不正确');
+    expect(w.find('.uc-card--pwd [role="alert"]').text()).toContain('当前密码不正确');
     w.unmount();
   });
 });
@@ -166,7 +175,8 @@ describe('设置页：停用账号危险区', () => {
     const dangerButton = w.findAll('button').find((b) => b.text().includes('停用账号'))!;
     expect(dangerButton.attributes('disabled')).toBeDefined();
 
-    const dangerInput = w.find('input[aria-label="当前密码（确认注销）"]');
+    const dangerInput = w.find('input[aria-label="当前密码（确认停用）"]');
+    expect(dangerInput.attributes('placeholder')).toBe('输入当前密码确认停用');
     await dangerInput.setValue('oldpass');
     expect(dangerButton.attributes('disabled')).toBeUndefined();
     w.unmount();
@@ -177,6 +187,11 @@ describe('设置页：停用账号危险区', () => {
     expect(template).not.toContain('不可撤销');
     expect(source).toMatch(/\.uc-card--danger \{[^}]*background:\s*color-mix/);
     expect(source).toMatch(/\.uc-card--danger \.uc-card__head h3 \{[^}]*color:\s*var\(--red-ink\)/);
+    // 整张危险区的动词统一为「停用」，不能标题停用、输入框/悬停/报错仍写「注销」。
+    expect(template).not.toContain('确认注销');
+    expect(template).not.toContain('永久注销');
+    expect(source).not.toContain('确认注销');
+    expect(source).not.toContain('注销失败');
   });
 
   it('账号安全分区有可见标题', () => {

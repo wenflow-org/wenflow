@@ -24,6 +24,10 @@ import {
   recordDistressAbandonEvidence,
 } from '../distress-signal';
 import { deriveLearningControlState } from '../LearnerSnapshotService';
+import type {
+  LearnerDynamicState,
+  LearnerKnowledgeMemory,
+} from '../../../agents/profile-learner-model-agent/types';
 
 describe('recordDistressAbandonEvidence', () => {
   beforeEach(() => upsert.mockReset().mockResolvedValue({}));
@@ -137,12 +141,12 @@ describe('loadRecentDistressSignal', () => {
         metrics: { lss: 2, ktl: 8, lf: 2, lsb: 6 },
         recentTrend: 'improving',
         fatigueRisk: 'low',
-      } as any,
+      } as unknown as LearnerDynamicState,
       knowledgeMemory: {
         globalSignals: { fragileConcepts: [], strugglingConcepts: [], masteredConcepts: [], severeStrugglingConcepts: [] },
         globalBackground: { blockedFoundations: [] },
         currentPath: { prerequisiteGaps: [] },
-      } as any,
+      } as unknown as LearnerKnowledgeMemory,
       lessonMetrics: { lss: 2, ktl: 8, lf: 2, lsb: 6 },
       distressRecover: Boolean(signal),
       distressRecoverAt: signal?.occurredAt ?? null,

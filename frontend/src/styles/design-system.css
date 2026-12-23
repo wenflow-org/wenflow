@@ -36,7 +36,6 @@
 
   /* 主色系 - 友好蓝。唯一交互色。 */
   --color-primary: var(--wf-color-primary);
-  --color-primary-light: var(--wf-color-primary-light);
   --color-primary-dark: var(--wf-color-primary-dark);
 
   /* 警示色系 - 柔和红 */
@@ -136,7 +135,6 @@
   --text-primary: var(--mk-ink);
   --text-secondary: var(--neutral-700);
   --text-muted: var(--mk-muted);
-  --text-disabled: var(--neutral-500);
   --text-inverse: var(--neutral-50);
   --text-on-primary: #FFFFFF;
   /* 已删除（死别名清理）：--text-on-success / -warning / -danger 及 *-light / -info-light
@@ -150,9 +148,9 @@
   /* 阴影（→ tokens.css 别名层，batch C 收口）
      规范只有三档（面/悬浮/弹层）。原 xs/lg/xl/2xl 四枚多余档已删（2026-10-01 死别名清理：
      --shadow-lg 唯一消费方 .hover-lift 同批删除，其余全仓零 var() 引用）。
-     现存两档均为 --mk-shadow-sm（悬浮档）的转发：sm 是正名，md 是历史调用名。 */
-  --shadow-sm: var(--mk-shadow-sm);
-  --shadow-md: var(--mk-shadow-sm);
+     现存两档均为 --wf-shadow-raised（悬浮档）的转发：sm 是正名，md 是历史调用名。 */
+  --shadow-sm: var(--wf-shadow-raised);
+  --shadow-md: var(--wf-shadow-raised);
   
   /* ==========================================
      排版系统（→ tokens.css 别名层）
@@ -196,21 +194,20 @@
   --spacing-8: var(--wf-space-8);   /* 32px */
   
   /* ==========================================
-     圆角系统（间接引用 --mk-radius-*，再间接指向 tokens.css 的 --wf-radius-*）
-     刻意保持 --mk-* 间接而非直连 --wf-*：--mk-radius-lg/xl 的档位调整属批次 C，
-     走别名链可以只改 main.css 一处，不必同时动本文件。
+     圆角系统：直连 tokens.css 的 --wf-radius-*（2026-12-16 半径族旧令牌退场后，
+     原 --mk-radius-* 别名链已删除；档位唯一真源仍是 tokens.css）。
      ========================================== */
-  --radius-sm: var(--mk-radius-sm);
-  --radius-md: var(--mk-radius-md);
-  --radius-lg: var(--mk-radius-lg);     /* batch C：10 → 12 */
-  --radius-full: var(--mk-radius-pill);
+  --radius-sm: var(--wf-radius-sm);
+  --radius-md: var(--wf-radius-md);
+  --radius-lg: var(--wf-radius-lg);     /* batch C：10 → 12 */
+  --radius-full: var(--wf-radius-pill);
   /* 已删除（死别名清理）：--radius-none / --radius-xl / --radius-2xl（零 var() 引用）。 */
 
   /* ==========================================
      过渡动画（→ tokens.css 别名层）
      原为 Fluent 曲线 cubic-bezier(.4,0,.2,1) + 150/280/400ms，
      与规范 120/200/320ms + cubic-bezier(.16,1,.3,1) 双重不符。
-     （admin-surface.css 曾把 --transition-normal 越权覆盖为 0.22s ease，
+     （原 admin-surface.css 曾把 --transition-normal 越权覆盖为 0.22s ease，
      该覆盖已随 batch C 删除。）
      --transition-slow / --transition-bounce 零消费已删（bounce 并入 normal）。
      ========================================== */
@@ -266,7 +263,7 @@
      · --neutral-* 十一档改用实测收敛的暗色坡道（-50 #202124、-100 #141415、
        -200 #36373c、-600 #afb1b6、-900 #efeff0 …）
    其余 --bg-* / --text-* / --border-* / --shadow-* 覆写保留（它们是语义角色层，
-   不在 --wf-* 别名链上），但其中被 admin-surface.css 越权覆盖的部分已在该文件登记。
+   不在 --wf-* 别名链上），原被 admin-surface.css 越权覆盖的部分现随该文件吸收进 main.css（无越权覆盖）。
    --shadow-* 的三档收敛已于 batch C 在亮/暗两块同步完成（见各自注释）。
    ========================================== */
 
@@ -289,7 +286,6 @@
   --text-primary: var(--mk-ink);
   --text-secondary: var(--neutral-700);
   --text-muted: var(--mk-muted);
-  --text-disabled: var(--neutral-500);
   --text-inverse: var(--neutral-950);
   /* 2026-11-05 用户终裁「主按钮蓝底白字」：暗色档 primary 同步收深（见 tokens.css 品牌交互色注释），
      白字对 #2f6ae0 达 4.9:1 AA；原 #141415 暗字 pairing 已废 */
@@ -305,9 +301,9 @@
   /* 阴影（→ tokens.css 别名层）
      与亮色档同批收口：--shadow-xs / -lg / -xl / -2xl 四枚多余档已删
      （--shadow-lg 唯一消费方 .hover-lift 同批删除，其余零 var() 引用）。
-     现存两档均为 --mk-shadow-sm（悬浮档）的转发。 */
-  --shadow-sm: var(--mk-shadow-sm);
-  --shadow-md: var(--mk-shadow-sm);
+     现存两档均为 --wf-shadow-raised（悬浮档）的转发。 */
+  --shadow-sm: var(--wf-shadow-raised);
+  --shadow-md: var(--wf-shadow-raised);
   
   /* ---- 已退役的 Fluent 材质暗色覆写（--acrylic-* / --glass-*）整体删除 ----
      这三行是「亚克力材质在暗色下长什么样」的唯一记录，而材质本身已在亮色档

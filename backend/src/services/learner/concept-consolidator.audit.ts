@@ -1,8 +1,8 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../background-task-tracker.service';
+import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
@@ -49,54 +49,81 @@ import {
 } from './concept-consolidator.rules';
 
 
+type ConsolidationRow = Record<string, unknown>;
+
 export interface ConsolidationTx {
-  findTraces: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findTraces: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   updateTrace: (args: Record<string, unknown>) => Promise<unknown>;
   deleteTraces: (args: Record<string, unknown>) => Promise<unknown>;
-  findEvidence: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findEvidence: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   updateEvidence: (args: Record<string, unknown>) => Promise<unknown>;
-  findMisconceptionRows: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findMisconceptionRows: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   updateMisconceptionMany: (args: Record<string, unknown>) => Promise<unknown>;
   deleteMisconceptionRows: (args: Record<string, unknown>) => Promise<unknown>;
   /** scope='beliefs' 的信念投影（payload.beliefs 按概念键分条） */
-  findBeliefProjections: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findBeliefProjections: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   writeProjection: (args: Record<string, unknown>) => Promise<unknown>;
   readAudit: (projectionKey: string) => Promise<{ payload: string } | null>;
   writeAudit: (args: Record<string, unknown>) => Promise<unknown>;
   /** 幂等凭据：先查（重放检测）后 create（@@unique([eventId, evidenceKey]) 兜并发） */
-  findEvidenceCredential: (args: Record<string, unknown>) => Promise<Record<string, any> | null>;
+  findEvidenceCredential: (args: Record<string, unknown>) => Promise<ConsolidationRow | null>;
   createEvidence: (args: Record<string, unknown>) => Promise<unknown>;
 }
 
 export type RunTransaction = <T>(work: (tx: ConsolidationTx) => Promise<T>) => Promise<T>;
 
 /** 把 prisma 交互式事务 client 绑定成 ConsolidationTx（缺省实现） */
-function consolidationTxFrom(client: any): ConsolidationTx {
+function consolidationTxFrom(client: Prisma.TransactionClient): ConsolidationTx {
   return {
-    findTraces: (args) => client.memory_traces.findMany(args),
-    updateTrace: (args) => client.memory_traces.update(args),
-    deleteTraces: (args) => client.memory_traces.deleteMany(args),
-    findEvidence: (args) => client.learner_evidence.findMany(args),
-    updateEvidence: (args) => client.learner_evidence.update(args),
-    findMisconceptionRows: (args) => client.misconception_ledger.findMany(args),
-    updateMisconceptionMany: (args) => client.misconception_ledger.updateMany(args),
-    deleteMisconceptionRows: (args) => client.misconception_ledger.deleteMany(args),
-    findBeliefProjections: (args) => client.learner_projections.findMany(args),
-    writeProjection: (args) => client.learner_projections.upsert(args),
+    findTraces: (args) => client.memory_traces.findMany(args as Prisma.memory_tracesFindManyArgs),
+    updateTrace: (args) => client.memory_traces.update(args as Prisma.memory_tracesUpdateArgs),
+    deleteTraces: (args) => client.memory_traces.deleteMany(args as Prisma.memory_tracesDeleteManyArgs),
+    findEvidence: (args) => client.learner_evidence.findMany(args as Prisma.learner_evidenceFindManyArgs),
+    updateEvidence: (args) => client.learner_evidence.update(args as Prisma.learner_evidenceUpdateArgs),
+    findMisconceptionRows: (args) => client.misconception_ledger.findMany(args as Prisma.misconception_ledgerFindManyArgs),
+    updateMisconceptionMany: (args) => client.misconception_ledger.updateMany(args as Prisma.misconception_ledgerUpdateManyArgs),
+    deleteMisconceptionRows: (args) => client.misconception_ledger.deleteMany(args as Prisma.misconception_ledgerDeleteManyArgs),
+    findBeliefProjections: (args) => client.learner_projections.findMany(args as Prisma.learner_projectionsFindManyArgs),
+    writeProjection: (args) => client.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
     readAudit: (projectionKey) => client.learner_projections.findUnique({ where: { projectionKey }, select: { payload: true } }),
-    writeAudit: (args) => client.learner_projections.upsert(args),
-    findEvidenceCredential: (args) => client.learner_evidence.findFirst(args),
-    createEvidence: (args) => client.learner_evidence.create(args),
+    writeAudit: (args) => client.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
+    findEvidenceCredential: (args) => client.learner_evidence.findFirst(args as Prisma.learner_evidenceFindFirstArgs),
+    createEvidence: (args) => client.learner_evidence.create(args as Prisma.learner_evidenceCreateArgs),
   };
 }
 
-import { ConceptConsolidatorService, defaultDeps } from './ConceptConsolidatorService';
+import { ConceptConsolidatorService, defaultDeps, type ConceptConsolidatorDeps } from './ConceptConsolidatorService';
 
-export async function rejectProposalsImpl(this: any, 
+function auditCtx(self: unknown): ConsolidationAuditContext {
+  return self as ConsolidationAuditContext;
+}
+
+interface ConsolidationAuditContext {
+  deps: ConceptConsolidatorDeps;
+  getAudit(userId: string): Promise<ConceptConsolidationAudit | null>;
+  writeAudit(userId: string, audit: ConceptConsolidationAudit): Promise<void>;
+  readAuditForGate(userId: string): Promise<ConceptConsolidationAudit | null>;
+  applyKeyMerge(
+    userId: string,
+    fromKey: string,
+    toKey: string,
+    options?: { source?: string },
+  ): Promise<{ status: string; applied: boolean; error?: string }>;
+  readAuditIn(tx: ConsolidationTx, userId: string): Promise<ConceptConsolidationAudit | null>;
+  listAppliedMerges(userId: string): Promise<Array<AppliedConceptMerge & { extras?: Record<string, unknown> }>>;
+  revertAliasMerge(userId: string, merge: AppliedConceptAliasMerge): Promise<void>;
+  revertMerge(merge: AppliedConceptMerge): Promise<void>;
+  revertKeyMergeExtras(merge: AppliedConceptMerge & { extras?: Record<string, unknown> }): Promise<void>;
+  recordMerge(userId: string, merge: AppliedConceptMerge): Promise<void>;
+  recordAliasMerge(userId: string, merge: AppliedConceptAliasMerge): Promise<void>;
+  listAliasMerges(userId: string): Promise<AppliedConceptAliasMerge[]>;
+}
+
+export async function rejectProposalsImpl(this: unknown, 
     userId: string,
     items: { canonicals?: string[]; ambiguous?: Array<{ a: string; b: string }>; drops?: string[] } = {},
   ): Promise<{ rejected: number; skipped: string[]; audit: ConceptConsolidationAudit | null }> {
-    const audit = await this.getAudit(userId);
+    const audit: ConceptConsolidationAudit | null = await auditCtx(this).getAudit(userId);
     const skipped: string[] = [];
     if (!audit) {
       return { rejected: 0, skipped: [
@@ -150,13 +177,13 @@ export async function rejectProposalsImpl(this: any,
       rejected: [...records, ...(audit.rejected ?? [])].slice(0, 200),
       stats: { ...audit.stats, rejected: (audit.stats?.rejected ?? 0) + records.length },
     };
-    await this.writeAudit(userId, next);
+    await auditCtx(this).writeAudit(userId, next);
     logger.info('[profile-concept-consolidate] 建议已驳回（留痕 + 移出待办）', { userId, rejected: records.length, skipped: skipped.length });
     return { rejected: records.length, skipped, audit: next };
   }
 
   /** 候选读取（outlet C：GET candidates 的服务端落点；复用现有 proposal 读取，附双档分类） */
-export async function listCandidatesImpl(this: any, userId: string): Promise<{
+export async function listCandidatesImpl(this: unknown, userId: string): Promise<{
     generatedAt: string;
     mode: string;
     proposals: Array<ConceptMergeProposal & { track: ProposalTrack }>;
@@ -165,7 +192,7 @@ export async function listCandidatesImpl(this: any, userId: string): Promise<{
     rejected: RejectedConsolidationItem[];
     stats: ConceptConsolidationAudit['stats'];
   } | null> {
-    const audit = await this.getAudit(userId);
+    const audit = await auditCtx(this).getAudit(userId);
     if (!audit) return null;
     return {
       generatedAt: audit.generatedAt,
@@ -179,16 +206,16 @@ export async function listCandidatesImpl(this: any, userId: string): Promise<{
   }
 
   /** 散键清理凭据视图（与 listAppliedMerges 对称；供 admin 明细与回滚） */
-export async function listAppliedDropsImpl(this: any, 
+export async function listAppliedDropsImpl(this: unknown, 
     userId: string,
     options: { includeRolledBack?: boolean } = {},
   ): Promise<AppliedKeyDrop[]> {
-    const rows = await this.deps.findMerges({
+    const rows = await auditCtx(this).deps.findMerges({
       where: { userId, evidenceType: KEY_DROP_EVIDENCE_TYPE },
       orderBy: { occurredAt: 'asc' },
       select: { payload: true },
     });
-    const drops = rows.flatMap((row: Record<string, any>) => {
+    const drops: AppliedKeyDrop[] = rows.flatMap((row: { payload?: string | null }) => {
       try {
         const parsed = JSON.parse(String(row.payload)) as AppliedKeyDrop;
         return parsed?.dropId ? [parsed] : [];
@@ -226,13 +253,13 @@ export interface PreGateResult {
  * 或载荷损坏都当成「没有审计」，于是人审队列为空、挂队对失去保护，照样被确定性归并。
  * 一次读库抖动就把「留人工」降级成「自动执行」。现在读不出来直接返回 auditUnavailable。
  */
-export async function runPreGateImpl(this: any, 
+export async function runPreGateImpl(this: unknown, 
     userId: string,
     candidates: ConceptCandidate[],
   ): Promise<PreGateResult> {
   let audit: ConceptConsolidationAudit | null;
   try {
-    audit = await this.readAuditForGate(userId);
+    audit = await auditCtx(this).readAuditForGate(userId);
   } catch (error) {
     const cause = degradationCause(error);
     logger.warn('[profile-concept-consolidate] 预闸门：归并审计不可读，本轮跳过（不归并、不调 LLM）', {
@@ -279,7 +306,7 @@ export async function runPreGateImpl(this: any,
           });
           continue;
         }
-        const result = await this.applyKeyMerge(userId, variant, winner, { source: autoCanonical ? 'auto-track' : 'pre-gate' });
+        const result = await auditCtx(this).applyKeyMerge(userId, variant, winner, { source: autoCanonical ? 'auto-track' : 'pre-gate' });
         if (result.applied) {
           merged += 1;
           if (autoCanonical) autoExecuted += 1;
@@ -294,19 +321,19 @@ export async function runPreGateImpl(this: any,
   }
 
   /** 事务内读审计（apply 引擎用：执行前快照的基准） */
-export async function readAuditInImpl(this: any, tx: ConsolidationTx, userId: string): Promise<ConceptConsolidationAudit | null> {
+export async function readAuditInImpl(this: unknown, tx: ConsolidationTx, userId: string): Promise<ConceptConsolidationAudit | null> {
     const raw = await tx.readAudit(consolidationAuditKey(userId));
     if (!raw?.payload) return null;
     try { return JSON.parse(raw.payload) as ConceptConsolidationAudit; } catch { return null; }
   }
 
   /** 事务内追加执行记录到审计（无审计则建空底稿；mode=apply） */
-export async function appendAppliedToAuditInImpl(this: any, 
+export async function appendAppliedToAuditInImpl(this: unknown, 
     tx: ConsolidationTx,
     userId: string,
     mutate: (audit: ConceptConsolidationAudit) => ConceptConsolidationAudit,
   ): Promise<void> {
-    const current = await this.readAuditIn(tx, userId);
+    const current = await auditCtx(this).readAuditIn(tx, userId);
     const base: ConceptConsolidationAudit = current ?? {
       schemaVersion: 'concept-merge-audits-v1',
       generatedAt: new Date().toISOString(),
@@ -347,17 +374,17 @@ export async function appendAppliedToAuditInImpl(this: any,
    * 回滚指定归并：把胜出者还原成合并前整行，并按整行快照重建被删除的重复行。
    * 只回滚审计里仍记录的合并（留档即凭据）。
    */
-export async function rollbackMergeImpl(this: any, 
+export async function rollbackMergeImpl(this: unknown, 
     userId: string,
     canonicals: string[],
   ): Promise<{ audit: ConceptConsolidationAudit | null; rolledBack: number; skipped: string[] }> {
-    const audit = await this.getAudit(userId);
+    const audit: ConceptConsolidationAudit | null = await auditCtx(this).getAudit(userId);
     const wanted = new Set(canonicals.map((item) => String(item || '').trim()).filter(Boolean));
     if (wanted.size === 0) return { audit, rolledBack: 0, skipped: [] };
 
     // 凭据来源：① 按次留档（权威，长期有效，不被审计滚动窗口挤掉）
     //           ② 审计 blob 里的近期视图（兼容本改动之前执行过的归并）
-    const durable = await this.listAppliedMerges(userId).catch((error) => {
+    const durable: AppliedConceptMerge[] = await auditCtx(this).listAppliedMerges(userId).catch((error: unknown) => {
       logger.warn('[profile-concept-consolidate] 读取归并凭据失败，回退到审计内视图', {
         userId,
         error: error instanceof Error ? error.message : String(error),
@@ -371,7 +398,7 @@ export async function rollbackMergeImpl(this: any,
     );
     // outlet：key 级散键清理凭据（concept:drop:applied）与 merge 凭据同构
     //（deletedRows=被删痕迹行、extras 带误解/信念还原点）→ 并入同一回滚路径
-    const durableDropRows = await this.deps.findMerges({
+    const durableDropRows: Array<{ payload?: string | null }> = await auditCtx(this).deps.findMerges({
       where: { userId, evidenceType: KEY_DROP_EVIDENCE_TYPE },
       orderBy: { occurredAt: 'asc' },
       select: { payload: true },
@@ -380,7 +407,7 @@ export async function rollbackMergeImpl(this: any,
         userId,
         error: error instanceof Error ? error.message : String(error),
       });
-      return [] as Array<Record<string, any>>;
+      return [] as Array<{ payload?: string | null }>;
     });
     const durableDropTargets = durableDropRows
       .map((row) => parseMergeRecord(row.payload))
@@ -407,7 +434,7 @@ export async function rollbackMergeImpl(this: any,
     ];
 
     // alias 凭据（非破坏策略）：同样按 canonical 匹配，回滚语义不同（还原 conceptId + 删别名）
-    const durableAliases = await this.listAliasMerges(userId).catch((error) => {
+    const durableAliases: AppliedConceptAliasMerge[] = await auditCtx(this).listAliasMerges(userId).catch((error: unknown) => {
       logger.warn('[profile-concept-consolidate] 读取 alias 凭据失败', {
         userId,
         error: error instanceof Error ? error.message : String(error),
@@ -433,7 +460,7 @@ export async function rollbackMergeImpl(this: any,
     const rolledBackAliasIds: string[] = [];
     for (const aliasTarget of aliasTargets) {
       try {
-        await this.revertAliasMerge(userId, aliasTarget);
+        await auditCtx(this).revertAliasMerge(userId, aliasTarget);
         rolledBack += 1;
         rolledBackAliasIds.push(aliasTarget.aliasMergeId);
       } catch (error) {
@@ -446,9 +473,9 @@ export async function rollbackMergeImpl(this: any,
     }
     for (const target of targets) {
       try {
-        await this.revertMerge(target);
+        await auditCtx(this).revertMerge(target);
         // outlet：还原 key 级迁移的扩展痕迹（证据改指 / 误解并入 / 信念投影改写 / 被删误解行）
-        await this.revertKeyMergeExtras(target);
+        await auditCtx(this).revertKeyMergeExtras(target);
         rolledBack += 1;
         if (target.mergeId) rolledBackIds.push(target.mergeId);
       } catch (error) {
@@ -471,7 +498,7 @@ export async function rollbackMergeImpl(this: any,
         const evidenceKey = kind === 'drop' ? `concept-drop:${target.canonical}` : `${MERGE_RECORD_EVIDENCE_KEY}:${target.canonical}`;
         const evidenceType = kind === 'drop' ? KEY_DROP_EVIDENCE_TYPE : KEY_MERGE_EVIDENCE_TYPE;
         const marked = { ...target, rolledBackAt };
-        await (this.deps.upsertEvidenceRecord ?? defaultDeps.upsertEvidenceRecord!)({
+        await (auditCtx(this).deps.upsertEvidenceRecord ?? defaultDeps.upsertEvidenceRecord!)({
           where: { eventId_evidenceKey: { eventId: target.mergeId, evidenceKey } },
           create: {
             id: kind === 'drop' ? `evd_${target.mergeId}` : `ev_${target.mergeId}`,
@@ -486,12 +513,12 @@ export async function rollbackMergeImpl(this: any,
           update: { payload: JSON.stringify(marked) },
         }).catch(() => undefined);
       } else {
-        await this.recordMerge(userId, { ...target, rolledBackAt }).catch(() => undefined);
+        await auditCtx(this).recordMerge(userId, { ...target, rolledBackAt }).catch(() => undefined);
       }
     }
     for (const aliasTarget of aliasTargets) {
       if (!rolledBackAliasIds.includes(aliasTarget.aliasMergeId)) continue;
-      await this.recordAliasMerge(userId, { ...aliasTarget, rolledBackAt }).catch(() => undefined);
+      await auditCtx(this).recordAliasMerge(userId, { ...aliasTarget, rolledBackAt }).catch(() => undefined);
     }
 
     if (!audit) {
@@ -519,20 +546,20 @@ export async function rollbackMergeImpl(this: any,
           - aliasTargets.reduce((sum, item) => sum + item.touchedRows.length, 0)),
       },
     };
-    await this.writeAudit(userId, next);
+    await auditCtx(this).writeAudit(userId, next);
     logger.info('[profile-concept-consolidate] 归并已回滚', { userId, rolledBack });
     return { audit: next, rolledBack, skipped };
   }
 
   /** 按整行快照还原一次归并（回滚与"凭据落库失败时的当场撤销"共用） */
-export async function revertMergeImpl(this: any, merge: AppliedConceptMerge): Promise<void> {
+export async function revertMergeImpl(this: unknown, merge: AppliedConceptMerge): Promise<void> {
     if (merge.winnerBefore && merge.winnerId) {
       const { id, ...restore } = merge.winnerBefore as Record<string, unknown>;
-      await this.deps.updateTrace({ where: { id: merge.winnerId }, data: restore });
+      await auditCtx(this).deps.updateTrace({ where: { id: merge.winnerId }, data: restore });
     }
-    const rows = (merge.deletedRows || []).filter((row) => row && (row as any).id && (row as any).conceptKey);
+    const rows = (merge.deletedRows || []).filter((row) => row && row.id && row.conceptKey);
     if (rows.length > 0) {
-      await this.deps.createTraces({ data: rows });
+      await auditCtx(this).deps.createTraces({ data: rows });
     }
   }
 
@@ -544,7 +571,7 @@ export async function revertMergeImpl(this: any, merge: AppliedConceptMerge): Pr
    * - 信念投影整行还原（payload 回到改写前）。
    * merge 凭据的 memory_traces 部分由 revertMerge 负责，本方法只管扩展面。
    */
-export async function revertKeyMergeExtrasImpl(this: any, merge: AppliedConceptMerge & { extras?: Record<string, unknown> }): Promise<void> {
+export async function revertKeyMergeExtrasImpl(this: unknown, merge: AppliedConceptMerge & { extras?: Record<string, unknown> }): Promise<void> {
     const extras = merge.extras as {
       kind?: string;
       touchedEvidence?: Array<{ id: string; previousEvidenceKey: string; previousPayload: string | null }>;
@@ -554,25 +581,25 @@ export async function revertKeyMergeExtrasImpl(this: any, merge: AppliedConceptM
     } | undefined;
     if (!extras) return;
     for (const item of extras.touchedEvidence ?? []) {
-      await (this.deps.updateEvidence ?? defaultDeps.updateEvidence!)({
+      await (auditCtx(this).deps.updateEvidence ?? defaultDeps.updateEvidence!)({
         where: { id: item.id },
         data: { evidenceKey: item.previousEvidenceKey, ...(item.previousPayload !== null && item.previousPayload !== undefined ? { payload: item.previousPayload } : {}) },
       });
     }
     for (const item of extras.misconceptionMerges ?? []) {
-      await this.deps.updateMisconceptionMany({ where: { id: item.targetId }, data: item.previous });
-      if (item.deletedRow && (item.deletedRow as any).id) {
-        await (this.deps.createMisconceptionRows ?? defaultDeps.createMisconceptionRows!)({ data: [item.deletedRow] });
+      await auditCtx(this).deps.updateMisconceptionMany({ where: { id: item.targetId }, data: item.previous });
+      if (item.deletedRow && item.deletedRow.id) {
+        await (auditCtx(this).deps.createMisconceptionRows ?? defaultDeps.createMisconceptionRows!)({ data: [item.deletedRow] });
       }
     }
     for (const row of extras.deletedMisconceptions ?? []) {
-      if (row && (row as any).id) {
-        await (this.deps.createMisconceptionRows ?? defaultDeps.createMisconceptionRows!)({ data: [row] });
+      if (row && row.id) {
+        await (auditCtx(this).deps.createMisconceptionRows ?? defaultDeps.createMisconceptionRows!)({ data: [row] });
       }
     }
     for (const item of extras.beliefEdits ?? []) {
-      const previous = item.previousRow as Record<string, any>;
-      await (this.deps.writeProjection ?? defaultDeps.writeProjection!)({
+      const previous = item.previousRow;
+      await (auditCtx(this).deps.writeProjection ?? defaultDeps.writeProjection!)({
         where: { projectionKey: item.projectionKey },
         create: {
           id: String(previous.id ?? `lcb_rb_${Date.now()}`),
@@ -582,7 +609,7 @@ export async function revertKeyMergeExtrasImpl(this: any, merge: AppliedConceptM
           pathId: previous.pathId ?? null,
           version: Number(previous.version || 1),
           payload: String(previous.payload ?? '{}'),
-          generatedAt: previous.generatedAt ? new Date(previous.generatedAt as any) : new Date(),
+          generatedAt: previous.generatedAt ? new Date(previous.generatedAt as string | number | Date) : new Date(),
         },
         update: { payload: String(previous.payload ?? '{}'), version: { increment: 1 } },
       });
@@ -590,8 +617,8 @@ export async function revertKeyMergeExtrasImpl(this: any, merge: AppliedConceptM
   }
 
   /** 按次留档：写/更新一条归并凭据（幂等，事件键 = mergeId） */
-export async function recordMergeImpl(this: any, userId: string, merge: AppliedConceptMerge): Promise<void> {
-    await this.deps.recordMerge({
+export async function recordMergeImpl(this: unknown, userId: string, merge: AppliedConceptMerge): Promise<void> {
+    await auditCtx(this).deps.recordMerge({
       where: { eventId_evidenceKey: { eventId: merge.mergeId, evidenceKey: MERGE_RECORD_EVIDENCE_KEY } },
       create: {
         id: `ev_${merge.mergeId}`,
@@ -615,11 +642,11 @@ export async function recordMergeImpl(this: any, userId: string, merge: AppliedC
    * 列出该用户的归并凭据（按次留档）。
    * 默认只看"仍可回滚"的（未被标记 rolledBackAt）；`includeRolledBack` 用于审计视图。
    */
-export async function listAppliedMergesImpl(this: any, 
+export async function listAppliedMergesImpl(this: unknown, 
     userId: string,
     options: { includeRolledBack?: boolean } = {}
   ): Promise<Array<AppliedConceptMerge & { extras?: Record<string, unknown> }>> {
-    const rows = await this.deps.findMerges({
+    const rows: Array<{ payload?: string | null }> = await auditCtx(this).deps.findMerges({
       where: { userId, evidenceType: MERGE_RECORD_EVIDENCE_TYPE },
       orderBy: { occurredAt: 'asc' },
       select: { payload: true },
@@ -632,9 +659,9 @@ export async function listAppliedMergesImpl(this: any,
   }
 
   /** 写审计（upsert 到 learner_projections） */
-export async function writeAuditImpl(this: any, userId: string, audit: ConceptConsolidationAudit): Promise<void> {
+export async function writeAuditImpl(this: unknown, userId: string, audit: ConceptConsolidationAudit): Promise<void> {
     const now = new Date();
-    await this.deps.writeAudit({
+    await auditCtx(this).deps.writeAudit({
       where: { projectionKey: consolidationAuditKey(userId) },
       create: {
         id: `ccs_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
@@ -664,7 +691,7 @@ export async function writeAuditImpl(this: any, userId: string, audit: ConceptCo
    * 可回滚性：先算出将受影响的行（回滚凭据），**超过 `MAX_ALIAS_ROLLBACK_ROWS` 就整条不执行**
    * （转人工），以保住"凡执行必完全可回滚"的不变式，而不是静默降级成部分可回滚。
    */
-export async function executeAliasMergesImpl(this: any, 
+export async function executeAliasMergesImpl(this: unknown, 
     userId: string,
     proposals: ConceptMergeProposal[],
     options: { includeNeedsReview?: boolean } = {},
@@ -675,7 +702,7 @@ export async function executeAliasMergesImpl(this: any,
 
     for (const proposal of executable) {
       try {
-        const canonicalResolved = await this.deps.resolveConcept(userId, proposal.canonical, { createIfMissing: true });
+        const canonicalResolved = await auditCtx(this).deps.resolveConcept(userId, proposal.canonical, { createIfMissing: true });
         if (!canonicalResolved) continue;
         const canonicalConceptId = canonicalResolved.conceptId;
         const aliases = Array.from(new Set(proposal.aliases.map((a) => String(a || '').trim()).filter(Boolean)))
@@ -685,14 +712,14 @@ export async function executeAliasMergesImpl(this: any,
         // ① 先收集将受影响的行（回滚凭据）——超限则整条跳过，不执行
         const touchedRows: AppliedConceptAliasMerge['touchedRows'] = [];
         const aliasNorms = aliases.map((alias) => normalizeConceptKey(alias)).filter(Boolean);
-        const traceRows = await this.deps.findTraces({
+        const traceRows = await auditCtx(this).deps.findTraces({
           where: { userId, conceptKey: { in: aliasNorms }, NOT: { conceptId: canonicalConceptId } },
           select: { id: true, conceptId: true },
         });
         for (const row of traceRows) {
           touchedRows.push({ table: 'memory_traces', id: String(row.id), previousConceptId: (row.conceptId as string | null) ?? null });
         }
-        const misconceptionRows = await this.deps.findMisconceptionRows({
+        const misconceptionRows = await auditCtx(this).deps.findMisconceptionRows({
           where: { userId, conceptKey: { in: aliasNorms }, NOT: { conceptId: canonicalConceptId } },
           select: { id: true, conceptId: true },
         });
@@ -708,17 +735,17 @@ export async function executeAliasMergesImpl(this: any,
 
         // ② 登记别名（非破坏；幂等）
         for (const alias of aliases) {
-          await this.deps.registerAlias({ userId, conceptId: canonicalConceptId, aliasRaw: alias, source: 'consolidator' });
+          await auditCtx(this).deps.registerAlias({ userId, conceptId: canonicalConceptId, aliasRaw: alias, source: 'consolidator' });
         }
 
         // ③ 回填既有行的 conceptId（只改指向）
         const traceIds = touchedRows.filter((row) => row.table === 'memory_traces').map((row) => row.id);
         if (traceIds.length > 0) {
-          await this.deps.updateTraceMany({ where: { userId, id: { in: traceIds } }, data: { conceptId: canonicalConceptId } });
+          await auditCtx(this).deps.updateTraceMany({ where: { userId, id: { in: traceIds } }, data: { conceptId: canonicalConceptId } });
         }
         const misconceptionIds = touchedRows.filter((row) => row.table === 'misconception_ledger').map((row) => row.id);
         if (misconceptionIds.length > 0) {
-          await this.deps.updateMisconceptionMany({ where: { userId, id: { in: misconceptionIds } }, data: { conceptId: canonicalConceptId } });
+          await auditCtx(this).deps.updateMisconceptionMany({ where: { userId, id: { in: misconceptionIds } }, data: { conceptId: canonicalConceptId } });
         }
 
         const appliedAt = new Date().toISOString();
@@ -733,9 +760,9 @@ export async function executeAliasMergesImpl(this: any,
         };
         // 凭据与改动同生共死：落不进凭据就当场撤销，绝不留下"改了却没有回滚凭据"的状态
         try {
-          await this.recordAliasMerge(userId, merge);
+          await auditCtx(this).recordAliasMerge(userId, merge);
         } catch (recordError) {
-          await this.revertAliasMerge(userId, merge).catch(() => undefined);
+          await auditCtx(this).revertAliasMerge(userId, merge).catch(() => undefined);
           throw recordError;
         }
         applied.push(merge);
@@ -751,8 +778,8 @@ export async function executeAliasMergesImpl(this: any,
   }
 
   /** alias 凭据落档（learner_evidence，按次留档、长期可回滚） */
-export async function recordAliasMergeImpl(this: any, userId: string, merge: AppliedConceptAliasMerge): Promise<void> {
-    await this.deps.recordAliasMerge({
+export async function recordAliasMergeImpl(this: unknown, userId: string, merge: AppliedConceptAliasMerge): Promise<void> {
+    await auditCtx(this).deps.recordAliasMerge({
       where: { eventId_evidenceKey: { eventId: merge.aliasMergeId, evidenceKey: ALIAS_RECORD_EVIDENCE_KEY } },
       create: {
         id: `lev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
@@ -769,8 +796,8 @@ export async function recordAliasMergeImpl(this: any, userId: string, merge: App
   }
 
   /** 读 alias 凭据（回滚的权威来源） */
-export async function listAliasMergesImpl(this: any, userId: string): Promise<AppliedConceptAliasMerge[]> {
-    const rows = await this.deps.findAliasMerges({
+export async function listAliasMergesImpl(this: unknown, userId: string): Promise<AppliedConceptAliasMerge[]> {
+    const rows: Array<{ payload?: string | null }> = await auditCtx(this).deps.findAliasMerges({
       where: { userId, evidenceType: ALIAS_RECORD_EVIDENCE_TYPE },
       orderBy: { occurredAt: 'desc' },
       take: 500,
@@ -783,11 +810,11 @@ export async function listAliasMergesImpl(this: any, userId: string): Promise<Ap
   }
 
   /** alias 凭据的公开视图（管理端用；与 `listAppliedMerges` 对称） */
-export async function listAppliedAliasMergesImpl(this: any, 
+export async function listAppliedAliasMergesImpl(this: unknown, 
     userId: string,
     options: { includeRolledBack?: boolean } = {},
   ): Promise<AppliedConceptAliasMerge[]> {
-    const rows = await this.deps.findAliasMerges({
+    const rows: Array<{ payload?: string | null }> = await auditCtx(this).deps.findAliasMerges({
       where: { userId, evidenceType: ALIAS_RECORD_EVIDENCE_TYPE },
       orderBy: { occurredAt: 'asc' },
       select: { payload: true },
@@ -802,7 +829,7 @@ export async function listAppliedAliasMergesImpl(this: any,
   }
 
   /** 撤销一次 alias 归并：还原被改指的行 + 删掉本次登记的别名行 */
-export async function revertAliasMergeImpl(this: any, userId: string, merge: AppliedConceptAliasMerge): Promise<void> {
+export async function revertAliasMergeImpl(this: unknown, userId: string, merge: AppliedConceptAliasMerge): Promise<void> {
     const byTraceConcept = new Map<string, string[]>();
     for (const row of merge.touchedRows) {
       if (row.table !== 'memory_traces') continue;
@@ -811,7 +838,7 @@ export async function revertAliasMergeImpl(this: any, userId: string, merge: App
       byTraceConcept.get(key)!.push(row.id);
     }
     for (const [key, ids] of byTraceConcept) {
-      await this.deps.updateTraceMany({
+      await auditCtx(this).deps.updateTraceMany({
         where: { id: { in: ids } },
         data: { conceptId: key === '\u0000null' ? null : key },
       });
@@ -824,7 +851,7 @@ export async function revertAliasMergeImpl(this: any, userId: string, merge: App
       byMisconceptionConcept.get(key)!.push(row.id);
     }
     for (const [key, ids] of byMisconceptionConcept) {
-      await this.deps.updateMisconceptionMany({
+      await auditCtx(this).deps.updateMisconceptionMany({
         where: { id: { in: ids } },
         data: { conceptId: key === '\u0000null' ? null : key },
       });
@@ -836,7 +863,7 @@ export async function revertAliasMergeImpl(this: any, userId: string, merge: App
    * 执行归并（只处理 autoApplicable，除非显式 includeNeedsReview）
    * @deprecated 历史破坏性策略；新执行走 `executeAliasMerges`，本方法仅保留用于回滚旧凭据。
    */
-export async function executeMergesImpl(this: any, 
+export async function executeMergesImpl(this: unknown, 
     userId: string,
     proposals: ConceptMergeProposal[],
     options: { includeNeedsReview?: boolean } = {},
@@ -850,15 +877,15 @@ export async function executeMergesImpl(this: any,
     // 去重锁、循环期间无并发写者，updateTrace/deleteTraces 的效果直接反映到快照，
     // 与逐次重取语义等价；异常路径（revertMerge 回滚）下一轮整表重取，不做增量镜像。
     // 仍整行抓取：回滚快照要完整（dueAt/FSRS 状态/知识状态 EMA 都要能还原）。
-    let traceRows = (await this.deps.findTraces({ where: { userId } })) as TraceRow[];
+    let traceRows = (await auditCtx(this).deps.findTraces({ where: { userId } })) as TraceRow[];
     for (const proposal of executable) {
       try {
         const plan = planMerge(traceRows, proposal.canonical, proposal.aliases);
         if (!plan) continue;
 
-        await this.deps.updateTrace({ where: { id: plan.winnerId }, data: plan.mergedFields });
+        await auditCtx(this).deps.updateTrace({ where: { id: plan.winnerId }, data: plan.mergedFields });
         if (plan.deletedRows.length > 0) {
-          await this.deps.deleteTraces({ where: { id: { in: plan.deletedRows.map((row) => row.id) } } });
+          await auditCtx(this).deps.deleteTraces({ where: { id: { in: plan.deletedRows.map((row) => row.id) } } });
         }
         // 快照与库同步：winner 吸收 mergedFields、别名行移除
         const winnerRow = traceRows.find((row) => row.id === plan.winnerId);
@@ -882,9 +909,9 @@ export async function executeMergesImpl(this: any,
         try {
           // 凭据与改动"同生共死"：落不进凭据就当场把这次改动撤销，
           // 绝不留下"改了数据却没有回滚凭据"的状态（那等于不可回滚）。
-          await this.recordMerge(userId, merge);
+          await auditCtx(this).recordMerge(userId, merge);
         } catch (recordError) {
-          await this.revertMerge(merge).catch(() => undefined);
+          await auditCtx(this).revertMerge(merge).catch(() => undefined);
           throw recordError;
         }
         applied.push(merge);
@@ -895,7 +922,7 @@ export async function executeMergesImpl(this: any,
           error: error instanceof Error ? error.message : String(error),
         });
         // 本条可能已发生部分写入（含 revertMerge 回滚）：整表重取快照，不让下一条基于脏快照规划
-        traceRows = (await this.deps.findTraces({ where: { userId } })) as TraceRow[];
+        traceRows = (await auditCtx(this).deps.findTraces({ where: { userId } })) as TraceRow[];
       }
     }
     return applied;

@@ -191,7 +191,7 @@ onUnmounted(() => {
   --surface-strong: var(--wf-bg-surface);
   /* 原 --shade: rgba(15,23,42,.08) —— 规范外的第四档投影。
      已连同当时的静态面板消费点一并删除：静态面板不承载层级关系，投影在这里只是灰雾。
-     需要浮层投影的元素直接引 --wf-shadow-overlay / --mk-shadow-pop，不再走本地别名。 */
+     需要浮层投影的元素直接引 --wf-shadow-overlay / --wf-shadow-overlay，不再走本地别名。 */
   /* 品牌色一律引 --mk-*：暗色档由 main.css 自动翻转，本页不再自带覆写
      （原型 newui/用户侧/index.html 的 --blue/--purple 同值：#2f6ae0 / #8d6bff） */
   --purple: var(--mk-purple);
@@ -226,7 +226,7 @@ onUnmounted(() => {
 }
 @media (min-width: 2000px) {
   .vn-shell {
-    width: min(1560px, calc(100% - 64px));
+    width: min(clamp(1560px, 52vw, 1960px), calc(100% - 96px)); /* C-06：与首页同节奏放宽，4K 占 ~51% */
   }
 }
 
@@ -238,7 +238,7 @@ onUnmounted(() => {
   /* 原型 wf-pbtn：44 / 0 18 / 15px / 800 / 999 */
   min-height: 44px;
   padding: 0 18px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 800;
   text-decoration: none;
@@ -286,7 +286,7 @@ main {
 .vn-pill {
   width: fit-content;
   padding: 7px 12px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--blue) 9%, transparent);
   color: var(--blue-deep);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -346,7 +346,7 @@ main {
   gap: var(--wf-space-4);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
 }
 .vn-quote__meta {
   display: flex;
@@ -633,7 +633,7 @@ main {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 9%, transparent);
   padding: 5px 10px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 .vn-status__links {
   display: flex;
@@ -655,7 +655,6 @@ main {
 .vn-status__links a:hover {
   text-decoration: underline;
 }
-
 /* 内容块只占 320 + 64 + 600 = 984，必须在页面里居中；
    否则 1180/1560 的外框会把整块阅读内容推到左侧（1920 下尤其明显）。 */
 .vn-hero,
@@ -671,7 +670,7 @@ main {
   .vn-problem,
   .vn-cap,
   .vn-status {
-    max-width: 1180px;
+    max-width: clamp(1560px, 52vw, 1960px); /* C-06：内容块与页头/页脚同宽（3400→1768、3840→1960） */
   }
   /* 2K 下内容块从 984 放宽到 1180，但正文仍保持 600px 阅读宽度。
      左栏同步从 320 让到 516（516 + 64 + 600 = 1180），
@@ -679,7 +678,8 @@ main {
   .vn-problem,
   .vn-cap,
   .vn-status {
-    grid-template-columns: 516px minmax(0, 1fr);
+    grid-template-columns: clamp(516px, 19vw, 760px) minmax(0, 1fr); /* C-06：4K 左栏随版心放宽，避免右侧空白墙 */
+  .vn-hero__body, .vn-hero__body > p, .vn-problem__body, .vn-problem__note, .vn-cap__list p, .vn-status__body p { max-width: min(100%, clamp(600px, 30vw, 1000px)); } /* C-06：4K 阅读宽随版心放宽，2560 仍 600 */
   }
 }
 

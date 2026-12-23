@@ -37,7 +37,7 @@ npm run dev
 
 依赖安装约定：
 
-- **一律使用 `npm ci`，不要使用 `npm install`。** 项目 lockfile 包含特定镜像来源的 optional / peer 条目（如 `@parcel/watcher`、`@bufbuild/protobuf`），`npm install` 会按当前解析结果重写 lockfile，并整批删除数百行条目。全量安装命令：`npm ci && npm --prefix backend ci && npm --prefix frontend ci`。
+- **一律使用 `npm ci`，不要使用 `npm install`。** 项目 lockfile 包含特定镜像来源的 optional / peer 条目（如 `@parcel/watcher`、`@bufbuild/protobuf`），`npm install` 会按当前解析结果重写 lockfile，并整批删除数百行条目。全量安装命令：`npm ci && npm --prefix packages/contracts ci && npm --prefix backend ci && npm --prefix frontend ci`；`packages/contracts` 是前后端的 `file:` 共享依赖，漏装它会导致后端启动缺 `zod`。
 - npm 11.16+ 若提示 `allow-scripts ... not yet covered`，执行 `npm approve-scripts --allow-scripts-pending` 后重跑 `npm ci`。
 
 如需跳过 Prisma 初始化：PowerShell 用 `./start-dev.ps1 -SkipPrisma`，bash 用 `./start-dev.sh --skip-prisma`。注意该选项同时会跳过启动前的 core prompts 同步，仅适用于数据库与 prompts 已就绪的环境。
@@ -58,7 +58,7 @@ npm run dev
 npm run check
 ```
 
-它依次执行：secret 扫描 → Prisma 双 schema 校验 → 空库迁移回放 → 后端 typecheck → 前端 typecheck → LLM 调用契约检查 → 迁移部署 → prompts 门禁 → lint → 后端测试 → 前端测试 → 前后端构建。
+它由四段组成：`check:static`（secret 扫描 / Prisma 校验 / 空库回放 / 后端与测试 typecheck / 前端 typecheck / LLM 契约 / lint）→ `check:quality:prepare`（迁移部署 + prompt 路由 seed，**唯一的写库段**）→ `check:contracts`（constants / prompts 全部契约门禁）→ `check:arch`（路由边界 / 分层 / 入口 / preset 不变量 / 文档死链），之后是后端与前端测试、前后端构建。
 
 `.github/workflows/quality-check.yml` 会在 push `main` / `master` / `develop` 与 PR 时执行同一套检查，并额外扫描可达 Git 历史中的密钥。CI 把检查拆成 3 个并行 job（质量 / 测试 / 构建），分别对应本地可单独复现的子命令：
 
@@ -73,12 +73,20 @@ npm run check:build      # 前后端构建
 单独运行某个环节：
 
 ```bash
-npm run typecheck:backend        # 后端类型检查
+npm run check:static             # 静态组：类型 / lint / 安全 / Prisma 校验（只读）
+npm run check:contracts          # 契约组：constants / prompts 门禁（只读，需库已就绪）
+npm run check:arch               # 架构组：边界 / 分层 / 入口 / 文档死链（只读）
+npm run check:quality:prepare    # 写库段：迁移部署 + prompt 路由 seed（唯一会写库的门禁段）
+npm run check:quality:readonly   # static + contracts + arch（不写库，CI 之外自查用）
+npm run typecheck:backend        # 后端类型检查（业务代码，strictNullChecks）
+npm run typecheck:backend:tests  # 后端测试文件类型检查（strictNullChecks，口径同业务代码）
 npm test                         # 后端测试
 npm --prefix frontend run test   # 前端单测
 npm run lint                     # 前后端 lint
 npm run security:scan            # 当前工作区 + Git 历史的密钥扫描
 ```
+
+> `check:quality` 里只有 `check:quality:prepare` 会写库（迁移 + seed）；其余三段都是只读检查，CI 与本地口径一致。
 
 **提交的底线是 `npm run check` 全绿。** 如果某一步在本地无法复现，请在 PR 描述中说明，不要静默绕过。
 
@@ -108,11 +116,13 @@ Windows rename EPERM 有「回退直接写」的处理，`model-providers.servic
 
 ### 类型安全：`any` 存量冻结
 
-`@typescript-eslint/no-explicit-any` 在前后端均设为 `error`。为不阻塞存量代码，仍有违规的旧文件列在 `backend/.eslintrc.json` / `frontend/eslint.config.cjs` 的 `overrides` 白名单并临时关闭该规则：
+`@typescript-eslint/no-explicit-any` 在前后端均设为 `error`。为不阻塞存量代码，仍有违规的旧文件列在 `backend/eslint-any-frozen.json` / `frontend/eslint.config.cjs` 的白名单并临时关闭该规则：
 
 - **新增文件禁止使用 `any`**，否则 `npm run lint` 直接失败。
 - 修改白名单中的旧文件时，顺手把 `any` 换成具体类型；改干净后请把该文件从白名单中删掉（白名单只减不增）。
 - 不要把规则改回 `warn`，也不要为了让新代码通过而扩大白名单。
+
+后端 `npm run lint` 另带 `--max-warnings 3518`：存量 warning（当前全是 `no-unused-vars`）只许减少，新增会直接失败。清理后请把上限同步下调；不要为过门禁上调数字。
 
 ## 四、Prompt 与 Skill 改动铁律（File-as-Truth）
 
@@ -148,16 +158,16 @@ npm run prompts:core:check     # 对账
 ```bash
 cd backend
 # 只校验夹具与 core 字段对齐，不调模型
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --dry
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --dry
 
 # 实跑（真实网关；默认沿用 core params 的温度与 maxTokens）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --runs=2
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --runs=2
 
 # 有字段不稳定时退出码 1（人工批次把关用）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=goal-conversation --strict
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=goal-conversation --strict
 
 # 清理评测写入 dev.db 的遥测（按 traceId 精确删除，不碰业务行）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --clean
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --clean
 ```
 
 夹具放在 `backend/eval-fixtures/field-direction/<skillId>.json`，格式见同目录 README。
@@ -242,7 +252,22 @@ Copyright (c) 2026 wenflow-org
 
 ## 附录 A：文档治理（doc/）
 
-`doc/` 只收录**现行有效**的文档，并且只写结论。标题后用状态行标明性质：`> 📌 类型：<活规范｜设计方案｜参考资料｜结果台账>（一句话）`；总索引见 [`doc/README.md`](doc/README.md)。
+`doc/` 只收录**现行有效**的文档，并且只写结论。所有手写文档共用同一套骨架，标题后用状态行标明性质，紧接一行摘要；总索引见 [`doc/README.md`](doc/README.md)。
+
+```text
+# 标题
+
+> 类型：<活规范｜设计方案｜参考资料｜结果台账｜生成物｜索引导航>（一句话）｜索引见 doc/README.md。
+> 摘要：1–3 句结论，读者只看这一行也知道本文回答什么。
+
+## 1. 一级章节（阿拉伯数字连续编号）
+### 1.1 二级章节
+
+## 相关文档
+- [相邻文档](相对路径)：为什么相关
+```
+
+约定：一级/二级章节用阿拉伯数字连续编号（`## 1.` / `### 1.1`，可从 `## 0.` 起）；附录统一写作 `## 附录 A：标题`；文末固定 `## 相关文档`；每篇在 [`doc/README.md`](doc/README.md) 的分类表里**恰好登记一次**；正文与表格不使用 emoji 或其他符号字体表达状态（写「已实现 / 未实现 / 部分 / 待核」等文字，双向关系写成「与」）。自动生成物（`PIPELINE_MAP.md`、`PIPELINE_PROMPTS.md`）由 `pipeline:map` 生成，不套正文结构规则。
 
 | 类型 | 放什么 | 写法 |
 |---|---|---|
@@ -250,15 +275,18 @@ Copyright (c) 2026 wenflow-org
 | 设计方案 | 设计决策及其边界 | 写清决策与理由；不保留实施计划、验收过程 |
 | 参考资料 | 研究综述、语料说明 | 结论与出处；测量数据带样本量 |
 | 结果台账 | 按协议登记的测量结果 | 一行结论 + 样本量 + 复算命令 |
+| 生成物 | 自动生成、勿手改的索引与汇编 | 由 `pipeline:map` 生成并校验，不套正文结构规则 |
+| 索引导航 | `doc/README.md` 这一类导航页 | 按读者任务与文档类型组织，不写正文结论 |
 
-> 历史文档里仍可能出现「设计留痕 / 治理台账」等旧类型名；改到该文档时顺手归一为上述四类。
+> 历史文档里仍可能出现「设计留痕 / 治理台账」等旧类型名；改到该文档时顺手归一为上述六类。
 
-1. **新文档入库三件套**：加入根 `.gitignore` 的 doc 白名单；登记 [`doc/README.md`](doc/README.md) 总索引表；标题后写状态行。
-2. **只留结论，不留过程**：日期、commit 哈希、issue 号、修订记录、批次台账、实施计划、验收过程、迁移叙事不进 `doc/`——这类材料只留本机（`doc/local/`、`docs/` 已 gitignore）。规则变了就把对应条目改写成现行口径，不在文内叠「补记 / 更新 / 已修」。
+1. **新文档入库三件套**：加入根 `.gitignore` 的 doc 白名单；登记 [`doc/README.md`](doc/README.md) 总索引表（分类表恰好一次）；按上面的骨架写状态行、摘要、编号与文末「相关文档」。
+2. **只留结论，不留过程**：日期、commit 哈希、issue 号、修订记录、批次台账、实施计划、验收过程、迁移叙事不进 `doc/`——这类材料只留本机（`doc/local/`、`docs/` 已 gitignore）。路线图 / 积压清单同属过程材料，`doc/architecture/REFACTOR_*.md` 已被 `.gitignore` 忽略，不再入库。规则变了就把对应条目改写成现行口径，不在文内叠「补记 / 更新 / 已修」。
 3. **「不做」声明与实现一致**：实现与某文档的「不做」声明相悖时，**同一提交内**改掉该声明，不留「声明不做、实现已在」的单向断言；待办走 Issue，不写进文档。
 4. **退役写一句结论**：谁退役、由谁承接、业务依据是什么；不写 commit、日期与同步过程。批量退役登记在协议文档的退役表里（如 [`doc/SKILL_PROTOCOL_V4.md`](doc/architecture/SKILL_PROTOCOL_V4.md) 附录 A）。
-5. **死链守卫**：`scripts/check-doc-dead-links.mjs` 已挂 `check:quality` 链尾，校验 `doc/` 全部 tracked md 的仓库内相对链接；新增死链会红 CI。
-6. **慎用 file:line 锚点**：行号漂移是文档过期的主要形态——优先用「符号 / 类名锚点」或只写文件名。
+5. **死链与锚点守卫**：`scripts/check-doc-dead-links.mjs` 已挂 `check:arch` 链尾，校验全部 tracked Markdown 的仓库内相对链接与 `#标题锚点`（标题改名会让指向它的目录 / 跳转变红）；新增死链会红 CI。
+6. **格式守卫**：`npm run docs:format:check`（`scripts/check-doc-format.mjs`）校验状态行、摘要行、章节编号、文末「相关文档」与总索引登记，并已挂进 `check:arch`；改完文档先跑它。
+7. **慎用 file:line 锚点**：行号漂移是文档过期的主要形态——优先用「符号 / 类名锚点」或只写文件名。
 
 ## 附录 B：共享工作树纪律
 
@@ -269,8 +297,8 @@ Copyright (c) 2026 wenflow-org
 
 | 分类 | 命令 | 说明 |
 |---|---|---|
-| 启动 | `npm run dev` / `dev:win` / `dev:unix` | 跨平台 / Windows / Linux·macOS 启动 |
-| 调试与预览 | `npm run dev:lan` / `dev:nginx` | 局域网真机调试（Windows）/ 本机 Nginx 测试部署 |
+| 启动 | `npm run dev` | 唯一跨平台开发入口（Windows 走 `start-dev.ps1`，其他系统走 `start-dev.sh`）；Nginx 模式用 `npm run dev -- -UseNginx` |
+| 局域网调试（已弃用别名） | `powershell -ExecutionPolicy Bypass -File ./start-lan.ps1` | 仅保留脚本本体供历史排查，不再提供 npm 别名；新流程请用 `npm run dev` + 手动指定 host |
 | 后端重启 | `node backend/restart.mjs --port=3011` | 类型快检 → 停旧进程 → 启动 → 等 `/readyz`；支持 `--status` / `--stop` |
 | 自诊 | `npm run doctor` | 只读环境诊断；追加 `-- --deep` 同步执行 Prompts 对账 |
 | 门禁 | `npm run check` | 等价于 CI 全部三个阶段 |

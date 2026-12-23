@@ -18,7 +18,7 @@ jest.mock('../../config/telemetry-database', () => ({
   default: { agent_call_logs: { count: agentCallCount } }
 }))
 
-import { getModelRegistryOverview } from '../model-registry.service'
+import { getModelRegistryOverview } from '../agents/model-registry.service'
 
 const BASE_PLATFORM = {
   id: 'platform',

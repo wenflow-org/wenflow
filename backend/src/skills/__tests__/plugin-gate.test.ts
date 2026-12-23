@@ -6,8 +6,8 @@
  */
 const getPluginStates = jest.fn();
 
-jest.mock('../../services/plugin-states.service', () => ({
-  getPluginStates: (...args: any[]) => getPluginStates(...args),
+jest.mock('../../services/plugins/plugin-states.service', () => ({
+  getPluginStates: (...args: unknown[]) => getPluginStates(...args),
 }));
 
 import { executeSkillWithResult } from '../index';

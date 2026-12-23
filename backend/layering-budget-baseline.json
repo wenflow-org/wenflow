@@ -1,0 +1,28 @@
+{
+  "note": "单个非测试 .ts 文件超过所在目录预算必须登记，冻结行数只许下降。services/routes/skills/agents/coordinators/modules 预算 1500 行（已登记文件保留 max(20 行, 1%) 容差）；gateway/composers/utils/middleware/events 预算 600 行且零容差，新文件超 600 行或冻结值上涨时 --allow-grow 也不放行。超过硬顶 2500 行必须拆分（--allow-grow 不放行）。directionExempt 记录历史遗留反向依赖，只许删除、不许新增（--allow-grow 不放行）。2026-12-14 Phase 3.2.1 首次覆盖 gateway/composers/utils/middleware/events：冻结 router.ts 638 / prompt-composer.ts 812 / safe-http.ts 825，并冻结 4 条既有跨层 import。2026-12-15 Phase 4.2：virtual-lab 迁入 src/modules/virtual-lab，预算入口由 virtual-lab 改为 modules。",
+  "budgets": {
+    "services": 1500,
+    "routes": 1500,
+    "skills": 1500,
+    "agents": 1500,
+    "coordinators": 1500,
+    "modules/virtual-lab/services": 1500,
+    "modules/virtual-lab": 1500,
+    "modules": 1500,
+    "gateway": 600,
+    "composers": 600,
+    "utils": 600,
+    "middleware": 600,
+    "events": 600
+  },
+  "oversize": {
+    "src/composers/prompt-composer.ts": 809,
+    "src/gateway/api-gateway/router.ts": 613,
+    "src/utils/safe-http.ts": 825
+  },
+  "directionExempt": [
+    "src/services/jobs/handlers/learner-followup.jobs.ts -> ../../../modules/virtual-lab/services/story-chapter.service",
+    "src/services/topic-pack/topic-pack-validation.service.ts -> ../../modules/virtual-lab/coordinators/simulation.coordinator",
+    "src/services/topic-pack/topic-pack-validation.service.ts -> ../../modules/virtual-lab/session-factory"
+  ]
+}

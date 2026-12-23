@@ -18,6 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, '../HomeNext.vue'), 'utf8');
 const script = source.slice(source.indexOf('<script'), source.indexOf('</script>'));
 const css = source.slice(source.indexOf('<style'));
+const anchorHelper = readFileSync(resolve(here, '../../utils/homeDemoAnchor.ts'), 'utf8');
 
 describe('首页 Hero 演示：只播一次并停在结果（2026-11-07）', () => {
   it('时间轴不再有淡出/回到起点的循环项', () => {
@@ -54,5 +55,27 @@ describe('首页 Hero 演示：只播一次并停在结果（2026-11-07）', () 
     expect(source, '隐藏回复的类没了，打字态会重新占位').toContain('hn-demo--hidden');
     expect(css, '打字点没有绝对定位，仍会参与高度计算').toMatch(/\.hn-typing__dots\s*\{[^}]*position:\s*absolute/);
     expect(css, '回复容器没有 position:relative，打字点无法覆盖其上').toMatch(/\.hn-bubble--ai\s*>\s*div\s*\{[^}]*position:\s*relative/);
+  });
+});
+
+/** 2026-12-20 P2（r2）：首页页脚 Demo 外链是 https://wenflow.org/（本站根）——点它等于重载回首页。
+ *  仓库无 /demo 路由、无独立 Demo 域名（README 的 Demo badge 指的就是本站）；改为本页 Hero 交互演示锚点。 */
+describe('首页页脚 Demo 链接：不再自指、落到真实本页演示（2026-12-20）', () => {
+  const footer = source.slice(source.indexOf('<footer'), source.indexOf('</footer>'));
+
+  it('页脚不再外链 https://wenflow.org/（当前站点根，等同重载首页）', () => {
+    expect(footer, '页脚还在链 wenflow.org（自指）').not.toContain('https://wenflow.org/');
+    expect(footer).not.toMatch(/href="(?:\/|\/?\?[^"]*)"/);
+    expect(footer).not.toContain('href="#top"');
+  });
+
+  it('「产品演示」指向本页 Hero 交互演示的 #demo，且 id 目标真实存在、平滑滚动', () => {
+    expect(footer, '页脚没有本页演示锚点').toContain('href="#demo"');
+    expect(footer).toContain('@click.prevent="scrollToDemo"');
+    expect(footer).toContain('产品演示');
+    expect(source, '模板里没有 #demo 目标（拿不到真实落点）').toMatch(/<aside\s+id="demo"\s+class="hn-stage"/);
+    expect(script, '模板事件没有绑定本页锚点滚动函数').toContain("from '@/utils/homeDemoAnchor'");
+    expect(anchorHelper).toContain('function scrollToDemo()');
+    expect(anchorHelper).toMatch(/getElementById\('demo'\)[\s\S]{0,80}scrollIntoView\(\{ behavior: 'smooth'/);
   });
 });

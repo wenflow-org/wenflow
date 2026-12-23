@@ -1,7 +1,6 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { getPlatformSettings, updatePlatformSettings } from '../../services/platform-settings.service';
+import { getPlatformSettings, updatePlatformSettings } from '../../services/platform/platform-settings.service';
 import { startOfDay } from '../../services/time/day-boundary';
 import {
   getAgentManifest,
@@ -9,23 +8,23 @@ import {
   getMonitoringGroupMappings,
   getAgentRelations,
   isManifestAgent
-} from '../../services/agent-manifest.service';
+} from '../../services/agents/agent-manifest.service';
 import { getGateway } from '../../gateway';
 import {
   DEFAULT_PATH_AGENT_INPUT_CONFIG,
   getPathAgentInputConfig,
   savePathAgentInputConfig
-} from '../../services/agentConfig.service';
+} from '../../services/agents/agent-config.service';
 import pathCoordinator from '../../coordinators/path.coordinator';
 import { logger } from '../../utils/logger';
 import {
   getPlatformReliabilitySettings,
   getReliabilityHardLimits,
   updatePlatformReliabilitySettings
-, isFallbackEffectivelyDisabled } from '../../services/reliability-settings.service';
-import { applyRpmLimitsFromSettings } from '../../services/rpm-limit-config.service';
-import { telemetryWriter } from '../../services/telemetry-writer.service';
-import { checkIsAdmin } from '../../services/admin-access.service';
+, isFallbackEffectivelyDisabled } from '../../services/agents/reliability-settings.service';
+import { applyRpmLimitsFromSettings } from '../../services/agents/rpm-limit-config.service';
+import { telemetryWriter } from '../../services/metrics/telemetry-writer.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import {
   timeoutErrorSignals,
   buildErrorCategoryWhere,
@@ -37,8 +36,9 @@ import { fetchAgentLogRows, fetchAgentLogStats, fetchAgentLogWithAttempts, type 
 import { getPlatformActivityFeed } from '../../services/admin/platform-activity.service';
 import { listTeachingSessionsDebug } from '../../services/admin/platform-teaching-sessions.service';
 import { triageUnclassifiedFailuresAuto } from '../../services/admin/log-triage.service';
-import { runBackgroundTask } from '../../services/background-task-tracker.service';
+import { runBackgroundTask } from '../../services/jobs/background-task-tracker.service';
 import { runManualLogTriage } from './platform-log-triage';
+import { AppError, BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 
 import {
   execLogsStatsKey,
@@ -48,9 +48,12 @@ import {
   getExecLogsRowsCached,
 } from './platform.caches';
 
+type AgentLogWhereInput = Parameters<typeof fetchAgentLogRows>[0]['where'];
+type AgentLogOrderByInput = Parameters<typeof fetchAgentLogRows>[0]['logOrderBy'][number];
+
 export interface PlatformLogsRouteDeps {
   ensureAdmin: typeof checkIsAdmin;
-  parseLogMetadata: (metadata: string | null) => Record<string, any>;
+  parseLogMetadata: (metadata: string | null) => Record<string, unknown>;
   readAttemptReasoningTokens: (metadata: string | null) => number | null;
   truncateLogPayload: (value: string | null, limit?: number) => { value: string | null; truncated: boolean };
   isPathGenerationFlowEventMetadata: (metadata: string | null) => boolean;
@@ -66,7 +69,7 @@ export function registerPlatformLogListRoutes(router: express.Router, deps: Plat
  * 获取 Agent 执行日志列表
  * GET /api/admin/agents/logs
  */
-router.get('/agents/logs', async (req: Request, res: Response) => {
+router.get('/agents/logs', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const {
       page = 1,
@@ -96,25 +99,19 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
     const LOG_SORT_FIELDS = ['calledAt', 'durationMs'] as const;
     const sortRaw = req.query.sort === undefined ? 'calledAt' : String(req.query.sort);
     if (!(LOG_SORT_FIELDS as readonly string[]).includes(sortRaw)) {
-      return res.status(400).json({
-        success: false,
-        error: { message: `非法 sort 参数: ${sortRaw}（可选值: ${LOG_SORT_FIELDS.join('/')}）`, status: 400 },
-      });
+      throw new BadRequestError(`非法 sort 参数: ${sortRaw}（可选值: ${LOG_SORT_FIELDS.join('/')}）`);
     }
     const orderRaw = req.query.order === undefined ? 'desc' : String(req.query.order);
     if (orderRaw !== 'asc' && orderRaw !== 'desc') {
-      return res.status(400).json({
-        success: false,
-        error: { message: `非法 order 参数: ${orderRaw}（可选值: asc/desc）`, status: 400 },
-      });
+      throw new BadRequestError(`非法 order 参数: ${orderRaw}（可选值: asc/desc）`);
     }
-    const logOrderBy: any = sortRaw === 'calledAt'
+    const logOrderBy: AgentLogOrderByInput[] = sortRaw === 'calledAt'
       ? [{ calledAt: orderRaw }, { id: 'desc' }]
       : [{ [sortRaw]: orderRaw }, { calledAt: 'desc' }, { id: 'desc' }];
 
-
-    const where: any = {
-      AND: [] as any[]
+    const andClauses: AgentLogWhereInput[] = [];
+    const where: AgentLogWhereInput = {
+      AND: andClauses
     };
 
     /* stage 事件排除（2026-10-04 性能）：原用 metadata NOT LIKE '%"eventType":"path-generation-stage"%'
@@ -122,14 +119,14 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
        agentId='path-agent' 的 4952 行 100% 是 stage 事件；非 path-agent 行 0 行带该元数据）→
        改写为列过滤走 agentId 索引，不再触碰 metadata。
        维护注意：若未来新增阶段事件的发射者/复用方，需同步本判据（stage 事件的写入方=path-agent）。 */
-    where.AND.push({ NOT: { agentId: 'path-agent' } });
+    andClauses.push({ NOT: { agentId: 'path-agent' } });
 
     if (agentName) {
       const agentIds = AGENT_NAME_TO_IDS[agentName as string];
       if (agentIds) {
         where.agentId = { in: agentIds };
       } else {
-        where.agentId = agentName;
+        where.agentId = agentName as string;
       }
     }
 
@@ -152,7 +149,7 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
       /* 前端对「没有链路 ID 的记录」显示合成值 `log:<记录 id>`（live.ts mapLogsToSpans 的兜底：
          网关行有 traceId，skill 行常常没有）。运维从表格里复制到的是这个值，直接按 traceId 列查
          必然 0 行（实测），所以带 log: 前缀时按主键查。 */
-      where.AND.push(
+      andClauses.push(
         traceNeedle.startsWith('log:')
           ? { id: { contains: traceNeedle.slice(4) } }
           : { traceId: { contains: traceNeedle } }
@@ -160,7 +157,7 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
     }
 
     if (sessionId) {
-      where.AND.push({ metadata: { contains: String(sessionId) } });
+      andClauses.push({ metadata: { contains: String(sessionId) } });
     }
 
     /* providerId 精确过滤（2026-12-05 走查）：
@@ -180,19 +177,19 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
       // 默认排除系统金丝雀探针流量（自检超时/中断会污染待办与失败列表）；
       // 显式按 sourceEntry 筛选时保留，便于排查探针本身。
       // 注意：sourceEntry 非空（String @default("platform")），不能用 { sourceEntry: null } 过滤（Prisma 校验会报错）。
-      where.AND.push({ sourceEntry: { not: 'system-canary' } });
+      andClauses.push({ sourceEntry: { not: 'system-canary' } });
     }
 
     /* 延迟分位的「已结束调用」口径（2026-12-02）：状态筛选只收窄列表，不参与耗时统计。
        失败/超时调用的耗时正是排查上游卡顿的依据；筛成「仅失败」时 P50/P99 仍按同窗口
        全部已结束调用计算，不能因为 where 里带了 success:false 就变成空集。 */
-    const statusWhereClauses: any[] = [];
+    const statusWhereClauses: AgentLogWhereInput[] = [];
 
     if (status) {
       if (status === 'success') {
         const clause = { success: true };
         statusWhereClauses.push(clause);
-        where.AND.push(clause);
+        andClauses.push(clause);
       } else if (status === 'failed') {
         /* 未成功（含超时）：平台口径里「失败」= 没成功，超时是它的一个**原因分类**
            （失败归因的 provider_timeout 桶），不是并列的第三档——总览 usage.failed7d
@@ -201,17 +198,17 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
            旧写法（status=error 排除超时）会少掉超时那几行（2026-11-08 审计）。 */
         const clause = { success: false };
         statusWhereClauses.push(clause);
-        where.AND.push(clause);
+        andClauses.push(clause);
       } else if (status === 'error') {
         const successClause = { success: false };
         const timeoutClause = { NOT: buildTimeoutCondition() };
         statusWhereClauses.push(successClause, timeoutClause);
-        where.AND.push(successClause, timeoutClause);
+        andClauses.push(successClause, timeoutClause);
       } else if (status === 'timeout') {
         const successClause = { success: false };
         const timeoutClause = buildTimeoutCondition();
         statusWhereClauses.push(successClause, timeoutClause);
-        where.AND.push(successClause, timeoutClause);
+        andClauses.push(successClause, timeoutClause);
       }
     }
 
@@ -219,12 +216,12 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
     // 与总览失败归因 classifyFailureCategory 同口径，保证计数 ↔ 列表一致）
     if (errorCategory) {
       const categoryWhere = buildErrorCategoryWhere(String(errorCategory));
-      if (categoryWhere) where.AND.push(categoryWhere);
+      if (categoryWhere) andClauses.push(categoryWhere);
     }
 
     // 时间范围筛选。精确时间优先，快捷范围作为默认筛选。
     if (startTime || endTime) {
-      const calledAt: any = {};
+      const calledAt: { gte?: Date; lte?: Date } = {};
       if (startTime) calledAt.gte = new Date(String(startTime));
       if (endTime) calledAt.lte = new Date(String(endTime));
       where.calledAt = calledAt;
@@ -232,13 +229,7 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
       const rangeValue = String(timeRange);
       const validTimeRanges = ['today', 'yesterday', 'week', 'month'];
       if (!validTimeRanges.includes(rangeValue)) {
-        return res.status(400).json({
-          success: false,
-          error: {
-            message: `非法 timeRange 参数: ${rangeValue}（可选值: ${validTimeRanges.join('/')}/all）`,
-            status: 400,
-          },
-        });
+        throw new BadRequestError(`非法 timeRange 参数: ${rangeValue}（可选值: ${validTimeRanges.join('/')}/all）`);
       }
       const today = startOfDay(new Date());
 
@@ -272,7 +263,7 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
     // 关键词搜索（搜索 input, output, error 字段）
     if (keyword) {
       const searchTerm = String(keyword);
-      where.AND.push({
+      andClauses.push({
         OR: [
           { input: { contains: searchTerm } },
           { output: { contains: searchTerm } },
@@ -281,16 +272,16 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
       });
     }
 
-    if (!where.AND.length) {
+    if (!andClauses.length) {
       delete where.AND;
     }
 
     /* 耗时统计口径：从最终 where 中剔除状态筛选子句（成功/失败/超时），
        保留时间窗、节点、来源、关键词、错误类别等其他收窄条件。 */
-    const latencyWhere: any = {
+    const latencyWhere: AgentLogWhereInput = {
       ...where,
       AND: Array.isArray(where.AND)
-        ? (where.AND as any[]).filter((clause) => !statusWhereClauses.includes(clause))
+        ? andClauses.filter((clause) => !statusWhereClauses.includes(clause))
         : where.AND,
     };
     if (Array.isArray(latencyWhere.AND) && !latencyWhere.AND.length) {
@@ -301,19 +292,21 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
        数不到——用「同筛选、仅 system-canary」的 statsWhere + canarySourceEntry 交服务层
        在同一次 groupBy 扫描里派生（省一趟全窗索引走查，2026-10-04 性能批二段）。
        浅拷贝保留 where 里 Date 引用。 */
-    let canaryWhere: any = null;
-    let statsWhere: any = null;
+    let canaryWhere: AgentLogWhereInput | null = null;
+    let statsWhere: AgentLogWhereInput | null = null;
     let canarySourceEntry: string | null = null;
-    if (!sourceEntry && Array.isArray(where.AND)) {
+    if (!sourceEntry && andClauses.length > 0) {
+      const sourceNot = (clause: AgentLogWhereInput) =>
+        (clause as { sourceEntry?: { not?: unknown } }).sourceEntry?.not;
       canaryWhere = {
         ...where,
-        AND: (where.AND as any[]).map((clause) =>
-          clause?.sourceEntry?.not === 'system-canary' ? { sourceEntry: 'system-canary' } : clause
+        AND: andClauses.map((clause) =>
+          sourceNot(clause) === 'system-canary' ? { sourceEntry: 'system-canary' } : clause
         ),
       };
       statsWhere = {
         ...where,
-        AND: (where.AND as any[]).filter((clause) => clause?.sourceEntry?.not !== 'system-canary'),
+        AND: andClauses.filter((clause) => sourceNot(clause) !== 'system-canary'),
       };
       canarySourceEntry = 'system-canary';
     }
@@ -455,7 +448,13 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
         fetchAgentLogRows({ where, skip, limitNum, logOrderBy })
       ),
       getExecLogsStatsCached(execLogsStatsKey(req.query as Record<string, unknown>), () =>
-        fetchAgentLogStats({ where, canaryWhere, statsWhere, canarySourceEntry, latencyWhere })
+        fetchAgentLogStats({
+          where,
+          canaryWhere: canaryWhere ?? undefined,
+          statsWhere: statsWhere ?? undefined,
+          canarySourceEntry,
+          latencyWhere,
+        })
       ),
     ]);
 
@@ -548,15 +547,13 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
         },
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-platform] 获取 Agent 日志失败', { error });
-    res.status(500).json({
-      success: false,
-      error: {
-        message: '获取 Agent 日志失败',
-        status: 500,
-      },
-    });
+    next(new AppError('获取 Agent 日志失败', { status: 500, expose: true }));
   }
 });
 
@@ -571,12 +568,12 @@ export function registerPlatformLogDetailRoutes(router: express.Router, deps: Pl
  * 获取单条执行日志及 Provider Attempt 时间线
  * GET /api/admin/agents/logs/:id
  */
-router.get('/agents/logs/:id', async (req: Request, res: Response) => {
+router.get('/agents/logs/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = String(req.params.id || '').trim();
     const detail = await fetchAgentLogWithAttempts(id);
     if (!detail) {
-      return res.status(404).json({ success: false, error: { message: '执行日志不存在', status: 404 } });
+      throw new NotFoundError('执行日志不存在');
     }
     const { log, attempts } = detail;
     const logMetadata = parseLogMetadata(log.metadata);
@@ -650,8 +647,12 @@ router.get('/agents/logs/:id', async (req: Request, res: Response) => {
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-platform] 获取执行日志详情失败', { error });
-    res.status(500).json({ success: false, error: { message: '获取执行日志详情失败', status: 500 } });
+    next(new AppError('获取执行日志详情失败', { status: 500, expose: true }));
   }
 });
 

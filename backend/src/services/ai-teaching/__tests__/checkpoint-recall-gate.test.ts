@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 连续复述问抑制（2026-11-13 修复批 4，课堂 ASSESSMENT_REPEAT_RECALL 聚类重评 5/5）：
  *  - 纯函数 `isCheckpointAnswerAlreadyGiven`：答案键（正确选项文本/简答要点，≥8 归一字符）
@@ -10,14 +9,17 @@
  *
  * 只 mock 外部协作者（LLM/上下文/观测），复述判定与出题闸走真实实现。
  */
+
+// 真实 processStudentMessage 多回合链路；单条 2–6s，默认 10s 在整套并跑时会误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()
 const mockTurnSkill = jest.fn()
-const mockRecordCheckpointEvidence = jest.fn(async () => undefined)
-const mockRecordCheckpointAttemptEvidence = jest.fn(async () => undefined)
-const mockRecordAnchorProbeResult = jest.fn(async () => undefined)
-const mockResolveAnchorTarget = jest.fn(async () => null)
+const mockRecordCheckpointEvidence = jest.fn(async (..._args: unknown[]) => undefined)
+const mockRecordCheckpointAttemptEvidence = jest.fn(async (..._args: unknown[]) => undefined)
+const mockRecordAnchorProbeResult = jest.fn(async (..._args: unknown[]) => undefined)
+const mockResolveAnchorTarget = jest.fn(async (..._args: unknown[]): Promise<{ conceptKey: string; conceptName: string; expected: 'mastered' | 'struggling' } | null> => null)
 const mockRecordDegradation = jest.fn()
 
 import {
@@ -91,7 +93,7 @@ jest.mock('../../memory/memory-trace.service', () => ({
 jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
 }))
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
 }))
 jest.mock('../TeachingOperationLeaseGuard', () => ({
@@ -115,10 +117,10 @@ jest.mock('../teaching-checkpoint', () => {
   const actual = jest.requireActual('../teaching-checkpoint')
   return {
     ...actual,
-    recordCheckpointResultEvidence: (...args: any[]) => mockRecordCheckpointEvidence(...(args as [])),
-    recordCheckpointAttemptEvidence: (...args: any[]) => mockRecordCheckpointAttemptEvidence(...(args as [])),
-    recordAnchorProbeResult: (...args: any[]) => mockRecordAnchorProbeResult(...(args as [])),
-    resolveAnchorProbeTarget: (...args: any[]) => mockResolveAnchorTarget(...(args as [])),
+    recordCheckpointResultEvidence: (...args: unknown[]) => mockRecordCheckpointEvidence(...args),
+    recordCheckpointAttemptEvidence: (...args: unknown[]) => mockRecordCheckpointAttemptEvidence(...args),
+    recordAnchorProbeResult: (...args: unknown[]) => mockRecordAnchorProbeResult(...args),
+    resolveAnchorProbeTarget: (...args: unknown[]) => mockResolveAnchorTarget(...args),
   }
 })
 
@@ -221,7 +223,34 @@ function sessionRecord(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function claim(session: any) {
+interface PendingCheckpointRecord {
+  id: string;
+  question?: string;
+  answerAlreadyGiven?: boolean;
+  purpose?: string;
+  anchorConceptKey?: string;
+  [key: string]: unknown;
+}
+
+interface CheckpointHistoryEntry {
+  checkpointId: string;
+  answerAlreadyGiven?: boolean;
+  [key: string]: unknown;
+}
+
+interface CommittedTeachingState {
+  pendingCheckpoint?: PendingCheckpointRecord;
+  lastCheckpointTurn?: unknown;
+  lastCheckpointConcept?: unknown;
+  checkpointHistory: CheckpointHistoryEntry[];
+  [key: string]: unknown;
+}
+
+function teachingStateFromCall(call: unknown[]): CommittedTeachingState {
+  return (call[2] as { teachingState: CommittedTeachingState }).teachingState;
+}
+
+function claim(session: ReturnType<typeof sessionRecord>) {
   return { operationId: 'op-1', session, messagesBaseCount: session.messages.length };
 }
 
@@ -265,14 +294,14 @@ beforeEach(() => {
 })
 
 /** 一轮新发射：模型输出 control.checkpoint，返回落库状态与回合结果 */
-async function emitCandidate(teachingState: Record<string, any>, candidate: Record<string, unknown>, reply = '我们再来练一处新的。') {
+async function emitCandidate(teachingState: CommittedTeachingState, candidate: Record<string, unknown>, reply = '我们再来练一处新的。') {
   const session = sessionRecord({ teachingState });
   mockClaimOperation.mockResolvedValue(claim(session));
   mockTurnSkill.mockResolvedValue(turnSkillResult(reply, { checkpoint: candidate }));
   const result = await processStudentMessage('sess-recall', '我明白了', {
     operationClaim: claim(session) as never,
   });
-  const committed = (mockCommitTurnState.mock.calls[mockCommitTurnState.mock.calls.length - 1][2] as any).teachingState;
+  const committed = teachingStateFromCall(mockCommitTurnState.mock.calls[mockCommitTurnState.mock.calls.length - 1]);
   return { committed, result };
 }
 
@@ -413,7 +442,7 @@ describe('检查点连续复述问抑制（2026-11-13 修复批 4）', () => {
       },
       checkpointSubmission: {},
     });
-    const afterAnswer = (mockCommitTurnState.mock.calls[mockCommitTurnState.mock.calls.length - 1][2] as any).teachingState;
+    const afterAnswer = teachingStateFromCall(mockCommitTurnState.mock.calls[mockCommitTurnState.mock.calls.length - 1]);
     expect(afterAnswer.checkpointHistory[0]).toEqual(expect.objectContaining({
       checkpointId: pending.id,
       answerAlreadyGiven: true,
@@ -452,11 +481,11 @@ describe('检查点连续复述问抑制（2026-11-13 修复批 4）', () => {
     await processStudentMessage('sess-recall', '我的答案：不记得了。', {
       operationClaim: claim(session) as never,
       checkpointId: 'cp-stale',
-      checkpointJudgement: { passed: false, understanding: 0.5, judgedBy: 'model-rubric' as const, detail: '没答出题干所问' },
+      checkpointJudgement: { passed: false, judgedBy: 'model-rubric' as const, detail: '没答出题干所问' },
       checkpointSubmission: {},
     });
 
-    const committed = (mockCommitTurnState.mock.calls[0][2] as any).teachingState;
+    const committed = teachingStateFromCall(mockCommitTurnState.mock.calls[0]);
     // 答错未到顶 → pending 保留（就地换题面），标记按新题面重算后剥掉
     expect(committed.pendingCheckpoint).toEqual(expect.objectContaining({
       question: TRANSFER_CANDIDATE.question,

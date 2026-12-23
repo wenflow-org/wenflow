@@ -13,17 +13,51 @@ jest.mock('../../../core/mcp/McpGateway', () => ({
 jest.mock('../../../utils/logger', () => ({ logger: { error: jest.fn() } }));
 
 import router from '../mcp';
+import { toErrorPayload } from '../../../core/app-error';
+
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack?: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
+interface ToolView {
+  id: string;
+  name?: string;
+  type?: string;
+  endpoint?: string;
+  enabled?: boolean;
+  apiKey?: unknown;
+  hasApiKey?: boolean;
+  config?: unknown;
+  [key: string]: unknown;
+}
+
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  next: (err?: unknown) => void;
+}
 
 function getRouteHandler(path: string, method: 'get' | 'post' | 'put' | 'delete') {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  const stack = (router as unknown as { stack: RouterLayer[] }).stack;
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  if (!layer?.route?.stack) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn(), next: () => {} };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
   return res;
 }
 
@@ -42,14 +76,14 @@ describe('admin MCP routes', () => {
   it('GET / 列表脱敏：不返回 apiKey 明文，仅 hasApiKey', async () => {
     const handler = getRouteHandler('/', 'get');
     const res = createResponse();
-    await handler({}, res);
+    await handler({}, res, res.next);
 
-    const tools = res.json.mock.calls[0][0].data.tools;
+    const tools = res.json.mock.calls[0][0].data.tools as ToolView[];
     expect(tools).toHaveLength(2);
-    const remote = tools.find((t: any) => t.id === 'remote-http');
+    const remote = tools.find((t) => t.id === 'remote-http');
     expect(remote.hasApiKey).toBe(true);
     expect(remote.apiKey).toBeUndefined();
-    const local = tools.find((t: any) => t.id === 'local-bus');
+    const local = tools.find((t) => t.id === 'local-bus');
     expect(local.hasApiKey).toBe(false);
     expect(JSON.stringify(tools)).not.toContain('secret-key-123');
   });
@@ -57,15 +91,15 @@ describe('admin MCP routes', () => {
   it('POST /tools 校验 ID 格式与必填字段', async () => {
     const handler = getRouteHandler('/tools', 'post');
     let res = createResponse();
-    await handler({ body: { id: 'bad id!', name: 'x', endpoint: 'http://x' } }, res);
+    await handler({ body: { id: 'bad id!', name: 'x', endpoint: 'http://x' } }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(400);
 
     res = createResponse();
-    await handler({ body: { id: 'ok-id', name: '', endpoint: 'http://x' } }, res);
+    await handler({ body: { id: 'ok-id', name: '', endpoint: 'http://x' } }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(400);
 
     res = createResponse();
-    await handler({ body: { id: 'ok-id', name: 'x', endpoint: '' } }, res);
+    await handler({ body: { id: 'ok-id', name: 'x', endpoint: '' } }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(400);
     expect(mockGateway.updateConfig).not.toHaveBeenCalled();
   });
@@ -73,9 +107,11 @@ describe('admin MCP routes', () => {
   it('POST /tools 拒绝重复 ID', async () => {
     const handler = getRouteHandler('/tools', 'post');
     const res = createResponse();
-    await handler({ body: { id: 'remote-http', name: '重复', endpoint: 'http://x' } }, res);
+    await handler({ body: { id: 'remote-http', name: '重复', endpoint: 'http://x' } }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining('已存在') }));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ message: expect.stringContaining('已存在') }),
+    }));
   });
 
   it('POST /tools 新增成功后原子写配置', async () => {
@@ -83,7 +119,7 @@ describe('admin MCP routes', () => {
     const res = createResponse();
     await handler({
       body: { id: 'new-tool', name: '新工具', type: 'http', endpoint: 'https://mcp.example.com', apiKey: 'k', userAccessible: true },
-    }, res);
+    }, res, res.next);
 
     expect(mockGateway.updateConfig).toHaveBeenCalledWith(expect.objectContaining({
       tools: expect.arrayContaining([expect.objectContaining({ id: 'new-tool', endpoint: 'https://mcp.example.com' })]),
@@ -94,10 +130,10 @@ describe('admin MCP routes', () => {
   it('PUT /tools/:id 更新与清空 apiKey', async () => {
     const handler = getRouteHandler('/tools/:id', 'put');
     const res = createResponse();
-    await handler({ params: { id: 'remote-http' }, body: { name: '改名', apiKey: '' } }, res);
+    await handler({ params: { id: 'remote-http' }, body: { name: '改名', apiKey: '' } }, res, res.next);
 
-    const { tools } = mockGateway.updateConfig.mock.calls[0][0];
-    const updated = tools.find((t: any) => t.id === 'remote-http');
+    const { tools } = mockGateway.updateConfig.mock.calls[0][0] as { tools: ToolView[] };
+    const updated = tools.find((t) => t.id === 'remote-http');
     expect(updated.name).toBe('改名');
     expect(updated.apiKey).toBeUndefined();
   });
@@ -112,7 +148,7 @@ describe('admin MCP routes', () => {
     });
     const handler = getRouteHandler('/', 'get');
     const res = createResponse();
-    await handler({}, res);
+    await handler({}, res, res.next);
     const tool = res.json.mock.calls[0][0].data.tools[0];
     // 2026-12-06：文件读取收回系统原生能力，管理端不再暴露白名单/上限这套配置
     expect(tool.config).toBeUndefined();
@@ -124,10 +160,12 @@ describe('admin MCP routes', () => {
     const res = createResponse();
     await handler({
       body: { id: 'file-x', name: '文件', type: 'filesystem', endpoint: 'local', enabled: true },
-    }, res);
+    }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
-      error: expect.stringContaining('本机文件读取已收回系统原生能力'),
+      error: expect.objectContaining({
+        message: expect.stringContaining('本机文件读取已收回系统原生能力'),
+      }),
     }));
     expect(mockGateway.updateConfig).not.toHaveBeenCalled();
   });
@@ -138,7 +176,7 @@ describe('admin MCP routes', () => {
     await handler({
       params: { id: 'remote-http' },
       body: { endpoint: 'local' },
-    }, res);
+    }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(400);
     expect(mockGateway.updateConfig).not.toHaveBeenCalled();
   });
@@ -146,7 +184,7 @@ describe('admin MCP routes', () => {
   it('PUT /tools/:id 不存在返回 404', async () => {
     const handler = getRouteHandler('/tools/:id', 'put');
     const res = createResponse();
-    await handler({ params: { id: 'missing' }, body: { name: 'x' } }, res);
+    await handler({ params: { id: 'missing' }, body: { name: 'x' } }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(404);
     expect(mockGateway.updateConfig).not.toHaveBeenCalled();
   });
@@ -154,17 +192,17 @@ describe('admin MCP routes', () => {
   it('DELETE /tools/:id 删除并落盘', async () => {
     const handler = getRouteHandler('/tools/:id', 'delete');
     const res = createResponse();
-    await handler({ params: { id: 'local-bus' } }, res);
+    await handler({ params: { id: 'local-bus' } }, res, res.next);
     expect(mockGateway.updateConfig).toHaveBeenCalled();
-    const { tools } = mockGateway.updateConfig.mock.calls[0][0];
-    expect(tools.find((t: any) => t.id === 'local-bus')).toBeUndefined();
+    const { tools } = mockGateway.updateConfig.mock.calls[0][0] as { tools: ToolView[] };
+    expect(tools.find((t) => t.id === 'local-bus')).toBeUndefined();
     expect(res.json).toHaveBeenCalledWith({ success: true });
   });
 
   it('DELETE /tools/:id 不存在返回 404', async () => {
     const handler = getRouteHandler('/tools/:id', 'delete');
     const res = createResponse();
-    await handler({ params: { id: 'missing' } }, res);
+    await handler({ params: { id: 'missing' } }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(404);
   });
 
@@ -173,12 +211,12 @@ describe('admin MCP routes', () => {
     mockGateway.callTool.mockResolvedValue('probe ok');
     const handler = getRouteHandler('/tools/:id/test', 'post');
     const res = createResponse();
-    await handler({ params: { id: 'local-bus' } }, res);
+    await handler({ params: { id: 'local-bus' } }, res, res.next);
 
     expect(mockGateway.callTool).toHaveBeenCalledWith('local-bus', { probe: true });
     const data = res.json.mock.calls[0][0].data;
     expect(data.ok).toBe(true);
-    expect(data.latencyMs).toEqual(expect.any(Number));
+    expect(typeof data.latencyMs).toBe('number');
     expect(data.preview).toBe('probe ok');
   });
 
@@ -187,7 +225,7 @@ describe('admin MCP routes', () => {
     mockGateway.callTool.mockRejectedValue(new Error('connection refused'));
     const handler = getRouteHandler('/tools/:id/test', 'post');
     const res = createResponse();
-    await handler({ params: { id: 'remote-http' } }, res);
+    await handler({ params: { id: 'remote-http' } }, res, res.next);
 
     const body = res.json.mock.calls[0][0];
     expect(body.success).toBe(false);
@@ -199,7 +237,7 @@ describe('admin MCP routes', () => {
     mockGateway.getTool.mockReturnValue(null);
     const handler = getRouteHandler('/tools/:id/test', 'post');
     const res = createResponse();
-    await handler({ params: { id: 'missing' } }, res);
+    await handler({ params: { id: 'missing' } }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(404);
   });
 });

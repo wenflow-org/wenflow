@@ -1,6 +1,8 @@
 const mockPromptGroupBy = jest.fn()
 const mockPromptFindMany = jest.fn()
+const mockAdminAuditFindMany = jest.fn()
 const mockAgentQueryRaw = jest.fn()
+const mockUsersFindMany = jest.fn()
 const mockPromptFindFirst = jest.fn()
 const mockResolveRoute = jest.fn()
 const mockGetPlatformReliability = jest.fn()
@@ -10,18 +12,30 @@ jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
     prompt_call_logs: {
-      groupBy: (...args: any[]) => mockPromptGroupBy(...args),
-      findMany: (...args: any[]) => mockPromptFindMany(...args),
+      groupBy: (...args: unknown[]) => mockPromptGroupBy(...args),
+      findMany: (...args: unknown[]) => mockPromptFindMany(...args),
+    },
+    admin_audit_logs: {
+      findMany: (...args: unknown[]) => mockAdminAuditFindMany(...args),
+    },
+    users: {
+      findMany: (...args: unknown[]) => mockUsersFindMany(...args),
     },
     // 2026-09-30 性能批：归属统计改走 $queryRaw（json_extract 单扫），tagged template 直接收 (strings, ...values)
-    $queryRaw: (...args: any[]) => mockAgentQueryRaw(...args),
+    $queryRaw: (...args: unknown[]) => mockAgentQueryRaw(...args),
   },
 }))
+
+jest.mock('../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
 
 jest.mock('../../config/system-database', () => ({
   __esModule: true,
   default: {
-    agent_prompts: { findFirst: (...args: any[]) => mockPromptFindFirst(...args) },
+    agent_prompts: { findFirst: (...args: unknown[]) => mockPromptFindFirst(...args) },
   },
 }))
 
@@ -29,16 +43,16 @@ jest.mock('../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({ resolveRoute: mockResolveRoute }),
 }))
 
-jest.mock('../reliability-settings.service', () => ({
-  getPlatformReliabilitySettings: (...args: any[]) => mockGetPlatformReliability(...args),
+jest.mock('../agents/reliability-settings.service', () => ({
+  getPlatformReliabilitySettings: (...args: unknown[]) => mockGetPlatformReliability(...args),
 }))
 
-jest.mock('../skillModelConfig.service', () => ({
+jest.mock('../skill-registry/skill-model-config.service', () => ({
   __esModule: true,
-  default: { get: (...args: any[]) => mockSkillConfigGet(...args) },
+  default: { get: (...args: unknown[]) => mockSkillConfigGet(...args) },
 }))
 
-jest.mock('../agent-manifest.service', () => ({
+jest.mock('../agents/agent-manifest.service', () => ({
   getCanonicalAgentId: (id: string) =>
     String(id || '').startsWith('skill:') ? id : `skill:${String(id || '').replace(/^skill:/, '')}`,
   getAgentOfSkill: () => ({ id: 'goal-agent', name: '目标 Agent' }),
@@ -52,16 +66,27 @@ import {
   getUnifiedSkillStats,
   getSkillSampleInput,
   resolveEffectiveSkillRuntimeConfig,
+  toLegacySkillRuntimeStats,
   __clearMetadataSkillIdSniffForTests,
-} from '../skill-runtime-contract.service'
+  rangeToSince,
+} from '../skill-registry/skill-runtime-contract.service'
+import { recentDaysStart } from '../time/day-boundary'
 
 /** 2026-10-04 性能批后 $queryRaw 有三种形态：①前缀行 GROUP BY 聚合 ②metadata 兜底嗅探 ③兜底明细 */
-let aggRows: any[] = []
-let fallbackRows: any[] = []
+let aggRows: Array<Record<string, unknown>> = []
+let fallbackRows: Array<Record<string, unknown>> = []
+let agentFailedRows: Array<Record<string, unknown>> = []
+let promptExcludedRows: Array<Record<string, unknown>> = []
 let sniffHit = false
 function installRawQueryRouter() {
-  mockAgentQueryRaw.mockImplementation((strings: any) => {
-    const sql = Array.isArray(strings) ? strings.join('?') : String(strings)
+  mockAgentQueryRaw.mockImplementation((strings: unknown) => {
+    const sql = Array.isArray(strings) ? (strings as unknown[]).join('?') : String(strings)
+    // prompt 侧剔除数对账查询：用别名识别，别落进兜底行分支
+    if (sql.includes('"callerAbortN"')) {
+      return Promise.resolve(promptExcludedRows)
+    }
+    // R18：agent 侧失败明细行（同窗/同账号/同 skill 集）→ 端内 classifyFailureKind 三分类
+    if (sql.includes('"triageCategory"')) return Promise.resolve(agentFailedRows)
     if (sql.includes('AS "n"')) return Promise.resolve(aggRows)
     if (sql.includes('LIMIT 1')) return Promise.resolve(sniffHit ? [{ one: 1 }] : [])
     return Promise.resolve(fallbackRows)
@@ -73,6 +98,11 @@ describe('skill-runtime-contract.service', () => {
     jest.clearAllMocks()
     aggRows = []
     fallbackRows = []
+    agentFailedRows = []
+    promptExcludedRows = []
+    mockUsersFindMany.mockResolvedValue([
+      { id: 'user-nonvirtual', email: 'real@wenflow.local', name: 'real', isVirtualLearner: false },
+    ])
     sniffHit = false
     installRawQueryRouter()
     __clearMetadataSkillIdSniffForTests()
@@ -179,7 +209,7 @@ describe('skill-runtime-contract.service', () => {
       })
     )
     // 聚合 SQL 走 agentId 精确 IN（同一 skill 至多两分组），不带 metadata 取出
-    const aggCall = mockAgentQueryRaw.mock.calls.find((c: any) => String(c[0].join('?')).includes('AS "n"'))
+    const aggCall = mockAgentQueryRaw.mock.calls.find((c) => String(c[0].join('?')).includes('AS "n"'))
     expect(String(aggCall?.[0]?.join('?'))).toContain('GROUP BY')
     expect(String(aggCall?.[0]?.join('?'))).not.toContain('json_extract')
   })
@@ -238,7 +268,7 @@ describe('skill-runtime-contract.service', () => {
       })
     )
     // 嗅探与兜底都走过 $queryRaw：一次 LIMIT 1 嗅探 + 一次明细兜底
-    const sqls = mockAgentQueryRaw.mock.calls.map((c: any) => String(c[0].join('?')))
+    const sqls = mockAgentQueryRaw.mock.calls.map((c) => String(c[0].join('?')))
     expect(sqls.some((s: string) => s.includes('LIMIT 1'))).toBe(true)
     expect(sqls.some((s: string) => s.includes('json_extract'))).toBe(true)
   })
@@ -250,7 +280,7 @@ describe('skill-runtime-contract.service', () => {
     const map = await getUnifiedSkillStats(['path-planning'], '7d')
 
     expect(map.get('path-planning')?.callCount).toBe(0)
-    const sqls = mockAgentQueryRaw.mock.calls.map((c: any) => String(c[0].join('?')))
+    const sqls = mockAgentQueryRaw.mock.calls.map((c) => String(c[0].join('?')))
     expect(sqls.some((s: string) => s.includes('LIMIT 1'))).toBe(true)
     expect(sqls.some((s: string) => s.includes('json_extract'))).toBe(false)
   })
@@ -341,27 +371,81 @@ describe('skill-runtime-contract.service', () => {
     expect(effective.reliability.logicalRetrySource).toBe('skill-override')
   })
 
-  /* #177：展示用成功率口径剔除上游/基础设施失败与调用方取消（与 executor 同口径）。 */
-  it('成功率口径带上游失败剔除条件：prompt groupBy where + agent 聚合 SQL', async () => {
+  /* #177 / R18：展示用成功率口径剔除上游/基础设施失败与调用方取消（与 executor / 总览同口径）。 */
+  it('R18 账号范围：agent 聚合/失败明细 SQL 与 prompt where 都限定非虚拟账号（与总览 Top5 同源）', async () => {
     mockPromptGroupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
     aggRows = []
-
     await getUnifiedSkillStats(['label-generator'], 'all')
 
-    // prompt_call_logs：where 带 NOT(失败 且 errorCode 属上游码/调用方取消)
-    const promptWhere = JSON.stringify(mockPromptGroupBy.mock.calls[0][0].where)
-    expect(promptWhere).toContain('RETRY_BUDGET_EXHAUSTED')
-    expect(promptWhere).toContain('CALLER_ABORTED')
+    // prompt_call_logs：仍按 errorCode 剔除，且限定非虚拟账号
+    const promptWhere = mockPromptGroupBy.mock.calls[0][0].where
+    expect(JSON.stringify(promptWhere)).toContain('RETRY_BUDGET_EXHAUSTED')
+    expect(JSON.stringify(promptWhere)).toContain('CALLER_ABORTED')
+    expect(promptWhere.userId).toEqual({ in: ['user-nonvirtual'] })
 
-    // agent_call_logs：前缀聚合 SQL 内联同口径剔除谓词——按 category 判（单一真源），
-    // errorCode 分支仅在 errorCategory 为空（skill 层旧行）时回退，避免把 category='protocol'
-    // 的真实失败静默化（TRUNCATED_EMPTY_OUTPUT 反复重试 → RETRY_BUDGET_EXHAUSTED）。
-    const aggCall = mockAgentQueryRaw.mock.calls.find((c: any) => String(c[0]?.join?.('?')).includes('AS "n"'))
-    const aggSql = JSON.stringify(aggCall?.slice(1))
-    expect(aggSql).toContain('errorCategory')
-    expect(aggSql).toContain('IS NULL')
-    expect(aggSql).toContain('provider_http')
-    expect(aggSql).toContain('RETRY_BUDGET_EXHAUSTED')
+    // agent_call_logs：聚合 SQL 与失败明细 SQL 都带 userId IN（非虚拟清单）
+    const aggCall = mockAgentQueryRaw.mock.calls.find((c) => String(c[0]?.join?.('?')).includes('AS "n"'))
+    const failedCall = mockAgentQueryRaw.mock.calls.find((c) => String(c[0]?.join?.('?')).includes('triageCategory'))
+    // 嵌套的 Prisma.sql 片段（userInSql）在 values 里，整体序列化后断言
+    expect(JSON.stringify(aggCall)).toContain('userId')
+    expect(JSON.stringify(failedCall)).toContain('userId')
+    expect(JSON.stringify(failedCall)).toContain('success')
+  })
+
+  /* R18 跨页口径统一：Skill 目录/详情改与总览同一个 classifyFailureKind（errorCategory 优先，
+     空时回退 error 文本/triage 启发式）。此前 SQL 只看 errorCategory→errorCode，导致：
+     - goal-conversation 12 条 SKILL_EXECUTION_FAILED + error='API request canceled' 被总览判
+       caller_abort、被目录算有效失败；
+     - profile-learning-predict 22 条 SKILL_TIMEOUT 被总览判上游 provider_timeout、被目录算有效失败。 */
+  it('R18 失败三分类与总览同源：error 文本 cancel→中止，SKILL_TIMEOUT→上游，category=protocol 仍算有效失败', async () => {
+    mockPromptGroupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    aggRows = [
+      { agentId: 'skill:goal-conversation', success: 1, n: 10, durSum: 1000, lastAt: '2026-12-20T00:00:00.000Z' },
+      { agentId: 'skill:goal-conversation', success: 0, n: 3, durSum: 300, lastAt: '2026-12-20T00:00:00.000Z' },
+      { agentId: 'skill:profile-learning-predict', success: 1, n: 5, durSum: 500, lastAt: '2026-12-20T00:00:00.000Z' },
+      { agentId: 'skill:profile-learning-predict', success: 0, n: 4, durSum: 400, lastAt: '2026-12-20T00:00:00.000Z' },
+    ]
+    agentFailedRows = [
+      // goal-conversation：2 条文本 cancel → caller_abort；1 条无信号的 SKILL_EXECUTION_FAILED → 有效失败
+      { agentId: 'skill:goal-conversation', errorCategory: null, errorCode: 'SKILL_EXECUTION_FAILED', error: 'API request canceled', triageCategory: null, durationMs: 100 },
+      { agentId: 'skill:goal-conversation', errorCategory: null, errorCode: 'SKILL_EXECUTION_FAILED', error: 'API request canceled', triageCategory: null, durationMs: 100 },
+      { agentId: 'skill:goal-conversation', errorCategory: null, errorCode: 'SKILL_EXECUTION_FAILED', error: 'structured output missing field', triageCategory: null, durationMs: 100 },
+      // profile-learning-predict：2 条 SKILL_TIMEOUT → 上游 provider_timeout；1 条 protocol 有效失败；1 条文本 cancel → 中止
+      { agentId: 'skill:profile-learning-predict', errorCategory: null, errorCode: 'SKILL_TIMEOUT', error: 'Skill profile-learning-predict exceeded 15000ms timeout', triageCategory: null, durationMs: 100 },
+      { agentId: 'skill:profile-learning-predict', errorCategory: null, errorCode: 'SKILL_TIMEOUT', error: 'Skill profile-learning-predict exceeded 15000ms timeout', triageCategory: null, durationMs: 100 },
+      { agentId: 'skill:profile-learning-predict', errorCategory: 'protocol', errorCode: 'RETRY_BUDGET_EXHAUSTED', error: 'bad json', triageCategory: null, durationMs: 100 },
+      { agentId: 'skill:profile-learning-predict', errorCategory: null, errorCode: 'SKILL_EXECUTION_FAILED', error: 'client canceled', triageCategory: null, durationMs: 100 },
+    ]
+
+    const map = await getUnifiedSkillStats(['goal-conversation', 'profile-learning-predict'], '7d')
+    const goal = map.get('goal-conversation')!
+    const predict = map.get('profile-learning-predict')!
+
+    // goal：原始 13 = 有效 11（10 成功 + 1 有效失败）+ 中止 2
+    expect(goal.callCount).toBe(11)
+    expect(goal.successCount).toBe(10)
+    expect(goal.failureCount).toBe(1)
+    expect(goal.excludedCallerAbort).toBe(2)
+    expect(goal.excludedUpstream).toBe(0)
+    expect(goal.callCount + goal.excludedCallerAbort + goal.excludedUpstream).toBe(13)
+
+    // predict：原始 9 = 有效 6（5 成功 + 1 有效失败）+ 中止 1 + 上游 2
+    expect(predict.callCount).toBe(6)
+    expect(predict.successCount).toBe(5)
+    expect(predict.failureCount).toBe(1)
+    expect(predict.excludedCallerAbort).toBe(1)
+    expect(predict.excludedUpstream).toBe(2)
+    expect(predict.callCount + predict.excludedCallerAbort + predict.excludedUpstream).toBe(9)
+    expect(predict.successRate).toBe(83.3)
+  })
+
+  it('R18 窗口：近 7 天与总览同为本地 7 个自然日桶（recentDaysStart），24h 仍滚动', () => {
+    const since7d = rangeToSince('7d')!.getTime()
+    const expected = recentDaysStart(7).getTime()
+    expect(Math.abs(since7d - expected)).toBeLessThan(1000)
+    const since24h = rangeToSince('24h')!.getTime()
+    expect(Math.abs(Date.now() - 24 * 3600_000 - since24h)).toBeLessThan(1000)
+    expect(rangeToSince('all')).toBeNull()
   })
 
   /* 2026-11-08 试跑页「填入示例输入」：取最近一次成功真实调用的载荷。 */
@@ -397,6 +481,32 @@ describe('skill-runtime-contract.service', () => {
       expect(await getSkillSampleInput('path-task-design')).toBeNull()
     })
 
+    it('正常体量成功载荷被 __slim 后，回退到 admin_audit_logs 的成功试跑 requestJson', async () => {
+      mockPromptFindMany.mockResolvedValue([
+        { userPayload: '{"__slim":true,"bytes":32554,"sha256":"abc"}', createdAt: new Date() },
+      ])
+      mockAdminAuditFindMany.mockResolvedValue([
+        { requestJson: '{"messages":[{"role":"assistant","content":"真实试跑"}],"scenario":{"title":"trial"}}', createdAt: new Date('2026-12-19') },
+      ])
+      const sample = await getSkillSampleInput('teaching-turn')
+      expect(sample?.origin).toBe('real-call')
+      expect(JSON.parse(sample!.json)).toEqual({ messages: [{ role: 'assistant', content: '真实试跑' }], scenario: { title: 'trial' } })
+      const where = mockAdminAuditFindMany.mock.calls[0][0].where
+      expect(where).toMatchObject({ success: true, method: 'POST', targetId: 'teaching-turn' })
+      expect(where.action.contains).toContain('/prompts/skills/teaching-turn/test')
+    })
+
+    it('审计回退同样按输入契约形状校验：demo 形状/非法 JSON 跳过，成功则用同 Skill 的试跑输入', async () => {
+      mockPromptFindMany.mockResolvedValue([])
+      mockAdminAuditFindMany.mockResolvedValue([
+        { requestJson: '{"seed":true,"step":1}', createdAt: new Date('2026-12-18') },
+        { requestJson: 'not json', createdAt: new Date('2026-12-17') },
+        { requestJson: '{"messages":[{"role":"user","content":"审计样本"}],"scenario":{"title":"audit"}}', createdAt: new Date('2026-12-16') },
+      ])
+      const sample = await getSkillSampleInput('teaching-turn')
+      expect(JSON.parse(sample!.json)).toEqual({ messages: [{ role: 'user', content: '审计样本' }], scenario: { title: 'audit' } })
+    })
+
     /* 2026-11-09 走查修复：库里存在「演示/探针行」——`seedpcl_*` 把 {"seed":true,"step":N}
        写在 skill:goal-conversation 名下，而该 Skill 的输入契约是 userInput/state/conversationContext。
        此前按「最新一条非瘦身成功行」直接返回，于是「填入示例输入」把仿真参数填进编辑器，
@@ -429,6 +539,92 @@ describe('skill-runtime-contract.service', () => {
 
       const sample = await getSkillSampleInput('no-such-skill-xyz')
       expect(JSON.parse(sample!.json)).toEqual({ whatever: 1 })
+    })
+  })
+
+  /* 2026-12-21 用户反馈「caller_abort 口径分裂：7/2 失败 vs 5/0 失败」：
+     成功率口径继续按 A 方案剔除 caller_abort（不改分母/分子），但同一份 stats 要能
+     说出被剔除了多少条——原始 7 = 有效 5 + 调用方中止 2，Skill 详情/目录据此对账。 */
+  describe('成功率剔除数（原始 = 有效 + 调用方中止 + 上游失败）', () => {
+    it('agent 执行行来源：有效 5 次 / 0 失败 + 剔除 2 条 caller_abort = 原始 7 条', async () => {
+      mockPromptGroupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      aggRows = [
+        { agentId: 'skill:profile-learning-predict', success: 1, n: 5, durSum: 5000, lastAt: '2026-12-20T07:46:15.000Z' },
+      ]
+      aggRows.push({ agentId: 'skill:profile-learning-predict', success: 0, n: 2, durSum: 200, lastAt: '2026-12-20T07:46:15.000Z' })
+      agentFailedRows = [
+        { agentId: 'skill:profile-learning-predict', errorCategory: 'caller_abort', errorCode: 'CALLER_ABORTED', error: 'API request canceled', triageCategory: null, durationMs: 100 },
+        { agentId: 'skill:profile-learning-predict', errorCategory: 'caller_abort', errorCode: 'CALLER_ABORTED', error: 'API request canceled', triageCategory: null, durationMs: 100 },
+      ]
+
+      const map = await getUnifiedSkillStats(['profile-learning-predict'], '24h')
+      const stats = map.get('profile-learning-predict')!
+
+      expect(stats).toEqual(
+        expect.objectContaining({
+          callCount: 5,
+          successCount: 5,
+          failureCount: 0,
+          excludedCallerAbort: 2,
+          excludedUpstream: 0,
+          source: 'agent_call_logs',
+        })
+      )
+      // 原始 7 = 有效 5 + 调用方中止 2（可对账，不把 caller_abort 混进失败）
+      expect(stats.callCount + stats.excludedCallerAbort + stats.excludedUpstream).toBe(7)
+      // 列表接口读的 legacy 映射同样带上剔除数（否则前端拿不到 2 条）
+      expect(toLegacySkillRuntimeStats(stats)).toEqual(
+        expect.objectContaining({ callCount: 5, excludedCallerAbort: 2, excludedUpstream: 0 })
+      )
+    })
+
+    it('prompt 兜底来源：剔除数按同一错误码口径分列，不串到 agent 侧', async () => {
+      mockPromptGroupBy
+        .mockResolvedValueOnce([
+          {
+            agentId: 'skill:goal-conversation',
+            _count: { _all: 5 },
+            _avg: { durationMs: 1000 },
+            _max: { createdAt: new Date('2026-12-20T00:00:00.000Z') },
+          },
+        ])
+        .mockResolvedValueOnce([
+          { agentId: 'skill:goal-conversation', success: true, _count: { _all: 5 } },
+        ])
+      aggRows = []
+      promptExcludedRows = [
+        { agentId: 'skill:goal-conversation', callerAbortN: 2, upstreamN: 1 },
+      ]
+
+      const stats = (await getUnifiedSkillStats(['goal-conversation'], '7d')).get('goal-conversation')!
+
+      expect(stats).toEqual(
+        expect.objectContaining({
+          callCount: 5,
+          failureCount: 0,
+          excludedCallerAbort: 2,
+          excludedUpstream: 1,
+          source: 'prompt_call_logs',
+        })
+      )
+      expect(stats.callCount + stats.excludedCallerAbort + stats.excludedUpstream).toBe(8)
+    })
+
+    it('剔除数只用于对账：successRate / failureCount 语义不变（5 次 0 失败 = 100%）', async () => {
+      mockPromptGroupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      aggRows = [
+        { agentId: 'skill:profile-learning-predict', success: 1, n: 5, durSum: 5000, lastAt: null },
+      ]
+      aggRows.push({ agentId: 'skill:profile-learning-predict', success: 0, n: 2, durSum: 200, lastAt: null })
+      agentFailedRows = [
+        { agentId: 'skill:profile-learning-predict', errorCategory: 'caller_abort', errorCode: 'CALLER_ABORTED', error: 'API request canceled', triageCategory: null, durationMs: 100 },
+        { agentId: 'skill:profile-learning-predict', errorCategory: 'caller_abort', errorCode: 'CALLER_ABORTED', error: 'API request canceled', triageCategory: null, durationMs: 100 },
+      ]
+
+      const stats = (await getUnifiedSkillStats(['profile-learning-predict'], '24h')).get('profile-learning-predict')!
+
+      expect(stats.successRate).toBe(100)
+      expect(stats.failureCount).toBe(0)
     })
   })
 })

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态（对齐 verify-from-zero 先例） */
 /**
  * teaching-turn `figure` 块归一化（2026-09-27 双通道重构 Scope B：位置线图）。
  *
@@ -35,16 +34,105 @@ const basePayload = {
   control: { isCompletionCandidate: false, shouldTriggerPeer: false },
 };
 
-async function runWithFigure(raw: any): Promise<any> {
+interface FigureAxisLike {
+  min: number;
+  max: number;
+  unit?: string | null;
+  [key: string]: unknown;
+}
+
+interface FigureMarkLike {
+  at?: unknown;
+  label: string;
+  dir?: string;
+  [key: string]: unknown;
+}
+
+interface FigureGroupLike {
+  from?: number;
+  to?: number;
+  label?: string;
+  [key: string]: unknown;
+}
+
+interface FigureCellLike {
+  r?: number;
+  c?: number;
+  tone?: string;
+  dots?: unknown;
+  icon: { dots?: unknown };
+  [key: string]: unknown;
+}
+
+interface FigurePanelLike {
+  head?: string;
+  weight?: number;
+  rows: unknown[];
+  nodes: unknown[];
+  [key: string]: unknown;
+}
+
+interface FigureSpecLike {
+  title?: string;
+  unit?: string | null;
+  cells: FigureCellLike[];
+  marks: FigureMarkLike[];
+  rows: Array<{ label?: string; from?: number; to?: number; tone?: string; [key: string]: unknown }>;
+  rowSegments: number[];
+  legend: Array<{ text?: string; fill?: string }>;
+  nodes: Array<{ id?: string; label?: string; [key: string]: unknown }>;
+  edges: Array<{ from?: string; to?: string; label?: string; [key: string]: unknown }>;
+  series: Array<{ form?: string; points?: unknown; [key: string]: unknown }>;
+  guides: Array<{ at?: unknown; label?: string; axis?: string; [key: string]: unknown }>;
+  vectors: unknown[];
+  pieces: unknown[];
+  arrows: unknown[];
+  branches: Array<{ label?: string; items: unknown[]; [key: string]: unknown }>;
+  frames: Array<{ label?: string; items: unknown[]; [key: string]: unknown }>;
+  root: { label?: string };
+  overlap: { items: unknown[] };
+  left: FigurePanelLike;
+  right: FigurePanelLike;
+  delta?: unknown;
+  focus?: unknown;
+  pivotLabel?: unknown;
+  center?: unknown;
+  truncatedFrames?: unknown;
+  [key: string]: unknown;
+}
+
+interface FigureLike {
+  engine?: string;
+  kind?: string;
+  palette?: string;
+  caption?: string | null;
+  why?: string;
+  group?: FigureGroupLike;
+  axis: FigureAxisLike;
+  marks: FigureMarkLike[];
+  spans: Array<{ from?: number; to?: number; label?: string; [key: string]: unknown }>;
+  guides: Array<{ at?: unknown; label?: string; [key: string]: unknown }>;
+  spec: FigureSpecLike;
+  [key: string]: unknown;
+}
+
+interface TeachingOutputLike {
+  figure: FigureLike;
+  [key: string]: unknown;
+}
+
+async function runWithFigure(raw: unknown): Promise<TeachingOutputLike> {
   mockCallPrompt.mockReset();
-  mockCallPrompt.mockImplementation(async (spec: any) => ({
+  mockCallPrompt.mockImplementation(async (spec: {
+    normalizeOutput: (parsed: Record<string, unknown>, input: TeachingTurnInput) => unknown;
+  }) => ({
     success: true,
     output: spec.normalizeOutput({ ...basePayload, figure: raw }, input),
     runtimeEnvelope: null,
     debug: {},
   }));
   const output = await teachingTurnAgentHandler(input);
-  return (output.internal?.ext as any)?.teaching;
+  return ((output.internal?.ext as { teaching?: TeachingOutputLike } | null | undefined)?.teaching) as TeachingOutputLike;
 }
 
 
@@ -65,7 +153,7 @@ describe('teaching-turn figure 归一化（位置线）', () => {
     });
     expect(teaching.figure.engine).toBe('svg');
     expect(teaching.figure.kind).toBe('position-line');
-    expect(teaching.figure.marks.map((m: any) => m.label)).toEqual(['甲', '乙']);
+    expect(teaching.figure.marks.map((m) => m.label)).toEqual(['甲', '乙']);
     expect(teaching.figure.spans[0]).toEqual({ from: 20, to: 60, label: '相距 40 米' });
     expect(teaching.figure.axis.unit).toBe('米');
     expect(teaching.figure.caption).toBe('两人都朝右');
@@ -152,7 +240,7 @@ describe('teaching-turn figure 归一化（位置线）', () => {
       guides: Array.from({ length: 6 }, (_, i) => ({ at: 20 + i, label: `G${i}` })),
     });
     expect(teaching.figure.marks.length).toBeLessThanOrEqual(6);
-    expect(teaching.figure.marks.some((m: any) => m.label.includes('上限'))).toBe(false);
+    expect(teaching.figure.marks.some((m) => m.label.includes('上限'))).toBe(false);
     expect(teaching.figure.guides.length).toBeLessThanOrEqual(4);
 
     const single = await runWithFigure({ marks: [{ at: 42, label: '甲' }] });
@@ -731,7 +819,7 @@ describe('concept-map：概念结构图（2026-10-23 用户定调：要概念可
       },
     });
     expect(ok.figure.kind).toBe('concept-map');
-    expect(ok.figure.spec.nodes.map((n: any) => n.id)).toEqual(['light', 'atp', 'dark']);
+    expect(ok.figure.spec.nodes.map((n) => n.id)).toEqual(['light', 'atp', 'dark']);
     // 2026-11-28 对齐 895ed6fb：无关系名的边不再丢弃——关系名由教学补足，结构线先摆出来
     // （渲染层把无标签边画成裸箭头；同端点边合并时若后到的带名，会回填到结构线上）
     expect(ok.figure.spec.edges).toHaveLength(3);
@@ -798,7 +886,7 @@ describe('split-compare：正误并排对比（2026-10-26 动作诊所）', () =
       },
     });
     expect(out.figure?.kind).toBe('split-compare');
-    const head = String((out.figure?.spec as any).left.head);
+    const head = String(out.figure?.spec.left.head);
     expect(head).toBe('现在完成时 have finished');
   });
 
@@ -1031,7 +1119,7 @@ describe('scrubAnswerBearingFigure（出题轮摘掉图上答案标注）', () =
   };
 
   it('有检查点 → 摘掉「峰/最高/落点」类 marks，曲线数据保留', () => {
-    const out: any = scrubAnswerBearingFigure(figure, true);
+    const out = scrubAnswerBearingFigure(figure, true);
     expect(out.spec.marks).toEqual([{ at: [15, 23], label: '15:00 起点 23' }]);
     expect(out.spec.series[0].points).toEqual([[15, 23], [16, 27]]);
   });

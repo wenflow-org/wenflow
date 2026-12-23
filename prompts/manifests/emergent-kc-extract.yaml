@@ -1,0 +1,26 @@
+version: prompt-lab-manifest/v1
+skillId: emergent-kc-extract
+agentId: skill:emergent-kc-extract
+name: default-skill-emergent-kc-extract
+archetype: extractor
+description: 课堂涌现知识点候选语义抽取与分诊器
+acceptableAgentIds: [skill:emergent-kc-extract]
+publish: { enabled: true, exportTargets: [platform-prompts] }
+promptContract:
+  version: skill-prompt-contract/v2
+  executionMode: llm
+  artifactKind: extraction
+  interactionMode: snapshot
+  input: { transport: json, schemaSource: skill-definition }
+  output: { media: json, schemaSource: runtime-validator, envelope: adapter }
+  context: { envelope: context-envelope/v1, delivery: sidecar }
+  failurePolicy: blocking
+runtimeContract:
+  version: prompt-runtime-contract/v1
+  contextMode: snapshot-context
+  businessState: { domain: emergent-kc-extract, phases: [extracted], defaultPhase: extracted, terminalPhases: [extracted], statusValues: [succeeded, partial, blocked, failed] }
+  contextUpdate: { mode: none, stateOwner: none }
+  outputEnvelope: adapter
+ownership: { tier: production, visibility: internal }
+tags: [core-skill, extractor, teaching, emergent-kc, v4]
+notes: 课堂涌现候选的语义抽取 + 分诊（契约外/非复述的新理解与开放问题）。handler-only 直调型：调用方 = captureEmergentKcCandidatesForSession → emergent-kc-semantic.ts 的 extractEmergentKcCandidatesSemantically 用 callPrompt 直调（不进 skillHandlers / v4-aux 派发表）；模型只给候选与语义标注（relation/novelty/relevance/anchorKc/confidence/rationale），服务端逐条核验 quote/evidenceMessageId（防幻觉）、枚举白名单、anchorKc 与长度并做归一 label 去重、confidence 排序、maxCandidates 截断；模型失败时由调用方回退确定性兜底（仅可用性兜底）；无 DB 直读。

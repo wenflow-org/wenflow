@@ -39,6 +39,10 @@ jobs:
           cache-dependency-path: |
             backend/package-lock.json
             frontend/package-lock.json
+            packages/contracts/package-lock.json
+      - name: Install contracts dependencies
+        run: npm ci
+        working-directory: packages/contracts
       - name: Install backend dependencies
         run: npm ci
         working-directory: backend
@@ -52,6 +56,33 @@ jobs:
         run: npm run security:scan:history
       - name: Run quality checks
         run: npm run check:quality
+
+  # 全新部署门禁（2026-12-13）：本地健康中心绿可能只是历史库攒出来的。
+  # 这里从空库迁移 + 冷启动，断言健康中心 0 异常、四向对账 0 缺口、有技能达到 live。
+  fresh-deploy-health:
+    name: Fresh deploy (health center)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            packages/contracts/package-lock.json
+      - name: Install contracts dependencies
+        run: npm ci
+        working-directory: packages/contracts
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+      - name: Generate Prisma clients
+        run: npm run prisma:generate
+        working-directory: backend
+      - name: Boot empty DB and assert health center is green
+        run: npm run health:fresh
 
   # ── Tests 重构（2026-11-10 内存账单）：原单 job `jest --runInBand --coverage` 把 772 套件
   #    塞进一个进程，插桩内存随套件线性累积，4GB 默认堆必爆（run#488 实证），6GB 只是把
@@ -72,7 +103,12 @@ jobs:
         with:
           node-version: 22.23.4
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: |
+            backend/package-lock.json
+            packages/contracts/package-lock.json
+      - name: Install contracts dependencies
+        run: npm ci
+        working-directory: packages/contracts
       - name: Install backend dependencies
         run: npm ci
         working-directory: backend
@@ -110,7 +146,12 @@ jobs:
         with:
           node-version: 22.23.4
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: |
+            backend/package-lock.json
+            packages/contracts/package-lock.json
+      - name: Install contracts dependencies
+        run: npm ci
+        working-directory: packages/contracts
       - name: Install backend dependencies
         run: npm ci
         working-directory: backend
@@ -163,7 +204,12 @@ jobs:
         with:
           node-version: 22.23.4
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: |
+            backend/package-lock.json
+            packages/contracts/package-lock.json
+      - name: Install contracts dependencies
+        run: npm ci
+        working-directory: packages/contracts
       - name: Install backend dependencies
         run: npm ci
         working-directory: backend
@@ -198,6 +244,10 @@ jobs:
           cache-dependency-path: |
             backend/package-lock.json
             frontend/package-lock.json
+            packages/contracts/package-lock.json
+      - name: Install contracts dependencies
+        run: npm ci
+        working-directory: packages/contracts
       - name: Install backend dependencies
         run: npm ci
         working-directory: backend

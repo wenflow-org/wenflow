@@ -208,7 +208,7 @@ function onClearKeydown(e: KeyboardEvent) {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: transparent;
   color: var(--mk-pill-active-fg);
   cursor: pointer;
@@ -220,7 +220,7 @@ function onClearKeydown(e: KeyboardEvent) {
   position: absolute;
   inset: 4px;
   z-index: -1;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: transparent;
 }
 .afs__clear:hover::before {
@@ -238,7 +238,7 @@ function onClearKeydown(e: KeyboardEvent) {
   gap: var(--wf-space-3);
   padding: 8px 10px;
   white-space: normal;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
 }
 .afs__opt.is-active {
   background: var(--mk-btn-hover-bg);
@@ -304,9 +304,11 @@ function onClearKeydown(e: KeyboardEvent) {
 .afs__opt.is-selected .afs__count {
   color: var(--mk-blue-text);
 }
-/* 0 命中项整行退暗：运营一眼看出今天没有这一档，不用点开再发现空表。 */
-.afs__opt--zero { opacity: 0.45; }
-.afs__opt--zero.is-active { opacity: 0.7; }
+/* 0 命中项整行退暗：运营一眼看出今天没有这一档，不用点开再发现空表。
+   2026-12-13 对比度复核：.45 把仍可点选的选项文字压到 2.66:1，改为 .72（≈5.5:1）；
+   键盘 active 项再抬到 .88，焦点位置始终比其余 0 计选项清楚。 */
+.afs__opt--zero { opacity: 0.72; }
+.afs__opt--zero.is-active { opacity: 0.88; }
 
 /* 分组细线：画在行内，不占额外 DOM 节点，键盘 activeIndex 不受影响。 */
 .afs__opt--divider {

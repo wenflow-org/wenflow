@@ -25,7 +25,12 @@ const mockRegisterAlias = jest.fn()
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: (() => {
-    const client: any = {
+    interface MockDbClient {
+      memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; updateMany: jest.Mock; create: jest.Mock };
+      learner_evidence: { findMany: jest.Mock; create: jest.Mock; createMany: jest.Mock };
+      $transaction?: (fn: (client: MockDbClient) => unknown) => unknown;
+    }
+    const client: MockDbClient = {
       memory_traces: { findUnique: mockFindUnique, upsert: mockUpsert, updateMany: mockUpdateMany, create: mockCreate },
       learner_evidence: {
         findMany: mockEvidenceFindMany,
@@ -33,14 +38,14 @@ jest.mock('../../../config/database', () => ({
         createMany: mockEvidenceCreateMany,
       },
     };
-    client.$transaction = (fn: any) => fn(client);
+    client.$transaction = (fn: (client: MockDbClient) => unknown) => fn(client);
     return client;
   })(),
 }))
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
-jest.mock('../../virtual-lab/simulation-clock-context', () => ({
+jest.mock('../../../core/clock', () => ({
   simulatedNowOr: () => new Date('2026-10-19T10:00:00.000Z'),
 }))
 jest.mock('../../../services/learner/concept-registry.service', () => ({

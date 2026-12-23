@@ -16,6 +16,7 @@ import { executeSkill } from '../../../skills';
 import { recordKcMappingDegradation } from './kc-mapping-degradation';
 import { runWithPathGenerationContext } from './generation-request-context';
 import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
+import { applyTruthCardAcceptanceToStageOutputs } from './truth-card-acceptance';
 import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import {
   applyGranularityBoundsToHints,
@@ -25,6 +26,7 @@ import {
   orderStageTasksByTopology,
   remapStageTaskReferences,
   repairForwardReferences,
+  type PlanningHints,
 } from '../path-planning-hints';
 import {
   appendDescriptionNote,
@@ -43,7 +45,7 @@ import {
 } from './stage-material-supplement';
 import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
 import { buildAnchorGoalNote } from './school-anchor-goal';
-import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
+import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, extractExistingKcsFromTemplate, type KcAnnotation } from './kc-annotation';
 import { assembleStageDesignerChannels } from '../../field-dispatcher';
 import { extractPromptMaterials, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
 import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
@@ -70,7 +72,7 @@ import {
   resolvePersistedNormalizedInput,
   resolveTaskConcept,
 } from '../learning.helpers';
-import type { GeneratePathData } from '../learning.types';
+import type { GeneratePathData, PathSceneFramingNormalizedInput } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
@@ -89,6 +91,60 @@ import {
 import { listEmptyMilestoneIds } from './retry-policy';
 
 /**
+ * 落地输入的形状：定帧/持久化链路会在基础 normalizedInput 上带出 planningHints、
+ * schoolAnchor 与 confirmedProposal 的原始 scopeSize 字段（见 path-planning-hints.framing）。
+ */
+type StageNormalizedInput = Omit<PathSceneFramingNormalizedInput, 'planningHints' | 'confirmedProposal' | 'successCriteria'> & {
+  planningHints?: PlanningHints | null;
+  schoolAnchor?: PathSchoolAnchor | null;
+  successCriteria?: PathSceneFramingNormalizedInput['successCriteria'] | null;
+  confirmedProposal?: (NonNullable<PathSceneFramingNormalizedInput['confirmedProposal']> & {
+    scopeSizeRaw?: unknown;
+    scope_size?: unknown;
+  }) | null;
+};
+
+/** 逐阶段 hints：在全局 planningHints 上追加阶段锚与阶段分钟预算。 */
+type StagePlanningHints = PlanningHints & {
+  stageMinutesBudget?: number;
+};
+
+/** LLM 阶段任务输出（动态 JSON）：仅声明本文件消费的字段，其余字段透传。 */
+interface StageDesignTask {
+  taskKey?: string;
+  title: string;
+  type?: string;
+  linkedConcept?: string | null;
+  knowledgeType?: string | null;
+  cognitiveLevel?: string | null;
+  description?: string | null;
+  acceptanceHint?: string | null;
+  [key: string]: unknown;
+}
+
+/** scopePrerequisiteTreeToStage 的返回形状：原树字段透传 + 收窄后的三个概念数组。 */
+export interface StagePrerequisiteTreeScope {
+  unknownConcepts: unknown[];
+  knownConcepts: unknown[];
+  gapChain: unknown[];
+  [key: string]: unknown;
+}
+
+/** 提取抛掷值的 message（保持 `error?.message || String(error)` 的口径）。 */
+function readThrownErrorMessage(error: unknown): string {
+  const isObjectish = error !== null && (typeof error === 'object' || typeof error === 'function');
+  const message = isObjectish ? (error as { message?: unknown }).message : undefined;
+  return message ? String(message) : String(error);
+}
+
+/** 等价于 `error?.message?.includes(fragment)`，仅对字符串 message 生效。 */
+function thrownErrorMessageIncludes(error: unknown, fragment: string): boolean {
+  const isObjectish = error !== null && (typeof error === 'object' || typeof error === 'function');
+  const message = isObjectish ? (error as { message?: unknown }).message : undefined;
+  return typeof message === 'string' && message.includes(fragment);
+}
+
+/**
  * 只保留**本阶段文本里真实出现**的前置概念（2026-11-24 KC 跨阶段偷跑第二刀）。
  *
  * 为什么需要：path-kc-mapping 的规则要求「prerequisiteTree.unknownConcepts 每个前置概念
@@ -99,7 +155,9 @@ import { listEmptyMilestoneIds } from './retry-policy';
  * 口径：当前阶段 milestone 的 title/description/goal + 本阶段全部任务标题/描述/验收里
  * 出现过的概念才保留；一个都没命中就整棵不发（prerequisiteTree 本就是可选输入）。
  */
-export function scopePrerequisiteTreeToStage(tree: any, stageText: string): any | null {
+export function scopePrerequisiteTreeToStage(tree: null | undefined, stageText: string): null;
+export function scopePrerequisiteTreeToStage(tree: unknown, stageText: string): StagePrerequisiteTreeScope;
+export function scopePrerequisiteTreeToStage(tree: unknown, stageText: string): StagePrerequisiteTreeScope | null {
   if (!tree) return null;
   const text = String(stageText || '');
   const relevant = (value: unknown): boolean => {
@@ -112,14 +170,18 @@ export function scopePrerequisiteTreeToStage(tree: any, stageText: string): any 
       .filter((part) => part.length >= 3)
       .some((part) => text.includes(part));
   };
-  const unknownConcepts = (Array.isArray(tree.unknownConcepts) ? tree.unknownConcepts : [])
-    .filter((item: any) => relevant(item?.concept) || relevant(item?.note));
-  const knownConcepts = (Array.isArray(tree.knownConcepts) ? tree.knownConcepts : [])
-    .filter((item: any) => relevant(item));
-  const gapChain = (Array.isArray(tree.gapChain) ? tree.gapChain : [])
-    .filter((item: any) => relevant(item));
+  const treeRecord = tree as Record<string, unknown>;
+  const rawUnknownConcepts: unknown[] = Array.isArray(treeRecord.unknownConcepts) ? treeRecord.unknownConcepts : [];
+  const rawKnownConcepts: unknown[] = Array.isArray(treeRecord.knownConcepts) ? treeRecord.knownConcepts : [];
+  const rawGapChain: unknown[] = Array.isArray(treeRecord.gapChain) ? treeRecord.gapChain : [];
+  const unknownConcepts = rawUnknownConcepts.filter((item: unknown) => {
+    const record = item && typeof item === 'object' ? item as Record<string, unknown> : null;
+    return relevant(record?.concept) || relevant(record?.note);
+  });
+  const knownConcepts = rawKnownConcepts.filter((item: unknown) => relevant(item));
+  const gapChain = rawGapChain.filter((item: unknown) => relevant(item));
   if (!unknownConcepts.length && !knownConcepts.length && !gapChain.length) return null;
-  return { ...tree, unknownConcepts, knownConcepts, gapChain };
+  return { ...treeRecord, unknownConcepts, knownConcepts, gapChain };
 }
 
 /** 只依赖 deleteMany 的最小客户端面（便于单测注入假实现） */
@@ -150,10 +212,11 @@ export async function pruneSupersededStageItems(
   options: { appendOnly?: boolean } = {},
 ): Promise<number> {
   if (options.appendOnly) return 0;
-  const result: any = await client.path_generation_stage_items.deleteMany({
+  const result = await client.path_generation_stage_items.deleteMany({
     where: { run: { learningPathId: pathId }, runId: { not: runId } },
   });
-  return Number(result?.count) || 0;
+  const count = result && typeof result === 'object' ? (result as { count?: unknown }).count : undefined;
+  return Number(count) || 0;
 }
 
 import { detectUnjudgeableAcceptance, type UnjudgeableAcceptanceViolation } from './stage-acceptance-guard';
@@ -163,13 +226,20 @@ export { detectUnjudgeableAcceptance, type UnjudgeableAcceptanceViolation } from
  * 规划层实际引用的资料 id 集合（milestone.materialRefs 的并集）。
  * 这是资料相关性的**代码证据**：只看规划是否真的引用了它，不做学科/关键词判断。
  */
-export function collectPlanningMaterialIds(template: any): Set<string> {
+export function collectPlanningMaterialIds(template: unknown): Set<string> {
   const ids = new Set<string>();
-  const milestones = Array.isArray(template?.suggestedMilestones) ? template.suggestedMilestones : [];
+  const templateLike = template as { suggestedMilestones?: unknown } | null | undefined;
+  const milestones: unknown[] = Array.isArray(templateLike?.suggestedMilestones)
+    ? templateLike.suggestedMilestones as unknown[]
+    : [];
   for (const milestone of milestones) {
-    const refs = Array.isArray(milestone?.materialRefs) ? milestone.materialRefs : [];
+    const milestoneLike = milestone as { materialRefs?: unknown } | null | undefined;
+    const refs: unknown[] = Array.isArray(milestoneLike?.materialRefs)
+      ? milestoneLike.materialRefs as unknown[]
+      : [];
     for (const ref of refs) {
-      const id = typeof ref?.materialId === 'string' ? ref.materialId.trim() : '';
+      const refLike = ref as { materialId?: unknown } | null | undefined;
+      const id = typeof refLike?.materialId === 'string' ? refLike.materialId.trim() : '';
       if (id) ids.add(id);
     }
   }
@@ -181,16 +251,18 @@ export function collectPlanningMaterialIds(template: any): Set<string> {
  * 规划零引用 = 这份资料没有被路径使用（例如附件与目标学科无关）→ 下游不再注入。
  * 物理教材路径的规划逐阶段引用了 s-4..s-10，因此不受影响；经济/英语路径规划零引用 → 清空。
  */
-export function applyPlanningMaterialScope(normalizedInput: any, template: any): void {
-  const materials = normalizedInput?.resources?.materials;
+export function applyPlanningMaterialScope(normalizedInput: unknown, template: unknown): void {
+  const input = normalizedInput as { resources?: { materials?: unknown[] } } | null | undefined;
+  const materials = input?.resources?.materials;
   if (!Array.isArray(materials) || materials.length === 0) return;
   const referenced = collectPlanningMaterialIds(template);
-  const kept = materials.filter((item: any) => {
-    const id = typeof item?.pack?.materialId === 'string' ? item.pack.materialId.trim() : '';
+  const kept = materials.filter((item: unknown) => {
+    const itemLike = item as { pack?: { materialId?: unknown } } | null | undefined;
+    const id = typeof itemLike?.pack?.materialId === 'string' ? itemLike.pack.materialId.trim() : '';
     return !!id && referenced.has(id);
   });
   if (kept.length === materials.length) return;
-  normalizedInput.resources.materials = kept;
+  input!.resources!.materials = kept;
   logger.info('[stage-enrichment] 资料按规划引用收口', {
     before: materials.length,
     after: kept.length,
@@ -202,7 +274,7 @@ export async function enrichLearningPathWithAnderson(
   pathId: string,
   runId: string,
   data: GeneratePathData,
-  analysis: any,
+  analysis: unknown,
   options: {
     appendOnly?: boolean;
     /** 渐进式（批次 D）：restrict 到指定阶段（stage N 完成后只设计 N+1）；
@@ -223,6 +295,31 @@ export async function enrichLearningPathWithAnderson(
     { userId: data.userId, pathId, sourceConversationId: data.sourceConversationId },
     () => enrichLearningPathWithAndersonInner(pathId, runId, data, analysis, options)
   );
+}
+
+/**
+ * P1-1：渐进/追加 Stage 2+ 的 path-kc-mapping 入参组装。
+ * 从最新模板的既有 kcAnnotation 提取前序阶段已建 KC（kcId/name/taxonomy）并随输入下发，
+ * 让 prompt 的 existingKcs 复用规则生效，避免跨阶段等价能力被重造新 kcId、
+ * 或模型回显前序 kcId 时被 coerceKcMapperParsed 当成悬空引用裁掉。
+ */
+export function buildStageKcMappingInput(params: {
+  cognitiveCore: unknown;
+  milestones: unknown[];
+  subtasks: unknown[];
+  prerequisiteTree: unknown;
+  template: unknown;
+}): Record<string, unknown> {
+  const existingKcs = extractExistingKcsFromTemplate(
+    params.template as Parameters<typeof extractExistingKcsFromTemplate>[0]
+  );
+  return {
+    cognitiveCore: params.cognitiveCore,
+    milestones: params.milestones,
+    subtasks: params.subtasks,
+    prerequisiteTree: params.prerequisiteTree,
+    ...(existingKcs.length > 0 ? { existingKcs } : {}),
+  };
 }
 
 /**
@@ -247,7 +344,7 @@ async function enrichLearningPathWithAndersonInner(
   pathId: string,
   runId: string,
   data: GeneratePathData,
-  analysis: any,
+  analysis: unknown,
   options: {
     appendOnly?: boolean;
     /**
@@ -365,9 +462,9 @@ async function enrichLearningPathWithAndersonInner(
     const sceneFraming = parsedTemplate?.sceneFraming && typeof parsedTemplate.sceneFraming === 'object'
       ? parsedTemplate.sceneFraming
       : null;
-    const normalizedInput = getSceneFramingNormalizedInput(sceneFraming)
+    const normalizedInput = (getSceneFramingNormalizedInput(sceneFraming)
       || resolvePersistedNormalizedInput(parsedTemplate)
-      || null;
+      || null) as unknown as StageNormalizedInput | null;
     // 资料按 path-planning 的实际引用收口（2026-11-25）：规划层对每个里程碑给出的
     // materialRefs 是「这份资料确实被用到了」的唯一证据。规划零引用的资料不得进任务层——
     // 否则上游文案写着「附件与目标无关」，下游仍会把它的章节硬绑到每节课（经济/英语实跑）。
@@ -376,18 +473,18 @@ async function enrichLearningPathWithAndersonInner(
     // planning 阶段，旧会话续聊 / 缓存 analysis 的 hints 可能早于 scope_size 前缀链路落地，
     // 1.2h/6h 帽从未生效过。这里按 confirmedProposal.scopeSizeRaw（落库原文，见
     // buildFramedNormalizedInput）对既有 hints 再钳一次——只钳上界，与 planning 同一套规则。
-    if (normalizedInput && (normalizedInput as any).planningHints) {
-      const scopeSizeRaw = (normalizedInput as any).confirmedProposal?.scopeSizeRaw
-        ?? (normalizedInput as any).confirmedProposal?.scope_size
+    if (normalizedInput && normalizedInput.planningHints) {
+      const scopeSizeRaw = normalizedInput.confirmedProposal?.scopeSizeRaw
+        ?? normalizedInput.confirmedProposal?.scope_size
         ?? null;
-      const beforeHints = (normalizedInput as any).planningHints;
+      const beforeHints = normalizedInput.planningHints;
       const afterHints = applyGranularityBoundsToHints(
         beforeHints,
         scopeSizeRaw,
         allMilestones.length,
       );
       if (afterHints && afterHints !== beforeHints) {
-        (normalizedInput as any).planningHints = afterHints;
+        normalizedInput.planningHints = afterHints;
         // 2026-12-05：这里此前只要进函数就报「生效」——`applyGranularityBoundsToHints` 恒返回
         // 新对象（`{...hints}`），所以 `afterHints !== beforeHints` 永远为真，329 条路径、
         // 377 条日志里大量其实一个字段都没变。日志说「生效」而实际零改动，会让人误判
@@ -421,15 +518,16 @@ async function enrichLearningPathWithAndersonInner(
     const oneSittingPath = Number.isFinite(Number(learningPath.estimatedHours))
       && Number(learningPath.estimatedHours) > 0
       && Number(learningPath.estimatedHours) <= ONE_SITTING_MAX_HOURS;
-    if (oneSittingPath && normalizedInput && (normalizedInput as any).planningHints) {
-      const before = (normalizedInput as any).planningHints;
-      (normalizedInput as any).planningHints = clampHintsToOneSitting(before);
+    if (oneSittingPath && normalizedInput && normalizedInput.planningHints) {
+      const before = normalizedInput.planningHints;
+      const clamped = clampHintsToOneSitting(before);
+      normalizedInput.planningHints = clamped;
       logger.info('[stage-enrichment] 一次性操作：hints 收紧到一节课量级', {
         pathId: learningPath.id,
         estimatedHours: learningPath.estimatedHours,
-        milestoneRange: (normalizedInput as any).planningHints.milestoneRange,
-        subtasksPerStageRange: (normalizedInput as any).planningHints.subtasksPerStageRange,
-        subtaskMinutesRange: (normalizedInput as any).planningHints.subtaskMinutesRange,
+        milestoneRange: clamped.milestoneRange,
+        subtasksPerStageRange: clamped.subtasksPerStageRange,
+        subtaskMinutesRange: clamped.subtaskMinutesRange,
       });
     }
     const stageDesignerBaseInput = {
@@ -439,15 +537,15 @@ async function enrichLearningPathWithAndersonInner(
       // 「每阶段 1-2 个真实交付物」规则因模型看不见终点而执行率低）：把 goal 确认提案的
       // firstDeliverable 与 successCriteria 注入每个阶段的调用——不是只有首阶段规则 52 用它，
       // 后续阶段做中间产出/验收演练时同样需要对着终点校准。
-      firstDeliverable: (normalizedInput as any)?.confirmedProposal?.firstDeliverable || null,
-      successCriteria: (normalizedInput as any)?.successCriteria || null,
+      firstDeliverable: normalizedInput?.confirmedProposal?.firstDeliverable || null,
+      successCriteria: normalizedInput?.successCriteria || null,
       // 资料 → 任务（下游 learn 的第一段）：把附件/联网资料**投影后**交给 path-task-design，
       // 让任务长在资料的具体章节/条目上，而不是只长在里程碑标题上。
       ...(extractPromptMaterials(normalizedInput, STAGE_MATERIAL_LIMITS)
         ? { materials: extractPromptMaterials(normalizedInput, STAGE_MATERIAL_LIMITS) }
         : {}),
     };
-    const stageDesignRawOutputs: Record<string, any> = {};
+    const stageDesignRawOutputs: Record<string, unknown> = {};
     // 资料覆盖审计（2026-10-17）：每阶段「几条引用、覆盖到第几节」。
     // 20 goal 复核发现 cpa/mbsr 的末阶段有资料却零引用，而旧日志只在有引用时输出，
     // 缺口完全不可见。这里落进模板 _generation.materialCoverage，供运维/复算直接读取。
@@ -477,15 +575,15 @@ async function enrichLearningPathWithAndersonInner(
     const stageDesignOutputs: Array<{
       milestoneId: string;
       stageNumber: number;
-      subtasks: any[];
+      subtasks: StageDesignTask[];
     }> = [];
     let designedTaskCount = 0;
 
     // 校内锚（2026-09-30 维度 G 评审 → 用户拍板改 LLM 口径）：锚由 goal-conversation 的
     // understanding.school_anchor（模型自己判断学习者是否身处某套教材/考试体系）经定帧层
     // 透传到这里；非校内学习者该键不出现，path-task-design 行为与原先完全一致。
-    const pathSchoolAnchor = (normalizedInput as any)?.schoolAnchor
-      ? ((normalizedInput as any).schoolAnchor as PathSchoolAnchor)
+    const pathSchoolAnchor = normalizedInput?.schoolAnchor
+      ? normalizedInput.schoolAnchor
       : null;
     let anchorGoalNotes = 0;
     if (pathSchoolAnchor) {
@@ -522,8 +620,8 @@ async function enrichLearningPathWithAndersonInner(
      * 5×10 式等分（真实案例：90h 预算 → 5×10，且单课分钟被扩容块顶穿会话档）。
      * 锚分钟取 targetMinutesPerTask（已被会话档钳过），缺省退分钟上界 / 60。
      */
-    const buildStageHints = (milestone: { estimatedHours: number | null }): any | null => {
-      const baseHints = (normalizedInput as any)?.planningHints || null;
+    const buildStageHints = (milestone: { estimatedHours: number | null }): StagePlanningHints | null => {
+      const baseHints = normalizedInput?.planningHints || null;
       if (!baseHints) return null;
       const stageHours = Number(milestone.estimatedHours);
       if (!Number.isFinite(stageHours) || stageHours <= 0) return { ...baseHints };
@@ -582,7 +680,7 @@ async function enrichLearningPathWithAndersonInner(
       pathId, normalizedInput, stageDesignerPayload: stageSandboxSample,
       kcMapperPayload: {
         subtasks: stageDesignOutputs.flatMap((stage) => stage.subtasks),
-        milestones: learningPath.milestones.map((m: any) => ({ stageNumber: m.stageNumber, title: m.title, coreConcept: m.coreConceptName || m.coreConceptId })),
+        milestones: learningPath.milestones.map((m) => ({ stageNumber: m.stageNumber, title: m.title, coreConcept: m.coreConceptName || m.coreConceptId })),
         prerequisiteTree: parsedTemplate?.cognitiveCore?.prerequisiteTree || parsedTemplate?.cognitiveDesign?.prerequisiteTree || null,
       },
     });
@@ -605,11 +703,13 @@ async function enrichLearningPathWithAndersonInner(
     // subtaskIdByTaskKey 在下方事务内按属性回填真实 subtasks.id（事务重试时清空重建）。
     const subtaskIdByTaskKey = new Map<string, string>();
     for (const stage of stageDesignOutputs) {
-      stage.subtasks.forEach((task: any, index: number) => {
+      stage.subtasks.forEach((task: StageDesignTask, index: number) => {
         if (task && typeof task === 'object') task.taskKey = `task-${stage.stageNumber}-${index}`;
       });
     }
     let kcAnnotation: KcAnnotation | null;
+    /** 本轮 KC 映射落空时用于回退保留的既有标注（progressive/appendOnly 不得清空前序阶段 KC）。 */
+    let preservedKcAnnotation: KcAnnotation | null = (parsedTemplate?.kcAnnotation as KcAnnotation | null) ?? null;
     /** KC 降级原因（2026-12-01）：失败/空输出不再只进日志，随模板落库供学习台/管理端显式提示。 */
     let kcMappingError: string | null = null;
     let graphMaterializeFailed = false;
@@ -627,7 +727,7 @@ async function enrichLearningPathWithAndersonInner(
           description: m.description,
           goal: m.goal,
         })),
-        subtasks: stageDesignOutputs.flatMap((s) => s.subtasks.map((t: any) => ({
+        subtasks: stageDesignOutputs.flatMap((s) => s.subtasks.map((t: StageDesignTask) => ({
           taskKey: t.taskKey,
           title: t.title,
           type: t.type,
@@ -643,7 +743,17 @@ async function enrichLearningPathWithAndersonInner(
         }))),
       };
       let stageKc: KcAnnotation | null = null;
+      // 最新模板（含前序阶段已落库的 kcAnnotation）：既是 existingKcs 的来源，也是本轮合并基底。
+      let latestKcTemplate: ReturnType<typeof parsePathPromptTemplate> = null;
       try {
+        latestKcTemplate = parsePathPromptTemplate(
+          (await prisma.learning_paths.findUnique({
+            where: { id: pathId },
+            select: { aiPromptTemplate: true },
+          }))?.aiPromptTemplate || null
+        );
+        // P1-1：前序阶段的既有标注既用于本次合并，也用于 existingKcs 复用。
+        preservedKcAnnotation = (latestKcTemplate?.kcAnnotation as KcAnnotation | null) ?? preservedKcAnnotation;
         // 2026-11-24：渐进式只把**当前阶段**的 cognitiveCore/milestones 交给 KC 映射。
         // 此前传全路径 cognitiveCore + 全部 milestones，但 subtasks 只有当前阶段 ⇒ 模型被迫给
         // 未来概念造 KC，又受「不得留孤岛」约束，只能硬挂到当前任务上（KC 跨阶段偷跑）。
@@ -657,10 +767,14 @@ async function enrichLearningPathWithAndersonInner(
           if (task.linkedConcept) referencedConcepts.add(String(task.linkedConcept));
         }
         const fullCore = parsedTemplate?.cognitiveCore || parsedTemplate?.cognitiveDesign || null;
-        const scopedConcepts = Array.isArray(fullCore?.coreConcepts)
-          ? fullCore!.coreConcepts.filter((concept: any) => (
-              referencedConcepts.has(String(concept?.id ?? '')) || referencedConcepts.has(String(concept?.name ?? ''))
-            ))
+        const rawCoreConcepts: unknown = fullCore?.coreConcepts;
+        const scopedConcepts = Array.isArray(rawCoreConcepts)
+          ? rawCoreConcepts.filter((concept: unknown) => {
+              const record = concept && typeof concept === 'object'
+                ? concept as { id?: unknown; name?: unknown }
+                : null;
+              return referencedConcepts.has(String(record?.id ?? '')) || referencedConcepts.has(String(record?.name ?? ''));
+            })
           : [];
         const scopedCore = fullCore
           ? { ...fullCore, coreConcepts: scopedConcepts.length ? scopedConcepts : fullCore.coreConcepts }
@@ -677,9 +791,9 @@ async function enrichLearningPathWithAndersonInner(
         // 的「巩固/提取」造 KC，再硬挂到当前任务上（l01 实证：阶段 1 第 3 课挂 kc-2h）。
         // 只保留本阶段文本里真实出现的前置概念；一个都没命中就整棵不发（该输入本就是可选的）。
         const stageScopeText = [
-          ...currentMilestones.flatMap((m: any) => [m.title, m.description, m.goal]),
-          ...kcParams.subtasks.flatMap((t: any) => [t.title]),
-          ...stageDesignOutputs.flatMap((s) => s.subtasks.flatMap((t: any) => [
+          ...currentMilestones.flatMap((m) => [m.title, m.description, m.goal]),
+          ...kcParams.subtasks.flatMap((t) => [t.title]),
+          ...stageDesignOutputs.flatMap((s) => s.subtasks.flatMap((t: StageDesignTask) => [
             t.title,
             t.description,
             t.acceptanceHint,
@@ -691,13 +805,16 @@ async function enrichLearningPathWithAndersonInner(
             || null,
           stageScopeText,
         );
-        const kcResult = await executeSkillWithResult(kcMapperDefinition, {
+        // P1-1：渐进/追加 Stage 2+ 必须把前序阶段已建 KC 清单下发给 path-kc-mapping，
+        // 否则 prompt 的 existingKcs 复用规则永不生效，跨阶段 linkedKCs/prerequisiteKCs 被当悬空裁掉。
+        const kcResult = await executeSkillWithResult(kcMapperDefinition, buildStageKcMappingInput({
           cognitiveCore: scopedCore,
           milestones: currentMilestones,
           subtasks: kcParams.subtasks,
           prerequisiteTree: scopedPrerequisiteTree,
-        });
-        stageKc = kcResult?.success && kcResult?.output ? kcResult.output : null;
+          template: latestKcTemplate,
+        }));
+        stageKc = kcResult?.success && kcResult?.output ? kcResult.output as KcAnnotation : null;
       } catch (kcError) {
         kcMappingError = kcError instanceof Error ? kcError.message : String(kcError);
         logger.warn('[stage-enrichment] 渐进 KC 映射失败（best-effort）', {
@@ -706,14 +823,8 @@ async function enrichLearningPathWithAndersonInner(
         });
       }
       if (stageKc) {
-        const currentTemplate = parsePathPromptTemplate(
-          (await prisma.learning_paths.findUnique({
-            where: { id: pathId },
-            select: { aiPromptTemplate: true },
-          }))?.aiPromptTemplate || null
-        );
         kcAnnotation = mergeKcStageAnnotation(
-          currentTemplate?.kcAnnotation as KcAnnotation | null,
+          latestKcTemplate?.kcAnnotation as KcAnnotation | null,
           learningPath.milestones[0]?.stageNumber ?? 1,
           stageKc
         );
@@ -733,6 +844,9 @@ async function enrichLearningPathWithAndersonInner(
           });
         }
       } else {
+        // P0-3：本阶段映射失败/空输出不得把整条路径的 kcAnnotation 覆写为 null；
+        // 这里保持 null 让降级状态可观测，persist 在 progressive/appendOnly 下回退使用
+        // preservedKcAnnotation（前序阶段已落库标注），避免第 2+ 阶段把前功清空。
         kcAnnotation = null;
         if (!kcMappingError) kcMappingError = 'empty-output';
       }
@@ -748,7 +862,7 @@ async function enrichLearningPathWithAndersonInner(
         description: m.description,
         goal: m.goal,
       })),
-      subtasks: stageDesignOutputs.flatMap((s) => s.subtasks.map((t: any) => ({
+      subtasks: stageDesignOutputs.flatMap((s) => s.subtasks.map((t: StageDesignTask) => ({
         taskKey: t.taskKey,
         title: t.title,
         type: t.type,
@@ -773,9 +887,9 @@ async function enrichLearningPathWithAndersonInner(
     }
 
     // 任务级资料引用收集（key = subtaskId；写进模板 JSON，不新增表列）
-    const materialRefsByTask: Record<string, any[]> = {};
+    const materialRefsByTask: Record<string, unknown[]> = {};
     // 任务级迷思预判收集（key = subtaskId；同 sidecar 模式，2026-09-26 课前注入）
-    const misconceptionHintsByTask: Record<string, any[]> = {};
+    const misconceptionHintsByTask: Record<string, unknown[]> = {};
     // 任务级可调整性收集（key = subtaskId；动态规划，2026-10-17）：
     // 重排/压缩时据此保护核心骨干（core）、优先删减可调整任务（flexible）。
     const adjustabilityByTask: Record<string, 'core' | 'flexible'> = {};
@@ -803,7 +917,7 @@ async function enrichLearningPathWithAndersonInner(
       const names = [
         ...stageDesignOutputs
           .flatMap((s) => s.subtasks)
-          .map((t: any) => {
+          .map((t: StageDesignTask) => {
             const linked = typeof t?.linkedConcept === 'string' ? t.linkedConcept : null;
             const resolved = resolveTaskConcept(linked, pathCognitiveDesign, linked, taskConceptMap);
             return resolved.conceptSource === 'linked-concept' ? resolved.linkedConceptName : null;
@@ -827,8 +941,14 @@ async function enrichLearningPathWithAndersonInner(
       });
     }
 
+    // P1：KC 映射产出 truthCard 后，把 truthCard.criteria 写回任务验收（旧路径无 truthCard 则不动）。
+    const truthCardAcceptance = applyTruthCardAcceptanceToStageOutputs(stageDesignOutputs, kcAnnotation);
+    if (truthCardAcceptance.tasksUpdated > 0) {
+      logger.info('[stage-enrichment] truthCard criteria 已写回任务验收', { pathId, ...truthCardAcceptance });
+    }
+
     ctxState.kcAnnotation = kcAnnotation;
-    await persistStageEnrichmentTx({ pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, existingStageTitles, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignerBaseInput, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, stageTaskSummaries, buildStageHints, triggerSource, startTime, inFlightStageItemIds, ctxState, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis });
+    await persistStageEnrichmentTx({ pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, existingStageTitles, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignerBaseInput, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, stageTaskSummaries, buildStageHints, triggerSource, startTime, inFlightStageItemIds, ctxState, preservedKcAnnotation, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis });
     designedTaskCount = ctxState.designedTaskCount;
     kcAnnotation = ctxState.kcAnnotation;
 
@@ -852,7 +972,7 @@ async function enrichLearningPathWithAndersonInner(
         orderBy: { stageNumber: 'asc' },
       });
       const crossReport = detectCrossStageFiller(
-        stages.map((s: any) => ({ stageNumber: s.stageNumber, tasks: s.subtasks || [] })),
+        stages.map((s) => ({ stageNumber: s.stageNumber, tasks: s.subtasks || [] })),
       );
       if (isCrossStageFiller(crossReport)) {
         logger.warn('[stage-enrichment] 跨阶段检出 filler 形态（观测，不阻断）', {
@@ -882,7 +1002,7 @@ async function enrichLearningPathWithAndersonInner(
       }
     });
     dashboardGuidanceSnapshotService.refreshInBackground(data.userId, 'path-created');
-  } catch (andersonError: any) {
+  } catch (andersonError: unknown) {
     if (andersonError instanceof Error && andersonError.message === 'GENERATION_RUN_FENCED') {
       logger.info('忽略已失效阶段生成任务', { pathId, runId });
       return;
@@ -900,7 +1020,7 @@ async function enrichLearningPathWithAndersonInner(
     logger.warn('阶段任务设计失败，路径保持骨架可用', {
       pathId,
       userId: data.userId,
-      error: andersonError?.message || String(andersonError)
+      error: readThrownErrorMessage(andersonError)
     });
 
     if (inFlightStageItemIds && inFlightStageItemIds.size > 0) {
@@ -912,7 +1032,7 @@ async function enrichLearningPathWithAndersonInner(
           heartbeatAt: failedAt,
           finishedAt: failedAt,
           errorCode: 'PATH_STAGE_DESIGN_ITEM_FAILED',
-          errorMessage: andersonError?.message || String(andersonError)
+          errorMessage: readThrownErrorMessage(andersonError)
         }
       });
     }
@@ -924,13 +1044,13 @@ async function enrichLearningPathWithAndersonInner(
       phase: 'stageDesign',
       status: 'failed',
       durationMs: Date.now() - startTime,
-      error: andersonError?.message || String(andersonError),
+      error: readThrownErrorMessage(andersonError),
       errorCode: 'PATH_ENRICHMENT_FAILED'
     });
     try {
       await updatePathGenerationStatus(pathId, {
         stageDesign: 'failed',
-        lastError: andersonError?.message || String(andersonError),
+        lastError: readThrownErrorMessage(andersonError),
         sourceConversationId: data.sourceConversationId || null,
         triggerSource,
         updatedAt: new Date().toISOString()
@@ -939,7 +1059,7 @@ async function enrichLearningPathWithAndersonInner(
         pathId,
         runId,
         andersonError,
-        andersonError?.message?.includes('EMPTY_TASKS') ? 'PATH_STAGE_DESIGN_ZERO_TASKS' : 'PATH_ENRICHMENT_FAILED',
+        thrownErrorMessageIncludes(andersonError, 'EMPTY_TASKS') ? 'PATH_STAGE_DESIGN_ZERO_TASKS' : 'PATH_ENRICHMENT_FAILED',
         'stageDesign',
         // #238：阶段设计失败不销毁骨架路径，只把（可能被本 run 抢占而陈旧的）'generating' 复位为可学。
         'active'
@@ -947,10 +1067,13 @@ async function enrichLearningPathWithAndersonInner(
     } catch (fenceError) {
       if (!(fenceError instanceof Error) || fenceError.message !== 'GENERATION_RUN_FENCED') throw fenceError;
       logger.info('忽略已失效阶段生成任务的迟到失败', { pathId, runId });
+      return;
     }
+    // P0-2：失败已按终态落库，但必须让 durable 队列看到失败——此前 catch 吞掉异常，
+    // handler 正常返回导致 background_jobs 标 completed：5 次退避重试永不触发，
+    // 且 stage-design-next 幂等键被 completed 行占住。fenced/冲突分支保持 return（迟到失败）。
+    throw andersonError instanceof Error ? andersonError : new Error(readThrownErrorMessage(andersonError));
   } finally {
     stopHeartbeat();
   }
 }
-
-

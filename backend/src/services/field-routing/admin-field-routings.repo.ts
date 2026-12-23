@@ -6,7 +6,7 @@ import {
   pruneStageFieldRoutings,
   detectFieldRoutingDrift,
   deleteStageFieldRows,
-} from '../field-routing-bootstrap.service';
+} from './field-routing-bootstrap.service';
 
 /**
  * 字段路由管理仓储（routes/admin/field-routings.ts 与 routes/prompt-lab.ts 的取数层，系统库）。

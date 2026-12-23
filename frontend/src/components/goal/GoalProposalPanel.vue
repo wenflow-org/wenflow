@@ -34,13 +34,15 @@
         <ol>
           <li v-for="(s, i) in proposal.stages" :key="i" class="pstep">
             <i>{{ i + 1 }}</i>
-            <div><strong v-if="stageHead(s)">{{ stageHead(s) }}</strong>{{ stageTail(s) }}</div>
+            <!-- R14：每一项都必须有加粗阶段前缀；模型没写前缀（无冒号/分隔符）时用序号兜底，
+                 不能第 4 项单独变成无前缀的素文本（「所有阶段前缀一致加粗」）。 -->
+            <div><strong>{{ stageHead(s) || `阶段 ${i + 1}：` }}</strong>{{ stageTail(s) }}</div>
           </li>
         </ol>
       </div>
 
       <div v-if="error && !readonly && !readonlyReview" class="errorbar">
-        确认失败，请重试。<button type="button" class="errorbar__retry" @click="$emit('retry')">重试</button>
+        {{ error }}<button type="button" class="errorbar__retry" @click="$emit('retry')">重试</button>
       </div>
 
       <div v-if="materialCount" class="proposal__note">
@@ -118,11 +120,11 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   overflow: hidden;
   background: var(--mk-surface);
   border: 1px solid color-mix(in srgb, var(--mk-blue) 22%, transparent);
-  border-radius: var(--mk-radius-xl);
-  box-shadow: var(--mk-shadow-pop);
+  border-radius: var(--wf-radius-xl);
+  box-shadow: var(--wf-shadow-overlay);
   display: flex;
   flex-direction: column;
-  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 .proposal--embedded {
   width: 100%;
@@ -149,14 +151,14 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: color-mix(in srgb, var(--mk-ink) 8%, var(--mk-surface));
   color: var(--mk-muted);
   font: inherit;
   font-size: calc(17px * var(--mk-fs-scale));
   line-height: 1;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background 0.15s ease, color 0.15s ease, transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .proposal__x:hover { color: var(--mk-ink); background: color-mix(in srgb, var(--mk-ink) 12%, var(--mk-surface)); }
 .proposal__x:active:not(:disabled) { transform: scale(0.98); }
@@ -191,7 +193,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   min-height: 40px;
   padding: 0 12px;
   justify-content: center;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: calc(14px * var(--mk-fs-scale));
 }
 .proposal__foot .btn-primary { flex: 2 1 0; }
@@ -208,7 +210,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   display: grid;
   gap: var(--wf-space-1);
   padding: 12px 14px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--mk-surface) 92%, var(--mk-ink));
   text-align: left;
 }
@@ -224,14 +226,14 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   align-items: start;
   padding: 11px 13px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface);
 }
 .proposal--embedded .pstep { padding: 9px 10px; }
 .pstep i {
   width: 24px;
   height: 24px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: color-mix(in srgb, var(--mk-blue) 10%, transparent);
   color: var(--mk-accent-deep);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -249,12 +251,14 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-red-bg);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-red-bg);
   color: var(--mk-red);
   font-size: calc(12.5px * var(--mk-fs-scale));
 }
 .errorbar__retry {
+  flex: 0 0 auto;
+  white-space: nowrap;
   border: 0;
   background: transparent;
   color: inherit;

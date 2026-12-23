@@ -171,7 +171,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   background: #ffffff;
   border: 1px solid var(--mk-line);
   /* 嵌入式图面 = 次级面板档 12 */
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   overflow-x: auto;
 }
 /* 暗色不再是"亮白教具纸"：换深色画布 + Mermaid dark 主题（见 loadMermaid） */
@@ -225,7 +225,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   margin: 0;
   padding: 8px 10px;
   background: var(--mk-surface-2);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: var(--mk-fs-micro);
   line-height: 1.5;
   overflow-x: auto;
@@ -243,7 +243,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   top: 8px;
   right: 10px;
   padding: 1px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: rgba(15, 23, 42, 0.06);
   color: #6b7280;
   font-size: var(--mk-fs-micro);
@@ -268,7 +268,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   overflow: auto;
   /* 放大层 = 模态弹层 → 卡片·弹层档 16；纸面 #ffffff 同上（教具纸，保留登记） */
   background: #ffffff;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   cursor: default;
 }
 .diagram-zoom__canvas--dark {
@@ -296,7 +296,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 .diagram-zoom__btn {
   padding: 6px 14px;
   border: 1px solid rgba(255, 255, 255, 0.4);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: rgba(15, 23, 42, 0.6);
   color: #fff;
   font-size: calc(13px * var(--mk-fs-scale));

@@ -7,12 +7,35 @@
  * 这是「声明与模型写法不一致」类问题的正反向保险：改 coerce 会红灯，改 core 声明也会红灯。
  */
 import { loadCoreFile } from '../../../services/prompt-lab/core-file-loader';
-import { validateSkillOutputFields, loadCoreFieldDeclarations } from '../../../services/skill-output-validator';
+import { validateSkillOutputFields, loadCoreFieldDeclarations } from '../../../services/skill-registry/skill-output-validator';
 import { coerceGoalContractParsed } from '../contract-coerce';
 
 const SKILL_AGENT_ID = 'skill:goal-conversation';
 
-function payloadWith(overrides: Record<string, any> = {}): any {
+interface GoalContractPayload {
+  reply?: string;
+  state?: Record<string, unknown>;
+  understanding?: Record<string, unknown>;
+  nextAction?: string;
+  quickReplies?: string[];
+  clarification?: {
+    core: { question: string; evidence: string[] };
+    baseline: { known: string[]; unknown: string[]; misconceptions: string[]; evidence: string[] };
+    stopping: { kind: string; scope: string; evidence: string; statement: string };
+    constraints: { environment: string[] };
+    assumptions: unknown[];
+    blockingNeed: string;
+    unknowns: Array<{
+      id: string;
+      question: string;
+      planImpact: string;
+      discriminates: string | string[];
+    }>;
+  };
+  [key: string]: unknown;
+}
+
+function payloadWith(overrides: Partial<GoalContractPayload> = {}): GoalContractPayload {
   return {
     reply: '明白了，那你平时主要看日线还是分钟线？',
     state: { stage: 'understanding', confidence: 0.4 },
@@ -54,7 +77,7 @@ describe('goal core 契约：真实严格校验器下的等价形态回归', () 
 
   it('① discriminates 写成字符串：收敛后通过，不触发重试', async () => {
     const payload = payloadWith();
-    payload.clarification.unknowns[0].discriminates = '日线按波段拆；分钟线按日内拆';
+    payload.clarification!.unknowns[0].discriminates = '日线按波段拆；分钟线按日内拆';
 
     const before = await validateSkillOutputFields(SKILL_AGENT_ID, payload);
     expect(before?.valid).toBe(false);
@@ -94,7 +117,7 @@ describe('goal core 契约：真实严格校验器下的等价形态回归', () 
 
   it('三者同时出现（真实日志中的混合形态）也能一次通过', async () => {
     const payload = payloadWith({ understanding: { needsMaterial: {} } });
-    payload.clarification.unknowns[0].discriminates = '日线按波段拆';
+    payload.clarification!.unknowns[0].discriminates = '日线按波段拆';
     delete payload.quickReplies;
 
     const result = await validateSkillOutputFields(SKILL_AGENT_ID, coerceGoalContractParsed(payload));

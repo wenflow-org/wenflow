@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 目标对话产出的动态 JSON 形状，由运行时校验兜底 */
 /**
  * Goal 对话的输出一致性护栏（2026-11-26）。
  *
@@ -25,8 +24,8 @@ export interface GoalQuickReply {
 interface GoalOutputInput {
   reply: string;
   quickReplies: GoalQuickReply[];
-  understanding: Record<string, any>;
-  confirmedProposal: Record<string, any> | null | undefined;
+  understanding: Record<string, unknown>;
+  confirmedProposal: Record<string, unknown> | null | undefined;
   stage: string;
 }
 
@@ -71,8 +70,9 @@ function formatLike(original: string, n: number): string {
  * 阶段总数：以结构化 key_stages 为准（至少 1 段即可核对——单点概念可以只有一站）。
  * 0 段 = 没有可核对的结构，返回 null 不做改写。
  */
-export function resolveProposalStageCount(proposal: Record<string, any> | null | undefined): number | null {
-  const stages = Array.isArray(proposal?.key_stages) ? proposal!.key_stages : [];
+export function resolveProposalStageCount(proposal: Record<string, unknown> | null | undefined): number | null {
+  const rawStages = proposal?.key_stages;
+  const stages = Array.isArray(rawStages) ? rawStages : [];
   const count = stages.filter((item: unknown) => typeof item === 'string' && item.trim().length > 0).length;
   return count >= 1 ? count : null;
 }
@@ -101,9 +101,9 @@ export function reconcileReplyStageCount(reply: string, stageCount: number | nul
 
 /** 成功标准里的「N 段主线 / N 个阶段 / N 站」→ 真实阶段数；「N 段原文选段」保持不动。 */
 export function reconcileSuccessCriteriaCount(
-  understanding: Record<string, any>,
+  understanding: Record<string, unknown>,
   stageCount: number | null,
-): { understanding: Record<string, any>; changed: number } {
+): { understanding: Record<string, unknown>; changed: number } {
   if (!stageCount || !understanding?.success_criteria) return { understanding, changed: 0 };
   let changed = 0;
   const rewrite = (value: unknown): unknown => {
@@ -118,7 +118,7 @@ export function reconcileSuccessCriteriaCount(
       },
     );
   };
-  const sc = understanding.success_criteria;
+  const sc = understanding.success_criteria as Record<string, unknown>;
   const next = {
     ...understanding,
     success_criteria: {
@@ -173,25 +173,31 @@ export function reconcileProposingQuickReplies(
  * 时间假设：用户没给时长（source=default）时，模型写进画像的「未明确，按每次 N 分钟默认」
  * 不是用户信息，删掉；内部 `sessionsLengthMin` 保留给排课。
  */
-export function stripDefaultTimeClaim(understanding: Record<string, any>): { understanding: Record<string, any>; removed: boolean } {
-  const source = understanding?.time_dimensions?.sessionsLengthSource;
+export function stripDefaultTimeClaim(understanding: Record<string, unknown>): { understanding: Record<string, unknown>; removed: boolean } {
+  const timeDimensions = understanding?.time_dimensions as Record<string, unknown> | null | undefined;
+  const source = timeDimensions?.sessionsLengthSource;
   if (source !== 'default') return { understanding, removed: false };
   // 只删「明显是平台默认值」的文案，不能按 source=default 无条件删：time_per_session 仍是
   // orchestration/goal.yaml 路由给 Path 的字段，删空会把排课默认时长也一起断掉。
   const looksDefault = (value: unknown) =>
-    typeof value === 'string' && /(默认|未明确|未提及|暂按|平台先按)/.test(value);
+    typeof value === 'string'
+    && (/(默认|未明确|未提及|暂按|平台先按)/.test(value) || /^(?:每次\s*)?25\s*分钟$/.test(value.trim()));
   let removed = false;
-  const next: Record<string, any> = { ...understanding };
+  const next: Record<string, unknown> = { ...understanding };
   if (understanding?.available_resources && typeof understanding.available_resources === 'object') {
-    const res = { ...understanding.available_resources };
+    const res = { ...(understanding.available_resources as Record<string, unknown>) };
     if (looksDefault(res.time_per_session)) {
       delete res.time_per_session;
+      removed = true;
+    }
+    if (looksDefault(res.time_budget)) {
+      delete res.time_budget;
       removed = true;
     }
     next.available_resources = res;
   }
   if (understanding?.background && typeof understanding.background === 'object') {
-    const bg = { ...understanding.background };
+    const bg = { ...(understanding.background as Record<string, unknown>) };
     if (looksDefault(bg.available_time)) {
       delete bg.available_time;
       removed = true;
@@ -204,7 +210,7 @@ export function stripDefaultTimeClaim(understanding: Record<string, any>): { und
 export function reconcileGoalConversationOutput(input: GoalOutputInput): {
   reply: string;
   quickReplies: GoalQuickReply[];
-  understanding: Record<string, any>;
+  understanding: Record<string, unknown>;
   notes: GoalOutputReconcileNotes;
 } {
   const stageCount = resolveProposalStageCount(input.confirmedProposal);

@@ -79,6 +79,19 @@ export function normalizeEffortToken(raw: unknown, where: string): string {
   return token.toLowerCase();
 }
 
+/**
+ * 模型/通道前缀缓存协议模式（2026-12-13）：
+ * - 'implicit'（默认）：隐式前缀缓存（DeepSeek / Agnes / Gemini 隐式缓存，零额外字段）；
+ * - 'openai_key'：请求体自动注入 OpenAI 标准 `prompt_cache_key`；
+ * - 'anthropic_breakpoints'：在 system 与多轮历史边界自动标注 `cache_control: { type: 'ephemeral' }`（Claude / 兼容中转）。
+ */
+export type PromptCacheMode = 'implicit' | 'openai_key' | 'anthropic_breakpoints';
+const VALID_PROMPT_CACHE_MODES: ReadonlySet<string> = new Set([
+  'implicit',
+  'openai_key',
+  'anthropic_breakpoints',
+]);
+
 export interface ModelDefinition {
   id: string;
   label: string;
@@ -137,6 +150,13 @@ export interface ModelDefinition {
    */
   reasoningReserveTokens?: number;
   /**
+   * 上游是否真的执行 `thinking:{type:'disabled'}`（默认 true = 标准 OpenAI 行为）。
+   * 2026-12-15 实测 newapi 上 agnes-2.5-flash / muse-ember-1.1 接受该字段但仍默认思考
+   * （reasoning tokens 照烧、小预算下正文仍为空）——这类模型声明 false 后，
+   * thinking-retry-policy 不再把「关思考重试」当兜底（见 doc/MODEL_GATEWAY_DESIGN.md §4.5）。
+   */
+  canDisableThinking?: boolean;
+  /**
    * 本地并发上限（同模型同时进行的上游请求数）。未配置 = 不限（默认）。
    * 超限与上游 429 同构，交回统一退避链路；见 doc/MODEL_GATEWAY_DESIGN.md §4.6。
    */
@@ -156,6 +176,8 @@ export interface ModelDefinition {
   /** 模型级默认挡位；'default' = 跟随平台默认。取值必须在本模型 reasoningEfforts 里 */
   defaultReasoningEffort?: string;
   defaultResponseFormat?: 'default' | 'none' | 'json_object';
+  /** 模型级前缀缓存协议声明（覆盖所属 provider 的 promptCacheMode；缺省回落 provider / 'implicit'） */
+  promptCacheMode?: PromptCacheMode;
 }
 
 /** llm-providers.json 的 provider 条目（含未 enabled 的示例条目，供总览/前端展示全貌）。 */
@@ -176,6 +198,8 @@ export interface ProviderDefinition {
    * 这是**通道能力**，不是全局开关：同一平台可能同时接标准上游与会静默丢弃 system 的聚合网关。
    */
   supportsSystemRole?: boolean;
+  /** 通道级前缀缓存协议声明（缺省 'implicit'；模型级同名字段优先） */
+  promptCacheMode?: PromptCacheMode;
   models: ModelDefinition[];
 }
 
@@ -232,7 +256,9 @@ export function resolveConfigPath(): string {
     || path.resolve(__dirname, '../../config/llm-providers.json');
 }
 
-const MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+/* 与 model-providers.service 同一口径：上游原样 ID（含 /、:）可直接登记；
+   限定引用按整串查表，不靠 split，模型 id 里的 / 不会和 providerId/modelId 分隔符冲突。 */
+const MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/;
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 
 /** 限定式引用 `providerId/modelId` → 定义（仅命中已注册供应商+其目录内模型时才有值）。 */
@@ -262,7 +288,9 @@ function buildEmbeddedFallback(): RegistrySnapshot {
     },
     {
       id: 'agnes-2.5-flash', label: 'Agnes 2.5 Flash', tier: 'chat', provider: 'agnes', providerId: 'platform',
-      supportsThinking: false,
+      supportsThinking: true, reasoningEfforts: ['low', 'medium', 'high'],
+      maxOutputTokens: 65536, defaultMaxTokens: 32768,
+      reasoningReserveTokens: 8192, canDisableThinking: false,
       description: '轻量快速模型（同族旧档）'
     }
   ];
@@ -350,7 +378,7 @@ function asPricing(value: unknown, where: string): ModelPricing {
 function parseModelEntry(providerId: string, providerName: string, endpoint: { baseUrl: string; apiKeyEnv: string } | null, modelId: string, raw: unknown): ModelDefinition {
   const where = `provider「${providerId}」模型「${modelId}」`;
   if (!MODEL_ID_PATTERN.test(modelId)) {
-    throw new Error(`llm-providers.json：${where} 的 id 非法（允许 [a-zA-Z0-9._-]，不能带 /）`);
+    throw new Error(`llm-providers.json：${where} 的 id 非法（允许 [a-zA-Z0-9._:/-]，且以字母或数字开头）`);
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(`llm-providers.json：${where} 必须是对象`);
@@ -378,6 +406,11 @@ function parseModelEntry(providerId: string, providerName: string, endpoint: { b
   const defaultReasoningEffort = rawDefaultEffort && rawDefaultEffort.toLowerCase() !== 'default'
     ? rawDefaultEffort
     : undefined;
+  const rawPromptCacheMode = typeof b.promptCacheMode === 'string' ? b.promptCacheMode.trim() : '';
+  if (rawPromptCacheMode && !VALID_PROMPT_CACHE_MODES.has(rawPromptCacheMode)) {
+    throw new Error(`llm-providers.json：${where} 的 promptCacheMode 非法（允许 implicit | openai_key | anthropic_breakpoints）`);
+  }
+  const promptCacheMode = rawPromptCacheMode ? (rawPromptCacheMode as PromptCacheMode) : undefined;
   const def: ModelDefinition = {
     id: modelId,
     label: typeof b.label === 'string' && b.label.trim() ? b.label.trim() : modelId,
@@ -392,12 +425,14 @@ function parseModelEntry(providerId: string, providerName: string, endpoint: { b
     ...(b.maxOutputTokens != null ? { maxOutputTokens: asNumber(b.maxOutputTokens, 'maxOutputTokens', where) } : {}),
     ...(b.defaultMaxTokens != null ? { defaultMaxTokens: asNumber(b.defaultMaxTokens, 'defaultMaxTokens', where) } : {}),
     ...(b.reasoningReserveTokens != null ? { reasoningReserveTokens: asNumber(b.reasoningReserveTokens, 'reasoningReserveTokens', where) } : {}),
+    ...(typeof b.canDisableThinking === 'boolean' ? { canDisableThinking: b.canDisableThinking } : {}),
     ...(b.maxParallelRequests != null ? { maxParallelRequests: asNumber(b.maxParallelRequests, 'maxParallelRequests', where) } : {}),
     ...(b.pricing != null ? { pricing: asPricing(b.pricing, where) } : {}),
     ...(typeof b.description === 'string' && b.description.trim() ? { description: b.description.trim() } : {}),
     ...(defaultThinkingMode ? { defaultThinkingMode } : {}),
     ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
-    ...(defaultResponseFormat ? { defaultResponseFormat } : {})
+    ...(defaultResponseFormat ? { defaultResponseFormat } : {}),
+    ...(promptCacheMode ? { promptCacheMode } : {})
   };
   if (def.reasoningEfforts?.length && def.supportsThinking !== true) {
     throw new Error(`llm-providers.json：${where} 声明了 reasoningEfforts 但未开 supportsThinking（矛盾）`);
@@ -482,6 +517,11 @@ export function parseLlmProvidersConfig(raw: string): RegistrySnapshot {
     const models = Object.entries(p.models as Record<string, unknown>).map(([modelId, m]) =>
       parseModelEntry(providerId, String(p.name || providerId), endpoint, modelId, m)
     );
+    const rawProviderCacheMode = typeof p.promptCacheMode === 'string' ? p.promptCacheMode.trim() : '';
+    if (rawProviderCacheMode && !VALID_PROMPT_CACHE_MODES.has(rawProviderCacheMode)) {
+      throw new Error(`llm-providers.json：provider「${providerId}」的 promptCacheMode 非法（允许 implicit | openai_key | anthropic_breakpoints）`);
+    }
+    const providerPromptCacheMode = rawProviderCacheMode ? (rawProviderCacheMode as PromptCacheMode) : undefined;
     // 跨 provider 重名合法（裸 id first-wins + 总览告警，见 applySnapshot）；provider 内 JSON 键天然唯一
     providers.push({
       id: providerId,
@@ -493,6 +533,7 @@ export function parseLlmProvidersConfig(raw: string): RegistrySnapshot {
       ...(baseUrl ? { baseUrl } : {}),
       ...(apiKeyEnv ? { apiKeyEnv } : {}),
       ...(typeof p.supportsSystemRole === 'boolean' ? { supportsSystemRole: p.supportsSystemRole } : {}),
+      ...(providerPromptCacheMode ? { promptCacheMode: providerPromptCacheMode } : {}),
       models
     });
   }
@@ -816,4 +857,18 @@ export function isValidModel(modelId: string): boolean {
  */
 export function getAllModelIds(): string[] {
   return AVAILABLE_MODELS.map((m) => m.id);
+}
+
+/**
+ * 解析模型/通道生效的前缀缓存协议模式（模型级声明 > 模型所属 provider 声明 > route provider 声明 > 'implicit'）。
+ */
+export function resolvePromptCacheMode(modelId: string, providerId?: string): PromptCacheMode {
+  const modelRef = modelId ? resolveModelRef(modelId) : undefined;
+  if (modelRef?.definition.promptCacheMode) return modelRef.definition.promptCacheMode;
+  const targetProviderId = modelRef?.providerId || providerId;
+  if (targetProviderId) {
+    const provider = activeProviders.find((p) => p.id === targetProviderId);
+    if (provider?.promptCacheMode) return provider.promptCacheMode;
+  }
+  return 'implicit';
 }

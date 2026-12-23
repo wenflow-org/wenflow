@@ -3,7 +3,7 @@ import { lookup } from 'dns/promises'
 import http from 'http'
 import https from 'https'
 import { isIP } from 'net'
-import { canAccessPrivateNetwork } from '../services/runtime-network-policy.service'
+import { canAccessPrivateNetwork } from '../core/runtime-network-policy'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 /**
@@ -170,11 +170,11 @@ export type SafeHttpStreamResult = {
   totalBytes: number
 }
 
-function buildPinnedLookup(validated: { address: string; family: 4 | 6 }) {
+function buildPinnedLookup(validated: { address: string; family: 4 | 6 }): NonNullable<http.AgentOptions['lookup']> {
   return (
-    _hostname: string,
-    lookupOptions: { all?: boolean } | undefined,
-    callback: (...args: any[]) => void
+    _hostname,
+    lookupOptions,
+    callback
   ) => {
     if (lookupOptions?.all) {
       callback(null, [{ address: validated.address, family: validated.family }])

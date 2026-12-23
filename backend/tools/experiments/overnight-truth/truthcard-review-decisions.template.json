@@ -1,0 +1,27 @@
+{
+  "schema": "overnight-truth/truthcard-review-decisions/v1",
+  "instructions": "由真实学科审阅人填写（不得由 AI/代码代填）；填完后运行 node backend/tools/experiments/overnight-truth/apply-truthcard-review.cjs --decisions=<本文件> --apply。空模板/占位符/夹具标签会被拒绝。",
+  "reviewer": null,
+  "reviewerKind": null,
+  "subjectReviewAttested": false,
+  "reviewedAt": null,
+  "decisions": [
+    {
+      "ref": "<pathId>::<kcId>@<truthCardVersion>",
+      "normalizedHash": "<packet.cards[].structural.normalizedHash>",
+      "sourceStatus": "verified | draft | disputed",
+      "reviewedBy": "<真实审阅人姓名/身份>",
+      "reviewedAt": "<ISO datetime>",
+      "authorityRefs": [
+        {
+          "refId": "<existing refId>",
+          "verifiedBy": "<真实核验人>",
+          "verifiedAt": "<ISO datetime>",
+          "quoteCheckedVerbatim": true,
+          "note": "<核对了哪段原文/版本/页码>"
+        }
+      ],
+      "notes": "<审阅意见>"
+    }
+  ]
+}

@@ -19,21 +19,44 @@ function textUnits(text: string): number {
   return n;
 }
 
-function tokenize(text: string): string[] {
-  const tokens: string[] = [];
+type WordSegmenter = { segment: (text: string) => Iterable<{ segment: string }> };
+const SegmenterCtor = (Intl as unknown as {
+  Segmenter?: new (locale?: string, options?: { granularity: 'word' }) => WordSegmenter;
+}).Segmenter;
+
+/** 把一段切成 token：ASCII 词整体保留，连续中文（Segmenter 已分词）也整体保留。 */
+function pushSegmentTokens(tokens: string[], segment: string): void {
+  if (![...segment].some((ch) => WORD_CHAR.test(ch))) {
+    if (segment) tokens.push(segment);
+    return;
+  }
   let word = '';
-  for (const ch of text) {
+  let cjk = '';
+  for (const ch of segment) {
     if (WORD_CHAR.test(ch)) {
+      if (cjk) { tokens.push(cjk); cjk = ''; }
       word += ch;
       continue;
     }
-    if (word) {
-      tokens.push(word);
-      word = '';
-    }
-    tokens.push(ch);
+    if (word) { tokens.push(word); word = ''; }
+    cjk += ch;
   }
+  if (cjk) tokens.push(cjk);
   if (word) tokens.push(word);
+}
+
+/**
+ * 2026-12-22 R20：中文按 Intl.Segmenter 的自然词切 token，避免「答案」「中的」「怀疑」被折行拆开；
+ * 不支持 Segmenter 的环境退回逐字切。英文/标识符仍整体不拆。
+ */
+function tokenize(text: string): string[] {
+  const tokens: string[] = [];
+  if (SegmenterCtor) {
+    const segmenter = new SegmenterCtor('zh-Hans', { granularity: 'word' });
+    for (const part of segmenter.segment(text)) pushSegmentTokens(tokens, part.segment);
+    return tokens;
+  }
+  pushSegmentTokens(tokens, text);
   return tokens;
 }
 

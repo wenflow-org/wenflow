@@ -83,10 +83,19 @@ describe('selectMaterialsRanked', () => {
   });
 
   it('打分成功 → 按决策分重排，词面最相关的资料被决策分压后', async () => {
-    const decideImpl = jest.fn(async (request: { state: string }) => {
-      const state = String(request.state);
-      const noul = state.includes('健康饮食') ? 0.92 : state.includes('摄影构图') ? 0.55 : 0.10;
-      return { model: 'jev-1.14.0', answers: { relevance: { type: 'noul', noul } } };
+    const decideImpl = jest.fn(async (request: { state: string; questions: Record<string, unknown> }) => {
+      const keys = Object.keys(request.questions);
+      expect(keys).toHaveLength(3);
+      expect(request.state).toContain('Python 循环入门');
+      expect(request.state).toContain('健康饮食指南');
+      expect(request.state).toContain('摄影构图笔记');
+      const segments = String(request.state).split('\n\n').slice(1);
+      const answers: Record<string, { type: 'noul'; noul: number }> = {};
+      segments.forEach((segment, index) => {
+        const noul = segment.includes('健康饮食') ? 0.92 : segment.includes('摄影构图') ? 0.55 : 0.10;
+        answers[`relevance_${index}`] = { type: 'noul', noul };
+      });
+      return { model: 'jev-1.14.0', answers };
     });
     const result = await selectMaterialsRanked({
       userId: 'user-1',
@@ -98,15 +107,15 @@ describe('selectMaterialsRanked', () => {
     expect(result.strategy).toBe('decision');
     expect(result.selected.map((record) => record.id)).toEqual(['b-health', 'c-photo', 'a-loop']);
     expect(result.total).toBe(3);
-    expect(decideImpl).toHaveBeenCalledTimes(3);
+    expect(decideImpl).toHaveBeenCalledTimes(1);
     const firstCall = decideImpl.mock.calls[0][0] as unknown as {
       model?: string;
       questions: Record<string, { type: string; instructions?: string }>;
     };
     // 不在调用侧写死旧供应商模型：未显式覆盖时交给当前 provider 的配置模型
     expect(firstCall.model).toBeUndefined();
-    expect(firstCall.questions.relevance.type).toBe('noul');
-    expect(firstCall.questions.relevance.instructions).toContain('泛化词');
+    expect(firstCall.questions.relevance_0.type).toBe('noul');
+    expect(firstCall.questions.relevance_0.instructions).toContain('泛化词');
   });
 
   it('全部打分失败 → 词面序兜底（fail-open）', async () => {
@@ -124,11 +133,14 @@ describe('selectMaterialsRanked', () => {
     expect(result.selected).toHaveLength(3);
   });
 
-  it('部分失败 → 有分的按分数排前，无分的保持词面相对序缀后', async () => {
+  it('部分缺分 → 有分的按分数排前，无分的保持词面相对序缀后', async () => {
     const decideImpl = jest.fn(async (request: { state: string }) => {
-      const state = String(request.state);
-      if (state.includes('健康饮食')) return { model: 'jev-1.14.0', answers: { relevance: { type: 'noul', noul: 0.9 } } };
-      throw new Error('boom');
+      const segments = String(request.state).split('\n\n').slice(1);
+      const healthIndex = segments.findIndex((segment) => segment.includes('健康饮食'));
+      return {
+        model: 'jev-1.14.0',
+        answers: { [`relevance_${healthIndex}`]: { type: 'noul', noul: 0.9 } },
+      };
     });
     const result = await selectMaterialsRanked({
       userId: 'user-1',
@@ -137,6 +149,7 @@ describe('selectMaterialsRanked', () => {
       records: recordsFixture(),
       decideImpl: decideImpl as unknown as DecisionRankFn,
     });
+    expect(decideImpl).toHaveBeenCalledTimes(1);
     expect(result.strategy).toBe('decision');
     expect(result.selected[0].id).toBe('b-health');
     expect(result.selected).toHaveLength(3);
@@ -145,9 +158,11 @@ describe('selectMaterialsRanked', () => {
   });
 
   it('limit 截断仍然生效（选中数不超过 limit）', async () => {
-    const decideImpl = jest.fn(async () => ({
+    const decideImpl = jest.fn(async (request: { questions: Record<string, unknown> }) => ({
       model: 'jev-1.14.0',
-      answers: { relevance: { type: 'noul', noul: 0.9 } },
+      answers: Object.fromEntries(
+        Object.keys(request.questions).map((key) => [key, { type: 'noul', noul: 0.9 }])
+      ),
     }));
     const result = await selectMaterialsRanked({
       userId: 'user-1',

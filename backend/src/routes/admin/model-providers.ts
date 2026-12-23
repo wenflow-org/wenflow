@@ -1,9 +1,9 @@
-import { Router } from 'express';
-import apiConfigService from '../../services/apiConfig.service';
+import { Router, NextFunction } from 'express';
+import apiConfigService from '../../services/platform/api-config.service';
 import { safeHttpRequest } from '../../utils/safe-http';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
 import { getProviderCatalog } from '../../config/models.config';
-import { resolveProviderApiKey } from '../../services/provider-secrets.service';
+import { resolveProviderApiKey } from '../../services/security/provider-secrets.service';
 import { inferModelType } from '../../config/model-type';
 import {
   PLATFORM_PROVIDER_ID,
@@ -19,8 +19,69 @@ import {
   updateProvider
 } from '../../services/admin/model-providers.service';
 import { setAuditAction, setAuditAfter } from '../../middleware/audit-context';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, isAppError } from '../../core/app-error';
 
 const router = Router();
+
+/**
+ * 注册表编辑接口：路由层校验字段「出现时的类型/长度/枚举」，未知字段透传；
+ * 语义级约束（ID 冲突、端点必填、档位与思考能力对账）仍由 `model-providers.service` 负责。
+ */
+const providerIdFieldSchema = z.string().trim().max(64)
+  .regex(/^[a-z0-9][a-z0-9_-]*$/, '供应商 ID 只能用小写字母、数字、下划线和连字符，且以字母或数字开头');
+
+const providerFieldsSchema = {
+  id: providerIdFieldSchema.optional(),
+  name: z.string().trim().max(200).optional(),
+  description: z.string().max(2000).nullish(),
+  enabled: z.boolean().optional(),
+  baseUrl: z.string().trim().max(2048).nullish(),
+  apiKeyEnv: z.string().trim().max(200).nullish(),
+  apiKey: z.string().max(8192).nullish(),
+  supportsSystemRole: z.boolean().nullish(),
+};
+
+const createProviderBodySchema = z.object(providerFieldsSchema).passthrough().prefault({});
+const updateProviderBodySchema = z.object(providerFieldsSchema).passthrough().prefault({});
+
+const modelFieldsSchema = {
+  id: z.string().trim().min(1).max(200).optional(),
+  label: z.string().trim().max(200).optional(),
+  tier: z.enum(['chat', 'reasoning']).optional(),
+  supportsThinking: z.boolean().optional(),
+  reasoningEfforts: z.array(z.string().trim().max(64)).max(30).optional(),
+  supportsReasoningEffort: z.boolean().optional(),
+  vision: z.boolean().optional(),
+  defaultThinkingMode: z.enum(['default', 'enabled', 'disabled']).nullish(),
+  defaultReasoningEffort: z.string().max(64).nullish(),
+  defaultResponseFormat: z.enum(['default', 'none', 'json_object']).nullish(),
+  maxOutputTokens: z.coerce.number().int().positive().nullish(),
+  defaultMaxTokens: z.coerce.number().int().positive().nullish(),
+  reasoningReserveTokens: z.coerce.number().int().nonnegative().nullish(),
+  maxParallelRequests: z.coerce.number().int().positive().nullish(),
+  pricing: z.object({
+    inputPer1M: z.coerce.number().positive().optional(),
+    cachedInputPer1M: z.coerce.number().positive().optional(),
+    outputPer1M: z.coerce.number().positive().optional(),
+  }).passthrough().nullish(),
+  description: z.string().max(2000).nullish(),
+};
+
+const addProviderModelBodySchema = z.object(modelFieldsSchema).passthrough().prefault({});
+const updateProviderModelBodySchema = z.object(modelFieldsSchema).passthrough().prefault({});
+
+/** 批量引入：非数组与缺省都按空数组处理（与旧 `Array.isArray(...) ? ... : []` 一致）。 */
+const bulkAddProviderModelsBodySchema = z.object({
+  models: z.array(z.unknown()).optional().catch([]).default([]),
+}).passthrough().prefault({});
+
+/** 连通性测试：modelId / prompt 仅接受字符串者，非字符串按缺省处理（同旧 String(...) 前判空）。 */
+const testProviderBodySchema = z.object({
+  modelId: z.unknown().optional(),
+  prompt: z.unknown().optional(),
+}).passthrough().prefault({});
 
 /**
  * 模型供应商注册表编辑接口（2026-10-18 BYOK 编辑器）。
@@ -33,17 +94,20 @@ const router = Router();
  * 仍由既有 `PUT /api/admin/api-config` 管；本组接口拒绝删除它。
  */
 
-function fail(res: import('express').Response, error: unknown): void {
+function fail(next: NextFunction, error: unknown): void {
   if (error instanceof RegistryEditError) {
-    res.status(error.status).json({
-      success: false,
-      error: error.message,
+    next(new AppError(error.message, {
+      status: error.status,
       code: error.code,
-      ...(error.warnings.length ? { warnings: error.warnings } : {})
-    });
+      ...(error.warnings.length ? { details: { warnings: error.warnings } } : {})
+    }));
     return;
   }
-  res.status(500).json({ success: false, error: error instanceof Error ? error.message : String(error) });
+  if (isAppError(error)) {
+    next(error);
+    return;
+  }
+  next(new AppError(error instanceof Error ? error.message : String(error), { status: 500, expose: true }));
 }
 
 /** 写操作统一回吐最新视图：弹层保存后前端不用再拉一次列表 */
@@ -51,15 +115,15 @@ async function okWithView(res: import('express').Response, warnings: string[], m
   res.json({ success: true, data: await buildProvidersView(), warnings, message });
 }
 
-router.get('/', async (_req, res) => {
+router.get('/', async (_req, res, next) => {
   try {
     res.json({ success: true, data: await buildProvidersView() });
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 
-router.post('/', async (req, res) => {
+router.post('/', validateBody(createProviderBodySchema), async (req, res, next) => {
   try {
     const body = req.body ?? {};
     const result = await createProvider(body);
@@ -67,11 +131,11 @@ router.post('/', async (req, res) => {
     setAuditAfter(res, { ...body, apiKey: body.apiKey ? '***' : undefined });
     await okWithView(res, result.warnings, `供应商「${result.id}」已建立`);
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 
-router.patch('/:id', async (req, res) => {
+router.patch('/:id', validateBody(updateProviderBodySchema), async (req, res, next) => {
   try {
     const body = req.body ?? {};
     // 平台通道的地址/密钥归 platform_api_configs：这里只放行展示名/说明/启用位，
@@ -90,44 +154,44 @@ router.patch('/:id', async (req, res) => {
     setAuditAfter(res, { ...body, apiKey: body.apiKey ? '***' : undefined });
     await okWithView(res, result.warnings, `供应商「${req.params.id}」已更新`);
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', async (req, res, next) => {
   try {
     // 「平台」自身不可删，由 deleteProvider 挡
     const result = await deleteProvider(req.params.id);
     setAuditAction(res, 'model-provider-delete', { targetType: 'model-provider', targetId: req.params.id });
     await okWithView(res, result.warnings, `供应商「${req.params.id}」已删除`);
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 
 /** 移除密钥：注册表里的 apiKeyEnv 名保留（环境变量仍是回落来源） */
-router.delete('/:id/secret', async (req, res) => {
+router.delete('/:id/secret', async (req, res, next) => {
   try {
     await clearProviderKey(req.params.id);
     setAuditAction(res, 'model-provider-key-clear', { targetType: 'model-provider', targetId: req.params.id });
     await okWithView(res, [], '密钥已移除（环境变量回落仍生效）');
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 
-router.post('/:id/models', async (req, res) => {
+router.post('/:id/models', validateBody(addProviderModelBodySchema), async (req, res, next) => {
   try {
     const result = await addModel(req.params.id, req.body ?? {});
     setAuditAction(res, 'model-provider-model-add', { targetType: 'model-provider', targetId: req.params.id });
     setAuditAfter(res, { ...req.body, modelId: result.modelId });
     await okWithView(res, result.warnings, `模型「${result.modelId}」已添加`);
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 
-router.post('/:id/models/bulk', async (req, res) => {
+router.post('/:id/models/bulk', validateBody(bulkAddProviderModelsBodySchema), async (req, res, next) => {
   try {
     const models = Array.isArray(req.body?.models) ? req.body.models : [];
     const result = await addModels(req.params.id, models);
@@ -138,49 +202,46 @@ router.post('/:id/models/bulk', async (req, res) => {
     setAuditAfter(res, { modelIds: result.modelIds });
     await okWithView(res, result.warnings, `已引入 ${result.modelIds.length} 个模型`);
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 
-router.patch('/:id/models/:modelId', async (req, res) => {
+router.patch('/:id/models/:modelId', validateBody(updateProviderModelBodySchema), async (req, res, next) => {
   try {
     const result = await updateModel(req.params.id, req.params.modelId, req.body ?? {});
     setAuditAction(res, 'model-provider-model-update', { targetType: 'model-provider', targetId: req.params.id });
     setAuditAfter(res, { ...req.body, modelId: req.params.modelId });
     await okWithView(res, result.warnings, `模型「${req.params.modelId}」已更新`);
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 
-router.delete('/:id/models/:modelId', async (req, res) => {
+router.delete('/:id/models/:modelId', async (req, res, next) => {
   try {
     // 单模型删除的判定在 deleteModel 里（routes 不直连 DB）
     const result = await deleteModel(req.params.id, req.params.modelId);
     setAuditAction(res, 'model-provider-model-delete', { targetType: 'model-provider', targetId: req.params.id });
     await okWithView(res, result.warnings, `模型「${req.params.modelId}」已删除`);
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 
 /** 供应商端点与密钥是否真的能用：拉一次上游模型清单（GET /models） */
-router.post('/:id/models/pull', async (req, res) => {
+router.post('/:id/models/pull', async (req, res, next) => {
   try {
     const provider = providerOf(req.params.id);
     if (!provider.baseUrl) {
-      res.status(400).json({ success: false, error: '「平台」沿用平台地址，模型清单由上游与登记表对比给出。' });
-      return;
+      throw new BadRequestError('「平台」沿用平台地址，模型清单由上游与登记表对比给出。');
     }
     const resolved = await resolveProviderApiKey(provider.id, provider.apiKeyEnv ?? undefined);
     if (!resolved) {
-      res.status(400).json({ success: false, error: '还没有可用密钥：请先填写密钥再获取模型列表。' });
-      return;
+      throw new BadRequestError('还没有可用密钥：请先填写密钥再获取模型列表。');
     }
     const result = await apiConfigService.testConnection(provider.baseUrl, resolved.apiKey);
     if (!result.success) {
-      res.status(400).json({ success: false, error: result.error || '拉取模型列表失败' });
-      return;
+      throw new BadRequestError(result.error || '拉取模型列表失败');
     }
     res.json({
       success: true,
@@ -192,7 +253,7 @@ router.post('/:id/models/pull', async (req, res) => {
       }
     });
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 
@@ -200,21 +261,19 @@ router.post('/:id/models/pull', async (req, res) => {
  * 显式测试：用**该供应商自己的**地址与密钥发一次最小请求，回显原文与耗时。
  * 与「路由层能不能用」同一套判据（真实调用），不是干跑校验。
  */
-router.post('/:id/test', async (req, res) => {
+router.post('/:id/test', validateBody(testProviderBodySchema), async (req, res, next) => {
   try {
     const provider = providerOf(req.params.id);
     const modelId = String(req.body?.modelId || provider.models[0]?.id || '').trim();
     if (!modelId) {
-      res.status(400).json({ success: false, error: '该供应商下还没有模型，先添加一个再测试。' });
-      return;
+      throw new BadRequestError('该供应商下还没有模型，先添加一个再测试。');
     }
     const baseUrl = provider.baseUrl || (await apiConfigService.getConfig()).apiUrl;
     const apiKey = provider.baseUrl
       ? (await resolveProviderApiKey(provider.id, provider.apiKeyEnv ?? undefined))?.apiKey
       : (await apiConfigService.getConfig()).apiKey;
     if (!baseUrl || !apiKey) {
-      res.status(400).json({ success: false, error: provider.baseUrl ? '还没有可用密钥：请先填写密钥。' : '平台服务地址或密钥未配置。' });
-      return;
+      throw new BadRequestError(provider.baseUrl ? '还没有可用密钥：请先填写密钥。' : '平台服务地址或密钥未配置。');
     }
     const endpoint = resolveChatCompletionsUrl(baseUrl);
     const prompt = String(req.body?.prompt || '请用一句中文确认模型测试成功。').trim();
@@ -230,7 +289,10 @@ router.post('/:id/test', async (req, res) => {
       body: {
         model: modelId,
         temperature: 0.2,
-        max_tokens: 64,
+        /* 2026-12-13 实测：64 对思考型模型是假阳性——muse-ember-1.1 用 62–74 个推理 token
+           就把预算吃满，HTTP 200、content 为空，界面却显示「调用通过」。
+           提到 512：简单确认句的推理 + 正文都装得下，费用仍可忽略。 */
+        max_tokens: 512,
         messages: [
           { role: 'system', content: '你是 API 模型连通性测试助手。请简洁返回。' },
           { role: 'user', content: prompt }
@@ -241,12 +303,13 @@ router.post('/:id/test', async (req, res) => {
     const durationMs = Date.now() - startedAt;
     const payload = response.data;
     if (response.status < 200 || response.status >= 300) {
-      res.status(400).json({
-        success: false,
-        error: payload?.error?.message || `HTTP ${response.status}: ${response.statusText}`,
-        data: { model: modelId, durationMs }
-      });
-      return;
+      const upstreamMessage = typeof payload?.error?.message === 'string' && payload.error.message
+        ? payload.error.message
+        : `HTTP ${response.status}: ${response.statusText}`;
+      throw new BadRequestError(
+        upstreamMessage,
+        { model: modelId, durationMs }
+      );
     }
     res.json({
       success: true,
@@ -258,7 +321,7 @@ router.post('/:id/test', async (req, res) => {
       }
     });
   } catch (error) {
-    fail(res, error);
+    fail(next, error);
   }
 });
 

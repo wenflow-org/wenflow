@@ -11,7 +11,7 @@ import systemPrisma from '../config/system-database';
 import {
   detectFieldRoutingDrift,
   FIELD_ROUTING_SEED_MANIFEST,
-} from '../services/field-routing-bootstrap.service';
+} from '../services/field-routing/field-routing-bootstrap.service';
 import { loadOrchestrationFiles } from '../services/field-routing/orchestration-file';
 
 async function main() {

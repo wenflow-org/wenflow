@@ -12,7 +12,7 @@ import {
   type HandoffLogRow,
 } from '../handoff-edge-usage';
 
-const at = (iso: string, success = true, caller: string | null = 'A', callee = 'B'): HandoffLogRow => ({
+const at = (iso: string, success = true, caller: string | null = 'A', callee: string | null = 'B'): HandoffLogRow => ({
   callerAgent: caller,
   agentId: callee,
   success,

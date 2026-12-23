@@ -88,7 +88,7 @@ const cardTitle = computed(() => {
   gap: 3px;
   padding: 10px 14px;
   /* KPI 瓦片 = 卡片·弹层档 16（§0.5；批次 C 抬 xl 时此字面量漏改） */
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
 }
@@ -134,7 +134,7 @@ const cardTitle = computed(() => {
    抬 1px 会让相邻卡片在鼠标经过时保持原位、只有当前卡浮起，读作「错位」
    而不是「可点」。规范：悬停只允许变背景/边框/文字色，位移只留给
    :active 的 scale(0.98)。transform 已从 transition 移除——无变化可过渡。 */
-.mk-kpi--clickable { cursor: pointer; transition: border-color 0.12s var(--mk-ease-out); }
+.mk-kpi--clickable { cursor: pointer; transition: border-color 0.12s var(--wf-ease-out); }
 .mk-kpi--clickable:hover { border-color: color-mix(in srgb, var(--mk-blue) 50%, transparent); }
 .mk-kpi--clickable:active { transform: scale(0.98); }
 /* 根为 <button> 时抹掉 UA 默认（字体/对齐/宽度），保证与 div 版渲染一致 */
@@ -150,7 +150,7 @@ button.mk-kpi:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
    「筛选联动激活态」需求未接线——如需启用应加 prop（如 linkedOn）而不是保留不可达样式 */
 
 /* 紧凑模式（列表页顶部 KPI）：压高度 */
-.mk-kpi--compact { padding: 6px 10px; gap: 1px; border-radius: var(--mk-radius-sm); }
+.mk-kpi--compact { padding: 6px 10px; gap: 1px; border-radius: var(--wf-radius-sm); }
 .mk-kpi--compact .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
 .mk-kpi--compact .mk-kpi__num { font-size: var(--mk-fs-emphasis); line-height: 1.2; }
 
@@ -174,7 +174,7 @@ html[data-theme='dark'] .mk-kpi { border-color: var(--mk-line); }
 
 /* 4K 三档（对齐全站 mk 体系） */
 @media (min-width: 2000px) {
-  .mk-kpi { padding: 14px 17px; border-radius: var(--mk-radius-xl); gap: 5px; }
+  .mk-kpi { padding: 14px 17px; border-radius: var(--wf-radius-xl); gap: 5px; }
   .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
   }
 @media (min-width: 2800px) {

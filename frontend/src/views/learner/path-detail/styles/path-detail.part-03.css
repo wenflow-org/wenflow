@@ -1,0 +1,460 @@
+/* 分片来源：frontend/src/views/learner/path-detail/path-detail.css（拆分前原始顺序段；学习路径详情页样式（path-detail）） */
+
+.detail-portal .adjust-form__hint-group { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
+.detail-portal .adjust-form__rec { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; opacity: 0.9; }
+/* 选中场景后的头部提示。
+   flex-wrap（bare/20）：窄屏（iPhone 402 实测）长模式说明与右侧「← 换一种方式」
+   挤同一行，按钮压在折行后的标题文字上；wrap 让按钮组在装不下时换行到下一行，
+   与文字分离。
+   圆角（2026-11-06 §1）：整条通栏提示条不用胶囊，收敛为 8px 控件档。 */
+.detail-portal .adjust-form__mode-hint {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 7px 12px;
+  font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700;
+  border-radius: var(--wf-radius-md);
+  color: var(--blue-ink); background: color-mix(in srgb, var(--blue) 10%, transparent);
+}
+.detail-portal .adjust-form__mode-hint--rebuild { color: var(--amber-ink); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.detail-portal .adjust-form__mode-hint--auto { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
+.detail-portal .adjust-form__back {
+  border: 0; background: transparent; padding: 2px 4px;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
+  color: inherit; opacity: 0.75; cursor: pointer;
+  text-decoration: underline;
+}
+.detail-portal .adjust-form__back:hover { opacity: 1; }
+.detail-portal .adjust-form__warn {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5;
+  color: var(--amber-ink);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
+  border-radius: var(--wf-radius-lg);
+}
+/* 面板内回退入口（paths/iphone/2）：承诺「可一键回退」就必须可达，不再只挂 hero。
+   尺寸交给 v2.css 的控件档（电脑 32px / 移动 44px），本页不再单独写 min-height 把它压到 36px */
+.detail-portal .adjust-form__rollback {
+  margin: 8px 0 0;
+  display: flex;
+}
+/* 挡路课堂清场视图 */
+.detail-portal .clear-sessions {
+  display: grid;
+  gap: var(--wf-space-3);
+}
+.detail-portal .clear-sessions__head {
+  display: grid;
+  gap: 6px;
+}
+.detail-portal .clear-sessions__tag {
+  justify-self: start;
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
+  color: var(--amber-ink);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  border-radius: var(--wf-radius-sm);
+}
+.detail-portal .clear-sessions__head p {
+  margin: 0;
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5;
+  color: var(--muted);
+}
+.detail-portal .clear-sessions__list {
+  list-style: none;
+  margin: 0; padding: 0;
+  display: grid;
+  gap: var(--wf-space-2);
+}
+.detail-portal .clear-sessions__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-lg);
+  background: var(--surface);
+}
+.detail-portal .clear-sessions__item-main {
+  display: grid;
+  gap: var(--wf-space-1);
+  min-width: 0;
+}
+.detail-portal .clear-sessions__item-main strong {
+  font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 课堂状态标签（2026-11-06 §1）：类名来自全站通用壳（本仓无全局底样式），
+   这里按「状态标签=紧凑小方签」给底色，不再是一行裸文字（进行中/已暂停/收尾中…） */
+.detail-portal .clear-sessions__item-main .uc-badge {
+  justify-self: start;
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
+  border-radius: var(--wf-radius-sm);
+  color: var(--muted);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.detail-portal .clear-sessions__item-main .uc-badge--warn {
+  color: var(--amber-ink);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+.detail-portal .clear-sessions__hint {
+  margin: 0;
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5;
+  color: var(--faint);
+}
+/* 行内主按钮（清场列表）：§1 内嵌按钮档——高 32px、圆角 8px、12px 字号 */
+.detail-portal .btn-primary--sm {
+  flex: 0 0 auto;
+  height: 32px;
+  font-size: calc(12px * var(--mk-fs-scale));
+  padding: 0 12px;
+  border-radius: var(--wf-radius-md);
+}
+
+/* reshape 调整范围：分段条 + 起始阶段列表（2026-12-18 重做，替代原先大卡片 + 下拉短句） */
+.detail-portal .adjust-scope { margin-bottom: 12px; }
+.detail-portal .adjust-scope__label { margin: 0 0 7px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted); }
+/* 只有一个可选范围时的静默说明（2026-12-05）：不出单选卡，也不抢成「提示条」——一行正文，语气是告知而不是选项。 */
+.detail-portal .adjust-scope__single { margin: 0; padding: 9px 12px; border-radius: var(--wf-radius-lg); background: color-mix(in srgb, var(--ink) 3%, transparent); font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.6; color: var(--mk-muted); }
+.detail-portal .adjust-scope__seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: var(--wf-radius-lg); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.detail-portal .adjust-scope__seg-btn { min-height: 36px; padding: 6px 4px; border: 0; border-radius: var(--wf-radius-md); background: transparent; color: var(--muted); font: inherit; font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.35; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
+.detail-portal .adjust-scope__seg-btn:hover { color: var(--ink); }
+.detail-portal .adjust-scope__seg-btn.is-on { background: var(--surface); color: var(--blue-deep); box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 12%, transparent); }
+.detail-portal .adjust-scope__seg-btn:focus-visible,
+.detail-portal .adjust-stagepick__item:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.detail-portal .adjust-stagepick { margin-top: 9px; padding: 9px; border: 1px solid var(--line); border-radius: var(--wf-radius-lg); background: color-mix(in srgb, var(--ink) 2.5%, transparent); }
+.detail-portal .adjust-stagepick__list { display: grid; gap: 4px; max-height: 216px; overflow-y: auto; }
+.detail-portal .adjust-stagepick__item { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px 9px; border: 1px solid transparent; border-radius: var(--wf-radius-md); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
+.detail-portal .adjust-stagepick__item:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.detail-portal .adjust-stagepick__item.is-on { background: color-mix(in srgb, var(--blue) 10%, transparent); border-color: color-mix(in srgb, var(--blue) 32%, transparent); }
+.detail-portal .adjust-stagepick__no { flex: 0 0 auto; padding-top: 1px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); white-space: nowrap; }
+.detail-portal .adjust-stagepick__item.is-on .adjust-stagepick__no { color: var(--blue-deep); }
+.detail-portal .adjust-stagepick__title { flex: 1 1 auto; min-width: 0; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; overflow-wrap: anywhere; }
+.detail-portal .adjust-stagepick__tick { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 1px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; font-size: 11px; line-height: 1; color: transparent; }
+.detail-portal .adjust-stagepick__item.is-on .adjust-stagepick__tick { border-color: var(--blue); background: var(--blue); color: var(--wf-text-on-primary); }
+
+/* AI 建议卡的嵌套面板（2026-11-06 §1）：与弹窗内层同档 12px，不同档于外层弹窗 */
+.detail-portal .ai-advice {
+  display: grid;
+  gap: var(--wf-space-2);
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 6%, transparent), color-mix(in srgb, var(--blue) 4%, transparent));
+  border-radius: var(--wf-radius-lg);
+}
+.detail-portal .ai-advice__head {
+  display: flex;
+  align-items: center;
+  gap: var(--wf-space-2);
+}
+/* 「AI 诊断」标签 + 诊断依据/卡点小签（2026-11-06 §1）：一律紧凑小方签 */
+.detail-portal .ai-advice__tag {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
+  color: var(--purple-ink);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: var(--wf-radius-sm);
+}
+.detail-portal .ai-advice__verdict {
+  font-size: calc(14px * var(--mk-fs-scale)); font-weight: 700;
+  color: var(--purple-ink);
+}
+.detail-portal .ai-advice__verdict--ok { color: var(--green-ink); }
+.detail-portal .ai-advice__rationale {
+  margin: 0;
+  font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.5;
+  color: var(--ink);
+}
+.detail-portal .ai-advice__detail {
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  border-radius: var(--wf-radius-md);
+  padding: 8px 10px;
+}
+.detail-portal .ai-advice__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.detail-portal .ai-advice__chip-label {
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
+  color: var(--faint);
+}
+.detail-portal .ai-advice__chip {
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
+  color: var(--blue-ink);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  border-radius: var(--wf-radius-sm);
+}
+.detail-portal .ai-advice__chip--warn {
+  color: var(--amber-ink);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+.detail-portal .ai-advice__meta {
+  font-size: calc(12px * var(--mk-fs-scale));
+  color: var(--faint);
+}
+.detail-portal .ai-advice__actions { margin-top: 4px; }
+.detail-portal .adjust-dialog__textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-md);
+  font-size: calc(13.5px * var(--mk-fs-scale));
+  line-height: 1.6;
+  resize: vertical;
+  background: var(--surface);
+  color: var(--ink);
+  box-sizing: border-box;
+}
+.detail-portal .adjust-dialog__textarea:focus {
+  outline: none;
+  border-color: var(--blue);
+}
+.detail-portal .adjust-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+/* 危险态确认键：批次 D 把红色染色投影与 135deg 渐变一并退役 → 纯色危险档。
+   取 --wf-color-danger-dark（#d95054，白字 4.6:1 达 AA）。 */
+.detail-portal .adjust-dialog .btn-primary--danger {
+  background: var(--wf-color-danger-dark);
+}
+/* 禁用态（原因未填）用灰底：主蓝压到 55% 透明会被读成「浅蓝可点」，
+   分不清是禁用还是正常主操作（2026-11-29 用户走查）。 */
+.detail-portal .adjust-dialog .btn-primary--off {
+  background: var(--mk-surface-2);
+  color: var(--muted);
+  opacity: 1;
+}
+/* 弹窗内文字已全部令牌化（--muted/--faint/--amber-ink/--ink），随主题自动翻转，暗色逐条覆写退役 */
+[data-theme='dark'] .detail-portal .adjust-form__warn { color: var(--amber-ink); }
+[data-theme='dark'] .detail-portal .clear-sessions__hint,
+[data-theme='dark'] .detail-portal .ai-advice__chip-label,
+[data-theme='dark'] .detail-portal .ai-advice__meta { color: var(--mk-muted); }
+
+/* 触屏热区（放在文件末尾：这几个控件的基础规则散在后面的 style 块里，同权重下先出现会被覆盖）：
+   它们在桌面是「一行小字 + 光标」，触屏上却是主要入口，实测高度只有 17–24px——
+   「问题背景」17、「展开全文 / 更多意图」19、视图切换 24、面包屑返回 30。加纵向 padding
+   抬到 32–40，文字与配色不变；这几处背景都透明，加 padding 不产生视觉变化。
+   #64（2026-10-08）：面包屑返回键的基础规则也补了 min-height: 36px（电脑档），这里保持
+   44px 的触屏档更宽松，两档均 ≥36。 */
+@media (max-width: 1100px) {
+  .detail .crumbs__back { padding: 9px 0; min-height: 44px; display: inline-flex; align-items: center; }
+  .detail .hero__desc-toggle { padding: 7px 0; }  /* 19 → 33 */
+  /* 轻按钮在触屏要保住热区；现在是浅底胶囊，不能再退回透明小字。 */
+}
+
+
+/* ===== 移动端密度（2026-09-24）=====
+   判据：卡片内边距 12–16px、hero 标题 22px、KPI 数字 20–22px、弹层 16–18px、加载留白 ≤32px。
+   实测 390 下整页 2726px（第二长），其中 .hero 26×28 是全站最厚的 hero 卡、
+   进度环 120px 占 390 宽近 1/3、.sidecard 16×18、加载态 64px。
+   放在文件末尾：同权重下后出现者胜（本文件有 4 个 style 块，基础规则在后面几块里）。 */
+@media (max-width: 1100px) {
+  /* ── Hero 移动端重设计（2026-10-15）──────────────────────────────
+     原单列把整块进度环甩到卡底、居中孤立，hero 撑到 415px 且环下留约 100px 死区。
+     改为「状态条 + 进度环」紧凑头：徽章与标题在左列，进度环锚在右上角（占两行、
+     收到 84px——再小装不下环内「整体进度」字样），描述/指标/动作整宽铺开。
+     hero__main 用 display:contents 拆成直接网格项摆位，不改 DOM 结构。 */
+  .detail .hero {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    padding: 16px 18px;
+    gap: 10px 14px;
+  }
+  .detail .hero__main { display: contents; }
+  .detail .hero__tags { grid-column: 1; grid-row: 1; }
+  /* 2026-12-19 C 端移动走查（C-MOBILE-04）：标题原先只占左列 226px（右列是 84px 进度环），
+     18px 字号一行 12–13 字 → 出现单字孤行（「界」「正」）并词中断行（「方/程」「幻/觉」）。
+     移动档让标题跨两列吃满 324px，环只占第 1 行（标签行）；配合 text-wrap: balance，
+     19 字的已完成标题也均分两行不再掉孤字；词内用 auto-phrase 优先按短语断行（渐进增强）。
+     2026-12-19 MOBILE360-BC-02：360 下 auto-phrase 未保护音译术语「伯努利」，balance 按 10/10 仍拆成「伯|努利」。
+     极窄档改 keep-all 优先在「：」等标点处断行（「机翼升力机制：」/「从伯努利方程到环量与下洗」）；
+     overflow-wrap:anywhere 兜底超长无标点标题，不产生溢出。390 单行不受影响。 */
+  .detail .hero h1 { grid-column: 1 / -1; grid-row: 2; font-size: calc(17px * var(--mk-fs-scale)); align-self: center; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+  .detail .hero__ring {
+    grid-column: 2; grid-row: 1;
+    align-self: center;
+    width: 84px; height: 84px;
+  }
+  .detail .hero__ring-text b { font-size: calc(16px * var(--mk-fs-scale)); }
+  .detail .hero__desc,
+  .detail .hero__desc-toggle,
+  .detail .hero__deliverable,
+  .detail .hero__metrics,
+  .detail .hero__actions { grid-column: 1 / -1; }
+  /* 交付物在 390 下会被 flex 压成「标签 + 234px 正文 + 13px 竖排展开键」：
+     改为两列网格，展开键独占第二行，正文拿到整行剩余宽；按钮保持 44 触控高。 */
+  .detail .hero__deliverable {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 2px var(--wf-space-2);
+  }
+  .detail .hero__deliverable-line { grid-column: 2; }
+  .detail .hero__deliverable > .hero__desc-toggle {
+    grid-column: 1 / -1;
+    justify-self: start;
+    min-height: 44px;
+    padding: 8px 0 0;
+  }
+  /* 阶段头：状态数字与进度不再和长标题抢同一行——标题独占主列，进度落到第二行。
+     卡片左列已用编号表达「阶段 N」，标题前缀在手机档省掉，避免同屏报两次数。 */
+  .detail .stage__head {
+    grid-template-columns: 30px minmax(0, 1fr) 20px;
+    grid-template-rows: auto auto;
+    gap: 2px 10px;
+    padding: 13px 14px;
+  }
+  .detail .stage__no { grid-column: 1; grid-row: 1 / span 2; align-self: center; width: 28px; height: 28px; }
+  .detail .stage__title { grid-column: 2; grid-row: 1; }
+  .detail .stage__title-prefix { display: none; }
+  .detail .stage__prog { grid-column: 2; grid-row: 2; justify-self: start; }
+  .detail .stage__chev { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+  /* 任务卡里的「本课要解决」最长实测 5 行，首屏看不到任务主体；预览压 2 行，
+     完整说明仍由「看本课目标」展开承接。 */
+  .detail .task__goal-preview {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  /* 「看本课目标」与同排任务 CTA / 微调保持 40 的视觉盒，热区再外扩 2px 到 44：
+     之前直接把盒子抬到 44，反而成了任务行里最突兀的一枚大方块（2026-12-11 复查）。 */
+  .detail .task__goal-toggle { position: relative; min-height: 40px; }
+  .detail .task__goal-toggle::before { content: ''; position: absolute; inset: -2px; }
+  @media (max-width: 640px) {
+    .detail .task__goal-row { grid-template-columns: 1fr; gap: 2px; }
+    .detail .task__goal-label { line-height: 1.4; }
+  }
+  .detail .stages__empty { padding: 20px 16px; }
+  .detail .stage__title strong { font-size: calc(14px * var(--mk-fs-scale)); }
+  .detail__loading { padding: 32px 0; }
+  .detail .genbar { padding: 12px 14px; flex-wrap: wrap; }
+  /* 失败横幅主 CTA「重新准备阶段任务」在窄屏换行成两行、与左侧文案不齐（LY16）：
+     窄屏让按钮独占一行、通栏居中，并禁止文字换行 */
+  .detail .genbar--failed .btn-primary { width: 100%; justify-content: center; white-space: nowrap; }
+  /* 任务行操作钮：电脑档按 §1 收到 32px（30–34 档），触屏档回到 40px——
+     守住仓库 mobile:spec「可点元素任何一维 ≥36px」（lt36 预算 0）的硬线，
+     375 实测口径下不再新增不足 36 的点击目标；字号维持 12px 不动。 */
+  .detail .task__cta, .detail .task__edit, .detail .task__done-label { height: 40px; padding: 0 14px; }
+  /* 微调抽屉（点开后才出现在 DOM 里）：删除 / 插入组合框同抬到 40px，
+     避免触屏上出现 <36 的目标（lt36 预算 0）；字号维持 12px 不动。 */
+  .detail .task-edit__danger,
+  .detail .task-edit__insert { height: 40px; }
+  .detail .task-edit__input { height: 38px; }
+  .detail-portal.adjust-dialog-mask { padding: 14px; }
+  .detail-portal .adjust-dialog { padding: 16px 18px; }
+  /* 26×26 对拇指偏小（弹窗右上角唯一退出路径），抬到 36 */
+  .detail-portal .adjust-dialog__close { width: 36px; height: 36px; }
+  /* 「展开全文 / 收起」纯文字链在 375 实测 50×36，低于触屏 40 下限（LY17）：
+     抬到 40（仍不动字号） */
+  .detail .hero__desc-toggle {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+
+/* ===== 全文阅读弹窗（2026-11-06 走查 图6）=====
+   侧栏里那个 280px 宽、从整篇文档第一行英文爬虫头开始显示的 <pre> 滚动框，
+   字面意义上「没法读」：换成这张正经阅读面（宽度 760、行高 1.75、条文各自成段）。 */
+.reader {
+  position: fixed; inset: 0; z-index: 60;
+  display: grid; place-items: center;
+  padding: 24px;
+  background: var(--wf-overlay);
+  animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
+}
+.reader .reader__card {
+  width: min(760px, 100%);
+  /* dvh 会被 .v2-page 的 zoom 放大；折回逻辑 px，避免 4K 下卡片上下被裁 */
+  max-height: min(calc(86dvh / var(--vp-zoom, 1)), 900px);
+  display: flex; flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-overlay);
+  box-shadow: var(--wf-shadow-modal);
+  overflow: hidden;
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
+}
+.reader .reader__card:focus { outline: none; }
+.reader .reader__head {
+  flex: none;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3);
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.reader .reader__title { margin: 0; font-size: calc(15px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.4; color: var(--ink); }
+.reader .reader__meta { margin: 4px 0 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
+.reader .reader__close {
+  flex: none;
+  width: 32px; height: 32px;
+  display: grid; place-items: center;
+  border: 0; border-radius: var(--wf-radius-sm);
+  background: transparent;
+  font-size: calc(18px * var(--mk-fs-scale)); line-height: 1; color: var(--muted);
+  cursor: pointer;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
+}
+.reader .reader__close:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.reader .reader__body {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 28px;
+}
+.reader .reader__note { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
+.reader .reader__note--error { color: var(--red-ink); }
+/* 正文排版：1.75 行高 + 段落间距。条文由 normalizeMaterialMarkdown 在句末标点后断段，
+   标题由 markdown 渲染成 h1~h3，所以这里只管字距行距，不再碰内容。 */
+.reader .reader__text { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.75; color: var(--ink); }
+.reader .reader__text :deep(p) { margin: 0 0 10px; }
+.reader .reader__text :deep(h1),
+.reader .reader__text :deep(h2) { margin: 20px 0 10px; font-size: calc(15px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.45; }
+.reader .reader__text :deep(h3),
+.reader .reader__text :deep(h4) { margin: 16px 0 8px; font-size: calc(14px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.45; }
+.reader .reader__text :deep(h1:first-child),
+.reader .reader__text :deep(h2:first-child),
+.reader .reader__text :deep(h3:first-child) { margin-top: 0; }
+.reader .reader__text :deep(strong) { font-weight: 800; }
+.reader .reader__text :deep(ul),
+.reader .reader__text :deep(ol) { margin: 0 0 10px; padding-left: 20px; }
+.reader .reader__text :deep(blockquote) {
+  margin: 0 0 10px; padding: 4px 0 4px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--blue) 45%, transparent);
+  color: var(--muted);
+}
+.reader .reader__text :deep(code) {
+  padding: 1px 5px; border-radius: var(--wf-radius-sm);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  font-size: calc(12.5px * var(--mk-fs-scale));
+}
+.reader .reader__text :deep(pre) { margin: 0 0 10px; padding: 10px; border-radius: var(--wf-radius-md); background: var(--canvas); overflow-x: auto; }
+.reader .reader__text :deep(a) { color: var(--blue-deep); }
+
+@media (max-width: 1100px) {
+  .reader { padding: 12px; }
+  .reader .reader__card { max-height: 90dvh; }
+  .reader .reader__head { padding: 14px 14px 10px; }
+  .reader .reader__body { padding: 14px 14px 24px; }
+}

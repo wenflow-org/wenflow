@@ -284,13 +284,94 @@ model goal_conversations {
   // 乐观锁：messages/collectedData 为整包 JSON 读改写，并发提交（双击/重试）时
   // 以 revision 条件更新防止互相覆盖丢消息
   revision       Int       @default(0)
+  // 开放专题包归属（2026-12-07）：会话从专题入口发起时记录包 id，用于按专题聚合
+  // 会话数/完成率/成本。null = 普通会话（行为与今天完全一致）。
+  topicPackId    String?
   createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
   users          users     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
   @@index([status, updatedAt])
   @@index([learningPathId])
+  @@index([topicPackId])
+}
+
+/// 开放专题包（B 端「运营中心 → 专题与资料」）：一份声明 + 一套私有资料池。
+/// 资料本体不进 DB，落文件系统 `topic-<packId>` 归属目录（见 services/materials/material-store.ts）；
+/// 本表只存声明与边界，topic_pack_materials 存资料索引与来源。
+model topic_packs {
+  id             String    @id @default(uuid())
+  /// 入口链接标识：/goal-conversation?topic=<slug>。小写字母/数字/连字符，3–64 字符。
+  slug           String    @unique
+  title          String
+  summary        String?
+  /// 适用对象（如「初三学生」「新入职销售」），供 goal 层对齐起点，不展示给学习者。
+  audience       String?
+  /// 本轮覆盖范围（JSON string[]）；缺省/空=不额外声明，按资料自然范围。
+  scopeInclude   String?
+  /// 明确排除项（JSON string[]）：path-planning 的硬底线，不得写入里程碑/任务。
+  scopeExclude   String?
+  /// draft=配置中不可开放；active=可开放；archived=下线但仍保留统计。
+  status         String    @default("draft")
+  /// 可选轻量访问口令的哈希（scrypt，见 topic-pack.service）；null=不需要口令。
+  accessCodeHash String?
+  /// 入口开关：false 时 /api/topic-packs/:slug 一律 404（与 status 正交，便于临时收口）。
+  entryEnabled   Boolean   @default(false)
+  lastSyncedAt   DateTime?
+  createdBy      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  materials      topic_pack_materials[]
+  validationRuns topic_pack_validation_runs[]
+
+  @@index([status, updatedAt])
+}
+
+/// 专题验课运行（2026-12-07 三期）：一次验课 = 1 个包 + N 个虚拟学习者画像。
+/// 只记结论与归属，不复制路径正文——路径/成本仍以 sessions 与 agent_call_logs 为真值。
+model topic_pack_validation_runs {
+  id           String    @id @default(uuid())
+  packId       String
+  /// running=后台跑批中；completed=全部画像跑完；failed=起跑即失败（无会话）
+  status       String    @default("running")
+  requestedBy  String?
+  personaCount Int       @default(2)
+  /// JSON string[]：本次选中的画像 id，便于复盘「同一套画像重跑」
+  profileIds   String?
+  /// JSON：每个画像一条 { profileId, sessionId, status, pathId, stageCount, materialRefs, canaryHits, cost }
+  resultsJson  String?
+  /// JSON：汇总（路径就绪数 / 引用覆盖率 / canary 命中 / 总成本）
+  summaryJson  String?
+  error        String?
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+
+  pack topic_packs @relation(fields: [packId], references: [id], onDelete: Cascade)
+
+  @@index([packId, startedAt])
+  @@index([status, startedAt])
+}
+
+/// 专题资料索引：一行 = 一份资料。materialId 指向 `topic-<packId>` 归属目录下的
+/// MaterialRecord（文件系统），本表不复制正文，只记来源与内容哈希供 diff 重扫。
+model topic_pack_materials {
+  id          String     @id @default(uuid())
+  packId      String
+  materialId  String
+  /// upload=后台直接上传；local_dir=服务器本地目录挂载；mcp=MCP 知识库同步快照。
+  sourceKind  String
+  displayName String
+  /// 本地目录的绝对路径，或 MCP 的 serverId:toolId 引用；upload 为空。
+  sourceRef   String?
+  contentHash String?
+  ordinal     Int        @default(0)
+  createdAt   DateTime   @default(now())
+  pack        topic_packs @relation(fields: [packId], references: [id], onDelete: Cascade)
+
+  @@unique([packId, materialId])
+  @@index([packId, ordinal])
+  @@index([sourceKind])
 }
 
 model learning_goals {
@@ -305,7 +386,7 @@ model learning_goals {
   plannedMinutesPerDay  Int?
   cognitiveBandwidth    String?
   createdAt             DateTime @default(now())
-  updatedAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
   users                 users    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
@@ -314,7 +395,9 @@ model learning_goals {
 model goal_scheduling_ledger {
   id                String   @id
   userId            String
-  goalId            String?
+  /// 非空哨兵（'' = 无具体目标）：SQLite 的 UNIQUE 把 NULL 视为互不相等，
+  /// 可空列会让同一 (userId, date) 在 goalId 为 NULL 时重复插入。写入路径始终提供真实 goalId。
+  goalId            String   @default("")
   date              String
   budgetMinutes     Int      @default(30)
   consumedMinutes   Float    @default(0)
@@ -322,7 +405,7 @@ model goal_scheduling_ledger {
   loadAvg           Float?
   status            String   @default("scheduled")
   createdAt         DateTime @default(now())
-  updatedAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   @@unique([userId, goalId, date])
   @@index([userId, date])
@@ -395,6 +478,8 @@ model learning_paths {
   description           String?
   subject               String?
   status                String                  @default("active")
+  /// 用户置顶时间（NULL=未置顶）：列表排序 pinned 优先；归档时清空
+  pinnedAt              DateTime?
   difficulty            String                  @default("beginner")
   estimatedHours        Float?
   totalMilestones       Int                     @default(0)
@@ -418,6 +503,7 @@ model learning_paths {
   @@index([userId])
   @@index([status])
   @@index([userId, status])
+  @@index([userId, pinnedAt])
 }
 
 model path_generation_runs {
@@ -567,7 +653,7 @@ model teaching_sessions {
   operationKind           String?
   operationLeaseExpiresAt DateTime?
   createdAt               DateTime  @default(now())
-  updatedAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
   users                   users     @relation(fields: [userId], references: [id], onDelete: Cascade)
   finalizationOperations  session_finalization_operations[]
   messageRows             teaching_session_messages[]
@@ -655,6 +741,34 @@ model teaching_precheck_logs {
   @@index([mode, createdAt])
 }
 
+/// 统一判定层调用留痕（2026-12-16）：Judge Gateway 每次实际尝试（attempts 非空）落一行。
+///
+/// 动机：统一判定层此前只有进程内计数 + 结构化日志，重启即归零；各业务门又各自留痕。
+/// 本表只记录判定元信息（judgeId/mode/ok/reason/provider/model/latency/attempts），
+/// 不存输入原文与模型全文；写库失败仅 debug，不影响主链。测试环境（NODE_ENV=test）默认关闭。
+model judge_call_logs {
+  id           Int      @id @default(autoincrement())
+  judgeId      String
+  mode         String
+  ok           Boolean  @default(false)
+  reason       String?
+  provider     String?
+  model        String?
+  latencyMs    Int      @default(0)
+  /// provider 尝试轨迹（如 ["systemone#1","chat#1"]）的 JSON 数组
+  attempts     String?
+  errorMessage String?
+  sessionId    String?
+  userId       String?
+  pathId       String?
+  createdAt    DateTime @default(now())
+
+  @@index([judgeId, createdAt])
+  @@index([ok, createdAt])
+  @@index([createdAt])
+  @@index([sessionId, createdAt])
+}
+
 /// 教学写操作幂等账本（2026-10-20）：/messages、/continue、checkpoint 提交共用。
 /// 与 session_finalization_operations 同形（key+requestHash+resultJson），但生命周期短：
 /// 成功结果保留供同 key 重放；失败/超时允许同 key 重试。requestHash 不同 = 同 key 复用于
@@ -670,7 +784,7 @@ model teaching_message_operations {
   revision       Int?
   errorCode      String?
   createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
   teaching_sessions teaching_sessions @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@unique([sessionId, idempotencyKey])
@@ -751,6 +865,38 @@ model domain_event_outbox {
   @@index([status, lockedAt])
   @@index([aggregateType, aggregateId, occurredAt])
   @@index([userId, occurredAt])
+  /// 业务排期读取（scheduledAt 非空的行按时间窗捞取）
+  @@index([scheduledAt])
+}
+
+/// 重型后台任务队列（Phase 2.4）：替代进程内存里的 runBackgroundTask / 裸 .catch()。
+/// 单进程 SQLite 语义：claim 用 `UPDATE ... WHERE status='pending' AND nextRunAt<=now` 抢占，
+/// 崩溃恢复靠 lockedUntil 过期回收，不依赖外部 MQ。
+model background_jobs {
+  id          String    @id
+  jobType     String
+  /// 幂等键：同一业务动作重复入队时只保留一条（NULL 表示不去重）
+  dedupeKey   String?   @unique
+  payloadJson String    @default("{}")
+  /// pending | running | completed | failed | cancelled
+  status      String    @default("pending")
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  /// 最早可执行时间：退避重试与延迟任务都靠它
+  nextRunAt   DateTime  @default(now())
+  /// 租约到期时间：running 行在该时刻后可被其它 worker 回收
+  lockedUntil DateTime?
+  heartbeatAt DateTime?
+  lockOwner   String?
+  lastError   String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, nextRunAt])
+  @@index([jobType, status, nextRunAt])
+  @@index([lockedUntil])
 }
 
 model domain_event_inbox {
@@ -774,6 +920,8 @@ model learner_evidence {
   taskId          String?
   sessionId       String?
   evidenceType    String
+  /// 证据账记录类别：evidence（可驱动状态）/ artifact（只展示）/ event（状态迁移）。默认 event；transfer writer 写 evidence。
+  recordClass     String   @default("event")
   actorType       String?
   sourceType      String?
   scorerType      String?
@@ -789,6 +937,37 @@ model learner_evidence {
   @@index([sessionId])
   @@index([taskId])
   @@index([evidenceType, actorType, sourceType, occurredAt])
+  @@index([pathId, recordClass, evidenceType, occurredAt], map: "learner_evidence_ledger_idx")
+}
+
+/// 答案暴露独立日志（C7）：每条学习者消息一行（与是否存在 transfer:evidence 候选无关）。
+/// 语义 exposure 裁判结果与词面诊断一起留痕；真正的 independence 降级仍由 transfer-evidence 代码组装。
+model answer_exposure_log {
+  id                  String   @id
+  eventId             String   @unique
+  userId              String
+  pathId              String?
+  taskId              String?
+  sessionId           String
+  messageId           Int
+  /// off | shadow | on
+  mode                String
+  /// lexical-guard | semantic-llm | unavailable
+  decisionSource      String
+  /// 最终生效 cap：none | cued | told
+  cap                 String
+  lexicalCap          String
+  semanticCap         String?
+  semanticOk          Boolean?
+  exposureUnavailable Boolean  @default(false)
+  payload             String
+  occurredAt          DateTime
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([sessionId, messageId])
+  @@index([userId, pathId, occurredAt])
+  @@index([sessionId])
 }
 
 // 误解台账（G-R-R Phase 2）：跨会话追踪结构化误解的生命周期
@@ -1020,7 +1199,7 @@ model user_api_configs {
   reasoningModel String?
   enabled        Boolean  @default(false)
   createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
   users          users    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
@@ -1182,6 +1361,8 @@ model virtual_sessions {
   @@index([virtualProfileId])
   @@index([userId])
   @@index([status])
+  /// 定时任务按 updatedAt 扫「长时间未推进」的会话（wake-hanging-sessions 等）
+  @@index([updatedAt])
 }
 
 /// 虚拟会话日志子表（大 JSON 增量化，见 doc/SESSION_JSON_INCREMENTAL_DESIGN.md）：
@@ -1368,6 +1549,8 @@ model user_sessions {
   @@index([userId])
   @@index([familyId])
   @@index([previousTokenHash])
+  /// 过期/吊销会话清理按 (expiresAt, revokedAt) 扫
+  @@index([expiresAt, revokedAt])
 }
 
 /// 虚拟运行面的持久化幂等回执（批量推进 / assisted advance-day）。
@@ -1389,7 +1572,7 @@ model virtual_operation_receipts {
   /// 请求发生前的阶段产物摘要（对账用；不参与 requestHash）
   contextJson String?
   createdAt   DateTime @default(now())
-  updatedAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
   completedAt DateTime?
 
   @@unique([scope, scopeId, kind, requestKey])
@@ -1430,4 +1613,22 @@ model backend_boot_registry {
   pid         Int
   boot_at     Int
   hb_at       Int
+}
+
+/// 降级遥测（运行时 raw 表，2026-12-14 从 degradation-telemetry.ts 的惰性 DDL 纳入 schema 管理）。
+/// 写入纪律：遥测失败绝不影响业务调用方（写入仍是 fire-and-forget + 吞错）。
+/// createdAt 存 epoch 毫秒（BigInt 映射 SQLite INTEGER），at 存 ISO 字符串便于人工核查。
+model degradation_events {
+  id                 Int     @id @default(autoincrement())
+  source             String
+  faultCategory      String
+  severity           String
+  impactedDimensions String?
+  mitigationApplied  String?
+  rootCauseMessage   String?
+  at                 String
+  createdAt          BigInt
+
+  @@index([source, createdAt])
+  @@index([faultCategory])
 }

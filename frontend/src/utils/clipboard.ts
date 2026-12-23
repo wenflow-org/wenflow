@@ -9,6 +9,7 @@
  * execCommand('copy')；两者都失败返回 false，由调用方给用户明确提示，绝不静默。
  */
 export async function copyText(text: string): Promise<boolean> {
+  if (!text) return false;
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);

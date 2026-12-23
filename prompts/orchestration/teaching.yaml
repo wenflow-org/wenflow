@@ -55,9 +55,9 @@ fields:
     valueType: number
     description: 本轮合成认知负荷 0-1（**代码派生**：由 loadBand 按唯一映射生成，非 LLM 直出；干预路由与课后 session_load 聚合消费）
   - fieldId: analysis.loadBasis
-    promptRole: hidden-inference
+    promptRole: derived-presentation
     valueType: string
-    description: loadBand 的判据来源（enum semantic|absent；无证据时 unknown/absent）
+    description: 代码派生（非 LLM 直出）：loadBand 的判据来源（enum semantic|absent；无证据时 unknown/absent）
   - fieldId: analysis.misconceptions
     promptRole: hidden-inference
     valueType: array<object>
@@ -73,7 +73,7 @@ fields:
   - fieldId: analysis.helpSeekingType
     promptRole: hidden-inference
     valueType: string
-    description: 求助行为自由描述（工具性/执行性/回避性；无求助信号不输出；用于后台统计与拦截）
+    description: 求助行为三档（enum instrumental|executive|avoidant；无求助信号不输出；用于后台统计与拦截）
   - fieldId: analysis.rsmAttempts
     promptRole: hidden-inference
     valueType: array<object>
@@ -146,7 +146,7 @@ fields:
   - fieldId: control.checkpoint.expectedKeywords
     promptRole: control-signal
     valueType: array<string>
-    description: 简答题答案键（服务端私有；1-4 条、每条 ≤40 字，代码按包含判定，读侧剥离，不下发学生）
+    description: 简答题答案键（服务端私有；1-3 个供语义复核参考的得分要点，读侧剥离，不下发学生）
   - fieldId: control.completionCandidateEvidence
     promptRole: derived-presentation
     valueType: object

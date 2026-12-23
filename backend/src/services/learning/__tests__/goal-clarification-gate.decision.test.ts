@@ -44,17 +44,17 @@ describe('goal-clarification-gate decision triage', () => {
         },
       },
     };
-    const overlaid = applyDecisionTriageOverlay(base as any, {
+    const overlaid = applyDecisionTriageOverlay(base, {
       blockingNeed: 'emotional',
       blockingConfidence: 0.9,
       stoppingScope: 'class',
       readyToProposeProb: 0.1,
     });
-    expect((overlaid.internal!.ext!.goalConversation as any).clarification.blockingNeed).toBe('emotional');
-    expect((overlaid.internal!.ext!.goalConversation as any).nextAction).toBe('ask');
+    expect(overlaid.internal!.ext!.goalConversation.clarification.blockingNeed).toBe('emotional');
+    expect(overlaid.internal!.ext!.goalConversation.nextAction).toBe('ask');
 
     // 中低置信度或 null 不改动
-    const untouched = applyDecisionTriageOverlay(base as any, null);
+    const untouched = applyDecisionTriageOverlay(base, null);
     expect(untouched).toBe(base);
   });
 });

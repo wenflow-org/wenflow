@@ -33,9 +33,9 @@ import {
   VISIBILITY_PRESETS,
   coreTypeToValueType,
   stripOptionalSuffix,
-} from '../yaml-vocabulary';
-import { getAgentManifest, getCanonicalAgentId } from '../agent-manifest.service';
-import { writeNodeConfigChangeToSystemDb } from '../node-config-change-audit';
+} from './yaml-vocabulary';
+import { getAgentManifest, getCanonicalAgentId } from '../agents/agent-manifest.service';
+import { writeNodeConfigChangeToSystemDb } from '../../core/node-config-change-audit';
 import {
   CORE_FIELD_NAME_SEGMENT,
   FIELD_ADD_BACKUPS_DIR,

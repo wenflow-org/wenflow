@@ -14,10 +14,10 @@
           @mouseleave="resumeToast(item)"
         >
           <span class="toast-icon" :class="`toast-icon--${item.type}`" aria-hidden="true">
-            <template v-if="item.type === 'success'">&#10003;</template>
-            <template v-else-if="item.type === 'error'">&#10007;</template>
-            <template v-else-if="item.type === 'warning'">&#9888;</template>
-            <template v-else>&#8505;</template>
+            <Check v-if="item.type === 'success'" :size="12" :stroke-width="3" />
+            <X v-else-if="item.type === 'error'" :size="12" :stroke-width="3" />
+            <TriangleAlert v-else-if="item.type === 'warning'" :size="12" :stroke-width="2.4" />
+            <Info v-else :size="12" :stroke-width="2.4" />
           </span>
           <p class="toast-message">{{ item.message }}</p>
           <button
@@ -31,7 +31,7 @@
             class="toast-close"
             aria-label="关闭通知"
             @click="dismissToast(item)"
-          >&times;</button>
+          ><X :size="13" :stroke-width="2" /></button>
         </div>
       </TransitionGroup>
     </div>
@@ -39,6 +39,7 @@
 </template>
 
 <script setup lang="ts">
+import { Check, Info, TriangleAlert, X } from 'lucide-vue-next';
 import { toast, type ToastItem } from '../../utils/toast';
 
 const pauseToast = (item: ToastItem) => {
@@ -86,6 +87,19 @@ const runAction = (item: ToastItem) => {
   pointer-events: none;
 }
 
+/* 2026-12-19 REAL-B-WRITES-03：管理端顶栏固定 56px（≤560 折两行约 70px），原 top:20 会压住顶栏按钮
+   （1440 还盖搜索框右段），连续两条时第二条盖住页面 H1。admin 路由（body.admin-route 由路由守卫挂）
+   下把 toast 让到顶栏之下；窄屏 340 宽卡片放顶部仍会盖 H1，故改贴底部。用户侧 C 端保持原位。 */
+body.admin-route .toast-host {
+  top: calc(68px + env(safe-area-inset-top, 0px));
+}
+@media (max-width: 560px) {
+  body.admin-route .toast-host {
+    top: auto;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .toast-item {
   display: flex;
   align-items: center;
@@ -94,7 +108,7 @@ const runAction = (item: ToastItem) => {
   width: min(340px, calc(100vw - 40px));
   padding: 12px 14px;
   /* toast = 弹层 → 卡片·弹层档 16（§0.5 圆角阶梯） */
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   /* 浅底卡片：底色/描边/文字走 --mk-* 成对 token，暗色主题随 token 一起翻转
      （底部深底胶囊那版的 --mk-toast-bg/-fg 成对口径随之退役） */
   background: var(--mk-surface);
@@ -103,10 +117,10 @@ const runAction = (item: ToastItem) => {
   font-size: calc(13.5px * var(--mk-fs-scale));
   line-height: 1.5;
   /* 阴影降到「浮层档」（2026-11-02 用户走查：右上角通知在亮/暗两色下都拖着一圈重影）。
-     原引 --mk-shadow-modal 是给模态/抽屉那类大面积弹层准备的（亮 0 24 64/.22、暗 0 24 64/.7），
+     原引 --wf-shadow-modal 是给模态/抽屉那类大面积弹层准备的（亮 0 24 64/.22、暗 0 24 64/.7），
      挂在 340px 宽的小卡上，暗色里就是一团黑雾、多张还互相叠加。
      toast 是「浮在内容之上的小卡」，对应 §0.5 的浮层（pop）档。 */
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   pointer-events: auto;
 }
 
@@ -117,7 +131,11 @@ const runAction = (item: ToastItem) => {
 
 /* 「友好而平」：hover 不抬升不加投影，悬停反馈只走背景/文字（§0.5 阴影） */
 
-/* 语义色圆底图标：底=同色轻铺，字形=深色语义色（暗色档 token 自带提亮） */
+/* 语义色圆底图标：底=同色轻铺，字形=深色语义色（暗色档 token 自带提亮）。
+   2026-12-14 用户「对和错的符号是什么体系，不喜欢手写体」：原先是 Unicode 字符
+   ✓ U+2713 / ✗ U+2717 / ⚠ U+26A0 / ℹ U+2139，字形由系统字体（Windows 上常落成
+   手写感极强的 Segoe UI Symbol）决定，与全站 Lucide 线性图标不是一套。
+   现改为 lucide-vue-next 的 Check / X / TriangleAlert / Info，笔画粗细与其它图标一致。 */
 .toast-icon {
   flex-shrink: 0;
   width: 20px;
@@ -125,9 +143,6 @@ const runAction = (item: ToastItem) => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: calc(13px * var(--mk-fs-scale));
-  line-height: 1;
-  font-weight: 700;
   border-radius: 50%;
 }
 
@@ -166,7 +181,7 @@ const runAction = (item: ToastItem) => {
   flex-shrink: 0;
   padding: 2px 7px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: var(--mk-surface-2);
   color: var(--mk-blue-text);
   font: inherit;
@@ -187,10 +202,8 @@ const runAction = (item: ToastItem) => {
   border: none;
   background: transparent;
   color: var(--mk-faint);
-  font-size: calc(16px * var(--mk-fs-scale));
-  line-height: 1;
   cursor: pointer;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   transition: color 0.15s ease, background 0.15s ease;
 }
 
@@ -204,15 +217,15 @@ const runAction = (item: ToastItem) => {
   box-shadow: var(--mk-focus-ring);
 }
 
-/* 右上角浮层：入场上滑 + 自右，离场上滑淡出（.22s --mk-ease-out） */
+/* 右上角浮层：入场上滑 + 自右，离场上滑淡出（.22s --wf-ease-out） */
 .toast-slide-enter-active {
-  transition: opacity 0.22s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
-    transform 0.22s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: opacity 0.22s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform 0.22s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .toast-slide-leave-active {
-  transition: opacity 0.2s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
-    transform 0.2s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: opacity 0.2s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform 0.2s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .toast-slide-enter-from {
@@ -226,7 +239,7 @@ const runAction = (item: ToastItem) => {
 }
 
 .toast-slide-move {
-  transition: transform 0.2s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: transform 0.2s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 @media (prefers-reduced-motion: reduce) {

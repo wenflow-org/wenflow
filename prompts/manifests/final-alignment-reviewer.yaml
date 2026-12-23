@@ -1,0 +1,38 @@
+version: prompt-lab-manifest/v1
+skillId: final-alignment-reviewer
+agentId: skill:final-alignment-reviewer
+name: default-skill-final-alignment-reviewer
+archetype: extractor
+description: 学习路径最终导向对齐的独立评审（原始 goal 契约 vs 最终课堂证据）
+acceptableAgentIds:
+  - skill:final-alignment-reviewer
+publish:
+  enabled: true
+  exportTargets:
+    - platform-prompts
+promptContract:
+  version: skill-prompt-contract/v2
+  executionMode: llm
+  artifactKind: extraction
+  interactionMode: snapshot
+  input: { transport: json, schemaSource: skill-definition }
+  output: { media: json, schemaSource: runtime-validator, envelope: adapter }
+  context: { envelope: context-envelope/v1, delivery: sidecar }
+  failurePolicy: blocking
+runtimeContract:
+  version: prompt-runtime-contract/v1
+  contextMode: snapshot-context
+  businessState: { domain: path-generation, phases: [path-final-aligned], defaultPhase: path-final-aligned, terminalPhases: [path-final-aligned], statusValues: [succeeded, partial, blocked, failed] }
+  contextUpdate: { mode: none, stateOwner: none }
+  outputEnvelope: adapter
+ownership:
+  tier: production
+  visibility: internal
+tags:
+  - core-skill
+  - extractor
+  - path-phase
+  - v4
+notes: >
+  最终对齐评审器：只在整条路径结束后对照原始 goal 的 stopping/constraints 与最终课堂证据，
+  输出 aligned / legitimate_deviation / drift / insufficient_evidence；不是 path 初版质量评审。

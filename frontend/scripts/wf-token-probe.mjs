@@ -16,17 +16,18 @@
  *
  * 加载顺序（Vite 内联 @import 后的真实源码顺序，后声明覆盖先声明）
  * --------------------------------------------------------------
- *   1. tokens.css             :root            main.css:10（2026-10-02 新增）
+ * 2026-12-16 Phase 3：admin-surface.css 与 admin-theme.css 已吸收进 main.css（两文件已删）。
+ * 2026-12-17：main.css 超 500 行棘轮后按原顺序拆为 main/part-01..03.css，入口仅保留 @import；
+ * 吸收的体系 B 别名在 part-01 顶部，admin 壳层杂项在 part-03 末尾，级联顺序保持不变。
+ *
+ *   1. tokens.css             :root            main.css 顶部 @import
  *   2. tokens.css             [dark] / .dark
- *   3. design-system.css      :root            main.css:14
+ *   3. design-system.css      :root            main.css @import
  *   4. design-system.css      [dark] / .dark
- *   5. admin-surface.css      :root            main.css:17
- *   6. admin-surface.css      [dark] / .dark    2026-10-02 新增
- *   7. learning-components.css                 main.css:20
- *   8. main.css               :root            main.ts:15
- *   9. main.css               html[dark]       main.ts:15（(0,1,1) 特异性最高）
- *  10. admin-theme.css        :root            main.ts:16
- *  11. admin-theme.css        [dark] / .dark
+ *   5. learning-components.css                 main.css @import
+ *   6. main.css               :root            吸收的体系 B 别名块 + mk 令牌 + 其余 :root
+ *   7. main.css               [dark] / html[dark]  吸收的暗色别名块 + 其余暗色块
+ *   8. （原 admin-theme.css）无 :root 令牌声明，不进本快照
  *
  * 特异性：:root 与 [data-theme='dark'] 同为 (0,1,0)，靠源码顺序决胜；
  * main.css 的暗色块写作 html[data-theme='dark']，(0,1,1) 高一档，故排最后。
@@ -53,38 +54,26 @@ const STYLES = dirArg !== -1 ? process.argv[dirArg + 1] : join(ROOT, 'src', 'sty
 /**
  * 全局令牌层的**真实源码顺序**。Vite 内联 @import 后，同一文件内 :root 与暗色块
  * 保持文件内先后，文件之间按 import 位置排开。后声明覆盖先声明。
+ * 2026-12-16 起 admin-surface.css / admin-theme.css 已吸收进 main.css，不再单列。
  *
- *   1. tokens.css             :root        main.css 顶部第一行 @import（2026-10-02 新增）
- *   2. tokens.css             [dark]
- *   3. design-system.css      :root        main.css @import
- *   4. design-system.css      [dark]
- *   5. admin-surface.css      :root        main.css @import（在 design-system 之后）
- *   6. admin-surface.css      [dark]       2026-10-02 新增
- *   7. learning-components.css             main.css @import
- *   8. main.css               :root        main.ts:15
- *   9. main.css               html[dark]   main.ts:15（(0,1,1)，压过所有 (0,1,0)）
- *  10. admin-theme.css        :root        main.ts:16
- *  11. admin-theme.css        [dark]
- *
- * 这个顺序不是形式主义：第 4 步在第 5 步**之前**，正是 2026-10-02 那个级联缺陷的成因——
- * design-system.css 的暗色块本来写对了，却被后加载的 admin-surface.css 的 `:root`
- * 浅色字面量整片盖掉。任何把暗色块统一排到最后的简化模型都会看不见这个 bug。
- *
- * 特异性：:root 与 [data-theme='dark'] 同为 (0,1,0)，靠源码顺序决胜；
- * 第 9 步写作 html[data-theme='dark']，(0,1,1) 高一档，故排最后。
+ * 吸收前后的历史顺序（2026-10-02 级联缺陷成因）：design-system.css [dark] 原先
+ * 被后加载的 admin-surface.css :root 浅色字面量整片盖掉——所以别名块必须保留在
+ * design-system 之后的 main.css 段（见 main.css「体系 B 兼容映射」注释）。
  */
 const SOURCE_ORDER = [
   { file: 'tokens.css', scope: 'root' },
   { file: 'tokens.css', scope: 'dark' },
   { file: 'design-system.css', scope: 'root' },
   { file: 'design-system.css', scope: 'dark' },
-  { file: 'admin-surface.css', scope: 'root' },
-  { file: 'admin-surface.css', scope: 'dark' },
   { file: 'learning-components.css', scope: 'root' },
-  { file: 'main.css', scope: 'root' },
-  { file: 'main.css', scope: 'dark' },
-  { file: 'admin-theme.css', scope: 'root' },
-  { file: 'admin-theme.css', scope: 'dark' },
+  // 2026-12-17：main.css 入口拆成 main/part-01..03.css 三个连续模块；
+  // 保持原模型「先全部 :root，再全部 dark」的顺序，避免拆分改变覆盖关系。
+  { file: 'main/part-01.css', scope: 'root' },
+  { file: 'main/part-02.css', scope: 'root' },
+  { file: 'main/part-03.css', scope: 'root' },
+  { file: 'main/part-01.css', scope: 'dark' },
+  { file: 'main/part-02.css', scope: 'dark' },
+  { file: 'main/part-03.css', scope: 'dark' },
 ]
 
 const ROOT_RE = /:root\s*\{/g

@@ -36,8 +36,10 @@ describe('aux 载荷零引用键剔除', () => {
       priorInsights,
     })
 
-    const [spec] = mockCallPrompt.mock.calls[0] as any[]
-    const payload = spec.buildUserPayload({}, {}) as Record<string, unknown>
+    const [spec] = mockCallPrompt.mock.calls[0] as [
+      { buildUserPayload: (input: unknown, runtime: unknown) => Record<string, unknown> },
+    ];
+    const payload = spec.buildUserPayload({}, {});
     expect(payload.priorInsights).toEqual(priorInsights)
     // 被真正消费的输入也仍在
     expect(payload.recentEvidence).toEqual([{ id: 'ev1' }])
@@ -67,8 +69,10 @@ describe('aux 载荷零引用键剔除', () => {
           learner: {},
         })
 
-        const [spec] = mockCallPrompt.mock.calls[0] as any[]
-        const payload = spec.buildUserPayload({}, {}) as Record<string, unknown>
+        const [spec] = mockCallPrompt.mock.calls[0] as [
+      { buildUserPayload: (input: unknown, runtime: unknown) => Record<string, unknown> },
+    ];
+        const payload = spec.buildUserPayload({}, {});
         expect(payload).not.toHaveProperty('pathSummary')
         // 被真正消费的现场锚点仍在
         expect(payload.currentMilestoneTitle).toBe('函数进阶')

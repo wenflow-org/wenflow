@@ -4,39 +4,66 @@ const mockStop = jest.fn();
 const mockFindSession = jest.fn();
 
 // Keep this launch contract suite entirely offline, including route registration dependencies.
-jest.mock('../../../virtual-lab/session-factory', () => ({
+jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   createSessionForProfile: (...args: unknown[]) => mockCreateSession(...args),
   SIMULATION_FRICTION_BUDGETS: ['none', 'low', 'normal', 'high', 'stress_test'],
   parseJson: (value: string, fallback: unknown) => value ? JSON.parse(value) : fallback,
 }));
-jest.mock('../../../virtual-lab/autopilot.service', () => ({
+jest.mock('../../../modules/virtual-lab/autopilot.service', () => ({
   autopilotService: {
     start: (...args: unknown[]) => mockStart(...args),
     stop: (...args: unknown[]) => mockStop(...args),
   },
   AutopilotService: { readState: jest.fn() },
 }));
-jest.mock('../../../virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }));
-jest.mock('../../../virtual-lab/session-reclaim.service', () => ({ virtualSessionReclaimService: {} }));
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }));
+jest.mock('../../../modules/virtual-lab/session-reclaim.service', () => ({ virtualSessionReclaimService: {} }));
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   findSessionById: (...args: unknown[]) => mockFindSession(...args),
   findSessionsForTerminate: jest.fn(),
 }));
-jest.mock('../virtual-learners.assisted-shared', () => ({}));
+jest.mock('../../../modules/virtual-lab/routes/virtual-learners.assisted-shared', () => ({
+  blackboxActionBodySchema: require('zod').z.object({}).passthrough(),
+  blackboxCommandBodySchema: require('zod').z.object({}).passthrough(),
+}));
 jest.mock('../../../utils/logger', () => ({ logger: { warn: jest.fn(), error: jest.fn() } }));
 
 import express from 'express';
-import { registerAssistedBlackboxRoutes } from '../virtual-learners.assisted-blackbox';
+import { registerAssistedBlackboxRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-blackbox';
+import { toErrorPayload } from '../../../core/app-error';
 
 const router = express.Router();
 registerAssistedBlackboxRoutes(router);
+type RouteHandler = (...args: unknown[]) => unknown;
+
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: RouteHandler }>;
+  };
+}
+
 function post(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+  const layer = (router as unknown as { stack: RouterLayer[] }).stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.post
+  );
+  const handle = layer!.route!.stack[layer!.route!.stack.length - 1].handle;
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next);
 }
 function response() {
-  const res = { status: jest.fn(), json: jest.fn() };
+  const res: {
+    status: jest.Mock;
+    json: jest.Mock;
+    next: (err?: unknown) => void;
+  } = { status: jest.fn(), json: jest.fn(), next: () => undefined };
   res.status.mockReturnValue(res);
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
   return res;
 }
 async function launch(body?: Record<string, unknown>) {
@@ -70,6 +97,20 @@ describe('blackbox launch 自动驾驶契约', () => {
     expect(mockStart).toHaveBeenCalledWith('s1', { target: 'final' });
     expect(mockCreateSession.mock.invocationCallOrder[0]).toBeLessThan(mockStart.mock.invocationCallOrder[0]);
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { ...session, autopilot: 'started' } });
+  });
+
+  it('allowTriageStory 透传给 createSessionForProfile（golden-eval 显式评测）', async () => {
+    await launch({ autopilot: 'off', allowTriageStory: true });
+    expect(mockCreateSession).toHaveBeenCalledWith('p1', {
+      storyId: undefined, storyIndex: undefined, frictionBudget: undefined,
+      blackboxOperatorId: 'admin1', allowTriageStory: true,
+    });
+    expect(mockStart).not.toHaveBeenCalled();
+  });
+
+  it('未传 allowTriageStory 时不给 createSessionForProfile 放行标记（默认拒绝 triage）', async () => {
+    await launch({ autopilot: 'off' });
+    expect(mockCreateSession.mock.calls[0][1]).not.toHaveProperty('allowTriageStory');
   });
 
   it('并发满返回 queued，不误报 started', async () => {
@@ -111,7 +152,10 @@ describe('blackbox launch 自动驾驶契约', () => {
     mockCreateSession.mockRejectedValue(Object.assign(new Error('故事不存在'), { status: 409, code: 'STORY_MISSING' }));
     const res = await launch({ autopilot: 'final' });
     expect(res.status).toHaveBeenCalledWith(409);
-    expect(res.json).toHaveBeenCalledWith({ success: false, error: '故事不存在', code: 'STORY_MISSING' });
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      error: { message: '故事不存在', code: 'STORY_MISSING', status: 409 },
+    });
     expect(mockStart).not.toHaveBeenCalled();
   });
 

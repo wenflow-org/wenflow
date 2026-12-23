@@ -185,6 +185,60 @@ describe('applyMaterialFitGate', () => {
     expect(emptyQuery.kept).toEqual([record]);
   });
 
+  it('多份未缓存资料合并为一次批量判定（不再逐份调用）', async () => {
+    const a = makeRecord({ id: 'a', name: 'A 资料.md', contentHash: 'hash-a' });
+    const b = makeRecord({ id: 'b', name: 'B 资料.md', contentHash: 'hash-b' });
+    const decideImpl = jest.fn(async (request: { state: string; questions: Record<string, unknown> }) => {
+      expect(Object.keys(request.questions)).toEqual(expect.arrayContaining([
+        'goal_fit_0', 'subject_match_0', 'goal_fit_1', 'subject_match_1',
+      ]));
+      expect(request.state).toContain('A 资料');
+      expect(request.state).toContain('B 资料');
+      return {
+        model: 'test-model',
+        answers: {
+          goal_fit_0: { type: 'noul', noul: 0.9 },
+          subject_match_0: { type: 'noul', noul: 0.9 },
+          goal_fit_1: { type: 'noul', noul: 0.1 },
+          subject_match_1: { type: 'noul', noul: 0.1 },
+        },
+      };
+    });
+    const result = await applyMaterialFitGate({
+      query: QUERY,
+      records: [a, b],
+      decideImpl: decideImpl as unknown as MaterialFitDecideFn,
+    });
+    expect(decideImpl).toHaveBeenCalledTimes(1);
+    expect(result.kept.map((record) => record.id)).toEqual(['a']);
+    expect(result.dropped.map((record) => record.id)).toEqual(['b']);
+  });
+
+  it('批量只返回部分答案 → 缺分的资料逐份补判', async () => {
+    const a = makeRecord({ id: 'a', name: 'A 资料.md', contentHash: 'hash-a' });
+    const b = makeRecord({ id: 'b', name: 'B 资料.md', contentHash: 'hash-b' });
+    const decideImpl = jest.fn(async (request: { questions: Record<string, unknown> }) => {
+      if (request.questions.goal_fit_1) {
+        return {
+          model: 'test-model',
+          answers: { goal_fit_0: { type: 'noul', noul: 0.9 }, subject_match_0: { type: 'noul', noul: 0.9 } },
+        };
+      }
+      return {
+        model: 'test-model',
+        answers: { goal_fit: { type: 'noul', noul: 0.2 }, subject_match: { type: 'noul', noul: 0.2 } },
+      };
+    });
+    const result = await applyMaterialFitGate({
+      query: QUERY,
+      records: [a, b],
+      decideImpl: decideImpl as unknown as MaterialFitDecideFn,
+    });
+    expect(decideImpl).toHaveBeenCalledTimes(2);
+    expect(result.kept.map((record) => record.id)).toEqual(['a']);
+    expect(result.dropped.map((record) => record.id)).toEqual(['b']);
+  });
+
   it('已配置但全部失败 → 默认 fail-closed；显式 FAIL_OPEN 才放行', async () => {
     const record = makeRecord({ id: 'a', name: 'a.md' });
     const failing = (async () => { throw new Error('timeout'); }) as unknown as MaterialFitDecideFn;

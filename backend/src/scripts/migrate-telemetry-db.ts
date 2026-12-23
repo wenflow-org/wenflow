@@ -2,6 +2,11 @@
 /**
  * 独立遥测数据库初始化与历史数据搬迁脚本（默认 dry-run）。
  *
+ * 注意：**前向的表结构不再由本脚本维护**。`prisma/telemetry/schema.prisma` 是遥测三张表的
+ * 事实源，`npm run telemetry:migrate:deploy`（已并入 prisma:migrate:deploy:all）负责建表/升级；
+ * 本脚本只保留「从主库把历史数据搬进独立遥测库」的一次性能力，建表仍按主库 sqlite_master
+ * 复制以兼容无迁移的旧库。
+ *
  * 用法：
  *   npx ts-node --transpile-only src/scripts/migrate-telemetry-db.ts                    # dry-run 统计
  *   npx ts-node --transpile-only src/scripts/migrate-telemetry-db.ts --apply            # 建表 + 全量幂等迁移

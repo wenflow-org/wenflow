@@ -16,7 +16,7 @@ describe('AITeachingOrchestrator lifecycle', () => {
     let release!: () => void
     const pending = new Promise<void>(resolve => { release = resolve })
     const scan = jest.fn(() => pending)
-    ;(orchestrator as any).checkIdleSessions = scan
+    ;(orchestrator as unknown as { checkIdleSessions: () => Promise<void> }).checkIdleSessions = scan
 
     jest.advanceTimersByTime(60_000)
     await Promise.resolve()

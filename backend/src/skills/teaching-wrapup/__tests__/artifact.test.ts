@@ -4,9 +4,12 @@ import {
   toWrapupArtifact,
   toWrapupSkillOutcome,
   validateSessionWrapupParsedOutput,
+  type SessionWrapupInput,
+  type SessionWrapupResult,
+  type SessionWrapupSummary,
 } from '../index'
 
-const input: any = {
+const input: SessionWrapupInput = {
   messages: [],
   knowledgePoints: [],
   sessionInfo: {
@@ -19,7 +22,7 @@ const input: any = {
   }
 }
 
-const summary: any = {
+const summary: SessionWrapupSummary = {
   topicSummary: '总结',
   knowledgeSummary: '知识总结',
   practiceAdvice: '建议',
@@ -64,7 +67,7 @@ describe('toWrapupArtifact', () => {
       },
       summarySource: 'fallback',
       evaluationSource: 'failed'
-    } as any, input)
+    } as unknown as SessionWrapupResult, input)
 
     expect(artifact.status).toBe('summary-only')
     expect(artifact.evaluation).toBeNull()
@@ -77,7 +80,7 @@ describe('toWrapupArtifact', () => {
       evaluation: null,
       summarySource: 'model',
       evaluationSource: 'unavailable'
-    } as any, input)
+    } as unknown as SessionWrapupResult, input)
 
     expect(artifact.status).toBe('summary-only')
     expect(artifact.evaluation).toBeNull()
@@ -88,7 +91,7 @@ describe('toWrapupArtifact', () => {
       evaluation: null,
       summarySource: 'model',
       evaluationSource: 'unavailable'
-    } as any, input)
+    } as unknown as SessionWrapupResult, input)
     expect(outcome.meta.quality).toBe('partial')
   })
 
@@ -104,7 +107,7 @@ describe('toWrapupArtifact', () => {
       evaluation,
       summarySource: 'model',
       evaluationSource: 'ai-fallback'
-    } as any, input)
+    } as unknown as SessionWrapupResult, input)
 
     expect(artifact.status).toBe('complete')
     expect(artifact.evaluation).toEqual(evaluation)
@@ -124,7 +127,7 @@ describe('toWrapupArtifact', () => {
       summarySource: 'model' as const,
       evaluationSource: 'model' as const,
     }
-    const outcome = toWrapupSkillOutcome(result as any, input)
+    const outcome = toWrapupSkillOutcome(result as unknown as SessionWrapupResult, input)
 
     expect(outcome.schemaVersion).toBe('skill-outcome/v1')
     expect(outcome.meta.skillId).toBe('skill:teaching-wrapup')
@@ -157,7 +160,7 @@ describe('toWrapupArtifact', () => {
         schemaVersion: 'agent-output-v1',
         renderHints: { component: 'teaching-wrapup' },
       })
-      expect(output.internal.ext.sessionWrapup).toEqual(expect.objectContaining({
+      expect(output.internal!.ext.sessionWrapup).toEqual(expect.objectContaining({
         result: expect.objectContaining({ summary, evaluation }),
         artifact: expect.objectContaining({ status: 'complete' }),
         skillOutcome: expect.objectContaining({

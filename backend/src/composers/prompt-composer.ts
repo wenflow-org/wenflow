@@ -1,14 +1,14 @@
 import { createHash, randomUUID } from 'crypto';
 import { getAPIGateway } from '../gateway/api-gateway';
 import { getRequestContext } from '../gateway/api-gateway/context';
-import { agentConfigService } from '../services/agentConfig.service';
-import { telemetryWriter } from '../services/telemetry-writer.service';
+import { agentConfigService } from '../services/agents/agent-config.service';
+import { telemetryWriter } from '../services/metrics/telemetry-writer.service';
 import { logger } from '../utils/logger';
 import { consumeLogicalRetry } from '../gateway/api-gateway/retry-budget';
 import {
   createRuntimeRetryBudget,
   getEffectiveLogicalRetryLimit
-} from '../services/reliability-settings.service';
+} from '../services/agents/reliability-settings.service';
 import { detectPromptDrift } from './drift-detector';
 import { extractJsonObject } from './json-extractor';
 import {
@@ -22,19 +22,20 @@ import {
 import { resolveEffectiveRuntimeContract } from '../services/prompt-lab/resolve-runtime-contract';
 import { resolveEffectivePromptContract } from '../services/prompt-lab/resolve-prompt-contract';
 import { adaptToRuntimeEnvelope } from '../services/prompt-lab/envelope-adapter';
-import { validateSkillOutputFields } from '../services/skill-output-validator';
+import { validateSkillOutputFields } from '../services/skill-registry/skill-output-validator';
 import type { RuntimeContract } from '../services/prompt-lab/runtime-contract';
-import { resolveLlmCallParams } from '../services/resolve-llm-call-params';
+import { resolveLlmCallParams } from '../services/agents/resolve-llm-call-params';
 import { getRoutingSnapshotHash } from '../services/prompt-composer';
 import { supportsVision } from '../config/models.config';
-import { messagesHaveImages, type ChatMessageContent } from '../gateway/api-gateway/types';
+import { messagesHaveImages, type ChatMessageContent, type ChatResponse } from '../gateway/api-gateway/types';
 import { buildVisionContent, stripVisionImages } from '../utils/vision-content';
-import type { SkillPromptOutputMedia } from '../services/skill-prompt-contract';
+import type { SkillPromptOutputMedia } from '../services/skill-registry/skill-prompt-contract';
 import {
   mergeContextEnvelopes,
   normalizeContextEnvelope,
   withContextMode,
 } from '../skills/context-envelope';
+import { normalizeTokenUsage, readErrorField } from './prompt-composer.helpers';
 
 /**
  * 视觉能力护栏（2026-10-18 #123）：生效模型未声明 `vision` 时，把消息里的图片块摘掉
@@ -93,15 +94,6 @@ function stringifyPayload(payload: string | object): string {
   return process.env.PAYLOAD_COMPACT_JSON !== '0'
     ? JSON.stringify(payload)
     : JSON.stringify(payload, null, 2);
-}
-
-function normalizeTokenUsage(usage: any) {
-  if (!usage || typeof usage !== 'object') return null;
-  return {
-    prompt: Number.isFinite(Number(usage.prompt_tokens)) ? Number(usage.prompt_tokens) : undefined,
-    completion: Number.isFinite(Number(usage.completion_tokens)) ? Number(usage.completion_tokens) : undefined,
-    total: Number.isFinite(Number(usage.total_tokens)) ? Number(usage.total_tokens) : undefined,
-  };
 }
 
 function hashPrompt(prompt: string): string {
@@ -455,7 +447,7 @@ export async function callPrompt<TInput, TOutput>(
       attempt,
     });
 
-    let response: any;
+    let response: ChatResponse;
     try {
       llmRequestCount += 1;
       // 单一读路径：override → ACTIVE prompt → route（executor 仅在 route 缺失时兜底）
@@ -500,10 +492,15 @@ export async function callPrompt<TInput, TOutput>(
       });
     } catch (error) {
       const failureReason = error instanceof Error ? error.message : String(error);
-      const errorCode = typeof (error as any)?.code === 'string' ? (error as any).code : `${spec.agentId.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_TRANSPORT_FAILED`;
-      lastLlmRequestId = typeof (error as any)?.llmRequestId === 'string' ? (error as any).llmRequestId : lastLlmRequestId;
-      lastProviderId = typeof (error as any)?.providerId === 'string' ? (error as any).providerId : lastProviderId;
-      lastModel = typeof (error as any)?.model === 'string' ? (error as any).model : lastModel;
+      const errorCodeValue = readErrorField(error, 'code');
+      const errorCode = typeof errorCodeValue === 'string' ? errorCodeValue : `${spec.agentId.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_TRANSPORT_FAILED`;
+      const llmRequestIdValue = readErrorField(error, 'llmRequestId');
+      lastLlmRequestId = typeof llmRequestIdValue === 'string' ? llmRequestIdValue : lastLlmRequestId;
+      const providerIdValue = readErrorField(error, 'providerId');
+      lastProviderId = typeof providerIdValue === 'string' ? providerIdValue : lastProviderId;
+      const modelValue = readErrorField(error, 'model');
+      lastModel = typeof modelValue === 'string' ? modelValue : lastModel;
+      const attemptCountValue = readErrorField(error, 'attemptCount');
       attempts.push({
         attempt,
         rawOutput: '',
@@ -511,8 +508,8 @@ export async function callPrompt<TInput, TOutput>(
         status: 'transport_failed',
         durationMs: Date.now() - attemptStartedAt,
         llmRequestId: lastLlmRequestId || undefined,
-        transportAttemptCount: Number.isFinite(Number((error as any)?.attemptCount))
-          ? Number((error as any).attemptCount)
+        transportAttemptCount: Number.isFinite(Number(attemptCountValue))
+          ? Number(attemptCountValue)
           : undefined
       });
       // 传输层有界重试（修复批 5a）：网关对流式请求「流已开始即不重试」，watchdog 中途掐断
@@ -520,8 +517,8 @@ export async function callPrompt<TInput, TOutput>(
       // spec.retryStrategy.transportMaxRetries 重新发起一次完整请求——LLM 调用无副作用，
       // 天然幂等；只认网关标记 retryable 且非 caller_abort 的错误（请求方已放弃则重试无人收货）。
       // 计数含本次：transportMaxRetries=1 → 至多两次 transport_failed，第二次直接走终局路径。
-      const transportRetryable = (error as any)?.retryable === true
-        && String((error as any)?.category || '') !== 'caller_abort';
+      const transportRetryable = readErrorField(error, 'retryable') === true
+        && String(readErrorField(error, 'category') || '') !== 'caller_abort';
       const transportFailuresUsed = attempts.filter((entry) => entry.status === 'transport_failed').length;
       if (transportRetryable && transportFailuresUsed <= transportMaxRetries && attempt < totalAttempts && !requestContext.abortSignal?.aborted) {
         logger.warn('[callPrompt] 传输层可重试失败，按 transportMaxRetries 预算重试', {

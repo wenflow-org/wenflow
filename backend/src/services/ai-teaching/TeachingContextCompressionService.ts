@@ -1,9 +1,10 @@
 import type { TeachingImage, TeachingSessionMessage } from './TeachingSessionRepository';
+import { withoutPeerSideChat } from './teaching-main-transcript';
 
-// 压缩窗口默认 40k token（约 160k 字符 ≈ 百轮级对话触发；此前 1M 实际永不触发）。
-// 触发比 0.7、保留最近 12 条；均可用 env 覆盖。
-const DEFAULT_CONTEXT_WINDOW_TOKENS = Number(process.env.TEACHING_CONTEXT_WINDOW_TOKENS || 40_000);
-const DEFAULT_COMPRESSION_TRIGGER_RATIO = Number(process.env.TEACHING_CONTEXT_COMPRESSION_RATIO || 0.7);
+// 压缩窗口默认 1M token（百万上下文模型按 80% = 800k token 触发）；
+// 保留最近 12 条、按 4 条块对齐；均可用 env 覆盖。
+const DEFAULT_CONTEXT_WINDOW_TOKENS = Number(process.env.TEACHING_CONTEXT_WINDOW_TOKENS || 1_000_000);
+const DEFAULT_COMPRESSION_TRIGGER_RATIO = Number(process.env.TEACHING_CONTEXT_COMPRESSION_RATIO || 0.8);
 const DEFAULT_RECENT_MESSAGES_TO_KEEP = Number(process.env.TEACHING_CONTEXT_RECENT_MESSAGES || 12);
 const DEFAULT_COMPACTION_BLOCK_SIZE = Math.max(1, Number(process.env.TEACHING_CONTEXT_COMPACTION_BLOCK_SIZE || 4));
 /**
@@ -28,9 +29,25 @@ export interface TeachingContextCompressionResult {
   triggerTokens: number;
 }
 
+const CJK_CHAR_RE = /[\u3400-\u9FFF\uF900-\uFAFF\u3000-\u303F\uFF00-\uFFEF]/g;
+
+/**
+ * 中英文加权文本 token 估算：
+ * - 中文/全角字符约 0.72 token/字（原 length/4 对中文低估约 2.9 倍，导致长课压缩几乎永不触发）
+ * - 其余 ASCII/空白字符约 0.27 token/字
+ */
+export function estimateTextTokens(text: string): number {
+  const normalized = text || '';
+  if (!normalized) return 1;
+  const cjkMatches = normalized.match(CJK_CHAR_RE);
+  const cjkCount = cjkMatches ? cjkMatches.length : 0;
+  const otherCount = normalized.length - cjkCount;
+  return Math.max(1, Math.ceil(cjkCount * 0.72 + otherCount * 0.27));
+}
+
 function estimateMessageTokens(message: { content: string; images?: TeachingImage[] }): number {
   const normalized = message?.content || '';
-  const textTokens = Math.max(1, Math.ceil(normalized.length / 4));
+  const textTokens = estimateTextTokens(normalized);
   const imageTokens = Array.isArray(message?.images) ? message.images.length * IMAGE_TOKEN_ESTIMATE : 0;
   return textTokens + imageTokens;
 }
@@ -40,25 +57,26 @@ function estimateMessagesTokens(messages: Array<{ content: string; images?: Teac
 }
 
 function buildRecap(historicalMessages: TeachingSessionMessage[]): string {
-  const userMessages = historicalMessages.filter((message) => message.role === 'user');
-  const assistantMessages = historicalMessages.filter((message) => message.role === 'assistant');
+  const mainMessages = withoutPeerSideChat(historicalMessages);
+  const userMessages = mainMessages.filter((message) => message.role === 'user');
+  const assistantMessages = mainMessages.filter((message) => message.role === 'assistant');
   const recentAnalyses = assistantMessages
-    .map((message) => message.analysis as Record<string, any> | undefined)
-    .filter(Boolean)
+    .map((message) => message.analysis as Record<string, unknown> | undefined)
+    .filter((analysis): analysis is Record<string, unknown> => Boolean(analysis))
     .slice(-4);
 
   const confusionPoints = Array.from(new Set(
-    recentAnalyses.flatMap((analysis) => Array.isArray(analysis?.confusionPoints) ? analysis!.confusionPoints.map(String) : [])
+    recentAnalyses.flatMap((analysis) => Array.isArray(analysis.confusionPoints) ? analysis.confusionPoints.map(String) : [])
   )).slice(0, 5);
 
   const summaryParts = [
-    `此前课堂已进行 ${historicalMessages.length} 条历史消息。`,
+    `此前课堂已进行 ${mainMessages.length} 条历史消息。`,
     userMessages.length > 0 ? `学生已表达 ${userMessages.length} 次观点或问题。` : null,
     assistantMessages.length > 0 ? `教师已进行 ${assistantMessages.length} 次讲解或反馈。` : null,
     confusionPoints.length > 0 ? `历史高频困惑点：${confusionPoints.join('；')}。` : null,
   ].filter(Boolean);
 
-  const highlights = historicalMessages
+  const highlights = mainMessages
     .filter((message) => message.role !== 'system')
     .slice(-6)
     .map((message) => `${message.role === 'user' ? '学生' : '教师'}：${message.content.replace(/\s+/g, ' ').slice(0, 120)}`);

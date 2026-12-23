@@ -49,6 +49,14 @@ describe('instance-lock（单实例断言）', () => {
     expect(resolveLockKey('postgresql://x/y')).toBe('postgresql://x/y');
   });
 
+  it('resolveLockKey：file:./dev.db 与 Prisma 实际落点一致，且兼容历史 file:./prisma/dev.db', () => {
+    const backendRoot = path.resolve(__dirname, '..', '..', '..');
+    const current = resolveLockKey('file:./dev.db');
+    const legacy = resolveLockKey('file:./prisma/dev.db');
+    expect(current).toBe(path.join(backendRoot, 'prisma', 'dev.db'));
+    expect(current).toBe(legacy);
+  });
+
   it('isPidAlive：自身存活、天外 PID 判死', () => {
     expect(isPidAlive(process.pid)).toBe(true);
     expect(isPidAlive(999_999_999)).toBe(false);

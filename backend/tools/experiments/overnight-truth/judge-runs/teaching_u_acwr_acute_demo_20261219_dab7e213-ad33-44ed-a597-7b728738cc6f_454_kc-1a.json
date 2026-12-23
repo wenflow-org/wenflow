@@ -1,0 +1,63 @@
+{
+  "unitId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f:454:kc-1a",
+  "sessionId": "teaching_u_acwr_acute_demo_20261219_dab7e213-ad33-44ed-a597-7b728738cc6f",
+  "messageId": 454,
+  "kcId": "kc-1a",
+  "attempt": 1,
+  "startedAt": "2026-12-20T16:16:42.870Z",
+  "a": {
+    "ok": true,
+    "ms": 6029,
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+    "rawCandidates": [
+      {
+        "messageId": 456,
+        "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "level": "far",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.8
+      },
+      {
+        "messageId": 456,
+        "quoteText": "系数为负箭头反向，系数0不参与",
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "level": "restate",
+        "independence": "spontaneous",
+        "correct": true,
+        "wrongConcept": null,
+        "confidence": 0.5
+      }
+    ],
+    "validated": [],
+    "rejected": [],
+    "outOfUnit": [
+      {
+        "messageId": 456,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c1",
+        "quoteText": "再换一组新例子 (2,0)、(0,3)、(4,6)：前两个是两个独立方向；第三个 (4,6)=2×(2,0)+2×(0,3)，不增加新方向，所以秩=2"
+      },
+      {
+        "messageId": 456,
+        "kcId": "kc-1a",
+        "criterionId": "kc-1a.c2",
+        "quoteText": "系数为负箭头反向，系数0不参与"
+      }
+    ]
+  },
+  "b": {
+    "ok": true,
+    "ms": 6803,
+    "model": "agnes-2.5-flash",
+    "rawText": "\n\n{\"candidates\":[]}",
+    "rawCandidates": [],
+    "validated": [],
+    "rejected": [],
+    "outOfUnit": []
+  }
+}

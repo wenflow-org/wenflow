@@ -1,4 +1,22 @@
 {
+  "emergent-kc-extract": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "emergent-kc-feed-gate": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "final-alignment-reviewer": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
   "goal-conversation": {
     "active": true,
     "blocking": []

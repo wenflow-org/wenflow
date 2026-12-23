@@ -78,6 +78,32 @@ describe('isTestAccountUser', () => {
     expect(isTestAccountUser({ id: 'u1', name: 'Simba', email: 'simba@example.com' })).toBe(false);
   });
 
+  it('2026-12-21 R11：wf_test_/wenflow_trial 与走查脚本 wf_* 账号族归测试口径', () => {
+    // 用户 R11 反馈：选「真实」时仍混着 wf_test_* 与 wenflow_trial*；根因是前缀清单漏收。
+    // 同时补收本机 dev.db / 历史 iso 库实测存在的自动化 wf_* 家族，避免同一类再漏。
+    for (const [name, email] of [
+      ['wf_test_20261219', 'wf_test_20261219@wenflow.local'],
+      ['wf_test2026', 'wf_test2026@wenflow.local'],
+      ['wenflow_trial_20261220', 'wenflow_trial_20261220@wenflow.local'],
+      ['wenflow_trial', 'wenflow_trial@wenflow.local'],
+      ['wf_smoke_1797534986683', 'wf_smoke_1797534986683@wenflow.local'],
+      ['wf_long_1797537029970', 'wf_long_1797537029970@wenflow.local'],
+      ['wf_freeze_live_20261218-1450', 'wf_freeze_live_20261218-1450@wenflow.local'],
+      ['wf_fixboard_long_20261218_1940', 'wf_fixboard_long_20261218_1940@wenflow.local'],
+      ['wf_learner_1', 'wf_learner_1@wenflow.local'],
+      ['wfprobe1', 'wfprobe1@example.com'],
+    ] as [string, string][]) {
+      expect(isTestAccountUser({ id: 'u1', name, email })).toBe(true);
+    }
+  });
+
+  it('R11：扩前缀不误伤相近命名（只认完整约定前缀）', () => {
+    expect(isTestAccountUser({ id: 'u1', name: 'wenflowfan', email: 'wenflowfan@example.com' })).toBe(false);
+    expect(isTestAccountUser({ id: 'u1', name: 'trial_user', email: 'trial_user@example.com' })).toBe(false);
+    expect(isTestAccountUser({ id: 'u1', name: 'wf_reviewer', email: 'wangfang@example.com' })).toBe(false);
+    expect(isTestAccountUser({ id: 'u1', name: '张三', email: 'wfzhang@example.com' })).toBe(false);
+  });
+
   it('空值不误伤', () => {
     expect(isTestAccountUser({})).toBe(false);
     expect(isTestAccountUser({ id: 'u1', name: null, email: null })).toBe(false);
@@ -91,6 +117,8 @@ describe('真实用户过滤单点（buildRealUserWhere / findRealUserIds）', (
     { id: 'u-underscore', name: 'e2e_ms0fz3yx', email: 'e2e_ms0fz3yx@example.com', isVirtualLearner: false },
     { id: 'u-eval', name: 'EvalRound2', email: 'EvalRound2@wenflow.local', isVirtualLearner: false },
     { id: 'u-simb', name: 'simB_luowen', email: 'simB_luowen@wenflow.local', isVirtualLearner: false },
+    { id: 'u-wf-test', name: 'wf_test_20261219', email: 'wf_test_20261219@wenflow.local', isVirtualLearner: false },
+    { id: 'u-trial', name: 'wenflow_trial_20261220', email: 'wenflow_trial_20261220@wenflow.local', isVirtualLearner: false },
     { id: 'u-virtual', name: '虚拟', email: 'virtual_1@test.local', isVirtualLearner: true },
   ];
 
@@ -101,7 +129,7 @@ describe('真实用户过滤单点（buildRealUserWhere / findRealUserIds）', (
 
   it('按 isTestAccountUser 判定 id 集合：虚拟、下划线前缀、无下划线前缀都排除', async () => {
     const excluded = await findTestAccountUserIds();
-    expect(excluded.sort()).toEqual(['u-eval', 'u-simb', 'u-underscore', 'u-virtual'].sort());
+    expect(excluded.sort()).toEqual(['u-eval', 'u-simb', 'u-underscore', 'u-trial', 'u-virtual', 'u-wf-test'].sort());
   });
 
   it('下划线与「点」不能混为一谈：e2e.del@… 是真实账号，必须留在列表里', async () => {
@@ -116,12 +144,16 @@ describe('真实用户过滤单点（buildRealUserWhere / findRealUserIds）', (
     const real = await findRealUserIds();
     expect(real).not.toContain('u-eval');
     expect(real).not.toContain('u-simb');
+    // R11：wf_test_/wenflow_trial 不再被算进真实口径
+    expect(real).not.toContain('u-wf-test');
+    expect(real).not.toContain('u-trial');
   });
 
   it('buildRealUserWhere 产出 id 排除式，且 extra 可覆盖同名键', async () => {
     const where = await buildRealUserWhere({ deletedAt: null });
     expect(where.isVirtualLearner).toBe(false);
     expect((where.id as { notIn: string[] }).notIn).toContain('u-underscore');
+    expect((where.id as { notIn: string[] }).notIn).toEqual(expect.arrayContaining(['u-wf-test', 'u-trial']));
     expect((where.id as { notIn: string[] }).notIn).not.toContain('u-dot');
     expect(where.deletedAt).toBeNull();
     // extra 覆盖：显式传入的 isVirtualLearner 生效
@@ -159,6 +191,24 @@ describe('QA 账号口径（教学组测试视角，2026-10-21 剔除虚拟学�
     const where = await buildQaUserWhere();
     expect((where.id as { in: string[] }).in).toHaveLength(1);
     expect((where.id as { in: string[] }).in[0]).not.toBe('u-real');
+  });
+
+  it('R11：wf_test_/wenflow_trial 进 test 档正清单，real 档排除，all 档仍含', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { buildScopeUserWhere } = require('../test-account');
+    usersFindMany.mockResolvedValue([
+      ...rows,
+      { id: 'u-wf-test', name: 'wf_test_20261219', email: 'wf_test_20261219@wenflow.local', isVirtualLearner: false },
+      { id: 'u-trial', name: 'wenflow_trial_20261220', email: 'wenflow_trial_20261220@wenflow.local', isVirtualLearner: false },
+    ]);
+    expect((await findQaAccountIds()).sort()).toEqual(['u-qa', 'u-trial', 'u-wf-test'].sort());
+    const real = await buildScopeUserWhere('real');
+    expect((real.id as { notIn: string[] }).notIn).toEqual(expect.arrayContaining(['u-trial', 'u-wf-test']));
+    const test = await buildScopeUserWhere('test');
+    expect((test.id as { in: string[] }).in).toEqual(expect.arrayContaining(['u-trial', 'u-wf-test']));
+    const all = await buildScopeUserWhere('all');
+    expect(all.isVirtualLearner).toBe(false);
+    expect(all.id).toBeUndefined();
   });
 });
 

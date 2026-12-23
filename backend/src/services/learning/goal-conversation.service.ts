@@ -21,7 +21,9 @@ import {
 import { createHash } from 'crypto';
 import {
   GOAL_MATERIAL_ATTACH_LIMIT,
+  GOAL_TOPIC_MATERIAL_ATTACH_LIMIT,
   sanitizeMaterialIdsInput,
+  mergeLearnerMaterialIds,
   parseConversationMaterialIds,
   sanitizeVisibleContent,
   hasAiReplyInCollectedData,
@@ -38,7 +40,7 @@ import {
   resolveUserTurnAppend,
   writeProposalTriageSnapshot,
 } from './goal-conversation.helpers';
-export { GOAL_MATERIAL_ATTACH_LIMIT, sanitizeMaterialIdsInput, parseConversationMaterialIds, writeProposalTriageSnapshot };
+export { GOAL_MATERIAL_ATTACH_LIMIT, GOAL_TOPIC_MATERIAL_ATTACH_LIMIT, sanitizeMaterialIdsInput, parseConversationMaterialIds, writeProposalTriageSnapshot };
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { withTransaction } from '../../utils/with-transaction';
@@ -48,6 +50,7 @@ import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
 import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
+import { resolveEntryTopicPack, resolveTopicPackMaterialIds, resolveTopicPackForValidation } from '../topic-pack/topic-pack.service';
 import {
   normalizeLearnerLoadProfile,
   resolveLearnerLoadProfileFromCollectedData,
@@ -104,6 +107,12 @@ import { enqueueDomainEvent } from '../../events/outbox.repository';
 interface GoalConversationOptions {
   contextMode?: 'recent' | 'full';
   confirmProposal?: boolean;
+  /** 回合幂等键（前端 Idempotency-Key）：写入 pendingUserTurn，供刷新后「继续回复」复用与幂等重放 */
+  idempotencyKey?: string;
+  /** 该幂等键对应的原始动作（start / reply / regenerate）：刷新后按原动作重放才能命中同一幂等缓存 */
+  idempotencyAction?: 'reply' | 'regenerate';
+  /** start 落完用户消息后立刻回调会话 id（SSE 路由据此先推 conversation 事件让前端早写 URL） */
+  onConversation?: (conversationId: string) => void;
   systemPromptOverrides?: {
     goalAgent?: string;
     pathAgent?: string;
@@ -123,6 +132,19 @@ interface GoalConversationOptions {
    * 上限 GOAL_MATERIAL_ATTACH_LIMIT=3，与 MAX_UPLOAD_MATERIAL_PACKS 对齐。
    */
   materialIds?: string[];
+  /**
+   * 开放专题包入口（2026-12-07）：从专题链接进入时携带包 id。
+   * 服务端校验包 active + entryEnabled 后，把包内资料全集自动挂载（上限 12 份），
+   * 并把边界声明快照写进 `collectedData.topicScope` 供 goal/path 消费。
+   * 未提供 = 普通会话，行为与今天完全一致。
+   */
+  topicPackId?: string;
+  /**
+   * 验课通道（2026-12-07 三期）：为 true 时按「不要求入口已开放」解析专题包。
+   * 只有后台验课会传——运营要在**开放之前**验包；C 端入口永远走默认的
+   * active+entryEnabled 门槛，不因这个开关放宽。
+   */
+  topicPackValidation?: boolean;
 }
 
 
@@ -137,37 +159,6 @@ interface GoalConversationOptions {
 class GoalConversationService {
   private readonly MAX_FORMAT_RETRIES = 2;
 
-
-  /**
-   * 把负荷画像合并进既有会话的 `collectedData`（复用未完成会话时补写）。
-   * 整包读改写、只新增顶层键；不改 revision（不干扰 saveMessage/updateCollectedData 的 CAS）。
-   * 失败不阻断会话创建（画像只是体量推导的增强信号）。
-   */
-  private async persistLoadProfileIntoConversation(
-    conversationId: string,
-    profile: LearnerLoadProfile
-  ): Promise<void> {
-    try {
-      const current = await prisma.goal_conversations.findUnique({ where: { id: conversationId } });
-      if (!current) return;
-      let data: Record<string, unknown>;
-      try {
-        data = JSON.parse(current.collectedData || '{}');
-      } catch {
-        data = {};
-      }
-      data.learnerLoadProfile = profile;
-      await prisma.goal_conversations.update({
-        where: { id: conversationId },
-        data: { collectedData: JSON.stringify(data) }
-      });
-    } catch (error) {
-      logger.warn('写入会话负荷画像失败（不影响会话创建）', {
-        conversationId,
-        error: error instanceof Error ? error.message : String(error)
-      });
-    }
-  }
 
   /**
    * 分诊执行模式（平台设置 platform_settings.responseTriageMode，默认 advisory）。
@@ -189,8 +180,12 @@ class GoalConversationService {
   }
 
 
-  private throwStructuredOutputInvalid(result: any): never {
-    const error: any = new Error('STRUCTURED_OUTPUT_INVALID');
+  private throwStructuredOutputInvalid(result: unknown): never {
+    const error = new Error('STRUCTURED_OUTPUT_INVALID') as Error & {
+      status?: number;
+      code?: string;
+      result?: unknown;
+    };
     error.status = 422;
     error.code = 'STRUCTURED_OUTPUT_INVALID';
     error.result = result;
@@ -205,7 +200,7 @@ class GoalConversationService {
    * 分母 = channel 计数。全程只写 collectedData，不另建表。
    */
   private recordConfirmationMetering(
-    currentData: Record<string, any>,
+    currentData: Record<string, unknown>,
     channel: 'flag' | 'text' | 'flag-vetoed-by-text',
     refusalVetoed: boolean,
     userReply: string
@@ -230,7 +225,7 @@ class GoalConversationService {
       learningPathId?: string | null;
       learningPath?: { id: string; status?: string } | null;
       appendMessage?: { role: 'user' | 'ai'; content: string } | Array<{ role: 'user' | 'ai'; content: string }>;
-      mutateCollectedData?: (data: Record<string, any>) => void;
+      mutateCollectedData?: (data: Record<string, unknown>) => void;
       /** 传值 = revision 条件更新（CAS）；失配返回 false 且不写入（审计 §1.4） */
       expectedRevision?: number;
     } = {}
@@ -247,7 +242,7 @@ class GoalConversationService {
         // 路径一并清除，会永留在 collectedData 里，把后续「内容相同」的消息误判为重试而不追加。
         // 只对「落用户消息的 lifecycle 写入」清（appendMessage.role === 'user' 即回合提交）；
         // 否决计量 / ready 回落等中途 lifecycle 写入不清，避免打断失败回合的重试去重。
-        mutateCollectedData: (data: Record<string, any>) => {
+        mutateCollectedData: (data: Record<string, unknown>) => {
           const appended = options.appendMessage
             ? (Array.isArray(options.appendMessage) ? options.appendMessage : [options.appendMessage])
             : [];
@@ -293,7 +288,7 @@ class GoalConversationService {
    */
   private buildConfirmedResult(
     conversationId: string,
-    data: Record<string, any>,
+    data: Record<string, unknown>,
     learningPath: {
       id: string;
       status?: string;
@@ -325,8 +320,8 @@ class GoalConversationService {
         },
         ext: {
           goalConversation: buildGoalConversationExt({
-            understanding: data.understanding,
-            collected: data.collected,
+            understanding: data.understanding as Record<string, unknown> | null | undefined,
+            collected: data.collected as Record<string, unknown> | null | undefined,
             clarification: data.clarification,
           })
         }
@@ -335,7 +330,7 @@ class GoalConversationService {
   }
 
   /** 并发确认的落败方：读最新状态，返回赢家已绑定的路径（不再创建/绑定任何新路径） */
-  private async resolveConcurrentConfirmation(conversationId: string, fallbackData: Record<string, any>) {
+  private async resolveConcurrentConfirmation(conversationId: string, fallbackData: Record<string, unknown>) {
     const latest = await prisma.goal_conversations.findUnique({ where: { id: conversationId } });
     const latestData = latest?.collectedData ? JSON.parse(latest.collectedData) : fallbackData;
     const winnerPath = latest?.learningPathId
@@ -375,24 +370,60 @@ class GoalConversationService {
       // 负荷画像（虚拟学习者链路提供；真实用户为空 ⇒ 零写入、零行为变化）
       const loadProfile = normalizeLearnerLoadProfile(options?.learnerLoadProfile);
 
-      // 显式挂载资料（资料跟路径生成走）：本次请求声明的列表整包落库（复用/新建两分支同口径）。
-      // undefined=调用方未声明（VL 链路等）→ 不写列，沿用存量自动扫库语义。
-      const attachedMaterialIds = sanitizeMaterialIdsInput(options?.materialIds);
+      // 开放专题包入口（2026-12-07）：C 端要求 active+entryEnabled；验课通道（topicPackValidation）
+      // 放宽到「非归档即可」——运营必须在开放前验包，否则验的是一段与专题无关的普通会话。
+      // 未提供 topicPackId = 普通会话，本段零 DB 写入、行为与今天完全一致。
+      const entryPack = options?.topicPackValidation
+        ? await resolveTopicPackForValidation(options?.topicPackId)
+        : await resolveEntryTopicPack(options?.topicPackId);
+      const topicPackId = entryPack?.scope.id ?? null;
+      // 显式挂载资料（资料跟路径生成走）：本次请求声明的列表落库（复用/新建两分支同口径）。
+      // 学习者通道：绑了专题时包内资料作底座；验课通道：undefined=调用方未声明（VL 链路等）→
+      // 专题包补全包内全集，显式列表照旧整包生效。无专题则按声明原样、未声明不写列。
+      const declaredMaterialIds = sanitizeMaterialIdsInput(
+        options?.materialIds,
+        topicPackId ? GOAL_TOPIC_MATERIAL_ATTACH_LIMIT : GOAL_MATERIAL_ATTACH_LIMIT
+      );
+      const attachedMaterialIds = options?.topicPackValidation
+        ? (declaredMaterialIds ?? (entryPack ? entryPack.materialIds.slice(0, GOAL_TOPIC_MATERIAL_ATTACH_LIMIT) : undefined))
+        : (entryPack
+          ? mergeLearnerMaterialIds(declaredMaterialIds, entryPack.materialIds)
+          : declaredMaterialIds);
       if (conversation && !hasAiReplyInCollectedData(conversation)) {
         logger.warn('复用未完成的相同目标会话（防止重复 active 会话堆积）', {
           userId,
           initialGoal,
           existingConversationId: conversation.id
         });
-        if (loadProfile) {
-          await this.persistLoadProfileIntoConversation(conversation.id, loadProfile);
+        // 复用必须与新建同口径：本次请求没有专题时，上一次失败尝试留下的 topicPackId /
+        // topicScope / 包资料不能被沿用（否则普通会话会继续按旧专题注入，属跨请求归属污染）。
+        // 首次失败尝试可能已建行但还没有 AI 回复，故只需按本次入口解析结果重写归属列。
+        let reuseCollected: Record<string, unknown> | null = null;
+        try {
+          const parsed = JSON.parse(conversation.collectedData || '{}');
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) reuseCollected = parsed as Record<string, unknown>;
+        } catch {
+          reuseCollected = null;
         }
-        if (attachedMaterialIds) {
-          await prisma.goal_conversations.update({
-            where: { id: conversation.id },
-            data: { materialIds: JSON.stringify(attachedMaterialIds) }
-          });
+        // 负荷画像与专题边界必须合并在同一次 collectedData 写里：此前先补 profile 再拿旧
+        // collectedData 写 topicScope，会把刚写入的 learnerLoadProfile 覆盖丢失（验课重试触发）。
+        const hasStaleTopicScope = !!reuseCollected && Object.prototype.hasOwnProperty.call(reuseCollected, 'topicScope');
+        let nextCollectedData: string | undefined;
+        if (loadProfile || entryPack || hasStaleTopicScope) {
+          const next = reuseCollected ?? {};
+          if (loadProfile) next.learnerLoadProfile = loadProfile;
+          if (entryPack) next.topicScope = entryPack.scope;
+          else delete next.topicScope;
+          nextCollectedData = JSON.stringify(next);
         }
+        await prisma.goal_conversations.update({
+          where: { id: conversation.id },
+          data: {
+            materialIds: attachedMaterialIds !== undefined ? JSON.stringify(attachedMaterialIds) : null,
+            topicPackId: topicPackId ?? null,
+            ...(nextCollectedData !== undefined ? { collectedData: nextCollectedData } : {})
+          }
+        });
       } else {
         conversation = await prisma.goal_conversations.create({
           data: {
@@ -402,6 +433,7 @@ class GoalConversationService {
             stage: 'understanding',
             messages: '[]', // 初始化为空 JSON 数组（后续 append 双写同步，见 saveMessage/updateConversationLifecycle）
             ...(attachedMaterialIds ? { materialIds: JSON.stringify(attachedMaterialIds) } : {}),
+            ...(topicPackId ? { topicPackId } : {}),
             collectedData: JSON.stringify({
               messages: [],       // 对话历史
               collected: {},      // 已收集的信息
@@ -415,7 +447,9 @@ class GoalConversationService {
               clarificationContractVersion: 1,
               // 顶层承载负荷画像：后续 updateCollectedData / lifecycle 都是整包读改写，
               // 未知顶层键会被原样保留（不会被覆盖），故放在这里最稳。
-              ...(loadProfile ? { learnerLoadProfile: loadProfile } : {})
+              ...(loadProfile ? { learnerLoadProfile: loadProfile } : {}),
+              // 专题边界快照：不随后续包编辑漂移（与路径模板快照同语义），供 goal 提示词与 path 注入读取。
+              ...(entryPack ? { topicScope: entryPack.scope } : {})
             })
           }
         });
@@ -424,7 +458,14 @@ class GoalConversationService {
       // 本轮用户输入（目标）与 continueConversation 同口径（#160）：先落库再调模型。
       // callAI 抛错时目标仍留在 collectedData.messages（description 列之外多一处痕迹），
       // 重试时按 pendingUserTurn 幂等去重；callAI 侧剔除末尾同内容用户消息，避免重复喂入。
-      await this.saveMessage(conversation.id, 'user', initialGoal, null, { idempotentUserTurn: true });
+      await this.saveMessage(conversation.id, 'user', initialGoal, null, {
+        idempotentUserTurn: true,
+        ...(options?.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+        idempotencyAction: 'start'
+      });
+      // 用户消息已落库、AI 未开始：此刻把会话 id 交给调用方（SSE 先推 conversation 事件），
+      // 刷新/断网也能回到本会话；GET 快照据 pendingUserTurn 给出「继续回复」出口。
+      options?.onConversation?.(conversation.id);
 
       // 让AI生成第一个回复
       const aiResponse = await this.callAI(conversation.id, initialGoal, true, userId, options, {
@@ -436,7 +477,7 @@ class GoalConversationService {
         logger.warn('开始对话结构化输出失败，状态未更新', {
           conversationId: conversation.id,
           userId,
-          attemptCount: aiResponse?.debug?.attemptCount || 0
+          attemptCount: (aiResponse as { debug?: { attemptCount?: number } } | null | undefined)?.debug?.attemptCount || 0
         });
         this.throwStructuredOutputInvalid(withConversationId(aiResponse, conversation.id));
       }
@@ -519,8 +560,21 @@ async continueConversation(
 
         // 显式挂载资料（资料跟路径生成走）：reply 可中途调整挂载列表，整包覆盖语义。
         // undefined=未声明 → 不写列（存量/VL 自动语义不变）；数组（含 []）=显式口径落库。
-        const attachedMaterialIds = sanitizeMaterialIdsInput(options?.materialIds);
-        if (attachedMaterialIds) {
+        // 专题会话按 12 份上限净化（与其入口自动挂载同口径）。
+        const declaredMaterialIds = sanitizeMaterialIdsInput(
+          options?.materialIds,
+          conversation.topicPackId ? GOAL_TOPIC_MATERIAL_ATTACH_LIMIT : GOAL_MATERIAL_ATTACH_LIMIT
+        );
+        if (declaredMaterialIds) {
+          // 专题会话（学习者通道）：回传的列表只代表学习者自己的挂载，包内底座在这里补回——
+          // 否则前端默认回传的 [] 会把发起时挂上的包内资料冲掉。
+          // 包已删除/无资料时 resolveTopicPackMaterialIds 为空，按声明原样落库。
+          const packMaterialIds = conversation.topicPackId && !options?.topicPackValidation
+            ? await resolveTopicPackMaterialIds(conversation.topicPackId)
+            : [];
+          const attachedMaterialIds = packMaterialIds.length
+            ? mergeLearnerMaterialIds(declaredMaterialIds, packMaterialIds)
+            : declaredMaterialIds;
           await prisma.goal_conversations.update({
             where: { id: conversation.id },
             data: { materialIds: JSON.stringify(attachedMaterialIds) }
@@ -578,7 +632,7 @@ async continueConversation(
         const answerOnlyTriage = resolveResponseTriageFromCollectedData(collected);
         const answerOnlyGate = (answerOnlyTriage?.mode === 'answer_only'
           || answerOnlyTriage?.mode === 'answer_then_hook') && proposalConfirmable;
-        const answerOnlyNudges = Number((collected as any)?.answerOnlyNudges || 0);
+        const answerOnlyNudges = Number(collected?.answerOnlyNudges || 0);
         // 按钮 flag 的判据只看「有没有可确认的方案」，不再要求 stage==='proposing'
         const flagConfirmWanted = options?.confirmProposal === true
           && proposalConfirmable;
@@ -614,7 +668,11 @@ async continueConversation(
       // 用户这一轮输入在库与模型上下文里都不存在（刷新即消失），与 422「先落库避免丢上下文」自相矛盾。
       // 代价是本条已在历史里，故 callAI 侧传 excludeTrailingUserInput 把它剔出上下文，避免重复喂入；
       // 失败重试由 saveMessage 的回合级幂等（pendingUserTurn）护栏挡住重复写入。
-      await this.saveMessage(conversation.id, 'user', userReply, options?.meta, { idempotentUserTurn: true });
+      await this.saveMessage(conversation.id, 'user', userReply, options?.meta, {
+        idempotentUserTurn: true,
+        ...(options?.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+        idempotencyAction: options?.idempotencyAction || 'reply'
+      });
 
       // 被门禁否决的确认（会话内没有可用提案）不再当作确认喂给模型：
       // 否则模型会按「用户已确认」推进，而本轮实际上只是在补提案（#162，develop 侧语义并入）。
@@ -635,7 +693,7 @@ async continueConversation(
         logger.warn('继续对话结构化输出失败，状态未更新', {
           conversationId,
           userId,
-          attemptCount: aiResponse?.debug?.attemptCount || 0,
+          attemptCount: (aiResponse as { debug?: { attemptCount?: number } } | null | undefined)?.debug?.attemptCount || 0,
           previousStage: conversation.stage
         });
         this.throwStructuredOutputInvalid(responseWithConversationId);
@@ -684,8 +742,8 @@ async continueConversation(
       // （见上方 confirmProposal 硬规则路径）。模型自报 ready、或 completed 但带提案，一律回落 proposing。
       // completed 且无提案是 answer-only / not_judgeable 的合法收口：它不生成路径，直接结束会话。
       const hasConfirmedProposal = Boolean(
-        (goalExt as any)?.confirmedProposal
-        || (persistedData as any)?.confirmedProposal
+        goalExt?.confirmedProposal
+        || persistedData?.confirmedProposal
       );
       if (stage === 'completed' && !hasConfirmedProposal) {
         await this.updateConversationLifecycle(conversationId, 'completed', {
@@ -710,8 +768,14 @@ async continueConversation(
           completedAt: null,
           mutateCollectedData: (data) => {
             syncDegradedGoalStage(data, 'proposing');
-            for (const target of [data, data.runtimeNextState, data.runtimeEnvelope?.contextUpdate?.nextState]) {
-              if (target && typeof target === 'object') target.confidence = degradedConfidence;
+            const runtimeEnvelope = data.runtimeEnvelope;
+            const nextState = runtimeEnvelope && typeof runtimeEnvelope === 'object'
+              ? (runtimeEnvelope as { contextUpdate?: { nextState?: unknown } }).contextUpdate?.nextState
+              : undefined;
+            for (const target of [data, data.runtimeNextState, nextState]) {
+              if (target && typeof target === 'object') {
+                (target as Record<string, unknown>).confidence = degradedConfidence;
+              }
             }
           }
         });
@@ -761,10 +825,10 @@ async continueConversation(
   private buildPlaceholderPromptTemplatePayload(...args: Parameters<OmitThisParameter<typeof buildPlaceholderPromptTemplatePayloadImpl>>) { return buildPlaceholderPromptTemplatePayloadImpl.apply(this, args); }
   private generateLearningPath(...args: Parameters<OmitThisParameter<typeof generateLearningPathImpl>>) { return generateLearningPathImpl.apply(this, args); }
   private inferSubject(...args: Parameters<OmitThisParameter<typeof inferSubjectImpl>>) { return inferSubjectImpl.apply(this, args); }
-  regeneratePath(...args: Parameters<OmitThisParameter<typeof regeneratePathImpl>>) { return regeneratePathImpl.apply(this, args); }
+  regeneratePath(...args: Parameters<OmitThisParameter<typeof regeneratePathImpl>>) { return regeneratePathImpl.apply(this as unknown as ThisParameterType<typeof regeneratePathImpl>, args); }
   deleteConversation(...args: Parameters<OmitThisParameter<typeof deleteConversationImpl>>) { return deleteConversationImpl.apply(this, args); }
   getConversation(...args: Parameters<OmitThisParameter<typeof getConversationImpl>>) { return getConversationImpl.apply(this, args); }
-  quickGeneratePath(...args: Parameters<OmitThisParameter<typeof quickGeneratePathImpl>>) { return quickGeneratePathImpl.apply(this, args); }
+  quickGeneratePath(...args: Parameters<OmitThisParameter<typeof quickGeneratePathImpl>>) { return quickGeneratePathImpl.apply(this as unknown as ThisParameterType<typeof quickGeneratePathImpl>, args); }
 }
 export default new GoalConversationService();
 
@@ -834,4 +898,3 @@ export async function generateLearningPathFromConversation(conversationId: strin
 
   return learningPath;
 }
-

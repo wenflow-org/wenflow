@@ -1,0 +1,5 @@
+{
+  "generatedAt": "2026-12-15",
+  "rule": "业务错误走 AppError + 全局 handler；路由内联 4xx/5xx 与 throw new Error 只降不升",
+  "files": []
+}

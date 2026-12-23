@@ -87,12 +87,12 @@ export function derivePlanningHints(
   narrowScopeSignal?: boolean | null
 ): PlanningHints {
   // R8：deadlineDate 是唯一日历权威；有截止时按截止日定节奏档，无截止时不把相对周期当硬约束。
-  const r8TimeShape = hasR8TimeShape(timeDimensions as Record<string, any> | null | undefined);
+  const r8TimeShape = hasR8TimeShape(timeDimensions as Record<string, unknown> | null | undefined);
   const objectiveScopeHoursNum = positiveFinite(
-    (timeDimensions as any)?.objectiveScopeHours,
+    timeDimensions?.objectiveScopeHours,
     MAX_OBJECTIVE_SCOPE_HOURS,
   );
-  const deadlineDate = normalizeDeadlineDate((timeDimensions as any)?.deadlineDate);
+  const deadlineDate = normalizeDeadlineDate(timeDimensions?.deadlineDate);
   const deadlineWeeks = inferWeeksUntilDeadline(deadlineDate);
   // 注意：deadlineDate 已给但已过期时 deadlineWeeks 也是 null；此时应取最紧档，而不是回退宽松档。
   const paceSignal: PlanningPaceSignal = deadlineDate !== null
@@ -108,10 +108,12 @@ export function derivePlanningHints(
   //   丙的做法：goal 的 scope_size 是"规模判断 + 依据"的一句话；代码只用
   //   ①节奏（时间→pace）给**上界**（防膨胀）②软下界 2 给**下界**，区间交给 path LLM 自定。
   //   若历史数据仍传来合法枚举值，则沿用乙口径（向后兼容，不因数据形态切换而行为突变）。
-  const scope = normalizeScopeSize(scopeSize);
-  // 课题颗粒度（外评建议二）：goal scope_size 带「[单点概念]/[技能模块]/[完整学科]」前缀时
-  // 解析出硬上界来源；无前缀（老数据/未按协议输出）→ null，行为与今天完全一致。
-  const topicGranularity = parseTopicGranularity(typeof scopeSize === 'string' ? scopeSize : null);
+  const rawScopeText = typeof scopeSize === 'string' ? scopeSize : null;
+  const topicGranularity = parseTopicGranularity(rawScopeText);
+  // goal 层以中文标签给出 scope_size，而 normalizeScopeSize 只认 micro/small/medium/large 枚举；
+  // 这会让 [完整学科] 的 [4,8] 容量区间从未生效。这里显式把 full_subject 映射到 large；
+  // 其他中文标签仍按既有 granularityBounds / 结构优先规则处理，不新增输出拦截。
+  const scope = normalizeScopeSize(scopeSize) ?? (topicGranularity === 'full_subject' ? 'large' : null);
   // 标签与结构自洽校验（2026-11-11 心理学通识实证）：单点概念帽=2 段、技能模块帽=3 段。
   // 若 key_stages 已超过该帽，说明模型把「4 家流派/8 小时/二十来次坐学」错标成 [单点概念]——
   // 此时以结构为准忽略标签，否则会把已确认的 8h 课程压成 1.2h（真实事故：2 阶段 4 课）。
@@ -215,7 +217,7 @@ export function derivePlanningHints(
   // 正则只认阿拉伯数字 → 回退默认档 [30,120]，本该 [45,120]，整条路径排了 90min 课）。
   // 解析实现与默认值统一在 services/learning/capacity-authority.ts（#106）。
   const parsedSessionMinutes = parseSessionMinutes(timePerSession);
-  const sessionLengthSource = inferSessionLengthSource(timePerSession, timeDimensions as Record<string, any> | null | undefined);
+  const sessionLengthSource = inferSessionLengthSource(timePerSession, timeDimensions as Record<string, unknown> | null | undefined);
 
   // 2026-09-28 R2（rw-school-15 案例：20min 早读被排 30min 课）：上界不得突破会话时长——
   // 「每步一次坐完」的硬约束优先于「任务别太小」的下限偏好。
@@ -277,7 +279,9 @@ export function derivePlanningHints(
   if (Number.isFinite(parsedBudgetMinutes)) {
     const budgetMinutes = parsedBudgetMinutes as number;
     const threshold = tightBudgetConfig.thresholds[timeBudgetCadence || ''] || 0;
-    const isTightBudget = threshold > 0 && budgetMinutes <= threshold;
+    // per_session 是单次坐姿上限，不是整门课的总预算：不能因为「每次 25 分钟」触发
+    // tightBudget 去压缩 milestoneRange / 阶段任务数。
+    const isTightBudget = threshold > 0 && budgetMinutes <= threshold && timeBudgetCadence !== 'per_session';
 
     if (isTightBudget) {
       const floors = tightBudgetConfig.rangeReductionFloors;
@@ -502,10 +506,10 @@ export function derivePlanningHints(
   // objective 存在时预算**直接取 objective×1.5**；日历/节奏乘法（estimatedHoursTotalPreScope）
   // 只进 budgetDerivation.legacyArithmeticHours 做诊断，不再参与 min/floor（R8 核心）。
   // legacy 锚（含 R7-4 污染检测/双证据兜底）只在 objective 缺失时启用，既有语义原样保留。
-  const scopeAnchorHoursNum = positiveFinite((timeDimensions as any)?.scopeAnchorHours);
+  const scopeAnchorHoursNum = positiveFinite(timeDimensions?.scopeAnchorHours);
   const anchorPresent = scopeAnchorHoursNum !== null;
-  const calendarCapacityNum = positiveFinite((timeDimensions as any)?.calendarCapacityHours);
-  const estimatedHoursSeed = Number((timeDimensions as any)?.estimatedHours);
+  const calendarCapacityNum = positiveFinite(timeDimensions?.calendarCapacityHours);
+  const estimatedHoursSeed = Number(timeDimensions?.estimatedHours);
   // 体量证据：自报学时优先；缺失时用课次算术（totalSessions×单次分钟）——两者都没有才算无证据
   // （独立审查 H2：此前 estH 缺失被无条件当成「日历驱动」，会把 60h 真实课表砍到 15h）。
   const hoursEvidence = Number.isFinite(estimatedHoursSeed) && estimatedHoursSeed > 0

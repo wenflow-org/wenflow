@@ -3,8 +3,8 @@ jest.mock('axios', () => ({
   __esModule: true,
   default: { request: jest.fn() }
 }))
-const mockCanAccessPrivateNetwork = jest.fn(() => false)
-jest.mock('../../services/runtime-network-policy.service', () => ({
+const mockCanAccessPrivateNetwork = jest.fn((..._args: unknown[]) => false)
+jest.mock('../../core/runtime-network-policy', () => ({
   canAccessPrivateNetwork: (...args: unknown[]) => mockCanAccessPrivateNetwork(...args)
 }))
 

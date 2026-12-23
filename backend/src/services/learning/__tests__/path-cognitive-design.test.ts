@@ -65,7 +65,7 @@ describe('parsePathCognitiveDesign', () => {
         coreConcepts: [{ name: 'A', role: 'hub' }, { name: 'B' }, { name: '   ' }],
       },
     }));
-    expect(design?.coreConcepts.map((c) => ({ id: c.id, role: c.role }))).toEqual([
+    expect(design?.coreConcepts?.map((c) => ({ id: c.id, role: c.role }))).toEqual([
       { id: 'concept-1', role: 'hub' },
       { id: 'concept-2', role: 'supporting' },
     ]);
@@ -86,7 +86,7 @@ describe('parsePathCognitiveDesign', () => {
         },
       },
     }));
-    expect((design as any)?.topology).toBe('builder');
-    expect((design as any)?.domainAnchors?.canonicalArtifacts).toEqual(['执行轨迹 Trace']);
+    expect(design?.topology).toBe('builder');
+    expect(design?.domainAnchors?.canonicalArtifacts).toEqual(['执行轨迹 Trace']);
   });
 });

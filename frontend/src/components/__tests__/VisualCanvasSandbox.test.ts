@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import TeachingFigure from '../TeachingFigure.vue';
+import VisualCanvasSandbox from '../VisualCanvasSandbox.vue';
 
 describe('TeachingFigure visual-canvas sandbox', () => {
   it('renders VisualCanvasSandbox iframe with strict sandbox and CSP for visual-canvas kind', () => {
@@ -35,5 +37,43 @@ describe('TeachingFigure visual-canvas sandbox', () => {
     expect(srcdoc).toContain('@media (max-width: 480px)');
     expect(wrapper.find('.wf-sandbox__title').text()).toBe('《差序格局》水波纹同心圆');
     expect(wrapper.find('.wf-sandbox__badge').text()).toBe('可交互');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('iframe 一直没回执高度时自动重建（后台标签页/零宽容器首帧失布局）', async () => {
+    vi.useFakeTimers();
+    const wrapper = mount(VisualCanvasSandbox, {
+      props: { html: '<div class="demo">内容</div>', title: '板书' },
+    });
+    const first = wrapper.find('iframe').element;
+    vi.advanceTimersByTime(1600);
+    await nextTick();
+    const second = wrapper.find('iframe').element;
+    expect(second).not.toBe(first);
+    wrapper.unmount();
+  });
+
+  it('忽略非本 iframe 来源的高度回执（防跨窗口伪造）', async () => {
+    const wrapper = mount(VisualCanvasSandbox, {
+      props: { html: '<div class="demo">内容</div>' },
+    });
+    const before = wrapper.find('iframe').element.getAttribute('style');
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'wf-canvas-height', id: 'spoof', height: 2000 },
+        origin: 'https://evil.example',
+        source: null,
+      })
+    );
+    await nextTick();
+
+    const after = wrapper.find('iframe').element.getAttribute('style');
+    expect(after).toBe(before);
+    expect(after).not.toContain('2000px');
+    wrapper.unmount();
   });
 });

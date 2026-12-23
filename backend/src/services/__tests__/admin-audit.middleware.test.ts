@@ -10,14 +10,27 @@ jest.mock('../../utils/logger', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() }
 }));
 
+import type { Request, Response } from 'express';
 import prisma from '../../config/database';
 import { adminAuditMiddleware, resetAuditDedupWindow } from '../../middleware/admin-audit.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 
 const create = prisma.admin_audit_logs.create as jest.Mock;
 
-function createRequest(overrides: Record<string, unknown> = {}): any {
-  return {
+interface TestRequest {
+  method: string;
+  baseUrl: string;
+  path: string;
+  originalUrl: string;
+  body: Record<string, unknown>;
+  headers: Record<string, string>;
+  ip: string;
+  params: Record<string, unknown>;
+  user: { userId: string; email: string; isAdmin: boolean; sessionType: string };
+}
+
+function createRequest(overrides: Partial<TestRequest> = {}): Request {
+  const request: TestRequest = {
     method: 'POST',
     baseUrl: '/api/admin/users',
     path: '/',
@@ -29,11 +42,20 @@ function createRequest(overrides: Record<string, unknown> = {}): any {
     user: { userId: 'admin-1', email: 'admin@example.com', isAdmin: true, sessionType: 'admin' },
     ...overrides
   };
+  return request as unknown as Request;
 }
 
-function createResponse(statusCode = 200) {
+interface TestResponse {
+  locals: Record<string, unknown>;
+  statusCode: number;
+  on(event: string, cb: () => void): TestResponse;
+  emit(event: string): void;
+  getHeader(name: string): string | undefined;
+}
+
+function createResponse(statusCode = 200): Response & TestResponse {
   const listeners: Record<string, () => void> = {};
-  const res: any = {
+  const res: TestResponse = {
     locals: {},
     statusCode,
     on(event: string, cb: () => void) {
@@ -47,7 +69,7 @@ function createResponse(statusCode = 200) {
       return undefined;
     }
   };
-  return res;
+  return res as unknown as Response & TestResponse;
 }
 
 describe('adminAuditMiddleware', () => {
@@ -80,7 +102,7 @@ describe('adminAuditMiddleware', () => {
       afterJson: null,
       requestJson: JSON.stringify({ email: 'a@b.com', name: 'alice' })
     });
-    expect(data.durationMs).toEqual(expect.any(Number));
+    expect(typeof data.durationMs).toBe('number');
   });
 
   it('记录 ACP 响应头 X-Trace-Id（审计 → 执行日志关联键）', () => {
@@ -111,6 +133,47 @@ describe('adminAuditMiddleware', () => {
     expect(data.path).toBe('/api/admin/users/u1?token=***&page=2');
     expect(data.targetId).toBe('u1');
     expect(JSON.parse(data.requestJson)).toEqual({ password: '[REDACTED]', name: 'alice' });
+  });
+
+  it('专题包访问口令（字段名 code）不落审计明文，审计仍能区分「改了哪个包」', () => {
+    const req = createRequest({
+      method: 'PUT',
+      baseUrl: '/api/admin/topic-packs',
+      path: '/pack-1/access-code',
+      originalUrl: '/api/admin/topic-packs/pack-1/access-code',
+      params: { id: 'pack-1' },
+      body: { code: '482913' }
+    });
+    const res = createResponse();
+    adminAuditMiddleware(req, res, jest.fn());
+    res.emit('finish');
+
+    expect(create).toHaveBeenCalledTimes(1);
+    const data = create.mock.calls[0][0].data;
+    expect(data.action).toBe('topic-pack-access-code');
+    expect(data.targetId).toBe('pack-1');
+    expect(JSON.parse(data.requestJson)).toEqual({ code: '[REDACTED]' });
+    expect(data.requestJson).not.toContain('482913');
+    expect(data.afterJson).toBeNull();
+  });
+
+  it('两个不同口令的连续修改不会因脱敏后被幂等去重吞掉第二条审计', () => {
+    const makeReq = (code: string) => createRequest({
+      method: 'PUT',
+      baseUrl: '/api/admin/topic-packs',
+      path: '/pack-2/access-code',
+      originalUrl: '/api/admin/topic-packs/pack-2/access-code',
+      params: { id: 'pack-2' },
+      body: { code }
+    });
+    const first = createResponse();
+    adminAuditMiddleware(makeReq('111111'), first, jest.fn());
+    first.emit('finish');
+    const second = createResponse();
+    adminAuditMiddleware(makeReq('222222'), second, jest.fn());
+    second.emit('finish');
+
+    expect(create).toHaveBeenCalledTimes(2);
   });
 
   it('GET/HEAD/OPTIONS 只读请求不落库（含失败响应）', () => {
@@ -182,6 +245,30 @@ describe('adminAuditMiddleware', () => {
     const data = create.mock.calls[0][0].data;
     expect(data.action).toBe('POST /api/admin/platform/stats');
     expect(data.targetType).toBeNull();
+  });
+
+  it('规则表漏登记的写路径也按资源域补 targetType（Skill 试跑/模型测试/会话恢复/卡库加载）', () => {
+    const cases: Array<{ path: string; targetType: string }> = [
+      { path: '/prompts/skills/teaching-turn/test', targetType: 'skill' },
+      { path: '/models/providers/platform/test', targetType: 'model-provider' },
+      { path: '/models/api-config/test', targetType: 'api-config' },
+      { path: '/virtual-learners/sessions/s1/resume', targetType: 'virtual-session' },
+      { path: '/virtual-learners/cards/library/load', targetType: 'virtual-learner' }
+    ];
+    for (const c of cases) {
+      create.mockClear();
+      resetAuditDedupWindow();
+      const req = createRequest({
+        method: 'POST',
+        baseUrl: '/api/admin',
+        path: c.path,
+        originalUrl: `/api/admin${c.path}`
+      });
+      const res = createResponse();
+      adminAuditMiddleware(req, res, jest.fn());
+      res.emit('finish');
+      expect(create.mock.calls[0][0].data.targetType).toBe(c.targetType);
+    }
   });
 
   it('虚拟学习者域写操作命中 virtual 语义动作（A5 审计语义化）', () => {
@@ -313,6 +400,10 @@ describe('adminAuditMiddleware', () => {
       ['POST', '/api/admin/virtual-learners/sessions/s1/autopilot/stop', 'virtual-session-autopilot-stop'],
       // 批量新建端点 2026-10-25 退役（建号只在卡库），改由卡派生覆盖「批量建实例」这条动作
       ['POST', '/api/admin/virtual-learners/cards/clone', 'virtual-card-clone'],
+      // 子资源前缀收口后，审计匹配的是 rewrite 之后的 canonical 路径
+      ['POST', '/api/admin/prompts/ops/run-eval', 'prompt-eval-run'],
+      ['POST', '/api/admin/prompts/lab/compile-core', 'prompt-compile-core'],
+      ['PATCH', '/api/admin/models/providers/p1', 'model-provider-update'],
     ];
     for (const [method, originalUrl, action] of cases) {
       create.mockClear();

@@ -12,22 +12,21 @@
  * 这里用 spy 计数断言「两轮只调一次排序」，并覆盖失效条件（集合变化 / 目标变化 / TTL /
  * 会话清理）与「不带 conversationId 时行为不变」。
  */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const mockListMaterials = jest.fn();
 const mockCollectBriefs = jest.fn();
 const mockSelectMaterialsRanked = jest.fn();
 
 jest.mock('../../materials/material-store', () => ({
   __esModule: true,
-  listMaterials: (...args: any[]) => mockListMaterials(...args),
+  listMaterials: (...args: unknown[]) => mockListMaterials(...args),
 }));
 jest.mock('../../materials/path-material-brief.service', () => ({
   __esModule: true,
-  collectBriefsWithDeadline: (...args: any[]) => mockCollectBriefs(...args),
+  collectBriefsWithDeadline: (...args: unknown[]) => mockCollectBriefs(...args),
 }));
 jest.mock('../../materials/material-selection.service', () => ({
   __esModule: true,
-  selectMaterialsRanked: (...args: any[]) => mockSelectMaterialsRanked(...args),
+  selectMaterialsRanked: (...args: unknown[]) => mockSelectMaterialsRanked(...args),
 }));
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -88,7 +87,7 @@ beforeEach(() => {
   clearGoalMaterialRankCache();
   mockListMaterials.mockReturnValue(RECORDS);
   mockCollectBriefs.mockResolvedValue([null, null, null, null, null]);
-  mockSelectMaterialsRanked.mockImplementation(async (options: any) =>
+  mockSelectMaterialsRanked.mockImplementation(async (options: { records?: MaterialRecord[]; limit: number }) =>
     selectionFor(options.records ?? RECORDS, options.limit));
 });
 

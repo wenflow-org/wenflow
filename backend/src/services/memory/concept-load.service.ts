@@ -15,13 +15,20 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../background-task-tracker.service';
+import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from './memory-trace.service';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
-import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
-import { fallbackOf, gateVerdict, recordGateTelemetry } from '../gates';
+import { now as clockNow } from '../../core/clock';
+import {
+  registerJudge,
+  runJudge,
+  type DecisionCallOptions,
+  type DecisionRequest,
+  type DecisionResponse,
+  type JudgeDefinition,
+  type JudgeResponseLike,
+} from '../decision';
+import { gateVerdict, recordGateTelemetry } from '../gates';
 
 /** 单次 LLM 判定的概念数上限（控成本与输出长度） */
 export const MAX_JUDGE_BATCH = 30;
@@ -65,19 +72,105 @@ export const GRANULARITY_FACTOR = 1.5;
 export const PROCEDURAL_FACTOR = 1.5;
 export const HARD_FACTOR = 1.3;
 
+export interface SkillCallResult {
+  success: boolean;
+  output?: unknown;
+  error?: { code?: string; message?: string } | null;
+}
+
 export interface LoadDeps {
   findTraceKeys: (userId: string) => Promise<string[]>;
   readCache: (projectionKey: string) => Promise<{ payload: string } | null>;
   writeCache: (args: Record<string, unknown>) => Promise<unknown>;
-  callSkill: (input: Record<string, unknown>) => Promise<{ success: boolean; output?: any; error?: any }>;
+  callSkill: (input: Record<string, unknown>) => Promise<SkillCallResult>;
   /** 可选决策模型快路径（缺省走 judgeConceptLoadByDecisionModel；未配置/失败返回 null 回退 callSkill） */
   callDecision?: (batch: string[], now: Date, timeoutMs: number) => Promise<Record<string, ConceptLoadProfile> | null>;
 }
 
 const DECISION_CHUNK_SIZE = 8;
 
+interface ConceptLoadJudgeInput {
+  concepts: string[];
+}
+
+interface ConceptLoadJudgeEntry {
+  conceptKey: string;
+  granularity: string;
+  knowledgeType: string;
+  difficultyBand: string;
+  confidences: number[];
+}
+
+const conceptLoadJudge: JudgeDefinition<ConceptLoadJudgeInput, ConceptLoadJudgeEntry[]> = {
+  id: 'concept-load-decision',
+  label: '概念负荷分类',
+  stage: 'profile',
+  description: '对新学概念的粒度、知识类型与难度带做批量分档。',
+  policy: { timeoutMs: 8_000, failMode: 'open' },
+  buildRequest(input: ConceptLoadJudgeInput): DecisionRequest {
+    const chunk = input.concepts;
+    const questions: DecisionRequest['questions'] = {};
+    const conceptList = chunk.map((label, idx) => `${idx}. ${label}`).join('\n');
+    for (let i = 0; i < chunk.length; i += 1) {
+      const label = chunk[i];
+      questions[`c${i}_granularity`] = {
+        type: 'choice',
+        question: `概念「${label}」属于单一原子概念还是复合技能簇？`,
+        criteria: {
+          atomic: '单一、不可再拆分的原子知识点或术语',
+          cluster: '包含多步骤、多子技能或复合关系的技能簇',
+        },
+      };
+      questions[`c${i}_knowledge`] = {
+        type: 'choice',
+        question: `概念「${label}」的布鲁姆知识类型最接近哪一类？`,
+        criteria: {
+          factual: '事实性知识：术语、符号、具体事实',
+          conceptual: '概念性知识：原理、模型、分类、因果关系',
+          procedural: '程序性知识：操作步骤、算法流程、方法技能',
+          metacognitive: '元认知知识：学习策略、自我监控与反思',
+        },
+      };
+      questions[`c${i}_difficulty`] = {
+        type: 'choice',
+        question: `对一般学习者而言，概念「${label}」的独立提取与应用难度档位是？`,
+        criteria: {
+          low: '低难度：直观易记，单步即可提取应用',
+          medium: '中等难度：需要一定理解或结合简单情境应用',
+          high: '高难度：抽象度高、易混淆或需多步推理迁移',
+          unknown: '仅凭名称无法可靠判断难度',
+        },
+      };
+    }
+    return {
+      state: `请对以下待评估学习概念逐一判定粒度(granularity)、知识类型(knowledgeType)与难度档位(difficultyBand)：\n${conceptList}`,
+      questions,
+    };
+  },
+  parse(response: JudgeResponseLike, input: ConceptLoadJudgeInput): ConceptLoadJudgeEntry[] {
+    const entries: ConceptLoadJudgeEntry[] = [];
+    input.concepts.forEach((label, i) => {
+      const g = response?.answers?.[`c${i}_granularity`];
+      const k = response?.answers?.[`c${i}_knowledge`];
+      const d = response?.answers?.[`c${i}_difficulty`];
+      if (!g?.choice || !k?.choice || !d?.choice) return;
+      entries.push({
+        conceptKey: label,
+        granularity: g.choice,
+        knowledgeType: k.choice,
+        difficultyBand: d.choice,
+        confidences: [g.confidence, k.confidence, d.confidence]
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v)),
+      });
+    });
+    return entries;
+  },
+};
+
+registerJudge(conceptLoadJudge);
+
 /**
- * 可选决策模型快路径（System One）：
+ * 可选决策模型快路径（统一判定层）：
  * 把 20–40s 的 chat LLM 枚举判定拆成每批 ≤8 个概念的 3×choice（granularity / knowledgeType / difficultyBand）。
  * 未启用、未配置或任何异常一律返回 null，由调用方无缝回退到 `profile-concept-load`（或规则版）。
  */
@@ -93,17 +186,8 @@ export async function judgeConceptLoadByDecisionModel(
   } = {},
 ): Promise<Record<string, ConceptLoadProfile> | null> {
   if (batch.length === 0) return null;
-  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
-    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
-    recordGateTelemetry(
-      gateVerdict({ gate: 'concept-load-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
-    );
-    return null;
-  }
 
   const startedAt = Date.now();
-  const callDecide = options.decideImpl
-    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
   const collected: Array<{
     conceptKey: string;
     granularity: string;
@@ -116,65 +200,43 @@ export async function judgeConceptLoadByDecisionModel(
   try {
     for (let offset = 0; offset < batch.length; offset += DECISION_CHUNK_SIZE) {
       const chunk = batch.slice(offset, offset + DECISION_CHUNK_SIZE);
-      const questions: DecisionRequest['questions'] = {};
-      const conceptList = chunk.map((label, idx) => `${idx}. ${label}`).join('\n');
-      for (let i = 0; i < chunk.length; i += 1) {
-        const label = chunk[i];
-        questions[`c${i}_granularity`] = {
-          type: 'choice',
-          question: `概念「${label}」属于单一原子概念还是复合技能簇？`,
-          criteria: {
-            atomic: '单一、不可再拆分的原子知识点或术语',
-            cluster: '包含多步骤、多子技能或复合关系的技能簇',
-          },
-        };
-        questions[`c${i}_knowledge`] = {
-          type: 'choice',
-          question: `概念「${label}」的布鲁姆知识类型最接近哪一类？`,
-          criteria: {
-            factual: '事实性知识：术语、符号、具体事实',
-            conceptual: '概念性知识：原理、模型、分类、因果关系',
-            procedural: '程序性知识：操作步骤、算法流程、方法技能',
-            metacognitive: '元认知知识：学习策略、自我监控与反思',
-          },
-        };
-        questions[`c${i}_difficulty`] = {
-          type: 'choice',
-          question: `对一般学习者而言，概念「${label}」的独立提取与应用难度档位是？`,
-          criteria: {
-            low: '低难度：直观易记，单步即可提取应用',
-            medium: '中等难度：需要一定理解或结合简单情境应用',
-            high: '高难度：抽象度高、易混淆或需多步推理迁移',
-            unknown: '仅凭名称无法可靠判断难度',
-          },
-        };
-      }
-
-      const response = await callDecide(
-        {
-          state: `请对以下待评估学习概念逐一判定粒度(granularity)、知识类型(knowledgeType)与难度档位(difficultyBand)：\n${conceptList}`,
-          questions,
-        },
-        options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
+      const outcome = await runJudge<ConceptLoadJudgeInput, ConceptLoadJudgeEntry[]>(
+        'concept-load-decision',
+        { concepts: chunk },
+        { timeoutMs: options.timeoutMs, decideImpl: options.decideImpl }
       );
-
-      for (let i = 0; i < chunk.length; i += 1) {
-        const g = response?.answers?.[`c${i}_granularity`];
-        const k = response?.answers?.[`c${i}_knowledge`];
-        const d = response?.answers?.[`c${i}_difficulty`];
-        if (!g?.choice || !k?.choice || !d?.choice) continue;
+      if (!outcome.ok || !outcome.value) {
+        if (outcome.reason === 'observe' || outcome.reason === 'off') return null;
+        const fb = outcome.reason === 'timeout'
+          ? 'timeout'
+          : outcome.reason === 'disabled'
+            ? 'disabled'
+            : outcome.reason === 'not-configured'
+              ? 'not-configured'
+              : 'error';
+        recordGateTelemetry({
+          ...gateVerdict({
+            gate: 'concept-load-decision',
+            action: 'pass',
+            confidence: 0,
+            fallback: fb,
+            reason: fb === 'disabled' || fb === 'not-configured'
+              ? fb
+              : (outcome.error instanceof Error ? outcome.error.message.slice(0, 120) : String(outcome.error ?? outcome.reason)),
+          }),
+          latencyMs: Date.now() - startedAt,
+        });
+        return null;
+      }
+      for (const entry of outcome.value) {
         collected.push({
-          conceptKey: chunk[i],
-          granularity: g.choice,
-          knowledgeType: k.choice,
-          difficultyBand: d.choice,
+          conceptKey: entry.conceptKey,
+          granularity: entry.granularity,
+          knowledgeType: entry.knowledgeType,
+          difficultyBand: entry.difficultyBand,
           rationale: 'decision-model',
         });
-        for (const ans of [g, k, d]) {
-          if (typeof ans.confidence === 'number' && Number.isFinite(ans.confidence)) {
-            confidences.push(ans.confidence);
-          }
-        }
+        confidences.push(...entry.confidences);
       }
     }
 
@@ -203,7 +265,7 @@ export async function judgeConceptLoadByDecisionModel(
         gate: 'concept-load-decision',
         action: 'pass',
         confidence: 0,
-        fallback: fallbackOf(error),
+        fallback: 'error',
         reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
       }),
       latencyMs: Date.now() - startedAt,
@@ -225,9 +287,11 @@ const defaultDeps: LoadDeps = {
   readCache: (projectionKey) => prisma.learner_projections.findUnique({
     where: { projectionKey },
     select: { payload: true },
-  }) as any,
-  writeCache: (args) => prisma.learner_projections.upsert(args as any) as any,
-  callSkill: (input) => executeSkillWithResult(auxSkillDefinitionMap['profile-concept-load'], input as any) as any,
+  }),
+  writeCache: (args) => prisma.learner_projections.upsert(
+    args as unknown as Parameters<typeof prisma.learner_projections.upsert>[0],
+  ),
+  callSkill: (input) => executeSkillWithResult(auxSkillDefinitionMap['profile-concept-load'], input),
   callDecision: (batch, now, timeoutMs) => judgeConceptLoadByDecisionModel(batch, now, { timeoutMs }),
 };
 
@@ -240,9 +304,9 @@ export function conceptLoadCacheKey(userId: string): string {
  * 不让一个慢网关把开课卡住（护栏：失败降级到规则，不阻塞主流程）。
  */
 async function callSkillWithTimeout(
-  call: () => Promise<{ success: boolean; output?: any; error?: any }>,
+  call: () => Promise<SkillCallResult>,
   timeoutMs: number,
-): Promise<{ success: boolean; output?: any; error?: any }> {
+): Promise<SkillCallResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -291,7 +355,7 @@ export function mapProfileToLoad(input: {
 
 /** 校验并整形 LLM 输出（越界键丢弃、枚举兜底） */
 export function normalizeJudgedProfiles(
-  raw: any,
+  raw: unknown,
   labels: Map<string, string>,
   now: Date,
 ): Record<string, ConceptLoadProfile> {
@@ -299,19 +363,25 @@ export function normalizeJudgedProfiles(
   const knowledgeTypeEnum = new Set(['factual', 'conceptual', 'procedural', 'metacognitive']);
   const difficultyEnum = new Set(['low', 'medium', 'high', 'unknown']);
   const profiles: Record<string, ConceptLoadProfile> = {};
-  for (const item of Array.isArray(raw?.concepts) ? raw.concepts : []) {
-    const key = normalizeConceptKey(String(item?.conceptKey || ''));
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? raw as Record<string, unknown>
+    : {};
+  const concepts = Array.isArray(source.concepts) ? source.concepts : [];
+  for (const item of concepts) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const entry = item as Record<string, unknown>;
+    const key = normalizeConceptKey(String(entry.conceptKey || ''));
     if (!key || !labels.has(key) || profiles[key]) continue;
-    const granularity = String(item?.granularity || '');
-    const knowledgeType = String(item?.knowledgeType || '');
-    const difficultyBand = String(item?.difficultyBand || '');
+    const granularity = String(entry.granularity || '');
+    const knowledgeType = String(entry.knowledgeType || '');
+    const difficultyBand = String(entry.difficultyBand || '');
     profiles[key] = {
       conceptKey: key,
       label: labels.get(key) as string,
       granularity: (granularityEnum.has(granularity) ? granularity : 'atomic') as ConceptGranularity,
       knowledgeType: (knowledgeTypeEnum.has(knowledgeType) ? knowledgeType : 'conceptual') as ConceptKnowledgeType,
       difficultyBand: (difficultyEnum.has(difficultyBand) ? difficultyBand : 'unknown') as ConceptDifficultyBand,
-      rationale: String(item?.rationale || '').slice(0, 80),
+      rationale: String(entry.rationale || '').slice(0, 80),
       source: 'llm',
       judgedAt: now.toISOString(),
     };
@@ -348,7 +418,7 @@ class ConceptLoadService {
   ): Promise<{ profiles: Map<string, ConceptLoadProfile>; judged: number; source: 'cache' | 'llm' | 'degraded' }> {
     const deps = options.deps ?? this.deps;
     // 模拟钟单点（#68 P-43）：VL 模拟日下概念负担档位的 TTL 也必须按模拟时间
-    const now = options.now ?? simulatedNowOr();
+    const now = options.now ?? clockNow();
     const labels = new Map<string, string>();
     for (const raw of conceptKeys) {
       const key = normalizeConceptKey(raw);
@@ -439,7 +509,7 @@ class ConceptLoadService {
       const cache = await this.getCache(userId);
       if (!cache?.profiles) return new Map();
       const ttlMs = PROFILE_TTL_DAYS * 86400_000;
-      const now = simulatedNowOr().getTime();
+      const now = clockNow().getTime();
       const result = new Map<string, ConceptLoadProfile>();
       for (const raw of conceptKeys) {
         const key = normalizeConceptKey(raw);
@@ -485,10 +555,15 @@ class ConceptLoadService {
         source: result.source,
       });
     })()
-      .catch((error: any) => {
+      .catch((error: unknown) => {
+        const message = error instanceof Error && error.message
+          ? error.message
+          : error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+            ? error.message
+            : String(error);
         logger.warn('[concept-load] 课后预热失败（下节课回落规则版）', {
           userId,
-          error: error?.message || String(error),
+          error: message || String(error),
         });
       })
       .finally(() => {

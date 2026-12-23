@@ -150,8 +150,9 @@ function ensureDegradationTable(): Promise<void> {
         at TEXT NOT NULL,
         createdAt INTEGER NOT NULL
       )`;
-      await prisma.$executeRaw`CREATE INDEX IF NOT EXISTS idx_degradation_events_source_at ON degradation_events(source, createdAt)`;
-      await prisma.$executeRaw`CREATE INDEX IF NOT EXISTS idx_degradation_events_category ON degradation_events(faultCategory)`;
+      // 表结构已纳入 prisma/schema.prisma（迁移 20261214120000_schema_hygiene_updated_at_indexes），
+      // 索引由迁移创建；这里只保留建表兜底（无迁移的临时库也能落库），不再重复建索引，
+      // 否则会与迁移索引并存成两套名字。
     })().catch((error) => {
       // 建表失败：放弃本次落库并复位，下次事件重试
       tableReady = null;

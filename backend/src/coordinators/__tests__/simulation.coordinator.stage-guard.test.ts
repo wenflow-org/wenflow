@@ -2,7 +2,7 @@
  * 175-4 阶段闸：executeSingleStep 只允许驱动 goal 阶段。
  *
  * 病灶（R 系列驾驶舱实跑）：驾驶舱 /step、/auto 只做模式检查
- * （routes/admin/virtual-learners.assisted-runtime.ts:42-96 +
+ * （modules/virtual-lab/routes/virtual-learners.assisted-runtime.ts:42-96 +
  *  assisted-shared.ts:67-72），不查 currentStage；executeSingleStep 只拦
  * failed/abandoned。于是已进入 path/teaching 的会话再被调用时，Goal 回合会被
  * 强行叠加到后继阶段（goalReady 还会把 currentStage 写回 path），形成阶段倒退。
@@ -64,7 +64,7 @@ jest.mock('../../services/learning/goal-conversation.service', () => ({
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../path.coordinator', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({ __esModule: true, default: {} }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: mockExecuteSkill,
   virtualLearnerGoalDialogueSimulatorDefinition: { id: 'goal-simulator' },
@@ -76,7 +76,7 @@ jest.mock('../../skills/virtual-learner-shared', () => ({
 }))
 jest.mock('../../skills/teaching-wrapup', () => ({ sessionWrapupAgent: { generate: jest.fn() } }))
 jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoalPathVisibleSummary: jest.fn() }))
-jest.mock('../../virtual-lab/learner-memory', () => ({
+jest.mock('../../modules/virtual-lab/learner-memory', () => ({
   buildLearnerMemorySnapshot: jest.fn(async () => null),
   recordCompletedArtifact: jest.fn(),
   writeProfileConceptsAfterLesson: jest.fn()
@@ -85,7 +85,7 @@ jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 interface SessionRecord {
   [key: string]: unknown

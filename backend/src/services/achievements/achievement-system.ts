@@ -1,9 +1,21 @@
 // 成就系统定义
 // Achievement Types and Unlock Logic
 
+export interface AchievementStats {
+  completedTasks?: number;
+  currentStreak?: number;
+  completedPaths?: number;
+  totalPaths?: number;
+  masteredConcepts?: number;
+  weekCompletionRate?: number;
+  timeEfficiency?: number;
+  /** 兼容旧统计对象透传字段（成就判定不读取） */
+  ktl?: number;
+}
+
 export interface AchievementDefinition {
   id: string;
-  type: 'milestone' | 'streak' | 'completion' | 'mastery' | 'social';
+  type: 'milestone' | 'streak' | 'completion' | 'mastery' | 'efficiency' | 'social';
   name: string;
   description: string;
   icon?: string;
@@ -11,18 +23,20 @@ export interface AchievementDefinition {
   requirement: {
     type: 'task_count' | 'streak_days' | 'path_completion' | 'mastered_concepts' | 'custom';
     value: number | string;
-    condition?: (stats: any) => boolean;
+    condition?: (stats: AchievementStats) => boolean;
   };
 }
 
 // 成就定义列表
+// 2026-12-16：C 端去游戏化，五个成就只改展示名（保留 id / type / requirement / xpReward）。
+// 旧 title 解锁记录由 achievement-compat.ts 的别名表在读取 / 判重 / 计数时兼容，不做库迁移。
 export const ACHIEVEMENTS: AchievementDefinition[] = [
   // ===== 里程碑成就 =====
   {
     id: 'first_task',
     type: 'milestone',
     name: '初学者',
-    description: '完成第一个任务',
+    description: '完成 1 个任务',
     xpReward: 10,
     requirement: {
       type: 'task_count',
@@ -43,7 +57,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'task_50',
     type: 'milestone',
-    name: '学习达人',
+    name: '学习进阶',
     description: '完成 50 个任务',
     xpReward: 200,
     requirement: {
@@ -68,7 +82,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     id: 'streak_3',
     type: 'streak',
     name: '持之以恒',
-    description: '连续 3 天学习',
+    description: '连续学习 3 天',
     xpReward: 30,
     requirement: {
       type: 'streak_days',
@@ -79,7 +93,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     id: 'streak_7',
     type: 'streak',
     name: '七日坚持',
-    description: '连续 7 天学习',
+    description: '连续学习 7 天',
     xpReward: 100,
     requirement: {
       type: 'streak_days',
@@ -89,8 +103,8 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'streak_30',
     type: 'streak',
-    name: '月度冠军',
-    description: '连续 30 天学习',
+    name: '月度坚持',
+    description: '连续学习 30 天',
     xpReward: 500,
     requirement: {
       type: 'streak_days',
@@ -103,7 +117,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     id: 'path_first',
     type: 'completion',
     name: '初登路径',
-    description: '完成第一条学习路径',
+    description: '完成 1 条路径',
     xpReward: 100,
     requirement: {
       type: 'path_completion',
@@ -119,7 +133,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     requirement: {
       type: 'custom',
       value: 'all_paths_complete',
-      condition: (stats: any) => stats.completedPaths === stats.totalPaths && stats.totalPaths > 0
+      condition: (stats: AchievementStats) => stats.completedPaths === stats.totalPaths && (stats.totalPaths ?? 0) > 0
     }
   },
 
@@ -130,7 +144,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'ktl_5',
     type: 'mastery',
-    name: '知识小成',
+    name: '知识积累',
     description: '掌握 3 个知识点',
     xpReward: 100,
     requirement: {
@@ -141,7 +155,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'ktl_7',
     type: 'mastery',
-    name: '知识大成',
+    name: '知识进阶',
     description: '掌握 5 个知识点',
     xpReward: 300,
     requirement: {
@@ -152,7 +166,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'ktl_9',
     type: 'mastery',
-    name: '知识宗师',
+    name: '知识深耕',
     description: '掌握 10 个知识点',
     xpReward: 1000,
     requirement: {
@@ -162,6 +176,8 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   },
 
   // ===== 特殊成就 =====
+  // 2026-12-21：周完成率/时间效率类规则不属于「知识掌握」；『速成高手』单独归入
+  // efficiency（学习效率），不再挂在 mastery 下与知识点掌握成就混为一类。
   {
     id: 'perfect_week',
     type: 'milestone',
@@ -171,19 +187,19 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     requirement: {
       type: 'custom',
       value: 'perfect_week',
-      condition: (stats: any) => stats.weekCompletionRate === 1.0
+      condition: (stats: AchievementStats) => stats.weekCompletionRate === 1.0
     }
   },
   {
     id: 'speed_learner',
-    type: 'mastery',
+    type: 'efficiency',
     name: '速成高手',
     description: '比预计时间提前 50% 完成任务',
     xpReward: 150,
     requirement: {
       type: 'custom',
       value: 'speed',
-      condition: (stats: any) => stats.timeEfficiency >= 1.5
+      condition: (stats: AchievementStats) => (stats.timeEfficiency ?? 0) >= 1.5
     }
   }
 ];
@@ -193,15 +209,7 @@ export class AchievementSystem {
   /**
    * 检查并解锁成就
    */
-  static checkAchievements(stats: {
-    completedTasks: number;
-    currentStreak: number;
-    completedPaths: number;
-    totalPaths: number;
-    masteredConcepts: number;
-    weekCompletionRate?: number;
-    timeEfficiency?: number;
-  }): AchievementDefinition[] {
+  static checkAchievements(stats: AchievementStats): AchievementDefinition[] {
     const unlocked: AchievementDefinition[] = [];
 
     for (const achievement of ACHIEVEMENTS) {
@@ -218,22 +226,22 @@ export class AchievementSystem {
    */
   private static isAchievementUnlocked(
     achievement: AchievementDefinition,
-    stats: any
+    stats: AchievementStats
   ): boolean {
     const { requirement } = achievement;
 
     switch (requirement.type) {
       case 'task_count':
-        return stats.completedTasks >= requirement.value;
+        return (stats.completedTasks ?? 0) >= Number(requirement.value);
 
       case 'streak_days':
-        return stats.currentStreak >= requirement.value;
+        return (stats.currentStreak ?? 0) >= Number(requirement.value);
 
       case 'path_completion':
-        return stats.completedPaths >= requirement.value;
+        return (stats.completedPaths ?? 0) >= Number(requirement.value);
 
       case 'mastered_concepts':
-        return (stats.masteredConcepts ?? 0) >= requirement.value;
+        return (stats.masteredConcepts ?? 0) >= Number(requirement.value);
 
       case 'custom':
         return requirement.condition?.(stats) || false;
@@ -248,7 +256,7 @@ export class AchievementSystem {
    */
   static getAchievementProgress(
     achievement: AchievementDefinition,
-    stats: any
+    stats: AchievementStats
   ): { current: number; total: number; percentage: number } {
     const { requirement } = achievement;
     let current = 0;

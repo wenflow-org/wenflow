@@ -44,7 +44,7 @@ export function checkPromptThresholdCoupling(): { findings: Finding[]; exitCode:
   const findings: Finding[] = [];
 
   // ① memory-curator ↔ learner-memory 常量
-  const learnerMemorySrc = read('src/virtual-lab/learner-memory.ts');
+  const learnerMemorySrc = read('src/modules/virtual-lab/learner-memory.ts');
   const masteredThreshold = extractConst(learnerMemorySrc, 'MASTERED_CONFIDENCE_THRESHOLD');
   const stuckThreshold = extractConst(learnerMemorySrc, 'STUCK_MASTERY_THRESHOLD');
   const curatorYaml = readPrompt('prompts/core/simulation-memory-curate.yaml');

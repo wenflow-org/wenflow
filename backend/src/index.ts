@@ -11,18 +11,19 @@ import systemPrisma from './config/system-database';
 import telemetryPrisma, { isTelemetryDatabaseSplit } from './config/telemetry-database';
 import { logger } from './utils/logger';
 import { isBenignConnectionError } from './utils/connection-errors';
-import { ReadinessService } from './services/readiness.service';
-import { ApplicationLifecycle, resolveShutdownDeadlineMs } from './services/application-lifecycle.service';
+import { ReadinessService } from './services/platform/readiness.service';
+import { ApplicationLifecycle, resolveShutdownDeadlineMs } from './services/platform/application-lifecycle.service';
 import { applyServerTimeouts } from './config/server-timeouts';
 import { aiTeachingOrchestrator } from './services/ai-teaching/AITeachingCoordinator';
-import { promptHotReloadService } from './services/prompt-hot-reload.service';
-import { backgroundTaskTracker } from './services/background-task-tracker.service';
-import { telemetryWriter } from './services/telemetry-writer.service';
-import { logRetentionService } from './services/log-retention.service';
-import { auditCleanupService } from './services/audit-cleanup.service';
+import { promptHotReloadService } from './services/prompt-lab/prompt-hot-reload.service';
+import { backgroundTaskTracker } from './services/jobs/background-task-tracker.service';
+import { telemetryWriter } from './services/metrics/telemetry-writer.service';
+import { logRetentionService } from './services/platform/log-retention.service';
+import { auditCleanupService } from './services/platform/audit-cleanup.service';
+import { ttlCleanupService } from './services/platform/ttl-cleanup.service';
+import { backgroundJobFollowupWorker, backgroundJobWorker } from './services/jobs/background-job.worker';
 import { refreshAppTimeZoneFromSettings } from './services/time/day-boundary';
-import { autopilotService } from './virtual-lab/autopilot.service';
-import { virtualSessionReclaimService } from './virtual-lab/session-reclaim.service';
+import { stopVirtualLab } from './modules/virtual-lab';
 import { bootstrapEnvironment } from './bootstrap/env';
 import { acquireInstanceLock, InstanceConflictError } from './utils/instance-lock';
 import { createHttpApp, registerErrorHandlers } from './bootstrap/http-app';
@@ -39,7 +40,8 @@ import {
   runSkillModelConfigSeed,
 } from './bootstrap/seeds';
 import { auditSensitiveStoragePermissions, refreshNetworkPolicyBootstrap } from './bootstrap/runtime-policy';
-import { warmPluginStates } from './services/plugin-states.service';
+import { warmPluginStates } from './services/plugins/plugin-states.service';
+import { reclaimOrphanedTeachingOperations } from './services/ai-teaching/teaching-runtime-reclaim.service';
 import {
   startMaintenanceSchedulers,
   runVirtualLabStartupRecovery,
@@ -55,10 +57,19 @@ import {
 // 环境与安全配置装配（保持原 import 期 fail-fast 语义：缺少/弱 JWT_SECRET 直接终止进程）
 bootstrapEnvironment();
 
-const PORT = process.env.PORT || 3001;
+const PORT = Number(process.env.PORT) || 3001;
+// 一律默认只监听回环；容器（Dockerfile/Compose）显式设 HOST=0.0.0.0 供 Nginx 代理。
+// 局域网调试由 start-dev.ps1 -Lan 仅对子进程临时覆盖 HOST；裸机如需对外监听须在 .env 显式设置。
+const HOST = process.env.HOST?.trim() || '127.0.0.1';
 
 const lifecycle = new ApplicationLifecycle();
-const readinessService = new ReadinessService(prisma, systemPrisma, 2000, () => lifecycle.isDraining());
+const readinessService = new ReadinessService(
+  prisma,
+  systemPrisma,
+  2000,
+  () => lifecycle.isDraining(),
+  telemetryPrisma
+);
 const shutdownDeadlineMs = resolveShutdownDeadlineMs(process.env.SHUTDOWN_DEADLINE_MS);
 
 const app = createHttpApp({ lifecycle, readinessService });
@@ -82,7 +93,7 @@ function assertStartupActive() {
 function bindHttpServer(): Promise<Server> {
   return new Promise<Server>((resolveServer, reject) => {
     const onError = (error: Error) => reject(error);
-    const server = app.listen(PORT, () => {
+    const server = app.listen(PORT, HOST, () => {
       server.off('error', onError);
       resolveServer(server);
     });
@@ -107,6 +118,7 @@ export async function startServer() {
         await Promise.all([prisma.$connect(), systemPrisma.$connect()]);
       },
       bindHttpServer,
+      reclaimOrphanedTeachingOperations,
       startMaintenanceSchedulers: () => startMaintenanceSchedulers(lifecycle),
       runVirtualLabStartupRecovery,
       refreshAppTimeZone: () => refreshAppTimeZoneFromSettings(),
@@ -134,7 +146,7 @@ export async function startServer() {
     promptHotReloadService.start();
     logger.info(`🚀 Server is running on port ${PORT}`);
     logger.info(`📚 API Documentation: http://localhost:${PORT}/api`);
-    logger.info(`🤖 EduClaw Gateway: Agent-Driven Architecture`);
+    logger.info(`🤖 WenFlow Gateway: Agent-Driven Architecture`);
   } catch (error) {
     if (error instanceof InstanceConflictError) {
       // 单实例冲突：直接失败退出，不走 shutdown（未持有任何运行时资源；锁也不在本进程手里）
@@ -162,8 +174,10 @@ export async function shutdown(signal: string) {
       promptHotReloadService.stop();
       await logRetentionService.stop();
       await auditCleanupService.stop();
-      await virtualSessionReclaimService.stop();
-      autopilotService.stopReconcileScheduler();
+      await ttlCleanupService.stop();
+      await backgroundJobWorker.stop();
+      await backgroundJobFollowupWorker.stop();
+      await stopVirtualLab();
     },
     teaching: aiTeachingOrchestrator,
     backgroundTaskTracker,

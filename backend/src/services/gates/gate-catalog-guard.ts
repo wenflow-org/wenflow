@@ -90,18 +90,19 @@ export function collectGateCatalogGaps(
     emitterFiles.get(e.gateId)!.add(e.file);
   }
 
-  // ③ decision-gate 必须有发射点（code-gate 豁免：确定性路径可以不记遥测）
-  // 按 id 去重遍历：重名条目已经在 ① 报过一次，不应再让 decision-gate 检查重复计数。
+  // ③ 模型判定门必须有发射点（code-gate / rerank-gate 豁免：确定性/打分路径可以不记遥测）
+  // decision-gate = 经统一判定层的语义判定；llm-judge = 主对话模型 rubric 复核 —— 两者都代表
+  // 「有模型判定在跑」，没有发射点就是虚假健康面。
   const checkedGates = new Set<string>();
   for (const entry of catalog) {
     if (checkedGates.has(entry.id)) continue;
     checkedGates.add(entry.id);
-    if (kindOf(entry) !== 'decision-gate') continue;
+    if (kindOf(entry) !== 'decision-gate' && kindOf(entry) !== 'llm-judge') continue;
     if (emitterFiles.has(entry.id)) continue;
     violations.push({
       kind: 'decision-gate-without-emitter',
       gateId: entry.id,
-      detail: `目录登记为 decision-gate（「${entry.label}」），但 TS 里没有任何 gate: '${entry.id}' 发射点`
+      detail: `目录登记为 ${entry.kind}（「${entry.label}」），但 TS 里没有任何 gate: '${entry.id}' 发射点`
         + '——健康面会永远显示 idle，看起来像没跑过。要么接线发射点，要么从目录移除。',
       files: ['services/gates/gate-catalog.ts'],
     });

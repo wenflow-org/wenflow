@@ -15,11 +15,12 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readCssBundle } from '../../../test-utils/cssBundle';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../../..');
 const selectCss = readFileSync(resolve(root, 'src/styles/mk-select.css'), 'utf8');
-const v2Css = readFileSync(resolve(root, 'src/views/v2/v2.css'), 'utf8');
+const v2Css = readCssBundle(resolve(root, 'src/views/learner/v2.css'));
 
 describe('MkSelect 用户侧级联', () => {
   it('触发器基础样式用两层选择器，压过 v2 的按钮归零', () => {

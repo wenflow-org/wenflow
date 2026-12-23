@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 共享白板防复读 · **引擎真实入参**回归（issue #243）。
  *
@@ -13,6 +12,9 @@
  *  ② revision 递增（真的换板）必须照常下发；
  *  ③ 本轮模型自己出了图时不得二次挂板（既有行为，不得修过头）。
  */
+
+// 该 suite 走真实 processStudentMessage 多回合链路，单条 3–6s；默认 10s 上限易在并跑时误报超时。
+jest.setTimeout(30000);
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()
@@ -91,7 +93,7 @@ jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
   rerouteMisconceptionConceptKey: jest.fn(() => ''),
 }))
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
 }))
 jest.mock('../TeachingOperationLeaseGuard', () => ({
@@ -122,6 +124,7 @@ jest.mock('../teaching-checkpoint', () => {
 
 import { processStudentMessage } from '../teaching-turn-engine'
 import { openBoard, type BoardState } from '../board-state'
+import { logger } from '../../../utils/logger'
 
 const BOARD_FIGURE = {
   kind: 'concept-map',
@@ -159,7 +162,7 @@ function boardMessage(revision: number) {
   }
 }
 
-function sessionRecord(board: BoardState, messages: any[]) {
+function sessionRecord(board: BoardState, messages: unknown[]) {
   return {
     id: 'sess-board-1',
     userId: 'user-1',
@@ -179,7 +182,12 @@ function sessionRecord(board: BoardState, messages: any[]) {
   }
 }
 
-function claim(session: any) {
+interface ClaimSession {
+  id: string;
+  messages: unknown[];
+}
+
+function claim(session: ClaimSession) {
   return { operationId: 'op-1', session, messagesBaseCount: session.messages.length }
 }
 
@@ -203,16 +211,29 @@ function turnSkillResult(reply = '那你先说说，光反应给暗反应送的�
   }
 }
 
+interface MessageFigure {
+  board?: boolean;
+  boardRevision?: number;
+  kind?: string;
+  spec?: { title?: string };
+  [key: string]: unknown;
+}
+
+interface PersistedMessage {
+  figures: MessageFigure[];
+  [key: string]: unknown;
+}
+
 /** 跑一轮，返回本轮落库的 assistant 消息（含它实际下发的 figures） */
-async function runTurn(session: any, studentText: string) {
+async function runTurn(session: ClaimSession, studentText: string) {
   // 同一条用例里连续跑多轮：清掉上一轮的提交痕，下面的断言只读本轮
   mockCommitTurnState.mockClear()
   mockClaimOperation.mockResolvedValue(claim(session))
   await processStudentMessage(session.id, studentText, { operationClaim: claim(session) as never })
-  const payload = mockCommitTurnState.mock.calls[0][2] as any
+  const payload = mockCommitTurnState.mock.calls[0][2] as { messages: PersistedMessage[] }
   return {
-    persisted: payload.messages as any[],
-    assistant: payload.messages[payload.messages.length - 1] as any,
+    persisted: payload.messages,
+    assistant: payload.messages[payload.messages.length - 1],
   }
 }
 
@@ -248,13 +269,13 @@ describe('#243 白板防复读：引擎真实入参下守卫必须生效', () =>
     // persisted 是全量快照，直接摊平会把前几轮的同一条消息重复计入）
     const sent = [first, second, third]
       .flatMap((turn) => (Array.isArray(turn.assistant?.figures) ? turn.assistant.figures : []))
-      .filter((figure: any) => figure?.board === true)
+      .filter((figure) => figure?.board === true)
     expect(sent).toHaveLength(1)
     expect(sent[0].boardRevision).toBe(1)
   })
 
   it('真的换板（revision 递增）照常下发', async () => {
-    const previous: any[] = [
+    const previous: unknown[] = [
       { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
       boardMessage(1),
       { role: 'user', content: '哦懂了', timestamp: new Date(Date.now() - 30_000).toISOString() },
@@ -266,7 +287,7 @@ describe('#243 白板防复读：引擎真实入参下守卫必须生效', () =>
   })
 
   it('本轮模型自己出了图 → 不得二次挂板（既有行为不变）', async () => {
-    const previous: any[] = [
+    const previous: unknown[] = [
       { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
       boardMessage(1),
       { role: 'user', content: '再说说', timestamp: new Date(Date.now() - 30_000).toISOString() },
@@ -315,11 +336,11 @@ describe('#243 白板防复读：引擎真实入参下守卫必须生效', () =>
  */
 describe('#244 看板指代守卫：引擎真实入参', () => {
   const realValidator = jest.requireActual('../../../skills/teaching-turn')
-    .validateTeachingTurnOutput as (parsed: any, input: any) => { valid: boolean; failureReason?: string }
+    .validateTeachingTurnOutput as (parsed: unknown, input: import('../../../skills/teaching-turn').TeachingTurnInput) => { valid: boolean; failureReason?: string }
   const DEIXIS_REPLY = '左边那栏是你原来的问法，右边第 4 条给了个答案。'
 
   function capturedTurnInput() {
-    const call = mockTurnSkill.mock.calls[0] as unknown as [unknown, any]
+    const call = mockTurnSkill.mock.calls[0] as unknown as [unknown, import('../../../skills/teaching-turn').TeachingTurnInput]
     return call[1]
   }
 
@@ -371,7 +392,7 @@ describe('#244 看板指代守卫：引擎真实入参', () => {
     })
     expect(degenerate.figure).not.toBeNull()
 
-    const previous: any[] = [
+    const previous: unknown[] = [
       { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
     ]
     const { assistant } = await runTurn(sessionRecord(degenerate, previous), '这题怎么想？')
@@ -391,10 +412,14 @@ describe('#244 看板指代守卫：引擎真实入参', () => {
 
 describe('visual-canvas 引擎接线（BOARD_VISUAL_CANVAS=1）', () => {
   const original = process.env.BOARD_VISUAL_CANVAS
+  const originalTimeout = process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS
 
   afterEach(() => {
+    jest.useRealTimers()
     if (original === undefined) delete process.env.BOARD_VISUAL_CANVAS
     else process.env.BOARD_VISUAL_CANVAS = original
+    if (originalTimeout === undefined) delete process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS
+    else process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS = originalTimeout
   })
 
   it('设计结果 figure → 本轮 assistant 挂上 visual-canvas 板，task 带 verifiedFacts', async () => {
@@ -415,13 +440,135 @@ describe('visual-canvas 引擎接线（BOARD_VISUAL_CANVAS=1）', () => {
       { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
     ])
     // 本用例验证「无旧板 → 生成式白板新建」，清掉 sessionArtifacts.board
-    ;(session.teachingState as any).sessionArtifacts = {}
+    ;(session.teachingState as { sessionArtifacts?: unknown }).sessionArtifacts = {}
 
     const { assistant } = await runTurn(session, '光反应给暗反应送什么？')
 
     expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(1)
     expect(mockDesignVisualCanvasBoard.mock.calls[0][0].task.verifiedFacts)
       .toEqual(['光反应给暗反应提供 ATP 与 NADPH'])
-    expect(assistant.figures?.some((f: any) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
+    expect(assistant.figures?.some((f) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
+  })
+
+  // P2-1：有旧板时 applyTurnVisualsPipeline 先 delete teachingOutput.visualIntent，导致
+  // 后面 teacherExplicitVisual 恒为 false →「已有 visual-canvas 旧板 + 模型显式
+  // visualIntent.need=true」的增量更新分支永远不可达。修复：删除前快照该判据。
+  it('已有 visual-canvas 旧板 + visualIntent.need=true → 走增量更新（带 previousBoard）', async () => {
+    process.env.BOARD_VISUAL_CANVAS = '1'
+    const oldBoard = openBoard('task-1', {
+      kind: 'visual-canvas',
+      spec: { title: '旧板', visualSummary: '旧摘要', html: '<div>old</div>' },
+    }, { conceal: 'none' })
+    const session = sessionRecord({ ...oldBoard, revision: 1 }, [
+      { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
+    ])
+    mockTurnSkill.mockResolvedValue({
+      success: true,
+      internal: {
+        ext: {
+          teachingTurnOutcome: {
+            artifact: {
+              reply: '把这组关系按新条件再摆一遍。',
+              analysis: { understanding: 0.6, engagement: 0.7, confusionPoints: [] },
+              knowledge: { currentPoint: '光反应与暗反应', points: [] },
+              control: {},
+              pedagogy: { strategies: ['modeling'] },
+              visualIntent: { need: true, relation: 'structure', focus: '按新条件对照两栏' },
+            },
+          },
+        },
+      },
+    })
+    mockDesignVisualCanvasBoard.mockResolvedValue({
+      outcome: 'figure',
+      action: 'update',
+      figure: {
+        engine: 'visual-canvas',
+        kind: 'visual-canvas',
+        caption: null,
+        spec: { title: '新板', visualSummary: '新摘要', html: '<div>new</div>' },
+      },
+      summary: '白板已更新',
+      reason: 'explicit-update',
+    })
+
+    const { assistant } = await runTurn(session, '换成另一个条件再看看。')
+
+    expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(1)
+    const input = mockDesignVisualCanvasBoard.mock.calls[0][0] as {
+      previousBoard: { title?: string; html?: string } | null;
+    }
+    expect(input.previousBoard).toMatchObject({ title: '旧板', html: '<div>old</div>' })
+    expect(assistant.figures?.some((f) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
+  })
+
+  // LLM-F1（2026-12-18）：旧实现 15s 到点 Promise.race 就 fail-open，回合随即结束、响应关闭，
+  // 请求级 abortSignal 又把仍在途的 board-design 调用掐成 CALLER_ABORTED（6/7 次、2/3 会话无板）。
+  // 这里用假时钟把设计耗时推到 16s（> 旧 15s、< 当前默认 90s）：引擎必须继续等并正常挂板。
+  it('LLM-F1：设计耗时 16s（> 旧 15s、< 当前默认 90s）→ 不 fail-open，正常挂板', async () => {
+    process.env.BOARD_VISUAL_CANVAS = '1'
+    delete process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'performance', 'hrtime', 'queueMicrotask', 'Date'] })
+    let designStarted = false
+    mockDesignVisualCanvasBoard.mockImplementation(() => {
+      designStarted = true
+      return new Promise((resolve) => {
+        setTimeout(() => resolve({
+          outcome: 'figure',
+          action: 'replace',
+          figure: {
+            engine: 'visual-canvas',
+            kind: 'visual-canvas',
+            caption: null,
+            spec: { title: '慢但正常', visualSummary: '等 16s 才回来的板', html: '<div>slow ok</div>' },
+          },
+          summary: '白板已更新',
+          reason: 'ok',
+        }), 16_000)
+      })
+    })
+    const session = sessionRecord(boardAt(1), [
+      { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
+    ])
+    ;(session.teachingState as { sessionArtifacts?: unknown }).sessionArtifacts = {}
+
+    const turnPromise = runTurn(session, '光反应给暗反应送什么？')
+    // 异步准备链（全部 mock）在推进到设计调用前可能还没跑完：先小步 flush 到设计真正发起，
+    // 否则设计计时器会以「推进后的假时钟」为起点，16s 的等待被顺延。
+    for (let i = 0; i < 300 && !designStarted; i += 1) {
+      await jest.advanceTimersByTimeAsync(100)
+    }
+    expect(designStarted).toBe(true)
+    // 旧实现 15s 已 fail-open 并提交（无板）；新实现 15.5s 时仍在等正常设计。
+    await jest.advanceTimersByTimeAsync(15_500)
+    expect(mockCommitTurnState).not.toHaveBeenCalled()
+    // 设计在 16s 完成；余下收尾（提交/落库）可能还要推进若干假时钟。
+    let turnSettled = false
+    void turnPromise.then(() => { turnSettled = true }, () => { turnSettled = true })
+    for (let i = 0; i < 100 && !turnSettled; i += 1) {
+      await jest.advanceTimersByTimeAsync(100)
+    }
+    const { assistant } = await turnPromise
+
+    expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(1)
+    expect(assistant.figures?.some((f) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
+    expect(logger.info).toHaveBeenCalledWith('[AITeaching] 生成式知识可视化白板已更新', expect.objectContaining({ elapsedMs: expect.any(Number) }))
+  })
+
+  it('LLM-F1：超过配置上限仍 fail-open —— 设计挂起时回合照常提交、不挂板', async () => {
+    process.env.BOARD_VISUAL_CANVAS = '1'
+    process.env.BOARD_VISUAL_CANVAS_TIMEOUT_MS = '1200'
+    mockDesignVisualCanvasBoard.mockImplementation(() => new Promise(() => undefined))
+    const session = sessionRecord(boardAt(1), [
+      { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
+    ])
+    ;(session.teachingState as { sessionArtifacts?: unknown }).sessionArtifacts = {}
+
+    const startedAt = Date.now()
+    const { assistant } = await runTurn(session, '光反应给暗反应送什么？')
+
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1100)
+    expect(assistant.figures).toBeUndefined()
+    expect(logger.warn).toHaveBeenCalledWith('[AITeaching] 生成式白板未产出（fail-open，保持原状）', expect.objectContaining({ reason: 'visual-canvas-timeout-1200ms', timeoutMs: 1200 }))
   })
 })

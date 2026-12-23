@@ -1,0 +1,2471 @@
+{
+  "schema": "overnight-truth/truthcard-review-packet/v1",
+  "generatedAt": "2026-12-20T16:30:08.767Z",
+  "source": "learning_paths.aiPromptTemplate.kcAnnotation.conceptKcs (top-level authoritative; byStage stale copies reported only)",
+  "policy": {
+    "verifiedGate": "core truth-card.ts validateTruthCard/normalizeTruthCard: sourceStatus=verified requires non-empty authorityRefs, non-empty reviewedBy, and at least one authorityRef with verifiedBy + verifiedAt; code can only downgrade, never promote.",
+    "honesty": "本轮没有任何真实学科审阅发生：0 张真实 verified；ACWR 的 2 张 verified 是 P2 测试夹具（reviewedBy 自述非学科审阅），仅用于数据通路验证。",
+    "applyRule": "只有 apply-truthcard-review.cjs 收到真实审阅人填写并签字的 decisions 文件（含 reviewerKind=human-subject-reviewer、subjectReviewAttested=true、真实 reviewedBy/reviewedAt、来源逐字核对）才会改库；模板/占位符/夹具标签一律拒绝。"
+  },
+  "summary": {
+    "paths": 12,
+    "cards": 37,
+    "bySourceStatus": {
+      "verified": 2,
+      "draft": 35
+    },
+    "bySubjectState": {
+      "FIXTURE_ONLY_NOT_SUBJECT_REVIEWED": 2,
+      "PENDING_SUBJECT_REVIEW": 35
+    },
+    "byPriority": {
+      "P0": 2,
+      "P1": 27,
+      "P2": 8
+    },
+    "structurallyValid": 37,
+    "downgradedByGate": 0,
+    "withAuthorityRefs": 2,
+    "withVerifiedAuthorityRefs": 2,
+    "genuineSubjectReviewed": 0,
+    "fixtureOnlyVerified": 2,
+    "issueCount": 4
+  },
+  "reviewSample": [
+    {
+      "rank": 1,
+      "ref": "lp_acwr_acute_demo_20261219::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_acwr_acute_demo_20261219",
+      "kcId": "kc-1a",
+      "name": "向量线性组合是系数乘箭头再相加",
+      "why": "现有 verified 仅为测试夹具，需真实学科审阅（先补权威来源/审阅人）"
+    },
+    {
+      "rank": 2,
+      "ref": "lp_acwr_acute_demo_20261219::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_acwr_acute_demo_20261219",
+      "kcId": "kc-1b",
+      "name": "秩等于向量组中独立方向的个数",
+      "why": "现有 verified 仅为测试夹具，需真实学科审阅（先补权威来源/审阅人）"
+    },
+    {
+      "rank": 3,
+      "ref": "lp_1797528696078_ku1idi8::kc-2a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797528696078_ku1idi8",
+      "kcId": "kc-2a",
+      "name": "伯努利总压常数一般沿流线守恒",
+      "why": "有 8 节完成课堂；draft 且无 authorityRefs，优先补来源并审阅"
+    },
+    {
+      "rank": 4,
+      "ref": "lp_1797528696078_ku1idi8::kc-2b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797528696078_ku1idi8",
+      "kcId": "kc-2b",
+      "name": "动量定理把气流下偏转为升力",
+      "why": "有 8 节完成课堂；draft 且无 authorityRefs，优先补来源并审阅"
+    },
+    {
+      "rank": 5,
+      "ref": "lp_1797647065346_1cm3vfo::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647065346_1cm3vfo",
+      "kcId": "kc-1a",
+      "name": "DNS 解析与 TCP/TLS 建连是请求前两段",
+      "why": "有 6 节完成课堂；draft 且无 authorityRefs，优先补来源并审阅"
+    },
+    {
+      "rank": 6,
+      "ref": "lp_1797647065346_1cm3vfo::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647065346_1cm3vfo",
+      "kcId": "kc-1b",
+      "name": "总耗时等于各 Timing 分段相加",
+      "why": "有 6 节完成课堂；draft 且无 authorityRefs，优先补来源并审阅"
+    }
+  ],
+  "cards": [
+    {
+      "ref": "lp_acwr_acute_demo_20261219::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_acwr_acute_demo_20261219",
+      "pathTitle": "[ACWR 1.5 样本] 急性负荷测试路径",
+      "userId": "u_acwr_acute_demo_20261219",
+      "subject": "线性代数（向量组与线性空间的概念体系）",
+      "completedTutorSessions": 6,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "verified",
+      "reviewedBy": "P2 test fixture — not academic review",
+      "reviewedAt": "2026-12-20T02:50:00.000Z",
+      "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "verified",
+          "reviewedBy": "P2 test fixture — not academic review",
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 1,
+        "verifiedAuthorityRefs": 1
+      },
+      "authorityRefs": [
+        {
+          "refId": "p2-fixture-ref-1",
+          "sourceType": "textbook",
+          "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+          "locator": "test-fixture",
+          "quoteLength": 46,
+          "hasQuote": true,
+          "verifiedBy": "p2-fixture-verifier",
+          "verifiedAt": "2026-12-20T02:50:00.000Z",
+          "url": null
+        }
+      ],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "verified",
+        "normalizedReviewedBy": "P2 test fixture — not academic review",
+        "normalizedHash": "cc07dc180256150e5039b9f2709b4f5119fb0330d2265bb1f1e6e91fe2bd0a4d"
+      },
+      "subjectReview": {
+        "state": "FIXTURE_ONLY_NOT_SUBJECT_REVIEWED",
+        "reviewedByIsTestFixtureLabel": true,
+        "note": "现有 verified 仅是 P2 数据通路测试夹具（reviewedBy 自述非学科审阅）；不得当作真实学科 verified。"
+      },
+      "gaps": [
+        "fixture-reviewer-label-not-subject-review",
+        "byStage-stale-copy-differs"
+      ],
+      "priority": "P0"
+    },
+    {
+      "ref": "lp_acwr_acute_demo_20261219::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_acwr_acute_demo_20261219",
+      "pathTitle": "[ACWR 1.5 样本] 急性负荷测试路径",
+      "userId": "u_acwr_acute_demo_20261219",
+      "subject": "线性代数（向量组与线性空间的概念体系）",
+      "completedTutorSessions": 6,
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "name": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "verified",
+      "reviewedBy": "P2 test fixture — not academic review",
+      "reviewedAt": "2026-12-20T02:50:00.000Z",
+      "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "verified",
+          "reviewedBy": "P2 test fixture — not academic review",
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 2,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 1,
+        "verifiedAuthorityRefs": 1
+      },
+      "authorityRefs": [
+        {
+          "refId": "p2-fixture-ref-1",
+          "sourceType": "textbook",
+          "citation": "P2 test fixture only — 非真实教材审校引用（仅用于 verified 数据通路验证）",
+          "locator": "test-fixture",
+          "quoteLength": 46,
+          "hasQuote": true,
+          "verifiedBy": "p2-fixture-verifier",
+          "verifiedAt": "2026-12-20T02:50:00.000Z",
+          "url": null
+        }
+      ],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "verified",
+        "normalizedReviewedBy": "P2 test fixture — not academic review",
+        "normalizedHash": "4c70f0e37b2e7a07c677e585eebf0e9e46136d06db00e8ebbc613391d396877f"
+      },
+      "subjectReview": {
+        "state": "FIXTURE_ONLY_NOT_SUBJECT_REVIEWED",
+        "reviewedByIsTestFixtureLabel": true,
+        "note": "现有 verified 仅是 P2 数据通路测试夹具（reviewedBy 自述非学科审阅）；不得当作真实学科 verified。"
+      },
+      "gaps": [
+        "fixture-reviewer-label-not-subject-review",
+        "byStage-stale-copy-differs"
+      ],
+      "priority": "P0"
+    },
+    {
+      "ref": "lp_1797528696078_ku1idi8::kc-2a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797528696078_ku1idi8",
+      "pathTitle": "机翼升力机制：从伯努利方程到环量与下洗",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "空气动力学中的升力产生机制",
+      "completedTutorSessions": 8,
+      "kcId": "kc-2a",
+      "conceptId": "concept-2",
+      "name": "伯努利总压常数一般沿流线守恒",
+      "shortLabel": "总压沿流线守恒",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "一般情况下，伯努利总压 p+½ρv² 的常数只沿同一条流线保持不变；跨流线比较速度与压强时，必须另行证明两条流线的总压相等。",
+      "occurrences": [
+        {
+          "conceptId": "concept-2",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        },
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "999e15b260cdc76641e74ba917477eb98d5c764393d6c9002b15a1d35a52f4f3"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt",
+        "duplicate-kc-id-different-concept"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797528696078_ku1idi8::kc-2b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797528696078_ku1idi8",
+      "pathTitle": "机翼升力机制：从伯努利方程到环量与下洗",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "空气动力学中的升力产生机制",
+      "completedTutorSessions": 8,
+      "kcId": "kc-2b",
+      "conceptId": "concept-2",
+      "name": "动量定理把气流下偏转为升力",
+      "shortLabel": "下偏动量生升力",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "机翼以迎角把来流向下偏转，气流获得向下的动量通量，机翼因此受到等大反向的向上反作用力。",
+      "occurrences": [
+        {
+          "conceptId": "concept-2",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        },
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "5b6547892fc810f9c10af2f8373f8da4ff841bb4aef9ef0ba5d814b8ebc7be9a"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt",
+        "duplicate-kc-id-different-concept"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797528696078_ku1idi8::kc-2c@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797528696078_ku1idi8",
+      "pathTitle": "机翼升力机制：从伯努利方程到环量与下洗",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "空气动力学中的升力产生机制",
+      "completedTutorSessions": 8,
+      "kcId": "kc-2c",
+      "conceptId": "concept-2",
+      "name": "环量统一上下表面速度差与下洗",
+      "shortLabel": "环量统一下洗",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "绕翼环量同时决定上表面加速、下表面减速、翼面压强差与向下的下洗，使伯努利图像与动量图像给出同一升力。",
+      "occurrences": [
+        {
+          "conceptId": "concept-2",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "0233a028481b90cdf5d3273b08c6b9fb7ea33d9f427a8b13f195373f08f7321b"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797528696078_ku1idi8::kc-2d@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797528696078_ku1idi8",
+      "pathTitle": "机翼升力机制：从伯努利方程到环量与下洗",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "空气动力学中的升力产生机制",
+      "completedTutorSessions": 8,
+      "kcId": "kc-2d",
+      "conceptId": "concept-2",
+      "name": "等时到达假设不是升力必要条件",
+      "shortLabel": "等时到达非必要",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "没有任何机制要求上下表面气流同时到达后缘；实测速度差即使支持结论，也不能把「路程长所以流速快」的推理变成有效。",
+      "occurrences": [
+        {
+          "conceptId": "concept-2",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 3,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "out": 1,
+          "in": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "c9bb19129a139ffb409d643f2ae6bce46f7248cd99d472fb4780afe69852be51"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797528696078_ku1idi8::kc-3a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797528696078_ku1idi8",
+      "pathTitle": "机翼升力机制：从伯努利方程到环量与下洗",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "空气动力学中的升力产生机制",
+      "completedTutorSessions": 8,
+      "kcId": "kc-3a",
+      "conceptId": "concept-3",
+      "name": "环量同时给出上下表面速度差",
+      "shortLabel": "环量给速度差",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "绕翼环量是速度场沿绕翼闭合曲线的线积分，同一个环量同时给出上表面加速与下表面减速，二者是同一净旋转的两侧表现而非两个独立巧合。",
+      "occurrences": [
+        {
+          "conceptId": "concept-3",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "d2c69fd6b56f6e971ad61ac678c49beb8db3ed7a6319cd0ec6eb8f6a3803df00"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797528696078_ku1idi8::kc-3b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797528696078_ku1idi8",
+      "pathTitle": "机翼升力机制：从伯努利方程到环量与下洗",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "空气动力学中的升力产生机制",
+      "completedTutorSessions": 8,
+      "kcId": "kc-3b",
+      "conceptId": "concept-3",
+      "name": "环量同时给出压强差与下洗",
+      "shortLabel": "环量给压强与下洗",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "同一个绕翼环量既通过沿各自流线的伯努利给出翼面压强差，又通过远场动量积分给出向下的下洗，使压强语言与动量语言落到同一条因果链上。",
+      "occurrences": [
+        {
+          "conceptId": "concept-3",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "18c8375d2957f045cf5612987433872ee6825ba53898b6d88c0fa508c6f85105"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797528696078_ku1idi8::kc-3c@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797528696078_ku1idi8",
+      "pathTitle": "机翼升力机制：从伯努利方程到环量与下洗",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "空气动力学中的升力产生机制",
+      "completedTutorSessions": 8,
+      "kcId": "kc-3c",
+      "conceptId": "concept-3",
+      "name": "环量升力讲法限于低速定常不可压",
+      "shortLabel": "环量讲法适用边界",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "以环量统一速度差、压强差与下洗的讲法只在低速、定常、不可压缩范围内成立，超出该范围时势流环量模型与沿流线伯努利那一步推理会失效。",
+      "occurrences": [
+        {
+          "conceptId": "concept-3",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "a48c9f854cf0800ed6bfce5e222d61386002bd646eafe2cc0c06c0423b545370"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647065346_1cm3vfo::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647065346_1cm3vfo",
+      "pathTitle": "Web 请求链路与加载性能瓶颈判定",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "Web 请求链路与加载性能瓶颈判定",
+      "completedTutorSessions": 6,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "DNS 解析与 TCP/TLS 建连是请求前两段",
+      "shortLabel": "解析与建连两段",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "一次 HTTP 请求在发出前必须先经 DNS 把域名解析成 IP 地址，再经 TCP 三次握手与 TLS 握手建立连接，这两段耗时分别记在 Timing 的 DNS 与 Connect 段。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "6dbf232bbd3761ee81ea6687bef6f1c20780310fbbab5b9ff7c1631239444bf5"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647065346_1cm3vfo::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647065346_1cm3vfo",
+      "pathTitle": "Web 请求链路与加载性能瓶颈判定",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "Web 请求链路与加载性能瓶颈判定",
+      "completedTutorSessions": 6,
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "name": "总耗时等于各 Timing 分段相加",
+      "shortLabel": "分段相加成总耗时",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "一条请求的总耗时等于 DNS、Connect、Waiting（服务器响应）与 Content Download（内容传输）等 Timing 分段耗时之和，瓶颈归属由占比最大的那一段决定。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "06b424497a7bb71eae35a0b1f383cfdf766b5fb02a1c97bd15913873330be718"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647065346_1cm3vfo::kc-2a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647065346_1cm3vfo",
+      "pathTitle": "Web 请求链路与加载性能瓶颈判定",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "Web 请求链路与加载性能瓶颈判定",
+      "completedTutorSessions": 6,
+      "kcId": "kc-2a",
+      "conceptId": "concept-2",
+      "name": "图片编码格式与像素尺寸决定单图传输量",
+      "shortLabel": "编码尺寸定传输量",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "stable",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "同一画面的单张图片在内容传输段的负担由像素尺寸与编码格式（含压缩参数）共同决定，PNG 与 WebP 等格式的压缩效率差异会直接改变文件体积与 Content Download 段耗时。",
+      "occurrences": [
+        {
+          "conceptId": "concept-2",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "7d70e90afbd5ad067ac5d02b1cdeddf2e75c08015103af91b2dd710aa4a74b96"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647065346_1cm3vfo::kc-2b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647065346_1cm3vfo",
+      "pathTitle": "Web 请求链路与加载性能瓶颈判定",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "Web 请求链路与加载性能瓶颈判定",
+      "completedTutorSessions": 6,
+      "kcId": "kc-2b",
+      "conceptId": "concept-2",
+      "name": "并发请求数放大连接与排队压力",
+      "shortLabel": "并发放大排队压力",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "页面同时发起的图片请求数超过连接复用能力时，请求会在排队等待与新建连接上累积耗时，使建连段与排队等待成为页面变慢的主要来源，而非单张图的传输量。",
+      "occurrences": [
+        {
+          "conceptId": "concept-2",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "11ec5f644fc861e8b324de0bb73e260219dceb660020d626496c23c71afdc119"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647065346_1cm3vfo::kc-2c@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647065346_1cm3vfo",
+      "pathTitle": "Web 请求链路与加载性能瓶颈判定",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "Web 请求链路与加载性能瓶颈判定",
+      "completedTutorSessions": 6,
+      "kcId": "kc-2c",
+      "conceptId": "concept-2",
+      "name": "体积与并发两条线索共同判定传输段瓶颈",
+      "shortLabel": "两线索定传输瓶颈",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "判定「图片太多所以慢」是否成立，必须同时核对单图体积/编码与并发请求数两条线索，只有两条线索都指向同一段时才能把瓶颈归到传输量或连接排队压力。",
+      "occurrences": [
+        {
+          "conceptId": "concept-2",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "6cfe6e897654910a2ab405c3f27c395f64fa7a6bb1a363f7ac787be66c4ef877"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647065346_1cm3vfo::kc-3a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647065346_1cm3vfo",
+      "pathTitle": "Web 请求链路与加载性能瓶颈判定",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "Web 请求链路与加载性能瓶颈判定",
+      "completedTutorSessions": 6,
+      "kcId": "kc-3a",
+      "conceptId": "concept-3",
+      "name": "浏览器缓存命中跳过 DNS 与建连段",
+      "shortLabel": "浏览器缓存跳前两段",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "浏览器本地缓存命中时，请求不发出网络调用，Timing 中的 DNS 与 Connect 段不再发生，耗时只落在读取本地缓存上。",
+      "occurrences": [
+        {
+          "conceptId": "concept-3",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "1c3505bdc3fcc4991f8c269ca475df05ff7830051f4b6c93bd602e3ef59c0e47"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647065346_1cm3vfo::kc-3b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647065346_1cm3vfo",
+      "pathTitle": "Web 请求链路与加载性能瓶颈判定",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "Web 请求链路与加载性能瓶颈判定",
+      "completedTutorSessions": 6,
+      "kcId": "kc-3b",
+      "conceptId": "concept-3",
+      "name": "服务器缓存只缩短响应段不跳过建连",
+      "shortLabel": "服务器缓存缩响应段",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "服务器缓存命中时请求仍要发出，DNS 与 Connect 段照常发生，只有 Waiting（服务器响应）段因无需重新生成内容而缩短。",
+      "occurrences": [
+        {
+          "conceptId": "concept-3",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "08188de0fe2a23d727b446d735456be4bfc5c6c8c23b0d80f902852a2fdbcf54"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647065346_1cm3vfo::kc-3c@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647065346_1cm3vfo",
+      "pathTitle": "Web 请求链路与加载性能瓶颈判定",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "Web 请求链路与加载性能瓶颈判定",
+      "completedTutorSessions": 6,
+      "kcId": "kc-3c",
+      "conceptId": "concept-3",
+      "name": "Cache-Control 与 ETag 决定缓存是否仍有效",
+      "shortLabel": "响应头定缓存失效",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "stable",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "缓存是否继续生效由响应头决定：Cache-Control 的 max-age 与过期时间决定本地缓存是否仍新鲜，ETag 决定过期后能否用条件请求换取 304 而免于重新传输响应体。",
+      "occurrences": [
+        {
+          "conceptId": "concept-3",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "1197350ec465b88332df2a263203acb3b9d3d1ac181b14060760db9a956976aa"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647463541_r6r0qun::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647463541_r6r0qun",
+      "pathTitle": "线性代数向量组秩与极大无关组的概念体系",
+      "userId": "1d62fe21-f8d5-4a2d-850b-86b5a4a4d2c6",
+      "subject": "线性代数（向量组与线性空间的概念体系）",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "向量线性组合是系数乘箭头再相加",
+      "shortLabel": "线性组合几何",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "向量 β 是向量组 α₁,…,αₙ 的线性组合，当且仅当存在实数 k₁,…,kₙ 使 β = k₁α₁ + … + kₙαₙ，几何上即把各箭头按系数伸缩后首尾相接拼出 β。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "71dce8676d11cac929dbe8e8d3baf60fcb3b050a69c42b7d7f8e69a434cad3c5"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647463541_r6r0qun::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647463541_r6r0qun",
+      "pathTitle": "线性代数向量组秩与极大无关组的概念体系",
+      "userId": "1d62fe21-f8d5-4a2d-850b-86b5a4a4d2c6",
+      "subject": "线性代数（向量组与线性空间的概念体系）",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "name": "秩等于向量组中独立方向的个数",
+      "shortLabel": "秩即独立方向数",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "向量组的秩等于其中真正互不重合的独立方向个数；多出来的向量都能由这几个独立向量线性组合拼出，不贡献新方向。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 2,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "a4e2decf8d53e0e600aa9279530b936c6557d084ec2a2f9f8a5ca7e721339df4"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797653375131_ekai9lv::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797653375131_ekai9lv",
+      "pathTitle": "老年照护安排决策：居家社区机构与费用报销",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "老年照护安排决策：居家社区机构与费用报销",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "ADL 六项失能程度决定照护人力强度",
+      "shortLabel": "ADL 失能定人力",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "老人所需照护人力由进食、穿衣、洗澡、如厕、走动、记忆与判断六项日常活动的失能程度决定，而非由年龄或病名决定。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "5fb69f228195af16b4d260b32b216571416f4abfa1cb7d432d55b989f3f2dde3"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797653375131_ekai9lv::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797653375131_ekai9lv",
+      "pathTitle": "老年照护安排决策：居家社区机构与费用报销",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "老年照护安排决策：居家社区机构与费用报销",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "name": "照护强度信号对应三条路径的人力结构",
+      "shortLabel": "信号对应路径结构",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "居家、社区日间照料、机构是三种不同的人力与风险承担结构，选择取决于老人失能信号与家庭可提供的人力，而非好坏排序。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "021fcfada0d9d94ebc169c30dc9653cec017f16aab7685a14793460e097dc215"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797659666908_vt2b1na::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797659666908_vt2b1na",
+      "pathTitle": "中国近现代史因果主线与观点判断",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "中国近现代史（晚清至新中国成立）",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "条约冲击逐层瓦解天朝秩序",
+      "shortLabel": "条约瓦解旧秩序",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "《南京条约》与《天津条约》《北京条约》分别打破了清廷旧秩序中的不同环节：前者冲击朝贡与通商体制，后者进一步冲击京师安全与外交体制，使旧有羁縻方式难以为继。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 3,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 2,
+          "out": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "84aefc278af65ec12dedc4eb463f59884efb128d170c93008e506d695679a1a4"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797659666908_vt2b1na::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797659666908_vt2b1na",
+      "pathTitle": "中国近现代史因果主线与观点判断",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "中国近现代史（晚清至新中国成立）",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "name": "压力升级迫使清廷由羁縻转向自强",
+      "shortLabel": "羁縻转自强",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "第二次条约冲击后，清廷的回应从以羁縻安抚为主的被动应付，转向以自强求富为目标的主动求变，洋务运动是这一转向的直接产物。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 2,
+          "out": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "374b5c70115f1376af527862d12c15cb337121f9b9c8727c78266fbff98047ac"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797659666908_vt2b1na::kc-1c@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797659666908_vt2b1na",
+      "pathTitle": "中国近现代史因果主线与观点判断",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "中国近现代史（晚清至新中国成立）",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1c",
+      "conceptId": "concept-1",
+      "name": "历史观点须交代因果链关键环节",
+      "shortLabel": "观点须补全因果链",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "stable",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "一个历史观点是否站得住，取决于它是否交代了因果链条中的关键环节、依据是否可靠、逻辑是否自洽，而非听起来是否顺耳。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "out": 1,
+          "in": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "d62410daa6b0235d1339b414ffc84405c70412737b7af7331aea96d7d3d80cb7"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797660329467_sqzo998::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797660329467_sqzo998",
+      "pathTitle": "职业选择决策框架：offer六维评估与取舍",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "职业选择决策框架（offer 评估与取舍判断）",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "薪资股权结构含确定与条件性收益",
+      "shortLabel": "确定与条件收益",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "一份 offer 的薪资股权由月薪、年终奖、签字费与期权归属构成，其中月薪属确定收益，年终奖、签字费与期权归属属附带兑现条件的条件性收益。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "0ac3160fc5cf3612545528f59a69813d36e29fae88a3b8de8d6bec72be3dd6f1"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797660329467_sqzo998::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797660329467_sqzo998",
+      "pathTitle": "职业选择决策框架：offer六维评估与取舍",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "职业选择决策框架（offer 评估与取舍判断）",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "name": "总包可比口径按年化现金加股权折算",
+      "shortLabel": "总包年化口径",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "可比总包须把月薪、年终奖、签字费与期权按年度折算到同一口径相加，期权按归属期年化并单独标注其兑现条件，而非只比月薪数字。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "043a0982c0d5b82df04d38b9610e17ce244e2de6971976211c76d757e9b48477"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797733638404_wxaz3ka::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797733638404_wxaz3ka",
+      "pathTitle": "因果推断与相关性判断的文字判据",
+      "userId": "user_881120ad-4fc4-41b5-9155-4dfcc622894d",
+      "subject": "因果推断与相关性的判断方法",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "同涨共变不等于 A 导致 B",
+      "shortLabel": "共变非因果",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "两条曲线同步上升只证明 A 与 B 存在共变，不能单独推出 A 导致 B；同涨还可能来自巧合、方向相反或第三方因素同时推动。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "42fcaf7019fdbce1e9f1783f3ec1cd144ab9c50771cc3dc19faf5842afa0304c"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797782602635_z5s9mza::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797782602635_z5s9mza",
+      "pathTitle": "市场复盘事后归因与叙事可信度判断",
+      "userId": "user_33e7196b-1607-48c2-95a5-17edd3c5c0f3",
+      "subject": "市场复盘的事后归因与叙事可信度判断",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "后见之明偏差使结果后解释显得必然",
+      "shortLabel": "后见之明偏差",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "后见之明偏差指结果已知后，人会高估自己事前预判该结果的可能性，并让事后归因显得比事前更有必然性。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 2,
+        "boundaryKinds": {
+          "out": 1,
+          "in": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 2,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "0da017133ca3d943ec75632ad1548dbce5f5b82eb66d85dc1d1a80cfcab53cb5"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797782602635_z5s9mza::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797782602635_z5s9mza",
+      "pathTitle": "市场复盘事后归因与叙事可信度判断",
+      "userId": "user_33e7196b-1607-48c2-95a5-17edd3c5c0f3",
+      "subject": "市场复盘的事后归因与叙事可信度判断",
+      "completedTutorSessions": 1,
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "name": "事前可证伪判断须在结果前给出可被推翻的条件",
+      "shortLabel": "事前可证伪",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "一条解释可信的前提是它在结果出现前就给出可被观察事实推翻的条件，否则只是事后拼贴的叙事。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 2,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 2,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "014b6d3658881bb950f5b9078f86b04adf2ac1b56a65749cc5e2abd798656364"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P1"
+    },
+    {
+      "ref": "lp_1797647667510_h50fdu5::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647667510_h50fdu5",
+      "pathTitle": "高冲突反馈对话的判断与应对",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "高冲突反馈对话的判断与应对",
+      "completedTutorSessions": 0,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "反馈失效可归因于事实、情绪、跟进三环之一",
+      "shortLabel": "三环卡点判别",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "一次反馈对话失效，可定位为事实没说清、情绪没接住或后续没跟进三环中的某一环，而非笼统归因于态度或语气轻重。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "contested": 1,
+          "out": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "29ac2382d2c7fa74605caf55e77b12a6ea4e09e6a5cea2fbfc625ab386fe9215"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P2"
+    },
+    {
+      "ref": "lp_1797647667510_h50fdu5::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797647667510_h50fdu5",
+      "pathTitle": "高冲突反馈对话的判断与应对",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "高冲突反馈对话的判断与应对",
+      "completedTutorSessions": 0,
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "name": "可核对的具体行为是反馈事实环的判据",
+      "shortLabel": "事实环可核对",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "反馈中的事实环成立，当且仅当陈述的是对方可核对的具体行为与可观察影响，而非评价标签。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "dcd061c9ec9fa1fbbc225ba0dd4fb80261c672d5694125e5a54179097cda334d"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P2"
+    },
+    {
+      "ref": "lp_1797649231244_nvaxqck::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797649231244_nvaxqck",
+      "pathTitle": "AI 产品方案评审判断力：六域判别",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "AI 产品方案评审判断力",
+      "completedTutorSessions": 0,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "立项必要性取决于业务价值与替代方案对比",
+      "shortLabel": "价值与替代对比",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "一个 AI 方案该不该做，取决于它解决的业务问题是否真实值得解决，以及不做或用替代方案是否更差；模型先进性本身不构成立项理由。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "f16f2a084f9d5746a947bc7372558541341e019ad01001e0666efbfff80cb2e8"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P2"
+    },
+    {
+      "ref": "lp_1797649231244_nvaxqck::kc-2a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797649231244_nvaxqck",
+      "pathTitle": "AI 产品方案评审判断力：六域判别",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "AI 产品方案评审判断力",
+      "completedTutorSessions": 0,
+      "kcId": "kc-2a",
+      "conceptId": "concept-2",
+      "name": "需求真实性以可核验行为证据为准",
+      "shortLabel": "行为证据为准",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "用户问题是否真实，取决于需求描述背后有没有可核验的行为证据，而不是用户口头表达的意愿。",
+      "occurrences": [
+        {
+          "conceptId": "concept-2",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "3ffc9c74ecadb2c16da7e61cf370a333da6b52a8770a768ed02c383610dd7759"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P2"
+    },
+    {
+      "ref": "lp_1797651695712_cd3n0ao::kc-1a@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797651695712_cd3n0ao",
+      "pathTitle": "教育学原理六板块认知框架与判断",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "教育学原理",
+      "completedTutorSessions": 0,
+      "kcId": "kc-1a",
+      "conceptId": "concept-1",
+      "name": "教育是有目的培养人的社会活动",
+      "shortLabel": "有目的培养人",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "教育学意义上的教育是有目的、以培养人为指向的社会活动，缺任一要素即不属于该范畴。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "2917991294166705c41238c5643834b7de11c6c58d0dfbbd1b0a540b4b09f114"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P2"
+    },
+    {
+      "ref": "lp_1797651695712_cd3n0ao::kc-1b@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797651695712_cd3n0ao",
+      "pathTitle": "教育学原理六板块认知框架与判断",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "教育学原理",
+      "completedTutorSessions": 0,
+      "kcId": "kc-1b",
+      "conceptId": "concept-1",
+      "name": "教育本质与起源的基本问题域",
+      "shortLabel": "本质与起源问题域",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "stable",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "教育学以「教育是什么、从何而来」为起点问题，生物起源说、心理起源说与劳动起源说分别给出不同回答。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "bde53de161dd23731d88bb752cc5ad7c833f73a2647c523bd92a089f5d8339a0"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P2"
+    },
+    {
+      "ref": "lp_1797651695712_cd3n0ao::kc-1c@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797651695712_cd3n0ao",
+      "pathTitle": "教育学原理六板块认知框架与判断",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "教育学原理",
+      "completedTutorSessions": 0,
+      "kcId": "kc-1c",
+      "conceptId": "concept-1",
+      "name": "教育与社会、人的双向作用机制",
+      "shortLabel": "双向作用机制",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "core",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "社会结构与身心发展规律制约教育，教育又通过传递更新文化与促进个体发展反作用于社会和人，二者是相互塑造而非单向决定。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 2,
+          "out": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "da6d3f66f755d3cd4a94f6e2e740d6a3d417c1442c21413cfc039c460172f57d"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P2"
+    },
+    {
+      "ref": "lp_1797651695712_cd3n0ao::kc-1d@truthCard/v1@2026-12-17.1",
+      "pathId": "lp_1797651695712_cd3n0ao",
+      "pathTitle": "教育学原理六板块认知框架与判断",
+      "userId": "user_5cdd27b8-ff9d-4afc-b82a-d5bf623c1812",
+      "subject": "教育学原理",
+      "completedTutorSessions": 0,
+      "kcId": "kc-1d",
+      "conceptId": "concept-1",
+      "name": "教育目的到课程教学德育的层次转化",
+      "shortLabel": "目的层次转化",
+      "truthCardVersion": "truthCard/v1@2026-12-17.1",
+      "halfLifeTier": "stable",
+      "sourceStatus": "draft",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "claim": "教育目的的价值取向决定培养目标，培养目标再层层落到课程组织、教学过程与德育安排上，构成一条自上而下的转化链。",
+      "occurrences": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ],
+      "counts": {
+        "criteria": 2,
+        "boundaryCases": 3,
+        "boundaryKinds": {
+          "in": 1,
+          "out": 1,
+          "contested": 1
+        },
+        "misconceptions": 1,
+        "caseBank": 3,
+        "transferProbeSeeds": 3,
+        "authorityRefs": 0,
+        "verifiedAuthorityRefs": 0
+      },
+      "authorityRefs": [],
+      "structural": {
+        "ok": true,
+        "errors": [],
+        "warnings": [],
+        "downgraded": false,
+        "normalizedStatus": "draft",
+        "normalizedReviewedBy": null,
+        "normalizedHash": "36da24a50b7b4340595cd6a8bc758b558ea6833455c445701c1bcd8e90ad972c"
+      },
+      "subjectReview": {
+        "state": "PENDING_SUBJECT_REVIEW",
+        "reviewedByIsTestFixtureLabel": false,
+        "note": "尚无真实学科审阅；保持 draft，不作为 verified 证据依据。"
+      },
+      "gaps": [
+        "missing-authority-refs",
+        "no-verified-authority-ref",
+        "missing-reviewedBy",
+        "missing-reviewedAt"
+      ],
+      "priority": "P2"
+    }
+  ],
+  "issues": [
+    {
+      "ref": "lp_1797528696078_ku1idi8::kc-2a@truthCard/v1@2026-12-17.1",
+      "kind": "duplicate-occurrences",
+      "occurrences": [
+        {
+          "conceptId": "concept-2",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        },
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ]
+    },
+    {
+      "ref": "lp_1797528696078_ku1idi8::kc-2b@truthCard/v1@2026-12-17.1",
+      "kind": "duplicate-occurrences",
+      "occurrences": [
+        {
+          "conceptId": "concept-2",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        },
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft",
+          "reviewedBy": null,
+          "truthCardVersion": "truthCard/v1@2026-12-17.1"
+        }
+      ]
+    },
+    {
+      "ref": "lp_acwr_acute_demo_20261219::kc-1a@truthCard/v1@2026-12-17.1",
+      "kind": "byStage-copy-differs",
+      "topLevel": "verified",
+      "stageCopies": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft"
+        }
+      ],
+      "note": "byStage 是旧副本；教学/证据以顶层 conceptKcs 为准（本轮不改 byStage）"
+    },
+    {
+      "ref": "lp_acwr_acute_demo_20261219::kc-1b@truthCard/v1@2026-12-17.1",
+      "kind": "byStage-copy-differs",
+      "topLevel": "verified",
+      "stageCopies": [
+        {
+          "conceptId": "concept-1",
+          "sourceStatus": "draft"
+        }
+      ],
+      "note": "byStage 是旧副本；教学/证据以顶层 conceptKcs 为准（本轮不改 byStage）"
+    }
+  ]
+}

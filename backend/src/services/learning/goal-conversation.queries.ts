@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash } from 'crypto';
 import {
   GOAL_MATERIAL_ATTACH_LIMIT,
@@ -110,7 +109,35 @@ interface GoalConversationOptions {
  * 4. 用户参与：方案轮廓先确认，再生成详细路径
  */
 
-export async function regeneratePathImpl(this: any, 
+type GeneratedLearningPathResult = {
+  id?: string;
+  status?: string;
+  name?: string;
+  [key: string]: unknown;
+} | null;
+
+type GoalConversationQueriesHost = {
+  updateConversationLifecycle(
+    conversationId: string,
+    stage: 'understanding' | 'proposing' | 'ready' | 'completed',
+    options?: {
+      status?: string;
+      completedAt?: Date | null;
+      learningPathId?: string | null;
+      learningPath?: { id: string; status?: string } | null;
+      appendMessage?: { role: 'user' | 'ai'; content: string } | Array<{ role: 'user' | 'ai'; content: string }>;
+      mutateCollectedData?: (data: Record<string, unknown>) => void;
+      expectedRevision?: number;
+    }
+  ): Promise<boolean>;
+  generateLearningPath(
+    conversation: unknown,
+    aiResponse: unknown,
+    systemPromptOverrides?: GoalConversationOptions['systemPromptOverrides']
+  ): Promise<GeneratedLearningPathResult>;
+};
+
+export async function regeneratePathImpl(this: GoalConversationQueriesHost, 
     conversationId: string,
     userId: string,
     adjustments?: string,
@@ -141,7 +168,7 @@ export async function regeneratePathImpl(this: any,
       await this.updateConversationLifecycle(conversationId, 'proposing', {
         status: 'active',
         completedAt: null,
-        mutateCollectedData: (currentData) => {
+        mutateCollectedData: (currentData: Record<string, unknown>) => {
           currentData.understanding = understanding;
         }
       });
@@ -181,7 +208,7 @@ export async function regeneratePathImpl(this: any,
           ? { id: learningPath.id, status: learningPath.status }
           : null,
         mutateCollectedData: learningPath?.id
-          ? (currentData) => markGoalTerminal(currentData, 'path_bound')
+          ? (currentData: Record<string, unknown>) => markGoalTerminal(currentData, 'path_bound')
           : undefined,
       });
 
@@ -217,7 +244,7 @@ export async function regeneratePathImpl(this: any,
   /**
    * 删除/重置对话（允许用户重新开始）
    */
-export async function deleteConversationImpl(this: any, conversationId: string, userId: string) {
+export async function deleteConversationImpl(this: unknown, conversationId: string, userId: string) {
     try {
       const conversation = await prisma.goal_conversations.findFirst({
         where: { id: conversationId, userId }
@@ -245,7 +272,7 @@ export async function deleteConversationImpl(this: any, conversationId: string, 
   /**
    * 获取对话会话详情
    */
-export async function getConversationImpl(this: any, conversationId: string, userId: string) {
+export async function getConversationImpl(this: unknown, conversationId: string, userId: string) {
     const conversation = await prisma.goal_conversations.findFirst({
       where: { id: conversationId, userId }
     });
@@ -278,13 +305,36 @@ export async function getConversationImpl(this: any, conversationId: string, use
       messages: data.messages,
     });
 
+    // 可恢复的未完成回合：用户消息已落库（先落库再调模型）但还没有对应的 AI 回复。
+    // 优先信 pendingUserTurn 标记；历史存量没有标记时，用「active + 最后一条是 user」兜底，
+    // 保证线上已经卡住的老会话刷新后也能看到重试出口，而不是只剩一个用户气泡。
+    const conversationMessages = Array.isArray(data.messages) ? data.messages : [];
+    const lastMessage = conversationMessages[conversationMessages.length - 1] as { role?: unknown; content?: unknown } | undefined;
+    const pendingMarker = (data.pendingUserTurn && typeof data.pendingUserTurn === 'object')
+      ? data.pendingUserTurn as { idempotencyKey?: unknown; action?: unknown; at?: unknown }
+      : null;
+    const pendingTurn = conversation.status !== 'completed'
+      && !!lastMessage && lastMessage.role === 'user'
+      ? {
+          text: String(lastMessage.content || ''),
+          ...(typeof pendingMarker?.idempotencyKey === 'string' && pendingMarker.idempotencyKey
+            ? { idempotencyKey: pendingMarker.idempotencyKey }
+            : {}),
+          ...(pendingMarker?.action === 'start' || pendingMarker?.action === 'reply' || pendingMarker?.action === 'regenerate'
+            ? { action: pendingMarker.action }
+            : {}),
+          ...(typeof pendingMarker?.at === 'number' ? { startedAt: pendingMarker.at } : {})
+        }
+      : null;
+
     return {
       id: conversation.id,
       description: conversation.description,
       stage: conversation.stage,
       status: conversation.status,
       userVisible,
-      messages: data.messages || [],
+      messages: conversationMessages,
+      pendingTurn,
       collected: data.collected || {},
       understanding: data.understanding || {},
       nextQuestions: data.questions_to_ask || [],
@@ -314,6 +364,11 @@ export async function getConversationImpl(this: any, conversationId: string, use
         status: conversation.status,
       }),
       confidence: data.confidence || 0,
+      // 显式挂载列表与专题归属（2026-12-07 修既有缺口）：此前 GET 不透出 materialIds，
+      // 前端恢复会话时读不到挂载状态、只能把挂载重置成 undefined；专题入口重进也无法还原归属。
+      // null 保持「未声明」语义（自动扫库），不回显为空数组。
+      materialIds: parseConversationMaterialIds(conversation.materialIds),
+      topicPackId: conversation.topicPackId ?? null,
       createdAt: conversation.createdAt,
       completedAt: conversation.completedAt
     };
@@ -322,7 +377,7 @@ export async function getConversationImpl(this: any, conversationId: string, use
   /**
    * 快速生成学习路径（跳过对话，用于测试）- 新格式返回
    */
-export async function quickGeneratePathImpl(this: any, userId: string, params: {
+export async function quickGeneratePathImpl(this: GoalConversationQueriesHost, userId: string, params: {
     goal: string;
     level: string;
     timePerDay: string;
@@ -360,7 +415,7 @@ export async function quickGeneratePathImpl(this: any, userId: string, params: {
     };
 
     // 直接调用生成学习路径（使用新格式）
-    const pathResult = await this.generateLearningPath(mockConversation as any, {
+    const pathResult = await this.generateLearningPath(mockConversation, {
       userVisible: '快速生成学习路径完成！',
       internal: {
         core: {
@@ -402,4 +457,3 @@ export async function quickGeneratePathImpl(this: any, userId: string, params: {
       }
     };
   }
-

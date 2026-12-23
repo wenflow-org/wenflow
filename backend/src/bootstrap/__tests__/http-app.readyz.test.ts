@@ -5,14 +5,16 @@
  */
 import { AddressInfo } from 'net';
 import { createHttpApp } from '../http-app';
-import { ApplicationLifecycle } from '../../services/application-lifecycle.service';
-import type { ReadinessService, ReadinessResult } from '../../services/readiness.service';
+import { ApplicationLifecycle } from '../../services/platform/application-lifecycle.service';
+import type { ReadinessService, ReadinessResult } from '../../services/platform/readiness.service';
 
 const ALL_OK: ReadinessResult = {
   ready: true,
   checks: {
     mainDatabase: 'ok',
     systemDatabase: 'ok',
+    telemetryDatabase: 'ok',
+    migrations: 'ok',
     corePrompts: 'ok',
     aiConfiguration: 'ok',
     fieldRouting: 'ok',
@@ -75,7 +77,7 @@ describe('/readyz 生命周期门控（#143）', () => {
 
     expect(result.status).toBe(503);
     expect(result.body.status).toBe('not_ready');
-    expect(result.body.checks.mainDatabase).toBe('failed');
+    expect(result.body.checks!.mainDatabase).toBe('failed');
   });
 
   it('draining → 503 reason=draining，不做 DB 巡检', async () => {

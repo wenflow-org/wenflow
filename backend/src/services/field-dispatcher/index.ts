@@ -15,7 +15,7 @@
 
 import systemPrisma from '../../config/system-database';
 import { logger } from '../../utils/logger';
-import { getAgentManifest, getCanonicalAgentId } from '../agent-manifest.service';
+import { getAgentManifest, getCanonicalAgentId } from '../../core/agent-manifest';
 
 export type RenderValue = 'visible' | 'hidden';
 
@@ -159,14 +159,16 @@ export async function getAgentRoutings(
  * 未登记 pathInRawOutput 的行跳过（不猜测路径）。
  */
 export function extractFieldsByPath(
-  result: any,
+  result: unknown,
   rows: Array<{ fieldId: string; pathInRawOutput?: string | null }>
-): Record<string, any> {
-  const flat: Record<string, any> = {};
+): Record<string, unknown> {
+  const flat: Record<string, unknown> = {};
   for (const row of rows) {
     const path = row.pathInRawOutput;
     if (!path) continue;
-    const value = path.split('.').reduce((cur: any, key) => (cur && typeof cur === 'object' ? cur[key] : undefined), result);
+    const value = path.split('.').reduce<unknown>((cur, key) => (
+      cur && typeof cur === 'object' ? (cur as Record<string, unknown>)[key] : undefined
+    ), result);
     if (value === undefined) continue;
     flat[row.fieldId] = value;
   }
@@ -230,9 +232,9 @@ async function loadGoalStageRows(): Promise<FieldRoutingRow[]> {
  * rowsOverride 用于测试/离线注入（缺省读 DB 路由表）。
  */
 export async function assembleGoalHandoff(
-  result: any,
+  result: unknown,
   rowsOverride?: Array<{ fieldId: string; handoff: string[]; pathInRawOutput?: string | null }>
-): Promise<{ fields: Record<string, any>; skipped: string[] }> {
+): Promise<{ fields: Record<string, unknown>; skipped: string[] }> {
   const rows = rowsOverride ?? (await loadGoalStageRows());
   const handingRows = rows.filter((row) => row.handoff.includes('path'));
   const fields = extractFieldsByPath(result, handingRows);
@@ -249,9 +251,9 @@ export async function assembleGoalHandoff(
  * 目前聚焦跨轮上下文（previousMilestone）；未登记路径/缺失的通道跳过。
  */
 export async function assembleStageDesignerChannels(
-  source: { previousMilestone?: any },
+  source: { previousMilestone?: unknown },
   rowsOverride?: Array<{ fieldId: string; handoff: string[]; pathInRawOutput?: string | null }>
-): Promise<{ channels: Record<string, any>; skipped: string[] }> {
+): Promise<{ channels: Record<string, unknown>; skipped: string[] }> {
   const rows = rowsOverride
     ? rowsOverride
     : Array.from((await loadRoutings()).byAgent.get('path-agent')?.values() || []);
@@ -263,9 +265,9 @@ export async function assembleStageDesignerChannels(
   return { channels, skipped };
 }
 export async function assembleTeachingTurnChannels(
-  source: { session: any; teachingState: any; context: any },
+  source: { session: unknown; teachingState: unknown; context: unknown },
   rowsOverride?: Array<{ fieldId: string; handoff: string[]; pathInRawOutput?: string | null }>
-): Promise<{ channels: Record<string, any>; skipped: string[] }> {
+): Promise<{ channels: Record<string, unknown>; skipped: string[] }> {
   const rows = rowsOverride
     ? rowsOverride
     : Array.from((await loadRoutings()).byAgent.get('teaching-agent')?.values() || []);

@@ -19,8 +19,8 @@ jest.mock('../../utils/logger', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn() }
 }))
 
-import { deriveTeachingSessionProgress } from '../../services/teaching-session-progress.service'
-import type { SessionProgress } from '../../services/teaching-session-progress.service'
+import { deriveTeachingSessionProgress } from '../../services/ai-teaching/teaching-session-progress.service'
+import type { SessionProgress } from '../../services/ai-teaching/teaching-session-progress.service'
 
 const milestone = (id: string, pathId: string, order = 0) => ({
   id,
@@ -46,7 +46,7 @@ beforeEach(() => {
 
 describe('deriveTeachingSessionProgress', () => {
   it('任务序号 = 任务在里程碑 subtasks（按 order）中的位置，总数 = 里程碑任务数', async () => {
-    milestoneFindMany.mockImplementation(({ where }: any) => {
+    milestoneFindMany.mockImplementation(({ where }: { where: { id?: { in: string[] }; learningPathId?: { in: string[] } } }) => {
       if (where.id) {
         return Promise.resolve([milestone('m1', 'p1', 0)])
       }
@@ -68,7 +68,7 @@ describe('deriveTeachingSessionProgress', () => {
   })
 
   it('里程碑序号 = 里程碑在路径（按 order）中的位置；乱序 order 也按序计数', async () => {
-    milestoneFindMany.mockImplementation(({ where }: any) => {
+    milestoneFindMany.mockImplementation(({ where }: { where: { id?: { in: string[] }; learningPathId?: { in: string[] } } }) => {
       if (where.id) {
         return Promise.resolve([milestone('m3', 'p1', 0)])
       }
@@ -105,7 +105,7 @@ describe('deriveTeachingSessionProgress', () => {
   })
 
   it('仅里程碑可推导（任务不在序中）：里程碑有值、任务归零', async () => {
-    milestoneFindMany.mockImplementation(({ where }: any) => {
+    milestoneFindMany.mockImplementation(({ where }: { where: { id?: { in: string[] }; learningPathId?: { in: string[] } } }) => {
       if (where.id) {
         return Promise.resolve([milestone('m1', 'p1', 0)])
       }

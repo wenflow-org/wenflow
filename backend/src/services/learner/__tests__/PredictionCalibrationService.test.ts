@@ -18,6 +18,13 @@ jest.mock('../../../config/database', () => ({ __esModule: true, default: mockPr
 
 import { predictionCalibrationService } from '../PredictionCalibrationService';
 
+/** 分组桶是断言主体：find 不到说明服务产物缺失，应当直接失败而不是在断言处报 undefined */
+function mustFind<T>(items: readonly T[], predicate: (item: T) => boolean): T {
+  const hit = items.find(predicate);
+  if (!hit) throw new Error('expected calibration group');
+  return hit;
+}
+
 describe('PredictionCalibrationService（校准闭环）', () => {
   beforeEach(() => jest.clearAllMocks());
 
@@ -252,7 +259,7 @@ describe('PredictionCalibrationService（校准闭环）', () => {
       expect(stats.calibration).toEqual([]);
       // 新增条件校准字段在空样本时也不虚报：每组 total 0、比率 null
       expect(stats.byDepth).toHaveLength(3);
-      expect(stats.byDepth.every((g: any) => g.total === 0 && g.stallHitRate === null)).toBe(true);
+      expect(stats.byDepth.every((g) => g.total === 0 && g.stallHitRate === null)).toBe(true);
       expect(stats.depthKeySource).toBe('none');
     });
   });
@@ -285,7 +292,7 @@ describe('PredictionCalibrationService（校准闭环）', () => {
       expect(stats.calibration[2]).toMatchObject({ range: '0.6-1.0', n: 4, hard: 3, hardRate: 0.75 });
 
       // 条件校准：deep 组
-      const deep = stats.byDepth.find((g: any) => g.depth === 'deep');
+      const deep = mustFind(stats.byDepth, (g) => g.depth === 'deep');
       expect(deep).toMatchObject({
         depthSource: 'suggested',
         total: 6,
@@ -309,7 +316,7 @@ describe('PredictionCalibrationService（校准闭环）', () => {
       mockPrisma.prediction_records.findMany.mockResolvedValue(rowsByDepth);
       const stats = await predictionCalibrationService.empiricalStats('u1');
 
-      const standard = stats.byDepth.find((g: any) => g.depth === 'standard');
+      const standard = mustFind(stats.byDepth, (g) => g.depth === 'standard');
       expect(standard.total).toBe(2);
       expect(standard.insufficient).toBe(true);
       expect(standard.stallHitRate).toBeNull();
@@ -319,10 +326,10 @@ describe('PredictionCalibrationService（校准闭环）', () => {
       expect(standard.calibration[1]).toMatchObject({ n: 2, hard: 1, hardRate: null });
 
       // 完全无样本的 shallow 组：total 0 + 全 null，组本身仍返回（前端可显示空态）
-      const shallow = stats.byDepth.find((g: any) => g.depth === 'shallow');
+      const shallow = mustFind(stats.byDepth, (g) => g.depth === 'shallow');
       expect(shallow).toMatchObject({ total: 0, insufficient: true, depthSource: 'none' });
       expect(shallow.stallHitRate).toBeNull();
-      expect(shallow.calibration.every((b: any) => b.hardRate === null)).toBe(true);
+      expect(shallow.calibration.every((b) => b.hardRate === null)).toBe(true);
     });
 
     it('有 actualDepth 时以实际执行深度为主，缺失才回落 suggestedDepth', async () => {
@@ -338,8 +345,8 @@ describe('PredictionCalibrationService（校准闭环）', () => {
       const stats = await predictionCalibrationService.empiricalStats('u1');
 
       expect(stats.total).toBe(4);
-      const deep = stats.byDepth.find((g: any) => g.depth === 'deep');
-      const shallow = stats.byDepth.find((g: any) => g.depth === 'shallow');
+      const deep = mustFind(stats.byDepth, (g) => g.depth === 'deep');
+      const shallow = mustFind(stats.byDepth, (g) => g.depth === 'shallow');
       expect(deep.total).toBe(1);
       expect(deep.depthSource).toBe('actual');
       expect(shallow.total).toBe(1);

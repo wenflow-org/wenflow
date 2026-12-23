@@ -7,7 +7,26 @@
 
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (req: unknown, res: unknown, next?: (error?: unknown) => void) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack?: Array<{ handle: RouteHandler }>
+  }
+}
+
+interface RouterLike {
+  stack: RouteLayer[]
+}
+
+interface ResponseLike {
+  statusCode: number
+  body?: { data?: { logs?: Array<{ errorCategory?: string }> } }
+  status: jest.Mock
+  json: jest.Mock
+}
 
 const findMany = jest.fn()
 const count = jest.fn()
@@ -20,6 +39,12 @@ jest.mock('../../../config/database', () => ({
     users: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
   },
 }))
+
+jest.mock('../../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: { $executeRawUnsafe: jest.fn().mockResolvedValue([]), $disconnect: jest.fn() },
@@ -38,31 +63,40 @@ jest.mock('../../../services/learning/goal-conversation.service', () => ({
 }))
 
 import platformRouter from '../platform'
+const { toErrorPayload } = require('../../../core/app-error') as typeof import('../../../core/app-error')
 
-function getRouteHandler(router: any, path: string, method: string): RouteHandler {
-  const layer = router.stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method]
+function getRouteHandler(router: unknown, path: string, method: string): RouteHandler {
+  const stack = (router as RouterLike).stack
+  const layer = stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method]
   )
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const routeStack = layer?.route?.stack
+  if (!routeStack || routeStack.length === 0) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
+  return routeStack[routeStack.length - 1].handle
 }
 
-function createResponse() {
-  const res: any = { statusCode: 200, body: undefined }
+function createResponse(): ResponseLike {
+  const res: ResponseLike = { statusCode: 200, body: undefined, status: jest.fn(), json: jest.fn() }
   res.status = jest.fn((code: number) => {
     res.statusCode = code
     return res
   })
-  res.json = (payload: any) => {
+  res.json = jest.fn((payload: { data?: { logs?: Array<{ errorCategory?: string }> } }) => {
     res.body = payload
     return res
-  }
+  })
   return res
 }
 
-async function run(handler: RouteHandler, req: any): Promise<any> {
+async function run(handler: RouteHandler, req: unknown): Promise<ResponseLike> {
   const res = createResponse()
-  await handler(req, res, jest.fn())
+  const next = (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
+  await handler(req, res, next)
   return res
 }
 

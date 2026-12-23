@@ -7,7 +7,7 @@ import {
   reviewDailyQuotaKey,
   type ReviewQuotaDeps,
 } from '../review-quota.service';
-import { getSimulatedAsOf, runWithSimulatedClock } from '../../virtual-lab/simulation-clock-context';
+import { getSimulatedAsOf, runWithSimulatedClock } from '../../../core/clock';
 
 function build(over: Partial<ReviewQuotaDeps> = {}) {
   const writes = { write: jest.fn().mockResolvedValue({}) };
@@ -19,7 +19,7 @@ function build(over: Partial<ReviewQuotaDeps> = {}) {
   return { deps, writes };
 }
 
-const stored = (payload: any) => ({ payload: JSON.stringify(payload) });
+const stored = (payload: unknown) => ({ payload: JSON.stringify(payload) });
 
 describe('额度口径', () => {
   it('日期按**应用时区本地日**（day-boundary 单一真理源；UTC+8 下 16:00Z 已属次日）', () => {

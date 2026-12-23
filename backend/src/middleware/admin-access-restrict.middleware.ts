@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../utils/logger';
 import { isAlwaysBlockedAddress, isLocalOrPrivateAddress } from '../utils/safe-http';
-import { getRuntimeNetworkPolicy } from '../services/runtime-network-policy.service';
+import { getRuntimeNetworkPolicy } from '../services/security/runtime-network-policy.service';
 
 function normalizeClientIp(value: string): string {
   const trimmed = value.trim().replace(/^\[|\]$/g, '');

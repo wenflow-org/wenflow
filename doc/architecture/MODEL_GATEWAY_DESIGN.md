@@ -1,6 +1,7 @@
 # 模型 / 网关配置设计（以模型为中心）
 
-> 📌 类型：活规范（网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则）｜索引见 [doc/README.md](../README.md)。
+> 类型：活规范（网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则）｜索引见 [doc/README.md](../README.md)。
+> 摘要：模型网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则。
 
 > 适用范围：`backend/src/gateway/**`、`backend/src/config/models.config.ts`、`backend/src/services/resolve-llm-call-params.ts`、平台/技能/Agent 三层模型配置
 > 关联文档：`doc/architecture/SKILL_PROTOCOL_V4.md`（skill 运行时契约）、`prompts/manifests/README.md`（Prompt 元数据真相源）
@@ -172,7 +173,7 @@ export interface ModelDefinition {
 
 **skill 层覆盖**（`router.ts#getSkillConfig`，仅当 `skill_model_configs` 有 `enabled` 行时生效）
 
-- **模型**：Skill 写了 `model` 就用（经别名展开）；没写就沿用基础路由的模型。例外：调用链从用户自有端点起步、且 Skill 属于学习对话链（`LEARN_DIALOGUE_SKILLS`）时**用户模型优先**，Skill 行的模型绑定不生效；其余技能（goal / path / 评估 / 收尾链）的 Skill 绑定照常生效。
+- **模型**：Skill 写了 `model` 就用（经别名展开）；没写就沿用基础路由的模型。例外：调用链从用户自有端点起步、且 Skill 属于用户模型优先集（`USER_MODEL_PREFERRED_SKILLS`，`src/config/routing-policy.ts`）时**用户模型优先**，Skill 行的模型绑定不生效；其余技能（goal / path / 评估 / 收尾链）的 Skill 绑定照常生效。
 - **生成默认**：Skill 显式配置 > 最终模型的模型默认（`defaultThinkingMode` 等）> 平台默认。
 - **端点 / 密钥**：Skill 自带 `endpoint` 时整体切换（`source='platform'`）；用户自带端点上，学习对话链沿用用户的端点与密钥。
 - **超时**：`requestTimeoutMs` 钳制在 10s–600s；未配置则沿用上层（agent 覆盖或环境默认）。
@@ -412,7 +413,7 @@ node scripts/vl-ai-audit.mjs --tag=builtin --story=first --phase=both --runs=3 -
 
 ---
 
-## 附录 A · 代码索引
+## 附录 A：代码索引
 
 | 主题 | 入口 |
 |---|---|
@@ -439,11 +440,19 @@ node scripts/vl-ai-audit.mjs --tag=builtin --story=first --phase=both --runs=3 -
 | 遥测写路径分流 | `services/telemetry-writer.service.ts`（后台写 vs await 语义 + flush） |
 | 缓存热生效 | `api-gateway/cache.ts`（TTL + 惰性清扫）；`gateway/api-gateway/index.ts#invalidateCache` |
 | 路由钉扎（实验） | `gateway/api-gateway/index.ts#applyRouteOverride`；`api-gateway/types.ts#RouteExecutionOverride` |
-| 管理台页面 | `frontend/src/views/admin-redesign/{ApiConfig.vue,ModelProvidersPanel.vue,ExecLogs.vue}`（ApiConfig 对应「系统设置」首屏页签）；`frontend/src/api/adminApi.ts` |
+| 管理台页面 | `frontend/src/views/admin/{ApiConfig.vue,ModelProvidersPanel.vue,ExecLogs.vue}`（ApiConfig 对应「系统设置」首屏页签）；`frontend/src/api/adminApi.ts` |
 
-## 附录 B · 参考
+## 附录 B：参考
 
 - LiteLLM Router / Fallbacks / Cooldowns：<https://docs.litellm.ai/docs/routing>、<https://docs.litellm.ai/docs/proxy/reliability>
 - OpenRouter Provider Routing / Model Fallbacks：<https://openrouter.ai/docs/features/provider-routing>、<https://openrouter.ai/docs/guides/routing/model-fallbacks>
 - Vercel AI SDK Provider & Model Management / Error Handling：<https://ai-sdk.dev/docs/ai-sdk-core/provider-management>、<https://ai-sdk.dev/docs/ai-sdk-core/error-handling>
 - OpenCode Models（provider / variants / 加载优先级）：<https://opencode.ai/docs/models/>
+
+---
+
+## 相关文档
+
+- [SKILL_PROTOCOL_V4.md](./SKILL_PROTOCOL_V4.md)：Skill 协议 SSOT
+- [LLM_GUARDRAIL_AND_DECISION_POLICY.md](./LLM_GUARDRAIL_AND_DECISION_POLICY.md)：LLM 门禁与决策模型分工的四层边界、评审红线与微模型实验规范
+- [设计文档索引](../README.md)：全量文档导航与格式约定

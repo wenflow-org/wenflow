@@ -49,6 +49,29 @@ export function promoteCheckpointMastery<T extends TeachingKnowledgePointState>(
 }
 
 /**
+ * 对话独立证据通过后同步知识看板（2026-12-19 口径打通）。
+ *
+ * 此前 dialogue profile 的 `ktEstimate.conceptMastery` 合格证据只写进
+ * lessonReport.dialogueEvidence → coveredKcs/independentKcs；knowledgeState 仍 learning
+ * （progress 75–85），前端顶部靠 independentKcs 兜底显示“已掌握”，wrapup
+ * 又对齐 knowledgeState 写“仍在学”。这里把合同最终承认的 independentKcs 同步成
+ * mastered，与 `promoteCheckpointMastery` 的检查点通道同一口径（后续模型负证据仍可由
+ * knowledgeStateService.merge 的 code 仲裁降级；该函数本身不做语义判定）。
+ */
+export function promoteIndependentKcsMastery<T extends TeachingKnowledgePointState>(
+  points: T[],
+  independentKcs: readonly string[] | null | undefined,
+): T[] {
+  const names = new Set((independentKcs ?? []).map((name) => String(name || '').trim().toLowerCase()).filter(Boolean));
+  if (!names.size) return points;
+  return points.map((point) => (
+    names.has(String(point.name || '').trim().toLowerCase())
+      ? { ...point, status: 'mastered' as const, progress: 100 }
+      : point
+  ));
+}
+
+/**
  * 授予证据标注（F1 修复轮 b）随克隆保留：knowledgeState 是 JSON 列，evidenceSource 落库后
  * 经此往返；此前 pick 字段的克隆会把它剥掉，授予处标注形同虚设。仅内部权威面携带——
  * normalizeKnowledgePoints（客户端投影）刻意不透出，前端形状不变。

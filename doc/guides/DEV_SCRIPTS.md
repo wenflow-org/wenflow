@@ -1,6 +1,7 @@
 # 开发脚本手册（DEV_SCRIPTS）
 
-> 📌 类型：活规范（脚本目录定位、虚拟学习者跑批链路与可复用工具索引）｜索引见 [doc/README.md](../README.md)。
+> 类型：活规范（脚本目录定位、虚拟学习者跑批链路与可复用工具索引）｜索引见 [doc/README.md](../README.md)。
+> 摘要：仓库脚本的目录约定、虚拟学习者跑批链路与可复用工具索引，含新增脚本规范。
 
 > 面向开发者与二次开发：汇总仓库中正式工具、门禁校验与虚拟学习者跑批脚本的目录约定与用法。
 > 具体参数以各脚本文件头注为准。
@@ -57,6 +58,7 @@ node scripts/<名字>.mjs [参数]
 2. **只读脚本不写库**：`audit-*` 全部为只读审计，可安全执行。
 3. **`--strict` 控制失败退出**：门禁类脚本默认 warn + 退出码 0，`--strict` 退出码 1（CI 使用 strict）。
 4. **别名优先**：优先使用根 `package.json` 暴露的 `npm run` 入口（见 §6）。
+5. **启动入口唯一**：本地开发只保留 `npm run dev`（Windows 走 `start-dev.ps1`，其他系统走 `start-dev.sh`），生产只保留 `docker-start.sh`。`dev:win` / `dev:unix` / `dev:nginx` / `dev:lan` 已移除；Nginx 模式用 `npm run dev -- -UseNginx`，局域网模式用 `npm run dev -- -Lan [-LanIP <ip>]`。`start-lan.ps1` 仅作历史排查存档，不再有 npm 别名。
 
 ---
 
@@ -115,10 +117,10 @@ node scripts/<名字>.mjs [参数]
 
 | 脚本 | 用途 | 入口 |
 |---|---|---|
-| `check-core-hash-parity.ts` | core ↔ 内存编译 ↔ DB 的 hash 对账 | `npm run prompts:core:check` |
-| `check-input-handoffs.ts` | inputs 声明 ↔ 字段路由 handoff 双向对账 + 声明边 ↔ 抽取器对账 | `prompts:check-handoff` / `:strict` |
-| `check-core-fields-sync.ts` | 产出字段 ↔ core fields 一致性 | `prompts:fields-sync:check` |
-| `check-payload-prefix-stability.ts` | 稳定键前置护栏（KV 前缀缓存） | `prompts:payload-prefix:check[:strict]` |
+| `check-core-hash-parity.ts` | core 与 内存编译 与 DB 的 hash 对账 | `npm run prompts:core:check` |
+| `check-input-handoffs.ts` | inputs 声明 与 字段路由 handoff 双向对账 + 声明边 与 抽取器对账 | `prompts:check-handoff` / `:strict` |
+| `check-core-fields-sync.ts` | 产出字段 与 core fields 一致性 | `prompts:fields-sync:check` |
+| `check-payload-prefix-stability.ts` | 稳定键前置护栏（KV 前缀缓存）；strict 需真实遥测，缺任一 skill 样本即失败，不随空库 `prompts:check:all` 执行 | `prompts:payload-prefix:check[:strict]` |
 | `check-skills-file.ts` | Skill 注册表 `prompts/skills.yaml` 全量门禁 | `prompts:skills:check` |
 | `check-yaml-vocabulary.ts` | YAML 词表一致性 | `prompts:yaml:check` |
 | `check-data-source.ts` | `dataSource` 声明校验 | `prompts:data-source:check` |
@@ -129,6 +131,13 @@ node scripts/<名字>.mjs [参数]
 | `check-constants-provenance.ts` | 常量出处 | `constants:check` |
 | `check-prompt-runtime-contract-metadata-parity.ts` | 运行时契约元数据 parity | `prompts:runtime-contract:check` |
 | `check-route-db-boundary.mjs`（在 `backend/scripts/`） | 路由层不得直连 DB | `boundaries:check`（`--update` 仅允许收缩） |
+| `check-telemetry-db-boundary.mjs`（在 `backend/scripts/`） | 业务/脚本/工具层不得用主库直连遥测三表 | `telemetry:boundary:check` / `:selftest` |
+| `check-schema-sync.mjs`（在 `backend/scripts/`） | 主库与遥测库重复遥测表结构一致 | `schema:sync:check` / `:selftest` |
+| `check-services-layering.mjs`（在 `backend/scripts/`） | 目录反向依赖与单文件体积棘轮 | `layering:check` / `:selftest`（`--update` 只许收缩） |
+| `check-service-domain-coupling.mjs`（在 `backend/scripts/`） | services 域间 runtime import 只降不增 | `domain-coupling:check` / `:update` |
+| `check-skills-services-coupling.mjs`（在 `backend/scripts/`） | skills 与 services 跨层 runtime/type-only 引用棘轮 | `skills-coupling:check` / `:update` |
+| `check-field-lineage.ts` | `field-lineage.yaml` 真源与 TS 兜底表一致且 skillId 活跃 | `prompts:lineage:check` |
+| `check-route-skill-coupling.mjs`（在 `backend/scripts/`） | 路由层直接 import skills 的存量按文件冻结、只降不增 | `route-skill-coupling:check` / `:update` |
 
 > 注：上表中若干门禁（constants / core-fields-sync / core-hash-parity / yaml-vocabulary / runtime-contract / agent-snapshots）的核心实现位于 `backend/src/services/prompt-manifest/`，脚本作为 CLI 入口调用。
 
@@ -172,11 +181,11 @@ node scripts/<名字>.mjs [参数]
 |---|---|
 | `prune-virtual-learners.ts` | 清理临时 VL；`--apply` 前**自动备份**；保留 `builtin_*@preset.local` |
 | `wake-hanging-sessions.ts` | 收束悬挂会话（默认只列，`--apply` 才走 `SessionFinalizationService`） |
-| `terminate-stuck.mjs` | ⚠️ 应急强杀：直写 `virtual_sessions` / 删租约，绕过收束状态机；必须带 `--force`，常态优先用 `wake-hanging-sessions.ts` |
+| `terminate-stuck.mjs` | 注意：应急强杀：直写 `virtual_sessions` / 删租约，绕过收束状态机；必须带 `--force`，常态优先用 `wake-hanging-sessions.ts` |
 | `purge-soft-deleted-users.ts` | 物理删除已软删用户（默认只统计，`--apply` 才删除） |
-| `database:vacuum`（`operations/database-vacuum.cli.js`） | SQLite 空间回收（main+system、`--confirm-quiesced`、VACUUM 后 `quick_check`） |
+| `database:vacuum`（`operations/database-vacuum.cli.js`） | SQLite 空间回收（main+system，配置 `TELEMETRY_DATABASE_URL` 时含 telemetry；`--confirm-quiesced`、VACUUM 后 `quick_check`） |
 | `migrate-database-secrets.ts --mode={db,mcp}` | 密钥迁移（db = 数据库各表，mcp = `config/mcp.json`；默认 audit） |
-| `migrate-telemetry-db.ts` | 独立遥测库初始化/搬迁（默认 dry-run，`--apply` 才写） |
+| `telemetry:migrate:deploy` / `migrate-telemetry-db.ts` | 遥测库结构由 `prisma/telemetry` 迁移管理（deploy 为纯 JS `scripts/deploy-telemetry-schema.js`，Docker runtime 可直接执行）；后者只做历史数据搬迁（默认 dry-run） |
 | `adopt-prisma-baseline.ts` / `verify-prisma-clean-replay.ts` | Prisma baseline 采纳 / 干净重放 |
 | `audit-sensitive-storage.ts --apply` | 权限审计 / 修复 |
 
@@ -231,7 +240,8 @@ node scripts/<名字>.mjs [参数]
 
 - **行为 / mount 优先**：能挂组件或用真实 router 驱动的，不写源码字符串锁；静态源码断言只用于「无法挂载但必须钉住接线」的场景。
 - **一个页面一个 contract 套件**：同一页面的断言合并进 `<page>.contract.test.ts`，每个场景用独立函数作用域包住，避免 helper/常量重名。
-- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，通过 npm 入口触发——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件统一复用 `backend/scripts/run-jest-with-env.mjs`。其中 `test:integration` 已由 CI 的 `test-integration` job 承接（真实迁移 + 真实 Prisma），改动相关契约时不用等人工本地跑。
+- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，通过 npm 入口触发——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件统一复用 `backend/scripts/run-jest-with-env.mjs`。其中 `test:integration` 已由 CI 的 `test-integration` job 承接（真实迁移 + 真实 Prisma），改动相关契约时不用等人工本地跑。**安全默认（2026-12-16）**：仅设 `RUN_DB_INTEGRATION_TESTS=1` 不再放行 `.env` 主库——只有 `DATABASE_URL` 与 `SYSTEM_DATABASE_URL` 都显式给出且不是本地默认 `dev.db`/`system.db`（如 CI 的 `ci-main.db`/`ci-system.db` 或显式隔离库），或显式 `ALLOW_DB_INTEGRATION_ON_MAIN=1`，才在原库地址上跑；否则仍隔离到进程临时库。
+- **全新部署自检**：`npm run health:fresh [-- --keep]` 从空库跑三库迁移 → 冷启动 → 管理员登录 → 注册设置首启回退断言（`/api/auth/registration-status` 与 `/api/admin/settings/registration` 均 200）→ 健康中心全绿；临时库与 `WENFLOW_RUNTIME_DIR` 都放在 `backend/prisma/.fresh-health-*`，不碰 `dev.db`/`system.db` 与 `backend/.runtime` 的钥匙环标记。CI 的 `fresh-deploy-health` job 使用同一入口。
 - **覆盖率跑分片**：本地使用 `npm --prefix backend run test:coverage:sharded`（默认 3 片串行并合并校验阈值）；单进程 `test:coverage` 供 CI 单分片 job 使用。
 
 ---
@@ -255,10 +265,11 @@ node scripts/<名字>.mjs [参数]
 | `npm run dev` | 跨平台开发入口（`scripts/dev-entry.mjs`） |
 | `npm run vl:e2e` / `vl:batch-path` / `vl:preset-run` | 虚拟学习者 3 个主入口 |
 | `npm run ci:status [-- --branch=develop --runs=5 --logs]` | CI 状态回看 |
+| `npm run health:fresh [-- --keep]` | 全新部署健康自检（空库三库迁移 → 冷启动 → 注册设置首启回退断言 → 健康中心全绿；临时 DB 与 runtime 目录均隔离） |
 | `npm run security:scan:current` / `:history` | 密钥扫描 |
 | `npm run check:quality` / `check:test` / `check:build` / `check` | 与 CI 三个 job 一一对应 |
 | `npm --prefix backend run test:coverage:sharded` | 本地后端覆盖率（默认 3 分片，避免单进程 OOM） |
-| `npm --prefix backend run test:integration` / `test:llm` | 门控测试：真实 DB / 真实模型 |
+| `npm --prefix backend run test:integration` / `test:llm` | 门控测试：真实 DB（默认隔离到临时库；主库需 `ALLOW_DB_INTEGRATION_ON_MAIN=1`）/ 真实模型 |
 | `npm --prefix backend run offline:eval` / `offline:eval:selftest` | 课堂/路径离线判读（真实模型 / 自检） |
 | `npm --prefix backend run test:live` / `test:live:plan` | 真实上游 LLM 契约烟测（live / 计划） |
 | `npm --prefix backend run test:e2e:live` / `test:e2e:long` | 真实 HTTP 幂等 / 长课收束 E2E（需先启动后端） |
@@ -273,3 +284,12 @@ node scripts/<名字>.mjs [参数]
 | `npm run verify:kv-prefix-cache` | KV 前缀缓存验证 |
 | `npm run search:check` / `fetch:check` / `embedding:check` / `mcp:check` | 外挂能力冒烟 |
 | `npm run material:semantic:eval` | 资料语义层真机评测 |
+
+---
+
+## 相关文档
+
+- [GATE_REGISTRY.md](./GATE_REGISTRY.md)：门禁登记、状态与执行强度、新增门禁流程与反模式
+- [SKILL_DEVELOPMENT_GUIDE.md](./SKILL_DEVELOPMENT_GUIDE.md)：新建/改造 Skill 的流程与规格：选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试
+- [CONTRIBUTING.md](../../CONTRIBUTING.md)：开发约定、质量门禁与文档治理规则
+- [设计文档索引](../README.md)：全量文档导航与格式约定

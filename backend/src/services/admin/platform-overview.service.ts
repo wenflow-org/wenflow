@@ -1,8 +1,9 @@
 import prisma from '../../config/database';
 import telemetryPrisma from '../../config/telemetry-database';
-import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay, recentDaysStart } from '../time/day-boundary';
+import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay, recentDaysStart, getAppTimeZone } from '../time/day-boundary';
 import { buildNonVirtualUserWhere, buildRealUserWhere, findNonVirtualUserIds, findRealUserIds, parseExcludeTest } from '../../utils/test-account';
-import { classifyFailureCategory, isTimeoutLog } from './failure-classification';
+import { classifyFailureCategory, classifyFailureKind, isTimeoutLog } from './failure-classification';
+import { isUpstreamFailureCategory } from '../../gateway/api-gateway/upstream-failure';
 import { accumulateCost, createCostBucket } from '../cost/call-cost-aggregation';
 import {
   parseClosureObservation,
@@ -645,20 +646,55 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       if (row.userId != null && realUserSet.has(row.userId)) realRows.push(row);
     }
 
+    /* R18 跨页口径：Skill 目录（getUnifiedSkillStats）只统计注册表内的 Skill。
+       总览 Top5 也按同一份名单，只收 Skill 调用方；path-agent 等编排器不是 Skill，
+       不再进 Top5（它们仍计入业务层全量/今日调用，口径不变）。 */
+    let catalogSkillNames: Set<string> | null = null;
+    /* R21：总览写 35、Skill 目录只有 32 —— 差额是外挂能力 Skill（web-search / web-fetch /
+       path-material-collect，目录页按 capabilityCatalog 归外部能力页，不列主目录）。
+       目录内名单单独收一份，Skill 目录全量计数/scope 只算主目录 32；Top5 仍可用完整注册名册。 */
+    const DIRECTORY_HIDDEN_SKILLS = new Set(['web-search', 'web-fetch', 'path-material-collect']);
+    let directorySkillNames: Set<string> | null = null;
+    try {
+      const { getGateway } = await import('../../gateway');
+      const registered = getGateway().matchSkills({});
+      catalogSkillNames = new Set(registered.map((s) => s.definition.name));
+      directorySkillNames = new Set([...catalogSkillNames].filter((name) => !DIRECTORY_HIDDEN_SKILLS.has(name)));
+    } catch {
+      // Gateway 未初始化（单测 / CLI）：退回「所有 skill:* 行都算目录内」，不因取不到名册丢行
+      catalogSkillNames = null;
+      directorySkillNames = null;
+    }
+
     /* ===== G1/G4 前置：趋势桶 + TopSkill 表（真实口径 pass 2 一并产出） ===== */
     const dayKey = (d: Date | string) => dayKeyOf(new Date(d));
-    const trendMap = new Map<string, { calls: number; failed: number }>();
+    /* 失败口径与 Skill 目录/详情（getUnifiedSkillStats）同源：
+       caller_abort（调用方主动取消）与上游/基础设施失败（rate_limit/provider_http/network/provider_timeout）
+       不代表 Skill/业务逻辑失败，不计入失败与成功率；但它们仍计入原始调用。
+       原始调用 = 有效调用 + 调用方中止 + 上游失败；失败率 = 有效失败 / 有效调用。 */
+    const trendMap = new Map<string, { calls: number; failed: number; aborted: number; upstreamFailed: number }>();
     const todayKey = dayKeyOf(new Date());
     for (let i = 6; i >= 0; i--) {
-      trendMap.set(addDaysToDayKey(todayKey, -i), { calls: 0, failed: 0 });
+      trendMap.set(addDaysToDayKey(todayKey, -i), { calls: 0, failed: 0, aborted: 0, upstreamFailed: 0 });
     }
-    const skillMap = new Map<string, { calls: number; failed: number }>();
+    const skillMap = new Map<string, { rawCalls: number; rawFailed: number; failed: number; aborted: number; upstreamFailed: number }>();
+    /* R18：Skill 目录全量对账桶（仅目录内 Skill、非虚拟账号、本地 7 日桶、同一 classifyFailureKind）。
+       与 /api/admin/skills?range=7d 的逐 Skill 累加严格相等（同一范围 + 同一分类器）。 */
+    const skillScope = { rawCalls: 0, success: 0, failed: 0, aborted: 0, upstreamFailed: 0 };
     const activeAgentIds = new Set<string>();
     const realFailureRows: AgentScanRow[] = [];
     let agent7dTotal = 0;
     let todayCalls = 0;
     let todaySuccess = 0;
     let todayTimeouts = 0;
+    let effectiveCalls7d = 0;
+    let effectiveFailed7d = 0;
+    let aborted7d = 0;
+    let upstreamFailed7d = 0;
+    let todayEffectiveCalls = 0;
+    let todayFailed = 0;
+    let todayAborted = 0;
+    let todayUpstreamFailed = 0;
     // KPI 趋势基线：昨日同时刻窗口 = [昨日 00:00, 昨日 00:00 + 今日已流逝时长)，
     // 与「今日自然日（进行中）」等长对照——不与昨日全日直接比（部分窗口 vs 全日必然失真）
     let todayCallsBaseline = 0;
@@ -667,29 +703,83 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
     for (const row of realRows) {
       agent7dTotal += 1;
       const ts = new Date(row.calledAt).getTime();
+      const kind = classifyFailureKind(row);
+      const excluded = kind === 'caller_abort' || kind === 'upstream';
+      if (kind === 'caller_abort') aborted7d += 1;
+      else if (kind === 'upstream') upstreamFailed7d += 1;
+      else if (kind === 'failure') effectiveFailed7d += 1;
+      if (!excluded) effectiveCalls7d += 1;
       if (ts >= todayStartTs && ts < tomorrowTs) {
         todayCalls += 1;
         if (row.success) todaySuccess += 1;
         else if (isTodayTimeoutText(row)) todayTimeouts += 1;
+        if (kind === 'caller_abort') todayAborted += 1;
+        else if (kind === 'upstream') todayUpstreamFailed += 1;
+        else if (kind === 'failure') todayFailed += 1;
+        if (!excluded) todayEffectiveCalls += 1;
       }
       if (ts >= baselineStartTs && ts < baselineEndTs) todayCallsBaseline += 1;
       if (ts >= rolling24hTs) activeAgentIds.add(String(row.agentId ?? ''));
       const bucket = trendMap.get(dayKey(row.calledAt));
       if (bucket) {
         bucket.calls += 1;
-        if (!row.success) bucket.failed += 1;
+        if (kind === 'caller_abort') bucket.aborted += 1;
+        else if (kind === 'upstream') bucket.upstreamFailed += 1;
+        else if (kind === 'failure') bucket.failed += 1;
       }
       const skillKey = String(row.agentId ?? '');
-      const skill = skillMap.get(skillKey) || { calls: 0, failed: 0 };
-      skill.calls += 1;
-      if (!row.success) skill.failed += 1;
-      skillMap.set(skillKey, skill);
+      const isSkillPrefix = skillKey.startsWith('skill:');
+      const isDirectorySkill = isSkillPrefix
+        && (directorySkillNames === null || directorySkillNames.has(skillKey.slice('skill:'.length)));
+      /* Top5 只收 Skill：带 skill: 前缀且登记在目录；裸 id 也必须登记为 Skill（如 teaching-turn）。
+         path-agent 等编排器无 Skill 详情，不能混进「Skill 调用量 Top 5」。 */
+      const isSkillCaller = isSkillPrefix
+        ? (catalogSkillNames === null || catalogSkillNames.has(skillKey.slice('skill:'.length)))
+        : (catalogSkillNames !== null && catalogSkillNames.has(skillKey));
+      if (isSkillCaller) {
+        const skill = skillMap.get(skillKey) || { rawCalls: 0, rawFailed: 0, failed: 0, aborted: 0, upstreamFailed: 0 };
+        skill.rawCalls += 1;
+        if (!row.success) skill.rawFailed += 1;
+        if (kind === 'caller_abort') skill.aborted += 1;
+        else if (kind === 'upstream') skill.upstreamFailed += 1;
+        else if (kind === 'failure') skill.failed += 1;
+        skillMap.set(skillKey, skill);
+      }
+      if (isDirectorySkill) {
+        skillScope.rawCalls += 1;
+        if (row.success) skillScope.success += 1;
+        if (kind === 'caller_abort') skillScope.aborted += 1;
+        else if (kind === 'upstream') skillScope.upstreamFailed += 1;
+        else if (kind === 'failure') skillScope.failed += 1;
+      }
       if (!row.success) realFailureRows.push(row);
     }
-    const trend7d = [...trendMap.entries()].map(([date, v]) => ({ date, ...v }));
+    const trend7d = [...trendMap.entries()].map(([date, v]) => ({
+      date,
+      calls: v.calls,
+      failed: v.failed,
+      aborted: v.aborted,
+      upstreamFailed: v.upstreamFailed,
+      rawFailed: v.failed + v.aborted + v.upstreamFailed,
+    }));
     const topSkills = [...skillMap.entries()]
-      .map(([agentId, v]) => ({ agentId, ...v }))
-      .sort((a, b) => b.calls - a.calls)
+      .map(([agentId, v]) => {
+        /* calls/failed 与 Skill 目录/详情同口径（有效调用 / 有效失败）；
+           rawCalls = calls + aborted + upstreamFailed 供页面直接对账。 */
+        const calls = Math.max(0, v.rawCalls - v.aborted - v.upstreamFailed);
+        const effectiveSuccess = Math.max(0, calls - v.failed);
+        return {
+          agentId,
+          calls,
+          failed: v.failed,
+          aborted: v.aborted,
+          upstreamFailed: v.upstreamFailed,
+          rawCalls: v.rawCalls,
+          rawFailed: v.rawFailed,
+          successRate: calls > 0 ? Number(((effectiveSuccess / calls) * 100).toFixed(1)) : null,
+        };
+      })
+      .sort((a, b) => b.calls - a.calls || b.rawCalls - a.rawCalls || a.agentId.localeCompare(b.agentId))
       .slice(0, 5);
 
     const newUsersMap = new Map<string, number>();
@@ -742,8 +832,10 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       ? agentStats.success / agentStats.total 
       : 1.0;
 
-    const agentTodaySuccessRate = todayCalls > 0
-      ? ((todaySuccess / todayCalls) * 100).toFixed(1)
+    /* 今日成功率与 Top5 同口径：分母/分子都剔除 caller_abort 与上游失败；
+       今日调用（todayCalls）仍保留原始调用数，另下发有效调用/中止/上游供对账。 */
+    const agentTodaySuccessRate = todayEffectiveCalls > 0
+      ? ((todaySuccess / todayEffectiveCalls) * 100).toFixed(1)
       : null;
 
     // 全量聚合：每行必落 24 桶之一，总数=各小时和；高峰小时在聚合内直接给出（不再前端从抽样推断）。
@@ -804,12 +896,23 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       .sort((a, b) => b.tokens - a.tokens)
       .slice(0, 5);
     // 失败归因（调用级：与「失败 N」同源行，分类见 classifyFailureCategory，
-    // 归因之和恒等于失败总数——失败数即本行集长度）
+    // 有效失败归因之和恒等于 failed7d；被剔除的 caller_abort / 上游失败单列 excludedFailures7d，
+    // 两者相加等于原始失败行数 rawFailed7d，保证归因不丢行、失败不被中止污染。)
     const failureCategoryCounts = new Map<string, number>();
+    const excludedFailureCategoryCounts = new Map<string, number>();
     for (const row of realFailureRows) {
       const cat = classifyFailureCategory(row);
-      failureCategoryCounts.set(cat, (failureCategoryCounts.get(cat) || 0) + 1);
-    }    const failures7d = [...failureCategoryCounts.entries()]
+      if (cat === 'caller_abort' || isUpstreamFailureCategory(cat)) {
+        excludedFailureCategoryCounts.set(cat, (excludedFailureCategoryCounts.get(cat) || 0) + 1);
+      } else {
+        failureCategoryCounts.set(cat, (failureCategoryCounts.get(cat) || 0) + 1);
+      }
+    }
+    const failures7d = [...failureCategoryCounts.entries()]
+      .map(([category, count]) => ({ category, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+    const excludedFailures7d = [...excludedFailureCategoryCounts.entries()]
       .map(([category, count]) => ({ category, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);
@@ -842,13 +945,31 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
     const todayCostBucketAll = accumulateTodayCostBucket(todayCostGroupsAll, todayCachedGroupsAll);
     const usage = {
       calls7d: agent7dTotal,
-      failed7d: realFailureRows.length,
+      /* 有效口径（与 Skill 目录/详情同源）：calls7d 仍是原始调用，effectiveCalls7d = 原始 − 中止 − 上游；
+         failed7d 只计有效失败；rawFailed7d = failed7d + aborted7d + upstreamFailed7d。 */
+      effectiveCalls7d,
+      failed7d: effectiveFailed7d,
+      rawFailed7d: realFailureRows.length,
+      aborted7d,
+      upstreamFailed7d,
+      /* R18：Skill 目录全量（非虚拟 × 本地 7 日桶 × 目录内 Skill），与 /admin/skills?range=7d
+         的原始/有效/中止/上游累加、逐 Skill 数值严格同源；path-agent 等编排器调用方不计入
+         这一组（仍计入上面的 calls7d/failed7d 业务层全量）。 */
+      skillCalls7d: skillScope.rawCalls,
+      skillEffectiveCalls7d: skillScope.rawCalls - skillScope.aborted - skillScope.upstreamFailed,
+      skillFailed7d: skillScope.failed,
+      skillAborted7d: skillScope.aborted,
+      skillUpstreamFailed7d: skillScope.upstreamFailed,
+      skillCount7d: directorySkillNames ? directorySkillNames.size : new Set(
+        [...skillMap.keys()].filter((k) => k.startsWith('skill:')),
+      ).size,
       /* 执行日志同窗失败行数（全账号、含网关层）：与 failed7d（非虚拟 + 不含网关）是两个
          范围，前端把它写在失败待办的悬停说明里，让「8 次」与侧栏「93」对得上，不必读者换算。 */
       logFailed7d,
       totalTokens7d: usageTokens7d,
       models7d,
       failures7d,
+      excludedFailures7d,
       // 全量副口径（含虚拟/测试账号）：totalTokens7dAll / calls7dAll / todayCostUsdAll 供前端标注「含虚拟/测试」
       totalTokens7dAll: usageTokens7dAll,
       calls7dAll: agent7dAllTotal,
@@ -861,7 +982,13 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       todayCostUsdAll: todayCostBucketAll.calls === 0 ? 0 : todayCostBucketAll.usd,
     };
 
+    /* 时间口径随数据一起下发：管理端「数据截至 / 今日」必须用应用时区的这一刻，
+       不能拿浏览器 new Date() 与后端按应用时区生成的日键/小时桶并排比较。 */
+    const generatedAt = new Date();
     return {
+        generatedAt: generatedAt.toISOString(),
+        todayKey: dayKeyOf(generatedAt),
+        timeZone: getAppTimeZone(),
         users: {
           total: totalUsers,
           newToday: newUsersToday,
@@ -896,6 +1023,13 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
           todayCalls: todayCalls,
           todaySuccessRate: agentTodaySuccessRate,
           todayTimeouts: todayTimeouts,
+          /* 今日有效口径（与 Top5/Skill 详情同源）：todayCalls 仍是原始调用；
+             todaySuccessRate = 成功 / todayEffectiveCalls；todayFailed 只计有效失败。 */
+          todayEffectiveCalls,
+          todayFailed,
+          todayAborted,
+          todayUpstreamFailed,
+          todayRawFailed: todayFailed + todayAborted + todayUpstreamFailed,
           // KPI 趋势基线（昨日同时刻窗口）：今日调用对照
           todayCallsBaseline,
           last24h: hourlyTrend,

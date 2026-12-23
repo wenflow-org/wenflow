@@ -188,7 +188,7 @@ jest.mock('../../../utils/logger', () => ({
   logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-jest.mock('../../virtual-lab/simulation-clock-context', () => ({
+jest.mock('../../../core/clock', () => ({
   simulatedNowOr: () => new Date(virtualNowMs),
 }));
 

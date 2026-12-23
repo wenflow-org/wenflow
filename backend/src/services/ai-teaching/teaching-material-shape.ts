@@ -42,6 +42,10 @@ export function extractTaskMaterialExcerpt(material: string, maxChars = 1600): s
     const numbers = line.match(TASK_MATERIAL_NUMERIC_ROW_RE) || [];
     return numbers.length >= 2;
   });
-  if (dataRows.length >= 2) return dataRows.slice(0, 20).join('\n').slice(0, maxChars);
+  // 只有「几乎每行都是多数字数据行」才按数据行收窄；若编号清单里混有单数字条目
+  // （如「2) 年终奖目标 3 个月，按业绩发放」），按行过滤会把中间条目吞掉、留下 1/3/4 的跳号。
+  if (dataRows.length >= 2 && dataRows.length >= lines.length - 1) {
+    return dataRows.slice(0, 20).join('\n').slice(0, maxChars);
+  }
   return text.slice(0, maxChars);
 }

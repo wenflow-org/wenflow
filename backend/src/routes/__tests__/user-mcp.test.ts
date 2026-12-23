@@ -1,6 +1,68 @@
 export {}
 
-type RouteHandler = (...args: any[]) => any
+interface TestRequest {
+  user: { userId: string }
+  body?: Record<string, unknown>
+  params?: Record<string, unknown>
+}
+
+interface ErrorPayload {
+  code: string
+  message: string
+}
+
+interface TestResponseBody {
+  success?: boolean
+  error: ErrorPayload
+  data: {
+    tools: Array<Record<string, unknown>>
+    providers: Array<Record<string, unknown>>
+    healthCheck: unknown
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
+
+interface TestResponse {
+  statusCode: number
+  body: TestResponseBody
+  status(code: number): TestResponse
+  json(payload: unknown): TestResponse
+}
+
+const secretCryptoErrorShape = {
+  asymmetricMatch: (value: unknown): boolean => value instanceof SecretCryptoError
+}
+
+const objectShape = {
+  asymmetricMatch: (value: unknown): boolean => typeof value === 'object'
+}
+
+type RouteHandler = (req: TestRequest, res: TestResponse, next?: (err?: unknown) => unknown) => unknown
+
+/** 依次执行路由中间件链：mock 捕获全部 handler，含 validateBody */
+function chain(handlers: RouteHandler[]): RouteHandler {
+  return (async (req: TestRequest, res: TestResponse, outerNext?: (err?: unknown) => unknown) => {
+    for (const handler of handlers) {
+      let advanced = false
+      let forwarded: unknown
+      let failed = false
+      await handler(req, res, (err?: unknown) => {
+        if (err !== undefined) {
+          failed = true
+          forwarded = err
+          return
+        }
+        advanced = true
+      })
+      if (failed) {
+        if (outerNext) return outerNext(forwarded)
+        throw forwarded
+      }
+      if (!advanced) return
+    }
+  }) as RouteHandler
+}
 
 const routes: Record<string, RouteHandler> = {}
 const findUnique = jest.fn()
@@ -12,10 +74,10 @@ jest.mock('express', () => ({
   __esModule: true,
   default: {
     Router: () => ({
-      get: (path: string, handler: RouteHandler) => { routes[`GET ${path}`] = handler },
-      put: (path: string, handler: RouteHandler) => { routes[`PUT ${path}`] = handler },
-      post: (path: string, handler: RouteHandler) => { routes[`POST ${path}`] = handler },
-      delete: (path: string, handler: RouteHandler) => { routes[`DELETE ${path}`] = handler }
+      get: (path: string, ...handlers: RouteHandler[]) => { routes[`GET ${path}`] = chain(handlers) },
+      put: (path: string, ...handlers: RouteHandler[]) => { routes[`PUT ${path}`] = chain(handlers) },
+      post: (path: string, ...handlers: RouteHandler[]) => { routes[`POST ${path}`] = chain(handlers) },
+      delete: (path: string, ...handlers: RouteHandler[]) => { routes[`DELETE ${path}`] = chain(handlers) }
     })
   }
 }))
@@ -45,19 +107,20 @@ import {
 } from '../../services/mcp/user-mcp-config.service'
 import { SecretCryptoError } from '../../utils/secret-crypto'
 
-function createResponse() {
-  return {
+function createResponse(): TestResponse {
+  const res: TestResponse = {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as TestResponseBody,
     status(code: number) {
-      this.statusCode = code
-      return this
+      res.statusCode = code
+      return res
     },
-    json(payload: any) {
-      this.body = payload
-      return this
+    json(payload: unknown) {
+      res.body = payload as TestResponseBody
+      return res
     }
   }
+  return res
 }
 
 describe('用户 MCP 路由', () => {
@@ -73,7 +136,7 @@ describe('用户 MCP 路由', () => {
   })
 
   it('配置写入前拒绝服务器本地工具', async () => {
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: {
         tools: [{ id: 'file-reader', endpoint: ' LOCAL ', enabled: true }]
@@ -99,7 +162,7 @@ describe('用户 MCP 路由', () => {
   })
 
   it('拒绝非数组 tools 配置', async () => {
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: { tools: { id: 'search', endpoint: 'https://tools.example/search' } }
     }
@@ -148,7 +211,7 @@ describe('用户 MCP 路由', () => {
       'MCP providers 必须是数组'
     ]
   ])('写入前拒绝%s', async (_caseName, body, code, message) => {
-    const req: any = { user: { userId: 'user-1' }, body }
+    const req: TestRequest = { user: { userId: 'user-1' }, body }
     const res = createResponse()
     const next = jest.fn()
 
@@ -165,7 +228,7 @@ describe('用户 MCP 路由', () => {
   it('写入前规范化合法工具配置', async () => {
     findUnique.mockResolvedValue(null)
     create.mockResolvedValue({})
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: {
         tools: [{
@@ -210,7 +273,7 @@ describe('用户 MCP 路由', () => {
   it('添加供应商前执行同一套 Schema 校验和规范化', async () => {
     findUnique.mockResolvedValue(null)
     create.mockResolvedValue({})
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: {
         id: ' primary ',
@@ -244,7 +307,7 @@ describe('用户 MCP 路由', () => {
   })
 
   it('添加供应商时拒绝危险 URL', async () => {
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: { id: 'main', name: '主服务', endpoint: 'file:///etc/passwd' }
     }
@@ -272,7 +335,7 @@ describe('用户 MCP 路由', () => {
       fallbackEnabled: true,
       healthCheck: 'null'
     })
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: { id: 'main', name: '主服务', endpoint: 'https://api.example/v1' }
     }
@@ -296,7 +359,7 @@ describe('用户 MCP 路由', () => {
   })
 
   it('写入前拒绝伪造数据库 Secret 密文', async () => {
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: {
         tools: [{
@@ -334,7 +397,7 @@ describe('用户 MCP 路由', () => {
       healthCheck: JSON.stringify({ enabled: true, interval: 5000 })
     })
     update.mockResolvedValue({})
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: { tools: [] }
     }
@@ -377,7 +440,7 @@ describe('用户 MCP 路由', () => {
       fallbackEnabled: true,
       healthCheck: 'null'
     })
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: {
         tools: [{
@@ -411,7 +474,7 @@ describe('用户 MCP 路由', () => {
       fallbackEnabled: true,
       healthCheck: 'null'
     })
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: { fallbackEnabled: false }
     }
@@ -497,7 +560,7 @@ describe('用户 MCP 路由', () => {
         body: { fallbackEnabled: false }
       }, res, next)
 
-      expect(next).toHaveBeenCalledWith(expect.any(SecretCryptoError))
+      expect(next).toHaveBeenCalledWith(secretCryptoErrorShape)
       expect(update).not.toHaveBeenCalled()
       expect(create).not.toHaveBeenCalled()
     } finally {
@@ -512,7 +575,7 @@ describe('用户 MCP 路由', () => {
     const key = Buffer.alloc(32, 7).toString('base64')
     process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'test'
     process.env.SECRET_ENCRYPTION_KEYS = `test:${key}`
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       body: {
         healthCheck: {
@@ -567,7 +630,7 @@ describe('用户 MCP 路由', () => {
       output: { toolId: 'search', source: 'user', result: { items: [] } },
       duration: 12
     })
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       params: { id: 'search' },
       body: {
@@ -582,7 +645,7 @@ describe('用户 MCP 路由', () => {
     expect(executeSkill).toHaveBeenCalledWith('mcp-tool', expect.objectContaining({
       toolId: 'search',
       params: { query: 'lesson' },
-      signal: expect.any(Object)
+      signal: objectShape
     }))
     expect(res.body).toEqual({
       success: true,
@@ -626,7 +689,7 @@ describe('用户 MCP 路由', () => {
     ['MCP_TOOL_EXECUTION_FAILED', 500, 'MCP 工具执行失败']
   ])('将 %s 映射为 HTTP %s', async (code, status, safeMessage) => {
     executeSkill.mockRejectedValue(Object.assign(new Error('执行失败'), { code }))
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       params: { id: 'search' },
       body: { params: {} }
@@ -644,7 +707,7 @@ describe('用户 MCP 路由', () => {
 
   it('未知内部错误码统一隐藏为 MCP_TOOL_EXECUTION_FAILED', async () => {
     executeSkill.mockRejectedValue(Object.assign(new Error('database path leaked'), { code: 'P2025' }))
-    const req: any = {
+    const req: TestRequest = {
       user: { userId: 'user-1' },
       params: { id: 'search' },
       body: { params: {} }

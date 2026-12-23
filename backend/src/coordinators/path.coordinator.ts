@@ -1,21 +1,15 @@
-﻿import { logger } from '../utils/logger';
+import { logger } from '../utils/logger';
 import prisma from '../config/database';
-import {
-  BackgroundTaskRejectedError,
-  backgroundTaskTracker,
-  runBackgroundTask
-} from '../services/background-task-tracker.service';
+import { captureBackgroundJobContext } from '../services/jobs/background-job.context';
 import learningService from '../services/learning/learning.service';
 import { resolvePathTopologyPolicy } from '../services/learning/path-topology-policy';
 import { buildFramedNormalizedInput, type LearnerLoadProfile, type TriageHint } from '../services/learning/path-planning-hints';
 import {
   buildUploadedMaterialPacks,
   buildUploadedMaterialPacksAsync,
-  buildPackFromMaterial,
-  buildPackFromMaterialAsync,
   MAX_UPLOAD_MATERIAL_PACKS,
 } from '../services/materials/material-pack.builder';
-import { listMaterials, readMaterial, readRecord, type MaterialRecord } from '../services/materials/material-store';
+import { listMaterials, readRecord, type MaterialRecord } from '../services/materials/material-store';
 import { ensureMaterialQualityVerdicts } from '../services/materials/material-quality-check.service';
 import { materialRecordHasPhraseHit, selectMaterialsRanked } from '../services/materials/material-selection.service';
 import { applyMaterialRerankGate } from '../services/materials/material-rerank.service';
@@ -43,7 +37,7 @@ import {
 import {
   getPathAgentInputConfig,
   type PathAgentInputConfig
-} from '../services/agentConfig.service';
+} from '../services/agents/agent-config.service';
 import type { GoalPathTimeBudgetCadence, GoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
 import { normalizeSchoolAnchorShape, normalizeSkillNature, normalizePlatformJudgment } from '../services/learning/goal-path-visible-summary';
 import { normalizeDeadlineDate } from '../services/learning/deadline-date';
@@ -57,16 +51,37 @@ const COORDINATOR_ID = 'path-agent';
  * 上游瞬态失败判定（修复批 11-①，u04 批 J critical 实证）：中转网关（newapi）回 410
  * "openai_error" 是上游渠道池路由抖动——同一分钟内同 skill 其他调用全部成功、数分钟后
  * 同调用也成功。executor 分类已把 410 归瞬态（composer 在 maxAttempts 内重试）；这里是
- * 后台任务层的最后兜底：normalize/generate 在写终态前失败时延迟重试一次，避免路径卡
+ * 后台任务层的最后兜底：handler 只在瞬态错误时让队列重试一次，避免路径卡
  * generating 后直接终态 failed、学习者整课缺失。
  */
 const PATH_GENERATION_TRANSIENT_ERROR
   = /status (408|410|425|429|5\d\d)|RATE_LIMITED|provider_timeout|PROVIDER_TIMEOUT|network|ECONN|ETIMEDOUT|socket hang up|aborted|content safety screening|PATH_PLANNING_META_ONLY_PATH/i;
-const PATH_GENERATION_TRANSIENT_RETRY_DELAY_MS = 4_000;
+
+/**
+ * 网关已明确归类为「重试也不会好」的错误码。消息里出现 "status 429" 不代表都该重试：
+ * 429 + quota/balance 文本被分类为 QUOTA_EXHAUSTED（retryable=false），后台队列若只看
+ * 消息正则会把额度/计费耗尽当瞬态重试 5 次。
+ */
+const PATH_GENERATION_NON_RETRYABLE_CODES = new Set([
+  'QUOTA_EXHAUSTED',
+  'AUTH_INVALID',
+  'NON_JSON_RESPONSE',
+  'INVALID_RESPONSE_SCHEMA',
+  'INVALID_JSON_RESPONSE',
+  'PROVIDER_CONFIGURATION_ERROR',
+  'NETWORK_POLICY_BLOCKED',
+  'RESPONSE_BODY_LIMIT_EXCEEDED',
+  'CALLER_ABORTED',
+  'RETRY_BUDGET_EXHAUSTED'
+]);
 
 export function isProviderTransientPathError(error: unknown): boolean {
   if (!error) return false;
-  if ((error as { retryable?: unknown }).retryable === true) return true;
+  const record = error as { retryable?: unknown; code?: unknown };
+  if (record.retryable === true) return true;
+  if (typeof record.code === 'string' && PATH_GENERATION_NON_RETRYABLE_CODES.has(record.code)) return false;
+  // 网关/技能层已显式给出 retryable=false：尊重分类，不再用消息正则翻案。
+  if (record.retryable === false) return false;
   return PATH_GENERATION_TRANSIENT_ERROR.test(String((error as Error)?.message ?? ''));
 }
 
@@ -98,6 +113,14 @@ export function resolveMilestonesForRationaleAudit(result: unknown): unknown[] {
 import type { PathGenerationInput, PrerequisiteCheckResult, GoalFinalPayload, NormalizedPathInputV1, GoalPathRequest, LearnPathRequest } from './path.coordinator.types';
 export * from './path.coordinator.types';
 import {
+  PATH_ASYNC_GENERATION_JOB_TYPE,
+  PATH_GOAL_GENERATION_JOB_TYPE,
+  enqueuePathGenerationJob,
+  type PathGenerationDispatchOptions,
+  type PathGenerationJobType,
+  type QueuedPathGenerationPayload,
+} from './path-generation.queue';
+import {
   isMaterialCollectionEnabled,
   isSemanticMaterialPackEnabled,
   resolveMaterialCollectionTimeoutMs,
@@ -116,16 +139,16 @@ import {
 class PathCoordinator {
   readonly id = COORDINATOR_ID;
 
-  private getValueByPath(source: Record<string, any>, path: string): any {
-    return path.split('.').reduce((acc: any, key: string) => {
+  private getValueByPath(source: Record<string, unknown>, path: string): unknown {
+    return path.split('.').reduce<unknown>((acc, key: string) => {
       if (acc && typeof acc === 'object') {
-        return acc[key];
+        return (acc as Record<string, unknown>)[key];
       }
       return undefined;
     }, source);
   }
 
-  private pickFirstDefined(source: Record<string, any>, paths: string[]): any {
+  private pickFirstDefined(source: Record<string, unknown>, paths: string[]): unknown {
     for (const path of paths) {
       const value = this.getValueByPath(source, path);
       if (value !== undefined && value !== null && !(typeof value === 'string' && !value.trim())) {
@@ -135,18 +158,18 @@ class PathCoordinator {
     return undefined;
   }
 
-  private normalizeString(value: any): string | null {
+  private normalizeString(value: unknown): string | null {
     return typeof value === 'string' && value.trim() ? value.trim() : null;
   }
 
-  private normalizeStringArray(value: any): string[] {
+  private normalizeStringArray(value: unknown): string[] {
     if (!Array.isArray(value)) return [];
     return value
       .map((item) => this.normalizeString(item))
       .filter((item): item is string => !!item);
   }
 
-  private normalizeCadence(value: any): GoalPathTimeBudgetCadence | null {
+  private normalizeCadence(value: unknown): GoalPathTimeBudgetCadence | null {
     return value === 'per_day'
       || value === 'per_week'
       || value === 'per_session'
@@ -162,29 +185,30 @@ class PathCoordinator {
    * R8 的 objectiveScopeHours/deadlineDate 必须从两条来源都能到 path 层。
    */
   private normalizeTimeDimensionsForV1(
-    raw: any,
+    raw: unknown,
     fallbackDeadlineDate: string | null = null,
   ): NormalizedPathInputV1['timeDimensions'] {
     if (!raw || typeof raw !== 'object') {
       // 即使没有 time_dimensions，也允许 deadline 从 understanding.deadline_date 单向下沉。
       return fallbackDeadlineDate ? { deadlineDate: fallbackDeadlineDate } : null;
     }
-    const num = (v: any): number | null =>
+    const record = raw as Record<string, unknown>;
+    const num = (v: unknown): number | null =>
       Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null;
-    const sessionSource = (v: any): 'explicit' | 'estimated' | 'default' | null =>
+    const sessionSource = (v: unknown): 'explicit' | 'estimated' | 'default' | null =>
       v === 'explicit' || v === 'estimated' || v === 'default' ? v : null;
     const td = {
-      totalWeeks: num(raw.totalWeeks),
-      estimatedHours: num(raw.estimatedHours),
-      sessionsPerWeek: num(raw.sessionsPerWeek),
-      sessionsLengthMin: clampSessionLength(num(raw.sessionsLengthMin) ?? num(raw.sessionLengthMin)),
-      sessionsLengthSource: sessionSource(raw.sessionsLengthSource ?? raw.sessionLengthSource),
-      totalSessions: num(raw.totalSessions),
-      calendarCapacityHours: num(raw.calendarCapacityHours),
-      scopeAnchorHours: num(raw.scopeAnchorHours),
-      objectiveScopeHours: num(raw.objectiveScopeHours),
-      deadlineDate: normalizeDeadlineDate(raw.deadlineDate) ?? fallbackDeadlineDate,
-      timeModelVersion: num(raw.timeModelVersion),
+      totalWeeks: num(record.totalWeeks),
+      estimatedHours: num(record.estimatedHours),
+      sessionsPerWeek: num(record.sessionsPerWeek),
+      sessionsLengthMin: clampSessionLength(num(record.sessionsLengthMin) ?? num(record.sessionLengthMin)),
+      sessionsLengthSource: sessionSource(record.sessionsLengthSource ?? record.sessionLengthSource),
+      totalSessions: num(record.totalSessions),
+      calendarCapacityHours: num(record.calendarCapacityHours),
+      scopeAnchorHours: num(record.scopeAnchorHours),
+      objectiveScopeHours: num(record.objectiveScopeHours),
+      deadlineDate: normalizeDeadlineDate(record.deadlineDate) ?? fallbackDeadlineDate,
+      timeModelVersion: num(record.timeModelVersion),
     };
     return Object.values(td).some((v) => v !== null) ? td : null;
   }
@@ -196,20 +220,20 @@ class PathCoordinator {
    * currentPainPoint）保持既有派生逻辑。
    */
   private buildNormalizedInputV1(
-    handoffFields: Record<string, any> | null,
+    handoffFields: Record<string, unknown> | null,
     visibleSummary: GoalPathVisibleSummary | null | undefined,
     rawGoal: string | null | undefined,
     learnerLoadProfile: LearnerLoadProfile | null = null,
     triageHint: TriageHint | null = null,
     clarification: ClarificationContract | null = null
   ): NormalizedPathInputV1 {
-    const pick = (handoffKey: string): any => {
+    const pick = (handoffKey: string): unknown => {
       const value = handoffFields?.[handoffKey];
       return value === undefined || value === null ? undefined : value;
     };
-    const str = (handoffKey: string, fallback: any): string | null =>
+    const str = (handoffKey: string, fallback: unknown): string | null =>
       this.normalizeString(pick(handoffKey)) ?? this.normalizeString(fallback);
-    const arr = (handoffKey: string, fallback: any): string[] =>
+    const arr = (handoffKey: string, fallback: unknown): string[] =>
       pick(handoffKey) !== undefined
         ? this.normalizeStringArray(pick(handoffKey))
         : this.normalizeStringArray(fallback);
@@ -331,12 +355,19 @@ class PathCoordinator {
    */
   private async resolveUploadedMaterialPacks(
     userId: unknown,
-    records?: MaterialRecord[]
+    records?: MaterialRecord[],
+    limit?: number
   ): Promise<MaterialPackResult[]> {
     const id = typeof userId === 'string' ? userId.trim() : '';
-    if (!id) return [];
+    if (!id && (!records || records.length === 0)) return [];
     try {
-      const options = records ? { records } : {};
+      // 专题包资料记录挂在 `topic-<packId>` 归属目录：按记录自身 userId 读正文，
+      // 学习者自己的记录仍是本人 userId，行为不变。
+      const options = {
+        ...(records ? { records } : {}),
+        ...(typeof limit === 'number' && limit > 0 ? { limit } : {}),
+        ownerKeyOf: (record: MaterialRecord) => record.userId,
+      };
       return isSemanticMaterialPackEnabled()
         ? await buildUploadedMaterialPacksAsync(id, options)
         : buildUploadedMaterialPacks(id, options);
@@ -345,23 +376,6 @@ class PathCoordinator {
         error: error instanceof Error ? error.message : String(error),
       });
       return [];
-    }
-  }
-
-  /** 库中联网资料 → pack（语义化打包；fail-open，任何失败回退同步口径/采集）。 */
-  private async buildWebRecordPackQuietly(record: { id: string; userId: string }): Promise<MaterialPackResult | null> {
-    try {
-      const material = readMaterial(record.userId, record.id);
-      if (!material) return null;
-      return isSemanticMaterialPackEnabled()
-        ? await buildPackFromMaterialAsync(material.record, material.markdown)
-        : buildPackFromMaterial(material.record, material.markdown);
-    } catch (error) {
-      logger.warn('[path-coordinator] 库中联网资料打包失败，回退采集（fail-open）', {
-        recordId: record.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return null;
     }
   }
 
@@ -386,7 +400,14 @@ class PathCoordinator {
   private admitCollectedWebPack(result: MaterialPackResult): MaterialPackResult { return admitCollectedWebPackImpl.call(this, result); }
   private async widenCollectedWebPack(userId: string, result: MaterialPackResult): Promise<MaterialPackResult> { return widenCollectedWebPackImpl.call(this, userId, result); }
   private async resolveMaterialPacks(userId: unknown, needsMaterial: unknown, mode: 'sync' | 'async' = 'sync'): Promise<MaterialPackResult[] | null> { return resolveMaterialPacksImpl.call(this, userId, needsMaterial, mode); }
-  private dispatchAsyncMaterialCollection(params: any) { return dispatchAsyncMaterialCollectionImpl.call(this, params); }
+  private dispatchAsyncMaterialCollection(
+    collector: typeof import('../skills/path-material-collect'),
+    userId: string,
+    needs: MaterialNeed[],
+    placeholders: MaterialPackResult[]
+  ) {
+    return dispatchAsyncMaterialCollectionImpl.call(this, collector, userId, needs, placeholders);
+  }
   private async patchPathsWithAsyncMaterials(userId: string, patches: AsyncMaterialPatch[]): Promise<void> { return patchPathsWithAsyncMaterialsImpl.call(this, userId, patches); }
   private async buildNormalizedGoalInput(input: GoalPathRequest, config: PathAgentInputConfig, collectionMode: 'sync' | 'async' = 'sync'): Promise<PathGenerationInput> { return buildNormalizedGoalInputImpl.call(this, input, config, collectionMode); }
   async previewNormalizedGoalInput(input: GoalPathRequest): Promise<PathGenerationInput> {
@@ -516,13 +537,14 @@ class PathCoordinator {
       }
     }
 
+    const generatedPath = result as { path?: { id?: string }; id?: string } | null | undefined;
     logger.info('[path-coordinator] generate complete', {
       agentId: this.id,
       source: input.source || 'api',
       mode: input.mode || 'generate',
       userId: input.userId,
       existingPathId: input.existingPathId,
-      pathId: result?.path?.id || result?.id || input.existingPathId
+      pathId: generatedPath?.path?.id || generatedPath?.id || input.existingPathId
     });
 
     return result;
@@ -543,197 +565,107 @@ class PathCoordinator {
     input: GoalPathRequest & {
       replan?: PathGenerationInput['userProfile']['replan'];
     },
-    hooks?: {
-      onSuccess?: () => Promise<void> | void;
-      onError?: (error: unknown) => Promise<void> | void;
-    }
+    options: PathGenerationDispatchOptions = {}
   ): void {
-    if (!backgroundTaskTracker.isAccepting()) {
-      const error = new BackgroundTaskRejectedError('learning.path.goal-generation');
-      void Promise.resolve(hooks?.onError?.(error)).catch(hookError => {
-        logger.error('[path-coordinator] rebuild rejection hook failed', {
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: hookError instanceof Error ? hookError.message : String(hookError)
-        });
-      });
-      return;
-    }
-    runBackgroundTask('learning.path.goal-generation', async () => {
-      try {
-        const normalizedInput = await this.normalizeGoalRequest(input);
-        if (input.replan) {
-          normalizedInput.userProfile.replan = { ...(normalizedInput.userProfile.replan || {}), ...input.replan };
-        }
-        await this.generate(normalizedInput);
-        await hooks?.onSuccess?.();
-      } catch (error) {
-        logger.error('[path-coordinator] rebuild from goal failed', {
-          agentId: this.id,
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: error instanceof Error ? error.message : String(error)
-        });
-        try {
-          await hooks?.onError?.(error);
-        } catch (hookError) {
-          logger.error('[path-coordinator] rebuild error hook failed', {
-            agentId: this.id,
-            userId: input.userId,
-            existingPathId: input.existingPathId,
-            error: hookError instanceof Error ? hookError.message : String(hookError)
-          });
-        }
-        throw error;
-      }
-    }, { userId: input.userId, existingPathId: input.existingPathId });
+    const { replan, ...request } = input;
+    this.enqueuePathGeneration(PATH_GOAL_GENERATION_JOB_TYPE, {
+      kind: 'rebuild',
+      request,
+      replan,
+      generationRunId: input.generationRunId ?? null,
+      retryTransientOnly: false,
+      failureAction: options.failureAction ?? null,
+      context: captureBackgroundJobContext({ userId: input.userId, pathId: input.existingPathId }),
+    });
   }
 
   runAsync(
     input: PathGenerationInput,
-    hooks?: {
-      onSuccess?: () => Promise<void> | void;
-      onError?: (error: unknown) => Promise<void> | void;
-    }
+    options: PathGenerationDispatchOptions = {}
   ): void {
-    if (!backgroundTaskTracker.isAccepting()) {
-      const error = new BackgroundTaskRejectedError('learning.path.async-generation');
-      void Promise.resolve(hooks?.onError?.(error)).catch(hookError => {
-        logger.error('[path-coordinator] async rejection hook failed', {
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: hookError instanceof Error ? hookError.message : String(hookError)
-        });
-      });
-      return;
-    }
-    runBackgroundTask('learning.path.async-generation', async () => {
-      try {
-        await this.generate(input);
-        logger.info('[path-coordinator] async complete', {
-          agentId: this.id,
-          userId: input.userId,
-          existingPathId: input.existingPathId
-        });
-        await hooks?.onSuccess?.();
-      } catch (error) {
-        logger.error('[path-coordinator] async failed', {
-          agentId: this.id,
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: error instanceof Error ? error.message : String(error)
-        });
-        try {
-          await hooks?.onError?.(error);
-        } catch (hookError) {
-          logger.error('[path-coordinator] async error hook failed', {
-            agentId: this.id,
-            userId: input.userId,
-            existingPathId: input.existingPathId,
-            error: hookError instanceof Error ? hookError.message : String(hookError)
-          });
-        }
-        throw error;
-      }
-    }, { userId: input.userId, existingPathId: input.existingPathId });
-  }
-
-  /**
-   * 瞬态重试的围栏解除（修复批 35-①，u19 reeval29 快败实证）：首次瞬态失败已把
-   * path_generation_runs 行写成 failed 终态（errorCode/errorMessage/finishedAt 落库），
-   * 直接重跑 attempt() 会在 normalize 的 getActiveGenerationRun 处被自家围栏拦死
-   * （GENERATION_RUN_FENCED：要求 status='processing' + learning_paths.activeGenerationRunId
-   * 指回本 run）——批 11-① 的延迟重试对该失败族结构性失效（重试从未真正执行过）。
-   * 重试前把行复位为 processing（清错误字段、恢复 active 指针）。单飞语义不变：
-   * 首次尝试的后台任务已结束，复位者就是唯一在飞的重试。
-   */
-  private async resetFencedGenerationRun(input: { existingPathId?: string | null; generationRunId?: string | null; userId?: string }): Promise<void> {
-    const pathId = input.existingPathId;
-    const runId = input.generationRunId;
-    if (!pathId || !runId) return;
-    try {
-      await prisma.$transaction([
-        prisma.learning_paths.updateMany({
-          where: { id: pathId, activeGenerationRunId: null },
-          data: { activeGenerationRunId: runId },
-        }),
-        prisma.path_generation_runs.updateMany({
-          where: { id: runId, learningPathId: pathId, status: { not: 'processing' } },
-          data: { status: 'processing', finishedAt: null, errorCode: null, errorMessage: null, heartbeatAt: new Date() },
-        }),
-      ]);
-    } catch (error) {
-      logger.warn('[path-coordinator] 围栏复位失败（重试按原链路继续）', {
-        userId: input.userId,
-        existingPathId: pathId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
+    this.enqueuePathGeneration(PATH_ASYNC_GENERATION_JOB_TYPE, {
+      kind: 'async',
+      request: input,
+      generationRunId: input.generationRunId ?? null,
+      retryTransientOnly: false,
+      failureAction: options.failureAction ?? null,
+      context: captureBackgroundJobContext({ userId: input.userId, pathId: input.existingPathId }),
+    });
   }
 
   runGoalAsync(
     input: GoalPathRequest,
-    hooks?: {
-      onSuccess?: () => Promise<void> | void;
-      onError?: (error: unknown) => Promise<void> | void;
-    }
+    options: PathGenerationDispatchOptions = {}
   ): void {
-    if (!backgroundTaskTracker.isAccepting()) {
-      const error = new BackgroundTaskRejectedError('learning.path.goal-generation');
-      void Promise.resolve(hooks?.onError?.(error)).catch(hookError => {
-        logger.error('[path-coordinator] goal rejection hook failed', {
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: hookError instanceof Error ? hookError.message : String(hookError)
-        });
+    this.enqueuePathGeneration(PATH_GOAL_GENERATION_JOB_TYPE, {
+      kind: 'goal',
+      request: input,
+      generationRunId: input.generationRunId ?? null,
+      retryTransientOnly: true,
+      failureAction: options.failureAction ?? null,
+      context: captureBackgroundJobContext({ userId: input.userId, pathId: input.existingPathId }),
+    });
+  }
+
+  /**
+   * 入队（Phase 2.4）：进程重启后任务仍在 background_jobs 里，不再随内存丢失。
+   * 入队失败保持迁移前的 fail-open：不把异常抛回调用方，但若带 failureAction
+   * 就地收敛生成状态（对齐旧 `onError` 在 draining 时仍被调用的语义）。
+   */
+  private enqueuePathGeneration(
+    jobType: PathGenerationJobType,
+    payload: QueuedPathGenerationPayload
+  ): void {
+    void enqueuePathGenerationJob({
+      jobType,
+      payload,
+      // goal：对齐迁移前「瞬态失败延迟重试一次」；async/rebuild：失败即终态。
+      maxAttempts: payload.retryTransientOnly ? 2 : 1,
+    }).catch(async (error: unknown) => {
+      logger.error('[path-coordinator] 路径生成任务入队失败', {
+        agentId: this.id,
+        jobType,
+        kind: payload.kind,
+        userId: (payload.request as { userId?: string }).userId,
+        existingPathId: (payload.request as { existingPathId?: string }).existingPathId,
+        error: error instanceof Error ? error.message : String(error),
       });
+      const action = payload.failureAction;
+      if (!action) return;
+      try {
+        await learningService.markActiveGenerationFailed(action.pathId, error, action.runId);
+      } catch (markError) {
+        logger.error('[path-coordinator] 入队失败后收敛生成状态失败', {
+          pathId: action.pathId,
+          runId: action.runId,
+          error: markError instanceof Error ? markError.message : String(markError),
+        });
+      }
+    });
+  }
+
+  /**
+   * 后台 handler 的唯一执行入口（测试也直接调它）：还原 payload 后走与同步链路
+   * 相同的 `normalizeGoalRequest` / `generate`，不在队列层另写一套生成逻辑。
+   */
+  async executeQueuedPathGeneration(payload: QueuedPathGenerationPayload): Promise<void> {
+    if (payload.kind === 'async') {
+      const input = payload.request as PathGenerationInput;
+      const rawDeadline = (input as { deadline?: Date | string }).deadline;
+      const deadline = typeof rawDeadline === 'string' ? new Date(rawDeadline) : rawDeadline;
+      await this.generate({ ...input, deadline });
       return;
     }
-    runBackgroundTask('learning.path.goal-generation', async () => {
-      const attempt = async (): Promise<void> => {
-        const normalizedInput = await this.normalizeGoalRequest(input);
-        await this.generate(normalizedInput);
+
+    const normalized = await this.normalizeGoalRequest(payload.request as GoalPathRequest);
+    if (payload.kind === 'rebuild' && payload.replan) {
+      normalized.userProfile = normalized.userProfile || {};
+      normalized.userProfile.replan = {
+        ...(normalized.userProfile.replan || {}),
+        ...payload.replan,
       };
-      try {
-        try {
-          await attempt();
-        } catch (firstError) {
-          // 瞬态兜底重试（修复批 11-①）：executor 已把 410 归瞬态触发 composer 重试，这里
-          // 覆盖 composer 重试耗尽/未生效的情况——失败点在 skill 调用、路径记录仍在
-          // generating（未写终态），延迟一次重试是安全的；非瞬态失败不重试直接走原错误链。
-          if (!isProviderTransientPathError(firstError)) throw firstError;
-          logger.warn('[path-coordinator] 路径生成遇上游瞬态失败，延迟后重试一次', {
-            agentId: this.id,
-            userId: input.userId,
-            existingPathId: input.existingPathId,
-            delayMs: PATH_GENERATION_TRANSIENT_RETRY_DELAY_MS,
-            firstError: firstError instanceof Error ? firstError.message : String(firstError),
-          });
-          await new Promise((resolve) => setTimeout(resolve, PATH_GENERATION_TRANSIENT_RETRY_DELAY_MS));
-          await this.resetFencedGenerationRun(input);
-          await attempt();
-        }
-        await hooks?.onSuccess?.();
-      } catch (error) {
-        logger.error('[path-coordinator] normalize goal request failed', {
-          agentId: this.id,
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: error instanceof Error ? error.message : String(error)
-        });
-        try {
-          await hooks?.onError?.(error);
-        } catch (hookError) {
-          logger.error('[path-coordinator] goal error hook failed', {
-            agentId: this.id,
-            userId: input.userId,
-            existingPathId: input.existingPathId,
-            error: hookError instanceof Error ? hookError.message : String(hookError)
-          });
-        }
-        throw error;
-      }
-    }, { userId: input.userId, existingPathId: input.existingPathId });
+    }
+    await this.generate(normalized);
   }
 }
 
@@ -742,7 +674,6 @@ export default pathCoordinator;
 
 
 /** V1 形状的校内锚（与 visibleSummary 同口径，避免重复 import 命名冲突） */
-function normalizeSchoolAnchorForV1(raw: any): { textbook: string | null; examScope: string | null; schoolPace: string | null } | null {
+function normalizeSchoolAnchorForV1(raw: unknown): { textbook: string | null; examScope: string | null; schoolPace: string | null } | null {
   return normalizeSchoolAnchorShape(raw);
 }
-

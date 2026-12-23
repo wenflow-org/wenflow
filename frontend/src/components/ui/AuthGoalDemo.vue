@@ -20,29 +20,33 @@
     <div class="demo__panel">
       <div class="demo__panel-head">
         <strong>目标信息</strong>
-        <span>已收集 3 / 6</span>
+        <span>已收集 {{ doneCount }} / {{ totalCount }}</span>
       </div>
-      <div class="demo__panel-bar"><i></i></div>
+      <div
+        class="demo__panel-bar"
+        role="progressbar"
+        :aria-label="`目标信息已收集 ${doneCount} / ${totalCount}`"
+        :aria-valuenow="doneCount"
+        aria-valuemin="0"
+        :aria-valuemax="totalCount"
+      >
+        <i :style="{ '--demo-bar': progressPercent + '%' }"></i>
+      </div>
       <ul>
-        <li class="demo__field demo__field--done anim-field" style="--d: 1300ms">
-          <i class="mark mark--done">✓</i>
-          <div><small>想解决的问题</small><strong>英文论文摘要读完抓不住核心论证</strong></div>
-        </li>
-        <li class="demo__field demo__field--done anim-field" style="--d: 1900ms">
-          <i class="mark mark--done">✓</i>
-          <div><small>学习动机</small><strong>每周组会前要快速消化三篇文献</strong></div>
-        </li>
-        <li class="demo__field demo__field--done anim-field" style="--d: 2200ms">
-          <i class="mark mark--done">✓</i>
-          <div><small>背景经验</small><strong>词汇量够用，缺段落结构拆解方法</strong></div>
-        </li>
-        <li class="demo__field demo__field--asking anim-field" style="--d: 2500ms">
-          <i class="mark mark--asking"></i>
-          <div><small>期望周期</small><strong class="dim">正在聊…</strong></div>
-        </li>
-        <li class="demo__field anim-field" style="--d: 2600ms">
-          <i class="mark"></i>
-          <div><small>可用时间</small><strong class="dim">待补充</strong></div>
+        <li
+          v-for="field in fields"
+          :key="field.key"
+          class="demo__field anim-field"
+          :class="{ 'demo__field--done': field.state === 'done', 'demo__field--asking': field.state === 'asking' }"
+          :style="{ '--d': field.delay }"
+        >
+          <i v-if="field.state === 'done'" class="mark mark--done"><Check :size="10" :stroke-width="3" aria-hidden="true" /></i>
+          <i v-else-if="field.state === 'asking'" class="mark mark--asking"></i>
+          <i v-else class="mark"></i>
+          <div>
+            <small>{{ field.label }}</small>
+            <strong :class="{ dim: field.state !== 'done' }">{{ field.value }}</strong>
+          </div>
         </li>
       </ul>
     </div>
@@ -54,9 +58,25 @@
    与管理端登录（admin-redesign/Login）共用同一套——2026-10-14 用户拍板「保持用户侧一样」，
    管理端此前的自创「安全机制」三条面板（审核 #26）整层退役。
    样式自包含：宿主只负责 aside 的底色/边框/内边距。 */
+import { Check } from 'lucide-vue-next';
 import { useIsDark } from '@/composables/useIsDark';
 
 const isDark = useIsDark();
+
+/* 面板计数/进度必须从可见字段推出，禁止再手写「3 / 6」：
+   真实学情画像 GOAL_FIELD_DEFS 共 7 个槽位（想解决的问题 / 学习动机 / 背景经验 / 过往卡点 /
+   期望周期 / 可用时间 / 成功标准），认证页演示展示其中 5 项 = 3 已收集 + 1 正在聊 + 1 待补充。 */
+const fields = [
+  { key: 'real_problem', label: '想解决的问题', value: '英文论文摘要读完抓不住核心论证', state: 'done', delay: '1300ms' },
+  { key: 'motivation', label: '学习动机', value: '每周组会前要快速消化三篇文献', state: 'done', delay: '1900ms' },
+  { key: 'background_experience', label: '背景经验', value: '词汇量够用，缺段落结构拆解方法', state: 'done', delay: '2200ms' },
+  { key: 'time_horizon', label: '期望周期', value: '正在聊…', state: 'asking', delay: '2500ms' },
+  { key: 'time_per_session', label: '可用时间', value: '待补充', state: 'todo', delay: '2600ms' }
+] as const;
+
+const totalCount = fields.length;
+const doneCount = fields.filter((field) => field.state === 'done').length;
+const progressPercent = Math.round((doneCount / totalCount) * 100);
 </script>
 
 <style scoped>
@@ -81,19 +101,19 @@ const isDark = useIsDark();
   background: var(--blue);
   color: var(--wf-text-on-primary);
   padding: 9px 13px;
-  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xs) var(--wf-radius-xl);
   max-width: 88%;
 }
 .demo__msg--ai { display: flex; gap: 9px; align-items: flex-start; }
 .demo__msg--ai > div {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xs) var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xl);
   padding: 9px 12px;
 }
 .demo__msg--ai p { margin: 0; color: var(--ink); }
 .demo__avatar {
-  width: 24px; height: 24px; border-radius: var(--mk-radius-md);
+  width: 24px; height: 24px; border-radius: var(--wf-radius-md);
   background: var(--surface); border: 1px solid var(--line);
   display: grid; place-items: center; flex: 0 0 auto;
 }
@@ -102,7 +122,7 @@ const isDark = useIsDark();
 .demo__chip {
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
   border: 1px solid var(--line); background: var(--surface);
-  padding: 4px 10px; border-radius: var(--mk-radius-pill);
+  padding: 4px 10px; border-radius: var(--wf-radius-pill);
 }
 .demo__chip--on {
   color: var(--blue-deep);
@@ -113,14 +133,14 @@ const isDark = useIsDark();
 .demo__panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
+  border-radius: var(--wf-radius-lg); /* 圆角阶梯：面板 */
   padding: 13px 15px;
   display: grid; gap: 9px;
 }
 .demo__panel-head { display: flex; align-items: center; justify-content: space-between; font-size: calc(12px * var(--mk-fs-scale)); }
 .demo__panel-head span { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--blue-deep); font-variant-numeric: tabular-nums; }
-.demo__panel-bar { height: 5px; border-radius: var(--mk-radius-pill); background: var(--bar-track); overflow: hidden; }
-.demo__panel-bar i { display: block; width: 50%; height: 100%; border-radius: var(--mk-radius-pill); background: var(--blue); }
+.demo__panel-bar { height: 5px; border-radius: var(--wf-radius-pill); background: var(--bar-track); overflow: hidden; }
+ .demo__panel-bar i { display: block; width: var(--demo-bar, 0%); height: 100%; border-radius: var(--wf-radius-pill); background: var(--blue); }
 .demo__panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
 .demo__field { display: grid; grid-template-columns: 16px 1fr; gap: var(--wf-space-2); align-items: start; }
 .demo__field small { display: block; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); font-weight: 700; }
@@ -130,13 +150,13 @@ const isDark = useIsDark();
   width: 16px; height: 16px; border-radius: 50%;
   border: 2px dashed color-mix(in srgb, var(--blue) 15%, var(--line));
   display: grid; place-items: center;
-  font-size: calc(12px * var(--mk-fs-scale)); font-style: normal;
 }
+.mark > svg { display: block; }
 .mark--done { background: var(--mk-green-fill); border: 0; color: var(--wf-text-on-primary); }
 .mark--asking { border: 2px solid var(--blue); }
 .demo__field--asking {
   background: color-mix(in srgb, var(--blue) 6%, transparent);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   margin: -3px -6px;
   padding: 3px 6px;
 }
@@ -149,9 +169,11 @@ const isDark = useIsDark();
   animation-delay: var(--d, 0ms);
 }
 .anim-field {
-  opacity: 0;
-  transform: translateX(-6px);
-  animation: auth-field-in 0.45s ease forwards;
+  /* U-03：字段首帧即可见（不再 opacity:0 等 1.3–2.6s 才显形），避免登录页右栏在首屏
+     只剩「标题 + 进度条」的空白面板；仍保留轻微位移与由暗到亮的入场动画。 */
+  opacity: 1;
+  transform: none;
+  animation: auth-field-in 0.4s ease both;
   animation-delay: var(--d, 0ms);
 }
 .anim-field .mark--done {
@@ -160,18 +182,22 @@ const isDark = useIsDark();
   transform: scale(0.4);
 }
 @keyframes auth-rise { to { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes auth-field-in { to { opacity: 1; transform: translateX(0); } }
+@keyframes auth-field-in {
+  from { opacity: 0.72; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}
 @keyframes auth-pop { to { transform: scale(1); } }
 
 /* 整卡入场：上浮回正 + 进度条充能（reduced-motion 下瞬显）。
-   呼吸脉冲删除（2026-11-26 AU-02）：进度条按「已收集 3/6」充到 50% 后，
-   原 25%→50% 的 alternate 循环会让它先跳回 25% 再涨回去——装饰动画反而像进度回退。 */
+   呼吸脉冲删除（2026-11-26 AU-02）：进度条充到「已收集 3/5 = 60%」后，
+   原 alternate 循环会让它先退回再涨回去——装饰动画反而像进度回退。
+   充能终点走 --demo-bar（模板按字段计算），别再写死百分比。 */
 .demo__panel-bar i {
   animation: auth-bar-fill 1.6s cubic-bezier(0.16, 1, 0.3, 1) 0.5s both;
 }
 @keyframes auth-bar-fill {
   from { width: 0; }
-  to { width: 50%; }
+  to { width: var(--demo-bar, 0%); }
 }
 .demo__field--asking .mark--asking {
   /* 同上：限 3 次后停（走查 2026-09-27 P3） */
@@ -185,7 +211,6 @@ const isDark = useIsDark();
   .anim-msg, .anim-field, .anim-field .mark--done { animation: none; opacity: 1; transform: none; }
   .demo__panel-bar i,
   .demo__field--asking .mark--asking { animation: none; }
-  .demo__panel-bar i { width: 50%; }
 }
 
 /* ---------- 移动端 ---------- */

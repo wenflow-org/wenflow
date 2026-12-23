@@ -16,12 +16,47 @@ const md: MarkdownIt = new MarkdownIt({
 const SANITIZE_CONFIG = buildAiContentSanitizeConfig();
 
 /**
+ * R19：中文句末标点紧贴 ** 收尾、后面又紧跟汉字时，CommonMark 不把该 ** 视为右闭合
+ * （如「**问题…知道。**接下来」），星号原样露给学员。补一个空格让收尾可闭合；
+ * 只在「中文标点 + ** + 字母/数字」这一边界生效，不改其余 markdown。
+ */
+export function normalizeCjkBoldBoundary(text: string): string {
+  return text.replace(/([。！？；：」』）])\*\*(?=[\p{L}\p{N}])/gu, '$1** ');
+}
+
+/**
  * 将不可信的 AI 文本渲染为安全的 HTML 字符串（配合 v-html 使用）。
  * 输入为纯文本/markdown；输出已通过 DOMPurify 严格清洗。
  */
 export function renderAiMessageHtml(text: string | null | undefined): string {
-  const rendered = md.render(normalizePipeTables(text || ''));
+  const rendered = md.render(normalizeCjkBoldBoundary(normalizePipeTables(text || '')));
   return DOMPurify.sanitize(rendered, SANITIZE_CONFIG) as unknown as string;
+}
+
+const HTML_CACHE_LIMIT = 120;
+const HTML_CACHE_MAX_TEXT_LENGTH = 50_000;
+const htmlCache = new Map<string, string>();
+
+/**
+ * 带 LRU 缓存的 renderAiMessageHtml（管理端座舱等轮询页面用：同一批消息每轮重渲染时
+ * 避免重复跑 markdown + DOMPurify；按内容短键缓存，超长内容不缓存防止内存膨胀）。
+ */
+export function renderAiMessageHtmlCached(text: string | null | undefined): string {
+  const key = text || '';
+  if (key.length > HTML_CACHE_MAX_TEXT_LENGTH) return renderAiMessageHtml(key);
+  const hit = htmlCache.get(key);
+  if (hit !== undefined) {
+    htmlCache.delete(key);
+    htmlCache.set(key, hit);
+    return hit;
+  }
+  const html = renderAiMessageHtml(key);
+  htmlCache.set(key, html);
+  if (htmlCache.size > HTML_CACHE_LIMIT) {
+    const oldest = htmlCache.keys().next().value;
+    if (oldest !== undefined) htmlCache.delete(oldest);
+  }
+  return html;
 }
 
 const TRAILING_ASK_RE = /[?？]|(?:你来|请你|试着|答一句|说一句|写一句|写两条|挑出|压成一句|选一个|先说说|判断一下|说说看|回想一下)/;
@@ -58,7 +93,7 @@ export function highlightTrailingPromptParagraph(safeHtml: string): string {
  * 同时为多段回复末尾的提问/行动收束段打上 `.wf-turn-ask` 视觉锚点。
  */
 export function renderAiMessageHtmlWithMermaid(text: string | null | undefined): string {
-  const rendered = md.render(normalizePipeTables(text || ''));
+  const rendered = md.render(normalizeCjkBoldBoundary(normalizePipeTables(text || '')));
   const withMermaid = rendered
     .replace(/<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_m, code: string) => `<div class="mermaid">${normalizeMermaidLabels(code)}</div>`)
     .replace(/<pre><code class="hljs language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_m, code: string) => `<div class="mermaid">${normalizeMermaidLabels(code)}</div>`);

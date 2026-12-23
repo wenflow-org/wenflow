@@ -1,5 +1,6 @@
 // 目标对话管理路由（后台管理）
 import express from 'express';
+import { z } from 'zod';
 import {
   findGoalConversationsForAdmin,
   countGoalConversationsWhere,
@@ -16,8 +17,22 @@ import {
 import { generateLearningPathFromConversation } from '../../services/learning/goal-conversation.service';
 import { buildListScopeWhere, isTestAccountUser } from '../../utils/test-account';
 import { logger } from '../../utils/logger';
+import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 
 const router = express.Router();
+
+type GoalConversationListWhere = Parameters<typeof findGoalConversationsForAdmin>[0];
+type GoalConversationUpdateData = Parameters<typeof updateGoalConversation>[1];
+
+
+/** PATCH /:id：status 枚举与 handler 的 ALLOWED_STATUSES 一致（文案一致）；collectedData 原样落库。 */
+const goalConversationPatchBodySchema = z.object({
+  status: z.enum(['active', 'completed', 'cancelled', 'discarded'], {
+    error: 'status 仅支持 active / completed / cancelled / discarded'
+  }).optional(),
+  collectedData: z.unknown().optional()
+}).passthrough();
 
 /**
  * 统计口径与漏斗/KPI 一致：列表与 stats 都走 buildListScopeWhere（同一份三档解析），
@@ -29,7 +44,7 @@ const router = express.Router();
  * 获取所有目标对话列表（分页）
  * GET /api/admin/goal-conversations
  */
-router.get('/', async (req: any, res) => {
+router.get('/', async (req: express.Request, res, next) => {
   try {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.max(1, Math.min(1000, parseInt(req.query.limit as string) || 20));
@@ -43,7 +58,7 @@ router.get('/', async (req: any, res) => {
 
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: GoalConversationListWhere = {};
 
     if (status) {
       where.status = status;
@@ -57,7 +72,7 @@ router.get('/', async (req: any, res) => {
        includeTest=true 是**按 id 直查**（学习者详情打开虚拟账号的目标对话）用的逃生口，
        不是页面视角。虚拟学习者不进本页列表。 */
     if (!includeTest) {
-      where.users = scopeWhere;
+      where.users = scopeWhere as GoalConversationListWhere['users'];
     }
 
     const [conversations, total] = await Promise.all([
@@ -82,12 +97,13 @@ router.get('/', async (req: any, res) => {
         }
       }
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('获取目标对话列表失败:', error);
-    res.status(500).json({
-      success: false,
-      error: error.message || '获取对话列表失败'
-    });
+    next(new AppError('获取对话列表失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -95,29 +111,27 @@ router.get('/', async (req: any, res) => {
  * 获取单个对话详情
  * GET /api/admin/goal-conversations/:id
  */
-router.get('/:id', async (req: any, res) => {
+router.get('/:id', async (req: express.Request, res, next) => {
   try {
     const { id } = req.params;
 
     const conversation = await findGoalConversationDetail(id);
 
     if (!conversation) {
-      return res.status(404).json({
-        success: false,
-        error: '对话不存在'
-      });
+      throw new NotFoundError('对话不存在');
     }
 
     res.json({
       success: true,
       data: conversation
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('获取对话详情失败:', error);
-    res.status(500).json({
-      success: false,
-      error: error.message || '获取对话详情失败'
-    });
+    next(new AppError('获取对话详情失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -125,20 +139,17 @@ router.get('/:id', async (req: any, res) => {
  * 更新对话状态
  * PATCH /api/admin/goal-conversations/:id
  */
-router.patch('/:id', async (req: any, res) => {
+router.patch('/:id', validateBody(goalConversationPatchBodySchema), async (req: express.Request, res, next) => {
   try {
     const { id } = req.params;
     const { status, collectedData } = req.body;
 
     const ALLOWED_STATUSES = ['active', 'completed', 'cancelled', 'discarded'];
     if (status !== undefined && (typeof status !== 'string' || !ALLOWED_STATUSES.includes(status))) {
-      return res.status(400).json({
-        success: false,
-        error: { message: `status 仅支持 ${ALLOWED_STATUSES.join(' / ')}` }
-      });
+      throw new BadRequestError(`status 仅支持 ${ALLOWED_STATUSES.join(' / ')}`);
     }
 
-    const updateData: any = {};
+    const updateData: GoalConversationUpdateData = {};
     if (status) {
       updateData.status = status;
     }
@@ -152,12 +163,13 @@ router.patch('/:id', async (req: any, res) => {
       success: true,
       data: conversation
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('更新对话失败:', error);
-    res.status(500).json({
-      success: false,
-      error: error.message || '更新对话失败'
-    });
+    next(new AppError('更新对话失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -165,7 +177,7 @@ router.patch('/:id', async (req: any, res) => {
  * 删除对话
  * DELETE /api/admin/goal-conversations/:id
  */
-router.delete('/:id', async (req: any, res) => {
+router.delete('/:id', async (req: express.Request, res, next) => {
   try {
     const { id } = req.params;
 
@@ -175,12 +187,13 @@ router.delete('/:id', async (req: any, res) => {
       success: true,
       message: '对话已删除'
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('删除对话失败:', error);
-    res.status(500).json({
-      success: false,
-      error: error.message || '删除对话失败'
-    });
+    next(new AppError('删除对话失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -188,7 +201,7 @@ router.delete('/:id', async (req: any, res) => {
  * 重新生成学习路径
  * POST /api/admin/goal-conversations/:id/regenerate-path
  */
-router.post('/:id/regenerate-path', async (req: any, res) => {
+router.post('/:id/regenerate-path', async (req: express.Request, res, next) => {
   try {
     const { id } = req.params;
     
@@ -196,10 +209,7 @@ router.post('/:id/regenerate-path', async (req: any, res) => {
     const conversation = await findGoalConversationWithUser(id);
 
     if (!conversation) {
-      return res.status(404).json({
-        success: false,
-        error: '对话不存在'
-      });
+      throw new NotFoundError('对话不存在');
     }
 
     // 获取已生成的路径数量（通过查询该用户的 AI 生成路径）
@@ -225,12 +235,13 @@ router.post('/:id/regenerate-path', async (req: any, res) => {
         totalVersions: existingPathsCount + 1
       }
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('重新生成学习路径失败:', error);
-    res.status(500).json({
-      success: false,
-      error: error.message || '重新生成学习路径失败'
-    });
+    next(new AppError('重新生成学习路径失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -238,7 +249,7 @@ router.post('/:id/regenerate-path', async (req: any, res) => {
  * 获取统计信息
  * GET /api/admin/goal-conversations/stats
  */
-router.get('/stats/overview', async (req: any, res) => {
+router.get('/stats/overview', async (req: express.Request, res, next) => {
   try {
     // 口径随页头三段器联动（2026-12-05）：scope 与 GET / 同一入口解析，
     // 否则分布条/完成率与列表不同源（这正是「表里 3 行、KPI 说 60 条」的成因）。
@@ -261,7 +272,7 @@ router.get('/stats/overview', async (req: any, res) => {
     // 按日期分组统计（口径修复：新增按创建日归集；「完成」按完成时间（completedAt）
     // 归集 = 当日实际完成数，而非「当日创建、查询时点已完成」；
     // 老数据兼容：completed 状态但 completedAt 为空时用 updatedAt 兜底）
-    const dailyStats: Record<string, any> = {};
+    const dailyStats: Record<string, { total: number; active: number; completed: number; cancelled: number }> = {};
     recentConversations.forEach(conv => {
       const date = conv.createdAt.toISOString().split('T')[0];
       if (!dailyStats[date]) {
@@ -296,12 +307,13 @@ router.get('/stats/overview', async (req: any, res) => {
         }))
       }
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('获取统计信息失败:', error);
-    res.status(500).json({
-      success: false,
-      error: error.message || '获取统计信息失败'
-    });
+    next(new AppError('获取统计信息失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 

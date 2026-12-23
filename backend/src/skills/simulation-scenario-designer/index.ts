@@ -50,7 +50,11 @@ export const virtualLearnerScenarioDesignerDefinition: SkillDefinition = {
   }
 };
 
-function normalizeString(value: any): string | null {
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+function normalizeString(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   const sanitized = sanitizeGeneratedText(value);
   return sanitized || null;
@@ -67,16 +71,17 @@ function sanitizeGeneratedText(value: string): string {
     .trim();
 }
 
-function normalizeStringArray(value: any, fallback: string[] = []): string[] {
+function normalizeStringArray(value: unknown, fallback: string[] = []): string[] {
   if (!Array.isArray(value)) return fallback;
-  const next = value
+  const list = value as unknown[];
+  const next = list
     .map((item) => normalizeString(item))
     .filter((item): item is string => !!item);
   return next.length ? Array.from(new Set(next)) : fallback;
 }
 
-function isAllowedEnum<T extends string>(value: any, allowed: T[]): value is T {
-  return allowed.includes(value);
+function isAllowedEnum<T extends string>(value: unknown, allowed: readonly T[]): value is T {
+  return typeof value === 'string' && allowed.includes(value as T);
 }
 
 // 问题类型标注（core.yaml fields.goalSeed 定义）：主阻塞类型 + 复发性 + 判定依据。
@@ -102,7 +107,7 @@ export type RecurrenceType = typeof RECURRENCE_TYPES[number];
 export function normalizeRecurrence(value: unknown): RecurrenceType | null {
   const raw = normalizeString(value);
   if (raw === 'once') return 'oneoff';
-  return isAllowedEnum(raw, [...RECURRENCE_TYPES]) ? (raw as RecurrenceType) : null;
+  return isAllowedEnum(raw, RECURRENCE_TYPES) ? raw : null;
 }
 
 /** normalizeStory 里 goalSeed 的三个问题类型标注字段（均可空，非法/缺失时置 null）。 */
@@ -127,9 +132,11 @@ const EXISTING_PERSONA_ENUM_WHITELISTS: Record<string, { allowed: string[]; fall
   sourceType: { allowed: ['work', 'life', 'study', 'self_management'], fallback: 'work' },
 };
 
-function sanitizeExistingPersonaSeed(seed: any): any {
+function sanitizeExistingPersonaSeed(seed: unknown): unknown {
   if (!seed || typeof seed !== 'object') return seed;
-  const next = Array.isArray(seed) ? [...seed] : { ...seed };
+  const next: Record<string, unknown> = Array.isArray(seed)
+    ? [...seed] as unknown[] & Record<string, unknown>
+    : { ...(seed as Record<string, unknown>) };
   for (const [field, { allowed, fallback }] of Object.entries(EXISTING_PERSONA_ENUM_WHITELISTS)) {
     const value = next[field];
     if (value !== undefined && value !== null && !isAllowedEnum(value, allowed)) {
@@ -138,7 +145,7 @@ function sanitizeExistingPersonaSeed(seed: any): any {
   }
   // personalityTraits 子枚举
   if (next.personalityTraits && typeof next.personalityTraits === 'object') {
-    const traits = { ...next.personalityTraits };
+    const traits: Record<string, unknown> = { ...(next.personalityTraits as Record<string, unknown>) };
     const traitWhitelists: Record<string, { allowed: string[]; fallback: string }> = {
       verbosity: { allowed: ['terse', 'normal', 'verbose'], fallback: 'normal' },
       enthusiasm: { allowed: ['low', 'normal', 'high'], fallback: 'normal' },
@@ -158,8 +165,8 @@ function sanitizeExistingPersonaSeed(seed: any): any {
   return next;
 }
 
-function normalizeDisclosurePlan(raw: any) {
-  const data = raw && typeof raw === 'object' ? raw : {};
+function normalizeDisclosurePlan(raw: unknown) {
+  const data = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   return {
     opening: normalizeString(data.opening),
     revelationTriggers: normalizeStringArray(data.revelationTriggers),
@@ -168,43 +175,50 @@ function normalizeDisclosurePlan(raw: any) {
   };
 }
 
-function normalizeProblemKnowledge(raw: any) {
-  const data = raw && typeof raw === 'object' ? raw : {}
+function normalizeProblemKnowledge(raw: unknown) {
+  const data = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
   // D13（A/B 报告 2026-10-13）：同一概念不得同时出现在 known 与 struggle（struggle 优先，
   // 与 persona-designer 同口径）。story.problemKnowledge 会直接落库为画像的 known/struggle 列。
   const struggleConcepts = normalizeStringArray(data.struggleConcepts)
   const struggleSet = new Set(struggleConcepts)
+  const domainFamiliarity = data.domainFamiliarity;
   return {
-    domainFamiliarity: isAllowedEnum(data.domainFamiliarity, ['low', 'medium', 'high']) ? data.domainFamiliarity : null,
+    domainFamiliarity: isAllowedEnum(domainFamiliarity, ['low', 'medium', 'high']) ? domainFamiliarity : null,
     knownConcepts: normalizeStringArray(data.knownConcepts).filter((c) => !struggleSet.has(c)),
     struggleConcepts,
     selfAssessment: normalizeString(data.selfAssessment),
     hiddenGaps: normalizeStringArray(data.hiddenGaps)
-  }
+  };
 }
 
-export function normalizeStory(raw: any) {
-  const goalSeed = raw?.goalSeed && typeof raw.goalSeed === 'object' ? raw.goalSeed : {};
+export function normalizeStory(raw: unknown) {
+  const root = asRecord(raw);
+  const goalSeed = root.goalSeed && typeof root.goalSeed === 'object'
+    ? root.goalSeed as Record<string, unknown>
+    : {};
+  const sourceType = root.sourceType;
+  const goalType = goalSeed.goalType;
+  const primaryBlockType = goalSeed.primaryBlockType;
 
   return {
-    id: normalizeString(raw?.id) || undefined,
-    title: normalizeString(raw?.title),
-    sourceType: isAllowedEnum(raw?.sourceType, ['work', 'life', 'study', 'self_management']) ? raw.sourceType : null,
-    storyOutline: normalizeString(raw?.storyOutline),
-    triggerEvent: normalizeString(raw?.triggerEvent),
-    visibleOpening: normalizeString(raw?.visibleOpening),
-    hiddenDetails: normalizeStringArray(raw?.hiddenDetails),
-    misdiagnosis: normalizeString(raw?.misdiagnosis),
-    pressurePoints: normalizeStringArray(raw?.pressurePoints),
-    behaviorHooks: normalizeStringArray(raw?.behaviorHooks),
-    problemKnowledge: normalizeProblemKnowledge(raw?.problemKnowledge),
+    id: normalizeString(root.id) || undefined,
+    title: normalizeString(root.title),
+    sourceType: isAllowedEnum(sourceType, ['work', 'life', 'study', 'self_management']) ? sourceType : null,
+    storyOutline: normalizeString(root.storyOutline),
+    triggerEvent: normalizeString(root.triggerEvent),
+    visibleOpening: normalizeString(root.visibleOpening),
+    hiddenDetails: normalizeStringArray(root.hiddenDetails),
+    misdiagnosis: normalizeString(root.misdiagnosis),
+    pressurePoints: normalizeStringArray(root.pressurePoints),
+    behaviorHooks: normalizeStringArray(root.behaviorHooks),
+    problemKnowledge: normalizeProblemKnowledge(root.problemKnowledge),
     goalSeed: {
       domain: normalizeString(goalSeed.domain),
-      goalType: isAllowedEnum(goalSeed.goalType, ['problem_driven', 'foundation_building', 'project_based', 'exam_prep', 'interest_exploration']) ? goalSeed.goalType : null,
+      goalType: isAllowedEnum(goalType, ['problem_driven', 'foundation_building', 'project_based', 'exam_prep', 'interest_exploration']) ? goalType : null,
       surfaceGoal: normalizeString(goalSeed.surfaceGoal),
       realProblem: normalizeString(goalSeed.realProblem),
       // 问题类型标注：非法枚举 / 缺失一律置 null，不默认成 capability，避免把模型偏向藏起来。
-      primaryBlockType: isAllowedEnum(goalSeed.primaryBlockType, [...PRIMARY_BLOCK_TYPES]) ? goalSeed.primaryBlockType : null,
+      primaryBlockType: isAllowedEnum(primaryBlockType, PRIMARY_BLOCK_TYPES) ? primaryBlockType : null,
       recurrence: normalizeRecurrence(goalSeed.recurrence),
       blockTypeEvidence: normalizeString(goalSeed.blockTypeEvidence),
       motivation: normalizeString(goalSeed.motivation),
@@ -212,7 +226,7 @@ export function normalizeStory(raw: any) {
       constraints: normalizeStringArray(goalSeed.constraints),
       expectedOutcome: normalizeString(goalSeed.expectedOutcome)
     },
-    disclosurePlan: normalizeDisclosurePlan(raw?.disclosurePlan)
+    disclosurePlan: normalizeDisclosurePlan(root.disclosurePlan)
   };
 }
 
@@ -274,8 +288,9 @@ const SCENARIO_STAGE_AGE_RANGES = [
 const SCENARIO_NON_STUDENT_CONTEXT = /家长|妈妈|爸爸|父母|陪读|家长群|老师|教师|家教|辅导员|班主任|教资|教师编|家长会/;
 
 /** 从身份文本（nameHint/occupation/education）识别「本人是该学段的学生」（不扫 background，避免家长/教师语境误伤）。 */
-export function detectScenarioStudentStage(seed: any): '小学' | '初中' | '高中' | null {
-  const fields = [seed?.nameHint, seed?.occupation, seed?.education]
+export function detectScenarioStudentStage(seed: unknown): '小学' | '初中' | '高中' | null {
+  const root = asRecord(seed);
+  const fields = [root.nameHint, root.occupation, root.education]
     .filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
   if (!fields.length) return null;
   const idText = fields.join(' ');
@@ -294,11 +309,12 @@ export function detectScenarioStudentStage(seed: any): '小学' | '初中' | '�
 }
 
 /** 学段-年龄一致性：越界返回失败原因（供 validateScenarioOutput 重试），不夹值。 */
-export function validateScenarioStageAge(seed: any): { valid: boolean; failureReason?: string } {
-  const stage = detectScenarioStudentStage(seed);
+export function validateScenarioStageAge(seed: unknown): { valid: boolean; failureReason?: string } {
+  const root = asRecord(seed);
+  const stage = detectScenarioStudentStage(root);
   if (!stage) return { valid: true };
   const range = SCENARIO_STAGE_AGE_RANGES.find((item) => item.stage === stage)!;
-  const age = Number(seed?.age);
+  const age = Number(root.age);
   if (!Number.isFinite(age)) return { valid: true };
   if (age < range.min || age > range.max) {
     return {
@@ -309,15 +325,29 @@ export function validateScenarioStageAge(seed: any): { valid: boolean; failureRe
   return { valid: true };
 }
 
-export function normalizeScenarioOutput(raw: any) {
-  const storyRaw = raw?.story && typeof raw?.story === 'object' ? raw.story : null;
-  const personaSeed = raw?.personaSeed && typeof raw.personaSeed === 'object' ? raw.personaSeed : {};
+export function normalizeScenarioOutput(raw: unknown) {
+  const root = asRecord(raw);
+  const storyRaw = root.story && typeof root.story === 'object' ? root.story : null;
+  const personaSeed: Record<string, unknown> = root.personaSeed && typeof root.personaSeed === 'object'
+    ? root.personaSeed as Record<string, unknown>
+    : {};
 
   const normalizedStory = normalizeStory(storyRaw || {});
 
   // D13（A/B 报告 2026-10-13）：personaSeed 同一概念不得同时出现在 known 与 struggle（struggle 优先）。
   const struggleConcepts = normalizeStringArray(personaSeed.struggleConcepts);
   const struggleSet = new Set(struggleConcepts);
+  const personalityTraits = asRecord(personaSeed.personalityTraits);
+  const learningStyle = personaSeed.learningStyle;
+  const motivationType = personaSeed.motivationType;
+  const availableTime = personaSeed.availableTime;
+  const techComfort = personaSeed.techComfort;
+  const traitsVerbosity = personalityTraits.verbosity;
+  const traitsEnthusiasm = personalityTraits.enthusiasm;
+  const traitsConfusionStyle = personalityTraits.confusionStyle;
+  const traitsPatience = personalityTraits.patience;
+  const traitsQuestionStyle = personalityTraits.questionStyle;
+  const traitsEmotionalRange = personalityTraits.emotionalRange;
 
   return {
     personaSeed: {
@@ -332,10 +362,10 @@ export function normalizeScenarioOutput(raw: any) {
       background: normalizeString(personaSeed.background),
       knownConcepts: normalizeStringArray(personaSeed.knownConcepts).filter((c) => !struggleSet.has(c)),
       struggleConcepts,
-      learningStyle: isAllowedEnum(personaSeed.learningStyle, ['reading', 'watching', 'doing', 'listening']) ? personaSeed.learningStyle : null,
-      motivationType: isAllowedEnum(personaSeed.motivationType, ['career', 'interest', 'necessity', 'social']) ? personaSeed.motivationType : null,
-      availableTime: isAllowedEnum(personaSeed.availableTime, ['minimal', 'moderate', 'abundant']) ? personaSeed.availableTime : null,
-      techComfort: isAllowedEnum(personaSeed.techComfort, ['low', 'medium', 'high']) ? personaSeed.techComfort : null,
+      learningStyle: isAllowedEnum(learningStyle, ['reading', 'watching', 'doing', 'listening']) ? learningStyle : null,
+      motivationType: isAllowedEnum(motivationType, ['career', 'interest', 'necessity', 'social']) ? motivationType : null,
+      availableTime: isAllowedEnum(availableTime, ['minimal', 'moderate', 'abundant']) ? availableTime : null,
+      techComfort: isAllowedEnum(techComfort, ['low', 'medium', 'high']) ? techComfort : null,
       priorAttempts: normalizeString(personaSeed.priorAttempts) || undefined,
       corePersonality: normalizeString(personaSeed.corePersonality),
       personalityDrivers: normalizeStringArray(personaSeed.personalityDrivers),
@@ -363,22 +393,23 @@ export function normalizeScenarioOutput(raw: any) {
       // 声纹样本：与 persona-designer canonical 对齐，已有则保留。
       voiceSamples: normalizeStringArray(personaSeed.voiceSamples).slice(0, 2),
       personalityTraits: {
-        verbosity: isAllowedEnum(personaSeed.personalityTraits?.verbosity, ['terse', 'normal', 'verbose']) ? personaSeed.personalityTraits.verbosity : null,
-        enthusiasm: isAllowedEnum(personaSeed.personalityTraits?.enthusiasm, ['low', 'normal', 'high']) ? personaSeed.personalityTraits.enthusiasm : null,
-        confusionStyle: isAllowedEnum(personaSeed.personalityTraits?.confusionStyle, ['direct', 'hinting']) ? personaSeed.personalityTraits.confusionStyle : null,
-        patience: isAllowedEnum(personaSeed.personalityTraits?.patience, ['low', 'normal', 'high']) ? personaSeed.personalityTraits.patience : null,
-        questionStyle: isAllowedEnum(personaSeed.personalityTraits?.questionStyle, ['none', 'clarifying', 'challenging']) ? personaSeed.personalityTraits.questionStyle : null,
-        emotionalRange: isAllowedEnum(personaSeed.personalityTraits?.emotionalRange, ['flat', 'moderate', 'expressive']) ? personaSeed.personalityTraits.emotionalRange : null,
+        verbosity: isAllowedEnum(traitsVerbosity, ['terse', 'normal', 'verbose']) ? traitsVerbosity : null,
+        enthusiasm: isAllowedEnum(traitsEnthusiasm, ['low', 'normal', 'high']) ? traitsEnthusiasm : null,
+        confusionStyle: isAllowedEnum(traitsConfusionStyle, ['direct', 'hinting']) ? traitsConfusionStyle : null,
+        patience: isAllowedEnum(traitsPatience, ['low', 'normal', 'high']) ? traitsPatience : null,
+        questionStyle: isAllowedEnum(traitsQuestionStyle, ['none', 'clarifying', 'challenging']) ? traitsQuestionStyle : null,
+        emotionalRange: isAllowedEnum(traitsEmotionalRange, ['flat', 'moderate', 'expressive']) ? traitsEmotionalRange : null,
       },
     },
     story: normalizedStory,
-    consistencyNotes: normalizeStringArray(raw?.consistencyNotes),
+    consistencyNotes: normalizeStringArray(root.consistencyNotes),
   };
 }
 
-export function validateScenarioOutput(parsed: any): { valid: boolean; failureReason?: string } {
-  const personaSeed = parsed?.personaSeed;
-  const story = parsed?.story;
+export function validateScenarioOutput(parsed: unknown): { valid: boolean; failureReason?: string } {
+  const root = asRecord(parsed);
+  const personaSeed = root.personaSeed;
+  const story = root.story;
 
   if (!personaSeed || typeof personaSeed !== 'object') {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed is required' };
@@ -387,6 +418,9 @@ export function validateScenarioOutput(parsed: any): { valid: boolean; failureRe
   if (!story || typeof story !== 'object') {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: story is required' };
   }
+
+  const persona = personaSeed as Record<string, unknown>;
+  const storyRecord = story as Record<string, unknown>;
 
   const requiredPersonaStrings = [
     'nameHint',
@@ -402,135 +436,145 @@ export function validateScenarioOutput(parsed: any): { valid: boolean; failureRe
     'memoryRepairPattern',
     'behavioralProfileSummary',
   ];
-  const missingPersonaStrings = requiredPersonaStrings.filter((field) => !normalizeString(personaSeed[field]));
+  const missingPersonaStrings = requiredPersonaStrings.filter((field) => !normalizeString(persona[field]));
   if (missingPersonaStrings.length > 0) {
     return { valid: false, failureReason: `SCENARIO_OUTPUT_INVALID: missing personaSeed fields: ${missingPersonaStrings.join(', ')}` };
   }
 
-  if (!Number.isFinite(Number(personaSeed.age))) {
+  if (!Number.isFinite(Number(persona.age))) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.age must be a number' };
   }
 
   // P1-15：学段与年龄一致性——学生身份而 age 越出学段区间即失败重试（不夹值）
-  const stageAge = validateScenarioStageAge(personaSeed);
+  const stageAge = validateScenarioStageAge(persona);
   if (!stageAge.valid) return stageAge;
 
-  if (normalizeStringArray(personaSeed.knownConcepts).length === 0) {
+  if (normalizeStringArray(persona.knownConcepts).length === 0) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.knownConcepts must contain at least one item' };
   }
 
-  if (normalizeStringArray(personaSeed.struggleConcepts).length === 0) {
+  if (normalizeStringArray(persona.struggleConcepts).length === 0) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.struggleConcepts must contain at least one item' };
   }
 
-  if (normalizeStringArray(personaSeed.emotionalTriggers).length === 0) {
+  if (normalizeStringArray(persona.emotionalTriggers).length === 0) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.emotionalTriggers must contain at least one item' };
   }
 
-  if (normalizeStringArray(personaSeed.failurePatterns).length === 0) {
+  if (normalizeStringArray(persona.failurePatterns).length === 0) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.failurePatterns must contain at least one item' };
   }
 
-  if (!isAllowedEnum(personaSeed.learningStyle, ['reading', 'watching', 'doing', 'listening'])) {
+  if (!isAllowedEnum(persona.learningStyle, ['reading', 'watching', 'doing', 'listening'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.learningStyle is invalid' };
   }
 
-  if (!isAllowedEnum(personaSeed.motivationType, ['career', 'interest', 'necessity', 'social'])) {
+  if (!isAllowedEnum(persona.motivationType, ['career', 'interest', 'necessity', 'social'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.motivationType is invalid' };
   }
 
-  if (!isAllowedEnum(personaSeed.availableTime, ['minimal', 'moderate', 'abundant'])) {
+  if (!isAllowedEnum(persona.availableTime, ['minimal', 'moderate', 'abundant'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.availableTime is invalid' };
   }
 
-  if (!isAllowedEnum(personaSeed.techComfort, ['low', 'medium', 'high'])) {
+  if (!isAllowedEnum(persona.techComfort, ['low', 'medium', 'high'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.techComfort is invalid' };
   }
 
-  if (!personaSeed.personalityTraits || typeof personaSeed.personalityTraits !== 'object') {
+  if (!persona.personalityTraits || typeof persona.personalityTraits !== 'object') {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.personalityTraits is required' };
   }
 
-  if (!isAllowedEnum(personaSeed.personalityTraits.verbosity, ['terse', 'normal', 'verbose'])) {
+  const personalityTraits = persona.personalityTraits as Record<string, unknown>;
+  const traitsVerbosity = personalityTraits.verbosity;
+  const traitsEnthusiasm = personalityTraits.enthusiasm;
+  const traitsConfusionStyle = personalityTraits.confusionStyle;
+  const traitsPatience = personalityTraits.patience;
+  const traitsQuestionStyle = personalityTraits.questionStyle;
+  const traitsEmotionalRange = personalityTraits.emotionalRange;
+
+  if (!isAllowedEnum(traitsVerbosity, ['terse', 'normal', 'verbose'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.personalityTraits.verbosity is invalid' };
   }
 
-  if (!isAllowedEnum(personaSeed.personalityTraits.enthusiasm, ['low', 'normal', 'high'])) {
+  if (!isAllowedEnum(traitsEnthusiasm, ['low', 'normal', 'high'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.personalityTraits.enthusiasm is invalid' };
   }
 
-  if (!isAllowedEnum(personaSeed.personalityTraits.confusionStyle, ['direct', 'hinting'])) {
+  if (!isAllowedEnum(traitsConfusionStyle, ['direct', 'hinting'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.personalityTraits.confusionStyle is invalid' };
   }
 
-  if (!isAllowedEnum(personaSeed.personalityTraits.patience, ['low', 'normal', 'high'])) {
+  if (!isAllowedEnum(traitsPatience, ['low', 'normal', 'high'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.personalityTraits.patience is invalid' };
   }
 
-  if (!isAllowedEnum(personaSeed.personalityTraits.questionStyle, ['none', 'clarifying', 'challenging'])) {
+  if (!isAllowedEnum(traitsQuestionStyle, ['none', 'clarifying', 'challenging'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.personalityTraits.questionStyle is invalid' };
   }
 
-  if (!isAllowedEnum(personaSeed.personalityTraits.emotionalRange, ['flat', 'moderate', 'expressive'])) {
+  if (!isAllowedEnum(traitsEmotionalRange, ['flat', 'moderate', 'expressive'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: personaSeed.personalityTraits.emotionalRange is invalid' };
   }
 
   const requiredStoryStrings = ['title', 'storyOutline', 'triggerEvent', 'visibleOpening'];
-  const missingStoryStrings = requiredStoryStrings.filter((field) => !normalizeString(story[field]));
+  const missingStoryStrings = requiredStoryStrings.filter((field) => !normalizeString(storyRecord[field]));
   if (missingStoryStrings.length > 0) {
     return { valid: false, failureReason: `SCENARIO_OUTPUT_INVALID: missing story fields: ${missingStoryStrings.join(', ')}` };
   }
 
-  if (normalizeStringArray(story.pressurePoints).length === 0) {
+  if (normalizeStringArray(storyRecord.pressurePoints).length === 0) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: story.pressurePoints must contain at least one item' };
   }
 
-  if (normalizeStringArray(story.behaviorHooks).length === 0) {
+  if (normalizeStringArray(storyRecord.behaviorHooks).length === 0) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: story.behaviorHooks must contain at least one item' };
   }
 
-  const problemKnowledge = story.problemKnowledge;
+  const problemKnowledge = storyRecord.problemKnowledge;
   if (!problemKnowledge || typeof problemKnowledge !== 'object') {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: story.problemKnowledge is required' };
   }
 
-  if (!isAllowedEnum(problemKnowledge.domainFamiliarity, ['low', 'medium', 'high'])) {
+  const problemKnowledgeRecord = problemKnowledge as Record<string, unknown>;
+  if (!isAllowedEnum(problemKnowledgeRecord.domainFamiliarity, ['low', 'medium', 'high'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: story.problemKnowledge.domainFamiliarity is invalid' };
   }
 
-  if (normalizeStringArray(problemKnowledge.struggleConcepts).length === 0) {
+  if (normalizeStringArray(problemKnowledgeRecord.struggleConcepts).length === 0) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: story.problemKnowledge.struggleConcepts must contain at least one item' };
   }
 
-  if (!normalizeString(problemKnowledge.selfAssessment)) {
+  if (!normalizeString(problemKnowledgeRecord.selfAssessment)) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: story.problemKnowledge.selfAssessment is required' };
   }
 
-  const goalSeed = story.goalSeed;
+  const goalSeed = storyRecord.goalSeed;
   if (!goalSeed || typeof goalSeed !== 'object') {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: story.goalSeed is required' };
   }
 
+  const goalSeedRecord = goalSeed as Record<string, unknown>;
   const requiredGoalSeedStrings = ['domain', 'surfaceGoal', 'realProblem', 'motivation'];
-  const missingGoalSeedStrings = requiredGoalSeedStrings.filter((field) => !normalizeString(goalSeed[field]));
+  const missingGoalSeedStrings = requiredGoalSeedStrings.filter((field) => !normalizeString(goalSeedRecord[field]));
   if (missingGoalSeedStrings.length > 0) {
     return { valid: false, failureReason: `SCENARIO_OUTPUT_INVALID: missing story.goalSeed fields: ${missingGoalSeedStrings.join(', ')}` };
   }
 
-  if (!isAllowedEnum(goalSeed.goalType, ['problem_driven', 'foundation_building', 'project_based', 'exam_prep', 'interest_exploration'])) {
+  if (!isAllowedEnum(goalSeedRecord.goalType, ['problem_driven', 'foundation_building', 'project_based', 'exam_prep', 'interest_exploration'])) {
     return { valid: false, failureReason: 'SCENARIO_OUTPUT_INVALID: story.goalSeed.goalType is invalid' };
   }
 
   // 问题类型标注为选填：模型偶尔漏产出或给出非法枚举时只告警、不阻断造人流程；
   // 缺失/非法值由 normalizeStory 统一置 null，便于后续统计回填率。
   const missingBlockAnnotationFields: string[] = [];
-  if (!isAllowedEnum(goalSeed.primaryBlockType, [...PRIMARY_BLOCK_TYPES])) {
+  if (!isAllowedEnum(goalSeedRecord.primaryBlockType, PRIMARY_BLOCK_TYPES)) {
     missingBlockAnnotationFields.push('primaryBlockType');
   }
-  if (!normalizeRecurrence(goalSeed.recurrence)) {
+  if (!normalizeRecurrence(goalSeedRecord.recurrence)) {
     missingBlockAnnotationFields.push('recurrence');
   }
-  if (!normalizeString(goalSeed.blockTypeEvidence)) {
+  if (!normalizeString(goalSeedRecord.blockTypeEvidence)) {
     missingBlockAnnotationFields.push('blockTypeEvidence');
   }
   if (missingBlockAnnotationFields.length > 0) {
@@ -542,40 +586,82 @@ export function validateScenarioOutput(parsed: any): { valid: boolean; failureRe
   return { valid: true };
 }
 
-function summarizeScenarioInput(input: any) {
+function summarizeScenarioInput(input: unknown) {
+  const root = asRecord(input);
   return {
-    preferredDomains: Array.isArray(input?.preferredDomains) ? input.preferredDomains.slice(0, 5) : [],
-    preferredGoalTypes: Array.isArray(input?.preferredGoalTypes) ? input.preferredGoalTypes.slice(0, 5) : [],
-    preferredLevels: Array.isArray(input?.preferredLevels) ? input.preferredLevels.slice(0, 5) : [],
-    preferredMotivations: Array.isArray(input?.preferredMotivations) ? input.preferredMotivations.slice(0, 5) : [],
-    candidateDomainsCount: Array.isArray(input?.candidateDomains) ? input.candidateDomains.length : 0,
-    candidatePersonasCount: Array.isArray(input?.candidatePersonas) ? input.candidatePersonas.length : 0,
-    hasExistingPersonaSeed: !!input?.existingPersonaSeed,
-    existingStoryPoolCount: Array.isArray(input?.existingStoryPool) ? input.existingStoryPool.length : 0,
+    preferredDomains: Array.isArray(root.preferredDomains) ? (root.preferredDomains as unknown[]).slice(0, 5) : [],
+    preferredGoalTypes: Array.isArray(root.preferredGoalTypes) ? (root.preferredGoalTypes as unknown[]).slice(0, 5) : [],
+    preferredLevels: Array.isArray(root.preferredLevels) ? (root.preferredLevels as unknown[]).slice(0, 5) : [],
+    preferredMotivations: Array.isArray(root.preferredMotivations) ? (root.preferredMotivations as unknown[]).slice(0, 5) : [],
+    candidateDomainsCount: Array.isArray(root.candidateDomains) ? (root.candidateDomains as unknown[]).length : 0,
+    candidatePersonasCount: Array.isArray(root.candidatePersonas) ? (root.candidatePersonas as unknown[]).length : 0,
+    hasExistingPersonaSeed: !!root.existingPersonaSeed,
+    existingStoryPoolCount: Array.isArray(root.existingStoryPool) ? (root.existingStoryPool as unknown[]).length : 0,
   };
 }
 
-function summarizeScenarioOutput(output: any) {
+function summarizeScenarioOutput(output: unknown) {
+  const root = asRecord(output);
+  const persona = asRecord(root.personaSeed);
+  const story = asRecord(root.story);
   return {
-    personaNameHint: output?.personaSeed?.nameHint || null,
-    personaOccupation: output?.personaSeed?.occupation || null,
-    storyTitle: output?.story?.title || null,
-    consistencyNotesCount: Array.isArray(output?.consistencyNotes) ? output.consistencyNotes.length : 0,
+    personaNameHint: (persona.nameHint as string | null | undefined) || null,
+    personaOccupation: (persona.occupation as string | null | undefined) || null,
+    storyTitle: (story.title as string | null | undefined) || null,
+    consistencyNotesCount: Array.isArray(root.consistencyNotes) ? (root.consistencyNotes as unknown[]).length : 0,
   };
 }
 
-export async function virtualLearnerScenarioDesigner(input: any): Promise<SkillExecutionResult<any>> {
+export interface VirtualLearnerScenarioDesignerInput {
+  preferredDomains?: unknown;
+  preferredGoalTypes?: unknown;
+  preferredLevels?: unknown;
+  preferredMotivations?: unknown;
+  avoidDomains?: unknown;
+  candidateDomains?: unknown;
+  candidatePersonas?: unknown;
+  recentScenarioHints?: unknown;
+  existingPersonaSeed?: unknown;
+  existingStoryPool?: unknown;
+  [key: string]: unknown;
+}
+
+type NormalizedScenarioOutput = ReturnType<typeof normalizeScenarioOutput>;
+
+export interface VirtualLearnerScenarioDesignerOutput {
+  personaSeed: NormalizedScenarioOutput['personaSeed'];
+  story: NormalizedScenarioOutput['story'];
+  consistencyNotes: NormalizedScenarioOutput['consistencyNotes'];
+  runtimeEnvelope?: ReturnType<typeof mapSkillOutputEnvelope>;
+  _debug?: {
+    rawModelOutput: string;
+    extractedJson: string | null;
+    userPayload: string;
+    systemPromptVersion: number | null;
+  };
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return fallback;
+}
+
+export async function virtualLearnerScenarioDesigner(input: VirtualLearnerScenarioDesignerInput): Promise<SkillExecutionResult<VirtualLearnerScenarioDesignerOutput>> {
   try {
     logger.info('[simulation-scenario-designer] 开始生成故事', {
       inputSummary: summarizeScenarioInput(input),
     });
 
-    const result = await callPrompt<any, any>({
+    const result = await callPrompt<VirtualLearnerScenarioDesignerInput, NormalizedScenarioOutput>({
       agentId: 'skill:simulation-scenario-designer',
       defaultSystemPrompt: VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT,
       requireActivePrompt: true,
       caller: { skillId: 'simulation-scenario-designer' },
-            buildUserPayload: (payload) => ({
+      buildUserPayload: (payload) => ({
         preferredDomains: normalizeStringArray(payload?.preferredDomains),
         preferredGoalTypes: normalizeStringArray(payload?.preferredGoalTypes),
         preferredLevels: normalizeStringArray(payload?.preferredLevels),
@@ -624,17 +710,17 @@ export async function virtualLearnerScenarioDesigner(input: any): Promise<SkillE
       },
       duration: result.debug.durationMs,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[simulation-scenario-designer] 生成失败', {
       inputSummary: summarizeScenarioInput(input),
-      error: error?.message || 'Unknown error',
+      error: getErrorMessage(error, 'Unknown error'),
     });
 
     return {
       success: false,
       error: {
-        code: 'VIRTUAL_LEARNER_SCENARIO_DESIGN_FAILED',
-        message: error?.message || 'Unknown error',
+        code: 'VIRTUAL_LEARNER_SCENARIO_DESIGNER_FAILED',
+        message: getErrorMessage(error, 'Unknown error'),
       },
       duration: 0,
     };

@@ -1,0 +1,586 @@
+/* 分片来源：frontend/src/styles/mk-primitives.css（拆分前原始顺序段；Admin 共享原语（mk-primitives）） */
+/* Admin 共享原语（mk- 前缀，全局可用）。
+   设计语言源：newui/UI-分支优化设计（v3，见 doc/admin/ADMIN_VISUAL_LAYER_SPEC.md）——
+   页头/KPI/状态条/卡片/表格/描边胶囊/分布条词汇，规格取值以该 spec 为准。 */
+
+/* --mk-* token 全局定义已上移至 src/styles/main.css（:root）：保证体系 B 兼容映射、
+   admin 壳层杂项（原 admin-theme）与 Teleport 到 body 的覆盖层全局可用。本文件只保留组件类。 */
+
+/* 页面容器内边距 token（唯一来源）：基础档 = 原型 .view 的 20/20/48；
+   响应式档位只覆写这四个 token，不再逐档重写 padding 简写——
+   档位里的 padding 字面量既不单调、也让「页面留白」散成六份（设计门禁规则 9 棘轮）。
+   fill 档单列：fill 页不随页面滚动，底部呼吸位从表格可视高度里白扣。 */
+:root {
+  --mk-page-pad-t: 20px;
+  --mk-page-pad-x: 20px;
+  --mk-page-pad-b: 48px;
+  --mk-page-pad-b-fill: 20px;
+}
+
+.mk-page {
+  background: var(--mk-bg);
+  color: var(--mk-ink);
+  font-size: var(--mk-fs-body);
+  line-height: 1.65;
+  /* 左右 20px 与顶栏左右 20px 成同一条竖线；底部 48px 是滚动到底的呼吸位 */
+  padding: var(--mk-page-pad-t) var(--mk-page-pad-x) var(--mk-page-pad-b);
+  display: grid;
+  /* 区块堆叠节拍统一走 --mk-stack-gap（12px 单一档；全局密度档 2026-12-01 下线），
+     原 --mk-space-4(16) 与列表页私有栈的 12px 两套口径并存（布局细查 2026-10-03） */
+  gap: var(--mk-stack-gap);
+  align-content: start;
+  min-height: 100%;
+  /* 窄屏防横向溢出：grid 子项默认 min-width:auto 会被 nowrap 内容撑破，
+     显式约束为 0 让 .mk-status/.mk-card 在轨道内换行/压缩而不是撑出页面滚动 */
+  min-width: 0;
+}
+.mk-page > * {
+  min-width: 0;
+}
+
+/* 4K 可读栏宽（2026-12-13 真机复核）：3840 下页面通栏 3776px，固定列/四列模型行被余量
+   均摊后，时间与耗时之间隔出一整屏空白。≥3000 时整页收在 2800px 并居中——卡片、工具栏、
+   表格与模型行同一左缘，不再只收表格导致「表头通栏、表身缩在中间」。 */
+@media (min-width: 3000px) {
+  .mk-page {
+    width: 100%;
+    max-width: 2800px;
+    margin-inline: auto;
+  }
+}
+
+/* 键盘焦点可见环（无障碍底线）：覆盖按钮/输入/选择/链接；:root 级使 Teleport 到 body 的抽屉/弹窗同样生效。
+   勿在此声明 border-radius（2026-10-06 审核 §主题 6）：特异度 (0,2,0) 高于 .mk-pill/.mk-btn/.mk-input，
+   会把元素自身圆角抢写成 4px——胶囊 999→4、按钮 8→4、输入框 6→4，每次 Tab 聚焦形状都跳一下。
+   outline 本就跟随元素自身圆角，删掉即可，视觉不变。 */
+:root :focus-visible {
+  outline: 2px solid var(--wf-border-focus);
+  outline-offset: 2px;
+}
+
+/* ----- 应用式布局（列表页：右侧内容区占满视口，表格区内滚，分页器吸底） -----
+   用法：.mk-page--fill（页面容器 flex 列）+ .mk-card--fill（主卡片弹性填满）
+   + 卡片内滚动区直接子元素（表格/分组/网格）自动接管纵向滚动，
+   Pagination / mk-list-more 位于卡片尾部 → 随卡片吸底固定。 */
+.mk-page--fill {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  /* fill 布局页不随页面滚动（表格区内滚、分页器吸底），底部 48px 呼吸位无处可去，
+     只会从表格可视高度里白扣 28px → 收回到与左右同档 */
+  padding-bottom: var(--mk-page-pad-b-fill);
+}
+.mk-card--fill {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* 表单/设置为主的卡片限宽居中（对标 GitHub 设置页）：单列表单拉满通栏可读性差。
+   表格列表页保持通栏。
+   .mk-narrow 是同一策略的非卡片写法：限宽对象是 tab body 等布局容器（一个 tab 下多张卡
+   时，逐卡加 --narrow 会各自居中、列宽还对不齐，改由容器统一收敛）。 */
+.mk-card--narrow,
+.mk-narrow { max-width: 1200px; margin-inline: auto; width: 100%; }
+.mk-card--fill > .mk-table-scroll,
+.mk-card--fill > .log-body,
+.mk-card--fill > .ss-body,
+.mk-card--fill > .sk-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* fill 布局的表格滚动区底部留白（2026-12-03 走查 P2-5）：滚到顶时最后一行贴着滚动区下缘、
+   紧接着就是吸底分页条，看着像被压掉半截。留 16px 呼吸位（大于下方 12px 底部渐隐的高），
+   滚到底时渐隐只落在空白上，不裁字形。判例同 LearnerCenter .lc-tablewrap。 */
+.mk-card--fill > .mk-table-scroll { padding-bottom: var(--mk-space-4); }
+
+/* 窄屏：fill 布局退回整页滚动（2026-10-21 全 admin 走查）。
+   视口变窄后 KPI 卡会竖排成 4–6 行，把 flex 内的列表卡压到 0 高——卡头与分页器还在，
+   表格行却整块被裁剪（People / 执行日志 / Skill 列表实测卡高 191/183/2px）。
+   窄屏下让页面自身滚动、卡片按内容增高；嵌套的 fill 宿主（People 内嵌 Users、
+   运营中心内嵌各页签）同样解除高度约束，否则内层仍在 0 高窗口里自滚。 */
+@media (max-width: 900px) {
+  /* !important：宿主页（People / ApiConfig / OpsHub）与嵌入子页各自在 scoped CSS 里
+     用同特异度规则锁高度，加载顺序晚于本文件；这里必须压过它们，窄屏才不会留下
+     0 高窗口或整张卡落在可视区外。 */
+  .mk-page--fill { height: auto !important; min-height: 0 !important; overflow-y: auto !important; }
+  .mk-page--fill .mk-page--fill { flex: none !important; height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  .mk-page--fill .mk-card--fill { flex: none !important; min-height: 0 !important; }
+  .mk-card--fill > .mk-table-scroll,
+  .mk-card--fill > .log-body,
+  .mk-card--fill > .ss-body,
+  .mk-card--fill > .sk-grid { flex: none !important; min-height: 0 !important; max-height: none !important; }
+  /* 2026-11-04 390 走查：退回整页滚动后，页尾控件会停在悬浮「回到顶部」按钮下方——
+     执行日志分页器「下一页」实测与之相交 810px²，elementFromPoint 命中 .mk-backtop__icon，
+     点击被截走。给外层 fill 页留出按钮高 36 + 上下间距的底部呼吸位（64px），滚到底时
+     页尾停在按钮上方；嵌套 fill 页不担当滚动宿主（下面已放开 overflow），维持原呼吸位，
+     不叠出双重留白。 */
+  .mk-page--fill { padding-bottom: calc(var(--mk-space-8) + var(--mk-space-4)); }
+  .mk-page--fill .mk-page--fill { padding-bottom: var(--mk-page-pad-b-fill); }
+}
+
+/* ----- 状态条（每页开头一行） -----
+   例外授权：ExecLogs 终端页自建 .log-status（规格一致的本地副本，内边距略大以容纳筛选区），
+   不再回归本类，属登记在案的状态条例外形态 */
+.mk-status {
+  display: flex;
+  align-items: center;
+  gap: var(--wf-space-2);
+  padding: 9px 14px;
+  /* 高度统一：至少容纳 28px 的 .mk-status__action 按钮（控件 sm 档）。
+     此前 min-height:44 只能压住「纯文字」状态条，带按钮的条自然高 46/48，
+     导致同一条状态条「有操作按钮」与「无按钮」跨页高度不一（虚拟学习者 48 / 外挂能力 44）。 */
+  min-height: 48px;
+  /* 绝不压缩：fill 布局下列表页空间不足时，flex 子项默认会收缩到 min-height，
+     使同一条状态条在不同页高度不同（用户与学习者页曾收缩到 44.6）。 */
+  flex: none;
+  box-sizing: border-box;
+  border-radius: var(--wf-radius-xl);
+  border: 1px solid var(--mk-line);
+  background: var(--mk-surface);
+  flex-wrap: wrap;
+}
+.mk-status__dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; position: relative; }
+.mk-status--ok .mk-status__dot { background: var(--mk-green); }
+.mk-status--warn .mk-status__dot { background: var(--mk-amber); }
+.mk-status--bad .mk-status__dot { background: var(--mk-red); }
+.mk-status--muted .mk-status__dot { background: var(--mk-faint); }
+/* 结论为 warn/bad 时整条淡同色底 + 同色描边（2026-10-04 批次五用户拍板「全站统一染底」）：
+   白面状态条落在满页白卡之间，与「一切正常」无从区分，预警被读成背景。
+   配方原为总览页私有（.ov-status--warn/--bad），提为共享后各状态页（ops-hub/health-center 等）
+   的 warn/bad 状态条同样染底；字色不动，底/描边走既有语义 token（亮 #fffbeb/#fef2f2 · 暗 rgba 14%），
+   与 .pill--warn / 闭环 alert 同一套语义色。 */
+.mk-status--warn {
+  background: var(--mk-amber-bg);
+  border-color: color-mix(in srgb, var(--mk-amber) 30%, var(--mk-line));
+}
+.mk-status--bad {
+  background: var(--mk-red-bg);
+  border-color: color-mix(in srgb, var(--mk-red) 30%, var(--mk-line));
+}
+/* 状态点颜色图例：悬停显示该色含义（纯 CSS，覆盖全站 29 处状态条，无需逐页改标记）
+   2026-09-24 桌面端验收：原来只有 `.mk-status__dot:hover` 一个触发点——点是 8px 的装饰元素，
+   键盘用户永远看不到图例。触发面扩到整条状态条，并补 :focus-within（键盘 Tab 进条内
+   动作按钮时同样显示）。图例语义本由 __meta 文本承载，这里只补可达性。 */
+.mk-status__dot::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  transform: translateX(-50%) translateY(2px);
+  padding: 3px 8px;
+  border-radius: var(--wf-radius-sm);
+  /* 2026-12-13 对比度复核：原先用 --mk-ink 当底，暗色下 ink 翻成浅色、白字变成 1.11:1。
+     tooltip 在两种主题下都应是深色气泡，走与 toast 同一对「固定深底 + 浅字」token。 */
+  background: var(--mk-toast-bg, #1a2a44);
+  color: var(--mk-toast-fg, #ffffff);
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  z-index: 70;
+}
+.mk-status__dot:hover::after,
+.mk-status:hover .mk-status__dot::after,
+.mk-status:focus-within .mk-status__dot::after { opacity: 1; transform: translateX(-50%); }
+.mk-status--ok .mk-status__dot::after { content: '正常'; }
+.mk-status--warn .mk-status__dot::after { content: '需关注'; }
+.mk-status--bad .mk-status__dot::after { content: '异常'; }
+.mk-status--muted .mk-status__dot::after { content: '暂无数据'; }
+.mk-status__title { font-weight: 700; font-size: var(--mk-fs-emphasis); color: var(--mk-ink); }
+.mk-status__sep { width: 1px; height: 13px; background: var(--mk-line); }
+.mk-status__meta { color: var(--mk-muted); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-status__action {
+  margin-left: auto;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--wf-radius-sm);
+  border: 1px solid var(--mk-line);
+  background: var(--mk-surface);
+  color: var(--mk-blue-text);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
+}
+.mk-status__action:hover { border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
+.mk-status__action--primary { background: var(--mk-blue); border-color: var(--mk-blue); color: var(--mk-on-fill); }
+.mk-status__actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.mk-status__actions .mk-status__action { margin-left: 0; }
+/* 状态条可点击计数锚点（P0-3 页头统一：需关注/失败节点等计数可点击筛选；
+   LearnerCenter.lc-count-link / Skills 共用，全局化避免每页复制） */
+.mk-status__meta-link {
+  border: 0; background: transparent;
+  /* 热区：原来 padding:0，盒子就是文字行高（17px 上下）——低于 24px 鼠标可点下限。
+     改成与其 hover 态同一套 padding/margin 负补偿，视觉位置不变、热区到 ~25px */
+  padding: 4px 6px; margin: -4px -6px;
+  font: inherit; font-size: var(--mk-fs-micro); font-weight: 700;
+  color: var(--mk-muted); cursor: pointer;
+  border-radius: var(--wf-radius-sm);
+  transition: color 0.12s ease, background 0.12s ease;
+}
+.mk-status__meta-link:hover { color: var(--mk-blue-text); background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
+.mk-status__meta-link--on { color: var(--mk-meta-link-on-fg); background: var(--mk-meta-link-on-bg); }
+/* 暗色等价色：原为 LearnerCenter 页面私有补丁，收敛为全局。
+   其余 5 处计数锚点此前无暗色覆盖 → rgba(47,106,224,.08) 落在深底上几乎不可见。 */
+html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 239, 0.14); }
+/* 状态条 meta 语义着色（成功率红/琥珀等；Orchestrator 曾页面私有，全局化） */
+.mk-status__meta--bad { color: var(--mk-red, #dc2626); font-weight: 700; }
+.mk-status__meta--warn { color: var(--mk-amber, #d97706); font-weight: 700; }
+.mk-status__meta--ok { color: var(--mk-green, #16a34a); font-weight: 700; }
+/* 状态条内的「筛选生效中」徽章 + 清除按钮（原 ExecLogs 页内私有，收敛为全局：
+   结构上它们是 .mk-status 的组成部分，任何带筛选的页头都会需要）。 */
+.mk-status__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wf-space-1);
+  padding: 3px 8px;
+  border-radius: var(--wf-radius-sm);
+  background: var(--mk-red-bg);
+  color: var(--mk-red);
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+}
+.mk-status__clear {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: var(--mk-fs-body);
+  padding: 0 2px;
+}
+/* 状态条内的作用域开关（含虚拟学习者 / 仅真实 …）：口径开关属于页级读法而非表格筛选，
+   单独放在表格卡头会读成「表格控件」。视觉同 .mk-status__meta，热区抬到控件档。
+   与 .mk-status__actions 同处右侧集群（两者都 margin-left:auto 会各分走一半余量）。 */
+.mk-status__scope {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wf-space-1);
+  padding: 4px 6px;
+  border-radius: var(--wf-radius-sm);
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mk-status__scope:hover { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
+.mk-status__scope input { accent-color: var(--mk-blue); }
+
+/* ----- 页头 KPI 区（MkKpi 卡栅格）-----
+   页级关键数字的单一形态：标签 + 数值 + 副行，等宽卡横向铺开。
+   与总览 .brief-kpis / 健康中心 .hc-summary / 成本分析 .tc-overview 同形，
+   那三处是页面私有栅格，本类收敛为共享容器，新页不再各写一份 repeat(N,1fr)。
+   列数不写死：按最小卡宽自动降列（4K 一行 5 张、窄屏两三张），免逐档媒体查询。
+   flex: none —— 列表页 .mk-page--fill 是 flex 列，KPI 区被压缩会把数字挤扁
+   （.mk-status 同样原因显式 flex: none）。 */
+.mk-kpi-grid {
+  /* flex 填满（2026-10-03 用户拍板「内容区必须随视口流式」）：N 张卡永远铺满整行，
+     不留空轨——grid auto-fit/固定列数在「卡数 < 轨数」时右侧必然空白（4K 实测 4/6 轨）。
+     基准 180px 只决定换行点（5 卡带在 1280 内容宽 ~996 仍单行）；宽屏由 flex-grow 均摊。 */
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wf-space-3);
+  flex: none;
+}
+.mk-kpi-grid > * { flex: 1 1 180px; min-width: 0; }
+
+/* 手机端 KPI 两列（2026-11-26 管理端手机走查 AM-06）：180px 基准在 390 内容宽下
+   只能一列，5 张卡吃掉约 55% 首屏（teaching-sessions 实测表格第一行到 y≈812）。
+   两列仍可读（learner-state 已用 42% / 2% 的 2 列形态自证）；奇数张时末张靠 flex-grow
+   铺满整行，不留半格空洞。 */
+@media (max-width: 1023.98px) {
+  .mk-kpi-grid > * { flex-basis: calc(50% - var(--mk-space-4) / 2); }
+}
+
+/* ----- 卡片 -----
+   面是平的：0 阴影 + 1px 发丝线。elevation 只有三档——面=平、悬浮条=shadow-sm、
+   弹层=shadow-pop。此前卡片边框+阴影叠加，暗色下阴影不可见、亮色靠阴影撑质感，
+   明暗两套皮肤各自生长，是"每页各像各的"的主要来源。
+
+   材质铁律（2026-12-03 全站收口）：
+   1. 页面主区静态卡片 / KPI 格 / 按钮零投影，只用 1px 细线定边界；
+      仅下拉、弹窗、抽屉等跨层浮窗保留投影。
+   2. 白卡内禁止大面积灰底铺块；分区用 1px 极浅线或白底细线框。
+   3. 浅色底纹只留给状态胶囊与表格 / 菜单 hover。
+   4. 画布与卡片只保留一层反差，不再出现「灰页 → 白卡 → 灰子块」三层套娃。 */
+.mk-card {
+  border: 1px solid var(--mk-card-line);
+  border-radius: var(--wf-radius-xl);
+  background: var(--mk-surface);
+  box-shadow: none;
+  /* overflow: clip（而非 hidden）：同样裁圆角溢出，但不产生滚动容器，
+     卡内 sticky 表头/操作条才能相对视口吸顶（滚动修复 #1/#9 依赖） */
+  overflow: clip;
+}
+/* ----- 实体头（mk-entity：详情页身份区唯一原语）-----
+   取代三份页面私有实现（`.ld-head` LearnerDetail / `.ud-head` UserDetail / `.vp-top` VirtualProfile）。
+   形态：返回行 + 身份行（头像 + 名字/徽章 + 副行 + 主操作）；页头统计（MkKpi）/分区 tab 追加在其后。
+
+   结构（类级原语，与 .mk-card/.mk-status 同族；页面直接写类）：
+     <header class="mk-entity [--flat]">
+       <button class="mk-back">← 返回</button>
+       <div class="mk-entity__main">
+         <span class="mk-entity__avatar [--user|--learner|--round]">首字</span>
+         <div class="mk-entity__id">
+           <div class="mk-entity__name-row">
+             <h1 class="mk-entity__name [--lg]">名字</h1>
+             <span class="mk-entity__badges">…</span>
+           </div>
+           <span class="mk-entity__sub">邮箱 · 角色 · 加入 …</span>
+         </div>
+         <div class="mk-entity__actions">…mk-status__action…</div>
+       </div>
+     </header>
+
+   T2 硬约束 1：详情页头一律走这里，不再新增页面私有的 head/id/name/avatar/sub/actions 类。 */
+.mk-entity {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--wf-radius-xl);
+  background: var(--mk-surface);
+}
+/* 无卡片形态：头部与页面同平面（用于本身已有页面留白的详情页） */
+.mk-entity--flat { gap: 4px; padding: 0; border: 0; background: none; }
+
+.mk-entity__main { display: flex; align-items: center; gap: var(--wf-space-3); min-width: 0; }
+.mk-entity__avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--wf-radius-xl);
+  color: var(--mk-on-fill);
+  display: grid;
+  place-content: center;
+  font-size: var(--mk-fs-18);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+/* 头像底色（批次 D，2026-10-02：由 135deg 渐变改为平涂）
+   两者都是**语义识别色**，不是装饰：
+     user    = 原绿→青渐变（--mk-entity-avatar-user-from/to 两枚端色）
+     learner = 原蓝→紫渐变
+   渐变在 28px 的圆头像上两端色几乎混不出来，却让「这里的颜色有含义」
+   读起来像「这里的颜色好看」。改为平涂后仍一眼可辨。
+   注：--mk-entity-avatar-user-from（渐变起端）已随死令牌清理删除（main.css）。
+   learner 底色走 *-fill 实心族（--mk-violet-fill #7c3aed，白字 5.70:1）而非 --mk-purple：
+   2026-10-15 实测 --mk-purple 在暗色档被提亮为 #a78bfa（供文字用），当背景白字只剩 2.72:1，
+   低于图形下限 3:1。本规则此前是死代码，接通虚拟学习者详情页后才暴露。 */
+.mk-entity__avatar--user { background: var(--mk-entity-avatar-user-to); }
+.mk-entity__avatar--learner { background: var(--mk-violet-fill); }
+/* 圆形头像（虚拟学习者用）：形状修饰；底色自 2026-10-15 起随语义（--learner 紫），
+   不再由页面按名称哈希给（撤「身份哈希八色」私造设计，与列表 MkCellAvatar 同语义） */
+.mk-entity__avatar--round { border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
+
+.mk-entity__id { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.mk-entity__name-row { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; flex: 1; }
+.mk-entity__name { margin: 0; font-size: var(--mk-fs-18); line-height: 1.4; }
+.mk-entity__name--lg { font-size: var(--mk-fs-20); letter-spacing: -0.02em; line-height: 1.25; }
+.mk-entity__badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mk-entity__sub { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.mk-entity__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; flex-shrink: 0; }
+
+/* ----- 区块（mk-section：标题 + 结论 + 明细）-----
+   T2 硬约束 2「结论与细节分层」的载体：**结论行常驻可见**（一句话、加粗），明细收进 <details>。
+
+   用法：
+     <section class="mk-card">
+       <div class="mk-section__head">                        ← 非折叠头
+         <h4 class="mk-section__title">标签</h4>
+         <span class="mk-card__meta">…</span>
+       </div>
+       <p class="mk-section__conclusion">一句话结论</p>         ← 与折叠无关，始终可见
+       <details>
+         <summary class="mk-card__head mk-section__summary">   ← 折叠头（可与 mk-card__head 同用）
+           <h3 class="mk-card__title">明细</h3><span class="mk-card__meta">…</span>
+         </summary>
+         <div class="…页面的正文容器…">…</div>
+       </details>
+     </section>
+
+   注：容器直接复用 `mk-card`，本原语**没有**裸 `.mk-section` 容器类（只提供"头/结论/折叠头"三部分）；
+   折叠头的排版与 `mk-card__head` 同用时归后者（见下面的 :not() 写法）。
+
+   收敛来源：`hc-details__summary` / `fdp__box-summary` / `orch-fold__summary` / `frt__legend-summary`
+   四份各自实现「隐藏默认三角 + ▸/▾ 指示 + pointer/hover」，以及 `msk__sec-head` / `sdp-sec-head`
+   两族同形的区块头。**区块正文不在此列**：正文各页结构不同（引导段落 / 图例分组 / 子组件），
+   属于页面内容，保持页面私有。 */
+.mk-section__head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
+/* 区块头标题：类形式给新代码用；元素选择器让既有 <h4> 标记不必改动即可收敛 */
+.mk-section__head h4,
+.mk-section__title {
+  margin: 0;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  /* 2026-12-13 字体复核：原 0.06em 是英文小标题（eyebrow）的跟踪值，本站这几处
+     （「服务 / 密钥与地址 / 运行指标 / 依赖与发布」）全是中文，0.06em 把汉字拉散、
+     与同屏其它 13px 文字对不齐。收到 0.02em（与表头同档），中文不再「飘」，
+     以后真出现英文小标题也仍有轻微 tracking。uppercase 对中文无影响，保留。 */
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--mk-faint);
+}
+/* 折叠头。与 .mk-card__head 同用时，排版（padding/字号/颜色）交给后者 ——
+   用 :not() 显式表达，不依赖本段与 .mk-card__head 的源码先后顺序。 */
+.mk-section__summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.mk-section__summary::-webkit-details-marker { display: none; }
+.mk-section__summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--mk-blue-text);
+  transition: transform 0.16s ease;
+}
+details[open] > .mk-section__summary::before { transform: rotate(90deg); }
+/* 独立使用（不与 mk-card__head 同用）时的缺省排版 */
+.mk-section__summary:not(.mk-card__head) {
+  padding: 10px 14px;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  color: var(--mk-ink);
+  transition: color 0.14s ease;
+}
+.mk-section__summary:not(.mk-card__head):hover { color: var(--mk-blue-text); }
+/* 弱化档：次级折叠头（原 orch/frt 的 muted 基调） */
+.mk-section__summary--muted:not(.mk-card__head) { color: var(--mk-muted); }
+/* 结论行：一句话，加粗，常驻可见 */
+.mk-section__conclusion {
+  margin: 0;
+  padding: 2px 14px 10px;
+  font-size: var(--mk-fs-body);
+  font-weight: 700;
+  color: var(--mk-ink);
+}
+.mk-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  /* 12px 16px / gap 8 = 原型 .card__head（原 11px 16px / gap 10 是随手值） */
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--mk-line);
+  /* 单行工具条（2026-10-27 表头复核）：此前 flex-wrap: wrap 时，筛选多的页（用户 /
+     审计日志）右组被挤到第二行左边缘，右边空一大片（实测卡头 97px vs 其他页 57px）。
+     现在右组恒在同一行贴右，左组自己内部折行（.mk-filter 自带 flex-wrap）。
+     窄屏（≤900）恢复折行，否则右组会被左组挤没。 */
+  flex-wrap: nowrap;
+}
+/* 左组折成两行时（用户 / 审计日志在 1280 有 7 枚 chip），右组不跟着垂直居中——
+   居中会让它悬在两行 chip 的中缝（实测搜索框 y=169，上行 chip 132、下行 180），
+   读起来像第三个孤岛。改为与第一行 chip 同一基线，折下来的 chip 在它下面继续排。 */
+.mk-card__head:has(> .mk-filter) { align-items: flex-start; }
+@media (max-width: 900px) {
+  .mk-card__head { flex-wrap: wrap; }
+}
+/* ----- 列表卡头统一语法（2026-10-05 教学组六页同一槽位序，判例=教学会话；
+        2026-10-15 用户拍板「列表统一设计，搜索放右侧」——搜索由左组移到右组首位）-----
+   左组（.mk-filter，吃剩余宽度）：快筛 chips → 清除筛选（仅筛选激活时）；
+   右组（.mk-card__head-right，贴右缘）：搜索框 → 页级动作（如 全部重算）→ 列(MkCols) →
+   筛选(.mk-adv，仅当存在放不进主栏的次级筛选；2026-10-19 用户令全站统一叫「筛选」，原「高级筛选」) → 计数 meta(仅当说独有事实：
+   筛选态行数差 / 窗口截断口径；与分页器「共 N 条」复读的不渲染)。
+   纪律：搜索一律行内不藏弹层；chips 计数只留「别处没有的」（总数归分页器、
+   构成计数归分布条）；没有的槽位不硬造（目标对话/学习路径的状态快筛已由
+   贴表分布条承载，不再放 chips）。整行放不下时 flex-wrap 兜底折行。 */
+/* 头内成组：标题（首个元素）独占剩余宽度、其后元素紧凑成组贴右。
+   单靠 space-between 时，尾部元素≥2 个、或折叠头用 ::before 插入的 ▸ 标记（它也是一个
+   flex item）都会参与均分，把标题推到卡片中间、其余元素等距散开——实测 1920 下健康中心
+   「健康检查」标题落在 x=774（卡左内边距仅 273）、「13 项」悬在 x=1317、
+   「完成度分布」因文案更短又落到 x=1009（2026-09-29 走查：位置哪里的都有）。
+   首个元素吃掉全部剩余空间后，尾部元素自然贴右且彼此只隔 gap；
+   页面在尾部元素上写的 margin-left:auto 变成空操作（无剩余空间可分），无需逐页清理。 */
+.mk-card__head > :first-child { flex: 1 1 auto; min-width: 0; }
+/* 无标题的纯工具栏卡头（如成就解锁记录：头内只有右组）：首个子元素就是 .mk-card__head-right
+   时不能被上面的 flex:1 拉伸——否则右组吃满整行、内部搜索/控件退成左对齐（内容贴左，
+   与「右组贴右缘」的语义相反）。改为不伸张 + margin-left:auto 顶到右缘。 */
+.mk-card__head > .mk-card__head-right:first-child { flex: 0 0 auto; margin-left: auto; }
+/* 卡题 13px / 600（2026-12-03 四档排版）：与表格主行、正文同档，层级靠位置与 600。
+   原 15px / 700 让卡题比行内读数大两档，整页「大大小小」。 */
+.mk-card__title { margin: 0; font-size: var(--mk-admin-fs-body); font-weight: 600; }
+.mk-card__meta { color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); }
+/* 卡内小字注解（图表/排行无数据时的说明行）。
+   此前 TokenCost.vue 4 处使用但全局零定义，渲染成无样式裸 <p>（视觉审计 附 A #7）。 */
+.mk-card__note { margin: 0; padding: 8px 2px; color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); }
+.mk-card__head-right { display: flex; align-items: center; gap: var(--wf-space-2); flex-shrink: 0; margin-left: auto; }
+/* 2026-11-04 390 宽走查：右组 flex-shrink:0 且自身不折行，控件多的页（Skill 目录的
+   归属/窗口/排序/方向）整组宽于卡头，溢出卡右缘后被 .mk-card 的 overflow:clip 裁掉——
+   移动端那几个筛选点不到。窄屏放开收缩 + 组内折行（右对齐），宽屏仍是同一行恒贴右；
+   与上面 ≤900 的卡头折行同一档，两处一起才凑成窄屏两行工具条。 */
+@media (max-width: 900px) {
+  .mk-card__head > .mk-card__head-right,
+  .mk-card__head > .mk-card__head-right:first-child {
+    flex: 0 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+/* 手机（≤560）卡头右组：搜索独占一行，其余控件另起一行从左排。
+   右对齐折行在 390 宽把 Skill 目录折成「搜索框 + 孤悬右缘的『排序』二字 / 下拉 + 方向钮」，
+   标签和它说明的下拉被拆到两行（2026-12-03 多分辨率走查 P2-4）。
+   field-sizing 收回 fixed：搜索框在宽屏按占位文本自适应，独占一行后必须吃满整行。 */
+@media (max-width: 560px) {
+  .mk-card__head > .mk-card__head-right { justify-content: flex-start; }
+  .mk-card__head-right .mk-search { flex: 1 1 100%; min-width: 0; }
+  .mk-card__head-right .mk-search > .mk-filter__input {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    field-sizing: fixed;
+  }
+}
+/* 卡头右组的主操作按钮与筛选控件（输入框/下拉/pills）同高：
+   原来按钮 34.8px、输入框 41px，同一条工具栏高矮不齐；stretch 到行高即与最高控件齐平。 */
+.mk-card__head-right .mk-btn { align-self: stretch; }
+/* 卡片脚注条：左侧 meta + 右侧操作（原 VirtualProfile 页内私有，收敛为全局） */
+.mk-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--mk-card-foot-line);
+  background: var(--mk-card-foot-bg);
+}
+.mk-card__foot .mk-card__meta { margin-right: auto; }
+
+/* ----- 表格 ----- */
+.mk-table { width: 100%; border-collapse: collapse; }
+.mk-table th {
+  text-align: left;
+  /* 10×16 标准档，改引 --mk-list-* 列表尺度（2026-12-03）：表头/行/内衬此前是
+     各层级散落的字面量，同一宽度下不同页会出现 10/12/13/14 四种纵衬与 16/19/20 三种横衬。
+     现在唯一来源是 main.css 的 :root 列表令牌，2800 档只覆写令牌值。 */
+  padding: var(--mk-list-head-py) var(--mk-list-cell-x);
+  font-size: var(--mk-admin-fs-aux);
+  /* 原型 .tbl thead th：白面（surface）、faint 灰、700、.02em——表头只靠底线分层，
+     不自带底色（原 #fafbfc 近白底 + muted 600 是中间态，2026-10-01 代码审计对齐）。
+     2026-12-03 四档排版：表头回落到 12px / 500 / 深灰，不再比行内读数更黑更粗。
+     2026-12-13 字体复核：500 在本站 CJK 字体栈里并不存在——Windows 落到微软雅黑
+     （只有 400 / 700 两面），500 被解析成 400，12px 表头于是和行内读数一样细，
+     用户反复反馈「字体很细不好分辨」。改回 600（雅黑上即 700），表头重新成为
+     扫描锚点；字号与颜色不动，仍不比行内读数更黑。 */
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--mk-muted);
+  background: var(--mk-table-head-bg);
+  border-bottom: 1px solid var(--mk-line);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.12s, color 0.12s;
+}

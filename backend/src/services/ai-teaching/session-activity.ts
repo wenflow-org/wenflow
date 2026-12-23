@@ -22,6 +22,8 @@ export interface ActiveSessionSource {
   startTime: Date;
   messageCount: number;
   lastActiveAt: Date | null;
+  /** 2026-12-21 R11：教学会话生命周期状态，原样透出给前端做统一展示（activity 不是状态） */
+  status: string;
   /** 2026-11-04：已超时结束的课带 endTime（进行中/暂停为 null），用于不把「已结束」读成「进行中」 */
   endTime?: Date | null;
 }
@@ -50,6 +52,9 @@ export function projectActiveSession(s: ActiveSessionSource, now: number = Date.
     startTime: s.startTime,
     messageCount: s.messageCount,
     lastActiveAt: s.lastActiveAt,
+    // R11：状态是 status 的权威值；activity 只是「最近活跃是否在恢复窗口内」的活跃度分档，
+    // 不能拿来当状态标签（paused 近 48h 内曾因此被说成「进行中」、timeout 被说成「空闲中」）。
+    status: s.status,
     // 2026-11-04：endTime 非空 = 已超时结束（timeout 行必然带 endTime），这类课即便 lastActiveAt
     // 还落在 48h 恢复窗口内也不能标「进行中」——旧口径只按时间分区，把一批已中断的旧课列进了
     // 通知面板「课堂进行中」，与顶部「上次那节是超时中断」互相矛盾。课仍可恢复，故归「空闲中」，不隐藏。

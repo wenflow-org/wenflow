@@ -7,7 +7,7 @@ jest.mock('../../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({ execute: executeMock })
 }))
 
-jest.mock('../../../services/agentConfig.service', () => ({
+jest.mock('../../../services/agents/agent-config.service', () => ({
   agentConfigService: { getActivePrompt: getActivePromptMock }
 }))
 
@@ -17,7 +17,7 @@ jest.mock('../../../services/prompt-composer', () => ({
   getRoutingSnapshotHash: jest.fn(async () => 'test-routing-hash'),
 }))
 
-jest.mock('../../../services/telemetry-writer.service', () => ({
+jest.mock('../../../services/metrics/telemetry-writer.service', () => ({
   telemetryWriter: {
     createPromptCall: jest.fn().mockResolvedValue(true),
   },
@@ -41,7 +41,7 @@ describe('Goal Conversation retry budget', () => {
 
     const result = await runWithContext({ retryBudget }, () => goalConversationAgentHandler(
       { goal: '学习 TypeScript', metadata: {} },
-      { userId: 'user-1', conversationHistory: [] } as any,
+      { userId: 'user-1', conversationHistory: [] },
       { maxFormatRetries: 2, systemPromptOverride: '测试提示词' }
     ))
 

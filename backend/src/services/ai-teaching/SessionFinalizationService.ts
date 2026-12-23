@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import prisma from '../../config/database';
 import learningService from '../learning/learning.service';
 import aiTeachingCoordinator from './AITeachingCoordinator';
 import { classifyFinalizationError } from './FinalizationErrors';
@@ -12,7 +13,7 @@ import {
   type TeachingSessionRecord
 } from './TeachingSessionRepository';
 import { logger } from '../../utils/logger';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
 // 课内温故回写抽到叶子模块（避免本服务 ↔ AITeachingCoordinator 成环，18 号报告 N10）
 import { applyWarmupExtractionForSession, enqueueReviewCompletedEvent } from './warmup-writeback';
@@ -20,10 +21,39 @@ import { applyWarmupExtractionForSession, enqueueReviewCompletedEvent } from './
 import { isAbnormalSessionClosure } from './teaching-session-lifecycle';
 import { recordDistressAbandonEvidence } from '../learner/distress-signal';
 import { evaluateSessionClosable } from './teaching-closure';
+import { evaluateLessonContractGate } from './lesson-contract';
 import { computeEffectiveDurationMinutes, hasLearnerTurn } from './teaching-session-views';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
 import { validateTaskTerminalConsistency } from './terminal-consistency';
+
+/** 开放课堂状态（与 open-session-clearance 同口径）：还有这些会话时任务不能复位。 */
+const OPEN_TEACHING_STATUSES = ['initializing', 'active', 'paused', 'timeout', 'finalizing'] as const;
+
+/**
+ * end_only 收尾后把「化石 in_progress」复位为 todo（2026-12-12 破坏性流程走查）。
+ *
+ * 提前结束（不计完成）与超时收尾都会让会话终态化，但任务仍停在 in_progress：
+ * 路径页继续显示「继续学习」，整条重建把它当「当前任务尚未结束」永久拦截，
+ * 而界面上又没有「暂停/放弃当前任务」入口——学员被卡死在无法完成、无法重排的死路里。
+ * 复位只动 in_progress，不碰 completed；会话与学习痕迹全部保留。
+ */
+async function resetTaskAfterEndOnly(taskId?: string | null, userId?: string | null): Promise<void> {
+  if (!taskId || !userId) return;
+  try {
+    const openLeft = await prisma.teaching_sessions.count({
+      where: { taskId, userId, status: { in: [...OPEN_TEACHING_STATUSES] } }
+    });
+    if (openLeft > 0) return;
+    await prisma.subtasks.updateMany({
+      where: { id: taskId, userId, status: 'in_progress' },
+      data: { status: 'todo', updatedAt: new Date() }
+    });
+  } catch (error) {
+    // 复位失败不影响课堂结算本身；下一次进入/重排仍会暴露缺口
+    logger.warn('[SessionFinalization] end_only 后复位任务失败（不影响结算）', { taskId, error });
+  }
+}
 
 export interface FinalizeSessionInput {
   sessionId: string;
@@ -40,6 +70,15 @@ export interface FinalizeSessionInput {
    */
   confirmOpenQuestion?: boolean;
 }
+
+/**
+ * 收束后的学习者投影状态（2026-12-16，投影状态口径修复）。
+ * - not_started：会话尚未 completed（含 abandoned 等终态），本来就不会产生完成投影；
+ * - pending：会话已 completed，但完成事件尚未被学习者投影消费者落库；
+ * - completed：learner_evidence 已有该会话的完成事件行（证据投影与 learner_projections 在同一事务写入）。
+ * 注意：仅表示「投影是否已落库」，不表示 LLM 增强等异步扩展步骤是否完成。
+ */
+export type FinalizationProjectionStatus = 'not_started' | 'pending' | 'completed';
 
 function finalizationState(session: TeachingSessionRecord): SessionFinalizationState | null {
   const stored = getSessionFinalizationState(session.teachingState);
@@ -156,39 +195,27 @@ export type { WarmupReviewItem } from './warmup-writeback';
 export class SessionFinalizationService {
   async finalize(input: FinalizeSessionInput) {
     const session = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
-    // 课堂契约门（2026-11-19）：完成结算不能绕过契约——模型/前端/手动点击都必须等
-    // 「核心 KC 有证据 + 独立证据达标 + 回合数够」。退出（end_only）与复习课不走此门。
-    const contractArtifacts = parseSessionArtifacts(session.teachingState);
-    const contract = contractArtifacts.lessonContract as { coreKcs?: unknown[] } | undefined;
-    if (
-      input.action === 'complete_task'
-      && session.mode !== 'review'
-      && Array.isArray(contract?.coreKcs)
-      && contract.coreKcs.length > 0
-      && process.env.LESSON_CONTRACT_ENFORCE !== '0'
-    ) {
-      const report = contractArtifacts.lessonReport as { met?: boolean; reasons?: string[] } | undefined;
-      if (!report || report.met !== true) {
-        const error = new Error(
-          `本课还有契约目标未达成：${report?.reasons?.join('；') || '尚无课堂证据'}。可以继续作答/检查点，或选择「结束学习（不计入完成）」。`,
-        );
-        (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
-        (error as { status?: number }).status = 409;
-        throw error;
-      }
-    }
+    // 2026-12-18（用户口径，真实课堂走查）：契约 met 只做报告，不再作为完成结算的硬门。
+    // 证据是否“够”属于语义判断；用代码再判一次会让 close 后缺一个 KC 的课永远无法下课
+    // （dialogue 无题卡/终检，尤其没有补救路径）。complete_task 只由学员显式确认触发；
+    // lessonReport.met / reasons 仍原样保留在报告里。结构性的待答检查点仍由 evaluateSessionClosable 把守。
+    // 完成声明不能由客户端自己填 reason=learner-abandoned 绕过收束门：
+    // 只有非 complete_task 的结束通道才看客户端 endReason；任务完成走 task-completed 的既有结算语义。
+    // （第一性原理：结束方式由 action 表达，不由 request body 的字符串决定义务是否存在。）
+    const closureEndReason = input.action === 'complete_task' ? undefined : input.endReason;
     // #51 P-25：机械收束门禁——末问未答 / 检查点未闭合时先拒绝结算（放弃/异常终态豁免）
     const closable = evaluateSessionClosable({
       messages: session.messages,
       teachingState: session.teachingState,
-      endReason: input.endReason,
+      endReason: closureEndReason,
       // 复习课有界收束：截断的正是教师下一问，允许带着未答问题/未答检查点收课
       //（未答复习点按「本次无观测」跳过，不写假数据）。
       // end_only = 主动退出（结束学习，不计入完成）：退出通道不该被「先答题」挡住，
       // 否则真人只能关页走 abandoned 豁免（2026-10-21）。
       allowOpenQuestion: input.action === 'complete_review' || input.action === 'end_only',
-      // 学员明确确认（页内门禁卡上的第二颗按钮）→ 只放行末问，客观待答仍拦
-      waiveOpenQuestion: input.confirmOpenQuestion === true,
+      // 2026-12-18：显式 complete_task 本身就是学员的收课决定——未答末问只记入待验证，不再用
+      // awaitingLearnerResponse 语义旗标拦完成（仍保留 pendingCheckpoint 的结构门）。
+      waiveOpenQuestion: input.confirmOpenQuestion === true || input.action === 'complete_task',
       // 课堂已闭合（status='completed'）后再结算：待答/末答判据已不可满足（重进课堂是新建一节，
       // 不是恢复原会话），继续拦会把「完成任务」变成死路（2026-12-07 真人测试 P0）。
       // 契约门在下方 complete_task 分支独立把守。
@@ -207,8 +234,8 @@ export class SessionFinalizationService {
     // 放在 complete_review 分支之前：延伸课调 complete_review 同样必须被拒。
     if (session.mode === 'extension' && input.action !== 'end_only') {
       const error = new Error('延伸课堂不结算任务；结束时请使用「结束学习」（end_only）');
-      (error as any).code = 'FINALIZATION_ACTION_MODE_MISMATCH';
-      (error as any).status = 409;
+      (error as { code?: string; status?: number }).code = 'FINALIZATION_ACTION_MODE_MISMATCH';
+      (error as { code?: string; status?: number }).status = 409;
       throw error;
     }
 
@@ -236,7 +263,7 @@ export class SessionFinalizationService {
       // 判据同 #239：收束完成看状态机（status==='completed'），不看 wrapup——短复习课也可能是
       // 幽灵课（wrapup 留 NULL），若以此拦住标记，前端会一直判「未完成」而反复重试。
       if (completedSession.status === 'completed') {
-        await teachingSessionRepository.markReviewCompleted(input.sessionId).catch((error) => {
+        await teachingSessionRepository.markReviewCompleted(input.sessionId).catch((error: unknown) => {
           logger.warn('[finalize] 复习课完成标记写入失败（不影响收束）:', error);
         });
       }
@@ -262,20 +289,34 @@ export class SessionFinalizationService {
         // 2026-11-23 P0-2：学习者主动弃课 → 落一条控制面信号（不进学习指标）。
         // 「一键清场」也用 learner-abandoned，但 operationId 前缀是 abandon:，属管理员动作，排除。
         const administrativeClearance = operationId.startsWith('abandon:');
-        if (input.endReason === 'learner-abandoned' && !administrativeClearance) {
+        // 迟到 learner-abandoned beacon 打到已 completed/abandoned 的会话：repo 幂等返回原终态，
+        // 但若这里仍写控制面信号，已完成的课会被记上一条「弃课」证据。只在会话仍非终态时记录。
+        if (
+          input.endReason === 'learner-abandoned'
+          && !administrativeClearance
+          && session.status !== 'completed'
+          && session.status !== 'abandoned'
+        ) {
           await recordDistressAbandonEvidence({
             userId: session.userId,
             sessionId: session.id,
             pathId: session.learningPathId,
             taskId: session.taskId,
             endReason: input.endReason,
-            occurredAt: simulatedNowOr(),
+            occurredAt: now(),
           });
         }
         const abandonedSession = await teachingSessionRepository.abandonSessionFinalization(
           input.sessionId,
           input.endReason || 'learner-abandoned',
         );
+        // 迟到 abandon 守卫（2026-12-16）：对已 completed/abandoned 的会话，abandonSessionFinalization
+        // 幂等返回原终态；此时不能再 resetTaskAfterEndOnly——它不是一次真正的「弃课收尾」，
+        // 否则可能把已结算任务（或重启后的 in_progress 任务）错误复位为 todo。
+        const wasTerminal = session.status === 'completed' || session.status === 'abandoned';
+        if (!wasTerminal && abandonedSession?.status === 'abandoned') {
+          await resetTaskAfterEndOnly(abandonedSession.taskId || session.taskId, abandonedSession.userId || session.userId);
+        }
         return this.completedResponse(abandonedSession, operationId, {
           // taskCompletion='skipped'（批 21，CRIT_METRICS_MISMATCH u04 reeval22 critical）：结算确实被
           // 跳过，对 abandon 课声称 completed 会让 runner trace 与 control 台账（taskCompleted=false）
@@ -302,6 +343,7 @@ export class SessionFinalizationService {
       }
       const completedSession = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
       await this.applyWarmupExtractionGuarded(completedSession, input.endReason);
+      await resetTaskAfterEndOnly(completedSession.taskId, completedSession.userId);
       return this.completedResponse(completedSession, result.operationId, {
         status: 'skipped',
         alreadyCompleted: false
@@ -310,9 +352,23 @@ export class SessionFinalizationService {
 
     if (session.mode === 'review') {
       const error = new Error('复习课堂不能完成原任务');
-      (error as any).code = 'FINALIZATION_ACTION_MODE_MISMATCH';
-      (error as any).status = 409;
+      (error as { code?: string; status?: number }).code = 'FINALIZATION_ACTION_MODE_MISMATCH';
+      (error as { code?: string; status?: number }).status = 409;
       throw error;
+    }
+
+    // 2026-12-22 用户评审后的硬门：没有达成核心契约就不能把任务算完成。
+    // 过载降级/evidence-v2/旧无契约会话由 evaluateLessonContractGate 自身的 enforced 口径放行；
+    // end_only 仍是随时可走的「结束学习（不计入完成）」出口。
+    if (input.action === 'complete_task') {
+      const gate = evaluateLessonContractGate(session.teachingState as Record<string, unknown>);
+      if (gate.enforced && !gate.met) {
+        const detail = gate.reasons.length ? gate.reasons.join('；') : '核心学习目标还没有达成';
+        const error = new Error(`本课还有学习目标没有达成：${detail}。先继续练习，或选择「结束学习（不计入完成）」。`);
+        (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
+        (error as { code?: string; status?: number }).status = 409;
+        throw error;
+      }
     }
     const activeFinalization = session.operationId
       && session.operationKind?.startsWith('finalize:')
@@ -351,8 +407,8 @@ export class SessionFinalizationService {
       // 必然抛 FINALIZATION_SESSION_NOT_CLOSED，而此刻 /end 也已无法再用 → 永久卡死（#239）。
       if (ended.status !== 'completed') {
         const error = new Error('课堂收束尚未完成，请稍后重试');
-        (error as any).code = 'FINALIZATION_SESSION_NOT_CLOSED';
-        (error as any).status = 409;
+        (error as { code?: string; status?: number }).code = 'FINALIZATION_SESSION_NOT_CLOSED';
+        (error as { code?: string; status?: number }).status = 409;
         throw error;
       }
       // auto-end 已把 session.revision 前进（end 消耗一次乐观锁）：后续 claim 若仍拿客户端
@@ -378,7 +434,7 @@ export class SessionFinalizationService {
       };
     }
     if (claim.status === 'completed') {
-      const replayedTaskCompletion = claim.result?.taskCompletion;
+      const replayedTaskCompletion = claim.result?.taskCompletion as { alreadyCompleted?: boolean } | undefined;
       return this.completedResponse(claim.session, operationId, {
         status: 'completed',
         alreadyCompleted: replayedTaskCompletion?.alreadyCompleted !== false
@@ -405,9 +461,9 @@ export class SessionFinalizationService {
         // 之前的 status）判断，正常链路（本次 auto-end 关课）恒为 false，仍由 lesson:completed 消费者刷新。
         // 判据同上：闭合 = status==='completed'，幽灵课的 wrapup 按设计为 NULL 也必须算「已闭合」（#239）。
         sessionClosedBeforeCompletion: session.status === 'completed',
-        // 时钟域：模拟链路下把任务完成时间落在模拟日（无模拟上下文时 simulatedNowOr() === new Date()，
+        // 时钟域：模拟链路下把任务完成时间落在模拟日（无模拟上下文时 now() === new Date()，
         // 现网行为不变）。否则 completedAt 会用真墙钟，污染概念账本 lastSeenAt → 延迟锚题跨域比较。
-        asOf: simulatedNowOr(),
+        asOf: now(),
       });
       await leaseGuard.assertOwned();
       // #52 第③例：终态一致性——收束即将把 taskCompletion 记成 completed，
@@ -462,14 +518,14 @@ export class SessionFinalizationService {
   }
 
   async getStatus(sessionId: string, userId: string) {
-    let session = await teachingSessionRepository.assertOwnership(sessionId, userId);
+    let session = await teachingSessionRepository.assertOwnership(sessionId, userId, { light: true });
     if (
       session.operationId
       && session.operationKind?.startsWith('finalize:')
       && (!session.operationLeaseExpiresAt || session.operationLeaseExpiresAt <= new Date())
     ) {
       await teachingSessionRepository.recoverExpiredFinalizations(1, sessionId, session.operationId);
-      session = await teachingSessionRepository.assertOwnership(sessionId, userId);
+      session = await teachingSessionRepository.assertOwnership(sessionId, userId, { light: true });
     }
     const state = finalizationState(session);
     const isProcessing = !!(
@@ -494,11 +550,31 @@ export class SessionFinalizationService {
       finalization: state,
       wrapup: session.wrapup,
       advisory: session.advisory,
-      projectionStatus: session.status === 'completed' ? 'pending' : 'not_started'
+      projectionStatus: await this.resolveProjectionStatus(session)
     };
   }
 
-  private completedResponse(
+  /**
+   * 投影状态真实口径（2026-12-16）：旧实现把 completed 会话的 projectionStatus 恒写 'pending'，
+   * 收束 10 分钟后 DB 里投影/证据已落库仍返回 pending。现在以该会话的完成事件是否已进入
+   * learner_evidence（LearnerEvidenceProjector 与 learner_projections 同事务写入）为准；
+   * 读取失败时保守回落 pending（不误报 completed，也不影响收束响应）。
+   */
+  private async resolveProjectionStatus(session: TeachingSessionRecord): Promise<FinalizationProjectionStatus> {
+    if (session.status !== 'completed') return 'not_started';
+    try {
+      const projected = await prisma.learner_evidence.findFirst({
+        where: { sessionId: session.id, evidenceType: { in: ['lesson:completed', 'task:completed'] } },
+        select: { id: true }
+      });
+      return projected ? 'completed' : 'pending';
+    } catch (error) {
+      logger.warn('[SessionFinalization] 读取投影状态失败，按 pending 返回', { sessionId: session.id, error });
+      return 'pending';
+    }
+  }
+
+  private async completedResponse(
     session: TeachingSessionRecord,
     operationId: string,
     taskCompletion: { status: 'completed' | 'skipped'; alreadyCompleted: boolean }
@@ -519,7 +595,7 @@ export class SessionFinalizationService {
       lessonReport: parseSessionArtifacts(session.teachingState).lessonReport || null,
       advisory: session.advisory,
       reviewItems: [],
-      projectionStatus: 'pending' as const,
+      projectionStatus: await this.resolveProjectionStatus(session),
       finalization: finalizationState(session)
     };
   }
@@ -549,7 +625,7 @@ export class SessionFinalizationService {
     rating: 'again' | 'hard' | 'good' | 'easy';
   }>> {
     try {
-      const points = Array.isArray(session.knowledgeState)
+      const points: unknown[] = Array.isArray(session.knowledgeState)
         ? session.knowledgeState
         : (() => {
             try {
@@ -559,11 +635,22 @@ export class SessionFinalizationService {
               return [];
             }
           })();
-      const progressed = points.filter(
-        (p: any) => p && typeof p.name === 'string' && p.status && p.status !== 'review' && p.status !== 'pending'
-      );
+      const progressed = points.filter((entry): entry is {
+        name: string;
+        status: string;
+        progress?: unknown;
+        kcId?: unknown;
+      } => {
+        if (!entry || typeof entry !== 'object') return false;
+        const p = entry as Record<string, unknown>;
+        return typeof p.name === 'string'
+          && typeof p.status === 'string'
+          && p.status !== ''
+          && p.status !== 'review'
+          && p.status !== 'pending';
+      });
       if (progressed.length === 0) return [];
-      const items = progressed.map((p: any) => {
+      const items = progressed.map((p) => {
         const progress = Number(p.progress) || 0;
         const mappedStatus = p.status === 'mastered' || p.status === 'learning' || p.status === 'pending' || p.status === 'review'
           ? p.status

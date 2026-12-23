@@ -66,6 +66,14 @@ describe('metricReasonsFromState（与判定器同阈值、同层级）', () => 
     expect(reasons).not.toContain('lesson_stress_high');
     expect(reasons).not.toContain('path_load_unbalanced');
   });
+  it('真实 34.54/28.74（ACWR0.832）：相对量不判高，但绝对安全阀必须让 ledger 复算为 fatigue_high', () => {
+    expect(metricReasonsFromState({
+      pathState: null,
+      globalKtl: 34.54,
+      globalLf: 28.74,
+      globalLsb: 5.8,
+    })).toEqual(['fatigue_high']);
+  });
 });
 
 describe('evaluateAdjustmentEffect', () => {

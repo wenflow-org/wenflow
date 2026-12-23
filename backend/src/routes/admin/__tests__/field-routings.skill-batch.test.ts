@@ -14,6 +14,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { toErrorPayload } from '../../../core/app-error';
 
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
@@ -28,7 +29,7 @@ jest.mock('../../../services/field-dispatcher', () => ({ clearRoutingCache: jest
 
 jest.mock('../../../services/prompt-composer', () => ({ clearSupplementRenderCache: jest.fn() }));
 
-jest.mock('../../../services/field-routing-bootstrap.service', () => ({
+jest.mock('../../../services/field-routing/field-routing-bootstrap.service', () => ({
   detectFieldRoutingDrift: jest.fn(async () => ({ driftCount: 0, items: [] })),
   ensureStageFieldRoutings: jest.fn(async () => ({})),
   syncStageFieldRoutingsFromFile: jest.fn(async () => ({})),
@@ -52,6 +53,9 @@ skills:
     stage: goal
     handlerRef: backend/src/skills/zz-fixture-goal-aux.ts
     coreFile: prompts/core/zz-fixture-goal-aux.yaml
+  - skillId: zz-fixture-handler-only
+    kind: handler-only
+    handlerRef: backend/src/skills/zz-fixture-handler-only.ts
 `;
 
 const GOAL_YAML = `stage: goal
@@ -115,8 +119,47 @@ params:
 `;
 }
 
+interface TestRequest {
+  query?: Record<string, unknown>;
+  params?: Record<string, unknown>;
+}
+
+interface TestResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  next: (err?: unknown) => void;
+}
+
+interface RouteLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: RouteHandler }>;
+  };
+}
+
+type RouteHandler = (req: TestRequest, res: TestResponse, next: (err?: unknown) => void) => Promise<unknown> | unknown;
+
+interface SkillProjection {
+  skillId: string;
+  agentId: string;
+  routings: Array<{ fieldId: string }>;
+  fields: Array<{ fieldId: string; locks?: { level?: string } }>;
+  core: { exists: boolean; sync: { state: string; missing: unknown[] } | null };
+}
+
+interface SkillBatchResponse {
+  stage?: string;
+  promptRoleMeta: unknown;
+  skills: SkillProjection[];
+}
+
+const stringShape = {
+  asymmetricMatch: (value: unknown): boolean => typeof value === 'string' || value instanceof String
+};
+
 let tempRoot = '';
-let router: any;
+let router: { stack: RouteLayer[] };
 
 beforeAll(() => {
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wenflow-fr-batch-'));
@@ -154,16 +197,25 @@ afterAll(() => {
   if (tempRoot) fs.rmSync(tempRoot, { recursive: true, force: true });
 });
 
-function getRouteHandler(p: string, method = 'get') {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === p && item.route?.methods?.[method],
+function getRouteHandler(p: string, method = 'get'): RouteHandler {
+  const layer = router.stack.find(
+    (item) => item.route?.path === p && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+function createResponse(): TestResponse {
+  const res: TestResponse = {
+    status: jest.fn(),
+    json: jest.fn(),
+    next: (err?: unknown) => {
+      if (err !== undefined) {
+        const payload = toErrorPayload(err, false);
+        res.status(payload.status).json(payload.body);
+      }
+    },
+  };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
@@ -171,43 +223,43 @@ function createResponse() {
 
 describe('GET /skill-batch（阶段级批量投影）', () => {
   it('路由注册顺序守卫：/skill-batch 在 /skill/:skillId 之前（否则被 skillId=batch 吞掉）', () => {
-    const paths = (router as any).stack
-      .filter((item: any) => item.route?.path?.startsWith('/skill'))
-      .map((item: any) => item.route.path);
+    const paths = router.stack
+      .filter((item) => item.route?.path?.startsWith('/skill'))
+      .map((item) => item.route!.path);
     expect(paths).toEqual(['/skill-batch', '/skill/:skillId']);
   });
 
   it('一次返回 stage 下全部 skill 的投影（routings/fields/core.sync）', async () => {
     const handler = getRouteHandler('/skill-batch');
     const res = createResponse();
-    await handler({ query: { stage: 'goal' } }, res);
+    await handler({ query: { stage: 'goal' } }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
-    const data = res.json.mock.calls[0][0].data;
+    const data = res.json.mock.calls[0][0].data as SkillBatchResponse;
     expect(data.stage).toBe('goal');
     expect(data.promptRoleMeta).toBeTruthy();
-    expect(data.skills.map((s: any) => s.skillId)).toEqual([
+    expect(data.skills.map((s) => s.skillId)).toEqual([
       'zz-fixture-goal-a',
       'zz-fixture-goal-b',
       'zz-fixture-goal-aux',
     ]);
 
-    const a = data.skills.find((s: any) => s.skillId === 'zz-fixture-goal-a');
+    const a = data.skills.find((s) => s.skillId === 'zz-fixture-goal-a')!;
     expect(a.agentId).toBe('skill:zz-fixture-goal-a');
-    expect(a.routings.map((r: any) => r.fieldId)).toEqual(['reply', 'milestone']);
-    expect(a.fields.map((f: any) => f.fieldId).sort()).toEqual(['milestone', 'reply']);
-    expect(a.fields.every((f: any) => f.locks && f.locks.level)).toBe(true);
+    expect(a.routings.map((r) => r.fieldId)).toEqual(['reply', 'milestone']);
+    expect(a.fields.map((f) => f.fieldId).sort()).toEqual(['milestone', 'reply']);
+    expect(a.fields.every((f) => f.locks && f.locks.level)).toBe(true);
     expect(a.core.exists).toBe(true);
-    expect(a.core.sync.state).toBe('ok');
-    expect(a.core.sync.missing).toEqual([]);
+    expect(a.core.sync!.state).toBe('ok');
+    expect(a.core.sync!.missing).toEqual([]);
 
-    const b = data.skills.find((s: any) => s.skillId === 'zz-fixture-goal-b');
+    const b = data.skills.find((s) => s.skillId === 'zz-fixture-goal-b')!;
     expect(b.routings).toHaveLength(1);
-    expect(b.fields.map((f: any) => f.fieldId)).toEqual(['reply']);
+    expect(b.fields.map((f) => f.fieldId)).toEqual(['reply']);
     expect(b.core.exists).toBe(true);
-    expect(b.core.sync.state).toBe('ok');
+    expect(b.core.sync!.state).toBe('ok');
 
-    const aux = data.skills.find((s: any) => s.skillId === 'zz-fixture-goal-aux');
+    const aux = data.skills.find((s) => s.skillId === 'zz-fixture-goal-aux')!;
     expect(aux.routings).toEqual([]);
     expect(aux.fields).toEqual([]);
     expect(aux.core.exists).toBe(false);
@@ -219,14 +271,15 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
     const singleHandler = getRouteHandler('/skill/:skillId');
 
     const batchRes = createResponse();
-    await batchHandler({ query: { stage: 'goal' } }, batchRes);
+    await batchHandler({ query: { stage: 'goal' } }, batchRes, batchRes.next);
     const singleRes = createResponse();
-    await singleHandler({ params: { skillId: 'zz-fixture-goal-a' } }, singleRes);
+    await singleHandler({ params: { skillId: 'zz-fixture-goal-a' } }, singleRes, singleRes.next);
 
-    const batchItem = batchRes.json.mock.calls[0][0].data.skills.find(
-      (s: any) => s.skillId === 'zz-fixture-goal-a',
+    const batchData = batchRes.json.mock.calls[0][0].data as SkillBatchResponse;
+    const batchItem = batchData.skills.find(
+      (s) => s.skillId === 'zz-fixture-goal-a',
     );
-    const singleData = singleRes.json.mock.calls[0][0].data;
+    const singleData = singleRes.json.mock.calls[0][0].data as SkillBatchResponse;
     const { promptRoleMeta: singleMeta, ...singleRest } = singleData;
     expect(batchItem).toEqual(singleRest);
     expect(batchRes.json.mock.calls[0][0].data.promptRoleMeta).toEqual(singleMeta);
@@ -235,10 +288,10 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
   it('空 stage（有编排文件、无登记 skill）→ skills: []', async () => {
     const handler = getRouteHandler('/skill-batch');
     const res = createResponse();
-    await handler({ query: { stage: 'teaching' } }, res);
+    await handler({ query: { stage: 'teaching' } }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
-    const data = res.json.mock.calls[0][0].data;
+    const data = res.json.mock.calls[0][0].data as SkillBatchResponse;
     expect(data.stage).toBe('teaching');
     expect(data.skills).toEqual([]);
   });
@@ -246,7 +299,7 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
   it('未知 stage → 404', async () => {
     const handler = getRouteHandler('/skill-batch');
     const res = createResponse();
-    await handler({ query: { stage: 'nonexistent' } }, res);
+    await handler({ query: { stage: 'nonexistent' } }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(404);
     expect(res.json.mock.calls[0][0].success).toBe(false);
@@ -255,7 +308,7 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
   it('缺 stage 参数 → 400', async () => {
     const handler = getRouteHandler('/skill-batch');
     const res = createResponse();
-    await handler({ query: {} }, res);
+    await handler({ query: {} }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json.mock.calls[0][0].success).toBe(false);
@@ -265,9 +318,67 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
     fs.writeFileSync(path.join(process.env.ORCHESTRATION_DIR!, 'broken.yaml'), 'stage: [unclosed', 'utf-8');
     const handler = getRouteHandler('/skill-batch');
     const res = createResponse();
-    await handler({ query: { stage: 'broken' } }, res);
+    await handler({ query: { stage: 'broken' } }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(422);
     expect(res.json.mock.calls[0][0].success).toBe(false);
+  });
+});
+
+describe('GET /skill/:skillId（LLM-TRIAL-02：无编排阶段归属 → 200 notApplicable）', () => {
+  it('handler-only 无 stage → 200 + notApplicable（不再 422），且不下发假路由/字段', async () => {
+    const handler = getRouteHandler('/skill/:skillId');
+    const res = createResponse();
+    await handler({ params: { skillId: 'zz-fixture-handler-only' } }, res, res.next);
+
+    expect(res.status).not.toHaveBeenCalled();
+    const body = res.json.mock.calls[0][0];
+    expect(body.success).toBe(true);
+    expect(body.data).toMatchObject({
+      skillId: 'zz-fixture-handler-only',
+      agentId: 'skill:zz-fixture-handler-only',
+      kind: 'handler-only',
+      notApplicable: true,
+      routings: [],
+      fields: [],
+    });
+    expect(String(body.data.reason)).toContain('无编排阶段归属');
+  });
+
+  it('有 stage 的 Skill 仍返回正常投影（不误标 notApplicable）', async () => {
+    const handler = getRouteHandler('/skill/:skillId');
+    const res = createResponse();
+    await handler({ params: { skillId: 'zz-fixture-goal-a' } }, res, res.next);
+
+    expect(res.status).not.toHaveBeenCalled();
+    const data = res.json.mock.calls[0][0].data;
+    expect(data.stage).toBe('goal');
+    expect(data.notApplicable).toBeUndefined();
+    expect(data.routings.map((r: { fieldId: string }) => r.fieldId)).toEqual(['reply', 'milestone']);
+  });
+
+  it('未知 skillId 仍是 404（不把登记缺失误当作「不适用」）', async () => {
+    const handler = getRouteHandler('/skill/:skillId');
+    const res = createResponse();
+    await handler({ params: { skillId: 'ghost-skill' } }, res, res.next);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.json.mock.calls[0][0].success).toBe(false);
+  });
+});
+
+describe('GET /role-meta（编排文件弹窗的「字段角色」速查）', () => {
+  it('返回 promptRole 词表，且与阶段接口同源（不依赖阶段数据）', async () => {
+    const handler = getRouteHandler('/role-meta');
+    const res = createResponse();
+    await handler({ query: {} }, res, res.next);
+
+    expect(res.status).not.toHaveBeenCalled();
+    const meta = res.json.mock.calls[0][0].data.promptRoleMeta as Array<{ id: string; label: string; hint: string }>;
+    expect(Array.isArray(meta)).toBe(true);
+    expect(meta.length).toBeGreaterThan(0);
+    expect(meta[0]).toEqual(
+      expect.objectContaining({ id: stringShape, label: stringShape, hint: stringShape }),
+    );
   });
 });

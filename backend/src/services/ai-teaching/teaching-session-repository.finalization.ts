@@ -1,8 +1,7 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash, randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 import {
   commitTeachingMessages,
   hydrateTeachingSessionMessages,
@@ -22,7 +21,7 @@ import {
   FINALIZATION_LEASE_RENEW_MS,
   TEACHING_OPERATION_LEASE_MS,
   TEACHING_OPERATION_RENEW_MS,
-} from '../../virtual-lab/lease-protocol';
+} from '../../core/lease-protocol';
 import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
 import { recordSessionEvent } from './session-events.service';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
@@ -64,7 +63,26 @@ import {
   isUniqueConstraintError,
 } from './teaching-session-repository.types';
 
-export async function claimFinalizationImpl(this: any, 
+interface FinalizationImplThis {
+  getById(sessionId: string): Promise<TeachingSessionRecord | null>;
+  claimFinalization(
+    sessionId: string,
+    action: FinalizeAction,
+    idempotencyKey: string,
+    requestHash: string,
+    requestJson: string,
+    expectedRevision?: number
+  ): Promise<TeachingFinalizationClaim>;
+  completeFinalizationStep(
+    sessionId: string,
+    idempotencyKey: string,
+    leaseOwner: string,
+    action: Exclude<FinalizeAction, 'end_only'>,
+    result: Record<string, unknown>
+  ): Promise<TeachingSessionRecord>;
+}
+
+export async function claimFinalizationImpl(
     sessionId: string,
     action: FinalizeAction,
     idempotencyKey: string,
@@ -79,7 +97,7 @@ export async function claimFinalizationImpl(this: any,
     return withTransaction(async (tx) => {
       const currentRecord = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!currentRecord) throw new Error('会话不存在或已结束');
-      const current = await mapRecordHydrated(currentRecord, { lazy: true });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
       const existingOperation = await tx.session_finalization_operations.findUnique({
         where: { sessionId_idempotencyKey: { sessionId, idempotencyKey } }
       });
@@ -277,12 +295,12 @@ export async function claimFinalizationImpl(this: any,
         status: 'claimed' as const,
         operationId: idempotencyKey,
         leaseOwner,
-        session: await mapRecordHydrated(claimedRecord, { lazy: true })
+        session: await mapRecordHydrated(claimedRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient })
       };
     });
   }
 
-export async function renewFinalizationLeaseImpl(this: any, 
+export async function renewFinalizationLeaseImpl(
     sessionId: string,
     idempotencyKey: string,
     leaseOwner: string
@@ -322,7 +340,7 @@ export async function renewFinalizationLeaseImpl(this: any,
     return leaseExpiresAt;
   }
 
-export async function failFinalizationImpl(this: any, 
+export async function failFinalizationImpl(
     sessionId: string,
     idempotencyKey: string,
     leaseOwner: string,
@@ -333,7 +351,7 @@ export async function failFinalizationImpl(this: any,
     await withTransaction(async (tx) => {
       const currentRecord = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!currentRecord || currentRecord.operationId !== leaseOwner) return;
-      const current = await mapRecordHydrated(currentRecord, { lazy: true });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
       const step = action === 'complete_task'
         ? 'taskCompletion'
         : action === 'complete_review' ? 'reviewCompletion' : 'sessionClosure';
@@ -385,7 +403,7 @@ export async function failFinalizationImpl(this: any,
    * 复习课收束标记：complete_review 走 end_only 收束（wrapup 已落库）后，
    * 幂等补记 reviewCompletion=completed，供前端 finalizationStepCompleted 判定收束完成。
    */
-export async function markReviewCompletedImpl(this: any, sessionId: string): Promise<void> {
+export async function markReviewCompletedImpl(this: FinalizationImplThis, sessionId: string): Promise<void> {
     const session = await this.getById(sessionId);
     if (!session) return;
     const teachingState = updateSessionFinalizationState(
@@ -402,12 +420,12 @@ export async function markReviewCompletedImpl(this: any, sessionId: string): Pro
     });
   }
 
-export async function completeFinalizationStepImpl(this: any, 
+export async function completeFinalizationStepImpl(
     sessionId: string,
     idempotencyKey: string,
     leaseOwner: string,
     action: Exclude<FinalizeAction, 'end_only'>,
-    result: Record<string, any>
+    result: Record<string, unknown>
   ): Promise<TeachingSessionRecord> {
     return withTransaction(async (tx) => {
       const now = new Date();
@@ -420,7 +438,7 @@ export async function completeFinalizationStepImpl(this: any,
       ) {
         throw new FinalizationOperationError('课堂完成执行租约已失效', 'FINALIZATION_LEASE_LOST', 409, true, 'lease');
       }
-      const current = await mapRecordHydrated(currentRecord, { lazy: true });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
       const step = action === 'complete_task' ? 'taskCompletion' : 'reviewCompletion';
       const teachingState = updateSessionFinalizationState(
         current.teachingState,
@@ -472,7 +490,7 @@ export async function completeFinalizationStepImpl(this: any,
       }
       const updatedSession = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!updatedSession) throw new Error('会话不存在');
-      return mapRecordHydrated(updatedSession, { lazy: true });
+      return mapRecordHydrated(updatedSession, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
     });
   }
 
@@ -488,7 +506,7 @@ export async function completeFinalizationStepImpl(this: any,
    * - 写一条 action=complete_task 的 completed operation，台账与课堂终态一致；
    * - 幂等键按来源固定，重复调用只会命中 completed。
    */
-export async function recordDirectTaskCompletionImpl(this: any, 
+export async function recordDirectTaskCompletionImpl(this: FinalizationImplThis, 
     sessionId: string,
     userId: string,
     source: string,
@@ -526,16 +544,16 @@ export async function recordDirectTaskCompletionImpl(this: any,
     return claim.status;
   }
 
-export async function completeWithEventImpl(this: any, 
+export async function completeWithEventImpl(
     sessionId: string,
     idempotencyKey: string,
     leaseOwner: string,
     payload: {
       messages: TeachingSessionMessage[];
       knowledgeState: TeachingKnowledgePointState[];
-      teachingState?: Record<string, any> | null;
-      wrapup?: Record<string, any> | null;
-      advisory?: Record<string, any> | null;
+      teachingState?: Record<string, unknown> | null;
+      wrapup?: Record<string, unknown> | null;
+      advisory?: Record<string, unknown> | null;
       duration?: number | null;
     },
     event: DurableDomainEvent,
@@ -573,7 +591,7 @@ export async function completeWithEventImpl(this: any,
           );
         }
         await tx.learning_metrics.deleteMany({ where: { sourceKey: metricCommit.sourceKey } });
-        await tx.learning_metrics.create({ data: metricCommit.data as any });
+        await tx.learning_metrics.create({ data: metricCommit.data as unknown as Parameters<typeof tx.learning_metrics.create>[0]['data'] });
       }
 
       const completed = await tx.teaching_sessions.updateMany({
@@ -585,7 +603,7 @@ export async function completeWithEventImpl(this: any,
         },
         data: {
           status: 'completed',
-          endTime: simulatedNowOr(),
+          endTime: clockNow(),
           duration: payload.duration ?? null,
           // 数据还债 B1（2026-10-08）：不再完结时全量回写 messages 大列——
           // 实测 722 个完结会话与侧表逐字节双存 1.67GB（侧表为准，读路径双读已就绪）；
@@ -644,15 +662,15 @@ export async function completeWithEventImpl(this: any,
         status: 'ok',
         payload: {
           idempotencyKey,
-          wrapupSource: payload.wrapup ? (payload.wrapup as any).summarySource ?? null : null,
+          wrapupSource: payload.wrapup ? payload.wrapup.summarySource ?? null : null,
           duration: payload.duration ?? null,
           domainEvent: { type: event.type, id: event.id },
         },
-      }, tx as any);
+      }, tx as unknown as Parameters<typeof recordSessionEvent>[1]);
     });
   }
 
-export async function recoverExpiredFinalizationsImpl(this: any, 
+export async function recoverExpiredFinalizationsImpl(
     limit = 100,
     sessionId?: string,
     leaseOwner?: string
@@ -691,7 +709,7 @@ export async function recoverExpiredFinalizationsImpl(this: any,
         if (claimed.count !== 1) return false;
         const sessionRecord = await tx.teaching_sessions.findUnique({ where: { id: operation.sessionId } });
         if (!sessionRecord || sessionRecord.operationId !== operation.leaseOwner) return true;
-        const session = await mapRecordHydrated(sessionRecord, { lazy: true });
+        const session = await mapRecordHydrated(sessionRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
         const step = operation.action === 'complete_task'
           ? 'taskCompletion'
           : operation.action === 'complete_review' ? 'reviewCompletion' : 'sessionClosure';
@@ -726,7 +744,7 @@ export async function recoverExpiredFinalizationsImpl(this: any,
     return recovered;
   }
 
-export async function timeoutIfIdleImpl(this: any, sessionId: string, expectedRevision: number, cutoff: Date): Promise<boolean> {
+export async function timeoutIfIdleImpl(sessionId: string, expectedRevision: number, cutoff: Date): Promise<boolean> {
     const result = await prisma.teaching_sessions.updateMany({
       where: {
         id: sessionId,
@@ -740,7 +758,7 @@ export async function timeoutIfIdleImpl(this: any, sessionId: string, expectedRe
       },
       data: {
         status: 'timeout',
-        endTime: simulatedNowOr(),
+        endTime: clockNow(),
         operationId: null,
         operationKind: null,
         operationLeaseExpiresAt: null,
@@ -754,7 +772,7 @@ export async function timeoutIfIdleImpl(this: any, sessionId: string, expectedRe
    * M4：长时间未恢复的 paused 会话（pausedAt 超过阈值）降级为 timeout，
    * 复用与 active 超时相同的兜底路径；会话仍可通过下一轮教学回合恢复为 active。
    */
-export async function timeoutIfPausedImpl(this: any, sessionId: string, expectedRevision: number, cutoff: Date): Promise<boolean> {
+export async function timeoutIfPausedImpl(sessionId: string, expectedRevision: number, cutoff: Date): Promise<boolean> {
     const result = await prisma.teaching_sessions.updateMany({
       where: {
         id: sessionId,
@@ -768,7 +786,7 @@ export async function timeoutIfPausedImpl(this: any, sessionId: string, expected
       },
       data: {
         status: 'timeout',
-        endTime: simulatedNowOr(),
+        endTime: clockNow(),
         operationId: null,
         operationKind: null,
         operationLeaseExpiresAt: null,

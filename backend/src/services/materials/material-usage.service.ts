@@ -151,6 +151,8 @@ export function summarizeMaterialUsage(rows: MaterialUsageTemplateRow[]): Map<st
 // max(updatedAt) + 条数（一次 aggregate，不碰模板列），新路径生成/旧路径更新时
 // signature 立即变化 → 立刻重算，不会看到 TTL 窗口内的旧数据。
 const DEFAULT_MATERIAL_USAGE_CACHE_TTL_MS = 60_000;
+/** 进程内缓存容量上限（按 userId）；超出按插入序淘汰最旧，防长进程内存随用户数单调增长。 */
+export const MATERIAL_USAGE_CACHE_MAX_ENTRIES = 200;
 
 interface MaterialUsageCacheEntry {
   usageMap: Map<string, MaterialUsage>;
@@ -160,6 +162,17 @@ interface MaterialUsageCacheEntry {
 }
 
 const materialUsageCache = new Map<string, MaterialUsageCacheEntry>();
+
+function pruneMaterialUsageCache(now: number): void {
+  for (const [key, entry] of materialUsageCache) {
+    if (entry.expiresAt <= now) materialUsageCache.delete(key);
+  }
+  while (materialUsageCache.size >= MATERIAL_USAGE_CACHE_MAX_ENTRIES) {
+    const oldestKey = materialUsageCache.keys().next().value as string | undefined;
+    if (oldestKey === undefined) break;
+    materialUsageCache.delete(oldestKey);
+  }
+}
 
 /** TTL 默认 60s；MATERIAL_USAGE_CACHE_TTL_MS 覆盖，0=禁用缓存。每次调用现读，测试可动态切换。 */
 function resolveMaterialUsageCacheTtlMs(): number {
@@ -225,6 +238,7 @@ export async function getMaterialUsageMap(
       if (signature === cached.signature) return cached.usageMap;
       // signature 变了（新路径生成/旧路径更新）→ 不等 TTL，立即重算并续期
       const usageMap = await computeMaterialUsageMap(id, options);
+      pruneMaterialUsageCache(Date.now());
       materialUsageCache.set(id, { usageMap, signature, expiresAt: Date.now() + ttlMs });
       return usageMap;
     } catch (error) {
@@ -243,6 +257,7 @@ export async function getMaterialUsageMap(
       computeMaterialUsageMap(id, options),
     ]);
     if (ttlMs > 0) {
+      pruneMaterialUsageCache(Date.now());
       materialUsageCache.set(id, { usageMap, signature, expiresAt: Date.now() + ttlMs });
     }
     return usageMap;
@@ -258,4 +273,9 @@ export async function getMaterialUsageMap(
 /** 测试专用：清空进程内缓存。 */
 export function __clearMaterialUsageCacheForTests(): void {
   materialUsageCache.clear();
+}
+
+/** 测试专用：当前缓存条目数（验证容量上限）。 */
+export function __getMaterialUsageCacheSizeForTests(): number {
+  return materialUsageCache.size;
 }

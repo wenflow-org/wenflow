@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
 import { withTransaction } from '../../../utils/with-transaction';
@@ -6,13 +5,14 @@ import { executeSkill } from '../../../skills';
 import { recordKcMappingDegradation } from './kc-mapping-degradation';
 import { runWithPathGenerationContext } from './generation-request-context';
 import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
-import { stageDesignerDefinition } from '../../../skills/path-task-design';
+import { stageDesignerDefinition, type StageDesignerExecutionOutput, type StageDesignerSubtask } from '../../../skills/path-task-design';
 import {
   applyGranularityBoundsToHints,
   clampHintsToOneSitting,
   clampStageTasksToHints,
   ONE_SITTING_MAX_HOURS,
   planningHintsForPrompt,
+  type PlanningHints,
   orderStageTasksByTopology,
   remapStageTaskReferences,
   repairForwardReferences,
@@ -27,7 +27,7 @@ import { sanitizeUserFacingText } from '../user-facing-text';
 import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
 import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
 import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
-import { detectCrossStageActionRepeat } from './stage-cross-stage-action';
+import { detectCrossStageActionRepeat, type ActionTaskLike } from './stage-cross-stage-action';
 // 2026-12-05：删除 stage-lead-analysis / stage-intra-action 两道确定性闸。
 // 它们的判据是「第 1 课是不是只做对照」「相邻两课是不是同动作换材料」——纯语义判断，
 // 靠中文词表实现，正是要收回的那类断言。同批规则已在 path-task-design 提示词里立好
@@ -89,26 +89,151 @@ import { detectUnjudgeableAcceptance } from './stage-acceptance-guard';
 import { detectArtifactProductionTasks, looksLikeCraftSubject } from './stage-artifact-guard';
 import { recordDegradation } from '../../../skills/degradation-telemetry';
 
-export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: number) => Promise<void> {
+type StageTask = {
+  title?: string;
+  type?: string;
+  taskType?: unknown;
+  description?: string | null;
+  acceptanceHint?: string | null;
+  acceptanceCriteria?: string | null;
+  estimatedMinutes?: number;
+  materialRefs?: unknown;
+};
+
+type StageMilestone = {
+  id: string;
+  stageNumber: number;
+  title: string;
+  description?: string | null;
+  goal?: string | null;
+  estimatedHours: number | null;
+  coreConceptId?: string | null;
+  coreConceptName?: string | null;
+  materialRefs?: unknown;
+  subtasks?: StageTask[];
+};
+
+type StagePlanningHints = PlanningHints & {
+  stageMinutesBudget?: number;
+};
+
+type ParsedTemplateLike = {
+  pathTopology?: unknown;
+  cognitiveCore?: { coreConcepts?: unknown } | null;
+};
+
+type NormalizedInputLike = {
+  [key: string]: unknown;
+  planningHints?: PlanningHints | null;
+  learnerProfile?: {
+    [key: string]: unknown;
+    intentType?: unknown;
+    platformJudgment?: unknown;
+  } | null;
+  problemSpace?: {
+    [key: string]: unknown;
+    realProblem?: unknown;
+    scenario?: unknown;
+  } | null;
+  confirmedProposal?: {
+    [key: string]: unknown;
+    learningDirection?: unknown;
+    firstDeliverable?: unknown;
+  } | null;
+  subject?: unknown;
+  goal?: unknown;
+};
+
+interface StageMaterialAuditEntry {
+  stageNumber: number;
+  refs: number;
+  minSection: number | null;
+  maxSection: number | null;
+  milestoneRefs: number;
+  combinedRefs: number;
+  refScope: 'task';
+  materialSupplement?: ZeroRefSupplementAudit;
+}
+
+interface StageDesignWorkerContext {
+  pathId: string;
+  runId: string;
+  data: unknown;
+  options: { previousStageOutcome?: PreviousStageOutcome | null };
+  progressive: boolean;
+  appendOnly: unknown;
+  appendMilestoneIds: unknown;
+  restrictMilestoneIds: unknown;
+  learningPath: { id: string; milestones: StageMilestone[] };
+  allMilestones: StageMilestone[];
+  existingStageTitles: unknown;
+  parsedTemplate: ParsedTemplateLike;
+  normalizedInput: NormalizedInputLike | null;
+  pathCognitiveDesign: unknown;
+  pathSchoolAnchor: PathSchoolAnchor | null;
+  stageDesignerBaseInput: Record<string, unknown>;
+  stageDesignRawOutputs: Record<string, unknown>;
+  stageMaterialAudit: StageMaterialAuditEntry[];
+  zeroRefSupplementGate: ReturnType<typeof createZeroRefSupplementGate>;
+  stageDesignOutputs: Array<{ milestoneId: string; stageNumber: number; subtasks: StageTask[] }>;
+  stageTaskSummaries: Map<string, Array<{ title: string; type: string | null; estimatedMinutes: number | null }>>;
+  buildStageHints: (milestone: { estimatedHours: number | null }) => StagePlanningHints | null;
+  triggerSource: unknown;
+  startTime: unknown;
+  inFlightStageItemIds: Set<string>;
+  ctxState: { stageSandboxSample?: unknown; completedStageCount: number };
+}
+
+function findCoreConceptName(rawCoreConcepts: unknown, conceptId: string | null | undefined): unknown {
+  if (!Array.isArray(rawCoreConcepts)) return null;
+  for (const item of rawCoreConcepts) {
+    if (!item || typeof item !== 'object') continue;
+    const concept = item as { id?: unknown; name?: unknown };
+    if (concept.id && concept.id === conceptId) return concept.name ?? null;
+  }
+  return null;
+}
+
+function taskMaterialRefs(task: StageTask): unknown[] {
+  const refs = task?.materialRefs;
+  return Array.isArray(refs) ? refs : [];
+}
+
+export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIndex: number) => Promise<void> {
     const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, existingStageTitles, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignerBaseInput, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, stageTaskSummaries, buildStageHints, triggerSource, startTime, inFlightStageItemIds, ctxState } = ctx;
     const processStageDesign = async (stageIndex: number): Promise<void> => {
       const milestone = learningPath.milestones[stageIndex];
       // 全局位次（渐进/追加下 stageIndex 恒从 0 起）：末阶段、前序阶段、阶段地图都按全量路径算。
-      const globalStageIndex = Math.max(0, allMilestones.findIndex((item) => item.id === milestone.id));
+      const globalStageIndex = Math.max(0, allMilestones.findIndex((item: { id: string }) => item.id === milestone.id));
       const stageStartedAt = new Date();
-      const stageItemId = createGenerationId('pgsi');
-      inFlightStageItemIds.add(stageItemId);
-      await prisma.path_generation_stage_items.create({
-        data: {
-          id: stageItemId,
+      /* 2026-12-19 vlab 真实运行：backend 重启后 job 用同一 runId 重试，上一轮的 stage item
+         仍在（processing）→ create 撞 (runId, stageNumber) 唯一约束 P2002，重试全失败。
+         按唯一键 upsert：首次插新行；重试复用同一行并重置 processing 状态，才能续跑。 */
+      const newStageItemId = createGenerationId('pgsi');
+      const stageItem = await prisma.path_generation_stage_items.upsert({
+        where: { runId_stageNumber: { runId, stageNumber: milestone.stageNumber } },
+        create: {
+          id: newStageItemId,
           runId,
           milestoneId: milestone.id,
           stageNumber: milestone.stageNumber,
           status: 'processing',
           heartbeatAt: stageStartedAt,
           startedAt: stageStartedAt
+        },
+        update: {
+          milestoneId: milestone.id,
+          status: 'processing',
+          heartbeatAt: stageStartedAt,
+          startedAt: stageStartedAt,
+          finishedAt: null,
+          errorCode: null,
+          errorMessage: null,
+          taskCount: 0
         }
       });
+      const stageItemId = stageItem.id;
+      inFlightStageItemIds.add(stageItemId);
       const previousMilestone = globalStageIndex > 0 ? allMilestones[globalStageIndex - 1] : null;
       // 逐阶段任务锚（2026-09-28 去等分）：按本阶段实际学时反推 targetSubtasksForStage，
       // 替换共享 baseInput 里的全局 planningHints（全局锚按总学时均摊 + 「恰好 N 课」规则
@@ -117,8 +242,8 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       // 时间降维（2026-11-24）：stageHints 仍用于代码侧补课护栏，但**不把小时/任务数配额交给提示词**
       // ——模型只应看到内容体量档与单次坐姿上限，课数由结束节点决定（清单与重排链共用同一份）。
       const promptHints = stageHints ? planningHintsForPrompt(stageHints) : null;
-      const stageNormalizedInput = promptHints && (normalizedInput as any)
-        ? { ...(normalizedInput as any), planningHints: promptHints }
+      const stageNormalizedInput = promptHints && normalizedInput
+        ? { ...normalizedInput, planningHints: promptHints }
         : normalizedInput;
       // 资料章节按阶段位次分配（2026-10-17）：任务层每阶段只带 8 段，此前恒取前 8 段 ⇒
       // 24 章节的包里后 2/3 永远不可见，路径引用恒落原文前部（20 goal A/B：后半引用 9%）。
@@ -166,8 +291,8 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       );
       const previousStageTaskSummary = previousMilestone
         ? (stageTaskSummaries.get(previousMilestone.id)
-          ?? (Array.isArray((previousMilestone as any).subtasks) && (previousMilestone as any).subtasks.length
-            ? (previousMilestone as any).subtasks.map((task: any) => ({
+          ?? (Array.isArray(previousMilestone.subtasks) && previousMilestone.subtasks.length
+            ? previousMilestone.subtasks.map((task) => ({
                 title: task.title,
                 type: task.taskType ?? null,
                 estimatedMinutes: task.estimatedMinutes ?? null,
@@ -199,7 +324,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         ...(stageMaterials ? { materials: stageMaterials } : {}),
         normalizedInput: stageNormalizedInput,
         // 拓扑（2026-11-18）：planning 已判定的路径类型，任务层据此选形态（builder 作品主线 / exam 真题 / 诊断翻车靶子）
-        ...((parsedTemplate as any)?.pathTopology ? { pathTopology: (parsedTemplate as any).pathTopology } : {}),
+        ...(parsedTemplate?.pathTopology ? { pathTopology: parsedTemplate.pathTopology } : {}),
         // 全路径阶段地图（2026-10-03 A/B 审计实证：path-task-design 逐阶段调用只见当前阶段，
         // 「真实动作前两个阶段」「跨阶段去重」类规则因看不见全局而无法执行——
         // 前置真实动作任务占比 A/B 实测 0.3%→1.4% 几乎未动）。注入全部阶段标题与当前位次，
@@ -213,12 +338,8 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
             // 2026-11-24：不向任务设计暴露每阶段学时；阶段位次/分工/概念边界足够。
             // 阶段概念边界（2026-11-20）：task-design 需要知道后序阶段解锁了哪些概念，
             // 才能把“不得把后序概念写进本阶段验收”落到概念名而不是只靠标题猜。
-            coreConceptName: (m as any).coreConceptName
-              || (Array.isArray((parsedTemplate as any)?.cognitiveCore?.coreConcepts)
-                ? (parsedTemplate as any).cognitiveCore.coreConcepts.find(
-                    (concept: any) => concept?.id && concept.id === (m as any).coreConceptId,
-                  )?.name ?? null
-                : null),
+            coreConceptName: m.coreConceptName
+              || findCoreConceptName(parsedTemplate?.cognitiveCore?.coreConcepts, m.coreConceptId),
           })),
         },
         // 全部前序阶段任务标题（2026-10-27 R1 夜批实证：previousMilestone.tasks 只给上一阶段，
@@ -232,10 +353,10 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
               .map((m) => ({
                 stageNumber: m.stageNumber,
                 tasks: (stageTaskSummaries.get(m.id)
-                  || (Array.isArray((m as any).subtasks)
-                    ? (m as any).subtasks.map((task: any) => ({ title: task.title }))
+                  || (Array.isArray(m.subtasks)
+                    ? m.subtasks.map((task) => ({ title: task.title }))
                     : []))
-                  .map((t: any) => t.title)
+                  .map((t) => t.title)
                   .filter(Boolean),
               }))
               .filter((s) => s.tasks.length > 0);
@@ -244,7 +365,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
               pathId: learningPath.id,
               stageNumber: milestone.stageNumber,
               sourceStages: stages.length,
-              sourceTasks: stages.reduce((n, s) => n + s.tasks.length, 0),
+              sourceTasks: stages.reduce((n: number, s: { tasks: string[] }) => n + s.tasks.length, 0),
             });
             return stages;
           })(),
@@ -258,18 +379,18 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         ...(pathSchoolAnchor ? { schoolAnchor: pathSchoolAnchor } : {}),
       };
       if (!ctxState.stageSandboxSample) ctxState.stageSandboxSample = stageDesignerInput;
-      const stageResult = await executeSkill(stageDesignerDefinition, stageDesignerInput);
+      const stageResult = (await executeSkill(stageDesignerDefinition, stageDesignerInput)) as StageDesignerExecutionOutput | null | undefined;
 
       const rawStageTasks = Array.isArray(stageResult?.subtasks) ? stageResult.subtasks : [];
       // hints 执行：这里只钳**单课分钟上界**（subtaskMinutesRange[1]）。任务数上界裁剪自 2026-11-26 起
       // 对全部路径跳过（skipCountCap，并非只给教材路径）——课数由模型的认知闭环决定，代码不再删课。
-      let stageTasks = clampStageTasksToHints(rawStageTasks, stageHints || (normalizedInput as any)?.planningHints, { skipCountCap: true });
+      let stageTasks = clampStageTasksToHints(rawStageTasks, stageHints || normalizedInput?.planningHints, { skipCountCap: true });
       if (stageTasks.length !== rawStageTasks.length) {
         logger.warn(`[stage-hints-clamp] 任务数按 hints 兜底裁剪：stage${milestone.stageNumber} ${rawStageTasks.length} → ${stageTasks.length}`);
       }
       // 代码覆写留痕：模型的原始产出被哪条确定性规则改动过。只记录、随 stageDesigns 落库，
       // 供复盘「这一段是模型自己排的，还是代码改的」——此前只有日志，落库后无从核对。
-      const minutesCappedCount = rawStageTasks.filter((task, index) => (
+      const minutesCappedCount = rawStageTasks.filter((task: { estimatedMinutes?: unknown }, index: number) => (
         Number((task as { estimatedMinutes?: unknown })?.estimatedMinutes) > 0
         && Number((stageTasks[index] as { estimatedMinutes?: unknown })?.estimatedMinutes) > 0
         && Number((stageTasks[index] as { estimatedMinutes?: unknown })?.estimatedMinutes)
@@ -285,20 +406,23 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       // 同阶段标题近似的换皮课一律丢弃（评审实证：强填产同质化）。补不齐留缺口账，不硬塞。
       // 2026-10-26 双条件（外部评审悖论4）：课数不足**且**分钟未饱和（<75% 预算）才补——
       // 2×30 分钟扎实装满 60 分钟预算而锚是 3 课时，强补只会压薄每课或产凑数任务。
-      const wantedLessons = Number((stageHints as any)?.targetSubtasksForStage);
+      const wantedLessons = Number(stageHints?.targetSubtasksForStage);
       let supplementAudit: Record<string, unknown> | null = null;
       if (needsLessonSupplement(
         stageTasks,
         wantedLessons,
-        (stageHints as any)?.stageMinutesBudget,
+        stageHints?.stageMinutesBudget,
         // 与 path-task-design「补课调用」规则同源：只有 exam 路径把课数锚当下限。
         // 2026-11-22 修契约短路：Phase 4 标签退场后契约会话 intentType=null，经 `?? undefined`
         // 会把门禁整个跳过（非考试契约路径按 70% 规则强补，与 Exit Node「宁少勿凑」相反）。
         // 现按三层解析：显式旧标签 > 路径拓扑 exam（契约下由 path-planning 判定）> 其余关闸；
         // 旧数据无标签且无拓扑时保持旧行为（门禁不启用）。
         { intentType: (() => {
-            const learnerIntentType = (normalizedInput as any)?.learnerProfile?.intentType;
-            const pathTopology = (parsedTemplate as any)?.pathTopology;
+            const rawIntentType = normalizedInput?.learnerProfile?.intentType;
+            const learnerIntentType = typeof rawIntentType === 'string'
+              ? rawIntentType
+              : rawIntentType === null ? null : undefined;
+            const pathTopology = parsedTemplate?.pathTopology;
             if (learnerIntentType === 'exam' || pathTopology === 'exam') return 'exam';
             if (learnerIntentType !== undefined) return learnerIntentType; // null（契约非考试）→ 门禁启用并关闭
             return undefined; // 极旧数据无标签无拓扑：保持旧行为
@@ -309,7 +433,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
           stageTasks,
           wantedLessons,
           milestone.stageNumber,
-          ((stageHints as any)?.subtaskMinutesRange as [number, number]) || null,
+          stageHints?.subtaskMinutesRange || null,
         );
         const supplementResult = await executeSkill(stageDesignerDefinition, {
           ...stageDesignerInput,
@@ -321,19 +445,19 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
             error: String(error).slice(0, 200),
           });
           return null;
-        });
-        const incoming = Array.isArray((supplementResult as any)?.subtasks)
-          ? (supplementResult as any).subtasks
+        }) as { subtasks?: unknown } | null | undefined;
+        const incoming: StageDesignerSubtask[] = Array.isArray(supplementResult?.subtasks)
+          ? supplementResult.subtasks as StageDesignerSubtask[]
           : [];
         if (incoming.length > 0) {
           const { merged, added, dropped, dropReasons } = mergeSupplementTasks(stageTasks, incoming, {
-            upper: Number((stageHints as any)?.subtasksPerStageRange?.[1]) || null,
+            upper: Number(stageHints?.subtasksPerStageRange?.[1]) || null,
             // 只补首轮缺失的动作族：新增课若把首轮整个认知弧原样重跑，学习者感知到的
             // 就是「同一件事换说法」（评审实证：类型分布逐族重复，字面相似度却 <0.5）。
             requireTypeNovelty: 'taskType',
           });
           if (added.length > 0) {
-            stageTasks = clampStageTasksToHints(merged, stageHints || (normalizedInput as any)?.planningHints, { skipCountCap: true });
+            stageTasks = clampStageTasksToHints(merged, stageHints || normalizedInput?.planningHints, { skipCountCap: true });
           }
           supplementAudit = {
             requested: wantedLessons,
@@ -358,35 +482,42 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         ? [
             ...allMilestones
               .slice(0, globalStageIndex)
-              .flatMap((m) => (Array.isArray((m as any).subtasks) ? (m as any).subtasks : []))
-              .map((task: any) => ({
-                title: task.title,
-                type: task.taskType ?? null,
-                description: task.description ?? null,
-              })),
+              .flatMap((m: { subtasks?: unknown[] }) => (Array.isArray(m.subtasks) ? m.subtasks : []))
+              .map((task) => {
+                const typedTask = task as { title?: unknown; taskType?: unknown; description?: unknown };
+                return {
+                  title: typedTask.title,
+                  type: typedTask.taskType ?? null,
+                  description: typedTask.description ?? null,
+                };
+              }),
             ...stageDesignOutputs
-              .filter((stage) => stage.stageNumber < milestone.stageNumber)
-              .flatMap((stage) => stage.subtasks as Array<Record<string, unknown>>),
+              .filter((stage: { stageNumber: number; subtasks: Array<Record<string, unknown>> }) => stage.stageNumber < milestone.stageNumber)
+              .flatMap((stage: { stageNumber: number; subtasks: Array<Record<string, unknown>> }) => stage.subtasks as Array<Record<string, unknown>>),
           ]
         : [];
       const actionRepeat = globalStageIndex > 0
-        ? detectCrossStageActionRepeat(stageTasks as Array<Record<string, unknown>>, priorTasks)
+        ? detectCrossStageActionRepeat(
+            stageTasks as unknown as readonly ActionTaskLike[],
+            priorTasks as unknown as readonly ActionTaskLike[],
+          )
         : null;
 
-      const stagePlatformJudgment = (stageNormalizedInput as any)?.learnerProfile?.platformJudgment;
-      const judgeabilityViolations = detectUnjudgeableAcceptance(stageTasks as Array<Record<string, unknown>>);
+      const stagePlatformJudgment = stageNormalizedInput?.learnerProfile?.platformJudgment;
+      const stageTasksForGuard = stageTasks as unknown as Array<Record<string, unknown>>;
+      const judgeabilityViolations = detectUnjudgeableAcceptance(stageTasksForGuard);
 
       const artifactCraftText = [
-        (normalizedInput as any)?.problemSpace?.realProblem,
-        (normalizedInput as any)?.problemSpace?.scenario,
-        (normalizedInput as any)?.confirmedProposal?.learningDirection,
-        (normalizedInput as any)?.confirmedProposal?.firstDeliverable,
-        (normalizedInput as any)?.subject,
-        (normalizedInput as any)?.goal,
+        normalizedInput?.problemSpace?.realProblem,
+        normalizedInput?.problemSpace?.scenario,
+        normalizedInput?.confirmedProposal?.learningDirection,
+        normalizedInput?.confirmedProposal?.firstDeliverable,
+        normalizedInput?.subject,
+        normalizedInput?.goal,
       ].filter((v) => typeof v === 'string' && v.trim()).join(' ');
       const isCraftSubject = looksLikeCraftSubject(artifactCraftText);
       const artifactViolations = !isCraftSubject
-        ? detectArtifactProductionTasks(stageTasks as Array<Record<string, unknown>>)
+        ? detectArtifactProductionTasks(stageTasksForGuard)
         : [];
 
       // 跨阶段动作族重复 / 文书生产课 / 验收越界：都是中文词表猜语义，线上只打遥测，
@@ -444,7 +575,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       // 后 model(写脚本)、eng-syntax S4 先 consolidate(产出流程卡) 后 model(才练嵌套句)、
       // power-train S1 先 execute(踩五档功率) 后 diagnose(定恢复放行判据，用户腿酸未恢复)。
       // 稳定排序，同档内保留模型给的相对顺序；已是正序时恒等变换（零行为变化）。
-      const orderedTasks = orderStageTasksByTopology(stageTasks as Array<{ type?: string }>);
+      const orderedTasks = orderStageTasksByTopology(stageTasks);
       const movedCount = orderedTasks.filter((task, index) => task !== stageTasks[index]).length;
       if (movedCount > 0) {
         const typeSequence = (tasks: unknown[]): string[] => tasks.map((task) => String((task as { type?: unknown } | null)?.type || '?'));
@@ -459,18 +590,18 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         codeOverrides.topology = { before: typesBefore, after: typesAfter, moved: movedCount };
         // 重排必须同步改写描述里的「任务 N」引用，否则原「沿用任务 1」会变成自指
         // （2026-10-26 实测：重排后 5/10 条路径被判 prerequisiteGap，根因全是编号失配）。
-        stageTasks = remapStageTaskReferences(stageTasks as any[], orderedTasks as any[]) as typeof stageTasks;
+        stageTasks = remapStageTaskReferences(stageTasks, orderedTasks);
       }
       // 拓扑重排只改编号，语义上的「T3 基于任务4」仍会指向后面的任务：
       // acquire 安全前移；其余跨档前向引用改写为标题，避免留下会再次失配的数字指针。
-      const forwardRepair = repairForwardReferences(stageTasks as any[]);
+      const forwardRepair = repairForwardReferences(stageTasks);
       if (forwardRepair.repaired.length > 0) {
         logger.warn('[stage-topology] 前向任务引用已修复', {
           pathId: learningPath.id,
           stageNumber: milestone.stageNumber,
           repaired: forwardRepair.repaired,
         });
-        stageTasks = forwardRepair.tasks as typeof stageTasks;
+        stageTasks = forwardRepair.tasks;
       }
       // 阶段分钟预算夹已退役（2026-12-05）：此前按「阶段学时 × 1.25」给每节课的分钟等比压缩，
       // 压不动时还会从尾部删课。学时是展示用粗估，不再反过来约束模型拆出的课；单课分钟上界
@@ -486,7 +617,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       let materialSupplement: ZeroRefSupplementAudit | null = null;
       if (stageMaterials) {
         let stageMaterialSummary = summarizeSectionRefPositions(
-          stageTasks.flatMap((task: any) => (Array.isArray(task?.materialRefs) ? task.materialRefs : [])),
+          stageTasks.flatMap(taskMaterialRefs),
         );
         // kill switch：STAGE_MATERIAL_ZERO_REF_SUPPLEMENT=0 关闭补课（A/B 的 old 臂用）。
         // 只关「补课调用」，覆盖审计照常落库——否则 old 臂连缺口都看不见。
@@ -496,7 +627,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
             materials: stageMaterials,
             stageTasks,
             designerInput: stageDesignerInput,
-            hints: stageHints || (normalizedInput as any)?.planningHints || null,
+            hints: stageHints || normalizedInput?.planningHints || null,
             gate: zeroRefSupplementGate,
             // 与首轮同一条 skill 调用链（含逐字核对引用、白名单归一），补课只是多带一个 supplementRequest
             callDesigner: (input) => executeSkill(stageDesignerDefinition, input),
@@ -504,7 +635,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
           if (outcome.applied) {
             stageTasks = outcome.tasks;
             stageMaterialSummary = summarizeSectionRefPositions(
-              stageTasks.flatMap((task: any) => (Array.isArray(task?.materialRefs) ? task.materialRefs : [])),
+              stageTasks.flatMap(taskMaterialRefs),
             );
           }
           materialSupplement = {
@@ -534,7 +665,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
           }
         }
         // 里程碑级引用与任务级分开计数（见 stageMaterialAudit 字段注释）：只读，不参与补课决策。
-        const milestoneRefsRaw = (milestone as any)?.materialRefs;
+        const milestoneRefsRaw = milestone.materialRefs;
         const stageMilestoneSummary = summarizeSectionRefPositions(
           Array.isArray(milestoneRefsRaw) ? milestoneRefsRaw : [],
         );
@@ -574,7 +705,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       if (pathSchoolAnchor) {
         const coverage = schoolAnchorCoverage(pathSchoolAnchor, [
           milestone.goal || milestone.title || '',
-          ...stageTasks.map((t: any) => String(t?.title || '')),
+          ...stageTasks.map((t) => String(t?.title || '')),
         ]);
         if (!coverage.referenced) {
           logger.warn(`[school-anchor] stage${milestone.stageNumber} 阶段目标未引用锚要素：${coverage.missing.join('/')}`, {
@@ -604,7 +735,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       });
       // 幽灵通道修复：记录本阶段任务摘要，供下一阶段 previousMilestone.tasks 注入
       // 键用 milestone.id（渐进/追加下单阶段 run 的 stageIndex 恒 0，用索引会互相覆盖）。
-      stageTaskSummaries.set(milestone.id, stageTasks.slice(0, 12).map((task: any) => ({
+      stageTaskSummaries.set(milestone.id, stageTasks.slice(0, 12).map((task) => ({
         title: String(task?.title || '').slice(0, 80),
         type: typeof task?.type === 'string' ? task.type : null,
         estimatedMinutes: Number.isFinite(Number(task?.estimatedMinutes)) ? Number(task.estimatedMinutes) : null,

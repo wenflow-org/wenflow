@@ -29,6 +29,28 @@ export interface LearningDecisionOption {
   description?: string;
 }
 
+/** teaching_sessions.advisory 落库 JSON 的最小可读形状（ReplanAdvisory + 处置回写字段）。 */
+interface StoredSessionAdvisory {
+  shouldSuggest?: boolean;
+  priority?: string | null;
+  recommendation?: string | null;
+  rationale?: string | null;
+  learnerResponse?: { action?: string | null } | null;
+  ui?: {
+    title?: string | null;
+    body?: string | null;
+    options?: LearningDecisionOption[];
+  } | null;
+}
+
+/** teaching_sessions.wrapup 落库 JSON 中决策流消费的进度片段。 */
+interface StoredSessionWrapup {
+  progress?: {
+    stillLearning?: string[] | null;
+    movedToReview?: string[] | null;
+  } | null;
+}
+
 export interface LearningDecisionCard {
   id: string;
   kind: LearningDecisionKind;
@@ -49,7 +71,7 @@ export interface LearningDecisionCard {
   recommendation?: string | null;
   body?: string;
   options?: LearningDecisionOption[];
-  advisory?: Record<string, any>;
+  advisory?: StoredSessionAdvisory;
   /** 判断+动作完全相同的重复建议合并计数 */
   mergedCount?: number;
 }
@@ -73,7 +95,7 @@ interface PathLike {
   updatedAt?: Date | null;
 }
 
-function parseJsonSafe<T = any>(raw: unknown): T | null {
+function parseJsonSafe<T = unknown>(raw: unknown): T | null {
   if (!raw || typeof raw !== 'string') return null;
   try {
     return JSON.parse(raw) as T;
@@ -86,6 +108,26 @@ function toIso(value: unknown): string | null {
   if (!value) return null;
   const date = value instanceof Date ? value : new Date(String(value));
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+/**
+ * 取最近一节**已结束**的课。
+ *
+ * 不能按「找最新一条 stillLearning 非空的会话」来选：最新一节如果已经全部掌握
+ * （stillLearning=[]），那个 find 会静默回退到更早一节，把旧课说成「上节课」。
+ * 这里先按结束时间选出最新一节，再由调用方决定它有没有 carryover；最新一节没有
+ * stillLearning 时宁可不发卡，也不拿更早一节的旧账冒充。
+ */
+function latestFinishedSession(sessions: SessionLike[]): SessionLike | null {
+  return (sessions || [])
+    .map((session) => {
+      const at = toIso(session.endTime)
+        || (session.status === 'completed' ? toIso(session.updatedAt) : null);
+      if (!at) return null;
+      return { session, atMs: new Date(at).getTime() };
+    })
+    .filter((entry): entry is { session: SessionLike; atMs: number } => entry !== null)
+    .sort((a, b) => b.atMs - a.atMs)[0]?.session ?? null;
 }
 
 /**
@@ -115,6 +157,8 @@ export class LearningDecisionFeedService {
     sessions: SessionLike[];
     learnerSnapshot: LearnerSnapshot | null;
     summary: LearnerStateSummaryOutput | null;
+    /** 本次评审/引导针对的路径；给了它，kp-carryover 只认本路径的课。 */
+    primaryPathId?: string | null;
   }): LearningDecisionCard[] {
     const cards: LearningDecisionCard[] = [];
 
@@ -124,8 +168,10 @@ export class LearningDecisionFeedService {
     const pathById = new Map((input.paths || []).map((p) => [p.id, p]));
     const pathAdjustCards: LearningDecisionCard[] = [];
     for (const session of input.sessions || []) {
-      const advisory = parseJsonSafe<any>(session.advisory);
+      const advisory = parseJsonSafe<StoredSessionAdvisory>(session.advisory);
       if (!advisory?.shouldSuggest) continue;
+      // 别的路径的课后调整建议不进入当前路径的 guidance/review（2026-12-18 跨路径卡片）。
+      if (input.primaryPathId && session.learningPathId && session.learningPathId !== input.primaryPathId) continue;
 
       // 学习者已明确「保持原计划」的不再出卡（2026-10-31 用户走查：keep 只写
       // advisory.learnerResponse，决策流仍出「去处理」卡 → 仪表盘/学习状态永远挂着
@@ -144,7 +190,7 @@ export class LearningDecisionFeedService {
         continue;
       }
 
-      const wrapup = parseJsonSafe<any>(session.wrapup);
+      const wrapup = parseJsonSafe<StoredSessionWrapup>(session.wrapup);
       const focus = joinNames([
         ...(wrapup?.progress?.stillLearning || []),
         ...(wrapup?.progress?.movedToReview || [])
@@ -192,6 +238,7 @@ export class LearningDecisionFeedService {
     // 兜住存量污染行与未来单写 reason 的旁路。
     const replanned = (input.paths || [])
       .filter((path) =>
+        (!input.primaryPathId || path.id === input.primaryPathId) &&
         path.replanReason && String(path.replanReason).trim() &&
         (path.replanMode || path.replanTriggerSource)
       )
@@ -228,12 +275,14 @@ export class LearningDecisionFeedService {
 
     // ---------- 4. 知识点跨课传递（无 advisory 的正常延续） ----------
     if (!cards.some((card) => card.kind === 'path-adjust')) {
-      const latest = (input.sessions || []).find((session) => {
-        const wrapup = parseJsonSafe<any>(session.wrapup);
-        return (wrapup?.progress?.stillLearning || []).length > 0;
-      });
+      // 多路径：不能把别的路径的「上节课还没掌握」搬运到这条路径来。
+      // 只有未指定 primaryPathId（旧调用/单路径）才沿用全局行为。
+      const pathSessions = input.primaryPathId
+        ? (input.sessions || []).filter((session) => session.learningPathId === input.primaryPathId)
+        : (input.sessions || []);
+      const latest = latestFinishedSession(pathSessions);
       if (latest) {
-        const wrapup = parseJsonSafe<any>(latest.wrapup);
+        const wrapup = parseJsonSafe<StoredSessionWrapup>(latest.wrapup);
         const names = joinNames(wrapup?.progress?.stillLearning || [], '个知识点');
         if (names) {
           cards.push({
@@ -261,7 +310,7 @@ export class LearningDecisionFeedService {
       cards.push({
         id: 'pace',
         kind: 'pace',
-        captured: fatigueConfirmed ? '当前疲劳度高于知识积累' : '当前有需要优先处理的学习信号',
+        captured: fatigueConfirmed ? '当前学习疲劳度偏高' : '当前有需要优先处理的学习信号',
         judgment: '继续加量，吸收效率会下降',
         action: '建议今天轻量学习或休息',
         priority: criticalWarnings ? 'medium' : 'info',

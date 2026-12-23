@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- DB 集成桩：临时库句柄/原始行无类型导出 */
 /**
  * #106② outbox `scheduledAt` 拆列：定向集成测试。
  *
@@ -17,6 +16,9 @@ import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { PrismaClient } from '@prisma/client';
+import type { DurableOutboxWorker } from '../outbox.worker';
+import type { DurableEventConsumerRegistry } from '../consumer-registry';
+import type { DurableDomainEvent } from '../contracts';
 
 const runIntegration = process.env.RUN_DB_INTEGRATION_TESTS === '1' ? describe : describe.skip;
 
@@ -37,8 +39,9 @@ function applySql(url: string, file: string): void {
       [prismaCli, 'db', 'execute', '--file', file, '--schema', 'prisma/schema.prisma'],
       { cwd: workspace, env: { ...process.env, DATABASE_URL: url }, stdio: ['ignore', 'pipe', 'pipe'] }
     );
-  } catch (error: any) {
-    throw new Error(`db execute ${file} 失败: ${String(error?.stderr || error?.stdout || error?.message || error)}`);
+  } catch (error: unknown) {
+    const failure = error as { stderr?: unknown; stdout?: unknown; message?: unknown } | null | undefined;
+    throw new Error(`db execute ${file} 失败: ${String(failure?.stderr || failure?.stdout || failure?.message || error)}`);
   }
 }
 
@@ -80,7 +83,7 @@ runIntegration('outbox scheduledAt 拆列（临时库集成）', () => {
 
   describe('拾取门与写入侧', () => {
     let prisma: PrismaClient;
-    let worker: any;
+    let worker: DurableOutboxWorker;
     let enqueueDomainEvent: typeof import('../outbox.repository').enqueueDomainEvent;
     let createDomainEvent: typeof import('../contracts').createDomainEvent;
     const dispatched: string[] = [];
@@ -93,8 +96,8 @@ runIntegration('outbox scheduledAt 拆列（临时库集成）', () => {
       ({ createDomainEvent } = await import('../contracts'));
       const { DurableOutboxWorker } = await import('../outbox.worker');
       worker = new DurableOutboxWorker({
-        dispatch: async (event: any) => { dispatched.push(event.id); }
-      } as any);
+        dispatch: async (event: DurableDomainEvent) => { dispatched.push(event.id); }
+      } as unknown as DurableEventConsumerRegistry);
     });
 
     afterAll(async () => {
@@ -188,7 +191,7 @@ runIntegration('outbox scheduledAt 拆列（临时库集成）', () => {
         expect(byId.get('legacy-future')?.scheduledAt?.getTime()).toBe(future);
         expect(byId.get('legacy-normal')?.scheduledAt).toBeNull();
         // 新门两条件对存量行与旧门逐一等价
-        const gateRows = await prisma.$queryRawUnsafe<any[]>(
+        const gateRows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
           `SELECT id FROM domain_event_outbox
            WHERE status='pending' AND availableAt <= ? AND (scheduledAt IS NULL OR scheduledAt <= ?)`,
           Date.now(), Date.now()

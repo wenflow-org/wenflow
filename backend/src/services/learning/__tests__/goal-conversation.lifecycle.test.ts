@@ -1,23 +1,48 @@
-import { applyConversationLifecycle } from '../goal-conversation.lifecycle'
+import { applyConversationLifecycle, type ConversationLifecycleDb } from '../goal-conversation.lifecycle'
+
+interface TestRow {
+  id: string
+  stage: string
+  status: string
+  revision: number
+  collectedData: string
+}
+
+interface LifecycleUpdateArgs {
+  where: Record<string, unknown>
+  data: {
+    stage: string
+    collectedData: string
+    messages?: string
+    status?: string
+    completedAt?: Date | null
+    learningPathId?: string | null
+    revision: { increment: number }
+  }
+}
+
+interface LifecycleUpdateManyArgs extends LifecycleUpdateArgs {
+  where: { id: string; revision?: number }
+}
 
 function createDb(initial: { collectedData?: string; revision?: number } = {}) {
-  const row: any = {
+  const row: TestRow = {
     id: 'c1',
     stage: 'proposing',
     status: 'active',
     revision: initial.revision ?? 3,
     collectedData: initial.collectedData ?? JSON.stringify({ stage: 'proposing', messages: [{ role: 'user', content: 'hi' }] })
   }
-  const updates: any[] = []
-  const updateManyCalls: any[] = []
+  const updates: LifecycleUpdateArgs[] = []
+  const updateManyCalls: LifecycleUpdateManyArgs[] = []
   const tx = {
     goal_conversations: {
       findUnique: jest.fn(async () => ({ ...row })),
-      update: jest.fn(async (args: any) => {
+      update: jest.fn(async (args: LifecycleUpdateArgs) => {
         updates.push(args)
         return {}
       }),
-      updateMany: jest.fn(async (args: any) => {
+      updateMany: jest.fn(async (args: LifecycleUpdateManyArgs) => {
         updateManyCalls.push(args)
         if (args.where.revision !== undefined && args.where.revision !== row.revision) {
           return { count: 0 }
@@ -29,10 +54,10 @@ function createDb(initial: { collectedData?: string; revision?: number } = {}) {
       })
     }
   }
-  const db: any = {
+  const db = {
     goal_conversations: tx.goal_conversations,
-    $transaction: async (fn: (t: any) => Promise<unknown>) => fn(tx)
-  }
+    $transaction: async <T>(fn: (t: typeof tx) => Promise<T>): Promise<T> => fn(tx)
+  } as unknown as ConversationLifecycleDb
   return { db, row, updates, updateManyCalls, tx }
 }
 

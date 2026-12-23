@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import prisma from '../../config/database';
 import { executeSkillWithResult } from '../../skills';
 import { adaptiveGuidanceCopyDefinition, type AdaptiveGuidanceCopyOutput } from '../../skills/profile-adaptive-copy';
@@ -11,7 +12,7 @@ import stateTrackingService from '../learning/learning-state.service';
 import { logger } from '../../utils/logger';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { buildNonVirtualUserWhere } from '../../utils/test-account';
-import { runBackgroundTask } from '../background-task-tracker.service';
+import { enqueueDashboardGuidanceRefreshJob, type DashboardGuidanceRefreshJobOptions } from '../jobs/followup-tasks';
 
 export type DashboardGuidanceTrigger =
   | 'path-created'
@@ -49,6 +50,11 @@ export interface DashboardGuidanceSnapshotPayload {
     latestTaskCompletionAt?: string;
     latestPathUpdateAt?: string;
   };
+  /**
+   * 技能输入指纹（2026-12-13 应用层缓存去重）：用于识别课末 lesson-wrapup + task-completed 等
+   * 紧邻触发但状态完全相同的刷新，直接复用已有 model 文案、跳过重复 LLM 调用。
+   */
+  inputFingerprint?: string;
 }
 
 function parseJsonSafe<T>(raw: string | null | undefined): T | null {
@@ -133,12 +139,19 @@ class DashboardGuidanceSnapshotService {
     return next;
   }
 
-  refreshInBackground(userId: string, trigger: DashboardGuidanceTrigger): void {
-    runBackgroundTask(
-      'dashboard-guidance.refresh',
-      () => this.refresh(userId, trigger),
-      { userId, trigger }
-    );
+  refreshInBackground(
+    userId: string,
+    trigger: DashboardGuidanceTrigger,
+    options: DashboardGuidanceRefreshJobOptions = {},
+  ): void {
+    // 迁移前是进程内 runBackgroundTask：重启即丢。入队失败 fail-open（下个触发点会再刷）。
+    void enqueueDashboardGuidanceRefreshJob(userId, trigger, options).catch((error) => {
+      logger.warn('[dashboard-guidance] 后台刷新入队失败（fail-open）', {
+        userId,
+        trigger,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
   }
 
   private async performRefresh(
@@ -169,46 +182,84 @@ class DashboardGuidanceSnapshotService {
         sessions,
         learnerSnapshot,
         summary,
+        primaryPathId: primaryPath.id,
       });
 
       // 呈现层投影：裁剪与文案无关的大字段（path 整行 / knowledgeMemory 明细），避免上下文膨胀
       const guidanceProjection = learnerProjectionService.toGuidanceProjection(learnerSnapshot, primaryPath);
-
-      // v4 §5.2：统一经 executeSkillWithResult 入口（遥测/用户级开关/归一化），
-      // 需读取 quality/debug/output，故用返回完整结果的版本（executeSkill 会拆包只留 output）。
-      const result = await executeSkillWithResult(adaptiveGuidanceCopyDefinition, {
-        view: 'dashboard',
+      const projectedWrapup = learnerProjectionService.toGuidanceWrapup(sessionWrapup);
+      const skillInput = {
+        view: 'dashboard' as const,
         learnerSnapshot: guidanceProjection.learnerSnapshot,
         learningState,
         path: guidanceProjection.path,
         // 收束摘要同样走投影：剔除 runtimeEnvelope 等运行时元数据（实测占 wrapup 的 5.6KB/12.8KB）
-        sessionWrapup: learnerProjectionService.toGuidanceWrapup(sessionWrapup),
+        sessionWrapup: projectedWrapup,
         advisory,
-        userId,
-      });
+      };
+      const inputFingerprint = createHash('sha256')
+        .update(JSON.stringify(skillInput))
+        .digest('hex')
+        .slice(0, 24);
+
+      // 2026-12-13 应用层去重缓存：非手动触发（如 lesson-wrapup 与 task-completed 背靠背触发）
+      // 且投影后技能输入指纹与现有 model 快照逐字节一致时，直接复用已有文案、跳过重复 LLM 调用。
+      const existingSnapshot = trigger !== 'manual' ? await this.get(userId) : null;
+      const canReuseCopy = existingSnapshot?.source === 'model'
+        && Boolean(existingSnapshot.inputFingerprint)
+        && existingSnapshot.inputFingerprint === inputFingerprint
+        && Boolean(existingSnapshot.copy);
 
       const generatedAt = new Date().toISOString();
-      const payload: DashboardGuidanceSnapshotPayload = {
-        schemaVersion: 'dashboard-guidance-v1',
-        view: 'dashboard',
-        generatedAt,
-        trigger,
-        pathId: primaryPath.id,
-        source: result.quality
+      let copy: AdaptiveGuidanceCopyOutput;
+      let source: 'model' | 'fallback';
+      let debug: DashboardGuidanceSnapshotPayload['debug'];
+
+      if (canReuseCopy && existingSnapshot) {
+        copy = existingSnapshot.copy;
+        source = 'model';
+        debug = {
+          skillId: existingSnapshot.debug?.skillId || 'profile-adaptive-copy',
+          model: existingSnapshot.debug?.model || null,
+          systemPromptVersion: existingSnapshot.debug?.systemPromptVersion || null,
+          durationMs: 0,
+          cached: true,
+          generatedAt,
+        };
+      } else {
+        // v4 §5.2：统一经 executeSkillWithResult 入口（遥测/用户级开关/归一化），
+        // 需读取 quality/debug/output，故用返回完整结果的版本（executeSkill 会拆包只留 output）。
+        const result = await executeSkillWithResult(adaptiveGuidanceCopyDefinition, {
+          ...skillInput,
+          userId,
+        });
+        copy = result.output as AdaptiveGuidanceCopyOutput;
+        source = result.quality
           ? (result.quality === 'model' || result.quality === 'cache' ? 'model' : 'fallback')
-          : result.cached ? 'fallback' : 'model',
-        copy: result.output,
-        summary,
-        decisions,
-        debug: {
+          : result.cached ? 'fallback' : 'model';
+        debug = {
           skillId: result.debug?.skillId || 'profile-adaptive-copy',
           model: result.debug?.model || null,
           systemPromptVersion: result.debug?.systemPromptVersion || null,
           durationMs: result.debug?.durationMs || result.duration || 0,
           cached: result.cached === true,
           generatedAt,
-        },
+        };
+      }
+
+      const payload: DashboardGuidanceSnapshotPayload = {
+        schemaVersion: 'dashboard-guidance-v1',
+        view: 'dashboard',
+        generatedAt,
+        trigger,
+        pathId: primaryPath.id,
+        source,
+        copy,
+        summary,
+        decisions,
+        debug,
         freshness: learnerSnapshot.freshness?.basedOn,
+        inputFingerprint,
       };
 
       // 诊断层闭环：附带最近一次状态评审（读取失败不影响快照）
@@ -222,7 +273,7 @@ class DashboardGuidanceSnapshotService {
       });
 
       return payload;
-    } catch (error: any) {
+    } catch (error) {
       // 写快照失败不是「没有引导」：进降级遥测，避免下一次读快照把旧值当成新结论
       recordDegradation({
         source: 'learner/dashboard-guidance-snapshot',
@@ -235,7 +286,7 @@ class DashboardGuidanceSnapshotService {
       logger.warn('[dashboard-guidance-snapshot] refresh failed', {
         userId,
         trigger,
-        error: error?.message || String(error),
+        error: error instanceof Error ? error.message : String(error),
       });
       return null;
     }
