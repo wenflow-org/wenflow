@@ -557,7 +557,6 @@ const STABILITY_LABEL: Record<string, string> = {
   fragile: '较弱',
   unknown: '尚未形成',
 }
-
 /* 统计口径 = 画布可见节点（2026-10-31 外部评审 P2-4）：此前按全部概念计数，而孤立概念被
    「显示无关联的概念」默认过滤、画布上看不见——「🟡进行中 1」永远找不到黄点。改与画布
    同一可见集（listNodes 已实现 hideIsolated 同款规则），图例教的色就是图里画的色；
@@ -567,7 +566,6 @@ const counts = computed(() => {
   for (const n of listNodes.value) out[statusKeyOf(n)] += 1
   return out
 })
-
 /** 未选中节点时的侧栏建议：先弱后生，最多 3 个；已掌握的不再占位。
  *  2026-11-29 用户走查：5 个长标签会把右侧「199 / 200 个概念 · 264 条关系」挤到第三行，
  *  顶部多出一层不对称留白。3 个足够提示入口，统计稳在第二行右侧。
@@ -578,12 +576,10 @@ const suggestedNodes = computed(() =>
     .sort((a, b) => (a.masteryScore ?? 0) - (b.masteryScore ?? 0))
     .slice(0, 3)
 )
-
 const selectedStatus = computed(() => {
   const key = statusKeyOf(selected.value)
   return { key, label: CONCEPT_BAND_LABEL[key], badge: STATUS_BADGE[key] }
 })
-
 /** 选中节点的概念台账事实：按概念名索引（台账 conceptKey 就是概念名），
  *  空名/缺索引一律返回 null —— 宁可不渲染这三行，也不拿别的概念的读数顶上 */
 const selectedFacts = computed<MkGraphConceptFacts | null>(() => {
@@ -591,16 +587,13 @@ const selectedFacts = computed<MkGraphConceptFacts | null>(() => {
   if (!label) return null
   return props.conceptFacts[label] ?? props.conceptFacts[label.replace(/\s+/g, ' ')] ?? null
 })
-
 /* ---------- 节点详情：掌握程度两条 bar + 到期复习说明 ---------- */
-
 /**
  * 第二条 bar 的刻度：10 次提取视为练熟（展示用上限）。
  * concept-graph 节点只带 masteryScore / extractionCount / lastSeenAt，没有「练习正确率」字段，
  * 所以第二行走次数（label 显示「N 次」），不编造百分比。
  */
 const PRACTICE_FULL_EXTRACTS = 10
-
 const masteryPct = computed(() => {
   const score = selected.value?.masteryScore
   if (score === null || score === undefined) return null
@@ -612,7 +605,6 @@ const practiceCount = computed(() => selected.value?.extractionCount ?? 0)
 const practiceWidth = computed(
   () => `${Math.round(Math.min(1, practiceCount.value / PRACTICE_FULL_EXTRACTS) * 100)}%`
 )
-
 /** 最近一次练习距今几天（无效日期返回 null） */
 function daysSince(iso: string | null | undefined): number | null {
   if (!iso) return null
@@ -620,7 +612,6 @@ function daysSince(iso: string | null | undefined): number | null {
   if (Number.isNaN(time)) return null
   return Math.max(0, Math.floor((Date.now() - time) / 86400000))
 }
-
 /**
  * 到期复习说明（原型抽屉「出现在 N 节课里 · 下次到期复习在 2 天后」）：
  * 本接口不返回 dueAt/课程数，只按已有字段说清复习节奏，不编造到期日。
@@ -634,18 +625,14 @@ const reviewNote = computed(() => {
   const recent = since === null ? '' : since <= 0 ? ' · 最近一次在今天' : since === 1 ? ' · 最近一次在昨天' : ` · 最近一次在 ${since} 天前`
   return `已练习 ${count} 次${recent} · 复习按记忆节奏自动排期`
 })
-
 /* ---------- 图例线样式与画布边线同源 ---------- */
-
 const labelById = computed(() => new Map(props.nodes.map((n) => [n.id, n.label])))
-
 /** 图例线样式与画布边线同源（relationStyleOf 按 theme 出色）：此前图例写死 --mk-blue，
  *  画布实际是 #7a8ba6，图例教的颜色和图里画的不是同一个 */
 /* 主题跟随（2026-10-06 审核）：默认原为写死 'light'，不跟随 <html data-theme>——
    图例线色（relationStyleOf 按 dark 出色）会与画布不一致。与 MkGraph/MkChart 同款。 */
 const isDark = useIsDark()
 const resolvedTheme = computed<'light' | 'dark'>(() => props.theme ?? (isDark.value ? 'dark' : 'light'))
-
 const legendLines = computed(() => {
   const dark = resolvedTheme.value === 'dark'
   return {
@@ -653,7 +640,6 @@ const legendLines = computed(() => {
     part: relationStyleOf('part_of', dark)
   }
 })
-
 /**
  * 选中节点的关系分组。方向语义（实测标定）：
  * prerequisite 是 `from=前置 → to=后继`；part_of 是 `from=知识组件 → to=核心概念`。
@@ -683,15 +669,12 @@ const relationGroups = computed(() => {
     { label: '所属/包含', items: members },
   ].filter((group) => group.items.length > 0)
 })
-
 /* ---------- 交互 ---------- */
-
 function focusNode(id: string) {
   const node = props.nodes.find((n) => n.id === id) ?? null
   selected.value = node
   emit('select', node)
 }
-
 /* 悬停联动（2026-11-29 走查）：全灰待学习态下，用户在「建议先看」里点/划过名字时，
    画布上对应节点直接描边——否则看完列表还要在 10 个灰球里自己找位置。
    没有悬停/选中时，默认给「最该先看」的第一项描边，让灰图有一个可进入的起点。 */
@@ -702,26 +685,21 @@ function hoverNode(id: string | null) {
 const emphasisId = computed(() =>
   hoveredId.value ?? (selected.value ? null : suggestedNodes.value[0]?.id ?? null)
 )
-
 /** 布局策略：≤24 个可见节点走 LR 分层（单路径概念网通常 10~20 个）；
  *  更大的聚合图仍用力导向，避免分层把宽图拉成一条长带。 */
 const graphLayout = computed<'layered' | 'force'>(() =>
   listNodes.value.length <= 24 ? 'layered' : 'force'
 )
-
 function onRetry() {
   emit('retry')
 }
-
 function onEmptyAction() {
   emit('empty-action')
 }
-
 function onPractice() {
   if (selected.value) emit('practice', selected.value)
 }
 </script>
-
 <style scoped>
 .mk-ge {
   display: flex;

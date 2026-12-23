@@ -880,12 +880,10 @@ function openOps(userId: string) {
     query: { tab: 'memory-ops', pathScope: 'all' },
   })
 }
-
 /** 整页无数据时的下一步：没有记忆痕迹通常意味着课堂 / 抽取没在跑 */
 function goTeachingSessions() {
   void router.push('/admin/teaching-sessions')
 }
-
 onMounted(async () => {
   // 旧深链 /admin/memory-review?userId=… → 学习者详情「记忆与复习」页签：
   // 本列表读的就是 FSRS 普查，落到同名页签才看得到被点的那条记忆（与行点击同一落点常量）
@@ -898,7 +896,6 @@ onMounted(async () => {
   await loadOverview()
 })
 </script>
-
 <style scoped>
 /* 固定列宽（2026-10-22 与教学组三表同判例）：学习者列在 auto 布局下按当页最长姓名分宽，
    翻页整表跳动；fixed 后按表头定死，余量按权重摊开。
@@ -919,11 +916,8 @@ onMounted(async () => {
 .mr-c-scatter { width: 76px; }
 .mr-c-last { width: 88px; }
 /* 操作列宽度由全局 .mk-c-act 统一（2026-10-27） */
-
 .mr { display: flex; flex-direction: column; }
-
 /* ===== 用户列表（2026-09-28：表头回归——行列表没有表头，右侧裸数字无从解读）===== */
-
 /* 待复习：只出数字，颜色表达压力（0=弱化 / 琥珀=提醒 / 琥珀加粗=重压）；占比口径进 title。
    2026-11-09 走查 P3 色彩语义闭环：到期压力统一琥珀系，与 KPI「当前到期」的琥珀警示同族
    （红色是「失败」语义，会读成两回事）；重压档用加粗与提醒档区分，不引入第二种色。 */
@@ -937,7 +931,6 @@ onMounted(async () => {
 .mr__due-num--high { color: var(--mk-amber); }
 /* 记忆痕迹计数：同属数值列，与待复习/强度同一字重档 */
 .mr__num { font-variant-numeric: tabular-nums; font-weight: 400; }
-
 /* 需关注：薄弱徽章 + 待确认入口（后者可点直达「记忆调度」）；无事项出一行「无」，不留空列 */
 .mr__focus { display: inline-flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
 .mr__none { color: var(--mk-faint); font-size: var(--mk-admin-fs-body); }
@@ -969,14 +962,11 @@ onMounted(async () => {
 }
 /* 可点 KPI 的选中态：蓝只给可交互与选中 */
 .mr-kpi--on { border-color: var(--mk-blue); }
-
 /* 记忆强度已收进全站原语 .mk-meter（2026-11-09 设计语言收敛）：
    私有 .mr__strength / .mr__strength-pct / .mr__bar 三件套随之退役——
    与「记忆调度」页的同一字段不再各写一套读法。 */
 /* 未初始化痕迹的角标（2026-11-01 外部评审 P1）：弱色小字，压在痕迹数下面，不与数字抢视线 */
 .mr__traces-sub { display: block; font-size: var(--mk-admin-fs-aux); }
-
-
 /* 窄屏（2026-10-17 实测）：八张 KPI 卡竖排后高于视口，fill 布局把列表卡压成 1px 高，
    表格整块不可达（页面滚到底也看不到）。窄屏让卡片按内容高度展开，改由页面容器滚动。
    媒体查询必须留在文件末尾：桌面 fill 规则在上面，插在前面会被盖回死代码。 */

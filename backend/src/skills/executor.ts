@@ -1,6 +1,6 @@
 import systemPrisma from '../config/system-database';
 import { getRequestContext, runWithContext } from '../gateway/api-gateway/context';
-import { getAgentOfSkill } from '../services/agents/agent-manifest.service';
+import { getAgentOfSkill } from '../core/agent-manifest';
 import { logger } from '../utils/logger';
 import { redactLogValue } from '../utils/secret-redaction';
 import { telemetryWriter } from '../services/metrics/telemetry-writer.service';

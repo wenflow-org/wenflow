@@ -1,4 +1,4 @@
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
+import type { TeachingTurnOutput } from '../../core/teaching-turn/types';
 import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import { peerTriggerConfig } from '../../config/pedagogy.config';
 import { resolveUnderstandingReading } from './checkpoint-shared';

@@ -1,7 +1,5 @@
 /* 分片来源：frontend/src/views/learner/learning/V2LearningPage.css（拆分前原始顺序段；课堂页样式（V2LearningPage）） */
-
-/* 卡点签（2026-11-06 走查）：全圆胶囊 → 6px 小圆角提示条 + 前置 ⚡，
-   与同屏的引用微签/小测选项同一套小圆角语言 */
+/* 卡点签（2026-11-06 走查）：全圆胶囊 → 6px 小圆角提示条 + 前置 ⚡，与同屏的引用微签/小测选项同一套小圆角语言 */
 .learn .msg__chip--confuse {
   color: var(--amber-ink);
   background: color-mix(in srgb, var(--wf-color-warning) 12%, transparent);
@@ -10,7 +8,6 @@
   margin-top: 6px; margin-bottom: 8px;
 }
 .learn .msg__chip--confuse svg { flex: none; }
-
 /* 本回合仍在生成（流式中、final 未到）——消息流尾部的轻量状态 chip，诚实口径见模板注释 */
 .learn .msg__turnstate { padding: 2px 0 6px; }
 .learn .msg__chip--turnstate { color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent); border: 1px solid var(--line); margin-bottom: 8px; font-weight: 600; }
@@ -19,22 +16,19 @@
   background: var(--faint);
   animation: v2lp-learn-typing 1.2s ease-in-out infinite;
 }
-
 /* ---------- 伴学浮窗（问流伴学 · 平台蓝，dock 式不占主对话区） ---------- */
 /* 移动端浮窗遮罩：只在小屏出现，盖住主课堂输入区，避免双输入框/双免责声明叠罗汉 */
 .learn .peer-backdrop { display: none; }
 .learn .peerdock {
   position: fixed; right: 22px; bottom: 132px; z-index: 60;
-  /* bottom 抬升避开底部输入区（composer ≈104px + 间距 28px），
-     否则 dock 内容高时（长消息）覆盖发送按钮 */
+  /* bottom 抬升避开底部输入区（composer ≈104px + 间距 28px），否则 dock 内容高时（长消息）覆盖发送按钮 */
   width: min(340px, calc(100vw - 32px));
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
   max-height: 440px;
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
   border-radius: var(--wf-radius-xl); /* 圆角阶梯：弹层 */
-  /* 原 0 16px 40px rgba(190,92,26,.14) 是橙色染色投影：按三档中性档改用 overlay
-     （悬浮抽屉本就该压住滚动内容，不靠颜色分层）。 */
+  /* 原 0 16px 40px rgba(190,92,26,.14) 是橙色染色投影：按三档中性档改用 overlay（悬浮抽屉本就该压住滚动内容，不靠颜色分层）。 */
   box-shadow: var(--wf-shadow-overlay);
   overflow: hidden;
 }
@@ -340,7 +334,6 @@
 .learn .msg__bubble--typing i:nth-child(2) { animation-delay: .15s; }
 .learn .msg__bubble--typing i:nth-child(3) { animation-delay: .3s; }
 @keyframes v2lp-learn-typing { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
-
 /* ---------- 知识点操作 ---------- */
 .learn .kp-actions {
   padding: 12px 16px;
@@ -376,7 +369,6 @@
   border-color: color-mix(in srgb, var(--amber) 32%, transparent);
 }
 .learn .kp-btn--retry:hover { background: color-mix(in srgb, var(--amber) 18%, transparent); }
-
 /* 动态确认（teaching-turn 输出 confirmCheck）：行动台式卡片按钮，与开场行动台同语言（白卡/蓝主色） */
 .learn .kp-actions--dynamic {
   border-top: 1px solid var(--line);
@@ -428,7 +420,6 @@
 .learn .kp-act:hover .kp-act__go { color: var(--blue); transform: translateX(2px); }
 .learn .kp-act:active { transform: scale(0.99); }
 /* 暗色：底/描边已令牌化（raised 档自动翻转），原逐条字面量覆写退役 */
-
 /* ---------- 检查点（原型 .wf-checkpoint：紫框卡 + 11.5px 标签 + 44px 选项 + 对/错态） ---------- */
 /* 小测卡（2026-11-06 走查）：紫 → 品牌蓝。此前外框/选中态用 --accent（紫），
    而卡片里的「提交」是 btn-primary（蓝）——紫框配蓝钮，同屏两套交互色。
@@ -493,11 +484,9 @@
 }
 .learn .checkpoint__actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .learn .checkpoint__peer { display: none; }
-
 /* ---------- 完课入口 ----------
    整宽 .lesson-cta（原型 #wfFinishLesson：快捷回复之后、输入条之前）2026-10-06 退役：
    压在输入流上方。完课入口最终收敛到顶栏「完成本节」一处（.learn__finishbtn）。 */
-
 /* ---------- 输入区（对齐原型 .wf-composer：760 居中收纳盒 + focus-within 光环） ---------- */
 .learn .composer {
   display: grid; gap: 6px; justify-items: center;

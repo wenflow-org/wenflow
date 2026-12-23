@@ -236,7 +236,8 @@ describe('MaterialUploadArea（挂载器语义）', () => {
   });
 
   it('设计色：挂载器的交互强调用暗色可读的 --mk-blue-text，不回到暗底深蓝 --blue-deep', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/components/learning/MaterialUploadArea.vue'), 'utf8');
+    const src = [readFileSync(resolve(process.cwd(), 'src/components/learning/MaterialUploadArea.vue'), 'utf8'),
+      readFileSync(resolve(process.cwd(), 'src/components/learning/MaterialUploadArea.css'), 'utf8')].join('\n');
     expect(src).not.toContain('--blue-deep');
     expect(src).toContain('--mk-blue-text');
     // 次操作「上传新文件」常态是正文色描边按钮，悬停才提亮；不做成暗底蓝字。

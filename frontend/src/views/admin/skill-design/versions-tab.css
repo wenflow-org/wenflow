@@ -1,0 +1,36 @@
+/* ---------- 版本 ---------- */
+.sdp-pane { display: grid; gap: 14px; align-content: start; }
+/* 卡身：与协议 / 工程 / 试跑同一档内边距 */
+.sdp-vers__body { display: grid; gap: var(--wf-space-3); align-content: start; padding: 12px 16px; }
+.sdp-basis { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sdp-basis-note { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-micro); line-height: 1.7; }
+.sdp-versions-msg { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-green); font-weight: 600; display: flex; gap: var(--wf-space-2); align-items: center; }
+.sdp-versions-msg.is-err { color: var(--mk-red); }
+/* 表格不再自带边框（2026-12-09 用户「框框有点多」）：外层卡已经有 1px 描边，
+   表头自带底色与底线、行间有分隔线——再套一层圆角框就是卡中卡。
+   只留横向滚动。 */
+.sdp-table-wrap {
+  overflow-x: auto;
+  background: var(--mk-surface);
+}
+/* A/B 变体区：行内权重输入 + 建变体表单 */
+.sdp-var__w { width: 56px; padding: 2px 6px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); }
+/* 权重非法（空/越界）：字段级红边提示（#117） */
+.sdp-var__w--err { border-color: var(--mk-red); background: var(--mk-red-bg); }
+.sdp-var__key { width: 56px; padding: 2px 6px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); }
+/* 建对照臂：标题 + 字段栅格 + 说明（2026-11-02 评审：原为一行 flex，标签与控件全挤在一起，
+   字段名对不齐，说明也混在按钮之间） */
+.sdp-var__createbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0 2px; }
+.sdp-var__createhint { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.sdp-var__dialog { display: grid; gap: 14px; }
+.sdp-var__create-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; align-items: start; }
+/* 对照臂流量语义（2026-11-11 困惑测试 #88） */
+.sdp-var__intro { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
+/* 字段：标签在上、控件在下（原为同行，标签与输入框对不齐） */
+.sdp-var__field { display: grid; gap: 5px; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-weight: 600; }
+.sdp-var__field-hint { font-style: normal; font-weight: 400; color: var(--mk-faint); }
+
+/* 4K：字号跟随壳层放大 */
+@media (min-width: 3600px) {
+  .sdp-versions-msg { font-size: var(--mk-fs-body); }
+}

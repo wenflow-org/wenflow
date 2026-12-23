@@ -85,7 +85,7 @@ flowchart LR
 | `path-planning` | mainline | `prompts/core/path-planning.yaml` | temp=0.5 / retry | 9/8 | 0 |
 | `path-task-design` | mainline | `prompts/core/path-task-design.yaml` | temp=0.3 / retry | 12/1 | 0 |
 | `path-reviewer` | mainline | `prompts/core/path-reviewer.yaml` | temp=0.3 / propagate | 3/3 | 0 |
-| `path-kc-mapping` | mainline | `prompts/core/path-kc-mapping.yaml` | temp=0.3 / propagate | 5/2 | 0 |
+| `path-kc-mapping` | mainline | `prompts/core/path-kc-mapping.yaml` | temp=0.3 / propagate | 6/2 | 0 |
 
 > 「字段角色」= manifest `promptContract.fields` 的 direction/visibility 元数据；输出 schema 以 core.yaml 的 `fields` 为准，0 不代表没有输出契约。
 **不在 Agent steps 内、但登记在本阶段的 Skill**：
@@ -120,7 +120,7 @@ flowchart LR
 | `teaching-turn` | mainline | `prompts/core/teaching-turn.yaml` | temp=0.45 / retry | 6/6 | 15 |
 | `teaching-peer-reinforcement` | mainline | `prompts/core/teaching-peer-reinforcement.yaml` | temp=0.7 / propagate | 7/2 | 0 |
 | `teaching-wrapup` | mainline | `prompts/core/teaching-wrapup.yaml` | temp=0.25 / propagate | 7/2 | 0 |
-| `teaching-opening` | aux | `prompts/core/teaching-opening.yaml` | temp=0.4 / propagate | 12/3 | 0 |
+| `teaching-opening` | aux | `prompts/core/teaching-opening.yaml` | temp=0.4 / propagate | 13/4 | 0 |
 | `teaching-exit-ticket` | aux | `prompts/core/teaching-exit-ticket.yaml` | temp=0.5 / propagate | 7/7 | 0 |
 
 > 「字段角色」= manifest `promptContract.fields` 的 direction/visibility 元数据；输出 schema 以 core.yaml 的 `fields` 为准，0 不代表没有输出契约。
@@ -203,13 +203,13 @@ flowchart LR
 | Skill | 所属阶段（含复用） | Agent | 类型 | 规则/约束（条件） | 正文 | Manifest | 身份（首行） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `goal-conversation` | 澄清阶段、仿真阶段 | `goal-agent` | mainline | 9/3 | `prompts/core/goal-conversation.yaml` | `prompts/manifests/goal-conversation.yaml` | 一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方把模糊想法聊清楚，摸清真实困惑与起点… |
-| `path-planning` | 规划阶段 | `path-agent` | mainline | 20/4 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为用户的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。 |
-| `path-task-design` | 规划阶段 | `path-agent` | mainline | 35/1（10） | `prompts/core/path-task-design.yaml` | `prompts/manifests/path-task-design.yaml` | 一位阶段任务设计师。 |
+| `path-planning` | 规划阶段 | `path-agent` | mainline | 20/5 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为用户的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。 |
+| `path-task-design` | 规划阶段 | `path-agent` | mainline | 36/1（10） | `prompts/core/path-task-design.yaml` | `prompts/manifests/path-task-design.yaml` | 一位阶段任务设计师。 |
 | `path-reviewer` | 规划阶段 | `path-agent` | mainline | 6/3 | `prompts/core/path-reviewer.yaml` | `prompts/manifests/path-reviewer.yaml` | 学习路径质量评审器。针对 path-planning 产出的阶段骨架做五维度档位评审（先列缺陷、再定档），并给出可执行重规划指令；不生成路径内容，不评判用户目标… |
-| `path-kc-mapping` | 规划阶段 | `path-agent` | mainline | 11/6 | `prompts/core/path-kc-mapping.yaml` | `prompts/manifests/path-kc-mapping.yaml` | 对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注：每个 KC 是一条可判真假的学科知识主张（cl… |
-| `teaching-turn` | 教学阶段 | `teaching-agent` | mainline | 65/19（48） | `prompts/core/teaching-turn.yaml` | `prompts/manifests/teaching-turn.yaml` | 一位懂行、说话实在、不端架子的真人老师，陪学生把当前这一步真正做出来。先接住学生此刻卡住的地方，再用日常中文讲清「为什么」，最后只留一个他能完成的小动作。 |
+| `path-kc-mapping` | 规划阶段 | `path-agent` | mainline | 12/6 | `prompts/core/path-kc-mapping.yaml` | `prompts/manifests/path-kc-mapping.yaml` | 对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注：每个 KC 是一条可判真假的学科知识主张（cl… |
+| `teaching-turn` | 教学阶段 | `teaching-agent` | mainline | 67/22（50） | `prompts/core/teaching-turn.yaml` | `prompts/manifests/teaching-turn.yaml` | 一位懂行、说话实在、不端架子的真人老师，陪学生把当前这一步真正做出来。先接住学生此刻卡住的地方，再用日常中文讲清「为什么」，最后只留一个他能完成的小动作。 |
 | `teaching-peer-reinforcement` | 教学阶段 | `teaching-agent` | mainline | 13/4 | `prompts/core/teaching-peer-reinforcement.yaml` | `prompts/manifests/teaching-peer-reinforcement.yaml` | 学习伙伴，和学生一起探索问题。 |
-| `teaching-wrapup` | 教学阶段 | `teaching-agent` | mainline | 10/0 | `prompts/core/teaching-wrapup.yaml` | `prompts/manifests/teaching-wrapup.yaml` | 刚陪学生上完这节课的老师，负责写出诚实的系统评估（evaluation）和面向学生的课后小结（summary）。 |
+| `teaching-wrapup` | 教学阶段 | `teaching-agent` | mainline | 13/0 | `prompts/core/teaching-wrapup.yaml` | `prompts/manifests/teaching-wrapup.yaml` | 刚陪学生上完这节课的老师，负责写出诚实的系统评估（evaluation）和面向学生的课后小结（summary）。 |
 | `profile-adaptive-copy` | 画像阶段 | `profile-agent` | mainline | 5/2 | `prompts/core/profile-adaptive-copy.yaml` | `prompts/manifests/profile-adaptive-copy.yaml` | 学习者每天打开产品时见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。 |
 | `profile-learner-model` | 画像阶段 | `profile-agent` | handler-only | 0/0 | — | — | — |
 | `profile-lesson-enrich` | 画像阶段 | `profile-agent` | mainline | 11/2（2） | `prompts/core/profile-lesson-enrich.yaml` | `prompts/manifests/profile-lesson-enrich.yaml` | 课后知识增强器。一节课结束后，你基于课堂知识状态与变化量、wrapup 产物、 |
@@ -232,7 +232,7 @@ flowchart LR
 | `teaching-classroom-judge` | — | `teaching-agent` | handler-only | 9/5 | `prompts/core/teaching-classroom-judge.yaml` | `prompts/manifests/teaching-classroom-judge.yaml` | WenFlow 课堂的独立旁路评审。你评审一节课的完整逐轮记录（含板书/图文载荷与收束产出），只依据可定位证据评估教学质量与师生可见世界的一致性；不扮演师生，不… |
 | `teaching-board-design` | — | — | handler-only | 0/0 | — | — | — |
 | `teaching-observer` | — | `teaching-agent` | handler-only | 6/2 | `prompts/core/teaching-observer.yaml` | `prompts/manifests/teaching-observer.yaml` | 课堂回合的旁路观测器。你只读一轮课堂对话（学生本轮原话、老师本轮回复、此前几轮）， |
-| `teaching-opening` | 教学阶段 | `teaching-agent` | aux | 13/3 | `prompts/core/teaching-opening.yaml` | `prompts/manifests/teaching-opening.yaml` | 刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊内容本身，把后台分析留在心里，只把对问题和材料的洞察说出来。 |
+| `teaching-opening` | 教学阶段 | `teaching-agent` | aux | 14/4 | `prompts/core/teaching-opening.yaml` | `prompts/manifests/teaching-opening.yaml` | 刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊内容本身，把后台分析留在心里，只把对问题和材料的洞察说出来。 |
 | `teaching-exit-ticket` | 教学阶段 | `teaching-agent` | aux | 10/2（1） | `prompts/core/teaching-exit-ticket.yaml` | `prompts/manifests/teaching-exit-ticket.yaml` | 课末终检题生成器。一节课准备收束时，基于本课契约的核心知识点、已覆盖/仍缺证据的情况 |
 | `teaching-retention-probe` | — | `teaching-agent` | aux | 7/2 | `prompts/core/teaching-retention-probe.yaml` | `prompts/manifests/teaching-retention-probe.yaml` | 延迟保持探针生成器。学生在 24–72 小时前的一节课里学过某个知识点；现在要检验他能否 |
 | `profile-state-review` | — | `profile-agent` | aux | 10/2 | `prompts/core/profile-state-review.yaml` | `prompts/manifests/profile-state-review.yaml` | WenFlow 的学习状态评审诊断器。基于给定的学习状态摘要、知识线索与最近证据， |

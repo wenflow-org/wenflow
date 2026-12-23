@@ -280,7 +280,7 @@
           "interactionMode": "snapshot",
           "contractFields": 0,
           "ruleCount": 20,
-          "constraintCount": 4,
+          "constraintCount": 5,
           "conditionalRuleCount": 0,
           "phases": [
             "core-path-generated",
@@ -318,7 +318,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 35,
+          "ruleCount": 36,
           "constraintCount": 1,
           "conditionalRuleCount": 10,
           "phases": [
@@ -383,7 +383,7 @@
             "task"
           ],
           "identity": "对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注：每个 KC 是一条可判真假的学科知识主张（cl…",
-          "inputs": 5,
+          "inputs": 6,
           "outputs": 2,
           "params": {
             "temperature": 0.3,
@@ -394,7 +394,7 @@
           "artifactKind": "extraction",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 11,
+          "ruleCount": 12,
           "constraintCount": 6,
           "conditionalRuleCount": 0,
           "phases": [
@@ -679,9 +679,9 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 15,
-          "ruleCount": 65,
-          "constraintCount": 19,
-          "conditionalRuleCount": 48,
+          "ruleCount": 67,
+          "constraintCount": 22,
+          "conditionalRuleCount": 50,
           "phases": [
             "turn-generated",
             "checkpoint-pending",
@@ -761,7 +761,7 @@
           "artifactKind": "distillation",
           "interactionMode": "batch",
           "contractFields": 0,
-          "ruleCount": 10,
+          "ruleCount": 13,
           "constraintCount": 0,
           "conditionalRuleCount": 0,
           "phases": [
@@ -790,8 +790,8 @@
             "dialogue"
           ],
           "identity": "刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊内容本身，把后台分析留在心里，只把对问题和材料的洞察说出来。",
-          "inputs": 12,
-          "outputs": 3,
+          "inputs": 13,
+          "outputs": 4,
           "params": {
             "temperature": 0.4,
             "maxTokens": 64000,
@@ -801,8 +801,8 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 13,
-          "constraintCount": 3,
+          "ruleCount": 14,
+          "constraintCount": 4,
           "conditionalRuleCount": 0,
           "phases": [
             "opening-generated"
@@ -1919,7 +1919,7 @@
       "interactionMode": "snapshot",
       "contractFields": 0,
       "ruleCount": 20,
-      "constraintCount": 4,
+      "constraintCount": 5,
       "conditionalRuleCount": 0,
       "phases": [
         "core-path-generated",
@@ -1959,7 +1959,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 35,
+      "ruleCount": 36,
       "constraintCount": 1,
       "conditionalRuleCount": 10,
       "phases": [
@@ -2028,7 +2028,7 @@
         "task"
       ],
       "identity": "对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注：每个 KC 是一条可判真假的学科知识主张（cl…",
-      "inputs": 5,
+      "inputs": 6,
       "outputs": 2,
       "params": {
         "temperature": 0.3,
@@ -2039,7 +2039,7 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 11,
+      "ruleCount": 12,
       "constraintCount": 6,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2081,9 +2081,9 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 15,
-      "ruleCount": 65,
-      "constraintCount": 19,
-      "conditionalRuleCount": 48,
+      "ruleCount": 67,
+      "constraintCount": 22,
+      "conditionalRuleCount": 50,
       "phases": [
         "turn-generated",
         "checkpoint-pending",
@@ -2167,7 +2167,7 @@
       "artifactKind": "distillation",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 10,
+      "ruleCount": 13,
       "constraintCount": 0,
       "conditionalRuleCount": 0,
       "phases": [
@@ -3000,8 +3000,8 @@
         "dialogue"
       ],
       "identity": "刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊内容本身，把后台分析留在心里，只把对问题和材料的洞察说出来。",
-      "inputs": 12,
-      "outputs": 3,
+      "inputs": 13,
+      "outputs": 4,
       "params": {
         "temperature": 0.4,
         "maxTokens": 64000,
@@ -3011,8 +3011,8 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 13,
-      "constraintCount": 3,
+      "ruleCount": 14,
+      "constraintCount": 4,
       "conditionalRuleCount": 0,
       "phases": [
         "opening-generated"

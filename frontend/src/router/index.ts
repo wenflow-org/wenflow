@@ -496,5 +496,4 @@ router.afterEach((to, from) => {
     document.getElementById('app-main')?.focus({ preventScroll: true });
   });
 });
-
 export default router;

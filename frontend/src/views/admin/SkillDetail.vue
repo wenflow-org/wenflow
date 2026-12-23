@@ -852,7 +852,6 @@ const roleLabel = (roleId?: string) => {
   return m?.label || roleId
 }
 const roleCls = (roleId?: string) => (roleId ? `mk-badge--role-${roleId}` : 'mk-badge--muted')
-
 /** 字段路由表格行（routings 产出行 ∪ fields 段详情） */
 const routingRows = computed(() => {
     const fieldMap = new Map((routings.value?.fields || []).map((f) => [f.fieldId, f]))
@@ -979,7 +978,6 @@ const routingZeroNote = computed(() => (routingsLoading.value || routingsFailed.
 )
 /** 跳「字段流转」页并自动按本 Skill 过滤（2026-12-05 用户「右上角放查看全部 N 项 → 跳去专页」）。
     带 stage 落该阶段、tab=routing 落到字段路由视图、routingSkill 让专页搜框预填本 Skill id。
-
     只 push，不自己关二级页（2026-12-05 实测）：
     - closeSubPage() 会触发宿主 subPage→URL 回写，用 replace({query}) 落在**当时**的
       /admin/skills 上，把这次 push 盖掉 —— 结果是停在 Skill 目录；
@@ -1001,9 +999,7 @@ function openFieldFlowForSkill() {
   allowLeave = true
   void router.push({ path: '/admin/orchestrator', query })
 }
-
 /* ===== 工程 overview 条目（版本与信息页签的 EngineeringTab 需要 file/db/drift/runtimeContract） ===== */
-
 /* ===== 总加载（各域独立容错：单域失败不拖垮整页，页签内给出局部错误态） ===== */
 let loadSeq = 0
 async function load(force = false) {
@@ -1013,9 +1009,7 @@ async function load(force = false) {
   const seq = ++loadSeq
   loading.value = true
   notFound.value = false
-
   const guard = (ok: boolean) => seq === loadSeq && skillId.value === id && ok
-
   const jobs = [
     // workbench meta：归属 / 类别 / 生效模型 / 统计口径
     (async () => {
@@ -1094,10 +1088,8 @@ async function load(force = false) {
   // 否则「面包屑中文 / 标题英文」又成一件事两种说法
   else setSubPageLabel(view.value.id)
 }
-
 /* ===== 换技能（含深链 / 关闭）的复位 watch 统一放在文件尾：
    immediate 回调在 setup 期同步执行，必须排在全部状态声明之后（const 无提升）。 ===== */
-
 /* ===== 最近调用 → 执行日志 */
 /** 最近调用卡头 → 执行日志（按该 Skill 过滤的全部调用）。
  *  复用 investigateAgent 的 intent 落位（AdminConsole 转成 /admin/execution-logs?agent=&range=week），
@@ -1108,7 +1100,6 @@ function openSkillLogs() {
   investigateAgent(skillId.value)
   intent.statusFilter = ''
 }
-
 /* ===== 最近调用（运行时页签；SkillDrawer 概览迁入） ===== */
 /* 服务端自拉（2026-10-31 三轮评审 O04）：recentSpansOf 只读全局采样（执行日志页拉过的
    近 7 天 200 条），从健康中心/深链直进详情时采样里可能没有该 Skill——KPI 显示 11 次
@@ -1211,14 +1202,12 @@ function tokenText(s: TraceSpan): string {
   const fmt = (n: number) => n.toLocaleString('en-US')
   return `↑${fmt(s.promptTokens ?? 0)} ↓${fmt(s.completionTokens ?? 0)}`
 }
-
 /* ===== 最近调用执行详情抽屉（行点击留在本页看内容；完整 Trace 仍可跳执行日志） ===== */
 const recentDrawer = ref<TraceSpan | null>(null)
 const recentDetail = ref<Record<string, LogDetail>>({})
 const recentDetailLoading = ref('')
 const recentDetailFailed = ref<Record<string, boolean>>({})
 const RECENT_DETAIL_CACHE_MAX = 30
-
 function setRecentDetail(id: string, d: LogDetail) {
   const next = { ...recentDetail.value, [id]: d }
   const keys = Object.keys(next)
@@ -1312,7 +1301,6 @@ function absDateTime(ts: number): string {
   // 时间格式化单源 = cockpitFormat.formatTime（YYYY-MM-DD HH:mm，本地时区）
   return formatTime(new Date(ts).toISOString())
 }
-
 /* 模型配置 / 模型测试的状态与动作 2026-10-19 迁出本页：
    宿主原本自己维护一份 rtForm/probeForm 并渲染同名的两张卡，与设计区块 RuntimeTab 构成
    同一份 skill_model_configs 的两个独立编辑器（各存各的、互不可见）。现由 RuntimeTab 单点承载，
@@ -1341,7 +1329,6 @@ watch(
   },
   { immediate: true }
 )
-
 /* ===== Prompt 弹层（只读查看；外壳走共享 .mk-modal 原语，wide 档）。
    2026-12-01 去编辑化：不再提供草稿 / 保存 / 前往核心文件编辑，只保留全文与复制。 ===== */
 const pmOpen = ref(false)
@@ -1349,7 +1336,6 @@ const pmText = ref('')
 const pmMaskRef = ref<HTMLElement | null>(null)
 const pmPanelRef = ref<HTMLElement | null>(null)
 const pmTextRef = ref<HTMLTextAreaElement | null>(null)
-
 async function openPromptModal() {
   pmText.value = systemPromptText.value
   pmOpen.value = true
@@ -1391,12 +1377,10 @@ useEscape(
   }
 )
 </script>
-
 <style scoped>
 .skd { gap: var(--wf-space-4); }
 /* 骨架版式（形状）走 MkSkeleton；本类只管外层堆叠 */
 .skd-skel { display: grid; gap: var(--wf-space-4); padding-top: 8px; }
-
 /* ===== 页签栏与页签内容（2026-12-09 去嵌套） =====
    原先这一块整张 .mk-card 包住页签与所有段落，段内再各套一张卡。
    现在页签栏直接落页面底（MkSubTabs 自带底边线，与 LearnerDetail 同款），
@@ -1446,17 +1430,13 @@ useEscape(
    与 mk-primitives 的 `.mk-page > * { min-width: 0 }` 同款修法，让子项可收缩、横滚真正接管。 */
 .skd-pane > * { min-width: 0; }
 .skd-pad { padding: 12px 16px; display: grid; gap: var(--wf-space-2); align-content: start; }
-
 /* ===== 工程：依赖 chips（原型 .chips，index.html 2368） ===== */
-
 /* ===== 试跑 ===== */
 .skd-ta { width: 100%; }
-
 /* ===== 版本 / 字段路由表格（原型 .tbl 包壳） ===== */
 .skd-tablewrap { overflow-x: auto; }
 .skd-tablewrap .mk-table .skd-td-wrap { white-space: normal; min-width: 160px; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .skd-tablewrap .mk-table th.skd-th-wrap { white-space: normal; }
-
 /* 字段路由页签内视图切换（2026-10-31 外部评审）：与协议页 sdp-pw__viewswitch 同语汇 */
 /* 角色筛选条（2026-11-08；2026-11-12 改全站筛选胶囊）：贴在字段流向表上方，窄屏可换行。
    2026-12-09 修贴边（用户「字段角色那里，是不是排版有问题」）：这一行的横向内衬此前谁都没给——
@@ -1478,15 +1458,12 @@ useEscape(
   .skd-segrow { padding-inline: 12px; }
 }
 .skd-seglabel { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted); white-space: nowrap; }
-
 /* ===== 运行时：指标卡（原型 metricCard 四张独立卡）走共享 MkKpi + .mk-kpi-grid（审核 #146），
    本文件的 .skd-metric* 私有实现已删（含值档与 4K 档覆写，原语自带全档位） ===== */
-
 /* ===== 试跑表单字段（标签 + 控件） ===== */
 .skd-field { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .skd-field > span { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
 .skd-field > span em { font-style: normal; font-weight: 400; color: var(--mk-faint); margin-left: 5px; }
-
 /* ===== 运行时：最近调用行（2026-12-02 改成紧凑表格行：状态点 + 标题 + 来源 + 会话 + 模型 + token + 时间 + 耗时） ===== */
 .skd-call {
   display: grid;
@@ -1553,18 +1530,14 @@ useEscape(
   .skd-call__src, .skd-call__model, .skd-call__time, .skd-call__ms, .skd-call__act { flex: none; }
   .skd-call__time { margin-left: auto; }
 }
-
 /* ===== 说明行 / 卡内空态：复用共享原语（.mk-card__note / .mk-empty--line），
    不再私持 .skd-none / .skd-note（#147）===== */
 /* P3-23（设计评审）：试跑页签未跑态收敛——「尚未试跑」只在样例输入卡脚注说一次，
    执行链路 / 样例输出两卡未跑时显统一占位灰块（不再各自成句复读）。
    注：本类是「96px 虚线占位块」复刻件（与 .mk-empty--line 的一行式空态不同事实），
    若产品确认保留，需在 ADMIN_VISUAL_LAYER_SPEC §6 词汇表登记。 */
-
-
 /* ===== Prompt 弹层（宽版；面板宽走 .mk-modal__panel--wide 原语） ===== */
 .skd-pm__body { display: grid; gap: var(--wf-space-4); }
-
 /* ===== 大屏/4K 适配（全站 mk 体系档位） ===== */
 @media (min-width: 2000px) {
   .skd-call { font-size: var(--mk-fs-body); }

@@ -185,7 +185,7 @@ import { useEscape } from '../useEscape'
 import { useMaskClose, useOverlay } from '../useOverlay'
 import { toast } from '@/utils/toast'
 import { errText } from './sdp-shared'
-import { formatRate } from '../rate-utils'
+import { fmtRate, fmtDur, VARIANT_METRIC_TITLE, shownCalls as shownCallsFor, shownRate as shownRateFor, shownDur as shownDurFor, mergeVariantOther, type VariantAligned, type VariantRow, type VariantMetrics } from './variants-metrics'
 import { liveSkillStatsRange, SKILL_STATS_RANGE_LABELS } from '../live'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
@@ -197,20 +197,6 @@ const emit = defineEmits<{ (e: 'core-rolled-back'): void; (e: 'dirty', p: { dirt
 const VARIANT_DIRTY_LABEL = '变体权重/建变体表单'
 
 /* ---------- A/B 实验变体（2026-10-01） ---------- */
-interface VariantMetrics { calls: number; successRate: number | null; avgDurationMs: number | null }
-interface VariantAligned {
-  range: string
-  since: string | null
-  total: VariantMetrics
-  unattributed: VariantMetrics
-  otherVersions: VariantMetrics
-}
-interface VariantRow {
-  id: string; version: number; name?: string; variant: string | null; trafficWeight: number | null
-  coreHash?: string | null; coreVersion?: number | null; publishedAt?: string | null; metrics: VariantMetrics
-  /** 同 KPI 窗口 + 同剔除规则的 Prompt 调用归因；接口失败时为 null（不是 0） */
-  alignedMetrics?: VariantMetrics | null
-}
 /** 版本卡口径：published=某版本发布后归因（原口径）；kpi=同上方 KPI 统计窗口 + 同剔除规则 */
 const variantBasis = ref<'published' | 'kpi'>('published')
 const variantAligned = ref<VariantAligned | null>(null)
@@ -259,56 +245,13 @@ const nextAvailableKey = computed(() => {
   return ['A', 'B', 'C', 'D'].find((k) => !used.has(k)) || 'E'
 })
 
-function fmtRate(rate: number | null) {
-  // 2026-11-02 评审：原 Math.round(rate*100) 把 197 次调用的 96.4% 舍成 96%，
-  // 与列表页/运行时页的 96.4% 变成同一指标两个数。改走 rate-utils 单点（1 位小数、整值省 .0）。
-  return rate == null ? '—' : (formatRate(rate * 100) ?? '—')
-}
-function fmtDur(ms: number | null) {
-  if (ms == null) return '—'
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`
-}
-/** 变体指标口径（2026-12-01 用户）：按 prompt_call_logs.systemPromptVersion 归因，
- *  统计窗口 = 该版本发布（生效）之后；与运行概览的「近 7 天 · 仅线上执行」不同源。
- *  未归因 / composer 覆盖路径的调用不属于任何一行。0 显示「—」（不是实测的 0 次）。 */
-const VARIANT_METRIC_TITLE =
-  '仅统计当前版本生效后、按版本归因的调用（自该版本发布时间起）。未归因、composer 覆盖路径与演示种子行不归入任何变体，所以与运行概览的调用数不同源。0 表示该版本生效后没有归因调用，不是「没跑过」'
-function variantCallsText(calls: number, value: unknown = calls) {
-  return calls === 0 ? '—' : String(value)
-}
 const variantMetricTitle = computed(() => variantBasis.value === 'kpi'
   ? `同上方 KPI 窗口（${statsRangeLabel.value}、本地自然日桶）与同剔除规则；按 Prompt 调用归因，未归因 / 其他版本在表格末行单列。`
   : VARIANT_METRIC_TITLE)
-/** 当前选中的口径下这一行要显示哪组指标；同 KPI 口径读取失败时为 null，界面显 — 并提示，不冒充 0。 */
-function rowMetrics(row: VariantRow): VariantMetrics | null {
-  return variantBasis.value === 'kpi' ? (row.alignedMetrics ?? null) : row.metrics
-}
-function shownCalls(row: VariantRow): string {
-  return variantCallsText(rowMetrics(row)?.calls ?? 0)
-}
-function shownRate(row: VariantRow): string {
-  const m = rowMetrics(row)
-  return variantCallsText(m?.calls ?? 0, fmtRate(m?.successRate ?? null))
-}
-function shownDur(row: VariantRow): string {
-  const m = rowMetrics(row)
-  return variantCallsText(m?.calls ?? 0, fmtDur(m?.avgDurationMs ?? null))
-}
-/** 未归因（systemPromptVersion 为空）+ 非当前 ACTIVE 版本，合成一行用于与同窗 Prompt 调用总数对账 */
-const variantOther = computed<VariantMetrics | null>(() => {
-  const a = variantAligned.value
-  if (!a) return null
-  const buckets = [a.unattributed, a.otherVersions]
-  const calls = buckets.reduce((n, b) => n + b.calls, 0)
-  if (calls === 0) return { calls: 0, successRate: null, avgDurationMs: null }
-  const ok = buckets.reduce((n, b) => n + b.calls * (b.successRate ?? 0), 0)
-  let durWeight = 0
-  let durCalls = 0
-  for (const b of buckets) {
-    if (b.avgDurationMs != null) { durWeight += b.avgDurationMs * b.calls; durCalls += b.calls }
-  }
-  return { calls, successRate: ok / calls, avgDurationMs: durCalls ? Math.round(durWeight / durCalls) : null }
-})
+const shownCalls = (row: VariantRow) => shownCallsFor(row, variantBasis.value)
+const shownRate = (row: VariantRow) => shownRateFor(row, variantBasis.value)
+const shownDur = (row: VariantRow) => shownDurFor(row, variantBasis.value)
+const variantOther = computed<VariantMetrics | null>(() => mergeVariantOther(variantAligned.value))
 function setVariantBasis(next: 'published' | 'kpi') {
   variantBasis.value = next
   // 切到同 KPI 口径而当前没拿到对齐数据（例如加载期/失败）就重拉一次；不自动改写用户正在编辑的权重。
@@ -531,42 +474,4 @@ watch(() => props.skillId, () => {
 })
 </script>
 
-<style scoped>
-/* ---------- 版本 ---------- */
-.sdp-pane { display: grid; gap: 14px; align-content: start; }
-/* 卡身：与协议 / 工程 / 试跑同一档内边距 */
-.sdp-vers__body { display: grid; gap: var(--wf-space-3); align-content: start; padding: 12px 16px; }
-.sdp-basis { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.sdp-basis-note { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-micro); line-height: 1.7; }
-.sdp-versions-msg { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-green); font-weight: 600; display: flex; gap: var(--wf-space-2); align-items: center; }
-.sdp-versions-msg.is-err { color: var(--mk-red); }
-/* 表格不再自带边框（2026-12-09 用户「框框有点多」）：外层卡已经有 1px 描边，
-   表头自带底色与底线、行间有分隔线——再套一层圆角框就是卡中卡。
-   只留横向滚动。 */
-.sdp-table-wrap {
-  overflow-x: auto;
-  background: var(--mk-surface);
-}
-/* A/B 变体区：行内权重输入 + 建变体表单 */
-.sdp-var__w { width: 56px; padding: 2px 6px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); }
-/* 权重非法（空/越界）：字段级红边提示（#117） */
-.sdp-var__w--err { border-color: var(--mk-red); background: var(--mk-red-bg); }
-.sdp-var__key { width: 56px; padding: 2px 6px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); }
-/* 建对照臂：标题 + 字段栅格 + 说明（2026-11-02 评审：原为一行 flex，标签与控件全挤在一起，
-   字段名对不齐，说明也混在按钮之间） */
-.sdp-var__createbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0 2px; }
-.sdp-var__createhint { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.sdp-var__dialog { display: grid; gap: 14px; }
-.sdp-var__create-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; align-items: start; }
-/* 对照臂流量语义（2026-11-11 困惑测试 #88） */
-.sdp-var__intro { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
-/* 字段：标签在上、控件在下（原为同行，标签与输入框对不齐） */
-.sdp-var__field { display: grid; gap: 5px; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-weight: 600; }
-.sdp-var__field-hint { font-style: normal; font-weight: 400; color: var(--mk-faint); }
-
-/* 4K：字号跟随壳层放大 */
-@media (min-width: 3600px) {
-  .sdp-versions-msg { font-size: var(--mk-fs-body); }
-}
-
-</style>
+<style scoped src="./versions-tab.css"></style>
