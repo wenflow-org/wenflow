@@ -133,8 +133,8 @@ describe('Skills 页首统计（2026-10-04 状态条退役换 KPI 卡带）', ()
     expect(rate.find('.mk-kpi__num').text()).toBe('76.7%')
     expect(rate.find('.mk-kpi__hint').exists()).toBe(false)
     expect(rate.attributes('title')).not.toContain('成功 115')
-    expect(rate.attributes('title')).toContain('低于 90% 标红')
-    expect(rate.attributes('title')).toContain('低于 97% 标黄')
+    // 2026-12-22 用户走查后成功率 KPI 悬停只留统计窗口，不再复述阈值长说明
+    expect(rate.attributes('title')).toBe('统计窗口：近 7 天')
     // 平均耗时卡在；「空闲」卡已撤（2026-10-26 评审：4 张固定，不随数据换行）
     expect(kpiOf(w, '平均耗时')!.find('.mk-kpi__num').text()).toBeTruthy()
     expect(kpiOf(w, '空闲')).toBeUndefined()
@@ -391,7 +391,7 @@ describe('Skills 页首统计（2026-10-04 状态条退役换 KPI 卡带）', ()
   /* 2026-12-09 用户「上面的筛选，模型全部，全部两个字字体也不对」：
      等宽是机器串的语义（--mk-mono），「全部」是中文常态标签——套等宽会掉进另一套
      CJK 回退字体，与旁边「关注 / 归属」两枚胶囊明显不同字。只有筛到具体模型才给等宽。 */
-  it('模型筛选：未筛时「全部」走正文字体，筛到具体模型才等宽', async () => {
+  it('模型筛选：值与其它筛选统一正文字体，筛到具体模型也不套等宽', async () => {
     const w = await mountSkills()
     const modelTxt = () =>
       w
@@ -402,7 +402,7 @@ describe('Skills 页首统计（2026-10-04 状态条退役换 KPI 卡带）', ()
     expect(modelTxt().classes()).not.toContain('mono')
     await chooseFilter(w as never, '模型', 'deepseek-v4.1-flash')
     expect(modelTxt().text()).toBe('deepseek-v4.1-flash')
-    expect(modelTxt().classes()).toContain('mono')
+    expect(modelTxt().classes()).not.toContain('mono')
     w.unmount()
   })
 })

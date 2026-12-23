@@ -36,8 +36,9 @@ type Row = {
 function row(agentId: string, over: Partial<Row> = {}): Row {
   return { agentId, userId: 'u-real', success: true, calledAt: new Date(NOW - 1000), errorCategory: null, errorCode: null, error: null, triageCategory: null, ...over }
 }
+type StagePulseFindManyArgs = { where: { calledAt: { gte: Date }; OR: unknown[] } }
 function stubPrisma(rows: Row[]) {
-  return { agent_call_logs: { findMany: jest.fn(async () => rows) } }
+  return { agent_call_logs: { findMany: jest.fn(async (_args: StagePulseFindManyArgs) => rows) } }
 }
 function install(stub: ReturnType<typeof stubPrisma>) {
   Object.assign(telemetryPrisma as object, stub)
@@ -75,7 +76,7 @@ describe('loadStagePulse（R18 与总览同口径）', () => {
     const stub = stubPrisma([])
     install(stub)
     await loadStagePulse({ goal: ['goal-agent'] }, 7)
-    const where = stub.agent_call_logs.findMany.mock.calls[0][0].where
+    const where = stub.agent_call_logs.findMany.mock.calls[0]![0].where
     expect(where.calledAt.gte.getTime()).toBe(recentDaysStart(7).getTime())
     expect(where.OR).toEqual([{ executionLayer: null }, { executionLayer: { not: 'api-gateway' } }])
   })
