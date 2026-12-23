@@ -12,6 +12,7 @@ import SessionSecurity from '../SessionSecurity.vue';
 import { chooseFilter, filterOption, filterValue } from './filter-controls';
 import { chooseMkSelect } from '@/components/mk/__tests__/mkSelect';
 import { resetServerTimeZoneForTest, setServerTimeZone } from '@/utils/serverClock';
+import { formatAppDateTime } from '../appClock';
 
 const h = vi.hoisted(() => ({
   getMe: vi.fn(),
@@ -398,21 +399,24 @@ describe('SessionSecurity · 应用时区（R16 回归）', () => {
   it('PST 浏览器下仍按 Asia/Shanghai 显示登录/活跃/过期，并带可见时区标注', async () => {
     setServerTimeZone('Asia/Shanghai');
     try {
-      const s = {
-        ...fakeSession(1),
-        issuedAt: '2026-12-21T08:41:00+08:00',      // = 00:41Z = PST 12-20 16:41
-        lastSeenAt: '2026-12-21T08:43:00+08:00',
-        expiresAt: '2026-12-23T08:41:00+08:00',
-      };
+      // 相对 now 构造活跃会话，避免固定日期过期后把用例变成时间炸弹
+      const now = Date.now();
+      const issuedAt = new Date(now - 2 * 3600_000).toISOString();
+      const lastSeenAt = new Date(now - 3600_000).toISOString();
+      const expiresAt = new Date(now + 24 * 3600_000).toISOString();
+      const s = { ...fakeSession(1), issuedAt, lastSeenAt, expiresAt };
       const w = await mountSS([s], { counts: countsOf(1) });
       const times = w.findAll('.ss-time').map((c) => c.text());
-      expect(times[0]).toBe('2026-12-21 08:41');
-      expect(times[1]).toBe('2026-12-21 08:43');
-      expect(times[2]).toContain('2026-12-23 08:41');
-      expect(w.find('.ss-time').attributes('title')).toBe('2026-12-21 08:41:00');
+      expect(times[0]).toBe(formatAppDateTime(issuedAt));
+      expect(times[1]).toBe(formatAppDateTime(lastSeenAt));
+      expect(times[2]).toContain(formatAppDateTime(expiresAt));
+      expect(w.find('.ss-time').attributes('title')).toBe(formatAppDateTime(issuedAt, { seconds: true }));
       expect(w.find('.ss-head-acts').text()).toContain('时间口径：北京时间（UTC+8）');
-      // 关键回归：不能出现浏览器本地 PST 时刻 16:41
-      expect(w.find('.ss-tr').text()).not.toContain('16:41');
+      // 关键回归：不能出现浏览器本地 PST 时刻
+      const pstTime = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', hour12: false,
+      }).format(new Date(issuedAt));
+      expect(w.find('.ss-tr').text()).not.toContain(pstTime);
       w.unmount();
     } finally {
       resetServerTimeZoneForTest();
