@@ -7,19 +7,19 @@
 import { describe, expect, it } from 'vitest';
 import { conversationMessages, formatLogTime, formatTime } from '../cockpitFormat';
 
-/** 用本地时刻构造，避免用例依赖运行机器时区 */
-function localIso(y: number, m: number, d: number, h: number, min: number, s = 0): string {
-  return new Date(y, m - 1, d, h, min, s).toISOString();
+/** 用应用时区（北京时间 UTC+8）的墙上时间构造 UTC ISO，避免用例依赖运行机器时区 */
+function beijingIso(y: number, m: number, d: number, h: number, min: number, s = 0): string {
+  return new Date(Date.UTC(y, m - 1, d, h - 8, min, s)).toISOString();
 }
 
 describe('cockpitFormat 时间口径', () => {
   it('formatTime 输出 YYYY-MM-DD HH:mm（不带斜杠、不带秒）', () => {
-    expect(formatTime(localIso(2026, 11, 11, 18, 32, 59))).toBe('2026-11-11 18:32');
-    expect(formatTime(localIso(2026, 1, 5, 7, 8))).toBe('2026-01-05 07:08');
+    expect(formatTime(beijingIso(2026, 11, 11, 18, 32, 59))).toBe('2026-11-11 18:32');
+    expect(formatTime(beijingIso(2026, 1, 5, 7, 8))).toBe('2026-01-05 07:08');
   });
 
   it('formatLogTime 与 formatTime 同口径：跨天不再只给 MM-DD，也不再只给时分秒', () => {
-    const stamp = localIso(2026, 11, 9, 23, 53, 47);
+    const stamp = beijingIso(2026, 11, 9, 23, 53, 47);
     expect(formatLogTime(stamp)).toBe('2026-11-09 23:53');
     expect(formatLogTime(stamp)).not.toMatch(/^\d{2}-\d{2}/);
     expect(formatLogTime(stamp)).not.toMatch(/^\d{2}:\d{2}:\d{2}$/);

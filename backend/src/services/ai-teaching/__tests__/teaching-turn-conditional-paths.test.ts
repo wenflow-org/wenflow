@@ -296,7 +296,7 @@ describe('2026-12-22 当堂历史去重 / 材料覆盖注入', () => {
   it('buildTeachingTurnInput 把最近重复段与材料漏项挂进本轮输入（真实装配）', async () => {
     const repeated = '**单看动词会被骗**：目标里写了「分析」，可对象只是一个孤立术语，它照样停在低层。';
     const session = {
-      ...SESSION_RICH,
+      ...(SESSION_RICH as Record<string, unknown>),
       messages: [
         { role: 'assistant', content: '讲授、案例教学、PBL、苏格拉底式提问都摆出来。' + repeated + ' 三种岩石：……', knowledgePoint: '认知层级按目标动词与对象复杂度判定' },
         { role: 'user', content: '背古诗……' },
@@ -305,7 +305,7 @@ describe('2026-12-22 当堂历史去重 / 材料覆盖注入', () => {
       ],
     } as never;
     const context = {
-      ...CONTEXT_RICH,
+      ...(CONTEXT_RICH as Record<string, unknown>),
       taskMaterialPayload: ['示例材料（五种方法的常见描述）：', '讲授：教师系统讲解，学生接收并整理。', '案例教学：围绕真实或仿真案例展开分析与讨论。', '探究式学习：学生围绕问题自主收集证据、形成解释。', 'PBL：以真实问题组织持续探究，产出解决方案。', '苏格拉底式提问：教师连续追问，暴露并修正学生的推理。'].join('\n'),
     } as never;
     const options = { ...OPTIONS_RICH, lessonPhase: { ...OPTIONS_RICH.lessonPhase, gapKcs: ['认知层级按目标动词与对象复杂度判定'] } } as never;

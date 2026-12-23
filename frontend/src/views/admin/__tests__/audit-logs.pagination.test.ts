@@ -340,7 +340,7 @@ describe('AuditLogs 传统分页（方案 A）', () => {
       data: {
         data: {
           logs: [],
-          attempts: [{ id: 'l1', scope: 'admin', username: 'admin', ip: '10.0.0.1', success: true, createdAt: '2026-08-14T09:05:07' }],
+          attempts: [{ id: 'l1', scope: 'admin', username: 'admin', ip: '10.0.0.1', success: true, createdAt: '2026-08-14T01:05:07Z' }],
           pagination: { total: 1, page: 1, limit: 30 }
         }
       }
