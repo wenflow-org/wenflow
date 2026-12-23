@@ -115,7 +115,7 @@ export function normalizeAnchorMatchKey(value: unknown): string {
   let previous = '';
   while (text !== previous) {
     previous = text;
-    text = text.replace(/^[\s"'“”‘’「」『』《》〈〉【】\[\]()（）]+/, '').replace(/[\s"'“”‘’「」『』《》〈〉【】\[\]()（）]+$/, '');
+    text = text.replace(/^[\s"'“”‘’「」『』《》〈〉【】[\]()（）]+/, '').replace(/[\s"'“”‘’「」『』《》〈〉【】[\]()（）]+$/, '');
     text = text.replace(/^[。.!！?？:：;；,，、·•]+/, '').replace(/[。.!！?？:：;；,，、·•]+$/, '');
   }
   return text.replace(/\s+/g, '');
