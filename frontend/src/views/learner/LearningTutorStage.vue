@@ -424,7 +424,6 @@ import type { LearningPageSession } from './useLearningPageSession';
 import type { LearningPageResume } from './useLearningPageResume';
 import type { LearningPageTurn } from './useLearningPageTurn';
 import type { LearningPageSettlement } from './useLearningPageSettlement';
-
 /** 各域组合式返回值的解包映射：模板里 props 收到的就是解包后的值 */
 type PageValues = { [K in keyof LearningPageRuntime]: UnwrapRef<LearningPageRuntime[K]> }
   & { [K in keyof LearningPageStage]: UnwrapRef<LearningPageStage[K]> }
@@ -432,7 +431,6 @@ type PageValues = { [K in keyof LearningPageRuntime]: UnwrapRef<LearningPageRunt
   & { [K in keyof LearningPageResume]: UnwrapRef<LearningPageResume[K]> }
   & { [K in keyof LearningPageTurn]: UnwrapRef<LearningPageTurn[K]> }
   & { [K in keyof LearningPageSettlement]: UnwrapRef<LearningPageSettlement[K]> };
-
 defineProps<{
   actionBusy: PageValues['actionBusy']; allKpMastered: PageValues['allKpMastered'];
   answerText: PageValues['answerText']; boardFocusSegment: PageValues['boardFocusSegment'];
@@ -518,7 +516,6 @@ defineProps<{
   supplementSearching: PageValues['supplementSearching'];
   registerScrollEl: (el: unknown) => void;
 }>();
-
 const emit = defineEmits<{
   start: [];
   restart: [];
@@ -579,7 +576,6 @@ const emit = defineEmits<{
   cancelRedirect: [];
   refreshEvidence: [];
 }>();
-
 /* 多参事件（mark-img-broken / feedback）在模板内联 `$event` 只能拿到首参，
    这里显式转发全部参数，保证父级 handler 收到的参数与拆前逐一相同。 */
 function forwardMarkImgBroken(id: string | undefined, index: number) {

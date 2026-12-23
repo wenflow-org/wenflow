@@ -120,7 +120,7 @@
 
 - `topology`（`enum`）：路径拓扑；判定依据见「路径拓扑」规则
 - `cognitiveCore`（`object`）：正式认知结构，结构： { "cognitiveDomain": 这条路径主要训练的一体化底层能力, "bigQuestion": 整条路径要回答的 1 句核心问题（平实人话，不是任务指令）, "skeleton": [2-5 条整条路径的答案要点；每条是完整判断/结论，按理解推进排序，不是阶段标题复述], "coreConcepts": [{ "id": "concept-1", "name": 关系描述式概念名, "role": "hub", "description": "..." }, { "id": "concept-2", "name": 支撑概念名, "role": "supporting", "description": "..." }], role 只允许字面量 "hub" 或 "supporting"：**恰好一个**概念 role 为 "hub"，其余全部为 "supporting"； "domainAnchors": 学科基准锚，结构： { "canonicalModels": [2-3 个公认理论/模型真名], "canonicalArtifacts": [1-2 个标准分析载体], "commonMisconceptions": [1-2 条新手头号误区] }, "prerequisiteTree": 可选。前提知识缺口链（RPKT 递归发现），结构： { "rootConcept": 目标核心概念, "knownConcepts": [已确认掌握的前置], "unknownConcepts": [{ "concept": 未知前置, "depth": 1-3, "note": 需补什么 }], "gapChain": [按深度从基础到高级排序的缺口概念], "maxDepth": 3 } }
-- `milestones`（`object[]`）：正式阶段骨架（只写阶段级，不含 subtask/acceptanceCriteria/周计划），每项结构： { "stageNumber": 1, "title": "...", "coreConcept": "concept-1", "description": "...", "goal": "...", "estimatedHours": 4, "rationale": { "serves": "core|baseline|stopping|constraint", "evidence": "引用 clarification 的哪一条", "assumes": "可选" }, "materialRefs": [{ "packIndex": 0, "sectionId": "s-3", "quote": "逐字复制资料里的原文片段" }] } 每个 milestone 必须填 `estimatedHours`（粗估、可小数；仅作时间锚参考，不用于限制阶段数/任务数）。只给顶层 `estimatedHours` 时会被按缺失阶段分摊兜底。 materialRefs 仅当输入提供了 materials 时给（1-2 条）：sectionId 必须取自该资料包的 sections[].id，quote 必须**逐字**复制原文片段
+- `milestones`（`object[]`）：正式阶段骨架（只写阶段级，不含 subtask/acceptanceCriteria/周计划），每项结构： { "stageNumber": 1, "title": "...", "coreConcept": "concept-1", "description": "...", "goal": "...", "estimatedHours": 4, "rationale": { "serves": "core|baseline|stopping|constraint", "evidence": "引用 clarification 的哪一条", "assumes": "可选" }, "materialRefs": [{ "packIndex": 0, "sectionId": "s-3", "quote": "逐字复制资料里的原文片段" }] } 每个 milestone 必须填 `estimatedHours`（粗估、可小数；仅作时间锚参考，不用于限制阶段数/任务数）。只给顶层 `estimatedHours` 时会被按缺失阶段分摊兜底。每个 milestone 的 `description` 必须落到本阶段独有的对象、任务与产出；禁止 2 个及以上阶段复用同一句衔接套话/开场模板。 materialRefs 仅当输入提供了 materials 时给（1-2 条）：sectionId 必须取自该资料包的 sections[].id，quote 必须**逐字**复制原文片段
 - `totalMilestones`（`number`）：里程碑总数，与 milestones 数组一致
 - `estimatedHours`（`number?`）：可缺省的粗估标签，仅用于前端粗略展示；不参与阶段数或任务编排
 - `name`（`string`）：路径名称，主题/机制 + 体系能力，12-20 字；最多一个逗号/冒号/间隔号，禁用水平词（入门/基础/进阶/实战等）
@@ -137,6 +137,7 @@
 - 最终自检：milestone 是否按知识目录或操作流程机械平铺，是否混入了 subtask、acceptanceCriteria 或周计划；若有则立即收回到阶段骨架层
 - cognitiveCore 与 milestones 必须同时完整输出，不可缺省认知层
 - 最终自检：cognitiveCore.bigQuestion 是否一句话点明整条路径要回答的问题，cognitiveCore.skeleton 是否 2–5 条真正回答该问题的要点（不是阶段标题复述）
+- 最终自检：逐条默读 2–4 阶段的 `description`，若相邻两段都以「回到/沿着…主线」或同一句式开头、只是换了宾语，立即改写重复段，写出该阶段独有的对象、动作与产出；不得用删掉阶段递进逻辑来规避重复
 
 ## 阶段设计 Skill（path-task-design）
 
@@ -161,7 +162,7 @@
   - `normalizedInput`（`object?`；来源 `sandbox:path.normalizedInput`）：场景/预算/成功标准上下文（路径定帧产出）：含 planningHints（其中 subtaskMinutesRange 为单次坐姿分钟范围，只作单课上限、不决定课数）、confirmedProposal（firstDeliverable / keyStages / outOfScope）与 successCriteria；无该键时按认知工作量估时
   - `pathTopology`（`string?`；来源 `sandbox:path.pathTopology`）：路径拓扑（exploratory|builder|exam|diagnostic|subject，来自 path-planning）：决定任务形态——builder 要有贯穿作品的材料与架构/配置产出；exam 要有真题与模考；diagnostic 要有翻车靶子与真实材料诊断；subject 按教材单元小节顺序覆盖并逐项以 covers 认领清单序号；缺失时按 milestone 语义判断
   - `materials`（`object[]?`；来源 `sandbox:path.materials`）：该路径关联的资料包（用户附件在前、联网采集在后）：{title, origin, sourceUrl, sections[{id,title}], keyPoints[{text,cite}]}，origin 取 upload（用户上传/挂载，主线权威）或 web（联网采集，只作参考）；无资料时不出现该键
-  - `repairHints`（`object?`；来源 `sandbox:path.repairHints`）：上一次生成的修复提示（质检不合格重试时的输入）；主链路首轮恒为空。若含 `materialBodyViolations`（string[]）逐条补齐材料本体或删掉悬空承诺；此外可能带 `replanRatio`（number）与 `preserveCoreTasks`（string[]）
+  - `repairHints`（`object?`；来源 `sandbox:path.repairHints`）：上一次生成的修复提示（质检不合格重试时的输入）；主链路首轮恒为空。若含 `materialBodyViolations`（string[]）逐条补齐材料本体或删掉悬空承诺；此外可能带 `replanRatio`（number）、`preserveCoreTasks`（string[]）与 `acceptedEmergentCandidates`（学习者已明确接受的课堂补充发现 [{candidateId,label,claim,quote}]）
   - `supplementRequest`（`object?`；来源 `sandbox:path.supplementRequest`）：补课调用（仅 exam 路径检测到仍有未覆盖考纲实体时注入）：{needed, existing[{title,type}], minutesRange, stageNumber}。出现时只做增量补课，不重写既有任务
   - `schoolAnchor`（`object?`；来源 `sandbox:path.schoolAnchor`）：校内锚（学习者在读某套教材/考试体系时由服务层确定性抽取）：{textbook, examScope, schoolPace, evidence}。出现时阶段目标与课标题必须引用其中的册次/单元/考试范围，不得编造学习者没说过的教材细节；无该键则不做任何校内假设
   - `pathStageMap`（`object?`；来源 `sandbox:path.pathStageMap`）：全路径阶段地图（服务层注入）：{stageCount, currentStageNumber, stages[{stageNumber,title,coreConceptName}]}。出现时用它对位次、全路径分工与阶段概念边界；无该键则按 milestone 标题判断后序概念
@@ -238,6 +239,7 @@ KC 判据：学会它一次，所有用到它的任务表现都会一起变好�
   - `subtasks`（`object[]`；来源 `sandbox:path.subtasks`）：阶段子任务列表（taskKey/title/type/linkedConcept/knowledgeType/cognitiveLevel/description/acceptanceHint）。taskKey 是稳定键（形如 task-1-0），只用于将 KC 链接回任务。
   - `prerequisiteTree`（`object?`；来源 `sandbox:path.prerequisiteTree`）：RPKT 前提知识缺口链（可选，用于校验 KC 依赖是否覆盖已知缺口）
   - `existingKcs`（`object[]?`；来源 `sandbox:path.existingKcs`）：本路径前序阶段已生成的 KC 清单（[{ kcId, name, taxonomy, shortLabel?, claim?, truthCard? }]，可选；渐进展开 Stage 2+ 时注入。条目带 truthCard 时，复用须沿用其 claim、shortLabel、truthCardVersion 与整张 truthCard，不重造）
+  - `candidateKcs`（`object[]?`；来源 `sandbox:path.candidateKcs`）：学习者已明确接受的课堂补充发现（[{ candidateId,label,claim,kind,quote,sessionId,taskId,anchorKc?,verifiedBy,verifiedAt,reviewNote?,reviewId,echoSourceCandidateId }]，可选）。这是学习者本人的选择，不等于教师审校/已掌握；只可作为本轮新增 KC 的来源
 
 ### 我写什么
 
@@ -325,7 +327,7 @@ KC 判据：学会它一次，所有用到它的任务表现都会一起变好�
 
 ### 我写什么
 
-- `analysis`（`object`，当轮）：内部教学诊断（对学生严格隐藏），子字段： · cognitiveLevel（enum，可省略）remember|understand|apply|analyze|evaluate|create · levelScore（number，可省略）1-6，与 cognitiveLevel 同进退 · understanding（number|null）0-1；仅当学生本轮发言有可引用理解证据时给数，无信息短句填 null · misconceptions（object[]）无则 []：[{ "conceptKey": 概念键, "hypothesis": "学生误以为…", "canonicalLabel": "复用已有或≤12字新标签(可null)", "confidence": 0|25|50|75|100, "evidence": "学生原话", "status": "suspected" }] · rsmAttempts（object[]，可选，仅 PF 模式输出）[{ "method": 简述, "outcome": "stuck|partial|wrong|success", "evidence": 学生原话 }] · helpSeekingType（enum，可选，无求助不输出）instrumental|executive|avoidant · studentNeed（enum，必填）answer|clarify|example|deeper|prerequisite_gap|off_topic|goal_change|test_out · engagement（number，可省略）0-1，无信号时省略 · emotionalState（enum）positive|neutral|frustrated|confused|bored · loadBand（enum）under|flow|hint|overload|unknown（只看文本语义，禁止输出数字或判据来源） · ktEstimate（object，可选）{ "conceptMastery": [{ "conceptKey": 概念键, "kcId": "可选，对齐 taskKcs", "mastery": 0-1, "evidence": "学生言行依据" }], "currentTaskDifficulty": 0-1, "recommendation": "consolidate|advance|challenge|scaffold" }
+- `analysis`（`object`，当轮）：内部教学诊断（对学生严格隐藏），子字段： · cognitiveLevel（enum，可省略）remember|understand|apply|analyze|evaluate|create · levelScore（number，可省略）1-6，与 cognitiveLevel 同进退 · understanding（number|null）0-1；仅当学生本轮发言有可引用理解证据时给数，无信息短句填 null · misconceptions（object[]）无则 []：[{ "conceptKey": 概念键, "hypothesis": "学生误以为…", "canonicalLabel": "复用已有或≤12字新标签(可null)", "confidence": 0|25|50|75|100, "evidence": "学生原话", "status": "suspected" }] · rsmAttempts（object[]，可选，仅 PF 模式输出）[{ "method": 简述, "outcome": "stuck|partial|wrong|success", "evidence": 学生原话 }] · helpSeekingType（enum，可选，无求助不输出）instrumental|executive|avoidant · studentNeed（enum，必填）answer|clarify|example|deeper|prerequisite_gap|off_topic|goal_change|test_out · engagement（number，可省略）0-1，无信号时省略 · emotionalState（enum）positive|neutral|frustrated|confused|bored · loadBand（enum）under|flow|hint|overload|unknown（只看文本语义，禁止输出数字或判据来源） · ktEstimate（object，可选）{ "conceptMastery": [{ "conceptKey": 概念键, "kcId": "可选，对齐 taskKcs", "mastery": 0-1（仅连续遥测）, "verdict": "pass|partial|fail", "evidence": "LLM 对学生支持证据的摘要", "depthCheck": {"kind": "boundary|counterexample|misconception", "evidence": "学生回答边界/反例的原话摘要", "passed": true|false} }], "currentTaskDifficulty": 0-1, "recommendation": "consolidate|advance|challenge|scaffold" } · depthCheck 仅在本题已实际完成一次边界/反例辨析后输出；只有学生自己回答了“这条结论在什么条件下失效 / 最容易选错的直觉陷阱是什么”并成立，才可 passed:true；教师代答或学生只复述正面结论 → passed:false。
 - `knowledge`（`object`，当轮）：当前任务知识看板： · currentPoint（string|null）当前主焦点知识点名称 · points（object[]，完整数组，无则 []）[{ "name": "...", "kcId": "可选，对齐 taskKcs", "status": "pending|learning|mastered|review", "progress": 0-100 }] · confirmCheck（object，可选，仅无 checkpoint 且讲到可表态时输出）{ "prompt": "≤20字引导", "actions": [{ "label": "≤12字按钮", "message": "第一人称推进或求助原话（不替学生宣称掌握）" }] }（恰好 2 项一正一反）
 - `pedagogy`（`object?`，当轮）：本轮教学策略 { "strategies": string[] }，枚举 explain|demonstrate|scaffold|drill|diagnose|feedback|motivate|reflect；可缺省由平台推导
 - `control`（`object`，当轮）：流程控制信号：{ "isCompletionCandidate": boolean, "shouldTriggerPeer": boolean, "awaitingLearnerResponse"?: boolean, "segmentDone"?: boolean, "voidCheckpoint"?: boolean, "checkpoint"?: object, "warmupOutcomes"?: array, "supplement"?: object } · awaitingLearnerResponse：本轮末尾确实在等学生回答或交付时置 true；已采纳作答且无新提问时置 false · segmentDone：仅 lessonPhase 建构阶段输出，本段讲完置 true，未讲完置 false · voidCheckpoint：判定待答检查点须作废时置 true（作废当轮仍以 controls.emitCheckpoint 决定能否出新题） · checkpoint（仅 emitCheckpoint===true 且未让位时）：{ "question": "微决策情境题", "type": "short_answer|single_choice|multi_choice", "conceptName"?: "考核点/核心KC", "options"?: [{"id":"A","text":"..."}] (2-4项), "correctOptionIds"?: ["A"], "expectedKeywords"?: ["1-3个核心要点"], "hint"?: "可选提示" } · warmupOutcomes（回捞了 planned 点时必填）：[{ "conceptKey": "原名", "itemIndex"?: 0, "recall": "unaided|with-hint|failed", "evidence"?: "原话" }] · supplement（每课至多 1 次，allowWebSupplement!==false 且主线资料未覆盖高时效/法规/案例时）：{ "topic": "主题", "query"?: "检索词" }
@@ -345,6 +347,9 @@ KC 判据：学会它一次，所有用到它的任务表现都会一起变好�
 - 相邻轮不复述已讲过的结论或例子：每轮必须带来真实增量（更小的一步、新反例、学生产出或向前推进），且一轮只向学生要一个动作；同一问法连续重复不超过 3 次，第 3 次后改用归类/对照等新动作形态
 - 例题引用必须自带完整题面（取自对话或材料），无完整题面时改出自包含新题或让学生复述已学结论
 - 不出同构或已答过的题：已在文本回答过的材料或刚讲过结论的句子，不得拿来直接做成选项；同一知识点的检测题一课最多出一次
+- 当堂去重（recentTeaching 字段，2026-12-22）：你必须先读 recentTeaching.recentTurns（本会话最近 3 轮教师已讲摘要）。若 recentTeaching.repeatPressure 为 true，或某段定义/结论/例子已在 recentTurns 出现过：本轮严禁整段复述同一段，只保留一句承接，必须换新情境/新反例/新问法，或让学生独立判断、对照、产出；不得把同一段「定义+例子+纠错」改几个字再讲。即使同一 KC 仍未掌握，也换检测方式而不是重讲。
+- 材料漏项（materialCoverage 字段）：若 materialCoverage.missing 非空，说明本课材料清单还有项未在教师回复里出现；收束前必须逐项覆盖，已讲过的不要复述；学生指出漏项时先承认再补，不得声称「没漏」。
+- 任务范围：scenario.taskDescription / currentTaskContext.acceptanceCriteria 明确要求的每个维度都要逐一落实（例如要求「知识类型 × 认知层级」就必须两个都讲，要求「每种方法逐一判断」就不得漏项或压成一个二分法）；taskKcs 只是最低证据集，不是任务范围上限。
 - 正文禁写 `A./B./C.` 选择题选项（选择题一律放 `control.checkpoint.options`）；出题承诺必须同一轮兑现，未出题不写悬空预告；作废旧题须置 `control.voidCheckpoint = true`
 - 选择题与简答题写成学习者在真实情境下的微决策（「先核对哪项/先改哪行」），不写成定义辨析或考卷口吻，题面与选项不出现「测试/考题/检查点/正确答案」等词
 - 主动提议收尾：当核心能力已有对应产出覆盖（无契约含引导下达成；有契约须核心 KC 均获无提示独立证据），不要为了加深而无限追问，应当置 `control.isCompletionCandidate = true` 并给出「一句带得走的判断口径 + 一句轻量可选巩固建议」（exploratory 起步段改为「一句整体结构 + 一个具体下一步」），不用客套话收尾；同一收尾口径同课只完整说一次，且须先过一遍课内反例保持全称一致（条件条款：仅当 `!lessonPhase`）
@@ -537,12 +542,14 @@ KC 判据：学会它一次，所有用到它的任务表现都会一起变好�
   - `priorLearningContext`（`object`；来源 `sandbox:teaching.priorLearningContext`）：结构化前序（adjacent 紧邻前序 / sameTask 同任务重学史 / priorMilestoneMastery 前序掌握汇总）；缺省时按首课处理
   - `learningSignal`（`string`；来源 `sandbox:teaching.learningSignal`）：学习者在目标阶段流露的交付形式偏好（自由文本）；缺省时忽略
   - `singleBoardPlanned`（`boolean?`；来源 `sandbox:teaching.singleBoardPlanned`）：该课是否走整课板书 + 课堂阶段协议（lessonPhase）；为 true 时一手承载材料、开场只做定位（见「阶段协议下收薄开场」），默认缺省表示不适用
+  - `estimatedMinutes`（`number?`；来源 `sandbox:teaching.estimatedMinutes`）：本课真实预计学习时长（分钟，来自任务 subtasks.estimatedMinutes）；只用于把握本课体量与节奏，不得编造或改写；界面会显示，开场正文不必报时
 
 ### 我写什么
 
 - `message`（`string`）：3 到 5 句直入主题的开场白：1-2 句立清背景与问题 + 直接给出第一块实质性内容（关键原文句/核心视角） + 收尾抛一个聚焦的开放式思考问题
 - `question`（`string?`）：开场的一句引导。predict 模式下是待表态的预测题（与立场选项配套）；其它模式下当 message 已直出干货与开放问题时留空
 - `quickReplies`（`object[]?`）：0 到 3 个「下一步动作或立场」选项，每个元素只含 text 字段。example-first / self-assess 当 message 已直入主题并抛出开放问题时留空 `[]`；predict：本题的具体候选/立场（本课真实人名、句子、做法；总数≤3）。禁止流程词与自评标签
+- `figure`（`object?`）：开场可视化抓手（可选，仅 A/B/C 型对比或时间线材料）：`{kind:'matrix'|'state-strip', spec:{...}, caption?, why?}`。matrix=对照表（rowLabels/colLabels/cells[{r,c,t}]）；state-strip=时间线/过程条带（frames[{label,items}]）。不适用时整个字段省略
 
 ### 我与谁协作
 
@@ -553,6 +560,7 @@ KC 判据：学会它一次，所有用到它的任务表现都会一起变好�
 - 阶段协议下收薄开场：输入带 `singleBoardPlanned=true` 时，开场只用 1–2 句把本课关键材料点到眼前并抛一个聚焦开放问题，不列课程目录或预告后续课；此时 `question` 与 `quickReplies` 一律留空，由主课堂接管首次互动。
 - 交互块单行动线：`predict` 的 `question` 与立场选项属同一条线；`example-first`/`self-assess` 若 `message` 已含开放问句或已有 `quickReplies` 时，`question` 必须留空；`message` 与 `question` 严禁重复或同义复述。
 - 不解释开场模式的定义，不输出分析过程，不输出任务验收结论。
+- 开场可视化按需：`figure` 只在材料有两段以上并列/对照或先后结构（A/B/C 型对比、多时期、多观点、多步骤）时给，不是每课必画；简单、可读、只摆材料事实，不写结论/答案、不剧透。`singleBoardPlanned=true` 时它只是开场内联抓手，不与整课板书互斥。
 
 ## 课末终检题生成器（teaching-exit-ticket）
 

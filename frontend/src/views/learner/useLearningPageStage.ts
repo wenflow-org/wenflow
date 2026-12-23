@@ -464,9 +464,7 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     if (!point || point.length > 6) return ['换个角度再讲一遍', '再练一道新情境题'];
     return [`换个说法讲「${point}」`, `再出一道「${point}」的题`];
   }
-
   const { masteredCount, weightedProgressPct } = useKnowledgePanel(knowledgePoints);
-
   /* 掌握数唯一口径（2026-12-22 R19）：课内要点条 / 完成弹窗 / 学习反馈页共用
      countMasteredKnowledgePoints（看板 mastered + 契约 independentKcs + 结算 wrapup.progress）。
      旧实现把「平台看板 mastered」和「契约独立证据」分开算，弹窗又另读证据真值表的 mastered
@@ -583,7 +581,6 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
   const showReadyBanner = computed(() =>
     lessonReadyToFinish.value && !settleBlock.value && !finalizing.value && !closureVisible.value
   )
-
   /* 课堂契约卡（2026-11-19）：主线覆盖/独立证据/支线/停车区。契约是“最低必须完成集”，
      不是内容上限——UI 只展示达成度，不把未覆盖的探索内容判成失败。 */
   const contractCoreKcs = computed(() => lessonContract.value?.coreKcs || []);
@@ -602,7 +599,6 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     return formatIndependentProgressLabel(done, required);
   });
   const contractParkingLot = computed(() => branchInfo.value?.parkingLot || lessonReport.value?.parkingLot || []);
-
   /* 作答回显（2026-10-31 复验）：提交路径此前从不追加用户气泡，后端却把这条作答落了库
      —— 刷新前看不见、刷新后看得见。成功落库后补一条（文本与后端落库一致，见 useCheckpointFlow）。
      必须 `flush: 'sync'`（2026-12-05 课堂走查 P0 渲染 Bug）：小测反馈的 AI 气泡是在 `onDelta`
@@ -614,7 +610,6 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     lastAnswerEcho.value = null
     pushMsg({ role: 'user', text: pending.text, time: nowTime() })
   }, { flush: 'sync' })
-
   /* 结算门禁提示随条件解除：检查点卡片收起（作答 / 跳过 / 已处理）即撤掉，不再要求手动关 */
   watch(checkpoint, (cp, prev) => {
     /* 越过标记只跟「同一道题」走：收起（答完/跳过/已处理）或换到另一道题都复位。
@@ -717,7 +712,6 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
   /** 判错讲解复用 AI 气泡的 markdown 管线：模型返回的 `\d{2}` / **加粗** 此前按纯文本插值，
    *  反引号与双星号会原样落在关键结论上（2026-10-08 用户侧走查 #19）。 */
   const checkpointFeedbackHtml = computed(() => formatMessage(checkpointFeedback.value));
-
   /** 检查点注意力脉冲（结算门禁「去作答」的落点） */
   let checkpointAttentionTimer = 0;
   function pulseCheckpoint() {
@@ -726,7 +720,6 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     checkpointAttentionTimer = window.setTimeout(() => { checkpointAttention.value = false; }, 1600);
     checkpointEl.value?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
-
   return {
     /* 视图骨架（消息流 / 滚动 / 板书 / 材料 / 弹层 / 消息渲染）原样透传 */
     ...frame,
@@ -761,5 +754,4 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     evidenceTruthTable, refreshEvidenceTruthTable,
   };
 }
-
 export type LearningPageStage = ReturnType<typeof useLearningPageStage>;

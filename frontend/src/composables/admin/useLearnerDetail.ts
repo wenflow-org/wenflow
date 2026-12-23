@@ -150,7 +150,6 @@ export function useLearnerDetail() {
     { id: 'sessions' as const, label: '教学会话' },
     { id: 'memory' as const, label: '记忆与调度' },
   ]
-
   const loading = computed(() => !liveDetail.value && !detailError.value)
   const d = computed<Detail | null>(() => {
     if (detailError.value) return null
@@ -159,7 +158,6 @@ export function useLearnerDetail() {
   const knowledgeMemory = computed(() => (rawDetail.value?.knowledgeMemory || null) as Record<string, unknown> | null)
   /** 跟随 admin 主题（暗色用同族配色，见 MkGraph 的 colorOf）。 */
   const graphTheme = computed<'light' | 'dark'>(() => (isDark.value ? 'dark' : 'light'))
-
   /** 请求超时保护：详情接口挂起时不再无限「加载中…」，超时后走兜底/错误态 */
   function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -170,12 +168,10 @@ export function useLearnerDetail() {
       )
     })
   }
-
   /** 详情加载序号：id 快速切换时旧请求后到会覆盖新数据——last-wins 守卫（忙时新加载不被丢弃，直接重跑） */
   let detailLoadSeq = 0
   /** 上次成功发起加载的学习者 id：区分「换人」与「同人重算」 */
   let lastLoadedId: string | null = null
-
   /** 换学习者时清空派生 state：graphNodes/predictionCalib/memoryTraces/loadCurveRaw 等是
       异步独立加载的模块级 ref，不重置会把上一个人的图谱/校准/压力曲线渲染到新详情页上 */
   function resetDerivedState(id: string) {
@@ -212,7 +208,6 @@ export function useLearnerDetail() {
       graphEmergentCandidates.value = []
     }
   }
-
   /* ---------- 路径清单（选择器 + 概览「学习路径」卡片组共用） ---------- */
   function retryPathOptions() {
     const id = subPage.value?.id || ''
@@ -242,7 +237,6 @@ export function useLearnerDetail() {
       pathOptionsLoading.value = false
     }
   }
-
   /** 支持「全部路径」档的页签：这三个页签的取数端点本就接受 pathId=null 的跨路径口径。
    *  概览/画像仍按单条路径读（概览切回来会复位到学习者当前路径）。 */
   const SCOPE_ALL_TABS: LdTab[] = ['evidence', 'graph', 'sessions', 'memory']
@@ -255,7 +249,6 @@ export function useLearnerDetail() {
     })),
   ])
   const scopeSelectValue = computed(() => (scopeAllPaths.value ? ALL_PATHS_SCOPE : scopePathId.value))
-
   function onScopeSelect(v: string) {
     if (v === ALL_PATHS_SCOPE) {
       setPathScopeQuery(true)
@@ -279,7 +272,6 @@ export function useLearnerDetail() {
     setPathScopeQuery(false)
     if (id !== scopePathId.value) scopePathId.value = id
   }
-
   /** 概览「学习路径」卡片组（2026-11-11 P1）：一张卡一条路径，读数全部取自 listPaths，
    *  不为卡片补发详情请求。pct 优先按子任务口径（与「当前进度」主卡同源），缺任务数时回退里程碑。 */
   const pathCardRows = computed<LdPathCard[]>(() =>
@@ -313,7 +305,6 @@ export function useLearnerDetail() {
   const visiblePathCards = computed(() =>
     pathCardsExpanded.value ? pathCardRows.value : pathCardRows.value.slice(0, PATH_CARD_ROW_LIMIT),
   )
-
   const scopeNote = computed(() => {
     const title = pathOptions.value.find((p) => p.id === scopePathId.value)?.title || ''
     if (!scopePathId.value) return panelScopeNote('all-paths')
@@ -322,7 +313,6 @@ export function useLearnerDetail() {
       : panelScopeNote('path', { pathTitle: title })
   })
   const allPathsScope = computed(() => panelScopeNote('all-paths'))
-
   /* ---------- 账号事实行（2026-12-05 六页签去重：原概览右栏账号信息卡搬进 hero） ---------- */
   const accountBase = computed(() => liveUsers.value.find((u) => u.id === subPage.value?.id))
   const accountFields = computed<Array<{ label: string; value: string; title?: string; copy?: string }>>(() => {
@@ -372,7 +362,6 @@ export function useLearnerDetail() {
     if (!f || f.key !== key) return '复制'
     return f.ok ? '已复制' : '复制失败'
   }
-
   /* ---------- 快照徽章 ---------- */
   /** 低置信不渲染成风险色：中性→琥珀「证据不足」提示（与 LearnerCenter 同阈值，见 evidence.ts） */
   /* 快照徽章单源（走查 F1-4）：详情响应自带的 freshness 优先（authoritative），
@@ -429,14 +418,12 @@ export function useLearnerDetail() {
       : '档案置信度'
     return abs ? `${base}\n生成于 ${abs}` : base
   })
-
   /** 虚拟账号互跳：同一实体两个 ID（users.id ↔ virtual_learner_profiles.id）。 */
   const linkedVirtualProfile = computed(() => {
     const uid = subPage.value?.id
     if (!uid) return null
     return liveVirtuals.value.find((v) => String(v.raw?.userId || '') === uid) || null
   })
-
   /* ---------- 图谱 ---------- */
   /** 图谱加载序号：深链落图谱页签时，作用域回填会触发按当前路径重拉——首次按缺省（跨全部路径）
       发出的那次若晚到，会把正确结果覆盖回去。last-wins 守卫（2026-11-04）。 */
@@ -472,7 +459,6 @@ export function useLearnerDetail() {
   watch([tab, () => subPage.value?.id], ([t, id]) => {
     if (t === 'graph' && id && !graphNodes.value.length && !graphEmergentCandidates.value.length && !graphLoading.value) void loadConceptGraph(String(id))
   })
-
   /* ---------- tab 路由化：?tab= 深链/刷新保持 ---------- */
   const tabRoute = useRoute()
   const tabRouter = useRouter()
@@ -523,7 +509,6 @@ export function useLearnerDetail() {
     const nav = usePush ? tabRouter.push : tabRouter.replace
     void nav({ query: nextQuery })
   })
-
   /** 深链兼容：旧 6-tab 名重定向到新 tab（本地页签优先，撤除项走别名回落） */
   function switchTab(id: string) {
     const next = normalizeLdTab(id)
@@ -531,7 +516,6 @@ export function useLearnerDetail() {
     tabPushOnNextChange = true
     tab.value = next
   }
-
   /* ---------- 详情加载 ---------- */
   function retryEvidence() {
     const a = ldRecentArgs.value
@@ -549,7 +533,6 @@ export function useLearnerDetail() {
     const a = ldRecentArgs.value
     if (a) void loadLdGoals(a.id, a.includeTest)
   }
-
   /** 作用域重读（watch(scopePathId) 与「全部路径首次落定」共用；不闪整页骨架） */
   async function reloadScope() {
     const id = subPage.value?.id
@@ -561,7 +544,6 @@ export function useLearnerDetail() {
     await loadDetail(id, { soft: true })
     if (tab.value === 'graph') void loadConceptGraph(String(id), scopePathId.value || null)
   }
-
   async function loadLdSessions(id: string, includeTest: boolean) {
     const seq = detailLoadSeq
     ldSessLoading.value = true
@@ -642,7 +624,6 @@ export function useLearnerDetail() {
       if (!stale()) ldSessLoading.value = false
     }
   }
-
   async function loadLdGoals(id: string, includeTest: boolean) {
     const seq = detailLoadSeq
     ldGoalLoading.value = true
@@ -674,7 +655,6 @@ export function useLearnerDetail() {
       if (!stale()) ldGoalLoading.value = false
     }
   }
-
   async function loadDetail(id: string | undefined, opts: { soft?: boolean } = {}) {
     if (!id) return
     const seq = ++detailLoadSeq
@@ -727,7 +707,6 @@ export function useLearnerDetail() {
       accountName = String((userRow as Record<string, unknown> | null)?.name || '')
       const includeTest = subPage.value?.includeTest || accountIsTest
       ldRecentArgs.value = { id, includeTest }
-
       let raw = initialDetailRes
       let evidenceRes = initialEvidenceRes
       if (includeTest && !initialIncludeTest) {
@@ -984,7 +963,6 @@ export function useLearnerDetail() {
       }
     }
   }
-
   /**
    * 记忆与复习（归并凭据 / 回滚 / 到期明细）：跨页深链到 `/admin/memory-review?userId=…`。
    * 该页已支持 `userId` 深链（见 MemoryReview.vue 的 onMounted 注释），此前缺的正是"从学习者详情进去"这一环。
@@ -1009,7 +987,6 @@ export function useLearnerDetail() {
     },
     { immediate: true, flush: 'sync' },
   )
-
   /* 路径作用域切换（页级开关的唯一副作用点）：同一学习者按所选路径重读。
      soft=1 不闪整页骨架；图缓存同步失效。flush:'sync' 是必需的——复位/写实那两处靠
      applyingScopeDefault 抑制本 watch，默认的 'pre' 会把回调推到下一 tick，那时旗标早已复位。 */
@@ -1018,7 +995,6 @@ export function useLearnerDetail() {
     evidenceConcept.value = ''
     void reloadScope()
   }, { flush: 'sync' })
-
   /* 顶栏刷新（liveRefreshSeq）：详情页此前不响应全局刷新，正文停在旧快照。 */
   watch(liveRefreshSeq, () => {
     const id = subPage.value?.id
@@ -1026,7 +1002,6 @@ export function useLearnerDetail() {
     void loadDetail(id, { soft: true })
     if (tab.value === 'graph') void loadConceptGraph(String(id), scopePathId.value || null)
   })
-
   async function recompute() {
     const id = subPage.value?.id
     if (!id || recomputing.value) return
@@ -1054,7 +1029,6 @@ export function useLearnerDetail() {
       recomputing.value = false
     }
   }
-
   /* ---------- 抽屉 / 座舱 / 路径下钻 / 虚拟档案 ---------- */
   function openSessionCockpit(sessionId: string) {
     const sp = subPage.value
@@ -1093,7 +1067,6 @@ export function useLearnerDetail() {
     if (seq !== predictionCalibSeq.value) return
     predictionCalib.value = calib
   }
-
   return {
     isDark,
     // 原始数据 / 加载态

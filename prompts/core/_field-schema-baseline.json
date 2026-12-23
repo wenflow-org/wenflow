@@ -1302,6 +1302,11 @@
     }
   },
   "teaching-opening": {
+    "figure": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
     "message": {
       "type": "string",
       "optional": false,

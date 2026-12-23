@@ -6,8 +6,14 @@
  * 768/390/1920/2560 均无溢出（文本右侧余量最小 19.3px）。这里锁住列宽预算与 nowrap/等宽契约，
  * 防止再被压回 144px。
  */
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import ExecLogsSource from '../ExecLogs.vue?raw';
+import ExecLogsVueSource from '../ExecLogs.vue?raw';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const ExecLogsSource = `${ExecLogsVueSource}\n${readFileSync(resolve(here, '../ExecLogs.css'), 'utf8')}`;
 
 /** 12.5px 等宽下 19 字符时刻实测 144.7px（Chrome 1440 档，四舍五入 145）。 */
 const TIME_TEXT_PX = 145;

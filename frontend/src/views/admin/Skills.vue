@@ -994,7 +994,6 @@ async function refreshCoverage(): Promise<void> {
     coverageReady.value = false
   }
 }
-
 /** Skill 描述（服务端目录返回的 description）：只用于搜索匹配与悬停全文。
     2026-10-25 用户「这个功能简介，可以做到详情页里面」：可见副行不再印它——
     列表一行只回答「这是谁」，简介搬进详情 hero 的 :desc（长句在表格里必被截断）。 */
@@ -1021,13 +1020,11 @@ function nameTitleOf(s: { id: string; name?: string }): string {
   if (desc) parts.push(desc)
   return parts.join(' · ')
 }
-
 /** 版本列 = 线上生效的 Prompt 版本（无 ACTIVE Prompt → 「—」，不拿 definition.version 顶替） */
 function versionOf(skillId: string): string {
   const v = skillMetaById.value.get(skillId)?.promptVersion
   return typeof v === 'number' ? `v${v}` : '—'
 }
-
 /** 版本格 title：说清这是「线上生效 Prompt」的版本，并给出 Prompt 名（便于对版本页签） */
 function versionTitleOf(skillId: string): string {
   const entry = skillMetaById.value.get(skillId)
@@ -1036,7 +1033,6 @@ function versionTitleOf(skillId: string): string {
     ? `线上生效 Prompt：${entry.promptName}`
     : `线上生效 Prompt v${entry.promptVersion}`
 }
-
 /** 路由模型列：直接显示运行时实际使用的模型（未单独配置时就是平台默认那一个模型）。
     2026-11-10 用户「不要有平台默认这个东西出现，模型配置是什么，就是什么」——
     这一列回答「跑的是哪台模型」，不是「有没有单独配」，不再用配置动作占位。
@@ -1047,7 +1043,6 @@ function routingOf(skillId: string): string {
   if (!row) return '—'
   return row.effectiveModel || '—'
 }
-
 function routingTitleOf(skillId: string): string {
   if (!coverageReady.value) return '模型覆盖数据未加载'
   const row = coverageById.value.get(skillId)
@@ -1057,12 +1052,10 @@ function routingTitleOf(skillId: string): string {
     ? `生效模型：${row.effectiveModel}（该 Skill 未单独配置，跟随平台模型）`
     : `生效模型：${row.effectiveModel}（该 Skill 单独配置）`
 }
-
 /** 归属 Agent 文案（路由表 mono 副行） */
 function agentLabelOf(s: { agentId: string; agentName?: string }): string {
   return s.agentName || s.agentId || '工具类'
 }
-
 /* ---- 批量模型配置弹窗的 3 张读数（原「模型路由」页签 KPI 带）----
    2026-11-04 用户「去掉降级这个功能，不要」：原「降级策略」KPI 随降级整条下线。 */
 /** 有生效路由标签的 Skill：**与覆盖表同一份数据**——这三张卡说的就是下面那张覆盖表。
@@ -1094,12 +1087,10 @@ const primaryCoverageText = computed(() =>
   routingLabels.value.length ? `${Math.round((primaryModel.value.count / routingLabels.value.length) * 100)}%` : '—'
 )
 </script>
-
 <style scoped>
 /* ================= 宿主布局（tab 宿主：运行 tab 内滚；评估面板自管） ================= */
 /* 视图切换（原型 .tabs 下划线页签）：样式 2026-10-05 CM1 收敛到全局 .tabs/.tab
    （mk-primitives.css），本页不再私持拷贝。 */
-
 /* 批量模型配置弹窗（2026-10-24）：对照表 + 套用表单列多，走宽档面板；
    body 允许内部横滚，不让宽表把面板撑破 */
 .skills-bulk { width: min(var(--mk-modal-w-wide-xxl, 1160px), 100%); }
@@ -1238,7 +1229,6 @@ const primaryCoverageText = computed(() =>
   color: var(--mk-ink);
   white-space: nowrap;
 }
-
 /* 归属 Agent 标签 */
 .sk-agent-tag {
   display: inline-flex;
@@ -1266,7 +1256,6 @@ const primaryCoverageText = computed(() =>
   margin-right: 6px;
   flex-shrink: 0;
 }
-
 /* 窄档让位：先收路由模型列，再收归属列（身份与读数始终保留） */
 @media (max-width: 1100px) {
   .sk-c-model { display: none; }
@@ -1274,7 +1263,6 @@ const primaryCoverageText = computed(() =>
 @media (max-width: 900px) {
   .sk-c-agent { display: none; }
 }
-
 /* 大屏档位（mk 体系：2000 ≈×1.15，2800 ≈×1.17，3600 ≈×1.3） */
 @media (min-width: 2000px) {
   .sk-dot { width: 10px; height: 10px; }
@@ -1288,11 +1276,8 @@ const primaryCoverageText = computed(() =>
   .sk-dot { width: 14px; height: 14px; }
   .sk-agent-tag { font-size: var(--mk-fs-body); padding: 5px 15px; }
 }
-
-
 /* ================= 暗色模式（D1 补完）：Skill 运行 ================= */
 html[data-theme='dark'] {
   .sk-agent-tag { background: var(--wf-bg-hover); color: var(--mk-muted); }
 }
-
 </style>

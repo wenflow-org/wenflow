@@ -1456,11 +1456,9 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
     flex: 1 1 130px;
     min-width: 0;
   }
-
   .filter-select {
     width: 100%;
   }
-
   .detail-facts {
     grid-template-columns: 1fr;
   }

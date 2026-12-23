@@ -13,9 +13,9 @@ import {
   type PlatformReliabilitySettings,
 } from '../agents/reliability-settings.service';
 import { UPSTREAM_FAILURE_CATEGORIES } from '../../gateway/api-gateway/upstream-failure';
-import { classifyFailureKind } from '../admin/failure-classification';
+import { classifyFailureKind } from '../../core/failure-classification';
 import { findNonVirtualUserIds } from '../../utils/test-account';
-import { recentDaysStart } from '../time/day-boundary';
+import { recentDaysStart } from '../../utils/app-time-boundary';
 import skillModelConfigService from './skill-model-config.service';
 import { loadCoreFile } from '../prompt-lab/core-file-loader';
 

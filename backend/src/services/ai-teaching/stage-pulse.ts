@@ -18,11 +18,11 @@
  * 为什么不用 gate-telemetry 的 byStage.calls：那是进程内 Map，重启清零、没有时间窗。
  */
 import telemetryPrisma from '../../config/telemetry-database';
-import { recentDaysStart } from '../time/day-boundary';
+import { recentDaysStart } from '../../utils/app-time-boundary';
 import { findNonVirtualUserIds } from '../../utils/test-account';
-import { classifyFailureCategory } from '../admin/failure-classification';
+import { classifyFailureCategory } from '../../core/failure-classification';
 import { isUpstreamFailureCategory } from '../../gateway/api-gateway/upstream-failure';
-import { getCanonicalAgentId, listTopLevelAgents } from '../agents/agent-manifest.service';
+import { getCanonicalAgentId, listTopLevelAgents } from '../../core/agent-manifest';
 
 export interface StagePulse {
   /** 有效调用（原始 − 调用方中止 − 上游失败），与总览 Top5「有效调用」/ Skill 目录同口径 */

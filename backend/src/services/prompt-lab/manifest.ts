@@ -13,7 +13,7 @@ import {
   buildDefaultSkillPromptContract,
   normalizeSkillPromptContract,
   type SkillPromptContract,
-} from '../skill-registry/skill-prompt-contract';
+} from '../../core/skill-prompt-contract';
 import { parsePromptFrontmatterMeta, PROMPTS_DIR } from '../../composers/prompt-files/loader';
 import { resetPromptContractCache } from './resolve-prompt-contract';
 import { resetRuntimeContractCache } from './resolve-runtime-contract';

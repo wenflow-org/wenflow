@@ -6,11 +6,17 @@
  *   3. 模型卡参数读数改同行流式，不再四个短值各占 1/4 行。
  */
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = process.cwd()
-const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
+const read = (p: string) => {
+  const file = resolve(root, p)
+  const base = readFileSync(file, 'utf8')
+  if (!p.endsWith('.vue')) return base
+  const css = file.replace(/\.vue$/, '.css')
+  return existsSync(css) ? `${base}\n${readFileSync(css, 'utf8')}` : base
+}
 
 describe('运行时页降噪', () => {
   it('运行指标宽屏合成一条读数带', () => {

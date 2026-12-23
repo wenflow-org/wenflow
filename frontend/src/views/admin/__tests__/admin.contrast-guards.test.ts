@@ -9,13 +9,20 @@
  * 只做源码级守卫，避免以后又被 opacity 悄悄改回去。
  */
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { readCssBundle } from '../../../test-utils/cssBundle'
 import { readDataFlowGraphSource } from '../../../test-utils/dataFlowGraphSource'
 
 const root = process.cwd()
-const read = (p: string) => (p.endsWith('.css') ? readCssBundle(resolve(root, p)) : readFileSync(resolve(root, p), 'utf8'))
+const read = (p: string) => {
+  if (p.endsWith('.css')) return readCssBundle(resolve(root, p))
+  const file = resolve(root, p)
+  const base = readFileSync(file, 'utf8')
+  if (!p.endsWith('.vue')) return base
+  const css = file.replace(/\.vue$/, '.css')
+  return existsSync(css) ? `${base}\n${readFileSync(css, 'utf8')}` : base
+}
 
 describe('内容型弱化不再用容器 opacity', () => {
   it('执行日志刷新：保留角标与 aria-busy，整表不降透明', () => {
