@@ -1042,7 +1042,17 @@ html[data-theme='dark'] .mday--future {
   }
 
   .history__month {
-    padding: 12px;
+    padding: 10px 12px;
+    gap: 6px;
+  }
+
+  .month__grid {
+    gap: 3px;
+  }
+
+  .history__empty-wrap :deep(.result-state) {
+    padding: 18px 14px;
+    gap: 8px;
   }
 
   .month__nav {

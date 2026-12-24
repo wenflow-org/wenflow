@@ -257,6 +257,8 @@ function onNameSaved(name: string) {
   /* 2026-12-05 走查：个人信息卡横跨 1000px+，内容全挤在左侧不到 1/5，右边一整条空带。
      账户页是「读自己资料」的窄内容页，收到 820px 后头卡、KPI、菜单三块自然同宽对齐。 */
   max-width: 820px;
+  width: 100%;
+  margin-inline: auto;
 }
 
 .profile-hero {
@@ -265,7 +267,7 @@ function onNameSaved(name: string) {
 
 .profile-identity {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
 }
 
@@ -480,7 +482,7 @@ function onNameSaved(name: string) {
   .profile-identity {
     flex-direction: row;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--wf-space-3);
   }
 

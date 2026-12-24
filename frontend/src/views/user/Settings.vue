@@ -999,6 +999,9 @@ const handleDeactivate = async () => {
   display: grid;
   gap: var(--wf-space-4);
   min-width: 0;
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
 }
 /* P2-32（设计评审 4.2）：移动端顶栏已承载页名（meta.title「设置」），页内 deeptitle H1 同屏复读——
    ≤1023.98px 撤视觉呈现（sr-only 保读屏大纲，对齐壳层 .uc__vh 惯例）；桌面顶栏不显标题，
@@ -1060,6 +1063,10 @@ const handleDeactivate = async () => {
 .settings-cols--off { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 1100px) {
+  .user-settings-page {
+    padding-bottom: 24px;
+  }
+
   .settings-cols {
     grid-template-columns: 1fr;
   }
@@ -1099,7 +1106,7 @@ const handleDeactivate = async () => {
      危险操作也不该与常规设置平起平坐。改单列、收到 720 宽。
      账号安全区改为纵向单列（改密在上、注销在下）。 */
   grid-template-columns: minmax(0, 1fr);
-  max-width: 720px;
+  max-width: none;
 }
 /* 危险区收在常规设置之下：一条发丝分隔 + 稍暗的卡面，不再与改密卡同权重 */
 .settings-cols--security .uc-card--danger {
@@ -1193,6 +1200,17 @@ const handleDeactivate = async () => {
 }
 
 .danger-form__pwd { flex: 1 1 200px; max-width: 320px; min-width: 0; }
+@media (max-width: 640px) {
+  .danger-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .danger-form__pwd {
+    flex: none;
+    max-width: none;
+    width: 100%;
+  }
+}
 .danger-contact { color: var(--red-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 
 .settings-side {
