@@ -192,14 +192,14 @@
             <div class="action__head">
               <span class="action__art" aria-hidden="true"><Box :size="20" :stroke-width="1.7" /></span>
               <div class="action__head-text">
-                <h2 class="action__title">先说说想解决的事，一起确认怎么学</h2>
+                <h2 class="action__title">先说说想解决的事</h2>
                 <p class="action__desc">{{ guidanceEmptyText }}</p>
               </div>
             </div>
             <!-- R14：示例目标必须「一眼可点」——带边框浅蓝底的芯片 + 圆形箭头 + 「点一个示例试试」说明；
                  底层仍是原生 <a href="/goal-conversation?seed=...">（新标签/中键可用），不是 JS 假按钮。 -->
             <div class="action__examples" role="group" aria-labelledby="dash-examples-label">
-              <p id="dash-examples-label" class="action__examples-label">还没想好怎么说？点一个示例试试：</p>
+              <p id="dash-examples-label" class="action__examples-label">试试这些：</p>
               <div class="action__examples-list">
                 <router-link v-for="e in examples" :key="e.text" :to="{ path: '/goal-conversation', query: { seed: e.seed } }" class="example">
                   <span class="example__text">{{ e.text }}</span>
@@ -350,7 +350,7 @@
     <!-- AI 生成提示：置于页面底部、靠近页脚 -->
     <!-- AI 生成提示：位于页脚上方，紧贴页脚（两者作为整体沉底） -->
     <div class="dash__foot">
-      <div class="dash__ai-note">
+      <div v-if="pageState !== 'empty'" class="dash__ai-note">
         <AiContentNote />
       </div>
       <V2Footer />
@@ -754,7 +754,7 @@ const actionTitle = computed(() => {
 });
 
 /* 起步预期固定说明：聊清目标后确认方案并生成路径。 */
-const guidanceEmptyText = '先聊清目标、起点和可用时间，确认方案后生成路径。';
+const guidanceEmptyText = '聊清起点与时间，确认后生成路径。';
 
 /* skill 今日行动（todayActions 语义跳转解析） */
 interface SkillAction { label: string; to: string; primary: boolean }

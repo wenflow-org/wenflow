@@ -42,7 +42,7 @@
           <span>{{ monthScopeLabel }} <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}</span>
           <span><b>{{ monthTotals.days }}</b> 天有学习</span>
           <span title="只统计产生了实际学习时长的会话；只打开开场未学不计入"><b>{{ monthTotals.sessions }}</b> 次会话</span>
-          <span class="month__legend" role="group" aria-label="每日学习时长色阶">
+          <span v-if="monthTotals.sessions > 0 || sessions.length > 0" class="month__legend" role="group" aria-label="每日学习时长色阶">
             <span class="month__legend-title">每日时长</span>
             <span class="month__lg-item"><i class="lg lg--0" aria-hidden="true"></i>无</span>
             <span class="month__lg-item"><i class="lg lg--1" aria-hidden="true"></i>&lt;30</span>
@@ -54,7 +54,7 @@
 
         <!-- P2-33②：定位月无任何记录时给一句事实说明（上月条数按需查询，见 queryPrevMonthCount），
              月份导航 ‹ › 可回看上月 -->
-        <p v-if="!monthTotals.sessions && !monthFailed && !monthLoading" class="month__empty" role="status">
+        <p v-if="!monthTotals.sessions && !monthFailed && !monthLoading && (sessions.length > 0 || showMonthEmpty)" class="month__empty" role="status">
           {{ monthLabel }}暂无记录<template v-if="prevMonthCount !== null"> · 上月 {{ prevMonthCount }} 项</template>
         </p>
 
@@ -122,7 +122,7 @@
         <V2ResultState
           tone="empty"
           title="还没有学习记录"
-          description="完成第一次学习后，这里会按时间记录你的每次会话。"
+          description="学完第一节课就会出现在这里。"
           action-text="开始规划"
           @action="goStart"
         />

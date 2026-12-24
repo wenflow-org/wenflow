@@ -259,7 +259,7 @@ describe('V2LearningHistory', () => {
     const w = await mountHistory([]);
     expect(w.find('.v2result__action').text()).toBe('开始规划');
     expect(w.text()).not.toContain('去学习台');
-    expect(w.find('.history__empty-goal').text()).toContain('去知识图谱');
+    expect(w.find('.history__empty-goal').text()).toContain('先看知识图谱');
     expect(w.find('.history__empty-goal').attributes('href')).toBe('/knowledge-map');
     await w.find('.v2result__action').trigger('click');
     expect(routerPush).toHaveBeenCalledWith('/goal-conversation');
@@ -475,7 +475,7 @@ describe('V2LearningHistory', () => {
     expect(w.find('button[aria-label="上一月"]').exists()).toBe(true);
     expect(w.find('button[aria-label="下一月"]').exists()).toBe(true);
     expect(w.find('button[aria-label="下一月"]').attributes('disabled')).toBeDefined();
-    expect(w.find('.month__empty').text()).toContain('暂无记录');
+    expect(w.find('.month__empty').exists()).toBe(false);
     expect(w.find('.v2result__action').text()).toBe('开始规划');
     expect(w.text()).not.toContain('去学习台');
     await w.find('.v2result__action').trigger('click');
@@ -506,7 +506,7 @@ describe('V2LearningHistory', () => {
     const w = await mountHistory([]);
     expect(w.find('.history__month').exists()).toBe(true);
     expect(w.find('.month__label').text()).toBe('2025年11月');
-    expect(w.find('.month__empty').text()).toContain('2025年11月暂无记录');
+    expect(w.find('.month__empty').exists()).toBe(false);
     expect(w.find('button[aria-label="下一月"]').attributes('disabled')).toBeUndefined();
     expect(w.find('.v2result__action').text()).toBe('开始规划');
   });

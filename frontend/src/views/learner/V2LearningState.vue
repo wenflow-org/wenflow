@@ -28,9 +28,9 @@
                不再中转同样为空的 /learning-paths（用户还得在那里再点一次「规划第一个目标」）。 -->
           <V2ResultState
             tone="empty"
-            title="还没有可分析的学习记录"
-            description="先规划第一个目标；完成一次学习后，这里会出现学习负荷曲线、AI 建议与掌握分布。"
-            action-text="去开始学习"
+            title="还没有学习状态"
+            description="完成一次学习后，这里会记录节奏与掌握情况。"
+            action-text="开始规划"
             @action="router.push('/goal-conversation')"
           />
         </section>
@@ -561,7 +561,7 @@
 
     <!-- AI 生成提示 + 页脚：一起沉底 -->
     <div class="state__foot">
-      <div class="state__ai-note">
+      <div v-if="!stateEmpty" class="state__ai-note">
         <AiContentNote />
       </div>
       <V2Footer />

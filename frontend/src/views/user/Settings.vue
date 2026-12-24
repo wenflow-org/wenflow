@@ -275,7 +275,7 @@
           <div class="uc-card__head">
             <div>
               <h3 id="danger-title">停用账号 <span class="danger-tag">可联系管理员恢复</span></h3>
-              <p id="danger-desc">停用后账号将无法登录，学习数据暂时不可访问。如需恢复，请联系管理员 <a href="mailto:admin@wenflow.local" class="danger-contact">admin@wenflow.local</a>。</p>
+              <p id="danger-desc">停用后无法登录，数据保留；恢复请联系 <a href="mailto:admin@wenflow.local" class="danger-contact">admin@wenflow.local</a>。</p>
             </div>
           </div>
           <div class="danger-form">

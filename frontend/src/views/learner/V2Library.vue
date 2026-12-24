@@ -25,7 +25,7 @@
 
       <!-- 格式 / 单文件上限 / 总计容量与 accept、上传前拦截同源（utils/materialUpload）。 -->
       <details class="library__rules-details">
-        <summary class="library__rules-summary">支持常见文档与电子书 · {{ uploadLimitText }} <span class="library__rules-more">查看格式</span></summary>
+        <summary class="library__rules-summary">单文件 ≤ 10 MB <span class="library__rules-more">查看格式</span></summary>
         <p class="library__rules">{{ uploadRulesText }}</p>
       </details>
 
@@ -87,7 +87,7 @@
           <V2ResultState
             tone="empty"
             title="资料库还是空的"
-            description="上传文本型资料，自动提取原文与章节，可预览并用于学习路径。"
+            description="上传后自动提取章节，可用于学习路径。"
             action-text="上传资料"
             :busy="uploading"
             @action="openPicker"
@@ -219,7 +219,6 @@ import { formatLibrarySummary, libraryUsedBytes } from './library/libraryQuota';
 import {
   MATERIAL_UPLOAD_ACCEPT,
   formatMaterialBytes as formatBytes,
-  formatMaterialUploadLimit,
   formatMaterialUploadRules,
   materialUploadProblem as uploadProblem,
 } from '@/utils/materialUpload';
@@ -309,7 +308,6 @@ const tabs = computed<Array<{ key: FilterKey; label: string; count: number }>>((
 // 顶部「N 份 · 已用 X / 配额」：与下方资料卡同源，口径集中在 library/libraryQuota。
 const summaryText = computed(() => formatLibrarySummary(stats.value, formatBytes));
 // 格式 / 单文件上限（10 MB）/ 总计容量：与 accept、上传前拦截同源；loading 时不先写「不限」。
-const uploadLimitText = computed(() => formatMaterialUploadLimit(stats.value.quotaBytes, loading.value));
 const uploadRulesText = computed(() => formatMaterialUploadRules(stats.value.quotaBytes, loading.value));
 
 const visible = computed(() => {
