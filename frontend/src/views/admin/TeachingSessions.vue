@@ -372,7 +372,7 @@
         v-else-if="!loadFailed || isFiltered"
         min
         :title="isFiltered ? '当前筛选无教学会话' : '暂无教学会话'"
-        :description="isFiltered ? '当前筛选条件下没有教学会话，清除筛选可查看全部。' : '教学会话由学习者在端内发起。'"
+        :description="isFiltered ? '当前筛选条件下没有教学会话，清除筛选可查看全部。' : ''"
         :action-text="isFiltered ? '清除筛选' : '查看学习者'"
         @action="isFiltered ? clearFilters() : goLearners()"
       />

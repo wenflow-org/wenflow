@@ -332,7 +332,7 @@
           v-else
           min
           :title="isFiltered ? '当前筛选无学习者' : '暂无学习者快照'"
-          :description="isFiltered ? '当前筛选条件下没有学习者，清除筛选可查看全部。' : '账号已建立但尚无学习证据时这里为空。'"
+          :description="isFiltered ? '当前筛选条件下没有学习者，清除筛选可查看全部。' : ''"
           :action-text="isFiltered ? '清除筛选' : '查看学习者'"
           @action="isFiltered ? clearFilters() : goPeople()"
         />

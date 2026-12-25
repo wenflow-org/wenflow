@@ -18,7 +18,7 @@
       <MkKpi
         label="目标对话数"
         :value="stats ? fmtCount(stats.total) : '—'"
-        :value-note="recentCreated7d != null ? `近 7 天 +${fmtCount(recentCreated7d)}` : ''"
+        :value-note="recentCreated7d ? `近 7 天 +${fmtCount(recentCreated7d)}` : ''"
       />
       <MkKpi
         label="完结率"
@@ -765,7 +765,7 @@ const emptyTitle = computed(() => {
 /** 统一空态说明：无数据讲来源，筛选无命中讲下一步。 */
 const emptyDescription = computed(() => isFiltered.value
   ? '当前筛选条件下没有目标对话，清除筛选可查看全部。'
-  : '学习者在端内发起目标规划后，对话会汇总在这里。')
+  : '')
 function clearFilters() {
   keyword.value = ''
   statusFilter.value = ''
