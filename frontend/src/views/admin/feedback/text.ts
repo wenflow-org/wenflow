@@ -39,6 +39,7 @@ const DIFFICULTY_FIT_TEXT: Record<string, string> = {
   appropriate: '合适',
   // 旧数据里写作 fit（与 Learning 侧的 difficulty-change 映射并存），与 appropriate 同义
   fit: '合适',
+  just_right: '合适',
   too_hard: '偏难'
 }
 /* uiType = 采集这条反馈的界面；后端写入值带 v1 版本后缀 */

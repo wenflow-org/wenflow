@@ -17,7 +17,7 @@
              先看真人花了多少，再决定要不要把仿真一起算进来。 -->
         <ScopeSegmentedControl
           :model-value="scopeSegValue"
-          :labels="['真实', '仿真', '全部']"
+          :labels="['真实', '测试', '全部']"
           :title="scopeHint"
           @update:model-value="setScopeSeg"
         />
@@ -84,15 +84,22 @@
     </template>
 
     <!-- 加载完成（含空窗口）：后端 getSummary 恒返回对象，「!summary」整页空态不可达——空窗口
-         改判 summary.totals.calls===0，在筛选条之下渲染一次 MkEmptyState，替掉 4 处零值卡 + 「暂无数据」 -->
+         保留 KPI 摘要带（— / 0）并在下方渲染一次 MkEmptyState，避免整页塌缩成孤立按钮 -->
     <template v-else>
-      <MkEmptyState
-        v-if="summaryEmpty"
-        min
-        title="这个时间窗没有调用"
-        :action-text="days !== 90 ? '看近 90 天' : '去执行日志'"
-        @action="days !== 90 ? (days = 90) : goExecLogs()"
-      />
+      <template v-if="summaryEmpty">
+        <AdminKpiStrip label="成本读数">
+          <MkKpi label="调用成本" value="—" tone="muted" :hint="costHintShort" />
+          <MkKpi label="已定价调用" value="0 次" tone="muted" />
+          <MkKpi label="总 Token" value="0" tone="muted" />
+          <MkKpi label="失败" value="0" tone="muted" />
+        </AdminKpiStrip>
+        <MkEmptyState
+          min
+          title="这个时间窗没有调用"
+          :action-text="days !== 90 ? '看近 90 天' : '去执行日志'"
+          @action="days !== 90 ? (days = 90) : goExecLogs()"
+        />
+      </template>
       <template v-else>
       <!-- 刷新失败但仍有上次结果：不把旧数当新数静默展示（#72 P-47） -->
       <div v-if="loadFailed" class="mk-alert mk-alert--row tc-error" role="alert">
@@ -596,7 +603,7 @@ const shareLabel = computed(() => (shareBy.value === 'cost' ? '成本占比' : '
 const summaryEmpty = computed(() => !!summary.value && summary.value.totals.calls === 0)
 /** 口径文案单源：卡头、导出、空态共用，避免同一页三种叫法 */
 const scopeLabel = computed(() =>
-  scope.value === 'real' ? '真实' : scope.value === 'virtual' ? '仿真' : '全部'
+  scope.value === 'real' ? '真实' : scope.value === 'virtual' ? '测试' : '全部'
 )
 /* 三档判据（2026-12-05 核实后端）：成本域是系统观测，
    `real` = 非虚拟账号（含测试/审计——它们也真花了钱），`virtual` = 虚拟学习者。
@@ -604,10 +611,10 @@ const scopeLabel = computed(() =>
    两处标签同为「真实」，含义按域而异，所以这句必须写全，且只在这里写一份。 */
 const scopeHint = computed(() =>
   scope.value === 'real'
-    ? '真实 = 非虚拟账号的调用，含测试 / 审计账号（它们跑真网关、真扣费）。仿真 = 虚拟学习者账号发起的调用。全部 = 不按账号过滤（还含系统 / 未归属账号的调用）。三档同时作用于 KPI、趋势图与三张明细表'
+    ? '真实 = 非虚拟账号的调用，含测试 / 审计账号（它们跑真网关、真扣费）。测试 = 虚拟学习者账号发起的调用。全部 = 不按账号过滤（还含系统 / 未归属账号的调用）。三档同时作用于 KPI、趋势图与三张明细表'
     : scope.value === 'virtual'
-      ? '仿真 = 虚拟学习者账号发起的调用。真实 = 非虚拟账号（含测试 / 审计账号）。全部 = 不按账号过滤（还含系统 / 未归属账号的调用）'
-      : '全部 = 不按账号过滤，除真实 + 仿真外还含系统 / 未归属账号的调用。真实 = 非虚拟账号（含测试 / 审计账号）'
+      ? '测试 = 虚拟学习者账号发起的调用。真实 = 非虚拟账号（含测试 / 审计账号）。全部 = 不按账号过滤（还含系统 / 未归属账号的调用）'
+      : '全部 = 不按账号过滤，除真实 + 测试外还含系统 / 未归属账号的调用。真实 = 非虚拟账号（含测试 / 审计账号）'
 )
 /* ⚠ 本页三档的判据与业务页**不同**（2026-12-05 核实后端）：成本域是系统观测，
    `real` = 非虚拟账号（含测试/审计——它们也真花了钱），`virtual` = 虚拟学习者。
@@ -617,7 +624,7 @@ const scopeMeta = computed(() =>
   scope.value === 'real'
     ? '真实 · 不含虚拟学习者'
     : scope.value === 'virtual'
-      ? '仿真 · 虚拟学习者账号'
+      ? '测试 · 虚拟学习者账号'
       : '全部 · 含虚拟学习者'
 )
 /* 计数口径（2026-12-13 用户：「Top 71 是什么玩意」）：默认列表按用量倒序取前 100 位，

@@ -186,7 +186,7 @@ watch([visible, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 20px;
+  padding: 10px max(20px, calc((100% - 1200px) / 2));
   font-size: calc(13px * var(--mk-fs-scale));
   border-bottom: 1px solid var(--mk-line);
 }

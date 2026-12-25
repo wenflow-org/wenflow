@@ -19,8 +19,7 @@
                已结算（没有再推进的动作）时「继续练习」顶上主按钮位。 -->
           <button
             type="button"
-            class="btn-ghost evaluation-head__continue"
-            :class="{ 'btn-primary': taskCompleted }"
+            :class="taskCompleted ? 'btn-primary evaluation-head__continue' : 'btn-ghost evaluation-head__continue'"
             :disabled="completeTaskBusy"
             @click="handleAction('continue-task')"
           >继续练习</button>

@@ -550,6 +550,7 @@ html[data-theme='dark'] :is(.fit-option, .reason-option):is(:hover, .is-active) 
 }
 
 .feedback-btn:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
 }
 

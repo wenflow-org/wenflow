@@ -1128,14 +1128,25 @@ main {
     padding: 44px 0 40px;
     gap: 28px;
   }
-  /* 原型移动端 hero CTA：纵向堆叠、按钮 200px 左对齐（原横排两等分） */
+  /* 平板竖屏（641–1023）保留横排双按钮；仅手机窄屏（≤640）纵向堆叠 */
   .hn-hero__cta {
-    flex-direction: column;
-    align-items: flex-start;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
   }
   .hn-hero__cta .hn-btn {
-    width: 200px;
+    width: auto;
     max-width: 100%;
+  }
+  @media (max-width: 640px) {
+    .hn-hero__cta {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .hn-hero__cta .hn-btn {
+      width: 200px;
+      max-width: 100%;
+    }
   }
   .hn-stage__chat,
   .hn-stage__desk {

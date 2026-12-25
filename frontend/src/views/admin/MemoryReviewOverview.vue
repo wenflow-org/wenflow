@@ -103,7 +103,7 @@
         v-else-if="!loading && !rows.length"
         min
         title="暂无记忆痕迹数据"
-        description="学习者完成学习并留下记忆痕迹后，这里会汇总待复习内容。"
+        description=""
         action-text="查看教学会话"
         @action="goTeachingSessions"
       />
@@ -715,7 +715,7 @@ const overviewCards = computed<OverviewCard[]>(() => {
          缺失原因用数值行内的小注记「未观察」补，不再把大号中文塞进数字位
          （2026-11-29 走查：五张卡里唯独这张字宽失控）。 */
       value: na ? '—' : noAudit ? '—' : (reviewQueue ?? t.ambiguous),
-      valueNote: !na && noAudit ? '未观察' : undefined,
+      valueNote: undefined,
       /* 2026-12-09 文案降噪：原 hint 是 80 字、把「两个数为何不同源」整套辩护摆上屏。
          卡面只留「是什么数的条数」，不同源的说明交给点卡后的筛选标题承担。 */
       hint: '全库待人审条数：人审档建议 + 需人工确认对 + 散键清理建议',
@@ -743,12 +743,13 @@ const fragmentationCards = computed<OverviewCard[]>(() => {
   const stateHint = (missing: boolean) =>
     failed ? '取数失败' : pending ? '取数中…' : stale ? '上次结果' : missing ? '指标未取到' : ''
   const ratio = frag?.duplicateLabelRatio
+  const hasDenominator = (totals.value.traces ?? 0) > 0
   return [
     {
       label: '措辞重复率',
-      value: na || ratio == null ? '—' : `${Math.round(ratio * 100)}%`,
+      value: na || ratio == null || !hasDenominator ? '—' : `${Math.round(ratio * 100)}%`,
       hint: [stateHint(!frag || ratio == null), '含义相同、措辞重复的记忆记录占比。达到 20% 标需关注'].filter(Boolean).join(' · '),
-      tone: numTone(!na && ratio != null && ratio >= 0.2 ? 'warn' : '')
+      tone: numTone(!na && hasDenominator && ratio != null && ratio >= 0.2 ? 'warn' : '')
     },
   ];
 });

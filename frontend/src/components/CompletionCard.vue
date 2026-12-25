@@ -103,7 +103,12 @@
         <summary class="metrics-fold__summary" :aria-expanded="metricsOpen ? 'true' : 'false'">
           <span class="metrics-fold__title"><span class="completion-icon" aria-hidden="true"><DataAnalysis /></span>学习数据指标</span>
           <span class="metrics-fold__pills">
-            <span v-for="pill in metricHeadlinePills" :key="pill.label" class="metrics-fold__pill">
+            <span
+              v-for="pill in metricHeadlinePills"
+              :key="pill.label"
+              class="metrics-fold__pill"
+              :class="pill.tone ? `metrics-fold__pill--${pill.tone}` : undefined"
+            >
               {{ pill.label }} <b>{{ pill.value }}</b><em>{{ pill.level }}</em>
             </span>
           </span>
@@ -449,13 +454,13 @@ const normalizeHighlightItems = (items: string[] = []) => items.map((i) => i.rep
 const strengthsList = computed(() => (evaluationHighlights.value ? normalizeHighlightItems(evaluationHighlights.value.strengths) : []));
 const improvementsList = computed(() => (evaluationHighlights.value ? normalizeHighlightItems(evaluationHighlights.value.improvements) : []));
 const metricHeadlinePills = computed(() => {
-  const pills: Array<{ label: string; value: string; level: string }> = [];
+  const pills: Array<{ label: string; value: string; level: string; tone?: string }> = [];
   const kCard = sessionMetricCards.value.find((c) => c.key === 'k');
-  if (kCard && !kCard.missing) pills.push({ label: '掌握增量', value: kCard.value, level: kCard.level });
+  if (kCard && !kCard.missing) pills.push({ label: '掌握增量', value: kCard.value, level: kCard.level, tone: kCard.tone });
   const sCard = sessionMetricCards.value.find((c) => c.key === 's');
-  if (sCard && !sCard.missing) pills.push({ label: '本节压力', value: sCard.value, level: sCard.level });
+  if (sCard && !sCard.missing) pills.push({ label: '本节压力', value: sCard.value, level: sCard.level, tone: sCard.tone });
   const lsbCard = longTermMetricCards.value.find((c) => c.key === 'lsb');
-  if (lsbCard && !lsbCard.missing) pills.push({ label: '整体状态', value: lsbCard.value, level: lsbCard.level });
+  if (lsbCard && !lsbCard.missing) pills.push({ label: '整体状态', value: lsbCard.value, level: lsbCard.level, tone: lsbCard.tone });
   return pills;
 });
 
@@ -705,6 +710,8 @@ const tagClass = (type: string) => ({
 }
 .metrics-fold__pill b { color: var(--ink); margin: 0 3px; }
 .metrics-fold__pill em { font-style: normal; color: var(--green); }
+.metrics-fold__pill--normal em { color: var(--blue-deep, #1d4ed8); }
+.metrics-fold__pill--warn em { color: var(--red, #dc2626); }
 .metrics-fold__hint {
   font-size: calc(12px * var(--mk-fs-scale));
   color: var(--muted);

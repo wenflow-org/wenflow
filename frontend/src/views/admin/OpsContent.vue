@@ -505,7 +505,7 @@ const emptyStateTitle = computed(() => {
 const emptyStateDescription = computed(() =>
   isFiltered.value
     ? '当前状态或搜索条件下没有路径，可清除筛选查看全部。'
-    : '学习者确认目标方案后，生成的路径会汇总在这里。'
+    : ''
 )
 function clearFilters() {
   keyword.value = ''

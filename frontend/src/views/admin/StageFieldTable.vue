@@ -793,8 +793,8 @@ defineExpose({ getScrollTop, setScrollTop })
 
 /* 类型名是一个整体 token（`array<object>`），断行只会产生 `array<stri|ng>` 这种假值 */
 .ft__source { margin-top: 3px; }
-.ft__type { color: var(--mk-muted); white-space: nowrap; }
-.ft__constraint { margin-left: 6px; vertical-align: middle; }
+.ft__type { color: var(--mk-muted); white-space: normal; overflow-wrap: anywhere; }
+.ft__constraint { display: inline-flex; margin: 4px 0 0 0; vertical-align: middle; }
 .ft__role { white-space: nowrap; }
 
 /* flex 必须挂在 td 的内层 div 上（2026-12-05 收尾，这是「标记列错位」的真正病根）：

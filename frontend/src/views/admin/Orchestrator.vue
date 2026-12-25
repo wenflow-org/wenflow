@@ -70,7 +70,7 @@
           :tabindex="pane !== 'overview' && active === s.id ? 0 : -1"
           :title="stageTabTitle(s)"
           @click="selectStageTab(s.id)"
-        >{{ stageTabLabel(s) }}<span class="tab__count" :title="`本阶段挂载 ${s.skills.length} 个编排 Skill（名册数，与字段路由的条数不同源）`">{{ s.skills.length }} 个</span></button>
+        >{{ stageTabLabel(s) }}<span class="tab__count" :title="`本阶段挂载 ${s.skills.length} 个编排 Skill（名册数，与字段路由的条数不同源）`">{{ s.skills.length }} 个 Skill</span></button>
       </div>
     </div>
 

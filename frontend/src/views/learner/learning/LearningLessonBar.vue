@@ -69,6 +69,7 @@
             class="kp__chip kp__chip--mastered"
             :class="{ 'kp__chip--empty': !displayMasteredCount, 'kp__chip--none': !knowledgePoints.length }"
           >{{ displayMasteredCount }}/{{ knowledgePoints.length }} 已掌握</span>
+          <svg class="kp__head-close" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
         </span>
       </button>
       <div class="kp__body">

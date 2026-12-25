@@ -1698,12 +1698,12 @@ html[data-theme='dark'] {
   /* 分组标签（次级文字）：走查实测 #808389 在侧栏底 --mk-side-bg(#1b1c1f) 上对比度 4.43:1，
      未达 WCAG 4.5:1。同色相等量提亮为 #898d94（WCAG 公式复算 5.11:1），达标且不明显破坏次级层级。 */
   .mshell__caption { color: #898d94; }
-  .mshell__item-badge--alarm { background: color-mix(in srgb, var(--mk-red-fill) 18%, transparent); color: var(--wf-color-danger); }
   .mshell__item:hover { background: var(--mk-side-hover); color: var(--mk-ink); }
   /* 选中态与亮色同构：整行浅蓝胶囊 + 主色字（左条/图标芯片已随扁平导航撤除） */
   .mshell__item--active { background: color-mix(in srgb, var(--wf-color-primary) 10%, transparent); color: var(--mk-accent-deep); }
   .mshell__item-badge { background: var(--mk-side-inset); color: var(--mk-faint); }
   .mshell__item--active .mshell__item-badge { background: color-mix(in srgb, var(--wf-color-primary) 22%, transparent); color: var(--mk-accent-deep); }
+  .mshell__item-badge--alarm { background: color-mix(in srgb, var(--mk-red-fill) 18%, transparent); color: var(--wf-color-danger); }
   .mshell__foot { border-top-color: var(--mk-side-hover); }
   .mshell__collapse { color: var(--mk-muted); }
   .mshell__collapse:hover { background: var(--mk-side-hover); color: var(--mk-accent-deep); }

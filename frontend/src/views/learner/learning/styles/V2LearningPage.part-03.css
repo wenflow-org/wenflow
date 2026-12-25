@@ -198,7 +198,7 @@
 }
 /* 伴学悬浮球：平台蓝，和课堂主按钮同一套品牌色 */
 .learn .peerfab {
-  position: fixed; right: 22px; bottom: 22px; z-index: 59;
+  position: fixed; right: 22px; bottom: 22px; z-index: 25;
   min-width: 52px; height: 52px; padding: 0 14px 0 12px;
   /* 2026-12-16 设计契约：52px 带文字标签的悬浮操作钮属操作按钮档 → 8px；小圆形纯图标钮才保留 50%。 */
   border: 0; border-radius: var(--wf-radius-md);
@@ -271,7 +271,7 @@
   .learn .peerdock__input { padding: 6px 8px; }
   /* 2026-12-19 C 端移动走查（C-MOBILE-01）：伴学入口在手机上改停靠输入区底部预留带
      （见 part-06 末尾 ≤640 档），不再 fixed 压在消息气泡上；这里只保留形状与层级。 */
-  .learn .peerfab { right: 12px; height: 44px; min-width: 44px; padding: 0 12px 0 9px; z-index: 79; }
+  .learn .peerfab { right: 12px; height: 44px; min-width: 44px; padding: 0 12px 0 9px; z-index: 25; }
   /* 小测待答时不再让悬浮球抢卡片宽度：入口收进小测操作行（问伴学），
      卡片恢复满宽，桌面端仍保留右下角浮窗入口 */
   .learn .peerfab--quiz { display: none; }

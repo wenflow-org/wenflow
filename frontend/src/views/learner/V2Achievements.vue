@@ -349,9 +349,11 @@ onMounted(() => {
    状态行与进度条贴底。原四行竖排右半边 70% 全空、一屏装不下 14 个。 ── */
 .ach-card {
   position: relative;
+  height: 100%;
   padding: 10px 12px;
   display: grid;
   gap: var(--wf-space-1);
+  grid-template-rows: 1fr auto;
   align-content: start;
   transition: none;
 }
@@ -448,6 +450,7 @@ onMounted(() => {
   font-size: calc(12px * var(--mk-fs-scale));
   color: var(--muted);
   line-height: 1.55;
+  text-wrap: pretty;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -542,6 +545,7 @@ html[data-theme='dark'] .ach-share:hover { background: color-mix(in srgb, var(--
 }
 @media (max-width: 640px) {
   .grid { grid-template-columns: 1fr; }
+  .filter-group__label { flex-basis: 100%; }
 }
 /* ≥1024 放 4 列（2026-11-06 走查）：水平紧凑卡比竖排卡矮 ~35%，4 列让 14 个成就
    一屏装下。放在 max-width:1100 之后：1024–1100 两组同时命中，后声明者胜 → 4 列。 */

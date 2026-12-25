@@ -672,14 +672,12 @@
      2026-12-11 C 端移动走查：换一批补文字后更宽，第三颗胶囊和它同排时会被推离中轴
      （与前两颗不在一条竖线）。手机档改成单列网格，标签、三颗胶囊、换一批各自居中。 */
   @media (max-width: 640px) {
-    .goal .entry__cards {
+    .goal .entry__cards-list {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       justify-items: center;
       row-gap: 8px;
     }
-    .goal .entry__cards-title { flex-basis: 100%; text-align: center; }
-    .goal .cards-nav__btn { justify-self: center; }
   }
   /* 初始态窄屏：基线 justify-content:center 会留下上下两块对称死白——旧结构
      （标题左对齐 + 单行输入）内容本来就矮，靠 space-evenly 才把两块留白摊开。

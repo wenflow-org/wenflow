@@ -34,10 +34,9 @@ describe('fix-quick 2026-12-19', () => {
     expect(css).toMatch(/\.detail \.hero h1 \{[^}]*text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere;/)
     expect(css).not.toMatch(/\.detail \.hero h1 \{[^}]*word-break: auto-phrase;/)
   })
-  it('REAL-B-WRITES-03：admin toast 让开顶栏，≤560 改贴底部；C 端不被波及', () => {
+  it('REAL-B-WRITES-03：admin toast 让开顶栏与页头操作按钮（改贴底部）；C 端不被波及', () => {
     const toast = read('src/components/ui/ToastHost.vue')
-    expect(toast).toContain('body.admin-route .toast-host {\n  top: calc(68px + env(safe-area-inset-top, 0px));\n}')
-    expect(toast).toMatch(/@media \(max-width: 560px\) \{\n {2}body\.admin-route \.toast-host \{\n {4}top: auto;\n {4}bottom: calc\(20px \+ env\(safe-area-inset-bottom, 0px\)\);/);
+    expect(toast).toContain('body.admin-route .toast-host {\n  top: auto;\n  bottom: calc(20px + env(safe-area-inset-bottom, 0px));\n}')
     // 基础规则保持原样（C 端仍 top 20）
     expect(toast).toContain('top: calc(20px + env(safe-area-inset-top, 0px));')
   })

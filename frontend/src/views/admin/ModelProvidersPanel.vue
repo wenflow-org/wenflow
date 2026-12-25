@@ -32,9 +32,9 @@
           type="button"
           class="mk-link mpp-manual"
           :disabled="busy || registry?.readOnly"
-          title="上游列表查不到时，手动填入模型 ID 与参数"
+          title="上游列表查不到时，直接填入模型 ID 与参数"
           @click="openManualAdd"
-        >手动添加</button>
+        >手动填写 ID</button>
         <button
           v-if="selected"
           type="button"
@@ -42,7 +42,7 @@
           :disabled="busy || registry?.readOnly"
           :title="pullAddTitle"
           @click="onPullAdd"
-        >＋ 添加模型</button>
+        >＋ 从上游添加</button>
       </div>
     </div>
 

@@ -5,9 +5,9 @@
   不提供「开始新规划」等交互。
 -->
 <template>
-  <section class="cp-goal-understood" aria-label="C 端已了解的情况">
+  <section class="cp-goal-understood" aria-label="已收集情况">
     <div class="cp-goal-understood__head">
-      <span class="cp-goal-understood__title">C 端已了解的情况</span>
+      <span class="cp-goal-understood__title">已收集情况</span>
       <span class="cp-goal-understood__count" :title="countTitle">
         <strong>{{ summary.filledCount }}</strong><span>/{{ summary.totalFields }}</span>
       </span>

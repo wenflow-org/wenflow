@@ -561,7 +561,7 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     }
     if (closed) {
       const gap = gapNames.length ? `还差：${gapNames.join('、')}。` : `${items.join('，')}。`;
-      return `老师已收束，但${gap}你可以点「继续练习」针对这个点再练一轮；也可以「${END_WITHOUT_FINISH_LABEL}」，不计入完成。`;
+      return `老师已收束，但${gap}你可以点「继续练习」针对这个点再练一轮；也可以「${END_WITHOUT_FINISH_LABEL}」。`;
     }
     const gap = gapNames.length ? `还差：${gapNames.join('、')}。` : '';
     return `${items.join('，')}。${gap}完成这些就可以结束本节。`;

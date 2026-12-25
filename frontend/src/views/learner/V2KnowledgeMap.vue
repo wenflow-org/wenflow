@@ -33,9 +33,9 @@
           :loading="loading"
           :error="error"
           height="100%"
-          empty-hint="生成路径或完成一节课后，概念与关系会出现在这里。"
+          empty-hint="生成路径后，概念与关系会出现在这里。"
           :error-action-text="errorActionText"
-          empty-action-text="开始学习"
+          empty-action-text="开始规划"
           practice-action-text="去练习这个知识点"
           @update:path-id="onPathChange"
           @retry="onRetry"
@@ -305,6 +305,13 @@ onMounted(async () => {
     flex-direction: column;
     min-height: 0;
   }
+  @media (min-width: 1800px) {
+    .km__main {
+      width: 100%;
+      max-width: 1400px;
+      margin-inline: auto;
+    }
+  }
   .km__card {
     min-width: 0;
     flex: 1 1 auto;
@@ -463,12 +470,12 @@ onMounted(async () => {
   html .v2-page.km { padding-bottom: 0; }
   .km__main { padding-bottom: calc(84px + var(--mk-space-4)); }
   .km__card :deep(.mk-ge__canvas-tools) {
-    position: sticky;
-    right: auto;
-    bottom: 10px;
-    width: fit-content;
-    margin-left: auto;
-    margin-right: 10px;
+    position: static;
+    display: flex;
+    justify-content: flex-end;
+    width: auto;
+    margin: 0;
+    padding: 6px 8px 4px;
     z-index: 12;
   }
 }

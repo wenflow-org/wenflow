@@ -24,7 +24,10 @@
       </header>
 
       <!-- 格式 / 单文件上限 / 总计容量与 accept、上传前拦截同源（utils/materialUpload）。 -->
-      <p class="library__rules">{{ uploadRulesText }}</p>
+      <details class="library__rules-details">
+        <summary class="library__rules-summary">单文件 ≤ 10 MB <span class="library__rules-more">查看格式</span></summary>
+        <p class="library__rules">{{ uploadRulesText }}</p>
+      </details>
 
       <p v-if="dragActive" class="library__drop-hint" role="status">松开即可上传</p>
 
@@ -84,7 +87,7 @@
           <V2ResultState
             tone="empty"
             title="资料库还是空的"
-            description="上传文本型资料，自动提取原文与章节，可预览并用于学习路径。"
+            description="上传后自动提取章节，可用于学习路径。"
             action-text="上传资料"
             :busy="uploading"
             @action="openPicker"
@@ -569,11 +572,42 @@ onMounted(load);
   line-height: 1.5;
 }
 
-.library__rules {
+.library__rules-details {
   margin: -6px 0 0;
   color: var(--muted);
   font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.55;
+}
+
+.library__rules-summary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.library__rules-summary::-webkit-details-marker {
+  display: none;
+}
+
+.library__rules-more {
+  color: var(--blue-deep);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.library__rules {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--wf-radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 

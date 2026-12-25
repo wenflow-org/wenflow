@@ -168,7 +168,7 @@
 /* 副标题与同列的卡片/输入框共用 640 这条列宽（.entry__cards / .entry .composer--entry 同值）。
    原 52ch ≈412px @13.5px，比卡片窄 228px：整句被挤成两行，第二行只剩「段安排。」4 字，
    还把「第一阶段安排」拆到两行（2026-10-08 用户侧走查实测）。 */
-.goal .entry__hero p { margin: 0; font-size: calc(14px * var(--mk-fs-scale)); color: var(--muted); max-width: 640px; line-height: 1.7; }
+.goal .entry__hero p { margin: 0; font-size: calc(14px * var(--mk-fs-scale)); color: var(--muted); max-width: 640px; line-height: 1.7; text-wrap: balance; }
 
 .goal .errorbar {
   display: flex; align-items: center; gap: var(--wf-space-2);
@@ -196,26 +196,46 @@
    一列叠下来分不出主次。现在：输入大卡 110px 高 + 纯 --surface + 悬浮影占据 C 位，
    胶囊 32px 高、透明底、只有一圈细描边，体量差约 3:1。标签与「换一批」同在行内居中。 */
 .goal .entry__cards {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  display: grid;
+  justify-items: center;
   gap: var(--wf-space-2);
   max-width: 640px; width: 100%; margin: 2px auto 0;
+}
+.goal .entry__cards-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wf-space-2);
+  flex-wrap: wrap;
+}
+.goal .entry__cards-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wf-space-2);
+  width: 100%;
 }
 .goal .entry__cards-title { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint); }
 .goal .cards-nav__btn {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 36px; height: 36px; padding: 0; /* 30→36：lt36 门禁口径（任何可点元素 ≥36px） */
+  gap: 4px;
+  flex: none;
+  white-space: nowrap;
+  min-width: 36px; height: 36px; padding: 0 8px; /* ≥36px lt36 门禁口径 */
   border: 0; border-radius: var(--wf-radius-md);
   background: transparent; color: var(--faint);
-  font: inherit; cursor: pointer;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
   transition: color .15s ease, background .15s ease, transform var(--wf-duration-fast) var(--wf-ease-out);
 }
+.goal .cards-nav__btn svg { flex: none; width: 15px; height: 15px; }
 .goal .cards-nav__btn:hover:not(:disabled) {
   color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 .goal .cards-nav__btn:active:not(:disabled) { transform: scale(0.98); }
 .goal .cards-nav__btn:disabled { opacity: .4; cursor: default; }
-/* 桌面只留图标；手机档补文字（下方 ≤1100 覆盖），与「资料」同一口径 */
-.goal .cards-nav__label { display: none; white-space: nowrap; }
+/* 全端保留简短「换一批」文字，避免孤立图标难以辨认 */
+.goal .cards-nav__label { display: inline; white-space: nowrap; }
 .goal .scene-card {
   display: inline-flex; align-items: center; gap: 6px;
   /* 36 而不是 32：check-mobile-spec 的 lt36 预算恒为 0（「任何可点元素都不许低于 36px」），

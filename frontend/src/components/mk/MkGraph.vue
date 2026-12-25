@@ -675,6 +675,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
     : null
   let layeredInsets = baseInsets
   let layeredPitch = 0 // 分层图实际列距（px）：窄画布折行收紧用
+  let minLayeredY = Infinity
   if (layeredPositions) {
     let minX = Infinity
     let maxX = -Infinity
@@ -686,6 +687,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
       if (p.y < minY) minY = p.y
       if (p.y > maxY) maxY = p.y
     }
+    minLayeredY = minY
     /* 取景盒必须等比（2026-12-08 4K 走查：节点被横向拉成椭圆、层距失真）。
        不能两轴各自 min(avail, natural)——宽度装不下、高度够用时只缩 x，
        盒宽高比就与数据包围盒脱钩，ECharts 会把整张图非等比铺进去。
@@ -846,12 +848,12 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           // （15 节点只占 ~150px 宽），标签互相叠；窄屏斥力 110→160、边长 36~80→48~96，
           // 先把布局铺开再由 fitGraphView 取景，标签间才有可读间距。
           repulsion: looseFallback
-            ? (narrow ? 420 : 900)
-            : narrow ? 160 : sparseGraph ? 520 : (denseGraph ? Math.min(520, Math.round(480 * shrink * shrink)) : 240),
+            ? (narrow ? 620 : 900)
+            : narrow ? (sparseGraph ? 420 : 160) : sparseGraph ? 520 : (denseGraph ? Math.min(520, Math.round(480 * shrink * shrink)) : 240),
           edgeLength: looseFallback
-            ? (narrow ? [72, 150] : [160, 300])
+            ? (narrow ? [105, 190] : [160, 300])
             : narrow
-              ? [48, 96]
+              ? (sparseGraph ? [115, 180] : [48, 96])
               : sparseGraph
                 ? [110, 200]
                 : (denseGraph ? [Math.round(90 * shrink), Math.round(170 * shrink)] : [80, 160]),
@@ -955,7 +957,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                  不靠加粗或提亮（那会和「已掌握 / 进行中」的语义色抢）。 */
               textBorderColor: labelSurface(dark),
               textBorderWidth: 3,
-              position: highlighted && highlightIndex > 0 ? 'top' : 'bottom'
+              position: (highlighted && highlightIndex > 0) || (layeredPositions && point && point.y === minLayeredY) ? 'top' : 'bottom'
             },
             raw: node
           }
