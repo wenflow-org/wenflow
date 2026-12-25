@@ -250,7 +250,7 @@
                        看起来像复制粘贴。哈希退到悬停（完整 id 在座舱/日志里），副行只留可读信息。 -->
                   <!-- 2026-12-21 R11：副行的「任务 X」必须完整可读——学科段允许省略号，
                        任务标签 flex:none 不被挤掉（1280 下曾截成「… · 任务 …」）。 -->
-                  <span class="mk-cell-sub ts-sub" :class="{ 'ts-summary': tsSubNote(r) }" :title="sessionSubTitle(r)"><span class="ts-sub__subject">{{ r.subject }}</span><template v-if="r.taskType"><span class="ts-sub__sep" aria-hidden="true"> · </span><span class="ts-sub__task">任务 {{ taskTypeText(r.taskType) }}</span></template><template v-if="tsSubNote(r)"><span class="ts-sub__sep" aria-hidden="true"> · </span><span class="ts-sub__note">{{ tsSubNote(r)!.text }}</span></template></span>
+                  <span class="mk-cell-sub ts-sub" :class="{ 'ts-summary': tsSubNote(r) }" :title="sessionSubTitle(r)"><span class="ts-sub__subject">{{ r.subject }}</span><template v-if="r.taskType && taskTypeText(r.taskType) !== '—'"><span class="ts-sub__sep" aria-hidden="true"> · </span><span class="ts-sub__task">任务 {{ taskTypeText(r.taskType) }}</span></template><template v-if="tsSubNote(r)"><span class="ts-sub__sep" aria-hidden="true"> · </span><span class="ts-sub__note">{{ tsSubNote(r)!.text }}</span></template></span>
                 </div>
               </td>
               <td v-if="!tsHiddenCols.has('user')">
