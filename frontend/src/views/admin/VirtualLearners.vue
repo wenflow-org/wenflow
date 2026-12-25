@@ -218,7 +218,7 @@
               class="mk-th--right mk-th--sortable vl-c-story"
               :aria-sort="vlSortState('story')"
               @click="toggleVlSort('story')"
-            ><button type="button" class="mk-th__btn" title="故事池条数 / 已生成路径条数（同一学习者名下的任务与学习路径）" @click.stop="toggleVlSort('story')">故事 / 路径<span class="mk-th__caret" aria-hidden="true"></span></button></th>
+            ><button type="button" class="mk-th__btn" title="故事池条数 / 已生成路径条数（同一学习者名下的任务与学习路径）" @click.stop="toggleVlSort('story')">故事数 / 路径数<span class="mk-th__caret" aria-hidden="true"></span></button></th>
             <th
               scope="col"
               class="mk-th--sortable vl-c-running"
@@ -298,12 +298,14 @@
             <td v-if="!isNarrow && !hiddenCols.has('abnormal')" class="vl-abnormal">
               <!-- 2026-10-31 五轮评审 P8：座舱日志已报错（如僵尸会话自动回收）时异常列不再留空 — -->
               <template v-if="s.failedCount > 0 || s.stalledCount > 0 || s.activeError">
-                <span
+                <button
                   v-if="s.failedCount > 0"
-                  class="vl-abn vl-abn--fail"
-                  :title="failCellTitle(s.failedCount, s.abandonedCount ?? 0)"
-                  :aria-label="`系统失败 ${s.failedCount} 次`"
-                >失败 {{ s.failedCount }}</span>
+                  type="button"
+                  class="vl-abn vl-abn--fail vl-abn--btn"
+                  :title="`${failCellTitle(s.failedCount, s.abandonedCount ?? 0)} · 点击查看详情`"
+                  :aria-label="`系统失败 ${s.failedCount} 次，点击查看详情`"
+                  @click.stop="openSubPage('virtual', s.id)"
+                >失败 {{ s.failedCount }}</button>
                 <span
                   v-if="s.stalledCount > 0"
                   class="vl-abn vl-abn--stall"
@@ -1011,7 +1013,7 @@ const VL_TENDENCY_TITLE = '优先显示长期倾向。未设置时显示已绑�
 const VL_ALWAYS_ON = ['check']
 const VL_COL_DEFS = [
   { key: 'tendency', label: '故事倾向', title: VL_TENDENCY_TITLE },
-  { key: 'story', label: '故事 / 路径', title: '故事池条数 / 已生成路径条数（一个故事可衍生多条路径，同一路径的多次运行不重复计）' },
+  { key: 'story', label: '故事数 / 路径数', title: '故事池条数 / 已生成路径条数（一个故事可衍生多条路径，同一路径的多次运行不重复计）' },
   /* 任务进度恒定贴在阶段条尾部（任务数只在「跑到哪一步」的上下文里有意义），不再单开列 */
   { key: 'sessions', label: '累计运行', title: SESSIONS_COL_TITLE },
   { key: 'abnormal', label: '异常', title: ABNORMAL_COL_TITLE },
@@ -1361,6 +1363,8 @@ function onBatchReclaim(ids: string[]) {
 }
 .vl-abn:first-child { margin-left: 0; }
 .vl-abn--fail { color: var(--mk-red, #dc2626); background: var(--mk-red-bg); }
+.vl-abn--btn { border: 0; font-family: inherit; cursor: pointer; }
+.vl-abn--btn:hover { text-decoration: underline; text-underline-offset: 2px; }
 .vl-abn--stall { color: var(--mk-amber); background: var(--mk-amber-bg); }
 
 /* 运行指标带：KPI 独占整行（共享 .mk-kpi-grid + MkKpi，卡自带面/描边，外层不套盒子）。

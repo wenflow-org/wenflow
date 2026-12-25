@@ -127,7 +127,7 @@
             type="button"
             class="mk-btn mk-btn--sm"
             :disabled="!filtered.length"
-            title="对当前筛选命中的全部学习者逐个重算学习状态"
+            title="对当前筛选命中的全部学习者重算状态快照（点击前会二次确认，可随时停止）"
             @click="recomputeAll"
           >全部重算</button>
           <MkCols
@@ -922,9 +922,9 @@ async function recomputeAll() {
   const targets = filtered.value
   if (recomputingAll.value || !targets.length) return
   const confirmed = await askConfirm({
-    title: '重算快照',
-    message: `确认重算当前筛选命中的 ${targets.length} 位学习者的快照？将逐个重新生成，耗时取决于人数。`
-      + (targets.length > 50 ? `\n当前命中 ${targets.length} 人（超过 50），建议先筛选分批。开始后可随时点「停止」中止。` : ''),
+    title: '重算学习状态快照',
+    message: `确认重算当前筛选命中的 ${targets.length} 位学习者的状态快照？\n将逐个重新生成统计快照（不会重复发起课程对话），耗时取决于人数，开始后可随时点「停止」中止。`
+      + (targets.length > 50 ? `\n当前命中 ${targets.length} 人（超过 50），建议先筛选分批。` : ''),
     confirmText: `重算 ${targets.length} 人`,
     danger: false
   })

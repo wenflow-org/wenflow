@@ -905,7 +905,7 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
       })
     ];
     const w = await mountPage();
-    expect(w.findAll('thead th').map((th) => th.text())).toContain('故事 / 路径');
+    expect(w.findAll('thead th').map((th) => th.text())).toContain('故事数 / 路径数');
     const cell = w.find('tbody tr td[title^="故事池"]');
     expect(cell.exists(), '缺少故事 / 路径列').toBe(true);
     expect(cell.text().replace(/\s+/g, '')).toBe('2/5');
