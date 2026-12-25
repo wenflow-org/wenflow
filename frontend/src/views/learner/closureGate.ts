@@ -79,7 +79,7 @@ export const CLOSURE_GATE_COPY: Record<ClosureGateCode, ClosureGateCopy> = {
   LESSON_CONTRACT_NOT_MET: {
     title: '还差几步才能完成本节课',
     action: 'composer',
-    actionLabel: '继续学习'
+    actionLabel: '继续练习'
   }
 }
 

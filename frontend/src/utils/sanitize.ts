@@ -25,11 +25,27 @@ export function normalizeCjkBoldBoundary(text: string): string {
 }
 
 /**
+ * 模型偶发在 ** 内侧多出空格（如 `** 分叉点就是 d41f7a9 **`），CommonMark 不会闭合为加粗。
+ * 跳过代码块与行内代码，仅修整成对且内容单行的 `** ... **`。
+ */
+export function normalizeLooseBoldSpaces(text: string): string {
+  return text.replace(
+    /(```[\s\S]*?```|`[^`\n]*`)|(\*\*)([^\S\n]+([^\n*](?:[^\n]*?[^\s*])?)[^\S\n]+|([^\s*\n](?:[^\n]*?[^\n*])?)[^\S\n]+|[^\S\n]+([^\s*\n](?:[^\n]*?[^\s*])?))(\*\*)/g,
+    (match, codeBlock: string | undefined, open: string | undefined, _rawInner: string | undefined, both: string | undefined, rightOnly: string | undefined, leftOnly: string | undefined, close: string | undefined) => {
+      if (codeBlock) return codeBlock;
+      const inner = (both ?? rightOnly ?? leftOnly ?? '').trim();
+      if (!inner) return match;
+      return `${open}${inner}${close}`;
+    }
+  );
+}
+
+/**
  * 将不可信的 AI 文本渲染为安全的 HTML 字符串（配合 v-html 使用）。
  * 输入为纯文本/markdown；输出已通过 DOMPurify 严格清洗。
  */
 export function renderAiMessageHtml(text: string | null | undefined): string {
-  const rendered = md.render(normalizeCjkBoldBoundary(normalizePipeTables(text || '')));
+  const rendered = md.render(normalizeCjkBoldBoundary(normalizeLooseBoldSpaces(normalizePipeTables(text || ''))));
   return DOMPurify.sanitize(rendered, SANITIZE_CONFIG) as unknown as string;
 }
 
@@ -93,7 +109,7 @@ export function highlightTrailingPromptParagraph(safeHtml: string): string {
  * 同时为多段回复末尾的提问/行动收束段打上 `.wf-turn-ask` 视觉锚点。
  */
 export function renderAiMessageHtmlWithMermaid(text: string | null | undefined): string {
-  const rendered = md.render(normalizeCjkBoldBoundary(normalizePipeTables(text || '')));
+  const rendered = md.render(normalizeCjkBoldBoundary(normalizeLooseBoldSpaces(normalizePipeTables(text || ''))));
   const withMermaid = rendered
     .replace(/<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_m, code: string) => `<div class="mermaid">${normalizeMermaidLabels(code)}</div>`)
     .replace(/<pre><code class="hljs language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_m, code: string) => `<div class="mermaid">${normalizeMermaidLabels(code)}</div>`);

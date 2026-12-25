@@ -1619,9 +1619,8 @@ onMounted(() => {
 .week__note--achv svg { color: var(--accent); }
 /* R13：成就提示可点 → /user/achievements（整行链接；hover 变蓝 + 下划线加深，不增占位高度）。 */
 .week__note--link { color: var(--muted); text-decoration: none; border-radius: var(--wf-radius-sm); transition: color .15s ease; }
-.week__note--link .week__note-text { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, var(--blue) 35%, transparent); }
 .week__note--link:hover { color: var(--blue-deep); }
-.week__note--link:hover .week__note-text { text-decoration-color: currentColor; }
+.week__note--link:hover .week__note-text { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent); }
 /* 成就提示分三段（名称 / 条件 / 进度）：窄屏只在段边界折行，「进度 4/5」整体带走；
    两段之间靠 8px 间距分家，不再用「·」——它在 320 会成为新行的第一个字符。 */
 .week__note-text { min-width: 0; }

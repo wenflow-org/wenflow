@@ -252,8 +252,9 @@
      统一抬高到球体上方，横向保持贴右。 */
   .learn .tutor__jump-bottom { bottom: 170px; }
 }
-/* 结束提示条占住输入区上方：回到底部浮标同步抬高，避免压在提示文案上 */
-.learn .tutor:has(> .ready) .tutor__jump-bottom { bottom: 214px; }
+/* 结束提示条 / 结算门禁横幅占住输入区上方：回到底部浮标同步抬高，避免压在提示文案上 */
+.learn .tutor:has(> .ready) .tutor__jump-bottom,
+.learn .tutor:has(> .gate) .tutor__jump-bottom { bottom: 236px; }
 .learn .msg { display: flex; flex-direction: column; gap: 5px; max-width: 76%; } /* 85→76：与 goal 页同口径收窄对话行（2026-09-27 用户反馈） */
 .learn .msg--user { align-self: flex-end; align-items: flex-end; position: relative; }
 .learn .msg--user .msg__bubble {
