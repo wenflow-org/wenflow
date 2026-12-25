@@ -205,7 +205,7 @@ const emptyDescription = computed(() => {
   if (f.sessionId) bits.push(`会话 ${f.sessionId}`)
   if (f.limit !== DEFAULT_LIMIT) bits.push(`上限 ${f.limit} 条`)
   if (bits.length) return `当前筛选（${bits.join(' · ')}）下没有答案暴露日志。可放宽条件或清空筛选后重试。`
-  return ''
+  return '筛选条件留空时默认查询最近记录，当前未命中答案暴露事件。'
 })
 
 function fmtTime(iso?: string | null): string {

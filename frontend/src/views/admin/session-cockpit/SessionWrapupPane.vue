@@ -100,7 +100,12 @@
                     </p>
                     <!-- 桌面双栏（2026-12-01）：左栏只读长文本；右栏放知识点掌握度与练习建议，
                          两栏高度/密度持平，右缘不再留死白。 -->
-                    <div class="cp-lesson-wrapup__grid">
+                    <CockpitEmpty
+                      v-if="!hasWrapupBody"
+                      title="本课尚未生成总结正文"
+                      description="当前仅有课次记录，暂无可展示的摘要、评估或知识点总结。"
+                    />
+                    <div v-else class="cp-lesson-wrapup__grid">
                       <div class="cp-lesson-wrapup__col">
                         <!-- 主题摘要 / 学习评估（2026-10-12 走查）：门槛读这两个字段、卡身却从未渲染——
                              真实课堂的 wrapup 恰好只有这几项，此前卡显示「✓ 本课总结」但正文空空 -->
@@ -200,6 +205,7 @@
  * （主题摘要 / 学习评估 / 关键收获 / 知识点掌握 / 练习建议 / 困惑点 / 情绪认知）。
  * 纯展示：选课经 select 事件回传工作区。
  */
+import { computed } from 'vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import CockpitEmpty from './CockpitEmpty.vue'
 import CockpitLessonTree from '../CockpitLessonTree.vue'
@@ -208,7 +214,7 @@ import type { StageKey } from '@/views/admin/cockpitStages'
 import type { buildLessonWrapup } from '@/views/admin/cockpitWrapup'
 import type { buildLessonTree } from '@/views/admin/cockpitLessons'
 
-defineProps<{
+const props = defineProps<{
   stepState: (st: StageKey) => 'done' | 'active' | 'idle'
   lessonTree: ReturnType<typeof buildLessonTree>
   selectedWrapupLesson: LearnLesson | null
@@ -240,6 +246,21 @@ defineProps<{
   wrapupEmptyHint: string
   session: Record<string, unknown> | null
 }>()
+
+const hasWrapupBody = computed(() => {
+  const w = props.summaryLessonWrapup
+  if (!w) return false
+  const ev = props.lessonEvaluationParts
+  return Boolean(
+    w.topicSummary
+    || ev.good || ev.improve || ev.unlabeled
+    || w.keyTakeaways.length
+    || w.knowledgeItems.length
+    || w.practiceAdvice
+    || w.confusionPoints.length
+    || w.dominantCognitiveLevel
+  )
+})
 
 </script>
 
