@@ -193,14 +193,27 @@
                     <button v-else-if="item.action === 'manual' && item.severity !== 'ok' && canJumpAway(item.id)" type="button" class="mk-link" @click="jump(item.id)">查看 →</button>
                   </span>
                   <!-- 明细只给异常项：正常项的 detail 是「无覆盖 / 当前无差异」这类说明，
-                       展开后没有可行动内容；异常项里技术差异行（field=… ≠ DB=…）走等宽代码块 -->
+                       展开后没有可行动内容；异常项里技术差异行（field=… ≠ DB=…）走等宽代码块，
+                       过长原始 Schema diff 默认折叠为摘要，按需展开全文。 -->
                   <div v-if="detailOpen(item.id) && item.detail.length" class="hc-check__detail">
-                    <p
-                      v-for="(d, i) in visibleDetail(item)"
-                      :key="i"
-                      :class="{ 'hc-check__code': isTechnicalDetail(d) }"
-                      :title="isTechnicalDetail(d) ? d : undefined"
-                    >{{ d }}</p>
+                    <template v-for="(d, i) in visibleDetail(item)" :key="i">
+                      <div v-if="isCollapsibleDiff(d)" class="hc-check__diff">
+                        <p
+                          :class="{ 'hc-check__code': isTechnicalDetail(d) }"
+                          :title="d"
+                        >{{ diffExpanded(item.id, i) ? stripMdBold(d) : summarizeDiff(d) }}</p>
+                        <button
+                          type="button"
+                          class="mk-link hc-check__diff-toggle"
+                          @click="toggleDiffLine(item.id, i)"
+                        >{{ diffExpanded(item.id, i) ? '收起原始差异' : '展开原始差异' }}</button>
+                      </div>
+                      <p
+                        v-else
+                        :class="{ 'hc-check__code': isTechnicalDetail(d) }"
+                        :title="isTechnicalDetail(d) ? d : undefined"
+                      >{{ stripMdBold(d) }}</p>
+                    </template>
                     <p v-if="detailTruncated(item)" class="hc-check__detail-more">
                       <span>{{ detailMoreText(item) }}</span>
                       <button type="button" class="mk-link" @click="toggleDetailAll(item.id)">
@@ -649,6 +662,32 @@ const TECHNICAL_DETAIL_RE = /(^|[^\w])(?:[\w-]+=|≠|status=|core=|DB=)/
 function isTechnicalDetail(line: string): boolean {
   return TECHNICAL_DETAIL_RE.test(line)
 }
+/** 去掉明细文本里残留的 Markdown ** 加粗星号，避免纯文本渲染出现裸星号 */
+function stripMdBold(line: string): string {
+  return line.replace(/\*\*/g, '')
+}
+/** 过长的 Schema / 字段路由差异行默认折叠为摘要，按需展开查看全文 */
+const expandedDiffKeys = ref<Set<string>>(new Set())
+function diffKey(itemId: string, idx: number): string {
+  return `${itemId}:${idx}`
+}
+function isCollapsibleDiff(line: string): boolean {
+  return stripMdBold(line).length > 90 && (isTechnicalDetail(line) || /schema|diff|字段路由|field/i.test(line))
+}
+function diffExpanded(itemId: string, idx: number): boolean {
+  return expandedDiffKeys.value.has(diffKey(itemId, idx))
+}
+function toggleDiffLine(itemId: string, idx: number) {
+  const k = diffKey(itemId, idx)
+  const s = new Set(expandedDiffKeys.value)
+  if (s.has(k)) s.delete(k)
+  else s.add(k)
+  expandedDiffKeys.value = s
+}
+function summarizeDiff(line: string): string {
+  const clean = stripMdBold(line).replace(/\s+/g, ' ').trim()
+  return clean.length > 80 ? `${clean.slice(0, 79)}…` : clean
+}
 
 /* ---------- 数字带单位 + 语义标签提示 ---------- */
 const COUNT_UNITS: Record<string, string> = {
@@ -1004,6 +1043,9 @@ defineExpose({ refresh })
 /* 检查明细是中文说明 + 数值混排，走正文无衬线（等宽只给 id/代码类机器串） */
 .hc-check__detail p { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); overflow-wrap: anywhere; }
 .hc-check__detail p.hc-check__detail-more { color: var(--mk-amber); }
+.hc-check__diff { display: grid; gap: 2px; justify-items: start; }
+.hc-check__diff p { width: 100%; }
+.hc-check__diff-toggle { font-size: var(--mk-fs-micro); }
 .hc-check__raw { justify-self: start; font-size: var(--mk-fs-micro); }
 .hc-raw-list {
   margin: 0;

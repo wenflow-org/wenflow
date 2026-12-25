@@ -301,7 +301,7 @@
               </div>
               <!-- 动作默认文字链态（评审 2026-10-10）：整排同款胶囊按钮是视觉噪声，
                    降为蓝字轻链、悬浮再起底色 -->
-              <button type="button" class="todo-act" @click="t.action()">{{ t.actLabel }} →</button>
+              <button type="button" class="mk-btn mk-btn--sm todo-act" @click="t.action()">{{ t.actLabel }} →</button>
             </div>
           </div>
           <MkEmptyState v-if="!todoItems.length" class="ov-card__empty" title="没有待处理的事项" />
@@ -581,7 +581,9 @@ const loopStages = computed<LoopStage[]>(() => {
            开始，读起来像断句。改冒号省两字，1280 下自然断成「最近 50 次课后总结：」/
            「评估成功 39 · 失败 11」两行。 */
         ? `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结：评估成功 ${evalOk} · 失败 ${evalFailed}`
-        : `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结：评估成功 ${evalOk}`,
+        : (d?.wrapup.sampleSize ?? 0) === 0 && evalOk === 0
+          ? '0 次评估'
+          : `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结：评估成功 ${evalOk}`,
       // 视觉修复 2026-10-24：评估失败数 > 0 时阶段卡必须与「路径规划」同档转 alert，
       // 不能继续绿框（同屏「失败 N」+ 绿色阶段卡会被读成互相矛盾）
       tone: evalFailed > 0 ? 'alert' : 'done',
@@ -814,7 +816,8 @@ const closureKpi = computed(() => {
   const virtual = s.virtualCount ?? 0
   // 行内注按**完成时的轨道**分解主值：真实 + 未标记 + 虚拟（账号已转真实）恒等于 total；
   // 当前虚拟学习者账号的记录单列并标注「不计入」。用户裁决（2026-11-11）：「没有虚拟轨，虚拟就虚拟」。
-  const hintParts = [`真实 ${human}`]
+  const hintParts: string[] = []
+  if (human > 0) hintParts.push(`真实 ${human}`)
   if (unmarked > 0) hintParts.push(`${unmarkedLabel} ${unmarked}`)
   if (residualVirtual > 0) hintParts.push(`${closureTrackText('virtual-learner')} ${residualVirtual}`)
   if (virtual > 0) hintParts.push(`虚拟账号 ${virtual}（不计入）`)
@@ -1960,15 +1963,10 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   font-size: var(--mk-fs-micro); color: var(--mk-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* 待办动作文字链（评审 2026-10-10）：默认轻链，悬浮再起操作底色——
-   替代整排同款「去排查 →」胶囊的视觉噪声 */
+/* 待办动作按钮（与同页「进入 →」「用户账号 →」统一走 mk-btn mk-btn--sm） */
 .todo-act {
-  border: 0; background: none; padding: 4px 8px;
-  border-radius: var(--wf-radius-sm);
-  font: inherit; font-size: var(--mk-fs-micro); font-weight: 700;
-  color: var(--mk-blue-text); cursor: pointer; white-space: nowrap;
+  white-space: nowrap;
 }
-.todo-act:hover { background: var(--mk-blue-bg); }
 
 /* 空态/说明行（原型 .note） */
 .note {

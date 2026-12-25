@@ -132,12 +132,13 @@
           </button>
         </li>
       </ul>
-      <div v-else class="sa-recent__empty">
-        <p>还没有可评审的会话。</p>
-        <p class="sa-recent__hint">
-          {{ recentError || '只有已结束的自动化模拟会话可以生成评审报告；快速模拟模式暂不支持。也可以直接粘贴会话 ID。' }}
-        </p>
-      </div>
+      <MkEmptyState
+        v-else
+        title="还没有可评审的会话"
+        :description="recentError || '只有已结束的自动化模拟会话可以生成评审报告；快速模拟模式暂不支持。也可以直接粘贴会话 ID。'"
+        action-text="前往虚拟学习者"
+        @action="router.push('/admin/virtual-learners')"
+      />
     </div>
 
     <!-- 批量条（2026-12-12）：改用全站统一的 .mk-batchbar（底部浮起命令栏），
@@ -306,6 +307,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminSessionAuditsApi } from '@/api/adminApi'
+import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'

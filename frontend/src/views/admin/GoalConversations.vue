@@ -475,7 +475,7 @@ const gcStatusKey = computed(() => (statusFilter.value === 'all' ? 'all' : statu
 /** 完结率 KPI（旧分布带副文的读数）：后端给两位小数字符串，四舍五入到整数避免 70.00% 的假精度 */
 const completionRatePct = computed(() => {
   const s = stats.value
-  if (!s) return '—'
+  if (!s || s.total <= 0) return '—'
   const n = Number(s.completionRate)
   return Number.isFinite(n) ? `${Math.round(n)}%` : '—'
 })

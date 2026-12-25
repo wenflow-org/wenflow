@@ -743,12 +743,13 @@ const fragmentationCards = computed<OverviewCard[]>(() => {
   const stateHint = (missing: boolean) =>
     failed ? '取数失败' : pending ? '取数中…' : stale ? '上次结果' : missing ? '指标未取到' : ''
   const ratio = frag?.duplicateLabelRatio
+  const hasDenominator = (totals.value.traces ?? 0) > 0
   return [
     {
       label: '措辞重复率',
-      value: na || ratio == null ? '—' : `${Math.round(ratio * 100)}%`,
+      value: na || ratio == null || !hasDenominator ? '—' : `${Math.round(ratio * 100)}%`,
       hint: [stateHint(!frag || ratio == null), '含义相同、措辞重复的记忆记录占比。达到 20% 标需关注'].filter(Boolean).join(' · '),
-      tone: numTone(!na && ratio != null && ratio >= 0.2 ? 'warn' : '')
+      tone: numTone(!na && hasDenominator && ratio != null && ratio >= 0.2 ? 'warn' : '')
     },
   ];
 });
