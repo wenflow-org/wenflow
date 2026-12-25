@@ -31,11 +31,7 @@
       </div>
       <div :ref="registerScrollEl" class="peerdock__scroll">
         <div v-if="!peerItems.length && !peerSending" class="peerdock__empty">
-          <p class="peerdock__empty-title">卡住了可以随时问我，不影响主线进度</p>
-          <div class="peerdock__follows peerdock__follows--empty">
-            <button type="button" class="peerdock__follow" :disabled="peerSending" @click="emit('send-direct', '换个更简单的说法解释一下')">换个更简单的说法</button>
-            <button type="button" class="peerdock__follow" :disabled="peerSending" @click="emit('send-direct', '举个反例帮我理解')">举个反例帮我理解</button>
-          </div>
+          可以问我
         </div>
         <div v-for="(p, i) in peerItems" :key="i" class="peerdock__msg" :class="`peerdock__msg--${p.role}`">
           <div class="peerdock__bubble" v-html="formatMessage(p.text)"></div>
