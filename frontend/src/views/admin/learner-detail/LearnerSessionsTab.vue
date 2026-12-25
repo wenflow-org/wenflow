@@ -235,5 +235,5 @@ const sessPaneBadgeCls = sessionStatusBadgeCls
 /* 完整总结退成纯文本（2026-12-05 教学会话列降噪）：一屏 15 行里 12 行同值，
    绿徽章连排就把常态画成了成就。字号/颜色取 .ld-sub 一档，只剩一个词在那里占位。 */
 .ld-sess-out__ok { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
-.ld-sub { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
+.ld-sub { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
 </style>
