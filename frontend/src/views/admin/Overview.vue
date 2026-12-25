@@ -337,12 +337,8 @@
     <div class="row2">
       <div class="mk-card ov-card--chart">
         <div class="mk-card__head">
-          <span class="mk-card__title">{{ RECENT_WINDOW_LABEL }}课堂活跃学习者</span>
-          <!-- 2026-11-11（困惑测试 #12）：与用户账号页「近 7 天活跃」同名不同量法，卡头补口径。
-               2026-12-05 口径走查：本卡数据源已随总览 excludeTest 切到「真实账号」口径
-               （backend activeUsers7d ← bizUserSet），副文不能再说「不含虚拟学习者」——
-               那只描述了旧口径的一半。 -->
-          <span class="mk-card__meta" title="单位：人。按当日发起教学会话的真实账号去重（仅登录不算，虚拟学习者与测试/审计账号均不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">人 · 按发起教学会话</span>
+          <span class="mk-card__title">{{ RECENT_WINDOW_LABEL }}活跃</span>
+          <span class="mk-card__meta" title="单位：人。按当日发起教学会话的真实账号去重（仅登录不算，虚拟学习者与测试/审计账号均不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同"></span>
           <span class="mk-card__head-right">
             <button type="button" class="mk-btn mk-btn--sm" @click="jump('people')">用户账号 →</button>
           </span>
@@ -355,10 +351,10 @@
             class="ov-active-summary"
             :title="`7 日去重 = 跨天同一学习者只计一次。日均 = 逐日去重人数之和 ÷ 7（人次）。峰值 ${weekActiveSummary.peak} 人`"
           >
-            <span v-if="weekActiveSummary.unique != null">7 日课堂活跃（去重）<b>{{ weekActiveSummary.unique }}</b> 人</span>
-            <span v-else>7 日累计 <b>{{ weekActiveSummary.total }}</b> 人次</span>
+            <span v-if="weekActiveSummary.unique != null">去重 <b>{{ weekActiveSummary.unique }}</b> 人</span>
+            <span v-else>累计 <b>{{ weekActiveSummary.total }}</b> 人次</span>
             <span class="ov-active-summary__dot" aria-hidden="true">·</span>
-            <span>日均 <b>{{ weekActiveSummary.avg }}</b> 人次</span>
+            <span>日均 <b>{{ weekActiveSummary.avg }}</b></span>
           </div>
           <!-- P1#2：手写 .barchart 无「今日进行中」语义（清晨当日累计尚小 → 柱高塌陷读成活跃崩塌），
                换全站统一 OvBars：零值「·」+ 今日列高亮内建；今日列 title 补「截至现在」防误读。
@@ -479,7 +475,7 @@ import { useSafePolling } from '@/composables/useSafePolling';
 import { failureRateTone } from './rate-utils'
 import { RECENT_WINDOW_LABEL } from '@/utils/recentWindow'
 import { formatPct, formatUsd } from './costFormat'
-import { appClockLabel, appTimeZoneLabel } from './appClock'
+import { appClockLabel } from './appClock'
 import { buildFailureTodo, usageFailureCounts } from './overviewRecon'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
@@ -659,7 +655,7 @@ function retryLoopExtras() { void loadLoopExtras(); }
 /* 页头副文：数据截至（应用时区）+ 最近真实调用（24h 脉搏）；失败时退避/熔断逻辑见下。 */
 const headSub = computed(() => {
   const parts: string[] = [];
-  if (lastUpdated.value) parts.push(`数据截至 ${lastUpdated.value} · ${appTimeZoneLabel(data.value?.timeZone)}`);
+  if (lastUpdated.value) parts.push(`更新于 ${lastUpdated.value}`);
   const recency = recentActivityText(data.value?.pulse || []);
   if (recency) parts.push(recency);
   return parts.join(' · ');

@@ -39,7 +39,7 @@
           <!-- 读数合并（2026-12-05 走查）：原「已读率 N%」留在左组筛选行尾、「共 X 条 · 未读 Y」
                留在右组，三个同源读数被拆在工具栏两头。现统一收在搜索框前的一处，
                自左向右是「总量 → 未读 → 已读率」，读起来是一条完整的分母句。 -->
-          <span v-if="loaded && !failed" class="nt-stats">
+          <span v-if="loaded && !failed && total > 0" class="nt-stats">
             <span>共 {{ total }} 条</span>
             <span class="nt-stats__sep" aria-hidden="true">·</span>
             <span>未读 {{ unreadTotal }}</span>
@@ -228,7 +228,7 @@
                 <span>正文</span>
                 <span class="mk-field__hint">{{ form.body.length }} / {{ BODY_MAX }} 字</span>
               </span>
-              <textarea v-model="form.body" class="mk-field__textarea" :maxlength="BODY_MAX" rows="3" placeholder="写清变更内容与生效时间" title="留空则只发送标题" />
+              <textarea v-model="form.body" class="mk-field__textarea" :maxlength="BODY_MAX" rows="3" placeholder="输入通知内容" title="留空则只发送标题" />
             </label>
             <label class="mk-field">
               <span class="mk-field__label">类型</span>

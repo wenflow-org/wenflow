@@ -157,7 +157,7 @@
           v-else-if="!loadFailed"
           min
           :title="isFiltered ? '当前筛选无匹配' : '暂无反馈'"
-          :description="isFiltered ? '' : '课后报告与消息点赞产生的反馈会出现在这里'"
+          :description="isFiltered ? '' : undefined"
           :action-text="isFiltered ? '清除筛选' : '刷新'"
           @action="isFiltered ? clearFilters() : load(true)"
         />

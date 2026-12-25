@@ -150,7 +150,7 @@
                 v-model="form.slug"
                 class="mk-input"
                 maxlength="64"
-                placeholder="如：quadratic-functions（小写字母/数字/连字符）"
+                placeholder="如：quadratic-functions"
                 :disabled="!!editingId"
               />
             </label>
@@ -172,16 +172,14 @@
               />
             </label>
             <label class="tp-field">
-              <span class="tp-field__label">明确排除项（硬边界）</span>
+              <span class="tp-field__label">排除项</span>
               <textarea
                 v-model="form.scopeExcludeText"
                 class="mk-input tp-textarea"
                 rows="3"
                 placeholder="每行一条，如：竞赛题、三角函数"
               />
-              <span class="tp-field__hint">路径生成不得把这里的内容写进任何里程碑或任务。</span>
             </label>
-            <p class="tp-form__hint tp-scope-limit">两项均为最多 20 条、每条不超过 200 字；超出时保存前会提示修改，不会提交。</p>
             <p v-if="formError" class="tp-form__error">{{ formError }}</p>
           </div>
           <footer class="mk-modal__foot">
