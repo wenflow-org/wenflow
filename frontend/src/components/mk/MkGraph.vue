@@ -847,11 +847,11 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           // 先把布局铺开再由 fitGraphView 取景，标签间才有可读间距。
           repulsion: looseFallback
             ? (narrow ? 420 : 900)
-            : narrow ? 160 : sparseGraph ? 520 : (denseGraph ? Math.min(520, Math.round(480 * shrink * shrink)) : 240),
+            : narrow ? (sparseGraph ? 320 : 160) : sparseGraph ? 520 : (denseGraph ? Math.min(520, Math.round(480 * shrink * shrink)) : 240),
           edgeLength: looseFallback
             ? (narrow ? [72, 150] : [160, 300])
             : narrow
-              ? [48, 96]
+              ? (sparseGraph ? [96, 150] : [48, 96])
               : sparseGraph
                 ? [110, 200]
                 : (denseGraph ? [Math.round(90 * shrink), Math.round(170 * shrink)] : [80, 160]),

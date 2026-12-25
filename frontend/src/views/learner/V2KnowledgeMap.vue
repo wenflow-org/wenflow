@@ -470,12 +470,12 @@ onMounted(async () => {
   html .v2-page.km { padding-bottom: 0; }
   .km__main { padding-bottom: calc(84px + var(--mk-space-4)); }
   .km__card :deep(.mk-ge__canvas-tools) {
-    position: sticky;
-    right: auto;
-    bottom: 10px;
-    width: fit-content;
-    margin-left: auto;
-    margin-right: 10px;
+    position: static;
+    display: flex;
+    justify-content: flex-end;
+    width: auto;
+    margin: 0;
+    padding: 6px 8px 4px;
     z-index: 12;
   }
 }
