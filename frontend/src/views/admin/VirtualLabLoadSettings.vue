@@ -203,7 +203,7 @@ onMounted(() => {
 @container (max-width: 380px) {
   .vl-settings__limits { grid-template-columns: minmax(0, 1fr); }
 }
-.vl-settings__block { display: grid; gap: var(--wf-space-2); min-width: 0; }
+.vl-settings__block { display: grid; gap: var(--wf-space-2); min-width: 0; align-content: start; }
 .vl-settings__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 /* 可折叠的日期模拟：summary 承担段标题，右侧给一个展开提示 */
 .vl-settings__date { gap: var(--wf-space-2); }
