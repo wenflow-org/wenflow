@@ -20,7 +20,7 @@ import { stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-chec
 import { reviewPlanService } from '../services/memory/review-plan.service';
 import { learnerExitService } from '../services/learner/LearnerExitService';
 import { retentionProbeService } from '../services/learner/retention-probe.service';
-import { PromptStreamEvent, setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
+import { PromptStreamEvent, type StreamRequest, setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
 import type { InteractionMetaRecord } from '../services/ai-teaching/TeachingContextBuilder';
 import {
   completeTeachingOperation,
@@ -538,7 +538,13 @@ export const handleStreamingMessage = async (
   res.flushHeaders();
 
   // 请求级流式意向：callPrompt 下沉层消费后按增量透传 delta/restart 事件
-  const streamRequest = {
+  const streamRequest: {
+    enabled: boolean;
+    onStream: (event: PromptStreamEvent) => void;
+    consumed?: boolean;
+    replyStreamed?: boolean;
+    pendingBackgroundTasks?: Array<Promise<unknown>>;
+  } = {
     enabled: true,
     onStream: (event: PromptStreamEvent) => {
       if (event.type === 'delta') {
@@ -550,6 +556,9 @@ export const handleStreamingMessage = async (
       } else if (event.type === 'progress') {
         // 编排层阶段提示（2026-11-23 补充材料同轮复调）：前端「正在查阅外部资料：xxx」状态行
         writeSseEvent(res, 'progress', { stage: event.stage, topic: event.topic } satisfies SseProgressEventPayload);
+      } else if (event.type === 'board') {
+        // 异步生成式白板就绪事件（在 final 解锁输入框后通过同一 SSE 通道推送）
+        writeSseEvent(res, 'board', { board: event.board, sessionId: event.sessionId, taskId: event.taskId });
       }
     },
   };
@@ -578,6 +587,11 @@ export const handleStreamingMessage = async (
       });
     }
     writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
+    // 若本轮触发了异步生成式白板（visual-canvas），先推 final 让前端立刻解锁输入框，
+    // 再保持 SSE 静默等待异步白板推送 `event: board`，全部收尾后写出 `done`。
+    if (Array.isArray(streamRequest.pendingBackgroundTasks) && streamRequest.pendingBackgroundTasks.length > 0 && !res.destroyed && !res.writableEnded) {
+      await Promise.allSettled(streamRequest.pendingBackgroundTasks);
+    }
     writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
   } catch (error) {
     const errorCode = error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
@@ -618,7 +632,7 @@ export const handleStreamingSession = async (
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
 
-  const streamRequest = {
+  const streamRequest: StreamRequest = {
     enabled: true,
     onStream: (event: PromptStreamEvent) => {
       if (event.type === 'delta') {
@@ -627,6 +641,8 @@ export const handleStreamingSession = async (
         writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
       } else if (event.type === 'error') {
         writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
+      } else if (event.type === 'board') {
+        writeSseEvent(res, 'board', { board: event.board, sessionId: event.sessionId, taskId: event.taskId });
       }
     },
   };
@@ -638,6 +654,11 @@ export const handleStreamingSession = async (
     if (prelude) await prelude((event, data) => writeSseEvent(res, event, data));
     const data = await task();
     writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
+    // 若本轮触发了异步生成式白板（visual-canvas），先推 final 让前端立刻解锁输入框，
+    // 再保持 SSE 静默等待异步白板推送 `event: board`，全部收尾后写出 `done`。
+    if (Array.isArray(streamRequest.pendingBackgroundTasks) && streamRequest.pendingBackgroundTasks.length > 0 && !res.destroyed && !res.writableEnded) {
+      await Promise.allSettled(streamRequest.pendingBackgroundTasks);
+    }
     writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
   } catch (error) {
     const { status, code, message: errorMessage } = resolveTeachingError(error, '处理失败');

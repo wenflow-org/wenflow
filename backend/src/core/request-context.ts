@@ -17,7 +17,8 @@ export type PromptStreamEvent =
   | { type: 'delta'; text: string }
   | { type: 'restart'; attempt: number }
   | { type: 'error'; code: string; message: string }
-  | { type: 'progress'; stage: 'searching' | 'fusing' | 'reading-link'; topic: string };
+  | { type: 'progress'; stage: 'searching' | 'fusing' | 'reading-link'; topic: string }
+  | { type: 'board'; board: unknown; sessionId: string; taskId?: string };
 
 /** 请求级流式意向：路由在进入业务链路前通过 setRequestContext 注入 */
 export interface StreamRequest {
@@ -25,6 +26,10 @@ export interface StreamRequest {
   onStream?: (event: PromptStreamEvent) => void;
   /** 已被某个 callPrompt 消费后置位，后续 LLM 调用自动降级为缓冲 */
   consumed?: boolean;
+  /** JSON 字段级流式提取器已向客户端逐字推送过 reply（emitEarlyReplyDelta 据此避免重复整段追加） */
+  replyStreamed?: boolean;
+  /** 可在 final 写出后继续通过同一 SSE 通道推送异步事件（如首轮 visual-canvas 白板）的后台任务队列 */
+  pendingBackgroundTasks?: Array<Promise<unknown>>;
 }
 
 export interface RequestContext {

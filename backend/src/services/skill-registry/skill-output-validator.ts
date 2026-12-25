@@ -605,21 +605,27 @@ export async function validateSkillOutputFields(
   if (!fields || fields.length === 0) return null;
 
   if (isDeltaSkill(skillId)) {
-    // delta 写：缺席=不变；仅对"存在且类型可判"的值做类型校验
+    // delta 写：非 turn 字段缺席=不变；turn:true 字段（如 reply/quickReplies）仍必填，
+    // 且对本轮**存在**的字段继续执行严格嵌套类型校验（复用 validateOutputAgainstFields，
+    // 仅过滤掉非 turn 字段的顶层 missing-required）。
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { valid: false, issues: [{ field: '(root)', code: 'type-mismatch', expected: 'object' }] };
     }
-    const issues: FieldValidationIssue[] = [];
-    const record = parsed as Record<string, unknown>;
-    for (const field of fields) {
-      const { base } = parseType(field.type);
-      const value = record[field.name];
-      if (value === undefined || value === null) continue;
-      if (!valueTypeMatches(value, base)) {
-        issues.push({ field: field.name, code: 'type-mismatch', expected: base, actual: value });
+    const turnRequiredFields = new Set(
+      fields.filter((f) => f.turn === true && !parseType(f.type).optional).map((f) => f.name)
+    );
+    const fullResult = validateOutputAgainstFields(parsed, fields);
+    const filteredIssues = fullResult.issues.filter((issue) => {
+      if (issue.code === 'missing-required' && !turnRequiredFields.has(issue.field)) {
+        return false;
       }
-    }
-    return { valid: issues.length === 0, issues };
+      return true;
+    });
+    return {
+      valid: filteredIssues.length === 0,
+      issues: filteredIssues,
+      ...(fullResult.unknownKeys ? { unknownKeys: fullResult.unknownKeys } : {}),
+    };
   }
 
   return validateOutputAgainstFields(parsed, fields);

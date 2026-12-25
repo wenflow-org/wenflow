@@ -208,4 +208,10 @@ export interface PromptCallSpec<TInput, TOutput> {
    */
   mapEnvelope?: (output: TOutput, input: TInput, runtimeContract: RuntimeContract) => RuntimeEnvelope;
   retryStrategy?: PromptRetryStrategy<TInput>;
+  /**
+   * JSON 输出技能的字段级增量流式透传（如 `'reply'`）：
+   * 在上游流式接收 JSON token 期间实时提取该顶层字符串字段并逐字推送 `delta`，
+   * 不等待整包 JSON（含所有后台隐藏字段）生成完毕。不改变提示词与 KV 缓存前缀。
+   */
+  streamJsonField?: string;
 }

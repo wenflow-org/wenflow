@@ -837,6 +837,8 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   prepareSystemPrompt: (systemPrompt) => splitConditionalRules(systemPrompt).stable,
   // 历史外移为真 message（前缀缓存修正，2026-09-25；实验依据见 buildTeachingTurnMessages）
   buildMessages: (args) => buildTeachingTurnMessages(args),
+  // JSON 顶层 reply 已在首位：实时流式透传正文，不等待 analysis/knowledge/control 全部吐完
+  streamJsonField: 'reply',
   normalizeOutput: (parsed, input) => normalizeOutput(parsed as unknown as Record<string, unknown>, input),
   // Q9 契约漂移容错：core fields 契约校验前把平铺的 knowledge 子字段收敛回 knowledge 对象，
   // 不改变最终业务形态（最终形态仍由 normalizeOutput 决定）。

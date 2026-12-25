@@ -11,6 +11,7 @@ import {
 } from '../services/agents/reliability-settings.service';
 import { detectPromptDrift } from './drift-detector';
 import { extractJsonObject } from './json-extractor';
+import { JsonStringFieldStreamer, isJsonFieldStreamEnabled } from './json-field-streamer';
 import {
   PromptCallContext,
   PromptCallResult,
@@ -333,13 +334,23 @@ export async function callPrompt<TInput, TOutput>(
   const streamRequest = requestContext.streamRequest;
   const streamOnStream = context.onStream ?? streamRequest?.onStream;
   const streamRequested = context.stream !== false;
+  const streamJsonField = typeof spec.streamJsonField === 'string'
+    && spec.streamJsonField.trim().length > 0
+    && isJsonFieldStreamEnabled()
+    ? spec.streamJsonField.trim()
+    : null;
+  const isJsonFieldStreaming = promptContract.output.media === 'json' && Boolean(streamJsonField);
   const streamDeltaEligible = streamRequested
     && typeof streamOnStream === 'function'
     && (context.stream === true || streamRequest?.enabled === true)
     && streamRequest?.consumed !== true
-    && (promptContract.output.media === 'markdown' || promptContract.output.media === 'text');
+    && (
+      promptContract.output.media === 'markdown'
+      || promptContract.output.media === 'text'
+      || isJsonFieldStreaming
+    );
   if (streamDeltaEligible && streamRequest) {
-    // 本请求内首个 markdown/text 调用消费 delta 通道；同请求的后续调用自动降级整包
+    // 本请求内首个支持 delta 透传的调用消费通道；同请求的后续调用自动降级整包
     streamRequest.consumed = true;
   }
   const startTime = Date.now();
@@ -400,8 +411,12 @@ export async function callPrompt<TInput, TOutput>(
     const attemptStartedAt = Date.now();
     // 逻辑重试重新生成：仅在已向客户端透传 delta 时发 restart，清空已显示内容避免新旧拼接
     if (attempt > 1 && streamDeltaEligible) {
+      if (streamRequest) streamRequest.replyStreamed = false;
       streamOnStream?.({ type: 'restart', attempt });
     }
+    const jsonFieldStreamer = isJsonFieldStreaming && streamDeltaEligible && streamJsonField
+      ? new JsonStringFieldStreamer(streamJsonField)
+      : null;
     const retryNotice = attempt > 1 && spec.retryStrategy?.onValidationFail
       ? spec.retryStrategy.onValidationFail({
           input,
@@ -487,7 +502,16 @@ export async function callPrompt<TInput, TOutput>(
         promptAttemptNo: attempt,
         retryBudget,
         ...(streamDeltaEligible
-          ? { onStreamChunk: (delta: string) => streamOnStream?.({ type: 'delta', text: delta }) }
+          ? {
+              onStreamChunk: jsonFieldStreamer
+                ? (delta: string) => {
+                    jsonFieldStreamer.feed(delta, (text: string) => {
+                      if (streamRequest) streamRequest.replyStreamed = true;
+                      streamOnStream?.({ type: 'delta', text });
+                    });
+                  }
+                : (delta: string) => streamOnStream?.({ type: 'delta', text: delta }),
+            }
           : {}),
       });
     } catch (error) {

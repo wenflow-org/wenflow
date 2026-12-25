@@ -113,6 +113,8 @@ export async function regenerateGoalConversation(
     goal skill 为 JSON 输出，delta 为原始模型文本；最终以 final envelope 为准。 */
 export interface GoalStreamHandlers {
   onDelta?: (text: string) => void;
+  /** 逻辑重试重新生成时触发：客户端清空已流式显示的半截文本，避免新旧拼接 */
+  onRestart?: () => void;
   /** 服务端心跳注释行到达（传输层活动，喂上层停滞看门狗） */
   onActivity?: () => void;
   /** start 在落完用户消息后先推的会话 id 事件：前端立即写 URL，刷新/断网也能回到会话 */
@@ -127,7 +129,7 @@ async function streamGoalRequest(
   payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; adjustments?: string; materialIds?: string[]; topicPackId?: string; topicSlug?: string; topicCode?: string },
   handlers: GoalStreamHandlers = {}
 ): Promise<GoalConversationEnvelope> {
-  const { onDelta, onActivity, signal, idempotencyKey } = handlers;
+  const { onDelta, onRestart, onActivity, signal, idempotencyKey } = handlers;
   const { onConversation } = handlers;
   const url = action === 'start'
     ? '/goal-conversation/start'
@@ -177,6 +179,9 @@ async function streamGoalRequest(
           receivedAnything = true;
           const deltaPayload = data as SseDeltaEventPayload | null;
           if (typeof deltaPayload?.text === 'string') onDelta?.(deltaPayload.text);
+        } else if (event === 'restart') {
+          receivedAnything = true;
+          onRestart?.();
         } else if (event === 'error') {
           receivedAnything = true;
           // 恢复信封**只在 422/结构化输出错误**时成立（对齐后端 `resolveGoalError`）。

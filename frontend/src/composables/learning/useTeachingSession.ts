@@ -57,6 +57,8 @@ export interface TeachingSessionDeps {
   scrollDown: () => Promise<void>;
   collapseOpeningScene: () => void;
   applyTurnResult: (r: MessageResult, aiMsg?: { role: string; text: string; confusion?: unknown[] } | undefined) => Promise<void>;
+  /** 异步生成式白板在 final 解锁输入框后到达时的回调 */
+  onBoardUpdate?: (board: unknown) => void;
   startSessionByMode: () => Promise<unknown>;
   getStreamAbort: () => AbortController | null;
   setStreamAbort: (controller: AbortController | null) => void;
@@ -102,7 +104,7 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
     checkpointFeedback, selectedOptions, answerText, checkpointWalkedPast,
     postQuizReplies, assessTarget, confirmCheck, quickReplies, openingQuestion,
     knowledgePoints, settleBlock, evaluationUrl, router, nearBottom,
-    pushMsg, scrollDown, collapseOpeningScene, applyTurnResult, startSessionByMode,
+    pushMsg, scrollDown, collapseOpeningScene, applyTurnResult, onBoardUpdate, startSessionByMode,
     getStreamAbort, setStreamAbort,
   } = deps;
 
@@ -371,6 +373,13 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
           if (stage === 'searching' || stage === 'fusing') supplementSearching.value = topic;
           else if (stage === 'reading-link') supplementSearching.value = '你发来的链接';
         },
+        ...(onBoardUpdate
+          ? {
+              onBoard: (board: unknown) => {
+                if (session.value?.sessionId) onBoardUpdate(board);
+              },
+            }
+          : {}),
       });
       deltaBatcher.flush();
       supplementSearching.value = '';
