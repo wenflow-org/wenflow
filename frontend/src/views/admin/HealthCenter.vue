@@ -686,6 +686,10 @@ function toggleDiffLine(itemId: string, idx: number) {
 }
 function summarizeDiff(line: string): string {
   const clean = stripMdBold(line).replace(/\s+/g, ' ').trim()
+  const fieldMatch = clean.match(/^field\s+([^\s]+)\s+\.description\b/i)
+  if (fieldMatch) return `字段 ${fieldMatch[1]} 描述与数据库不一致`
+  const genericFieldMatch = clean.match(/^field\s+([^\s:]+)/i)
+  if (genericFieldMatch) return `字段 ${genericFieldMatch[1]} 声明与数据库不一致`
   return clean.length > 80 ? `${clean.slice(0, 79)}…` : clean
 }
 

@@ -577,13 +577,10 @@ const loopStages = computed<LoopStage[]>(() => {
          读者会算成 19+31=50 的总结成败，而其中 31 其实是评估失败的课，它们的总结
          可能完整。现在把分母说成「课后总结样本」，并点名 19/31 都是评估维度。 */
       val: evalFailed > 0
-        /* 2026-12-12 1280 走查：「里，」在窄卡里把首行挤成「最近 50」，次行从「次课后」
-           开始，读起来像断句。改冒号省两字，1280 下自然断成「最近 50 次课后总结：」/
-           「评估成功 39 · 失败 11」两行。 */
-        ? `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结：评估成功 ${evalOk} · 失败 ${evalFailed}`
+        ? `${d?.wrapup.sampleSize ?? 0} 次 · 成功 ${evalOk} · 失败 ${evalFailed}`
         : (d?.wrapup.sampleSize ?? 0) === 0 && evalOk === 0
           ? '0 次评估'
-          : `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结：评估成功 ${evalOk}`,
+          : `${d?.wrapup.sampleSize ?? 0} 次 · 成功 ${evalOk}`,
       // 视觉修复 2026-10-24：评估失败数 > 0 时阶段卡必须与「路径规划」同档转 alert，
       // 不能继续绿框（同屏「失败 N」+ 绿色阶段卡会被读成互相矛盾）
       tone: evalFailed > 0 ? 'alert' : 'done',
@@ -820,7 +817,7 @@ const closureKpi = computed(() => {
   if (human > 0) hintParts.push(`真实 ${human}`)
   if (unmarked > 0) hintParts.push(`${unmarkedLabel} ${unmarked}`)
   if (residualVirtual > 0) hintParts.push(`${closureTrackText('virtual-learner')} ${residualVirtual}`)
-  if (virtual > 0) hintParts.push(`虚拟账号 ${virtual}（不计入）`)
+  if (virtual > 0) hintParts.push(`另虚拟 ${virtual}`)
   /* 长释：只统计当前真实账号；行内各桶相加即总数；「虚拟」是账号当时为虚拟学习者、
      现已转为真实账号的记录。补一句单位衔接（2026-11-11 #3）：落地页教学会话的完结率按课次。 */
   const title = `只统计当前真实账号的完课记录。行内按完成时的轨道分组：「真实」与「未标记」之外，「虚拟」是账号当时为虚拟学习者、现已转为真实账号的记录，各桶相加即总数。当前虚拟学习者账号的记录单独列出、不计入总数。完课量按任务完成事件计，教学会话页的「完结率」按课次计，两者单位不同。整条路径完成 ${s.pathCompletions} 次，按路径计，不计入任务完课量。`

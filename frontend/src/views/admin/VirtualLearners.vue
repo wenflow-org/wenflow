@@ -963,7 +963,8 @@ async function openDerivePicker() {
     deriving.value = false
   }
   if (!deriveCards.value.length) {
-    toast.info('卡库里还没有身份卡')
+    toast.info('卡库为空，请先同步预置卡库或导入卡')
+    void router.push('/admin/virtual-learner-cards')
     return
   }
   deriveRef.value?.openPicker(deriveCards.value)
