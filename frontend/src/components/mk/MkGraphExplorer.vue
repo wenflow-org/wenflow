@@ -874,6 +874,14 @@ function onPractice() {
   align-items: center;
   gap: var(--wf-space-2);
 }
+@media (max-width: 720px) {
+  /* 窄屏取消绝对悬浮：放在画布下方右侧，彻底避免压住节点与标签 */
+  .mk-ge__canvas-tools {
+    position: static;
+    justify-content: flex-end;
+    padding: 6px 8px 4px;
+  }
+}
 /* 图例「?」：默认收起，点开才显示连线/形状说明；弹层向左侧展开，
    底边与按钮对齐，完整落在画布底部留白里，不覆盖节点。 */
 .mk-ge__legend-help {

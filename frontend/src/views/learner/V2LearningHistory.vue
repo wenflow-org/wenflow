@@ -373,8 +373,12 @@ function leadSession(list: SessionRecord[]): SessionRecord {
   return list.find((s) => sessionState(s) === 'resumable') || list[0];
 }
 
-/** 聚合行摘要：优先代表性会话，没有则找最近一条有摘要的 */
+/** 聚合行摘要：已完成组优先取已完成会话的摘要（避免混有超时记录时显示「未正常结束」） */
 function summaryOf(t: TaskGroup): string {
+  if (t.state === 'completed') {
+    const doneWithSummary = t.sessions.find((s) => sessionState(s) === 'completed' && sessionSummary(s));
+    if (doneWithSummary) return sessionSummary(doneWithSummary);
+  }
   const lead = sessionSummary(t.lead);
   if (lead) return lead;
   const withSummary = t.sessions.find((s) => sessionSummary(s));

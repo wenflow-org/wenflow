@@ -305,6 +305,13 @@ onMounted(async () => {
     flex-direction: column;
     min-height: 0;
   }
+  @media (min-width: 1800px) {
+    .km__main {
+      width: 100%;
+      max-width: 1400px;
+      margin-inline: auto;
+    }
+  }
   .km__card {
     min-width: 0;
     flex: 1 1 auto;

@@ -1051,6 +1051,9 @@ const streakNote = computed(() => {
   /* R15：只有主路径真正可学（active）才说「随时可以开始」；生成中/待处理态明确尚未就绪。 */
   if (pageState.value === 'generating') return '路径还在生成，生成完成后才能开始第一个任务';
   if (pageState.value === 'attention') return '路径尚未就绪，处理完成后才能开始第一个任务';
+  if ((primaryPath.value?.percent ?? 0) > 0 || pathRail.value.length > 1) {
+    return '最近暂未继续学习，接着上次进度推进即可';
+  }
   /* 连续天数只是读数副产品，不是任务；不断言近 7 天无记录（断档 ≠ 无记录）。R15 统一单位「任务」。 */
   return '还没开始学习，随时可以从第一个任务切入';
 });
