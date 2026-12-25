@@ -134,6 +134,15 @@ export interface SessionWrapupSummary {
   }>;
   keyTakeaways: string[];
   actionPlan: string[];
+  /**
+   * 老师最后问的、学员还没答的那一问（2026-12-23）。
+   *
+   * 它以前被确定性写进 actionPlan 置顶（「待验证：…」），前端只剥前缀，
+   * 于是「还有哪处想接着追问？」这类收尾寒暄被当成「课后行动 #1」摆在最前面。
+   * 现在单独成字段：反馈页可以用自己的措辞说「老师最后问的、还没答」，
+   * actionPlan 只留真正可执行的下一步。
+   */
+  openQuestion?: string | null;
   evaluationHighlights: {
     strengths: string[];
     improvements: string[];

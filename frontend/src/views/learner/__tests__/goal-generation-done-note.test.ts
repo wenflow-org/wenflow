@@ -4,7 +4,7 @@
  * 已就绪 N/M 个阶段，其余阶段学完上一阶段后再生成；数字缺失/非渐进时保留旧句。
  */
 import { ref } from 'vue';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildDoneGenNote, useGoalGenerationTracking } from '../../../composables/learning/goal-conversation/useGoalGenerationTracking';
 import type { GenerationLifecycleDTO } from '@/api/learning';
 
@@ -58,7 +58,14 @@ describe('GOAL-04：渐进式 done 副文不再把 1/3 说成生成完成', () =
 
   it('doneGenNote 在跟踪未建立时仍报「正在确认」，不虚报完成/进行中（既有行为不变）', () => {
     const live = { learningPath: null, hardBlocked: false, reopenableTerminal: false } as never;
-    const track = useGoalGenerationTracking(live, ref<string | null>(null), ref<'preview' | 'generating' | 'done'>('done'));
+    const router = { push: vi.fn() } as never;
+    const track = useGoalGenerationTracking(
+      live,
+      ref<string | null>(null),
+      ref<'preview' | 'generating' | 'done'>('done'),
+      router,
+      ref(false),
+    );
     expect(track.doneGenNote.value).toBe('路径已创建，正在确认生成进度…');
     expect(track.genTrack.value).toBeNull();
   });

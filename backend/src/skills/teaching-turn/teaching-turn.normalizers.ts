@@ -936,6 +936,9 @@ export function normalizeKtEstimate(
           const acceptedKcId = acceptDeclaredKcId(entry.kcId, declaredKcs, entry.conceptKey);
           const rawVerdict = typeof entry.verdict === 'string' ? entry.verdict.trim().toLowerCase() : '';
           const verdict: 'pass' | 'partial' | 'fail' | null = rawVerdict === 'pass' || rawVerdict === 'partial' || rawVerdict === 'fail' ? rawVerdict : null;
+          /* 2026-12-24：模型自报本次 pass 的独立性（无提示/有提示/已给答案）——仅做枚举白名单，不改写语义。 */
+          const rawIndependence = typeof entry.independence === 'string' ? entry.independence.trim().toLowerCase() : '';
+          const independence: 'unaided' | 'hinted' | 'answer_revealed' | undefined = rawIndependence === 'unaided' || rawIndependence === 'hinted' || rawIndependence === 'answer_revealed' ? rawIndependence : undefined;
           /* R22：depthCheck 是模型按深度放行闸输出的边界/反例证据；此前归一化白名单把它丢了，
              导致 prompt 让模型输出、评估端却永远收不到。原样保留 kind/passed，evidence 走同一护栏。 */
           const rawDepth = asRecord(entry.depthCheck);
@@ -953,6 +956,7 @@ export function normalizeKtEstimate(
             ...(acceptedKcId ? { kcId: acceptedKcId } : {}),
             mastery: Number.isFinite(Number(entry.mastery)) ? Math.max(0, Math.min(1, Number(entry.mastery))) : 0.5,
             ...(verdict ? { verdict } : {}),
+            ...(independence ? { independence } : {}),
             ...(evidence ? { evidence } : {}),
             ...(depthCheck ? { depthCheck } : {}),
           };

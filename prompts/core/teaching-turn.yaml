@@ -221,8 +221,9 @@ fields:
       · engagement（number，可省略）0-1，无信号时省略
       · emotionalState（enum）positive|neutral|frustrated|confused|bored
       · loadBand（enum）under|flow|hint|overload|unknown（只看文本语义，禁止输出数字或判据来源）
-      · ktEstimate（object，可选）{ "conceptMastery": [{ "conceptKey": 概念键, "kcId": "可选，对齐 taskKcs", "mastery": 0-1（仅连续遥测）, "verdict": "pass|partial|fail", "evidence": "LLM 对学生支持证据的摘要", "depthCheck": {"kind": "boundary|counterexample|misconception", "evidence": "学生回答边界/反例的原话摘要", "passed": true|false} }], "currentTaskDifficulty": 0-1, "recommendation": "consolidate|advance|challenge|scaffold" }
+      · ktEstimate（object，可选）{ "conceptMastery": [{ "conceptKey": 概念键, "kcId": "可选，对齐 taskKcs", "mastery": 0-1（仅连续遥测）, "verdict": "pass|partial|fail", "evidence": "LLM 对学生支持证据的摘要", "independence": "unaided|hinted|answer_revealed", "depthCheck": {"kind": "boundary|counterexample|misconception", "evidence": "学生回答边界/反例的原话摘要", "passed": true|false} }], "currentTaskDifficulty": 0-1, "recommendation": "consolidate|advance|challenge|scaffold" }
         · depthCheck 仅在本题已实际完成一次边界/反例辨析后输出；只有学生自己回答了“这条结论在什么条件下失效 / 最容易选错的直觉陷阱是什么”并成立，才可 passed:true；教师代答或学生只复述正面结论 → passed:false。
+      · independence（enum，verdict 为 pass 时如实输出）只看本次学生发言之前本课对该 KC 的教学交互：此前教师没给过答案或提示、学生自己答出 → unaided；此前教师只给过最小线索/脚手架后学生答出 → hinted；此前教师已说出答案或关键结论、学生复述 → answer_revealed。拿不准或未涉及该 KC 时省略（按 unaided 兼容）。它只用于把「有提示后答对」从独立首答证据里降权，不代表答错，也不改变 verdict。
     turn: true
   - name: knowledge
     type: object

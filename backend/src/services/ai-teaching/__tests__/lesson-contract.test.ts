@@ -546,4 +546,48 @@ describe('认知对话双轨采证（dialogue-semantic）', () => {
     expect(pass.depthCheckMet).toBe(true);
     expect(pass.met).toBe(true);
   });
+
+  it('2026-12-24：dialogue 证据不再硬编码独立首答——有提示/已给答案/同 KC 多轮均降权（independent:false），attempts 如实回填', () => {
+    const contract = buildLessonContract({
+      taskKcs: [
+        { kcId: 'kc-1', name: '基本归因错误与情境因素' },
+        { kcId: 'kc-2', name: '观察与推测分离' },
+      ],
+    } as unknown as TeachingScenarioContext);
+    const evidence = collectLessonEvidence({
+      contract,
+      teachingTurns: 4,
+      dialogueEvidence: [
+        { kcId: 'kc-1', kcName: '基本归因错误与情境因素', evidence: '老师给过线索后学生说出要看情境因素', turn: 3, hinted: true },
+        { kcId: 'kc-2', kcName: '观察与推测分离', evidence: '老师给出答案后学生复述了观察与推测要分开', turn: 4, answerRevealed: true, attemptsForKc: 2 },
+      ],
+    });
+    expect(evidence).toHaveLength(2);
+    expect(evidence[0]).toMatchObject({ independent: false, firstAttempt: true, attempts: 1, hinted: true });
+    expect(evidence[1]).toMatchObject({ independent: false, firstAttempt: false, attempts: 2, answerRevealed: true });
+    expect(evidence.some((item) => item.firstAttempt && item.independent)).toBe(false);
+  });
+
+  it('2026-12-24：无提示且首轮（或旧数据无 independence 字段）按独立首答兼容', () => {
+    const contract = buildLessonContract({ taskKcs: [{ kcId: 'kc-1', name: '基本归因错误与情境因素' }] } as unknown as TeachingScenarioContext);
+    const evidence = collectLessonEvidence({
+      contract,
+      teachingTurns: 3,
+      dialogueEvidence: [
+        { kcId: 'kc-1', kcName: '基本归因错误与情境因素', evidence: '学生自己举例说明归因要看情境因素', turn: 3, depthChecked: true },
+      ],
+    });
+    expect(evidence[0]).toMatchObject({ independent: true, firstAttempt: true, attempts: 1 });
+    expect(evidence[0]).not.toHaveProperty('hinted');
+    // 多轮重复 pass（同 KC 第二次）不算首答独立证据
+    const second = collectLessonEvidence({
+      contract,
+      teachingTurns: 5,
+      dialogueEvidence: [
+        { kcId: 'kc-1', kcName: '基本归因错误与情境因素', evidence: '学生自己举例说明归因要看情境因素', turn: 3 },
+        { kcId: 'kc-1', kcName: '基本归因错误与情境因素', evidence: '学生再次说明归因要看情境因素', turn: 5, attemptsForKc: 2 },
+      ],
+    });
+    expect(second[1]).toMatchObject({ independent: false, firstAttempt: false, attempts: 2 });
+  });
 });

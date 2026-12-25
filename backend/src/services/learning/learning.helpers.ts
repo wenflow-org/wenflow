@@ -54,6 +54,8 @@ interface ParsedPathPromptTemplate extends Record<string, unknown> {
   misconceptionHints?: Record<string, unknown> | null;
   taskMaterials?: Record<string, unknown> | null;
   taskAdjustability?: Record<string, unknown> | null;
+  /** 内部判分判据 sidecar（2026-12-23）：byTask[subtaskId] = truthCard.criteria */
+  kcCriteria?: Record<string, unknown> | null;
   kcAnnotation?: PromptKcAnnotation | null;
   suggestedMilestones?: unknown[] | null;
   replanSnapshots?: unknown;

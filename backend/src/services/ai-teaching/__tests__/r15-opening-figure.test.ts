@@ -102,6 +102,35 @@ describe('R15 开场可视化抓手 · teaching-opening', () => {
     const plain = ensureOpeningFigure({ message: '看这里。', quickReplies: [], mode: 'example-first' }, makeContext({ taskMaterialPayload: '没有分段的两句话。' }));
     expect(plain.figure).toBeUndefined();
   });
+
+  it('2026-12-24：超长材料行（25–60 字）不再被丢成空卡——截断到 ≤18 字并保留省略号，不丢帧内容', () => {
+    const longA = '记录A：甲说自己昨天去试了那家新开的面馆，觉得汤底挺浓但面条有点偏硬。';
+    const longB = '记录B：乙回应说自己最近正在控制饮食，所以不太敢吃面，只点了两份小菜。';
+    const longC = '记录C：丙提到自己路过那家店好几次，从外观看里面空间不大，只有几张桌子。';
+    const fig = buildOpeningMaterialFigure([longA, longB, longC].join('\n'));
+    expect(fig?.kind).toBe('state-strip');
+    const frames = (fig?.spec as { frames: Array<{ label: string; items: string[] }> }).frames;
+    expect(frames.map((f) => f.label)).toEqual(['记录A', '记录B', '记录C']);
+    for (const frame of frames) {
+      expect(frame.items.length).toBeGreaterThan(0);
+      for (const item of frame.items) {
+        expect(Array.from(item).length).toBeLessThanOrEqual(18);
+        expect(item.endsWith('…')).toBe(true);
+      }
+    }
+    // 优先短句保原话：混合长短行时，≤18 字的完整短句先入帧
+    const mixed = buildOpeningMaterialFigure(['片段A：', '甲：先看这句短的。', '甲：这一句特别长而且具体解释了材料中的全部背景信息，超过十八个字。', '片段B：', '乙：我这句也短。', '乙：我恰好也有很长的一句完整描述，需要被截断才能塞进帧里。'].join('\n'));
+    const mixedFrames = (mixed?.spec as { frames: Array<{ items: string[] }> }).frames;
+    expect(mixedFrames[0].items[0]).toBe('甲：先看这句短的。');
+    expect(mixedFrames[1].items[0]).toBe('乙：我这句也短。');
+    expect(mixedFrames[0].items.some((s) => s.endsWith('…'))).toBe(true);
+  });
+
+  it('2026-12-24：全段只有共同开场句或空行时返回 null，不渲染空 state-strip', () => {
+    const common = ['片段A：', '甲：我昨天去试了那家新开的面馆。', '片段B：', '甲：我昨天去试了那家新开的面馆。', '片段C：', '甲：我昨天去试了那家新开的面馆。'].join('\n');
+    expect(buildOpeningMaterialFigure(common)).toBeNull();
+    expect(buildOpeningMaterialFigure(['片段A：', '   ', '片段B：', ''].join('\n'))).toBeNull();
+  });
 });
 
 describe('R15 teaching-opening prompt 契约', () => {

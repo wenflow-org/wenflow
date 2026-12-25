@@ -274,18 +274,31 @@
                       :code="d.code"
                       :caption="d.caption"
                     />
-                    <div v-if="entry.message.figures?.length" class="evaluation-transcript-board-label">
-                      <span>白板更新</span>
-                      <span v-if="entry.message.figures.some((f) => f.supersededBy)">含已作废版本</span>
-                    </div>
+                    <!-- 普通教学配图（board !== true）：内联画图，不冒充「白板更新」（2026-12-24 走查：matrix 等配图也挂了白板标签） -->
                     <template
-                      v-for="(f, fi) in (entry.message.figures || [])"
+                      v-for="(f, fi) in splitMessageFigures(entry.message.figures).inline"
                       :key="'f' + index + '-' + fi"
                     >
                       <div v-if="f.supersededBy" class="evaluation-transcript-superseded">
                         白板 v{{ f.boardRevision ?? '?' }} 已被 v{{ f.supersededBy }} 替代；旧版仅作历史快照，不参与课后结论。
                       </div>
                       <TeachingFigure v-else :figure="f" />
+                    </template>
+                    <!-- 共享白板版本（board === true）：才挂「白板更新」标签；版本数与卡头 transcriptBoardCount 同口径（transcriptBoards.ts） -->
+                    <template v-if="splitMessageFigures(entry.message.figures).boards.length">
+                      <div class="evaluation-transcript-board-label">
+                        <span>白板更新</span>
+                        <span v-if="splitMessageFigures(entry.message.figures).boards.some((f) => f.supersededBy)">含已作废版本</span>
+                      </div>
+                      <template
+                        v-for="(f, fi) in splitMessageFigures(entry.message.figures).boards"
+                        :key="'b' + index + '-' + fi"
+                      >
+                        <div v-if="f.supersededBy" class="evaluation-transcript-superseded">
+                          白板 v{{ f.boardRevision ?? '?' }} 已被 v{{ f.supersededBy }} 替代；旧版仅作历史快照，不参与课后结论。
+                        </div>
+                        <TeachingFigure v-else :figure="f" />
+                      </template>
                     </template>
                   </div>
                   <!-- 伴学插话（2026-11-20 走查）：课堂里伴学会在老师回合旁插一句，
@@ -375,6 +388,7 @@ import { END_WITHOUT_FINISH_LABEL } from '@/views/learner/closureGate';
 import { countMasteredKnowledgePoints } from '@/views/learner/learningKp';
 import { EXPORT_PDF_LABEL, EVAL_NOT_FOUND_MSG, useEvaluationState } from './learningEvaluation/useEvaluationState';
 import { useEvaluationTranscript } from './learningEvaluation/useEvaluationTranscript';
+import { splitMessageFigures } from './learningEvaluation/transcriptBoards';
 import { useEvaluationPolling } from './learningEvaluation/useEvaluationPolling';
 import { useEvaluationActions } from './learningEvaluation/useEvaluationActions';
 

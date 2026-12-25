@@ -700,7 +700,16 @@ export function resolveLessonPhaseTurn(
         if (state.totalTurns >= LESSON_PHASE_TURN_CAP) {
           state = enterPhase(state, 'close', state.segments.length);
           advanceReason = 'turn_cap';
-      } else if (!ctx.isResume && state.phaseTurns >= 2) {
+        } else if (
+          !ctx.isResume
+          && (
+            state.phaseTurns >= 3
+            || (state.phaseTurns >= 2 && evaluation?.depthCheckMet !== false)
+          )
+        ) {
+          // 2026-12-24 R22：迁移阶段满 2 轮但有契约要求边界/反例证据且尚未取得（depthCheckMet:false）时
+          // 不滑过 transfer：最多再等 1 轮（phaseTurns>=3 兜底推进，仍受 LESSON_PHASE_TURN_CAP 约束），
+          // 防止死循环也不把「没做边界辨析」当过关。
           advanceReason = 'segment_done';
           state = advanceFrom('transfer');
         }
@@ -780,6 +789,7 @@ export function resolveLessonPhaseTurn(
     ctx,
     completionDue,
     boardReveal,
+    depthCheckMet: evaluation?.depthCheckMet !== false,
   });
 
   return {
@@ -807,9 +817,11 @@ function buildDirective(
     ctx: LessonPhaseTurnContext;
     completionDue: boolean;
     boardReveal: LessonPhaseTurnView['boardReveal'];
+    /** 本课契约的 R22 深度闸是否已过（无闸/无契约 = true）；false 时 transfer 指令必须要求一次反例/失效条件追问。 */
+    depthCheckMet: boolean;
   },
 ): string {
-  const { inCheck, emitCheckpoint, targetKc, gapKcs, untaughtKcs, ctx, completionDue, boardReveal } = params;
+  const { inCheck, emitCheckpoint, targetKc, gapKcs, untaughtKcs, ctx, completionDue, boardReveal, depthCheckMet } = params;
   const head = `【课堂阶段】${lessonPhaseLabel(state.phase)}${state.phase === 'build' ? ` · 第 ${state.segment}/${state.segments.length} 段` : ''}`;
   const segmentNames = state.segments.map((segment) => `「${segment.title}」`).join('');
   const segmented = boardReveal === 'skeleton' || boardReveal === 'partial' || (boardReveal === 'full' && (ctx.board?.segmentCount ?? 0) > 0);
@@ -966,7 +978,9 @@ function buildDirective(
       head,
       '【认知对话·迁移碰撞】本轮不弹题卡、不做判卷（emitCheckpoint=false）。',
       '用自然聊天口吻，把刚建立的核心视角带进一个贴近生活/文本的新情境，或者抛出一个常见误解/反例，请学习者用自己的话谈谈他怎么看、依据是什么。',
-      '若学生已经给出了有理有据的解释或迁移，先正面肯定他看清了哪一层，再顺势回应或轻轻追问一个边界视角；不要把对话变成选择题考试。',
+      depthCheckMet
+        ? '若学生已经给出了有理有据的解释或迁移，先正面肯定他看清了哪一层，再顺势回应或轻轻追问一个边界视角；不要把对话变成选择题考试。'
+        : '【R22 深度闸未过·本轮硬要求】目前只有正面答对/复述，还没有取得学生自己给出的边界或反例证据：本轮必须针对尚未过闸的核心点追问 1 个反例或「什么条件下这条结论会失效/最常见直觉陷阱」，把关键判断留给学生自己回答，再据其回答判定 depthCheck；禁止在正面答对时直接宣布迁移完成、收束课堂或结束本阶段。不要把对话变成选择题考试。',
     ].join('\n');
   }
 
@@ -1029,11 +1043,28 @@ function buildDirective(
   }
 
   // close
+  /* 2026-12-24 真课走查（阶段 3-2）：门禁判「老师已收束，但还差 1 个学习目标」并让学员点「继续练习」；
+     同一屏老师却回「这节课到这里收尾，不再另出新题了」——门禁承诺了一个老师被指令禁止提供的动作。
+     根因：completionDue 分支无条件写「不要再追加别的问题」，与契约缺口无关。收束指令必须看缺口：
+     有缺口时老师要接住「继续练习」并给出针对该点的新题；没有缺口时才允许关门。
+     这不是给某个 case 打补丁——判据是阶段状态里的 gapKcs（尚无独立证据的核心点），任何课都同一口径。 */
+  const gapPracticeLine = gapKcs.length > 0
+    ? `本课还有核心点没拿到独立证据：${gapKcs.join('、')}。系统会把「继续练习」的请求原样转给你：学生要继续练这个点，就必须给一道针对它的问题（换情境、不换知识点），不得回「不再出题 / 课就停在这儿 / 收在这儿」这类关门话；他答到位就当场认下这个点。`
+    : '';
+  /* 2026-12-24 走查（阶段 2-1）：16 条教师回复里道别 5 次，收束后仍连走 7 轮。收束阶段本来可以跨多个回合等学生收尾，
+     但指令没有告诉模型「道别已经说过」。这里按阶段状态（close 已走几轮）给模型一个事实：前面的轮次里已经道别过；
+     本轮别再重复道别，只回他这一轮说的内容。不是对输出做关键词拦截（那是无效的），是补上模型缺的那条状态。 */
+  // 有缺口时缺口优先：老师要接住「继续练习」出题，不能被「别再追加」压住。
+  const closeAlreadySaidLine = state.phaseTurns >= 1 && gapKcs.length === 0
+    ? `前面的 ${state.phaseTurns} 轮已经在收束，道别/收尾的话已经说过。本轮不要再换一种说法重复道别（如「课就停在这儿 / 收尾 / 到这儿」）；只回应他刚才这一句，认下说对的一处、纠正偏的一处，说完就停，不追加新任务。`
+    : '';
   if (completionDue) {
     return [
       head,
       '收束阶段已到：用 1–2 句回应（点出最扎实的一处、最该再练的一处），然后照系统安排进行结课（如附带终检题，不要再追加别的问题）；不要自己宣布任务完成。',
-    ].join('\n');
+      gapPracticeLine,
+      closeAlreadySaidLine,
+    ].filter(Boolean).join('\n');
   }
   // 学生要离开（结束意图）：不要再要求总结/作答（2026-11-26 A5 实录：学生说「今天就到这里，谢谢」，
   // 老师给了悬题的答案后仍要求「用三句话把主线说一遍」——对方的请求是下课，不是练一句）。
@@ -1052,7 +1083,9 @@ function buildDirective(
       head,
       '【认知对话·自然收束】邀请学习者用自己的话说说这节课最受启发的一个视角，或者还有哪处想接着追问；不念验收标准清单，不发选择题终检。',
       '老师不代答、不补充长篇讲义；等学习者说完后温和收口。',
-    ].join('\n');
+      gapPracticeLine,
+      closeAlreadySaidLine,
+    ].filter(Boolean).join('\n');
   }
   const criteriaLine = ctx.anchor?.criteria?.length
     ? ctx.anchor.criteria.map((c) => c.text).join('；')

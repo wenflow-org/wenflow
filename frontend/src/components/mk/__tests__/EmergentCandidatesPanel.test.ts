@@ -92,6 +92,20 @@ describe('EmergentCandidatesPanel · 候选内容与标签', () => {
     expect(w.find('.ecp__source').text()).toContain('学生原话')
   })
 
+  /**
+   * 2026-12-23 用户走查：引用框里原样出现了老师消息里的加粗标记
+   * （「按哪个时点的状态判」），读起来像乱码。引用是证据原文——只收标记，不改词。
+   */
+  it('引用只收 markdown 强调标记，正文一个字不改', () => {
+    const w = mountPanel({
+      candidates: [candidate({ quote: '但过滤边界看的是订单的**状态**，而状态会变——所以得写清 **按哪个时点的状态判**，否则对不上。' })],
+    })
+    const quote = w.find('.ecp__quote').text()
+    expect(quote).not.toContain('**')
+    expect(quote).toContain('看的是订单的状态，而状态会变')
+    expect(quote).toContain('按哪个时点的状态判')
+  })
+
   it('relation / novelty / relevance 翻译为中文标签（未判定值走虚线中性态）', () => {
     const w = mountPanel({
       candidates: [
@@ -568,6 +582,30 @@ describe('LearningLessonBar · 本节要点浮层内的补充发现（A11）', (
     expect(w.html()).not.toContain('task-em-1')
     expect(w.find('.ecp__prov').exists()).toBe(false)
     expect(w.find('.kp__emergent').text()).not.toContain('已掌握')
+    w.unmount()
+  })
+
+  /**
+   * 2026-12-23 用户走查：学员连答 6 轮、两个点都到 75–80%，右上角仍显示「0/2」，
+   * 像什么都没学会。掌握数口径不动（仍按 mastered 判），旁边补一个加权进度读数。
+   */
+  it('掌握数之外再给一个进行中的加权进度（0/2 旁边显示 78%，不再像没学到东西）', async () => {
+    getConceptGraph.mockResolvedValue({ emergentCandidates: [] })
+    const w = mountBar({ displayMasteredCount: 0, weightedProgressPct: 78 })
+    await flushPromises()
+    const kpBtn = w.find('.lessonbar__kp')
+    // fixture 里只有 1 个知识点；这里验的是「读数旁多一个进行中进度」，不是分母
+    expect(kpBtn.text()).toContain('0/1')
+    expect(kpBtn.find('.lessonbar__kp-progress').text()).toBe('78%')
+    expect(kpBtn.attributes('aria-label')).toContain('78%')
+    w.unmount()
+  })
+
+  it('全部掌握后不再重复报进度（只留 2/2）', async () => {
+    getConceptGraph.mockResolvedValue({ emergentCandidates: [] })
+    const w = mountBar({ displayMasteredCount: 1, weightedProgressPct: 100 })
+    await flushPromises()
+    expect(w.find('.lessonbar__kp').find('.lessonbar__kp-progress').exists()).toBe(false)
     w.unmount()
   })
 

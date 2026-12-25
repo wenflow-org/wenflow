@@ -63,6 +63,14 @@ export interface EmergentCandidateGroup {
   items: EmergentCandidateView[]
 }
 
+/** 引用原文里的 markdown 强调标记：证据要读得懂，星号不该出现在引号里。 */
+function stripQuoteMarkdown(text: string): string {
+  return text
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
+    .trim()
+}
+
 /** 每个 popover 实例的 aria-controls id 序号（模块级自增；不参与任何语义/状态）。 */
 let emergentPanelSeq = 0
 
@@ -182,7 +190,9 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
       noveltyUnsettled: novelty.unsettled,
       relevanceUnsettled: relevance.unsettled,
       confidenceText: formatEmergentConfidence(candidate.confidence),
-      quote: asText(candidate.quote).replace(/\s+/g, ' '),
+      // 2026-12-23 用户走查：老师原话里的加粗标记被原样搬进了「引用」框，
+      // 读成「按哪个时点的状态判」这种带星号的句子。引用是证据原文，只收标记不改词。
+      quote: stripQuoteMarkdown(asText(candidate.quote).replace(/\s+/g, ' ')),
       sourceLabel: source.label,
       sessionId: asId(candidate.sessionId),
       messageId: asId(candidate.messageId),

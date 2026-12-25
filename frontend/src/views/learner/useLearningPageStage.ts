@@ -523,14 +523,20 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     const items: string[] = []; if (isEvidenceV2Report(lessonReport.value)) return items
     const report = lessonReport.value;
     const coreKcs = lessonContract.value?.coreKcs || [];
-    if (!overloadRelaxed.value && coreKcs.length) {
-      const covered = new Set(report?.coveredKcs || []);
-      const missing = coreKcs.filter((kc) => !covered.has(kc.name)).length;
-      if (missing > 0) items.push(`还有 ${missing} 个重点需要练习`);
-    }
-    const required = effectiveIndependentRequired.value;
-    const got = report?.independentCount ?? 0;
-    if (required > 0 && got < required) items.push(`还需要独立完成 ${required - got} 个知识点`);
+    /* 2026-12-23 用户走查：缺口清单原来把「重点覆盖」与「独立证据」当两笔分别报，
+       于是同一处缺口读成「还有 1 个重点需要练习，还需要独立完成 2 个知识点」——
+       单位不一致（重点 / 知识点）、数量也不一致，学员不知道该补几次。
+       改成单一笔：以**学习目标**为单位，取「未拿到独立证据的 KC 数」（覆盖缺口本身
+       不单独计数——没拿到独立证据就必然没覆盖到位，报两次是把同一件事说成两件）。 */
+    const independentGaps = Math.max(
+      0,
+      effectiveIndependentRequired.value - (report?.independentCount ?? 0),
+    );
+    const uncovered = !overloadRelaxed.value && coreKcs.length
+      ? coreKcs.filter((kc) => !new Set(report?.coveredKcs || []).has(kc.name)).length
+      : 0;
+    const gapTargets = Math.max(independentGaps, uncovered);
+    if (gapTargets > 0) items.push(`还有 ${gapTargets} 个要点还没独立答对`);
     const minTurns = lessonContract.value?.minTurns ?? 0;
     const turns = report?.teachingTurns ?? 0;
     if (minTurns > turns) items.push(`还要完成 ${minTurns - turns} 轮对话`);

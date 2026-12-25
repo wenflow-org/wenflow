@@ -694,7 +694,13 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
        统一缩放系数 + 居中见 fitLayeredView（含单层/单行跨度为 0 的口径）。 */
     const spanW = Math.max(1, maxX - minX)
     const spanH = Math.max(1, maxY - minY)
-    const viewCap = canvasW >= 1700 ? (window.innerWidth >= 3400 ? 2.4 : 2.0) : 1 // HIGHRES-C-02
+    /* 2026-12-23 用户走查：知识图谱页（/knowledge-map）只有 3 个概念时，画布是满屏大空白、
+       三个点缩成中央一小团——因为「小图放宽」只写在力导向的 fitGraphView 里（≤8 节点放到 2.4），
+       而分层布局这条路径的取景上限恒为 1。这里按可见节点数给同一档放宽：
+       节点越少，越允许放大，让标签读得出来；节点多时仍为 1，避免层/行被压得过密。 */
+    const viewCap = canvasW >= 1700
+      ? (window.innerWidth >= 3400 ? 2.4 : 2.0)
+      : (nodes.length <= 8 ? 2.2 : nodes.length <= 14 ? 1.4 : 1) // HIGHRES-C-02 + 小图放宽
     /* r4 overlay：画布保持全宽、缩放不变；仅选中节点会被右侧 overlay 盖住时左移取景盒（见 graphRuntime） */
     const fitted = fitLayeredWithOverlay({ spanW, spanH, availW, availH, base: baseInsets, viewCap, selectedRelX: !narrow && selectedIdRef.value && layeredPositions.has(selectedIdRef.value) ? layeredPositions.get(selectedIdRef.value)!.x - minX : null, overlayRight: Math.max(0, props.overlayRight || 0), canvasWidth: canvasW })
     layeredInsets = fitted.insets

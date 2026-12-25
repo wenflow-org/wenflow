@@ -93,6 +93,32 @@ describe('buildJudgeContext：把课堂口径喂给裁判', () => {
     });
     expect(ctx?.material!.length).toBeLessThanOrEqual(4000);
   });
+
+  /**
+   * 2026-12-23 用户走查：验收判据（truthCard.criteria）从学员可见的 acceptanceCriteria 移出后，
+   * 判分不能因此失去本课口径——它改由 taskIntent.kcCriteria 进 ctx.criteria。
+   */
+  it('内部判分判据走 taskIntent.kcCriteria，进 ctx.criteria 而不混进材料', () => {
+    const ctx = buildJudgeContext({
+      sessionArtifacts: {
+        pathBackgroundContext: {
+          taskIntent: {
+            taskDescription: '对照四组响应头判断浏览器这次发不发请求。',
+            kcCriteria: [
+              { id: 'kc-1a.c1', text: '能由 max-age 与响应/访问时刻算出本地副本的当前年龄' },
+              { id: 'kc-1b.c1', text: '能指出条件请求头来自本地副本的 ETag 与 Last-Modified' },
+            ],
+          },
+        },
+      },
+    });
+    expect(ctx?.criteria).toEqual([
+      '能由 max-age 与响应/访问时刻算出本地副本的当前年龄',
+      '能指出条件请求头来自本地副本的 ETag 与 Last-Modified',
+    ]);
+    expect(ctx?.material).toContain('对照四组响应头');
+    expect(ctx?.material).not.toContain('max-age');
+  });
 });
 
 describe('judgeShortAnswerByRubricModel：带上下文判定', () => {

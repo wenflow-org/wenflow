@@ -499,6 +499,24 @@ describe('P0-6 close 补证恢复：契约未达 + 终检不可用不再不可�
     expect(view.state.lastAdvance).toMatchObject({ from: 'close', to: 'transfer', reason: 'contract_repair' })
   })
 
+  it('2026-12-24：close 停在「缺口仍在」时指令要求接住继续练习并给题，不得让老师关门；无缺口且已道别过才提示别重复道别', () => {
+    const contract = contractOf({ coreKcs: [KCS[0], KCS[1]], minIndependentEvidence: 1 })
+    const dialogueClose = (evidence: LessonEvidence[]) => resolveLessonPhaseTurn(
+      closeState({ profile: 'dialogue', exploratory: true, phaseTurns: 2, totalTurns: 10, segments: SEGMENTS.slice(0, 2), segment: 2, contractRepairUsed: true }),
+      phaseContext({ contract, segments: SEGMENTS.slice(0, 2), teachingTurns: 10, exploratory: true, evidence }),
+    )!
+    // 缺口仍在（kc-2 没有独立证据）：补证机会已用尽、停在 close，此时「继续练习」必须能换来一道针对缺口的题
+    const gapOpen = dialogueClose([indepEvidence('kc-1', KCS[0].name)])
+    expect(gapOpen.state.phase).toBe('close')
+    expect(gapOpen.directive).toContain('继续练习')
+    expect(gapOpen.directive).toContain(KCS[1].name)
+    expect(gapOpen.directive).toContain('不得回')
+    // 缺口补上后：不再要求出题；已在收束阶段走过几轮 → 告诉模型道别已经说过
+    const metClosed = dialogueClose([indepEvidence('kc-1', KCS[0].name), indepEvidence('kc-2', KCS[1].name)])
+    expect(metClosed.state.phase).toBe('close')
+    expect(metClosed.directive).not.toContain('系统会把「继续练习」的请求原样转给你')
+    expect(metClosed.directive).toContain('道别/收尾的话已经说过')
+  })
   it('contractGapDirective：非检查阶段保留缺口提醒但不硬塞「本轮必须出题」；检查阶段保留完整出题指令', () => {
     const contract = contractOf()
     const previousReport = {

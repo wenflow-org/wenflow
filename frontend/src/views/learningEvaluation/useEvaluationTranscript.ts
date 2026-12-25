@@ -3,6 +3,7 @@
  */
 import { computed, nextTick, ref, type ComputedRef, type Ref } from 'vue';
 import { aiTeachingAPI, type SessionDetail, type WrapupArtifact } from '@/api/aiTeaching';
+import { countBoardUpdates } from './transcriptBoards';
 
 export interface TranscriptCheckpoint {
   checkpointId?: string;
@@ -275,15 +276,14 @@ export function useEvaluationTranscript(options: {
      「47 条消息 / 展开更早的 54 条」这种总数小于分项的自相矛盾。现在两边都读 transcriptEntries，
      卡头也就是这一条时间线的总条数。 */
   const transcriptTotalCount = computed(() => transcriptEntries.value.length);
-  /** 回看卡头的两个真实读数：白板只在版本变化时计一次（transcriptEntries 已去重），
+  /** 回看卡头的两个真实读数：白板更新 = 回看里出现的不同白板版本数（transcriptBoards.countBoardUpdates；
+      按 boardRevision 去重，缺省按 spec 内容）。
+      2026-12-24 走查：旧实现数「有任一未作废 figure 或 diagram 的消息」——把普通教学配图（matrix 等非白板图）
+      也数成白板更新，且与转录里逐条挂的「白板更新」标签两套口径（3-2 卡头 2 次 / 展开 8 个标签）。
       小测按时间线里的回放卡计。不用消息总数去凑。 */
-  const transcriptBoardCount = computed(() => transcriptEntries.value.filter((entry) => (
-    entry.kind === 'message'
-    && (
-      (entry.message.figures?.some((f) => !f.supersededBy) || false)
-      || (entry.message.diagrams?.length || 0) > 0
-    )
-  )).length);
+  const transcriptBoardCount = computed(() => countBoardUpdates(
+    transcriptEntries.value.flatMap((entry) => (entry.kind === 'message' ? (entry.message.figures || []) : [])),
+  ));
   const transcriptCheckpointCount = computed(() => transcriptEntries.value.filter((entry) => entry.kind === 'checkpoint').length);
   /** 本节终版知识白板：倒序取最后一次更新的板书/视觉画布，置顶到课后总结卡里帮助 1 秒回忆整课结构 */
   const finalBoardFigure = computed(() => {

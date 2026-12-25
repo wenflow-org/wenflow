@@ -36,18 +36,37 @@ function parseSegments(material: string): OpeningSegment[] {
 }
 
 /** 只取跨段不同、长度不超过图内上限的原话；各段都相同的开场句（如「甲：我昨天…」）不重复占帧。 */
+/**
+ * 材料原话压进单帧上限：按 Unicode 码点截断到 MAX_ITEM（含末尾省略号），不把略长的真实材料整行丢掉。
+ * 2026-12-24 走查：旧实现 `line.length > MAX_ITEM` 直接 continue，长句材料三段全空，
+ * 重建出「材料速览：记录A / 记录B」空卡——不是材料没有内容，是过滤规则把内容静默删空了。
+ */
+function clipMaterialItem(line: string): string {
+  const chars = Array.from(line);
+  if (chars.length <= MAX_ITEM) return line;
+  return chars.slice(0, MAX_ITEM - 1).join('').trimEnd() + '…';
+}
+
 function pickItems(segments: OpeningSegment[]): string[][] {
   const counts = new Map<string, number>();
   for (const seg of segments) {
     for (const line of new Set(seg.lines)) counts.set(line, (counts.get(line) || 0) + 1);
   }
   return segments.map((seg) => {
+    const candidates = seg.lines.filter((line, index) => (
+      line.trim().length > 0
+      && (counts.get(line) || 0) < segments.length
+      && seg.lines.indexOf(line) === index
+    ));
+    // 先取无需截断的短句（原话完整、信息不丢），再取需截断的长句；两组内部保持材料原顺序。
+    const shortLines = candidates.filter((line) => Array.from(line).length <= MAX_ITEM);
+    const longLines = candidates.filter((line) => Array.from(line).length > MAX_ITEM);
     const picked: string[] = [];
-    for (const line of seg.lines) {
+    for (const line of [...shortLines, ...longLines]) {
       if (picked.length >= 2) break;
-      if ((counts.get(line) || 0) >= segments.length) continue;
-      if (line.length > MAX_ITEM || picked.includes(line)) continue;
-      picked.push(line);
+      const clipped = clipMaterialItem(line);
+      if (!clipped || picked.includes(clipped)) continue;
+      picked.push(clipped);
     }
     return picked;
   });
@@ -58,6 +77,8 @@ export function buildOpeningMaterialFigure(material: string): NonNullable<Teachi
   const segments = parseSegments(material);
   if (segments.length < 2) return null;
   const items = pickItems(segments);
+  // 整段过滤后没有任何可摆的原话（全相同/全空）→ 不渲染空壳 state-strip。
+  if (!items.some((list) => list.length > 0)) return null;
   const labels = segments.map((seg) => seg.label);
   const title = `材料速览：${labels.join(' / ')}`.slice(0, 42);
   return {
