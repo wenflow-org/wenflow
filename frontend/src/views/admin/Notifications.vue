@@ -690,6 +690,7 @@ void reload()
    宿主 .oh-host 自身是 overflow:auto，子页改为按内容增高后由它承接滚动，
    列表回归「一条不落、滚一遍看完」的阅读形态。 */
 .nt-embedded { flex: 0 0 auto; height: auto; overflow: visible; }
+.nt-embedded .mk-card--fill { min-height: 460px; }
 /* 筛选行本体走共享 .mk-filter（2026-10-26：本页原私有的 .nt-filter 只差 gap 10 vs 8，
    两份 flex 声明没必要并存）；这里只保留本页特有的「定向用户」片段与已读率行。 */
 /* 「仅未读」开关：布尔开关不是维度筛选，与胶囊并列但不套下拉。
