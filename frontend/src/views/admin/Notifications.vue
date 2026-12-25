@@ -690,7 +690,6 @@ void reload()
    宿主 .oh-host 自身是 overflow:auto，子页改为按内容增高后由它承接滚动，
    列表回归「一条不落、滚一遍看完」的阅读形态。 */
 .nt-embedded { flex: 0 0 auto; height: auto; overflow: visible; }
-.nt-embedded .mk-card--fill { min-height: 460px; }
 /* 筛选行本体走共享 .mk-filter（2026-10-26：本页原私有的 .nt-filter 只差 gap 10 vs 8，
    两份 flex 声明没必要并存）；这里只保留本页特有的「定向用户」片段与已读率行。 */
 /* 「仅未读」开关：布尔开关不是维度筛选，与胶囊并列但不套下拉。
@@ -709,7 +708,7 @@ void reload()
    选择器带上 .nt-embedded 前缀是必要的一步：全局 `.mk-card--fill > .mk-table-scroll`
    （fill 布局契约，含 flex:1 + overflow-y:auto）特异性高于单个 .nt-list，只在后面写
    .nt-list 压不住它。 */
-.nt-embedded .mk-card--fill,
+.nt-embedded .mk-card--fill { flex: 0 0 auto; min-height: min(520px, calc(100vh - 210px)); overflow: visible; }
 .nt-embedded .mk-card--fill > .mk-table-scroll { flex: 0 0 auto; min-height: 0; overflow: visible; }
 .nt-embedded .mk-card--fill > .mk-table-scroll {
   padding-bottom: var(--mk-space-4);
