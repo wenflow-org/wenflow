@@ -43,7 +43,7 @@
             <span>共 {{ total }} 条</span>
             <span class="nt-stats__sep" aria-hidden="true">·</span>
             <span>未读 {{ unreadTotal }}</span>
-            <template v-if="total > 0">
+            <template v-if="total > 0 && !unreadOnly">
               <span class="nt-stats__sep" aria-hidden="true">·</span>
               <!-- 口径（只反映类型/未读筛选，关键词只过滤本页明细、不参与此比例）在 title；
                    条与分数都去掉——同一批数说了三遍，0% 时占比条只剩一条空槽像坏了（2026-11-02） -->
