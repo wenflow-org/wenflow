@@ -9,10 +9,10 @@
     <div class="learn__title">
       <strong>{{ taskTitle || '课堂' }}</strong>
       <small>
-        <!-- R15：真实任务预计时长（subtasks.estimatedMinutes 单源，缺失不显示）；放在最前，窄屏截断时仍可读 -->
+        <!-- R15：真实任务预计时长与课节进度放在最前，窄屏路径名截断时仍完整保留课节序号 -->
         <span v-if="estimatedMinutes" class="learn__duration">预计学习时长 {{ estimatedMinutes }} 分钟</span>
-        <span v-if="pathName" class="learn__pathname"><template v-if="estimatedMinutes"> · </template>{{ pathName }}<template v-if="stageProgress"> · </template></span>
-        <template v-if="stageProgress">第 {{ stageProgress.index }} / {{ stageProgress.total }} 节</template>
+        <span v-if="stageProgress" class="learn__stage-progress"><template v-if="estimatedMinutes"> · </template>第 {{ stageProgress.index }} / {{ stageProgress.total }} 节</span>
+        <span v-if="pathName" class="learn__pathname"><template v-if="estimatedMinutes || stageProgress"> · </template>{{ pathName }}</span>
       </small>
     </div>
     <div class="learn__head-right">
