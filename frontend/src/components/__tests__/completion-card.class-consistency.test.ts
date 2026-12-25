@@ -82,18 +82,28 @@ describe('CompletionCard 评价页 LLM-CLASS-02/03 同源回归', () => {
     expect(listText).toContain('你独立判出 A 的 id 类型不符');
   });
 
-  it('下一步建议展示层去掉「待验证：」内部词，保留补全后的完整收尾问句；后端 actionPlan 事实不动', () => {
+  /**
+   * 2026-12-23 用户走查：老师收尾那句「还有哪处想接着追问？」过去被确定性写进
+   * 课后行动第一条（「待验证：…」），读起来像一件布置下来的作业。现在
+   * ① 后端写进 summary.openQuestion；② 前端把它单独成一段；③ 旧数据里的
+   * 「待验证：」条目也从 actionPlan 里挪走，不占「课后行动」的位。
+   */
+  it('未答末问单独成段，不再冒充「课后行动」第一条；后端 actionPlan 事实不动', () => {
     const wrapper = mountReconciledCard();
     const planItems = wrapper.findAll('#sec-next .ordered-list li').map((li) => li.text());
-    expect(planItems[0]).toBe(FULL_CLOSING_QUESTION);
-    expect(planItems[0]).not.toContain('待验证');
-    expect(planItems[0]).not.toBe('待验证：或者还有哪块想接着问？');
-    expect(planItems).toHaveLength(3);
+    expect(planItems[0]).toBe('下节课开场先判这个现场：function f<T extends { length: number }>(v: T) {} 里传 { length: 3 } 和 { size: 3 }，哪个能过、为什么。');
+    expect(planItems.join(' ')).not.toContain('待验证');
+    expect(planItems.join(' ')).not.toContain(FULL_CLOSING_QUESTION);
+    expect(planItems).toHaveLength(2);
+    const openq = wrapper.find('#sec-open-question');
+    expect(openq.exists()).toBe(true);
+    expect(openq.text()).toContain(FULL_CLOSING_QUESTION);
+    expect(openq.text()).not.toContain('待验证');
     // 后端/审计事实保留：传入的 wrapup.summary.actionPlan 原文没被改
     expect(reconciledWrapup().summary.actionPlan?.[0]).toBe(`待验证：${FULL_CLOSING_QUESTION}`);
   });
 
-  it('所有 actionPlan 项的「待验证：」前缀都在展示层剥掉（含 markdown 粗体前缀），问题正文保留', () => {
+  it('旧数据的「待验证：」条目不再留在 actionPlan，改由未答末问段承接', () => {
     const wrapup = reconciledWrapup();
     wrapup.summary.actionPlan = [
       '待验证：P(A|B) 和 P(B|A) 为什么不是同一个数？',
@@ -105,9 +115,12 @@ describe('CompletionCard 评价页 LLM-CLASS-02/03 同源回归', () => {
       global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, MarkdownRenderer: { props: ['content'], template: '<div class="md-stub">{{ content }}</div>' }, TeachingFigure: { template: '<div />' } } },
     });
     const planItems = wrapper.findAll('#sec-next .ordered-list li').map((li) => li.text());
-    expect(planItems[0]).toBe('P(A|B) 和 P(B|A) 为什么不是同一个数？');
-    expect(planItems[1]).toBe('这节课最让你意外的是哪一步？');
-    expect(planItems[2]).toBe('下节课先自己推导一次贝叶斯公式。');
+    expect(planItems).toEqual(['下节课先自己推导一次贝叶斯公式。']);
     expect(planItems.join(' ')).not.toContain('待验证');
+    const openq = wrapper.find('#sec-open-question');
+    expect(openq.exists()).toBe(true);
+    expect(openq.text()).toContain('P(A|B) 和 P(B|A) 为什么不是同一个数？');
+    expect(openq.text()).not.toContain('待验证');
+    expect(wrapper.findAll('#sec-open-question')).toHaveLength(1);
   });
 });

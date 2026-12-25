@@ -147,13 +147,35 @@ const dockStyle = ref<Record<string, string>>({});
 /** 2026-12-22 用户 PC 走查：FAB 原先 bottom:22 会悬在课堂面板底边以下（宽屏看起来掉在面板外）。
  *  桌面档按 .tutor 面板底边对齐（面板底边往上 14px），不再依赖固定视口值；≤1100 仍走原响应式规则。 */
 const fabStyle = ref<Record<string, string>>({});
+/**
+ * FAB 位置：默认贴课堂面板底边（2026-12-22 PC 走查），但**不能压在输入区控件上**。
+ * 2026-12-23 用户走查实测：1280 档内联 bottom:50 正好扣住发送键（1280 命中面积 640px²），
+ * 收束态更糟——绿色条尾的「继续练习」被整颗球盖住。只加 CSS 没用，因为桌面档是内联
+ * 样式，必须在这里把「被挡元素的顶边」也算进去：谁高就抬到谁上面。
+ */
 function placePeerFab() {
   if (typeof window === 'undefined') return;
   if (window.innerWidth <= 1100) { fabStyle.value = {}; return; }
   const tutor = document.querySelector('.tutor') as HTMLElement | null;
   const rect = tutor?.getBoundingClientRect();
   if (!rect || !rect.height) { fabStyle.value = {}; return; }
-  const bottom = Math.max(22, Math.round(window.innerHeight - rect.bottom) + 14);
+  let bottom = Math.max(22, Math.round(window.innerHeight - rect.bottom) + 14);
+  // 只在**真的会压住**控件时才抬：先按面板底边算一次落位，命中了才抬到该控件上方。
+  // 无条件抬会把球顶到消息区中间（1440 档实测高出一百多像素，看着像飘在半空）。
+  const fab = document.querySelector('.peerfab') as HTMLElement | null;
+  const fabHeight = fab?.getBoundingClientRect().height || 52;
+  for (let guard = 0; guard < 3; guard += 1) {
+    const top = window.innerHeight - bottom - fabHeight;
+    // 只认真正会被点到的控件：整条 composer 是通栏容器，按它算会把球顶到消息区中间
+    const blocked = ['.composer__send', '.composer__textarea', '.ready']
+      .map((sel) => document.querySelector(sel)?.getBoundingClientRect())
+      .filter((box): box is DOMRect => !!box && Number.isFinite(box.top))
+      .filter((box) => top + fabHeight > box.top + 2 && top < box.bottom - 2);
+    if (!blocked.length) break;
+    const nextBottom = Math.round(window.innerHeight - Math.min(...blocked.map((box) => box.top))) + 12;
+    if (nextBottom <= bottom) break;
+    bottom = nextBottom;
+  }
   fabStyle.value = { bottom: `${bottom}px` };
 }
 let measureRaf = 0;
@@ -186,6 +208,12 @@ watch(() => props.peerOpen, (open) => {
   if (!open) { dockStyle.value = {}; return; }
   void nextTick(() => { placePeerDock(); schedulePlacePeerDock(); });
 }, { immediate: true });
+/* 收束条/小测卡/门禁卡是后出现的：它们一出现就改变了 FAB 下方可用的空间，
+   只在 resize/scroll 里量会漏掉这一帧（2026-12-23 实测：收束条出来后球还停在原位压住按钮）。 */
+watch(
+  () => [props.readyActive, props.checkpointActive, props.settleActive, props.completed] as const,
+  () => { void nextTick(() => schedulePlacePeerDock()); },
+);
 onMounted(() => {
   window.addEventListener('resize', placePeerFab);
   window.addEventListener('resize', schedulePlacePeerDock);

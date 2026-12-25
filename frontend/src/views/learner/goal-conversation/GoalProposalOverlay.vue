@@ -114,9 +114,14 @@
            「回看已确认的方案」整颗删除：用户 1 秒前刚在预览弹窗点过「确认，生成我的路径」，
            不需要在同一个动作后立刻回看一遍刚确认过的东西。 -->
       <div class="proposal__final">
-        <button type="button" class="btn-ghost" @click="proposalDismissed = true; proposalReviewRequested = false">留在本页</button>
-        <button type="button" class="btn-primary" @click="goPaths">查看我的路径</button>
+        <button type="button" class="btn-ghost" @click="cancelAutoEnter(); proposalDismissed = true; proposalReviewRequested = false">留在本页</button>
+        <button type="button" class="btn-primary" @click="cancelAutoEnter(); goPaths()">查看我的路径</button>
       </div>
+      <!-- 2026-12-23 用户走查：路径就绪后自动进路径页（倒计时可取消），
+           不再让学员自己找入口。 -->
+      <p v-if="autoEnterCountdown > 0" class="proposal__auto-note" role="status">
+        {{ autoEnterCountdown }} 秒后自动进入你的学习路径（点「留在本页」可取消）
+      </p>
       <!-- 返回方案：只在方案还在（stage=proposing）时给，退到预览卡；无路可回时不给。
            降为底部次级动作（原来挤在动作行里会打破 35/65 两栏版式） -->
       <button v-if="live.stage === 'proposing' && live.proposal" type="button" class="proposal__stop" @click="phase = 'preview'; proposalReviewRequested = false">返回方案</button>
@@ -153,6 +158,9 @@ const props = defineProps<{
   proposalSnapshot: GoalProposal | null;
   genWaitText: string;
   doneGenNote: string;
+  /** 自动进入路径的剩余秒数（0 = 不自动跳） */
+  autoEnterCountdown: number;
+  cancelAutoEnter: () => void;
   onOverlayBackdrop: () => void;
   dismissProposalX: () => void;
   doConfirm: () => void;

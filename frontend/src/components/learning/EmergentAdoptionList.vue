@@ -27,7 +27,11 @@ function kindLabel(kind: string): string {
   return KIND_LABEL[kind] || kind || '';
 }
 
-/** R20：claim 来自模型/学习者原话，偶有 **加粗** 标记；该列表按纯文本展示，不把星号原样露给学员。 */
+/**
+ * R20：claim / quote 来自模型或学习者原话，常带 **加粗** 标记；该列表按纯文本展示，
+ * 不把星号原样露给学员。2026-12-24 真人走查：引用（老师原话）同样漏了星号，
+ * 「快系统/慢系统」那句在课后补充发现里直接带 ** 显示——引用是证据原文，只收标记不改词。
+ */
 function plainClaim(text: string): string {
   return String(text || '').replace(/\*\*([^*]+)\*\*/g, '$1');
 }
@@ -68,7 +72,7 @@ function anchorText(item: AdoptableEmergentCandidate): string {
           <span class="eac-tag eac-tag--pending">待验证</span>
         </label>
         <p v-if="item.claim" class="eac-item__claim">{{ plainClaim(item.claim) }}</p>
-        <blockquote v-if="item.quote" class="eac-item__quote">“{{ item.quote }}”</blockquote>
+        <blockquote v-if="item.quote" class="eac-item__quote">“{{ plainClaim(item.quote) }}”</blockquote>
         <p class="eac-item__meta">
           <span v-if="kindLabel(item.kind)" class="eac-tag">{{ kindLabel(item.kind) }}</span>
           <span class="eac-item__anchor" :class="{ 'is-loose': !item.anchorNodeId }">{{ anchorText(item) }}</span>

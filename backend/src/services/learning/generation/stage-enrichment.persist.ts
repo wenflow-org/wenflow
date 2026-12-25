@@ -78,6 +78,7 @@ import {
 } from './run-lifecycle';
 import { listEmptyMilestoneIds } from './retry-policy';
 import { buildStageMutationScope } from './stage-enrichment';
+import { resolveTaskCognitiveLoad } from './task-cognitive-load';
 
 interface StagePersistTask {
   taskKey?: string;
@@ -86,6 +87,8 @@ interface StagePersistTask {
   type?: string | null;
   estimatedMinutes?: number | null;
   acceptanceHint?: string | null;
+  /** 内部判分判据（truthCard.criteria，不给学员看）：随任务落 aiPromptTemplate.kcCriteria.byTask */
+  kcCriteria?: Array<{ id: string; text: string }>;
   linkedConcept?: string | null;
   knowledgeType?: string | null;
   cognitiveLevel?: string | null;
@@ -160,6 +163,8 @@ interface StageEnrichmentContext {
   misconceptionHintsByTask: Record<string, unknown[]>;
   adjustabilityByTask: Record<string, 'core' | 'flexible'>;
   materialPayloadByTask: Record<string, string>;
+  /** 内部判分判据 sidecar：taskId → truthCard.criteria（不写进 subtasks.acceptanceCriteria） */
+  kcCriteriaByTask: Record<string, Array<{ id: string; text: string }>>;
   canonicalConceptIdsByName: Map<string, string>;
   taskConceptMap: TaskConceptMapLike;
   analysis: unknown;
@@ -289,7 +294,7 @@ export function buildStageDesignSuccessGeneration(
 
 export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Promise<void> {
     const typedCtx = ctx as unknown as StageEnrichmentContext;
-    const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, triggerSource, ctxState, preservedKcAnnotation, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis } = typedCtx;
+    const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, triggerSource, ctxState, preservedKcAnnotation, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, kcCriteriaByTask, canonicalConceptIdsByName, taskConceptMap, analysis } = typedCtx;
     const stageDesignsToWrite = mergeStageDesignSnapshots({
       progressive,
       appendOnly,
@@ -306,6 +311,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
       for (const key of Object.keys(materialRefsByTask)) delete materialRefsByTask[key];
       for (const key of Object.keys(misconceptionHintsByTask)) delete misconceptionHintsByTask[key];
       for (const key of Object.keys(materialPayloadByTask)) delete materialPayloadByTask[key];
+      for (const key of Object.keys(kcCriteriaByTask)) delete kcCriteriaByTask[key];
       for (const key of Object.keys(adjustabilityByTask)) delete adjustabilityByTask[key];
       subtaskIdByTaskKey.clear();
       await assertGenerationRunFence(tx, pathId, runId);
@@ -376,6 +382,17 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
           if (typeof materialPayload === 'string' && materialPayload.trim()) {
             materialPayloadByTask[subtaskId] = materialPayload.trim().slice(0, 6000);
           }
+          // 任务 → 内部判分判据（2026-12-23）：truthCard.criteria 只给课堂锚与简答裁判，
+          // 不进 acceptanceCriteria（那条会原样出现在路径页「学完本节」，等于课前给答案）。
+          if (Array.isArray(taskData.kcCriteria) && taskData.kcCriteria.length) {
+            kcCriteriaByTask[subtaskId] = taskData.kcCriteria
+              .map((criterion) => ({
+                id: String(criterion?.id || '').trim(),
+                text: String(criterion?.text || '').trim(),
+              }))
+              .filter((criterion) => criterion.text)
+              .slice(0, 8);
+          }
           // 任务 → 迷思预判（课前注入半条链）：规范化后按 subtaskId 落进 aiPromptTemplate.misconceptionHints.byTask
           const anticipatedMisconceptions = taskData.anticipatedMisconceptions;
           if (Array.isArray(anticipatedMisconceptions) && anticipatedMisconceptions.length) {
@@ -403,6 +420,14 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
               replaced: [...new Set([...taskTitle.replaced, ...taskDescription.replaced])],
             });
           }
+          // 认知负荷（2026-12-23）：此前这一列只有 schema 默认 'medium'，写入侧从不赋值，
+          // 全部任务恒为 medium，下游按负荷排课/降级等于没有输入。这里用生成期已有的
+          // Bloom 层级 × 知识类型 × 单课分钟确定性推导；无任何信号时保持 null（走列默认）。
+          const cognitiveLoad = resolveTaskCognitiveLoad({
+            cognitiveLevel: taskData.cognitiveLevel,
+            knowledgeType: taskData.knowledgeType,
+            estimatedMinutes: taskData.estimatedMinutes,
+          });
           await tx.subtasks.create({
             data: {
               id: subtaskId,
@@ -412,6 +437,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
               description: taskDescription.text,
               taskType: normalizePathTaskType(taskData.type),
               estimatedMinutes: taskData.estimatedMinutes || 30,
+              ...(cognitiveLoad ? { cognitiveLoad } : {}),
               acceptanceCriteria: taskData.acceptanceHint || '',
               coreConcept: resolvedConcept.linkedConceptName || null,
               linkedConceptId: resolvedConcept.linkedConceptId || null,
@@ -727,6 +753,22 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
                           ...materialPayloadByTask,
                         }
                       : materialPayloadByTask,
+                  },
+                }
+              : {}),
+            ...(Object.keys(kcCriteriaByTask).length
+              ? {
+                  // 内部判分判据 sidecar（2026-12-23）：truthCard.criteria 的落点。
+                  // 合并语义与 taskMaterials 相同（append/progressive 保留旧任务）。
+                  // 只有课堂锚与简答裁判读它，路径页/学员侧永远不展示。
+                  kcCriteria: {
+                    ...(parsedTemplate?.kcCriteria && typeof parsedTemplate.kcCriteria === 'object' ? parsedTemplate.kcCriteria : {}),
+                    byTask: (appendOnly || progressive)
+                      ? {
+                          ...existingByTask(parsedTemplate?.kcCriteria),
+                          ...kcCriteriaByTask,
+                        }
+                      : kcCriteriaByTask,
                   },
                 }
               : {}),

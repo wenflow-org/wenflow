@@ -29,6 +29,7 @@ import { pickPeerStrategy, collectPeerHistory, ensureConfusionMaterialOnScreen }
 import { generateTeachingVisual, detectExerciseLeakInReply } from './teaching-visual.service';
 
 import { emitEarlyReplyDelta } from './teaching-stream-emit';
+import { emitTeachingTurnProgress } from './teaching-turn-engine.progress';
 import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
 import type { TeachingReplyGuardParams } from './teaching-turn-reply-guards';
@@ -117,6 +118,8 @@ export async function evaluateTurnPostSkill(ctx: Record<string, unknown>): Promi
     // 已判分的终检题：回复守卫据此核对模型解释里的答案指认是否与答案键一致（P0-1）
     exitTicketForVerdict: exitTicketTurn.graded ? exitTicketTurn.state : null,
   })) ?? rawTeachingOutput;
+  // 进度事件：模型已返回，进入护栏/评估收口阶段（不影响业务结果）。
+  emitTeachingTurnProgress('guarding');
   const evaluation = await evaluateTeachingTurn({
     rawTeachingOutput,
     context,
@@ -176,6 +179,8 @@ export async function evaluateTurnPostSkill(ctx: Record<string, unknown>): Promi
   let peerRuntimeEnvelope: unknown = null;
 
   if (peerTriggered) {
+    // 伴学调用在早发之后，最长数秒：先给前端一条阶段提示（无内容/不阻塞）。
+    emitTeachingTurnProgress('peer');
     // P2-11 修复（审计 §2.2）：伴学历史主路径此前从不转发——引擎 peerInput 无 peerHistory，
     // 伴学每次触发都看不到自己说过什么，规则 11「连续 3 问无进展即收手」的 3 问预算不可达
     // （DB：4879 条中 userPayload 含【此前伴学对话】0 条）。与聊天路径（teaching-session-ops 的
@@ -404,6 +409,7 @@ export async function evaluateTurnPostSkill(ctx: Record<string, unknown>): Promi
   // D2：把本轮 evaluation（lessonEvidence/dialogueEvidence）与 teachingTurns 一并交给板书管线，
   // typed knowledge-canvas 据此做证据驱动 patch（无新证据 → keep；不调 LLM、不读 LLM 文本）。
   const visualsCtx: Record<string, unknown> = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, boardForTurn, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn, evaluation, teachingTurns };
+  emitTeachingTurnProgress('board');
   await applyTurnVisualsPipeline(visualsCtx);
   ({ board, boardForTurn, assistantMessage, teachingOutput, effectiveTeachingOutput } = visualsCtx as unknown as {
     board: BoardState | null;

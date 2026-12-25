@@ -63,6 +63,7 @@ import {
   resolveTaskMaterialPayloadForTeaching,
   resolveTaskMisconceptionHints,
   resolveVerifiedFactsForTeaching,
+  resolveKcCriteriaForTeaching,
 } from './teaching-context-materials';
 import type {
   InteractionMetaRecord,
@@ -583,6 +584,9 @@ async function buildTeachingScenarioContextImpl(
       description: task.description || null,
       acceptanceCriteria: task.acceptanceCriteria || null,
     },
+    /* 内部判分判据（2026-12-23）：truthCard.criteria 已从学员可见的
+       acceptanceCriteria 移出，改从这里下发，供简答裁判按本课判据判定。 */
+    taskKcCriteria: resolveKcCriteriaForTeaching(path.aiPromptTemplate, task.id),
     // 2026-11-25 去时间化：任务分钟不再进课堂契约。它是生成期的估算，不是学习者给的
     // 硬约束；带进课堂会让模型到点收束，把一场完整争论切成两半。
     // 课堂材料本体（2026-11-18）：与 description 分离；缺失时退回旧行为（按 description 组织）

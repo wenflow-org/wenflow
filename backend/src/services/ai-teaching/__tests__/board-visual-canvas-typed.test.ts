@@ -273,7 +273,9 @@ describe('D1 生成：typed -> 确定性 svg/facts（正常路径）', () => {
     expect(facts.layers.misconception).toBe(true);
     const html = String(res.figure.spec.html ?? '');
     expect(html).toContain('努力一定成功');
-    expect(html).toContain('误解 mis-1');
+    // 2026-12-24：带标签的误解节点上学员面；无标签的孤儿误解记账项（mis-1）只留在 facts，不进板书文本
+    expect(html).not.toContain('误解 mis-1');
+    expect(html).not.toContain('mis-1');
     expect(html).not.toContain('模型 html');
     expect(mockCallPrompt).toHaveBeenCalledTimes(1);
   });

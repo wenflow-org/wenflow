@@ -154,7 +154,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
   const {
     send, sendDirect, doSend, retryLast, requestStop,
     syncRevisionFromServer, reconcileFromServer,
-    streamingBubbleIndex, supplementSearching, supplementPublishedLabel,
+    streamingBubbleIndex, supplementSearching, turnStageHint, supplementPublishedLabel,
     pendingImages, imageInputEl, brokenImages, isImgBroken, markImgBroken,
     removePendingImage, pickImages, onPickImageFiles, onComposerPaste,
     clearInflight, readInflight, restoreInflightSend,
@@ -643,7 +643,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     /* 发送链路 */
     send, sendDirect, doSend, retryLast, requestStop,
     syncRevisionFromServer, reconcileFromServer,
-    streamingBubbleIndex, supplementSearching, supplementPublishedLabel,
+    streamingBubbleIndex, supplementSearching, turnStageHint, supplementPublishedLabel,
     pendingImages, imageInputEl, brokenImages, isImgBroken, markImgBroken,
     removePendingImage, pickImages, onPickImageFiles, onComposerPaste,
     clearInflight, readInflight, restoreInflightSend,

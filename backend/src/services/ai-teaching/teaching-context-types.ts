@@ -58,6 +58,8 @@ export interface TeachingScenarioContext {
     description: string | null;
     acceptanceCriteria: string | null;
   };
+  /** 本课内部判分判据（truthCard.criteria）：只给简答裁判，不向学员展示。 */
+  taskKcCriteria?: Array<{ id: string; text: string }> | null;
   /** 任务真实预计分钟（subtasks.estimatedMinutes）：仅作开场体量/「预计学习时长」投影，不进课堂契约。 */
   taskEstimatedMinutes?: number | null;
   /** 本节课最低必须完成集（lifecycle 建课契约，engine 每轮读取）。 */

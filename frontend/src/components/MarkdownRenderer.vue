@@ -59,8 +59,7 @@ hljs.registerAliases(['c++'], { languageName: 'cpp' });
 hljs.registerAliases(['txt', 'text'], { languageName: 'plaintext' });
 import DOMPurify from 'dompurify';
 import { buildAiContentSanitizeConfig } from '@/utils/sanitize-config';
-import { normalizePipeTables } from '@/utils/markdownTables';
-import { normalizeCjkBoldBoundary } from '@/utils/sanitize';
+import { normalizeAiMarkdown } from '@/utils/sanitize';
 import { normalizeMermaidLabels } from '@/utils/mermaidCode';
 import { useIsDark } from '@/composables/useIsDark';
 import { ensureMermaidConfig } from '@/utils/mermaidTheme';
@@ -164,7 +163,7 @@ async function rerenderForTheme() {
 }
 
 const renderedHtml = computed(() => {
-  const raw = md.render(normalizeCjkBoldBoundary(normalizePipeTables(props.content ?? '')));
+  const raw = md.render(normalizeAiMarkdown(props.content ?? ''));
   return sanitizeHtml(postProcessMermaid(raw));
 });
 

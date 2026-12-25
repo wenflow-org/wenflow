@@ -7,7 +7,7 @@
  * 转义后的可见文本（如 &lt;script&gt;）不算注入，字符串包含检查会误报。
  */
 import { describe, expect, it } from 'vitest';
-import { renderAiMessageHtml, renderAiMessageHtmlWithMermaid } from '../sanitize';
+import { normalizeLooseBoldMarkers, renderAiMessageHtml, renderAiMessageHtmlWithMermaid } from '../sanitize';
 
 function doc(html: string): Document {
   return new DOMParser().parseFromString(html, 'text/html');
@@ -130,5 +130,25 @@ describe('renderAiMessageHtml 功能存活', () => {
     expect(doc(out).body.textContent).not.toContain('**');
     const withMermaid = renderAiMessageHtmlWithMermaid('前面那**问题从「做什么」变成了「凭什么知道」。**接下来我们看例子。');
     expect(doc(withMermaid).querySelector('strong')?.textContent).toContain('凭什么知道');
+  });
+
+  /* 2026-12-23 用户走查：模型常在标记内侧打空格（`** 先比时间**`、`** 一样，就回 304**`），
+     整对星号原样漏给学员。规整只收内侧空白，不动代码块与其余 markdown。 */
+  it('加粗标记内侧有多余空白时收掉，字面星号不再上屏', () => {
+    for (const raw of ['** 先比时间** 再看这一组', '** 一样，就回 304**', '这里的 ** 注意 ** 是重点', '**要点：** 先看时间']) {
+      const out = renderAiMessageHtml(raw);
+      expect(doc(out).body.textContent, raw).not.toContain('**');
+      expect(doc(out).querySelector('strong'), raw).not.toBeNull();
+    }
+    // 纯文本里的单星号（非成对）保持原样，不误伤
+    expect(doc(renderAiMessageHtml('乘号写作 2 * 3，不构成加粗')).body.textContent).toContain('2 * 3');
+  });
+
+  it('规整不碰行内代码与代码块里的星号', () => {
+    const raw = '先看 `a ** b` 这个式子。\n\n```\nlet x = a ** 2\n\nlet y = c ** 3\n```';
+    const normalized = normalizeLooseBoldMarkers(raw);
+    expect(normalized).toContain('a ** b');
+    expect(normalized).toContain('a ** 2');
+    expect(normalized).toContain('c ** 3');
   });
 });

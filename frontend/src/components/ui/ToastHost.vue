@@ -71,7 +71,10 @@ const runAction = (item: ToastItem) => {
 .toast-host {
   position: fixed;
   /* + env(safe-area-inset-top)：刘海机动效区不吃掉卡片上沿；无名机型该值为 0 */
-  top: calc(20px + env(safe-area-inset-top, 0px));
+  /* + var(--wf-anb-h)：公告横幅吸顶占据顶部时，通知改从横幅下缘开始，
+     否则注册成功这类强制 toast 会整条压在公告标题上（2026-12-23 用户走查）。
+     变量由 AnnouncementBanner 量高后写入，无公告时为 0，行为与旧版一致。 */
+  top: calc(20px + var(--wf-anb-h, 0px) + env(safe-area-inset-top, 0px));
   right: 20px;
   /* 层级走全站 token（2026-10-06 审核）：原为硬编码 9999，脱离 --mk-z-* 词汇表；
      toast 应压在所有业务覆盖层之上、critical 兜底层之下。 */

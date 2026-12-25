@@ -38,8 +38,9 @@ describe('fix-quick 2026-12-19', () => {
     const toast = read('src/components/ui/ToastHost.vue')
     expect(toast).toContain('body.admin-route .toast-host {\n  top: calc(68px + env(safe-area-inset-top, 0px));\n}')
     expect(toast).toMatch(/@media \(max-width: 560px\) \{\n {2}body\.admin-route \.toast-host \{\n {4}top: auto;\n {4}bottom: calc\(20px \+ env\(safe-area-inset-bottom, 0px\)\);/);
-    // 基础规则保持原样（C 端仍 top 20）
-    expect(toast).toContain('top: calc(20px + env(safe-area-inset-top, 0px));')
+    // C 端基线仍是 top 20；2026-12-23 追加「公告横幅高度」偏移（横幅吸顶时通知别压住标题），
+    // 没有横幅时该变量为 0，落点与旧版完全一致。
+    expect(toast).toContain('top: calc(20px + var(--wf-anb-h, 0px) + env(safe-area-inset-top, 0px));')
   })
   it('REAL-C-LLM-03：.kp 宽度受阶段条内容列约束（基础档 + ≤900 覆盖档）', () => {
     const base = read('src/views/learner/learning/styles/V2LearningPage.part-01.css')

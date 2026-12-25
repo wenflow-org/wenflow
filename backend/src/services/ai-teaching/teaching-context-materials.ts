@@ -450,3 +450,37 @@ export function resolveVerifiedFactsForTeaching(
     .slice(0, 12);
   return facts.length ? facts : null;
 }
+
+/**
+ * 本课的内部判分判据（2026-12-23）：`kcCriteria.byTask[taskId]` = truthCard.criteria。
+ *
+ * 这些句子是判分细则、本身就带答案，所以**只在课堂判定侧使用**（简答裁判 / 课堂锚），
+ * 绝不进 subtasks.acceptanceCriteria——那条会原样出现在学员的路径页「学完本节」。
+ * 缺失时返回 null，课堂按无判据处理（与旧路径一致）。
+ */
+export function resolveKcCriteriaForTeaching(
+  aiPromptTemplate: string | null | undefined,
+  taskId: string | null | undefined,
+): Array<{ id: string; text: string }> | null {
+  if (!taskId) return null;
+  const parsed = parsePathPromptTemplate(aiPromptTemplate || null);
+  const container = parsed?.kcCriteria;
+  const byTask = container && typeof container === 'object' && !Array.isArray(container)
+    ? (container as Record<string, unknown>).byTask
+    : null;
+  const raw = byTask && typeof byTask === 'object' && !Array.isArray(byTask)
+    ? (byTask as Record<string, unknown>)[taskId]
+    : undefined;
+  if (!Array.isArray(raw)) return null;
+  const criteria = raw
+    .map((item: unknown) => {
+      const record = item && typeof item === 'object' ? item as Record<string, unknown> : {};
+      return {
+        id: String(record.id ?? '').trim(),
+        text: String(record.text ?? '').trim(),
+      };
+    })
+    .filter((item: { text: string }) => item.text)
+    .slice(0, 8);
+  return criteria.length ? criteria : null;
+}

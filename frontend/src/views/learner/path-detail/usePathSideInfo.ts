@@ -180,9 +180,17 @@ export function usePathSideInfo(deps: SideInfoDeps) {
     return typeof s === 'string' ? s : (s.title || s.summary || s.intent || '');
   });
 
-  /** 时间文案排版：生成值常见「每次25分钟」「每天1小时」，上屏补成「每次 25 分钟」。 */
+  /**
+   * 时间文案排版（2026-12-23 用户走查）：生成值常见「每次25分钟」「每天1小时」，
+   * 上屏补成「每次 25 分钟」。旧实现在单位后也补了一个空格，于是
+   * 「每天大概有 30 分钟时间」被写成「…30 分钟 时间」（数字与单位之间多出一个空格）。
+   * 只补「数字 ↔ 单位」这一侧，单位与后面的中文紧贴；再收掉中文之间的残留空格。
+   */
   function formatTimeCopy(raw: string): string {
-    return raw.replace(/(\d+)\s*(分钟|小时|天|周|个月)/g, ' $1 $2 ').replace(/\s+/g, ' ').trim();
+    return raw
+      .replace(/(\d)\s*(分钟|小时|天|周|个月)/g, '$1 $2')
+      .replace(/([\u4e00-\u9fa5])\s+(?=[\u4e00-\u9fa5])/g, '$1')
+      .trim();
   }
 
   const sceneRows = computed(() => {

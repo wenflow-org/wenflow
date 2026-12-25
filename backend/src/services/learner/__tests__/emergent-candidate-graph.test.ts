@@ -612,4 +612,24 @@ describe('A12 graph：NFKC 身份归一只用于 legacy id / anchorKc 精确映�
     expect(resolveEmergentCandidateAnchor({ anchorKc: '浮点数' }, nodes))
       .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
   });
+
+  it('2026-12-24：尾部括号别名/补充说明与端点分隔符归一——概念（别名）/概念(说明) 精确命中同一节点；双别名节点歧义仍返回 null', () => {
+    const single: EmergentCandidateAnchorNode[] = [{ id: 'n_precision', label: '浮点数精度（双精度误差）' }];
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '浮点数精度' }, single))
+      .toEqual({ anchorNodeId: 'n_precision', anchorNodeLabel: '浮点数精度（双精度误差）' });
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '「浮点数精度」(别名)。' }, single))
+      .toEqual({ anchorNodeId: 'n_precision', anchorNodeLabel: '浮点数精度（双精度误差）' });
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '浮点数精度 / ' }, single))
+      .toEqual({ anchorNodeId: 'n_precision', anchorNodeLabel: '浮点数精度（双精度误差）' });
+    // 同名但括号补充不同的两个节点 → 归一撞键，歧义保护不猜
+    const ambiguous: EmergentCandidateAnchorNode[] = [
+      { id: 'n_single', label: '浮点数精度（单精度）' },
+      { id: 'n_double', label: '浮点数精度（双精度）' },
+    ];
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '浮点数精度' }, ambiguous))
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
+    // 仍不做包含匹配：不同概念不得误命中
+    expect(resolveEmergentCandidateAnchor({ anchorKc: '浮点数' }, single))
+      .toEqual({ anchorNodeId: null, anchorNodeLabel: null });
+  });
 });

@@ -319,7 +319,7 @@ describe('axis-points：布局 / 点侧断言 / 渲染（三轴与两轴多 case
     expect(assertAxisPointSides(chipBad).issues.some((i) => i.code === 'chip-endpoint-mismatch')).toBe(true);
   });
 
-  it('渲染：点坐标按 side 落在 12% / 88%，含 chips、原话+turn；确定性且通过安全与几何审计', () => {
+  it('渲染：点坐标按 side 落在 12% / 88%，含 chips、消息锚定原话（不露内部回合号）；确定性且通过安全与几何审计', () => {
     const canvas = validated(axisCanvas());
     const html = renderKnowledgeCanvasSvg(canvas);
     expect(renderKnowledgeCanvasSvg(canvas)).toBe(html);
@@ -331,8 +331,8 @@ describe('axis-points：布局 / 点侧断言 / 渲染（三轴与两轴多 case
     expect(html).toContain('外在');
     expect(html).toContain('脑子太笨，连这点事都搞不定');
     expect(html).toContain('这次排班表没提前确认');
-    expect(html).toContain('T2');
-    expect(html).toContain('T4');
+    // 2026-12-24：回合号是内部排序字段，学员可见文本不再带「· T{n}」
+    expect(html).not.toMatch(/· T\d+/);
     expect(html).not.toContain('<script');
     expect(html).not.toContain('<input');
     expect(html).not.toContain('拖动');
@@ -901,7 +901,7 @@ describe('D2：patch 历史汇总（每回合/每课频控）与 D03/D05 结构�
       .toEqual({ type: 'keep', reason: 'turn-gap' });
   });
 
-  it('D03/D05：误解层 + 证据锚点原话在确定性结构渲染里可见（无来源不显示 ✓✕）', () => {
+  it('D03/D05：带标签的误解节点 + 消息锚定原话可见；无标签的孤儿误解、内部 id、回合号、事实卡引用不上学员面', () => {
     const canvas = validated({
       ...baseCanvas(),
       skeleton: { kind: 'case-grid', id: 'sk-mis', frozen: true },
@@ -914,15 +914,39 @@ describe('D2：patch 历史汇总（每回合/每课频控）与 D03/D05 结构�
       ],
     });
     const html = renderKnowledgeCanvasSvg(canvas);
-    expect(html).toContain('误解 m-1');
+    // 孤儿误解（misconceptions[].id 无对应节点 label）不渲染，学员面不再出现「误解 m-1」
+    expect(html).not.toContain('误解 m-1');
+    expect(html).not.toContain('data-misconception-id');
+    // 带标签的误解节点仍在：标题 + 状态
+    expect(html).toContain('懒=习得性无助');
     expect(html).toContain('已反驳');
-    expect(html).toContain('kc-1a.c3');
+    // 内部事实卡 id / 回合号不上学员面
+    expect(html).not.toContain('kc-1a.c3');
+    expect(html).not.toMatch(/· T\d+/);
+    // 消息锚定（messageId + quoteSha）的真实原话仍按引文呈现
     expect(html).toContain('有影响不等于有目的');
-    expect(html).toContain('T5');
     expect(html).toContain('对应知识点「归因」');
     expect(html).toContain('wf-kc__evidence-claim');
     expect(validateVisualCanvasHtml(html).ok).toBe(true);
     expect(auditVisualCanvasGeometry(html)).toEqual([]);
+  });
+
+  it('2026-12-24：lesson-evidence 锚点（有 evidenceId、无 messageId）的语义摘要是第三人称诊断，不在学员板书当引文；仍显示对应知识点', () => {
+    const canvas = validated({
+      ...baseCanvas(),
+      evidenceAnchors: [
+        { anchorId: 'ea:lesson-evidence:dialogue:kc-1a:6:0', role: 'quote', status: 'view-only', evidenceId: 'dialogue:kc-1a:6:0', turn: 6, kcId: 'kc-1a', kcName: '归因', quote: '学生给出三条同时成立的失效条件' },
+      ],
+    });
+    const html = renderKnowledgeCanvasSvg(canvas);
+    const visibleText = html.replace(/<style>[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ');
+    expect(html).toContain('对应知识点「归因」');
+    expect(html).toContain('wf-kc__evidence-claim');
+    expect(html).not.toContain('class="wf-kc__evidence-quote"');
+    expect(visibleText).not.toContain('学生给出三条同时成立的失效条件');
+    expect(visibleText).not.toContain('ea:lesson-evidence');
+    expect(visibleText).not.toMatch(/· T\d+/);
+    expect(visibleText).not.toContain('误解 m1');
   });
 });
 
@@ -983,7 +1007,9 @@ describe('D2 引擎接线：buildBoardEvidenceEventsFromLesson / typed board pat
     expect(patched!.figure!.facts!.patchSeq).toBe(board.figure!.facts!.patchSeq + 1);
     const anchor = patched!.figure!.facts!.evidenceAnchors.find((a) => a.evidenceId === 'dialogue:kc-1a:2:0');
     expect(anchor).toMatchObject({ role: 'quote', quote: '我觉得是这次排班表没提前确认', turn: 2 });
-    expect(patched!.figure!.maskedSpec.html).toContain('我觉得是这次排班表没提前确认');
+    // 语义摘要留在教师侧 facts；学员板书的证据区只显示对应知识点，不把摘要当引文（2026-12-24）
+    expect(patched!.figure!.maskedSpec.html).toContain('对应知识点「归因」');
+    expect(patched!.figure!.maskedSpec.html).not.toContain('我觉得是这次排班表没提前确认');
     expect(patched!.figure!.patchHistory).toHaveLength(1);
     expect(patched!.figure!.patchHistory![0]).toMatchObject({ eventId: 'lesson-evidence:dialogue:kc-1a:2:0', turnIndex: 2, kind: 'evidence' });
     expect(describeBoardForTeacher(patched)).toContain('我觉得是这次排班表没提前确认');
@@ -1076,7 +1102,8 @@ describe('D2 引擎接线：buildBoardEvidenceEventsFromLesson / typed board pat
     expect(nextBoard.revision).toBe(board.revision + 1);
     expect(nextBoard.figure?.facts?.patchSeq).toBe(board.figure!.facts!.patchSeq + 1);
     expect(nextBoard.figure?.facts?.evidenceAnchors.some((a) => a.evidenceId === 'dialogue:kc-1a:2:0' && a.role === 'quote')).toBe(true);
-    expect(nextBoard.figure?.maskedSpec.html).toContain('我觉得是这次排班表没提前确认');
+    expect(nextBoard.figure?.maskedSpec.html).toContain('对应知识点「归因」');
+    expect(nextBoard.figure?.maskedSpec.html).not.toContain('我觉得是这次排班表没提前确认');
     expect(nextBoard.figure?.patchHistory).toHaveLength(1);
     expect((ctx1.assistantMessage as { figures?: Array<{ boardRevision?: number }> }).figures?.[0]?.boardRevision).toBe(nextBoard.revision);
 

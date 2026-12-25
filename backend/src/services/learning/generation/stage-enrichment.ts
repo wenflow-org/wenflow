@@ -16,7 +16,7 @@ import { executeSkill } from '../../../skills';
 import { recordKcMappingDegradation } from './kc-mapping-degradation';
 import { runWithPathGenerationContext } from './generation-request-context';
 import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
-import { applyTruthCardAcceptanceToStageOutputs } from './truth-card-acceptance';
+import { applyTruthCardCriteriaToStageOutputs } from './truth-card-acceptance';
 import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import {
   applyGranularityBoundsToHints,
@@ -896,6 +896,8 @@ async function enrichLearningPathWithAndersonInner(
     // 任务级课堂材料本体（key = subtaskId；2026-11-18 方向四）：
     // description 只留 1-2 句简介，材料原文/题面/样本值放这里，由 Learn 课堂读取。
     const materialPayloadByTask: Record<string, string> = {};
+    /** 内部判分判据 sidecar（2026-12-23）：taskId → truthCard.criteria，不进学员可见验收。 */
+    const kcCriteriaByTask: Record<string, Array<{ id: string; text: string }>> = {};
 
     // 概念身份预解析（canonical，best-effort）：**必须在事务外**——SQLite 下事务持有写锁，
     // 事务内再写 concepts/aliases 会撞锁。设计：doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4
@@ -941,14 +943,15 @@ async function enrichLearningPathWithAndersonInner(
       });
     }
 
-    // P1：KC 映射产出 truthCard 后，把 truthCard.criteria 写回任务验收（旧路径无 truthCard 则不动）。
-    const truthCardAcceptance = applyTruthCardAcceptanceToStageOutputs(stageDesignOutputs, kcAnnotation);
-    if (truthCardAcceptance.tasksUpdated > 0) {
-      logger.info('[stage-enrichment] truthCard criteria 已写回任务验收', { pathId, ...truthCardAcceptance });
+    // P1：KC 映射产出 truthCard 后，把 criteria 挂到任务的**内部判分判据**（kcCriteria）。
+    // 2026-12-23：不再并进 acceptanceHint——那是路径页「学完本节」给学员看的，判据里带答案。
+    const truthCardCriteria = applyTruthCardCriteriaToStageOutputs(stageDesignOutputs, kcAnnotation);
+    if (truthCardCriteria.tasksUpdated > 0) {
+      logger.info('[stage-enrichment] truthCard criteria 已挂到内部判分判据', { pathId, ...truthCardCriteria });
     }
 
     ctxState.kcAnnotation = kcAnnotation;
-    await persistStageEnrichmentTx({ pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, existingStageTitles, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignerBaseInput, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, stageTaskSummaries, buildStageHints, triggerSource, startTime, inFlightStageItemIds, ctxState, preservedKcAnnotation, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis });
+    await persistStageEnrichmentTx({ pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, existingStageTitles, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignerBaseInput, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, stageTaskSummaries, buildStageHints, triggerSource, startTime, inFlightStageItemIds, ctxState, preservedKcAnnotation, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, kcCriteriaByTask, canonicalConceptIdsByName, taskConceptMap, analysis });
     designedTaskCount = ctxState.designedTaskCount;
     kcAnnotation = ctxState.kcAnnotation;
 

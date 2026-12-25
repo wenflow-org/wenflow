@@ -914,6 +914,51 @@ describe('lesson-phase 三课型矩阵（full / compact / dialogue）：阶段�
     expect(result.checkpointPhases).toEqual([]);
   });
 
+  it('2026-12-24 R22：dialogue transfer 满 2 轮但 depthCheckMet:false 仍停留并指令必须追问反例/失效条件；第 3 轮兜底进 close；已过闸则 2 轮正常推进', () => {
+    const contract = buildLessonContract({ taskKcs: [{ kcId: 'kc-1', name: '识别柠檬酸循环场所' }] } as unknown as TeachingScenarioContext);
+    const plain = { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false };
+    const passEvidence: LessonEvidence[] = [{
+      evidenceId: 'dialogue:kc-1:1:0', kcId: 'kc-1', kcName: '识别柠檬酸循环场所', kind: 'dialogue', source: 'dialogue-semantic',
+      firstAttempt: true, attempts: 1, independent: true, correct: true, at: '2026-12-24T00:00:00.000Z', turn: 1,
+    }];
+    const start = (evidence: LessonEvidence[]) => {
+      let v = resolveLessonPhaseTurn(null, baseContext({ dialogueMode: true, contract, evidence }))!;
+      let s = settle(v, plain);
+      for (let seg = 1; seg <= 3; seg += 1) {
+        v = resolveLessonPhaseTurn(s, baseContext({ dialogueMode: true, contract, evidence, teachingTurns: s.totalTurns }))!;
+        s = settle(v, { ...plain, segmentDone: true });
+      }
+      return resolveLessonPhaseTurn(s, baseContext({ dialogueMode: true, contract, evidence, teachingTurns: s.totalTurns }))!;
+    };
+    // 未过深度闸：第 1 个已答回合后（phaseTurns=1）仍 in transfer；满 2 轮也仍停留，且指令强制边界/反例追问
+    let view = start(passEvidence);
+    expect(view.state).toMatchObject({ profile: 'dialogue', phase: 'transfer' });
+    let state = settle(view, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, contract, evidence: passEvidence, teachingTurns: state.totalTurns }))!;
+    expect(view.state.phase).toBe('transfer');
+    expect(view.state.phaseTurns).toBe(1);
+    state = settle(view, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, contract, evidence: passEvidence, teachingTurns: state.totalTurns }))!;
+    expect(view.state.phase).toBe('transfer'); // 旧逻辑这里就滑过 transfer
+    expect(view.state.phaseTurns).toBe(2);
+    expect(view.directive).toContain('R22 深度闸未过');
+    expect(view.directive).toContain('反例');
+    expect(view.directive).toContain('禁止');
+    // 第 3 轮兜底：不再无限停留（死循环上限），进入 close
+    state = settle(view, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, contract, evidence: passEvidence, teachingTurns: state.totalTurns }))!;
+    expect(view.state.phase).toBe('close');
+    // 同 KC 已取得 depthChecked:true → 满 2 轮即按原节奏推进
+    const withDepth = passEvidence.map((item) => ({ ...item, depthChecked: true }));
+    view = start(withDepth);
+    state = settle(view, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, contract, evidence: withDepth, teachingTurns: state.totalTurns }))!;
+    expect(view.state.phase).toBe('transfer');
+    state = settle(view, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, contract, evidence: withDepth, teachingTurns: state.totalTurns }))!;
+    expect(view.state.phase).toBe('close');
+  });
+
   it('三种课型共用同一个 awaiting hold：close 满 3 轮仍 awaiting 压一轮，cap+1 放行', () => {
     for (let i = 0; i < 3; i += 1) {
       expect(completionHoldReason({ phase: 'close', phaseTurns: 3, awaitingLearnerResponse: true })).toBe('awaiting-learner');

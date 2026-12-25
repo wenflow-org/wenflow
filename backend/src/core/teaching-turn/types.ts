@@ -549,7 +549,7 @@ export interface TeachingTurnOutput {
      * normalizeKtEstimate 的黑名单丢弃（2026-10-22，见 KT_MODEL_NARRATION_RE）。
      */
     ktEstimate?: {
-      conceptMastery?: Array<{ conceptKey: string; kcId?: string; mastery: number; /** 2026-12-22：离散掌握判定（完成门只看 verdict；mastery 仅连续遥测）。 */ verdict?: 'pass' | 'partial' | 'fail'; evidence?: string; /** R22：边界/反例辨析闸（学生自己回答“什么条件下失效/直觉陷阱”） */ depthCheck?: { kind?: string; evidence?: string; passed?: boolean } }>;
+      conceptMastery?: Array<{ conceptKey: string; kcId?: string; mastery: number; /** 2026-12-22：离散掌握判定（完成门只看 verdict；mastery 仅连续遥测）。 */ verdict?: 'pass' | 'partial' | 'fail'; evidence?: string; /** 2026-12-24：这次 pass 是否是在无提示条件下独立答出（unaided|hinted|answer_revealed；缺省按旧数据 unaided 兼容）。 */ independence?: 'unaided' | 'hinted' | 'answer_revealed'; /** R22：边界/反例辨析闸（学生自己回答“什么条件下失效/直觉陷阱”） */ depthCheck?: { kind?: string; evidence?: string; passed?: boolean } }>;
       currentTaskDifficulty?: number;
       recommendation?: string;
     };

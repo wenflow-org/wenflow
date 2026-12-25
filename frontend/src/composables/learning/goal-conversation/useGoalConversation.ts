@@ -57,7 +57,7 @@ export function useGoalConversation() {
   );
   const chatScroll = useGoalChatScroll(live, proposal.proposalInviteVisible, viewport.syncVvh);
   const editing = useGoalMessageEditing(live);
-  const generation = useGoalGenerationTracking(live, recentGoalsUserId, proposal.phase);
+  const generation = useGoalGenerationTracking(live, recentGoalsUserId, proposal.phase, router, proposal.autoOpenDone);
   const { restoreGenTracking } = generation;
   const scenes = useGoalScenes();
   const recent = useGoalRecentGoals(live, route, router, recentGoalsUserId, generation, () => resetToEntry());
@@ -400,6 +400,8 @@ export function useGoalConversation() {
     formatMessage: editing.formatMessage,
     messageHtml: editing.messageHtml,
     doneGenNote: generation.doneGenNote,
+    autoEnterCountdown: generation.autoEnterCountdown,
+    cancelAutoEnter: generation.cancelAutoEnter,
     isGeneratingRecent: generation.isGeneratingRecent,
     displayScenes: scenes.displayScenes,
     shuffleScenes: scenes.shuffleScenes,

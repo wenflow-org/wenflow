@@ -123,7 +123,7 @@
         @remove-pending-image="removePendingImage" @go-evaluation="goEvaluation"
         @start-extension="startExtension" @back="goBack" @cancel-redirect="cancelEvaluationRedirect"
         @refresh-evidence="refreshEvidenceTruthTable"
-        :reply-label="replyLabel" :resume-banner-label="resumeBannerLabel" :supplement-searching="supplementSearching"
+        :reply-label="replyLabel" :resume-banner-label="resumeBannerLabel" :supplement-searching="supplementSearching" :turn-stage-hint="turnStageHint"
       />
       <LearningBoardRail
         :has-side-rail="hasSideRail"
@@ -281,7 +281,7 @@ const registerScrollEl = (el: unknown) => { scrollEl.value = el instanceof HTMLE
 
 
 /* ---------- 模板绑定：会话链路 ---------- */
-const { boot, retryBoot, toggleWebSupplement, send, sendDirect, retryLast, streamingBubbleIndex, supplementSearching,
+const { boot, retryBoot, toggleWebSupplement, send, sendDirect, retryLast, streamingBubbleIndex, supplementSearching, turnStageHint,
   registerPeerScrollEl, registerImageInputEl,
   supplementPublishedLabel, pendingImages, isImgBroken, markImgBroken, removePendingImage,
   pickImages, onPickImageFiles, onComposerPaste, settleSteps,

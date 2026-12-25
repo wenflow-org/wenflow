@@ -48,6 +48,7 @@ export function useLearningPageSettlement(
     assessTarget,
     confirmCheck,
     extensionMode,
+    input,
   } = rt;
   const {
     showSettleGate, pulseCheckpoint, displayMasteredCount,
@@ -177,6 +178,16 @@ export function useLearningPageSettlement(
   async function continuePractice() {
     if (typing.value || actionBusy.value || finalizing.value) return;
     settleBlock.value = null;
+    /* 2026-12-23 用户走查：门禁上的「继续练习 / 继续学习」会替学员直接发出
+       「我还想继续练「…」这个点，请针对它再给我一道题。」——学员没按发送，对话里
+       却多了一条自己没写过的发言。有草稿时更糟：草稿还留在输入框，人却已经被推到
+       下一轮。改成：输入框有内容就把焦点交回输入区，让学员自己决定发不发；
+       只有空输入框才自动开一轮（此时「继续练习」本来就是唯一意图）。 */
+    if (input.value.trim()) {
+      document.querySelector<HTMLTextAreaElement>('.composer__textarea')?.focus();
+      toast.info('输入框里还有没发的内容；想让我针对缺口出题，清空后点「继续练习」。');
+      return;
+    }
     const gaps = Array.from(new Set([
       ...(rt.lessonPhase.value?.gapKcs || []),
       ...((lessonReport.value?.missingKcs) || []),

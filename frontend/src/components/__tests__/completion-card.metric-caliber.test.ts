@@ -136,16 +136,39 @@ describe('长期状态四维：KTL = 学习负荷（高=坏）', () => {
     expect(w.text()).not.toContain('NaN');
   });
 
-  it('R19：会话级 LSS/LF 也展示 0–100（2.5→25），与长期压力同尺度', () => {
+  it('R19：会话级 LSS/LF 也展示 0–100 刻度，与长期压力同尺度（按档位区间，不印中点小数）', () => {
     const w = mountCard(wrapup({
       evaluation: {
         ...wrapup().evaluation,
         sessionLss: 2.5, sessionLf: 2.5,
       } as never,
     }));
-    expect(card(w, '本节学习压力')!.value).toBe('25.0');
-    expect(card(w, '本节疲劳累积')!.value).toBe('25.0');
-    // 同值 25 在「学习压力」与「本节学习压力」上档位一致
-    expect(card(w, '本节学习压力')!.level).toBe(card(w, '学习压力')!.level);
+    expect(card(w, '本节学习压力')!.value).toBe('10–40');
+    expect(card(w, '本节疲劳累积')!.value).toBe('10–40');
+    expect(w.text()).not.toContain('25.0');
+    // 低档在「学习压力」与「本节学习压力」上档位一致
+    expect(card(w, '本节学习压力')!.level).toBe('适中');
+  });
+
+  it('2026-12-24：会话三指标展示档位区间（后端落库的 2.5/6/9 是区间中点，不是精确分数）——三档各有区间，不再出现恒定的 9.0/25.0/90.0', () => {
+    const tiers = [
+      { ktl: 9, lss: 9, lf: 9, k: '8–10', s: '80–100', f: '80–100' },
+      { ktl: 6, lss: 6, lf: 6, k: '5–7', s: '50–70', f: '50–70' },
+      { ktl: 2.5, lss: 2.5, lf: 2.5, k: '1–4', s: '10–40', f: '10–40' },
+    ];
+    for (const t of tiers) {
+      const w = mountCard(wrapup({
+        evaluation: { ...wrapup().evaluation, sessionKtl: t.ktl, sessionLss: t.lss, sessionLf: t.lf } as never,
+      }));
+      expect(card(w, '本节掌握增量')!.value).toBe(t.k);
+      expect(card(w, '本节学习压力')!.value).toBe(t.s);
+      expect(card(w, '本节疲劳累积')!.value).toBe(t.f);
+    }
+    // 6 节都判 high 时页面不再出现 6 个相同的「9.0」伪精确读数；档位标签保留，读数变为区间
+    const allHigh = mountCard(wrapup({ evaluation: { ...wrapup().evaluation, sessionKtl: 9, sessionLss: 2.5, sessionLf: 2.5 } as never }));
+    expect(card(allHigh, '本节掌握增量')!.value).toBe('8–10');
+    expect(card(allHigh, '本节掌握增量')!.level).toBe('高');
+    expect(card(allHigh, '本节掌握增量')!.tone).toBe('good');
+    expect(card(allHigh, '本节学习压力')!.value).toBe('10–40');
   });
 });

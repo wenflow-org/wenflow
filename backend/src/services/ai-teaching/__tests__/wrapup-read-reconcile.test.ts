@@ -58,11 +58,13 @@ describe('reconcileWrapupForRead（历史 completed 会话只读修正）', () =
     expect(result.summary.knowledgeSummary).toBe('仍在学：泛型 extends 约束限定可传入类型');
   });
 
-  it('待验证：旧碎句补全为完整收尾问句，其余建议原样保留', () => {
+  it('待验证：旧碎句补全为完整收尾问句并移到 openQuestion，其余建议原样保留', () => {
     const result = reconcileWrapupForRead(legacyWrapup(), context()) as ReturnType<typeof legacyWrapup>;
-    expect(result.summary.actionPlan[0]).toBe('待验证：这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？');
-    expect(result.summary.actionPlan[1]).toContain('下节课开场先判这个现场');
-    expect(result.summary.actionPlan[2]).toBe('找公司代码库里任意一段带 extends 的泛型声明。');
+    // 2026-12-23：未答末问不再留在 actionPlan（那里只放可执行的下一步）
+    expect(result.summary.openQuestion).toBe('这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？');
+    expect(result.summary.actionPlan).toHaveLength(2);
+    expect(result.summary.actionPlan[0]).toContain('下节课开场先判这个现场');
+    expect(result.summary.actionPlan[1]).toBe('找公司代码库里任意一段带 extends 的泛型声明。');
   });
 
   it('幂等：对齐后的 wrapup 再读一次原样返回（同一引用）', () => {
@@ -95,8 +97,8 @@ describe('reconcileWrapupForRead（历史 completed 会话只读修正）', () =
         { role: 'assistant', content: '你这一步抓得很稳。\n\n顺着这个，假如朋友看到 Initial connection 加 SSL 有 80 多毫秒，你会怎么回他？说说你的依据。' },
       ],
     }) as ReturnType<typeof legacyWrapup>;
-    expect(result.summary.actionPlan[0]).toBe('待验证：顺着这个，假如朋友看到 Initial connection 加 SSL 有 80 多毫秒，你会怎么回他？说说你的依据。');
-    expect(result.summary.actionPlan[1]).toContain('Network 面板');
+    expect(result.summary.openQuestion).toBe('顺着这个，假如朋友看到 Initial connection 加 SSL 有 80 多毫秒，你会怎么回他？说说你的依据。');
+    expect(result.summary.actionPlan).toEqual(['打开你自己博客的 Network 面板，找一张慢图，把各段毫秒数抄下来相加。']);
   });
 
   it('R19：旧「待验证：<纯陈述>」不是问题 → 无完整末问时落通用说明，不把陈述句当建议', () => {
@@ -109,6 +111,7 @@ describe('reconcileWrapupForRead（历史 completed 会话只读修正）', () =
       knowledgePoints: PLATFORM_POINTS,
       messages: [{ role: 'assistant', content: '你刚才自己写出了系数，说明这个「凑出来」的画面你已经抓住了。' }],
     }) as ReturnType<typeof legacyWrapup>;
-    expect(result.summary.actionPlan[0]).toBe('待验证：最后提出的问题尚未得到学员回答');
+    expect(result.summary.openQuestion).toBe('最后提出的问题尚未得到学员回答');
+    expect(result.summary.actionPlan).toEqual([]);
   });
 });

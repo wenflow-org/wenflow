@@ -208,3 +208,37 @@ export function longTermMetricLevelOf(
   if (value <= 85) return { key: 'draining', level: '偏高', tone: 'normal' }
   return { key: 'overloaded', level: '过高', tone: 'warn' }
 }
+
+/* ---------------------------------------------------------------------------
+ * 会话级三指标是「档位」不是小数分数（2026-12-24 走查）
+ *
+ * 后端会话评估（sessionKtl / sessionLss / sessionLf）由分档裁决给出三档，
+ * 落库数值是档位区间中点：low = 2.5、mid = 6、high = 9（backend/src/services/learning/session-evaluation-scale.ts，
+ * 锚点 1–4 / 5–7 / 8–10，与 prompts/core/teaching-wrapup.yaml「评分参考」同源）。
+ * 学员完课卡此前把中点印成「9.0 / 25.0 / 25.0」这样的小数，同一档必然同值——连上 6 节都读「掌握增量 9.0」，
+ * 是伪精确。这里只做展示口径：按同一组锚点显示档位区间（KTL 0–10；LSS/LF 页面统一 ×10 到 0–100），
+ * 不再把区间中点当测量值。数值本身（落库/聚合/节奏判定）一概不动。
+ * ------------------------------------------------------------------------- */
+export interface SessionMetricBand {
+  tier: 'low' | 'mid' | 'high';
+  /** 0–10 锚点区间 */
+  min: number;
+  max: number;
+  /** 区间文案（0–10 刻度，如 '8–10'） */
+  label: string;
+}
+
+/** 会话级 0–10 读数 → 档位区间（与后端 SESSION_EVALUATION_TIER_ANCHORS 一致：1–4 / 5–7 / 8–10）。 */
+export function sessionMetricBandOf(value: number | null | undefined): SessionMetricBand | null {
+  if (value == null || !Number.isFinite(value)) return null
+  if (value >= 8) return { tier: 'high', min: 8, max: 10, label: '8–10' }
+  if (value >= 5) return { tier: 'mid', min: 5, max: 7, label: '5–7' }
+  return { tier: 'low', min: 1, max: 4, label: '1–4' }
+}
+
+/** 完课卡三张会话卡的读数文案：KTL 0–10 区间；LSS/LF 同页 ×10（0–100）区间。无值 → null（页面走「—」）。 */
+export function sessionMetricBandText(key: 'k' | 's' | 'f', value: number | null | undefined): string | null {
+  const band = sessionMetricBandOf(value)
+  if (!band) return null
+  return key === 'k' ? band.label : `${band.min * 10}–${band.max * 10}`
+}

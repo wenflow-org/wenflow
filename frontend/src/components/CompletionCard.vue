@@ -65,6 +65,15 @@
         </div>
       </div>
 
+      <!-- 2026-12-23 用户走查：老师收尾时那句「还有哪处想接着追问？」过去被确定性写进
+           课后行动第一条（「待验证：…」），读起来像一件布置下来的作业。它其实是
+           「这一问还没答」的事实，单独一行说清；旧数据里的「待验证：」条目也从行动项里
+           移到这个位置，actionPlan 只留真正可执行的下一步。 -->
+      <div v-if="openQuestion" id="sec-open-question" class="completion-section completion-openq">
+        <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><ChatDotRound /></span>老师最后问到、还没答的一处</h4>
+        <p class="section-content summary-richtext" v-html="renderMd(openQuestion)"></p>
+      </div>
+
       <div id="sec-knowledge" class="completion-section">
         <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Collection /></span>知识点掌握</h4>
         <ul v-if="knowledgeItems.length" class="knowledge-list">
@@ -157,6 +166,7 @@ import { computed, h, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 const ICONS: Record<string, string> = {
   CircleCheckFilled: `<circle cx="10" cy="10" r="8.2" fill="currentColor"/><path d="M6.1 10.4l2.6 2.6 5.2-5.4" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
   Compass: `<circle cx="10" cy="10" r="7.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.3 6.7l-1.9 4.7-4.7 1.9 1.9-4.7z" fill="currentColor"/>`,
+  ChatDotRound: `<path d="M3 4h14v10H8.6L3 18V4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7" cy="9" r="1.05" fill="currentColor"/><circle cx="10" cy="9" r="1.05" fill="currentColor"/><circle cx="13" cy="9" r="1.05" fill="currentColor"/>`,
   /* 三个「实心矩形」图标必须显式 fill="currentColor"：SVG 默认 fill 是纯黑，
      不写就从 currentColor 掉进 #000，在深色卡片上糊成一团黑影（2026-11-06 走查：
      知识点掌握 / 本节表现 / 关键收获 三个标题图标全黑）。 */
@@ -173,11 +183,12 @@ const DataAnalysis = icon('DataAnalysis');
 const TrendCharts = icon('TrendCharts');
 const Collection = icon('Collection');
 const Compass = icon('Compass');
+const ChatDotRound = icon('ChatDotRound');
 import MarkdownRenderer from './MarkdownRenderer.vue';
 import TeachingFigure from './TeachingFigure.vue';
 import { plainMessageHtml } from '@/utils/messageMarkdown';
 import type { ReplanAdvisory, TeachingFigurePayload, WrapupArtifact } from '@/api/aiTeaching';
-import { learnerMetric, longTermMetricLevelOf, longTermStateBandOf } from '@/utils/learnerMetrics';
+import { learnerMetric, longTermMetricLevelOf, longTermStateBandOf, sessionMetricBandText } from '@/utils/learnerMetrics';
 
 /* R19：原生 details 展开态未反馈到界面；显式同步 open + aria-expanded + 提示「收起详情」。 */
 const metricsOpen = ref(false);
@@ -355,12 +366,18 @@ const sessionMetricCards = computed(() => {
   // 之前用 40/70 自成一档，同一数值在两页被标成「低」和「适中」。
   const sl = s == null ? missingLevel : longTermMetricLevelOf('lss', s * 10);
   const fl = f == null ? missingLevel : longTermMetricLevelOf('lf', f * 10);
-  /* R19：会话 LSS/LF 内部 0–10，展示也统一 ×10 到 0–100，避免与长期值差 10 倍。 */
-  const sDisplay = s == null ? null : Number((s * 10).toFixed(1)); const fDisplay = f == null ? null : Number((f * 10).toFixed(1));
+  /* R19：会话 LSS/LF 内部 0–10，展示也统一 ×10 到 0–100，避免与长期值差 10 倍。
+     2026-12-24 走查：这三个会话读数来自分档裁决（low 1–4 / mid 5–7 / high 8–10），落库的 2.5 / 6 / 9 是区间中点，
+     不是精确分数。旧实现把中点印成「9.0 / 25.0」——连上 6 节每节都读同一个数，学员读不出任何信息。
+     改为按锚点显示档位区间（KTL '8–10'；LSS/LF 同刻度 ×10 '10–40'/'50–70'/'80–100'），不打印中点、不做小数动画。
+     判定/聚合/落库数值一律不动；区间规则与后端 session-evaluation-scale.ts 同源。 */
+  const kBand = sessionMetricBandText('k', k);
+  const sBand = sessionMetricBandText('s', s);
+  const fBand = sessionMetricBandText('f', f);
   return [
-    { key: 'k', label: '本节掌握增量', value: metricText(k), raw: k, missing: k == null, level: kl.level, tone: kl.tone, desc: '即时学习产出，越高说明本节吸收越充分。' },
-    { key: 's', label: '本节学习压力', value: metricText(sDisplay), raw: sDisplay, missing: sDisplay == null, level: sl.level, tone: sl.tone, desc: '当前课程负荷强度，偏高时建议先复盘。' },
-    { key: 'f', label: '本节疲劳累积', value: metricText(fDisplay), raw: fDisplay, missing: fDisplay == null, level: fl.level, tone: fl.tone, desc: '即时疲劳变化，偏高时适合切换轻任务。' },
+    { key: 'k', label: '本节掌握增量', value: kBand ?? metricText(k), raw: null as number | null, missing: k == null, level: kl.level, tone: kl.tone, desc: '即时学习产出，越高说明本节吸收越充分。按档位区间展示（8–10 / 5–7 / 1–4），不是精确分数。' },
+    { key: 's', label: '本节学习压力', value: sBand ?? metricText(s), raw: null as number | null, missing: s == null, level: sl.level, tone: sl.tone, desc: '当前课程负荷强度，偏高时建议先复盘。按档位区间展示（0–100 刻度的 10–40 / 50–70 / 80–100），不是精确分数。' },
+    { key: 'f', label: '本节疲劳累积', value: fBand ?? metricText(f), raw: null as number | null, missing: f == null, level: fl.level, tone: fl.tone, desc: '即时疲劳变化，偏高时适合切换轻任务。按档位区间展示（0–100 刻度的 10–40 / 50–70 / 80–100），不是精确分数。' },
   ];
 });
 
@@ -430,9 +447,29 @@ const knowledgeItems = computed(() => (summary.value?.knowledgeItems || []).map(
 const keyTakeaways = computed(() => summary.value?.keyTakeaways || []);
 /** 2026-12-20 P1：展示层去掉后端口径前缀「待验证：」（审计/教师侧内部状态词，不是给学员的建议），
  *  问题正文原样保留；不改 wrapup.summary.actionPlan 的事实与后端审计数据。兼容 markdown 粗体前缀。 */
+const stripPendingPrefix = (item: unknown) => String(item ?? '')
+  .replace(/^\s*(?:\*\*)?待验证[:：](?:\*\*)?\s*/, '')
+  .trim();
 const actionPlan = computed(() => (summary.value?.actionPlan || [])
-  .map((item) => String(item ?? '').replace(/^\s*(?:\*\*)?待验证[:：](?:\*\*)?\s*/, '').trim())
+  // 「待验证：…」不是行动项（见 openQuestion）；旧数据也不能再混进课后行动
+  .filter((item) => !/^\s*(?:\*\*)?待验证[:：]/.test(String(item ?? '')))
+  .map(stripPendingPrefix)
   .filter(Boolean));
+/**
+ * 2026-12-23 用户走查：未答末问不再置顶进「课后行动」。新数据走 summary.openQuestion；
+ * 旧数据里那条「待验证：…」（老师收尾的寒暄式追问）也在展示层挪到这个独立位置，
+ * 让 actionPlan 只剩真正能执行的下一步。
+ */
+const openQuestion = computed(() => {
+  const explicit = String(summary.value?.openQuestion || '').trim();
+  if (explicit) return explicit;
+  const legacy = (summary.value?.actionPlan || [])
+    .map((item) => String(item ?? ''))
+    .filter((item) => /^\s*(?:\*\*)?待验证[:：]/.test(item))
+    .map(stripPendingPrefix)
+    .filter(Boolean);
+  return legacy[0] || '';
+});
 const evaluationHighlights = computed(() => summary.value?.evaluationHighlights || null);
 const hasHighlights = computed(() => {
   const h = evaluationHighlights.value;

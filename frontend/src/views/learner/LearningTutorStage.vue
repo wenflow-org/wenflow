@@ -146,7 +146,7 @@
            同轮补充材料复调（2026-11-23）：编排层 progress 事件到达时，状态行换成
            「正在查阅外部资料：xxx」——turnstate 单行复用，不并排堆两条。 -->
       <div v-if="typing && streamingBubbleIndex >= 0" class="msg__turnstate" role="status">
-        <span class="msg__chip msg__chip--turnstate"><i aria-hidden="true"></i>{{ supplementSearching === '你发来的链接' ? '正在读取你发来的链接…' : (supplementSearching ? `正在查阅外部资料：${supplementSearching}…` : '本回合仍在生成…') }}</span>
+        <span class="msg__chip msg__chip--turnstate"><i aria-hidden="true"></i>{{ supplementSearching === '你发来的链接' ? '正在读取你发来的链接…' : (supplementSearching ? `正在查阅外部资料：${supplementSearching}…` : (turnStageHint || '本回合仍在生成…')) }}</span>
       </div>
 
       <!-- 小测讲解进行中（2026-11-02）：讲解归对话区，所以这条状态行也放对话区底部——
@@ -514,6 +514,7 @@ defineProps<{
   replyLabel: PageValues['replyLabel'];
   resumeBannerLabel: PageValues['resumeBannerLabel'];
   supplementSearching: PageValues['supplementSearching'];
+  turnStageHint: PageValues['turnStageHint'];
   registerScrollEl: (el: unknown) => void;
 }>();
 const emit = defineEmits<{

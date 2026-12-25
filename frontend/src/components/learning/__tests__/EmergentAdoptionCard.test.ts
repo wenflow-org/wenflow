@@ -60,6 +60,22 @@ describe('EmergentAdoptionCard（A10 课后采纳卡）', () => {
     expect(w.find('.ea-card__picked').text()).toContain('已选 1 条');
   });
 
+  /**
+   * 2026-12-24 真人走查：课后「课堂补充发现」的引用块把老师原话里的 **加粗** 原样露出，
+   * 学员看到「**快系统**」「**慢系统**」这种星号。引用是证据原文——只收标记，不改词。
+   */
+  it('引用里的 markdown 强调标记不上屏，正文一个字不改', async () => {
+    aiMock.list.mockResolvedValue([{
+      ...candidate('c-quote'),
+      quote: '被问「为什么」时，慢系统手里只有能说出口的材料——**快系统**的加工没进报告通道。',
+    }]);
+    const w = await mountCard();
+    const quote = w.find('.eac-item__quote').text();
+    expect(quote).not.toContain('**');
+    expect(quote).toContain('快系统的加工没进报告通道');
+    expect(quote).toContain('慢系统手里只有能说出口的材料');
+  });
+
   it('空列表：整卡不渲染', async () => {
     aiMock.list.mockResolvedValue([]);
     const w = await mountCard();

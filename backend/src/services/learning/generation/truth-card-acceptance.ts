@@ -1,22 +1,26 @@
 /**
- * P1 收口：truthCard.criteria → 任务验收。
+ * P1 收口：truthCard.criteria → 任务的**内部判分判据**（不是学员可见的验收标准）。
  *
  * 任务设计（path-task-design）先于 KC 映射（path-kc-mapping）运行；truthCard 由后者产出。
- * 因此 KC 映射完成后，若某任务的 linkedKCs 带 truthCard，就把 truthCard.criteria 写回任务的
- * acceptanceHint（最终落 subtasks.acceptanceCriteria）。这只做字段搬运/拼接，不重判内容：
- * criteria 是 truthCard 自己声明的可判定主张，代码不增删语义。旧路径无 truthCard 时原样保留。
  *
- * 2026-12-19（GOAL-03）：此前用 KC criteria 并集「整体覆盖」acceptanceHint，同阶段共用 KC 的
- * task1/task2 最终逐字相同，path-task-design 为本节课写的动手/分析专属验收被抹掉。现在改为
- * 「保留原 hint，追加尚未出现的 KC criteria」：KC 判据仍全部在场，任务专属结果也不再丢。
+ * 2026-12-23 用户走查（真课实测）：这些 criteria 是**判分细则**，句子本身就是答案
+ * （「能指出用户甲那条状态 200 是本地磁盘缓存命中、请求根本没发出」）。旧实现把它们
+ * 拼接进 acceptanceHint，落库即 subtasks.acceptanceCriteria，路径页「学完本节」整段原样
+ * 展示给学员——课前剧透答案；同阶段两个任务链同一组 KC 时，尾巴还逐字重复。
+ *
+ * 现在改为**写到任务对象的内部字段 kcCriteria**（不进 acceptanceHint），由持久化层落进
+ * aiPromptTemplate.kcCriteria.byTask（sidecar，只有课堂与裁判读）。课堂锚本来就优先直接读
+ * taskKcs[].truthCard.criteria（lesson-anchor.ts），所以教学侧的信息一点没少。
  */
 import { validateTruthCard, type TruthCardV1 } from '../../../core/truth-card';
 import type { KcAnnotation } from './kc-annotation';
 
-interface TaskLike {
+export interface TaskLike {
   taskKey?: unknown;
   title?: unknown;
   acceptanceHint?: unknown;
+  /** 内部判分判据（不给学员看）；由本模块写入，持久化层搬进 sidecar。 */
+  kcCriteria?: Array<{ id: string; text: string }>;
   [key: string]: unknown;
 }
 
@@ -27,11 +31,6 @@ interface StageOutputLike {
 
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
-}
-
-/** 拼接前收掉句末标点，避免出现「……。；……」这种双重断句（原 hint 多以句号收尾）。 */
-function trimTrailingPunctuation(value: string): string {
-  return value.replace(/[。；;.！!？?\s]+$/u, '');
 }
 
 function linkedKcIdsOf(link: Record<string, unknown>): string[] {
@@ -62,11 +61,12 @@ export function truthCardsByKcId(annotation: KcAnnotation | null | undefined): M
 }
 
 /**
- * 把 truthCard.criteria 写回匹配任务的 acceptanceHint：保留原 hint，追加尚未在 hint 中出现的
- * criteria（逐字去重），两者以「；」连接；原 hint 为空时行为与旧版一致（仅 criteria 并集）。
- * 匹配顺序：taskKey（稳定）→ taskTitle 原文（旧标注回退）。只改有 criteria 的任务。
+ * 把 truthCard.criteria 挂到匹配任务的 kcCriteria 上（供课堂锚与简答裁判使用）。
+ * 匹配顺序：taskKey（稳定）→ taskTitle 原文（旧标注回退）。
+ *
+ * **不写 acceptanceHint**：那是学员在路径页看得见的「学完本节」，判据里带答案。
  */
-export function applyTruthCardAcceptanceToStageOutputs(
+export function applyTruthCardCriteriaToStageOutputs(
   stageOutputs: StageOutputLike[],
   annotation: KcAnnotation | null | undefined,
 ): { tasksUpdated: number; criteriaUsed: number } {
@@ -88,20 +88,25 @@ export function applyTruthCardAcceptanceToStageOutputs(
         return !!title && textOf(link.taskTitle) === title;
       });
       const ids = [...new Set(matched.flatMap((link) => linkedKcIdsOf(link)))];
-      const criteria = ids.flatMap((kcId) => (cards.get(kcId) ? cards.get(kcId)!.criteria.map((c) => c.text.trim()).filter(Boolean) : []));
-      const unique = [...new Set(criteria)];
-      if (unique.length === 0) continue;
-      const legacyHint = textOf(task.acceptanceHint);
-      // 原 hint 里已经逐字写到的判据不重复追加（同一 criteria 组被多 KC 引用时也已 unique）。
-      const appended = unique.filter((text) => !legacyHint.includes(text));
-      const next = appended.length === 0
-        ? legacyHint
-        : [trimTrailingPunctuation(legacyHint), ...appended.map(trimTrailingPunctuation)].filter(Boolean).join('；');
-      if (textOf(task.acceptanceHint) !== next) {
-        task.acceptanceHint = next;
-        tasksUpdated += 1;
-        criteriaUsed += unique.length;
+      const criteria: Array<{ id: string; text: string }> = [];
+      const seenTexts = new Set<string>();
+      for (const kcId of ids) {
+        for (const criterion of cards.get(kcId)?.criteria ?? []) {
+          const text = textOf(criterion?.text);
+          if (!text || seenTexts.has(text)) continue;
+          seenTexts.add(text);
+          criteria.push({ id: textOf(criterion?.id) || `kc-${criteria.length + 1}`, text });
+        }
       }
+      if (criteria.length === 0) continue;
+      const previous = Array.isArray(task.kcCriteria) ? task.kcCriteria : [];
+      const previousKey = previous.map((item) => textOf(item?.text)).join('\u0000');
+      const nextKey = criteria.map((item) => item.text).join('\u0000');
+      // Idempotent：同一批 criteria 二次调用不改写（事务重试会再走一遍）
+      if (previousKey === nextKey) continue;
+      task.kcCriteria = criteria;
+      tasksUpdated += 1;
+      criteriaUsed += criteria.length;
     }
   }
   return { tasksUpdated, criteriaUsed };
