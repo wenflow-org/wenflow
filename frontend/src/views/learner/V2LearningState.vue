@@ -44,7 +44,7 @@
                 <strong>学习负荷 · 学习疲劳 · 整体状态</strong>
                 <!-- 指标说明从页底独立大卡收进标题旁 ⓘ（2026-11-05 屏效比）：静态帮助文档看一次就够，
                      常驻页底吃 ~260px；点开才展开（details 原生键盘可达，读屏可展开） -->
-                <details class="band__help">
+                <details ref="helpDetailsEl" class="band__help">
                   <summary class="band__help-btn" aria-label="指标说明" title="指标说明">ⓘ</summary>
                   <ul class="legend">
                     <li><b class="dot dot--blue"></b>学习负荷：长期学习压力的累积，越高说明负荷越重，变化平缓</li>
@@ -63,7 +63,7 @@
                     <li class="legend__plain">数据积累期显示「积累中」，暂不定档</li>
                     <!-- 两种尺度（2026-11-22 UI 走查，2026-11-23 补单位；2026-11-29 走查修正）：
                          2026-12-16 设计契约·人话化：不再向用户解释 −100~+100 / 0–100 量纲，只提示看各自趋势、不做横向比较。 -->
-                    <li><b class="dot dot--purple"></b>各指标刻度不同，看各自的变化趋势即可，不必横向比较</li>
+                    <li class="legend__plain">各指标刻度不同，看各自的变化趋势即可，不必横向比较</li>
                     <li v-if="rangeClamped" class="legend__plain legend__range-note">近 {{ effectiveRange }} 天窗口里只有 {{ observedDayCount }} 天有记录<template v-if="stateDayCount < observedDayCount">（其中 {{ stateDayCount }} 天有状态读数）</template>，横轴已按实际范围收紧。</li>
                     <li v-if="stateDayCount > 0 && !(ktlLineD.includes('L') || lfLineD.includes('L') || lsbLineD.includes('L'))" class="legend__plain legend__sparse-note">状态折线需要相邻 2 天都有读数；当前有 {{ stateDayCount }} 天有状态读数，图中只显示读数点。</li>
                   </ul>
@@ -1454,6 +1454,7 @@ async function loadTrends() {
 }
 
 function setRange(r: 7 | 30 | 90) {
+  if (helpDetailsEl.value) helpDetailsEl.value.open = false;
   rangeChoice.value = r;
   // 窗口是用户的阅读选择：写进 URL（replace，不新增历史条目），刷新/收藏后仍在同一档
   if (router) {
@@ -2024,8 +2025,19 @@ async function reloadAll() {
   }
 }
 
+const helpDetailsEl = ref<HTMLDetailsElement | null>(null);
+function onHelpKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && helpDetailsEl.value?.open) helpDetailsEl.value.open = false;
+}
+function onHelpOutsideClick(e: MouseEvent) {
+  const el = helpDetailsEl.value;
+  if (el?.open && e.target instanceof Node && !el.contains(e.target)) el.open = false;
+}
+
 onMounted(() => {
   window.addEventListener('resize', placeTip);
+  window.addEventListener('keydown', onHelpKeydown);
+  document.addEventListener('click', onHelpOutsideClick);
   // 当前课节名/调整策略共用同一次 /learning/paths；失败静默，不阻塞其他区块
   void loadPathsContext();
   // 各数据源独立并发，互不阻塞（skill 引导最慢，不应拖住其他区块）
@@ -2039,7 +2051,11 @@ onMounted(() => {
   void loadLearnerCenter();
   void loadGuidance();
 });
-onBeforeUnmount(() => window.removeEventListener('resize', placeTip));
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', placeTip);
+  window.removeEventListener('keydown', onHelpKeydown);
+  document.removeEventListener('click', onHelpOutsideClick);
+});
 
 /**
  * 拉取 skill 引导文案（最慢的一个数据源，独立于其他区块）。
@@ -2233,7 +2249,7 @@ function loadGuidance() {
    （标题行 band__head 是 flex-wrap，同一行放得下就不再折行。） */
 .seg { display: inline-flex; gap: var(--wf-space-1); }
 .seg__item {
-  min-height: 26px; padding: 2px 10px;
+  min-height: 36px; padding: 2px 10px;
   display: inline-flex; align-items: center;
   border: 1px solid var(--line); background: var(--surface);
   border-radius: var(--wf-radius-md);

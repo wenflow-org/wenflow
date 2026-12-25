@@ -1621,7 +1621,7 @@ onMounted(() => {
 .week__note svg { flex-shrink: 0; color: var(--amber); }
 .week__note--achv svg { color: var(--accent); }
 /* R13：成就提示可点 → /user/achievements（整行链接；hover 变蓝 + 下划线加深，不增占位高度）。 */
-.week__note--link { color: var(--muted); text-decoration: none; border-radius: var(--wf-radius-sm); transition: color .15s ease; }
+.week__note--link { color: var(--muted); text-decoration: none; border-radius: var(--wf-radius-sm); transition: color .15s ease; min-height: 36px; display: inline-flex; align-items: center; }
 .week__note--link:hover { color: var(--blue-deep); }
 .week__note--link:hover .week__note-text { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent); }
 /* 成就提示分三段（名称 / 条件 / 进度）：窄屏只在段边界折行，「进度 4/5」整体带走；

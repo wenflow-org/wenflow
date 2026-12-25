@@ -127,7 +127,7 @@ describe('V2LearningHistory', () => {
   it('「查看全部」清掉 URL 上的 date，但保留当前月份（刷新不会跳回默认筛选）', async () => {
     routeQuery.value = { date: '2026-10-24' };
     const w = await mountHistory();
-    await w.find('.month__clear').trigger('click');
+    await w.find('.month__filter-clear').trigger('click');
 
     const last = routerReplace.mock.calls.at(-1)?.[0] as { query: Record<string, unknown> } | undefined;
     expect(last?.query.date).toBeUndefined();

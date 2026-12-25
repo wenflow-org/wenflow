@@ -26,12 +26,6 @@
               @click="shiftMonth(1)"
             >›</button>
           </div>
-          <button
-            v-if="selectedDate"
-            type="button"
-            class="month__clear"
-            @click="setDayFilter('')"
-          >查看全部</button>
         </div>
         <!-- P2-33（设计评审）：三统计全部加「本月」限定——与顶部「累计」口径分家，不再同词不同值。
              2026-11-24：月份已在卡头「2026年11月」写明，后两项不再复读「本月」。 -->
