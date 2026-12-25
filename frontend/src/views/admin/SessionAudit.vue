@@ -135,7 +135,7 @@
       <MkEmptyState
         v-else
         title="还没有可评审的会话"
-        :description="recentError || '只有已结束的自动化模拟会话可以生成评审报告；快速模拟模式暂不支持。也可以直接粘贴会话 ID。'"
+        :description="recentError || '仅支持已结束的自动化模拟会话'"
         action-text="前往虚拟学习者"
         @action="router.push('/admin/virtual-learners')"
       />

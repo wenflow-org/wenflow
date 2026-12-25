@@ -193,9 +193,7 @@
       <MkEmptyState
         v-else-if="!wallCards.length"
         title="卡库还是空的"
-        :description="libraryInfo?.available
-          ? `还没有身份卡。先同步预置卡库（${libraryInfo.total} 张），或导入卡文档。`
-          : (libraryInfo?.reason || '还没有身份卡。导入卡文档（YAML / JSON）即可开工。')"
+        :description="libraryInfo?.available ? '' : (libraryInfo?.reason || '')"
         :action-text="libraryInfo?.available ? (libraryLoading ? '同步中…' : `同步预置卡库（${libraryInfo.total} 张）`) : '导入卡'"
         :action-busy="libraryLoading"
         @action="libraryInfo?.available ? doLoadLibrary() : openImport()"

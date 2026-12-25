@@ -91,8 +91,7 @@
         </div>
         <div v-else-if="!parsedCards.length" class="ci-preview__state">
           <p class="ci-preview__state-title">还没有可预览的卡</p>
-          <p class="ci-preview__state-body">把卡文档粘到左边，或拖入一个 .yaml / .json 文件。</p>
-          <p class="ci-preview__state-hint">识别到 cards 数组后，这里会逐张显示名称、目标和开场白。</p>
+          <p class="ci-preview__state-body">粘贴或拖入后预览</p>
         </div>
         <template v-else>
           <div class="ci-preview__bar">
