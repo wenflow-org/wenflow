@@ -1716,8 +1716,8 @@ a.btn-primary { text-decoration: none; }
 
 <style scoped>
 /* 分级底色（Vue 多于原型的部分）：与 .tip 一致走纯色，不再用渐变 */
-.tip--recover { border-color: color-mix(in srgb, var(--accent) 28%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.tip--recover .tip__icon { color: var(--accent); }
+.tip--recover { border-color: color-mix(in srgb, var(--red) 25%, transparent); background: color-mix(in srgb, var(--red) 7%, transparent); }
+.tip--recover .tip__icon { color: var(--red-ink); }
 .tip--warn { border-color: color-mix(in srgb, var(--amber) 30%, transparent); background: color-mix(in srgb, var(--amber) 9%, transparent); }
 .tip--warn .tip__icon { color: var(--amber); }
 .tip--attention { border-color: color-mix(in srgb, var(--red) 25%, transparent); background: color-mix(in srgb, var(--red) 7%, transparent); }

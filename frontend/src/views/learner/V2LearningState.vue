@@ -323,7 +323,7 @@
             <p v-if="hasKpiData && hasAdvisoryAction && pendingAdjust.length > 1" class="advisory__multi">
               有 {{ pendingAdjust.length }} 条待确认调整，请逐条查看。
             </p>
-            <div v-else-if="hasKpiData && hasAdvisoryAction && !pendingAdjust.length && guideActions[0]" class="advisory__actions">
+            <div v-else-if="hasKpiData && hasAdvisoryAction && !pendingAdjust.length && guideActions[0] && !(warnings.some((w) => w.type === 'fatigue') && suggestionCards.some((c) => c.cta && c.to === '/learning-paths'))" class="advisory__actions">
               <router-link class="adv-btn adv-btn--primary" :to="warnings.some((w) => w.type === 'fatigue') ? '/learning-paths' : guideActions[0].resolved">{{ warnings.some((w) => w.type === 'fatigue') ? '去调整学习安排' : guideActions[0].action }}</router-link>
             </div>
             <!-- 回执行（原型 wf-advisory__done）：采用 / 保持成功后就地播报，不靠 toast 一次性带过 -->
@@ -2720,7 +2720,7 @@ function loadGuidance() {
 .ff-barhint { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint); }
 /* 时长柱可见度（state/iphone/3）：14% 透明在 402px 视口（柱宽 ≈4.3px）下目检不可见，
    图例声称的「柱为当日学习时长」通道形同虚设——提到 40%，与 100% 描边的曲线仍分层 */
-.ff-bar { fill: color-mix(in srgb, var(--blue) 40%, transparent); }
+.ff-bar { fill: color-mix(in srgb, var(--muted) 26%, transparent); }
 /* 网格刻度线：压得比曲线更淡，把「刻度」和「数据」的层级拉开（走查 2026-10-08 #78） */
 .ff-grid line { stroke: var(--line); stroke-width: 1; opacity: 0.45; }
 /* 0 基线（2026-11-05 用户定稿）：正负分界的实线，比网格线深一档 */
