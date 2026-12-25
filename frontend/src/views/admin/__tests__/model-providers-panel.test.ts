@@ -201,8 +201,8 @@ describe('ModelProvidersPanel', () => {
        与「添加对话模型」并列——上游没这个模型时不再需要「先开列表再找出口」两步。
        两个入口职责不同：主按钮 = 拉清单勾选，次按钮 = 直接填 ID。 */
     expect(w.findAll('.mpp-add')).toHaveLength(1)
-    expect(w.find('.mpp-add').text()).toBe('＋ 添加模型')
-    expect(w.find('.mpp-manual').text()).toBe('手动添加')
+    expect(w.find('.mpp-add').text()).toBe('＋ 从上游添加')
+    expect(w.find('.mpp-manual').text()).toBe('手动填写 ID')
   })
 
   it('「＋ 添加模型」是唯一入口：开弹窗并请宿主向上游重拉', async () => {

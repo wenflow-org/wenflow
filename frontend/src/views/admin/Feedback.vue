@@ -144,7 +144,7 @@
               <td><span class="mk-cell-sub mk-cell-value" :title="fmtAppDateFull(r.createdAtRaw)">{{ r.createdAt }}</span></td>
               <td>
                 <div class="mk-actions">
-                  <button type="button" class="mk-link" @click.stop="openDetail(r)">处理</button>
+                  <button type="button" class="mk-link" @click.stop="openDetail(r)">{{ r.status === 'resolved' || r.status === 'dismissed' ? '查看' : '处理' }}</button>
                 </div>
               </td>
             </tr>

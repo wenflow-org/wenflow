@@ -813,7 +813,7 @@ const closureKpi = computed(() => {
   if (human > 0) hintParts.push(`真实 ${human}`)
   if (unmarked > 0) hintParts.push(`${unmarkedLabel} ${unmarked}`)
   if (residualVirtual > 0) hintParts.push(`${closureTrackText('virtual-learner')} ${residualVirtual}`)
-  if (virtual > 0) hintParts.push(`另虚拟 ${virtual}`)
+  if (virtual > 0) hintParts.push(`未计入虚拟 ${virtual}`)
   /* 长释：只统计当前真实账号；行内各桶相加即总数；「虚拟」是账号当时为虚拟学习者、
      现已转为真实账号的记录。补一句单位衔接（2026-11-11 #3）：落地页教学会话的完结率按课次。 */
   const title = `只统计当前真实账号的完课记录。行内按完成时的轨道分组：「真实」与「未标记」之外，「虚拟」是账号当时为虚拟学习者、现已转为真实账号的记录，各桶相加即总数。当前虚拟学习者账号的记录单独列出、不计入总数。完课量按任务完成事件计，教学会话页的「完结率」按课次计，两者单位不同。整条路径完成 ${s.pathCompletions} 次，按路径计，不计入任务完课量。`
@@ -1391,37 +1391,50 @@ const todoItems = computed<TodoItem[]>(() => {
     if (item) items.push(item);
   }
 
-  /* 2) 运行与健康：健康检查异常与仿真系统失败率同属「系统是否稳」，合成一条。
-     两处都有时优先去健康中心（检查清单能定位到具体项）。 */
-  let healthPart = '';
-  let healthHasError = false;
+  /* 2) 运行与健康：拆成两条独立待办，避免「仿真系统失败」只给「健康中心 →」造成跳转错位。 */
   if (healthState.value === 'error') {
-    healthPart = '健康检查读数不可用';
+    items.push({
+      key: 'health-run',
+      text: '健康检查读数不可用',
+      main: '健康检查读数不可用',
+      title: '健康检查接口本次未能返回数据，可进入健康中心重试',
+      tone: 'warn',
+      actLabel: '健康中心',
+      action: () => jump('health-center'),
+    });
   } else if (healthState.value === 'ready' && healthCheck.value) {
     const hc = healthCheck.value;
     const bits: string[] = [];
+    let healthHasError = false;
     if (hc.error > 0) { bits.push(`${hc.error} 项异常`); healthHasError = true; }
     if (hc.warn > 0) bits.push(`${hc.warn} 项需关注`);
-    if (bits.length) healthPart = `健康检查 ${bits.join('、')}`;
+    if (bits.length) {
+      const healthPart = `健康检查 ${bits.join('、')}`;
+      items.push({
+        key: 'health-run',
+        text: healthPart,
+        main: healthPart,
+        title: `含「异常」与「需关注」两档，与健康中心「检查异常」同一统计方式，共 ${hc.error + hc.warn} 项`,
+        tone: healthHasError ? 'bad' : 'warn',
+        actLabel: '健康中心',
+        action: () => jump('health-center'),
+      });
+    }
   }
   const simPart = !liveVirtualStatsError.value && (simTone.value === 'bad' || simTone.value === 'warn')
     ? (runStats.value.systemFailureRate >= 20
       ? `仿真系统失败率 ${runStats.value.systemFailureRate}%`
       : simHeadline.value)
     : '';
-  if (healthPart || simPart) {
-    const text = [healthPart, simPart].filter(Boolean).join(' · ');
-    const tone: Tone = healthHasError || simTone.value === 'bad' ? 'bad' : 'warn';
+  if (simPart) {
     items.push({
-      key: 'health-run',
-      text,
-      main: text,
-      title: simPart
-        ? `${simTitle.value}${healthPart ? ` · 健康检查：${healthPart}` : ''}`
-        : `含「异常」与「需关注」两档，与健康中心「检查异常」同一统计方式，共 ${(healthCheck.value?.error ?? 0) + (healthCheck.value?.warn ?? 0)} 项`,
-      tone,
-      actLabel: healthPart ? '健康中心' : '虚拟学习者',
-      action: () => jump(healthPart ? 'health-center' : 'virtual-learners'),
+      key: 'sim-run',
+      text: simPart,
+      main: simPart,
+      title: simTitle.value,
+      tone: simTone.value === 'bad' ? 'bad' : 'warn',
+      actLabel: '虚拟学习者',
+      action: () => jump('virtual-learners'),
     });
   }
 
