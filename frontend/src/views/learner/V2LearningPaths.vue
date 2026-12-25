@@ -743,7 +743,7 @@ onBeforeUnmount(() => {
      中文的 min-content 是 1 个字 →「新目标」被挤成竖排三行、按钮变窄高方块。
      nowrap 同时把 min-content 抬回整句宽度，轨道再也压不动它。 */
   white-space: nowrap; flex: 0 0 auto;
-  transition: border-color 0.15s ease, color 0.15s ease;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 .paths__new-goal:hover {
   border-color: color-mix(in srgb, var(--blue) 35%, transparent);

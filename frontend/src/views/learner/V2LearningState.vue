@@ -216,7 +216,7 @@
               <p v-if="sessionsTruncated" class="ff-trunc">时长柱只统计最近 {{ SESSIONS_LIMIT }} 次学习记录。</p>
               <!-- 2026-12-02 走查：背景柱只在 hover 浮层/读屏口径里说明，图上没有任何常驻
                    图例，第一次看会把那根亮蓝柱误读成第四条指标线。补一句常驻说明。 -->
-              <p class="ff-barhint">柱＝当日学习时长</p>
+              <p v-if="hasDurationBars" class="ff-barhint">柱＝当日学习时长</p>
               <!-- 读屏出口：SVG 本体 aria-hidden，切日时 polite 播报（视觉读数走 .ff-tip） -->
               <p class="visually-hidden" aria-live="polite">{{ srDayText }}</p>
             </template>
@@ -1012,6 +1012,7 @@ const zeroY = computed<number | null>(() => {
 });
 
 const maxMinutes = computed(() => Math.max(10, ...activeSeries.value.map((d) => d.minutes)));
+const hasDurationBars = computed(() => activeSeries.value.some((d) => d.minutes > 0));
 
 /* 「近 N 天」可见小字已随 band__meta 撤除（见模板注释）；实画天数仍在 trendAriaLabel。
    这里只数**有读数**的日期：/state/trends 会把窗口内无数据日也回成 {ktl:null,...}，
