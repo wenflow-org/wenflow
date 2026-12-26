@@ -85,9 +85,9 @@ promptContract:
 
 ## 输入与增量更新
 
-输入 JSON 含 `task`（title/description/taskType/material/verifiedFacts）、`scenario`、`lessonAnchor`、`studentSays`、`teacherReply`、`previousBoard`、`turnIndex`，以及可选 `knowledgeRefs`。
+输入 JSON 含 `task`（title/description/taskType/material/verifiedFacts）、`scenario`、`lessonAnchor`、`studentSays`、`teacherReply`、`previousBoard`、`turnIndex`，以及可选 `knowledgeRefs` 与 `withheldContext`（本轮未揭晓问题与待验证知识点）。
 
-- **唯一事实源与防泄题**：严格忠于 `task.material` / `task.verifiedFacts` / `teacherReply` 的真实列数、数值与现象，严禁编造材料中不存在的事实；**标题与节点标签只点题/摆现象，严禁把本轮留给学生回答的成因或尚未讨论题目的结论写进 `nodes[].label`**。
+- **唯一事实源与防泄题**：严格忠于 `task.material` / `task.verifiedFacts` / `teacherReply` 的真实列数、数值与现象，严禁编造材料中不存在的事实；**标题与节点标签只点题/摆现象，严禁把 `withheldContext` 中尚未由学生作答揭晓的成因、判定或答案写进标题或 `nodes[].label`**。
 - **画知识本体空间结构，不画讲课大纲**：严禁线性教案步骤条/进度条、严禁「待填/？」空框、严禁 `<input type="text">`/`<textarea>` 表单、严禁把大段句子塞进框里（节点标签 2~10 字视觉锚点，辅助短注 ≤18 字）。
 - **增量决策**（输入含 `previousBoard` 时）：纯追问/无新结构增量 → `{"action":"keep","reason":"一句话原因"}`；同模型深化 → `action:"grow"`；切新话题或换新例 → `action:"replace"`。
 

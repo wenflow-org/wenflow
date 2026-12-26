@@ -15,6 +15,9 @@ import type { BoardIntent } from './board-intent';
 import { BOARD_LESSON_KIND_GUIDE, isDegenerateMatrixFigure } from './board-lesson';
 import { logger } from '../../utils/logger';
 import { normalizeKnowledgeRefs, type KnowledgeCanvasKcRef } from '../../core/knowledge-canvas';
+import { recordDegradation } from '../../skills/degradation-telemetry';
+import type { BoardAnswerSource } from './board-answer-leak';
+import { auditVisualCanvasAgainstLeaks, type BoardWithheldContext } from './answer-leak-guard';
 
 const rawBoardPrompt = loadPromptFile('skill:teaching-board-design')?.systemPrompt || '';
 
@@ -311,6 +314,14 @@ export interface VisualCanvasBoardRequest {
    * 仅在非空时进 payload 的 `knowledgeRefs`；缺省 → prompt 走 legacy html（不编造 kcRefs）。
    */
   knowledgeRefs?: KnowledgeCanvasKcRef[] | null;
+  /**
+   * 防泄题 Phase 1：本轮未揭晓问题域（进 LLM 动态尾部，不含任何答案键原文）。
+   */
+  withheldContext?: BoardWithheldContext | null;
+  /**
+   * 防泄题 Phase 1：仅用于落板前确定性防泄硬闸（绝不序列化进 LLM payload！）。
+   */
+  answerSource?: BoardAnswerSource | null;
 }
 
 export type VisualCanvasDesignResult =
@@ -378,6 +389,8 @@ export async function designVisualCanvasBoard(
         }
       : null,
     turnIndex: request.turnIndex ?? 1,
+    // 放动态尾部，不打断 task/scenario/lessonAnchor/knowledgeRefs 的前缀缓存；绝不含答案键原文
+    ...(request.withheldContext ? { withheldContext: request.withheldContext } : {}),
   };
 
   let lastReason = 'visual-canvas call failed';
@@ -442,6 +455,40 @@ export async function designVisualCanvasBoard(
       });
       if (normalized.figure) {
         const spec = (normalized.figure.spec ?? {}) as Record<string, unknown>;
+        const leakIssues = auditVisualCanvasAgainstLeaks({
+          figure: normalized.figure,
+          withheldContext: request.withheldContext,
+          answerSource: request.answerSource,
+        });
+        if (leakIssues.length > 0) {
+          const detail = leakIssues
+            .slice(0, 4)
+            .map((i) => `${i.location}「${i.text}」(${i.code})`)
+            .join('；');
+          if (attempt === 0) {
+            lastReason = `白板泄题/剧透拦截（${detail}）：请移除或中性化上述含答案/结论的标题或节点，只保留题目现象与对比骨架`;
+            logger.warn('[AITeaching] visual-canvas 命中防泄题硬闸，触发一次定向中性化重画', {
+              sessionId: context.sessionId,
+              taskId: context.taskId,
+              issues: leakIssues.slice(0, 4),
+            });
+            continue;
+          }
+          logger.warn('[AITeaching] visual-canvas 重画后仍命中防泄题硬闸，fail-safe 退回 keep（不展示泄题白板）', {
+            sessionId: context.sessionId,
+            taskId: context.taskId,
+            issues: leakIssues.slice(0, 4),
+          });
+          recordDegradation({
+            source: 'ai-teaching/teaching-board-design',
+            faultCategory: 'MODEL_ANSWER_LEAK',
+            severity: 'P2_DEGRADED',
+            impactedDimensions: ['board.visualCanvas', ...(context.taskId ? [`task:${context.taskId}`] : [])],
+            mitigationApplied: 'block-spoiler-board-fallback-keep',
+            rootCauseMessage: detail.slice(0, 200),
+          });
+          return { outcome: 'keep', reason: `board-answer-leak-blocked: ${detail}` };
+        }
         const htmlStr = typeof spec.html === 'string' ? spec.html : '';
         const geoIssues = auditVisualCanvasGeometry(htmlStr);
         if (geoIssues.length > 0 && attempt === 0) {

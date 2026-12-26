@@ -54,6 +54,8 @@ import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { LessonAnchorCriterion } from './lesson-anchor';
 import type { TeachingTurnOutput } from '../../skills/teaching-turn';
 import { normalizeKnowledgeRefs } from '../../core/knowledge-canvas';
+import { buildBoardWithheldContext } from './answer-leak-guard';
+import type { BoardAnswerSource } from './board-answer-leak';
 
 type TurnPhaseParamsShape = Parameters<typeof resolveTurnPhaseView>[0];
 type TurnPhaseResolutionShape = ReturnType<typeof resolveTurnPhaseView>;
@@ -569,9 +571,13 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
   // 合法 typed 板存在时：本轮不再走「模型显式要图才重绘」的旧冻结点；先按已计算证据尝试 patch，
   // 没有新证据 → keep（不调 LLM 重画）。legacy visual-canvas（无合法 typed spec）仍走原判据，行为不变。
   const prevTypedCanvas = board ? knowledgeCanvasFromBoard(board) : null;
+  // 防泄题 Phase 1（对齐 L500 临时配图闸）：本轮刚发出检查点（学生正要独立作答）时不新建/重绘生成式白板，
+  // 避免白板同轮把题目结论画出来。
+  const emittedCheckpointThisTurn = Boolean(teachingOutput.control?.checkpoint);
   const shouldRunVisualCanvas = visualCanvasEnabled
     && process.env.BOARD_DESIGN_DISABLED !== '1'
     && !isResumeContinue
+    && !emittedCheckpointThisTurn
     && Boolean(teachingOutput.reply)
     && !prevTypedCanvas
     && (!prevSpec || (!isDialogueProfile && teacherExplicitVisual));
@@ -655,6 +661,32 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
         truthCardVersion: kc?.truthCard?.truthCardVersion,
       })),
     );
+    const pendingCheckpointForBoard = (previousTeachingState as { pendingCheckpoint?: { question?: string; options?: Array<{ id?: string; text?: string }>; correctOptionIds?: string[]; expectedKeywords?: string[] } | null })?.pendingCheckpoint ?? null;
+    const lessonEvArr = Array.isArray(evaluationForBoard?.lessonEvidence)
+      ? (evaluationForBoard.lessonEvidence as Array<{ kcName?: string; independent?: boolean; correct?: boolean }>)
+      : [];
+    const passedKcNames = new Set(
+      lessonEvArr
+        .filter((ev) => ev?.correct === true && ev?.independent === true)
+        .map((ev) => String(ev.kcName ?? '').trim())
+        .filter(Boolean),
+    );
+    const unverifiedKcs = (Array.isArray(lessonContract?.coreKcs) ? lessonContract.coreKcs : [])
+      .map((kc) => String(kc?.name ?? '').trim())
+      .filter((name) => name && !passedKcNames.has(name));
+    const withheldContext = buildBoardWithheldContext({
+      teacherReply: teachingOutput.reply,
+      awaitingCheckpoint: Boolean(pendingCheckpointForBoard),
+      pendingCheckpointQuestion: pendingCheckpointForBoard?.question ?? null,
+      unverifiedKcs,
+    });
+    const boardAnswerSource: BoardAnswerSource | null = pendingCheckpointForBoard
+      ? {
+          options: pendingCheckpointForBoard.options,
+          correctOptionIds: pendingCheckpointForBoard.correctOptionIds,
+          expectedKeywords: pendingCheckpointForBoard.expectedKeywords,
+        }
+      : null;
     const designInput = {
       task: {
         title: context.taskTitle,
@@ -685,6 +717,8 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
         ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c: LessonAnchorCriterion) => c.text) }
         : null,
       ...(boardKnowledgeRefs.length ? { knowledgeRefs: boardKnowledgeRefs } : {}),
+      ...(withheldContext ? { withheldContext } : {}),
+      ...(boardAnswerSource ? { answerSource: boardAnswerSource } : {}),
       turnIndex: Math.max(1, countTeachingAssistantTurns(session.messages) + 1),
     };
     const designMeta = { userId: session.userId, sessionId: session.id, taskId: session.taskId };
