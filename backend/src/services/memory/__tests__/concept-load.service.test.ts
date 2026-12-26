@@ -13,6 +13,7 @@ import {
   type LoadDeps,
 } from '../concept-load.service';
 import { estimateConceptLoad } from '../review-plan.service';
+import { getRequestContext, requestContextStorage } from '../../../core/request-context';
 
 const profile = (over: Partial<ConceptLoadProfile> = {}): ConceptLoadProfile => ({
   conceptKey: '离开前翻页立好',
@@ -282,5 +283,67 @@ describe('judgeConceptLoadByDecisionModel（System One 题型映射与异常降�
       decideImpl: jest.fn().mockRejectedValue(new Error('network error')),
     });
     expect(fail).toBeNull();
+  });
+});
+
+describe('ConceptLoadService.warmInBackground（脱离父请求 abortSignal）', () => {
+  it('父 HTTP 请求关闭并 abort 时，后台预热上下文已脱离 abortSignal/streamRequest 且继续完成', async () => {
+    const controller = new AbortController();
+    let seenAbortSignal: AbortSignal | undefined = controller.signal;
+    let seenStreamRequest: unknown = 'not-checked';
+    let seenTraceId: string | undefined;
+    let resolveDone!: () => void;
+    const done = new Promise<void>((resolve) => { resolveDone = resolve; });
+
+    const deps: LoadDeps = {
+      findTraceKeys: jest.fn(async () => {
+        // 模拟异步查询跨越父请求结束边界
+        await new Promise((r) => setTimeout(r, 10));
+        const ctx = getRequestContext();
+        seenAbortSignal = ctx.abortSignal;
+        seenStreamRequest = ctx.streamRequest;
+        seenTraceId = ctx.traceId;
+        return ['动态规划'];
+      }),
+      readCache: jest.fn().mockResolvedValue(null),
+      writeCache: jest.fn(async () => {
+        resolveDone();
+        return {};
+      }),
+      callSkill: jest.fn(async () => {
+        expect(getRequestContext().abortSignal).toBeUndefined();
+        return {
+          success: true,
+          output: {
+            concepts: [
+              { conceptKey: '动态规划', granularity: 'cluster', knowledgeType: 'procedural', difficultyBand: 'high', rationale: '多步转移' },
+            ],
+          },
+        };
+      }),
+    };
+
+    const service = new ConceptLoadService(deps);
+    requestContextStorage.run(
+      {
+        traceId: 'trace-end-req-1',
+        userId: 'u-warm',
+        abortSignal: controller.signal,
+        streamRequest: { enabled: true },
+      },
+      () => {
+        service.warmInBackground('u-warm');
+      },
+    );
+
+    // 模拟 HTTP /end 立即返回并关闭连接
+    controller.abort(new Error('HTTP response closed'));
+
+    await done;
+    expect(seenAbortSignal).toBeUndefined();
+    expect(seenStreamRequest).toBeUndefined();
+    expect(seenTraceId).toBe('trace-end-req-1');
+    expect(deps.callSkill).toHaveBeenCalledTimes(1);
+    expect(deps.writeCache).toHaveBeenCalledTimes(1);
   });
 });
