@@ -223,7 +223,7 @@ describe('答案暴露日志页 · 过滤参数与 URL', () => {
 })
 
 describe('答案暴露日志页 · 空态 / 错误态 / 刷新', () => {
-  it('空态：无日志显示空态与刷新入口，不渲染空表格；点刷新重新请求', async () => {
+  it('空态：无日志显示空态且不重复挂刷新按钮，不渲染空表格；点卡头刷新重新请求', async () => {
     listMock.mockResolvedValue(okResponse([], 0))
     const { w } = await mountPage()
 
@@ -231,11 +231,11 @@ describe('答案暴露日志页 · 空态 / 错误态 / 刷新', () => {
     expect(w.find('.ael-empty').text()).toContain('暂无答案暴露日志')
     expect(w.find('.ael-count').text()).toBe('共 0 条')
     expect(w.find('table.ael-table').exists()).toBe(false)
-    const action = w.find('.ael-empty .mk-empty__action')
-    expect(action.text()).toBe('刷新')
+    // 卡头已有 .ael-refresh，空态内不再放重复的刷新按钮
+    expect(w.find('.ael-empty .mk-empty__action').exists()).toBe(false)
 
     listMock.mockClear()
-    await action.trigger('click')
+    await w.find('.ael-refresh').trigger('click')
     await flushPromises()
     expect(listMock).toHaveBeenCalledWith({ limit: 50 })
   })

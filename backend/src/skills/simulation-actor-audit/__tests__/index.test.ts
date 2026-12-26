@@ -142,4 +142,37 @@ describe('simulation-actor-audit normalization', () => {
     expect(output.integrity?.danglingEvidenceRefs).toContain('AE404')
     expect(output.verdict).toBe('inconclusive')
   })
+
+  it('合法空数组字段（如 knownConcepts=[]）与 path 内嵌下标（index=null）不再误杀', () => {
+    const output = normalizeActorAuditOutput({
+      scores: {
+        personaConsistency: 90, storyConsistency: 90, disclosureDiscipline: 90,
+        frictionCalibration: 90, stateContinuity: 90, behaviorPlausibility: 90,
+        evidenceSufficiency: 90
+      },
+      evidence: [
+        {
+          id: 'AE1', source: 'actorProfile', index: null,
+          path: 'knownConcepts', excerpt: '[]', interpretation: '画像声明无已知概念'
+        },
+        {
+          id: 'AE2', source: 'publicTrace', index: null,
+          path: 'publicTrace[0].observation.visibleMessages[0].content',
+          excerpt: '公开行为', interpretation: '零基下标写在 path 中时自动补全'
+        }
+      ],
+      findings: [{
+        code: 'CHECKED', severity: 'info', category: 'persona',
+        title: '空数组事实可引用', detail: '验证通过', evidenceIds: ['AE1', 'AE2']
+      }],
+      recommendations: []
+    }, input)
+
+    expect(output.evidence.map(e => ({ id: e.id, index: e.index, path: e.path }))).toEqual([
+      { id: 'AE1', index: null, path: 'knownConcepts' },
+      { id: 'AE2', index: 0, path: 'observation.visibleMessages[0].content' },
+    ])
+    expect(output.integrity?.valid).toBe(true)
+    expect(output.verdict).toBe('credible')
+  })
 })

@@ -548,7 +548,10 @@ export function applyBoardPatchEvents(
  *
  * 约束（红线）：只认 `lessonEvidence[].kind === 'dialogue'` 且 `correct === true` 的行
  * （lesson-contract 稳定 evidenceId 形如 `dialogue:<kc>:<turn>:<index>`）；不读 LLM 文本、不做关键词/语义判断。
- * 原话 quote 只从 `dialogueEvidence[index].evidence` 取（view-only 展示，不写证据/不计分）；
+ * 展示文本 quote 只从 `dialogueEvidence[index].evidence` 取（view-only，不写证据/不计分）。
+ * 注意：该字段是 LLM 的第三人称语义摘要（prompt 约定「只写学生言行」），不是学员逐字原话——
+ * 2026-12-24 起确定性渲染只把 messageId+quoteSha 锚定的引文当「原话」呈现；此类 evidenceId 锚点的摘要
+ * 仅留给教师侧 facts / describeBoardForTeacher，不上学员板书的引文位（见 knowledge-canvas.ts 证据区规则）。
  * 锚点 role 用中性 `'quote'`（不拿 'support' 等语义值兜底）；同 evidenceId → 同 eventId（幂等）。
  * 注意：此 evidenceId 是 lesson-contract 证据 id（非 learner_evidence DB 行）——回合内没有已提交的
  * transfer:evidence 行可读（writer 在收束时跑），见报告「未完成/风险」。

@@ -65,7 +65,10 @@ export function isEarlyReplyDeltaEnabled(raw?: string | null): boolean {
 export function emitEarlyReplyDelta(reply: unknown): void {
   const text = typeof reply === 'string' ? reply.trim() : '';
   if (!isEarlyReplyDeltaEnabled() || !text) return;
-  const onStream = getRequestContext().streamRequest?.onStream;
+  const streamRequest = getRequestContext().streamRequest;
+  // 若 prompt-composer 已在 JSON 流式接收期间逐字推送过 reply，跳过整段补发避免气泡内重复拼接
+  if (streamRequest?.replyStreamed) return;
+  const onStream = streamRequest?.onStream;
   if (typeof onStream !== 'function') return;
   try {
     onStream({ type: 'delta', text });

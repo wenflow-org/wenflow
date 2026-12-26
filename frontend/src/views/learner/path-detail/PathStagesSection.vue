@@ -42,7 +42,7 @@
             <template v-else>{{ stageNo(stage, si) }}</template>
           </span>
           <span class="stage__title">
-            <strong><span class="stage__title-prefix">阶段 {{ stageNo(stage, si) }} · </span>{{ stage.title }}</strong>
+            <strong>{{ stage.title }}</strong>
             <small>{{ stageSubtitle(stage) }}</small>
           </span>
           <!-- C-04（2026-12-18 文案去重）：进度只在有课表时给数字；锁定阶段用锁图标表达，

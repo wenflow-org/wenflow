@@ -9,6 +9,7 @@
  * 下一阶段（2b）：接入 `profile-state-review` LLM skill，把 `insights` 升级为可证伪诊断，
  *   并把 `source` 从 'rules' 升为 'model'（见 doc/architecture/LEARNER_STATE_AND_EVALUATION.md）。
  */
+import { createHash } from 'crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
@@ -101,6 +102,11 @@ export interface LearnerStateReviewPayload {
   evidenceDigest?: TransferEvidenceDigestEntry[];
   /** 是否存在尚未成功取证的 transfer-evidence job（pending/failed）→ 语义层为空（评测未完成），不是「没学会」。 */
   evidenceUnavailable?: boolean;
+  /**
+   * 技能输入指纹（应用层去重缓存，与 DashboardGuidanceSnapshotService 同口径）：
+   * 课末多事件背靠背触发但评审输入未变化时，直接复用已有 model 诊断、跳过重复 LLM 调用。
+   */
+  inputFingerprint?: string;
 }
 
 export function reviewProjectionKey(userId: string, pathId?: string | null): string {
@@ -314,7 +320,23 @@ class LearnerStateReviewService {
     const priorInsights = primaryPath.status === 'completed'
       ? []
       : await learnerStateReviewService.getActiveInsights(userId, primaryPath.id, { limit: 5 }).catch(() => []);
-    const { source, diagnosis } = await runModelDiagnosis(snapshotForReview, projection, userId, primaryPath.id, reviewRecentEvidence, priorInsights);
+    const inputFingerprint = createHash('sha256')
+      .update(JSON.stringify({
+        learnerDigest: projection.learnerDigest,
+        knowledgeDigest: projection.knowledgeDigest,
+        recentEvidence: reviewRecentEvidence,
+        priorInsights,
+      }))
+      .digest('hex')
+      .slice(0, 24);
+    const existingReview = await this.getLatest(userId, primaryPath.id).catch(() => null);
+    const canReuseDiagnosis = existingReview?.source === 'model'
+      && Boolean(existingReview.inputFingerprint)
+      && existingReview.inputFingerprint === inputFingerprint
+      && Boolean(existingReview.diagnosis);
+    const { source, diagnosis } = canReuseDiagnosis && existingReview
+      ? { source: 'model' as const, diagnosis: existingReview.diagnosis }
+      : await runModelDiagnosis(snapshotForReview, projection, userId, primaryPath.id, reviewRecentEvidence, priorInsights);
 
     // 3a：用诊断观测做 BKT 时序更新（零训练），并把信念摘要附入评审载荷。
     // Q7 接线：观测不再直接采用 LLM 的 mastered/not，而是把 LLM 推断与**代码裁决锚题**等
@@ -470,6 +492,7 @@ class LearnerStateReviewService {
       ...(evidenceV2 ? { evidenceMode: 'v2' as const } : {}),
       ...(evidenceV2Data ? { evidenceDigest: evidenceV2Data.digest } : {}),
       ...(evidenceUnavailable !== undefined ? { evidenceUnavailable } : {}),
+      inputFingerprint,
     };
 
     await prisma.learner_projections.upsert({

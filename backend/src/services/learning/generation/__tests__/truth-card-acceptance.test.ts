@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { applyTruthCardAcceptanceToStageOutputs, truthCardsByKcId } from '../truth-card-acceptance';
+import { applyTruthCardCriteriaToStageOutputs, truthCardsByKcId } from '../truth-card-acceptance';
 
 function card(overrides: Record<string, unknown> = {}) {
   return {
@@ -39,30 +39,47 @@ function annotation(truthCard: unknown) {
   } as any;
 }
 
-test('truthCard criteria are appended to the task acceptanceHint by stable taskKey (task hint preserved)', () => {
-  const outputs = [{ subtasks: [{ taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: '旧验收：指出三处不符合' }] }];
-  const result = applyTruthCardAcceptanceToStageOutputs(outputs as any, annotation(card()));
+/*
+ * 2026-12-23 用户走查（真课实测）：truthCard.criteria 是**判分细则**，句子本身就是答案。
+ * 旧实现把它们并进 acceptanceHint → subtasks.acceptanceCriteria → 路径页「学完本节」，
+ * 等于课前把答案给学员看，同阶段两个任务还逐字重复。
+ * 现在只写任务内部字段 kcCriteria（落 aiPromptTemplate.kcCriteria.byTask），
+ * acceptanceHint 一个字都不动。
+ */
+type StageOutputFixture = {
+  subtasks: Array<{ taskKey?: string; title: string; acceptanceHint: string; kcCriteria?: unknown }>;
+};
+
+test('criteria 只写内部判分字段，学员可见的 acceptanceHint 原样不动', () => {
+  const outputs: StageOutputFixture[] = [{ subtasks: [{ taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: '旧验收：指出三处不符合' }] }];
+  const result = applyTruthCardCriteriaToStageOutputs(outputs as any, annotation(card()));
   expect(result).toEqual({ tasksUpdated: 1, criteriaUsed: 2 });
-  expect(outputs[0].subtasks[0].acceptanceHint).toBe('旧验收：指出三处不符合；能在新案例中指出社会活动排除的是动物本能；能用属加种差解释为何家庭教育算教育、海豚顶球不算');
+  expect(outputs[0].subtasks[0].acceptanceHint).toBe('旧验收：指出三处不符合');
+  expect(outputs[0].subtasks[0].kcCriteria).toEqual([
+    { id: 'kc-1a.c1', text: '能在新案例中指出社会活动排除的是动物本能' },
+    { id: 'kc-1a.c2', text: '能用属加种差解释为何家庭教育算教育、海豚顶球不算' },
+  ]);
 });
 
-test('falls back to taskTitle for legacy annotations without taskKey', () => {
-  const outputs = [{ subtasks: [{ title: '判断四个教育边界案例', acceptanceHint: '旧验收' }] }];
+test('旧标注没有 taskKey 时回退 taskTitle 匹配', () => {
+  const outputs: StageOutputFixture[] = [{ subtasks: [{ title: '判断四个教育边界案例', acceptanceHint: '旧验收' }] }];
   const ann = annotation(card());
   ann.taskKcLinks = [{ taskTitle: '判断四个教育边界案例', linkedKCs: ['kc-1a'] }];
-  const result = applyTruthCardAcceptanceToStageOutputs(outputs as any, ann);
+  const result = applyTruthCardCriteriaToStageOutputs(outputs as any, ann);
   expect(result.tasksUpdated).toBe(1);
-  expect(outputs[0].subtasks[0].acceptanceHint).toContain('旧验收；能在新案例中');
+  expect(outputs[0].subtasks[0].kcCriteria).toHaveLength(2);
+  expect(outputs[0].subtasks[0].acceptanceHint).toBe('旧验收');
 });
 
-test('leaves legacy tasks and invalid truthCards untouched', () => {
-  const outputs = [{ subtasks: [{ taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: '保留旧验收' }] }];
-  expect(applyTruthCardAcceptanceToStageOutputs(outputs as any, annotation(card({ criteria: [] })))).toEqual({ tasksUpdated: 0, criteriaUsed: 0 });
+test('无 truthCard / 结构不合法时不改任务', () => {
+  const outputs: StageOutputFixture[] = [{ subtasks: [{ taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: '保留旧验收' }] }];
+  expect(applyTruthCardCriteriaToStageOutputs(outputs as any, annotation(card({ criteria: [] })))).toEqual({ tasksUpdated: 0, criteriaUsed: 0 });
   expect(outputs[0].subtasks[0].acceptanceHint).toBe('保留旧验收');
-  expect(applyTruthCardAcceptanceToStageOutputs(outputs as any, annotation(undefined))).toEqual({ tasksUpdated: 0, criteriaUsed: 0 });
+  expect(outputs[0].subtasks[0].kcCriteria).toBeUndefined();
+  expect(applyTruthCardCriteriaToStageOutputs(outputs as any, annotation(undefined))).toEqual({ tasksUpdated: 0, criteriaUsed: 0 });
 });
 
-test('truthCardsByKcId indexes only structurally valid cards', () => {
+test('truthCardsByKcId 只索引结构合法的卡', () => {
   const good = card();
   const ann = annotation(good);
   ann.conceptKcs[0].kcs.push({ kcId: 'kc-1b', name: '不存在', truthCard: { schema: 'truthCard/v1' } });
@@ -71,8 +88,8 @@ test('truthCardsByKcId indexes only structurally valid cards', () => {
   expect(map.get('kc-1a')?.criteria[0].id).toBe('kc-1a.c1');
 });
 
-test('GOAL-03: tasks sharing KC criteria keep their distinct task-specific acceptance', () => {
-  const outputs = [{ subtasks: [
+test('共用 KC 的两个任务拿到同一组判据，但各自的可验收文本保持不同', () => {
+  const outputs: StageOutputFixture[] = [{ subtasks: [
     { taskKey: 'task-1-0', title: '对照 Timing 分段判断耗时落在哪一段', acceptanceHint: '能对着一条请求的 Timing 分段，判断耗时主要落在哪一段' },
     { taskKey: 'task-2-0', title: '在自己博客的 Network 面板里定位一张慢图并归段', acceptanceHint: '能对着自己抓到的这条请求，指出耗时主要落在哪一段' },
   ] }];
@@ -81,36 +98,21 @@ test('GOAL-03: tasks sharing KC criteria keep their distinct task-specific accep
     { taskKey: 'task-1-0', linkedKCs: ['kc-1a'] },
     { taskKey: 'task-2-0', linkedKCs: ['kc-1a'] },
   ];
-  const result = applyTruthCardAcceptanceToStageOutputs(outputs as any, ann);
-  const [a, b] = outputs[0].subtasks.map((t) => t.acceptanceHint);
+  const result = applyTruthCardCriteriaToStageOutputs(outputs as any, ann);
+  const [a, b] = outputs[0].subtasks;
   expect(result).toEqual({ tasksUpdated: 2, criteriaUsed: 4 });
-  expect(a).toBe('能对着一条请求的 Timing 分段，判断耗时主要落在哪一段；能在新案例中指出社会活动排除的是动物本能；能用属加种差解释为何家庭教育算教育、海豚顶球不算');
-  expect(b).toBe('能对着自己抓到的这条请求，指出耗时主要落在哪一段；能在新案例中指出社会活动排除的是动物本能；能用属加种差解释为何家庭教育算教育、海豚顶球不算');
-  expect(a).not.toBe(b);
-  expect(a).toContain('能在新案例中指出社会活动排除的是动物本能');
-  expect(b).toContain('能用属加种差解释为何家庭教育算教育、海豚顶球不算');
+  expect(a.acceptanceHint).not.toBe(b.acceptanceHint);
+  expect(a.acceptanceHint).toBe('能对着一条请求的 Timing 分段，判断耗时主要落在哪一段');
+  expect(b.acceptanceHint).toBe('能对着自己抓到的这条请求，指出耗时主要落在哪一段');
+  expect(a.kcCriteria).toEqual(b.kcCriteria);
 });
 
-test('GOAL-03: criteria already present in the hint are not duplicated; empty hint keeps old criteria-only behavior', () => {
-  const hintWithCriterion = '已写清的判据：能在新案例中指出社会活动排除的是动物本能';
-  const outputs = [{ subtasks: [
-    { taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: hintWithCriterion },
-    { taskKey: 'task-2-0', title: '空 hint 任务', acceptanceHint: '' },
-  ] }];
+test('二次调用幂等（事务重试不会重复追加/改写）', () => {
+  const outputs = [{ subtasks: [{ taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: '旧验收' }] }];
   const ann = annotation(card());
-  ann.taskKcLinks = [{ taskKey: 'task-1-0', linkedKCs: ['kc-1a'] }, { taskKey: 'task-2-0', linkedKCs: ['kc-1a'] }];
-  const result = applyTruthCardAcceptanceToStageOutputs(outputs as any, ann);
-  expect(result).toEqual({ tasksUpdated: 2, criteriaUsed: 4 });
-  expect(outputs[0].subtasks[0].acceptanceHint).toBe('已写清的判据：能在新案例中指出社会活动排除的是动物本能；能用属加种差解释为何家庭教育算教育、海豚顶球不算');
-  expect(outputs[0].subtasks[1].acceptanceHint).toBe('能在新案例中指出社会活动排除的是动物本能；能用属加种差解释为何家庭教育算教育、海豚顶球不算');
-  // Idempotent: a second pass must not append the same criteria again.
-  const again = applyTruthCardAcceptanceToStageOutputs(outputs as any, ann);
+  applyTruthCardCriteriaToStageOutputs(outputs as any, ann);
+  const snapshot = JSON.stringify(outputs);
+  const again = applyTruthCardCriteriaToStageOutputs(outputs as any, ann);
   expect(again).toEqual({ tasksUpdated: 0, criteriaUsed: 0 });
-});
-
-test('GOAL-03: a hint ending with a full stop joins cleanly (no 「。；」)', () => {
-  const outputs = [{ subtasks: [{ taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: '能对着自己抓到的这条请求指出瓶颈。' }] }];
-  applyTruthCardAcceptanceToStageOutputs(outputs as any, annotation(card()));
-  expect(outputs[0].subtasks[0].acceptanceHint).toBe('能对着自己抓到的这条请求指出瓶颈；能在新案例中指出社会活动排除的是动物本能；能用属加种差解释为何家庭教育算教育、海豚顶球不算');
-  expect(outputs[0].subtasks[0].acceptanceHint).not.toContain('。；');
+  expect(JSON.stringify(outputs)).toBe(snapshot);
 });

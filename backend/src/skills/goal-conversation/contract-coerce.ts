@@ -58,6 +58,9 @@ function coerceClarification(clarification: unknown): unknown {
     baseline = coerceStringArrayField(baseline, 'evidence');
     next = { ...next, baseline };
   }
+  if (isPlainObject(next.constraints)) {
+    next = { ...next, constraints: coerceStringArrayField(next.constraints, 'environment') };
+  }
   if (Array.isArray(next.unknowns)) {
     next = {
       ...next,

@@ -531,10 +531,10 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.mpp-models__count').exists()).toBe(false);
     expect(wrapper.find('.mpp-models').text()).not.toContain('已挂载模型');
     expect(wrapper.find('.mpp-models').text()).not.toContain('默认：');
-    expect(wrapper.findAll('.mpp-add').map((b) => b.text())).toEqual(['＋ 添加模型']);
+    expect(wrapper.findAll('.mpp-add').map((b) => b.text())).toEqual(['＋ 从上游添加']);
     /* 2026-12-09 用户「新增一个模型还是比较麻烦」：手动录入从清单弹窗底栏提到卡头，
        与主按钮并列——两个入口职责不同（拉清单勾选 / 直接填 ID）。 */
-    expect(wrapper.find('.mpp-manual').text()).toBe('手动添加');
+    expect(wrapper.find('.mpp-manual').text()).toBe('手动填写 ID');
     // 上游读数与「重新获取」不再常驻：拉清单并入「＋ 添加模型」（2026-11-04 用户「多此一举」）
     expect(wrapper.find('.mpp-toolbar__meta').exists()).toBe(false);
     expect(wrapper.find('.mpp-upstream').exists()).toBe(false);
@@ -595,8 +595,8 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.mpp-models').exists()).toBe(true);
     // 卡头右组主次分明：手动添加（次级链接）+ ＋ 添加模型（主按钮）
     const head = wrapper.find('.mpp > .mk-card__head');
-    expect(head.findAll('.mk-btn').map((b) => b.text())).toEqual(['＋ 添加模型']);
-    expect(head.find('.mpp-manual').text()).toBe('手动添加');
+    expect(head.findAll('.mk-btn').map((b) => b.text())).toEqual(['＋ 从上游添加']);
+    expect(head.find('.mpp-manual').text()).toBe('手动填写 ID');
     expect(head.find('.mpp-regreload').exists()).toBe(false);
     // 二级页签也撤了：没有 tab 控件，内容常驻
     expect(wrapper.findAll('.mpp-subtabs').length).toBe(0);
@@ -678,7 +678,7 @@ describe('ApiConfig P1 修复批', () => {
 
     const wrapper = await mountApiConfig();
     await openPlatformSettings(wrapper);
-    const fetchBtn = wrapper.findAll('.mk-btn').find((b) => b.text().includes('添加模型'))!;
+    const fetchBtn = wrapper.findAll('.mk-btn').find((b) => b.text().includes('从上游添加'))!;
     expect(fetchBtn).toBeTruthy();
     await fetchBtn.trigger('click');
     await flushPromises();
@@ -882,7 +882,7 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.text()).not.toContain('连接并拉取')
     // 独立的「重新获取 / 上游清单」出口已撤；上游拉取只在「＋ 添加模型」里发生
     expect(wrapper.find('.mpp-upstream').exists()).toBe(false)
-    expect(wrapper.findAll('.mpp-add').map((b) => b.text())).toEqual(['＋ 添加模型'])
+    expect(wrapper.findAll('.mpp-add').map((b) => b.text())).toEqual(['＋ 从上游添加'])
     // 重读本机注册表（读盘）的图标钮已撤（2026-11-04 用户「不要有刷新」）
     expect(wrapper.find('.mpp > .mk-card__head .mpp-regreload').exists()).toBe(false)
     // 模型区没有第二颗保存 / 重置，避免「先点哪个」的分裂

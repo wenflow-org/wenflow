@@ -456,4 +456,33 @@ describe('LearningEvaluationPage 当堂对话折叠', () => {
     // 新版内容确实画出来（不是把 rev1 留着充数）
     expect(items[4].find('.stub-figure').attributes('data-kind')).toBe('venn');
   });
+
+  it('2026-12-24：卡头「白板更新 N 次」与展开后的白板标签同口径——普通配图不冒充白板，同版重复快照只计一次', async () => {
+    const board = (rev: number) => ({ engine: 'visual-canvas', kind: 'visual-canvas', board: true, boardRevision: rev, spec: { title: '同一块板' }, ...(rev < 7 ? { supersededBy: 7 } : {}) });
+    const matrix = { engine: 'svg', kind: 'matrix', spec: { title: '两个待比较的改动' } };
+    getSessionDetailMock.mockResolvedValue({
+      ...detail,
+      messages: [
+        { role: 'assistant', content: '先看两张表', timestamp: '2026-09-23T02:51:00.000Z', figures: [matrix] },
+        ...[1, 2, 3, 4, 5, 6, 7].map((rev, i) => ({
+          role: 'assistant',
+          content: `第 ${rev} 版板书`,
+          timestamp: `2026-09-23T02:5${2 + i}:00.000Z`,
+          figures: [board(rev)],
+        })),
+        // 同版快照重复一次（回看去重后不画第二遍、也不重复计/贴标签）
+        { role: 'assistant', content: '同一版再看一眼', timestamp: '2026-09-23T03:01:00.000Z', figures: [board(7)] },
+      ],
+    });
+    const w = await mountReady();
+    // 卡头：7 个白板版本（matrix 普通配图不计；重复的 rev7 快照去重后不计）
+    expect(w.find('.evaluation-transcript-card__stats').text()).toContain('白板更新 7 次');
+    await w.find('.evaluation-transcript-toggle').trigger('click');
+    // 展开后：只有白板消息挂标签（7 个），普通配图那条不挂；6 个旧版本显示替代说明、只画最终版 + 配图
+    expect(w.findAll('.evaluation-transcript-board-label').length).toBe(7);
+    expect(w.findAll('.evaluation-transcript-superseded').length).toBe(6);
+    expect(w.findAll('.stub-figure').length).toBe(2);
+    const plainItems = w.findAll('.evaluation-transcript-item').filter((it) => !it.find('.evaluation-transcript-board-label').exists());
+    expect(plainItems.some((it) => it.text().includes('先看两张表'))).toBe(true);
+  });
 });

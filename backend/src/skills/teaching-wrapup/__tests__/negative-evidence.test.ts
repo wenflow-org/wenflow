@@ -147,6 +147,65 @@ describe('downgradeMasteredOnNegativeEvidence', () => {
     expect(result.downgraded).toEqual([])
     expect(result.summary.knowledgeItems[1].status).toBe('mastered')
   })
+
+  it('2026-12-26 实测复现：早期检查点失败+误解入账，后续终检独立通过且晚于误解时间 → 不再误降', () => {
+    const result = downgradeMasteredOnNegativeEvidence(
+      summaryWith([{ name: '加权平均与算术平均区分', status: 'mastered', progress: 100, evidence: '终检新情境独立选对' }]),
+      {
+        checkpointHistory: [
+          { conceptName: '加权平均与算术平均区分', passed: false, attempts: 1, judgedBy: 'code', submittedAt: '2026-12-26T09:49:32Z' },
+          { conceptName: '加权平均与算术平均区分', passed: true, attempts: 2, judgedBy: 'code', submittedAt: '2026-12-26T09:50:46Z' },
+        ],
+        exitTickets: [
+          { id: 'et-1', conceptName: '加权平均与算术平均区分', status: 'failed', passed: false, attempts: 1, judgedBy: 'model-rubric', answeredAt: '2026-12-26T09:52:00Z' },
+          { id: 'et-2', conceptName: '加权平均与算术平均区分', status: 'passed', passed: true, attempts: 1, judgedBy: 'code', answeredAt: '2026-12-26T09:53:30Z' },
+        ],
+        misconceptions: [
+          { conceptKey: '加权平均与算术平均区分', lastSeenAt: new Date('2026-12-26T09:52:05Z') },
+        ],
+      },
+    )
+    expect(result.downgraded).toEqual([])
+    expect(result.summary.knowledgeItems[0].status).toBe('mastered')
+    expect(result.summary.knowledgeItems[0].progress).toBe(100)
+  })
+
+  it('2026-12-26：仅有重答通过（attempts=2 非独立）且命中误解台账 → 仍降档，且 cause 如实标 misconception-hit', () => {
+    const result = downgradeMasteredOnNegativeEvidence(
+      summaryWith([{ name: '加权平均与算术平均区分', status: 'mastered', progress: 100, evidence: '重答选对了' }]),
+      {
+        checkpointHistory: [
+          { conceptName: '加权平均与算术平均区分', passed: false, attempts: 1, judgedBy: 'code', submittedAt: '2026-12-26T09:49:32Z' },
+          { conceptName: '加权平均与算术平均区分', passed: true, attempts: 2, judgedBy: 'code', submittedAt: '2026-12-26T09:50:46Z' },
+        ],
+        misconceptions: [
+          { conceptKey: '加权平均与算术平均区分', lastSeenAt: new Date('2026-12-26T09:49:35Z') },
+        ],
+      },
+    )
+    expect(result.downgraded).toEqual(['加权平均与算术平均区分'])
+    expect(result.traces[0]).toMatchObject({
+      name: '加权平均与算术平均区分',
+      cause: 'misconception-hit',
+      lastPositiveAt: '2026-12-26T09:50:46Z',
+    })
+  })
+
+  it('2026-12-26：终检独立通过纳入正面证据门，不再因无检查点行被 Gate B 误降', () => {
+    const result = capMasteredOnInsufficientEvidence(
+      summaryWith([{ name: '加权平均与算术平均区分', status: 'mastered', progress: 95, evidence: '选A' }]),
+      {
+        checkpointHistory: [],
+        exitTickets: [
+          { id: 'et-1', conceptName: '加权平均与算术平均区分', status: 'failed', passed: false, attempts: 1, judgedBy: 'model-rubric', answeredAt: '2026-12-26T09:52:00Z' },
+          { id: 'et-2', conceptName: '加权平均与算术平均区分', status: 'passed', passed: true, attempts: 1, judgedBy: 'code', answeredAt: '2026-12-26T09:53:30Z' },
+        ],
+      },
+    )
+    expect(result.unverifiedDowngraded).toEqual([])
+    expect(result.recallDowngraded).toEqual([])
+    expect(result.summary.knowledgeItems[0].status).toBe('mastered')
+  })
 })
 
 /* ────────────── 掌握证据强度门（修复批 10-D2，交流体验评审 §19.2#2 证据通胀） ────────────── */

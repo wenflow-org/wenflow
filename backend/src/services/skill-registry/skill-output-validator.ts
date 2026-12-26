@@ -111,11 +111,21 @@ function extractEnumCandidates(desc: string | undefined): string[] | null {
     const m = part.trim().match(/^[\w-]+/)
     return m ? m[0] : ''
   };
+  // 首段若带中文前缀（如「可选值 high | medium | low」或「理解结果状态：ok（…）| not_found」），
+  // leadingCandidate 会因开头是中文而吞掉首枚举值（teaching-observer 的 high 曾因此被吞，
+  // 导致 37.5% 观测因 enum-out-of-range:medium|low 失败）。首段剥除末尾括号说明后取尾部标识符。
+  const firstSegmentCandidate = (part: string): string => {
+    const lead = leadingCandidate(part);
+    if (lead) return lead;
+    const stripped = part.replace(/[（(][^）)]*[）)]\s*$/, '').trim();
+    const tail = stripped.match(/([\w-]+)\s*$/);
+    return tail ? tail[1] : '';
+  };
   // `|` 是枚举的标准分隔符：按它切分后，每段截到第一个非候选字符（说明文字等）为止，
   // 避免 `example-first|predict|self-assess，必须保持...` 这类 desc 把 self-assess 与说明混在一起被吞。
   const pipeParts = desc
     .split('|')
-    .map(leadingCandidate)
+    .map((part, idx) => (idx === 0 ? firstSegmentCandidate(part) : leadingCandidate(part)))
     .filter((part) => part.length > 0);
   if (pipeParts.length >= 2) return pipeParts;
 
@@ -605,21 +615,27 @@ export async function validateSkillOutputFields(
   if (!fields || fields.length === 0) return null;
 
   if (isDeltaSkill(skillId)) {
-    // delta 写：缺席=不变；仅对"存在且类型可判"的值做类型校验
+    // delta 写：非 turn 字段缺席=不变；turn:true 字段（如 reply/quickReplies）仍必填，
+    // 且对本轮**存在**的字段继续执行严格嵌套类型校验（复用 validateOutputAgainstFields，
+    // 仅过滤掉非 turn 字段的顶层 missing-required）。
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { valid: false, issues: [{ field: '(root)', code: 'type-mismatch', expected: 'object' }] };
     }
-    const issues: FieldValidationIssue[] = [];
-    const record = parsed as Record<string, unknown>;
-    for (const field of fields) {
-      const { base } = parseType(field.type);
-      const value = record[field.name];
-      if (value === undefined || value === null) continue;
-      if (!valueTypeMatches(value, base)) {
-        issues.push({ field: field.name, code: 'type-mismatch', expected: base, actual: value });
+    const turnRequiredFields = new Set(
+      fields.filter((f) => f.turn === true && !parseType(f.type).optional).map((f) => f.name)
+    );
+    const fullResult = validateOutputAgainstFields(parsed, fields);
+    const filteredIssues = fullResult.issues.filter((issue) => {
+      if (issue.code === 'missing-required' && !turnRequiredFields.has(issue.field)) {
+        return false;
       }
-    }
-    return { valid: issues.length === 0, issues };
+      return true;
+    });
+    return {
+      valid: filteredIssues.length === 0,
+      issues: filteredIssues,
+      ...(fullResult.unknownKeys ? { unknownKeys: fullResult.unknownKeys } : {}),
+    };
   }
 
   return validateOutputAgainstFields(parsed, fields);

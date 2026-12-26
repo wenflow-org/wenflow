@@ -325,11 +325,11 @@ describe('加载 / 空态 / 时间口径（2026-11-11 全站打磨）', () => {
     wrapper.unmount();
   });
 
-  it('0 条且未筛选 → 空态说明来源并给「查看学习者」出口', async () => {
+  it('0 条且未筛选 → 空态展示标题并给「查看学习者」出口（去掉冗余副标题）', async () => {
     const wrapper = await mountLive([]);
     const empty = wrapper.find('.mk-empty');
     expect(empty.text()).toContain('暂无教学会话');
-    expect(empty.text()).toContain('教学会话由学习者在端内发起');
+    expect(empty.find('.mk-empty__desc').exists()).toBe(false);
     expect(empty.findAll('button').some((b) => b.text() === '查看学习者')).toBe(true);
     wrapper.unmount();
   });

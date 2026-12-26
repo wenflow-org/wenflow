@@ -10,7 +10,7 @@
     <div class="entry__hero">
       <div class="entry__hero-text">
         <h1>从一件真实的小事开始</h1>
-        <p>说说你最近想学什么、想解决什么——像聊天一样，越具体越好。</p>
+        <p>说说你想解决什么，越具体越好。</p>
       </div>
     </div>
 
@@ -101,17 +101,21 @@
     <!-- 灵感胶囊：标签 + 3 条方向 + 换一批，同一行居中轻量排布（样式见 .entry__cards） -->
     <!-- R13-A：点灵感胶囊只把 seed 填入输入框并聚焦，不直接发请求；由用户确认后再发送。 -->
     <div class="entry__cards">
-      <!-- R14（第一次来的非技术用户）：标签说清「点了会填进输入框、还能改」，不让例子被误读成
-           必选模板/静态展示；人文类例子也在 title 里用大白话解释，保留多样性但不吓人。 -->
-      <span class="entry__cards-title">没想好？点个例子，填进去还能改</span>
-      <button v-for="c in displayScenes" :key="c.title" type="button" class="scene-card" :disabled="live.sending" :title="c.desc" :aria-label="`试试这个方向：${c.title}（只填入输入框，可继续修改）`" :style="{ '--sc-bg': c.bg }" @click="applySeed(c.seed)">
-        <span class="scene-card__icon" aria-hidden="true" v-html="c.icon"></span>
-        <span class="scene-card__body"><strong>{{ c.title }}</strong></span>
-      </button>
-      <button type="button" class="cards-nav__btn" title="换一批" aria-label="换一批" :disabled="live.sending" @click="shuffleScenes">
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-        <span class="cards-nav__label">换一批</span>
-      </button>
+      <div class="entry__cards-head">
+        <!-- R14（第一次来的非技术用户）：标签说清「点了会填进输入框、还能改」，不让例子被误读成
+             必选模板/静态展示；人文类例子也在 title 里用大白话解释，保留多样性但不吓人。 -->
+        <span class="entry__cards-title">试试这些</span>
+        <button type="button" class="cards-nav__btn" title="换一批" aria-label="换一批" :disabled="live.sending" @click="shuffleScenes">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+          <span class="cards-nav__label">换一批</span>
+        </button>
+      </div>
+      <div class="entry__cards-list">
+        <button v-for="c in displayScenes" :key="c.title" type="button" class="scene-card" :disabled="live.sending" :title="c.desc" :aria-label="`试试这个方向：${c.title}（只填入输入框，可继续修改）`" :style="{ '--sc-bg': c.bg }" @click="applySeed(c.seed)">
+          <span class="scene-card__icon" aria-hidden="true" v-html="c.icon"></span>
+          <span class="scene-card__body"><strong>{{ c.title }}</strong></span>
+        </button>
+      </div>
     </div>
 
     <button v-if="live.hasSession()" type="button" class="resume" @click="doResume">

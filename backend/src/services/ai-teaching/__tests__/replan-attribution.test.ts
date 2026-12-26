@@ -177,11 +177,18 @@ describe('ReplanAttributionService.attribute（调用 + 降级）', () => {
     expect(await service.attribute({ recall, evidence: [] })).toBeNull();
   });
 
-  it('超时 → 返回 null，不阻塞课后收束', async () => {
-    const { service } = build({ callSkill: jest.fn(() => new Promise<never>(() => { /* 永不 resolve */ })) as unknown as ReplanAttributionDeps['callSkill'] });
+  it('超时 → 返回 null、显式中止底层 abortSignal，不阻塞课后收束', async () => {
+    let seenSignal: AbortSignal | undefined;
+    const { service } = build({
+      callSkill: jest.fn((_input, opts) => {
+        seenSignal = opts?.abortSignal;
+        return new Promise<never>(() => { /* 永不 resolve */ });
+      }) as unknown as ReplanAttributionDeps['callSkill'],
+    });
     const started = Date.now();
     expect(await service.attribute({ recall, evidence: [], timeoutMs: 30 })).toBeNull();
     expect(Date.now() - started).toBeLessThan(1000);
+    expect(seenSignal?.aborted).toBe(true);
   });
 
   it('允许集合为空 → 不调 LLM', async () => {

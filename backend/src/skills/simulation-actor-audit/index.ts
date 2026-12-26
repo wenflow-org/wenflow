@@ -2,7 +2,12 @@ import { callPrompt } from '../../composers/prompt-composer'
 import { mapSkillOutputEnvelope } from '../../services/prompt-lab/envelope-adapter'
 import { loadPromptFile } from '../../composers/prompt-files/loader'
 import type { SkillDefinition, SkillExecutionResult } from '../protocol'
-import { hasAuditEvidenceValue, normalizeAuditEvidencePath } from '../virtual-learner-shared/audit-evidence'
+import {
+  describeAvailableKeys,
+  extractIndexedSourceFromPath,
+  hasAuditEvidenceValue,
+  normalizeAuditEvidencePath,
+} from '../virtual-learner-shared/audit-evidence'
 import type {
   ActorAuditEvidenceSource,
   VirtualLearnerActorAuditInput,
@@ -48,25 +53,52 @@ function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallb
   return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? value as T : fallback
 }
 
-function normalizeEvidence(value: unknown, input: VirtualLearnerActorAuditInput): VirtualLearnerActorAuditOutput['evidence'] {
-  if (!Array.isArray(value)) return []
+function normalizeEvidenceWithDiagnostics(
+  value: unknown,
+  input: VirtualLearnerActorAuditInput
+): { evidence: VirtualLearnerActorAuditOutput['evidence']; rejected: string[] } {
+  if (!Array.isArray(value)) return { evidence: [], rejected: [] }
   const seen = new Set<string>()
-  return value.flatMap((item: unknown, position: number) => {
+  const rejected: string[] = []
+  const evidence = value.flatMap((item: unknown, position: number) => {
     const record = asRecord(item)
+    const id = text(record.id, 40) || `AE${position + 1}`
     const rawSource = record.source
     const source = typeof rawSource === 'string' && (EVIDENCE_SOURCES as readonly string[]).includes(rawSource)
       ? rawSource as ActorAuditEvidenceSource
       : null
-    if (!source) return []
+    if (!source) {
+      rejected.push(`${id}:无效source(${String(rawSource ?? '')})`)
+      return []
+    }
+    const rawPath = text(record.path, 180)
     const rawIndex = record.index
-    if (rawIndex != null && typeof rawIndex !== 'number') return []
-    const index: number | null = typeof rawIndex === 'number' ? rawIndex : null
-    if (source === 'publicTrace' && (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= input.publicTrace.length)) return []
-    if (source !== 'publicTrace' && index !== null) return []
-    const path = normalizeAuditEvidencePath(source, text(record.path, 180))
+    if (rawIndex != null && typeof rawIndex !== 'number') {
+      rejected.push(`${id}:index必须为数字或null`)
+      return []
+    }
+    let index: number | null = typeof rawIndex === 'number' ? rawIndex : null
+    if (source === 'publicTrace' && index === null) {
+      index = extractIndexedSourceFromPath(source, rawPath)
+    }
+    if (source === 'publicTrace' && (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= input.publicTrace.length)) {
+      rejected.push(`${id}:publicTrace缺少合法零基index(范围0-${Math.max(0, input.publicTrace.length - 1)})`)
+      return []
+    }
+    if (source !== 'publicTrace' && index !== null) {
+      rejected.push(`${id}:${source}非轨迹数组，index须为null`)
+      return []
+    }
+    const path = normalizeAuditEvidencePath(source, rawPath)
     const root = source === 'publicTrace' ? input.publicTrace[index as number] : input[source]
-    if (!path || !hasAuditEvidenceValue(source, root, path)) return []
-    const id = text(record.id, 40) || `AE${position + 1}`
+    if (!path || !hasAuditEvidenceValue(source, root, path)) {
+      const obsKeys = source === 'publicTrace' && root && typeof root === 'object'
+        ? describeAvailableKeys((root as Record<string, unknown>).observation)
+        : describeAvailableKeys(root)
+      const hint = obsKeys ? `（可用键: ${obsKeys}）` : ''
+      rejected.push(`${id}:路径${source}.${path || '(空)'}不存在或为空${hint}`)
+      return []
+    }
     if (seen.has(id)) return []
     seen.add(id)
     return [{
@@ -79,6 +111,11 @@ function normalizeEvidence(value: unknown, input: VirtualLearnerActorAuditInput)
       interpretation: text(record.interpretation, 600)
     }]
   }).slice(0, 40)
+  return { evidence, rejected }
+}
+
+function normalizeEvidence(value: unknown, input: VirtualLearnerActorAuditInput): VirtualLearnerActorAuditOutput['evidence'] {
+  return normalizeEvidenceWithDiagnostics(value, input).evidence
 }
 
 export function normalizeActorAuditOutput(parsed: unknown, input: VirtualLearnerActorAuditInput): VirtualLearnerActorAuditOutput {
@@ -245,9 +282,23 @@ export async function virtualLearnerActorAuditor(input: VirtualLearnerActorAudit
         failureReason: 'missing scores/findings/evidence'
       }
     },
-    softValidateParsedOutput: (parsed) => normalizeActorAuditOutput(parsed, input).integrity?.valid
-      ? { valid: true }
-      : { valid: false, failureReason: '角色审计分数或证据无效。至少引用一项输入中的实际字段，且每条发现都须引用有效证据。' },
+    softValidateParsedOutput: (parsed) => {
+      const normalized = normalizeActorAuditOutput(parsed, input)
+      const integrity = normalized.integrity
+      if (integrity?.valid) return { valid: true }
+      const parsedRecord = asRecord(parsed)
+      const { rejected } = normalizeEvidenceWithDiagnostics(parsedRecord.evidence, input)
+      const reasons = [
+        integrity?.missingEvidence ? '没有任何可定位的有效证据' : null,
+        integrity?.missingScores.length ? `缺少合法分数: ${integrity.missingScores.join('、')}` : null,
+        integrity?.danglingEvidenceRefs.length ? `发现引用了无效或被丢弃的证据 id: ${integrity.danglingEvidenceRefs.slice(0, 5).join('、')}` : null,
+        rejected.length ? `无效证据明细: ${rejected.slice(0, 4).join('；')}` : null,
+      ].filter(Boolean).join('；')
+      return {
+        valid: false,
+        failureReason: reasons || '角色审计分数或证据无效。至少引用一项输入中的实际字段，且每条发现都须引用有效证据。',
+      }
+    },
     normalizeOutput: normalizeActorAuditOutput,
     mapEnvelope: (output, _input, runtimeContract) => mapSkillOutputEnvelope(runtimeContract, output, {
       phase: 'completed',

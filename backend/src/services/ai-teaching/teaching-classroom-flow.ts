@@ -63,6 +63,9 @@ export function buildPathBackgroundContext(context: TeachingScenarioContext) {
       taskTitle: context.taskTitle,
       taskDescription: context.taskDescription,
       acceptanceCriteria: context.currentTaskContext.acceptanceCriteria,
+      /* 2026-12-23：验收判据（truthCard.criteria）只到这里，供简答裁判按本课口径判分；
+         它不再并进 acceptanceCriteria，所以不会出现在学员的路径页「学完本节」。 */
+      ...(context.taskKcCriteria?.length ? { kcCriteria: context.taskKcCriteria } : {}),
       taskType: context.taskType,
       taskGoal: context.cognitiveFrame.targetRelation,
       milestoneIntent: context.cognitiveFrame.milestoneIntent,

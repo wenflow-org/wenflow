@@ -1051,11 +1051,14 @@ describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-0
     expect(decl(entry, 'justify-content'), 'space-evenly 又把输入框与胶囊撑到两端（图2 的 180px 白洞）').toBe('center');
   });
 
-  it('④ 示例方向是 36px 透明选择 chip（8px 控件档，不再是同宽同底色的卡片）', () => {
-    const row = ruleOf(allStyles, '.entry__cards');
-    expect(decl(row, 'display'), '胶囊行退回 grid 三列').toBe('flex');
+  it('④ 示例方向是 36px 透明选择 chip（8px 控件档，头部行与胶囊列表分两行居中）', () => {
+    const wrap = ruleOf(allStyles, '.entry__cards');
+    expect(decl(wrap, 'display')).toBe('grid');
+    expect(decl(wrap, 'justify-items'), '示例方向容器没居中').toBe('center');
+    const row = ruleOf(allStyles, '.entry__cards-list');
+    expect(decl(row, 'display'), '胶囊列表退回 grid 三列').toBe('flex');
     expect(decl(row, 'flex-wrap')).toBe('wrap');
-    expect(decl(row, 'justify-content'), '胶囊行没居中').toBe('center');
+    expect(decl(row, 'justify-content'), '胶囊列表没居中').toBe('center');
     const card = ruleOf(allStyles, '.scene-card');
     expect(decl(card, 'height'), 'lt36 预算恒为 0：胶囊盒子不许低于 36px').toBe('36px');
     expect(cssPx(decl(card, 'border-radius')), '圆角没收到 8px 控件档').toBe(8);
@@ -1067,7 +1070,9 @@ describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-0
 
   it('⑤ 上一版「3 列小方卡」整层退役（不留死样式）', () => {
     expect(source, '行尾 › 已从模板移除，样式/媒体查询也要一并删').not.toContain('scene-card__go');
-    expect(source, '旧的三列头（标题 + 换一批独占一行）已并入胶囊行').not.toContain('entry__cards-head');
+    const head = ruleOf(allStyles, '.entry__cards-head');
+    expect(decl(head, 'display'), '头部行应为居中 flex 行').toBe('flex');
+    expect(decl(head, 'justify-content')).toBe('center');
     expect(source, '重复保留的深色卡片底色覆写已无对象').not.toContain("[data-theme='dark'] .scene-card");
     expect(source, '旧的三列网格已撤').not.toContain('repeat(3, minmax(0, 1fr))');
   });
@@ -1213,7 +1218,7 @@ describe('入口态落地页：页脚 / 芯片材质 / 最近会话对齐', () =
   });
 
   it('② 芯片静止态不再逐条继承场景色', () => {
-    const cards = source.slice(source.indexOf('class="entry__cards"'), source.indexOf('cards-nav__btn') + 20);
+    const cards = source.slice(source.indexOf('class="entry__cards"'), source.indexOf('class="resume"'));
     expect(cards, '模板里仍按 c.ink 逐颗上色：同一行会出现暖黄/冷色混排').not.toContain('color: c.ink');
     expect(cards, '场景色应只以 --sc-bg 变量注入（供 hover 使用）').toContain("'--sc-bg': c.bg");
     const card = ruleOf(allStyles, '.scene-card');

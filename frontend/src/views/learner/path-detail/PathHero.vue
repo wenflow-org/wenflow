@@ -34,6 +34,9 @@
                下面却明明写着「课表待解锁·学完上一阶段后自动生成」。只陈述已生成的事实。 -->
           <span class="metric" title="全路径范围内已生成的课数（含后续阶段）；未解锁阶段的课会随进度继续生成"><span>已生成</span><b>{{ lessonCount ? `${lessonCount} 节课` : '—' }}</b></span>
         </template>
+        <!-- 预计投入（2026-12-23 用户走查）：库里一直有 estimatedHours（按任务分钟汇总），
+             页面却没展示，学员只能点开「路径说明」才知道这条路径要花多久。只在有值时出。 -->
+        <span v-if="estimatedHoursText" class="metric" title="按各课预计分钟汇总的估算值"><span>预计投入</span><b>{{ estimatedHoursText }}</b></span>
         <span v-if="deadlineText" class="metric"><span>目标周期</span><b>{{ deadlineText }}</b></span>
         <span v-if="designActive && canLearn" class="metric"><span>后续课程</span><b>正在准备</b></span>
       </div>
@@ -147,6 +150,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useClampedText } from '@/composables/learning/useClampedText';
 import type { PathTaskRow } from './types';
 
@@ -173,6 +177,8 @@ const props = defineProps<{
   rollbackAvailable: boolean;
   hasSideInfo: boolean;
   deadlineText: string;
+  /** 预计投入小时数（0/null 不展示） */
+  estimatedHours?: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -181,6 +187,14 @@ const emit = defineEmits<{
   (e: 'open-side'): void;
   (e: 'rollback'): void;
 }>();
+
+/** 「预计投入 4 小时 / 1.5 小时」：0/缺失不渲染，避免出现「预计投入 0 小时」。 */
+const estimatedHoursText = computed(() => {
+  const hours = Number(props.estimatedHours);
+  if (!Number.isFinite(hours) || hours <= 0) return '';
+  const rounded = Math.round(hours * 10) / 10;
+  return `${rounded} 小时`;
+});
 
 const descClamp = useClampedText(() => props.heroDescription);
 const deliverableClamp = useClampedText(() => props.finalDeliverable);

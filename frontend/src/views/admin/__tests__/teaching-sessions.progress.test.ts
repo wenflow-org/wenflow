@@ -563,7 +563,7 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     wrapper.unmount();
   });
 
-  it('时长按分钟解释（后端 duration 单位是分钟）：90 → 1 小时 30 分、1600 → 26 小时 40 分；title 只给读数，不再标长时；未知任务类型回退「—」+ title 原文', async () => {
+  it('时长按分钟解释（后端 duration 单位是分钟）：90 → 1 小时 30 分、1600 → 26 小时 40 分；title 只给读数，不再标长时；未知任务类型不在副行显示「—」，原文进 title', async () => {
     listMock.mockResolvedValue({
       data: {
         success: true,
@@ -579,7 +579,8 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     const rows = wrapper.findAll('tbody tr');
     expect(rows[0].text()).toContain('1 小时 30 分');
     expect(rows[1].text()).toContain('26 小时 40 分');
-    expect(rows[0].text()).toContain('—');
+    expect(rows[0].find('.ts-sub').text()).not.toContain('—');
+    expect(rows[0].find('.ts-sub__task').exists()).toBe(false);
     /* 2026-11-01 外部评审 P2：副行里的 8 位会话哈希已退到悬停，title 末尾补会话 ID —— 
        原先哈希占着副行正文，一整屏只能靠它区分同前缀的课堂标题 */
     expect(rows[0].find('td .mk-cell-sub').attributes('title')).toBe('任务类型原文：weird_type；会话 ID：a');

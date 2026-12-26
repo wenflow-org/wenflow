@@ -19,8 +19,11 @@
           <!-- 掌握数（2026-12-22 R19）：与课内要点条、学习反馈页同源（displayMasteredCount / knowledgePoints.length）。
                不再读证据真值表的 mastered：那是「≥24h 后再次独立答对」的长期确认口径，truthCard 默认 draft 时恒为 0，
                正是完成弹窗 0/2 与课内/反馈页 2/2 打架的来源。 -->
+          <!-- 2026-12-24 真人走查：本节知识看板会出现「本课重点以外」的补充要点（老师课上现场展开的
+               子概念，契约冻结时并不在里面）。此时 2/3 与下一行「本课重点 2/2 已覆盖」同时出现，
+               读起来像「完成了却还差一个」。标明这 1 个是补充要点，两个数字就都说得通。 -->
           <p v-if="masteryTotal > 0" class="finish__mastery" data-testid="finish-mastery">
-            <span>已掌握要点 <b>{{ masteryMastered }}/{{ masteryTotal }}</b></span>
+            <span>已掌握要点 <b>{{ masteryMastered }}/{{ masteryTotal }}</b><template v-if="supplementCount">（含 {{ supplementCount }} 个课堂补充要点）</template></span>
           </p>
           <!-- 作答记录（可选）：只有真值表里确实有可计入的作答时才展示；内部审校态/字段名一律不下发到学员文案。
                无真值表、或没有可计入作答（如 truthCard 仍为 draft）时回退课堂契约口径（已覆盖 + 独立证据）。 -->
@@ -172,6 +175,12 @@ const masteryTotal = computed(() => {
   const fromProps = Number(props.totalCount);
   if (Number.isFinite(fromProps) && fromProps > 0) return fromProps;
   return hasTruthTable.value ? truthTotals.value.total : 0;
+});
+/** 知识看板里超出「本课重点」（契约 coreKcs）的补充要点数：>0 时要在读数旁说明，避免 2/3 读成没学完。 */
+const supplementCount = computed(() => {
+  const core = props.contractCoreKcs?.length || 0;
+  if (!core || !props.lessonContract) return 0;
+  return Math.max(0, masteryTotal.value - core);
 });
 const masteryMastered = computed(() => {
   const raw = props.masteredCount;

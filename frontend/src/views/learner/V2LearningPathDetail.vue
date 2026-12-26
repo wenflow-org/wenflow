@@ -52,6 +52,7 @@
           :rollback-available="rollbackAvailable"
           :has-side-info="hasSideInfo"
           :deadline-text="path.deadlineText || ''"
+          :estimated-hours="path.estimatedHours ?? null"
           @start-learning="goLearn"
           @adjust="openAdjustFromPage"
           @open-side="openSideModal"

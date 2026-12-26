@@ -105,6 +105,16 @@ describe('assessSubtaskMaterialCompleteness：只给特征词 = 材料本体缺�
       description: '给你 1 个句子，拆出主谓宾。',
     }).promisesMaterial).toBe(false);
   });
+
+  it('截断残片（materialPayload 结尾停在逗号/冒号/未闭合括号）必须拦截', () => {
+    const res = assessSubtaskMaterialCompleteness({
+      title: '定位索引失效',
+      description: '分析 4 条查询执行计划。',
+      materialPayload: '表 orders(id INT, user_id INT, status VARCHAR(20))，',
+    });
+    expect(res.satisfied).toBe(false);
+    expect(res.reason).toContain('截断');
+  });
 });
 
 describe('assessStageMaterialCompleteness：阶段级汇总', () => {

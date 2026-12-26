@@ -124,17 +124,17 @@ beforeEach(() => {
 });
 
 describe('R13-A /learning-state 空态 CTA 直达目标规划', () => {
-  it('整页空态「去开始学习」点击后直接 push /goal-conversation，不经过 /learning-paths', async () => {
+  it('整页空态「开始规划」点击后直接 push /goal-conversation，不经过 /learning-paths', async () => {
     mockStateApi({ trends: [], sessions: [], nodes: [] });
     const w = mount(V2LearningState);
     await flushPromises();
 
     const hero = w.find('.state__hero');
     expect(hero.exists()).toBe(true);
-    expect(hero.text()).toContain('还没有可分析的学习记录');
-    expect(hero.text()).toContain('先规划第一个目标');
+    expect(hero.text()).toContain('还没有学习状态');
+    expect(hero.text()).toContain('完成一次学习后，这里会记录节奏与掌握情况。');
     const cta = hero.find('.v2result__action');
-    expect(cta.text()).toBe('去开始学习');
+    expect(cta.text()).toBe('开始规划');
 
     await cta.trigger('click');
     expect(pushMock).toHaveBeenCalledTimes(1);

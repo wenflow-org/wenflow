@@ -254,4 +254,30 @@ describe('simulation-referee normalization', () => {
     expect(output.integrity?.missingDimensionEvidence).toEqual([])
     expect(output.verdict).toBe('fail')
   })
+
+  it('空数组字段（availableActions=[]）与 path 内嵌下标（index=null）均视为有效实质证据', () => {
+    const emptyActionInput: VirtualLearnerRefereeInput = {
+      ...input,
+      publicTrace: [{
+        timestamp: '2026-07-14T10:00:00.000Z',
+        observation: { stage: 'goal', visibleMessages: [{ role: 'platform', content: 'ok' }], availableActions: [] },
+        control: {}
+      }]
+    }
+    const output = normalizeRefereeOutput({
+      scores: { goalExperience: 90, controlConsistency: 90, boundaryIntegrity: 90, evidenceSufficiency: 90 },
+      evidence: [{
+        id: 'E1', source: 'publicTrace', index: null,
+        path: 'publicTrace[0].observation.availableActions',
+        excerpt: '[]', interpretation: '无后续可用动作'
+      }],
+      findings: [],
+      recommendations: []
+    }, emptyActionInput)
+
+    expect(output.evidence).toHaveLength(1)
+    expect(output.evidence[0]).toMatchObject({ id: 'E1', index: 0, path: 'observation.availableActions' })
+    expect(output.integrity?.valid).toBe(true)
+    expect(output.verdict).toBe('pass')
+  })
 })

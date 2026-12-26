@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import { getAPIGateway } from '../gateway/api-gateway';
 import { getRequestContext } from '../gateway/api-gateway/context';
 import { agentConfigService } from '../services/agents/agent-config.service';
@@ -10,128 +10,36 @@ import {
   getEffectiveLogicalRetryLimit
 } from '../services/agents/reliability-settings.service';
 import { detectPromptDrift } from './drift-detector';
-import { extractJsonObject } from './json-extractor';
+import { JsonStringFieldStreamer, isJsonFieldStreamEnabled } from './json-field-streamer';
 import {
   PromptCallContext,
   PromptCallResult,
   PromptCallSpec,
   PromptAttemptTrace,
   PromptRawParseResult,
-  PromptRuntimeEnvelope,
 } from './types';
 import { resolveEffectiveRuntimeContract } from '../services/prompt-lab/resolve-runtime-contract';
 import { resolveEffectivePromptContract } from '../services/prompt-lab/resolve-prompt-contract';
-import { adaptToRuntimeEnvelope } from '../services/prompt-lab/envelope-adapter';
 import { validateSkillOutputFields } from '../services/skill-registry/skill-output-validator';
-import type { RuntimeContract } from '../services/prompt-lab/runtime-contract';
 import { resolveLlmCallParams } from '../services/agents/resolve-llm-call-params';
 import { getRoutingSnapshotHash } from '../services/prompt-composer';
-import { supportsVision } from '../config/models.config';
-import { messagesHaveImages, type ChatMessageContent, type ChatResponse } from '../gateway/api-gateway/types';
-import { buildVisionContent, stripVisionImages } from '../utils/vision-content';
-import type { SkillPromptOutputMedia } from '../services/skill-registry/skill-prompt-contract';
+import type { ChatResponse } from '../gateway/api-gateway/types';
+import { buildVisionContent } from '../utils/vision-content';
 import {
   mergeContextEnvelopes,
   normalizeContextEnvelope,
   withContextMode,
 } from '../skills/context-envelope';
-import { normalizeTokenUsage, readErrorField } from './prompt-composer.helpers';
-
-/**
- * 视觉能力护栏（2026-10-18 #123）：生效模型未声明 `vision` 时，把消息里的图片块摘掉
- * （文本保留 = 纯文本回退），并留下可检索的告警。
- *
- * 为什么放在 prompt 层而不是只靠网关硬闸门：网关只能"拒绝整条请求"，
- * 而课堂配图随历史回流属于**可选上下文**——模型无视觉时应退化成无图课堂继续跑，
- * 而不是把教学链路打挂（issue #123 验收③的"运行被拦下"由网关硬闸门覆盖：
- * 任何仍带图的请求打到未声明模型都会被明确拒绝，见 executor.assertVisionAllowed）。
- */
-function enforceVisionCapability(
-  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: ChatMessageContent }>,
-  model: string | undefined,
-  meta: { skillId: string; attempt: number }
-): Array<{ role: 'system' | 'user' | 'assistant'; content: ChatMessageContent }> {
-  if (!messagesHaveImages(messages)) return messages;
-  if (supportsVision(String(model || ''))) return messages;
-  logger.warn('[callPrompt] 生效模型未声明视觉能力，消息中的图片内容块已省略（文本保留）', {
-    ...meta,
-    model: model ?? null,
-    hint: '如该模型支持图片输入：在 llm-providers.json 声明 "vision": true，并用 npm run vision:probe -- --model=<id> 实测把关',
-  });
-  return messages.map((message) => (
-    Array.isArray(message.content)
-      ? { ...message, content: stripVisionImages(message.content) }
-      : message
-  ));
-}
-
-/**
- * 默认原始输出解析。JSON media 走 extractJsonObject；
- * markdown/text media 按契约直接透传原始文本（extractedJson 字段复用为提取负载）。
- */
-function defaultParseRawOutput(rawOutput: string, media: SkillPromptOutputMedia): PromptRawParseResult {
-  if (media === 'markdown' || media === 'text') {
-    const cleaned = rawOutput.trim();
-    if (!cleaned) {
-      return { parsed: null, extractedJson: null, failureReason: 'response is empty' };
-    }
-    return { parsed: cleaned, extractedJson: cleaned };
-  }
-  const basic = extractJsonObject(rawOutput);
-  return {
-    parsed: basic.parsed,
-    extractedJson: basic.extractedJson,
-    failureReason: basic.parsed == null
-      ? 'response does not contain valid JSON object'
-      : undefined,
-  };
-}
-
-function stringifyPayload(payload: string | object): string {
-  if (typeof payload === 'string') return payload;
-  // 紧凑序列化（默认启用；PAYLOAD_COMPACT_JSON=0 回退 pretty-print）：
-  // pretty 仅为人可读，对模型语义等价，但缩进/换行会让全链输入多 15~30% token。
-  return process.env.PAYLOAD_COMPACT_JSON !== '0'
-    ? JSON.stringify(payload)
-    : JSON.stringify(payload, null, 2);
-}
-
-function hashPrompt(prompt: string): string {
-  return createHash('sha256').update(prompt || '').digest('hex');
-}
-
-function compactAttemptTrace(attempts: PromptAttemptTrace[]): string {
-  return JSON.stringify(attempts.map(item => ({
-    attempt: item.attempt,
-    status: item.status,
-    durationMs: item.durationMs,
-    llmRequestId: item.llmRequestId,
-    transportAttemptCount: item.transportAttemptCount,
-    failureReason: item.failureReason,
-    violations: item.violations
-  })));
-}
-
-async function buildDefaultEnvelope<TInput, TOutput>(
-  spec: PromptCallSpec<TInput, TOutput>,
-  output: TOutput,
-  input: TInput,
-  contract: RuntimeContract
-): Promise<PromptRuntimeEnvelope> {
-  if (spec.mapEnvelope) {
-    return spec.mapEnvelope(output, input, contract);
-  }
-  return adaptToRuntimeEnvelope({
-    contract,
-    artifact: output,
-    phase: contract.businessState.defaultPhase,
-    status: 'succeeded',
-    isTerminal: contract.businessState.terminalPhases.includes(
-      contract.businessState.defaultPhase
-    ),
-    nextState: contract.contextUpdate.mode === 'none' ? null : null,
-  });
-}
+import {
+  buildDefaultEnvelope,
+  compactAttemptTrace,
+  defaultParseRawOutput,
+  enforceVisionCapability,
+  hashPrompt,
+  normalizeTokenUsage,
+  readErrorField,
+  stringifyPayload,
+} from './prompt-composer.helpers';
 
 export async function callPrompt<TInput, TOutput>(
   spec: PromptCallSpec<TInput, TOutput>,
@@ -333,13 +241,26 @@ export async function callPrompt<TInput, TOutput>(
   const streamRequest = requestContext.streamRequest;
   const streamOnStream = context.onStream ?? streamRequest?.onStream;
   const streamRequested = context.stream !== false;
+  const streamJsonField = typeof spec.streamJsonField === 'string'
+    && spec.streamJsonField.trim().length > 0
+    && isJsonFieldStreamEnabled()
+    ? spec.streamJsonField.trim()
+    : null;
+  const isJsonFieldStreaming = promptContract.output.media === 'json' && Boolean(streamJsonField);
+  const deferReplyStream = typeof spec.shouldDeferReplyStream === 'function'
+    && spec.shouldDeferReplyStream(input) === true;
   const streamDeltaEligible = streamRequested
+    && !deferReplyStream
     && typeof streamOnStream === 'function'
     && (context.stream === true || streamRequest?.enabled === true)
     && streamRequest?.consumed !== true
-    && (promptContract.output.media === 'markdown' || promptContract.output.media === 'text');
+    && (
+      promptContract.output.media === 'markdown'
+      || promptContract.output.media === 'text'
+      || isJsonFieldStreaming
+    );
   if (streamDeltaEligible && streamRequest) {
-    // 本请求内首个 markdown/text 调用消费 delta 通道；同请求的后续调用自动降级整包
+    // 本请求内首个支持 delta 透传的调用消费通道；同请求的后续调用自动降级整包
     streamRequest.consumed = true;
   }
   const startTime = Date.now();
@@ -400,8 +321,12 @@ export async function callPrompt<TInput, TOutput>(
     const attemptStartedAt = Date.now();
     // 逻辑重试重新生成：仅在已向客户端透传 delta 时发 restart，清空已显示内容避免新旧拼接
     if (attempt > 1 && streamDeltaEligible) {
+      if (streamRequest) streamRequest.replyStreamed = false;
       streamOnStream?.({ type: 'restart', attempt });
     }
+    const jsonFieldStreamer = isJsonFieldStreaming && streamDeltaEligible && streamJsonField
+      ? new JsonStringFieldStreamer(streamJsonField)
+      : null;
     const retryNotice = attempt > 1 && spec.retryStrategy?.onValidationFail
       ? spec.retryStrategy.onValidationFail({
           input,
@@ -487,7 +412,16 @@ export async function callPrompt<TInput, TOutput>(
         promptAttemptNo: attempt,
         retryBudget,
         ...(streamDeltaEligible
-          ? { onStreamChunk: (delta: string) => streamOnStream?.({ type: 'delta', text: delta }) }
+          ? {
+              onStreamChunk: jsonFieldStreamer
+                ? (delta: string) => {
+                    jsonFieldStreamer.feed(delta, (text: string) => {
+                      if (streamRequest) streamRequest.replyStreamed = true;
+                      streamOnStream?.({ type: 'delta', text });
+                    });
+                  }
+                : (delta: string) => streamOnStream?.({ type: 'delta', text: delta }),
+            }
           : {}),
       });
     } catch (error) {

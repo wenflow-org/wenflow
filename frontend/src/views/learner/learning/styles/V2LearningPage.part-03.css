@@ -198,7 +198,7 @@
 }
 /* 伴学悬浮球：平台蓝，和课堂主按钮同一套品牌色 */
 .learn .peerfab {
-  position: fixed; right: 22px; bottom: 22px; z-index: 59;
+  position: fixed; right: 22px; bottom: 22px; z-index: 25;
   min-width: 52px; height: 52px; padding: 0 14px 0 12px;
   /* 2026-12-16 设计契约：52px 带文字标签的悬浮操作钮属操作按钮档 → 8px；小圆形纯图标钮才保留 50%。 */
   border: 0; border-radius: var(--wf-radius-md);
@@ -242,6 +242,10 @@
   border-top: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
   border-right: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
 }
+/* 2026-12-23 用户走查：本节可完成时，输入区上方常驻绿色收束条，「完成本节」在条尾；
+   右下角悬浮球（bottom:22）正好压住那颗按钮的右缘。门禁态已经藏球（≤640 的 --gate），
+   ready 态只抬不藏：让出收束条的高度，学员仍能一键找伴学。*/
+.learn .peerfab--ready { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
 /* 浮窗遮罩：宽度档从 640 提到 1023（2026-11-06 走查）——图 7 那种「伴学直接压在
    蓝色小测卡上、两个亮边框打架」的场景出现在手机宽度，而 641–1023 这档此前完全没有遮罩 */
 @media (max-width: 1023px) {
@@ -271,7 +275,7 @@
   .learn .peerdock__input { padding: 6px 8px; }
   /* 2026-12-19 C 端移动走查（C-MOBILE-01）：伴学入口在手机上改停靠输入区底部预留带
      （见 part-06 末尾 ≤640 档），不再 fixed 压在消息气泡上；这里只保留形状与层级。 */
-  .learn .peerfab { right: 12px; height: 44px; min-width: 44px; padding: 0 12px 0 9px; z-index: 79; }
+  .learn .peerfab { right: 12px; height: 44px; min-width: 44px; padding: 0 12px 0 9px; z-index: 25; }
   /* 小测待答时不再让悬浮球抢卡片宽度：入口收进小测操作行（问伴学），
      卡片恢复满宽，桌面端仍保留右下角浮窗入口 */
   .learn .peerfab--quiz { display: none; }
@@ -310,6 +314,10 @@
    这一档漏了。按同一思路抬到输入盒之上（板/说话条更高时仍由各自的修饰类再抬）。 */
 @media (min-width: 641px) and (max-width: 1100px) {
   .learn .peerfab { bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
+  /* 这一档就地把球抬到输入区之上（110px），收束条又比输入区再高一截：
+     实测 768/900 两档直接压在「继续练习」上。上面那条 150px 是桌面档的高度，
+     在这一档被本块覆盖，所以 ready 态必须在这里另给一档。 */
+  .learn .peerfab--ready { bottom: calc(186px + env(safe-area-inset-bottom, 0px)); }
 }
 /* 窄屏（平板/小窗）：dock 收窄并抬高，避免与底部输入区重叠（长消息上探场景） */
 @media (min-width: 641px) and (max-width: 1100px) {

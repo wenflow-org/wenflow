@@ -169,7 +169,7 @@
   .goal .entry__cards .scene-card { height: 40px; padding: 0 14px; font-size: calc(14px * var(--mk-fs-scale)); }
   .goal .entry__cards .scene-card__body strong { font-size: calc(14px * var(--mk-fs-scale)); }
   .goal .entry__cards .scene-card__icon svg { width: 16px; height: 16px; }
-  .goal .entry__cards .cards-nav__btn { width: 40px; height: 40px; }
+  .goal .entry__cards .cards-nav__btn { min-width: 40px; height: 40px; }
 }
 
 /* 2026-12-17 移动端入口态：输入框与「试试这些」拉开距离（原来 20px，现在 42px）；

@@ -63,6 +63,14 @@ export interface EmergentCandidateGroup {
   items: EmergentCandidateView[]
 }
 
+/** 引用原文里的 markdown 强调标记：证据要读得懂，星号不该出现在引号里。 */
+function stripQuoteMarkdown(text: string): string {
+  return text
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
+    .trim()
+}
+
 /** 每个 popover 实例的 aria-controls id 序号（模块级自增；不参与任何语义/状态）。 */
 let emergentPanelSeq = 0
 
@@ -182,7 +190,9 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
       noveltyUnsettled: novelty.unsettled,
       relevanceUnsettled: relevance.unsettled,
       confidenceText: formatEmergentConfidence(candidate.confidence),
-      quote: asText(candidate.quote).replace(/\s+/g, ' '),
+      // 2026-12-23 用户走查：老师原话里的加粗标记被原样搬进了「引用」框，
+      // 读成「按哪个时点的状态判」这种带星号的句子。引用是证据原文，只收标记不改词。
+      quote: stripQuoteMarkdown(asText(candidate.quote).replace(/\s+/g, ' ')),
       sourceLabel: source.label,
       sessionId: asId(candidate.sessionId),
       messageId: asId(candidate.messageId),
@@ -274,17 +284,17 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
                     <span class="ecp__tag-key">关系</span>{{ item.relationLabel }}
                   </li>
                   <li class="ecp__tag" :class="{ 'ecp__tag--unsettled': item.noveltyUnsettled }">
-                    <span class="ecp__tag-key">新颖度</span>{{ item.noveltyLabel }}
+                    <span class="ecp__tag-key">{{ isAdmin ? '新颖度' : '新鲜度' }}</span>{{ item.noveltyLabel }}
                   </li>
                   <li class="ecp__tag" :class="{ 'ecp__tag--unsettled': item.relevanceUnsettled }">
-                    <span class="ecp__tag-key">相关度</span>{{ item.relevanceLabel }}
+                    <span class="ecp__tag-key">{{ isAdmin ? '相关度' : '关联阶段' }}</span>{{ item.relevanceLabel }}
                   </li>
                   <li
                     v-if="item.confidenceText"
                     class="ecp__confidence"
-                    title="线索置信度：模型对这条线索的判断把握，不代表掌握度"
+                    title="参考把握：模型对这条线索的判断把握，不代表掌握度"
                   >
-                    线索置信度 <b>{{ item.confidenceText }}</b>
+                    {{ isAdmin ? '线索置信度' : '参考把握' }} <b>{{ item.confidenceText }}</b>
                   </li>
                 </ul>
                 <p
@@ -355,10 +365,12 @@ const total = computed(() => groups.value.reduce((sum, group) => sum + group.ite
 const isAdmin = computed(() => props.audience === 'admin')
 const isTeacher = computed(() => props.audience === 'teacher')
 const isPopover = computed(() => props.variant === 'popover')
-const panelTitle = computed(() => (isTeacher.value ? '补充发现' : '课堂涌现候选'))
+const panelTitle = computed(() => (isTeacher.value ? '补充发现' : (isAdmin.value ? '课堂涌现候选' : '课堂延伸发现')))
 const panelDesc = computed(() => (isTeacher.value
-  ? '课堂里出现、尚未纳入本课契约的新理解或问题；可供下节课或后续路径设计参考，不计入本课目标与掌握度'
-  : '课堂里出现、尚未纳入契约的新理解或问题；仅作线索，不计入掌握度'))
+  ? '课堂里出现、待进一步确认的新理解或问题；可供下节课或后续路径参考，不计入本课目标与掌握度'
+  : (isAdmin.value
+    ? '课堂里出现、尚未纳入契约的新理解或问题；仅作线索，不计入掌握度'
+    : '课堂里出现、待进一步确认的新理解或问题；不计入掌握度')))
 /** popover / teacher 口径显式写「不计入本课目标」；learner section 原说明保持不变。 */
 const showScopeNote = computed(() => isPopover.value || isTeacher.value)
 const popoverId = `ecp-panel-${++emergentPanelSeq}`

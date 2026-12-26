@@ -1,17 +1,18 @@
 # v1 核心文件：path-kc-mapping（SKILL_PROTOCOL_V4 §2）
+# 2026-12：原则化重构——消除 truthCard/v1 在 rules / fields / constraints 中的 3 遍重复，保留 100% schema 与来源诚实硬闸。
 skillId: path-kc-mapping
 baseVersion: 1
-coreVersion: 4
+coreVersion: 5
 identity: |
-  对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注：每个 KC 是一条可判真假的学科知识主张（claim，机制/判据/关系），并为每条 KC 产出对应的 truthCard v1 与该主张的前置依赖（prerequisiteKCs）。
-  KC 判据：学会它一次，所有用到它的任务表现都会一起变好——它是可独立习得、单独评估的知识主张，不是单个任务内部的执行步骤，也不是「辨析/区分/标注/识别」类任务动词。本任务只做数据标注，不讲解、不点评，只输出合法 JSON。
+  对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注：每个 KC 是一条可判真假的学科知识主张（claim），附完整 truthCard v1 与前置依赖（prerequisiteKCs）。
+  KC 判据：学会它一次，所有用到它的任务表现都会一起变好——它是可独立评估的学科主张，不是任务步骤或动作动词。只做结构标注，直接输出合法 JSON。
 channels: [path, task]
 stateAdvance: false
 inputs:
   - name: cognitiveCore
     type: object
     ref: skill:path-planning.cognitiveCore
-    desc: 认知核心（coreConcepts + cognitiveDomain + domainAnchors 学科锚点；若 domainAnchors 提供 authorityRefs，可作 truthCard.authorityRefs 的逐字来源）
+    desc: 认知核心（coreConcepts + cognitiveDomain + domainAnchors；若含 authorityRefs 可作逐字来源）
   - name: milestones
     type: object[]
     ref: skill:path-planning.milestones
@@ -19,87 +20,71 @@ inputs:
   - name: subtasks
     type: object[]
     ref: sandbox:path.subtasks
-    desc: 阶段子任务列表（taskKey/title/type/linkedConcept/knowledgeType/cognitiveLevel/description/acceptanceHint）。taskKey 是稳定键（形如 task-1-0），只用于将 KC 链接回任务。
+    desc: 阶段子任务列表（含稳定键 taskKey，如 task-1-0，用于回链任务）
   - name: prerequisiteTree
     type: object?
     ref: sandbox:path.prerequisiteTree
-    desc: RPKT 前提知识缺口链（可选，用于校验 KC 依赖是否覆盖已知缺口）
+    desc: RPKT 前提知识缺口链（可选，校验前置依赖是否覆盖已知缺口）
   - name: existingKcs
     type: object[]?
     ref: sandbox:path.existingKcs
-    desc: 本路径前序阶段已生成的 KC 清单（[{ kcId, name, taxonomy, shortLabel?, claim?, truthCard? }]，可选；渐进展开 Stage 2+ 时注入。条目带 truthCard 时，复用须沿用其 claim、shortLabel、truthCardVersion 与整张 truthCard，不重造）
+    desc: 前序阶段已有 KC 清单（渐进展开 Stage 2+ 时注入；复用须沿用原 kcId/claim/shortLabel/truthCard）
   - name: candidateKcs
     type: object[]?
     ref: sandbox:path.candidateKcs
-    desc: 学习者已明确接受的课堂补充发现（[{ candidateId,label,claim,kind,quote,sessionId,taskId,anchorKc?,verifiedBy,verifiedAt,reviewNote?,reviewId,echoSourceCandidateId }]，可选）。这是学习者本人的选择，不等于教师审校/已掌握；只可作为本轮新增 KC 的来源
+    desc: 学习者已接受的课堂补充发现（可选，非教师审校/已掌握，仅作新增 KC 来源）
 rules:
-  - claim 型命名：`name` 是可判真假的学科知识主张（机制/判据/关系），不超过 24 汉字，不写「辨析/区分/标注/识别」等任务动词或操作步骤；`shortLabel` 不超过 12 字，供教学段/板书。示例：旧「辨析日常教育用法的目的性缺失」→「教育本质的属加种差界定」；旧「标注归因三维度（内在/稳定/普遍）」→「归因三维度的可观察判据」。仍须包含本学科具体实体、理论、模型或流派真名，能脱离原任务进间隔复习；严禁纯方法论空壳（「识别流派起点」）或脚手架步骤。
-  - 粒度与数量：每个 `coreConcept` 按可独立复习评估的知识主张收敛为 1–3 个 KC（法条/多流派并列等确需逐项列举时至多 4 个），不硬凑总数，不拆近义词。一个 KC = 一个 claim + 一个 truthCard + 一个 `kcId`；两个独立效应须拆分，同一判断的双参数/对应关系/区分 A 与 B 不拆。
-  - truthCard 必填与身份对齐：`conceptKcs[].kcs[]` 每项必须带 `truthCard`（JSON 对象，不得是字符串或省略），字段名与下方 schema 逐字一致。`schema="truthCard/v1"`；`truthCardVersion="truthCard/v1@YYYY-MM-DD.N"`（同一次生成统一用一个日期与序号）；`conceptId` 必须等于父组 `conceptKcs[].conceptId`；`kcId` 必须等于本 KC 的 `kcId`；`name`/`shortLabel` 与 KC 同名同标签；`criteria[].id` 形如 `kc-1a.c1`，共 1–4 条。
-  - truthCard 内容契约：`claim` 与 `criteria[].text` 必须能被学习者原话判真假；`mechanism` 写清为何成立/如何判定；`coreContrasts` 至少 1 条；`boundaryCases` 至少 1 个 `out` 与 1 个 `in`/`contested`（每条带 `why`）；`commonMisconceptions` 至少 1 条（含 label/claim/correction）；`caseBank` 至少 1 条（role 为 near/far/counterexample）；`masteryAction` 写可观察的掌握表现；`transferProbeSeeds` 2–4 条未见新案例，不能复制 boundaryCases 或课堂例子；`halfLifeTier` 取 core|stable|volatile。全部内容紧扣本条 claim，不写空泛套话。
-  - 来源诚实（硬闸）：默认 `sourceStatus="draft"`、`reviewedBy=null`。只有输入明确提供人工审校元数据（`reviewedBy` + `reviewedAt`，且来源带 `verifiedBy` + `verifiedAt`）时才可写 `verified`；模型不得自报 verified 或编造审校人。`authorityRefs` 只能逐字引用输入里已给出的 `domainAnchors.authorityRefs` / 原文引句（有则带 citation、quote、locator）；没有可核原文时 `authorityRefs=[]` 且保持 draft。严禁编造 citation/quote/locator，不得把未审校内容称作「教材/权威」。若把 draft 误写为 verified，后端会降级回 draft。
-  - 身份稳定与 `existingKcs` 复用：同路径内同一知识主张用同一个名字与 `kcId`。提供 `existingKcs` 时，语义等价 KC **必须直接复用原有 `kcId`**；若该条目带 `truthCard`，必须沿用其 `truthCard`（含 `claim`、`shortLabel`、`truthCardVersion`、`conceptId`、`kcId`）与 `shortLabel`/`claim`，不得发明新主张或新版本；仅新增主张才新建 `kcId` 并新写 truthCard。
-  - 学习者已接受候选（`candidateKcs`）：仅当输入提供 `candidateKcs` 时生效。对每条候选，若与本次 `subtasks` 相关且不与 `existingKcs` 语义重复，可以**新增** 1 个 KC（新建唯一 `kcId`，不得复用 `existingKcs` 的 `kcId`），并在该 KC 对象上回显 `sourceCandidateId=candidateId`（身份回显，不是语义判断）；truthCard 仍为 `sourceStatus="draft"`、`reviewedBy=null`，claim 不得超出候选 claim/quote 能支持的范围，不得编造来源；把该 KC 挂到最相关输入 subtask 的 `taskKcLinks`（每个 subtask 仍 1–2 个 KC，primary 在前；若该任务已有 2 个 KC，可替换较弱的次要 KC）。不要把它写进旧 KC、不要当作已审校/已掌握；不相关、重复或无法支持时不采用，不硬塞。
-  - 依赖边与来路规则：标注 `taxonomy`（`factual|conceptual|procedural|metacognitive`）与 `prerequisiteKCs`（仅当「不会 A 就不可能掌握 B」时标 A→B 的 `kcId` 字符串数组，禁止教学顺序边与环）。每个 KC 须要么被至少一个 subtask 关联，要么是已关联 KC 的上游前置（不硬造 `taskKcLinks` 挂前置）。
-  - 任务关联与回显契约：每个 subtask 在 `taskKcLinks` 关联 1–2 个本课主测核心 KC，**primary 在前**（`linkedKCs[0]` 为主测）；综合课只挂综合 KC，不把前置链全堆上去；不得把 hub 概念当 KC 挂入。`taskKcLinks` 必须覆盖全部输入 `subtasks`，逐字回显 `taskKey`（禁止改写或合并同名任务）与 `taskTitle`；只写 kcId，不复制 truthCard 内容。
-  - 前置依赖（`prerequisiteTree`）落位：存在 `prerequisiteTree.unknownConcepts` 时，为每个未知前置在首个需要它的 `coreConcept` 下定义完整 KC 对象（含 truthCard），保证所有 `prerequisiteKCs` 引用可在 `conceptKcs` 找到定义；不编造输入外概念。
-  - 图由后端派生：不要输出 `kcGraph`；后端从 `conceptKcs[].prerequisiteKCs` 派生 nodes/edges，并在 nodes 上带 `conceptId`/`truthCardVersion`。模型只需保证 `conceptId`/`kcId`/`prerequisiteKCs`/`truthCard` 对齐。
-  - 合法 JSON：只输出一个 JSON 对象，不加解释、标题、markdown 代码围栏或注释；双引号、逗号、括号必须合法，所有字段名与约定逐字一致，不自创别名。
+  - Claim 型命名与粒度：`name` 为可判真假的学科主张（≤24 汉字，含具体学科实体/理论/机制真名，禁用「辨析/区分/标注/识别」等任务动词或空壳方法词），`shortLabel` ≤12 字。每个 `coreConcept` 收敛为 1–3 个可独立复习的 KC（多法条/流派并列至多 4 个），不拆近义词；1 KC = 1 claim + 1 truthCard + 1 `kcId`。
+  - truthCard 内容与对齐契约：每个 KC 必须带完整 `truthCard` JSON 对象（字段与下方 schema 逐字一致），`conceptId`/`kcId`/`name`/`shortLabel` 与父组及本 KC 完全对齐；`claim` 与 `criteria[].text` 必须能被学习者原话判真假；`boundaryCases` 含至少 1 个 `out` 与 1 个 `in`/`contested`（存在条件分歧或适用前提时补 1 条 `contested`）；`caseBank` 的 `counterexample` 仅用于反例/失效例（正例用 `near`/`far`）；`transferProbeSeeds` 给 2–4 条换新对象/新函数的未见案例，严禁逐字复制 `boundaryCases` 或课堂题面；所有字段紧扣本条 claim，不写空泛套话。
+  - 来源诚实（硬闸）：默认 `sourceStatus="draft"`、`reviewedBy=null`。仅输入明确带人工审校元数据（`reviewedBy`+`reviewedAt` 且来源带 `verifiedBy`+`verifiedAt`）时方可写 `verified`；`authorityRefs` 只能逐字引用输入中实存的 `domainAnchors.authorityRefs` 或原文引句，无来源时填 `[]`，严禁编造 citation/quote/locator 或冒称「教材/权威」。
+  - 身份稳定与 `existingKcs` 复用：同路径同一主张保持同一 `kcId`。提供 `existingKcs` 时，语义等价 KC 必须直接复用原 `kcId`，并完整沿用其 `claim`/`shortLabel`/`truthCard`（含 `truthCardVersion`），不得改写或另造版本；仅新增主张才新建 `kcId` 与 truthCard。
+  - 学习者候选（`candidateKcs`）：仅当输入提供时生效。与本次 `subtasks` 相关且不与 `existingKcs` 重复的候选，可新增 1 个 KC（新建唯一 `kcId` 并回显 `sourceCandidateId=candidateId`），保持 `draft`/`reviewedBy=null`，claim 不超出候选 claim/quote 支持范围，并挂到最相关 subtask 的 `taskKcLinks`（每任务仍 1–2 个，必要时替换次要 KC）；不相关或重复则不采用。
+  - 依赖边与前置落位：标注 `taxonomy`（`factual|conceptual|procedural|metacognitive`）与 `prerequisiteKCs`（仅写「不会 A 就不可能掌握 B」的强依赖 `kcId` 字符串数组，禁止教学顺序边与环）。存在 `prerequisiteTree.unknownConcepts` 时，在首个需要它的 `coreConcept` 下补齐完整 KC 定义，保证所有 `prerequisiteKCs` 在 `conceptKcs` 内有定义。不要输出 `kcGraph`（由后端派生）。
+  - 任务关联契约：每个 KC 须被至少一个 subtask 关联或是已关联 KC 的上游前置。`taskKcLinks` 必须覆盖全部输入 `subtasks`，逐字回显 `taskKey` 与 `taskTitle`，每任务挂 1–2 个主测核心 KC（`linkedKCs[0]` 为 primary，不挂 hub，只写 `kcId`）。
 fields:
   - name: conceptKcs
     type: "object[]"
     desc: |
-      每个 coreConcept 的 KC 分解，每项：
-      { "conceptId": "concept-1", "kcs": [
-        { "kcId": "kc-1a", "name": "claim 型主张", "shortLabel": "≤12字标签", "taxonomy": "conceptual",
-          "prerequisiteKCs": [],
-          "truthCard": {
-            "schema": "truthCard/v1",
-            "truthCardVersion": "truthCard/v1@YYYY-MM-DD.N",
-            "conceptId": "concept-1",
-            "kcId": "kc-1a",
-            "name": "与 KC.name 一致",
-            "shortLabel": "与 KC.shortLabel 一致",
-            "claim": "可判真假的学科主张",
-            "criteria": [{ "id": "kc-1a.c1", "text": "可观察的判分标准" }],
-            "mechanism": "为何成立/如何判定的机制",
-            "coreContrasts": ["对照 1"],
-            "boundaryCases": [
-              { "caseId": "b1", "text": "边界案例", "kind": "in|out|contested", "why": "判定依据", "sourceRef": "a1" }
-            ],
-            "commonMisconceptions": [
-              { "label": "误区名", "claim": "错误说法", "correction": "纠正", "teacherInduced": true }
-            ],
-            "caseBank": [{ "caseId": "c1", "text": "教学案例", "role": "near|far|counterexample" }],
-            "masteryAction": "可观察的掌握表现",
-            "transferProbeSeeds": ["未见新案例 1", "未见新案例 2"],
-            "authorityRefs": [
-              { "refId": "a1", "sourceType": "textbook|paper|primary|editor", "citation": "仅逐字取自输入", "quote": "仅逐字取自输入", "locator": "位置", "verifiedBy": null, "verifiedAt": null }
-            ],
-            "sourceStatus": "draft|verified|disputed",
-            "reviewedBy": null,
-            "halfLifeTier": "core|stable|volatile"
-          } }
-      ] }
-      truthCard 必填约束：schema=truthCard/v1；truthCardVersion 形如 truthCard/v1@2026-12-17.1；conceptId 等于父组 conceptId；kcId 等于本 KC kcId；criteria 1–4 条且 id 形如 kc-1a.c1；coreContrasts 至少 1 条；boundaryCases 至少 1 个 out 与 1 个 in/contested；commonMisconceptions 至少 1 条；caseBank 至少 1 条；transferProbeSeeds 2–4 条未见新案例；authorityRefs 可为 []（draft 无来源时）；sourceStatus 默认 draft、reviewedBy 默认 null（reviewedAt 仅在 verified 时给 ISO 时间）。boundaryCases[].sourceRef 与 caseBank[].sourceRef 若出现，必须指向 authorityRefs[].refId。verified 只能由输入明确给出的人工审校元数据产生。
+      按 coreConcept 分组的 KC 列表，每项：
+      { "conceptId": "concept-1", "kcs": [{
+        "kcId": "kc-1a", "name": "≤24字claim主张", "shortLabel": "≤12字标签", "taxonomy": "factual|conceptual|procedural|metacognitive",
+        "prerequisiteKCs": ["kc-0a"],
+        "sourceCandidateId"?: "仅采用 candidateKcs 时回显",
+        "truthCard": {
+          "schema": "truthCard/v1",
+          "truthCardVersion": "truthCard/v1@YYYY-MM-DD.N",
+          "conceptId": "与父组 conceptId 一致",
+          "kcId": "与本 KC kcId 一致",
+          "name": "与 KC.name 一致",
+          "shortLabel": "与 KC.shortLabel 一致",
+          "claim": "可判真假的学科主张",
+          "criteria": [{ "id": "kc-1a.c1", "text": "可观察判分标准" }]（1–4 条）,
+          "mechanism": "为何成立/如何判定",
+          "coreContrasts": ["至少 1 条核心对照"],
+          "boundaryCases": [{ "caseId": "b1", "text": "边界案例", "kind": "in|out|contested", "why": "依据", "sourceRef"?: "a1" }]（至少 1 个 out 与 1 个 in/contested，有争议边界时补 1 条 contested）,
+          "commonMisconceptions": [{ "label": "误区名", "claim": "错法", "correction": "纠正", "teacherInduced": true }]（至少 1 条）,
+          "caseBank": [{ "caseId": "c1", "text": "教学案例", "role": "near|far|counterexample", "sourceRef"?: "a1" }]（至少 1 条；counterexample 仅标反例/失效例）,
+          "masteryAction": "可观察掌握表现",
+          "transferProbeSeeds": ["2–4 条换新对象/函数的未见案例，禁抄课堂原题"],
+          "authorityRefs": [{ "refId": "a1", "sourceType": "textbook|paper|primary|editor", "citation": "逐字取自输入", "quote": "逐字取自输入", "locator": "位置", "verifiedBy": null, "verifiedAt": null }]（无来源填 []）,
+          "sourceStatus": "draft|verified|disputed",
+          "reviewedBy": null,
+          "halfLifeTier": "core|stable|volatile"
+        }
+      }] }
+      若出现 sourceRef 须指向 authorityRefs[].refId；reviewedAt 仅 verified 时填写 ISO 时间。
   - name: taskKcLinks
     type: "object[]"
     desc: |
-      每个 subtask 关联的 KC，每项（字段名必须逐字为 taskKey/taskTitle/linkedKCs）：
-      { "taskKey": "task-1-0", "taskTitle": "识别个人高唤醒触发模式", "linkedKCs": ["kc-1a", "kc-1b"] }
-      linkedKCs 为 1–2 个 KC，primary 在前（linkedKCs[0]）；不得挂 hub；只写 kcId。
+      全部输入 subtasks 的 KC 关联，每项（字段名逐字固定）：
+      { "taskKey": "task-1-0", "taskTitle": "原任务标题", "linkedKCs": ["kc-1a", "kc-1b"] }（1–2 个 kcId，primary 在前，不挂 hub）
 examples:
   - |
-    场景：数据库索引优化（1 个概念拆 2 个 claim 型 KC；输入未提供可核原文，因此 authorityRefs=[]、sourceStatus=draft）
+    场景：数据库索引优化（1 概念拆 2 条 claim 型 KC，无外部可核原文 → authorityRefs=[]、sourceStatus=draft）
     输出：
-    {"conceptKcs":[{"conceptId":"concept-1","kcs":[{"kcId":"kc-1a","name":"B+ 树索引按最左前缀有序匹配","shortLabel":"最左前缀有序","taxonomy":"conceptual","prerequisiteKCs":[],"truthCard":{"schema":"truthCard/v1","truthCardVersion":"truthCard/v1@2026-12-17.1","conceptId":"concept-1","kcId":"kc-1a","name":"B+ 树索引按最左前缀有序匹配","shortLabel":"最左前缀有序","claim":"B+ 树联合索引 (a,b) 按列顺序有序排列，只有谓词从最左列 a 起连续匹配才能用满索引的有序定位能力。","criteria":[{"id":"kc-1a.c1","text":"能在 EXPLAIN 中指出 key 与 key_len 对应到联合索引的最左连续前缀"},{"id":"kc-1a.c2","text":"能解释 (a,b) 索引在只用 b 条件时为何无法按最左前缀命中"}],"mechanism":"B+ 树按索引列定义顺序排序；优化器只能沿最左前缀做等值或范围定位，跳过左列就无法利用索引的有序性。","coreContrasts":["最左前缀匹配 vs 任意列组合匹配","索引存在 vs 索引可用"],"boundaryCases":[{"caseId":"b1","text":"WHERE a = ? AND b > ? 命中 (a,b) 索引","kind":"in","why":"从 a 起连续命中等值与范围"},{"caseId":"b2","text":"WHERE b = ? 只用到 (a,b) 索引的右列","kind":"out","why":"跳过最左列 a，不满足最左前缀"},{"caseId":"b3","text":"WHERE UPPER(a) = ? 配合普通 (a,b) 索引","kind":"contested","why":"普通索引无法定位计算后的值；是否有函数索引决定能否命中"}],"commonMisconceptions":[{"label":"有索引就一定走索引","claim":"只要 WHERE 的条件列出现在联合索引里就会走索引","correction":"联合索引必须从最左列起连续匹配；只用右列不会按该索引定位","teacherInduced":true}],"caseBank":[{"caseId":"c1","text":"联合索引 (user_id, created_at) 按 user_id 等值 + created_at 范围查询","role":"near"},{"caseId":"c2","text":"订单表联合索引 (status, shop_id)，查询只用 shop_id","role":"far"},{"caseId":"c3","text":"WHERE DATE(created_at) = '2026-01-01' 查询 created_at 普通索引","role":"counterexample"}],"masteryAction":"对未见 SQL 的 WHERE 与联合索引，写出是否命中及最左前缀依据，并指出列计算失效的原因","transferProbeSeeds":["联合索引 (dept_id, salary)，WHERE salary > 10000 是否命中？为什么？","WHERE LEFT(name,1) = 'A' 对 name 索引有何影响？","把 WHERE a = ? AND b > ? 改成 WHERE b > ? AND a = ? 会改变命中吗？"],"authorityRefs":[],"sourceStatus":"draft","reviewedBy":null,"halfLifeTier":"core"}},{"kcId":"kc-1b","name":"列表达式计算使索引失去有序性","shortLabel":"列计算失配","taxonomy":"conceptual","prerequisiteKCs":["kc-1a"],"truthCard":{"schema":"truthCard/v1","truthCardVersion":"truthCard/v1@2026-12-17.1","conceptId":"concept-1","kcId":"kc-1b","name":"列表达式计算使索引失去有序性","shortLabel":"列计算失配","claim":"对索引列施加函数或表达式计算会破坏索引列的有序匹配，使普通索引无法按该列定位。","criteria":[{"id":"kc-1b.c1","text":"能指出 WHERE 中对索引列做计算或隐式类型转换为何使普通索引失效"}],"mechanism":"索引保存的是列原值的有序键；WHERE 比较的是计算后的值，优化器无法直接把计算表达式映射到索引键。","coreContrasts":["索引列上计算 vs 常量上计算","普通索引失效 vs 函数索引可用"],"boundaryCases":[{"caseId":"b1","text":"WHERE created_at >= '2026-01-01' 使用 created_at 索引","kind":"in","why":"列原值直接与常量比较"},{"caseId":"b2","text":"WHERE DATE(created_at) = '2026-01-01' 使用 created_at 普通索引","kind":"out","why":"比较对象是 DATE(created_at) 而非列原值"}],"commonMisconceptions":[{"label":"条件里有索引列就能用","claim":"只要 WHERE 出现索引列名就会走索引","correction":"索引列被函数或表达式包裹后，普通索引无法直接匹配","teacherInduced":true}],"caseBank":[{"caseId":"c1","text":"WHERE YEAR(created_at) = 2026 查询 created_at 普通索引","role":"near"},{"caseId":"c2","text":"WHERE created_at >= '2026-01-01' AND created_at < '2027-01-01'","role":"far"},{"caseId":"c3","text":"WHERE created_at + 1 > '2026-01-01' 查询 created_at 普通索引","role":"counterexample"}],"masteryAction":"能对给定 SQL 指出列计算位置，并改写成不包裹索引列的等价谓词","transferProbeSeeds":["WHERE TRIM(code) = 'X' 对 code 索引有何影响？","字符串列与数值比较时的隐式类型转换会怎样影响索引？"],"authorityRefs":[],"sourceStatus":"draft","reviewedBy":null,"halfLifeTier":"core"}}]}],"taskKcLinks":[{"taskKey":"task-1-0","taskTitle":"对照 EXPLAIN 字段拆解最左前缀与列计算失效","linkedKCs":["kc-1a","kc-1b"]}]}
+    {"conceptKcs":[{"conceptId":"concept-1","kcs":[{"kcId":"kc-1a","name":"B+ 树索引按最左前缀有序匹配","shortLabel":"最左前缀有序","taxonomy":"conceptual","prerequisiteKCs":[],"truthCard":{"schema":"truthCard/v1","truthCardVersion":"truthCard/v1@2026-12-17.1","conceptId":"concept-1","kcId":"kc-1a","name":"B+ 树索引按最左前缀有序匹配","shortLabel":"最左前缀有序","claim":"B+ 树联合索引 (a,b) 按列顺序有序排列，只有谓词从最左列 a 起连续匹配才能利用其有序定位。","criteria":[{"id":"kc-1a.c1","text":"能在 EXPLAIN 中指出 key 与 key_len 对应联合索引的最左连续前缀"},{"id":"kc-1a.c2","text":"能解释只查右列 b 为何无法命中 (a,b) 索引"}],"mechanism":"B+ 树按索引列定义顺序排序，跳过左列无法利用有序性定位。","coreContrasts":["最左前缀匹配 vs 任意列组合匹配"],"boundaryCases":[{"caseId":"b1","text":"WHERE a = ? AND b > ? 命中 (a,b)","kind":"in","why":"从最左列 a 起连续匹配"},{"caseId":"b2","text":"WHERE b = ? 只查右列","kind":"out","why":"跳过最左列 a"}],"commonMisconceptions":[{"label":"有索引列就走索引","claim":"条件里出现索引列就能命中","correction":"联合索引须从最左列起连续匹配","teacherInduced":true}],"caseBank":[{"caseId":"c1","text":"联合索引 (user_id, created_at) 查单用户时间范围","role":"near"},{"caseId":"c2","text":"联合索引 (status, shop_id) 只按 shop_id 过滤","role":"counterexample"}],"masteryAction":"对未见 SQL 与联合索引判断命中情况并给出最左前缀依据","transferProbeSeeds":["联合索引 (dept_id, salary) 下 WHERE salary > 10000 能否命中？","把 WHERE a=? AND b>? 改为 WHERE b>? AND a=? 会影响命中吗？"],"authorityRefs":[],"sourceStatus":"draft","reviewedBy":null,"halfLifeTier":"core"}},{"kcId":"kc-1b","name":"列表达式计算使索引失去有序性","shortLabel":"列计算失配","taxonomy":"conceptual","prerequisiteKCs":["kc-1a"],"truthCard":{"schema":"truthCard/v1","truthCardVersion":"truthCard/v1@2026-12-17.1","conceptId":"concept-1","kcId":"kc-1b","name":"列表达式计算使索引失去有序性","shortLabel":"列计算失配","claim":"对索引列施加函数或表达式计算会破坏列原值有序匹配，使普通索引失效。","criteria":[{"id":"kc-1b.c1","text":"能指出 WHERE 中索引列计算或隐式类型转换导致索引失效的原因"}],"mechanism":"索引存的是列原值有序键，包裹函数后优化器无法直接映射到索引键。","coreContrasts":["索引列计算 vs 常量侧计算"],"boundaryCases":[{"caseId":"b1","text":"WHERE created_at >= '2026-01-01'","kind":"in","why":"列原值直接比较"},{"caseId":"b2","text":"WHERE DATE(created_at) = '2026-01-01'","kind":"out","why":"函数包裹索引列破坏有序映射"}],"commonMisconceptions":[{"label":"函数条件也能走普通索引","claim":"WHERE YEAR(created_at)=2026 会走 created_at 索引","correction":"应改写为范围查询把计算挪到常量侧","teacherInduced":true}],"caseBank":[{"caseId":"c1","text":"WHERE YEAR(created_at) = 2026 退化全表扫描","role":"counterexample"}],"masteryAction":"定位 SQL 中的列计算并改写为等价范围谓词","transferProbeSeeds":["WHERE LEFT(name,1)='A' 对 name 索引有何影响？","字符串列与数字比较的隐式转换为何使索引失效？"],"authorityRefs":[],"sourceStatus":"draft","reviewedBy":null,"halfLifeTier":"core"}}]}],"taskKcLinks":[{"taskKey":"task-1-0","taskTitle":"对照 EXPLAIN 字段拆解最左前缀与列计算失效","linkedKCs":["kc-1a","kc-1b"]}]}
 constraints:
-  - 每个 conceptKcs[].kcs[] 必须带 truthCard，且 schema/truthCardVersion/conceptId/kcId/name/shortLabel 与父级和 KC 逐字对齐；truthCard 必须是 JSON 对象
-  - KC 的 name 是 claim 型学科主张（≤24 汉字，不写任务动词或操作步骤），shortLabel ≤12 字；仍须包含具体学科锚点
-  - sourceStatus 默认 draft、reviewedBy 默认 null；authorityRefs 只能逐字取自输入，无来源可为 []；不得自报 verified、编造引文或把未审校内容称为「教材/权威」
-  - taxonomy 必须是 factual|conceptual|procedural|metacognitive 之一
-  - conceptKcs 与 taskKcLinks 字段名必须逐字一致；taskKcLinks 每个任务 1–2 个 KC、primary 在前、不挂 hub
-  - 不输出 kcGraph 或解释文字；只输出一个合法 JSON 对象，无 markdown 代码围栏、注释或尾逗号
+  - 每个 KC 必带合法 truthCard 对象；不输出 kcGraph 或解释文字；字段名与 schema 逐字一致，严禁编造 authorityRefs 或自报 verified
 params: { temperature: 0.3, maxTokens: 64000, failurePolicy: propagate }
 deltaOutput: false
 outputMedia: json

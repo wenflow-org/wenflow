@@ -154,7 +154,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
   const {
     send, sendDirect, doSend, retryLast, requestStop,
     syncRevisionFromServer, reconcileFromServer,
-    streamingBubbleIndex, supplementSearching, supplementPublishedLabel,
+    streamingBubbleIndex, supplementSearching, turnStageHint, supplementPublishedLabel,
     pendingImages, imageInputEl, brokenImages, isImgBroken, markImgBroken,
     removePendingImage, pickImages, onPickImageFiles, onComposerPaste,
     clearInflight, readInflight, restoreInflightSend,
@@ -168,6 +168,9 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     knowledgePoints, settleBlock, evaluationUrl, router, nearBottom,
     pushMsg, scrollDown, collapseOpeningScene: () => { collapseOpeningScene(); if (openingScene.value?.kind === 'resume') openingSceneDone.value = true; }, // LLM-CLASS-01：直接发送也收起 resume 提示
     applyTurnResult: (r, aiMsg) => links.applyTurnResult(r, aiMsg),
+    onBoardUpdate: (board) => {
+      if (board) currentBoardState.value = boardPayloadToFigure(board as Parameters<typeof boardPayloadToFigure>[0]);
+    },
     startSessionByMode,
     getStreamAbort: () => rt.streamAbort,
     setStreamAbort: (controller) => { rt.streamAbort = controller; },
@@ -643,7 +646,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
     /* 发送链路 */
     send, sendDirect, doSend, retryLast, requestStop,
     syncRevisionFromServer, reconcileFromServer,
-    streamingBubbleIndex, supplementSearching, supplementPublishedLabel,
+    streamingBubbleIndex, supplementSearching, turnStageHint, supplementPublishedLabel,
     pendingImages, imageInputEl, brokenImages, isImgBroken, markImgBroken,
     removePendingImage, pickImages, onPickImageFiles, onComposerPaste,
     clearInflight, readInflight, restoreInflightSend,

@@ -122,10 +122,12 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
     expect(source).toContain('isOverloadRelaxedReport');
     expect(source).toContain('const overloadRelaxed = computed');
     // 过载课堂不要求覆盖所有 KC、不把终检 pending/failed 算成必须补的缺口
-    expect(source).toContain('if (!overloadRelaxed.value && coreKcs.length)');
+    expect(source).toContain('!overloadRelaxed.value && coreKcs.length');
     expect(source).toContain('if (overloadRelaxed.value) return false;');
-    // 缺口项与进度条都走 effectiveIndependentRequired
-    expect(source).toContain('const required = effectiveIndependentRequired.value');
+    // 缺口项与进度条都走 effectiveIndependentRequired（2026-12-23：缺口合并成单一笔
+    // 「还有 N 个要点还没独立答对」，两种缺口取 max，不再分别报数）
+    expect(source).toContain('effectiveIndependentRequired.value - (report?.independentCount ?? 0)');
+    expect(source).toContain('const gapTargets = Math.max(independentGaps, uncovered);');
     // 结课浮层保留覆盖度事实，同时明确是负荷保护放宽，避免与 met 读成矛盾
     expect(source).toContain('已按负荷保护放宽完成要求');
   });

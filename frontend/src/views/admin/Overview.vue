@@ -301,7 +301,7 @@
               </div>
               <!-- 动作默认文字链态（评审 2026-10-10）：整排同款胶囊按钮是视觉噪声，
                    降为蓝字轻链、悬浮再起底色 -->
-              <button type="button" class="todo-act" @click="t.action()">{{ t.actLabel }} →</button>
+              <button type="button" class="mk-btn mk-btn--sm todo-act" @click="t.action()">{{ t.actLabel }} →</button>
             </div>
           </div>
           <MkEmptyState v-if="!todoItems.length" class="ov-card__empty" title="没有待处理的事项" />
@@ -337,12 +337,8 @@
     <div class="row2">
       <div class="mk-card ov-card--chart">
         <div class="mk-card__head">
-          <span class="mk-card__title">{{ RECENT_WINDOW_LABEL }}课堂活跃学习者</span>
-          <!-- 2026-11-11（困惑测试 #12）：与用户账号页「近 7 天活跃」同名不同量法，卡头补口径。
-               2026-12-05 口径走查：本卡数据源已随总览 excludeTest 切到「真实账号」口径
-               （backend activeUsers7d ← bizUserSet），副文不能再说「不含虚拟学习者」——
-               那只描述了旧口径的一半。 -->
-          <span class="mk-card__meta" title="单位：人。按当日发起教学会话的真实账号去重（仅登录不算，虚拟学习者与测试/审计账号均不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">人 · 按发起教学会话</span>
+          <span class="mk-card__title">{{ RECENT_WINDOW_LABEL }}活跃</span>
+          <span class="mk-card__meta" title="单位：人。按当日发起教学会话的真实账号去重（仅登录不算，虚拟学习者与测试/审计账号均不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同"></span>
           <span class="mk-card__head-right">
             <button type="button" class="mk-btn mk-btn--sm" @click="jump('people')">用户账号 →</button>
           </span>
@@ -355,10 +351,10 @@
             class="ov-active-summary"
             :title="`7 日去重 = 跨天同一学习者只计一次。日均 = 逐日去重人数之和 ÷ 7（人次）。峰值 ${weekActiveSummary.peak} 人`"
           >
-            <span v-if="weekActiveSummary.unique != null">7 日课堂活跃（去重）<b>{{ weekActiveSummary.unique }}</b> 人</span>
-            <span v-else>7 日累计 <b>{{ weekActiveSummary.total }}</b> 人次</span>
+            <span v-if="weekActiveSummary.unique != null">去重 <b>{{ weekActiveSummary.unique }}</b> 人</span>
+            <span v-else>累计 <b>{{ weekActiveSummary.total }}</b> 人次</span>
             <span class="ov-active-summary__dot" aria-hidden="true">·</span>
-            <span>日均 <b>{{ weekActiveSummary.avg }}</b> 人次</span>
+            <span>日均 <b>{{ weekActiveSummary.avg }}</b></span>
           </div>
           <!-- P1#2：手写 .barchart 无「今日进行中」语义（清晨当日累计尚小 → 柱高塌陷读成活跃崩塌），
                换全站统一 OvBars：零值「·」+ 今日列高亮内建；今日列 title 补「截至现在」防误读。
@@ -479,7 +475,7 @@ import { useSafePolling } from '@/composables/useSafePolling';
 import { failureRateTone } from './rate-utils'
 import { RECENT_WINDOW_LABEL } from '@/utils/recentWindow'
 import { formatPct, formatUsd } from './costFormat'
-import { appClockLabel, appTimeZoneLabel } from './appClock'
+import { appClockLabel } from './appClock'
 import { buildFailureTodo, usageFailureCounts } from './overviewRecon'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
@@ -577,11 +573,10 @@ const loopStages = computed<LoopStage[]>(() => {
          读者会算成 19+31=50 的总结成败，而其中 31 其实是评估失败的课，它们的总结
          可能完整。现在把分母说成「课后总结样本」，并点名 19/31 都是评估维度。 */
       val: evalFailed > 0
-        /* 2026-12-12 1280 走查：「里，」在窄卡里把首行挤成「最近 50」，次行从「次课后」
-           开始，读起来像断句。改冒号省两字，1280 下自然断成「最近 50 次课后总结：」/
-           「评估成功 39 · 失败 11」两行。 */
-        ? `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结：评估成功 ${evalOk} · 失败 ${evalFailed}`
-        : `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结：评估成功 ${evalOk}`,
+        ? `${d?.wrapup.sampleSize ?? 0} 次 · 成功 ${evalOk} · 失败 ${evalFailed}`
+        : (d?.wrapup.sampleSize ?? 0) === 0 && evalOk === 0
+          ? '0 次评估'
+          : `${d?.wrapup.sampleSize ?? 0} 次 · 成功 ${evalOk}`,
       // 视觉修复 2026-10-24：评估失败数 > 0 时阶段卡必须与「路径规划」同档转 alert，
       // 不能继续绿框（同屏「失败 N」+ 绿色阶段卡会被读成互相矛盾）
       tone: evalFailed > 0 ? 'alert' : 'done',
@@ -660,7 +655,7 @@ function retryLoopExtras() { void loadLoopExtras(); }
 /* 页头副文：数据截至（应用时区）+ 最近真实调用（24h 脉搏）；失败时退避/熔断逻辑见下。 */
 const headSub = computed(() => {
   const parts: string[] = [];
-  if (lastUpdated.value) parts.push(`数据截至 ${lastUpdated.value} · ${appTimeZoneLabel(data.value?.timeZone)}`);
+  if (lastUpdated.value) parts.push(`更新于 ${lastUpdated.value}`);
   const recency = recentActivityText(data.value?.pulse || []);
   if (recency) parts.push(recency);
   return parts.join(' · ');
@@ -814,10 +809,11 @@ const closureKpi = computed(() => {
   const virtual = s.virtualCount ?? 0
   // 行内注按**完成时的轨道**分解主值：真实 + 未标记 + 虚拟（账号已转真实）恒等于 total；
   // 当前虚拟学习者账号的记录单列并标注「不计入」。用户裁决（2026-11-11）：「没有虚拟轨，虚拟就虚拟」。
-  const hintParts = [`真实 ${human}`]
+  const hintParts: string[] = []
+  if (human > 0) hintParts.push(`真实 ${human}`)
   if (unmarked > 0) hintParts.push(`${unmarkedLabel} ${unmarked}`)
   if (residualVirtual > 0) hintParts.push(`${closureTrackText('virtual-learner')} ${residualVirtual}`)
-  if (virtual > 0) hintParts.push(`虚拟账号 ${virtual}（不计入）`)
+  if (virtual > 0) hintParts.push(`未计入虚拟 ${virtual}`)
   /* 长释：只统计当前真实账号；行内各桶相加即总数；「虚拟」是账号当时为虚拟学习者、
      现已转为真实账号的记录。补一句单位衔接（2026-11-11 #3）：落地页教学会话的完结率按课次。 */
   const title = `只统计当前真实账号的完课记录。行内按完成时的轨道分组：「真实」与「未标记」之外，「虚拟」是账号当时为虚拟学习者、现已转为真实账号的记录，各桶相加即总数。当前虚拟学习者账号的记录单独列出、不计入总数。完课量按任务完成事件计，教学会话页的「完结率」按课次计，两者单位不同。整条路径完成 ${s.pathCompletions} 次，按路径计，不计入任务完课量。`
@@ -1395,37 +1391,50 @@ const todoItems = computed<TodoItem[]>(() => {
     if (item) items.push(item);
   }
 
-  /* 2) 运行与健康：健康检查异常与仿真系统失败率同属「系统是否稳」，合成一条。
-     两处都有时优先去健康中心（检查清单能定位到具体项）。 */
-  let healthPart = '';
-  let healthHasError = false;
+  /* 2) 运行与健康：拆成两条独立待办，避免「仿真系统失败」只给「健康中心 →」造成跳转错位。 */
   if (healthState.value === 'error') {
-    healthPart = '健康检查读数不可用';
+    items.push({
+      key: 'health-run',
+      text: '健康检查读数不可用',
+      main: '健康检查读数不可用',
+      title: '健康检查接口本次未能返回数据，可进入健康中心重试',
+      tone: 'warn',
+      actLabel: '健康中心',
+      action: () => jump('health-center'),
+    });
   } else if (healthState.value === 'ready' && healthCheck.value) {
     const hc = healthCheck.value;
     const bits: string[] = [];
+    let healthHasError = false;
     if (hc.error > 0) { bits.push(`${hc.error} 项异常`); healthHasError = true; }
     if (hc.warn > 0) bits.push(`${hc.warn} 项需关注`);
-    if (bits.length) healthPart = `健康检查 ${bits.join('、')}`;
+    if (bits.length) {
+      const healthPart = `健康检查 ${bits.join('、')}`;
+      items.push({
+        key: 'health-run',
+        text: healthPart,
+        main: healthPart,
+        title: `含「异常」与「需关注」两档，与健康中心「检查异常」同一统计方式，共 ${hc.error + hc.warn} 项`,
+        tone: healthHasError ? 'bad' : 'warn',
+        actLabel: '健康中心',
+        action: () => jump('health-center'),
+      });
+    }
   }
   const simPart = !liveVirtualStatsError.value && (simTone.value === 'bad' || simTone.value === 'warn')
     ? (runStats.value.systemFailureRate >= 20
       ? `仿真系统失败率 ${runStats.value.systemFailureRate}%`
       : simHeadline.value)
     : '';
-  if (healthPart || simPart) {
-    const text = [healthPart, simPart].filter(Boolean).join(' · ');
-    const tone: Tone = healthHasError || simTone.value === 'bad' ? 'bad' : 'warn';
+  if (simPart) {
     items.push({
-      key: 'health-run',
-      text,
-      main: text,
-      title: simPart
-        ? `${simTitle.value}${healthPart ? ` · 健康检查：${healthPart}` : ''}`
-        : `含「异常」与「需关注」两档，与健康中心「检查异常」同一统计方式，共 ${(healthCheck.value?.error ?? 0) + (healthCheck.value?.warn ?? 0)} 项`,
-      tone,
-      actLabel: healthPart ? '健康中心' : '虚拟学习者',
-      action: () => jump(healthPart ? 'health-center' : 'virtual-learners'),
+      key: 'sim-run',
+      text: simPart,
+      main: simPart,
+      title: simTitle.value,
+      tone: simTone.value === 'bad' ? 'bad' : 'warn',
+      actLabel: '虚拟学习者',
+      action: () => jump('virtual-learners'),
     });
   }
 
@@ -1960,15 +1969,10 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   font-size: var(--mk-fs-micro); color: var(--mk-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* 待办动作文字链（评审 2026-10-10）：默认轻链，悬浮再起操作底色——
-   替代整排同款「去排查 →」胶囊的视觉噪声 */
+/* 待办动作按钮（与同页「进入 →」「用户账号 →」统一走 mk-btn mk-btn--sm） */
 .todo-act {
-  border: 0; background: none; padding: 4px 8px;
-  border-radius: var(--wf-radius-sm);
-  font: inherit; font-size: var(--mk-fs-micro); font-weight: 700;
-  color: var(--mk-blue-text); cursor: pointer; white-space: nowrap;
+  white-space: nowrap;
 }
-.todo-act:hover { background: var(--mk-blue-bg); }
 
 /* 空态/说明行（原型 .note） */
 .note {

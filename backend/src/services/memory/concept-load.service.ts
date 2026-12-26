@@ -15,7 +15,7 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
+import { BackgroundTaskRejectedError, startBackgroundTask } from '../jobs/background-task-tracker.service';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from './memory-trace.service';
 import { now as clockNow } from '../../core/clock';
@@ -544,18 +544,29 @@ class ConceptLoadService {
    */
   warmInBackground(userId: string): void {
     if (this.warming.has(userId)) return;
-    const task = (async () => {
-      const keys = await this.deps.findTraceKeys(userId);
-      if (keys.length === 0) return;
-      const result = await this.resolveProfiles(userId, keys, { timeoutMs: WARM_TIMEOUT_MS });
-      logger.info('[concept-load] 课后预热完成', {
-        userId,
-        candidates: keys.length,
-        judged: result.judged,
-        source: result.source,
-      });
-    })()
+    // 必须在 startBackgroundTask 回调内部启动异步流程，才能脱离调用方（如 HTTP /end）的
+    // AsyncLocalStorage abortSignal；若先执行 async IIFE 再传 () => task，会直接继承请求级
+    // abortSignal，导致响应一关闭就触发 CALLER_ABORTED。
+    const task = startBackgroundTask(
+      'concept-load.warm',
+      async () => {
+        const keys = await this.deps.findTraceKeys(userId);
+        if (keys.length === 0) return;
+        const result = await this.resolveProfiles(userId, keys, { timeoutMs: WARM_TIMEOUT_MS });
+        logger.info('[concept-load] 课后预热完成', {
+          userId,
+          candidates: keys.length,
+          judged: result.judged,
+          source: result.source,
+        });
+      },
+      { userId },
+    )
       .catch((error: unknown) => {
+        if (error instanceof BackgroundTaskRejectedError) {
+          logger.info('[concept-load] 服务关闭中，跳过课后预热', { userId });
+          return;
+        }
         const message = error instanceof Error && error.message
           ? error.message
           : error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
@@ -570,7 +581,6 @@ class ConceptLoadService {
         if (this.warming.get(userId) === task) this.warming.delete(userId);
       });
     this.warming.set(userId, task);
-    runBackgroundTask('concept-load.warm', () => task, { userId });
   }
 }
 

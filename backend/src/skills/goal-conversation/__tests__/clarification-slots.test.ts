@@ -284,5 +284,16 @@ describe('clarification → understanding · R14 背景经历与「每天 20 分
     expect(summary.resources?.timeBudget).toBe('每天 20 分钟');
     expect(summary.resources?.timeBudgetCadence).toBe('per_day');
     expect(summary.resources?.timePerSession).toBe('每天 20 分钟');
+
+    // normalizeClarificationContract 同样保留 availableTime（避免 Path 侧丢失频次词）
+    const normalizedContract = normalizeClarificationContract(philosophyClarification);
+    expect(normalizedContract.constraints.availableTime).toBe('每天 20 分钟');
+    expect(normalizedContract.constraints.timePerSessionMin).toBe(20);
+
+    // coerceGoalContractParsed 把 constraints.environment 单字符串收敛为数组
+    const coerced = coerceGoalContractParsed({
+      clarification: { constraints: { environment: '纯文字' } },
+    }) as { clarification: { constraints: { environment: unknown } } };
+    expect(coerced.clarification.constraints.environment).toEqual(['纯文字']);
   });
 });

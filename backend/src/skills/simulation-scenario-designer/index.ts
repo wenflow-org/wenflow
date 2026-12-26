@@ -650,6 +650,54 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/**
+ * 当调用方传入 `existingPersonaSeed`（为既有人物补故事）时，模型常按“只补空缺”省略未改动字段。
+ * 在校验与归一化前，仅用既有种子回填缺失/空值字段（绝不覆盖模型已产出的非空值），避免无谓校验失败。
+ */
+export function mergeExistingPersonaFallback(parsed: unknown, existingPersonaSeed?: unknown): unknown {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
+  if (!existingPersonaSeed || typeof existingPersonaSeed !== 'object' || Array.isArray(existingPersonaSeed)) return parsed;
+  const root = parsed as Record<string, unknown>;
+  const existing = sanitizeExistingPersonaSeed(existingPersonaSeed);
+  const rawPersona = root.personaSeed && typeof root.personaSeed === 'object' && !Array.isArray(root.personaSeed)
+    ? (root.personaSeed as Record<string, unknown>)
+    : {};
+  const mergedPersona: Record<string, unknown> = { ...rawPersona };
+
+  for (const [key, fallbackVal] of Object.entries(existing)) {
+    if (fallbackVal === undefined || fallbackVal === null) continue;
+    const currentVal = mergedPersona[key];
+    if (key === 'personalityTraits' && typeof fallbackVal === 'object' && !Array.isArray(fallbackVal)) {
+      const currTraits = currentVal && typeof currentVal === 'object' && !Array.isArray(currentVal)
+        ? (currentVal as Record<string, unknown>)
+        : {};
+      const nextTraits: Record<string, unknown> = { ...currTraits };
+      for (const [tk, tv] of Object.entries(fallbackVal as Record<string, unknown>)) {
+        if (!normalizeString(nextTraits[tk]) && normalizeString(tv)) nextTraits[tk] = tv;
+      }
+      mergedPersona.personalityTraits = nextTraits;
+      continue;
+    }
+    if (Array.isArray(fallbackVal)) {
+      if (normalizeStringArray(currentVal).length === 0 && normalizeStringArray(fallbackVal).length > 0) {
+        mergedPersona[key] = fallbackVal;
+      }
+      continue;
+    }
+    if (typeof fallbackVal === 'number') {
+      if (!Number.isFinite(Number(currentVal)) && Number.isFinite(fallbackVal)) {
+        mergedPersona[key] = fallbackVal;
+      }
+      continue;
+    }
+    if (!normalizeString(currentVal) && normalizeString(fallbackVal)) {
+      mergedPersona[key] = fallbackVal;
+    }
+  }
+
+  return { ...root, personaSeed: mergedPersona };
+}
+
 export async function virtualLearnerScenarioDesigner(input: VirtualLearnerScenarioDesignerInput): Promise<SkillExecutionResult<VirtualLearnerScenarioDesignerOutput>> {
   try {
     logger.info('[simulation-scenario-designer] 开始生成故事', {
@@ -673,8 +721,8 @@ export async function virtualLearnerScenarioDesigner(input: VirtualLearnerScenar
         existingPersonaSeed: payload?.existingPersonaSeed && typeof payload.existingPersonaSeed === 'object' ? sanitizeExistingPersonaSeed(payload.existingPersonaSeed) : undefined,
         existingStoryPool: Array.isArray(payload?.existingStoryPool) ? payload.existingStoryPool.slice(0, 6) : undefined,
       }),
-      validateParsedOutput: (parsed) => validateScenarioOutput(parsed),
-      normalizeOutput: (parsed) => normalizeScenarioOutput(parsed),
+      validateParsedOutput: (parsed) => validateScenarioOutput(mergeExistingPersonaFallback(parsed, input?.existingPersonaSeed)),
+      normalizeOutput: (parsed) => normalizeScenarioOutput(mergeExistingPersonaFallback(parsed, input?.existingPersonaSeed)),
       mapEnvelope: (output, _input, runtimeContract) => mapSkillOutputEnvelope(runtimeContract, output, {
         phase: 'completed',
         isTerminal: true,

@@ -29,6 +29,8 @@ interface CommitSideEffectsContext {
   effectiveTeachingOutput: TeachingTurnOutput;
   schemaHypothesis?: unknown;
   checkpointCandidate?: unknown;
+  exitTicketGradedThisTurn?: boolean;
+  exitTicketState?: { status?: string; conceptName?: string; judgedBy?: string } | null;
   /** 本回合 precheck（visuals/context 阶段已得到）；schema-hypothesis 命中时直接复用。 */
   precheck?: TeachingPrecheck | null;
 }
@@ -69,16 +71,27 @@ export async function runCommitSideEffects(
           conceptSource: submittedCheckpoint.conceptSource ?? ('derived' as const),
         }
       : resolveCheckpointConceptAttribution(effectiveTeachingOutput.knowledge.currentPoint));
+    const justPassedExitTicketKey = typedCtx.exitTicketGradedThisTurn
+      && typedCtx.exitTicketState?.status === 'passed'
+      && typedCtx.exitTicketState?.judgedBy !== 'model-reference'
+      && typeof typedCtx.exitTicketState?.conceptName === 'string'
+      ? typedCtx.exitTicketState.conceptName.trim().toLowerCase()
+      : null;
     const misconceptions = teachingOutput.analysis?.misconceptions;
     if (Array.isArray(misconceptions) && misconceptions.length > 0) {
-      void recordMisconceptions(session.userId, sessionId, misconceptions.map((m) => ({
+      const filteredMisconceptions = misconceptions.map((m) => ({
         conceptKey: rerouteMisconceptionConceptKey(m.conceptKey, checkpointConceptAttribution) || '',
         hypothesis: m.hypothesis,
         canonicalLabel: m.canonicalLabel ?? null,
         confidence: m.confidence,
         evidence: m.evidence,
         status: m.status,
-      })).filter((m) => m.conceptKey && m.hypothesis));
+      })).filter((m) => m.conceptKey && m.hypothesis && (
+        !justPassedExitTicketKey || m.conceptKey.trim().toLowerCase() !== justPassedExitTicketKey
+      ));
+      if (filteredMisconceptions.length > 0) {
+        void recordMisconceptions(session.userId, sessionId, filteredMisconceptions);
+      }
     }
 
     // θ−d EMA：ktEstimate 跨会话滑动平均（α=0.2），best-effort 不阻断回合

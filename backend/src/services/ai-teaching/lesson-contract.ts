@@ -109,6 +109,12 @@ export interface DialogueSemanticEvidence {
   at?: string;
   /** R22：本证据是否来自一次已通过的边界/反例辨析（学生回答“什么条件下失效/错觉陷阱”）。 */
   depthChecked?: boolean;
+  /** 2026-12-24 独立证据降权：该 KC 的这次答对发生在本课此前已给过提示之后（不是无提示首答）。 */
+  hinted?: boolean;
+  /** 2026-12-24 独立证据降权：教师此前已直接给出答案/关键结论。 */
+  answerRevealed?: boolean;
+  /** 同 KC 的作答轮次（含本轮；缺省按 1 = 旧数据兼容）。 */
+  attemptsForKc?: number;
 }
 
 /**
@@ -138,6 +144,9 @@ export interface LessonEvidence {
   independent: boolean;
   /** T7d：复习/全局已掌握 KC 的软覆盖（不冒充独立作答；仅当课前已掌握且当前看板仍 mastered） */
   softIndependent?: boolean;
+  /** 对话证据降权留痕（仅确认为提示/已给答案时出现；不影响检查点/看板行） */
+  hinted?: boolean;
+  answerRevealed?: boolean;
   correct: boolean;
   at: string;
   /** 回合引用：检查点行自带 turn 时用它，否则回落到最近教学回合数 */
@@ -654,15 +663,25 @@ export function collectLessonEvidence(input: {
     if (!kc) return;
     const at = String(row.at || now);
     const turnRef = resolveTurnRef(row.turn, turn);
+    /* 2026-12-24 独立首答降权：旧实现把每条 dialogue 证据硬编码 firstAttempt:true / attempts:1 /
+       independent:true——老师刚给提示或说出答案，学生复述即被记成「独立首答」。
+       结构规则：只认证据行上的明确标记（由主模型对本次 pass 的 independence 自报 + 同 KC 轮次），
+       有提示/已给答案或缺省多轮 → 不算独立证据；旧数据无标记保持 unaided 兼容。 */
+    const attempts = normalizeAttempts(row.attemptsForKc);
+    const hinted = row.hinted === true || row.answerRevealed === true;
+    const answerRevealed = row.answerRevealed === true;
+    const independent = !hinted && attempts <= 1;
     evidence.push({
       evidenceId: `dialogue:${kc.kcId || kc.name}:${turnRef}:${index}`,
       kcId: kc.kcId,
       kcName: kc.name,
       kind: 'dialogue',
       source: 'dialogue-semantic',
-      firstAttempt: true,
-      attempts: 1,
-      independent: true,
+      firstAttempt: attempts <= 1,
+      attempts,
+      independent,
+      ...(hinted ? { hinted: true } : {}),
+      ...(answerRevealed ? { answerRevealed: true } : {}),
       correct: true,
       at,
       turn: turnRef,

@@ -409,19 +409,17 @@
              口径），图上再列一遍四个数等于同屏写两次。 -->
         <section class="mk-card ld-lsm__trend">
           <div class="mk-card__head">
-            <h3 class="mk-card__title">学习压力趋势</h3>
-            <!-- 区间切换是控件，不跟数据有无走：全空态下也要能点（原证据页的卡就是这样），
-                 数据落在别的窗口时两张卡才能切回来。 -->
+            <h3 class="mk-card__title" style="white-space: nowrap">学习压力趋势</h3>
             <div class="mk-seg">
               <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': loadRange === 7 }" @click="loadRange = 7">近 7 天</button>
               <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': loadRange === 42 }" @click="loadRange = 42">42 天</button>
               <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': loadRange === 90 }" @click="loadRange = 90">90 天</button>
             </div>
-            <span v-if="hasLoad && loadDisplayDay" class="ld-load__chip" :class="`ld-load__chip${loadZoneChip.cls}`" :title="loadZoneChip.title">
-              {{ loadZoneChip.text }}
-            </span>
           </div>
           <div v-if="hasLoad" class="ld-lsm__trend-body">
+            <div v-if="loadDisplayDay" style="display:flex;justify-content:flex-end;margin-bottom:4px">
+              <span class="ld-load__chip" :class="`ld-load__chip${loadZoneChip.cls}`" :title="loadZoneChip.title" style="white-space:nowrap">{{ loadZoneChip.text }}</span>
+            </div>
             <MkChart :option="loadChartOption" height="200px" />
             <div class="ld-load__zones">
               <span><i class="ld-load__dot is-lss" :style="{ backgroundColor: loadLegendColors.lss }"></i>{{ LOAD_ZONE_LSS }}</span>

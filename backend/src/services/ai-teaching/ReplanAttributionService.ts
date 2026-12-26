@@ -13,11 +13,16 @@
  * - 超时/失败/越界 → 返回 null，调用方保留阈值版（护栏：失败降级，不阻塞课后收束）。
  */
 import { logger } from '../../utils/logger';
+import { getRequestContext } from '../../core/request-context';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import type { LearnerReplanSignal } from '../../agents/profile-learner-model-agent/types';
 
-/** 归因超时（毫秒）：课后收束路径上，宁可不要归因也不拖住收束 */
-export const ATTRIBUTION_TIMEOUT_MS = 8000;
+/**
+ * 归因超时（毫秒）：实测推理模型常见耗时 6–25s，旧 8s 封顶导致 30% 归因在刚快完成时被掐断、
+ * 且 Promise.race 不中止底层请求，进而随 /end 响应关闭触发 CALLER_ABORTED。
+ * 放宽至 30s（位于外层 60s 兜底线内），并在超时时显式 abort 底层请求避免泄漏。
+ */
+export const ATTRIBUTION_TIMEOUT_MS = 30_000;
 /** 断言最多 1 条（多了就是噪声，也会稀释校准样本） */
 export const MAX_CLAIMS = 1;
 
@@ -38,8 +43,16 @@ export interface ReplanAttribution {
   source: 'llm';
 }
 
+export interface ReplanAttributionCallOptions {
+  timeout?: number;
+  abortSignal?: AbortSignal;
+}
+
 export interface ReplanAttributionDeps {
-  callSkill: (input: Record<string, unknown>) => Promise<{
+  callSkill: (
+    input: Record<string, unknown>,
+    options?: ReplanAttributionCallOptions,
+  ) => Promise<{
     success: boolean;
     output?: unknown;
     error?: { code?: string; message?: string } | null;
@@ -47,8 +60,33 @@ export interface ReplanAttributionDeps {
 }
 
 const defaultDeps: ReplanAttributionDeps = {
-  callSkill: (input) => executeSkillWithResult(auxSkillDefinitionMap['teaching-replan-attribution'], input),
+  callSkill: (input, options) => executeSkillWithResult(auxSkillDefinitionMap['teaching-replan-attribution'], input, options),
 };
+
+function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
+  const controller = new AbortController();
+  const listeners = new Map<AbortSignal, () => void>();
+  const cleanup = () => {
+    for (const [signal, listener] of listeners) signal.removeEventListener('abort', listener);
+    listeners.clear();
+  };
+  const abortFrom = (signal: AbortSignal) => {
+    cleanup();
+    controller.abort((signal as { reason?: unknown }).reason);
+  };
+  for (const signal of signals) {
+    if (signal.aborted) {
+      abortFrom(signal);
+      return controller.signal;
+    }
+  }
+  for (const signal of signals) {
+    const listener = () => abortFrom(signal);
+    listeners.set(signal, listener);
+    signal.addEventListener('abort', listener, { once: true });
+  }
+  return controller.signal;
+}
 
 /** 系统真正能执行的方向：与 ReplanAdvisoryService 的 UI options 保持一致 */
 export const EXECUTABLE_RECOMMENDATIONS = ['keep', 'reinforce', 'slow_down', 'resequence', 'accelerate'] as const;
@@ -118,25 +156,35 @@ class ReplanAttributionService {
       allowed.unshift(recallRecommendation);
     }
 
+    const effectiveTimeoutMs = input.timeoutMs ?? ATTRIBUTION_TIMEOUT_MS;
+    const timeoutController = new AbortController();
+    const parentSignal = getRequestContext().abortSignal;
+    const abortSignal = parentSignal
+      ? combineAbortSignals([parentSignal, timeoutController.signal])
+      : timeoutController.signal;
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const result = await Promise.race([
-        this.deps.callSkill({
-          recall: {
-            reasonCodes,
-            recommendation: recallRecommendation,
-            priority: input.recall?.priority,
-            rationale: input.recall?.rationale,
+        this.deps.callSkill(
+          {
+            recall: {
+              reasonCodes,
+              recommendation: recallRecommendation,
+              priority: input.recall?.priority,
+              rationale: input.recall?.rationale,
+            },
+            allowedRecommendations: allowed,
+            evidence: input.evidence.slice(0, 12),
+            ...(input.pathContext ? { pathContext: input.pathContext } : {}),
           },
-          allowedRecommendations: allowed,
-          evidence: input.evidence.slice(0, 12),
-          ...(input.pathContext ? { pathContext: input.pathContext } : {}),
-        }),
+          { timeout: effectiveTimeoutMs, abortSignal },
+        ),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error(`REPLAN_ATTRIBUTION_TIMEOUT:${input.timeoutMs ?? ATTRIBUTION_TIMEOUT_MS}`)),
-            input.timeoutMs ?? ATTRIBUTION_TIMEOUT_MS,
-          );
+          timer = setTimeout(() => {
+            timeoutController.abort(new Error(`REPLAN_ATTRIBUTION_TIMEOUT:${effectiveTimeoutMs}`));
+            reject(new Error(`REPLAN_ATTRIBUTION_TIMEOUT:${effectiveTimeoutMs}`));
+          }, effectiveTimeoutMs);
         }),
       ]);
       if (!result?.success) throw new Error(String(result?.error?.message || 'teaching-replan-attribution failed'));

@@ -118,13 +118,14 @@ describe('#162 proposing 门禁：提案为空不得进入 proposing', () => {
 
   // 跨轮语义（「缺席=不变」）：上一轮已经产出的提案，本轮模型没再复述时不能算「提案为空」，
   // 否则 delta 模式下每个不复述提案的回合都会被压回 understanding（比原缺陷更频繁的回退）。
-  it('上一轮已有提案、本轮未复述 → 仍停在 proposing（不误判提案为空）', () => {
+  it('上一轮已有提案、本轮未复述 → 仍停在 proposing 并沿用上一轮 confirmedProposal（不丢失确认卡）', () => {
     const parsed = parseGoalConversationResponse(
       proposingContent(),
       COMPLETE_UNDERSTANDING,
       { previousState: { stage: 'proposing', confirmedProposal: COMPLETE_PROPOSAL } }
     );
     expect(parsed.internal.core.stage).toBe('proposing');
+    expect(parsed.internal.ext.goalConversation.confirmedProposal).toEqual(COMPLETE_PROPOSAL);
   });
 
   it('上一轮提案也是空的 → 仍压回（跨轮回填不放宽门禁）', () => {
@@ -134,5 +135,21 @@ describe('#162 proposing 门禁：提案为空不得进入 proposing', () => {
       { previousState: { stage: 'proposing', confirmedProposal: null } }
     );
     expect(parsed.internal.core.stage).toBe('understanding');
+  });
+
+  it('从 proposing 直接落入 completed 且未复述提案 → 清空旧提案（不把旧确认卡带进收口轮）', () => {
+    const parsed = parseGoalConversationResponse(
+      JSON.stringify({
+        reply: '这个一次性命令直接用 git reset --soft HEAD~1 即可。',
+        state: { stage: 'completed' },
+        understanding: COMPLETE_UNDERSTANDING,
+        nextAction: 'close',
+        quickReplies: [],
+      }),
+      COMPLETE_UNDERSTANDING,
+      { previousStage: 'proposing', previousState: { stage: 'proposing', confirmedProposal: COMPLETE_PROPOSAL } }
+    );
+    expect(parsed.internal.core.stage).toBe('completed');
+    expect(parsed.internal.ext.goalConversation.confirmedProposal).toBeNull();
   });
 });

@@ -228,6 +228,18 @@ const ANSWER_CLAIM_PATTERN
   = /(?:正确(?:的)?(?:答案|选项)|正确答案|答案|应(?:该|当)?选|应该?是|应当?是|要选|得选|对应(?:的)?(?:是|选项)?|就是|正是|才是|正确的是)\s*[:：]?\s*(?:选项\s*)?([A-Za-z])(?![A-Za-z])/;
 const ANSWER_CLAIM_HYPOTHETICAL_BLOCK = /(?:如果|假如|若|要是|就算|即使|假设|万一)/;
 const ANSWER_CLAIM_NEGATIVE_BLOCK = /(?:不是|不对|错了|错在|排除|不该|不能选|并非|而不是|显然不|不选)/;
+/**
+ * 非字母答案泄题（简答要点 / 选项核心子句 / 直接给出完整改写）的显式揭晓框定词：
+ * 必须配合答案键实质命中且非问句/非假设/非否定句，避免误伤正常的最小线索提示。
+ */
+const ANSWER_REVEAL_FRAMING_RE =
+  /(?:正确(?:写法|答案|改写|做法|公式|结果|思路)|答案(?:是|为|应该)|应该?(?:改成|改写|写成|换成|填|答)|应当?(?:改成|改写|写成|换成|填|答)|直接(?:改成|改写|写成|换成)|其实(?:就是|应该|是)|本质上?(?:就是|是)|标准(?:写法|答案|改法)|改为[:：]?\s*[`「"'])/;
+
+function normalizeAnswerCompare(value: unknown): string {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[\s，,。！？!?;；:："'「」『』（）()[\]【】`]/g, '');
+}
 
 export interface UngroundedAnswerClaimGuardResult {
   reply: string;
@@ -301,6 +313,79 @@ export function buildGroundedFailedCheckpointReply(
 }
 
 /**
+ * 未共享答案键时的「非字母答案泄题」检测（防泄题 Phase 1）：
+ * 覆盖两类旧正则漏网场景：
+ * 1) 简答题（expectedKeywords）：句子带显式揭晓框定词（非问句/非假设/非否定），且命中
+ *    ≥2 组不同要点（每组 ≥3 字）或 ≥1 条 ≥6 字长要点/改写式（题干原词除外）；
+ * 2) 选择题核心子句：正确选项的独占子句（≥6 字，未出现在题干或干扰项中）配合显式揭晓词被直接说出。
+ */
+function detectNonLetterAnswerLeak(
+  sentence: string,
+  checkpoint: {
+    question?: unknown;
+    options?: Array<{ id?: unknown; text?: unknown }>;
+    correctOptionIds?: string[];
+    expectedKeywords?: string[];
+  },
+): { claimedOptionId: string | null; snippet: string } | null {
+  const text = String(sentence ?? '').trim();
+  if (!text || /[？?]\s*$/.test(text)) return null;
+  if (ANSWER_CLAIM_HYPOTHETICAL_BLOCK.test(text) || ANSWER_CLAIM_NEGATIVE_BLOCK.test(text)) return null;
+  if (!ANSWER_REVEAL_FRAMING_RE.test(text)) return null;
+
+  const hay = normalizeAnswerCompare(text);
+  const stem = normalizeAnswerCompare(checkpoint.question);
+  if (!hay) return null;
+
+  // 1) 简答题 expectedKeywords 命中
+  const keywords = Array.isArray(checkpoint.expectedKeywords) ? checkpoint.expectedKeywords : [];
+  if (keywords.length > 0) {
+    let matchedGroups = 0;
+    let hasLongExactHit = false;
+    for (const rawGroup of keywords) {
+      const variants = String(rawGroup ?? '')
+        .split('|')
+        .map((v) => normalizeAnswerCompare(v))
+        .filter((v) => v.length >= 3 && (!stem || !stem.includes(v)));
+      const hits = variants.filter((v) => hay.includes(v));
+      if (hits.length > 0) {
+        matchedGroups += 1;
+        if (hits.some((v) => v.length >= 6)) hasLongExactHit = true;
+      }
+    }
+    if (hasLongExactHit || matchedGroups >= 2) {
+      return { claimedOptionId: null, snippet: text.slice(0, 120) };
+    }
+  }
+
+  // 2) 选择题正确选项独占子句（≥6 字）命中
+  const options = Array.isArray(checkpoint.options) ? checkpoint.options : [];
+  const correctIds = new Set(
+    (Array.isArray(checkpoint.correctOptionIds) ? checkpoint.correctOptionIds : [])
+      .map((id) => String(id).trim().toLowerCase())
+      .filter(Boolean),
+  );
+  if (options.length > 0 && correctIds.size > 0) {
+    const distractorCorpus = options
+      .filter((opt) => !correctIds.has(String(opt?.id ?? '').trim().toLowerCase()))
+      .map((opt) => normalizeAnswerCompare(opt?.text))
+      .join(' ');
+    for (const opt of options) {
+      const optId = String(opt?.id ?? '').trim();
+      if (!optId || !correctIds.has(optId.toLowerCase())) continue;
+      const clauses = String(opt?.text ?? '')
+        .split(/[，,；;：:。、]/)
+        .map((c) => normalizeAnswerCompare(c))
+        .filter((c) => c.length >= 6 && (!stem || !stem.includes(c)) && !distractorCorpus.includes(c));
+      if (clauses.some((clause) => hay.includes(clause))) {
+        return { claimedOptionId: optId, snippet: text.slice(0, 120) };
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * 收集回复里对「正确答案」的指认（纯函数内部件）：返回非指认句 / 指认句 / 是否与答案键冲突。
  */
 function collectAnswerClaims(
@@ -309,7 +394,9 @@ function collectAnswerClaims(
     question?: unknown;
     options?: Array<{ id?: unknown; text?: unknown }>;
     correctOptionIds?: string[];
+    expectedKeywords?: string[];
   },
+  options: { includeNonLetterLeak?: boolean } = {},
 ): { kept: string[]; stripped: string[]; contradicted: boolean; claimedOptionId: string | null } {
   const key = new Set((Array.isArray(checkpoint.correctOptionIds) ? checkpoint.correctOptionIds : [])
     .map((id) => String(id).trim().toLowerCase())
@@ -319,7 +406,8 @@ function collectAnswerClaims(
   let contradicted = false;
   let claimedOptionId: string | null = null;
   for (const part of reply.split(/(?<=[。！!？?\n])/)) {
-    const claim = detectAnswerClaim(part, checkpoint);
+    const claim = detectAnswerClaim(part, checkpoint)
+      ?? (options.includeNonLetterLeak ? detectNonLetterAnswerLeak(part, checkpoint) : null);
     if (!claim) {
       kept.push(part);
       continue;
@@ -344,6 +432,7 @@ export function stripUngroundedAnswerClaims(
     question?: unknown;
     options?: Array<{ id?: unknown; text?: unknown }>;
     correctOptionIds?: string[];
+    expectedKeywords?: string[];
   } | null | undefined,
   params: { passed: boolean; answerKeyShared: boolean },
 ): UngroundedAnswerClaimGuardResult {
@@ -356,7 +445,9 @@ export function stripUngroundedAnswerClaims(
     claimedOptionId: null,
   };
   if (!value.trim() || !checkpoint || params.passed || params.answerKeyShared) return unchanged;
-  const { kept, stripped, contradicted, claimedOptionId } = collectAnswerClaims(value, checkpoint);
+  const { kept, stripped, contradicted, claimedOptionId } = collectAnswerClaims(value, checkpoint, {
+    includeNonLetterLeak: true,
+  });
   if (stripped.length === 0) return unchanged;
   const remaining = kept.join('').replace(/\n{3,}/g, '\n\n').trim();
   const applied = remaining.length >= REPLY_FLOOR_CHARS;

@@ -44,7 +44,9 @@ describe('课堂顶栏与板书提醒（2026-12-18）', () => {
     expect(bare).toContain("'lessonbar__board--unread': boardUnread");
     expect(bare).toContain('class="lessonbar__board-dot"');
     expect(bare).toContain("window.matchMedia('(min-width: 1200px)').matches");
-    expect(bare).toContain('boardUnread.value = !wide;');
+    // 2026-12-23：蓝点改按 boardRevision 置读（旧实现看对象引用，每轮虚报一次）
+    expect(bare).toContain('boardUnread.value = revision > seenBoardRevision;');
+    expect(bare).toContain('seenBoardRevision = Math.max(seenBoardRevision, revision)');
     expect(bare).toContain('boardUnread.value = false;');
     expect(bare).toContain('@click="openBoard"');
   });

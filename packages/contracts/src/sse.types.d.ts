@@ -21,6 +21,7 @@ export type SseEventName =
   | 'progress'
   | 'judgement'
   | 'conversation'
+  | 'board'
   | 'final'
   | 'done'
   | 'error'
@@ -80,6 +81,13 @@ export interface SseErrorEventPayload {
   [key: string]: unknown;
 }
 
+/** 异步生成式白板就绪事件（ai-teaching 首轮/增量白板在 final 解锁输入框后异步推送）。 */
+export interface SseBoardEventPayload {
+  board: unknown;
+  sessionId?: string;
+  taskId?: string;
+}
+
 /** done 事件载荷为空对象。 */
 export type SseDoneEventPayload = Record<string, never>;
 
@@ -93,6 +101,7 @@ export interface SseEventPayloadMap {
   progress: SseProgressEventPayload;
   judgement: SseJudgementEventPayload;
   conversation: SseConversationEventPayload;
+  board: SseBoardEventPayload;
   final: SseFinalEventPayload;
   done: SseDoneEventPayload;
   error: SseErrorEventPayload;

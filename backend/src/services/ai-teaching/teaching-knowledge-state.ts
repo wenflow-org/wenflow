@@ -33,19 +33,36 @@ export function normalizeKnowledgePoints(points: TeachingKnowledgePointState[]):
  * 检查点通过本身就是无提示独立作答，按已掌握回写；模型派生判分（model-reference）
  * 没有独立传感器，不在此列。未命中概念名时保持原数组不变。
  */
+export interface CheckpointMasteryPromotionOptions {
+  /** 同题作答次数（<=1 才算首答独立证据；>1 重答通过不晋升 mastered，封顶 learning/79） */
+  attempts?: number;
+  /** 题目发出前已给过答案/强提示（复述不算独立证据） */
+  answerAlreadyGiven?: boolean;
+  /** 该概念在本课是否已取得其它独立证据（若已有则保留 mastered，不被重答回调） */
+  hasIndependentEvidence?: boolean;
+}
+
 export function promoteCheckpointMastery<T extends TeachingKnowledgePointState>(
   points: T[],
   conceptName: string | null | undefined,
   judgedBy?: 'code' | 'model-rubric' | 'model-reference',
+  options?: CheckpointMasteryPromotionOptions,
 ): T[] {
   if (judgedBy === 'model-reference') return points;
   const name = String(conceptName || '').trim().toLowerCase();
   if (!name) return points;
-  return points.map((point) => (
-    point.name.trim().toLowerCase() === name
-      ? { ...point, status: 'mastered' as const, progress: Math.max(Number(point.progress) || 0, 100) }
-      : point
-  ));
+  const isIndependent = (options?.attempts === undefined || options.attempts <= 1)
+    && options?.answerAlreadyGiven !== true;
+  return points.map((point) => {
+    if (point.name.trim().toLowerCase() !== name) return point;
+    if (isIndependent) {
+      return { ...point, status: 'mastered' as const, progress: Math.max(Number(point.progress) || 0, 100) };
+    }
+    if (options?.hasIndependentEvidence === true) return point;
+    // 非独立通过（重答/复述）不得与 lessonReport 独立证据口径分叉：
+    // 即使模型当轮自报 mastered/≥80，也封顶在 learning/79，待后续独立验证（如终检）再晋升。
+    return { ...point, status: 'learning' as const, progress: DEPTH_GATE_PENDING_PROGRESS };
+  });
 }
 
 /**
@@ -58,17 +75,73 @@ export function promoteCheckpointMastery<T extends TeachingKnowledgePointState>(
  * mastered，与 `promoteCheckpointMastery` 的检查点通道同一口径（后续模型负证据仍可由
  * knowledgeStateService.merge 的 code 仲裁降级；该函数本身不做语义判定）。
  */
+/** 已有独立证据但尚无边界/反例证据时看板可到的最高进度（不写 80/100，避免 mastered 假绿灯） */
+export const DEPTH_GATE_PENDING_PROGRESS = 79;
+
+/**
+ * 2026-12-25 走查补闸：R22 对话课里模型自己也会把 knowledge.points 写成 mastered/90（模型自评），
+ * 绕过 promoteIndependentKcsMastery 的硬性晋升闸——合同 independentKcs=[]、证据 independent:false/hinted:true，
+ * 但同步看板已亮 mastered。模型自评不能高于合同已核验的独立证据：
+ * 对核心 KC 中「未同时拿到独立证据 + depthChecked 证据」的点，把已虚高的 mastered / progress≥80
+ * 统一封顶为 learning / 79；verified 内的点保持不变（随后仍可由 promote 写入 mastered/100）。
+ * 只影响 R22 对话课的核心 KC，不动其它课型/非核心点的模型判断。
+ */
+export function capUnverifiedCoreMastery<T extends TeachingKnowledgePointState>(
+  points: T[],
+  coreKcNames: readonly string[],
+  verifiedKcs: readonly string[] | null | undefined,
+): T[] {
+  const keyOf = (name: unknown) => String(name || '').trim().toLowerCase();
+  const core = new Set((coreKcNames ?? []).map(keyOf).filter(Boolean));
+  const verified = new Set((verifiedKcs ?? []).map(keyOf).filter(Boolean));
+  if (!core.size) return points;
+  return points.map((point) => {
+    const name = keyOf(point.name);
+    if (!core.has(name) || verified.has(name)) return point;
+    const progress = Number(point.progress);
+    const tooHigh = point.status === 'mastered' || (Number.isFinite(progress) && progress >= 80);
+    if (!tooHigh) return point;
+    return {
+      ...point,
+      status: 'learning' as const,
+      progress: Math.min(Number.isFinite(progress) ? Math.max(0, progress) : 0, DEPTH_GATE_PENDING_PROGRESS),
+    };
+  });
+}
+
+export interface IndependentMasteryDepthGate {
+  /** 本课契约是否要求边界/反例辨析（LessonContract.requireDepthCheck）。缺省/false = 旧课口径不设闸。 */
+  requireDepthCheck?: boolean;
+  /** 已有 depthChecked:true 独立证据的 KC 名（来自同一份 lessonEvidence，大小写/空白归一后比对）。 */
+  depthCheckedKcs?: readonly string[] | null;
+}
+
+/**
+ * 2026-12-24 R22 补闸（真课走查）：独立证据通过只代表「答对了」，不等于「过了边界/反例深度闸」。
+ * 旧实现无条件写 mastered/100，于是 requireDepthCheck:true 的对话课在 depthCheckMet:false 时
+ * 同步看板已经亮绿灯（与 lessonReport met:false 分叉，学员以为自己已掌握）。
+ * 结构性规则：只有同 KC 出现 `depthChecked:true` 的独立证据才允许晋升 mastered/100；
+ * 尚无深度证据的 KC 最高写 learning / 79（保留「已取得正面独立证据」的进展，但绝不假绿灯）；
+ * 收束提案与完成门不受影响（本函数只回写看板状态，不拦下课）。
+ */
 export function promoteIndependentKcsMastery<T extends TeachingKnowledgePointState>(
   points: T[],
   independentKcs: readonly string[] | null | undefined,
+  depthGate?: IndependentMasteryDepthGate,
 ): T[] {
-  const names = new Set((independentKcs ?? []).map((name) => String(name || '').trim().toLowerCase()).filter(Boolean));
+  const keyOf = (name: unknown) => String(name || '').trim().toLowerCase();
+  const names = new Set((independentKcs ?? []).map(keyOf).filter(Boolean));
   if (!names.size) return points;
-  return points.map((point) => (
-    names.has(String(point.name || '').trim().toLowerCase())
-      ? { ...point, status: 'mastered' as const, progress: 100 }
-      : point
-  ));
+  const enforceDepth = depthGate?.requireDepthCheck === true;
+  const depthChecked = new Set((depthGate?.depthCheckedKcs ?? []).map(keyOf).filter(Boolean));
+  return points.map((point) => {
+    const name = keyOf(point.name);
+    if (!names.has(name)) return point;
+    if (!enforceDepth || depthChecked.has(name)) {
+      return { ...point, status: 'mastered' as const, progress: 100 };
+    }
+    return { ...point, status: 'learning' as const, progress: DEPTH_GATE_PENDING_PROGRESS };
+  });
 }
 
 /**

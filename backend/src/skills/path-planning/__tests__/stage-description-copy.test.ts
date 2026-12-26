@@ -108,19 +108,18 @@ describe('R15 path-planning prompt 契约锁', () => {
   const promptPath = path.resolve(__dirname, '../../../../../prompts/core/path-planning.yaml');
   const prompt = fs.readFileSync(promptPath, 'utf8');
 
-  it('要求每阶段 description 写本阶段独有对象/任务/产出，禁止复读衔接套话', () => {
-    expect(prompt).toContain('每阶段的 `description` 必须写明本阶段独有的对象/问题、要做的动作或产出');
-    expect(prompt).toContain('禁止把「回到/沿着/继续沿…主线」「在新场景中复用它」「承接上阶段…」这类同一句衔接套话复制到 2 个及以上阶段');
-    expect(prompt).toContain('禁止 2 个及以上阶段复用同一句衔接套话/开场模板');
-    expect(prompt).toContain('最终自检：逐条默读 2–4 阶段的 `description`');
+  it('要求每阶段 description 写本阶段独有对象/动作/收获，禁止复读衔接套话', () => {
+    expect(prompt).toContain('写明本阶段**独有对象、动作与收获**');
+    expect(prompt).toContain('严禁 2 个及以上阶段套用「回到/沿着…主线」「承接上阶段…」等固定衔接模板');
+    expect(prompt).toContain('每个 milestone 的 description 须落到本阶段独有的对象、动作与收获，相邻阶段不得复读同一衔接套话');
   });
 
   it('澄清 hub 复用是内容回扣而非固定开场句', () => {
-    expect(prompt).toContain('复用的是概念与解释力，**不是**把「回到/沿着…主线」当成固定开场句复制到每一段');
+    expect(prompt).toContain('并在非首阶段用本阶段具体对象自然复用 `hub` 概念解释力');
   });
 
   it('示例不再示范「回到…主线」开场模板', () => {
     expect(prompt).not.toContain('回到参照点与得失评估主线');
-    expect(prompt).toContain('用日常消费与风险选择的正反例，对比直觉启发式何时省力有效');
+    expect(prompt).toContain('对比日常消费与风险选择的正反例，弄清直觉启发式何时省力有效');
   });
 });

@@ -44,7 +44,7 @@ import {
   pendingWarmupForModel,
   stripWarmupPoints,
 } from './teaching-warmup';
-import { reconcileTeachingKnowledgeState, normalizeFrozenKnowledgeState, promoteIndependentKcsMastery } from './teaching-knowledge-state';
+import { reconcileTeachingKnowledgeState, normalizeFrozenKnowledgeState, promoteIndependentKcsMastery, capUnverifiedCoreMastery } from './teaching-knowledge-state';
 import { countTeachingAssistantTurns } from './teaching-main-transcript';
 import { knowledgeStateService, COMPLETION_TARGET_PROGRESS_FLOOR } from './KnowledgeStateService';
 import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
@@ -312,6 +312,15 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
         (existing) => existing.kcName === kcName && existing.turn === teachingTurns,
       );
       if (!alreadyRecorded) {
+        /* 独立首答降权：只认模型对本次 pass 的 independence 自报（提示/已给答案/无提示）与同 KC 已有证据轮次；
+           不再把所有对话 pass 一律写成 independent:true。旧输出无该字段 → unaided 兼容。 */
+        const rawIndependence = typeof (item as { independence?: unknown }).independence === 'string'
+          ? String((item as { independence?: unknown }).independence).trim().toLowerCase()
+          : '';
+        const answerRevealed = rawIndependence === 'answer_revealed';
+        const hinted = rawIndependence === 'hinted' || answerRevealed;
+        const kcKey = kcName.trim().toLowerCase();
+        const priorAttempts = dialogueEvidence.filter((existing) => existing.kcName.trim().toLowerCase() === kcKey).length;
         dialogueEvidence.push({
           kcId: typeof item.kcId === 'string' && item.kcId.trim() ? item.kcId.trim() : null,
           kcName,
@@ -319,6 +328,9 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
           turn: teachingTurns,
           at: nowIso,
           ...(depthChecked ? { depthChecked: true } : {}),
+          ...(hinted ? { hinted: true } : {}),
+          ...(answerRevealed ? { answerRevealed: true } : {}),
+          ...(priorAttempts > 0 ? { attemptsForKc: priorAttempts + 1 } : {}),
         });
       }
     }
@@ -354,8 +366,29 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   // 2026-12-19 口径打通：合同最终承认的独立证据（含 dialogue-semantic）同步到 knowledgeState，
   // 不能再出现「lessonReport met / 顶部已掌握 2/2，但知识看板与 wrapup 仍在学」的分叉。
   // 仍由 knowledgeStateService.merge 的 code 负证据仲裁在后续回合负责降级；本处只做合同事实回写。
+  /* 2026-12-25 真课走查：模型自评会把 KC 写成 mastered/90，绕过了下面的「同步晋升」闸。
+     R22 对话课先按合同核验集合把模型虚高的 mastered/≥80 封顶回 learning/79，再只把
+     同时拿到「独立 + depthChecked」的 KC 晋升为 mastered/100；其它课型保持原口径。 */
+  const depthCheckedKcs = lessonEvidence
+    .filter((item) => item.depthChecked === true && item.correct === true)
+    .map((item) => item.kcName);
+  const depthGateAppliesForBoard = isDialogueLesson && lessonContract.requireDepthCheck === true;
+  if (depthGateAppliesForBoard) {
+    const depthKeys = new Set(depthCheckedKcs.map((name) => String(name).trim().toLowerCase()));
+    const verifiedKcs = contractEvaluation.independentKcs.filter((name) => depthKeys.has(String(name).trim().toLowerCase()));
+    const capped = capUnverifiedCoreMastery(mergedKnowledge, lessonContract.coreKcs.map((kc) => kc.name), verifiedKcs);
+    if (capped.some((point, index) => point !== mergedKnowledge[index])) {
+      mergedKnowledge.splice(0, mergedKnowledge.length, ...capped);
+    }
+  }
   if (contractEvaluation.independentKcs.length > 0) {
-    const promoted = promoteIndependentKcsMastery(mergedKnowledge, contractEvaluation.independentKcs);
+    /* R22（2026-12-26 对齐契约口径）：只有要求深度闸的对话课才按 KC 粒度校验 depthChecked；
+       非 dialogue 课（compact/full/exam）的独立证据来自题卡/终检裁决（本身不产 depthChecked），
+       与 evaluateLessonContract 的 depthGateApplies 同口径，通过即晋升 mastered/100，不再反降回 79。 */
+    const promoted = promoteIndependentKcsMastery(mergedKnowledge, contractEvaluation.independentKcs, {
+      requireDepthCheck: depthGateAppliesForBoard,
+      depthCheckedKcs,
+    });
     if (promoted.some((point, index) => point !== mergedKnowledge[index])) {
       mergedKnowledge.splice(0, mergedKnowledge.length, ...promoted);
     }

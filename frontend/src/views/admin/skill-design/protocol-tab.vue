@@ -52,7 +52,7 @@
                     <td class="mono sdp-tbl__name" :title="f.name || f.ref">{{ f.name || '—' }}</td>
                     <td class="mono sdp-tbl__type" data-label="类型">{{ f.type || '—' }}</td>
                     <td v-if="!inputsUniformSource" class="sdp-tbl__src" data-label="来源" :title="`来源声明：${f.ref || '—'}`">{{ refSourceLabel(f.ref) }}</td>
-                    <td class="sdp-tbl__desc" data-label="说明" :title="cleanDesc(f.desc || f.note || '')">{{ cleanDesc(f.desc || f.note || '—') }}</td>
+                    <td class="sdp-tbl__desc" data-label="说明" :title="cleanDesc(f.desc || f.note || '')"><span class="sdp-tbl__desc-clamp">{{ cleanDesc(f.desc || f.note || '—') }}</span></td>
                   </tr>
                 </tbody>
               </table>
@@ -604,6 +604,8 @@ watch(
    两行截断 + 悬停看全文——扫读看边界，逐字核对再悬停。 */
 .sdp-tbl__desc {
   color: var(--mk-muted);
+}
+.sdp-tbl__desc-clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

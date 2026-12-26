@@ -1,6 +1,6 @@
 <template>
   <p v-if="pathState === 'none'" class="history__empty-alt">
-    想先看看知识图谱？<router-link to="/knowledge-map" class="history__empty-goal">去知识图谱 ›</router-link>
+    <router-link to="/knowledge-map" class="history__empty-goal">先看知识图谱 ›</router-link>
   </p>
   <p v-else-if="pathState === 'has'" class="history__empty-alt">
     已有学习路径，从路径开始第一节课吧。<router-link to="/learning-paths" class="history__empty-goal">查看学习路径 ›</router-link>

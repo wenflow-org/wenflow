@@ -1,6 +1,10 @@
 <template>
   <!-- 详情页头（newui/admin hero 形态，MkDetailHero）：返回钮在壳层顶栏，页内不重复 -->
-  <MkDetailHero :avatar="d.name.charAt(0)" :title="d.name" :sub="d.email">
+  <MkDetailHero
+    :avatar="d.name.charAt(0)"
+    :title="d.name"
+    :sub="accountFields.some((f) => f.label === '邮箱') ? '' : d.email"
+  >
     <template #pills>
       <!-- 稀疏详情（虚拟学习者常态：无路径/无概念/无课堂）不展示趋势与疲劳：
            这两项在没有学习数据时是默认值（稳定 / 低），画出来等于把「没数据」说成读数。

@@ -23,8 +23,11 @@ import {
   isDegenerateFirstBoard,
   knowledgeCanvasFromBoard,
   openBoard,
+  studentVisibleBoard,
   type BoardState,
 } from './board-state';
+import { getRequestContext, runWithContext } from '../../core/request-context';
+import { teachingSessionRepository } from './TeachingSessionRepository';
 import { designBoard, designVisualCanvasBoard, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
 import { awaitVisualCanvasDesign, resolveVisualCanvasTimeoutMs } from './visual-canvas-timeout';
 import { resolvePredictionWaitMs, waitWithinBudget } from './prediction-budget';
@@ -51,6 +54,8 @@ import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { LessonAnchorCriterion } from './lesson-anchor';
 import type { TeachingTurnOutput } from '../../skills/teaching-turn';
 import { normalizeKnowledgeRefs } from '../../core/knowledge-canvas';
+import { buildBoardWithheldContext } from './answer-leak-guard';
+import type { BoardAnswerSource } from './board-answer-leak';
 
 type TurnPhaseParamsShape = Parameters<typeof resolveTurnPhaseView>[0];
 type TurnPhaseResolutionShape = ReturnType<typeof resolveTurnPhaseView>;
@@ -566,9 +571,13 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
   // 合法 typed 板存在时：本轮不再走「模型显式要图才重绘」的旧冻结点；先按已计算证据尝试 patch，
   // 没有新证据 → keep（不调 LLM 重画）。legacy visual-canvas（无合法 typed spec）仍走原判据，行为不变。
   const prevTypedCanvas = board ? knowledgeCanvasFromBoard(board) : null;
+  // 防泄题 Phase 1（对齐 L500 临时配图闸）：本轮刚发出检查点（学生正要独立作答）时不新建/重绘生成式白板，
+  // 避免白板同轮把题目结论画出来。
+  const emittedCheckpointThisTurn = Boolean(teachingOutput.control?.checkpoint);
   const shouldRunVisualCanvas = visualCanvasEnabled
     && process.env.BOARD_DESIGN_DISABLED !== '1'
     && !isResumeContinue
+    && !emittedCheckpointThisTurn
     && Boolean(teachingOutput.reply)
     && !prevTypedCanvas
     && (!prevSpec || (!isDialogueProfile && teacherExplicitVisual));
@@ -652,7 +661,33 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
         truthCardVersion: kc?.truthCard?.truthCardVersion,
       })),
     );
-    const designPromise = designVisualCanvasBoard({
+    const pendingCheckpointForBoard = (previousTeachingState as { pendingCheckpoint?: { question?: string; options?: Array<{ id?: string; text?: string }>; correctOptionIds?: string[]; expectedKeywords?: string[] } | null })?.pendingCheckpoint ?? null;
+    const lessonEvArr = Array.isArray(evaluationForBoard?.lessonEvidence)
+      ? (evaluationForBoard.lessonEvidence as Array<{ kcName?: string; independent?: boolean; correct?: boolean }>)
+      : [];
+    const passedKcNames = new Set(
+      lessonEvArr
+        .filter((ev) => ev?.correct === true && ev?.independent === true)
+        .map((ev) => String(ev.kcName ?? '').trim())
+        .filter(Boolean),
+    );
+    const unverifiedKcs = (Array.isArray(lessonContract?.coreKcs) ? lessonContract.coreKcs : [])
+      .map((kc) => String(kc?.name ?? '').trim())
+      .filter((name) => name && !passedKcNames.has(name));
+    const withheldContext = buildBoardWithheldContext({
+      teacherReply: teachingOutput.reply,
+      awaitingCheckpoint: Boolean(pendingCheckpointForBoard),
+      pendingCheckpointQuestion: pendingCheckpointForBoard?.question ?? null,
+      unverifiedKcs,
+    });
+    const boardAnswerSource: BoardAnswerSource | null = pendingCheckpointForBoard
+      ? {
+          options: pendingCheckpointForBoard.options,
+          correctOptionIds: pendingCheckpointForBoard.correctOptionIds,
+          expectedKeywords: pendingCheckpointForBoard.expectedKeywords,
+        }
+      : null;
+    const designInput = {
       task: {
         title: context.taskTitle,
         description: context.taskDescription,
@@ -682,38 +717,112 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
         ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c: LessonAnchorCriterion) => c.text) }
         : null,
       ...(boardKnowledgeRefs.length ? { knowledgeRefs: boardKnowledgeRefs } : {}),
+      ...(withheldContext ? { withheldContext } : {}),
+      ...(boardAnswerSource ? { answerSource: boardAnswerSource } : {}),
       turnIndex: Math.max(1, countTeachingAssistantTurns(session.messages) + 1),
-    }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
+    };
+    const designMeta = { userId: session.userId, sessionId: session.id, taskId: session.taskId };
 
-    const designed = await awaitVisualCanvasDesign(designPromise, visualCanvasTimeoutMs);
+    // 异步解耦：流式课堂模式下，不再让 15-40s 的首轮/增量白板设计阻塞 final 与输入框解锁；
+    // 后台独立跑完后 CAS 回写 sessionArtifacts.board，并通过同一 SSE 连接追加 `event: board`。
+    // 非流式调用（虚拟学习者 / JSON API）或显式设 BOARD_VISUAL_CANVAS_ASYNC=0 时保持同步。
+    const reqCtx = getRequestContext();
+    const streamReq = reqCtx.streamRequest;
+    const asyncVisualCanvasEnabled = process.env.BOARD_VISUAL_CANVAS_ASYNC !== '0'
+      && streamReq?.enabled === true
+      && typeof streamReq.onStream === 'function';
 
-    if (designed.outcome === 'figure') {
-      board = board
-        ? applyBoardOp(board, { type: 'update', reason: 'new-example' }, designed.figure) ?? board
-        : openBoard(String(session.taskId), designed.figure, { conceal: 'none' });
-      logger.info('[AITeaching] 生成式知识可视化白板已更新', {
-        sessionId,
-        taskId: session.taskId,
-        action: designed.action,
-        revision: board.revision,
-        interactive: Boolean((designed.figure.spec as Record<string, unknown> | undefined)?.interactive),
-        elapsedMs: Date.now() - designStartedAt,
+    if (asyncVisualCanvasEnabled && streamReq) {
+      const baseBoardSnapshot = board;
+      const taskIdStr = String(session.taskId);
+      const detachedCtx = { ...reqCtx, abortSignal: undefined };
+      const bgTask = runWithContext(detachedCtx, async () => {
+        try {
+          const designed = await awaitVisualCanvasDesign(
+            designVisualCanvasBoard(designInput, designMeta),
+            visualCanvasTimeoutMs,
+          );
+          if (designed.outcome === 'figure') {
+            const nextBoard = baseBoardSnapshot
+              ? applyBoardOp(baseBoardSnapshot, { type: 'update', reason: 'new-example' }, designed.figure) ?? baseBoardSnapshot
+              : openBoard(taskIdStr, designed.figure, { conceal: 'none' });
+            const patched = await teachingSessionRepository.patchSessionBoard(
+              session.id,
+              taskIdStr,
+              nextBoard as unknown as { taskId: string; revision: number; [key: string]: unknown },
+            );
+            logger.info('[AITeaching] 异步生成式知识可视化白板已就绪', {
+              sessionId,
+              taskId: session.taskId,
+              action: designed.action,
+              revision: nextBoard.revision,
+              patched,
+              elapsedMs: Date.now() - designStartedAt,
+            });
+            try {
+              streamReq.onStream?.({
+                type: 'board',
+                board: studentVisibleBoard(nextBoard),
+                sessionId: session.id,
+                taskId: taskIdStr,
+              });
+            } catch {
+              // 客户端已断开时忽略推送错误，DB 已持久化
+            }
+          } else {
+            logger.info('[AITeaching] 异步生成式白板未产出（fail-open）', {
+              sessionId,
+              taskId: session.taskId,
+              outcome: designed.outcome,
+              reason: designed.reason,
+              elapsedMs: Date.now() - designStartedAt,
+            });
+          }
+        } catch (error) {
+          logger.warn('[AITeaching] 异步生成式白板异常（fail-open）', {
+            sessionId,
+            taskId: session.taskId,
+            error: error instanceof Error ? error.message : String(error),
+            elapsedMs: Date.now() - designStartedAt,
+          });
+        }
       });
-    } else if (designed.outcome === 'keep') {
-      logger.info('[AITeaching] 生成式白板本轮保持不变', {
-        sessionId,
-        taskId: session.taskId,
-        reason: designed.reason,
-        elapsedMs: Date.now() - designStartedAt,
-      });
+      if (!Array.isArray(streamReq.pendingBackgroundTasks)) {
+        streamReq.pendingBackgroundTasks = [];
+      }
+      streamReq.pendingBackgroundTasks.push(bgTask);
     } else {
-      logger.warn('[AITeaching] 生成式白板未产出（fail-open，保持原状）', {
-        sessionId,
-        taskId: session.taskId,
-        reason: designed.reason,
-        timeoutMs: visualCanvasTimeoutMs,
-        elapsedMs: Date.now() - designStartedAt,
-      });
+      const designPromise = designVisualCanvasBoard(designInput, designMeta);
+      const designed = await awaitVisualCanvasDesign(designPromise, visualCanvasTimeoutMs);
+
+      if (designed.outcome === 'figure') {
+        board = board
+          ? applyBoardOp(board, { type: 'update', reason: 'new-example' }, designed.figure) ?? board
+          : openBoard(String(session.taskId), designed.figure, { conceal: 'none' });
+        logger.info('[AITeaching] 生成式知识可视化白板已更新', {
+          sessionId,
+          taskId: session.taskId,
+          action: designed.action,
+          revision: board.revision,
+          interactive: Boolean((designed.figure.spec as Record<string, unknown> | undefined)?.interactive),
+          elapsedMs: Date.now() - designStartedAt,
+        });
+      } else if (designed.outcome === 'keep') {
+        logger.info('[AITeaching] 生成式白板本轮保持不变', {
+          sessionId,
+          taskId: session.taskId,
+          reason: designed.reason,
+          elapsedMs: Date.now() - designStartedAt,
+        });
+      } else {
+        logger.warn('[AITeaching] 生成式白板未产出（fail-open，保持原状）', {
+          sessionId,
+          taskId: session.taskId,
+          reason: designed.reason,
+          timeoutMs: visualCanvasTimeoutMs,
+          elapsedMs: Date.now() - designStartedAt,
+        });
+      }
     }
   }
 

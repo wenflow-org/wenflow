@@ -125,7 +125,7 @@ describe('R13 设置页：form 语义、Enter 提交与防重复', () => {
     expect(link.exists()).toBe(true);
     expect(link.attributes('href')).toBe('mailto:admin@wenflow.local');
     expect(link.text()).toBe('admin@wenflow.local');
-    expect(w.find('#danger-desc').text()).toContain('联系管理员');
+    expect(w.find('#danger-desc').text()).toContain('恢复请联系');
     w.unmount();
   });
 

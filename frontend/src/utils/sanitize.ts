@@ -25,11 +25,43 @@ export function normalizeCjkBoldBoundary(text: string): string {
 }
 
 /**
+ * 模型常在加粗标记内侧多打空格（`** 先比时间**`、`** 一样，就回 304**`）。
+ * CommonMark 只认「开标记后紧跟非空白」为 left-flanking，这类写法整对星号原样漏给学员。
+ * 这里只收「开标记后有空白 / 闭标记前有空白」的成对标记，把内侧空白 trim 掉；
+ * 代码块与行内代码原样跳过，其余 markdown 一个字符都不动。
+ */
+const CODE_SEGMENT_SPLIT = /(```[\s\S]*?```|`[^`\n]*`)/;
+export function normalizeLooseBoldMarkers(text: string): string {
+  if (!text || !text.includes('**')) return text;
+  return text
+    .split(CODE_SEGMENT_SPLIT)
+    .map((segment, index) => {
+      // 奇数下标是 split 捕获到的代码片段：原样返回，绝不改写代码内容
+      if (index % 2 === 1) return segment;
+      return segment.replace(/\*\*[ \t\u3000]+([^*\n]+?)[ \t\u3000]*\*\*/gu, (match, inner: string) => {
+        const trimmed = inner.trim();
+        return trimmed ? `**${trimmed}**` : match;
+      });
+    })
+    .join('');
+}
+
+/**
+ * AI 文本进入 markdown-it 之前的单源规整（表格、加粗边界、松垮加粗标记）。
+ * 三处渲染入口（气泡 / 带 mermaid 气泡 / MarkdownRenderer）必须都走这里，
+ * 否则同一段老师在气泡里正常、在卡片里露星号。
+ */
+export function normalizeAiMarkdown(text: string | null | undefined): string {
+  const base = normalizePipeTables(text || '');
+  return normalizeLooseBoldMarkers(normalizeCjkBoldBoundary(base));
+}
+
+/**
  * 将不可信的 AI 文本渲染为安全的 HTML 字符串（配合 v-html 使用）。
  * 输入为纯文本/markdown；输出已通过 DOMPurify 严格清洗。
  */
 export function renderAiMessageHtml(text: string | null | undefined): string {
-  const rendered = md.render(normalizeCjkBoldBoundary(normalizePipeTables(text || '')));
+  const rendered = md.render(normalizeAiMarkdown(text));
   return DOMPurify.sanitize(rendered, SANITIZE_CONFIG) as unknown as string;
 }
 
@@ -93,7 +125,7 @@ export function highlightTrailingPromptParagraph(safeHtml: string): string {
  * 同时为多段回复末尾的提问/行动收束段打上 `.wf-turn-ask` 视觉锚点。
  */
 export function renderAiMessageHtmlWithMermaid(text: string | null | undefined): string {
-  const rendered = md.render(normalizeCjkBoldBoundary(normalizePipeTables(text || '')));
+  const rendered = md.render(normalizeAiMarkdown(text));
   const withMermaid = rendered
     .replace(/<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_m, code: string) => `<div class="mermaid">${normalizeMermaidLabels(code)}</div>`)
     .replace(/<pre><code class="hljs language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_m, code: string) => `<div class="mermaid">${normalizeMermaidLabels(code)}</div>`);

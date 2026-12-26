@@ -53,6 +53,7 @@ interface StreamHandlers {
   onDelta?: (text: string) => void;
   onRestart?: () => void;
   onProgress?: (stage: string, topic: string) => void;
+  onBoard?: (board: unknown) => void;
   onJudgement?: (judgement: SseCheckpointJudgement) => void;
   onActivity?: () => void;
   signal?: AbortSignal;
@@ -110,10 +111,21 @@ function streamRequest<T>(
           const judged = payload && 'judgement' in payload
             ? payload.judgement : (payload as SseCheckpointJudgement | null);
           if (judged) handlers.onJudgement?.(judged);
+        } else if (event === 'board') {
+          const payload = data as { board?: unknown } | null;
+          if (payload && 'board' in payload && payload.board) {
+            handlers.onBoard?.(payload.board);
+          }
         } else if (event === 'final') {
           receivedAnything = true;
           const payload = data as SseFinalEventPayload<T> | null;
           result = (payload?.data ?? payload) as T | null;
+          // 异步白板解耦：提供 onBoard 时，收到 final 立即 resolve 让前端解锁输入框，
+          // 底层 SSE 静默继续接收随后的 `board` 与 `done` 事件。
+          if (mode === 'message' && result !== null && typeof handlers.onBoard === 'function' && !settled) {
+            settled = true;
+            resolve(result);
+          }
         } else if (event === 'error') {
           receivedAnything = true;
           const payload = data as SseErrorEventPayload | null;
@@ -254,7 +266,7 @@ export const aiTeachingAPI = {
    */
   async streamSendMessage(
     sessionId: string, message: string, revision: number,
-    handlers: { onDelta: (text: string) => void; onRestart?: () => void; onProgress?: (stage: string, topic: string) => void; onActivity?: () => void; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[] }
+    handlers: { onDelta: (text: string) => void; onRestart?: () => void; onProgress?: (stage: string, topic: string) => void; onBoard?: (board: unknown) => void; onActivity?: () => void; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[] }
   ): Promise<MessageResult> {
     return streamRequest<MessageResult>(
       `/ai-teaching/sessions/${sessionId}/messages`,

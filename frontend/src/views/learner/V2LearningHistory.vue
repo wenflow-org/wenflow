@@ -26,12 +26,6 @@
               @click="shiftMonth(1)"
             >›</button>
           </div>
-          <button
-            v-if="selectedDate"
-            type="button"
-            class="month__clear"
-            @click="setDayFilter('')"
-          >查看全部</button>
         </div>
         <!-- P2-33（设计评审）：三统计全部加「本月」限定——与顶部「累计」口径分家，不再同词不同值。
              2026-11-24：月份已在卡头「2026年11月」写明，后两项不再复读「本月」。 -->
@@ -42,7 +36,7 @@
           <span>{{ monthScopeLabel }} <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}</span>
           <span><b>{{ monthTotals.days }}</b> 天有学习</span>
           <span title="只统计产生了实际学习时长的会话；只打开开场未学不计入"><b>{{ monthTotals.sessions }}</b> 次会话</span>
-          <span class="month__legend" role="group" aria-label="每日学习时长色阶">
+          <span v-if="monthTotals.sessions > 0 || sessions.length > 0" class="month__legend" role="group" aria-label="每日学习时长色阶">
             <span class="month__legend-title">每日时长</span>
             <span class="month__lg-item"><i class="lg lg--0" aria-hidden="true"></i>无</span>
             <span class="month__lg-item"><i class="lg lg--1" aria-hidden="true"></i>&lt;30</span>
@@ -54,7 +48,7 @@
 
         <!-- P2-33②：定位月无任何记录时给一句事实说明（上月条数按需查询，见 queryPrevMonthCount），
              月份导航 ‹ › 可回看上月 -->
-        <p v-if="!monthTotals.sessions && !monthFailed && !monthLoading" class="month__empty" role="status">
+        <p v-if="!monthTotals.sessions && !monthFailed && !monthLoading && (sessions.length > 0 || showMonthEmpty)" class="month__empty" role="status">
           {{ monthLabel }}暂无记录<template v-if="prevMonthCount !== null"> · 上月 {{ prevMonthCount }} 项</template>
         </p>
 
@@ -122,7 +116,7 @@
         <V2ResultState
           tone="empty"
           title="还没有学习记录"
-          description="完成第一次学习后，这里会按时间记录你的每次会话。"
+          description="学完第一节课就会出现在这里。"
           action-text="开始规划"
           @action="goStart"
         />
@@ -373,8 +367,12 @@ function leadSession(list: SessionRecord[]): SessionRecord {
   return list.find((s) => sessionState(s) === 'resumable') || list[0];
 }
 
-/** 聚合行摘要：优先代表性会话，没有则找最近一条有摘要的 */
+/** 聚合行摘要：已完成组优先取已完成会话的摘要（避免混有超时记录时显示「未正常结束」） */
 function summaryOf(t: TaskGroup): string {
+  if (t.state === 'completed') {
+    const doneWithSummary = t.sessions.find((s) => sessionState(s) === 'completed' && sessionSummary(s));
+    if (doneWithSummary) return sessionSummary(doneWithSummary);
+  }
   const lead = sessionSummary(t.lead);
   if (lead) return lead;
   const withSummary = t.sessions.find((s) => sessionSummary(s));
@@ -1042,7 +1040,17 @@ html[data-theme='dark'] .mday--future {
   }
 
   .history__month {
-    padding: 12px;
+    padding: 10px 12px;
+    gap: 6px;
+  }
+
+  .month__grid {
+    gap: 3px;
+  }
+
+  .history__empty-wrap :deep(.result-state) {
+    padding: 18px 14px;
+    gap: 8px;
   }
 
   .month__nav {

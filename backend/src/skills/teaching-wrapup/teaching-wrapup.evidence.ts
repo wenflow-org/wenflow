@@ -276,9 +276,113 @@ export interface MasteryDowngradeTrace {
   lastPositiveAt: string | null;
 }
 
+export interface MisconceptionEvidenceInput {
+  conceptKey: string;
+  lastSeenAt?: string | Date | null;
+}
+
+interface NormalizedObjectiveEvidenceRow {
+  conceptName: string;
+  submittedAt: string;
+  passed: boolean | null;
+  skipped: boolean;
+  checkpointId?: string;
+  answerAlreadyGiven?: boolean;
+  judgedBy?: string;
+  attempts?: number;
+}
+
+function toIsoTimestamp(value: unknown): string {
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? value.toISOString() : '';
+  }
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function compareIsoTimestamps(a: string, b: string): number {
+  const pa = Date.parse(a);
+  const pb = Date.parse(b);
+  if (Number.isFinite(pa) && Number.isFinite(pb)) return pa - pb;
+  return a.localeCompare(b);
+}
+
+function latestIsoTimestamp(values: string[]): string {
+  let latest = '';
+  for (const value of values) {
+    if (!value) continue;
+    if (!latest || compareIsoTimestamps(value, latest) > 0) latest = value;
+  }
+  return latest;
+}
+
+function normalizeObjectiveEvidenceRows(
+  checkpointHistory?: unknown,
+  exitTickets?: unknown,
+): NormalizedObjectiveEvidenceRow[] {
+  const out: NormalizedObjectiveEvidenceRow[] = [];
+  const cpRows = Array.isArray(checkpointHistory)
+    ? (checkpointHistory as Array<Record<string, unknown>>)
+    : [];
+  for (const row of cpRows) {
+    if (!row || row.voided === true) continue;
+    const conceptName = String(row.conceptName ?? row.conceptKey ?? '').trim();
+    if (!conceptName) continue;
+    out.push({
+      conceptName,
+      submittedAt: toIsoTimestamp(row.submittedAt ?? row.answeredAt ?? row.at),
+      passed: typeof row.passed === 'boolean' ? row.passed : null,
+      skipped: row.skipped === true,
+      ...(typeof row.checkpointId === 'string' ? { checkpointId: row.checkpointId } : {}),
+      ...(row.answerAlreadyGiven === true ? { answerAlreadyGiven: true } : {}),
+      ...(typeof row.judgedBy === 'string' ? { judgedBy: row.judgedBy } : {}),
+      ...(Number.isFinite(Number(row.attempts)) ? { attempts: Number(row.attempts) } : {}),
+    });
+  }
+  const ticketRows = Array.isArray(exitTickets)
+    ? (exitTickets as Array<Record<string, unknown>>)
+    : [];
+  const seenTickets = new Set<string>();
+  for (const ticket of ticketRows) {
+    if (!ticket) continue;
+    const status = String(ticket.status ?? '').trim();
+    const isGraded = status === 'passed' || status === 'failed' || typeof ticket.passed === 'boolean';
+    if (!isGraded) continue;
+    const conceptName = String(ticket.conceptName ?? '').trim();
+    if (!conceptName) continue;
+    const id = typeof ticket.id === 'string' ? ticket.id.trim() : '';
+    const dedupeKey = id || `${conceptName}:${toIsoTimestamp(ticket.answeredAt ?? ticket.askedAt)}`;
+    if (seenTickets.has(dedupeKey)) continue;
+    seenTickets.add(dedupeKey);
+    out.push({
+      conceptName,
+      submittedAt: toIsoTimestamp(ticket.answeredAt ?? ticket.askedAt),
+      passed: status === 'passed' || ticket.passed === true,
+      skipped: false,
+      ...(id ? { checkpointId: `exit-ticket:${id}` } : {}),
+      answerAlreadyGiven: false,
+      ...(typeof ticket.judgedBy === 'string' ? { judgedBy: ticket.judgedBy } : {}),
+      ...(Number.isFinite(Number(ticket.attempts)) ? { attempts: Number(ticket.attempts) } : {}),
+    });
+  }
+  return out;
+}
+
+function isIndependentPositiveRow(row: NormalizedObjectiveEvidenceRow): boolean {
+  if (row.passed !== true) return false;
+  if (row.judgedBy === 'model-reference') return false;
+  if (row.answerAlreadyGiven === true) return false;
+  if (row.attempts !== undefined && row.attempts > 1) return false;
+  return true;
+}
+
 export function downgradeMasteredOnNegativeEvidence(
   summary: SessionWrapupSummary,
-  evidence: { checkpointHistory?: unknown; misconceptionConceptNames?: string[] },
+  evidence: {
+    checkpointHistory?: unknown;
+    exitTickets?: unknown;
+    misconceptionConceptNames?: string[];
+    misconceptions?: ReadonlyArray<MisconceptionEvidenceInput>;
+  },
 ): { summary: SessionWrapupSummary; downgraded: string[]; traces: MasteryDowngradeTrace[] } {
   // summary-only 等兜底路径可能没有 summary/knowledgeItems——无点可核，原样返回
   if (!summary || !Array.isArray((summary as { knowledgeItems?: unknown }).knowledgeItems)) {
@@ -286,51 +390,64 @@ export function downgradeMasteredOnNegativeEvidence(
   }
   const normalize = (value: unknown): string =>
     String(value ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const rows = Array.isArray(evidence?.checkpointHistory)
-    ? (evidence.checkpointHistory as Array<Record<string, unknown>>)
-    : [];
-  const misconceptionKeys = (Array.isArray(evidence?.misconceptionConceptNames)
-    ? evidence.misconceptionConceptNames : [])
-    .map((name) => normalize(name))
-    .filter(Boolean);
+  const rows = normalizeObjectiveEvidenceRows(evidence?.checkpointHistory, evidence?.exitTickets);
+  const misconceptionMap = new Map<string, { hasUnbounded: boolean; lastSeenAt: string }>();
+  for (const entry of Array.isArray(evidence?.misconceptions) ? evidence.misconceptions : []) {
+    const key = normalize(entry?.conceptKey);
+    if (!key) continue;
+    const seenAt = toIsoTimestamp(entry?.lastSeenAt);
+    const existing = misconceptionMap.get(key) ?? { hasUnbounded: false, lastSeenAt: '' };
+    if (!seenAt) existing.hasUnbounded = true;
+    else if (!existing.lastSeenAt || compareIsoTimestamps(seenAt, existing.lastSeenAt) > 0) {
+      existing.lastSeenAt = seenAt;
+    }
+    misconceptionMap.set(key, existing);
+  }
+  for (const name of Array.isArray(evidence?.misconceptionConceptNames) ? evidence.misconceptionConceptNames : []) {
+    const key = normalize(name);
+    if (!key) continue;
+    const existing = misconceptionMap.get(key) ?? { hasUnbounded: false, lastSeenAt: '' };
+    existing.hasUnbounded = true;
+    misconceptionMap.set(key, existing);
+  }
   const downgraded: string[] = [];
   const traces: MasteryDowngradeTrace[] = [];
   const knowledgeItems = (summary.knowledgeItems || []).map((item) => {
     if (item?.status !== 'mastered') return item;
     const key = normalize(item.name);
     if (!key) return item;
-    const active = rows.filter((row) =>
-      row?.voided !== true && normalize(row?.conceptName ?? row?.conceptKey) === key);
-    if (active.length === 0 && !misconceptionKeys.includes(key)) return item;
-    const negative = active.filter((row) => row?.passed === false || row?.skipped === true);
-    const positive = active.filter((row) => row?.passed === true);
-    const misconceptionHit = misconceptionKeys.includes(key);
-    let contradicted = misconceptionHit;
-    if (!contradicted && negative.length > 0) {
-      if (positive.length === 0) {
-        contradicted = true;
-      } else {
-        const lastNegativeAt = negative
-          .map((row) => String(row?.submittedAt ?? '')).sort().pop() ?? '';
-        const lastPositiveAt = positive
-          .map((row) => String(row?.submittedAt ?? '')).sort().pop() ?? '';
-        contradicted = !lastPositiveAt || lastNegativeAt > lastPositiveAt;
-      }
-    }
-    if (!contradicted) return item;
+    const active = rows.filter((row) => normalize(row.conceptName) === key);
+    const misconceptionEntry = misconceptionMap.get(key);
+    if (active.length === 0 && !misconceptionEntry) return item;
+    const negative = active.filter((row) => row.passed === false || row.skipped === true);
+    const positive = active.filter((row) => row.passed === true);
+    const independentPositive = positive.filter(isIndependentPositiveRow);
+    const lastNegativeAt = latestIsoTimestamp(negative.map((row) => row.submittedAt));
+    const lastPositiveAt = latestIsoTimestamp(positive.map((row) => row.submittedAt));
+    const lastIndependentPositiveAt = latestIsoTimestamp(independentPositive.map((row) => row.submittedAt));
+    const checkpointContradicted = negative.length > 0
+      && (!lastPositiveAt || compareIsoTimestamps(lastNegativeAt, lastPositiveAt) > 0);
+    // 误解台账（2026-12-26 口径对齐）：若本课在误解最后一次出现之后已取得独立通过（如课末终检或
+    // 首答检查点通过），则该误解已被后续独立正面证据化解，不再一票否决降档；无时间戳旧入参仍按保守降档。
+    const misconceptionContradicted = Boolean(misconceptionEntry) && (
+      misconceptionEntry!.hasUnbounded
+      || !misconceptionEntry!.lastSeenAt
+      || !lastIndependentPositiveAt
+      || compareIsoTimestamps(lastIndependentPositiveAt, misconceptionEntry!.lastSeenAt) <= 0
+    );
+    if (!checkpointContradicted && !misconceptionContradicted) return item;
     downgraded.push(item.name);
     traces.push({
       name: item.name,
-      cause: misconceptionHit && negative.length === 0 ? 'misconception-hit' : 'negative-checkpoint',
-      evidence: negative.slice(0, 3).map((row) => ({
-        conceptName: String(row?.conceptName ?? row?.conceptKey ?? ''),
-        submittedAt: String(row?.submittedAt ?? ''),
-        passed: typeof row?.passed === 'boolean' ? row.passed : null,
-        skipped: row?.skipped === true,
-        ...(typeof row?.checkpointId === 'string' ? { checkpointId: row.checkpointId } : {}),
+      cause: checkpointContradicted ? 'negative-checkpoint' : 'misconception-hit',
+      evidence: (checkpointContradicted ? negative : []).slice(0, 3).map((row) => ({
+        conceptName: row.conceptName,
+        submittedAt: row.submittedAt,
+        passed: row.passed,
+        skipped: row.skipped,
+        ...(row.checkpointId ? { checkpointId: row.checkpointId } : {}),
       })),
-      lastPositiveAt: positive
-        .map((row) => String(row?.submittedAt ?? '')).sort().pop() || null,
+      lastPositiveAt: lastPositiveAt || null,
     });
     return {
       ...item,
@@ -360,7 +477,7 @@ export function downgradeMasteredOnNegativeEvidence(
  */
 export function capMasteredOnInsufficientEvidence(
   summary: SessionWrapupSummary,
-  evidence: { checkpointHistory?: unknown },
+  evidence: { checkpointHistory?: unknown; exitTickets?: unknown },
 ): {
   summary: SessionWrapupSummary;
   recallDowngraded: string[];
@@ -374,9 +491,7 @@ export function capMasteredOnInsufficientEvidence(
   }
   const normalize = (value: unknown): string =>
     String(value ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const rows = Array.isArray(evidence?.checkpointHistory)
-    ? (evidence.checkpointHistory as Array<Record<string, unknown>>)
-    : [];
+  const rows = normalizeObjectiveEvidenceRows(evidence?.checkpointHistory, evidence?.exitTickets);
   const recallDowngraded: string[] = [];
   const unverifiedDowngraded: string[] = [];
   const singlePassCapped: string[] = [];
@@ -385,10 +500,9 @@ export function capMasteredOnInsufficientEvidence(
     if (item?.status !== 'mastered') return item;
     const key = normalize(item.name);
     if (!key) return item;
-    const active = rows.filter((row) =>
-      row?.voided !== true && normalize(row?.conceptName ?? row?.conceptKey) === key);
-    const passedRows = active.filter((row) => row?.passed === true);
-    if (active.length > 0 && passedRows.length > 0 && passedRows.every((row) => row?.answerAlreadyGiven === true)) {
+    const active = rows.filter((row) => normalize(row.conceptName) === key);
+    const passedRows = active.filter((row) => row.passed === true);
+    if (active.length > 0 && passedRows.length > 0 && passedRows.every((row) => row.answerAlreadyGiven === true)) {
       recallDowngraded.push(item.name);
       traces.push({
         name: item.name,
@@ -525,9 +639,63 @@ function nonEmptyText(value: unknown): string | null {
 }
 
 function stringItems(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
-    : [];
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === 'string') return item.trim();
+      if (item && typeof item === 'object') {
+        const rec = item as Record<string, unknown>;
+        const candidate = rec.text ?? rec.action ?? rec.content ?? rec.title ?? rec.point;
+        if (typeof candidate === 'string') return candidate.trim();
+      }
+      return '';
+    })
+    .filter(Boolean);
+}
+
+function normalizeKnowledgeItemsForSummary(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    const rec = item as Record<string, unknown>;
+    const rawProgress = rec.progress;
+    const progress = typeof rawProgress === 'number' && !Number.isNaN(rawProgress)
+      ? rawProgress
+      : (typeof rawProgress === 'string' && rawProgress.trim() !== '' && !Number.isNaN(Number(rawProgress))
+          ? Number(rawProgress)
+          : rawProgress);
+    const evidence = typeof rec.evidence === 'string' ? rec.evidence : (rec.evidence == null ? '' : String(rec.evidence));
+    return { ...rec, progress, evidence };
+  });
+}
+
+function normalizeEvaluationHighlights(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const rec = value as Record<string, unknown>;
+  const hasStrengths = rec.strengths !== undefined;
+  const hasImprovements = rec.improvements !== undefined;
+  if (!hasStrengths && !hasImprovements) return value;
+  return {
+    ...rec,
+    strengths: hasStrengths ? stringItems(rec.strengths) : [],
+    improvements: hasImprovements ? stringItems(rec.improvements) : [],
+  };
+}
+
+function normalizeMetricInterpretation(value: unknown): unknown {
+  if (typeof value === 'string' && value.trim()) {
+    return { session: value.trim(), longTerm: '' };
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const rec = value as Record<string, unknown>;
+  if (typeof rec.session === 'string' && rec.longTerm === undefined) {
+    return { ...rec, longTerm: '' };
+  }
+  return value;
 }
 
 function formatActionPlan(value: unknown): string {
@@ -558,12 +726,22 @@ function formatEvaluationHighlights(value: unknown): string {
 export function normalizeSummaryConstants(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
+  const knowledgeItems = normalizeKnowledgeItemsForSummary(record.knowledgeItems);
+  const keyTakeaways = record.keyTakeaways !== undefined ? stringItems(record.keyTakeaways) : record.keyTakeaways;
+  const actionPlan = record.actionPlan !== undefined ? stringItems(record.actionPlan) : record.actionPlan;
+  const evaluationHighlights = normalizeEvaluationHighlights(record.evaluationHighlights);
+  const metricInterpretation = normalizeMetricInterpretation(record.metricInterpretation);
   return {
     ...record,
+    knowledgeItems,
+    keyTakeaways,
+    actionPlan,
+    evaluationHighlights,
+    metricInterpretation,
     summaryVersion: WRAPUP_SUMMARY_VERSION,
-    practiceAdvice: nonEmptyText(record.practiceAdvice) ?? formatActionPlan(record.actionPlan),
-    learningEvaluation: nonEmptyText(record.learningEvaluation) ?? formatEvaluationHighlights(record.evaluationHighlights),
-    knowledgeSummary: nonEmptyText(record.knowledgeSummary) ?? formatKnowledgeSummary(record.knowledgeItems),
+    practiceAdvice: nonEmptyText(record.practiceAdvice) ?? formatActionPlan(actionPlan),
+    learningEvaluation: nonEmptyText(record.learningEvaluation) ?? formatEvaluationHighlights(evaluationHighlights),
+    knowledgeSummary: nonEmptyText(record.knowledgeSummary) ?? formatKnowledgeSummary(knowledgeItems),
   };
 }
 
@@ -606,23 +784,30 @@ export function isSummary(value: unknown): value is SessionWrapupSummary {
 export function readEvaluationMetric(
   value: unknown,
 ): { value: number; tier?: SessionEvaluationTier; evidence?: string } | undefined {
+  const parseTier = (raw: unknown): SessionEvaluationTier | undefined => {
+    if (typeof raw !== 'string') return undefined;
+    const normalized = raw.trim().toLowerCase();
+    return isSessionEvaluationTier(normalized) ? normalized : undefined;
+  };
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const record = value as Record<string, unknown>;
-    if (isSessionEvaluationTier(record.tier)) {
+    const tier = parseTier(record.tier ?? record.level);
+    if (tier) {
       return {
-        value: sessionEvaluationTierToValue(record.tier),
-        tier: record.tier,
+        value: sessionEvaluationTierToValue(tier),
+        tier,
         evidence: typeof record.evidence === 'string' && record.evidence.trim()
           ? record.evidence.trim()
           : undefined,
       };
     }
-    const numeric = requireNumber(record.tier, 0, 10);
+    const numeric = requireNumber(record.tier ?? record.value, 0, 10);
     if (numeric !== null) return { value: numeric };
     return undefined;
   }
-  if (isSessionEvaluationTier(value)) {
-    return { value: sessionEvaluationTierToValue(value), tier: value };
+  const directTier = parseTier(value);
+  if (directTier) {
+    return { value: sessionEvaluationTierToValue(directTier), tier: directTier };
   }
   const numeric = requireNumber(value, 0, 10);
   return numeric !== null ? { value: numeric } : undefined;

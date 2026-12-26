@@ -264,10 +264,10 @@ describe('学习状态：单日折线图与卡头紧凑化', () => {
     expect(live).not.toContain('.ff-lead');
   });
 
-  it('窗口切换器是 26px 紧凑分段控件（不再换行独占一行）', () => {
+  it('窗口切换器是 36px 触控友好分段控件（8px 圆角 / 12px 字号）', () => {
     const item = ruleOf(state, '.seg__item');
-    expect(has(item, /min-height:\s*26px/)).toBe(true);
-    // 2026-12-16 设计契约：分段器项走控件档 8px（原 6px，26px 紧凑高度保留）。
+    expect(has(item, /min-height:\s*36px/)).toBe(true);
+    // 2026-12-16 设计契约：分段器项走控件档 8px；2026-12-25 触控热区抬至 36px。
     expect(cssPx(declOf(item, 'border-radius'))).toBe(8);
     expect(has(item, /font-size:\s*calc\(12px \* var\(--mk-fs-scale\)\)/)).toBe(true);
   });

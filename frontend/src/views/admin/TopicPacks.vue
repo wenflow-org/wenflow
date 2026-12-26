@@ -141,16 +141,16 @@
           </header>
           <div class="mk-modal__body tp-form">
             <label class="tp-field">
-              <span class="tp-field__label">方向名称</span>
+              <span class="tp-field__label">方向名称 <span class="tp-req" aria-hidden="true">*</span></span>
               <input v-model="form.title" class="mk-input" maxlength="80" placeholder="如：初三数学 · 二次函数" />
             </label>
             <label class="tp-field">
-              <span class="tp-field__label">入口标识</span>
+              <span class="tp-field__label">入口标识 <span v-if="!editingId" class="tp-req" aria-hidden="true">*</span></span>
               <input
                 v-model="form.slug"
                 class="mk-input"
                 maxlength="64"
-                placeholder="如：quadratic-functions（小写字母/数字/连字符）"
+                placeholder="如：quadratic-functions"
                 :disabled="!!editingId"
               />
             </label>
@@ -172,21 +172,20 @@
               />
             </label>
             <label class="tp-field">
-              <span class="tp-field__label">明确排除项（硬边界）</span>
+              <span class="tp-field__label">排除项</span>
               <textarea
                 v-model="form.scopeExcludeText"
                 class="mk-input tp-textarea"
                 rows="3"
                 placeholder="每行一条，如：竞赛题、三角函数"
               />
-              <span class="tp-field__hint">路径生成不得把这里的内容写进任何里程碑或任务。</span>
             </label>
-            <p class="tp-form__hint tp-scope-limit">两项均为最多 20 条、每条不超过 200 字；超出时保存前会提示修改，不会提交。</p>
             <p v-if="formError" class="tp-form__error">{{ formError }}</p>
           </div>
           <footer class="mk-modal__foot">
+            <span v-if="formMissing.length" class="tp-form__missing">还缺：{{ formMissing.join('、') }}</span>
             <button type="button" class="mk-btn mk-btn--sm" @click="closeForm">取消</button>
-            <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="formSaving" @click="saveForm">
+            <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="formSaving || formMissing.length > 0" @click="saveForm">
               {{ formSaving ? '保存中…' : '保存' }}
             </button>
           </footer>
@@ -1456,6 +1455,13 @@ const maskRef = ref<HTMLElement | null>(null)
 useOverlay(computed(() => formOpen.value), panelRef)
 useMaskClose(maskRef, closeForm)
 
+const formMissing = computed(() => {
+  const missing: string[] = []
+  if (!form.title.trim()) missing.push('方向名称')
+  if (!editingId.value && !form.slug.trim()) missing.push('入口标识')
+  return missing
+})
+
 async function saveForm() {
   const title = form.title.trim()
   if (!title) {
@@ -2132,7 +2138,9 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
 }
 .tp-field__hint { font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-amber); }
 .tp-form__hint { margin: -4px 0 0; font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-amber); }
-.tp-form { display: grid; gap: 12px; }
+.tp-req { color: var(--mk-red); margin-left: 2px; }
+.tp-form__missing { margin-right: auto; font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-faint); }
+.tp-form { display: grid; gap: 12px; max-height: calc(100vh - 200px); overflow-y: auto; }
 .tp-form__error { margin: 0; font-size: var(--mk-admin-fs-aux, 12px); color: var(--mk-red); }
 .tp-textarea {
   resize: vertical;
@@ -2140,6 +2148,7 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
 }
 .tp-modal {
   width: min(560px, 92vw);
+  max-height: calc(100vh - 64px);
 }
 .tp-danger {
   color: var(--mk-red);

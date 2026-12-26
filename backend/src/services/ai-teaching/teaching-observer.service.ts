@@ -19,6 +19,7 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
+import { getRequestContext, requestContextStorage } from '../../core/request-context';
 import { observeTurn } from '../../skills/teaching-observer';
 import type {
   TurnObservation,
@@ -176,7 +177,14 @@ export class TurnObserver {
         return { status: 'skipped', reason: skip };
       }
       this.inFlight.add(key);
-      const task = this.run(params).finally(() => {
+      // 必须脱离 HTTP 回合请求的 abortSignal/streamRequest（保留 traceId/userId 等溯源字段），
+      // 否则 SSE 回合响应关闭时会直接中断在途观测并耗尽会话失败预算。
+      const {
+        abortSignal: _detachedAbortSignal,
+        streamRequest: _detachedStreamRequest,
+        ...detachedContext
+      } = getRequestContext();
+      const task = requestContextStorage.run(detachedContext, () => this.run(params)).finally(() => {
         this.inFlight.delete(key);
         const sessionPending = this.pending.get(params.sessionId);
         sessionPending?.delete(key);

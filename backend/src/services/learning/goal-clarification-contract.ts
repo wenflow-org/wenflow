@@ -62,6 +62,7 @@ export interface ClarificationContract {
     statement: string | null;
   };
   constraints: {
+    availableTime?: string;
     timePerSessionMin?: number;
     totalBudgetHours?: number;
     deadline?: string;
@@ -189,6 +190,9 @@ export function normalizeClarificationContract(input: unknown): ClarificationCon
       statement: asString(stopping.statement),
     },
     constraints: {
+      ...(asString(constraints.availableTime)
+        ? { availableTime: asString(constraints.availableTime)! }
+        : {}),
       ...(asPositiveNumber(constraints.timePerSessionMin) !== undefined
         ? { timePerSessionMin: asPositiveNumber(constraints.timePerSessionMin) }
         : {}),

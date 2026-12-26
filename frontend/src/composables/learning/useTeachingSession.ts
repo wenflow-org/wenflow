@@ -17,6 +17,7 @@ import {
 } from '@/api/aiTeaching';
 import { CHAT_IMAGE_RULES, compressChatImage } from '@/utils/imageCompress';
 import { createStreamingDeltaBatcher } from '@/utils/streamingDeltaBatcher';
+import { teachingTurnStageHintOf } from './teachingTurnStageHint';
 import { awaitServerReconcile } from '@/composables/learning/sendFailureReconcile';
 import { markInflight, clearInflight, readInflight } from './teachingInflight';
 import { toast } from '@/utils/toast';
@@ -57,6 +58,8 @@ export interface TeachingSessionDeps {
   scrollDown: () => Promise<void>;
   collapseOpeningScene: () => void;
   applyTurnResult: (r: MessageResult, aiMsg?: { role: string; text: string; confusion?: unknown[] } | undefined) => Promise<void>;
+  /** 异步生成式白板在 final 解锁输入框后到达时的回调 */
+  onBoardUpdate?: (board: unknown) => void;
   startSessionByMode: () => Promise<unknown>;
   getStreamAbort: () => AbortController | null;
   setStreamAbort: (controller: AbortController | null) => void;
@@ -102,7 +105,7 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
     checkpointFeedback, selectedOptions, answerText, checkpointWalkedPast,
     postQuizReplies, assessTarget, confirmCheck, quickReplies, openingQuestion,
     knowledgePoints, settleBlock, evaluationUrl, router, nearBottom,
-    pushMsg, scrollDown, collapseOpeningScene, applyTurnResult, startSessionByMode,
+    pushMsg, scrollDown, collapseOpeningScene, applyTurnResult, onBoardUpdate, startSessionByMode,
     getStreamAbort, setStreamAbort,
   } = deps;
 
@@ -130,6 +133,8 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
   /** 同轮补充材料进度（2026-11-23）：编排层 progress 事件带来的查阅主题，final/失败即清；
    *  非空时 turnstate 状态行显示「正在查阅外部资料：xxx…」 */
   const supplementSearching = ref('');
+  /** 回合后段阶段提示（2026-12-24）：guarding/peer/board 进度事件映射成一句轻量状态文案；final/失败即清 */
+  const turnStageHint = ref('');
 
   /** 来源卡发布时间展示（切口④）：只取年月日；空值不渲染（抓取时间不冒充发布时间） */
   function supplementPublishedLabel(iso: string): string {
@@ -368,16 +373,27 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
           // 编排层进度（2026-11-23）：searching/fusing=补充材料在查；reading-link=读学生贴的链接。
           // final 到达或回合失败时由下方清空
           onActivity();
-          if (stage === 'searching' || stage === 'fusing') supplementSearching.value = topic;
+          const stageHint = teachingTurnStageHintOf(stage);
+          if (stageHint) turnStageHint.value = stageHint;
+          else if (stage === 'searching' || stage === 'fusing') supplementSearching.value = topic;
           else if (stage === 'reading-link') supplementSearching.value = '你发来的链接';
         },
+        ...(onBoardUpdate
+          ? {
+              onBoard: (board: unknown) => {
+                if (session.value?.sessionId) onBoardUpdate(board);
+              },
+            }
+          : {}),
       });
       deltaBatcher.flush();
       supplementSearching.value = '';
+      turnStageHint.value = '';
       return result;
     } catch (streamError) {
       deltaBatcher.reset();
       supplementSearching.value = '';
+      turnStageHint.value = '';
       // 用户停止 / 看门狗中止：不再走回退（否则会把「已取消」变成一次新请求）
       if (stopRequested || (streamError as { cancelled?: boolean })?.cancelled) {
         throw Object.assign(new Error('已停止'), { cancelled: true });
@@ -635,7 +651,7 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
     // 发送链路
     send, sendDirect, doSend, retryLast, requestStop,
     syncRevisionFromServer, reconcileFromServer,
-    streamingBubbleIndex, supplementSearching, supplementPublishedLabel,
+    streamingBubbleIndex, supplementSearching, turnStageHint, supplementPublishedLabel,
     // 图片附件
     pendingImages, imageInputEl, brokenImages, isImgBroken, markImgBroken,
     removePendingImage, pickImages, onPickImageFiles, onComposerPaste,

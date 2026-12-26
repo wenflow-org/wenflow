@@ -28,9 +28,9 @@
                不再中转同样为空的 /learning-paths（用户还得在那里再点一次「规划第一个目标」）。 -->
           <V2ResultState
             tone="empty"
-            title="还没有可分析的学习记录"
-            description="先规划第一个目标；完成一次学习后，这里会出现学习负荷曲线、AI 建议与掌握分布。"
-            action-text="去开始学习"
+            title="还没有学习状态"
+            description="完成一次学习后，这里会记录节奏与掌握情况。"
+            action-text="开始规划"
             @action="router.push('/goal-conversation')"
           />
         </section>
@@ -44,7 +44,7 @@
                 <strong>学习负荷 · 学习疲劳 · 整体状态</strong>
                 <!-- 指标说明从页底独立大卡收进标题旁 ⓘ（2026-11-05 屏效比）：静态帮助文档看一次就够，
                      常驻页底吃 ~260px；点开才展开（details 原生键盘可达，读屏可展开） -->
-                <details class="band__help">
+                <details ref="helpDetailsEl" class="band__help">
                   <summary class="band__help-btn" aria-label="指标说明" title="指标说明">ⓘ</summary>
                   <ul class="legend">
                     <li><b class="dot dot--blue"></b>学习负荷：长期学习压力的累积，越高说明负荷越重，变化平缓</li>
@@ -63,7 +63,7 @@
                     <li class="legend__plain">数据积累期显示「积累中」，暂不定档</li>
                     <!-- 两种尺度（2026-11-22 UI 走查，2026-11-23 补单位；2026-11-29 走查修正）：
                          2026-12-16 设计契约·人话化：不再向用户解释 −100~+100 / 0–100 量纲，只提示看各自趋势、不做横向比较。 -->
-                    <li><b class="dot dot--purple"></b>各指标刻度不同，看各自的变化趋势即可，不必横向比较</li>
+                    <li class="legend__plain">各指标刻度不同，看各自的变化趋势即可，不必横向比较</li>
                     <li v-if="rangeClamped" class="legend__plain legend__range-note">近 {{ effectiveRange }} 天窗口里只有 {{ observedDayCount }} 天有记录<template v-if="stateDayCount < observedDayCount">（其中 {{ stateDayCount }} 天有状态读数）</template>，横轴已按实际范围收紧。</li>
                     <li v-if="stateDayCount > 0 && !(ktlLineD.includes('L') || lfLineD.includes('L') || lsbLineD.includes('L'))" class="legend__plain legend__sparse-note">状态折线需要相邻 2 天都有读数；当前有 {{ stateDayCount }} 天有状态读数，图中只显示读数点。</li>
                   </ul>
@@ -216,7 +216,7 @@
               <p v-if="sessionsTruncated" class="ff-trunc">时长柱只统计最近 {{ SESSIONS_LIMIT }} 次学习记录。</p>
               <!-- 2026-12-02 走查：背景柱只在 hover 浮层/读屏口径里说明，图上没有任何常驻
                    图例，第一次看会把那根亮蓝柱误读成第四条指标线。补一句常驻说明。 -->
-              <p class="ff-barhint">柱＝当日学习时长</p>
+              <p v-if="hasDurationBars" class="ff-barhint">柱＝当日学习时长</p>
               <!-- 读屏出口：SVG 本体 aria-hidden，切日时 polite 播报（视觉读数走 .ff-tip） -->
               <p class="visually-hidden" aria-live="polite">{{ srDayText }}</p>
             </template>
@@ -323,7 +323,7 @@
             <p v-if="hasKpiData && hasAdvisoryAction && pendingAdjust.length > 1" class="advisory__multi">
               有 {{ pendingAdjust.length }} 条待确认调整，请逐条查看。
             </p>
-            <div v-else-if="hasKpiData && hasAdvisoryAction && !pendingAdjust.length && guideActions[0]" class="advisory__actions">
+            <div v-else-if="hasKpiData && hasAdvisoryAction && !pendingAdjust.length && guideActions[0] && !(warnings.some((w) => w.type === 'fatigue') && suggestionCards.some((c) => c.cta && c.to === '/learning-paths'))" class="advisory__actions">
               <router-link class="adv-btn adv-btn--primary" :to="warnings.some((w) => w.type === 'fatigue') ? '/learning-paths' : guideActions[0].resolved">{{ warnings.some((w) => w.type === 'fatigue') ? '去调整学习安排' : guideActions[0].action }}</router-link>
             </div>
             <!-- 回执行（原型 wf-advisory__done）：采用 / 保持成功后就地播报，不靠 toast 一次性带过 -->
@@ -561,7 +561,7 @@
 
     <!-- AI 生成提示 + 页脚：一起沉底 -->
     <div class="state__foot">
-      <div class="state__ai-note">
+      <div v-if="!stateEmpty" class="state__ai-note">
         <AiContentNote />
       </div>
       <V2Footer />
@@ -1012,6 +1012,7 @@ const zeroY = computed<number | null>(() => {
 });
 
 const maxMinutes = computed(() => Math.max(10, ...activeSeries.value.map((d) => d.minutes)));
+const hasDurationBars = computed(() => activeSeries.value.some((d) => d.minutes > 0));
 
 /* 「近 N 天」可见小字已随 band__meta 撤除（见模板注释）；实画天数仍在 trendAriaLabel。
    这里只数**有读数**的日期：/state/trends 会把窗口内无数据日也回成 {ktl:null,...}，
@@ -1454,6 +1455,7 @@ async function loadTrends() {
 }
 
 function setRange(r: 7 | 30 | 90) {
+  if (helpDetailsEl.value) helpDetailsEl.value.open = false;
   rangeChoice.value = r;
   // 窗口是用户的阅读选择：写进 URL（replace，不新增历史条目），刷新/收藏后仍在同一档
   if (router) {
@@ -2024,8 +2026,19 @@ async function reloadAll() {
   }
 }
 
+const helpDetailsEl = ref<HTMLDetailsElement | null>(null);
+function onHelpKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && helpDetailsEl.value?.open) helpDetailsEl.value.open = false;
+}
+function onHelpOutsideClick(e: MouseEvent) {
+  const el = helpDetailsEl.value;
+  if (el?.open && e.target instanceof Node && !el.contains(e.target)) el.open = false;
+}
+
 onMounted(() => {
   window.addEventListener('resize', placeTip);
+  window.addEventListener('keydown', onHelpKeydown);
+  document.addEventListener('click', onHelpOutsideClick);
   // 当前课节名/调整策略共用同一次 /learning/paths；失败静默，不阻塞其他区块
   void loadPathsContext();
   // 各数据源独立并发，互不阻塞（skill 引导最慢，不应拖住其他区块）
@@ -2039,7 +2052,11 @@ onMounted(() => {
   void loadLearnerCenter();
   void loadGuidance();
 });
-onBeforeUnmount(() => window.removeEventListener('resize', placeTip));
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', placeTip);
+  window.removeEventListener('keydown', onHelpKeydown);
+  document.removeEventListener('click', onHelpOutsideClick);
+});
 
 /**
  * 拉取 skill 引导文案（最慢的一个数据源，独立于其他区块）。
@@ -2233,7 +2250,7 @@ function loadGuidance() {
    （标题行 band__head 是 flex-wrap，同一行放得下就不再折行。） */
 .seg { display: inline-flex; gap: var(--wf-space-1); }
 .seg__item {
-  min-height: 26px; padding: 2px 10px;
+  min-height: 36px; padding: 2px 10px;
   display: inline-flex; align-items: center;
   border: 1px solid var(--line); background: var(--surface);
   border-radius: var(--wf-radius-md);
@@ -2703,7 +2720,7 @@ function loadGuidance() {
 .ff-barhint { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint); }
 /* 时长柱可见度（state/iphone/3）：14% 透明在 402px 视口（柱宽 ≈4.3px）下目检不可见，
    图例声称的「柱为当日学习时长」通道形同虚设——提到 40%，与 100% 描边的曲线仍分层 */
-.ff-bar { fill: color-mix(in srgb, var(--blue) 40%, transparent); }
+.ff-bar { fill: color-mix(in srgb, var(--muted) 26%, transparent); }
 /* 网格刻度线：压得比曲线更淡，把「刻度」和「数据」的层级拉开（走查 2026-10-08 #78） */
 .ff-grid line { stroke: var(--line); stroke-width: 1; opacity: 0.45; }
 /* 0 基线（2026-11-05 用户定稿）：正负分界的实线，比网格线深一档 */

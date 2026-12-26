@@ -192,14 +192,14 @@
             <div class="action__head">
               <span class="action__art" aria-hidden="true"><Box :size="20" :stroke-width="1.7" /></span>
               <div class="action__head-text">
-                <h2 class="action__title">先说说想解决的事，一起确认怎么学</h2>
+                <h2 class="action__title">先说说想解决的事</h2>
                 <p class="action__desc">{{ guidanceEmptyText }}</p>
               </div>
             </div>
             <!-- R14：示例目标必须「一眼可点」——带边框浅蓝底的芯片 + 圆形箭头 + 「点一个示例试试」说明；
                  底层仍是原生 <a href="/goal-conversation?seed=...">（新标签/中键可用），不是 JS 假按钮。 -->
             <div class="action__examples" role="group" aria-labelledby="dash-examples-label">
-              <p id="dash-examples-label" class="action__examples-label">还没想好怎么说？点一个示例试试：</p>
+              <p id="dash-examples-label" class="action__examples-label">试试这些：</p>
               <div class="action__examples-list">
                 <router-link v-for="e in examples" :key="e.text" :to="{ path: '/goal-conversation', query: { seed: e.seed } }" class="example">
                   <span class="example__text">{{ e.text }}</span>
@@ -350,7 +350,7 @@
     <!-- AI 生成提示：置于页面底部、靠近页脚 -->
     <!-- AI 生成提示：位于页脚上方，紧贴页脚（两者作为整体沉底） -->
     <div class="dash__foot">
-      <div class="dash__ai-note">
+      <div v-if="pageState !== 'empty'" class="dash__ai-note">
         <AiContentNote />
       </div>
       <V2Footer />
@@ -754,7 +754,7 @@ const actionTitle = computed(() => {
 });
 
 /* 起步预期固定说明：聊清目标后确认方案并生成路径。 */
-const guidanceEmptyText = '先聊清目标、起点和可用时间，确认方案后生成路径。';
+const guidanceEmptyText = '聊清起点与时间，确认后生成路径。';
 
 /* skill 今日行动（todayActions 语义跳转解析） */
 interface SkillAction { label: string; to: string; primary: boolean }
@@ -1051,6 +1051,9 @@ const streakNote = computed(() => {
   /* R15：只有主路径真正可学（active）才说「随时可以开始」；生成中/待处理态明确尚未就绪。 */
   if (pageState.value === 'generating') return '路径还在生成，生成完成后才能开始第一个任务';
   if (pageState.value === 'attention') return '路径尚未就绪，处理完成后才能开始第一个任务';
+  if ((primaryPath.value?.percent ?? 0) > 0 || pathRail.value.length > 1) {
+    return '最近暂未继续学习，接着上次进度推进即可';
+  }
   /* 连续天数只是读数副产品，不是任务；不断言近 7 天无记录（断档 ≠ 无记录）。R15 统一单位「任务」。 */
   return '还没开始学习，随时可以从第一个任务切入';
 });
@@ -1618,10 +1621,9 @@ onMounted(() => {
 .week__note svg { flex-shrink: 0; color: var(--amber); }
 .week__note--achv svg { color: var(--accent); }
 /* R13：成就提示可点 → /user/achievements（整行链接；hover 变蓝 + 下划线加深，不增占位高度）。 */
-.week__note--link { color: var(--muted); text-decoration: none; border-radius: var(--wf-radius-sm); transition: color .15s ease; }
-.week__note--link .week__note-text { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, var(--blue) 35%, transparent); }
+.week__note--link { color: var(--muted); text-decoration: none; border-radius: var(--wf-radius-sm); transition: color .15s ease; min-height: 36px; display: inline-flex; align-items: center; }
 .week__note--link:hover { color: var(--blue-deep); }
-.week__note--link:hover .week__note-text { text-decoration-color: currentColor; }
+.week__note--link:hover .week__note-text { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent); }
 /* 成就提示分三段（名称 / 条件 / 进度）：窄屏只在段边界折行，「进度 4/5」整体带走；
    两段之间靠 8px 间距分家，不再用「·」——它在 320 会成为新行的第一个字符。 */
 .week__note-text { min-width: 0; }
@@ -1714,8 +1716,8 @@ a.btn-primary { text-decoration: none; }
 
 <style scoped>
 /* 分级底色（Vue 多于原型的部分）：与 .tip 一致走纯色，不再用渐变 */
-.tip--recover { border-color: color-mix(in srgb, var(--accent) 28%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.tip--recover .tip__icon { color: var(--accent); }
+.tip--recover { border-color: color-mix(in srgb, var(--red) 25%, transparent); background: color-mix(in srgb, var(--red) 7%, transparent); }
+.tip--recover .tip__icon { color: var(--red-ink); }
 .tip--warn { border-color: color-mix(in srgb, var(--amber) 30%, transparent); background: color-mix(in srgb, var(--amber) 9%, transparent); }
 .tip--warn .tip__icon { color: var(--amber); }
 .tip--attention { border-color: color-mix(in srgb, var(--red) 25%, transparent); background: color-mix(in srgb, var(--red) 7%, transparent); }

@@ -32,12 +32,17 @@
       :ref="registerKpBtn"
       type="button"
       class="learn__kpbtn lessonbar__kp"
-      :aria-label="`本节要点 ${displayMasteredCount}/${knowledgePoints.length}${gapKcCount ? `，待自测 ${gapKcCount} 个` : ''}，${kpOpen ? '收起' : '打开'}要点面板`"
+      :aria-label="`本节要点 ${displayMasteredCount}/${knowledgePoints.length}${gapKcCount ? `，待自测 ${gapKcCount} 个` : ''}${kpProgressHint ? `，${kpProgressHint}` : ''}，${kpOpen ? '收起' : '打开'}要点面板`"
       :aria-expanded="kpOpen"
       aria-controls="learn-kp-panel"
       :title="gapKcCount ? lessonPhase?.gapKcs?.join('、') : '本节要点进度'"
       @click="toggleKp"
-    ><span class="learn__kpbtn-text">要点</span><b>{{ displayMasteredCount }}/{{ knowledgePoints.length }}</b></button>
+    ><span class="learn__kpbtn-text">要点</span><b>{{ displayMasteredCount }}/{{ knowledgePoints.length }}</b>
+      <!-- 2026-12-23 用户走查：学生连答 6 轮、每个点都到 75–80%，右上角却一直「0/2」，
+           读起来像「什么都没学会」。掌握数仍按 mastered 口径（不改判定），旁边补一个
+           进行中的加权进度，让读数诚实反映「在推进，只是还没到掌握」。 -->
+      <i v-if="kpProgressHint" class="lessonbar__kp-progress">{{ weightedProgressPct }}%</i>
+    </button>
     <button
       v-if="currentBoard"
       type="button"
@@ -69,6 +74,7 @@
             class="kp__chip kp__chip--mastered"
             :class="{ 'kp__chip--empty': !displayMasteredCount, 'kp__chip--none': !knowledgePoints.length }"
           >{{ displayMasteredCount }}/{{ knowledgePoints.length }} 已掌握</span>
+          <svg class="kp__head-close" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
         </span>
       </button>
       <div class="kp__body">
@@ -250,6 +256,7 @@ const props = withDefaults(defineProps<{
   kpLeft: number | null;
   kpView: 'list' | 'graph';
   lessonAnchor: LessonAnchorShape | null;
+  /** 加权进度（0-100，按各点 progress 均值）：掌握数还停在 0 时给读数一个「在推进」的说法 */
   weightedProgressPct: number;
   graphError: string;
   graphLoading: boolean;
@@ -287,20 +294,54 @@ const emit = defineEmits<{
 }>();
 
 /* 移动端不再在对话里贴板书提醒：有新板书时给右上角「板书」入口点一个蓝点；
-   点开灯箱即消；宽屏左栏常显板书时不重复提醒。 */
+   点开灯箱即消；宽屏左栏常显板书时不重复提醒。
+   2026-12-23 用户走查：旧实现 watch 的是 currentBoard **对象引用**——每轮 r.board
+   重新下发都会换成新对象（spec 一个字没变），于是 Turn 2–7 每轮都亮蓝点，点开却是
+   同一块板。现在只认 boardRevision：比「已读版本」大才亮，读哪块就记哪块。 */
+/** 掌握数之外的第二读数：还没全部掌握、但已有实质进度时给百分比（全掌握则不重复说）。 */
+const kpProgressHint = computed(() => {
+  const total = props.knowledgePoints.length;
+  if (!total) return '';
+  if (props.displayMasteredCount >= total) return '';
+  const pct = Math.round(Number(props.weightedProgressPct) || 0);
+  return pct > 0 ? `${pct}%` : '';
+});
+
 const boardUnread = ref(false);
+/** 已读到的板版本（0 = 还没读过任何一版；null revision 的老数据按「首见即已读」处理） */
+let seenBoardRevision = 0;
+function isWideScreen(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(min-width: 1200px)').matches;
+}
+function syncBoardUnread(board: TeachingFigurePayload | null): void {
+  if (!board) {
+    boardUnread.value = false;
+    return;
+  }
+  const revision = Number(board.boardRevision);
+  // 宽屏左栏常显板书，右上角不再重复提醒
+  if (isWideScreen()) {
+    boardUnread.value = false;
+    if (Number.isFinite(revision)) seenBoardRevision = Math.max(seenBoardRevision, revision);
+    return;
+  }
+  // 没有 revision 的旧载荷（历史会话）：首见不闪灯，避免又回到「每轮都亮」
+  if (!Number.isFinite(revision)) {
+    boardUnread.value = false;
+    return;
+  }
+  boardUnread.value = revision > seenBoardRevision;
+}
 watch(
-  () => props.currentBoard,
-  (board) => {
-    if (!board) { boardUnread.value = false; return; }
-    const wide = typeof window !== 'undefined'
-      && typeof window.matchMedia === 'function'
-      && window.matchMedia('(min-width: 1200px)').matches;
-    boardUnread.value = !wide;
-  },
+  () => [props.currentBoard?.boardRevision, props.currentBoard?.kind] as const,
+  () => syncBoardUnread(props.currentBoard),
   { immediate: true },
 );
 function openBoard() {
+  const revision = Number(props.currentBoard?.boardRevision);
+  if (Number.isFinite(revision)) seenBoardRevision = Math.max(seenBoardRevision, revision);
   boardUnread.value = false;
   emit('open-board');
 }

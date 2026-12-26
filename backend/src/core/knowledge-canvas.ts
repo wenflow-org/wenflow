@@ -103,7 +103,8 @@ export interface KnowledgeCanvasEvidenceAnchor {
   quoteSha?: string;
   turn?: number;
   kcId?: string;
-  /** 学习者原话（展示用，view-only；不产生证据、不计分）。 */
+  /** 展示文本（view-only；不产生证据、不计分）。消息锚定（有 messageId + quoteSha）时是学习者原话，确定性渲染按引文显示；
+      仅 evidenceId 锚定的 lesson-evidence 摘要是第三人称语义摘要，只供教师侧诊断，学员渲染不把它当引文。 */
   quote?: string;
   /** 该锚点指向的节点 id（可选；仅供确定性渲染把原话标在对应点旁）。 */
   nodeId?: string;
@@ -683,6 +684,19 @@ export function renderKnowledgeCanvasSvg(input: KnowledgeCanvasV1, options?: { k
   return renderKnowledgeCanvasListHtml(canvasWithNames, deriveAxisPointLayout(canvasWithNames));
 }
 
+/**
+ * 读侧刷新（纯函数、不改库）：消息里的 typed 知识画布快照（spec.knowledgeCanvas）按**当前**确定性渲染器重算 html。
+ * 2026-12-24 走查：旧会话消息 payload 里的 html 是旧版渲染器落下的（会露「误解 m-1」「· T6」、第三人称摘要当引文）；
+ * 学员出口（/detail、课堂回看、消息投影）按当前渲染器重算一次，存量板书立刻按新规则展示，数据与 facts 不动。
+ * 非 typed / 校验不过 → 原样返回（不做任何文本改写或猜测）。
+ */
+export function refreshKnowledgeCanvasSpecHtml(spec: Record<string, unknown>): Record<string, unknown> {
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return spec;
+  const checked = validateKnowledgeCanvas(spec.knowledgeCanvas);
+  if (checked.ok === false) return spec;
+  return { ...spec, html: renderKnowledgeCanvasSvg(checked.canvas) };
+}
+
 export type KnowledgeCanvasBoardReferenceKind =
   | 'rows'
   | 'axis-index'
@@ -913,21 +927,14 @@ function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1, axisLayout?: Knowle
   const axisReady = c.skeleton.kind === 'axis-points' && !!axisLayout && axisLayout.axes.length > 0;
   const caseNodes = axisReady ? [] : c.nodes.filter((n) => n.role !== 'misconception');
   const misNodes = c.nodes.filter((n) => n.role === 'misconception');
-  const orphanMis = c.misconceptions.filter((m) => !labelOf.has(m.id));
-  const nodeCard = (n: KnowledgeCanvasNode): string => {
-    const mis = c.misconceptions.find((m) => m.id === n.id);
-    const ref = n.truthCardRef ?? mis?.truthCardRef;
-    return [
-      '<div class="wf-kc__node' + (n.role === 'misconception' ? ' wf-kc__node--mis' : '') + '" data-node-id="' + kcXml(n.id) + '" data-role="' + kcXml(n.role) + '" data-status="' + kcXml(n.status) + '">',
-      '<div class="wf-kc__body"><span class="wf-kc__label">' + kcXml(n.label) + '</span>' + (ref ? '<p class="wf-kc__meta">依据 ' + kcXml(ref) + '</p>' : '') + '</div>',
-      '<span class="wf-kc__badge' + kcListBadgeClass(n.status) + '">' + kcXml(kcListStatusLabel(n.role, n.status)) + '</span>',
-      '</div>',
-    ].join('');
-  };
-  const orphanCard = (m: KnowledgeCanvasMisconception): string => [
-    '<div class="wf-kc__node wf-kc__node--mis" data-misconception-id="' + kcXml(m.id) + '" data-status="' + kcXml(m.status) + '">',
-    '<div class="wf-kc__body"><span class="wf-kc__label">误解 ' + kcXml(m.id) + '</span>' + (m.truthCardRef ? '<p class="wf-kc__meta">依据 ' + kcXml(m.truthCardRef) + '</p>' : '') + '</div>',
-    '<span class="wf-kc__badge' + kcListBadgeClass(m.status) + '">' + kcXml(KC_MISCONCEPTION_STATUS_CN[m.status] ?? m.status) + '</span>',
+  /* 2026-12-24 真课走查（阶段 3-2）：学员板书的「误解」区出现「误解 m-1」——那是 `misconceptions[].id`（内部记账 id），
+     没有任何学员可读标签；同一条误解又已有带标签的 misconception 节点（「把自陈当动因」）。
+     结构规则：学员面只渲染带 label 的节点；没有节点承载的误解记账项不进板书（facts / 教师侧诊断仍保留）。
+     同理，节点上的 truthCardRef（如 kc-1a.c3）是内部事实卡 id，不在学员面显示；状态徽章已给出「已反驳/待验证」。 */
+  const nodeCard = (n: KnowledgeCanvasNode): string => [
+    '<div class="wf-kc__node' + (n.role === 'misconception' ? ' wf-kc__node--mis' : '') + '" data-node-id="' + kcXml(n.id) + '" data-role="' + kcXml(n.role) + '" data-status="' + kcXml(n.status) + '">',
+    '<div class="wf-kc__body"><span class="wf-kc__label">' + kcXml(n.label) + '</span></div>',
+    '<span class="wf-kc__badge' + kcListBadgeClass(n.status) + '">' + kcXml(kcListStatusLabel(n.role, n.status)) + '</span>',
     '</div>',
   ].join('');
   if (axisReady && axisLayout) {
@@ -948,8 +955,8 @@ function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1, axisLayout?: Knowle
   if (caseNodes.length) {
     parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">要点</p><div class="wf-kc__nodes">' + caseNodes.map(nodeCard).join('') + '</div></section>');
   }
-  if (misNodes.length || orphanMis.length) {
-    parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">误解</p><div class="wf-kc__nodes">' + misNodes.map(nodeCard).join('') + orphanMis.map(orphanCard).join('') + '</div></section>');
+  if (misNodes.length) {
+    parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">误解</p><div class="wf-kc__nodes">' + misNodes.map(nodeCard).join('') + '</div></section>');
   }
   if (c.edges.length) {
     const edgeHtml = c.edges.map((edge) => {
@@ -961,11 +968,15 @@ function renderKnowledgeCanvasListHtml(c: KnowledgeCanvasV1, axisLayout?: Knowle
     parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">关系</p>' + edgeHtml + '</section>');
   }
   if (c.evidenceAnchors.length) {
+    /* 2026-12-24 真课走查（阶段 3-2）：证据区每条后面挂着「· T6」回合号，并把 LLM 的第三人称证据摘要
+       （「学生给出三条…」）加引号当学员原话展示；没有引文时还会回退显示内部 anchorId。
+       结构规则：回合号是内部字段，不上学员面；只有消息锚定的原话（messageId + quoteSha 齐备，来自真实学员消息）
+       才按引文呈现。lesson-evidence 锚点的 quote 是语义摘要，数据保留给教师侧诊断，不在学员板书当引文；
+       无引文时不输出 quote 段。这不是对输出文本做关键词过滤，而是按锚点来源决定能不能当「原话」。 */
     const evHtml = c.evidenceAnchors.map((anchor, i) => {
-      const quote = anchor.quote ? '「' + kcClipText(anchor.quote, 80) + '」' : '锚点 ' + anchor.anchorId;
-      const turn = typeof anchor.turn === 'number' ? ' · T' + anchor.turn : '';
       const claim = anchor.kcName ? '对应知识点「' + anchor.kcName + '」' : '未绑定知识点';
-      return '<div class="wf-kc__evidence" data-anchor-id="' + kcXml(anchor.anchorId) + '" data-kc-id="' + kcXml(anchor.kcId || '') + '"><p class="wf-kc__evidence-claim">证据 ' + (i + 1) + ' · ' + kcXml(claim) + '</p><p class="wf-kc__evidence-quote">' + kcXml(quote + turn) + '</p></div>';
+      const verbatim = anchor.messageId && anchor.quoteSha && anchor.quote ? kcClipText(anchor.quote, 80) : '';
+      return '<div class="wf-kc__evidence" data-anchor-id="' + kcXml(anchor.anchorId) + '" data-kc-id="' + kcXml(anchor.kcId || '') + '"><p class="wf-kc__evidence-claim">证据 ' + (i + 1) + ' · ' + kcXml(claim) + '</p>' + (verbatim ? '<p class="wf-kc__evidence-quote">「' + kcXml(verbatim) + '」</p>' : '') + '</div>';
     }).join('');
     parts.push('<section class="wf-kc__sec"><p class="wf-kc__sec-title">证据</p>' + evHtml + '</section>');
   }

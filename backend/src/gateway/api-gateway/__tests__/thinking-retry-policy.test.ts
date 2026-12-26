@@ -30,8 +30,8 @@ describe('canDisableThinking（LP-5 能力声明）', () => {
 });
 
 describe('思考重试的决策（LP-5）', () => {
-  it('能关思考的模型：截断 / 超时错误重试仍关思考，不加预算', () => {
-    for (const code of ['TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT', 'ATTEMPT_TIMEOUT']) {
+  it('能关思考的模型：截断 / 只吐推理 / 超时错误重试仍关思考，不加预算', () => {
+    for (const code of ['TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT', 'REASONING_ONLY_EMPTY_OUTPUT', 'ATTEMPT_TIMEOUT']) {
       expect(shouldDisableThinkingOnRetry(code, 'deepseek-v4.1-flash')).toBe(true);
       // 不传 modelId 的历史调用方仍按错误码判定（未知模型默认能关）
       expect(shouldDisableThinkingOnRetry(code)).toBe(true);
@@ -40,9 +40,9 @@ describe('思考重试的决策（LP-5）', () => {
     expect(shouldDisableThinkingOnRetry('RATE_LIMIT', 'deepseek-v4.1-flash')).toBe(false);
   });
 
-  it('关不掉思考的模型：不再关思考；截断类改为加预算，超时类不调整', () => {
+  it('关不掉思考的模型：不再关思考；截断/只吐推理类改为加预算，超时类不调整', () => {
     for (const id of ['agnes-2.5-flash', 'muse-ember-1.1', 'meta/muse-ember-1.1:free']) {
-      for (const code of ['TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT']) {
+      for (const code of ['TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT', 'REASONING_ONLY_EMPTY_OUTPUT']) {
         expect(shouldDisableThinkingOnRetry(code, id)).toBe(false);
         expect(shouldRaiseThinkingBudgetOnRetry(code, id)).toBe(true);
       }

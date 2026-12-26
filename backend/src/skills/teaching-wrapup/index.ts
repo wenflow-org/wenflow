@@ -134,6 +134,15 @@ export interface SessionWrapupSummary {
   }>;
   keyTakeaways: string[];
   actionPlan: string[];
+  /**
+   * 老师最后问的、学员还没答的那一问（2026-12-23）。
+   *
+   * 它以前被确定性写进 actionPlan 置顶（「待验证：…」），前端只剥前缀，
+   * 于是「还有哪处想接着追问？」这类收尾寒暄被当成「课后行动 #1」摆在最前面。
+   * 现在单独成字段：反馈页可以用自己的措辞说「老师最后问的、还没答」，
+   * actionPlan 只留真正可执行的下一步。
+   */
+  openQuestion?: string | null;
   evaluationHighlights: {
     strengths: string[];
     improvements: string[];
@@ -670,6 +679,14 @@ const sessionWrapupPromptSpec: PromptCallSpec<SessionWrapupInput, Record<string,
     skillId: 'teaching-wrapup',
   },
   buildUserPayload: (input) => buildWrapupUserPrompt(input, 'primary'),
+  coerceParsedForContract: (parsed) => {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
+    const record = parsed as Record<string, unknown>;
+    return {
+      ...record,
+      ...(record.summary !== undefined ? { summary: normalizeSummaryConstants(record.summary) } : {}),
+    };
+  },
   normalizeOutput: (parsed) => (parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null),
   validateParsedOutput: (parsed, input) => validateSessionWrapupParsedOutput(parsed, input),
   mapEnvelope: (output, _input, runtimeContract) => adaptToRuntimeEnvelope({
@@ -854,15 +871,20 @@ export class SessionWrapupAgent {
         evaluation,
         summarySource: isSummary(parsedSummary) ? 'model' : 'fallback',
         evaluationSource,
-        runtimeEnvelope: promptResult.runtimeEnvelope || adaptToRuntimeEnvelope({
-          contract: SESSION_WRAPUP_FALLBACK_RUNTIME_CONTRACT,
-          artifact: { summary, evaluation },
-          phase: 'wrapup-generated',
-          status: evaluationSource === 'unavailable' ? 'partial' : 'succeeded',
-          isTerminal: false,
-          nextAction: 'finalize-session',
-          nextState: { stage: 'wrapup-generated', summarySource: isSummary(parsedSummary) ? 'model' : 'fallback', evaluationSource },
-        }),
+        runtimeEnvelope: promptResult.runtimeEnvelope
+          ? {
+              ...promptResult.runtimeEnvelope,
+              artifact: { summary, evaluation },
+            }
+          : adaptToRuntimeEnvelope({
+              contract: SESSION_WRAPUP_FALLBACK_RUNTIME_CONTRACT,
+              artifact: { summary, evaluation },
+              phase: 'wrapup-generated',
+              status: evaluationSource === 'unavailable' ? 'partial' : 'succeeded',
+              isTerminal: false,
+              nextAction: 'finalize-session',
+              nextState: { stage: 'wrapup-generated', summarySource: isSummary(parsedSummary) ? 'model' : 'fallback', evaluationSource },
+            }),
       };
 
       return result;

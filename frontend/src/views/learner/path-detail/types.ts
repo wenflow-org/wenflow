@@ -84,6 +84,10 @@ export interface PathDetailRecord {
   createdAt?: string;
   updatedAt?: string;
   deadlineText?: string | null;
+  /** 预计投入（小时，按任务分钟汇总归一；0/null 表示还没算出，不展示） */
+  estimatedHours?: number | null;
+  /** 任务分钟汇总的原始值（审计口径），页面不用 */
+  estimatedHoursRaw?: number | null;
   milestones?: PathStageRow[] | null;
   weeks?: PathStageRow[] | null;
   stages?: PathStageRow[] | null;

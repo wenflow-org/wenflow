@@ -464,8 +464,13 @@ export function buildClosureAudit(input: {
 }
 
 /**
- * 把「待验证」确定性写进总结的 actionPlan（去重、置顶）。
- * 不依赖模型是否诚实：即使 LLM 总结漏掉未答问题，这里也一定留痕。
+ * 把未答末问留痕进总结（2026-12-23 改口径）。
+ *
+ * 旧实现把「待验证：<末问>」置顶写进 actionPlan，前端只剥掉前缀——于是
+ * 「还有哪处想接着追问？」这类收尾寒暄被当成「课后行动 #1」摆在最前面（真课实测）。
+ * 现在写进独立字段 openQuestion，actionPlan 只保留真正可执行的下一步；
+ * 「不依赖模型是否诚实也必须留痕」这条约束不变：openQuestion 同样由代码确定性写入，
+ * 只是不再冒充行动项。读侧仍兼容旧数据里的「待验证：」条目（见 CompletionCard）。
  */
 export function appendClosureFollowUp<T extends Record<string, unknown> | null | undefined>(
   summary: T,
@@ -473,12 +478,12 @@ export function appendClosureFollowUp<T extends Record<string, unknown> | null |
 ): T {
   if (!audit.openQuestion) return summary;
   const source = (summary || {}) as Record<string, unknown>;
-  // LLM-CLASS-03：绝不把缺上下文的续问碎句写进「下一步建议」（旧调用方传进来的 audit 也再兜一道）
+  // LLM-CLASS-03：绝不把缺上下文的续问碎句当末问（旧调用方传进来的 audit 也再兜一道）
   const rawQuestion = String(audit.question || '').trim();
   const question = rawQuestion && !isDanglingQuestionFragment(rawQuestion) ? rawQuestion : '';
-  const note = `待验证：${question || '最后提出的问题尚未得到学员回答'}`;
+  const note = question || '最后提出的问题尚未得到学员回答';
   const plan = Array.isArray(source.actionPlan)
     ? source.actionPlan.filter((item) => !String(item || '').startsWith('待验证'))
     : [];
-  return { ...source, actionPlan: [note, ...plan] } as unknown as T;
+  return { ...source, openQuestion: note, actionPlan: plan } as unknown as T;
 }

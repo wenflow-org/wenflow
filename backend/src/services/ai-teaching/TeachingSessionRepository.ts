@@ -1009,6 +1009,47 @@ export class TeachingSessionRepository {
   }
 
   /**
+   * 异步白板回写（visual-canvas 与 final 解耦）：不递增 revision，不与下一回合的
+   * commitTurnState 冲突；仅当会话仍处于同一 taskId 且现有板不存在或版本更旧时写入。
+   */
+  async patchSessionBoard(
+    sessionId: string,
+    taskId: string,
+    nextBoard: { taskId: string; revision: number; [key: string]: unknown }
+  ): Promise<boolean> {
+    return withTransaction(async (tx) => {
+      const row = await tx.teaching_sessions.findUnique({
+        where: { id: sessionId },
+        select: { taskId: true, teachingState: true },
+      });
+      if (!row || String(row.taskId || '') !== String(taskId)) return false;
+      const teachingState = parseJsonSafe<TeachingSessionStatePatch | null>(row.teachingState ?? null, null);
+      if (!teachingState) return false;
+      const existingBoard = (teachingState.sessionArtifacts as { board?: { taskId?: string; revision?: number } | null } | undefined)?.board;
+      if (
+        existingBoard
+        && String(existingBoard.taskId || '') === String(taskId)
+        && typeof existingBoard.revision === 'number'
+        && existingBoard.revision >= nextBoard.revision
+      ) {
+        return false;
+      }
+      const next = {
+        ...teachingState,
+        sessionArtifacts: {
+          ...(teachingState.sessionArtifacts || {}),
+          board: nextBoard,
+        },
+      };
+      await tx.teaching_sessions.update({
+        where: { id: sessionId },
+        data: { teachingState: JSON.stringify(next), updatedAt: new Date() },
+      });
+      return true;
+    }, { label: 'teaching.patchSessionBoard' });
+  }
+
+  /**
    * 追加伴学对话消息（revision 乐观锁）：不参与教学回合的 knowledgeState/teachingState 变更，
    * 仅在 active/timeout 会话上生效，避免与 commitTurnState 并发覆盖。
    * 消息进子表（首写惰性播种旧列），行更新不再整包重写 messages 列。

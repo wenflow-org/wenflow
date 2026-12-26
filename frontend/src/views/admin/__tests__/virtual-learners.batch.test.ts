@@ -850,10 +850,12 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     expect(empty.text()).toContain('还没有派生过虚拟学习者');
     expect(empty.text()).toContain('卡库');
     expect(empty.text()).not.toContain('新建虚拟学习者');
-    // 2026-12-21 R11：空态不再重复挂「派生学习者」——页头主按钮是唯一入口，空态只留说明。
+    // 2026-12-21 R11 + 2026-12-25：空态不重复挂「派生学习者」（页头主按钮是唯一派生入口），改为提供「前往学习者卡库」引导。
     const deriveButtons = w.findAll('button').filter((b) => b.text() === '派生学习者');
     expect(deriveButtons).toHaveLength(1);
-    expect(empty.find('.mk-empty__action').exists()).toBe(false);
+    const goCards = empty.find('.mk-empty__action');
+    expect(goCards.exists()).toBe(true);
+    expect(goCards.text()).toContain('前往学习者卡库');
     w.unmount();
   });
 
@@ -903,7 +905,7 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
       })
     ];
     const w = await mountPage();
-    expect(w.findAll('thead th').map((th) => th.text())).toContain('故事 / 路径');
+    expect(w.findAll('thead th').map((th) => th.text())).toContain('故事数 / 路径数');
     const cell = w.find('tbody tr td[title^="故事池"]');
     expect(cell.exists(), '缺少故事 / 路径列').toBe(true);
     expect(cell.text().replace(/\s+/g, '')).toBe('2/5');

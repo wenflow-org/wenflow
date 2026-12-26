@@ -125,13 +125,18 @@ describe('goal core 契约：真实严格校验器下的等价形态回归', () 
     expect(result?.valid).toBe(true);
   });
 
-  it('反例守卫：真实缺字段（无 reply / 无 clarification）仍必须判失败', async () => {
+  it('反例守卫：真实缺字段（无 reply；非 delta 模式下无 clarification）仍必须判失败', async () => {
     const noReply = payloadWith();
     delete noReply.reply;
-    const noClarification = payloadWith();
-    delete noClarification.clarification;
+    const isDelta = loadCoreFile('goal-conversation')?.core?.deltaOutput === true;
+    const brokenCases = [noReply];
+    if (!isDelta) {
+      const noClarification = payloadWith();
+      delete noClarification.clarification;
+      brokenCases.push(noClarification);
+    }
 
-    for (const broken of [noReply, noClarification]) {
+    for (const broken of brokenCases) {
       const result = await validateSkillOutputFields(SKILL_AGENT_ID, coerceGoalContractParsed(broken));
       expect(result?.valid).toBe(false);
     }

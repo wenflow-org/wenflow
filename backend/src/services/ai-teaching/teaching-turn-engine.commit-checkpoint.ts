@@ -74,6 +74,7 @@ import {
 } from './teaching-knowledge-state';
 
 import { collectTurnBoardFaceText } from './board-intent';
+import { collectPersistentBoardVisibleText } from './answer-leak-guard';
 import {
   gapKcsFromEvaluation,
   settleLessonPhase,
@@ -111,25 +112,21 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
     // isCheckpointAnswerAlreadyGiven）。放在换题面路径之前算好：新发射、就地换题面、
     // 连击抑制三处共用同一个读数。锚题豁免：延迟保持率复测本就是重测已教概念，
     // 按设计是复述——不参与判定、也不留标记（无标记的历史行天然当不了「上一问复述」）。
+    const boardFaceSources = [
+      collectTurnBoardFaceText(assistantMessage?.figures),
+      collectPersistentBoardVisibleText(boardForTurn),
+    ].filter(Boolean);
     const candidateRecallOnLabeled = checkpointCandidate && !anchorTarget
       ? isCheckpointAnswerAlreadyGiven(checkpointCandidate, [
         ...mainAssistantMessages(updatedMessages)
           .map((m) => String((m as { content?: unknown }).content ?? '')),
         teachingOutput.reply,
-        // 布题轮板书面（修复批 10-D1，交流体验评审 §19.2#1 答案提前暴露）：本轮随消息下发的
-        // 板面/配图也算「教师已贴标签的面」——u04 实证板书挂「净占用现金 830」而教师四轮追问
-        // 「报净额」，答案一直在学生视野内，题只能走过场。板面文本并入扫描源后，此类检查点
-        // 与答案已说破的检查点走同一条复述问链（标记 + 连击抑制 + wrapup 证据门）。
-        collectTurnBoardFaceText(assistantMessage?.figures),
+        // 布题轮板书面（修复批 10-D1 + 防泄题 Phase 1）：同时扫描临时配图与常驻 visual-canvas 白板
+        ...boardFaceSources,
       ])
       : { recall: false as const };
-    // 板面源单独命中时打遥测留痕（不做板面重绘——误伤教师合法中间数的风险大于单例收益，
-    // 修复批 10 只做「标记进复述链」；若后续批次水位不降再升级为布题轮板书遮蔽杠杆）。
     const recallOnBoardFace = checkpointCandidate && !anchorTarget
-      ? isCheckpointAnswerAlreadyGiven(
-        checkpointCandidate,
-        collectTurnBoardFaceText(assistantMessage?.figures),
-      )
+      ? isCheckpointAnswerAlreadyGiven(checkpointCandidate, boardFaceSources)
       : { recall: false as const };
     if (recallOnBoardFace.recall) {
       logger.info('[AITeaching] 布题轮板面携带本题答案键（答案提前暴露），检查点按复述问标记', {
@@ -466,10 +463,18 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
       }
       teachingState.checkpointHistory = checkpointHistory.slice(-20);
       checkpointResolution = { passed, understanding, judgedBy };
-      // 独立传感器通过即回写看板（2026-12-04）：此前只进 lessonReport，课堂页 1/1、
-      // 评估页仍读 pending 看板 0/1；model-reference 没有独立证据，不晋升。
+      // 独立传感器通过即回写看板（2026-12-04；2026-12-26 对齐独立证据口径）：
+      // 仅首答独立通过（attempts<=1 且非复述、非 model-reference）才晋升 mastered/100；
+      // 重答/复述通过封顶 learning/79，避免与 lessonReport.met=false 分叉。
       if (passed && submittedCheckpoint.conceptName) {
-        const promoted = promoteCheckpointMastery(mergedKnowledge, submittedCheckpoint.conceptName, judgedBy);
+        const normalizedConcept = submittedCheckpoint.conceptName.trim().toLowerCase();
+        const hasIndependentEvidence = Array.isArray(contractEvaluation?.independentKcs)
+          && contractEvaluation.independentKcs.some((kc) => String(kc || '').trim().toLowerCase() === normalizedConcept);
+        const promoted = promoteCheckpointMastery(mergedKnowledge, submittedCheckpoint.conceptName, judgedBy, {
+          attempts: sameCheckpointAttempts,
+          answerAlreadyGiven: submittedCheckpoint.answerAlreadyGiven === true,
+          hasIndependentEvidence,
+        });
         mergedKnowledge.splice(0, mergedKnowledge.length, ...promoted);
       }
     }

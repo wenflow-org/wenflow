@@ -76,6 +76,25 @@ describe('LearningFinishOverlay：掌握数与课内/反馈页同源 + 内部文
     expect(w.text()).not.toContain('已掌握要点 0/2');
   });
 
+  /**
+   * 2026-12-24 真人走查（心理学课）：知识看板里多出一个「本课重点以外」的补充要点时，
+   * 完成卡同时出现「已掌握要点 2/3」与「本课重点 2/2 已覆盖」，读起来像完成了还差一个。
+   * 补一句说明这 1 个是课堂补充要点，两个读数就都说得通；无补充点时不多说一个字。
+   */
+  it('知识看板含本课重点以外的补充要点时，掌握读数标明「含 N 个课堂补充要点」', () => {
+    const w = mount(LearningFinishOverlay, { props: baseProps({ masteredCount: 2, totalCount: 3 }) as never });
+    const mastery = w.find('[data-testid="finish-mastery"]').text().replace(/\s+/g, ' ');
+    expect(mastery).toContain('已掌握要点 2/3');
+    expect(mastery).toContain('（含 1 个课堂补充要点）');
+  });
+
+  it('没有补充要点时掌握读数保持原样（不多一句解释）', () => {
+    const w = mount(LearningFinishOverlay, { props: baseProps({ masteredCount: 2, totalCount: 2 }) as never });
+    const mastery = w.find('[data-testid="finish-mastery"]').text().replace(/\s+/g, ' ');
+    expect(mastery).toContain('已掌握要点 2/2');
+    expect(mastery).not.toContain('补充要点');
+  });
+
   it('R19 实测 draft 真值表（全 0 + 待审校/待证据）：弹窗仍显示 2/2，且不渲染内部证据块', () => {
     const w = mount(LearningFinishOverlay, { props: baseProps({ truthTable: draftTruthTable, masteredCount: 2, totalCount: 2, lessonReport: { met: true } }) as never });
     expect(w.find('[data-testid="finish-mastery"]').text().replace(/\s+/g, ' ')).toContain('已掌握要点 2/2');

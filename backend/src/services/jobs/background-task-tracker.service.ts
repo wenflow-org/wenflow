@@ -78,11 +78,15 @@ export function startBackgroundTask<T>(
   context: Record<string, unknown> = {},
   contextOverride: Record<string, unknown> = {}
 ): Promise<T> {
-  // 后台任务脱离请求级 abortSignal：acp-context 中间件会在 HTTP 连接关闭时
+  // 后台任务脱离请求级 abortSignal 与 streamRequest：acp-context 中间件会在 HTTP 连接关闭时
   // abort 请求上下文，若后台任务继承该信号，连接一关（响应结束、页面跳转）
-  // 进行中的 LLM 调用就会被取消（"API request canceled"）。
-  // 保留 traceId/userId 等溯源字段，仅移除 abortSignal。
-  const { abortSignal: _detachedAbortSignal, ...detachedContext } = getRequestContext();
+  // 进行中的 LLM 调用就会被取消（"API request canceled"）；同时避免误消费父 SSE 流。
+  // 保留 traceId/userId 等溯源字段。
+  const {
+    abortSignal: _detachedAbortSignal,
+    streamRequest: _detachedStreamRequest,
+    ...detachedContext
+  } = getRequestContext();
   const mergedContext = { ...detachedContext, ...contextOverride };
   return backgroundTaskTracker.track(name, () => requestContextStorage.run(mergedContext, task));
 }

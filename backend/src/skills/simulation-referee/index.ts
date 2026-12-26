@@ -3,7 +3,12 @@ import { mapSkillOutputEnvelope } from '../../services/prompt-lab/envelope-adapt
 import { loadPromptFile } from '../../composers/prompt-files/loader'
 import type { SkillDefinition, SkillExecutionResult } from '../protocol'
 import type { VirtualLearnerRefereeInput, VirtualLearnerRefereeOutput } from '../../modules/virtual-lab/contracts'
-import { hasAuditEvidenceValue, normalizeAuditEvidencePath } from '../virtual-learner-shared/audit-evidence'
+import {
+  describeAvailableKeys,
+  extractIndexedSourceFromPath,
+  hasAuditEvidenceValue,
+  normalizeAuditEvidencePath,
+} from '../virtual-learner-shared/audit-evidence'
 
 export const VIRTUAL_LEARNER_REFEREE_MAX_TOKENS = 2400
 export const VIRTUAL_LEARNER_REFEREE_TEMPERATURE = 0.2
@@ -37,26 +42,56 @@ function stringList(value: unknown, limit = 12) {
   return Array.isArray(value) ? value.map(item => text(item, 160)).filter(Boolean).slice(0, limit) : []
 }
 
-function normalizeEvidence(value: unknown, input: VirtualLearnerRefereeInput): VirtualLearnerRefereeOutput['evidence'] {
-  if (!Array.isArray(value)) return []
+function normalizeEvidenceWithDiagnostics(
+  value: unknown,
+  input: VirtualLearnerRefereeInput
+): { evidence: VirtualLearnerRefereeOutput['evidence']; rejected: string[] } {
+  if (!Array.isArray(value)) return { evidence: [], rejected: [] }
   const seen = new Set<string>()
-  return value.flatMap((entry, position: number) => {
+  const rejected: string[] = []
+  const evidence = value.flatMap((entry, position: number) => {
     const item = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
+    const id = text(item.id, 40) || `E${position + 1}`
     const source = typeof item.source === 'string' && ['publicTrace', 'refereeTrace', 'control', 'experimentSummary', 'storyMeta', 'metricCompleteness'].includes(item.source)
       ? item.source as VirtualLearnerRefereeOutput['evidence'][number]['source']
       : null
-    if (!source) return []
-    if (item.index != null && typeof item.index !== 'number') return []
-    const index = typeof item.index === 'number' ? item.index : null
-    if (source === 'publicTrace' && (!Number.isInteger(index) || index! < 0 || index! >= input.publicTrace.length)) return []
-    if (source === 'refereeTrace' && (!Number.isInteger(index) || index! < 0 || index! >= input.refereeTrace.length)) return []
+    if (!source) {
+      rejected.push(`${id}:无效source(${String(item.source ?? '')})`)
+      return []
+    }
+    const rawPath = text(item.path, 180)
+    if (item.index != null && typeof item.index !== 'number') {
+      rejected.push(`${id}:index必须为数字或null`)
+      return []
+    }
     const indexed = source === 'publicTrace' || source === 'refereeTrace'
-    if (!indexed && index !== null) return []
-    const path = normalizeAuditEvidencePath(source, text(item.path, 180))
+    let index = typeof item.index === 'number' ? item.index : null
+    if (indexed && index === null) {
+      index = extractIndexedSourceFromPath(source, rawPath)
+    }
+    if (source === 'publicTrace' && (!Number.isInteger(index) || index! < 0 || index! >= input.publicTrace.length)) {
+      rejected.push(`${id}:publicTrace缺少合法零基index(范围0-${Math.max(0, input.publicTrace.length - 1)})`)
+      return []
+    }
+    if (source === 'refereeTrace' && (!Number.isInteger(index) || index! < 0 || index! >= input.refereeTrace.length)) {
+      rejected.push(`${id}:refereeTrace缺少合法零基index(范围0-${Math.max(0, input.refereeTrace.length - 1)})`)
+      return []
+    }
+    if (!indexed && index !== null) {
+      rejected.push(`${id}:${source}非轨迹数组，index须为null`)
+      return []
+    }
+    const path = normalizeAuditEvidencePath(source, rawPath)
     const root = source === 'publicTrace' ? input.publicTrace[index!]
       : source === 'refereeTrace' ? input.refereeTrace[index!] : input[source]
-    if (!path || !hasAuditEvidenceValue(source, root, path)) return []
-    const id = text(item.id, 40) || `E${position + 1}`
+    if (!path || !hasAuditEvidenceValue(source, root, path)) {
+      const obsKeys = source === 'publicTrace' && root && typeof root === 'object'
+        ? describeAvailableKeys((root as Record<string, unknown>).observation)
+        : describeAvailableKeys(root)
+      const hint = obsKeys ? `（可用键: ${obsKeys}）` : ''
+      rejected.push(`${id}:路径${source}.${path || '(空)'}不存在或为空${hint}`)
+      return []
+    }
     if (seen.has(id)) return []
     seen.add(id)
     return [{
@@ -70,6 +105,11 @@ function normalizeEvidence(value: unknown, input: VirtualLearnerRefereeInput): V
       interpretation: text(item.interpretation, 600)
     }]
   }).slice(0, 40)
+  return { evidence, rejected }
+}
+
+function normalizeEvidence(value: unknown, input: VirtualLearnerRefereeInput): VirtualLearnerRefereeOutput['evidence'] {
+  return normalizeEvidenceWithDiagnostics(value, input).evidence
 }
 
 export function normalizeRefereeOutput(parsed: unknown, input: VirtualLearnerRefereeInput): VirtualLearnerRefereeOutput {
@@ -297,13 +337,16 @@ export async function virtualLearnerReferee(input: VirtualLearnerRefereeInput): 
     softValidateParsedOutput: (parsed) => {
       const integrity = normalizeRefereeOutput(parsed, input).integrity
       if (integrity?.valid) return { valid: true }
+      const parsedRecord = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {}
+      const { rejected } = normalizeEvidenceWithDiagnostics(parsedRecord.evidence, input)
       const reasons = [
         integrity?.missingEvidence ? '没有任何可定位的有效证据' : null,
         integrity?.missingScores.length ? `缺少合法分数: ${integrity.missingScores.join('、')}` : null,
         integrity?.missingDimensionEvidence?.length
           ? `以下已计分维度缺少对应阶段的实质证据（须引用 publicTrace 中该阶段 observation 的非 stage 字段）: ${integrity.missingDimensionEvidence.join('、')}`
           : null,
-        integrity?.danglingEvidenceRefs.length ? `发现引用了不存在的证据 id: ${integrity.danglingEvidenceRefs.slice(0, 5).join('、')}` : null,
+        integrity?.danglingEvidenceRefs.length ? `发现引用了不存在或被丢弃的证据 id: ${integrity.danglingEvidenceRefs.slice(0, 5).join('、')}` : null,
+        rejected.length ? `无效证据明细: ${rejected.slice(0, 4).join('；')}` : null,
       ].filter(Boolean).join('；')
       return {
         valid: false,

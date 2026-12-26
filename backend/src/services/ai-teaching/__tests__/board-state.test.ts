@@ -475,4 +475,39 @@ describe('projectMessagesForClient：客户端出口带 supersededBy', () => {
     expect(out[0].figures?.[0].spec.title).toBe('v1');
     expect(out[1].figures?.[0].supersededBy).toBeUndefined();
   });
+
+  it('2026-12-24：消息里的 typed 板书快照按当前渲染器重算 html（存量旧 html 不再把「误解 m-1」/回合号/第三人称摘要下发给学员），非 typed 图原样', () => {
+    const storedSpec = {
+      title: '板',
+      html: '<div class="old">误解 m-1 · T6 「学生给出三条同时成立的失效条件」</div>',
+      knowledgeCanvas: {
+        schema: 'knowledge-canvas/v1',
+        title: '板',
+        kcRefs: [{ kcId: 'kc-1a', truthCardVersion: 'truthCard/v1' }],
+        skeleton: { kind: 'case-grid', id: 'sk-1', frozen: true },
+        nodes: [{ id: 'n1', label: '把自陈当动因', role: 'misconception', status: 'refuted' }],
+        edges: [],
+        layers: { skeleton: true, boundary: false, misconception: true, evidence: true, tension: false },
+        evidenceAnchors: [{ anchorId: 'ea:1', role: 'quote', status: 'view-only', evidenceId: 'dialogue:kc-1a:6:0', turn: 6, kcId: 'kc-1a', kcName: '归因', quote: '学生给出三条同时成立的失效条件' }],
+        misconceptions: [{ id: 'm-1', status: 'refuted', evidenceIds: [] }],
+        patchSeq: 3,
+      },
+    };
+    const messages = [
+      { role: 'assistant', content: 'v1', figures: [{ board: true, boardRevision: 1, spec: storedSpec }] },
+      { role: 'assistant', content: '别的图', figures: [{ board: false, boardRevision: 2, spec: { title: '别的图', html: '<div>保留</div>' } }] },
+    ];
+    const out = projectMessagesForClient(messages as unknown as Array<Record<string, unknown>>);
+    const firstFigures = out[0].figures as Array<{ spec: Record<string, unknown> }>;
+    const html = String(firstFigures[0].spec.html);
+    expect(html).toContain('把自陈当动因');
+    expect(html).toContain('对应知识点「归因」');
+    expect(html).not.toContain('误解 m-1');
+    expect(html).not.toContain('学生给出三条同时成立的失效条件');
+    expect(html).not.toMatch(/· T\d+/);
+    const secondFigures = out[1].figures as Array<{ spec: Record<string, unknown> }>;
+    expect(secondFigures[0].spec.html).toBe('<div>保留</div>');
+    // 投影不改输入快照本身（读侧纯函数）
+    expect(storedSpec.html).toContain('误解 m-1');
+  });
 });

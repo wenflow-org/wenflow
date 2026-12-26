@@ -128,9 +128,9 @@ describe('evaluateSessionClosable', () => {
     expect(decision.code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
   })
 
-  it('放行不影响留痕：模型声明仍在等作答时，未答末问一定写进待验证', () => {
+  it('放行不影响留痕：模型声明仍在等作答时，未答末问一定写进 openQuestion', () => {
     // 诚实记录是放行的前提：409 门禁可被学员确认/backstop 放行，但审计照样记 openQuestion，
-    // 再由 appendClosureFollowUp 把「待验证：<末问>」确定性置顶进总结的 actionPlan。
+    // 再由 appendClosureFollowUp 确定性写进总结的 openQuestion 字段（2026-12-23 起不再冒充 actionPlan 首条）。
     const messages = [
       { role: 'user', content: '我做完了' },
       { role: 'assistant', content: '那这一步为什么要先乘？' },
@@ -142,9 +142,10 @@ describe('evaluateSessionClosable', () => {
     })
     expect(audit.openQuestion).toBe(true)
     expect(audit.question).toContain('为什么要先乘')
-    const summary = appendClosureFollowUp({ actionPlan: ['继续练下一组'] }, audit)
-    expect((summary as { actionPlan: string[] }).actionPlan[0]).toContain('待验证')
-    expect((summary as { actionPlan: string[] }).actionPlan[0]).toContain('为什么要先乘')
+    const summary = appendClosureFollowUp({ actionPlan: ['继续练下一组'] }, audit) as { actionPlan: string[]; openQuestion?: string }
+    expect(summary.openQuestion).toContain('为什么要先乘')
+    expect(summary.openQuestion).not.toContain('待验证')
+    expect(summary.actionPlan).toEqual(['继续练下一组'])
   })
 
   it('allowOpenQuestion（复习课有界收束）→ 未答检查点也放行（未答点按无观测跳过）', () => {
@@ -344,15 +345,16 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
     expect(audit.openQuestion).toBe(false)
   })
 
-  it('appendClosureFollowUp 把待验证置顶且可重复调用不重复', () => {
+  it('appendClosureFollowUp 写进 openQuestion（不进 actionPlan）且可重复调用不重复', () => {
     const audit = buildClosureAudit({ messages: openMessages, teachingState: { awaitingLearnerResponse: true } })
     const summary = { actionPlan: ['继续练习', '待验证：旧项'], topicSummary: 'x' }
-    const once = appendClosureFollowUp(summary, audit)
-    const twice = appendClosureFollowUp(once, audit)
-    expect(once.actionPlan[0]).toContain('待验证：')
-    expect(once.actionPlan[0]).toContain('为什么要先乘')
-    expect(once.actionPlan.filter((item) => String(item).startsWith('待验证：'))).toHaveLength(1)
+    const once = appendClosureFollowUp(summary, audit) as { actionPlan: string[]; openQuestion?: string }
+    const twice = appendClosureFollowUp(once, audit) as { actionPlan: string[]; openQuestion?: string }
+    expect(once.openQuestion).toContain('为什么要先乘')
+    // 旧数据里的「待验证：」条目被清掉，actionPlan 只剩真正可执行的一条
+    expect(once.actionPlan).toEqual(['继续练习'])
     expect(twice.actionPlan).toEqual(once.actionPlan)
+    expect(twice.openQuestion).toBe(once.openQuestion)
   })
 
   it('无问号但模型声明在等交付 → 仍判未闭合', () => {
@@ -401,11 +403,12 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
     })
     expect(audit.question).toBe('这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？')
     const summary = { actionPlan: ['下节课开场先判这个现场。'], topicSummary: 'x' }
-    const once = appendClosureFollowUp(summary, audit)
-    expect(once.actionPlan[0]).toBe('待验证：这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？')
-    expect(once.actionPlan[0]).not.toContain('待验证：或者还有哪块想接着问？')
-    // 原本正常的建议不丢
-    expect(once.actionPlan[1]).toBe('下节课开场先判这个现场。')
+    const once = appendClosureFollowUp(summary, audit) as { actionPlan: string[]; openQuestion?: string }
+    expect(once.openQuestion).toBe('这节课你从四段声明一路走到这里，最让你觉得「原来是这样」的是哪一处？或者还有哪块想接着问？')
+    expect(once.openQuestion).not.toContain('待验证')
+    expect(once.openQuestion).not.toBe('或者还有哪块想接着问？')
+    // 原本正常的建议原样保留在 actionPlan 首位
+    expect(once.actionPlan[0]).toBe('下节课开场先判这个现场。')
   })
 
   it('只有孤立续问碎句（无前句可补）→ audit.question=null，待验证落通用说明而非碎句', () => {
@@ -415,18 +418,19 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
     })
     expect(audit.openQuestion).toBe(true)
     expect(audit.question).toBeNull()
-    const once = appendClosureFollowUp({ actionPlan: ['继续练习'], topicSummary: 'x' }, audit)
-    expect(once.actionPlan[0]).toBe('待验证：最后提出的问题尚未得到学员回答')
-    expect(once.actionPlan.join('')).not.toContain('或者还有哪块想接着问')
+    const once = appendClosureFollowUp({ actionPlan: ['继续练习'], topicSummary: 'x' }, audit) as { actionPlan: string[]; openQuestion?: string }
+    expect(once.openQuestion).toBe('最后提出的问题尚未得到学员回答')
+    expect(once.actionPlan).toEqual(['继续练习'])
+    expect((once.openQuestion || '')).not.toContain('或者还有哪块想接着问')
   })
 
-  it('旧调用方直接传入碎句 audit 也兜底：不把碎句写进 actionPlan', () => {
+  it('旧调用方直接传入碎句 audit 也兜底：不把碎句当末问', () => {
     const once = appendClosureFollowUp(
       { actionPlan: ['继续练习'], topicSummary: 'x' },
       { openQuestion: true, code: 'FINALIZATION_OPEN_QUESTION', question: '或者还有哪块想接着问？', deferredTimes: 0 },
-    )
-    expect(once.actionPlan[0]).toBe('待验证：最后提出的问题尚未得到学员回答')
-    expect(once.actionPlan[1]).toBe('继续练习')
+    ) as { actionPlan: string[]; openQuestion?: string }
+    expect(once.openQuestion).toBe('最后提出的问题尚未得到学员回答')
+    expect(once.actionPlan).toEqual(['继续练习'])
   })
 
   it('独立单问句 / 请学员提交的要求仍原样保留（不误伤）', () => {
@@ -435,8 +439,9 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
       teachingState: { awaitingLearnerResponse: true },
     })
     expect(single.question).toBe('那这一步为什么要先乘？')
-    const excerpt = appendClosureFollowUp({ actionPlan: ['继续练习'] }, single)
-    expect(excerpt.actionPlan[0]).toBe('待验证：那这一步为什么要先乘？')
+    const excerpt = appendClosureFollowUp({ actionPlan: ['继续练习'] }, single) as { actionPlan: string[]; openQuestion?: string }
+    expect(excerpt.openQuestion).toBe('那这一步为什么要先乘？')
+    expect(excerpt.actionPlan).toEqual(['继续练习'])
   })
 })
 
@@ -537,9 +542,11 @@ describe('R19 末问抽取：无问号短追问依赖前句，不得截成无上
       teachingState: { awaitingLearnerResponse: true },
     });
     expect(audit.question).toBe(question);
-    const summary = appendClosureFollowUp({ actionPlan: ['下节课先练 Timing 分段。'], topicSummary: 'x' }, audit);
-    expect(summary.actionPlan[0]).toBe(`待验证：${question}`);
-    expect(summary.actionPlan[0]).not.toBe('待验证：说说你的依据。');
+    const summary = appendClosureFollowUp({ actionPlan: ['下节课先练 Timing 分段。'], topicSummary: 'x' }, audit) as { actionPlan: string[]; openQuestion?: string };
+    // 2026-12-23：末问进 openQuestion（独立字段），不再冒充 actionPlan 首条
+    expect(summary.openQuestion).toBe(question);
+    expect(summary.openQuestion).not.toBe('说说你的依据。');
+    expect(summary.actionPlan).toEqual(['下节课先练 Timing 分段。']);
   });
 
   it('孤立短追问 / 纯陈述结尾 → 不冒充完整末问（返回 null，由通用说明兜底）', () => {

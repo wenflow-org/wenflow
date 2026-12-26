@@ -341,6 +341,14 @@
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700;
   white-space: nowrap;
 }
+/* 自动进入路径的倒计时说明（2026-12-23）：动作行下方一行小字，不抢按钮 */
+.goal .proposal__auto-note {
+  margin: 2px 0 0;
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.5;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 /* 主/次按钮基座不再在本页复制（2026-11-06 UI 排查 §1）：v2.css 的
    .v2-page .btn-primary / .btn-ghost 已是单源（32px / 0 14px / --wf-radius-md / 13px）。
    本页只留「大幅 CTA」这一档——--lg 不吃紧凑档，全局给它 height:auto + 16px 圆角，
@@ -672,14 +680,12 @@
      2026-12-11 C 端移动走查：换一批补文字后更宽，第三颗胶囊和它同排时会被推离中轴
      （与前两颗不在一条竖线）。手机档改成单列网格，标签、三颗胶囊、换一批各自居中。 */
   @media (max-width: 640px) {
-    .goal .entry__cards {
+    .goal .entry__cards-list {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       justify-items: center;
       row-gap: 8px;
     }
-    .goal .entry__cards-title { flex-basis: 100%; text-align: center; }
-    .goal .cards-nav__btn { justify-self: center; }
   }
   /* 初始态窄屏：基线 justify-content:center 会留下上下两块对称死白——旧结构
      （标题左对齐 + 单行输入）内容本来就矮，靠 space-evenly 才把两块留白摊开。

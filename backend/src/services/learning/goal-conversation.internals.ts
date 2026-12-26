@@ -731,6 +731,12 @@ export async function updateCollectedDataImpl(this: unknown, conversationId: str
     // 保存 understanding 供前端展示
     data.understanding = goalExt.understanding || data.understanding || {};
 
+    // 澄清契约（2026-11-20 Phase 2）：先更新本轮 clarification 再跑分诊，
+    // 避免 triageGoalResponse 读到上一轮过期的 clarification.blockingNeed。
+    if (goalExt.clarification !== undefined) {
+      data.clarification = goalExt.clarification;
+    }
+
     // 响应分诊（纯函数，advisory 默认）：整包读改写只新增顶层键，不破坏既有键。
     // 落 collectedData.responseTriage 供后续确认提议读取/遥测统计「分诊命中率」。
     // 注意：分诊结论**只落库/遥测**，不写进面向用户的 reply——提示词明令 hidden 信号不得向用户
@@ -764,11 +770,6 @@ export async function updateCollectedDataImpl(this: unknown, conversationId: str
       data.confirmedProposal = goalExt.confirmedProposal;
     }
 
-    // 澄清契约（2026-11-20 Phase 2）：随 collectedData 持久化，Path 生成时直接读取；
-    // nextAction 只作诊断留痕（enforce 模式下会被改写为 ask）。
-    if (goalExt.clarification !== undefined) {
-      data.clarification = goalExt.clarification;
-    }
     if (goalExt.nextAction !== undefined) {
       data.nextAction = goalExt.nextAction;
     }

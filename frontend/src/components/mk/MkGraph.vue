@@ -675,6 +675,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
     : null
   let layeredInsets = baseInsets
   let layeredPitch = 0 // 分层图实际列距（px）：窄画布折行收紧用
+  let minLayeredY = Infinity
   if (layeredPositions) {
     let minX = Infinity
     let maxX = -Infinity
@@ -686,13 +687,20 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
       if (p.y < minY) minY = p.y
       if (p.y > maxY) maxY = p.y
     }
+    minLayeredY = minY
     /* 取景盒必须等比（2026-12-08 4K 走查：节点被横向拉成椭圆、层距失真）。
        不能两轴各自 min(avail, natural)——宽度装不下、高度够用时只缩 x，
        盒宽高比就与数据包围盒脱钩，ECharts 会把整张图非等比铺进去。
        统一缩放系数 + 居中见 fitLayeredView（含单层/单行跨度为 0 的口径）。 */
     const spanW = Math.max(1, maxX - minX)
     const spanH = Math.max(1, maxY - minY)
-    const viewCap = canvasW >= 1700 ? (window.innerWidth >= 3400 ? 2.4 : 2.0) : 1 // HIGHRES-C-02
+    /* 2026-12-23 用户走查：知识图谱页（/knowledge-map）只有 3 个概念时，画布是满屏大空白、
+       三个点缩成中央一小团——因为「小图放宽」只写在力导向的 fitGraphView 里（≤8 节点放到 2.4），
+       而分层布局这条路径的取景上限恒为 1。这里按可见节点数给同一档放宽：
+       节点越少，越允许放大，让标签读得出来；节点多时仍为 1，避免层/行被压得过密。 */
+    const viewCap = canvasW >= 1700
+      ? (window.innerWidth >= 3400 ? 2.4 : 2.0)
+      : (nodes.length <= 8 ? 2.2 : nodes.length <= 14 ? 1.4 : 1) // HIGHRES-C-02 + 小图放宽
     /* r4 overlay：画布保持全宽、缩放不变；仅选中节点会被右侧 overlay 盖住时左移取景盒（见 graphRuntime） */
     const fitted = fitLayeredWithOverlay({ spanW, spanH, availW, availH, base: baseInsets, viewCap, selectedRelX: !narrow && selectedIdRef.value && layeredPositions.has(selectedIdRef.value) ? layeredPositions.get(selectedIdRef.value)!.x - minX : null, overlayRight: Math.max(0, props.overlayRight || 0), canvasWidth: canvasW })
     layeredInsets = fitted.insets
@@ -846,12 +854,12 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           // （15 节点只占 ~150px 宽），标签互相叠；窄屏斥力 110→160、边长 36~80→48~96，
           // 先把布局铺开再由 fitGraphView 取景，标签间才有可读间距。
           repulsion: looseFallback
-            ? (narrow ? 420 : 900)
-            : narrow ? 160 : sparseGraph ? 520 : (denseGraph ? Math.min(520, Math.round(480 * shrink * shrink)) : 240),
+            ? (narrow ? 620 : 900)
+            : narrow ? (sparseGraph ? 420 : 160) : sparseGraph ? 520 : (denseGraph ? Math.min(520, Math.round(480 * shrink * shrink)) : 240),
           edgeLength: looseFallback
-            ? (narrow ? [72, 150] : [160, 300])
+            ? (narrow ? [105, 190] : [160, 300])
             : narrow
-              ? [48, 96]
+              ? (sparseGraph ? [115, 180] : [48, 96])
               : sparseGraph
                 ? [110, 200]
                 : (denseGraph ? [Math.round(90 * shrink), Math.round(170 * shrink)] : [80, 160]),
@@ -955,7 +963,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                  不靠加粗或提亮（那会和「已掌握 / 进行中」的语义色抢）。 */
               textBorderColor: labelSurface(dark),
               textBorderWidth: 3,
-              position: highlighted && highlightIndex > 0 ? 'top' : 'bottom'
+              position: (highlighted && highlightIndex > 0) || (layeredPositions && point && point.y === minLayeredY) ? 'top' : 'bottom'
             },
             raw: node
           }

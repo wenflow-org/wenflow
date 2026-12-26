@@ -482,6 +482,7 @@ function buildGoalPromptSpec(
     agentId: 'skill:goal-conversation',
     defaultSystemPrompt: GOAL_CONVERSATION_PROMPT,
     requireActivePrompt: true,
+    streamJsonField: 'reply',
     caller: {
       agentId: 'goal-agent',
       skillId: 'goal-conversation',

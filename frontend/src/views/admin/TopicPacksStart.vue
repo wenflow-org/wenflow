@@ -4,7 +4,6 @@
       <div class="tp-start__intro">
         <p class="tp-start__eyebrow">开始使用</p>
         <h2 id="tp-start-title" class="tp-start__title">从一个方向开始</h2>
-        <p class="tp-start__lead">定好范围、挂上资料、开放入口，再用虚拟学习者先验一遍。</p>
         <div class="tp-start__actions">
           <button type="button" class="mk-btn mk-btn--primary tp-start__cta" @click="emit('create')">新建方向</button>
           <button
@@ -33,7 +32,6 @@
       <div v-if="mainUnset" class="tp-start__main">
         <span class="tp-mainbar__label">主方向</span>
         <span class="tp-mainbar__none">未设置</span>
-        <span class="tp-start__main-desc">学习者端暂不启用方向</span>
         <details class="tp-main-help">
           <summary>如何设置</summary>
           <p>新建方向后，把它的标识填到部署配置 <code>DEFAULT_TOPIC_PACK_SLUG</code>，它就是全平台主方向。</p>

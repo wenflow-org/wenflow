@@ -994,7 +994,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
 
     const side = w.find('.cp-goal-side');
     expect(side.find('.cp-goal-understood').exists()).toBe(true);
-    expect(side.find('.cp-goal-understood__title').text()).toContain('C 端已了解的情况');
+    expect(side.find('.cp-goal-understood__title').text()).toContain('已收集情况');
     expect(side.find('.cp-goal-understood__count').text().replace(/\s+/g, '')).toBe('5/7');
     expect(side.find('.cp-goal-understood__stage').text().trim()).not.toBe('');
     expect(side.findAll('.up-field--done')).toHaveLength(5);

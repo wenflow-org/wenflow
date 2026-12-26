@@ -105,7 +105,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, type Component } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Activity, ChevronLeft, History, House, Layers2, Library, LogOut, MessageCircle, Moon, Settings, Sun, Trophy, UserRound, Waypoints } from 'lucide-vue-next';
 import { useUserStore } from '@/stores/user';
@@ -193,10 +193,27 @@ let dockObserver: ResizeObserver | null = null;
    两处都监听，任何一个 scrollTop > 4 就进入 scrolled 态。 */
 const scrolled = ref(false);
 let pageScrollEl: HTMLElement | null = null;
+function bindPageScroll() {
+  const nextEl = document.querySelector<HTMLElement>('.v2-page');
+  if (nextEl === pageScrollEl) return;
+  pageScrollEl?.removeEventListener('scroll', updateScrolled);
+  pageScrollEl = nextEl;
+  pageScrollEl?.addEventListener('scroll', updateScrolled, { passive: true });
+}
 function updateScrolled() {
+  if (!pageScrollEl || !pageScrollEl.isConnected) bindPageScroll();
   const pageTop = pageScrollEl?.scrollTop ?? 0;
   scrolled.value = (window.scrollY || 0) + pageTop > 4;
 }
+watch(
+  () => route.path,
+  () => {
+    void nextTick(() => {
+      bindPageScroll();
+      updateScrolled();
+    });
+  }
+);
 function publishDockHeight() {
   const h = dockRef.value?.getBoundingClientRect().height ?? 0;
   if (h > 0) document.documentElement.style.setProperty('--v2-dock-h', `${Math.round(h * 100) / 100}px`);
@@ -562,7 +579,8 @@ onUnmounted(() => {
   /* 内圆与桌面同一档 32（2026-11-06 走查 图3）：28 只差 4px 却让同一头像在两档两种大小 */
   /* 窄屏吸顶 top 必须归零（2026-11-26 DOM 探针实测）：窄屏的滚动容器是 .v2-page，
      公告横幅在它外面（App.vue 壳层），--wf-anb-h 在滚动容器里会被重复计一次，
-     顶栏整体下移一个公告高度。 */
+     顶栏整体下移一个公告高度。同时窄屏固定实底 --canvas，防止下滚卡片从透明顶栏透底。 */
+  .v2nav-bar { background: var(--canvas); border-bottom-color: color-mix(in srgb, var(--line) 45%, transparent); }
   .v2-page .v2nav-bar { top: 0; }
 }
 </style>

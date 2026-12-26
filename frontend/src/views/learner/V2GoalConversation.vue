@@ -377,6 +377,8 @@
       :open-read-only-review="openReadOnlyReview"
       :continue-supplemental-goal="continueSupplementalGoal"
       :go-paths="goPaths"
+      :auto-enter-countdown="autoEnterCountdown"
+      :cancel-auto-enter="cancelAutoEnter"
     />
 
     <!-- AI 生成提示已并入输入框下方那行（2026-11-07 用户走查 图2）：初始态原先在这里
@@ -417,7 +419,7 @@ const {
   keyedMessages, repliesActive, editingMsgId, editingText, canEditMessage,
   lastAiMessageKey,
   startEdit, cancelEdit, saveEdit, formatMessage, messageHtml,
-  doneGenNote, isGeneratingRecent, displayScenes, shuffleScenes,
+  doneGenNote, autoEnterCountdown, cancelAutoEnter, isGeneratingRecent, displayScenes, shuffleScenes,
   visibleRecentGoals, resumeTitle, openRecentGoal, removeRecentGoal, recentTime,
   availableReplies, pickedReplySet, pickReply, keyboardReply,
   doSend, applySeed, hydrating, routeHasConversationId, doRetry, doResume, doReset, entryCopy

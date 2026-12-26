@@ -3,7 +3,8 @@
  *
  * 2026-12-14 从 V2GoalConversation.vue 抽出，轮询节奏与终态判据不变。
  */
-import { computed, ref, watch, type Ref } from 'vue';
+import { computed, getCurrentInstance, onBeforeUnmount, ref, watch, type Ref } from 'vue';
+import type { Router } from 'vue-router';
 import { learningAPI, type GenerationLifecycleDTO } from '@/api/learning';
 import { clearGoalGenTracking, getGoalConversationCid, getGoalGenTracking, setGoalGenTracking } from '@/utils/sessionCleanup';
 import { isGenerationSettled } from '@/views/learner/learningPathProgress';
@@ -36,7 +37,10 @@ export function buildDoneGenNote(lc: GenerationLifecycleDTO | null | undefined):
 export function useGoalGenerationTracking(
   live: ReturnType<typeof useGoalLive>,
   recentGoalsUserId: Ref<string | null>,
-  phase: Ref<GoalPhase>
+  phase: Ref<GoalPhase>,
+  router: Router,
+  /** 本页这次真的确认过（打开旧会话时为 false）：自动进路径只对「本次生成」生效 */
+  autoOpenDone: Ref<boolean>,
 ) {
   /* ---------- 真实生成进度跟踪（走查 2026-11-02 P22） ----------
      确认约 1.5s 后端就落路径记录、会话 isCompleted，但阶段/课时生成还在后端跑（实测约 7 分钟）。
@@ -86,6 +90,9 @@ export function useGoalGenerationTracking(
     const cid = live.conversationId || getGoalConversationCid() || '';
     if (cid) genConversationId.value = cid;
     if (genTrack.value?.pathId === pathId) return;
+    // 新的一条路径开始跟踪：上一次「留在本页」的取消不该管到这一条
+    autoEnterCancelled = false;
+    autoEnterPathId = '';
     stopGenPolling();
     genPollFails = 0;
     genTrack.value = { pathId, lc: null };
@@ -146,12 +153,66 @@ export function useGoalGenerationTracking(
     return buildDoneGenNote(genTrack.value?.lc);
   });
 
+  /* ---------- 生成就绪后自动进入路径（2026-12-23 用户走查） ----------
+     「路径已创建」面板一直在，学员得自己找到「查看我的路径」才会离开——真课实测里
+     生成用了 4 分钟，人早就切走了，回来只看到一张静态卡。现在：确认后生成一旦落定
+     （ready / failed / stale）且用户仍在目标页、面板没被手动关掉，就给 4 秒倒计时自动
+     进路径页；用户点「留在本页」立即取消。只在「本次确认触发的生成」上做一次，
+     打开旧会话不自动跳。 */
+  const AUTO_ENTER_SECONDS = 4;
+  const autoEnterCountdown = ref(0);
+  let autoEnterTimer = 0;
+  let autoEnterPathId = '';
+  let autoEnterCancelled = false;
+  function cancelAutoEnter() {
+    autoEnterCancelled = true;
+    autoEnterCountdown.value = 0;
+    if (autoEnterTimer) { window.clearInterval(autoEnterTimer); autoEnterTimer = 0; }
+  }
+  function startAutoEnter(pathId: string) {
+    if (!pathId || autoEnterCancelled) return;
+    if (autoEnterPathId === pathId && autoEnterTimer) return;
+    autoEnterPathId = pathId;
+    autoEnterCountdown.value = AUTO_ENTER_SECONDS;
+    if (autoEnterTimer) window.clearInterval(autoEnterTimer);
+    autoEnterTimer = window.setInterval(() => {
+      if (autoEnterCancelled) { cancelAutoEnter(); return; }
+      autoEnterCountdown.value -= 1;
+      if (autoEnterCountdown.value > 0) return;
+      cancelAutoEnter();
+      if (live.conversationId) {
+        void router.push(`/learning-path/${pathId}?from=goal&conversationId=${encodeURIComponent(live.conversationId)}`);
+      } else {
+        void router.push(`/learning-path/${pathId}`);
+      }
+    }, 1000);
+  }
+  watch(
+    () => [phase.value, genTrack.value?.pathId, genTrack.value?.lc?.status, genTrack.value?.lc?.phase] as const,
+    () => {
+      if (phase.value !== 'done') return;
+      // 打开旧会话时 autoOpenDone=false：不替用户跳走
+      if (!autoOpenDone.value) return;
+      const track = genTrack.value;
+      if (!track?.pathId) return;
+      // 失败/陈旧不自动跳（路径页此时没有内容可看，留在原页由用户决定重试）
+      if (!track.lc || (track.lc.status !== 'ready' && track.lc.status !== 'failed' && track.lc.status !== 'stale')) return;
+      if (track.lc.status !== 'ready') return;
+      startAutoEnter(track.pathId);
+    },
+    { immediate: true }
+  );
+  // 单测会在组件外直接调用本 composable：只有真在 setup 里才注册卸载清理
+  if (getCurrentInstance()) onBeforeUnmount(cancelAutoEnter);
+
   return {
     genTrack,
     genConversationId,
     stopGenPolling,
     restoreGenTracking,
     isGeneratingRecent,
-    doneGenNote
+    doneGenNote,
+    autoEnterCountdown,
+    cancelAutoEnter
   };
 }

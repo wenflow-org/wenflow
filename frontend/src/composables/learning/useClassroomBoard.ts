@@ -58,6 +58,10 @@ export function useClassroomBoard(deps: ClassroomBoardDeps) {
       ...(board.title ? { caption: board.title } : {}),
       spec: board.spec,
       board: true,
+      /* 板版本必须随图透传：顶栏「板书」角的蓝点靠它判「这块板我读过没有」。
+         此前这里只搬 kind/spec，一到页面就只剩对象引用——每轮 r.board 重赋值都
+         被读成「有新内容」，蓝点一路虚报（2026-12-23 用户走查实测 Turn 2–7 全亮）。 */
+      ...(Number.isFinite(Number(board.revision)) ? { boardRevision: Number(board.revision) } : {}),
     };
   }
   const currentBoardIndex = computed(() => {

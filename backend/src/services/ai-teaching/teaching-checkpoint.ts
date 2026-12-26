@@ -35,6 +35,7 @@ import {
 import { describeBoardForTeacher, markSupersededBoardFigures } from './board-state';
 import { countTeachingAssistantTurns, isMainTeachingAssistantMessage, lastMainAssistantMessage } from './teaching-main-transcript';
 import { sanitizeLearnerWordingDeep } from './learner-wording';
+import { refreshKnowledgeCanvasSpecHtml } from '../../core/knowledge-canvas';
 
 /** 检查点历史行的松散存储形状（JSON 列，字段按写入时实际可能缺省） */
 type CheckpointHistoryRow = {
@@ -717,6 +718,7 @@ const SHORT_ANSWER_RUBRIC_JUDGE_SYSTEM_PROMPT = [
   '2. 没有明显事实错误、因果倒置、条件反转或核心机制否定。',
   '判定口径：',
   '- **本课口径优先**：lessonContext 给出时，先按本课教材/板书里已经教定并确认过的判断来判；即使它与通用教科书的常见表述不同，也以本课口径为准（学生学的就是这一套）。lessonContext 为空时，按题干与学科常识判。',
+  '- lessonContext.acceptanceCriteria 是本课的验收判据清单：作**判分参照**用，用来确认学生是否答到本课要求的那一层，不要要求学生逐字复述判据里的措辞。',
   '- focus 只是提示「这道题在考什么」，**不是必须逐字命中的词表**：学生用自己的话、换种说法表达了同一个判断即算答对；',
   '- focus 为空或与题干含糊时，以题干本身问的那一件事为准；',
   '- 事实与反证一票否决：即使学生作答字面上提到了关键概念，只要给出了相反结论或错误前提（例如「边界条件写反也没有影响」「不需要终止条件」「因果颠倒」），必须判 passed=false，并在 reason 中点明错误结论；',
@@ -766,6 +768,11 @@ export interface JudgeContext {
   board?: string | null;
   /** 本课已确认的判断口径/知识点（可选，短句） */
   lessonFocus?: string | null;
+  /**
+   * 本课验收判据（2026-12-23）：truthCard.criteria，只到裁判，不到学员。
+   * 这些句子本身就是答案，所以从路径页的「学完本节」里拿掉后，判分仍然拿得到。
+   */
+  criteria?: string[] | null;
 }
 
 /**
@@ -793,6 +800,10 @@ export async function judgeShortAnswerByRubricModel(
   const material = String(context?.material ?? '').trim();
   const board = String(context?.board ?? '').trim();
   const lessonFocus = String(context?.lessonFocus ?? '').trim();
+  const criteria = (Array.isArray(context?.criteria) ? context!.criteria : [])
+    .map((item) => String(item ?? '').trim())
+    .filter(Boolean)
+    .slice(0, 8);
   const messages: ChatMessage[] = [
     { role: 'system', content: SHORT_ANSWER_RUBRIC_JUDGE_SYSTEM_PROMPT },
     {
@@ -800,11 +811,12 @@ export async function judgeShortAnswerByRubricModel(
       content: JSON.stringify({
         // 判定顺序：题干所问 → 本课口径（材料/板书）→ 学生作答。
         // 本课口径优先于通用常识：课堂上已经教定的判断，即使与教科书表述不同，也按本课口径判。
-        lessonContext: (material || board || lessonFocus)
+        lessonContext: (material || board || lessonFocus || criteria.length)
           ? {
               ...(lessonFocus ? { confirmedFocus: lessonFocus } : {}),
               ...(material ? { taskMaterial: material } : {}),
               ...(board ? { board: board } : {}),
+              ...(criteria.length ? { acceptanceCriteria: criteria } : {}),
             }
           : null,
         question,
@@ -1018,10 +1030,13 @@ export function buildJudgeContext(teachingState: Record<string, unknown> | null 
   // 材料来源按优先级：会话级 taskMaterial > 任务描述/验收标准 > 教学指引。
   // 2026-12-08 实测：pathBackgroundContext 里没有 taskMaterial 字段，真正的材料在
   // taskIntent.taskDescription / acceptanceCriteria 里；只认 taskMaterial 会永远取到空。
+  // 2026-12-23：验收判据（truthCard.criteria）已从学员可见的 acceptanceCriteria 移出，
+  // 改由 taskIntent.kcCriteria 下发；它只到裁判，不到学员。
   const intent = background?.taskIntent as {
     taskMaterial?: unknown;
     taskDescription?: unknown;
     acceptanceCriteria?: unknown;
+    kcCriteria?: unknown;
   } | undefined;
   const teachingGuidance = background?.teachingGuidance as { taskMaterial?: unknown } | undefined;
   const materialParts = [
@@ -1036,12 +1051,21 @@ export function buildJudgeContext(teachingState: Record<string, unknown> | null 
   if (materialParts.length > 0) {
     ctx.material = materialParts.join('\n').slice(0, 4000);
   }
+  const rawCriteria = Array.isArray(intent?.kcCriteria) ? intent!.kcCriteria : [];
+  const criteria = rawCriteria
+    .map((item) => {
+      const record = item && typeof item === 'object' ? item as Record<string, unknown> : {};
+      return String(record.text ?? item ?? '').trim();
+    })
+    .filter(Boolean)
+    .slice(0, 8);
+  if (criteria.length > 0) ctx.criteria = criteria;
   const contract = artifacts.lessonContract as { coreKcs?: Array<{ name?: string }> } | undefined;
   const coreNames = (Array.isArray(contract?.coreKcs) ? contract!.coreKcs : [])
     .map((kc) => String(kc?.name ?? '').trim())
     .filter(Boolean);
   if (coreNames.length > 0) ctx.lessonFocus = coreNames.slice(0, 4).join('、').slice(0, 400);
-  return ctx.board || ctx.material || ctx.lessonFocus ? ctx : null;
+  return ctx.board || ctx.material || ctx.lessonFocus || ctx.criteria ? ctx : null;
 }
 
 /**
@@ -1106,7 +1130,24 @@ export function projectMessagesForClient<T extends object>(messages: T[]): T[] {
     void peerDebug;
     // 2026-12-22 R19：学员出口去掉模型复述的内部审校用语（「待审校的试教材料」「示例材料」
     // 「truthCard」…）；存量会话也生效。只改展示文案，不改原消息/证据/评分。
-    return sanitizeLearnerWordingDeep(rest) as unknown as T;
+    const cleaned = sanitizeLearnerWordingDeep(rest) as unknown as Record<string, unknown>;
+    // 2026-12-24：消息里的 typed 知识画布快照按当前确定性渲染器重算 html（存量板书也不再露内部标识；不改库）。
+    const figures = cleaned.figures;
+    if (Array.isArray(figures) && figures.length > 0) {
+      let changed = false;
+      const nextFigures = figures.map((figure) => {
+        if (!figure || typeof figure !== 'object') return figure;
+        const fig = figure as Record<string, unknown>;
+        const spec = fig.spec;
+        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return figure;
+        const refreshed = refreshKnowledgeCanvasSpecHtml(spec as Record<string, unknown>);
+        if (refreshed === spec) return figure;
+        changed = true;
+        return { ...fig, spec: refreshed };
+      });
+      if (changed) return { ...cleaned, figures: nextFigures } as unknown as T;
+    }
+    return cleaned as unknown as T;
   });
   // 旧板版本只加 supersededBy 标记，不删 spec：前端据此折叠，离线审计仍拿到当时的真实快照。
   const marked = markSupersededBoardFigures(
@@ -1198,4 +1239,3 @@ export function findUnfurnishedChoiceQuestion(
     ?? ask[0];
   return { bare: true, snippet: sentence.trim().slice(0, 120) };
 }
-

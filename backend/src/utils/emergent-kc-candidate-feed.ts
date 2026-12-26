@@ -115,8 +115,11 @@ export function normalizeAnchorMatchKey(value: unknown): string {
   let previous = '';
   while (text !== previous) {
     previous = text;
+    // 2026-12-24：先剥掉尾部括号补充说明（「概念（别名）」「概念(说明)」）再剥两端装饰括号。
+    // 括号里的内容只是转述时的补充/别名，锚点仍按括号前的概念名整串比对；长度设上限避免吃掉整句。
+    text = text.replace(/[（(【[][^（）()【】[\]]{1,24}[）)】\]]\s*$/g, '').trimEnd();
     text = text.replace(/^[\s"'“”‘’「」『』《》〈〉【】[\]()（）]+/, '').replace(/[\s"'“”‘’「」『』《》〈〉【】[\]()（）]+$/, '');
-    text = text.replace(/^[。.!！?？:：;；,，、·•]+/, '').replace(/[。.!！?？:：;；,，、·•]+$/, '');
+    text = text.replace(/^[。.!！?？:：;；,，、·•\-–—/／\\|｜]+/, '').replace(/[。.!！?？:：;；,，、·•\-–—/／\\|｜]+$/, '');
   }
   return text.replace(/\s+/g, '');
 }

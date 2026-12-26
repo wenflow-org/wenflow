@@ -193,10 +193,8 @@
       <MkEmptyState
         v-else-if="!wallCards.length"
         title="卡库还是空的"
-        :description="libraryInfo?.available
-          ? `还没有身份卡。先加载内置卡库（${libraryInfo.total} 张），或导入你自己的卡文档。`
-          : (libraryInfo?.reason || '还没有身份卡。导入一份卡文档（YAML / JSON）即可开工。')"
-        :action-text="libraryInfo?.available ? (libraryLoading ? '加载中…' : `加载内置卡库（${libraryInfo.total} 张）`) : '导入第一张卡'"
+        :description="libraryInfo?.available ? '' : (libraryInfo?.reason || '')"
+        :action-text="libraryInfo?.available ? (libraryLoading ? '同步中…' : `同步预置卡库（${libraryInfo.total} 张）`) : '导入卡'"
         :action-busy="libraryLoading"
         @action="libraryInfo?.available ? doLoadLibrary() : openImport()"
       >
@@ -205,7 +203,7 @@
           type="button"
           class="mk-link vlc-empty__alt"
           @click="openImport"
-        >或导入自己的卡文档 →</button>
+        >或导入卡 →</button>
       </MkEmptyState>
       <!-- 筛选后 0 行是「卡内列表」场景，按规范用一行式内联空态（MkEmptyState + --line 修饰）。
            2026-12-12：档位/来源/关键词三个条件现在都收在卡头，组合筛空更容易发生；

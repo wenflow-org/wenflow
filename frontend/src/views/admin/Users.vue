@@ -233,8 +233,8 @@
                        等级词汇单点（learner-profile.ts）：统一「L2 · 进阶」并存格式 -->
                   <span
                     class="mk-cell-sub"
-                    :title="u.xp === 0 ? '尚无成长值' : `${u.xp} 成长值 · 距 L${levelFromXp(u.xp) + 1} 还需 ${xpToNext(u.xp)}`"
-                  >{{ levelBadgeZh(u.xp, u.currentLevel) }}</span>
+                    :title="u.admin ? '管理员账号' : (u.xp === 0 ? '尚无成长值' : `${u.xp} 成长值 · 距 L${levelFromXp(u.xp) + 1} 还需 ${xpToNext(u.xp)}`)"
+                  >{{ u.admin ? '管理账号' : levelBadgeZh(u.xp, u.currentLevel) }}</span>
                 </div>
               </div>
             </td>

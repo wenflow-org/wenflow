@@ -20,4 +20,13 @@ describe('R22 depthCheck 透传', () => {
     const falsePass = normalizeKtEstimate({ conceptMastery: [{ conceptKey: 'x', mastery: 0.6, verdict: 'pass', evidence: '学生说出前提', depthCheck: { kind: 'boundary', evidence: '尚未回答边界问题', passed: false } }] });
     expect(falsePass.ktEstimate?.conceptMastery?.[0]?.depthCheck?.passed).toBe(false);
   });
+  it('2026-12-24：independence 白名单透传（unaided|hinted|answer_revealed），非法值不补字段', () => {
+    const kept = normalizeKtEstimate({ conceptMastery: [
+      { conceptKey: 'a', mastery: 0.7, verdict: 'pass', evidence: '学生独立答出', independence: 'HINTED' },
+      { conceptKey: 'b', mastery: 0.7, verdict: 'pass', evidence: '学生独立答出', independence: 'answer_revealed' },
+      { conceptKey: 'c', mastery: 0.7, verdict: 'pass', evidence: '学生独立答出', independence: 'bogus' },
+    ] });
+    expect(kept.ktEstimate?.conceptMastery?.map((x) => x.independence)).toEqual(['hinted', 'answer_revealed', undefined]);
+    expect(kept.ktEstimate?.conceptMastery?.[2]).not.toHaveProperty('independence');
+  });
 });

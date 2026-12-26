@@ -249,7 +249,7 @@ describe('学习台状态互斥（2026-11-24 走查：行动卡与新手卡同�
   it('没有路径时才只渲染新手卡', async () => {
     const w = await mountDashboard({ copy: null, paths: [] });
     expect(w.find('.action--empty').exists()).toBe(true);
-    expect(w.find('.action__title').text()).toBe('先说说想解决的事，一起确认怎么学');
+    expect(w.find('.action__title').text()).toBe('先说说想解决的事');
   });
 });
 

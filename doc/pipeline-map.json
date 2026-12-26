@@ -91,7 +91,7 @@
             "state",
             "task"
           ],
-          "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方把模糊想法聊清楚，摸清真实困惑与起点…",
+          "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方厘清目标与起点，信息足够时给出一版体…",
           "inputs": 3,
           "outputs": 8,
           "params": {
@@ -103,7 +103,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 11,
-          "ruleCount": 9,
+          "ruleCount": 6,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -267,7 +267,7 @@
             "state",
             "task"
           ],
-          "identity": "一位认知建构师，负责先为用户的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。",
+          "identity": "一位认知建构师，负责先为学习者的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。",
           "inputs": 9,
           "outputs": 8,
           "params": {
@@ -279,8 +279,8 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 20,
-          "constraintCount": 5,
+          "ruleCount": 11,
+          "constraintCount": 2,
           "conditionalRuleCount": 0,
           "phases": [
             "core-path-generated",
@@ -306,7 +306,7 @@
             "state",
             "task"
           ],
-          "identity": "一位阶段任务设计师。",
+          "identity": "一位阶段任务设计师，围绕已确定的单个 milestone 设计一组饱满、可执行但不过度写成教案的 subtasks。",
           "inputs": 12,
           "outputs": 1,
           "params": {
@@ -318,7 +318,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 36,
+          "ruleCount": 17,
           "constraintCount": 1,
           "conditionalRuleCount": 10,
           "phases": [
@@ -394,8 +394,8 @@
           "artifactKind": "extraction",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 12,
-          "constraintCount": 6,
+          "ruleCount": 7,
+          "constraintCount": 1,
           "conditionalRuleCount": 0,
           "phases": [
             "kc-mapped"
@@ -679,8 +679,8 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 15,
-          "ruleCount": 67,
-          "constraintCount": 22,
+          "ruleCount": 59,
+          "constraintCount": 14,
           "conditionalRuleCount": 50,
           "phases": [
             "turn-generated",
@@ -721,7 +721,7 @@
           "interactionMode": "turn",
           "contractFields": 0,
           "ruleCount": 13,
-          "constraintCount": 4,
+          "constraintCount": 5,
           "conditionalRuleCount": 0,
           "phases": [
             "discussion-generated",
@@ -761,7 +761,7 @@
           "artifactKind": "distillation",
           "interactionMode": "batch",
           "contractFields": 0,
-          "ruleCount": 13,
+          "ruleCount": 8,
           "constraintCount": 0,
           "conditionalRuleCount": 0,
           "phases": [
@@ -789,7 +789,7 @@
             "state",
             "dialogue"
           ],
-          "identity": "刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊内容本身，把后台分析留在心里，只把对问题和材料的洞察说出来。",
+          "identity": "刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊问题与材料，把后台分析留在心里，绝不泄露系统字段、审校态或流程管理腔。",
           "inputs": 13,
           "outputs": 4,
           "params": {
@@ -801,9 +801,9 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 14,
-          "constraintCount": 4,
-          "conditionalRuleCount": 0,
+          "ruleCount": 12,
+          "constraintCount": 3,
+          "conditionalRuleCount": 8,
           "phases": [
             "opening-generated"
           ],
@@ -827,7 +827,7 @@
             "evidence",
             "dialogue"
           ],
-          "identity": "课末终检题生成器。一节课准备收束时，基于本课契约的核心知识点、已覆盖/仍缺证据的情况",
+          "identity": "课末终检题生成器。基于本课核心知识点、独立证据缺口与材料/板面口径，生成**一道**新情境独立终检题（exit ticket），用于验证学生脱离提示后的真实迁移…",
           "inputs": 7,
           "outputs": 7,
           "params": {
@@ -839,9 +839,9 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 10,
+          "ruleCount": 5,
           "constraintCount": 2,
-          "conditionalRuleCount": 1,
+          "conditionalRuleCount": 0,
           "phases": [
             "exit-ticket-generated"
           ],
@@ -1467,7 +1467,7 @@
             "state",
             "task"
           ],
-          "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方把模糊想法聊清楚，摸清真实困惑与起点…",
+          "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方厘清目标与起点，信息足够时给出一版体…",
           "inputs": 3,
           "outputs": 8,
           "params": {
@@ -1479,7 +1479,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 11,
-          "ruleCount": 9,
+          "ruleCount": 6,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1677,7 +1677,7 @@
           "interactionMode": "turn",
           "contractFields": 0,
           "ruleCount": 7,
-          "constraintCount": 2,
+          "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
             "simulation-step-completed"
@@ -1860,7 +1860,7 @@
         "state",
         "task"
       ],
-      "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方把模糊想法聊清楚，摸清真实困惑与起点…",
+      "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方厘清目标与起点，信息足够时给出一版体…",
       "inputs": 3,
       "outputs": 8,
       "params": {
@@ -1872,7 +1872,7 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 11,
-      "ruleCount": 9,
+      "ruleCount": 6,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -1906,7 +1906,7 @@
         "state",
         "task"
       ],
-      "identity": "一位认知建构师，负责先为用户的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。",
+      "identity": "一位认知建构师，负责先为学习者的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。",
       "inputs": 9,
       "outputs": 8,
       "params": {
@@ -1918,8 +1918,8 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 20,
-      "constraintCount": 5,
+      "ruleCount": 11,
+      "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [
         "core-path-generated",
@@ -1947,7 +1947,7 @@
         "state",
         "task"
       ],
-      "identity": "一位阶段任务设计师。",
+      "identity": "一位阶段任务设计师，围绕已确定的单个 milestone 设计一组饱满、可执行但不过度写成教案的 subtasks。",
       "inputs": 12,
       "outputs": 1,
       "params": {
@@ -1959,7 +1959,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 36,
+      "ruleCount": 17,
       "constraintCount": 1,
       "conditionalRuleCount": 10,
       "phases": [
@@ -2039,8 +2039,8 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 12,
-      "constraintCount": 6,
+      "ruleCount": 7,
+      "constraintCount": 1,
       "conditionalRuleCount": 0,
       "phases": [
         "kc-mapped"
@@ -2081,8 +2081,8 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 15,
-      "ruleCount": 67,
-      "constraintCount": 22,
+      "ruleCount": 59,
+      "constraintCount": 14,
       "conditionalRuleCount": 50,
       "phases": [
         "turn-generated",
@@ -2125,7 +2125,7 @@
       "interactionMode": "turn",
       "contractFields": 0,
       "ruleCount": 13,
-      "constraintCount": 4,
+      "constraintCount": 5,
       "conditionalRuleCount": 0,
       "phases": [
         "discussion-generated",
@@ -2167,7 +2167,7 @@
       "artifactKind": "distillation",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 13,
+      "ruleCount": 8,
       "constraintCount": 0,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2522,7 +2522,7 @@
       "interactionMode": "turn",
       "contractFields": 0,
       "ruleCount": 7,
-      "constraintCount": 2,
+      "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
         "simulation-step-completed"
@@ -2999,7 +2999,7 @@
         "state",
         "dialogue"
       ],
-      "identity": "刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊内容本身，把后台分析留在心里，只把对问题和材料的洞察说出来。",
+      "identity": "刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊问题与材料，把后台分析留在心里，绝不泄露系统字段、审校态或流程管理腔。",
       "inputs": 13,
       "outputs": 4,
       "params": {
@@ -3011,9 +3011,9 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 14,
-      "constraintCount": 4,
-      "conditionalRuleCount": 0,
+      "ruleCount": 12,
+      "constraintCount": 3,
+      "conditionalRuleCount": 8,
       "phases": [
         "opening-generated"
       ],
@@ -3039,7 +3039,7 @@
         "evidence",
         "dialogue"
       ],
-      "identity": "课末终检题生成器。一节课准备收束时，基于本课契约的核心知识点、已覆盖/仍缺证据的情况",
+      "identity": "课末终检题生成器。基于本课核心知识点、独立证据缺口与材料/板面口径，生成**一道**新情境独立终检题（exit ticket），用于验证学生脱离提示后的真实迁移…",
       "inputs": 7,
       "outputs": 7,
       "params": {
@@ -3051,9 +3051,9 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 10,
+      "ruleCount": 5,
       "constraintCount": 2,
-      "conditionalRuleCount": 1,
+      "conditionalRuleCount": 0,
       "phases": [
         "exit-ticket-generated"
       ],

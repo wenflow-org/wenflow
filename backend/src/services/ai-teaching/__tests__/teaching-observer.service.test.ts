@@ -41,6 +41,7 @@ import {
 } from '../teaching-observer.service';
 import type { TurnObservation, TurnObservationInput } from '../../../skills/teaching-observer';
 import type { SkillExecutionResult } from '../../../skills/protocol';
+import { getRequestContext, requestContextStorage } from '../../../core/request-context';
 
 type ObserveResult = SkillExecutionResult<TurnObservation>;
 type ObserveMock = jest.Mock<Promise<ObserveResult>, [TurnObservationInput]>;
@@ -205,6 +206,42 @@ describe('TurnObserver.enqueue：登记与落库', () => {
   it('入队函数绝不抛：模式开关自己炸了也只返回 skipped', () => {
     const { observer } = buildObserver({ mode: () => { throw new Error('env 读炸了'); } });
     expect(observer.enqueue(params())).toEqual({ status: 'skipped', reason: 'error' });
+  });
+
+  it('脱离父 HTTP 请求的 abortSignal 与 streamRequest，响应关闭后观测仍继续完成', async () => {
+    const controller = new AbortController();
+    let seenAbortSignal: AbortSignal | undefined = controller.signal;
+    let seenStreamRequest: unknown = 'not-checked';
+    let seenTraceId: string | undefined;
+
+    const observe = mockObserve(async () => {
+      await new Promise((r) => setTimeout(r, 15));
+      const ctx = getRequestContext();
+      seenAbortSignal = ctx.abortSignal;
+      seenStreamRequest = ctx.streamRequest;
+      seenTraceId = ctx.traceId;
+      return { success: true, output: { selfAssessmentSignal: 'high' }, duration: 0 };
+    });
+    const { observer, persist } = buildObserver({ observe });
+
+    requestContextStorage.run(
+      {
+        traceId: 'trace-turn-1',
+        userId: 'u-1',
+        abortSignal: controller.signal,
+        streamRequest: { enabled: true },
+      },
+      () => {
+        expect(observer.enqueue(params())).toEqual({ status: 'scheduled' });
+      },
+    );
+    controller.abort(new Error('SSE closed'));
+
+    await observer.flush('sess-1');
+    expect(seenAbortSignal).toBeUndefined();
+    expect(seenStreamRequest).toBeUndefined();
+    expect(seenTraceId).toBe('trace-turn-1');
+    expect(persist).toHaveBeenCalledWith('sess-1', 6, { selfAssessmentSignal: 'high' });
   });
 });
 

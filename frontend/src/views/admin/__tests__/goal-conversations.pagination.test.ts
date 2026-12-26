@@ -595,9 +595,9 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
     expect(w.find('.ds-toggle').exists()).toBe(false);
   });
 
-  /** 2026-12-17：学习业务五页空态统一——卡级 min 空态（图标 + 标题 + 说明 + 出口），
+  /** 2026-12-17：学习业务五页空态统一——卡级 min 空态（图标 + 标题 + 出口，去掉冗余副标题），
    *  无行时不渲染表格/表头与分页器；有行时表格照常。 */
-  it('0 行：列表卡保留卡头 + 统一 min 空态，给来源说明与「查看学习者」出口；不渲染表格与分页器', async () => {
+  it('0 行：列表卡保留卡头 + 统一 min 空态，给「查看学习者」出口；不渲染表格与分页器', async () => {
     listMock.mockResolvedValue({ data: { success: true, data: { conversations: [] } } });
     statsMock.mockResolvedValue({ data: { success: true, data: { total: 0, active: 0, completed: 0, completionRate: '0' } } });
     const w = await mountGoals();
@@ -609,7 +609,7 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
     expect(empty.classes()).toContain('mk-empty--min');
     expect(empty.classes()).not.toContain('mk-empty--compact');
     expect(empty.text()).toContain('暂无目标对话');
-    expect(empty.text()).toContain('学习者在端内发起目标规划后，对话会汇总在这里。');
+    expect(empty.find('.mk-empty__desc').exists()).toBe(false);
     const action = empty.findAll('button').find((b) => b.text() === '查看学习者');
     expect(action).toBeTruthy();
     // 分页器自隐（2026-10-31 三轮评审）：0 条挂「共 0 条 · 第 1 / 1 页」是纯噪音，空态已说明无数据

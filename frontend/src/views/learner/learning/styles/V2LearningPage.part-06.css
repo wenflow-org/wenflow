@@ -348,6 +348,15 @@
   font-size: calc(11.5px * var(--mk-fs-scale));
 }
 .learn .lessonbar__kp b { color: var(--blue-deep); font-size: calc(11.5px * var(--mk-fs-scale)); line-height: 1.2; }
+/* 掌握数之外的第二读数（2026-12-23）：0/2 旁边补「78%」，让「在推进」看得见 */
+.learn .lessonbar__kp-progress {
+  font-style: normal;
+  font-size: calc(10.5px * var(--mk-fs-scale));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  opacity: 0.85;
+}
 .learn .lessonbar__kp .learn__kpbtn-text {
   display: inline;
   font-size: inherit;

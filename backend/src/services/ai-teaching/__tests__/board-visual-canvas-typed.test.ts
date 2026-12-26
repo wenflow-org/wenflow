@@ -173,13 +173,20 @@ describe('D1 prompt 契约：visual-canvas 模式要求 typed knowledgeCanvas', 
     expect(checked.canvas.axisPoints?.axes).toHaveLength(1);
   });
 
-  it('service 实际发给模型的 systemPromptOverride 来自 visual-canvas 段（含 typed 契约），不是整份默认文档', async () => {
+  it('service 通过 prepareSystemPrompt 从 ACTIVE/A-B 模板提取 visual-canvas 段（含 typed 契约），不再硬覆写绕过 DB 变体', async () => {
     mockCallPrompt.mockResolvedValueOnce({ success: true, output: typedOutput(axisCanvas()) });
     await designVisualCanvasBoard(makeRequest(), { sessionId: 'sess-1' });
+    const spec = mockCallPrompt.mock.calls[0][0] as {
+      defaultSystemPrompt?: string;
+      prepareSystemPrompt?: (p: string) => string;
+    };
     const options = mockCallPrompt.mock.calls[0][2] as { systemPromptOverride?: string };
-    expect(options.systemPromptOverride).toContain('knowledgeCanvas');
-    expect(options.systemPromptOverride).toContain('knowledge-canvas/v1');
-    expect(options.systemPromptOverride).not.toContain('mode:visual-canvas');
+    expect(options.systemPromptOverride).toBeUndefined();
+    expect(typeof spec.prepareSystemPrompt).toBe('function');
+    const prepared = spec.prepareSystemPrompt!(spec.defaultSystemPrompt || '');
+    expect(prepared).toContain('knowledgeCanvas');
+    expect(prepared).toContain('knowledge-canvas/v1');
+    expect(prepared).not.toContain('mode:visual-canvas');
   });
 });
 
@@ -273,7 +280,9 @@ describe('D1 生成：typed -> 确定性 svg/facts（正常路径）', () => {
     expect(facts.layers.misconception).toBe(true);
     const html = String(res.figure.spec.html ?? '');
     expect(html).toContain('努力一定成功');
-    expect(html).toContain('误解 mis-1');
+    // 2026-12-24：带标签的误解节点上学员面；无标签的孤儿误解记账项（mis-1）只留在 facts，不进板书文本
+    expect(html).not.toContain('误解 mis-1');
+    expect(html).not.toContain('mis-1');
     expect(html).not.toContain('模型 html');
     expect(mockCallPrompt).toHaveBeenCalledTimes(1);
   });

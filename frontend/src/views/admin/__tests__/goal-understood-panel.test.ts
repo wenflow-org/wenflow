@@ -67,7 +67,7 @@ describe('GoalUnderstoodPanel（管理台右栏只读）', () => {
     const w = mount(GoalUnderstoodPanel, {
       props: { summary: { ...summary, stageLabel: '路径已创建' } },
     })
-    expect(w.find('.cp-goal-understood__title').text()).toBe('C 端已了解的情况')
+    expect(w.find('.cp-goal-understood__title').text()).toBe('已收集情况')
     expect(w.find('.cp-goal-understood__count').text().replace(/\s+/g, '')).toBe('5/7')
     expect(w.find('.cp-goal-understood__stage').text()).toBe('路径已创建')
     expect(w.findAll('.up-field--done .up-field__label').map((n) => n.text())).toEqual(['想解决的问题', '背景经验', '过往卡点', '可用时间', '成功标准'])
