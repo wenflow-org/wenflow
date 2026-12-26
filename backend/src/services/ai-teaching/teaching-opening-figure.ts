@@ -8,6 +8,7 @@
  */
 import type { TeachingOpening } from './AITeachingCoordinator';
 import type { TeachingScenarioContext } from './teaching-context-types';
+import { sanitizeOpeningFigureAgainstSpoilers } from './answer-leak-guard';
 
 const SEGMENT_HEADER_RE = /^([（(]?\s*(?:(?:片段|材料|案例|观点|立场|方案|示例|记录|情境|情景|样本|时期|阶段|项目|版本|说法|主张|部分)\s*)?([A-Fa-fＡ-Ｆ]|[一二三四五六七八九十]))\s*(?:[)）组段]|[：:.、)）])\s*(.*)$/;
 const MAX_LABEL = 18;
@@ -93,9 +94,17 @@ export function buildOpeningMaterialFigure(material: string): NonNullable<Teachi
   };
 }
 
-/** 开场出参收口：已有（经白名单归一化的）figure 直接保留，否则对 A/B/C 材料补确定性 state-strip。 */
+/** 开场出参收口：已有（经白名单归一化的）figure 过防剧透清洗后保留，否则对 A/B/C 材料补确定性 state-strip。 */
 export function ensureOpeningFigure(opening: TeachingOpening, context: TeachingScenarioContext): TeachingOpening {
-  if (opening.figure) return opening;
+  if (opening.figure) {
+    const cleaned = sanitizeOpeningFigureAgainstSpoilers(
+      opening.figure as { caption?: string | null; spec?: Record<string, unknown> },
+      { openingMode: opening.mode },
+    );
+    return cleaned.sanitized.length > 0
+      ? { ...opening, figure: cleaned.figure as TeachingOpening['figure'] }
+      : opening;
+  }
   const material = String(opening.material?.text || context.taskMaterialPayload || '');
   const figure = buildOpeningMaterialFigure(material);
   return figure ? { ...opening, figure } : opening;

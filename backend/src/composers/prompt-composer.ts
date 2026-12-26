@@ -340,7 +340,10 @@ export async function callPrompt<TInput, TOutput>(
     ? spec.streamJsonField.trim()
     : null;
   const isJsonFieldStreaming = promptContract.output.media === 'json' && Boolean(streamJsonField);
+  const deferReplyStream = typeof spec.shouldDeferReplyStream === 'function'
+    && spec.shouldDeferReplyStream(input) === true;
   const streamDeltaEligible = streamRequested
+    && !deferReplyStream
     && typeof streamOnStream === 'function'
     && (context.stream === true || streamRequest?.enabled === true)
     && streamRequest?.consumed !== true

@@ -9,6 +9,7 @@ import { normalizeForKeywordMatch } from './checkpoint-shared';
 import { deriveTeachingRuntimeSignals, withTimeoutSignal } from './teaching-classroom-flow';
 import { buildDeterministicOpening, ensureOpeningActionLine, ensureOpeningLearnerWording, ensureOpeningMaterialGrounding, ensureOpeningSampleHonesty, ensureOpeningTaskMaterial, OPENING_GENERATION_TIMEOUT_MS } from './teaching-session-views';
 import { ensureOpeningFigure } from './teaching-opening-figure';
+import { auditExitTicketItemLeak } from './answer-leak-guard';
 import { figureKindCap } from './teaching-visual.service';
 import { teachingSessionRepository } from './TeachingSessionRepository';
 import { AI_TEACHING_AGENT_ID, appendTimestamp } from './teaching-turn-shared';
@@ -519,40 +520,74 @@ export async function generateExitTicketForLesson(input: {
     hasIndependentEvidence: independentNames.has(kc.name.trim()),
   }));
   try {
-    const result = await executeSkill(definition, {
-      subject: input.subject,
-      topic: input.topic,
-      taskTitle: input.taskTitle,
-      ...(input.taskMaterial ? { taskMaterial: input.taskMaterial } : {}),
-      ...(input.lessonSchema ? { lessonSchema: input.lessonSchema } : {}),
-      coreKcs,
-      ...(input.avoidQuestions?.length
-        ? { avoidQuestions: input.avoidQuestions.slice(-12).map((item) => String(item).slice(0, 240)) }
-        : {}),
-    }) as {
-      success?: boolean;
-      error?: string | { message?: string } | null;
-      output?: unknown;
-    } | null | undefined;
-    if (result?.success === false) {
-      throw new Error(typeof result.error === 'string' ? result.error : result.error?.message || 'EXIT_TICKET_FAILED');
+    let avoidList = Array.isArray(input.avoidQuestions)
+      ? input.avoidQuestions.slice(-12).map((item) => String(item).slice(0, 240))
+      : [];
+    // 防泄题 Phase 2：终检题确定性同构/自泄核查——首次撞课内原题或题干自泄时，
+    // 把撞题面追加进 avoidQuestions 自动重试一次；仍撞题则 fail-open 返回 null，不发失效考题。
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await executeSkill(definition, {
+        subject: input.subject,
+        topic: input.topic,
+        taskTitle: input.taskTitle,
+        ...(input.taskMaterial ? { taskMaterial: input.taskMaterial } : {}),
+        ...(input.lessonSchema ? { lessonSchema: input.lessonSchema } : {}),
+        coreKcs,
+        ...(avoidList.length ? { avoidQuestions: avoidList } : {}),
+      }) as {
+        success?: boolean;
+        error?: string | { message?: string } | null;
+        output?: unknown;
+      } | null | undefined;
+      if (result?.success === false) {
+        throw new Error(typeof result.error === 'string' ? result.error : result.error?.message || 'EXIT_TICKET_FAILED');
+      }
+      const out = result?.output ?? result;
+      const question = parseAssessmentQuestion(out);
+      const outRecord = out !== null && typeof out === 'object' ? out as { conceptName?: unknown; hint?: unknown } : null;
+      // 与证据匹配同口径（matchKc 的归一/包含兜底）：模型把 KC 名写长或写短不再整题丢弃。
+      const conceptName = matchKc(input.contract, outRecord?.conceptName)?.name;
+      if (!question || !conceptName) return null;
+
+      const leakAudit = auditExitTicketItemLeak({
+        question: question.question,
+        hint: typeof outRecord?.hint === 'string' ? outRecord.hint : null,
+        avoidQuestions: avoidList,
+      });
+      if (leakAudit.leaked) {
+        logger.warn('[AITeaching] 课末终检题命中防泄题闸（同构/题干自泄）', {
+          attempt: attempt + 1,
+          kind: leakAudit.kind,
+          similarity: leakAudit.similarity ?? null,
+          detail: leakAudit.detail,
+        });
+        if (attempt === 0) {
+          avoidList = [...avoidList.slice(-11), question.question.slice(0, 240)];
+          continue;
+        }
+        recordDegradation({
+          source: 'ai-teaching/teaching-exit-ticket',
+          faultCategory: 'MODEL_ANSWER_LEAK',
+          severity: 'P2_DEGRADED',
+          impactedDimensions: ['exitTicket.itemValidity'],
+          mitigationApplied: 'drop-isomorphic-or-leaked-exit-ticket',
+          rootCauseMessage: `${leakAudit.kind}: ${leakAudit.detail || ''}`.slice(0, 200),
+        });
+        return null;
+      }
+
+      return {
+        id: `et_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        ...question,
+        conceptName,
+        askedAt: new Date().toISOString(),
+        status: 'pending',
+        // P0-5：每道终检都是新题，单题作答次数从 1 起；本课第几道新题用 sequence 另记。
+        attempts: 1,
+        sequence: Math.max(1, input.attempts + 1),
+      };
     }
-    const out = result?.output ?? result;
-    const question = parseAssessmentQuestion(out);
-    const outRecord = out !== null && typeof out === 'object' ? out as { conceptName?: unknown } : null;
-    // 与证据匹配同口径（matchKc 的归一/包含兜底）：模型把 KC 名写长或写短不再整题丢弃。
-    const conceptName = matchKc(input.contract, outRecord?.conceptName)?.name;
-    if (!question || !conceptName) return null;
-    return {
-      id: `et_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      ...question,
-      conceptName,
-      askedAt: new Date().toISOString(),
-      status: 'pending',
-      // P0-5：每道终检都是新题，单题作答次数从 1 起；本课第几道新题用 sequence 另记。
-      attempts: 1,
-      sequence: Math.max(1, input.attempts + 1),
-    };
+    return null;
   } catch (error) {
     logger.warn('[AITeaching] 课末终检题生成失败（fail-open，不阻断收束）', {
       error: error instanceof Error ? error.message : String(error),

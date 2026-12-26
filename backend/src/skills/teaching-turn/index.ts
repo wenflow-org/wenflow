@@ -11,6 +11,7 @@ import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
 import { assessRecentRepetitionFromMessages } from '../../services/ai-teaching/teaching-repetition-guard';
+import { shouldDeferTeachingReplyStream } from '../../services/ai-teaching/answer-leak-guard';
 import {
   evaluateBoardReferences,
   type KnowledgeCanvasBoardFacts,
@@ -838,8 +839,10 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   prepareSystemPrompt: (systemPrompt) => splitConditionalRules(systemPrompt).stable,
   // 历史外移为真 message（前缀缓存修正，2026-09-25；实验依据见 buildTeachingTurnMessages）
   buildMessages: (args) => buildTeachingTurnMessages(args),
-  // JSON 顶层 reply 已在首位：实时流式透传正文，不等待 analysis/knowledge/control 全部吐完
+  // JSON 顶层 reply 已在首位：常规讲解轮实时流式透传正文；高泄答案风险轮（判错重答未共享答案键 /
+  // 本轮出题）延后至后置防泄硬闸过检后由 emitEarlyReplyDelta 释放，杜绝流式先闪答案再撤回。
   streamJsonField: 'reply',
+  shouldDeferReplyStream: (input) => shouldDeferTeachingReplyStream(input),
   normalizeOutput: (parsed, input) => normalizeOutput(parsed as unknown as Record<string, unknown>, input),
   // Q9 契约漂移容错 + reply 软降级桥接：
   // 1) 把平铺的 knowledge 子字段收敛回 knowledge 对象；

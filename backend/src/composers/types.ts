@@ -214,4 +214,9 @@ export interface PromptCallSpec<TInput, TOutput> {
    * 不等待整包 JSON（含所有后台隐藏字段）生成完毕。不改变提示词与 KV 缓存前缀。
    */
   streamJsonField?: string;
+  /**
+   * 按输入条件延后客户端 delta 透传（上游仍走 SSE 流式，仅跳过边收边发；
+   * 用于高泄答案风险回合，待后置防泄硬闸校验通过后再由 emitEarlyReplyDelta 释放）。
+   */
+  shouldDeferReplyStream?: (input: TInput) => boolean;
 }

@@ -20,10 +20,13 @@ jest.mock('../../../utils/logger', () => ({
 }));
 
 import {
+  auditExitTicketItemLeak,
   auditVisualCanvasAgainstLeaks,
   buildBoardWithheldContext,
   collectPersistentBoardVisibleText,
   extractTrailingOpenQuestion,
+  sanitizeOpeningFigureAgainstSpoilers,
+  shouldDeferTeachingReplyStream,
 } from '../answer-leak-guard';
 import { designVisualCanvasBoard } from '../teaching-board-design.service';
 import { stripUngroundedAnswerClaims } from '../checkpoint-feedback-guard';
@@ -270,5 +273,90 @@ describe('Phase 1-B：判错重答轮非字母泄题守卫与常驻白板扫描'
       [text],
     );
     expect(recall.recall).toBe(true);
+  });
+});
+
+describe('Phase 2：高危轮流式控流 + 开场防剧透 + 防泄题（终检同构/自泄）', () => {
+  it('shouldDeferTeachingReplyStream：常规讲解轮不延后；判错重答未共享答案键与出题轮延后流式', () => {
+    // 常规讲解轮：实时流式透传，首字零回退
+    expect(shouldDeferTeachingReplyStream({ controls: { emitCheckpoint: false } })).toBe(false);
+    // 答对轮（已共享答案键）：不延后
+    expect(shouldDeferTeachingReplyStream({
+      controls: { emitCheckpoint: false, checkpointVerdict: { passed: true, correctAnswer: 'A. 选项' } },
+    })).toBe(false);
+    // 判错重答次数用完（已共享答案键）：不延后
+    expect(shouldDeferTeachingReplyStream({
+      controls: { emitCheckpoint: false, checkpointVerdict: { passed: false, correctAnswer: 'A. 选项' } },
+    })).toBe(false);
+    // 判错重答且未共享答案键：必须延后过防泄硬闸
+    expect(shouldDeferTeachingReplyStream({
+      controls: { emitCheckpoint: false, checkpointVerdict: { passed: false, correctAnswer: null } },
+    })).toBe(true);
+    // 终检判错重答且未共享答案键：延后
+    expect(shouldDeferTeachingReplyStream({
+      controls: { emitCheckpoint: false, exitTicketVerdict: { passed: false, correctAnswer: null } },
+    })).toBe(true);
+    // 本轮出题轮：延后
+    expect(shouldDeferTeachingReplyStream({
+      controls: { emitCheckpoint: true },
+    })).toBe(true);
+  });
+
+  it('sanitizeOpeningFigureAgainstSpoilers：清洗 note/caption/title 显式剧透，保留中性原话图', () => {
+    const spoiled = {
+      kind: 'state-strip',
+      caption: '正确答案是片段B接不下去',
+      spec: {
+        title: '答案是：片段B冷场',
+        frames: [{ label: '片段A', items: ['乙：哦，好吃吗？'] }],
+        note: '结论是片段B因为转到自己减肥导致断链。',
+      },
+    };
+    const cleaned = sanitizeOpeningFigureAgainstSpoilers(spoiled, { openingMode: 'predict' });
+    expect(cleaned.sanitized).toHaveLength(3);
+    expect(cleaned.figure.caption).toBeNull();
+    expect(cleaned.figure.spec.title).toBe('材料对比速览');
+    expect(cleaned.figure.spec.note).toBe('只摆材料原话，结论留给你判断。');
+
+    const neutral = {
+      kind: 'state-strip',
+      caption: null,
+      spec: {
+        title: '三段闲聊：同一开场，三种接法',
+        frames: [{ label: '片段A', items: ['乙：哦，好吃吗？'] }],
+        note: '只列材料原话，哪一段接不下去留给你判断。',
+      },
+    };
+    const untouched = sanitizeOpeningFigureAgainstSpoilers(neutral, { openingMode: 'example-first' });
+    expect(untouched.sanitized).toEqual([]);
+    expect(untouched.figure).toBe(neutral);
+  });
+
+  it('auditExitTicketItemLeak：拦截课内原题复用/高同构题面与题干自泄，放行真正新情境题', () => {
+    const avoid = [
+      '表 orders 建有联合索引 (user_id, status, created_at)，SELECT * FROM orders WHERE user_id = 101 AND YEAR(created_at) = 2026 为什么无法用上 created_at 索引？',
+    ];
+    // 1) 几乎照抄原题（只改个数字 101 -> 202）→ 命中同构泄题
+    const nearDup = auditExitTicketItemLeak({
+      question: '表 orders 建有联合索引 (user_id, status, created_at)，SELECT * FROM orders WHERE user_id = 202 AND YEAR(created_at) = 2026 为什么无法用上 created_at 索引？',
+      avoidQuestions: avoid,
+    });
+    expect(nearDup.leaked).toBe(true);
+    expect(nearDup.kind).toBe('isomorphic-question');
+
+    // 2) 题干自泄答案字母
+    const selfLeak = auditExitTicketItemLeak({
+      question: '下面哪条 SQL 会导致索引失效？（提示：正确答案是 B）',
+      avoidQuestions: avoid,
+    });
+    expect(selfLeak.leaked).toBe(true);
+    expect(selfLeak.kind).toBe('stem-self-leak');
+
+    // 3) 真正换新表与新情境 → 放行
+    const novel = auditExitTicketItemLeak({
+      question: '表 payments 建有联合索引 (merchant_id, pay_time)，查询 WHERE merchant_id = 88 AND DATE(pay_time) = "2026-05-01" 时，按三步排查口径哪一步会卡住？',
+      avoidQuestions: avoid,
+    });
+    expect(novel.leaked).toBe(false);
   });
 });

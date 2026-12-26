@@ -231,3 +231,162 @@ export function collectPersistentBoardVisibleText(board: BoardState | unknown): 
   }
   return parts.join('\n');
 }
+
+// ==================== Phase 2：流式控流 + 开场图防剧透 + 防泄题（同构/题干自泄） ====================
+
+/**
+ * 判断本轮是否为「高泄答案风险回合」：
+ * - 判错重答轮且未共享答案键（checkpointVerdict / exitTicketVerdict）：必须先过防泄答案守卫再发给学生；
+ * - 同轮出题轮（emitCheckpoint === true）：防止流式先透出答案后再落检查点卡片。
+ * 常规讲解/对话轮返回 false，保持实时 token 级流式体验零回退。
+ */
+export function shouldDeferTeachingReplyStream(input: {
+  controls?: {
+    emitCheckpoint?: boolean;
+    checkpointVerdict?: { passed?: boolean; correctAnswer?: string | null } | null;
+    exitTicketVerdict?: { passed?: boolean; correctAnswer?: string | null } | null;
+  } | null;
+} | null | undefined): boolean {
+  const c = input?.controls;
+  if (!c) return false;
+  if (c.checkpointVerdict && c.checkpointVerdict.passed === false && !c.checkpointVerdict.correctAnswer) {
+    return true;
+  }
+  if (c.exitTicketVerdict && c.exitTicketVerdict.passed === false && !c.exitTicketVerdict.correctAnswer) {
+    return true;
+  }
+  if (c.emitCheckpoint === true) {
+    return true;
+  }
+  return false;
+}
+
+const OPENING_FIGURE_SPOILER_RE =
+  /(?:正确答案|标准答案|答案是|结论是|原因[:：]|错在[:：]|错误在于|所以(?:应|该)?选|应该?选|接不下去的是|断掉的是|正确选项)/;
+
+/**
+ * 开场可视化抓手防剧透清洗（Phase 2）：
+ * 保留合法材料原话图，只清洗 note/caption/title 里的显式结论/剧透语；不修改入参。
+ */
+export function sanitizeOpeningFigureAgainstSpoilers<
+  T extends { caption?: string | null; spec?: Record<string, unknown> },
+>(
+  figure: T,
+  options: { openingMode?: string | null } = {},
+): { figure: T; sanitized: string[] } {
+  if (!figure || typeof figure !== 'object') return { figure, sanitized: [] };
+  const sanitized: string[] = [];
+  let nextCaption = figure.caption;
+  if (typeof nextCaption === 'string' && OPENING_FIGURE_SPOILER_RE.test(nextCaption)) {
+    sanitized.push(`caption:${nextCaption.slice(0, 40)}`);
+    nextCaption = null;
+  }
+  const rawSpec = figure.spec && typeof figure.spec === 'object' ? figure.spec : null;
+  if (!rawSpec) {
+    return sanitized.length
+      ? { figure: { ...figure, caption: nextCaption }, sanitized }
+      : { figure, sanitized };
+  }
+  const nextSpec: Record<string, unknown> = { ...rawSpec };
+  if (typeof nextSpec.note === 'string' && OPENING_FIGURE_SPOILER_RE.test(nextSpec.note)) {
+    sanitized.push(`spec.note:${nextSpec.note.slice(0, 40)}`);
+    nextSpec.note = '只摆材料原话，结论留给你判断。';
+  }
+  if (
+    typeof nextSpec.title === 'string'
+    && (OPENING_FIGURE_SPOILER_RE.test(nextSpec.title)
+      || (options.openingMode === 'predict' && /(?:为什么错|错因|正解)/.test(nextSpec.title)))
+  ) {
+    sanitized.push(`spec.title:${nextSpec.title.slice(0, 40)}`);
+    nextSpec.title = '材料对比速览';
+  }
+  if (sanitized.length === 0) return { figure, sanitized };
+  return {
+    figure: { ...figure, caption: nextCaption, spec: nextSpec },
+    sanitized,
+  };
+}
+
+function charBigrams(text: string): Map<string, number> {
+  const map = new Map<string, number>();
+  for (let i = 0; i < text.length - 1; i += 1) {
+    const bg = text.slice(i, i + 2);
+    map.set(bg, (map.get(bg) || 0) + 1);
+  }
+  return map;
+}
+
+function bigramDiceSimilarity(a: string, b: string): number {
+  if (a.length < 2 || b.length < 2) return 0;
+  const mapA = charBigrams(a);
+  const mapB = charBigrams(b);
+  let intersection = 0;
+  for (const [bg, cntA] of mapA.entries()) {
+    const cntB = mapB.get(bg) || 0;
+    if (cntB > 0) intersection += Math.min(cntA, cntB);
+  }
+  return (2 * intersection) / ((a.length - 1) + (b.length - 1));
+}
+
+export interface ExitTicketItemLeakResult {
+  leaked: boolean;
+  kind: 'isomorphic-question' | 'stem-self-leak' | null;
+  similarity?: number;
+  matchedQuestion?: string;
+  detail?: string;
+}
+
+const STEM_ANSWER_SELF_LEAK_RE =
+  /(?:正确答案(?:是|为)?|答案(?:是|为)?|正确选项(?:是|为)?)\s*[:：]?\s*(?:选项\s*)?[A-D](?![A-Za-z])/;
+
+/**
+ * 防「泄题（考题复用/同构）」与题干自泄检测（Phase 2 · 终检题 / 独立迁移题出口闸）：
+ * 1) 题干或 hint 中直接写出「正确答案是 A/B/C/D」→ stem-self-leak；
+ * 2) 题干与 avoidQuestions 中任一课内原题高度重合（归一化包含或字符二元组 Dice ≥ 0.62）→ isomorphic-question。
+ */
+export function auditExitTicketItemLeak(params: {
+  question: string;
+  hint?: string | null;
+  avoidQuestions?: readonly string[];
+}): ExitTicketItemLeakResult {
+  const rawQuestion = String(params.question ?? '').trim();
+  const rawHint = String(params.hint ?? '').trim();
+  if (STEM_ANSWER_SELF_LEAK_RE.test(rawQuestion) || STEM_ANSWER_SELF_LEAK_RE.test(rawHint)) {
+    return {
+      leaked: true,
+      kind: 'stem-self-leak',
+      detail: '题干或提示直接暴露了正确选项字母',
+    };
+  }
+
+  const normQ = normalizeForKeywordMatch(rawQuestion);
+  if (normQ.length < 12) return { leaked: false, kind: null };
+
+  const avoids = Array.isArray(params.avoidQuestions) ? params.avoidQuestions : [];
+  for (const rawAvoid of avoids) {
+    const normAvoid = normalizeForKeywordMatch(rawAvoid);
+    if (normAvoid.length < 12) continue;
+    const shorter = Math.min(normQ.length, normAvoid.length);
+    if (shorter >= 18 && (normQ.includes(normAvoid) || normAvoid.includes(normQ))) {
+      return {
+        leaked: true,
+        kind: 'isomorphic-question',
+        similarity: 1,
+        matchedQuestion: String(rawAvoid).slice(0, 120),
+        detail: '终检题干直接复用了课内已出题面',
+      };
+    }
+    const sim = bigramDiceSimilarity(normQ, normAvoid);
+    if (sim >= 0.62) {
+      return {
+        leaked: true,
+        kind: 'isomorphic-question',
+        similarity: Number(sim.toFixed(3)),
+        matchedQuestion: String(rawAvoid).slice(0, 120),
+        detail: `终检题干与课内原题相似度过高（Dice=${sim.toFixed(2)}）`,
+      };
+    }
+  }
+  return { leaked: false, kind: null };
+}
+
