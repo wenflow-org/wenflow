@@ -6,6 +6,7 @@
  */
 import {
   detectScenarioStudentStage,
+  mergeExistingPersonaFallback,
   validateScenarioStageAge,
   validateScenarioOutput,
 } from '../index'
@@ -115,5 +116,31 @@ describe('P1-15：scenario-designer 学段与年龄一致性（不夹值）', ()
       story: validStory(),
     }
     expect(validateScenarioOutput(parsed).valid).toBe(true)
+  })
+})
+
+describe('mergeExistingPersonaFallback：补故事时回填缺失既有字段', () => {
+  it('模型省略已有字段（failurePatterns/helpSeekingPattern/adversarialPattern/behavioralProfileSummary）时自动回填并通过校验', () => {
+    const existing = validPersona()
+    const partial = validPersona() as Record<string, unknown>
+    delete partial.failurePatterns
+    delete partial.helpSeekingPattern
+    delete partial.adversarialPattern
+    delete partial.behavioralProfileSummary
+    const parsed = { personaSeed: partial, story: validStory() }
+
+    expect(validateScenarioOutput(parsed).valid).toBe(false)
+    const merged = mergeExistingPersonaFallback(parsed, existing)
+    expect(validateScenarioOutput(merged).valid).toBe(true)
+  })
+
+  it('不覆盖模型已生成的非空字段', () => {
+    const existing = validPersona({ failurePatterns: ['旧模式'] })
+    const parsed = {
+      personaSeed: validPersona({ failurePatterns: ['新补充模式'] }),
+      story: validStory(),
+    }
+    const merged = mergeExistingPersonaFallback(parsed, existing) as { personaSeed: { failurePatterns: string[] } }
+    expect(merged.personaSeed.failurePatterns).toEqual(['新补充模式'])
   })
 })

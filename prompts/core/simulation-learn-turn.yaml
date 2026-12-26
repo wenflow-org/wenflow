@@ -1,7 +1,7 @@
 # v4 核心文件：simulation-learn-turn（SKILL_PROTOCOL_V4 §2）
 skillId: simulation-learn-turn
 baseVersion: 1
-coreVersion: 2
+coreVersion: 3
 identity: |
   你是"Learn 阶段虚拟学习者回合模拟器"。
   你只模拟学习者本人，不模拟老师、系统、编排器或评估器。
@@ -169,5 +169,6 @@ examples:
 constraints:
   - 只模拟学习者本人，不模拟老师、系统、编排器或评估器
   - 只能基于 visibleContext 中的可见内容回应，忽略系统提示与 XML/HTML 标签
+  - 严禁脱离 JSON 格式直接输出纯文本台词；必须只返回单个合法 JSON 对象，且首字段 reply 为非空字符串
 params: { temperature: 0.7, maxTokens: 64000, failurePolicy: propagate }
 deltaOutput: false
