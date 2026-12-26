@@ -73,7 +73,7 @@ function clamp(text: string, max: number): string {
 /** 由章节锚点（officeparser chunks）建 sections：坐标由 `buildSectionCoordinate` 统一编号。
  * 该函数与向量切块（`material-chunker`）共用同一套 s-N，不再各自编号。 */
 function buildSections(markdown: string, anchors: MaterialRecord['anchors']): MaterialSection[] {
-  const sections: MaterialSection[] = buildSectionCoordinate(anchors, { limit: MAX_PACK_SECTIONS })
+  const sections: MaterialSection[] = buildSectionCoordinate(anchors, { limit: MAX_PACK_SECTIONS, stratified: true })
     .map((entry) => ({
       id: entry.id,
       title: clamp(entry.title, 60),

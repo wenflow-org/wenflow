@@ -313,6 +313,9 @@ const BOILERPLATE_LINE_RES: RegExp[] = [
 /** 明确是样板的关键词（出现在行内即判样板：联系方式、关注引导、备案号）。 */
 const BOILERPLATE_KEYWORD_RE = /(公众号|客服微信|扫码关注|长按识别|版权所有|all rights reserved|京ICP备|沪ICP备|粤ICP备|公网安备|换绑)/i;
 
+/** 目录行（含全角空格/点线连页码，如 `（一）身心状况   4`）：不得进入正文要点或引文。 */
+const PROSE_TOC_LINE_RE = /(?:\.{3,}|…{2,}|·{3,}|[\s\u3000]{3,})\s*\d{1,4}\s*$/;
+
 /**
  * 是否是「像正文」的一行：剥掉链接/图片/URL 与 markdown 记号后，仍要有足够文字。
  *
@@ -329,6 +332,7 @@ export function isProseTextLine(line: string): boolean {
   if (bare.startsWith('![')) return false;
   if (BOILERPLATE_LINE_RES.some((re) => re.test(bare))) return false;
   if (BOILERPLATE_KEYWORD_RE.test(bare)) return false;
+  if (PROSE_TOC_LINE_RE.test(bare)) return false;
   // 关键：**链接文字不计入正文长度**。导航行常是「当前位置：[首页](/)」这种形态，
   // 若把链接文字算进去就会被误判成正文；正文只算链接/图片/URL 之外的部分。
   const outsideLinks = bare
@@ -346,9 +350,21 @@ const CJK_CHAR_END_RE = /[\u4e00-\u9fff]$/;
 const CJK_CHAR_START_RE = /^[\u4e00-\u9fff]/;
 const HEADING_OR_LIST_START_RE = /^(?:#{1,6}\s|[-*+•·]\s|\d+[.、)）]\s*|第[一二三四五六七八九十百零〇\d]+[篇章节讲]|[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])/;
 
+function stripPdfControlChars(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if ((code <= 0x08) || code === 0x0b || code === 0x0c || (code >= 0x0e && code <= 0x1f) || code === 0x7f) {
+      continue;
+    }
+    out += text[i];
+  }
+  return out;
+}
+
 /**
  * 轻量 PDF 抽取正文清洗（2026-12-26）：
- * 1) 剥离每页重复出现的页眉/页脚（短行 ≤60 字且重复 ≥4 次）与孤立页码行；
+ * 1) 剥离控制字符与每页重复出现的页眉/页脚（短行 ≤60 字且重复 ≥4 次）与孤立页码行；
  * 2) 修复中文句中硬断行（前一行以汉字结尾且非短标题、下一行以汉字开头且非标题/列表），
  *    避免截断词句破坏语义分块与逐字引文。
  */
@@ -357,7 +373,7 @@ export function cleanPdfExtractedMarkdown(markdown: string): {
   strippedLines: number;
   joinedBreaks: number;
 } {
-  const source = String(markdown || '').replace(/\r\n?/g, '\n');
+  const source = stripPdfControlChars(String(markdown || '').replace(/\r\n?/g, '\n'));
   if (!source.trim()) return { text: source, strippedLines: 0, joinedBreaks: 0 };
 
   const lines = source.split('\n');

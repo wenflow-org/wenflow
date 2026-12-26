@@ -36,8 +36,8 @@ const TITLE_WORDS = new Set([
   '后记', '跋', '致谢', '索引', '作者简介', '内容简介',
 ]);
 
-/** 目录行：以省略号/点线连页码，或行尾是纯页码。 */
-const TOC_LINE_RE = /(\.{3,}|…{2,}|·{3,})|[\s.·．]{2,}\d{1,4}\s*$/;
+/** 目录行：以省略号/点线或连续全角/半角空格连页码，或行尾是纯页码。 */
+const TOC_LINE_RE = /(\.{3,}|…{2,}|·{3,})|[\s\u3000.·．]{2,}\d{1,4}\s*$/;
 /**
  * 章节编号与页码**连写**的目录行（一、健康3 / （一）身心状况3 / 1.2 目标14）。
  * 2026-12-21 R10：真实《指南》网页/PDF 文本里目录条目没有点线，旧 TOC_LINE_RE 认不出，
@@ -60,7 +60,7 @@ export interface WebStructureNormalization {
 
 /** 该行是否是「可补成标题」的行；返回层级，null = 不是。 */
 function headingLevelOf(rawLine: string): number | null {
-  const line = String(rawLine || '').trim();
+  const line = String(rawLine || '').trim().replace(/\u3000+/g, ' ');
   if (line.length < 2 || line.length > 40) return null;
   if (ATX_RE.test(line) || BULLET_RE.test(line)) return null;
   if (PAGE_NO_RE.test(line) || URL_ONLY_RE.test(line) || TOC_LINE_RE.test(line)) return null;
@@ -70,7 +70,11 @@ function headingLevelOf(rawLine: string): number | null {
   const compact = line.replace(/\s+/g, '');
   if (TITLE_WORDS.has(compact)) return 2;
   for (const { re, level } of STRUCTURE_PATTERNS) {
-    if (re.test(line)) return level;
+    if (re.test(line)) {
+      // 「一、为深入贯彻《国家中长期教育改革和发展规划纲要」这类长序言段落首句（无标点截断）不是章节标题
+      if (level >= 4 && line.length > 22) return null;
+      return level;
+    }
   }
   if (line.length <= NUMBERED_SECTION_MAX_CHARS && NUMBERED_SECTION_RE.test(line)) return 5;
   return null;

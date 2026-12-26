@@ -194,14 +194,16 @@ const SOURCE_TIER_RANK: Record<SourceTier, number> = {
 /** 官方（政府/监管部门）域名后缀 */
 const OFFICIAL_SUFFIXES = ['.gov', '.gov.cn', '.gov.uk', '.gov.au', '.gov.hk', '.gov.tw', '.go.jp'];
 /** 标准机构 */
-const STANDARD_DOMAINS = ['iso.org', 'iec.ch', 'ieee.org', 'w3.org', 'ietf.org', 'open-std.org', 'sac.gov.cn'];
+const STANDARD_DOMAINS = ['iso.org', 'iec.ch', 'ieee.org', 'w3.org', 'ietf.org', 'rfc-editor.org', 'open-std.org', 'sac.gov.cn'];
 /** 教材/高校域名后缀 */
 const TEXTBOOK_SUFFIXES = ['.edu', '.edu.cn', '.ac.cn', '.ac.uk', '.edu.hk', '.edu.tw'];
-/** 权威机构/期刊 */
+/** 权威机构/期刊/官方文档 */
 const AUTHORITY_DOMAINS = [
-  'who.int', 'unicef.org', 'unesco.org', 'oecd.org', 'worldbank.org', 'un.org',
+  'who.int', 'unicef.org', 'unicef.cn', 'unesco.org', 'oecd.org', 'worldbank.org', 'un.org',
   'nature.com', 'science.org', 'sciencedirect.com', 'springer.com', 'arxiv.org',
   'acm.org', 'pubmed.ncbi.nlm.nih.gov', 'moe.gov.cn', 'nhc.gov.cn',
+  'developer.mozilla.org', 'mozilla.org', 'python.org', 'nodejs.org', 'typescriptlang.org',
+  'react.dev', 'vuejs.org', 'kubernetes.io', 'postgresql.org', 'rust-lang.org', 'go.dev',
 ];
 /** 社区/自媒体/百科 */
 const COMMUNITY_DOMAINS = [
@@ -209,9 +211,10 @@ const COMMUNITY_DOMAINS = [
   'medium.com', 'substack.com', 'reddit.com', 'quora.com', 'baidu.com',
   'wikipedia.org', 'bilibili.com', 'douban.com', 'github.io', 'wordpress.com',
 ];
-/** 内置黑名单：内容农场/文档搬运站（默认丢弃） */
+/** 内置黑名单：内容农场/文档搬运站/强反爬付费墙（默认丢弃） */
 const DEFAULT_BLOCKLIST = [
   'wenku.baidu.com', 'docin.com', 'doc88.com', '360doc.com', 'renrendoc.com', 'book118.com',
+  'scribd.com', 'coursehero.com', 'chegg.com', 'studocu.com', 'slideshare.net',
 ];
 
 function normalizeText(value: unknown): string {
@@ -458,9 +461,80 @@ export function expectedTopicsOf(need: MaterialNeed, options: MaterialCollectorO
   return Array.from(new Set(explicit));
 }
 
-/** 归一化便于 substring 比对：去空白 + 小写（引文可能被换行/空格切碎） */
+/** 归一化便于 substring 比对：去空白 + 统一范围连字符（3～6 / 3—6 / 3-6） + 小写 */
 function normalizeForMatch(value: string): string {
-  return value.replace(/\s+/g, '').toLowerCase();
+  return value.replace(/\s+/g, '').replace(/[～—–－~]/g, '-').toLowerCase();
+}
+
+const BOT_WALL_PATTERNS: RegExp[] = [
+  /client\s+challenge/i,
+  /checking\s+your\s+browser/i,
+  /enable\s+javascript\s+and\s+cookies/i,
+  /just\s+a\s+moment\.{0,3}/i,
+  /cloudflare\s+ray\s+id/i,
+  /please\s+verify\s+you\s+are\s+(?:a\s+)?human/i,
+  /attention\s+required!\s*\|\s*cloudflare/i,
+  /access\s+denied[\s\S]{0,80}you\s+don't\s+have\s+permission/i,
+];
+
+/** 确定性反爬/拦截页识别（短页面命中经典挑战特征直接拦截，避免白烧 10s+ LLM 抽取）。 */
+export function isLikelyBotWallPage(text: string): boolean {
+  const trimmed = String(text || '').trim();
+  if (!trimmed || trimmed.length > 3000) return false;
+  return BOT_WALL_PATTERNS.some((re) => re.test(trimmed));
+}
+
+const EDITION_TAG_RE = /(人教版|苏教版|北师大版|沪教版|鲁科版|教科版|湘教版|译林版|外研版|统编版|部编版|冀教版|粤教版|浙教版|仁爱版)/;
+
+/**
+ * 期望主题词面覆盖判定（2026-12-26 真实压测修复）：
+ * 1) 先判整串连续子串（短主题/精确术语直过）；
+ * 2) 多词检索串（如 `"3-6岁儿童学习与发展指南 健康领域 身心状况"` 或 `"MDN HTTP caching Cache-Control max-age"`）
+ *    拆分为有意义词元（≥2 字符），命中 ≥50%（且至少 2 个词元）即判覆盖，消除无决策模型时 100% 误杀。
+ */
+export function topicMatchesHaystack(topic: string, normalizedHaystack: string): boolean {
+  const normalizedTopic = normalizeForMatch(topic);
+  const haystack = normalizeForMatch(normalizedHaystack);
+  if (!normalizedTopic || !haystack) return false;
+  if (haystack.includes(normalizedTopic)) return true;
+  const rawTokens = String(topic || '')
+    .split(/[\s,，、；;：:|/\\()（）《》【】「」]+/)
+    .map((t) => normalizeForMatch(t))
+    .filter((t) => t.length >= 2);
+  const uniqueTokens = Array.from(new Set(rawTokens));
+  if (uniqueTokens.length < 2) return false;
+  const hits = uniqueTokens.filter((token) => {
+    if (haystack.includes(token)) return true;
+    if (token.length >= 4 && /(?:领域|模块|部分)$/.test(token)) {
+      return haystack.includes(token.slice(0, -2));
+    }
+    return false;
+  }).length;
+  return hits >= Math.max(2, Math.ceil(uniqueTokens.length * 0.5));
+}
+
+const TRUSTED_FAST_INGEST_TIERS = new Set<SourceTier>(['official', 'standard', 'textbook', 'authority']);
+
+/** 无决策模型时能否安全走快速直入库通道（仅限权威来源 tier，且严格核验正文长度、非拦截页、教材版本一致、主题相关性）。 */
+export function passesDeterministicFastIngestGuard(
+  item: FetchContentItem,
+  need: MaterialNeed,
+  expectedTopics: string[],
+  sourceTier: SourceTier
+): boolean {
+  if (!TRUSTED_FAST_INGEST_TIERS.has(sourceTier)) return false;
+  const text = String(item.text || '').trim();
+  if (text.length < 1200) return false;
+  if (isLikelyBotWallPage(text)) return false;
+  const headAndTitle = `${normalizeText(item.title)} ${text.slice(0, 4000)}`;
+  // 若明确指定了教材版本（如人教版），版本标识必须在标题或正文前部真实出现，防止教科版冒充人教版
+  const editionMatch = EDITION_TAG_RE.exec(need.title);
+  if (editionMatch && !headAndTitle.includes(editionMatch[1])) return false;
+  const haystack = normalizeForMatch(`${normalizeText(item.title)}\n${text}`);
+  if (expectedTopics.length > 0 && expectedTopics.some((t) => topicMatchesHaystack(t, haystack))) {
+    return true;
+  }
+  return topicMatchesHaystack(need.title, normalizeForMatch(headAndTitle));
 }
 
 function quoteInText(quote: string, text: string): boolean {
@@ -594,12 +668,12 @@ function assemblePack(input: {
     ...keyPoints.map((point) => `${point.text} ${point.cite}`),
     tldr,
   ].filter(Boolean).join('\n');
-  // 与引文核对同一套归一（去空白 + 小写）：英文主题/跨行标题不再因大小写或空格漏匹配。
+  // 与引文核对同一套归一（去空白 + 小写）+ 多词查询词元覆盖（2026-12-26 真实压测修复，防多词检索串 100% 误杀）。
   const coverageHaystack = normalizeForMatch(coverageText);
   const covered = coverageOverride?.covered
-    ?? expectedTopics.filter((topic) => coverageHaystack.includes(normalizeForMatch(topic)));
+    ?? expectedTopics.filter((topic) => topicMatchesHaystack(topic, coverageHaystack));
   const missing = coverageOverride?.missing
-    ?? expectedTopics.filter((topic) => !coverageHaystack.includes(normalizeForMatch(topic)));
+    ?? expectedTopics.filter((topic) => !topicMatchesHaystack(topic, coverageHaystack));
 
   const pack: MaterialPack = {
     title: normalizeText(draft.title) || need.title,
@@ -742,9 +816,16 @@ export async function collectMaterialPack(
     for (const item of resp.results ?? []) {
       if (item.suspicious) notes.push(`丢弃可疑正文（suspicious）：${item.url}`);
     }
-    const batchUsable: FetchContentItem[] = (resp.results ?? []).filter(
-      (item) => !item.suspicious && typeof item.text === 'string' && item.text.trim().length > 0
-    );
+    const batchUsable: FetchContentItem[] = [];
+    for (const item of resp.results ?? []) {
+      if (item.suspicious) continue;
+      if (typeof item.text !== 'string' || !item.text.trim()) continue;
+      if (isLikelyBotWallPage(item.text)) {
+        notes.push(`确定性规则拦截反爬/验证页：${item.url}`);
+        continue;
+      }
+      batchUsable.push(item);
+    }
     if (batchUsable.length === 0) return { usableCount: 0, gated: [] };
     if (!gate) return { usableCount: batchUsable.length, gated: batchUsable };
 
@@ -794,29 +875,143 @@ export async function collectMaterialPack(
   const fallbackSources = selected.length > PRIMARY_FETCH_BATCH_SIZE
     ? selected.slice(PRIMARY_FETCH_BATCH_SIZE)
     : [];
+  const fetchBatches = fallbackSources.length > 0 ? [primarySources, fallbackSources] : [primarySources];
 
-  let attemptedSourceCount = primarySources.length;
+  const tierByUrl = new Map(selected.map((source) => [source.url, source.sourceTier]));
+  const ingestUserId = normalizeText(options.userId);
+  const canFastIngest = Boolean(
+    ingestUserId
+    && !options.deps?.extract
+    && process.env.MATERIAL_COLLECT_FAST_INGEST !== '0'
+  );
+  const capChars = Math.max(2000, Number(process.env.MATERIAL_GATE_CAP_CHARS || 40_000));
+
+  let attemptedSourceCount = 0;
   let totalFetchErrors = 0;
   let totalUsableCount = 0;
-  let gatedItems: FetchContentItem[] = [];
+  let totalGatedCount = 0;
+  let chosen: FetchContentItem | null = null;
+  let draft: MaterialExtractionDraft | null = null;
 
-  const primaryResponse = await fetchBatch(primarySources);
-  if (primaryResponse) {
-    totalFetchErrors += primaryResponse.errors?.length ?? 0;
-    const primaryResult = await filterAndGateBatch(primaryResponse);
-    totalUsableCount += primaryResult.usableCount;
-    gatedItems = primaryResult.gated;
-  }
+  // 分段执行：先抓 Top-3 并尝试直入库/抽取；若整批失败（含版本不符/全部 not_found）再自动补抓后 2 条备选源
+  for (const batch of fetchBatches) {
+    if (options.signal?.aborted) break;
+    attemptedSourceCount += batch.length;
+    const batchResponse = await fetchBatch(batch);
+    if (!batchResponse) continue;
+    totalFetchErrors += batchResponse.errors?.length ?? 0;
+    const batchResult = await filterAndGateBatch(batchResponse);
+    totalUsableCount += batchResult.usableCount;
+    const gatedItems = batchResult.gated;
+    totalGatedCount += gatedItems.length;
+    if (gatedItems.length === 0) continue;
 
-  if (gatedItems.length === 0 && fallbackSources.length > 0 && !options.signal?.aborted) {
-    attemptedSourceCount += fallbackSources.length;
-    const fallbackResponse = await fetchBatch(fallbackSources);
-    if (fallbackResponse) {
-      totalFetchErrors += fallbackResponse.errors?.length ?? 0;
-      const fallbackResult = await filterAndGateBatch(fallbackResponse);
-      totalUsableCount += fallbackResult.usableCount;
-      gatedItems = fallbackResult.gated;
+    // --- 3a) 快速直入库通道（2026-12-26 提速优化 + 无决策模型确定性安全兜底）：
+    // 质量闸门放行（accept/cap），或未配决策模型但通过确定性正文+版本+主题核验时，
+    // 直接入库并建包，跳过 25–65s 的冗余重抽取 LLM。入库失败/无要点时无缝回退抽取。
+    if (canFastIngest) {
+      for (const item of gatedItems) {
+        const sourceUrl = normalizeText(item.finalUrl) || item.url;
+        const sourceTier = tierByUrl.get(item.url) ?? classifySourceTier(sourceUrl, normalizeText(item.title));
+        const verdict = qualityByUrl.get(item.url) ?? qualityByUrl.get(sourceUrl) ?? null;
+        const allowedByGate = verdict ? (verdict.action === 'accept' || verdict.action === 'cap') : false;
+        const allowedByDeterministicGuard = !verdict
+          && passesDeterministicFastIngestGuard(item, { ...need, title }, expectedTopics, sourceTier);
+        if (!allowedByGate && !allowedByDeterministicGuard) continue;
+        try {
+          const capped = cappedUrls.has(sourceUrl) || cappedUrls.has(item.url);
+          const ingestText = capped ? String(item.text).slice(0, capChars) : String(item.text);
+          const ingested = await deps.ingestWebMaterial({
+            userId: ingestUserId,
+            url: sourceUrl,
+            title: normalizeText(item.title) || title,
+            text: ingestText,
+            quality: verdict,
+          });
+          if (!ingested?.record?.id) continue;
+          const built = await buildFastWebMaterialPack(ingestUserId, ingested.record.id);
+          if (!built || built.status !== 'ok' || !built.pack || built.pack.keyPoints.length === 0) continue;
+          const coverageOverride = coverageFromGate(verdict, need, options);
+          const coverageText = [
+            built.pack.title,
+            ...built.pack.sections.map((section) => `${section.title} ${section.summary}`),
+            ...built.pack.keyPoints.map((point) => `${point.text} ${point.cite}`),
+            built.pack.tldr,
+            ingestText.slice(0, 120_000),
+          ].filter(Boolean).join('\n');
+          const coverageHaystack = normalizeForMatch(coverageText);
+          const coverage: MaterialCoverage = coverageOverride ?? {
+            covered: expectedTopics.filter((topic) => topicMatchesHaystack(topic, coverageHaystack)),
+            missing: expectedTopics.filter((topic) => !topicMatchesHaystack(topic, coverageHaystack)),
+          };
+          const fastPack: MaterialPack = {
+            ...built.pack,
+            title: normalizeText(item.title) || title || built.pack.title,
+            publisher: normalizeText(need.publisher) || built.pack.publisher,
+            sourceTier: tierByUrl.get(item.url) ?? classifySourceTier(sourceUrl),
+            sourceUrl,
+            origin: 'web',
+            materialId: ingested.record.id,
+            publishedAt: item.publishedAt ?? built.pack.publishedAt ?? null,
+            fetchedAt: (options.now?.() ?? new Date()).toISOString(),
+          };
+          notes.push(ingested.deduped
+            ? `质量核验通过且命中库中记录，跳过重复抽取 LLM：${ingested.record.name}`
+            : `质量核验通过并直入库（${ingested.record.charCount ?? 0} 字），跳过冗余重抽取 LLM`);
+          const fastDegraded =
+            totalFetchErrors > 0 ||
+            totalUsableCount < attemptedSourceCount ||
+            coverage.missing.length > 0;
+          return {
+            status: fastDegraded ? 'partial' : 'ok',
+            pack: fastPack,
+            provenance: built.provenance,
+            coverage,
+            notes,
+          };
+        } catch (error) {
+          notes.push(`快速直入库回退抽取（fail-open）：${errorMessage(error)}`);
+        }
+      }
     }
+
+    // --- 3b) 抽取（LLM；按候选顺序直到拿到可用草稿，透传 abortSignal） ---
+    for (const item of gatedItems) {
+      if (options.signal?.aborted) {
+        notes.push('采集已取消（AbortSignal），停止剩余候选抽取');
+        break;
+      }
+      const sourceUrl = normalizeText(item.finalUrl) || item.url;
+      const request: MaterialExtractionRequest = {
+        need: { ...need, title },
+        source: {
+          url: sourceUrl,
+          title: normalizeText(item.title),
+          publishedAt: item.publishedAt,
+          text: await prepareExtractionText({ text: String(item.text), need: { ...need, title }, deps, notes }),
+        },
+      };
+      try {
+        const candidate = await deps.extract(request, callOptions);
+        if (candidate?.notes?.length) {
+          notes.push(...candidate.notes.slice(0, 2).map((note) => `抽取诊断（${sourceUrl}）：${note}`));
+        }
+        if (
+          candidate &&
+          candidate.status !== 'not_found' &&
+          Array.isArray(candidate.keyPoints) &&
+          candidate.keyPoints.length > 0
+        ) {
+          chosen = item;
+          draft = candidate;
+          break;
+        }
+        notes.push(`候选源未产出可用要点（${sourceUrl}），继续尝试下一条来源`);
+      } catch (error) {
+        notes.push(`抽取失败（${sourceUrl}）：${errorMessage(error)}`);
+      }
+    }
+    if (chosen && draft) break;
   }
 
   if (totalUsableCount === 0) {
@@ -825,126 +1020,8 @@ export async function collectMaterialPack(
       '无可用正文（全部抓取失败或被判可疑），显式返回 not_found',
     ]);
   }
-  if (gatedItems.length === 0) {
+  if (totalGatedCount === 0) {
     return notFound(emptyCoverage, [...notes, '所有候选正文被质量闸门拒收，显式返回 not_found']);
-  }
-
-  // --- 3) 快速直入库通道（2026-12-26 提速优化）：
-  // 质量闸门已判定正文可用（accept/cap）且有 userId 时，跳过 25-30s 的重抽取 LLM——
-  // 生产链路随后会由 widenCollectedWebPackWithLibrary 用入库正文重建全量章节与要点，
-  // 此前重抽取产出的 sections/keyPoints 会被直接覆盖扔掉。未启用闸门 / 自定义 extract / 入库失败时无缝回退。
-  const tierByUrl = new Map(selected.map((source) => [source.url, source.sourceTier]));
-  const ingestUserId = normalizeText(options.userId);
-  const canFastIngest = Boolean(
-    ingestUserId
-    && !options.deps?.extract
-    && process.env.MATERIAL_COLLECT_FAST_INGEST !== '0'
-  );
-  if (canFastIngest) {
-    const capChars = Math.max(2000, Number(process.env.MATERIAL_GATE_CAP_CHARS || 40_000));
-    for (const item of gatedItems) {
-      const sourceUrl = normalizeText(item.finalUrl) || item.url;
-      const verdict = qualityByUrl.get(item.url) ?? qualityByUrl.get(sourceUrl) ?? null;
-      if (!verdict || (verdict.action !== 'accept' && verdict.action !== 'cap')) continue;
-      try {
-        const capped = cappedUrls.has(sourceUrl) || cappedUrls.has(item.url);
-        const ingestText = capped ? String(item.text).slice(0, capChars) : String(item.text);
-        const ingested = await deps.ingestWebMaterial({
-          userId: ingestUserId,
-          url: sourceUrl,
-          title: normalizeText(item.title) || title,
-          text: ingestText,
-          quality: verdict,
-        });
-        if (!ingested?.record?.id) continue;
-        const built = await buildFastWebMaterialPack(ingestUserId, ingested.record.id);
-        if (!built || built.status !== 'ok' || !built.pack || built.pack.keyPoints.length === 0) continue;
-        const coverageOverride = coverageFromGate(verdict, need, options);
-        const coverageText = [
-          ...built.pack.sections.map((section) => `${section.title} ${section.summary}`),
-          ...built.pack.keyPoints.map((point) => `${point.text} ${point.cite}`),
-          built.pack.tldr,
-        ].filter(Boolean).join('\n');
-        const coverageHaystack = normalizeForMatch(coverageText);
-        const coverage: MaterialCoverage = coverageOverride ?? {
-          covered: expectedTopics.filter((topic) => coverageHaystack.includes(normalizeForMatch(topic))),
-          missing: expectedTopics.filter((topic) => !coverageHaystack.includes(normalizeForMatch(topic))),
-        };
-        const fastPack: MaterialPack = {
-          ...built.pack,
-          title: normalizeText(item.title) || title || built.pack.title,
-          publisher: normalizeText(need.publisher) || built.pack.publisher,
-          sourceTier: tierByUrl.get(item.url) ?? classifySourceTier(sourceUrl),
-          sourceUrl,
-          origin: 'web',
-          materialId: ingested.record.id,
-          publishedAt: item.publishedAt ?? built.pack.publishedAt ?? null,
-          fetchedAt: (options.now?.() ?? new Date()).toISOString(),
-        };
-        notes.push(ingested.deduped
-          ? `质量闸门已通过且命中库中记录，跳过重复抽取 LLM：${ingested.record.name}`
-          : `质量闸门已通过并直入库（${ingested.record.charCount ?? 0} 字），跳过冗余重抽取 LLM`);
-        const fastDegraded =
-          totalFetchErrors > 0 ||
-          totalUsableCount < attemptedSourceCount ||
-          coverage.missing.length > 0;
-        return {
-          status: fastDegraded ? 'partial' : 'ok',
-          pack: fastPack,
-          provenance: built.provenance,
-          coverage,
-          notes,
-        };
-      } catch (error) {
-        notes.push(`快速直入库回退抽取（fail-open）：${errorMessage(error)}`);
-      }
-    }
-  }
-
-  // --- 3b) 抽取（LLM；按候选顺序直到拿到可用草稿，透传 abortSignal） ---
-  let chosen: FetchContentItem | null = null;
-  let draft: MaterialExtractionDraft | null = null;
-  for (const item of gatedItems) {
-    if (options.signal?.aborted) {
-      notes.push('采集已取消（AbortSignal），停止剩余候选抽取');
-      break;
-    }
-    const sourceUrl = normalizeText(item.finalUrl) || item.url;
-    const request: MaterialExtractionRequest = {
-      need: { ...need, title },
-      source: {
-        url: sourceUrl,
-        title: normalizeText(item.title),
-        publishedAt: item.publishedAt,
-        // 超长正文先做相关性节选：模型输出规模有限，整份文档塞进去会把 JSON 挤爆
-        // （实测 29k 字必失败）；硬截前 6000 字又会漏掉中后段关键章节（2026-12-07）。
-        text: await prepareExtractionText({ text: String(item.text), need: { ...need, title }, deps, notes }),
-      },
-    };
-    try {
-      const candidate = await deps.extract(request, callOptions);
-      // 2026-09-22 修复（真实案例：3-6 岁儿童学习与发展指南）：
-      // **只有拿到可用要点才算成功**。抽取器可能（正确地）返回 status=not_found —— 例如首选候选
-      // 是《印发通知》而不是《指南》正文；此前 `if (candidate)` 直接 break，导致
-      // **后面的正确候选源（如 UNICEF 的《指南》全文）永远不会被尝试**，
-      // 且模型给出的诊断 notes 被丢弃，最终只剩一句泛化的"无有效引文"，掩盖真实原因。
-      if (candidate?.notes?.length) {
-        notes.push(...candidate.notes.slice(0, 2).map((note) => `抽取诊断（${sourceUrl}）：${note}`));
-      }
-      if (
-        candidate &&
-        candidate.status !== 'not_found' &&
-        Array.isArray(candidate.keyPoints) &&
-        candidate.keyPoints.length > 0
-      ) {
-        chosen = item;
-        draft = candidate;
-        break;
-      }
-      notes.push(`候选源未产出可用要点（${sourceUrl}），继续尝试下一条来源`);
-    } catch (error) {
-      notes.push(`抽取失败（${sourceUrl}）：${errorMessage(error)}`);
-    }
   }
 
   if (!chosen || !draft) {

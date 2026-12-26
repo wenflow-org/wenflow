@@ -13,16 +13,25 @@ import path from 'path';
 import type { FetchContentItem, FetchResponse } from '../../fetch/types';
 import type { SearchResponse, SearchResultItem } from '../../search/types';
 import {
+  classifySourceTier,
   collectMaterialForGoal,
   collectMaterialPack,
+  isLikelyBotWallPage,
+  passesDeterministicFastIngestGuard,
+  rankSources,
+  topicMatchesHaystack,
   type MaterialCollectorProviderDeps,
 } from '../../../skills/path-material-collect';
 import {
   cleanPdfExtractedMarkdown,
   evaluateTextLayer,
+  isProseTextLine,
   parseDocument,
 } from '../document-parser';
 import { chunkMaterialMarkdown, MAX_MATERIAL_CHUNKS } from '../material-chunker';
+import { buildSectionCoordinate } from '../material-section-coordinate';
+import { sanitizeWebMaterialText } from '../material-web-clean';
+import { normalizeWebTextStructure } from '../material-web-structure';
 import { findWebRecordByTitle, ingestWebMaterial } from '../material-web-ingest.service';
 import * as embeddingService from '../../embedding';
 import { ensureMaterialVectorIndex } from '../material-semantic.service';
@@ -379,5 +388,211 @@ describe('文档解析优化（课件型 PDF / PDF 清洗 / .txt 结构恢复 / 
     const chunks = chunkMaterialMarkdown(longDoc);
     expect(chunks.length).toBeLessThanOrEqual(MAX_MATERIAL_CHUNKS);
     expect(chunks[chunks.length - 1].text).toContain('FINAL_TAIL_ANCHOR_MARKER_2026');
+  });
+});
+
+describe('真实压测暴露的 6 项质量修复回归（2026-12-26）', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wenflow-live-fix-'));
+  const prevUploadDir = process.env.MATERIAL_UPLOAD_DIR;
+
+  beforeAll(() => {
+    process.env.MATERIAL_UPLOAD_DIR = tmpDir;
+  });
+
+  afterAll(() => {
+    if (prevUploadDir === undefined) delete process.env.MATERIAL_UPLOAD_DIR;
+    else process.env.MATERIAL_UPLOAD_DIR = prevUploadDir;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('topicMatchesHaystack：多词中英文检索串（含 3-6 vs 3～6 标点差异与「领域」后缀）命中即判覆盖，无关文档仍判未覆盖', () => {
+    const cnHaystack = '3～6岁儿童学习与发展指南一、健\u3000康（一）身心状况动作发展生活习惯与生活能力';
+    expect(topicMatchesHaystack('3-6岁儿童学习与发展指南 健康领域 身心状况', cnHaystack)).toBe(true);
+    expect(topicMatchesHaystack('量子力学 薛定谔方程 哈密顿算符', cnHaystack)).toBe(false);
+
+    const enHaystack = 'httpcachingcache-controlmax-ageandno-cachedirectivesinbrowsercaches'.toLowerCase();
+    expect(topicMatchesHaystack('MDN HTTP caching Cache-Control max-age no-cache', enHaystack)).toBe(true);
+    expect(topicMatchesHaystack('Kubernetes Ingress TLS Secret', enHaystack)).toBe(false);
+  });
+
+  it('isLikelyBotWallPage：拦截 Scribd/Cloudflare 验证页，不误杀正常技术长文档', () => {
+    expect(isLikelyBotWallPage('# Client Challenge\n\nPlease verify you are a human to continue.')).toBe(true);
+    expect(isLikelyBotWallPage('Checking your browser before accessing the site. Cloudflare Ray ID: abc123')).toBe(true);
+    expect(isLikelyBotWallPage('HTTP Cache-Control max-age directive specifies freshness lifetime.'.repeat(60))).toBe(false);
+  });
+
+  it('权威域名分级与反爬付费墙黑名单：unicef.cn / developer.mozilla.org → authority，scribd.com 被丢弃', () => {
+    expect(classifySourceTier('https://www.unicef.cn/media/9576/file/guide.pdf')).toBe('authority');
+    expect(classifySourceTier('https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching')).toBe('authority');
+    expect(classifySourceTier('https://www.rfc-editor.org/rfc/rfc9111')).toBe('standard');
+
+    const ranked = rankSources([
+      makeSearchItem(0, 'https://www.scribd.com/document/12345', '人教版高中物理'),
+      makeSearchItem(1, 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching', 'HTTP caching - MDN'),
+    ]);
+    expect(ranked.map((r) => r.url)).toEqual([
+      'https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching',
+    ]);
+  });
+
+  it('buildSectionCoordinate(stratified=true)：40 节文档在 limit=24 下均匀覆盖首/中/尾章节并保留全篇编号', () => {
+    const anchors = Array.from({ length: 40 }, (_, i) => ({
+      heading: i === 34 ? 'Validation and ETag 304' : `Section ${i + 1}`,
+      location: '',
+      preview: `Preview ${i + 1}`,
+    }));
+    const stratified = buildSectionCoordinate(anchors, { limit: 24, stratified: true });
+    expect(stratified).toHaveLength(24);
+    expect(stratified[0].id).toBe('s-1');
+    expect(stratified[stratified.length - 1].id).toBe('s-40');
+    expect(stratified.some((entry) => Number(entry.id.slice(2)) >= 30)).toBe(true);
+  });
+
+  it('清洗 PDF 控制字符、全角空格目录行，并拒绝长前言句被误识别为小标题', () => {
+    const dirty = '（一）身心状况\u3000\u3000\u3000\u30004\n正文\x01包含\x07控制字符\u3000\u3000正常内容。';
+    expect(isProseTextLine('（一）身心状况\u3000\u3000\u3000\u30004')).toBe(false);
+
+    const pdfCleaned = cleanPdfExtractedMarkdown('正文\x01保留\x02汉字。');
+    expect(pdfCleaned.text).toBe('正文保留汉字。');
+
+    const webCleaned = sanitizeWebMaterialText(dirty);
+    expect(webCleaned.text).not.toContain('（一）身心状况');
+    expect(webCleaned.text.includes('\x01')).toBe(false);
+    expect(webCleaned.text.includes('\x07')).toBe(false);
+    expect(webCleaned.text).toContain('正文包含控制字符 正常内容。');
+
+    const prefaceText = [
+      '说明',
+      '一、为深入贯彻《国家中长期教育改革和发展规划纲要（2010—2020年）》指导幼儿园和家庭实施科学的保育和教育',
+      '一、健康',
+      '（一）身心状况',
+      '目标1 具有健康的体态。',
+    ].join('\n');
+    const structured = normalizeWebTextStructure(prefaceText);
+    expect(structured.markdown).not.toContain('#### 一、为深入贯彻');
+    expect(structured.markdown).toContain('#### 一、健康');
+  });
+
+  it('无决策模型时确定性直入库守卫：匹配主题直入库跳过抽取，错版本不直入库且整批失败后自动补抓第 4-5 条备选源', async () => {
+    const urls = [
+      'https://a.example.org/wrong-edition',
+      'https://b.example.org/bot-wall',
+      'https://c.example.org/empty',
+      'https://d.example.org/renjiao-physics',
+      'https://e.example.org/backup',
+    ];
+    const wrongEditionBody = '教科版高中物理必修第一册 匀变速直线运动速度与时间的关系。'.repeat(60);
+    const rightEditionBody = [
+      '第一章 人教版高中物理必修第一册 匀变速直线运动的研究',
+      '本节系统推导匀变速直线运动的速度与时间的关系公式 v = v0 + at，并结合位移与时间的关系解析自由落体运动规律。'.repeat(30),
+      '第二章 自由落体运动',
+      '物体只在重力作用下从静止开始下落的运动称为自由落体运动，其加速度为重力加速度 g。'.repeat(20),
+    ].join('\n\n');
+
+    const fetchWeb = jest.fn()
+      .mockResolvedValueOnce({
+        results: [
+          makeContentItem(urls[0], wrongEditionBody, '教科版高中物理必修第一册'),
+          makeContentItem(urls[1], 'Client Challenge — Please verify you are a human', 'Challenge'),
+        ],
+        errors: [{ url: urls[2], code: 'TIMEOUT', message: 'timeout' }],
+        provider: 'tinyfish',
+        attempts: ['tinyfish'],
+        latencyMs: 10,
+      })
+      .mockResolvedValueOnce({
+        results: [
+          makeContentItem(urls[3], rightEditionBody, '人教版高中物理必修第一册 匀变速直线运动'),
+        ],
+        errors: [],
+        provider: 'tinyfish',
+        attempts: ['tinyfish'],
+        latencyMs: 10,
+      });
+
+    // 自定义 extract 模拟第一批教科版被抽取器拒收后，触发第二批补抓；
+    // 同时再单测一次无 extract 的确定性直入库通道
+    const extract = jest.fn()
+      .mockResolvedValueOnce({ status: 'not_found', notes: ['版本为教科版，非人教版'], keyPoints: [] })
+      .mockResolvedValueOnce({
+        title: '人教版高中物理必修第一册',
+        keyPoints: [{ text: '速度与时间关系', cite: '速度与时间的关系公式 v = v0 + at' }],
+      });
+
+    const fallbackRes = await collectMaterialPack(
+      {
+        title: '人教版高中物理必修第一册 匀变速直线运动',
+        queries: ['匀变速直线运动 速度与时间的关系'],
+      },
+      {
+        deps: {
+          searchWeb: jest.fn(async (): Promise<SearchResponse> => ({
+            query: 'q',
+            provider: 'tinyfish',
+            attempts: ['tinyfish'],
+            latencyMs: 1,
+            page: 0,
+            results: urls.map((u, i) => makeSearchItem(i, u, `来源 ${i}`)),
+          })),
+          fetchWeb,
+          extract,
+          gateMaterial: jest.fn(async () => null),
+        },
+      }
+    );
+    expect(fetchWeb).toHaveBeenCalledTimes(2);
+    expect(extract).toHaveBeenCalledTimes(2);
+    expect(fallbackRes.pack?.sourceUrl).toBe(urls[3]);
+
+    // 验证无决策模型（gateMaterial 返回 null）且未传 extract 时，权威/教材 tier 正确版本走确定性快速直入库，
+    // 而社区百科（如 baike.baidu.com）不会被确定性直入库放行
+    const textbookUrl = 'https://physics.pep.edu.cn/renjiao-physics';
+    const fastRes = await collectMaterialPack(
+      {
+        title: '人教版高中物理必修第一册 匀变速直线运动',
+        queries: ['匀变速直线运动 速度与时间的关系', '自由落体运动'],
+      },
+      {
+        userId: 'u_det_fast_ingest',
+        deps: {
+          searchWeb: jest.fn(async (): Promise<SearchResponse> => ({
+            query: 'q',
+            provider: 'tinyfish',
+            attempts: ['tinyfish'],
+            latencyMs: 1,
+            page: 0,
+            results: [makeSearchItem(0, textbookUrl, '人教版高中物理必修第一册')],
+          })),
+          fetchWeb: jest.fn(async (): Promise<FetchResponse> => ({
+            results: [makeContentItem(textbookUrl, rightEditionBody, '人教版高中物理必修第一册 匀变速直线运动')],
+            errors: [],
+            provider: 'tinyfish',
+            attempts: ['tinyfish'],
+            latencyMs: 5,
+          })),
+          gateMaterial: jest.fn(async () => null),
+          ingestWebMaterial: (input) => ingestWebMaterial(input),
+        },
+      }
+    );
+    expect(fastRes.status).toBe('ok');
+    expect(fastRes.pack?.materialId).toBeTruthy();
+    expect(fastRes.coverage.covered).toHaveLength(2);
+    expect(fastRes.coverage.missing).toHaveLength(0);
+    expect(fastRes.notes.join(' ')).toContain('跳过冗余重抽取 LLM');
+
+    // 社区百科页（community tier）无决策模型时绝不走确定性直入库，避免百度百科简介页绕过抽取器污染资料包
+    expect(passesDeterministicFastIngestGuard(
+      makeContentItem('https://baike.baidu.com/item/physics-book', rightEditionBody, '人教版高中物理必修第一册'),
+      { title: '人教版高中物理必修第一册 匀变速直线运动' },
+      ['匀变速直线运动 速度与时间的关系'],
+      'community'
+    )).toBe(false);
+    expect(passesDeterministicFastIngestGuard(
+      makeContentItem('https://www.unicef.cn/media/guide.pdf', rightEditionBody, '人教版高中物理必修第一册'),
+      { title: '人教版高中物理必修第一册 匀变速直线运动' },
+      ['匀变速直线运动 速度与时间的关系'],
+      'authority'
+    )).toBe(true);
   });
 });
