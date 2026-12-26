@@ -347,8 +347,8 @@ mockAuditLog.mockResolvedValue({});
     expect(requestJson).not.toContain('SECRET BODY CONTENT');
   });
 
-  it('导入路由在鉴权链后按 20mb 单独解析 JSON，且 validateBody 仍在 handler 前', () => {
-    expect(TOPIC_PACK_IMPORT_BODY_LIMIT).toBe('20mb');
+  it('导入路由在鉴权链后按 50mb 单独解析 JSON，且 validateBody 仍在 handler 前', () => {
+    expect(TOPIC_PACK_IMPORT_BODY_LIMIT).toBe('50mb');
     expect(isTopicPackImportRequest('POST', '/api/admin/topic-packs/import')).toBe(true);
     expect(isTopicPackImportRequest('POST', '/api/admin/topic-packs/import/')).toBe(true);
     expect(isTopicPackImportRequest('POST', '/api/admin/topic-packs/import-extra')).toBe(false);

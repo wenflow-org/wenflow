@@ -26,6 +26,7 @@ import { ensureMaterialQualityVerdicts } from '../services/materials/material-qu
 import { materialRecordHasPhraseHit, selectMaterialsRanked } from '../services/materials/material-selection.service';
 import { applyMaterialRerankGate } from '../services/materials/material-rerank.service';
 import { applyMaterialFitGate } from '../services/materials/material-fit.service';
+import { rankMaterialsForQuery } from '../services/materials/material-doc-retrieval.service';
 import { partitionMaterialNeeds } from '../services/materials/material-need-origin';
 import { findWebRecordByTitle, normalizeTitleForMatch } from '../services/materials/material-web-ingest.service';
 import { isPluginEnabledSync } from '../services/plugins/plugin-states.service';
@@ -643,7 +644,7 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
       : topicOwner
         ? [topicOwner]
         : [];
-    // 专题档位：12 份；普通请求仍 3 份。
+    // 专题在线规划窗口：12 份（与 100 份资料池上限解耦）；普通请求仍 3 份。
     const packLimit = topicPackId ? MAX_TOPIC_PACK_MATERIALS : MAX_UPLOAD_MATERIAL_PACKS;
     let gatedSelected: MaterialRecord[];
     if (explicitMaterialIds !== null) {
@@ -655,12 +656,38 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
         if (record && record.origin !== 'web') picked.push(record);
         else missing.push(id);
       }
-      gatedSelected = picked;
+      if (picked.length > packLimit) {
+        // 2026-12-26 Topic Pack v2：大规模专题包（如 48–100 份）在 Path Planning 阶段用文档级 RAG
+        // 选出最契合当前收敛目标的 Top-12 份（个人资料优先保留 ≤3 份），避免 82k 超大 Prompt 与 429；
+        // 各阶段任务设计会在 Stage 层再对全池做二次按里程碑召回。
+        const personalDocs = uploadUserId
+          ? picked.filter((record) => record.userId === uploadUserId).slice(0, MAX_UPLOAD_MATERIAL_PACKS)
+          : [];
+        const personalSet = new Set(personalDocs.map((record) => record.id));
+        const poolDocs = picked.filter((record) => !personalSet.has(record.id));
+        const slots = Math.max(1, packLimit - personalDocs.length);
+        const ranked = await rankMaterialsForQuery({
+          records: poolDocs,
+          query: materialSelectionQuery,
+          topK: slots,
+          rerank: true,
+        });
+        gatedSelected = [...personalDocs, ...ranked.map((hit) => hit.record)];
+        logger.info('[path-coordinator] 大规模专题包文档级 RAG 选材（Path 窗口收窄）', {
+          topicPackId: topicPackId || undefined,
+          poolSize: picked.length,
+          selectedCount: gatedSelected.length,
+          selected: gatedSelected.map((record) => record.name),
+          query: materialSelectionQuery.slice(0, 120),
+        });
+      } else {
+        gatedSelected = picked;
+      }
       if (uploadUserId || topicOwner) {
         logger.info('[path-coordinator] 资料挂载', {
           mode: explicitMaterialIds.length === 0 ? 'explicit-empty' : 'explicit',
-          requested: explicitMaterialIds,
-          selected: picked.map((record) => record.name),
+          requested: explicitMaterialIds.length,
+          selected: gatedSelected.map((record) => record.name),
           missing,
           topicPackId: topicPackId || undefined,
           query: materialSelectionQuery.slice(0, 120),

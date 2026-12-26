@@ -158,6 +158,7 @@ export async function getTopicPackDetail(id: string) {
   const row = await findTopicPackById(id);
   if (!row) throw new TopicPackError('方向不存在', 404);
   if (!isTopicStatus(row.status)) throw new TopicPackError('方向状态异常', 500);
+  const { readTopicPackAtlas, summarizeTopicPackAtlas } = await import('./topic-pack-atlas.service');
   return {
     ...toSummary(row, row._count?.materials ?? 0),
     scopeInclude: scopeListFromColumn(row.scopeInclude),
@@ -166,6 +167,7 @@ export async function getTopicPackDetail(id: string) {
     lastSyncedAt: row.lastSyncedAt ? row.lastSyncedAt.toISOString() : null,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
+    atlasSummary: summarizeTopicPackAtlas(readTopicPackAtlas(row.id)),
   };
 }
 

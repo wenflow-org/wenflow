@@ -39,6 +39,7 @@ import {
   upsertPackMaterialRow,
 } from './topic-pack.repo';
 import { TopicPackError } from './topic-pack.service';
+import { enqueueTopicPackIndex } from './topic-pack-atlas.service';
 
 /** 允许挂载的本地目录白名单（支持逗号/换行/平台 path.delimiter，Linux 下兼容 `:`）。未配置 ⇒ 本地目录源 fail-closed 禁用。 */
 export function resolveAllowedLocalRoots(delimiter: string = path.delimiter): string[] {
@@ -58,8 +59,8 @@ export function isLocalDirSourceEnabled(): boolean {
 /** 本地目录可接受的文本型扩展名（与上传口径一致）。 */
 const LOCAL_DIR_EXTS = ['.md', '.markdown', '.txt', '.pdf', '.docx', '.pptx', '.xlsx', '.csv'] as const;
 
-/** 单次同步最多处理多少文件（防误挂一个巨型目录）。 */
-export const LOCAL_DIR_MAX_FILES = 40;
+/** 单次同步最多处理多少文件（2026-12-26 随单包 100 份上限提档，防误挂巨型目录）。 */
+export const LOCAL_DIR_MAX_FILES = 120;
 
 /** 稳定 materialId：同 packId + 同来源标识 ⇒ 同 id，重扫天然幂等。 */
 function stableMaterialId(packId: string, sourceKey: string): string {
@@ -208,6 +209,7 @@ export async function syncFromUpload(
 
   if (result.added.length || result.updated.length) {
     await touchTopicPackSyncedAt(packId, new Date());
+    enqueueTopicPackIndex(packId);
   }
   return result;
 }
@@ -396,6 +398,7 @@ export async function syncFromLocalDir(
 
   if (result.added.length || result.updated.length || result.removed.length) {
     await touchTopicPackSyncedAt(packId, new Date());
+    enqueueTopicPackIndex(packId);
   }
   return result;
 }
@@ -569,6 +572,7 @@ export async function syncFromMcp(packId: string, input: McpSyncInput): Promise<
 
   if (result.added.length || result.updated.length) {
     await touchTopicPackSyncedAt(packId, new Date());
+    enqueueTopicPackIndex(packId);
   }
   return result;
 }
@@ -580,6 +584,7 @@ export async function detachPackMaterial(packId: string, materialId: string): Pr
   if (!row) throw new TopicPackError('资料不存在', 404);
   await deletePackMaterialRow(packId, materialId);
   deleteMaterial(topicOwnerKey(packId), materialId);
+  enqueueTopicPackIndex(packId);
 }
 
 /** 批量重排（按传入 materialId 顺序写 ordinal）。 */
@@ -604,6 +609,7 @@ export async function reorderPackMaterials(packId: string, orderedMaterialIds: s
     await updatePackMaterialOrdinal(packId, materialId, ordinal);
     ordinal += 1;
   }
+  enqueueTopicPackIndex(packId);
 }
 
 /** 删除专题包时清理其资料目录（DB 行由外键级联删除）。 */

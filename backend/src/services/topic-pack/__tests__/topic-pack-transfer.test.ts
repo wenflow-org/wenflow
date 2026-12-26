@@ -45,6 +45,7 @@ jest.mock('../../materials/document-parser', () => ({
 }));
 
 import { exportTopicPack, importTopicPack, TOPIC_PACK_EXPORT_VERSION } from '../topic-pack-transfer.service';
+import { TOPIC_PACK_MATERIAL_LIMIT } from '../topic-pack.contract';
 import { TopicPackError } from '../topic-pack.service';
 
 function sha256(text: string): string {
@@ -177,17 +178,18 @@ describe('专题包导入', () => {
     expect(result.slug).toBe('linear-algebra-2');
   });
 
-  it('超过 12 份上限：只导入前 12 份，其余如实报 failed（不静默丢）', async () => {
-    const materials = Array.from({ length: 13 }, (_, index) => {
+  it('超过单包上限：只导入前 TOPIC_PACK_MATERIAL_LIMIT 份，其余如实报 failed（不静默丢）', async () => {
+    const total = TOPIC_PACK_MATERIAL_LIMIT + 1;
+    const materials = Array.from({ length: total }, (_, index) => {
       const displayName = `第${index + 1}章.md`;
       const markdown = `# 第${index + 1}章\n\n内容 ${index + 1}`;
       return { displayName, sourceKind: 'upload', checksum: sha256(markdown), markdown };
     });
     const result = await importTopicPack(validBundle({ materials }), 'admin-1');
 
-    expect(result.added).toHaveLength(12);
-    expect(result.failed).toEqual([{ name: '第13章.md', reason: '超过 12 份上限，未导入' }]);
-    expect(materialStoreMock.writeMaterial).toHaveBeenCalledTimes(12);
+    expect(result.added).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
+    expect(result.failed).toEqual([{ name: `第${total}章.md`, reason: `超过 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限，未导入` }]);
+    expect(materialStoreMock.writeMaterial).toHaveBeenCalledTimes(TOPIC_PACK_MATERIAL_LIMIT);
   });
 
   it('超长标题（>80 字）：拒绝导入，不创建非法包', async () => {

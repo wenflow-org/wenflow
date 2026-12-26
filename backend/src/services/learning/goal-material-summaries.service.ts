@@ -28,10 +28,13 @@ import type { GoalUploadedMaterialSummary } from '../../skills/goal-conversation
 import { collectBriefsWithDeadline } from '../materials/path-material-brief.service';
 import { listMaterials, type MaterialRecord } from '../materials/material-store';
 import { selectMaterialsRanked, type MaterialSelection } from '../materials/material-selection.service';
+import { rankMaterialsForQuery } from '../materials/material-doc-retrieval.service';
 
 export const GOAL_MATERIAL_SUMMARY_LIMIT = 5;
 /** path 实际只打包 3 份；goal 清单里同步标出哪 3 份是本次路径主线。 */
 export const GOAL_PATH_MATERIAL_LIMIT = 3;
+/** 大规模专题包（>8 份）在 Goal 阶段在线详细 Brief 上限（其余由 L0 专题全景地图承载，防 48 路并发 429）。 */
+export const GOAL_EXPLICIT_DETAILED_BRIEF_LIMIT = 8;
 
 /**
  * goal 回合等待资料 brief 就绪的总预算（毫秒）。
@@ -219,17 +222,38 @@ export async function collectGoalUploadedMaterialSummaries(
     const surfaceGoal = typeof options?.surfaceGoal === 'string' ? options.surfaceGoal.trim() : '';
 
     // 显式挂载分支（资料跟路径生成走）：列表提供时（含 []）不进排序/缓存链路，
-    // 按挂载顺序直取记录——用户显式选择的顺序就是主线顺序，全部 selectedForPath=true。
+    // ≤8 份按挂载顺序直取记录；超大规模专题包（>8 份）保留个人上传 + 文档级 RAG 取 Top 详细 Brief，
+    // 避免首轮并发 48 路 Brief LLM 打爆 429 与 135s 卡顿。
     if (Array.isArray(options?.materialIds)) {
       const wantedIds = options.materialIds.map((mid) => String(mid || '').trim()).filter(Boolean);
-      const picked = wantedIds
+      const allPicked = wantedIds
         .map((mid) => pool.find((record) => record.id === mid))
         .filter((record): record is MaterialRecord => !!record);
-      if (picked.length > 0) {
+      if (allPicked.length > 0) {
+        let picked = allPicked;
+        if (allPicked.length > GOAL_EXPLICIT_DETAILED_BRIEF_LIMIT) {
+          const personalDocs = allPicked.filter((record) => record.userId === id).slice(0, GOAL_PATH_MATERIAL_LIMIT);
+          const personalSet = new Set(personalDocs.map((record) => record.id));
+          const topicDocs = allPicked.filter((record) => !personalSet.has(record.id));
+          const remaining = Math.max(1, GOAL_EXPLICIT_DETAILED_BRIEF_LIMIT - personalDocs.length);
+          const ranked = await rankMaterialsForQuery({
+            records: topicDocs,
+            query: query || surfaceGoal,
+            topK: remaining,
+            rerank: false,
+          });
+          picked = [...personalDocs, ...ranked.map((hit) => hit.record)];
+          logger.info('[goal-conversation] 大规模专题包按查询收窄详细 Brief 窗口（其余由 L0 地图承载）', {
+            poolTotal: allPicked.length,
+            detailedCount: picked.length,
+            selected: picked.map((record) => record.name),
+            conversationId: conversationId || undefined,
+          });
+        }
         const briefs = await collectBriefsWithDeadline(picked, GOAL_BRIEF_DEADLINE_MS);
         logger.info('[goal-conversation] 资料挂载清单（显式）', {
           attached: picked.map((record) => record.name),
-          missing: wantedIds.filter((mid) => !picked.some((record) => record.id === mid)),
+          missing: wantedIds.filter((mid) => !allPicked.some((record) => record.id === mid)),
           conversationId: conversationId || undefined,
         });
         return picked.map((record, index) => {

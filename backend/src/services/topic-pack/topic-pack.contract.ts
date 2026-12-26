@@ -11,7 +11,7 @@
  * 两处共用本契约，避免路径或上限漂移。
  */
 export const TOPIC_PACK_IMPORT_PATH = '/api/admin/topic-packs/import';
-export const TOPIC_PACK_IMPORT_BODY_LIMIT = '20mb';
+export const TOPIC_PACK_IMPORT_BODY_LIMIT = '50mb';
 export function isTopicPackImportRequest(method: string, path: string): boolean {
   return method.toUpperCase() === 'POST' && path.replace(/\/+$/, '') === TOPIC_PACK_IMPORT_PATH;
 }
@@ -24,8 +24,12 @@ export function topicOwnerKey(packId: string): string {
   return `${TOPIC_OWNER_PREFIX}${safe}`;
 }
 
-/** 单包资料份数上限：与 path 层 MAX_TOPIC_PACK_MATERIALS / 投影 12 档同数。 */
-export const TOPIC_PACK_MATERIAL_LIMIT = 12;
+/**
+ * 单包资料池容量上限（2026-12-26 Topic Pack v2）：
+ * 与在线上下文投影窗口（Path 12 / Stage 8 / Teaching 6–8）彻底解耦——
+ * 资料池可容纳大型岗位/专题知识库（默认 100 份），在线各阶段经 L0 地图 + 文档级 RAG 按需取 Top-K。
+ */
+export const TOPIC_PACK_MATERIAL_LIMIT = 100;
 
 /** slug：小写字母/数字/连字符，3–64 字符，首尾非连字符。 */
 export const TOPIC_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,62})[a-z0-9]$/;
@@ -56,6 +60,16 @@ export interface TopicScopeDeclaration {
   include: string[];
   /** 明确排除项：path 的硬底线。 */
   exclude: string[];
+}
+
+export interface TopicPackAtlasSummary {
+  status: 'ready' | 'indexing' | 'partial';
+  totalDocs: number;
+  briefReadyCount: number;
+  vectorReadyCount: number;
+  clusterCount: number;
+  uncoveredScopeItems: string[];
+  updatedAt: string;
 }
 
 export interface TopicPackSummary {

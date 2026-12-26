@@ -33,6 +33,7 @@ import {
   upsertPackMaterialRow,
 } from './topic-pack.repo';
 import { TopicPackError } from './topic-pack.service';
+import { enqueueTopicPackIndex } from './topic-pack-atlas.service';
 
 /** 导出格式版本：结构变更时递增，导入端据此拒绝不认识的版本。 */
 export const TOPIC_PACK_EXPORT_VERSION = 1;
@@ -250,7 +251,10 @@ export async function importTopicPack(
     ordinal += 1;
   }
 
-  if (result.added.length) await touchTopicPackSyncedAt(pack.id, new Date());
+  if (result.added.length) {
+    await touchTopicPackSyncedAt(pack.id, new Date());
+    enqueueTopicPackIndex(pack.id);
+  }
   logger.info('[topic-pack] 导入专题包', {
     packId: pack.id,
     slug: pack.slug,

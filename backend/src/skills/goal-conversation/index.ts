@@ -220,6 +220,8 @@ interface GoalPromptInput {
   uploadedMaterials?: GoalUploadedMaterialSummary[] | null;
   /** 开放专题包边界（无专题时不传 → payload 不出现该键，行为不变） */
   topicScope?: GoalTopicScopeContext | null;
+  /** 大规模专题包 L0 全景地图（>8 份时注入；小包/普通会话不出现该键） */
+  topicAtlas?: unknown;
 }
 
 /**
@@ -286,6 +288,8 @@ export function buildGoalConversationUserPayload(input: {
    * 出现即表示「学习方向已由运营预设」，澄清只需对齐起点与节奏，不再泛问学多深/学什么。
    */
   topicScope?: GoalTopicScopeContext | null;
+  /** 大规模专题包 L0 全景地图（>8 份时注入；小包/普通会话不出现该键） */
+  topicAtlas?: unknown;
 }): string {
   const statePayload = input.previousState
     ? input.previousState
@@ -365,6 +369,8 @@ export function buildGoalConversationUserPayload(input: {
           },
         }
       : {}),
+    // L0 专题全景地图（2026-12-26 Topic Pack v2）：仅大规模专题包（>8 份）出现，位于 conversationContext 之前保持 KV 缓存稳定。
+    ...(input.topicAtlas ? { topicAtlas: input.topicAtlas } : {}),
     // KV 前缀缓存（2026-09-28）：conversationContext 是追加式历史（本轮 = 上轮 + 新增两条），
     // 必须排在「每轮全量重写的 state」**之前**——否则 state 一变缓存即断，增长的对话史永远
     // 吃不到缓存。次序=稳定头 → 追加史 → 当轮输入 → 每轮重写块。
@@ -496,6 +502,7 @@ function buildGoalPromptSpec(
       supplementText: payload.supplementText,
       uploadedMaterials: payload.uploadedMaterials,
       topicScope: payload.topicScope,
+      topicAtlas: payload.topicAtlas,
     }),
     parseRawOutput: (rawOutput) => {
       // Delta 模式（§5.4）：state/understanding 缺席合法（缺席=不变）
@@ -611,6 +618,7 @@ export async function goalConversationAgentHandler(
       uploadedMaterials: input.metadata?.uploadedMaterials as GoalUploadedMaterialSummary[] | undefined,
       // 开放专题包边界：service 层从 collectedData.topicScope 读回；缺省=普通会话（payload 不出现该键）
       topicScope: input.metadata?.topicScope as GoalTopicScopeContext | null | undefined,
+      topicAtlas: input.metadata?.topicAtlas ?? null,
     };
 
     // 旧语义：maxFormatRetries=2 → 最多 3 次尝试（含首次）
@@ -893,6 +901,8 @@ export async function runGoalConversationAgent(params: {
   uploadedMaterials?: GoalUploadedMaterialSummary[] | null;
   /** 开放专题包边界（topicScope 缺失/空 = 普通会话，payload 不出现该键） */
   topicScope?: GoalTopicScopeContext | null;
+  /** 大规模专题包 L0 全景地图（>8 份时注入；小包/普通会话不出现该键） */
+  topicAtlas?: unknown;
 }): Promise<GoalConversationAgentResult> {
   const result = await goalConversationAgentHandler(
     {
@@ -905,7 +915,8 @@ export async function runGoalConversationAgent(params: {
           previousState: params.previousState,
           confirmProposal: params.confirmProposal === true,
           uploadedMaterials: params.uploadedMaterials,
-          topicScope: params.topicScope ?? null
+          topicScope: params.topicScope ?? null,
+          topicAtlas: params.topicAtlas ?? null
         }
     },
     {

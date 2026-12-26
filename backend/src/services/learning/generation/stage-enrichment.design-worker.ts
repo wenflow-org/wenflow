@@ -42,8 +42,12 @@ import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
 import { buildAnchorGoalNote } from './school-anchor-goal';
 import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
 
-import { extractPromptMaterials, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
+import { extractPromptMaterials, extractTopicPackId, resolvePromptMaterialPacks, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
 import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
+import { rankMaterialsForQuery } from '../../materials/material-doc-retrieval.service';
+import { buildUploadedMaterialPacksAsync } from '../../materials/material-pack.builder';
+import { listMaterials } from '../../materials/material-store';
+import { topicOwnerKey } from '../../topic-pack/topic-pack.contract';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import { auditStageMaterialCoverage } from './stage-material-coverage-audit';
 import type { PreviousStageOutcome } from './progressive-design';
@@ -252,6 +256,83 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
         stageNumber: milestone.stageNumber,
         stageCount: allMilestones.length,
       };
+      // 2026-12-26 Topic Pack v2：大规模专题包（池内份数 > Path 已打包份数，如 48 vs 12）在每个里程碑
+      // 做一次按阶段目标的二次文档级 RAG，把本阶段最相关的 Top-6 份按需打包并入本阶段投影——
+      // 既让 48 份全池在不同阶段动态被命中，又把单次 Stage Prompt 稳压在 ≤12 份低预算。
+      let stageMaterialSource: unknown = normalizedInput;
+      const stageTopicPackId = extractTopicPackId(normalizedInput);
+      if (stageTopicPackId) {
+        const topicOwner = topicOwnerKey(stageTopicPackId);
+        const allTopicRecords = listMaterials(topicOwner).filter((record) => record.origin !== 'web');
+        const existingPacks = resolvePromptMaterialPacks(normalizedInput);
+        if (allTopicRecords.length > existingPacks.length) {
+          try {
+            const stageQuery = [milestone.title, milestone.goal, milestone.description]
+              .map((part) => String(part || '').trim())
+              .filter(Boolean)
+              .join('；');
+            const stageHits = await rankMaterialsForQuery({
+              records: allTopicRecords,
+              query: stageQuery,
+              topK: 6,
+              rerank: true,
+            });
+            const existingById = new Map<string, unknown>();
+            for (const item of existingPacks) {
+              const id = String((item as { pack?: { materialId?: unknown } } | null | undefined)?.pack?.materialId || '').trim();
+              if (id) existingById.set(id, item);
+            }
+            const missingRecords = stageHits
+              .map((hit) => hit.record)
+              .filter((record) => !existingById.has(record.id));
+            const dynamicPacks = missingRecords.length > 0
+              ? await buildUploadedMaterialPacksAsync(topicOwner, { records: missingRecords, limit: missingRecords.length })
+              : [];
+            for (const packItem of dynamicPacks) {
+              const id = String(packItem?.pack?.materialId || '').trim();
+              if (id) existingById.set(id, packItem);
+            }
+            const prioritized: unknown[] = [];
+            const usedIds = new Set<string>();
+            for (const hit of stageHits) {
+              const item = existingById.get(hit.record.id);
+              if (item && !usedIds.has(hit.record.id)) {
+                prioritized.push(item);
+                usedIds.add(hit.record.id);
+              }
+            }
+            for (const item of existingPacks) {
+              const id = String((item as { pack?: { materialId?: unknown } } | null | undefined)?.pack?.materialId || '').trim();
+              if (id && usedIds.has(id)) continue;
+              prioritized.push(item);
+              if (id) usedIds.add(id);
+              if (prioritized.length >= 10) break;
+            }
+            if (prioritized.length > 0) {
+              const baseObj = (normalizedInput && typeof normalizedInput === 'object' ? normalizedInput : {}) as Record<string, unknown>;
+              const baseResources = (baseObj.resources && typeof baseObj.resources === 'object' ? baseObj.resources : {}) as Record<string, unknown>;
+              stageMaterialSource = {
+                ...baseObj,
+                resources: { ...baseResources, materials: prioritized },
+              };
+              logger.info('[path-generation] 阶段二次文档级 RAG 召回专题包资料', {
+                runId,
+                milestoneId: milestone.id,
+                stageNumber: milestone.stageNumber,
+                poolTotal: allTopicRecords.length,
+                newlyPacked: dynamicPacks.length,
+                stageMaterialCount: prioritized.length,
+              });
+            }
+          } catch (error) {
+            logger.warn('[path-generation] 阶段二次 RAG 召回失败，回落规划资料集（fail-open）', {
+              runId,
+              milestoneId: milestone.id,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
       // 窗口内语义排序（#119 优化项 2）：只重排同一窗口里的顺序（成员/数量不变），
       // 实证依据=现有引用语义分位 0.54–0.69、模型偏爱先出现的资料。
       // fail-open：embedding 不可用/报错/章节不足时返回 null，按原顺序喂（生成链不受影响）。
@@ -259,7 +340,7 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
       let stageSectionOrder: Map<string, number> | null = null;
       if (process.env.STAGE_MATERIAL_SEMANTIC_ORDER !== '0') {
         try {
-          const refs = collectMaterialSectionRefs(normalizedInput);
+          const refs = collectMaterialSectionRefs(stageMaterialSource);
           if (refs.length >= 2) {
             stageSectionOrder = await buildSectionSemanticOrder({
               query: [milestone.title, milestone.goal, milestone.description]
@@ -279,7 +360,7 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
         }
       }
       const stageMaterials = extractPromptMaterials(
-        normalizedInput,
+        stageMaterialSource,
         STAGE_MATERIAL_LIMITS,
         materialWindow,
         stageSectionOrder,

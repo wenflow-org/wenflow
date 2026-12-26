@@ -24,8 +24,9 @@ import { withTransaction } from '../../utils/with-transaction';
 import { executeSkill } from '../../skills';
 import { goalConversationAgentDefinition } from '../../skills/goal-conversation';
 import type { GoalConversationAgentResult } from '../../skills/goal-conversation';
-import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from './goal-material-summaries.service';
+import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache, GOAL_EXPLICIT_DETAILED_BRIEF_LIMIT } from './goal-material-summaries.service';
 import { topicOwnerKey, type TopicScopeDeclaration } from '../topic-pack/topic-pack.contract';
+import { formatTopicAtlasForPrompt, getOrBuildTopicPackAtlas } from '../topic-pack/topic-pack-atlas.service';
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
 import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
@@ -601,6 +602,19 @@ export async function callAIImpl(this: unknown,
           ...(explicitMaterialIds !== null ? { materialIds: explicitMaterialIds } : {}),
           ...(conversation.topicPackId ? { topicOwnerKey: topicOwnerKey(conversation.topicPackId) } : {})
         }),
+        // L0 专题全景地图（2026-12-26 Topic Pack v2）：大规模专题包（>8 份）提供完整目录卡片，
+        // 避免在 Goal 阶段遗漏未入选 Top-8 详细 Brief 的主题域，且跨轮/跨学习者逐字节稳定复用 KV 缓存。
+        topicAtlas: await (async () => {
+          if (!conversation.topicPackId) return null;
+          try {
+            const atlas = await getOrBuildTopicPackAtlas(conversation.topicPackId);
+            if (!atlas || atlas.totalDocs <= GOAL_EXPLICIT_DETAILED_BRIEF_LIMIT) return null;
+            const title = (data.topicScope as TopicScopeDeclaration | undefined)?.title || '当前专题';
+            return formatTopicAtlasForPrompt(atlas, title);
+          } catch {
+            return null;
+          }
+        })(),
         // 专题边界（2026-12-07）：会话创建时快照在 collectedData.topicScope，供模型跳过泛化澄清。
         topicScope: data.topicScope || null
       }, {
