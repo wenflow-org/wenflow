@@ -24,7 +24,7 @@ AI has made retrieving information and generating answers practically free. What
 WenFlow focuses on **complex goals that cannot simply be outsourced to an AI agent**—things where you need your own judgment and mental models (business decisions, parenting communication, entering a new field). Three deliberate design choices shape the system:
 
 1. **Clarify the problem before building a path**: instead of handing out a fixed curriculum, multi-turn questioning pins down your context, boundaries, acceptance criteria, and daily time before generating staged tasks.
-2. **Round-based teaching instead of free-form chat**: each lesson advances through structured rounds (*explain → ask → check*) with a synchronized whiteboard. When you get stuck, the system switches explanations or fills prerequisite gaps rather than blindly moving on.
+2. **Round-based teaching instead of free-form chat**: each lesson moves through phased rounds (*enter → learn → consolidate → apply → check → complete*) with a synchronized whiteboard. When you get stuck, the system switches explanations or fills prerequisite gaps rather than blindly moving on.
 3. **Review and fatigue in the same loop**: mastery evidence writes back into your learner model so weak points return on an **FSRS-6** spaced-repetition schedule, while daily load and fatigue tracking nudge you to slow down before burning out.
 
 | Dimension | General AI assistant | WenFlow |
@@ -41,36 +41,37 @@ WenFlow focuses on **complex goals that cannot simply be outsourced to an AI age
 
 ### 1. From one sentence to a closed learning loop
 
-Taking *"I want to map out behavioral economics before deciding where to go deep"* as an example:
+Taking *"I want to understand why users make choices that look irrational, starting with a map of the mechanisms"* as an example:
 
 | ① Goal clarification & confirmation | ② Dynamic staged path |
 |---|---|
-| ![Goal clarification and plan confirmation dialog](doc/images/goal-clarification.png) | ![Learning path with three stages and five ready lessons in stage one](doc/images/learning-path.png) |
+| ![Goal clarification and plan confirmation dialog](doc/images/goal-clarification-2026-12.png) | ![Learning path with six stages and two ready lessons in stage one](doc/images/learning-path-2026-12.png) |
 | ③ Round-based classroom & whiteboard | ④ Load, fatigue & review pacing |
-| ![Classroom whiteboard laying out structured comparisons](doc/images/round-based-learning.png) | ![Learning state tracking load, fatigue, and overall readiness](doc/images/learning-state.png) |
+| ![Classroom whiteboard laying out structured comparisons](doc/images/round-based-learning-2026-12.png) | ![Learning state tracking load, fatigue, and overall readiness](doc/images/learning-state-2026-12.png) |
 
 1. **Goal clarification**: dialogue confirms motivation, baseline, and daily time into a live learner profile; a confirmation dialog lets you review expected outcomes and direction outlines before generating the path.
 2. **Staged path**: stage one's lessons are generated upfront (and can be tweaked before starting), while later stages remain outlined and unlock or replan dynamically based on performance.
-3. **Round-based classroom & whiteboard**: lessons alternate between explanation and in-turn checks while the whiteboard builds comparison tables or causal diagrams step by step. Built-in guards re-verify math, prevent answer spoilers, and support post-lesson *extension mode* to dig deeper.
+3. **Round-based classroom & whiteboard**: lessons alternate between explanation and in-turn checks with structured-field reply streaming and asynchronous whiteboard rendering for low time-to-first-token. Built-in guards re-verify math, enforce checkpoints and anti-isomorphic exit tickets, defer streaming on high-risk turns to prevent answer leaks, and support post-lesson *extension mode* to dig deeper.
 4. **State assessment & feedback**: finishing a lesson produces structured feedback and a path-adjustment advisory (accelerate or slow down), updates FSRS-6 scheduling, and recommends either new material or light consolidation.
 
 <details>
-<summary>Screenshot: Post-lesson feedback and replanning advisory</summary>
+<summary>Screenshot: Post-lesson feedback and next-step advice</summary>
 
-![Post-lesson feedback showing concept mastery, summary, and replanning advisory](doc/images/learning-loop-overview.png)
+![Post-lesson feedback showing concept mastery, summary, and next-step advice](doc/images/learning-loop-overview-2026-12.png)
 
 </details>
 
 ### 2. Personal library, multi-model routing, and admin observability
 
 - **Personal library (`/library`)**: upload lecture notes or books for chunking and vector indexing (Embedding + Rerank); relevant passages are retrieved and cited automatically during matching stages.
-- **Multi-model gateway & external integrations**: unified OpenAI-compatible gateway supporting Chat, Embedding, and Rerank slots, single platform default + user BYOK (Bring Your Own Key), structured outputs, and thinking-mode control; external integrations cover web search and web fetch (System Settings → Models & Integrations).
-- **Admin & virtual lab console (`/admin`)**: a dedicated observability and operations console backed 100% by live APIs—covering platform overview, token cost analytics, execution traces, orchestration & field lineage, Prompt A/B experiments, ops tools (background-job requeue/cancel and finalization retry), and the **Virtual Learner Lab** (100 on-demand golden persona cards, cross-day simulation, and an independent LLM judge).
+- **Platform directions & topic packs (admin operations)**: define a default platform direction or open topic packs with scope/boundary declarations, curated material pools, and dedicated entry links, verified with one-click virtual-learner dry runs before launch; learners are bound seamlessly on the server without extra UI chrome.
+- **Multi-model gateway & external integrations**: unified OpenAI-compatible gateway supporting Chat, Embedding, and Rerank slots, a single platform default plus user BYOK (Bring Your Own Key), structured outputs, and thinking-mode control; external integrations include web search and web fetch (System settings → Models & integrations).
+- **Admin & virtual lab console (`/admin`)**: a dedicated observability and operations console backed 100% by live APIs—covering platform overview, token cost analytics, execution traces, field flow & lineage, Prompt / Skill version A/B experiments, ops tools (background-job requeue/cancel and finalization retry), and the **Virtual Learner Lab** (100 on-demand golden learner cards, cross-day simulation, and an independent LLM judge).
 
 <details>
 <summary>Screenshot: Admin console (/admin) platform overview</summary>
 
-![Admin platform overview showing teaching loop funnel, Skill usage, and alerts](doc/images/admin-overview.png)
+![Admin platform overview showing the teaching loop, top Skill calls, and pending alerts](doc/images/admin-overview-2026-12.png)
 
 </details>
 
@@ -139,11 +140,11 @@ Default local addresses:
 | --- | --- | --- |
 | **Architecture** | [Skill Protocol v4](doc/architecture/SKILL_PROTOCOL_V4.md) · [Agent / Skill manual](doc/architecture/AGENT_SKILL_MANUAL.md) | Top-level Agents, Skill protocol, field routing, and execution boundaries |
 | **Model gateway** | [Gateway design](doc/architecture/MODEL_GATEWAY_DESIGN.md) | Provider registry, routing resolution, SSE streaming, retry budgets, and thinking mode |
-| **Paths & knowledge** | [Goal / Path contract](doc/architecture/GOAL_PATH_CLARIFICATION_CONTRACT.md) · [Path production & replanning](doc/architecture/PATH_PRODUCTION_REPLAN_CONTRACT.md) · [KC graph](doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | Clarification gating, stage generation, replanning triggers, and concept identity |
+| **Paths & knowledge** | [Goal / Path contract](doc/architecture/GOAL_PATH_CLARIFICATION_CONTRACT.md) · [Path production & replanning](doc/architecture/PATH_PRODUCTION_REPLAN_CONTRACT.md) · [KC graph](doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) · [Topic pack design](doc/topic-pack/TOPIC_PACK_DESIGN.md) | Clarification gating, stage generation, replanning triggers, concept identity, and platform directions / topic packs |
 | **Learner model** | [Learner model architecture](doc/architecture/LEARNER_MODEL_ARCHITECTURE.md) · [Learner state & evaluation](doc/architecture/LEARNER_STATE_AND_EVALUATION.md) | Snapshot contract, signal scoping, FSRS-6 scheduling, load/fatigue fusion, BKT, and calibration loop |
 | **Virtual lab** | [Virtual learner design](doc/virtual-lab/VIRTUAL_LEARNER_DESIGN.md) · [Chain SoT](doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md) · [Simulated day contract](doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md) | Persona card derivation, cross-day simulation, and black-box evaluation |
 | **Pedagogy** | [Educational theory map](doc/pedagogy/EDUCATIONAL_THEORY_MAP.md) · [Diagram research](doc/pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md) | Theoretical references and evidence grading for classroom diagrams |
-| **Guides & ops** | [Skill dev guide](doc/guides/SKILL_DEVELOPMENT_GUIDE.md) · [Prompt guide](doc/guides/PROMPT_ADJUSTMENT_GUIDE.md) · [Dev scripts](doc/guides/DEV_SCRIPTS.md) · [Admin ops manual](doc/admin/ADMIN_OPERATIONS_MANUAL.md) | Extending Skills, tuning prompts, script index, and operations |
+| **Guides & ops** | [Learner user manual](doc/guides/USER_MANUAL.md) · [Skill dev guide](doc/guides/SKILL_DEVELOPMENT_GUIDE.md) · [Prompt guide](doc/guides/PROMPT_ADJUSTMENT_GUIDE.md) · [Dev scripts](doc/guides/DEV_SCRIPTS.md) · [Admin ops manual](doc/admin/ADMIN_OPERATIONS_MANUAL.md) | Learner walkthrough, extending Skills, tuning prompts, script index, and operations |
 
 </details>
 

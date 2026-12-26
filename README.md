@@ -24,7 +24,7 @@ AI 已经把“获取知识”和“拿到答案”的成本压得很低，但�
 因此，WenFlow 把关注点放在**那些无法直接外包给 AI 代劳、需要你自己建立底层认知和独立判断的问题**（比如业务决策、复杂领域入门、教育与沟通等），并在产品上做了几项明确取舍：
 
 1. **先问清问题，再生成路径**：不假设你一上来就有完整计划，也不给你塞通用课表；通过多轮追问明确背景、边界、验收标准和每天可用时间，确认后再拆成阶段任务。
-2. **用回合式课堂替代自由聊天框**：每节课按「讲解 → 提问 → 检查」推进，随堂白板会跟着讲解节奏展开结构化对照与关系图；一旦发现卡住，系统会切换讲法或补足前置概念，而不是一直顺着往下讲。
+2. **用回合式课堂替代自由聊天框**：每节课按「进入 → 学习 → 梳理 → 应用 → 检查 → 完成」的阶段推进，随堂白板会跟着讲解节奏展开结构化对照与关系图；一旦发现卡住，系统会切换讲法或补足前置概念，而不是一直顺着往下讲。
 3. **把复习和疲劳算进系统里**：课后将掌握度写回学习者模型，薄弱点按 **FSRS-6** 遗忘曲线重新安排回顾；同时按日追踪学习负荷与疲劳趋势，状态透支时主动提示放缓节奏或改做轻量巩固。
 
 | 维度 | 通用 AI 助手 | WenFlow |
@@ -41,36 +41,37 @@ AI 已经把“获取知识”和“拿到答案”的成本压得很低，但�
 
 ### 1. 从一句话到一个完整学习闭环
 
-以「想先摸清行为经济学整体版图，再决定深入方向」为例，整个过程分四步走完：
+以「做产品用户研究时，想弄懂用户为什么会做出不划算的选择，先搭一张机制判别地图」为例，整个过程分四步走完：
 
 | ① 目标澄清与方案确认（目标规划） | ② 动态阶段路径（学习路径） |
 |---|---|
-| ![目标澄清与方案确认：学情画像与方向大纲确认弹窗](doc/images/goal-clarification.png) | ![学习路径：3 个阶段，首阶段 5 节课已备好](doc/images/learning-path.png) |
+| ![目标澄清与方案确认：学情画像与方向大纲确认弹窗](doc/images/goal-clarification-2026-12.png) | ![学习路径：6 个阶段，首阶段 2 节课已备好](doc/images/learning-path-2026-12.png) |
 | ③ 回合式课堂与白板（学习台） | ④ 负荷、疲劳与复习调控（学习状态） |
-| ![课堂白板：随讲解展开的结构化对照表](doc/images/round-based-learning.png) | ![学习状态：学习负荷、学习疲劳与整体状态趋势](doc/images/learning-state.png) |
+| ![课堂白板：随讲解展开的结构化对照](doc/images/round-based-learning-2026-12.png) | ![学习状态：学习负荷、学习疲劳与整体状态趋势](doc/images/learning-state-2026-12.png) |
 
 1. **目标澄清**：不急着开讲，先通过对话把动机、已有基础和每天能抽出的时间对齐，形成左侧学情画像；大纲成形后在弹窗核对预计产出与方向拆分，确认后才触发路径生成。
 2. **阶段路径**：首阶段直接生成可执行课节（支持开课前微调任务），后续阶段保留骨架并在前序完成后结合实际掌握情况动态解锁或重排。
-3. **回合式课堂与白板**：课堂按步骤推进讲解与随堂提问，左侧白板按教学意图分步展开对照表或因果图；内置算式复算、防剧透与答案泄漏检测，课后也可开启「延伸学」就本课内容继续追问深挖。
+3. **回合式课堂与白板**：课堂按步骤推进讲解与随堂提问，正文支持结构化字段实时流式输出，左侧白板异步按教学意图分步展开对照表或因果图；内置算式复算、检查点与课末独立终检（抗同构出题）以及高风险回合延迟流式防泄题/泄答案守卫，课后也可开启「延伸学」继续追问深挖。
 4. **状态评估与反馈**：学完自动生成课后学习反馈与下一步重排建议（加速推进或放慢巩固），并将掌握证据写回个人画像和 FSRS-6 复习队列，在学习状态页结合近 7 天负荷/疲劳趋势给出当日安排建议。
 
 <details>
-<summary>查看截图：课后学习反馈与路径调整建议</summary>
+<summary>查看截图：课后学习反馈与下一步建议</summary>
 
-![课后学习反馈：汇总知识点掌握、主题总结与下一步重排建议](doc/images/learning-loop-overview.png)
+![课后学习反馈：汇总知识点掌握、主题总结与下一步建议](doc/images/learning-loop-overview-2026-12.png)
 
 </details>
 
 ### 2. 资料库、多模型路由与可观测后台
 
 - **个人资料库（`/library`）**：支持上传课程讲义或专业书籍，切块后建立向量索引（Embedding + Rerank 语义重排），教学时自动检索并引用对应阶段的原文段落。
+- **平台方向与专题包（B 端运营）**：可在运营中心划定平台主方向或开放专题包，配置受众与边界声明、专属资料池与入口链接，支持一键虚拟学习者验课后再上线；学习者端无感绑定，自动以专题资料为底座开展教学。
 - **多模型与外部接入**：统一 OpenAI 兼容网关，支持对话 / 向量 / 重排三类模型槽位、单默认模型与学习者自有 Key（BYOK）、结构化输出与思考模式控制；外部接入支持联网搜索与网页抓取（系统设置 → 模型与外部接入）。
-- **管理与仿真后台（`/admin`）**：独立可观测控制台，数据全部来自真实 API，涵盖平台总览、Token 成本分析、Agent 执行链路与审计日志、引擎编排图与字段血缘、Prompt A/B 实验、运维工具（后台任务重排/取消、结算失败重试），以及**虚拟学习者实验室**（内置可按需加载的 100 张金标学习者卡库、跨日仿真与独立 LLM 裁判）。
+- **管理与仿真后台（`/admin`）**：独立可观测控制台，数据全部来自真实 API，涵盖平台总览、Token 成本分析、Agent 执行链路与审计日志、字段流转与字段血缘、Prompt / Skill 版本 A/B 实验、运维工具（后台任务重排/取消、结算失败重试），以及**虚拟学习者实验室**（内置可按需加载的 100 张金标学习者卡库、跨日仿真与独立 LLM 裁判）。
 
 <details>
 <summary>查看截图：管理后台（/admin）平台总览</summary>
 
-![管理后台平台总览：教学闭环漏斗、Skill 调用分布与待处理告警](doc/images/admin-overview.png)
+![管理后台平台总览：教学闭环、Skill 调用量与待处理告警](doc/images/admin-overview-2026-12.png)
 
 </details>
 
@@ -139,11 +140,11 @@ npm run dev
 | --- | --- | --- |
 | **核心架构** | [Skill 协议 v4](doc/architecture/SKILL_PROTOCOL_V4.md) · [Agent / Skill 全景](doc/architecture/AGENT_SKILL_MANUAL.md) | 顶层 Agent、Skill 协议、字段路由与执行边界 |
 | **模型网关** | [网关设计](doc/architecture/MODEL_GATEWAY_DESIGN.md) | 供应商注册表、路由解析、SSE 流式、重试预算与思考模式 |
-| **路径与知识** | [Goal / Path 澄清契约](doc/architecture/GOAL_PATH_CLARIFICATION_CONTRACT.md) · [路径生产与重排](doc/architecture/PATH_PRODUCTION_REPLAN_CONTRACT.md) · [KC 图谱](doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | 澄清门控、阶段生成、重排条件与概念身份注册 |
+| **路径与知识** | [Goal / Path 澄清契约](doc/architecture/GOAL_PATH_CLARIFICATION_CONTRACT.md) · [路径生产与重排](doc/architecture/PATH_PRODUCTION_REPLAN_CONTRACT.md) · [KC 图谱](doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) · [专题包设计](doc/topic-pack/TOPIC_PACK_DESIGN.md) | 澄清门控、阶段生成、重排条件、概念身份注册与平台方向/专题包 |
 | **学习者模型** | [学习者模型架构](doc/architecture/LEARNER_MODEL_ARCHITECTURE.md) · [学习者状态与评估](doc/architecture/LEARNER_STATE_AND_EVALUATION.md) | 快照契约、信号作用域、FSRS-6 调度、负荷/疲劳融合、BKT 与校准闭环 |
 | **虚拟实验室** | [虚拟学习者设计](doc/virtual-lab/VIRTUAL_LEARNER_DESIGN.md) · [链路 SoT](doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md) · [模拟日期契约](doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md) | 角色卡派生、跨日仿真与黑盒评测纪律 |
 | **教学研究** | [教育理论地图](doc/pedagogy/EDUCATIONAL_THEORY_MAP.md) · [教学图研究](doc/pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md) | 教学机制理论溯源与白板图型证据分级 |
-| **开发与运维** | [Skill 开发指南](doc/guides/SKILL_DEVELOPMENT_GUIDE.md) · [Prompt 调整指引](doc/guides/PROMPT_ADJUSTMENT_GUIDE.md) · [开发脚本手册](doc/guides/DEV_SCRIPTS.md) · [管理端手册](doc/admin/ADMIN_OPERATIONS_MANUAL.md) | 扩展 Skill、调整提示词、脚本工具与后台运维规范 |
+| **开发与运维** | [用户使用手册](doc/guides/USER_MANUAL.md) · [Skill 开发指南](doc/guides/SKILL_DEVELOPMENT_GUIDE.md) · [Prompt 调整指引](doc/guides/PROMPT_ADJUSTMENT_GUIDE.md) · [开发脚本手册](doc/guides/DEV_SCRIPTS.md) · [管理端手册](doc/admin/ADMIN_OPERATIONS_MANUAL.md) | 学习端使用指引、扩展 Skill、调整提示词、脚本工具与后台运维规范 |
 
 </details>
 
