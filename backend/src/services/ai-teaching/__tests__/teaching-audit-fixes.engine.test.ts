@@ -683,4 +683,130 @@ describe('三课型结课 & 终检矩阵（full / compact / dialogue，真实 pr
       expect(committed.sessionArtifacts?.lessonReport?.met).not.toBe(true);
     }
   });
+
+  it('2026-12-26 实测复现：compact 课检查点重答通过（attempts=2）不提前写 mastered/100；终检独立通过后（即使契约带 requireDepthCheck:true）晋升 mastered/100 而非反降 learning/79', async () => {
+    const compactContract: LessonContract = {
+      ...contract,
+      requireDepthCheck: true,
+    };
+
+    // 阶段 1：检查点第 2 次重答通过（attempts=2, independent=false）
+    mockTurnSkill.mockReset();
+    mockTurnSkill.mockResolvedValue({
+      success: true,
+      internal: { ext: { teachingTurnOutcome: { artifact: {
+        reply: '这次选对了！我们再巩固一下场景迁移。',
+        analysis: { understanding: 0.9, engagement: 0.8, confusionPoints: [] },
+        knowledge: { currentPoint: kcName, points: [{ name: kcName, status: 'mastered', progress: 95 }] },
+        control: {},
+        pedagogy: { strategies: ['feedback'] },
+      } } } },
+    });
+    const retryCheckpoint = {
+      id: 'cp-retry-1',
+      title: '理解检查',
+      type: 'single_choice' as const,
+      question: '糖酵解发生在哪里？',
+      options: [{ id: 'A', text: '线粒体基质' }, { id: 'B', text: '细胞质基质' }],
+      correctOptionIds: ['B'],
+      conceptName: kcName,
+      allowSkip: false,
+    };
+    const retrySession = sessionRecord({
+      messages: MESSAGES_WITH_ANALYSIS,
+      knowledgeState: [{ name: kcName, status: 'learning', progress: 40 }],
+      teachingState: {
+        pendingCheckpoint: retryCheckpoint,
+        checkpointHistory: [{
+          checkpointId: 'cp-retry-1',
+          question: retryCheckpoint.question,
+          passed: false,
+          judgedBy: 'code',
+          attempts: 1,
+          conceptName: kcName,
+          submittedAt: '2026-12-26T09:49:32.000Z',
+        }],
+        classroomContext: { stage: { current: 'teaching' } },
+        lessonPhase: phaseState('transfer', { profile: 'compact', segments: [SEGMENTS[0]], phaseTurns: 2, totalTurns: 5 }),
+        sessionArtifacts: { lessonContract: compactContract },
+      },
+    });
+    mockClaimOperation.mockResolvedValue(claim(retrySession));
+    const retryResult = await processStudentMessage('sess-1', 'B', {
+      operationClaim: claim(retrySession) as never,
+      checkpointId: 'cp-retry-1',
+      checkpointSubmission: { selectedOptionIds: ['B'] },
+      checkpointJudgement: { passed: true, judgedBy: 'code', detail: '选对 B' },
+    });
+    const retryCommit = committedAt(0);
+    const retryReport = (retryCommit.teachingState as { sessionArtifacts?: { lessonReport?: { met?: boolean; independentKcs?: string[] } } })
+      .sessionArtifacts?.lessonReport;
+    expect(retryReport?.met).toBe(false);
+    expect(retryReport?.independentKcs).toEqual([]);
+    // 看板与报告同口径：重答不算独立证据，封顶 learning/79，不能跳 mastered/100
+    expect(retryResult.knowledgePoints).toEqual([
+      expect.objectContaining({ name: kcName, status: 'learning', progress: 79 }),
+    ]);
+
+    // 阶段 2：课末终检独立通过（compact + requireDepthCheck:true）
+    mockCommitTurnState.mockClear();
+    mockTurnSkill.mockReset();
+    mockTurnSkill.mockResolvedValue({
+      success: true,
+      internal: { ext: { teachingTurnOutcome: { artifact: {
+        reply: '独立新情境答得很准，本节目标已达成。',
+        analysis: { understanding: 0.95, engagement: 0.9, confusionPoints: [] },
+        knowledge: { currentPoint: kcName, points: [{ name: kcName, status: 'learning', progress: 79 }] },
+        control: { isCompletionCandidate: true },
+        pedagogy: { strategies: ['feedback'] },
+      } } } },
+    });
+    const pendingExitTicket = {
+      id: 'et-2',
+      question: '换到电商场景，以下哪项对应细胞质基质中的糖酵解阶段？',
+      type: 'single_choice' as const,
+      options: [{ id: 'A', text: '选项 A（正确）' }, { id: 'B', text: '选项 B' }],
+      correctOptionIds: ['A'],
+      conceptName: kcName,
+      askedAt: '2026-12-26T09:53:00.000Z',
+      status: 'pending' as const,
+      attempts: 0,
+      sequence: 2,
+    };
+    const exitSession = sessionRecord({
+      messages: [
+        ...MESSAGES_WITH_ANALYSIS,
+        { role: 'assistant', content: pendingExitTicket.question, timestamp: '2026-12-26T09:53:00.000Z', analysis: { understanding: 0.85, engagement: 0.8 } },
+      ],
+      knowledgeState: [{ name: kcName, status: 'learning', progress: 79 }],
+      teachingState: {
+        pendingCheckpoint: null,
+        checkpointHistory: [
+          { checkpointId: 'cp-retry-1', passed: false, judgedBy: 'code', attempts: 1, conceptName: kcName, submittedAt: '2026-12-26T09:49:32.000Z' },
+          { checkpointId: 'cp-retry-1', passed: true, judgedBy: 'code', attempts: 2, conceptName: kcName, submittedAt: '2026-12-26T09:50:46.000Z' },
+        ],
+        classroomContext: { stage: { current: 'teaching' } },
+        lessonPhase: phaseState('close', { profile: 'compact', segments: [SEGMENTS[0]], phaseTurns: 2, totalTurns: 8, passedPhases: ['transfer'], checksInPhase: 1 }),
+        sessionArtifacts: {
+          lessonContract: compactContract,
+          exitTicket: pendingExitTicket,
+          exitTicketHistory: [pendingExitTicket],
+        },
+      },
+    });
+    mockClaimOperation.mockResolvedValue(claim(exitSession));
+    const exitResult = await processStudentMessage('sess-1', 'A', {
+      operationClaim: claim(exitSession) as never,
+    });
+    const exitCommit = committedAt(0);
+    const exitReport = (exitCommit.teachingState as { sessionArtifacts?: { lessonReport?: { met?: boolean; independentKcs?: string[]; depthCheckMet?: boolean } } })
+      .sessionArtifacts?.lessonReport;
+    expect(exitReport?.met).toBe(true);
+    expect(exitReport?.independentKcs).toEqual([kcName]);
+    expect(exitReport?.depthCheckMet).toBe(true);
+    // 关键断言：compact 非 dialogue 课终检通过必须晋升 mastered/100，不能被 requireDepthCheck 反降成 learning/79
+    expect(exitResult.knowledgePoints).toEqual([
+      expect.objectContaining({ name: kcName, status: 'mastered', progress: 100 }),
+    ]);
+  });
 });

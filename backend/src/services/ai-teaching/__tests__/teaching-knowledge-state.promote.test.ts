@@ -103,4 +103,36 @@ describe('promoteCheckpointMastery', () => {
     const out = promoteCheckpointMastery(points(), '不存在的概念', 'model-rubric');
     expect(out.map((p) => p.status)).toEqual(['pending', 'learning']);
   });
+
+  it('2026-12-26：重答通过（attempts>1）或复述（answerAlreadyGiven）不晋升 mastered，封顶 learning/79', () => {
+    const retryOut = promoteCheckpointMastery(points(), '取数范围与字段口径', 'code', {
+      attempts: 2,
+      answerAlreadyGiven: false,
+      hasIndependentEvidence: false,
+    });
+    expect(retryOut[0]).toMatchObject({ status: 'learning', progress: 79, kcId: 'kc-1' });
+
+    // 即使模型当轮把该点自报成 mastered/95，非独立重答也封顶回 learning/79
+    const inflated = [{ name: '取数范围与字段口径', status: 'mastered' as const, progress: 95, kcId: 'kc-1' }];
+    const cappedRetry = promoteCheckpointMastery(inflated, '取数范围与字段口径', 'code', {
+      attempts: 2,
+      hasIndependentEvidence: false,
+    });
+    expect(cappedRetry[0]).toMatchObject({ status: 'learning', progress: 79 });
+
+    // 复述首答也不晋升 mastered
+    const recallOut = promoteCheckpointMastery(points(), '取数范围与字段口径', 'code', {
+      attempts: 1,
+      answerAlreadyGiven: true,
+      hasIndependentEvidence: false,
+    });
+    expect(recallOut[0]).toMatchObject({ status: 'learning', progress: 79 });
+
+    // 若该 KC 已有其它独立证据，非独立重答不回退已掌握态
+    const preserved = promoteCheckpointMastery(inflated, '取数范围与字段口径', 'code', {
+      attempts: 2,
+      hasIndependentEvidence: true,
+    });
+    expect(preserved[0]).toMatchObject({ status: 'mastered', progress: 95 });
+  });
 });

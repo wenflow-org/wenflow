@@ -463,10 +463,18 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
       }
       teachingState.checkpointHistory = checkpointHistory.slice(-20);
       checkpointResolution = { passed, understanding, judgedBy };
-      // 独立传感器通过即回写看板（2026-12-04）：此前只进 lessonReport，课堂页 1/1、
-      // 评估页仍读 pending 看板 0/1；model-reference 没有独立证据，不晋升。
+      // 独立传感器通过即回写看板（2026-12-04；2026-12-26 对齐独立证据口径）：
+      // 仅首答独立通过（attempts<=1 且非复述、非 model-reference）才晋升 mastered/100；
+      // 重答/复述通过封顶 learning/79，避免与 lessonReport.met=false 分叉。
       if (passed && submittedCheckpoint.conceptName) {
-        const promoted = promoteCheckpointMastery(mergedKnowledge, submittedCheckpoint.conceptName, judgedBy);
+        const normalizedConcept = submittedCheckpoint.conceptName.trim().toLowerCase();
+        const hasIndependentEvidence = Array.isArray(contractEvaluation?.independentKcs)
+          && contractEvaluation.independentKcs.some((kc) => String(kc || '').trim().toLowerCase() === normalizedConcept);
+        const promoted = promoteCheckpointMastery(mergedKnowledge, submittedCheckpoint.conceptName, judgedBy, {
+          attempts: sameCheckpointAttempts,
+          answerAlreadyGiven: submittedCheckpoint.answerAlreadyGiven === true,
+          hasIndependentEvidence,
+        });
         mergedKnowledge.splice(0, mergedKnowledge.length, ...promoted);
       }
     }

@@ -33,19 +33,36 @@ export function normalizeKnowledgePoints(points: TeachingKnowledgePointState[]):
  * 检查点通过本身就是无提示独立作答，按已掌握回写；模型派生判分（model-reference）
  * 没有独立传感器，不在此列。未命中概念名时保持原数组不变。
  */
+export interface CheckpointMasteryPromotionOptions {
+  /** 同题作答次数（<=1 才算首答独立证据；>1 重答通过不晋升 mastered，封顶 learning/79） */
+  attempts?: number;
+  /** 题目发出前已给过答案/强提示（复述不算独立证据） */
+  answerAlreadyGiven?: boolean;
+  /** 该概念在本课是否已取得其它独立证据（若已有则保留 mastered，不被重答回调） */
+  hasIndependentEvidence?: boolean;
+}
+
 export function promoteCheckpointMastery<T extends TeachingKnowledgePointState>(
   points: T[],
   conceptName: string | null | undefined,
   judgedBy?: 'code' | 'model-rubric' | 'model-reference',
+  options?: CheckpointMasteryPromotionOptions,
 ): T[] {
   if (judgedBy === 'model-reference') return points;
   const name = String(conceptName || '').trim().toLowerCase();
   if (!name) return points;
-  return points.map((point) => (
-    point.name.trim().toLowerCase() === name
-      ? { ...point, status: 'mastered' as const, progress: Math.max(Number(point.progress) || 0, 100) }
-      : point
-  ));
+  const isIndependent = (options?.attempts === undefined || options.attempts <= 1)
+    && options?.answerAlreadyGiven !== true;
+  return points.map((point) => {
+    if (point.name.trim().toLowerCase() !== name) return point;
+    if (isIndependent) {
+      return { ...point, status: 'mastered' as const, progress: Math.max(Number(point.progress) || 0, 100) };
+    }
+    if (options?.hasIndependentEvidence === true) return point;
+    // 非独立通过（重答/复述）不得与 lessonReport 独立证据口径分叉：
+    // 即使模型当轮自报 mastered/≥80，也封顶在 learning/79，待后续独立验证（如终检）再晋升。
+    return { ...point, status: 'learning' as const, progress: DEPTH_GATE_PENDING_PROGRESS };
+  });
 }
 
 /**

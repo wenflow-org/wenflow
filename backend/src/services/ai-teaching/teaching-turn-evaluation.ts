@@ -372,7 +372,8 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   const depthCheckedKcs = lessonEvidence
     .filter((item) => item.depthChecked === true && item.correct === true)
     .map((item) => item.kcName);
-  if (isDialogueLesson && lessonContract.requireDepthCheck === true) {
+  const depthGateAppliesForBoard = isDialogueLesson && lessonContract.requireDepthCheck === true;
+  if (depthGateAppliesForBoard) {
     const depthKeys = new Set(depthCheckedKcs.map((name) => String(name).trim().toLowerCase()));
     const verifiedKcs = contractEvaluation.independentKcs.filter((name) => depthKeys.has(String(name).trim().toLowerCase()));
     const capped = capUnverifiedCoreMastery(mergedKnowledge, lessonContract.coreKcs.map((kc) => kc.name), verifiedKcs);
@@ -381,10 +382,11 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     }
   }
   if (contractEvaluation.independentKcs.length > 0) {
-    /* R22：按 KC 粒度把「边界/反例已辨析」证据交给晋升；合同要求深度闸但该 KC 尚无
-       depthChecked 证据时，看板最多写 learning/79，不再出现 met:false 却 mastered/100 的假绿灯。 */
+    /* R22（2026-12-26 对齐契约口径）：只有要求深度闸的对话课才按 KC 粒度校验 depthChecked；
+       非 dialogue 课（compact/full/exam）的独立证据来自题卡/终检裁决（本身不产 depthChecked），
+       与 evaluateLessonContract 的 depthGateApplies 同口径，通过即晋升 mastered/100，不再反降回 79。 */
     const promoted = promoteIndependentKcsMastery(mergedKnowledge, contractEvaluation.independentKcs, {
-      requireDepthCheck: lessonContract.requireDepthCheck === true,
+      requireDepthCheck: depthGateAppliesForBoard,
       depthCheckedKcs,
     });
     if (promoted.some((point, index) => point !== mergedKnowledge[index])) {

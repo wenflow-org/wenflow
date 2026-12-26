@@ -402,29 +402,36 @@ export async function endSession(
   // 的点必须核对课内客观反面记录——该概念的检查点未通过/跳过（其后无更晚通过）或有误解记录
   // → 降档（mastered→learning，封顶 79）。证据回链闸只看「学员说过点什么」，拦不住
   // 「说过但被纠过错」（病历单：收束标 mastered/100，同一收束自认工时判断一度混档）。
+  let wrapupNegativeDowngraded: string[] = [];
   if (!evidenceV2) {
-    // 误解台账（修复批 6 补强）：对话纠错是病历单的主形态（「工时判断一度混档要教师纠正」，
-    // 课内没有正式检查点失败记录可对）。模型逐轮上报的误解入 misconception_ledger
-    // （lastSessionId 锚定本课）；status != 'addressed' = 本课出现且未被后续正确表现化解。
-    // conceptKey 多为可读中文名，与收束点名归一可比（cpt_hash 形态匹配不到属 fail-soft）。
-    let sessionMisconceptionNames: string[] = [];
+    // 误解台账（修复批 6 补强；2026-12-26 补时间戳与课末终检）：
+    // 带上 lastSeenAt 与课末终检（exitTicket + exitTicketHistory），使「早期误解后经独立终检/
+    // 首答检查点通过」能按时间顺序正确化解，不再一票否决降档。
+    const sessionExitTickets = [
+      ...(sessionArtifacts.exitTicket ? [sessionArtifacts.exitTicket] : []),
+      ...(Array.isArray(sessionArtifacts.exitTicketHistory) ? sessionArtifacts.exitTicketHistory : []),
+    ];
+    let sessionMisconceptions: Array<{ conceptKey: string; lastSeenAt: Date | null }> = [];
     try {
       const ledgerRows = await prisma.misconception_ledger.findMany({
         where: { lastSessionId: session.id, status: { not: 'addressed' } },
-        select: { conceptKey: true },
+        select: { conceptKey: true, lastSeenAt: true },
         take: 40,
       });
-      sessionMisconceptionNames = [...new Set(ledgerRows.map((row) => row.conceptKey))];
+      sessionMisconceptions = ledgerRows.map((row) => ({ conceptKey: row.conceptKey, lastSeenAt: row.lastSeenAt }));
     } catch (ledgerError) {
       logger.warn('[AITeaching] 误解台账读取失败，负证据核对仅用检查点历史（fail-open）', {
         sessionId,
         error: ledgerError instanceof Error ? ledgerError.message : String(ledgerError),
       });
     }
+    const sessionMisconceptionNames = [...new Set(sessionMisconceptions.map((row) => row.conceptKey))];
     const negativeAdjusted = downgradeMasteredOnNegativeEvidence(wrapupResult.summary, {
       checkpointHistory: session.teachingState?.checkpointHistory,
-      misconceptionConceptNames: sessionMisconceptionNames,
+      exitTickets: sessionExitTickets,
+      misconceptions: sessionMisconceptions,
     });
+    wrapupNegativeDowngraded = negativeAdjusted.downgraded;
     if (negativeAdjusted.downgraded.length > 0) {
       wrapupResult.summary = negativeAdjusted.summary;
       if (wrapupArtifact.summary) wrapupArtifact.summary = negativeAdjusted.summary;
@@ -468,6 +475,7 @@ export async function endSession(
     // 正面证据也标 mastered」——全复述行降档、零行零证据降档、单例通过 progress 封顶 89。
     const evidenceAdjusted = capMasteredOnInsufficientEvidence(wrapupResult.summary, {
       checkpointHistory: session.teachingState?.checkpointHistory,
+      exitTickets: sessionExitTickets,
     });
     const demotedNames = [...evidenceAdjusted.recallDowngraded, ...evidenceAdjusted.unverifiedDowngraded];
     if (demotedNames.length > 0 || evidenceAdjusted.singlePassCapped.length > 0) {
@@ -823,10 +831,21 @@ export async function endSession(
     });
 
 
-    // 误解结算（G-R-R 三态补全，2026-09-26）：本课已展示掌握的概念上的活跃误解 → addressed。
-    // 此前全仓无人写 addressed/resolvedAt——活跃误解只增不减，被持续注入后续课堂并压低 FSRS 稳定性。
+    // 误解结算（G-R-R 三态补全，2026-09-26；2026-12-26 补本课掌握与独立证据概念）：
+    // 本课已展示掌握（wrapup mastered + 未被负证据推翻的独立证据 KC + 画像稳定掌握）的活跃误解 → addressed。
     // 非正常终态：误解台账属正式轨（R2 §3-a3 追问二 泄漏⑤），弃跑课不结算。
-    const masteredConcepts: string[] = learnerReplanProjection?.mastery?.stableConcepts ?? [];
+    const downgradedKeySet = new Set(wrapupNegativeDowngraded.map((name) => name.trim().toLowerCase()));
+    const lessonReportSnapshot = sessionArtifacts.lessonReport as LessonReport | undefined;
+    const lessonIndependentMastered = (lessonReportSnapshot?.independentKcs ?? [])
+      .filter((name) => !downgradedKeySet.has(String(name || '').trim().toLowerCase()));
+    const wrapupMastered = (wrapupResult.summary?.knowledgeItems ?? [])
+      .filter((item) => item?.status === 'mastered' && typeof item.name === 'string' && item.name.trim())
+      .map((item) => item.name.trim());
+    const masteredConcepts: string[] = [...new Set([
+      ...(learnerReplanProjection?.mastery?.stableConcepts ?? []),
+      ...wrapupMastered,
+      ...lessonIndependentMastered,
+    ])];
     if (masteredConcepts.length > 0 && !abnormalClosure) {
       void markMisconceptionsAddressed(session.userId, masteredConcepts, { source: 'lesson:mastery' });
     }
