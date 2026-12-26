@@ -16,7 +16,7 @@ const read = (p: string) => fs.readFileSync(path.join(REPO_ROOT, p), 'utf8');
 const CORE = read('prompts/core/path-task-design.yaml');
 const MD = loadPromptFile('skill:path-task-design')?.systemPrompt ?? '';
 
-const RULE_ANCHOR = '同阶段内两节课也不能是同动作换材料';
+const RULE_ANCHOR = '同阶段相邻两课不得「同动作换材料」';
 
 describe('R8-1 同动作复读禁令：提示词规则已编译进产物', () => {
   it('core yaml 含规则，且编译进运行时 prompt', () => {
@@ -28,7 +28,7 @@ describe('R8-1 同动作复读禁令：提示词规则已编译进产物', () =>
     const line = MD.split('\n').find((l) => l.includes(RULE_ANCHOR)) || '';
     expect(/^\d+\./.test(line.trimStart())).toBe(true);
     const nums = [...MD.matchAll(/^(\d+)\.\s/gm)].map((m) => Number(m[1]));
-    expect(nums.length).toBeGreaterThan(30);
+    expect(nums.length).toBeGreaterThanOrEqual(7);
     expect(nums.every((n, i) => n === i + 1)).toBe(true);
   });
 

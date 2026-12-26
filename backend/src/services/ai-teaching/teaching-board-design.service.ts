@@ -15,7 +15,6 @@ import type { BoardIntent } from './board-intent';
 import { BOARD_LESSON_KIND_GUIDE, isDegenerateMatrixFigure } from './board-lesson';
 import { logger } from '../../utils/logger';
 import { normalizeKnowledgeRefs, type KnowledgeCanvasKcRef } from '../../core/knowledge-canvas';
-import { recordDegradation } from '../../skills/degradation-telemetry';
 import type { BoardAnswerSource } from './board-answer-leak';
 import { auditVisualCanvasAgainstLeaks, type BoardWithheldContext } from './answer-leak-guard';
 
@@ -477,15 +476,9 @@ export async function designVisualCanvasBoard(
           logger.warn('[AITeaching] visual-canvas 重画后仍命中防泄题硬闸，fail-safe 退回 keep（不展示泄题白板）', {
             sessionId: context.sessionId,
             taskId: context.taskId,
-            issues: leakIssues.slice(0, 4),
-          });
-          recordDegradation({
-            source: 'ai-teaching/teaching-board-design',
             faultCategory: 'MODEL_ANSWER_LEAK',
-            severity: 'P2_DEGRADED',
-            impactedDimensions: ['board.visualCanvas', ...(context.taskId ? [`task:${context.taskId}`] : [])],
             mitigationApplied: 'block-spoiler-board-fallback-keep',
-            rootCauseMessage: detail.slice(0, 200),
+            issues: leakIssues.slice(0, 4),
           });
           return { outcome: 'keep', reason: `board-answer-leak-blocked: ${detail}` };
         }

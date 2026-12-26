@@ -18,7 +18,7 @@ const CORE_TEXT = read('prompts/core/path-task-design.yaml');
 const MD = loadPromptFile('skill:path-task-design')?.systemPrompt ?? '';
 const CORE = yaml.load(CORE_TEXT) as { rules: CoreRuleEntry[] };
 
-const RULE = CORE.rules.map(coreRuleText).find((r) => r.includes('示范题/例题/真题引用必须自带题面')) || '';
+const RULE = CORE.rules.map(coreRuleText).find((r) => r.includes('深度材料与自包含铁律') || r.includes('示范题/例题/真题引用必须自带题面')) || '';
 
 describe('B 项：示范题/例题/真题引用必须自带题面', () => {
   it('规则存在，且真的编译进运行时 prompt', () => {

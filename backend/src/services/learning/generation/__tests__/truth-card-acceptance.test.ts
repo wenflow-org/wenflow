@@ -46,8 +46,12 @@ function annotation(truthCard: unknown) {
  * 现在只写任务内部字段 kcCriteria（落 aiPromptTemplate.kcCriteria.byTask），
  * acceptanceHint 一个字都不动。
  */
+type StageOutputFixture = {
+  subtasks: Array<{ taskKey?: string; title: string; acceptanceHint: string; kcCriteria?: unknown }>;
+};
+
 test('criteria 只写内部判分字段，学员可见的 acceptanceHint 原样不动', () => {
-  const outputs = [{ subtasks: [{ taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: '旧验收：指出三处不符合' }] }];
+  const outputs: StageOutputFixture[] = [{ subtasks: [{ taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: '旧验收：指出三处不符合' }] }];
   const result = applyTruthCardCriteriaToStageOutputs(outputs as any, annotation(card()));
   expect(result).toEqual({ tasksUpdated: 1, criteriaUsed: 2 });
   expect(outputs[0].subtasks[0].acceptanceHint).toBe('旧验收：指出三处不符合');
@@ -58,7 +62,7 @@ test('criteria 只写内部判分字段，学员可见的 acceptanceHint 原样�
 });
 
 test('旧标注没有 taskKey 时回退 taskTitle 匹配', () => {
-  const outputs = [{ subtasks: [{ title: '判断四个教育边界案例', acceptanceHint: '旧验收' }] }];
+  const outputs: StageOutputFixture[] = [{ subtasks: [{ title: '判断四个教育边界案例', acceptanceHint: '旧验收' }] }];
   const ann = annotation(card());
   ann.taskKcLinks = [{ taskTitle: '判断四个教育边界案例', linkedKCs: ['kc-1a'] }];
   const result = applyTruthCardCriteriaToStageOutputs(outputs as any, ann);
@@ -68,7 +72,7 @@ test('旧标注没有 taskKey 时回退 taskTitle 匹配', () => {
 });
 
 test('无 truthCard / 结构不合法时不改任务', () => {
-  const outputs = [{ subtasks: [{ taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: '保留旧验收' }] }];
+  const outputs: StageOutputFixture[] = [{ subtasks: [{ taskKey: 'task-1-0', title: '判断四个教育边界案例', acceptanceHint: '保留旧验收' }] }];
   expect(applyTruthCardCriteriaToStageOutputs(outputs as any, annotation(card({ criteria: [] })))).toEqual({ tasksUpdated: 0, criteriaUsed: 0 });
   expect(outputs[0].subtasks[0].acceptanceHint).toBe('保留旧验收');
   expect(outputs[0].subtasks[0].kcCriteria).toBeUndefined();
@@ -85,7 +89,7 @@ test('truthCardsByKcId 只索引结构合法的卡', () => {
 });
 
 test('共用 KC 的两个任务拿到同一组判据，但各自的可验收文本保持不同', () => {
-  const outputs = [{ subtasks: [
+  const outputs: StageOutputFixture[] = [{ subtasks: [
     { taskKey: 'task-1-0', title: '对照 Timing 分段判断耗时落在哪一段', acceptanceHint: '能对着一条请求的 Timing 分段，判断耗时主要落在哪一段' },
     { taskKey: 'task-2-0', title: '在自己博客的 Network 面板里定位一张慢图并归段', acceptanceHint: '能对着自己抓到的这条请求，指出耗时主要落在哪一段' },
   ] }];

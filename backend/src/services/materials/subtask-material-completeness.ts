@@ -112,7 +112,7 @@ function countMatches(text: string, re: RegExp): number {
 }
 
 /** 明显被截断的材料残片（以逗号/顿号/冒号/未闭合括号结尾，不含完整题面） */
-const TRUNCATED_PAYLOAD_END_RE = /[,，、:：(\[（【{]\s*$/;
+const TRUNCATED_PAYLOAD_END_RE = /[,，、:：([（【{]\s*$/;
 
 export function isLikelyTruncatedMaterialPayload(value: unknown): boolean {
   if (typeof value !== 'string') return false;
@@ -304,7 +304,7 @@ function defaultMaterialJudgeCall(messages: ChatMessage[]): Promise<string> {
   // ALLOWED_DIRECT_CALLERS 登记并写明理由（见该文件）。userId/traceId/sessionId 由
   // APIGateway.execute 从 getRequestContext() 继承，不会丢追溯。
   return getAPIGateway().execute(
-    { messages, temperature: 0, max_tokens: 1200 },
+    { messages, temperature: 0, max_tokens: 2400 },
     { skillId: 'path-task-design', agentId: 'skill:path-task-design' },
     { requestPath: 'path-task-design/material-semantic-judge' },
   ).then((response) => response?.choices?.[0]?.message?.content || '');

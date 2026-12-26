@@ -69,7 +69,7 @@ describe('path-planning payload snapshot parity', () => {
     expect(payload).toContain('首个产出：一份财报数据分析')
     expect(payload).toContain('暂不纳入范围：机器学习')
     expect(payload).toContain('完整对话历史')
-    expect(payload).toContain('【强制要求】')
+    expect(payload).toContain('学科锚定要求：')
     // 无重调、无清洗输入时不出现对应分区
     expect(payload).not.toContain('【路径重调模式】')
     expect(payload).not.toContain('路径前置清洗结果')

@@ -11,7 +11,7 @@ import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
 import { assessRecentRepetitionFromMessages } from '../../services/ai-teaching/teaching-repetition-guard';
-import { shouldDeferTeachingReplyStream } from '../../services/ai-teaching/answer-leak-guard';
+import { shouldDeferTeachingReplyStream } from '../../core/teaching-turn/reply-stream-gating';
 import {
   evaluateBoardReferences,
   type KnowledgeCanvasBoardFacts,

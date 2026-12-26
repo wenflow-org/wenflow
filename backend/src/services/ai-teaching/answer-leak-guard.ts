@@ -240,26 +240,7 @@ export function collectPersistentBoardVisibleText(board: BoardState | unknown): 
  * - 同轮出题轮（emitCheckpoint === true）：防止流式先透出答案后再落检查点卡片。
  * 常规讲解/对话轮返回 false，保持实时 token 级流式体验零回退。
  */
-export function shouldDeferTeachingReplyStream(input: {
-  controls?: {
-    emitCheckpoint?: boolean;
-    checkpointVerdict?: { passed?: boolean; correctAnswer?: string | null } | null;
-    exitTicketVerdict?: { passed?: boolean; correctAnswer?: string | null } | null;
-  } | null;
-} | null | undefined): boolean {
-  const c = input?.controls;
-  if (!c) return false;
-  if (c.checkpointVerdict && c.checkpointVerdict.passed === false && !c.checkpointVerdict.correctAnswer) {
-    return true;
-  }
-  if (c.exitTicketVerdict && c.exitTicketVerdict.passed === false && !c.exitTicketVerdict.correctAnswer) {
-    return true;
-  }
-  if (c.emitCheckpoint === true) {
-    return true;
-  }
-  return false;
-}
+export { shouldDeferTeachingReplyStream } from '../../core/teaching-turn/reply-stream-gating';
 
 const OPENING_FIGURE_SPOILER_RE =
   /(?:正确答案|标准答案|答案是|结论是|原因[:：]|错在[:：]|错误在于|所以(?:应|该)?选|应该?选|接不下去的是|断掉的是|正确选项)/;

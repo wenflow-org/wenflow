@@ -24,18 +24,20 @@ import type { ChatRequest } from './types';
  * - `TRUNCATED_EMPTY_OUTPUT`：finish_reason=length 且正文为空；
  * - `TRUNCATED_OUTPUT`：finish_reason=length 且正文非空——截断的 JSON/半句话下游都用不了，
  *   当成功返回只会把「解析失败」的锅甩给业务层，错误码也丢失；
+ * - `REASONING_ONLY_EMPTY_OUTPUT`：finish_reason=stop 但只返回推理字段、正文为空（如 buffered
+ *   模式下小判官被思考吞空正文）——原样带思考重试会连续 3 次撞同一堵墙（实测 92s），重试应关思考；
  * - `ATTEMPT_TIMEOUT`：首字/空闲/总时长任一超时。原地带思考重试最容易再撞一次同样的墙。
  */
 const RETRY_DISABLE_THINKING_CODES: ReadonlySet<string> = new Set([
-  'TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT', 'ATTEMPT_TIMEOUT'
+  'TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT', 'REASONING_ONLY_EMPTY_OUTPUT', 'ATTEMPT_TIMEOUT'
 ]);
 
 /**
- * 只有「预算被推理吃光」的截断类失败，在模型关不掉思考时才值得加预算重试。
+ * 只有「预算被推理吃光 / 只吐推理无正文」的失败，在模型关不掉思考时才值得加预算重试。
  * ATTEMPT_TIMEOUT 加预算只会让一次慢请求可能跑更久，保持原样重试（不关思考、不抬预算）。
  */
 const RETRY_RAISE_BUDGET_CODES: ReadonlySet<string> = new Set([
-  'TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT'
+  'TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT', 'REASONING_ONLY_EMPTY_OUTPUT'
 ]);
 
 /**

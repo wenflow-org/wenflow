@@ -24,7 +24,7 @@ describe('promoteIndependentKcsMastery（对话独立证据 → 看板）', () =
     });
     expect(out[0]).toMatchObject({ status: 'learning', progress: 79, kcId: 'kc-1' });
     expect(out[1]).toBe(input[1]);
-    expect(out.some((p) => p.status === 'mastered')).toBe(false);
+    expect(out.some((p) => (p.status as string) === 'mastered')).toBe(false);
   });
 
   it('2026-12-24 R22：同 KC 补齐 depthChecked:true 证据 → 晋升 mastered/100；异名 KC 的深度证据不代放行', () => {
@@ -62,7 +62,7 @@ describe('capUnverifiedCoreMastery（2026-12-25 真课走查：模型自评 mast
     const out = capUnverifiedCoreMastery(modelDeclared(), ['分支指针标定两线终点与提交归属', '提交图纵向位置不能跨线比新旧'], []);
     expect(out[0]).toMatchObject({ status: 'learning', progress: 79 });
     expect(out[1]).toMatchObject({ status: 'learning', progress: 55 });
-    expect(out.some((p) => p.status === 'mastered')).toBe(false);
+    expect(out.some((p) => (p.status as string) === 'mastered')).toBe(false);
   });
 
   it('只有同时进入 verified 的核心 KC 保持模型自评；未达 80 的点与核心外点不动', () => {
