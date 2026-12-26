@@ -4,6 +4,7 @@
  */
 export { MAX_UPLOAD_BYTES, parseDocument } from './document-parser';
 export {
+  archiveMaterial,
   deleteMaterial,
   listMaterials,
   materialDirCandidates,

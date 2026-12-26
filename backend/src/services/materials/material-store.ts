@@ -63,6 +63,12 @@ export interface MaterialRecord {
    * 同一目标的重复生成 / 重排不再打决策模型；只留最近若干个目标（写入见 material-fit.service）。
    */
   fitScores?: Record<string, MaterialFitScoreEntry>;
+  /**
+   * 软归档时间戳（2026-12-27 渐进式 Path × 方向包版本安全）：
+   * 管理员摘除或更新方向包文档时，软归档隐藏出活跃列表与新阶段 RAG，
+   * 但保留磁盘正文供已在学路径的既有 materialRefs / 课堂原文查看不断链。
+   */
+  archivedAt?: string | null;
 }
 
 export interface MaterialFitScoreEntry {
@@ -214,8 +220,9 @@ export function updateRecord(userId: string, id: string, patch: Partial<Material
   return updated;
 }
 
-/** 列出该用户的资料（新→旧；合并新前缀目录与历史无前缀目录，按 id 去重）。损坏的单条记录跳过。 */
-export function listMaterials(userId: string): MaterialRecord[] {
+/** 列出该用户的资料（新→旧；默认排除已软归档记录，合并新前缀目录与历史无前缀目录，按 id 去重）。损坏的单条记录跳过。 */
+export function listMaterials(userId: string, options: { includeArchived?: boolean } = {}): MaterialRecord[] {
+  const includeArchived = options.includeArchived === true;
   const byId = new Map<string, MaterialRecord>();
   // 新目录优先：后读旧目录，重复 id 不覆盖
   const dirs = [...userDirectories(userId)].reverse();
@@ -229,7 +236,7 @@ export function listMaterials(userId: string): MaterialRecord[] {
     for (const entry of entries) {
       if (!entry.endsWith('.json')) continue;
       const record = readRecord(userId, entry.slice(0, -'.json'.length));
-      if (record) byId.set(record.id, record);
+      if (record && (includeArchived || !record.archivedAt)) byId.set(record.id, record);
     }
   }
   return Array.from(byId.values()).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -291,6 +298,25 @@ export const VECTOR_SIDECAR_SUFFIX = '.vectors.json';
  * （真机实测过孤儿：早前只在路由层补删侧车，其它删除路径仍会残留，而残留的侧车会被
  * `readVectorIndex` 命中，让一份已删资料继续占用磁盘。）
  */
+/**
+ * 软归档单份资料（2026-12-27）：标上 archivedAt 并清理向量侧车（退出活跃列表与 RAG 召回），
+ * 同时保留记录与 Markdown 正文，确保进行中的渐进式路径历史阶段引用不会 404。
+ */
+export function archiveMaterial(userId: string, id: string): boolean {
+  const existing = readRecord(userId, id);
+  if (!existing) return false;
+  const updated = updateRecord(userId, id, { archivedAt: new Date().toISOString() });
+  if (!updated) return false;
+  for (const dir of userDirectories(userId)) {
+    try {
+      fs.unlinkSync(path.join(dir, `${id}${VECTOR_SIDECAR_SUFFIX}`));
+    } catch {
+      // 侧车可能本就不存在，忽略
+    }
+  }
+  return true;
+}
+
 export function deleteMaterial(userId: string, id: string): boolean {
   if (!readRecord(userId, id)) return false;
   let removed = false;

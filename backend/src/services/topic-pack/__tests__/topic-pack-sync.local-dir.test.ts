@@ -28,6 +28,7 @@ const mockParseDocument = jest.fn();
 jest.mock('../../../config/database', () => ({ __esModule: true, default: mockPrisma }));
 jest.mock('../../materials/material-store', () => ({
   writeMaterial: jest.fn(),
+  archiveMaterial: jest.fn(),
   deleteMaterial: jest.fn(),
   readRecord: jest.fn(() => undefined),
   readRecordFromOwners: jest.fn(() => null),
@@ -43,7 +44,7 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-import { deleteMaterial, writeMaterial } from '../../materials/material-store';
+import { archiveMaterial, writeMaterial } from '../../materials/material-store';
 import { mcpGateway } from '../../../core/mcp/McpGateway';
 import {
   LOCAL_DIR_MAX_FILES,
@@ -152,7 +153,7 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
     expect(again.added).toEqual([]);
     expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
     expect(again.failed).toEqual([{ name: 'overflow.md', reason: `已达到 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限` }]);
-    expect(deleteMaterial).not.toHaveBeenCalled();
+    expect(archiveMaterial).not.toHaveBeenCalled();
   });
 
   it('换扫另一个子目录：上一个目录挂进来的资料不动', async () => {
@@ -166,7 +167,7 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
     expect(second.added).toEqual(['y.md']);
     expect(second.removed).toEqual([]);
     expect(names()).toEqual(['x.md', 'y.md']);
-    expect(deleteMaterial).not.toHaveBeenCalled();
+    expect(archiveMaterial).not.toHaveBeenCalled();
   });
 
   it('扫回同一个目录、文件确实不在了才摘除', async () => {
@@ -180,7 +181,7 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
     const again = await sync(a);
     expect(again.removed).toEqual(['y.md']);
     expect(names()).toEqual(['x.md']);
-    expect(deleteMaterial).toHaveBeenCalledWith(expect.any(String), yId);
+    expect(archiveMaterial).toHaveBeenCalledWith(expect.any(String), yId);
   });
 
   it('文件解析不过：这一轮不更新，原记录留着并报失败', async () => {
@@ -224,7 +225,7 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
     const again = await sync(a);
     expect(again.removed).toEqual([]);
     expect(names()).toContain('y.md');
-    expect(deleteMaterial).not.toHaveBeenCalled();
+    expect(archiveMaterial).not.toHaveBeenCalled();
     expect(again.failed).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: '消失检测', reason: expect.stringContaining('清单不完整') })])
     );

@@ -7,7 +7,16 @@ import {
   findLearningPathWithMilestones,
   findLearningPathOwner,
   listMilestonesWithTaskIds,
+  updateOwnedLearningPathPromptTemplate,
 } from '../services/learning/learning-routes.repo';
+import {
+  extractPathExtraMaterialIds,
+  extractTopicPackId,
+  resolvePromptMaterialPacks,
+} from '../services/materials/material-prompt-projection';
+import { readMaterial, readRecord } from '../services/materials/material-store';
+import { warmMaterialVectorIndex } from '../services/materials/material-semantic.service';
+import { getOrGenerateMaterialBrief } from '../services/materials/path-material-brief.service';
 import learningService from '../services/learning/learning.service';
 import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
 import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contract';
@@ -96,6 +105,12 @@ const abandonOpenSessionsBodySchema = z.object({
 const replanRollbackBodySchema = z.object({
   snapshotId: z.string().trim().max(200).optional(),
 }).passthrough().prefault({});
+
+const MAX_PATH_EXTRA_MATERIALS = 5;
+
+const attachPathExtraMaterialsBodySchema = z.object({
+  materialIds: z.array(z.string().trim().min(1).max(120)).min(1).max(MAX_PATH_EXTRA_MATERIALS),
+});
 
 export function registerLearningPathMutationRoutes(router: express.Router): void {
 router.patch('/paths/:pathId/retry', validateBody(pathRetryBodySchema), async (req, res, next) => {
@@ -629,6 +644,179 @@ router.post('/paths/:pathId/replan-rollback', validateBody(replanRollbackBodySch
     if (errorLike.message === '学习路径不存在') {
       return next(new NotFoundError(errorLike.message));
     }
+    next(error);
+  }
+});
+
+// 查询路径当前关联资料（区分方向包权威资料、C 端初始资料与中途追加资料）
+router.get('/paths/:pathId/materials', async (req, res, next) => {
+  try {
+    const userId = requireUser(req).userId;
+    const { pathId } = req.params;
+    const path = await findOwnedLearningPathById(pathId, userId);
+    if (!path) throw new NotFoundError('学习路径不存在');
+
+    const parsed = (parsePromptTemplate(path.aiPromptTemplate || null) || {}) as Record<string, unknown>;
+    const topicPackId = extractTopicPackId(parsed);
+    const extraIds = extractPathExtraMaterialIds(parsed);
+    const extraIdSet = new Set(extraIds);
+    const sceneFraming = parsed.sceneFraming as { normalizedInput?: unknown } | undefined;
+    const packContainer = sceneFraming?.normalizedInput ?? parsed.normalizedInput ?? parsed;
+    const initialPacks = resolvePromptMaterialPacks(packContainer);
+
+    const items: Array<{
+      materialId: string | null;
+      title: string;
+      materialRole: 'topic_pack' | 'learner_extra' | 'web_reference';
+      addedMidPath: boolean;
+      sourceUrl: string | null;
+    }> = [];
+    const seenIds = new Set<string>();
+
+    // 中途追加的 C 端个人资料置顶展示
+    for (const id of extraIds) {
+      const record = readRecord(userId, id);
+      if (!record || record.origin === 'web' || record.archivedAt) continue;
+      seenIds.add(id);
+      items.push({
+        materialId: record.id,
+        title: String(record.name || '').replace(/\.[^.]+$/, '') || record.name,
+        materialRole: 'learner_extra',
+        addedMidPath: true,
+        sourceUrl: `attachment://${encodeURIComponent(record.name)}`,
+      });
+    }
+
+    for (const raw of initialPacks) {
+      const pack = (raw as { pack?: Record<string, unknown> } | null | undefined)?.pack;
+      if (!pack || typeof pack !== 'object') continue;
+      const id = typeof pack.materialId === 'string' && pack.materialId.trim() ? pack.materialId.trim() : null;
+      if (id && seenIds.has(id)) continue;
+      if (id) seenIds.add(id);
+      const explicitRole = pack.materialRole;
+      const origin = typeof pack.origin === 'string' ? pack.origin : '';
+      const role: 'topic_pack' | 'learner_extra' | 'web_reference' =
+        explicitRole === 'topic_pack' || explicitRole === 'learner_extra' || explicitRole === 'web_reference'
+          ? explicitRole
+          : origin === 'web'
+            ? 'web_reference'
+            : (id && readRecord(userId, id) ? 'learner_extra' : topicPackId ? 'topic_pack' : 'learner_extra');
+      items.push({
+        materialId: id,
+        title: typeof pack.title === 'string' ? pack.title : '未命名资料',
+        materialRole: role,
+        addedMidPath: Boolean(id && extraIdSet.has(id)),
+        sourceUrl: typeof pack.sourceUrl === 'string' ? pack.sourceUrl : null,
+      });
+    }
+
+    res.json({
+      success: true,
+      data: {
+        pathId,
+        topicPackId,
+        extraMaterialIds: extraIds,
+        items,
+      },
+    });
+  } catch (error: unknown) {
+    if (isAppError(error)) return next(error);
+    next(error);
+  }
+});
+
+// 渐进式路径中途追加 C 端额外资料：仅影响后续待设计阶段、重排与课堂上下文，不改写已完成阶段
+router.post('/paths/:pathId/materials', validateBody(attachPathExtraMaterialsBodySchema), async (req, res, next) => {
+  try {
+    const userId = requireUser(req).userId;
+    const { pathId } = req.params;
+    const path = await findOwnedLearningPathById(pathId, userId);
+    if (!path) throw new NotFoundError('学习路径不存在');
+
+    const incomingIds = Array.from(
+      new Set((req.body.materialIds as string[]).map((id) => id.trim()).filter(Boolean))
+    );
+    const validIds: string[] = [];
+    const invalidIds: string[] = [];
+    for (const id of incomingIds) {
+      const rec = readRecord(userId, id);
+      if (rec && rec.origin !== 'web' && !rec.archivedAt) validIds.push(rec.id);
+      else invalidIds.push(id);
+    }
+    if (validIds.length === 0) {
+      throw new BadRequestError('未找到可挂载的个人资料（仅支持已上传的文本资料）', { invalidIds });
+    }
+
+    const parsed = (parsePromptTemplate(path.aiPromptTemplate || null) || {}) as Record<string, unknown>;
+    const existingExtraIds = extractPathExtraMaterialIds(parsed);
+    const mergedExtraIds = Array.from(new Set([...validIds, ...existingExtraIds])).slice(0, MAX_PATH_EXTRA_MATERIALS);
+    const nextTemplate = {
+      ...parsed,
+      extraMaterials: {
+        materialIds: mergedExtraIds,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    await updateOwnedLearningPathPromptTemplate(pathId, userId, JSON.stringify(nextTemplate));
+
+    // 后台预热新挂资料的向量索引与 Brief（fail-open，加速下一阶段渐进设计与课堂召回）
+    for (const id of validIds) {
+      const loaded = readMaterial(userId, id);
+      if (loaded) {
+        warmMaterialVectorIndex(loaded.record, loaded.markdown);
+        void getOrGenerateMaterialBrief(loaded.record).catch(() => null);
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        pathId,
+        extraMaterialIds: mergedExtraIds,
+        attachedIds: validIds,
+        ignoredIds: invalidIds,
+      },
+      message: '已为当前学习路径补充个人资料，将在后续阶段设计与课堂中生效',
+    });
+  } catch (error: unknown) {
+    if (isAppError(error)) return next(error);
+    next(error);
+  }
+});
+
+// 从路径移除中途追加的 C 端额外资料（不影响已完成阶段的历史记录）
+router.delete('/paths/:pathId/materials/:materialId', async (req, res, next) => {
+  try {
+    const userId = requireUser(req).userId;
+    const { pathId, materialId } = req.params;
+    const cleanMaterialId = String(materialId || '').trim();
+    if (!cleanMaterialId) throw new BadRequestError('缺少资料 ID');
+
+    const path = await findOwnedLearningPathById(pathId, userId);
+    if (!path) throw new NotFoundError('学习路径不存在');
+
+    const parsed = (parsePromptTemplate(path.aiPromptTemplate || null) || {}) as Record<string, unknown>;
+    const existingExtraIds = extractPathExtraMaterialIds(parsed);
+    const nextExtraIds = existingExtraIds.filter((id) => id !== cleanMaterialId);
+    const nextTemplate = {
+      ...parsed,
+      extraMaterials: {
+        materialIds: nextExtraIds,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    await updateOwnedLearningPathPromptTemplate(pathId, userId, JSON.stringify(nextTemplate));
+
+    res.json({
+      success: true,
+      data: {
+        pathId,
+        removedMaterialId: cleanMaterialId,
+        extraMaterialIds: nextExtraIds,
+      },
+    });
+  } catch (error: unknown) {
+    if (isAppError(error)) return next(error);
     next(error);
   }
 });

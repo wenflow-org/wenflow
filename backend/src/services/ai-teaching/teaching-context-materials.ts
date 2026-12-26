@@ -2,7 +2,16 @@
  * 教学上下文 · 策略指引 / 学校锚 / 资料投影与原文窗口（2026-10-24 架构优化批 1 迁出，逐字未改）。
  */
 import { getSceneFramingNormalizedInput, resolveNormalizedInputSnapshot, resolvePersistedNormalizedInput } from '../learning/learning.helpers';
-import { extractPromptMaterials, extractTopicPackId, resolvePromptMaterialPacks, TEACHING_MATERIAL_LIMITS, topicMaterialOwnerKey, type PromptMaterial } from '../materials/material-prompt-projection';
+import {
+  buildLightweightExtraTeachingMaterial,
+  extractPathExtraMaterialIds,
+  extractPromptMaterials,
+  extractTopicPackId,
+  resolvePromptMaterialPacks,
+  TEACHING_MATERIAL_LIMITS,
+  topicMaterialOwnerKey,
+  type PromptMaterial,
+} from '../materials/material-prompt-projection';
 import { extractSectionWindow, type ActiveTaskMaterialExcerpt } from '../materials/material-sections';
 import { isMaterialSemanticEnabled, readVectorIndex, recallMaterialChunks } from '../materials/material-semantic.service';
 import { findWebRecordBySourceUrl } from '../materials/material-web-ingest.service';
@@ -172,7 +181,10 @@ export function resolveTopicScopeForTeaching(aiPromptTemplate: string | null | u
   return { title, audience, exclude };
 }
 
-export function resolvePathMaterialsForTeaching(aiPromptTemplate: string | null | undefined): PromptMaterial[] | null {
+export function resolvePathMaterialsForTeaching(
+  aiPromptTemplate: string | null | undefined,
+  userId?: string | null
+): PromptMaterial[] | null {
   const parsed = parsePathPromptTemplate(aiPromptTemplate || null);
   if (!parsed) return null;
   // 持久化形态有三种（历史演进）：sceneFraming.normalizedInput / 顶层 normalizedInput /
@@ -184,11 +196,40 @@ export function resolvePathMaterialsForTeaching(aiPromptTemplate: string | null 
     snapshot,
     snapshot?.normalizedInput,
   ];
+  let baseMaterials: PromptMaterial[] | null = null;
   for (const candidate of candidates) {
     const materials = extractPromptMaterials({ normalizedInput: candidate }, TEACHING_MATERIAL_LIMITS);
-    if (materials) return materials;
+    if (materials) {
+      baseMaterials = materials;
+      break;
+    }
   }
-  return null;
+
+  // 2026-12-27：并入路径中途追加的 C 端个人额外资料（保底置顶，确保课堂能直接结合学习者个人资料讲解）
+  const extraIds = extractPathExtraMaterialIds(parsed);
+  const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+  if (!cleanUserId || extraIds.length === 0) return baseMaterials;
+
+  const existingIds = new Set(
+    (baseMaterials || [])
+      .map((item) => (typeof item.materialId === 'string' ? item.materialId.trim() : ''))
+      .filter(Boolean)
+  );
+  const appended: PromptMaterial[] = [];
+  for (const id of extraIds) {
+    if (existingIds.has(id)) continue;
+    const loaded = readMaterial(cleanUserId, id);
+    if (!loaded || loaded.record.origin === 'web' || loaded.record.archivedAt) continue;
+    const projected = buildLightweightExtraTeachingMaterial(loaded.record, loaded.markdown, TEACHING_MATERIAL_LIMITS);
+    if (projected) {
+      appended.push(projected);
+      existingIds.add(id);
+    }
+    if (appended.length >= 2) break;
+  }
+  if (appended.length === 0) return baseMaterials;
+  const maxTotal = extractTopicPackId(parsed) ? 12 : Math.max(TEACHING_MATERIAL_LIMITS.maxMaterials, appended.length + 1);
+  return [...appended, ...(baseMaterials || [])].slice(0, maxTotal);
 }
 
 /**
@@ -271,6 +312,7 @@ function resolvePathBoundMaterials(parsed: Record<string, unknown> | null): {
   materialIds: string[];
 } {
   if (!parsed) return { explicitEmpty: false, materialIds: [] };
+  const extraIds = extractPathExtraMaterialIds(parsed);
   const candidate = (parsed.sceneFraming as { normalizedInput?: unknown } | undefined)?.normalizedInput
     ?? parsed.normalizedInput
     ?? null;
@@ -282,9 +324,10 @@ function resolvePathBoundMaterials(parsed: Record<string, unknown> | null): {
         return typeof id === 'string' && id.trim() ? id.trim() : '';
       })
       .filter(Boolean);
-    return { explicitEmpty: resources.materials.length === 0, materialIds: [...new Set(ids)] };
+    const merged = [...new Set([...extraIds, ...ids])];
+    return { explicitEmpty: resources.materials.length === 0 && extraIds.length === 0, materialIds: merged };
   }
-  return { explicitEmpty: false, materialIds: [] };
+  return { explicitEmpty: false, materialIds: extraIds };
 }
 
 export async function resolveActiveTaskMaterialExcerpts(params: {

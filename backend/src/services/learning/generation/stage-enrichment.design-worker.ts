@@ -42,7 +42,10 @@ import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
 import { buildAnchorGoalNote } from './school-anchor-goal';
 import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
 
-import { resolveStageMaterialsForMilestone } from '../../materials/stage-materials-resolver';
+import {
+  extractPathExtraMaterialIds,
+  resolveStageMaterialsForMilestone,
+} from '../../materials/stage-materials-resolver';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import { auditStageMaterialCoverage } from './stage-material-coverage-audit';
 import type { PreviousStageOutcome } from './progressive-design';
@@ -163,7 +166,7 @@ interface StageDesignWorkerContext {
   appendOnly: unknown;
   appendMilestoneIds: unknown;
   restrictMilestoneIds: unknown;
-  learningPath: { id: string; milestones: StageMilestone[] };
+  learningPath: { id: string; userId?: string | null; milestones: StageMilestone[] };
   allMilestones: StageMilestone[];
   existingStageTitles: unknown;
   parsedTemplate: ParsedTemplateLike;
@@ -244,11 +247,14 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
       const stageNormalizedInput = promptHints && normalizedInput
         ? { ...normalizedInput, planningHints: promptHints }
         : normalizedInput;
-      // 2026-12-26 Topic Pack v2：共享解析器（大规模专题包二次文档级 RAG Top-6 + 章节语义排序 + 三分位覆盖重排）
+      // 2026-12-27 三轨融合解析器（保底 C 端个人额外资料 + 方向包主/补缺双路 RAG + 自适应切片）
       const stageMaterials = await resolveStageMaterialsForMilestone({
         normalizedInput,
         milestone,
         stageCount: allMilestones.length,
+        userId: learningPath.userId ?? null,
+        pathExtraMaterialIds: extractPathExtraMaterialIds(parsedTemplate),
+        previousStageOutcome: progressive ? (options.previousStageOutcome ?? null) : null,
         logPrefix: '[path-generation]',
         logContext: { runId },
       });

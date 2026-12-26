@@ -275,6 +275,35 @@ export function hasTopicPackScope(container: unknown): boolean {
   return extractTopicPackId(container) !== null;
 }
 
+/**
+ * 从路径模板 / 容器中提取中途挂载的 C 端额外资料 ID（2026-12-27 渐进式 Path × C 端资料融合）。
+ * 存放在 aiPromptTemplate.extraMaterials.materialIds（无 DB 迁移风险），供后续渐进阶段设计、重排与课堂读取。
+ */
+export function extractPathExtraMaterialIds(container: unknown): string[] {
+  if (!container || typeof container !== 'object') return [];
+  const record = container as {
+    extraMaterials?: { materialIds?: unknown } | null;
+    extraMaterialIds?: unknown;
+  };
+  const raw = Array.isArray(record.extraMaterials?.materialIds)
+    ? record.extraMaterials?.materialIds
+    : Array.isArray(record.extraMaterialIds)
+      ? record.extraMaterialIds
+      : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const id = typeof item === 'string' ? item.trim() : '';
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+export type PromptMaterialRole = 'topic_pack' | 'learner_extra' | 'web_reference';
+
 export interface PromptMaterialSection {
   id: string | null;
   title: string | null;
@@ -298,6 +327,11 @@ export interface PromptMaterial {
    * 可选：旧快照/测试夹具没有该字段时由 sourceUrl 推断（attachment:// = upload）。
    */
   origin?: 'upload' | 'web' | null;
+  /**
+   * 融合角色（2026-12-27）：topic_pack=方向包权威规范、learner_extra=学习者个人场景/额外资料、
+   * web_reference=联网参考。仅在资料包显式携带时输出，旧夹具与冷启动载荷零变化。
+   */
+  materialRole?: PromptMaterialRole | null;
   tldr: string | null;
   sections: PromptMaterialSection[];
   keyPoints: PromptMaterialKeyPoint[];
@@ -339,6 +373,14 @@ function resolveMaterialAuthority(pack: Record<string, unknown>): 'upload' | 'we
   const url = normalizeString(pack.sourceUrl);
   if (!url) return null;
   return url.startsWith('attachment://') ? 'upload' : 'web';
+}
+
+function resolveMaterialRole(pack: Record<string, unknown>): PromptMaterialRole | null {
+  const explicit = normalizeString(pack.materialRole);
+  if (explicit === 'topic_pack' || explicit === 'learner_extra' || explicit === 'web_reference') {
+    return explicit;
+  }
+  return null;
 }
 
 /**
@@ -407,18 +449,41 @@ export function buildPromptFriendlyMaterials(
     if (!pack || typeof pack !== 'object') continue;
     const rawSections = Array.isArray(pack.sections) ? pack.sections : [];
     const packSectionOrder = buildPackSectionRankMap(rawSections, materialOrderKey(pack, packIndex), preferredSectionOrder);
-    const [sectionStart, sectionEnd] = resolveMaterialWindowRange(
-      rawSections.length,
-      limits.maxSections,
-      window?.stageNumber,
-      window?.stageCount
-    );
+    // 2026-12-27 自适应投影模式：
+    // - 'semantic'（方向包多文档动态召回 / C 端个人场景资料）：关闭按 stageNumber/stageCount 强切尾部的三分位窗口，
+    //   改在全篇按语义名次选 Top-N（无语义排序时取前部定义），避免 Stage 3 新召回的 SOP 被切掉开头核心规则。
+    // - 'window' / 缺省（单本长教材/线性资料）：沿用既有位置窗口与三分位覆盖配额，保证从头学到尾。
+    const projectionMode = (item as { projectionMode?: unknown })?.projectionMode === 'semantic'
+      ? 'semantic'
+      : 'window';
+    const [sectionStart, sectionEnd] = projectionMode === 'semantic'
+      ? [0, Math.min(rawSections.length, limits.maxSections)]
+      : resolveMaterialWindowRange(
+          rawSections.length,
+          limits.maxSections,
+          window?.stageNumber,
+          window?.stageCount
+        );
     const mapSection = (section: Record<string, unknown>): PromptMaterialSection => ({
       id: normalizeString(section?.id),
       title: normalizeString(section?.title),
     });
     let sections: PromptMaterialSection[];
-    if (coverageQuota && packSectionOrder && packSectionOrder.size) {
+    if (projectionMode === 'semantic') {
+      const pool = rawSections
+        .map((section) => mapSection(section as Record<string, unknown>))
+        .filter((section) => !!section.title);
+      if (packSectionOrder && packSectionOrder.size && pool.length > 1) {
+        const rankedPool = pool.map((section, index) => {
+          const rank = section.id ? packSectionOrder.get(section.id) : undefined;
+          return { section, index, rank: typeof rank === 'number' ? rank : Number.POSITIVE_INFINITY };
+        });
+        rankedPool.sort((left, right) => (left.rank - right.rank) || (left.index - right.index));
+        sections = rankedPool.slice(0, limits.maxSections).map((entry) => entry.section);
+      } else {
+        sections = pool.slice(0, limits.maxSections);
+      }
+    } else if (coverageQuota && packSectionOrder && packSectionOrder.size) {
       // 覆盖约束的语义重排（#119-3）：候选为全文（仅按 id 空间取配额锚），按名次选节。
       const pool = rawSections
         .map((section) => mapSection(section as Record<string, unknown>))
@@ -439,12 +504,14 @@ export function buildPromptFriendlyMaterials(
       }
     }
     const rawKeyPoints = Array.isArray(pack.keyPoints) ? pack.keyPoints : [];
-    const [pointStart, pointEnd] = resolveMaterialWindowRange(
-      rawKeyPoints.length,
-      limits.maxKeyPoints,
-      window?.stageNumber,
-      window?.stageCount
-    );
+    const [pointStart, pointEnd] = projectionMode === 'semantic'
+      ? [0, Math.min(rawKeyPoints.length, limits.maxKeyPoints)]
+      : resolveMaterialWindowRange(
+          rawKeyPoints.length,
+          limits.maxKeyPoints,
+          window?.stageNumber,
+          window?.stageCount
+        );
     const keyPoints = rawKeyPoints
       .slice(pointStart, pointEnd)
       .map((point: Record<string, unknown>) => ({
@@ -454,6 +521,7 @@ export function buildPromptFriendlyMaterials(
       .filter((point) => !!point.text);
     if (!sections.length && !keyPoints.length) continue;
     const completeness = resolveCompleteness(item);
+    const materialRole = resolveMaterialRole(pack);
     out.push({
       title: normalizeString(pack.title),
       sourceUrl: normalizeString(pack.sourceUrl),
@@ -461,6 +529,7 @@ export function buildPromptFriendlyMaterials(
       publisher: normalizeString(pack.publisher),
       sourceTier: normalizeString(pack.sourceTier),
       origin: resolveMaterialAuthority(pack),
+      ...(materialRole ? { materialRole } : {}),
       tldr: normalizeString(pack.tldr)?.slice(0, limits.maxTldrChars) || null,
       sections,
       keyPoints,
@@ -537,4 +606,68 @@ export function extractPromptMaterials(
     preferredSectionOrder,
     coverageQuota
   );
+}
+
+/**
+ * 轻量投影：把单份中途追加的 C 端个人资料直接转成课堂级 PromptMaterial（同步、零 LLM、无额外跨域依赖）。
+ */
+export function buildLightweightExtraTeachingMaterial(
+  record: {
+    id: string;
+    name: string;
+    anchors?: Array<{ heading?: string; preview?: string }>;
+  },
+  markdown: string,
+  limits: PromptMaterialLimits = TEACHING_MATERIAL_LIMITS
+): PromptMaterial | null {
+  const title = String(record.name || '').replace(/\.[^.]+$/, '').trim() || String(record.name || '').trim() || null;
+  const sourceUrl = `attachment://${encodeURIComponent(String(record.name || '未命名附件'))}`;
+  const anchors = Array.isArray(record.anchors) ? record.anchors : [];
+  const sections: PromptMaterialSection[] = [];
+  const seenTitles = new Set<string>();
+  for (const anchor of anchors) {
+    const heading = normalizeString(anchor?.heading);
+    if (!heading || heading === '（无标题）' || seenTitles.has(heading)) continue;
+    seenTitles.add(heading);
+    sections.push({ id: `s-${sections.length + 1}`, title: heading.slice(0, 60) });
+    if (sections.length >= limits.maxSections) break;
+  }
+  const keyPoints: PromptMaterialKeyPoint[] = [];
+  const seenCites = new Set<string>();
+  for (const anchor of anchors) {
+    const preview = normalizeString(anchor?.preview);
+    if (!preview) continue;
+    const cite = preview.slice(0, 160);
+    if (seenCites.has(cite)) continue;
+    seenCites.add(cite);
+    keyPoints.push({ text: cite, cite });
+    if (keyPoints.length >= limits.maxKeyPoints) break;
+  }
+  if (keyPoints.length === 0) {
+    for (const rawLine of String(markdown || '').split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (line.length < 12 || /^#{1,6}\s/.test(line)) continue;
+      const cite = line.slice(0, 160);
+      if (seenCites.has(cite)) continue;
+      seenCites.add(cite);
+      keyPoints.push({ text: cite, cite });
+      if (keyPoints.length >= limits.maxKeyPoints) break;
+    }
+  }
+  if (!sections.length && !keyPoints.length) return null;
+  const tldr = normalizeString(markdown)?.slice(0, limits.maxTldrChars) || null;
+  return {
+    title,
+    sourceUrl,
+    materialId: record.id,
+    publisher: null,
+    sourceTier: 'unknown',
+    origin: 'upload',
+    materialRole: 'learner_extra',
+    tldr,
+    sections,
+    keyPoints,
+    publishedAt: null,
+    brief: null,
+  };
 }

@@ -70,7 +70,7 @@ rules:
     text: "跨阶段去重（任务级）：本阶段任何 subtask 的「动作+对象」不得与 `allPreviousStageTasks`（缺失时看 `previousMilestone.tasks` + `pathStageMap.stages`）同义；前序已有动作须以新条件、更高难度或新产出续接。"
   - when: "materials"
     scope: path
-    text: "资料引用（硬核对）：输入提供了 `materials`，与目标相关时每个 subtask 必须给 1–2 条 `materialRefs`——`packIndex` 为资料下标（0 起），`sectionId` 逐字取自 `sections[].id`，`quote` 必须**逐字复制**对应章节标题或 `keyPoints[].cite` 原文（代码会逐字子串核对，改写即被丢弃并触发整轮重试）；`origin=\"upload\"` 为主线权威、`origin=\"web\"` 作参考，明显跨学科无关时可不引用。"
+    text: "资料引用（硬核对）：输入提供了 `materials`，与目标相关时每个 subtask 必须给 1–2 条 `materialRefs`——`packIndex` 为资料下标（0 起），`sectionId` 逐字取自 `sections[].id`，`quote` 必须**逐字复制**对应章节标题或 `keyPoints[].cite` 原文（代码会逐字子串核对，改写即被丢弃并触发整轮重试）；`origin=\"upload\"` 为主线权威、`origin=\"web\"` 作参考，明显跨学科无关时可不引用。若同时存在 `materialRole=\"topic_pack\"`（方向包标准）与 `materialRole=\"learner_extra\"`（学习者个人场景/额外资料），优先用方向包的方法标准去拆解和解决 `learner_extra` 中的具体问题（两者互补而非二选一）。"
   - when: "normalizedInput.confirmedProposal.firstDeliverable || normalizedInput.successCriteria"
     scope: path
     text: "交付物衔接：首阶段首批任务直接服务 `firstDeliverable` 第一跳，后续阶段对上阶段产物做判断或推进（`subject` 拓扑归总路径验收），`successCriteria` 落入 `acceptanceHint`。"

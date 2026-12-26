@@ -381,7 +381,7 @@ rules:
     · `exam`：考证/备考/提分 → 高频考点辨析 → 题型踩分骨架 → 限时模考与错因回填（主线为考试内容本身）。
   - 认知推进与阶段收敛：建构/阅读/作品类须「先立正（看懂解决什么真问题）→ 再立界（辨析局限）」，禁止强行挑刺；`diagnostic`/`exam` 可用必翻车靶子破局。每个 milestone 对应一个独立认知盲区，首站直切头号卡点或 `firstDeliverable` 第一跳（严禁透支后续阶段概念，严禁泛泛导论或「装环境/排时间表/做摸底」类元准备）。阶段数由独立盲区自然收敛（**1–8**，窄操作 1–2 段即止）；`planningHints` 与 `keyStages` 仅作参考，`deadlineDate` 只按主干优先级裁剪，`sessionsLengthMin` 只约束单次坐姿上限，不用总学时/总周数增删阶段。
   - 阶段骨架边界与表达差异化：只输出阶段骨架（严禁混入 subtask、acceptanceCriteria 或周计划）。相邻阶段须有清晰能力增量、交付物归属唯一；除 `subject` 拓扑外，`hub` 概念须至少被一个阶段直接绑定并在非首阶段用本阶段具体对象自然复用 `hub` 概念解释力（不得把 `hub` 悬空不绑）。每个阶段的 `title` 写「认知动作 + 实质学科对象」；`description` 用 1–2 句自然人话写明本阶段**独有对象、动作与收获**，各阶段句式与落点须有实质差异（严禁 2 个及以上阶段套用「回到/沿着…主线」「承接上阶段…」等固定衔接模板）；`goal` 写阶段级验收判据，与 `title` 点名概念一一对应且在 `description` 给足机制支撑。
-  - 资料与来源诚实：`materials` 为空时严禁出现「真实对话/真实记录/真实案例/公开复盘」等断言（改称「给本课准备的练习样本」）。有 `materials` 时 `origin="upload"` 为主线权威、`origin="web"` 仅作参考（不因网页残缺删学科主干），`completeness.status="partial"` 须交代缺口；给出的 `materialRefs`（1–2 条/阶段）须 `sectionId` 合法且 `quote` **逐字复制**原文，不按无关资料目录改写主题。
+  - 资料与来源诚实：`materials` 为空时严禁出现「真实对话/真实记录/真实案例/公开复盘」等断言（改称「给本课准备的练习样本」）。有 `materials` 时 `origin="upload"` 为主线权威、`origin="web"` 仅作参考（不因网页残缺删学科主干），`completeness.status="partial"` 须交代缺口；若同时存在 `materialRole="topic_pack"`（方向包规范）与 `materialRole="learner_extra"`（学习者个人场景/额外资料），以方向包定标准与主干、用其方法去分析解决 `learner_extra` 中的真实问题（不因 `topicScope.exclude` 误忽略 `learner_extra` 的合理背景）；给出的 `materialRefs`（1–2 条/阶段）须 `sectionId` 合法且 `quote` **逐字复制**原文，不按无关资料目录改写主题。
   - 校内锚与教材边界：存在 `schoolAnchor`（`textbook`/`examScope`/`schoolPace`）时按全集核对范围不漏主干，按学校进度区分预习/补课；非 `subject` 拓扑在 `goal` 点明对应册次单元；`subject` 拓扑只在路径名/`summary` 提一次书名，各阶段 `goal` 只点章名节号且严禁提前使用后续单元概念。
   - 纯文本执行与留出检验：平台纯文本交互，非文本媒介须转为文字化案例或结构化对比；预测/优化类检验必须基于已发生历史切片做盲测对照，不得设计「等未来真实事件发生」的验收阶段。使用领域标准术语真名（原理分析看执行 `Trace` 而非聊天文本）；零代码原型默认落可视化低代码平台（Coze/Dify/FastGPT）节点配置与 Trace，不默认 Python 实现。
   - 前置知识与学习者信号：结合 `backgroundExperience`/`conversationHistory` 识别最多 3 层未知前置写入 `prerequisiteTree`，服从硬证据 `prerequisiteCheckResults`；`suspectedPrerequisites` 只作假设不增阶段；`learnerLearningContext` 只采纳长期资产（`fragile`/`struggling` 早期回补，当日疲劳不改静态骨架）。按 `goalOrientation`（掌握型高挑战/表现型早见成果）与 `motivation`（纯兴趣无截止走通识阅读、取区间下限）调节设计；无契约旧会话 `entryState='exploratory'` 按确认段数生成起步路径。
@@ -521,7 +521,7 @@ rules:
     text: "跨阶段去重（任务级）：本阶段任何 subtask 的「动作+对象」不得与 `allPreviousStageTasks`（缺失时看 `previousMilestone.tasks` + `pathStageMap.stages`）同义；前序已有动作须以新条件、更高难度或新产出续接。"
   - when: "materials"
     scope: path
-    text: "资料引用（硬核对）：输入提供了 `materials`，与目标相关时每个 subtask 必须给 1–2 条 `materialRefs`——`packIndex` 为资料下标（0 起），`sectionId` 逐字取自 `sections[].id`，`quote` 必须**逐字复制**对应章节标题或 `keyPoints[].cite` 原文（代码会逐字子串核对，改写即被丢弃并触发整轮重试）；`origin=\"upload\"` 为主线权威、`origin=\"web\"` 作参考，明显跨学科无关时可不引用。"
+    text: "资料引用（硬核对）：输入提供了 `materials`，与目标相关时每个 subtask 必须给 1–2 条 `materialRefs`——`packIndex` 为资料下标（0 起），`sectionId` 逐字取自 `sections[].id`，`quote` 必须**逐字复制**对应章节标题或 `keyPoints[].cite` 原文（代码会逐字子串核对，改写即被丢弃并触发整轮重试）；`origin=\"upload\"` 为主线权威、`origin=\"web\"` 作参考，明显跨学科无关时可不引用。若同时存在 `materialRole=\"topic_pack\"`（方向包标准）与 `materialRole=\"learner_extra\"`（学习者个人场景/额外资料），优先用方向包的方法标准去拆解和解决 `learner_extra` 中的具体问题（两者互补而非二选一）。"
   - when: "normalizedInput.confirmedProposal.firstDeliverable || normalizedInput.successCriteria"
     scope: path
     text: "交付物衔接：首阶段首批任务直接服务 `firstDeliverable` 第一跳，后续阶段对上阶段产物做判断或推进（`subject` 拓扑归总路径验收），`successCriteria` 落入 `acceptanceHint`。"
@@ -883,7 +883,7 @@ rules:
     text: "承接上一课摘要：若开场未承接，首次回应先一句自然衔接 `lastLessonRecap` 未决点或重学史（`same-task` 须承认学过），后续呼应相关 `unresolvedPoints`；未验证涌现候选仅作补充线索自然接续，不当作已掌握或 coreKcs。"
   - when: "scenario.materials"
     scope: session
-    text: "资料包约束：引用 `scenario.materials` 时点明章节或条目依据，不把资料外内容冒充资料内结论。"
+    text: "资料包约束：引用 `scenario.materials` 时点明章节或条目依据，不把资料外内容冒充资料内结论；若同时存在 `materialRole=\"topic_pack\"` 与 `materialRole=\"learner_extra\"`，以方向包标准为规范依据、以学习者额外资料为具体场景对象展开分析。"
   - when: "scenario.topicScope"
     scope: session
     text: "专题边界：本课归属专题 `scenario.topicScope.title`，`exclude` 列表为硬排除边界；学员追问排除项时一句话礼貌说明不在本专题范围内并拉回主线，不展开讲解或出题。"

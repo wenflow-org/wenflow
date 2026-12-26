@@ -153,6 +153,7 @@ export function buildPackFromMaterial(record: MaterialRecord, markdown: string):
     ? String(record.sourceUrl || '') || attachmentSourceUrl(record.name)
     : attachmentSourceUrl(record.name);
 
+  const isTopicPackRecord = String(record.userId || '').startsWith('topic-');
   const pack: MaterialPack = {
     title: String(record.name || '').replace(/\.[^.]+$/, '') || record.name,
     publisher: null,
@@ -160,6 +161,8 @@ export function buildPackFromMaterial(record: MaterialRecord, markdown: string):
     sourceUrl,
     // 来源权威分级（2026-11-23）：上传/挂载=权威锚定，联网=参考补充
     origin: isWeb ? 'web' : 'upload',
+    // 融合角色（2026-12-27）：确定性区分方向包权威、C 端个人额外资料与联网参考
+    materialRole: isWeb ? 'web_reference' : isTopicPackRecord ? 'topic_pack' : 'learner_extra',
     // 附件正文可回溯（学习者侧「点开看原文」）
     materialId: record.id,
     version: null,

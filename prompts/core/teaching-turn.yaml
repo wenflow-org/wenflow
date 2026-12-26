@@ -56,7 +56,7 @@ rules:
     text: "承接上一课摘要：若开场未承接，首次回应先一句自然衔接 `lastLessonRecap` 未决点或重学史（`same-task` 须承认学过），后续呼应相关 `unresolvedPoints`；未验证涌现候选仅作补充线索自然接续，不当作已掌握或 coreKcs。"
   - when: "scenario.materials"
     scope: session
-    text: "资料包约束：引用 `scenario.materials` 时点明章节或条目依据，不把资料外内容冒充资料内结论。"
+    text: "资料包约束：引用 `scenario.materials` 时点明章节或条目依据，不把资料外内容冒充资料内结论；若同时存在 `materialRole=\"topic_pack\"` 与 `materialRole=\"learner_extra\"`，以方向包标准为规范依据、以学习者额外资料为具体场景对象展开分析。"
   - when: "scenario.topicScope"
     scope: session
     text: "专题边界：本课归属专题 `scenario.topicScope.title`，`exclude` 列表为硬排除边界；学员追问排除项时一句话礼貌说明不在本专题范围内并拉回主线，不展开讲解或出题。"

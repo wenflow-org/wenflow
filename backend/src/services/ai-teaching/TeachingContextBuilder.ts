@@ -632,10 +632,10 @@ async function buildTeachingScenarioContextImpl(
     // 专题归属与边界 → 课堂：从路径模板解析 topicPackId（仅供按需跨包 RAG）与 title/audience/exclude（非专题路径均为 null，零额外载荷）
     topicPackId: extractTopicPackId(parsePathPromptTemplate(path.aiPromptTemplate || null)),
     topicScope: resolveTopicScopeForTeaching(path.aiPromptTemplate),
-    // 资料 → 课堂：从路径模板里取回资料包并投影（Turn 2+ 优先复用冻结前缀）
+    // 资料 → 课堂：从路径模板里取回资料包并投影（含中途追加的 C 端个人资料；Turn 2+ 优先复用冻结前缀）
     materials: frozenTeachingPrefix && 'materials' in frozenTeachingPrefix
       ? (frozenTeachingPrefix.materials ?? null)
-      : resolvePathMaterialsForTeaching(path.aiPromptTemplate),
+      : resolvePathMaterialsForTeaching(path.aiPromptTemplate, userId),
     // 章节 → 课堂：当前任务引用的章节原文窗口（Turn 2+ 复用冻结前缀，避免向量重召回波动击穿 KV 缓存）
     activeTaskMaterialExcerpts: frozenTeachingPrefix && 'activeTaskMaterialExcerpts' in frozenTeachingPrefix
       ? (frozenTeachingPrefix.activeTaskMaterialExcerpts ?? null)

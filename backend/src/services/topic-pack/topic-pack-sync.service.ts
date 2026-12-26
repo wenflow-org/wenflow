@@ -14,9 +14,9 @@ import path from 'path';
 import { logger } from '../../utils/logger';
 import {
   MAX_UPLOAD_BYTES,
+  archiveMaterial,
   parseDocument,
   writeMaterial,
-  deleteMaterial,
   readRecord,
   purgeOwnerMaterials,
   warmMaterialVectorIndex,
@@ -386,7 +386,8 @@ export async function syncFromLocalDir(
       .map((row) => row.materialId);
   for (const materialId of staleMaterialIds) {
     const row = existingRows.find((item) => item.materialId === materialId);
-    deleteMaterial(topicOwnerKey(packId), materialId);
+    // 2026-12-27：软归档（退出活跃索引/RAG，保留历史正文防进行中渐进路径引用 404）
+    archiveMaterial(topicOwnerKey(packId), materialId);
     await deletePackMaterialRow(packId, materialId);
     if (row) result.removed.push(row.displayName);
   }
@@ -578,13 +579,13 @@ export async function syncFromMcp(packId: string, input: McpSyncInput): Promise<
   return result;
 }
 
-/** 摘除单份资料（索引 + 磁盘）。 */
+/** 摘除单份资料（DB 行移除 + 磁盘软归档，保留历史原文供在学路径引用回看）。 */
 export async function detachPackMaterial(packId: string, materialId: string): Promise<void> {
   await requirePack(packId);
   const row = await findPackMaterialRow(packId, materialId);
   if (!row) throw new TopicPackError('资料不存在', 404);
   await deletePackMaterialRow(packId, materialId);
-  deleteMaterial(topicOwnerKey(packId), materialId);
+  archiveMaterial(topicOwnerKey(packId), materialId);
   enqueueTopicPackIndex(packId);
 }
 

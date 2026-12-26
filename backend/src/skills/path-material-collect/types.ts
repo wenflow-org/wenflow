@@ -28,6 +28,14 @@ export type MaterialStatus = 'ok' | 'partial' | 'not_found' | 'pending';
  */
 export type SourceTier = 'official' | 'standard' | 'textbook' | 'authority' | 'community' | 'unknown';
 
+/**
+ * 资料在融合架构中的显式角色（2026-12-27 方向包 × C 端额外资料 × 渐进式 Path 融合）：
+ * - topic_pack: 方向包/专题包内的组织级权威标准与方法论资料；
+ * - learner_extra: 学习者在 C 端上传/追加的个人案例、工作场景或补充材料；
+ * - web_reference: 联网自动检索的外部参考补充资料。
+ */
+export type MaterialRole = 'topic_pack' | 'learner_extra' | 'web_reference';
+
 /** goal 层声明的「外部资料需求」（needsMaterial） */
 export interface MaterialNeed {
   /** 资料类型（标准 / 指南 / 教材 / 论文 / 法规…） */
@@ -81,6 +89,8 @@ export interface MaterialPack {
    * web=联网采集（参考/补充，不得反客为主把学科主线绑架成资料摘要）。缺省按 sourceUrl 推断。
    */
   origin?: 'upload' | 'web' | null;
+  /** 融合角色：topic_pack（方向包标准） / learner_extra（C端个人额外资料） / web_reference（联网补充）。 */
+  materialRole?: MaterialRole | null;
   /** 抓取/组装时间（ISO 8601） */
   fetchedAt: string;
   /**
