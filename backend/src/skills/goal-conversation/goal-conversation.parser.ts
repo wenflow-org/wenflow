@@ -597,12 +597,13 @@ export function parseGoalConversationResponse(
   // 每轮不复述时被误判「提案为空」而压回 understanding（#159 同类跨轮语义）。
   // proposalAction=clear 是唯一例外：本轮就是要把上一份清掉，不能回退。
   const previousConfirmedProposal = stageControlOptions?.previousState?.confirmedProposal ?? null;
-  const resolvedConfirmedProposal = explicitClear
+  const shouldDropProposal = explicitClear || stage === 'completed';
+  const resolvedConfirmedProposal = shouldDropProposal
     ? null
     : (confirmedProposal !== undefined
       ? confirmedProposal
       : (previousConfirmedProposal ?? undefined));
-  const effectiveConfirmedProposal = explicitClear ? null : (confirmedProposal ?? previousConfirmedProposal);
+  const effectiveConfirmedProposal = shouldDropProposal ? null : (confirmedProposal ?? previousConfirmedProposal);
   const thinCheck = hasThinProposalPayload({
     understanding,
     confirmedProposal: effectiveConfirmedProposal,

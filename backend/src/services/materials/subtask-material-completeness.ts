@@ -111,6 +111,16 @@ function countMatches(text: string, re: RegExp): number {
   return count;
 }
 
+/** 明显被截断的材料残片（以逗号/顿号/冒号/未闭合括号结尾，不含完整题面） */
+const TRUNCATED_PAYLOAD_END_RE = /[,，、:：(\[（【{]\s*$/;
+
+export function isLikelyTruncatedMaterialPayload(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return TRUNCATED_PAYLOAD_END_RE.test(trimmed);
+}
+
 /**
  * 判定单个任务是否「承诺了材料却没给本体」。
  *
@@ -119,6 +129,16 @@ function countMatches(text: string, re: RegExp): number {
 export function assessSubtaskMaterialCompleteness(
   task: SubtaskMaterialCompletenessInput,
 ): SubtaskMaterialCompleteness {
+  // 截断守卫：即使未命中「N 个句子」正则，明显截断在逗号/冒号/未闭合括号的残片也必须拦截
+  if (isLikelyTruncatedMaterialPayload(task.materialPayload)) {
+    return {
+      promisesMaterial: true,
+      promisedCount: 1,
+      satisfied: false,
+      reason: 'materialPayload 疑似输出截断（结尾停在逗号/冒号或未闭合括号处），缺少完整材料本体。',
+    };
+  }
+
   const text = [task.title, task.description, task.acceptanceHint].filter(Boolean).join('\n');
   const match = MATERIAL_PROMISE_RE.exec(text);
   if (!match) return { promisesMaterial: false, promisedCount: 0, satisfied: true };

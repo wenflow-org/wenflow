@@ -680,7 +680,7 @@ ${confirmedProposal || framingConfirmedProposal ? `用户确认的方案轮廓�
 【重要】请基于用户确认的方案轮廓设计路径阶段，保持方向一致。` : ''}
 
 ${promptFriendlySceneFraming ? `路径前置清洗结果（高优先级主真相源）：
-${JSON.stringify(promptFriendlySceneFraming)}${promptFriendlySceneFraming.normalizedInput?.clarification ? '\n【契约必填】输入包含 clarification：每个 milestone（包括 subject 拓扑各章）都必须输出 rationale（serves + evidence），非 subject 拓扑末阶段 serves 须为 stopping。' : ''}` : ''}
+${JSON.stringify(promptFriendlySceneFraming)}${promptFriendlySceneFraming.normalizedInput?.clarification ? '\n【契约必填】输入包含 clarification：每个 milestone（包括 subject 拓扑各章）都必须输出 rationale（serves + evidence），非 subject 拓扑末阶段 serves 须为 stopping，subject 拓扑末章优先取 core 或 baseline。' : ''}` : ''}
 
 ${conversationHistory && conversationHistory.length > 0 ? `
 完整对话历史（核对原话与细节）：

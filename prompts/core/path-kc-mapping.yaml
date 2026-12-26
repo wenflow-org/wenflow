@@ -35,7 +35,7 @@ inputs:
     desc: 学习者已接受的课堂补充发现（可选，非教师审校/已掌握，仅作新增 KC 来源）
 rules:
   - Claim 型命名与粒度：`name` 为可判真假的学科主张（≤24 汉字，含具体学科实体/理论/机制真名，禁用「辨析/区分/标注/识别」等任务动词或空壳方法词），`shortLabel` ≤12 字。每个 `coreConcept` 收敛为 1–3 个可独立复习的 KC（多法条/流派并列至多 4 个），不拆近义词；1 KC = 1 claim + 1 truthCard + 1 `kcId`。
-  - truthCard 内容与对齐契约：每个 KC 必须带完整 `truthCard` JSON 对象（字段与下方 schema 逐字一致），`conceptId`/`kcId`/`name`/`shortLabel` 与父组及本 KC 完全对齐；`claim` 与 `criteria[].text` 必须能被学习者原话判真假；`transferProbeSeeds` 给 2–4 条未见新案例，不得复制 `boundaryCases` 或课堂例子；所有字段紧扣本条 claim，不写空泛套话。
+  - truthCard 内容与对齐契约：每个 KC 必须带完整 `truthCard` JSON 对象（字段与下方 schema 逐字一致），`conceptId`/`kcId`/`name`/`shortLabel` 与父组及本 KC 完全对齐；`claim` 与 `criteria[].text` 必须能被学习者原话判真假；`boundaryCases` 含至少 1 个 `out` 与 1 个 `in`/`contested`（存在条件分歧或适用前提时补 1 条 `contested`）；`caseBank` 的 `counterexample` 仅用于反例/失效例（正例用 `near`/`far`）；`transferProbeSeeds` 给 2–4 条换新对象/新函数的未见案例，严禁逐字复制 `boundaryCases` 或课堂题面；所有字段紧扣本条 claim，不写空泛套话。
   - 来源诚实（硬闸）：默认 `sourceStatus="draft"`、`reviewedBy=null`。仅输入明确带人工审校元数据（`reviewedBy`+`reviewedAt` 且来源带 `verifiedBy`+`verifiedAt`）时方可写 `verified`；`authorityRefs` 只能逐字引用输入中实存的 `domainAnchors.authorityRefs` 或原文引句，无来源时填 `[]`，严禁编造 citation/quote/locator 或冒称「教材/权威」。
   - 身份稳定与 `existingKcs` 复用：同路径同一主张保持同一 `kcId`。提供 `existingKcs` 时，语义等价 KC 必须直接复用原 `kcId`，并完整沿用其 `claim`/`shortLabel`/`truthCard`（含 `truthCardVersion`），不得改写或另造版本；仅新增主张才新建 `kcId` 与 truthCard。
   - 学习者候选（`candidateKcs`）：仅当输入提供时生效。与本次 `subtasks` 相关且不与 `existingKcs` 重复的候选，可新增 1 个 KC（新建唯一 `kcId` 并回显 `sourceCandidateId=candidateId`），保持 `draft`/`reviewedBy=null`，claim 不超出候选 claim/quote 支持范围，并挂到最相关 subtask 的 `taskKcLinks`（每任务仍 1–2 个，必要时替换次要 KC）；不相关或重复则不采用。
@@ -61,11 +61,11 @@ fields:
           "criteria": [{ "id": "kc-1a.c1", "text": "可观察判分标准" }]（1–4 条）,
           "mechanism": "为何成立/如何判定",
           "coreContrasts": ["至少 1 条核心对照"],
-          "boundaryCases": [{ "caseId": "b1", "text": "边界案例", "kind": "in|out|contested", "why": "依据", "sourceRef"?: "a1" }]（至少 1 个 out 与 1 个 in/contested）,
+          "boundaryCases": [{ "caseId": "b1", "text": "边界案例", "kind": "in|out|contested", "why": "依据", "sourceRef"?: "a1" }]（至少 1 个 out 与 1 个 in/contested，有争议边界时补 1 条 contested）,
           "commonMisconceptions": [{ "label": "误区名", "claim": "错法", "correction": "纠正", "teacherInduced": true }]（至少 1 条）,
-          "caseBank": [{ "caseId": "c1", "text": "教学案例", "role": "near|far|counterexample", "sourceRef"?: "a1" }]（至少 1 条）,
+          "caseBank": [{ "caseId": "c1", "text": "教学案例", "role": "near|far|counterexample", "sourceRef"?: "a1" }]（至少 1 条；counterexample 仅标反例/失效例）,
           "masteryAction": "可观察掌握表现",
-          "transferProbeSeeds": ["2–4 条未见新案例"],
+          "transferProbeSeeds": ["2–4 条换新对象/函数的未见案例，禁抄课堂原题"],
           "authorityRefs": [{ "refId": "a1", "sourceType": "textbook|paper|primary|editor", "citation": "逐字取自输入", "quote": "逐字取自输入", "locator": "位置", "verifiedBy": null, "verifiedAt": null }]（无来源填 []）,
           "sourceStatus": "draft|verified|disputed",
           "reviewedBy": null,

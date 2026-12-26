@@ -136,4 +136,20 @@ describe('#162 proposing 门禁：提案为空不得进入 proposing', () => {
     );
     expect(parsed.internal.core.stage).toBe('understanding');
   });
+
+  it('从 proposing 直接落入 completed 且未复述提案 → 清空旧提案（不把旧确认卡带进收口轮）', () => {
+    const parsed = parseGoalConversationResponse(
+      JSON.stringify({
+        reply: '这个一次性命令直接用 git reset --soft HEAD~1 即可。',
+        state: { stage: 'completed' },
+        understanding: COMPLETE_UNDERSTANDING,
+        nextAction: 'close',
+        quickReplies: [],
+      }),
+      COMPLETE_UNDERSTANDING,
+      { previousStage: 'proposing', previousState: { stage: 'proposing', confirmedProposal: COMPLETE_PROPOSAL } }
+    );
+    expect(parsed.internal.core.stage).toBe('completed');
+    expect(parsed.internal.ext.goalConversation.confirmedProposal).toBeNull();
+  });
 });

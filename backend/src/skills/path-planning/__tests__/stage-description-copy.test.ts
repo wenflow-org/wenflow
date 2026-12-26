@@ -115,7 +115,7 @@ describe('R15 path-planning prompt 契约锁', () => {
   });
 
   it('澄清 hub 复用是内容回扣而非固定开场句', () => {
-    expect(prompt).toContain('非首阶段须用本阶段具体对象自然复用 `hub` 概念解释力');
+    expect(prompt).toContain('并在非首阶段用本阶段具体对象自然复用 `hub` 概念解释力');
   });
 
   it('示例不再示范「回到…主线」开场模板', () => {

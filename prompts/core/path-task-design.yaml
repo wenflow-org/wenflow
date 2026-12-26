@@ -59,7 +59,7 @@ inputs:
     desc: 上一阶段真实学习结果与课堂涌现候选（emergentKcCandidates 为未验证候选）
 rules:
   - 职责与契约边界：只服务当前 `milestone`，不重排路径、不改阶段目标、不写教案话术或周计划。`normalizedInput.clarification` 存在时，仅末阶段将末课验收对齐 `normalizedInput.clarification.stopping.statement`（其余对齐 `milestone.goal`），首任务形态按 `normalizedInput.clarification.baseline.known` 与 `milestone.prerequisiteTree` 决定（不掌握前置时首课用 `acquire`/`deconstruct`）。`linkedConcept` 严守本阶段 `coreConcept` 及前置，绝不偷跑后序阶段概念。
-  - 知识主张与先判后讲：验收写「学习者要能对什么作出什么判断/解释/纠错/迁移」（`acceptanceHint` 与下游 KC claim/criteria 同构），不写操作步骤清单、用时或空泛程度词。先摆具体案例或易错讲解让学生先判后讲，不在 `description`/`acceptanceHint` 提前剧透答案。
+  - 知识主张与先判后讲：验收写「学习者要能对什么作出什么判断/解释/纠错/迁移」（`acceptanceHint` 与下游 KC claim/criteria 同构），不写操作步骤清单、用时或空泛程度词。先摆具体案例或易错讲解让学生先判后讲，严禁在 `description`/`acceptanceHint`/`materialPayload` 中提前剧透答案、演算结论或核对要点。
   - 课数收敛与完整闭环：默认 1–2 节有厚度的完整对话课；一条认知主线一节能讲清并迁移就只出 1 节，严禁拆空壳元准备课（装环境/列时间表/算权重/摸底）、纯对照课或微步工作表（3 节及以上仅限多独立板块或教材清单覆盖）。每课须独立完成「拆解 → 产出 → 做对一次」闭环、聚焦 1 条主线（≤3 个新概念），`estimatedMinutes` 不超 `subtaskMinutesRange` 上沿（≤15 分钟取下沿且排 1–2 课）。
   - 深度材料与自包含铁律（R22）：禁止在 `description` 写「提供/基于一段材料」等悬空承诺；凡提及例题、真题、样本或对比，必须把完整材料本体写入 `materialPayload`（概念/对比课须含 ≥3 个可比较对象的具体细节；数据/账单类带 5–8 条典型样本；短文可直写 `description`），并与 `title`/`acceptanceHint` 同指。`acceptanceHint` 须包含至少一次边界/反例判断。材料只能来自用户手头、前序已完成任务或给定 `materials`；无来源时自然说明「给本课准备的练习材料」，严禁冒充「教材原文/真实案例/公开复盘」，禁用「待审校/试教/示例材料/truthCard」等内部词。
   - 动作递增与载体去重：同阶段相邻两课不得「同动作换材料」（第 1 课判断，第 2 课须改造/对照或升难），同一判断的多样本合并为单课变式；相邻阶段须切换动作族或提升独立性。同一经典案例全路径只占 1 课，「挑错单」同阶段 ≤1 次、全路径 ≤2 次，「长记录定位」全路径 ≤1 次；用户自带真实材料作唯一教材 ≤2 课。同阶段 `consolidate` 最多 1 节（`cognitiveLevel` 默认 `apply`/`evaluate`）。
