@@ -597,6 +597,11 @@ export function parseGoalConversationResponse(
   // 每轮不复述时被误判「提案为空」而压回 understanding（#159 同类跨轮语义）。
   // proposalAction=clear 是唯一例外：本轮就是要把上一份清掉，不能回退。
   const previousConfirmedProposal = stageControlOptions?.previousState?.confirmedProposal ?? null;
+  const resolvedConfirmedProposal = explicitClear
+    ? null
+    : (confirmedProposal !== undefined
+      ? confirmedProposal
+      : (previousConfirmedProposal ?? undefined));
   const effectiveConfirmedProposal = explicitClear ? null : (confirmedProposal ?? previousConfirmedProposal);
   const thinCheck = hasThinProposalPayload({
     understanding,
@@ -644,7 +649,7 @@ export function parseGoalConversationResponse(
     reply: dialogueText,
     quickReplies,
     understanding,
-    confirmedProposal,
+    confirmedProposal: resolvedConfirmedProposal,
     stage,
   });
   dialogueText = reconciled.reply;
@@ -666,7 +671,7 @@ export function parseGoalConversationResponse(
           quickReplies: quickReplies.length > 0 ? quickReplies : undefined,
           collected: buildCollected(understanding, normalizedPayload),
           structuredData,
-          confirmedProposal,
+          confirmedProposal: resolvedConfirmedProposal,
           confidenceScores,
           motivationSignal: motivationSignal as Record<string, unknown> | null,
           miFrames: miFrames as Record<string, unknown> | null,
@@ -839,9 +844,9 @@ export function buildRetryNotice(prevFailureType: string, prevViolations: string
       '你已经追问多轮仍没给方案，时间紧张的学习者会直接离场（2026-11-13 u10 实证：6 轮追问后 learner-left、零路径）。',
       '本轮只做三件事：',
       '① 用一句话确认你已经掌握的问题与方向判断（不要复述原话、不要罗列分析过程）；',
-      '② 缺的单次坐姿上限按平台默认 25 分钟静默落进 time_dimensions（不在 reply 逐条播报假设）；',
-      '③ 输出 confirmedProposal（learning_direction / first_deliverable / key_stages / out_of_scope），stage=proposing，',
-      '   reply 结尾只请用户确认或调整，不得再问任何新问题。',
+      '② 未明确单次时长时不要编造时间，留空 clarification.constraints，把其余非硬性缺口写入 clarification.assumptions（不在 reply 逐条播报假设）；',
+      '③ 输出 confirmedProposal（learning_direction / first_deliverable / key_stages / scope_size / out_of_scope），state.stage=proposing，nextAction=propose，',
+      '   reply 结尾引导点击下方「查看并确认」，不得再问任何新问题。',
       `违规格条目: ${(prevViolations || []).join('；')}`,
     ].join('\n');
   }
@@ -861,8 +866,8 @@ export function buildRetryNotice(prevFailureType: string, prevViolations: string
   lines.push('- 不要使用 goalConversation 包装层；quickReplies / understanding / nextQuestions 等字段直接放在顶层');
   // 2026-12-09（core v22）：confidence 已退出模型输出，由平台按 stage 档位派生。
   // 旧文案要求「必须包含 stage / confidence」，照做会多出一个未声明键，反而再失败一轮。
-  lines.push('- state 只包含 stage 一个字段（understanding / proposing / completed；不要填 done，也不要填 confidence——平台按 stage 派生），不要把 understanding 塞进 state');
-  lines.push('- time_dimensions 只填 sessionsLengthMin/sessionLengthMin、sessionsLengthSource、deadlineDate；数值字段必须是 number，sessionsLengthSource 用 explicit/estimated/default，deadlineDate 用 YYYY-MM-DD 或 null');
+  lines.push('- state 只包含 stage 一个字段（understanding / proposing / completed；不要填 done 或 confidence），不要把 understanding 塞进 state');
+  lines.push('- 时间约束写在 clarification.constraints（availableTime 保留频次原话、timePerSessionMin 为数字、deadline 为 YYYY-MM-DD）；未提及则留空，不要输出已退役的 time_dimensions');
   lines.push('- 起草时严格按 system prompt 的输出规格，参考但不要照搬输入 payload 的嵌套形态');
   return lines.join('\n');
 }
