@@ -679,44 +679,16 @@ ${confirmedProposal || framingConfirmedProposal ? `用户确认的方案轮廓�
 
 【重要】请基于用户确认的方案轮廓设计路径阶段，保持方向一致。` : ''}
 
-${promptFriendlySceneFraming ? `路径前置清洗结果（高优先级参考输入）：
-${JSON.stringify(promptFriendlySceneFraming, null, 2)}
-
-【重要】如果提供了这份清洗结果，请把它视为上游已整理好的正式输入：
-- 优先依据其中的 normalizedInput.problemSpace.realProblem、normalizedInput.successCriteria、normalizedInput.confirmedProposal 设计路径
-- 第一阶段必须直接服务于 normalizedInput.confirmedProposal.firstDeliverable（若存在）
-- 不要把 confirmedProposal.keyStages 直接抄成 coreConcept；keyStages 是阶段提示，不是隐藏概念名称。
-- 每个 milestone 的 rationale 必须逐条引用 normalizedInput.clarification 的 core/baseline/stopping/constraints；最后一个 milestone 的 rationale.serves 必须是 stopping，evidence 对上 stopping.statement（subject 拓扑除外）。` : ''}
+${promptFriendlySceneFraming ? `路径前置清洗结果（高优先级主真相源）：
+${JSON.stringify(promptFriendlySceneFraming)}${promptFriendlySceneFraming.normalizedInput?.clarification ? '\n【契约必填】输入包含 clarification：每个 milestone（包括 subject 拓扑各章）都必须输出 rationale（serves + evidence），非 subject 拓扑末阶段 serves 须为 stopping。' : ''}` : ''}
 
 ${conversationHistory && conversationHistory.length > 0 ? `
-完整对话历史（用于验证关键信息）：
-${conversationHistory.map((m: ConversationMessage) => `${m.role}: ${m.content}`).join('\n')}
-
-【重要】如果对某些信息不确定（如学习者身份），请查看对话历史验证。` : ''}
+完整对话历史（核对原话与细节）：
+${conversationHistory.map((m: ConversationMessage) => `${m.role}: ${m.content}`).join('\n')}` : ''}
 
 ${replan ? renderReplanSection(replan) : ''}
 
-【强制要求】以下所有生成内容必须紧密围绕"${analysis.subject}"这个学科对象展开：
-- 路径名称必须包含"${analysis.subject}"的核心主题关键词（提取 2-6 字即可），不得使用通用模板名称
-- 每个里程碑的标题必须体现"${analysis.subject}"的具体学科阶段
-- 应用背景/迁移场景（applicationContext、scenario，如「学习类 AI 讲解优化」「门店排班」）只用于例子、任务场景与迁移设计，**不得写进 milestone 标题，也不得替代学科主语**；学习时段/地点（停车午休、睡前、周末）只允许出现在 summary，禁止作为 milestone 标题前缀
-- 禁止使用电商、音乐 App、房价预测、鸢尾花、泰坦尼克号等通用示例，全部替换为"${analysis.subject}"相关场景${scopeSection}
-
-重要要求：
-1. 所有里程碑标题、描述、goal 都要具体化到"${analysis.subject}"的学科内容，不要使用泛泛的通用描述
-
-（名称口径不在此处复述：**唯一源是系统提示里的"路径名称"规则**（结果/场景名、禁交付口径水平词）。
-此处曾硬编码一份"核心主题/技能 + 水平词、beginner 必须写入门/基础/从零开始"的规则，
-与 core.yaml 构成双源且方向相反——payload 在 system prompt 之后，实际压过了 yaml，
-导致 75% 路径名仍带"入门"（2026-09-21 实测）。已删除，避免第二份真理。）
-
-生成前自检（必须满足）：
-1. 不要把里程碑写成“内容呈现/课程交互/学习路径展示/个人数据面板”这类功能分组；如果阶段标题像功能目录，必须重组为认知递进阶段。
-2. 不要输出 subtasks、tasks、acceptanceCriteria、第一周计划、执行次数或作业清单；这些由后续 path-task-design 生成。
-3. 如果 ${confirmedFirstDeliverable ? `首个交付物是“${confirmedFirstDeliverable}”` : '存在首个交付物'}，第一阶段 goal 必须直接服务于它。
-4. ${observableResult ? `可观察结果是“${observableResult}”，所有里程碑 goal 都必须通向它。` : '如果没有明确的可观察结果，就把首个交付物当作早期阶段目标锚点。'}
-5. ${acceptanceCheck ? `验收检查要求：${acceptanceCheck}` : 'goal 必须是用户自己可以判断“是否达成”的阶段结果，但不要下钻到 task 级验收。'}
-6. coreConcepts 必须先表达底层认知关系，再用于绑定里程碑；如果概念名仍像功能名、页面名、模块名、栏目名或任务动作句，必须继续抽象。`;
+学科锚定要求：所有路径名称、阶段标题、描述与验收必须紧扣"${analysis.subject}"，应用背景仅作例子与迁移场景，禁用无关通用模板案例（电商/房价/泰坦尼克号等）。${scopeSection}`;
 
   const userId = context?.userId || input?.metadata?.userId;
   const systemPromptOverride = context.metadata?.pathAgentSystemPromptOverride as string | undefined;

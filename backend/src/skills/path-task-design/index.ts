@@ -498,10 +498,15 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
       // milestone/previousMilestone/repairHints 等逐里程碑变化项后置。
       buildUserPayload: (payload) => {
         // 〔when:hasStageChecklist〕是服务端派生信号：从 milestone.description 确定性抽取单元清单，
-        // 只在条件求值时注入，不改变模型可见载荷（避免新增 input/sandbox 契约）。
+        // 同时将编号清单 stageChecklist 显式注入动态载荷，让模型与守卫看到同一份 1 起编号清单，
+        // 消除 STAGE_CHECKLIST_COVERS_MISSING / UNCOVERED 信息不对称。
+        const extractedChecklist = extractStageChecklist(payload?.milestone);
+        const stageChecklist = extractedChecklist.length > 0
+          ? extractedChecklist.map((label, idx) => `${idx + 1}. ${label}`)
+          : null;
         const applicableConditional = selectApplicableItems(STAGE_DESIGNER_CONDITIONAL_RULES, {
           ...payload,
-          hasStageChecklist: extractStageChecklist(payload?.milestone).length > 0,
+          hasStageChecklist: extractedChecklist.length > 0,
         });
         const conditionalRules = applicableConditional.length > 0
           ? '【本轮适用规则】以下条款按本轮输入按需下发（承接常驻的执行规则与边界约束，同等生效）：\n'
@@ -520,6 +525,7 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
             // 规则「按拓扑定任务形态」直接读它；本白名单漏带 ⇒ 编排层传了也在边界被裁掉。
             pathTopology: payload.pathTopology || null,
             milestone: payload.milestone || null,
+            ...(stageChecklist ? { stageChecklist } : {}),
             previousMilestone: payload.previousMilestone || null,
             repairHints: payload.repairHints || null,
             // 动态规划信号（2026-10-17）：上一阶段真实学习结果。此前 progressive 模式在
@@ -536,6 +542,7 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
           }
         : {
             milestone: payload.milestone || null,
+            ...(stageChecklist ? { stageChecklist } : {}),
             previousMilestone: payload.previousMilestone || null,
             pathStageMap: payload.pathStageMap || null,
             schoolAnchor: payload.schoolAnchor || null,

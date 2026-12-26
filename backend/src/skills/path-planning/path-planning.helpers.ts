@@ -426,6 +426,12 @@ export function buildPromptFriendlyClarification(clarification: unknown) {
       question: normalizePromptString(core.question),
       evidence: normalizePromptStringArray(core.evidence),
     },
+    ...(normalizePromptString(source.motivation)
+      ? { motivation: normalizePromptString(source.motivation) }
+      : {}),
+    ...(normalizePromptStringArray(source.painPoints).length > 0
+      ? { painPoints: normalizePromptStringArray(source.painPoints) }
+      : {}),
     baseline: {
       known: normalizePromptStringArray(baseline.known),
       unknown: normalizePromptStringArray(baseline.unknown),
@@ -441,6 +447,9 @@ export function buildPromptFriendlyClarification(clarification: unknown) {
     ...(constraints
       ? {
           constraints: {
+            ...(normalizePromptString(constraints.availableTime)
+              ? { availableTime: normalizePromptString(constraints.availableTime) }
+              : {}),
             timePerSessionMin: Number.isFinite(constraints.timePerSessionMin) ? constraints.timePerSessionMin : null,
             totalBudgetHours: Number.isFinite(constraints.totalBudgetHours) ? constraints.totalBudgetHours : null,
             deadline: normalizePromptString(constraints.deadline),

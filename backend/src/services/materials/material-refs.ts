@@ -45,17 +45,28 @@ function normalizeWhitespace(value: unknown): string {
   return String(value ?? '').replace(/\s+/g, ' ').trim();
 }
 
-/** 资料包的"可核对文本"：章节标题 + 要点引文 + 要点正文 + tldr。 */
+/** 资料包的"可核对文本"：章节标题/摘要 + 要点引文 + 要点正文 + tldr + brief（目录/概述）。 */
 function packText(material: PromptMaterial): string {
   const parts: string[] = [];
   for (const section of material.sections || []) {
     if (section.title) parts.push(section.title);
+    const extra = section as unknown as { excerpt?: unknown; summary?: unknown; gist?: unknown };
+    if (typeof extra.excerpt === 'string' && extra.excerpt) parts.push(extra.excerpt);
+    if (typeof extra.summary === 'string' && extra.summary) parts.push(extra.summary);
+    if (typeof extra.gist === 'string' && extra.gist) parts.push(extra.gist);
   }
   for (const point of material.keyPoints || []) {
     if (point.cite) parts.push(point.cite);
     if (point.text) parts.push(point.text);
   }
   if (material.tldr) parts.push(material.tldr);
+  if (material.brief) {
+    if (material.brief.overview) parts.push(material.brief.overview);
+    for (const item of material.brief.toc || []) {
+      if (item.title) parts.push(item.title);
+      if (item.gist) parts.push(item.gist);
+    }
+  }
   return normalizeWhitespace(parts.join(' '));
 }
 

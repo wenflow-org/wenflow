@@ -137,6 +137,26 @@ describe('normalizeMaterialRefs', () => {
     expect(normalizeMaterialRefs('not-an-array', [material()])).toEqual([]);
     expect(normalizeMaterialRefs(null, [material()])).toEqual([]);
   });
+
+  it('从 material.brief（overview/toc）逐字引用的 quote 可通过核对，不被误丢', () => {
+    const withBrief = material({
+      brief: {
+        docType: 'notes',
+        subject: '图论',
+        audience: '初学者',
+        overview: '系统讲解最短路与连通性算法',
+        toc: [{ title: '第 2 章 广度优先遍历', gist: '按层展开定位无权图最短路径' }],
+        coreConcepts: [],
+        naturalDivisions: [],
+      },
+    });
+    const refs = normalizeMaterialRefs(
+      [{ packIndex: 0, quote: '按层展开定位无权图最短路径' }],
+      [withBrief]
+    );
+    expect(refs).toHaveLength(1);
+    expect(refs[0].quote).toBe('按层展开定位无权图最短路径');
+  });
 });
 
 describe('describeMaterialRef（前端标签）', () => {

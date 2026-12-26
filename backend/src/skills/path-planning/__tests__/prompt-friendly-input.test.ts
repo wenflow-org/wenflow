@@ -8,8 +8,10 @@ import { buildPromptFriendlyNormalizedInput } from '../index';
 type PromptFriendly = { normalizedInput: Record<string, unknown> };
 type ClarificationShape = {
   core?: { evidence?: unknown };
+  motivation?: string;
+  painPoints?: string[];
   stopping?: { statement?: string };
-  constraints?: { timePerSessionMin?: number };
+  constraints?: { availableTime?: string; timePerSessionMin?: number };
 };
 type LearningContextShape = {
   hasLearningHistory: boolean;
@@ -164,6 +166,8 @@ describe('path-planning 输入构造：学习证据必须真正进入提示词',
         ...base,
         clarification: {
           core: { question: '诊断与讲解调节怎么串成一条链', evidence: ['想把诊断弄懂'] },
+          motivation: '想把课堂诊断逻辑彻底理顺',
+          painPoints: ['每次复盘都说不清卡点来源'],
           baseline: { known: ['基础一般'], unknown: [], misconceptions: [], evidence: ['自评基础一般'] },
           stopping: {
             kind: 'do',
@@ -171,7 +175,7 @@ describe('path-planning 输入构造：学习证据必须真正进入提示词',
             evidence: 'platform',
             statement: '能对一条真实交互记录说出卡点来源并给出讲解改法',
           },
-          constraints: { timePerSessionMin: 30 },
+          constraints: { availableTime: '每天 30 分钟', timePerSessionMin: 30 },
           assumptions: [],
           blockingNeed: 'none',
           unknowns: [],
@@ -181,6 +185,9 @@ describe('path-planning 输入构造：学习证据必须真正进入提示词',
 
     const clarification = built.normalizedInput.clarification as ClarificationShape | undefined;
     expect(clarification?.stopping?.statement).toBe('能对一条真实交互记录说出卡点来源并给出讲解改法');
+    expect(clarification?.motivation).toBe('想把课堂诊断逻辑彻底理顺');
+    expect(clarification?.painPoints).toEqual(['每次复盘都说不清卡点来源']);
+    expect(clarification?.constraints?.availableTime).toBe('每天 30 分钟');
     expect(clarification?.constraints?.timePerSessionMin).toBe(30);
     expect(clarification?.core?.evidence).toEqual(['想把诊断弄懂']);
 
