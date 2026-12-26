@@ -92,10 +92,8 @@ describe('总览完课量 KPI（#105）', () => {
     // 与主值同口径的两项相加 = 107（数值行内自证，不再「主值 107 却标真实 0」）
     expect(note.text()).toContain('真实 90');
     expect(note.text()).toContain('未标记 17');
-    // 虚拟账号的记录单列，且明确标注不计入主值（2026-11-11 困惑测试 #3：文案写明「账号」，
-    // 与「虚拟轨」残桶区分开）
-    expect(note.text()).toContain('虚拟账号 20');
-    expect(note.text()).toContain('不计入');
+    // 虚拟账号的记录单列，且明确标注未计入主值
+    expect(note.text()).toContain('未计入虚拟 20');
     // 五卡里只有这一卡曾带副行，副行撤掉后整排高度一致
     expect(card!.find('.mk-kpi__hint').exists()).toBe(false);
   });

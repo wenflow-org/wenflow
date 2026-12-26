@@ -189,10 +189,10 @@ describe('资料库：页签统一 MkSubTabs + 主控件 8px', () => {
 });
 
 describe('学习状态 / 目标对话 / 路径 / 课后总结 / 通知控件圆角', () => {
-  it('学习状态时间窗分段项 6→8（保留 26px 紧凑高度与 12px 字号）', () => {
+  it('学习状态时间窗分段项 6→8（36px 触控高度与 12px 字号）', () => {
     const item = ruleOf(state, '.seg__item', 'border-radius');
     expect(cssPx(declOf(item, 'border-radius'))).toBe(8);
-    expect(item).toContain('min-height: 26px;');
+    expect(item).toContain('min-height: 36px;');
     expect(item).toContain('font-size: calc(12px * var(--mk-fs-scale));');
     expect(ruleOf(state, '.seg__item', 'border-radius')).not.toMatch(/radius-pill/);
   });

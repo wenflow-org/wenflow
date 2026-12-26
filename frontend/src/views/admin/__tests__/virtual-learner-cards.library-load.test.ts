@@ -107,12 +107,12 @@ describe('卡库加载内置卡库（2026-12-04 不再预制）', () => {
     (toast.warning as unknown as ReturnType<typeof vi.fn>).mockClear();
   });
 
-  it('空库时主操作是「加载内置卡库（N 张）」，并给出「或导入」的次入口', async () => {
+  it('空库时主操作是「同步预置卡库（N 张）」，并给出「或导入卡 →」的次入口', async () => {
     const w = await mountPage();
     const empty = w.find('.mk-empty');
     expect(empty.text()).toContain('卡库还是空的');
-    expect(empty.text()).toContain('加载内置卡库（100 张）');
-    expect(empty.text()).toContain('或导入自己的卡文档');
+    expect(empty.text()).toContain('同步预置卡库（100 张）');
+    expect(empty.text()).toContain('或导入卡 →');
     expect(w.find('.vlc-empty__alt').exists()).toBe(true);
     w.unmount();
   });
@@ -153,7 +153,7 @@ describe('卡库加载内置卡库（2026-12-04 不再预制）', () => {
     }));
     const w = await mountPage();
 
-    expect(w.find('.mk-empty').text()).toContain('导入第一张卡');
+    expect(w.find('.mk-empty').text()).toContain('导入卡');
     expect(w.find('.mk-empty').text()).toContain('精简部署');
     expect(w.find('.vlc-empty__alt').exists()).toBe(false);
     // 页头也不出现加载按钮

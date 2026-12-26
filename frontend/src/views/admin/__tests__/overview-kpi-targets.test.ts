@@ -174,19 +174,19 @@ describe('总览：7 天只有 1 天有值时改一行读数（2026-10-26）', (
     expect(w.find('.ov-active-line').text()).toContain('3');
     expect(w.find('.ov-active-line').text()).toContain('2026-10-25');
     expect(w.find('.ovbars').exists()).toBe(false);
-    // 上方周活结论仍在：后端未下发去重人数时退回「累计人次」，不冒充去重
+    // 上方周活结论仍在：后端未下发去重人数时退回「累计 N 人次」，不冒充去重
     const summary = w.find('.ov-active-summary');
     expect(summary.exists()).toBe(true);
-    expect(summary.text()).toContain('7 日累计');
+    expect(summary.text()).toContain('累计 3 人次');
     expect(summary.text()).toContain('日均');
   });
 
-  it('后端下发 7 日去重人数 → 汇总行读「7 日去重 N 人」', async () => {
+  it('后端下发 7 日去重人数 → 汇总行读「去重 N 人」', async () => {
     const w = await mountOverview();
     seedSparseGrowth();
     liveOverviewFull.value = { ...liveOverviewFull.value!, activeUsers7d: 2 };
     await nextTick();
-    expect(w.find('.ov-active-summary').text()).toContain('7 日课堂活跃（去重）');
+    expect(w.find('.ov-active-summary').text()).toContain('去重 2 人');
     expect(w.find('.ov-active-summary').text()).toContain('2');
   });
 
@@ -230,10 +230,8 @@ describe('总览：待办与闭环失败带目标页预筛（2026-10-26）', () 
     await nextTick();
 
     const evalStage = w.findAll('.loop__step').find((s) => s.text().includes('课后评估'))!;
-    /* 2026-12-05 口径走查：读数改成点名「评估」维度——原「N 失败」挂在「课后总结」后面，
-       会被读成总结失败，而它其实是评估未生成（总结可能完整）。 */
     expect(evalStage.text()).toContain('失败 1');
-    expect(evalStage.text()).toContain('评估成功 0');
+    expect(evalStage.text()).toContain('成功 0');
     await evalStage.trigger('click');
     await flushPromises();
 
@@ -296,9 +294,9 @@ describe('总览：待办与闭环失败带目标页预筛（2026-10-26）', () 
     expect(textEl.text()).not.toContain('最近 50 次课后总结');
     // 窗口与口径仍可悬停/读屏取到，不是把信息删掉
     expect(textEl.attributes('title')).toContain('最近 50 次课后总结');
-    // 全页可见正文里窗口名只剩闭环阶段 4「课后评估」卡这一处
+    // 闭环阶段 4「课后评估」卡已收短为「N 次 · 成功 X · 失败 Y」，正文不再复读「最近 N 次课后总结」
     const evalStage = w.findAll('.loop__step').find((s) => s.text().includes('课后评估'))!;
-    expect(evalStage.text()).toContain('最近 50 次课后总结');
-    expect((w.text().match(/最近 50 次课后总结/g) || []).length).toBe(1);
+    expect(evalStage.text()).toContain('50 次 · 成功 0 · 失败 31');
+    expect(w.text()).not.toContain('最近 50 次课后总结');
   });
 });

@@ -122,14 +122,14 @@ describe('R14 /dashboard 空态示例目标：仍是带 seed 的原生链接', (
     expect(router.currentRoute.value.query.seed).toBe(GOAL_STARTERS[0].seed);
   });
 
-  it('示例分组有「点一个示例试试」说明与 aria-labelledby；每条芯片 = 标题 + 圆形箭头', async () => {
+  it('示例分组有「试试这些：」说明与 aria-labelledby；每条芯片 = 标题 + 圆形箭头', async () => {
     const w = await mountDashboard();
     const group = w.find('.action__examples');
     expect(group.attributes('role')).toBe('group');
     expect(group.attributes('aria-labelledby')).toBe('dash-examples-label');
     const label = w.find('#dash-examples-label');
     expect(label.exists()).toBe(true);
-    expect(label.text()).toContain('点一个示例试试');
+    expect(label.text()).toContain('试试这些：');
     const links = w.findAll('.action__examples .example');
     expect(links).toHaveLength(3);
     for (const link of links) {
@@ -160,7 +160,7 @@ describe('R14 /dashboard 示例芯片：CSS 可点性 / 热区 / 换行 / 主题
   it('模板：分组说明 + 标题文本 + 箭头，仍由 seed 生成 to（不新增 JS 假按钮）', () => {
     expect(dashboard).toContain('role="group" aria-labelledby="dash-examples-label"');
     expect(dashboard).toContain('id="dash-examples-label" class="action__examples-label"');
-    expect(dashboard).toContain('点一个示例试试');
+    expect(dashboard).toContain('>试试这些：</p>');
     expect(dashboard).toContain('class="example__text"');
     expect(dashboard).toContain('class="example__go" aria-hidden="true"');
     expect(dashboard).toMatch(/import \{[^}]*ArrowRight[^}]*\} from 'lucide-vue-next'/);

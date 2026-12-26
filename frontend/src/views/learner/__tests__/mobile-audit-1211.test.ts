@@ -40,9 +40,9 @@ describe('路径详情：窄屏交付物与阶段密度', () => {
     expect(pathDetail).toMatch(/\.hero__deliverable > \.hero__desc-toggle \{[^}]*min-height: 44px/);
   });
 
-  it('阶段标题在手机档省掉「阶段 N ·」前缀，给长标题让出整行', () => {
-    expect(pathDetail).toContain('class="stage__title-prefix"');
-    expect(pathDetail).toMatch(/\.stage__title-prefix \{ display: none; \}/);
+  it('阶段标题不再重复「阶段 N ·」前缀（编号已由 .stage__no 展示），给长标题让出整行', () => {
+    expect(pathDetail).toContain('<strong>{{ stage.title }}</strong>');
+    expect(pathDetail).not.toContain('class="stage__title-prefix"');
   });
 
   it('「本课要解决」预览压到 2 行，看本课目标视觉盒 40、热区 44', () => {
@@ -67,21 +67,21 @@ describe('目标规划：计数、入口顶栏与触控', () => {
     expect(goal).toContain('.goal:not(.goal--entry) .v2nav-bar');
   });
 
-  it('灵感胶囊与换一批保持 44，图标按钮不再显示文字标签', () => {
+  it('灵感胶囊与换一批保持 44；附件按钮仅图标，「换一批」保留简短文字', () => {
     expect(goal).toMatch(/\.scene-card \{ height: 44px/);
     expect(goal).toMatch(/\.cards-nav__btn \{[^}]*height: 44px/);
     expect(goal).toMatch(/\.goal \.composer__attach-label \{ display: none;/);
-    expect(goal).toMatch(/\.goal \.cards-nav__label \{ display: none;/);
+    expect(goal).toMatch(/\.goal \.cards-nav__label \{ display: inline;/);
     expect(goal).not.toMatch(/\.composer__attach-label \{ display: inline/);
-    expect(goal).not.toMatch(/\.cards-nav__label \{ display: inline/);
   });
 
   it('入口输入框与灵感胶囊之间的距离在移动端也拉开', () => {
     expect(goal).toMatch(/@media \(max-width: 1100px\) \{[^}]*?\.goal \.entry__cards \{ margin-top: 24px; \}/);
   });
 
-  it('手机档「换一批」脱离胶囊行，标签/三颗胶囊/换一批同一中轴', () => {
-    expect(goal).toMatch(/@media \(max-width: 640px\) \{[\s\S]*?\.entry__cards \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\);[\s\S]*?justify-items: center/);
+  it('手机档「换一批」与标题留在独立头部行，三颗胶囊单列居中对齐', () => {
+    expect(goal).toMatch(/\.goal \.entry__cards \{[\s\S]*?display: grid;[\s\S]*?justify-items: center;/);
+    expect(goal).toMatch(/@media \(max-width: 640px\) \{[\s\S]*?\.entry__cards-list \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\);[\s\S]*?justify-items: center/);
   });
 
   it('确认失败不再往聊天流里再塞一条带重试的失败气泡', () => {

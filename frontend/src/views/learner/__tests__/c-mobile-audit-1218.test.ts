@@ -122,12 +122,13 @@ describe('C-MOBILE-02 知识图谱缩放/图例工具条首屏完整可见（吸
   const raw = mediaBlocks(style, '@media (max-width: 720px) {').find((b) => b.includes('.mk-ge__canvas-tools'));
   const flat = raw ? stripComments(raw).replace(/\s+/g, ' ') : '';
 
-  it('≤720 把 .mk-ge__canvas-tools 改成 sticky 且仍右对齐、距底 10px', () => {
-    expect(raw, '≤720 没有画布工具条的 sticky 规则').toBeTruthy();
-    expect(flat).toContain('.km__card :deep(.mk-ge__canvas-tools) { position: sticky; right: auto; bottom: 10px;');
-    expect(flat).toContain('width: fit-content;');
-    expect(flat).toContain('margin-left: auto;');
-    expect(flat).toContain('margin-right: 10px;');
+  it('≤720 把 .mk-ge__canvas-tools 改成 static 文档流且右对齐（不再 sticky 悬浮遮挡图谱）', () => {
+    expect(raw, '≤720 没有画布工具条的 static 规则').toBeTruthy();
+    expect(flat).toContain('.km__card :deep(.mk-ge__canvas-tools) { position: static; display: flex; justify-content: flex-end;');
+    expect(flat).toContain('width: auto;');
+    expect(flat).toContain('margin: 0;');
+    expect(flat).toContain('padding: 6px 8px 4px;');
+    expect(flat).not.toContain('position: sticky');
   });
 
   it('把 84px 底部呼吸位从 .km 滚动容器挪进 .km__main（sticky 基准才是 dock 上沿）', () => {

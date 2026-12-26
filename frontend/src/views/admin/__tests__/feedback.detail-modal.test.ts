@@ -99,7 +99,8 @@ async function open(rowOverrides: Record<string, unknown> = {}) {
   })
   const w = mount(Feedback, { global: { stubs: { teleport: true } } })
   await flushPromises()
-  const action = w.findAll('button').find((b) => b.text() === '处理')!
+  const expectedAction = rowOverrides.status === 'resolved' || rowOverrides.status === 'dismissed' ? '查看' : '处理'
+  const action = w.findAll('button').find((b) => b.text() === expectedAction)!
   await action.trigger('click')
   await flushPromises()
   return w

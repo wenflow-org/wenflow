@@ -796,7 +796,7 @@ describe('新建方向弹层', () => {
     // 按 label 文案定位两个字段（占位符文案会随文案调整漂移，label 是稳定契约）
     const fields = Array.from(panel.querySelectorAll('.tp-field')) as HTMLElement[]
     const fieldInput = (label: string) => {
-      const field = fields.find((f) => f.querySelector('.tp-field__label')?.textContent?.trim() === label)
+      const field = fields.find((f) => f.querySelector('.tp-field__label')?.textContent?.replace(/\s*\*$/, '').trim() === label)
       return field?.querySelector('input') as HTMLInputElement | undefined
     }
     const titleInput = fieldInput('方向名称')
@@ -840,7 +840,7 @@ describe('新建方向弹层', () => {
     const panel = document.body.querySelector('.tp-modal') as HTMLElement
     const fields = Array.from(panel.querySelectorAll('.tp-field')) as HTMLElement[]
     const input = (label: string) => fields
-      .find((f) => f.querySelector('.tp-field__label')?.textContent?.trim() === label)
+      .find((f) => f.querySelector('.tp-field__label')?.textContent?.replace(/\s*\*$/, '').trim() === label)
       ?.querySelector('input') as HTMLInputElement
     const titleInput = input('方向名称')
     const slugInput = input('入口标识')
@@ -859,18 +859,19 @@ describe('新建方向弹层', () => {
     w.unmount()
   })
 
-  it('范围与排除项的条数/字数上限只提示一次，且不再说「服务端会截断」（B-F5）', async () => {
+  it('新建弹层表单文案降噪：必填星号与缺项提示到位，不再铺静态截断/边界解释文案（B-F5）', async () => {
     const w = await mountPage()
     await w.find('.mk-pagehead .mk-btn--primary').trigger('click')
     await flushPromises()
     const panel = document.body.querySelector('.tp-modal') as HTMLElement
     const text = panel.textContent || ''
-    expect((text.match(/最多 20 条/g) || []).length).toBe(1)
-    expect(text).toContain('每条不超过 200 字')
-    expect(text).toContain('超出时保存前会提示修改，不会提交')
     expect(text).not.toContain('服务端会截断')
-    // 排除项的语义提示保留，只是不再复读条数/字数限制
-    expect(text).toContain('路径生成不得把这里的内容写进任何里程碑或任务')
+    expect(panel.querySelector('.tp-scope-limit')).toBeNull()
+    expect(panel.querySelector('.tp-field__hint')).toBeNull()
+    expect(text).toContain('排除项')
+    expect(panel.querySelector('.tp-form__missing')?.textContent).toBe('还缺：方向名称、入口标识')
+    const saveBtn = Array.from(panel.querySelectorAll('button')).find((b) => /保存/.test(b.textContent || '')) as HTMLButtonElement
+    expect(saveBtn.disabled).toBe(true)
     w.unmount()
   })
 })
@@ -1369,7 +1370,7 @@ describe('合并后走查回归（口令入口链接 / 验课批级错误 / 换�
     const panel = document.body.querySelector('.tp-modal') as HTMLElement
     const fieldInput = (label: string) => {
       const fields = Array.from(panel.querySelectorAll('.tp-field')) as HTMLElement[]
-      return fields.find((f) => f.querySelector('.tp-field__label')?.textContent?.trim() === label)?.querySelector('input, textarea') as HTMLInputElement | HTMLTextAreaElement | null | undefined
+      return fields.find((f) => f.querySelector('.tp-field__label')?.textContent?.replace(/\s*\*$/, '').trim() === label)?.querySelector('input, textarea') as HTMLInputElement | HTMLTextAreaElement | null | undefined
     }
     const typeIn = async (label: string, value: string) => {
       const el = fieldInput(label)!
