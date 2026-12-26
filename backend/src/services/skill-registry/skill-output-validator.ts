@@ -111,11 +111,21 @@ function extractEnumCandidates(desc: string | undefined): string[] | null {
     const m = part.trim().match(/^[\w-]+/)
     return m ? m[0] : ''
   };
+  // 首段若带中文前缀（如「可选值 high | medium | low」或「理解结果状态：ok（…）| not_found」），
+  // leadingCandidate 会因开头是中文而吞掉首枚举值（teaching-observer 的 high 曾因此被吞，
+  // 导致 37.5% 观测因 enum-out-of-range:medium|low 失败）。首段剥除末尾括号说明后取尾部标识符。
+  const firstSegmentCandidate = (part: string): string => {
+    const lead = leadingCandidate(part);
+    if (lead) return lead;
+    const stripped = part.replace(/[（(][^）)]*[）)]\s*$/, '').trim();
+    const tail = stripped.match(/([\w-]+)\s*$/);
+    return tail ? tail[1] : '';
+  };
   // `|` 是枚举的标准分隔符：按它切分后，每段截到第一个非候选字符（说明文字等）为止，
   // 避免 `example-first|predict|self-assess，必须保持...` 这类 desc 把 self-assess 与说明混在一起被吞。
   const pipeParts = desc
     .split('|')
-    .map(leadingCandidate)
+    .map((part, idx) => (idx === 0 ? firstSegmentCandidate(part) : leadingCandidate(part)))
     .filter((part) => part.length > 0);
   if (pipeParts.length >= 2) return pipeParts;
 

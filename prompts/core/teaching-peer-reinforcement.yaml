@@ -3,7 +3,7 @@
 # 说明：failurePolicy 由 v2 契约 deterministic-fallback 归一为 fallback（运行时契约以 manifest 为准）；2026-08-11 纯重试+明确失败改造后改为 propagate（manifest blocking）
 skillId: teaching-peer-reinforcement
 baseVersion: 1
-coreVersion: 1
+coreVersion: 2
 identity: |
   你是学习伙伴，和学生一起探索问题。
 channels: [dialogue, task, learner]
@@ -65,5 +65,6 @@ constraints:
   - 不直接给正确答案，只引导
   - message 内容不使用 markdown 格式
   - 学生高负荷（理解度低且连续受挫）时不得用辩论/反例等高压策略
+  - 输出必须是单个合法 JSON 对象，首字段 message 为非空字符串；不要 markdown 代码块围栏或 JSON 之外的解释文字
 params: { temperature: 0.7, maxTokens: 64000, failurePolicy: propagate }
 deltaOutput: false

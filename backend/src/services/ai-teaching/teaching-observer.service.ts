@@ -19,6 +19,7 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
+import { BackgroundTaskRejectedError, startBackgroundTask } from '../jobs/background-task-tracker.service';
 import { observeTurn } from '../../skills/teaching-observer';
 import type {
   TurnObservation,
@@ -176,12 +177,33 @@ export class TurnObserver {
         return { status: 'skipped', reason: skip };
       }
       this.inFlight.add(key);
-      const task = this.run(params).finally(() => {
-        this.inFlight.delete(key);
-        const sessionPending = this.pending.get(params.sessionId);
-        sessionPending?.delete(key);
-        if (sessionPending?.size === 0) this.pending.delete(params.sessionId);
-      });
+      // 必须通过 startBackgroundTask 脱离 HTTP 回合请求的 abortSignal/streamRequest，
+      // 否则 SSE 回合响应关闭时会直接中断在途观测并耗尽会话失败预算。
+      const task = startBackgroundTask(
+        'teaching-observer.run',
+        () => this.run(params),
+        { sessionId: params.sessionId, revision: params.revision },
+      )
+        .catch((error: unknown) => {
+          if (error instanceof BackgroundTaskRejectedError) {
+            logger.debug('[teaching-observer] 服务关闭中，跳过回合观测', {
+              sessionId: params.sessionId,
+              revision: params.revision,
+            });
+            return;
+          }
+          logger.warn('[teaching-observer] 后台观测任务异常（已忽略）', {
+            sessionId: params.sessionId,
+            revision: params.revision,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        })
+        .finally(() => {
+          this.inFlight.delete(key);
+          const sessionPending = this.pending.get(params.sessionId);
+          sessionPending?.delete(key);
+          if (sessionPending?.size === 0) this.pending.delete(params.sessionId);
+        });
       let sessionPending = this.pending.get(params.sessionId);
       if (!sessionPending) {
         sessionPending = new Map();

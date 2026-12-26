@@ -65,6 +65,23 @@ describe('validateOutputAgainstFields', () => {
     expect(result.issues.some((i) => i.field === 'stage' && i.code === 'enum-out-of-range')).toBe(true)
   })
 
+  it('带中文前缀的 enum desc 不再吞掉首个枚举值（teaching-observer high / path-material ok）', () => {
+    const observerFields: CoreFieldDeclaration[] = [
+      { name: 'selfAssessmentSignal', type: 'enum?', desc: '学生本轮原话里的隐藏自评信号，可选值 high | medium | low；没有明确信号时不输出' },
+    ]
+    expect(validateOutputAgainstFields({ selfAssessmentSignal: 'high' }, observerFields).valid).toBe(true)
+    expect(validateOutputAgainstFields({ selfAssessmentSignal: 'medium' }, observerFields).valid).toBe(true)
+    expect(validateOutputAgainstFields({ selfAssessmentSignal: 'low' }, observerFields).valid).toBe(true)
+    expect(validateOutputAgainstFields({ selfAssessmentSignal: 'invalid' }, observerFields).valid).toBe(false)
+
+    const materialFields: CoreFieldDeclaration[] = [
+      { name: 'status', type: 'enum', desc: '理解结果状态：ok（正文可读且已形成结构化理解）| not_found（正文为空）。' },
+    ]
+    expect(validateOutputAgainstFields({ status: 'ok' }, materialFields).valid).toBe(true)
+    expect(validateOutputAgainstFields({ status: 'not_found' }, materialFields).valid).toBe(true)
+    expect(validateOutputAgainstFields({ status: 'partial' }, materialFields).valid).toBe(false)
+  })
+
   it('可选字段（?）缺失合法', () => {
     const result = validateOutputAgainstFields({
       reply: 'x',
