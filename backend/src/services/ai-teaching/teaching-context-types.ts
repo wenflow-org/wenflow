@@ -154,6 +154,8 @@ export interface TeachingScenarioContext {
     pathSummary?: string | null;
     subject?: string | null;
   };
+  /** 专题包 ID（仅服务端按需跨包 RAG 使用，不透出到 system prompt；非专题路径为 null）。 */
+  topicPackId?: string | null;
   /** 专题包边界声明（title/audience/exclude）；非专题路径为 null，课堂零额外开销。 */
   topicScope?: { title: string; audience: string | null; exclude: string[] } | null;
   /**

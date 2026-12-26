@@ -2,7 +2,7 @@ import prisma from '../../config/database';
 import { loadTeachingMessagesForIds } from './teaching-session-message-store';
 import learningStateService from '../learning/learning-state.service';
 import { getSceneFramingNormalizedInput, resolveNormalizedInputSnapshot, resolvePersistedNormalizedInput } from '../learning/learning.helpers';
-import { extractPromptMaterials, TEACHING_MATERIAL_LIMITS, type PromptMaterial } from '../materials/material-prompt-projection';
+import { extractPromptMaterials, extractTopicPackId, TEACHING_MATERIAL_LIMITS, type PromptMaterial } from '../materials/material-prompt-projection';
 import { extractSectionWindow, type ActiveTaskMaterialExcerpt } from '../materials/material-sections';
 import { isMaterialSemanticEnabled, recallMaterialChunks } from '../materials/material-semantic.service';
 import { findWebRecordBySourceUrl } from '../materials/material-web-ingest.service';
@@ -37,6 +37,7 @@ import {
   determineTaskMode,
   fetchGraphNeighbors,
   normalizeConcept,
+  parsePathPromptTemplate,
   parsePathSummary,
   pickPrerequisiteConcepts,
   resolvePathAnchorFromPath,
@@ -628,7 +629,8 @@ async function buildTeachingScenarioContextImpl(
       pathSummary: parsePathSummary(path.aiPromptTemplate),
       subject: path.subject,
     },
-    // 专题边界 → 课堂：从路径模板解析 title/audience/exclude（非专题路径为 null，零额外载荷）
+    // 专题归属与边界 → 课堂：从路径模板解析 topicPackId（仅供按需跨包 RAG）与 title/audience/exclude（非专题路径均为 null，零额外载荷）
+    topicPackId: extractTopicPackId(parsePathPromptTemplate(path.aiPromptTemplate || null)),
     topicScope: resolveTopicScopeForTeaching(path.aiPromptTemplate),
     // 资料 → 课堂：从路径模板里取回资料包并投影（Turn 2+ 优先复用冻结前缀）
     materials: frozenTeachingPrefix && 'materials' in frozenTeachingPrefix

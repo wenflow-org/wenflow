@@ -393,6 +393,7 @@ export interface KcSkillResult {
   success: boolean;
   output?: KcAnnotation | null;
   quality?: string;
+  error?: unknown;
 }
 
 export interface KcAnnotationParams {
@@ -476,6 +477,64 @@ export function extractExistingKcsFromTemplate(
   }
   return Array.from(byId.values());
 }
+const KC_MAPPER_TRANSIENT_ERROR_RE = /timeout|timed?\s*out|429|rate[_\s-]*limit|502|503|504|econnreset|etimedout|temporarily\s+unavailable|overloaded|socket\s+hang\s+up/i;
+const DEFAULT_KC_RETRY_DELAY_MS = 2000;
+
+/** 判断 KC 映射失败是否属于上游瞬态故障（超时 / 429 限流 / 5xx 抖动），适合自动退避重试一次。 */
+export function isTransientKcMapperError(error: unknown): boolean {
+  const message = error instanceof Error
+    ? `${error.name} ${error.message}`
+    : typeof error === 'string'
+      ? error
+      : error && typeof error === 'object'
+        ? JSON.stringify(error)
+        : '';
+  return KC_MAPPER_TRANSIENT_ERROR_RE.test(message);
+}
+
+/**
+ * KC 映射单次瞬态重试封装（2026-12-26 Topic Pack v2）：
+ * 48+ 份大型专题包易遭遇单次上游超时或 429 限流，进而导致整条路径落入 `kcStatus: degraded`。
+ * 遇到瞬态异常或 `{ success: false, error }` 为瞬态错误时退避重试 1 次；非瞬态错误立即返回，不拉长失败耗时。
+ */
+export async function executeKcMapperWithRetry<T extends { success?: boolean; error?: unknown }>(
+  invoke: () => Promise<T>,
+  options?: { pathId?: string; retryDelayMs?: number }
+): Promise<T> {
+  const retryDelayMs = options?.retryDelayMs ?? DEFAULT_KC_RETRY_DELAY_MS;
+  const wait = () => new Promise<void>((resolve) => {
+    if (retryDelayMs <= 0) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, retryDelayMs);
+    if (timer && typeof timer === 'object' && 'unref' in timer) timer.unref();
+  });
+
+  try {
+    const first = await invoke();
+    if (first && first.success === false && isTransientKcMapperError(first.error)) {
+      logger.warn('[path-kc-mapping] 检测到上游瞬态错误，退避后自动重试一次', {
+        pathId: options?.pathId,
+        retryDelayMs,
+        error: typeof first.error === 'string' ? first.error : JSON.stringify(first.error ?? ''),
+      });
+      await wait();
+      return await invoke();
+    }
+    return first;
+  } catch (error) {
+    if (!isTransientKcMapperError(error)) throw error;
+    logger.warn('[path-kc-mapping] 检测到上游瞬态异常，退避后自动重试一次', {
+      pathId: options?.pathId,
+      retryDelayMs,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    await wait();
+    return await invoke();
+  }
+}
+
 /**
  * 执行 KC 映射并持久化。返回落库的标注（失败/无输出返回 null，调用方无需判空分支）。
  */
@@ -493,9 +552,10 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
           success: result.success,
           output: result.output as KcAnnotation | null | undefined,
           quality: result.quality,
+          error: (result as { error?: unknown }).error,
         };
       });
-    const kcResult = await runSkill(kcMapperDefinition, {
+    const kcPayload = {
       cognitiveCore,
       milestones: milestones.map((m) => ({
         stageNumber: m.stageNumber,
@@ -517,7 +577,11 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
       })),
       prerequisiteTree: cognitiveCore?.prerequisiteTree || null,
       ...(existingKcs.length > 0 ? { existingKcs } : {}),
-    });
+    };
+    const kcResult = await executeKcMapperWithRetry(
+      () => runSkill(kcMapperDefinition, kcPayload),
+      { pathId }
+    );
 
     if (kcResult?.success && kcResult?.output) {
       kcAnnotation = kcResult.output;

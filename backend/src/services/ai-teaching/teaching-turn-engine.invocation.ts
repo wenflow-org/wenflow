@@ -44,6 +44,7 @@ import {
   extractTeachingPromptDebug,
 } from './teaching-turn-shared';
 import { emitSupplementProgress } from './teaching-turn-engine.progress';
+import { recallTopicPackExcerptsForTurn } from './teaching-context-materials';
 import type { TeachingKnowledgePointState, TeachingSessionMessage, TeachingSessionRecord } from './TeachingSessionRepository';
 import type { TeachingTurnContext } from './teaching-turn-engine.context';
 import type { TeachingScenarioContext } from './TeachingContextBuilder';
@@ -187,6 +188,21 @@ export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<voi
   if (supplementPromotion.payload) {
     // T7-01：网页采集的补充材料是外部文本（数据不是指令）——命中注入信号时包 UNTRUSTED 边界。
     (turnInput.scenario as Record<string, unknown>).supplementaryMaterial = fenceUntrustedValue(supplementPromotion.payload);
+  } else if (context.topicPackId && message) {
+    // 2026-12-26 Topic Pack v2：专题路径在学生实质追问时，按需从包内已有缓存向量的其它资料补充检索 ≤2 段，
+    // 复用 supplementaryMaterial 动态尾部槽位（不击穿 KV 前缀缓存；非专题路径零执行）。
+    const topicRag = await recallTopicPackExcerptsForTurn({
+      topicPackId: context.topicPackId,
+      query: message,
+      excludeMaterialIds: (context.activeTaskMaterialExcerpts || []).map((item) => item.materialId),
+    });
+    if (topicRag) {
+      (turnInput.scenario as Record<string, unknown>).supplementaryMaterial = fenceUntrustedValue({
+        topic: topicRag.topic,
+        source: topicRag.source,
+        excerpt: topicRag.excerpt,
+      });
+    }
   }
   const supplementStatus = supplementStatusForScenario(
     supplementPromotion,

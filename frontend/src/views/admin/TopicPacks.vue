@@ -322,7 +322,7 @@
           <div class="mk-card__head">
             <h3 class="mk-card__title">资料池</h3>
             <span class="mk-card__head-right">
-              <span class="mk-card__meta">{{ detail.materialCount }} / 12 份</span>
+              <span class="mk-card__meta">{{ detail.materialCount }} / {{ TOPIC_PACK_MATERIAL_LIMIT }} 份</span>
               <input ref="fileInputEl" type="file" class="tp-hidden" multiple accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.csv" @change="onPickFiles" />
               <button type="button" class="mk-btn mk-btn--sm" :disabled="syncing" @click="fileInputEl?.click()">上传资料</button>
               <button
@@ -375,6 +375,12 @@
             </ul>
           </div>
 
+          <TopicPackAtlasBar
+            :atlas="detail.atlas"
+            :reindexing="reindexing"
+            @reindex="reindexPack"
+          />
+
           <div v-if="materials.length" class="mk-table-scroll">
             <table class="mk-table mk-table--nowrap mk-table--dense tp-mat-table">
               <thead>
@@ -388,7 +394,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="m in materials" :key="m.materialId" class="tp-mat">
+                <tr v-for="(m, index) in materials" :key="m.materialId" class="tp-mat">
                   <td>
                     <div class="mk-cell-main" :title="m.sourceRef || undefined">{{ m.displayName }}</div>
                   </td>
@@ -399,6 +405,24 @@
                   <td>{{ m.headingCount }}</td>
                   <td>{{ formatTime(m.createdAt) }}</td>
                   <td class="tp-col-act">
+                    <button
+                      v-if="materials.length > 1"
+                      type="button"
+                      class="mk-btn mk-btn--sm mk-btn--ghost tp-mat-move"
+                      aria-label="上移"
+                      title="上移（提高优先次序）"
+                      :disabled="syncing || reordering || index === 0"
+                      @click="moveMaterial(index, -1)"
+                    >↑</button>
+                    <button
+                      v-if="materials.length > 1"
+                      type="button"
+                      class="mk-btn mk-btn--sm mk-btn--ghost tp-mat-move"
+                      aria-label="下移"
+                      title="下移（降低优先次序）"
+                      :disabled="syncing || reordering || index === materials.length - 1"
+                      @click="moveMaterial(index, 1)"
+                    >↓</button>
                     <!-- 摘除是危险且低频的动作：平时不显形，行悬停 / 键盘聚焦到行内才出现，不逐行抢视线 -->
                     <button type="button" class="mk-btn mk-btn--sm mk-btn--danger-ghost tp-mat-remove" :disabled="syncing" @click="detach(m.materialId)">摘除</button>
                   </td>
@@ -410,93 +434,19 @@
           <p v-else class="mk-empty--line tp-card__body">还没有资料。上传文件、挂载目录或从 MCP 同步都可以。</p>
         </section>
 
-        <!-- ===== 分区二：验课 =====
-             两个不同起点画像绑本方向跑 Goal→Path，看边界与资料引用是否真的生效。
-             异步跑批（分钟级），这里只启动 + 轮询；离开工作台或切走页签即停止，不留后台请求。 -->
-        <section
+        <!-- ===== 分区二：验课 ===== -->
+        <TopicPackValidationSection
           v-else-if="activeTab === 'validation'"
-          id="tp-section-panel-validation"
-          role="tabpanel"
-          aria-labelledby="tp-section-tab-validation"
-          class="mk-card tp-panel"
-          aria-label="验课"
-        >
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">验课</h3>
-            <span class="mk-card__head-right">
-              <span v-if="validationRun" class="mk-card__meta">
-                {{ validationRun.status === 'running'
-                  ? (validationPollStopped ? '状态刷新已停止' : '跑批中，稍后自动刷新')
-                  : validationRun.status === 'completed' ? '已完成' : '失败' }}
-                <template v-if="validationRun.finishedAt"> · {{ formatTime(validationRun.finishedAt) }}</template>
-              </span>
-              <button
-                type="button"
-                class="mk-btn mk-btn--sm mk-btn--primary"
-                :disabled="validationStarting || detail.materialCount === 0 || detail.status === 'archived'"
-                :title="detail.status === 'archived' ? '已下线方向不可验课，请先回到草稿' : detail.materialCount === 0 ? '先加资料再验课' : '挑两个画像跑一遍目标澄清与路径生成'"
-                @click="startValidation"
-              >{{ validationStarting ? '启动中…' : validationRun?.status === 'running' ? '重新验课' : '一键验课' }}</button>
-            </span>
-          </div>
-          <div class="tp-card__body">
-            <p v-if="!validationRun" class="tp-sec__empty">
-              用两个不同起点的虚拟学习者跑一遍：能看出这套资料配出来的路径是否守边界、是否真引用了资料。
-            </p>
-            <template v-else>
-              <!-- 跑批级失败（如中途异常 / 进程重启对账）只带 run.error、没有逐画像结果：
-                   原先只显示页头一个「失败」词条，正文空白，运营读不到原因。 -->
-              <p
-                v-if="validationRun.status === 'failed' && validationRun.error"
-                class="tp-danger tp-validate-error"
-                role="alert"
-              >验课未完成：{{ validationRun.error }}</p>
-              <MkStatStrip v-if="validationRun.summary" :items="validationStats" />
-              <p v-if="validationRun.summary" class="tp-sec__meta tp-validate-tokens">
-                Token {{ formatCount(validationRun.summary.totalPromptTokens) }} / {{ formatCount(validationRun.summary.totalCompletionTokens) }}（输入 / 输出）
-              </p>
-              <!-- 逐画像结果用表格读：原先一串 span 挤在一行，名字、状态、路径、引用分不开 -->
-              <div v-if="validationRun.results.length" class="mk-table-scroll">
-                <table class="mk-table mk-table--nowrap">
-                  <thead>
-                    <tr>
-                      <th scope="col">画像</th>
-                      <th scope="col">类型</th>
-                      <th scope="col">结果</th>
-                      <th scope="col">生成的路径</th>
-                      <th scope="col">引用资料</th>
-                      <th scope="col">边界命中</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="item in validationRun.results" :key="item.profileId + (item.sessionId || '')">
-                      <td class="mk-cell-main">{{ item.name }}</td>
-                      <td><span class="mk-badge mk-badge--muted">{{ item.goalType }}</span></td>
-                      <td>
-                        <span class="mk-badge" :class="validationBadgeClass(item.status)">{{ validationStatusText(item.status) }}</span>
-                        <span v-if="item.error" class="tp-danger">{{ item.error }}</span>
-                      </td>
-                      <td>
-                        <template v-if="item.pathTitle">{{ item.pathTitle }}<span class="tp-sec__meta">（{{ item.stageCount }} 段 / {{ item.taskCount }} 任务）</span></template>
-                        <span v-else class="mk-na">—</span>
-                      </td>
-                      <td>{{ item.referencedMaterials }} / {{ item.materialCount }} 份</td>
-                      <td>
-                        <span :class="{ 'tp-danger': item.canaryHits.length }">{{ item.canaryHits.length }}</span>
-                        <span v-if="item.canaryHits.length" class="tp-sec__meta"> · {{ item.canaryHits.map((hit) => hit.term).join('、') }}</span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <p v-else-if="validationRun.status === 'running' && !validationPollStopped" class="tp-sec__empty">正在跑，通常要几分钟；跑完会自动刷新。</p>
-              <div v-else-if="validationRun.status === 'running' && validationPollStopped" class="tp-poll-stopped" role="alert">
-                <p class="tp-danger">连续 {{ VALIDATION_POLL_MAX_FAILURES }} 次获取验课状态失败，自动刷新已停止；后台跑批可能仍在继续。</p>
-                <button type="button" class="mk-btn mk-btn--sm" @click="retryValidationPolling">重试刷新</button>
-              </div>
-            </template>
-          </div>
-        </section>
+          :validation-run="validationRun"
+          :starting="validationStarting"
+          :poll-stopped="validationPollStopped"
+          :max-poll-failures="VALIDATION_POLL_MAX_FAILURES"
+          :material-count="detail.materialCount"
+          :pack-status="detail.status"
+          :format-time="formatTime"
+          @start="startValidation"
+          @retry-poll="retryValidationPolling"
+        />
 
         <!-- ===== 分区三：范围与入口 ===== -->
         <div
@@ -578,7 +528,6 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkDetailHero from '@/components/mk/MkDetailHero.vue'
 import MkSwitch from '@/components/mk/MkSwitch.vue'
 import MkSubTabs from '@/components/mk/MkSubTabs.vue'
-import MkStatStrip, { type MkStatItem } from '@/components/mk/MkStatStrip.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
@@ -586,6 +535,9 @@ import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import TopicPacksStart from './TopicPacksStart.vue'
 import TopicPacksMainbar from './TopicPacksMainbar.vue'
+import TopicPackAtlasBar from './topic-packs/TopicPackAtlasBar.vue'
+import TopicPackValidationSection from './topic-packs/TopicPackValidationSection.vue'
+import type { TopicPackAtlasSummary, TopicPackValidationRun } from '@wenflow/contracts'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
 import { useRowMenu } from './useRowMenu'
@@ -613,9 +565,12 @@ interface PackDetail extends PackRow {
   scopeInclude: string[]
   scopeExclude: string[]
   hasAccessCode: boolean
+  atlas?: TopicPackAtlasSummary | null
   createdBy: string | null
   createdAt: string
 }
+
+const TOPIC_PACK_MATERIAL_LIMIT = 100
 
 interface PackMaterial {
   id: string
@@ -674,6 +629,8 @@ const accessCode = ref('')
  *  刷新/切到别的方向即丢；没有它时链接不带 code，需运营手动追加。 */
 const linkCode = ref('')
 const syncing = ref(false)
+const reindexing = ref(false)
+const reordering = ref(false)
 const statusSaving = ref(false)
 const deleting = ref(false)
 const syncMessage = ref('')
@@ -736,100 +693,15 @@ function entryEffectText(pack: { status: string; entryEnabled: boolean; id?: str
   return pack.status === 'archived' ? '已失效' : '未开放'
 }
 
-/** 验课结果的徽章档：就绪为好，未确认 / 超时为提醒，失败为坏，排队中中性。 */
-function validationBadgeClass(status: ValidationPersonaResult['status']): string {
-  if (status === 'path_ready') return 'mk-badge--ok'
-  if (status === 'failed') return 'mk-badge--bad'
-  if (status === 'pending') return 'mk-badge--muted'
-  return 'mk-badge--warn'
-}
-
-/** 页头的总开关状态词。 */
-const entrySwitchState = computed(() => {
-  const d = detail.value
-  return d ? entryStateText(d) : '未开放'
-})
-const entrySwitchTitle = computed(() => (
-  isMain.value
-    ? '开着：学习者新发起的会话都归到这个方向。关掉：新会话回到普通对话，已开始的会话不受影响。'
-    : '开着：带专属链接的学习者会进入这个方向。关掉：链接立即失效，已开始的会话不受影响。'
-))
-
-/* 验课（三期）：异步跑批，工作台内启动 + 轮询；离开工作台或切走页签即停止轮询，不留后台请求。 */
+/* 验课（Topic Pack v2）：异步跑批，工作台内启动 + 轮询；离开工作台或切走页签即停止轮询，不留后台请求。 */
 const VALIDATION_POLL_MAX_FAILURES = 5
-interface ValidationPersonaResult {
-  profileId: string
-  name: string
-  goalType: string
-  sessionId: string | null
-  status: 'pending' | 'goal_not_converged' | 'path_ready' | 'path_timeout' | 'failed'
-  pathTitle: string | null
-  stageCount: number
-  taskCount: number
-  referencedMaterials: number
-  materialCount: number
-  canaryHits: Array<{ term: string; where: string }>
-  usd: number | null
-  error: string | null
-}
-interface ValidationRun {
-  id: string
-  packId: string
-  status: 'running' | 'completed' | 'failed'
-  finishedAt: string | null
-  /** 跑批级失败原因（中途异常 / 进程重启对账）；逐画像失败在 results[].error */
-  error?: string | null
-  results: ValidationPersonaResult[]
-  summary: {
-    personaCount: number
-    pathReady: number
-    canaryHits: number
-    personasWithRefs: number
-    totalPromptTokens: number
-    totalCompletionTokens: number
-    totalUsd: number | null
-  } | null
-}
-const validationRun = ref<ValidationRun | null>(null)
+const validationRun = ref<TopicPackValidationRun | null>(null)
 const validationStarting = ref(false)
 /** 连续取验课状态失败到上限后停止轮询：页面必须显示「已停止」并可手动重试，不能永远停在「跑批中」。 */
 const validationPollStopped = ref(false)
 let validationFailures = 0
 /** 轮询代数：停表时自增，使在途旧回调失效（切分区/卸载/换方向后不再续订定时器）。 */
 let validationPollSeq = 0
-/** 验课卡里的一行读数：路径就绪 / 边界命中 / 引用资料 / 成本。 */
-const validationStats = computed<MkStatItem[]>(() => {
-  const s = validationRun.value?.summary
-  if (!s) return []
-  return [
-    {
-      key: 'ready',
-      label: '路径就绪',
-      value: `${s.pathReady} / ${s.personaCount}`,
-      tone: s.pathReady === s.personaCount ? 'ok' : 'warn',
-    },
-    {
-      key: 'canary',
-      label: '边界命中',
-      value: s.canaryHits,
-      tone: s.canaryHits ? 'bad' : 'ok',
-      title: '排除项出现在路径里的次数，应为 0',
-    },
-    {
-      key: 'refs',
-      label: '引用资料',
-      value: `${s.personasWithRefs} / ${s.personaCount}`,
-      tone: s.personasWithRefs ? 'ok' : 'warn',
-      title: '用上方向内资料的画像数',
-    },
-    {
-      key: 'cost',
-      label: '成本',
-      value: s.totalUsd === null ? '单价未配置' : `≈ $${s.totalUsd >= 0.01 ? s.totalUsd.toFixed(2) : s.totalUsd.toFixed(4)}`,
-      title: s.totalUsd === null ? '模型单价未配置，无法折算' : undefined,
-    },
-  ]
-})
 /** 「验课」页签的角标：一眼看出这个方向验没验过、验得怎么样，不用点进去。 */
 const validationTabCount = computed(() => {
   const run = validationRun.value
@@ -852,7 +724,7 @@ const heroFacts = computed(() => {
       ? '失败'
       : s ? `${s.pathReady} / ${s.personaCount} 就绪` : '—'
   return [
-    { label: '资料', value: `${d.materialCount} / 12 份` },
+    { label: '资料', value: `${d.materialCount} / ${TOPIC_PACK_MATERIAL_LIMIT} 份` },
     { label: '会话', value: `${sessionStats.total} 条` },
     { label: '已出路径', value: `${sessionStats.withPath} 条` },
     { label: '最近验课', value: validation },
@@ -973,13 +845,16 @@ async function onImportFile(event: Event) {
   }
 }
 
-function validationStatusText(status: ValidationPersonaResult['status']): string {
-  if (status === 'path_ready') return '路径就绪'
-  if (status === 'goal_not_converged') return '目标未确认'
-  if (status === 'path_timeout') return '路径超时'
-  if (status === 'failed') return '失败'
-  return '排队中'
-}
+/** 页头的总开关状态词。 */
+const entrySwitchState = computed(() => {
+  const d = detail.value
+  return d ? entryStateText(d) : '未开放'
+})
+const entrySwitchTitle = computed(() => (
+  isMain.value
+    ? '开着：学习者新发起的会话都归到这个方向。关掉：新会话回到普通对话，已开始的会话不受影响。'
+    : '开着：带专属链接的学习者会进入这个方向。关掉：链接立即失效，已开始的会话不受影响。'
+))
 
 function stopValidationPolling() {
   validationPollSeq += 1
@@ -1017,7 +892,7 @@ async function pollValidation(runId: string) {
   const seq = validationPollSeq
   validationTimer = setTimeout(async () => {
     try {
-      const run = unwrapData<ValidationRun>(await adminTopicPacksApi.validationRun(packId, runId))
+      const run = unwrapData<TopicPackValidationRun>(await adminTopicPacksApi.validationRun(packId, runId))
       // 取到的不是运行记录就当这一轮没取到，交给下面的重试，而不是当成「跑完了」
       if (!run || typeof run.status !== 'string') throw new Error('验课状态返回异常')
       if (seq !== validationPollSeq) return
@@ -1164,11 +1039,6 @@ function formatTime(value: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) return '—'
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-/** Token 量级到十万位，加千分位才读得出来；缺字段时给占位，不让整张卡渲染失败。 */
-function formatCount(value: number | null | undefined): string {
-  return typeof value === 'number' ? value.toLocaleString('en-US') : '—'
 }
 
 function splitLines(text: string): string[] {
@@ -1336,7 +1206,7 @@ async function loadLatestValidation(id: string = detail.value?.id || '') {
     // 慢响应属于上一个方向：丢弃，别把旧验课结果盖到当前方向上
     if (detail.value?.id !== id) return
     const list = res?.data?.data || res?.data || []
-    const latest = Array.isArray(list) ? (list[0] as ValidationRun | undefined) : undefined
+    const latest = Array.isArray(list) ? (list[0] as TopicPackValidationRun | undefined) : undefined
     validationRun.value = latest || null
     resetValidationPollState()
     // 只有停在验课分区时才起表；在资料池/范围分区时由 activeTab watch 等切回来再续。
@@ -1723,6 +1593,44 @@ async function openDetailRefresh() {
 useEscape(() => formOpen.value, closeForm)
 // 工作台常驻在页签里：Esc 只离开工作台回到列表，不卸载页面
 useEscape(() => view.value === 'direction', leaveWorkspace)
+
+async function reindexPack() {
+  if (!detail.value || reindexing.value) return
+  reindexing.value = true
+  try {
+    const res = await adminTopicPacksApi.reindex(detail.value.id)
+    const summary = unwrapData<TopicPackAtlasSummary>(res)
+    if (summary && detail.value) {
+      detail.value = { ...detail.value, atlas: summary }
+    }
+    toast.success('已触发索引重建，后台低并发更新摘要与向量')
+  } catch (error) {
+    toast.error(errorMessage(error, '重建索引失败'))
+  } finally {
+    reindexing.value = false
+  }
+}
+
+async function moveMaterial(index: number, delta: -1 | 1) {
+  if (!detail.value || reordering.value) return
+  const target = index + delta
+  if (target < 0 || target >= materials.value.length) return
+  const next = [...materials.value]
+  const [moved] = next.splice(index, 1)
+  next.splice(target, 0, moved)
+  const previous = materials.value
+  materials.value = next
+  reordering.value = true
+  try {
+    await adminTopicPacksApi.reorderMaterials(detail.value.id, next.map((item) => item.materialId))
+    toast.success('资料排序已更新')
+  } catch (error) {
+    materials.value = previous
+    toast.error(errorMessage(error, '重排资料失败'))
+  } finally {
+    reordering.value = false
+  }
+}
 
 async function detach(materialId: string) {
   if (!detail.value) return

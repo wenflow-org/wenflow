@@ -24,8 +24,9 @@ Goal/Path 直接在这条主线内收窄，而不是从零泛化澄清；学习�
 | 要素 | 业务含义 | 落点 |
 |---|---|---|
 | 声明 | 名称 / slug / 受众 / include / exclude / 状态 | `topic_packs` 行 + `TopicScopeDeclaration` |
-| 资料池 | 上传 / 本地目录挂载 / MCP 同步，单包 ≤ 12 份 | `topic_pack_materials` + 文件系统 `topic-<packId>/` |
-| 验证 | 一键指派虚拟学习者跑到路径就绪，产出边界/覆盖/成本 | `topic_pack_validation_runs` + 验课服务 |
+| 资料池 | 上传 / 本地目录挂载 / MCP 同步，单包 ≤ 100 份（池容量与在线窗口解耦） | `topic_pack_materials` + 文件系统 `topic-<packId>/` + `_atlas.json` |
+| 索引 | 同步编译 L0 全景地图 + 低并发后台离线补齐 Brief 与向量索引 | `topic-pack-atlas.service.ts` + `POST /:id/reindex` |
+| 验证 | 一键指派贴合本专题的正交虚拟学习者跑 Goal→Path，产出边界/引用/KC 完整度/成本 | `topic_pack_validation_runs` + `topic-pack-validation-scenario.service.ts` |
 | 开放 | 部署默认专题或专属链接（`?topic=<slug>`，可选口令）；学习者无感，可随时关闭 | `DEFAULT_TOPIC_PACK_SLUG` + `entryEnabled` + `resolveLearnerTopicPack` |
 
 位置：运营中心 → 平台方向（`/admin/ops-hub?tab=topic`）。与「系统设置」解耦：方向是内容运营，不是平台配置。
@@ -44,10 +45,8 @@ Goal/Path 直接在这条主线内收窄，而不是从零泛化澄清；学习�
 2. **资料是文件系统存储，不是 DB 表**：`MaterialRecord` 写在
    `<MATERIAL_UPLOAD_DIR>/<ownerKey>/<id>.md|.json`。专题资料归属键为 `topic-<packId>`
    （`topicOwnerKey()`，字符白名单化并截断 64），与用户 id、`card-<profileId>` 并列且不冲突。
-3. **既有 3 份档位不能放宽**：普通会话/路径仍是 3 份；只有携带 `topicPackId` 的链路升到 12 份档。
-   无专题请求的投影结果必须与旧值**逐字段相等**。
-4. **自动扫库不能看到专题资料**：`listMaterials(owner)` 不纳入 `topic-*` 目录；只有显式挂载
-   （Goal 入口/验课/Path 打包）才通过 `readRecordFromOwners([userId, topicOwnerKey])` 读取。
+3. **既有 3 份档位不能放宽，未启用专题零影响**：普通会话/路径仍是 3 份；未配置 `DEFAULT_TOPIC_PACK_SLUG` 且未携带专题引用时，`resolveLearnerTopicPack` 直接短路返回 `null`（0 DB 查询），Goal / Path / Stage / Teaching 全链路逐字节不变。携带 `topicPackId` 时，资料池容量升至 100 份，但在线窗口恒定受控（Goal = L0 全景地图 + Top-8 详细摘要；Path = Top-12 文档级 RAG；Stage / Replan = 按阶段二次 RAG Top-6；Teaching = 按需跨包补充检索 ≤2 段）。
+4. **自动扫库与语义召回不能串味**：`listMaterials(owner)` 不纳入 `topic-*` 目录；只有显式挂载才通过 `[userId, topicOwnerKey(packId)]` 跨归属读取；显式 `materials=[]` 的普通路径不做全库语义兜底，有绑定资料的路径语义兜底仅限路径资料集内且过最低相关性阈值。
 
 ---
 
@@ -135,7 +134,10 @@ model topic_pack_validation_runs {
 ## 5. 三源资料池
 
 统一返回 `TopicSyncResult = { added[], updated[], removed[], failed[{name,reason}] }`，
-单个文件失败不阻塞其余文件。单包上限 `TOPIC_PACK_MATERIAL_LIMIT = 12`。
+单个文件失败不阻塞其余文件。单包容量上限 `TOPIC_PACK_MATERIAL_LIMIT = 100`（与在线 Prompt 窗口解耦）。
+每次入库、导入、本地重扫、MCP 同步、摘除或重排后，同步编译 L0 专题全景地图 `_atlas.json`（`<20ms`），
+并触发单飞后台低并发队列（并发 2 + 120ms 节流）离线补齐每份资料的 Brief 摘要与向量索引；
+运营也可在资料池面板点击「重建索引」（`POST /api/admin/topic-packs/:id/reindex`）手动触发。
 
 ### 5.1 上传（upload）
 
@@ -144,8 +146,8 @@ model topic_pack_validation_runs {
 
 ### 5.2 本地目录（local_dir）
 
-- 白名单根 `TOPIC_PACK_ALLOWED_ROOTS`（`path.delimiter` 分隔）；未配置则**该来源不可用**（fail-closed）。
-- 运营填白名单内的子目录；`realpath` + 前缀校验防穿越，单次 ≤ `LOCAL_DIR_MAX_FILES = 40` 个文件。
+- 白名单根 `TOPIC_PACK_ALLOWED_ROOTS`（优先 `path.delimiter` 分隔，非 Windows 下支持 POSIX `:`，同时兼容 `;`）；未配置则**该来源不可用**（fail-closed）。
+- 运营填白名单内的子目录；`realpath` + 前缀校验防穿越，单次 ≤ `LOCAL_DIR_MAX_FILES = 120` 个文件。
 - 重扫按 `contentHash`（抽取后 Markdown 的 sha256）做三态 diff：新增入库、内容变化更新、
   源文件消失移除。未变化零写入，可反复点。
 
@@ -182,25 +184,26 @@ model topic_pack_validation_runs {
 
 - `options.topicPackValidation === true` 走验课通道，否则走学习者通道。
 - 资料口径按通道分：
-  - **学习者通道：包内资料是底座**（`mergeLearnerMaterialIds`）。个人资料在前、包内资料补足到 12 份；
-    发起与**每个回复回合**都重新合并——前端每轮都会整包回传自己的挂载列表（没挂就是 `[]`），
-    只认回传列表会把底座冲掉（2026-12-13 实测：真实学习者从第二轮起就拿不到包内资料；
-    验课走虚拟学习者、不带 `materialIds`，所以验课与验收都没暴露）。
+  - **学习者通道：包内资料是底座**（`mergeLearnerMaterialIds`）。个人资料在前、包内资料补足到 `GOAL_TOPIC_MATERIAL_ATTACH_LIMIT = 100` 份；
+    发起与**每个回复回合**都重新合并。恢复会话（`GET /api/goal-conversation/:cid`）时自动剔除当前包内资料 ID，仅向前端回显学习者个人挂载，避免包更新后前端把旧包 ID 当个人上传回传。
   - **验课通道口径不变**：未显式给 `materialIds` 时取包内全集，显式给了就尊重显式列表。
 - 会话行写 `topicPackId`，`collectedData.topicScope` 存边界快照（含 `title/audience/include/exclude`）。
+- **Goal 在线预算解耦**：当专题包超过 8 份资料时，不再在线并发给 48+ 份全量生成 Brief，而是注入确定性、跨用户逐字节恒定的 L0 专题全景地图（`topicAtlas`，按 `scopeInclude` / 文档类型聚类）+ 按学习者本轮意图召回的 Top-8 详细摘要（`GOAL_EXPLICIT_DETAILED_BRIEF_LIMIT = 8`），兼顾全景视野与 KV 缓存命中。
 - `goal-conversation` 提示词看到 `topicScope` 时跳过「想学多深/覆盖哪些」的泛化澄清，
   改为对齐起点与节奏，并尊重 exclude。
 
-### 6.2 Path：显式挂载 + 12 份档
+### 6.2 Path / Stage / Replan / Teaching：分层文档级 RAG 与边界闭环
 
-- `path.coordinator.materials.ts` 的显式挂载分支：`readRecordFromOwners([userId, topicOwnerKey(packId)])`，
-  打包上限 `MAX_TOPIC_PACK_MATERIALS = 12`；普通链路仍是 3。
-- 挂载点把 `topicPackId` 写入 `normalizedInput`，投影层据此选档：
+- **Path 规划**：`path.coordinator.materials.ts` 通过 `[userId, topicOwnerKey(packId)]` 读取完整池（最多 100 份）；若池内资料超过 `MAX_TOPIC_PACK_MATERIALS = 12`，由 `rankMaterialsForQuery`（词法 + 离线缓存向量 `0.7*Top1+0.3*Top2` + 可选 Rerank）选出最贴合该学习者目标的 Top-12 份打包送入路径规划（豁免 `applyPlanningMaterialScope` 误裁）。
+- **Stage 任务设计与动态重排（Replan）**：共用 `stage-materials-resolver.ts`（`resolveStageMaterialsForMilestone`）。对大规模专题包，每个里程碑按本阶段 `title/goal/description` 做一次二次文档级 RAG（Top-6 份按需打包并入本阶段投影，单次 Prompt 稳压 ≤10 份），再叠加多资料唯一键 `${materialKey}::${id}` 的章节语义排序与三分位覆盖配额；`path-task-design` 同时下发 `topicScope` 边界并优化跨里程碑 KV 前缀缓存。
+- **KC 映射抗瞬态抖动**：`executeKcMapperWithRetry` 在遇到上游超时 / 429 / 5xx 时自动退避重试一次，降低大包生成出现 `kcStatus: degraded` 的概率。
+- **Teaching 课堂**：`TeachingContextBuilder` 透传 `topicScope`（`exclude` 硬边界闭环到课堂）并支持 `[userId, topicOwnerKey(packId)]` 跨归属读取原文窗口；当学生在专题课堂提出实质性追问且 `supplementaryMaterial` 槽位为空时，`recallTopicPackExcerptsForTurn` 仅检索包内已有离线缓存向量的其它资料（≤2 段、≤1200 字），通过动态尾部 `supplementaryMaterial` 注入，不击穿 KV 前缀缓存，非专题路径零执行。
+- 投影层分档：
   `TOPIC_PATH_MATERIAL_LIMITS`（path，12 份/10 节/5 要点/300 字 tldr）、
-  `TOPIC_STAGE_MATERIAL_LIMITS`、`TOPIC_TEACHING_MATERIAL_LIMITS`（12 份，节数更少）。
+  `TOPIC_STAGE_MATERIAL_LIMITS`、`TOPIC_TEACHING_MATERIAL_LIMITS`。
   无专题时 `limitsForMaterialScope` 返回既有常量，逐字段相等。
-- `path-planning.yaml` 的边界段只在 `normalizedInput.topicScope` 存在时生效：
-  exclude 不得进里程碑；audience 只用于对齐起点与举例，不作阶段命名；title 是主线，
+- `path-planning.yaml` / `path-task-design.yaml` / `teaching-turn.yaml` 的边界段只在 `topicScope` 存在时生效：
+  exclude 不得进里程碑、任务或课堂讲解；audience 只用于对齐起点与举例，不作阶段命名；title 是主线，
   不得扩成相邻学科全景。
 - title 是**软主线**，不是用户目标的替代品：当学习者明确诉求与专题严重不符时，模型可能按
   学习者诉求组织路径（资料仍限包内，exclude 仍为硬底线）。入口应按受众投放；若业务要求
@@ -245,12 +248,8 @@ model topic_pack_validation_runs {
 
 单画像流程：
 
-1. `pickValidationPersonas` 选人：默认优先 `source='builtin'`（有稳定展示名与 `goalType`），
-   按 `goalType` 去重取 2 个；显式 `profileIds` 只认**带账号**的实例（纯档案卡不能开会话）。
-   默认选人用于**结构验证**（边界是否守住、资料是否被用上），不保证画像目标与专题受众一致；
-   要验证「这套资料对目标受众是否合适」，请经 API 显式传 `profileIds`（管理台暂未提供选择器）。
-2. `createSessionForProfile(profileId, { storyIndex: 0, topicPackId })`——`storyIndex: 0` 是必须的，
-   一人多故事时不指定会直接报错。
+1. **正交主题场景合成与画像复用（Topic Pack v2）**：`topic-pack-validation-scenario.service.ts` 基于当前专题包的 `title/audience/scopeInclude/scopeExclude` 与 L0 地图，确定性生成三类正交试课角色——`novice_urgent`（新手急用）、`experienced_systematic`（进阶体系）、`boundary_probe`（边界探针；仅当包声明了 `scopeExclude` 时出现，正向角色绝不注入 `scopeExclude` 以避免污染）。通过 `storyContextOverride` 覆盖虚拟学习者当次目标情境，保留其真实沟通风格与节奏特征，即便环境里只有 1 个带账号的 `builtin` 画像，也可安全复用于 2 个正交角色，彻底消除「拿线性代数画像测客服专题导致 G3=0」的样本错配。
+2. `createSessionForProfile(profileId, { storyIndex: 0, topicPackId, storyContextOverride })` 创建仿真会话。
 3. 驱动 Goal：`executeSingleStep` 循环（默认 ≤ 18 轮），收敛后 `advanceToPathGeneration`
    → `waitForPathReady`（默认 10 分钟）。
 4. 整段用 `runWithContext({ userId, sourceEntry: 'simulation', callerAgent: 'simulation-agent', sessionId })`
@@ -259,19 +258,22 @@ model topic_pack_validation_runs {
 ### 7.2 结果语义
 
 `ValidationPersonaResult.status`：`pending | goal_not_converged | path_ready | path_timeout | failed`。
-如实记录，不把超时/失败洗成通过。
+如实记录，不把超时/失败洗成通过。每条结果同时记录 `scenarioRole`、`openingPreview`、`kcStatus`（`complete | degraded | unknown`）、`injectedMaterials`（实际注入路径窗口的份数）与 `referencedMaterialIds`（真实引用到的包内资料 ID 列表）。
 
 `ValidationSummary`：
 
 ```ts
 { personaCount, pathReady, canaryHits, personasWithRefs,
+  uniqueReferencedMaterials, kcDegradedCount,
   totalPromptTokens, totalCompletionTokens, totalUsd: number|null }
 ```
 
 - `pathReady`：`status === 'path_ready'` 的画像数。
-- `canaryHits`：排除项出现在**学习者可见结构**里的总命中数（必须为 0）。
-- `personasWithRefs`：至少引用一份包内资料的画像数。
-- `totalUsd`：单价齐全才给数；否则 `null`（「未知」不等于「0 元」）。
+- `canaryHits`：排除项出现在**学习者可见结构**里的总命中数（已自动过滤「不包含/排除/不涉及 X」等否定声明，必须为 0）。
+- `personasWithRefs`：至少产生 1 条包内真实引用（按 `usage.refCounts` 计，不再把「仅注入未引用」的 `adoptedIds` 算作通过）的画像数。
+- `uniqueReferencedMaterials`：跨所有验课画像累计真实引用到的独立包内资料份数。
+- `kcDegradedCount`：知识图谱（KC 映射）降级不完整的画像数。
+- `totalUsd`：所有调用均命中有效单价（`unpricedCalls === 0`）才给数；否则 `null`（「未知」不等于「0 元」）。
 
 ### 7.3 Canary 边界法
 
@@ -293,7 +295,7 @@ model topic_pack_validation_runs {
 
 ## 8. 导入导出（共建）
 
-`GET /:id/export` 返回（不写审计）：
+`GET /:id/export` 返回（显式记录 `topic-pack-export` 元数据审计日志，只记包标识/份数/字符数，绝不落正文）：
 
 ```json
 {
@@ -313,6 +315,7 @@ model topic_pack_validation_runs {
 - 导入**总是建新包**（新 id、新 slug；重名自动加 `-2`），从不覆盖已有包。
 - 正文按 `parseDocument` 重新解析（与上传同闸门），不信任外部结构声明。
 - `checksum` 不匹配的文件记 `failed`，不入库，不整体失败；导入结果返回 `added/failed`。
+- 导入整包请求体上限 `TOPIC_PACK_IMPORT_BODY_LIMIT = '50mb'`（独立于全局 2mb 限制，仅在 admin 鉴权后生效），可完整承载 48–100 份资料的导入包。
 - 版本不认识直接拒绝（`TOPIC_PACK_EXPORT_VERSION = 1`）。
 
 ---
@@ -478,15 +481,18 @@ S3 是边界硬约束的主场景：排除项「竞赛题」「高级职称内�
 | 纯契约 | `backend/src/services/topic-pack/topic-pack.contract.ts` |
 | 持久层 | `backend/src/services/topic-pack/topic-pack.repo.ts` |
 | 业务/解析 | `backend/src/services/topic-pack/topic-pack.service.ts` |
+| L0 地图与离线索引 | `backend/src/services/topic-pack/topic-pack-atlas.service.ts` |
 | 三源同步 | `backend/src/services/topic-pack/topic-pack-sync.service.ts` |
 | 导入导出 | `backend/src/services/topic-pack/topic-pack-transfer.service.ts` |
-| 验课 | `backend/src/services/topic-pack/topic-pack-validation.service.ts` |
-| 后台路由 | `backend/src/routes/admin/topic-packs.ts` |
+| 正交验课 | `backend/src/services/topic-pack/topic-pack-validation.service.ts`、`topic-pack-validation-scenario.service.ts` |
+| 文档级 RAG / 阶段共享解析 | `backend/src/services/materials/material-doc-retrieval.service.ts`、`services/learning/generation/stage-materials-resolver.ts` |
+| 后台路由 | `backend/src/routes/admin/topic-packs.ts`（含 `POST /:id/reindex`） |
 | 公开入口 | `backend/src/routes/topic-packs.routes.ts` |
-| Goal 注入 | `backend/src/services/learning/goal-conversation.service.ts` / `.internals.ts` |
+| Goal 注入 | `backend/src/services/learning/goal-conversation.service.ts` / `.internals.ts` / `.queries.ts` |
 | Path 挂载/投影 | `backend/src/coordinators/path.coordinator.materials.ts`、`services/materials/material-prompt-projection.ts` |
-| 提示词 | `prompts/core/goal-conversation.yaml`、`prompts/core/path-planning.yaml` |
-| B 端页面 | `frontend/src/views/admin/TopicPacks.vue`、`frontend/src/api/adminApi.ts` |
+| Teaching 边界与按需检索 | `backend/src/services/ai-teaching/teaching-context-materials.ts`、`teaching-turn-engine.invocation.ts` |
+| 提示词 | `prompts/core/goal-conversation.yaml`、`prompts/core/path-planning.yaml`、`prompts/core/path-task-design.yaml`、`prompts/core/teaching-turn.yaml` |
+| B 端页面 | `frontend/src/views/admin/TopicPacks.vue`、`topic-packs/TopicPackAtlasBar.vue`、`topic-packs/TopicPackValidationSection.vue`、`frontend/src/api/admin/topicPacks.ts` |
 | 学习者入口解析 | `backend/src/routes/goal-conversation.ts`（`/start` 路由层）、`resolveLearnerTopicPack` |
 | C 端透传 | `frontend/src/views/learner/V2GoalConversation.vue`（只同步链接参数）、`useGoalLive.ts` |
 | fixture/验收 | `backend/scripts/build-topic-pack-fixtures.mjs`、`backend/scripts/topic-pack-acceptance.mjs` |

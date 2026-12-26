@@ -7,7 +7,8 @@ import { topicOwnerKey } from '../topic-pack/topic-pack.contract';
 import { extractSectionWindow, type ActiveTaskMaterialExcerpt } from '../materials/material-sections';
 import { isMaterialSemanticEnabled, recallMaterialChunks } from '../materials/material-semantic.service';
 import { findWebRecordBySourceUrl } from '../materials/material-web-ingest.service';
-import { readMaterial } from '../materials/material-store';
+import { listMaterials, readMaterial } from '../materials/material-store';
+import { readVectorIndex } from '../materials/material-vector-store';
 import { teachingStrategyConfig } from '../../config/pedagogy.config';
 import { logger } from '../../utils/logger';
 import { parsePathPromptTemplate } from './teaching-context-knowledge';
@@ -563,4 +564,98 @@ export function resolveKcCriteriaForTeaching(
     .filter((item: { text: string }) => item.text)
     .slice(0, 8);
   return criteria.length ? criteria : null;
+}
+
+const TOPIC_TURN_RAG_QUESTION_CUE_RE = /[?？]|怎么|如何|为什么|什么|区别|规则|流程|标准|sop|sla|工单|排查|处理|案例|模板|文档|资料|依据|政策|条件|上限|限制|升级|权限|报错|故障|对比|步骤|指标|话术|清单/i;
+const TOPIC_TURN_RAG_MIN_RERANK = 0.30;
+const TOPIC_TURN_RAG_MIN_COSINE = 0.45;
+
+/** 判断学习者本轮消息是否值得触发一次专题包跨资料按需检索（简单应答直接短路，零网络开销）。 */
+export function shouldTriggerTopicPackTurnRag(message: string): boolean {
+  const trimmed = String(message || '').trim();
+  if (!trimmed) return false;
+  const meaningful = trimmed.replace(/[^\p{L}\p{N}]/gu, '');
+  if (meaningful.length < 8) return false;
+  return TOPIC_TURN_RAG_QUESTION_CUE_RE.test(trimmed);
+}
+
+/**
+ * 课内专题包按需跨资料检索（2026-12-26 Topic Pack v2）：
+ * 仅在专题路径 + 语义召回开启 + 学生提出实质追问 + 专题包已有离线缓存向量索引时触发；
+ * 只检索已有缓存向量的资料（不在课堂关键路径上现算 embedding），排除本课已注入的原文窗口，
+ * 命中后以动态 `supplementaryMaterial` 形式附着在回合尾部（不击穿 KV 前缀缓存）。
+ * 非专题路径直接返回 null，零开销。
+ */
+export async function recallTopicPackExcerptsForTurn(params: {
+  topicPackId: string | null | undefined;
+  query: string;
+  excludeMaterialIds?: string[];
+  maxExcerpts?: number;
+  maxChars?: number;
+}): Promise<{ topic: string; source: string; excerpt: string; materialIds: string[] } | null> {
+  const topicPackId = typeof params.topicPackId === 'string' ? params.topicPackId.trim() : '';
+  if (!topicPackId || !isMaterialSemanticEnabled()) return null;
+  if (!shouldTriggerTopicPackTurnRag(params.query)) return null;
+
+  try {
+    const owner = topicOwnerKey(topicPackId);
+    const excluded = new Set((params.excludeMaterialIds || []).filter(Boolean));
+    const records = listMaterials(owner).filter((record) => {
+      if (record.origin === 'web' || excluded.has(record.id)) return false;
+      const vec = readVectorIndex(owner, record.id);
+      return Boolean(vec && Array.isArray(vec.chunks) && vec.chunks.length > 0);
+    });
+    if (records.length === 0) return null;
+
+    const maxExcerpts = params.maxExcerpts ?? 2;
+    const maxChars = params.maxChars ?? 1200;
+    const hits = await recallMaterialChunks({
+      userId: owner,
+      query: params.query.trim().slice(0, 400),
+      materialIds: records.map((r) => r.id),
+      records,
+      topK: maxExcerpts * 2,
+      rerank: true,
+    });
+    const qualified = hits.filter((hit) => (
+      typeof hit.rerankScore === 'number'
+        ? hit.rerankScore >= TOPIC_TURN_RAG_MIN_RERANK
+        : hit.score >= TOPIC_TURN_RAG_MIN_COSINE
+    ));
+    if (qualified.length === 0) return null;
+
+    const selected: typeof qualified = [];
+    const seenMaterials = new Set<string>();
+    for (const hit of qualified) {
+      if (selected.length >= maxExcerpts) break;
+      if (seenMaterials.has(hit.materialId)) continue;
+      seenMaterials.add(hit.materialId);
+      selected.push(hit);
+    }
+    if (selected.length === 0) return null;
+
+    const perBlockMax = Math.max(240, Math.floor(maxChars / selected.length) - 40);
+    const blocks = selected.map((hit) => {
+      const header = hit.title ? `《${hit.materialName}》· ${hit.title}` : `《${hit.materialName}》`;
+      return `${header}\n${String(hit.text || '').trim().slice(0, perBlockMax)}`;
+    });
+    const excerpt = blocks.join('\n\n').slice(0, maxChars);
+    logger.info('[teaching-context] 课内专题包跨资料按需检索命中', {
+      topicPackId,
+      hits: selected.length,
+      materials: selected.map((h) => h.materialId),
+    });
+    return {
+      topic: '专题包跨资料补充检索',
+      source: selected.map((h) => h.materialName).join('、'),
+      excerpt,
+      materialIds: selected.map((h) => h.materialId),
+    };
+  } catch (error) {
+    logger.warn('[teaching-context] 课内专题包跨资料按需检索失败（fail-open）', {
+      topicPackId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
 }

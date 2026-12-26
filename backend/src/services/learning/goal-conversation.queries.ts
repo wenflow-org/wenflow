@@ -26,6 +26,7 @@ import { goalConversationAgentDefinition } from '../../skills/goal-conversation'
 import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from './goal-material-summaries.service';
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
+import { resolveTopicPackMaterialIds } from '../topic-pack/topic-pack.service';
 import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
 import {
   normalizeLearnerLoadProfile,
@@ -364,10 +365,20 @@ export async function getConversationImpl(this: unknown, conversationId: string,
         status: conversation.status,
       }),
       confidence: data.confidence || 0,
-      // 显式挂载列表与专题归属（2026-12-07 修既有缺口）：此前 GET 不透出 materialIds，
-      // 前端恢复会话时读不到挂载状态、只能把挂载重置成 undefined；专题入口重进也无法还原归属。
-      // null 保持「未声明」语义（自动扫库），不回显为空数组。
-      materialIds: parseConversationMaterialIds(conversation.materialIds),
+      // 显式挂载列表与专题归属（2026-12-07 / 2026-12-26 Topic Pack v2）：
+      // 专题会话在持久化列里合并了包内全池（最多 100 份）与学习者个人资料；恢复会话给前端时
+      // 剔除当前包内资料 ID，只回显学习者个人挂载（后续 reply 会自动补回最新包底座，避免包更新后
+      // 前端把旧包 ID 当个人上传原样回传）。非专题会话直接透传，零额外查询。
+      materialIds: await (async () => {
+        const persisted = parseConversationMaterialIds(conversation.materialIds);
+        if (!persisted || !conversation.topicPackId) return persisted;
+        try {
+          const packIds = new Set(await resolveTopicPackMaterialIds(conversation.topicPackId));
+          return packIds.size > 0 ? persisted.filter((id) => !packIds.has(id)) : persisted;
+        } catch {
+          return persisted;
+        }
+      })(),
       topicPackId: conversation.topicPackId ?? null,
       createdAt: conversation.createdAt,
       completedAt: conversation.completedAt

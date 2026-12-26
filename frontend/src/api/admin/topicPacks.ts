@@ -12,6 +12,11 @@ export type {
   TopicPackListQuery,
   TopicPackSyncMcpRequest,
   TopicPackStartValidationRequest,
+  TopicPackAtlasSummary,
+  TopicPackValidationScenarioRole,
+  TopicPackValidationPersonaResult,
+  TopicPackValidationSummary,
+  TopicPackValidationRun,
 } from '@wenflow/contracts';
 
 /**
@@ -73,6 +78,10 @@ export const adminTopicPacksApi = {
   },
   reorderMaterials: async (id: string, materialIds: string[]) => {
     return adminAxios.put(`/admin/topic-packs/${encodeURIComponent(id)}/materials/order`, { materialIds });
+  },
+  /** 手动触发重建 L0 专题全景地图与离线索引（Brief + 向量侧车）。 */
+  reindex: async (id: string) => {
+    return adminAxios.post(`/admin/topic-packs/${encodeURIComponent(id)}/reindex`);
   },
   sessions: async (id: string) => {
     return adminAxios.get(`/admin/topic-packs/${encodeURIComponent(id)}/sessions`);

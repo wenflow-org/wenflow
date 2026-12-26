@@ -45,7 +45,7 @@ import {
 } from './stage-material-supplement';
 import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
 import { buildAnchorGoalNote } from './school-anchor-goal';
-import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, extractExistingKcsFromTemplate, type KcAnnotation } from './kc-annotation';
+import { executeKcMapperWithRetry, mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, extractExistingKcsFromTemplate, type KcAnnotation } from './kc-annotation';
 import { assembleStageDesignerChannels } from '../../field-dispatcher';
 import { extractPromptMaterials, hasTopicPackScope, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
 import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
@@ -815,13 +815,16 @@ async function enrichLearningPathWithAndersonInner(
         );
         // P1-1：渐进/追加 Stage 2+ 必须把前序阶段已建 KC 清单下发给 path-kc-mapping，
         // 否则 prompt 的 existingKcs 复用规则永不生效，跨阶段 linkedKCs/prerequisiteKCs 被当悬空裁掉。
-        const kcResult = await executeSkillWithResult(kcMapperDefinition, buildStageKcMappingInput({
-          cognitiveCore: scopedCore,
-          milestones: currentMilestones,
-          subtasks: kcParams.subtasks,
-          prerequisiteTree: scopedPrerequisiteTree,
-          template: latestKcTemplate,
-        }));
+        const kcResult = await executeKcMapperWithRetry(
+          () => executeSkillWithResult(kcMapperDefinition, buildStageKcMappingInput({
+            cognitiveCore: scopedCore,
+            milestones: currentMilestones,
+            subtasks: kcParams.subtasks,
+            prerequisiteTree: scopedPrerequisiteTree,
+            template: latestKcTemplate,
+          })),
+          { pathId }
+        );
         stageKc = kcResult?.success && kcResult?.output ? kcResult.output as KcAnnotation : null;
       } catch (kcError) {
         kcMappingError = kcError instanceof Error ? kcError.message : String(kcError);

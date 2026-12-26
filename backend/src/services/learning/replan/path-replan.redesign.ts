@@ -8,7 +8,7 @@ import { assertGenerationRunFence, assertStageTasksPresent } from '../path-gener
 import { clampStageTasksToHints, withPlanningHintsForPrompt } from '../path-planning-hints';
 import { buildPreviousStageOutcome, listAcceptedCandidatesForReplan } from '../generation/progressive-design';
 import type { CandidateKcMappingInput } from '../../learner/emergent-kc-promotion';
-import { extractPromptMaterials, STAGE_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
+import { resolveStageMaterialsForMilestone } from '../generation/stage-materials-resolver';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import {
   assertPathMutationSafe,
@@ -281,12 +281,14 @@ export async function redesignMilestoneTasks(
     .filter((task) => resolveTaskAdjustability(task, adjustabilityByTask) === 'core')
     .slice(0, 6)
     .map((task) => ({ id: task.id, title: task.title, taskType: task.taskType || null }));
-  // 资料投影（2026-10-17）：重排此前完全不传 materials —— path-task-design 的
-  // 「任务必须长在资料上」规则拿不到输入，重排出来的任务全部丢失 materialRefs。
-  // 与生成链同口径：按阶段位次切章节窗口，末阶段才能引用到资料后部。
-  const stageMaterials = extractPromptMaterials(normalizedInput, STAGE_MATERIAL_LIMITS, {
-    stageNumber: milestone.stageNumber,
+  // 资料投影（2026-12-26 Topic Pack v2）：与初始阶段设计共用 resolveStageMaterialsForMilestone，
+  // 统一承接大规模专题包二次文档级 RAG Top-6 + 章节语义排序 + 三分位覆盖重排。
+  const stageMaterials = await resolveStageMaterialsForMilestone({
+    normalizedInput,
+    milestone,
     stageCount: (path.milestones || []).length || 1,
+    logPrefix: '[path-replan]',
+    logContext: { pathId: path.id },
   });
 
   // 重排与渐进生成同口径：把上一阶段的真实学习结果交给任务设计器。

@@ -13,6 +13,7 @@
 import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { NotFoundError } from '../../core/app-error';
 import { logger } from '../../utils/logger';
 import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import {
@@ -468,4 +469,23 @@ export function enqueueTopicPackIndex(packId: string): void {
     },
     { meta: { packId: id } }
   );
+}
+
+/**
+ * 运营手动触发重建 L0 地图 + 离线低并发索引（Brief + 向量）：
+ * 同步重编 `_atlas.json` 并把索引任务送入后台队列，立即返回最新索引摘要。
+ */
+export async function triggerTopicPackReindex(packId: string): Promise<TopicPackAtlasSummary> {
+  const pack = await findTopicPackById(packId);
+  if (!pack) throw new NotFoundError('专题包不存在');
+  const rows = await listPackMaterialRows(pack.id);
+  const atlas = compileTopicPackAtlasSync(pack, rows);
+  if (rows.length > 0) {
+    enqueueTopicPackIndex(pack.id);
+  }
+  const summary = summarizeTopicPackAtlas(atlas)!;
+  return {
+    ...summary,
+    status: rows.length > 0 && indexingPackIds.has(pack.id) ? 'indexing' : summary.status,
+  };
 }

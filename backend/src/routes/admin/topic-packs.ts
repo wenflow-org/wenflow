@@ -46,6 +46,7 @@ import {
   startTopicPackValidation,
 } from '../../services/topic-pack/topic-pack-validation.service';
 import { exportTopicPack, importTopicPack } from '../../services/topic-pack/topic-pack-transfer.service';
+import { triggerTopicPackReindex } from '../../services/topic-pack/topic-pack-atlas.service';
 import { TOPIC_PACK_IMPORT_BODY_LIMIT } from '../../services/topic-pack/topic-pack.contract';
 import { createAuditLog } from '../../services/platform/audit-log.service';
 
@@ -91,7 +92,7 @@ function receiveTopicPackFiles(req: Request, res: Response, next: NextFunction) 
  */
 const jsonObjectSchema = z.object({}).passthrough();
 
-/** 专题包导入的整包 JSON 可超过全局 2mb：仅在 admin 鉴权链之后按 20MB 解析（见 topic-pack.contract）。 */
+/** 专题包导入的整包 JSON 可超过全局 2mb：仅在 admin 鉴权链之后按 50MB 解析（见 topic-pack.contract）。 */
 const topicPackImportJsonParser = express.json({ limit: TOPIC_PACK_IMPORT_BODY_LIMIT });
 
 const TOPIC_PACK_EXPORT_AUDIT_IP_MAX_CHARS = 100;
@@ -378,6 +379,19 @@ router.put('/:id/materials/order', validateBody(jsonObjectSchema), async (req: R
     res.json({ success: true, data: { ordered: ids.length } });
   } catch (error) {
     sendError(next, error, '重排资料失败');
+  }
+});
+
+/** 手动触发重建专题全景地图与离线索引（Brief + 向量侧车，低并发后台队列）。 */
+router.post('/:id/reindex', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await requireAdmin(req);
+    const summary = await triggerTopicPackReindex(req.params.id);
+    setAuditAction(res, 'topic-pack-reindex', { targetType: 'topic_pack', targetId: req.params.id });
+    setAuditAfter(res, { status: summary.status, totalDocs: summary.totalDocs });
+    res.json({ success: true, data: summary });
+  } catch (error) {
+    sendError(next, error, '重建专题索引失败');
   }
 });
 
