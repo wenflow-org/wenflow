@@ -12,8 +12,13 @@
  *   - 校验和不匹配只记 failed（该份不入库），不整体失败。
  */
 import { createHash, randomUUID } from 'crypto';
-import { parseDocument, MAX_UPLOAD_BYTES } from '../materials/document-parser';
-import { readMaterialFromOwners, writeMaterial, type MaterialRecord } from '../materials/material-store';
+import {
+  parseDocument,
+  MAX_UPLOAD_BYTES,
+  readMaterialFromOwners,
+  writeMaterial,
+  type MaterialRecord,
+} from '../materials/topic-pack-bridge';
 import { logger } from '../../utils/logger';
 import {
   TOPIC_PACK_MATERIAL_LIMIT,

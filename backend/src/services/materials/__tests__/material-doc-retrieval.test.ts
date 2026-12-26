@@ -10,10 +10,16 @@ jest.mock('../material-vector-store', () => ({
   readVectorIndex: jest.fn(() => null),
 }));
 
-jest.mock('../material-semantic.service', () => ({
-  __esModule: true,
-  isMaterialSemanticEnabled: jest.fn(() => true),
-}));
+jest.mock('../material-semantic.service', () => {
+  const emb = jest.requireMock('../../embedding');
+  return {
+    __esModule: true,
+    isMaterialSemanticEnabled: jest.fn(() => true),
+    cosineSimilarity: (...args: unknown[]) => emb.cosineSimilarity(...args),
+    embedTexts: (...args: unknown[]) => emb.embedTexts(...args),
+    rerankDocuments: (...args: unknown[]) => emb.rerankDocuments(...args),
+  };
+});
 
 import { embedTexts, rerankDocuments } from '../../embedding';
 import { readVectorIndex } from '../material-vector-store';

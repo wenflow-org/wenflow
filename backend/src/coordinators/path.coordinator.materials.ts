@@ -759,32 +759,33 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
       }
     }
 
-    // 附件 brief 惰性就绪（两条分支同需求）：到点未就绪的照常以 pack 进路径（brief=null）。
-    if (gatedSelected.length > 0) {
-      try {
-        await collectBriefsWithDeadline(gatedSelected, 90_000);
-      } catch (error) {
-        logger.warn('[path-coordinator] 附件 brief 就绪失败（fail-open）', {
-          error: error instanceof Error ? error.message : String(error),
-        });
+    // 2026-12-26 提速优化：附件（Brief 预热 + 语义打包）与公网资料采集互相独立，
+    // 在允许公网采集时并发执行，避免「等 90s Brief → 再等 150s 联网」串行叠加。
+    const webCollectionAllowed = explicitMaterialIds === null || explicitMaterialIds.length === 0;
+    const uploadedPacksPromise = (async (): Promise<MaterialPackResult[]> => {
+      if (gatedSelected.length > 0) {
+        try {
+          await collectBriefsWithDeadline(gatedSelected, 90_000);
+        } catch (error) {
+          logger.warn('[path-coordinator] 附件 brief 就绪失败（fail-open）', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
-    }
+      return host.resolveUploadedMaterialPacks(input.userId, gatedSelected, packLimit);
+    })();
+    const rawCollectedPacksPromise = webCollectionAllowed
+      ? host.resolveMaterialPacks(input.userId, needsMaterial, collectionMode).then((res) => res || [])
+      : Promise.resolve([] as MaterialPackResult[]);
 
-    // 附件是主线：用户上传的资料优先进入路径（本地读盘，无网络、无 LLM）
-    const uploadedPacks = await host.resolveUploadedMaterialPacks(input.userId, gatedSelected, packLimit);
+    const [uploadedPacks, rawCollectedPacks] = await Promise.all([
+      uploadedPacksPromise,
+      rawCollectedPacksPromise,
+    ]);
     const uploadedMaterialIds = new Set(
       uploadedPacks.map((pack: MaterialPackResult) => pack.pack?.materialId).filter((id: string | null | undefined): id is string => !!id)
     );
-    // 联网采集只用于补信息（goal 声明 needsMaterial 才触发）。
-    // 显式**非空**挂载（materialIds 列表）时**不触发联网采集**：列表即本次路径的资料全集，
-    // 否则用户明确“只学这两章”仍会被外部检索结果顶掉/混入（2026-11-24 真数据回测实证）。
-    // 显式空数组（C 端新对话默认）只表示「不注入本地资料」：goal 若声明了 public needsMaterial，
-    // 仍应联网补公开资料。旧逻辑把 [] 也当资料全集锁死，导致 C 端新目标永远不触发联网采料
-    // （2026-12-12 走查：needsMaterial 已声明，库中 0 条联网资料，路径无任何资料引用）。
-    const webCollectionAllowed = explicitMaterialIds === null || explicitMaterialIds.length === 0;
-    const collectedPacks = (webCollectionAllowed
-      ? (await host.resolveMaterialPacks(input.userId, needsMaterial, collectionMode) || [])
-      : []).filter(
+    const collectedPacks = rawCollectedPacks.filter(
       (pack: MaterialPackResult) => !(pack.pack?.materialId && uploadedMaterialIds.has(pack.pack.materialId))
     );
     const materialPacks = [...uploadedPacks, ...collectedPacks];

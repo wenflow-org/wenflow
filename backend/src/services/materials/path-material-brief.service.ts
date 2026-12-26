@@ -199,6 +199,19 @@ function updateRecordQuietly(record: MaterialRecord, brief: MaterialBrief): void
 }
 
 /**
+ * 上传后异步预热 brief（不 await、失败静默；与 getOrGenerateMaterialBrief 共用 inflight 去重表）：
+ * 让学习者确认目标进入 Path 阶段时直接命中已落盘 brief，免去关键路径干等。
+ * 单测环境默认跳过，避免无 mock 测试意外触达模型网关。
+ */
+export function warmMaterialBrief(record: MaterialRecord): void {
+  if (!record || record.brief) return;
+  if (process.env.MATERIAL_BRIEF_WARM_DISABLED === '1') return;
+  const inTestRuntime = process.env.NODE_ENV === 'test' || Boolean(process.env.JEST_WORKER_ID);
+  if (inTestRuntime && process.env.MATERIAL_BRIEF_WARM_FORCE !== '1') return;
+  void getOrGenerateMaterialBrief(record).catch(() => undefined);
+}
+
+/**
  * 为一组资料确保 brief，受总等待预算约束：
  * 所有缺失的 brief **同时开始生成**，调用方最多等 deadlineMs；
  * 到点未完成的返回 null（生成仍在后台继续并落盘，下次消费拾取）。

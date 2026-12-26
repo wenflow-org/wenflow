@@ -19,6 +19,7 @@ import {
   type MaterialRecord,
 } from './material-store';
 import { warmMaterialVectorIndex } from './material-semantic.service';
+import { warmMaterialBrief } from './path-material-brief.service';
 import { scheduleUploadedMaterialQualityCheck } from './material-quality-check.service';
 
 export { listMaterials, readMaterial, deleteMaterial, type MaterialRecord };
@@ -163,8 +164,9 @@ export async function saveUploadedMaterial(input: {
   }
 
   writeMaterial(record, parsed.markdown);
-  // 后台预热向量索引（失败静默；首次检索/采样无需等嵌入）
+  // 后台预热向量索引与文档理解摘要（失败静默；首次进入 Path 阶段直接命中缓存，零关键路径等待）
   warmMaterialVectorIndex(record, parsed.markdown);
+  warmMaterialBrief(record);
   // 离线质量检查（异步；不阻塞上传，不自动删文件；自动选材链据此过滤 reject）
   scheduleUploadedMaterialQualityCheck(userId, record.id, parsed.markdown);
   logger.info(`[materials] 已保存资料 ${record.id}（${record.name}，${record.charCount} 字，${record.structure.chunkCount} 锚点）`);

@@ -17,6 +17,7 @@ const mockBuildPacksAsync = jest.fn();
 jest.mock('../../materials/material-semantic.service', () => ({
   isMaterialSemanticEnabled: () => mockIsSemanticEnabled(),
   recallMaterialChunks: (...args: unknown[]) => mockRecallChunks(...args),
+  readVectorIndex: (...args: unknown[]) => mockReadVectorIndex(...args),
 }));
 
 jest.mock('../../materials/material-store', () => ({
@@ -41,7 +42,7 @@ import {
   shouldTriggerTopicPackTurnRag,
   recallTopicPackExcerptsForTurn,
 } from '../../ai-teaching/teaching-context-materials';
-import { resolveStageMaterialsForMilestone } from '../../learning/generation/stage-materials-resolver';
+import { resolveStageMaterialsForMilestone } from '../../materials/stage-materials-resolver';
 import {
   isTransientKcMapperError,
   executeKcMapperWithRetry,

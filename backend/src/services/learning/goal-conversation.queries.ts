@@ -26,7 +26,7 @@ import { goalConversationAgentDefinition } from '../../skills/goal-conversation'
 import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from './goal-material-summaries.service';
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
-import { resolveTopicPackMaterialIds } from '../topic-pack/topic-pack.service';
+import { resolveTopicPackMaterialIds } from './goal-conversation.topic-bridge';
 import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
 import {
   normalizeLearnerLoadProfile,

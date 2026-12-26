@@ -12,15 +12,16 @@ import { createHash } from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { logger } from '../../utils/logger';
-import { MAX_UPLOAD_BYTES, parseDocument } from '../materials/document-parser';
 import {
+  MAX_UPLOAD_BYTES,
+  parseDocument,
   writeMaterial,
   deleteMaterial,
   readRecord,
   purgeOwnerMaterials,
+  warmMaterialVectorIndex,
   type MaterialRecord,
-} from '../materials/material-store';
-import { warmMaterialVectorIndex } from '../materials/material-semantic.service';
+} from '../materials/topic-pack-bridge';
 import { mcpGateway } from '../../core/mcp/McpGateway';import {
   TOPIC_PACK_MATERIAL_LIMIT,
   emptySyncResult,

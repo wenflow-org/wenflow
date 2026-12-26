@@ -15,17 +15,19 @@ import fs from 'fs';
 import path from 'path';
 import { NotFoundError } from '../../core/app-error';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
+import { runBackgroundTask } from './topic-pack-background';
 import {
+  ensureMaterialVectorIndex,
+  getOrGenerateMaterialBrief,
+  isMaterialSemanticEnabled,
+  isVectorIndexFresh,
   materialDirCandidates,
   materialPrimaryDir,
   readMaterial,
   readRecord,
+  readVectorIndex,
   type MaterialRecord,
-} from '../materials/material-store';
-import { readVectorIndex, isVectorIndexFresh } from '../materials/material-vector-store';
-import { ensureMaterialVectorIndex, isMaterialSemanticEnabled } from '../materials/material-semantic.service';
-import { getOrGenerateMaterialBrief } from '../materials/path-material-brief.service';
+} from '../materials/topic-pack-bridge';
 import { scopeListFromColumn, topicOwnerKey, type TopicPackAtlasSummary } from './topic-pack.contract';
 import { findTopicPackById, listPackMaterialRows } from './topic-pack.repo';
 

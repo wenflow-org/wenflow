@@ -9,10 +9,9 @@
  *   4) 全链路 fail-open：Embedding/Rerank 不可用或超时时平滑退回词面 + 原始序。
  */
 import { logger } from '../../utils/logger';
-import { cosineSimilarity, embedTexts, rerankDocuments } from '../embedding';
 import type { MaterialRecord } from './material-store';
 import { readVectorIndex } from './material-vector-store';
-import { isMaterialSemanticEnabled } from './material-semantic.service';
+import { cosineSimilarity, embedTexts, isMaterialSemanticEnabled, rerankDocuments } from './material-semantic.service';
 
 export interface RankedMaterialHit {
   record: MaterialRecord;

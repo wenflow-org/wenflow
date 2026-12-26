@@ -155,4 +155,7 @@ export interface MaterialExtractionDraft {
 }
 
 /** 可 mock 的抽取边界：默认实现见 extractor.ts（callPrompt） */
-export type MaterialExtractor = (input: MaterialExtractionRequest) => Promise<MaterialExtractionDraft | null>;
+export type MaterialExtractor = (
+  input: MaterialExtractionRequest,
+  options?: { signal?: AbortSignal }
+) => Promise<MaterialExtractionDraft | null>;

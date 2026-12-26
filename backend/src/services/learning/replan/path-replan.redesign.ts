@@ -8,7 +8,7 @@ import { assertGenerationRunFence, assertStageTasksPresent } from '../path-gener
 import { clampStageTasksToHints, withPlanningHintsForPrompt } from '../path-planning-hints';
 import { buildPreviousStageOutcome, listAcceptedCandidatesForReplan } from '../generation/progressive-design';
 import type { CandidateKcMappingInput } from '../../learner/emergent-kc-promotion';
-import { resolveStageMaterialsForMilestone } from '../generation/stage-materials-resolver';
+import { resolveStageMaterialsForMilestone } from '../../materials/stage-materials-resolver';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import {
   assertPathMutationSafe,

@@ -1,6 +1,8 @@
 import bcrypt from 'bcryptjs';
 import { logger } from '../../utils/logger';
-import { readRecordFromOwners } from '../materials/material-store';
+import { readRecordFromOwners } from '../materials/topic-pack-bridge';
+export { topicOwnerKey } from './topic-pack.contract';
+export { formatTopicAtlasForPrompt, getOrBuildTopicPackAtlas } from './topic-pack-atlas.service';
 import {
   checkStatusTransition,
   isEntryOpen,

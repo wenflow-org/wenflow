@@ -42,7 +42,7 @@ import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
 import { buildAnchorGoalNote } from './school-anchor-goal';
 import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
 
-import { resolveStageMaterialsForMilestone } from './stage-materials-resolver';
+import { resolveStageMaterialsForMilestone } from '../../materials/stage-materials-resolver';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import { auditStageMaterialCoverage } from './stage-material-coverage-audit';
 import type { PreviousStageOutcome } from './progressive-design';

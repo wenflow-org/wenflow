@@ -227,6 +227,12 @@ export function limitsForMaterialScope(
 /** 资料包的份数上限（打包与挂载净化共用）：专题包 12 份，其余 3 份。 */
 export const MAX_TOPIC_PACK_MATERIALS = 12;
 
+/** 专题包在文件系统资料库中的归属键（与 topic-pack.contract.topicOwnerKey 同公式，零跨域依赖）。 */
+export function topicMaterialOwnerKey(packId: string): string {
+  const safe = String(packId || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 56);
+  return `topic-${safe || 'unknown'}`;
+}
+
 /** 从 normalizedInput / 路径模板中提取专题包 ID（无专题包返回 null）。 */
 export function extractTopicPackId(container: unknown): string | null {
   if (!container || typeof container !== 'object') return null;

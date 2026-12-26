@@ -24,7 +24,7 @@ import { searchWeb } from '../../services/search';
 import { fetchWeb } from '../../services/fetch';
 import { rerankDocuments } from '../../services/embedding';
 import { chunkMaterialMarkdown } from '../../services/materials/material-chunker';
-import { ingestWebMaterial as ingestWebMaterialService } from '../../services/materials/material-web-ingest.service';
+import { buildFastWebMaterialPack, ingestWebMaterial as ingestWebMaterialService } from '../../services/materials/material-web-ingest.service';
 import { gateMaterialDocument, type MaterialGateVerdict } from '../../services/materials/material-quality-gate';
 import type { MaterialRecord } from '../../services/materials/material-store';
 import type { SearchCallOptions, SearchQuery, SearchResponse, SearchResultItem } from '../../services/search/types';
@@ -69,8 +69,10 @@ export interface MaterialCollectorProviderDeps {
    * 返回 null = 未启用或判定失败（fail-open，按放行处理）。
    * 可选：未注入时跳过闸门（单测只需关注 search/fetch/extract）。
    */
-  gateMaterial?: (input: { topic: string; title: string; url: string; text: string; expectedTopics?: string[] | null })
-    => Promise<MaterialGateVerdict | null>;
+  gateMaterial?: (
+    input: { topic: string; title: string; url: string; text: string; expectedTopics?: string[] | null },
+    options?: { signal?: AbortSignal }
+  ) => Promise<MaterialGateVerdict | null>;
   /**
    * 长网页精排（2026-12-07）：正文超过抽取预算时，先按段落切块、用 rerank 选与目标最相关的片段，
    * 再拼成高信噪比正文交给抽取器（替代「按前 6000 字硬截断」）。
@@ -172,6 +174,9 @@ export function documentSourceScore(url: string, title = ''): number {
 }
 
 const DEFAULT_MAX_SOURCES = 5;
+const PRIMARY_FETCH_BATCH_SIZE = 3;
+const SEARCH_QUERY_CONCURRENCY = 3;
+const COLLECT_NEEDS_CONCURRENCY = 2;
 const DEFAULT_MAX_RESULTS_PER_QUERY = 8;
 /** 同一 host 最多入选几条候选（2026-09-26）：防同站多页占满 maxSources 名额（原注释承诺、实现缺失） */
 const DEFAULT_MAX_PER_HOST = 2;
@@ -639,27 +644,39 @@ export async function collectMaterialPack(
   const maxSources = options.maxSources ?? DEFAULT_MAX_SOURCES;
   const callOptions: { signal?: AbortSignal } | undefined = options.signal ? { signal: options.signal } : undefined;
 
-  // --- 1) 检索（部分失败不影响其余 query） ---
+  // --- 1) 检索（受控并发，部分失败不影响其余 query） ---
   const queries = buildQueries(need, options);
   const candidates: SearchResultItem[] = [];
-  for (const query of queries) {
-    try {
-      const response = await deps.searchWeb(
-        {
-          query,
-          maxResults: options.maxResultsPerQuery ?? DEFAULT_MAX_RESULTS_PER_QUERY,
-          purpose: `采集外部权威资料：${title}`,
-          // 语言缺省推断（2026-09-26）：调用方不传时按标题判 zh/en，中文资料不再按无语言偏好检索
-          language: options.language ?? detectQueryLanguage(title),
-          location: options.location,
-          includeDomains: options.strictWhitelist && whitelist.length > 0 ? whitelist : undefined,
-        },
-        callOptions
-      );
-      candidates.push(...(response.results ?? []));
-    } catch (error) {
-      notes.push(`检索失败（${query}）：${errorMessage(error)}`);
-    }
+  if (queries.length > 0) {
+    const queryResults: Array<SearchResultItem[]> = new Array(queries.length).fill(null).map(() => []);
+    let qCursor = 0;
+    const workerCount = Math.min(SEARCH_QUERY_CONCURRENCY, queries.length);
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const idx = qCursor;
+        qCursor += 1;
+        if (idx >= queries.length) break;
+        const query = queries[idx];
+        try {
+          const response = await deps.searchWeb(
+            {
+              query,
+              maxResults: options.maxResultsPerQuery ?? DEFAULT_MAX_RESULTS_PER_QUERY,
+              purpose: `采集外部权威资料：${title}`,
+              // 语言缺省推断（2026-09-26）：调用方不传时按标题判 zh/en，中文资料不再按无语言偏好检索
+              language: options.language ?? detectQueryLanguage(title),
+              location: options.location,
+              includeDomains: options.strictWhitelist && whitelist.length > 0 ? whitelist : undefined,
+            },
+            callOptions
+          );
+          queryResults[idx] = response.results ?? [];
+        } catch (error) {
+          notes.push(`检索失败（${query}）：${errorMessage(error)}`);
+        }
+      }
+    }));
+    for (const batch of queryResults) candidates.push(...batch);
   }
 
   const rankedRaw = rankSources(candidates, { whitelist, blocklist });
@@ -682,75 +699,72 @@ export async function collectMaterialPack(
     maxPerHost: options.strictWhitelist && whitelist.length > 0 ? maxSources : undefined,
   });
 
-  // --- 2) 抓取（部分成功语义：单条 URL 失败不影响其余；ttl 缓存复用；suspicious 丢弃） ---
-  let fetchResponse: FetchResponse;
-  try {
-    fetchResponse = await deps.fetchWeb(
-      {
-        urls: selected.map((source) => source.url),
-        format: 'markdown',
-        ttl: options.ttlSeconds ?? DEFAULT_TTL_SECONDS,
-        purpose: `采集外部权威资料：${title}`,
-        // 查询定向抽取（2026-09-22）：只取与目标资料相关的片段，避免把整页导航/模板喂给抽取器。
-        // 2026-12-07：把 need.queries / need.why 并入抓取查询——此前只用 title/publisher/kind，
-        // 「要学哪一块」的信息止步于检索、没进正文抽取，长文档仍按通用语义取片段。
-        query: Array.from(new Set([
-          title,
-          ...(need.queries ?? []).map(normalizeText),
-          normalizeText(need.why),
-          normalizeText(need.publisher),
-          normalizeText(need.kind),
-        ].filter(Boolean))).join(' '),
-        chunksPerSource: options.chunksPerSource ?? DEFAULT_CHUNKS_PER_SOURCE,
-        extractDepth: options.extractDepth ?? 'advanced',
-      },
-      callOptions
-    );
-  } catch (error) {
-    return notFound(emptyCoverage, [...notes, `抓取失败：${errorMessage(error)}（显式 not_found）`]);
-  }
+  // --- 2) 分段抓取 + 2.5) 质量闸门（先抓 Top-3；命中可用正文就不抓剩余 URL，省 ~40% 抓取耗时与费用） ---
+  const fetchQuery = Array.from(new Set([
+    title,
+    ...(need.queries ?? []).map(normalizeText),
+    normalizeText(need.why),
+    normalizeText(need.publisher),
+    normalizeText(need.kind),
+  ].filter(Boolean))).join(' ');
 
-  for (const itemError of fetchResponse.errors ?? []) {
-    notes.push(`抓取失败（${itemError.url}）：${itemError.code}`);
-  }
-  for (const item of fetchResponse.results ?? []) {
-    if (item.suspicious) notes.push(`丢弃可疑正文（suspicious）：${item.url}`);
-  }
+  const fetchBatch = async (batch: RankedSource[]): Promise<FetchResponse | null> => {
+    try {
+      return await deps.fetchWeb(
+        {
+          urls: batch.map((source) => source.url),
+          format: 'markdown',
+          ttl: options.ttlSeconds ?? DEFAULT_TTL_SECONDS,
+          purpose: `采集外部权威资料：${title}`,
+          query: fetchQuery,
+          chunksPerSource: options.chunksPerSource ?? DEFAULT_CHUNKS_PER_SOURCE,
+          extractDepth: options.extractDepth ?? 'advanced',
+        },
+        callOptions
+      );
+    } catch (error) {
+      notes.push(`抓取失败：${errorMessage(error)}`);
+      return null;
+    }
+  };
 
-  const usable: FetchContentItem[] = (fetchResponse.results ?? []).filter(
-    (item) => !item.suspicious && typeof item.text === 'string' && item.text.trim().length > 0
-  );
-  if (usable.length === 0) {
-    return notFound(emptyCoverage, [
-      ...notes,
-      '无可用正文（全部抓取失败或被判可疑），显式返回 not_found',
-    ]);
-  }
-
-  // --- 2.5) 质量闸门（决策模型；fail-open） ---
-  // 只拒「切不出块」的入库闸门管不住拦截页/乱码/导航页/视频页/整本转储（2026-10-18 实测 15/15 全放行），
-  // 这里按缺陷类型分流：reject 不入库不参与抽取；cap 保留但限量，避免 27 万字转储挤占块预算。
-  // 未配置决策 provider、超时或异常 → gateMaterial 返回 null，按放行处理（绝不阻塞路径生成）。
+  const gate = deps.gateMaterial;
   const cappedUrls = new Set<string>();
   /** 质量判决随入库一起持久化，供后续自动选材链复用（不必重复判）。 */
   const qualityByUrl = new Map<string, MaterialGateVerdict>();
-  let gatedItems = usable;
-  const gate = deps.gateMaterial;
-  if (gate) {
+
+  const filterAndGateBatch = async (
+    resp: FetchResponse
+  ): Promise<{ usableCount: number; gated: FetchContentItem[] }> => {
+    for (const itemError of resp.errors ?? []) {
+      notes.push(`抓取失败（${itemError.url}）：${itemError.code}`);
+    }
+    for (const item of resp.results ?? []) {
+      if (item.suspicious) notes.push(`丢弃可疑正文（suspicious）：${item.url}`);
+    }
+    const batchUsable: FetchContentItem[] = (resp.results ?? []).filter(
+      (item) => !item.suspicious && typeof item.text === 'string' && item.text.trim().length > 0
+    );
+    if (batchUsable.length === 0) return { usableCount: 0, gated: [] };
+    if (!gate) return { usableCount: batchUsable.length, gated: batchUsable };
+
     try {
       const verdicts = await Promise.all(
-        usable.map((item) =>
-          gate({
-            topic: title,
-            title: normalizeText(item.title),
-            url: item.url,
-            text: String(item.text),
-            expectedTopics,
-          }).catch(() => null)
+        batchUsable.map((item) =>
+          gate(
+            {
+              topic: title,
+              title: normalizeText(item.title),
+              url: item.url,
+              text: String(item.text),
+              expectedTopics,
+            },
+            callOptions
+          ).catch(() => null)
         )
       );
       const kept: FetchContentItem[] = [];
-      usable.forEach((item, index) => {
+      batchUsable.forEach((item, index) => {
         const verdict = verdicts[index];
         if (!verdict) {
           kept.push(item);
@@ -767,20 +781,134 @@ export async function collectMaterialPack(
         }
         kept.push(item);
       });
-      if (kept.length === 0) {
-        return notFound(emptyCoverage, [...notes, '所有候选正文被质量闸门拒收，显式返回 not_found']);
-      }
-      gatedItems = kept;
+      return { usableCount: batchUsable.length, gated: kept };
     } catch (error) {
       notes.push(`质量闸门异常，按放行处理：${errorMessage(error)}`);
+      return { usableCount: batchUsable.length, gated: batchUsable };
+    }
+  };
+
+  const primarySources = selected.length > PRIMARY_FETCH_BATCH_SIZE
+    ? selected.slice(0, PRIMARY_FETCH_BATCH_SIZE)
+    : selected;
+  const fallbackSources = selected.length > PRIMARY_FETCH_BATCH_SIZE
+    ? selected.slice(PRIMARY_FETCH_BATCH_SIZE)
+    : [];
+
+  let attemptedSourceCount = primarySources.length;
+  let totalFetchErrors = 0;
+  let totalUsableCount = 0;
+  let gatedItems: FetchContentItem[] = [];
+
+  const primaryResponse = await fetchBatch(primarySources);
+  if (primaryResponse) {
+    totalFetchErrors += primaryResponse.errors?.length ?? 0;
+    const primaryResult = await filterAndGateBatch(primaryResponse);
+    totalUsableCount += primaryResult.usableCount;
+    gatedItems = primaryResult.gated;
+  }
+
+  if (gatedItems.length === 0 && fallbackSources.length > 0 && !options.signal?.aborted) {
+    attemptedSourceCount += fallbackSources.length;
+    const fallbackResponse = await fetchBatch(fallbackSources);
+    if (fallbackResponse) {
+      totalFetchErrors += fallbackResponse.errors?.length ?? 0;
+      const fallbackResult = await filterAndGateBatch(fallbackResponse);
+      totalUsableCount += fallbackResult.usableCount;
+      gatedItems = fallbackResult.gated;
     }
   }
 
-  // --- 3) 抽取（LLM；按候选顺序直到拿到可用草稿） ---
+  if (totalUsableCount === 0) {
+    return notFound(emptyCoverage, [
+      ...notes,
+      '无可用正文（全部抓取失败或被判可疑），显式返回 not_found',
+    ]);
+  }
+  if (gatedItems.length === 0) {
+    return notFound(emptyCoverage, [...notes, '所有候选正文被质量闸门拒收，显式返回 not_found']);
+  }
+
+  // --- 3) 快速直入库通道（2026-12-26 提速优化）：
+  // 质量闸门已判定正文可用（accept/cap）且有 userId 时，跳过 25-30s 的重抽取 LLM——
+  // 生产链路随后会由 widenCollectedWebPackWithLibrary 用入库正文重建全量章节与要点，
+  // 此前重抽取产出的 sections/keyPoints 会被直接覆盖扔掉。未启用闸门 / 自定义 extract / 入库失败时无缝回退。
   const tierByUrl = new Map(selected.map((source) => [source.url, source.sourceTier]));
+  const ingestUserId = normalizeText(options.userId);
+  const canFastIngest = Boolean(
+    ingestUserId
+    && !options.deps?.extract
+    && process.env.MATERIAL_COLLECT_FAST_INGEST !== '0'
+  );
+  if (canFastIngest) {
+    const capChars = Math.max(2000, Number(process.env.MATERIAL_GATE_CAP_CHARS || 40_000));
+    for (const item of gatedItems) {
+      const sourceUrl = normalizeText(item.finalUrl) || item.url;
+      const verdict = qualityByUrl.get(item.url) ?? qualityByUrl.get(sourceUrl) ?? null;
+      if (!verdict || (verdict.action !== 'accept' && verdict.action !== 'cap')) continue;
+      try {
+        const capped = cappedUrls.has(sourceUrl) || cappedUrls.has(item.url);
+        const ingestText = capped ? String(item.text).slice(0, capChars) : String(item.text);
+        const ingested = await deps.ingestWebMaterial({
+          userId: ingestUserId,
+          url: sourceUrl,
+          title: normalizeText(item.title) || title,
+          text: ingestText,
+          quality: verdict,
+        });
+        if (!ingested?.record?.id) continue;
+        const built = await buildFastWebMaterialPack(ingestUserId, ingested.record.id);
+        if (!built || built.status !== 'ok' || !built.pack || built.pack.keyPoints.length === 0) continue;
+        const coverageOverride = coverageFromGate(verdict, need, options);
+        const coverageText = [
+          ...built.pack.sections.map((section) => `${section.title} ${section.summary}`),
+          ...built.pack.keyPoints.map((point) => `${point.text} ${point.cite}`),
+          built.pack.tldr,
+        ].filter(Boolean).join('\n');
+        const coverageHaystack = normalizeForMatch(coverageText);
+        const coverage: MaterialCoverage = coverageOverride ?? {
+          covered: expectedTopics.filter((topic) => coverageHaystack.includes(normalizeForMatch(topic))),
+          missing: expectedTopics.filter((topic) => !coverageHaystack.includes(normalizeForMatch(topic))),
+        };
+        const fastPack: MaterialPack = {
+          ...built.pack,
+          title: normalizeText(item.title) || title || built.pack.title,
+          publisher: normalizeText(need.publisher) || built.pack.publisher,
+          sourceTier: tierByUrl.get(item.url) ?? classifySourceTier(sourceUrl),
+          sourceUrl,
+          origin: 'web',
+          materialId: ingested.record.id,
+          publishedAt: item.publishedAt ?? built.pack.publishedAt ?? null,
+          fetchedAt: (options.now?.() ?? new Date()).toISOString(),
+        };
+        notes.push(ingested.deduped
+          ? `质量闸门已通过且命中库中记录，跳过重复抽取 LLM：${ingested.record.name}`
+          : `质量闸门已通过并直入库（${ingested.record.charCount ?? 0} 字），跳过冗余重抽取 LLM`);
+        const fastDegraded =
+          totalFetchErrors > 0 ||
+          totalUsableCount < attemptedSourceCount ||
+          coverage.missing.length > 0;
+        return {
+          status: fastDegraded ? 'partial' : 'ok',
+          pack: fastPack,
+          provenance: built.provenance,
+          coverage,
+          notes,
+        };
+      } catch (error) {
+        notes.push(`快速直入库回退抽取（fail-open）：${errorMessage(error)}`);
+      }
+    }
+  }
+
+  // --- 3b) 抽取（LLM；按候选顺序直到拿到可用草稿，透传 abortSignal） ---
   let chosen: FetchContentItem | null = null;
   let draft: MaterialExtractionDraft | null = null;
   for (const item of gatedItems) {
+    if (options.signal?.aborted) {
+      notes.push('采集已取消（AbortSignal），停止剩余候选抽取');
+      break;
+    }
     const sourceUrl = normalizeText(item.finalUrl) || item.url;
     const request: MaterialExtractionRequest = {
       need: { ...need, title },
@@ -794,7 +922,7 @@ export async function collectMaterialPack(
       },
     };
     try {
-      const candidate = await deps.extract(request);
+      const candidate = await deps.extract(request, callOptions);
       // 2026-09-22 修复（真实案例：3-6 岁儿童学习与发展指南）：
       // **只有拿到可用要点才算成功**。抽取器可能（正确地）返回 status=not_found —— 例如首选候选
       // 是《印发通知》而不是《指南》正文；此前 `if (candidate)` 直接 break，导致
@@ -849,7 +977,6 @@ export async function collectMaterialPack(
   // --- 5) 入库（活的 path 批次 A）：抓到的**全文**（非 6000 字抽取截断版）落成用户库正式资料。
   // 成功后回填 pack.materialId——同代 materialRefs 即为「库资料」引用（章节取回/brief/重建复用全打通）。
   // URL 去重 + 闸门拒收 + 任何异常都 fail-open：只记 note，不影响本次 pack 交付。
-  const ingestUserId = normalizeText(options.userId);
   if (ingestUserId) {
     try {
       // cap 档：限量收录（默认 4 万字），避免整本转储把块预算吃满、把尾部内容挤到不可召回。
@@ -877,8 +1004,8 @@ export async function collectMaterialPack(
   }
 
   const degraded =
-    (fetchResponse.errors?.length ?? 0) > 0 ||
-    usable.length < selected.length ||
+    totalFetchErrors > 0 ||
+    totalUsableCount < attemptedSourceCount ||
     coverage.missing.length > 0 ||
     notes.some((note) => note.startsWith('因'));
 
@@ -938,10 +1065,19 @@ export async function collectMaterialForGoal(
 ): Promise<MaterialPackResult[]> {
   const needs = (Array.isArray(needsMaterial) ? needsMaterial : needsMaterial ? [needsMaterial] : [])
     .filter((need): need is MaterialNeed => Boolean(need && normalizeText(need.title)));
-  const results: MaterialPackResult[] = [];
-  for (const need of needs) {
-    results.push(await collectMaterialPack(need, options));
-  }
+  if (needs.length === 0) return [];
+  if (needs.length === 1) return [await collectMaterialPack(needs[0], options)];
+  const results: MaterialPackResult[] = new Array(needs.length);
+  let cursor = 0;
+  const workerCount = Math.min(COLLECT_NEEDS_CONCURRENCY, needs.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= needs.length) break;
+      results[idx] = await collectMaterialPack(needs[idx], options);
+    }
+  }));
   return results;
 }
 

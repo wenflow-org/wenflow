@@ -2,13 +2,11 @@
  * 教学上下文 · 策略指引 / 学校锚 / 资料投影与原文窗口（2026-10-24 架构优化批 1 迁出，逐字未改）。
  */
 import { getSceneFramingNormalizedInput, resolveNormalizedInputSnapshot, resolvePersistedNormalizedInput } from '../learning/learning.helpers';
-import { extractPromptMaterials, extractTopicPackId, resolvePromptMaterialPacks, TEACHING_MATERIAL_LIMITS, type PromptMaterial } from '../materials/material-prompt-projection';
-import { topicOwnerKey } from '../topic-pack/topic-pack.contract';
+import { extractPromptMaterials, extractTopicPackId, resolvePromptMaterialPacks, TEACHING_MATERIAL_LIMITS, topicMaterialOwnerKey, type PromptMaterial } from '../materials/material-prompt-projection';
 import { extractSectionWindow, type ActiveTaskMaterialExcerpt } from '../materials/material-sections';
-import { isMaterialSemanticEnabled, recallMaterialChunks } from '../materials/material-semantic.service';
+import { isMaterialSemanticEnabled, readVectorIndex, recallMaterialChunks } from '../materials/material-semantic.service';
 import { findWebRecordBySourceUrl } from '../materials/material-web-ingest.service';
 import { listMaterials, readMaterial } from '../materials/material-store';
-import { readVectorIndex } from '../materials/material-vector-store';
 import { teachingStrategyConfig } from '../../config/pedagogy.config';
 import { logger } from '../../utils/logger';
 import { parsePathPromptTemplate } from './teaching-context-knowledge';
@@ -303,7 +301,7 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
   try {
     const parsed = parsePathPromptTemplate(params.aiPromptTemplate || null);
     const topicPackId = extractTopicPackId(parsed);
-    const topicOwner = topicPackId ? topicOwnerKey(topicPackId) : null;
+    const topicOwner = topicPackId ? topicMaterialOwnerKey(topicPackId) : null;
     const byTask = parsed?.materialRefs && typeof parsed.materialRefs === 'object'
       ? (parsed.materialRefs as Record<string, unknown>).byTask
       : null;
@@ -598,7 +596,7 @@ export async function recallTopicPackExcerptsForTurn(params: {
   if (!shouldTriggerTopicPackTurnRag(params.query)) return null;
 
   try {
-    const owner = topicOwnerKey(topicPackId);
+    const owner = topicMaterialOwnerKey(topicPackId);
     const excluded = new Set((params.excludeMaterialIds || []).filter(Boolean));
     const records = listMaterials(owner).filter((record) => {
       if (record.origin === 'web' || excluded.has(record.id)) return false;

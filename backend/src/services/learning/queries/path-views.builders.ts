@@ -39,9 +39,8 @@ import {
   resolvePersistedNormalizedInput,
   resolveTaskConcept,
 } from '../learning.helpers';
-import { extractPromptMaterials, PATH_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
+import { extractPromptMaterials, PATH_MATERIAL_LIMITS, topicMaterialOwnerKey } from '../../materials/material-prompt-projection';
 import { readRecord } from '../../materials/material-store';
-import { topicOwnerKey } from '../../topic-pack/topic-pack.contract';
 import { resolvePathKcStatus } from '../path-kc-status';
 import type { PathSceneFraming, PathStageTraceItem } from '../learning.types';
 
@@ -103,7 +102,7 @@ export function attachMaterialChapterHeadings<T extends { materialId?: string | 
 ): Array<T & { chapterHeadings?: string[] }> | null {
   if (!materials) return materials;
   const owner = String(userId || '');
-  const topicOwner = topicPackId && String(topicPackId).trim() ? topicOwnerKey(String(topicPackId).trim()) : null;
+  const topicOwner = topicPackId && String(topicPackId).trim() ? topicMaterialOwnerKey(String(topicPackId).trim()) : null;
   if (!owner && !topicOwner) return materials;
   return materials.map((material) => {
     const id = typeof material?.materialId === 'string' ? material.materialId : '';

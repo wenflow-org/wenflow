@@ -50,7 +50,7 @@ import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
 import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
-import { resolveEntryTopicPack, resolveTopicPackMaterialIds, resolveTopicPackForValidation } from '../topic-pack/topic-pack.service';
+import { resolveEntryTopicPack, resolveTopicPackMaterialIds, resolveTopicPackForValidation } from './goal-conversation.topic-bridge';
 import {
   normalizeLearnerLoadProfile,
   resolveLearnerLoadProfileFromCollectedData,

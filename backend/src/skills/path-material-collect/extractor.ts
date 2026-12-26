@@ -10,6 +10,7 @@
  */
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
+import { getRequestContext, runWithContext } from '../../gateway/api-gateway/context';
 import type { MaterialExtractionDraft, MaterialExtractionRequest, MaterialExtractor } from './types';
 
 // File-as-Truth：从编译产物加载 systemPrompt，避免代码内嵌第二份 prompt 导致双源漂移
@@ -47,8 +48,11 @@ export function coerceCollectorParsed(raw: unknown): unknown {
  * 单测通过依赖注入替换本函数（不触达 LLM / 网络）。
  */
 export function createPromptExtractor(): MaterialExtractor {
-  return async (input: MaterialExtractionRequest): Promise<MaterialExtractionDraft | null> => {
-    const result = await callPrompt<MaterialExtractionRequest, MaterialExtractionDraft>({
+  return async (
+    input: MaterialExtractionRequest,
+    options?: { signal?: AbortSignal }
+  ): Promise<MaterialExtractionDraft | null> => {
+    const invoke = () => callPrompt<MaterialExtractionRequest, MaterialExtractionDraft>({
       agentId: 'skill:path-material-collect',
       defaultSystemPrompt: MATERIAL_COLLECTOR_PROMPT,
       requireActivePrompt: true,
@@ -89,6 +93,10 @@ export function createPromptExtractor(): MaterialExtractor {
           ? { valid: true }
           : { valid: false, failureReason: 'MATERIAL_COLLECTOR_OUTPUT_NOT_OBJECT' },
     }, input);
+
+    const result = options?.signal
+      ? await runWithContext({ ...(getRequestContext() || {}), abortSignal: options.signal }, invoke)
+      : await invoke();
 
     if (!result.success || !result.output) {
       throw new Error(result.error?.message || 'MATERIAL_COLLECTOR_EXTRACTION_FAILED');

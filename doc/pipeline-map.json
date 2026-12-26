@@ -92,7 +92,7 @@
             "task"
           ],
           "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方厘清目标与起点，信息足够时给出一版体…",
-          "inputs": 3,
+          "inputs": 4,
           "outputs": 8,
           "params": {
             "temperature": 0.35,
@@ -318,9 +318,9 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 17,
+          "ruleCount": 18,
           "constraintCount": 1,
-          "conditionalRuleCount": 10,
+          "conditionalRuleCount": 11,
           "phases": [
             "stage-designed",
             "stage-design-failed"
@@ -679,9 +679,9 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 15,
-          "ruleCount": 59,
+          "ruleCount": 60,
           "constraintCount": 14,
-          "conditionalRuleCount": 50,
+          "conditionalRuleCount": 51,
           "phases": [
             "turn-generated",
             "checkpoint-pending",
@@ -1468,7 +1468,7 @@
             "task"
           ],
           "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方厘清目标与起点，信息足够时给出一版体…",
-          "inputs": 3,
+          "inputs": 4,
           "outputs": 8,
           "params": {
             "temperature": 0.35,
@@ -1861,7 +1861,7 @@
         "task"
       ],
       "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方厘清目标与起点，信息足够时给出一版体…",
-      "inputs": 3,
+      "inputs": 4,
       "outputs": 8,
       "params": {
         "temperature": 0.35,
@@ -1959,9 +1959,9 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 17,
+      "ruleCount": 18,
       "constraintCount": 1,
-      "conditionalRuleCount": 10,
+      "conditionalRuleCount": 11,
       "phases": [
         "stage-designed",
         "stage-design-failed"
@@ -2081,9 +2081,9 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 15,
-      "ruleCount": 59,
+      "ruleCount": 60,
       "constraintCount": 14,
-      "conditionalRuleCount": 50,
+      "conditionalRuleCount": 51,
       "phases": [
         "turn-generated",
         "checkpoint-pending",

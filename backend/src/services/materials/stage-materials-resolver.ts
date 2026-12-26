@@ -7,20 +7,20 @@
  * 3) 覆盖约束语义重排（#119 优化项 3，STAGE_MATERIAL_QUOTA_RERANK=0 可关）。
  * 非专题路径（extractTopicPackId === null）完全跳过步骤 1，行为与既有逻辑逐字等价。
  */
-import { logger } from '../../../utils/logger';
+import { logger } from '../../utils/logger';
 import {
   collectMaterialSectionRefs,
   extractPromptMaterials,
   extractTopicPackId,
   resolvePromptMaterialPacks,
   STAGE_MATERIAL_LIMITS,
+  topicMaterialOwnerKey,
   type PromptMaterial,
-} from '../../materials/material-prompt-projection';
-import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
-import { rankMaterialsForQuery } from '../../materials/material-doc-retrieval.service';
-import { buildUploadedMaterialPacksAsync } from '../../materials/material-pack.builder';
-import { listMaterials } from '../../materials/material-store';
-import { topicOwnerKey } from '../../topic-pack/topic-pack.contract';
+} from './material-prompt-projection';
+import { buildSectionSemanticOrder } from './material-semantic-order';
+import { rankMaterialsForQuery } from './material-doc-retrieval.service';
+import { buildUploadedMaterialPacksAsync } from './material-pack.builder';
+import { listMaterials } from './material-store';
 
 export interface ResolveStageMaterialsParams {
   normalizedInput: unknown;
@@ -52,7 +52,7 @@ export async function resolveStageMaterialsForMilestone(
   let stageMaterialSource: unknown = normalizedInput;
   const stageTopicPackId = extractTopicPackId(normalizedInput);
   if (stageTopicPackId) {
-    const topicOwner = topicOwnerKey(stageTopicPackId);
+    const topicOwner = topicMaterialOwnerKey(stageTopicPackId);
     const allTopicRecords = listMaterials(topicOwner).filter((record) => record.origin !== 'web');
     const existingPacks = resolvePromptMaterialPacks(normalizedInput);
     if (allTopicRecords.length > existingPacks.length) {

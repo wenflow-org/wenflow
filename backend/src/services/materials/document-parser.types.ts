@@ -237,19 +237,39 @@ export function rejectMessageFor(reason: DocumentRejectReason): string {
   }
 }
 
+/** 课件型 PDF 放行下限：总字数 ≥300、页均 ≥40、且稀疏页（<20 字）占比 ≤50%。 */
+export const SLIDE_PDF_MIN_TOTAL_CHARS = 300;
+export const SLIDE_PDF_MIN_CHARS_PER_PAGE = 40;
+export const SLIDE_PDF_SPARSE_PAGE_CHARS = 20;
+export const SLIDE_PDF_MAX_SPARSE_PAGE_RATIO = 0.5;
+
 /**
  * 文本层闸门（纯函数，单测锚点）：判断抽取结果是否够得上「文本型」。
  * 未知页数（docx 等）时只按绝对下限判定——**未知不等于最小**，不额外收紧。
- * 页均口径的适用格式由 gatePageCountForFormat 决定（本函数只认传入的 pageCount）。
+ * 2026-12-26 课件型 PDF 优化：提供 `pageCharCounts` 时，区分「扫描件（大量空白/极稀疏页）」
+ * 与「PPT 导出的课件 PDF（多数页都有 40–95 字要点）」，避免误杀合法课件 PDF。
  */
 export function evaluateTextLayer(input: {
   charCount: number;
   pageCount: number | null;
-}): { ok: boolean; reason?: DocumentRejectReason } {
+  pageCharCounts?: number[] | null;
+}): { ok: boolean; reason?: DocumentRejectReason; isSlidePdf?: boolean } {
   const charCount = Math.max(0, Math.floor(Number(input.charCount) || 0));
   if (charCount < MIN_TOTAL_CHARS) return { ok: false, reason: 'empty_document' };
   const pageCount = Number(input.pageCount || 0);
   if (pageCount > 0 && charCount / pageCount < MIN_CHARS_PER_PAGE) {
+    const perPage = Array.isArray(input.pageCharCounts) ? input.pageCharCounts : null;
+    if (
+      perPage
+      && perPage.length >= 2
+      && charCount >= SLIDE_PDF_MIN_TOTAL_CHARS
+      && charCount / pageCount >= SLIDE_PDF_MIN_CHARS_PER_PAGE
+    ) {
+      const sparsePages = perPage.filter((n) => (Number(n) || 0) < SLIDE_PDF_SPARSE_PAGE_CHARS).length;
+      if (sparsePages / perPage.length <= SLIDE_PDF_MAX_SPARSE_PAGE_RATIO) {
+        return { ok: true, isSlidePdf: true };
+      }
+    }
     return { ok: false, reason: 'no_text_layer' };
   }
   return { ok: true };
@@ -319,4 +339,76 @@ export function isProseTextLine(line: string): boolean {
     .replace(/\s+/g, ' ')
     .trim();
   return outsideLinks.length >= MIN_PROSE_CHARS;
+}
+
+const PDF_STANDALONE_PAGE_NO_RE = /^(?:[-—–\s]*第?\s*\d{1,4}\s*(?:页|\/\s*\d{1,4})?\s*[-—–\s]*|page\s+\d{1,4}(?:\s+of\s+\d{1,4})?)$/i;
+const CJK_CHAR_END_RE = /[\u4e00-\u9fff]$/;
+const CJK_CHAR_START_RE = /^[\u4e00-\u9fff]/;
+const HEADING_OR_LIST_START_RE = /^(?:#{1,6}\s|[-*+•·]\s|\d+[.、)）]\s*|第[一二三四五六七八九十百零〇\d]+[篇章节讲]|[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])/;
+
+/**
+ * 轻量 PDF 抽取正文清洗（2026-12-26）：
+ * 1) 剥离每页重复出现的页眉/页脚（短行 ≤60 字且重复 ≥4 次）与孤立页码行；
+ * 2) 修复中文句中硬断行（前一行以汉字结尾且非短标题、下一行以汉字开头且非标题/列表），
+ *    避免截断词句破坏语义分块与逐字引文。
+ */
+export function cleanPdfExtractedMarkdown(markdown: string): {
+  text: string;
+  strippedLines: number;
+  joinedBreaks: number;
+} {
+  const source = String(markdown || '').replace(/\r\n?/g, '\n');
+  if (!source.trim()) return { text: source, strippedLines: 0, joinedBreaks: 0 };
+
+  const lines = source.split('\n');
+  const freq = new Map<string, number>();
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 60) continue;
+    if (HEADING_OR_LIST_START_RE.test(trimmed)) continue;
+    freq.set(trimmed, (freq.get(trimmed) || 0) + 1);
+  }
+  const repeatedNoise = new Set<string>();
+  for (const [line, count] of freq) {
+    if (count >= 4) repeatedNoise.add(line);
+  }
+
+  let strippedLines = 0;
+  const filtered: string[] = [];
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (trimmed && (repeatedNoise.has(trimmed) || PDF_STANDALONE_PAGE_NO_RE.test(trimmed))) {
+      strippedLines += 1;
+      continue;
+    }
+    filtered.push(raw);
+  }
+
+  let joinedBreaks = 0;
+  const merged: string[] = [];
+  for (const raw of filtered) {
+    const prev = merged.length > 0 ? merged[merged.length - 1] : null;
+    const prevTrim = prev?.trim() ?? '';
+    const currTrim = raw.trim();
+    if (
+      prev !== null
+      && prevTrim.length >= 18
+      && currTrim.length > 0
+      && CJK_CHAR_END_RE.test(prevTrim)
+      && CJK_CHAR_START_RE.test(currTrim)
+      && !HEADING_OR_LIST_START_RE.test(prevTrim)
+      && !HEADING_OR_LIST_START_RE.test(currTrim)
+    ) {
+      merged[merged.length - 1] = `${prevTrim}${currTrim}`;
+      joinedBreaks += 1;
+      continue;
+    }
+    merged.push(raw);
+  }
+
+  return {
+    text: merged.join('\n').replace(/\n{3,}/g, '\n\n').trim(),
+    strippedLines,
+    joinedBreaks,
+  };
 }

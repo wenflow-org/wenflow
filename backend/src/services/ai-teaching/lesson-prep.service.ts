@@ -16,7 +16,7 @@
 import { logger } from '../../utils/logger';
 import { prisma } from '../../config/database';
 import { fetchWeb } from '../fetch';
-import { isPluginEnabledSync } from '../plugins/plugin-states.service';
+import { isPluginEnabledSync } from './teaching-supplement.service';
 import { findWebRecordBySourceUrl, ingestWebMaterial } from '../materials/material-web-ingest.service';
 
 /** 单次备课最多补采几条联网引用（refs 上限本来就是 3 条）。 */
