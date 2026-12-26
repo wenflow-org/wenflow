@@ -16,6 +16,7 @@
 import { logger } from '../../utils/logger';
 import { prisma } from '../../config/database';
 import { fetchWeb } from '../fetch';
+import { isPluginEnabledSync } from '../plugins/plugin-states.service';
 import { findWebRecordBySourceUrl, ingestWebMaterial } from '../materials/material-web-ingest.service';
 
 /** 单次备课最多补采几条联网引用（refs 上限本来就是 3 条）。 */
@@ -78,6 +79,7 @@ export interface LessonPrepDeps {
     input: { userId: string; url: string; title: string; text: string }
   ) => Promise<{ record: { id: string; name?: string; charCount?: number }; deduped?: boolean } | null>;
   findWebRecordBySourceUrl: (userId: string, url: string) => { id: string } | null;
+  isWebEnabled?: () => boolean;
 }
 
 /**
@@ -91,6 +93,7 @@ export async function ensureWebRefsInLibrary(
 ): Promise<{ fetched: string[]; reused: string[] }> {
   const fetched: string[] = [];
   const reused: string[] = [];
+  const webEnabled = deps.isWebEnabled ? deps.isWebEnabled() : true;
   for (const ref of refs) {
     if (fetched.length + reused.length >= MAX_WEB_REF_FETCHES) break;
     // 已是库资料引用（materialId 有值）无需处理；无 sourceUrl 的旧引用无从补采
@@ -101,6 +104,7 @@ export async function ensureWebRefsInLibrary(
       reused.push(sourceUrl);
       continue;
     }
+    if (!webEnabled) continue;
     try {
       const response = await deps.fetchWeb({
         urls: [sourceUrl],
@@ -147,7 +151,12 @@ export interface LessonPrepOutcome {
  */
 export async function prepareNextLesson(
   input: { userId: string; pathId?: string | null; completedTaskId?: string | null },
-  deps: LessonPrepDeps = { fetchWeb, ingestWebMaterial, findWebRecordBySourceUrl }
+  deps: LessonPrepDeps = {
+    fetchWeb,
+    ingestWebMaterial,
+    findWebRecordBySourceUrl,
+    isWebEnabled: () => isPluginEnabledSync('web'),
+  }
 ): Promise<LessonPrepOutcome> {
   const userId = String(input?.userId || '').trim();
   const pathId = String(input?.pathId || '').trim();

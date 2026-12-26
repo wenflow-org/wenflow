@@ -213,6 +213,7 @@ export async function buildTeachingTurnInput(
     currentTaskContext: context.currentTaskContext,
     cognitiveFrame: context.cognitiveFrame,
     teachingStrategyGuidance: context.teachingStrategyGuidance,
+    ...(context.topicScope ? { topicScope: context.topicScope } : {}),
     materials: context.materials ?? null,
     // 章节 → 课堂：当前任务引用的章节原文窗口（material-sections 取回；无引用时为 null）
     activeTaskMaterialExcerpts: context.activeTaskMaterialExcerpts ?? null,

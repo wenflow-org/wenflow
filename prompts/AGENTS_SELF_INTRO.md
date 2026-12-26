@@ -67,6 +67,7 @@
   - `userInput`（`string`；来源 `user:latestMessage`）：用户当轮的输入内容（对话消息，运行时由执行信封承载）
   - `state`（`object`；来源 `sandbox:goal.collectedData.state`）：当前理解状态、置信度与阶段（本 Agent 状态池，来自上一轮合并结果）
   - `conversationContext`（`object[]`；来源 `sandbox:goal.collectedData.history`）：完整可见历史消息（核对原话、补足细节）
+  - `topicScope`（`object?`；来源 `sandbox:goal.collectedData.topicScope`）：开放专题包边界（title/audience/exclude）；无专题时不出现该键
 
 ### 我写什么
 

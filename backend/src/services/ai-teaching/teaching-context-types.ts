@@ -154,6 +154,8 @@ export interface TeachingScenarioContext {
     pathSummary?: string | null;
     subject?: string | null;
   };
+  /** 专题包边界声明（title/audience/exclude）；非专题路径为 null，课堂零额外开销。 */
+  topicScope?: { title: string; audience: string | null; exclude: string[] } | null;
   /**
    * 该路径关联的资料（用户附件在前、联网采集在后）——**投影后的最小集合**。
    * 课堂上用于"引用资料原文/章节"（不得编造资料里没有的内容）；无资料时为 null。

@@ -223,9 +223,10 @@ async function collectPathMetrics(input: {
   const packIdSet = new Set(input.packMaterialIds);
   const referenced = new Set<string>();
   let materialRefCount = 0;
-  for (const id of usage.adoptedIds) if (packIdSet.has(id)) referenced.add(id);
+  // 2026-12-26 修复 G3 假阳性：只统计真正落在包内资料上的 materialRefs（usage.refCounts），
+  // 不再把仅被注入 normalizedInput.resources.materials 的 adoptedIds 算作「已引用」。
   for (const [id, n] of usage.refCounts) {
-    if (packIdSet.has(id)) {
+    if (packIdSet.has(id) && n > 0) {
       referenced.add(id);
       materialRefCount += n;
     }
@@ -271,9 +272,9 @@ async function sessionCost(sessionId: string): Promise<{
     promptTokens: row.promptTokens ?? 0,
     completionTokens: row.completionTokens ?? 0,
   })));
-  // 未定价调用（单价表没有该模型）时 totalUsd 仍为 0——这里要区分「0 元」与「算不出」：
-  // 全部调用都未定价就返回 null，绝不拿 0 冒充成本。
-  const usd = summary.pricedCalls > 0 ? summary.totalUsd : null;
+  // 2026-12-26 对齐设计口径：全部调用单价齐全（unpricedCalls===0 且有已定价调用）才给美元数；
+  // 任一调用缺单价时返回 null，避免拿局部成本冒充全量成本。
+  const usd = summary.pricedCalls > 0 && summary.unpricedCalls === 0 ? summary.totalUsd : null;
   return {
     promptTokens: rows.reduce((sum, row) => sum + (row.promptTokens ?? 0), 0),
     completionTokens: rows.reduce((sum, row) => sum + (row.completionTokens ?? 0), 0),
@@ -558,10 +559,11 @@ export async function startTopicPackValidation(
   return { runId, status: 'running', personae };
 }
 
-function summarizeUsd(results: Array<{ usd: number | null }>): number | null {
-  const known = results.map((r) => r.usd).filter((v): v is number => typeof v === 'number');
-  if (!known.length) return null;
-  return Math.round(known.reduce((sum, v) => sum + v, 0) * 1e6) / 1e6;
+function summarizeUsd(results: Array<{ usd: number | null; promptTokens?: number; completionTokens?: number }>): number | null {
+  const withCalls = results.filter((r) => ((r.promptTokens ?? 0) + (r.completionTokens ?? 0)) > 0 || typeof r.usd === 'number');
+  if (!withCalls.length) return null;
+  if (withCalls.some((r) => typeof r.usd !== 'number')) return null;
+  return Math.round(withCalls.reduce((sum, r) => sum + (r.usd as number), 0) * 1e6) / 1e6;
 }
 
 export interface ValidationRunView {

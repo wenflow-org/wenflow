@@ -246,7 +246,7 @@ export async function collectGoalUploadedMaterialSummaries(
               .slice(0, 6),
             selectedForPath: true,
             libraryTotal: pool.length,
-            libraryOmitted: 0,
+            libraryOmitted: Math.max(0, pool.length - picked.length),
             brief: brief
               ? {
                   docType: brief.docType,
@@ -275,7 +275,7 @@ export async function collectGoalUploadedMaterialSummaries(
       query,
       limit: GOAL_MATERIAL_SUMMARY_LIMIT,
       includeWeb: false,
-      records,
+      records: pool,
     });
     if (!cachedSelection && cacheKey) {
       writeRankCache(cacheKey, fingerprint, selection);

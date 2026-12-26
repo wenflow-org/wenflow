@@ -58,6 +58,7 @@ import {
   resolveActiveTaskMaterialExcerpts,
   resolveEntryStateForTeaching,
   resolvePathMaterialsForTeaching,
+  resolveTopicScopeForTeaching,
   resolvePathTopologyForTeaching,
   resolveSchoolAnchorForTeaching,
   resolveTaskMaterialPayloadForTeaching,
@@ -627,6 +628,8 @@ async function buildTeachingScenarioContextImpl(
       pathSummary: parsePathSummary(path.aiPromptTemplate),
       subject: path.subject,
     },
+    // 专题边界 → 课堂：从路径模板解析 title/audience/exclude（非专题路径为 null，零额外载荷）
+    topicScope: resolveTopicScopeForTeaching(path.aiPromptTemplate),
     // 资料 → 课堂：从路径模板里取回资料包并投影（Turn 2+ 优先复用冻结前缀）
     materials: frozenTeachingPrefix && 'materials' in frozenTeachingPrefix
       ? (frozenTeachingPrefix.materials ?? null)

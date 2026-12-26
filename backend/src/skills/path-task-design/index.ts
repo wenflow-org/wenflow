@@ -572,7 +572,23 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
               const stable: Record<string, unknown> = {};
               const dynamic: Record<string, unknown> = {};
               for (const [key, val] of Object.entries(parsed)) {
+                if (key === 'materials') continue;
+                if (key === 'pathStageMap' && val && typeof val === 'object' && !Array.isArray(val)) {
+                  // 2026-12-26 KV 缓存修复：currentStageNumber 每阶段都会变，抽进 dynamic；
+                  // 其余全路径阶段骨架放进 stable，保证 M1→M2→M3→M4 跨里程碑前缀恒定。
+                  const { currentStageNumber, ...immutableStageMap } = val as Record<string, unknown>;
+                  stable.pathStageMap = immutableStageMap;
+                  if (currentStageNumber !== undefined) {
+                    dynamic.currentStageNumber = currentStageNumber;
+                  }
+                  continue;
+                }
                 (PATH_STABLE_PAYLOAD_KEYS.has(key) ? stable : dynamic)[key] = val;
+              }
+              // materials 放进 stable 末尾：窗口/语序随阶段变化时，不击穿前面整段规则与路径常量前缀，
+              // 同时保留单阶段软校验/语义重试的整包命中。
+              if ('materials' in parsed) {
+                stable.materials = parsed.materials;
               }
               let pathStableRulesBlock = '';
               if (typeof dynamic.conditionalRules === 'string' && stagePayload) {
@@ -594,7 +610,7 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
                     : null;
                 }
               }
-              systemContent = `${systemPrompt}\n\n【路径稳定上下文】以下是整条学习路径各阶段共享的固定上下文，全程有效：\n${JSON.stringify(stable)}${pathStableRulesBlock}`;
+              systemContent = `${systemPrompt}${pathStableRulesBlock}\n\n【路径稳定上下文】以下是整条学习路径各阶段共享的固定上下文，全程有效：\n${JSON.stringify(stable)}`;
               userText = JSON.stringify(dynamic);
             }
           } catch {

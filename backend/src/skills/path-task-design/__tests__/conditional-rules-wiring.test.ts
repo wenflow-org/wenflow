@@ -26,7 +26,11 @@ const FULL_INPUT = {
   milestone: { title: 'M2', goal: 'g', coreConcept: 'concept-2' },
   previousMilestone: { title: 'M1', coreConcept: 'concept-1', tasks: [{ title: 't' }] },
   cognitiveCore: { coreConcepts: [] },
-  normalizedInput: { planningHints: {}, confirmedProposal: { firstDeliverable: 'd' } },
+  normalizedInput: {
+    planningHints: {},
+    confirmedProposal: { firstDeliverable: 'd' },
+    topicScope: { title: '行为经济学专题', audience: '产品与用研', exclude: ['股票实操'] },
+  },
   pathTopology: 'exploratory',
   materials: [{ title: '指南', sections: [], keyPoints: [] }],
   repairHints: { replanRatio: 0.8 },
@@ -92,14 +96,14 @@ describe('path-task-design 条件条款 ↔ 输入声明对账', () => {
   });
 
   it('所有结构化条件条款均显式声明 scope（path | turn）并按 scope 分桶', () => {
-    expect(SPLIT.rules.length).toBe(10);
+    expect(SPLIT.rules.length).toBe(11);
     for (const rule of SPLIT.rules) {
       expect(['path', 'turn']).toContain(rule.scope);
     }
     const { stable, dynamic } = partitionConditionalItems(SPLIT.rules, () => false);
     expect(stable.every((r) => r.scope === 'path')).toBe(true);
     expect(dynamic.every((r) => r.scope === 'turn')).toBe(true);
-    expect(stable.length).toBe(5);
+    expect(stable.length).toBe(6);
     expect(dynamic.length).toBe(5);
   });
 });

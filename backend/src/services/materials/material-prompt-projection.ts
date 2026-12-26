@@ -227,24 +227,46 @@ export function limitsForMaterialScope(
 /** 资料包的份数上限（打包与挂载净化共用）：专题包 12 份，其余 3 份。 */
 export const MAX_TOPIC_PACK_MATERIALS = 12;
 
-/** 判断 normalizedInput / 路径模板是否由专题包生成（挂载点写入的标记）。 */
-export function hasTopicPackScope(container: unknown): boolean {
-  if (!container || typeof container !== 'object') return false;
+/** 从 normalizedInput / 路径模板中提取专题包 ID（无专题包返回 null）。 */
+export function extractTopicPackId(container: unknown): string | null {
+  if (!container || typeof container !== 'object') return null;
   const record = container as {
     topicPackId?: unknown;
-    topicScope?: unknown;
+    topicScope?: { id?: unknown } | null;
     resources?: { topicPackId?: unknown };
-    normalizedInput?: { topicPackId?: unknown; resources?: { topicPackId?: unknown } };
+    normalizedInput?: {
+      topicPackId?: unknown;
+      topicScope?: { id?: unknown } | null;
+      resources?: { topicPackId?: unknown };
+    };
+    sceneFraming?: {
+      normalizedInput?: {
+        topicPackId?: unknown;
+        topicScope?: { id?: unknown } | null;
+        resources?: { topicPackId?: unknown };
+      };
+    };
   };
   const candidates = [
     record.topicPackId,
     record.resources?.topicPackId,
+    record.topicScope?.id,
     record.normalizedInput?.topicPackId,
     record.normalizedInput?.resources?.topicPackId,
+    record.normalizedInput?.topicScope?.id,
+    record.sceneFraming?.normalizedInput?.topicPackId,
+    record.sceneFraming?.normalizedInput?.resources?.topicPackId,
+    record.sceneFraming?.normalizedInput?.topicScope?.id,
   ];
-  if (candidates.some((value) => typeof value === 'string' && value.trim())) return true;
-  const scope = record.topicScope as { id?: unknown } | undefined;
-  return typeof scope?.id === 'string' && scope.id.trim().length > 0;
+  for (const value of candidates) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
+}
+
+/** 判断 normalizedInput / 路径模板是否由专题包生成（挂载点写入的标记）。 */
+export function hasTopicPackScope(container: unknown): boolean {
+  return extractTopicPackId(container) !== null;
 }
 
 export interface PromptMaterialSection {
@@ -342,6 +364,27 @@ function resolveCompleteness(item: unknown): PromptMaterial['completeness'] {
  * 但配额沿窗口的覆盖分布（保证每个非空三分位 ≥1 节），后半覆盖不回落。
  * 名次映射缺失（embedding fail-open 等）时自动退回窗口切片路径。
  */
+function materialOrderKey(pack: Record<string, unknown>, packIndex: number): string {
+  return normalizeString(pack.materialId) || `idx:${packIndex}`;
+}
+
+function buildPackSectionRankMap(
+  rawSections: unknown[],
+  materialKey: string,
+  preferredSectionOrder?: ReadonlyMap<string, number> | null
+): Map<string, number> | null {
+  if (!preferredSectionOrder || preferredSectionOrder.size === 0) return null;
+  const scoped = new Map<string, number>();
+  for (const rawSection of rawSections) {
+    const id = normalizeString((rawSection as Record<string, unknown> | null | undefined)?.id);
+    if (!id) continue;
+    const compositeRank = preferredSectionOrder.get(`${materialKey}::${id}`);
+    const rank = typeof compositeRank === 'number' ? compositeRank : preferredSectionOrder.get(id);
+    if (typeof rank === 'number') scoped.set(id, rank);
+  }
+  return scoped.size > 0 ? scoped : null;
+}
+
 export function buildPromptFriendlyMaterials(
   raw: unknown,
   limits: PromptMaterialLimits = PATH_MATERIAL_LIMITS,
@@ -351,10 +394,13 @@ export function buildPromptFriendlyMaterials(
 ): PromptMaterial[] | null {
   if (!Array.isArray(raw) || raw.length === 0) return null;
   const out: PromptMaterial[] = [];
-  for (const item of raw.slice(0, limits.maxMaterials)) {
+  const sliced = raw.slice(0, limits.maxMaterials);
+  for (let packIndex = 0; packIndex < sliced.length; packIndex += 1) {
+    const item = sliced[packIndex];
     const pack = (item as { pack?: Record<string, unknown> })?.pack;
     if (!pack || typeof pack !== 'object') continue;
     const rawSections = Array.isArray(pack.sections) ? pack.sections : [];
+    const packSectionOrder = buildPackSectionRankMap(rawSections, materialOrderKey(pack, packIndex), preferredSectionOrder);
     const [sectionStart, sectionEnd] = resolveMaterialWindowRange(
       rawSections.length,
       limits.maxSections,
@@ -366,21 +412,21 @@ export function buildPromptFriendlyMaterials(
       title: normalizeString(section?.title),
     });
     let sections: PromptMaterialSection[];
-    if (coverageQuota && preferredSectionOrder && preferredSectionOrder.size) {
+    if (coverageQuota && packSectionOrder && packSectionOrder.size) {
       // 覆盖约束的语义重排（#119-3）：候选为全文（仅按 id 空间取配额锚），按名次选节。
       const pool = rawSections
         .map((section) => mapSection(section as Record<string, unknown>))
         .filter((section) => !!section.title);
-      sections = selectSectionsWithCoverageQuota(pool, limits.maxSections, [sectionStart, sectionEnd], preferredSectionOrder);
+      sections = selectSectionsWithCoverageQuota(pool, limits.maxSections, [sectionStart, sectionEnd], packSectionOrder);
     } else {
       sections = rawSections
         .slice(sectionStart, sectionEnd)
         .map((section: Record<string, unknown>) => mapSection(section))
         .filter((section) => !!section.title);
       // 窗口内语义重排（#119-2）：稳定排序，未命中名次的章节（未知 id）保持原位排后。
-      if (preferredSectionOrder && preferredSectionOrder.size && sections.length > 1) {
+      if (packSectionOrder && packSectionOrder.size && sections.length > 1) {
         const rankOf = (section: { id: string | null }): number => {
-          const rank = section.id ? preferredSectionOrder.get(section.id) : undefined;
+          const rank = section.id ? packSectionOrder.get(section.id) : undefined;
           return typeof rank === 'number' ? rank : Number.POSITIVE_INFINITY;
         };
         sections.sort((left, right) => rankOf(left) - rankOf(right));
@@ -441,16 +487,18 @@ export function resolvePromptMaterialPacks(container: unknown): unknown[] {
  * 收集资料包里全部章节的 `{id,title,summary}`（语义排序用；不含窗口裁剪）。
  * 与投影侧同一个 normalize 口径，避免 id 对不上导致排序整段失效。
  */
-export function collectMaterialSectionRefs(container: unknown): Array<{ id: string; title: string; summary: string }> {
-  const refs: Array<{ id: string; title: string; summary: string }> = [];
-  for (const item of resolvePromptMaterialPacks(container)) {
-    const pack = (item as { pack?: Record<string, unknown> })?.pack;
+export function collectMaterialSectionRefs(container: unknown): Array<{ id: string; key: string; title: string; summary: string }> {
+  const refs: Array<{ id: string; key: string; title: string; summary: string }> = [];
+  const packs = resolvePromptMaterialPacks(container);
+  for (let packIndex = 0; packIndex < packs.length; packIndex += 1) {
+    const pack = (packs[packIndex] as { pack?: Record<string, unknown> })?.pack;
     const sections = pack && Array.isArray(pack.sections) ? pack.sections : [];
+    const mKey = pack ? materialOrderKey(pack, packIndex) : `idx:${packIndex}`;
     for (const section of sections as Array<Record<string, unknown>>) {
       const id = normalizeString(section?.id);
       const title = normalizeString(section?.title);
       if (!id || !title) continue;
-      refs.push({ id, title, summary: normalizeString(section?.summary) || '' });
+      refs.push({ id, key: `${mKey}::${id}`, title, summary: normalizeString(section?.summary) || '' });
     }
   }
   return refs;

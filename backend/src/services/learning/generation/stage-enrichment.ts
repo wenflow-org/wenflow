@@ -47,7 +47,7 @@ import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
 import { buildAnchorGoalNote } from './school-anchor-goal';
 import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, extractExistingKcsFromTemplate, type KcAnnotation } from './kc-annotation';
 import { assembleStageDesignerChannels } from '../../field-dispatcher';
-import { extractPromptMaterials, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
+import { extractPromptMaterials, hasTopicPackScope, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
 import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import { auditStageMaterialCoverage } from './stage-material-coverage-audit';
@@ -255,6 +255,14 @@ export function applyPlanningMaterialScope(normalizedInput: unknown, template: u
   const input = normalizedInput as { resources?: { materials?: unknown[] } } | null | undefined;
   const materials = input?.resources?.materials;
   if (!Array.isArray(materials) || materials.length === 0) return;
+  // 2026-12-26：专题包可挂多达 12 份受控资料，而 path-planning 每阶段最多引 3 条 materialRefs；
+  // 按规划点名硬裁会把未在骨架期逐一点名的专题资料静默清掉，导致后续阶段与课堂缺料。
+  if (hasTopicPackScope(normalizedInput)) {
+    logger.info('[stage-enrichment] 专题包资料免按规划点名裁剪，保留全量受控资料池', {
+      count: materials.length,
+    });
+    return;
+  }
   const referenced = collectPlanningMaterialIds(template);
   const kept = materials.filter((item: unknown) => {
     const itemLike = item as { pack?: { materialId?: unknown } } | null | undefined;

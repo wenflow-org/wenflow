@@ -382,7 +382,9 @@ export function buildUploadedMaterialPacks(
   return packs;
 }
 
-/** 同 `buildUploadedMaterialPacks`，但走语义化口径（path 生成用这个）。 */
+const PACK_BUILD_CONCURRENCY = 4;
+
+/** 同 `buildUploadedMaterialPacks`，但走语义化口径（path 生成用这个；受控并发消除 12 份专题包串行冷启动）。 */
 export async function buildUploadedMaterialPacksAsync(
   userId: string,
   options: UploadedMaterialPackOptions = {}
@@ -391,15 +393,24 @@ export async function buildUploadedMaterialPacksAsync(
   if (!isUploadMaterialInjectionEnabled()) return [];
 
   const records = resolveUploadedRecords(userId, options);
-  const packs: MaterialPackResult[] = [];
-  for (const record of records) {
-    try {
-      const found = readMaterial(options.ownerKeyOf?.(record)?.trim() || userId, record.id);
-      if (!found) continue;
-      packs.push(await buildPackFromMaterialAsync(found.record, found.markdown));
-    } catch {
-      // 单份失败不影响其余
+  if (records.length === 0) return [];
+  const results: Array<MaterialPackResult | null> = new Array(records.length).fill(null);
+  let cursor = 0;
+  const workerCount = Math.min(PACK_BUILD_CONCURRENCY, records.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= records.length) break;
+      const record = records[idx];
+      try {
+        const found = readMaterial(options.ownerKeyOf?.(record)?.trim() || userId, record.id);
+        if (!found) continue;
+        results[idx] = await buildPackFromMaterialAsync(found.record, found.markdown);
+      } catch {
+        // 单份失败不影响其余
+      }
     }
-  }
-  return packs;
+  }));
+  return results.filter((pack): pack is MaterialPackResult => pack !== null);
 }

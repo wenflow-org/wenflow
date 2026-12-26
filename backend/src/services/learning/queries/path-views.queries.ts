@@ -51,7 +51,7 @@ import {
   resolvePersistedNormalizedInput,
   resolveTaskConcept,
 } from '../learning.helpers';
-import { extractPromptMaterials, PATH_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
+import { extractPromptMaterials, extractTopicPackId, PATH_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
 import { readRecord } from '../../materials/material-store';
 import { resolvePathKcStatus } from '../path-kc-status';
 import type { PathSceneFraming, PathStageTraceItem } from '../learning.types';
@@ -255,7 +255,8 @@ export async function getLearningPath(pathId: string) {
     const normalized = normalizePathHoursFromTasks(pathWithActualMinutes);
     const materials = attachMaterialChapterHeadings(
       extractPromptMaterials(pathMaterialsNormalizedInput, PATH_MATERIAL_LIMITS),
-      path.userId
+      path.userId,
+      extractTopicPackId(pathMaterialsNormalizedInput)
     );
 
     return {

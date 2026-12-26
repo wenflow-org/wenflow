@@ -10,6 +10,8 @@ export interface TopicPackListQuery {
   limit?: number;
   status?: string;
   keyword?: string;
+  /** 精确按 slug 查找（优先于模糊 keyword；用于主方向定位避免翻页漏检） */
+  slug?: string;
 }
 
 export interface TopicPackSyncMcpRequest {

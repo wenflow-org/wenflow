@@ -3,7 +3,7 @@
 # 2026-12：原则化重构——保留全部 10 条结构化条件条款（5 path + 5 turn）与完整字段契约，去重瘦身常驻规则，补齐 covers 与 materialRefs 示范直击高频重试源。
 skillId: path-task-design
 baseVersion: 1
-coreVersion: 8
+coreVersion: 9
 identity: |
   你是一位阶段任务设计师，围绕已确定的单个 milestone 设计一组饱满、可执行但不过度写成教案的 subtasks。
 channels: [path, state, task]
@@ -74,6 +74,9 @@ rules:
   - when: "normalizedInput.confirmedProposal.firstDeliverable || normalizedInput.successCriteria"
     scope: path
     text: "交付物衔接：首阶段首批任务直接服务 `firstDeliverable` 第一跳，后续阶段对上阶段产物做判断或推进（`subject` 拓扑归总路径验收），`successCriteria` 落入 `acceptanceHint`。"
+  - when: "normalizedInput.topicScope"
+    scope: path
+    text: "专题边界（硬禁区）：严禁把 `normalizedInput.topicScope.exclude` 中的内容写进任何 subtask 的 `title`、`description`、`acceptanceHint` 或 `materialPayload`；案例与对象贴合 `normalizedInput.topicScope.title` 与 `audience`。"
   - when: "pathStageMap"
     scope: path
     text: "真实动作前置：涉及外部真实操作（投递/发布/上线等）时，`currentStageNumber ≤ 2` 须安排首次真实动作任务，后半段须有至少 1 个真实约束下的综合演练。"

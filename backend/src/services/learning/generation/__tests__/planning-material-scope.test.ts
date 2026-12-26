@@ -44,4 +44,20 @@ describe('资料按 path-planning 引用收口', () => {
     applyPlanningMaterialScope(normalizedInput, { suggestedMilestones: [] });
     expect(normalizedInput.resources.materials).toBeUndefined();
   });
+
+  it('2026-12-26：专题包受控资料池免按规划点名硬裁（12 份专题资料全量保留给任务设计）', () => {
+    const normalizedInput = {
+      topicPackId: 'pack-12',
+      resources: {
+        materials: [material('tp-1'), material('tp-2'), material('tp-3'), material('tp-4')],
+      },
+    };
+    const template = {
+      suggestedMilestones: [
+        { stage: 1, materialRefs: [{ materialId: 'tp-1', sectionId: 's-1' }] },
+      ],
+    };
+    applyPlanningMaterialScope(normalizedInput, template);
+    expect(normalizedInput.resources.materials.map((m) => m.pack.materialId)).toEqual(['tp-1', 'tp-2', 'tp-3', 'tp-4']);
+  });
 });

@@ -433,8 +433,8 @@
               <button
                 type="button"
                 class="mk-btn mk-btn--sm mk-btn--primary"
-                :disabled="validationStarting || detail.materialCount === 0"
-                :title="detail.materialCount === 0 ? '先加资料再验课' : '挑两个画像跑一遍目标澄清与路径生成'"
+                :disabled="validationStarting || detail.materialCount === 0 || detail.status === 'archived'"
+                :title="detail.status === 'archived' ? '已下线方向不可验课，请先回到草稿' : detail.materialCount === 0 ? '先加资料再验课' : '挑两个画像跑一遍目标澄清与路径生成'"
                 @click="startValidation"
               >{{ validationStarting ? '启动中…' : validationRun?.status === 'running' ? '重新验课' : '一键验课' }}</button>
             </span>
@@ -1215,7 +1215,7 @@ async function resolveMainDirection() {
     return
   }
   try {
-    const res = await adminTopicPacksApi.list({ page: 1, limit: 20, keyword: slug })
+    const res = await adminTopicPacksApi.list({ page: 1, limit: 1, slug })
     const payload = res?.data?.data || res?.data || {}
     const hit = (Array.isArray(payload.items) ? payload.items : []).find((row: PackRow) => row.slug === slug) as PackRow | undefined
     if (!hit) {

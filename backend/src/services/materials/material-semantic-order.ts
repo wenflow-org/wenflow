@@ -15,6 +15,8 @@ import { cosineSimilarity, embedTexts } from '../embedding';
 
 export interface SectionRef {
   id: string;
+  /** 跨资料唯一键（`${materialKey}::${id}`）；缺省时按裸 id 回退兼容旧调用方 */
+  key?: string;
   title: string;
   summary: string;
 }
@@ -82,6 +84,15 @@ export async function buildSectionSemanticOrder(
 
   const order = rankSectionIndexes(queryVector, vectors.slice(1));
   const rankById = new Map<string, number>();
-  order.forEach((sectionIndex, rank) => rankById.set(usable[sectionIndex].id, rank));
+  order.forEach((sectionIndex, rank) => {
+    const section = usable[sectionIndex];
+    if (section.key && !rankById.has(section.key)) {
+      rankById.set(section.key, rank);
+    }
+    // 裸 id 仅保留首次（最高相关）名次，避免多资料同号 s-1 被低相关文档覆写
+    if (!rankById.has(section.id)) {
+      rankById.set(section.id, rank);
+    }
+  });
   return rankById;
 }

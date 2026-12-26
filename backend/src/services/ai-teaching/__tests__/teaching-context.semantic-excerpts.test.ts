@@ -153,4 +153,69 @@ describe('resolveActiveTaskMaterialExcerpts 语义兜底', () => {
     // 语义层内部已 fail-open 返回 []，故公式侧仍旧窗口
     expect(excerpts![0].anchor).toBe('none');
   });
+
+  it('2026-12-26：专题包路径引用从 topic-<packId> 跨目录读原文，不再恒为 null', async () => {
+    const topicMatId = 'cccccccc-bbbb-cccc-dddd-eeeeeeeeeeee';
+    readMock.mockImplementation((owner: string, id: string) => {
+      if (owner === 'topic-pack-42' && id === topicMatId) {
+        return {
+          record: { ...makeRecord(), id: topicMatId, userId: 'topic-pack-42', name: '专题手册.md' },
+          markdown: '# 核心边界\n专题包原文内容：这是必须遵守的核心判别口径。',
+        };
+      }
+      return null;
+    });
+    const topicTemplate = JSON.stringify({
+      sceneFraming: {
+        normalizedInput: {
+          version: '1.0',
+          topicPackId: 'pack-42',
+          resources: { materials: [{ pack: { materialId: topicMatId } }] },
+        },
+      },
+      materialRefs: {
+        byTask: { [TASK_ID]: [{ materialId: topicMatId, sectionTitle: '核心边界', quote: '核心判别口径' }] },
+      },
+    });
+    const excerpts = await resolveActiveTaskMaterialExcerpts({
+      aiPromptTemplate: topicTemplate,
+      taskId: TASK_ID,
+      userId: 'user_probe',
+      query: '核心边界',
+    });
+    expect(excerpts).toHaveLength(1);
+    expect(excerpts![0]).toMatchObject({
+      materialId: topicMatId,
+      materialName: '专题手册.md',
+      anchor: 'title',
+    });
+    expect(excerpts![0].excerpt).toContain('核心判别口径');
+  });
+
+  it('2026-12-26：显式零资料路径（resources.materials=[]）绝不跨库召回旧文件；低分候选被阈值过滤', async () => {
+    const zeroTemplate = JSON.stringify({
+      sceneFraming: { normalizedInput: { version: '1.0', resources: { materials: [] } } },
+      materialRefs: { byTask: { [TASK_ID]: [] } },
+    });
+    const zeroExcerpts = await resolveActiveTaskMaterialExcerpts({
+      aiPromptTemplate: zeroTemplate,
+      taskId: TASK_ID,
+      userId: 'user_probe',
+      query: '健康领域',
+    });
+    expect(zeroExcerpts).toBeNull();
+    expect(recallMock).not.toHaveBeenCalled();
+
+    // 低分噪声命中（rerankScore<0.25 或 cosine<0.35）被阈值挡掉
+    recallMock.mockResolvedValue([
+      { materialId: MATERIAL_ID, materialName: '旧账单.pdf', chunkId: 'c-9', title: '# 财务', text: '无关旧资料', score: 0.22, rerankScore: 0.08 },
+    ]);
+    const filtered = await resolveActiveTaskMaterialExcerpts({
+      aiPromptTemplate: template([]),
+      taskId: TASK_ID,
+      userId: 'user_probe',
+      query: '健康领域',
+    });
+    expect(filtered).toBeNull();
+  });
 });

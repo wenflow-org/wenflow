@@ -59,6 +59,9 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'collectedData.latestMessage',
     'collectedData.understanding',
     'collectedData.confirmedProposal',
+    // 开放专题包边界（2026-12-26）：goal-conversation.service 在发起会话时把 topicScope 快照写入
+    // collectedData.topicScope，goal-conversation 提示词据此遵守 exclude 硬边界。
+    'collectedData.topicScope',
   ],
   'path-agent': [
     'normalizedInput',

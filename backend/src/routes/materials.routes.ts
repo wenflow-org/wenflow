@@ -19,6 +19,7 @@ import {
 import { extractSectionWindow } from '../services/materials/material-sections';
 import { getMaterialUsageMap } from '../services/materials/material-usage.service';
 import { isMaterialSemanticEnabled, recallMaterialChunks } from '../services/materials/material-semantic.service';
+import { resolveTopicPackMaterialForLearner } from '../services/topic-pack/topic-pack.service';
 import {
   AppError,
   BadRequestError,
@@ -203,15 +204,20 @@ router.get('/recall', async (req: Request, res: Response, next: NextFunction) =>
 });
 
 /** 按章节取回资料原文窗口（前端引用定位；与课堂取回共用 extractSectionWindow 语义）。 */
-router.get('/:id/section', (req: Request, res: Response, next: NextFunction) => {
+router.get('/:id/section', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireUserId(req);
+    const id = String(req.params.id || '');
     const title = String((req.query.title as string) || '').trim();
     const quote = String((req.query.quote as string) || '').trim();
     if (!title && !quote) {
       throw new BadRequestError('缺少章节标题或引文定位参数');
     }
-    const found = readMaterial(userId, String(req.params.id || ''));
+    let found = readMaterial(userId, id);
+    if (!found) {
+      const topicMatch = await resolveTopicPackMaterialForLearner(userId, id);
+      if (topicMatch) found = readMaterial(topicMatch.ownerKey, id);
+    }
     if (!found) throw new NotFoundError('资料不存在');
     const window = extractSectionWindow(found.markdown, { sectionTitle: title, quote });
     return res.json({
@@ -234,10 +240,15 @@ router.get('/:id/section', (req: Request, res: Response, next: NextFunction) => 
 });
 
 /** 读取单份资料正文（供前端预览与后续「资料→路径」消费）。 */
-router.get('/:id', (req: Request, res: Response, next: NextFunction) => {
+router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireUserId(req);
-    const found = readMaterial(userId, String(req.params.id || ''));
+    const id = String(req.params.id || '');
+    let found = readMaterial(userId, id);
+    if (!found) {
+      const topicMatch = await resolveTopicPackMaterialForLearner(userId, id);
+      if (topicMatch) found = readMaterial(topicMatch.ownerKey, id);
+    }
     if (!found) throw new NotFoundError('资料不存在');
     return res.json({ success: true, data: { ...found.record, markdown: found.markdown } });
   } catch (error) {

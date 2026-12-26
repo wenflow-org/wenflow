@@ -91,6 +91,7 @@ const CONTEXT_RICH = {
   taskMaterialPayload: '甲每小时 6 千米，乙每小时 4 千米，相距 10 千米，同向出发。',
   schoolAnchor: { background: '使用人教版教材，期末闭卷', baselineEvidence: '会解一元一次方程' },
   lastLessonRecap: { summary: '上节学了相遇问题', unresolvedPoints: ['速度和与速度差'], relation: 'prev-milestone' },
+  topicScope: { title: '行为经济学机制', audience: '产品与用研人员', exclude: ['股票实操'] },
   materials: [{ title: '行程问题专题.pdf', source: 'upload' }],
   priorLearningContext: { adjacent: { unresolvedPoints: [] }, sameTask: null, priorMilestoneMastery: [] },
   learnerInsights: [{ type: 'pacing', claim: '示例之后更顺', action: '先给例子再提问' }],

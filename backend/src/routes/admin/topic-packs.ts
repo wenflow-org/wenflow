@@ -179,6 +179,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
       limit: req.query.limit,
       status: req.query.status,
       keyword: req.query.keyword,
+      slug: req.query.slug,
     });
     res.json({ success: true, data });
   } catch (error) {

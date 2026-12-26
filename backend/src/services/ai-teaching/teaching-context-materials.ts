@@ -2,7 +2,8 @@
  * 教学上下文 · 策略指引 / 学校锚 / 资料投影与原文窗口（2026-10-24 架构优化批 1 迁出，逐字未改）。
  */
 import { getSceneFramingNormalizedInput, resolveNormalizedInputSnapshot, resolvePersistedNormalizedInput } from '../learning/learning.helpers';
-import { extractPromptMaterials, TEACHING_MATERIAL_LIMITS, type PromptMaterial } from '../materials/material-prompt-projection';
+import { extractPromptMaterials, extractTopicPackId, resolvePromptMaterialPacks, TEACHING_MATERIAL_LIMITS, type PromptMaterial } from '../materials/material-prompt-projection';
+import { topicOwnerKey } from '../topic-pack/topic-pack.contract';
 import { extractSectionWindow, type ActiveTaskMaterialExcerpt } from '../materials/material-sections';
 import { isMaterialSemanticEnabled, recallMaterialChunks } from '../materials/material-semantic.service';
 import { findWebRecordBySourceUrl } from '../materials/material-web-ingest.service';
@@ -147,6 +148,31 @@ export function resolvePathTopologyForTeaching(
  * 数据位置：`sceneFraming.normalizedInput.resources.materials`（优先），回退持久化快照。
  * 无资料 → null（提示词里不出现该键，课堂行为与原先完全一致）。
  */
+export interface TeachingTopicScope {
+  title: string;
+  audience: string | null;
+  exclude: string[];
+}
+
+/** 从路径模板解析专题包边界声明（供课堂遵守 exclude 硬边界；无专题包返回 null）。 */
+export function resolveTopicScopeForTeaching(aiPromptTemplate: string | null | undefined): TeachingTopicScope | null {
+  const parsed = parsePathPromptTemplate(aiPromptTemplate || null);
+  if (!parsed) return null;
+  const candidate = getSceneFramingNormalizedInput(parsed.sceneFraming)
+    || resolveNormalizedInputSnapshot(parsed)
+    || resolvePersistedNormalizedInput(parsed);
+  const rawScope = (candidate as { topicScope?: unknown } | null | undefined)?.topicScope;
+  if (!rawScope || typeof rawScope !== 'object') return null;
+  const record = rawScope as Record<string, unknown>;
+  const title = typeof record.title === 'string' && record.title.trim() ? record.title.trim() : '';
+  const audience = typeof record.audience === 'string' && record.audience.trim() ? record.audience.trim() : null;
+  const exclude = Array.isArray(record.exclude)
+    ? record.exclude.map((item) => String(item ?? '').trim()).filter(Boolean).slice(0, 20)
+    : [];
+  if (!title && exclude.length === 0) return null;
+  return { title, audience, exclude };
+}
+
 export function resolvePathMaterialsForTeaching(aiPromptTemplate: string | null | undefined): PromptMaterial[] | null {
   const parsed = parsePathPromptTemplate(aiPromptTemplate || null);
   if (!parsed) return null;
@@ -234,6 +260,34 @@ export function buildPlannedMisconceptionRows(
   }));
 }
 
+const SEMANTIC_EXCERPT_MIN_RERANK = 0.25;
+const SEMANTIC_EXCERPT_MIN_COSINE = 0.35;
+
+function readMaterialAcrossOwners(userId: string, topicOwner: string | null, materialId: string) {
+  return readMaterial(userId, materialId) ?? (topicOwner ? readMaterial(topicOwner, materialId) : null);
+}
+
+function resolvePathBoundMaterials(parsed: Record<string, unknown> | null): {
+  explicitEmpty: boolean;
+  materialIds: string[];
+} {
+  if (!parsed) return { explicitEmpty: false, materialIds: [] };
+  const candidate = (parsed.sceneFraming as { normalizedInput?: unknown } | undefined)?.normalizedInput
+    ?? parsed.normalizedInput
+    ?? null;
+  const resources = (candidate as { resources?: { materials?: unknown } } | null | undefined)?.resources;
+  if (resources && Array.isArray(resources.materials)) {
+    const ids = resolvePromptMaterialPacks(candidate)
+      .map((item) => {
+        const id = (item as { pack?: { materialId?: unknown } } | null | undefined)?.pack?.materialId;
+        return typeof id === 'string' && id.trim() ? id.trim() : '';
+      })
+      .filter(Boolean);
+    return { explicitEmpty: resources.materials.length === 0, materialIds: [...new Set(ids)] };
+  }
+  return { explicitEmpty: false, materialIds: [] };
+}
+
 export async function resolveActiveTaskMaterialExcerpts(params: {
   aiPromptTemplate: string | null | undefined;
   taskId: string;
@@ -247,6 +301,8 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
   const maxCharsPerExcerpt = params.maxCharsPerExcerpt ?? 4000;
   try {
     const parsed = parsePathPromptTemplate(params.aiPromptTemplate || null);
+    const topicPackId = extractTopicPackId(parsed);
+    const topicOwner = topicPackId ? topicOwnerKey(topicPackId) : null;
     const byTask = parsed?.materialRefs && typeof parsed.materialRefs === 'object'
       ? (parsed.materialRefs as Record<string, unknown>).byTask
       : null;
@@ -255,10 +311,15 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
       : [];
     const refs: unknown[] = Array.isArray(refsValue) ? refsValue : [];
 
-    // 无任何结构化引用：交给语义召回兜底（仅当启用 + 有查询词），否则维持旧行为返回 null
+    // 无任何结构化引用：交给语义召回兜底（2026-12-26：显式零资料路径不再全库串味；
+    // 路径已绑定资料时仅在路径资料集内召回，且一律过相关性最低阈值）。
     if (!Array.isArray(refs) || refs.length === 0) {
+      const bound = resolvePathBoundMaterials(parsed as Record<string, unknown> | null);
+      if (bound.explicitEmpty) return null;
       return await resolveSemanticExcerpts({
         userId: params.userId,
+        topicOwner,
+        allowedMaterialIds: bound.materialIds.length > 0 ? bound.materialIds : undefined,
         query: params.query,
         maxExcerpts,
         maxCharsPerExcerpt,
@@ -283,7 +344,7 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
       }
       if (!materialId || seenMaterials.has(materialId)) continue;
       seenMaterials.add(materialId);
-      const found = readMaterial(params.userId, materialId);
+      const found = readMaterialAcrossOwners(params.userId, topicOwner, materialId);
       if (!found) continue;
       let window = extractSectionWindow(
         found.markdown,
@@ -295,7 +356,7 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
       if (window.anchor === 'none' && params.query && isMaterialSemanticEnabled()) {
         try {
           const semantic = await recallMaterialChunks({
-            userId: params.userId,
+            userId: found.record.userId || params.userId,
             query: params.query,
             materialIds: [materialId],
             topK: 1,
@@ -348,25 +409,44 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
  */
 async function resolveSemanticExcerpts(params: {
   userId: string;
+  topicOwner?: string | null;
+  allowedMaterialIds?: string[];
   query?: string | null;
   maxExcerpts: number;
   maxCharsPerExcerpt: number;
 }): Promise<ActiveTaskMaterialExcerpt[] | null> {
   const query = String(params.query || '').trim();
   if (!query || !isMaterialSemanticEnabled()) return null;
-  const hits = await recallMaterialChunks({
-    userId: params.userId,
+  const topK = params.maxExcerpts * 2;
+  const owners = params.topicOwner && params.topicOwner !== params.userId
+    ? [params.userId, params.topicOwner]
+    : [params.userId];
+  const hitBatches = await Promise.all(owners.map((owner) => recallMaterialChunks({
+    userId: owner,
     query,
-    topK: params.maxExcerpts * 2,
+    ...(params.allowedMaterialIds?.length ? { materialIds: params.allowedMaterialIds } : {}),
+    topK,
     // 跨资料候选池较大（≤8 份资料 × 若干块），精排在此有实质增益：
     // 真机抽样 40 份长文档自检，余弦 top3 命中 108/111 → rerank top3 命中 111/111（2026-10-16）
     rerank: true,
+  })));
+  const rawHits = hitBatches.flat().sort((left, right) => {
+    const lr = typeof left.rerankScore === 'number' ? left.rerankScore : left.score;
+    const rr = typeof right.rerankScore === 'number' ? right.rerankScore : right.score;
+    return rr - lr;
   });
+  const hits = rawHits.filter((hit) => (
+    typeof hit.rerankScore === 'number'
+      ? hit.rerankScore >= SEMANTIC_EXCERPT_MIN_RERANK
+      : hit.score >= SEMANTIC_EXCERPT_MIN_COSINE
+  ));
   // 可观测性（2026-10-21 research 分支补分数/章节）：只记 hits 条数无法校准语义兜底
-  // 的 0.01 工作点，因此把候选块的余弦分/重排分/章节标题一起留痕。
+  // 的工作点，因此把候选块的余弦分/重排分/章节标题一起留痕。
   logger.info('[teaching-context] 跨资料语义兜底', {
     userId: params.userId,
+    rawHits: rawHits.length,
     hits: hits.length,
+    scoped: Boolean(params.allowedMaterialIds?.length),
     candidates: hits.map((hit) => ({
       materialId: hit.materialId,
       chunkId: hit.chunkId,

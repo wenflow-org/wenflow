@@ -41,6 +41,7 @@ import {
 } from '../learning.helpers';
 import { extractPromptMaterials, PATH_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
 import { readRecord } from '../../materials/material-store';
+import { topicOwnerKey } from '../../topic-pack/topic-pack.contract';
 import { resolvePathKcStatus } from '../path-kc-status';
 import type { PathSceneFraming, PathStageTraceItem } from '../learning.types';
 
@@ -97,15 +98,17 @@ type PathViewWithActualMinutes<T extends PathViewPath> = Omit<T, 'milestones'> &
  *  这里按 materialId 回填资料库原始锚点标题，前端用共享清洗函数去重/滤英文后计数。 */
 export function attachMaterialChapterHeadings<T extends { materialId?: string | null }>(
   materials: T[] | null,
-  userId: string | null | undefined
+  userId: string | null | undefined,
+  topicPackId?: string | null
 ): Array<T & { chapterHeadings?: string[] }> | null {
   if (!materials) return materials;
   const owner = String(userId || '');
-  if (!owner) return materials;
+  const topicOwner = topicPackId && String(topicPackId).trim() ? topicOwnerKey(String(topicPackId).trim()) : null;
+  if (!owner && !topicOwner) return materials;
   return materials.map((material) => {
     const id = typeof material?.materialId === 'string' ? material.materialId : '';
     if (!id) return material;
-    const record = readRecord(owner, id);
+    const record = (owner ? readRecord(owner, id) : null) || (topicOwner ? readRecord(topicOwner, id) : null);
     if (!record) return material;
     const chapterHeadings = (record.anchors || [])
       .map((anchor) => String(anchor?.heading || '').trim())

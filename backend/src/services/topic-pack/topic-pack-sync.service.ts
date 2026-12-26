@@ -20,6 +20,7 @@ import {
   purgeOwnerMaterials,
   type MaterialRecord,
 } from '../materials/material-store';
+import { warmMaterialVectorIndex } from '../materials/material-semantic.service';
 import { mcpGateway } from '../../core/mcp/McpGateway';import {
   TOPIC_PACK_MATERIAL_LIMIT,
   emptySyncResult,
@@ -39,12 +40,13 @@ import {
 } from './topic-pack.repo';
 import { TopicPackError } from './topic-pack.service';
 
-/** 允许挂载的本地目录白名单（逗号分隔绝对路径）。未配置 ⇒ 本地目录源 fail-closed 禁用。 */
-export function resolveAllowedLocalRoots(): string[] {
+/** 允许挂载的本地目录白名单（支持逗号/换行/平台 path.delimiter，Linux 下兼容 `:`）。未配置 ⇒ 本地目录源 fail-closed 禁用。 */
+export function resolveAllowedLocalRoots(delimiter: string = path.delimiter): string[] {
   const raw = String(process.env.TOPIC_PACK_ALLOWED_ROOTS || '').trim();
   if (!raw) return [];
+  const pattern = delimiter === ':' ? /[,;:\n]/ : /[,;\n]/;
   return raw
-    .split(/[,;\n]/)
+    .split(pattern)
     .map((item) => item.trim())
     .filter(Boolean);
 }
@@ -100,11 +102,15 @@ interface WriteMaterialInput {
   sizeBytes: number;
 }
 
-/** 写正文 + 索引；已存在则覆盖正文、更新索引（幂等）。 */
+/** 写正文 + 索引；已存在则覆盖正文、更新索引（幂等）。
+ *  2026-12-26：正文哈希未变时保留既有 brief/quality/fitScores（避免重传/重扫毁掉摘要缓存）；
+ *  新增或正文变化时后台触发向量预热，消除首名学习者 12 份资料冷启动卡顿。 */
 async function writeOne(input: WriteMaterialInput, ordinal: number): Promise<'added' | 'updated'> {
   const owner = topicOwnerKey(input.packId);
   const contentHash = hashText(input.markdown);
   const existing = await findPackMaterialRow(input.packId, input.materialId);
+  const prevRecord = readRecord(owner, input.materialId);
+  const unchangedBody = Boolean(prevRecord && prevRecord.contentHash && prevRecord.contentHash === contentHash);
   const record: MaterialRecord = {
     id: input.materialId,
     userId: owner,
@@ -116,12 +122,19 @@ async function writeOne(input: WriteMaterialInput, ordinal: number): Promise<'ad
     structure: input.structure,
     anchors: input.anchors,
     warnings: input.warnings,
-    createdAt: new Date().toISOString(),
+    createdAt: prevRecord?.createdAt || new Date().toISOString(),
     contentHash,
     origin: 'upload',
     sourceUrl: input.sourceRef,
+    ...(unchangedBody && prevRecord?.brief ? { brief: prevRecord.brief } : {}),
+    ...(unchangedBody && prevRecord?.briefGeneratedAt ? { briefGeneratedAt: prevRecord.briefGeneratedAt } : {}),
+    ...(unchangedBody && prevRecord?.quality ? { quality: prevRecord.quality } : {}),
+    ...(unchangedBody && prevRecord?.fitScores ? { fitScores: prevRecord.fitScores } : {}),
   };
   writeMaterial(record, input.markdown);
+  if (!unchangedBody) {
+    warmMaterialVectorIndex(record, input.markdown);
+  }
   await upsertPackMaterialRow(input.packId, {
     packId: input.packId,
     materialId: input.materialId,

@@ -21,9 +21,11 @@ import {
   countTopicPacks,
   createTopicPack as createTopicPackRow,
   deleteTopicPack as deleteTopicPackRow,
+  findPackIdsByMaterialId,
   findTopicPackById,
   findTopicPackBySlug,
   getTopicPackStats,
+  hasUserGoalConversationForPack,
   listPackMaterialRows,
   listTopicPacks,
   updateTopicPack as updateTopicPackRow,
@@ -59,6 +61,7 @@ export interface TopicPackListQuery {
   limit?: unknown;
   status?: unknown;
   keyword?: unknown;
+  slug?: unknown;
 }
 
 function toSummary(
@@ -102,18 +105,21 @@ export async function listTopicPacksForAdmin(query: TopicPackListQuery) {
   const status = typeof query.status === 'string' && query.status.trim() ? query.status.trim() : undefined;
   if (status && !isTopicStatus(status)) throw new TopicPackError('状态参数非法');
   const keyword = typeof query.keyword === 'string' ? query.keyword.trim() : '';
+  const exactSlug = normalizeSlug(query.slug);
 
   const where = {
     ...(status ? { status } : {}),
-    ...(keyword
-      ? {
-          OR: [
-            { title: { contains: keyword } },
-            { slug: { contains: keyword } },
-            { summary: { contains: keyword } },
-          ],
-        }
-      : {}),
+    ...(exactSlug
+      ? { slug: exactSlug }
+      : keyword
+        ? {
+            OR: [
+              { title: { contains: keyword } },
+              { slug: { contains: keyword } },
+              { summary: { contains: keyword } },
+            ],
+          }
+        : {}),
   };
 
   const [rows, total] = await Promise.all([
@@ -372,6 +378,32 @@ export async function buildTopicScopeDeclaration(packId: string): Promise<TopicS
 export async function resolveTopicPackMaterialIds(packId: string): Promise<string[]> {
   const rows = await listPackMaterialRows(packId);
   return rows.map((row) => row.materialId).filter(Boolean);
+}
+
+/**
+ * 学习者查看引用原文时的跨目录授权解析（2026-12-26）：
+ * 专题包资料落在 `topic-<packId>/` 而非 `<userId>/`；仅当专题包已开放，或该学习者已有绑定到
+ * 该包的会话记录时，才允许回退读取其专题目录（拒绝未授权读取草稿/私密包）。
+ */
+export async function resolveTopicPackMaterialForLearner(
+  userId: string,
+  materialId: string
+): Promise<{ packId: string; ownerKey: string } | null> {
+  const id = String(materialId || '').trim();
+  const uid = String(userId || '').trim();
+  if (!id || !uid) return null;
+  const packIds = await findPackIdsByMaterialId(id);
+  for (const packId of packIds) {
+    const pack = await findTopicPackById(packId);
+    if (!pack) continue;
+    if (isEntryOpen(pack)) {
+      return { packId: pack.id, ownerKey: topicOwnerKey(pack.id) };
+    }
+    if (await hasUserGoalConversationForPack(uid, pack.id)) {
+      return { packId: pack.id, ownerKey: topicOwnerKey(pack.id) };
+    }
+  }
+  return null;
 }
 
 /**
