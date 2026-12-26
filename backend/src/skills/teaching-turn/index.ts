@@ -79,6 +79,7 @@ import {
   ALLOWED_KNOWLEDGE_STATUSES,
   ALLOWED_LOAD_BASIS,
   KNOWLEDGE_SUBFIELD_KEYS,
+  SOFT_MISSING_REPLY_SENTINEL,
   normalizeKcId,
   normalizeConceptName,
   resolveKnowledgeBlock,
@@ -529,7 +530,7 @@ export function validateTeachingTurnOutput(parsed: unknown, input: TeachingTurnI
   // 下一句「明白了…」直接被吞，重发才接上）。与 #252「无板指代」同一条纪律——宁可降级也要
   // 保住学员输入：先带「必须包含 reply」指令重试；最后一次仍缺就按 normalizeOutput 的中性
   // 兜底句继续（回合照常提交，下一轮可正常接话），并留遥测。
-  if (typeof output.reply !== 'string' || !output.reply.trim()) {
+  if (typeof output.reply !== 'string' || !output.reply.trim() || output.reply.trim() === SOFT_MISSING_REPLY_SENTINEL) {
     return { valid: false, failureReason: 'TEACHING_TURN_REPLY_MISSING' };
   }
 
@@ -840,11 +841,26 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   // JSON 顶层 reply 已在首位：实时流式透传正文，不等待 analysis/knowledge/control 全部吐完
   streamJsonField: 'reply',
   normalizeOutput: (parsed, input) => normalizeOutput(parsed as unknown as Record<string, unknown>, input),
-  // Q9 契约漂移容错：core fields 契约校验前把平铺的 knowledge 子字段收敛回 knowledge 对象，
-  // 不改变最终业务形态（最终形态仍由 normalizeOutput 决定）。
-  coerceParsedForContract: (parsed) => (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? { ...parsed, knowledge: resolveKnowledgeBlock(parsed as unknown as Record<string, unknown>) }
-    : parsed),
+  // Q9 契约漂移容错 + reply 软降级桥接：
+  // 1) 把平铺的 knowledge 子字段收敛回 knowledge 对象；
+  // 2) 当其余结构块已齐备但 reply 缺失/空白时注入内部哨兵，避免 fields 契约校验在
+  //    softValidateParsedOutput 之前硬失败熔断（softValidateParsedOutput 会识别哨兵并重试一次，
+  //    最后一次仍缺则由 normalizeOutput 替换为中性兜底句）。
+  coerceParsedForContract: (parsed) => {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
+    const record = parsed as Record<string, unknown>;
+    const coerced: Record<string, unknown> = {
+      ...record,
+      knowledge: resolveKnowledgeBlock(record),
+    };
+    const replyText = typeof record.reply === 'string' ? record.reply.trim() : '';
+    const hasCoreBlocks = !!record.analysis && typeof record.analysis === 'object'
+      && !!record.control && typeof record.control === 'object';
+    if (!replyText && hasCoreBlocks) {
+      coerced.reply = SOFT_MISSING_REPLY_SENTINEL;
+    }
+    return coerced;
+  },
   // #252：无板指代（TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD）从硬失败降为**软**失败。
   // 硬失败时两次改写都救不回来就整轮 throw → 接口 500，而引擎只在成功路径提交回合状态，
   // 学生这一轮输入随之丢失（实测：三连回合里两个回合 attempt2 改写成功、最后一个回合两次
@@ -961,8 +977,6 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
       + (failureReason === 'TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD'
         ? `\n4) 你的 reply 引用了不存在的板书/图（如「左边那栏」「右边第 N 条」「如图」），但本轮没有任何板书，学生屏幕上找不到所指内容。把想引用的两栏/条目内容**直接写成正文文字**（Markdown 列表），并用文字把方位关系说清楚；本轮不要输出 figure/diagram——它会因为无板书而被丢弃。`
         : '')
-      // #163：此前该失败原因不在重试文案里，模型无信号可改，两轮同类失败即整轮丢弃
-      // （teaching-turn-engine 直接 throw，本轮消息不落库）。仅在命中该原因时附加，避免每轮灌无关约束。
       + (failureReason === 'TEACHING_TURN_REPLY_COMPLETION_MISMATCH'
         ? `\n4) reply 里不得出现**整节课/本任务整体**的收束结论或推进指令：只有当 control.isCompletionCandidate=true 时，`
           + `才允许写「本节/本任务已完成」「已满足要求」这类整体结论，或「进入下一环节/下一个任务」这类推进语；`

@@ -679,6 +679,14 @@ const sessionWrapupPromptSpec: PromptCallSpec<SessionWrapupInput, Record<string,
     skillId: 'teaching-wrapup',
   },
   buildUserPayload: (input) => buildWrapupUserPrompt(input, 'primary'),
+  coerceParsedForContract: (parsed) => {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
+    const record = parsed as Record<string, unknown>;
+    return {
+      ...record,
+      ...(record.summary !== undefined ? { summary: normalizeSummaryConstants(record.summary) } : {}),
+    };
+  },
   normalizeOutput: (parsed) => (parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null),
   validateParsedOutput: (parsed, input) => validateSessionWrapupParsedOutput(parsed, input),
   mapEnvelope: (output, _input, runtimeContract) => adaptToRuntimeEnvelope({
@@ -863,15 +871,20 @@ export class SessionWrapupAgent {
         evaluation,
         summarySource: isSummary(parsedSummary) ? 'model' : 'fallback',
         evaluationSource,
-        runtimeEnvelope: promptResult.runtimeEnvelope || adaptToRuntimeEnvelope({
-          contract: SESSION_WRAPUP_FALLBACK_RUNTIME_CONTRACT,
-          artifact: { summary, evaluation },
-          phase: 'wrapup-generated',
-          status: evaluationSource === 'unavailable' ? 'partial' : 'succeeded',
-          isTerminal: false,
-          nextAction: 'finalize-session',
-          nextState: { stage: 'wrapup-generated', summarySource: isSummary(parsedSummary) ? 'model' : 'fallback', evaluationSource },
-        }),
+        runtimeEnvelope: promptResult.runtimeEnvelope
+          ? {
+              ...promptResult.runtimeEnvelope,
+              artifact: { summary, evaluation },
+            }
+          : adaptToRuntimeEnvelope({
+              contract: SESSION_WRAPUP_FALLBACK_RUNTIME_CONTRACT,
+              artifact: { summary, evaluation },
+              phase: 'wrapup-generated',
+              status: evaluationSource === 'unavailable' ? 'partial' : 'succeeded',
+              isTerminal: false,
+              nextAction: 'finalize-session',
+              nextState: { stage: 'wrapup-generated', summarySource: isSummary(parsedSummary) ? 'model' : 'fallback', evaluationSource },
+            }),
       };
 
       return result;

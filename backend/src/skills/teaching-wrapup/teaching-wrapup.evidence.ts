@@ -525,9 +525,63 @@ function nonEmptyText(value: unknown): string | null {
 }
 
 function stringItems(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
-    : [];
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === 'string') return item.trim();
+      if (item && typeof item === 'object') {
+        const rec = item as Record<string, unknown>;
+        const candidate = rec.text ?? rec.action ?? rec.content ?? rec.title ?? rec.point;
+        if (typeof candidate === 'string') return candidate.trim();
+      }
+      return '';
+    })
+    .filter(Boolean);
+}
+
+function normalizeKnowledgeItemsForSummary(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    const rec = item as Record<string, unknown>;
+    const rawProgress = rec.progress;
+    const progress = typeof rawProgress === 'number' && !Number.isNaN(rawProgress)
+      ? rawProgress
+      : (typeof rawProgress === 'string' && rawProgress.trim() !== '' && !Number.isNaN(Number(rawProgress))
+          ? Number(rawProgress)
+          : rawProgress);
+    const evidence = typeof rec.evidence === 'string' ? rec.evidence : (rec.evidence == null ? '' : String(rec.evidence));
+    return { ...rec, progress, evidence };
+  });
+}
+
+function normalizeEvaluationHighlights(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const rec = value as Record<string, unknown>;
+  const hasStrengths = rec.strengths !== undefined;
+  const hasImprovements = rec.improvements !== undefined;
+  if (!hasStrengths && !hasImprovements) return value;
+  return {
+    ...rec,
+    strengths: hasStrengths ? stringItems(rec.strengths) : [],
+    improvements: hasImprovements ? stringItems(rec.improvements) : [],
+  };
+}
+
+function normalizeMetricInterpretation(value: unknown): unknown {
+  if (typeof value === 'string' && value.trim()) {
+    return { session: value.trim(), longTerm: '' };
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const rec = value as Record<string, unknown>;
+  if (typeof rec.session === 'string' && rec.longTerm === undefined) {
+    return { ...rec, longTerm: '' };
+  }
+  return value;
 }
 
 function formatActionPlan(value: unknown): string {
@@ -558,12 +612,22 @@ function formatEvaluationHighlights(value: unknown): string {
 export function normalizeSummaryConstants(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
+  const knowledgeItems = normalizeKnowledgeItemsForSummary(record.knowledgeItems);
+  const keyTakeaways = record.keyTakeaways !== undefined ? stringItems(record.keyTakeaways) : record.keyTakeaways;
+  const actionPlan = record.actionPlan !== undefined ? stringItems(record.actionPlan) : record.actionPlan;
+  const evaluationHighlights = normalizeEvaluationHighlights(record.evaluationHighlights);
+  const metricInterpretation = normalizeMetricInterpretation(record.metricInterpretation);
   return {
     ...record,
+    knowledgeItems,
+    keyTakeaways,
+    actionPlan,
+    evaluationHighlights,
+    metricInterpretation,
     summaryVersion: WRAPUP_SUMMARY_VERSION,
-    practiceAdvice: nonEmptyText(record.practiceAdvice) ?? formatActionPlan(record.actionPlan),
-    learningEvaluation: nonEmptyText(record.learningEvaluation) ?? formatEvaluationHighlights(record.evaluationHighlights),
-    knowledgeSummary: nonEmptyText(record.knowledgeSummary) ?? formatKnowledgeSummary(record.knowledgeItems),
+    practiceAdvice: nonEmptyText(record.practiceAdvice) ?? formatActionPlan(actionPlan),
+    learningEvaluation: nonEmptyText(record.learningEvaluation) ?? formatEvaluationHighlights(evaluationHighlights),
+    knowledgeSummary: nonEmptyText(record.knowledgeSummary) ?? formatKnowledgeSummary(knowledgeItems),
   };
 }
 
@@ -606,23 +670,30 @@ export function isSummary(value: unknown): value is SessionWrapupSummary {
 export function readEvaluationMetric(
   value: unknown,
 ): { value: number; tier?: SessionEvaluationTier; evidence?: string } | undefined {
+  const parseTier = (raw: unknown): SessionEvaluationTier | undefined => {
+    if (typeof raw !== 'string') return undefined;
+    const normalized = raw.trim().toLowerCase();
+    return isSessionEvaluationTier(normalized) ? normalized : undefined;
+  };
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const record = value as Record<string, unknown>;
-    if (isSessionEvaluationTier(record.tier)) {
+    const tier = parseTier(record.tier ?? record.level);
+    if (tier) {
       return {
-        value: sessionEvaluationTierToValue(record.tier),
-        tier: record.tier,
+        value: sessionEvaluationTierToValue(tier),
+        tier,
         evidence: typeof record.evidence === 'string' && record.evidence.trim()
           ? record.evidence.trim()
           : undefined,
       };
     }
-    const numeric = requireNumber(record.tier, 0, 10);
+    const numeric = requireNumber(record.tier ?? record.value, 0, 10);
     if (numeric !== null) return { value: numeric };
     return undefined;
   }
-  if (isSessionEvaluationTier(value)) {
-    return { value: sessionEvaluationTierToValue(value), tier: value };
+  const directTier = parseTier(value);
+  if (directTier) {
+    return { value: sessionEvaluationTierToValue(directTier), tier: directTier };
   }
   const numeric = requireNumber(value, 0, 10);
   return numeric !== null ? { value: numeric } : undefined;

@@ -23,6 +23,7 @@ import { agentConfigService } from '../../services/agents/agent-config.service';
 import { resolveEffectivePromptContract } from '../../services/prompt-lab/resolve-prompt-contract';
 import type { TeachingOpening } from '../../services/ai-teaching/AITeachingCoordinator';
 import { normalizeTeachingFigureForProbe } from '../teaching-turn/figure-normalizer';
+import { selectApplicableItems, splitConditionalRules } from '../teaching-turn/conditional-rules';
 import type { ReplanAttribution } from '../../services/ai-teaching/ReplanAttributionService';
 import type { LearnerStateReviewDiagnosis } from '../../services/learner/LearnerStateReviewService';
 import type { ConceptConsolidationAudit } from '../../services/learner/concept-consolidator.types';
@@ -338,6 +339,17 @@ async function teachingOpeningGeneratorHandler(
   return runAux<TeachingOpeningInput, TeachingOpening>({
     meta: META['teaching-opening'],
     input,
+    // 按需条件规则裁剪（兼容 ACTIVE 与 A/B 变体）：静态前缀保持跨会话可缓存，
+    // 仅将命中本课上下文的条件条款（lastLessonRecap/priorLearningContext/taskMaterial/
+    // singleBoardPlanned/schoolAnchor/learnerPrediction 等）追加到 system 尾部。
+    prepareSystemPrompt: (systemPrompt, d) => {
+      const { stable, rules } = splitConditionalRules(systemPrompt);
+      if (rules.length === 0) return stable;
+      const applicable = selectApplicableItems(rules, d as unknown as Record<string, unknown>);
+      if (applicable.length === 0) return stable;
+      const lines = applicable.map((item) => (item.kind === 'constraint' ? '- 【边界约束】' : '- ') + item.text);
+      return `${stable}\n\n【本课适用规则】以下条款按本课上下文按需下发（承接常驻规则与边界约束，同等生效）：\n${lines.join('\n')}`;
+    },
     buildUserPayload: (d) => (process.env.PAYLOAD_STABLE_PREFIX !== '0'
       ? {
           learner: d.learner,
@@ -436,9 +448,26 @@ interface TeachingProbeInput {
   coreKcs?: unknown[];
   recentDialogue?: unknown[];
   taskMaterial?: unknown;
+  lessonSchema?: unknown;
+  avoidQuestions?: unknown[];
 }
 
 type TeachingProbeOutput = AssessmentQuestion & { conceptName: string };
+
+/** 与 lesson-contract.matchKc 对齐的 KC 名匹配：优先精确归一匹配，再走 ≥3 字包含兜底，避免命名略长/略短整题丢弃。 */
+function matchProbeConceptName(coreNames: string[], declared: string): string | undefined {
+  const target = normalizeConceptName(declared);
+  if (!target) return undefined;
+  const exact = coreNames.find((name) => normalizeConceptName(name) === target);
+  if (exact) return exact;
+  if (target.length >= 3) {
+    return coreNames.find((name) => {
+      const kc = normalizeConceptName(name);
+      return kc.length >= 3 && (target.includes(kc) || kc.includes(target));
+    });
+  }
+  return undefined;
+}
 
 /**
  * 单题生成（2026-11-19）：课末终检与 24–72h 延迟保持探针共用同一份「出题 + 答案键」契约。
@@ -458,7 +487,9 @@ async function teachingProbeHandler(
       taskTitle: d.taskTitle,
       coreKcs: Array.isArray(d.coreKcs) ? d.coreKcs : [],
       ...(typeof d.taskMaterial === 'string' && d.taskMaterial.trim() ? { taskMaterial: d.taskMaterial } : {}),
-      recentDialogue: Array.isArray(d.recentDialogue) ? d.recentDialogue.slice(-8) : [],
+      ...(typeof d.lessonSchema === 'string' && d.lessonSchema.trim() ? { lessonSchema: d.lessonSchema } : {}),
+      ...(Array.isArray(d.avoidQuestions) && d.avoidQuestions.length > 0 ? { avoidQuestions: d.avoidQuestions } : {}),
+      ...(Array.isArray(d.recentDialogue) && d.recentDialogue.length > 0 ? { recentDialogue: d.recentDialogue.slice(-8) } : {}),
     }),
     normalize: (parsed, d) => {
       const question = parseAssessmentQuestion(parsed);
@@ -468,7 +499,7 @@ async function teachingProbeHandler(
         .map((kc) => asTrimmedString(isObjectLike(kc) ? kc.name : undefined))
         .filter(Boolean);
       const declared = asTrimmedString(rawParsed.conceptName);
-      const conceptName = coreNames.find((name: string) => normalizeConceptName(name) === normalizeConceptName(declared));
+      const conceptName = matchProbeConceptName(coreNames, declared);
       if (!conceptName) throw new Error(`${errorPrefix}_CONCEPT_MISSING`);
       /* 推导留痕（2026-12-08）：让模型先写一句求解推导、再落答案键。
          病根：终检要求「不输出解析过程」，Flash 模型便盲拍 correctOptionIds——实测三点

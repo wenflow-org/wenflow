@@ -115,10 +115,19 @@ export function resolveKnowledgeBlock(parsed: Record<string, unknown>): Record<s
   return block;
 }
 
+/**
+ * reply 缺失软降级占位符（内部契约桥接）：
+ * validateParsedOutput 已把「缺 reply 但其余结构块齐备」降为软失败，
+ * coerceParsedForContract 用此哨兵通过 fields 必填检查，再由 softValidateParsedOutput 识别并触发
+ * 一次带指令重试；若最终仍缺，normalizeOutput 将其还原为中性兜底句，绝不外泄。
+ */
+export const SOFT_MISSING_REPLY_SENTINEL = '__WENFLOW_SOFT_MISSING_REPLY__';
+
 /** 导出以便回归测试（不可观测口径：understanding 的 null 必须原样保留到闸门层） */
 export function normalizeOutput(parsed: Record<string, unknown>, input: TeachingTurnInput): TeachingTurnOutput {
-  const reply = typeof parsed.reply === 'string' && parsed.reply.trim()
-    ? parsed.reply.trim()
+  const rawReply = typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
+  const reply = rawReply && rawReply !== SOFT_MISSING_REPLY_SENTINEL
+    ? rawReply
     : '我们继续沿着这个主题往下学。';
 
   const analysis = asRecord(parsed.analysis);

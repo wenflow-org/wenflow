@@ -64,4 +64,18 @@ describe('reply 缺失：validator 照旧识别，spec 降为软失败', () => {
     expect(typeof normalized.reply).toBe('string');
     expect(normalized.reply.trim().length).toBeGreaterThan(0);
   });
+
+  it('端到端契约桥接：coerceParsedForContract 注入哨兵通过必填检查，softValidate 仍拦重试，normalize 还原中性兜底不泄哨兵', () => {
+    const coerced = teachingTurnPromptSpec.coerceParsedForContract!(parsedWithoutReply() as never, input) as Record<string, unknown>;
+    expect(typeof coerced.reply).toBe('string');
+    expect((coerced.reply as string).trim().length).toBeGreaterThan(0);
+
+    const soft = teachingTurnPromptSpec.softValidateParsedOutput!(coerced as never, input);
+    expect(soft.valid).toBe(false);
+    expect(soft.failureReason).toBe('TEACHING_TURN_REPLY_MISSING');
+
+    const normalized = normalizeOutput(coerced, input);
+    expect(normalized.reply).toBe('我们继续沿着这个主题往下学。');
+    expect(normalized.reply).not.toContain('WENFLOW');
+  });
 });

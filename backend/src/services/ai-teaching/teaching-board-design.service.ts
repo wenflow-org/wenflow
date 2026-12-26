@@ -17,8 +17,53 @@ import { logger } from '../../utils/logger';
 import { normalizeKnowledgeRefs, type KnowledgeCanvasKcRef } from '../../core/knowledge-canvas';
 
 const rawBoardPrompt = loadPromptFile('skill:teaching-board-design')?.systemPrompt || '';
-const visualCanvasMatch = rawBoardPrompt.match(/<!--\s*mode:visual-canvas\s*-->([\s\S]*?)<!--\s*\/mode:visual-canvas\s*-->/);
-const VISUAL_CANVAS_SYSTEM = (visualCanvasMatch?.[1] || '').trim();
+
+/**
+ * 从 ACTIVE / A-B 提示词模板提取固定模板板书段（支持按 lessonPlan 拼对应图型契约）。
+ * 通过 prepareSystemPrompt 运行而非 systemPromptOverride，确保 DB 的 ACTIVE 与 A/B 变体生效。
+ */
+export function extractStaticBoardSystemPrompt(
+  rawPrompt: string,
+  options: { lessonPlan?: boolean } = {},
+): string {
+  const base = String(rawPrompt || '')
+    .replace(/<!--\s*mode:visual-canvas\s*-->[\s\S]*?<!--\s*\/mode:visual-canvas\s*-->\s*/g, '')
+    .replace(/<!--\s*mode:full\s*-->[\s\S]*?<!--\s*\/mode:full\s*-->\s*/g, '')
+    .replace(/<!--\s*\/?mode:load\s*-->\s*/g, '')
+    .trim();
+  if (!base) return '';
+  return `${base}\n\n${options.lessonPlan ? BOARD_LESSON_KIND_GUIDE : FIGURE_KIND_GUIDE}`;
+}
+
+/**
+ * 从 ACTIVE / A-B 提示词模板提取 visual-canvas 段，并按是否存在 knowledgeRefs 裁剪无关分支：
+ * - hasKnowledgeRefs=true：剥除 legacy-only HTML/CSS 排版细则，聚焦轻量 typed knowledgeCanvas（降低输出 token 与耗时）；
+ * - hasKnowledgeRefs=false：剥除 typed-only 契约，聚焦 legacy HTML/SVG 画布。
+ * 未标分支注释的旧版提示词原样返回 visual-canvas 整段（完全向后兼容）。
+ */
+export function extractVisualCanvasSystemPrompt(
+  rawPrompt: string,
+  options: { hasKnowledgeRefs?: boolean } = {},
+): string {
+  const source = String(rawPrompt || '');
+  const match = source.match(/<!--\s*mode:visual-canvas\s*-->([\s\S]*?)<!--\s*\/mode:visual-canvas\s*-->/);
+  let block = (match ? match[1] : source).trim();
+  if (!block) return '';
+  if (options.hasKnowledgeRefs === true) {
+    block = block
+      .replace(/<!--\s*visual-canvas:legacy-only\s*-->[\s\S]*?<!--\s*\/visual-canvas:legacy-only\s*-->\s*/g, '')
+      .replace(/<!--\s*\/?visual-canvas:typed-only\s*-->\s*/g, '');
+  } else if (options.hasKnowledgeRefs === false) {
+    block = block
+      .replace(/<!--\s*visual-canvas:typed-only\s*-->[\s\S]*?<!--\s*\/visual-canvas:typed-only\s*-->\s*/g, '')
+      .replace(/<!--\s*\/?visual-canvas:legacy-only\s*-->\s*/g, '');
+  } else {
+    block = block.replace(/<!--\s*\/?visual-canvas:(?:typed|legacy)-only\s*-->\s*/g, '');
+  }
+  return block.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+const VISUAL_CANVAS_SYSTEM = extractVisualCanvasSystemPrompt(rawBoardPrompt);
 const BOARD_DESIGNER_PROMPT = rawBoardPrompt
   ? rawBoardPrompt
       .replace(/<!--\s*mode:visual-canvas\s*-->[\s\S]*?<!--\s*\/mode:visual-canvas\s*-->\s*/g, '')
@@ -34,16 +79,8 @@ export function isVisualCanvasBoardEnabled(raw?: string | null): boolean {
   const value = String(raw ?? process.env.BOARD_VISUAL_CANVAS ?? '1').trim().toLowerCase();
   return !(value === '0' || value === 'false' || value === 'off' || value === 'no');
 }
-// 图型契约（每种 kind 的 spec 字段）原本只在 teaching-turn 的 system prompt 里；teaching-board-design
-// 自己那份只讲「画到哪为止」。不拼进来，模型会照着脑补的 `states` 画 state-strip，归一化直接拒绝。
-const BOARD_DESIGNER_SYSTEM = BOARD_DESIGNER_PROMPT
-  ? `${BOARD_DESIGNER_PROMPT}\n\n${FIGURE_KIND_GUIDE}`
-  : '';
-// 整课板书模式（课堂阶段协议，2026-11-26）：换成板书专用的图型契约。逐轮配图那份指南的「留白关 / 留 ? /
-// 表格写正文」与「一块板管一节课、一次画完整」正面冲突，两份一起给会各听一半。
-const LESSON_BOARD_DESIGNER_SYSTEM = BOARD_DESIGNER_PROMPT
-  ? `${BOARD_DESIGNER_PROMPT}\n\n${BOARD_LESSON_KIND_GUIDE}`
-  : '';
+const BOARD_DESIGNER_SYSTEM = extractStaticBoardSystemPrompt(rawBoardPrompt, { lessonPlan: false });
+const LESSON_BOARD_DESIGNER_SYSTEM = extractStaticBoardSystemPrompt(rawBoardPrompt, { lessonPlan: true });
 /**
  * teaching-board-design 是 teaching-turn 的视觉翻译器，要和它跑在同一档对话模型上。
  *
@@ -207,16 +244,15 @@ export async function designBoard(
     try {
       const result = await callPrompt<BoardDesignRequest, { figure?: unknown }>({
         agentId: 'skill:teaching-board-design',
-        defaultSystemPrompt: BOARD_DESIGNER_PROMPT,
+        defaultSystemPrompt: rawBoardPrompt,
         requireActivePrompt: true,
         caller: { skillId: 'teaching-board-design' },
+        prepareSystemPrompt: (activePrompt) => extractStaticBoardSystemPrompt(activePrompt, options) || systemPrompt,
         buildUserPayload: (payload) => toBoardDesignPayload(payload),
         normalizeOutput: (parsed) => parsed,
       }, requestForAttempt, {
         ...context,
         ...(context.sessionId ? { conversationId: context.sessionId } : {}),
-        // 拼上图型契约后必须走 override：DB ACTIVE prompt 只存绘图员正文，不含 guide。
-        systemPromptOverride: systemPrompt,
         // 板图 spec 本身只有一两千字，但该模型会先花几千 reasoning token；ACTIVE prompt 的
         // 4000 预算会被推理吃满、正文为空（finishReason=length），必须留出正文空间。
         generationOverride: {
@@ -349,9 +385,12 @@ export async function designVisualCanvasBoard(
     try {
       const result = await callPrompt<typeof payload, { action?: unknown; reason?: unknown; figure?: unknown }>({
         agentId: 'skill:teaching-board-design',
-        defaultSystemPrompt: VISUAL_CANVAS_SYSTEM,
+        defaultSystemPrompt: rawBoardPrompt,
         requireActivePrompt: false,
         caller: { skillId: 'teaching-board-design' },
+        prepareSystemPrompt: (activePrompt) =>
+          extractVisualCanvasSystemPrompt(activePrompt, { hasKnowledgeRefs: knowledgeRefs.length > 0 })
+          || extractVisualCanvasSystemPrompt(rawBoardPrompt, { hasKnowledgeRefs: knowledgeRefs.length > 0 }),
         buildUserPayload: (p) => (attempt === 0
           ? p
           : {
@@ -362,7 +401,6 @@ export async function designVisualCanvasBoard(
       }, payload, {
         ...context,
         ...(context.sessionId ? { conversationId: context.sessionId } : {}),
-        systemPromptOverride: VISUAL_CANVAS_SYSTEM,
         generationOverride: {
           model: BOARD_DESIGNER_MODEL,
           temperature: attempt === 0 ? 0.35 : 0.5,
