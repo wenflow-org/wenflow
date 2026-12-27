@@ -14,10 +14,9 @@
 | 快速跑起来 / 部署 | [仓库 README](../README.md) · [部署指南](../DEPLOYMENT.md) | 2.2 的 DEV_SCRIPTS（脚本与跑批） |
 | 新建或改造一个 Skill | 2.2 的 SKILL_DEVELOPMENT_GUIDE | 2.1 的 AGENT_SKILL_MANUAL、SKILL_PROTOCOL_V4 |
 | 调整提示词 | 2.2 的 PROMPT_ADJUSTMENT_GUIDE | 2.2 的 PROMPT_CACHE_OPTIMIZATION、2.1 的 MODEL_GATEWAY_DESIGN |
-| 改门禁 / 加校验 | 2.2 的 GATE_REGISTRY | 2.2 的 DEV_SCRIPTS、[贡献指南](../CONTRIBUTING.md) |
 | 用学习端 / 给学习者做支持 | 2.2 的 USER_MANUAL（学习者使用手册） | 2.3 的 ADMIN_OPERATIONS_MANUAL |
 | 懂教学链路与学习者模型 | 2.1 的 LEARNER_MODEL_ARCHITECTURE | 2.1 的 LEARNER_STATE_AND_EVALUATION、GOAL_PATH_CLARIFICATION_CONTRACT |
-| 改管理后台 | 2.3 的 ADMIN_OPERATIONS_MANUAL | 2.3 的 ADMIN_VISUAL_LAYER_SPEC、ADMIN_TERMINOLOGY |
+| 改管理后台 | 2.3 的 ADMIN_OPERATIONS_MANUAL | 2.3 的 ADMIN_VISUAL_LAYER_SPEC |
 | 查环境变量 | 2.3 的 ENVIRONMENT_VARIABLES | [部署指南](../DEPLOYMENT.md) |
 | 用虚拟学习者做评测 | 2.4 的 VIRTUAL_LEARNER_DESIGN | 2.4 的 VIRTUAL_LEARNER_CHAIN、VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT |
 | 找教育学依据 | 2.5 的 EDUCATIONAL_THEORY_MAP | 2.5 的 DIAGRAM_PEDAGOGY_RESEARCH |
@@ -38,8 +37,6 @@
 | [KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md](architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | 活规范 | 概念身份与知识图谱设计 |
 | [LEARNER_MODEL_ARCHITECTURE.md](architecture/LEARNER_MODEL_ARCHITECTURE.md) | 活规范 | 学习者模型架构、快照契约与多路径信号作用域 |
 | [LEARNER_STATE_AND_EVALUATION.md](architecture/LEARNER_STATE_AND_EVALUATION.md) | 活规范 | 学习者状态融合、负荷/疲劳模型、诊断层、BKT 与校准闭环 |
-| [OPEN-ISSUES-LEARNER-PRESSURE-CALIBRATION.md](architecture/OPEN-ISSUES-LEARNER-PRESSURE-CALIBRATION.md) | 待验证问题 | 压力/疲劳估算校准：暂无数据不调参；先收数据与方向记录（2026-12-20） |
-| [STRUCTURE_AUDIT_2026-12.md](architecture/STRUCTURE_AUDIT_2026-12.md) | 结果台账 | 全仓结构调查、量化基线与整改路线图/落地记录 |
 
 ### 2.2 开发指南与自动生成物（[guides/](guides/)）
 
@@ -49,10 +46,7 @@
 | [SKILL_DEVELOPMENT_GUIDE.md](guides/SKILL_DEVELOPMENT_GUIDE.md) | 活规范 | 新建 / 改造 Skill 指南 |
 | [PROMPT_ADJUSTMENT_GUIDE.md](guides/PROMPT_ADJUSTMENT_GUIDE.md) | 活规范 | 提示词调整操作指南 |
 | [PROMPT_CACHE_OPTIMIZATION.md](guides/PROMPT_CACHE_OPTIMIZATION.md) | 活规范 | Prompt 缓存与稳定前缀优化 |
-| [DESIGN_SYSTEM_CONTRACT.md](guides/DESIGN_SYSTEM_CONTRACT.md) | 活规范 | B/C 共享设计语法契约：圆角、控件原语、卡片层级与 C 端文案红线 |
-| [FULLSITE_BROWSER_QA_FRAMEWORK.md](guides/FULLSITE_BROWSER_QA_FRAMEWORK.md) | 活规范 | 全站真实浏览器验收框架：L0–L3 分层、路由矩阵、真实读写 / LLM 边界与封板判定 |
 | [DEV_SCRIPTS.md](guides/DEV_SCRIPTS.md) | 活规范 | 脚本目录、跑批链路与工具索引 |
-| [GATE_REGISTRY.md](guides/GATE_REGISTRY.md) | 活规范 | 门禁登记、状态与执行强度、新增门禁流程 |
 | [PIPELINE_MAP.md](PIPELINE_MAP.md) | 生成物 | 场景 → Agent → Prompt 全管线索引（`pipeline:map` 生成，勿手改；机器可读版为 [pipeline-map.json](pipeline-map.json)） |
 | [PIPELINE_PROMPTS.md](PIPELINE_PROMPTS.md) | 生成物 | 全部提示词原文汇编（同上） |
 
@@ -62,7 +56,6 @@
 |---|---|---|
 | [ADMIN_OPERATIONS_MANUAL.md](admin/ADMIN_OPERATIONS_MANUAL.md) | 活规范 | 管理端运营操作手册 |
 | [ADMIN_VISUAL_LAYER_SPEC.md](admin/ADMIN_VISUAL_LAYER_SPEC.md) | 活规范 | 管理端视觉规范、Quiet UI 语言、表格列宽与列头守卫 |
-| [ADMIN_TERMINOLOGY.md](admin/ADMIN_TERMINOLOGY.md) | 活规范 | 管理端术语规范与禁用词表 |
 | [ENVIRONMENT_VARIABLES.md](admin/ENVIRONMENT_VARIABLES.md) | 活规范 | 生产代码读取但未进 `.env.example` 的运行期开关（含危险开关与行为开关分级） |
 
 ### 2.4 虚拟学习者实验室（[virtual-lab/](virtual-lab/)）

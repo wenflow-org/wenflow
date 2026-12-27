@@ -99,7 +99,7 @@
 | 空态与占位 | `MkEmptyState` / `.mk-empty--line` / `.mk-na` | 整页空态、卡内一行式空态；空值占位统一用 `.mk-na`（仅用于 `null / undefined / ''`，`0` 不视为空值） |
 | 行内操作 | `.mk-actions` / `.mk-link` / `.mk-link--hold` | 右对齐操作列；主动作使用 `.mk-link`，低频或危险动作收入 `⋯` 菜单；`.mk-link--hold` 防止忙碌态文案变化导致邻居位移 |
 
-**跨端一致性**：主按钮纯色无投影、材质平面无毛玻璃、卡片与按钮悬停不位移三条规则同时适用于 Admin 侧与用户侧。C 端与管理端共享的圆角阶梯、控件原语与文案红线见 [DESIGN_SYSTEM_CONTRACT.md](../guides/DESIGN_SYSTEM_CONTRACT.md)。
+**跨端一致性**：主按钮纯色无投影、材质平面无毛玻璃、卡片与按钮悬停不位移三条规则同时适用于 Admin 侧与用户侧。
 
 ## 4. 表格列宽、对齐契约与列头语义
 
@@ -160,8 +160,5 @@ npm --prefix frontend run typecheck # vue-tsc
 
 ## 相关文档
 
-- [ADMIN_TERMINOLOGY.md](./ADMIN_TERMINOLOGY.md)：管理端术语、禁用叫法与术语守卫规则
-- [DESIGN_SYSTEM_CONTRACT.md](../guides/DESIGN_SYSTEM_CONTRACT.md)：B/C 共享设计语法契约（圆角、控件原语、卡片层级与 C 端文案红线）
 - [ADMIN_OPERATIONS_MANUAL.md](./ADMIN_OPERATIONS_MANUAL.md)：管理后台路由架构、页面职责、运营 SOP、高风险操作与初始管理员配置
-- [GATE_REGISTRY.md](../guides/GATE_REGISTRY.md)：门禁登记、状态与执行强度、新增门禁流程与反模式
 - [设计文档索引](../README.md)：全量文档导航与格式约定

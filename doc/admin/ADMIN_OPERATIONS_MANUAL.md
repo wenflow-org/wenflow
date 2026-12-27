@@ -259,6 +259,5 @@ npm run check
 ## 相关文档
 
 - [ADMIN_VISUAL_LAYER_SPEC.md](./ADMIN_VISUAL_LAYER_SPEC.md)：管理端视觉语言、令牌、共享原语与表格契约
-- [ADMIN_TERMINOLOGY.md](./ADMIN_TERMINOLOGY.md)：管理端术语、禁用叫法与术语守卫规则
 - [ENVIRONMENT_VARIABLES.md](./ENVIRONMENT_VARIABLES.md)：未进示例文件的运行期环境变量登记与风险分级
 - [设计文档索引](../README.md)：全量文档导航与格式约定

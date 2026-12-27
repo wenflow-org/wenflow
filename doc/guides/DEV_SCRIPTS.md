@@ -113,8 +113,6 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.1 门禁 / 校验（已挂 `npm run`，进 CI）
 
-> 每条门禁替哪个决定站岗、PR/主线的执行强度与复审条件，见 [GATE_REGISTRY.md](./GATE_REGISTRY.md)。
-
 | 脚本 | 用途 | 入口 |
 |---|---|---|
 | `check-core-hash-parity.ts` | core 与 内存编译 与 DB 的 hash 对账 | `npm run prompts:core:check` |
@@ -289,7 +287,6 @@ node scripts/<名字>.mjs [参数]
 
 ## 相关文档
 
-- [GATE_REGISTRY.md](./GATE_REGISTRY.md)：门禁登记、状态与执行强度、新增门禁流程与反模式
 - [SKILL_DEVELOPMENT_GUIDE.md](./SKILL_DEVELOPMENT_GUIDE.md)：新建/改造 Skill 的流程与规格：选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试
 - [CONTRIBUTING.md](../../CONTRIBUTING.md)：开发约定、质量门禁与文档治理规则
 - [设计文档索引](../README.md)：全量文档导航与格式约定
