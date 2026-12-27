@@ -85,7 +85,7 @@ const MODEL_ENTRIES: CapabilityConsumerEntry[] = [
   {
     field: 'model.vision',
     kind: 'runtime',
-    consumers: ['gateway/api-gateway/executor.ts#supportsVision', 'composers/prompt-composer.ts#supportsVision'],
+    consumers: ['gateway/api-gateway/request-body-builder.ts#supportsVision', 'composers/prompt-composer.helpers.ts#supportsVision'],
   },
   {
     field: 'model.maxOutputTokens',
