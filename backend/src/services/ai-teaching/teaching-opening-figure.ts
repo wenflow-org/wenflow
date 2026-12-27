@@ -111,7 +111,12 @@ function stripOpeningFigureMetaText(
   } as TeachingOpening['figure'];
 }
 
-/** 开场出参收口：已有（经白名单归一化的）figure 过防剧透清洗与去冗余图注后保留，否则对 A/B/C 材料补确定性 state-strip。 */
+/**
+ * 开场出参收口：
+ * - 模型主动给出了结构增值的 figure（如 matrix 或真实时序 state-strip）→ 过防剧透清洗与去冗余图注后保留；
+ * - 模型未给 figure 时，若本课已挂载独立「本课材料」区（opening.material?.text），不再把同段文字强塞成带箭头的
+ *   state-strip 重复展示；仅在无独立材料区且为 A/B/C 多段结构时才启用确定性兜底。
+ */
 export function ensureOpeningFigure(opening: TeachingOpening, context: TeachingScenarioContext): TeachingOpening {
   if (opening.figure) {
     const cleaned = sanitizeOpeningFigureAgainstSpoilers(
@@ -123,7 +128,10 @@ export function ensureOpeningFigure(opening: TeachingOpening, context: TeachingS
     );
     return { ...opening, figure: nextFigure };
   }
-  const material = String(opening.material?.text || context.taskMaterialPayload || '');
+  if (opening.material?.text && opening.material.text.trim().length > 0) {
+    return opening;
+  }
+  const material = String(context.taskMaterialPayload || '');
   const figure = buildOpeningMaterialFigure(material);
   return figure ? { ...opening, figure } : opening;
 }

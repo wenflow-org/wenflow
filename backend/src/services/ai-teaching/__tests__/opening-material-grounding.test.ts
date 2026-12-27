@@ -235,15 +235,32 @@ describe('ensureOpeningTaskMaterial：模型把编号材料写进气泡 → 收�
   ].join('\n');
   const context = { taskMaterialPayload: material, taskDescription: '给出五种教学方法，判断各自把学习负担放在哪个环节。' } as unknown as TeachingScenarioContext;
 
-  it('五种方法全部已在气泡 → 移到独立材料卡并从 message 剥掉，避免同段看两遍', () => {
+  it('五种方法全部已在气泡 → 移到独立材料卡并从 message 剥掉，同时清理悬空冒号引入句，避免同段看两遍或残句', () => {
     const opening = { message: ['这节课的材料是五种教学方法的常见描述，先直接摆出来：', '> 讲授：教师系统讲解，学生接收并整理。', '> 案例教学：围绕真实或仿真案例展开分析与讨论。', '> 探究式学习：学生围绕问题自主收集证据、形成解释。', '> PBL：以真实问题组织持续探究，产出解决方案。', '> 苏格拉底式提问：教师连续追问，暴露并修正学生的推理。', '', '这是待审校的试教材料，不必把它当成定论。先挑一个你最有感觉的，比如 PBL：你觉得它默认学生学会发生在哪一步？'].join('\n'), question: '', quickReplies: [], mode: 'example-first' as const };
     const result = ensureOpeningTaskMaterial(opening, context, { deferToBoard: true });
     expect(result.material?.text).toContain('讲授：教师系统讲解');
     expect(result.material?.text).toContain('苏格拉底式提问：教师连续追问');
     expect(result.message).not.toContain('讲授：教师系统讲解');
     expect(result.message).not.toContain('苏格拉底式提问：教师连续追问');
-    expect(result.message).toContain('先直接摆出来');
+    expect(result.message).not.toContain('先直接摆出来：');
     expect(result.message).toContain('先挑一个你最有感觉的');
+  });
+
+  it('左栏材料自动剥离面向 AI 的制作备注括注，保留干净正文', () => {
+    const dirty = [
+      '给本课准备的练习材料（1938年前后时论转述，不是原文）：',
+      '甲：日本国内困难，三个月就能把日军赶出去。',
+      '乙：中国自己打不过，靠外援战争马上结束。',
+      '丙：武器差距摆在那里，打下去只会亡国。',
+      '可对照的条件项（只列原始条件，不先归类）：武器与工业水平；兵力与补给线长短。',
+    ].join('\n');
+    const dirtyCtx = { taskMaterialPayload: dirty, taskDescription: '对照三段时论。' } as unknown as TeachingScenarioContext;
+    const opening = { message: '1938 年抗战刚打快一年，社会上吵成了一锅粥。你先挑其中一段，说说它把希望押在了哪？', question: '', quickReplies: [], mode: 'example-first' as const };
+    const result = ensureOpeningTaskMaterial(opening, dirtyCtx);
+    expect(result.material?.text).toContain('甲：日本国内困难');
+    expect(result.material?.text).not.toContain('不是原文');
+    expect(result.material?.text).not.toContain('只列原始条件，不先归类');
+    expect(result.material?.text).toContain('可对照的条件项：武器与工业水平');
   });
 
   it('只引用 1 条编号目标（少数）→ 仍补全 6 条卡，但不动 message 里的引用例子', () => {
