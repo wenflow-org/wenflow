@@ -1,6 +1,6 @@
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
-import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { adaptToRuntimeEnvelope } from '../../core/envelope-adapter';
 import { PromptCallSpec, type PromptCallResult } from '../../composers/types';
 import type { BranchState, LessonContract } from '../../services/ai-teaching/lesson-contract';
 import { logger } from '../../utils/logger';
@@ -9,7 +9,7 @@ import { evaluateByCriteria, evaluateByProfile } from './acceptance-evidence';
 import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
 import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
-import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
+import { findArithmeticMismatches, type ArithmeticMismatch } from '../../core/teaching-arithmetic-guard';
 import { assessRecentRepetitionFromMessages } from '../../services/ai-teaching/teaching-repetition-guard';
 import { shouldDeferTeachingReplyStream } from '../../core/teaching-turn/reply-stream-gating';
 import {

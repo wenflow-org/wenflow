@@ -15,6 +15,10 @@
  * 只改**可核对的数量与假设**，不重写正文观点；无法核对的内容原样保留。
  */
 import { logger } from '../../utils/logger';
+import {
+  runTransformHooksSync,
+  type SyncTransformHook,
+} from '../../core/lifecycle-hooks';
 
 export interface GoalQuickReply {
   text: string;
@@ -207,6 +211,107 @@ export function stripDefaultTimeClaim(understanding: Record<string, unknown>): {
   return { understanding: next, removed };
 }
 
+interface GoalReconcileState {
+  reply: string;
+  quickReplies: GoalQuickReply[];
+  understanding: Record<string, unknown>;
+  notes: GoalOutputReconcileNotes;
+}
+
+interface GoalReconcileHookContext {
+  stage: string;
+  stageCount: number | null;
+}
+
+export type GoalOutputConsistencyHook = SyncTransformHook<GoalReconcileHookContext, GoalReconcileState>;
+
+export const GOAL_OUTPUT_CONSISTENCY_HOOKS: readonly GoalOutputConsistencyHook[] = [
+  {
+    id: 'goal.reply-stage-count',
+    stage: 'goal',
+    phase: 'afterModel',
+    role: 'rewrite',
+    priority: 10,
+    failMode: 'open',
+    run: (ctx, state) => {
+      const reply = reconcileReplyStageCount(state.reply, ctx.stageCount);
+      if (reply.changed <= 0) return { action: 'pass' };
+      return {
+        action: 'rewrite',
+        reason: `replyCountsRewritten=${reply.changed}`,
+        value: {
+          ...state,
+          reply: reply.text,
+          notes: { ...state.notes, replyCountsRewritten: reply.changed },
+        },
+      };
+    },
+  },
+  {
+    id: 'goal.success-criteria-count',
+    stage: 'goal',
+    phase: 'afterModel',
+    role: 'rewrite',
+    priority: 20,
+    failMode: 'open',
+    run: (ctx, state) => {
+      const criteria = reconcileSuccessCriteriaCount(state.understanding, ctx.stageCount);
+      if (criteria.changed <= 0) return { action: 'pass' };
+      return {
+        action: 'rewrite',
+        reason: `criteriaCountsRewritten=${criteria.changed}`,
+        value: {
+          ...state,
+          understanding: criteria.understanding,
+          notes: { ...state.notes, criteriaCountsRewritten: criteria.changed },
+        },
+      };
+    },
+  },
+  {
+    id: 'goal.proposing-quick-replies',
+    stage: 'goal',
+    phase: 'afterModel',
+    role: 'rewrite',
+    priority: 30,
+    failMode: 'open',
+    run: (ctx, state) => {
+      const chips = reconcileProposingQuickReplies(state.quickReplies, ctx.stage);
+      if (chips.dropped <= 0) return { action: 'pass' };
+      return {
+        action: 'rewrite',
+        reason: `quickRepliesDropped=${chips.dropped}`,
+        value: {
+          ...state,
+          quickReplies: chips.quickReplies,
+          notes: { ...state.notes, quickRepliesDropped: chips.dropped },
+        },
+      };
+    },
+  },
+  {
+    id: 'goal.strip-default-time-claim',
+    stage: 'goal',
+    phase: 'afterModel',
+    role: 'rewrite',
+    priority: 40,
+    failMode: 'open',
+    run: (_ctx, state) => {
+      const time = stripDefaultTimeClaim(state.understanding);
+      if (!time.removed) return { action: 'pass' };
+      return {
+        action: 'rewrite',
+        reason: 'defaultTimeRemoved',
+        value: {
+          ...state,
+          understanding: time.understanding,
+          notes: { ...state.notes, defaultTimeRemoved: true },
+        },
+      };
+    },
+  },
+];
+
 export function reconcileGoalConversationOutput(input: GoalOutputInput): {
   reply: string;
   quickReplies: GoalQuickReply[];
@@ -214,24 +319,39 @@ export function reconcileGoalConversationOutput(input: GoalOutputInput): {
   notes: GoalOutputReconcileNotes;
 } {
   const stageCount = resolveProposalStageCount(input.confirmedProposal);
-  const reply = reconcileReplyStageCount(input.reply, stageCount);
-  const criteria = reconcileSuccessCriteriaCount(input.understanding, stageCount);
-  const chips = reconcileProposingQuickReplies(input.quickReplies, input.stage);
-  const time = stripDefaultTimeClaim(criteria.understanding);
-  const notes: GoalOutputReconcileNotes = {
-    stageCount,
-    replyCountsRewritten: reply.changed,
-    criteriaCountsRewritten: criteria.changed,
-    quickRepliesDropped: chips.dropped,
-    defaultTimeRemoved: time.removed,
+  const initialState: GoalReconcileState = {
+    reply: input.reply,
+    quickReplies: input.quickReplies,
+    understanding: input.understanding,
+    notes: {
+      stageCount,
+      replyCountsRewritten: 0,
+      criteriaCountsRewritten: 0,
+      quickRepliesDropped: 0,
+      defaultTimeRemoved: false,
+    },
   };
-  if (reply.changed || criteria.changed || chips.dropped || time.removed) {
+  const { value } = runTransformHooksSync(
+    GOAL_OUTPUT_CONSISTENCY_HOOKS,
+    { stage: input.stage, stageCount },
+    initialState,
+    {
+      onError: (hook, error) => {
+        logger.warn('[skill:goal-conversation] 输出一致性 Hook 执行失败（按放行处理）', {
+          hookId: hook.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      },
+    },
+  );
+  const { notes } = value;
+  if (notes.replyCountsRewritten || notes.criteriaCountsRewritten || notes.quickRepliesDropped || notes.defaultTimeRemoved) {
     logger.info('[skill:goal-conversation] 输出一致性收敛', notes);
   }
   return {
-    reply: reply.text,
-    quickReplies: chips.quickReplies,
-    understanding: time.understanding,
+    reply: value.reply,
+    quickReplies: value.quickReplies,
+    understanding: value.understanding,
     notes,
   };
 }

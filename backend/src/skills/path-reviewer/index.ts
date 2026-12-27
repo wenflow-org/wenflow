@@ -3,8 +3,8 @@ import {
   SkillExecutionResult,
 } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
-import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
-import { buildDefaultRuntimeContract } from '../../services/prompt-lab/runtime-contract';
+import { adaptToRuntimeEnvelope } from '../../core/envelope-adapter';
+import { buildDefaultRuntimeContract } from '../../core/runtime-contract';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import {
   registerJudge,

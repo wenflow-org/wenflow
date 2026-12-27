@@ -3,7 +3,7 @@ import {
   SkillExecutionResult,
 } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
-import { mapSkillOutputEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { mapSkillOutputEnvelope } from '../../core/envelope-adapter';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { logger } from '../../utils/logger';
 

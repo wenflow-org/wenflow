@@ -1,5 +1,5 @@
 import type { AgentOutput, MilestoneOutput } from '../../agents/protocol';
-import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { adaptToRuntimeEnvelope } from '../../core/envelope-adapter';
 import { logger } from '../../utils/logger';
 import { recordDegradation } from '../degradation-telemetry';
 import { assessPlanningSourceHonesty } from '../../services/learning/generation/stage-subtask-quality';

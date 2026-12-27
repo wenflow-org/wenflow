@@ -12,7 +12,7 @@ import { JSON_OUTPUT_RETRY_STRATEGY } from '../json-output-retry';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import type { GuidanceView } from './views';
 import { GUIDANCE_VIEWS, isGuidanceView } from './views';
-import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
+import { fenceUntrustedValue } from '../../core/input-fence';
 
 export { GUIDANCE_VIEWS, isGuidanceView } from './views';
 export type { GuidanceView } from './views';

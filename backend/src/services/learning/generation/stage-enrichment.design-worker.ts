@@ -13,9 +13,6 @@ import {
   ONE_SITTING_MAX_HOURS,
   planningHintsForPrompt,
   type PlanningHints,
-  orderStageTasksByTopology,
-  remapStageTaskReferences,
-  repairForwardReferences,
 } from '../path-planning-hints';
 import {
   appendDescriptionNote,
@@ -27,7 +24,7 @@ import { sanitizeUserFacingText } from '../user-facing-text';
 import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
 import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
 import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
-import { detectCrossStageActionRepeat, type ActionTaskLike } from './stage-cross-stage-action';
+import { runPathStageDesignHooks } from './stage-design-hooks';
 // 2026-12-05：删除 stage-lead-analysis / stage-intra-action 两道确定性闸。
 // 它们的判据是「第 1 课是不是只做对照」「相邻两课是不是同动作换材料」——纯语义判断，
 // 靠中文词表实现，正是要收回的那类断言。同批规则已在 path-task-design 提示词里立好
@@ -87,9 +84,6 @@ import {
 } from './run-lifecycle';
 import { listEmptyMilestoneIds } from './retry-policy';
 import { applyPlanningMaterialScope, scopePrerequisiteTreeToStage } from './stage-enrichment';
-import { detectUnjudgeableAcceptance } from './stage-acceptance-guard';
-import { detectArtifactProductionTasks, looksLikeCraftSubject } from './stage-artifact-guard';
-import { recordDegradation } from '../../../skills/degradation-telemetry';
 
 type StageTask = {
   title?: string;
@@ -444,9 +438,6 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
         }
       }
       assertStageTasksPresent(milestone.stageNumber, stageTasks);
-            // 跨阶段动作族复读拦截（2026-11-18 外评）：标题相似度闸抓不到「换材料重做同一动作」。
-      // 阶段 2 若只把阶段 1 的「指认组件 / 抽掉组件看露馅」换一段记录再做一遍，带修复提示重调一次；
-      // 重调仍重复则保留原产出并留痕（宁可留痕，不静默清空阶段）。
       const priorTasks: Array<Record<string, unknown>> = globalStageIndex > 0
         ? [
             ...allMilestones
@@ -465,17 +456,6 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
               .flatMap((stage: { stageNumber: number; subtasks: Array<Record<string, unknown>> }) => stage.subtasks as Array<Record<string, unknown>>),
           ]
         : [];
-      const actionRepeat = globalStageIndex > 0
-        ? detectCrossStageActionRepeat(
-            stageTasks as unknown as readonly ActionTaskLike[],
-            priorTasks as unknown as readonly ActionTaskLike[],
-          )
-        : null;
-
-      const stagePlatformJudgment = stageNormalizedInput?.learnerProfile?.platformJudgment;
-      const stageTasksForGuard = stageTasks as unknown as Array<Record<string, unknown>>;
-      const judgeabilityViolations = detectUnjudgeableAcceptance(stageTasksForGuard);
-
       const artifactCraftText = [
         normalizedInput?.problemSpace?.realProblem,
         normalizedInput?.problemSpace?.scenario,
@@ -484,93 +464,20 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
         normalizedInput?.subject,
         normalizedInput?.goal,
       ].filter((v) => typeof v === 'string' && v.trim()).join(' ');
-      const isCraftSubject = looksLikeCraftSubject(artifactCraftText);
-      const artifactViolations = !isCraftSubject
-        ? detectArtifactProductionTasks(stageTasksForGuard)
-        : [];
-
-      // 跨阶段动作族重复 / 文书生产课 / 验收越界：都是中文词表猜语义，线上只打遥测，
-      // 不再触发 64k 重调。同类判定由 eval-task-design-fields 的 SOFT Judge 在发版前离线覆盖。
-      if (actionRepeat?.repeated) {
-        logger.warn('[stage-action-diversity] 检出跨阶段动作族重复（flagged-only，不重调）', {
+      const designHookResult = runPathStageDesignHooks(
+        {
           pathId: learningPath.id,
           stageNumber: milestone.stageNumber,
-          repeatedFamilies: actionRepeat.repeatedFamilies,
-          previousExamples: actionRepeat.previousExamples,
-        });
-        recordDegradation({
-          source: 'learning/stage-enrichment',
-          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
-          severity: 'P3_NOTICE',
-          impactedDimensions: ['stage.actionFamilies'],
-          mitigationApplied: 'flagged-only',
-          rootCauseMessage: `repeatedFamilies=${actionRepeat.repeatedFamilies.join(',')}`.slice(0, 300),
-        });
-      }
-      if (judgeabilityViolations.length > 0) {
-        logger.warn('[stage-judgeability] 验收越界（音视频/身体动作类，flagged-only，不重调）', {
-          pathId: learningPath.id,
-          stageNumber: milestone.stageNumber,
-          platformJudgment: stagePlatformJudgment ?? null,
-          violations: judgeabilityViolations.map((v) => v.taskTitle),
-        });
-        recordDegradation({
-          source: 'learning/stage-enrichment',
-          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
-          severity: 'P3_NOTICE',
-          impactedDimensions: ['stage.judgeability'],
-          mitigationApplied: 'flagged-only',
-          rootCauseMessage: judgeabilityViolations.map((v) => `${v.taskTitle}:${v.matchedTerms.join('/')}`).join(' | ').slice(0, 300),
-        });
-      }
-      if (artifactViolations.length > 0) {
-        logger.warn('[stage-artifact] 非创作类路径检出文书生产课（flagged-only，不重调）', {
-          pathId: learningPath.id,
-          stageNumber: milestone.stageNumber,
-          violations: artifactViolations.map((v) => v.taskTitle),
-        });
-        recordDegradation({
-          source: 'learning/stage-enrichment',
-          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
-          severity: 'P3_NOTICE',
-          impactedDimensions: ['stage.artifactProduction'],
-          mitigationApplied: 'flagged-only',
-          rootCauseMessage: artifactViolations.map((v) => `${v.taskTitle}:${v.matchedSnippet}`).join(' | ').slice(0, 300),
-        });
-      }
-
-      // 阶段内认知动作拓扑序（2026-10-25 外部评审实证）：prompt 规则 65 要求
-      // 「建立 → 应用 → 收束」，但只是软约束。实证倒挂：py-clean S5 先 refine(复查脚本)
-      // 后 model(写脚本)、eng-syntax S4 先 consolidate(产出流程卡) 后 model(才练嵌套句)、
-      // power-train S1 先 execute(踩五档功率) 后 diagnose(定恢复放行判据，用户腿酸未恢复)。
-      // 稳定排序，同档内保留模型给的相对顺序；已是正序时恒等变换（零行为变化）。
-      const orderedTasks = orderStageTasksByTopology(stageTasks);
-      const movedCount = orderedTasks.filter((task, index) => task !== stageTasks[index]).length;
-      if (movedCount > 0) {
-        const typeSequence = (tasks: unknown[]): string[] => tasks.map((task) => String((task as { type?: unknown } | null)?.type || '?'));
-        const typesBefore = typeSequence(stageTasks);
-        const typesAfter = typeSequence(orderedTasks);
-        logger.warn('[stage-topology] 阶段内认知动作顺序倒挂，已确定性重排', {
-          pathId: learningPath.id,
-          stageNumber: milestone.stageNumber,
-          before: typesBefore,
-          after: typesAfter,
-        });
-        codeOverrides.topology = { before: typesBefore, after: typesAfter, moved: movedCount };
-        // 重排必须同步改写描述里的「任务 N」引用，否则原「沿用任务 1」会变成自指
-        // （2026-10-26 实测：重排后 5/10 条路径被判 prerequisiteGap，根因全是编号失配）。
-        stageTasks = remapStageTaskReferences(stageTasks, orderedTasks);
-      }
-      // 拓扑重排只改编号，语义上的「T3 基于任务4」仍会指向后面的任务：
-      // acquire 安全前移；其余跨档前向引用改写为标题，避免留下会再次失配的数字指针。
-      const forwardRepair = repairForwardReferences(stageTasks);
-      if (forwardRepair.repaired.length > 0) {
-        logger.warn('[stage-topology] 前向任务引用已修复', {
-          pathId: learningPath.id,
-          stageNumber: milestone.stageNumber,
-          repaired: forwardRepair.repaired,
-        });
-        stageTasks = forwardRepair.tasks;
+          globalStageIndex,
+          priorTasks,
+          stagePlatformJudgment: stageNormalizedInput?.learnerProfile?.platformJudgment,
+          artifactCraftText,
+        },
+        stageTasks,
+      );
+      stageTasks = designHookResult.tasks;
+      if (designHookResult.topologyOverride) {
+        codeOverrides.topology = designHookResult.topologyOverride;
       }
       // 阶段分钟预算夹已退役（2026-12-05）：此前按「阶段学时 × 1.25」给每节课的分钟等比压缩，
       // 压不动时还会从尾部删课。学时是展示用粗估，不再反过来约束模型拆出的课；单课分钟上界

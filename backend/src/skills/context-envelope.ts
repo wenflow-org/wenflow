@@ -1,5 +1,5 @@
 import type { RetryBudget } from '../gateway/api-gateway/retry-budget';
-import type { RuntimeContextMode } from '../services/prompt-lab/runtime-contract';
+import type { RuntimeContextMode } from '../core/runtime-contract';
 
 export type ContextEnvelopeRole = 'admin' | 'user' | 'tester' | 'viewer';
 export type ContextEnvelopeSource = 'user' | 'test' | 'admin' | 'platform' | 'arena' | 'lab' | 'simulation';

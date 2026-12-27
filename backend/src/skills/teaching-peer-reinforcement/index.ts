@@ -8,7 +8,7 @@ import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { PromptCallSpec, type PromptDebugTrace } from '../../composers/types';
 import { logger } from '../../utils/logger';
 import type { AgentDefinition, AgentType } from '../../agents/protocol';
-import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { adaptToRuntimeEnvelope } from '../../core/envelope-adapter';
 import { buildSkillOutcome, noneTransition, type SkillOutcome } from '../outcome';
 
 type MessageRole = 'user' | 'assistant' | 'system';

@@ -5,7 +5,7 @@
  * 所有 Skill 必须遵循此协议
  */
 
-import type { RuntimeEnvelope } from '../services/prompt-lab/envelope-adapter';
+import type { RuntimeEnvelope } from '../core/envelope-adapter';
 import type { ContextEnvelopeV1 } from './context-envelope';
 
 // Skill 分类

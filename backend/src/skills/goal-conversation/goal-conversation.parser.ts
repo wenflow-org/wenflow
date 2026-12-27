@@ -11,8 +11,8 @@ import {
 } from './clarification-derivation';
 import { extractStructuredPayload, type GoalStructuredFailureType, type StructuredParseResult, validateGoalConversationStructuredOutput } from './structured-validator';
 import { mergeUnderstanding, sanitizeUnderstanding, buildCollected } from './understanding';
-import { buildDefaultRuntimeContract, type RuntimeContract } from '../../services/prompt-lab/runtime-contract';
-import { adaptGoalConversationEnvelope, type RuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { buildDefaultRuntimeContract, type RuntimeContract } from '../../core/runtime-contract';
+import { adaptGoalConversationEnvelope, type RuntimeEnvelope } from '../../core/envelope-adapter';
 import type { QuickReply, GoalConversationInternal, GoalConversationAgentResult, StageControlOptions, GoalConversationStateSnapshot } from './index';
 
 export const DEFAULT_GOAL_RUNTIME_CONTRACT = buildDefaultRuntimeContract('goal-conversation', 'conversational');

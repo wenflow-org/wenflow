@@ -19,6 +19,11 @@
  *    由业务决定降级（默认仍抛异常，保持既有语义）。
  */
 import { logger } from '../utils/logger';
+import {
+  createHookRegistry,
+  type HookPhase,
+  type HookRole,
+} from '../core/lifecycle-hooks';
 
 export type ToolExecutionPhase = 'before' | 'after' | 'error';
 
@@ -43,38 +48,68 @@ export interface ToolExecutionVeto {
 export interface ToolExecutionHook {
   id: string;
   phase: ToolExecutionPhase;
+  priority?: number;
   run(info: ToolExecutionInfo, payload?: { result?: unknown; error?: unknown }): Promise<void | ToolExecutionVeto> | void | ToolExecutionVeto;
 }
 
-const hooks: ToolExecutionHook[] = [];
+const PHASE_MAP: Record<ToolExecutionPhase, HookPhase> = {
+  before: 'before',
+  after: 'afterModel',
+  error: 'onError',
+};
+
+const REVERSE_PHASE_MAP: Record<HookPhase, ToolExecutionPhase> = {
+  before: 'before',
+  afterModel: 'after',
+  afterCommit: 'after',
+  onError: 'error',
+};
+
+const ROLE_MAP: Record<ToolExecutionPhase, HookRole> = {
+  before: 'gate',
+  after: 'observe',
+  error: 'observe',
+};
+
+const skillHookRegistry = createHookRegistry<
+  ToolExecutionInfo,
+  { result?: unknown; error?: unknown },
+  ToolExecutionVeto
+>();
 
 /** 注册 hook，返回注销函数（测试用）。同 id 重复注册按后注册覆盖。 */
 export function registerToolExecutionHook(hook: ToolExecutionHook): () => void {
-  const existing = hooks.findIndex((entry) => entry.id === hook.id && entry.phase === hook.phase);
-  if (existing >= 0) hooks.splice(existing, 1);
-  hooks.push(hook);
-  return () => {
-    const index = hooks.findIndex((entry) => entry === hook);
-    if (index >= 0) hooks.splice(index, 1);
-  };
+  return skillHookRegistry.register({
+    id: hook.id,
+    stage: 'skill',
+    phase: PHASE_MAP[hook.phase],
+    role: ROLE_MAP[hook.phase],
+    priority: hook.priority ?? 100,
+    failMode: 'open',
+    run: (info, payload) => hook.run(info, payload),
+  });
 }
 
 /** 测试用：清空全部 hook。 */
 export function clearToolExecutionHooks(): void {
-  hooks.length = 0;
+  skillHookRegistry.clear();
 }
 
 export function listToolExecutionHooks(): ReadonlyArray<Pick<ToolExecutionHook, 'id' | 'phase'>> {
-  return hooks.map(({ id, phase }) => ({ id, phase }));
+  return skillHookRegistry.list().map(({ id, phase }) => ({
+    id,
+    phase: REVERSE_PHASE_MAP[phase],
+  }));
+}
+
+function isToolExecutionVeto(outcome: unknown): outcome is ToolExecutionVeto {
+  return Boolean(outcome && typeof outcome === 'object' && 'code' in outcome);
 }
 
 /** 依次执行 before hook：任一返回 veto 即短路。 */
 export async function runBeforeToolHooks(info: ToolExecutionInfo): Promise<ToolExecutionVeto | null> {
-  for (const hook of hooks.filter((entry) => entry.phase === 'before')) {
-    try {
-      const outcome = await hook.run(info);
-      if (outcome && typeof outcome === 'object' && 'code' in outcome) return outcome as ToolExecutionVeto;
-    } catch (error) {
+  return skillHookRegistry.runGatePhase('before', info, isToolExecutionVeto, {
+    onError: (hook, error) => {
       // before hook 自身故障 = 保守放行并告警：审批链路坏掉不应让全部工具不可用，
       // 但必须可在日志里发现（与「工具失败就是业务失败」区分开）。
       logger.warn('[tool-hooks] before hook 执行失败，按放行处理', {
@@ -82,39 +117,34 @@ export async function runBeforeToolHooks(info: ToolExecutionInfo): Promise<ToolE
         skillId: info.skillId,
         error: error instanceof Error ? error.message : String(error),
       });
-    }
-  }
-  return null;
+    },
+  });
 }
 
 /** 后置观察 hook：异常只记日志，不影响工具结果。 */
 export async function runAfterToolHooks(info: ToolExecutionInfo, result: unknown): Promise<void> {
-  for (const hook of hooks.filter((entry) => entry.phase === 'after')) {
-    try {
-      await hook.run(info, { result });
-    } catch (error) {
+  await skillHookRegistry.runObservePhase('afterModel', info, { result }, {
+    onError: (hook, error) => {
       logger.warn('[tool-hooks] after hook 执行失败', {
         hook: hook.id,
         skillId: info.skillId,
         error: error instanceof Error ? error.message : String(error),
       });
-    }
-  }
+    },
+  });
 }
 
 /** 错误观察 hook：同样不影响错误传播。 */
 export async function runErrorToolHooks(info: ToolExecutionInfo, error: unknown): Promise<void> {
-  for (const hook of hooks.filter((entry) => entry.phase === 'error')) {
-    try {
-      await hook.run(info, { error });
-    } catch (hookError) {
+  await skillHookRegistry.runObservePhase('onError', info, { error }, {
+    onError: (hook, hookError) => {
       logger.warn('[tool-hooks] error hook 执行失败', {
         hook: hook.id,
         skillId: info.skillId,
         error: hookError instanceof Error ? hookError.message : String(hookError),
       });
-    }
-  }
+    },
+  });
 }
 
 /** 审批开关：逗号分隔的 skillId；`*` 表示全部工具。 */

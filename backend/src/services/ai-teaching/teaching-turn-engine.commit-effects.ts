@@ -1,13 +1,25 @@
+/**
+ * 教学回合提交后旁路副作用（stage: 'teaching', phase: 'afterCommit', role: 'effect'）。
+ *
+ * 统一经 `core/lifecycle-hooks.ts` 逐条隔离执行（`failMode: 'open'`）：
+ * 1. 假设推演结构变更异步判定入队
+ * 2. 结构化误解台账写入（与 ktEstimate 同源概念归属）
+ * 3. ktEstimate 跨会话 EMA 回写
+ * 4. teaching-observer 旁路观测入队
+ */
 import { logger } from '../../utils/logger';
+import {
+  runSideEffectHooks,
+  type HookTraceRecord,
+  type SideEffectHook,
+} from '../../core/lifecycle-hooks';
 import { enqueueSchemaHypothesisDetection, shouldDetectSchemaHypothesis } from './teaching-schema-hypothesis';
-import { } from './KnowledgeStateService';
 import { memoryTraceService } from '../memory/memory-trace.service';
 import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner/misconception-ledger.service';
 import { resolveCheckpointConceptAttribution, type CheckpointConceptAttribution } from './checkpoint-shared';
 import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import type { TeachingTurnOutput } from '../../skills/teaching-turn';
 import type { TeachingPrecheck } from './teaching-precheck.service';
-
 import { enqueueTurnObservation } from './teaching-observer.service';
 
 interface CommitSideEffectsContext {
@@ -35,73 +47,81 @@ interface CommitSideEffectsContext {
   precheck?: TeachingPrecheck | null;
 }
 
-export async function runCommitSideEffects(
-  ctx: Record<string, unknown>,
-  baseResult: Record<string, unknown>,
-): Promise<void> {
-  const typedCtx = ctx as unknown as CommitSideEffectsContext;
-  const baseRevision = baseResult.revision as number;
-  const baseAiResponse = baseResult.aiResponse as string;
-  const { sessionId, session, message, options, context, isResumeContinue, submittedCheckpoint, effectiveLearnerMessage, assistantMessage, teachingOutput, effectiveTeachingOutput, boardForTurn } = typedCtx;
-  const schemaHypothesis = typedCtx.schemaHypothesis as { active: boolean; sinceMessages?: number } | undefined;
-  const checkpointCandidate = typedCtx.checkpointCandidate;
-    // 回合提交后异步判定「学员是否在要求改结构」（2026-12-04 路线 A）：不 await、不阻塞回复；
-    // 命中结果由下一回合取走。判定时机（假设态已生效 / 本轮有检查点 → 跳过）见 shouldDetectSchemaHypothesis。
-    if (shouldDetectSchemaHypothesis(schemaHypothesis, !!checkpointCandidate)) {
+export interface TeachingCommitEffectHookContext {
+  typedCtx: CommitSideEffectsContext;
+  baseRevision: number;
+  baseAiResponse: string;
+  /** 本回合唯一概念归属：误解台账与 ktEstimate 共享此归属源（#109）。 */
+  checkpointConceptAttribution: CheckpointConceptAttribution | null;
+  justPassedExitTicketKey: string | null;
+}
+
+export type TeachingCommitEffectHook = SideEffectHook<TeachingCommitEffectHookContext>;
+
+export const TEACHING_COMMIT_EFFECT_HOOKS: readonly TeachingCommitEffectHook[] = [
+  {
+    id: 'teaching.commit.schema-hypothesis',
+    stage: 'teaching',
+    phase: 'afterCommit',
+    role: 'effect',
+    priority: 10,
+    failMode: 'open',
+    enabled: ({ typedCtx }) => {
+      const schemaHypothesis = typedCtx.schemaHypothesis as { active: boolean; sinceMessages?: number } | undefined;
+      return shouldDetectSchemaHypothesis(schemaHypothesis, Boolean(typedCtx.checkpointCandidate));
+    },
+    run: ({ typedCtx }) => {
       enqueueSchemaHypothesisDetection({
-        sessionId,
-        revision: session.revision + 1,
-        learnerMessage: String(effectiveLearnerMessage || message || ''),
-        teacherReply: String(assistantMessage?.content || ''),
-        boardPresent: !!boardForTurn?.figure,
+        sessionId: typedCtx.sessionId,
+        revision: typedCtx.session.revision + 1,
+        learnerMessage: String(typedCtx.effectiveLearnerMessage || typedCtx.message || ''),
+        teacherReply: String(typedCtx.assistantMessage?.content || ''),
+        boardPresent: Boolean(typedCtx.boardForTurn?.figure),
         preTurnPrecheck: typedCtx.precheck ?? null,
       });
-    }
-
-    // 误解台账（G-R-R Phase 2）：异步记录本轮结构化误解，best-effort 不阻断回合。
-    // 失败路由占位键治理（F1 修复轮 c，R2 复现 concept-1/concept-2 占位入账）：模型给的
-    // conceptKey 是路径骨架 concept-N 占位时改挂检查点归属键（发出时带上的当前教学点概念；
-    // 无检查点回合退到当前教学点），真键原样，无归属可挂 → 丢弃（宁缺勿错挂）。
-    // 本回合的概念归属（检查点归属优先，无检查点回落到当前教学点）：误解与 ktEstimate
-    // 两条写入通道共用——占位键的改挂目标必须同源，否则同一回合两处落到不同概念。
-    const checkpointConceptAttribution: CheckpointConceptAttribution | null = (submittedCheckpoint?.conceptKey
-      ? {
-          conceptName: submittedCheckpoint.conceptName ?? '',
-          conceptKey: submittedCheckpoint.conceptKey,
-          conceptSource: submittedCheckpoint.conceptSource ?? ('derived' as const),
-        }
-      : resolveCheckpointConceptAttribution(effectiveTeachingOutput.knowledge.currentPoint));
-    const justPassedExitTicketKey = typedCtx.exitTicketGradedThisTurn
-      && typedCtx.exitTicketState?.status === 'passed'
-      && typedCtx.exitTicketState?.judgedBy !== 'model-reference'
-      && typeof typedCtx.exitTicketState?.conceptName === 'string'
-      ? typedCtx.exitTicketState.conceptName.trim().toLowerCase()
-      : null;
-    const misconceptions = teachingOutput.analysis?.misconceptions;
-    if (Array.isArray(misconceptions) && misconceptions.length > 0) {
-      const filteredMisconceptions = misconceptions.map((m) => ({
-        conceptKey: rerouteMisconceptionConceptKey(m.conceptKey, checkpointConceptAttribution) || '',
-        hypothesis: m.hypothesis,
-        canonicalLabel: m.canonicalLabel ?? null,
-        confidence: m.confidence,
-        evidence: m.evidence,
-        status: m.status,
-      })).filter((m) => m.conceptKey && m.hypothesis && (
-        !justPassedExitTicketKey || m.conceptKey.trim().toLowerCase() !== justPassedExitTicketKey
-      ));
+    },
+  },
+  {
+    id: 'teaching.commit.misconception-ledger',
+    stage: 'teaching',
+    phase: 'afterCommit',
+    role: 'effect',
+    priority: 20,
+    failMode: 'open',
+    enabled: ({ typedCtx }) =>
+      Array.isArray(typedCtx.teachingOutput.analysis?.misconceptions)
+      && typedCtx.teachingOutput.analysis.misconceptions.length > 0,
+    run: ({ typedCtx, checkpointConceptAttribution, justPassedExitTicketKey }) => {
+      const misconceptions = typedCtx.teachingOutput.analysis!.misconceptions!;
+      const filteredMisconceptions = misconceptions
+        .map((m) => ({
+          conceptKey: rerouteMisconceptionConceptKey(m.conceptKey, checkpointConceptAttribution) || '',
+          hypothesis: m.hypothesis,
+          canonicalLabel: m.canonicalLabel ?? null,
+          confidence: m.confidence,
+          evidence: m.evidence,
+          status: m.status,
+        }))
+        .filter((m) => m.conceptKey && m.hypothesis && (
+          !justPassedExitTicketKey || m.conceptKey.trim().toLowerCase() !== justPassedExitTicketKey
+        ));
       if (filteredMisconceptions.length > 0) {
-        void recordMisconceptions(session.userId, sessionId, filteredMisconceptions);
+        void recordMisconceptions(typedCtx.session.userId, typedCtx.sessionId, filteredMisconceptions);
       }
-    }
-
-    // θ−d EMA：ktEstimate 跨会话滑动平均（α=0.2），best-effort 不阻断回合
-    // #94：kcId（模型从 scenario.taskKcs 回填的稳定键）随行透传——写入侧优先按它锚定概念身份，
-    // 未命中/缺失回落自由文本名（见 memory-trace.service resolveConceptIdSafe）。
-    const ktConceptMastery = teachingOutput.analysis?.ktEstimate?.conceptMastery;
-    if (Array.isArray(ktConceptMastery) && ktConceptMastery.length > 0) {
-      // #109：模型把路径骨架 concept-N 回填进 conceptKey 时，与误解台账同口径改挂本回合
-      // 概念归属；无归属可挂 → 丢弃（宁缺勿错挂）。此前原样透传 → 写入侧按文本名
-      // 新建 concepts/memory_traces（历史 36 条 kt-estimate 痕迹的生成侧根因）。
+    },
+  },
+  {
+    id: 'teaching.commit.kt-estimate-ema',
+    stage: 'teaching',
+    phase: 'afterCommit',
+    role: 'effect',
+    priority: 30,
+    failMode: 'open',
+    enabled: ({ typedCtx }) =>
+      Array.isArray(typedCtx.teachingOutput.analysis?.ktEstimate?.conceptMastery)
+      && typedCtx.teachingOutput.analysis.ktEstimate.conceptMastery.length > 0,
+    run: ({ typedCtx, checkpointConceptAttribution }) => {
+      const ktConceptMastery = typedCtx.teachingOutput.analysis!.ktEstimate!.conceptMastery!;
       const ktItems = ktConceptMastery.flatMap((c) => {
         const conceptKey = rerouteMisconceptionConceptKey(c.conceptKey, checkpointConceptAttribution);
         if (!conceptKey) return [];
@@ -109,29 +129,91 @@ export async function runCommitSideEffects(
           conceptKey,
           ...(typeof c.kcId === 'string' && c.kcId.trim() ? { kcId: c.kcId.trim() } : {}),
           mastery: c.mastery,
-          // #133（2026-10-22）：模型自报证据窗（skill 侧已截 200 字）随行透传落
-          // memory_traces.ktEvidence——此前在此被丢弃，事后检查器只能拿二手转述核对。
           ...(typeof c.evidence === 'string' && c.evidence.trim() ? { evidence: c.evidence.trim() } : {}),
         }];
       });
       if (ktItems.length > 0) {
-        void memoryTraceService.applyKtEstimate(session.userId, ktItems, session.learningPathId ?? null).catch((error) => {
-          logger.warn('[AITeachingCoordinator] ktEstimate EMA 回写失败', { error: error instanceof Error ? error.message : String(error) });
-        });
+        void memoryTraceService
+          .applyKtEstimate(typedCtx.session.userId, ktItems, typedCtx.session.learningPathId ?? null)
+          .catch((error) => {
+            logger.warn('[AITeachingCoordinator] ktEstimate EMA 回写失败', {
+              error: error instanceof Error ? error.message : String(error),
+            });
+          });
       }
-    }
+    },
+  },
+  {
+    id: 'teaching.commit.turn-observer',
+    stage: 'teaching',
+    phase: 'afterCommit',
+    role: 'effect',
+    priority: 40,
+    failMode: 'open',
+    run: ({ typedCtx, baseRevision, baseAiResponse }) => {
+      enqueueTurnObservation({
+        sessionId: typedCtx.sessionId,
+        revision: baseRevision,
+        learnerMessage: typedCtx.message,
+        teacherReply: baseAiResponse,
+        priorMessages: typedCtx.session.messages,
+        taskMode: typedCtx.context.taskMode ?? null,
+        isResumeContinue: typedCtx.isResumeContinue,
+        isCheckpointSubmit: Boolean(typedCtx.options.checkpointId),
+      });
+    },
+  },
+];
 
-    // 课堂回合旁路观测（2026-11-30 teaching-observer shadow）：提交成功后才入队且不 await——
-    // 跳过判据/超时/幂等/落库全在服务内，失败只 warn；回合时延与教学行为不受影响，
-    // 结果另表落库、不写 teachingState（那是整包 JSON + operationId 门禁）。
-    enqueueTurnObservation({
-      sessionId,
-      revision: baseRevision,
-      learnerMessage: message,
-      teacherReply: baseAiResponse,
-      priorMessages: session.messages,
-      taskMode: context.taskMode ?? null,
-      isResumeContinue,
-      isCheckpointSubmit: Boolean(options.checkpointId),
-    });
+function buildCommitEffectHookContext(
+  ctx: Record<string, unknown>,
+  baseResult: Record<string, unknown>,
+): TeachingCommitEffectHookContext {
+  const typedCtx = ctx as unknown as CommitSideEffectsContext;
+  const checkpointConceptAttribution: CheckpointConceptAttribution | null = typedCtx.submittedCheckpoint?.conceptKey
+    ? {
+        conceptName: typedCtx.submittedCheckpoint.conceptName ?? '',
+        conceptKey: typedCtx.submittedCheckpoint.conceptKey,
+        conceptSource: typedCtx.submittedCheckpoint.conceptSource ?? ('derived' as const),
+      }
+    : resolveCheckpointConceptAttribution(typedCtx.effectiveTeachingOutput.knowledge.currentPoint);
+
+  const justPassedExitTicketKey = typedCtx.exitTicketGradedThisTurn
+    && typedCtx.exitTicketState?.status === 'passed'
+    && typedCtx.exitTicketState?.judgedBy !== 'model-reference'
+    && typeof typedCtx.exitTicketState?.conceptName === 'string'
+    ? typedCtx.exitTicketState.conceptName.trim().toLowerCase()
+    : null;
+
+  return {
+    typedCtx,
+    baseRevision: baseResult.revision as number,
+    baseAiResponse: baseResult.aiResponse as string,
+    checkpointConceptAttribution,
+    justPassedExitTicketKey,
+  };
+}
+
+export async function runCommitSideEffectsWithHooks(
+  ctx: Record<string, unknown>,
+  baseResult: Record<string, unknown>,
+  hooks: readonly TeachingCommitEffectHook[] = TEACHING_COMMIT_EFFECT_HOOKS,
+): Promise<{ traces: HookTraceRecord[] }> {
+  const hookCtx = buildCommitEffectHookContext(ctx, baseResult);
+  return runSideEffectHooks(hooks, hookCtx, {
+    onError: (hook, error) => {
+      logger.warn('[AITeaching] 提交后旁路 Hook 执行失败（已提交课堂状态不受影响）', {
+        hookId: hook.id,
+        sessionId: hookCtx.typedCtx.sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    },
+  });
+}
+
+export async function runCommitSideEffects(
+  ctx: Record<string, unknown>,
+  baseResult: Record<string, unknown>,
+): Promise<void> {
+  await runCommitSideEffectsWithHooks(ctx, baseResult);
 }

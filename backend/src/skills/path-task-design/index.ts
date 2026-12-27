@@ -3,7 +3,7 @@ import {
   SkillExecutionResult,
 } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
-import { adaptToRuntimeEnvelope, type RuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { adaptToRuntimeEnvelope, type RuntimeEnvelope } from '../../core/envelope-adapter';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { normalizeMaterialRefs, type MaterialRef } from '../../services/materials/material-refs';
 import {

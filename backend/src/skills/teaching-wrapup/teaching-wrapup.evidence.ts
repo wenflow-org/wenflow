@@ -1,5 +1,5 @@
 import { logger } from '../../utils/logger';
-import { findArithmeticMismatches } from '../../services/ai-teaching/teaching-arithmetic-guard';
+import { findArithmeticMismatches } from '../../core/teaching-arithmetic-guard';
 import {
   isSessionEvaluationTier,
   sessionEvaluationTierToValue,

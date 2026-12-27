@@ -22,7 +22,7 @@ import {
   type StructuredParseResult,
   validateGoalConversationStructuredOutput
 } from './structured-validator';
-import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
+import { fenceUntrustedValue } from '../../core/input-fence';
 
 // File-as-Truth：从编译产物加载 systemPrompt，避免代码内嵌第二份 prompt 导致双源漂移
 const GOAL_CONVERSATION_PROMPT = loadPromptFile('skill:goal-conversation')?.systemPrompt || '';
@@ -30,11 +30,11 @@ const GOAL_CONVERSATION_PROMPT = loadPromptFile('skill:goal-conversation')?.syst
 import {
   buildDefaultRuntimeContract,
   type RuntimeContract,
-} from '../../services/prompt-lab/runtime-contract';
+} from '../../core/runtime-contract';
 import {
   adaptGoalConversationEnvelope,
   type RuntimeEnvelope,
-} from '../../services/prompt-lab/envelope-adapter';
+} from '../../core/envelope-adapter';
 
 export interface QuickReply {
   text: string;
