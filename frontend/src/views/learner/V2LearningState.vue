@@ -702,7 +702,7 @@ const metricOptions: Array<{ key: MetricKey; label: string }> = [
   { key: 'lf', label: '学习疲劳' }
 ];
 
-function toneOf(key: MetricKey, v: number, mature?: boolean, ktl?: number | null, lf?: number | null): { tone: string; color: string; note: string } {
+function toneOf(key: MetricKey, v: number | null | undefined, mature?: boolean, ktl?: number | null, lf?: number | null): { tone: string; color: string; note: string } {
   if (v === null || v === undefined || Number.isNaN(v)) return { tone: 'blue', color: 'var(--muted)', note: '积累中' };
   if (key === 'lsb') {
     /* 2026-11-29：分档改相对量（与后端 classifyLoad 同源）。

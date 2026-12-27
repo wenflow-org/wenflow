@@ -3,30 +3,38 @@
  */
 import { computed, type Ref } from 'vue';
 
-export function isMastered(kp: Record<string, any>) {
+export interface KnowledgePointLike {
+  id?: string | null;
+  kcId?: string | null;
+  name?: string | null;
+  status?: string | null;
+  progress?: number | string | null;
+}
+
+export function isMastered(kp: KnowledgePointLike) {
   return ['mastered', 'completed', 'done'].includes(String(kp.status || '').toLowerCase());
 }
-function isCurrent(kp: Record<string, any>) {
+function isCurrent(kp: KnowledgePointLike) {
   return ['learning', 'in_progress', 'current', 'teaching'].includes(String(kp.status || '').toLowerCase());
 }
 /** 单点完成度 0-100：已掌握算满；否则取 progress（夹取到 0-100） */
-function kpProgressPct(kp: Record<string, any>) {
+function kpProgressPct(kp: KnowledgePointLike) {
   if (isMastered(kp)) return 100;
   const raw = Number(kp.progress);
   if (Number.isFinite(raw)) return Math.max(0, Math.min(100, Math.round(raw)));
   return 0;
 }
-export function kpCls(kp: Record<string, any>) {
+export function kpCls(kp: KnowledgePointLike) {
   return { 'kp__item--done': isMastered(kp), 'kp__item--current': isCurrent(kp) };
 }
-export function kpStatusText(kp: Record<string, any>) {
+export function kpStatusText(kp: KnowledgePointLike) {
   if (isMastered(kp)) return '已掌握';
   const pct = kpProgressPct(kp);
   if (isCurrent(kp)) return pct > 0 ? `学习中 · ${pct}%` : '学习中';
   return pct > 0 ? `进行中 · ${pct}%` : '待学习';
 }
 
-export function useKnowledgePanel(knowledgePoints: Ref<Array<Record<string, any>>>) {
+export function useKnowledgePanel(knowledgePoints: Ref<Array<KnowledgePointLike>>) {
   const masteredCount = computed(() => knowledgePoints.value.filter(isMastered).length);
   /** 进行中（未掌握且已有进度）的点数 */
   const inProgressCount = computed(
@@ -62,7 +70,7 @@ export interface MasteryCountOptions {
  *  3. 结算 wrapup.progress 已确认掌握的点名（兼容看板未及时回写/旧数据）。
  */
 export function countMasteredKnowledgePoints(
-  knowledgePoints: ReadonlyArray<Record<string, any>> | null | undefined,
+  knowledgePoints: ReadonlyArray<KnowledgePointLike> | null | undefined,
   opts: MasteryCountOptions = {},
 ): number {
   const list = Array.isArray(knowledgePoints) ? knowledgePoints.filter((kp) => !!kp) : [];
@@ -84,7 +92,7 @@ export function countMasteredKnowledgePoints(
  * 结算成功后把 wrapup.progress 已确认掌握的点同步进本地知识看板（只升不降、只影响展示）。
  * 返回新数组（不改入参）；没有命中时返回原数组的浅拷贝。
  */
-export function applyMasteredNamesToKnowledgePoints<T extends Record<string, any>>(
+export function applyMasteredNamesToKnowledgePoints<T extends KnowledgePointLike>(
   knowledgePoints: readonly T[] | null | undefined,
   masteredNames: readonly string[] | null | undefined,
 ): T[] {

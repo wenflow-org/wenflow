@@ -5,9 +5,9 @@ import type {
   ActiveSessionInfo, CheckpointSubmitPayload, CheckpointSubmitResult, EndSessionResponse, FinalizationResult,
   FinalizeSessionRequest, LearningState, MessageResult, PeerMessageResult, RegenerateWrapupResponse,
   RetentionProbeAnswerResult, RetentionProbeDueItem, ReviewDueItem, SessionDetail, SessionHistoryItem,
-  SseCheckpointJudgement, SseDeltaEventPayload, SseErrorEventPayload, SseFinalEventPayload,
-  SseJudgementEventPayload, SseProgressEventPayload, TaskEvaluationDetail, TeachingMessageImage, TeachingSession,
-  TeachingTrendPoint,
+  SseBoardEventPayload, SseCheckpointJudgement, SseDeltaEventPayload, SseErrorEventPayload, SseFinalEventPayload,
+  SseJudgementEventPayload, SseProgressEventPayload, StudentBoardPayload, TaskEvaluationDetail, TeachingMessageImage,
+  TeachingSession, TeachingTrendPoint,
 } from '@wenflow/contracts';
 
 /**
@@ -53,7 +53,7 @@ interface StreamHandlers {
   onDelta?: (text: string) => void;
   onRestart?: () => void;
   onProgress?: (stage: string, topic: string) => void;
-  onBoard?: (board: unknown) => void;
+  onBoard?: (board: StudentBoardPayload) => void;
   onJudgement?: (judgement: SseCheckpointJudgement) => void;
   onActivity?: () => void;
   signal?: AbortSignal;
@@ -112,7 +112,7 @@ function streamRequest<T>(
             ? payload.judgement : (payload as SseCheckpointJudgement | null);
           if (judged) handlers.onJudgement?.(judged);
         } else if (event === 'board') {
-          const payload = data as { board?: unknown } | null;
+          const payload = data as SseBoardEventPayload | null;
           if (payload && 'board' in payload && payload.board) {
             handlers.onBoard?.(payload.board);
           }

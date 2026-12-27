@@ -6,6 +6,7 @@ import type { RouteLocationNormalizedLoaded, Router } from 'vue-router';
 import { askConfirm } from '@/views/admin/useConfirm';
 import { aiTeachingAPI, type SessionDetail } from '@/api/aiTeaching';
 import { toast } from '@/utils/toast';
+import { extractApiError } from '@/utils/apiError';
 import api from '@/utils/api';
 import { unwrap } from '@/views/learner/unwrap';
 import { isClosureGateCode, resolveClosureGateCopy, resolveClosureGateMessage } from '@/views/learner/closureGate';
@@ -80,13 +81,13 @@ export function useEvaluationActions(options: {
         if (sessionDetail.value) sessionDetail.value.revision = result.revision;
         toast.success('本次学习已结束，本次不计入任务完成进度');
         goBackToPath(true);
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
-      } catch (err: any) {
-        const recoveredRevision = err?.finalization?.revision;
+      } catch (err: unknown) {
+        const info = extractApiError(err, '结束学习失败');
+        const recoveredRevision = info.finalization?.revision;
         if (sessionDetail.value && Number.isInteger(recoveredRevision)) {
-          sessionDetail.value.revision = recoveredRevision;
+          sessionDetail.value.revision = recoveredRevision!;
         }
-        toast.error(err?.response?.data?.error?.message || err?.message || '结束学习失败');
+        toast.error(info.message);
       } finally {
         completeTaskBusy.value = false;
       }
@@ -128,15 +129,14 @@ export function useEvaluationActions(options: {
         if (sessionDetail.value) sessionDetail.value.revision = result.revision;
         toast.success('已将本任务标记为完成');
         goBackToPath(true);
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
-      } catch (err: any) {
-        const recoveredRevision = err?.finalization?.revision;
+      } catch (err: unknown) {
+        const info = extractApiError(err);
+        const recoveredRevision = info.finalization?.revision;
         if (sessionDetail.value && Number.isInteger(recoveredRevision)) {
-          sessionDetail.value.revision = recoveredRevision;
+          sessionDetail.value.revision = recoveredRevision!;
         }
-        const errorBody = err?.response?.data?.error;
-        const code = String(err?.code || errorBody?.code || err?.finalization?.lastErrorCode || '');
-        const message = String(errorBody?.message || err?.message || '');
+        const code = info.code || '';
+        const message = info.message;
         // 与课堂页同一组门禁、同一份文案与下一步入口（末问 / 小测 / 末次检查 / 课堂契约）。
         if (isClosureGateCode(code)) {
           settleBlocked.value = {
@@ -239,8 +239,7 @@ export function useEvaluationActions(options: {
           taskTitle: detail.topic
         }
       });
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
-      const replanRes = (res as any)?.data || res;
+      const replanRes = unwrap<{ status?: string; enabled?: boolean } | null>(res);
       if (replanRes?.status === 'awaiting-confirmation' || replanRes?.enabled === false) {
         toast.warning('调整方案已生成，需在路径页确认后生效');
       } else {
@@ -248,9 +247,8 @@ export function useEvaluationActions(options: {
         reportAdvisoryResponse('adopt');
         toast.success('已调整当前路径的后续阶段');
       }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
-    } catch (err: any) {
-      toast.error(err?.message || '调整下一阶段失败');
+    } catch (err: unknown) {
+      toast.error(extractApiError(err, '调整下一阶段失败').message);
     }
   };
 
@@ -339,9 +337,8 @@ export function useEvaluationActions(options: {
       link.href = dataUrl;
       link.click();
       toast.success(exportTranscriptOmitted.value ? '报告较长，已导出摘要图片；完整回看请用「打印或另存为 PDF」' : '图片已导出');
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
-    } catch (err: any) {
-      toast.error(err?.message || '导出图片失败');
+    } catch (err: unknown) {
+      toast.error(extractApiError(err, '导出图片失败').message);
     } finally {
       exportTranscriptOmitted.value = false;
       if (collapsedForCanvasLimit && transcriptWasExpanded) transcriptExpanded.value = true;

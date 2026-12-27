@@ -4,6 +4,7 @@
 import { onMounted, onUnmounted, ref, type ComputedRef, type Ref } from 'vue';
 import { aiTeachingAPI, type SessionDetail } from '@/api/aiTeaching';
 import { toast } from '@/utils/toast';
+import { extractApiError } from '@/utils/apiError';
 import api from '@/utils/api';
 import { unwrap } from '@/views/learner/unwrap';
 
@@ -187,18 +188,16 @@ export function useEvaluationPolling(options: {
           if (!componentUnmounted && full) applyDetail(full);
         }
       }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (componentUnmounted) return;
       // 网络类错误跳过本轮继续轮询（会话可能仍在后台结算），仅确定性失败才终止。
       // 500/502/503 是后端瞬时故障（结算/总结生成期最常见），必须留在可重试分支：
       // 旧实现把 500 与 404/401 并列当终态，一次抖动就让用户看到「加载评估失败」并停轮询，
       // 与后端自动重试窗口相悖。POLL_TIMEOUT_MS 仍是最终兜底。
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
-      const status = (err as any)?.status;
-      if (status === 404 || status === 401) {
+      const info = extractApiError(err, '加载评估失败');
+      if (info.status === 404 || info.status === 401) {
         stopPolling();
-        error.value = err?.message || '加载评估失败';
+        error.value = info.message;
         return;
       }
       schedulePoll();
@@ -300,9 +299,8 @@ export function useEvaluationPolling(options: {
       } else {
         regenNotice.value = result.skipped || result.error || '暂时无法重试，请稍后再试';
       }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
-    } catch (err: any) {
-      regenNotice.value = err?.message || '重试请求失败，请稍后再试';
+    } catch (err: unknown) {
+      regenNotice.value = extractApiError(err, '重试请求失败，请稍后再试').message;
     } finally {
       regenBusy.value = false;
     }
@@ -357,14 +355,12 @@ export function useEvaluationPolling(options: {
       } else {
         stopPolling();
       }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
-    } catch (err: any) {
+    } catch (err: unknown) {
       // 与轮询分支同口径：5xx 是结算期瞬时故障，先转进轮询（含 60s 总超时兜底），
       // 只对 404/401 这类确定性失败直接报终态。
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
-      const status = (err as any)?.status;
-      if (status === 404 || status === 401) {
-        error.value = err?.message || '加载评估失败';
+      const info = extractApiError(err, '加载评估失败');
+      if (info.status === 404 || info.status === 401) {
+        error.value = info.message;
       } else {
         pollingActive = true;
         pollStartedAt = Date.now();
