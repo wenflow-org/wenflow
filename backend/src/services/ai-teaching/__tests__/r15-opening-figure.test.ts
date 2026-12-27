@@ -79,7 +79,8 @@ describe('R15 开场可视化抓手 · teaching-opening', () => {
     expect(spec.frames[0].items).toContain('乙：哦，好吃吗？');
     expect(spec.frames[1].items).toContain('乙：我最近在减肥，都不敢吃面。');
     expect(JSON.stringify(spec)).not.toContain('我昨天去试了那家新开的面馆');
-    expect(spec.note).toContain('结论留给你判断');
+    expect(spec.note).toBeUndefined();
+    expect(opening.figure?.caption).toBeNull();
     expect(spec.frames.every((f) => f.items.every((item) => item.length <= 18))).toBe(true);
   });
 

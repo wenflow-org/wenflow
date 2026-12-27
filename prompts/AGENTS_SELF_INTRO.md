@@ -534,7 +534,7 @@ KC 判据：学会它一次，所有用到它的任务表现都会一起变好�
 - `message`（`string`）：3–5 句直入主题的开场白：1–2 句立清背景与问题 + 第一块实质材料/视角 + 聚焦开放问题收尾
 - `question`（`string?`）：仅 `predict` 模式作为待表态预测题（与立场选项同线），或 `message` 未含开放问句时给出；其余留空，禁与 `message` 重复
 - `quickReplies`（`object[]?`）：0–3 个 `{ text }` 选项。`example-first`/`self-assess` 在 `message` 已抛开放问题时留空 `[]`；`predict` 填具体候选立场（≤3 个、≤18 字）。禁流程词与自评标签
-- `figure`（`object?`）：可选开场抓手（仅 A/B/C 型对比或时间线材料）：`{kind:'matrix'|'state-strip', spec:{...}, caption?, why?}`；不适用时省略
+- `figure`（`object?`）：可选开场抓手（仅 A/B/C 型对比或时间线材料）：`{kind:'matrix'|'state-strip', spec:{...}}`（不写 caption/note）；不适用时省略
 
 ### 我与谁协作
 

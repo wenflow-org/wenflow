@@ -89,21 +89,39 @@ export function buildOpeningMaterialFigure(material: string): NonNullable<Teachi
     spec: {
       title,
       frames: segments.map((seg, i) => ({ label: seg.label, items: items[i], tone: 'neutral' })),
-      note: '只摆材料原话，结论留给你判断。',
     },
   };
 }
 
-/** 开场出参收口：已有（经白名单归一化的）figure 过防剧透清洗后保留，否则对 A/B/C 材料补确定性 state-strip。 */
+/** 移除开场内联图底部的冗余元说明（caption / spec.note），避免界面出现「只摆原话，留给你判断」类系统旁白。 */
+function stripOpeningFigureMetaText(
+  figure: TeachingOpening['figure']
+): TeachingOpening['figure'] {
+  if (!figure) return figure;
+  const spec = figure.spec && typeof figure.spec === 'object'
+    ? (() => {
+        const { note: _dropped, ...rest } = figure.spec as Record<string, unknown>;
+        return rest;
+      })()
+    : figure.spec;
+  return {
+    ...figure,
+    caption: null,
+    ...(spec !== undefined ? { spec } : {}),
+  } as TeachingOpening['figure'];
+}
+
+/** 开场出参收口：已有（经白名单归一化的）figure 过防剧透清洗与去冗余图注后保留，否则对 A/B/C 材料补确定性 state-strip。 */
 export function ensureOpeningFigure(opening: TeachingOpening, context: TeachingScenarioContext): TeachingOpening {
   if (opening.figure) {
     const cleaned = sanitizeOpeningFigureAgainstSpoilers(
       opening.figure as { caption?: string | null; spec?: Record<string, unknown> },
       { openingMode: opening.mode },
     );
-    return cleaned.sanitized.length > 0
-      ? { ...opening, figure: cleaned.figure as TeachingOpening['figure'] }
-      : opening;
+    const nextFigure = stripOpeningFigureMetaText(
+      (cleaned.sanitized.length > 0 ? cleaned.figure : opening.figure) as TeachingOpening['figure']
+    );
+    return { ...opening, figure: nextFigure };
   }
   const material = String(opening.material?.text || context.taskMaterialPayload || '');
   const figure = buildOpeningMaterialFigure(material);

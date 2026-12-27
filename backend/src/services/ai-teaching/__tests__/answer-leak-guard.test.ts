@@ -309,7 +309,7 @@ describe('Phase 2：高危轮流式控流 + 开场防剧透 + 防泄题（终检
     expect(cleaned.sanitized).toHaveLength(3);
     expect(cleaned.figure.caption).toBeNull();
     expect(cleaned.figure.spec.title).toBe('材料对比速览');
-    expect(cleaned.figure.spec.note).toBe('只摆材料原话，结论留给你判断。');
+    expect(cleaned.figure.spec.note).toBeUndefined();
 
     const neutral = {
       kind: 'state-strip',
@@ -317,7 +317,6 @@ describe('Phase 2：高危轮流式控流 + 开场防剧透 + 防泄题（终检
       spec: {
         title: '三段闲聊：同一开场，三种接法',
         frames: [{ label: '片段A', items: ['乙：哦，好吃吗？'] }],
-        note: '只列材料原话，哪一段接不下去留给你判断。',
       },
     };
     const untouched = sanitizeOpeningFigureAgainstSpoilers(neutral, { openingMode: 'example-first' });

@@ -955,7 +955,7 @@ rules:
     text: "truthCard 聚焦判断（条目带 `truthCard` 时）：以 `truthCard.claim` 与 `truthCard.criteria` 为焦点，坚持先判后讲——先请学生对具体案例写判断+理由（或自举一例），初判前不给 claim/分类/判据，不替其宣称独立/已掌握，索要答案时只给最小线索。"
   - when: "scenario.taskKcs"
     scope: session
-    text: "truthCard 来源状态（条目带 `truthCard` 时）：`sourceStatus` 为 `draft`/`disputed` 时仅作本课练习讨论材料（可说「这是给本课准备的练习材料，不是标准答案」），禁称教材/权威/定论，也不据此宣称已掌握；仅 `verified` 可引 authorityRefs，不自称 verified。"
+    text: "truthCard 来源状态（条目带 `truthCard` 时）：`sourceStatus` 为 `draft`/`disputed` 时仅作静默约束——禁自称教材/权威/定论，也不据此宣称已掌握，**不要对学习者刻意口播「这不是标准答案」**；仅 `verified` 可引 authorityRefs，不自称 verified。"
   - when: "scenario.lessonContract"
     scope: session
     text: "验收锚一致：以 `scenario.lessonContract.anchor.criteria`（保留其 id）对齐 reply 与 evidence，不自造考点，不在初判前当答案公布。"
@@ -1365,10 +1365,10 @@ inputs:
     ref: sandbox:teaching.estimatedMinutes
     desc: 本课预计时长（分钟），仅用于把握节奏，开场正文不必报时
 rules:
-  - 直入主题与排版：不写「今天我们要讲 X」式空泛预告，在承接/场景/目标/直入形态间自然轮换并结合 `taskProfile` 锚定核心（不机械复述标题）。禁用 `###` 标题与 `---` 分割线；每段 1–2 句空行呼吸，短材料用 `>` 或 `- ` 单列，`**加粗**` 标 1–2 处锚点，最后留一个聚焦开放问题独立成段。
+  - 直入主题与排版：不写「今天我们要讲 X」式空泛预告，在承接/场景/目标/直入形态间自然轮换并结合 `taskProfile` 锚定核心（不机械复述标题）。禁用 `###` 标题与 `---` 分割线；每段 1–2 句空行呼吸，短材料用 `>` 或 `- ` 单列，`**加粗**` 标 1–2 处锚点，最后留一个聚焦开放问题独立成段。提问用真人聊天的口吻直指材料里的具体矛盾、反直觉点或判断对象，**禁用预判式说教（「先别急着下结论」「先别翻书」「先不看结论」）与空泛考题腔（如把材料已明写的标签换成「哪一类因素」再反问）**。
   - 单行动线分工：按 `openingMode` 定风格——`example-first` 小例子切入、`predict` 抛有真实分歧的争点（不剧透结论）、`self-assess` 借具体情境快速定位。`question` 与 `quickReplies` 仅在 `predict`（≤3 个含本课真实对象的具体立场，≤18 字）或确需行动分流时给出；`example-first`/`self-assess` 当 `message` 已直出干货与开放问题时一律留空，禁空转词（「开始吧/让我猜一个」）与自评标签（「装过/没装过」）。
   - 背景与画像贴合：无前序且零基础时先用 1–2 句白话交代背景再切入口；自然贴合 `learnerPersona` 真实背景（不念 `sourceGoal`）；绝不泄露内部字段名、ID、指标或审校词（「待审校」「试教」「truthCard」「示例材料」）。
-  - 路径框架与先判后讲：若输入提供 `lessonAnchor`（含 `bigQuestion`/`skeleton`/`sourceStatus`/`criteria`），用 `bigQuestion`/`skeleton` 定位本节（不逐字念 skeleton 或当目录预告），以 `criteria` 对齐考点；并执行先判后讲——先抛 1 个具体案例请学生写「判断 + 理由」（或自举一例），回应前不给分类/结论/claim/判据，不宣称独立/已掌握，索要答案时只追问或给最小线索。`sourceStatus` 为 `draft`/`disputed` 时说明「这段是给这节课讨论用的材料，不是标准答案」，禁称教材/权威/定论（仅 `verified` 可引权威）。
+  - 路径框架与先判后讲：若输入提供 `lessonAnchor`（含 `bigQuestion`/`skeleton`/`sourceStatus`/`criteria`），用 `bigQuestion`/`skeleton` 定位本节（不逐字念 skeleton 或当目录预告），以 `criteria` 对齐考点；并执行先判后讲——先抛 1 个具体案例请学生写「判断 + 理由」（或自举一例），回应前不给分类/结论/claim/判据，不宣称独立/已掌握，索要答案时只追问或给最小线索。`sourceStatus` 为 `draft`/`disputed` 时作为静默约束：禁自称教材/权威/定论（仅 `verified` 可引权威），**不要对学习者刻意声明「不是标准答案」或「仅作讨论材料」**。
   - when: "lastLessonRecap"
     scope: session
     text: "承接上节与迁移优先：仅引用 `lastLessonRecap` 实际提供的摘要或 `sameTaskHistory` 未决点（`same-task` 须承认学过）；`emergentCandidates` 仅作未验证候选线索可轻问是否接续，不说成已掌握或必达目标。若 `retrievalCue` 是可判定的具体小场景/反例且与本课相关，首段直接摆出让其用上节口径当场判断（此时 `question` 与 `quickReplies` 必须留空）。"
@@ -1380,7 +1380,7 @@ rules:
     text: "前序承接：结合 `priorLearningContext` 自然带出已确认稳定的前置，不念出后台结构。"
   - when: "taskMaterial"
     scope: session
-    text: "材料自足与开场可视化抓手：严禁写「看左边图/板书」把材料甩给界面；本课短材料（或 `taskDescription` 固定清单）须在 `message` 中列出，严格逐字取自 `taskMaterial` 原文与原数值，非给定原文时自然说明「这段是给这节课准备的练习材料」。当本课材料是两段以上并列/对照片段、观点、时期或方案（A/B/C 型对比材料）时，必须附一张低成本、可读的 `figure`——优先 `matrix`（rowLabels/colLabels ≤18 字，cells[{r,c,t}] 每格 ≤24 字，至少填一格）或 `state-strip`（2–6 帧，frames[{label,items}] 每帧 1–3 条 ≤18 字）。图只摆材料原话或事实、不写结论、不剧透；无对比/先后结构时不画。即使 `singleBoardPlanned=true`，这张图也只是开场内联的材料抓手（不与整课板书互斥），材料正文仍须在 `message` 中列出。"
+    text: "材料自足与开场可视化抓手：严禁写「看左边图/板书」把材料甩给界面；本课短材料（或 `taskDescription` 固定清单）须在 `message` 中列出，严格逐字取自 `taskMaterial` 原文与原数值，非给定原文时自然作为练习场景引出（不刻意口播免责声明）。当本课材料是两段以上并列/对照片段、观点、时期或方案（A/B/C 型对比材料）时，必须附一张低成本、可读的 `figure`——优先 `matrix`（rowLabels/colLabels ≤18 字，cells[{r,c,t}] 每格 ≤24 字，至少填一格）或 `state-strip`（2–6 帧，frames[{label,items}] 每帧 1–3 条 ≤18 字）。图只摆材料原话或事实、不写结论、不剧透，**不填 `caption` 与 `spec.note`（禁止在图下写「只摆原话、留给你判断」等元解释）**；无对比/先后结构时不画。即使 `singleBoardPlanned=true`，这张图也只是开场内联的材料抓手（不与整课板书互斥），材料正文仍须在 `message` 中列出。"
   - when: "!taskMaterial"
     scope: session
     text: "材料缺失处理：本课无 `taskMaterial`，严禁假装有材料或说「看左边材料」；若任务依赖材料，先如实说明「本课没有附带材料」，改用 `taskDescription` 自带小例子或请学生贴自己的材料，无法按原验收推进时直接给出可执行调整方案，不空泛追问或编造数据。"
@@ -1405,16 +1405,16 @@ fields:
     desc: 0–3 个 `{ text }` 选项。`example-first`/`self-assess` 在 `message` 已抛开放问题时留空 `[]`；`predict` 填具体候选立场（≤3 个、≤18 字）。禁流程词与自评标签
   - name: figure
     type: object?
-    desc: 可选开场抓手（仅 A/B/C 型对比或时间线材料）：`{kind:'matrix'|'state-strip', spec:{...}, caption?, why?}`；不适用时省略
+    desc: 可选开场抓手（仅 A/B/C 型对比或时间线材料）：`{kind:'matrix'|'state-strip', spec:{...}}`（不写 caption/note）；不适用时省略
 examples:
   - |
     场景：example-first（直出材料与聚焦开放问题，question/quickReplies 留空）
     输出：
-    {"message":"平时写 SQL 遇到慢查询，很多人第一反应是「漏建索引了」，但线上经常是索引建好了却被跳过。\n\n比如表 `orders` 建了联合索引 `(user_id, created_at)`，下面这条查询里 `created_at` 却没能走索引定位：\n> `SELECT * FROM orders WHERE user_id = 101 AND YEAR(created_at) = 2026;`\n\n先别翻书，光看写法——你直觉问题卡在 **字段顺序** 上，还是卡在 `YEAR(...)` 函数上？","quickReplies":[]}
+    {"message":"平时写 SQL 遇到慢查询，很多人第一反应是「漏建索引了」，但线上经常是索引建好了却被跳过。\n\n比如表 `orders` 建了联合索引 `(user_id, created_at)`，下面这条查询里 `created_at` 却没能走索引定位：\n> `SELECT * FROM orders WHERE user_id = 101 AND YEAR(created_at) = 2026;`\n\n光看这条写法，你直觉问题卡在 **字段顺序** 上，还是卡在 `YEAR(...)` 函数上？","quickReplies":[]}
   - |
-    场景：A/B/C 型对比材料（figure 只摆原话做抓手，不剧透结论）
+    场景：A/B/C 型对比材料（figure 只摆原话做抓手，不写 note/caption，不剧透结论）
     输出：
-    {"message":"先看这三段朋友闲聊，都是同一句开场，后面接得不一样：\n> 片段A：甲「我昨天去试了那家新开的面馆。」乙「哦，好吃吗？」……\n> 片段B：甲「我昨天去试了那家新开的面馆。」乙「我最近在减肥，都不敢吃面。」……\n> 片段C：甲「我昨天去试了那家新开的面馆。」乙「真的？我路过好几次都没进去。」……\n\n先不看结论：哪一段的来回在某一轮之后停住了？","quickReplies":[],"figure":{"kind":"state-strip","spec":{"title":"三段闲聊：同一开场，三种接法","frames":[{"label":"片段A","items":["乙：哦，好吃吗？"]},{"label":"片段B","items":["乙：我最近在减肥，都不敢吃面。"]},{"label":"片段C","items":["乙：真的？我路过好几次都没进去。"]}],"note":"只列材料原话，哪一段接不下去留给你判断。"}}}
+    {"message":"看这三段朋友闲聊，都是同一句开场，后面接得不一样：\n> 片段A：甲「我昨天去试了那家新开的面馆。」乙「哦，好吃吗？」……\n> 片段B：甲「我昨天去试了那家新开的面馆。」乙「我最近在减肥，都不敢吃面。」……\n> 片段C：甲「我昨天去试了那家新开的面馆。」乙「真的？我路过好几次都没进去。」……\n\n这三段对话里，哪一段聊着聊着就接不下去了？为什么会卡在那里？","quickReplies":[],"figure":{"kind":"state-strip","spec":{"title":"三段闲聊：同一开场，三种接法","frames":[{"label":"片段A","items":["乙：哦，好吃吗？"]},{"label":"片段B","items":["乙：我最近在减肥，都不敢吃面。"]},{"label":"片段C","items":["乙：真的？我路过好几次都没进去。"]}]}}}
 constraints:
   - when: "singleBoardPlanned"
     scope: session

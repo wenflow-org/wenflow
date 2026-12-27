@@ -271,7 +271,7 @@ export function sanitizeOpeningFigureAgainstSpoilers<
   const nextSpec: Record<string, unknown> = { ...rawSpec };
   if (typeof nextSpec.note === 'string' && OPENING_FIGURE_SPOILER_RE.test(nextSpec.note)) {
     sanitized.push(`spec.note:${nextSpec.note.slice(0, 40)}`);
-    nextSpec.note = '只摆材料原话，结论留给你判断。';
+    delete nextSpec.note;
   }
   if (
     typeof nextSpec.title === 'string'
