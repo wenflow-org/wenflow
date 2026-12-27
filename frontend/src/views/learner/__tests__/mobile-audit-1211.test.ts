@@ -51,8 +51,8 @@ describe('路径详情：窄屏交付物与阶段密度', () => {
     expect(pathDetail).toMatch(/\.task__goal-toggle::before \{[^}]*inset: -2px/);
   });
 
-  it('展开的本课目标不再是灰底大盒子，改为标签/正文的扁平结构', () => {
-    expect(pathDetail).toMatch(/\.task__goal-detail \{[\s\S]*?background: none/);
+  it('展开的本课目标保留标签/正文清晰两列结构并采用柔和内嵌面', () => {
+    expect(pathDetail).toMatch(/\.task__goal-detail \{[\s\S]*?border-radius: var\(--wf-radius-md\)/);
     expect(pathDetail).toContain('class="task__goal-label"');
     expect(pathDetail).toContain('class="task__goal-value"');
   });
@@ -96,8 +96,9 @@ describe('方案确认：窄屏按钮与空标题', () => {
     expect(proposal).toMatch(/\.proposal__foot \.btn-ghost,[\s\S]*?min-height: 44px/);
   });
 
-  it('每一项大纲都有加粗阶段前缀：有前缀加粗前缀，无前缀用序号兜底（R14）', () => {
-    expect(proposal).toContain('<strong>{{ stageHead(s) || `阶段 ${i + 1}：` }}</strong>');
+  it('每一项大纲由左侧序号徽标标明位次，有前缀才加粗前缀、不再拼冗余「阶段 N：」', () => {
+    expect(proposal).toContain('<strong v-if="stageHead(s)">{{ stageHead(s) }}</strong>');
+    expect(proposal).not.toContain('`阶段 ${i + 1}：`');
   });
 });
 

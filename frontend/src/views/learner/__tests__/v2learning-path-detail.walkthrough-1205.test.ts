@@ -176,10 +176,9 @@ describe('路径详情页走查（2026-12-05）', () => {
 
   /* ---------- ⑤ 课次目标展开不复读 ---------- */
 
-  it('⑤ 展开「看本课目标」后，上方预览行隐去（本课说明接过完整正文）', () => {
-    const preview = page.slice(page.indexOf('class="task__goal-preview"') - 400, page.indexOf('class="task__goal-preview"') + 200);
-    expect(preview, '预览行没跟展开态联动：同一段话会读两遍').toContain('!expandedTaskGoalIds.has(task.id)');
-    // 展开区仍保留完整本课说明（复读去掉、信息不丢）
+  it('⑤ 展开「看本课目标」不造成上方预览跳动，且通过 showTaskDescInDetail 避免短说明复读', () => {
+    expect(page).toContain('class="task__kind-badge"');
+    expect(page).toContain('v-if="showTaskDescInDetail(task)"');
     expect(page).toContain('<span class="task__goal-label">本课说明</span>');
     expect(page).toContain('<p class="task__goal-value">{{ task.description }}</p>');
   });

@@ -39,7 +39,7 @@
 .detail .task__lock-label, .detail .task__todo-label { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .detail .task__goal-preview { margin: 4px 0 2px; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--mk-muted); }
 .detail .task__goal-toggle {
-  margin-left: 8px; padding: 2px 8px; border-radius: var(--wf-radius-sm);
+  margin-left: 0; padding: 2px 10px; border-radius: var(--wf-radius-sm);
   border: 1px solid var(--line); background: transparent;
   color: var(--blue-deep); font: inherit; font-size: calc(12px * var(--mk-fs-scale)); cursor: pointer;
   /* 触控下沿 36（2026-12-05 视觉复核）：实测 23px，低于本仓 lt36=0 的硬线。
@@ -48,19 +48,17 @@
   display: inline-flex; align-items: center;
 }
 .detail .task__goal-toggle:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
-/* 展开的本课目标（2026-12-11 C 端移动走查）：原先是一整块 280×246 的灰底圆角盒子，
-   四段长文糊在一起，像在任务卡里又塞了一张卡。现在去掉盒底，改为左侧细引线 +
-   标签/正文两列：手机档标签在上、正文吃满宽，方块感消失，扫读顺序仍是「概念 → 说明 → 目标 → 验收」。 */
+/* 展开的本课目标：柔和半透明圆角内嵌面，取代硬邦邦的顶线 + 左粗竖线直角块，
+   与上方预览行、按钮沿同一条左轴自然展开且不造成上方元素跳动。 */
 .detail .task__goal-detail {
   grid-column: 2;
   margin-top: 8px;
-  padding: 10px 0 2px 12px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-  border-left: 2px solid color-mix(in srgb, var(--blue) 26%, var(--line));
-  background: none;
-  border-radius: 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  background: color-mix(in srgb, var(--canvas) 55%, transparent);
+  border-radius: var(--wf-radius-md);
   display: grid;
-  gap: 9px;
+  gap: 10px;
   font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.6;
   color: var(--mk-muted);

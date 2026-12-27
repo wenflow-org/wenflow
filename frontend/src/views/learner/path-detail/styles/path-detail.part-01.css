@@ -206,6 +206,19 @@
   border: 1px solid transparent;
 }
 .detail .task__body { grid-column: 2; min-width: 0; }
+.detail .task__title-row {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px;
+}
+.detail .task__kind-badge {
+  flex: 0 0 auto;
+  font-size: calc(11px * var(--mk-fs-scale)); font-weight: 600; line-height: 1;
+  padding: 3px 7px; border-radius: var(--wf-radius-sm);
+  color: var(--faint);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+  white-space: nowrap;
+}
+.detail .task--locked .task__line { margin-top: 0; }
 /* 第二行：两端对齐；装不下时按钮整枚换行，靠 margin-left:auto 仍贴右缘 */
 .detail .task__line {
   grid-column: 2;

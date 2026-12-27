@@ -45,7 +45,7 @@ describe('GOAL-04：渐进式 done 副文不再把 1/3 说成生成完成', () =
   it('全部阶段就绪（3/3）或非渐进：仍说生成完成', () => {
     expect(buildDoneGenNote(lc({}, { designedStages: 3, totalPathStages: 3 }))).toBe('生成完成。');
     expect(buildDoneGenNote(lc({}, { progressive: false, designedStages: 1, totalPathStages: 3 }))).toBe('生成完成。');
-    expect(buildDoneGenNote(lc({ phase: 'stage_design' }))).toBe('阶段与课时仍在生成');
+    expect(buildDoneGenNote(lc({ phase: 'stage_design' }))).toBe('正在后台生成阶段与课程，可先进入查看进度');
   });
 
   it('缺 design 数字不猜：回退旧句；失败/无状态文案不变', () => {
