@@ -1,27 +1,37 @@
 <template>
-  <div
-    ref="rootEl"
-    class="pcard__confirm"
-    role="group"
-    :aria-label="ariaLabel"
-    :aria-busy="busy ? 'true' : undefined"
-    tabindex="-1"
-    :data-path-confirm="`${kind}:${cardId}`"
-    @click.stop
-    @keydown="onKeydown"
-  >
-    <span class="pcard__confirm-msg"><template v-if="kind === 'delete'">确认删除这条路径<span class="pcard__confirm-name">「<strong class="pcard__confirm-title" :title="title">{{ title }}</strong>」</span>？<template v-if="scaleText">含 {{ scaleText }}。</template>删除后不可自行恢复。</template><template v-else>归档路径<span class="pcard__confirm-name">「<strong class="pcard__confirm-title" :title="title">{{ title }}</strong>」</span>？{{ message }}</template></span>
-    <span class="pcard__confirm-actions">
-      <button
-        type="button"
-        class="pcard__confirm-yes"
-        :class="{ 'pcard__confirm-yes--archive': kind === 'archive' }"
-        :disabled="busy"
-        @click="onConfirm"
-      >{{ busy ? busyText : confirmText }}</button>
-      <button ref="cancelEl" type="button" class="pcard__confirm-no" :disabled="busy" @click="onCancel">取消</button>
-    </span>
-  </div>
+  <Teleport to="body">
+    <div
+      class="v2-portal pcard-confirm-mask"
+      @mousedown.self="onCancel"
+      @click.stop
+    >
+      <div
+        ref="rootEl"
+        class="pcard__confirm"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="ariaLabel"
+        :aria-busy="busy ? 'true' : undefined"
+        tabindex="-1"
+        :data-path-confirm="`${kind}:${cardId}`"
+        @click.stop
+        @keydown="onKeydown"
+      >
+        <h2 class="pcard__confirm-heading">{{ headingText }}</h2>
+        <p class="pcard__confirm-msg"><template v-if="kind === 'delete'">确认删除这条路径<span class="pcard__confirm-name">「<strong class="pcard__confirm-title" :title="title">{{ title }}</strong>」</span>？<template v-if="scaleText">含 {{ scaleText }}。</template>删除后不可自行恢复。</template><template v-else>归档路径<span class="pcard__confirm-name">「<strong class="pcard__confirm-title" :title="title">{{ title }}</strong>」</span>？{{ message }}</template></p>
+        <div class="pcard__confirm-actions">
+          <button ref="cancelEl" type="button" class="pcard__confirm-no" :disabled="busy" @click="onCancel">取消</button>
+          <button
+            type="button"
+            class="pcard__confirm-yes"
+            :class="{ 'pcard__confirm-yes--archive': kind === 'archive' }"
+            :disabled="busy"
+            @click="onConfirm"
+          >{{ busy ? busyText : confirmText }}</button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -30,11 +40,12 @@ import { useEscape } from '@/views/admin/useEscape';
 import { buildDeletePathScaleText } from './pathInlineConfirm';
 
 /**
- * 路径卡片内联确认条（删除 / 归档共用）：
+ * 路径操作确认弹窗（删除 / 归档共用）：
+ * - 通过 Teleport 挂载到 body（带 v2-portal 令牌与高于公告栏的模态层 z-index），不撑高卡片网格；
  * - 文案写明具体路径标题（可截断 + title 全文）与删除规模（节课 / 阶段，数据可得才写）；
- * - 打开时聚焦安全按钮「取消」；Tab 在确认条内循环，不落到危险操作或卡片外；
- * - Esc 关闭（useEscape 栈，提交中不响应），由父组件关闭后把焦点还给 ⋯ 触发器；
- * - 提交中按钮 disabled + aria-busy，焦点留在确认条容器上不丢到 body。
+ * - 打开时聚焦安全按钮「取消」；Tab 在弹层内循环，不落到危险操作或背景卡片；
+ * - Esc（useEscape 栈）或点遮罩取消（提交中不响应），由父组件关闭后把焦点还给 ⋯ 触发器；
+ * - 提交中按钮 disabled + aria-busy，焦点留在弹层容器上不丢到 body。
  */
 const props = defineProps<{
   cardId: string;
@@ -50,6 +61,7 @@ const emit = defineEmits<{ confirm: []; cancel: [] }>();
 const rootEl = ref<HTMLElement | null>(null);
 const cancelEl = ref<HTMLButtonElement | null>(null);
 const scaleText = computed(() => buildDeletePathScaleText({ lessons: props.lessons, stages: props.stages }));
+const headingText = computed(() => (props.kind === 'delete' ? '删除学习路径' : '归档学习路径'));
 const ariaLabel = computed(() => `${props.kind === 'delete' ? '确认删除路径' : '确认归档路径'}：${props.title}`);
 const confirmText = computed(() => (props.kind === 'delete' ? '删除' : '归档'));
 const busyText = computed(() => (props.kind === 'delete' ? '删除中…' : '归档中…'));
@@ -62,7 +74,7 @@ onMounted(() => {
   void nextTick(focusCancel);
 });
 
-/* 提交中按钮被禁用会让焦点掉到 body：先把焦点收到确认条容器上，Tab 也不会逃出。 */
+/* 提交中按钮被禁用会让焦点掉到 body：先把焦点收到弹层容器上，Tab 也不会逃出。 */
 watch(() => props.busy, async (busy) => {
   if (!busy) return;
   await nextTick();
@@ -83,7 +95,7 @@ useEscape(() => true, () => {
   if (!props.busy) emit('cancel');
 });
 
-/** Tab 圈定：只在确认条内可用按钮间循环；提交中无可用按钮时停在容器上。 */
+/** Tab 圈定：只在弹层内可用按钮间循环；提交中无可用按钮时停在容器上。 */
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Tab') return;
   event.preventDefault();
@@ -100,51 +112,99 @@ function onKeydown(event: KeyboardEvent) {
 </script>
 
 <style scoped>
+.pcard-confirm-mask {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--mk-z-modal, 300) + 10);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--wf-overlay, rgba(15, 23, 42, 0.56));
+  backdrop-filter: blur(2px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pcard-confirm-mask { animation: pcard-confirm-mask-in 0.16s ease both; }
+  .pcard__confirm { animation: pcard-confirm-in 0.18s var(--wf-ease-out, ease) both; }
+}
+@keyframes pcard-confirm-mask-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pcard-confirm-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+
 .pcard__confirm {
-  display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap;
-  font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
-  background: var(--canvas); border: 1px dashed var(--line);
-  border-radius: var(--wf-radius-lg); padding: 9px 11px;
+  width: min(440px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  display: grid;
+  gap: 10px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-xl);
+  box-shadow: var(--shadow-md);
 }
 .pcard__confirm:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-/* 文案独占一行，标题连引号整体截断、悬停 title 看全文（读屏仍读完整 DOM 文本）；按钮右对齐下一行。 */
-.pcard__confirm-msg { flex: 1 1 100%; min-width: 0; line-height: 1.55; }
+.pcard__confirm-heading {
+  margin: 0;
+  font-size: calc(17px * var(--mk-fs-scale));
+  font-weight: 800;
+  color: var(--ink);
+}
+/* 文案独占一行，标题连引号整体截断、悬停 title 看全文（读屏仍读完整 DOM 文本）。 */
+.pcard__confirm-msg {
+  margin: 0;
+  min-width: 0;
+  font-size: calc(13.5px * var(--mk-fs-scale));
+  line-height: 1.65;
+  color: var(--muted);
+}
 .pcard__confirm-name {
-  display: inline-block; max-width: 100%; vertical-align: bottom;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pcard__confirm-title {
-  color: var(--ink); font-weight: 800;
+  color: var(--ink);
+  font-weight: 800;
 }
-.pcard__confirm-actions { display: flex; gap: var(--wf-space-2); margin-left: auto; }
-/* 防误触重设计（2026-09-27）：原来「删除/取消」是两粒挨着的小字，一记快 tap 就能
-   确认销毁。改成实体按钮——「删除」实底红、「取消」描边 ghost，中间留 8px 间隔，
-   高度 36 进触控带；文案补一句后果说明（不可自行恢复），给用户一次真正的阅读机会。 */
-/* 卡内确认按钮（2026-11-06 §1）：与上方内嵌按钮同一档——8px 同心圆角、32 高、13 字；
-   原来是 999 胶囊 + 36 高，与卡片 16 圆角不同心。≤1100 由媒体块抬回 40 触控带。 */
+.pcard__confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pcard__confirm-yes,
+.pcard__confirm-no {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--wf-radius-md);
+  font-family: inherit;
+  font-size: calc(13px * var(--mk-fs-scale));
+  font-weight: 800;
+  cursor: pointer;
+  transition: filter 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
 .pcard__confirm-yes {
-  min-height: 32px; padding: 0 14px;
-  border: 0; border-radius: var(--wf-radius-md);
-  background: var(--red); color: var(--text-on-primary);
-  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800; cursor: pointer;
-  transition: filter 0.15s ease;
+  border: 0;
+  background: var(--red);
+  color: var(--text-on-primary);
 }
 .pcard__confirm-yes:hover { filter: brightness(1.06); }
 .pcard__confirm-no {
-  min-height: 32px; padding: 0 12px;
-  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
-  background: var(--surface); color: var(--muted);
-  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
 }
 .pcard__confirm-no:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
 /* 归档≠删除：确认主按钮用品牌蓝（数据保留、仅从列表隐藏），与红色的删除区分 */
 .pcard__confirm-yes--archive { background: var(--blue-deep); }
 .pcard__confirm-yes:disabled,
-.pcard__confirm-no:disabled { opacity: 0.6; cursor: not-allowed; }
+.pcard__confirm-no:disabled { opacity: 0.55; cursor: not-allowed; }
+.pcard__confirm-yes:focus-visible,
+.pcard__confirm-no:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 @media (max-width: 1023px) {
-  /* 删除确认按钮同档：36 触控下沿（不回到 40，避免与同卡 32/36 的两套尺寸并存） */
   .pcard__confirm-yes,
-  .pcard__confirm-no { min-height: 36px; }
+  .pcard__confirm-no { min-height: 44px; }
 }
 </style>

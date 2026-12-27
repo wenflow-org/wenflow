@@ -8,7 +8,7 @@
  * - 同页归档内联确认复用同一套标题/Esc/焦点行为。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -91,16 +91,29 @@ function menuItemByText(w: Page, text: string) {
   if (!item) throw new Error(`menu item not found: ${text}`);
   return item;
 }
+function findConfirmEl() {
+  return document.body.querySelector<HTMLElement>('.pcard__confirm');
+}
+function findConfirmMask() {
+  return document.body.querySelector<HTMLElement>('.pcard-confirm-mask');
+}
+function confirmWrapper() {
+  const el = findConfirmEl();
+  return el ? new DOMWrapper(el) : null;
+}
 async function openConfirm(w: Page, action: '删除路径' | '归档', cardIndex = 0) {
   const card = w.findAll('.pcard')[cardIndex];
   await card.find('.pcard__more').trigger('click');
   await settle();
   await menuItemByText(w, action).trigger('click');
   await settle();
-  return w.find('.pcard__confirm');
+  const confirm = confirmWrapper();
+  if (!confirm) throw new Error('confirm modal not mounted');
+  return confirm;
 }
-function confirmButtons(w: Page) {
-  const confirm = w.find('.pcard__confirm');
+function confirmButtons() {
+  const confirm = confirmWrapper();
+  if (!confirm) throw new Error('confirm modal not mounted');
   return {
     yes: confirm.findAll('button').find((b) => ['删除', '归档', '删除中…', '归档中…'].includes(b.text().trim()))!,
     cancel: confirm.findAll('button').find((b) => b.text().trim() === '取消')!,
@@ -144,14 +157,17 @@ describe('删除确认：文案含具体路径与课数', () => {
   it('写明路径标题与「N 节课 · M 个阶段」，保留后果说明；当前卡实际为 4 节课 / 2 阶段', async () => {
     const w = await mountPage();
     const confirm = await openConfirm(w, '删除路径', 0);
-    expect(confirm.text().replace(/\s+/g, ' ').trim()).toBe(
-      '确认删除这条路径「路径一」？含 4 节课 · 2 个阶段。删除后不可自行恢复。删除取消'
+    expect(confirm.find('.pcard__confirm-heading').text()).toBe('删除学习路径');
+    expect(confirm.find('.pcard__confirm-msg').text().replace(/\s+/g, ' ').trim()).toBe(
+      '确认删除这条路径「路径一」？含 4 节课 · 2 个阶段。删除后不可自行恢复。'
     );
     const title = confirm.find('.pcard__confirm-title');
     expect(title.text()).toBe('路径一');
     expect(title.attributes('title')).toBe('路径一');
-    expect(confirm.attributes('role')).toBe('group');
+    expect(confirm.attributes('role')).toBe('dialog');
+    expect(confirm.attributes('aria-modal')).toBe('true');
     expect(confirm.attributes('aria-label')).toBe('确认删除路径：路径一');
+    expect(document.body.style.overflow).toBe('hidden');
   });
 
   it('长标题：DOM 保留全文给读屏/悬停，title 属性是全文；样式负责截断', async () => {
@@ -177,7 +193,7 @@ describe('删除确认：文案含具体路径与课数', () => {
     expect(failed.text()).toContain('含 2 个阶段。');
     expect(failed.text()).not.toContain('节课');
     expect(failed.text()).not.toMatch(/undefined|NaN/);
-    await confirmButtons(w).cancel.trigger('click');
+    await confirmButtons().cancel.trigger('click');
     await settle();
     const generating = await openConfirm(w, '删除路径', 1);
     expect(generating.text()).toContain('生成中路径');
@@ -189,14 +205,14 @@ describe('删除确认：打开焦点 / Tab 圈定 / Esc 归还焦点', () => {
   it('打开即聚焦安全按钮「取消」（不是红色删除、也不是 ⋯ 触发器）', async () => {
     const w = await mountPage();
     await openConfirm(w, '删除路径', 0);
-    expect(document.activeElement).toBe(confirmButtons(w).cancel.element);
+    expect(document.activeElement).toBe(confirmButtons().cancel.element);
     expect(activeTrigger()).toBeNull();
   });
 
-  it('Tab / Shift+Tab 只在确认条两个按钮间循环，事件被拦截、不触发卡片跳转', async () => {
+  it('Tab / Shift+Tab 只在弹窗两个按钮间循环，事件被拦截、不触发卡片跳转', async () => {
     const w = await mountPage();
     const confirm = await openConfirm(w, '删除路径', 0);
-    const { yes, cancel } = confirmButtons(w);
+    const { yes, cancel } = confirmButtons();
     expect(document.activeElement).toBe(cancel.element);
 
     const tab1 = pressKey(cancel.element, 'Tab');
@@ -218,63 +234,73 @@ describe('删除确认：打开焦点 / Tab 圈定 / Esc 归还焦点', () => {
     expect(apiDelete).not.toHaveBeenCalled();
   });
 
-  it('Esc 关闭确认、不调 API，焦点归还该卡 ⋯ 触发器', async () => {
+  it('Esc 关闭确认、不调 API，焦点归还该卡 ⋯ 触发器并恢复页面滚动', async () => {
     const w = await mountPage();
     await openConfirm(w, '删除路径', 1);
-    expect(document.activeElement).toBe(confirmButtons(w).cancel.element);
+    expect(document.activeElement).toBe(confirmButtons().cancel.element);
     const trigger = w.findAll('.pcard__more')[1].element as HTMLElement;
     pressKey(document.activeElement!, 'Escape');
     await settle();
-    expect(w.find('.pcard__confirm').exists()).toBe(false);
+    expect(findConfirmEl()).toBeNull();
+    expect(document.body.style.overflow).toBe('');
     expect(apiDelete).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(trigger);
   });
 
-  it('点「取消」同样关闭并归还焦点到 ⋯；焦点不在确认条时按 Esc 也能关', async () => {
+  it('点「取消」或点遮罩同样关闭并归还焦点到 ⋯；焦点不在弹窗时按 Esc 也能关', async () => {
     const w = await mountPage();
     await openConfirm(w, '删除路径', 0);
     const trigger = w.findAll('.pcard__more')[0].element as HTMLElement;
-    await confirmButtons(w).cancel.trigger('click');
+    await confirmButtons().cancel.trigger('click');
     await settle();
-    expect(w.find('.pcard__confirm').exists()).toBe(false);
+    expect(findConfirmEl()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    await openConfirm(w, '删除路径', 0);
+    findConfirmMask()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await settle();
+    expect(findConfirmEl()).toBeNull();
     expect(document.activeElement).toBe(trigger);
 
     await openConfirm(w, '删除路径', 0);
     trigger.focus();
     pressKey(trigger, 'Escape');
     await settle();
-    expect(w.find('.pcard__confirm').exists()).toBe(false);
+    expect(findConfirmEl()).toBeNull();
     expect(apiDelete).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(trigger);
   });
 });
 
 describe('删除中与删除后的焦点/状态', () => {
-  it('删除中：aria-busy、按钮禁用、焦点留在确认条；Esc/Tab/重复点击不生效；成功后焦点到下一条 ⋯', async () => {
+  it('删除中：aria-busy、按钮禁用、焦点留在弹窗；Esc/Tab/遮罩/重复点击不生效；成功后焦点到下一条 ⋯', async () => {
     let resolveDelete!: (value: unknown) => void;
     apiDelete.mockImplementationOnce(() => new Promise((resolve) => { resolveDelete = resolve; }));
     const w = await mountPage();
     await openConfirm(w, '删除路径', 0);
     const triggerBefore = w.findAll('.pcard__more')[0].element as HTMLElement;
-    const { yes } = confirmButtons(w);
+    const { yes } = confirmButtons();
     await yes.trigger('click');
     await settle();
 
-    const root = w.find('.pcard__confirm').element as HTMLElement;
+    const root = findConfirmEl()!;
     expect(apiDelete).toHaveBeenCalledTimes(1);
     expect(root.getAttribute('aria-busy')).toBe('true');
     expect(yes.attributes('disabled')).toBeDefined();
-    expect(confirmButtons(w).cancel.attributes('disabled')).toBeDefined();
+    expect(confirmButtons().cancel.attributes('disabled')).toBeDefined();
     expect(yes.text()).toBe('删除中…');
     expect(document.activeElement).toBe(root);
 
-    // 重复点击被 deleteBusy 拦住；Esc 在提交中不关闭；Tab 无可用按钮时停在容器上
+    // 重复点击被 deleteBusy 拦住；Esc/遮罩在提交中不关闭；Tab 无可用按钮时停在容器上
     await yes.trigger('click');
     await nextTick();
     expect(apiDelete).toHaveBeenCalledTimes(1);
+    findConfirmMask()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await nextTick();
+    expect(findConfirmEl()).not.toBeNull();
     pressKey(document.activeElement!, 'Escape');
     await nextTick();
-    expect(w.find('.pcard__confirm').exists()).toBe(true);
+    expect(findConfirmEl()).not.toBeNull();
     const tab = pressKey(root, 'Tab');
     await nextTick();
     expect(tab.defaultPrevented).toBe(true);
@@ -283,7 +309,8 @@ describe('删除中与删除后的焦点/状态', () => {
     resolveDelete({ data: {} });
     await settle();
     await settle();
-    expect(w.find('.pcard__confirm').exists()).toBe(false);
+    expect(findConfirmEl()).toBeNull();
+    expect(document.body.style.overflow).toBe('');
     expect(w.findAll('.pcard')).toHaveLength(2);
     expect(toast.success).toHaveBeenCalledWith('已删除「路径一」');
     // 原位置的下一条（路径二）的 ⋯ 接管焦点，不再掉到 body
@@ -296,11 +323,11 @@ describe('删除中与删除后的焦点/状态', () => {
     const w = await mountPage();
     await openConfirm(w, '删除路径', 1);
     const trigger = w.findAll('.pcard__more')[1].element as HTMLElement;
-    await confirmButtons(w).yes.trigger('click');
+    await confirmButtons().yes.trigger('click');
     await settle();
     await settle();
     expect(toast.error).toHaveBeenCalledWith('删除失败，请稍后再试');
-    expect(w.find('.pcard__confirm').exists()).toBe(false);
+    expect(findConfirmEl()).toBeNull();
     expect(w.findAll('.pcard')).toHaveLength(3);
     expect(document.activeElement).toBe(trigger);
   });
@@ -309,7 +336,7 @@ describe('删除中与删除后的焦点/状态', () => {
     serverRows = [makeRow('p1', '唯一路径', 1, 1)];
     const w = await mountPage();
     await openConfirm(w, '删除路径', 0);
-    await confirmButtons(w).yes.trigger('click');
+    await confirmButtons().yes.trigger('click');
     await settle();
     await settle();
     expect(w.findAll('.pcard')).toHaveLength(0);
@@ -318,27 +345,30 @@ describe('删除中与删除后的焦点/状态', () => {
   });
 });
 
-describe('同页归档内联确认一致性', () => {
+describe('同页归档确认弹窗一致性', () => {
   it('归档确认也写明路径标题；打开聚焦取消、Esc 关闭还焦点；取消按钮同样归还', async () => {
     const w = await mountPage();
     const confirm = await openConfirm(w, '归档', 0);
-    expect(confirm.text().replace(/\s+/g, ' ').trim()).toBe(
-      '归档路径「路径一」？归档后将从列表隐藏（暂不支持自助恢复），学习记录会保留。归档取消'
+    expect(confirm.find('.pcard__confirm-heading').text()).toBe('归档学习路径');
+    expect(confirm.find('.pcard__confirm-msg').text().replace(/\s+/g, ' ').trim()).toBe(
+      '归档路径「路径一」？归档后将从列表隐藏（暂不支持自助恢复），学习记录会保留。'
     );
+    expect(confirm.attributes('role')).toBe('dialog');
+    expect(confirm.attributes('aria-modal')).toBe('true');
     expect(confirm.attributes('aria-label')).toBe('确认归档路径：路径一');
     expect(confirm.find('.pcard__confirm-title').attributes('title')).toBe('路径一');
-    expect(document.activeElement).toBe(confirmButtons(w).cancel.element);
+    expect(document.activeElement).toBe(confirmButtons().cancel.element);
     const trigger = w.findAll('.pcard__more')[0].element as HTMLElement;
     pressKey(document.activeElement!, 'Escape');
     await settle();
-    expect(w.find('.pcard__confirm').exists()).toBe(false);
+    expect(findConfirmEl()).toBeNull();
     expect(apiPatch).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(trigger);
 
     await openConfirm(w, '归档', 0);
-    await confirmButtons(w).cancel.trigger('click');
+    await confirmButtons().cancel.trigger('click');
     await settle();
-    expect(w.find('.pcard__confirm').exists()).toBe(false);
+    expect(findConfirmEl()).toBeNull();
     expect(apiPatch).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(trigger);
   });
@@ -351,8 +381,12 @@ describe('静态契约', () => {
   const confirm = read('../PathInlineConfirm.vue');
   const helper = read('../pathInlineConfirm.ts');
 
-  it('确认条由 PathInlineConfirm 承载：标题截断 + title 全文 + useEscape + Tab 圈定 + aria-busy', () => {
+  it('确认弹窗由 PathInlineConfirm 承载：Teleport + v2-portal + dialog 语义 + 标题截断 + useEscape + Tab 圈定 + aria-busy', () => {
     expect(page).toContain('<PathInlineConfirm');
+    expect(confirm).toContain('<Teleport to="body">');
+    expect(confirm).toContain('v2-portal');
+    expect(confirm).toContain('role="dialog"');
+    expect(confirm).toContain('aria-modal="true"');
     expect(confirm).toContain('class="pcard__confirm-title"');
     expect(confirm).toContain(':title="title"');
     expect(confirm).toMatch(/\.pcard__confirm-name \{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/s);
@@ -368,8 +402,8 @@ describe('静态契约', () => {
     expect(helper).toContain('个阶段');
   });
 
-  it('删除确认不再在模板里重复两份；归档留旧后果文案常量不回归', () => {
-    expect(page.match(/kind="delete"/g)?.length).toBe(1);
+  it('删除与归档共用页面级单一弹窗；归档留旧后果文案常量不回归', () => {
+    expect(page.match(/<PathInlineConfirm/g)?.length).toBe(1);
     expect(page).not.toContain('CONFIRM_DELETE_PATH_MSG');
     expect(page).toContain("const CONFIRM_ARCHIVE_PATH_MSG = '归档后将从列表隐藏（暂不支持自助恢复），学习记录会保留。';");
   });

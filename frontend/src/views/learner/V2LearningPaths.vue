@@ -157,18 +157,6 @@
               </div>
             </div>
 
-            <!-- 归档确认：与删除共用内联确认条（标题 + Esc/焦点管理 + 防误触），如实写明后果 -->
-            <PathInlineConfirm
-              v-if="archiving === card.id"
-              kind="archive"
-              :card-id="card.id"
-              :title="card.title"
-              :busy="archiveBusy"
-              :message="CONFIRM_ARCHIVE_PATH_MSG"
-              @confirm="doArchive(card)"
-              @cancel="cancelArchive(card.id)"
-            />
-
             <!-- ready/completed：原型 wf-pathcard__foot 两段式——分隔线 + 8px 进度条 + 两端数字 -->
             <template v-if="card.kind === 'ready' || card.kind === 'completed'">
               <div class="pcard__foot">
@@ -199,19 +187,6 @@
                 </button>
               </div>
             </template>
-
-            <!-- 删除确认：三种卡型（含生成中/待重试）共用，避免分支各写一份漂移 -->
-            <PathInlineConfirm
-              v-if="deleting === card.id"
-              kind="delete"
-              :card-id="card.id"
-              :title="card.title"
-              :lessons="card.lessons"
-              :stages="card.stages"
-              :busy="deleteBusy"
-              @confirm="doDelete(card)"
-              @cancel="cancelDelete(card.id)"
-            />
           </article>
         </div>
 
@@ -249,6 +224,21 @@
       :error="renameError"
       @submit="submitRename"
       @cancel="closeRename(true)"
+    />
+
+    <!-- 删除 / 归档确认弹窗：挂在页面级（Teleport to body），避免撑高卡片破坏列表对齐 -->
+    <PathInlineConfirm
+      v-if="confirmDialog"
+      :key="`${confirmDialog.kind}:${confirmDialog.card.id}`"
+      :kind="confirmDialog.kind"
+      :card-id="confirmDialog.card.id"
+      :title="confirmDialog.card.title"
+      :lessons="confirmDialog.card.lessons"
+      :stages="confirmDialog.card.stages"
+      :busy="confirmDialog.busy"
+      :message="confirmDialog.kind === 'archive' ? CONFIRM_ARCHIVE_PATH_MSG : undefined"
+      @confirm="confirmDialog.kind === 'delete' ? doDelete(confirmDialog.card) : doArchive(confirmDialog.card)"
+      @cancel="confirmDialog.kind === 'delete' ? cancelDelete(confirmDialog.card.id) : cancelArchive(confirmDialog.card.id)"
     />
 
     <!-- AI 生成提示 + 页脚：一起沉底 -->
@@ -583,8 +573,16 @@ async function doArchive(card: PathCard) {
   }
 }
 
-watch(renameTarget, (target) => {
-  document.body.style.overflow = target ? 'hidden' : '';
+const confirmDialog = computed(() => {
+  const id = deleting.value || archiving.value;
+  const card = id ? cards.value.find((c) => c.id === id) : undefined;
+  if (!card) return null;
+  const kind = deleting.value ? ('delete' as const) : ('archive' as const);
+  return { kind, card, busy: kind === 'delete' ? deleteBusy.value : archiveBusy.value };
+});
+
+watch([renameTarget, confirmDialog], ([rename, confirm]) => {
+  document.body.style.overflow = rename || confirm ? 'hidden' : '';
 });
 
 const countOf = (k: CardKind) => cards.value.filter((c) => c.kind === k).length;
@@ -981,9 +979,6 @@ onBeforeUnmount(() => {
 </style>
 
 <style scoped>
-/* 内联确认条（删除/归档）样式随 PathInlineConfirm.vue 迁出，避免两处漂移 */
-/* R13：原先 justify-items:center + 上下 64px padding 把 4 行骨架压成 44px 宽的居中竖条（只剩圆点），
-   加载完瞬间弹回 1125px 内容列。去掉居中与留白，骨架列表首帧即与最终内容同宽、同起点。 */
 .paths__loading { display: grid; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .paths__main { width: 100%; }
 </style>

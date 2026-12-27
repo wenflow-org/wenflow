@@ -379,23 +379,31 @@ describe('重命名弹层（可访问）', () => {
   });
 });
 
+function confirmModal(): HTMLElement | null {
+  return document.body.querySelector<HTMLElement>('.pcard__confirm');
+}
+function confirmButtonByText(text: string): HTMLButtonElement {
+  const btn = Array.from(confirmModal()?.querySelectorAll<HTMLButtonElement>('button') ?? []).find((b) => b.textContent?.trim() === text);
+  if (!btn) throw new Error(`confirm button not found: ${text}`);
+  return btn;
+}
+
 describe('归档', () => {
-  it('确认条如实说明后果（从列表隐藏、暂不支持自助恢复、数据保留）', async () => {
+  it('确认弹窗如实说明后果（从列表隐藏、暂不支持自助恢复、数据保留）', async () => {
     const w = await mountPage();
     await openMenu(w, 2);
     await menuItemByText(w, '归档').trigger('click');
     await settle();
-    const confirm = w.find('.pcard__confirm');
-    expect(confirm.exists()).toBe(true);
-    expect(confirm.text()).toContain('归档后将从列表隐藏');
-    expect(confirm.text()).toContain('暂不支持自助恢复');
-    expect(confirm.text()).toContain('学习记录会保留');
-    // 防误触：确认前不调用 API；取消后确认条消失
+    const confirm = confirmModal();
+    expect(confirm).not.toBeNull();
+    expect(confirm!.textContent).toContain('归档后将从列表隐藏');
+    expect(confirm!.textContent).toContain('暂不支持自助恢复');
+    expect(confirm!.textContent).toContain('学习记录会保留');
+    // 防误触：确认前不调用 API；取消后弹窗消失
     expect(apiPatch).not.toHaveBeenCalled();
-    const cancel = confirm.findAll('button').find((b) => b.text().trim() === '取消')!;
-    await cancel.trigger('click');
+    confirmButtonByText('取消').click();
     await settle();
-    expect(w.find('.pcard__confirm').exists()).toBe(false);
+    expect(confirmModal()).toBeNull();
     expect(apiPatch).not.toHaveBeenCalled();
     expect(cardTitles(w)).toEqual(['路径一', '路径二', '路径三']);
   });
@@ -405,8 +413,7 @@ describe('归档', () => {
     await openMenu(w, 2);
     await menuItemByText(w, '归档').trigger('click');
     await settle();
-    const confirmBtn = w.find('.pcard__confirm').findAll('button').find((b) => b.text().trim() === '归档')!;
-    await confirmBtn.trigger('click');
+    confirmButtonByText('归档').click();
     await settle();
     expect(apiPatch).toHaveBeenCalledWith('/learning/paths/p3', { archived: true });
     expect(w.findAll('.pcard')).toHaveLength(2);
@@ -415,7 +422,7 @@ describe('归档', () => {
     expect(apiGet.mock.calls.filter(([url]) => url === '/learning/paths').length).toBeGreaterThanOrEqual(2);
     // 数据保留（仅从列表隐藏）
     expect(serverRows.find((r) => r.id === 'p3')?.status).toBe('archived');
-    expect(w.find('.pcard__confirm').exists()).toBe(false);
+    expect(confirmModal()).toBeNull();
   });
 
   it('归档失败：卡片还原回列表 + 后端错误 toast', async () => {
@@ -424,12 +431,11 @@ describe('归档', () => {
     await openMenu(w, 0);
     await menuItemByText(w, '归档').trigger('click');
     await settle();
-    const confirmBtn = w.find('.pcard__confirm').findAll('button').find((b) => b.text().trim() === '归档')!;
-    await confirmBtn.trigger('click');
+    confirmButtonByText('归档').click();
     await settle();
     expect(cardTitles(w)).toEqual(['路径一', '路径二', '路径三']);
     expect(toast.error).toHaveBeenCalledWith('路径正在生成中，生成完成后才能归档');
-    expect(w.find('.pcard__confirm').exists()).toBe(false);
+    expect(confirmModal()).toBeNull();
     expect(serverRows.find((r) => r.id === 'p1')?.status).toBe('active');
   });
 });
@@ -483,10 +489,9 @@ describe('菜单键盘可达 / 防误触 / 删除回归', () => {
     await openMenu(w, 0);
     await menuItemByText(w, '删除路径').trigger('click');
     await settle();
-    expect(w.find('.pcard__confirm').text()).toContain('确认删除这条路径');
+    expect(confirmModal()?.textContent).toContain('确认删除这条路径');
     expect(apiDelete).not.toHaveBeenCalled();
-    const del = w.find('.pcard__confirm').findAll('button').find((b) => b.text().trim() === '删除')!;
-    await del.trigger('click');
+    confirmButtonByText('删除').click();
     await settle();
     expect(apiDelete).toHaveBeenCalledWith('/learning/paths/p1', { timeout: 300000 });
     expect(cardTitles(w)).toEqual(['路径二', '路径三']);
