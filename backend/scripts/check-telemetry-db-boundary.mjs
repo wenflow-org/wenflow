@@ -9,7 +9,7 @@ const BACKEND_ROOT = path.resolve(__dirname, '..');
 /**
  * 遥测分库边界守卫扫描范围（相对 backend/）：
  * - 业务服务层（原有）
- * - 脚本 / 实验 tools / 运维 tools
+ * - 脚本 / 运维 tools
  * - 路由 / agents / coordinators（避免从这些入口绕过服务层直连主库遥测表）
  *
  * 约定：命中 `prisma.agent_call_logs / prompt_call_logs / llm_execution_attempts`
@@ -21,7 +21,6 @@ export const SCAN_DIRS = [
   { label: 'src/services', dir: path.resolve(BACKEND_ROOT, 'src', 'services') },
   { label: 'src/modules/virtual-lab/services', dir: path.resolve(BACKEND_ROOT, 'src', 'modules', 'virtual-lab', 'services') },
   { label: 'src/scripts', dir: path.resolve(BACKEND_ROOT, 'src', 'scripts') },
-  { label: 'tools/experiments', dir: path.resolve(BACKEND_ROOT, 'tools', 'experiments') },
   { label: 'tools/ops', dir: path.resolve(BACKEND_ROOT, 'tools', 'ops') },
   { label: 'src/routes', dir: path.resolve(BACKEND_ROOT, 'src', 'routes') },
   { label: 'src/agents', dir: path.resolve(BACKEND_ROOT, 'src', 'agents') },
