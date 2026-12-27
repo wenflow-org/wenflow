@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div v-if="reader.open" class="reader" @click.self="emit('close')">
+    <div v-if="reader.open" class="reader v2-portal" @click.self="emit('close')">
     <section
       class="reader__card"
       role="dialog"

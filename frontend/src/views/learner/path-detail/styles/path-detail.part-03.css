@@ -380,10 +380,13 @@
    侧栏里那个 280px 宽、从整篇文档第一行英文爬虫头开始显示的 <pre> 滚动框，
    字面意义上「没法读」：换成这张正经阅读面（宽度 760、行高 1.75、条文各自成段）。 */
 .reader {
-  position: fixed; inset: 0; z-index: 60;
+  /* 2026-12-27 走查修复：资料原文弹窗常从「路径说明」弹层（--mk-z-modal: 300）内打开，
+     此前 z-index: 60 既低于公告栏（200）又低于路径说明（300），且缺少 .v2-portal 主题变量，
+     导致两层弹窗重叠且层级倒挂。抬至 modal+20（320），严位于路径说明之上、确认/提示层之下。 */
+  position: fixed; inset: 0; z-index: calc(var(--mk-z-modal, 300) + 20);
   display: grid; place-items: center;
   padding: 24px;
-  background: var(--wf-overlay);
+  background: var(--wf-overlay, color-mix(in srgb, var(--canvas) 72%, transparent));
   animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .reader .reader__card {

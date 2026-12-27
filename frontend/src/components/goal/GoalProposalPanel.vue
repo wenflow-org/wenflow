@@ -34,9 +34,12 @@
         <ol>
           <li v-for="(s, i) in proposal.stages" :key="i" class="pstep">
             <i>{{ i + 1 }}</i>
-            <!-- R14：每一项都必须有加粗阶段前缀；模型没写前缀（无冒号/分隔符）时用序号兜底，
-                 不能第 4 项单独变成无前缀的素文本（「所有阶段前缀一致加粗」）。 -->
-            <div><strong>{{ stageHead(s) || `阶段 ${i + 1}：` }}</strong>{{ stageTail(s) }}</div>
+            <!-- 左侧序号徽标 <i> 已标明阶段位次，模型未写冒号/分隔前缀时直接以正文呈现，
+                 不再拼接冗余的「阶段 N：」（避免出现「3 阶段 3：拆解三阶段…」这类叠词）。 -->
+            <div>
+              <strong v-if="stageHead(s)">{{ stageHead(s) }}</strong>
+              <span :class="{ 'pstep__plain': !stageHead(s) }">{{ stageTail(s) }}</span>
+            </div>
           </li>
         </ol>
       </div>
@@ -244,6 +247,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
 }
 .pstep > div { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.5; color: color-mix(in srgb, var(--mk-ink) 84%, transparent); }
 .pstep strong { font-weight: 700; color: var(--mk-ink); }
+.pstep__plain { font-weight: 500; color: var(--mk-ink); }
 .proposal__note { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--mk-muted); }
 .errorbar {
   display: flex;
