@@ -48,6 +48,23 @@ describe('buildRecentTeachingContext：从当堂 assistant 历史派生去重压
     expect(ctx?.directive).toBeNull();
   });
 
+  it('相隔多轮（非相邻，4–5 轮前）重复整段要点 → 依然触发 repeatPressure=true 并指向原始轮次', () => {
+    const messages = [
+      { role: 'assistant', content: repeatPrev, knowledgePoint: 'KC-A' },
+      { role: 'user', content: '嗯' },
+      { role: 'assistant', content: '换一个完全不同的场景来看：预算约束下的选择。', knowledgePoint: 'KC-B' },
+      { role: 'user', content: '明白' },
+      { role: 'assistant', content: '再看另一个日常案例：周末时间分配。', knowledgePoint: 'KC-C' },
+      { role: 'user', content: '好' },
+      { role: 'assistant', content: repeatNow, knowledgePoint: 'KC-D' },
+    ];
+    const ctx = buildRecentTeachingContext(messages, { gapKcs: ['KC-A'] });
+    expect(ctx?.repeatPressure).toBe(true);
+    expect(ctx?.recentTurns).toHaveLength(3);
+    expect(ctx?.repeatedBlocks?.[0]?.matchedTurn).toBe(1);
+    expect(ctx?.directive).toContain('去重换法');
+  });
+
   it('没有 assistant 历史 → null', () => {
     expect(buildRecentTeachingContext([{ role: 'user', content: '你好' }])).toBeNull();
   });

@@ -251,7 +251,8 @@ describe('条件条款路径 ↔ 真实装配对账（teaching-turn.yaml 的 〔
   it('满载的阶段协议课：注入清单里没有任何自由流完成/收尾条款；满载的自由流课则带上它们', async () => {
     const built = await buildTeachingTurnInput(SESSION_RICH, CONTEXT_RICH, { ...OPTIONS_RICH, lessonPhase: null } as never);
     const freeFlow = selectApplicableItems(ARTIFACT.rules, attachEngineKeys(built)).map((rule) => rule.when);
-    expect(freeFlow.filter((when) => when === '!lessonPhase').length).toBeGreaterThanOrEqual(7);
+    // 2026-12-27：「完成判定重语义不抠字眼」已上收为全模式常驻规则，!lessonPhase 自由流专属条款保留 6 条
+    expect(freeFlow.filter((when) => when === '!lessonPhase').length).toBeGreaterThanOrEqual(6);
     expect(freeFlow).not.toContain('lessonPhase');
 
     const phase = selectApplicableItems(

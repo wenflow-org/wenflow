@@ -904,21 +904,25 @@ function buildDirective(
     if (state.profile === 'dialogue') {
       const title = segmentTitle(state, state.segment);
       const anchorCue = ctx.anchor?.mainQuestion ? `本节核心主题：「${ctx.anchor.mainQuestion}」。` : '';
+      const dialogueStallGuard = (state.phaseTurns >= 2 || (state.advanceCounts.segment_cap ?? 0) >= 1 || (Number(state.evidenceGapTurns) || 0) >= 3)
+        ? '【防原地打转】本段或前段已连续聊了多轮：严禁把之前列过的要点清单再重背一遍，也严禁换壳重复同一句式的追问；如果学习者已经用自己的话抓住了核心机制，当轮直接认可并设 `control.segmentDone=true` 推进到下一段/迁移，或者切入一个真正全新的角度，把节奏往前推。'
+        : '';
       return [
         head,
         `本段聚焦：「${title}」`,
         anchorCue,
         ctx.learnerConfused === true
           ? '【学生刚说没明白/不知道】先接住他的困惑，放慢节奏换一个更贴近日常生活的比喻或例子把这一块**彻底讲透**（5–8 句）。**本轮严禁讲完立刻又抛一道新题/新例句考他！** 收尾只需温柔确认「这样顺一点了吗，还是哪一步还有点绕？」，把呼吸感还给学习者。'
-          : '① **扎实讲透，不敷衍**：用 5–8 句自然流畅的话，把本段的核心道理、为什么会这样、以及它跟现实生活的联系讲明白（零基础时把背景铺足，不要 2 句话草草收尾就甩题）；',
+          : '① **扎实讲透、每轮有新增量**：用 5–8 句自然流畅的话，把本段的核心道理、为什么会这样、以及它跟现实生活的联系讲明白（零基础时把背景铺足，不要 2 句话草草收尾就甩题）；前面已经列过的框架清单不再整份复述，只抓本轮的新支点；',
         ctx.learnerConfused === true
           ? ''
-          : '② **自然对话，不审讯、不跳题**：不要强行要求「猜下一段会怎样」或「按零件逐句过堂 D 句」；可以结合生活现象轻轻问一句学习者的真实感受、经验或疑惑，如果本段刚讲完一个大块道理，也可以以一句轻松的确认收尾。',
+          : '② **自然对话，不审讯、不做自答填空**：不要把问题变成套模板过堂、伪二选一或先讲完结论再留明显填空；结合生活现象或真实分歧轻轻抛出一个有思考价值的问题，如果本段刚讲完一个大块道理，也可以以一句轻松的确认收尾。',
+        dialogueStallGuard,
         '本轮对话自足：不要硬指左侧板书，更严禁提及板上不存在的圆、虚线或格子；不出小测（emitCheckpoint=false）。',
         untaughtKcs.length > 0 && state.segment >= state.segments.length
           ? `这是最后一段探讨，若前面还没自然聊到，请把「${untaughtKcs.join('、')}」融进讲解里带清。`
           : '',
-        '学生仍在追问或还没听懂本段时 control.segmentDone 设 false（留在本段讲透再走）；本段确实聊透了再设 true。',
+        '学生仍在追问或还没听懂本段时 control.segmentDone 设 false（留在本段讲透再走）；学生已用自己的话抓到核心意思或本段已聊透时，果断设 true 往前推进。',
       ].filter(Boolean).join('\n');
     }
     const title = segmentTitle(state, state.segment);
@@ -974,14 +978,18 @@ function buildDirective(
   }
 
   if (state.profile === 'dialogue' && state.phase === 'transfer') {
+    const transferStallGuard = (state.phaseTurns >= 2 || (Number(state.evidenceGapTurns) || 0) >= 3)
+      ? '【防循环推进】已经聊了多轮，严禁再复述前面列过的要点清单，也严禁换个外壳重复问同一套模板问题；如果学习者已经用自己的话点出了关键机制或分歧，直接认可并记入掌握证据，不抠字眼。'
+      : '';
     return [
       head,
       '【认知对话·迁移碰撞】本轮不弹题卡、不做判卷（emitCheckpoint=false）。',
       '用自然聊天口吻，把刚建立的核心视角带进一个贴近生活/文本的新情境，或者抛出一个常见误解/反例，请学习者用自己的话谈谈他怎么看、依据是什么。',
       depthCheckMet
         ? '若学生已经给出了有理有据的解释或迁移，先正面肯定他看清了哪一层，再顺势回应或轻轻追问一个边界视角；不要把对话变成选择题考试。'
-        : '【R22 深度闸未过·本轮硬要求】目前只有正面答对/复述，还没有取得学生自己给出的边界或反例证据：本轮必须针对尚未过闸的核心点追问 1 个反例或「什么条件下这条结论会失效/最常见直觉陷阱」，把关键判断留给学生自己回答，再据其回答判定 depthCheck；禁止在正面答对时直接宣布迁移完成、收束课堂或结束本阶段。不要把对话变成选择题考试。',
-    ].join('\n');
+        : '【R22 深度闸未过·本轮硬要求】先看学生本轮原话：如果他已经用自己的大白话讲清了关键对照、失效条件或为何片面说法站不住，当轮直接正面肯定并记 `verdict: pass` + `depthCheck:{passed:true}`（重语义不抠字眼）；若目前只有表层表态或复述、尚未触及边界，本轮只抛出 1 个真正有思考张力的反例或失效条件让其自己判断（不重背旧清单、不做自答填空），禁止在未触及边界时直接宣布收束课堂。不要把对话变成选择题考试。',
+      transferStallGuard,
+    ].filter(Boolean).join('\n');
   }
 
   if (inCheck) {

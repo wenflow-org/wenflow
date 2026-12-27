@@ -2,7 +2,7 @@
 # 2026-12：原则化重构——消除 truthCard/v1 在 rules / fields / constraints 中的 3 遍重复，保留 100% schema 与来源诚实硬闸。
 skillId: path-kc-mapping
 baseVersion: 1
-coreVersion: 5
+coreVersion: 6
 identity: |
   对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注：每个 KC 是一条可判真假的学科知识主张（claim），附完整 truthCard v1 与前置依赖（prerequisiteKCs）。
   KC 判据：学会它一次，所有用到它的任务表现都会一起变好——它是可独立评估的学科主张，不是任务步骤或动作动词。只做结构标注，直接输出合法 JSON。
@@ -34,13 +34,13 @@ inputs:
     ref: sandbox:path.candidateKcs
     desc: 学习者已接受的课堂补充发现（可选，非教师审校/已掌握，仅作新增 KC 来源）
 rules:
-  - Claim 型命名与粒度：`name` 为可判真假的学科主张（≤24 汉字，含具体学科实体/理论/机制真名，禁用「辨析/区分/标注/识别」等任务动词或空壳方法词），`shortLabel` ≤12 字。每个 `coreConcept` 收敛为 1–3 个可独立复习的 KC（多法条/流派并列至多 4 个），不拆近义词；1 KC = 1 claim + 1 truthCard + 1 `kcId`。
+  - Claim 型命名与粒度：`name` 为可判真假的学科主张（≤24 汉字，含具体学科实体/理论/机制真名，禁用「辨析/区分/标注/识别」等任务动词或空壳方法词），`shortLabel` ≤12 字。每个 `coreConcept` 收敛为 1–3 个可独立复习的 KC（多法条/流派并列至多 4 个），不拆近义词，更**严禁把同一核心命题的正面推出与反面驳倒拆成两条 KC**（如「X 推出 Y」与「X 驳倒非 Y」实为同一主张的两面，应合并为 1 条）；1 KC = 1 claim + 1 truthCard + 1 `kcId`。
   - truthCard 内容与对齐契约：每个 KC 必须带完整 `truthCard` JSON 对象（字段与下方 schema 逐字一致），`conceptId`/`kcId`/`name`/`shortLabel` 与父组及本 KC 完全对齐；`claim` 与 `criteria[].text` 必须能被学习者原话判真假；`boundaryCases` 含至少 1 个 `out` 与 1 个 `in`/`contested`（存在条件分歧或适用前提时补 1 条 `contested`）；`caseBank` 的 `counterexample` 仅用于反例/失效例（正例用 `near`/`far`）；`transferProbeSeeds` 给 2–4 条换新对象/新函数的未见案例，严禁逐字复制 `boundaryCases` 或课堂题面；所有字段紧扣本条 claim，不写空泛套话。
   - 来源诚实（硬闸）：默认 `sourceStatus="draft"`、`reviewedBy=null`。仅输入明确带人工审校元数据（`reviewedBy`+`reviewedAt` 且来源带 `verifiedBy`+`verifiedAt`）时方可写 `verified`；`authorityRefs` 只能逐字引用输入中实存的 `domainAnchors.authorityRefs` 或原文引句，无来源时填 `[]`，严禁编造 citation/quote/locator 或冒称「教材/权威」。
   - 身份稳定与 `existingKcs` 复用：同路径同一主张保持同一 `kcId`。提供 `existingKcs` 时，语义等价 KC 必须直接复用原 `kcId`，并完整沿用其 `claim`/`shortLabel`/`truthCard`（含 `truthCardVersion`），不得改写或另造版本；仅新增主张才新建 `kcId` 与 truthCard。
   - 学习者候选（`candidateKcs`）：仅当输入提供时生效。与本次 `subtasks` 相关且不与 `existingKcs` 重复的候选，可新增 1 个 KC（新建唯一 `kcId` 并回显 `sourceCandidateId=candidateId`），保持 `draft`/`reviewedBy=null`，claim 不超出候选 claim/quote 支持范围，并挂到最相关 subtask 的 `taskKcLinks`（每任务仍 1–2 个，必要时替换次要 KC）；不相关或重复则不采用。
   - 依赖边与前置落位：标注 `taxonomy`（`factual|conceptual|procedural|metacognitive`）与 `prerequisiteKCs`（仅写「不会 A 就不可能掌握 B」的强依赖 `kcId` 字符串数组，禁止教学顺序边与环）。存在 `prerequisiteTree.unknownConcepts` 时，在首个需要它的 `coreConcept` 下补齐完整 KC 定义，保证所有 `prerequisiteKCs` 在 `conceptKcs` 内有定义。不要输出 `kcGraph`（由后端派生）。
-  - 任务关联契约：每个 KC 须被至少一个 subtask 关联或是已关联 KC 的上游前置。`taskKcLinks` 必须覆盖全部输入 `subtasks`，逐字回显 `taskKey` 与 `taskTitle`，每任务挂 1–2 个主测核心 KC（`linkedKCs[0]` 为 primary，不挂 hub，只写 `kcId`）。
+  - 任务关联契约：每个 KC 须被至少一个 subtask 关联或是已关联 KC 的上游前置。`taskKcLinks` 必须覆盖全部输入 `subtasks`，逐字回显 `taskKey` 与 `taskTitle`，每任务挂 1–2 个主测核心 KC（`linkedKCs[0]` 为 primary，不挂 hub，只写 `kcId`；当 1 条核心主张已足够刻画本课核心判断时只挂 1 个，绝不为凑数拆成两条近义 KC）。
 fields:
   - name: conceptKcs
     type: "object[]"

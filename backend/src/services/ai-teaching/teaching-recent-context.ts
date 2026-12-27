@@ -36,7 +36,7 @@ export function buildRecentTeachingContext(
     knowledgePoint: typeof m.knowledgePoint === 'string' && m.knowledgePoint.trim() ? m.knowledgePoint.trim() : null,
     excerpt: String(m.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 220),
   }));
-  const replies = recentMainAssistantReplies(messages, maxTurns);
+  const replies = recentMainAssistantReplies(messages, Math.max(maxTurns, 6));
   const currentReply = replies[replies.length - 1] ?? '';
   const previousReplies = replies.slice(0, -1);
   const blockAssessment = assessRecentRepetition(previousReplies, currentReply);
@@ -46,8 +46,9 @@ export function buildRecentTeachingContext(
   const gapSet = new Set((options.gapKcs ?? []).map((x) => String(x || '').trim()).filter(Boolean));
   const sameKcGap = !!lastKc && lastKc === prevKc && gapSet.has(lastKc);
   const repeatPressure = blockAssessment.repeated || sameKcGap;
+  const windowStartTurn = Math.max(1, all.length - replies.length + 1);
   const repeatedBlocks = blockAssessment.hits.slice(0, 3).map((hit) => ({
-    matchedTurn: recentTurns[Math.max(0, Math.min(recentTurns.length - 1, hit.previousIndex))]?.turn ?? recentTurns[0].turn,
+    matchedTurn: windowStartTurn + Math.max(0, hit.previousIndex),
     excerpt: hit.block.slice(0, 80),
     similarity: Number(hit.similarity.toFixed(2)),
   }));
