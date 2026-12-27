@@ -622,6 +622,37 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
           { role: 'user' as const, content: retryMessage ? `${userText}\n\n${retryMessage}` : userText },
         ];
       },
+      // 2026-12-27：补齐 subtasks 项级保守默认，避免单课漏写 description/acceptanceHint 等小字段
+      // 在 fields 契约校验处把跑了 200+ 秒的整阶段产出硬打回（与 raw-validator「留给 normalizer 兜底」同口径）。
+      coerceParsedForContract: (parsed: unknown) => {
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
+        const record = parsed as Record<string, unknown>;
+        if (!Array.isArray(record.subtasks)) return parsed;
+        const subtasks = record.subtasks.map((raw) => {
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+          const item = raw as Record<string, unknown>;
+          const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim() : '';
+          if (!title) return raw;
+          const estimated = Number(item.estimatedMinutes);
+          return {
+            ...item,
+            title,
+            type: typeof item.type === 'string' && item.type.trim() ? item.type : 'acquire',
+            estimatedMinutes: Number.isFinite(estimated) && estimated > 0 ? estimated : 20,
+            description: typeof item.description === 'string' && item.description.trim() ? item.description : title,
+            acceptanceHint: typeof item.acceptanceHint === 'string' && item.acceptanceHint.trim()
+              ? item.acceptanceHint
+              : `能围绕「${title}」完成核心判断或应用`,
+            cognitiveLevel: typeof item.cognitiveLevel === 'string' && item.cognitiveLevel.trim()
+              ? item.cognitiveLevel
+              : 'apply',
+            adjustability: typeof item.adjustability === 'string' && item.adjustability.trim()
+              ? item.adjustability
+              : 'core',
+          };
+        });
+        return { ...record, subtasks };
+      },
       normalizeOutput: (parsed: unknown, payload) => {
         const parsedRecord = asRecord(parsed);
         const subtasks = withMaterialRefs(

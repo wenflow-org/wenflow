@@ -679,7 +679,7 @@ async function buildTeachingScenarioContextImpl(
     retentionHints: retentionHints.length > 0 ? retentionHints : undefined,
     paceMode: (learnerSnapshot.learningControlState as { paceMode?: 'recover' | 'push' | 'steady' } | null | undefined)?.paceMode,
   };
-  const predictionCall = () => buildLearnerPrediction(userId, path.id, task.id, milestone?.id, previousSession?.id, {
+  const predictionCall = (detachFromRequestAbort = false) => buildLearnerPrediction(userId, path.id, task.id, milestone?.id, previousSession?.id, {
     fatigueSignal: learningState ? classifyLoadWithSafety({ ktl: learningState.ktl, lf: learningState.lf }).fatigueRisk : undefined,
     // issue #194：摘要取自本次教学上下文已加载的画像快照，与 conceptLedger 等同一数据源；
     // 预测器不再自己查 learner_evidence（旧行为见 fetchLatestKnowledgeSummary 已删除）。
@@ -690,6 +690,7 @@ async function buildTeachingScenarioContextImpl(
       learningObjectives: primaryConcepts,
     },
     hardEvidence,
+    detachFromRequestAbort,
   });
   if (frozenTeachingPrefix && 'learnerPrediction' in frozenTeachingPrefix) {
     context.learnerPrediction = frozenTeachingPrefix.learnerPrediction ?? null;
@@ -699,13 +700,14 @@ async function buildTeachingScenarioContextImpl(
     }
   } else if (options?.deferPrediction) {
     // 并行模式：先把上下文交回去，预测结果由调用方在合适的时点 await（引擎与板书设计并行）。
-    // buildLearnerPrediction 内部吞掉全部异常、只会 resolve，这里不会产生无人接住的 rejection。
+    // 2026-12-27：脱离短命 HTTP 请求的 abortSignal（仅受自身 PREDICTION_TIMEOUT_MS 约束），
+    // 防止开课/读会话请求返回后立刻把在途预测在 0–48ms 掐死导致 64% CALLER_ABORTED。
     (context as typeof context & { pendingLearnerPrediction?: Promise<void> }).pendingLearnerPrediction =
-      predictionCall().then((prediction) => {
+      predictionCall(true).then((prediction) => {
         context.learnerPrediction = prediction;
       });
   } else {
-    context.learnerPrediction = await predictionCall();
+    context.learnerPrediction = await predictionCall(false);
   }
 
   return context;
@@ -729,6 +731,8 @@ const PREDICTION_FAILURE_COOLDOWN_MS = 60 * 1000;
 const PREDICTION_TIMEOUT_COOLDOWN_MS = 10 * 60 * 1000;
 /** 失败冷却登记（进程内，`userId:taskId` → 冷却截止时刻；多实例各自维护，最坏只是多试几次） */
 const predictionFailureCooldown = new Map<string, number>();
+/** 进程内单飞去重（2026-12-27）：同 `userId:taskId` 在途预测共用同一次调用，杜绝并发踩踏与连环 CALLER_ABORTED */
+const predictionInFlight = new Map<string, Promise<LearnerPredictionContext | null>>();
 
 function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
   const controller = new AbortController();
@@ -801,9 +805,46 @@ export async function buildLearnerPrediction(
       retentionHints?: Array<{ concept: string; retrievability: number }>;
       paceMode?: 'recover' | 'push' | 'steady';
     };
+    /**
+     * 并行延迟预热场景为 true：不绑定外层 HTTP 请求的 abortSignal，仅受本地 PREDICTION_TIMEOUT_MS 约束，
+     * 避免短命请求结束时把已发出的预测在 0–48ms 内掐断。
+     */
+    detachFromRequestAbort?: boolean;
   },
 ): Promise<LearnerPredictionContext | null> {
   const cooldownKey = `${userId}:${taskId}`;
+  const existingInFlight = predictionInFlight.get(cooldownKey);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+
+  const runPromise = runBuildLearnerPrediction(
+    userId,
+    pathId,
+    taskId,
+    milestoneId,
+    sessionId,
+    opts,
+    cooldownKey,
+  );
+  predictionInFlight.set(cooldownKey, runPromise);
+  void runPromise.finally(() => {
+    if (predictionInFlight.get(cooldownKey) === runPromise) {
+      predictionInFlight.delete(cooldownKey);
+    }
+  });
+  return runPromise;
+}
+
+async function runBuildLearnerPrediction(
+  userId: string,
+  pathId: string,
+  taskId: string,
+  milestoneId: string | undefined,
+  sessionId: string | undefined,
+  opts: Parameters<typeof buildLearnerPrediction>[5],
+  cooldownKey: string,
+): Promise<LearnerPredictionContext | null> {
   // 超时后用于真正中止底层请求（executor 硬超时本身只是「不再等待」，不取消 handler）
   let llmController: AbortController | null = null;
   let predictionStartedAt = 0;
@@ -851,9 +892,9 @@ export async function buildLearnerPrediction(
     if (he.paceMode !== undefined) evidencePayload.paceMode = he.paceMode;
     const controller = new AbortController();
     llmController = controller;
-    // issue #182 ④：executor 以 options.abortSignal 覆盖请求级信号（skills/executor.ts:241-242），
-    // 故把客户端断开信号并入，否则「切页/断开即时取消」在本调用点会退化为仅守住本地超时。
-    const parentSignal = getRequestContext().abortSignal;
+    // issue #182 ④：同步调用合并客户端断开信号；deferPrediction 后台预热（detachFromRequestAbort=true）
+    // 脱离短命请求信号，只受本地超时控制器约束，避免开课返回后把在途预测掐死。
+    const parentSignal = opts.detachFromRequestAbort ? undefined : getRequestContext().abortSignal;
     const abortSignal = parentSignal
       ? combineAbortSignals([parentSignal, controller.signal])
       : controller.signal;

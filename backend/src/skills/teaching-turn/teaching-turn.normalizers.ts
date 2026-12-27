@@ -24,6 +24,31 @@ export const ALLOWED_LOAD_BASIS = ['semantic', 'structure', 'pacing', 'combined'
 
 /** knowledge 对象的子字段：Q9 契约漂移容错时按此名单从顶层回填（见 resolveKnowledgeBlock） */
 export const KNOWLEDGE_SUBFIELD_KEYS = ['currentPoint', 'points', 'confirmCheck'] as const;
+/** analysis 对象的子字段：与 knowledge 对称的平铺回收（2026-12-27 消除高频 REQUIRED_BLOCK_MISSING 重调） */
+export const ANALYSIS_SUBFIELD_KEYS = [
+  'cognitiveLevel',
+  'levelScore',
+  'understanding',
+  'engagement',
+  'misconceptions',
+  'rsmAttempts',
+  'helpSeekingType',
+  'studentNeed',
+  'emotionalState',
+  'loadBand',
+  'ktEstimate',
+] as const;
+/** control 对象的子字段：与 knowledge 对称的平铺回收 */
+export const CONTROL_SUBFIELD_KEYS = [
+  'isCompletionCandidate',
+  'shouldTriggerPeer',
+  'awaitingLearnerResponse',
+  'segmentDone',
+  'voidCheckpoint',
+  'checkpoint',
+  'warmupOutcomes',
+  'supplement',
+] as const;
 
 /** kcId 归一（透传而非改写）：去空白、限长；空/非字符串 → undefined（不得伪造） */
 export function normalizeKcId(value: unknown): string | undefined {
@@ -113,6 +138,32 @@ export function resolveKnowledgeBlock(parsed: Record<string, unknown>): Record<s
     if (block[key] === undefined && parsed[key] !== undefined) block[key] = parsed[key];
   }
   return block;
+}
+
+export function resolveAnalysisBlock(parsed: Record<string, unknown>): Record<string, unknown> | null {
+  const hasNested = !!parsed.analysis && typeof parsed.analysis === 'object' && !Array.isArray(parsed.analysis);
+  const block: Record<string, unknown> = hasNested ? { ...(parsed.analysis as Record<string, unknown>) } : {};
+  let recovered = false;
+  for (const key of ANALYSIS_SUBFIELD_KEYS) {
+    if (block[key] === undefined && parsed[key] !== undefined) {
+      block[key] = parsed[key];
+      recovered = true;
+    }
+  }
+  return hasNested || recovered ? block : null;
+}
+
+export function resolveControlBlock(parsed: Record<string, unknown>): Record<string, unknown> | null {
+  const hasNested = !!parsed.control && typeof parsed.control === 'object' && !Array.isArray(parsed.control);
+  const block: Record<string, unknown> = hasNested ? { ...(parsed.control as Record<string, unknown>) } : {};
+  let recovered = false;
+  for (const key of CONTROL_SUBFIELD_KEYS) {
+    if (block[key] === undefined && parsed[key] !== undefined) {
+      block[key] = parsed[key];
+      recovered = true;
+    }
+  }
+  return hasNested || recovered ? block : null;
 }
 
 /**

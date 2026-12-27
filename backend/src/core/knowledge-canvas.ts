@@ -779,7 +779,9 @@ export function evaluateBoardReferences(args: {
   for (const m of reply.matchAll(/第\s*([一二两三四五六七八九十\d]+)\s*(?:行|排)/g)) {
     push('rows', m[0], false, 'typed knowledge-canvas 没有行/排结构（facts 无行）；请改指轴/端点/节点/锚点');
   }
-  for (const m of reply.matchAll(/端点|轴的两端|轴端|左端|右端|两?端/g)) {
+  // 注意：严禁写 `两?端`——可选前缀会匹配任意中文单字「端」（前端/后端/客户端/服务端/极端/终端），
+  // 2026-12-27 实测单字误杀触发多轮 +30s 整轮重调；只认明确的端点/两端/轴端/左右端表达。
+  for (const m of reply.matchAll(/端点|轴的两端|轴端|左端|右端|两端/g)) {
     const ok = axes.length > 0;
     push('endpoint', m[0], ok, ok ? 'facts 有轴端点' : 'facts 没有轴/端点，不能指称端点');
   }

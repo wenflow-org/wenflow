@@ -36,6 +36,7 @@ jest.mock('../../learner/PredictionCalibrationService', () => ({
 }));
 
 import { buildLearnerPrediction, PREDICTION_TIMEOUT_MS } from '../TeachingContextBuilder';
+import { runWithContext } from '../../../gateway/api-gateway/context';
 
 /** 与实现同口径的新鲜度上限（24h），仅用于断言查询时间窗落在其附近 */
 const TTL_MS = 24 * 60 * 60 * 1000;
@@ -171,5 +172,46 @@ describe('buildLearnerPrediction：issue #182 三重保护', () => {
     mockExecuteSkill.mockRejectedValueOnce(Object.assign(new Error('API request canceled'), { code: 'CALLER_ABORTED' }));
     await run('caller-abort-user');
     expect(mockExecuteSkill).toHaveBeenCalledTimes(2); // 未被冷却挡住
+  });
+
+  it('2026-12-27：同 userId+taskId 并发预测命中进程内单飞去重，不重复发 LLM 请求', async () => {
+    mockPredictionFindFirst.mockResolvedValue(null);
+    mockEvidenceFindFirst.mockResolvedValue(null);
+    let release!: (v: unknown) => void;
+    mockExecuteSkill.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+
+    const p1 = run('single-flight-user');
+    const p2 = run('single-flight-user');
+    const p3 = run('single-flight-user');
+    await Promise.resolve();
+    await Promise.resolve();
+    release(okPrediction);
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+    expect(mockExecuteSkill).toHaveBeenCalledTimes(1);
+    expect(r1?.predictedTone).toBe('struggle');
+    expect(r2).toEqual(r1);
+    expect(r3).toEqual(r1);
+  });
+
+  it('2026-12-27：detachFromRequestAbort=true 时脱离短命 HTTP 请求信号，不被外层 abort 掐断', async () => {
+    mockPredictionFindFirst.mockResolvedValue(null);
+    mockEvidenceFindFirst.mockResolvedValue(null);
+    const reqController = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    mockExecuteSkill.mockImplementation(async (_def: unknown, _input: unknown, opts: { abortSignal?: AbortSignal }) => {
+      seenSignal = opts.abortSignal;
+      reqController.abort();
+      return okPrediction;
+    });
+
+    const result = await runWithContext({ abortSignal: reqController.signal }, () =>
+      buildLearnerPrediction('detach-user', 'p', 'detach-user', undefined, undefined, {
+        taskContext: { title: 'T' },
+        detachFromRequestAbort: true,
+      }),
+    );
+
+    expect(result?.predictedTone).toBe('struggle');
+    expect(seenSignal?.aborted).toBe(false);
   });
 });

@@ -79,10 +79,14 @@ import {
   ALLOWED_EMOTIONAL_STATES,
   ALLOWED_KNOWLEDGE_STATUSES,
   ALLOWED_LOAD_BASIS,
+  ANALYSIS_SUBFIELD_KEYS,
+  CONTROL_SUBFIELD_KEYS,
   KNOWLEDGE_SUBFIELD_KEYS,
   SOFT_MISSING_REPLY_SENTINEL,
   normalizeKcId,
   normalizeConceptName,
+  resolveAnalysisBlock,
+  resolveControlBlock,
   resolveKnowledgeBlock,
   normalizeOutput,
   findCheckpointArithmeticMismatches,
@@ -535,17 +539,37 @@ export function validateTeachingTurnOutput(parsed: unknown, input: TeachingTurnI
     return { valid: false, failureReason: 'TEACHING_TURN_REPLY_MISSING' };
   }
 
-  // Q9 契约漂移容错：knowledge 缺失时允许其子字段平铺在顶层（见 resolveKnowledgeBlock），
-  // 避免模型把 knowledge 拆平时整轮被判缺块丢弃。
+  // Q9 + 2026-12-27 契约漂移容错：
+  // 1) knowledge / analysis / control 三块对称支持顶层平铺回收；
+  // 2) 当 reply 非空且三块中至少产出 1 块有效结构（例如常规讲解轮偶发省略全 false 的 control
+  //    或未变化的 knowledge）时，不再整轮作废重调（2026-12-27 实测占 teaching-turn 重试大头、
+  //    把单轮耗时从 22s 翻倍到 40–67s），由 coerceParsedForContract / normalizeOutput 补保守默认；
+  // 3) 若三块全部缺失（纯 `{ reply: "..." }` 无任何结构信号），继续硬拒触发一次重试。
+  const hasNestedAnalysis = !!output.analysis && typeof output.analysis === 'object' && !Array.isArray(output.analysis);
+  const hasFlatAnalysis = ANALYSIS_SUBFIELD_KEYS.some((key) => output[key] !== undefined);
+  const hasAnalysis = hasNestedAnalysis || hasFlatAnalysis;
+
   const knowledge = output.knowledge;
   const hasNestedKnowledge = !!knowledge
     && typeof knowledge === 'object'
     && !Array.isArray(knowledge);
   const hasFlatKnowledge = KNOWLEDGE_SUBFIELD_KEYS.some((key) => output[key] !== undefined);
-  if (!output.analysis || typeof output.analysis !== 'object'
-    || (!hasNestedKnowledge && !hasFlatKnowledge)
-    || !output.control || typeof output.control !== 'object') {
+  const hasKnowledge = hasNestedKnowledge || hasFlatKnowledge;
+
+  const hasNestedControl = !!output.control && typeof output.control === 'object' && !Array.isArray(output.control);
+  const hasFlatControl = CONTROL_SUBFIELD_KEYS.some((key) => output[key] !== undefined);
+  const hasControl = hasNestedControl || hasFlatControl;
+
+  const presentBlocks = Number(hasAnalysis) + Number(hasKnowledge) + Number(hasControl);
+  if (presentBlocks === 0) {
     return { valid: false, failureReason: 'TEACHING_TURN_REQUIRED_BLOCK_MISSING' };
+  }
+  if (presentBlocks < 3) {
+    logger.warn('[skill:teaching-turn] 偶发缺省单个结构块，按保守默认补齐不触发整轮重调', {
+      hasAnalysis,
+      hasKnowledge,
+      hasControl,
+    });
   }
 
   const reply = typeof output.reply === 'string' ? output.reply.trim() : '';
@@ -852,13 +876,29 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   coerceParsedForContract: (parsed) => {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
     const record = parsed as Record<string, unknown>;
+    const resolvedAnalysis = resolveAnalysisBlock(record);
+    const resolvedControl = resolveControlBlock(record);
+    const hasKnowledge = (!!record.knowledge && typeof record.knowledge === 'object' && !Array.isArray(record.knowledge))
+      || KNOWLEDGE_SUBFIELD_KEYS.some((key) => record[key] !== undefined);
+    const presentBlocks = Number(Boolean(resolvedAnalysis)) + Number(hasKnowledge) + Number(Boolean(resolvedControl));
+    const replyText = typeof record.reply === 'string' ? record.reply.trim() : '';
+
     const coerced: Record<string, unknown> = {
       ...record,
       knowledge: resolveKnowledgeBlock(record),
     };
-    const replyText = typeof record.reply === 'string' ? record.reply.trim() : '';
-    const hasCoreBlocks = !!record.analysis && typeof record.analysis === 'object'
-      && !!record.control && typeof record.control === 'object';
+    if (resolvedAnalysis) {
+      coerced.analysis = resolvedAnalysis;
+    } else if (replyText && presentBlocks > 0) {
+      coerced.analysis = {};
+    }
+    if (resolvedControl) {
+      coerced.control = resolvedControl;
+    } else if (replyText && presentBlocks > 0) {
+      coerced.control = { isCompletionCandidate: false, shouldTriggerPeer: false };
+    }
+    const hasCoreBlocks = !!coerced.analysis && typeof coerced.analysis === 'object'
+      && !!coerced.control && typeof coerced.control === 'object';
     if (!replyText && hasCoreBlocks) {
       coerced.reply = SOFT_MISSING_REPLY_SENTINEL;
     }

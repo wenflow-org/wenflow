@@ -820,18 +820,28 @@ ${replan ? renderReplanSection(replan) : ''}
       if (!base.valid) return base;
       // 离线评测要单独看 prompt 质量，不能被代码层的范围门挡住（正常运行时不受影响）
       if (process.env.PATH_EVAL_BYPASS_GATES === '1') return base;
-      // Phase 3：有澄清契约时，rationale 缺失直接作为校验失败 → 带反馈重试一次。
+      // 2026-12-27：milestone.rationale 缺漏降为非阻断观测（与下方 validateScopeBinding 同口径）。
+      // 实测 2026-12-26 两次因单个 milestone 漏写 rationale.serves/evidence，把跑了 245s/389s 的
+      // 合法路径骨架整包硬打回（最慢 450s，其中 1 次整条路径生成直接失败）；path.coordinator 已有
+      // 独立审计落账，不再为局部溯源元数据整包作废路径。
       const clarification = readClarificationFromPathInput(input);
       if (clarification && isClarificationEnforceEnabled()) {
         const audit = auditMilestoneRationales(readMilestonesForRationaleAudit(parsed), clarification, {
-          // 拓扑策略：没有单一收口作品的拓扑（教材/多单元）不强制末阶段 serves=stopping。
           requireStopping: resolvePathTopologyPolicy(parsedRecord.topology).requiresStoppingRationale,
         });
         if (!audit.ok) {
-          return {
-            valid: false,
-            failureReason: `CLARIFICATION_RATIONALE_NOT_SATISFIED: ${audit.reasons.join('；')}`,
-          };
+          logger.warn('[path-planning] 里程碑澄清依据缺失（flagged-only，不重调、不阻断）', {
+            reasons: audit.reasons,
+            milestones: Array.isArray(parsedRecord.milestones) ? parsedRecord.milestones.length : 0,
+          });
+          recordDegradation({
+            source: 'skills/path-planning',
+            faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+            severity: 'P3_NOTICE',
+            impactedDimensions: ['path.milestoneRationale'],
+            mitigationApplied: 'flagged-only',
+            rootCauseMessage: `CLARIFICATION_RATIONALE_NOT_SATISFIED: ${audit.reasons.join('；')}`.slice(0, 300),
+          });
         }
       }
       const scoped = validateScopeBinding(parsed, learningScope, { blocking: false });

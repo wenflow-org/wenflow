@@ -811,6 +811,14 @@ describe('D3：evaluateBoardReferences（facts 版指板校验，不判语义）
     expect(kinds).toContain('endpoint');
     expect(kinds).toContain('edge');
     expect(r.accurate).toBe(false);
+
+    // 2026-12-27 回归：无轴板面上正常中文里的「前端/客户端/服务端/极端/终端」绝不能被 `两?端` 单字误杀为 endpoint
+    const normalProse = evaluateBoardReferences({
+      reply: '我们先看前端和服务端之间的缓存策略，在极端高并发场景下客户端也会命中强缓存。',
+      facts: genusFacts,
+      revision: 1,
+    });
+    expect(normalProse.mismatches).toEqual([]);
   });
 
   it('有 edges 的板上说「连线」合法；有 points 时「圆点」合法', () => {
