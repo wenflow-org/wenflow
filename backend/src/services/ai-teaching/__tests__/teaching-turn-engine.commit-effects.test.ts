@@ -34,8 +34,9 @@ import {
   runCommitSideEffects,
   runCommitSideEffectsWithHooks,
 } from '../teaching-turn-engine.commit-effects';
+import type { TeachingTurnCommitEffectsInput } from '../teaching-turn-engine.types';
 
-function buildBaseCtx(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function buildBaseCtx(overrides: Partial<TeachingTurnCommitEffectsInput> = {}): TeachingTurnCommitEffectsInput {
   return {
     sessionId: 'sess-1',
     session: {

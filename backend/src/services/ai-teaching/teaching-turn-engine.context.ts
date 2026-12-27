@@ -15,17 +15,12 @@ import {
   buildBranchDirective,
   buildLessonContract,
   normalizeBranchState,
-  type BranchState,
   type ExitTicket,
   type LessonContract,
   type LessonReport,
 } from './lesson-contract';
 import { now } from '../../core/clock';
-import { parseSessionArtifacts, type SessionArtifacts } from './checkpoint-shared';
-import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
-import type { TeachingSessionMessage, TeachingSessionOperationClaim, TeachingSessionRecord } from './TeachingSessionRepository';
-import type { TeachingScenarioContext } from './TeachingContextBuilder';
-import type { LessonPhaseTurnView } from './lesson-phase';
+import { parseSessionArtifacts } from './checkpoint-shared';
 import {
   promoteSupplementSlot,
   planStudentLinkRead,
@@ -37,13 +32,11 @@ import {
   getPendingCheckpoint,
   resolveAnchorProbeTarget,
   shouldEmitCheckpoint,
-  type TeachingCheckpoint,
 } from './teaching-checkpoint';
 import {
   resolveTurnMemoryWarmup,
 } from './teaching-warmup';
 import {
-  LearnStage,
   buildClassroomEvent,
 } from './teaching-classroom-flow';
 import {
@@ -62,57 +55,18 @@ import {
   buildContractGapDirective,
 } from './teaching-turn-preparation';
 import { emitSupplementProgress } from './teaching-turn-engine.progress';
+import type {
+  TeachingTurnAssembledState,
+  TeachingTurnBaseState,
+  TeachingTurnBoardPrepContext,
+  TeachingTurnPhaseState,
+  TeachingTurnStateBag,
+} from './teaching-turn-engine.types';
 
-type PreviousTeachingState = Record<string, unknown> & {
-  classroomContext?: { stage?: { current?: LearnStage } } | null;
-  lessonPhase?: { phase?: unknown } | null;
-  checkpointHistory?: unknown[];
-};
+export type TeachingTurnContext = TeachingTurnBaseState;
 
-export type TeachingTurnContext = Record<string, unknown> & {
-  sessionId: string;
-  message: string;
-  options: ProcessStudentMessageOptions;
-  operationClaim: TeachingSessionOperationClaim;
-  hasLearnerImages: boolean;
-  evaluation?: Record<string, unknown>;
-  visualsCtx?: Record<string, unknown>;
-  schemaHypothesis?: unknown;
-};
-
-type TurnContextState = TeachingTurnContext & {
-  session: TeachingSessionRecord;
-  submittedCheckpoint: TeachingCheckpoint | null;
-  context: TeachingScenarioContext;
-  updatedMessages: TeachingSessionMessage[];
-  previousTeachingState: PreviousTeachingState;
-  sessionArtifacts: SessionArtifacts;
-  lessonContract: LessonContract;
-  previousLessonReport: LessonReport | undefined;
-  previousBranchState: BranchState;
-  isResumeContinue: boolean;
-  effectiveInitialKnowledgeState: ReturnType<typeof cloneKnowledgePoints>;
-  frozenKnowledgeState: ReturnType<typeof normalizeFrozenKnowledgeState>;
-  previousClassroomStage: LearnStage | undefined;
-  turnMemoryWarmup: ReturnType<typeof resolveTurnMemoryWarmup>;
-  supplementPromotion: ReturnType<typeof promoteSupplementSlot>;
-  lessonPhaseEnabled: boolean;
-  predictionReady: Promise<void>;
-  exitTicketTurn: Awaited<ReturnType<typeof gradePendingExitTicket>>;
-  exitTicketState: ExitTicket | null;
-  exitTicketHistory: ExitTicket[];
-  independentGapKcs: string[];
-  precheckPending: ReturnType<typeof startTurnPrecheck>;
-};
-
-type BoardTurnContext = Record<string, unknown> & {
-  phaseView: LessonPhaseTurnView | null;
-  previousCheckpointRows: Array<{ checkpointId?: string }>;
-};
-
-export async function assembleTurnContext(ctx: TeachingTurnContext): Promise<void> {
-  const c = ctx as unknown as TurnContextState;
-  const { sessionId, message, options, operationClaim, hasLearnerImages } = c;
+export async function assembleTurnContext(ctx: TeachingTurnBaseState): Promise<TeachingTurnAssembledState> {
+  const { sessionId, message, options, operationClaim, hasLearnerImages } = ctx;
     const session = operationClaim.session;
     const recovered = session.status === 'timeout';
     if (recovered) {
@@ -150,7 +104,7 @@ export async function assembleTurnContext(ctx: TeachingTurnContext): Promise<voi
   const isResumeContinue = options.kind === 'resume-continue';
   const updatedMessages = buildUpdatedMessages(session.messages, message, options, hasLearnerImages);
 
-  const previousTeachingState = session.teachingState || {};
+  const previousTeachingState: TeachingTurnStateBag = session.teachingState || {};
   const sessionArtifacts = parseSessionArtifacts(previousTeachingState);
   // 课堂契约（2026-11-19）：旧会话没有契约时按当前上下文补建；契约只在建课时冻结，本回合只读。
   const lessonContract: LessonContract = (sessionArtifacts.lessonContract as LessonContract | undefined)
@@ -220,16 +174,51 @@ export async function assembleTurnContext(ctx: TeachingTurnContext): Promise<voi
     // 只记「这一轮判了什么」，不改任何课堂行为。
     trace: { sessionId, revision: session.revision + 1 },
   });
-  Object.assign(c, { session, recovered, submittedCheckpoint, context, predictionReady, lessonPhaseEnabled, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, precheckPending });
+  return Object.assign(ctx, { session, recovered, submittedCheckpoint, context, predictionReady, lessonPhaseEnabled, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, precheckPending });
 }
 
-export async function resolveTurnPhaseAndContract(ctx: TeachingTurnContext): Promise<void> {
-  const c = ctx as unknown as TurnContextState;
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, previousBranchState, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage, turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, exitTicketTurn, exitTicketState, exitTicketHistory, independentGapKcs, precheckPending } = c;
-  const boardCtx = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage: (previousTeachingState.classroomContext?.stage?.current as LearnStage | undefined), turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, exitTicketState, precheckPending } as unknown as BoardTurnContext;
-  await prepareTurnBoardContext(boardCtx);
-  const { boardDesignFailures, boardDesignAttempts, phaseView, phaseState, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn, endIntent, precheck, promptPrecheck } = boardCtx;
-  const { board, boardForTurn } = boardCtx;
+export async function resolveTurnPhaseAndContract(ctx: TeachingTurnAssembledState): Promise<TeachingTurnPhaseState> {
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, previousBranchState, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, exitTicketTurn, exitTicketState, exitTicketHistory, independentGapKcs, precheckPending } = ctx;
+  const boardCtx: TeachingTurnBoardPrepContext = {
+    sessionId,
+    session,
+    message,
+    options,
+    context,
+    updatedMessages,
+    previousTeachingState,
+    sessionArtifacts,
+    lessonContract,
+    previousLessonReport,
+    isResumeContinue,
+    effectiveInitialKnowledgeState,
+    frozenKnowledgeState,
+    previousClassroomStage: previousTeachingState.classroomContext?.stage?.current,
+    turnMemoryWarmup,
+    supplementPromotion,
+    lessonPhaseEnabled,
+    predictionReady,
+    submittedCheckpoint,
+    exitTicketState,
+    precheckPending,
+  };
+  const boardResult = await prepareTurnBoardContext(boardCtx);
+  const boardDesignFailures = boardResult?.boardDesignFailures ?? boardCtx.boardDesignFailures ?? 0;
+  const boardDesignAttempts = boardResult?.boardDesignAttempts ?? boardCtx.boardDesignAttempts ?? 0;
+  const phaseView = boardResult ? boardResult.phaseView : (boardCtx.phaseView ?? null);
+  const storedBoard = boardResult ? boardResult.storedBoard : (boardCtx.storedBoard ?? null);
+  const taskChanged = boardResult?.taskChanged ?? boardCtx.taskChanged ?? false;
+  const previousCheckpointRows = boardResult?.previousCheckpointRows ?? boardCtx.previousCheckpointRows ?? [];
+  const previousTeachingAssistantCount = boardResult?.previousTeachingAssistantCount ?? boardCtx.previousTeachingAssistantCount ?? 0;
+  const visualOpportunity = boardResult ? boardResult.visualOpportunity : (boardCtx.visualOpportunity ?? null);
+  const taughtSoFar = boardResult?.taughtSoFar ?? boardCtx.taughtSoFar ?? '';
+  const isFirstTurnOfTask = boardResult?.isFirstTurnOfTask ?? boardCtx.isFirstTurnOfTask ?? false;
+  const boardViewForTurn = boardResult?.boardViewForTurn ?? boardCtx.boardViewForTurn ?? ((source) => source);
+  const endIntent = boardResult?.endIntent ?? boardCtx.endIntent ?? { isEndIntent: false, reason: '', source: 'decision' as const };
+  const precheck = boardResult ? boardResult.precheck : (boardCtx.precheck ?? null);
+  const promptPrecheck = boardResult ? boardResult.promptPrecheck : (boardCtx.promptPrecheck ?? null);
+  const board = boardResult ? boardResult.board : (boardCtx.board ?? null);
+  const boardForTurn = boardResult ? boardResult.boardForTurn : (boardCtx.boardForTurn ?? null);
   // P0-6(c) 原 Issue：此前 phaseView 分支直接丢掉 contractGapDirective，契约未达成的课在
   // 阶段协议下永远收不到补证指令。改为合并保留：检查阶段（emitCheckpoint=true）注入完整
   // 「本轮必须出检查点」指令；非检查阶段只保留缺口提醒（不要求本轮出题），避免与阶段指令打架。
@@ -293,5 +282,5 @@ export async function resolveTurnPhaseAndContract(ctx: TeachingTurnContext): Pro
     phaseChanged: !!phaseView
       && String(previousTeachingState.lessonPhase?.phase || '') !== String(phaseView.state.phase || ''),
   });
-  Object.assign(c, { boardDesignFailures, boardDesignAttempts, phaseView, phaseState, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn, endIntent, precheck, promptPrecheck, board, boardForTurn, linkPlan, anchorTarget, studentLinkOutcome, resumedEvent, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, schemaHypothesis });
+  return Object.assign(ctx, { boardDesignFailures, boardDesignAttempts, phaseView, storedBoard, taskChanged, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn, endIntent, precheck, promptPrecheck, board, boardForTurn, linkPlan, anchorTarget, studentLinkOutcome, resumedEvent, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, schemaHypothesis });
 }

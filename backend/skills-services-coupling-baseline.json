@@ -4,7 +4,7 @@
   "directions": {
     "services -> skills": {
       "runtime": 94,
-      "typeOnly": 38
+      "typeOnly": 33
     },
     "skills -> services": {
       "runtime": 57,

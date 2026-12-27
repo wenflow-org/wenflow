@@ -1104,7 +1104,7 @@ describe('D2 引擎接线：buildBoardEvidenceEventsFromLesson / typed board pat
       evaluation,
       teachingTurns: 1,
     });
-    const ctx1 = makeCtx(board);
+    const ctx1 = makeCtx(board) as unknown as Parameters<typeof applyTurnVisualsPipeline>[0];
     await applyTurnVisualsPipeline(ctx1);
     const nextBoard = ctx1.board as typeof board;
     expect(nextBoard.revision).toBe(board.revision + 1);
@@ -1115,7 +1115,7 @@ describe('D2 引擎接线：buildBoardEvidenceEventsFromLesson / typed board pat
     expect(nextBoard.figure?.patchHistory).toHaveLength(1);
     expect((ctx1.assistantMessage as { figures?: Array<{ boardRevision?: number }> }).figures?.[0]?.boardRevision).toBe(nextBoard.revision);
 
-    const ctx2 = makeCtx(nextBoard);
+    const ctx2 = makeCtx(nextBoard) as unknown as Parameters<typeof applyTurnVisualsPipeline>[0];
     await applyTurnVisualsPipeline(ctx2);
     const board2 = ctx2.board as typeof board;
     expect(board2.revision).toBe(nextBoard.revision);

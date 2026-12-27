@@ -1,61 +1,7 @@
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
-import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
-import type { TeachingCheckpoint } from './teaching-checkpoint';
-import type { LessonContract } from './lesson-contract';
-import type { LessonPhaseTurnView } from './lesson-phase';
-import type { EndIntentVerdict } from './student-intent';
-import type { AnchorProbePlan } from '../learner/anchor-probe';
-import type { TeachingSessionRecord } from './TeachingSessionRepository';
-import type { ArbitratedTeachingKnowledgePointState } from './KnowledgeStateService';
 import { mainAssistantMessages } from './teaching-main-transcript';
-
-type TeachingStateContext = {
-  pendingCheckpoint?: TeachingCheckpoint;
-  checkpointHistory?: Array<Record<string, unknown>>;
-  classroomEventHistory?: Array<Record<string, unknown>>;
-  sessionArtifacts?: Record<string, unknown>;
-  lastCheckpointTurn?: number;
-  lastCheckpointConcept?: string;
-  lessonPhase?: unknown;
-  [key: string]: unknown;
-};
-
-type CheckpointLifecycleContext = {
-  sessionId: string;
-  session: TeachingSessionRecord;
-  options: ProcessStudentMessageOptions;
-  deferredEvidence: Array<{ kind: string; write: () => Promise<unknown> }>;
-  updatedMessages: TeachingSessionMessage[];
-  previousTeachingState: TeachingStateContext;
-  lessonContract: LessonContract;
-  submittedCheckpoint: TeachingCheckpoint | null;
-  turnInput: { controls?: { emitCheckpoint?: boolean } };
-  assistantMessage: TeachingSessionMessage;
-  teachingOutput: TeachingTurnOutput;
-  effectiveTeachingOutput: TeachingTurnOutput;
-  phaseView: LessonPhaseTurnView | null;
-  completionReady: boolean;
-  endIntent: EndIntentVerdict;
-  contractEvaluation: { met: boolean; independentKcs?: string[] };
-  mergedKnowledge: ArbitratedTeachingKnowledgePointState[];
-  checkpointAttempt: {
-    checkpointId?: string;
-    submittedAt?: string;
-    attempts: number;
-    conceptName?: string;
-    conceptKey?: string;
-    answerAlreadyGiven?: true;
-  } | null;
-  anchorTarget: AnchorProbePlan | null;
-  teachingState: TeachingStateContext;
-  [key: string]: unknown;
-};
-
 import { logger } from '../../utils/logger';
-import { } from './KnowledgeStateService';
-import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveUnderstandingReading } from './checkpoint-shared';
+import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveUnderstandingReading, normalizeForKeywordMatch } from './checkpoint-shared';
 import { applyVoidPendingCheckpoint } from './checkpoint-void';
-import { normalizeForKeywordMatch } from './checkpoint-shared';
 import {
   isCheckpointAnswerAlreadyGiven,
   isDuplicateCheckpointQuestion,
@@ -83,12 +29,37 @@ import { recordDegradation } from '../../skills/degradation-telemetry';
 import {
   ensureCheckpointQuestionVisible,
 } from './teaching-turn-preparation';
-import type { TeachingSessionMessage } from './TeachingSessionRepository';
+import type {
+  TeachingTurnCheckpointedCommitState,
+  TeachingTurnCheckpointResolution,
+  TeachingTurnPreparedCommitState,
+} from './teaching-turn-engine.types';
 
-export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void {
-  const { sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, completionReady, visualIntent, boardAttached, boardAttachmentReason, figureGateResult, boardReachesStudent, lastCorrectionNotes, storedBoard, taskChanged, boardLessonPlan, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade, mergedKnowledge, studentNeed, recovered, checkpointAttempt, completionPath, avgTargetProgress, anchorTarget } = ctx;
-  const { boardForTurn } = ctx;
-  const { teachingState } = ctx;
+export function applyCheckpointLifecycle(ctx: TeachingTurnPreparedCommitState): TeachingTurnCheckpointedCommitState {
+  const {
+    sessionId,
+    session,
+    options,
+    deferredEvidence,
+    updatedMessages,
+    previousTeachingState,
+    lessonContract,
+    previousLessonReport,
+    submittedCheckpoint,
+    turnInput,
+    assistantMessage,
+    teachingOutput,
+    effectiveTeachingOutput,
+    phaseView,
+    completionReady,
+    contractEvaluation,
+    endIntent,
+    mergedKnowledge,
+    checkpointAttempt,
+    anchorTarget,
+    boardForTurn,
+    teachingState,
+  } = ctx;
     // 检查点产生：teaching-turn 可选输出 control.checkpoint，按规则落库为 pendingCheckpoint
     const checkpointCandidate = teachingOutput.control.checkpoint;
     // 题面可见性（外部审计 P0-4）：检查点题面只存在 pendingCheckpoint，不写进教师回复时，
@@ -330,7 +301,7 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
       applyCheckpointQuestionVisibility(checkpointCandidate.question);
     }
 
-    let checkpointResolution: { passed: boolean; understanding: number | null; judgedBy: 'code' | 'model-rubric' | 'model-reference' } | undefined;
+    let checkpointResolution: TeachingTurnCheckpointResolution | undefined;
     if (submittedCheckpoint) {
       const rawUnderstanding = teachingOutput.analysis?.understanding;
       // 无读数记 null，不记 0（2026-11-01）：`Number(null ?? 0)` 会把「不可观测」写成「理解度 0」，
@@ -517,5 +488,5 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
         evidenceGapTurns,
       };
     }
-  Object.assign(ctx, { checkpointEmittedThisTurn, checkpointResolution, voidedPendingCheckpoint, pendingBeforeTurn, checkpointCandidate });
+  return Object.assign(ctx, { checkpointEmittedThisTurn, checkpointResolution, voidedPendingCheckpoint, pendingBeforeTurn, checkpointCandidate });
 }

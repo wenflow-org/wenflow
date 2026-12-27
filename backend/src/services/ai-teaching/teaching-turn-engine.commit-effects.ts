@@ -17,38 +17,14 @@ import { enqueueSchemaHypothesisDetection, shouldDetectSchemaHypothesis } from '
 import { memoryTraceService } from '../memory/memory-trace.service';
 import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner/misconception-ledger.service';
 import { resolveCheckpointConceptAttribution, type CheckpointConceptAttribution } from './checkpoint-shared';
-import type { TeachingSessionRecord } from './TeachingSessionRepository';
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
-import type { TeachingPrecheck } from './teaching-precheck.service';
 import { enqueueTurnObservation } from './teaching-observer.service';
-
-interface CommitSideEffectsContext {
-  sessionId: string;
-  session: TeachingSessionRecord;
-  message: string;
-  options: { checkpointId?: string | null };
-  context: { taskMode?: string | null };
-  isResumeContinue: boolean;
-  submittedCheckpoint: {
-    conceptKey?: string | null;
-    conceptName?: string | null;
-    conceptSource?: 'derived' | null;
-  } | null;
-  effectiveLearnerMessage: string;
-  assistantMessage: { content?: string | null } | null | undefined;
-  boardForTurn: { figure?: unknown } | null | undefined;
-  teachingOutput: TeachingTurnOutput;
-  effectiveTeachingOutput: TeachingTurnOutput;
-  schemaHypothesis?: unknown;
-  checkpointCandidate?: unknown;
-  exitTicketGradedThisTurn?: boolean;
-  exitTicketState?: { status?: string; conceptName?: string; judgedBy?: string } | null;
-  /** 本回合 precheck（visuals/context 阶段已得到）；schema-hypothesis 命中时直接复用。 */
-  precheck?: TeachingPrecheck | null;
-}
+import type {
+  TeachingTurnCommitEffectsBaseResult,
+  TeachingTurnCommitEffectsInput,
+} from './teaching-turn-engine.types';
 
 export interface TeachingCommitEffectHookContext {
-  typedCtx: CommitSideEffectsContext;
+  typedCtx: TeachingTurnCommitEffectsInput;
   baseRevision: number;
   baseAiResponse: string;
   /** 本回合唯一概念归属：误解台账与 ktEstimate 共享此归属源（#109）。 */
@@ -66,10 +42,8 @@ export const TEACHING_COMMIT_EFFECT_HOOKS: readonly TeachingCommitEffectHook[] =
     role: 'effect',
     priority: 10,
     failMode: 'open',
-    enabled: ({ typedCtx }) => {
-      const schemaHypothesis = typedCtx.schemaHypothesis as { active: boolean; sinceMessages?: number } | undefined;
-      return shouldDetectSchemaHypothesis(schemaHypothesis, Boolean(typedCtx.checkpointCandidate));
-    },
+    enabled: ({ typedCtx }) =>
+      shouldDetectSchemaHypothesis(typedCtx.schemaHypothesis, Boolean(typedCtx.checkpointCandidate)),
     run: ({ typedCtx }) => {
       enqueueSchemaHypothesisDetection({
         sessionId: typedCtx.sessionId,
@@ -166,10 +140,9 @@ export const TEACHING_COMMIT_EFFECT_HOOKS: readonly TeachingCommitEffectHook[] =
 ];
 
 function buildCommitEffectHookContext(
-  ctx: Record<string, unknown>,
-  baseResult: Record<string, unknown>,
+  typedCtx: TeachingTurnCommitEffectsInput,
+  baseResult: TeachingTurnCommitEffectsBaseResult,
 ): TeachingCommitEffectHookContext {
-  const typedCtx = ctx as unknown as CommitSideEffectsContext;
   const checkpointConceptAttribution: CheckpointConceptAttribution | null = typedCtx.submittedCheckpoint?.conceptKey
     ? {
         conceptName: typedCtx.submittedCheckpoint.conceptName ?? '',
@@ -187,16 +160,16 @@ function buildCommitEffectHookContext(
 
   return {
     typedCtx,
-    baseRevision: baseResult.revision as number,
-    baseAiResponse: baseResult.aiResponse as string,
+    baseRevision: baseResult.revision,
+    baseAiResponse: baseResult.aiResponse,
     checkpointConceptAttribution,
     justPassedExitTicketKey,
   };
 }
 
 export async function runCommitSideEffectsWithHooks(
-  ctx: Record<string, unknown>,
-  baseResult: Record<string, unknown>,
+  ctx: TeachingTurnCommitEffectsInput,
+  baseResult: TeachingTurnCommitEffectsBaseResult,
   hooks: readonly TeachingCommitEffectHook[] = TEACHING_COMMIT_EFFECT_HOOKS,
 ): Promise<{ traces: HookTraceRecord[] }> {
   const hookCtx = buildCommitEffectHookContext(ctx, baseResult);
@@ -212,8 +185,8 @@ export async function runCommitSideEffectsWithHooks(
 }
 
 export async function runCommitSideEffects(
-  ctx: Record<string, unknown>,
-  baseResult: Record<string, unknown>,
+  ctx: TeachingTurnCommitEffectsInput,
+  baseResult: TeachingTurnCommitEffectsBaseResult,
 ): Promise<void> {
   await runCommitSideEffectsWithHooks(ctx, baseResult);
 }

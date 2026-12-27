@@ -17,8 +17,9 @@ jest.mock('../../../utils/logger', () => ({
 }));
 
 import { applyTurnVisualsPipeline } from '../teaching-turn-engine.visuals';
+import type { TeachingTurnVisualsContext } from '../teaching-turn-engine.types';
 
-function makeCtx(context: Record<string, unknown>): Record<string, unknown> {
+function makeCtx(context: Record<string, unknown>): TeachingTurnVisualsContext {
   const now = Date.now();
   const reply = '我们把它放到几条轴上看看。';
   const teachingOutput = { reply, analysis: {}, knowledge: { points: [] }, control: {}, pedagogy: { strategies: [] } };
@@ -43,18 +44,18 @@ function makeCtx(context: Record<string, unknown>): Record<string, unknown> {
     phaseView: null,
     completionReady: false,
     isResumeContinue: false,
-    opportunityForTurn: undefined,
+    opportunityForTurn: null,
     deferWholeStructureFigure: null,
-    visualOpportunity: undefined,
+    visualOpportunity: null,
     nextStageDecision: {},
     turnInput: {},
     deliveredSupplement: null,
     narratedReply: null,
     isFirstTurnOfTask: true,
-    boardViewForTurn: (source: unknown) => source,
+    boardViewForTurn: (source) => source,
     board: null,
     boardForTurn: null,
-  };
+  } as unknown as TeachingTurnVisualsContext;
 }
 
 const BASE_CONTEXT = {

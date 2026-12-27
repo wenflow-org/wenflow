@@ -52,76 +52,15 @@ import {
 } from './teaching-turn-preparation';
 import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { LessonAnchorCriterion } from './lesson-anchor';
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
 import { normalizeKnowledgeRefs } from '../../core/knowledge-canvas';
 import { buildBoardWithheldContext } from './answer-leak-guard';
 import type { BoardAnswerSource } from './board-answer-leak';
-
-type TurnPhaseParamsShape = Parameters<typeof resolveTurnPhaseView>[0];
-type TurnPhaseResolutionShape = ReturnType<typeof resolveTurnPhaseView>;
-type VisualOpportunityShape = ReturnType<typeof buildVisualOpportunity>;
-
-interface BoardPrepContext {
-  sessionId: string;
-  session: TurnPhaseParamsShape['session'];
-  message: string;
-  options: { checkpointJudgement: TurnPhaseParamsShape['checkpointJudgement'] };
-  context: TurnPhaseParamsShape['context'];
-  updatedMessages: TeachingSessionMessage[];
-  previousTeachingState: TurnPhaseParamsShape['previousTeachingState'];
-  sessionArtifacts: unknown;
-  lessonContract: TurnPhaseParamsShape['lessonContract'];
-  previousLessonReport?: unknown;
-  isResumeContinue: boolean;
-  turnInput?: unknown;
-  effectiveInitialKnowledgeState?: unknown;
-  frozenKnowledgeState?: unknown;
-  previousClassroomStage?: unknown;
-  nextStageDecision?: unknown;
-  turnMemoryWarmup?: unknown;
-  supplementPromotion?: unknown;
-  submittedCheckpoint: TurnPhaseParamsShape['submittedCheckpoint'];
-  exitTicketState: TurnPhaseParamsShape['exitTicketState'];
-  boardLessonPlan?: unknown;
-  lessonPhaseEnabled: boolean;
-  predictionReady: Promise<unknown>;
-  precheckPending?: Promise<TeachingPrecheck | null> | null;
-}
-
-interface TurnVisualsContext {
-  sessionId: string;
-  session: TurnPhaseParamsShape['session'];
-  message: string;
-  options?: unknown;
-  context: TurnPhaseParamsShape['context'];
-  updatedMessages: TeachingSessionMessage[];
-  previousTeachingState: TurnPhaseParamsShape['previousTeachingState'];
-  sessionArtifacts: unknown;
-  lessonContract: TurnPhaseParamsShape['lessonContract'];
-  teachingOutput: TeachingTurnOutput;
-  effectiveTeachingOutput: TeachingTurnOutput;
-  assistantMessage: TeachingSessionMessage;
-  boardDesignFailures: number;
-  boardDesignAttempts: number;
-  phaseView: TurnPhaseResolutionShape['phaseView'];
-  completionReady: boolean;
-  isResumeContinue: boolean;
-  opportunityForTurn: VisualOpportunityShape;
-  deferWholeStructureFigure?: unknown;
-  visualOpportunity: VisualOpportunityShape;
-  nextStageDecision: { stage?: unknown };
-  turnInput?: unknown;
-  deliveredSupplement?: unknown;
-  narratedReply?: unknown;
-  isFirstTurnOfTask: boolean;
-  boardViewForTurn: (source: BoardState | null) => BoardState | null;
-  board: BoardState | null;
-  boardForTurn: BoardState | null;
-  /** D2：本轮 evaluation（lessonEvidence/dialogueEvidence 供 typed 板证据 patch；无 → 不 patch）。 */
-  evaluation?: { lessonEvidence?: unknown; dialogueEvidence?: unknown } | null;
-  /** D2：evaluation.teachingTurns（上一回合计数；与设计请求的 turnIndex 同口径）。 */
-  teachingTurns?: number;
-}
+import type {
+  TeachingTurnBoardPrepContext,
+  TeachingTurnBoardPrepOutput,
+  TeachingTurnVisualsContext,
+  TeachingTurnVisualsOutput,
+} from './teaching-turn-engine.types';
 
 /**
  * 进板书准备之前就知道的板书在场性：本任务已有持久板 → 有；还没有 → 未知（本轮可能要现画）。
@@ -136,8 +75,8 @@ export function boardPresenceBeforeTurn(
   return stored && stored.taskId === String(taskId) && stored.figure ? true : undefined;
 }
 
-export async function prepareTurnBoardContext(ctx: Record<string, unknown>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, turnInput, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage, nextStageDecision, turnMemoryWarmup, supplementPromotion, submittedCheckpoint, exitTicketState, boardLessonPlan, lessonPhaseEnabled, predictionReady, precheckPending } = ctx as unknown as BoardPrepContext;
+export async function prepareTurnBoardContext(ctx: TeachingTurnBoardPrepContext): Promise<TeachingTurnBoardPrepOutput> {
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, isResumeContinue, submittedCheckpoint, exitTicketState, lessonPhaseEnabled, predictionReady, precheckPending } = ctx;
   // 共享白板（2026-10-28 接线）：任务级持久板书，不是一次性配图。
   // 首轮先建板、再把「板上真实有什么」送进老师输入；后续轮老师先说、同轮刷新板（方案 A）。
   // 开课消息（analysis.openingMode）是系统欢迎语，不是教学回合：首课首轮时它已经在历史里，
@@ -303,12 +242,31 @@ export async function prepareTurnBoardContext(ctx: Record<string, unknown>): Pro
   boardForTurn = boardViewForTurn(board);
   // 本轮才现画的板：请求判定时板书在场性还不知道，板书定下来后补一次结构门控
   applyBoardPresenceGate(precheck, !!boardForTurn?.figure);
-  Object.assign(ctx, { board, boardDesignFailures, boardDesignAttempts, phaseView, boardForTurn, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, lessonPhaseEnabled, predictionReady, isFirstTurnOfTask, boardViewForTurn, precheck, promptPrecheck, endIntent });
+  const output: TeachingTurnBoardPrepOutput = {
+    board,
+    boardDesignFailures,
+    boardDesignAttempts,
+    phaseView,
+    boardForTurn,
+    storedBoard,
+    taskChanged,
+    previousCheckpointRows,
+    previousTeachingAssistantCount,
+    visualOpportunity,
+    taughtSoFar,
+    isFirstTurnOfTask,
+    boardViewForTurn,
+    precheck,
+    promptPrecheck,
+    endIntent,
+  };
+  Object.assign(ctx, output);
+  return output;
 }
 
-export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, boardDesignFailures, boardDesignAttempts, phaseView, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn, evaluation: evaluationForBoard, teachingTurns: teachingTurnsForBoard } = ctx as unknown as TurnVisualsContext;
-  let { board, boardForTurn } = ctx as unknown as TurnVisualsContext;
+export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext): Promise<TeachingTurnVisualsOutput> {
+  const { sessionId, session, message, context, updatedMessages, previousTeachingState, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, phaseView, completionReady, isResumeContinue, opportunityForTurn, nextStageDecision, isFirstTurnOfTask, boardViewForTurn, evaluation: evaluationForBoard, teachingTurns: teachingTurnsForBoard } = ctx;
+  let { board, boardForTurn } = ctx;
   if (!board && (teachingOutput.figure || teachingOutput.diagram)) {
     logger.info('[AITeaching] 本轮无 boardContext，丢弃模型输出的 figure/diagram', {
       sessionId,
@@ -1055,5 +1013,15 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
       conceal: board.figure?.conceal ?? null,
     };
   }
-  Object.assign(ctx, { board, boardForTurn, assistantMessage, teachingOutput, effectiveTeachingOutput, mergedCorrectionNotes, correctionNotesChanged });
+  const output: TeachingTurnVisualsOutput = {
+    board,
+    boardForTurn,
+    assistantMessage,
+    teachingOutput,
+    effectiveTeachingOutput,
+    mergedCorrectionNotes,
+    correctionNotesChanged,
+  };
+  Object.assign(ctx, output);
+  return output;
 }
