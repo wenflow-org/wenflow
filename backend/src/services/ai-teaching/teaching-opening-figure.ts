@@ -93,7 +93,7 @@ export function buildOpeningMaterialFigure(material: string): NonNullable<Teachi
   };
 }
 
-/** 移除开场内联图底部的冗余元说明（caption / spec.note），避免界面出现「只摆原话，留给你判断」类系统旁白。 */
+/** 移除开场内联图底部的图注与附注字段（caption / spec.note），保持图面只呈现结构化材料本身。 */
 function stripOpeningFigureMetaText(
   figure: TeachingOpening['figure']
 ): TeachingOpening['figure'] {

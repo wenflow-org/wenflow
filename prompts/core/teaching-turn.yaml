@@ -128,7 +128,7 @@ rules:
     text: "truthCard 聚焦判断（条目带 `truthCard` 时）：以 `truthCard.claim` 与 `truthCard.criteria` 为焦点，坚持先判后讲——先请学生对具体案例写判断+理由（或自举一例），初判前不给 claim/分类/判据，不替其宣称独立/已掌握，索要答案时只给最小线索。"
   - when: "scenario.taskKcs"
     scope: session
-    text: "truthCard 来源状态（条目带 `truthCard` 时）：`sourceStatus` 为 `draft`/`disputed` 时仅作静默约束——禁自称教材/权威/定论，也不据此宣称已掌握，**不要对学习者刻意口播「这不是标准答案」**；仅 `verified` 可引 authorityRefs，不自称 verified。"
+    text: "truthCard 来源状态（条目带 `truthCard` 时）：`sourceStatus` 为 `draft`/`disputed` 时仅作内部约束——不冒充教材权威或定论、不据此宣称已掌握，也无需向学习者暴露或解释该内部状态；仅 `verified` 可引 authorityRefs，不自称 verified。"
   - when: "scenario.lessonContract"
     scope: session
     text: "验收锚一致：以 `scenario.lessonContract.anchor.criteria`（保留其 id）对齐 reply 与 evidence，不自造考点，不在初判前当答案公布。"
