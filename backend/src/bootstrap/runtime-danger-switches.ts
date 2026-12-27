@@ -88,7 +88,6 @@ export const BEHAVIOR_SWITCHES: readonly DangerSwitch[] = [
   { name: 'VIRTUAL_PATH_REVIEW_EXPERIMENT', risk: '路径评审走实验分支（仅虚拟学习者生效）' },
   { name: 'TEACHING_VISUAL_ENABLED', risk: '启用课堂配图生成（默认关闭，需额外视觉模型调用）' },
   { name: 'PROMPT_HOT_RELOAD', risk: '提示词文件改动直接热重载入库，绕过发布流程' },
-  { name: 'ENABLE_RETIRED_ACCEPTANCE_EVIDENCE', risk: '重跑已退役的验收证据正则（每轮 44 条，纯开销）' },
 ];
 
 /** 只有显式开启才算（留空 / 0 / false 一律关闭）。 */

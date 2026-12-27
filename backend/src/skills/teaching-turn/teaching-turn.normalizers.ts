@@ -9,7 +9,6 @@ import { normalizeDiagram, normalizeFigureOrLog, normalizeSupplement, normalizeV
 import { scrubAnswerBearingFigure } from './figure-normalizer.primitives';
 import { applyObservableEvidenceGate, detectObservableEvidence } from './observable-evidence';
 import { ALLOWED_HELP_SEEKING_TYPES, ALLOWED_STUDENT_NEEDS, type TeachingHelpSeekingType, type TeachingTurnInput, type TeachingTurnKnowledgePoint, type TeachingTurnOutput } from './types';
-import { evaluateAcceptanceCriteriaEvidence, evaluateCompletionByTaskProfile } from './index';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -188,11 +187,6 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
   const points = Array.isArray(knowledge.points) ? knowledge.points : [];
   const declaredKcs = declaredKcList(input);
   const fallbackStrategies = deriveFallbackStrategies(input);
-  // acceptance-evidence-evaluator（44 条正则）已退役且生产零消费；仅在显式开启
-  // ENABLE_RETIRED_ACCEPTANCE_EVIDENCE=1 时计算观测信号，默认不再每轮空跑 44 条正则。
-  const runRetiredEvaluator = process.env.ENABLE_RETIRED_ACCEPTANCE_EVIDENCE === '1';
-  const acceptanceEvidence = runRetiredEvaluator ? evaluateAcceptanceCriteriaEvidence(input) : null;
-  const taskCompletionEvidence = runRetiredEvaluator ? evaluateCompletionByTaskProfile(input) : null;
   const normalizedStrategies = Array.isArray(pedagogy.strategies)
     ? Array.from(new Set(pedagogy.strategies
         .map((item: unknown) => normalizeAllowedStrategy(item))
@@ -282,26 +276,6 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
     && !observableEvidence.offlineAction
     && observableEvidence.substantiveUserTurn;
 
-  // 观测信号：规则判定（关键词匹配）结果，仅用于与 LLM 判定对比，不参与完成门禁
-  if (acceptanceEvidence && taskCompletionEvidence) {
-    const completionEvidenceSatisfied = acceptanceEvidence.hasCriteria
-      ? acceptanceEvidence.matched
-      : taskCompletionEvidence.matched;
-
-    // 观测：LLM 语义判定与规则判定（关键词匹配）的分歧，用于评估"LLM 判定方案"的收敛质量
-    if (requestedCompletionCandidate && !completionEvidenceSatisfied) {
-      logger.warn('[TeachingTurnAgent] completionCandidate 与规则证据判定分歧（观测信号，不再拦截）', {
-        taskTitle: input.scenario.taskTitle,
-        taskType: input.scenario.taskType,
-        acceptanceCriteria: acceptanceEvidence.acceptanceCriteria,
-        acceptanceMatched: acceptanceEvidence.matched,
-        acceptanceDecision: acceptanceEvidence.decision,
-        taskCompletionMatched: taskCompletionEvidence.matched,
-        taskCompletionReason: taskCompletionEvidence.reason,
-      });
-    }
-  }
-
   // 最近一条用户消息：误解台账的逐字核对窗（confusionPoints 现在与之同源，见 resolveConfusionPoints）
   const lastLearnerMessage = [...(input.messages || [])].reverse().find((message) => message?.role === 'user')?.content || '';
 
@@ -388,22 +362,6 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
       // 结构化「本轮在等学员作答」（2026-12-07）：收束入口 409 只认这个声明 + pendingCheckpoint，
       // 不再扫正文问号。缺省 false（不声明 = 不等待）。
       ...(control.awaitingLearnerResponse === true ? { awaitingLearnerResponse: true } : {}),
-      ...(acceptanceEvidence && taskCompletionEvidence
-        ? {
-            completionCandidateEvidence: acceptanceEvidence.hasCriteria
-              ? acceptanceEvidence
-              : {
-                  hasCriteria: false,
-                  acceptanceCriteria: null,
-                  anchorTokens: [],
-                  matchedTokens: [],
-                  matchedRatio: taskCompletionEvidence.matched ? 1 : 0,
-                  learnerEvidenceExcerpt: taskCompletionEvidence.learnerEvidenceExcerpt,
-                  decision: taskCompletionEvidence.matched ? 'accepted' : 'rejected',
-                  reason: taskCompletionEvidence.reason,
-                },
-          }
-        : {}),
       ...(screenedCheckpoint ? { checkpoint: screenedCheckpoint } : {}),
       ...(normalizeWarmupOutcomes(control.warmupOutcomes) ?? {}),
       ...(normalizeSupplement(control.supplement) ?? {}),

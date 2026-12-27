@@ -4,7 +4,6 @@ import { adaptToRuntimeEnvelope } from '../../core/envelope-adapter';
 import { PromptCallSpec, type PromptCallResult } from '../../composers/types';
 import { logger } from '../../utils/logger';
 import type { AgentDefinition, AgentOutput } from '../../agents/protocol';
-import { evaluateByCriteria, evaluateByProfile } from './acceptance-evidence';
 import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
 import { assessRecentRepetitionFromMessages } from '../../services/ai-teaching/teaching-repetition-guard';
@@ -364,30 +363,6 @@ function buildAnalysisOnlyPayload(input: TeachingTurnInput) {
       '【本次调用为认知判定阶段】只输出 analysis 对象（含 cognitiveLevel/levelScore/understanding/confusionPoints/engagement/emotionalState/loadBand），'
       + '不输出 reply/knowledge/pedagogy/control。所有判定必须基于输入证据，无证据时按规则取默认值。',
   };
-}
-
-export function evaluateAcceptanceCriteriaEvidence(input: TeachingTurnInput) {
-  return evaluateByCriteria({
-    messages: toWireMessages(input.messages),
-    acceptanceCriteria: input.scenario.currentTaskContext?.acceptanceCriteria ?? undefined,
-    mode: 'criteria'
-  });
-}
-
-export function evaluateCompletionByTaskProfile(input: TeachingTurnInput) {
-  return evaluateByProfile({
-    messages: toWireMessages(input.messages),
-    taskType: input.scenario.taskType,
-    knowledgeType: input.scenario.taskProfile?.knowledgeType ?? undefined,
-    cognitiveLevel: input.scenario.taskProfile?.cognitiveLevel ?? undefined,
-    knowledgePoints: input.knowledge.points,
-    taskProfile: input.scenario.taskProfile ? {
-      knowledgeType: input.scenario.taskProfile.knowledgeType || undefined,
-      cognitiveLevel: input.scenario.taskProfile.cognitiveLevel || undefined,
-      coreConcept: input.scenario.taskProfile.coreConcept || undefined
-    } : undefined,
-    mode: 'profile'
-  });
 }
 
 /**
