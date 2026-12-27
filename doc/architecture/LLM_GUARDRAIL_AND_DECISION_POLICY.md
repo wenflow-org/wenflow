@@ -38,7 +38,7 @@
 当某个判断既容易受主模型同轮光环效应干扰、又不适合用关键词正则写死时，按以下四步走：
 
 1. **独立拆出微模型 / 决策模型调用**：通过限制 `max_tokens`（仅输出枚举/短 JSON，如字段描述词 + 离散选项）将分类任务与主教学 Prompt 解耦，控制单次延迟与 Token 成本。
-2. **离线对比实验**：在 `backend/src/scripts/`（或虚拟学习者实验室 / `offline:eval`）先跑小样本对照，对比「微模型 / 决策模型」与「现行正则」的准确率与耗时，禁止未做实验直接替换主链路规则。
+2. **离线对比实验**：在 `backend/src/scripts/`（或虚拟学习者实验室）先跑小样本对照，对比「微模型 / 决策模型」与「现行正则」的准确率与耗时，禁止未做实验直接替换主链路规则。
 3. **显式溯源字段**：照 [student-intent.ts](../../backend/src/services/ai-teaching/student-intent.ts) 模板，返回结构必须携带 `source: 'decision' | 'pattern'`（或 `'micro_model' | 'pattern'`），便于线上观测决策覆盖率与回退比例。
 4. **Strict Fail-Open（仅限非语义层）**：旁路模型超时、限流或解析失败时，绝不阻塞课堂或路径主流程；但**语义判断（抽取/归并/复述/关系/相关度/锚点等）不得回退成关键词或字面相似度规则**——此时代码只让该语义层为空/不做该结论（fail-open），保留上游已有成功结果；纯结构/格式/出处核验可继续由确定性代码承担。要提高召回，应重试、多采样或另起语义复评，而不是规则补语义。
 
@@ -59,7 +59,7 @@
 ### 4.2 决策适配器（Strict Fail-Open）
 - **论证课判别**：[teaching-argument-task.ts](../../backend/src/services/ai-teaching/teaching-argument-task.ts) 提供 `resolveArgumentClassificationTask`（环境变量开关 `TEACHING_ARGUMENT_TASK_DECISION=1`，Strict Fail-Open 退回 `isArgumentClassificationTask`，返回带 `source: 'decision' | 'pattern'`）。
 - **分诊第二轴**：[response-triage.ts](../../backend/src/services/learning/response-triage.ts) 提供 `resolveSupportNeedWithDecision`（环境变量开关 `RESPONSE_TRIAGE_DECISION=1`，Strict Fail-Open 退回结构化字段）。
-- **灰度策略**：上述决策适配器默认关闭，经虚拟学习者实验室 / `offline:eval` 对照实验验证后按需放量；`teaching-turn.normalizers.ts` 中的历史正则评估器亦默认关闭（仅 `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE=1` 时启用）。
+- **灰度策略**：上述决策适配器默认关闭，经虚拟学习者实验室对照实验验证后按需放量。
 
 ---
 

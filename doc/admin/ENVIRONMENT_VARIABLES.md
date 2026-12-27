@@ -65,7 +65,7 @@
 | 变量 | 读取点 |
 | --- | --- |
 | `CORE_FILES_DIR` | backend/src/services/prompt-lab/core-file-loader.ts |
-| `ORCHESTRATION_DIR` | backend/tools/experiments/verify-orchestration-edit-side.ts<br>backend/tools/experiments/verify-orchestration-http.ts<br>backend/src/services/field-routing/orchestration-file.ts |
+| `ORCHESTRATION_DIR` | backend/src/services/field-routing/orchestration-file.ts |
 | `PROMPTS_DIR` | backend/src/composers/prompt-files/loader.ts |
 | `SAFE_HTTP_DNS_CACHE` | backend/src/utils/safe-http.ts |
 | `SKILLS_FILE` | backend/src/services/skill-registry/skills-file.ts |
@@ -86,7 +86,6 @@
 | `PAYLOAD_PREFIX_TAKE`（仅脚本） | backend/src/scripts/check-payload-prefix-stability.ts |
 | `PROMPT_DEBUG_ENVELOPE` | backend/src/routes/ai-teaching.routes.helpers.ts |
 | `PROMPT_HOT_RELOAD` | backend/src/services/prompt-hot-reload.service.ts |
-| `PROMPT_OVERRIDE`（待复查） | backend/tools/experiments/probe-goal-chip-vs-confirm.ts |
 | `TEACHING_ARGUMENT_TASK_DECISION`（待复查） | backend/src/services/ai-teaching/teaching-argument-task.ts |
 | `TEACHING_CONTEXT_COMPACTION_BLOCK_SIZE` | backend/src/services/ai-teaching/TeachingContextCompressionService.ts |
 | `TEACHING_CONTEXT_COMPRESSION_RATIO` | backend/src/services/ai-teaching/TeachingContextCompressionService.ts |
@@ -114,7 +113,6 @@
 | --- | --- |
 | `APP_TIMEZONE` | backend/src/services/time/day-boundary.ts |
 | `DEADLINE_PACE_TICK_MS` | backend/src/services/learner/deadline-pace-scheduler.ts |
-| `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE` | backend/src/skills/teaching-turn/teaching-turn.normalizers.ts |
 | `GOAL_CONVERSATION_MAX_PER_HOUR` | backend/src/routes/goal-conversation.ts |
 | `PATH_AGENT_REQUEST_TIMEOUT_MS` | backend/src/services/agentRequestTimeout.service.ts |
 | `PATH_EVAL_BYPASS_GATES`（待复查） | backend/src/skills/path-planning/index.ts |
@@ -125,9 +123,6 @@
 | `STAGE_MATERIAL_QUOTA_RERANK` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `STAGE_MATERIAL_SEMANTIC_ORDER` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `STAGE_MATERIAL_ZERO_REF_SUPPLEMENT` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
-| `TRIAGE_CASE_DIR`（仅脚本） | backend/tools/experiments/eval-systemone.ts --eval=triage-v2 |
-| `TRIAGE_RETRIES`（仅脚本） | backend/tools/experiments/eval-systemone.ts --eval=triage-v2 |
-| `USE_COMPILED_PROMPT`（待复查） | backend/tools/experiments/probe-confirm-intent.ts |
 | `WENFLOW_ALLOW_MULTI_INSTANCE`（待复查） | backend/src/utils/instance-lock.ts<br>backend/src/modules/virtual-lab/autopilot.service.ts |
 | `WENFLOW_PROMPT_SUPPLEMENT` | backend/src/services/prompt-composer/index.ts |
 | `WENFLOW_TWO_STAGE_TEACHING`（待复查） | backend/src/skills/teaching-turn/index.ts |
@@ -156,7 +151,6 @@
 | `BOARD_DESIGN_DISABLED` | backend/src/services/ai-teaching/teaching-turn-engine.visuals.ts |
 | `BOARD_DESIGNER_MODEL` | backend/src/services/ai-teaching/teaching-board-design.service.ts |
 | `BOARD_VISUAL_CANVAS_TIMEOUT_MS` | backend/src/services/ai-teaching/visual-canvas-timeout.ts |
-| `DASHSCOPE_API_KEY`（仅脚本） | backend/src/scripts/eval-goal-material/answerability.ts<br>backend/src/scripts/eval-goal-material/gate.ts |
 | `LLM_GENERATE_MAX_PER_HOUR` | backend/src/routes/learning.helpers.ts |
 | `LLM_PROVIDERS_CONFIG` | backend/src/config/models.config.ts |
 | `LLM_STREAM_IDLE_TIMEOUT_MS` | backend/src/gateway/api-gateway/executor.ts |
@@ -167,17 +161,8 @@
 | `PRISMA_TX_MAX_RETRIES` | backend/src/utils/with-transaction.ts |
 | `PRISMA_TX_MAX_WAIT_MS` | backend/src/utils/with-transaction.ts |
 | `PRISMA_TX_TIMEOUT_MS` | backend/src/utils/with-transaction.ts |
-| `QWEN_RERANK_MODEL`（仅脚本） | backend/src/scripts/eval-goal-material/answerability.ts |
-| `QWEN_RERANK_URL`（仅脚本） | backend/src/scripts/eval-goal-material/answerability.ts |
 | `RPM_QUEUE_WAIT_MS` | backend/src/gateway/api-gateway/index.ts |
 | `SERVER_REQUEST_TIMEOUT_MS` | backend/src/config/server-timeouts.ts |
-| `SYSTEMONE_API_KEY`（仅脚本） | backend/tools/experiments/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/tools/experiments/eval-systemone.ts --eval=cognition |
-| `SYSTEMONE_AUTH_STYLE`（仅脚本） | backend/tools/experiments/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/tools/experiments/eval-systemone.ts --eval=triage-v2 |
-| `SYSTEMONE_BASE_URL`（仅脚本） | backend/tools/experiments/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/tools/experiments/eval-systemone.ts --eval=cognition |
-| `SYSTEMONE_MODEL`（仅脚本） | backend/tools/experiments/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/tools/experiments/eval-systemone.ts --eval=cognition |
-| `SYSTEMONE_TAG`（仅脚本） | backend/tools/experiments/eval-decision.ts --eval=wholeflow |
-| `TRIGGER_POLL_TIMEOUT_MS`（仅脚本） | backend/tools/experiments/trigger-path-generation.ts |
-| `TRIGGER_USER_ID`（仅脚本） | backend/tools/experiments/trigger-path-generation.ts |
 
 ## 8. 虚拟学习者
 
