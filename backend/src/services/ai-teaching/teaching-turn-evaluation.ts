@@ -292,7 +292,14 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   // 2026-12-18：删除 oralMasteryClaim 对 dialogueEvidence 的一票否决。它来自 precheck 的语义分类；
   // 真实课堂里一句 32 字实质总结被标成“掌握宣称”，整轮 evidence 被丢掉（kc-2a 0.78 → 误判缺 KC）。
   // 口头掌握仍由 turn-move.lockMasteryPromotion 锁“掌握状态晋升”，不再用第二个语义判断吞课堂证据。
-  if (isDialogueLesson && substantiveStudentTurn && !evidenceV2) {
+  // 2026-12-27 审计修复（先修支线锁死独立证据）：
+  // 1) patch（先修微补）与 park（入停车区）支线回合属于前置补课/插曲，不得往主线 KC 记入 dialogueEvidence，
+  //    否则会在支线里提前消耗掉该 KC 的首答计数（attemptsForKc=1 + hinted=true），导致学生回到主线
+  //    真正独立答对时被 attempts<=1 永久判为 independent=false；
+  // 2) 若某 KC 此前只有 hinted 态记录（从未有过无提示通过），随后学生在新追问中无提示通过且通过
+  //    depthCheck 边界/反例验证，允许其按本次无提示深度验证计入独立首答（priorUnaidedAttempts=0）。
+  const inSideBranch = branchDecision.branch === 'patch' || branchDecision.branch === 'park';
+  if (isDialogueLesson && substantiveStudentTurn && !evidenceV2 && !inSideBranch) {
     const rawConceptMastery = teachingOutput.analysis?.ktEstimate?.conceptMastery;
     const conceptMastery = Array.isArray(rawConceptMastery) ? rawConceptMastery : [];
     const nowIso = new Date().toISOString();
@@ -320,7 +327,12 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
         const answerRevealed = rawIndependence === 'answer_revealed';
         const hinted = rawIndependence === 'hinted' || answerRevealed;
         const kcKey = kcName.trim().toLowerCase();
-        const priorAttempts = dialogueEvidence.filter((existing) => existing.kcName.trim().toLowerCase() === kcKey).length;
+        const priorForKc = dialogueEvidence.filter((existing) => existing.kcName.trim().toLowerCase() === kcKey);
+        const priorUnaidedCount = priorForKc.filter((existing) => existing.hinted !== true && existing.answerRevealed !== true).length;
+        // 仅当本次为无提示 + 通过深度边界验证、且此前从未有过无提示记录（先前仅受提示/补课影响）时，不继承旧提示轮次
+        const priorAttempts = (!hinted && depthChecked && priorUnaidedCount === 0)
+          ? 0
+          : priorForKc.length;
         dialogueEvidence.push({
           kcId: typeof item.kcId === 'string' && item.kcId.trim() ? item.kcId.trim() : null,
           kcName,

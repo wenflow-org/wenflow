@@ -102,15 +102,25 @@ function withPackFusionMeta(
   };
 }
 
+/** 剥离系统写入的固定先修标签外壳，只保留真正有信息量的缺口概念用于 RAG 召回。 */
+function stripGapBoilerplate(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^先修缺口(?:（[^）]*）|\([^)]*\))?[：:\s]*/g, '')
+    .replace(/^先修[：:\s]*/g, '')
+    .replace(/（本课补课额度已用完）|\(本课补课额度已用完\)/g, '')
+    .trim();
+}
+
 /** 从上一阶段学习信号提炼缺口补课查询词（供方向包补缺路 RAG 与章节语义排序）。 */
 export function buildGapRemediationQuery(outcome?: StageMaterialPreviousOutcome | null): string {
   if (!outcome || typeof outcome !== 'object') return '';
   const terms: string[] = [];
   const seen = new Set<string>();
-  const push = (list?: string[]) => {
+  const push = (list?: string[], cleanPrefix = false) => {
     if (!Array.isArray(list)) return;
     for (const raw of list) {
-      const value = String(raw || '').trim();
+      const value = cleanPrefix ? stripGapBoilerplate(raw) : String(raw || '').trim();
       if (!value || seen.has(value)) continue;
       seen.add(value);
       terms.push(value);
@@ -118,7 +128,7 @@ export function buildGapRemediationQuery(outcome?: StageMaterialPreviousOutcome 
     }
   };
   // 优先级：硬先修缺口 / 契约与终检缺口 > 挣扎与薄弱概念 > 仍未掌握项
-  push(outcome.prerequisitePatches);
+  push(outcome.prerequisitePatches, true);
   push(outcome.prerequisiteGaps);
   push(outcome.exitTicketGaps);
   push(outcome.contractGaps);
@@ -226,43 +236,54 @@ export async function resolveStageMaterialsForMilestone(
       }
     }
 
-    // 合并全部 C 端个人资料（中途新挂优先于历史，总保留 ≤3 份保底槽位）
-    const allLearnerCandidatePacks: unknown[] = [];
+    // 合并全部 C 端个人资料（2026-12-27 审计修复：中途显式追加的 pathExtraMaterialIds 享有必入下一阶段的
+    // 硬保底槽位，不被历史初始资料的相关性排序淘汰；非方向包路径个人资料槽位上限放宽至 NON_TOPIC_EXTRA_STAGE_CAP=5）
+    const extraIdSet = new Set(extraIds);
+    const guaranteedMidPathPacks: unknown[] = [];
+    const remainingInitialLearnerPacks: unknown[] = [];
     const learnerSeen = new Set<string>();
     for (const item of [...newlyPackedLearnerItems, ...existingLearnerPacks]) {
       const id = materialIdOf(item);
       if (id && learnerSeen.has(id)) continue;
       if (id) learnerSeen.add(id);
-      allLearnerCandidatePacks.push(item);
+      if (id && extraIdSet.has(id)) guaranteedMidPathPacks.push(item);
+      else remainingInitialLearnerPacks.push(item);
     }
 
-    // 若个人资料超过保底槽位（3 份），按当前阶段+缺口相关性优选 Top-3
-    let protectedLearnerPacks = allLearnerCandidatePacks;
-    if (allLearnerCandidatePacks.length > MAX_PROTECTED_LEARNER_EXTRA_SLOTS && cleanUserId) {
-      const candidateRecords = allLearnerCandidatePacks
+    const learnerSlotBudget = stageTopicPackId ? MAX_PROTECTED_LEARNER_EXTRA_SLOTS : NON_TOPIC_EXTRA_STAGE_CAP;
+    const pinnedMidPath = guaranteedMidPathPacks.slice(0, learnerSlotBudget);
+    const remainingSlots = Math.max(0, learnerSlotBudget - pinnedMidPath.length);
+    let selectedInitialLearner = remainingInitialLearnerPacks;
+    if (remainingSlots === 0) {
+      selectedInitialLearner = [];
+    } else if (remainingInitialLearnerPacks.length > remainingSlots && cleanUserId) {
+      const candidateRecords = remainingInitialLearnerPacks
         .map((item) => {
           const id = materialIdOf(item);
           return id ? readRecord(cleanUserId, id) : null;
         })
         .filter((record): record is MaterialRecord => Boolean(record));
-      if (candidateRecords.length > MAX_PROTECTED_LEARNER_EXTRA_SLOTS) {
+      if (candidateRecords.length > remainingSlots) {
         try {
           const rankedLearner = await rankMaterialsForQuery({
             records: candidateRecords,
             query: combinedQuery || stageQuery,
-            topK: MAX_PROTECTED_LEARNER_EXTRA_SLOTS,
+            topK: remainingSlots,
             rerank: true,
           });
-          protectedLearnerPacks = rankedLearner
+          selectedInitialLearner = rankedLearner
             .map((hit) => existingById.get(hit.record.id))
             .filter(Boolean);
         } catch {
-          protectedLearnerPacks = allLearnerCandidatePacks.slice(0, MAX_PROTECTED_LEARNER_EXTRA_SLOTS);
+          selectedInitialLearner = remainingInitialLearnerPacks.slice(0, remainingSlots);
         }
       } else {
-        protectedLearnerPacks = allLearnerCandidatePacks.slice(0, MAX_PROTECTED_LEARNER_EXTRA_SLOTS);
+        selectedInitialLearner = remainingInitialLearnerPacks.slice(0, remainingSlots);
       }
+    } else if (remainingInitialLearnerPacks.length > remainingSlots) {
+      selectedInitialLearner = remainingInitialLearnerPacks.slice(0, remainingSlots);
     }
+    const protectedLearnerPacks = [...pinnedMidPath, ...selectedInitialLearner];
 
     // 轨 B：方向包双路动态 RAG（主目标路 + 上阶段缺口补课路）
     const selectedTopicPacks: unknown[] = [];

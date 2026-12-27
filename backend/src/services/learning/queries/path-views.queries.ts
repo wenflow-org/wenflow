@@ -51,8 +51,14 @@ import {
   resolvePersistedNormalizedInput,
   resolveTaskConcept,
 } from '../learning.helpers';
-import { extractPromptMaterials, extractTopicPackId, PATH_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
-import { readRecord } from '../../materials/material-store';
+import {
+  buildLightweightExtraTeachingMaterial,
+  extractPathExtraMaterialIds,
+  extractPromptMaterials,
+  extractTopicPackId,
+  PATH_MATERIAL_LIMITS,
+} from '../../materials/material-prompt-projection';
+import { readMaterial, readRecord } from '../../materials/material-store';
 import { resolvePathKcStatus } from '../path-kc-status';
 import type { PathSceneFraming, PathStageTraceItem } from '../learning.types';
 
@@ -253,8 +259,39 @@ export async function getLearningPath(pathId: string) {
 
     // 「预计投入」以任务分钟汇总为准（LLM 骨架期粗估仅作内部参考，见 normalizePathHoursFromTasks 说明）
     const normalized = normalizePathHoursFromTasks(pathWithActualMinutes);
+    const baseMaterials = extractPromptMaterials(pathMaterialsNormalizedInput, PATH_MATERIAL_LIMITS);
+    // 2026-12-27 审计修复：GET /paths/:id 与 GET /paths/:id/materials 统一读口径，
+    // 把中途挂载的 aiPromptTemplate.extraMaterials 并入路径详情 materials（不破坏无追加路径的 null/数组形态）。
+    const extraMaterialIds = extractPathExtraMaterialIds(pathTemplate);
+    const mergedMaterials = (() => {
+      if (extraMaterialIds.length === 0) return baseMaterials;
+      const extraSet = new Set(extraMaterialIds);
+      const existing = (baseMaterials || []).map((item) => (
+        item.materialId && extraSet.has(item.materialId)
+          ? { ...item, materialRole: 'learner_extra' as const, addedMidPath: true }
+          : item
+      ));
+      const existingIds = new Set(
+        existing
+          .map((item) => (typeof item.materialId === 'string' ? item.materialId.trim() : ''))
+          .filter(Boolean)
+      );
+      const midPathAppended: Array<NonNullable<typeof baseMaterials>[number] & { addedMidPath?: boolean }> = [];
+      for (const id of extraMaterialIds) {
+        if (existingIds.has(id)) continue;
+        const loaded = readMaterial(path.userId, id);
+        if (!loaded || loaded.record.origin === 'web' || loaded.record.archivedAt) continue;
+        const projected = buildLightweightExtraTeachingMaterial(loaded.record, loaded.markdown, PATH_MATERIAL_LIMITS);
+        if (projected) {
+          midPathAppended.push({ ...projected, addedMidPath: true });
+          existingIds.add(id);
+        }
+      }
+      const combined = [...midPathAppended, ...existing];
+      return combined.length > 0 ? combined : baseMaterials;
+    })();
     const materials = attachMaterialChapterHeadings(
-      extractPromptMaterials(pathMaterialsNormalizedInput, PATH_MATERIAL_LIMITS),
+      mergedMaterials,
       path.userId,
       extractTopicPackId(pathMaterialsNormalizedInput)
     );

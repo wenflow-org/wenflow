@@ -34,6 +34,7 @@ import {
   resolveStageMaterialsForMilestone,
 } from '../stage-materials-resolver';
 import { resolvePathMaterialsForTeaching } from '../../ai-teaching/teaching-context-materials';
+import { deriveReplanSignal } from '../../learner/LearnerSnapshotService';
 import * as docRetrieval from '../material-doc-retrieval.service';
 import * as semanticOrder from '../material-semantic-order';
 
@@ -275,36 +276,64 @@ describe('方向包 × C 端额外资料 × 渐进式 Path 统一融合', () => 
     expect(semanticRankedStage3[0].sections.slice(0, 3).map((s) => s.id)).toEqual(['s-1', 's-5', 's-20']);
   });
 
-  it('非专题渐进式路径中途追加 C 端资料 → Stage 2 与课堂上下文均可立即读取', async () => {
+  it('非专题渐进式路径中途追加 C 端资料 → Stage 2 与课堂上下文均可立即读取（3 份初始 + 2 份中途追加不被淘汰）', async () => {
+    jest.spyOn(semanticOrder, 'buildSectionSemanticOrder').mockResolvedValue(null);
     const userId = 'u_non_topic_mid';
-    const extraRec = makeRecord({ id: makeUuid(401), userId, name: '我的期中错题本.md' });
-    writeMaterial(extraRec, '# 函数单调性错题\n\n复合函数同增异减判断时漏了定义域约束。');
+    const initialRecs = [1, 2, 3].map((i) => {
+      const rec = makeRecord({ id: makeUuid(410 + i), userId, name: `初始参考资料-${i}.md` });
+      writeMaterial(rec, `# 初始章节 ${i}\n\n这是第 ${i} 份初始资料的常规背景正文内容。`);
+      return rec;
+    });
+    const extraRec1 = makeRecord({ id: makeUuid(401), userId, name: '我的一周真实日程与专注力记录.md' });
+    writeMaterial(extraRec1, '# 一周日程记录\n\n周二下午连续被消息打断 6 次，无法进入深度工作。');
+    const extraRec2 = makeRecord({ id: makeUuid(402), userId, name: '我的期中错题本.md' });
+    writeMaterial(extraRec2, '# 函数单调性错题\n\n复合函数同增异减判断时漏了定义域约束。');
+
+    // 即使相关性排序故意把 3 份初始资料排在前面，中途显式追加的新资料仍必须保底进入紧接的 Stage 2
+    jest.spyOn(docRetrieval, 'rankMaterialsForQuery').mockImplementation(async ({ records, topK }) =>
+      records.slice(0, topK ?? 3).map((record) => ({
+        record,
+        score: 0.9,
+        lexicalScore: 0.9,
+        semanticScore: null,
+        rerankScore: null,
+        topChunkTitle: null,
+      }))
+    );
 
     const template = {
-      normalizedInput: { resources: { materials: [] } },
+      normalizedInput: {
+        resources: {
+          materials: initialRecs.map((rec) =>
+            buildPackFromMaterial(rec, `# 初始章节\n\n${rec.name} 常规背景正文内容。`)
+          ),
+        },
+      },
       extraMaterials: {
-        materialIds: [extraRec.id],
+        materialIds: [extraRec1.id, extraRec2.id],
         updatedAt: new Date().toISOString(),
       },
     };
-    expect(extractPathExtraMaterialIds(template)).toEqual([extraRec.id]);
+    expect(extractPathExtraMaterialIds(template)).toEqual([extraRec1.id, extraRec2.id]);
 
-    // 1) Stage 2 渐进设计可读到中途追加资料
+    // 1) Stage 2 渐进设计：2 份中途新挂资料保底置顶，且 3 份初始资料一并保留（非方向包放宽至 5 槽）
     const stageMaterials = await resolveStageMaterialsForMilestone({
       normalizedInput: template.normalizedInput,
-      milestone: { id: 'ms-2', stageNumber: 2, title: '复合函数单调性纠错', goal: '补齐定义域约束判断' },
-      stageCount: 2,
+      milestone: { id: 'ms-2', stageNumber: 2, title: '时间块防打断实战', goal: '建立抗打断工作流' },
+      stageCount: 4,
       userId,
       pathExtraMaterialIds: extractPathExtraMaterialIds(template),
     });
-    expect(stageMaterials).toHaveLength(1);
-    expect(stageMaterials![0].materialId).toBe(extraRec.id);
+    expect(stageMaterials).toHaveLength(5);
+    expect(stageMaterials![0].materialId).toBe(extraRec1.id);
     expect(stageMaterials![0].materialRole).toBe('learner_extra');
+    expect(stageMaterials![1].materialId).toBe(extraRec2.id);
+    expect(stageMaterials![1].materialRole).toBe('learner_extra');
 
     // 2) 课堂上下文也可立即读到该中途追加资料
     const teachingMaterials = resolvePathMaterialsForTeaching(JSON.stringify(template), userId);
     expect(teachingMaterials).not.toBeNull();
-    expect(teachingMaterials![0].materialId).toBe(extraRec.id);
+    expect(teachingMaterials![0].materialId).toBe(extraRec1.id);
     expect(teachingMaterials![0].materialRole).toBe('learner_extra');
   });
 
@@ -333,13 +362,50 @@ describe('方向包 × C 端额外资料 × 渐进式 Path 统一融合', () => 
     expect(historicalContent?.markdown).toContain('历史阶段 1 曾引用本节内容');
   });
 
-  it('buildGapRemediationQuery：按优先级提炼缺口词并去重', () => {
+  it('buildGapRemediationQuery：剥离固定先修外壳与空泛标签，只保留真实概念词并去重', () => {
     const q = buildGapRemediationQuery({
-      prerequisitePatches: ['先修缺口：账号角色继承模型'],
+      prerequisitePatches: [
+        '先修缺口（本课补课额度已用完）',
+        '先修：“一手来源”和“转述来源”有什么区别',
+        '先修缺口：账号角色继承模型',
+      ],
       prerequisiteGaps: ['权限范围判定'],
       contractGaps: ['权限范围判定', 'SLA 分级时限'],
       stillLearning: ['工单升级模板'],
     });
-    expect(q).toBe('先修缺口：账号角色继承模型；权限范围判定；SLA 分级时限；工单升级模板');
+    expect(q).toBe('“一手来源”和“转述来源”有什么区别；账号角色继承模型；权限范围判定；SLA 分级时限；工单升级模板');
+    expect(buildGapRemediationQuery({ prerequisitePatches: ['先修缺口（本课补课额度已用完）'] })).toBe('');
+  });
+
+  it('2026-12-27 审计修复：渐进式路径仅完成 Stage 1（2/2 任务但 1/6 里程碑）不误报 path_completed，且不吞掉 fatigue_high 降速建议', () => {
+    const signal = deriveReplanSignal({
+      dynamicState: {
+        metrics: { lss: 4, ktl: 5, lf: 9.2, lsb: -4 },
+        fatigueRisk: 'high',
+        recentTrend: 'steady',
+        recommendedPacing: 'slow_down',
+        recommendedInteraction: { hintTiming: 'early', encouragement: 'high', challenge: 'low' },
+      } as never,
+      learningControlState: { paceMode: 'recover' } as never,
+      knowledgeMemory: {
+        globalSignals: { fragileConcepts: [], strugglingConcepts: [], severeStrugglingConcepts: [] },
+        globalBackground: { blockedFoundations: [] },
+        currentPath: {
+          learningPathId: 'lp_prog_1',
+          pathTitle: 'AI 思维方向包',
+          progress: {
+            totalMilestones: 6,
+            completedMilestones: 1,
+            totalTasks: 2,
+            completedTasks: 2,
+          },
+          prerequisiteGaps: [],
+        },
+      } as never,
+    });
+    expect(signal.reasonCodes).not.toContain('path_completed');
+    expect(signal.reasonCodes).toContain('fatigue_high');
+    expect(signal.recommendation).toBe('slow_down');
+    expect(signal.shouldSuggest).toBe(true);
   });
 });
