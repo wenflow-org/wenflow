@@ -6,17 +6,9 @@
 import { nextTick, ref, watch, type Ref } from 'vue';
 import { toast } from '@/utils/toast';
 import {
-  aiTeachingAPI,
-  type Checkpoint,
-  type CheckpointOption,
-  type CheckpointSubmitPayload,
-  type CheckpointSubmitResult,
-  type LessonContract,
-  type LessonReport,
-  type ExitTicket,
-  type LessonPhaseSummary,
-  type MessageResult,
-  type StudentBoardPayload,
+  aiTeachingAPI, type Checkpoint, type CheckpointOption, type CheckpointSubmitPayload,
+  type CheckpointSubmitResult, type LessonContract, type LessonReport, type ExitTicket,
+  type LessonPhaseSummary, type MessageResult, type StudentBoardPayload,
 } from '@/api/aiTeaching';
 import { extractApiError } from '@/utils/apiError';
 import { isCheckpointAlreadyHandled } from '@/utils/checkpoint';
@@ -29,24 +21,12 @@ function createCheckpointKey(checkpointId: string): string {
   return `cp-${checkpointId}:${uuid}`;
 }
 
-/**
- * 讲解的落点（2026-11-02 用户定调：讲解是教学正文，归对话区）。
- *
- * 此前讲解用 delta 逐段填进**小测卡**（checkpointFeedback），答对后再整段归档进聊天流——
- * 同一段文字先在卡里播一遍、收起后又完整出现一遍；而卡片操作行里的「导师正在讲解…」读起来
- * 像"讲解会留在这个面板"。现在：卡片只报判定（短暂显示后收起），讲解直接由页面在对话区
- * 建一条流式导师气泡（与正常发送路径同一套机制），无 delta 的非流式回退也走 settle 落全文。
- */
 export interface ExplanationSink {
   append(delta: string): void;
-  /** 收尾：以整段正文补齐/落定（流式被截断、或根本没走流式时都靠它） */
   settle(fullText: string): void;
 }
 
-export type CheckpointState = Omit<Checkpoint, 'type' | 'title'> & {
-  type?: Checkpoint['type'] | string;
-  title?: string;
-};
+export type CheckpointState = Omit<Checkpoint, 'type' | 'title'> & { type?: Checkpoint['type'] | string; title?: string };
 
 export function useCheckpointFlow(
   session: Ref<{ sessionId: string; revision: number } | null>,

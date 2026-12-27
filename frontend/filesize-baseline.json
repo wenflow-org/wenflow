@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26",
+  "generatedAt": "2026-12-27",
   "budget": 500,
   "note": "frontend/src 非测试 .vue/.ts/.css 超过 500 行文件冻结表；只许下降，--update 仅允许收缩。",
   "files": {
@@ -69,7 +69,7 @@
     "src/views/admin/statusText.ts": 914,
     "src/views/admin/TeachingSessions.vue": 1383,
     "src/views/admin/TokenCost.vue": 1326,
-    "src/views/admin/TopicPacks.vue": 2200,
+    "src/views/admin/TopicPacks.vue": 2108,
     "src/views/admin/Users.vue": 1107,
     "src/views/admin/VirtualLearnerCards.vue": 1455,
     "src/views/admin/VirtualLearners.vue": 1441,
@@ -89,8 +89,8 @@
     "src/views/learner/V2Dashboard.vue": 1830,
     "src/views/learner/V2KnowledgeMap.vue": 505,
     "src/views/learner/V2LearningHistory.vue": 1079,
-    "src/views/learner/V2LearningPaths.vue": 1152,
-    "src/views/learner/V2LearningState.vue": 2839,
+    "src/views/learner/V2LearningPaths.vue": 1147,
+    "src/views/learner/V2LearningState.vue": 1826,
     "src/views/learner/V2Library.vue": 1154,
     "src/views/learner/V2Nav.vue": 631,
     "src/views/learner/V2NotifCenter.vue": 1033,
