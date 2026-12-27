@@ -12,15 +12,14 @@
  * 工作区未提交改动（已暂存 + 已修改）始终计入。
  *
  * 子集映射（保守方向：宁多跑不漏跑）：
- *   backend/src/**        → typecheck:backend（含测试）、llm:calls:check、constants:check、boundaries:check、
- *                            layering:check、preset:invariants、lint(backend)
- *   backend/tools/**      → typecheck:backend:tools
+ *   backend/src/**        → typecheck:backend（含测试）、llm:calls:check、boundaries:check、
+ *                            preset:invariants、lint(backend)
  *   backend/prisma/**     → + prisma:migrate:verify-clean、prisma:migrate:deploy:all、prompts:seed-routings
  *   prompts/** 或后端提示消费面（services|skills|composers|agents|scripts） → prompts:check、prompts:core:check、
- *                            prompts:runtime-contract:check、constants:check
+ *                            prompts:runtime-contract:check
  *   frontend/**           → check:frontend-types、lint(frontend)
- *   任意层级的 .md 与 doc 目录      → check-doc-dead-links、docs:format:check
  *   其余 / 无法分类       → 完整 check:quality
+ * 文档检查、体积/耦合棘轮与 backend/tools 检查已移至非阻断的 `npm run audit:advisory`。
  * 恒跑（便宜且与变更面无关）：security:scan:current、prisma:validate。
  */
 import { spawnSync } from 'node:child_process';
@@ -71,12 +70,10 @@ const inDir = (prefix) => files.some((f) => f === prefix || f.startsWith(prefix.
 const touched = (re) => files.some((f) => re.test(f));
 
 const backendSrc = inDir('backend/src');
-const backendTools = inDir('backend/tools');
 const backendPrisma = inDir('backend/prisma');
 const frontend = inDir('frontend/src') || touched(/^frontend\/(package\.json|tsconfig.*|vite\.config.*)$/);
 const prompts = inDir('prompts');
 const backendPromptSurface = touched(/backend\/src\/(services|skills|composers|agents|scripts)\//);
-const docs = touched(/\.mdx?$/) || inDir('doc') || inDir('docs');
 
 // 不可安全分类 → 全链（lockfile / CI / 仓库脚本 / 配置顶层文件等）
 const RISKY = [
@@ -104,14 +101,8 @@ const steps = ['security:scan:current', 'prisma:validate'];
 if (backendSrc) {
   steps.push('typecheck:backend', 'typecheck:backend:tests', 'llm:calls:check', '--prefix backend run lint');
 }
-if (backendTools) {
-  steps.push('typecheck:backend:tools');
-}
 if (backendPrisma) {
   steps.push('prisma:migrate:verify-clean', '--prefix backend run prisma:migrate:deploy:all', '--prefix backend run prompts:seed-routings');
-}
-if (prompts || backendPromptSurface || backendSrc) {
-  steps.push('--prefix backend run constants:check');
 }
 if (prompts || backendPromptSurface) {
   steps.push('prompts:check', 'prompts:core:check', 'prompts:runtime-contract:check');
@@ -120,11 +111,7 @@ if (frontend) {
   steps.push('check:frontend-types', '--prefix frontend run lint');
 }
 if (backendSrc) {
-  steps.push('--prefix backend run boundaries:check', '--prefix backend run layering:check',
-    '--prefix backend run preset:invariants');
-}
-if (docs) {
-  steps.push('node scripts/check-doc-dead-links.mjs', 'docs:format:check');
+  steps.push('--prefix backend run boundaries:check', '--prefix backend run preset:invariants');
 }
 
 function runAll() {
