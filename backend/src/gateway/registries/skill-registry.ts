@@ -9,8 +9,6 @@ import type { SkillHandler } from '../../skills/executor';
 import {
   SkillDefinition,
   SkillCategory,
-  SkillExecutionRequest,
-  SkillExecutionResult
 } from '../../skills/protocol';
 
 // Skill 匹配规则

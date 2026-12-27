@@ -15,7 +15,6 @@
  * 请求（updatedAt >= bootAt）不会被误伤。finalization 账本同样处理，避免结课
  * 请求在重启后卡在「处理中」直到 3 分钟租约过期。
  */
-import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { withTransaction } from '../../utils/with-transaction';
 

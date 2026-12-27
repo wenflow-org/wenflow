@@ -1,4 +1,3 @@
-import prisma from '../../../config/database';
 import { withTransaction } from '../../../utils/with-transaction';
 import { logger } from '../../../utils/logger';
 import { executeSkill } from '../../../skills';
@@ -15,11 +14,7 @@ import {
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import {
   assertPathMutationSafe,
-  buildPathReplanSnapshot,
   claimPathReplanSnapshot,
-  createPathVersioningUnsupportedError,
-  isPathMutationConflictError,
-  PathMutationConflictError,
   type PathReplanSnapshot,
 } from '../path-mutation-safety';
 import {
@@ -34,17 +29,11 @@ import {
 import {
   appendReplanSnapshot,
   buildReplanContentSnapshot,
-  buildRollbackPlan,
-  latestReplanSnapshot,
-  readReplanSnapshots,
 } from './path-replan-snapshot';
 import { appendReplanAfterSnapshot } from './path-replan-history';
 import type { PathReplanRequest } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
-import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
-import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
-import { learnerProjectionService } from '../../learner/LearnerProjectionService';
 import {
   buildReplanKcAnnotationPatch,
   materializeReplanConceptGraph,
@@ -53,15 +42,8 @@ import {
   resetReplanSyncCollectors,
   resolveReplanCanonicalConceptId,
 } from './path-replan.kc-sync';
-import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
 import {
-  createAndClaimGenerationRun,
-  failGenerationRun,
-  heartbeatGenerationRun,
-  restorePathAfterMutationConflict,
   restorePathStatusAfterRunSettled,
-  startGenerationHeartbeat,
-  updatePathGenerationStatus,
 } from '../generation/run-lifecycle';
 
 

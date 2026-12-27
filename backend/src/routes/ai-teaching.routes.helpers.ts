@@ -1,38 +1,22 @@
-import { Router, type Request, type Response } from 'express';
+import { type Request, type Response } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import aiTeachingCoordinator from '../services/ai-teaching/AITeachingCoordinator';
-import learningStateService from '../services/learning/learning-state.service';
-import { authMiddleware } from '../middleware/auth.middleware';
 import { logger } from '../utils/logger';
 import { AppError, UnauthorizedError, ValidationError } from '../core/app-error';
 import { gatewayErrorHttpStatus } from '../utils/gateway-http-status';
-import learningService from '../services/learning/learning.service';
 import {
   isTeachingSessionConflictError,
-  teachingSessionRepository
 } from '../services/ai-teaching/TeachingSessionRepository';
-import { sessionFinalizationService } from '../services/ai-teaching/SessionFinalizationService';
-import { startWrapupRegeneration } from '../services/ai-teaching/teaching-wrapup-regen';
-import { projectActiveSession } from '../services/ai-teaching/session-activity';
-import { listSessionEvents, recordSessionEvent, type SessionEventKind } from '../services/ai-teaching/session-events.service';
+import { recordSessionEvent } from '../services/ai-teaching/session-events.service';
 import { buildTurnAnalysisView } from '../services/ai-teaching/teaching-session-views';
 import { stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-checkpoint';
-import { reviewPlanService } from '../services/memory/review-plan.service';
-import { learnerExitService } from '../services/learner/LearnerExitService';
-import { retentionProbeService } from '../services/learner/retention-probe.service';
-import { PromptStreamEvent, type StreamRequest, setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
+import { PromptStreamEvent, type StreamRequest, setRequestContext } from '../gateway/api-gateway/context';
 import type { InteractionMetaRecord } from '../services/ai-teaching/TeachingContextBuilder';
 import {
   completeTeachingOperation,
   failTeachingOperation,
   reserveTeachingOperation,
-  teachingOperationRequestHash,
 } from '../services/ai-teaching/TeachingMessageIdempotencyService';
-import { dashboardGuidanceSnapshotService } from '../services/learner/DashboardGuidanceSnapshotService';
-import {
-  ADVISORY_RESPONSE_ACTIONS,
-  type AdvisoryResponseAction,
-} from '../services/ai-teaching/ReplanAdvisoryService';
 import type {
   SseEventName,
   SseDeltaEventPayload,

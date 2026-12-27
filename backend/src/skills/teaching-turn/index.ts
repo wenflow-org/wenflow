@@ -2,14 +2,11 @@ import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { adaptToRuntimeEnvelope } from '../../core/envelope-adapter';
 import { PromptCallSpec, type PromptCallResult } from '../../composers/types';
-import type { BranchState, LessonContract } from '../../services/ai-teaching/lesson-contract';
 import { logger } from '../../utils/logger';
 import type { AgentDefinition, AgentOutput } from '../../agents/protocol';
 import { evaluateByCriteria, evaluateByProfile } from './acceptance-evidence';
-import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
 import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
-import { findArithmeticMismatches, type ArithmeticMismatch } from '../../core/teaching-arithmetic-guard';
 import { assessRecentRepetitionFromMessages } from '../../services/ai-teaching/teaching-repetition-guard';
 import { shouldDeferTeachingReplyStream } from '../../core/teaching-turn/reply-stream-gating';
 import {
@@ -17,16 +14,8 @@ import {
   type KnowledgeCanvasBoardFacts,
   type KnowledgeCanvasBoardReferenceEvaluation,
 } from '../../core/knowledge-canvas';
-import { normalizeForKeywordMatch, resolveUnderstandingReading } from '../../services/ai-teaching/checkpoint-shared';
-import { applyObservableEvidenceGate, detectObservableEvidence } from './observable-evidence';
 import type { ChatContentPart, ChatMessageContent } from '../../gateway/api-gateway/types';
 import { normalizeVisionImages, MAX_VISION_IMAGES_PER_MESSAGE } from '../../utils/vision-content';
-import {
-  LOAD_BAND_INDEX,
-  isLoadBand,
-  resolveLoadBand,
-  type LoadBand,
-} from '../../services/learning/load-band';
 
 const AGENT_ID = 'skill:teaching-turn';
 
@@ -51,49 +40,26 @@ export {
 } from './conditional-rules';
 
 import {
-  ALLOWED_STUDENT_NEEDS,
-  type MessageRole,
   type TeachingTurnMessageImage,
-  type TeachingTurnKnowledgePoint,
   type TeachingTurnInput,
   type TeachingTurnOutput,
   type TeachingTurnArtifact,
 } from './types';
 import {
-  scrubAnswerBearingFigure,
-  normalizeFigureOrLog,
-  normalizeVisualIntent,
-  normalizeDiagram,
-  normalizeSupplement,
-  normalizeVisual,
-} from './figure-normalizer';
-import {
   splitConditionalRules,
   selectApplicableItems,
-  selectApplicableRules,
   partitionConditionalItems,
 } from './conditional-rules';
 
 import {
-  ALLOWED_COGNITIVE_LEVELS,
-  ALLOWED_EMOTIONAL_STATES,
-  ALLOWED_KNOWLEDGE_STATUSES,
-  ALLOWED_LOAD_BASIS,
   ANALYSIS_SUBFIELD_KEYS,
   CONTROL_SUBFIELD_KEYS,
   KNOWLEDGE_SUBFIELD_KEYS,
   SOFT_MISSING_REPLY_SENTINEL,
-  normalizeKcId,
-  normalizeConceptName,
   resolveAnalysisBlock,
   resolveControlBlock,
   resolveKnowledgeBlock,
   normalizeOutput,
-  findCheckpointArithmeticMismatches,
-  filterAnswerLeakingKeywords,
-  screenCheckpointOutput,
-  isVerbatimEvidence,
-  sanitizeKtEvidence,
 } from './teaching-turn.normalizers';
 export * from './teaching-turn.normalizers';
 

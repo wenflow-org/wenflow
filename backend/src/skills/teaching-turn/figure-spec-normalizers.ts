@@ -1,18 +1,15 @@
-import type { TeachingFigure } from './types';
 import {
   BOARD_KEYS,
   SPEC,
   normalizeDash,
   normalizeFocus,
   normalizeHex,
-  normalizeSide,
   normalizeTone,
   toBoundedInt,
   toFigureLabel,
   toFigureText,
   toFiniteNumber,
   toStringList,
-  toStringListFixed,
 } from './figure-normalizer.primitives';
 
 /**

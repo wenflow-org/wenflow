@@ -2,7 +2,6 @@
 // 独立于 learning.service（避免 SessionFinalizationService → learning.service 的循环依赖），
 // 只依赖 prisma + teachingSessionRepository + sessionFinalizationService。
 import prisma from '../../config/database';
-import { teachingSessionRepository } from '../ai-teaching/TeachingSessionRepository';
 import { sessionFinalizationService } from '../ai-teaching/SessionFinalizationService';
 import { logger } from '../../utils/logger';
 

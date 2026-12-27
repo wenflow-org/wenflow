@@ -75,49 +75,24 @@ import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { enqueueProfileConceptConsolidateJob } from '../jobs/followup-tasks';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
-import { normalizeConceptKey } from '../memory/memory-trace.service';
 import { conceptRegistryService } from './concept-registry.service';
 import {
-  ALIAS_RECORD_EVIDENCE_KEY,
-  ALIAS_RECORD_EVIDENCE_TYPE,
-  buildAliasMergeId,
-  buildMergeId,
   casWriteProjectionWithDelegate,
-  CONSOLIDATION_AUDIT_KEY_PREFIX,
-  CONSOLIDATION_AUDIT_PROJECTION_SCOPE,
   consolidationAuditKey,
-  KEY_DROP_EVIDENCE_TYPE,
-  KEY_MERGE_EVIDENCE_TYPE,
-  MAX_ALIAS_ROLLBACK_ROWS,
   MAX_AUDIT_PROPOSALS,
   MAX_CANDIDATES,
-  MERGE_RECORD_EVIDENCE_KEY,
-  MERGE_RECORD_EVIDENCE_TYPE,
-  parseMergeRecord,
   THROTTLE_HOURS,
   type AppliedConceptAliasMerge,
   type AppliedConceptMerge,
-  type AppliedKeyDrop,
   type BeliefProjectionCasWriteArgs,
   type ConceptCandidate,
   type ConceptConsolidationAudit,
-  type ConceptMergeProposal,
-  type RejectedConsolidationItem,
 } from './concept-consolidator.types';
 import {
-  buildKeyMergeFields,
   candidateFingerprint,
-  classifyProposals,
   conceptFormKey,
   findSameFormGroups,
-  maxDateOf,
-  mergeBeliefEntries,
-  minDateOf,
-  pickDeterministicWinner,
-  planMerge,
   validateConsolidation,
-  type ProposalTrack,
-  type TraceRow,
 } from './concept-consolidator.rules';
 
 export * from './concept-consolidator.types';

@@ -1,22 +1,15 @@
-import { createHash } from 'crypto';
 import {
-  GOAL_MATERIAL_ATTACH_LIMIT,
-  sanitizeMaterialIdsInput,
   parseConversationMaterialIds,
   sanitizeVisibleContent,
-  hasAiReplyInCollectedData,
   getCore,
   getGoalExt,
   getStructuredOutputValid,
   resolveStageFromResponse,
   resolveConfidenceFromResponse,
   buildPreviousState,
-  withConversationId,
-  toServiceResult,
   stripTrailingUserInput,
   normalizeQuickReplies,
   resolveUserTurnAppend,
-  writeProposalTriageSnapshot,
 } from './goal-conversation.helpers';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
@@ -24,30 +17,22 @@ import { withTransaction } from '../../utils/with-transaction';
 import { executeSkill } from '../../skills';
 import { goalConversationAgentDefinition } from '../../skills/goal-conversation';
 import type { GoalConversationAgentResult } from '../../skills/goal-conversation';
-import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache, GOAL_EXPLICIT_DETAILED_BRIEF_LIMIT } from './goal-material-summaries.service';
+import { collectGoalUploadedMaterialSummaries, GOAL_EXPLICIT_DETAILED_BRIEF_LIMIT } from './goal-material-summaries.service';
 import { formatTopicAtlasForPrompt, getOrBuildTopicPackAtlas, topicOwnerKey, type TopicScopeDeclaration } from './goal-conversation.topic-bridge';
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
-import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
+import { deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
 import {
-  normalizeLearnerLoadProfile,
   resolveLearnerLoadProfileFromCollectedData,
   resolvePrerequisiteCheckResultsFromUnderstanding,
 } from './learner-load-profile';
 import { selectGoalHistory, RECENT_CONTEXT_LIMIT } from './goal-conversation.context';
-import { hasConfirmableProposal } from './goal-proposal-guard';
-import { applyConversationLifecycle, type ConversationLifecycleDb } from './goal-conversation.lifecycle';
 // stage 权威源收口（172-1）：读只认持久化值，降级时三处副本同步（见模块头）
-import { resolveAuthoritativeGoalStage, syncDegradedGoalStage } from './goal-conversation.stage-authority';
-import systemPrisma from '../../config/system-database';
 import {
-  DEFAULT_RESPONSE_TRIAGE_ENFORCEMENT,
   RESPONSE_TRIAGE_KEY,
   RESPONSE_TRIAGE_PENDING_KEY,
-  RESPONSE_TRIAGE_SETTING_KEY,
   buildTriageAdvisoryLine,
   isHardBlockResponseTriage,
-  normalizeResponseTriageEnforcementMode,
   resolveResponseTriageFromCollectedData,
   triageGoalResponse,
   type ResponseTriage,
@@ -55,25 +40,17 @@ import {
 } from './response-triage';
 
 import {
-  buildCompletedConversationResult,
   buildHardBlockMessage,
   buildHardBlockResult,
   clearGoalTerminal,
-  isReopenableGoalTerminal,
   markGoalTerminal,
-  PATH_COMPLETED_USER_VISIBLE,
   PATH_GENERATING_USER_VISIBLE,
-  resolveConversationUserVisible,
-  resolveGoalTerminalKind,
-  resolvePathCompletionUserVisible,
-  type GoalTerminalKind,
 } from './goal-conversation.exit';
 import { getPathCompletionProjection } from './goal-conversation.path-projection';
-import { buildGoalConversationExt } from './goal-conversation.ext';
-import { buildClarificationShadowObservation, type ClarificationContract } from './goal-clarification-contract';
-import { enforceClarificationConfirmationGate, enforceClarificationGate, type GoalGateResponse } from './goal-clarification-gate';
+import { type ClarificationContract } from './goal-clarification-contract';
+import { enforceClarificationConfirmationGate, type GoalGateResponse } from './goal-clarification-gate';
 import learningService from './learning.service';
-import { bindGeneratingPath, kickPathGeneration, rejudgeHardBlockedCompletion, type GoalConversationRejudgeDeps } from './goal-conversation-rejudge';
+import { bindGeneratingPath, kickPathGeneration, type GoalConversationRejudgeDeps } from './goal-conversation-rejudge';
 import { createDomainEvent } from '../../events/contracts';
 import { enqueueDomainEvent } from '../../events/outbox.repository';
 

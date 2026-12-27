@@ -38,7 +38,7 @@ import {
   type SkillKind,
   type SkillsBook,
 } from './skills-file';
-import { CORE_FILES_DIR, parseCoreFile, type CoreFile } from '../prompt-lab/core-file-loader';
+import { CORE_FILES_DIR, parseCoreFile } from '../prompt-lab/core-file-loader';
 import { serializeCoreFile } from '../prompt-lab/core-yaml-writer';
 import { ORCHESTRATION_DIR, parseOrchestrationFile } from '../field-routing/orchestration-file';
 import { listRawManifestEntries } from '../agents/agent-manifest.service';

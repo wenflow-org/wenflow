@@ -1,5 +1,4 @@
 import yaml from 'js-yaml';
-import { SKILL_STAGES, type SkillKind } from './skills-file';
 import type { CoreFile } from '../prompt-lab/core-file-loader';
 import type { ScaffoldRequest } from './skill-scaffold.service';
 

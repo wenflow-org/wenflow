@@ -1,7 +1,4 @@
-import { logger } from '../../utils/logger';
-import { reconcileGoalConversationOutput } from './output-consistency';
 import { agentConfigService } from '../../services/agents/agent-config.service';
-import { mergeStateDelta } from './delta-merge';
 import { coerceGoalContractParsed } from './contract-coerce';
 import {
   getSupplementTextForAgent,
@@ -17,10 +14,9 @@ import {
   AgentOutput
 } from '../../agents/protocol';
 import {
-  extractStructuredPayload,
   type GoalStructuredFailureType,
   type StructuredParseResult,
-  validateGoalConversationStructuredOutput
+  validateGoalConversationStructuredOutput,
 } from './structured-validator';
 import { fenceUntrustedValue } from '../../core/input-fence';
 
@@ -28,7 +24,6 @@ import { fenceUntrustedValue } from '../../core/input-fence';
 const GOAL_CONVERSATION_PROMPT = loadPromptFile('skill:goal-conversation')?.systemPrompt || '';
 
 import {
-  buildDefaultRuntimeContract,
   type RuntimeContract,
 } from '../../core/runtime-contract';
 import {
@@ -458,21 +453,8 @@ export const goalConversationAgentDefinition: AgentDefinition = {
 import {
   DEFAULT_GOAL_RUNTIME_CONTRACT,
   buildGoalRuntimeEnvelope,
-  normalizeDialogueText,
-  enforceSingleQuestionForUnderstanding,
-  isProposalConfirmChip,
-  normalizeProposingQuickReplies,
-  inferQuickRepliesFromList,
-  buildConfirmationBlock,
-  GOAL_STAGE_CONFIDENCE_BANDS,
-  normalizeStageAndConfidence,
-  buildMissingFieldQuestion,
-  hasThinProposalPayload,
-  applyGoalGateRoutingRows,
-  refreshGateFieldsCache,
   extractDeltaOutputMode,
   parseGoalConversationResponse,
-  normalizeGoalConversationModelPayload,
   buildStructuredOutputErrorMessage,
   assessGoalTeachingDrift,
   assessGoalConvergenceOverdue,

@@ -6,12 +6,9 @@
  * 由 coordinator / learning.service 直接调用。
  */
 
-import { paceSignalRangeConfig, timeHorizonPaceMapping, tightBudgetConfig } from '../../config/pedagogy.config';
-import { normalizePathDifficulty } from './path-difficulty';
+import { paceSignalRangeConfig, tightBudgetConfig } from '../../config/pedagogy.config';
 import { normalizeDeadlineDate } from './deadline-date';
 import { resolveCapacity, parseSessionMinutes } from './capacity-authority';
-import { normalizeSkillNature, normalizePlatformJudgment } from './goal-path-visible-summary';
-import { dayKeyOf, endOfDay, parseDayKeyStart } from '../time/day-boundary';
 
 import {
   type PlanningPaceSignal,
@@ -19,7 +16,6 @@ import {
   type SessionLengthSource,
   type LearnerLoadProfile,
   type ScopeSize,
-  type TopicGranularity,
   type PlanningHints,
   type BudgetDerivation,
   type CapacityDeficitReport,
@@ -30,9 +26,6 @@ import {
   ONE_SITTING_BOUNDS,
   ONE_SITTING_MAX_HOURS,
   normalizeString,
-  normalizeStringArray,
-  normalizeCadence,
-  normalizeSessionLengthSource,
   inferSessionLengthSource,
   positiveFinite,
   hasR8TimeShape,
@@ -44,9 +37,6 @@ import {
   inferPaceSignal,
   normalizeScopeSize,
   parseTopicGranularity,
-  deriveTriageHint,
-  clampStageTasksToHints,
-  clampHintsToOneSitting,
 } from './path-planning-hints.types';
 export * from './path-planning-hints.types';
 

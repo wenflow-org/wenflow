@@ -1,6 +1,5 @@
 import express from 'express';
 import { z } from 'zod';
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import {
   findOwnedLearningPathById,
   findLearningPathById,
@@ -18,10 +17,6 @@ import { readMaterial, readRecord } from '../services/materials/material-store';
 import { warmMaterialVectorIndex } from '../services/materials/material-semantic.service';
 import { getOrGenerateMaterialBrief } from '../services/materials/path-material-brief.service';
 import learningService from '../services/learning/learning.service';
-import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
-import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contract';
-import { authMiddleware } from '../middleware/auth.middleware';
-import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
 import { logger } from '../utils/logger';
 import { validateBody } from '../core/validation';
 import pathOrchestrator from '../coordinators/path.coordinator';
@@ -30,7 +25,6 @@ import { openSessionClearanceService } from '../services/learning/open-session-c
 import { applyPathStructuralEdit, type PathStructuralEditInput } from '../services/learning/path-structural-edit.service';
 import {
   assertExistingPathGoalTriageAllowed,
-  resolveGoalTriageEvidenceForUser,
 } from '../services/learning/goal-triage-evidence';
 import {
   buildGoalPathRequestFromConversation,
@@ -38,9 +32,6 @@ import {
   extractStoredSourceConversationId,
   parsePromptTemplate,
 } from '../services/learning/path-regeneration.service';
-import { conceptGraphService } from '../services/learner/concept-graph.service';
-import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
-import { setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
 import type {
   PathReplanRequest,
   PathReplanResponse,

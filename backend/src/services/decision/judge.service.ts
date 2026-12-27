@@ -17,7 +17,6 @@ import {
   isDecisionEnabled,
 } from './decision.service';
 import type {
-  DecisionCallOptions,
   DecisionRequest,
   DecisionResponse,
 } from './types';

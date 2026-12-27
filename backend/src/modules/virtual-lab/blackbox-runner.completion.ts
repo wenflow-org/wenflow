@@ -1,29 +1,11 @@
-import { randomUUID as uuidv4 } from 'crypto'
-import { createHash } from 'crypto'
-import prisma from '../../config/database'
-import { recordDegradation } from '../../skills/degradation-telemetry';
-import { isExtensionSourceSettled } from './contracts';
-import { signProjectionToken, SYNTHETIC_CAPABILITIES } from '../../utils/projection-token'
-import type { ResolvedRoute } from '../../gateway/api-gateway'
 import type {
-  BlackboxExperimentSummary,
-  BlackboxPublicTraceEntry,
-  BlackboxRefereeTraceEntry,
   LearnerAction,
   LearnerObservation,
   PlatformControlReceipt,
   PlatformInteractionResult,
-  RefereeMetricCompleteness,
-  RefereeStoryMeta,
   TaskCompletionCheckpoint,
-  VirtualLearnerActorAuditInput,
-  VirtualLearnerActorAuditOutput,
-  VirtualLearnerRefereeInput,
-  VirtualLearnerRefereeOutput
 } from './contracts'
 import { PlatformUserAdapter, type FlowHomeSnapshot } from './platform-user-adapter'
-import { assertBlackboxSessionMode, VirtualSessionModeError } from './session-mode'
-import { sanitizeVisibleImages } from './teacher-visible-content'
 
 /** 一轮学习者可见消息（含随带配图，供模拟器视觉通道使用） */
 type VisibleMessage = LearnerObservation['visibleMessages'][number]
@@ -31,115 +13,22 @@ type VisibleMessage = LearnerObservation['visibleMessages'][number]
 import {
   VIRTUAL_SESSION_LEASE_TTL_MS,
   VIRTUAL_SESSION_LEASE_RENEW_MS,
-  LEASE_RETRY_DELAYS_MS,
-  isPrismaErrorCode,
-  isLeaseDatabaseBusyError,
 } from '../../core/lease-protocol'
-import { resolveStorySessionDemand } from './story-demand'
-import {
-  executeSkill,
-  VIRTUAL_LEARNER_ACTOR_AUDITOR_MAX_TOKENS,
-  VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT,
-  VIRTUAL_LEARNER_ACTOR_AUDITOR_TEMPERATURE,
-  VIRTUAL_LEARNER_REFEREE_MAX_TOKENS,
-  VIRTUAL_LEARNER_REFEREE_PROMPT,
-  VIRTUAL_LEARNER_REFEREE_TEMPERATURE,
-  VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_MAX_TOKENS,
-  VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT,
-  VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_TEMPERATURE,
-  VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_MAX_TOKENS,
-  VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT,
-  VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_TEMPERATURE,
-  virtualLearnerGoalDialogueSimulatorDefinition,
-  virtualLearnerLearnTurnSimulatorDefinition,
-  virtualLearnerEpistemicGroundingDefinition,
-  virtualLearnerActorAuditorDefinition,
-  virtualLearnerRefereeDefinition,
-  virtualLearnerMemoryCuratorDefinition,
-} from '../../skills'
-import { getRequestContext, runWithContext } from '../../gateway/api-gateway/context'
-import { getAPIGateway } from '../../gateway/api-gateway'
-import { agentConfigService } from '../../services/agents/agent-config.service'
-import { learningStateService } from '../../services/learning/learning-state.service'
 import { logger } from '../../utils/logger'
-import { ensureFixtureMaterialsForVirtualSession } from './fixture-materials'
-import {
-  buildLearnerMemorySnapshot,
-  deriveCuratedSelfState,
-  extractSelfStateFromTrace,
-  recordCompletedArtifact,
-  writeProfileConceptsAfterLesson,
-  type LessonKnowledgePoint,
-  type SelfReportedLearnerState,
-} from './learner-memory'
-import { buildMemoryRecallHints, type MemoryRecallHint } from './memory-recall'
 
-import { safeJsonParse } from '../../utils/safe-json'
-import { bumpFrictionBudget, normalizeFrictionBudget } from '../../skills/virtual-learner-shared'
-import { decideControlledError } from '../../skills/virtual-learner-shared/schemas'
-import { findMisconceptionFor } from '../../config/misconception-corpus'
-import type { SkillDefinition } from '../../skills/protocol'
 import { asErrorLike } from './vlab-types'
-import {
-  accumulateCheckpointAnswerStats,
-  buildCheckpointAction,
-  checkpointFallbackRate,
-  resolveCheckpointDraft,
-} from './blackbox-checkpoint'
-import { computeStageCoverage, normalizeObservedStage } from './run-outcome'
-import { detectTeacherOverload } from './cognitive-load'
-import { shouldFreezeSimulatorRoute } from './simulator-route-policy'
 import type {
-  ActorProfileSnapshot,
-  BlackboxRunState,
-  ErrorLike,
-  LearnerPrivateStateTraceEntry,
-  ExperimentSnapshot,
-  SimulatorConfig,
-  SimulatorRoute,
-  SimulatorSkillOutput,
-  Simulators,
   StageResults,
-  VirtualExperimentCommandRow,
-  VirtualLearnerProfileRow,
   VirtualSessionRow,
-  VirtualSessionWithProfile
 } from './vlab-types'
 
 
 export * from './blackbox-runner.errors';
 import {
-  parseStageResults,
-  deepValue,
-  TERMINAL_SESSION_STATUSES,
-  CRASH_STALE_COMMAND_MS,
-  BLACKBOX_SIMULATOR_RETRY_ATTEMPTS,
-  BLACKBOX_SIMULATOR_RETRY_DELAY_MS,
-  DEFAULT_BLACKBOX_STAGE_RESULTS_MAX_BYTES,
-  resolveBlackboxStageResultsMaxBytes,
-  isTransientLlMFailure,
-  MAX_PATH_RETRIES,
-  MAX_EXTENSION_TURNS,
-  MAX_EXTENSION_REQUESTS,
-  MAX_TASK_DONE_NUDGES,
-  BLACKBOX_TRACE_ENTRY_LIMIT,
-  BLACKBOX_TRACE_HEAD_KEEP,
-  BLACKBOX_TRACE_SHRINK_PLANS,
   MAX_FINALIZE_GATE_RETRIES,
   MAX_FLOW_PATH_SWITCHES,
-  type PendingProjectionReceipt,
-  type CommandContext,
-  type LeaseContext,
-  type BlackboxRunnerHost,
   BlackboxRunStateError,
-  BlackboxReconciliationPendingError,
-  BlackboxLeaseLostError,
-  BlackboxSessionBusyError,
-  BlackboxDatabaseBusyError,
 } from './blackbox-runner.errors';
-import { degradedFlowHome as degradedFlowHomeImpl, compactTaskEvaluation as compactTaskEvaluationImpl, numberOrNull as numberOrNullImpl, compactFlowHome as compactFlowHomeImpl, currentTaskCompletionCheckpoint as currentTaskCompletionCheckpointImpl, checkpointTeachingRevision as checkpointTeachingRevisionImpl, persistLearnerMemoryAfterTask as persistLearnerMemoryAfterTaskImpl, runMemoryCurator as runMemoryCuratorImpl, buildFallbackTurnSequence as buildFallbackTurnSequenceImpl, buildLearnerKnowledgeSnapshot as buildLearnerKnowledgeSnapshotImpl, buildLearnerMemoryForSimulator as buildLearnerMemoryForSimulatorImpl, buildLearnerMemoryContextForSimulator as buildLearnerMemoryContextForSimulatorImpl, persistTaskCompletionCheckpoint as persistTaskCompletionCheckpointImpl, persistTaskCompletionCheckpointAfterExternal as persistTaskCompletionCheckpointAfterExternalImpl, taskCompletionRetryResult as taskCompletionRetryResultImpl, retryPathGeneration as retryPathGenerationImpl, completedTaskPathResult as completedTaskPathResultImpl, executeWithFailurePersistence as executeWithFailurePersistenceImpl, persistUnexpectedFailure as persistUnexpectedFailureImpl } from './blackbox-runner.memory';
-import { visibleHistory as visibleHistoryImpl, visibleLessonHistory as visibleLessonHistoryImpl, latestRefereeReport as latestRefereeReportImpl, latestActorAuditReport as latestActorAuditReportImpl, teachingSessionIds as teachingSessionIdsImpl, assertSyntheticUserBinding as assertSyntheticUserBindingImpl, displayPlatformMetrics as displayPlatformMetricsImpl, actorStateTimeline as actorStateTimelineImpl, displayActorMetric as displayActorMetricImpl, timelineText as timelineTextImpl, buildRefereeInput as buildRefereeInputImpl, buildRefereeStoryMeta as buildRefereeStoryMetaImpl, buildRefereeMetricCompleteness as buildRefereeMetricCompletenessImpl, buildActorAuditInput as buildActorAuditInputImpl, buildSharedAuditTrace as buildSharedAuditTraceImpl, compactTrace as compactTraceImpl, compactLearnerPrivateStateTrace as compactLearnerPrivateStateTraceImpl, resolveEvaluatorFingerprintMeta as resolveEvaluatorFingerprintMetaImpl, experimentFingerprintMeta as experimentFingerprintMetaImpl, reportFingerprint as reportFingerprintImpl, valueFingerprint as valueFingerprintImpl, sanitizeObservation as sanitizeObservationImpl, sanitizeDiagnostic as sanitizeDiagnosticImpl, sanitizeAuditValue as sanitizeAuditValueImpl } from './blackbox-runner.audit';
-import { getExperimentSnapshot as getExperimentSnapshotImpl, captureCurrentExperimentSnapshot as captureCurrentExperimentSnapshotImpl, captureSimulatorExperimentSnapshot as captureSimulatorExperimentSnapshotImpl, resolveSimulatorPrompts as resolveSimulatorPromptsImpl, sanitizeSimulatorRoute as sanitizeSimulatorRouteImpl, replaySafeEndpoint as replaySafeEndpointImpl, cloneExperimentSnapshot as cloneExperimentSnapshotImpl, assertReplayableExperimentSnapshot as assertReplayableExperimentSnapshotImpl, simulatorRuntime as simulatorRuntimeImpl, executeSimulatorSkill as executeSimulatorSkillImpl, executeSimulatorSkillWithRetry as executeSimulatorSkillWithRetryImpl, isRetryableSimulatorError as isRetryableSimulatorErrorImpl, isRecoverableExecutionFailure as isRecoverableExecutionFailureImpl, markSimulatorDegraded as markSimulatorDegradedImpl } from './blackbox-runner.snapshot';
 
 const COMMAND_LEASE_MS = VIRTUAL_SESSION_LEASE_TTL_MS
 const COMMAND_LEASE_RENEW_MS = VIRTUAL_SESSION_LEASE_RENEW_MS

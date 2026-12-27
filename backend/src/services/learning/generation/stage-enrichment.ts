@@ -11,61 +11,37 @@ import { persistStageEnrichmentTx } from './stage-enrichment.persist';
  */
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
-import { withTransaction } from '../../../utils/with-transaction';
-import { executeSkill } from '../../../skills';
 import { recordKcMappingDegradation } from './kc-mapping-degradation';
 import { runWithPathGenerationContext } from './generation-request-context';
 import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
 import { applyTruthCardCriteriaToStageOutputs } from './truth-card-acceptance';
-import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import {
   applyGranularityBoundsToHints,
   clampHintsToOneSitting,
-  clampStageTasksToHints,
   ONE_SITTING_MAX_HOURS,
-  orderStageTasksByTopology,
-  remapStageTaskReferences,
-  repairForwardReferences,
   type PlanningHints,
 } from '../path-planning-hints';
-import {
-  appendDescriptionNote,
-  reconcileDeliveryConservation,
-} from './path-fill-note';
-import { auditStageBudget } from './stage-budget-invariant';
-import { auditGeneratedPath, reorderStageTasks } from './path-structure-integration';
-import { sanitizeUserFacingText } from '../user-facing-text';
-import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
-import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
+import { reorderStageTasks } from './path-structure-integration';
+import { detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
 import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
 import {
-  supplementZeroRefStage,
   createZeroRefSupplementGate,
   type ZeroRefSupplementAudit,
 } from './stage-material-supplement';
-import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
-import { buildAnchorGoalNote } from './school-anchor-goal';
-import { executeKcMapperWithRetry, mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, extractExistingKcsFromTemplate, type KcAnnotation } from './kc-annotation';
-import { assembleStageDesignerChannels } from '../../field-dispatcher';
-import { extractPromptMaterials, hasTopicPackScope, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
-import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
-import { summarizeSectionRefPositions } from '../../materials/material-refs';
+import { type PathSchoolAnchor } from './school-anchor';
+import { executeKcMapperWithRetry, mapAndPersistKcAnnotation, mergeKcStageAnnotation, extractExistingKcsFromTemplate, type KcAnnotation } from './kc-annotation';
+import { extractPromptMaterials, hasTopicPackScope, STAGE_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
 import { auditStageMaterialCoverage } from './stage-material-coverage-audit';
 import type { PreviousStageOutcome } from './progressive-design';
 import {
   assertGenerationRunFence,
-  assertStageTasksPresent,
-  calculateStageProgress,
 } from '../path-generation-status';
 import { assertPathMutationSafe, isPathMutationConflictError } from '../path-mutation-safety';
 import { conceptRegistryService } from '../../learner/concept-registry.service';
 import { conceptGraphService } from '../../learner/concept-graph.service';
-import { normalizeConceptKey } from '../../memory/concept-key';
 import {
   buildConceptMap,
-  generateDisplayLabel,
   getSceneFramingNormalizedInput,
-  normalizePathTaskType,
   parsePathCognitiveDesign,
   parsePathPromptTemplate,
   resolveMilestoneConcept,
@@ -73,8 +49,6 @@ import {
   resolveTaskConcept,
 } from '../learning.helpers';
 import type { GeneratePathData, PathSceneFramingNormalizedInput } from '../learning.types';
-import { createDomainEvent } from '../../../events/contracts';
-import { enqueueDomainEvent } from '../../../events/outbox.repository';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import {
   claimQueuedGenerationRun,
@@ -83,10 +57,8 @@ import {
   heartbeatGenerationRun,
   recordPathGenerationStageLog,
   restorePathAfterMutationConflict,
-  restorePathStatusAfterRunSettled,
   startGenerationHeartbeat,
   updatePathGenerationStatus,
-  createGenerationId,
 } from './run-lifecycle';
 import { listEmptyMilestoneIds } from './retry-policy';
 
@@ -219,7 +191,6 @@ export async function pruneSupersededStageItems(
   return Number(count) || 0;
 }
 
-import { detectUnjudgeableAcceptance, type UnjudgeableAcceptanceViolation } from './stage-acceptance-guard';
 export { detectUnjudgeableAcceptance, type UnjudgeableAcceptanceViolation } from './stage-acceptance-guard';
 
 /**

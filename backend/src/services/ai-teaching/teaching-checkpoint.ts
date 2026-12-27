@@ -1,25 +1,7 @@
-import prisma from '../../config/database';
-import { logger } from '../../utils/logger';
 import { getAPIGateway } from '../../gateway/api-gateway';
 import type { ChatMessage } from '../../gateway/api-gateway';
-import type { TeachingSessionRecord } from './TeachingSessionRepository';
-import type { TeachingScenarioContext } from './TeachingContextBuilder';
-import type { AnchorProbePlan } from '../learner/anchor-probe';
-import { shouldRunAnchorProbe, partitionDelayedAnchorCandidates, selectAnchorCandidates, evaluateAnchorProbeOutcome } from '../learner/anchor-probe';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { gateVerdict, recordGateTelemetry } from '../gates';
-import {
-  ANCHOR_RESULT_LOOKBACK,
-  summarizeAnchorEvidence,
-  buildAnchorSignalSource,
-  buildDelayedAnchorCandidatesFromLearnerSignals,
-  resolveDelayedAnchorDays,
-  deriveTurnsSinceLastProbe,
-  buildAnchorCandidatesFromLearnerSignals,
-  buildAnchorResultEvidence,
-  anchorResultEvidenceKey,
-} from './anchor-probe-emit';
-import { buildEvidenceProvenance } from '../learner/evidence-provenance';
 import { decide } from '../decision';
 import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
 import {

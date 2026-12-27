@@ -1,7 +1,7 @@
 import prisma from '../../config/database';
 import telemetryPrisma from '../../config/telemetry-database';
 import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay, recentDaysStart, getAppTimeZone } from '../time/day-boundary';
-import { buildNonVirtualUserWhere, buildRealUserWhere, findNonVirtualUserIds, findRealUserIds, parseExcludeTest } from '../../utils/test-account';
+import { buildNonVirtualUserWhere, buildRealUserWhere, findNonVirtualUserIds, findRealUserIds } from '../../utils/test-account';
 import { classifyFailureCategory, classifyFailureKind, isTimeoutLog } from './failure-classification';
 import { isUpstreamFailureCategory } from '../../gateway/api-gateway/upstream-failure';
 import { accumulateCost, createCostBucket } from '../cost/call-cost-aggregation';

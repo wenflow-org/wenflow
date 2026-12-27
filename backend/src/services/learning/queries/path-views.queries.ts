@@ -6,7 +6,6 @@
  * 场景摘要 / 实际投入分钟等视图组装件。行为与拆分前 learning.service 同名方法逐一等价。
  */
 import prisma from '../../../config/database';
-import telemetryPrisma from '../../../config/telemetry-database';
 import { resolvePathTopologyPolicy } from '../path-topology-policy';
 import { loadTeachingMessagesForIds } from '../../ai-teaching/teaching-session-message-store';
 import { logger } from '../../../utils/logger';
@@ -26,30 +25,16 @@ import { getActiveGenerationRun } from '../generation/run-lifecycle';
 import { sortPathsPinnedFirst } from './path-list-order';
 import { dayKeyOf } from '../../time/day-boundary';
 import {
-  buildSceneSummaryFromFraming,
   getSceneFramingNormalizedInput,
-  isSuspiciousCognitiveDomain,
-  isSuspiciousCoreConceptName,
-  normalizeConceptText,
   normalizePathHoursFromTasks,
   normalizeSessionDurationMinutes,
-  normalizeStageTracePhase,
-  normalizeStageTraceStatus,
-  normalizeStringArray,
-  parseJsonSafe,
   parsePathAdjustmentEvidence,
   parsePathAdjustmentPolicy,
   parsePathCognitiveDesign,
   parsePathGenerationStatus,
-  parsePathMilestoneConceptBindings,
   parsePathPromptTemplate,
   parsePathSummary,
-  parseTaskLearningObjectives,
-  buildConceptMap,
-  resolveMilestoneConcept,
-  resolveNormalizedInputSnapshot,
   resolvePersistedNormalizedInput,
-  resolveTaskConcept,
 } from '../learning.helpers';
 import {
   buildLightweightExtraTeachingMaterial,
@@ -58,15 +43,13 @@ import {
   extractTopicPackId,
   PATH_MATERIAL_LIMITS,
 } from '../../materials/material-prompt-projection';
-import { readMaterial, readRecord } from '../../materials/material-store';
+import { readMaterial } from '../../materials/material-store';
 import { resolvePathKcStatus } from '../path-kc-status';
-import type { PathSceneFraming, PathStageTraceItem } from '../learning.types';
 
 import {
   attachMaterialChapterHeadings,
   buildPathProcessDetail,
   getPathStageTraces,
-  PathLearningProgress,
   buildPathLearningProgress,
   getPathLearningAccessState,
   getPathSceneSummary,

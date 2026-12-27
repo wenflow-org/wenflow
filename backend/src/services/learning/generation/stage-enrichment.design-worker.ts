@@ -1,29 +1,13 @@
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
-import { withTransaction } from '../../../utils/with-transaction';
 import { executeSkill } from '../../../skills';
-import { recordKcMappingDegradation } from './kc-mapping-degradation';
-import { runWithPathGenerationContext } from './generation-request-context';
-import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
 import { stageDesignerDefinition, type StageDesignerExecutionOutput, type StageDesignerSubtask } from '../../../skills/path-task-design';
 import {
-  applyGranularityBoundsToHints,
-  clampHintsToOneSitting,
   clampStageTasksToHints,
-  ONE_SITTING_MAX_HOURS,
   planningHintsForPrompt,
   type PlanningHints,
 } from '../path-planning-hints';
-import {
-  appendDescriptionNote,
-  reconcileDeliveryConservation,
-} from './path-fill-note';
-import { auditStageBudget } from './stage-budget-invariant';
-import { auditGeneratedPath, reorderStageTasks } from './path-structure-integration';
-import { sanitizeUserFacingText } from '../user-facing-text';
-import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
 import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
-import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
 import { runPathStageDesignHooks } from './stage-design-hooks';
 // 2026-12-05：删除 stage-lead-analysis / stage-intra-action 两道确定性闸。
 // 它们的判据是「第 1 课是不是只做对照」「相邻两课是不是同动作换材料」——纯语义判断，
@@ -36,54 +20,21 @@ import {
   type ZeroRefSupplementAudit,
 } from './stage-material-supplement';
 import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
-import { buildAnchorGoalNote } from './school-anchor-goal';
-import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
 
 import {
   extractPathExtraMaterialIds,
   resolveStageMaterialsForMilestone,
 } from '../../materials/stage-materials-resolver';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
-import { auditStageMaterialCoverage } from './stage-material-coverage-audit';
 import type { PreviousStageOutcome } from './progressive-design';
 import {
-  assertGenerationRunFence,
   assertStageTasksPresent,
   calculateStageProgress,
 } from '../path-generation-status';
-import { assertPathMutationSafe, isPathMutationConflictError } from '../path-mutation-safety';
-import { conceptRegistryService } from '../../learner/concept-registry.service';
-import { conceptGraphService } from '../../learner/concept-graph.service';
-import { normalizeConceptKey } from '../../memory/concept-key';
 import {
-  buildConceptMap,
-  generateDisplayLabel,
-  getSceneFramingNormalizedInput,
-  normalizePathTaskType,
-  parsePathCognitiveDesign,
-  parsePathPromptTemplate,
-  resolveMilestoneConcept,
-  resolvePersistedNormalizedInput,
-  resolveTaskConcept,
-} from '../learning.helpers';
-import type { GeneratePathData } from '../learning.types';
-import { createDomainEvent } from '../../../events/contracts';
-import { enqueueDomainEvent } from '../../../events/outbox.repository';
-import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
-import {
-  claimQueuedGenerationRun,
-  failGenerationRun,
-  getActiveGenerationRun,
   heartbeatGenerationRun,
-  recordPathGenerationStageLog,
-  restorePathAfterMutationConflict,
-  restorePathStatusAfterRunSettled,
-  startGenerationHeartbeat,
-  updatePathGenerationStatus,
   createGenerationId,
 } from './run-lifecycle';
-import { listEmptyMilestoneIds } from './retry-policy';
-import { applyPlanningMaterialScope, scopePrerequisiteTreeToStage } from './stage-enrichment';
 
 type StageTask = {
   title?: string;

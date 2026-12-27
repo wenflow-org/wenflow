@@ -9,8 +9,7 @@
  * （18 张虚高）、followUps 数量、同源重复预警（563 张里 60 张重复）。
  * 语义级去重（同场景改写）不在校验器内做——由 LLM 判读流程负责；校验器只做确定性检查。
  */
-import path from 'node:path';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import yaml from 'js-yaml';
 import { executeSkill } from '../../../skills';
@@ -23,16 +22,14 @@ import {
   findProfilesForCardWall,
   findCustomCardsForExport,
   findProfileUserIdById,
-  findProfileJsonById,
 } from './virtual-learner-profile.repo';
-import { writeMaterial, listMaterials, readMaterial, type MaterialRecord } from '../../../services/materials/material-store';
+import { writeMaterial, readMaterial } from '../../../services/materials/material-store';
 import { cardOwnerKey } from './card-owner-key';
 import { CARD_KEY_RE, cleanDisplayName } from './card-display-name';
 import { buildPersonaFacts } from './card-persona-facts';
 
 export { cardOwnerKey } from './card-owner-key';
 export { cleanDisplayName, deriveCardNickname, stripWaveTags } from './card-display-name';
-import type { DocumentAnchor } from '../../../services/materials/document-parser.types';
 import { logger } from '../../../utils/logger';
 
 import {
@@ -43,10 +40,8 @@ import {
   findMaterialByTitle,
   parseCardDocument,
   validateCard,
-  normalizeProfileShape,
   cardToProfile,
   writeCardMaterials,
-  attachMaterialsToLearner,
 } from './card-import.helpers';
 export * from './card-import.helpers';
 

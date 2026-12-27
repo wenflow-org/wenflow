@@ -1,15 +1,9 @@
 import prisma from '../../config/database';
 import { loadTeachingMessagesForIds } from './teaching-session-message-store';
 import learningStateService from '../learning/learning-state.service';
-import { getSceneFramingNormalizedInput, resolveNormalizedInputSnapshot, resolvePersistedNormalizedInput } from '../learning/learning.helpers';
-import { extractPromptMaterials, extractTopicPackId, TEACHING_MATERIAL_LIMITS, type PromptMaterial } from '../materials/material-prompt-projection';
-import { extractSectionWindow, type ActiveTaskMaterialExcerpt } from '../materials/material-sections';
-import { isMaterialSemanticEnabled, recallMaterialChunks } from '../materials/material-semantic.service';
-import { findWebRecordBySourceUrl } from '../materials/material-web-ingest.service';
-import { readMaterial } from '../materials/material-store';
+import { extractTopicPackId } from '../materials/material-prompt-projection';
 import { learnerSnapshotRefreshService, type LearnerSnapshotRefreshInput } from '../learner/LearnerSnapshotRefreshService';
-import { teachingStrategyConfig } from '../../config/pedagogy.config';
-import type { TeachingKnowledgePointState, TeachingSessionRecord } from './TeachingSessionRepository';
+import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import { learnerProjectionService } from '../learner/LearnerProjectionService';
 import { decideTaskDifficulty, resolveBaselineLevel } from '../learner/TaskDifficultyAdjustmentService';
 import { classifyLoadWithSafety } from '../learning/learning-load-verdict';
@@ -22,13 +16,10 @@ import { AI_TEACHING_AGENT_ID } from './teaching-turn-shared';
 import { predictionCalibrationService, isColdStartPrediction } from '../learner/PredictionCalibrationService';
 import { loadRetrievabilityHints } from './retention-hints';
 import { getActiveForConcepts } from '../learner/misconception-ledger.service';
-import type { ReviewPlan } from '../memory/review-plan.service';
 import { buildMasteredLastSeenAtMap } from './anchor-probe-emit';
 import { logger } from '../../utils/logger';
 import { buildEmergentCandidateFeed, selectEmergentCandidatesForFeedFromRows, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from '../../utils/emergent-kc-candidate-feed';
 import { applyEmergentFeedGate, logEmergentCaptureRaceMetric, resolveEmergentFeedGateMode } from '../../utils/emergent-kc-feed-gate-feed';
-import { conceptRegistryService } from '../learner/concept-registry.service';
-import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 // 2026-10-24 架构优化批 1 拆分：类型与纯助手迁至 teaching-context-* 四模块；此处再导出保持既有导入路径
 import {
   buildCognitiveFrame,

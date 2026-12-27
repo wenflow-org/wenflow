@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { isVirtualLabEnabled } from '../../config/virtual-lab';
 import { logger } from '../../utils/logger';
@@ -6,9 +6,7 @@ import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import type { SessionWrapupArtifact, SessionWrapupResult } from '../../skills/teaching-wrapup';
 import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence, stripUnfoundedProblemAdvice, alignKnowledgeSummaryToPlatformState } from '../../skills/teaching-wrapup';
-import type { ReviewPlan } from '../memory/review-plan.service';
 import { createDomainEvent } from '../../events/contracts';
-import { enqueueDomainEvent } from '../../events/outbox.repository';
 import { now } from '../../core/clock';
 import { getRequestContext, runWithContext } from '../../core/request-context';
 import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
@@ -22,13 +20,12 @@ import {
   buildSessionEvaluationShadow,
   type SessionHardSignals,
 } from '../learning/session-evaluation-aggregate';
-import { isCalibratableDirection, replanAttributionService, type ReplanAttributionEvidence } from './ReplanAttributionService';
+import { isCalibratableDirection, replanAttributionService } from './ReplanAttributionService';
 import { replanAdvisoryService, shouldBuildReplanAdvisory, toAttributionRecall, NO_ADVISORY, type ReplanAdvisory } from './ReplanAdvisoryService';
 import { loadPathConceptNames } from './path-concept-names';
-import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
-import { teachingSessionRepository, TeachingSessionConflictError, type TeachingSessionRecord, type TeachingSessionMessage } from './TeachingSessionRepository';
+import { teachingSessionRepository, TeachingSessionConflictError, type TeachingSessionMessage } from './TeachingSessionRepository';
 import { runWithTeachingSession } from './teaching-session-context';
-import { buildTeachingScenarioContext, type TeachingScenarioContext } from './TeachingContextBuilder';
+import { buildTeachingScenarioContext } from './TeachingContextBuilder';
 import { flushPendingObservations } from './teaching-observer.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { loadTeachingMessagesWithIds } from './teaching-session-message-store';
@@ -36,32 +33,19 @@ import { emitTransferEvidenceForSession } from './transfer-evidence';
 import { captureEmergentKcCandidatesForSession } from './emergent-kc-candidates';
 import { countTeachingAssistantTurns } from './teaching-main-transcript';
 import {
-  buildClassroomEvent,
-  buildLearnerStateContext,
-  buildPathBackgroundContext,
-  buildTeachingControlContext,
-  buildTeachingStateWithArtifacts,
   deriveTeachingRuntimeSignals,
-  initialClassroomStage,
 } from './teaching-classroom-flow';
 import {
-  KnowledgePointStatus,
-  cloneKnowledgePoints,
   computeKnowledgeDelta,
-  normalizeFrozenKnowledgeState,
-  normalizeKnowledgePoints,
 } from './teaching-knowledge-state';
 import {
   buildEndWrapupFallback,
-  buildRecoveredOpening,
   commitSessionLoadMetric,
-  composeWelcome,
   computeEffectiveDurationMinutes,
   computeSessionEvidence,
   hasLearnerTurn,
 } from './teaching-session-views';
-import { generateOpening } from './teaching-turn-engine';
-import { buildLessonContract, type LessonContract, type LessonReport } from './lesson-contract';
+import { type LessonReport } from './lesson-contract';
 import { AI_TEACHING_AGENT_ID, requireTeachingRevision } from './teaching-turn-shared';
 import { conceptConsolidatorService } from '../learner/ConceptConsolidatorService';
 import { resolveWrapupLearnerGoal } from './wrapup-learner-goal';
@@ -71,22 +55,12 @@ import { insightCalibrationService } from '../learner/insight-calibration.servic
 import { markMisconceptionsAddressed } from '../learner/misconception-ledger.service';
 import { recordChurnRiskAtFinalize } from '../learner/churn-evidence.service';
 import { recordDistressAbandonEvidence } from '../learner/distress-signal';
-import { learnerExitService } from '../learner/LearnerExitService';
 import { learnerProjectionService } from '../learner/LearnerProjectionService';
 import { learnerSnapshotService } from '../learner/LearnerSnapshotService';
 import { learnerStateReviewService } from '../learner/LearnerStateReviewService';
-import { recordTaskDifficultyAdjustment } from '../learner/TaskDifficultyAdjustmentLedger';
 import { memoryTraceService } from '../memory/memory-trace.service';
-import { reviewQuotaService } from '../memory/review-quota.service';
-import { reviewPlanService } from '../memory/review-plan.service';
 import { dashboardGuidanceSnapshotService } from '../learner/DashboardGuidanceSnapshotService';
 import { enqueueLessonPrepNextLessonJob, enqueueRetentionProbeScheduleJob, enqueueStoryChapterJob } from '../jobs/followup-tasks';
-import type {
-  SessionOpeningScene,
-  SessionResumeMode,
-  TeachingOpening,
-  TeachingSessionStartInput,
-} from './AITeachingCoordinator';
 import {
   buildEndSessionRequestIdentity,
   buildReplanAttributionEvidence,

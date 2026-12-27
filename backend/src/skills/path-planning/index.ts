@@ -42,8 +42,7 @@ import {
 import { logger } from '../../utils/logger';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import { normalizeMaterialRefs } from '../../services/materials/material-refs';
-import type { PromptMaterial } from '../../services/materials/material-prompt-projection';
-import { resolveSubjectScope, formatScopeForPrompt, measureScopeCoverage } from '../../services/learning/subject-scopes';
+import { resolveSubjectScope, formatScopeForPrompt } from '../../services/learning/subject-scopes';
 import type { SubjectScope } from '../../services/learning/subject-scopes';
 
 const AGENT_ID = 'skill:path-planning';

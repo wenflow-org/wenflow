@@ -10,7 +10,6 @@
  * 同时闭合两个环：① 调度（下次什么时候再捞）② 动态负担预算（成功率高低影响带几个）。
  * 只处理"教学回合真的报告了结果"的点；没接上的点留在计划里，下次课继续。
  */
-import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
 import { logger } from '../../utils/logger';
 import { createDomainEvent } from '../../events/contracts';

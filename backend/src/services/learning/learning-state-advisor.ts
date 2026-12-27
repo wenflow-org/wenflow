@@ -5,7 +5,7 @@
  * （布鲁姆分类法关键词启发式 + 静态建议文案）。服务类保留同名薄委托，既有调用方不受影响。
  */
 import { type LearningStateMetrics } from './learning-state-types';
-import { classifyLoad, classifyLoadWithSafety, isAbsoluteFatigueHigh, isAbsoluteFatigueWarning } from './learning-load-verdict';
+import { classifyLoadWithSafety, isAbsoluteFatigueHigh, isAbsoluteFatigueWarning } from './learning-load-verdict';
 
 // 认知层级
 export enum CognitiveLevel {

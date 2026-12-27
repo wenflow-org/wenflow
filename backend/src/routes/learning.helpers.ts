@@ -1,36 +1,10 @@
 import express from 'express';
 import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
-import {
-  findOwnedLearningPathById,
-  findLearningPathById,
-  findLearningPathWithMilestones,
-  findLearningPathOwner,
-  listMilestonesWithTaskIds,
-} from '../services/learning/learning-routes.repo';
-import learningService from '../services/learning/learning.service';
 import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
 import { evaluateSessionClosable } from '../services/ai-teaching/teaching-closure';
 import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contract';
-import { authMiddleware } from '../middleware/auth.middleware';
-import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
-import { logger } from '../utils/logger';
-import pathOrchestrator from '../coordinators/path.coordinator';
 import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
-import { openSessionClearanceService } from '../services/learning/open-session-clearance.service';
-import { applyPathStructuralEdit, type PathStructuralEditInput } from '../services/learning/path-structural-edit.service';
-import {
-  assertExistingPathGoalTriageAllowed,
-  resolveGoalTriageEvidenceForUser,
-} from '../services/learning/goal-triage-evidence';
-import {
-  buildGoalPathRequestFromConversation,
-  buildStoredGoalPathRequest,
-  extractStoredSourceConversationId,
-  parsePromptTemplate,
-} from '../services/learning/path-regeneration.service';
-import { conceptGraphService } from '../services/learner/concept-graph.service';
-import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
 import { setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
 import { AppError, isAppError } from '../core/app-error';
 import type { LearningPath } from '@wenflow/contracts';

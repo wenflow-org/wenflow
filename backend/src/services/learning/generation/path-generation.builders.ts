@@ -1,41 +1,16 @@
-import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
-import { ownerContextOverride } from './owner-context';
-import { withTransaction } from '../../../utils/with-transaction';
-import { executeSkill } from '../../../skills';
-import { runWithContext } from '../../../gateway/api-gateway/context';
-import { buildPathGenerationContext } from './generation-request-context';
-import { pathAgentDefinition } from '../../../skills/path-planning';
 import type { AgentInput } from '../../../agents/protocol';
-import { normalizeAgentOutput } from '../../../agents/output-normalizer';
-import { buildFramedNormalizedInput } from '../path-planning-hints';
-import { normalizePathDifficulty } from '../path-difficulty';
-import { sanitizeUserFacingText, detectBoilerplateClause } from '../user-facing-text';
 import {
   auditMilestoneRationales,
   isClarificationEnforceEnabled,
 } from '../goal-clarification-contract';
-import { buildPathReviewSnapshot, type PathReviewAnalysis } from './path-review-replan';
-import { buildPathReviewConfig } from './path-review-config';
+import { type PathReviewAnalysis } from './path-review-replan';
 import {
-  assertGenerationRunFence,
-  PATH_GENERATION_LEASE_MS,
-  type PathGenerationRollbackSnapshotV1,
-} from '../path-generation-status';
-import { assertPathMutationSafe, isPathMutationConflictError } from '../path-mutation-safety';
-import {
-  buildGoalToPathHandoffSnapshot,
-  buildNormalizedPathInputSnapshot,
-  buildSceneSummaryFromFraming,
-  cleanPathTitle,
   getSceneFramingFallbackDomain,
   getSceneFramingNormalizedInput,
   inferMilestoneConceptFromTasks,
   normalizePathTaskType,
   normalizeStringArray,
-  parsePathPromptTemplate,
-  resolveMilestoneConcept,
-  resolvePathSubject,
   slugifyConceptId,
 } from '../learning.helpers';
 import type {
@@ -49,28 +24,6 @@ import type {
   NormalizedPathTask,
   NormalizedPathMilestone,
 } from '../learning.types';
-import { createDomainEvent } from '../../../events/contracts';
-import { enqueueDomainEvent } from '../../../events/outbox.repository';
-import { enqueuePathQualityReviewEvent, hashPathReviewSnapshot, PATH_REVIEW_REVIEWER_KIND } from '../../../events/path-quality-review-event';
-import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
-import { resolvePathTopologyPolicy } from '../path-topology-policy';
-import { learnerProjectionService } from '../../learner/LearnerProjectionService';
-import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
-import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
-import { getLearningPath } from '../queries/path-views.queries';
-import {
-  createAndClaimGenerationRun,
-  createGenerationId,
-  failGenerationRun,
-  getActiveGenerationRun,
-  heartbeatGenerationRun,
-  recordPathGenerationStageLog,
-  restorePathAfterMutationConflict,
-  startGenerationHeartbeat,
-  updatePathGenerationStatus,
-} from './run-lifecycle';
-import { enrichLearningPathWithAnderson } from './stage-enrichment';
-import { isProgressiveStageDesignEnabled } from './progressive-design';
 
 
 type RawMilestoneTask = {

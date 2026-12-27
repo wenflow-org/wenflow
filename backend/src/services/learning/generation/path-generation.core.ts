@@ -21,10 +21,6 @@ import { normalizeAgentOutput } from '../../../agents/output-normalizer';
 import { buildFramedNormalizedInput } from '../path-planning-hints';
 import { normalizePathDifficulty, type PathDifficulty } from '../path-difficulty';
 import { sanitizeUserFacingText, detectBoilerplateClause } from '../user-facing-text';
-import {
-  auditMilestoneRationales,
-  isClarificationEnforceEnabled,
-} from '../goal-clarification-contract';
 import { buildPathReviewSnapshot, type PathReviewAnalysis } from './path-review-replan';
 import { buildPathReviewConfig } from './path-review-config';
 import {
@@ -37,28 +33,15 @@ import {
   buildGoalToPathHandoffSnapshot,
   buildNormalizedPathInputSnapshot,
   buildSceneSummaryFromFraming,
-  cleanPathTitle,
   cleanPathTitleDetailed,
-  getSceneFramingFallbackDomain,
-  getSceneFramingNormalizedInput,
-  inferMilestoneConceptFromTasks,
-  normalizePathTaskType,
-  normalizeStringArray,
   parsePathPromptTemplate,
   resolveMilestoneConcept,
   resolvePathSubject,
-  slugifyConceptId,
 } from '../learning.helpers';
 import type {
   GeneratePathData,
-  PathAdjustmentEvidence,
-  PathAdjustmentPolicy,
-  PathCognitiveConcept,
-  PathCognitiveDesign,
-  PathSceneFraming,
   PathSceneFramingNormalizedInput,
   PathTopology,
-  NormalizedPathTask,
   NormalizedPathMilestone,
 } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
@@ -86,13 +69,8 @@ import {
 import { isProgressiveStageDesignEnabled } from './progressive-design';
 
 import {
-  PATH_TOPOLOGIES,
   normalizePathTopology,
   stripSubjectBookAnchor,
-  bookMarkers,
-  normalizeDomainAnchors,
-  normalizeCognitiveDesign,
-  normalizeMilestoneTasks,
   normalizeMilestonesWithConcepts,
   buildPathCognitiveDesign,
   buildPathAdjustmentPolicy,

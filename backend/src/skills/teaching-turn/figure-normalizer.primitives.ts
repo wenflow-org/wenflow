@@ -1,4 +1,3 @@
-import type { TeachingFigure } from './types';
 
 export const FIGURE_MARKS_MAX = 6;
 export const FIGURE_SPANS_MAX = 3;

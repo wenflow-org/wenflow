@@ -1,9 +1,7 @@
-import { logger } from '../../utils/logger';
 import { findArithmeticMismatches } from '../../core/teaching-arithmetic-guard';
 import {
   isSessionEvaluationTier,
   sessionEvaluationTierToValue,
-  SESSION_EVALUATION_ZERO_EVIDENCE,
   type SessionEvaluationTier,
 } from '../../services/learning/session-evaluation-scale';
 import type { SessionWrapupEvaluation, SessionWrapupInput, SessionWrapupSummary } from './index';

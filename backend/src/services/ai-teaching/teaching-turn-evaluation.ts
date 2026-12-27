@@ -27,7 +27,6 @@ import {
   dialogueMasteryPassed,
   collectLessonEvidence,
   evaluateLessonContract,
-  evaluateOverloadRelaxedContract,
   isOverloadRelaxedLessonPhase,
   MAX_EXIT_TICKET_ATTEMPTS,
   normalizeBranchState,

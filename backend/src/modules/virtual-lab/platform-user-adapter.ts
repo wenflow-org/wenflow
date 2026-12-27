@@ -1,4 +1,3 @@
-import axios, { AxiosInstance } from 'axios'
 import { randomUUID } from 'crypto'
 import type {
   LearnerAction,
@@ -21,7 +20,6 @@ import {
   type FlowPathRef,
   type FlowHomeSnapshot,
   FINALIZATION_GATE_CODES,
-  TRANSIENT_TRANSPORT_CODES,
   PlatformAdapterError,
   createAxiosTransport,
   traceIdFrom,

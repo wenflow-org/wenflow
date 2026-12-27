@@ -28,7 +28,6 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { randomUUID } from 'crypto';
 import { loadSkillsBookRaw, type SkillsBook } from '../skill-registry/skills-file';
 import { scanAuthoritativePromptFiles, type PromptFileScanResult } from '../../composers/prompt-files/loader';
 import { scanCoreFiles, loadCoreFile, CORE_FILES_DIR } from '../prompt-lab/core-file-loader';

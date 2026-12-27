@@ -1,6 +1,6 @@
 import prisma from '../../config/database';
 import type { Prisma } from '@prisma/client';
-import { buildNonVirtualUserWhere, buildListUserWhere, buildScopeUserWhere, type UserScope } from '../../utils/test-account';
+import { buildListUserWhere, buildScopeUserWhere, type UserScope } from '../../utils/test-account';
 import { withTransaction } from '../../utils/with-transaction';
 import { logger } from '../../utils/logger';
 import { cleanupPathLearningData } from '../../utils/path-learning-data-cleanup';

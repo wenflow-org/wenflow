@@ -12,13 +12,11 @@
 import { logger } from '../../../utils/logger';
 import prisma from '../../../config/database';
 import learningService from '../../../services/learning/learning.service';
-import goalConversationService from '../../../services/learning/goal-conversation.service';
 import { getSimulationAgentConfig } from '../../../services/agents/agent-config.service';
-import { safeJsonParse } from '../../../utils/safe-json';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { isSimulatedClockActive } from '../services/simulation-clock-context';
 import { now } from '../../../core/clock';
-import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../../../modules/virtual-lab/vlab-types';
+import type { SimulationMilestone, VirtualSessionWithProfile } from '../../../modules/virtual-lab/vlab-types';
 import type {
   AutoLoopOptions,
   RunFullOptions,
@@ -30,34 +28,16 @@ import {
   boundTaskCompletionError,
   findTaskInPath,
   countTaskProgress,
-  parseProfileData,
-  parseStoryContextFromStageResults,
-  getSessionFrictionBudget,
-  finalizeGoalLearnerState,
-  resolveSimLearnerState,
-  shouldAutoConfirmGoalProposal,
-  isGoalConverged,
-  mapGoalStageToLearnerPhase,
-  inferDisclosedGoalConcerns,
-  getSessionPromptOverrides,
   buildProgressAfterTaskCompletion,
   findNextPendingMilestone,
   parseStageResultsPayload,
-  resolveScenarioBudget,
   willEmitLessonCompletedOnEnd,
   isAbortLikeLearnError,
 } from './simulation.helpers';
-import {
-  parseGoalConversationHistory,
-  resolveGoalTurnState,
-  buildGoalStepResult,
-  isRepetitiveLearnerReply,
-} from './simulation.goal.steps';
 import { persistAssistedLearnerMemory } from './simulation.memory';
 import aiTeachingOrchestrator from '../../../services/ai-teaching/AITeachingCoordinator';
 import { teachingSessionRepository } from '../../../services/ai-teaching/TeachingSessionRepository';
 import { applyWarmupExtractionForSession } from '../../../services/ai-teaching/warmup-writeback';
-import { resolveStorySessionDemand } from '../../../modules/virtual-lab/story-demand';
 import type { SimulationOrchestrator } from './simulation.coordinator';
 
 export async function completeCheckpointedSimulationTask(

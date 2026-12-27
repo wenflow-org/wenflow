@@ -3,42 +3,27 @@ import { z } from 'zod';
 import type { goal_conversations } from '../../../services/db/prisma-client-types';
 import { validateBody } from '../../../core/validation';
 import { AppError, BadRequestError, NotFoundError } from '../../../core/app-error';
-import { randomUUID as uuidv4 } from 'crypto';
-import bcrypt from 'bcryptjs';
-import { randomBytes } from 'crypto';
-import { findProfileById, findProfileDetail, findProfileForProjectionToken, updateProfileFields, updateUserName, createVirtualLearnerUser, createVirtualLearnerProfile, listProfilesWithSessionSamples, countProfiles, groupPathCountsByProfile, findLearningPathTitles } from '../services/virtual-learner-profile.repo';
-import { deriveActiveRuns, deriveRecentRuns, deriveRunProgress } from '../services/virtual-run-progress';
-import { findSessionWithProfileAndUser, findGoalConversationById, getSessionStatusAggregates, getPerProfileStatusAggregates, findStaleSessionsByProfiles, findStaleSessionCandidates, findStaleSessionsForStats, findLiveSessionsByProfiles, findLiveSessionsAll, findTerminalSessions, countTodayVirtualAgentCalls } from '../services/virtual-session.repo';
+import { findProfileForProjectionToken } from '../services/virtual-learner-profile.repo';
+import { findSessionWithProfileAndUser, findGoalConversationById } from '../services/virtual-session.repo';
 import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../../../services/platform/virtual-session-log-store';
 import { logger } from '../../../utils/logger';
-import { withKeyedLock } from '../../../utils/keyed-lock';
 import { teachingSessionRepository } from '../../../services/ai-teaching/TeachingSessionRepository';
 import { findTeachingSessionsByPathId } from '../../../services/admin/session-console.repo';
 import { teachingSessionHistoryOf } from '../../../services/admin/session-console.history';
 import { signProjectionToken } from '../../../utils/projection-token';
-import { autopilotService } from '../../../modules/virtual-lab/autopilot.service';
-import { parseSessionAutopilotOption, startSessionAutopilot } from '../../../modules/virtual-lab/session-autopilot';
-import { classifySessionRunPhase, collectAutopilotErrors } from '../services/session-run-phase';
 import { countSessionAiCalls, mergeSessionAiCalls, teachingSessionIdsFromStageResults } from '../services/session-ai-calls';
 import { virtualSessionReclaimService } from '../../../modules/virtual-lab/session-reclaim.service';
 import { simulatedDayService } from '../services/simulated-day.service';
 import { resolveSessionBudget } from '../../../modules/virtual-lab/session-budget';
-import { getVirtualLabSettings, updateVirtualLabSettings } from '../services/virtual-lab-settings.service';
-import { applyRpmLimitsFromSettings, getRpmLimitStats } from '../../../services/agents/rpm-limit-config.service';
-import { virtualCleanupService } from '../services/virtual-cleanup.service';
-import { stopLiveRunsForProfile } from './virtual-learners.assisted-shared';
-import { ensureCardKey } from '../services/card-import.service';
 import { safeJsonParse } from '../../../utils/safe-json';
 import type { SimulationLogEntry } from '../coordinators/simulation.types';
-import type { StageResults, VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types';
+import type { StageResults } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
-import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../../modules/virtual-lab/session-factory';
 import {
   parseStoryContext,
   buildSessionConversations,
   buildSessionBindings,
   buildSessionRuntime,
-  buildSessionSummary,
 } from './virtual-learners.projections';
 import { requireUser } from '../../../middleware/require-user';
 

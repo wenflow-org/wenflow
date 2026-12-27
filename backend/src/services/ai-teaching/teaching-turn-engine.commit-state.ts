@@ -6,7 +6,6 @@ import {
   buildLessonReport,
   isOverloadRelaxedLessonPhase,
 } from './lesson-contract';
-import type { LessonPhaseTurnView } from './lesson-phase';
 import { judgeWarmupRecallByDecisionModel } from './teaching-turn-decision.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { lastMainAssistantMessage } from './teaching-main-transcript';

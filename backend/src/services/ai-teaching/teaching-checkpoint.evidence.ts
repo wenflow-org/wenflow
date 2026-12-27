@@ -1,7 +1,5 @@
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { getAPIGateway } from '../../gateway/api-gateway';
-import type { ChatMessage } from '../../gateway/api-gateway';
 import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import type { TeachingScenarioContext } from './TeachingContextBuilder';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
@@ -21,16 +19,8 @@ import {
 import { now } from '../../core/clock';
 import { buildEvidenceProvenance } from '../learner/evidence-provenance';
 import {
-  CHECKPOINT_MAX_ATTEMPTS,
-  normalizeForKeywordMatch,
-  parseSessionArtifacts,
-  resolveUnderstandingReading,
-  type CheckpointConceptAttribution,
-} from './checkpoint-shared';
-import {
   type TeachingCheckpoint,
   getPendingCheckpoint,
-  normalizeCheckpointShape,
 } from './teaching-checkpoint';
 
 export function checkpointConceptPayloadFields(checkpoint: TeachingCheckpoint): Record<string, unknown> {

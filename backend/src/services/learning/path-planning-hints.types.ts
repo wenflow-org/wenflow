@@ -1,5 +1,4 @@
-import { paceSignalRangeConfig, timeHorizonPaceMapping, tightBudgetConfig } from '../../config/pedagogy.config';
-import { normalizePathDifficulty } from './path-difficulty';
+import { timeHorizonPaceMapping } from '../../config/pedagogy.config';
 import { normalizeDeadlineDate } from './deadline-date';
 import { parseSessionMinutes } from './capacity-authority';
 import { dayKeyOf, endOfDay, parseDayKeyStart } from '../time/day-boundary';

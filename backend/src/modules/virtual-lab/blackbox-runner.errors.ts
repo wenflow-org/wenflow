@@ -5,15 +5,12 @@ import type { SkillDefinition } from '../../skills/protocol';
 import type {
   BlackboxExperimentSummary,
   BlackboxPublicTraceEntry,
-  LearnerAction,
   LearnerObservation,
-  PlatformControlReceipt,
   PlatformInteractionResult,
   RefereeMetricCompleteness,
   RefereeStoryMeta,
   TaskCompletionCheckpoint,
 } from './contracts';
-import type { FlowHomeSnapshot } from './platform-user-adapter';
 import { asErrorLike, type ExperimentSnapshot, type SimulatorRoute, type SimulatorSkillOutput, type StageResults, type VirtualSessionRow } from './vlab-types';
 import type { MemoryCuratedMasteredItem, MemoryCuratedStruggleItem } from './learner-memory';
 

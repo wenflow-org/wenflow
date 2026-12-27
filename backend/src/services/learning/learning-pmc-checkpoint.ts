@@ -20,7 +20,7 @@
 import { randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { dayKeyOf, addDaysToDayKey, parseDayKeyStart, endOfDay } from '../time/day-boundary';
+import { dayKeyOf, parseDayKeyStart, endOfDay } from '../time/day-boundary';
 import type { PmcReplaySeed, UserPmcSeries } from './learning-load-pmc.service';
 
 export const PMC_CHECKPOINT_INTERVAL_DAYS = 30;

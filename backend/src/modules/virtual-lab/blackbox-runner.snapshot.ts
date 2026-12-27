@@ -5,10 +5,10 @@ import { getAPIGateway } from '../../gateway/api-gateway';
 import { getRequestContext, runWithContext } from '../../gateway/api-gateway/context';
 import type { ResolvedRoute } from '../../gateway/api-gateway';
 import { agentConfigService } from '../../services/agents/agent-config.service';
-import { executeSkill, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_TEMPERATURE, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_TEMPERATURE, virtualLearnerGoalDialogueSimulatorDefinition, virtualLearnerLearnTurnSimulatorDefinition } from '../../skills';
+import { executeSkill, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_TEMPERATURE, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_TEMPERATURE, virtualLearnerGoalDialogueSimulatorDefinition, virtualLearnerLearnTurnSimulatorDefinition } from '../../skills';
 import type { SkillDefinition } from '../../skills/protocol';
 import { shouldFreezeSimulatorRoute } from './simulator-route-policy';
-import { asErrorLike, type ActorProfileSnapshot, type ExperimentSnapshot, type SimulatorConfig, type SimulatorRoute, type SimulatorSkillOutput, type StageResults, type VirtualSessionRow } from './vlab-types';
+import { asErrorLike, type ActorProfileSnapshot, type ExperimentSnapshot, type SimulatorConfig, type SimulatorSkillOutput, type StageResults, type VirtualSessionRow } from './vlab-types';
 import { BLACKBOX_SIMULATOR_RETRY_ATTEMPTS, BLACKBOX_SIMULATOR_RETRY_DELAY_MS, BlackboxRunStateError, TERMINAL_SESSION_STATUSES, isTransientLlMFailure, parseStageResults, type BlackboxRunnerHost } from './blackbox-runner.errors';
 
 export async function getExperimentSnapshot(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> {

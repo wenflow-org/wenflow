@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 
@@ -48,18 +49,14 @@ export interface SessionEventInput {
   occurredAt?: Date;
 }
 
-/** 事务客户端最小面（与 withTransaction 的 TransactionClient 兼容） */
-export interface SessionEventClient {
-  session_events: {
-    create(args: { data: Record<string, unknown> }): Promise<unknown>;
-    findMany?(args: {
-      where: Record<string, unknown>;
-      orderBy: { id: 'asc' | 'desc' };
-      take: number;
-      select: Record<string, boolean>;
-    }): Promise<SessionEventRow[]>;
-  };
-}
+/** 事务客户端最小面（同时兼容真 Prisma/TransactionClient 与单测轻量 mock） */
+export type SessionEventClient =
+  | Pick<Prisma.TransactionClient, 'session_events'>
+  | {
+      session_events: {
+        create(args: { data: Record<string, unknown> }): Promise<unknown>;
+      };
+    };
 
 type SessionEventDb = SessionEventClient | undefined;
 
@@ -91,7 +88,7 @@ export async function recordSessionEvent(input: SessionEventInput, db?: SessionE
   try {
     // 事务内必须用事务客户端：*不要*在 tx 缺该委托时回落到全局 prisma——
     // 那是另一条连接，会在 SQLite 下与该事务抢锁。缺表时直接跳过并告警（迁移未应用）。
-    const delegate = db ? db.session_events : (prisma as unknown as SessionEventClient).session_events;
+    const delegate = db ? db.session_events : prisma.session_events;
     if (!delegate?.create) {
       logger.warn('[session-events] 目标表不可用，跳过写入（迁移未应用？）', {
         sessionId: input.sessionId,
@@ -100,7 +97,7 @@ export async function recordSessionEvent(input: SessionEventInput, db?: SessionE
       });
       return;
     }
-    await delegate.create({ data });
+    await (delegate as { create(args: { data: Record<string, unknown> }): Promise<unknown> }).create({ data });
   } catch (error) {
     // 事件日志是旁路审计面：写失败不能让回合/开课/收束失败
     logger.warn('[session-events] 写入失败', {
@@ -126,7 +123,7 @@ export async function listSessionEvents(
   options: { limit?: number; sinceId?: number; kinds?: SessionEventKind[] } = {}
 ): Promise<SessionEventRow[]> {
   const limit = Math.min(Math.max(options.limit ?? 200, 1), 1000);
-  return (prisma as unknown as SessionEventClient).session_events.findMany!({
+  return prisma.session_events.findMany({
     where: {
       sessionId,
       ...(options.sinceId ? { id: { gt: options.sinceId } } : {}),

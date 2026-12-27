@@ -18,7 +18,6 @@ import type {
   TeachingDiagram,
   TeachingFigure,
   TeachingImage,
-  TeachingKnowledgePointState,
   TeachingSessionMessage,
   TeachingSessionOperationClaim,
   TeachingSessionRecord,

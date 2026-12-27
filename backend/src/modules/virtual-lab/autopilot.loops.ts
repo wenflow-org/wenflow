@@ -1,40 +1,20 @@
 import prisma from '../../config/database'
 import { logger } from '../../utils/logger'
-import { withTransaction } from '../../utils/with-transaction'
-import { runWithContext } from '../../gateway/api-gateway/context'
 import { asErrorLike } from './vlab-types'
 import simulationCoordinator from './coordinators/simulation.coordinator'
 import blackboxVirtualLearnerRunner from './blackbox-runner'
-import { safeJsonParse } from '../../utils/safe-json'
-import { resolveSessionBudget, computeLearnProgressSignature } from './session-budget'
-import { getRuntimeVirtualLabSettings, DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT } from './services/virtual-lab-settings.service'
-import { resolveSessionSimulatedNow } from './services/simulation-clock-resolver'
-import { runWithSimulatedClock } from './services/simulation-clock-context'
-import type { VirtualSessionWithProfile } from './vlab-types'
 import { AutopilotService } from './autopilot.service'
 import {
-  AUTOPILOT_GOAL_MAX_ROUNDS,
   AUTOPILOT_GOAL_RETRIES,
   AUTOPILOT_LESSON_RECOVERY_LIMIT,
   AUTOPILOT_BLACKBOX_STEP_RETRIES,
   AUTOPILOT_PATH_WAIT_LIMIT_MS,
   AUTOPILOT_OBSERVE_REFRESH_INTERVAL_MS,
-  AUTOPILOT_LOOP_PAUSE_MS,
-  AUTOPILOT_CONCURRENCY_LIMIT_FALLBACK,
   AutopilotMode,
-  AutopilotTarget,
   AutopilotState,
-  AutopilotConflictError,
-  AutopilotTerminalError,
-  AutopilotQueueFullError,
   TERMINAL_STATUSES,
-  AUTOPILOT_RECONCILE_INTERVAL_MS,
-  AUTOPILOT_STALE_RUN_FRESHNESS_MS,
-  isStaleAutopilotRun,
-  autopilotStatusForTerminalSession,
   isRecoverableLearnError,
   parseStageResults,
-  StageResults,
 } from './autopilot.types';
 
 type BlackboxControlSnapshot = {

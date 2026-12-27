@@ -23,7 +23,6 @@ import type {
   SseRestartEventPayload,
   SseErrorEventPayload,
   SseDoneEventPayload,
-  SseFinalEventPayload,
   GoalConversationEnvelope,
 } from '@wenflow/contracts';
 

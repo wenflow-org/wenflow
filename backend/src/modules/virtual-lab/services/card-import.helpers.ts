@@ -3,7 +3,7 @@ import yaml from 'js-yaml';
 import { findProfileUserIdById, findProfileJsonById, updateProfileFields } from './virtual-learner-profile.repo';
 import { writeMaterial, listMaterials, readMaterial, type MaterialRecord } from '../../../services/materials/material-store';
 import { cardOwnerKey } from './card-owner-key';
-import { CARD_KEY_RE, cleanDisplayName } from './card-display-name';
+import { CARD_KEY_RE } from './card-display-name';
 import type { DocumentAnchor } from '../../../services/materials/document-parser.types';
 import { logger } from '../../../utils/logger';
 

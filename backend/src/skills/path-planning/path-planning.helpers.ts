@@ -1,19 +1,16 @@
-import type { AgentOutput, MilestoneOutput } from '../../agents/protocol';
+import type { MilestoneOutput } from '../../agents/protocol';
 import { adaptToRuntimeEnvelope } from '../../core/envelope-adapter';
 import { logger } from '../../utils/logger';
 import { recordDegradation } from '../degradation-telemetry';
-import { assessPlanningSourceHonesty } from '../../services/learning/generation/stage-subtask-quality';
 import { resolvePathTopologyPolicy } from '../../services/learning/path-topology-policy';
-import { auditMilestoneRationales, isClarificationEnforceEnabled } from '../../services/learning/goal-clarification-contract';
 import {
   buildPromptFriendlyMaterials,
   hasTopicPackScope,
   limitsForMaterialScope,
   type PromptMaterial,
 } from '../../services/materials/material-prompt-projection';
-import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import { normalizeMaterialRefs } from '../../services/materials/material-refs';
-import { formatScopeForPrompt, measureScopeCoverage, type SubjectScope } from '../../services/learning/subject-scopes';
+import { type SubjectScope } from '../../services/learning/subject-scopes';
 
 export function normalizePromptString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;

@@ -9,35 +9,15 @@
  * 行为不变；coordinator re-export 维持既有 import 路径。
  */
 import { createHash, randomUUID } from 'crypto';
-import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
-import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
 import type { LearnerReplanProjection } from '../../agents/profile-learner-model-agent/types';
-import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence, stripUnfoundedProblemAdvice } from '../../skills/teaching-wrapup';
 import type { ReviewPlan } from '../memory/review-plan.service';
-import { createDomainEvent } from '../../events/contracts';
-import { enqueueDomainEvent } from '../../events/outbox.repository';
 import { now } from '../../core/clock';
-import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
-import { classifyFinalizationError } from './FinalizationErrors';
-import { hasReliableSessionEvaluation, getSessionFinalizationState, mergeFinalTeachingState } from './SessionFinalizationPolicy';
-import { getPendingCheckpoint, recordCheckpointAttemptEvidence } from './teaching-checkpoint';
-import { appendClosureFollowUp, buildClosureAudit } from './teaching-closure';
-import {
-  aggregateSessionEvaluationFromMessages,
-  buildSessionEvaluationShadow,
-  type SessionHardSignals,
-} from '../learning/session-evaluation-aggregate';
-import { isCalibratableDirection, replanAttributionService, type ReplanAttributionEvidence } from './ReplanAttributionService';
-import { replanAdvisoryService, shouldBuildReplanAdvisory, toAttributionRecall, NO_ADVISORY, type ReplanAdvisory } from './ReplanAdvisoryService';
-import { loadPathConceptNames } from './path-concept-names';
+import { type ReplanAttributionEvidence } from './ReplanAttributionService';
 import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
-import { teachingSessionRepository, TeachingSessionConflictError, type TeachingSessionRecord, type TeachingSessionMessage } from './TeachingSessionRepository';
-import { runWithTeachingSession } from './teaching-session-context';
+import { teachingSessionRepository, TeachingSessionConflictError, type TeachingSessionMessage } from './TeachingSessionRepository';
 import { buildTeachingScenarioContext, type TeachingScenarioContext } from './TeachingContextBuilder';
-import { flushPendingObservations } from './teaching-observer.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import {
   buildClassroomEvent,
@@ -45,49 +25,25 @@ import {
   buildPathBackgroundContext,
   buildTeachingControlContext,
   buildTeachingStateWithArtifacts,
-  deriveTeachingRuntimeSignals,
   initialClassroomStage,
 } from './teaching-classroom-flow';
 import {
   KnowledgePointStatus,
   cloneKnowledgePoints,
-  computeKnowledgeDelta,
   normalizeFrozenKnowledgeState,
   normalizeKnowledgePoints,
 } from './teaching-knowledge-state';
 import {
-  buildEndWrapupFallback,
   buildRecoveredOpening,
-  commitSessionLoadMetric,
   composeWelcome,
-  computeEffectiveDurationMinutes,
-  computeSessionEvidence,
-  hasLearnerTurn,
 } from './teaching-session-views';
 import { generateOpening } from './teaching-turn-engine';
 import { resolvePredictionWaitMs, waitWithinBudget } from './prediction-budget';
-import { buildLessonContract, type LessonContract, type LessonReport } from './lesson-contract';
-import { AI_TEACHING_AGENT_ID, requireTeachingRevision } from './teaching-turn-shared';
-import { conceptConsolidatorService } from '../learner/ConceptConsolidatorService';
-import { lessonPrepService } from './lesson-prep.service';
-import { resolveWrapupLearnerGoal } from './wrapup-learner-goal';
-import { conceptLoadService } from '../memory/concept-load.service';
-import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
-import { insightCalibrationService } from '../learner/insight-calibration.service';
-import { markMisconceptionsAddressed } from '../learner/misconception-ledger.service';
-import { recordChurnRiskAtFinalize } from '../learner/churn-evidence.service';
-import { recordDistressAbandonEvidence } from '../learner/distress-signal';
+import { buildLessonContract, type LessonContract } from './lesson-contract';
 import { learnerExitService } from '../learner/LearnerExitService';
-import { learnerProjectionService } from '../learner/LearnerProjectionService';
-import { learnerSnapshotService } from '../learner/LearnerSnapshotService';
-import { learnerStateReviewService } from '../learner/LearnerStateReviewService';
 import { recordTaskDifficultyAdjustment } from '../learner/TaskDifficultyAdjustmentLedger';
-import { retentionProbeService } from '../learner/retention-probe.service';
-import { memoryTraceService } from '../memory/memory-trace.service';
 import { reviewQuotaService } from '../memory/review-quota.service';
 import { reviewPlanService } from '../memory/review-plan.service';
-import { dashboardGuidanceSnapshotService } from '../learner/DashboardGuidanceSnapshotService';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import type {
   SessionOpeningScene,
   SessionResumeMode,
@@ -173,7 +129,6 @@ export function buildEndSessionRequestIdentity(endReason: string) {
 }
 
 /** 收束口径谓词已独立成模块（2026-11-03 超大文件棘轮：本文件只许缩短）。导出签名不变。 */
-import { ABNORMAL_CLOSURE_STATUSES, GHOST_SESSION_MAX_SECONDS, GHOST_SESSION_MAX_USER_TURNS, isAbnormalSessionClosure } from './session-closure-predicates';
 export { ABNORMAL_CLOSURE_STATUSES, GHOST_SESSION_MAX_SECONDS, GHOST_SESSION_MAX_USER_TURNS, isAbnormalSessionClosure } from './session-closure-predicates';
 
 /**

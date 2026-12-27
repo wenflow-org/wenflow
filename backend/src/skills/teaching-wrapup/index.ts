@@ -1,4 +1,3 @@
-import { CallerInfo } from '../../gateway/api-gateway';
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { fenceUntrustedText, fenceUntrustedValue } from '../../core/input-fence';
@@ -288,11 +287,8 @@ export const sessionWrapupAgentDefinition: AgentDefinition = {
 import {
   parseContent,
   hasReviewHints,
-  findUnsupportedRetentionClaims,
   stripUnsupportedRetentionClaims,
   verifyKnowledgeEvidence,
-  downgradeMasteredOnNegativeEvidence,
-  capMasteredOnInsufficientEvidence,
   stripArithmeticMismatchItems,
   isSummary,
   normalizeSummaryConstants,

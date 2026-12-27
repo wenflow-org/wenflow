@@ -1,43 +1,6 @@
-import express, { Request, Response } from 'express';
-import { authMiddleware } from '../../middleware/auth.middleware';
-import { getPlatformSettings, updatePlatformSettings } from '../../services/platform/platform-settings.service';
 import { startOfDay, recentDaysStart } from '../../services/time/day-boundary';
-import {
-  getAgentManifest,
-  getCanonicalAgentId,
-  getMonitoringGroupMappings,
-  getAgentRelations,
-  isManifestAgent
-} from '../../services/agents/agent-manifest.service';
-import { getGateway } from '../../gateway';
-import {
-  DEFAULT_PATH_AGENT_INPUT_CONFIG,
-  getPathAgentInputConfig,
-  savePathAgentInputConfig
-} from '../../services/agents/agent-config.service';
-import pathCoordinator from '../../coordinators/path.coordinator';
-import { logger } from '../../utils/logger';
-import {
-  getPlatformReliabilitySettings,
-  getReliabilityHardLimits,
-  updatePlatformReliabilitySettings
-, isFallbackEffectivelyDisabled } from '../../services/agents/reliability-settings.service';
-import { applyRpmLimitsFromSettings } from '../../services/agents/rpm-limit-config.service';
-import { telemetryWriter } from '../../services/metrics/telemetry-writer.service';
-import { checkIsAdmin } from '../../services/admin/admin-access.service';
-import {
-  timeoutErrorSignals,
-  buildErrorCategoryWhere,
-  buildTimeoutCondition,
-  classifyFailureCategory
-} from '../../services/admin/failure-classification';
-import { computeOverviewStats, clearOverviewAllTimeCache, computeClosureCompletionSummary } from '../../services/admin/platform-overview.service';
-import { fetchAgentLogRows, fetchAgentLogStats, fetchAgentLogWithAttempts, type AgentLogStatsTuple, type AgentLogRow } from '../../services/admin/platform-agent-logs.service';
-import { getPlatformActivityFeed } from '../../services/admin/platform-activity.service';
-import { listTeachingSessionsDebug } from '../../services/admin/platform-teaching-sessions.service';
-import { triageUnclassifiedFailuresAuto } from '../../services/admin/log-triage.service';
-import { runBackgroundTask } from '../../services/jobs/background-task-tracker.service';
-import { runManualLogTriage } from './platform-log-triage';
+import { computeOverviewStats, clearOverviewAllTimeCache } from '../../services/admin/platform-overview.service';
+import { fetchAgentLogRows, fetchAgentLogStats, type AgentLogStatsTuple, type AgentLogRow } from '../../services/admin/platform-agent-logs.service';
 
 
 export const OVERVIEW_STATS_TTL_MS = 300 * 1000;

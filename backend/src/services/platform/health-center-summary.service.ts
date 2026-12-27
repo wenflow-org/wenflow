@@ -23,7 +23,6 @@ import {
   getSkillCompletion,
   type CompletionState,
 } from '../skill-registry/skill-completion.service';
-import { loadCoreFile } from '../prompt-lab/core-file-loader';
 import { listRawManifestEntries } from '../agents/agent-manifest.service';
 import type { SkillsBook } from '../skill-registry/skills-file';
 import { readDegradationEvents } from '../../skills/degradation-telemetry';

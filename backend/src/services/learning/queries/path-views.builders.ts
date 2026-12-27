@@ -1,25 +1,15 @@
 import prisma from '../../../config/database';
 import telemetryPrisma from '../../../config/telemetry-database';
-import { resolvePathTopologyPolicy } from '../path-topology-policy';
-import { loadTeachingMessagesForIds } from '../../ai-teaching/teaching-session-message-store';
-import { logger } from '../../../utils/logger';
-import stateTrackingService from '../learning-state.service';
 import {
   buildGenerationRunStatus,
-  getSafeGenerationErrorMessage,
-  isGenerationRunStale,
-  resolveGenerationRetry,
   type PersistedPathGenerationRun,
 } from '../path-generation-status';
-import { getActiveGenerationRun } from '../generation/run-lifecycle';
-import { dayKeyOf } from '../../time/day-boundary';
 import {
   buildSceneSummaryFromFraming,
   getSceneFramingNormalizedInput,
   isSuspiciousCognitiveDomain,
   isSuspiciousCoreConceptName,
   normalizeConceptText,
-  normalizePathHoursFromTasks,
   normalizeSessionDurationMinutes,
   normalizeStageTracePhase,
   normalizeStageTraceStatus,
@@ -31,7 +21,6 @@ import {
   parsePathGenerationStatus,
   parsePathMilestoneConceptBindings,
   parsePathPromptTemplate,
-  parsePathSummary,
   parseTaskLearningObjectives,
   buildConceptMap,
   resolveMilestoneConcept,
@@ -39,9 +28,8 @@ import {
   resolvePersistedNormalizedInput,
   resolveTaskConcept,
 } from '../learning.helpers';
-import { extractPromptMaterials, PATH_MATERIAL_LIMITS, topicMaterialOwnerKey } from '../../materials/material-prompt-projection';
+import { topicMaterialOwnerKey } from '../../materials/material-prompt-projection';
 import { readRecord } from '../../materials/material-store';
-import { resolvePathKcStatus } from '../path-kc-status';
 import type { PathSceneFraming, PathStageTraceItem } from '../learning.types';
 
 type PathViewTask = {

@@ -6,48 +6,22 @@
  * 由 coordinator / learning.service 直接调用。
  */
 
-import { paceSignalRangeConfig, timeHorizonPaceMapping, tightBudgetConfig } from '../../config/pedagogy.config';
 import { normalizePathDifficulty } from './path-difficulty';
 import { normalizeDeadlineDate } from './deadline-date';
-import { resolveCapacity, parseSessionMinutes } from './capacity-authority';
 import { normalizeSkillNature, normalizePlatformJudgment } from './goal-path-visible-summary';
-import { dayKeyOf, endOfDay, parseDayKeyStart } from '../time/day-boundary';
 import type { PathSceneFramingNormalizedInput } from './learning.types';
 
 import {
-  type PlanningPaceSignal,
   type TimeBudgetCadence,
-  type SessionLengthSource,
   type LearnerLoadProfile,
-  type ScopeSize,
-  type TopicGranularity,
   type PlanningHints,
-  type BudgetDerivation,
-  type CapacityDeficitReport,
   type TriageHint,
-  MAX_OBJECTIVE_SCOPE_HOURS,
-  SCOPE_SIZE_RANGES,
   TOPIC_GRANULARITY_BOUNDS,
-  ONE_SITTING_BOUNDS,
-  ONE_SITTING_MAX_HOURS,
   normalizeString,
   normalizeStringArray,
   normalizeCadence,
-  normalizeSessionLengthSource,
-  inferSessionLengthSource,
-  positiveFinite,
-  hasR8TimeShape,
-  inferWeeksUntilDeadline,
-  isMinimalAvailabilitySignal,
-  isLowLoadToleranceSignal,
-  inferMaxWeeksFromTimeHorizon,
-  parseBudgetMinutes,
-  inferPaceSignal,
   normalizeScopeSize,
   parseTopicGranularity,
-  deriveTriageHint,
-  clampStageTasksToHints,
-  clampHintsToOneSitting,
 } from './path-planning-hints.types';
 export * from './path-planning-hints.types';
 import { derivePlanningHints } from './path-planning-hints';

@@ -1,9 +1,5 @@
-import { createHash } from 'crypto';
 import type { Prisma } from '@prisma/client';
-import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
-import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import { conceptRegistryService } from './concept-registry.service';
@@ -12,18 +8,14 @@ import {
   ALIAS_RECORD_EVIDENCE_TYPE,
   buildAliasMergeId,
   buildMergeId,
-  CONSOLIDATION_AUDIT_KEY_PREFIX,
   CONSOLIDATION_AUDIT_PROJECTION_SCOPE,
   consolidationAuditKey,
   KEY_DROP_EVIDENCE_TYPE,
   KEY_MERGE_EVIDENCE_TYPE,
   MAX_ALIAS_ROLLBACK_ROWS,
-  MAX_AUDIT_PROPOSALS,
-  MAX_CANDIDATES,
   MERGE_RECORD_EVIDENCE_KEY,
   MERGE_RECORD_EVIDENCE_TYPE,
   parseMergeRecord,
-  THROTTLE_HOURS,
   type AppliedConceptAliasMerge,
   type AppliedConceptMerge,
   type AppliedKeyDrop,
@@ -33,17 +25,11 @@ import {
   type RejectedConsolidationItem,
 } from './concept-consolidator.types';
 import {
-  buildKeyMergeFields,
-  candidateFingerprint,
   classifyProposals,
   conceptFormKey,
   findSameFormGroups,
-  maxDateOf,
-  mergeBeliefEntries,
-  minDateOf,
   pickDeterministicWinner,
   planMerge,
-  validateConsolidation,
   type ProposalTrack,
   type TraceRow,
 } from './concept-consolidator.rules';
@@ -92,7 +78,7 @@ function consolidationTxFrom(client: Prisma.TransactionClient): ConsolidationTx 
   };
 }
 
-import { ConceptConsolidatorService, defaultDeps, type ConceptConsolidatorDeps } from './ConceptConsolidatorService';
+import { defaultDeps, type ConceptConsolidatorDeps } from './ConceptConsolidatorService';
 
 function auditCtx(self: unknown): ConsolidationAuditContext {
   return self as ConsolidationAuditContext;

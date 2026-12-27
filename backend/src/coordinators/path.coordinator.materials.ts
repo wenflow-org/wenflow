@@ -1,14 +1,9 @@
 import { logger } from '../utils/logger';
-import prisma from '../config/database';
 import { enqueueBackgroundJob } from '../services/jobs/background-job.service';
 import { captureBackgroundJobContext, runWithBackgroundJobContext, type BackgroundJobTraceContext } from '../services/jobs/background-job.context';
 import { registerBackgroundJobHandler, type BackgroundJobHandler } from '../services/jobs/background-job.worker';
-import learningService from '../services/learning/learning.service';
-import { resolvePathTopologyPolicy } from '../services/learning/path-topology-policy';
 import { buildFramedNormalizedInput, type LearnerLoadProfile, type TriageHint } from '../services/learning/path-planning-hints';
 import {
-  buildUploadedMaterialPacks,
-  buildUploadedMaterialPacksAsync,
   buildPackFromMaterial,
   buildPackFromMaterialAsync,
   MAX_UPLOAD_MATERIAL_PACKS,
@@ -17,7 +12,6 @@ import {
 import {
   listMaterials,
   readMaterial,
-  readRecord,
   readRecordFromOwners,
   type MaterialRecord,
 } from '../services/materials/material-store';
@@ -33,30 +27,15 @@ import { isPluginEnabledSync } from '../services/plugins/plugin-states.service';
 import { patchPathsWithAsyncMaterials, type AsyncMaterialPatch } from '../services/materials/material-async-collect.service';
 import { collectBriefsWithDeadline } from '../services/materials/path-material-brief.service';
 import {
-  assertPathGenerationAllowed,
-  evaluateGoalTriageEvidence,
-  PathGenerationBlockedError,
-  type GoalTriageEvidence,
-} from '../services/learning/path-generation-gate';
-import { resolveGoalTriageEvidenceForPathId } from '../services/learning/goal-triage-evidence';
-import { parsePathPromptTemplate } from '../services/learning/learning.helpers';
-import type { ResponseTriage } from '../services/learning/response-triage';
-import {
-  assertClarificationReadyForPath,
-  auditMilestoneRationales,
-  ClarificationRequiredError,
-  isClarificationEnforceEnabled,
   type ClarificationContract,
 } from '../services/learning/goal-clarification-contract';
 import {
-  getPathAgentInputConfig,
-  type PathAgentInputConfig
+  type PathAgentInputConfig,
 } from '../services/agents/agent-config.service';
-import type { GoalPathTimeBudgetCadence, GoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
-import { normalizeSchoolAnchorShape, normalizeSkillNature, normalizePlatformJudgment } from '../services/learning/goal-path-visible-summary';
+import type { GoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
 import { normalizeDeadlineDate } from '../services/learning/deadline-date';
 import { isDeadlineExplicitlyUnspecified, deriveRelativeDeadline, parseAbsoluteDeadline } from '../services/learning/deadline-text';
-import { resolveCapacity, clampSessionLength } from '../services/learning/capacity-authority';
+import { resolveCapacity } from '../services/learning/capacity-authority';
 import type { MaterialNeed, MaterialPackResult } from '../skills/path-material-collect/types';
 import type { PathSceneFramingNormalizedInput } from '../services/learning/learning.types';
 

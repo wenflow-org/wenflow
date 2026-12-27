@@ -1,75 +1,19 @@
-import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../../utils/logger';
 import prisma from '../../../config/database';
-import learningService from '../../../services/learning/learning.service';
-import { assertPathMutationSafe } from '../../../services/learning/path-mutation-safety';
 import aiTeachingOrchestrator from '../../../services/ai-teaching/AITeachingCoordinator';
 import { teachingSessionRepository } from '../../../services/ai-teaching/TeachingSessionRepository';
 import { evaluateLessonContractGate, type LessonContractGate } from '../../../services/ai-teaching/lesson-contract';
-import { sessionFinalizationService } from '../../../services/ai-teaching/SessionFinalizationService';
-import { executeSkill, virtualLearnerLearnTurnSimulatorDefinition, virtualLearnerEpistemicGroundingDefinition } from '../../../skills';
-import type { HeldMisconception } from '../../../skills/simulation-learn-turn';
-import { sessionWrapupAgent, type SessionWrapupInput } from '../../../skills/teaching-wrapup';
-import simulatedDayService from '../services/simulated-day.service';
-import { safeJsonParse } from '../../../utils/safe-json';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
-import { writeProfileConceptsAfterLesson } from '../../../modules/virtual-lab/learner-memory';
-import { detectTeacherOverload } from '../../../modules/virtual-lab/cognitive-load';
-import { buildClassroomArtifactsText } from '../../../modules/virtual-lab/teacher-visible-content';
 import type { SimulationMilestone, SimulationTask, StageResults, TeachingState, VirtualSessionWithProfile } from '../../../modules/virtual-lab/vlab-types';
-import type { SimulationContext, SimulationLogEntry, ConversationHistoryItem, VirtualLearnerProfile } from './simulation.types';
-import { LEARN_AUTO_TURN_CAP } from './simulation.constants';
+import type { SimulationLogEntry, ConversationHistoryItem, VirtualLearnerProfile } from './simulation.types';
 import {
   buildLearningProgressSnapshot,
-  buildLessonOpeningHistory,
-  buildProgressAfterTaskCompletion,
-  countTaskProgress,
-  findTaskInPath,
-  getRunnableTasks,
-  resolveLearnTurnBudget,
-  isAbortLikeLearnError,
-  isTransientUpstreamLearnError,
-  isProviderRetryable,
-  resolveSimLearnerState,
-  getSessionFrictionBudget,
-  parseProfileData,
-  parseStageResultsPayload,
-  parseStoryContextFromStageResults,
-  mergeLearnerState,
-  resolveStaleTaskRecovery,
-  findNextPendingMilestone,
 } from './simulation.helpers';
-import { decideControlledError } from '../../../skills/virtual-learner-shared/schemas';
-import { findMisconceptionFor } from '../../../config/misconception-corpus';
 import {
-  locateLearningTask,
-  buildTeachingTurnContext,
-  loadTeachTurnKnowledgeAssets,
-  computeClosureDecision,
-  advanceLearnerDoneStreak,
-  shouldBreakClosureLoop,
-  LEARN_CLOSURE_LOOP_BREAK_TURNS,
   isExtensionActive,
-  shouldCompleteExtension,
-  LEARN_EXTENSION_MAX_TURNS,
-  LEARN_REVIEW_TURN_CAP,
-  appendClosureTrace,
-  evaluateStuckClosure,
   buildNextLearningState,
-  buildTeacherWhiteboardText,
-  buildTeacherVisibleContent,
-  auditGroundingCompliance,
-  clampLearnerStateToJudgment,
-  reconcileKnowledgeBoardWithJudgment,
   type LearningClosureDecision,
 } from './simulation.learn.steps';
-import { VirtualSessionLeaseBusyError } from './simulation.errors';
-import { acquireSessionLease, releaseSessionLease } from './simulation.lease';
-import {
-  buildAssistedMemoryRecall,
-  persistKnowledgeState,
-  recordAssistedMemoryRecallOutcomes,
-} from './simulation.memory';
 
 /**
  * 学习者视角的单节软时间预算（回合数）：只用于模拟器判断「今天是不是该下课了」，
@@ -77,7 +21,6 @@ import {
  * 一次 20 分钟微课的真实话轮量；有未解卡点时允许再留 1-2 轮。
  */
 const LEARN_LEARNER_SOFT_TURN_BUDGET = 18;
-import type { PendingTeachingCheckpoint } from './simulation.coordinator';
 import type { SimulationOrchestrator } from './simulation.coordinator';
 
 

@@ -1,13 +1,10 @@
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { safeJsonParse } from '../../utils/safe-json';
-import { recordDegradation } from '../../skills/degradation-telemetry';
 import { executeSkill, virtualLearnerMemoryCuratorDefinition } from '../../skills';
-import { learningStateService } from '../../services/learning/learning-state.service';
 import { buildLearnerMemorySnapshot, deriveCuratedSelfState, extractSelfStateFromTrace, recordCompletedArtifact, writeProfileConceptsAfterLesson, type LessonKnowledgePoint, type SelfReportedLearnerState } from './learner-memory';
 import { buildMemoryRecallHints, type MemoryRecallHint } from './memory-recall';
-import { buildCheckpointAction } from './blackbox-checkpoint';
-import { isExtensionSourceSettled, type LearnerAction, type LearnerObservation, type PlatformControlReceipt, type PlatformInteractionResult, type TaskCompletionCheckpoint } from './contracts';
+import { type LearnerObservation, type PlatformControlReceipt, type PlatformInteractionResult, type TaskCompletionCheckpoint } from './contracts';
 import { PlatformUserAdapter, type FlowHomeSnapshot } from './platform-user-adapter';
 import { assertBlackboxSessionMode, VirtualSessionModeError } from './session-mode';
 import { asErrorLike, type StageResults, type VirtualSessionRow } from './vlab-types';

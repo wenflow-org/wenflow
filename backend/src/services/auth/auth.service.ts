@@ -9,8 +9,6 @@ import {
   verifySessionToken,
   signAccessToken,
   signRefreshToken,
-  verifyAccessToken,
-  verifyRefreshToken,
 } from '../../utils/session-token';
 import { getPasswordResetMailProvider } from './password-reset-mailer';
 import { isLoginBlockedSyntheticUser } from '../../utils/test-account';

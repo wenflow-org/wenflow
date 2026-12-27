@@ -10,22 +10,17 @@ import systemPrisma from '../config/system-database';
 import { AgentRegistry } from './registries/agent-registry';
 import { SkillRegistry } from './registries/skill-registry';
 import { getAPIGateway } from './api-gateway';
-import { getRequestContext, runWithContext } from './api-gateway/context';
-import { logger } from '../utils/logger';
 import {
   AgentDefinition,
   AgentInput,
   AgentOutput,
   AgentContext,
-  AgentExecutionRequest,
-  AgentExecutionResult
 } from '../agents/protocol';
 import type { SkillDefinition, SkillExecutionOptions, SkillExecutionResult } from '../skills/protocol';
 import type { SkillHandler } from '../skills/executor';
 import type { AgentMatchRule, AgentRegistration } from './registries/agent-registry';
 import type { SkillMatchRule, SkillRegistration } from './registries/skill-registry';
 import type { ChatRequest } from './api-gateway/types';
-import { normalizeAgentOutput } from '../agents/output-normalizer';
 import { executeSkillHandler } from '../skills/executor';
 import { assertSkillPluginEnabled } from '../skills/plugin-gate';
 import { mcpGateway } from '../core/mcp/McpGateway';

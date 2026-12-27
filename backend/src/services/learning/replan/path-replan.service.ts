@@ -8,28 +8,16 @@
 import prisma from '../../../config/database';
 import { withTransaction } from '../../../utils/with-transaction';
 import { logger } from '../../../utils/logger';
-import { executeSkill } from '../../../skills';
-import { stageDesignerDefinition } from '../../../skills/path-task-design';
-import { getRequestContext, runWithContext } from '../../../gateway/api-gateway/context';
-import { assertGenerationRunFence, assertStageTasksPresent } from '../path-generation-status';
-import { extractPromptMaterials, STAGE_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
-import { summarizeSectionRefPositions } from '../../materials/material-refs';
+import { assertGenerationRunFence } from '../path-generation-status';
 import {
   assertPathMutationSafe,
   buildPathReplanSnapshot,
-  claimPathReplanSnapshot,
   createPathVersioningUnsupportedError,
   isPathMutationConflictError,
   PathMutationConflictError,
-  type PathReplanSnapshot,
 } from '../path-mutation-safety';
 import {
-  generateDisplayLabel,
-  getSceneFramingNormalizedInput,
-  normalizePathTaskType,
-  parsePathCognitiveDesign,
   parsePathPromptTemplate,
-  resolvePersistedNormalizedInput,
 } from '../learning.helpers';
 import {
   appendReplanSnapshot,
@@ -44,14 +32,6 @@ import { enqueueDomainEvent } from '../../../events/outbox.repository';
 import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import { learnerProjectionService } from '../../learner/LearnerProjectionService';
-import {
-  buildReplanKcAnnotationPatch,
-  materializeReplanConceptGraph,
-  prepareReplanKcSync,
-  recordReplanTaskSidecars,
-  resetReplanSyncCollectors,
-  resolveReplanCanonicalConceptId,
-} from './path-replan.kc-sync';
 import { enqueueBackgroundJob } from '../../jobs/background-job.service';
 import { captureBackgroundJobContext, runWithBackgroundJobContext } from '../../jobs/background-job.context';
 import type { BackgroundJobTraceContext } from '../../jobs/background-job.context';
@@ -69,13 +49,6 @@ import {
 
 import {
   PathReplanNoTargetStageError,
-  REPLAN_TASK_RATIO,
-  REPLAN_TASK_RATIO_DEFAULT,
-  ReplanTaskDraft,
-  resolveReplanTaskRatio,
-  resolveAdvisoryAction,
-  FLEXIBLE_TASK_TYPES,
-  resolveTaskAdjustability,
   resolveStageReplanTarget,
   redesignMilestoneTasks,
 } from './path-replan.redesign';

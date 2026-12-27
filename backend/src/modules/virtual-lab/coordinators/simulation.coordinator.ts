@@ -22,12 +22,6 @@ import {
 import { safeJsonParse } from '../../../utils/safe-json';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { resolveSessionBudget } from '../../../modules/virtual-lab/session-budget';
-import { boundSimulationLog } from '../../../services/platform/simulation-log-buffer';
-import {
-  appendSessionLogs,
-  loadSessionLogs,
-  replaceSessionLogs
-} from '../../../services/platform/virtual-session-log-store';
 import { now as clockNow } from '../../../core/clock';
 import type { LeaseClientLike } from '../../../modules/virtual-lab/vlab-types';
 import type {
@@ -61,15 +55,13 @@ import {
 import {
   buildProgressAfterTaskCompletion,
   isRetryableLearnUpstreamError,
-  isAbortLikeLearnError,
   isRequestAborted,
   isTeachingSessionStaleError,
   isTerminalTeachingSessionConflictError,
   attachStaleRetryContext,
-  boundTaskCompletionError,
   parseStageResultsPayload,
   buildGoalVisibleContext,
-  buildLessonOpeningHistory
+  buildLessonOpeningHistory,
 } from './simulation.helpers';
 import {
   detectStaleRunningSession,
@@ -102,7 +94,6 @@ import {
   generateWrapupForSession as learnPhaseGenerateWrapupForSession,
 } from './simulation.learn-phase';
 import { isTeachingTurnHiccupError } from './simulation.learn-phase';
-import { appendStuckAttributionEntry } from './simulation.learn.steps';
 import {
   completeCheckpointedSimulationTask as execPhaseCompleteCheckpointedSimulationTask,
   executeSingleStep as execPhaseExecuteSingleStep,
