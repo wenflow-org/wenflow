@@ -56,8 +56,6 @@
     "pipeline:map:check": "ts-node src/scripts/export-pipeline-map.ts --check",
     "preset:invariants": "ts-node --transpile-only scripts/audit-preset-invariants.ts",
     "preset:invariants:db": "ts-node --transpile-only scripts/audit-preset-invariants.ts --with-db",
-    "offline:eval": "node scripts/offline-eval/run.mjs --target=all",
-    "offline:eval:selftest": "node scripts/offline-eval/run.mjs --selftest",
     "prompts:lint": "ts-node --transpile-only src/scripts/lint-prompts.ts",
     "prompts:check-handoff": "ts-node --transpile-only src/scripts/check-input-handoffs.ts",
     "prompts:snapshots": "ts-node src/scripts/generate-agent-snapshots.ts",
