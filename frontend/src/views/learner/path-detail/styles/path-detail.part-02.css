@@ -88,10 +88,11 @@
    与同页「调整这条路径」的居中弹窗对不上轴；改成标准垂直居中。
    内容比视口高时由 align-items: center 的 safe 回退（safe center）保证顶部不被裁。 */
 .detail-portal.side-modal-mask {
-  position: fixed; inset: 0; z-index: var(--mk-z-modal, 200);
+  position: fixed; inset: 0; z-index: calc(var(--mk-z-modal, 300) + 10);
   display: flex; align-items: safe center; justify-content: center;
   padding: 24px 16px; overflow: auto;
-  background: color-mix(in srgb, var(--canvas) 62%, transparent);
+  background: var(--wf-overlay, color-mix(in srgb, var(--canvas) 72%, transparent));
+  backdrop-filter: blur(3px);
   animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .detail-portal .side-modal {
