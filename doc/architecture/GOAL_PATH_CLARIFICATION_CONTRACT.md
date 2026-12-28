@@ -282,12 +282,12 @@ interface MilestoneRationale {
 
 最后一个里程碑必须 `serves = stopping`，否则路径终点不产出停机证据。只服务「学科完整性」而不服务核心问题的里程碑要删掉或合并。
 
-执行分两级：
+执行口径（2026-12-27 起）：**非阻断观测（flagged-only）**。
 
-1. **带反馈重规划**：输出校验发现 rationale 缺失或终点不服务 stopping → 校验失败，带具体补写要求重试一次。
-2. **落库前硬阻断**：重试后仍缺失 → 在任何 DB 写入之前抛 `CLARIFICATION_REQUIRED`，路径标 failed，不会以 active 形态交出去；`path.coordinator` 另有落库后回读审计，触发即 fail closed。
-
-代码层只做结构检查（`auditMilestoneRationales`）；「是否真的服务了契约」由 `path-reviewer` 做语义评审。审计取数走 `aiPromptTemplate.suggestedMilestones`——里程碑表没有 `rationale` 列，落库只写白名单字段。
+- `path-planning` 输出校验、`persistGeneratedPath` 落库前、`path.coordinator` 落库后回读都会调用 `auditMilestoneRationales`；缺 rationale 或终点未服务 stopping 时只记 `logger.warn` + `recordDegradation`（`PATH_SEMANTIC_GUARD_OBSERVED` / `P3_NOTICE` / `flagged-only`）。
+- 不因 rationale 缺漏触发带反馈重试，不抛 `CLARIFICATION_REQUIRED`，也不把路径标 `failed`；路径照常落库，避免局部溯源元数据让整条合法路径作废。
+- 代码层只做结构检查（`auditMilestoneRationales`）；「是否真的服务了契约」由 `path-reviewer` 做语义评审。审计取数走 `aiPromptTemplate.suggestedMilestones`——里程碑表没有 `rationale` 列，落库只写白名单字段。
+- `GOAL_CLARIFICATION_ENFORCE=0` 时跳过 rationale 审计（回滚口）；Path 入口的澄清契约严格预检不受此口径影响。
 
 ### 6.3 与 Path 既有机制的关系
 
@@ -464,10 +464,10 @@ Path 的三块基础设施直接消费澄清契约：RPKT 前提递归、CLT 负
 | 契约内核 | `backend/src/services/learning/goal-clarification-contract.ts` | 纯函数：`deriveClarificationGaps`、`canProposeClarification`、`decideClarificationConfirmationGate`、`assertClarificationReadyForPath`、`auditMilestoneRationales`、`isClarificationEnforceEnabled` |
 | 响应改写 | `backend/src/services/learning/goal-clarification-gate.ts` | `applyClarificationGateToResponse`、`enforceClarificationGate`、`enforceClarificationConfirmationGate` |
 | 服务与分诊 | `goal-conversation.service.ts` · `response-triage.ts`（同目录） | 接入门控；`triageGoalResponse` 按契约属性派生去向 |
-| Path 编排 | `backend/src/coordinators/path.coordinator.ts` | `normalizeGoalRequest` 入口预检；`generate` 落库后回读审计 |
-| Path 生成 | `backend/src/services/learning/generation/path-generation.core.ts` | `assertClarificationRationalesReadyForPersistence`：落库前硬阻断 |
-| Skill | `backend/src/skills/path-planning/index.ts` | 输出校验时审计 rationale，缺失即带反馈重试一次 |
-| 测试 | `goal-clarification-contract.test.ts`、`goal-clarification-gate.test.ts`、`path-generation.rationale.test.ts` | 门控语义、改写行为、rationale 两级防线 |
+| Path 编排 | `backend/src/coordinators/path.coordinator.ts` | `normalizeGoalRequest` 入口预检；`generate` 落库后回读审计（flagged-only 观测） |
+| Path 生成 | `backend/src/services/learning/generation/path-generation.core.ts` | `observeClarificationRationalesForPersistence`：落库前非阻断观测（兼容别名 `assertClarificationRationalesReadyForPersistence`） |
+| Skill | `backend/src/skills/path-planning/index.ts` | 输出校验时审计 rationale，缺失只落 warn/遥测、不重试不阻断 |
+| 测试 | `goal-clarification-contract.test.ts`、`goal-clarification-gate.test.ts`、`path-generation.rationale.test.ts` | 门控语义、改写行为、rationale flagged-only 观测 |
 
 ---
 

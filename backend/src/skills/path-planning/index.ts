@@ -917,14 +917,9 @@ ${replan ? renderReplanSection(replan) : ''}
     }),
     retryStrategy: {
       maxAttempts: 2,
+      // SCOPE_UNBOUND（validateScopeBinding 以 blocking:false 调用）与 rationale 审计
+      // 都已改为 flagged-only，不再产生可重试的 failureReason；这里只保留真正的结构/语义校验重试提示。
       onValidationFail: ({ failureReason }) => `${buildPathValidationRepairNotice(failureReason)}`
-        + (failureReason.includes('SCOPE_UNBOUND') && learningScope ? String.fromCharCode(10) + formatScopeForPrompt(learningScope) + String.fromCharCode(10) : '')
-        + (failureReason.includes('CLARIFICATION_RATIONALE_NOT_SATISFIED')
-          ? String.fromCharCode(10) + '每个 milestone 必须补 rationale：'
-            + '{ "serves": "core|baseline|stopping|constraint", "evidence": "引用澄清契约的哪一条", "assumes": "可选" }；'
-            + '最后一个 milestone 的 rationale.serves 必须是 stopping，且 evidence 要对上 stopping.statement（subject 拓扑除外）。'
-            + '缺 rationale 或终点不服务 stopping（非 subject 拓扑）会被拒绝落库。' + String.fromCharCode(10)
-          : '')
         + `上次失败原因：${failureReason}`,
     },
   }, input, { userId, ...(systemPromptOverride ? { systemPromptOverride } : {}) });

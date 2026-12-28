@@ -76,7 +76,7 @@ import {
   buildPathAdjustmentEvidence,
   buildPathAgentInput,
   buildSuggestedMilestoneSnapshot,
-  assertClarificationRationalesReadyForPersistence,
+  observeClarificationRationalesForPersistence,
   readPathClarification,
   readPathSchoolAnchor,
 } from './path-generation.builders';
@@ -87,6 +87,7 @@ export {
   normalizeMilestonesWithConcepts,
   buildPathAgentInput,
   buildSuggestedMilestoneSnapshot,
+  observeClarificationRationalesForPersistence,
   assertClarificationRationalesReadyForPersistence,
 } from './path-generation.builders';
 
@@ -330,9 +331,10 @@ async function persistGeneratedPath(
   const persistedMilestones: PersistedMilestoneInput[] = normalizedMilestonesData;
   const topology = normalizePathTopology(analysis.topology);
   const topologyPolicy = resolvePathTopologyPolicy(topology);
-  // Phase 3：有澄清契约时，rationale 不闭环不得落库（重试已在 skill 校验层做过一次）。
+  // 2026-12-27：有澄清契约时，rationale 缺漏只作非阻断观测（flagged-only），
+  // 不重试、不阻断落库；语义评审交给 path-reviewer。
   // 拓扑策略决定末阶段是否必须 serves=stopping（教材/多单元无单一收口作品）。
-  assertClarificationRationalesReadyForPersistence(
+  observeClarificationRationalesForPersistence(
     normalizedMilestonesData,
     readPathClarification(data),
     { requireStopping: topologyPolicy.requiresStoppingRationale },
@@ -1044,5 +1046,3 @@ export async function markActiveGenerationFailed(pathId: string, error: unknown,
     if (!(fenceError instanceof Error) || fenceError.message !== 'GENERATION_RUN_FENCED') throw fenceError;
   }
 }
-
-

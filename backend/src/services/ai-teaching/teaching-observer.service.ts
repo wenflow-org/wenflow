@@ -134,7 +134,8 @@ function lastLearnerMessage(priorMessages: EnqueueTurnObservationParams['priorMe
 export function resolveObservationSkip(
   params: EnqueueTurnObservationParams,
   mode: TeachingObserverMode,
-  state: { failureCount: number; inFlight: boolean }
+  state: { failureCount: number; inFlight: boolean },
+  maxFailures: number = TEACHING_OBSERVER_MAX_FAILURES,
 ): ObservationSkipReason | null {
   if (mode !== 'shadow') return 'mode-off';
   if (params.isResumeContinue) return 'resume-continue';
@@ -144,7 +145,7 @@ export function resolveObservationSkip(
   const learnerMessage = params.learnerMessage.trim();
   if (!learnerMessage) return 'empty-message';
   if (lastLearnerMessage(params.priorMessages)?.trim() === learnerMessage) return 'duplicate-message';
-  if (state.failureCount >= TEACHING_OBSERVER_MAX_FAILURES) return 'failure-budget';
+  if (state.failureCount >= maxFailures) return 'failure-budget';
   if (state.inFlight) return 'duplicate-turn';
   return null;
 }
@@ -171,7 +172,7 @@ export class TurnObserver {
       const skip = resolveObservationSkip(params, mode, {
         failureCount: this.failures.get(params.sessionId) ?? 0,
         inFlight: this.inFlight.has(key),
-      });
+      }, this.deps.maxFailures ?? TEACHING_OBSERVER_MAX_FAILURES);
       if (skip) {
         logger.debug('[teaching-observer] 回合观测跳过', { sessionId: params.sessionId, revision: params.revision, reason: skip });
         return { status: 'skipped', reason: skip };

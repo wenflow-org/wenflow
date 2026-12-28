@@ -40,9 +40,9 @@ describe('skills-file loader（P0 户口簿）', () => {
 
     const handlerOnly = byKind('handler-only');
     // #235：noPromptFile 是「有没有提示词文件」的字面语义，不再恒等于 handler-only。
-    // 声明了独立提示词产物（promptArtifact）的 handler-only 必须为 false，其余默认 true。
+    // 声明了 coreFile 或独立提示词产物（promptArtifact）的 handler-only 必须为 false，其余默认 true。
     expect(handlerOnly.every((entry) => (
-      entry.promptArtifact ? entry.noPromptFile === false : entry.noPromptFile === true
+      entry.promptArtifact || entry.coreFile ? entry.noPromptFile === false : entry.noPromptFile === true
     ))).toBe(true);
     // 与文件头"计数不硬编码"一致：只断言已知成员存在，新增 handler-only 不再需要改本测试
     expect(handlerOnly.map((entry) => entry.skillId)).toEqual(
@@ -189,6 +189,16 @@ skills:
     coreFile: prompts/core/x-test.yaml
     promptArtifact: prompts/skill.x-test.md
 `)).toThrow(/同时声明 coreFile 与 promptArtifact/);
+    // handler-only 声明了 coreFile 又说自己没有提示词文件 → 自相矛盾
+    expect(() => validateSkillsContent(`
+version: 1
+skills:
+  - skillId: x-test
+    kind: handler-only
+    handlerRef: backend/src/skills/x-test/index.ts
+    coreFile: prompts/core/x-test.yaml
+    noPromptFile: true
+`)).toThrow(/noPromptFile=true 与 coreFile 冲突/);
     expect(() => validateSkillsContent(`
 version: 1
 skills:
@@ -353,6 +363,43 @@ skills:
     coreFile: prompts/core/temp-test-skill.yaml
 `);
     expect(() => parseSkillsFile(filePath)).toThrow(/coreFile 文件不存在/);
+  });
+
+  it('F6：handler-only 声明了 coreFile 时同样校验存在性与文件名', () => {
+    const missingPath = writeTempYaml(`
+version: 1
+skills:
+  - skillId: temp-handler-only
+    kind: handler-only
+    handlerRef: backend/src/skills/goal-conversation/index.ts
+    noPromptFile: false
+    coreFile: prompts/core/temp-handler-only.yaml
+`);
+    expect(() => parseSkillsFile(missingPath)).toThrow(/coreFile 文件不存在/);
+
+    const wrongNamePath = writeTempYaml(`
+version: 1
+skills:
+  - skillId: temp-handler-only
+    kind: handler-only
+    handlerRef: backend/src/skills/goal-conversation/index.ts
+    noPromptFile: false
+    coreFile: prompts/core/other-name.yaml
+`);
+    // 路径白名单校验先于文件存在校验：非规范路径同样 fail-fast
+    expect(() => parseSkillsFile(wrongNamePath)).toThrow(/coreFile 必须为 prompts\/core\/temp-handler-only\.yaml/);
+  });
+
+  it('#235 handler-only 有 coreFile 时即使省略 noPromptFile 也推导为 false', () => {
+    const book = validateSkillsContent(`
+version: 1
+skills:
+  - skillId: temp-handler-only
+    kind: handler-only
+    handlerRef: backend/src/skills/goal-conversation/index.ts
+    coreFile: prompts/core/temp-handler-only.yaml
+`);
+    expect(book.skills[0].noPromptFile).toBe(false);
   });
 
   it('F1：未知字段拒绝（防户口簿字段漂移）', () => {

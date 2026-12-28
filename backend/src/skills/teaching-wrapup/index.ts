@@ -702,12 +702,12 @@ const sessionWrapupPromptSpec: PromptCallSpec<SessionWrapupInput, Record<string,
       hasEvaluation: !!(output && typeof output === 'object' && output.evaluation),
     },
   }),
-    retryStrategy: {
+  retryStrategy: {
     maxAttempts: 2,
-    onValidationFail: ({ failureReason }) => failureReason.startsWith('SESSION_WRAPUP_UNSUPPORTED_RETENTION_CLAIM')
-      // P1-11 纠偏语：只改这一件事，避免模型把 summary/evaluation 整体重写跑偏
-      ? '本次输入未提供记忆保持率数据（reviewHints 为空/缺失），summary 中不得出现"保持率""记得几成/记得百分之几"这类带数值的记忆断言（含 metricInterpretation）。请仅删除该类表述，重新输出完整 JSON（同时包含符合规格的 summary 与 evaluation）。'
-      : `请只输出完整的课后总结 JSON，必须同时包含符合规格的 summary 和 evaluation。上次失败原因：${failureReason}`,
+    // 保持率数值断言已由后处理 stripUnsupportedRetentionClaims 手术式剥离，
+    // validateSessionWrapupParsedOutput 不再产出 SESSION_WRAPUP_UNSUPPORTED_RETENTION_CLAIM；
+    // 这里只保留结构校验失败时的整份重出提示。
+    onValidationFail: ({ failureReason }) => `请只输出完整的课后总结 JSON，必须同时包含符合规格的 summary 和 evaluation。上次失败原因：${failureReason}`,
   },
 };
 

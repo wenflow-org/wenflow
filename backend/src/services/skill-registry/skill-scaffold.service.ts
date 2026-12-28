@@ -518,14 +518,20 @@ export function updateFieldInOrchestration(
   lines.splice(fieldEntryStart, fieldEntryEnd - fieldEntryStart, ...fieldLines);
 
   // ---- routings 条目（agentId + fieldId 双键定位） ----
+  // fields 条目可能因清空可选键而缩短，routings 起点随之前移；必须重新定位，
+  // 不能沿用 splice 前缓存的 startIdx（否则会跳过前几条路由或误命中同名 fieldId）。
+  const updatedRoutingsBlock = findTopLevelBlock(lines, 'routings');
+  if (!updatedRoutingsBlock) throw new Error('[field-update] 编排文件缺少 routings 段');
   let routingEntryStart = -1;
   let routingEntryEnd = lines.length;
-  for (let i = routingsBlock.startIdx; i < lines.length; i += 1) {
+  for (let i = updatedRoutingsBlock.startIdx; i < lines.length; i += 1) {
     if (!/^ {2}- agentId:/.test(lines[i])) continue;
     let end = i + 1;
     while (end < lines.length && !/^ {2}- agentId:/.test(lines[end]) && !/^[^ #]/.test(lines[end])) end += 1;
     const entry = lines.slice(i, end);
-    if (entry.some((line) => new RegExp(`^ {4}fieldId:\\s*${escapeRegExp(routing.fieldId)}\\s*$`).test(line))) {
+    const isAgent = new RegExp(`^ {2}- agentId:\\s*${escapeRegExp(routing.agentId)}\\s*$`).test(entry[0] || '');
+    const isField = entry.some((line) => new RegExp(`^ {4}fieldId:\\s*${escapeRegExp(routing.fieldId)}\\s*$`).test(line));
+    if (isAgent && isField) {
       routingEntryStart = i;
       routingEntryEnd = end;
       break;

@@ -1,5 +1,5 @@
 import { logger } from '../utils/logger';
-import prisma from '../config/database';
+import { recordDegradation } from '../skills/degradation-telemetry';
 import { captureBackgroundJobContext } from '../services/jobs/background-job.context';
 import learningService from '../services/learning/learning.service';
 import { resolvePathTopologyPolicy } from '../services/learning/path-topology-policy';
@@ -20,7 +20,6 @@ import { parsePathPromptTemplate } from '../services/learning/learning.helpers';
 import {
   assertClarificationReadyForPath,
   auditMilestoneRationales,
-  ClarificationRequiredError,
   isClarificationEnforceEnabled,
   type ClarificationContract,
 } from '../services/learning/goal-clarification-contract';
@@ -467,11 +466,9 @@ class PathCoordinator {
 
     const result = await learningService.generateLearningPath(input);
 
-    // Phase 3 MilestoneRationale 审计：契约存在时检查每个 milestone 是否声明服务
-    // core/baseline/stopping/constraint，且终点服务 stopping。
-    // 主阻断在 persistGeneratedPath 落库前（缺 rationale 直接抛，路径标 failed）；
-    // 这里是**回读校验**：正常不会触发，触发即说明持久化边界回归，必须 fail closed，
-    // 不能把一条不可追溯的路径以 active 形态交出去。
+    // 2026-12-27：MilestoneRationale 回读审计改为非阻断观测（与 path-planning 输出校验、
+    // persistGeneratedPath 落库前观测同口径）。缺 rationale 只记 warn + 遥测，不再抛
+    // CLARIFICATION_REQUIRED，也不把路径标 failed；语义评审交给 path-reviewer。
     if (input.clarification && isClarificationEnforceEnabled()) {
       const milestones = resolveMilestonesForRationaleAudit(result);
       // 拓扑策略：没有单一收口作品的拓扑（教材/多单元）豁免 stopping 硬要求。
@@ -490,7 +487,7 @@ class PathCoordinator {
         requireStopping: resolvePathTopologyPolicy(topology).requiresStoppingRationale,
       });
       if (!audit.ok) {
-        logger.error('[path-coordinator] MilestoneRationale 回读审计未通过，阻断路径', {
+        logger.warn('[path-coordinator] MilestoneRationale 回读审计未通过（flagged-only，不阻断路径）', {
           userId: input.userId,
           sourceConversationId: input.sourceConversationId || null,
           reasons: audit.reasons,
@@ -498,26 +495,14 @@ class PathCoordinator {
           invalidServes: audit.invalidServes,
           stoppingCovered: audit.stoppingCovered,
         });
-        const pathId = (result as { id?: string })?.id
-          ?? (result as { path?: { id?: string } })?.path?.id;
-        if (pathId) {
-          try {
-            await prisma.learning_paths.updateMany({
-              where: { id: pathId },
-              data: { status: 'failed' },
-            });
-          } catch (error) {
-            logger.error('[path-coordinator] 阻断路径时标记 failed 失败', {
-              pathId,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
-        throw new ClarificationRequiredError([{
-          field: 'milestone.rationale',
-          severity: 'blocking',
-          reason: `里程碑 rationale 未通过审计：${audit.reasons.join('；')}`,
-        }]);
+        recordDegradation({
+          source: 'coordinators/path-coordinator',
+          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+          severity: 'P3_NOTICE',
+          impactedDimensions: ['path.milestoneRationale'],
+          mitigationApplied: 'flagged-only',
+          rootCauseMessage: `CLARIFICATION_RATIONALE_NOT_SATISFIED: ${audit.reasons.join('；')}`.slice(0, 300),
+        });
       }
     }
 

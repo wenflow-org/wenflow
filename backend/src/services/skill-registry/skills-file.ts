@@ -335,6 +335,9 @@ function parseSkillsText(rawText: string, sourceLabel: string, topAgentIds: Set<
     if (kind === 'handler-only' && promptArtifact !== undefined && noPromptFile === true) {
       throw new Error(`[skills.yaml] ${label}.noPromptFile=true 与 promptArtifact 冲突（声明了提示词产物就不是「无提示词」，#235）`);
     }
+    if (kind === 'handler-only' && coreFile !== undefined && noPromptFile === true) {
+      throw new Error(`[skills.yaml] ${label}.noPromptFile=true 与 coreFile 冲突（声明了 core 源就不是「无提示词」）`);
+    }
     if (promptArtifact !== undefined && coreFile !== undefined) {
       throw new Error(`[skills.yaml] ${label} 同时声明 coreFile 与 promptArtifact（二选一：core 源优先，遗留产物只留给无 core 源的能力）`);
     }
@@ -402,8 +405,11 @@ function parseSkillsText(rawText: string, sourceLabel: string, topAgentIds: Set<
       handlerRef,
       ...(registrationPoint !== undefined ? { registrationPoint } : {}),
       ...(coreFile !== undefined ? { coreFile } : {}),
-      // #235：handler-only 默认「无提示词」，声明了独立产物才算有
-      noPromptFile: kind === 'handler-only' ? promptArtifact === undefined : (noPromptFile ?? false),
+      // #235：noPromptFile 由「是否声明了提示词载体」推导：coreFile / promptArtifact 任一存在即 false。
+      // handler-only 既无 coreFile 也无 promptArtifact 时默认 true（显式 false 已在上面拒绝）。
+      noPromptFile: coreFile !== undefined || promptArtifact !== undefined
+        ? false
+        : (kind === 'handler-only' ? (noPromptFile ?? true) : (noPromptFile ?? false)),
       ...(promptArtifact !== undefined ? { promptArtifact } : {}),
       ...(platformGate !== undefined ? { platformGate } : {}),
       ...(displayName !== undefined ? { displayName } : {}),
@@ -540,7 +546,7 @@ function validateCrossSource(book: SkillsBook): void {
 
 /**
  * F5：handlerRef 文件存在（仓库相对路径，从仓库根解析）
- * F6：coreFile 文件存在（mainline/aux 必填；handler-only 已在上游禁填）
+ * F6：coreFile 文件存在（mainline/aux 必填；handler-only 若声明了 coreFile 也要校验）
  */
 function validateFileExistence(book: SkillsBook): void {
   for (const entry of book.skills) {
@@ -548,8 +554,8 @@ function validateFileExistence(book: SkillsBook): void {
     if (!fs.existsSync(handlerPath)) {
       throw new Error(`[skills.yaml] ${entry.skillId}.handlerRef 文件不存在（F5）：${entry.handlerRef}`);
     }
-    if (entry.kind === 'handler-only') continue;
     if (entry.coreFile === undefined) {
+      if (entry.kind === 'handler-only') continue;
       throw new Error(`[skills.yaml] ${entry.skillId}.coreFile 缺失（F6）`);
     }
     const corePath = path.resolve(REPO_ROOT, entry.coreFile);

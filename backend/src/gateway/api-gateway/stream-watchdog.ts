@@ -108,7 +108,7 @@ export function resolveStreamWatchdogTimeouts(effectiveTimeoutMs: number): {
   };
 }
 
-/** 超时文案：报实测耗时 + 命中的限流器类别；stream-watchdog 分支打印全局 idle/total 常量（本次实际值还可能被 effectiveTimeoutMs 收紧），per-attempt 分支打印 effectiveTimeoutMs */
+/** 超时文案：报实测耗时 + 命中的限流器类别；stream-watchdog 分支打印本次实际生效（可能被 effectiveTimeoutMs 收紧）的 idle/total，per-attempt 分支打印 effectiveTimeoutMs */
 export function describeTimeout(
   origin: TimeoutOrigin | undefined,
   effectiveTimeoutMs: number
@@ -118,7 +118,8 @@ export function describeTimeout(
     : undefined;
   const elapsed = elapsedMs === undefined ? '' : ` after ${elapsedMs}ms`;
   if (origin?.limiter === 'stream-watchdog') {
-    return `API request timed out${elapsed} (stream watchdog: idle ${STREAM_IDLE_TIMEOUT_MS}ms / total ${STREAM_TOTAL_TIMEOUT_MS}ms)`;
+    const { idleTimeoutMs, totalTimeoutMs } = resolveStreamWatchdogTimeouts(effectiveTimeoutMs);
+    return `API request timed out${elapsed} (stream watchdog: idle ${idleTimeoutMs}ms / total ${totalTimeoutMs}ms)`;
   }
   return `API request timed out${elapsed} (per-attempt cap ${effectiveTimeoutMs}ms)`;
 }

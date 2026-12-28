@@ -184,4 +184,25 @@ describe('PathCoordinator background lifecycle', () => {
     ).rejects.toThrow(/目标判定结论/)
     expect(mockGenerateLearningPath).not.toHaveBeenCalled()
   })
+
+  it('MilestoneRationale 回读未通过只作 flagged-only 观测：不抛错、不阻断返回路径', async () => {
+    const result = {
+      id: 'path-1',
+      aiPromptTemplate: JSON.stringify({ suggestedMilestones: [{ name: '起点', stage: 1 }] }),
+    }
+    mockGenerateLearningPath.mockResolvedValue(result)
+    await expect(pathCoordinator.generate({
+      userId: 'user-1',
+      description: '学习 TypeScript',
+      clarification: {
+        core: { question: '想解决什么', evidence: ['目标'] },
+        baseline: { known: [], unknown: [], misconceptions: [], evidence: ['起点'] },
+        stopping: { kind: 'explain', scope: 'class', evidence: 'platform', statement: '能解释清楚' },
+        assumptions: [],
+        blockingNeed: 'none',
+        unknowns: [],
+      },
+      ...GOAL_TRIAGE_EVIDENCE,
+    } as never)).resolves.toBe(result)
+  })
 })
