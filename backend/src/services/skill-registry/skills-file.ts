@@ -32,6 +32,28 @@ import { cachedFileParse, clearYamlFileCache } from '../../core/yaml-file-cache'
 /** 仓库根目录（backend/src/services/skill-registry 上溯 4 级），用于解析 handlerRef/coreFile */
 export const REPO_ROOT = path.resolve(__dirname, '../../../../');
 
+/**
+ * handlerRef 的编译产物路径（仅容器/生产构建可用）：
+ * backend/src/skills/<id>/index.ts → <app>/dist/skills/<id>/index.js。
+ * 运行时镜像只携带 dist，不携带 backend/src。
+ */
+export function compiledHandlerPath(handlerRef: string): string | null {
+  if (!handlerRef.startsWith('backend/src/') || !handlerRef.endsWith('.ts')) return null;
+  const appRoot = path.resolve(__dirname, '../../..'); // 源码：backend/；编译产物：/app
+  return path.resolve(
+    appRoot,
+    'dist',
+    handlerRef.slice('backend/src/'.length).replace(/\.ts$/, '.js'),
+  );
+}
+
+/** F5 运行期判定：源码仓库或容器编译产物任一存在即认为 handler 就绪 */
+export function handlerFileExists(handlerRef: string): boolean {
+  if (fs.existsSync(path.resolve(REPO_ROOT, handlerRef))) return true;
+  const compiled = compiledHandlerPath(handlerRef);
+  return compiled !== null && fs.existsSync(compiled);
+}
+
 /** 户口簿文件：默认仓库根 prompts/skills.yaml，可用 SKILLS_FILE 覆盖（对齐 ORCHESTRATION_DIR 模式） */
 export const SKILLS_FILE_PATH = process.env.SKILLS_FILE
   ? path.resolve(process.env.SKILLS_FILE)
