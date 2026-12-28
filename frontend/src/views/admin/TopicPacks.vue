@@ -537,7 +537,24 @@ import TopicPacksStart from './TopicPacksStart.vue'
 import TopicPacksMainbar from './TopicPacksMainbar.vue'
 import TopicPackAtlasBar from './topic-packs/TopicPackAtlasBar.vue'
 import TopicPackValidationSection from './topic-packs/TopicPackValidationSection.vue'
-import type { TopicPackAtlasSummary, TopicPackValidationRun } from '@wenflow/contracts'
+import {
+  STATUS_OPTIONS,
+  TOPIC_PACK_MATERIAL_LIMIT,
+  entryEffectText as formatEntryEffectText,
+  entryStateText,
+  errorMessage,
+  formatTime,
+  scopeValidationError,
+  sourceText,
+  splitLines,
+  statusBadgeClass,
+  statusText,
+  type PackDetail,
+  type PackRow,
+} from './topic-packs/topicPackHelpers'
+import { VALIDATION_POLL_MAX_FAILURES, useTopicPackValidation } from './topic-packs/useTopicPackValidation'
+import { useTopicPackImportExport } from './topic-packs/useTopicPackImportExport'
+import { useTopicPackMaterials } from './topic-packs/useTopicPackMaterials'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
 import { useRowMenu } from './useRowMenu'
@@ -548,60 +565,6 @@ import { liveRefreshSeq } from './live'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
-interface PackRow {
-  id: string
-  slug: string
-  title: string
-  summary: string | null
-  audience: string | null
-  status: string
-  entryEnabled: boolean
-  materialCount: number
-  lastSyncedAt: string | null
-  updatedAt: string
-}
-
-interface PackDetail extends PackRow {
-  scopeInclude: string[]
-  scopeExclude: string[]
-  hasAccessCode: boolean
-  atlas?: TopicPackAtlasSummary | null
-  createdBy: string | null
-  createdAt: string
-}
-
-const TOPIC_PACK_MATERIAL_LIMIT = 100
-
-interface PackMaterial {
-  id: string
-  materialId: string
-  sourceKind: string
-  displayName: string
-  sourceRef: string | null
-  charCount: number
-  headingCount: number
-  ordinal: number
-  createdAt: string
-}
-
-interface SyncResult {
-  added: string[]
-  updated: string[]
-  removed: string[]
-  failed: Array<{ name: string; reason: string }>
-}
-
-/** 同步接口的响应信封：`{ data: SyncResult }` 或 `{ data: { data: SyncResult } }` 两种都被后端用过。 */
-interface SyncEnvelope {
-  data?: SyncResult & { data?: SyncResult }
-}
-
-const STATUS_OPTIONS = [
-  { value: '', label: '全部' },
-  { value: 'draft', label: '草稿' },
-  { value: 'active', label: '已启用' },
-  { value: 'archived', label: '已下线' },
-]
 const statusOptions = STATUS_OPTIONS
 
 const rows = ref<PackRow[]>([])
@@ -617,25 +580,13 @@ const stats = reactive({ total: 0, active: 0, entryOpen: 0, materialTotal: 0, de
 const capabilities = reactive({ upload: true, localDir: false, localRoots: [] as string[], mcp: true })
 
 const detail = ref<PackDetail | null>(null)
-const materials = ref<PackMaterial[]>([])
-/** 资料池加载失败：不能把失败伪装成「还没有资料」，运营会据此重复上传。 */
-const materialsError = ref(false)
 const sessionStats = reactive({ total: 0, withPath: 0 })
-const localDirPath = ref('')
-const mcpToolId = ref('')
-const mcpQuery = ref('')
 const accessCode = ref('')
 /** 本次页面会话里刚设置的口令明文：只用于把口令带进入口链接（后端只存哈希、不回读）。
  *  刷新/切到别的方向即丢；没有它时链接不带 code，需运营手动追加。 */
 const linkCode = ref('')
-const syncing = ref(false)
-const reindexing = ref(false)
-const reordering = ref(false)
 const statusSaving = ref(false)
 const deleting = ref(false)
-const syncMessage = ref('')
-const syncFailed = ref<Array<{ name: string; reason: string }>>([])
-const fileInputEl = ref<HTMLInputElement | null>(null)
 
 /** 页面只围绕一个主方向组织（部署配置 DEFAULT_TOPIC_PACK_SLUG，学习者端无感）。
  *  loading = 读数未回；none = 未配置；missing = 配置指向的方向不存在；unknown = 读数失败；ready = 已定位。 */
@@ -652,11 +603,72 @@ const inWorkspace = computed(() => view.value === 'direction')
 /** 工作台里展开的分区：资料池 / 验课 / 范围与入口。换一个方向时回到资料池。 */
 type SectionTab = 'materials' | 'validation' | 'scope'
 const activeTab = ref<SectionTab>('materials')
-/** 这次打开后资料有没有增减（上传 / 同步成功过）。动过资料，上一次验课就代表不了现在的资料池。 */
-const materialsChanged = ref(false)
 /** 页头 ⋯ 菜单（导出 / 删除）：复用全站行菜单，点击别处与 Esc 自动收起。 */
 const { menuOpen, popStyle, toggleMenu, closeMenu } = useRowMenu()
 const isMain = computed(() => !!detail.value && detail.value.id === mainId.value)
+const entryEffectText = (pack: { status: string; entryEnabled: boolean; id?: string }) =>
+  formatEntryEffectText(pack, mainId.value)
+
+const {
+  materials,
+  materialsError,
+  localDirPath,
+  mcpToolId,
+  mcpQuery,
+  syncing,
+  reindexing,
+  reordering,
+  syncMessage,
+  syncFailed,
+  fileInputEl,
+  materialsChanged,
+  sourcePanel,
+  toggleSourcePanel,
+  loadMaterials,
+  onPickFiles,
+  syncLocalDir,
+  syncMcp,
+  reindexPack,
+  moveMaterial,
+  detach,
+} = useTopicPackMaterials({
+  detail,
+  openDetailRefresh: () => openDetailRefresh(),
+  loadStats: () => loadStats(),
+})
+
+const {
+  validationRun,
+  validationStarting,
+  validationPollStopped,
+  validationTabCount,
+  stopValidationPolling,
+  resetValidationPollState,
+  retryValidationPolling,
+  pollValidation,
+  loadLatestValidation,
+  startValidation,
+} = useTopicPackValidation({
+  detail,
+  isValidationTabActive: () => activeTab.value === 'validation',
+})
+
+const {
+  exporting,
+  importing,
+  importInputEl,
+  pickImportFile,
+  onImportFile,
+  exportFromMenu,
+} = useTopicPackImportExport({
+  detail,
+  syncMessage,
+  syncFailed,
+  reload: (p) => reload(p),
+  openFromList: (id) => openFromList(id),
+  closeMenu,
+})
+
 // 口令只拦得住「按链接进入」。主方向不带链接也会被绑定，口令在它身上拦不住任何人，说明里要讲清楚。
 const accessCodeHint = computed(() => {
   if (isMain.value) {
@@ -671,46 +683,6 @@ const accessCodeHint = computed(() => {
     : '未设口令：登录用户点链接即进入，页面上不出现任何方向提示。'
 })
 
-/**
- * 入口状态词，列表的「入口」列与页头开关共用一套口径：开关开着、且方向处于启用状态才叫已开放。
- * 方向没启用时开关开着也不生效（下线即失效），要如实写出来。
- */
-function entryStateText(pack: { status: string; entryEnabled: boolean }): string {
-  if (!pack.entryEnabled) return '未开放'
-  return pack.status === 'active' ? '已开放' : '开着但未生效'
-}
-
-/**
- * 列表状态格第二行：对学习者的实际效果，一句话说完。
- * 与入口开关同口径（开着且启用才叫开放），只是把「已开放」按生效范围说具体：
- * 主方向是全平台，其它方向是专属链接；没开着就写没开放，已下线再没开就是失效。
- */
-function entryEffectText(pack: { status: string; entryEnabled: boolean; id?: string }): string {
-  if (pack.entryEnabled && pack.status === 'active') {
-    return !!pack.id && pack.id === mainId.value ? '全平台生效' : '链接已开放'
-  }
-  if (pack.entryEnabled) return '开着但未生效'
-  return pack.status === 'archived' ? '已失效' : '未开放'
-}
-
-/* 验课（Topic Pack v2）：异步跑批，工作台内启动 + 轮询；离开工作台或切走页签即停止轮询，不留后台请求。 */
-const VALIDATION_POLL_MAX_FAILURES = 5
-const validationRun = ref<TopicPackValidationRun | null>(null)
-const validationStarting = ref(false)
-/** 连续取验课状态失败到上限后停止轮询：页面必须显示「已停止」并可手动重试，不能永远停在「跑批中」。 */
-const validationPollStopped = ref(false)
-let validationFailures = 0
-/** 轮询代数：停表时自增，使在途旧回调失效（切分区/卸载/换方向后不再续订定时器）。 */
-let validationPollSeq = 0
-/** 「验课」页签的角标：一眼看出这个方向验没验过、验得怎么样，不用点进去。 */
-const validationTabCount = computed(() => {
-  const run = validationRun.value
-  if (!run) return '未验'
-  if (run.status === 'running') return validationPollStopped.value ? '刷新停止' : '跑批中'
-  if (run.status === 'failed') return '失败'
-  const s = run.summary
-  return s ? `${s.pathReady}/${s.personaCount}` : '—'
-})
 /** 页头事实行：这个方向自己的读数，取代原先的四格读数带。 */
 const heroFacts = computed(() => {
   const d = detail.value
@@ -786,64 +758,6 @@ const readinessAction = computed(() => {
 const readyToEnable = computed(() => readinessSteps.value.every((step) => step.done || step.key === 'enable'))
 /** 同步结果旁的「去验课」：这次打开后资料动过、且这轮同步没有失败才给。 */
 const showValidateHint = computed(() => materialsChanged.value && !!syncMessage.value && syncFailed.value.length === 0)
-/** 资料池里展开的来源面板（本地目录 / MCP）；上传是常驻按钮，不需要面板。 */
-const sourcePanel = ref<'' | 'local' | 'mcp'>('')
-function toggleSourcePanel(panel: 'local' | 'mcp') {
-  sourcePanel.value = sourcePanel.value === panel ? '' : panel
-}
-const exporting = ref(false)
-const importing = ref(false)
-const importInputEl = ref<HTMLInputElement | null>(null)
-let validationTimer: ReturnType<typeof setTimeout> | null = null
-
-function pickImportFile() {
-  importInputEl.value?.click()
-}
-
-/** 导入：读 JSON → 交后端建新方向（draft）→ 刷新列表并打开新方向。 */
-async function onImportFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || importing.value) return
-  importing.value = true
-  try {
-    const raw = await file.text()
-    let bundle: unknown
-    try {
-      bundle = JSON.parse(raw)
-    } catch {
-      toast.error('这个文件不是有效的 JSON')
-      return
-    }
-    const res = await adminTopicPacksApi.importPack(bundle)
-    const data = res?.data?.data || res?.data || {}
-    const added = Array.isArray(data.added) ? data.added.length : 0
-    const failedItems: Array<{ name: string; reason: string }> = Array.isArray(data.failed)
-      ? data.failed.map((item: { name?: unknown; reason?: unknown } | null) => ({
-          name: typeof item?.name === 'string' && item.name ? item.name : '未命名资料',
-          reason: typeof item?.reason === 'string' && item.reason ? item.reason : '未知原因',
-        }))
-      : []
-    const failed = failedItems.length
-    if (failed) toast.error(`已导入 ${added} 份，${failed} 份未入库，失败原因已列在资料面板`)
-    else toast.success(`已导入 ${added} 份资料，新方向为草稿状态`)
-    await reload(1)
-    if (data.packId) {
-      await openFromList(String(data.packId))
-      // openDetail 开头会清空同步结果：必须等新方向详情就绪后再回填导入失败明细，
-      // 否则 toast 说的「失败原因已列在资料面板」实际是一片空白。
-      if (failedItems.length) {
-        syncFailed.value = failedItems
-        syncMessage.value = `已导入 ${added} 份 · 失败 ${failedItems.length}`
-      }
-    }
-  } catch (error) {
-    toast.error((error as { message?: string })?.message || '导入失败')
-  } finally {
-    importing.value = false
-  }
-}
 
 /** 页头的总开关状态词。 */
 const entrySwitchState = computed(() => {
@@ -855,141 +769,6 @@ const entrySwitchTitle = computed(() => (
     ? '开着：学习者新发起的会话都归到这个方向。关掉：新会话回到普通对话，已开始的会话不受影响。'
     : '开着：带专属链接的学习者会进入这个方向。关掉：链接立即失效，已开始的会话不受影响。'
 ))
-
-function stopValidationPolling() {
-  validationPollSeq += 1
-  if (validationTimer) {
-    clearTimeout(validationTimer)
-    validationTimer = null
-  }
-}
-
-/** 重置失败计数与停止态：启动新验课、回填最近一轮、切回验课分区、手动重试时调用。 */
-function resetValidationPollState() {
-  validationFailures = 0
-  validationPollStopped.value = false
-}
-
-/** 连续失败停表后的「重试刷新」：只重新拉取状态，不重跑验课。 */
-function retryValidationPolling() {
-  const run = validationRun.value
-  if (!detail.value || !run || run.status !== 'running' || !run.id) return
-  resetValidationPollState()
-  void pollValidation(run.id)
-}
-
-/** 接口返回 `{ success, data }` 信封时取 data；拿到的已经是数据本身（或什么都没有）就原样返回。 */
-function unwrapData<T>(res: unknown): T | null {
-  const payload = (res as { data?: unknown } | null | undefined)?.data
-  if (!payload || typeof payload !== 'object') return null
-  return ('success' in payload ? (payload as { data?: unknown }).data : payload) as T | null
-}
-
-async function pollValidation(runId: string) {
-  stopValidationPolling()
-  if (!detail.value) return
-  const packId = detail.value.id
-  const seq = validationPollSeq
-  validationTimer = setTimeout(async () => {
-    try {
-      const run = unwrapData<TopicPackValidationRun>(await adminTopicPacksApi.validationRun(packId, runId))
-      // 取到的不是运行记录就当这一轮没取到，交给下面的重试，而不是当成「跑完了」
-      if (!run || typeof run.status !== 'string') throw new Error('验课状态返回异常')
-      if (seq !== validationPollSeq) return
-      if (!detail.value || detail.value.id !== packId) return
-      validationRun.value = run
-      resetValidationPollState()
-      if (run.status === 'running') {
-        void pollValidation(runId)
-      } else {
-        if (run.status === 'completed') toast.success('验课完成')
-        else toast.error('验课失败')
-      }
-    } catch {
-      // 单次轮询失败不弹错（网络抖动常见），下一轮继续；到上限后必须亮出停止态与重试钮，
-      // 不再静默停表、让界面永远显示「跑批中/会自动刷新」。
-      if (seq !== validationPollSeq) return
-      if (!detail.value || detail.value.id !== packId) return
-      validationFailures += 1
-      if (validationFailures >= VALIDATION_POLL_MAX_FAILURES) {
-        validationPollStopped.value = true
-        return
-      }
-      void pollValidation(runId)
-    }
-  }, 4000)
-}
-
-async function startValidation() {
-  if (!detail.value || validationStarting.value) return
-  validationStarting.value = true
-  try {
-    // 运行 id 在 { success, data: { runId, personae } } 的 data 里。取错一层会拿到空 id，
-    // 页面报「启动失败」而后端的验课（真实计费）其实已经在跑。
-    const res = await adminTopicPacksApi.startValidation(detail.value.id, { count: 2 })
-    const runId = String(unwrapData<{ runId?: unknown }>(res)?.runId || '')
-    if (!runId) {
-      toast.error('验课启动失败：未返回运行 id')
-      return
-    }
-    validationRun.value = {
-      id: runId,
-      packId: detail.value.id,
-      status: 'running',
-      finishedAt: null,
-      results: [],
-      summary: null,
-    }
-    toast.success('已启动验课，跑完会自动刷新')
-    resetValidationPollState()
-    void pollValidation(runId)
-  } catch (error) {
-    toast.error(errorMessage(error, '验课启动失败'))
-    // 已有一轮在跑（409）：把那一轮回填出来接着轮询，别让人以为按钮坏了再去点
-    if ((error as { status?: unknown })?.status === 409) await loadLatestValidation()
-  } finally {
-    validationStarting.value = false
-  }
-}
-
-/** 导出文件的结构（与后端 TopicPackExportBundle 对齐；导入端要求顶层就是它）。 */
-interface TopicPackBundle {
-  format: unknown
-  skipped?: unknown
-}
-
-/** 导出：下载成 JSON 文件（声明 + 资料正文 + 校验和），可拿去另一实例导入。 */
-async function exportPack() {
-  if (!detail.value || exporting.value) return
-  exporting.value = true
-  try {
-    // 下载的必须是方向数据本身：接口的 { success, data } 外壳导不回另一套环境。
-    const bundle = unwrapData<TopicPackBundle>(await adminTopicPacksApi.exportPack(detail.value.id))
-    if (!bundle || bundle.format !== 'topic-pack') {
-      toast.error('导出失败：接口没有返回方向数据')
-      return
-    }
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `topic-pack-${detail.value.slug}.json`
-    link.click()
-    URL.revokeObjectURL(url)
-    const skipped = Array.isArray(bundle.skipped) ? bundle.skipped.length : 0
-    toast.success(skipped ? `已导出（${skipped} 份正文缺失被跳过）` : '已导出方向')
-  } catch (error) {
-    toast.error(errorMessage(error, '导出失败'))
-  } finally {
-    exporting.value = false
-  }
-}
-
-/** 菜单项：先收菜单再执行。菜单弹层拦住了点击冒泡，不主动收会一直挂着。 */
-function exportFromMenu() {
-  closeMenu()
-  void exportPack()
-}
 
 const formOpen = ref(false)
 const editingId = ref('')
@@ -1008,54 +787,8 @@ const entryLink = computed(() => {
   const slug = detail.value?.slug || ''
   if (!slug) return ''
   const base = `${window.location.origin}/goal-conversation?topic=${encodeURIComponent(slug)}`
-  // 设了口令就必须带 ?code=（否则服务端按普通会话处理）。只有刚设置/清除口令后的本次页面
-  // 知道明文，刷新后由运营手动追加；不要把「没带 code 的链接」包装成可用的口令入口。
   return linkCode.value ? `${base}&code=${encodeURIComponent(linkCode.value)}` : base
 })
-
-/** 状态词与动作词分开：状态是「已启用 / 已下线」，按钮是「启用 / 下线」。原先状态叫「已归档」、动作叫「下线」，两套词。 */
-function statusText(status: string): string {
-  if (status === 'active') return '已启用'
-  if (status === 'draft') return '草稿'
-  if (status === 'archived') return '已下线'
-  return status
-}
-
-function statusBadgeClass(status: string): string {
-  if (status === 'active') return 'mk-badge--ok'
-  if (status === 'draft') return 'mk-badge--info'
-  return 'mk-badge--muted'
-}
-
-function sourceText(kind: string): string {
-  if (kind === 'local_dir') return '本地目录'
-  if (kind === 'mcp') return 'MCP'
-  return '上传'
-}
-
-function formatTime(value: string | null | undefined): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function splitLines(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-}
-
-/** 与后端 topic-pack.contract 的 scope 归一化上限对齐：超限会在服务端被静默截断，前端先拦。 */
-const SCOPE_MAX_ITEMS = 20
-const SCOPE_ITEM_MAX_CHARS = 200
-function scopeValidationError(label: string, items: string[]): string {
-  if (items.length > SCOPE_MAX_ITEMS) return `${label}最多 ${SCOPE_MAX_ITEMS} 条（当前 ${items.length} 条），请精简后再保存`
-  if (items.some((item) => item.length > SCOPE_ITEM_MAX_CHARS)) return `${label}每条不能超过 ${SCOPE_ITEM_MAX_CHARS} 字`
-  return ''
-}
 
 async function loadStats() {
   try {
@@ -1070,13 +803,11 @@ async function loadStats() {
     })
     await resolveMainDirection()
   } catch {
-    // 读数失败不阻塞列表；主方向没解析出来就停在列表视图
     if (mainState.value === 'loading') mainState.value = 'unknown'
   }
 }
 
-/** 定位主方向，并决定进页面时落在哪里。列表接口的关键字只是包含匹配，必须再核一次 slug，
-    否则标识前缀相同的另一个方向会被当成主方向打开。 */
+/** 定位主方向，并决定进页面时落在哪里。 */
 async function resolveMainDirection() {
   const slug = stats.defaultTopicSlug
   if (!slug) {
@@ -1095,7 +826,6 @@ async function resolveMainDirection() {
     }
     mainId.value = hit.id
     mainState.value = 'ready'
-    // 进页面（或看完别的方向回来）时直接落在主方向上；正在看其它方向就不打断
     if (!detail.value && !pickedId.value && !stayOnList.value) {
       view.value = 'direction'
       await openDetail(hit.id)
@@ -1163,9 +893,6 @@ async function openDetail(id: string) {
   mcpToolId.value = ''
   mcpQuery.value = ''
   sourcePanel.value = ''
-  // 换了方向才回到资料池：原地刷新（改状态、存口令、摘资料）不该把人从当前分区踢走。
-  // 换方向时先把旧详情摘掉：否则新详情返回前（慢网）以及返回失败时，工作台会继续显示
-  // 上一个方向的内容，运营可能在错误的方向上操作。
   const switching = detail.value?.id !== id
   if (switching) {
     detail.value = null
@@ -1193,30 +920,7 @@ async function openDetail(id: string) {
     await Promise.all([loadMaterials(id), loadSessions(id), loadLatestValidation(id)])
   } catch (error) {
     toast.error(errorMessage(error, '方向详情加载失败'))
-    // 详情拉不到就别停在（可能属于上一个方向的）旧数据上：退回列表
     if (detail.value?.id !== id) view.value = 'list'
-  }
-}
-
-/** 工作台打开时回填最近一次验课结果（有跑批在途则继续轮询）。 */
-async function loadLatestValidation(id: string = detail.value?.id || '') {
-  if (!id) return
-  try {
-    const res = await adminTopicPacksApi.validations(id, 1)
-    // 慢响应属于上一个方向：丢弃，别把旧验课结果盖到当前方向上
-    if (detail.value?.id !== id) return
-    const list = res?.data?.data || res?.data || []
-    const latest = Array.isArray(list) ? (list[0] as TopicPackValidationRun | undefined) : undefined
-    validationRun.value = latest || null
-    resetValidationPollState()
-    // 只有停在验课分区时才起表；在资料池/范围分区时由 activeTab watch 等切回来再续。
-    if (latest?.status === 'running' && latest.id && activeTab.value === 'validation') {
-      void pollValidation(latest.id)
-    }
-  } catch {
-    if (detail.value?.id !== id) return
-    validationRun.value = null
-    resetValidationPollState()
   }
 }
 
@@ -1229,7 +933,6 @@ function closeDetail() {
   resetValidationPollState()
 }
 
-/** 列表里点开某个方向：在工作台里看；主方向解析回来时也不抢它的位置。 */
 function openFromList(id: string) {
   pickedId.value = id
   stayOnList.value = false
@@ -1237,7 +940,6 @@ function openFromList(id: string) {
   return openDetail(id)
 }
 
-/** 回到主方向；没定位到主方向时退回列表。 */
 function backToMain() {
   pickedId.value = ''
   stayOnList.value = false
@@ -1249,28 +951,11 @@ function backToMain() {
   void openDetail(mainId.value)
 }
 
-/** 离开工作台回到列表：验课轮询随之停止，回来时重新回填；页头菜单一并收起。 */
 function leaveWorkspace() {
   stopValidationPolling()
   resetValidationPollState()
   closeMenu()
   view.value = 'list'
-}
-
-async function loadMaterials(id: string = detail.value?.id || '') {
-  if (!id) return
-  try {
-    const res = await adminTopicPacksApi.materials(id)
-    if (detail.value?.id !== id) return
-    const data = res?.data?.data || res?.data || {}
-    materials.value = Array.isArray(data.items) ? data.items : []
-    materialsError.value = false
-  } catch {
-    // 失败要如实说，别清成空列表——那会让人以为方向里没资料而去重复上传。
-    if (detail.value?.id !== id) return
-    materials.value = []
-    materialsError.value = true
-  }
 }
 
 async function loadSessions(id: string = detail.value?.id || '') {
@@ -1318,7 +1003,6 @@ function closeForm() {
   formError.value = ''
 }
 
-/* 弹层三件套（覆盖层行为不变量）：Esc 关闭、锁背景滚动 / 焦点进面板、遮罩按下松开才关 */
 useEscape(() => formOpen.value, closeForm)
 const panelRef = ref<HTMLElement | null>(null)
 const maskRef = ref<HTMLElement | null>(null)
@@ -1374,7 +1058,6 @@ async function saveForm() {
       toast.success('方向已创建')
     }
     formOpen.value = false
-    // B-F4：创建成功直接进入新方向工作台；先记 pickedId 防止 loadStats 的主方向解析抢走页面。
     if (createdId) { pickedId.value = createdId; stayOnList.value = false }
     await Promise.all([reload(), loadStats()])
     if (editingId.value && detail.value?.id === editingId.value) {
@@ -1389,7 +1072,6 @@ async function saveForm() {
 
 async function setStatus(status: 'active' | 'archived' | 'draft') {
   if (!detail.value) return
-  // 下线对学习者的效果和关掉入口一样（新会话立即失效），所以同样先确认并把范围说清楚。
   if (status === 'archived') {
     const ok = await askConfirm({
       title: isMain.value ? '下线主方向' : '下线方向',
@@ -1415,7 +1097,6 @@ async function setStatus(status: 'active' | 'archived' | 'draft') {
   }
 }
 
-/** 页头总开关。关掉只影响新会话（已开始的会话照旧带着方向走完），所以关闭要确认并把范围说清楚。 */
 async function setEntry(enabled: boolean) {
   const current = detail.value
   if (!current || current.entryEnabled === enabled) return
@@ -1451,7 +1132,6 @@ async function saveAccessCode() {
     toast.error('访问口令至少 4 位')
     return
   }
-  // 留空提交 = 清除口令。口令是入口唯一门槛，误点会把受口令保护的链接变成谁拿到都能进：先确认。
   if (!code && detail.value.hasAccessCode) {
     const ok = await askConfirm({
       title: '清除访问口令',
@@ -1465,7 +1145,6 @@ async function saveAccessCode() {
   try {
     await adminTopicPacksApi.setAccessCode(detail.value.id, code)
     toast.success(code ? '口令已设置' : '口令已清除')
-    // 后端只存哈希、不回读：把刚设置的口令留在本次页面内存里，入口链接才带得上 ?code=。
     linkCode.value = code
     accessCode.value = ''
     await openDetail(detail.value.id)
@@ -1484,7 +1163,6 @@ async function clearAccessCode() {
 async function copyEntryLink() {
   const link = entryLink.value
   if (!link) return
-  // 与课堂/日志侧共用 copyText：局域网明文 HTTP 下 navigator.clipboard 不存在，回退 execCommand。
   const copied = await copyText(link)
   if (!copied) {
     toast.error('复制失败，请手动选择链接')
@@ -1499,86 +1177,6 @@ async function copyEntryLink() {
   }
 }
 
-async function onPickFiles(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files || [])
-  input.value = ''
-  if (!detail.value || files.length === 0) return
-  syncing.value = true
-  syncMessage.value = ''
-  syncFailed.value = []
-  try {
-    const res = await adminTopicPacksApi.uploadMaterials(detail.value.id, files)
-    applySyncResult(res, files.length)
-  } catch (error) {
-    toast.error(errorMessage(error, '上传资料失败'))
-  } finally {
-    syncing.value = false
-  }
-}
-
-async function syncLocalDir() {
-  if (!detail.value) return
-  const path = localDirPath.value.trim()
-  if (!path) {
-    toast.error('请填写要挂载的子目录')
-    return
-  }
-  syncing.value = true
-  syncMessage.value = ''
-  syncFailed.value = []
-  try {
-    const res = await adminTopicPacksApi.syncLocalDir(detail.value.id, path)
-    applySyncResult(res, 0)
-  } catch (error) {
-    toast.error(errorMessage(error, '本地目录同步失败'))
-  } finally {
-    syncing.value = false
-  }
-}
-
-async function syncMcp() {
-  if (!detail.value) return
-  const toolId = mcpToolId.value.trim()
-  if (!toolId) return
-  const params: Record<string, unknown> = {}
-  const query = mcpQuery.value.trim()
-  if (query) {
-    const eq = query.indexOf('=')
-    if (eq > 0) params[query.slice(0, eq).trim()] = query.slice(eq + 1).trim()
-    else params.query = query
-  }
-  syncing.value = true
-  syncMessage.value = ''
-  syncFailed.value = []
-  try {
-    const res = await adminTopicPacksApi.syncMcp(detail.value.id, { toolId, params })
-    applySyncResult(res, 0)
-  } catch (error) {
-    toast.error(errorMessage(error, 'MCP 同步失败'))
-  } finally {
-    syncing.value = false
-  }
-}
-
-function applySyncResult(res: SyncEnvelope | null | undefined, requested: number) {
-  const data: SyncResult = res?.data?.data || res?.data || { added: [], updated: [], removed: [], failed: [] }
-  const added = data.added?.length || 0
-  const updated = data.updated?.length || 0
-  const removed = data.removed?.length || 0
-  const failed = data.failed || []
-  syncFailed.value = failed
-  if (added + updated + removed > 0 && failed.length === 0) materialsChanged.value = true
-  syncMessage.value = `新增 ${added} · 更新 ${updated} · 摘除 ${removed} · 失败 ${failed.length}`
-  if (requested > 0 && added + updated + failed.length < requested) {
-    // 理论上不会发生；留一条显式提示，避免"点了上传但少了几份"无声过去
-    syncMessage.value += `（共选择 ${requested} 份）`
-  }
-  if (failed.length === 0) toast.success(syncMessage.value)
-  else toast.error(`有 ${failed.length} 份未入库，失败原因已列在资料面板`)
-  void Promise.all([loadMaterials(), openDetailRefresh()])
-}
-
 async function openDetailRefresh() {
   if (!detail.value) return
   try {
@@ -1591,72 +1189,12 @@ async function openDetailRefresh() {
 }
 
 useEscape(() => formOpen.value, closeForm)
-// 工作台常驻在页签里：Esc 只离开工作台回到列表，不卸载页面
 useEscape(() => view.value === 'direction', leaveWorkspace)
-
-async function reindexPack() {
-  if (!detail.value || reindexing.value) return
-  reindexing.value = true
-  try {
-    const res = await adminTopicPacksApi.reindex(detail.value.id)
-    const summary = unwrapData<TopicPackAtlasSummary>(res)
-    if (summary && detail.value) {
-      detail.value = { ...detail.value, atlas: summary }
-    }
-    toast.success('已触发索引重建，后台低并发更新摘要与向量')
-  } catch (error) {
-    toast.error(errorMessage(error, '重建索引失败'))
-  } finally {
-    reindexing.value = false
-  }
-}
-
-async function moveMaterial(index: number, delta: -1 | 1) {
-  if (!detail.value || reordering.value) return
-  const target = index + delta
-  if (target < 0 || target >= materials.value.length) return
-  const next = [...materials.value]
-  const [moved] = next.splice(index, 1)
-  next.splice(target, 0, moved)
-  const previous = materials.value
-  materials.value = next
-  reordering.value = true
-  try {
-    await adminTopicPacksApi.reorderMaterials(detail.value.id, next.map((item) => item.materialId))
-    toast.success('资料排序已更新')
-  } catch (error) {
-    materials.value = previous
-    toast.error(errorMessage(error, '重排资料失败'))
-  } finally {
-    reordering.value = false
-  }
-}
-
-async function detach(materialId: string) {
-  if (!detail.value) return
-  const ok = await askConfirm({
-    title: '摘除资料',
-    message: '摘除后该资料会同时从磁盘删除，无法从方向恢复。',
-    confirmText: '摘除',
-    danger: true,
-  })
-  if (!ok) return
-  try {
-    await adminTopicPacksApi.detachMaterial(detail.value.id, materialId)
-    doneConfirm()
-    toast.success('资料已摘除')
-    await Promise.all([loadMaterials(), openDetailRefresh(), loadStats()])
-  } catch (error) {
-    failConfirm()
-    toast.error(errorMessage(error, '摘除失败'))
-  }
-}
 
 async function removePack() {
   if (!detail.value) return
   const ok = await askConfirm({
     title: '删除方向',
-    // 主方向影响所有学习者：确认框里单独点明，不让人按惯性删掉
     message: `删除「${detail.value.title}」会连同其资料、索引与会话归属一起移除。${detail.value.id === mainId.value ? '这是主方向：删除后学习者发起的会话将回到普通对话。' : ''}`,
     confirmText: '删除',
     danger: true,
@@ -1668,8 +1206,6 @@ async function removePack() {
     await adminTopicPacksApi.remove(id)
     doneConfirm()
     toast.success('方向已删除')
-    // 删完留在列表。下面刷新读数会把页面带回主方向工作台，不先拦住的话，
-    // 就会在删完之后自己跳进主方向，像是删除把人弹走了。
     stayOnList.value = true
     closeDetail()
     pickedId.value = ''
@@ -1686,16 +1222,6 @@ async function removePack() {
 function removeFromMenu() {
   closeMenu()
   void removePack()
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-  const anyError = error as { response?: { data?: { error?: unknown } }; message?: string }
-  const payload = anyError?.response?.data?.error
-  if (typeof payload === 'string') return payload
-  if (payload && typeof payload === 'object' && typeof (payload as { message?: unknown }).message === 'string') {
-    return String((payload as { message: string }).message)
-  }
-  return anyError?.message || fallback
 }
 
 onMounted(() => {
