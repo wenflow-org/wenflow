@@ -582,18 +582,15 @@ import LearningStateTrendEmpty from './LearningStateTrendEmpty.vue';
 import { useLearningStateAuxLoads } from './useLearningStateAuxLoads';
 import { RECENT_WINDOW_DAYS, RECENT_WINDOW_LABEL, recentDays } from '@/utils/recentWindow';
 import {
-  METRIC_TIPS,
   dotClsOf,
   fmtMetric,
-  metricOptions,
-  stateBandOf,
-  toneOf,
   zoneOfDay,
   type TrendPoint,
 } from './learning-state/learningStateMetrics';
 import { LEARNING_SESSION_LIMIT } from './sessionWindow';
 import { useLearningStateData } from './learning-state/useLearningStateData';
 import { useLearningStateAdvisory } from './learning-state/useLearningStateAdvisory';
+import { useLearningStateChartAndVitals } from './learning-state/useLearningStateChartAndVitals';
 
 const SESSIONS_LIMIT = LEARNING_SESSION_LIMIT;
 
@@ -609,11 +606,10 @@ const router = useRouter();
 const rangeChoice = ref<RangeDays | null>(parseRangeQuery(route?.query?.days));
 const reviewOpen = ref(false);
 
-/* 辅助数据源（当前状态/预警/学习记录）连同失败标记抽进 composable：本地文件超 500 行只许降。 */
 const {
   current, warnings, learnerCenter, currentLoadFailed, warningsLoadFailed,
   learnerCenterLoadFailed, warningsLoading, learnerCenterLoading, stateReloading,
-  loadCurrentState, loadWarnings, loadLearnerCenter
+  loadCurrentState, loadWarnings, loadLearnerCenter,
 } = useLearningStateAuxLoads();
 
 const {
@@ -645,81 +641,65 @@ const {
   loadWarnings,
 });
 
-const metricCards = computed(() =>
-  metricOptions.map((m) => {
-    if (currentLoadFailed.value) {
-      return { ...m, value: '—', unit: '分', tone: 'red', color: 'var(--red-ink)', note: '读取失败', tip: METRIC_TIPS[m.key] };
-    }
-    const v = current.value?.[m.key];
-    const t = toneOf(m.key, v, current.value?.mature, current.value?.ktl, current.value?.lf);
-    const risk = current.value?.verdict?.fatigueRisk;
-    const relativeTone = m.key === 'lf' && risk === 'high'
-      ? { tone: 'red', color: 'var(--red-ink)', note: '过高' }
-      : m.key === 'lf' && risk === 'medium' && t.tone === 'green'
-        ? { tone: 'amber', color: 'var(--amber-ink)', note: '偏高' } : t;
-    return { ...m, value: fmtMetric(v), unit: '分', ...relativeTone, tip: METRIC_TIPS[m.key] };
-  })
-);
+const chartW = 760;
+const chartH = 240;
+const Y_PAD = 10;
+const plotH = chartH - Y_PAD * 2;
+const chartPad = 8;
+const RIGHT_INSET = 36;
+const AXIS_W = 46;
+const POINT_INSET = 12;
+const plotX0 = AXIS_W;
+const plotX1 = chartW - chartPad - RIGHT_INSET;
 
-const statusVerdict = computed<{ tone: string; text: string } | null>(() => {
-  if (currentLoadFailed.value) return { tone: 'red', text: '状态读取失败，稍后重试或刷新页面。' };
-  const c = current.value;
-  if (!c) return null;
-  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  const ktl = num(c.ktl);
-  const lf = num(c.lf);
-  if (lf !== null && lf > 85) {
-    return { tone: 'red', text: '疲劳已到「过高」档：今天优先休息，或只做轻量复习，等疲劳降下来再加量。' };
-  }
-  if (lf !== null && lf > 60) {
-    return { tone: 'amber', text: '疲劳开始累积：今天可以按计划学习，但建议减少新内容、多做巩固。' };
-  }
-  const band = stateBandOf(ktl, lf, c.mature);
-  return { tone: band.tone, text: band.verdict };
+const hoverDay = ref<TrendPoint | null>(null);
+
+const {
+  metricCards,
+  statusVerdict,
+  vitalsLoading,
+  earliestDataOffset,
+  observedDayCount,
+  stateDayCount,
+  historyDays,
+  valueDomain,
+  zeroY,
+  maxMinutes,
+  hasDurationBars,
+  barW,
+  xTickEvery,
+  yTicks,
+  ktlLineD,
+  lfLineD,
+  lsbLineD,
+  todayKey,
+  latestDay,
+  srDayText,
+  onChartHover: onChartHoverBase,
+  moveHoverTo,
+  moveHover,
+  preferenceItems,
+  preferenceSummary,
+} = useLearningStateChartAndVitals({
+  current,
+  currentLoadFailed,
+  dailyLoad,
+  stateTrends,
+  activeSeries: computed(() => activeSeries.value),
+  points: computed(() => points.value),
+  displayDay: computed(() => displayDay.value),
+  hoverDay,
+  sessionsOk,
+  learnerCenter,
+  chartH,
+  yPad: Y_PAD,
+  plotH,
+  plotX0,
+  plotX1,
 });
 
-const vitalsLoading = computed(() => current.value === null && !currentLoadFailed.value);
+const onChartHover = (e: MouseEvent | TouchEvent) => onChartHoverBase(e, chartW);
 
-const earliestDataOffset = computed(() => {
-  let earliest = 0;
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const offsetOf = (date: string) =>
-    Math.round((startOfToday.getTime() - new Date(date + 'T00:00:00').getTime()) / 86400000);
-  for (const d of dailyLoad.value) {
-    if (d.minutes > 0) earliest = Math.max(earliest, offsetOf(d.date));
-  }
-  for (const t of stateTrends.value) {
-    if (t.ktl !== null || t.lf !== null || t.lsb !== null) {
-      earliest = Math.max(earliest, offsetOf(t.date));
-    }
-  }
-  return earliest;
-});
-
-const observedDayCount = computed(() => {
-  const days = new Set<string>();
-  for (const d of dailyLoad.value) if (d.minutes > 0) days.add(d.date);
-  for (const t of stateTrends.value) {
-    if (t.ktl !== null || t.lf !== null || t.lsb !== null) days.add(t.date);
-  }
-  return days.size;
-});
-
-const stateDayCount = computed(() => stateTrends.value.filter((t) => t.ktl !== null || t.lf !== null || t.lsb !== null).length);
-
-const historyDays = computed(() => {
-  const dates = stateTrends.value
-    .filter((t) => t.ktl !== null || t.lf !== null || t.lsb !== null)
-    .map((t) => t.date)
-    .filter(Boolean)
-    .sort();
-  if (dates.length < 2) return dates.length;
-  const first = new Date(dates[0]).getTime();
-  const last = new Date(dates[dates.length - 1]).getTime();
-  if (Number.isNaN(first) || Number.isNaN(last)) return dates.length;
-  return Math.round((last - first) / 86400000) + 1;
-});
 const effectiveRange = computed<7 | 30 | 90>(() => rangeChoice.value ?? (historyDays.value <= 21 ? 7 : 30));
 const showRangeSeg = computed(() => true);
 
@@ -732,7 +712,7 @@ const windowStartOffset = computed(() => {
 const rangeClamped = computed(
   () => rangeChoice.value !== null
     && rangeChoice.value > 7
-    && windowStartOffset.value < rangeChoice.value - 1
+    && windowStartOffset.value < rangeChoice.value - 1,
 );
 
 const series = computed<Array<Omit<TrendPoint, 'x' | 'ky' | 'ly' | 'sy' | 'bx' | 'by' | 'bh'>>>(() => {
@@ -751,10 +731,9 @@ const series = computed<Array<Omit<TrendPoint, 'x' | 'ky' | 'ly' | 'sy' | 'bx' |
       lsb,
       mature: t?.mature,
       minutes: loadMap.get(day.date) ?? 0,
-      zone: zoneOfDay(t?.ktl ?? null, t?.lf ?? null, lsb, t?.mature)
+      zone: zoneOfDay(t?.ktl ?? null, t?.lf ?? null, lsb, t?.mature),
     });
   }
-  // 未观测日保持空值，单个观测用图上的实点表达。
   return days;
 });
 
@@ -771,17 +750,17 @@ const kpiRecentMinutes = computed<number | null>(() => {
 const hasAnyLoad = computed(() => stateTrends.value.some((t) => t.lsb !== null));
 const hasKpiData = computed(
   () => sessionsOk.value && masteryOk.value
-    && ((kpiStreak.value ?? 0) > 0 || (kpiRecentMinutes.value ?? 0) > 0 || (kpiMastered.value ?? 0) > 0)
+    && ((kpiStreak.value ?? 0) > 0 || (kpiRecentMinutes.value ?? 0) > 0 || (kpiMastered.value ?? 0) > 0),
 );
 const hasLearningRecord = computed(
-  () => hasKpiData.value || dailyLoad.value.some((d) => d.minutes > 0) || reviewDue.value.length > 0
+  () => hasKpiData.value || dailyLoad.value.some((d) => d.minutes > 0) || reviewDue.value.length > 0,
 );
 const hasStateRecords = computed(() =>
-  hasAnyLoad.value || dailyLoad.value.length > 0 || masteryNodes.value.length > 0 || reviewDue.value.length > 0
+  hasAnyLoad.value || dailyLoad.value.length > 0 || masteryNodes.value.length > 0 || reviewDue.value.length > 0,
 );
 const stateReadFailed = computed(() =>
   trendError.value || (sessionsLoaded.value && !sessionsOk.value)
-  || (masteryLoaded.value && !masteryOk.value) || reviewLoadFailed.value
+  || (masteryLoaded.value && !masteryOk.value) || reviewLoadFailed.value,
 );
 const stateReading = computed(() => trendLoading.value || kpiLoading.value || reviewLoading.value);
 const stateLoading = computed(() => !hasStateRecords.value && !stateReadFailed.value && stateReading.value);
@@ -789,17 +768,6 @@ const stateEmpty = computed(() => !hasStateRecords.value && !stateReadFailed.val
 const stateAllFailed = computed(() => sessionsLoaded.value && !sessionsOk.value
   && masteryLoaded.value && !masteryOk.value && !trendLoading.value && trendError.value
   && !reviewLoading.value && reviewLoadFailed.value);
-
-const chartW = 760;
-const chartH = 240;
-const Y_PAD = 10;
-const plotH = chartH - Y_PAD * 2;
-const chartPad = 8;
-const RIGHT_INSET = 36;
-const AXIS_W = 46;
-const POINT_INSET = 12;
-const plotX0 = AXIS_W;
-const plotX1 = chartW - chartPad - RIGHT_INSET;
 
 const activeSeries = computed(() => {
   const days = series.value;
@@ -809,42 +777,10 @@ const activeSeries = computed(() => {
   return days;
 });
 
-const valueDomain = computed<{ lo: number; hi: number; step: number }>(() => {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const d of activeSeries.value) {
-    for (const v of [d.ktl, d.lf, d.lsb]) {
-      if (v === null) continue;
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
-    }
-  }
-  if (!Number.isFinite(lo)) return { lo: 0, hi: 10, step: 5 };
-  const pad = Math.max(4, (hi - lo) * 0.12);
-  const rawLo = lo >= 0 ? 0 : Math.min(lo - pad, 0);
-  const rawHi = Math.max(hi + pad, 10);
-  const step = [5, 10, 20, 40, 50, 100].find((s) => (rawHi - rawLo) / s <= 5) ?? 100;
-  return {
-    lo: Math.floor(rawLo / step) * step,
-    hi: Math.ceil(rawHi / step) * step,
-    step
-  };
-});
-
-const zeroY = computed<number | null>(() => {
-  const { lo, hi } = valueDomain.value;
-  if (lo > 0 || hi < 0) return null;
-  const span = hi - lo || 1;
-  return chartH - Y_PAD - ((0 - lo) / span) * plotH;
-});
-
-const maxMinutes = computed(() => Math.max(10, ...activeSeries.value.map((d) => d.minutes)));
-const hasDurationBars = computed(() => activeSeries.value.some((d) => d.minutes > 0));
-
-const barW = computed(() => {
-  const n = activeSeries.value.length || 1;
-  return Math.max(2, Math.min(10, ((plotX1 - plotX0) / n) * 0.55));
-});
+const trendAriaLabel = computed(
+  () =>
+    `近 ${activeSeries.value.length} 天的学习负荷、学习疲劳与整体状态曲线，柱为当日学习时长。整体状态综合近期疲劳与长期负荷，分为精力充沛、最优训练区、需要减量三档。`,
+);
 
 const points = computed<TrendPoint[]>(() => {
   const n = activeSeries.value.length;
@@ -866,65 +802,11 @@ const points = computed<TrendPoint[]>(() => {
       sy: d.lsb !== null ? yOf(d.lsb) : null,
       bx: x - barW.value / 2,
       by: y0 - bh,
-      bh
+      bh,
     };
   });
 });
 
-const xTickEvery = computed(() => {
-  const n = activeSeries.value.length;
-  return [1, 2, 3, 4, 5, 7, 10, 15, 30].find((s) => n / s <= 7) ?? 30;
-});
-
-const yTicks = computed(() => {
-  const { lo, hi, step } = valueDomain.value;
-  const span = hi - lo || 1;
-  const count = Math.max(1, Math.round(span / step));
-  return Array.from({ length: count + 1 }, (_, i) => {
-    const v = hi - step * i;
-    return { v, top: ((Y_PAD + ((hi - v) / span) * plotH) / chartH) * 100, text: String(v) };
-  });
-});
-
-const trendAriaLabel = computed(
-  () =>
-    `近 ${activeSeries.value.length} 天的学习负荷、学习疲劳与整体状态曲线，柱为当日学习时长。整体状态综合近期疲劳与长期负荷，分为精力充沛、最优训练区、需要减量三档。`
-);
-
-function linePath(key: 'ktl' | 'lf' | 'lsb') {
-  const pts = points.value;
-  if (!pts.length) return '';
-  const parts: string[] = [];
-  let pen: string | null = null;
-  for (const p of pts) {
-    const y = key === 'ktl' ? p.ky : key === 'lf' ? p.ly : p.sy;
-    if (y === null) { pen = null; continue; }
-    if (pen === null) {
-      parts.push(`M${p.x.toFixed(1)},${y.toFixed(1)}`);
-      pen = 'L';
-    } else {
-      parts.push(`L${p.x.toFixed(1)},${y.toFixed(1)}`);
-    }
-  }
-  return parts.join(' ');
-}
-
-const ktlLineD = computed(() => linePath('ktl'));
-const lfLineD = computed(() => linePath('lf'));
-const lsbLineD = computed(() => linePath('lsb'));
-
-const todayKey = computed(() => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-});
-
-const latestDay = computed<TrendPoint | null>(() => {
-  const hit = points.value.find((p) => p.date === todayKey.value);
-  if (hit) return hit;
-  const past = points.value.filter((p) => p.date <= todayKey.value);
-  return (past.length ? past[past.length - 1] : points.value[points.value.length - 1]) ?? null;
-});
-const hoverDay = ref<TrendPoint | null>(null);
 const displayDay = computed<TrendPoint | null>(() => hoverDay.value ?? latestDay.value);
 const chartRootRef = ref<HTMLElement | null>(null);
 const tipRef = ref<HTMLElement | null>(null);
@@ -943,53 +825,6 @@ function placeTip() {
 }
 watch(hoverDay, () => nextTick(placeTip));
 
-const srDayText = computed(() => {
-  const d = displayDay.value;
-  if (!d) return '';
-  const parts = [d.label];
-  if (d.date <= todayKey.value) parts.push(!sessionsOk.value ? '时长未读取' : `时长 ${d.minutes} 分钟`);
-  if (d.ktl !== null || d.lf !== null || d.lsb !== null) {
-    parts.push(`负荷 ${fmtMetric(d.ktl)}`, `疲劳 ${fmtMetric(d.lf)}`);
-    if (d.lsb !== null) parts.push(d.zone?.label || '暂不定档');
-  } else {
-    parts.push('该日暂无状态记录');
-  }
-  return parts.join('，');
-});
-
-function onChartHover(e: MouseEvent | TouchEvent) {
-  const el = e.currentTarget as HTMLElement;
-  const rect = el.getBoundingClientRect();
-  const x = 'touches' in e ? e.touches[0]?.clientX : e.clientX;
-  if (x === undefined) return;
-  const relX = ((x - rect.left) / rect.width) * chartW;
-  let best: TrendPoint | null = null;
-  let bestDist = Infinity;
-  for (const p of points.value) {
-    const dist = Math.abs(p.x - relX);
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = p;
-    }
-  }
-  hoverDay.value = best;
-}
-
-function moveHoverTo(index: number) {
-  const list = points.value;
-  if (!list.length) return;
-  const i = Math.min(list.length - 1, Math.max(0, index));
-  hoverDay.value = list[i];
-}
-function moveHover(dir: -1 | 1) {
-  const list = points.value;
-  if (!list.length) return;
-  const cur = hoverDay.value ?? displayDay.value;
-  const idx = cur ? list.findIndex((p) => p.date === cur.date) : -1;
-  const base = idx >= 0 ? idx : list.length - 1;
-  moveHoverTo(base + dir);
-}
-
 const helpDetailsEl = ref<HTMLDetailsElement | null>(null);
 function setRange(r: 7 | 30 | 90) {
   if (helpDetailsEl.value) helpDetailsEl.value.open = false;
@@ -1007,23 +842,8 @@ watch(
     if (!r || r === rangeChoice.value) return;
     rangeChoice.value = r;
     void loadTrends();
-  }
+  },
 );
-
-const preferenceItems = computed(() => {
-  const items: Array<{ label: string; value: string }> = [];
-  const narrative = learnerCenter.value?.profile?.narrativeInsights;
-  if (narrative?.contentReceptionPattern) items.push({ label: '适合的方式', value: narrative.contentReceptionPattern });
-  if (narrative?.practicePreferenceNote) items.push({ label: '练习偏好', value: narrative.practicePreferenceNote });
-  if (narrative?.supportStyleNote) items.push({ label: '支持方式', value: narrative.supportStyleNote });
-  return items;
-});
-const preferenceSummary = computed(() => {
-  const items = preferenceItems.value;
-  if (!items.length) return '';
-  const head = items.slice(0, 2).map((p) => p.value).join(' · ');
-  return items.length > 2 ? `${head} 等 ${items.length} 项` : head;
-});
 
 async function reloadAll() {
   if (stateReloading.value) return;
@@ -1031,7 +851,7 @@ async function reloadAll() {
   try {
     await Promise.allSettled([
       loadTrends(), loadSessions(), loadReviews(), loadMastery(),
-      loadGuidance(), loadWarnings(), loadLearnerCenter(), loadCurrentState()
+      loadGuidance(), loadWarnings(), loadLearnerCenter(), loadCurrentState(),
     ]);
   } finally {
     stateReloading.value = false;
