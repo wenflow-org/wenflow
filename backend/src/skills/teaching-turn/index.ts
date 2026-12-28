@@ -546,8 +546,8 @@ export function validateTeachingTurnOutput(parsed: unknown, input: TeachingTurnI
  * （真课实测 teaching-turn 命中率仅 16.7%）。外移后相邻两回合共享全部历史 message，
  * 实测形态（D2/D3）稳态命中 96-98%。
  *
- * 角色映射：学生发言 → user，教师发言 → assistant（载荷里的 latestLearnerMessage 已含本轮输入，
- * 故历史里的最后一条学生消息不重复进 user；载荷作为最终 user message 携带逐回合状态）。
+ * 角色映射：学生发言 → user，教师发言 → assistant（history 保留全部非 system 消息，
+ * 最终 user 消息载荷同时携带 latestLearnerMessage 与逐回合状态）。
  *
  * 副作用修正（实测）：历史变成真对话后，模型有 ~88% 的首 attempt 直接用对话正文回答学生
  * （不输出 JSON，触发校验重试 = 每回合两遍模型钱，缓存收益被吃光）。故最终 user 消息
@@ -638,9 +638,8 @@ function buildTeachingTurnMessages(args: {
   // 所以无论载荷内部多稳定，整个 user 载荷都落在发散点之后、逐回合全价重发
   // （实测 hit 每回合仅 +256 tok，载荷内可命中 71% 也不兑现）。
   // 修法：会话内恒定的稳定块（scenario/learner 主体，审计实测 ~12K 字节 ≈ 5K tok）
-  // 挪进 system 尾部——第 2 回合起进入可缓存前缀；user 载荷只留逐回合变化项（~6K 字节）。
-  // system 变更会使当回合缓存归零，因此低频变化块（conditionalRules/
-  // taskDifficulty 等）一律**不进** system、留在 user 载荷尾部（EV 上更便宜）。
+  // 挪进 system 尾部——第 2 回合起进入可缓存前缀；user 载荷只留逐回合变化项。
+  // 会话稳定子集（sessionStableRulesBlock）并入 system，逐回合变化项（taskDifficulty 等）留在 user 载荷尾部。
   let systemContent = args.systemPrompt;
   let userContent = `${args.userPayload}${suffix}`;
   if (process.env.PAYLOAD_STABLE_PREFIX !== '0') {

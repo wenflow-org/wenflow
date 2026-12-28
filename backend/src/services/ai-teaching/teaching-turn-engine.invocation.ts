@@ -239,7 +239,7 @@ export async function invokeTeachingSkill(ctx: TeachingTurnPhaseState): Promise<
   if (studentLinkStatus) {
     (turnInput.scenario as Record<string, unknown>).linkStatus = studentLinkStatus;
   }
-  // 教学回合 wall-clock 超时兜底：LLM 挂起时避免操作租约（30min）被占导致会话内所有操作 409 BUSY；
+  // 教学回合 wall-clock 超时兜底：LLM 挂起时避免操作租约（2min + 30s 心跳续租）被占导致会话内所有操作 409 BUSY；
   // 超时走 releaseOperation + 客户端重试路径（revision 未递增，重试安全）。
   // 阈值对齐 platform_settings.aiReliability.defaultRequestTimeoutMs（300s）：
   // 旧值 90s 会误杀正常回合——教学回合含 2 次 LLM 调用（模拟器 + teaching-turn），上游慢时单次即可超 90s。

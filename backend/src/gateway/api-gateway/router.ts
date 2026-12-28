@@ -422,7 +422,7 @@ export class APIRouter {
         return null;
       }
 
-      // user-provider 与平台同渠道时继承其思考模式/强度/结构化输出默认
+      // user-provider 无条件继承平台思考模式/强度/结构化输出默认
       // （此前硬编码 'default' → 上游预思考开启，path-gen 类长任务被烧慢超时）
       let responseFormat: 'none' | 'json_object' = 'none';
       let thinkingMode: 'default' | 'enabled' | 'disabled' = 'default';

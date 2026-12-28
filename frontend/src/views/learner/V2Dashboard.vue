@@ -1109,9 +1109,7 @@ onMounted(() => {
 }
 .badge--blue { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .badge--red { color: var(--red-ink); background: color-mix(in srgb, var(--wf-color-danger) 12%, transparent); }
-/* 页脚吸底：.path 已用 align-self:start 按内容定高（走查 2026-10-08 #73），正常情况下
-   margin-top:auto 无余量可吸；保留它作为「若哪天去掉 align-self、卡片又被拉伸」时的兜底，
-   避免分隔线+进度条重新悬在半空。 */
+/* 页脚吸底：.path 使用 align-self:stretch 拉齐高度时，margin-top:auto 将页脚压到底部。 */
 .path__foot { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: var(--wf-space-2); margin-top: auto; }
 .path__progress { height: 8px; border-radius: var(--wf-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
 .path__progress i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--wf-ease-out); }
@@ -1124,9 +1122,7 @@ onMounted(() => {
 /* 基础卡样式必须在 ≥1024 的等高规则之前声明：媒体块里同优先级的 align-content
    若被后面的基础规则覆盖，周节奏会贴顶、卡底留一大块空白。 */
 .week { padding: 16px 20px; display: grid; gap: var(--wf-space-3); align-content: start; }
-/* PC 双栏一屏（2026-11-29 定稿）：≥1024 左 61% = 今日行动，右 39% = 近 7 天节奏，
-   两卡拉伸到同高——行动卡靠 foot 的 margin-top:auto 把动作区沉底，周节奏用
-   space-between 把成就提示压到卡底，中段不再出现某一列提前结束的空白。
+/* PC 双栏一屏：≥1024 左 1.55fr = 今日行动，右 1fr = 近 7 天节奏（align-self:start）。
    窄屏（≤1023）一列全宽流：行动 → 周节奏 → 路径条。 */
 @media (min-width: 1024px) {
   .dash__main {
@@ -1360,13 +1356,7 @@ a.btn-primary { text-decoration: none; }
 
 /* ---------- ≤1100 密度补齐（2026-09-25 移动框架批8） ---------- */
 @media (max-width: 1100px) {
-  /* ── 卡内边距归一（2026-09-26 用户侧对齐走查）─────────────────────────
-     .card 基座（1414 行）只给背景/边框/圆角/阴影，内边距一直是每张卡自己写，
-     移动块再各覆盖一次：.action 18 / .path 16。同宽全宽卡堆在同一列里，
-     内容左缘落在不同轨道上——眼睛看到的不是「某张卡留白不对」，
-     而是「这几张卡没对齐」，比差 8px 更刺眼。
-     统一到 16（本页多数派，也落在「大卡 16」的密度口径内），只动横向：竖向内边距
-     是行间节奏、不是对齐轨道，不动。 */
+  /* 卡内边距归一：统一横向 16px，使全宽卡内容左缘对齐。 */
   .dash__main .card,
   .dash__main .tip {
     padding-left: 16px;

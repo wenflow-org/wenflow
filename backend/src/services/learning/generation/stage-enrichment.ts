@@ -3,11 +3,9 @@ import { persistStageEnrichmentTx } from './stage-enrichment.persist';
 /**
  * 阶段任务设计（Anderson enrichment）执行体（架构审计 §5 行动 #2：learning.service.ts 拆分——生成域）
  *
- * 职责：认领 stageDesign run → 并发（限 2 路）逐阶段 path-task-design 生成任务 →
+ * 职责：认领 stageDesign run → 串行（STAGE_DESIGN_CONCURRENCY=1，保证后阶段可见前阶段任务）逐阶段 path-task-design 生成任务 →
  * KC 映射（path-kc-mapping，best-effort）→ 事务落库子任务与估时回写 → 事件发出。
- * 追加模式（appendOnly）只对空白阶段生成，不删除/覆盖既有任务。
- * 行为与拆分前 learning.service 同名私有方法逐一等价（P1-8 事务事故即发生在此链路，
- * 事务统一走 withTransaction 封装）。
+ * 追加模式（appendOnly）只对空白阶段生成，不删除/覆盖既有任务（事务封装见 stage-enrichment.persist.ts）。
  */
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
@@ -218,7 +216,7 @@ export function collectPlanningMaterialIds(template: unknown): Set<string> {
 }
 
 /**
- * 把落地输入里的资料包收口到「规划引用过的」范围（原地过滤）。
+ * 把落地输入里的资料包收口到「规划引用过的」范围（原地过滤；专题包资料经 hasTopicPackScope 豁免）。
  * 规划零引用 = 这份资料没有被路径使用（例如附件与目标学科无关）→ 下游不再注入。
  * 物理教材路径的规划逐阶段引用了 s-4..s-10，因此不受影响；经济/英语路径规划零引用 → 清空。
  */
@@ -548,8 +546,7 @@ async function enrichLearningPathWithAndersonInner(
       materialSupplement?: ZeroRefSupplementAudit;
     }> = [];
     // 零引用补课闸（#119 优化项 1）：run 作用域共享，本次路径生成最多 1 次补课调用
-    //（阶段设计并发 2 路，取闸是同步 check-and-set，先到先得——闸是路径级预算；
-    // 全量生成=每路径 1 次；渐进/追加每次 run 各有一份额度）。
+    //（当前串行执行 STAGE_DESIGN_CONCURRENCY=1，取闸为同步 check-and-set）。
     const zeroRefSupplementGate = createZeroRefSupplementGate();
     const stageDesignOutputs: Array<{
       milestoneId: string;

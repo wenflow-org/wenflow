@@ -582,11 +582,6 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
   }
 }
 
-/**
- * 从 lessonReport 提取影子层的代码裁决硬事件（P1-1）。
- * 只认 checkpoint / exit-ticket 证据行；没有证据则返回 null（影子退回纯逐轮聚合）。
- */
-
 export { endSession } from './teaching-session-end';
 
 import { loadRetrievabilityHints } from './retention-hints';

@@ -5,7 +5,7 @@
       <template #actions>
         <!-- 刷新状态独立于副文：副文只放事实段（运行全景/数据截至/最近活动），
              避免长句在页头副文盒内断词换行（视觉走查 2026-10-03）。
-             本页 10s 轮询，手动「刷新」钮与之重复（对齐执行日志/健康中心先例：轮询页不放刷新钮）。
+             本页 30s 轮询（useSafePolling interval=30000），手动「刷新」钮与之重复。
              正常态不显示任何刷新注记（2026-10-22 用户「这个提示不要」）；只有展示旧数据或
              熔断停止时才出现（后者本身变可点恢复钮，一键恢复不丢）。 -->
         <button
@@ -135,7 +135,7 @@
          又与卡片同属「要做的事」。这些事实改为待处理卡内的行（带动作），页面只保留一处告警面。 -->
 
     <!-- 教学闭环（原型 .loop 招牌块）：五环各一卡，读数全真实。
-         口径：对话/路径/评估来自 overview/stats（随 10s 轮询）；
+         口径：对话/路径/评估来自 overview/stats（随 30s 轮询）；
          教学回合=会话累计、记忆复习=到期待办（进页拉一次）。
          卡内不再画行尾箭头（2026-11-02 评审 R4）：卡间已有指向下一环的连线箭头，
          同一行同方向再挂一个蓝色「→」等于两套箭头说同一件事。可点线索保留在
@@ -299,8 +299,7 @@
               <div class="todo-main">
                 <span class="todo-text" :title="t.title || t.text">{{ t.main }}</span>
               </div>
-              <!-- 动作默认文字链态（评审 2026-10-10）：整排同款胶囊按钮是视觉噪声，
-                   降为蓝字轻链、悬浮再起底色 -->
+              <!-- 动作按钮（与同页「进入 →」「用户账号 →」统一走 mk-btn mk-btn--sm） -->
               <button type="button" class="mk-btn mk-btn--sm todo-act" @click="t.action()">{{ t.actLabel }} →</button>
             </div>
           </div>
@@ -333,7 +332,7 @@
       </div>
     </div>
     <!-- 趋势带（原 Row A，2026-10-03 下移）：图表/事件流是二阶信息，退居动作队列之后；
-         构图叙事 = 出什么事(状态条) → 哪个阶段(闭环) → 要做什么(动作带) → 趋势如何 -->
+         构图叙事 = 哪个阶段(闭环) → 要做什么(动作带) → 趋势如何 -->
     <div class="row2">
       <div class="mk-card ov-card--chart">
         <div class="mk-card__head">
@@ -901,7 +900,7 @@ html[data-theme='dark'] .loop__step--alert .loop__no { color: var(--mk-amber); }
    合成到琥珀底（误报 4.26:1）。不透明 token 的 computed 值即 rgb()，可被如实量到。 */
 html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 
-/* ---- Row A：图（1.6fr）+ 事件（1fr）----
+/* ---- Row A：图（38fr）+ 事件（62fr）----
    等高（2026-10-03 用户指出左右卡底边错位 69px）：撤 align-items:start，
    两卡由 grid 拉齐到同一行高；差值给柱图消化（ov-card--chart 的卡体转 flex 列，
    OvBars 自带 flex:1 自适应长高），不再留中空。
@@ -1013,7 +1012,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(-n+2)) { border-top: 0; }
 .ov-vl__strip :deep(.mk-stat__label) { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ov-vl__strip :deep(.mk-stat__value) { font-size: max(16px, var(--mk-fs-body)); white-space: nowrap; }
-/* 4K：卡宽 ≈1100，两列会让标签与数值隔 500px；改三列两行，仍保持键值行形态 */
+/* 4K：上标签、下数字，三列两行 */
 @media (min-width: 3300px) {
   .mk-card.ov-card--vl .ov-vl__strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   /* 三列：3n+1 为首列，前三项为首行 */
@@ -1049,9 +1048,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .rankrow--head .rankrow__val--col { color: var(--mk-faint); font-weight: 600; }
 .rankrow__idx { width: 20px; flex: none; color: var(--mk-faint); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; }
 .rankrow__grow {
-  /* 2026-12-02：名称列固定 200px（可缩到 96px）——所有行的进度条从同一条竖线起跑，
-     才能横向比较梯队；名称与条之间只隔 10px，不再出现短名后面拖一大段空白。
-     剩余宽度全部给进度条（最长 280px）。 */
+  /* 名称列 flex: 0 1 220px（min-width 140px）——所有行的进度条从同一条竖线起跑。 */
   flex: 0 1 220px; min-width: 140px; font-size: var(--mk-fs-micro); color: var(--mk-muted);
   /* R21：Top5 名称/对账不再截断——允许在词边界/长标识符内换行，长 id 完整可读。 */
   overflow: visible; text-overflow: clip; white-space: normal;
@@ -1073,9 +1070,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   .rankrow__bar { max-width: none; }
 }
 .rankrow__val { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; font-size: var(--mk-fs-micro); color: var(--mk-ink); }
-/* 调用 / 失败次数 / 失败率三列（2026-12-03 用户「纯单行」）：全部右对齐定宽，
-   与左中单行读数共用一条扫读基线。宽度按「调用次数 / 失败次数 / 失败率」表头定，
-   表头复用数据列的类，改宽必须两处同改。 */
+/* 有效调用 / 失败 / 失败率三列：全部右对齐定宽，表头复用数据列的类，改宽必须两处同改。 */
 .rankrow__calls { width: 68px; text-align: right; }
 .rankrow__failed {
   width: 56px;
@@ -1103,9 +1098,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 /* 列头用独立类：不挂 .rankrow__failed 以免吃红字规则（表头保持中性 faint） */
 .rankrow__col-failed { width: 56px; text-align: right; color: var(--mk-faint); font-weight: 600; }
 .rankrow__col-rate { width: 56px; text-align: right; color: var(--mk-faint); font-weight: 600; }
-/* 4K 列宽（2026-12-12 多分辨率走查）：字号随 ≥2000/≥2800 档抬到 14/16px，
-   而三列仍写死 56–68px——「失败次数」四个字在 16px 下需要 64px，表头被折成
-   「失败次 / 数」两行，行内数字与表头也错开。列宽随字号同步放宽。 */
+/* 宽屏列宽：字号随 ≥2000/≥2800 档放大，列宽同步放宽。 */
 @media (min-width: 2000px) {
   .rankrow__calls { width: 84px; }
   .rankrow__failed,
@@ -1171,12 +1164,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
    1600 起三列可容纳 ~120px 名称列，恢复原布局。 */
 @media (min-width: 1101px) and (max-width: 1599px) {
   .row3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  /* 2026-12-12 走查：两列档下第三张卡（虚拟学习者）独自落在第二行左列，
-     右半屏留一块约 300px 高的空区（1440 实测 665×236 全空）。参考卡不是待办队列，
-     占满整行更像一条读数带；六格读数同档改三列两行，避免宽卡里标签与数值隔半屏。 */
-  .row3 > .mk-card.ov-card--vl { grid-column: 1 / -1; }
-  /* 整行宽度下六格排成一行读数带（不是 3×2 的稀疏表）：卡高从 ~200 收到 ~130，
-     标签与数值仍在同一格里按「上标签、下数字」读。 */
+  /* 整行宽度下六格排成一行读数带（repeat(6, minmax(0, 1fr))），按「上标签、下数字」读。 */
   .mk-card.ov-card--vl .ov-vl__strip { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat) { border-top: 0; }
   .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(odd)) { border-left: 1px solid var(--mk-line); }
@@ -1192,9 +1180,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
     .rankrow:not(.rankrow--todo) .rankrow__calls { grid-column: 3; grid-row: 2; }
   .rankrow:not(.rankrow--todo) .rankrow__failed, .rankrow:not(.rankrow--todo) .rankrow__col-failed { grid-column: 4; grid-row: 2; }
   .rankrow:not(.rankrow--todo) .rankrow__rate, .rankrow:not(.rankrow--todo) .rankrow__col-rate { grid-column: 5; grid-row: 2; }
-  /* 教学闭环改竖向（2026-12-03 多分辨率走查 P3-5）：三张阶段卡 min-width 138px + 两个 22px
-     箭头在 390 宽下共 ~510px，横向被裁掉「阶段 2」，而横滚没有提示（卡内不是表格，没有
-     渐变遮罩）。竖向后三阶段全部可见，指向箭头转 90° 继续表达「下一环」。 */
+  /* 教学闭环改竖向：窄屏下五张阶段卡竖排全部可见，指向箭头转 90°。 */
   .loop { flex-direction: column; overflow-x: visible; }
   /* 2026-12-18 B 端验收 F3：竖向时 flex-basis:0 变高度基准，阶段卡被压成 16px；改回内容高度。 */
   .loop__step { flex: 0 0 auto; }

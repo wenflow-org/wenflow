@@ -461,8 +461,8 @@ export function applyCheckpointLifecycle(ctx: TeachingTurnPreparedCommitState): 
         : '';
       // 2026-12-19 证据缺口收束：按“独立证据数是否增长”记连续无进展轮次；
       // dialogue profile 连续 EVIDENCE_GAP_CLOSE_TURNS 轮无新独立证据时，下一回合由
-      // resolveLessonPhaseTurn 转入 close（到 close 上限后走普通完成确认/待验证收口，
-      // 不伪造 lessonReport.met，也不把证据当硬完成闸门）。
+      // resolveLessonPhaseTurn 转入 close（到 close 上限后不伪造 lessonReport.met；
+      // 回合内不拦 close，但 SessionFinalizationService 在 complete_task 结算时按硬契约门返回 409）。
       const previousReport = previousLessonReport as { independentKcs?: unknown } | null | undefined;
       const previousIndependentCount = Array.isArray(previousReport?.independentKcs) ? previousReport.independentKcs.length : 0;
       const currentIndependentCount = Array.isArray(contractEvaluation?.independentKcs) ? contractEvaluation.independentKcs.length : 0;

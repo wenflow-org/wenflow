@@ -1,9 +1,8 @@
 /**
  * 路径生成主流程（core）（架构审计 §5 行动 #2：learning.service.ts 拆分——生成域）
  *
- * 职责：path-agent 分析（含定帧输入与学习者证据注入）→ 路径评审（path-reviewer，
- * best-effort 含一次自动重规划）→ 骨架落库（persistGeneratedPath，建 stageDesign 排队 run）
- * → generateLearningPath 入口（占位路径 + core run + 后台 enrichment 派发），
+ * 职责：path-agent 分析（含定帧输入与学习者证据注入）→ 骨架落库（persistGeneratedPath，建 stageDesign 排队 run
+ * 与异步 outbox path-reviewer 观察事件）→ generateLearningPath 入口（占位路径 + core run + 后台 enrichment 派发），
  * 以及 core 重试的原子认领（claimPathCoreGeneration）与主动失败标记（markActiveGenerationFailed）。
  * 行为与拆分前 learning.service 同名方法逐一等价。
  */

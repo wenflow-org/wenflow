@@ -601,7 +601,7 @@ export function collectLessonEvidence(input: {
   const now = input.now || new Date().toISOString();
   const turn = Math.max(0, Number(input.teachingTurns) || 0);
   const evidence: LessonEvidence[] = [];
-  // 课末终检：通过即独立证据（每题都是新题，attempts 恒为 1；模型参考判分不算独立）。
+  // 课末终检：通过即独立证据（attempts 是单题作答次数，sequence 才是第几道新题；模型参考判分不算独立）。
   const exitTickets = Array.isArray(input.exitTickets) ? input.exitTickets : [];
   for (const ticket of exitTickets) {
     if (!ticket || ticket.status !== 'passed' || ticket.passed !== true) continue;
@@ -797,7 +797,7 @@ export function buildLessonReport(input: {
   evidence: LessonEvidence[];
   branchState: BranchState;
   teachingTurns: number;
-  /** 最近一次课末终检（未发题时缺省）；一旦发过题，未通过即视为契约未达成 */
+  /** 最近一次课末终检（未发题时缺省）；重试额度未用尽且未通过时视为契约未达成，用尽则放行不再卡死 409 */
   exitTicket?: ExitTicket | null;
   /** 系统已因过载降级（persisted lessonPhase.overloadDowngraded / 本轮 phaseView）：契约门按合法放宽处理 */
   overloadDowngraded?: boolean;
@@ -875,20 +875,17 @@ export function buildLessonReport(input: {
   };
 }
 
-/** 课末终检同一节课最多重发几道（失败→教师补救→换新题；用尽仍不过 = 本节课不达标） */
+/** 课末终检同一节课最多重发几道（失败→教师补救→换新题；用尽仍不过时停止拦截，避免永久卡死 409） */
 export const MAX_EXIT_TICKET_ATTEMPTS = 2;
 
 /**
- * 选择题作答里的选项 id 命中（终检与课内检查点共用口径）。
+ * 选择题作答里的**明确作答标记**命中（终检与课内检查点共用口径）。
  *
  * 2026-12-07 真人测试（校内学业 场景二终检）：学员答「C，第 3 题。(1,2)…写成 y=a(x-1)(x-2)+2
  * 等于假装有两个根」，被解析成 `A/C`——公式里的变量 `a` 命中了选项 A 的独立词正则。
- * 「选了 C」被判成「多选了 A」，正确作答记成答错，契约 met 卡住。
  *
- * 解析顺序（先精确后宽松，避免公式/枚举里的字母被当成选择）：
- * ① **明确作答标记**：`C，…` / `选C` / `答案是 C` / `我选 C` —— 命中即以此为准；
- * ② 选项原文命中（≥2 字，原文包含）——语义上已指明选哪一项；
- * ③ 都空时退回宽松扫描（整条文本里的独立字母），仅供「只打了字母」的极简作答。
+ * 本函数只负责第一步：句首或显式动词引导的选项 id 命中（`C，…` / `选C` / `答案是 C`）；
+ * 选项原文命中与宽松字母扫描在 `parseExitTicketSubmission` 中处理。
  */
 export function matchOptionIdsInAnswer(
   text: string,

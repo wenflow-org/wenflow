@@ -413,9 +413,8 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     && persistedContract.coreKcs?.length > 0
     && process.env.LESSON_CONTRACT_ENFORCE !== '0'
     && !evidenceV2;
-  // 2026-12-18（用户口径）：契约 met 只做报告，不再拦完成/收束。
-  // 证据是否“够”是语义判断；用它当硬门会在真实课堂造成 close 后无法下课的僵局（尤其无题卡的 dialogue）。
-  // contractEvaluation / overload 放宽仍如实写入 lessonReport；完成由教师完成提议 + 学员确认。
+  // 回合内契约 met 只写入 lessonReport，不拦对话收束；但 SessionFinalizationService
+  // 在 complete_task 结算时仍按硬契约门校验（未达标抛 HTTP 409 LESSON_CONTRACT_NOT_MET）。
 
   // 课末独立终检（2026-11-19）：收束信号出现时，先过一道与课内检查点分离的终检题；
   // - 未发过/上一题失败 → 生成新题（每题都是新情境），本轮不完成；

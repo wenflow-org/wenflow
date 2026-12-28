@@ -94,11 +94,6 @@ function acceptDeclaredKcId(value: unknown, declared: DeclaredKc[] | null, rawNa
 }
 
 
-/**
- * Phase 2 internal canonical sidecar.
- * Coordinator 仍负责知识状态合并和持久化，所以不在此阶段声明 transition。
- */
-
 export function normalizeConceptName(value: string | null | undefined): string {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
 }
@@ -503,10 +498,8 @@ export function normalizeCheckpoint(value: Record<string, unknown>): NonNullable
  * 宽域 A 轨 3/10 课 P0 的**可确定性检出**形态扩到检查点出口：
  * ① 题面/选项算式复算（findArithmeticMismatches）——带错题放行会让学生长期记住错误算式，
  *   伤害大于本轮回退为不出题（与「绝不阻塞课堂」纪律一致：丢检查点，课堂照常）；
- * ② 简答答案键泄漏（filterAnswerLeakingKeywords）——判分口径（normalizeForKeywordMatch
- *   + 同义组任一写法包含即命中）下，要点写法出现在作答前可见文本（题干/选项/hint/reply）里
- *   = 照抄即可骗过代码裁决（全量测试报告 14/15 号结论的病根），该要点剔除；全空则降级为
- *   无标准键（expectedKeywords 整字段省略 → judgeCheckpointAnswer 返回 null → model-reference）。
+ * ② 简答答案键泄漏（filterAnswerLeakingKeywords）——当前仅作遥测记录（不剔除或降级 expectedKeywords，
+ *   因为简答已停用字面要点匹配，改由 rubric 语义复核）。
  * 豁免：考点即概念名（每个写法归一后都等于当前教学点名）——「说出概念名」型简答的合法形态。
  */
 
@@ -801,7 +794,7 @@ type NormalizedMisconception = NonNullable<TeachingTurnOutput['analysis']['misco
   evidenceParaphrased?: boolean;
 };
 
-/** 归一化结构化误解台账（G-R-R Phase 1）：过滤缺证据项 + **evidence 逐字核对**，置信度收敛到 0|25|50|75|100 五档 */
+/** 归一化结构化误解台账：过滤缺证据项，evidence 走逐字或 8 字滑窗复核（转述项标 evidenceParaphrased），置信度收敛到五档 */
 export function normalizeMisconceptions(value: unknown, learnerMessage = ''): { misconceptions?: NonNullable<TeachingTurnOutput['analysis']['misconceptions']> } {
   if (!Array.isArray(value) || value.length === 0) return {};
   const mapped: NormalizedMisconception[] = value
@@ -1035,17 +1028,3 @@ export function normalizeHelpSeekingType(value: unknown): { helpSeekingType?: Te
   if (/instrumental/.test(lower)) return { helpSeekingType: 'instrumental' };
   return {};
 }
-
-/**
- * 上线载荷里的对话历史：只保留 角色 / 内容 / 时间（走查 B-3）。
- *
- * 此前每条消息的 `analysis`（理解度/困惑点/情绪/负荷…）随历史一起进载荷，但
- * **teaching-turn 的规则与代码都不读历史消息的 analysis** —— 规则里的
- * `analysis.*`（第 87/104/108/109 条）指的是**本轮要产出的** analysis，
- * 上一轮的分析另走 `analysisStage`（双引擎试点）单独字段。
- * 而 `teaching-wrapup` 的输入是**另处组装**且明确声明"含 analysis 标注"，
- * 因此不受此处影响。
- * 收益：逐条 analysis 让单轮 prompt 多出约 1–2k tokens（首轮实测 ~14.5k），
- * 裁掉可降 TTFT；不影响模型可见的对话文本。
- * 时间戳同样不发：skill 的输入契约就是 `{ role, content }`，且 prompt 未引用消息时间。
- */

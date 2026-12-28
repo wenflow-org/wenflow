@@ -315,9 +315,8 @@ export async function prepareCommitState(ctx: TeachingTurnCommitInput): Promise<
     // 结构化「本轮在等学员作答」声明（2026-12-07）：收束入口只认它 + pendingCheckpoint 这类
     // 结构化状态，不扫回复正文里的问号/祈使句（反问、寒暄会误触 409）。
     //
-    // 2026-12-10：模型声明就是唯一裁决——代码不再用正文二次纠正它（旧实现「采纳了作答且正文
-    // 没有新请求就清掉」本身又是一道关键词门）。模型侧的一致性由提示词硬约束承担：
-    // 已采纳作答且不再索取新产出时必须置 false，仍在等作答时必须置 true。
+    // 结构化声明（上游 teaching-turn-evaluation 在 completionReady && !extensionMode 时
+    // 会经 stripTrailingAskForCompletion 显式置 false，此处落库最终值）。
     teachingState.awaitingLearnerResponse = teachingOutput.control?.awaitingLearnerResponse === true;
 
     // #48 P-22：掌握下降计数跨回合累加（本轮 0 次也保留上一轮计数，不清零）

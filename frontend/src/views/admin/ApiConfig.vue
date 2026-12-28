@@ -491,10 +491,7 @@ function onDefaultCandidates(ids: string[]): void {
   void seedDefaultModel()
 }
 
-/* 2026-11-05 用户「连接设置和添加模型合并到一起吧，只保留添加模型」：
-   连接不再有自己的入口与弹层，它成了「添加模型」弹窗的第一段。
-   因此这里不再有「先开连接设置填地址」的分支——地址空着也直接发拉取，
-   拉取前的校验在 fetchModels 里（地址为空 / 换了地址没重填密钥，都先给一句人话）。 */
+/* 拉取模型清单：地址为空 / 换了地址没重填密钥时的校验都在 fetchModels 里处理。 */
 function onFetchClick(source: 'open' | 'refetch' = 'refetch') {
   void fetchModels(source)
 }
@@ -1188,9 +1185,6 @@ async function resetConfig() {
   overflow-y: auto;
   overflow-x: hidden;
 }
-/* 置顶告警（接入域读取失败）横跨全部列，不占卡位把卡片挤换行 */
-.ac-conn-body > .mk-alert { grid-column: 1 / -1; }
-
 /* 知识检索与辅助模型：一张 mk-card，三列槽位在卡内由 InfraModelsPanel 用竖线分区 */
 .ac-infra__id {
   display: flex;
@@ -1308,8 +1302,7 @@ async function resetConfig() {
 .ac-conn-dlg__head { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .ac-conn-dlg__body { display: grid; gap: var(--wf-space-3); }
 
-/* 右侧抽屉（2026-12-03）：连接与 YAML 共用 AdminDetailDrawer 的头部/底栏，
-   页面只补内容节奏。 */
+/* YAML 快速配置抽屉（AdminDetailDrawer）内部节奏；连接弹窗使用 .mk-modal / .ac-conn-dlg。 */
 .ac-drawer-eyebrow {
   font-size: var(--mk-fs-micro);
   font-weight: 600;

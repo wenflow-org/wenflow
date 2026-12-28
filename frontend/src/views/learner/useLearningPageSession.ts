@@ -1,12 +1,11 @@
 /**
- * 课堂页「续课分流 + 会话发送/恢复 + 开课」域（`V2LearningPage.vue` 拆分第 2 块）。
+ * 课堂页「会话发送/恢复 + 开课」域（`V2LearningPage.vue` 拆分模块）。
  *
- * 三件事在这里落地：
- * 1. 续课分流（`resumeDispatch.ts` 的判定在这里被消费）：恢复条上的「接着讲 / 重新发送 /
- *    补完这一句 / 回到最新」是同一出口 `dispatchResume()` 的不同分支，绝不再写死成「一点就续讲」；
- * 2. 会话链路：`useTeachingSession`（发送/在途留痕/结算进度）、`usePeerAssistant`（伴学浮窗）、
+ * 两件事在这里落地：
+ * 1. 会话链路：`useTeachingSession`（发送/在途留痕/结算进度）、`usePeerAssistant`（伴学浮窗）、
  *    `useExtensionChat`（延伸课）三个组合式的装配点，以及检查点讲解气泡的流式落点；
- * 3. 开课 `boot()`：单飞 + runId 丢弃迟到结果、409 BUSY 退避续试、恢复会话的历史回填。
+ * 2. 开课 `boot()`：单飞 + runId 丢弃迟到结果、409 BUSY 退避续试、恢复会话的历史回填。
+ * （续课分流 `resumeDispatch` / `dispatchResume` 已拆至 `useLearningPageResume.ts`。）
  *
  * 状态全部来自运行时容器；需要晚期模块（回合应用 / 结算）的能力时走 `links`，
  * 本文件不 import 其它拆分模块。

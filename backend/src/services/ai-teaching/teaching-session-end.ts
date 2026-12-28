@@ -274,7 +274,8 @@ export async function endSession(
     // await 悬空且 catch 无法 rescue（实测 wrapup 跑了 6.5 分钟后整链冻结）。
     // 失败先重试一次再降级（2026-10-10 评审）：网关瞬时 5xx/抖动打中的是单次调用，
     // 直接 fallback 会把一节真课的总结退化成占位文案（实测 2026-10-09 两节 completed 课中招）。
-    // 首试 480s、重试 240s；超时后旧 promise 不再 await（悬挂侧由 executeSkill 自身的流生命周期收尾）。
+    // 首试 360s、重试 120s（与 WRAPUP_FIRST_ATTEMPT_TIMEOUT_MS / WRAPUP_RETRY_TIMEOUT_MS 一致）；
+    // 超时后旧 promise 不再 await（悬挂侧由 executeSkill 自身的流生命周期收尾）。
     const runWrapupAttempt = (timeoutMs: number): Promise<WrapupSkillOutput | null> => Promise.race([
       executeSkill(sessionWrapupAgentDefinition, {
     input: {
@@ -708,7 +709,7 @@ export async function endSession(
     // 硬边界（2026-10-02 完课死锁修复）：归因 LLM 此前内联阻塞在 wrapup 落库之前，且流式请求
     // 在调用方断开（用户刷新/关页）后可能永不 settle（CALLER_ABORTED 只记日志、await 悬空），
     // 整条收束随之冻结——op 卡 processing、租约过期、会话卡 finalizing、wrapup 永不落库
-    // （实测样本 traceId 1790901531990-zbr7hrfnc）。因此这里给归因加 90s 硬超时 + 兜底捕获，
+    // （实测样本 traceId 1790901531990-zbr7hrfnc）。因此这里给归因加 60s 硬超时（REPLAN_ATTRIBUTION_TIMEOUT_MS）+ 兜底捕获，
     // 超时/失败一律降级为阈值版建议，绝不让"为什么"阻塞"是什么"的落库。
     let advisory = thresholdAdvisory;
     if (thresholdAdvisory.shouldSuggest) {
@@ -1075,8 +1076,7 @@ export async function endSession(
         error: error instanceof Error ? error.message : String(error),
       });
     });
-    // 多故事续章（2026-10-11 人物立体化接线）：本节真课完课 → 为当前故事生成下一章；best-effort：
-    // 动态 import 避环依赖，非虚拟学习者/无可靠 wrapup 由钩子内部静默跳过（story-chapter.service）。
+    // 多故事续章：本节真课完课 → 为当前故事生成下一章；best-effort（通过静态导入的 followup worker 入队），
     // M-18：续章是课后跟进语义，迁入 durability 队列的独立泳道（followup worker）——
     // 不再继承请求 abortSignal（acp-context 把 res('close') 接到 abort，HTTP 响应一结束还在跑的
     // scenario-designer LLM 调用就被连带取消），重启后 pending 行可继续恢复。
@@ -1130,6 +1130,3 @@ export async function endSession(
     await leaseGuard.stop();
   }
 }
-
-// 2026-11-21 抽出到独立模块 retention-hints.ts（TeachingContextBuilder 的预测硬证据注入也要用，
-// 直接放本文件会与 context builder 形成 import 环）；此处 re-export 保持既有导入路径兼容。

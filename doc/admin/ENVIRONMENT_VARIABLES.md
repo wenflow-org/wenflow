@@ -49,7 +49,6 @@
 | `MATERIAL_RANK_DECISION_DISABLED` | 资料排序停用决策模型判定 | backend/src/services/materials/material-selection.service.ts |
 | `TEACHING_VISUAL_ENABLED` | 启用课堂配图生成 | backend/src/services/ai-teaching/teaching-visual.service.ts |
 | `PROMPT_HOT_RELOAD` | 提示词文件改动直接热重载入库，绕过发布流程 | backend/src/services/prompt-hot-reload.service.ts |
-| `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE` | 重跑已退役的验收证据正则（每轮 44 条，纯开销） | backend/src/skills/teaching-turn/teaching-turn.normalizers.ts |
 
 ### 2.1 不纳入启动硬门的三类（易误列，此处留说明）
 

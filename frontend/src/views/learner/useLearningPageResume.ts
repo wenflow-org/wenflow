@@ -65,7 +65,7 @@ export function useLearningPageResume(
    * 续课卡上「上次停在 …」的落点（2026-12-05 课堂走查）。
    * 只写课走到哪一步，不写本节要解决什么——后者是顶部大标题已经说过的话，
    * 在恢复卡里再说一遍既占地方、又把学生的注意力从「接着哪儿」拽走。
-   * 拿不到分段信息时只说「学习」这一步，不比进度条多编一个数。
+   * 仅在有具体分段信息时返回「阶段 · 第 X/Y 段」；只有泛化阶段词时返回空串，由模板兜底文案承担。
    */
   const resumeWhere = computed(() => {
     const summary = lessonPhase.value;
@@ -109,7 +109,8 @@ export function useLearningPageResume(
   }
 
   /**
-   * 卡片主按钮：resume（断线续课）= 走无输入续讲回合（不发伪消息）；其余场景 = 把用户"从这继续/开始"作为消息发给导师
+   * 卡片主按钮：`resume` / `continuation` / `relearn` 统一走 `dispatchResume()`（不发伪用户消息）；
+   * 仅当开课响应连开场白都缺失时才补发「开始本节」。
    */
   function startFromScene() {
     if (typing.value || actionBusy.value || !session.value) return;

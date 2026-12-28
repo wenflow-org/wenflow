@@ -74,8 +74,7 @@ export function finalizeCommitResult(ctx: TeachingTurnCheckpointedCommitState): 
       if (guarded.figures) assistantMessage.figures = guarded.figures;
     }
     const visibleBoard = studentVisibleBoard(boardForTurn);
-    // 假设推演态（2026-12-04 路线 A）：读写规则收在 teaching-schema-hypothesis.ts ——
-    // 本文件已到分层硬顶（>1000 行基线），不再往这里堆判定细节。
+    // 假设推演态：读写规则收在 teaching-schema-hypothesis.ts。
     const hypothesisActive = applySchemaHypothesisState(teachingState, schemaHypothesis, !!checkpointCandidate, updatedMessages.length);
     // 收束卡随课堂状态持久化（2026-12-10 真人走查）：此前只放在回合响应里，
     // 学员在卡片出现时刷新/重进，/detail 读不到这张卡，会走「旧载荷自动结算」把确认面板吞掉。
