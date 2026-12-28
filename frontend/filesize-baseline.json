@@ -51,7 +51,7 @@
     "src/views/admin/OpsTools.vue": 670,
     "src/views/admin/Orchestrator.vue": 1823,
     "src/views/admin/OrchestratorInspectorDrawer.vue": 1072,
-    "src/views/admin/Overview.vue": 2029,
+    "src/views/admin/Overview.vue": 1204,
     "src/views/admin/PathJourneyPanel.vue": 847,
     "src/views/admin/PullModelsDialog.vue": 665,
     "src/views/admin/session-cockpit/SessionWrapupPane.vue": 788,
