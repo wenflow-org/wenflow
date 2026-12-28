@@ -24,7 +24,7 @@
     "src/styles/mk-primitives/part-05.css": 551,
     "src/views/admin/AdminShell.vue": 589,
     "src/views/admin/Announcements.vue": 902,
-    "src/views/admin/ApiConfig.vue": 1931,
+    "src/views/admin/ApiConfig.vue": 1476,
     "src/views/admin/AuditLogs.vue": 1578,
     "src/views/admin/CardDetailPage.vue": 1031,
     "src/views/admin/CardImportPage.vue": 662,
