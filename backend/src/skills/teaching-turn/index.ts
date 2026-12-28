@@ -876,20 +876,40 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   softValidateParsedOutput: (parsed, input) => {
     const result = validateTeachingTurnOutput(parsed, input);
     if (!result.valid && result.failureReason === 'TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD') {
-      return result;
+      // 2026-12-28：中文方位/板书关键词正则不再触发整轮重试，统一退为 flagged-only 观测。
+      logger.warn('[skill:teaching-turn] 无板指代观测（flagged-only，不重调）', {
+        failureReason: result.failureReason,
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn',
+        faultCategory: 'MODEL_BOARD_REFERENCE_MISMATCH',
+        severity: 'P3_NOTICE',
+        impactedDimensions: ['teachingReply.boardDeixis'],
+        mitigationApplied: 'flagged-only',
+        rootCauseMessage: result.failureReason,
+      });
+      return { valid: true as const };
     }
     if (!result.valid && result.failureReason === 'TEACHING_TURN_REPLY_MISSING') {
       return result;
     }
-    // D3：reply 指称了 facts 里不存在的结构（行/轴号/端点/连线/拖动/左右侧）→ 软失败带反馈重写一次；
-    // 最后一次仍命中由 prompt-composer 放行（fail-open，不因指代措辞丢掉学员这一轮输入）。
+    // D3：reply 指称了 facts 里不存在的结构（行/轴号/端点/连线/拖动/左右侧）→
+    // 2026-12-28：退为 flagged-only 观测（不触发整轮重试；validateParsedOutput 已打 board-reference telemetry）。
     const boardRef = evaluateTeachingTurnBoardReferences(parsed, input);
     if (boardRef && boardRef.mismatches.length > 0) {
-      return {
-        valid: false as const,
-        failureReason: 'TEACHING_TURN_BOARD_REFERENCE_MISMATCH',
-        violations: boardRef.mismatches.slice(0, 4).map((m) => `${m.kind}:${m.text}`),
-      };
+      const violations = boardRef.mismatches.slice(0, 4).map((m) => `${m.kind}:${m.text}`);
+      logger.warn('[skill:teaching-turn] 板面结构指代不匹配（flagged-only，不重调）', {
+        revision: boardRef.revision,
+        violations,
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn',
+        faultCategory: 'MODEL_BOARD_REFERENCE_MISMATCH',
+        severity: 'P3_NOTICE',
+        impactedDimensions: ['teachingReply.boardReference'],
+        mitigationApplied: 'flagged-only',
+        rootCauseMessage: violations.join(', ').slice(0, 300),
+      });
     }
     // 2026-12-22：段级重复（跨相邻轮/同知识点复读）→ 带「去重换法」指令软重试一次；
     // 学生明确要求回顾时豁免（assessRecentRepetitionFromMessages 内处理）。

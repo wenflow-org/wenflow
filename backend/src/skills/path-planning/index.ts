@@ -889,20 +889,23 @@ ${replan ? renderReplanSection(replan) : ''}
           rootCauseMessage: [honesty.failureReason, ...(honesty.violations || [])].filter(Boolean).join(' | ').slice(0, 300),
         });
       }
-      // R15：阶段 2/3/4 的 description 反复套同一句「回到/沿着…主线」模板。
-      // 确定性检测只触发一次带反馈的重写（softValidate 语义：最后一次仍命中按当前输出继续，
-      // 不阻断整条路径生成）；不在这里改文案，避免伪造内容或删掉阶段递进逻辑。
+      // R15（2026-12-28 退为 flagged-only 观测）：中文词表判阶段简介模板重复不再触发整条路径重生成，
+      // 统一与来源诚实 / 伪课 / 题面叙事对齐，只落遥测供离线评审。
       const stageCopy = assessStageDescriptionCopy(plan.milestones);
       if (!stageCopy.valid) {
-        logger.warn('[path-planning] 阶段简介模板重复（触发一次带反馈重写）', {
+        const violations = stageCopy.issues.map((issue) => `${issue.code}: stages=${issue.stageNumbers.join(',')}; sample=${issue.sample}`);
+        logger.warn('[path-planning] 阶段简介模板重复（flagged-only，不重调）', {
           failureReason: stageCopy.failureReason,
           issues: stageCopy.issues,
         });
-        return {
-          valid: false as const,
-          failureReason: stageCopy.failureReason,
-          violations: stageCopy.issues.map((issue) => `${issue.code}: stages=${issue.stageNumbers.join(',')}; sample=${issue.sample}`),
-        };
+        recordDegradation({
+          source: 'skills/path-planning',
+          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+          severity: 'P3_NOTICE',
+          impactedDimensions: ['path.stageDescriptionCopy'],
+          mitigationApplied: 'flagged-only',
+          rootCauseMessage: [stageCopy.failureReason, ...violations].filter(Boolean).join(' | ').slice(0, 300),
+        });
       }
       return { valid: true as const };
     },

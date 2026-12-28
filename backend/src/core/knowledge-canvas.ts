@@ -740,7 +740,7 @@ function kcParseIndex(raw: string): number | null {
   return null;
 }
 
-const KC_BOARD_MENTION_RE = /板书|看板|白板|板上|黑板上|图上|图中|如图|这张图|这张板|画布/g;
+const KC_BOARD_MENTION_RE = /板书|看板|白板|板上|黑板上|图上|图中|如图|这张图|这张板|画布/;
 
 /**
  * 教师指板 guard：只做「回复里的结构指代是否与 facts 对得上」的引用完整性校验，

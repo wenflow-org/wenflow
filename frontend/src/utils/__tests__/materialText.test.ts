@@ -45,6 +45,11 @@ describe('stripCrawlMetadata：英文爬虫头不进用户视野', () => {
     expect(out).toContain('第一条 内容');
   });
 
+  it('中文标记「正文（中文）」也能正确切掉抓取头（R-02 词边界回归）', () => {
+    const out = stripCrawlMetadata('Major Law\n正文（中文）：第一条 为了……\n第二条 本条例……');
+    expect(out).toBe('第一条 为了……\n第二条 本条例……');
+  });
+
   it('本来就只有中文时原样返回（不许误伤）', () => {
     const zh = '第一章 总则\n第一条 为了统一……';
     expect(stripCrawlMetadata(zh)).toBe(zh);

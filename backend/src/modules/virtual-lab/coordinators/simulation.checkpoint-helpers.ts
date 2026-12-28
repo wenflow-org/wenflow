@@ -224,8 +224,9 @@ export function buildCheckpointLearnerVisibleMessage(
   if (!canonical) return simulatorReply;
   const reply = String(simulatorReply || '').trim();
   if (!reply) return canonical;
+  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const mentionsSelection = labels.some((label) => reply.includes(label))
-    || selected.some((id) => new RegExp(`(^|[^A-Za-z0-9])${id}([^A-Za-z0-9]|$)`).test(reply))
+    || selected.some((id) => new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(id)}([^A-Za-z0-9]|$)`).test(reply))
     || (answerText.length >= 2 && reply.includes(answerText));
   return mentionsSelection ? reply : canonical;
 }

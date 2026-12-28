@@ -847,6 +847,10 @@ describe('D3：evaluateBoardReferences（facts 版指板校验，不判语义）
     expect(mention.boardMentioned).toBe(true);
     expect(mention.accurateReferences).toBe(1);
     expect(mention.accurate).toBe(true);
+    // R-01 回归：KC_BOARD_MENTION_RE 不得带 /g 导致连续调用 .test() lastIndex 污染
+    const mention2 = evaluateBoardReferences({ reply: '板书这两条归因。', facts, revision: 2 });
+    expect(mention2.boardMentioned).toBe(true);
+    expect(mention2.accurate).toBe(true);
     const none = evaluateBoardReferences({ reply: '你先说说自己的例子。', facts, revision: 2 });
     expect(none.referencedBoard).toBe(false);
     expect(none.accurate).toBe(false);
@@ -879,7 +883,8 @@ describe('D3：evaluateBoardReferences（facts 版指板校验，不判语义）
     expect(badEval?.mismatches.length).toBeGreaterThan(0);
     expect(badEval?.revision).toBe(2);
     const softBad = teachingTurnPromptSpec.softValidateParsedOutput!(badParsed, input);
-    expect(softBad).toMatchObject({ valid: false, failureReason: 'TEACHING_TURN_BOARD_REFERENCE_MISMATCH' });
+    // 2026-12-28：指板正则退为 flagged-only 观测，不触发整轮重试
+    expect(softBad).toEqual({ valid: true });
     const goodParsed = { reply: '看第 1 条轴左端的「内在」。', analysis: {}, knowledge: { points: [] }, control: {} };
     expect(teachingTurnPromptSpec.softValidateParsedOutput!(goodParsed, input)).toEqual({ valid: true });
     expect(evaluateTeachingTurnBoardReferences(goodParsed, { ...(input as object), boardPresent: false } as TurnInput)).toBeNull();
@@ -895,7 +900,8 @@ describe('D3：evaluateBoardReferences（facts 版指板校验，不判语义）
     const parsed = { reply: '看第 1 条轴的左端。', analysis: {}, knowledge: { points: [] }, control: {} };
     expect(teachingTurnPromptSpec.softValidateParsedOutput!(parsed, input)).toEqual({ valid: true });
     const bad = { reply: '看第 5 条轴。', analysis: {}, knowledge: { points: [] }, control: {} };
-    expect(teachingTurnPromptSpec.softValidateParsedOutput!(bad, input)).toMatchObject({ valid: false, failureReason: 'TEACHING_TURN_BOARD_REFERENCE_MISMATCH' });
+    expect(evaluateTeachingTurnBoardReferences(bad, input)?.mismatches.length).toBeGreaterThan(0);
+    expect(teachingTurnPromptSpec.softValidateParsedOutput!(bad, input)).toEqual({ valid: true });
   });
 });
 

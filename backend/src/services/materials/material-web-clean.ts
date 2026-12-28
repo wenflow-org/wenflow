@@ -18,7 +18,7 @@
  */
 
 /** 网页抓取器给正文打的标记：`Body (Chinese)` / `正文（中文）` */
-const BODY_MARKER = /\b(?:body|正文)\s*(?:\(\s*chinese\s*\)|（\s*中文\s*）)/i;
+const BODY_MARKER = /(?:\bbody\b|正文)\s*(?:\(\s*chinese\s*\)|（\s*中文\s*）)/i;
 /** 抓取元数据的键名行（`Issued:` / `Issuer:` / `Major Law` / `Institutions of…` …） */
 const CRAWL_KEY =
   /^\s*(?:institutions?|major\s+law|additional\s+laws?|issued|issuer|source|url|retrieved|publisher|jurisdiction|language|title|body|date|status|citation|document|about)\b/i;

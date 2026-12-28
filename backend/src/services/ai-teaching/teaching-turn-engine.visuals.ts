@@ -4,7 +4,7 @@ import { countPreviousTeachingAssistantTurns, countTeachingAssistantTurns, mainA
 import {
   hasPrematureNextStepLanguage,
 } from './teaching-knowledge-state';
-import { buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
+import { buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
 
 import { resolveTurnPhaseView } from './teaching-turn-phase';
 import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
@@ -951,23 +951,20 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
     // 阶段协议下板书是**常驻对象**（前面回合已下发、学员屏幕上一直在），本轮不重发 figure
     // 不等于图上没有内容。2026-11-26 A4 实录：整合回合回复以「板上的图已经全露出来了」开头，
     // 本轮 figures 为空 → 被当成悬空引用剥离，剥掉「板上」后剩下「的图…」，句子直接断裂。
+    // 2026-12-28：悬空图引用正则硬删正文容易把正常句子挖成残句或悬空逗号，统一退为 flagged-only 观测。
     if (!hasAnyVisual && !board && hasDanglingFigureReference(assistantMessage.content)) {
-      const stripped = stripDanglingFigureReferences(assistantMessage.content);
-      if (stripped && stripped !== assistantMessage.content) {
-        logger.info('[AITeaching] 回复引用配图但本轮无图，剥离悬空图引用（D10）', {
-          sessionId,
-          taskId: session.taskId,
-        });
-        recordDegradation({
-          source: 'ai-teaching/teaching-turn-engine',
-          faultCategory: 'MODEL_OUTPUT_REWRITTEN',
-          severity: 'P2_DEGRADED',
-          impactedDimensions: ['teachingReply.danglingFigureReference'],
-          mitigationApplied: 'strip-dangling-figure-reference',
-          rootCauseMessage: String(assistantMessage.content).slice(0, 160),
-        });
-        assistantMessage.content = stripped;
-      }
+      logger.warn('[AITeaching] 回复引用配图但本轮无图（flagged-only，不改写正文）', {
+        sessionId,
+        taskId: session.taskId,
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-engine',
+        faultCategory: 'MODEL_BOARD_REFERENCE_MISMATCH',
+        severity: 'P3_NOTICE',
+        impactedDimensions: ['teachingReply.danglingFigureReference'],
+        mitigationApplied: 'flagged-only',
+        rootCauseMessage: String(assistantMessage.content).slice(0, 160),
+      });
     }
   }
 

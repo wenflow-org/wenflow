@@ -3,6 +3,9 @@ import { isSecretFieldName } from './secret-crypto'
 const TEXT_PATTERNS: Array<[RegExp, string]> = [
   [/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]'],
   [/\bsk-[A-Za-z0-9_-]{12,}\b/g, 'sk-[REDACTED]'],
+  [/\b(?:github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b/g, '[GITHUB_TOKEN REDACTED]'],
+  [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '[AWS_KEY REDACTED]'],
+  [/-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/g, '[PRIVATE_KEY REDACTED]'],
   [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[JWT REDACTED]']
 ]
 const OPAQUE_SECRET_CONTAINERS = new Set(['headers', 'env'])

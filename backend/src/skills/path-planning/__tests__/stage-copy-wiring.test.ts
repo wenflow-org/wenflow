@@ -76,7 +76,7 @@ async function captureSpec() {
 describe('R15 阶段简介模板检测接入 path-planning 生成链', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('同构模板输出被 softValidate 识别 → 返回失败原因与 violations，触发一次带反馈重写', async () => {
+  it('同构模板输出退为 flagged-only 观测 → softValidate 放行（不触发整包重试），repair notice 文案仍保留', async () => {
     const spec = await captureSpec();
     const parsed = parsedWith([
       '从泰勒斯到亚里士多德的本原追问入手，看清早期希腊哲学如何用自然与目的解释世界。',
@@ -86,18 +86,15 @@ describe('R15 阶段简介模板检测接入 path-planning 生成链', () => {
     ]);
 
     const result = spec.softValidateParsedOutput(parsed);
-    expect(result.valid).toBe(false);
-    expect(result.failureReason).toContain('PATH_PLANNING_STAGE_COPY_TEMPLATE');
-    expect(result.failureReason).toContain('stages=2,3,4');
-    expect(result.violations?.join(' ')).toContain('MAINLINE_TEMPLATE_REPEATED');
+    expect(result).toEqual({ valid: true });
 
     const feedback = spec.retryStrategy.onValidationFail({
       input: BASE_INPUT,
       attempt: 2,
       rawOutput: '',
       extractedJson: null,
-      failureReason: result.failureReason,
-      violations: result.violations,
+      failureReason: 'PATH_PLANNING_STAGE_COPY_TEMPLATE',
+      violations: ['MAINLINE_TEMPLATE_REPEATED: stages=2,3,4'],
     });
     expect(feedback).toContain('只重写这些重复阶段');
     expect(feedback).toContain('不要为了差异化删掉阶段递进逻辑');
