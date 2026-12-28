@@ -68,7 +68,7 @@ const round3 = (value: number): number => Number(value.toFixed(3));
 /**
  * 缺口声明判据（#55 两镜头）：真缺口里「有声明」是自觉缩水，「无声明」才是静默缺陷。
  * - `path`：路径级 `【课时说明】`（`path-fill-note.ts`，2026-10-18 新增）；
- * - `stage`：阶段级 `时间说明` / 存量 `容量说明`（`stage-fill-note.ts`）。
+ * - `stage`：阶段级历史标记 `时间说明` / 存量 `容量说明`（两段课时说明已退役，新生成恒为 none；审计仍兼容识别，见 path-fill-note.ts 的 DeliveryDeclaration）。
  */
 export type ShortfallDeclaration = 'path' | 'stage' | 'none';
 

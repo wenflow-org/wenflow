@@ -1,6 +1,6 @@
 # 更新日志
 
-按月记录主要功能更新。每月在顶部新增一节。
+按月记录主要功能更新。每月在顶部新增一节。历史条目中提到的文档、脚本与路径可能已退役；现行入口以当前 `doc/`、`scripts/` 与 `package.json` 为准。
 
 ---
 
@@ -188,6 +188,7 @@
 
   ```bash
   cd backend
+  # 历史升级路径（脚本已退役）；现行命令见 DEPLOYMENT.md「Prisma Migration 基线」
   node scripts/rebaseline-migrations.mjs          # dry-run：先看现状
   node scripts/rebaseline-migrations.mjs --apply  # 清空旧记录，把 baseline 记为已应用
   npx prisma migrate status --schema prisma/schema.prisma
@@ -219,7 +220,7 @@
 ### 升级提示（已有部署）
 
 - **JWT 已轮换**（2026-10-17）：该日期前签发的 token 全部 401，升级后用户需重新登录；自动化脚本里缓存的 token 需重签。
-- **重打迁移基线**：已有库先跑 `node scripts/rebaseline-migrations.mjs --apply` 再 `migrate deploy`（原因与命令见上文「仓库基线收口」）。
+- **重打迁移基线（历史升级路径）**：已有库先跑 `node scripts/rebaseline-migrations.mjs --apply` 再 `migrate deploy`（原因与命令见上文「仓库基线收口」）。该脚本已退役；现行基线流程见 `DEPLOYMENT.md` 的 `prisma:baseline:audit` / `prisma:baseline:adopt`。
 - **新增迁移**：主库 `20261019010830_outbox_scheduled_at`、`20261020000000_concept_edges_user_scope_unique`；System 库 `20261018120000_provider_secrets`。
 - **模型 id 清理**：检查平台默认与用户自定义配置里的 `deepseek-v4-flash` / `deepseek-v4-pro`，改为 `deepseek-v4.1-flash`。
 - **读数会变（属预期）**：学习负荷改日负荷模型、wrapup 降级率改读持久化产物、KPI 与 AI 建议同数据门——运营面板上的 KTL/LF/降级率与旧版不同，不是回归。

@@ -1,7 +1,7 @@
 /**
  * 本地 per-模型 并发闸门（P2 ④）。
  *
- * 设计依据：doc/MODEL_GATEWAY_DESIGN.md §4.6
+ * 设计依据：doc/architecture/MODEL_GATEWAY_DESIGN.md §4.6
  * - 上游网关的 429 有相当一部分来自**我方并发突发**；在本地先按模型限流可减少触发概率
  * - 与上游 429 **同构**：超限抛 `rate_limit` 错误，交回统一的退避/降级链路处理
  *   （配合 P1 的 fallback，饱和的主模型可自动让位给另一部署）

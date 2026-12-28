@@ -1,5 +1,5 @@
 /**
- * knowledge-canvas/v1：白板 P3 的最小 typed spec 与确定性 facts 派生（board.md §1）。
+ * knowledge-canvas/v1：白板 P3 的最小 typed spec 与确定性 facts 派生。
  *
  * 本文件是纯核心层：不读写 DB、不调 LLM、不写 learner_evidence、不参与 met 计分。
  * 目的：让白板从「模型自报 visualSummary / interactive」转为可校验的结构化 spec；
@@ -54,7 +54,7 @@ export type KnowledgeCanvasAxisSide = (typeof KNOWLEDGE_CANVAS_AXIS_SIDES)[numbe
 /**
  * axis-points 骨架的点侧横向位置（0..1，相对轴线）：左端侧 12%、右端侧 88%。
  * 位置由**代码**按模型给出的语义 side 确定性派生——模型只声明「这一点落在哪一侧」，
- * 不直接写坐标；这样「点侧」与端点/chips 不可能因模型手写坐标而反向（board.md D13）。
+ * 不直接写坐标；这样「点侧」与端点/chips 不可能因模型手写坐标而反向。
  */
 export const AXIS_POINT_SIDE_X = { left: 0.12, right: 0.88 } as const;
 /** 点侧断言允许的带宽（左 10–15%，右 85–90%）。 */
@@ -533,7 +533,7 @@ export function deriveAxisPointLayout(canvas: KnowledgeCanvasV1): KnowledgeCanva
 }
 
 /**
- * 点侧断言（board.md D13 验收：点侧与 chips 一致）：
+ * 点侧断言（点侧与 chips 一致）：
  * 逐点校验「x 落在声明侧的 10–15% / 85–90% 带内、在轴的对应半侧、chip 等于该侧端点标签」。
  * 输入可以是 canvas（重新派生）或 layout（便于对篡改后的布局做失败用例）。
  */
@@ -743,7 +743,7 @@ function kcParseIndex(raw: string): number | null {
 const KC_BOARD_MENTION_RE = /板书|看板|白板|板上|黑板上|图上|图中|如图|这张图|这张板|画布/g;
 
 /**
- * 教师指板 guard（board.md P0 / D3）：只做「回复里的结构指代是否与 facts 对得上」的引用完整性校验，
+ * 教师指板 guard：只做「回复里的结构指代是否与 facts 对得上」的引用完整性校验，
  * 不判断学科语义、不生成内容。facts 是 typed spec 的确定性派生；缺失的元素（不存在的行/轴号/
  * 端点/连线/右侧/拖动交互）被列为 mismatch，由调用方触发一次改写并在最后一次 fail-open。
  */
@@ -833,7 +833,7 @@ export interface KnowledgeCanvasBoardReferenceRevisionSummary {
   accurateTurns: number;
   mismatchTurns: number;
   totalMismatches: number;
-  /** 该 revision 是否至少 1 次准确指板（board.md：每 revision ≥1 次）。 */
+  /** 该 revision 是否至少 1 次准确指板（每 revision ≥1 次）。 */
   covered: boolean;
 }
 

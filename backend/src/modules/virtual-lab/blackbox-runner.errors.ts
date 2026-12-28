@@ -38,7 +38,7 @@ export const CRASH_STALE_COMMAND_MS = (() => {
   const raw = Number(process.env.BLACKBOX_STALE_COMMAND_MS)
   return Number.isFinite(raw) && raw > 0 ? raw : 10 * 60 * 1000
 })()
-/** 模拟器 LLM 调用重试次数（3-strike：瞬态失败/空回复可重试） */
+/** 模拟器 LLM 调用最大尝试次数（3-strike：瞬态失败/空回复可重试；总尝试 3 次 = 首次 + 最多 2 次重试） */
 export const BLACKBOX_SIMULATOR_RETRY_ATTEMPTS = 3
 export const BLACKBOX_SIMULATOR_RETRY_DELAY_MS = 750
 /**

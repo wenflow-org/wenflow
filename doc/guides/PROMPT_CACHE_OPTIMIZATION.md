@@ -37,7 +37,7 @@ LLM 网关侧的前缀缓存（prefix caching）按**请求消息序列的字节
 - **稳定上下文前置**：会话/任务/路径内恒定的大块（`teaching-turn` 的 `scenario`/`learner` 主体与课内恒定条件条款、`simulation-learn-turn` 的人设/故事/任务/记忆、`simulation-epistemic-grounding` 的画像/任务、`path-task-design` 的 8 个路径常量与路径级条件条款）在 wire 层并入 `system` 尾部；逐回合/逐阶段必变的动态块（`learnerLiveState`、`materialVisibilityIssue`、`recentEvents`、`latestLearnerMessage`、动态条件条款、单阶段 `milestone` 等）只留在最后一条 `user` 消息。
 - **课内前缀冻结**：`teaching-turn` 首轮将稳定画像、诊断洞察与学习预测按 `taskId` 冻结至 `sessionArtifacts.frozenTeachingPrefix`，同课 Turn 2+ 直接复用（`liveState`/`taskDifficulty` 仍每轮新鲜并走动态尾），消除 60s 快照刷新打穿 `system` 缓存。
 - **折叠通道 `system` 置顶**：`supportsSystemRole: false` 时，若首条历史是 `assistant`（如课堂开场白），`foldSystemMessagesIntoUser` 将 `system` 置顶为独立首条 `user`，保证跨会话共享静态系统前缀。
-- **应用层去重与瘦身门禁闭环**：`DashboardGuidanceSnapshotService` 按投影输入指纹跳过非手动背靠背重复刷新（剔除易变 `path.updatedAt`）；`slimPromptCallRow` 保留 `topKeys` 供 `prompts:payload-prefix:check --strict` 校验完整键序；`executor` 在 `llm_execution_attempts.metadata` 记录 `wireSystemHash`/`wireHeadHash`/`wireHeadRole` 便于单渠道下直查前缀漂移。
+- **应用层去重与瘦身门禁闭环**：`DashboardGuidanceSnapshotService` 按投影输入指纹跳过非手动背靠背重复刷新（剔除易变 `path.updatedAt`）；`slimPromptCallRow` 保留 `topKeys` 供 `npm --prefix backend run prompts:payload-prefix:check:strict` 校验完整键序；网关执行链在 `llm_execution_attempts.metadata` 记录 `wireSystemHash`/`wireHeadHash`/`wireHeadRole`（写入点见 `backend/src/gateway/api-gateway/attempt-telemetry.ts`）便于单渠道下直查前缀漂移。
 - **历史是真 message、追加式**：每回合只在序列尾部追加 assistant/user 两条消息，
   不重排、不改写历史——保证上回合的前缀是本回合前缀的严格前缀。
 - **churn 键不进 system**：会随时变的配置键进入 system 会把当回合缓存全部打穿，收益为负，固定放载荷尾部。
@@ -46,12 +46,12 @@ LLM 网关侧的前缀缓存（prefix caching）按**请求消息序列的字节
 
 ### 2.2 通道层（会话亲和）
 
-executor 支持注入会话亲和头（`backend/.env`：`AI_CACHE_SESSION_HEADER=x-opencode-session`，
-未设置时零行为变化）：
+网关执行链支持注入会话亲和头（`backend/.env`：`AI_CACHE_SESSION_HEADER=x-opencode-session`，
+未设置时零行为变化；`prefix-cache-policy.ts` 构造，`request-body-builder.ts` 展开到上游请求头）：
 
 ```ts
-// backend/src/gateway/api-gateway/executor.ts
-headers[cacheSessionHeader] = resolveCacheSessionKey(context);
+// backend/src/gateway/api-gateway/prefix-cache-policy.ts（buildCacheAffinityHeaders）
+return cacheSessionHeader ? { [cacheSessionHeader]: resolveCacheSessionKey(context) } : {};
 ```
 
 会话键取值：
@@ -63,7 +63,7 @@ headers[cacheSessionHeader] = resolveCacheSessionKey(context);
 | 无会话批跑（评测等） | `agentId`（即 skill 名） | 同 skill 批量调用共享暖前缀 |
 | 兜底 | `'wenflow-global'` | 极少数无身份调用 |
 
-注意：亲和头只对支持该机制的通道有意义。**切换渠道供应商时必须重新验证命中率**（可用 `npm run verify:kv-prefix-cache`）——
+注意：亲和头只对支持该机制的通道有意义。**切换渠道供应商时必须重新验证命中率**（可用 `npm --prefix backend run verify:kv-prefix-cache`）——
 不具备实例级前缀保留能力的渠道（典型：多机轮询的转售池）连字节相同的背靠背请求都
 无法命中，亲和头无效。
 
@@ -104,7 +104,7 @@ headers[cacheSessionHeader] = resolveCacheSessionKey(context);
 所有 skill 的 `maxTokens` 统一声明为 **64000**（`prompts/core/*.yaml` 经编译写入 DB ACTIVE 行）。
 `maxTokens` 是上限而非目标——抬高不增加正常输出成本，但可消除大 JSON 技能（如 `path-planning`、`session-wrapup`）因推理或长输出导致的 `finishReason='length'` 截断。
 
-- **例外**：`board-designer`（`prompts/skill.teaching-board-design.md`）不在文件内声明 `maxTokens`，运行时由 `generationOverride` 固定为 **16000**（`backend/src/services/ai-teaching/teaching-board-design.service.ts`），为推理 token 预留充足空间。
+- **例外**：`board-designer`（`prompts/skill.teaching-board-design.md`）不在文件内声明 `maxTokens`，运行时由 `generationOverride` 固定为 **64000**（`backend/src/services/ai-teaching/teaching-board-design.service.ts`），与 core 文件的 64k 上限一致。
 - **路由缺省值区分**：模型注册表里的 `defaultMaxTokens`（32768）仅在各层均未声明 `maxTokens` 时兜底；skill 生效预算以 64000 为准。
 - **截断判定**：`finishReason='length' 且 completionTokens = maxTokens`。
 
@@ -117,13 +117,12 @@ headers[cacheSessionHeader] = resolveCacheSessionKey(context);
 | `AI_CACHE_SESSION_HEADER` | `backend/.env` | 设为通道要求的会话头名即启用亲和注入；删除或留空即关闭，无其他行为变化（亲和键按 `vlsess:<sessionId>` / `conversationId` / `sessionId` / `path:<pathId>` / `agentId` 解析） |
 | `AI_CACHE_PROMPT_CACHE_KEY` | `backend/.env` | 设为 `1` 时向请求体注入 OpenAI 标准 `prompt_cache_key`（默认关闭） |
 | `promptCacheMode` | `backend/config/llm-providers.json`（provider/model 级） | 可选 `implicit`（默认）\| `openai_key`（自动注入 `prompt_cache_key`）\| `anthropic_breakpoints`（为 `system` 与多轮历史尾边界标注 `cache_control: { type: 'ephemeral' }`） |
-| skill 级路由（key/endpoint/model/参数/兜底） | admin → Skill 目录 → 页头「批量模型配置」（单技能在详情「运行时」） | 链路技能统一配置；覆盖率矩阵高亮「未配置=平台默认」，批量套用带审计 |
+| skill 级路由（key/endpoint/model/参数） | admin → Skill 目录 → 页头「批量模型配置」（单技能在详情「运行时」） | 链路技能统一配置；覆盖率矩阵高亮「未配置=平台默认」，批量套用带审计 |
 
 `skill_model_configs` 是运行时绑定层：路由（endpoint/key）、模型（tier/model/thinking/effort）、
-参数覆盖（`paramOverrides`：temperature/topP/maxTokens，逐字段继承/覆盖）、兜底链（`fallbackChain`，
-≤2 跳、同 tier、保存时校验通道可用性）。**运行时路由只读裸 `skillId` 行**（`skill:` 前缀行是
+参数覆盖（`paramOverrides`：temperature/topP/maxTokens，逐字段继承/覆盖）。**运行时路由只读裸 `skillId` 行**（`skill:` 前缀行是
 展示名，PUT 会拒绝写入）。`endpoint` 必须带 scheme。生效值与来源以管理端 GET 投影为准
-（`generationParams.sources`）。详见 `doc/architecture/MODEL_GATEWAY_DESIGN.md`。
+（`generationParams.sources`）。兜底链（`fallbackChain`）已于 2026-11-04 下线：字段即使传入也忽略、不落库。详见 `doc/architecture/MODEL_GATEWAY_DESIGN.md`。
 
 ### 4.2 路由配置三个坑
 

@@ -96,7 +96,7 @@ export async function runTransferJudgeA(input: TransferEvidenceJudgeInput): Prom
   return callGatewayJudge(input, null, 'ai-teaching/transfer-evidence-judge');
 }
 
-/** B：影子第二 judge（默认 agnes-3.0-flash；仅显式 model 覆盖，不改全局 JUDGE_CHAT_MODEL）。 */
+/** B：影子第二 judge（默认 agnes-2.5-flash；可由显式 model 或 TRANSFER_EVIDENCE_SHADOW_MODEL 覆盖，不改全局 JUDGE_CHAT_MODEL）。 */
 export async function runTransferShadowJudge(
   input: TransferEvidenceJudgeInput,
   model?: string | null,

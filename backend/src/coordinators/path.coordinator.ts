@@ -333,7 +333,8 @@ class PathCoordinator {
   }
   /**
    * 附件注入（附件是主线）：读该用户上传的资料 → 资料包。
-   * 纯本地读盘（无网络/LLM），同步且**绝不抛错**；一份都没有时返回空数组（零影响）。
+   * 默认走语义化异步打包（会调用嵌入服务；失败 fail-open 回落同步口径），函数本身为 async；
+   * 读盘/打包异常不向外抛错；一份都没有时返回空数组（零影响）。
    * 开关：`MATERIAL_UPLOAD_INJECTION_DISABLED=1` 关闭。
    */
   private async resolveUploadedMaterialPacks(

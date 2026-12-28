@@ -99,9 +99,9 @@ export function mergeUnderstanding(previousUnderstanding: unknown, parsedJson: u
     success_criteria: { ...spreadRecord(understanding.success_criteria), ...spreadRecord(nextUnderstanding.success_criteria) },
     current_baseline: { ...spreadRecord(understanding.current_baseline), ...spreadRecord(nextUnderstanding.current_baseline) },
     time_dimensions: { ...spreadRecord(understanding.time_dimensions), ...spreadRecord(nextUnderstanding.time_dimensions) },
-    // 同为「静默累积」的对象容器，且都有下游读取方：
-    // - sdt_needs（prompts/core/goal-conversation.yaml:175 明写「静默累积」）供 proposal 设计参考；
-    // - school_anchor（:96 明写「静默累积」）由 path.coordinator 读进 schoolAnchor（path.coordinator.ts:395）。
+    // 同为对象容器，且旧数据/下游可能只更新其中一项：
+    // - sdt_needs：历史隐藏字段（当前 prompts/core/goal-conversation.yaml 已未声明，旧数据仍可能携带）；
+    // - school_anchor：由 coordinators/path.coordinator.ts 的 buildNormalizedInputV1 读进 schoolAnchor。
     // 上面 `...nextUnderstanding` 会整包覆盖这两个容器：本轮只补其中一项时兄弟项丢失
     //（只给 competence 则 autonomy 消失、只给 examScope 则 textbook 消失）。
     sdt_needs: { ...spreadRecord(understanding.sdt_needs), ...spreadRecord(nextUnderstanding.sdt_needs) },

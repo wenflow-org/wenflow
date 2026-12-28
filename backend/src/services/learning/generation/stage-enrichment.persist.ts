@@ -612,9 +612,10 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
 
       // 结构确定性审计（2026-10-24）：前置缺口 / 重复任务 / 课时偏差。只记录不重排，
       // 写入 aiPromptTemplate.pathAudit 供离线评审与后续生成修复消费。
-      // 2026-10-25 排序修复：stageDesignOutputs 按批次并发完成序 push（并发=2），
-      // 直接喂审计会把 stage-1 任务编到 stage-2 之后，制造虚假 lateCrossStage 告警
-      // （离线评审实证：uqcit3l/yng73ae/n9qzgpm 的「前置 KC 第 N 个」编号全部错位）。
+      // 2026-10-25 排序修复：stageDesignOutputs 原先按批次并发完成序 push（当时并发=2；
+      // 现行已固定串行，见 stage-enrichment.ts 的 STAGE_DESIGN_CONCURRENCY=1），直接喂审计会把
+      // stage-1 任务编到 stage-2 之后，制造虚假 lateCrossStage 告警（离线评审实证：uqcit3l/
+      // yng73ae/n9qzgpm 的「前置 KC 第 N 个」编号全部错位）。
       // 审计与消费方一律按 stageNumber 排序，DB 里程碑顺序不受影响。
       const stagesInOrder = [...stageDesignOutputs].sort((a, b) => a.stageNumber - b.stageNumber);
       const structureAudit = ctxState.kcAnnotation

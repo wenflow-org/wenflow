@@ -77,7 +77,7 @@ const cardCloneBodySchema = z.object({
 export function registerAssistedOpsRoutes(router: Router): void {
 /**
  * 获取模拟会话日志
- * GET /api/admin/virtual-sessions/:sessionId/logs
+ * GET /api/admin/virtual-learners/:sessionId/logs
  */
 router.get('/sessions/:sessionId/logs', async (req: Request, res, next) => {
   try {
@@ -118,7 +118,7 @@ router.get('/sessions/:sessionId/logs', async (req: Request, res, next) => {
 
 /**
  * 删除模拟会话
- * DELETE /api/admin/virtual-sessions/:sessionId
+ * DELETE /api/admin/virtual-learners/:sessionId
  */
 router.delete('/sessions/:sessionId', async (req: Request, res, next) => {
   try {

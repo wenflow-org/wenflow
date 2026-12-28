@@ -2,11 +2,11 @@ import type { TeachingKnowledgePointState } from './TeachingSessionRepository';
 import { normalizeConceptName } from './checkpoint-shared';
 
 /**
- * 掌握授予的证据来源（F1 修复轮 b，2026-10-06）：
- * - `code`：本会话有 code 裁决记录（独立传感器）且无失败行——授予有独立证据背书；
- * - `llm`：零 code 证据——授予纯出 LLM 判定（历史默认形态，行为不变仅标注，可追溯）；
- * - `mixed`：存在 code 失败行的同时点为 mastered——复习课（allowDegrade）通道下 LLM 重授
- *   保留 mastered 时如实标注证据混杂，或历史遗留标注。普通课遇 code 负证据已直接降级为
+ * 掌握授予的证据来源（F1 修复轮 b，2026-10-06；仲裁范围含 code 与 model-rubric）：
+ * - `code`：本会话有 code/model-rubric 裁决记录（独立于教学回合自评的传感器）且无失败行——授予有独立证据背书；
+ * - `llm`：零 code/model-rubric 证据——授予纯出 LLM 判定（历史默认形态，行为不变仅标注，可追溯）；
+ * - `mixed`：存在 code/model-rubric 失败行的同时点为 mastered——复习课（allowDegrade）通道下 LLM 重授
+ *   保留 mastered 时如实标注证据混杂，或历史遗留标注。普通课遇 code/model-rubric 负证据已直接降级为
  *   learning（F1 修复轮 c，兑现 R1「checkpoint 负证据可降级」），正常路径不再新产 mixed。
  */
 export type KnowledgePointEvidenceSource = 'code' | 'llm' | 'mixed';
@@ -17,9 +17,9 @@ export interface ArbitratedTeachingKnowledgePointState extends TeachingKnowledge
 }
 
 /**
- * code 负证据仲裁（F1 修复轮 b）：由 teaching-checkpoint.buildCheckpointCodeArbitration 聚合——
- * 本会话内有 code 裁决失败的（检查点归属）概念不得晋升 mastered；有 code 裁决记录（无论对错）
- * 的概念在授予处标注 evidenceSource。
+ * 独立负证据仲裁（F1 修复轮 b）：由 teaching-checkpoint.buildCheckpointCodeArbitration 聚合——
+ * 本会话内有 code/model-rubric 裁决失败的（检查点归属）概念不得晋升 mastered；有 code/model-rubric
+ * 裁决记录（无论对错）的概念在授予处标注 evidenceSource。
  */
 export interface KnowledgeMergeArbitration {
   codeFailedConceptNames?: ReadonlyArray<string>;
@@ -37,15 +37,15 @@ export class KnowledgeStateService {
   /**
    * 合并知识看板。
    * @param allowDegrade 是否允许 mastered 降级（复习课传 true：复习失败时 LLM 判定可把
-   *   mastered 回退为 review/learning，让掌握度数据真实反映；普通课保持"只升不降"，
-   *   避免 LLM 单轮误判导致掌握度倒退）。
-   * @param arbitration 掌握聚合仲裁（F1 修复轮 b，缺省 = 历史行为）：本会话内有 code 裁决
-   *   失败的（检查点归属）概念阻断 mastered 晋升——R1 finding A2「代码裁决的检查点失败不进
-   *   任何掌握聚合」的聚合侧修复。F1 修复轮 c：已 mastered 的点遇 code 负证据时降为
-   *   learning（兑现 R1 处置建议「checkpoint 负证据可降级」，与授予处 mixed 标注同一判据
-   *   路径——不再「保留 mastered + 标 mixed」双写状态）；复习课（allowDegrade=true）通道
-   *   行为保持原样，LLM 判定照旧生效。名字匹配与派生键同口径（normalizeConceptName，
-   *   折叠全部空白+小写），同名异写不得绕过阻断/降级。
+   *   mastered 回退为 review/learning，让掌握度数据真实反映；普通课不允许 LLM 单轮改状态，
+   *   但 code/model-rubric 负证据在普通课仍会触发降级——见下方 F1 修复轮 c 判据）。
+   * @param arbitration 掌握聚合仲裁（F1 修复轮 b，缺省 = 历史行为）：本会话内有独立裁决
+   *   （code 或 model-rubric）失败的（检查点归属）概念阻断 mastered 晋升——R1 finding A2
+   *   「代码裁决的检查点失败不进任何掌握聚合」的聚合侧修复。F1 修复轮 c：已 mastered 的点
+   *   遇 code/model-rubric 负证据时降为 learning（兑现 R1 处置建议「checkpoint 负证据可降级」，
+   *   与授予处 mixed 标注同一判据路径——不再「保留 mastered + 标 mixed」双写状态）；
+   *   复习课（allowDegrade=true）通道行为保持原样，LLM 判定照旧生效。名字匹配与派生键
+   *   同口径（normalizeConceptName，折叠全部空白+小写），同名异写不得绕过阻断/降级。
    */
   merge(
     existing: TeachingKnowledgePointState[],
@@ -231,7 +231,7 @@ export class KnowledgeStateService {
    * 为什么需要它：F1 修复给了「负证据可降级」的分支，但活体课堂是否真的走到该分支
    * 一直不可见——只升不降若仍是常态，难度控制与完课判定的输入就不可信。
    * 本函数只做确定性比较（无 I/O），由回合引擎累加进 teachingState，
-   * `npm run mastery:degrade-audit` 再按「每百课下降事件数」汇总。
+   * 离线汇总再按「每百课下降事件数」统计。
    */
   diffMastery(
     before: ReadonlyArray<TeachingKnowledgePointState> | undefined,

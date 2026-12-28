@@ -439,7 +439,7 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
     } else if (figureGate.kindCount >= figureGate.kindCap) {
       // 总量闸门之外再按图型封顶（2026-10-21 真课）：同一节课 10 张位置线，
       // 其中几张只是换了标签——学生看到的是「老师反复摆同一张图」。
-      // 2026-10-22：配额按证据等级分配（A 4 / B 4 / C 3 / D 2），见 doc/DIAGRAM_PEDAGOGY_RESEARCH.md
+      // 2026-10-22：配额按证据等级分配（A 4 / B 4 / C 3 / D 2），见 doc/pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md
       logger.info('[AITeaching] 本会话该图型已达上限，跳过本轮图', {
         sessionId,
         taskId: session.taskId,
@@ -525,7 +525,7 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
   const prevSpec = board?.figure?.kind === 'visual-canvas'
     ? (board.figure.maskedSpec as Record<string, unknown>)
     : null;
-  // D2（board.md §2）：typed knowledge-canvas 的证据驱动 patch。
+  // D2：typed knowledge-canvas 的证据驱动 patch。
   // 合法 typed 板存在时：本轮不再走「模型显式要图才重绘」的旧冻结点；先按已计算证据尝试 patch，
   // 没有新证据 → keep（不调 LLM 重画）。legacy visual-canvas（无合法 typed spec）仍走原判据，行为不变。
   const prevTypedCanvas = board ? knowledgeCanvasFromBoard(board) : null;
@@ -972,7 +972,7 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
   }
 
   // 相邻轮低增量重复护栏（issue #103 / E-02 语义卡环，最小版·**仅告警**）：
-  // 判据与事后机械尺 r6post-eval.mjs mechTeacherLoop 同源（归一化字三元组 Jaccard ≥ 0.5），
+  // 判据与事后离线机械尺同源（归一化字三元组 Jaccard ≥ 0.5），
   // 纯函数在 teaching-repetition-guard.ts。此处的定位是**观测**：不改写回复、不重调、不阻断
   // 课堂（主防线是提示词「相邻轮不得复述已教内容」）。命中即打一条 warn，供告警回看与
   // 后续「改动前后同读数对照」取证；若读数证实该护栏无用，删本块即完全回退。

@@ -1,5 +1,5 @@
 /**
- * 涌现候选升格账本（path-level, append-only）解析与纯函数 delta 合入。
+ * 涌现候选升格账本（path-level 版本账本，模板只保留最近若干版）解析与纯函数 delta 合入。
  */
 import type { TruthCardV1 } from '../../../core/truth-card';
 import {

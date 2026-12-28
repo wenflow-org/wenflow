@@ -147,7 +147,7 @@ export interface FieldRoutingBootstrapResult {
   routingsSkipped: number;
 }
 
-/** 通用 ensure：按编排文件数据对单个阶段执行三表 upsert（update:{} 只建不更新） */
+/** 通用 ensure：按编排文件数据对单个阶段执行三表 upsert（字段/契约 update:{} 只建不更新；agent_field_routings 对 managedByCode=true 的行按声明更新，admin 覆盖行跳过） */
 export async function ensureStageFieldRoutings(
   systemPrisma: PrismaClient,
   stage: OrchestrationStage
@@ -320,7 +320,7 @@ export async function bootstrapFieldRoutings(dependencies: FieldRoutingBootstrap
 // 残留行对账（#125）：字段换阶段/删除后，旧 (stage, fieldId) 行永久留库的清理
 //
 // 场景：字段从 A 阶段迁到 B 阶段（如 2026-10 由 teaching 随技能迁入 profile），
-// seed 的 upsert 只建不更新，B 行新建、A 旧行不在任何声明里却永远留库。
+// seed 的 upsert 只作用于当前声明的 (stage, fieldId)：B 行新建，A 旧行不在任何声明里却永远留库。
 // 判据：(stage, fieldId) 不在编排声明集合内 且 managedByCode=true 的行 → 删除 + 审计。
 // admin 覆盖行（managedByCode=false）与缺失行都不动（缺失由 readiness 数量判据暴露）。
 // 只在启动 seed（runFieldRoutingSeed）调用——check 类脚本不得产生删除副作用。
@@ -679,9 +679,9 @@ export async function pruneStageFieldRoutings(
 // ============================================================
 // 编排文件声明漂移检测（只读 diff）
 //
-// bootstrap 的 upsert(update:{}) 语义是"只建不更新"——编排文件声明改动后
-// DB 已有行不会自动更新（保留 admin 编辑）。本检测对比编排文件声明与
-// DB 行内容，让"声明一套、库里另一套"的漂移可见。
+// bootstrap 的 ensure 对 managedByCode=true 的路由行按编排声明更新（字段/契约行只建不更新）；
+// admin 覆盖行（managedByCode=false）不会被改写。本检测对比编排文件声明与 DB 行内容，
+// 让 admin 覆盖或未落库导致的"声明一套、库里另一套"漂移可见。
 // 规则：managedByCode=true 的行参与 diff；admin 创建/改过的行跳过。
 // ============================================================
 

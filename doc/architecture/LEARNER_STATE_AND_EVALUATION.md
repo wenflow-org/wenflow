@@ -134,7 +134,7 @@
 | `skills/profile-lesson-enrich/` | 是 | `conceptLedger / recurringConfusions / reusable·blockedFoundations / transferSignals` → `learner_evidence`（`session-knowledge-distilled`）→ 回读进 `knowledgeMemory.globalBackground` |
 | `skills/teaching-turn/`（`analysis.misconceptions`） | 是 | → `services/learner/misconception-ledger.service.ts`（`suspected → confirmed → addressed`）→ 回注教学 |
 | `skills/profile-learning-predict/` | 是 | `stallRisk / tone / depth` → `prediction_records` → `PredictionCalibrationService` 校准 |
-| `skills/profile-state-review/` | 是 | 诊断洞察 + `conceptAssessments` + `falsifiableClaims` → `learner_projections`（`review` / `beliefs` / `insight-records`） |
+| `skills/v4-aux-skills/`（`profile-state-review` handler） | 是 | 诊断洞察 + `conceptAssessments` + `falsifiableClaims` → `learner_projections`（`review` / `beliefs` / `insight-records`） |
 | `skills/profile-adaptive-copy/` | 是 | dashboard / learning-state 评审**文案**（只上屏，不回写） |
 | `dynamicState`（lss/ktl/lf/lsb）、`learningControlState`、`replanSignal`、`LearnerStateSummary`、`taskMastery / conceptStates` | 否 | `LearnerSnapshotService.ts`、`LearnerKnowledgeMemoryService.ts` 阈值 / 权重确定性计算 |
 
@@ -202,7 +202,7 @@ LearnerSnapshotService → LearnerSnapshot
 | 投影方法 | 消费者 | 关键裁剪与用途 |
 |---|---|---|
 | `toTeachingProjection` | 教学回合（`TeachingContextBuilder.ts`） | 裁剪稳定画像、实时状态、路径位置、相关概念与 `taskDifficulty` 注入 |
-| `toReplanProjection` | 路径重排（`AITeachingCoordinator.ts`） | 供 milestone / path replan 消费的结构化风险与证据 |
+| `toReplanProjection` | 路径重排（`teaching-session-end.ts`、`path-replan.service.ts`） | 供 milestone / path replan 消费的结构化风险与证据 |
 | `toReviewProjection` | 状态评审诊断层（`profile-state-review`） | 只带 §5.2 digest（目标 ≤ ~2k token）；丢弃 `knowledgeMemory.currentPath.taskMastery / conceptStates` 全量 |
 | `toPlanningProjection` | 新建路径难度校准（`path-generation.core.ts`） | 注入跨路径学习背景；冷启动无历史时返回 `null` |
 | `toGuidanceProjection` | dashboard / learning-state 文案（`profile-adaptive-copy`） | 只带 state 摘要 + 当前任务 + top 概念；**丢弃 `learning_paths.aiPromptTemplate`（单字段 ~12.5 万字符 / ~10.9 万 token）与完整 `knowledgeMemory`** |
@@ -281,10 +281,10 @@ LearnerSnapshotService → LearnerSnapshot
 
 ### 5.1 定位与触发
 
-- **定位**：遵循 v4 Skill 机制（`prompts/core/profile-state-review.yaml` + `skills/profile-state-review/` + `executeSkill` + ACTIVE prompt 编译同步 + 遥测），由 `LearnerStateReviewService.ts` 编排调用。
+- **定位**：遵循 v4 Skill 机制（`prompts/core/profile-state-review.yaml` + `skills/v4-aux-skills/` + `executeSkill` + ACTIVE prompt 编译同步 + 遥测），由 `LearnerStateReviewService.ts` 编排调用。
 - **触发条件**（事件驱动，与快照刷新同源）：
-  - `lesson:completed`、`task:completed`、`review:completed`
-  - 手动重算：`POST /api/admin/profile-learner-models/:userId/recompute`（可附带 `withReview=1`）
+  - `lesson:completed`、`task:completed`（分别见 `teaching-session-end.ts`、`task-completion.service.ts`）；学习路径作业与后续作业也会调用刷新（`bootstrap/learning-path-job-dependencies.ts`、`services/jobs/handlers/learning-path.jobs.ts`、`bootstrap/followup-job-actions.ts`）。`review:completed` 目前只走 `ReviewCompletedConsumer` 写证据/痕迹并刷新快照，不触发状态评审。
+  - 手动重算：`POST /api/admin/profile-learner-models/:userId/recompute`（body 支持 `pathId` / `scope`，不接受 `withReview`）
   - **幂等节流**：同一 `(userId, pathId, inputFingerprint)` 命中缓存或已存在洞察则跳过。
 
 ### 5.2 输入与输出契约
@@ -425,9 +425,9 @@ interface LearnerReviewProjectionPayload {
 
 | 概念难度 | `p(L0)` | `p(T)` | `p(G)` | `p(S)` |
 |---|---|---|---|---|
-| 易 | 0.45 | 0.25 | 0.30 | 0.08 |
+| 易 | 0.40 | 0.20 | 0.15 | 0.08 |
 | 中 | 0.30 | 0.15 | 0.25 | 0.10 |
-| 难 | 0.18 | 0.10 | 0.20 | 0.12 |
+| 难 | 0.20 | 0.10 | 0.25 | 0.10 |
 
 **约束与边界**：
 - 参数以配置常量表形式落库 / 展示（不训练模型），经 `validateBktParams` 做经典约束校验（`concept-belief.service.ts`）。
@@ -544,7 +544,7 @@ Admin 的**「字段数据旅程（逻辑图 · 字段血缘）」**（前端 `O
 | 概念档位（`granularity / difficultyBand`） | `concept-load-estimator` skill | `concept-load.service.ts` → `learner_projections(scope=concept-load)` |
 | 快照各投影（`teaching / replan / review / planning`） | `LearnerProjectionService` | 对应下游消费者 |
 
-字段级运行时命中率由两块纯函数提供（`topology/field-hit-rates.ts`、`topology/handoff-edge-usage.ts`），当前保留供离线 CLI（如 `audit-topology --mode=handoff`）使用，`routes/admin/platform.ts` 生产路由无 `fieldStats` 响应。逻辑图的 `dead / drift` 统计与状态融合互证，用于暴露声明了但未产出或未被消费的状态字段。
+字段级运行时命中率由两块纯函数提供（`topology/field-hit-rates.ts`、`topology/handoff-edge-usage.ts`），当前保留供离线审计使用（原 `audit-topology` CLI 已在 2026-12 脚本清理中删除），`routes/admin/platform.ts` 生产路由无 `fieldStats` 响应。逻辑图的 `dead / drift` 统计与状态融合互证，用于暴露声明了但未产出或未被消费的状态字段。
 
 > 2026-12-08 审计：原第三块 `topology/topology-field-stats.ts`（以及 `topology-edge-stats.ts`）生产与测试均无消费方，已删除；命中率聚合仍在上面两块里。
 
@@ -585,7 +585,7 @@ Admin 的**「字段数据旅程（逻辑图 · 字段血缘）」**（前端 `O
 | 画像聚合入口 | `backend/src/services/learner/LearnerProfileService.ts`（`getProfile`） |
 | 快照服务 / 契约实现 | `backend/src/services/learner/LearnerSnapshotService.ts`（`getSnapshot`、`deriveLearningControlState`） |
 | 知识记忆（globalSignals / conceptLedger / prerequisiteGaps） | `backend/src/services/learner/LearnerKnowledgeMemoryService.ts` |
-| 状态评审诊断服务与 Skill | `backend/src/services/learner/LearnerStateReviewService.ts`、`backend/src/skills/profile-state-review/`、`backend/prompts/core/profile-state-review.yaml` |
+| 状态评审诊断服务与 Skill | `backend/src/services/learner/LearnerStateReviewService.ts`、`backend/src/skills/v4-aux-skills/`（profile-state-review handler）、`prompts/core/profile-state-review.yaml` |
 | 预测校准闭环 | `backend/src/services/learner/PredictionCalibrationService.ts`；`prediction_records`（`schema.prisma`） |
 
 #### 聚合、拆分与负荷时钟

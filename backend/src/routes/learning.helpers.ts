@@ -226,16 +226,16 @@ export type TaskCompletionSource = 'human-ui' | 'learning-api' | 'vl-blackbox';
 
 /**
  * #105 观测统一：按调用方身份解析任务结算通道（只此一处口径；读侧接入与历史回填不在范围）。
- * - vl-blackbox：blackbox VL 投影通道。synthetic 投影 token 只由黑盒实验会话签发
- *   （`virtual-lab/blackbox-runner.ts:1019-1033`），本路由对 synthetic 会话的能力门为 task:write
- *   （`middleware/synthetic-projection.middleware.ts:16`）。
+ * - vl-blackbox：blackbox VL 投影通道。synthetic 投影 token 只由黑盒实验会话的 `contextImpl`
+ *   通过 `signProjectionToken` 签发（`virtual-lab/blackbox-runner.autostep.ts`），本路由对 synthetic 会话的能力门为 task:write
+ *   （`middleware/synthetic-projection.middleware.ts` 的 `ROUTE_RULES`）。
  * - learning-api：走公开学习 API 的程序化调用方——以 API 凭证（`Authorization: Bearer`）或
- *   显式调用方标记（`X-Caller-Agent`，如 `virtual-lab/platform-user-adapter.ts:81-91`）自报身份。
- *   真人 UI 走 HttpOnly Cookie，注入器只加投影 Token（`frontend/src/utils/http.ts:30-38`、
- *   `frontend/src/utils/api.ts:77-86`），故无这两个标记时回落 human-ui。
+ *   显式调用方标记（`X-Caller-Agent`，如 `virtual-lab/platform-user-adapter.ts` 的 `'X-Caller-Agent': 'virtual-learner-lab'`）自报身份。
+ *   真人 UI 走 HttpOnly Cookie，注入器只加投影 Token（`frontend/src/utils/api.ts` 的 `injectAuthHeaders`、
+ *   `frontend/src/utils/sse.ts`），故无这两个标记时回落 human-ui。
  * - human-ui：浏览器会话（含管理员前台投影的 UI 操作）。
  * 注：未采用 `X-Source-Entry`——acp-context 中间件对非管理员会话一律忽略客户端来源头
- * （`middleware/acp-context.middleware.ts:28-38`），普通用户/投影请求恒为 'platform'，不可判别。
+ * （`middleware/acp-context.middleware.ts`），普通用户/投影请求恒为 'platform'，不可判别。
  */
 export const resolveTaskCompletionSource = (req: express.Request): TaskCompletionSource => {
   if (req.user?.projection?.grantSource === 'synthetic') return 'vl-blackbox';
@@ -250,9 +250,9 @@ export const resolveTaskCompletionSource = (req: express.Request): TaskCompletio
 };
 
 /**
- * 任务结算前的课堂校验（2026-12-18 用户口径）：
+ * 任务结算前的课堂校验（现行口径）：
  * - 课堂归属 / 任务匹配仍校验；
- * - `met` 只做报告，不再作为 `LESSON_CONTRACT_NOT_MET` 硬门（语义判断不做第二法官）；
+ * - 受约束的课堂契约未达成时仍抛 409 `LESSON_CONTRACT_NOT_MET`（与 SessionFinalizationService 的 complete_task 同一道硬门）；
  * - 仍走 evaluateSessionClosable 的结构性待答检查点门。
  */
 export async function assertLessonContractMetForTaskCompletion(input: {

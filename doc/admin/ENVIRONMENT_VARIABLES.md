@@ -38,7 +38,7 @@
 
 | 变量 | 行为差异 | 读取点 |
 | --- | --- | --- |
-| `TEACHING_PRECHECK_MODE` | 课堂前检模式（配置驱动）：默认 `on`（决策模型接入即生效，未接入自动跳过）；`observe`/`shadow` 仅排障诊断；`off` 显式关闭 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_MODE` | 课堂前检模式（配置驱动）：默认 `on`（决策模型接入即生效，未接入自动跳过）；`observe` 纯观测（仅排障）；`shadow` 仅意图门生效、不注入 prompt（不是纯诊断）；`off` 显式关闭 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_DECISION` | 旧开关：`0` = off（未设 MODE 时生效；其余回落默认 on） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_MAX_ATTEMPTS` | 单轮判定尝试次数（默认 2）；提高会增加决策模型调用量 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_RETRY_BACKOFF_MS` | 重试退避基数（默认 600ms，按尝试次数线性放大） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
@@ -48,13 +48,13 @@
 | `DECISION_DISABLED` | 决策模型层整体停用，判定退回确定性兜底 | backend/src/services/decision/decision.service.ts |
 | `MATERIAL_RANK_DECISION_DISABLED` | 资料排序停用决策模型判定 | backend/src/services/materials/material-selection.service.ts |
 | `TEACHING_VISUAL_ENABLED` | 启用课堂配图生成 | backend/src/services/ai-teaching/teaching-visual.service.ts |
-| `PROMPT_HOT_RELOAD` | 提示词文件改动直接热重载入库，绕过发布流程 | backend/src/services/prompt-hot-reload.service.ts |
+| `PROMPT_HOT_RELOAD` | 提示词文件改动直接热重载入库，绕过发布流程 | backend/src/services/prompt-lab/prompt-hot-reload.service.ts |
 
 ### 2.1 不纳入启动硬门的三类（易误列，此处留说明）
 
 | 变量 | 为什么不拦 |
 | --- | --- |
-| `PROMPT_OVERRIDE` / `USE_COMPILED_PROMPT` | 只在 `src/scripts/**` 读取，服务进程里没有消费者，启动期检查无意义 |
+| `PROMPT_OVERRIDE` / `USE_COMPILED_PROMPT` | 当前全仓已无读取（旧脚本已退役）；服务进程里没有消费者，启动期检查无意义 |
 | `MATERIAL_FIT_GATE_FORCE` / `MATERIAL_QUALITY_GATE_FORCE` | 只在测试运行时生效（`if (inTestRuntime && ... !== '1') return false`），生产设了也没有效果，属测试夹具开关 |
 
 ## 3. 安全策略 / 路径 / 部署
@@ -66,23 +66,23 @@
 | `PROMPTS_DIR` | backend/src/composers/prompt-files/loader.ts |
 | `SAFE_HTTP_DNS_CACHE` | backend/src/utils/safe-http.ts |
 | `SKILLS_FILE` | backend/src/services/skill-registry/skills-file.ts |
-| `SKILLS_FILE_DISABLED` | backend/src/bootstrap/gateway.ts<br>backend/src/routes/admin/skills.ts<br>backend/src/services/agents/agent-manifest.service.ts |
-| `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/scripts/deploy-telemetry-schema.js<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/platform/log-retention.service.ts<br>backend/src/services/platform/ttl-cleanup.service.ts |
+| `SKILLS_FILE_DISABLED` | backend/src/bootstrap/gateway.ts<br>backend/src/routes/admin/skills.catalog.routes.ts<br>backend/src/core/agent-manifest.ts |
+| `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/scripts/deploy-telemetry-schema.js<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/platform/log-retention.service.ts<br>backend/src/operations/database-vacuum.cli.ts<br>backend/src/operations/database-backup.cli.ts |
 | `TTL_CLEANUP_INTERVAL_HOURS` / `TTL_CLEANUP_DRY_RUN` / `TTL_RETENTION_DAYS_<KEY>` | backend/src/services/platform/ttl-cleanup.service.ts<br>（过期凭证 / 幂等账本 / 进程登记 / 系统审计的统一 TTL 清理） |
 | `WENFLOW_RUNTIME_DIR` | backend/src/utils/instance-lock.ts |
-| `WENFLOW_SERVICE_ACCOUNT` | backend/src/services/sensitive-storage-permissions.service.ts |
+| `WENFLOW_SERVICE_ACCOUNT` | backend/src/services/security/sensitive-storage-permissions.service.ts |
 
 ## 4. 教学回合 / 提示词
 
 | 变量 | 读取点 |
 | --- | --- |
-| `LESSON_CONTRACT_ENFORCE` | backend/src/services/ai-teaching/SessionFinalizationService.ts<br>backend/src/services/ai-teaching/lesson-contract.ts<br>backend/src/services/ai-teaching/teaching-turn-evaluation.ts |
-| `LESSON_PHASE_PROTOCOL` | backend/src/services/ai-teaching/teaching-turn-engine.ts<br>backend/src/services/ai-teaching/teaching-turn-preparation.ts |
+| `LESSON_CONTRACT_ENFORCE` | backend/src/services/ai-teaching/lesson-contract.ts<br>backend/src/services/ai-teaching/teaching-turn-evaluation.ts |
+| `LESSON_PHASE_PROTOCOL` | backend/src/services/ai-teaching/teaching-turn-engine.context.ts<br>backend/src/services/ai-teaching/teaching-turn-preparation.ts |
 | `OPENING_GENERATION_TIMEOUT_MS` | backend/src/services/ai-teaching/teaching-session-views.ts |
-| `PAYLOAD_COMPACT_JSON` | backend/src/composers/prompt-composer.ts<br>backend/src/skills/profile-adaptive-copy/index.ts |
+| `PAYLOAD_COMPACT_JSON` | backend/src/composers/prompt-composer.helpers.ts<br>backend/src/skills/profile-adaptive-copy/index.ts |
 | `PAYLOAD_PREFIX_TAKE`（仅脚本） | backend/src/scripts/check-payload-prefix-stability.ts |
 | `PROMPT_DEBUG_ENVELOPE` | backend/src/routes/ai-teaching.routes.helpers.ts |
-| `PROMPT_HOT_RELOAD` | backend/src/services/prompt-hot-reload.service.ts |
+| `PROMPT_HOT_RELOAD` | backend/src/services/prompt-lab/prompt-hot-reload.service.ts |
 | `TEACHING_ARGUMENT_TASK_DECISION`（待复查） | backend/src/services/ai-teaching/teaching-argument-task.ts |
 | `TEACHING_CONTEXT_COMPACTION_BLOCK_SIZE` | backend/src/services/ai-teaching/TeachingContextCompressionService.ts |
 | `TEACHING_CONTEXT_COMPRESSION_RATIO` | backend/src/services/ai-teaching/TeachingContextCompressionService.ts |
@@ -108,17 +108,17 @@
 
 | 变量 | 读取点 |
 | --- | --- |
-| `APP_TIMEZONE` | backend/src/services/time/day-boundary.ts |
+| `APP_TIMEZONE` | backend/src/utils/app-time-boundary.ts |
 | `DEADLINE_PACE_TICK_MS` | backend/src/services/learner/deadline-pace-scheduler.ts |
 | `GOAL_CONVERSATION_MAX_PER_HOUR` | backend/src/routes/goal-conversation.ts |
-| `PATH_AGENT_REQUEST_TIMEOUT_MS` | backend/src/services/agentRequestTimeout.service.ts |
+| `PATH_AGENT_REQUEST_TIMEOUT_MS` | backend/src/services/agents/agent-request-timeout.service.ts |
 | `PATH_EVAL_BYPASS_GATES`（待复查） | backend/src/skills/path-planning/index.ts |
 | `PROGRESSIVE_STAGE_DESIGN` | backend/src/services/learning/generation/progressive-design.ts |
 | `RESPONSE_TRIAGE_DECISION`（待复查） | backend/src/services/learning/response-triage.ts |
 | `SEMANTIC_FREEZE_MAX_BYTES` | backend/src/services/prompt-lab/semantic-freeze-judge.ts |
 | `SKIP_PERMISSIONS_AUDIT`（待复查） | backend/src/bootstrap/runtime-policy.ts |
-| `STAGE_MATERIAL_QUOTA_RERANK` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
-| `STAGE_MATERIAL_SEMANTIC_ORDER` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
+| `STAGE_MATERIAL_QUOTA_RERANK` | backend/src/services/materials/stage-materials-resolver.ts |
+| `STAGE_MATERIAL_SEMANTIC_ORDER` | backend/src/services/materials/stage-materials-resolver.ts |
 | `STAGE_MATERIAL_ZERO_REF_SUPPLEMENT` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `WENFLOW_ALLOW_MULTI_INSTANCE`（待复查） | backend/src/utils/instance-lock.ts<br>backend/src/modules/virtual-lab/autopilot.service.ts |
 | `WENFLOW_PROMPT_SUPPLEMENT` | backend/src/services/prompt-composer/index.ts |
@@ -127,7 +127,7 @@
 
 | 变量 | 读取点 |
 | --- | --- |
-| `ADMIN_LOCALHOST_ONLY` | backend/src/services/runtime-network-policy.service.ts |
+| `ADMIN_LOCALHOST_ONLY` | backend/src/core/runtime-network-policy.ts |
 | `FRONTEND_BASE_URL` | backend/src/services/auth/auth.service.ts |
 | `LOGIN_ACCOUNT_MAX_ATTEMPTS` | backend/src/middleware/login-rate-limit.middleware.ts |
 | `LOGIN_IP_MAX_ATTEMPTS` | backend/src/middleware/login-rate-limit.middleware.ts |
@@ -142,15 +142,15 @@
 
 | 变量 | 读取点 |
 | --- | --- |
-| `AI_CACHE_SESSION_HEADER` | backend/src/gateway/api-gateway/executor.ts |
-| `AI_REQUEST_TIMEOUT_MS` | backend/src/services/agentRequestTimeout.service.ts |
+| `AI_CACHE_SESSION_HEADER` | backend/src/gateway/api-gateway/prefix-cache-policy.ts |
+| `AI_REQUEST_TIMEOUT_MS` | backend/src/services/agents/agent-request-timeout.service.ts |
 | `BOARD_DESIGN_DISABLED` | backend/src/services/ai-teaching/teaching-turn-engine.visuals.ts |
 | `BOARD_DESIGNER_MODEL` | backend/src/services/ai-teaching/teaching-board-design.service.ts |
 | `BOARD_VISUAL_CANVAS_TIMEOUT_MS` | backend/src/services/ai-teaching/visual-canvas-timeout.ts |
 | `LLM_GENERATE_MAX_PER_HOUR` | backend/src/routes/learning.helpers.ts |
 | `LLM_PROVIDERS_CONFIG` | backend/src/config/models.config.ts |
-| `LLM_STREAM_IDLE_TIMEOUT_MS` | backend/src/gateway/api-gateway/executor.ts |
-| `LLM_STREAM_TOTAL_TIMEOUT_MS` | backend/src/gateway/api-gateway/executor.ts |
+| `LLM_STREAM_IDLE_TIMEOUT_MS` | backend/src/gateway/api-gateway/stream-watchdog.ts |
+| `LLM_STREAM_TOTAL_TIMEOUT_MS` | backend/src/gateway/api-gateway/stream-watchdog.ts |
 | `LOG_LEVEL` | backend/src/utils/logger.ts |
 | `LOG_TRIAGE_DECISION_MODEL`（待复查） | backend/src/services/admin/log-triage.service.ts |
 | `LOG_TRIAGE_DISABLED` | backend/src/services/admin/log-triage.service.ts |
@@ -164,7 +164,7 @@
 
 | 变量 | 读取点 |
 | --- | --- |
-| `AUTOPILOT_CONCURRENCY_LIMIT` | backend/src/modules/virtual-lab/services/virtual-lab-settings.service.ts |
+| `AUTOPILOT_CONCURRENCY_LIMIT` | backend/src/core/virtual-lab-settings.ts |
 | `AUTOPILOT_PATH_WAIT_LIMIT_MS` | backend/src/modules/virtual-lab/autopilot.types.ts |
 | `BLACKBOX_FLOW_MAX_PATH_SWITCHES` | backend/src/modules/virtual-lab/blackbox-runner.errors.ts |
 | `BLACKBOX_PATH_MAX_RETRIES` | backend/src/modules/virtual-lab/blackbox-runner.errors.ts |
@@ -173,7 +173,7 @@
 | `VIRTUAL_LAB_STEP_TIMEOUT_MS` | backend/src/modules/virtual-lab/platform-user-adapter.ts |
 | `VIRTUAL_LEARNER_PRESETS_FILE` | backend/src/modules/virtual-lab/builtin-learners/loader.ts |
 | `VIRTUAL_LEARNER_PROXY_CONFIRM` | backend/src/modules/virtual-lab/coordinators/simulation.execution.step.ts |
-| `VIRTUAL_LEARNER_RPM_SHARE` | backend/src/services/rpm-limit-config.service.ts |
+| `VIRTUAL_LEARNER_RPM_SHARE` | backend/src/services/agents/rpm-limit-config.service.ts |
 | `VIRTUAL_OPERATION_RECEIPT_TTL_MS` | backend/src/modules/virtual-lab/services/operation-receipt.service.ts |
 | `VIRTUAL_PATH_MAX_REPLANS` | backend/src/modules/virtual-lab/coordinators/simulation.path-phase.ts |
 | `VLAB_DAY_ADVANCE_TICK_MS` | backend/src/modules/virtual-lab/services/simulated-day-scheduler.ts |
@@ -206,7 +206,6 @@
 | `MATERIAL_FIT_GATE_TIMEOUT_MS` | backend/src/services/materials/material-fit.service.ts |
 | `MATERIAL_GATE_REJECT_GENRES` | backend/src/services/materials/material-quality-gate.ts |
 | `MATERIAL_QUALITY_GATE_FORCE`（待复查） | backend/src/services/materials/material-quality-gate.ts |
-| `MATERIAL_RANK_DECISION_CONCURRENCY` | backend/src/services/materials/material-selection.service.ts |
 | `MATERIAL_RANK_DECISION_DISABLED` | backend/src/services/materials/material-selection.service.ts |
 | `MATERIAL_RANK_DECISION_MODEL` | backend/src/services/materials/material-selection.service.ts |
 | `MATERIAL_RANK_DECISION_TIMEOUT_MS` | backend/src/services/materials/material-selection.service.ts |
@@ -214,7 +213,7 @@
 | `MATERIAL_RERANK_GATE_MIN_SCORE` | backend/src/services/materials/material-rerank.service.ts |
 | `MATERIAL_RERANK_GATE_TIMEOUT_MS` | backend/src/services/materials/material-rerank.service.ts |
 | `MATERIAL_SUPPLEMENT_SYNC_BUDGET_MS` | backend/src/services/ai-teaching/teaching-supplement.service.ts |
-| `MATERIAL_UPLOAD_DIR` | backend/src/scripts/eval-material-ab.ts --mode=semantic<br>backend/src/scripts/eval-material-ab.ts --mode=path-pack<br>backend/src/scripts/eval-goal-material/ingest.ts |
+| `MATERIAL_UPLOAD_DIR` | backend/src/services/materials/material-store.ts |
 | `MATERIAL_UPLOAD_INJECTION_DISABLED` | backend/src/services/materials/material-pack.builder.ts |
 | `MATERIAL_USAGE_CACHE_TTL_MS` | backend/src/services/materials/material-usage.service.ts |
 | `MATERIAL_USER_QUOTA_BYTES` | backend/src/services/materials/material-upload.service.ts |

@@ -436,7 +436,7 @@ router.get('/', async (req: Request, res, next) => {
       completed: countByStatus('completed'),
       total: statusAgg.reduce((a, s) => a + (s._count?._all ?? 0), 0)
     };
-    // 自动驾驶全局并发（配额条数据：used=内存运行中会话数，limit=env 可配上限）
+    // 自动驾驶全局并发（配额条数据：used=内存运行中会话数，limit=平台设置（未配置回落 env）的运营可配上限）
     const autopilotConcurrency = autopilotService.getConcurrencyStats();
 
     res.json({
@@ -546,10 +546,6 @@ router.get('/stats', async (req: Request, res, next) => {
 });
 
 /**
- * 获取虚拟用户详情
- * GET /api/admin/virtual-learners/:id
- */
-/**
  * 虚拟学习者专属运行设置（RPM 等）。必须定义在 `/:id` 之前，否则会被当作画像 id。
  * GET 返回设置 + 当前限流器运行态；PUT 更新并即时生效；与「平台全局 RPM」相互独立。
  */
@@ -589,6 +585,10 @@ router.put('/settings', validateBody(virtualLabSettingsBodySchema), async (req: 
   }
 });
 
+/**
+ * 获取虚拟用户详情
+ * GET /api/admin/virtual-learners/:id
+ */
 router.get('/:id', async (req: Request, res, next) => {
   try {
     const { id } = req.params;

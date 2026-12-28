@@ -1135,7 +1135,7 @@ outputMedia: json
 
 ````yaml
 # v4 核心文件：teaching-peer-reinforcement（SKILL_PROTOCOL_V4 §2）
-# 由 prompts/skill.teaching-peer-reinforcement.md 基准 v1 反向提取（M1 块映射）
+# 由历史基准 v1 反向提取（M1 块映射）
 # 说明：failurePolicy 由 v2 契约 deterministic-fallback 归一为 fallback（运行时契约以 manifest 为准）；2026-08-11 纯重试+明确失败改造后改为 propagate（manifest blocking）
 skillId: teaching-peer-reinforcement
 baseVersion: 1
@@ -3018,12 +3018,12 @@ deltaOutput: false
 # v4 核心文件：teaching-observer（SKILL_PROTOCOL_V4 §2）
 # 定位：课堂回合的旁路观测器——只从课堂对话里提取**不参与当轮教学决策**的观测信号。
 #
-# 为什么存在（2026-11-30 teaching-observer 最小切分；方案见 doc/local/TEACHING-OBSERVER-SPLIT-PLAN-2026-11-30.md）：
+# 为什么存在（2026-11-30 teaching-observer 最小切分）：
 # teaching-turn 每轮要在一个大 prompt 里同时写回复、判状态、控流程；其中 selfAssessmentSignal /
 # rsmAttempts 两项只供后台校准（calibration.service）与收束证据（computeSessionEvidence）消费，
 # core 自己写明"不改变教学行为"。把它们交给回合提交后异步运行的观测器，是给后续异步观测
-# （checkpoint-gen 等）铺骨架的第一步——本阶段只做 shadow 双写：speaker 照旧输出这两个字段，
-# 观测器结果另表落库对账，一致率达标后才切换读侧、再从 teaching-turn 删规格。
+# （checkpoint-gen 等）铺骨架的第一步——本阶段只做 shadow 双写：teaching-turn 输出仅剩 rsmAttempts，
+# selfAssessmentSignal 由本观测器提取；观测器结果另表落库对账，一致率达标后才切换读侧、再收敛 teaching-turn 规格。
 #
 # 硬边界：本 skill 不参与任何当轮决策——不判阶段、不出题、不改 reply；拿不到证据就不输出。
 # 为什么不搬别的字段：understanding / emotionalState / loadBand / ktEstimate 当轮驱动阶段机与

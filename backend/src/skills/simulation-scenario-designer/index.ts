@@ -274,8 +274,8 @@ const DEFAULT_RECENT_SCENARIO_HINTS = [
 ];
 
 /**
- * 学段与年龄一致性校验（P1-15，与 persona-designer 同款；本文件为历史二次固化点
- * index.ts:255 的 Math.max(18, Math.min(60, age))——同一套规则在此同步，
+ * 学段与年龄一致性校验（P1-15，与 persona-designer 同款；旧实现的
+ * Math.max(18, Math.min(60, age)) 夹值已移除——同一套规则在此同步，
  * 学生身份而 age 越出学段区间 → 校验失败重试，不夹值）。
  */
 const SCENARIO_STAGE_AGE_RANGES = [

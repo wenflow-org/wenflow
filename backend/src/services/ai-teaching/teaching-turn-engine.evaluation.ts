@@ -1,12 +1,7 @@
 import { applyTurnVisualsPipeline } from './teaching-turn-engine.visuals';
 /**
- * 教学回合引擎（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
- *
- * 职责：开场生成（generateOpening：模式决策 + LLM + 确定性兜底 + 超时护栏）与
- * 学生消息处理主回路（processStudentMessage：输入围栏 → 教学回合 LLM → 阶段推进 →
- * 检查点出题/判分挂载 → 知识增量与暖场合并 → 状态与事件落库）。
- * 两函数不触及 orchestrator 实例状态（纯数据进出 + 仓储/服务协作），按普通函数迁出；
- * facade 保留同名委托，行为与拆分前逐一等价。
+ * 教学回合引擎 · 阶段 4（evaluateTurnPostSkill）：
+ * 在模型回复后执行回复守卫、判分评估、伴学、阶段推进与视觉/板书管线，返回评估态。
  */
 import { logger } from '../../utils/logger';
 import { executeSkill, peerAgentDefinition } from '../../skills';
@@ -108,7 +103,7 @@ export async function evaluateTurnPostSkill(ctx: TeachingTurnInvokedState): Prom
   } = evaluation;
   exitTicketState = evaluation.exitTicketState;
   exitTicketHistory = evaluation.exitTicketHistory;
-  // 正文已定稿（护栏与收束判定都过了）：先把这句话发给用户，别让他等后面的伴学与板书。
+  // 先把当前版本正文发给用户，别让他等后面的伴学与板书；后续仍有展示文案修正（旁白剥离/补摆材料等），final 会覆盖同一气泡。
   emitEarlyReplyDelta(effectiveTeachingOutput.reply);
   const previousClassroomContext = previousTeachingState.classroomContext as
     | { stage?: { current?: unknown } }

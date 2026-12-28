@@ -321,7 +321,7 @@ export async function executeSkillWithResult(
  *
  * @param definition - Skill 定义
  * @param input - 输入数据
- * @returns skill 的输出对象（output），失败时按 definition.failurePolicy 抛错或走兜底
+ * @returns skill 的输出对象（output）；执行失败时抛出 executeSkillHandler 的错误（本函数不做兜底）
  */
 export async function executeSkill(
   definition: SkillDefinition | { id?: string; name?: string },

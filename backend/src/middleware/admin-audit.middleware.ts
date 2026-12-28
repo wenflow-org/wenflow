@@ -277,7 +277,7 @@ export const adminAuditMiddleware = (req: Request, res: Response, next: NextFunc
 
       // 去重键沿用脱敏前的通用快照（仅在内存中比较，不落库）：否则两次改口令被同样抹成
       // [REDACTED] 后会在 3s 幂等窗口里被误判成重复、丢掉第二条审计。未命中路由级脱敏的请求
-      // 复用同一份快照，避免 20MB 的导入包在审计 finish 时被重复 JSON 序列化两次。
+      // 复用同一份快照，避免大导入包（TOPIC_PACK_IMPORT_BODY_LIMIT 当前 50mb）在审计 finish 时被重复 JSON 序列化两次。
       const auditRequestBody = redactSensitiveAuditBody(req, effectivePath);
       const requestJson = buildRequestBodySnapshot(auditRequestBody);
       const dedupBodySnapshot = auditRequestBody === req.body ? requestJson : buildRequestBodySnapshot(req.body);

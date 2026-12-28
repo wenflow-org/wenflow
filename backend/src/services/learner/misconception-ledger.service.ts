@@ -25,7 +25,7 @@ import { isPlaceholderConceptKey, type CheckpointConceptAttribution } from '../a
 
 /**
  * 解析概念身份（canonical conceptId），best-effort：注册表故障不得阻断误解记录。
- * 设计：doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4（写入点双写）
+ * 设计：doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4（写入点双写）
  */
 async function resolveConceptIdSafe(userId: string, conceptKey: string): Promise<string | null> {
   try {

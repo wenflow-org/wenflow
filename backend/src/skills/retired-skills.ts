@@ -29,7 +29,7 @@
  *
  * 维护规则：
  * 1. 新退役条目：曾注册过的补入 PURGED_SKILLS；从未注册（仅 code-only / manifest 残留）
- *    的补入 RESIDUE_ONLY_SKILLS。同步更新 doc/SKILL_PROTOCOL_V4.md 附录 A 与
+ *    的补入 RESIDUE_ONLY_SKILLS。同步更新 doc/architecture/SKILL_PROTOCOL_V4.md 附录 A 与
  *    prompts/core / prompts/manifests 对应文件处置。
  * 2. 正式注销注册中 skill（如 v4-aux）必须四同步：注册代码 / 文件 / 本名单 / 文档，
  *    避免再造僵尸。
@@ -115,8 +115,7 @@ export const PURGED_SKILLS: readonly string[] = [
  * 仅残留清理项（2026-10-06 起 7 项）：不入启动 purge，仅供 cleanup 脚本清理历史行。
  * - goal-understanding-composer / teaching-strategy-selector / acceptance-evidence-evaluator：
  *   2026-08 LLM skill 本体注销；2026-12 独立目录与 Definition 导出已清理，确定性纯函数
- *   收拢到消费方（goal-conversation/understanding.ts、teaching-turn/teaching-strategy.ts、
- *   teaching-turn/acceptance-evidence.ts）
+ *   收拢到消费方（goal-conversation/understanding.ts、teaching-turn/teaching-strategy.ts）
  * - concept-priority / path-adjustment-generator：2026-08-09 退役；manifest 已于 2026-12-06
  *   删除，名单仅保留供 cleanup 脚本清理历史 DB 行
  * - triage-judge：2026-10-06 退役（**曾注册于 v4-aux-skills**，R1 REVIEW 2026-10-05 finding A15

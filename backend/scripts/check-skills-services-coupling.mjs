@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 /**
- * skills ↔ services 耦合棘轮（2026-12-16，结构治理 P1）
+ * skills ↔ services 耦合棘轮（2026-12-16 建立；2026-12-28 改为按目标模块去重计数）
  *
- * 背景：`backend/src/skills` 与 `backend/src/services` 存在大量双向跨层引用
- * （skills→services 84 runtime + 19 type-only；services→skills 96 runtime + 36 type-only，
- * 审计口径仅计 skills 子目录，含 skills 根文件时 skills→services runtime 为 88）。
- * 现有 `check-services-layering.mjs` 的 `skills.forbid` 为空，不防双向依赖继续扩散。
+ * 背景：`backend/src/skills` 与 `backend/src/services` 存在大量双向跨层引用；
+ * `check-services-layering.mjs` 的 `skills.forbid` 为空，不防双向依赖继续扩散。
  *
- * 本守卫冻结两个方向的跨层 import 计数（runtime 与 type-only 分开计数）：
- * - 新增方向或任一计数上涨 → 直接失败；
- * - 同方向删除/解耦导致计数下降 → 允许，可用 `--update` 收缩基线；
+ * 计数口径（2026-12-28 修订）：按「方向 × runtime/typeOnly × **目标模块文件**」去重，
+ * 同一目标模块被多个源文件引用只计 1 次。旧口径按「源文件 × import」计数，
+ * 把一个大文件拆成多个模块时，同一批共享类型/工具被新模块分别 import 会导致计数上涨，
+ * 守卫会把合法的模块化拆分误判为耦合增长（2026-12-28 path-material-collect 拆分实测）。
+ * 现在：
+ * - 新增一个此前没有的跨层目标模块/方向 → 计数上涨，直接失败；
+ * - 同方向解耦导致目标模块数下降 → 允许，可用 `--update` 收缩基线；
  * - 只统计 `src/**` 下非测试 `.ts` 文件（`__tests__` / `*.test.ts` / `*.spec.ts` 排除），
  *   `import type` / `export type` 计入 typeOnly，其余静态/动态/require 引用计入 runtime。
  *
@@ -77,11 +79,17 @@ export function scanCoupling(srcDir = SRC) {
   const samples = new Map()
   for (const layer of LAYERS) counts[`${layer} -> ${LAYERS.find((l) => l !== layer)}`] = { runtime: 0, typeOnly: 0 }
 
+  const countedTargets = new Map()
   const add = (direction, kind, file, index, target) => {
-    counts[direction][kind] += 1
     const sampleKey = `${direction} [${kind}]`
+    const targetKey = rel(target)
+    if (!countedTargets.has(sampleKey)) countedTargets.set(sampleKey, new Set())
+    const seen = countedTargets.get(sampleKey)
+    if (seen.has(targetKey)) return
+    seen.add(targetKey)
+    counts[direction][kind] += 1
     if (!samples.has(sampleKey)) {
-      samples.set(sampleKey, `${rel(file)}:${lineOf(fileContentCache.get(file) || '', index)} -> ${rel(target)}`)
+      samples.set(sampleKey, `${rel(file)}:${lineOf(fileContentCache.get(file) || '', index)} -> ${targetKey}`)
     }
   }
   const fileContentCache = new Map()
@@ -138,7 +146,7 @@ function writeBaseline(counts) {
   )
   const payload = {
     generatedAt: new Date().toISOString().slice(0, 10),
-    note: 'skills ↔ services 跨层 import 计数冻结表（按方向区分 runtime / typeOnly）；只许下降，新增方向或计数上涨失败。--update 仅允许收缩。',
+    note: 'skills ↔ services 跨层依赖目标模块冻结表（按方向 × runtime/typeOnly 去重：同一目标模块只计 1 次，源文件拆分不推高计数）；只许下降，新增方向或目标模块上涨失败。--update 仅允许收缩。',
     directions,
   }
   fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
@@ -152,7 +160,7 @@ const baseline = readBaseline()
 if (update && baseline === null) {
   const saved = writeBaseline(counts)
   const total = Object.values(saved.directions).reduce((sum, v) => sum + v.runtime + v.typeOnly, 0)
-  console.log(`[skills-services-coupling] 已生成初始基线：${Object.keys(saved.directions).length} 个方向 / ${total} 处跨层引用`)
+  console.log(`[skills-services-coupling] 已生成初始基线：${Object.keys(saved.directions).length} 个方向 / ${total} 个跨层目标模块`)
   process.exit(0)
 }
 
@@ -189,7 +197,7 @@ if (update) {
   }
   const saved = writeBaseline(counts)
   const total = Object.values(saved.directions).reduce((sum, v) => sum + v.runtime + v.typeOnly, 0)
-  console.log(`[skills-services-coupling] 基线已收缩：${Object.keys(saved.directions).length} 个方向 / ${total} 处跨层引用`)
+  console.log(`[skills-services-coupling] 基线已收缩：${Object.keys(saved.directions).length} 个方向 / ${total} 个跨层目标模块`)
   process.exit(0)
 }
 

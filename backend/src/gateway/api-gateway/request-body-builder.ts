@@ -107,7 +107,7 @@ function assertVisionAllowed(model: string, messages: ChatRequest['messages']): 
 }
 
 /**
- * 按**模型能力**构造思考相关字段（见 doc/MODEL_GATEWAY_DESIGN.md §4.4）。
+ * 按**模型能力**构造思考相关字段（见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.4）。
  * 具体策略在纯函数 `buildThinkingPolicy` 内，便于单测与预览复用。
  */
 function applyThinkingMode(route: ResolvedRoute, requestBody: ChatRequest): void {

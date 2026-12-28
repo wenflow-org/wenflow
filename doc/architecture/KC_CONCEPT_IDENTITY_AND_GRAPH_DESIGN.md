@@ -122,7 +122,7 @@ export async function resolveConcept(
 |---|---|---|
 | 1 | `memory-trace.service.ts` `recordExtraction` | 先 `resolveConcept`，同写 `conceptId` |
 | 2 | `memory-trace.service.ts` `recordExtraction` 批量入口 | 同上（批量去重后一次 resolve） |
-| 3 | `memory-trace.service.ts` `bumpReviewInterval` | 按 `conceptId`（回落 key） |
+| 3 | `memory-trace.service.ts` `bumpReviewInterval`（已删除；复习与 FSRS 更新统一走 `recordExtraction(fsrsGrade)`） | — |
 | 4 | `LearnerKnowledgeMemoryService.ts` `prerequisiteGaps` | 走图（见 §5） |
 | 5 | `misconception-ledger.service.ts` 写入 | 同写 `conceptId` |
 | 6 | `stage-enrichment.ts` 子任务落库 | 增写 `conceptId`（resolve `linkedConceptName`） |
@@ -136,7 +136,7 @@ export async function resolveConcept(
 三步，全部可重入：
 
 1. **建表**（`prisma/migrations`）——纯新增，无数据风险。
-2. **存量回填**（`backend/src/scripts/backfill-concept-graph.ts`，负责将存量路径 `aiPromptTemplate.kcAnnotation` 中的 `kcGraph.edges` 与 `conceptKcs` 嵌套物化为 `concept_edges` 并解析概念节点，支持 `--dry-run`、`--scope=virtual|all`、`--limit`、`--path-ids`）：
+2. **存量回填**（原 `backend/src/scripts/backfill-concept-graph.ts` 已随 2026-12 脚本清理移除，当前仓库没有回填入口；以下记录原脚本语义）：将存量路径 `aiPromptTemplate.kcAnnotation` 中的 `kcGraph.edges` 与 `conceptKcs` 嵌套物化为 `concept_edges` 并解析概念节点（原脚本支持 `--dry-run`、`--scope=virtual|all`、`--limit`、`--path-ids`）：
    - 对每个 `userId`，把 `memory_traces.conceptKey` 去重后逐个 `resolveConcept(createIfMissing)`；
    - 同样处理 `misconception_ledger.conceptKey`（同一文本解析到同一 `conceptId`，跨表 join 覆盖率随之抬升）；
    - `subtasks`/`milestones` 按 `linkedConceptName`/`coreConceptName` resolve；
@@ -238,7 +238,7 @@ const gaps = upstream.filter((node) => isWeak(traceByConceptId.get(node.conceptI
 
 ### 5.3 `ReplanAdvisory` severity：按缺口结构定级
 
-`ReplanAdvisoryService.ts` 中，severity 按**缺口深度 + 是否阻塞当前 KC** 定级（有 prerequisite 边直连当前 → high；两跳 → medium），不再仅依据 `stability === 'fragile'`。
+`learner-knowledge-memory.helpers.ts` 的 `buildUpstreamPrerequisiteGaps` 中，severity 按**缺口深度 + 是否阻塞当前 KC** 定级（有 prerequisite 边直连当前 → high；两跳 → medium），不再仅依据 `stability === 'fragile'`；`ReplanAdvisoryService.ts` 只消费该 severity（high 参与 highRisk 判定）。
 
 **风险控制**：severity 影响 `highRisk` → 影响是否弹重规划建议，属**用户可见行为**。必须用跨日对照确认触发率没有异常抬升（见 §6.3 断言 7）。
 
@@ -253,8 +253,8 @@ const gaps = upstream.filter((node) => isWeak(traceByConceptId.get(node.conceptI
 | 可丢弃学习者端到端驱动（断点续跑/不烧日/自动清理） | `src/scripts/simulate-learner-e2e.ts` |
 | 纯函数判定层（就绪/退避/终局分类） | `src/modules/virtual-lab/services/run-harness.ts` |
 | 逐日推进（重放业务时间戳，不 mock 时钟） | `POST /api/admin/virtual-learners/sessions/:id/advance-day`（`virtual-learners.assisted-simulation.ts`） |
-| 模拟时钟读取 | `GET .../simulation-clock`（`virtual-learners.session-lifecycle.ts`） |
-| **每日只读聚合（核心观测量）** | `GET .../day-timeline`（`virtual-learners.session-lifecycle.ts`）→ `dayLoad` / `metrics{lss,ktl,lf,lsb}` / `pacing` / `tasks[]` / `difficultyAdjustments[]` / `reviewQuota` / `memory{traceCount,dueCount,fragileCount,stableCount,avgRetention}` |
+| 模拟时钟读取 | `GET .../simulation-clock`（`virtual-learners.session-views.ts`） |
+| **每日只读聚合（核心观测量）** | `GET .../day-timeline`（`virtual-learners.session-views.ts`）→ `dayLoad` / `metrics{lss,ktl,lf,lsb}` / `pacing` / `tasks[]` / `difficultyAdjustments[]` / `reviewQuota` / `memory{traceCount,dueCount,fragileCount,stableCount,avgRetention}` |
 | 多实例对照 | 按实例逐个运行，聚合各自 `day-timeline` |
 
 ### 6.2 两条验证轨道
@@ -265,8 +265,7 @@ const gaps = upstream.filter((node) => isWeak(traceByConceptId.get(node.conceptI
 
 ```
 回填前：memory{dueCount, traceCount, fragileCount, avgRetention} 快照
-  → backend/src/scripts/backfill-concept-graph.ts --scope=virtual --dry-run  # 看计划
-  → 正式回填
+  → （原 backend/src/scripts/backfill-concept-graph.ts 已移除，当前无随仓回填命令；如另行回填，按下列前后指标复核）
 回填后：同口径再取一次
 ```
 
@@ -306,7 +305,7 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
 | 8 | **前置缺口语义正确**：gap 的 conceptId 必须是当前 concept 的**上游** | 断言脚本 | 100% |
 | 9 | **边物化一致（未漏）**：逐路径 `concept_edges`(relation='prerequisite', scope='path', source='kc-mapper') 行数 ≥ 该路径 stored `kcGraph.edges` 数；多出行数单独报出 | SQL | 无路径「物化行数 < stored 数」（超集不变式：未漏） |
 
-**断言脚本**（只读，不改业务）：`src/scripts/verify-kc-identity.ts` —— 一次跑完断言 1/2/3/9；断言 6/8 需读一次教学上下文的 `cognitiveFrame`，可在 e2e 跑完后对保留的 `--keep` 学习者调 `TeachingContextBuilder` 校验。
+**断言脚本**：原 `src/scripts/verify-kc-identity.ts` 已随 2026-12 脚本清理移除；当前无随仓断言脚本，断言 1/2/3/9 需用只读 SQL 复核。断言 6/8 需读一次教学上下文的 `cognitiveFrame`，可在 e2e 跑完后对保留的 `--keep` 学习者调 `TeachingContextBuilder` 校验。
 
 ### 6.4 规模化
 

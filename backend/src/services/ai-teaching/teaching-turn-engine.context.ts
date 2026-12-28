@@ -1,12 +1,8 @@
 import { boardPresenceBeforeTurn, prepareTurnBoardContext } from './teaching-turn-engine.visuals';
 /**
- * 教学回合引擎（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
- *
- * 职责：开场生成（generateOpening：模式决策 + LLM + 确定性兜底 + 超时护栏）与
- * 学生消息处理主回路（processStudentMessage：输入围栏 → 教学回合 LLM → 阶段推进 →
- * 检查点出题/判分挂载 → 知识增量与暖场合并 → 状态与事件落库）。
- * 两函数不触及 orchestrator 实例状态（纯数据进出 + 仓储/服务协作），按普通函数迁出；
- * facade 保留同名委托，行为与拆分前逐一等价。
+ * 教学回合引擎 · 阶段 1（assembleTurnContext）与阶段 2（resolveTurnPhaseAndContract）：
+ * 装配会话/契约/终检/温故/补充槽/知识冻结，并在板书准备后产出阶段视图、锚题目标、
+ * 学生链接与假设推演态。入口编排与租约生命周期仍由 teaching-turn-engine.ts 负责。
  */
 import { logger } from '../../utils/logger';
 import { } from './KnowledgeStateService';

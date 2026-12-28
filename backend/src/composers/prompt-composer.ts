@@ -568,7 +568,7 @@ export async function callPrompt<TInput, TOutput>(
       break;
     }
 
-    // P3 试点：core fields 声明契约校验（skill 领域校验通过后追加；
+    // core fields 声明契约校验（默认全部 LLM skill 启用，仅排除名单例外；skill 领域校验通过后追加；
     // delta 语义按 core 文件 deltaOutput 判定，File-as-Truth，不受 ACTIVE metadata 影响）。
     // 校验前先做 skill 提供的容错归一（模型把 object[] 写成 string[] 等等价变体），
     // 避免因表述差异整轮失败——最终业务形态仍由 normalizeOutput 决定。

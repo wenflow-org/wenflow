@@ -77,7 +77,7 @@ export interface SessionWrapupInput {
     };
     /**
      * FSRS 记忆保持率提示（P1-10 断链修复）：编排层 `loadRetrievabilityHints`
-     * （teaching-session-lifecycle.ts:1137）产出、随 `knowledgeContext` 注入；
+     * （services/ai-teaching/retention-hints.ts 的 loadRetrievabilityHints，teaching-session-lifecycle 再导出）产出、随 `knowledgeContext` 注入；
      * 每项 { concept, retrievability 0-1 }，仅含 <0.8 的即将遗忘点（≤5 条）。
      * 缺失/空 = 无数据：模型不得提及记忆保持率（yaml 规则 9），输出侧另有确定性校验兜底。
      */

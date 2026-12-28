@@ -67,7 +67,7 @@ export interface TeachingPrecheckOptions {
    */
   onMiss?: (reason: 'timeout' | 'error') => void;
   /**
-   * 单次判定的尝试次数（含首次）。缺省：shadow 2 次、on 1 次。
+   * 单次判定的尝试次数（含首次）。缺省 2 次（所有模式）；可用 options.maxAttempts 或 TEACHING_PRECHECK_MAX_ATTEMPTS 覆盖。
    * 真课实测失败主因是「与主链 LLM 抢资源导致超时」，fire-and-forget 重试一次成本极低。
    */
   maxAttempts?: number;

@@ -1,5 +1,5 @@
 /**
- * 涌现候选审校记录（append-only 证据行）与候选/审校/升格 DB 读取器。
+ * 涌现候选审校记录（按 eventId 幂等：同 eventId 重放 upsert 覆盖同一行，不同 eventId 追加新行）与候选/审校/升格 DB 读取器。
  */
 import prisma from '../../../config/database';
 import {
@@ -148,7 +148,7 @@ function findCandidateRow(
 }
 
 /**
- * 写一条显式审校记录（append-only 证据行；不改候选本身、不改路径、不改课堂）。
+ * 写一条显式审校记录（按 eventId 幂等 upsert 的证据行；不改候选本身、不改路径、不改课堂）。
  *
  * 校验（纯结构/出处，无语义）：
  * - candidateId 必须是本用户候选账本里真实存在的候选（含 pathId 对齐）；

@@ -36,7 +36,8 @@ import { getFollowupJobAction } from '../../../core/followup-job-actions';
  * 重启即丢；迁入 durable 队列后由独立泳道消费，不与路径生成抢队头。
  *
  * 语义与迁移前一致：
- * - 全部失败都只 warn、正常返回（fail-open），不落 failed 告警；maxAttempts=1–2 仅兜 DB busy。
+ * - 除 `path.final-alignment-review` 外，其余 handler 失败都只 warn、正常返回（fail-open）；
+ *   `path.final-alignment-review` 故意 rethrow 交给队列重试（maxAttempts=2），耗尽后才落 failed。
  * - 有教学会话归属的任务在 `runWithTeachingSession` 里执行，LLM 成本仍归到那节课。
  */
 
@@ -216,7 +217,7 @@ const handlePathFinalAlignmentReview: BackgroundJobHandler<PathFinalAlignmentRev
   });
 };
 
-/** 由 bootstrap 调用；未注册时 worker 对对应 jobType 直接落 failed（宁可显式失败）。 */
+/** 由 bootstrap 调用。注意：followup 泳道按已注册 handler 过滤（filterJobTypesByRegisteredHandlers=true），未注册的 jobType 不会被领取、保持 pending；只有主泳道未注册类型才会落 failed。 */
 export function registerFollowupBackgroundJobHandlers(): void {
   registerFollowupBackgroundJobHandler(RETENTION_PROBE_SCHEDULE_JOB_TYPE, handleRetentionProbeSchedule);
   // P1-9：virtual-lab 域的 handler 注册纳入开关；关闭时连 import 都不触发（handler 内动态 import）。

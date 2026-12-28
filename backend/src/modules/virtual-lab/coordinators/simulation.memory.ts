@@ -315,7 +315,7 @@ export async function runAssistedMemoryCurator(
     // 只会让它凭空编造掌握证据，反而污染画像。
     if (window.length === 0) return null;
     // P2-32：assisted 链的 learningState.conversationHistory 上游已被 trimLearningConversationHistory
-    // 截到 ≤6 条（simulation.helpers.ts:561-566），**没有绝对轮号可用**——这里的 turn 就是
+    // 截到 ≤6 条（simulation.helpers.ts 的 trimLearningConversationHistory），**没有绝对轮号可用**——这里的 turn 就是
     // 所提供窗口内的序号（从 1 起）。yaml 输入契约已声明该语义，模型不得当作跨课绝对轮次。
     const turnSequence = window.map((m: Record<string, unknown>, index: number) => {
       // 收束轮 = 学习者最后一条发言（不是窗口最后一条消息）
@@ -349,7 +349,7 @@ export async function runAssistedMemoryCurator(
       existingKnown: existing?.mastered.map((m) => m.name) || [],
       existingStruggle: existing?.struggling.map((m) => m.name) || [],
     });
-    // P1-1：executeSkill 已解包（skills/index.ts:296-301 return result.output），
+    // P1-1：executeSkill 已解包（skills/index.ts 的 executeSkill 直接 return result.output），
     // 返回值就是 output 本身——不能再检查 result.success（恒 undefined → 恒 return null）。
     const output = result as Record<string, unknown> | null | undefined;
     if (!output || typeof output !== 'object') return null;

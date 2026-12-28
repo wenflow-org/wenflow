@@ -241,9 +241,9 @@ export async function executeSimulatorSkill(runner: BlackboxRunnerHost, definiti
 
   /**
    * 模拟器 LLM 调用重试（S1，3-strike 语义）：
-   * 瞬态 provider 失败（网络/超时/限流/5xx）与「输出缺 reply」的语义失败最多重试
-   * BLACKBOX_SIMULATOR_RETRY_ATTEMPTS 次（指数退避）；耗尽后落 degraded 标记并明确失败
-   * （不再单次失败即报废整场实验）。
+   * 瞬态 provider 失败（网络/超时/限流/5xx）与「输出缺 reply」的语义失败最多尝试
+   * BLACKBOX_SIMULATOR_RETRY_ATTEMPTS 次（含首次，即最多重试 2 次；退避间隔随尝试次数线性增长）；
+   * 耗尽后落 degraded 标记并明确失败（不再单次失败即报废整场实验）。
    */
 export async function executeSimulatorSkillWithRetry(runner: BlackboxRunnerHost, sessionId: string,
     definition: SkillDefinition,

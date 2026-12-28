@@ -27,7 +27,7 @@ export interface OpenSessionClearanceInput {
    *  2026-10-15 修复：此前路由收了该参数却从不传入，且存在时反而清空 stage 范围，
    *  导致"结束这一课"实际放弃整条路径的全部开放课堂。 */
   sessionIds?: string[];
-  /** 收尾轮询上限（finalize 202 → 轮询终态），默认单次最多等 ~10s */
+  /** 收尾轮询上限（finalize 202 → 轮询终态），默认最多 40 次 × 1.2s ≈ 48s */
   pollAttempts?: number;
 }
 

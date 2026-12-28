@@ -80,25 +80,25 @@ export const verifyProjectionToken = (token: string): ProjectionTokenPayload => 
     if (!claims.exp) throw new jwt.TokenExpiredError('legacy 投影 token 缺少 exp 声明，已拒绝', new Date(0))
   }
   if (decoded.type !== 'projection' || !decoded.targetUserId || !decoded.issuedByAdminId) {
-    throw new Error('无效的投影 token')
+    throw new jwt.JsonWebTokenError('无效的投影 token')
   }
 
   const grantSource = decoded.grantSource || 'virtual-learner'
   if (grantSource === 'virtual-learner' && !decoded.sourceProfileId) {
-    throw new Error('无效的投影 token')
+    throw new jwt.JsonWebTokenError('无效的投影 token')
   }
 
   if (grantSource === 'access-grant' && !decoded.grantId) {
-    throw new Error('无效的投影 token')
+    throw new jwt.JsonWebTokenError('无效的投影 token')
   }
 
   if (grantSource === 'synthetic') {
     const allowed = new Set<string>(SYNTHETIC_CAPABILITIES)
     if (!decoded.sourceProfileId || !decoded.experimentId || !decoded.runId) {
-      throw new Error('无效的合成用户 token')
+      throw new jwt.JsonWebTokenError('无效的合成用户 token')
     }
     if (!Array.isArray(decoded.capabilities) || !decoded.capabilities.length || decoded.capabilities.some(item => !allowed.has(item))) {
-      throw new Error('合成用户 token capability 无效')
+      throw new jwt.JsonWebTokenError('合成用户 token capability 无效')
     }
   }
 

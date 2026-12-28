@@ -79,7 +79,7 @@ async function requirePack(packId: string) {
   return pack;
 }
 
-/** 剩余可挂份数（12 份上限）。 */
+/** 剩余可挂份数（TOPIC_PACK_MATERIAL_LIMIT 份上限）。 */
 async function remainingSlots(packId: string): Promise<number> {
   const used = await countPackMaterials(packId);
   return Math.max(0, TOPIC_PACK_MATERIAL_LIMIT - used);
@@ -106,7 +106,7 @@ interface WriteMaterialInput {
 
 /** 写正文 + 索引；已存在则覆盖正文、更新索引（幂等）。
  *  2026-12-26：正文哈希未变时保留既有 brief/quality/fitScores（避免重传/重扫毁掉摘要缓存）；
- *  新增或正文变化时后台触发向量预热，消除首名学习者 12 份资料冷启动卡顿。 */
+ *  新增或正文变化时后台触发向量预热，消除首名学习者面对整包资料（最多 100 份）的冷启动卡顿。 */
 async function writeOne(input: WriteMaterialInput, ordinal: number): Promise<'added' | 'updated'> {
   const owner = topicOwnerKey(input.packId);
   const contentHash = hashText(input.markdown);

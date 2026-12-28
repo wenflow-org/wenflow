@@ -32,9 +32,9 @@
 
 ---
 
-## 3. 已知架构边界（待后续 Schema 迭代）
+## 3. 幂等 Fencing 的当前边界（2026-12 更新）
 
-- **迟到 Worker 写回 Fencing Token**：当前 `completeTeachingOperation` 的 `where` 条件为 `{ sessionId, idempotencyKey, status: 'processing' }`。若旧 Worker A 因超时被 Worker B 通过 `takeover` 抢回处理权，随后 A 在 B 尚未完成前迟到执行 `completeTeachingOperation`，由于数据库表 `teaching_message_operations` 尚无独立的 `leaseToken` / `attemptId` 列，仅凭状态字段无法区分 A 与 B 的写回权。后续若需彻底消除极端长尾超时下的迟到写回，可在 schema 中增加 `attemptId` 并在 `completeTeachingOperation` / `failTeachingOperation` 上做单调 token 校验。
+- **迟到 Worker 写回 Fencing Token（已实现）**：`reserveTeachingOperation` / 超时接管路径返回 `attemptToken`（本次占位/接管时账本的 `updatedAt`）；`completeTeachingOperation` / `failTeachingOperation` 在 `where` 中携带 `updatedAt: new Date(attemptToken)` 做 CAS。旧 Worker A 迟到写回时 token 不匹配，写 0 行；落败的重试在重读后命中未超时的 `processing` 行并抛 `TeachingMessageInFlightError`（409）。当前未新增独立的 `leaseToken` / `attemptId` 列，token 复用账本 `updatedAt`；表结构见 `backend/prisma/schema.prisma` 的 `teaching_message_operations`。
 
 ## 相关文档
 

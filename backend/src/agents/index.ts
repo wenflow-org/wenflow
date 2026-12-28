@@ -93,7 +93,7 @@ export const agentHandlers: Record<string, AgentHandler> = {
 /**
  * 注册所有官方 Agent 到 Gateway
  *
- * 真理源：agent-manifest.service.ts。`allAgentDefinitions` 必须与 manifest 中
+ * 真理源：core/agent-manifest.ts。`allAgentDefinitions` 必须与 manifest 中
  * runtimeEnabled 的条目对齐——manifest 缺失或 runtimeEnabled=false 的不注册。
  * 注意：核心 LLM 能力单元（goal/path/teaching/peer/wrapup）在 manifest 里 kind='skill'，
  * 业务主链通过 skills/executeSkill 调用并计入 skill_registrations 统计；
@@ -130,4 +130,3 @@ export async function registerOfficialAgents(gateway: {
     agentNames: registered.map(item => item.name)
   });
 }
-

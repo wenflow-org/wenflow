@@ -151,7 +151,7 @@ describe('AuditLogs 传统分页（方案 A）', () => {
     expect(w.find('.mk-empty__action').exists()).toBe(false);
   });
 
-  it('目标列可点：用户类型跳 ?view=user&id=，其余类型保持纯文本', async () => {
+  it('目标列可点：用户类型跳规范详情路径，其余类型保持纯文本', async () => {
     h.getLogs.mockResolvedValue({
       data: {
         data: {
@@ -169,8 +169,9 @@ describe('AuditLogs 传统分页（方案 A）', () => {
     expect(links).toHaveLength(1);
     await links[0].trigger('click');
     await flushPromises();
-    expect(w.vm.$router.currentRoute.value.path).toBe('/admin/people');
-    expect(w.vm.$router.currentRoute.value.query).toMatchObject({ view: 'user', id: 'u-123456789012345678' });
+    expect(w.vm.$router.currentRoute.value.path).toBe('/admin/people/users/u-123456789012345678');
+    expect(w.vm.$router.currentRoute.value.query).not.toHaveProperty('view');
+    expect(w.vm.$router.currentRoute.value.query).not.toHaveProperty('id');
     // 插件类型没有二级页：保持纯文本，不出链接
     expect(w.findAll('.log-target span').some((s) => s.text() === 'web')).toBe(true);
   });

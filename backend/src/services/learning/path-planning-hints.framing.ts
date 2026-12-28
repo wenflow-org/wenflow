@@ -274,7 +274,7 @@ export function buildFramedNormalizedInput(input: unknown): FramedNormalizedInpu
   const narrowScopeSignal = /(只(?:攻|练|学)|单方向|一个方向|这一件事|这件事就够|不展开|专门(?:攻|练|学)|仅(?:攻|练|学))/
     .test([surfaceGoal, explicitProblem, ...keyStages].join(' '));
   const planningHints = derivePlanningHints(timeHorizon, timePerSession, timeBudget, timeBudgetCadence, keyStages, timeDimensions, typeof scopeSizeRaw === 'string' ? scopeSizeRaw : scopeSize, learnerLoadProfile, triage, narrowScopeSignal);
-  // #242：读**内层 learnerProfile**（producer path.coordinator.ts:398-430 写的这层，顶层为旧快照兜底）；
+  // #242：读**内层 learnerProfile**（producer 为 coordinators/path.coordinator.ts 的 buildNormalizedInputV1 链路，顶层为旧快照兜底）；
   // 此前只读顶层 ⇒ 读不到，再由下方 else 整键删除，该字段从未通过定帧层。值无法归一也留痕。
   const rawSkillNature = learnerProfile.skillNature ?? inputRecord.skillNature;
   const rawPlatformJudgment = learnerProfile.platformJudgment ?? inputRecord.platformJudgment;

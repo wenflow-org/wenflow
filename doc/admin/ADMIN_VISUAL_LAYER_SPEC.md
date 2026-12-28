@@ -74,9 +74,9 @@
 | `≥1440px` | `12.5px` | `14.5px` | `15.5px` | `clamp(212px, 14vw, 236px)` |
 | `≥1920px` | `13px` | `15px` | `16px` | `236px` |
 | `≥2560px` | `14px` | `16px` | `17.5px` | `236px` |
-| `≥3400px` | `16px` | `18px` | `20px` | `clamp(260px, 8vw, 300px)` |
+| `≥3400px` | `17px` | `20px` | `22px` | `clamp(260px, 8vw, 300px)` |
 
-- 断点覆写定义在全局 `frontend/src/styles/main.css` 的 `:root` 中。
+- 断点覆写定义在全局 `frontend/src/styles/main.css` 导入的 `main/part-01.css` 的 `:root` 中。
 - 展示型字号：`--mk-fs-display`（基准 `24px`，页头/Hero 标题）与 `--mk-fs-metric`（基准 `26px`，KPI 数值）。卡片标题使用 `--mk-fs-emphasis`（`700`）。
 - **控件高度**：`sm = 28px`（表格行内钮）、`md = 34px`（工具栏按钮与筛选控件）、`lg = 36–40px`（页头主操作、登录主按钮）。
 - **页面与表格节奏**：`.mk-page` 内边距 `20 / 20 / 48`（`.mk-page--fill` 底部 `20`）；卡片间距 `16px`；`.mk-card__head` `12×16`；`.mk-status` `9×14`（最小高度 `48px`）；表头高度 `--mk-list-head-h = 44px`，数据行基准高度 `--mk-list-row-h = 64px`；单元格内边距由 `--mk-list-*` 驱动（标准 `10×16`，`≤1599px` 横向 `12px`，`≥2800px` `13/14×20`）。
@@ -107,7 +107,7 @@
 
 `.mk-table--fixed`（`table-layout: fixed; width: 100%`）下，每列必须通过 `<colgroup>` 或 `<th>` 宽度类声明基准宽；容器余量按各列基准占比等比摊分，基准合计须不超过 1440px 视口下的卡宽（`1140px`）。
 
-列宽令牌由 `frontend/src/styles/main.css`（`:root` 基准）与 `frontend/src/styles/mk-primitives.css`（`@media (min-width: 2000px)` 大屏档）两处同步维护：
+列宽令牌由 `frontend/src/styles/main/part-02.css`（`:root` 基准）与 `frontend/src/styles/mk-primitives/part-05.css`（`@media (min-width: 2000px)` 大屏档）两处同步维护：
 
 | Token | 基准 | `≥2000px` | 用途 |
 |---|---:|---:|---|
@@ -125,7 +125,7 @@
 | `--mk-col-actions` | `72` | `84` | 操作列（单动作） |
 | `--mk-col-actions-wide` | `120` | `140` | 操作列（多动作 / 含 `⋯` 菜单） |
 | `--mk-col-flex-min/max` | `180/720` | `220/840` | 弹性列上下限 |
-| `--mk-cell-main-max` | `300` | `340` | `mk-cell-main` 主行截断上限 |
+| `--mk-cell-main-max` | `300` | `480` | `mk-cell-main` 主行截断上限 |
 
 ### 4.2 对齐与列头语义
 

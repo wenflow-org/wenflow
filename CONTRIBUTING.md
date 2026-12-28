@@ -52,18 +52,18 @@ npm run dev
 
 ## 三、质量门禁
 
-提交前必须本地跑通与 CI 完全一致的检查：
+提交前至少本地跑通与 CI 主体一致的三段检查（CI 另有历史密钥扫描、全新部署健康检查和真实库集成测试，见下）：
 
 ```bash
 npm run check
 ```
 
-它由四段组成：`check:static`（secret 扫描 / Prisma 校验 / 空库回放 / 后端与测试 typecheck / 前端 typecheck / LLM 契约 / lint）→ `check:quality:prepare`（迁移部署 + prompt 路由 seed，**唯一的写库段**）→ `check:contracts`（constants / prompts 全部契约门禁）→ `check:arch`（路由边界 / 分层 / 入口 / preset 不变量 / 文档死链），之后是后端与前端测试、前后端构建。
+它由五段组成：`check:static`（secret 扫描 / Prisma 校验 / 空库回放 / 后端与测试 typecheck / 前端 typecheck / LLM 契约 / lint）→ `check:quality:prepare`（迁移部署 + prompt 路由 seed，**唯一的写库段**）→ `check:contracts`（prompts 全部契约门禁：prompts:check 聚合 / core 对账 / 运行时契约 / capability / gates 目录）→ `check:arch`（路由/遥测边界、三库 schema 同步、preset 不变量）→ `check:guards`（文档死链/格式/管线图、分层/耦合/文件体积棘轮、tools 类型与常量、自述手册），之后是后端与前端测试、前后端构建。
 
-`.github/workflows/quality-check.yml` 会在 push `main` / `master` / `develop` 与 PR 时执行同一套检查，并额外扫描可达 Git 历史中的密钥。CI 把检查拆成 3 个并行 job（质量 / 测试 / 构建），分别对应本地可单独复现的子命令：
+`.github/workflows/quality-check.yml` 会在 push `main` / `master` / `develop` 与 PR 时执行上述主体检查，并额外运行可达 Git 历史中的密钥扫描（`security:scan:history`）、全新部署健康检查（`fresh-deploy-health`）和真实库集成测试（`test-integration`，`RUN_DB_INTEGRATION_TESTS=1`）；`advisory-audit` 只跑重型 prompts 审计且非阻断。CI 把检查拆成 `quality`（含 `check:quality` 全段）/ `advisory-audit` / `fresh-deploy-health` / `test-backend` 3 分片 / `test-frontend` / `coverage-merge` / `test-integration` / `build` 等 job；本地可用下列子命令复现主要三段（不含上述额外阻断项）：
 
 ```bash
-npm run check:quality    # secret / prisma / 类型 / prompts 门禁 / lint
+npm run check:quality    # secret / prisma / 类型 / prompts 契约 / 架构 / 守卫 / lint
 npm run check:test       # 后端 + 前端测试（带覆盖率门槛）
 npm run check:build      # 前后端构建
 ```
@@ -74,10 +74,11 @@ npm run check:build      # 前后端构建
 
 ```bash
 npm run check:static             # 静态组：类型 / lint / 安全 / Prisma 校验（只读）
-npm run check:contracts          # 契约组：constants / prompts 门禁（只读，需库已就绪）
-npm run check:arch               # 架构组：边界 / 分层 / 入口 / 文档死链（只读）
+npm run check:contracts          # 契约组：prompts 契约 / capability / gates 目录（只读，需库已就绪）
+npm run check:arch               # 架构组：路由/遥测边界 / 三库 schema 同步 / preset 不变量（只读）
+npm run check:guards             # 守卫组：文档死链/格式/管线图、分层/耦合/体积棘轮、tools 检查（只读）
 npm run check:quality:prepare    # 写库段：迁移部署 + prompt 路由 seed（唯一会写库的门禁段）
-npm run check:quality:readonly   # static + contracts + arch（不写库，CI 之外自查用）
+npm run check:quality:readonly   # static + contracts + arch + guards（不写库，CI 之外自查用）
 npm run typecheck:backend        # 后端类型检查（业务代码，strictNullChecks）
 npm run typecheck:backend:tests  # 后端测试文件类型检查（strictNullChecks，口径同业务代码）
 npm test                         # 后端测试
@@ -86,7 +87,7 @@ npm run lint                     # 前后端 lint
 npm run security:scan            # 当前工作区 + Git 历史的密钥扫描
 ```
 
-> `check:quality` 里只有 `check:quality:prepare` 会写库（迁移 + seed）；其余三段都是只读检查，CI 与本地口径一致。
+> `check:quality` 里只有 `check:quality:prepare` 会写库（迁移 + seed）；其余四段都是只读检查，CI 与本地口径一致。
 
 **提交的底线是 `npm run check` 全绿。** 如果某一步在本地无法复现，请在 PR 描述中说明，不要静默绕过。
 
@@ -116,17 +117,17 @@ Windows rename EPERM 有「回退直接写」的处理，`model-providers.servic
 
 ### 类型安全：`any` 存量冻结
 
-`@typescript-eslint/no-explicit-any` 在前后端均设为 `error`。为不阻塞存量代码，仍有违规的旧文件列在 `backend/eslint-any-frozen.json` / `frontend/eslint.config.cjs` 的白名单并临时关闭该规则：
+`@typescript-eslint/no-explicit-any` 在前后端均设为 `error`。backend 的存量冻结清单 `backend/eslint-any-frozen.json` 已清零（当前为 `[]`）；frontend 仍在 `frontend/eslint.config.cjs` 中为旧文件保留存量白名单并临时关闭该规则：
 
 - **新增文件禁止使用 `any`**，否则 `npm run lint` 直接失败。
 - 修改白名单中的旧文件时，顺手把 `any` 换成具体类型；改干净后请把该文件从白名单中删掉（白名单只减不增）。
 - 不要把规则改回 `warn`，也不要为了让新代码通过而扩大白名单。
 
-后端 `npm run lint` 另带 `--max-warnings 3518`：存量 warning（当前全是 `no-unused-vars`）只许减少，新增会直接失败。清理后请把上限同步下调；不要为过门禁上调数字。
+后端 `npm run lint` 另带 `--max-warnings 226`：存量 warning（当前全是 `no-unused-vars`）只许减少，新增会直接失败。清理后请把上限同步下调；不要为过门禁上调数字。
 
 ## 四、Prompt 与 Skill 改动铁律（File-as-Truth）
 
-这是本仓库最容易被误改的地方，改动前请先读 [doc/SKILL_PROTOCOL_V4.md](doc/architecture/SKILL_PROTOCOL_V4.md)。
+这是本仓库最容易被误改的地方，改动前请先读 [doc/architecture/SKILL_PROTOCOL_V4.md](doc/architecture/SKILL_PROTOCOL_V4.md)。
 
 核心规则：
 
@@ -147,31 +148,20 @@ npm run prompts:core:check     # 对账
 
 编辑 → 编译 → 发布（守门检查）→ 可回滚的完整链路，也可以在管理端「Prompt 设计台」中完成。
 
-### 提示词改动怎么验收：跑字段方向评测，不加静态门禁
+### 提示词改动怎么验收：行为验收，不加静态门禁
 
 这个项目的产出由 LLM 负责，提示词里写「必须输出 X」不等于模型真的会输出 X。
 用关键字/正则断言模型输出，会把「模型不稳定 / 提示词不准」伪装成可控问题，最终只能靠不断加门禁兜底。
 
 验收口径是行为验收：**给一段贴近真实业务的上下文 + 该 skill 的 core 编译产物，
 连续跑 N 次，每次都能产出该字段且内容方向符合字段描述 = 通过。**
-
-```bash
-cd backend
-# 只校验夹具与 core 字段对齐，不调模型
-npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --dry
-
-# 实跑（真实网关；默认沿用 core params 的温度与 maxTokens）
-npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --runs=2
-
-# 有字段不稳定时退出码 1（人工批次把关用）
-npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=goal-conversation --strict
-
-# 清理评测写入 dev.db 的遥测（按 traceId 精确删除，不碰业务行）
-npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --clean
-```
-
-夹具放在 `backend/eval-fixtures/field-direction/<skillId>.json`，格式见同目录 README。
 字段只在**部分** run 通过时，改的是提示词（让模型稳定走对方向），不是加门禁拦输出。
+
+当前工具现状（2026-12-28）：原先的 `backend/tools/experiments/eval-field-direction.ts` 已随 detached experiments 套件整体退役，仓库里**没有**可直接运行的字段方向评测 CLI；`backend/eval-fixtures/field-direction/` 的夹具与格式说明仅作为历史场景资产保留。改动提示词时：
+
+- 静态与契约门禁：`npm run prompts:check:all`、`npm run prompts:audit:advisory`（后者在 CI 非阻断）；
+- 发布链路自带的编译/发布 Gate（如语义冻结判官）仍然生效；
+- 行为验收需在测试/预发环境用真实网关按夹具场景人工抽样；若需要自动化评测，请先确认评测入口的维护归属，不要引用已删除的脚本。
 
 ## 五、数据库与迁移
 
@@ -283,9 +273,9 @@ Copyright (c) 2026 wenflow-org
 1. **新文档入库三件套**：加入根 `.gitignore` 的 doc 白名单；登记 [`doc/README.md`](doc/README.md) 总索引表（分类表恰好一次）；按上面的骨架写状态行、摘要、编号与文末「相关文档」。
 2. **只留结论，不留过程**：日期、commit 哈希、issue 号、修订记录、批次台账、实施计划、验收过程、迁移叙事不进 `doc/`——这类材料只留本机（`doc/local/`、`docs/` 已 gitignore）。路线图 / 积压清单同属过程材料，`doc/architecture/REFACTOR_*.md` 已被 `.gitignore` 忽略，不再入库。规则变了就把对应条目改写成现行口径，不在文内叠「补记 / 更新 / 已修」。
 3. **「不做」声明与实现一致**：实现与某文档的「不做」声明相悖时，**同一提交内**改掉该声明，不留「声明不做、实现已在」的单向断言；待办走 Issue，不写进文档。
-4. **退役写一句结论**：谁退役、由谁承接、业务依据是什么；不写 commit、日期与同步过程。批量退役登记在协议文档的退役表里（如 [`doc/SKILL_PROTOCOL_V4.md`](doc/architecture/SKILL_PROTOCOL_V4.md) 附录 A）。
-5. **死链与锚点守卫**：`scripts/check-doc-dead-links.mjs` 已挂 `check:arch` 链尾，校验全部 tracked Markdown 的仓库内相对链接与 `#标题锚点`（标题改名会让指向它的目录 / 跳转变红）；新增死链会红 CI。
-6. **格式守卫**：`npm run docs:format:check`（`scripts/check-doc-format.mjs`）校验状态行、摘要行、章节编号、文末「相关文档」与总索引登记，并已挂进 `check:arch`；改完文档先跑它。
+4. **退役写一句结论**：谁退役、由谁承接、业务依据是什么；不写 commit、日期与同步过程。批量退役登记在协议文档的退役表里（如 [`doc/architecture/SKILL_PROTOCOL_V4.md`](doc/architecture/SKILL_PROTOCOL_V4.md) 附录 A）。
+5. **死链与锚点守卫**：`scripts/check-doc-dead-links.mjs` 已挂进 `check:guards`（`audit:docs`），校验全部 tracked Markdown 的仓库内相对链接与 `#标题锚点`（标题改名会让指向它的目录 / 跳转变红）；新增死链会红 CI。
+6. **格式守卫**：`npm run docs:format:check`（`scripts/check-doc-format.mjs`）校验状态行、摘要行、章节编号、文末「相关文档」与总索引登记，并已挂进 `check:guards`（`audit:docs`）；改完文档先跑它。
 7. **慎用 file:line 锚点**：行号漂移是文档过期的主要形态——优先用「符号 / 类名锚点」或只写文件名。
 
 ## 附录 B：共享工作树纪律
@@ -301,9 +291,9 @@ Copyright (c) 2026 wenflow-org
 | 局域网调试（已弃用别名） | `powershell -ExecutionPolicy Bypass -File ./start-lan.ps1` | 仅保留脚本本体供历史排查，不再提供 npm 别名；新流程请用 `npm run dev` + 手动指定 host |
 | 后端重启 | `node backend/restart.mjs --port=3011` | 类型快检 → 停旧进程 → 启动 → 等 `/readyz`；支持 `--status` / `--stop` |
 | 自诊 | `npm run doctor` | 只读环境诊断；追加 `-- --deep` 同步执行 Prompts 对账 |
-| 门禁 | `npm run check` | 等价于 CI 全部三个阶段 |
+| 门禁 | `npm run check` | 本地主体三段（质量 / 测试 / 构建）；CI 另含历史密钥扫描、全新部署健康检查、真实库集成测试 |
 | 测试 | `npm run test` / `test:coverage` | 后端 Jest 测试（CI 使用 `--runInBand`）与覆盖率；本地默认连进程专用的临时库（带迁移后的表结构、无数据），不碰 `.env` 指向的开发库；`JEST_FAST_TRANSFORM=0` 可退回带类型检查的完整 transform |
 | 安全审计 | `npm run security:scan` / `permissions:audit` / `secrets:audit` | 只读审计；对应的 `*:repair`、`*:migrate` 才执行写库 |
 | CI 排查 | `npm run ci:status` | 查询最近一次 CI 失败的 Job、步骤与错误输出 |
 
-完整脚本索引见 [`doc/DEV_SCRIPTS.md`](doc/guides/DEV_SCRIPTS.md)。
+完整脚本索引见 [`doc/guides/DEV_SCRIPTS.md`](doc/guides/DEV_SCRIPTS.md)。

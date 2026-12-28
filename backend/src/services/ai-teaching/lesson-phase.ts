@@ -158,8 +158,7 @@ export type CompletionHoldReason = 'awaiting-learner';
  * 这是机械的「老师本轮 control.awaitingLearnerResponse === true（明确还在等回答）」情况：
  * 不在同一轮贴「这一节可以结了」，免得收束卡和未答问题同屏。它**不是**语义判断，
  * 不猜学员懂没懂、是不是总结；也不作为课程合格的依据（2026-12-17 用户口径：代码不做
- * 第二语义法官）。真正的「课有没有学会」要看 criteria 证据 / 独立 judge（P2），见
- * REVERSE-AUDIT-20261217.md。
+ * 第二语义法官）。真正的「课有没有学会」要看 criteria 证据 / 独立 judge（P2）。
  * 收束卡点现在是 close 且 phaseTurns>=CLOSE_TURN_CAP；若该轮老师仍 awaiting，再压这一轮
  * （phaseTurns<=CLOSE_TURN_CAP），到 CLOSE_TURN_CAP+1 放行，保留 liveness 兜底。
  * 终检刚通过（exitTicketJustPassed）或学员明确结束（endIntent）不压。

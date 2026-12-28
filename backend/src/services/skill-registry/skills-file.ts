@@ -3,7 +3,7 @@
  *
  * 定位：prompts/skills.yaml 是全部"活跃" skill（mainline / aux / handler-only）的
  * 注册登记唯一声明源；manifest 的 agentMembers 由 parentAgent 字段运行时派生（P1，
- * agent-manifest.service.ts 惰性 require 本模块的 loadSkillsBookRaw）。
+ * core/agent-manifest.ts 惰性 require 本模块的 loadSkillsBookRaw）。
  *
  * 边界（与既有单源化的分工）：
  *   - 编排文件 prompts/orchestration/<stage>.yaml 仍为字段路由数据面唯一声明源；

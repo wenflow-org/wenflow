@@ -618,7 +618,7 @@ export interface ReviewedKcPromotionInput {
   userId: string;
   pathId: string;
   candidateId: string;
-  /** 幂等键（同 eventId 重试 upsert 同一行；缺省由 candidateId/targetKcId/action/reviewId 派生）。 */
+  /** 幂等键（同 eventId 重试 upsert 同一行；缺省由 candidateId/targetKcId/action 派生，不含 reviewId——同一候选/目标/动作的重复审校会复用同一 eventId 并覆盖同一证据行）。 */
   eventId?: string | null;
   action: 'attach' | 'promote';
   /** 审校人显式选择的主干 kcId（`kc:<pathId>:<kcId>` 锚键解析；代码不做语义匹配）。 */

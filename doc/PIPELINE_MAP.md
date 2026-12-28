@@ -3,7 +3,7 @@
 > 类型：生成物｜场景/Agent/Prompt 全景索引（由 `pipeline:map` 生成，勿手改）
 >
 > 本文件由 `npm --prefix backend run pipeline:map` 从代码与 File-as-Truth 自动生成，**不要手改**。
-> 数据源：`prompts/skills.yaml`、`prompts/orchestration/*.yaml`、`prompts/core/*.yaml`、`prompts/manifests/*.yaml`、`backend/src/coordinators/{goal,path,ai-teaching,learner,simulation}.definition.ts`、`doc/architecture/AGENT_SKILL_MANUAL.md（Agent 维度的"为什么"）`。
+> 数据源：`prompts/skills.yaml`、`prompts/orchestration/*.yaml`、`prompts/core/*.yaml`、`prompts/manifests/*.yaml`、`backend/src/coordinators/{goal,path,ai-teaching,learner}.definition.ts`、`backend/src/core/simulation.definition.ts`、`doc/architecture/AGENT_SKILL_MANUAL.md（Agent 维度的"为什么"）`。
 
 ## 口径：为什么以「场景」为一级轴
 

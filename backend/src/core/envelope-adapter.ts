@@ -179,9 +179,6 @@ function inferGoalNextAction(phase: string): string {
 }
 
 /**
- * goal-conversation 专用映射：agent-output 内部结构 → RuntimeEnvelope
- */
-/**
  * 通用 skill 输出 → RuntimeEnvelope（virtual-learner / path 链等可复用）
  */
 export function mapSkillOutputEnvelope(

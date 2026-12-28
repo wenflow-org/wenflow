@@ -59,7 +59,7 @@ const holdBodySchema = z.object({
 export function registerAssistedTeachingRoutes(router: Router): void {
 /**
  * 开始 Learning 阶段
- * POST /api/admin/virtual-sessions/:sessionId/start-learning
+ * POST /api/admin/virtual-learners/:sessionId/start-learning
  * body: { taskId?: string, mode?: 'tutor' | 'review' }
  * mode=review：开复习课（到期复习点注入），用于 #104 校准取样；收束走 complete_review 且不结算任务。
  */
@@ -90,7 +90,7 @@ router.post('/sessions/:sessionId/start-learning', validateBody(startLearningBod
 
 /**
  * 执行单步学习
- * POST /api/admin/virtual-sessions/:sessionId/teaching-step
+ * POST /api/admin/virtual-learners/:sessionId/teaching-step
  */
 router.post('/sessions/:sessionId/teaching-step', validateBody(teachingStepBodySchema), async (req: Request, res) => {
   try {
@@ -122,7 +122,7 @@ router.post('/sessions/:sessionId/teaching-step', validateBody(teachingStepBodyS
 
 /**
  * 自动学习（完成整个路径或指定里程碑数）
- * POST /api/admin/virtual-sessions/:sessionId/auto-learning
+ * POST /api/admin/virtual-learners/:sessionId/auto-learning
  */
 router.post('/sessions/:sessionId/auto-learning', validateBody(autoLearningBodySchema), async (req: Request, res) => {
   try {
@@ -158,7 +158,7 @@ router.post('/sessions/:sessionId/auto-learning', validateBody(autoLearningBodyS
 
 /**
  * 一键全自动: Goal -> Path -> Learn 全流程
- * POST /api/admin/virtual-sessions/:sessionId/run-full
+ * POST /api/admin/virtual-learners/:sessionId/run-full
  * body: { maxRounds?, maxMilestones?, continueOnTaskComplete?, autoAdvanceToPath?, autoAdvanceToLearning? }
  */
 // 一键全自动（run-full）：本轮**不覆盖**幂等——它是 goal→path→learn 整条长链路，跨多个内部租约/
@@ -200,7 +200,7 @@ router.post('/sessions/:sessionId/run-full', validateBody(runFullBodySchema), as
 
 /**
  * 手动触发 wrapup 学习总结
- * POST /api/admin/virtual-sessions/:sessionId/wrapup
+ * POST /api/admin/virtual-learners/:sessionId/wrapup
  */
 router.post('/sessions/:sessionId/wrapup', async (req: Request, res) => {
   try {

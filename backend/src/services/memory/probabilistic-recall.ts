@@ -26,7 +26,7 @@
  *        目标本身以 targetActivation 作为竞争得分参与 softmax（温度 0.8），用 nextFloat() 采样。
  *        仅当胜者不是目标且其得分 >= threshold 时判为 CONFUSED（outputConceptKey = 胜者）。
  *
- * 该模块目前**未被接线**（不接入模拟器 / prompts）；只提供可复现的纯函数接口。
+ * 该模块已接入 virtual-lab 的 memory-recall 适配层（模拟器提取四态与复习事件），但不进入真实课堂 prompts；算法本身仍是可复现的纯函数接口。
  */
 
 import { createHash } from 'crypto';

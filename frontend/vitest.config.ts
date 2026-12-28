@@ -24,9 +24,10 @@ export default defineConfig({
       // 纳入 include 范围内未被测试触达的文件（按 0% 计入），阈值才有防劣化意义
       all: true,
       include: [
-        'src/views/admin/**/*.{ts,vue}',
-        // 用户侧核心页面与状态/接口层：此前不在度量范围，测试少也被报告“隐身”
-        'src/views/learner/**/*.{ts,vue}',
+        // 2026-12-28：原先只纳入 admin/learner 子目录，漏掉 views 顶层（HomeNext/VisionNext/Profile/
+        // LearningEvaluationPage/NotFound）、views/user/**、views/learningEvaluation/**（约 7,633 行），
+        // 导致这些页面即使无测试也显示达标；改为纳入整个 views。
+        'src/views/**/*.{ts,vue}',
         'src/components/**/*.{ts,vue}',
         'src/stores/**/*.ts',
         'src/api/**/*.ts',
@@ -47,11 +48,13 @@ export default defineConfig({
       // 65.39/57.52/61.17/68.46；按实测值留 ~1.5pp 余量作为初始下限。
       // 2026-12-15：composables/** 纳入后实测 65.66/57.96/61.02/68.61（页面测试已覆盖
       // 拆出的组合式），阈值保持不变，继续锁防劣化。
+      // 2026-12-28：views/** 全量纳入（补 views 顶层 / views/user / views/learningEvaluation 约 7,633 行盲区）
+      // 后全量实测 71.25/63.57/67.23/74.36；按实测值留 ~1.5pp 余量上调阈值。
       thresholds: {
-        statements: 64,
-        branches: 56,
-        functions: 60,
-        lines: 67
+        statements: 69,
+        branches: 62,
+        functions: 65,
+        lines: 72
       }
     }
   }

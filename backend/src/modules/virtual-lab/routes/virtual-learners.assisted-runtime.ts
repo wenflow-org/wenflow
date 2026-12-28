@@ -50,7 +50,7 @@ export function registerAssistedRuntimeRoutes(router: Router): void {
 
 /**
  * 单步模拟（手动模式）
- * POST /api/admin/virtual-sessions/:sessionId/step
+ * POST /api/admin/virtual-learners/:sessionId/step
  */
 router.post('/sessions/:sessionId/step', validateBody(stepBodySchema), async (req: import('express').Request, res) => {
   try {
@@ -86,7 +86,7 @@ router.post('/sessions/:sessionId/step', validateBody(stepBodySchema), async (re
 
 /**
  * 自动循环模拟
- * POST /api/admin/virtual-sessions/:sessionId/auto
+ * POST /api/admin/virtual-learners/:sessionId/auto
  */
 router.post('/sessions/:sessionId/auto', validateBody(autoLoopBodySchema), async (req: import('express').Request, res) => {
   try {
@@ -121,7 +121,7 @@ router.post('/sessions/:sessionId/auto', validateBody(autoLoopBodySchema), async
 /**
  * 兜底重试：推进到路径生成阶段
  * 仅在 goalConversationService 自动触发的 path 生成失败时由前端调用
- * POST /api/admin/virtual-sessions/:sessionId/advance-path
+ * POST /api/admin/virtual-learners/:sessionId/advance-path
  */
 router.post('/sessions/:sessionId/advance-path', async (req: import('express').Request, res) => {
   try {

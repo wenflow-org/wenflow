@@ -3,7 +3,7 @@
 > 类型：活规范（网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则）｜索引见 [doc/README.md](../README.md)。
 > 摘要：模型网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则。
 
-> 适用范围：`backend/src/gateway/**`、`backend/src/config/models.config.ts`、`backend/src/services/resolve-llm-call-params.ts`、平台/技能/Agent 三层模型配置
+> 适用范围：`backend/src/gateway/**`、`backend/src/config/models.config.ts`、`backend/src/services/agents/resolve-llm-call-params.ts`、平台/技能/Agent 三层模型配置
 > 关联文档：`doc/architecture/SKILL_PROTOCOL_V4.md`（skill 运行时契约）、`prompts/manifests/README.md`（Prompt 元数据真相源）
 > 口径：模型能力与限额以 `backend/config/llm-providers.json` 为准，表结构以 `backend/prisma/system/schema.prisma` 为准；代码入口见附录 A。
 
@@ -46,7 +46,7 @@
 | `skill_model_configs` | `model` / `thinkingMode` / `reasoningEffort` / `endpoint` / `apiKey` / `requestTimeoutMs` / `maxLogicalRetries` / `enabled` / `paramOverrides` 生效 | `temperature` / `maxTokens` 列已于 2026-12-08 迁移删除（由 `paramOverrides` 取代，此前写路径只落默认值）；`fallbackChain` 不读写；`tier` 不参与模型选择 |
 | ~~`agent_model_configs`~~ | 整表已于 2026-12-08 删除（迁移 `20261208190000_drop_agent_model_configs`）：2026-10-08 摘出解析链后只剩三处「维护它自己」的引用，已同批移除 | — |
 | `provider_secrets`（system 库） | 管理台填写的供应商密钥密文（AES-256-GCM，AAD=`system.provider_secrets.apiKey`） | — |
-| `agent_lab_configs` | 复用为 path / simulation 输入配置的 JSON 容器（按 `agentName` upsert `extraConfig`） | `model` / `temperature` / `maxTokens` / `baseURL` / `systemPrompt` 列已于 2026-12-08 迁移删除（无消费者）；`apiKey` 仅留作 `secrets:migrate` 的历史密钥来源 |
+| `agent_lab_configs` | 复用为 path / simulation 输入配置的 JSON 容器（按 `agentName` upsert `extraConfig`） | `model` / `temperature` / `maxTokens` / `baseURL` / `systemPrompt` 列已于 2026-12-08 迁移删除（无消费者）；`apiKey` 列已于 2026-12-14 迁移删除，`secrets:migrate` 不再读取它 |
 
 ### 2.2 解析链总览
 
@@ -280,7 +280,7 @@ runtimeOverride 仍享豁免（调试/低耗可显式调小，越界由调用方
 ### 4.7 ⑦ 可观测
 
 - 三张遥测表：`agent_call_logs`（每逻辑调用：token / status / attempt / 错误类 / 实际模型）、`prompt_call_logs`（tokenUsage / attemptTrace / failureStage）、`llm_execution_attempts`（**最细粒度**：transportAttemptNo / http / 错误类 / backoff / Retry-After / 超时 / TTFT / 缓存命中）。
-- **只读总览**：`GET /api/admin/model-registry`（`services/model-registry.service.ts`）——汇聚 ①每个模型的能力与限额、②别名映射（成员、DB 覆盖、默认选中、`requireThinking` 下的选中与降级标记；这里的「降级」指别名成员能力不足时的回退选人）、③平台默认模型的解析结果与 `runtimeDefaults`（实际默认值及来源 `ui` / `env` / `none`）、④近 1 小时上游 429 读数、⑤配置漂移告警（未注册模型、别名为空、废弃 `prompt.model` 副本数）。该接口**不做写操作**。
+- **只读总览**：`GET /api/admin/model-registry`（`services/agents/model-registry.service.ts`）——汇聚 ①每个模型的能力与限额、②别名映射（成员、DB 覆盖、默认选中、`requireThinking` 下的选中与降级标记；这里的「降级」指别名成员能力不足时的回退选人）、③平台默认模型的解析结果与 `runtimeDefaults`（实际默认值及来源 `ui` / `env` / `none`）、④近 1 小时上游 429 读数、⑤配置漂移告警（未注册模型、别名为空、废弃 `prompt.model` 副本数）。该接口**不做写操作**。
 - **成本金额**：`services/cost/call-cost-aggregation.ts`（纯函数）按模型 / 会话 / 技能 / 节点聚合；管理端 `routes/admin/token-cost.ts` 的排行条目与 `totals` 带 `usd / pricingKnown / callsMissingPricing / pricedCalls`，顶层 `pricingStatus` 列出已配置 / 待补单价的模型。**单价未配置时 `usd: null` 且显示「单价未配置」，绝不用 0 冒充**。
 - **遥测写路径分流**（`telemetry-writer.service`）：`createAgentCall` / `createPromptCall` 为**后台写**（调用方不等待，失败仅 warn，业务语义不变）——两表携带大文本，内联 await 会被 SQLite 单写者竞争放大 SSE 完成延迟。`createLlmAttempt` 保持 **await**：其成败汇总进 `agent_call_logs.metadata`，管理端执行日志据此标注 dataCompleteness，不能乐观化。`flush()` 供优雅关闭 / 测试等待在途写落盘。
 
@@ -394,8 +394,8 @@ npx jest src/services/__tests__/resolve-llm-call-params.test.ts src/gateway --ru
 改可靠性 / 参数构造后，用虚拟学习者基准做同语料、同口径的对照：
 
 ```bash
-node scripts/vl-preset-run.mjs --concurrency=1 --retries=3 --backoff=60
-node scripts/vl-ai-audit.mjs --tag=builtin --story=first --phase=both --runs=3 --concurrency=2
+# 原 scripts/vl-preset-run.mjs / scripts/vl-ai-audit.mjs 批量基准脚本已在 2026-12 脚本清理中移除；
+# 当前虚拟学习者链路入口为根 package.json 的 npm run vl:e2e（= backend 的 vl:e2e）。
 ```
 
 关注指标：**空内容率、429 失败率、截断（`finish_reason=length`）导致的解析失败率、单位调用 token 消耗**。
@@ -417,27 +417,27 @@ node scripts/vl-ai-audit.mjs --tag=builtin --story=first --phase=both --runs=3 -
 
 | 主题 | 入口 |
 |---|---|
-| 平台配置字段消费 | `api-gateway/router.ts#getPlatformConfigRecord / getPlatformDefault / resolvePlatformApiKey`；`services/apiConfig.service.ts` |
-| skill 配置读写 | `api-gateway/router.ts#getSkillConfig`；`services/skillModelConfig.service.ts` |
+| 平台配置字段消费 | `api-gateway/router.ts#getPlatformConfigRecord / getPlatformDefault / resolvePlatformApiKey`；`services/platform/api-config.service.ts` |
+| skill 配置读写 | `api-gateway/router.ts#getSkillConfig`；`services/skill-registry/skill-model-config.service.ts` |
 | 解析链（agent 级配置不入链） | `api-gateway/router.ts#resolveBaseRoute` |
 | 模型注册表 | `config/models.config.ts#parseLlmProvidersConfig / reloadLlmProvidersIfChanged / resolveModelRef / getModelAliasMembers`；`config/llm-providers.json` |
-| 生成参数优先级 | `services/resolve-llm-call-params.ts#resolveLlmGenerationParams` |
+| 生成参数优先级 | `services/agents/resolve-llm-call-params.ts#resolveLlmGenerationParams` |
 | thinking 映射 | `api-gateway/thinking-policy.ts#buildThinkingPolicy`；`config/models.config.ts#ModelDefinition` |
 | 重试/退避/预算 | `api-gateway/executor.ts#execute / resolveBackoffMs`；`api-gateway/retry-budget.ts#RETRY_BUDGET_HARD_LIMITS / consumeUpstreamAttempt` |
 | 错误分类 | `api-gateway/failure-classification.ts#GatewayExecutionError / parseRetryAfterMs`；`executor.ts#classifyTransportError` |
 | 语义失败 | `executor.ts#parseChatResponseBody`（TRUNCATED_EMPTY_OUTPUT）；`composers/prompt-composer.ts#callPrompt` validation_failed 分支 |
-| 视觉闸门 | `executor.ts#assertVisionAllowed`；`composers/prompt-composer.ts`（`enforceVisionCapability`）；`backend/src/scripts/vision-probe.ts` |
+| 视觉闸门 | `request-body-builder.ts#assertVisionAllowed`；`composers/prompt-composer.ts`（`enforceVisionCapability`）；`backend/src/scripts/vision-probe.ts` |
 | system 折叠 | `api-gateway/wire-format.ts#resolveSystemPromptFoldPolicy / renderWireMessages`；`executor.ts`（请求体构造） |
 | 超时口径 | `api-gateway/retry-budget.ts#RETRY_BUDGET_HARD_LIMITS.maxRequestTimeoutMs`；`utils/safe-http.ts#SAFE_HTTP_MAX_TIMEOUT_MS`；`utils/__tests__/safe-http.test.ts` parity 用例（两处必须一致） |
-| 传输层 / SSRF | `utils/safe-http.ts#validateExternalUrl / getPinnedAgentPair / safeHttpRequest / safeHttpStreamRequest`；`services/runtime-network-policy.service.ts`；`utils/__tests__/safe-http*.test.ts` |
+| 传输层 / SSRF | `utils/safe-http.ts#validateExternalUrl / getPinnedAgentPair / safeHttpRequest / safeHttpStreamRequest`；`services/security/runtime-network-policy.service.ts`；`utils/__tests__/safe-http*.test.ts` |
 | 全流式执行 | `composers/prompt-composer.ts#callPrompt`（streamRequested / streamDeltaEligible）；`executor.ts#executeStreamRequest`；`utils/sse-parser.ts` |
-| RPM 多通道 | `api-gateway/rpm-limiter.ts`；`services/rpm-limit-config.service.ts`；`api-gateway/index.ts#execute`（通道选择） |
+| RPM 多通道 | `api-gateway/rpm-limiter.ts`；`services/agents/rpm-limit-config.service.ts`；`api-gateway/index.ts#execute`（通道选择） |
 | 并发闸门 | `api-gateway/model-concurrency.ts`；`config/models.config.ts#maxParallelRequests` |
-| 注册表编辑器 / 密钥 | `services/admin/model-providers.service.ts`；`services/provider-secrets.service.ts`；`routes/admin/model-providers.ts` |
-| 只读总览 | `services/model-registry.service.ts`；`routes/admin/model-registry.ts` |
+| 注册表编辑器 / 密钥 | `services/admin/model-providers.service.ts`；`services/security/provider-secrets.service.ts`；`routes/admin/model-providers.ts` |
+| 只读总览 | `services/agents/model-registry.service.ts`；`routes/admin/model-registry.ts` |
 | 成本金额 | `services/cost/call-cost-aggregation.ts`；`routes/admin/token-cost.ts` |
 | 可观测表 | `prisma/schema.prisma`（agent_call_logs / prompt_call_logs / llm_execution_attempts） |
-| 遥测写路径分流 | `services/telemetry-writer.service.ts`（后台写 vs await 语义 + flush） |
+| 遥测写路径分流 | `services/metrics/telemetry-writer.service.ts`（后台写 vs await 语义 + flush） |
 | 缓存热生效 | `api-gateway/cache.ts`（TTL + 惰性清扫）；`gateway/api-gateway/index.ts#invalidateCache` |
 | 路由钉扎（实验） | `gateway/api-gateway/index.ts#applyRouteOverride`；`api-gateway/types.ts#RouteExecutionOverride` |
 | 管理台页面 | `frontend/src/views/admin/{ApiConfig.vue,ModelProvidersPanel.vue,ExecLogs.vue}`（ApiConfig 对应「系统设置」首屏页签）；`frontend/src/api/adminApi.ts` |

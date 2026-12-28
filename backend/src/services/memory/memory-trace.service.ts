@@ -2,7 +2,7 @@
  * 记忆痕迹服务（记忆引擎 M2）
  *
  * 持久化层：memory_traces 表（userId × conceptKey 唯一）承载 ACT-R 幂律衰减模型。
- * - recordExtraction：每次提取/复习/课后评估更新痕迹（extractionCount+1、lastSeenAt、masteryScore）
+ * - recordExtraction：提取/复习/课后评估写入痕迹（masteryScore、lastSeenAt；countExtraction 为 true 时 extractionCount+1）
  * - recordSessionOutcome：endSession 后按知识看板状态确定性回写内化强度（零 LLM）
  * - getDueTraces：惰性检查到期复习点（保留率阈值 / 计划间隔）
  * - getRetentionSnapshot：读取时计算保留率快照
@@ -38,7 +38,7 @@ import {
  * 零 LLM、零 LIKE 扫描：解析是 O(1) 唯一索引点查 + 进程内 LRU（concept-registry.service），
  * 不构成大表聚合查询（Admin 性能批次的 AVG 无索引教训在此路径不存在）。
  *
- * 落库契约（本文件所有写入路径共用；设计：doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4）：
+ * 落库契约（本文件所有写入路径共用；设计：doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4）：
  * - **解析成功 → conceptId 必填**：未命中按设计新建身份（createIfMissing=true，write_time 源），
  *   所以"成功"覆盖命中与新建两种情形；create 直接落，update 只在成功时写入——这既是
  *   「未挂靠 → 锚定」的增量补全通道，也是 alias 归并后把旧锚重指到新 canonical 的唯一通道。

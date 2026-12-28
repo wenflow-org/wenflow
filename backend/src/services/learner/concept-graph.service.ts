@@ -1,7 +1,7 @@
 /**
  * ConceptGraphService —— 概念图（L2）的物化与查询单一入口
  *
- * 设计：doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §4
+ * 设计：doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §4
  *
  * 背景（实测 2026-09-22）：`kcGraph.edges` 一直只躺在 `learning_paths.aiPromptTemplate` 的
  * JSON blob 里，**零读侧消费者**；`concept_edges` 表建了但 0 行。本模块把图从 blob 搬进表，

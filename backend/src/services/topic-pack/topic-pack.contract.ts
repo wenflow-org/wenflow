@@ -6,8 +6,9 @@
  */
 
 /**
- * 专题包导入（整包 JSON）的 HTTP 约定：导出包含最多 12 份正文，可能超过全局 2MB JSON 上限。
- * 路由层在 admin 鉴权链之后按该上限单独解析；bootstrap/http-app 对同一方法+路径跳过通用 2mb 解析器。
+ * 专题包导入（整包 JSON）的 HTTP 约定：导出包含全部资料正文（受单包 TOPIC_PACK_MATERIAL_LIMIT 份容量约束），
+ * 大包可能超过全局 2MB JSON 上限。路由层在 admin 鉴权链之后使用 TOPIC_PACK_IMPORT_BODY_LIMIT 单独解析；
+ * bootstrap/http-app 对同一方法+路径跳过通用 2mb 解析器。
  * 两处共用本契约，避免路径或上限漂移。
  */
 export const TOPIC_PACK_IMPORT_PATH = '/api/admin/topic-packs/import';

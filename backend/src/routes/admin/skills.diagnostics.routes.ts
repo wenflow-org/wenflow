@@ -97,7 +97,7 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
     const timeoutMs = Math.min(180_000, Math.max(10_000, Number(body.timeoutMs) || 180_000));
 
     // 与运行时同源：输出预算取 ACTIVE prompt 声明值（不再硬编码 131072），
-    // 思考字段按模型能力 + 预算分离构造（见 doc/MODEL_GATEWAY_DESIGN.md §4.3/§4.4）。
+    // 思考字段按模型能力 + 预算分离构造（见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.3/§4.4）。
     const declaredMaxTokens = typeof active?.maxTokens === 'number' ? active.maxTokens : undefined;
     const thinkingPolicy = buildThinkingPolicy({
       modelId: route.model,

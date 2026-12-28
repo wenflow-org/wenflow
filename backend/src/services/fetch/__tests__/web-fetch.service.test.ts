@@ -200,6 +200,25 @@ describe('可选优化参数剥离重试（2026-09-26）', () => {
     expect(seen).toEqual([3600, undefined]);
   });
 
+  it('provider 因 perUrlTimeoutMs 抛 UNSUPPORTED → 剥掉该参数重试同一 provider 成功', async () => {
+    const seen: Array<number | undefined> = [];
+    const strict = fakeProvider('tavily', async (request) => {
+      seen.push(request.perUrlTimeoutMs);
+      if (request.perUrlTimeoutMs !== undefined) {
+        throw new FetchError('FETCH_PROVIDER_UNSUPPORTED', 'Tavily 不支持 perUrlTimeoutMs');
+      }
+      return { results: [item('tavily')], errors: [] };
+    });
+
+    const result = await fetchWeb(
+      { urls: ['https://a.com'], perUrlTimeoutMs: 5000 },
+      { providerOrder: ['tavily'], providers: { tavily: strict } }
+    );
+
+    expect(result.provider).toBe('tavily');
+    expect(seen).toEqual([5000, undefined]);
+  });
+
   it('剥离重试仍失败 → 正常降级到下一个 provider', async () => {
     const strict = fakeProvider('tavily', async (request) => {
       if (request.ttl !== undefined) {

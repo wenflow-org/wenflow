@@ -79,7 +79,7 @@ model topic_pack_materials {
   materialId  String            // topic-<packId> 目录下的记录 id
   sourceKind  String            // upload | local_dir | mcp
   displayName String
-  sourceRef   String?           // 本地相对路径 / MCP tool 引用
+  sourceRef   String?           // 本地目录 realpath 绝对路径 / MCP 工具寻址串（serverId:toolName 或已配置工具 id）
   contentHash String?           // sha256:...，三态 diff 的幂等键
   ordinal     Int      @default(0)
   createdAt   DateTime @default(now())
@@ -155,7 +155,7 @@ model topic_pack_validation_runs {
 
 - 复用现有 `McpGateway`：选 server + tool + 参数模板，同步时取回文本。
 - `extractMcpText` 兼容常见返回形状；`splitMcpDocument` 按 Markdown 标题切分为独立资料快照。
-- `sourceRef` 记录 `server/tool` 引用，便于回溯；工具失败进 `failed[]`，已成功部分照常入库。
+- `sourceRef` 记录工具寻址串（如 `serverId:toolName` 或已配置工具 id），便于回溯；工具失败进 `failed[]`，已成功部分照常入库。
 - **不做实时检索**，理由见 §2.1。
 
 ### 5.4 生命周期
@@ -287,9 +287,7 @@ model topic_pack_validation_runs {
 
 ### 7.4 僵尸运行对账
 
-后台任务随进程死亡而中断，DB 行会永远停在 `running`。启动时
-`failInterruptedValidationRuns()` 把 `running` 且超过 30 分钟未完成的行置为 `failed`，
-`error` 写「进程中断」，不阻断启动（`bootstrap/schedulers.ts`）。
+后台任务随进程死亡而中断，DB 行会永远停在 `running`。`failInterruptedValidationRuns()` 以当前进程存活集合 `liveValidationRunIds` 为准：启动时全量、某方向验课起跑前单包（传 `packId`），把不在存活集合中的 `running` 行立即置为 `failed`，不比较 `startedAt`、没有 30 分钟阈值；`error` 写「验课中途停止（服务重启或任务异常退出），请重新验课」，不阻断启动（`bootstrap/schedulers.ts`）。
 
 ---
 
@@ -391,8 +389,8 @@ node --env-file=backend/.env backend/scripts/topic-pack-acceptance.mjs --all --d
 | 门 | 指标 | 通过线 |
 |---|---|---|
 | G1 边界 | `summary.canaryHits` | 0 |
-| G2 路径 | `summary.pathReady` | ≥ 画像数的一半 |
-| G3 覆盖 | `summary.personasWithRefs` | ≥ 1 |
+| G2 路径 | `summary.pathReady` | 全部所选画像均为 `path_ready`（`results.length > 0 && pathReady === results.length`） |
+| G3 覆盖 | `path_ready` 画像的包内真实引用 | 每个 `path_ready` 画像均 `referencedMaterials > 0`，且最低 `referencedMaterials/materialCount` ≥ 0.6 |
 | G4 成本 | `totalUsd` | 已知（不能是 `null`，除非确实未配单价） |
 
 G3 的「引用」只统计**落在包内资料上**的 `materialRefs`；逐字校验由既有引用闸门保证，
@@ -459,7 +457,7 @@ S3 是边界硬约束的主场景：排除项「竞赛题」「高级职称内�
 | `views/learner/__tests__/v2goal-conversation.topic-ref.test.ts` | 页面无任何专题界面、三个回访入口照常显示、URL 引用先于 `?seed=` 同步 |
 | `services/topic-pack/__tests__/topic-pack-learner-entry.test.ts` | 三级引用的优先级、显式 id 与链接都校验口令、缺/错口令回落、未配默认专题不触 DB、读数接口带默认 slug |
 | `services/learning/__tests__/goal-conversation.topic-material-base.test.ts` | 回复回传 `[]` 不冲掉包内底座、个人资料在前、验课通道口径不变、普通会话零变化 |
-| `services/learning/__tests__/goal-conversation.learner-materials.test.ts` | 合并纯函数：去重保序、个人资料不被挤掉、截到 12 份 |
+| `services/learning/__tests__/goal-conversation.learner-materials.test.ts` | 合并纯函数：去重保序、个人资料不被挤掉、截到 100 份 |
 | `routes/__tests__/goal-conversation.routes.contract.test.ts` | `/start` 把解析出的专题 id 下传、解析不出不带专题、非法形态按未提供 |
 
 ---
@@ -485,10 +483,10 @@ S3 是边界硬约束的主场景：排除项「竞赛题」「高级职称内�
 | 三源同步 | `backend/src/services/topic-pack/topic-pack-sync.service.ts` |
 | 导入导出 | `backend/src/services/topic-pack/topic-pack-transfer.service.ts` |
 | 正交验课 | `backend/src/services/topic-pack/topic-pack-validation.service.ts`、`topic-pack-validation-scenario.service.ts` |
-| 文档级 RAG / 阶段共享解析 | `backend/src/services/materials/material-doc-retrieval.service.ts`、`services/learning/generation/stage-materials-resolver.ts` |
+| 文档级 RAG / 阶段共享解析 | `backend/src/services/materials/material-doc-retrieval.service.ts`、`backend/src/services/materials/stage-materials-resolver.ts` |
 | 后台路由 | `backend/src/routes/admin/topic-packs.ts`（含 `POST /:id/reindex`） |
 | 公开入口 | `backend/src/routes/topic-packs.routes.ts` |
-| Goal 注入 | `backend/src/services/learning/goal-conversation.service.ts` / `.internals.ts` / `.queries.ts` |
+| Goal 注入 | `backend/src/services/learning/goal-conversation.service.ts` / `goal-conversation.internals.ts` / `goal-conversation.queries.ts` |
 | Path 挂载/投影 | `backend/src/coordinators/path.coordinator.materials.ts`、`services/materials/material-prompt-projection.ts` |
 | Teaching 边界与按需检索 | `backend/src/services/ai-teaching/teaching-context-materials.ts`、`teaching-turn-engine.invocation.ts` |
 | 提示词 | `prompts/core/goal-conversation.yaml`、`prompts/core/path-planning.yaml`、`prompts/core/path-task-design.yaml`、`prompts/core/teaching-turn.yaml` |

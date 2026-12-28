@@ -1,5 +1,5 @@
 /**
- * 模型配置总览（只读聚合，见 doc/MODEL_GATEWAY_DESIGN.md §4.1 / §4.2 / §4.5）。
+ * 模型配置总览（只读聚合，见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.1 / §4.2 / §4.5）。
  *
  * 定位：**读模型统一**——把散落在「代码能力注册表 + platform_api_configs 别名覆盖 +
  * 部署冷却」的生效状态汇聚成一个只读视图，供管理端"看清"（P2⑤ 方案 B）。

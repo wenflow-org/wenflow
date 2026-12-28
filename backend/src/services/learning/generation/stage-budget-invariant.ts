@@ -22,7 +22,7 @@ export interface StageBudgetInvariantInput {
   stages: StageBudgetInvariantStage[];
   /** 容量对表：学习者可用时间（分钟）。给出且路径总量超出时记 capacity_overload。 */
   capacityMinutes?: number | null;
-  /** 总量超出容量的容忍比（默认 1.05，与 stage-enrichment 口径一致） */
+  /** 总量超出容量的容忍比（默认 1.05；与 stage-enrichment 的 1.25 阶段分钟补课预算不是同一口径） */
   capacityTolerance?: number;
 }
 

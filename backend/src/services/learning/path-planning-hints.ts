@@ -123,10 +123,6 @@ export function derivePlanningHints(
   const capacity = resolveCapacity({ timeDimensions, timePerSession, timeBudget });
 
   const HARD_MILESTONE_CAP = 8;
-  // 口径（2026-10-29 收口）：**targetMilestones 存在时是强制值**（prompt 规则 46 与
-  // path-planning validator 同口径）；区间是 target 缺失时的边界，用于防压小/防撑大。
-  //   为什么仍保留区间：keyStages / 学时信号都缺失时没有可信的精确数，只能给边界让 LLM 定；
-  //   一旦有 target，就按 target 精确校验，避免「prompt 写强制、validator 按区间放行」的双源。
   // 2026-11-24 契约收窄：阶段区间只由**内容颗粒度**决定，不再由时间节奏（pace）给上界。
   // 有 scope 标签时用标签区间；无标签时给自然范围 [3,6]，硬顶 8。截止日只裁内容范围，不压阶段数。
   let milestoneRange: [number, number] = scopeConfig

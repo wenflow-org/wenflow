@@ -524,9 +524,3 @@ export function composeWelcome(opening: TeachingOpening): string {
     .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
     .join('\n\n');
 }
-
-/**
- * 确定性开场兜底：generateOpening（LLM）失败/无有效结构时使用，
- * 保证开课链路在模型不可用时仍可用（此前直接抛错导致开课整体不可用）。
- * 结构对齐 TeachingOpening 契约（message/question/quickReplies/mode）。
- */

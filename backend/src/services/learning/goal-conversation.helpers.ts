@@ -53,7 +53,7 @@ export function mergeTopicScopeIntoCollectedData(
  * 输入不是数组时返回 undefined（调用方未声明）；是数组时恒返回数组（可能为空 = 显式不挂载）。
  *
  * `limit` 缺省为 GOAL_MATERIAL_ATTACH_LIMIT（3）；专题包链路传
- * GOAL_TOPIC_MATERIAL_ATTACH_LIMIT（12）。
+ * GOAL_TOPIC_MATERIAL_ATTACH_LIMIT（100）。
  */
 export function sanitizeMaterialIdsInput(
   raw: unknown,

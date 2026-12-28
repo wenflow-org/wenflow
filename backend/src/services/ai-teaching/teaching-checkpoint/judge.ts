@@ -24,7 +24,8 @@ import {
  * 被原样保留；其中一轮学生第二次作答已经把「同一把尺子、概率拉满的特例」说清，老师给的是
  * 「这块还差半步——『同一个问题』这半你说对了」，代码在前面硬加了一句「这题还没对。」。
  * 另两轮是反方向：关键词全命中的简答被判对，老师写出了具体错因，整段被换成「对，这道答对了。」。
- * 选择题的选项集合比对没有这个问题；简答的关键词裁决只有经模型复核确认后才拿来改写老师的口吻。
+ * 选择题的选项集合比对没有这个问题。当前仅 judgedBy='code' 的裁决会被视为可信；简答改用
+ * model-rubric 后返回的 judgedBy 不是 'code'，因此这里的简答回复改写在现行链路中不会生效。
  */
 export function isCheckpointVerdictTrustedForReplyGate(
   checkpoint: Pick<TeachingCheckpoint, 'type'> | null | undefined,
@@ -113,7 +114,8 @@ function normalizeIdSet(ids: unknown): Set<string> {
  *
  * 边界（诚实标注，不假装独立）：
  * - 没有答案键 → 返回 `null`，调用方退回旧的模型派生判定，并在证据里标 `judgedBy='model-reference'`；
- * - 简答按"要点是否出现"保守判定：宁可**漏判通过**，不误判通过（避免鼓励背关键词）；
+ * - 简答已停用字面要点匹配（2026-12-07）：本函数只返回 `keywordMatchDisabled=true` 的结构占位，
+ *   真正裁决交给 `resolveCheckpointJudgement` 的 rubric 模型复核；复核缺席时退回 model-reference；
  * - 这仍是**弱独立**：题目与答案键都由 LLM 产出，独立的是"评判学习者"这一步。
  */
 export function judgeCheckpointAnswer(
@@ -188,8 +190,8 @@ const SHORT_ANSWER_RUBRIC_JUDGE_SYSTEM_PROMPT = [
  *   该回合判分缺席、退化成 model-reference 弱证据；
  * - 同一请求 mt=800 时 reasoning 609 + 正文 79，判分正常。
  *
- * 这与 `tools/experiments/eval-field-direction.ts` 里「300 token 被 reasoning 吃光」是同一个坑，
- * 那边也是把预算抬到 1200。这里对齐。预算是上限不是开销：不思考的模型仍只花几十 token。
+ * 这与早期离线实验里「300 token 被 reasoning 吃光」（后来把预算抬到 1200）是同一个坑；
+ * 这里对齐。预算是上限不是开销：不思考的模型仍只花几十 token。
  */
 const RUBRIC_JUDGE_MAX_TOKENS = 1200;
 
@@ -381,8 +383,8 @@ export async function judgeShortAnswerByDecisionModel(
  * - 选择题：correctOption 确定性比对（不变，仍是独立传感器）；
  * - 简答：统一走**主对话模型单任务调用**（`judgeShortAnswerByRubricModel`，temperature 0，
  *   喂「本课材料/板书 + 题干 + 考察焦点 + 学生作答」，没有 teaching-turn 的多任务注意力稀释）：
- *   - 词面全命中时，复核判负一票否决，复核通过或异常回退时保留 code 正裁决；
- *   - 词面未全命中时，同义改写不再误杀；复核失败保守回退 code 负裁决。
+ *   - 简答字面要点匹配已停用（2026-12-07）：code 裁决只是 `keywordMatchDisabled` 占位，
+ *     模型复核成功即采用 model-rubric；复核缺席则退回 model-reference（不拿占位 passed=false 当答错）。
  *
  * 2026-12-07 撤出决策模型的原因（真人测试定案）：27B 级决策模型适合轻量路由/分档/意图分流，
  * 不适合扛学科事实与逻辑推理的终局判分。实测它把「答全了因果、只是没顺带说延伸结论」判成
@@ -433,10 +435,11 @@ export async function resolveCheckpointJudgement(
  * 为什么要有：裁判只拿题干+作答等于**盲判**。简答题常以本课既定口径为前提（「按刚锁的那套判断」
  * 「对着板上两栏说」），盲判只能退回通用教材口径，于是同一道题老师认为对、裁判判错。
  *
- * 取的都是**学员本来就看得见**的三类内容，且都做了长度上限：
- * - `board`：describeBoardForTeacher 的产物（板面口径逐字），复用老师看到的同一份描述，避免两套说法；
- * - `material`：本课材料（taskMaterial，来自 pathBackgroundContext / 会话上下文）；
- * - `lessonFocus`：契约里的核心 KC 名（本课到底在教哪几点）。
+ * 上下文构成（均做了长度上限）：
+ * - `board`：describeBoardForTeacher 的产物（学员可见板书），复用老师看到的同一份描述；
+ * - `material`：本课材料（taskMaterial / taskDescription / acceptanceCriteria / 教学指引，来自会话上下文）；
+ * - `lessonFocus`：契约里的核心 KC 名（本课到底在教哪几点）；
+ * - `criteria`：truthCard 验收判据（来自 taskIntent.kcCriteria），**只给裁判、不给学员**。
  * 不取系统指标、答案键、其它学员数据。
  */
 export function buildJudgeContext(teachingState: Record<string, unknown> | null | undefined): JudgeContext | null {
@@ -444,7 +447,6 @@ export function buildJudgeContext(teachingState: Record<string, unknown> | null 
   const artifacts = parseSessionArtifacts(teachingState) as Record<string, unknown>;
   const ctx: JudgeContext = {};
   try {
-    // 延迟 import 避免模块循环（board-state 依赖 teaching-checkpoint 的同层工具）
     const board = artifacts.board as Parameters<typeof describeBoardForTeacher>[0] | undefined;
     if (board?.figure) {
       const described = describeBoardForTeacher(board);

@@ -87,8 +87,9 @@ export function shouldEmitCheckpoint(
  * 已切进 intervention（allowCheckpoint=false），1 分钟后又被强制换题重测同一 KC：
  * 2 道题 / 4 次作答全部落在同一个概念上，体感就是「每两轮挨一道审讯」。
  *
- * 口径：最近一次**代码判错**的检查点之后，至少要有 2 轮辅导（3 条教师回复：判错反馈 +
- * 两轮教学）才允许再次强制出题；把「先辅导、再验证」写进代码，而不是只靠提示词。
+ * 口径：最近一次**判定未通过**的检查点（code / model-rubric / model-reference 的失败行均算）之后，
+ * 至少累计 3 条 assistant 消息（判错反馈 + 两轮教学）才允许再次强制出题；把「先辅导、再验证」写进代码，
+ * 而不是只靠提示词。
  * 正常出题闸门不受影响（understanding<0.7 时本来就不出题）。
  */
 export const CHECKPOINT_RETRY_COOLDOWN_ASSISTANT_TURNS = 3;

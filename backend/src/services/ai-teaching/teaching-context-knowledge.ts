@@ -137,7 +137,7 @@ function linkedKcIdsOf(link: unknown): unknown[] {
 
 function parsePathPromptTemplateCore(path: TeachingPathLike | null | undefined): CognitiveCoreSection | null {
   const promptTemplate = parsePathPromptTemplate(path?.aiPromptTemplate);
-  // #9 退役：统一读 cognitiveCore（旧数据需先跑 scripts/migrate-cognitive-core.ts 迁移）
+  // #9 退役：统一读 cognitiveCore（旧数据迁移脚本已退役）
   return promptTemplate?.cognitiveCore || null;
 }
 

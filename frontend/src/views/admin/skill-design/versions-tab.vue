@@ -107,7 +107,7 @@
                   <td colspan="7"><MkLoading inline text="变体加载中…" /></td>
                 </tr>
                 <tr v-else-if="!variantBaseline && !variantArms.length">
-                  <td colspan="7"><span class="mk-na">该 skill 暂无线上生效版本，先在协议页签发布一次</span></td>
+                  <td colspan="7"><span class="mk-na">该 skill 暂无线上生效版本，先在「指令与字段」页签发布一次</span></td>
                 </tr>
               </tbody>
             </table>

@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-27",
-  "note": "skills ↔ services 跨层 import 计数冻结表（按方向区分 runtime / typeOnly）；只许下降，新增方向或计数上涨失败。--update 仅允许收缩。",
+  "generatedAt": "2026-12-28",
+  "note": "skills ↔ services 跨层依赖目标模块冻结表（按方向 × runtime/typeOnly 去重：同一目标模块只计 1 次，源文件拆分不推高计数）；只许下降，新增方向或目标模块上涨失败。--update 仅允许收缩。",
   "directions": {
     "services -> skills": {
-      "runtime": 77,
-      "typeOnly": 33
+      "runtime": 20,
+      "typeOnly": 10
     },
     "skills -> services": {
-      "runtime": 52,
-      "typeOnly": 13
+      "runtime": 35,
+      "typeOnly": 12
     }
   }
 }

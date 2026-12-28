@@ -34,7 +34,8 @@ export const parseRateLimitEnvValue = (value: string | undefined, fallback: numb
 };
 
 /**
- * 授课消息用户级限流（每消息触发 1-2 次 LLM 调用，按 userId 键控，未登录按 IP 兜底）
+ * 授课消息用户级限流器（每消息触发 1-2 次 LLM 调用，按 userId 键控，未登录按 IP 兜底）。
+ * 当前未挂载到路由：`/api/ai-teaching/sessions/:sessionId/messages` 目前仅受全局 API 写限流保护。
  */
 export const teachingMessagesUserLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
@@ -47,8 +48,8 @@ export const teachingMessagesUserLimiter = rateLimit({
 
 /**
  * 学习者单条消息的应用级上限（#224）。
- * 口径与前端输入框一致：frontend/src/views/learner/V2LearningPage.vue 的编辑器与编辑态
- * textarea 均为 maxlength=800、计数显示 "x / 800"。前端拦的是产品层，这里拦 API 层，
+ * 口径与前端输入框一致：frontend/src/views/learner/learning/LearningComposer.vue 与
+ * LearningMessageList.vue（编辑态 textarea）均为 maxlength=800、计数显示 "x / 800"。前端拦的是产品层，这里拦 API 层，
  * 防止绕过前端直接打接口把整段文本送进模型并落库（每条消息会触发 1-2 次 LLM 调用）。
  * 注意这是业务上限，不是传输层上限（bootstrap/http-app.ts 的 express.json({ limit: '2mb' })）。
  */

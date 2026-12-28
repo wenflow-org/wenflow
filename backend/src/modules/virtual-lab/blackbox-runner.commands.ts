@@ -471,7 +471,6 @@ export function isReconciliationPendingCommandImpl(this: unknown, command: Virtu
       && safeJsonParse<{ code?: string }>(command.errorJson, {}).code === 'BLACKBOX_RECONCILIATION_PENDING'
   }
 
-  /** 可恢复失败命令：errorJson 带 retryable=true（LLM/Provider 瞬时失败，平台副作用未发生），同 key 可续跑 */
   /**
    * 命令回执丢失 → 会话不可恢复：落终态 abandoned（不重放平台副作用），并写 refereeTrace + 日志留痕。
    * 只改变会话生命周期，不让任何被中断的命令"看起来成功了"。
@@ -551,6 +550,7 @@ export async function selfHealCrashStaleCommandImpl(this: unknown, sessionId: st
     })
   }
 
+  /** 可恢复失败命令：errorJson 带 retryable=true（LLM/Provider 瞬时失败，平台副作用未发生），同 key 可续跑 */
 export function isRetryableFailedCommandImpl(this: unknown, command: VirtualExperimentCommandRow): boolean {
     if (command?.status !== 'failed') return false
     return safeJsonParse<{ retryable?: unknown }>(command.errorJson, {}).retryable === true

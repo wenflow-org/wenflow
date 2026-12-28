@@ -591,7 +591,7 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: unknown) {
           ? { intentType }
           : {}),
         // 技能性质 / 平台可判定性：定帧层早已把它们写在 learnerProfile 内
-        // （path.coordinator.ts:403-430 生产、path-planning-hints.ts:1443-1459 透传），但本投影是
+        // （coordinators/path.coordinator.ts 的 buildNormalizedInputV1 生产、path-planning-hints 的定帧投影透传），但本投影是
         // 逐字段白名单重建，与 schoolAnchor 同型地被静默裁掉 ⇒ path-planning 载荷里一次都不出现。
         // 无值时不出键（与定帧层同口径：判不出就按通用口径处理）。
         ...(skillNature
@@ -685,7 +685,7 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: unknown) {
         : {}),
       // 校内锚（教材册次/考试范围/学校进度）：core 规则 37/47 明确以 normalizedInput.schoolAnchor 为依据
       // （阶段目标点明教材册次与单元、考试范围全集核对）。定帧层早已产出该键
-      // （path-planning-hints.buildFramedNormalizedInput:1036），但本投影是逐字段白名单重建，
+      // （path-planning-hints 的 buildFramedNormalizedInput），但本投影是逐字段白名单重建，
       // 白名单里没有它 ⇒ 决策层静默拿不到（阶段设计层能拿到，2026-10-17 实测）。
       // 无锚时不出现该键，冷启动行为不变。
       ...(schoolAnchor

@@ -83,8 +83,13 @@ export class DurableOutboxWorker {
     if (!Number.isInteger(concurrency) || concurrency < 1) {
       throw new Error(`outbox worker concurrency 必须是正整数，收到 ${concurrency}`);
     }
-    if (concurrency > 1 && options.includeEventTypes) {
-      const ordered = [...options.includeEventTypes].filter((type) => ORDERED_EVENT_TYPES.has(type));
+    if (concurrency > 1) {
+      // 必须按「实际会拾取的事件集合」校验，不能只看 includeEventTypes：
+      // exclude-only / 不过滤的泳道同样会拾取 ORDERED_EVENT_TYPES。
+      const excluded = options.excludeEventTypes;
+      const ordered = options.includeEventTypes
+        ? [...options.includeEventTypes].filter((type) => ORDERED_EVENT_TYPES.has(type))
+        : [...ORDERED_EVENT_TYPES].filter((type) => !excluded?.has(type as DurableEventType));
       if (ordered.length > 0) {
         // 并发泳道不实现「同用户只放行队首」：有序事件必须留在串行主泳道。
         throw new Error(`outbox worker 并发泳道不得承载有序事件类型：${ordered.join(', ')}`);

@@ -547,6 +547,7 @@ import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
 import AdminStatusBadge from '@/components/admin/AdminStatusBadge.vue'
 import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import { useEscape } from './useEscape'
+import { detailPathOf } from './admin-shell/detailPaths'
 import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
@@ -1007,7 +1008,6 @@ function failureLabel(action: string): string {
   return /\/api\//.test(path) || path.startsWith('/') ? RAW_ACTION_FALLBACK : action
 }
 
-
 /** KPI「失败记录」卡：一键进入/退出失败域。若当前正按某动作下钻，先回到「全部失败」。 */
 function toggleFailureOnly() {
   if (failedOnly.value && !failedAction.value) {
@@ -1127,7 +1127,7 @@ function emptyAction() {
   if (isFiltered.value) clearFilters()
 }
 
-/** 目标对象可点：用户 / 会话走二级页深链（AdminConsole 的 ?view=&id= 契约），其余类型保持纯文本 */
+/** 目标对象可点：用户 / 会话走二级页深链（AdminShell + router/adminRoutes 的路径契约），其余类型保持纯文本 */
 function targetLinkOf(log: AuditLogRow): string {
   const t = String(log.targetType || '').toLowerCase()
   return t === 'user' || t === 'session' ? t : ''
@@ -1138,7 +1138,7 @@ function openTarget(log: AuditLogRow) {
   if (!t || !id) return
   const view = t === 'user' ? 'user' : 'session-real'
   const scene = t === 'user' ? 'people' : 'teaching-sessions'
-  void router.push({ path: `/admin/${scene}`, query: { view, id } })
+  void router.push(detailPathOf(scene, view, id))
 }
 /** 登录失败/锁定行：按该用户名重查 */
 function searchUsername(username: string) {

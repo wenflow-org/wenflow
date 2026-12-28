@@ -235,7 +235,7 @@ export function deriveBoardFigure(
     Object.assign(rawSpec, topLevel);
   }
   const kind = String(deReviewed.kind ?? '');
-  // typed knowledge-canvas（board.md D1）：spec 里带合法 knowledge-canvas/v1（或 kind 本身即 knowledge-canvas）
+  // typed knowledge-canvas（D1）：spec 里带合法 knowledge-canvas/v1（或 kind 本身即 knowledge-canvas）
   // → summary/facts 全部由 deriveBoardFacts 派生，不读模型自写的 visualSummary / interactive。
   // typed spec 无效 → 忽略它、按普通板处理（语义层坏 = fail-open，不发明 facts）。
   const typedCanvas = readTypedKnowledgeCanvas(kind, rawSpec);

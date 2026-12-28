@@ -1,7 +1,7 @@
 /**
  * 思考字段构造策略（能力驱动 + 预算分离）。
  *
- * 设计依据：doc/MODEL_GATEWAY_DESIGN.md §4.4
+ * 设计依据：doc/architecture/MODEL_GATEWAY_DESIGN.md §4.4
  * - 只有模型能力声明 `supportsThinking` 才发 `thinking`
  * - `reasoning_effort` 按逐模型声明的挡位放行：注册表里 `reasoningEfforts` 写的是哪个词，
  *   发出去的就是哪个词（平台不翻译、不改写、不按自己的词表卡）。上游各家强度词表并不一致

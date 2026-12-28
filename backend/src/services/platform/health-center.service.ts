@@ -148,7 +148,7 @@ export interface HealthCenterDbAdapter {
   node_config_changes: {
     create: (args: { data: Record<string, unknown> }) => Promise<unknown>;
   };
-  /** 运行时 prompt 漂移遥测（主库 prompt_call_logs）；缺省时 runtime 项标记不可用 */
+  /** 运行时 prompt 漂移遥测（遥测库 prompt_call_logs；未配置 TELEMETRY_DATABASE_URL 时遥测客户端复用主库）；缺省时 runtime 项标记不可用 */
   prompt_call_logs?: {
     findMany: (args?: MainPrisma.prompt_call_logsFindManyArgs) => Promise<Array<{ agentId: string; createdAt?: Date | string | null }>>;
   };
@@ -832,7 +832,8 @@ export interface HealthCenterFixDeps {
 }
 
 /**
- * 组装健康中心 DB 适配器：系统库三表 + 主库 prompt_call_logs（运行时 promptDrift 遥测）。
+ * 组装健康中心 DB 适配器：系统库表 + 遥测库 prompt_call_logs（运行时 promptDrift 遥测；
+ * 未配置 TELEMETRY_DATABASE_URL 时 telemetryPrisma 复用主库）。
  * 由 service 层持有 DB 客户端，routes 层只消费适配器，避免越层直连。
  */
 export function createHealthCenterDbAdapter(): HealthCenterDbAdapter {

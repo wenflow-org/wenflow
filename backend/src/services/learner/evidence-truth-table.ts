@@ -4,7 +4,7 @@
  * READ-ONLY projection over `learner_evidence` rows whose evidenceType is 'transfer:evidence'.
  * It never reads `lessonReport`, never calls an LLM and never writes to the ledger.
  *
- * Rules (aligned with plan/evidence-state.md §1.1/§4, and the user's semantic-boundary red line):
+ * Rules (aligned with the project's evidence-state semantics and the user's semantic-boundary red line):
  * - Every semantic field (level / independence / correct / wrongConcept) is taken verbatim from the
  *   persisted judge output; code only evaluates enums / booleans / numeric thresholds / timestamps /
  *   session ids. No keyword/literal-similarity/default semantic values are invented here.
@@ -232,7 +232,7 @@ export interface DeriveEvidenceTruthTableInput {
   scope: TruthTableScope;
   now?: Date | string | number;
   ignoredRetentionProbeRows?: number;
-  /** Optional future signal (judge failure marker). Absent => no evidence-unavailable claim is invented. */
+  /** Optional extra signal (judge failure marker). When this input is absent, no claim is invented from it; a row payload with evidenceUnavailable=true can still add the KC (see deriveEvidenceTruthTable). */
   evidenceUnavailableKcIds?: string[];
 }
 

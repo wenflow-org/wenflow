@@ -3,7 +3,7 @@
  *
  * 一份逻辑两份消费：
  * - 门禁：`npm run prompts:fields-sync:check`（已并入 prompts:check:all 链）
- * - 状态机：fields-synced 档复用 analyzeCoreFieldsSync 纯函数（缺项红、孤儿/类型不阻断）
+ * - 状态机：fields-synced 档复用 analyzeCoreFieldsSync 纯函数（缺项红、类型不一致红；仅孤儿 warn 不阻断）
  *
  * 比较规则（§2.3）：
  * - 只扫编排文件 `agentId === 'skill:<id>'` 的产出行（stage-agent/编排层 agent 的行天然不在范围）
@@ -283,7 +283,7 @@ export interface CoreFieldsSyncSkillReport {
   missing: FieldsSyncMissingItem[];
   /** core 字段未出现在任何产出路由行首段（warn，不阻断） */
   orphan: FieldsSyncOrphanItem[];
-  /** 顶层直配字段的 core type ↔ 编排 valueType 不一致（warn，不阻断） */
+  /** 顶层直配字段的 core type ↔ 编排 valueType 不一致（error 级，阻断 fields-synced / exit 1） */
   typeMismatch: FieldsSyncTypeMismatchItem[];
 }
 

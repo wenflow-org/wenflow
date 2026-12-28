@@ -96,7 +96,7 @@ export class AutopilotTerminalError extends Error {
   }
 }
 
-/** 自动驾驶并发上限已满：拒绝新启动（前端展示「并发已满，请先暂停/等待」） */
+/** 历史遗留的并发满拒绝错误：现行实现不再抛出（启动请求会进入 FIFO 队列，见 autopilot.service）；保留定义仅作兼容/审计痕迹 */
 export class AutopilotQueueFullError extends Error {
   readonly code = 'AUTOPILOT_QUEUE_FULL'
   readonly statusCode = 409

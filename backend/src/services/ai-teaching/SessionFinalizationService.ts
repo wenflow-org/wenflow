@@ -195,10 +195,9 @@ export type { WarmupReviewItem } from './warmup-writeback';
 export class SessionFinalizationService {
   async finalize(input: FinalizeSessionInput) {
     const session = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
-    // 2026-12-18（用户口径，真实课堂走查）：契约 met 只做报告，不再作为完成结算的硬门。
-    // 证据是否“够”属于语义判断；用代码再判一次会让 close 后缺一个 KC 的课永远无法下课
-    // （dialogue 无题卡/终检，尤其没有补救路径）。complete_task 只由学员显式确认触发；
-    // lessonReport.met / reasons 仍原样保留在报告里。结构性的待答检查点仍由 evaluateSessionClosable 把守。
+    // 口径：回合内契约 met 只写入报告、不拦对话收束；但 complete_task 结算仍由下方
+    // evaluateLessonContractGate 做硬门校验（未达标抛 409 LESSON_CONTRACT_NOT_MET）。
+    // 结构性的待答检查点仍由 evaluateSessionClosable 把守。
     // 完成声明不能由客户端自己填 reason=learner-abandoned 绕过收束门：
     // 只有非 complete_task 的结束通道才看客户端 endReason；任务完成走 task-completed 的既有结算语义。
     // （第一性原理：结束方式由 action 表达，不由 request body 的字符串决定义务是否存在。）

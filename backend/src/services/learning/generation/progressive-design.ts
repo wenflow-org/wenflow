@@ -6,8 +6,8 @@
  * 先修缺口、上一阶段 wrapup 里仍未掌握的点），让「上一阶段学得怎么样」
  * 机制化进入「下一阶段怎么设计」。
  *
- * 灰度：`PROGRESSIVE_STAGE_DESIGN=1|true` 开启；默认关——关闭时全部生成链路
- * 与改造前逐一等价（eager 全量设计）。
+ * 开关：默认开启（未设置 env 即开启）；显式 `PROGRESSIVE_STAGE_DESIGN=0|false` 时回到
+ * 一次性全量设计（eager，与改造前逐一等价）。
  *
  * 复用地基：append-only 子集设计（只设计空白阶段、不删既有任务）+ per-stage
  * kc 合并契约（kc-annotation.mergeKcStageAnnotation，v2 顶层与 v1 同形，读侧零改）。
@@ -408,7 +408,7 @@ export async function triggerNextStageDesign(
   };
   try {
     // 幂等键 = 路径 × 目标阶段：同一 stage 的在途/成功任务只设计一次。
-    // 终态 failed 的旧行不会锁死重试（enqueueBackgroundJob 对 failed 幂等键会新建重试行）。
+    // 终态 failed 的旧行不会锁死重试（enqueueBackgroundJob 会把 failed 行原位复活并重置 attempts）。
     await enqueueBackgroundJob({
       jobType: 'learning.path.stage-design-next',
       dedupeKey: `learning.path.stage-design-next:${pathId}:${nextMilestoneId}`,

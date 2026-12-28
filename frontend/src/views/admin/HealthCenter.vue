@@ -6,7 +6,6 @@
          之前的 12px 灰字混在按钮队列里，既破坏等高也读不成读数。 -->
     <MkPageHead title="健康中心" :sub="refreshNote" :hint="refreshNoteTitle" />
 
-
     <!-- 运行时降级的原始来源（source/category × 次数）默认不进列表：
          列表只留人话摘要，开发排查时再点开这张抽屉逐字核对。 -->
     <AdminDetailDrawer
@@ -251,6 +250,7 @@ import { errMsg, liveRefreshSeq, timeAgo } from './live'
 import { appTimeZoneLabel, formatAppDateTime } from './appClock'
 import { askConfirm } from './useConfirm'
 import { useSafePolling } from '@/composables/useSafePolling'
+import { detailPathOf } from './admin-shell/detailPaths'
 import { isLive } from './store'
 import {
   adminHealthCenterApi,
@@ -795,11 +795,11 @@ function extractSkillId(id: HealthCenterItemId): string | null {
 }
 /** Skill 详情深链（2026-10-24）：目标改到可见场景 /admin/skills 的二级页。
     原目标是隐藏场景 skill-workbench，且 ?skill= 无人消费——点进去既定位不到技能，
-    也没有侧栏高亮/面包屑。能定位到具体 skill 时落「协议」页签（发布/哈希相关）。 */
+    也没有侧栏高亮/面包屑。能定位到具体 skill 时落「指令与字段」页签（内部键 protocol）。 */
 function workbenchPath(id: HealthCenterItemId): string {
   const skillId = extractSkillId(id)
   return skillId
-    ? `/admin/skills?view=skill&id=${encodeURIComponent(skillId)}&skdTab=protocol`
+    ? `${detailPathOf('skills', 'skill', skillId)}?skdTab=protocol`
     : '/admin/skills'
 }
 function goDrift(kind: keyof HealthDriftSummary) {

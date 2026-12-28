@@ -217,7 +217,7 @@ router.post('/sessions/:sessionId/blackbox-observe', validateBody(blackboxComman
 // （2026-09-27 拍板裁判独立面，见 routes/admin/session-audits.ts；VL 路由不再暴露评审入口）
 
 /**
- * 全自动模式：以「最终目标（Path 全部任务完成）」为唯一终点的无人值守运行。
+ * 全自动模式：默认以「最终目标（Path 全部任务完成）」为终点（target=final）；可传 target=stage 只推进当前阶段。
  * 后台异步执行（脱离 HTTP 连接），可随时 stop。
  * POST /api/admin/virtual-learners/sessions/:sessionId/autopilot/start
  * POST /api/admin/virtual-learners/sessions/:sessionId/autopilot/stop

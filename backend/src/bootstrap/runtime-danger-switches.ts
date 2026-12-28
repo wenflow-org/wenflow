@@ -14,7 +14,7 @@
  * 判据只认显式开启：`=1` / `=true`。留空、`=0`、`=false` 一律视为关闭。
  *
  * 明确排除（容易被误列进来）：
- * - `PROMPT_OVERRIDE` / `USE_COMPILED_PROMPT`：只在 `src/scripts/**` 读取，服务进程无消费者。
+ * - `PROMPT_OVERRIDE` / `USE_COMPILED_PROMPT`：当前 `backend/src` 已无读取点（历史脚本开关），服务进程无消费者。
  * - `MATERIAL_FIT_GATE_FORCE` / `MATERIAL_QUALITY_GATE_FORCE`：只在测试运行时生效
  *   （`if (inTestRuntime && ... !== '1') return false`），生产设了也没有任何效果。
  */
@@ -75,8 +75,8 @@ export const GUARD_WEAKENING_SWITCHES: readonly DangerSwitch[] = [
  */
 export const BEHAVIOR_SWITCHES: readonly DangerSwitch[] = [
   { name: 'TEACHING_PRECHECK_DECISION', risk: '课堂前检改用决策模型（旧开关：1=on / 0=off，未设走 MODE）' },
-  { name: 'TEACHING_PRECHECK_MODE', risk: '课堂前检模式：shadow（默认，只判定不注入）/ on（注入 controls.precheck）/ off' },
-  { name: 'TEACHING_PRECHECK_MAX_ATTEMPTS', risk: '课堂前检单轮判定尝试次数（默认 shadow 2 / on 1）；提高会增加决策模型调用量' },
+  { name: 'TEACHING_PRECHECK_MODE', risk: '课堂前检模式：默认 on（决策模型接入即生效并注入 controls.precheck）/ shadow（不注入 prompt，但显式声明的意图门仍生效）/ observe（纯观测）/ off' },
+  { name: 'TEACHING_PRECHECK_MAX_ATTEMPTS', risk: '课堂前检单轮判定尝试次数（所有模式默认 2）；提高会增加决策模型调用量' },
   { name: 'TEACHING_PRECHECK_RETRY_BACKOFF_MS', risk: '课堂前检重试退避基数（默认 600ms，按尝试次数线性放大）' },
   { name: 'TEACHING_ARGUMENT_TASK_DECISION', risk: '论证判别改用决策模型' },
   { name: 'RESPONSE_TRIAGE_DECISION', risk: '响应分诊改用决策模型' },

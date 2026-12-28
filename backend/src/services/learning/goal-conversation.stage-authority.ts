@@ -11,8 +11,8 @@
  * floor 0.95 把 confidence 抬到 ≥0.95，降级形同虚设。
  *
  * 本模块只提供两个纯函数：读 stage 只认权威值；降级时三处一起改写。
- * confidence 的归一规则属产品口径，尚未拍板，此处不处理（见 skills/goal-conversation
- * STAGE_MINIMUMS 的 TODO）。
+ * confidence 的归一规则属产品口径；2026-12-09（core v22）起 confidence 已由平台按 stage 档位派生
+ *（见 skills/goal-conversation 的 GOAL_STAGE_CONFIDENCE_BANDS / deriveStageConfidence），不再由模型输出，此处不处理。
  */
 
 type GoalStateRecord = Record<string, unknown>;

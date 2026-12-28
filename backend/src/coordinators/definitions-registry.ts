@@ -1,13 +1,13 @@
 /**
  * 统一定义注册表（定义层单一代码源）
  *
- * 取代已废弃的 scripts/sync-runtime-definitions.ts（表镜像方案）：
+ * 取代已废弃并已删除的 scripts/sync-runtime-definitions.ts（表镜像方案）：
  * admin API 直接从此处 import 实时编译，天然与代码一致，无镜像漂移。
  *
  * 三层定义权威：
- * - Agent 层：services/agent-manifest.service.ts（运行时唯一真理源）
+ * - Agent 层：core/agent-manifest.ts（运行时唯一真理源）
  * - 编排层：coordinators 目录的 definition 文件（本文件 ORCHESTRATOR_RUNTIME_DEFINITIONS）
- * - Skill 层：prompts/core 的 core.yaml + skills 目录的 definition 文件（本文件 SKILL_RUNTIME_DEFINITIONS）
+ * - Skill 层：skills 目录的 definition 文件（本文件 SKILL_RUNTIME_DEFINITIONS）
  */
 import { pathAgentRuntimeDefinition } from '../skills/path-planning/definition';
 import { goalConversationRuntimeDefinition } from '../skills/goal-conversation/definition';

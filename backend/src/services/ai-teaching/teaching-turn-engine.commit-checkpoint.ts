@@ -155,9 +155,9 @@ export function applyCheckpointLifecycle(ctx: TeachingTurnPreparedCommitState): 
       && !completionReady
       && !endIntent.isEndIntent
       && !!checkpointCandidate
-      // 出题时机**只有一个权威**：编排层的 controls.emitCheckpoint（由 shouldEmitCheckpoint 按
-      // 单焦点收口条件算出，teaching-turn-shared.ts 注入本轮模型输入）。为 false 时本轮**任何**
-      // checkpoint 都不落库——引擎不再自带节奏旁路，作废回合也不例外。
+      // 新出题的时机**只有一个权威**：编排层的 controls.emitCheckpoint（由 shouldEmitCheckpoint 按
+      // 单焦点收口条件算出，teaching-turn-shared.ts 注入本轮模型输入）。为 false 时本轮不新落
+      // checkpoint（旧非阶段协议课堂的“答错就地换题面”路径见上方，属于既有 pending 的就地替换，不是新出题）。
       && turnInput.controls?.emitCheckpoint === true
       // 待答票：本轮若已有待答检查点（作废被撤销前它就在），不得再落新题。
       && !previousTeachingState.pendingCheckpoint;

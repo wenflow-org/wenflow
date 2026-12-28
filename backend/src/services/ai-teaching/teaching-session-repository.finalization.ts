@@ -22,7 +22,7 @@ import { recordSessionEvent } from './session-events.service';
  * （实测 BUSY 卡住 10+ 分钟）。改为「短租期 + 心跳续租」：在途回合由
  * TeachingOperationLeaseGuard 每 30s 续一次，最长孤儿窗口从 30 分钟降到 2 分钟。
  *
- * #106：TTL/续租值的权威在 virtual-lab/lease-protocol.ts（本模块只转出，不再自定义字面量）。
+ * #106：TTL/续租值的权威在 core/lease-protocol.ts（本模块只转出，不再自定义字面量）。
  */
 export {
   TEACHING_OPERATION_LEASE_MS,

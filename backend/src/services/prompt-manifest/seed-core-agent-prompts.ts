@@ -326,7 +326,7 @@ async function createPromptSeedRecord(
       systemPrompt: seed.systemPrompt,
       temperature: seed.temperature,
       maxTokens: seed.maxTokens,
-      // 提示词工件不承载模型绑定（模型只来自路由层；见 doc/MODEL_GATEWAY_DESIGN.md §4.9）
+      // 提示词工件不承载模型绑定（模型只来自路由层；见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.9）
       model: null,
       status: 'ACTIVE',
       createdBy,
@@ -387,7 +387,7 @@ export function matchesSeedConfig(activePrompt: {
   model: string | null;
   metadata?: string | null;
 }, seed: CoreAgentPromptSeed, _defaultModel?: string): boolean {
-  // `model` 不参与比较：提示词工件已不承载模型绑定（见 doc/MODEL_GATEWAY_DESIGN.md §4.9），
+  // `model` 不参与比较：提示词工件已不承载模型绑定（见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.9），
   // 历史行上的 model 副本不应触发/阻止重新 seed。
   return normalizePromptText(activePrompt.systemPrompt) === normalizePromptText(seed.systemPrompt)
     && Number(activePrompt.temperature ?? seed.temperature) === Number(seed.temperature)
@@ -516,7 +516,7 @@ async function syncCoreAgentPrompts(prisma: PrismaClient): Promise<{
           systemPrompt: seed.systemPrompt,
           temperature: seed.temperature,
           maxTokens: seed.maxTokens,
-          // 提示词工件不承载模型绑定（模型只来自路由层；见 doc/MODEL_GATEWAY_DESIGN.md §4.9）
+          // 提示词工件不承载模型绑定（模型只来自路由层；见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.9）
           model: null,
           status: 'ACTIVE',
           createdBy: 'system-sync',

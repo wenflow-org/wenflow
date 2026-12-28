@@ -35,7 +35,7 @@ export function isProviderRetryable(errorMsg: string): boolean {
     || e.includes('does not contain valid json') || e.includes('response does not contain');
 }
 
-// #106：租约/DB_BUSY 判定单源化到 virtual-lab/lease-protocol，保留原导出名供既有调用方使用
+// #106：租约/DB_BUSY 判定单源化到 core/lease-protocol，保留原导出名供既有调用方使用
 export { isPrismaErrorCode, isLeaseDatabaseBusyError } from '../../../core/lease-protocol';
 
 export function sanitizeVisibleDialogue(text: string): string {
@@ -141,7 +141,7 @@ const TRANSIENT_UPSTREAM_MESSAGE_RE = /retry budget exhausted|upstream_5\d\d|\b5
  *   - `TEACHING_SESSION_STALE`：上一回合其实已经提交、只是「教师回合已提交」与「虚拟侧状态写回」
  *     之间被中断 → 旧 revision 过期（现读 revision 重试一次即可继续）；
  *   - `TEACHING_SESSION_BUSY`：崩溃进程遗留的操作租约还没到期（`TEACHING_OPERATION_LEASE_MS`
- *     = 2 分钟，`virtual-lab/lease-protocol.ts`）→ 等租约自动释放后可续跑。
+ *     = 2 分钟，`core/lease-protocol.ts`）→ 等租约自动释放后可续跑。
  *
  * 两个码都必须归类为**可续跑**（非终局）：否则一次重启就让整节课 `failed`，只能人工
  * `restart-learning`（与 `simulation.execution.ts` 的 #46 收束兜底同口径）。
@@ -396,16 +396,6 @@ export function parseProfileData(profileRecord: VirtualLearnerProfileRow): Virtu
 }
 
 /**
- * 负荷「行为描述」（散文）的唯一解析入口（2026-09-21）。
- *
- * 字段分工：
- * - `overloadReaction`（散文）= 信息一多/步骤太密时的**可观察表现** → 模拟器表现层（本文件的注入与注意力惩罚）
- * - `cognitiveLoadTolerance`（枚举 low|normal|high）= **等级** → 机器判定（path-planning-hints 的资源收紧）
- *
- * 兼容老数据：2026-09-21 之前 `cognitiveLoadTolerance` 里写的是散文（且由 overloadReaction 兜底复制），
- * 那种数据仍然当行为描述用；枚举值不算行为描述。
- */
-/**
  * 负荷画像（结构化字段）的层级容错解析（2026-09-23，I-13）。
  *
  * 内置 preset 把 `availableTime` / `cognitiveLoadTolerance` 放在 profile **顶层**；
@@ -628,6 +618,16 @@ export function mergeScenarioBudgetIntoTimeDimensions(
   };
 }
 
+/**
+ * 负荷「行为描述」（散文）的唯一解析入口（2026-09-21）。
+ *
+ * 字段分工：
+ * - `overloadReaction`（散文）= 信息一多/步骤太密时的**可观察表现** → 模拟器表现层（本文件的注入与注意力惩罚）
+ * - `cognitiveLoadTolerance`（枚举 low|normal|high）= **等级** → 机器判定（path-planning-hints 的资源收紧）
+ *
+ * 兼容老数据：2026-09-21 之前 `cognitiveLoadTolerance` 里写的是散文（且由 overloadReaction 兜底复制），
+ * 那种数据仍然当行为描述用；枚举值不算行为描述。
+ */
 export function resolveOverloadBehaviorText(
   profile: { overloadReaction?: unknown; cognitiveLoadTolerance?: unknown } | null | undefined
 ): string {

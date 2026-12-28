@@ -325,7 +325,7 @@ export function checkDeclaredInputDelivery(
  * SANDBOX_EXTRA_KEYS）。与 validateSandboxPath 同源，但落到确定性文件面，CI 无需 DB。
  *
  * agent 简名（goal/path/teaching/profile/simulation）与 canonical（`*-agent`）都被接受；键以
- * 段为单位精确比对，并允许父/子段关系（如 `snapshot` 命中已登记的 `snapshot.dynamicState`）。
+ * 段为单位精确比对（`sandboxKeyMatches` 为 declared === registered，不支持父/子段匹配）。
  */
 const SANDBOX_PROJECTION_SOURCE = 'agent-contract-view:SANDBOX_EXTRA_KEYS';
 

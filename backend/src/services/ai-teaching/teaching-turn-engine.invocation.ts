@@ -1,11 +1,7 @@
 /**
- * 教学回合引擎（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
- *
- * 职责：开场生成（generateOpening：模式决策 + LLM + 确定性兜底 + 超时护栏）与
- * 学生消息处理主回路（processStudentMessage：输入围栏 → 教学回合 LLM → 阶段推进 →
- * 检查点出题/判分挂载 → 知识增量与暖场合并 → 状态与事件落库）。
- * 两函数不触及 orchestrator 实例状态（纯数据进出 + 仓储/服务协作），按普通函数迁出；
- * facade 保留同名委托，行为与拆分前逐一等价。
+ * 教学回合引擎 · 阶段 3（invokeTeachingSkill）：
+ * 装配教学回合输入并调用 teaching-turn（含学生链接/补充材料围栏与同轮复调），
+ * 产出原始模型输出、运行时信封与补充材料同步结果。
  */
 import { logger } from '../../utils/logger';
 import { executeSkill } from '../../skills';

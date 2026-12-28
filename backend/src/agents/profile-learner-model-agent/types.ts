@@ -598,8 +598,8 @@ export interface LearnerReplanProjection {
  * 个性化配置（**只保留真正被消费的互动参数**）。
  *
  * 2026-11-09 画像链路核查：原接口还有 `contentStyle` / `pacing` / `pathAdjustment` 三段，
- * 全仓没有任何读取方（`generateConfig` 的唯一调用点是 LearnerSnapshotService，它只取
- * `interaction`），而且其中的绝对阈值（lf>5 / lf>4）与快照的 ACWR 相对判据不同源。
+ * 全仓没有任何读取方（`generateConfig` 的调用点是 LearnerSnapshotService 与
+ * profile-learner-model-agent 的 getPersonalization，只取 `interaction`），而且其中的绝对阈值（lf>5 / lf>4）与快照的 ACWR 相对判据不同源。
  * 与其保留「算了没人用、还可能被误读成已生效」的字段，不如从契约里删掉；
  * 将来若要接入，应以 `dynamicState` 的同一口径为输入，而不是重新造一套阈值。
  */

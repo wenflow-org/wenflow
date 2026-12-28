@@ -3,16 +3,11 @@ import { assembleTurnContext, resolveTurnPhaseAndContract } from './teaching-tur
 import { invokeTeachingSkill } from './teaching-turn-engine.invocation';
 import { evaluateTurnPostSkill } from './teaching-turn-engine.evaluation';
 /**
- * 教学回合引擎（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
- *
- * 职责：开场生成（generateOpening：模式决策 + LLM + 确定性兜底 + 超时护栏）与
- * 学生消息处理主回路（processStudentMessage：输入围栏 → 教学回合 LLM → 阶段推进 →
- * 检查点出题/判分挂载 → 知识增量与暖场合并 → 状态与事件落库）。
- * 两函数不触及 orchestrator 实例状态（纯数据进出 + 仓储/服务协作），按普通函数迁出；
- * facade 保留同名委托，行为与拆分前逐一等价。
+ * 教学回合引擎：学生消息处理主回路（processStudentMessage）的入口编排与租约生命周期。
+ * 开场生成（generateOpening）已迁至 teaching-turn-preparation，并在本文件 re-export。
  *
  * Phase 3.2.2：主回路按阶段拆到独立模块（context/invocation/evaluation/commit），
- * 本文件只保留入口编排与租约生命周期，阶段内的数据流经强类型回合上下文显式传递。
+ * 阶段内的数据流经强类型回合上下文显式传递。
  */
 import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
 import { teachingSessionRepository } from './TeachingSessionRepository';

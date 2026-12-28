@@ -160,8 +160,7 @@ function downrankDominantAutoMaterial(selected: MaterialRecord[]): MaterialRecor
  * 选资料。返回的 selected 已按「片段命中 → bigram 相关性 → 新→旧」排好；omitted 保留其余资料，
  * 供调用方记账/提示「资料库还有 N 份未进入本次路径」。
  * strategy 沿用 bigram 口径：片段命中（hasPhraseHit）只是排序加权，不改变 relevance/recent 判定，
- * 也不作为过滤依据——2026-10-21 离线对比实证（doc/local/RESOURCE-LIBRARY-OPT-2026-10-20/
- * INJECTION-GATE-COMPARISON.md），拿片段闸门过滤注入会误杀「学科相关但措辞无 4 字重叠」的
+ * 也不作为过滤依据——2026-10-21 离线对比实证，拿片段闸门过滤注入会误杀「学科相关但措辞无 4 字重叠」的
  * 真引用资料（9/15），故只做排序信号。
  */
 export function selectMaterials(options: MaterialSelectionOptions): MaterialSelection {
@@ -207,8 +206,7 @@ export function selectMaterials(options: MaterialSelectionOptions): MaterialSele
 }
 
 /* ================= 决策模型排序增强（selectMaterialsRanked） =================
- * 2026-10-21 离线评测（doc/local/RESOURCE-LIBRARY-OPT-2026-10-20/
- * EMBEDDING-DECISION-EVAL.md）：决策模型以 noul 问法对「(目标, 资料)」
+ * 2026-10-21 离线评测：决策模型以 noul 问法对「(目标, 资料)」
  * 排序 AUC 0.908（词面/向量排序远不及）。这里作为词面排序之上的可选增强，
  * 不替代 selectMaterials 的确定性语义（strategy 仍记录词面口径）。
  * 2026-12-01 换供应商：模型由当前决策 provider 决定（默认 StartLux），

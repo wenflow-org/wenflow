@@ -60,7 +60,7 @@
             </td>
             <td>
               <div class="mk-actions">
-                <button type="button" class="mk-link" :aria-label="`协议 / 发布：${item.skillId}`" @click.stop="openDesign(item.skillId)">协议 / 发布 →</button>
+                <button type="button" class="mk-link" :aria-label="`指令与字段 / 发布：${item.skillId}`" @click.stop="openDesign(item.skillId)">指令与字段 / 发布 →</button>
               </div>
             </td>
           </tr>

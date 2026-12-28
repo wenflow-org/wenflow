@@ -68,18 +68,20 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.1 硬门禁与非阻塞审计
 
-质量门禁拆分为两层，避免非运行时检查卡死功能迭代：
+质量门禁拆分为两层（2026-12-28 修订：棘轮/文档/工具已随 `check:guards` 提回阻断层，仅重型 prompts 审计保持非阻断）：
 
 - **硬门禁（CI 阻断）**：
   - `npm run check:static`：密钥扫描、Prisma 校验与干净迁移重放、前后端 typecheck、`llm:calls:check`、ESLint、`storage:access:check`。
   - `npm run check:contracts`：精简版 `prompts:check:all`（7 项运行时安全校验）、`prompts:core:check`、`prompts:runtime-contract:check`、`capability:check`、`gates:catalog:check`。
   - `npm run check:arch`：`boundaries:check`、`telemetry:boundary:check`、`schema:sync:check`、`preset:invariants`。
-- **非阻塞审计（按需运行 / CI advisory job）**：
+  - `npm run check:guards`：`audit:ratchets`、`audit:docs`、`audit:tools`。
+- **守卫细项（已随 `check:guards` 阻断；仍可单项运行）**：
   - `npm run audit:ratchets`：分层、域耦合、Skill 耦合、路由输入/错误包络、前端文件体积、`dev:entrypoints:check`。
   - `npm run audit:docs`：`check-doc-dead-links.mjs`、`docs:format:check`、`pipeline:map:check`。
-  - `npm run audit:prompts`：重型基线与快照审计（`check-handoff:strict`、`snapshots:check`、`data-source:check`、`reachability:check`、`threshold-coupling:check`、`strict-activation:check`、`core-schema:check`、`lineage:check`）。
   - `npm run audit:tools`：`typecheck:backend:tools`、`constants:check`、`prompts:self-intro:check`。
-  - `npm run audit:advisory`：一键执行上述全部非阻塞审计。
+- **非阻塞审计（仅重型 prompts；CI advisory job `continue-on-error`）**：
+  - `npm run audit:prompts`：重型基线与快照审计（`check-handoff:strict`、`snapshots:check`、`data-source:check`、`reachability:check`、`threshold-coupling:check`、`strict-activation:check`、`core-schema:check`、`lineage:check`）。
+  - `npm run audit:advisory`：一键执行上述全部四组审计（本地/按需；除 `audit:prompts` 外已同时属于硬门禁）。
 
 ### 3.2 运维与数据维护（`backend/tools/ops/` & 数据库）
 
@@ -153,21 +155,24 @@ node scripts/<名字>.mjs [参数]
 | `npm run ci:status [-- --branch=develop --runs=5 --logs]` | CI 状态回看 |
 | `npm run health:fresh [-- --keep]` | 全新部署健康自检（空库三库迁移 → 冷启动 → 健康中心全绿） |
 | `npm run security:scan:current` / `:history` | 密钥扫描 |
-| `npm run check:static` / `check:contracts` / `check:arch` | 三组 CI 硬门禁 |
-| `npm run audit:advisory`（含 `audit:ratchets` / `audit:docs` / `audit:prompts` / `audit:tools`） | 非阻塞审计汇总 |
-| `npm run check:quality` / `check:test` / `check:build` / `check` | 与 CI 三个 job 一一对应 |
+| `npm run check:static` / `check:contracts` / `check:arch` / `check:guards` | 四组 CI 硬门禁 |
+| `npm run audit:advisory`（含 `audit:ratchets` / `audit:docs` / `audit:prompts` / `audit:tools`） | 四组审计汇总；除重型 `audit:prompts` 外均已由 `check:guards` 阻断 |
+| `npm run check:quality` / `check:test` / `check:build` / `check` | 本地三段检查（quality / test / build）；CI 另含 `advisory-audit`（仅重型 prompts 审计）、`fresh-deploy-health`、`test-integration`、backend 3 分片、`test-frontend`、`coverage-merge` 等 job，`npm run check` 不等于全部 CI |
 | `npm --prefix backend run test:coverage:sharded` | 本地后端覆盖率（默认 3 分片） |
 | `npm --prefix backend run test:integration` / `test:llm` | 门控测试：真实 DB / 真实模型 |
 | `npm --prefix backend run test:live` / `test:live:plan` | 真实上游 LLM 契约烟测 |
 | `npm --prefix backend run test:e2e:live` / `test:e2e:long` | 真实 HTTP 幂等 / 长课收束 E2E（需先启动后端） |
-| `npm run prompts:check` / `prompts:audit:advisory`（在 `backend/`） | 提示词运行时安全门禁 / 重型基线审计 |
+| `npm run prompts:check` | 提示词运行时安全门禁（根脚本 → backend 的 `prompts:check:all`，7 项） |
+| `npm --prefix backend run prompts:audit:advisory` | 重型基线与快照审计（8 项） |
 | `npm run prompts:core:check` / `prompts:runtime-contract:check` | core hash / 运行时契约 |
-| `npm run prompts:sync` / `prompts:bootstrap` / `prompts:backfill-core` | 提示词入库（core.yaml → 内存编译 → DB） |
-| `npm run prompts:snapshots` / `prompts:self-intro` | 重生成快照 / 自述手册 |
-| `npm run pipeline:map` / `pipeline:map:check` | 全管线索引 + 提示词汇编：生成 / 漂移校验 |
-| `npm run boundaries:check` | 路由层 DB 边界 |
-| `npm run verify:kv-prefix-cache` | KV 前缀缓存验证 |
-| `npm run search:check` / `fetch:check` / `embedding:check` / `mcp:check` | 外挂能力冒烟 |
+| `npm --prefix backend run prompts:sync` / `prompts:bootstrap` / `prompts:backfill-core` | 提示词入库（core.yaml → 内存编译 → DB） |
+| `npm --prefix backend run prompts:snapshots` / `prompts:self-intro` | 重生成快照 / 自述手册 |
+| `npm --prefix backend run pipeline:map` / `pipeline:map:check` | 全管线索引 + 提示词汇编：生成 / 漂移校验 |
+| `npm --prefix backend run boundaries:check` | 路由层 DB 边界 |
+| `npm --prefix backend run verify:kv-prefix-cache` | KV 前缀缓存验证 |
+| `npm --prefix backend run search:check` / `fetch:check` / `embedding:check` / `mcp:check` | 外挂能力冒烟 |
+
+> 表中未写 `--prefix backend` 的命令在仓库根执行；`prompts:*` / `pipeline:*` 等后端命令在根目录用 `npm --prefix backend run ...`，先 `cd backend` 则可省略前缀。
 
 ---
 

@@ -79,7 +79,7 @@ export const SKILL_MODEL_SEED: SkillModelSeedEntry[] = [
   { skillId: 'path-task-design',                   model: '', thinkingMode: 'disabled' },
   /**
    * 资料预处理两节点（2026-12-07）：只做 JSON 抽取/语义摘要，不参与对话与教学判断。
-   * 绑定逻辑别名 `light`（由模型层展开为具体部署，见 gateway/model-alias.ts），
+   * 绑定逻辑别名 `light`（由模型层展开为具体部署，见 gateway/api-gateway/model-alias.ts），
    * 不写死模型 id——换供应商/换模型只改 llm-providers.json 的别名成员即可。
    */
   { skillId: 'path-material-brief',              model: 'light', thinkingMode: 'disabled' },

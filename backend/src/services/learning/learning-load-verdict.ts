@@ -23,7 +23,7 @@ export const LOAD_VERDICT_THRESHOLDS = {
   fatigueHighAcwr: 1.5,
   /** acwr ≥ 此值 → 中疲劳 */
   fatigueMediumAcwr: 1.15,
-  /** form ≤ 此值 → 也判高疲劳（疲劳明显超过适应基座，即"欠账"；捕捉 lf 大、ktl 小的爬升/失衡态） */
+  /** 历史兼容阈值：当前高疲劳只看 ACWR（classifyLoad 不读取本值）；保留在阈值表中但无消费方。 */
   fatigueHighFormBelow: -1.5,
   /** acwr ≤ 此值 → 恢复良好（有余力） */
   recoveredAcwr: 0.85,

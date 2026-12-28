@@ -10,7 +10,7 @@
  *
  * 持久化（2026-10-08 止血挖掘模式②）：事件落 dev.db `degradation_events`（惰性建表、
  * fire-and-forget、失败静默退化为日志+进程内计数）——进程内 Map 只作即热快照，
- * 历史回看走 DB（audit-degradation-rate.ts --db）。
+ * 历史回看走 DB（`readDegradationEvents` 读 `degradation_events`，供 health-center / DNR 等消费）。
  *
  * 注意：本文件由 Track A 维护；Track B 只读引用，不要在本文件里加 Track B 的领域逻辑。
  */

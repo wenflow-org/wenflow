@@ -930,8 +930,8 @@ export async function generateLearningPath(data: GeneratePathData) {
     };
   }
 
-  // #248：把正在生成的 pathId 注入请求上下文再跑 core。api-gateway 的调用日志只从
-  // context.pathId 取 metadata.pathId（gateway/api-gateway/executor.ts:1059），而
+  // #248：把正在生成的 pathId 注入请求上下文再跑 core。api-gateway 的调用日志从
+  // context.pathId 写入 metadata.pathId（gateway/api-gateway/attempt-telemetry.ts），而
   // POST /paths/generate 在占位路径创建前就进了 withPathContext(req)（pathId 为空）——
   // 结果是同一次生成里 path-agent 阶段流水带 pathId、path-planning/path-reviewer 的
   // 网关行却是 null，path: 折叠组无法按 pathId 关联到模型名（#248 的写侧缺口）。

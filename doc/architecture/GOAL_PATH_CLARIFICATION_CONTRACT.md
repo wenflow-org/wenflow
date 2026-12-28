@@ -210,7 +210,6 @@ open ──► probe ──► propose ──► confirm
 |---|---|---|
 | `core.question` | 没把主题收窄成具体问题/张力 | blocking |
 | `baseline.evidence` | 没有任何先验基线证据 | blocking |
-| `baseline.unknown` | 基线仍有未决项，且 `unknowns` 里没有 first-station/stopping 项 | blocking |
 | `stopping.statement` | 没有停机条件 | blocking |
 | `unknowns.first-station` / `unknowns.stopping` | 存在会改变第一站/停机条件的未决项 | blocking |
 | `unknowns.scope` | 只影响范围的未决项 | advisory |
@@ -220,13 +219,13 @@ open ──► probe ──► propose ──► confirm
 
 | 闸 | 时机 | 拦什么 | 入口函数 |
 |---|---|---|---|
-| **提案门控** | 模型已给出提案（或 `nextAction = propose` / stage 为 proposing、ready） | 只拦 `stopping.statement`、`baseline.unknown`、`unknowns.first-station`、`unknowns.stopping`；`core.question` 与 `baseline.evidence` 降为 advisory | `canProposeClarification` / `decideClarificationGate` |
-| **确认边界** | 用户点确认或打字确认、即将绑定路径之前 | 严格口径：`core.question`、`baseline.evidence`、`stopping.statement` 齐全，且无 first-station/stopping 级未知；`baseline.unknown` 豁免 | `decideClarificationConfirmationGate` |
+| **提案门控** | 模型已给出提案（或 `nextAction = propose` / stage 为 proposing、ready） | 只拦 `stopping.statement`、`unknowns.first-station`、`unknowns.stopping`；`core.question` 与 `baseline.evidence` 降为 advisory | `canProposeClarification` / `decideClarificationGate` |
+| **确认边界** | 用户点确认或打字确认、即将绑定路径之前 | 严格口径：`core.question`、`baseline.evidence`、`stopping.statement` 齐全，且无 first-station/stopping 级未知；`baseline.unknown` 已不构成缺口（2026-12-07 移除） | `decideClarificationConfirmationGate` |
 | **Path 入口** | 生成路径之前 | 与确认边界同一严格口径；不满足直接抛 `CLARIFICATION_REQUIRED`（422，带 gaps），不做任何落库 | `assertClarificationReadyForPath` |
 
 提案门控放宽两项的原因：20 例实测里，把 `core.question` / `baseline.evidence` 当硬门会让已经拿到可用方案的学习者被反复要求补字段，直至离场——这正是要避免的「填表式入口」。路径需要可追溯的问题与基线，所以在确认边界和 Path 入口仍按严格口径要求。
 
-`baseline.unknown` 的规则用于堵住绕过口：防止模型把「会改变第一站」的未知仅写入 `baseline.unknown` 而绕过 `unknowns` 检查，从而直接提案。因此它非空即视为未闭合；propose 回合里会影响第一站的写进 `unknowns`，已答清的移到 `known`，不打算问的写进 `assumptions`。已镜像进 `unknowns` 的项不重复拦，避免逼模型为了过门删掉真实的基线记录。
+`baseline.unknown` 自 2026-12-07 起不再参与任何门控：条目原样保留给 Path 当起点输入，不再按问句式词表反复要求模型改写。propose 回合里会影响第一站的写进 `unknowns`，已答清的移到 `known`，不打算问的写进 `assumptions`。
 
 ### 5.3 拦截时怎么改写
 
@@ -242,8 +241,8 @@ open ──► probe ──► propose ──► confirm
 `triageGoalResponse` 在存在契约时只按**请求属性**派生去向，不读身份标签：
 
 - `platformJudgment = not_judgeable` → referral（一律不排路径）；
-- `blockingNeed ≠ none` → 情绪支持或转介；
-- `scope = instance` **且** `kind = do` **且** 没有任何基线证据 → 一次性直答（不排课）；
+- `blockingNeed = referral` → 转介；`blockingNeed = emotional` 仅在没有任何 standing 停机条件时 → 情绪支持，否则仍按学习路径处理（`combination`，不阻断）；
+- `stopping.scope = instance` 让路由落到 `one_off`；只有同时 `kind = do` 且没有任何 `baseline.known` 时，才判一次性直答（`answer_then_hook`，不排课）；
 - 其余 → 学习路径（停机条件缺失时置信度降低，但仍可生成，由提案门控负责拦）。
 
 判断对象是「这个请求有没有可验收的证据、是不是一次性、是不是主要需要情绪/转介」，不是「用户是谁」。

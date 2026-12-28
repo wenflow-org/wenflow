@@ -3,8 +3,8 @@
  *
  * 设计口径：卡=数据，结构化导入即用，不经过任何 prompt 编译链。2026-10-29 用户拍板修正：
  * 卡库不是账号，只是档案——导入一张卡 = 一份档案 + 故事池（userId 为空），随卡资料落在
- * 卡归属键目录 `card-<profileId>`；只有派生（cloneCardsToLearners）才建虚拟账号。
- * 预置卡（presetKey 非空）与派生实例仍保留账号。
+ * 卡归属键目录 `card-<profileId>`；普通导入不建虚拟账号。派生实例（cloneCardsToLearners）与
+ * 预置卡（presetKey 非空）仍保留账号。
  * 校验规则源自 2026-10-01 实测教训：来源诚实性（假来源 authored 事故）、预算自洽
  * （18 张虚高）、followUps 数量、同源重复预警（563 张里 60 张重复）。
  * 语义级去重（同场景改写）不在校验器内做——由 LLM 判读流程负责；校验器只做确定性检查。
@@ -360,7 +360,7 @@ export async function getCardWallIndex() {
    users(isVirtualLearner) + virtual_learner_profiles + 随卡资料。 */
 
 /** 运行期累积状态：克隆身份时必须剥掉，否则派生实例带着模板的学习痕迹起跑
-    （recentCompleted 由跑批证据写回档案，见 virtual-lab/learner-memory.ts:653）。 */
+    （recentCompleted 由跑批证据写回档案，见 virtual-lab/learner-memory.ts 的 recentCompleted 写回路径）。 */
 const RUNTIME_PROFILE_KEYS = ['recentCompleted'] as const;
 
 /** 派生单次上限（与批量新建 batch-create 的 20 人同档，超限由路由拒绝而非静默截断） */

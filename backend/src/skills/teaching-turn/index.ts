@@ -112,7 +112,7 @@ export const teachingTurnAgentDefinition: AgentDefinition = {
       pedagogy: { type: 'object' },
       control: { type: 'object' },
       // 可选：老师临场请求的一张教学配图（图 = 一段文字的渲染；见 TeachingTurnOutput.visual）。
-      // 2026-09-27 起扩散生图默认停用（owner 终审，设计文档 §九），该块保留但不再生成图片。
+      // 2026-09-27 起扩散生图默认停用（owner 终审，设计文档 §九）；该块保留，仅 TEACHING_VISUAL_ENABLED=1 时由课堂视觉实验通道生成。
       visual: { type: 'object' },
       // 可选：视觉意图（只写关系，不写绘图 JSON；见 TeachingTurnOutput.visualIntent）
       visualIntent: { type: 'object' }

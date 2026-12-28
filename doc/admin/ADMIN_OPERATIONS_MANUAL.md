@@ -17,7 +17,7 @@
 
 ### 1.2 页面地图（2 置顶 + 5 业务分组）
 
-侧栏导航由 `frontend/src/views/admin/manifest.ts`（`ADMIN_SCENES`）单源定义，统一挂在宿主路由 `/admin/:page?` 下（组件注册见 `AdminConsole.vue`）：
+侧栏导航由 `frontend/src/views/admin/manifest.ts`（`ADMIN_SCENES`）单源定义，统一挂在宿主路由 `/admin/:page?` 下（Vue Router 子路由注册见 `frontend/src/router/adminRoutes.ts`，scene → 组件映射见 `frontend/src/views/admin/admin-shell/scenes.ts`，壳层见 `frontend/src/views/admin/AdminShell.vue`）：
 
 | 分组 | 路由 | 页面名称 | 核心职责 | 组件 |
 |---|---|---|---|---|
@@ -142,14 +142,14 @@
 
 1. 在 `/admin/overview` 观察顶部结论条与教学闭环状态；若成功率下降或教学会话异常，跳转 `/admin/teaching-sessions` 点击「异常」或「缺总结」KPI 卡定位问题会话。
 2. 点击异常会话进入只读座舱，随后跳转 `/admin/execution-logs` 按 `sessionId` 查看完整调用链路与 `errorCategory`（终态缺总结按节点 `teaching-wrapup` + 失败态排查）。
- 3. 若怀疑配置与数据库不同步，打开 `/admin/health-center` 查看两张概要卡（检查异常 / 契约与哈希不一致）：可自动修复项直接执行「修复」（自动备份并记审计日志），手动项点击「查看 →」前往字段流转页同步或前往 Skill 详情「协议」页签发布。
+ 3. 若怀疑配置与数据库不同步，打开 `/admin/health-center` 查看两张概要卡（检查异常 / 契约与哈希不一致）：可自动修复项直接执行「修复」（自动备份并记审计日志），手动项点击「查看 →」前往字段流转页同步或前往 Skill 详情「指令与字段」页签发布。
 4. 若存在后台任务（画像更新、成就发放等）未送达，在健康中心的「事件投递失败」区核对范围后重发。
 
 ### 3.2 SOP-2 模型接入、切换与成本排查
 
 1. 打开 `/admin/system-settings?tab=api`，在对话模型、向量模型或重排模型卡片点击「＋ 添加模型」，配置服务地址、API Key 与调用策略，拉取并勾选要引入的模型。
 2. 在模型行点击「配置」维护能力声明（思考、推理挡位、视觉）、调用限制与单价，点击「测试」验证连通性；通过行内 `⋯` 设为「默认」（对话）或「启用」（向量/重排）。
-3. 如需为单个或多个 Skill 指定独立模型与推理参数，可在 `/admin/skills` 页头使用「批量模型配置」，或进入 Skill 详情的「运行时」页签点击「配置」调整。
+3. 如需为单个或多个 Skill 指定独立模型与推理参数，可在 `/admin/skills` 页头使用「批量模型配置」，或进入 Skill 详情的「运行概览」页签点击「配置」调整。
 4. 成本异常时打开 `/admin/token-cost`，选择 7 / 30 / 90 天窗口，依次核查按 Skill、按用户与按模型排行，结合失败数下钻执行日志，必要时导出 CSV 归档。
 
 ### 3.3 SOP-3 学习者状态与复习积压排查

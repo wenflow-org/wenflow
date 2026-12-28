@@ -253,7 +253,7 @@ export function resolveFigureMaxPerKind(value = process.env.TEACHING_FIGURE_MAX_
 }
 
 /**
- * 图型的证据等级（见 doc/DIAGRAM_PEDAGOGY_RESEARCH.md §五）。
+ * 图型的证据等级（见 doc/pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md §五）。
  *
  * 为什么按等级分配配额：2026-10-22 的 744 张图里，top3（对照/阶梯/归类）占 72.3%，
  * 而其中阶梯与归类没有任何图型级教学实证；数轴/位置线是唯一 A 级。配额不是"少画"，

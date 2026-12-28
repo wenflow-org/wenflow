@@ -421,7 +421,7 @@ export async function executePeerDiscussion(input: PeerDiscussionInput): Promise
           : String(e)
       );
     // 2026-08-11 移除模板话术降级（策略模板在会话中冒充"同伴已回复"）：
-    // 失败显式抛错冒泡，由调用方 AITeachingCoordinator.ts:1498-1519 try/catch 容错跳过。
+    // 失败显式抛错冒泡，由调用方 services/ai-teaching/teaching-turn-engine.evaluation.ts 的伴学评估链路 try/catch 容错跳过。
     logger.error(`[PeerReinforcementSkill] 讨论生成失败：${error.message}`);
     throw error;
   } finally {

@@ -8,14 +8,14 @@
  * （TeachingSessionRepository.commitTurnState），迟到的异步写会与下一回合提交互相覆盖；
  * turn_observations 以 (sessionId, revision) 唯一键只追加，晚到即丢，读侧按 revision 精确取。
  *
- * 并发口径（doc/local/TEACHING-OBSERVER-SPLIT-PLAN-2026-11-30.md §3）：
+ * 并发口径：
  * - 幂等：同 (sessionId, revision) 进程内去重 + 库唯一键兜底（多实例 / 幂等重放）
  * - 不阻塞回合：enqueue 是同步函数，模型调用在后台跑；失败 / 超时只 warn
  * - 收尾前可 flush：finalize 调 flushPendingObservations 等在途观测（有上限，不卡收尾）
  * - 退化回合跳过：resume-continue / 检查点作答 / 空文本 / 与上一条学习者消息相同
  * - 失败预算：同一会话连续失败 3 次后本会话停用（防模型或路由故障时每回合白跑）
  *
- * 本阶段（shadow）：speaker 照旧输出这两个字段，读侧仍读消息 analysis；观测结果只落库对账。
+ * 本阶段（shadow）：speaker 输出仅剩 rsmAttempts（teaching-turn 提示词已不声明 selfAssessmentSignal，selfAssessmentSignal 由本观测器提取）；观测结果只落库对账，不回写教学状态。
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';

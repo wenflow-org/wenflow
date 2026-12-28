@@ -28,14 +28,11 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 /**
- * 教学检查点纯函数域（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
+ * 教学检查点类型与结构收窄工具（类型/纯函数域）。
  *
- * 职责：检查点类型契约（TeachingCheckpoint 及提交载荷/结果）、出题判定（shouldEmitCheckpoint）、
- * 待答读取（getPendingCheckpoint）、历史汇总（summarizeCheckpointHistory）、
- * 客观判分（judgeCheckpointAnswer：选择题 id 集合匹配 + 简答关键词包含）、
- * 结果挂载（checkpointForMessageResult）、状态继承与答案键剥离（服务端答案绝不下发）。
- * 自 AITeachingCoordinator 头部迁出，行为保持不变；AITeachingCoordinator re-export
- * 维持既有 import 路径。
+ * 具体实现已拆分到同目录：lifecycle（出题/待答/历史）、judge（判分/仲裁）、
+ * projection（客户端投影/答案键剥离/状态继承）；本文件只保留类型契约与
+ * asCheckpointHistory / asRecord 等结构收窄工具。
  */
 export interface TeachingCheckpoint {
   id: string;
@@ -159,11 +156,11 @@ export interface CheckpointCodeJudgement {
   keywordMatchDisabled?: boolean;
 }
 
-/** code 负证据仲裁的聚合形状（喂给 KnowledgeStateService.merge 的第 4 参） */
+/** 独立裁决（code / model-rubric）负证据仲裁的聚合形状（喂给 KnowledgeStateService.merge 的第 4 参） */
 export interface CheckpointCodeArbitration {
-  /** 本会话内有 code 裁决失败（检查点归属）的概念名——merge 对其阻断 mastered 晋升 */
+  /** 本会话内有 code/model-rubric 裁决失败（检查点归属）的概念名——merge 对其阻断 mastered 晋升 */
   codeFailedConceptNames: string[];
-  /** 本会话内有 code 裁决记录（无论对错）的概念名——授予处 evidenceSource 标注用 */
+  /** 本会话内有 code/model-rubric 裁决记录（无论对错）的概念名——授予处 evidenceSource 标注用 */
   codeJudgedConceptNames: string[];
 }
 

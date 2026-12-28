@@ -2,8 +2,8 @@
  * path-material-collect 共享类型（资料采集编排器）。
  *
  * 分层：
- * - 编排（index.ts）：确定性 search → 选源 → fetch → 组装 pack（无 LLM）。
- * - 抽取（extractor.ts）：唯一 LLM 环节，从**已抓取正文**抽取带逐字引文的要点。
+ * - 编排（index.ts）：确定性 search → 选源 → fetch → 组装 pack（本身不生成；质量闸门可选调决策模型）。
+ * - 抽取（extractor.ts）：生成式 LLM 抽取环节，从**已抓取正文**抽取带逐字引文的要点。
  *
  * Material Pack = 落盘的「资料包」：status / pack / provenance / coverage / notes。
  * 三条硬规则由类型 + 代码共同保证：

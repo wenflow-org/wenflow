@@ -80,7 +80,7 @@ async function main() {
     if (!r || r.hit == null) return 'n/a';
     // 口径（2026-11-08）：命中率 = hit / promptTokens。
     // 禁用 hit/(hit+miss)——上游常只回 cached_tokens、不回 miss，NULL 当 0 会把分母压塌、
-    // 命中率虚报成 100%（doc/PROMPT_CACHE_OPTIMIZATION.md 明文禁止该形式）。
+    // 命中率虚报成 100%（doc/guides/PROMPT_CACHE_OPTIMIZATION.md 明文禁止该形式）。
     const prompt = r.promptTokens;
     if (!prompt || prompt <= 0) return 'n/a';
     const missPart = r.miss == null ? 'miss 未上报' : `miss=${r.miss}`;

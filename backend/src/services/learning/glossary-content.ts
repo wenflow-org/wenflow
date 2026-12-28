@@ -5,7 +5,7 @@
  * - promptRole 人话：派生自 yaml-vocabulary.PROMPT_ROLE_META（禁止本文件再写一份）
  * - 完成度五档 / 基准三分语义 / 概念词条 / 健康术语 / 文档链接：本文件为后端唯一维护处，
  *   前端 demo 兜底副本见 frontend/src/views/admin/glossaryMeta.ts（标注"仅 demo 兜底"）
- * - 词条人话与文档的互引：DRIFT_EXPLAINED.md §5（漂移通俗解释）、orchestration/_README.md（运营阅读指南）
+ * - 词条人话与文档的互引：prompts/orchestration/_README.md（运营阅读指南）
  */
 
 import { PROMPT_ROLE_META, PROMPT_ROLES } from '../../core/yaml-vocabulary';

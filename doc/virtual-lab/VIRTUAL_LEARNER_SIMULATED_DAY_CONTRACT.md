@@ -55,7 +55,7 @@
 // 语义
 // - 校验 isVirtualLearner + dateSimulation.enabled；否则 409
 // - days 限 1..60；runTasks=true 时一次只能推进 1 天（多天推进使用 runTasks=false 纯记账）
-// - 幂等：同 session 同 dayIndex 重复调用不重复写
+// - 幂等：带 Idempotency-Key 请求头（或请求体 commandId，请求头优先）时，同 session 同键同请求体（days/runTasks）的重复调用回放已完成 receipt，不重复写；未带键的旧调用直通，不按 dayIndex 去重（重复调用会继续推进）
 // - 写：simulationClock.dayIndex++ / simulatedNow=endOfDay(baseDate+dayIndex) / history.push({...})
 // - runTasks=true 时：在模拟时钟上下文内用 baseDate+dayIndex 作为业务时间戳跑当天分配任务（重放）
 ```
@@ -65,18 +65,18 @@
 
 ## 4. 时间注入点（`asOf/now`）
 
-8 处时间读取点统一经环境模拟钟 `simulatedNowOr()` 注入（`backend/src/modules/virtual-lab/services/simulation-clock-context.ts`），无模拟上下文时回落真实时钟，现网行为不变。
+8 处时间读取点统一经 `backend/src/core/clock.ts`（`now()` / `simulatedNowOr()`；部分调用方以 `clockNow` 别名导入 `now`）；`simulatedNowOr()` 优先取注入的模拟钟，无模拟上下文时回落真实时钟，现网行为不变。`backend/src/modules/virtual-lab/services/simulation-clock-context.ts` 仅兼容 re-export。
 
 | # | 位置 | 契约要求 | 实现机制 |
 |---|---|---|---|
-| 1 | `services/learning/goals/goal-schedule.service.ts` · `getTodaySchedule` | `asOf?: Date` | 日窗与进行中会话「已学分钟」均走 `simulatedNowOr()` |
-| 2 | `services/learning/goals/goal-schedule.service.ts` · `planTodaySchedule` | `asOf` + 本地日界 | 台账 date 键走 `dayKeyOf(simulatedNowOr())`；`updatedAt` 等审计列保留墙钟 |
+| 1 | `services/learning/goals/goal-schedule.service.ts` · `getTodaySchedule` | `asOf?: Date` | 日窗与进行中会话「已学分钟」均走 `clockNow()`（`core/clock` 的 `now`） |
+| 2 | `services/learning/goals/goal-schedule.service.ts` · `planTodaySchedule` | `asOf` + 本地日界 | 台账 date 键走 `dayKeyOf(clockNow())`；`updatedAt` 等审计列保留墙钟 |
 | 3 | `services/learning/tasks/task-completion.service.ts` → `tasks/streak.ts` · `advanceStreak` | `asOf` + 日界 | `data.asOf ?? new Date()`；日界用应用时区 `dayKeyOf` / `dayDiffInDays` |
 | 4 | `services/memory/memory-trace.service.ts` · `recordExtraction` / `applyKtEstimate` | `now?: Date` | 写侧走 `simulatedNowOr()`；读侧 `getDueTraces({ now })` 支持显式传参 |
-| 5 | `virtual-lab/learner-memory.ts` · `recordCompletedArtifact` | `now?: Date` | `completedAt: simulatedNowOr()` |
+| 5 | `virtual-lab/learner-memory.ts` · `recordCompletedArtifact` | `now?: Date` | `completedAt: now().toISOString()`（`core/clock`） |
 | 6 | `virtual-lab/learner-memory.ts` · `buildLearnerMemorySnapshot` | `now?` | 经 `getDueTraces` 缺省读取 `simulatedNowOr()` |
 | 7 | `services/ai-teaching/TeachingSessionRepository.ts` · `reserve` | 显式 `startTime` | `startTime: now`（`simulatedNowOr()`），租约同源 |
-| 8 | `services/ai-teaching/teaching-session-lifecycle.ts` · `loadRetrievabilityHints` | `asOf` | `simulatedNowOr()` 计算 FSRS 可提取度 |
+| 8 | `services/ai-teaching/retention-hints.ts` · `loadRetrievabilityHints`（`teaching-session-lifecycle.ts` 仅 re-export） | `asOf` | `clockNow()` 计算 FSRS 可提取度 |
 
 > 只读查询侧（`getCurrentState` / `getPreviousMetrics({pathId,asOf})`、`getAggregatedState({asOf})`、`buildReviewPlan({now})`）均支持按 `asOf` / `now` 读回。
 

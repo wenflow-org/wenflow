@@ -133,7 +133,7 @@ function buildPromotionValidation(
     fail('mapping-invalid-truth-card', `truthCard is structurally invalid: ${[...normalized.errors].slice(0, 6).join('; ')}`);
   }
   const truthCard = normalized.card;
-  // criteria id 身份收口：必须形如 ${kcId}.cN（与 kc-annotation remap 口径一致）。
+  // criteria id 身份收口：必须以 kcId 加点号开头（与 kc-annotation remap 口径一致；此处不校验 .cN 序号形状）。
   const badCriterion = truthCard.criteria.find((c) => !c.id.startsWith(`${kcId}.`));
   if (badCriterion) {
     fail('mapping-criterion-id-mismatch', 'truthCard criteria ids must be prefixed with the KC id');
@@ -238,7 +238,7 @@ function buildPromotionDelta(parsed: ParsedMappingKc, candidateId: string, promo
 }
 
 /**
- * 把 path-kc-mapping 的候选升格输出落到路径级 append-only 版本账本：
+ * 把 path-kc-mapping 的候选升格输出落到路径级版本账本（按版本追加，模板只保留最近 EMERGENT_KC_PROMOTION_KEEP_VERSIONS 版）：
  * CAS 更新 aiPromptTemplate.emergentKcPromotion 并同步写 learner_evidence 审计行。
  */
 export async function promoteMappedCandidateToPath(input: PromoteMappedCandidateInput): Promise<PromoteMappedCandidateResult> {

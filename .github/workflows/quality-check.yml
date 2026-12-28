@@ -57,10 +57,11 @@ jobs:
       - name: Run quality checks
         run: npm run check:quality
 
-  # 非阻断体检（2026-12-27 门禁分层）：棘轮基线 / 文档格式与死链 / 历史实验脚本检查
-  # 保留可观测性，但不阻断 PR 或迫使新功能向旧护栏妥协。
+  # 非阻断重型提示词审计（2026-12-28 门禁分层修订）：
+  # 棘轮/文档/工具三组已随 check:quality 的 check:guards 回到阻断层；
+  # 这里只保留重型 prompts 基线与快照审计，避免为旧快照阻塞功能迭代。
   advisory-audit:
-    name: Advisory audit (ratchets / docs / tools, non-blocking)
+    name: Advisory prompt audit (non-blocking)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -86,8 +87,8 @@ jobs:
       - name: Generate Prisma clients
         run: npm run prisma:generate
         working-directory: backend
-      - name: Run advisory audits
-        run: npm run audit:advisory
+      - name: Run advisory prompt audits
+        run: npm run audit:prompts
 
   # 全新部署门禁（2026-12-13）：本地健康中心绿可能只是历史库攒出来的。
   # 这里从空库迁移 + 冷启动，断言健康中心 0 异常、四向对账 0 缺口、有技能达到 live。

@@ -9,7 +9,8 @@
  *    - observe（只读采样，框架层禁止改写下游值）
  *    - rewrite（确定性文本/结构卫生改写）
  *    - effect（落库/完成后的旁路副作用）
- * 3. 明确每条 Hook 的故障边界（`failMode: 'open' | 'closed'`），兼顾课堂容错与 outbox 重投语义。
+ * 3. 明确 transform / side-effect Hook 的故障边界（`failMode: 'open' | 'closed'`），兼顾课堂容错与 outbox 重投语义；
+ *    动态注册的 observe phase 始终 fail-open（只记录/回调 onError，不上抛）。
  */
 
 export type HookStage = 'skill' | 'goal' | 'path' | 'teaching' | 'wrapup' | 'profile';

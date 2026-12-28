@@ -98,7 +98,7 @@ export interface HealthCenterSummaryReport {
   health: {
     summary: HealthCenterSummary;
     items: HealthCenterItem[];
-    /** 异常检查项数（severity=error/warn，不含 info 观测项） */
+    /** 异常检查项数（severity=error/warn 或 status=unavailable，含 runtime 观测项） */
     abnormal: number;
   };
   drift: HealthDriftSummary;
@@ -120,7 +120,8 @@ export async function buildHealthCenterSummaryReport(
   const items = assembleHealthCenterItems(data);
 
   // 运行时降级读数（2026-10-22 审计 P2）：degradation_events 此前只写不读，
-  // 管理端看不到最频繁的运行时降级。作为 runtime-info 项并入健康清单（只读，不计入异常）。
+  // 管理端看不到最频繁的运行时降级。作为 runtime-info 项并入健康清单（只读；有降级事件时
+  // severity=warn、读取失败时 info+status=unavailable，两者都按实现计入 abnormal）。
   const degradationEvents = await readDegradationEvents(Date.now() - 7 * 86400000).catch(() => null);
   const degradationCounts = new Map<string, number>();
   for (const event of degradationEvents ?? []) {

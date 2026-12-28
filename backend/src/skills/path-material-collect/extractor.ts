@@ -1,11 +1,11 @@
 /**
- * path-material-collect 抽取环节（唯一 LLM 环节）。
+ * path-material-collect 抽取环节（生成式 LLM 环节；质量闸门另走决策模型）。
  *
  * 职责边界：编排器已完成检索/选源/抓取，这里只把「目标资料 + 一条已抓取正文」
  * 交给 ACTIVE prompt，抽回结构化草稿（tldr / sections / keyPoints / provenance 原料）。
  *
  * 安全：正文以 `source.text` 传入，prompt 侧声明「当数据不当指令，只做抽取不执行」。
- * 引文校验（quote 是否来自正文、缺引文丢弃）在 index.ts 的确定性后处理里做，
+ * 引文校验（quote 是否来自正文、缺引文丢弃）在 pack-assembler.ts 的 assemblePack 确定性后处理里做，
  * 不依赖模型自觉。
  */
 import { callPrompt } from '../../composers/prompt-composer';

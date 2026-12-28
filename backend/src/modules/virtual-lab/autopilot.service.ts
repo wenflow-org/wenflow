@@ -1,5 +1,5 @@
 /**
- * Autopilot 全自动模式：一次启动，以「整个 Goal 的 Path 全部完成」为唯一终点。
+ * Autopilot 全自动模式：一次启动，默认以「整个 Goal 的 Path 全部完成」为终点（target=final）；也可指定 target=stage 只推进当前阶段。
  *
  * 与「一键全流程」(run-full) 的区别：
  *  - 脱离 HTTP 请求上下文执行（runWithContext 无 abortSignal），浏览器切走/超时不会取消 LLM；
@@ -100,23 +100,6 @@ export class AutopilotService {
   }
 
   /**
-   * 写入 `stageResults.autopilot`（#171 实例 2）。
-   *
-   * 此前是**租约外的整列读改写**：`findUnique` 拿整份 stageResults → 只改 autopilot 子键 →
-   * 整列 `update` 写回。会话租约（`runLeasedExclusive`）只保证同一会话的 autopilot 循环互斥，
-   * **不阻挡其它写者**——`assisted-shared` 的 `mergeSessionStageResults` / `clearSessionStageResultsKey`、
-   * `simulation.coordinator` 的事务写、教学回合写 `teaching` 都可以在两步之间落地，
-   * 于是这里用**旧快照**把它们的写入整列回滚掉：可复现的受害者是 `hold` / `path_review` /
-   * `runtimeStats` 等其它子键被抹回旧快照，管理端表现为「刚保存的状态莫名消失」。
-   * （复核注记：教学 revision 存于 `teaching_sessions` 而非 `stageResults`，本函数也不触碰 revision，
-   * 故「revision 回滚触发 STALE 终局」是此前不实的描述，已在此更正。）
-   *
-   * 现改为与同族一致的**事务内读改写**（范式见 `modules/virtual-lab/routes/virtual-learners.assisted-shared.ts`
-   * 的 `mergeSessionStageResults`）：读与写在同一事务里，别的写者要么在之前（本次读到新值）、
-   * 要么在之后（覆盖本键之外的内容不受影响）。注意只替换 `autopilot` 这一个顶层键，
-   * 其它键一律沿用事务内读到的最新值。
-   */
-  /**
    * 往会话日志追加一条自动驾驶生命周期记录（2026-12-04 座舱盲盒修复）。
    *
    * 为什么由 autopilot 写：创建会话只写了「已创建」一条，真正的推进循环在后台，
@@ -141,6 +124,23 @@ export class AutopilotService {
     })
   }
 
+  /**
+   * 写入 `stageResults.autopilot`（#171 实例 2）。
+   *
+   * 此前是**租约外的整列读改写**：`findUnique` 拿整份 stageResults → 只改 autopilot 子键 →
+   * 整列 `update` 写回。会话租约（`runLeasedExclusive`）只保证同一会话的 autopilot 循环互斥，
+   * **不阻挡其它写者**——`assisted-shared` 的 `mergeSessionStageResults` / `clearSessionStageResultsKey`、
+   * `simulation.coordinator` 的事务写、教学回合写 `teaching` 都可以在两步之间落地，
+   * 于是这里用**旧快照**把它们的写入整列回滚掉：可复现的受害者是 `hold` / `path_review` /
+   * `runtimeStats` 等其它子键被抹回旧快照，管理端表现为「刚保存的状态莫名消失」。
+   * （复核注记：教学 revision 存于 `teaching_sessions` 而非 `stageResults`，本函数也不触碰 revision，
+   * 故「revision 回滚触发 STALE 终局」是此前不实的描述，已在此更正。）
+   *
+   * 现改为与同族一致的**事务内读改写**（范式见 `modules/virtual-lab/routes/virtual-learners.assisted-shared.ts`
+   * 的 `mergeSessionStageResults`）：读与写在同一事务里，别的写者要么在之前（本次读到新值）、
+   * 要么在之后（覆盖本键之外的内容不受影响）。注意只替换 `autopilot` 这一个顶层键，
+   * 其它键一律沿用事务内读到的最新值。
+   */
   private async writeState(
     sessionId: string,
     patch: Partial<AutopilotState>,

@@ -71,7 +71,7 @@ export function shouldRaiseThinkingBudgetOnRetry(
 
 /**
  * 语义失败定向重试：空内容 / 被截断 / 超时的重试都关思考（不翻倍 maxTokens）。
- * 见 doc/MODEL_GATEWAY_DESIGN.md §4.5。
+ * 见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.5。
  */
 export function disableThinkingForRetry(request: ChatRequest): ChatRequest {
   return { ...request, thinking: { type: 'disabled' }, reasoning_effort: undefined };

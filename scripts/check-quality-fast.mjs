@@ -19,7 +19,9 @@
  *                            prompts:runtime-contract:check
  *   frontend/**           → check:frontend-types、lint(frontend)
  *   其余 / 无法分类       → 完整 check:quality
- * 文档检查、体积/耦合棘轮与 backend/tools 检查已移至非阻断的 `npm run audit:advisory`。
+ * 文档检查、体积/耦合棘轮与 backend/tools 检查（audit:ratchets/audit:docs/audit:tools）自 2026-12-28 起
+ * 已随 check:quality → check:guards 回到硬门禁；本 fast 路径固定追加这三组（宁多跑不漏跑）。
+ * 重型 audit:prompts 仍只在 CI 非阻断 advisory job 运行。
  * 恒跑（便宜且与变更面无关）：security:scan:current、prisma:validate。
  */
 import { spawnSync } from 'node:child_process';
@@ -113,6 +115,8 @@ if (frontend) {
 if (backendSrc) {
   steps.push('--prefix backend run boundaries:check', '--prefix backend run preset:invariants');
 }
+// 2026-12-28：docs/ratchets/tools 已并入 check:quality 的 check:guards；fast 路径固定覆盖，避免分类漏跑。
+steps.push('audit:ratchets', 'audit:docs', 'audit:tools');
 
 function runAll() {
   return runSteps(['check:quality']);

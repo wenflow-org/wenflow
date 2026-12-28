@@ -462,9 +462,9 @@ async function enrichLearningPathWithAndersonInner(
       );
       if (afterHints && afterHints !== beforeHints) {
         normalizedInput.planningHints = afterHints;
-        // 2026-12-05：这里此前只要进函数就报「生效」——`applyGranularityBoundsToHints` 恒返回
-        // 新对象（`{...hints}`），所以 `afterHints !== beforeHints` 永远为真，329 条路径、
-        // 377 条日志里大量其实一个字段都没变。日志说「生效」而实际零改动，会让人误判
+        // 2026-12-05：这里此前只要进函数就报「生效」——`applyGranularityBoundsToHints` 进入钳制
+        // 分支时构造新对象（`{...hints}`），所以 `afterHints !== beforeHints` 并不能说明字段真的变了，
+        // 329 条路径、377 条日志里大量其实一个字段都没变。日志说「生效」而实际零改动，会让人误判
         // 「模型产出一直在被代码压」——真实的覆写量反而查不出来。现在只记**真的变了**的字段。
         const changedKeys: string[] = [];
         const beforeRecord = beforeHints as unknown as Record<string, unknown>;
@@ -594,7 +594,7 @@ async function enrichLearningPathWithAndersonInner(
      * 注入 planningHints.targetSubtasksForStage（path-task-design 规则 8 优先采用）。
      * 全局 targetSubtasksPerStage 按总学时均摊，配合「恰好 N 课」强规则会把路径切成
      * 5×10 式等分（真实案例：90h 预算 → 5×10，且单课分钟被扩容块顶穿会话档）。
-     * 锚分钟取 targetMinutesPerTask（已被会话档钳过），缺省退分钟上界 / 60。
+     * 锚分钟取 targetMinutesPerTask（已被会话档钳过），缺省退分钟上界（subtaskMinutesRange[1]）或 60。
      */
     const buildStageHints = (milestone: { estimatedHours: number | null }): StagePlanningHints | null => {
       const baseHints = normalizedInput?.planningHints || null;
@@ -606,11 +606,11 @@ async function enrichLearningPathWithAndersonInner(
         || 60;
       const cap = Number(baseHints.subtasksPerStageRange?.[1]) || 14;
       const stageAnchorMinutes = Math.round(stageHours * 60);
-      // 阶段分钟上界（2026-10-25 方向改造：uqcit3l 实证承诺为顶把 target 压到 2h 后，
-      // 阶段锚 0.6h/36 分钟仍被 max(2,...) 抬成 2 个任务 × 30 分钟 = 60 分钟（1.67×），
-      // 四阶段累计 227 分钟 vs 计划 132 分钟，承诺在 stageDesign 层二次违约）。
-      // 传给 path-task-design 一个显式上限：本阶段任务分钟总和不得超过阶段锚的 1.25 倍
-      // （超出部分说明该阶段装不下，应减任务/缩分钟，而不是把承诺撑破）。
+      // 阶段分钟预算（2026-10-25 方向改造；2026-12-05 起不再是交给 path-task-design 的硬上限）：
+      // 历史背景：uqcit3l 实证承诺为顶把 target 压到 2h 后，阶段锚 0.6h/36 分钟仍被 max(2,...)
+      // 抬成 2 个任务 × 30 分钟 = 60 分钟（1.67×），四阶段累计 227 分钟 vs 计划 132 分钟。
+      // 现行实现只在代码侧供零引用补课判据使用（needsLessonSupplement 以「任务分钟 ≥ 75% 预算」
+      // 判饱和度）；本值不进入提示词，也不再据此裁任务数或压缩单课分钟。
       // 下限 1（2026-12-05，此前 max(2)）：一节课量级的阶段锚不再被抬成 2 个任务——
       // 该值只剩一个行为出口（exam 路径的补课判据），而补课对 <2 的锚本就不触发。
       const targetSubtasks = Math.max(1, Math.min(cap, Math.round(stageAnchorMinutes / anchorMinutes)));
@@ -879,7 +879,7 @@ async function enrichLearningPathWithAndersonInner(
     const kcCriteriaByTask: Record<string, Array<{ id: string; text: string }>> = {};
 
     // 概念身份预解析（canonical，best-effort）：**必须在事务外**——SQLite 下事务持有写锁，
-    // 事务内再写 concepts/aliases 会撞锁。设计：doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4
+    // 事务内再写 concepts/aliases 会撞锁。设计：doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4
     //
     // 概念 Map 建一次，供本函数全部 resolveTaskConcept 调用复用（旧口径每任务重建整张 Map）
     const taskConceptMap = buildConceptMap(pathCognitiveDesign);

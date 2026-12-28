@@ -39,8 +39,8 @@ function summarizeErrors(result: FetchProviderResult): string {
     .join(', ');
 }
 
-/** 可选优化参数（尽力而为语义，非抓取硬能力）不被支持时：剥掉参数重试同一 provider */
-const OPTIONAL_PARAM_UNSUPPORTED = /缓存 ttl|单URL超时/;
+/** 可选优化参数（尽力而为语义，非抓取硬能力：缓存 ttl / 单URL超时 / perUrlTimeoutMs）不被支持时：剥掉参数重试同一 provider */
+const OPTIONAL_PARAM_UNSUPPORTED = /缓存 ttl|单URL超时|perUrlTimeoutMs/i;
 
 function stripOptionalFetchParams(request: FetchRequest): FetchRequest {
   const stripped = { ...request };
@@ -84,7 +84,7 @@ export async function fetchWeb(request: FetchRequest, options: FetchWebOptions =
       // 一条都没抓到：保留明细，继续尝试下一个 provider
       lastPartial = result;
     } catch (error) {
-      // 可选优化参数（缓存 ttl / 单 URL 超时）不被支持 ≠ 抓取能力不匹配：剥掉参数在同一 provider
+      // 可选优化参数（缓存 ttl / 单 URL 超时 / perUrlTimeoutMs）不被支持 ≠ 抓取能力不匹配：剥掉参数在同一 provider
       // 上重试一次，而不是把整个 provider 踢出降级链。
       // （2026-09-26 真实数据：TinyFish fetch 上游不可用时，Tavily 因 ttl 直接拒跑，降级链上
  // 再无 provider → 抓取失败，联网采集全体退化为 not_found。）

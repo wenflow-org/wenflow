@@ -3,8 +3,8 @@ import { getRequestContext, runWithContext, type RequestContext } from '../../..
 /**
  * #248：路径生成期的请求上下文。
  *
- * api-gateway 的调用日志只从 `context.pathId` 取 `metadata.pathId`
- * （gateway/api-gateway/executor.ts:1059），而 `agent_call_logs` 里 path-agent 的阶段流水
+ * api-gateway 的调用日志从 `context.pathId` 写入 `metadata.pathId`
+ * （gateway/api-gateway/attempt-telemetry.ts），而 `agent_call_logs` 里 path-agent 的阶段流水
  * 是另一条写入口（run-lifecycle.recordPathGenerationStageLog）**自带 pathId**。
  * 生成链路如果不把 pathId 放进上下文，同一次生成就会一半有、一半没有：
  * path: 折叠组按 metadata.pathId 找网关行时一条都找不到，「模型」列恒为空。

@@ -2,7 +2,7 @@
  * Tavily Extract adapter。
  *
  * POST https://api.tavily.com/extract，认证 Authorization: Bearer <TAVILY_API_KEY>。
- * 也可指向 Tavily 兼容代理（TAVILY_API_URL 换成 .../extract 即可，与 search 同源）。
+ * 也可指向 Tavily 兼容代理：抓取端点由 `TAVILY_EXTRACT_URL` 覆盖、搜索端点由 `TAVILY_API_URL` 覆盖（平台配置优先，环境变量回落）。
  * 文档：https://docs.tavily.com/documentation/api-reference/endpoint/extract
  *
  * 能力差异（相对统一 FetchRequest）：

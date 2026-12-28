@@ -83,9 +83,9 @@ export function isSemanticMaterialPackEnabled(): boolean {
 
 /**
  * 总超时上限（毫秒）：到点即 fail-open 跳过，避免 path 生成被检索拖死。env 可覆盖，封顶 180s。
- * 默认 90s（2026-09-26 多案例实测对齐 async）：阶段实测 = 搜索 ~4s + 抓取 ~8s（4/5 成功）
+ * 默认 150s（2026-09-26 多案例实测对齐 async）：阶段实测 = 搜索 ~4s + 抓取 ~8s（4/5 成功）
  * + 抽取 22-30s/**条候选串行**——60s 只够"第一条抽取一次成功"，第一条 not_found 再试
- * 第二条必爆（五案例 E2E 中 3/5 超时即此因）。90s 容纳"抓取顺利 + 两条候选"；
+ * 第二条必爆（五案例 E2E 中 3/5 超时即此因）。90s 曾容纳"抓取顺利 + 两条候选"，后于 2026-10-28 提到 150s；
  * 生产 async 本就走同一预算（后台），不阻塞 path 生成。
  */
 export function resolveMaterialCollectionTimeoutMs(): number {
@@ -210,8 +210,8 @@ export async function widenCollectedWebPackImpl(this: unknown, userId: string, r
    *   - 开关：`MATERIAL_COLLECTION_DISABLED=1` 关闭；未声明 needsMaterial 时**零调用**（连模块都不 import）；
    *   - 库优先（活的 path 批次 A）：need 对应的联网资料已在用户库（标题归一匹配）→ 直接用库打包，
    *     **跳过本次采集**——path 重建零联网消费；未命中的 need 才走采集；
-   *   - 模式（活的 path 批次 B）：sync=等待采集完成（preview 诊断口径）；async=生产链路
-   *     **path 不等联网**——立即返回 pending 占位，真实采集进后台（预算放宽 90s），
+   *   - 模式（活的 path 批次 B）：sync=默认生产链路（等待采集完成）；async=旧行为回滚口
+   *     **path 不等联网**——立即返回 pending 占位，真实采集进后台（预算 150s），
    *     完成后等活跃 generation run 清空，再按 marker 回填 template（幂等）；
    *   - 依赖：动态 import path-material-collect，避免把 search/fetch/prompt 依赖注入 path.coordinator 的静态图；
    *   - 超时/失败：fail-open，绝不阻塞路径生成。
@@ -341,11 +341,11 @@ export async function resolveMaterialPacksImpl(this: unknown,
   }
 
   /**
-   * 后台采集（批次 B）：预算放宽 90s（脱离 20s 关键路径）；采集（含入库，批次 A）完成后，
+   * 后台采集（批次 B）：预算 150s（脱离 20s 关键路径）；采集（含入库，批次 A）完成后，
    * 等活跃 generation run 清空（不与生成事务竞争 template 写），再按 marker 把近期路径里的
-   * pending 占位**原位替换**为真实 pack。重启丢任务=可接受（下次生成库优先命中，资料不丢）。
+   * pending 占位**原位替换**为真实 pack。
    *
-   * Phase 2.4：改为 durable 队列（material.web-collect），重启后可恢复；handler 见本文件底部。
+   * Phase 2.4：已改为 durable 队列（material.web-collect），重启后可恢复；handler 见本文件底部。
    * 每次 path 生成请求都是独立业务动作（库优先只按“本次是否已入库”跳过），因此**不设 dedupeKey**——
    * 用固定 key 会把后续生成对同一标题的再次采集永久挡掉。
    */
@@ -607,7 +607,7 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
       .join(' ');
     // 显式挂载分支（资料跟路径生成走）：请求携带 materialIds 数组（含 []）时只按给定 id
     // 直取记录建 pack——顺序保留、所有权随 readRecord 校验、缺失/非上传来源忽略，
-    // **不做**资料库排序与 rerank 闸；[] 表示用户显式不挂载，零扫描零注入。
+    // 不超过 packLimit 时**不做**资料库排序与 rerank 闸；专题显式挂载超过 packLimit 时会走文档级 RAG 收窄；[] 表示用户显式不挂载，零扫描零注入。
     // undefined（存量会话 / VL / 直连 POST /paths/generate）=沿用资料库自动扫库语义。
     const explicitMaterialIds = Array.isArray(input.materialIds)
       ? input.materialIds.map((id) => String(id || '').trim()).filter(Boolean)
@@ -712,7 +712,7 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
         records: rerankGate.kept,
       });
       gatedSelected = fitGate.kept;
-      // 2026-10-21 离线对比裁决（doc/local/RESOURCE-LIBRARY-OPT-2026-10-20/INJECTION-GATE-COMPARISON.md）：
+      // 2026-10-21 离线对比裁决（原评测文档已不在当前树）：
       // 片段闸门拿去过滤注入会误杀"学科相关但措辞无 4 字重叠"的真引用资料（60 条真实路径里 9/15），
       // 故这里只记录不过滤——无片段命中的名单进日志供观测。
       const noPhraseHit = gatedSelected.filter(

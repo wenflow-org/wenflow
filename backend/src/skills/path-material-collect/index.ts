@@ -1,11 +1,11 @@
 /**
- * 资料采集编排器 Skill（外挂能力，handler-only 主接口 + 一个 LLM 抽取环节）。
+ * 资料采集编排器 Skill（外挂能力，handler-only 主接口 + 一个生成式 LLM 抽取环节；另有可选的决策模型质量闸门）。
  *
- * 分工（确定性优先，LLM 只碰抽取）：
+ * 分工（确定性优先；生成式 LLM 仅用于抽取，质量闸门另调决策模型）：
  *   1. 检索（search）：services/search；
  *   2. 选源（rank）：./source-ranking；
- *   3. 抓取（fetch）+ 质量/防反爬闸门：services/fetch + ./guards；
- *   4. 抽取（LLM）：./extractor；
+ *   3. 抓取（fetch）+ 防反爬/质量闸门：services/fetch + ./guards + services/materials/material-quality-gate；
+ *   4. 抽取（生成式 LLM）：./extractor；
  *   5. 组装（deterministic）：./pack-assembler。
  */
 

@@ -1,17 +1,16 @@
 /**
  * 相邻教师轮低增量重复护栏（issue #103 / E-02 语义卡环，2026-10-19 最小版）。
  *
- * 背景：课堂后半段出现「换句话重复同一信息」的循环——现库读数（.tmp-night-watch/e02.ts，
- * completed 会话 20 个）卡环率 0.3431 vs 置换零假设 0.1000。该形态对题面级机械尺不可见
+ * 背景：课堂后半段出现「换句话重复同一信息」的循环（早期离线样本：completed 会话 20 个，
+ * 卡环率 0.3431 vs 置换零假设 0.1000；离线采样脚本已退役）。该形态对题面级机械尺不可见
  * （关键词/占位/重复问句全绿），本质是文本级相似度问题。主防线是提示词侧规则
  * （prompts/core/teaching-turn.yaml「相邻轮不得复述已教内容」）；本模块只提供
  * **运行时确定性判据**，由引擎打告警用（不改写回复、不阻断课堂，见 teaching-turn-engine.ts 调用点）。
  *
- * 判据与既有机械尺同源：backend/scripts/measurement-verify/r6post-eval.mjs 的
- * mechTeacherLoop 用「归一化后字三元组 Jaccard ≥ 0.5」判相邻老师轮高度雷同。本模块复用
- * 同一归一化与三元组口径、同一阈值，保证「运行时告警」与「事后读数」是同一把尺。
- * 跑批阶段的 embedding 语义尺（.tmp-night-watch/e02.ts：max(0.70, 本会话非相邻基线+0.05)、
- * 连续 ≥3 轮）是**验收**尺，不在运行时使用（远端 bge 不现实），两者口径差异已知。
+ * 判据与离线机械尺同源：以「归一化后字三元组 Jaccard ≥ 0.5」判相邻老师轮高度雷同。
+ * 本模块复用同一归一化与三元组口径、同一阈值，保证「运行时告警」与「事后读数」是同一把尺。
+ * 跑批阶段的 embedding 语义尺（max(0.70, 本会话非相邻基线+0.05)、连续 ≥3 轮）是**验收**尺，
+ * 不在运行时使用（远端 bge 不现实），两者口径差异已知。
  *
  * 判据（两步，见 assessAdjacentRepetition）：
  * 1) 相似够高：归一化字三元组 Jaccard ≥ 0.5；
@@ -24,12 +23,12 @@
  * - 「检索/巩固式提问」豁免——这是提示词明文允许的唯一例外（让学生回忆/复述/用自己的话重讲）；
  * - 本模块纯函数、无 IO、无随机：只返回判定结果，告警与遥测由调用方决定。
  * - 已知局限：字面尺对「同义改写」（换掉全部用词）不敏感，会漏判——这是分词/改写级
- *   重复的固有上限；真正验收仍以跑批阶段的 embedding 语义尺（e02 口径）为准。
+ *   重复的固有上限；真正验收仍以跑批阶段的 embedding 语义尺为准。
  */
 
 /**
  * 相邻轮低增量重复阈值（归一化字三元组 Jaccard）。
- * 与 r6post-eval.mjs mechTeacherLoop 的 `j >= 0.5` 同值：两把尺同口径，便于事后对照。
+ * 与离线事后机械尺的 `j >= 0.5` 同值：两把尺同口径，便于事后对照。
  */
 export const ADJACENT_REPEAT_JACCARD_THRESHOLD = 0.5;
 
@@ -46,7 +45,7 @@ export const ADJACENT_REPEAT_MIN_CHARS = 40;
  */
 export const ADJACENT_REPEAT_MAX_NOVEL_RATIO = 0.35;
 
-/** 归一化：去 Markdown 记号/标点/空白并小写（与 r6post-eval.mjs normText 逐字符同口径） */
+/** 归一化：去 Markdown 记号/标点/空白并小写（与离线事后机械尺 normText 逐字符同口径） */
 const NORMALIZE_STRIP_RE = /[*#`>\-\n\r\s、，。；：！？「」『』（）()【】[\]]/g;
 
 /** 检索/巩固式提问的线索词（提示词例外条：调用已教内容 ≠ 复述） */
@@ -88,7 +87,7 @@ export function normalizeReplyForSimilarity(text: unknown): string {
   return String(text ?? '').replace(NORMALIZE_STRIP_RE, '').toLowerCase();
 }
 
-/** 字三元组集合（与 r6post-eval.mjs trigrams 同口径） */
+/** 字三元组集合（与离线事后机械尺 trigrams 同口径） */
 export function replyTrigrams(normalized: string): Set<string> {
   const set = new Set<string>();
   for (let index = 0; index + 3 <= normalized.length; index += 1) {

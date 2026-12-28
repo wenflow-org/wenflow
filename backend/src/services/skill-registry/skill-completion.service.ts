@@ -111,7 +111,7 @@ export interface SkillCompletionReport {
   warnings: string[];
 }
 
-const CORE_ITEM_HINT = 'SkillDesignPage 协议页签保存并校验';
+const CORE_ITEM_HINT = '「指令与字段」页签保存并校验';
 const REGISTERED_ITEM_HINT = 'skills/index.ts 注册片段（两段）';
 
 /** 纯函数：由注入事实计算完成度报告。零 IO，可单测（对标 analyzeCoreHashParity 模式）。 */

@@ -3,7 +3,8 @@
  *
  * 用途：在空库（或已有库）上把 agent_contracts / field_definitions /
  * agent_field_routings 三张表种到与 seed 声明一致。
- * - upsert 语义与启动期 bootstrapFieldRoutings 完全一致（只建不更新，保留 admin 编辑）
+ * - upsert 语义与启动期 bootstrapFieldRoutings 完全一致：字段/契约只建不更新；agent_field_routings
+ *   对 managedByCode=true 的行按声明更新，admin 覆盖行（managedByCode=false）跳过并保留
  * - 不触碰 agent_prompts（那是 prompts:sync-core 的职责）
  *
  * 用法：npx ts-node src/scripts/seed-field-routings.ts

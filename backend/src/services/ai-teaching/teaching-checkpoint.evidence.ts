@@ -459,11 +459,3 @@ export async function recordAnchorProbeResult(
     });
   }
 }
-
-/**
- * 检查点答案键的字段名：只用于服务端代码裁决，**任何客户端投影都不得携带**。
- * 逐键剥离而**不是**按路径白名单下探——`teachingState` 里同一份答案键有多处副本
- * （顶层 `pendingCheckpoint`、`checkpointHistory`、`sessionArtifacts`、
- * `lastRuntimeEnvelope.artifact.control.checkpoint`，消息里还有历史 `promptDebug`），
- * 白名单漏一处就是一次泄漏（240：`/detail` 的 `state.lastRuntimeEnvelope` 漏剥）。
- */

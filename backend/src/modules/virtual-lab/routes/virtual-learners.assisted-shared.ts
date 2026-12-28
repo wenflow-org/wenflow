@@ -116,8 +116,7 @@ export async function runAssistedSessionMutation<T>(
  * 已有会话的「模拟钟」包装（对齐本文件 advance-day 分支的现成模式：
  * resolveSimulationClock 解析会话钟 + runWithSimulatedClock 包住执行）：
  * 在该会话当前模拟时刻（clock.simulatedNow）的上下文内执行 work —— 使学习执行链内的
- * 「今天/now」（温故计划 buildReviewPlan、温故额度记账 daily.date 等）与写入侧同钟
- * （FIX-REPORT-2026-10-06 §5-2 / ROUND2-REVIEW-2026-10-06.md:202）。
+ * 「今天/now」（温故计划 buildReviewPlan、温故额度记账 daily.date 等）与写入侧同钟。
  * 时钟来源 = resolveSimulationClock 的完整口径（session 级 clock > profile 级 > 全局 settings），
  * 与 advance-day / simulated-day.service 完全一致；无任何来源启用时原样直调、不建上下文
  * （现网行为零变化）。

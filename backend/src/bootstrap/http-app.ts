@@ -109,9 +109,9 @@ export function createHttpApp({ lifecycle, readinessService }: HttpAppDeps): exp
 
   const defaultJsonParser = express.json({ limit: '2mb' });
   const defaultUrlencodedParser = express.urlencoded({ extended: true, limit: '2mb' });
-  // 专题包导入：整包 JSON（12 份正文）可大于 2MB。这里只跳过通用解析器，由 admin 路由在
-  // 鉴权链（adminAccessRestrict → adminAuth → adminMiddleware → CSRF）之后按 20MB 单独解析，
-  // 避免未认证请求就把大 body 读进内存；其余路径仍保持 2mb。
+  // 专题包导入：整包 JSON（至多 100 份资料）可大于 2MB。这里只跳过通用解析器，由 admin 路由在
+  // 鉴权链（adminAccessRestrict → adminAuth → adminMiddleware → CSRF）之后按 TOPIC_PACK_IMPORT_BODY_LIMIT
+  // （当前 50mb）单独解析，避免未认证请求就把大 body 读进内存；其余路径仍保持 2mb。
   const skipForTopicPackImport = (req: express.Request) => isTopicPackImportRequest(req.method, req.path);
   app.use((req, res, next) => (skipForTopicPackImport(req) ? next() : defaultJsonParser(req, res, next)));
   app.use((req, res, next) => (skipForTopicPackImport(req) ? next() : defaultUrlencodedParser(req, res, next)));

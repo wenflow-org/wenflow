@@ -52,7 +52,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### 2.5 ⑤ ICAP 框架（Interactive-Constructive-Active-Passive）
 - **文献**：Chi & Wylie (2014) *The ICAP framework: Linking cognitive engagement to active learning outcomes*（[DOI 10.1080/00461520.2014.965823](https://doi.org/10.1080/00461520.2014.965823)）；Chi (2009) 前身（[DOI 10.1111/j.1756-8765.2008.01005.x](https://doi.org/10.1111/j.1756-8765.2008.01005.x)）。Crossref 核实
 - **核心观点**：学习活动按认知参与度分四档：**交互 > 建构 > 主动 > 被动**；建构（自己解释/产出）与交互（对话协商）显著优于被动接受。
-- **Wenflow 落点**：**概念层落地**——课堂阶段形态以它为设计依据（`CLASSROOM_PHASE_PROTOCOL_2026-11-26.md`：填空是 Active、成句解释是 Constructive；`teaching-turn` 的产出请求为建构/交互驱动）；不采用逐任务静态打标，参与度以学习者实际产出形态为依据。
+- **Wenflow 落点**：**概念层落地**——课堂阶段形态以它为设计依据（填空是 Active、成句解释是 Constructive；`teaching-turn` 的产出请求为建构/交互驱动）；不采用逐任务静态打标，参与度以学习者实际产出形态为依据。
 
 ### 2.6 ⑥ 心流理论（Flow Theory）
 - **文献**：Csikszentmihalyi (1975) *Beyond Boredom and Anxiety*；(1990) *Flow*。Schaffer (2013) 七条件。Wikipedia 核实
@@ -115,7 +115,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### 2.16 ⑯ 预测校准方法论（可证伪置信度 / Empirical Calibration）
 - **文献**：Popper (1959) *The Logic of Scientific Discovery*（可证伪性方法论）；UKT 不确定性感知 KT（pykt.org/ukt）；CIKT（[arXiv 2505.17705](https://arxiv.org/abs/2505.17705)，预测-反馈迭代）；学习分析荟萃（[DOI 10.1177/21582440251336707](https://doi.org/10.1177/21582440251336707)，干预须闭环才有效）。arXiv/DOI 核实
 - **核心观点**：对学习者的任何量化断言（掌握度/风险/置信度）必须**可被现实检验**——断言留档、结果回写、命中率统计；无 ground truth 的自报置信度没有认知价值。
-- **Wenflow 落点**：**已实现**——`learning-predictor` skill（任务前预测 stallRisk/tone/depth，含自洽约束与保守兜底）+ `PredictionCalibrationService.ts`（`prediction_records` 表：预测留档 → task:completed 回写实际结果 → `empiricalStats` 命中率/校准桶）+ 实证可靠性随预测交付（`learnerPrediction.reliability`，样本 <5 置 null）+ 教学 Agent 消费规则（`teaching-turn.yaml` learnerPrediction 条）+ 后台校准可视化（`GET /admin/learner-models/:userId/predictions`，LearnerDetail 校准卡片）。
+- **Wenflow 落点**：**已实现**——`learning-predictor` skill（任务前预测 stallRisk/tone/depth，含自洽约束与保守兜底）+ `PredictionCalibrationService.ts`（`prediction_records` 表：预测留档 → task:completed 回写实际结果 → `empiricalStats` 命中率/校准桶）+ 实证可靠性随预测交付（`learnerPrediction.reliability`，样本 <5 置 null）+ 教学 Agent 消费规则（`teaching-turn.yaml` learnerPrediction 条）+ 后台校准可视化（`GET /api/admin/profile-learner-models/:userId/predictions`，LearnerDetail 校准卡片）。
 - **替换的旧做法**：`profile-aggregator.calculateConfidence` 拍脑袋公式（(sessions/10+0.5+0.5)/3）仍存在于画像聚合（其输出仅作展示，不作为决策置信度使用）；预测器置信度已全部走实证命中率。
 - **校验纪律**：校准桶应**单调递增**（预测风险越高实际困难率越高）——非单调即预测器失效信号；命中率统计必须带样本数 n，n<5 不得引用。
 - **证据缺口**：单调性需要 3-6 个月真实校准数据才能检验；session-wrapup 评估尚无 LLM 与人类专家的一致性对标。
@@ -182,7 +182,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 | 成长型思维 ③ | `teaching-turn.yaml` 成长型思维语言规范（过程表扬 / 归因于策略 / "还没"框架 / 禁特质语言），并进自检五件事第 ④ 条 | wrapup 反馈语言未接同一规范 |
 | 心流 ⑥ | `teaching-turn.yaml` 认知负荷三路由（0.6–0.8「愤悱带」即挑战-技能平衡带） | 未按心流命名；无挑战-技能平衡的可视化 |
 | 交错学习 ⑩ | `teaching-turn.yaml` 复习题策略选择框架（不预告方法 + 对比式回捞） | 任务/会话粒度的轮换编排（预算台账）未做 |
-| ICAP ⑤ | 课堂阶段形态以它为设计依据（`CLASSROOM_PHASE_PROTOCOL_2026-11-26.md`：填空=Active、成句解释=Constructive）；`teaching-turn` 的产出请求为建构/交互驱动 | 未在代码/字段层命名；缺基于学习者实际产出的可核验参与度证据 |
+| ICAP ⑤ | 课堂阶段形态以它为设计依据（填空=Active、成句解释=Constructive）；`teaching-turn` 的产出请求为建构/交互驱动 | 未在代码/字段层命名；缺基于学习者实际产出的可核验参与度证据 |
 | SRL ⑫ | metacognitive knowledgeType 链路 + 画像 `metacognitionLevel`（`profile-learner-model-agent/types.ts`）；wrapup actionPlan → 下一节开场承接构成「反思→前思」的事实循环 | 三阶段未接干预路由，缺学习者自我监控实证证据 |
 | 睡眠巩固 ⑭ | `services/memory/memory-trace.service.ts` `snapToActiveWindow`（23-07 睡眠区让位、首次提取保证跨 1 睡眠周期）+ `services/memory/actr.ts` 跨日递增调度 | 与"今日复习"/睡眠建议无联动；无就寝时间感知的提醒；到期日跳过夜间无用户可读解释 |
 | 元认知训练 ⑬ | `services/learner/calibration.service.ts` `computeCalibrationBias` → 画像覆盖 `selfAssessmentAccuracy`（`profile-aggregator.ts`）→ 教学链消费（`teaching-session-lifecycle.ts`）；管理端可见（`LearnerDetail.vue`） | 无面向学习者的"自评→对照→校准"训练环节；`selfAssessmentSignal` 仍是隐藏信号 |

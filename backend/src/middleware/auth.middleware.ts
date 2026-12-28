@@ -360,7 +360,8 @@ const authenticate = async (
   } catch (error: unknown) {
     /* 令牌类失败一律 401（2026-12-09 修）：原来只按 name 认 TokenExpiredError /
        JsonWebTokenError，`nbf` 在未来的 NotBeforeError 不匹配，落到末尾 500「认证失败」。
-       capability 那句保留：投影令牌的失败文案不进 jwt 错误类，靠文案兜。 */
+       2026-12-28：投影/合成 token 的 claim 校验也改用 JsonWebTokenError（classifyTokenError 归为 invalid），
+       不再落到 500；capability 文案兜底保留兼容旧调用方。 */
     const kind = classifyTokenError(error);
     const errorMessage = error instanceof Error
       ? error.message

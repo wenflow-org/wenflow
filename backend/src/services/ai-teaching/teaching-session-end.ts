@@ -926,7 +926,7 @@ export async function endSession(
     runWithTeachingSession(session.id, () => {
       // 课后 judge 是 fire-and-forget：必须脱离这次 /end 请求的 abortSignal，否则 HTTP 返回即
       // CALLER_ABORTED（2026-12-20 真实 ACWR 开课实测：judge 在 10:26:03 被取消）。只清掉请求级
-      // 信号/流式意向，保留 userId/sessionId/traceId 等追溯；judge 仍有自己的 20s 预算。
+      // 信号/流式意向，保留 userId/sessionId/traceId 等追溯；judge 仍有自己的 180s 预算（JUDGE_TIMEOUT_MS，可由 timeoutMs 覆盖）。
       const detachedRequestContext = { ...getRequestContext(), abortSignal: undefined, streamRequest: undefined };
       void runWithContext(detachedRequestContext, async () => {
         let sessionMessagesWithIds: Awaited<ReturnType<typeof loadTeachingMessagesWithIds>> | null = null;

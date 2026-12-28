@@ -181,6 +181,9 @@ export const TEACHING_MATERIAL_LIMITS: PromptMaterialLimits = {
  * 为什么收紧单份：12 × 原 path 档（24 节 + 12 要点）≈ 45k 字符，会挤占路径提示词预算。
  *
  * 无专题包的请求**不走**这三档，仍用上面的 3 份档位——存量行为零变化。
+ *
+ * 注意：经 stage-materials-resolver 组装专题阶段资料时，其 TOPIC_STAGE_TOTAL_CAP=10 会先把融合结果截到 10 份，
+ * 再交给本投影；因此该路径的实际阶段上限是 10，本文件的 12 份档位只有不经该 resolver 的调用方才可能用满。
  */
 export const TOPIC_PATH_MATERIAL_LIMITS: PromptMaterialLimits = {
   maxMaterials: 12,

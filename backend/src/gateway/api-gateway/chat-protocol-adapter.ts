@@ -33,7 +33,7 @@ export function buildChatAuthHeaders(apiKey: string | null | undefined): Record<
 /**
  * 把思考策略写回请求体。
  *
- * 约定（见 doc/MODEL_GATEWAY_DESIGN.md §4.4）：
+ * 约定（见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.4）：
  * - 策略给出 thinking → 覆盖；
  * - 策略给出 reasoningEffort → 覆盖；
  * - 策略给出 maxTokens → 写回（预算收敛）；

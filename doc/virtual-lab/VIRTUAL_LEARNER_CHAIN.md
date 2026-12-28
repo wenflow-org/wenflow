@@ -45,7 +45,7 @@
 | 入口 | 开场如何进 Goal |
 |------|-----------------|
 | Blackbox | `demand.text` 原样 → `startGoal` → `description` |
-| Assisted | **`description` 固定 = `storyDemand.text`**；模拟者开场只记旁路，不改写 description |
+| Assisted | **`description` 以 `storyDemand.text` 为固定前缀**，场景启用预算时追加确定性预算行 `budgetLine`（`simulation.execution.step.ts`）；模拟者开场只记旁路，不改写 description |
 | Path 生成 | `rawGoal` 必须来自 `conversation.description`；缺失时恢复 Goal，禁止回退读取故事 |
 
 ### 3.3 硬约束

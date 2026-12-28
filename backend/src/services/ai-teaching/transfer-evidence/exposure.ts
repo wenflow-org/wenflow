@@ -361,7 +361,7 @@ function exposureLogDb(): ExposureLogDb | null {
   return db && typeof db === 'object' ? db : null;
 }
 
-/** 独立 answerExposureLog：每条学习者消息一行（不依赖是否有 transfer:evidence 候选）。失败 fail-open 只告警。 */
+/** 独立 answerExposureLog：最近 EXPOSURE_MAX_LOGGED_MESSAGES 条学习者消息各一行（不依赖是否有 transfer:evidence 候选）。写入失败 fail-open 告警并中止本批剩余写入。 */
 export async function writeAnswerExposureLogs(args: {
   session: { id: string; userId: string; learningPathId?: string | null; taskId?: string | null };
   messages: TransferEvidenceMessage[];

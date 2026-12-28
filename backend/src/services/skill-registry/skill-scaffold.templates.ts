@@ -289,11 +289,11 @@ export function buildSnippets(input: ScaffoldRequest): Array<{ title: string; co
       ].join('\n'),
     },
     // F12 铁律：mainline/handler-only 必须在 AGENT_MANIFEST 登记（check-skills-file F12 双向一致）。
-    // 对照既有 skill 条目（agent-manifest.service.ts:60 AGENT_MANIFEST 数组）的占位结构。
+    // 对照既有 skill 条目（backend/src/core/agent-manifest.ts 的 AGENT_MANIFEST 数组）的占位结构。
     {
-      title: 'agent-manifest.service.ts 条目模板（F12：mainline/handler-only 必须登记，kind=skill）',
+      title: 'AGENT_MANIFEST 条目模板（agent-manifest.service.ts 为兼容 re-export；F12：mainline/handler-only 必须登记，kind=skill）',
       content: [
-        `// 粘贴进 AGENT_MANIFEST 数组（backend/src/services/agent-manifest.service.ts:60），字段对照既有 skill 条目：`,
+        `// 粘贴进 AGENT_MANIFEST 数组（backend/src/core/agent-manifest.ts），字段对照既有 skill 条目：`,
         `{`,
         `  id: 'skill:${skillId}',`,
         `  name: '${input.displayName || skillId} Skill',`,

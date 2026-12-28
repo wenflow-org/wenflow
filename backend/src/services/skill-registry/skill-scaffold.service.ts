@@ -840,7 +840,7 @@ export async function scaffoldSkill(input: ScaffoldRequest, deps?: ScaffoldDeps)
     generated,
     completion,
     snippets,
-    note: 'handler 未实现前调用会抛 SC_NOT_IMPLEMENTED（占位不注册，启动安全；实现后请粘贴返回的注册片段）；登记进 agent-manifest.service.ts 后 F12 通过（片段见上）',
+    note: 'handler 未实现前调用会抛 SC_NOT_IMPLEMENTED（占位不注册，启动安全；实现后请粘贴返回的注册片段）；登记进 backend/src/core/agent-manifest.ts 的 AGENT_MANIFEST 后 F12 通过（片段见上）',
   };
 }
 

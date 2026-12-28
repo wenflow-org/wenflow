@@ -895,9 +895,9 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       .map(([model, v]) => ({ model, calls: v.calls, tokens: v.tokens }))
       .sort((a, b) => b.tokens - a.tokens)
       .slice(0, 5);
-    // 失败归因（调用级：与「失败 N」同源行，分类见 classifyFailureCategory，
-    // 有效失败归因之和恒等于 failed7d；被剔除的 caller_abort / 上游失败单列 excludedFailures7d，
-    // 两者相加等于原始失败行数 rawFailed7d，保证归因不丢行、失败不被中止污染。)
+    // 失败归因（调用级：与「失败 N」同源行，分类见 classifyFailureCategory；
+    // 全量分组中有效失败类别之和等于 failed7d，caller_abort / 上游失败之和等于 aborted7d + upstreamFailed7d，
+    // 与 rawFailed7d 相等；但下面返回的 failures7d / excludedFailures7d 是 Top5 截断列表，不保证求和仍等于全量。）
     const failureCategoryCounts = new Map<string, number>();
     const excludedFailureCategoryCounts = new Map<string, number>();
     for (const row of realFailureRows) {

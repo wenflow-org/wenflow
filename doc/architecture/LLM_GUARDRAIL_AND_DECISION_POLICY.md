@@ -22,7 +22,7 @@
 
 1. **禁止自然语言正则硬拒整轮输出**：任何对自然语言正文（`reply`、`summary`）的语义判断不得在 `validateParsedOutput` 中返回 `valid: false`；若确需防泄露或保真，优先使用**小句级手术剥离**或**warn-only 观测**，并交由结构化下游门禁（如 `completionReady` 的 soft-AND）裁决。
 2. **禁止串联多次全量重生成**：同一阶段/产物存在多个质量维度检查时，必须先收集全部命中的 `repairHints`，合并后最多发起 **1 次**修复调用，且仅在问题总数严格下降时采纳。
-3. **禁止关键词静默篡改掌握度证据**：正则不得直接降级 `mastered` 或封顶 `progress`；仅允许打观测标记（`terminalConsistencyFlagged`），真实掌握度纠偏由结构化证据链或独立实验验证后的模型判据承担。
+3. **禁止关键词静默篡改掌握度证据**：正则不得直接降级 `mastered` 或封顶 `progress`；真实掌握度纠偏由结构化证据链或独立实验验证后的模型判据承担。
 4. **禁止双源正则与文案耦合 HTTP**：同一语义（如 `PROPOSAL_CONFIRM_CHIP_PATTERN`）全仓只保留一处 SSOT；HTTP 错误映射优先认显式 `error.status` + 类型化 `error.code`，中文 `message.includes` 仅作无 `code` 遗留异常的兜底。
 5. **禁止规则替模型做语义判断**：抽取、去重/归并、复述/新颖度/相关度、概念锚点等语义判断必须来自 LLM 输出字段；代码只做 schema/枚举完整性、出处核验、身份去重、幂等运输、字段组装与按模型字段过滤。禁止用关键词、bigram/相似度、默认分诊值作为语义兜底；模型失败时不产生该语义结论（fail-open），不得用规则补语义。现网案例与调研见 `audit-reports/learning-real-and-visual-20261217/implementation-20261217/LLM-SEMANTIC-TRANSPORT-INVESTIGATION-20261220.md`。
 
@@ -39,7 +39,7 @@
 
 1. **独立拆出微模型 / 决策模型调用**：通过限制 `max_tokens`（仅输出枚举/短 JSON，如字段描述词 + 离散选项）将分类任务与主教学 Prompt 解耦，控制单次延迟与 Token 成本。
 2. **离线对比实验**：在 `backend/src/scripts/`（或虚拟学习者实验室）先跑小样本对照，对比「微模型 / 决策模型」与「现行正则」的准确率与耗时，禁止未做实验直接替换主链路规则。
-3. **显式溯源字段**：照 [student-intent.ts](../../backend/src/services/ai-teaching/student-intent.ts) 模板，返回结构必须携带 `source: 'decision' | 'pattern'`（或 `'micro_model' | 'pattern'`），便于线上观测决策覆盖率与回退比例。
+3. **显式溯源字段**：照 [student-intent.ts](../../backend/src/services/ai-teaching/student-intent.ts) 模板，返回结构必须携带 `source: 'decision'`（当前 `StudentIntentSource` 只有该值，已无 `'pattern'` 回退）；若新增微模型，按同一模式扩展来源枚举，便于线上观测决策覆盖率与回退比例。
 4. **Strict Fail-Open（仅限非语义层）**：旁路模型超时、限流或解析失败时，绝不阻塞课堂或路径主流程；但**语义判断（抽取/归并/复述/关系/相关度/锚点等）不得回退成关键词或字面相似度规则**——此时代码只让该语义层为空/不做该结论（fail-open），保留上游已有成功结果；纯结构/格式/出处核验可继续由确定性代码承担。要提高召回，应重试、多采样或另起语义复评，而不是规则补语义。
 
 ---
@@ -49,12 +49,12 @@
 ### 4.1 确定性守卫与结构化优先
 - **课堂回合完成语观测**：[teaching-turn/index.ts](../../backend/src/skills/teaching-turn/index.ts) 对完成语不一致仅做 `logger.warn` 观测，不拒收整轮对话，由下游 `completionReady` 裁决。
 - **课后总结保持率断言**：[teaching-wrapup/index.ts](../../backend/src/skills/teaching-wrapup/index.ts) 不做整份重生成硬拒，由 `SessionWrapupAgent.generate()` 内 `stripUnsupportedRetentionClaims` 执行小句级手术剥离。
-- **阶段设计合并修复**：[stage-enrichment.design-worker.ts](../../backend/src/services/learning/generation/stage-enrichment.design-worker.ts) 将跨阶段动作族、验收越界、文书生产课三条质量检查的 `repairHints` 合并，最多发起 1 次 `executeSkill` 修复重调。
-- **终态证据保护**：[terminal-consistency.ts](../../backend/src/services/ai-teaching/terminal-consistency.ts) 不改写 `status`/`progress`，仅记录 `terminalConsistencyFlagged: true` 观测标记。
+- **阶段设计只读观测**：[stage-design-hooks.ts](../../backend/src/services/learning/generation/stage-design-hooks.ts) 把跨阶段动作族重复、验收越界、文书生产课三条质量检查收口为 `afterModel` 只读语义观察（另有 2 道确定性结构改写）；三条检查只告警/记台账，**不合并 `repairHints`、不触发修复重调**。材料自足性的语义判定失败仍由 [`skills/path-task-design/index.ts`](../../backend/src/skills/path-task-design/index.ts) 带反馈重试 1 次。
+- **终态结构一致性校验**：[terminal-consistency.ts](../../backend/src/services/ai-teaching/terminal-consistency.ts) 只做 `validateTaskTerminalConsistency`（收束声称任务完成时，任务行状态必须为 `completed`；形状未知/旧调用方不判），不修改 `status`/`progress`。
 - **跨阶段去重只观测**：[stage-cross-stage-dedup.ts](../../backend/src/services/learning/generation/stage-cross-stage-dedup.ts) 仅记录告警与台账、不自动删课，避免标题语义误判导致不可逆删课。
 - **板书与配图结构化优先**：[board-intent.ts](../../backend/src/services/ai-teaching/board-intent.ts)（`explicitBoardAction` / `explicitAskAbout`）与 [teaching-visual.service.ts](../../backend/src/services/ai-teaching/teaching-visual.service.ts)（`explicitVisualNeed` / `explicitKindHint`）优先采信上游显式结构化意图，绕过散文线索匹配。
 - **裸数字时长解析收紧**：[capacity-authority.ts](../../backend/src/services/learning/capacity-authority.ts) 的 `parseSessionMinutes` 仅在整串匹配裸数字时生效，避免将「每周 2 次 / 3 天 / 2 周」误读为分钟数。
-- **单源正则与类型化错误码**：[output-consistency.ts](../../backend/src/skills/goal-conversation/output-consistency.ts) 与 [goal-conversation.parser.ts](../../backend/src/skills/goal-conversation/goal-conversation.parser.ts) 共享单一确认芯片正则；[ai-teaching.routes.helpers.ts](../../backend/src/routes/ai-teaching.routes.helpers.ts)、[FinalizationErrors.ts](../../backend/src/services/ai-teaching/FinalizationErrors.ts)、[virtual-session-http.ts](../../backend/src/routes/admin/virtual-session-http.ts) 与 [gates/telemetry.ts](../../backend/src/services/gates/telemetry.ts) 均优先识别显式 `error.code` / `status`。
+- **单源正则与类型化错误码**：[output-consistency.ts](../../backend/src/skills/goal-conversation/output-consistency.ts) 与 [goal-conversation.parser.ts](../../backend/src/skills/goal-conversation/goal-conversation.parser.ts) 共享单一确认芯片正则；[ai-teaching.routes.helpers.ts](../../backend/src/routes/ai-teaching.routes.helpers.ts)、[FinalizationErrors.ts](../../backend/src/services/ai-teaching/FinalizationErrors.ts)、[virtual-session-http.ts](../../backend/src/core/virtual-session-http.ts) 与 [gates/telemetry.ts](../../backend/src/services/gates/telemetry.ts) 均优先识别显式 `error.code` / `status`。
 
 ### 4.2 决策适配器（Strict Fail-Open）
 - **论证课判别**：[teaching-argument-task.ts](../../backend/src/services/ai-teaching/teaching-argument-task.ts) 提供 `resolveArgumentClassificationTask`（环境变量开关 `TEACHING_ARGUMENT_TASK_DECISION=1`，Strict Fail-Open 退回 `isArgumentClassificationTask`，返回带 `source: 'decision' | 'pattern'`）。

@@ -8,8 +8,8 @@
  * 一次决策模型调用判缺陷类型、体裁、可用性、主题一致性与成段正文，按**缺陷类型/体裁**分流，
  * 而不是卡单一可用性阈值。
  * （2026-10-22 注释对齐：初版设想的「确定性规则层（长度/中文占比/控制字符/URL）」
- * 最终没有落在本文件——那套启发式活在评测脚本 eval-goal-material.ts --mode=gate，作为
- * 评测参照标签；本文件只有空文本判断 + 决策模型，别按旧注释找不存在的代码。）
+ * 最终没有落在本文件——对应的离线评测脚本已退役；本文件只有空文本判断 + 决策模型，
+ * 别按旧注释找不存在的代码。）
  *
  * 实测（同一批 46 份，以启发式标签为参照）：
  *   现状（只拒切不出块）        垃圾拦截 0/15，干净误杀 0/31
@@ -20,6 +20,7 @@
  *   defect ∈ {bot_wall, navigation_only, mojibake, video_page} → reject（不入库）
  *   defect = dump                                              → cap（入库但限量、标注「仅收录部分」）
  *   genre ∈ {pedagogy_paper, meta_commentary}                  → reject（面向教师/研究者，默认可用 MATERIAL_GATE_REJECT_GENRES 覆盖）
+ *   has_prose < 0.5                                             → reject（无成段正文，默认可用 MATERIAL_GATE_PROSE_MIN 覆盖）
  *   usable < 0.5                                               → reject
  *   topic_match < 0.3                                          → reject（版本错配 / 同名不同主题）
  *   其余                                                        → accept
@@ -43,7 +44,7 @@ import {
 } from '../decision';
 import { gateVerdict, recordGateTelemetry } from '../gates';
 
-/** 与 eval-goal-material.ts --mode=gate 的启发式分类保持同一套口径，便于对账。 */
+/** 缺陷类型枚举（对应的离线评测脚本已退役）。 */
 export type MaterialDefect =
   | 'ok'
   | 'bot_wall'
@@ -190,7 +191,7 @@ export function sampleForGate(text: string, budget = 7000): string {
 /**
  * 纯策略函数：把决策模型的答案映射成动作。抽出来是为了单测不触网。
  *
- * 顺序即优先级：缺陷类型 > 成段正文 > 可用性 > 主题一致性。
+ * 顺序即优先级：缺陷类型 > 体裁 > 成段正文 > 可用性 > 主题一致性。
  * - 先判缺陷类型：整本转储（cap）与乱码/导航页（reject）处置不同，单看分数会把它们压在同一档；
  * - `has_prose` 排在 `usable` 前：实测（2026-10-18）阿里云的 usable 分数几乎恒定在 0.87~0.99，
  *   对垃圾页没有区分度；而「是否存在成段连续论述」这个更客观的问法能拦 13/15 垃圾、只误伤 3/31。

@@ -3,7 +3,7 @@
  *
  * 降级链与部署冷却整体下线后（用户「去掉降级这个功能，不要」），`deployment-health.ts` 已删除；
  * 但这张类别表还有两个与「要不要换模型」无关的消费者：
- * - `services/skill-runtime-contract.service.ts`：skill 成功率口径要剔除上游类失败；
+ * - `services/skill-registry/skill-runtime-contract.service.ts`：skill 成功率口径要剔除上游类失败；
  * - `skills/executor.ts`：`isUpstreamFailure` 判这次失败算不算上游的。
  * 所以它作为单一真源留在这里，不再挂在冷却注册表下。
  *

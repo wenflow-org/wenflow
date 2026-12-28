@@ -64,8 +64,9 @@ async function assertPlainFile(filePath: string): Promise<void> {
  * 对单个库执行 VACUUM 并回收 freelist 碎片页。
  *
  * VACUUM 会整库重写（1.7GB 级别需数秒到数十秒且要求写锁），务必在后端停止的
- * 停写窗口执行；执行前后各做一次 quick_check，并以 TRUNCATE 模式 checkpoint
- * 收缩 -wal 文件。遥测表删除后的空闲页不会自动归还 OS，只有 VACUUM 能缩小文件。
+ * 停写窗口执行；执行前只统计空间，执行后做一次 quick_check 并以 TRUNCATE 模式
+ * checkpoint 收缩 -wal 文件（当前没有 VACUUM 前的完整性前置检查）。遥测表删除后的
+ * 空闲页不会自动归还 OS，只有 VACUUM 能缩小文件。
  */
 export async function vacuumDatabase(role: DatabaseRole, filePath: string): Promise<VacuumResult> {
   const before = await spaceReport(role, filePath);

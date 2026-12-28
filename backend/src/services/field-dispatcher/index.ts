@@ -7,10 +7,10 @@
  * 现有「硬编码 envelope」逻辑（envelopeGoalConversation /
  * buildGoalPathVisibleSummary）将逐步被本服务替代。
  *
- * 当前阶段（PoC）：
- *   - 提供一个 dispatchEnvelope() 方法，跑出符合路由表的 envelope
- *   - 旧 envelopeGoalConversation 通过 feature flag 决定是否切换
- *   - 写日志对比两种 envelope 的差异（漂移检测）
+ * 现行实现（2026-12-28 订正）：按 agent_field_routings 读取路由并抽取/装配字段——
+ * getAgentRoutings / extractFieldsByPath / assembleGoalHandoff / assembleStageDesignerChannels /
+ * assembleTeachingTurnChannels 等。历史上设想的 dispatchEnvelope()、feature flag 切换与
+ * 双 envelope 漂移对比日志从未落地，勿据此寻找入口。
  */
 
 import systemPrisma from '../../config/system-database';

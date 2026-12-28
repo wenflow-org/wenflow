@@ -4,7 +4,7 @@
  * 目标：把 prompts/core/*.yaml 的 fields 表（name / type / desc / optional / turn）编译成
  * 「严格」JSON Schema（结构化输出用）：
  * - 顶层固定 `{ type: 'object', properties, required, additionalProperties: false }`
- * - 7 类受控类型（string | number | boolean | enum | object | object[] | string[]）逐个映射
+ * - 8 类受控类型（string | number | boolean | enum | object | object[] | string[] | number[]）逐个映射
  * - `?` 后缀 / optional=true → 该字段不进入 required（required 仅收非可选字段）
  * - object（含 object[] 的 item）一律 `additionalProperties: false`
  *
@@ -12,20 +12,13 @@
  * - 纯函数、确定性、无 IO、无第三方依赖；同一输入必得同一产物（属性/required 保声明顺序）
  * - 类型词表单一来源：yaml-vocabulary CORE_FIELD_TYPES（本模块不复制字面量）
  *
- * ⚠️ 结构性限制（本任务只做编译器，不接入运行时）：
- * core fields 目前**只**结构化了 name/type/desc/optional/turn。以下两项在 core YAML 中只存在于
- * desc 自由文本，没有结构化声明，因此不能凭空编译出精确子 schema：
- * 1) enum 候选值：列于 desc（如 `equivalent | uncertain | divergent`），本编译器在缺少结构化
- *    enumValues 时降级为 `{ type: 'string', description }`，并记录 `enum-values-unavailable`。
- * 2) 嵌套 object 子字段：以「· 子字段（类型）说明」写在 desc 里（SKILL_PROTOCOL_V4 §4），
- *    本编译器在缺少结构化 properties 时输出 `{ type: 'object', additionalProperties: false }`，
- *    并记录 `object-properties-unavailable`。注意：此时严格模式只接受空对象 `{}`——这正是
- *    在词表/加载器补齐嵌套结构之前**不能**把本编译器直接接入运行时的原因。
- *
- * 前向兼容扩展（当前 core 加载器不产出、测试用于验证递归能力）：
- * 输入字段可选携带 `enumValues` 与 `properties`；一旦 core 词表未来结构化声明它们，
- * 编译器无需改动即可产出精确子 schema。限制由 collectSchemaLimitations 显式暴露，便于
- * 后续在 skill-output-validator.ts / 结构化输出链路上做「是否具备严格编译条件」的门禁。
+ * 运行时接入状态（2026-12-28 订正）：
+ * - 本编译器**已接入运行时**：skill-output-validator 的严格校验路径调用
+ *   compileStrictJsonSchema；validateSkillOutputFields 由 prompt-composer 等使用。
+ * - `enumValues` / `properties` 已由 core-file-loader 从 prompts/core/*.yaml 解析成结构化声明
+ *   （当前 core 已有 26 处 enumValues、22 处 properties），编译器据此产出精确 enum / 嵌套 schema。
+ * - 只有声明缺失时才走降级路径并记录 `enum-values-unavailable` / `object-properties-unavailable`；
+ *   降级时 object 的严格模式只接受 `{}`，所以应补 core 的结构化声明，而不是依赖 desc 自由文本。
  */
 
 import { CORE_FIELD_TYPES, stripOptionalSuffix } from './yaml-vocabulary';
@@ -60,8 +53,7 @@ export type JsonSchema = JsonSchemaScalar | JsonSchemaArray | JsonSchemaObject;
  * 编译器输入字段。与 core-file-loader 的 CoreFieldSpec / skill-output-validator 的
  * CoreFieldDeclaration 结构兼容（后两者可原样传入）。
  *
- * `enumValues` / `properties` 为前向兼容的结构化扩展：当前 core YAML 不产出，
- * 缺省时走降级路径并记录 limitation。
+ * `enumValues` / `properties` 由 core loader 从 YAML 结构化产出；缺省时走降级路径并记录 limitation。
  */
 export interface CompileFieldInput {
   name: string;

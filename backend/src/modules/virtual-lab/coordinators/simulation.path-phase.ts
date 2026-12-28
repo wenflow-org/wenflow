@@ -190,10 +190,6 @@ function describeGenerationProgress(
 
 
 /**
- * 会话的 Goal 对话 → GoalPathRequest（Path 生成/重试共用）。
- * 与 `advanceToPathGeneration` 原先的内联构造逐字段一致，抽成纯装配以便重试复用。
- */
-/**
  * 纯函数：判定是否需要「强制接受当前 Path」（护栏命中）。
  * 抽成纯函数以便单测覆盖（见 __tests__/path-review-guard.test.ts）。
  */
@@ -223,6 +219,10 @@ export interface GoalPathConversationSnapshot {
   topicPackId?: string | null;
 }
 
+/**
+ * 会话的 Goal 对话 → GoalPathRequest（Path 生成/重试共用）。
+ * 与 `advanceToPathGeneration` 原先的内联构造逐字段一致，抽成纯装配以便重试复用。
+ */
 export function buildGoalPathRequest(
   session: VirtualSessionWithProfile,
   conversation: GoalPathConversationSnapshot
@@ -767,10 +767,6 @@ export async function replanPathFromReview(ctx: SimulationOrchestrator, sessionI
   }
 }
 
-/**
- * 一键全流程专用：评审后自动推进（accept→可选启动 Learn；否则自动重规划）。
- * 手动操作请用 reviewPathProposal / acceptPathReview / replanPathFromReview。
- */
 /**
  * 一键全流程入口（原「评审后自动推进」）。
  * 【2026-10-01 用户拍板：移除 Path 评审门禁】评审（虚拟学习者对路径的 accept/modify/reject 审计）

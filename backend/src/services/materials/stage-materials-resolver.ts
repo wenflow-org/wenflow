@@ -3,7 +3,7 @@
  * 供初始阶段设计、渐进式 Stage N+1 设计（stage-enrichment.design-worker）与动态重排（path-replan.redesign）共用。
  *
  * 三轨确定性融合规则：
- * 1) 轨 A — C 端个人额外资料（learner_extra，独立保底 ≤3 槽，永置前排不被方向包挤出）：
+ * 1) 轨 A — C 端个人额外资料（learner_extra，专题路径独立保底 ≤3 槽、非专题路径 ≤5 槽，永置前排不被方向包挤出）：
  *    合并 Goal 初始个人资料 + 路径中途追加的 `pathExtraMaterialIds`；融合多文档时采用 `projectionMode='semantic'`
  *    （不按阶段位次强切开头背景）。
  * 2) 轨 B — 方向包双路动态 RAG（topic_pack，填充剩余槽位至上限 10 份）：

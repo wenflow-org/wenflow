@@ -126,7 +126,7 @@ export function clampBudgetValue(value: unknown, fallback: number, min: number, 
 export function registerVirtualLearnerSessionViewRoutes(router: Router): void {
 /**
  * 获取模拟会话详情
- * GET /api/admin/virtual-sessions/:sessionId
+ * GET /api/admin/virtual-learners/:sessionId
  */
 router.get('/sessions/:sessionId', async (req: Request, res, next) => {
   try {

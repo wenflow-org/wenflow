@@ -35,13 +35,13 @@ describe('capability consumer ledger', () => {
     ]);
   });
 
-  it('消费点文件缺失 / 符号漂移分别报错与警告', () => {
+  it('消费点文件缺失 / 符号漂移均报 error', () => {
     const issues = auditCapabilityConsumers({}, [
       { field: 'provider.enabled', kind: 'runtime', consumers: ['nowhere/missing.ts#x'] },
       { field: 'provider.name', kind: 'display', consumers: ['config/models.config.ts#NOT_THERE_SYMBOL'] },
     ], fakeSource({ 'config/models.config.ts': 'export const something = 1;' }));
     expect(issues.some((i) => i.code === 'CONSUMER_FILE_MISSING')).toBe(true);
-    expect(issues.some((i) => i.code === 'CONSUMER_SYMBOL_MISSING' && i.level === 'warning')).toBe(true);
+    expect(issues.some((i) => i.code === 'CONSUMER_SYMBOL_MISSING' && i.level === 'error')).toBe(true);
   });
 
   it('真实注册表与真实源码：零 error', () => {

@@ -1,8 +1,9 @@
 /**
  * 决策模型编排服务（外挂能力 decision-gate 的运行时入口）。
  *
- * 职责：校验入参 → 按 DECISION_PROVIDER 顺序逐个 provider 尝试 → 失败自动降级 →
- * 返回统一结构（含实际命中的 provider、尝试链与耗时）。
+ * 职责：校验入参 → 按 `options.providerOrder` 依次尝试（缺省 `resolveDecisionProviderOrder()`：
+ * 由 infraModels.decision 选中的单一 provider，不做链式降级）→ 返回统一结构（含实际命中的 provider、
+ * 尝试链与耗时）；全部失败抛 DecisionError。只有调用方显式传多元素 providerOrder 时才会尝试多个 provider。
  *
  * 与 services/embedding 的分工：embedding 出向量（算相似度），decision 出**判定**（带类型的问题）。
  * 两者都不含存储，落盘/入库由消费方决定。
@@ -77,7 +78,7 @@ export async function decide(
       };
     } catch (error) {
       lastError = error;
-      logger.warn('[decision] provider 调用失败，尝试降级', {
+      logger.warn('[decision] provider 调用失败', {
         provider: id,
         message: error instanceof Error ? error.message : String(error),
       });
