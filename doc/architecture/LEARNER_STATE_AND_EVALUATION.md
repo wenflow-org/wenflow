@@ -488,9 +488,9 @@ interface InsightRecordProjectionPayload {
 
 ### 7.2 代码裁决检查点与独立成功率带
 
-- **代码裁决检查点**（`teaching-checkpoint.ts` `judgeCheckpointAnswer`）：选择题按选项集合精确判定；简答按「要点是否出现」保守判定。**仅当存在答案键时返回 `judgedBy: 'code'`**，否则返回 `null`，退回模型派生并标 `model-reference`。
-- **落库与反作弊**：结果落 `learner_evidence`（`evidenceType='checkpoint:result'`），置信度 `code = 0.95` / `model-reference = 0.6`。`checkpointForMessageResult` 严格剥离 `correctOptionIds / expectedKeywords`，**答案键绝不下发客户端**。
-- **独立成功率带**（`independent-success-band.service.ts`）：目标带 **`0.80 – 0.90`**、最小样本 **`6`**、回看窗口 **`14` 天**；低于下沿降档、高于上沿升档、带内或样本不足 `hold`（`evaluateSuccessBand`）。只认 `judgedBy='code'` 且**排除 `short_answer`**（避免简答系统性低估触发误降档）。
+- **检查点裁决**（`teaching-checkpoint.ts` `judgeCheckpointAnswer` / `resolveCheckpointJudgement`）：选择题按选项集合精确判定（`judgedBy='code'`）；简答自 2026-12-07 起停用字面要点匹配，交 rubric 模型复核（`judgedBy='model-rubric'`）；复核缺席时退回模型派生（`model-reference`）。
+- **落库与反作弊**：结果落 `learner_evidence`（`evidenceType='checkpoint:result'`），置信度 `code = 0.95` / `model-rubric = 0.85` / `model-reference = 0.6`。`checkpointForMessageResult` 严格剥离 `correctOptionIds / expectedKeywords`，**答案键绝不下发客户端**。
+- **独立成功率带**（`independent-success-band.service.ts`）：目标带 **`0.80 – 0.90`**、最小样本 **`6`**、回看窗口 **`14` 天**；低于下沿降档、高于上沿升档、带内或样本不足 `hold`（`evaluateSuccessBand`）。只认 `judgedBy='code'` 且**排除 `short_answer`**（简答现走 `model-rubric`，仍不进入以代码可复算为准的成功率带）。
 - **接线**：`TeachingContextBuilder.ts` 读取 `resolveSuccessBandVerdict` 后传给 `decideTaskDifficulty`。
 
 ### 7.3 独立锚题探针与延迟锚题
@@ -524,7 +524,7 @@ interface InsightRecordProjectionPayload {
 
 1. **观察性保持率曲线不是因果**：概念在何时被回顾由调度器（按稳定性 / 到期）与配额决定，与概念难度和掌握度强相关，不能将「间隔越长成功率越低」直接解读为因果（`retention-curve.ts`）；因果结论需要随机分配间隔的实验（目前未做）。
 2. **跨课档位 vs 课内动态**：独立传感器 + 双向成功率带仅作用于「跨课任务难度档位」，课内微调仍在教学 skill 层（`TaskDifficultyAdjustmentLedger.ts`）。
-3. **弱独立性自认**：检查点题目与答案键仍由 LLM 生成，真正独立的仅是「代码评判学习者作答」这一步（`teaching-checkpoint.ts`）；简答按关键词判定仍含噪声（`independent-success-band.service.ts`）。
+3. **弱独立性自认**：检查点题目与答案键仍由 LLM 生成，真正独立的仅是「评判学习者作答」这一步（`teaching-checkpoint.ts`）；简答改由 `model-rubric` 语义复核（0.85），仍非代码可复算，故被独立成功率带排除（`independent-success-band.service.ts`）。
 4. **策略常量非拟合结果**：BKT 先验、`D_floor`、成功率带（0.80–0.90）、归并双闸门（0.8 / 0.5）均为人工策略常量，非统计拟合参数。
 
 ---

@@ -10,7 +10,7 @@
 > - 它写给要**新增/改造/排障 Agent 与 Skill** 的开发者，目的是让改动有据可依，不被自动生成的文档牵着走。
 >
 > **与相邻文档的分工**
-> - [`prompts/AGENTS_SELF_INTRO.md`](../../prompts/AGENTS_SELF_INTRO.md)：**自动生成的机械附录**（`npm run prompts:self-intro`）。它是每个核心提示单元的 what——identity / channels / inputs / fields / handoff / constraints，**没有 why**。本文引用它，不整表照抄；要看某字段精确类型与边界原文，请翻它。
+> - [`prompts/AGENTS_SELF_INTRO.md`](../../prompts/AGENTS_SELF_INTRO.md)：**自动生成的机械附录**（`npm --prefix backend run prompts:self-intro`）。它是每个核心提示单元的 what——identity / channels / inputs / fields / handoff / constraints，**没有 why**。本文引用它，不整表照抄；要看某字段精确类型与边界原文，请翻它。
 > - [`SKILL_DEVELOPMENT_GUIDE.md`](../guides/SKILL_DEVELOPMENT_GUIDE.md)：**how-to**（选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试）。本文是它前面的 **why**；新增/改造请从本文建立意图，再走那篇的流程。
 > - [`SKILL_PROTOCOL_V4.md`](./SKILL_PROTOCOL_V4.md)：规范（什么是合法 core.yaml / 编排文件 / 编译产物，以及 Agent 中心的字段路由模型 §2.6）。
 > - 设计缘由来源：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)、[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md)、[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md)、[`EDUCATIONAL_THEORY_MAP.md`](../pedagogy/EDUCATIONAL_THEORY_MAP.md)。

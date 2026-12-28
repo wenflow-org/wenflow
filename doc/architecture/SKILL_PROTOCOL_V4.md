@@ -17,7 +17,7 @@
 ### 1.2 范围
 
 - 本协议约束 **`prompts/core/` 下的全部 core skill**（分类清单见附录 A）。**以 `prompts/core/` 实际文件数为准。**
-- code-only skill（acceptance-evidence-evaluator、goal-understanding-composer、teaching-strategy-selector）豁免，不进入核心文件体系（handler-only 确定性组件，无 LLM prompt）。
+- code-only skill（handler-only 确定性组件，无 LLM prompt）豁免，不进入核心文件体系。`acceptance-evidence-evaluator`、`goal-understanding-composer`、`teaching-strategy-selector` 已整体退役，不再属于现行 code-only 清单（见附录 A）。
 - 无生产调用点的注册 skill 维持现状，接入生产时必须先满足本协议（已退役的 skill 登记在 `backend/src/skills/retired-skills.ts`，见附录 A）。
 
 ## 2. 核心文件（core.yaml）
@@ -107,7 +107,7 @@ rules:
 - **编译**：确定性编译器把声明渲染进产物「使用通道」块的「输入契约声明」小节（含 name/type/desc 与来源标注；无声明则不渲染）。
 - **对账（advisory→strict）**：保存/编译预览/发布时按 kind 分叉核对——`skill:` 与字段路由表（`agent_field_routings`）核对（上游路由行 fieldId 前缀匹配且 handoff 包含本 skill）；`sandbox:` 与沙盘路径注册表核对（`sandbox-path-unregistered`）；`user:` 直接通过。`prompts:check-handoff --strict` 提供 fail-fast 模式。
 - **血缘**：`/core/:skillId/lineage` 返回静态注册表 ∪ 全仓 inputs 声明推导；血缘只推导 `skill:` 引用（sandbox/user 不参与 skill 血缘）。
-- **沙盘说明书**：`prompts/agent-snapshots.md`（`npm run prompts:snapshots` 生成，纳入版本控制，CI 校验漂移）——写 Prompt 的人据此查阅各 Agent 的输入通道与合法沙盘键。
+- **沙盘说明书**：`prompts/agent-snapshots.md`（`npm --prefix backend run prompts:snapshots` 生成，纳入版本控制，CI 校验漂移）——写 Prompt 的人据此查阅各 Agent 的输入通道与合法沙盘键。
 - **边界**：声明目前是文档化与对账用途，不改变运行时装配（orchestrator 仍按代码装配输入）。
 
 **配置式值流转（现行）**：运行时装配按声明装配——
@@ -195,7 +195,7 @@ prompts/orchestration/<stage>.yaml
 ```
 
 - **单源化**：编排文件是字段路由唯一声明源；字段定义只走编排文件。
-- **变更流程**：改字段/路由 = 改编排文件 + 跑 bootstrap（`npm run prompts:bootstrap`，或等启动灌入）；路由行的行级编辑也回写编排文件，走同一链路。
+- **变更流程**：改字段/路由 = 改编排文件 + 跑 bootstrap（`npm --prefix backend run prompts:bootstrap`，或等启动灌入）；路由行的行级编辑也回写编排文件，走同一链路。
 
 ## 3. 输入材料池（channels）
 
@@ -423,7 +423,7 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 
 **code-only（无 LLM prompt 的确定性组件）**
 
-acceptance-evidence-evaluator、goal-understanding-composer、teaching-strategy-selector：已注销 skill 身份，仅保留纯函数模块（`backend/src/skills/retired-skills.ts` 的 `RESIDUE_ONLY_SKILLS`）。
+acceptance-evidence-evaluator、goal-understanding-composer、teaching-strategy-selector：均已整体注销并清理独立目录与 Definition 导出，仅在 `backend/src/skills/retired-skills.ts` 的 `RESIDUE_ONLY_SKILLS` 保留历史 DB 残留清理名单；确定性纯函数已迁入消费方（`goal-conversation/understanding.ts`、`teaching-turn/teaching-strategy.ts`），仓库不存在 `acceptance-evidence-*` 模块。
 
 **退役机制**
 

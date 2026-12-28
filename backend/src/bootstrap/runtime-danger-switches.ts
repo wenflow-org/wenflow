@@ -74,18 +74,19 @@ export const GUARD_WEAKENING_SWITCHES: readonly DangerSwitch[] = [
  * 它们改变实现路径，不绕过校验——硬拒会误伤灰度，故只告警。
  */
 export const BEHAVIOR_SWITCHES: readonly DangerSwitch[] = [
-  { name: 'TEACHING_PRECHECK_DECISION', risk: '课堂前检改用决策模型（旧开关：1=on / 0=off，未设走 MODE）' },
+  { name: 'TEACHING_PRECHECK_DECISION', risk: '课堂前检旧开关：仅 MODE 未设或非法时生效（0=off，其余=on）；MODE 合法值优先' },
   { name: 'TEACHING_PRECHECK_MODE', risk: '课堂前检模式：默认 on（决策模型接入即生效并注入 controls.precheck）/ shadow（不注入 prompt，但显式声明的意图门仍生效）/ observe（纯观测）/ off' },
   { name: 'TEACHING_PRECHECK_MAX_ATTEMPTS', risk: '课堂前检单轮判定尝试次数（所有模式默认 2）；提高会增加决策模型调用量' },
   { name: 'TEACHING_PRECHECK_RETRY_BACKOFF_MS', risk: '课堂前检重试退避基数（默认 600ms，按尝试次数线性放大）' },
-  { name: 'TEACHING_ARGUMENT_TASK_DECISION', risk: '论证判别改用决策模型' },
-  { name: 'RESPONSE_TRIAGE_DECISION', risk: '响应分诊改用决策模型' },
+  { name: 'TEACHING_ARGUMENT_TASK_DECISION', risk: '候选适配器开关：论证判别接入决策模型尚未接入生产调用，开启不改变现行行为' },
+  { name: 'RESPONSE_TRIAGE_DECISION', risk: '候选适配器开关：响应分诊接入决策模型尚未接入生产调用，开启不改变现行行为' },
   { name: 'LOG_TRIAGE_DECISION_MODEL', risk: '日志归因指定决策模型' },
   { name: 'LOG_TRIAGE_DISABLED', risk: '日志归因整体停用，失败事件不再分类' },
   { name: 'DECISION_DISABLED', risk: '决策模型层整体停用，判定退回确定性兜底' },
   { name: 'MATERIAL_RANK_DECISION_DISABLED', risk: '资料排序停用决策模型判定' },
   { name: 'TEACHING_VISUAL_ENABLED', risk: '启用课堂配图生成（默认关闭，需额外视觉模型调用）' },
   { name: 'PROMPT_HOT_RELOAD', risk: '提示词文件改动直接热重载入库，绕过发布流程' },
+  { name: 'WENFLOW_ALLOW_KEYRING_KEY_REMOVAL', risk: '一次性放行 Keyring 历史密钥缺失（仅 secrets:migrate 后使用一次；无缺失仍保留=1 会告警提醒移除）' },
 ];
 
 /** 只有显式开启才算（留空 / 0 / false 一律关闭）。 */

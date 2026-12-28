@@ -39,7 +39,7 @@
 
 1. **独立拆出微模型 / 决策模型调用**：通过限制 `max_tokens`（仅输出枚举/短 JSON，如字段描述词 + 离散选项）将分类任务与主教学 Prompt 解耦，控制单次延迟与 Token 成本。
 2. **离线对比实验**：在 `backend/src/scripts/`（或虚拟学习者实验室）先跑小样本对照，对比「微模型 / 决策模型」与「现行正则」的准确率与耗时，禁止未做实验直接替换主链路规则。
-3. **显式溯源字段**：照 [student-intent.ts](../../backend/src/services/ai-teaching/student-intent.ts) 模板，返回结构必须携带 `source: 'decision'`（当前 `StudentIntentSource` 只有该值，已无 `'pattern'` 回退）；若新增微模型，按同一模式扩展来源枚举，便于线上观测决策覆盖率与回退比例。
+3. **显式溯源字段**：照 [student-intent.ts](../../backend/src/services/ai-teaching/student-intent.ts) 模板，返回结构必须携带 `source: 'decision'`。注意 student-intent 已无词面回退，`source` 固定为 `'decision'`，precheck 为 `null` 表示「本轮没有该意图」而不是回退，不能据此计算回退比例；若新增微模型且保留非模型兜底，必须扩展来源枚举并如实记录实际来源，便于线上观测决策覆盖率与回退比例。
 4. **Strict Fail-Open（仅限非语义层）**：旁路模型超时、限流或解析失败时，绝不阻塞课堂或路径主流程；但**语义判断（抽取/归并/复述/关系/相关度/锚点等）不得回退成关键词或字面相似度规则**——此时代码只让该语义层为空/不做该结论（fail-open），保留上游已有成功结果；纯结构/格式/出处核验可继续由确定性代码承担。要提高召回，应重试、多采样或另起语义复评，而不是规则补语义。
 
 ---
@@ -56,10 +56,10 @@
 - **裸数字时长解析收紧**：[capacity-authority.ts](../../backend/src/services/learning/capacity-authority.ts) 的 `parseSessionMinutes` 仅在整串匹配裸数字时生效，避免将「每周 2 次 / 3 天 / 2 周」误读为分钟数。
 - **单源正则与类型化错误码**：[output-consistency.ts](../../backend/src/skills/goal-conversation/output-consistency.ts) 与 [goal-conversation.parser.ts](../../backend/src/skills/goal-conversation/goal-conversation.parser.ts) 共享单一确认芯片正则；[ai-teaching.routes.helpers.ts](../../backend/src/routes/ai-teaching.routes.helpers.ts)、[FinalizationErrors.ts](../../backend/src/services/ai-teaching/FinalizationErrors.ts)、[virtual-session-http.ts](../../backend/src/core/virtual-session-http.ts) 与 [gates/telemetry.ts](../../backend/src/services/gates/telemetry.ts) 均优先识别显式 `error.code` / `status`。
 
-### 4.2 决策适配器（Strict Fail-Open）
-- **论证课判别**：[teaching-argument-task.ts](../../backend/src/services/ai-teaching/teaching-argument-task.ts) 提供 `resolveArgumentClassificationTask`（环境变量开关 `TEACHING_ARGUMENT_TASK_DECISION=1`，Strict Fail-Open 退回 `isArgumentClassificationTask`，返回带 `source: 'decision' | 'pattern'`）。
-- **分诊第二轴**：[response-triage.ts](../../backend/src/services/learning/response-triage.ts) 提供 `resolveSupportNeedWithDecision`（环境变量开关 `RESPONSE_TRIAGE_DECISION=1`，Strict Fail-Open 退回结构化字段）。
-- **灰度策略**：上述决策适配器默认关闭，经虚拟学习者实验室对照实验验证后按需放量。
+### 4.2 决策适配器（候选 · 尚未接入生产）
+- **论证课判别（候选）**：[teaching-argument-task.ts](../../backend/src/services/ai-teaching/teaching-argument-task.ts) 提供 `resolveArgumentClassificationTask`（环境变量开关 `TEACHING_ARGUMENT_TASK_DECISION=1`，返回带 `source: 'decision' | 'pattern'`）。**当前全仓无生产调用**，仅在单测中显式调用；生产仍由 `teaching-visual.service.ts` 的 `detectArgumentClassificationAsk` 词面判别决定是否出板书。
+- **分诊第二轴（候选）**：[response-triage.ts](../../backend/src/services/learning/response-triage.ts) 提供 `resolveSupportNeedWithDecision`（环境变量开关 `RESPONSE_TRIAGE_DECISION=1`，Strict Fail-Open 退回 `normalizeSupportNeed` 结构化字段）。**当前全仓无生产调用**，生产仍走结构化字段。
+- **灰度策略与红线**：上述两个开关是候选实验入口，尚未接入生产调用；开启不会改变线上行为。它们当前仍带词面/结构化 fallback，尚未满足 §2「语义判断不得回退规则」的红线；接入生产前须按 §3.2 完成对照实验，并改为语义层失败时为空/不做该结论（fail-open），不得用正则补语义。`BEHAVIOR_SWITCHES` 与 ENV 文档已标注其候选状态。
 
 ---
 

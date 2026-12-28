@@ -24,7 +24,7 @@ Goal/Path 直接在这条主线内收窄，而不是从零泛化澄清；学习�
 | 要素 | 业务含义 | 落点 |
 |---|---|---|
 | 声明 | 名称 / slug / 受众 / include / exclude / 状态 | `topic_packs` 行 + `TopicScopeDeclaration` |
-| 资料池 | 上传 / 本地目录挂载 / MCP 同步，单包 ≤ 100 份（池容量与在线窗口解耦） | `topic_pack_materials` + 文件系统 `topic-<packId>/` + `_atlas.json` |
+| 资料池 | 上传 / 本地目录挂载 / MCP 同步，单包 ≤ 100 份且导入整包 ≤ 50MB（池容量与在线窗口解耦） | `topic_pack_materials` + 文件系统 `topic-<packId>/` + `_atlas.json` |
 | 索引 | 同步编译 L0 全景地图 + 低并发后台离线补齐 Brief 与向量索引 | `topic-pack-atlas.service.ts` + `POST /:id/reindex` |
 | 验证 | 一键指派贴合本专题的正交虚拟学习者跑 Goal→Path，产出边界/引用/KC 完整度/成本 | `topic_pack_validation_runs` + `topic-pack-validation-scenario.service.ts` |
 | 开放 | 部署默认专题或专属链接（`?topic=<slug>`，可选口令）；学习者无感，可随时关闭 | `DEFAULT_TOPIC_PACK_SLUG` + `entryEnabled` + `resolveLearnerTopicPack` |
@@ -313,7 +313,7 @@ model topic_pack_validation_runs {
 - 导入**总是建新包**（新 id、新 slug；重名自动加 `-2`），从不覆盖已有包。
 - 正文按 `parseDocument` 重新解析（与上传同闸门），不信任外部结构声明。
 - `checksum` 不匹配的文件记 `failed`，不入库，不整体失败；导入结果返回 `added/failed`。
-- 导入整包请求体上限 `TOPIC_PACK_IMPORT_BODY_LIMIT = '50mb'`（独立于全局 2mb 限制，仅在 admin 鉴权后生效），可完整承载 48–100 份资料的导入包。
+- 导入整包请求体上限 `TOPIC_PACK_IMPORT_BODY_LIMIT = '50mb'`（独立于全局 2mb 限制，仅在 admin 鉴权后生效）。容量承诺是「单包 ≤100 份**且**整包 ≤50MB」：导出侧没有总量上限（每份 markdown 全量入包），超过 50MB 的合法导出包无法回导，需要拆分后再导入。
 - 版本不认识直接拒绝（`TOPIC_PACK_EXPORT_VERSION = 1`）。
 
 ---

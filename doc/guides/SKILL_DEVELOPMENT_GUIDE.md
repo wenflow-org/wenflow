@@ -30,7 +30,7 @@
 | 注册点 | `skillHandlers`（skills/index.ts）+ manifest（F12） | `v4-aux-skills/index.ts` 的 META 表 + `auxSkillHandlers` | `skillHandlers` + manifest（F12） |
 | 运行时 prompt | 发布 core → agent_prompts ACTIVE | 发布 core → agent_prompts ACTIVE | 无（豁免） |
 
-> 注：表中 `prompts/skills.yaml` 为 Skill 注册表；文中 `F1~F12` 为 `npm run prompts:skills:check` 的校验规则编号。
+> 注：表中 `prompts/skills.yaml` 为 Skill 注册表；文中 `F1~F12` 为 `npm --prefix backend run prompts:skills:check` 的校验规则编号。
 
 **选择建议**：
 - 是阶段主链的决策/产出节点（需要字段路由参与跨阶段流转）→ **mainline**。
@@ -188,7 +188,7 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 
 ## 6. 门禁：prompts:check:all（7 项）与 prompts:audit:advisory（8 项）
 
-`npm run prompts:check:all`（backend，7 项运行时安全校验），新增/修改 skill 与字段后必须全绿：
+`npm --prefix backend run prompts:check:all`（7 项运行时安全校验），新增/修改 skill 与字段后必须全绿：
 
 | 子门禁 | 校验什么 | 违规等级 |
 |---|---|---|
@@ -200,7 +200,7 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 | `prompts:yaml-scalar:check` | `prompts/core/*.yaml` 裸列表标量是否含 ` #`（防 YAML 将规则后半截误判为注释） | error |
 | `prompts:fields-sync:check` | core fields 与 编排产出行：缺项（error）/ 孤儿（warn）/ 类型不一致（error） | 见上 |
 
-重型基线与快照审计另在 `npm run prompts:audit:advisory`（backend，8 项）中执行，**不包含在 `prompts:check:all` 内**：
+重型基线与快照审计另在 `npm --prefix backend run prompts:audit:advisory`（8 项）中执行，**不包含在 `prompts:check:all` 内**：
 
 | 子门禁 | 校验什么 | 违规等级 |
 |---|---|---|
@@ -211,7 +211,7 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 | `prompts:threshold-coupling:check` | 提示词文本 与 代码常量阈值耦合（memory-curator 阈值、teaching-wrapup 档位锚点等） | error |
 | `prompts:lineage:check` | `prompts/field-lineage.yaml` 真源与 TS 内置兜底表一致，且 skillId 均在活跃清单 | error |
 
-> `prompts:audit:advisory` 的 8 项为：上表 6 项 + `prompts:strict-activation:check` + `prompts:core-schema:check`。发布前如需全量基线审计，应显式同时运行 `prompts:check:all` 与 `prompts:audit:advisory`；只跑前者不会覆盖这 8 项。
+> `prompts:audit:advisory` 的 8 项为：上表 6 项 + `prompts:strict-activation:check` + `prompts:core-schema:check`。发布前如需全量基线审计，应显式同时运行 `prompts:check:all` 与 `prompts:audit:advisory`；只跑前者不会覆盖这 8 项（在仓库根执行时均加 `npm --prefix backend run` 前缀）。
 
 > `prompts:payload-prefix:check:strict` 依赖真实调用遥测（`prompt_call_logs`），不在干净空库的 `prompts:check:all` 中执行。发布后或本地已有实际对话/课堂样本时，单独在 `backend/` 运行；任一已声明 skill 没有可解析样本或最新载荷的稳定段键序违规，都会非零退出。无遥测环境可用报告模式 `npm run prompts:payload-prefix:check` 查看覆盖率。
 
@@ -244,7 +244,7 @@ judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 | 后端单测 | `npx jest --runInBand`（backend） | 字段 API：`prompt-lab.field-add.test.ts` / `prompt-lab.field-edit.test.ts`（PATCH 改 / DELETE 保护检查 / 双写回滚 / 落库 update 语义 / 幂等） |
 | 类型检查 | `npm run typecheck`（backend）/ `npm run typecheck`（frontend），均带增量缓存 | 全量 |
 | 前端构建 | `npm run build`（frontend） | 产物可部署 |
-| 门禁 | `npm run prompts:check:all`（7 项）；重型基线审计另跑 `npm run prompts:audit:advisory`（8 项） | 第 6 节 |
+| 门禁 | `npm --prefix backend run prompts:check:all`（7 项）；重型基线审计另跑 `npm --prefix backend run prompts:audit:advisory`（8 项） | 第 6 节 |
 | 全链 | `npm run check`（仓库根） | security:scan + prisma + typecheck + llm:calls + prompts:check + 全量测试 + 双端构建 |
 
 测试字段 API 的约定（隔离真实 prompts/）：jest 内设置 `CORE_FILES_DIR` / `ORCHESTRATION_DIR` /
@@ -266,7 +266,7 @@ judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 [ ] 5. 填 core.yaml：identity/channels/rules/inputs/fields/constraints/params（消除 TODO）
 [ ] 6. 「指令与字段」页签的字段子视图：＋加字段 登记产出字段（或手工写编排 fields/routings）→ fields-synced 过档
 [ ] 7. 在线试跑：SkillDesignPage「在线试跑」页签（最近调用 + 真实输入重跑）验证输出
-[ ] 8. 门禁：npm run prompts:check:all（7 项）全绿；发布前按需运行 prompts:audit:advisory（8 项）
+[ ] 8. 门禁：npm --prefix backend run prompts:check:all（7 项）全绿；发布前按需运行 npm --prefix backend run prompts:audit:advisory（8 项）
 [ ] 9. 发布：编译预览 → publish-core（非 safe 填 developerApproval 引用；语义门 409 需人工确认）
 [ ] 10. 验证完成度 = live（workbench-meta completion）
 [ ] 11. 回归：npm run check（全链）

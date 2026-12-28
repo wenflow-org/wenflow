@@ -48,6 +48,13 @@ describe('scanDangerSwitches', () => {
     expect(scan.behavioral.map((item) => item.name)).toEqual(['TEACHING_VISUAL_ENABLED']);
   });
 
+  it('WENFLOW_ALLOW_KEYRING_KEY_REMOVAL 是行为开关，绝不能进入生产阻断档', () => {
+    const scan = scanDangerSwitches({ WENFLOW_ALLOW_KEYRING_KEY_REMOVAL: '1' });
+    expect(scan.blocking).toEqual([]);
+    expect(scan.behavioral.map((item) => item.name)).toEqual(['WENFLOW_ALLOW_KEYRING_KEY_REMOVAL']);
+    expect(() => assertDangerSwitchesSafe({ WENFLOW_ALLOW_KEYRING_KEY_REMOVAL: '1' }, 'production')).not.toThrow();
+  });
+
   it('模板空占位（= 空字符串）不算开启', () => {
     const scan = scanDangerSwitches({ SKIP_PERMISSIONS_AUDIT: '' });
     expect(scan.blocking).toEqual([]);
