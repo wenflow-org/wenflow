@@ -796,9 +796,7 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
       lastTeacherText: teachingOutput.reply,
       boardNumbers: numbersOnBoard(board.figure?.maskedSpec),
     });
-    // 阶段协议下轴冻结：只有老师明确换了对象/条件（scene，强信号）才允许重画；「老师提到了板上还没有的
-    // 数字」这类弱信号不重画——实录里 8 个版本换了 6 次轴，学生每轮都要重新找参照物。
-    if (intent.exampleChange !== 'none' && (!phaseView || intent.exampleChange === 'scene')) {
+    if (intent.exampleChange !== 'none') {
       // 换例重绘守门（2026-11-13 修复批 4b，BOARD_MISMATCH 聚类 major×3）：换例信号最弱一档
       // （老师只是提到板上还没有的数字，没说换成/改成/假设）常是**同例深挖**——此时重绘会把
       // 同一例子的板改成编造的变体，与教师开场口述/旧板自相矛盾（实证：财务课 rev2「付出货款

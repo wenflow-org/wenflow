@@ -17,12 +17,12 @@
  *   → audit（审错：给一个错误说法让学生挑错；第 3 道题）
  *   → close（收束：学生 3 句话总结 + 对照验收标准；终检由既有课末终检负责）
  *
- * 出题只发生在 integrate / transfer / audit 三个阶段，每阶段至多 1 道（卡上可重答 1 次）。
+ * full/exam 剖面下出题只发生在 integrate / transfer / audit 三个阶段，每阶段至多 1 道（卡上可重答 1 次）；
+ * dialogue 剖面（非备考默认态）全程 `emitCheckpoint = false`。
  * 这是「检查替代教学」的结构性修法：不是加一句提示词劝模型少出题，而是让它没有出题的时机。
  *
  * 依据：分段（segmenting d≈0.70）、预训练（pre-training d≈0.46）、预测—揭晓（productive failure
- * 须配 consolidation）、ICAP（填空是 Active，成句解释才是 Constructive）。详见
- * docs/research/multimedia-diagram-tutoring-research.md §11。
+ * 须配 consolidation）、ICAP（填空是 Active，成句解释才是 Constructive）。
  *
  * 本模块全部是纯函数（无 IO、无模型调用），供 engine 每回合调用两次：
  *   `resolveLessonPhaseTurn`（回合开始：算出本轮所处阶段、能否出题、板书露到哪一段、给老师的阶段指令）
@@ -52,7 +52,7 @@ export type LessonProfile = 'full' | 'compact' | 'dialogue';
  * 阶段/分段为什么推进（只留痕，不参与推进决策）。
  * 诊断的问题是「这节课是模型自己走下来的，还是被回合上限推走的」：
  *   - segment_cap：分段讲满回合上限被推走——模型没说讲完，是代码推的；
- *   - segment_done：模型自己声明本段讲完；
+ *   - segment_done：模型声明本段讲完（另在 `dialogue` 剖面 `transfer` 阶段达回合上限时也会记此原因）；
  *   - orient_cap：点名讲满两轮被推进建构；orient_done：点名一轮学生不困惑，自然进入；
  *   - learner_skip：学生明确要求直接练/考；check_passed / check_attempted：检查通过 / 本阶段已出过一道题；
  *   - turn_cap：整课回合上限，强制收束；end_intent：学生要下课；forced_close：外部强制收口。
@@ -1069,7 +1069,9 @@ function buildDirective(
   if (completionDue) {
     return [
       head,
-      '收束阶段已到：用 1–2 句回应（点出最扎实的一处、最该再练的一处），然后照系统安排进行结课（如附带终检题，不要再追加别的问题）；不要自己宣布任务完成。',
+      gapKcs.length > 0
+        ? '收束阶段已到但仍有核心学习目标缺独立证据：用 1–2 句回应当前掌握情况，不要宣布任务完成或用「不再出题」关门。'
+        : '收束阶段已到：用 1–2 句回应（点出最扎实的一处、最该再练的一处），然后照系统安排进行结课（如附带终检题，不要再追加别的问题）；不要自己宣布任务完成。',
       gapPracticeLine,
       closeAlreadySaidLine,
     ].filter(Boolean).join('\n');
