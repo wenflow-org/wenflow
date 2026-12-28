@@ -24,11 +24,9 @@
  * （避免状态机与脚本重复执行）；wired / recentCalls 为跨切面展示项，不参与状态推进。
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
 import {
+  handlerFileExists,
   loadSkillsBookRaw,
-  REPO_ROOT,
   resolveRegistrationPoint,
   type SkillsBook,
   type SkillEntry,
@@ -260,7 +258,7 @@ export function computeCompletionState(input: ComputeCompletionInput): SkillComp
 export interface CompletionAssemblyDeps {
   /** 户口簿（默认 loadSkillsBookRaw） */
   book?: SkillsBook;
-  /** F5/F6 文件存在性（默认 REPO_ROOT 解析 + fs.existsSync） */
+  /** F5/F6 文件存在性（默认源码仓库或容器 dist 编译产物） */
   existsFile?: (relativePath: string) => boolean;
   /** F11 注册判定（默认 F11 同款键集分派） */
   registeredCheck?: (entry: SkillEntry) => boolean;
@@ -306,10 +304,6 @@ export function hasScaffoldTodo(core: CoreFile): boolean {
   return text.includes('TODO');
 }
 
-function defaultExistsFile(relativePath: string): boolean {
-  return fs.existsSync(path.resolve(REPO_ROOT, relativePath));
-}
-
 function defaultInManifest(skillId: string): boolean {
   return listRawManifestEntries().some(
     (item) => item.kind === 'skill' && item.id === `skill:${skillId}`,
@@ -330,7 +324,7 @@ export async function buildCompletionInput(
   entry: SkillEntry,
   deps?: CompletionAssemblyDeps,
 ): Promise<ComputeCompletionInput> {
-  const existsFile = deps?.existsFile ?? defaultExistsFile;
+  const existsFile = deps?.existsFile ?? handlerFileExists;
   const registered = deps?.registeredCheck ? deps.registeredCheck(entry) : defaultRegisteredCheck(entry);
 
   // core（handler-only 无 coreFile，档位豁免 → null）

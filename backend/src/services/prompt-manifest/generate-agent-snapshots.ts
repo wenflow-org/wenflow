@@ -14,6 +14,7 @@ import path from 'path';
 import { SANDBOX_AGENT_IDS, SANDBOX_EXTRA_KEYS } from '../agents/agent-contract-view';
 import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
 import { loadCoreFieldDeclarations } from '../skill-registry/skill-output-validator';
+import { PROMPTS_ROOT } from '../prompt-lab/prompt-paths';
 
 interface SeedRoutingLike {
   agentId: string;
@@ -163,7 +164,9 @@ export async function generateAgentSnapshotsContent(): Promise<string> {
   return render();
 }
 
-export const AGENT_SNAPSHOTS_TARGET = path.resolve(__dirname, '../../../../prompts/agent-snapshots.md');
+// 与 PROMPTS_DIR 同源：容器内为 /app/data/prompts/agent-snapshots.md（可写持久卷）；
+// 写死 __dirname 向上四级在 Docker 编译产物中会落到不可写的 /prompts。
+export const AGENT_SNAPSHOTS_TARGET = path.join(PROMPTS_ROOT, 'agent-snapshots.md');
 
 /** 快照漂移检测：渲染正文 vs 磁盘产物（--check 与 health-center 共用同一实现） */
 export async function checkAgentSnapshotsDrift(
