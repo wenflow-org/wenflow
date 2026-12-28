@@ -364,8 +364,6 @@ import { useRouter } from 'vue-router';
 import { Box, Medal, Sparkles, BookOpen, ArrowRight } from 'lucide-vue-next';
 import request from '@/utils/api';
 import { learningAPI } from '@/api/learning';
-import { toast } from '@/utils/toast';
-import { localStorageSafe } from '@/utils/storage';
 import { useUserStore } from '@/stores/user';
 import V2Nav from './V2Nav.vue';
 import V2Footer from './V2Footer.vue';
@@ -380,12 +378,29 @@ import { describeRequestError } from '@/utils/httpError';
 import { computeStreakDays } from './streak';
 import { calendarSessionParams } from './sessionWindow';
 import { clientTimeZoneParams } from '@/utils/clientTimeZone';
-import { buildGenerationRetryCopy, isDesignPollingActive } from './learningPathProgress';
-import { resolvePathDisplayTitle } from './learningPathCardModel';
-import { pickCurrentTask, useCurrentTask } from '@/composables/useCurrentTask';
-import { useSafePolling } from '@/composables/useSafePolling';
+import { useCurrentTask } from '@/composables/useCurrentTask';
 import { unwrapArray } from './unwrap';
 import { GOAL_STARTERS } from './goal-conversation/useGoalScenes';
+import {
+  NETWORK_FALLBACK,
+  buildPathRail,
+  buildSkillActions,
+  computeActionDesc,
+  computeActionReason,
+  computeNearestAchievement,
+  computePathBadge,
+  computeStateTag,
+  computeStreakNote,
+  computeTipTone,
+  fmtDuration,
+  heatLevel,
+  minutesParts,
+  pickPrimaryPath,
+  resolveBaseTipText,
+  type PathView,
+  type SkillAction,
+} from './v2-dashboard/dashboardHelpers';
+import { useDashboardPollingAndRetry } from './v2-dashboard/useDashboardPollingAndRetry';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -393,9 +408,6 @@ const userStore = useUserStore();
 /* ================= 基础状态 ================= */
 const loading = ref(true);
 const tipDismissed = ref(false);
-const retrying = ref(false);
-/* 最近一次目标规划（localStorage，按 userId 隔离；与 /goal-conversation 的「上次规划」同源）：
-   只在 empty 态渲染恢复入口，已有路径的行动/生成/异常态布局不受影响。 */
 const recentGoal = ref<{ id: string; preview: string } | null>(null);
 function syncRecentGoal() {
   recentGoal.value = loadRecentGoalsForUser(userStore.user?.id ?? null)[0] ?? null;
@@ -413,26 +425,18 @@ const dateText = computed(() => {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]}`;
 });
 
-/* 起步示例：与目标规划入口共用同一份精选 starter（持续学习 / 认知升级口径同源） */
-const examples = GOAL_STARTERS;;
+const examples = GOAL_STARTERS;
 
 /* ================= 数据加载 ================= */
 const reviewDue = ref<Array<{ conceptKey: string; label: string; retention: number; reason: string; estimatedMinutes: number }>>([]);
-/**
- * 课内温故计划（记忆层 · 认知负担动态调整）：今天课上实际会接几个、还有多少在排队。
- * 后端按「负担预算」裁剪（复合概念吃更多预算），比 due 列表的接口上限（20）更能代表真实工作量。
- */
 const reviewPlan = ref<{
   items: Array<{ conceptKey: string; label: string; retention: number }>;
   backlogCount: number;
   budget: number;
-  /** 当日额度（跨会话共享）与明日预告 */
   daily?: { date: string; limitLoad: number; usedLoad: number; remainingLoad: number };
   tomorrowCount?: number;
 } | null>(null);
-/** 课前复习提醒（2026-11-29 定稿）：原先独立成「今日安排」卡，正文自己写着
-    「不用额外安排」，却把左右两栏撑得不等高；现在只做行动卡里的一行轻提示。
-    数量口径：优先课内温故计划（本节实际会接的），拿不到时回退到期清单。 */
+
 const reviewHint = computed(() => {
   const planned = reviewPlan.value?.items?.length ?? 0;
   if (planned > 0) return `本节开头含 ${planned} 个旧知识点复习`;
@@ -441,20 +445,11 @@ const reviewHint = computed(() => {
   if (reviewDue.value.length > 0) return `本节开头会带 ${reviewDue.value.length} 个到期知识点复习`;
   return '';
 });
+
 const loadError = ref(false);
-/** 整页失败原因：429 明说限流并给等待秒数，不再一律写成“网络不稳定” */
-const NETWORK_FALLBACK = '暂时无法连接服务，请稍后重试。';
 const loadErrorDescription = ref(NETWORK_FALLBACK);
-/** 各数据源失败标记：区块级降级提示（不整页失败，也不伪装成空态） */
-const sourceFailed = ref<Record<string, boolean>>({
-  week: false,
-  /** 路径列表读取失败：用于区分「真的没有路径」与「读不到路径」 */
-  paths: false
-});
-/**
- * SWR 快照（模块级，跨导航存活）：进入学习台先立即渲染上一次数据（无骨架屏），
- * 随后静默刷新；月历仅在快照与当前月份一致时才复用，避免闪现错月数据。
- */
+const sourceFailed = ref<Record<string, boolean>>({ week: false, paths: false });
+
 function buildDashboardSnapshot() {
   return {
     userId: userStore.user?.id ?? null,
@@ -463,22 +458,28 @@ function buildDashboardSnapshot() {
     sessions: sessions.value,
     achievements: achievements.value,
     reviewDue: reviewDue.value,
-    reviewPlan: reviewPlan.value
+    reviewPlan: reviewPlan.value,
   };
 }
 let dashboardSnapshot: ReturnType<typeof buildDashboardSnapshot> | null = null;
+
+async function fetchSessions() {
+  const response = await request.get('/users/me/sessions', {
+    params: calendarSessionParams(),
+  });
+  const raw: unknown = response.data ?? response;
+  return (Array.isArray(raw) ? raw : []) as Array<Record<string, any>>;
+}
 
 async function loadAll() {
   const currentUserId = userStore.user?.id ?? null;
   const snap = dashboardSnapshot && dashboardSnapshot.userId === currentUserId ? dashboardSnapshot : null;
   if (snap) {
-    // 先渲快照（loading 不置 true → 不出骨架屏），随后静默刷新
     stats.value = snap.stats;
     paths.value = snap.paths;
     achievements.value = snap.achievements;
     reviewDue.value = snap.reviewDue;
     reviewPlan.value = snap.reviewPlan;
-    // 会话窗口固定为「最近 500 条」，快照与实时刷新同窗，复用不会闪现错窗数据
     sessions.value = snap.sessions;
   } else {
     loading.value = true;
@@ -490,20 +491,13 @@ async function loadAll() {
     learningAPI.getStats(),
     learningAPI.getPaths(),
     fetchSessions(),
-    // 成就连击按浏览器本地日切分，与同页 streakDays 的 localDateKey 同源
     request.get('/achievements/all', { params: clientTimeZoneParams() }),
     request.get('/ai-teaching/review/due'),
-    request.get('/ai-teaching/review/plan')
+    request.get('/ai-teaching/review/plan'),
   ]);
-  // 所有数据源全部失败 → 整页加载失败态（避免误渲染成新手空态）；
-  // 有快照时保留旧内容静默失败（不闪错误态，下一次进入再重试）
   if (fastGroup.every((r) => r.status === 'rejected')) {
     if (!snap) {
-      // 取第一个失败原因：429 显示「请求过于频繁 + Retry-After」，5xx 显示服务不可用，
-      // 只有真正的传输层错误才保留“网络不稳定”的措辞。
-      const firstRejected = fastGroup.find(
-        (r): r is PromiseRejectedResult => r.status === 'rejected'
-      );
+      const firstRejected = fastGroup.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       loadErrorDescription.value = describeRequestError(firstRejected?.reason);
       loading.value = false;
       loadError.value = true;
@@ -512,10 +506,19 @@ async function loadAll() {
   }
   const [statsR, pathsR, sessionsR, achR, dueR, planR] = fastGroup;
   if (statsR.status === 'fulfilled') stats.value = statsR.value as Record<string, any>;
-  if (pathsR.status === 'fulfilled') { paths.value = pathsR.value as unknown as Array<Record<string, any>>; sourceFailed.value.paths = false; } else sourceFailed.value.paths = true; // 路径失败不得被读成「没有路径」
-  if (sessionsR.status === 'fulfilled') { sessions.value = sessionsR.value; sourceFailed.value.week = false; } else sourceFailed.value.week = true; // 近 7 天节奏依赖 sessions
+  if (pathsR.status === 'fulfilled') {
+    paths.value = pathsR.value as unknown as Array<Record<string, any>>;
+    sourceFailed.value.paths = false;
+  } else {
+    sourceFailed.value.paths = true;
+  }
+  if (sessionsR.status === 'fulfilled') {
+    sessions.value = sessionsR.value;
+    sourceFailed.value.week = false;
+  } else {
+    sourceFailed.value.week = true;
+  }
   if (achR.status === 'fulfilled') achievements.value = unwrapArray(achR.value);
-  /* 复习数据失败不再单区块报错：提醒已收成行动卡一行，取不到就安静地不显示 */
   if (dueR.status === 'fulfilled') {
     const body = dueR.value?.data ?? dueR.value ?? {};
     reviewDue.value = Array.isArray(body.items) ? body.items : [];
@@ -526,107 +529,13 @@ async function loadAll() {
   }
   loading.value = false;
   dashboardSnapshot = buildDashboardSnapshot();
-  // AI 引导文案独立异步：慢（模型生成可达数秒）也不阻塞首屏，失败静默降级
   learningAPI.getAdaptiveGuidance()
     .then((body) => { guidance.value = body as Record<string, any> | null; })
     .catch(() => { /* 引导缺失不影响首屏 */ });
 }
 
-/* 会话窗口：最近 500 条（与学习状态页/账户页同一口径；2026-12-01 P2）。
-   原实现给学习台单独加「近 90 天」日期窗，超过 90 天的连续学习记录会被截断——
-   同一账号学习台显示 90 天、学习状态/个人中心（limit=500 无日期窗）可能更多。
-   现在三页都只传 limit=500 + fields=calendar：streak / 近 7 天节奏共用同一份近期数据，
-   响应仍是几十 KB（calendar 只取日期/时长/次数），不按日期再收窄。 */
-async function fetchSessions() {
-  const response = await request.get('/users/me/sessions', {
-    params: calendarSessionParams()
-  });
-  const raw: unknown = response.data ?? response;
-  return (Array.isArray(raw) ? raw : []) as Array<Record<string, any>>;
-}
-
 /* ================= 页面状态推导 ================= */
-interface StageView { title: string; status: 'done' | 'current' | 'todo' | 'blocked'; note: string; taskCount: number }
-interface PathView {
-  id: string; title: string; sub: string; percent: number; hours?: number;
-  stages: StageView[]; completed: boolean; failed: boolean; generating: boolean; retryType: string | null; errorText: string;
-}
-
-const primaryPath = computed<PathView | null>(() => {
-  if (!paths.value.length) return null;
-  /* 主路径必须和页面标题/今日行动同源（2026-11-29 用户走查）：
-     headline、subtitle、todayActions 都来自 adaptive-guidance 的 summary.path，
-     而这里此前按 paths 数组顺序挑「第一条可学路径」——两条并行路径时会出现
-     「标题是物理课、今日行动是行为经济学」的同屏打架。
-     先认 guidance 指定的 pathId，找不到才回退原来的挑选规则。 */
-  const guidedId = String(guidance.value?.summary?.path?.pathId || '');
-  const guided = guidedId ? paths.value.find((x) => x.id === guidedId) : undefined;
-  // 渐进式路径在「后续阶段设计」时 phase 可能仍是 stage_design，但 canStartLearning=true：
-  // 这类路径必须继续作为主路径展示（不能被当成还在生成而让看板停在 generating/attention）。
-  // 2026-12-19：guidance 读取失败时不能按数组/创建时间乱挑第一条（会把「今日行动」换成另一条旧路径），
-  // 回退到最近有变动（updatedAt 最新）的可学路径；没有 updatedAt 时保持原数组顺序。
-  const candidates = paths.value.filter((x) => {
-    const lc = x.generationLifecycle;
-    return x.status !== 'completed' && (lc?.canStartLearning === true || lc?.phase === 'ready');
-  });
-  const mostRecent = [...candidates].sort((a, b) => {
-    const ta = Date.parse(String(a.updatedAt || ''));
-    const tb = Date.parse(String(b.updatedAt || ''));
-    return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
-  })[0];
-  const p = guided ?? mostRecent ?? paths.value[0];
-  return toPathView(p);
-});
-
-function toPathView(p: Record<string, any>): PathView {
-  const lc = p.generationLifecycle;
-  // 只有「不可学」的失败/生成态才占据看板主状态；后续设计进行中但已有阶段可学仍按 active。
-  const failed = !!lc && lc.phase !== 'ready' && lc.canStartLearning !== true
-    && (lc.status === 'failed' || lc.status === 'stale');
-  const generating = !!lc && lc.phase !== 'ready' && !failed && lc.canStartLearning !== true;
-  const weeks = p.milestones || p.weeks || [];
-  let total = 0;
-  let done = 0;
-  const stages: StageView[] = weeks.map((w: Record<string, any>, i: number) => {
-    const tasks = w.subtasks || w.tasks || [];
-    const doneCount = tasks.filter((t: Record<string, any>) => t.status === 'completed').length;
-    total += tasks.length;
-    done += doneCount;
-    return {
-      title: w.title || `阶段 ${i + 1}`,
-      status: tasks.length && doneCount === tasks.length ? 'done' : 'todo',
-      note: tasks.length ? `${doneCount}/${tasks.length} 任务` : (w.goal || ''),
-      taskCount: tasks.length
-    };
-  });
-  const firstOpen = stages.findIndex((s) => s.status !== 'done');
-  stages.forEach((s, i) => {
-    if (s.status !== 'done') s.status = i === firstOpen ? (failed ? 'blocked' : 'current') : 'todo';
-  });
-  /* R15：生成中/失败行占位 title → goalTitle/目标主题（与列表、详情同源）；正式标题原样保留。 */
-  const title = (generating || failed)
-    ? resolvePathDisplayTitle(p, failed ? 'failed' : 'generating')
-    : (p.title || p.name || '未命名路径');
-  const completed = p.status === 'completed';
-  const progress = p.learningProgress ?? lc?.learningProgress;
-  const progressPercent = typeof progress?.percent === 'number'
-    ? Math.round(progress.percent)
-    : (total ? Math.round((done / total) * 100) : 0);
-  const percent = completed ? 100 : Math.max(0, Math.min(99, progressPercent));
-  return {
-    id: p.id,
-    title,
-    sub: p.deadlineText ? `目标 ${p.deadlineText}` : (p.subject || ''),
-    percent,
-    hours: p.estimatedHours,
-    stages,
-    completed,
-    failed,
-    generating,
-    retryType: lc?.retryType ?? null,
-    errorText: lc?.errorMessage || ''
-  };
-}
+const primaryPath = computed<PathView | null>(() => pickPrimaryPath(paths.value, guidance.value));
 
 const pageState = computed<'active' | 'attention' | 'generating' | 'empty'>(() => {
   if (!primaryPath.value) return 'empty';
@@ -635,75 +544,22 @@ const pageState = computed<'active' | 'attention' | 'generating' | 'empty'>(() =
   return 'active';
 });
 
-/* 进行中路径（2026-11-29 用户走查）：宽屏下半屏只有「最近学习」一张卡，
-   多条并行路径却只能去学习路径页换课。这里补一条紧凑入口，直接落到
-   该路径当前任务（没有可学任务就落路径详情），不再多一跳。 */
-const pathRail = computed(() => {
-  if (paths.value.length < 2) return [];
-  return paths.value
-    .map((raw) => ({ raw, view: toPathView(raw) }))
-    .filter(({ view }) => !view.completed && !view.failed)
-    .map(({ raw, view }) => {
-      const tasks: Array<{ id?: string; title?: string; status?: string }> = (
-        raw.milestones || raw.weeks || []
-      ).flatMap((w: Record<string, any>) => w.subtasks || w.tasks || []);
-      const task = pickCurrentTask(tasks);
-      return {
-        id: view.id,
-        title: view.title,
-        percent: view.percent,
-        taskTitle: task?.title || '',
-        to: task?.id
-          ? `/learn/${task.id}?pathId=${encodeURIComponent(view.id)}`
-          : `/learning-path/${view.id}`,
-        current: view.id === primaryPath.value?.id
-      };
-    })
-    // 当前正在推进的那条排最前：切换条默认从「你现在的课」开始读。
-    .sort((a, b) => Number(b.current) - Number(a.current))
-    // 常规档只露 6 条；≥1800×1150 的大屏放出第 7–15 条，并让路径栏吃掉剩余高度。
-    .slice(0, 15);
+const pathRail = computed(() => buildPathRail(paths.value, primaryPath.value?.id).slice(0, 15));
+
+const { retryCopy, retrying, doRetry, pendingControl } = useDashboardPollingAndRetry({
+  paths,
+  primaryPath,
+  guidance,
+  userId: computed(() => userStore.user?.id),
+  loadAll,
 });
 
-/* 生成中轮询（2026-09-27 修复）：生成卡与提示条一直承诺「完成后自动刷新」，
-   但此前没有任何轮询兑现——用户在卡前干等永远不更新。现按承诺用 useSafePolling
-   每 25s 拉一次 getPaths：phase 离开 generating（ready/failed）即停轮询并 loadAll
-   刷新全量（失败态走手动重试卡，不再轮询）；skipWhenHidden 页面隐藏时跳过，
-   连续失败有退避+断路器兜底。失败态点「重新生成」成功后 loadAll 把状态推回
-   generating，这里同样接管后续轮询。 */
-/**
- * 轮询判据是「确实有 queued/processing 的生成/设计 run」，不是 pageState：
- * 渐进式路径后续阶段设计时 pageState 仍是 active（可学），但新阶段完成后页面需要刷新。
- * 失败/暂停/就绪都不再轮询，避免空转。
- */
-const pathsNeedPolling = computed(() => paths.value.some((p) => {
-  const lc = p.generationLifecycle;
-  if (!lc) return false;
-  if (isDesignPollingActive(lc)) return true;
-  return lc.phase === 'core' && (lc.status === 'queued' || lc.status === 'processing');
-}));
-const generationPolling = useSafePolling(
-  async () => {
-    paths.value = (await learningAPI.getPaths()) as unknown as Array<Record<string, any>>;
-    if (!pathsNeedPolling.value) {
-      // 到达终态：fn 内 stop 避免再调度（composable 约定的业务终止方式），再刷全量
-      generationPolling.stop();
-      await loadAll();
-    }
-  },
-  { interval: 25000, skipWhenHidden: true }
-);
-watch(pathsNeedPolling, (needs) => {
-  if (needs) generationPolling.start();
-  else generationPolling.stop();
-}, { immediate: true });
-
 /* ================= 今日任务 ================= */
-/* 用共享 pickCurrentTask/useCurrentTask（与路径详情页 currentTask 同一算法）：
-   原实现按周遍历、首个有未完成任务的周就返回——周1 有 todo、周2 有 in_progress 时
-   会选成周1 的旧任务，与详情页「开始学习」指向不同课（2026-09-25 收口）。
-   标题用任务本名：guidance 的 taskTitle 是同一节课的另一种说法，覆盖后会与课堂页
-   标题不一致（决策链要求「今日行动 → 课堂」同一个任务）。 */
+function rawWeeksOf(pathId: string) {
+  const p = paths.value.find((x) => x.id === pathId);
+  return p?.milestones || p?.weeks || [];
+}
+
 const allPathTasks = computed<Array<Record<string, any>>>(() => {
   if (pageState.value !== 'active' || !primaryPath.value) return [];
   const out: Array<Record<string, any>> = [];
@@ -714,22 +570,14 @@ const allPathTasks = computed<Array<Record<string, any>>>(() => {
 });
 const todayTask = useCurrentTask(allPathTasks);
 
-function rawWeeksOf(pathId: string) {
-  const p = paths.value.find((x) => x.id === pathId);
-  return p?.milestones || p?.weeks || [];
-}
-
 const stageInfo = computed(() => {
   if (!primaryPath.value) return '—';
   const idx = primaryPath.value.stages.findIndex((s) => s.status === 'current' || s.status === 'blocked');
   return `${(idx >= 0 ? idx : 0) + 1} / ${primaryPath.value.stages.length || '?'}`;
 });
 
-/* 卡片头阶段标签（2026-11-11 走查）：原文「阶段 1 / 2 · 任务」——kind 缺省时只剩一个「任务」，
-   读作半句。现在改报本阶段真实任务数；整条路径已学完时直接报「已完成 · 共 N 个任务」，
-   与列表徽章 / 详情页状态同一口径。 */
 const totalTaskCount = computed(() =>
-  (primaryPath.value?.stages ?? []).reduce((sum, stage) => sum + stage.taskCount, 0)
+  (primaryPath.value?.stages ?? []).reduce((sum, stage) => sum + stage.taskCount, 0),
 );
 const allPathDone = computed(() => primaryPath.value?.completed === true);
 const currentStageTaskCount = computed(() => {
@@ -745,80 +593,37 @@ const actionTag = computed(() => {
     ? `阶段 ${stageInfo.value} · 本阶段 ${currentStageTaskCount.value} 个任务`
     : `阶段 ${stageInfo.value}`;
 });
-/* 标题只在「没有待办」时才需要换一种说法：整条路径已完成时说清是「学完了」，
-   不再用「今天没有待办任务」这种像死胡同的状态句。 */
 const actionTitle = computed(() => {
   if (todayTask.value?.title) return todayTask.value.title;
   if (allPathDone.value) return `这条路径的 ${totalTaskCount.value} 个任务都已完成`;
   return '今天没有待办任务';
 });
 
-/* 起步预期固定说明：聊清目标后确认方案并生成路径。 */
 const guidanceEmptyText = '聊清起点与时间，确认后生成路径。';
+const guidanceCopy = computed(() => guidance.value?.copy || null);
+const guidanceSummary = computed(() => guidance.value?.summary || null);
 
-/* skill 今日行动（todayActions 语义跳转解析） */
-interface SkillAction { label: string; to: string; primary: boolean }
-const ACTION_LABEL_BY_TO: Record<string, string> = {
-  'continue-learning': '继续学习',
-  'learning-state': '查看学习状态',
-  achievements: '查看成就',
-  'create-goal': '规划新目标',
-  'path-detail': '查看路径'
-};
-const skillActions = computed<SkillAction[]>(() => {
-  const list = guidanceCopy.value?.todayActions;
-  if (!Array.isArray(list) || !list.length) return [];
-  const resolve = (to?: string): string => {
-    switch (to) {
-      case 'continue-learning':
-        // 与 goLearn 同口径带 pathId：评估页「返回学习路径」据此回详情页（2026-09-25）
-        if (todayTask.value?.id) {
-          return primaryPath.value ? `/learn/${todayTask.value.id}?pathId=${primaryPath.value.id}` : `/learn/${todayTask.value.id}`;
-        }
-        return primaryPath.value ? `/learning-path/${primaryPath.value.id}` : '/learning-paths';
-      case 'learning-state':
-        return '/learning-state';
-      case 'achievements':
-        return '/user/achievements';
-      case 'create-goal':
-        return '/goal-conversation';
-      case 'path-detail':
-        return primaryPath.value ? `/learning-path/${primaryPath.value.id}` : '/learning-paths';
-      default:
-        return '/learning-paths';
-    }
-  };
-  return list.slice(0, 1).map((item: Record<string, any>) => {
-    /* 2026-11-11 走查：没有待办任务时，skill 仍可能给「继续」——按钮却只能落到
-       路径详情 / 列表，读作「有事可继续」但实际无事可做。此时把动作与去向一起改说：
-       整条路径学完 → 查看学习记录；否则 → 查看路径详情。 */
-    if (!todayTask.value && item.to === 'continue-learning') {
-      return {
-        label: allPathDone.value ? '查看学习记录' : (primaryPath.value ? '查看路径详情' : '查看全部路径'),
-        to: allPathDone.value ? '/user/learning-history' : resolve('path-detail'),
-        primary: true
-      };
-    }
-    /* 2026-11-29 用户走查：服务端 todayActions 的动作常写「继续」，但任务还没开始时
-       卡片下方写着「这节课还没开始」，按钮却仍是「继续」，两句话当场打架。
-       主 CTA 的动词统一由任务状态决定：进行中 → 继续学习，否则 → 开始学习。 */
-    if (item.to === 'continue-learning') {
-      return {
-        label: todayTaskStatus.value === 'in_progress' ? '继续学习' : '开始学习',
-        to: resolve(item.to),
-        primary: true
-      };
-    }
-    return {
-      label: item.action || item.title || ACTION_LABEL_BY_TO[item.to] || '去学习',
-      to: resolve(item.to),
-      primary: true
-    };
-  });
+const todayTaskStatus = computed(() => todayTask.value?.status || null);
+const todayTaskDone = computed(() => todayTaskStatus.value === 'completed');
+const todayTaskStateKey = computed<'todo' | 'doing' | 'done' | ''>(() => {
+  if (!todayTask.value) return '';
+  if (todayTaskDone.value) return 'done';
+  return todayTaskStatus.value === 'in_progress' ? 'doing' : 'todo';
+});
+const todayTaskStateLabel = computed(() => {
+  if (!todayTask.value) return '';
+  if (todayTaskDone.value) return '已完成';
+  return todayTaskStatus.value === 'in_progress' ? '进行中' : '未开始';
 });
 
-/* 路径条卡（2026-09-27 信噪比重设计）：阶段全量标题归路径详情页，
-   这里只给「第 N/M 阶段 · 当前阶段进度」一句话 */
+const skillActions = computed<SkillAction[]>(() => buildSkillActions({
+  list: guidanceCopy.value?.todayActions,
+  todayTask: todayTask.value,
+  todayTaskStatus: todayTaskStatus.value,
+  primaryPath: primaryPath.value,
+  allPathDone: allPathDone.value,
+}));
+
 const currentStage = computed(() => primaryPath.value?.stages.find((s) => s.status === 'current') ?? null);
 const pathStageSummary = computed(() => {
   const stages = primaryPath.value?.stages ?? [];
@@ -831,22 +636,6 @@ const currentStageNote = computed(() => {
   return note ? `本阶段 ${note}` : '';
 });
 
-const todayTaskStatus = computed(() => todayTask.value?.status || null);
-const todayTaskDone = computed(() => todayTaskStatus.value === 'completed');
-/* 今日任务只报离散三态，不再画 0/50/100% 的填充条（2026-12-20 P1）：
-   那个 50% 没有真实分母，且与底栏「路径总进度 N%」同屏同色，被读成同一种完成度。
-   状态签只表达「未开始 / 进行中 / 已完成」，真正的进度百分比只有路径总进度一处。 */
-const todayTaskStateKey = computed<'todo' | 'doing' | 'done' | ''>(() => {
-  if (!todayTask.value) return '';
-  if (todayTaskDone.value) return 'done';
-  return todayTaskStatus.value === 'in_progress' ? 'doing' : 'todo';
-});
-const todayTaskStateLabel = computed(() => {
-  if (!todayTask.value) return '';
-  if (todayTaskDone.value) return '已完成';
-  return todayTaskStatus.value === 'in_progress' ? '进行中' : '未开始';
-});
-/* 进度文案只报真实已学分钟；今日任务状态单独说，不再造「今日目标 25 分钟」。 */
 const todayProgressText = computed(() => {
   if (sourceFailed.value.week) {
     const suffix = !todayTask.value ? '' : todayTaskDone.value ? ' · 今天这个任务已完成' : todayTaskStatus.value === 'in_progress' ? ' · 继续上次进度' : ' · 这个任务还没开始';
@@ -861,204 +650,32 @@ const todayProgressText = computed(() => {
 });
 const todayProgressTitle = computed(() => todayProgressText.value);
 
-/* 今日行动描述：标题已说清任务，desc 只保留「怎么做」的首句 / 首个分句，
-   其余进课堂页看完整说明（2026-09-27 信噪比重设计：原 98 字含后段心理按摩）。
-   长度不再按字数硬切、只由 CSS 两行截断兜底：按 32 字切会把
-   「…（带时间戳、级别、进程号、消息体的那一…」切在半截、连括号都不闭合
-   （2026-10-08 用户侧视觉检查报出，390/1440 两档都可见）。 */
-const actionDesc = computed(() => {
-  const desc = todayTask.value?.desc?.trim();
-  if (!desc || desc === todayTask.value?.title) return '';
-  const firstSentence = desc.split(/(?<=[。！？!?])/)[0] || desc;
-  // 提示条在场时只留首个分句（纯操作说明，2026-09-27 去重规则）：
-  // 提示条已承担「今天先做最小的那一步」的语义，卡片不再复述判断入口那半句
-  if (tipVisible.value) return firstSentence.split(/[，；]/)[0];
-  return firstSentence;
+const tipTone = computed(() => computeTipTone(pageState.value, stats.value, guidanceSummary.value));
+const tipText = computed(() => {
+  let text = resolveBaseTipText(pageState.value, tipTone.value, stats.value, guidanceCopy.value);
+  if (!text) return '';
+  if (tipTone.value === 'recover') text = `${text}（仅作节奏建议，不限制继续学习）`;
+  return text;
 });
+const tipVisible = computed(() => !!tipText.value && !tipDismissed.value);
 
-/* 带上 pathId 进课堂：评估页的「返回学习路径」靠它回详情页（缺省只能回列表），
-   上课页也会把它透传到评估 URL（2026-09-25 断链修复） */
+const actionDesc = computed(() => computeActionDesc(todayTask.value, tipVisible.value));
+const actionReason = computed(() => computeActionReason(todayTask.value, guidanceSummary.value));
+const stateTag = computed(() => computeStateTag(tipVisible.value, stats.value, guidanceSummary.value));
+const pathBadge = computed(() => computePathBadge(primaryPath.value));
+const nearestAchievement = computed(() => computeNearestAchievement(achievements.value));
+
 function goLearn() {
   if (!todayTask.value?.id) return;
   const pathId = primaryPath.value?.id;
   router.push(pathId ? { path: `/learn/${todayTask.value.id}`, query: { pathId } } : `/learn/${todayTask.value.id}`);
 }
 
-/* ================= 提示条（skill: profile-adaptive-copy 回填 + 分级） ================= */
-const guidanceCopy = computed(() => guidance.value?.copy || null);
-const guidanceSummary = computed(() => guidance.value?.summary || null);
-
-/* 调控提醒位（2026-09-27）：快照 decisions 里第一条待确认的 path-adjust。
-   忽略记录与学习状态页共用同一按 userId 隔离的 localStorage 键——在那边「保持原计划」过的不再来。 */
-const DISMISSED_ADVISORIES_KEY = 'learning_state_dismissed_advisories';
-const pendingControl = computed<Record<string, any> | null>(() => {
-  const list = Array.isArray(guidance.value?.decisions) ? guidance.value.decisions : [];
-  const uid = userStore.user?.id;
-  const key = uid ? `${DISMISSED_ADVISORIES_KEY}:${uid}` : DISMISSED_ADVISORIES_KEY;
-  let dismissed: string[] = [];
-  try { dismissed = JSON.parse(localStorageSafe.getItem(key) || '[]'); } catch { /* ignore */ }
-  return list.find((d: Record<string, any>) => d?.kind === 'path-adjust' && !dismissed.includes(d?.id)) || null;
-});
-
-/* 今日行动依据：为什么是这节课（来自学习者快照的推荐动作，无信号则不显示）。
-   提示条在场时不再显示：两者常来自同一 slow-down/varning 信号，会变成同屏两条 AI「今天减量」建议。 */
-const actionReason = computed(() => {
-  if (!todayTask.value) return '';
-  const rec = guidanceSummary.value?.path?.recommendedAction;
-  if (rec === 'review-prerequisites') return '前面的任务发现有前置缺口，这个任务先补基础再推进';
-  if (rec === 'slow-down') return '最近节奏偏紧，今天先稳住这一个任务';
-  if (todayTask.value.status === 'in_progress') return '接着上次的进度继续';
-  return '';
-});
-
-const tipTone = computed(() => {
-  if (pageState.value === 'attention') return 'attention';
-  if (pageState.value === 'generating') return 'normal';
-  /* 状态建议优先：optimal/normal 是正面状态，不该因为 global.hasWarnings（info 级）
-     被抬成暖橙告警。只有 warning/critical 才进异常条幅。 */
-  const sugLevel = (stats.value?.suggestion as { level?: unknown } | null | undefined)?.level;
-  if (sugLevel === 'critical') return 'recover';
-  if (sugLevel === 'warning') return 'warn';
-  if (sugLevel === 'optimal' || sugLevel === 'normal') return 'normal';
-  const level = guidanceSummary.value?.global?.stateLevel;
-  if (level === 'recover') return 'recover';
-  if (guidanceSummary.value?.global?.hasWarnings || guidanceSummary.value?.global?.warningLevel === 'critical') return 'warn';
-  return 'normal';
-});
-
-const BENIGN_PACE_HINTS = new Set([
-  '当前节奏稳定，继续保持。',
-  '当前节奏正常，可以继续推进。',
-]);
-
-/** 正面状态文案（上游把「状态极佳」也塞进了 warning 通道）：不当告警上屏 */
-const POSITIVE_STATE_RE = /学习状态(极佳|充沛|良好|平稳|不错)|状态(极佳|很好|不错)|精力充沛/;
-
-const tipText = computed(() => {
-  // 空态 / 失败 / 生成中的说明已由「今日行动」卡或引导页承载，提示条不复读
-  if (pageState.value === 'empty' || pageState.value === 'generating' || pageState.value === 'attention') {
-    return '';
-  }
-  const copy = guidanceCopy.value;
-  const warning = copy?.warningCopy;
-  let text = '';
-  if (warning && warning !== '当前没有明显风险。') {
-    text = warning;
-  } else {
-    /* 「状态正在建立」这类 normal 级只是状态，不是行动；有 action 时直接给可执行建议，
-       让提示条回答「现在怎么做」，而不是再复述一遍状态。 */
-    const sug = stats.value?.suggestion as { message?: unknown; action?: unknown; level?: unknown } | null | undefined;
-    if (sug?.message) {
-      const action = typeof sug.action === 'string' ? sug.action.trim() : '';
-      text = sug.level === 'normal' && action ? action : String(sug.message);
-    } else if (!(typeof copy?.warningCopy === 'string' && !copy.warningCopy.trim() && tipTone.value === 'normal')) {
-      if (copy?.paceHint && !BENIGN_PACE_HINTS.has(copy.paceHint)) text = copy.paceHint;
-    }
-  }
-  if (!text) return '';
-  /* 通栏只承接真正的异常（建议减量 / 风险 / 系统公告）：正面状态收进右上角轻量标签，
-     不再用暖橙 Alert 占一条通栏（2026-11-29 用户走查）。 */
-  if (tipTone.value === 'normal') return '';
-  if (POSITIVE_STATE_RE.test(text)) return '';
-  // 2026-12-20：压力/疲劳读数只作节奏建议，不再作为学习入口的封锁条件。
-  if (tipTone.value === 'recover') text = `${text}（仅作节奏建议，不限制继续学习）`;
-  return text;
-});
-
-/* 提示条在场判定（2026-09-27 去重规则共用）：与模板 v-if="tipText && !tipDismissed" 同条件。
-   副标与提示条二选一、卡片描述收成纯操作说明，都以此为界 */
-const tipVisible = computed(() => !!tipText.value && !tipDismissed.value);
-
-/** 右上角轻量状态签：只在没有异常条幅时出现，点击去学习状态页看依据 */
-const stateTag = computed<{ label: string } | null>(() => {
-  if (tipVisible.value) return null;
-  // 还没有负荷读数（新号/首日）时不冒充「状态平稳」
-  const state = stats.value?.state as { ktl?: unknown } | null | undefined;
-  if (!state || typeof state.ktl !== 'number' || state.ktl <= 0) return null;
-  const sugLevel = (stats.value?.suggestion as { level?: unknown } | null | undefined)?.level;
-  if (sugLevel === 'optimal') return { label: '充沛' };
-  if (sugLevel === 'normal') return { label: '平稳' };
-  const level = guidanceSummary.value?.global?.stateLevel;
-  if (level === 'strong') return { label: '充沛' };
-  if (level === 'balanced') return { label: '平稳' };
-  return null;
-});
-
-/* ================= 重试 ================= */
-const retryCopy = computed(() => buildGenerationRetryCopy(primaryPath.value?.retryType, primaryPath.value?.errorText));
-async function doRetry() {
-  if (retrying.value || !primaryPath.value || primaryPath.value.generating) return;
-  retrying.value = true;
-  try {
-    if (primaryPath.value.retryType === 'stage_design') {
-      await learningAPI.retryPathEnrichment(primaryPath.value.id);
-    } else {
-      await learningAPI.retryPathGeneration(primaryPath.value.id);
-    }
-    toast.info(retryCopy.value.submitted);
-    await loadAll();
-  } catch {
-    toast.error(retryCopy.value.submitError);
-  } finally {
-    retrying.value = false;
-  }
-}
-
-/* ================= 路径徽章 ================= */
-const pathBadge = computed(() => {
-  if (!primaryPath.value) return { text: '', cls: '' };
-  if (primaryPath.value.failed) return { text: '需要处理', cls: 'badge--red' };
-  if (primaryPath.value.generating) return { text: '生成中', cls: 'badge--cyan' };
-  if (primaryPath.value.completed) return { text: '已完成', cls: 'badge--green' };
-  return { text: '进行中', cls: 'badge--blue' };
-});
-
-const nearestAchievement = computed(() => {
-  const locked = achievements.value.filter((a) => !a.unlocked && a.progress);
-  if (!locked.length) return null;
-  const nearest = locked.sort((a, b) => (b.progress?.percentage ?? 0) - (a.progress?.percentage ?? 0))[0];
-  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : (Math.round(n * 10) / 10).toString());
-  /* P3-38（设计评审）：「掌握 5 个知识点（4/5）」目标与进度无缝拼接，读作两个互相矛盾的数字——
-     补衔接词分家：「目标 <描述> · 进度 c/t」（description 缺失时只说进度） */
-  const prog = `${fmt(nearest.progress?.current ?? 0)}/${fmt(nearest.progress?.total ?? 1)}`;
-  return {
-    iconUrl: typeof nearest.icon === 'string' && nearest.icon.startsWith('http') ? nearest.icon : '',
-    name: nearest.name,
-    achieved: (nearest.progress?.current ?? 0) >= (nearest.progress?.total ?? 1),
-    // 成就条件由服务端提供可直接展示的中文描述；掌握类自 2026-10-23 起为知识点数，
-    // 不再含 KTL 缩写，无需在前端二次展开。
-    // 2026-11-24：目标与进度拆成两个 span——320 下原来整句在「·」后断行，
-    // 第二行只剩「进度 4/5」；现在分隔点跟着进度整体换行。
-    // 2026-11-25 走查：320 实测换行后「· 进度 4/5」以句号起行，孤零零一个点；
-    // 两段本来就靠 8px 间距分家，分隔符是多余标点，去掉。
-    goal: nearest.description || '',
-    progress: `进度 ${prog}`
-  };
-});
-
-// 本地时区日期键（口径与实现统一到 @/utils/date；此前是各页面各写一份）
-/** 会话归属的本地日期键（与 minutesByDate 同口径；勿用 toISOString，UTC+8 凌晨会前移一天） */
+/* ================= 学习节奏与热力 ================= */
 function sessionLocalDate(s: { startTime?: string | null }): string {
   return localDateKeyFromIso(s.startTime);
 }
 const todayStr = localDateKey(new Date());
-
-/** 激励行：空态不写占位说明（2026-12-17 用户走查）；有学习记录时才给行动建议 */
-const streakNote = computed(() => {
-  if (sourceFailed.value.week) return '';
-  if (streakDays.value > 0) return todayMinutes.value > 0 ? '连续学习已保持' : '今日尚未记录 · 学习后即可延续连续学习';
-  if (pageState.value === 'empty') return '';
-  /* R15：只有主路径真正可学（active）才说「随时可以开始」；生成中/待处理态明确尚未就绪。 */
-  if (pageState.value === 'generating') return '路径还在生成，生成完成后才能开始第一个任务';
-  if (pageState.value === 'attention') return '路径尚未就绪，处理完成后才能开始第一个任务';
-  if ((primaryPath.value?.percent ?? 0) > 0 || pathRail.value.length > 1) {
-    return '最近暂未继续学习，接着上次进度推进即可';
-  }
-  /* 连续天数只是读数副产品，不是任务；不断言近 7 天无记录（断档 ≠ 无记录）。R15 统一单位「任务」。 */
-  return '还没开始学习，随时可以从第一个任务切入';
-});
-/* P1-6（2026-10-04）：「还剩约 N 分钟」句尾已撤（0/30 镜像复读且 nowrap 下把「去处理」推出视口），
-   todayRemaining 计算随之退役 */
 
 const minutesByDate = computed(() => {
   const map = new Map<string, number>();
@@ -1069,27 +686,18 @@ const minutesByDate = computed(() => {
   }
   return map;
 });
-
 const todayMinutes = computed(() => minutesByDate.value.get(todayStr) ?? 0);
-
-/* P1-1（2026-10-04 全站评审）：「连续 N 天」全站统一为客户端推算（views/learner/streak.ts），
-   不再优先读 users.streakDays 库字段快照——该字段无实时刷新机制，与学习状态页的
-   实时推算跨页打架（同账号同天一处 1 一处 0）。 */
 const streakDays = computed(() => computeStreakDays(minutesByDate.value));
 
-/**
- * 热力等级 0-3（背景表示学习强度）。
- * 具体颜色走 CSS class（浅/暗各一套），不再用内联 `var(--x, 浅色回退)`：
- * 一旦变量没解析成功，回退值是浅色底 + 深色字，在暗色主题下会把格子渲染成"白底黑字"。
- */
-function heatLevel(m: number): 0 | 1 | 2 | 3 {
-  if (m <= 0) return 0;
-  if (m < 30) return 1;
-  if (m <= 60) return 2;
-  return 3;
-}
+const streakNote = computed(() => computeStreakNote({
+  weekFailed: sourceFailed.value.week,
+  streakDays: streakDays.value,
+  todayMinutes: todayMinutes.value,
+  pageState: pageState.value,
+  primaryPathPercent: primaryPath.value?.percent ?? 0,
+  pathRailLength: pathRail.value.length,
+}));
 
-/** 每日学习次数：日历格悬浮提示用（日期 · 总时长 · 次数） */
 const sessionCountByDate = computed(() => {
   const map = new Map<string, number>();
   for (const s of sessions.value) {
@@ -1099,48 +707,27 @@ const sessionCountByDate = computed(() => {
   return map;
 });
 
-function fmtDuration(minutes: number) {
-  if (minutes < 60) return `${minutes} 分钟`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h} 小时 ${m} 分` : `${h} 小时`;
-}
-
-/** 日历格悬浮提示：日期 · 总时长 · 次数（同一天不再维护第二套明细列表） */
 function dayCellTitle(d: { date: string; minutes: number }): string {
   if (d.minutes <= 0) return `${d.date} · 未学习`;
   const count = sessionCountByDate.value.get(d.date) ?? 0;
   return `${d.date} · ${fmtDuration(d.minutes)}${count ? ` · ${count} 次` : ''}`;
 }
 
-/** 日历格点击的唯一去向：学习历史按天筛选（明细只在一处维护） */
 function openDayHistory(date: string) {
   void router.push({ path: '/user/learning-history', query: { date } });
 }
 
-/* 近 7 天条——与学习状态/运营看板共用 rolling 窗口（含今天，不按自然周重置） */
 const weekDays = computed(() =>
   recentDays(RECENT_WINDOW_DAYS).map(({ date, weekday, dayNum, isToday }) => {
     const minutes = minutesByDate.value.get(date) ?? 0;
     const count = sessionCountByDate.value.get(date) ?? 0;
     return { label: weekday, dayNum, date, minutes, count, isToday, level: heatLevel(minutes) };
-  })
+  }),
 );
-
 const hasAnyMinutes = computed(() => [...minutesByDate.value.values()].some((m) => m > 0));
 const weekTotal = computed(() => weekDays.value.reduce((s, d) => s + d.minutes, 0));
 const weekActiveDays = computed(() => weekDays.value.filter((d) => d.minutes > 0).length);
-/* 周视图格子（2026-11-08）：与月视图同一个网格组件，所以统一成 cal__cell 的形状
-   （日号 + 分钟/今天），周几由共用表头承担，不再每格左上角各印一个「一/二/三」 */
 const weekCells = computed(() => weekDays.value);
-
-/* 分钟 → 展示单位（2026-11-29 用户走查）：≥120 分钟改用小时，与学习状态页
-   「18.4 近 7 天小时」同口径；否则满屏「1102 分钟」要读者自己心算。 */
-function minutesParts(minutes: number): { value: string; unit: string } {
-  return minutes >= 120
-    ? { value: (minutes / 60).toFixed(1), unit: '小时' }
-    : { value: String(minutes), unit: '分钟' };
-}
 const weekTotalParts = computed(() => minutesParts(weekTotal.value));
 
 onMounted(() => {
@@ -1532,9 +1119,7 @@ onMounted(() => {
 .path__nums { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .path__nums-pct { flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .path__nums-note { min-width: 0; text-align: right; overflow-wrap: anywhere; }
-</style>
 
-<style scoped>
 /* ---------- 近 7 天节奏 ---------- */
 /* 基础卡样式必须在 ≥1024 的等高规则之前声明：媒体块里同优先级的 align-content
    若被后面的基础规则覆盖，周节奏会贴顶、卡底留一大块空白。 */
@@ -1662,15 +1247,10 @@ onMounted(() => {
 @media (min-width: 1024px) and (max-width: 1100px) {
   .dash__main { padding-left: 14px; padding-right: 14px; }
 }
-</style>
 
-<style scoped>
 /* ---------- 交互补充 ---------- */
 a.btn-primary { text-decoration: none; }
 
-</style>
-
-<style scoped>
 /* R13：骨架占满 .dash__main 内容列（原先 justify-items:center 把 SkeletonLoader 缩成 120px 居中窄条，
    加载完再弹到 1125px 全宽）。上下 padding 也撤掉，骨架与最终内容同一起跑线。 */
 .dash__loading { display: grid; width: 100%; min-width: 0; }
@@ -1712,9 +1292,6 @@ a.btn-primary { text-decoration: none; }
 }
 .dash__main { width: 100%; }
 
-</style>
-
-<style scoped>
 /* 分级底色（Vue 多于原型的部分）：与 .tip 一致走纯色，不再用渐变 */
 .tip--recover { border-color: color-mix(in srgb, var(--red) 25%, transparent); background: color-mix(in srgb, var(--red) 7%, transparent); }
 .tip--recover .tip__icon { color: var(--red-ink); }
@@ -1722,9 +1299,7 @@ a.btn-primary { text-decoration: none; }
 .tip--warn .tip__icon { color: var(--amber); }
 .tip--attention { border-color: color-mix(in srgb, var(--red) 25%, transparent); background: color-mix(in srgb, var(--red) 7%, transparent); }
 .tip--attention .tip__icon { color: var(--red-ink); }
-</style>
 
-<style scoped>
 /* 超长机器生成标题：两行截断（.pcard__title/.hero h1 是旧版遗留选择器，已随卡片退役） */
 .path__title strong {
   display: -webkit-box;
@@ -1732,10 +1307,7 @@ a.btn-primary { text-decoration: none; }
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-</style>
 
-
-<style scoped>
 /* 移动端防横向溢出 */
 .action__eyebrow { flex-wrap: wrap; row-gap: var(--wf-space-1); }
 .action__from { min-width: 0; overflow-wrap: anywhere; }
@@ -1751,9 +1323,7 @@ a.btn-primary { text-decoration: none; }
      display:-webkit-box 会在 nowrap 行里另起一块，反而把日期行撑破 */
   .action__title { overflow-wrap: anywhere; }
 }
-</style>
 
-<style scoped>
 /* 移动端：近 7 天条 7 列收缩适配窄屏
    节奏区改常显（2026-09-27）后 .day 进入 mobile:spec 口径：375 下 7 列每格
    只有 ~44px 宽，格子高度不足 44——按「日历格子属次级交互」的分级口径补
@@ -1763,15 +1333,7 @@ a.btn-primary { text-decoration: none; }
   .cal__grid { gap: 5px; }
   .cal__cell { padding: 6px 2px 8px; min-height: 44px; align-content: space-between; }
 }
-</style>
 
-<style scoped>
-/* ---------- 暗色模式覆写 ----------
-   底色类元素（进度条轨道 / zone 空档 / chip）已直引 var(--line)/var(--canvas) 等令牌，
-   随主题自动翻转，原 rgba(230,237,247,…) 暗色覆写整块退役。 */
-</style>
-
-<style scoped>
 /* ===== 移动端密度（2026-09-24）=====
    判据：卡片内边距 12–16px、大留白（空态/加载）≤32px、移动端规则不写 <12px。
    实测 390 下：.action 22×26（首屏最大一块，403px 高）、.path 20×22（542px）、加载态 64px。
@@ -1825,5 +1387,4 @@ a.btn-primary { text-decoration: none; }
     justify-content: center;
   }
 }
-
 </style>
