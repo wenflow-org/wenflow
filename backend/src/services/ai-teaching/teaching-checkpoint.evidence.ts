@@ -18,10 +18,8 @@ import {
 } from './anchor-probe-emit';
 import { now } from '../../core/clock';
 import { buildEvidenceProvenance } from '../learner/evidence-provenance';
-import {
-  type TeachingCheckpoint,
-  getPendingCheckpoint,
-} from './teaching-checkpoint';
+import type { TeachingCheckpoint } from './teaching-checkpoint/types';
+import { getPendingCheckpoint } from './teaching-checkpoint/lifecycle';
 
 export function checkpointConceptPayloadFields(checkpoint: TeachingCheckpoint): Record<string, unknown> {
   if (!checkpoint.conceptKey) return {};

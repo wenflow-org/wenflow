@@ -14,7 +14,7 @@ const ALLOWED_DIRECT_CALLERS = new Set([
   // 检查点简答 rubric 语义复核（2026-11-08 分级判分）：简答要点词面未全命中时的一次瞬态
   // 复核调用（要点键为出题时预注册 + 防泄漏过滤后的 rubric，temperature 0，只回 {passed,reason}）。
   // 同材料判定一个理由：为瞬态判定新增 agent/prompt manifest 条目属于扩大范围；受控直连登记。
-  'services/ai-teaching/teaching-checkpoint.ts',
+  'services/ai-teaching/teaching-checkpoint/judge.ts',
   // P2 transfer:evidence pilot（2026-12-20）：单 judge / 曝光判定只看 truthCard criteria + 学习者逐字原话，
   // 返回候选 quote/level/independence/correct；不做新 skill/agent manifest，temp 0 + 固定 JSON 输出，
   // 失败/超时写 0 行（不回落 dialogueEvidence/ktEstimate）。受控直连登记（拆分子模块后按实际调用文件登记）。
