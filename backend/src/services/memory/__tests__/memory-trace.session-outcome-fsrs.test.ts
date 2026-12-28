@@ -410,4 +410,29 @@ describe('最小模拟调度：derived 源开始产 fsrsStability 的代码路�
     expect(afterRetry.fsrsReps).toBe(1)
     expect(afterRetry.fsrsStability).toBeGreaterThan(0)
   })
+
+  it('同会话重复 outcome 且旧 dueAt 已过期 → 不推进 lastSeenAt，也不保留 dueAt<lastSeenAt 的矛盾排期', async () => {
+    const db = mockDb()
+    db.learner_evidence.findMany = jest.fn(async () => [
+      { id: 'lev_out_sess-dup_概念', evidenceKey: 'session:outcome:概念' },
+    ])
+    const oldLastSeen = new Date('2026-10-01T00:00:00.000Z')
+    const overdueDue = new Date('2026-10-08T00:00:00.000Z')
+    mockFindUnique.mockResolvedValue({
+      id: 'mt1', userId: 'u1', conceptKey: '概念', masteryScore: 0.5, stability: 'developing',
+      lastSeenAt: oldLastSeen, dueAt: overdueDue, extractionCount: 3,
+      fsrsStability: 12.5, fsrsDifficulty: 5, fsrsLapses: 0, fsrsReps: 3,
+    })
+    mockUpsert.mockResolvedValue({})
+    nowIso = '2026-10-20T02:00:00.000Z'
+
+    await memoryTraceService.recordSessionOutcome(
+      'u1', [{ name: '概念', status: 'mastered', progress: 100 }], 'derived', 'accurate', 'path-1', 'sess-dup',
+    )
+
+    const args = mockUpsert.mock.calls[0][0]
+    expect(args.update).not.toHaveProperty('lastSeenAt')
+    expect(args.update).not.toHaveProperty('dueAt')
+    expect(args.update).not.toHaveProperty('extractionCount')
+  })
 })

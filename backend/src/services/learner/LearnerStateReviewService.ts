@@ -367,9 +367,20 @@ class LearnerStateReviewService {
           const { params, tier } = resolveBktParamsForDifficulty(profile?.difficultyBand ?? null);
           return { conceptKey: item.conceptKey, observed: adjudication.observed, params, tier };
         });
-      const updated = await conceptBeliefService.applyObservations(userId, primaryPath.id, observations);
-      if (updated) {
-        beliefs = Object.fromEntries(Object.entries(updated.beliefs).map(([key, value]) => [key, value.pKnowL]));
+      if (canReuseDiagnosis) {
+        // 同输入指纹复用诊断：LLM conceptAssessments 未变，不能再把同一批观测灌进 BKT。
+        // 这些旧式观测没有 evidenceId，applyObservations 无法去重 → 每次重试/刷新都会把
+        // pKnowL 推向极端。复用诊断时直接读取既有信念展示即可。
+        const existingBeliefs = await conceptBeliefService.getBeliefs(userId, primaryPath.id).catch(() => null);
+        if (existingBeliefs) {
+          const entries = Object.entries(existingBeliefs.beliefs) as Array<[string, { pKnowL: number }]>;
+          beliefs = Object.fromEntries(entries.map(([key, value]) => [key, value.pKnowL]));
+        }
+      } else {
+        const updated = await conceptBeliefService.applyObservations(userId, primaryPath.id, observations);
+        if (updated) {
+          beliefs = Object.fromEntries(Object.entries(updated.beliefs).map(([key, value]) => [key, value.pKnowL]));
+        }
       }
     }
 

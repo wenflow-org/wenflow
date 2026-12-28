@@ -444,11 +444,24 @@ async function run(
       if (recovered !== 'none') return;
     }
     failureKind.value = classifyFailure(e);
-    // 非流式回退请求的 422 恢复信封：axios 拦截器把信封放在 error.response.data.data，
-    // 与 SSE 路径的 recoveryEnvelope 对齐处理（模型部分产出可用，应用后视为本轮已处理）
-    const axiosErr = e as { status?: number; response?: { data?: { error?: string; data?: GoalConversationEnvelope } } };
-    const axiosRecovery = axiosErr?.response?.data?.data;
-    if (axiosRecovery && (axiosErr.response?.data?.error === 'STRUCTURED_OUTPUT_INVALID' || axiosErr.status === 422)) {
+    // 非流式回退请求的 422 恢复信封：http 拦截器把后端 `error.details` 提升到 error.details；
+    // 兼容旧测试/旧拦截器仍放在 response.data.data 的形态。与 SSE 路径的 recoveryEnvelope
+    // 对齐处理（模型部分产出可用，应用后视为本轮已处理）。
+    const axiosErr = e as {
+      status?: number;
+      details?: GoalConversationEnvelope;
+      response?: {
+        data?: {
+          error?: string | { code?: string; details?: GoalConversationEnvelope };
+          data?: GoalConversationEnvelope;
+        };
+      };
+    };
+    const errorBody = axiosErr?.response?.data?.error;
+    const errorCode = errorBody && typeof errorBody === 'object' ? errorBody.code : undefined;
+    const errorDetails = errorBody && typeof errorBody === 'object' ? errorBody.details : undefined;
+    const axiosRecovery = axiosErr?.details ?? errorDetails ?? axiosErr?.response?.data?.data;
+    if (axiosRecovery && (errorCode === 'STRUCTURED_OUTPUT_INVALID' || errorBody === 'STRUCTURED_OUTPUT_INVALID' || axiosErr.status === 422)) {
       const recoveryFailed = isFailedEnvelope(axiosRecovery);
       applyEnvelope(axiosRecovery, {
         userText: action === 'supplement' ? '' : text,

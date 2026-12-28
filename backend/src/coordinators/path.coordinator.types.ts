@@ -65,6 +65,14 @@ export interface GoalFinalPayload {
   prerequisiteCheckResults?: PrerequisiteCheckResult[] | null;
   /** 澄清契约（2026-11-20 Phase 2）：goal→path 的第一性输入 */
   clarification?: ClarificationContract | null;
+  /** goal 产出的结构化画像（供 path-planning scenario 判定）；重生成/重试必须沿用 */
+  structuredData?: Record<string, unknown> | null;
+  /** 虚拟学习者负荷画像（重生成/重试沿用；真实用户为 null） */
+  learnerLoadProfile?: LearnerLoadProfile | null;
+  /** 路径体量分诊（transferable × recurrence）；缺失时由 visibleSummary 兜底推导 */
+  triageHint?: TriageHint | null;
+  /** 响应分诊结论（goal→path 判定凭证，重生成/重试沿用） */
+  responseTriage?: ResponseTriage | null;
 }
 
 export interface NormalizedPathInputV1 {
@@ -251,4 +259,3 @@ export interface LearnPathRequest {
   mode: 'expand' | 'compress' | 'replan';
   evidence?: Record<string, unknown>;
 }
-

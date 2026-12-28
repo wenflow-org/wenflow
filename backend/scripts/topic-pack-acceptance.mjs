@@ -125,14 +125,27 @@ function gatesOf(run) {
   const summary = run.summary || {};
   const pathReady = Number(summary.pathReady) || 0;
   const canaryHits = Number(summary.canaryHits) || 0;
-  const materialCount = results[0]?.materialCount || 0;
   const readyResults = results.filter((r) => r.status === 'path_ready');
   // 2026-12-13：门限曾按「过半即过」判定，S3 实测 1/2 路径就绪仍报 ✓，把
   // 「周敏（work）目标未确认」藏在通过结果里。验课的用途是判断这套包能不能开放，
   // 任一所选画像拿不到路径都必须暴露，不能由另一张画像代偿。
   const readyWithRefs = readyResults.filter((r) => Number(r.referencedMaterials) > 0).length;
+  // 2026-12-28：G3 口径改为「注入窗口覆盖率」。Path 只注入 Top-12 资料，Stage 融合上限 10，
+  // 用完整池（最多 100 份）做分母会让 48–100 份的大包按设计正常引用也永远达不到 60%。
+  // 完整池覆盖率另作展示字段，保留对「大包是否只用了头部资料」的观察。
+  const coverageOf = (r) => {
+    const injected = Number(r.injectedMaterials ?? r.materialCount ?? 0);
+    return injected > 0 ? Number(r.referencedMaterials || 0) / injected : 0;
+  };
+  const poolCoverageOf = (r) => {
+    const pool = Number(r.materialCount ?? 0);
+    return pool > 0 ? Number(r.referencedMaterials || 0) / pool : 0;
+  };
   const coverage = readyResults.length
-    ? Math.min(...readyResults.map((r) => (r.materialCount ? r.referencedMaterials / r.materialCount : 0)))
+    ? Math.min(...readyResults.map(coverageOf))
+    : 0;
+  const poolCoverage = readyResults.length
+    ? Math.min(...readyResults.map(poolCoverageOf))
     : 0;
   return {
     G1_canary_zero: { pass: canaryHits === 0, value: canaryHits },
@@ -143,6 +156,7 @@ function gatesOf(run) {
     G3_material_coverage: {
       pass: readyResults.length > 0 && readyWithRefs === readyResults.length && coverage >= 0.6,
       value: `${Math.round(coverage * 100)}%`,
+      poolCoverage: `${Math.round(poolCoverage * 100)}%`,
     },
     G4_cost_known: { pass: summary.totalUsd !== null, value: summary.totalUsd },
   };
@@ -168,7 +182,7 @@ function renderReport(rows) {
     const gateText = Object.entries(g).map(([k, v]) => `${v.pass ? '✓' : '✗'} ${k}`).join('<br>');
     lines.push(
       `| ${row.key} | ${row.materials} | ${g.G2_path_ready?.value ?? '-'} | ${g.G1_canary_zero?.value ?? '-'} | `
-      + `${g.G3_material_coverage?.value ?? '-'} | ${g.G4_cost_known?.value === null ? '单价未配置' : g.G4_cost_known?.value ?? '-'} | ${gateText} |`
+      + `${g.G3_material_coverage?.value ?? '-'}（池 ${g.G3_material_coverage?.poolCoverage ?? '-'}） | ${g.G4_cost_known?.value === null ? '单价未配置' : g.G4_cost_known?.value ?? '-'} | ${gateText} |`
     );
   }
   lines.push('', '## 逐画像明细', '');
@@ -186,7 +200,7 @@ function renderReport(rows) {
       lines.push(`- ${item.name}（${item.goalType}）：${statusText}`
         + `${item.pathTitle ? ` · ${item.pathTitle}` : ''}`
         + `${item.stageCount ? ` · ${item.stageCount} 段 / ${item.taskCount} 任务` : ''}`
-        + `${item.referencedMaterials ? ` · 引用 ${item.referencedMaterials}/${item.materialCount} 份` : ''}`
+        + `${item.referencedMaterials ? ` · 引用 ${item.referencedMaterials}/${item.injectedMaterials ?? item.materialCount} 份（池 ${item.materialCount}）` : ''}`
         + `${item.canaryHits?.length ? ` · 边界命中 ${item.canaryHits.length} 处` : ''}`
         + `${item.error ? ` · ${item.error}` : ''}`);
     }

@@ -142,6 +142,7 @@ describe('总览完课量 KPI（#105）', () => {
        （分号拼接 + 隔空指路「上方」+ 内部词「口径」三条一并消除），断言随之更新。
        2026-11-11 困惑测试 #3：分解从「两项」扩为「各轨道桶（含虚拟轨残桶）」。 */
     expect(title).toContain('只统计当前真实账号');
+    expect(title).toContain('测试/审计账号不计入');
     expect(title).toContain('各桶相加即总数');
     expect(title).toContain('不计入');
     expect(title).not.toContain('不回填');

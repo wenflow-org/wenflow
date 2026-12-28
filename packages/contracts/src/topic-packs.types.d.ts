@@ -53,7 +53,7 @@ export interface TopicPackValidationPersonaResult {
   pathTitle: string | null;
   stageCount: number;
   taskCount: number;
-  kcStatus?: 'complete' | 'degraded' | 'unknown';
+  kcStatus?: 'ready' | 'degraded' | 'missing';
   referencedMaterials: number;
   referencedMaterialIds?: string[];
   injectedMaterials?: number;

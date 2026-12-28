@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import apiConfigService from '../../services/platform/api-config.service';
+import { invalidateInfraModelConfigCache } from '../../services/embedding/infra-config.service';
 import { resolvesToRegisteredModel } from '../../config/models.config';
 import { getAPIGateway } from '../../gateway/api-gateway';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
@@ -317,6 +318,10 @@ router.put('/', async (req, res, next) => {
     setAuditAfter(res, updatedConfig);
 
     getAPIGateway().invalidateCache();
+    // 平台连接是 infra（embedding / rerank / decision）inherit 模式的上游：保存后一并失效
+    // infra 运行时快照，否则同步读取会继续用旧端点/旧 key。放路由层调用，避免
+    // platform -> embedding 的服务域循环依赖（embedding 已依赖 platform）。
+    invalidateInfraModelConfigCache();
     res.json({
       success: true,
       data: {
@@ -473,6 +478,7 @@ router.post('/reset', async (req, res, next) => {
   try {
     await apiConfigService.resetConfig();
     getAPIGateway().invalidateCache();
+    invalidateInfraModelConfigCache();
     res.json({
       success: true,
       message: '配置已重置为默认值'

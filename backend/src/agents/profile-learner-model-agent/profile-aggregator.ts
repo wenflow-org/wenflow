@@ -839,9 +839,13 @@ export class ProfileAggregator {
   
   private inferSessionLength(availableTime?: string): SessionLength {
     if (!availableTime) return 'medium';
-    const match = availableTime.match(/(\d+)/);
-    if (!match) return 'medium';
-    const minutes = parseInt(match[1]);
+    // 自由文本里的数字必须按单位换算：此前直接取第一个整数当分钟，"1小时" → 1 分钟 → short。
+    const hours = availableTime.match(/(\d+(?:\.\d+)?)\s*(?:小时|个?钟头|h(?:ours?|rs?)?)/i);
+    const mins = availableTime.match(/(\d+(?:\.\d+)?)\s*(?:分钟|分|m(?:in(?:utes?)?)?)/i);
+    const total = (hours ? Number(hours[1]) * 60 : 0) + (mins ? Number(mins[1]) : 0);
+    const fallback = !hours && !mins ? availableTime.match(/(\d+(?:\.\d+)?)/) : null;
+    const minutes = total > 0 ? total : (fallback ? Number(fallback[1]) : Number.NaN);
+    if (!Number.isFinite(minutes) || minutes <= 0) return 'medium';
     if (minutes <= 20) return 'short';
     if (minutes >= 45) return 'long';
     return 'medium';

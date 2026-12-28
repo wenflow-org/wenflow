@@ -26,6 +26,8 @@ import {
  * 另两轮是反方向：关键词全命中的简答被判对，老师写出了具体错因，整段被换成「对，这道答对了。」。
  * 选择题的选项集合比对没有这个问题。当前仅 judgedBy='code' 的裁决会被视为可信；简答改用
  * model-rubric 后返回的 judgedBy 不是 'code'，因此这里的简答回复改写在现行链路中不会生效。
+ * 这是刻意选择（2026-12-28 复核）：简答常含半对半错的细致分析，正则改写会重演 12-06 的误伤；
+ * 简答的判分-反馈一致性改由观测指标覆盖（分母纳入 code + model-rubric），硬门不扩到 model-rubric。
  */
 export function isCheckpointVerdictTrustedForReplyGate(
   checkpoint: Pick<TeachingCheckpoint, 'type'> | null | undefined,

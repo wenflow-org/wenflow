@@ -514,6 +514,12 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
       clarification: input.clarification || null,
       // goal→path 配置式值流转（routings 表抽取；装配时优先于 visibleSummary）
       goalHandoffFields: input.goalHandoffFields || undefined,
+      // 2026-12-28（A2-02）：结构化画像/负荷/分诊四项随 goalFinalPayload 持久化，
+      // 重生成、重试与整条重建才能按首次生成同一口径回灌。
+      structuredData: input.structuredData ?? null,
+      learnerLoadProfile: input.learnerLoadProfile ?? null,
+      triageHint: input.triageHint ?? null,
+      responseTriage: input.responseTriage ?? null,
     };
 
     const source: Record<string, unknown> = {
@@ -924,8 +930,11 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
           clarification: goalFinalPayload.clarification || null,
           // 持久化 handoff 字段，支持异步生成/重试/重生成时仍走配置式装配
           goalHandoffFields: goalFinalPayload.goalHandoffFields || null,
+          structuredData: goalFinalPayload.structuredData ?? null,
+          learnerLoadProfile: goalFinalPayload.learnerLoadProfile ?? null,
+          triageHint: goalFinalPayload.triageHint ?? null,
+          responseTriage: goalFinalPayload.responseTriage ?? null,
         },
       }
     };
   }
-

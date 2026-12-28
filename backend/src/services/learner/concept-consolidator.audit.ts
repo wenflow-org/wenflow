@@ -687,16 +687,19 @@ export async function executeAliasMergesImpl(this: unknown,
     if (executable.length === 0) return applied;
 
     for (const proposal of executable) {
+      let canonicalConceptId = '';
+      const touchedRows: AppliedConceptAliasMerge['touchedRows'] = [];
+      const newlyRegisteredAliases: string[] = [];
+      let rowsMutated = false;
       try {
         const canonicalResolved = await auditCtx(this).deps.resolveConcept(userId, proposal.canonical, { createIfMissing: true });
         if (!canonicalResolved) continue;
-        const canonicalConceptId = canonicalResolved.conceptId;
+        canonicalConceptId = canonicalResolved.conceptId;
         const aliases = Array.from(new Set(proposal.aliases.map((a) => String(a || '').trim()).filter(Boolean)))
           .filter((alias) => normalizeConceptKey(alias) !== normalizeConceptKey(proposal.canonical));
         if (aliases.length === 0) continue;
 
         // ① 先收集将受影响的行（回滚凭据）——超限则整条跳过，不执行
-        const touchedRows: AppliedConceptAliasMerge['touchedRows'] = [];
         const aliasNorms = aliases.map((alias) => normalizeConceptKey(alias)).filter(Boolean);
         const traceRows = await auditCtx(this).deps.findTraces({
           where: { userId, conceptKey: { in: aliasNorms }, NOT: { conceptId: canonicalConceptId } },
@@ -719,18 +722,28 @@ export async function executeAliasMergesImpl(this: unknown,
           continue;
         }
 
-        // ② 登记别名（非破坏；幂等）
+        // ② 登记别名（非破坏；幂等）。必须检查 registerAlias 的返回值：
+        // 别名若已挂在别的 canonical 上（registered=false 且 conceptId 不同），继续改指会把
+        // 业务行指向一个与该别名无关的概念 → 整条 fail-closed，补偿本次已登记别名后跳过。
         for (const alias of aliases) {
-          await auditCtx(this).deps.registerAlias({ userId, conceptId: canonicalConceptId, aliasRaw: alias, source: 'consolidator' });
+          const registration = await auditCtx(this).deps.registerAlias({
+            userId, conceptId: canonicalConceptId, aliasRaw: alias, source: 'consolidator',
+          });
+          if (registration.conceptId !== canonicalConceptId) {
+            throw new Error(`ALIAS_CONFLICT: ${alias} 已属于 ${registration.conceptId}，拒绝改指到 ${canonicalConceptId}`);
+          }
+          if (registration.registered) newlyRegisteredAliases.push(alias);
         }
 
         // ③ 回填既有行的 conceptId（只改指向）
         const traceIds = touchedRows.filter((row) => row.table === 'memory_traces').map((row) => row.id);
         if (traceIds.length > 0) {
+          rowsMutated = true;
           await auditCtx(this).deps.updateTraceMany({ where: { userId, id: { in: traceIds } }, data: { conceptId: canonicalConceptId } });
         }
         const misconceptionIds = touchedRows.filter((row) => row.table === 'misconception_ledger').map((row) => row.id);
         if (misconceptionIds.length > 0) {
+          rowsMutated = true;
           await auditCtx(this).deps.updateMisconceptionMany({ where: { userId, id: { in: misconceptionIds } }, data: { conceptId: canonicalConceptId } });
         }
 
@@ -740,19 +753,34 @@ export async function executeAliasMergesImpl(this: unknown,
           canonical: proposal.canonical,
           canonicalConceptId,
           aliases,
+          registeredAliases: newlyRegisteredAliases,
           touchedRows,
           appliedAt,
           rolledBackAt: null,
         };
-        // 凭据与改动同生共死：落不进凭据就当场撤销，绝不留下"改了却没有回滚凭据"的状态
-        try {
-          await auditCtx(this).recordAliasMerge(userId, merge);
-        } catch (recordError) {
-          await auditCtx(this).revertAliasMerge(userId, merge).catch(() => undefined);
-          throw recordError;
-        }
+        // 凭据与改动同生共死：落不进凭据就当场撤销，绝不留下"改了却没有回滚凭据"的状态。
+        // 任何一步失败都由下方统一 catch 补偿（只删本次新登记别名，不碰既有别名）。
+        await auditCtx(this).recordAliasMerge(userId, merge);
         applied.push(merge);
       } catch (error) {
+        // 补偿：还原本次可能已改指的行 + 仅撤销本次新登记的别名。
+        // 先还原行再删别名：避免中途再次失败留下"别名已删但行还指着 canonical"的半状态。
+        if (rowsMutated) {
+          await restoreAliasTouchedRows(this, touchedRows).catch((restoreError) => {
+            logger.error('[profile-concept-consolidate] alias 归并失败后的行补偿也失败，需人工核对', {
+              userId, canonical: proposal.canonical, canonicalConceptId,
+              error: restoreError instanceof Error ? restoreError.message : String(restoreError),
+            });
+          });
+        }
+        if (newlyRegisteredAliases.length > 0) {
+          await removeAliasRows(this, userId, newlyRegisteredAliases).catch((removeError) => {
+            logger.error('[profile-concept-consolidate] alias 归并失败后的别名补偿失败，需人工核对', {
+              userId, canonical: proposal.canonical, aliases: newlyRegisteredAliases,
+              error: removeError instanceof Error ? removeError.message : String(removeError),
+            });
+          });
+        }
         logger.warn('[profile-concept-consolidate] 单条 alias 归并失败（跳过，不影响其余）', {
           userId,
           canonical: proposal.canonical,
@@ -816,34 +844,52 @@ export async function listAppliedAliasMergesImpl(this: unknown,
 
   /** 撤销一次 alias 归并：还原被改指的行 + 删掉本次登记的别名行 */
 export async function revertAliasMergeImpl(this: unknown, userId: string, merge: AppliedConceptAliasMerge): Promise<void> {
+    await restoreAliasTouchedRows(this, merge.touchedRows);
+    // 只删本次实际新登记的别名；旧凭据没有 registeredAliases 时回退 aliases（历史语义）。
+    const aliasesToRemove = merge.registeredAliases ?? merge.aliases;
+    if (aliasesToRemove.length > 0) await removeAliasRows(this, userId, aliasesToRemove);
+}
+
+async function removeAliasRows(self: unknown, userId: string, aliases: string[]): Promise<void> {
+    const deps = auditCtx(self).deps;
+    if (deps.removeAliases) {
+      await deps.removeAliases(userId, aliases);
+      return;
+    }
+    await conceptRegistryService.removeAliases(userId, aliases);
+}
+
+async function restoreAliasTouchedRows(
+  self: unknown,
+  touchedRows: AppliedConceptAliasMerge['touchedRows'],
+): Promise<void> {
     const byTraceConcept = new Map<string, string[]>();
-    for (const row of merge.touchedRows) {
+    for (const row of touchedRows) {
       if (row.table !== 'memory_traces') continue;
       const key = row.previousConceptId ?? '\u0000null';
       if (!byTraceConcept.has(key)) byTraceConcept.set(key, []);
       byTraceConcept.get(key)!.push(row.id);
     }
     for (const [key, ids] of byTraceConcept) {
-      await auditCtx(this).deps.updateTraceMany({
+      await auditCtx(self).deps.updateTraceMany({
         where: { id: { in: ids } },
         data: { conceptId: key === '\u0000null' ? null : key },
       });
     }
     const byMisconceptionConcept = new Map<string, string[]>();
-    for (const row of merge.touchedRows) {
+    for (const row of touchedRows) {
       if (row.table !== 'misconception_ledger') continue;
       const key = row.previousConceptId ?? '\u0000null';
       if (!byMisconceptionConcept.has(key)) byMisconceptionConcept.set(key, []);
       byMisconceptionConcept.get(key)!.push(row.id);
     }
     for (const [key, ids] of byMisconceptionConcept) {
-      await auditCtx(this).deps.updateMisconceptionMany({
+      await auditCtx(self).deps.updateMisconceptionMany({
         where: { id: { in: ids } },
         data: { conceptId: key === '\u0000null' ? null : key },
       });
     }
-    await conceptRegistryService.removeAliases(userId, merge.aliases);
-  }
+}
 
   /**
    * 执行归并（只处理 autoApplicable，除非显式 includeNeedsReview）

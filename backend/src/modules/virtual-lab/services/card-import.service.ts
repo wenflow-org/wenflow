@@ -41,6 +41,7 @@ import {
   parseCardDocument,
   validateCard,
   cardToProfile,
+  storyPoolEntryToCardStory,
   writeCardMaterials,
 } from './card-import.helpers';
 export * from './card-import.helpers';
@@ -880,6 +881,24 @@ export async function exportCards(): Promise<{ format: 'yaml'; content: string; 
         }
       } catch { /* 资料库读取失败不影响卡导出 */ }
     }
+    const fallbackGoalSeed = (pool[0]?.goalSeed as Record<string, unknown> | undefined)
+      || { domain: scenario.domain, intentType: scenario.intentType, budget: scenario.budget, schoolAnchor: scenario.schoolAnchor };
+    const fallbackStory = {
+      title: (pool[0]?.title as string) || (scenario.domain as string) || undefined,
+      visibleOpening: String(scenario.opening || pool[0]?.visibleOpening || ''),
+      followUps: (scenario.followUps as string[]) || (pool[0]?.behaviorHooks as string[]) || [],
+      goalSeed: fallbackGoalSeed,
+    };
+    // 多故事卡完整回程：pool 每一条都映射为 stories[]，不再只导出 pool[0]（A3-01）。
+    // 单故事/旧卡也写入 stories[]，保证 hiddenDetails 等附加字段不因只读 legacy story 而丢失。
+    const stories = pool.map((entry) => storyPoolEntryToCardStory(entry));
+    if (!stories.length) stories.push(fallbackStory);
+    else {
+      if (!stories[0].visibleOpening) stories[0].visibleOpening = fallbackStory.visibleOpening;
+      if (!stories[0].title) stories[0].title = fallbackStory.title;
+      if (!stories[0].followUps) stories[0].followUps = fallbackStory.followUps;
+      if (!stories[0].goalSeed) stories[0].goalSeed = fallbackStory.goalSeed;
+    }
     cards.push({
       cardKey,
       version: (p.cardVersion as number) || 1,
@@ -888,11 +907,12 @@ export async function exportCards(): Promise<{ format: 'yaml'; content: string; 
       ...(seed.nickname ? { nickname: String(seed.nickname) } : {}),
       persona: { ...seed, scenarioCard: undefined } as Record<string, unknown>,
       story: {
-        title: (pool[0]?.title as string) || (scenario.domain as string) || undefined,
-        visibleOpening: String(scenario.opening || pool[0]?.visibleOpening || ''),
-        followUps: (scenario.followUps as string[]) || (pool[0]?.behaviorHooks as string[]) || [],
-        goalSeed: (pool[0]?.goalSeed as Record<string, unknown>) || { domain: scenario.domain, intentType: scenario.intentType, budget: scenario.budget, schoolAnchor: scenario.schoolAnchor },
+        title: stories[0].title || (scenario.domain as string) || undefined,
+        visibleOpening: String(scenario.opening || stories[0].visibleOpening || ''),
+        followUps: (scenario.followUps as string[]) || stories[0].followUps || [],
+        goalSeed: stories[0].goalSeed || fallbackGoalSeed,
       },
+      stories,
       source: { kind, ref },
       ...(materials.length ? { materials } : {}),
       tags: tags.filter((t) => t !== cardKey && !/^w\d+$/i.test(t)),

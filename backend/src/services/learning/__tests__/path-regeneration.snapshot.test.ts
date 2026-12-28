@@ -129,6 +129,36 @@ describe('buildStoredGoalPathRequest 锁快照', () => {
     }
     expect(buildStoredGoalPathRequest(none)?.clarification).toBeUndefined()
   })
+
+  it('四项 Goal 交接输入（structuredData/learnerLoadProfile/triageHint/responseTriage）原样回传', () => {
+    const structuredData = { learner: { identity: '职场人' }, learning_context: { scene: 'office' } }
+    const learnerLoadProfile = { availableTime: '每天 30 分钟', loadTolerance: 'low' }
+    const triageHint = { transferable: false, recurrence: 'once' as const, evidence: '一次性操作' }
+    const responseTriage = { mode: 'answer_then_hook' as const, reasons: ['一次性'], confidence: 'high' as const }
+    const path: RegenerablePath = {
+      ...BASE_PATH,
+      aiPromptTemplate: JSON.stringify({
+        goalFinalPayload: { rawGoal: '目标', structuredData, learnerLoadProfile, triageHint, responseTriage },
+      }),
+    }
+    const request = buildStoredGoalPathRequest(path)
+    expect(request?.structuredData).toEqual(structuredData)
+    expect(request?.learnerLoadProfile).toEqual(learnerLoadProfile)
+    expect(request?.triageHint).toEqual(triageHint)
+    expect(request?.responseTriage).toEqual(responseTriage)
+  })
+
+  it('旧模板缺 triageHint 时从 normalizedInput 用 deriveTriageHint 兜底', () => {
+    const path: RegenerablePath = {
+      ...BASE_PATH,
+      aiPromptTemplate: JSON.stringify({
+        goalFinalPayload: { rawGoal: '目标' },
+        sceneFraming: { normalizedInput: { primary_block_type: 'capability', recurrence: 'recurring' } },
+      }),
+    }
+    const request = buildStoredGoalPathRequest(path)
+    expect(request?.triageHint).toEqual({ transferable: true, recurrence: 'recurring' })
+  })
 })
 
 describe('buildStoredGoalPathRequest 专题绑定回传（post-merge）', () => {
@@ -302,5 +332,27 @@ describe('buildGoalPathRequestFromConversation 锁快照', () => {
     const request = await buildGoalPathRequestFromConversation(path)
     expect(request).not.toHaveProperty('topicPackId')
     expect(request).not.toHaveProperty('topicScope')
+  })
+
+  it('从会话存档回传四项 Goal 交接输入（含 triageHint / responseTriage 兜底）', async () => {
+    const { findGoalConversationForPathSummary } = await import('../learning-routes.repo')
+    const responseTriage = { mode: 'answer_only', reasons: ['理解型'], confidence: 'high' }
+    ;(findGoalConversationForPathSummary as jest.Mock).mockResolvedValue({
+      id: 'gc_four',
+      userId: 'u1',
+      description: '目标',
+      collectedData: JSON.stringify({
+        messages: [],
+        understanding: { primary_block_type: 'capability', recurrence: 'recurring' },
+        structuredData: { learner: { identity: '学生' } },
+        learnerLoadProfile: { availableTime: '每天 1 小时' },
+        responseTriage,
+      }),
+    })
+    const request = await buildGoalPathRequestFromConversation({ ...BASE_PATH, aiPromptTemplate: JSON.stringify({ sourceConversationId: 'gc_four' }) })
+    expect(request?.structuredData).toEqual({ learner: { identity: '学生' } })
+    expect(request?.learnerLoadProfile).toEqual({ availableTime: '每天 1 小时', loadTolerance: null })
+    expect(request?.triageHint).toEqual({ transferable: true, recurrence: 'recurring' })
+    expect(request?.responseTriage).toEqual(responseTriage)
   })
 })

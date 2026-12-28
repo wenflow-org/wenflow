@@ -1,9 +1,11 @@
 import prisma from '../../config/database'
 import { logger } from '../../utils/logger'
+import { safeJsonParse } from '../../utils/safe-json'
 import { asErrorLike } from './vlab-types'
 import simulationCoordinator from './coordinators/simulation.coordinator'
 import blackboxVirtualLearnerRunner from './blackbox-runner'
 import { AutopilotService } from './autopilot.service'
+import { resolveSessionBudget } from './session-budget'
 import {
   AUTOPILOT_GOAL_RETRIES,
   AUTOPILOT_LESSON_RECOVERY_LIMIT,
@@ -355,9 +357,20 @@ export async function executeAssistedStageLoopImpl(this: unknown, sessionId: str
         return
       }
 
-      // ---- Teaching：完成本课即停（executeAutoLearning 以课界为终点；回合上限跟随状态 maxTurns） ----
+      // ---- Teaching：完成本课即停（executeAutoLearning 以课界为终点；显式 maxTurns 优先，否则会话预算） ----
+      const stageState = AutopilotService.readState(session)
+      const stageBudget = resolveSessionBudget({
+        stageResults: parseStageResults(session.stageResults),
+        profileData: safeJsonParse<Record<string, unknown>>(
+          (session as { virtual_learner_profiles?: { profile?: string } }).virtual_learner_profiles?.profile,
+          {}
+        )
+      })
       const learnResult = await simulationCoordinator.runLeasedExclusive(sessionId, () =>
-        simulationCoordinator.executeAutoLearning(sessionId, { maxMilestones: 20, maxTurns: AutopilotService.readState(session).maxTurns ?? 50 })
+        simulationCoordinator.executeAutoLearning(sessionId, {
+          maxMilestones: 20,
+          maxTurns: stageState.maxTurns ?? stageBudget.turnChunkPerLesson
+        })
       )
       const after = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
       if (after) {
@@ -526,4 +539,3 @@ export async function executeBlackboxStageLoopImpl(this: unknown, sessionId: str
       await host.pause()
     }
   }
-

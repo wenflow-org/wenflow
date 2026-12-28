@@ -168,6 +168,26 @@ describe('SimulationOrchestrator.retryLearnUpstream 预算与重试', () => {
     expect(getAiCalls()).toBe(1)
   })
 
+  it('costCeiling=1 且首次失败：失败尝试也占预算，第二次重试前即耗尽（A3-04）', async () => {
+    setBudget({ maxRetriesPerStep: 3, costCeiling: 1 })
+    const execute = jest.fn()
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockResolvedValue('不应发生的第二次调用')
+
+    jest.useFakeTimers()
+    try {
+      const pending = retry().retryLearnUpstream('simulation-1', 'op', execute)
+      const rejection = expect(pending).rejects.toEqual(expect.objectContaining({ code: 'RETRY_BUDGET_EXHAUSTED' }))
+      await jest.advanceTimersByTimeAsync(10_000)
+      await rejection
+    } finally {
+      jest.useRealTimers()
+    }
+
+    expect(execute).toHaveBeenCalledTimes(1)
+    expect(getAiCalls()).toBe(1)
+  })
+
   it('请求级取消：立刻抛 REQUEST_ABORTED，零上游调用', async () => {
     const execute = jest.fn().mockResolvedValue('never')
     const controller = new AbortController()

@@ -118,7 +118,7 @@ export function useOverviewKpisAndCharts(options: { data: ComputedRef<BriefData 
     if (unmarked > 0) hintParts.push(`${unmarkedLabel} ${unmarked}`);
     if (residualVirtual > 0) hintParts.push(`${closureTrackText('virtual-learner')} ${residualVirtual}`);
     if (virtual > 0) hintParts.push(`未计入虚拟 ${virtual}`);
-    const title = `只统计当前真实账号的完课记录。行内按完成时的轨道分组：「真实」与「未标记」之外，「虚拟」是账号当时为虚拟学习者、现已转为真实账号的记录，各桶相加即总数。当前虚拟学习者账号的记录单独列出、不计入总数。完课量按任务完成事件计，教学会话页的「完结率」按课次计，两者单位不同。整条路径完成 ${s.pathCompletions} 次，按路径计，不计入任务完课量。`;
+    const title = `只统计当前真实账号的完课记录（虚拟学习者与测试/审计账号不计入）。行内按完成时的轨道分组：「真实」与「未标记」之外，「虚拟」是账号当时为虚拟学习者、现已转为真实账号的记录，各桶相加即总数。当前虚拟学习者账号的记录单独列出、不计入总数；测试/审计账号的记录不进入任何读数。完课量按任务完成事件计，教学会话页的「完结率」按课次计，两者单位不同。整条路径完成 ${s.pathCompletions} 次（仅真实账号），按路径计，不计入任务完课量。`;
     return {
       label: CLOSURE_LABEL,
       value: `${s.total}`,

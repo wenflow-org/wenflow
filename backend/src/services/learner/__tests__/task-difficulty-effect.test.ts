@@ -118,6 +118,19 @@ describe('evaluateAdjustmentEffect', () => {
     expect(effect.lsbAfter).toBeNull();
   });
 
+  it('仅连续受挫（软传感器）触发 → not_measurable，不能因下一条状态未复现而误判 relieved', () => {
+    const effect = evaluateAdjustmentEffect({
+      record: record({ reasons: ['frustration_streak'] }),
+      nextState: { metrics: { lss: 1, ktl: 1, lf: 1, lsb: 0 }, taskId: 't2', calculatedAt: new Date() },
+      nextPathState: { lss: 1, ktl: 1, lf: 1, lsb: 0 },
+      globalLfAtNextState: 1,
+      globalKtlAtNextState: 1,
+      globalLsbAtNextState: 0,
+    });
+    expect(effect.outcome).toBe('not_measurable');
+    expect(effect.measurableReasons).toEqual([]);
+  });
+
   it('还没有下一条状态 → no_next_state', () => {
     const effect = evaluateAdjustmentEffect({
       record: record(),

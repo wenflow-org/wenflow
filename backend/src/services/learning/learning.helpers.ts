@@ -15,6 +15,8 @@ import type {
 } from './learning.types';
 import { DISPLAY_LABEL_MAP, NEW_PATH_TASK_TYPES } from './learning.constants';
 import type { PathGenerationPhase } from './path-generation-status';
+import type { LearnerLoadProfile, TriageHint } from './path-planning-hints';
+import type { ResponseTriage } from './response-triage';
 
 type LooseObject = Record<string, unknown>;
 
@@ -907,6 +909,16 @@ export function buildGoalToPathHandoffSnapshot(data: GeneratePathData): GoalToPa
       clarification: handoff.clarification
         ?? data.userProfile?.normalizedInput?.clarification
         ?? null,
+      structuredData: (handoff.structuredData
+        ?? (data.userProfile?.structuredData as Record<string, unknown> | null | undefined)
+        ?? null) as Record<string, unknown> | null,
+      learnerLoadProfile: (handoff.learnerLoadProfile
+        ?? (data.userProfile?.normalizedInput?.learnerLoadProfile as LearnerLoadProfile | null | undefined)
+        ?? null) as LearnerLoadProfile | null,
+      triageHint: (handoff.triageHint
+        ?? (data.userProfile?.normalizedInput?.triage as TriageHint | null | undefined)
+        ?? null) as TriageHint | null,
+      responseTriage: (handoff.responseTriage ?? null) as ResponseTriage | null,
     };
   }
 
@@ -923,6 +935,10 @@ export function buildGoalToPathHandoffSnapshot(data: GeneratePathData): GoalToPa
       ? data.userProfile.normalizedInput.prerequisiteCheckResults
       : null,
     goalHandoffFields: null,
+    structuredData: (data.userProfile?.structuredData as Record<string, unknown> | null | undefined) ?? null,
+    learnerLoadProfile: (data.userProfile?.normalizedInput?.learnerLoadProfile as LearnerLoadProfile | null | undefined) ?? null,
+    triageHint: (data.userProfile?.normalizedInput?.triage as TriageHint | null | undefined) ?? null,
+    responseTriage: null,
   };
 }
 

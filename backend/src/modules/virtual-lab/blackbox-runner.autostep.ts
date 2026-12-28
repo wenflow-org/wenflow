@@ -410,7 +410,9 @@ export async function actImpl(this: unknown, sessionId: string, operatorId: stri
           control: {
             ...teachingResult.control,
             taskCompleted: false,
-            taskCompletionCheckpoint: null
+            taskCompletionCheckpoint: null,
+            // 新课从零开始累计结算门禁失败次数，避免上一课残留把本课直接打成 BLOCKED
+            finalizeGateCount: 0
           }
         }
       } else if (action.type === 'confirm_complete') {
@@ -861,4 +863,3 @@ export async function contextImpl(this: unknown, sessionId: string, operatorId: 
       adapter: new PlatformUserAdapter({ credentialProvider: async () => ({ kind: 'projection', token }) })
     }
   }
-

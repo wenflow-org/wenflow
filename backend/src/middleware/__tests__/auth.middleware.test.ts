@@ -202,3 +202,47 @@ describe('令牌失败状态码（NotBeforeError 回归）', () => {
     expect(res.statusCode).toBe(401)
   })
 })
+
+/** 投影 token 的 claim 校验失败必须回 401（而不是 500），且不得放行 next。 */
+describe('x-projection-token 非法 claim → 401', () => {
+  const secret = process.env.JWT_SECRET as string
+
+  async function callWithProjection(token: string) {
+    const req = { headers: { 'x-projection-token': token } } as unknown as Request
+    const res = createResponse()
+    const next = jest.fn()
+    await authMiddleware(req, res, next)
+    return { res, next }
+  }
+
+  it('type 非 projection 的签名 token → 401 且 next 未调用', async () => {
+    const token = jwt.sign(
+      { targetUserId: 'u1', issuedByAdminId: 'admin-1', type: 'user', scope: 'full' },
+      secret,
+      { expiresIn: '10m' }
+    )
+    const { res, next } = await callWithProjection(token)
+    expect(res.statusCode).toBe(401)
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('synthetic token 缺 capability → 401 且 next 未调用', async () => {
+    const token = jwt.sign(
+      {
+        targetUserId: 'u1',
+        issuedByAdminId: 'admin-1',
+        sourceProfileId: 'p1',
+        grantSource: 'synthetic',
+        experimentId: 'exp-1',
+        runId: 'run-1',
+        scope: 'full',
+        type: 'projection',
+      },
+      secret,
+      { expiresIn: '10m' }
+    )
+    const { res, next } = await callWithProjection(token)
+    expect(res.statusCode).toBe(401)
+    expect(next).not.toHaveBeenCalled()
+  })
+})

@@ -5,9 +5,13 @@ import { assertPathMutationSafe } from '../../../services/learning/path-mutation
 import aiTeachingOrchestrator from '../../../services/ai-teaching/AITeachingCoordinator';
 import { sessionWrapupAgent, type SessionWrapupInput } from '../../../skills/teaching-wrapup';
 import { safeJsonParse } from '../../../utils/safe-json';
+import { withTransaction } from '../../../utils/with-transaction';
+import { loadSessionLogs, replaceSessionLogs, type VirtualSessionLogStoreClient } from '../../../services/platform/virtual-session-log-store';
+import { boundSimulationLog } from '../../../services/platform/simulation-log-buffer';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
-import type { SimulationMilestone, StageResults } from '../../../modules/virtual-lab/vlab-types';
+import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../../../modules/virtual-lab/vlab-types';
 import type { SimulationContext } from './simulation.types';
+import type { SimulationLogEntry } from './simulation.types';
 import {
   getRunnableTasks,
   parseStageResultsPayload,
@@ -213,6 +217,95 @@ export async function restartPathPhase(ctx: SimulationOrchestrator, sessionId: s
   }
 }
 
+interface LearningRestartSnapshot {
+  status: string;
+  currentStage: string;
+  currentTaskId: string | null;
+  completedTasks: number;
+  totalTasks: number;
+  completedAt: Date | null;
+  stageResults: string;
+  logs: SimulationLogEntry[];
+}
+
+/** 重开学习前快照：失败时恢复旧课堂状态，避免 resetSessionRuntime 把可继续的课抹掉（A3-02）。 */
+async function captureLearningRestartSnapshot(
+  sessionId: string,
+  session: VirtualSessionWithProfile,
+): Promise<LearningRestartSnapshot> {
+  const logs = await loadSessionLogs(sessionId).catch(() => [] as SimulationLogEntry[]);
+  return {
+    status: session.status,
+    currentStage: session.currentStage,
+    currentTaskId: session.currentTaskId,
+    completedTasks: session.completedTasks,
+    totalTasks: session.totalTasks,
+    completedAt: session.completedAt,
+    stageResults: session.stageResults,
+    logs,
+  };
+}
+
+async function restoreLearningRestartSnapshot(sessionId: string, snapshot: LearningRestartSnapshot): Promise<void> {
+  await withTransaction(async (tx) => {
+    await replaceSessionLogs(sessionId, boundSimulationLog(snapshot.logs), {
+      db: tx as unknown as VirtualSessionLogStoreClient,
+    });
+    await tx.virtual_sessions.update({
+      where: { id: sessionId },
+      data: {
+        status: snapshot.status,
+        currentStage: snapshot.currentStage,
+        currentTaskId: snapshot.currentTaskId,
+        completedTasks: snapshot.completedTasks,
+        totalTasks: snapshot.totalTasks,
+        completedAt: snapshot.completedAt,
+        stageResults: snapshot.stageResults,
+        updatedAt: new Date(),
+      },
+    });
+  }, { label: 'virtual-lab.restartLearningPhase.rollback' });
+}
+
+/**
+ * 回滚重开学习的破坏性副作用：先收掉本次启动成功创建的新课堂（若有），再恢复旧会话快照。
+ * best-effort——回滚失败只记日志，不能掩盖 restart 的原始失败原因。
+ */
+async function rollbackLearningRestart(
+  ctx: SimulationOrchestrator,
+  sessionId: string,
+  userId: string,
+  snapshot: LearningRestartSnapshot,
+): Promise<void> {
+  try {
+    const current = await ctx.getVirtualSession(sessionId);
+    const oldTeaching = parseStageResultsPayload(snapshot.stageResults).teaching || {};
+    const newTeaching = parseStageResultsPayload(current.stageResults).teaching || {};
+    const oldId = typeof oldTeaching.teachingSessionId === 'string' ? oldTeaching.teachingSessionId : null;
+    const newId = typeof newTeaching.teachingSessionId === 'string' ? newTeaching.teachingSessionId : null;
+    if (newId && newId !== oldId) {
+      const revision = await ctx.resolveTeachingRevision(newId, userId, newTeaching.teachingRevision).catch(() => null);
+      if (revision !== null && revision !== undefined) {
+        await aiTeachingOrchestrator.resetSession(newId, userId, revision).catch(() => {});
+      }
+    }
+  } catch (error) {
+    logger.warn('[simulation-coordinator] 回滚时收束新课堂失败（继续恢复会话快照）', {
+      sessionId,
+      error: asErrorLike(error).message,
+    });
+  }
+  try {
+    await ctx.assertCurrentSessionLeaseOwned(sessionId);
+    await restoreLearningRestartSnapshot(sessionId, snapshot);
+  } catch (error) {
+    logger.error('[simulation-coordinator] 重开学习失败后恢复旧会话快照失败', {
+      sessionId,
+      error: asErrorLike(error).message,
+    });
+  }
+}
+
 export async function restartLearningPhase(ctx: SimulationOrchestrator, sessionId: string, options: { taskId?: string } = {}): Promise<{
   success: boolean;
   teachingSessionId?: string;
@@ -221,8 +314,12 @@ export async function restartLearningPhase(ctx: SimulationOrchestrator, sessionI
   selectedTaskId?: string;
   error?: string;
 }> {
+  let snapshot: LearningRestartSnapshot | null = null;
+  let resetApplied = false;
+  let restartUserId: string | null = null;
   try {
     const session = await ctx.getVirtualSession(sessionId)
+    restartUserId = session.userId
 
     if (session.status === 'completed') {
       throw new Error('学习会话已完成，不能重新开始学习')
@@ -244,6 +341,9 @@ export async function restartLearningPhase(ctx: SimulationOrchestrator, sessionI
       }] : [])
     ]
 
+    // 破坏性 reset 之前留快照；reset 之后任何一步失败都恢复到旧课堂。
+    snapshot = await captureLearningRestartSnapshot(sessionId, session)
+
     if (teachingSessionId) {
       const teachingRevision = await ctx.resolveTeachingRevision(
         teachingSessionId,
@@ -258,6 +358,8 @@ export async function restartLearningPhase(ctx: SimulationOrchestrator, sessionI
       ).catch(() => {})
     }
 
+    // 先置位再 reset：即便 reset 自身部分写入后抛错，catch 也会恢复旧快照。
+    resetApplied = true
     await ctx.resetSessionRuntime(sessionId, {
       keepGoalConversation: true,
       keepLearningPath: true,
@@ -270,6 +372,14 @@ export async function restartLearningPhase(ctx: SimulationOrchestrator, sessionI
       resetTaskProgress: false,
       clearCompletedAt: true
     })
+
+    const rollbackOnFailure = async (result: { success: boolean; error?: string }): Promise<typeof result> => {
+      if (!result.success && snapshot && restartUserId) {
+        await rollbackLearningRestart(ctx, sessionId, restartUserId, snapshot)
+        resetApplied = false
+      }
+      return result
+    }
 
     const restartResult = await ctx.startLearningPhase(sessionId, preferredTaskId ? { taskId: preferredTaskId } : {})
     if (restartResult.success) {
@@ -289,7 +399,7 @@ export async function restartLearningPhase(ctx: SimulationOrchestrator, sessionI
         error: restartResult.error
       })
 
-      return await ctx.startLearningPhase(sessionId)
+      return await rollbackOnFailure(await ctx.startLearningPhase(sessionId))
     }
 
     // 保留进度后的续传兜底：当前任务缺失/第一个里程碑无可启动任务时，
@@ -299,13 +409,16 @@ export async function restartLearningPhase(ctx: SimulationOrchestrator, sessionI
       const resumeTaskId = await ctx.findFirstRunnableTaskId(sessionId)
       if (resumeTaskId) {
         logger.info('[simulation-coordinator] 从第一个未完成里程碑续传学习', { sessionId, resumeTaskId })
-        return await ctx.startLearningPhase(sessionId, { taskId: resumeTaskId })
+        return await rollbackOnFailure(await ctx.startLearningPhase(sessionId, { taskId: resumeTaskId }))
       }
-      return restartResult
+      return await rollbackOnFailure(restartResult)
     }
 
-    return restartResult
+    return await rollbackOnFailure(restartResult)
   } catch (error: unknown) {
+    if (resetApplied && snapshot && restartUserId) {
+      await rollbackLearningRestart(ctx, sessionId, restartUserId, snapshot)
+    }
     logger.error('[simulation-coordinator] 重开学习失败', {
       sessionId,
       error: asErrorLike(error).message
@@ -439,4 +552,3 @@ export async function generateWrapupForSession(ctx: SimulationOrchestrator, sess
     return { success: false, error: asErrorLike(error).message || 'unknown' };
   }
 }
-

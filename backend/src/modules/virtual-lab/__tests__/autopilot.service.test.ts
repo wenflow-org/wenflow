@@ -116,6 +116,7 @@ function serviceInternals(target: AutopilotService) {
   return target as unknown as {
     runningSessions: Set<string>
     writeState: (sessionId: string, patch: Record<string, unknown>) => Promise<void>
+    countStep: (sessionId: string) => Promise<void>
   }
 }
 
@@ -771,6 +772,41 @@ describe('AutopilotService 全自动模式', () => {
     expect(final.status).toBe('completed')
     expect(final.completedStage).toBe('teaching')
     expect(mockExecuteAutoLearning).toHaveBeenCalledTimes(1)
+  })
+
+  it('A3-05：未显式传 maxTurns 时不落库默认 50，阶段级按画像预算 turnChunkPerLesson 透传', async () => {
+    sessionRecord = buildSession('teaching', 'running')
+    sessionRecord.virtual_learner_profiles.profile = JSON.stringify({ simulationBudget: { turnChunkPerLesson: 7 } })
+    mockExecuteAutoLearning.mockResolvedValue({ success: true, totalSteps: 1 })
+
+    await service.start('s1', { target: 'stage' })
+    const final = await waitTerminal()
+
+    expect(final.status).toBe('completed')
+    expect(autopilotOf().maxTurns).toBeUndefined()
+    expect(mockExecuteAutoLearning).toHaveBeenCalledWith('s1', expect.objectContaining({ maxTurns: 7 }))
+  })
+
+  it('A3-05：显式 maxTurns 仍持久化并透传给本课', async () => {
+    sessionRecord = buildSession('teaching', 'running')
+    mockExecuteAutoLearning.mockResolvedValue({ success: true, totalSteps: 1 })
+
+    await service.start('s1', { target: 'stage', maxTurns: 12 })
+    const final = await waitTerminal()
+
+    expect(final.status).toBe('completed')
+    expect(autopilotOf().maxTurns).toBe(12)
+    expect(mockExecuteAutoLearning).toHaveBeenCalledWith('s1', expect.objectContaining({ maxTurns: 12 }))
+  })
+
+  it('A3-P2-05：countStep 事务内读最新状态递增，不覆盖并发写入的 stopRequested', async () => {
+    sessionRecord = buildSession('teaching', 'running', {
+      autopilot: { status: 'running', steps: 2, stopRequested: true }
+    })
+
+    await serviceInternals(service).countStep('s1')
+
+    expect(autopilotOf()).toMatchObject({ status: 'running', steps: 3, stopRequested: true })
   })
 
   it('assisted 阶段级：Goal 三次不收敛 → failed', async () => {

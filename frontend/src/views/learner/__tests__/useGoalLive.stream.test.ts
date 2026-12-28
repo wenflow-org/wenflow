@@ -724,6 +724,44 @@ describe('useGoalLive 刷新 generating 等待态 / 首轮长耗时看门狗（r
     }
   });
 
+  it('SSE 断线回退非流式遇到 422：从 error.details 恢复部分产出，不丢弃恢复信封', async () => {
+    apiMock.getGoalConversation.mockReset();
+    apiMock.streamStartGoalConversation.mockReset();
+    apiMock.startGoalConversation.mockReset();
+    apiMock.streamStartGoalConversation.mockRejectedValueOnce(
+      Object.assign(new Error('connect timeout'), { transport: true })
+    );
+    const recovery = makeEnvelope({
+      userVisible: '恢复出来的部分回复',
+      internal: {
+        core: { conversationId: 'gc_recover', stage: 'understanding', confidence: 0.4, isCompleted: false },
+        ext: { goalConversation: { understanding: {}, quickReplies: [] } },
+      },
+    });
+    // http 拦截器的真实拒绝形状：status + 提升后的 details，同时保留 response 信封。
+    apiMock.startGoalConversation.mockRejectedValueOnce({
+      status: 422,
+      message: 'STRUCTURED_OUTPUT_INVALID',
+      details: recovery,
+      response: {
+        data: {
+          success: false,
+          error: { code: 'STRUCTURED_OUTPUT_INVALID', status: 422, details: recovery },
+        },
+      },
+    });
+    const live = useGoalLive();
+    live.reset();
+
+    await live.send('开始');
+
+    expect(live.sending).toBe(false);
+    expect(live.failed).toBe('');
+    expect(live.conversationId).toBe('gc_recover');
+    expect(live.messages.some((m) => m.role === 'ai' && m.content === '恢复出来的部分回复')).toBe(true);
+    expect(live.messages.some((m) => m.failed === true)).toBe(false);
+  });
+
   it('pending generating 期间 confirm/supplement 不并发发起新回合', async () => {
     vi.useFakeTimers();
     const live = useGoalLive();

@@ -264,6 +264,14 @@ export interface GoalToPathHandoffSnapshot {
   goalHandoffFields?: Record<string, unknown> | null;
   /** 澄清契约（2026-11-24）：重试/重生成沿用原契约，避免退回无契约旧轨 */
   clarification?: ClarificationContract | null;
+  /** goal 结构化画像；重试/重生成沿用（A2-02） */
+  structuredData?: Record<string, unknown> | null;
+  /** 虚拟学习者负荷画像；真实用户为 null */
+  learnerLoadProfile?: import('./path-planning-hints').LearnerLoadProfile | null;
+  /** 路径体量分诊（transferable × recurrence） */
+  triageHint?: import('./path-planning-hints').TriageHint | null;
+  /** 响应分诊结论 */
+  responseTriage?: import('./response-triage').ResponseTriage | null;
 }
 
 export interface PathCognitiveConcept {

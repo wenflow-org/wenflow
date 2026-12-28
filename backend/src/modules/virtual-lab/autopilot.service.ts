@@ -264,12 +264,21 @@ export class AutopilotService {
     if (!session) throw new Error('模拟会话不存在')
     const target = options.target
     const mode = this.resolveMode(session)
-    const current = AutopilotService.readState(session)
 
-    // 每课回合上限：驾驶舱「回合上限」透传（1-100）；未传时沿用上次状态或默认 50
-    const lessonTurnCap = Number.isInteger(options.maxTurns)
+    // 每课回合上限：驾驶舱显式传入（1-100）才落库；未传时按会话预算解析
+    // （故事级 > 画像级 > 默认），不得用写死的 50 覆盖 turnChunkPerLesson（A3-05）。
+    const explicitMaxTurns = Number.isInteger(options.maxTurns)
       ? Math.min(100, Math.max(1, options.maxTurns as number))
-      : (typeof current.maxTurns === 'number' ? current.maxTurns : 50)
+      : undefined
+    const profileData = safeJsonParse<Record<string, unknown>>(
+      (session as { virtual_learner_profiles?: { profile?: string } }).virtual_learner_profiles?.profile,
+      {}
+    )
+    const sessionBudget = resolveSessionBudget({
+      stageResults: parseStageResults(session.stageResults),
+      profileData
+    })
+    const lessonTurnCap = explicitMaxTurns ?? sessionBudget.turnChunkPerLesson
 
     const runId = `autopilot_${sessionId.slice(0, 8)}_${Date.now()}`
     this.runningSessions.add(sessionId)
@@ -277,7 +286,8 @@ export class AutopilotService {
       status: 'running',
       mode,
       target,
-      maxTurns: lessonTurnCap,
+      // 未显式传入时清除旧值，避免上一轮持久化的 maxTurns 反过来覆盖本次预算解析
+      maxTurns: explicitMaxTurns,
       queuePosition: null,
       completedStage: null,
       startedAt: new Date().toISOString(),
@@ -923,10 +933,26 @@ await this.writeState(sessionId, {
   private async executeAssistedStageLoop(sessionId: string, runId: string): Promise<void> { return executeAssistedStageLoopImpl.call(this, sessionId, runId); }
   private async executeBlackboxStageLoop(sessionId: string, runId: string): Promise<void> { return executeBlackboxStageLoopImpl.call(this, sessionId, runId); }
   private async countStep(sessionId: string) {
-    const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
-    if (!session) return
-    const state = AutopilotService.readState(session)
-    await this.writeState(sessionId, { steps: (state.steps || 0) + 1 }, state)
+    // 事务内读最新 state 再 +1：不得带旧 base 回写，否则会覆盖并发写入的 stopRequested
+    // 等字段（A3-P2-05），也可能丢失并发步骤计数。
+    await withTransaction(async (tx) => {
+      const session = await tx.virtual_sessions.findUnique({
+        where: { id: sessionId },
+        select: { stageResults: true }
+      })
+      if (!session) return
+      const stageResults = parseStageResults(session.stageResults)
+      const state = (stageResults.autopilot as AutopilotState | undefined) || { status: 'idle' }
+      stageResults.autopilot = {
+        ...state,
+        steps: (state.steps || 0) + 1,
+        heartbeatAt: new Date().toISOString()
+      }
+      await tx.virtual_sessions.update({
+        where: { id: sessionId },
+        data: { stageResults: JSON.stringify(stageResults), updatedAt: new Date() }
+      })
+    }, { label: 'virtual-lab.autopilot.countStep' })
   }
 
   /** 到达最终目标的落点日志（供驾驶舱/审计可见） */

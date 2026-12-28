@@ -71,6 +71,15 @@ describe('card-import：validateCard', () => {
     expect(r.existingProfileId).toBe('prof-1');
   });
 
+  it('库内已存在但字段非法 → error 优先于 exists（防止 update=true 用坏卡覆盖健康档案）', () => {
+    const idx = emptyIndex();
+    idx.byKey.set('w6-math-01', 'prof-1');
+    const r = validateCard(card({ persona: { nameHint: 'x' }, source: {} }), idx);
+    expect(r.status).toBe('error');
+    expect(r.errors.join()).toContain('background');
+    expect(r.existingProfileId).toBeUndefined();
+  });
+
   it('persona.background 缺失 → error（此人是谁必须给）', () => {
     const r = validateCard(card({ persona: { nameHint: 'x' } }), emptyIndex());
     expect(r.status).toBe('error');

@@ -494,7 +494,7 @@ export function completedTaskPathResult(runner: BlackboxRunnerHost, pathResult: 
     flowHome?: Record<string, unknown>): PlatformInteractionResult {
     return {
       ...pathResult,
-      control: { ...pathResult.control, taskCompleted: true, taskCompletionCheckpoint: checkpoint },
+      control: { ...pathResult.control, taskCompleted: true, taskCompletionCheckpoint: checkpoint, finalizeGateCount: 0 },
       diagnostic: {
         ...(pathResult.diagnostic || {}),
         completedTask: taskResult?.diagnostic || null,
@@ -564,4 +564,3 @@ export async function persistUnexpectedFailure(runner: BlackboxRunnerHost, sessi
       // 保留原始异常，失败记录不能掩盖调用方真正收到的错误。
     }
   }
-

@@ -54,7 +54,12 @@ router.get('/', async (req: express.Request, res, next) => {
     // 2026-12-05：页面改用三档范围（scope=real|test|all），scope=test 时单看测试账号。
     // includeTest=true 仍是**按 id 直查**的逃生口（学习者详情打开虚拟账号的目标对话），不是页面视角。
     const includeTest = String(req.query.includeTest || '') === 'true';
-    const scopeWhere = await buildListScopeWhere(req.query, { deletedAt: null });
+    // 按 userId 直查且未显式指定 scope：详情页的逃生口，不叠加页面三档口径，
+    // 否则深链进测试/虚拟账号时列表恒空（与 includeTest=true 同义）。
+    const explicitUserEscape = !!userId && req.query.scope === undefined;
+    const scopeWhere = includeTest || explicitUserEscape
+      ? null
+      : await buildListScopeWhere(req.query, { deletedAt: null });
 
     const skip = (page - 1) * limit;
 
@@ -71,7 +76,7 @@ router.get('/', async (req: express.Request, res, next) => {
     /* 默认 = 真实账号；scope=test 单看测试/审计账号，scope=all 看全部非虚拟。
        includeTest=true 是**按 id 直查**（学习者详情打开虚拟账号的目标对话）用的逃生口，
        不是页面视角。虚拟学习者不进本页列表。 */
-    if (!includeTest) {
+    if (!includeTest && !explicitUserEscape) {
       where.users = scopeWhere as GoalConversationListWhere['users'];
     }
 

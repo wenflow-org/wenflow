@@ -50,7 +50,7 @@ export type AutopilotState = {
   mode?: AutopilotMode
   /** 本次运行目标：stage（阶段级） / final（全局级） */
   target?: AutopilotTarget
-  /** 每课回合上限（自动推进单课预算；前端驾驶舱「回合上限」透传，默认 50） */
+  /** 每课回合上限（仅显式启动参数写入；缺省由 resolveSessionBudget 的 turnChunkPerLesson 解析） */
   maxTurns?: number
   /** 排队位次（仅 status='queued' 时有意义，1 为队首） */
   queuePosition?: number | null
@@ -165,4 +165,3 @@ export type StageResults = {
   teaching?: Record<string, unknown>
   [key: string]: unknown
 }
-

@@ -149,6 +149,8 @@ export interface SimulationTask {
   id: string
   title?: string
   status?: string
+  /** 任务行真实概念列（linkedConceptName/coreConcept）；linkedConcept 仅保留给旧调用方/测试替身 */
+  linkedConceptName?: string | null
   linkedConcept?: string | null
   coreConcept?: string | null
   estimatedMinutes?: number

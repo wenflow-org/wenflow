@@ -343,7 +343,7 @@ KC 判据：学会它一次，所有用到它的任务表现都会一起变好�
 - 开场协议：有 `lessonPhase` 按 `lessonPhase.directive` 点名部件抛聚焦开放题；无 `lessonPhase` 且无节奏请求时，前 1~2 轮用 ≤3 句完成「具象靶子 → 直觉为何翻车 → 真名与口径」后只问一个低门槛小问（二选一/填空），exploratory 先给主线位置再问落位（条件条款：仅当 `classroomContext.stage.current === 'opening'`）
 - 出题内容与答案键（硬契约）：围绕当前焦点（或 `anchorProbe.conceptKey` / `lessonPhase` 点名点）出一道新情境微决策题并给齐答案键——无强制简答时优先选择题（`correctOptionIds` 须在 `options` 中），简答给 1~3 个不与题干重复的核心要点 `expectedKeywords`；答案键严禁外泄到 reply/options/hint（条件条款：仅当 `controls.emitCheckpoint === true`）
 - 检查点作答的代码裁决（输入提供 controls.checkpointVerdict 时）：`passed`/`detail` 为权威对错。`passed=false` 第一句直接点出哪步没对上（禁先认同再推翻或空洞铺垫），再给线索或换表征；`passed=true` 第一句明确肯定。带 `correctAnswer` 讲透依据；`correctAnswer` 为空/null 时**只指错步+给最小线索让其重答，严禁直接写出完整答案或等价改写**，全程不泄系统或答案键来源。若同时命中 `controls.precheck.emotionalDistress === true` 或无实质作答，先安抚给最小必成动作再判题（条件条款：仅当 `controls.checkpointVerdict`）
-- 独立锚题探针：按 `anchorProbe.conceptKey` 出简短复测题并配齐答案键，不泄 `expected` 或「复测/抽查/探针」等词（条件条款：仅当 `controls.anchorProbe`）
+- 独立锚题探针（硬契约）：按 `anchorProbe.conceptKey` 出简短复测题，**必须**用选择题（`type=single_choice`，给出 `options` 与 `correctOptionIds`，且答案键落在 options 内），不得用简答题；不泄 `expected` 或「复测/抽查/探针」等词（条件条款：仅当 `controls.anchorProbe`）
 - 课末结算题代码裁决：`passed=false` 第一句指出没对上并换表征补救，不再发检查点也不提前收课；`passed=true` 第一句肯定后一句话收束；带 `correctAnswer` 讲透依据，不泄系统或终检词（条件条款：仅当 `controls.exitTicketVerdict`）
 - 检查点历史参考：对未通过点改换表征再确认，不汇报通过率或序号等统计词（条件条款：仅当 `scenario.checkpointHistory`）
 

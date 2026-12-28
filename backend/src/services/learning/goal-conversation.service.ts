@@ -610,6 +610,10 @@ async continueConversation(
         // 「坚持 ≥2 次」按**累计 UI 确认意图**计数（含本次）：第一次仍先直答，第二次才放行。
         const persistedConfirmCount = answerOnlyNudges + (confirmIntentArrived ? 1 : 0);
         const confirmAllowed = !answerOnlyGate || persistedConfirmCount >= 2;
+        // 首次点确认被 answer-only 门拦下时，本轮不能把 confirmProposal=true 传给模型：
+        // parser 会因 previousStage='proposing' + confirmProposal 强制 ready，service 又回落
+        // proposing，造成日志/置信度与实际直答口径不一致。
+        const answerOnlyIntercepted = confirmIntentArrived && answerOnlyGate;
         if (confirmIntentArrived && confirmAllowed) {
           if (answerOnlyGate) {
             logger.info('[goal-conversation] answer-only：用户坚持 ≥2 次，放行排路径', { conversationId, userId });
@@ -650,7 +654,7 @@ async continueConversation(
       // 没有可用提案时同样不能把 flag 传给模型。
       const guardVetoedFlag = options?.confirmProposal === true
         && !proposalConfirmable;
-      const aiOptions = guardVetoedFlag
+      const aiOptions = guardVetoedFlag || answerOnlyIntercepted
         ? { ...options, confirmProposal: false }
         : options;
       const aiResponse = await this.callAI(conversation.id, userReply, false, userId, aiOptions, {

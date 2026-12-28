@@ -347,15 +347,22 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
   }, RECOVERY_WINDOW_MS);
 
   // 当日温故额度记账（跨会话共享：一天多节课不会把温故量放大；超额部分顺延到明天）。
-  // fire-and-forget：记账失败只 warn，不阻断开课。
+  // 必须 await 到事务提交再开课：否则紧接的下一节课可能读到旧日额度，导致同一天超记。
+  // 记账失败仍不阻断开课（reserveDailyQuota 自身 catch 返回 null；这里再兜一层异常）。
   if (reservation.created && memoryWarmup && memoryWarmup.items.length > 0) {
-    void reviewQuotaService
-      .reserveDailyQuota(input.userId, {
+    try {
+      await reviewQuotaService.reserveDailyQuota(input.userId, {
         sessionId: reservation.session.id,
         load: memoryWarmup.usedLoad,
         keys: memoryWarmup.items.map((item) => item.conceptKey),
-      })
-      .catch(() => null);
+      });
+    } catch (error) {
+      logger.warn('[teaching-session] 当日温故额度记账失败（不阻断开课）', {
+        userId: input.userId,
+        sessionId: reservation.session.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   if (!reservation.created) {

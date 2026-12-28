@@ -73,9 +73,14 @@
                     title="路径已生成，但知识图谱（KC 映射）降级不完整"
                   >KC 降级</span>
                   <span
-                    v-else-if="item.kcStatus === 'complete'"
+                    v-else-if="item.kcStatus === 'ready'"
                     class="mk-badge mk-badge--ok tp-val-kc"
                   >KC 完整</span>
+                  <span
+                    v-else-if="item.kcStatus === 'missing'"
+                    class="mk-badge mk-badge--warn tp-val-kc"
+                    title="路径已生成，但知识图谱（KC 映射）缺失"
+                  >KC 缺失</span>
                   <span v-if="item.error" class="tp-danger">{{ item.error }}</span>
                 </td>
                 <td>

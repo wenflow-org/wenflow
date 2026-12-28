@@ -42,6 +42,8 @@
 </template>
 
 <script setup lang="ts">
+import { TOPIC_PACK_MATERIAL_LIMIT } from './topic-packs/topicPackHelpers'
+
 withDefaults(defineProps<{ importing?: boolean; showImport?: boolean; mainUnset?: boolean }>(), {
   importing: false,
   showImport: true,
@@ -50,7 +52,7 @@ withDefaults(defineProps<{ importing?: boolean; showImport?: boolean; mainUnset?
 const emit = defineEmits<{ create: []; import: [] }>()
 const steps = [
   { title: '范围与边界', meta: '受众 · 覆盖 · 排除' },
-  { title: '资料池', meta: '最多 12 份 · 上传 / 目录 / MCP' },
+  { title: '资料池', meta: '最多 ' + TOPIC_PACK_MATERIAL_LIMIT + ' 份 · 上传 / 目录 / MCP' },
   { title: '入口', meta: '专属链接，可设口令' },
   { title: '验课', meta: '两个虚拟画像试跑' },
 ]

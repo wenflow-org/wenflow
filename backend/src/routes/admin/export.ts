@@ -14,7 +14,7 @@ import {
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { createAuditLog } from '../../services/platform/audit-log.service';
 import { logger } from '../../utils/logger';
-import { buildRealUserWhere } from '../../utils/test-account';
+import { buildListScopeWhere, buildRealUserWhere } from '../../utils/test-account';
 import { ForbiddenError } from '../../core/app-error';
 
 const router = express.Router();
@@ -154,8 +154,13 @@ router.get('/teaching-sessions', async (req: Request, res: Response, next) => {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) throw new ForbiddenError('需要管理员权限');
 
-    const sessions = await listExportTeachingSessions(MAX_ROWS);
-    writeExportAudit(req, 'teaching-sessions', 'teaching-session', {}, sessions.length, startedAt);
+    // 业务表导出与列表同口径：默认 real（排除虚拟/测试），支持 ?scope=real|test|all。
+    const scopeWhere = await buildListScopeWhere(req.query, { deletedAt: null });
+    const sessions = await listExportTeachingSessions(
+      { users: scopeWhere },
+      MAX_ROWS
+    );
+    writeExportAudit(req, 'teaching-sessions', 'teaching-session', { scope: req.query.scope ?? 'real' }, sessions.length, startedAt);
 
     const csv = toCsv(
       ['ID', '用户', '任务', '学科', '主题', '任务类型', '模式', '状态', '时长s', '开始', '结束'],
@@ -174,8 +179,12 @@ router.get('/feedback', async (req: Request, res: Response, next) => {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) throw new ForbiddenError('需要管理员权限');
 
-    const items = await listExportFeedback(MAX_ROWS);
-    writeExportAudit(req, 'feedback', 'feedback', {}, items.length, startedAt);
+    const scopeWhere = await buildListScopeWhere(req.query, { deletedAt: null });
+    const items = await listExportFeedback(
+      { users: scopeWhere },
+      MAX_ROWS
+    );
+    writeExportAudit(req, 'feedback', 'feedback', { scope: req.query.scope ?? 'real' }, items.length, startedAt);
 
     const csv = toCsv(
       ['ID', '用户', '会话', 'Agent', '评分', '难度', '评论', '状态', '时间'],
@@ -194,8 +203,12 @@ router.get('/goal-conversations', async (req: Request, res: Response, next) => {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) throw new ForbiddenError('需要管理员权限');
 
-    const items = await listExportGoalConversations(MAX_ROWS);
-    writeExportAudit(req, 'goal-conversations', 'goal-conversation', {}, items.length, startedAt);
+    const scopeWhere = await buildListScopeWhere(req.query, { deletedAt: null });
+    const items = await listExportGoalConversations(
+      { users: scopeWhere },
+      MAX_ROWS
+    );
+    writeExportAudit(req, 'goal-conversations', 'goal-conversation', { scope: req.query.scope ?? 'real' }, items.length, startedAt);
 
     const csv = toCsv(
       ['ID', '用户', '状态', '阶段', '描述', '创建', '更新'],

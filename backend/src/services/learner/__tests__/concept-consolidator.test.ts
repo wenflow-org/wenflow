@@ -675,6 +675,7 @@ describe('ConceptConsolidatorService', () => {
       recordMerge: jest.fn().mockResolvedValue({}),
       // alias 策略（S3）用到的写入点
       registerAlias: jest.fn().mockResolvedValue({ conceptId: 'cpt_canonical', registered: true }),
+      removeAliases: jest.fn().mockResolvedValue({ removed: 1 }),
       updateTraceMany: jest.fn().mockResolvedValue({ count: 0 }),
       updateMisconceptionMany: jest.fn().mockResolvedValue({ count: 0 }),
       recordAliasMerge: jest.fn().mockResolvedValue({}),
@@ -693,6 +694,7 @@ describe('ConceptConsolidatorService', () => {
       // alias 策略（S3）依赖
       resolveConcept: jest.fn().mockResolvedValue({ conceptId: 'cpt_canonical' }),
       registerAlias: writes.registerAlias,
+      removeAliases: writes.removeAliases,
       updateTraceMany: writes.updateTraceMany,
       findMisconceptionRows: jest.fn().mockResolvedValue([]),
       updateMisconceptionMany: writes.updateMisconceptionMany,
@@ -838,6 +840,61 @@ describe('ConceptConsolidatorService', () => {
         where: { id: { in: ['r-alias'] } },
         data: { conceptId: 'cpt_alias_own' },
       });
+      expect(writes.removeAliases).toHaveBeenCalledWith('u1', [ALIAS_NEAR]);
+    });
+
+    it('别名已属于其它 canonical → fail-closed：不改指业务行，且只撤销本次已登记别名', async () => {
+      const registerAlias = jest.fn()
+        .mockResolvedValueOnce({ conceptId: 'cpt_canonical', registered: true })
+        .mockResolvedValueOnce({ conceptId: 'cpt_other', registered: false });
+      const { service, writes } = buildAliasCase({
+        registerAlias,
+        findTraces: jest.fn().mockImplementation((args: { where?: { conceptKey?: unknown } }) => {
+          if (args?.where?.conceptKey) return Promise.resolve([{ id: 'r-alias', conceptId: 'cpt_alias_own' }]);
+          return Promise.resolve([
+            ...aliasProjection,
+            { id: 'r3', conceptKey: '另一个别名', label: '另一个别名', source: 'derived', extractionCount: 1, masteryScore: 0.4, lastSeenAt: new Date('2026-09-11'), dueAt: new Date('2026-09-13') },
+          ]);
+        }),
+        callSkill: jest.fn().mockResolvedValue({
+          success: true,
+          output: {
+            merges: [{ canonical: ALIAS_CANONICAL, aliases: [ALIAS_NEAR, '另一个别名'], confidence: 0.92, rationale: '同一动作的两种说法' }],
+            ambiguous: [], dropCandidates: [],
+          },
+        }),
+      });
+      const audit = await applyAlias(service);
+      expect(audit?.appliedAliasMerges?.length ?? 0).toBe(0);
+      expect(writes.updateTraceMany).not.toHaveBeenCalled();
+      expect(writes.removeAliases).toHaveBeenCalledWith('u1', [ALIAS_NEAR]);
+    });
+
+    it('applyProposals：执行失败的 proposal 保留在待办里，不永久消失', async () => {
+      const { service, deps } = await buildWithAudit({
+        registerAlias: jest.fn().mockResolvedValue({ conceptId: 'cpt_other', registered: false }),
+      });
+      const result = await service.applyProposals('u1', ['离开前翻页立好']);
+      expect(result.applied).toBe(0);
+      expect(result.skipped).toContain('离开前翻页立好');
+      expect(result.audit?.proposals.map((item) => item.canonical)).toContain('离开前翻页立好');
+      const saved = JSON.parse((deps.writeAudit as jest.Mock).mock.calls.at(-1)![0].update.payload);
+      expect(saved.proposals.map((item: { canonical: string }) => item.canonical)).toContain('离开前翻页立好');
+    });
+
+    it('回滚只删本次新登记的别名；合并前已存在的别名不误删', async () => {
+      const { service, deps, writes } = buildAliasCase({
+        registerAlias: jest.fn().mockResolvedValue({ conceptId: 'cpt_canonical', registered: false }),
+      });
+      const applied = await applyAlias(service);
+      const merge = applied!.appliedAliasMerges![0];
+      expect(merge.registeredAliases).toEqual([]);
+      (deps.findAliasMerges as jest.Mock).mockResolvedValue([{ payload: JSON.stringify(merge) }]);
+      (deps.readAudit as jest.Mock).mockResolvedValue({ payload: JSON.stringify(applied) });
+
+      const rolled = await service.rollbackMerge('u1', [ALIAS_CANONICAL]);
+      expect(rolled.rolledBack).toBe(1);
+      expect(writes.removeAliases).not.toHaveBeenCalled();
     });
 
     it('回滚：还原 conceptId + 删别名，且凭据标记 rolledBackAt（幂等）', async () => {

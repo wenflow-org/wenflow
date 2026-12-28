@@ -227,6 +227,8 @@ describe('方向列表', () => {
     expect(w.find('.tp-start').exists()).toBe(true)
     expect(w.text()).toContain('从一个方向开始')
     expect(w.text()).toContain('一个方向包含')
+    expect(w.text()).toContain('最多 100 份')
+    expect(w.text()).not.toContain('最多 12 份')
     expect(w.find('.mk-card--fill').exists()).toBe(false)
     expect(w.text()).not.toContain('方向加载失败')
     w.unmount()
@@ -1714,7 +1716,7 @@ describe('Topic Pack v2：全景索引条、资料重排与正交验课 v2', () 
               pathTitle: '登录排查速成路径',
               stageCount: 3,
               taskCount: 6,
-              kcStatus: 'complete',
+              kcStatus: 'ready',
               referencedMaterials: 6,
               injectedMaterials: 12,
               materialCount: 48,

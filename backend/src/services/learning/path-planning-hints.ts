@@ -323,7 +323,8 @@ export function derivePlanningHints(
   // 只收紧上界，不拍死数字（数字仍由 LLM 在区间内定）；且**不用单点区间**，
   // 与不变量 A（区间永不为单点，见下方出口收束）兼容：最坏 2 段 × 2 任务 × 15 分钟 = 60 分钟。
   // 缺失 triage 时，本分支不生效，行为与今天完全一致。
-  const isOneOff = triage?.recurrence === 'oneoff';
+  // oneoff / once 同义历史词表（TriageHint.recurrence 注释声明兼容），两者都触发一次性钳制。
+  const isOneOff = triage?.recurrence === 'oneoff' || triage?.recurrence === 'once';
   let oneSittingLocked = false;
   if (triage && triage.transferable === false && isOneOff) {
     oneSittingLocked = true;

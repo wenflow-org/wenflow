@@ -9,7 +9,9 @@
 import pathOrchestrator from '../../coordinators/path.coordinator'
 import { findGoalConversationForPathSummary } from './learning-routes.repo'
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary'
-import { resolveLearnerLoadProfileFromCollectedData } from './learner-load-profile'
+import { normalizeLearnerLoadProfile, resolveLearnerLoadProfileFromCollectedData } from './learner-load-profile'
+import { deriveTriageHint, type TriageHint } from './path-planning-hints'
+import { resolveResponseTriageFromCollectedData, triageGoalResponse, type ResponseTriage } from './response-triage'
 import { assertExistingPathGoalTriageAllowed } from './goal-triage-evidence'
 import learningService from './learning.service'
 import type { GoalFinalPayload, GoalPathRequest } from '../../coordinators/path.coordinator'
@@ -189,6 +191,22 @@ export function buildStoredGoalPathRequest(path: RegenerablePath, adjustments?: 
     parsed?.normalizedInput,
     parsed?.normalizedInputSnapshot,
   )
+  const sceneFraming = asRecord(parsed?.sceneFraming)
+  const sceneNormalized = asRecord(sceneFraming?.normalizedInput)
+  const normalizedSnapshot = asRecord(parsed?.normalizedInputSnapshot)
+  // 2026-12-28（A2-02）：四项 Goal 交接输入随快照回传；旧模板缺 triageHint 时按
+  // visibleSummary / normalizedInput 用 deriveTriageHint 复算兜底。
+  const storedStructuredData = asRecord(goalFinalPayload.structuredData)
+  const storedLearnerLoadProfile = normalizeLearnerLoadProfile(goalFinalPayload.learnerLoadProfile)
+    ?? normalizeLearnerLoadProfile(sceneNormalized?.learnerLoadProfile)
+    ?? normalizeLearnerLoadProfile(normalizedInput?.learnerLoadProfile)
+    ?? normalizeLearnerLoadProfile(normalizedSnapshot?.learnerLoadProfile)
+  const storedTriageHint = (asRecord(goalFinalPayload.triageHint) as TriageHint | null)
+    ?? deriveTriageHint(goalFinalPayload.visibleSummary)
+    ?? deriveTriageHint(goalFinalPayload)
+    ?? deriveTriageHint(sceneNormalized)
+    ?? deriveTriageHint(normalizedInput)
+  const storedResponseTriage = asRecord(goalFinalPayload.responseTriage) as unknown as ResponseTriage | null
 
   return {
     userId: path.userId,
@@ -209,6 +227,10 @@ export function buildStoredGoalPathRequest(path: RegenerablePath, adjustments?: 
     goalHandoffFields: goalFinalPayload.goalHandoffFields && typeof goalFinalPayload.goalHandoffFields === 'object'
       ? goalFinalPayload.goalHandoffFields
       : undefined,
+    structuredData: storedStructuredData,
+    learnerLoadProfile: storedLearnerLoadProfile,
+    triageHint: storedTriageHint,
+    responseTriage: storedResponseTriage,
     ...(clarification ? { clarification } : {}),
     // 专题归属 + 边界快照（与 materialIds 锁快照同生命周期；普通路径不出现）。
     ...topicBinding,
@@ -269,6 +291,12 @@ export async function buildGoalPathRequestFromConversation(path: RegenerablePath
     finalUserVisible: typeof collectedData.finalUserVisible === 'string' ? collectedData.finalUserVisible : undefined,
     structuredData: (collectedData.structuredData || null) as GoalPathRequest['structuredData'],
     learnerLoadProfile: resolveLearnerLoadProfileFromCollectedData(collectedData),
+    triageHint: deriveTriageHint(collectedData.understanding || null),
+    responseTriage: resolveResponseTriageFromCollectedData(collectedData)
+      || triageGoalResponse({
+        ...(understanding || {}),
+        clarification: collectedData.clarification,
+      }),
     // 澄清契约（2026-11-24）：会话存档里有就沿用，重生成不得退回无契约旧轨。
     ...(collectedData.clarification
       ? { clarification: collectedData.clarification as GoalPathRequest['clarification'] }

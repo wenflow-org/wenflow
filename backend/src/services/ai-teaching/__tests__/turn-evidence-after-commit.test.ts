@@ -232,4 +232,23 @@ describe('#173-1① 回合证据写入晚于状态提交', () => {
     }
     expect(mockReleaseOperation).not.toHaveBeenCalled()
   })
+
+  it('锚题意外得到 model-rubric 裁决：不写 anchor:result，但记遥测不静默丢身份', async () => {
+    const session = sessionRecord()
+    mockClaimOperation.mockResolvedValue({ operationId: 'op-1', session, messagesBaseCount: session.messages.length })
+
+    await processStudentMessage('sess-1', '我的答案：我先按常规观察记录处理。', {
+      operationClaim: { operationId: 'op-1', session, messagesBaseCount: session.messages.length } as never,
+      checkpointId: 'cp-1',
+      checkpointJudgement: { judgedBy: 'model-rubric', passed: false, detail: '语义复核未通过' },
+      checkpointSubmission: {},
+    })
+
+    expect(mockRecordAnchorProbeResult).not.toHaveBeenCalled()
+    expect(mockRecordDegradation).toHaveBeenCalledWith(expect.objectContaining({
+      faultCategory: 'ANCHOR_CANDIDATE_SKIPPED',
+      mitigationApplied: 'skip-anchor-result-non-code-verdict',
+      impactedDimensions: ['anchorProbe.verdict'],
+    }))
+  })
 })

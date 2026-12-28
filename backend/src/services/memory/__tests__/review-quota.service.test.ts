@@ -11,10 +11,14 @@ import { getSimulatedAsOf, runWithSimulatedClock } from '../../../core/clock';
 
 function build(over: Partial<ReviewQuotaDeps> = {}) {
   const writes = { write: jest.fn().mockResolvedValue({}) };
-  const deps: ReviewQuotaDeps = {
+  const base = {
     read: jest.fn().mockResolvedValue(null),
     write: writes.write,
     ...over,
+  };
+  const deps: ReviewQuotaDeps = {
+    ...base,
+    transaction: async (work) => work(base),
   };
   return { deps, writes };
 }
@@ -175,6 +179,26 @@ describe('reserveDailyQuota', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('读-改-写发生在同一交互式事务内（非事务路径不再直接读旧账本）', async () => {
+    const read = jest.fn().mockResolvedValue(null);
+    const write = jest.fn().mockResolvedValue({});
+    const transactionSpy = jest.fn();
+    const transaction: ReviewQuotaDeps['transaction'] = async (work) => {
+      transactionSpy();
+      return work({ read, write });
+    };
+    const deps: ReviewQuotaDeps = {
+      read: jest.fn().mockRejectedValue(new Error('must not read outside tx')),
+      write: jest.fn().mockRejectedValue(new Error('must not write outside tx')),
+      transaction,
+    };
+    const state = await reserveDailyQuota('u1', { sessionId: 's-tx', load: 1, keys: ['A'] }, { deps, limitLoad: 6 });
+    expect(state?.usedLoad).toBe(1);
+    expect(transactionSpy).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(1);
   });
 });
 

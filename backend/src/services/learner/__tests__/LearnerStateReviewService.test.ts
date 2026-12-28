@@ -30,6 +30,7 @@ import { executeSkillWithResult } from '../../../skills'
 import { assembleLearningState } from '../assemble-learning-state'
 import { learnerStateReviewService, reviewProjectionKey } from '../LearnerStateReviewService'
 import { insightCalibrationService } from '../insight-calibration.service'
+import { conceptBeliefService } from '../concept-belief.service'
 
 describe('LearnerStateReviewService (Slice 2a)', () => {
   beforeEach(() => {
@@ -93,6 +94,41 @@ describe('LearnerStateReviewService (Slice 2a)', () => {
     const payload = await learnerStateReviewService.refresh('u1', 'lp1')
     expect(payload?.source).toBe('rules')
     expect(payload?.diagnosis).toBeNull()
+  })
+
+  it('同输入指纹复用诊断时不重复应用 BKT 观测，只读取既有信念', async () => {
+    (executeSkillWithResult as jest.Mock).mockResolvedValue({
+      success: true,
+      output: {
+        insights: [],
+        conceptAssessments: [{ conceptKey: 'c1', observed: 'mastered', masteryBand: 'high', rationale: '', evidenceRefs: [] }],
+        falsifiableClaims: [],
+        narrative: 'n',
+      },
+    })
+    findUnique.mockResolvedValue(null)
+    const first = await learnerStateReviewService.refresh('u1', 'lp1')
+    const saved = upsert.mock.calls.at(-1)![0].create.payload as string
+
+    findUnique.mockResolvedValue({ payload: saved })
+    const applySpy = jest.spyOn(conceptBeliefService, 'applyObservations')
+    const getSpy = jest.spyOn(conceptBeliefService, 'getBeliefs').mockResolvedValue({
+      schemaVersion: 'learner-concept-beliefs-v1', generatedAt: new Date().toISOString(), pathId: 'lp1',
+      params: { pL0: 0.3, pT: 0.2, pS: 0.1, pG: 0.2 },
+      beliefs: { c1: { pKnowL: 0.77, observations: 3, lastObservedAt: new Date().toISOString() } },
+    } as never)
+    try {
+      const second = await learnerStateReviewService.refresh('u1', 'lp1')
+      expect(executeSkillWithResult).toHaveBeenCalledTimes(1)
+      expect(applySpy).not.toHaveBeenCalled()
+      expect(getSpy).toHaveBeenCalledWith('u1', 'lp1')
+      expect(second?.source).toBe('model')
+      expect(second?.diagnosis?.conceptAssessments).toHaveLength(1)
+      expect(second?.beliefs).toEqual({ c1: 0.77 })
+    } finally {
+      applySpy.mockRestore()
+      getSpy.mockRestore()
+    }
   })
 
   it('校准口径：洞察命中率排除 claims/replan，claims 单独统计', async () => {

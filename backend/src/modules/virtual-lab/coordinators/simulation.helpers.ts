@@ -74,6 +74,20 @@ export function countTaskProgress(milestones: SimulationMilestone[], completedTa
   };
 }
 
+/**
+ * 任务概念名的统一读取口径：任务行实际列是 linkedConceptName / coreConcept，
+ * 不存在 linkedConcept 列（旧代码读 task.linkedConcept 恒 undefined，导致概念锚点丢失）。
+ * 保留 linkedConcept 作为测试替身/旧对象的最后兜底，读取顺序与 blackbox-runner 一致。
+ */
+export function resolveTaskConceptName(
+  task?: Pick<SimulationTask, 'linkedConceptName' | 'coreConcept' | 'linkedConcept'> | null,
+): string | null {
+  for (const candidate of [task?.linkedConceptName, task?.coreConcept, task?.linkedConcept]) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+  }
+  return null;
+}
+
 export function isRetryableLearnUpstreamError(error: unknown) {
   const message = String(asErrorLike(error).message || error || '').toLowerCase();
   // 注意：不匹配 "retry budget" —— RETRY_BUDGET_EXHAUSTED 是网关的终止信号，
@@ -290,9 +304,11 @@ export function resolveStaleTaskRecovery(
   if (findTaskInPath(milestones, currentTaskId)) {
     return { stale: false, taskId: currentTaskId };
   }
-  const next = milestones
-    .flatMap((milestone) => milestone?.subtasks || [])
-    .find((task) => task.status !== 'completed');
+  // 与完成判定同一口径：先看「第一个待办里程碑」。若它还在等后台阶段设计
+  // （0 个 subtask），不能跳到更后面已落地的任务，更不能把它当路径已完成（A3-02）。
+  const pending = findNextPendingMilestone(milestones);
+  if (!pending || pending.reason === 'design') return { stale: true, taskId: null };
+  const next = (pending.milestone.subtasks || []).find((task) => task.status !== 'completed');
   return { stale: true, taskId: next?.id ?? null };
 }
 

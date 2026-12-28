@@ -204,7 +204,7 @@ export interface MemoryTraceInput {
   /**
    * 是否把本次写入计入 extractionCount（默认 true）。
    * 教学回合内每轮都会回写同一会话的看板状态；若每轮都 +1，提取次数会变成「回合数」而非
-   * 「被评估/复习过的次数」。按会话去重后的增量写传 false，只更新掌握度与到期时间。
+   * 「被评估/复习过的次数」。按会话去重后的增量写传 false，只更新掌握度，不推进 lastSeenAt 与提取次数。
    */
   countExtraction?: boolean;
   /**
@@ -386,6 +386,8 @@ class MemoryTraceService {
     // outcome / 证据落库失败）时 update 不推进 lastSeenAt，旧 dueAt 即便已过期也是对的
     // （它就是还没到复习期），必须原样保留。只看 now 会把这种「尚未到期」误判成
     // 「排期作废」而白白重排一次。
+    // 2026-12-28：此前 update 分支仍无条件写 lastSeenAt=now，导致该不变量被破坏；
+    // 现与 staleSchedule 同一判据（advancesLastSeen）决定是否推进 lastSeenAt。
     const advancesLastSeen = input.countExtraction !== false;
     const existingDueAtMs = existing?.dueAt ? new Date(existing.dueAt).getTime() : null;
     const staleSchedule = input.fsrsGrade === undefined
@@ -428,6 +430,7 @@ class MemoryTraceService {
         label: input.label ?? null,
         masteryScore,
         stability,
+        // 首次创建始终写 now，保证新行有合法的 lastSeenAt（即便 countExtraction=false）。
         lastSeenAt: now,
         extractionCount: countExtraction ? 1 : 0,
         source: input.source ?? 'derived',
@@ -443,7 +446,8 @@ class MemoryTraceService {
         label: input.label ?? undefined,
         masteryScore,
         stability,
-        lastSeenAt: now,
+        // countExtraction=false 的既有行不推进 lastSeenAt（与 staleSchedule 判据一致）。
+        ...(advancesLastSeen ? { lastSeenAt: now } : {}),
         ...(countExtraction ? { extractionCount: { increment: 1 } } : {}),
         source: input.source ?? undefined,
         // 补齐身份：已解析出 conceptId 才覆盖（解析失败时保留原值，不回退为 null）
@@ -657,8 +661,8 @@ class MemoryTraceService {
           ...(sessionId && resolvedConceptIds.has(normKey)
             ? { resolvedConceptId: resolvedConceptIds.get(normKey)! }
             : {}),
-          // 键存在性即语义：无证据或重复 outcome 时不写 fsrsGrade 键（preserveDueAt=true）
-          ...(fsrsGrade !== null ? { fsrsGrade } : { preserveDueAt: true }),
+          // 键存在性即语义：无证据或重复 outcome 时不写 fsrsGrade 键（保留既有 FSRS 排期）
+          ...(fsrsGrade !== null ? { fsrsGrade } : {}),
         }, db);
         count += 1;
       }

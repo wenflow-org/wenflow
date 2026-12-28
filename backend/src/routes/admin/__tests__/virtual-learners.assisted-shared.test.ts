@@ -51,7 +51,7 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 
-import { runDayLearning, stopLiveRunsForProfile } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-shared'
+import { runDayLearning, stopLiveRunsForProfile, parseBlackboxAction } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-shared'
 
 describe('#154 advance-day 当天学习：解绑课堂自动续课', () => {
   beforeEach(() => {
@@ -128,6 +128,32 @@ describe('#154 advance-day 当天学习：解绑课堂自动续课', () => {
     expect(mockExecuteAutoLearning).toHaveBeenCalledTimes(5)
     expect(result.started).toBe(true)
     expect(result.chunks).toBe(2)
+  })
+})
+
+describe('parseBlackboxAction：手工检查点动作字段透传（A3-P2-01）', () => {
+  it('submit_answer 保留 checkpointId / selectedOptionIds / skip', () => {
+    expect(parseBlackboxAction({
+      type: 'submit_answer',
+      checkpointId: 'cp-1',
+      selectedOptionIds: ['A', 'B'],
+      answer: 'A、B',
+    })).toEqual({
+      type: 'submit_answer',
+      answer: 'A、B',
+      checkpointId: 'cp-1',
+      selectedOptionIds: ['A', 'B'],
+    })
+    expect(parseBlackboxAction({ type: 'submit_answer', checkpointId: 'cp-2', skip: true })).toEqual({
+      type: 'submit_answer',
+      answer: '',
+      checkpointId: 'cp-2',
+      skip: true,
+    })
+  })
+
+  it('无 answer 且无选项/跳过 → 仍报缺少作答', () => {
+    expect(() => parseBlackboxAction({ type: 'submit_answer', checkpointId: 'cp-1' })).toThrow('缺少 answer')
   })
 })
 

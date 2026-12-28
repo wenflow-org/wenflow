@@ -139,7 +139,8 @@ export async function startExtensionSessionImpl(this: unknown,
         extensionSourceSessionId: control.extensionSourceSessionId ?? control.teachingSessionId ?? null,
         extensionTurns: 0,
         taskCompleted: false,
-        taskCompletionCheckpoint: null
+        taskCompletionCheckpoint: null,
+        finalizeGateCount: 0
       },
       diagnostic: { extensionStarted: extension.diagnostic ?? null }
     }
@@ -191,7 +192,8 @@ export async function endExtensionSessionImpl(this: unknown,
         extensionMode: false,
         extensionPhase: 'completed',
         taskCompleted: true,
-        taskCompletionCheckpoint: null
+        taskCompletionCheckpoint: null,
+        finalizeGateCount: 0
       },
       diagnostic: { extensionEnded: ended?.diagnostic ?? null, pathRefreshed: pathResult !== null }
     }
@@ -397,6 +399,7 @@ export async function completeCurrentTaskImpl(this: unknown,
               pathRetryType: null,
               taskCompleted: true,
               taskCompletionCheckpoint: null,
+              finalizeGateCount: 0,
               runCompleted: false,
               terminalReason: undefined
             } as PlatformControlReceipt,
@@ -426,4 +429,3 @@ export async function completeCurrentTaskImpl(this: unknown,
   }
 
   /** 学习台快照读取失败时的降级结构（不阻断完课主链） */
-

@@ -1590,6 +1590,41 @@ describe('LearnerDetail 概览：目标对话 + 路径与目标事件（同卡�
       subPage.value = original;
     }
   });
+
+  it('深链进非虚拟测试账号不带 includeTest：详情回传 isTestAccount 后补拉，会话/目标对话均按 includeTest 拉取', async () => {
+    const { getUserIncludingDeleted } = await import('@/api/adminApi');
+    const userMock = getUserIncludingDeleted as unknown as ReturnType<typeof vi.fn>;
+    const origUser = userMock.getMockImplementation();
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    const original = subPage.value;
+    subPage.value = { view: 'learner', id: 'u_test_deep', label: '' };
+    listSessions.mockClear();
+    listGoals.mockClear();
+    detailMock.mockClear();
+    userMock.mockResolvedValue({
+      data: {
+        data: {
+          id: 'u_test_deep',
+          name: 'E2E 测试账号',
+          email: 'e2e_deep@example.com',
+          isVirtualLearner: false,
+          isTestAccount: true,
+        },
+      },
+    });
+    try {
+      const w = await mountLd([]);
+      expect(detailMock.mock.calls.some((c) => c[0] === 'u_test_deep' && c[2] === true)).toBe(true);
+      expect(listSessions).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u_test_deep', includeTest: true }));
+      expect(listGoals).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u_test_deep', includeTest: true }));
+      w.unmount();
+    } finally {
+      subPage.value = original;
+      if (origUser) userMock.mockImplementation(origUser);
+      if (origDetail) detailMock.mockImplementation(origDetail);
+    }
+  });
 });
 
 /* 2026-10-21 教学组剔除虚拟学习者后，「学习详情 →」是唯一进虚拟账号学习档案的入口：

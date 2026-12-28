@@ -395,6 +395,18 @@ http {
             proxy_read_timeout 300s;
         }
 
+        # 专题包导入：整包导出（声明 + 至多 100 份资料）可超过 2MB；后端该路由 JSON 上限 50MB，
+        # 这里 51m 对齐生产 nginx.docker.conf，避免本地/联调导入 >2MB 合法包被 413。
+        location = /api/admin/topic-packs/import {
+            client_max_body_size 51m;
+            proxy_pass http://127.0.0.1:__BACKEND_PORT__;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_read_timeout 300s;
+        }
+
         location /api {
             proxy_pass http://127.0.0.1:__BACKEND_PORT__;
             proxy_http_version 1.1;

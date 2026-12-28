@@ -61,7 +61,7 @@ jest.mock('../../decision', () => ({
   isDecisionEnabled: () => false,
   isDecisionConfigured: () => false,
   isJudgeGatewayConfiguredSync: () => false,
-  isJudgeGatewayConfigured: async () => false,
+  isJudgeGatewayConfigured: jest.fn(async () => false),
   registerJudge: jest.fn(),
   runJudge: jest.fn(),
 }));
@@ -76,6 +76,7 @@ jest.mock('../concept-registry.service', () => ({
 
 import prisma from '../../../config/database';
 import { conceptRegistryService } from '../concept-registry.service';
+import { isJudgeGatewayConfigured, runJudge } from '../../decision';
 import { evaluateLessonKcPromotion } from '../KcPromotionService';
 
 const mockPrisma = prisma as unknown as {
@@ -174,5 +175,24 @@ describe('用户 KC 升格：主干读取按 userId 隔离', () => {
     expect(decisionPayload()).toMatchObject({
       action: 'hold', reason: 'no-parent-concept', mode: 'deterministic-fallback', fallback: 'disabled', applied: false,
     });
+  });
+
+  it('决策模型/候选给出的父节点不在本用户主干集合 → hold parent-not-in-backbone，不挂载', async () => {
+    seedTwoUsersSharingPath();
+    seedCandidate({ conceptId: 'cpt-foreign' });
+    (isJudgeGatewayConfigured as jest.Mock).mockResolvedValueOnce(true);
+    (runJudge as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      value: { realGap: 0.9, covered: 0.9 },
+      provider: 'test-provider',
+      model: 'test-model',
+    });
+
+    const summary = await run();
+
+    expect(summary).toMatchObject({ candidates: 1, applied: 0, actions: { hold: 1 } });
+    expect(conceptRegistryService.registerAlias).not.toHaveBeenCalled();
+    expect(conceptRegistryService.resolveConcept).not.toHaveBeenCalled();
+    expect(decisionPayload()).toMatchObject({ action: 'hold', reason: 'parent-not-in-backbone', applied: false });
   });
 });

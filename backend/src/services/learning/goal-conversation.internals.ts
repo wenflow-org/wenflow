@@ -488,8 +488,6 @@ export async function createGeneratingPlaceholderPathImpl(this: unknown, convers
   }
 
   /**
-
-  /**
    * 调用AI生成回复
    */
 export async function callAIImpl(this: unknown,

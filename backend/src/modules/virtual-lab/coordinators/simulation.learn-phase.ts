@@ -34,6 +34,7 @@ import {
   parseStageResultsPayload,
   parseStoryContextFromStageResults,
   resolveStaleTaskRecovery,
+  resolveTaskConceptName,
   findNextPendingMilestone,
 } from './simulation.helpers';
 import { decideControlledError } from '../../../skills/virtual-learner-shared/schemas';
@@ -230,6 +231,10 @@ export async function executeLearningStep(
     );
     if (stalePointer.stale) {
       if (!stalePointer.taskId) {
+        // 指针失效且当前没有可启动任务：若下一阶段仍在后台设计，必须等待其落地；
+        // 只有确实没有待办里程碑时才允许收尾（A3-02，复用阶段边界恢复口径）。
+        const pendingResume = await resumePendingMilestone(ctx, sessionId, session.learningPathId, milestones, options, logs);
+        if (pendingResume) return pendingResume;
         await ctx.finalizePathCompletion(sessionId, logs);
         return {
           success: true,
@@ -575,8 +580,7 @@ export async function executeLearningStep(
       // 会把别的技能/上节课的卡点硬塞进本轮（外部审计 P1-5）。
       currentTaskConcepts: [
         currentTask.title,
-        currentTask.linkedConcept,
-        currentTask.coreConcept,
+        resolveTaskConceptName(currentTask),
         currentTask.acceptanceCriteria,
         currentMilestone.title,
         // 只用本课看板（learningState 传递），不要用 knowledgeSnapshot：
@@ -676,7 +680,7 @@ export async function executeLearningStep(
       }
       // 工作记忆超载：判决器若仍判对，按代码信号兜底覆写（与 blackbox 同口径）。
       if (overloadSignal.overloaded && epistemicGrounding?.sampledCorrectness !== false) {
-        const overloadConcept = (currentTask as { linkedConcept?: string | null }).linkedConcept
+        const overloadConcept = resolveTaskConceptName(currentTask)
           || currentTask.title
           || null;
         const rawMastery = Number(epistemicGrounding?.masteryProb);
@@ -948,4 +952,3 @@ export async function executeLearningStep(
     };
   }
 }
-

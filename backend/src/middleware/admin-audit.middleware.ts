@@ -3,6 +3,7 @@ import prisma from '../config/database';
 import { logger } from '../utils/logger';
 import { redactLogValue } from '../utils/secret-redaction';
 import { getAuditContext } from './audit-context';
+import { isTopicPackImportRequest } from '../services/topic-pack/topic-pack.contract';
 
 // query 脱敏：key 为 token/key/secret 系列的值一律打 ***
 const SENSITIVE_QUERY_PARAM_KEYS = new Set(['token', 'key', 'secret', 'apikey', 'api_key', 'api-key', 'accesstoken', 'access_token']);
@@ -11,6 +12,10 @@ const SENSITIVE_QUERY_PARAM_KEYS = new Set(['token', 'key', 'secret', 'apikey', 
 const SNAPSHOT_MAX_CHARS = 4096;
 const USER_AGENT_MAX_CHARS = 300;
 const IP_MAX_CHARS = 100;
+/** 超过该字节数的请求体只记结构化摘要，不做深拷贝 + 全量 JSON.stringify（防大包审计 OOM）。 */
+const LARGE_BODY_SNAPSHOT_THRESHOLD_BYTES = 256 * 1024;
+/** 导入包摘要最多列出的 checksum 数量（其余仅记 count，避免摘要本身膨胀）。 */
+const TOPIC_PACK_IMPORT_SUMMARY_MAX_CHECKSUMS = 200;
 
 /**
  * 设计定稿：只审计写操作。GET/HEAD/OPTIONS 只读请求不落库
@@ -215,6 +220,72 @@ function buildRequestBodySnapshot(body: unknown): string | undefined {
   }
 }
 
+/** content-length 解析：非法/缺失返回 null（仅用于审计摘要，不影响请求处理）。 */
+function contentLengthOf(req: Request): number | null {
+  const raw = req.headers?.['content-length'];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === undefined || value === null || value === '') return null;
+  const bytes = Number(value);
+  return Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
+}
+
+/** 小对象摘要序列化（无敏感值，不经过 redactLogValue 的深拷贝）。 */
+function serializeAuditSummary(summary: Record<string, unknown>): string | undefined {
+  try {
+    const json = JSON.stringify(summary);
+    return json.length <= SNAPSHOT_MAX_CHARS ? json : json.slice(0, SNAPSHOT_MAX_CHARS);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 专题包导入审计摘要：只保留声明级元信息与资料校验和，绝不序列化 markdown 正文。
+ * 50MB 级合法导入包在 finish 时若走通用快照，会先深拷贝整包再 JSON.stringify，
+ * 单请求内存放大到数百 MB；这里用 O(n) 字节计数替代。
+ */
+function buildTopicPackImportAuditSummary(body: unknown): Record<string, unknown> | undefined {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const bundle = body as Record<string, unknown>;
+  const pack = bundle.pack && typeof bundle.pack === 'object' && !Array.isArray(bundle.pack)
+    ? bundle.pack as Record<string, unknown>
+    : {};
+  const materials = Array.isArray(bundle.materials) ? bundle.materials : [];
+  let totalBytes = 0;
+  const checksums: string[] = [];
+  for (const item of materials) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const material = item as Record<string, unknown>;
+    if (typeof material.markdown === 'string') totalBytes += Buffer.byteLength(material.markdown, 'utf8');
+    if (typeof material.checksum === 'string') checksums.push(material.checksum.slice(0, 96));
+  }
+  return {
+    summary: 'topic-pack-import',
+    format: typeof bundle.format === 'string' ? bundle.format.slice(0, 32) : null,
+    version: typeof bundle.version === 'number' ? bundle.version : null,
+    title: typeof pack.title === 'string' ? pack.title.slice(0, 200) : null,
+    slug: typeof pack.slug === 'string' ? pack.slug.slice(0, 128) : null,
+    materialCount: materials.length,
+    totalBytes,
+    checksums: checksums.slice(0, TOPIC_PACK_IMPORT_SUMMARY_MAX_CHECKSUMS),
+    checksumCount: checksums.length,
+    truncated: true,
+  };
+}
+
+/** 通用大请求体摘要：只记字节数与前 50 个顶层键，不读值、不深拷贝。 */
+function buildLargeBodyAuditSummary(req: Request): Record<string, unknown> {
+  const keys = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+    ? Object.keys(req.body as Record<string, unknown>).slice(0, 50)
+    : [];
+  return {
+    summary: 'large-request-body',
+    truncated: true,
+    bytes: contentLengthOf(req),
+    keys,
+  };
+}
+
 /**
  * targetId 回退解析：路由历史上约定 `:id`，但部分路由使用语义化参数名
  * （如 projection-access-grants 的 `:grantId`、sessions 的 `:sessionId`），
@@ -277,10 +348,26 @@ export const adminAuditMiddleware = (req: Request, res: Response, next: NextFunc
 
       // 去重键沿用脱敏前的通用快照（仅在内存中比较，不落库）：否则两次改口令被同样抹成
       // [REDACTED] 后会在 3s 幂等窗口里被误判成重复、丢掉第二条审计。未命中路由级脱敏的请求
-      // 复用同一份快照，避免大导入包（TOPIC_PACK_IMPORT_BODY_LIMIT 当前 50mb）在审计 finish 时被重复 JSON 序列化两次。
-      const auditRequestBody = redactSensitiveAuditBody(req, effectivePath);
-      const requestJson = buildRequestBodySnapshot(auditRequestBody);
-      const dedupBodySnapshot = auditRequestBody === req.body ? requestJson : buildRequestBodySnapshot(req.body);
+      // 复用同一份快照，避免重复 JSON 序列化。
+      // 专题包导入（整包可达 50MB）与其它大请求体只记结构化摘要：不深拷贝、不序列化正文，
+      // 避免 finish 阶段把单请求内存放大数百 MB；普通请求仍走完整脱敏快照。
+      const isTopicPackImport = isTopicPackImportRequest(req.method, effectivePath);
+      const contentLength = contentLengthOf(req);
+      const isLargeBody = contentLength !== null && contentLength > LARGE_BODY_SNAPSHOT_THRESHOLD_BYTES;
+      let requestJson: string | undefined;
+      let dedupBodySnapshot: string | undefined;
+      if (isTopicPackImport) {
+        const summary = buildTopicPackImportAuditSummary(req.body);
+        requestJson = summary ? serializeAuditSummary(summary) : undefined;
+        dedupBodySnapshot = requestJson;
+      } else if (isLargeBody) {
+        requestJson = serializeAuditSummary(buildLargeBodyAuditSummary(req));
+        dedupBodySnapshot = requestJson;
+      } else {
+        const auditRequestBody = redactSensitiveAuditBody(req, effectivePath);
+        requestJson = buildRequestBodySnapshot(auditRequestBody);
+        dedupBodySnapshot = auditRequestBody === req.body ? requestJson : buildRequestBodySnapshot(req.body);
+      }
       const record = {
         adminId: req.user?.userId ?? null,
         adminName: req.user?.email ?? null,

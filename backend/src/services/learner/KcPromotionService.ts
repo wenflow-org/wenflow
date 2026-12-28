@@ -431,6 +431,9 @@ export async function evaluateLessonKcPromotion(input: KcPromotionLessonInput): 
     prisma.learning_paths.findUnique({ where: { id: input.pathId }, select: { title: true } }),
     prisma.users.findUnique({ where: { id: input.userId }, select: { isVirtualLearner: true } }),
   ]);
+  // 挂载父节点必须来自本用户本路径的主干集合：候选自带的 conceptId / 决策模型给出的
+  // parentConceptId 都可能是历史脏值或跨域概念，直接拿来建 part_of 会把补丁挂到主干之外。
+  const backboneIds = new Set(backbone.map((item) => item.id));
   const mode = resolveKcPromotionMode(Boolean(user?.isVirtualLearner));
   const decisionReady = await isJudgeGatewayConfigured('kc-promotion-decision');
   const summary = emptySummary();
@@ -544,6 +547,8 @@ export async function evaluateLessonKcPromotion(input: KcPromotionLessonInput): 
       const parentConceptId = decision.parentConceptId ?? candidate.conceptId ?? deterministic?.parentConceptId ?? null;
       if (!parentConceptId) {
         decision = { ...decision, action: 'hold', reason: 'no-parent-concept' };
+      } else if (!backboneIds.has(parentConceptId)) {
+        decision = { ...decision, action: 'hold', reason: 'parent-not-in-backbone' };
       } else {
         try {
           applyResult = decision.action === 'attach'

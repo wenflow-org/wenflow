@@ -10,7 +10,12 @@ import path from 'node:path';
 const mockSecretRows = new Map<string, { providerId: string; apiKey: string; apiKeyEnv: string | null }>();
 /** #177 运行期引用门禁读到的平台默认与启用 skill 绑定（默认无，按需覆写） */
 const mockGetConfig = jest.fn();
+const mockInvalidateCache = jest.fn();
 const mockSkillBindings: Array<{ skillId: string; model: string | null; endpoint: string | null }> = [];
+
+jest.mock('../../../gateway/api-gateway', () => ({
+  getAPIGateway: () => ({ invalidateCache: mockInvalidateCache })
+}));
 
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
@@ -220,6 +225,12 @@ describe('供应商', () => {
     // $header / $rules 原样保留
     expect(readFile().$header).toBe(HEADER);
     expect(readFile().$rules).toEqual(['规则一']);
+  });
+
+  it('保存成功后显式失效网关路由缓存（避免旧端点/旧密钥命中 60s TTL）', async () => {
+    mockInvalidateCache.mockClear();
+    await updateProvider(PLATFORM_PROVIDER_ID, { name: '平台（改名）' });
+    expect(mockInvalidateCache).toHaveBeenCalledTimes(1);
   });
 
   it('新建供应商的拒绝面：id 非法 / 保留 id / 重复 / 缺地址', async () => {

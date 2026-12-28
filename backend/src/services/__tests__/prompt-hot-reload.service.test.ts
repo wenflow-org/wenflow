@@ -70,6 +70,7 @@ describe('PromptHotReloadService', () => {
       clearPromptCache: jest.fn(),
       clearAllPromptCaches: jest.fn(),
       clearRoutingCache: jest.fn(),
+      resetContractCaches: jest.fn(),
       ...overrides,
     } as unknown as jest.Mocked<PromptHotReloadDeps>;
     return deps;
@@ -100,6 +101,7 @@ describe('PromptHotReloadService', () => {
     expect(deps.loadOrchestration).toHaveBeenCalledTimes(1);
     expect(deps.syncStage).toHaveBeenCalledTimes(2);
     expect(deps.clearRoutingCache).toHaveBeenCalledTimes(1);
+    expect(deps.resetContractCaches).toHaveBeenCalledTimes(1);
   });
 
   it('watcher reload for core/*.yaml only syncs prompts and skips orchestration', async () => {
@@ -118,6 +120,7 @@ describe('PromptHotReloadService', () => {
     expect(deps.clearAllPromptCaches).not.toHaveBeenCalled();
     expect(deps.loadOrchestration).not.toHaveBeenCalled();
     expect(deps.clearRoutingCache).not.toHaveBeenCalled();
+    expect(deps.resetContractCaches).not.toHaveBeenCalled();
   });
 
   it('watcher reload for orchestration/*.yaml only syncs affected stage and clears routing cache', async () => {
@@ -135,6 +138,18 @@ describe('PromptHotReloadService', () => {
     expect(deps.syncStage).toHaveBeenCalledTimes(1);
     expect(deps.syncStage).toHaveBeenCalledWith(expect.objectContaining({ stage: 'teaching' }));
     expect(deps.clearRoutingCache).toHaveBeenCalledTimes(1);
+    expect(deps.resetContractCaches).not.toHaveBeenCalled();
+  });
+
+  it('watcher reload for manifests/*.yaml clears contract resolution caches', async () => {
+    const deps = createMockDeps();
+    const service = new PromptHotReloadService(deps);
+
+    const result = await service.reloadNow('watcher', ['manifests/teaching-turn.yaml']);
+
+    expect(result.ok).toBe(true);
+    expect(result.promptsSynced).toBe(true);
+    expect(deps.resetContractCaches).toHaveBeenCalledTimes(1);
   });
 
   it('isolates errors during reload without throwing and records lastError', async () => {

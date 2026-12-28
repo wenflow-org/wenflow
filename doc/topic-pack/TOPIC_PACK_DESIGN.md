@@ -258,7 +258,7 @@ model topic_pack_validation_runs {
 ### 7.2 结果语义
 
 `ValidationPersonaResult.status`：`pending | goal_not_converged | path_ready | path_timeout | failed`。
-如实记录，不把超时/失败洗成通过。每条结果同时记录 `scenarioRole`、`openingPreview`、`kcStatus`（`complete | degraded | unknown`）、`injectedMaterials`（实际注入路径窗口的份数）与 `referencedMaterialIds`（真实引用到的包内资料 ID 列表）。
+如实记录，不把超时/失败洗成通过。每条结果同时记录 `scenarioRole`、`openingPreview`、`kcStatus`（`ready | degraded | missing`）、`injectedMaterials`（实际注入路径窗口的份数）与 `referencedMaterialIds`（真实引用到的包内资料 ID 列表）。
 
 `ValidationSummary`：
 
@@ -390,10 +390,10 @@ node --env-file=backend/.env backend/scripts/topic-pack-acceptance.mjs --all --d
 |---|---|---|
 | G1 边界 | `summary.canaryHits` | 0 |
 | G2 路径 | `summary.pathReady` | 全部所选画像均为 `path_ready`（`results.length > 0 && pathReady === results.length`） |
-| G3 覆盖 | `path_ready` 画像的包内真实引用 | 每个 `path_ready` 画像均 `referencedMaterials > 0`，且最低 `referencedMaterials/materialCount` ≥ 0.6 |
+| G3 覆盖 | `path_ready` 画像的注入窗口真实引用 | 每个 `path_ready` 画像均 `referencedMaterials > 0`，且最低 `referencedMaterials/injectedMaterials` ≥ 0.6；完整池覆盖率 `referencedMaterials/materialCount` 另作展示字段，不参与门限 |
 | G4 成本 | `totalUsd` | 已知（不能是 `null`，除非确实未配单价） |
 
-G3 的「引用」只统计**落在包内资料上**的 `materialRefs`；逐字校验由既有引用闸门保证，
+G3 的「引用」只统计**落在包内资料上**的 `materialRefs`；分母用实际注入路径窗口的 `injectedMaterials`（Path Top-12 / Stage 融合上限 10），避免 48–100 份大包按设计正常引用却被完整池分母误判；逐字校验由既有引用闸门保证，
 验课不重复实现一遍。课堂质量/裁判分不在验课同步链路内，另由会话评审报告页查看。
 
 ### 10.4 与主干提示词重构的兼容边界

@@ -36,6 +36,20 @@ describe('synthetic projection token', () => {
     expect(() => verifyProjectionToken(token)).toThrow('capability');
   });
 
+  it('未知 capability 抛 JsonWebTokenError（不是普通 Error，保证中间件归为 401）', () => {
+    const token = jwt.sign({ ...base, capabilities: ['admin:write'] }, process.env.JWT_SECRET as string, {
+      algorithm: 'HS256',
+      expiresIn: '30m'
+    });
+    let caught: unknown;
+    try {
+      verifyProjectionToken(token);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(jwt.JsonWebTokenError);
+  });
+
   it('拒绝缺少实验绑定的 synthetic token', () => {
     const token = jwt.sign({ ...base, experimentId: undefined }, process.env.JWT_SECRET as string, {
       algorithm: 'HS256',

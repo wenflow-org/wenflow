@@ -73,8 +73,25 @@ export function parseBlackboxAction(body: Record<string, unknown>): LearnerActio
     return { type, text } as LearnerAction;
   }
   if (type === 'submit_answer') {
-    if (!answer.trim()) throw new BadRequestError('submit_answer 动作缺少 answer');
-    return { type, answer };
+    const checkpointId = typeof body?.checkpointId === 'string' && body.checkpointId.trim()
+      ? body.checkpointId.trim()
+      : undefined;
+    const selectedOptionIds = Array.isArray(body?.selectedOptionIds)
+      ? body.selectedOptionIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+    const skip = body?.skip === true ? true : undefined;
+    // 手工黑盒动作此前只保留 answer，丢弃 checkpointId/selectedOptionIds/skip，
+    // 导致 adapter 永远报「缺少 checkpointId」；选择/跳过检查点也可能没有自由文本 answer。
+    if (!answer.trim() && selectedOptionIds.length === 0 && skip !== true) {
+      throw new BadRequestError('submit_answer 动作缺少 answer（或 selectedOptionIds / skip）');
+    }
+    return {
+      type,
+      answer,
+      ...(checkpointId ? { checkpointId } : {}),
+      ...(selectedOptionIds.length ? { selectedOptionIds } : {}),
+      ...(skip ? { skip } : {}),
+    };
   }
   if (type === 'submit_code') {
     if (!code.trim()) throw new BadRequestError('submit_code 动作缺少 code');

@@ -304,11 +304,14 @@ describe('decideTaskDifficulty（调整档位与依据）', () => {
     expect(decision.reasons).toEqual(['fragile_concepts', 'severe_struggling_concepts']);
   });
 
-  it('台账"可度量理由"与判定器"负荷类理由"是同一集合（单一事实源）', async () => {
+  it('台账"可度量理由"= 判定器负荷类理由剔除软传感器 frustration_streak（单一事实源）', async () => {
     const ledger = await import('../TaskDifficultyAdjustmentLedger');
     expect([...ledger.METRIC_BASED_REASONS].sort()).toEqual(
-      [...(await import('../TaskDifficultyAdjustmentService')).LOAD_BASED_DECREASE_REASONS].sort(),
+      [...(await import('../TaskDifficultyAdjustmentService')).LOAD_BASED_DECREASE_REASONS]
+        .filter((reason) => reason !== 'frustration_streak')
+        .sort(),
     );
+    expect(ledger.METRIC_BASED_REASONS).not.toContain('frustration_streak');
   });
 
   it('难度永远落在 [1, cap] 内，且不越过 0-10 刻度', () => {
