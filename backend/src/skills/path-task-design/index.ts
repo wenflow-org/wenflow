@@ -119,7 +119,6 @@ const STAGE_DESIGNER_CONDITIONAL_RULES = splitConditionalRules(STAGE_DESIGNER_PR
 
 /** 整条路径级恒定的条件路径（legacy fallback；core.yaml 显式声明 `scope: path | turn` 时优先按 scope 分桶） */
 const PATH_STABLE_RULE_PREFIXES = [
-  'materials',
   'normalizedInput',
   'pathStageMap',
   'schoolAnchor',
@@ -138,7 +137,6 @@ function isPathTaskDesignStableRulePath(path: string): boolean {
 const PATH_STABLE_PAYLOAD_KEYS = new Set([
   'cognitiveCore',
   'normalizedInput',
-  'materials',
   'pathStageMap',
   'schoolAnchor',
   'firstDeliverable',
@@ -572,7 +570,6 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
               const stable: Record<string, unknown> = {};
               const dynamic: Record<string, unknown> = {};
               for (const [key, val] of Object.entries(parsed)) {
-                if (key === 'materials') continue;
                 if (key === 'pathStageMap' && val && typeof val === 'object' && !Array.isArray(val)) {
                   // 2026-12-26 KV 缓存修复：currentStageNumber 每阶段都会变，抽进 dynamic；
                   // 其余全路径阶段骨架放进 stable，保证 M1→M2→M3→M4 跨里程碑前缀恒定。
@@ -584,11 +581,6 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
                   continue;
                 }
                 (PATH_STABLE_PAYLOAD_KEYS.has(key) ? stable : dynamic)[key] = val;
-              }
-              // materials 放进 stable 末尾：窗口/语序随阶段变化时，不击穿前面整段规则与路径常量前缀，
-              // 同时保留单阶段软校验/语义重试的整包命中。
-              if ('materials' in parsed) {
-                stable.materials = parsed.materials;
               }
               let pathStableRulesBlock = '';
               if (typeof dynamic.conditionalRules === 'string' && stagePayload) {

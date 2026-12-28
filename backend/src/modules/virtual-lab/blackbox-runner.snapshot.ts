@@ -233,10 +233,22 @@ export async function executeSimulatorSkill(runner: BlackboxRunnerHost, definiti
     const promptRuntimeOverride = shouldFreezeSimulatorRoute(definition.name, stage)
       ? runner.simulatorRuntime(snapshot, stage)
       : undefined
+    const affinityId = (snapshot as { sessionId?: string } | null | undefined)?.sessionId || parentContext?.sessionId;
     return (await runWithContext({
       ...parentContext,
       promptRuntimeOverride
-    }, () => executeSkill(definition, input))) as SimulatorSkillOutput
+    }, () => executeSkill(
+      definition,
+      input,
+      affinityId
+        ? {
+            contextEnvelope: {
+              schemaVersion: 'context-envelope/v1',
+              session: { sessionId: affinityId, conversationId: affinityId },
+            },
+          }
+        : undefined
+    ))) as SimulatorSkillOutput
   }
 
   /**

@@ -124,13 +124,14 @@ return cacheSessionHeader ? { [cacheSessionHeader]: resolveCacheSessionKey(conte
 展示名，PUT 会拒绝写入）。`endpoint` 必须带 scheme。生效值与来源以管理端 GET 投影为准
 （`generationParams.sources`）。兜底链（`fallbackChain`）已于 2026-11-04 下线：字段即使传入也忽略、不落库。详见 `doc/architecture/MODEL_GATEWAY_DESIGN.md`。
 
-### 4.2 路由配置三个坑
+### 4.2 路由配置四个坑
 
 1. `skill_model_configs` 运行时路由只读**裸 `skillId` 行**；带 `skill:` 前缀的同名行是
    展示名，写入不生效。
 2. skill 级 `endpoint` 必须带 scheme（`http://…`），executor 自动补 `/v1/chat/completions`；
    无 scheme 时调用报 `NETWORK_POLICY_BLOCKED「URL 格式无效」`。
 3. `backend/.env` 新增变量需重启后端才生效——改完 env 后重跑 `npm run dev`（或 `node backend/restart.mjs`）。
+4. **聚合网关严禁盲目开启原生 `supportsSystemRole: true`**（2026-12-28 实测护栏）：多渠道异常代理下发送原生 `role: 'system'` 曾导致 `prompt_tokens` 暴涨 **2–3×**（3,381 → 6,698–10,164）；保持 `supportsSystemRole: false` 折叠形态在干净上游同样实现 **98.4%（3328/3381）** KV 命中且零额外 token 损耗。
 
 ### 4.3 遥测护栏（建议告警项）
 

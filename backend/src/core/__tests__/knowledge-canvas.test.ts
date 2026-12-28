@@ -521,7 +521,8 @@ describe('D1：facts 派生的 board-state 与 describeBoardForTeacher（typed �
 
     const text = describeBoardForTeacher(board);
     expect(text).toContain('板面事实');
-    expect(text).toContain(facts.summary);
+    expect(text).toContain(facts.title);
+    expect(text).toContain('骨架：axis-points');
     expect(text).toContain('第 1 条轴');
     expect(text).toContain('「内在」（左端）↔「外在」（右端）');
     expect(text).toContain('脑子太笨，连这点事都搞不定');
@@ -819,6 +820,14 @@ describe('D3：evaluateBoardReferences（facts 版指板校验，不判语义）
       revision: 1,
     });
     expect(normalProse.mismatches).toEqual([]);
+
+    // 2026-12-28 E2E 回归：公式/符号方位（竖线左边/右边、等号左边）不得误杀为 side 指板错误
+    const formulaProse = evaluateBoardReferences({
+      reply: '在 P(A|B) 里，竖线左边放待求事件，竖线右边放已知条件；等号左边的分子也要对齐。',
+      facts: genusFacts,
+      revision: 1,
+    });
+    expect(formulaProse.mismatches).toEqual([]);
   });
 
   it('有 edges 的板上说「连线」合法；有 points 时「圆点」合法', () => {

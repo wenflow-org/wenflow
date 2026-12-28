@@ -225,7 +225,8 @@ function buildPromptInput(input: TeachingTurnInput) {
     // 模板里的引用路径同步改为顶层键名（core yaml 已同步）。
     behavioralProfile: scenarioBehavioralProfile,
     checkpointHistory: scenarioCheckpointHistory,
-    priorMisconceptions: scenarioPriorMisconceptions,
+    // 2026-12-28 KV 优化：priorMisconceptions 已纳入 frozenTeachingPrefix（课内恒定），
+    // 留在 stableScenario 并入 systemContent 可缓存前缀，不再逐回合全价重发。
     // 尾部已单独注入 supplementaryMaterial，scenario 体内不再重复携带
     supplementaryMaterial: scenarioSupplementaryMaterial,
     // 诚实回执（2026-11-22 切口 C）：与 supplementaryMaterial 同为逐回合变化子键 → 同纪律提取到尾部
@@ -297,7 +298,6 @@ function buildPromptInput(input: TeachingTurnInput) {
       classroomEventContext: input.classroomEventContext,
       ...(scenarioCheckpointHistory ? { checkpointHistory: scenarioCheckpointHistory } : {}),
       ...(scenarioBehavioralProfile ? { behavioralProfile: scenarioBehavioralProfile } : {}),
-      ...(scenarioPriorMisconceptions ? { priorMisconceptions: scenarioPriorMisconceptions } : {}),
       ...(scenarioCompression ? { contextCompression: scenarioCompression } : {}),
       latestLearnerMessage,
       // 教学配图时机（逐回合变化 → 必须放**载荷尾部**，避免打断 KV 前缀缓存；见 buildPromptInput 注释）
@@ -588,6 +588,7 @@ const SESSION_STABLE_RULE_PREFIXES = [
   'scenario.verifiedFacts',
   'scenario.learnerPrediction',
   'scenario.learnerInsights',
+  'scenario.priorMisconceptions',
   'controls.temporalGap',
   'learner.stableProfile',
   'learner.pathContext',

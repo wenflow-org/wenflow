@@ -31,21 +31,25 @@ export function buildRecentTeachingContext(
   if (all.length === 0) return null;
   const maxTurns = Math.max(1, options.maxTurns ?? 3);
   const recent = all.slice(-maxTurns);
-  const recentTurns: RecentTeachingTurn[] = recent.map((m, idx) => ({
-    turn: all.length - recent.length + idx + 1,
-    knowledgePoint: typeof m.knowledgePoint === 'string' && m.knowledgePoint.trim() ? m.knowledgePoint.trim() : null,
-    excerpt: String(m.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 220),
-  }));
   const replies = recentMainAssistantReplies(messages, Math.max(maxTurns, 6));
   const currentReply = replies[replies.length - 1] ?? '';
   const previousReplies = replies.slice(0, -1);
   const blockAssessment = assessRecentRepetition(previousReplies, currentReply);
-  const recentKps = recentTurns.map((t) => t.knowledgePoint).filter((k): k is string => !!k);
+  const recentKps = recent
+    .map((m) => (typeof m.knowledgePoint === 'string' && m.knowledgePoint.trim() ? m.knowledgePoint.trim() : null))
+    .filter((k): k is string => !!k);
   const lastKc = recentKps[recentKps.length - 1] ?? null;
   const prevKc = recentKps[recentKps.length - 2] ?? null;
   const gapSet = new Set((options.gapKcs ?? []).map((x) => String(x || '').trim()).filter(Boolean));
   const sameKcGap = !!lastKc && lastKc === prevKc && gapSet.has(lastKc);
   const repeatPressure = blockAssessment.repeated || sameKcGap;
+  // 正常轮历史原文已紧贴在真 messages 中，动态尾部仅留紧凑摘要（72 字）；触发重复压力时放宽至 160 字并附完整去重指令。
+  const excerptLimit = repeatPressure ? 160 : 72;
+  const recentTurns: RecentTeachingTurn[] = recent.map((m, idx) => ({
+    turn: all.length - recent.length + idx + 1,
+    knowledgePoint: typeof m.knowledgePoint === 'string' && m.knowledgePoint.trim() ? m.knowledgePoint.trim() : null,
+    excerpt: String(m.content ?? '').replace(/\s+/g, ' ').trim().slice(0, excerptLimit),
+  }));
   const windowStartTurn = Math.max(1, all.length - replies.length + 1);
   const repeatedBlocks = blockAssessment.hits.slice(0, 3).map((hit) => ({
     matchedTurn: windowStartTurn + Math.max(0, hit.previousIndex),

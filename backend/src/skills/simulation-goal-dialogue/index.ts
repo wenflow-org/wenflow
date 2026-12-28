@@ -342,20 +342,51 @@ export async function virtualLearnerGoalDialogueSimulator(input: GoalLearnerSimu
       caller: { skillId: 'simulation-goal-dialogue' },
             buildUserPayload: (value) => projectSimulatorPayload(buildUserPayload(value)),
       /**
-       * 消息形态（2026-10-18 #123）：与 learn-turn 模拟器同构——payload 保持既有 JSON 文本，
-       * 可见历史里的配图作为 image_url 内容块附在 user 消息尾部（当前目标阶段无图，保留通道）。
+       * 消息形态（2026-10-18 #123 + 2026-12-28 前缀缓存深化）：
+       * - PAYLOAD_STABLE_PREFIX!=0 时，将跨轮恒定块（personaAnchorHint/task/learner/story/learnerMemory）
+       *   并入 system 尾部，user 只留逐轮变化块（friction/currentPhase/previousLearnerState/visibleContext），
+       *   对齐 simulation-learn-turn，让多轮目标澄清共享稳定 KV 前缀。
+       * - 可见历史里的配图作为 image_url 内容块附在 user 消息尾部（当前目标阶段无图，保留通道）。
        */
-      buildMessages: ({ input: value, systemPrompt, userPayload, retryMessage }) => [
-        { role: 'system' as const, content: systemPrompt },
-        {
-          role: 'user' as const,
-          content: buildVisionContent(
-            retryMessage ? `${userPayload}\n\n${retryMessage}` : userPayload,
-            collectVisibleHistoryImages(value?.visibleContext?.history),
-            { label: '配图', context: 'vl-goal-dialogue-simulator' }
-          ),
-        },
-      ],
+      buildMessages: ({ input: value, systemPrompt, userPayload, retryMessage }) => {
+        let systemContent = systemPrompt;
+        let userText = userPayload;
+        if (process.env.PAYLOAD_STABLE_PREFIX !== '0' && typeof userPayload === 'string') {
+          try {
+            const parsed = JSON.parse(userPayload) as Record<string, unknown>;
+            const STABLE_KEYS = new Set([
+              'personaAnchorHint',
+              'task',
+              'learner',
+              'story',
+              'learnerMemory',
+            ]);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+              && 'personaAnchorHint' in parsed && 'learner' in parsed) {
+              const stable: Record<string, unknown> = {};
+              const dynamic: Record<string, unknown> = {};
+              for (const [key, val] of Object.entries(parsed)) {
+                (STABLE_KEYS.has(key) ? stable : dynamic)[key] = val;
+              }
+              systemContent = `${systemPrompt}\n\n【稳定角色上下文】以下是本场目标澄清内保持不变的人设、故事与记忆数据，全程有效、与动态状态配合使用：\n${JSON.stringify(stable)}`;
+              userText = JSON.stringify(dynamic);
+            }
+          } catch {
+            // 非法/非完整 JSON 载荷回退原样发送
+          }
+        }
+        return [
+          { role: 'system' as const, content: systemContent },
+          {
+            role: 'user' as const,
+            content: buildVisionContent(
+              retryMessage ? `${userText}\n\n${retryMessage}` : userText,
+              collectVisibleHistoryImages(value?.visibleContext?.history),
+              { label: '配图', context: 'vl-goal-dialogue-simulator' }
+            ),
+          },
+        ];
+      },
       validateParsedOutput: (parsed: unknown) => {
         const record = asRecord(parsed);
         return {

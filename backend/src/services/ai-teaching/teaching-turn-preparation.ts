@@ -370,7 +370,19 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
           ? OPENING_GENERATION_TIMEOUT_MS
           : Math.min(OPENING_GENERATION_TIMEOUT_MS, 30_000);
         const result = await withTimeoutSignal(
-          (signal) => executeSkillWithResult(auxSkillDefinitionMap['teaching-opening'], openingInput, { abortSignal: signal }),
+          (signal) => executeSkillWithResult(auxSkillDefinitionMap['teaching-opening'], openingInput, {
+            abortSignal: signal,
+            contextEnvelope: {
+              schemaVersion: 'context-envelope/v1',
+              principal: { userId: context.userId },
+              session: {
+                sessionId: `${context.userId}:${context.taskId}`,
+                conversationId: `${context.userId}:${context.taskId}`,
+                pathId: context.learningPathId,
+                taskId: context.taskId,
+              },
+            },
+          }),
           attemptTimeoutMs,
           'OPENING_GENERATION_TIMEOUT'
         );
@@ -423,7 +435,19 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
               requestPath: '/services/ai-teaching/generate-opening',
               callerAgentId: AI_TEACHING_AGENT_ID,
             },
-          }, { abortSignal: signal }),
+          }, {
+            abortSignal: signal,
+            contextEnvelope: {
+              schemaVersion: 'context-envelope/v1',
+              principal: { userId: context.userId },
+              session: {
+                sessionId: `${context.userId}:${context.taskId}`,
+                conversationId: `${context.userId}:${context.taskId}`,
+                pathId: context.learningPathId,
+                taskId: context.taskId,
+              },
+            },
+          }),
           OPENING_GENERATION_TIMEOUT_MS,
           'OPENING_GENERATION_TIMEOUT'
         );

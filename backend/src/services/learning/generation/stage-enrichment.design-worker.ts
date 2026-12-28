@@ -293,7 +293,13 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
         ...(pathSchoolAnchor ? { schoolAnchor: pathSchoolAnchor } : {}),
       };
       if (!ctxState.stageSandboxSample) ctxState.stageSandboxSample = stageDesignerInput;
-      const stageResult = (await executeSkill(stageDesignerDefinition, stageDesignerInput)) as StageDesignerExecutionOutput | null | undefined;
+      const stageResult = (await executeSkill(stageDesignerDefinition, stageDesignerInput, {
+        contextEnvelope: {
+          schemaVersion: 'context-envelope/v1',
+          ...(learningPath.userId ? { principal: { userId: learningPath.userId } } : {}),
+          session: { pathId, conversationId: pathId },
+        },
+      })) as StageDesignerExecutionOutput | null | undefined;
 
       const rawStageTasks = Array.isArray(stageResult?.subtasks) ? stageResult.subtasks : [];
       // hints 执行：这里只钳**单课分钟上界**（subtaskMinutesRange[1]）。任务数上界裁剪自 2026-11-26 起

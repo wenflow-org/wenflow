@@ -584,6 +584,11 @@ export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, st
                   lines: closurePanel.lines,
                   revision: closurePanel.revision,
                 },
+              }, {
+                contextEnvelope: {
+                  schemaVersion: 'context-envelope/v1',
+                  session: { sessionId, conversationId: sessionId },
+                },
               })
             ) as LearnLearnerSimulationOutput | null | undefined;
             accepted = panelDecision?.acceptClosure === true;

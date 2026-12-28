@@ -732,7 +732,13 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
           'use proposal_evaluation to judge proposal fit and task relevance'
         ]
       }
-    }) as (GoalLearnerSimulationOutput & SimulatorSkillOutput) | null | undefined;
+    }, params.userId ? {
+      contextEnvelope: {
+        schemaVersion: 'context-envelope/v1',
+        principal: { userId: params.userId },
+        session: { sessionId: params.userId, conversationId: params.userId },
+      },
+    } : undefined) as (GoalLearnerSimulationOutput & SimulatorSkillOutput) | null | undefined;
 
     const envelopeNextState = output?.runtimeEnvelope?.contextUpdate?.nextState as Record<string, unknown> | null | undefined;
     return {

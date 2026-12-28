@@ -796,6 +796,9 @@ export function evaluateBoardReferences(args: {
     push('edge', m[0], ok, ok ? `facts 有 ${facts.edges.length} 条关系/连线` : 'facts 没有边/关系，不能指称连线');
   }
   for (const m of reply.matchAll(/右侧|右边|右栏|右端|右半|最右|左侧|左边|左栏|左端|左半|最左/g)) {
+    const before = reply.slice(Math.max(0, (m.index ?? 0) - 8), m.index ?? 0);
+    // 2026-12-28 E2E 回归：概率/数学讲解里的「竖线左边/右边」「等号左边」「| 右边」是公式符号方位，不是板书指代。
+    if (/(?:竖线|等号|不等号|加号|减号|乘号|除号|冒号|逗号|斜杠|括号|箭头|符号|公式|方程|式子|表达式|小数点|分数线|[|=:：/→←<>≤≥])\s*(?:的)?\s*$/.test(before)) continue;
     const ok = axes.length > 0;
     push('side', m[0], ok, ok ? 'facts 有轴左右端点，左右侧可指' : 'facts 没有轴/左右端，不能指称左右侧');
   }

@@ -660,6 +660,11 @@ export async function executeLearningStep(
         ...(pendingCheckpoint ? { pendingCheckpoint } : {}),
         previousLearnerState: mergedLearnerState,
         ...(controlledError.forced ? { forcedCorrectness: controlledError } : {}),
+      }, {
+        contextEnvelope: {
+          schemaVersion: 'context-envelope/v1',
+          session: { sessionId, conversationId: sessionId },
+        },
       }) as {
         output?: { epistemicGrounding?: JudgeGroundingLike } | null;
         epistemicGrounding?: JudgeGroundingLike;
@@ -771,6 +776,11 @@ export async function executeLearningStep(
       turnIndex: runtimeTurns,
       turnBudget: LEARN_LEARNER_SOFT_TURN_BUDGET,
       frictionBudget: getSessionFrictionBudget(session),
+    }, {
+      contextEnvelope: {
+        schemaVersion: 'context-envelope/v1',
+        session: { sessionId, conversationId: sessionId },
+      },
     })) as SimulatorSkillOutput | null | undefined;
 
     const resolvedLearnState = resolveSimLearnerState(virtualReplyOutput);

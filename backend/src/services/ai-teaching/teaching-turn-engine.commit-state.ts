@@ -270,6 +270,7 @@ export async function prepareCommitState(ctx: TeachingTurnCommitInput): Promise<
           temporalGap: context.temporalGap ?? null,
           taskKcs: context.taskKcs ?? [],
           verifiedFacts: context.verifiedFacts ?? [],
+          priorMisconceptions: context.priorMisconceptions ?? [],
         };
       })(),
       endReason: endIntent.isEndIntent

@@ -788,10 +788,7 @@ export function describeBoardForTeacher(board: BoardState | null | undefined): s
     );
   } else if (facts) {
     lines.push(
-      '规则（typed knowledge-canvas）：板面由 knowledge-canvas/v1 确定性 SVG 渲染（轴/端点/点/关系/锚点），'
-        + '以上「板面事实」是唯一可指称清单。只允许指称上面列出的：第 N 条轴、轴名/端点名、点标签与 chips、关系、层、锚点；'
-        + '上面没有列出的元素（如不存在的行/轴号/端点/连线/拖动控件/左右侧）一律不要说；'
-        + '讲解讲的是「为什么、怎么判」，不要用文字复述整板，也不要描述图的画法。',
+      '规则（typed knowledge-canvas）：仅可指称上述「板面事实」所列元素（轴/端点/点/关系/锚点），禁止提及未列出的结构或交互；重点讲「为什么、怎么判」，勿复述整板。',
     );
   } else {
     lines.push(
@@ -811,7 +808,8 @@ export function describeBoardForTeacher(board: BoardState | null | undefined): s
 
 function describeTypedBoardFacts(facts: KnowledgeCanvasBoardFacts): string[] {
   const out: string[] = [];
-  out.push(`${BOARD_TYPED_FACTS_LABEL}：${facts.summary}`);
+  // 去掉与下方结构化列表完全重复的 facts.summary 整段复述（保留标签与标题，省每回合动态 tail 字节）。
+  out.push(`${BOARD_TYPED_FACTS_LABEL}：标题「${facts.title}」`);
   out.push(`- 骨架：${facts.skeleton.kind}${facts.skeleton.frozen ? '（已冻结，只增不改）' : ''}`);
   const nodeLabel = new Map(facts.nodes.map((n) => [n.id, n.label]));
   out.push(`- 节点（${facts.nodes.length}）：${facts.nodes.map((n) => `${n.label}（${n.role}/${n.status}${n.truthCardRef ? `，依据 ${n.truthCardRef}` : ''}）`).join('、') || '无'}`);

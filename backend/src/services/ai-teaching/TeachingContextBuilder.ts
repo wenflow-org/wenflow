@@ -358,7 +358,13 @@ async function buildTeachingScenarioContextImpl(
   // 误解台账（G-R-R Phase 2）：拉取当前任务相关概念的活跃误解，注入教学上下文
   // 2026-09-26 课前注入：任务设计期的迷思预判（source='planned'）合成进同一通道，
   // teaching-turn 按 source 区分话术（预判→诊断性提问；已观察→可引用过往错误）
-  const priorMisconceptions = await getActiveForConcepts(userId, dedupeConcepts([
+  // 2026-12-28 KV 优化：同课后续回合优先复用 frozenTeachingPrefix.priorMisconceptions，
+  // 使该字段稳定留在 systemContent 前缀内（避免每回合在动态尾全价重发）。
+  const priorMisconceptions = frozenTeachingPrefix
+    && 'priorMisconceptions' in frozenTeachingPrefix
+    && Array.isArray(frozenTeachingPrefix.priorMisconceptions)
+    ? frozenTeachingPrefix.priorMisconceptions as TeachingScenarioContext['priorMisconceptions']
+    : await getActiveForConcepts(userId, dedupeConcepts([
     ...primaryConcepts,
     ...prerequisiteConcepts,
     ...supportingConcepts,
@@ -907,6 +913,16 @@ async function runBuildLearnerPrediction(
       // 原 Promise.race 版本超时记为成功、从失败率里消失，监控看不见预测器故障。
       timeout: PREDICTION_TIMEOUT_MS,
       abortSignal,
+      contextEnvelope: {
+        schemaVersion: 'context-envelope/v1',
+        principal: { userId },
+        session: {
+          sessionId: sessionId || pathId,
+          conversationId: sessionId || pathId,
+          pathId,
+          taskId,
+        },
+      },
     })) as LearningPredictorOutput | null;
 
     if (!prediction) {
