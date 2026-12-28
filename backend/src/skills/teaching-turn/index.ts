@@ -300,7 +300,6 @@ function buildPromptInput(input: TeachingTurnInput) {
       ...(scenarioPriorMisconceptions ? { priorMisconceptions: scenarioPriorMisconceptions } : {}),
       ...(scenarioCompression ? { contextCompression: scenarioCompression } : {}),
       latestLearnerMessage,
-      ...(input._analysisStage ? { analysisStage: input._analysisStage } : {}),
       // 教学配图时机（逐回合变化 → 必须放**载荷尾部**，避免打断 KV 前缀缓存；见 buildPromptInput 注释）
       ...(input.visualOpportunity?.suggested ? { visualOpportunity: input.visualOpportunity } : {}),
       // 当前白板描述（逐回合变化，同样放载荷尾部）：没有它时模型不得说「看图/图上」
@@ -343,25 +342,10 @@ function buildPromptInput(input: TeachingTurnInput) {
     classroomEventContext: input.classroomEventContext,
     // 对话历史外移为真 message（见 buildTeachingTurnMessages），载荷不再重复携带
     latestLearnerMessage,
-    // 双引擎试点：第一段（推理模型）产出的 analysis 作为第二段的既定认知判定
-    ...(input._analysisStage ? { analysisStage: input._analysisStage } : {}),
     ...(input.lessonPhase ? { lessonPhase: input.lessonPhase } : {}),
       ...(input.recentTeaching ? { recentTeaching: input.recentTeaching } : {}),
       ...(input.materialCoverage ? { materialCoverage: input.materialCoverage } : {}),
     ...conditionalRulesPayload,
-  };
-}
-
-/**
- * 双引擎试点 · 第一段 analysis-only payload：
- * 同 teaching-turn 输入 + 显式指令（只产出 analysis，供推理模型做深层认知判定）
- */
-function buildAnalysisOnlyPayload(input: TeachingTurnInput) {
-  return {
-    ...buildPromptInput(input),
-    _analysisOnlyDirective:
-      '【本次调用为认知判定阶段】只输出 analysis 对象（含 cognitiveLevel/levelScore/understanding/confusionPoints/engagement/emotionalState/loadBand），'
-      + '不输出 reply/knowledge/pedagogy/control。所有判定必须基于输入证据，无证据时按规则取默认值。',
   };
 }
 
@@ -977,54 +961,7 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   },
 };
 
-/**
- * 双引擎试点 · 第一段 analysis-only spec（推理模型深层认知判定）：
- * 复用 teaching-turn 的 ACTIVE prompt，payload 追加 analysis-only 指令；失败降级单段。
- */
-const teachingAnalysisPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingTurnOutput> = {
-  agentId: AGENT_ID,
-  defaultSystemPrompt: TEACHING_TURN_PROMPT,
-  requireActivePrompt: true,
-  caller: {
-    agentId: 'teaching-agent',
-    skillId: 'teaching-turn',
-  },
-  buildUserPayload: (input) => buildAnalysisOnlyPayload(input),
-  prepareSystemPrompt: (systemPrompt) => splitConditionalRules(systemPrompt).stable,
-  buildMessages: (args) => buildTeachingTurnMessages(args),
-  normalizeOutput: (parsed) => ({ ...(parsed as Record<string, unknown>) } as unknown as TeachingTurnOutput),
-  validateParsedOutput: (parsed) => {
-    if (!parsed || typeof parsed !== 'object') {
-      return { valid: false, failureReason: 'TEACHING_TURN_ANALYSIS_MISSING' };
-    }
-    const candidate = parsed as { analysis?: unknown };
-    if (!candidate.analysis || typeof candidate.analysis !== 'object') {
-      return { valid: false, failureReason: 'TEACHING_TURN_ANALYSIS_MISSING' };
-    }
-    return { valid: true };
-  },
-  retryStrategy: {
-    maxAttempts: 1,
-  },
-};
-
 export async function teachingTurnAgentHandler(input: TeachingTurnInput): Promise<AgentOutput> {
-  // 双引擎试点（feature flag 默认关）：WENFLOW_TWO_STAGE_TEACHING=1 时先 reasoning 产 analysis，再 chat 产 reply
-  if (process.env.WENFLOW_TWO_STAGE_TEACHING === '1') {
-    try {
-      const analysisResult = await callPrompt(teachingAnalysisPromptSpec, input);
-      if (analysisResult.success && analysisResult.output?.analysis) {
-        const fullResult = await callPrompt(teachingTurnPromptSpec, {
-          ...input,
-          _analysisStage: analysisResult.output.analysis,
-        });
-        return buildTeachingOutcome(fullResult, input);
-      }
-      logger.warn('[TeachingTurnAgent] 双引擎第一段失败，降级单段');
-    } catch (error) {
-      logger.warn('[TeachingTurnAgent] 双引擎异常，降级单段', { error });
-    }
-  }
   const result = await callPrompt(teachingTurnPromptSpec, input);
   return buildTeachingOutcome(result, input);
 }

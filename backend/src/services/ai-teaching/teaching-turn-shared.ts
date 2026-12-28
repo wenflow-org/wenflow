@@ -25,7 +25,7 @@ import type { TeachingScenarioContext, TeachingTemporalGap } from './TeachingCon
 import type { TeachingTurnInput } from '../../skills/teaching-turn';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
 import { buildAnchorPromptTarget, type AnchorPromptTarget } from './anchor-probe-emit';
-import { deriveTurnMoveSignals, logTurnMoveShadow, resolveTurnMove, resolveTurnMoveMode } from './turn-move';
+import { deriveTurnMoveSignals, resolveTurnMove } from './turn-move';
 import { buildMaterialCoverage, buildRecentTeachingContext } from './teaching-recent-context';
 import type { TeachingPrecheck, TeachingTurnOutput } from '../../skills/teaching-turn';
 
@@ -187,12 +187,6 @@ export async function buildTeachingTurnInput(
     helpSeekingCount: context.behavioralProfile?.helpSeekingCount,
   });
   const { hardGates, primaryDirective } = turnDecision;
-
-  // 姿态日志：TURN_MOVE_MODE=off 时不写。rescue/yield_check 的检查点让位已生效（走 hardGates），
-// demonstrate/yield_pace 仍只判定、无落点。
-  if (resolveTurnMoveMode() !== 'off') {
-    logTurnMoveShadow(turnDecision, { sessionId: session.id, taskId: session.taskId });
-  }
 
   const scenario: TeachingTurnInput['scenario'] = {
     subject: context.subject,

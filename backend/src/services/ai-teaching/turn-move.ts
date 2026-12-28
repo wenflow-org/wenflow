@@ -11,10 +11,8 @@
  * 2) `hardGates`：三个硬闸，**线上生效**（原先散落在 `teaching-precheck-arbiter` 里）；
  * 3) `primaryDirective`：本轮最多一条主指令，**线上生效**（同上）。
  *
- * `move` 的落点进度：`rescue` / `yield_check` 已接到 `emitCheckpoint`（2026-12-09，与 prompt
- * 「情绪急救轮不推进新知识点」对齐）；`demonstrate` / `yield_pace` 还没有落点——它们要改的是
- * 回复姿态，得先有影子数据支撑阈值。`TEACHING_TURN_MOVE_MODE` 只控制**日志**，不控制这两个
- * 已生效的硬闸（否则「设了 shadow 以为没改行为」会反过来误导）。
+ * `move` 的落点进度：`rescue` / `yield_check` 已接到 `emitCheckpoint`（与 prompt
+ * 「情绪急救轮不推进新知识点」对齐），硬闸直接生效，不再保留日志型影子开关。
  *
  * 也就是说 `teaching-precheck-arbiter` 已退化成纯投影，两处规则不再可能各改一半。
  * 等价性由 `__tests__/arbiter-equivalence.test.ts` 用 18k+ 组合钉住（差异只允许出现在 rescue 回合）。
@@ -23,7 +21,6 @@
  * 下调到 1 会把「一次没听懂」当成「需要完整示范」，砍掉合意困难（与 productiveFailure 的
  * 逃生舱阈值同口径）。
  */
-import { logger } from '../../utils/logger';
 import type { TeachingPrecheck } from '../../skills/teaching-turn/types';
 import type { LoadBand } from '../learning/load-band';
 
@@ -342,53 +339,4 @@ export function deriveTurnMoveSignals(
     previousStudentNeed: studentNeed,
     isFirstTeachingTurn: teachingTurns.length === 0,
   };
-}
-
-/**
- * 影子日志开关（2026-12-08）：
- * - `off`（默认）：不写日志（判定本身仍会跑——`rescue`/`yield_check` 的检查点让位是线上行为，
- *   与这个开关无关）；
- * - `shadow`：判定并记一条结构化日志，不改任何课堂行为；
- * - `on`：目前等价于 shadow（`demonstrate`/`yield_pace` 的落点还没接），显式降级并打一条 warn。
- */
-export type TurnMoveMode = 'off' | 'shadow' | 'on';
-
-export function resolveTurnMoveMode(): TurnMoveMode {
-  const raw = String(process.env.TEACHING_TURN_MOVE_MODE || '').trim().toLowerCase();
-  if (raw === 'shadow') return 'shadow';
-  if (raw === 'on') return 'on';
-  return 'off';
-}
-
-let warnedOnMode = false;
-
-/**
- * 影子日志：一条结构化记录，包含 move / reason / 学生诉求 / 检查点处境 / 是否与编排层分歧。
- * 只在 shadow（以及将来 on）下写入；off 时零开销、零日志。
- */
-export function logTurnMoveShadow(
-  decision: TurnMoveDecision,
-  meta: { sessionId?: string; taskId?: string | null } = {},
-): void {
-  const mode = resolveTurnMoveMode();
-  if (mode === 'off') return;
-  if (mode === 'on' && !warnedOnMode) {
-    warnedOnMode = true;
-    logger.warn('[turn-move] TEACHING_TURN_MOVE_MODE=on 尚无额外落点（demonstrate/yield_pace 仍只判定），按 shadow 记录；rescue/yield_check 的检查点让位与开关无关，已生效');
-  }
-  logger.info('[turn-move][shadow]', {
-    sessionId: meta.sessionId,
-    taskId: meta.taskId ?? null,
-    move: decision.move,
-    reason: decision.reason,
-    learnerRequest: decision.learnerRequest,
-    skipAssessmentRequested: decision.skipAssessmentRequested,
-    checkpointState: decision.checkpointState,
-    expectsCheckpoint: decision.expectsCheckpoint,
-    checkpointDivergence: decision.checkpointDivergence,
-    // 线上真正生效的两个落点：影子期用来核「move 想做的」与「代码实际做的」差多少
-    hardGates: decision.hardGates,
-    primaryDirectiveSource: decision.primaryDirective?.source ?? null,
-    ...decision.signals,
-  });
 }

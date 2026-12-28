@@ -459,7 +459,6 @@ export interface TeachingTurnInput {
   classroomContext?: Record<string, unknown>;
   classroomEventContext?: Record<string, unknown>;
   /** 双引擎试点（内部透传）：第一段 analysis-only 的产出，注入第二段作为约束 */
-  _analysisStage?: Record<string, unknown> | null;
   /**
    * 教学配图时机信号（**代码裁决**后显式送进来的，见 `teaching-visual.service.ts#buildVisualOpportunity`）。
    *

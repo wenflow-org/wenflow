@@ -74,7 +74,6 @@ export const GUARD_WEAKENING_SWITCHES: readonly DangerSwitch[] = [
  * 它们改变实现路径，不绕过校验——硬拒会误伤灰度，故只告警。
  */
 export const BEHAVIOR_SWITCHES: readonly DangerSwitch[] = [
-  { name: 'WENFLOW_TWO_STAGE_TEACHING', risk: '两阶段教学：先 reasoning 产 analysis，再 chat 产 reply' },
   { name: 'TEACHING_PRECHECK_DECISION', risk: '课堂前检改用决策模型（旧开关：1=on / 0=off，未设走 MODE）' },
   { name: 'TEACHING_PRECHECK_MODE', risk: '课堂前检模式：shadow（默认，只判定不注入）/ on（注入 controls.precheck）/ off' },
   { name: 'TEACHING_PRECHECK_MAX_ATTEMPTS', risk: '课堂前检单轮判定尝试次数（默认 shadow 2 / on 1）；提高会增加决策模型调用量' },
@@ -85,7 +84,6 @@ export const BEHAVIOR_SWITCHES: readonly DangerSwitch[] = [
   { name: 'LOG_TRIAGE_DISABLED', risk: '日志归因整体停用，失败事件不再分类' },
   { name: 'DECISION_DISABLED', risk: '决策模型层整体停用，判定退回确定性兜底' },
   { name: 'MATERIAL_RANK_DECISION_DISABLED', risk: '资料排序停用决策模型判定' },
-  { name: 'VIRTUAL_PATH_REVIEW_EXPERIMENT', risk: '路径评审走实验分支（仅虚拟学习者生效）' },
   { name: 'TEACHING_VISUAL_ENABLED', risk: '启用课堂配图生成（默认关闭，需额外视觉模型调用）' },
   { name: 'PROMPT_HOT_RELOAD', risk: '提示词文件改动直接热重载入库，绕过发布流程' },
 ];

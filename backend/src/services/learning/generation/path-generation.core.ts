@@ -367,9 +367,8 @@ async function persistGeneratedPath(
     : null;
   const reviewConfig = runId ? buildPathReviewConfig() : null;
   const explicitReviewExperiment = runId && (
-    process.env.VIRTUAL_PATH_REVIEW_EXPERIMENT === '1'
-    || (data.userProfile?.pathReviewExperiment?.enabled === true
-      && data.userProfile?.pathReviewExperiment?.requestedBy === 'virtual-lab')
+    data.userProfile?.pathReviewExperiment?.enabled === true
+    && data.userProfile?.pathReviewExperiment?.requestedBy === 'virtual-lab'
   );
   const reviewExperimentRequested = explicitReviewExperiment
     ? await prisma.users.findUnique({ where: { id: data.userId }, select: { isVirtualLearner: true } })

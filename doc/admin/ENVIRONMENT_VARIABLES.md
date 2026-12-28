@@ -38,7 +38,6 @@
 
 | 变量 | 行为差异 | 读取点 |
 | --- | --- | --- |
-| `WENFLOW_TWO_STAGE_TEACHING` | 两阶段教学：先 reasoning 产 analysis，再 chat 产 reply | backend/src/skills/teaching-turn/index.ts |
 | `TEACHING_PRECHECK_MODE` | 课堂前检模式（配置驱动）：默认 `on`（决策模型接入即生效，未接入自动跳过）；`observe`/`shadow` 仅排障诊断；`off` 显式关闭 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_DECISION` | 旧开关：`0` = off（未设 MODE 时生效；其余回落默认 on） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_MAX_ATTEMPTS` | 单轮判定尝试次数（默认 2）；提高会增加决策模型调用量 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
@@ -48,7 +47,6 @@
 | `LOG_TRIAGE_DECISION_MODEL` / `LOG_TRIAGE_DISABLED` | 日志归因指定模型 / 整体停用 | backend/src/services/admin/log-triage.service.ts |
 | `DECISION_DISABLED` | 决策模型层整体停用，判定退回确定性兜底 | backend/src/services/decision/decision.service.ts |
 | `MATERIAL_RANK_DECISION_DISABLED` | 资料排序停用决策模型判定 | backend/src/services/materials/material-selection.service.ts |
-| `VIRTUAL_PATH_REVIEW_EXPERIMENT` | 路径评审走实验分支（仅虚拟学习者生效） | backend/src/services/learning/generation/path-generation.core.ts |
 | `TEACHING_VISUAL_ENABLED` | 启用课堂配图生成 | backend/src/services/ai-teaching/teaching-visual.service.ts |
 | `PROMPT_HOT_RELOAD` | 提示词文件改动直接热重载入库，绕过发布流程 | backend/src/services/prompt-hot-reload.service.ts |
 | `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE` | 重跑已退役的验收证据正则（每轮 44 条，纯开销） | backend/src/skills/teaching-turn/teaching-turn.normalizers.ts |
@@ -125,7 +123,6 @@
 | `STAGE_MATERIAL_ZERO_REF_SUPPLEMENT` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `WENFLOW_ALLOW_MULTI_INSTANCE`（待复查） | backend/src/utils/instance-lock.ts<br>backend/src/modules/virtual-lab/autopilot.service.ts |
 | `WENFLOW_PROMPT_SUPPLEMENT` | backend/src/services/prompt-composer/index.ts |
-| `WENFLOW_TWO_STAGE_TEACHING`（待复查） | backend/src/skills/teaching-turn/index.ts |
 
 ## 6. 认证 / 注册 / 管理入口
 
@@ -180,7 +177,6 @@
 | `VIRTUAL_LEARNER_RPM_SHARE` | backend/src/services/rpm-limit-config.service.ts |
 | `VIRTUAL_OPERATION_RECEIPT_TTL_MS` | backend/src/modules/virtual-lab/services/operation-receipt.service.ts |
 | `VIRTUAL_PATH_MAX_REPLANS` | backend/src/modules/virtual-lab/coordinators/simulation.path-phase.ts |
-| `VIRTUAL_PATH_REVIEW_EXPERIMENT`（待复查） | backend/src/services/learning/generation/path-generation.core.ts |
 | `VLAB_DAY_ADVANCE_TICK_MS` | backend/src/modules/virtual-lab/services/simulated-day-scheduler.ts |
 | `VLAB_RECLAIM_INTERVAL_MINUTES` | backend/src/modules/virtual-lab/session-reclaim.service.ts |
 | `VLAB_STALE_SESSION_FAST_MINUTES` | backend/src/modules/virtual-lab/session-reclaim.service.ts |
