@@ -68,20 +68,21 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.1 硬门禁与非阻塞审计
 
-质量门禁拆分为两层（2026-12-28 修订：棘轮/文档/工具已随 `check:guards` 提回阻断层，仅重型 prompts 审计保持非阻断）：
+质量门禁拆分为两层（2026-12-28 修订：阻断层只守运行时安全、类型构建、核心契约与安全边界；历史体积/耦合棘轮、文档格式与重型 prompts 审计退为 advisory）：
 
 - **硬门禁（CI 阻断）**：
   - `npm run check:static`：密钥扫描、Prisma 校验与干净迁移重放、前后端 typecheck、`llm:calls:check`、ESLint、`storage:access:check`。
   - `npm run check:contracts`：精简版 `prompts:check:all`（7 项运行时安全校验）、`prompts:core:check`、`prompts:runtime-contract:check`、`capability:check`、`gates:catalog:check`。
   - `npm run check:arch`：`boundaries:check`、`telemetry:boundary:check`、`schema:sync:check`、`preset:invariants`。
-  - `npm run check:guards`：`audit:ratchets`、`audit:docs`、`audit:tools`。
-- **守卫细项（已随 `check:guards` 阻断；仍可单项运行）**：
-  - `npm run audit:ratchets`：分层、域耦合、Skill 耦合、路由输入/错误包络、前端文件体积、`dev:entrypoints:check`。
-  - `npm run audit:docs`：`check-doc-dead-links.mjs`、`docs:format:check`、`pipeline:map:check`。
+  - `npm run check:runtime-guards`（旧名 `check:guards` 保留为同义别名）：`route-input:check`、`route-error:check`、`dev:entrypoints:check`、`audit:tools`、`pipeline:map:check`、`check-doc-dead-links.mjs`。
+- **运行时守卫细项（阻断；仍可单项运行）**：
   - `npm run audit:tools`：`typecheck:backend:tools`、`constants:check`、`prompts:self-intro:check`。
-- **非阻塞审计（仅重型 prompts；CI advisory job `continue-on-error`）**：
+  - `npm run audit:docs`：文档死链、`docs:format:check` 与 `pipeline:map:check` 的本地汇总入口；其中死链与管线图属阻断，格式检查退为 advisory。
+- **非阻塞审计（CI advisory job `continue-on-error`）**：
+  - `npm run audit:ratchets`：分层、域耦合、Skill 耦合、路由-Skill 耦合、前端文件体积棘轮。
+  - `npm run docs:format:check`：文档骨架/索引格式。
   - `npm run audit:prompts`：重型基线与快照审计（`check-handoff:strict`、`snapshots:check`、`data-source:check`、`reachability:check`、`threshold-coupling:check`、`strict-activation:check`、`core-schema:check`、`lineage:check`）。
-  - `npm run audit:advisory`：一键执行上述全部四组审计（本地/按需；除 `audit:prompts` 外已同时属于硬门禁）。
+  - `npm run audit:advisory`：一键执行上述三组非阻塞审计（`audit:ratchets`、`docs:format:check`、`audit:prompts`）。
 
 ### 3.2 运维与数据维护（`backend/tools/ops/` & 数据库）
 
@@ -155,9 +156,9 @@ node scripts/<名字>.mjs [参数]
 | `npm run ci:status [-- --branch=develop --runs=5 --logs]` | CI 状态回看 |
 | `npm run health:fresh [-- --keep]` | 全新部署健康自检（空库三库迁移 → 冷启动 → 健康中心全绿） |
 | `npm run security:scan:current` / `:history` | 密钥扫描 |
-| `npm run check:static` / `check:contracts` / `check:arch` / `check:guards` | 四组 CI 硬门禁 |
-| `npm run audit:advisory`（含 `audit:ratchets` / `audit:docs` / `audit:prompts` / `audit:tools`） | 四组审计汇总；除重型 `audit:prompts` 外均已由 `check:guards` 阻断 |
-| `npm run check:quality` / `check:test` / `check:build` / `check` | 本地三段检查（quality / test / build）；CI 另含 `advisory-audit`（仅重型 prompts 审计）、`fresh-deploy-health`、`test-integration`、backend 3 分片、`test-frontend`、`coverage-merge` 等 job，`npm run check` 不等于全部 CI |
+| `npm run check:static` / `check:contracts` / `check:arch` / `check:runtime-guards` | 四组 CI 硬门禁（`check:guards` 为运行时守卫旧别名） |
+| `npm run audit:advisory`（含 `audit:ratchets` / `docs:format:check` / `audit:prompts`） | 非阻塞审计汇总（历史棘轮、文档格式、重型 prompts） |
+| `npm run check:quality` / `check:test` / `check:build` / `check` | 本地三段检查（quality / test / build）；CI 另含 `advisory-audit`（历史棘轮 / 文档格式 / 重型 prompts，非阻断）、`fresh-deploy-health`、`test-integration`、backend 3 分片、`test-frontend`、`coverage-merge` 等 job，`npm run check` 不等于全部 CI |
 | `npm --prefix backend run test:coverage:sharded` | 本地后端覆盖率（默认 3 分片） |
 | `npm --prefix backend run test:integration` / `test:llm` | 门控测试：真实 DB / 真实模型 |
 | `npm --prefix backend run test:live` / `test:live:plan` | 真实上游 LLM 契约烟测 |

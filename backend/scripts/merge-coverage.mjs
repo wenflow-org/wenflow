@@ -9,7 +9,7 @@
  * 某文件的测试只落在其中一个分片时，其它分片对该文件为零计数，求和后即真实
  * 全局覆盖——与全量单进程跑（jest --runInBand --coverage）的阈值分母等价。
  *
- * 阈值来源：jest.config.js 的 coverageThreshold.global（45/33/43/45），
+ * 阈值来源：jest.config.js 的 coverageThreshold.global，
  * 用 require 直接读取同一份配置，防止两处口径漂移。任一指标低于阈值 → 退出码 1。
  */
 import { createRequire } from 'node:module';

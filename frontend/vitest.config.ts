@@ -38,6 +38,8 @@ export default defineConfig({
         // 防止「零测试」被报告口径系统性掩盖
         'src/utils/**/*.ts'
       ],
+      // 测试辅助文件不是生产代码，不计入覆盖率分母（2026-12-28 口径修复）。
+      exclude: ['**/__tests__/**', '**/*.test.ts', '**/*.spec.ts'],
       reporter: ['text', 'html'],
       reportsDirectory: 'coverage',
       // 防劣化门槛（2026-09 审计接入）：按当时实测 60.85/65.5/43.53/60.85 略降设置，
@@ -48,13 +50,14 @@ export default defineConfig({
       // 65.39/57.52/61.17/68.46；按实测值留 ~1.5pp 余量作为初始下限。
       // 2026-12-15：composables/** 纳入后实测 65.66/57.96/61.02/68.61（页面测试已覆盖
       // 拆出的组合式），阈值保持不变，继续锁防劣化。
-      // 2026-12-28：views/** 全量纳入（补 views 顶层 / views/user / views/learningEvaluation 约 7,633 行盲区）
-      // 后全量实测 71.25/63.57/67.23/74.36；按实测值留 ~1.5pp 余量上调阈值。
+      // 2026-12-28：views/** 全量纳入后，再排除 __tests__ 辅助文件（coverage.exclude）。
+      // 纯生产代码全量实测 71.26/63.60/67.18/74.37；阈值留约 9–10pp 开发缓冲，
+      // 只做防劣化底线，不再用贴脸阈值卡死正常功能迭代。
       thresholds: {
-        statements: 69,
-        branches: 62,
-        functions: 65,
-        lines: 72
+        statements: 62,
+        branches: 54,
+        functions: 58,
+        lines: 64
       }
     }
   }

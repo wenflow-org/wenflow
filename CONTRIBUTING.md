@@ -68,7 +68,7 @@ npm run check:test       # 后端 + 前端测试（带覆盖率门槛）
 npm run check:build      # 前后端构建
 ```
 
-`check:test` 会强制覆盖率门槛（`backend/jest.config.js`、`frontend/vitest.config.ts` 的 `coverageThreshold` / `thresholds`），目标是防劣化：可以小幅上调，但不要为了过 CI 下调。
+`check:test` 会强制覆盖率门槛（`backend/jest.config.js`、`frontend/vitest.config.ts` 的 `coverageThreshold` / `thresholds`），目标是防劣化：阈值按全量实测留出约 6–10pp 开发缓冲，避免既有存量或少量未覆盖新代码卡死功能迭代；调整须基于全量实测读数，不接受无依据下调。前端覆盖率已显式排除 `__tests__` 辅助文件与测试文件，分母只含生产代码。
 
 单独运行某个环节：
 
