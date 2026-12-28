@@ -2,8 +2,7 @@
  * 纯成本计算（无 IO / 不写库 / 不抛异常）。
  *
  * 这是 Q20「单位经济」的机制层第一步：只把「token → 金额」的换算做成可测的纯函数，
- * 单价仍是 `models.config.ts` 里的占位空表（等财务权威值）。设计口径见
- * `doc/UPGRADE_DIRECTION_20Q.md` §2 Q20 / §7。
+ * 单价来源：`config/llm-providers.json` 的模型 `pricing`（已有多组已填定价）；未配置定价的模型按未知处理。
  *
  * 口径约定：
  * - 粗算（agent_call_logs）：只用 promptTokens / completionTokens，`cachedTokens` 缺省为 0，

@@ -1,13 +1,10 @@
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { safeJsonParse } from '../../utils/safe-json';
-import { recordDegradation } from '../../skills/degradation-telemetry';
 import { executeSkill, virtualLearnerMemoryCuratorDefinition } from '../../skills';
-import { learningStateService } from '../../services/learning/learning-state.service';
 import { buildLearnerMemorySnapshot, deriveCuratedSelfState, extractSelfStateFromTrace, recordCompletedArtifact, writeProfileConceptsAfterLesson, type LessonKnowledgePoint, type SelfReportedLearnerState } from './learner-memory';
 import { buildMemoryRecallHints, type MemoryRecallHint } from './memory-recall';
-import { buildCheckpointAction } from './blackbox-checkpoint';
-import { isExtensionSourceSettled, type LearnerAction, type LearnerObservation, type PlatformControlReceipt, type PlatformInteractionResult, type TaskCompletionCheckpoint } from './contracts';
+import { type LearnerObservation, type PlatformControlReceipt, type PlatformInteractionResult, type TaskCompletionCheckpoint } from './contracts';
 import { PlatformUserAdapter, type FlowHomeSnapshot } from './platform-user-adapter';
 import { assertBlackboxSessionMode, VirtualSessionModeError } from './session-mode';
 import { asErrorLike, type StageResults, type VirtualSessionRow } from './vlab-types';
@@ -247,7 +244,7 @@ export async function runMemoryCurator(runner: BlackboxRunnerHost, session: Virt
         existingKnown: existing?.mastered.map((m) => m.name) || [],
         existingStruggle: existing?.struggling.map((m) => m.name) || [],
       });
-      // P1-1：executeSkill 已解包（skills/index.ts:296-301 return result.output），
+      // P1-1：executeSkill 已解包（skills/index.ts 的 executeSkill 直接 return result.output），
       // 返回值就是 output 本身——不能再检查 result.success（恒 undefined → 恒 return null）。
       const output = result as Record<string, unknown> | null;
       if (!output || typeof output !== 'object') return null;
@@ -302,14 +299,6 @@ export async function buildFallbackTurnSequence(runner: BlackboxRunnerHost, teac
     }
   }
 
-  /**
-   * 组装学习者记忆快照（knowledgeSnapshot 用）：
-   * - 画像 knownConcepts（历次课后沉淀的已掌握概念）
-   * - memory_traces 到期复习点（旧知唤醒：记得学过、但快忘了）
-   * - 画像 struggleConcepts（仍在学/易混淆）
-   * - 最近完成事项（成果物标题）
-   * 当前任务概念固定附加在首位（保持「当前在看什么」）。
-   */
   /**
    * 学习者页面可见的本节知识看板：只放当前任务锚点。
    * 画像长期记忆（mastered/dueReview/struggling）走 learnerMemory；混进看板会让
@@ -505,7 +494,7 @@ export function completedTaskPathResult(runner: BlackboxRunnerHost, pathResult: 
     flowHome?: Record<string, unknown>): PlatformInteractionResult {
     return {
       ...pathResult,
-      control: { ...pathResult.control, taskCompleted: true, taskCompletionCheckpoint: checkpoint },
+      control: { ...pathResult.control, taskCompleted: true, taskCompletionCheckpoint: checkpoint, finalizeGateCount: 0 },
       diagnostic: {
         ...(pathResult.diagnostic || {}),
         completedTask: taskResult?.diagnostic || null,
@@ -575,4 +564,3 @@ export async function persistUnexpectedFailure(runner: BlackboxRunnerHost, sessi
       // 保留原始异常，失败记录不能掩盖调用方真正收到的错误。
     }
   }
-

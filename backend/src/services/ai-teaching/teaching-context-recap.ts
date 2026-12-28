@@ -3,7 +3,6 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import type { ReviewPlan } from '../memory/review-plan.service';
 import { DEFAULT_TEMPORAL_LONG_GAP_DAYS, parseJsonSafe } from './teaching-context-knowledge';
 import type { TeachingScenarioContext, TeachingTemporalGap } from './teaching-context-types';
 

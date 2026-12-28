@@ -1,36 +1,25 @@
 import { logger } from '../utils/logger';
-import prisma from '../config/database';
+import { recordDegradation } from '../skills/degradation-telemetry';
 import { captureBackgroundJobContext } from '../services/jobs/background-job.context';
 import learningService from '../services/learning/learning.service';
 import { resolvePathTopologyPolicy } from '../services/learning/path-topology-policy';
-import { buildFramedNormalizedInput, type LearnerLoadProfile, type TriageHint } from '../services/learning/path-planning-hints';
+import { type LearnerLoadProfile, type TriageHint } from '../services/learning/path-planning-hints';
 import {
   buildUploadedMaterialPacks,
   buildUploadedMaterialPacksAsync,
-  MAX_UPLOAD_MATERIAL_PACKS,
 } from '../services/materials/material-pack.builder';
-import { listMaterials, readRecord, type MaterialRecord } from '../services/materials/material-store';
-import { ensureMaterialQualityVerdicts } from '../services/materials/material-quality-check.service';
-import { materialRecordHasPhraseHit, selectMaterialsRanked } from '../services/materials/material-selection.service';
-import { applyMaterialRerankGate } from '../services/materials/material-rerank.service';
-import { applyMaterialFitGate } from '../services/materials/material-fit.service';
-import { partitionMaterialNeeds } from '../services/materials/material-need-origin';
-import { findWebRecordByTitle, normalizeTitleForMatch } from '../services/materials/material-web-ingest.service';
-import { patchPathsWithAsyncMaterials, type AsyncMaterialPatch } from '../services/materials/material-async-collect.service';
-import { collectBriefsWithDeadline } from '../services/materials/path-material-brief.service';
+import { type MaterialRecord } from '../services/materials/material-store';
+import { type AsyncMaterialPatch } from '../services/materials/material-async-collect.service';
 import {
   assertPathGenerationAllowed,
   evaluateGoalTriageEvidence,
   PathGenerationBlockedError,
-  type GoalTriageEvidence,
 } from '../services/learning/path-generation-gate';
 import { resolveGoalTriageEvidenceForPathId } from '../services/learning/goal-triage-evidence';
 import { parsePathPromptTemplate } from '../services/learning/learning.helpers';
-import type { ResponseTriage } from '../services/learning/response-triage';
 import {
   assertClarificationReadyForPath,
   auditMilestoneRationales,
-  ClarificationRequiredError,
   isClarificationEnforceEnabled,
   type ClarificationContract,
 } from '../services/learning/goal-clarification-contract';
@@ -41,8 +30,7 @@ import {
 import type { GoalPathTimeBudgetCadence, GoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
 import { normalizeSchoolAnchorShape, normalizeSkillNature, normalizePlatformJudgment } from '../services/learning/goal-path-visible-summary';
 import { normalizeDeadlineDate } from '../services/learning/deadline-date';
-import { isDeadlineExplicitlyUnspecified, deriveRelativeDeadline, parseAbsoluteDeadline } from '../services/learning/deadline-text';
-import { resolveCapacity, clampSessionLength } from '../services/learning/capacity-authority';
+import { clampSessionLength } from '../services/learning/capacity-authority';
 import type { MaterialNeed, MaterialPackResult } from '../skills/path-material-collect/types';
 
 const COORDINATOR_ID = 'path-agent';
@@ -110,7 +98,7 @@ export function resolveMilestonesForRationaleAudit(result: unknown): unknown[] {
  * 复用仓库既有的 `*_DISABLED === '1'` env 模式（同 SKILLS_FILE_DISABLED）；
  * 设 `MATERIAL_COLLECTION_DISABLED=1` 可整体关闭，path 生成行为回到接线前。
  */
-import type { PathGenerationInput, PrerequisiteCheckResult, GoalFinalPayload, NormalizedPathInputV1, GoalPathRequest, LearnPathRequest } from './path.coordinator.types';
+import type { PathGenerationInput, NormalizedPathInputV1, GoalPathRequest } from './path.coordinator.types';
 export * from './path.coordinator.types';
 import {
   PATH_ASYNC_GENERATION_JOB_TYPE,
@@ -121,13 +109,7 @@ import {
   type QueuedPathGenerationPayload,
 } from './path-generation.queue';
 import {
-  isMaterialCollectionEnabled,
   isSemanticMaterialPackEnabled,
-  resolveMaterialCollectionTimeoutMs,
-  MATERIAL_COLLECTION_MAX_NEEDS,
-  MATERIAL_COLLECT_ASYNC_BUDGET_MS,
-  ASYNC_COLLECT_MARKER,
-  withTimeout,
   admitCollectedWebPackImpl,
   widenCollectedWebPackImpl,
   resolveMaterialPacksImpl,
@@ -350,7 +332,8 @@ class PathCoordinator {
   }
   /**
    * 附件注入（附件是主线）：读该用户上传的资料 → 资料包。
-   * 纯本地读盘（无网络/LLM），同步且**绝不抛错**；一份都没有时返回空数组（零影响）。
+   * 默认走语义化异步打包（会调用嵌入服务；失败 fail-open 回落同步口径），函数本身为 async；
+   * 读盘/打包异常不向外抛错；一份都没有时返回空数组（零影响）。
    * 开关：`MATERIAL_UPLOAD_INJECTION_DISABLED=1` 关闭。
    */
   private async resolveUploadedMaterialPacks(
@@ -483,11 +466,9 @@ class PathCoordinator {
 
     const result = await learningService.generateLearningPath(input);
 
-    // Phase 3 MilestoneRationale 审计：契约存在时检查每个 milestone 是否声明服务
-    // core/baseline/stopping/constraint，且终点服务 stopping。
-    // 主阻断在 persistGeneratedPath 落库前（缺 rationale 直接抛，路径标 failed）；
-    // 这里是**回读校验**：正常不会触发，触发即说明持久化边界回归，必须 fail closed，
-    // 不能把一条不可追溯的路径以 active 形态交出去。
+    // 2026-12-27：MilestoneRationale 回读审计改为非阻断观测（与 path-planning 输出校验、
+    // persistGeneratedPath 落库前观测同口径）。缺 rationale 只记 warn + 遥测，不再抛
+    // CLARIFICATION_REQUIRED，也不把路径标 failed；语义评审交给 path-reviewer。
     if (input.clarification && isClarificationEnforceEnabled()) {
       const milestones = resolveMilestonesForRationaleAudit(result);
       // 拓扑策略：没有单一收口作品的拓扑（教材/多单元）豁免 stopping 硬要求。
@@ -506,7 +487,7 @@ class PathCoordinator {
         requireStopping: resolvePathTopologyPolicy(topology).requiresStoppingRationale,
       });
       if (!audit.ok) {
-        logger.error('[path-coordinator] MilestoneRationale 回读审计未通过，阻断路径', {
+        logger.warn('[path-coordinator] MilestoneRationale 回读审计未通过（flagged-only，不阻断路径）', {
           userId: input.userId,
           sourceConversationId: input.sourceConversationId || null,
           reasons: audit.reasons,
@@ -514,26 +495,14 @@ class PathCoordinator {
           invalidServes: audit.invalidServes,
           stoppingCovered: audit.stoppingCovered,
         });
-        const pathId = (result as { id?: string })?.id
-          ?? (result as { path?: { id?: string } })?.path?.id;
-        if (pathId) {
-          try {
-            await prisma.learning_paths.updateMany({
-              where: { id: pathId },
-              data: { status: 'failed' },
-            });
-          } catch (error) {
-            logger.error('[path-coordinator] 阻断路径时标记 failed 失败', {
-              pathId,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
-        throw new ClarificationRequiredError([{
-          field: 'milestone.rationale',
-          severity: 'blocking',
-          reason: `里程碑 rationale 未通过审计：${audit.reasons.join('；')}`,
-        }]);
+        recordDegradation({
+          source: 'coordinators/path-coordinator',
+          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+          severity: 'P3_NOTICE',
+          impactedDimensions: ['path.milestoneRationale'],
+          mitigationApplied: 'flagged-only',
+          rootCauseMessage: `CLARIFICATION_RATIONALE_NOT_SATISFIED: ${audit.reasons.join('；')}`.slice(0, 300),
+        });
       }
     }
 

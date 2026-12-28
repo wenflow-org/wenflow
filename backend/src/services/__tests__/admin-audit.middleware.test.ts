@@ -116,6 +116,65 @@ describe('adminAuditMiddleware', () => {
     expect(data.traceId).toBe('trace-123');
   });
 
+  it('专题包导入只记结构化摘要，不深拷贝/序列化资料正文', () => {
+    const req = createRequest({
+      method: 'POST',
+      baseUrl: '/api/admin/topic-packs',
+      path: '/import',
+      originalUrl: '/api/admin/topic-packs/import',
+      headers: { 'user-agent': 'jest-agent', 'content-length': String(50 * 1024 * 1024) },
+      body: {
+        format: 'topic-pack',
+        version: 1,
+        pack: { slug: 'ops-pack', title: '运营资料大包' },
+        materials: [
+          { displayName: 'm1', checksum: 'sha256:aaa', markdown: 'A'.repeat(1024) },
+          { displayName: 'm2', checksum: 'sha256:bbb', markdown: 'B'.repeat(512) },
+        ],
+      },
+    });
+    const res = createResponse();
+    adminAuditMiddleware(req, res, jest.fn());
+    res.emit('finish');
+
+    const data = create.mock.calls[0][0].data;
+    expect(data.action).toBe('topic-pack-import');
+    expect(data.requestJson).not.toContain('AAAA');
+    expect(JSON.parse(data.requestJson)).toEqual(expect.objectContaining({
+      summary: 'topic-pack-import',
+      title: '运营资料大包',
+      slug: 'ops-pack',
+      materialCount: 2,
+      totalBytes: 1536,
+      checksums: ['sha256:aaa', 'sha256:bbb'],
+      checksumCount: 2,
+    }));
+  });
+
+  it('普通大请求体（content-length 超阈值）只记字节数/顶层键摘要，不序列化正文值', () => {
+    const secret = 'SECRET_BODY_'.repeat(500);
+    const req = createRequest({
+      method: 'POST',
+      baseUrl: '/api/admin/users',
+      path: '/',
+      originalUrl: '/api/admin/users/',
+      headers: { 'user-agent': 'jest-agent', 'content-length': String(1024 * 1024) },
+      body: { description: secret, name: 'alice' },
+    });
+    const res = createResponse();
+    adminAuditMiddleware(req, res, jest.fn());
+    res.emit('finish');
+
+    const data = create.mock.calls[0][0].data;
+    expect(data.requestJson).not.toContain('SECRET_BODY_');
+    expect(JSON.parse(data.requestJson)).toEqual({
+      summary: 'large-request-body',
+      truncated: true,
+      bytes: 1024 * 1024,
+      keys: ['description', 'name'],
+    });
+  });
+
   it('query 的 token/key/secret 参数与 body 密码字段脱敏', () => {
     const req = createRequest({
       method: 'POST',

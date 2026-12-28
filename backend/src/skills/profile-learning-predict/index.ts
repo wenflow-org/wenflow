@@ -8,7 +8,7 @@
 import { SkillDefinition, SkillExecutionResult } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
-import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
+import { fenceUntrustedValue } from '../../core/input-fence';
 
 // File-as-Truth：从编译产物加载 systemPrompt，避免代码内嵌第二份 prompt 导致双源漂移
 const LEARNING_PREDICTOR_PROMPT = loadPromptFile('skill:profile-learning-predict')?.systemPrompt || '';

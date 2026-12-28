@@ -1,10 +1,7 @@
-import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { conceptRegistryService } from './concept-registry.service';
-import { conceptGraphService } from './concept-graph.service';
 // 注册表口径的归一化（比本文件的本地 normalizeConceptKey 更强：还去引号/冒号从句/尾部标点）。
-// 查别名表必须用它，否则会 miss——本文件那个本地版只做 trim+空白压缩。
-import { isKtGhostTrace } from '../memory/kt-ghost';
+// 查别名表必须用它，否则会 miss——helpers 里的本地版只做 trim+空白压缩。
 import { resolveMasteryScore } from './concept-mastery';
 import { normalizeConceptKey as normalizeConceptKeyCanonical } from '../memory/concept-key';
 import type {
@@ -26,21 +23,13 @@ import {
   RECURRING_CONFUSION_MIN_COUNT,
   SEVERE_STRUGGLING_MASTERY_THRESHOLD,
   PREREQUISITE_GAP_MASTERY_THRESHOLD,
-  FRAGILE_MIN_EXTRACTIONS,
-  FRAGILE_STALE_DAYS,
-  CONSUMED_EVIDENCE_TYPES,
-  parseJsonSafe,
   clamp,
   isRealConceptKey,
   normalizeConceptKey,
   buildUpstreamPrerequisiteGaps,
   parseLearningObjectives,
   dedupe,
-  conceptIdentityKey,
   groupItemsByConceptIdentity,
-  signalFromProgress,
-  signalFromKnowledgeState,
-  resolveEvaluationSignal,
 } from './learner-knowledge-memory.helpers';
 export * from './learner-knowledge-memory.helpers';
 

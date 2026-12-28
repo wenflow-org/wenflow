@@ -11,8 +11,9 @@
  * n=6 时 SE≈0.16、n=20 时 SE≈0.08 —— 带（0.10 宽）在样本很少时比噪声还窄，
  * 此时动作就是放大噪声。故：样本不足一律"hold"（不动）；带内也 hold（死区，避免极限环）。
  *
- * **边界**：只用 `judgedBy='code'` 的观测（简答要点判定对措辞敏感、会系统性低估，故不计入带；
- * 它仍照记证据，供人工复核与效度检验）。
+ * **边界**：只用 `judgedBy='code'` 的观测。简答自 2026-12-07 起改走 `model-rubric` 语义复核
+ * （`judgedBy='model-rubric'`，置信度 0.85），不是代码可复算的独立裁决；它仍照记证据，
+ * 供人工复核与效度检验，但不进入成功率带。
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
@@ -64,7 +65,8 @@ type CheckpointResultPayload = { judgedBy?: unknown; passed?: unknown; type?: un
 
 /**
  * 读取该学习者（可限路径）**代码裁决**的检查点成功率。
- * 只认 `judgedBy='code'`：无答案键的检查点记为 `model-reference`，是模型自评，不进带。
+ * 只认 `judgedBy='code'`：简答走 `model-rubric`（非代码可复算），无答案键的检查点记为
+ * `model-reference`（模型自评），二者都不进带。
  */
 export async function loadCodeJudgedSuccess(
   userId: string,
@@ -93,8 +95,8 @@ export async function loadCodeJudgedSuccess(
         continue;
       }
       if (parsed?.judgedBy !== 'code') continue; // 模型派生判定不进带（避免自证回路）
-      // 简答按"关键词是否出现"保守判定，对措辞敏感、**系统性低估**，会拖低成功率带触发误降档
-      // （18 号报告 N6）。结论与注释一致：只让选择题等可按集合精确判定的进带。
+      // 简答已停用关键词字面判定，改由 model-rubric 语义复核；它仍不是代码可复算的独立裁决，
+      // 且带口径只认 judgedBy='code'。结论：只让选择题等可按集合精确判定的进带。
       if (parsed?.type === 'short_answer') continue;
       codeSample += 1;
       if (parsed.passed === true) codePassed += 1;

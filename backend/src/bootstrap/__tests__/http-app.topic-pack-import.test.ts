@@ -1,7 +1,7 @@
 /**
  * 专题包导入体上限集成测试（post-merge）：
- * 全局 express.json 2mb 会跳过 /api/admin/topic-packs/import；admin 路由在鉴权链后按 20mb 再解析。
- * 这里用真实 express + 临时端口验证：>2MB 的合法 bundle 能通过，>20MB 返回 JSON 413。
+ * 全局 express.json 2mb 会跳过 /api/admin/topic-packs/import；admin 路由在鉴权链后按 TOPIC_PACK_IMPORT_BODY_LIMIT（当前 50mb）再解析。
+ * 这里用真实 express + 临时端口验证：>2MB 的合法 bundle 能通过，超过路由上限返回 JSON 413。
  */
 import express from 'express';
 import { AddressInfo } from 'net';
@@ -41,7 +41,7 @@ async function postJson(app: ReturnType<typeof createHttpApp>, payload: string):
   }
 }
 
-describe('专题包导入 JSON 体上限（全局 2mb 跳过、路由 20mb 单独解析）', () => {
+describe('专题包导入 JSON 体上限（全局 2mb 跳过、路由按 TOPIC_PACK_IMPORT_BODY_LIMIT 单独解析）', () => {
   it('>2MB 的合法导入 bundle 能到达路由（不再被全局 2mb 解析器 413）', async () => {
     const pad = 'x'.repeat(2.5 * 1024 * 1024);
     const payload = JSON.stringify({ format: 'topic-pack', pad });
@@ -51,8 +51,10 @@ describe('专题包导入 JSON 体上限（全局 2mb 跳过、路由 20mb 单�
     expect(body).toEqual({ success: true, data: { format: 'topic-pack', padLength: pad.length } });
   });
 
-  it('>20MB 的 bundle 返回统一 JSON 信封 413（不是 HTML/挂起）', async () => {
-    const pad = 'x'.repeat(20 * 1024 * 1024 + 1024);
+  it('超过路由体上限的 bundle 返回统一 JSON 信封 413（不是 HTML/挂起）', async () => {
+    const limitMb = Number.parseInt(TOPIC_PACK_IMPORT_BODY_LIMIT, 10);
+    expect(limitMb).toBeGreaterThan(2);
+    const pad = 'x'.repeat(limitMb * 1024 * 1024 + 1024);
     const payload = JSON.stringify({ format: 'topic-pack', pad });
     const { status, body } = await postJson(buildApp(), payload);
     expect(status).toBe(413);

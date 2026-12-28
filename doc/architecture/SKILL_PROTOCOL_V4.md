@@ -17,7 +17,7 @@
 ### 1.2 范围
 
 - 本协议约束 **`prompts/core/` 下的全部 core skill**（分类清单见附录 A）。**以 `prompts/core/` 实际文件数为准。**
-- code-only skill（acceptance-evidence-evaluator、goal-understanding-composer、teaching-strategy-selector）豁免，不进入核心文件体系（handler-only 确定性组件，无 LLM prompt）。
+- code-only skill（handler-only 确定性组件，无 LLM prompt）豁免，不进入核心文件体系。`acceptance-evidence-evaluator`、`goal-understanding-composer`、`teaching-strategy-selector` 已整体退役，不再属于现行 code-only 清单（见附录 A）。
 - 无生产调用点的注册 skill 维持现状，接入生产时必须先满足本协议（已退役的 skill 登记在 `backend/src/skills/retired-skills.ts`，见附录 A）。
 
 ## 2. 核心文件（core.yaml）
@@ -58,7 +58,7 @@ outputMedia: enum            # 可选，json（默认）| markdown | text；决�
 deltaOutput: boolean         # 可选，默认 false；试验性条款，见 §5.4（仅 outputMedia=json 时生效）
 ```
 
-> **`params.maxTokens` 的运行时口径**（详规见 [MODEL_GATEWAY_DESIGN.md](MODEL_GATEWAY_DESIGN.md) §4.3）：采用**声明优先**。`services/resolve-llm-call-params.ts` 以 `prompts/core/*.yaml` 中的声明值为权威意图（当前所有 core 统一声明 `64000`，由 `pipeline-coherence` 测试锁定），仅在超过目标模型硬上限时向下 clamp（不自动抬到模型硬上限）；代码侧输出下限地板为 `MIN_OUTPUT_TOKENS = 256`。运行时可通过 `skill_model_configs.paramOverrides` 显式覆盖。
+> **`params.maxTokens` 的运行时口径**（详规见 [MODEL_GATEWAY_DESIGN.md](MODEL_GATEWAY_DESIGN.md) §4.3）：采用**声明优先**。`services/agents/resolve-llm-call-params.ts` 以 `prompts/core/*.yaml` 中的声明值为权威意图（当前所有 core 统一声明 `64000`，由 `pipeline-coherence` 测试锁定），仅在超过目标模型硬上限时向下 clamp（不自动抬到模型硬上限）；代码侧输出下限地板为 `MIN_OUTPUT_TOKENS = 256`。运行时可通过 `skill_model_configs.paramOverrides` 显式覆盖。
 
 ### 2.3 字段类型受控词表
 
@@ -78,7 +78,7 @@ deltaOutput: boolean         # 可选，默认 false；试验性条款，见 §5
 
 #### 2.4.5 条件条款与前缀缓存分层（`when` / `scope`）
 
-对于多轮循环调用且含大量稀疏条件分支的 Skill（目前为 `teaching-turn` 与 `path-task-design`），`rules` / `constraints` 支持结构化对象 `{ when, scope?, text }`（同时兼容旧版行内 `〔when:...〕` 字符串）：
+对于多轮循环调用且含大量稀疏条件分支的 Skill（目前为 `teaching-turn`、`teaching-opening` 与 `path-task-design`），`rules` / `constraints` 支持结构化对象 `{ when, scope?, text }`（同时兼容旧版行内 `〔when:...〕` 字符串）：
 
 ```yaml
 rules:
@@ -91,7 +91,7 @@ rules:
   1. 无 `when` 的常驻条款 → 留在 `system` 稳定前缀（跨会话/跨轮命中缓存）；
   2. `scope: session | path` → 条件成立时冻结在 `system` 尾部（整节课或整条路径 M1→M8 复用缓存）；
   3. `scope: turn` → 条件成立时注入每轮变化的 `user` 载荷尾部 `conditionalRules`（不破坏前置缓存）。
-- **静态契约门禁**：`prompts:check-handoff:strict`（已纳入 `npm run check:contracts`）静态校验所有 `when` 表达式的语法合法性，并校验其中引用的每个根路径均已在 `inputs` 声明或 `RULE_KEY_SOURCES` 登记，防止字段改名导致条款静默失效。
+- **静态契约门禁**：`prompts:check-handoff:strict`（已纳入 `npm run audit:prompts`，即 backend 的 `prompts:audit:advisory`；不在 `check:contracts`）静态校验所有 `when` 表达式的语法合法性，并校验其中引用的每个根路径均已在 `inputs` 声明或 `RULE_KEY_SOURCES` 登记，防止字段改名导致条款静默失效。
 - **适用门槛**：仅建议在「单次任务连续多轮复用前缀 + ≥30% 规则仅稀疏触发」的大型 Skill 上接入；其余中小型 Skill 保持普通字符串规则即可。
 
 ### 2.5 输入契约声明（inputs）
@@ -107,7 +107,7 @@ rules:
 - **编译**：确定性编译器把声明渲染进产物「使用通道」块的「输入契约声明」小节（含 name/type/desc 与来源标注；无声明则不渲染）。
 - **对账（advisory→strict）**：保存/编译预览/发布时按 kind 分叉核对——`skill:` 与字段路由表（`agent_field_routings`）核对（上游路由行 fieldId 前缀匹配且 handoff 包含本 skill）；`sandbox:` 与沙盘路径注册表核对（`sandbox-path-unregistered`）；`user:` 直接通过。`prompts:check-handoff --strict` 提供 fail-fast 模式。
 - **血缘**：`/core/:skillId/lineage` 返回静态注册表 ∪ 全仓 inputs 声明推导；血缘只推导 `skill:` 引用（sandbox/user 不参与 skill 血缘）。
-- **沙盘说明书**：`prompts/agent-snapshots.md`（`npm run prompts:snapshots` 生成，纳入版本控制，CI 校验漂移）——写 Prompt 的人据此查阅各 Agent 的输入通道与合法沙盘键。
+- **沙盘说明书**：`prompts/agent-snapshots.md`（`npm --prefix backend run prompts:snapshots` 生成，纳入版本控制，CI 校验漂移）——写 Prompt 的人据此查阅各 Agent 的输入通道与合法沙盘键。
 - **边界**：声明目前是文档化与对账用途，不改变运行时装配（orchestrator 仍按代码装配输入）。
 
 **配置式值流转（现行）**：运行时装配按声明装配——
@@ -195,7 +195,7 @@ prompts/orchestration/<stage>.yaml
 ```
 
 - **单源化**：编排文件是字段路由唯一声明源；字段定义只走编排文件。
-- **变更流程**：改字段/路由 = 改编排文件 + 跑 bootstrap（`npm run prompts:bootstrap`，或等启动灌入）；路由行的行级编辑也回写编排文件，走同一链路。
+- **变更流程**：改字段/路由 = 改编排文件 + 跑 bootstrap（`npm --prefix backend run prompts:bootstrap`，或等启动灌入）；路由行的行级编辑也回写编排文件，走同一链路。
 
 ## 3. 输入材料池（channels）
 
@@ -291,7 +291,7 @@ executeSkill(definition, {
 })
 ```
 
-所有 skill 调用收敛到 `executeSkill` 入口，禁止绕过（仅离线探针脚本 `backend/src/scripts/probe-guidance-e2e.ts` 直调 handler）。
+所有 LLM skill 调用原则上走 `executeSkill` 统一入口；但存在 handler-only 直调型例外（直接 `callPrompt`，不进 `skillHandlers` / v4-aux 派发表）：`semantic-freeze-judge`、`final-alignment-reviewer`、`emergent-kc-extract`、`emergent-kc-feed-gate`，见 §5.6 与附录 A。
 
 ### 5.3 标准输出包裹（SkillResult）
 
@@ -322,9 +322,9 @@ type SkillResult = {
 - 非 turn 字段（全量写模式）：按 `?` 标记校验必出性。
 - 非 turn 字段（Delta 模式）：缺席合法，不驱动重试；类型错误仍失败。
 
-**字段声明契约校验默认全量启用**（`services/skill-output-validator.ts`，经 callPrompt 在 skill 领域校验后追加）：
+**字段声明契约校验默认全量启用**（`services/skill-registry/skill-output-validator.ts`，经 callPrompt 在 skill 领域校验后追加）：
 - 规则：按核心文件 fields 声明校验——必填缺失（`missing-required`）/类型不匹配（`type-mismatch`，受控词表）/enum 越界（`enum-out-of-range`）；`?` 可缺省；delta 模式仅验类型（缺席合法）。
-- 排除名单（以 `services/skill-output-validator.ts` 实际名单为准）：非 JSON 输出（skill-author）、平台守门（semantic-freeze-judge）、模拟器家族（virtual-learner-*，旁路特殊）、仅 manifest 残留的退役项。
+- 排除名单（以 `services/skill-registry/skill-output-validator.ts` 的 `FIELD_VALIDATION_EXCLUDED_SKILLS` 为准）：平台守门 `semantic-freeze-judge`；模拟器家族 `simulation-goal-dialogue` / `simulation-learn-turn` / `simulation-path-evaluate` / `simulation-persona-designer` / `simulation-referee` / `simulation-actor-audit` / `simulation-scenario-designer`（旁路特殊）。
 - fields 声明即运行时校验契约：新增字段须标 `?` 或保证模型必出，否则会驱动重试（编辑分级 §7.1 的"新增字段受限级"同步生效）。
 
 ### 5.6 辅助 Skill（v4-aux-skills）调用约定与失败策略执行语义
@@ -341,7 +341,7 @@ type SkillResult = {
    - `fallback`（历史兼容）：core 不再声明该值；存量数据带该值时 runAux 防御性按 `propagate` 处理并 warn，不产出降级产物。
    - `retry`：由 callPrompt 的 retryStrategy 与逻辑重试预算承载，handler 不重复实现。
 4. **failurePolicy 双词表映射**（唯一合法映射）：core 词表 → manifest 词表为 `propagate → blocking`、`fallback → deterministic`、`retry → retry`；两边一一对应，lint/parity 检查已硬约束。新文件不得创造第四种取值。
-5. **平台层例外**：`semantic-freeze-judge` 是发布流水线的 Gate #3，由 `services/prompt-lab/semantic-freeze-judge.ts` 直调 `callPrompt`，不注册进 `skillHandlers`；这是唯一合法的业务外直调例外，新增例外须先修改本节。
+5. **平台层例外**：`semantic-freeze-judge` 是发布流水线的 Gate #3，由 `services/prompt-lab/semantic-freeze-judge.ts` 直调 `callPrompt`，不注册进 `skillHandlers`；此外 handler-only 直调型 `final-alignment-reviewer`、`emergent-kc-extract`、`emergent-kc-feed-gate` 也由服务层直接 `callPrompt`（不进 `skillHandlers` / v4-aux 派发表）。新增直调例外须先修改本节。
 
 ## 6. 版本、发布与漂移检测
 
@@ -401,14 +401,13 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 - extractor：simulation-actor-audit、simulation-path-evaluate、simulation-referee
 - distiller：profile-lesson-enrich、teaching-wrapup、profile-learning-predict（预测校准闭环：`learning_metrics` 预测 vs 实际，`prediction_records` 表）
 - copywriter：profile-adaptive-copy、teaching-peer-reinforcement
-- 规划与资料：path-reviewer、path-kc-mapping、path-material-brief、path-material-collect
+- 规划与资料：path-reviewer、path-kc-mapping（handler-only 的 path-material-* 见下）
 - 仿真内部：simulation-epistemic-grounding、simulation-memory-curate（虚拟学习者记忆策展）
 
 **辅助（aux，`v4-aux-skills`）**
 
 - generator：teaching-opening、teaching-exit-ticket、teaching-retention-probe
-- extractor：skill-compiler、profile-state-review
-- copywriter：skill-author
+- extractor：profile-state-review
 - distiller：profile-concept-consolidate、profile-concept-load、teaching-replan-attribution
 
 **handler-only（确定性组件 / 外挂能力 / 混合形态，不进字段路由）**
@@ -416,19 +415,19 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 - 画像聚合（`registrationPoint: agents`，`noPromptFile: true`）：profile-learner-model（聚合学习者画像、状态与知识记忆，拉取式 API）
 - 外部工具与决策能力（`noPromptFile: true`）：mcp-tool、web-search、web-fetch、decision-gate
 - 课堂旁路与板书（`noPromptFile: false`，含独立 LLM 提示词）：teaching-classroom-judge（`prompts/core/teaching-classroom-judge.yaml`）、teaching-observer（`prompts/core/teaching-observer.yaml`，回合后异步旁路观测）、teaching-board-design（`registrationPoint: none`，`promptArtifact: prompts/skill.teaching-board-design.md`，无 core yaml 源）
+- 资料能力（handler-only 混合形态，含 core prompt 资产 `prompts/core/path-material-collect.yaml` / `path-material-brief.yaml`）：path-material-collect、path-material-brief
 
 **平台直调（`registrationPoint: platform-direct`，service 直调、不进业务编排链）**
 
 - semantic-freeze-judge：发布流水线守门（extractor，`thinkingMode: disabled`；调用方式见 §5.6 平台层例外）。
-- skill-author / skill-compiler：Prompt-AI 预留能力（起草 system prompt、单轮验收必填字段）。底层能力保留，管理端入口未挂载。
 
 **code-only（无 LLM prompt 的确定性组件）**
 
-acceptance-evidence-evaluator、goal-understanding-composer、teaching-strategy-selector：已注销 skill 身份，仅保留纯函数模块（`backend/src/skills/retired-skills.ts` 的 `RESIDUE_ONLY_SKILLS`）。
+acceptance-evidence-evaluator、goal-understanding-composer、teaching-strategy-selector：均已整体注销并清理独立目录与 Definition 导出，仅在 `backend/src/skills/retired-skills.ts` 的 `RESIDUE_ONLY_SKILLS` 保留历史 DB 残留清理名单；确定性纯函数已迁入消费方（`goal-conversation/understanding.ts`、`teaching-turn/teaching-strategy.ts`），仓库不存在 `acceptance-evidence-*` 模块。
 
 **退役机制**
 
-退役名单的单源是 `backend/src/skills/retired-skills.ts`：`PURGED_SKILLS`（启动即清理存量数据）、`ALL_RETIRED_SKILLS`（在其上追加仅做残留清理的项）、`RESIDUE_ONLY_SKILLS`（从未注册、仅 manifest 残留）。`retired:check` 门禁（`backend/src/scripts/check-retired-skill-lists.ts`，已挂入 `prompts:check:all`）守卫「`PURGED ⊆ ALL`、名单 ∩ 注册集 = ∅、无 core/manifest 残留」三项不变量。
+退役名单的单源是 `backend/src/skills/retired-skills.ts`：`PURGED_SKILLS`（启动即清理存量数据）、`ALL_RETIRED_SKILLS`（在其上追加仅做残留清理的项）、`RESIDUE_ONLY_SKILLS`（仅残留清理、不参与启动 purge）。`retired:check` 门禁（`backend/src/scripts/check-retired-skill-lists.ts`，已挂入 `prompts:check:all`）守卫「`PURGED ⊆ ALL`、名单 ∩ 注册集 = ∅、无 core/manifest 残留」三项不变量。`skill-author` / `skill-compiler` 于 2026-11-22 整体退役，登记在 `RESIDUE_ONLY_SKILLS`（`backend/src/skills/retired-skills.ts`）。
 
 参照样例：`prompts/core/goal-conversation.yaml`。
 

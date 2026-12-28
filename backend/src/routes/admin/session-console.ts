@@ -6,7 +6,6 @@
 import { Router, type Request } from 'express';
 import {
   findLearningPathById,
-  findMilestonesByPathId,
   findLatestGoalConversationByPathId,
   findSessionEvidence,
   findSessionLoadMetric,
@@ -20,7 +19,7 @@ import {
 import { logger } from '../../utils/logger';
 import { AppError, NotFoundError, isAppError } from '../../core/app-error';
 import { hydrateTeachingSessionMessages } from '../../services/ai-teaching/teaching-session-message-store';
-import { listMaterials, readMaterial } from '../../services/materials/material-store';
+import { readMaterial } from '../../services/materials/material-store';
 
 const router = Router();
 
@@ -29,7 +28,6 @@ type GoalConversationWithUser = NonNullable<Awaited<ReturnType<typeof findGoalCo
 
 import {
   teachingSessionHistoryOf,
-  type TeachingSessionHistoryRow,
 } from '../../services/admin/session-console.history';
 export { teachingSessionHistoryOf, advisoryStatusOf, type TeachingSessionHistoryRow } from '../../services/admin/session-console.history';
 
@@ -37,8 +35,6 @@ export { teachingSessionHistoryOf, advisoryStatusOf, type TeachingSessionHistory
 import {
   TERMINAL_TEACHING_STATUSES,
   parseJsonSafe,
-  ConsoleMessage,
-  normalizeRole,
   teachingMessages,
   goalMessages,
   goalStageReady,
@@ -47,17 +43,12 @@ import {
   goalLearnerProfileView,
   goalProposalView,
   knowledgePointStates,
-  evaluationView,
-  controlStateView,
-  shadowEvaluationView,
   wrapupView,
   checkpointHistoryView,
   extensionRuntimeView,
   lessonPhaseView,
-  buildMilestonesView,
   resolvePathView,
   buildEvaluationSummary,
-  TimelineEntry,
   buildTimeline,
   materialSummaries,
   referencedMaterialKeys,

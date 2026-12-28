@@ -23,7 +23,7 @@ const SCHEDULERS = 'bootstrap/schedulers.ts';
 /** 真实执行顺序（agentId ↔ 消费者里的调用点），顺序即 learner-event-consumer.ts 的语句顺序 */
 const REAL_CHAIN: Array<{ agentId: string; call: string }> = [
   { agentId: 'LearnerEvidenceProjector', call: 'await learnerEvidenceProjector.handle(event)' },
-  { agentId: 'LearnerProfileService', call: 'learnerProfileService.clear(event.userId)' },
+  { agentId: 'LearnerProfileService', call: 'learnerProfileService.clear(event.userId!)' },
   { agentId: 'LearnerSnapshotRefreshService', call: 'await learnerSnapshotRefreshService.refresh({' },
   { agentId: 'skill:profile-lesson-enrich', call: 'await enqueueLessonEnrichmentEvent(event)' },
 ];

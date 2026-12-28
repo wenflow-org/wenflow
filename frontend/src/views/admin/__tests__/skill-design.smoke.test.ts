@@ -239,7 +239,7 @@ function tabButtons(wrapper: ReturnType<typeof mount>) {
   return wrapper.findAll('button.mk-subtab');
 }
 
-/** 协议页签 2026-12-01 起是只读 Inspector：不再有「编辑」档 / 保存 / 发布。 */
+/** 指令与字段页签 2026-12-01 起是只读 Inspector：不再有「编辑」档 / 保存 / 发布。 */
 
 describe('Skill 详情页·设计能力平铺冒烟', () => {
   beforeEach(() => {

@@ -1,11 +1,11 @@
 /**
- * 健康中心（基准体系版，DRIFT_BASELINE_SURVEY.md §4/§5）
+ * 健康中心（基准体系版）
  *
  * GET  /api/admin/health-center         统一状态清单（三分语义 + 基准元数据；60s 缓存；?refresh=1 强制重算）
  * GET  /api/admin/health-center/summary 巡检聚合（G1：健康 14 项 + 2 项运行时观测 + 漂移摘要 + 对账摘要 + 完成度分布 + 全局统计；60s 缓存）
  * POST /api/admin/health-center/fix     一键修复（body: { id }；仅 semantics='baseline-drift' 且 action='fixable'）
  *
- * 实现全部在 services/health-center.service.ts 与 services/health-center-summary.service.ts
+ * 实现全部在 services/platform/health-center.service.ts 与 services/platform/health-center-summary.service.ts
  * （复用既有纯函数，禁止复制逻辑；两聚合端点共用同一单次扫描层）。
  */
 

@@ -25,7 +25,7 @@
  */
 
 /** 学习效果封条边界（epoch ms）。startTime < 此值 ⇒ measurement_sealed = true。
- *  2026-10-08 纪元重置（doc/local/DATA-EPOCH-RESET-2026-10-08.md）：epoch-1 学习数据
+ *  2026-10-08 纪元重置：epoch-1 学习数据
  *  已全量归档（backend/prisma/archive/dev.db-epoch1-final-20261008.db）并从活库清空。
  *  边界更新为纪元 2 起点（=2026-10-08T18:40:00+08），此后新产生的数据不再封条。 */
 export const MEASUREMENT_FIX_BOUNDARY_MS = 1791456000000; // 2026-10-08T18:40:00+08:00（纪元 2 起点）

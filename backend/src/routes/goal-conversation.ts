@@ -23,7 +23,6 @@ import type {
   SseRestartEventPayload,
   SseErrorEventPayload,
   SseDoneEventPayload,
-  SseFinalEventPayload,
   GoalConversationEnvelope,
 } from '@wenflow/contracts';
 
@@ -163,7 +162,7 @@ const startSseHeartbeat = (res: Response) => {
 };
 
 /**
- * 回合级硬上限（默认 180s，可用 GOAL_TURN_TIMEOUT_MS 覆盖，10s~600s 夹取）：
+ * 回合级硬上限（默认 180s；GOAL_TURN_TIMEOUT_MS >= 10s 时生效，超过 600s 截到 600s；低于 10s 或非法值回落 180s）：
  * 心跳只证明连接活着，不证明业务回合有进展；没有这道闸时模型/编排挂住会让 SSE 靠心跳
  * 永挂到客户端 10 分钟总闸（用户体感「卡在正在组织回复…」）。到点必须下发终态 error
  * 并结束响应，同时中止本回合的模型调用（幂等缓存随失败驱逐，重试是干净的新回合）。
@@ -596,7 +595,7 @@ router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserL
     }
 
     // 用户侧「再补充点信息」= 一次**普通回合**：只更新方案（understanding / confirmedProposal）、
-    // 停在 proposing，等用户显式确认后才生成路径（README:113）。**本入口不再同步生成路径**。
+    // 停在 proposing，等用户显式确认后才生成路径（见 README.md 的「先问清问题，再生成路径」与「目标澄清」说明）。**本入口不再同步生成路径**。
     // 说明（审计 §1.1）：`regeneratePath` 有两个消费方——真实用户（本入口）与虚拟学习者的
     // path-review→replan（`simulation.coordinator` 直调 service）。同步生成是**虚拟侧**所需
     // （它紧接着要读 learningPath.id），因此按**入口分流**：本入口走 step()，虚拟侧保持直调不变。

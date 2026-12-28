@@ -10,6 +10,7 @@ import {
   countTaskProgress,
   findTaskInPath,
   resolveStaleTaskRecovery,
+  resolveTaskConceptName,
   findNextPendingMilestone,
   buildProgressAfterTaskCompletion,
   buildDefaultLearnerState,
@@ -158,6 +159,24 @@ describe('resolveStaleTaskRecovery', () => {
       subtasks: m.subtasks.map((t) => ({ ...t, status: 'completed' })),
     }))
     expect(resolveStaleTaskRecovery(allDone, 'st_removed_by_replan')).toEqual({ stale: true, taskId: null })
+  })
+
+  it('第一个待办里程碑仍在等待后台设计时返回无任务，不跳过它去启动后续任务（A3-02）', () => {
+    const pendingDesign = [
+      { title: 'M1', stageNumber: 1, subtasks: [{ id: 't1', status: 'completed' }] },
+      { title: 'M2', stageNumber: 2, subtasks: [] },
+      { title: 'M3', stageNumber: 3, subtasks: [{ id: 't3', status: 'pending' }] },
+    ]
+    expect(resolveStaleTaskRecovery(pendingDesign as never, 'st_removed_by_replan')).toEqual({ stale: true, taskId: null })
+  })
+})
+
+describe('resolveTaskConceptName（任务概念列统一口径）', () => {
+  it('优先 linkedConceptName，其次 coreConcept，最后兼容旧 linkedConcept', () => {
+    expect(resolveTaskConceptName({ linkedConceptName: ' 真实概念 ', coreConcept: '核心概念', linkedConcept: '旧字段' })).toBe('真实概念')
+    expect(resolveTaskConceptName({ linkedConceptName: null, coreConcept: '核心概念', linkedConcept: '旧字段' })).toBe('核心概念')
+    expect(resolveTaskConceptName({ linkedConcept: '旧字段' })).toBe('旧字段')
+    expect(resolveTaskConceptName({ linkedConceptName: '   ', coreConcept: null })).toBeNull()
   })
 })
 

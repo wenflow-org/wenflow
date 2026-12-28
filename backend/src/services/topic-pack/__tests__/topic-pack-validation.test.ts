@@ -237,6 +237,45 @@ describe('startTopicPackValidation 编排', () => {
     const results = JSON.parse(update.data.resultsJson) as Array<{ status: string }>;
     expect(results[0].status).toBe('goal_not_converged');
   });
+
+  it('2026-12-26 修复 G3 假阳性：仅注入 normalizedInput（零 materialRefs）时 referencedMaterials 必为 0，真实引用才计数', async () => {
+    mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
+    mockCoordinator.executeSingleStep.mockResolvedValue({ success: true, goalReady: true, currentStage: 'goal' });
+    mockPrisma.virtual_sessions.findUnique
+      .mockResolvedValueOnce({ goalConversationId: 'gc-1' })
+      .mockResolvedValueOnce({ learningPathId: 'path-1' });
+    // 只有 normalizedInput.resources.materials 注入（adoptedIds），没有一条 materialRefs
+    mockPrisma.learning_paths.findUnique.mockResolvedValue({
+      title: '二次函数', name: null,
+      aiPromptTemplate: JSON.stringify({
+        sceneFraming: {
+          normalizedInput: {
+            resources: {
+              materials: [
+                { pack: { materialId: 'm-1', sections: [{ id: 's-1', title: '一' }] } },
+                { pack: { materialId: 'm-2', sections: [{ id: 's-1', title: '二' }] } },
+              ],
+            },
+          },
+        },
+        materialRefs: { byTask: {} },
+      }),
+      milestones: [{ title: '认识图像', description: '描点', subtasks: [{ title: '画图', description: '' }] }],
+    });
+    mockPrisma.agent_call_logs.findMany.mockResolvedValue([]);
+
+    await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const update = mockPrisma.topic_pack_validation_runs.update.mock.calls.at(-1)?.[0] as {
+      data: { resultsJson: string; summaryJson: string };
+    };
+    const results = JSON.parse(update.data.resultsJson) as Array<{ referencedMaterials: number; materialRefCount: number }>;
+    const summary = JSON.parse(update.data.summaryJson) as { personasWithRefs: number };
+    expect(results[0].referencedMaterials).toBe(0);
+    expect(results[0].materialRefCount).toBe(0);
+    expect(summary.personasWithRefs).toBe(0);
+  });
 });
 
 describe('验课单飞与僵尸运行对账', () => {

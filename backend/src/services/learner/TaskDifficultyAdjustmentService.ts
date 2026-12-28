@@ -164,7 +164,8 @@ export function resolveBaselineLevel(input: {
 
 /**
  * 负荷/压力类理由：**这是"要不要降档"的刹车**——学习者当下确实在吃力。
- * （与台账 `METRIC_BASED_REASONS` 同一集合：这四条都能由指标复算，因而可度量。）
+ * 其中前四条可由指标复算（台账 `METRIC_BASED_REASONS`）；`frustration_streak` 来自
+ * 连续受挫软传感器，不能由指标复算，单独标注为不可度量（见 TaskDifficultyAdjustmentLedger）。
  */
 export const LOAD_BASED_DECREASE_REASONS = [
   'lesson_stress_high',
@@ -308,6 +309,10 @@ export function decideTaskDifficulty(input: TaskDifficultyInput): TaskDifficulty
   if (bandAction === 'upgrade') {
     // 带高于上沿 = 太容易：直接升一档，**不再**要求"无任何理由 + cap=high"同时成立
     // （旧口径正是"只有刹车没有油门"的来源，审计 §4.2(2)）。安全仍由 ceiling 封顶兜底。
+    // A1-03 复核（2026-12-28）：负荷类刹车不会因此失效——`fatigue_high` / 高疲劳在
+    // LearnerSnapshotService 中经 `overloaded` 推出 paceMode=recover，challengeLevelCap
+    // 随之为 low，`ceiling` 会把升档压回上限。因此这里不叠加 `decreaseReasons.length===0`
+    // 判断，避免重新引入"有刹车没油门"的旧缺陷；只在 cap 来源缺失/异常时依赖 ceiling 兜底。
     delta = frustrationActive ? 0 : 1;
   } else if (!bandEvaluated && canIncrease(
     input,

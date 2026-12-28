@@ -154,3 +154,33 @@ describe('simulation-goal-dialogue 失败显式传播', () => {
     expect(result.output).toBeUndefined()
   })
 })
+
+describe('simulation-goal-dialogue KV 稳定前缀拆分', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  it('不同轮次的 visibleContext 下 messages[0] system 内容逐字节一致', async () => {
+    mockCallPrompt.mockResolvedValue({
+      success: true,
+      output: {
+        reply: '明白了',
+        learnerState: { phaseFocus: 'understanding' },
+      },
+      debug: { durationMs: 5 },
+    })
+    await virtualLearnerGoalDialogueSimulator(input)
+    const spec = mockCallPrompt.mock.calls[0][0]
+    const payload1 = JSON.stringify(spec.buildUserPayload(input))
+    const input2: GoalLearnerSimulationInput = {
+      ...input,
+      currentPhase: 'proposal_evaluation',
+      visibleContext: { history: [{ role: 'learner', content: '第二轮新消息' }] },
+    }
+    const payload2 = JSON.stringify(spec.buildUserPayload(input2))
+    const msgs1 = spec.buildMessages({ input, systemPrompt: 'BASE_SYS', userPayload: payload1, retryMessage: null })
+    const msgs2 = spec.buildMessages({ input: input2, systemPrompt: 'BASE_SYS', userPayload: payload2, retryMessage: null })
+    expect(msgs1[0].role).toBe('system')
+    expect(msgs1[0].content).toBe(msgs2[0].content)
+    expect(msgs1[0].content).toContain('稳定角色上下文')
+    expect(msgs1[1].content).not.toBe(msgs2[1].content)
+  })
+})

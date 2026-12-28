@@ -13,11 +13,11 @@ import { buildClarificationShadowObservation } from './goal-clarification-contra
 /** 显式挂载上限：与 path 层 MAX_UPLOAD_MATERIAL_PACKS / GOAL_PATH_MATERIAL_LIMIT 同一数字。 */
 export const GOAL_MATERIAL_ATTACH_LIMIT = 3;
 /**
- * 开放专题包的挂载上限（2026-12-07）：专题包可挂 12 份，与 path 层
- * `MAX_TOPIC_PACK_MATERIALS` / `TOPIC_PATH_MATERIAL_LIMITS.maxMaterials` 同数。
- * 仅当请求携带 topicPackId 时用这个上限；普通会话仍是 3。
+ * 开放专题包的挂载上限（2026-12-26 Topic Pack v2）：
+ * 与 `TOPIC_PACK_MATERIAL_LIMIT`（100）对齐，允许会话完整绑定大型专题池；
+ * 在线送入模型的详细 Brief 与 Path 打包窗口由下游按 L0 地图 + 文档级 RAG 恒定限流。
  */
-export const GOAL_TOPIC_MATERIAL_ATTACH_LIMIT = 12;
+export const GOAL_TOPIC_MATERIAL_ATTACH_LIMIT = 100;
 
 export const GOAL_STAGES = ['understanding', 'proposing', 'ready', 'completed'] as const;
 
@@ -53,7 +53,7 @@ export function mergeTopicScopeIntoCollectedData(
  * 输入不是数组时返回 undefined（调用方未声明）；是数组时恒返回数组（可能为空 = 显式不挂载）。
  *
  * `limit` 缺省为 GOAL_MATERIAL_ATTACH_LIMIT（3）；专题包链路传
- * GOAL_TOPIC_MATERIAL_ATTACH_LIMIT（12）。
+ * GOAL_TOPIC_MATERIAL_ATTACH_LIMIT（100）。
  */
 export function sanitizeMaterialIdsInput(
   raw: unknown,

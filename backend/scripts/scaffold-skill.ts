@@ -15,7 +15,7 @@
  *     [--display-name=中文名] [--description=一句话职责]
  *   kind ∈ mainline | aux | handler-only（mainline 必填 --stage 与 --parent-agent）
  *
- * 生成后（doc/SKILL_DEVELOPMENT_GUIDE.md §4）：
+ * 生成后（doc/guides/SKILL_DEVELOPMENT_GUIDE.md §4）：
  *   1. 按输出的「注册片段」完成三处接线
  *   2. npm run prompts:sync（core.yaml → 内存编译 → DB，2026-12-01 起无 md 产物）
  *   3. 提交 git
@@ -71,7 +71,7 @@ async function main() {
       console.log(s.content.split('\n').map((l) => `  ${l}`).join('\n'));
     }
   }
-  console.log('\n接下来（doc/SKILL_DEVELOPMENT_GUIDE.md §4）：');
+  console.log('\n接下来（doc/guides/SKILL_DEVELOPMENT_GUIDE.md §4）：');
   console.log('  1. 完成上方注册片段的三处接线（manifest / skills/index.ts / coordinator steps）');
   console.log('  2. cd backend && npm run prompts:sync（core.yaml → 内存编译 → DB，无 md 产物）');
   console.log('  3. 提交 git（生成物均为 git 跟踪文件，git 提交即审计记录）');

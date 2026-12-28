@@ -22,12 +22,6 @@ import {
 import { safeJsonParse } from '../../../utils/safe-json';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { resolveSessionBudget } from '../../../modules/virtual-lab/session-budget';
-import { boundSimulationLog } from '../../../services/platform/simulation-log-buffer';
-import {
-  appendSessionLogs,
-  loadSessionLogs,
-  replaceSessionLogs
-} from '../../../services/platform/virtual-session-log-store';
 import { now as clockNow } from '../../../core/clock';
 import type { LeaseClientLike } from '../../../modules/virtual-lab/vlab-types';
 import type {
@@ -61,15 +55,13 @@ import {
 import {
   buildProgressAfterTaskCompletion,
   isRetryableLearnUpstreamError,
-  isAbortLikeLearnError,
   isRequestAborted,
   isTeachingSessionStaleError,
   isTerminalTeachingSessionConflictError,
   attachStaleRetryContext,
-  boundTaskCompletionError,
   parseStageResultsPayload,
   buildGoalVisibleContext,
-  buildLessonOpeningHistory
+  buildLessonOpeningHistory,
 } from './simulation.helpers';
 import {
   detectStaleRunningSession,
@@ -102,7 +94,6 @@ import {
   generateWrapupForSession as learnPhaseGenerateWrapupForSession,
 } from './simulation.learn-phase';
 import { isTeachingTurnHiccupError } from './simulation.learn-phase';
-import { appendStuckAttributionEntry } from './simulation.learn.steps';
 import {
   completeCheckpointedSimulationTask as execPhaseCompleteCheckpointedSimulationTask,
   executeSingleStep as execPhaseExecuteSingleStep,
@@ -356,9 +347,7 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
       // 会话尚不可用或 profile 无预算配置：沿用默认值
     }
     let lastError: unknown;
-    let attempts = 0;
     for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
-      attempts = attempt;
       // 请求级取消（客户端断开 / 上层 abort）：不再发起或重试上游调用，避免白烧预算。
       // 自动驾驶路径的 runWithContext 已剥离 abortSignal，故这里对其无影响。
       if (isRequestAborted()) {
@@ -366,20 +355,20 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
         (err as Error & { code?: string }).code = 'REQUEST_ABORTED';
         throw err;
       }
-      // 总 AI 调用护栏：每次实际执行前检查累计值（含本次），超限即终止
-      if (maxTotalCalls !== null) {
-        const consumed = await this.readAiCallCount(sessionId);
-        if (consumed + 1 > maxTotalCalls) {
-          const err = new Error(`retry_budget_exhausted：本会话累计 AI 调用已达上限（${maxTotalCalls}），已终止。可调高预算后重试续传。`);
-          (err as Error & { code?: string }).code = 'RETRY_BUDGET_EXHAUSTED';
-          throw err;
-        }
-      }
       try {
         await this.assertCurrentSessionLeaseOwned(sessionId);
+        // 总 AI 调用护栏：**每次尝试前原子预占**（含失败的重试与最终成功那次）。
+        // 旧实现只在成功/重试耗尽后按 attempts 记账，失败尝试期间检查始终看到旧值，
+        // 因而 costCeiling=1 时「先失败再成功」仍会发起 2 次调用（A3-04）。
+        if (maxTotalCalls !== null) {
+          const reserved = await this.reserveAiCall(sessionId, maxTotalCalls);
+          if (!reserved) {
+            const err = new Error(`retry_budget_exhausted：本会话累计 AI 调用已达上限（${maxTotalCalls}），已终止。可调高预算后重试续传。`);
+            (err as Error & { code?: string }).code = 'RETRY_BUDGET_EXHAUSTED';
+            throw err;
+          }
+        }
         const result = await execute();
-        // 成功也计入一次 AI 调用（重试次数 + 最终成功那次）
-        await this.consumeAiCall(sessionId, attempts);
         return result;
       } catch (error: unknown) {
         lastError = error;
@@ -396,46 +385,36 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
         await new Promise(resolve => setTimeout(resolve, LEARN_UPSTREAM_RETRY_DELAY_MS * attempt));
       }
     }
-    // 重试耗尽：也计入消耗（失败的重试调用）
-    if (maxTotalCalls !== null) {
-      await this.consumeAiCall(sessionId, attempts).catch(() => undefined);
-    }
     throw lastError;
   }
 
-  /** 读取该会话累计 AI 调用次数（stageResults.runtimeStats.aiCalls） */
-  private async readAiCallCount(sessionId: string): Promise<number> {
+  /**
+   * 在 costCeiling 内原子预占一次 AI 调用（事务内读-改-写）。
+   * 返回 false 表示已达上限、本次不得发起上游调用；DB 异常时放行（护栏尽力而为）。
+   */
+  private async reserveAiCall(sessionId: string, maxTotalCalls: number): Promise<boolean> {
     try {
-      const session = await this.getVirtualSession(sessionId);
-      const stageResults = parseStageResultsPayload(session.stageResults);
-      return Number((stageResults.runtimeStats as Record<string, unknown> | undefined)?.aiCalls) || 0;
-    } catch {
-      return 0;
-    }
-  }
-
-  /** 原子累计该会话 AI 调用次数（并发安全：事务内读-改-写） */
-  private async consumeAiCall(sessionId: string, count: number): Promise<void> {
-    if (!Number.isFinite(count) || count < 1) return;
-    try {
-      await withTransaction(async (tx) => {
+      return await withTransaction(async (tx) => {
         const session = await tx.virtual_sessions.findUnique({
           where: { id: sessionId },
           select: { stageResults: true }
         });
-        if (!session) return;
+        if (!session) return true;
         const stageResults: StageResults = safeJsonParse<StageResults>(session.stageResults, {});
         const stats = (stageResults.runtimeStats || {}) as Record<string, unknown>;
         const prev = Number(stats.aiCalls) || 0;
-        stageResults.runtimeStats = { ...stats, aiCalls: prev + count };
+        if (prev + 1 > maxTotalCalls) return false;
+        stageResults.runtimeStats = { ...stats, aiCalls: prev + 1 };
         await tx.virtual_sessions.update({
           where: { id: sessionId },
           data: { stageResults: JSON.stringify(stageResults) }
         });
-      });
+        return true;
+      }, { label: 'virtual-lab.retryLearnUpstream.reserveAiCall' });
     } catch (error) {
       // 计数失败不阻断主流程（护栏是尽力而为，宁可少计一次也不让学习卡死）
-      logger.warn('[simulation-coordinator] 累计 AI 调用计数失败', { sessionId, error: String(error) });
+      logger.warn('[simulation-coordinator] 预占 AI 调用计数失败（按放行处理）', { sessionId, error: String(error) });
+      return true;
     }
   }
 
@@ -753,7 +732,13 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
           'use proposal_evaluation to judge proposal fit and task relevance'
         ]
       }
-    }) as (GoalLearnerSimulationOutput & SimulatorSkillOutput) | null | undefined;
+    }, params.userId ? {
+      contextEnvelope: {
+        schemaVersion: 'context-envelope/v1',
+        principal: { userId: params.userId },
+        session: { sessionId: params.userId, conversationId: params.userId },
+      },
+    } : undefined) as (GoalLearnerSimulationOutput & SimulatorSkillOutput) | null | undefined;
 
     const envelopeNextState = output?.runtimeEnvelope?.contextUpdate?.nextState as Record<string, unknown> | null | undefined;
     return {
@@ -960,4 +945,3 @@ const simulationOrchestrator = new SimulationOrchestrator();
 
 export default simulationOrchestrator;
 export { SimulationOrchestrator };
-

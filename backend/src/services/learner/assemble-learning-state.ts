@@ -6,7 +6,6 @@
 import prisma from '../../config/database';
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
 import { learnerSnapshotRefreshService } from './LearnerSnapshotRefreshService';
-import { learnerStateSummaryService } from './LearnerStateSummaryService';
 import { notifyDeadlineBehindOnce } from './deadline-notify.service';
 import stateTrackingService from '../learning/learning-state.service';
 import type {

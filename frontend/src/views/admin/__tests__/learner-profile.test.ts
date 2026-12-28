@@ -153,16 +153,17 @@ describe('normalizeLearnerTab（6 tab → 3 tab 深链重定向）', () => {
 
 describe('memoryReviewUrl（跨组件深链契约，2026-10-12 独立页退役后直发学习者详情「记忆与调度」页签）', () => {
   // 2026-11-09 页签裁并：?tab=memory-ops 作为旧深链别名保留，normalizeLdTab 回落合并后的 memory 页签。
-  it('落学习者详情记忆与调度页签（view=learner + id + tab=memory-ops，旧深链别名）', () => {
-    expect(memoryReviewUrl('u-123')).toBe('/admin/learner-state?view=learner&id=u-123&tab=memory-ops');
+  // 2026-12-28：详情地址改为规范路径 /admin/learner-state/:id，不再输出旧 ?view=&id= query。
+  it('落学习者详情记忆与调度页签（规范路径 + tab=memory-ops，旧深链别名）', () => {
+    expect(memoryReviewUrl('u-123')).toBe('/admin/learner-state/u-123?tab=memory-ops');
   });
 
   it('特殊字符要转义（学习者 id 里出现过冒号/中文）', () => {
-    expect(memoryReviewUrl('a b:c')).toBe('/admin/learner-state?view=learner&id=a%20b%3Ac&tab=memory-ops');
+    expect(memoryReviewUrl('a b:c')).toBe('/admin/learner-state/a%20b%3Ac?tab=memory-ops');
   });
 
   it('空值不抛错（详情页拿不到 id 时按钮不渲染，但函数要稳）', () => {
-    expect(memoryReviewUrl('')).toBe('/admin/learner-state?view=learner&id=&tab=memory-ops');
+    expect(memoryReviewUrl('')).toBe('/admin/learner-state/?tab=memory-ops');
   });
 });
 

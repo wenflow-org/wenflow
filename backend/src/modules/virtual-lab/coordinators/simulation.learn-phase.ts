@@ -1,4 +1,4 @@
-import { stopTaskForUnmetLessonContract, stopTaskForLearnerExit, finalizeLearningStepOutcome, handleTimeboxSkipIfReached } from './simulation.learn-phase.closure';
+import { finalizeLearningStepOutcome, handleTimeboxSkipIfReached } from './simulation.learn-phase.closure';
 import { executeLearningSessionTurn } from './simulation.learn-phase.turn';
 /**
  * 虚拟仿真 Learn 阶段流程（架构审计 §5 行动 #2：simulation.coordinator 按生命周期阶段拆分）
@@ -11,45 +11,30 @@ import { executeLearningSessionTurn } from './simulation.learn-phase.turn';
  * （full-session-honesty 覆写 executeAutoLearning / waitForPathReady 即依赖此约定）。
  * 行为与拆分前 simulation.coordinator 同名方法逐一等价。
  */
-import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../../utils/logger';
 import prisma from '../../../config/database';
-import learningService from '../../../services/learning/learning.service';
-import { assertPathMutationSafe } from '../../../services/learning/path-mutation-safety';
 import aiTeachingOrchestrator from '../../../services/ai-teaching/AITeachingCoordinator';
-import { teachingSessionRepository } from '../../../services/ai-teaching/TeachingSessionRepository';
-import { evaluateLessonContractGate, type LessonContractGate } from '../../../services/ai-teaching/lesson-contract';
-import { sessionFinalizationService } from '../../../services/ai-teaching/SessionFinalizationService';
 import { executeSkill, virtualLearnerLearnTurnSimulatorDefinition, virtualLearnerEpistemicGroundingDefinition } from '../../../skills';
 import type { HeldMisconception } from '../../../skills/simulation-learn-turn';
-import { sessionWrapupAgent, type SessionWrapupInput } from '../../../skills/teaching-wrapup';
 import simulatedDayService from '../services/simulated-day.service';
-import { safeJsonParse } from '../../../utils/safe-json';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
-import { writeProfileConceptsAfterLesson } from '../../../modules/virtual-lab/learner-memory';
 import { detectTeacherOverload } from '../../../modules/virtual-lab/cognitive-load';
-import { buildClassroomArtifactsText } from '../../../modules/virtual-lab/teacher-visible-content';
 import type { SimulationMilestone, SimulatorSkillOutput, StageResults, TeachingState } from '../../../modules/virtual-lab/vlab-types';
-import type { SimulationContext, SimulationLogEntry, ConversationHistoryItem } from './simulation.types';
-import { LEARN_AUTO_TURN_CAP } from './simulation.constants';
+import type { SimulationLogEntry, ConversationHistoryItem } from './simulation.types';
 import {
   buildLearningProgressSnapshot,
-  buildLessonOpeningHistory,
   buildProgressAfterTaskCompletion,
-  countTaskProgress,
   findTaskInPath,
-  getRunnableTasks,
   resolveLearnTurnBudget,
   isAbortLikeLearnError,
   isTransientUpstreamLearnError,
-  isProviderRetryable,
   resolveSimLearnerState,
   getSessionFrictionBudget,
   parseProfileData,
   parseStageResultsPayload,
   parseStoryContextFromStageResults,
-  mergeLearnerState,
   resolveStaleTaskRecovery,
+  resolveTaskConceptName,
   findNextPendingMilestone,
 } from './simulation.helpers';
 import { decideControlledError } from '../../../skills/virtual-learner-shared/schemas';
@@ -58,30 +43,13 @@ import {
   locateLearningTask,
   buildTeachingTurnContext,
   loadTeachTurnKnowledgeAssets,
-  computeClosureDecision,
-  advanceLearnerDoneStreak,
-  shouldBreakClosureLoop,
-  LEARN_CLOSURE_LOOP_BREAK_TURNS,
-  isExtensionActive,
-  shouldCompleteExtension,
-  LEARN_EXTENSION_MAX_TURNS,
-  LEARN_REVIEW_TURN_CAP,
-  appendClosureTrace,
-  evaluateStuckClosure,
-  buildNextLearningState,
-  buildTeacherWhiteboardText,
-  buildTeacherVisibleContent,
   auditGroundingCompliance,
   clampLearnerStateToJudgment,
-  reconcileKnowledgeBoardWithJudgment,
   type JudgeGroundingLike,
   type LearningClosureDecision,
 } from './simulation.learn.steps';
-import { VirtualSessionLeaseBusyError } from './simulation.errors';
-import { acquireSessionLease, releaseSessionLease } from './simulation.lease';
 import {
   buildAssistedMemoryRecall,
-  persistKnowledgeState,
   recordAssistedMemoryRecallOutcomes,
 } from './simulation.memory';
 import { now } from '../../../core/clock';
@@ -263,6 +231,10 @@ export async function executeLearningStep(
     );
     if (stalePointer.stale) {
       if (!stalePointer.taskId) {
+        // 指针失效且当前没有可启动任务：若下一阶段仍在后台设计，必须等待其落地；
+        // 只有确实没有待办里程碑时才允许收尾（A3-02，复用阶段边界恢复口径）。
+        const pendingResume = await resumePendingMilestone(ctx, sessionId, session.learningPathId, milestones, options, logs);
+        if (pendingResume) return pendingResume;
         await ctx.finalizePathCompletion(sessionId, logs);
         return {
           success: true,
@@ -608,8 +580,7 @@ export async function executeLearningStep(
       // 会把别的技能/上节课的卡点硬塞进本轮（外部审计 P1-5）。
       currentTaskConcepts: [
         currentTask.title,
-        currentTask.linkedConcept,
-        currentTask.coreConcept,
+        resolveTaskConceptName(currentTask),
         currentTask.acceptanceCriteria,
         currentMilestone.title,
         // 只用本课看板（learningState 传递），不要用 knowledgeSnapshot：
@@ -689,6 +660,11 @@ export async function executeLearningStep(
         ...(pendingCheckpoint ? { pendingCheckpoint } : {}),
         previousLearnerState: mergedLearnerState,
         ...(controlledError.forced ? { forcedCorrectness: controlledError } : {}),
+      }, {
+        contextEnvelope: {
+          schemaVersion: 'context-envelope/v1',
+          session: { sessionId, conversationId: sessionId },
+        },
       }) as {
         output?: { epistemicGrounding?: JudgeGroundingLike } | null;
         epistemicGrounding?: JudgeGroundingLike;
@@ -709,7 +685,7 @@ export async function executeLearningStep(
       }
       // 工作记忆超载：判决器若仍判对，按代码信号兜底覆写（与 blackbox 同口径）。
       if (overloadSignal.overloaded && epistemicGrounding?.sampledCorrectness !== false) {
-        const overloadConcept = (currentTask as { linkedConcept?: string | null }).linkedConcept
+        const overloadConcept = resolveTaskConceptName(currentTask)
           || currentTask.title
           || null;
         const rawMastery = Number(epistemicGrounding?.masteryProb);
@@ -800,6 +776,11 @@ export async function executeLearningStep(
       turnIndex: runtimeTurns,
       turnBudget: LEARN_LEARNER_SOFT_TURN_BUDGET,
       frictionBudget: getSessionFrictionBudget(session),
+    }, {
+      contextEnvelope: {
+        schemaVersion: 'context-envelope/v1',
+        session: { sessionId, conversationId: sessionId },
+      },
     })) as SimulatorSkillOutput | null | undefined;
 
     const resolvedLearnState = resolveSimLearnerState(virtualReplyOutput);
@@ -981,4 +962,3 @@ export async function executeLearningStep(
     };
   }
 }
-

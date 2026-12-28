@@ -40,8 +40,9 @@ export interface TinyFishFetchConfig {
 }
 
 /**
- * 从环境变量读取配置。
- * FETCH_API_KEY 未配置时回落到 SEARCH_API_KEY —— 同一把 TinyFish key 同时覆盖两个能力。
+ * 读取配置：平台配置优先，环境变量回落。
+ * 端点与密钥可由平台供应商配置覆盖；未配置时 endpoint 用默认上游、密钥回落 FETCH_API_KEY →
+ * SEARCH_API_KEY（同一把 TinyFish key 同时覆盖两个能力）。
  */
 export function readTinyFishFetchConfig(): TinyFishFetchConfig {
   const timeout = Number(process.env.FETCH_TIMEOUT_MS || process.env.SEARCH_TIMEOUT_MS);

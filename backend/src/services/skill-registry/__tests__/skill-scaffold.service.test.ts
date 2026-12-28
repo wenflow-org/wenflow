@@ -1,4 +1,4 @@
-﻿/**
+/**
  * skill scaffold 服务单测
  *
  * 全部在临时目录中执行（deps 注入 temp 路径 + 内存 bookLoader + 假 completionLoader），
@@ -20,11 +20,13 @@ import {
   buildPlaceholderHandlerSource,
   buildSkillEntryYaml,
   appendContractEntry,
+  updateFieldInOrchestration,
   ScaffoldInputError,
   ScaffoldConflictError,
   type ScaffoldRequest,
   type ScaffoldResult,
 } from '../skill-scaffold.service';
+import yaml from 'js-yaml';
 import { validateSkillsContent } from '../skills-file';
 import { parseCoreFile } from '../../prompt-lab/core-file-loader';
 import { parseOrchestrationFile } from '../../field-routing/orchestration-file';
@@ -258,6 +260,85 @@ describe('skill-scaffold：mainline 全量创建', () => {
     );
     expect(handlerOnly).toContain('noPromptFile: true');
     expect(handlerOnly).not.toContain('coreFile:');
+  });
+});
+
+describe('updateFieldInOrchestration：共享 fieldId 路由双键定位与 splice 后重定位', () => {
+  const SHARED_FIELD_ORCH = `stage: simulation
+fields:
+  - fieldId: verdict
+    promptRole: public-reply
+    valueType: string
+    pathInRawOutput: verdict
+    persistKey: verdict
+    structureLocked: true
+    description: 裁决
+  - fieldId: other
+    promptRole: public-reply
+    valueType: string
+    description: 其他字段
+routings:
+  - agentId: skill:simulation-referee
+    fieldId: verdict
+    render: visible
+    handoff: [simulation-agent]
+    internal: false
+    accumulate: false
+    visibilityPreset: summary
+  - agentId: skill:simulation-actor-audit
+    fieldId: verdict
+    render: visible
+    handoff: [simulation-agent]
+    internal: false
+    accumulate: false
+    visibilityPreset: summary
+`;
+
+  function parse(text: string) {
+    return yaml.load(text) as {
+      fields: Array<Record<string, unknown>>;
+      routings: Array<Record<string, unknown>>;
+    };
+  }
+
+  it('共享 fieldId 时只更新 agentId+fieldId 同时命中的路由，不改另一个 agent', () => {
+    const out = updateFieldInOrchestration(
+      SHARED_FIELD_ORCH,
+      { fieldId: 'verdict', description: '更新后的裁决说明' },
+      { agentId: 'skill:simulation-actor-audit', fieldId: 'verdict', render: 'hidden', visibilityPreset: 'detail' },
+    );
+    const parsed = parse(out);
+    const referee = parsed.routings.find((r) => r.agentId === 'skill:simulation-referee');
+    const actor = parsed.routings.find((r) => r.agentId === 'skill:simulation-actor-audit');
+    expect(referee).toMatchObject({ render: 'visible', visibilityPreset: 'summary' });
+    expect(actor).toMatchObject({ render: 'hidden', visibilityPreset: 'detail' });
+    expect(parsed.fields.find((f) => f.fieldId === 'verdict')?.description).toBe('更新后的裁决说明');
+  });
+
+  it('fields 条目清空可选键缩短行数后，仍精准更新原第一个路由条目', () => {
+    const out = updateFieldInOrchestration(
+      SHARED_FIELD_ORCH,
+      { fieldId: 'verdict', pathInRawOutput: null, persistKey: null, structureLocked: false },
+      { agentId: 'skill:simulation-referee', fieldId: 'verdict', render: 'hidden', visibilityPreset: null },
+    );
+    const parsed = parse(out);
+    const referee = parsed.routings.find((r) => r.agentId === 'skill:simulation-referee');
+    const actor = parsed.routings.find((r) => r.agentId === 'skill:simulation-actor-audit');
+    expect(referee).toMatchObject({ render: 'hidden' });
+    expect(referee?.visibilityPreset).toBeUndefined();
+    expect(actor).toMatchObject({ render: 'visible', visibilityPreset: 'summary' });
+    const field = parsed.fields.find((f) => f.fieldId === 'verdict');
+    expect(field?.pathInRawOutput).toBeUndefined();
+    expect(field?.persistKey).toBeUndefined();
+    expect(field?.structureLocked).toBeUndefined();
+  });
+
+  it('agentId 不匹配时即使 fieldId 相同也拒绝，不误改其他 agent', () => {
+    expect(() => updateFieldInOrchestration(
+      SHARED_FIELD_ORCH,
+      { fieldId: 'verdict' },
+      { agentId: 'skill:ghost', fieldId: 'verdict', render: 'hidden' },
+    )).toThrow(/skill:ghost\/verdict/);
   });
 });
 

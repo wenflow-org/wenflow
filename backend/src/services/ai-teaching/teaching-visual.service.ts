@@ -188,13 +188,9 @@ export { hasDanglingFigureReference, stripDanglingFigureReferences } from './dan
 
 /** ASCII 结构图特征字符：箭头 / 方框 / 圆点 / 长横线 —— 老师"用字符硬画结构"的痕迹。 */
 import {
-  ASCII_STRUCTURE_CHARS,
   detectAsciiStructure,
   detectStructuralCue,
-  paletteOfSubject,
   FIGURE_KIND_GUIDE,
-  detectPositionDescription,
-  matchCues,
   matchPositionCues,
   matchTimeOrderCues,
   matchStructureCues,
@@ -203,11 +199,7 @@ import {
   figureKindHintLine,
   resolveFigureMaxPerSession,
   countTeachingFigures,
-  resolveFigureMaxPerKind,
-  FIGURE_KIND_EVIDENCE,
-  figureKindCap,
   type VisualOpportunity,
-  type FigureKindHint,
 } from './teaching-visual.cues';
 export * from './teaching-visual.cues';
 

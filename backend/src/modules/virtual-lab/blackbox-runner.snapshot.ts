@@ -5,10 +5,10 @@ import { getAPIGateway } from '../../gateway/api-gateway';
 import { getRequestContext, runWithContext } from '../../gateway/api-gateway/context';
 import type { ResolvedRoute } from '../../gateway/api-gateway';
 import { agentConfigService } from '../../services/agents/agent-config.service';
-import { executeSkill, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_TEMPERATURE, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_TEMPERATURE, virtualLearnerGoalDialogueSimulatorDefinition, virtualLearnerLearnTurnSimulatorDefinition } from '../../skills';
+import { executeSkill, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_TEMPERATURE, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_TEMPERATURE, virtualLearnerGoalDialogueSimulatorDefinition, virtualLearnerLearnTurnSimulatorDefinition } from '../../skills';
 import type { SkillDefinition } from '../../skills/protocol';
 import { shouldFreezeSimulatorRoute } from './simulator-route-policy';
-import { asErrorLike, type ActorProfileSnapshot, type ExperimentSnapshot, type SimulatorConfig, type SimulatorRoute, type SimulatorSkillOutput, type StageResults, type VirtualSessionRow } from './vlab-types';
+import { asErrorLike, type ActorProfileSnapshot, type ExperimentSnapshot, type SimulatorConfig, type SimulatorSkillOutput, type StageResults, type VirtualSessionRow } from './vlab-types';
 import { BLACKBOX_SIMULATOR_RETRY_ATTEMPTS, BLACKBOX_SIMULATOR_RETRY_DELAY_MS, BlackboxRunStateError, TERMINAL_SESSION_STATUSES, isTransientLlMFailure, parseStageResults, type BlackboxRunnerHost } from './blackbox-runner.errors';
 
 export async function getExperimentSnapshot(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> {
@@ -233,17 +233,27 @@ export async function executeSimulatorSkill(runner: BlackboxRunnerHost, definiti
     const promptRuntimeOverride = shouldFreezeSimulatorRoute(definition.name, stage)
       ? runner.simulatorRuntime(snapshot, stage)
       : undefined
+    const affinityId = (snapshot as { sessionId?: string } | null | undefined)?.sessionId || parentContext?.sessionId;
     return (await runWithContext({
       ...parentContext,
       promptRuntimeOverride
-    }, () => executeSkill(definition, input))) as SimulatorSkillOutput
+    }, () => (
+      affinityId
+        ? executeSkill(definition, input, {
+            contextEnvelope: {
+              schemaVersion: 'context-envelope/v1',
+              session: { sessionId: affinityId, conversationId: affinityId },
+            },
+          })
+        : executeSkill(definition, input)
+    ))) as SimulatorSkillOutput
   }
 
   /**
    * 模拟器 LLM 调用重试（S1，3-strike 语义）：
-   * 瞬态 provider 失败（网络/超时/限流/5xx）与「输出缺 reply」的语义失败最多重试
-   * BLACKBOX_SIMULATOR_RETRY_ATTEMPTS 次（指数退避）；耗尽后落 degraded 标记并明确失败
-   * （不再单次失败即报废整场实验）。
+   * 瞬态 provider 失败（网络/超时/限流/5xx）与「输出缺 reply」的语义失败最多尝试
+   * BLACKBOX_SIMULATOR_RETRY_ATTEMPTS 次（含首次，即最多重试 2 次；退避间隔随尝试次数线性增长）；
+   * 耗尽后落 degraded 标记并明确失败（不再单次失败即报废整场实验）。
    */
 export async function executeSimulatorSkillWithRetry(runner: BlackboxRunnerHost, sessionId: string,
     definition: SkillDefinition,

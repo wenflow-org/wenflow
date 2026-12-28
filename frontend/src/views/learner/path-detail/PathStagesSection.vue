@@ -105,12 +105,14 @@
               <i v-else></i>
             </span>
             <div class="task__body">
-              <strong>{{ task.title || task.displayLabel }}</strong>
-              <!-- 本课要解决（预览一行）：展开「看本课目标」后隐去——展开区里的
-                   「本课说明」是同一段话的完整正文，预览行留着就是同一段读两遍
-                   （2026-12-05 走查）。收起时预览承担「不点也能看个大概」。 -->
+              <div class="task__title-row">
+                <strong>{{ task.title || task.displayLabel }}</strong>
+                <span class="task__kind-badge">{{ taskKindText(task) }}</span>
+              </div>
+              <!-- 本课要解决（预览一行）：展开目标时原地保留，避免按钮与 KC 标签整排上跳；
+                   展开区仅在正文超长被截断或非当前课无预览时再补「本课说明」，既不跳动也不复读。 -->
               <p
-                v-if="taskCls(task) === 'current' && taskGoalPreview(task) && !expandedTaskGoalIds.has(task.id)"
+                v-if="taskCls(task) === 'current' && taskGoalPreview(task)"
                 class="task__goal-preview"
               >
                 本课要解决：{{ taskGoalPreview(task) }}
@@ -128,11 +130,9 @@
                 >+{{ task.kcs.length - 3 }}</span>
               </div>
             </div>
-            <!-- 任务行（2026-11-06 二次走查·三行压两行）：左「类型 · 资料签」、
-                 右「操作按钮」同一行两端对齐。2026-11-25 去时间化：不再展示猜测的单课分钟。 -->
+            <!-- 任务操作行：左「查看本课目标 · 资料签」、右「操作按钮」同一行两端对齐；课型徽章已移至标题行。 -->
             <div class="task__line">
               <span class="task__meta">
-                {{ taskKindText(task) }}
                 <button
                   v-if="hasTaskGoalDetail(task) && taskCls(task) !== 'locked'"
                   type="button"
@@ -203,10 +203,9 @@
                 <span class="task__goal-label">核心概念</span>
                 <p class="task__goal-value">{{ task.coreConcept }}</p>
               </div>
-              <!-- 本课说明（2026-12-05 走查）：上方「本课要解决」是这句话的前 72 字预览，
-                   展开后再原样重打一遍整段等于同一段话读两次。改为「原地续读」——
-                   展开时预览行隐去，这里给出完整正文；收起时反之。既不复读也不丢尾段。 -->
-              <div v-if="task.description" class="task__goal-row">
+              <!-- 本课说明：当前课若上方预览已完整展示全文（≤72 字），展开区不再重复复读；
+                   仅当正文被截断或非当前课无预览时在此展示完整说明。 -->
+              <div v-if="showTaskDescInDetail(task)" class="task__goal-row">
                 <span class="task__goal-label">本课说明</span>
                 <p class="task__goal-value">{{ task.description }}</p>
               </div>
@@ -393,6 +392,13 @@ function taskCls(task: PathTaskRow): TaskVisualClass {
 
 function taskLockReason(task: PathTaskRow): string {
   return taskLockReasonOf(props.stages, task);
+}
+
+function showTaskDescInDetail(task: PathTaskRow): boolean {
+  const desc = typeof task?.description === 'string' ? task.description.trim() : '';
+  if (!desc) return false;
+  if (taskCls(task) !== 'current') return true;
+  return desc.length > 72;
 }
 
 function stageKey(stage: PathStageRow, si: number) {

@@ -521,7 +521,8 @@ describe('D1：facts 派生的 board-state 与 describeBoardForTeacher（typed �
 
     const text = describeBoardForTeacher(board);
     expect(text).toContain('板面事实');
-    expect(text).toContain(facts.summary);
+    expect(text).toContain(facts.title);
+    expect(text).toContain('骨架：axis-points');
     expect(text).toContain('第 1 条轴');
     expect(text).toContain('「内在」（左端）↔「外在」（右端）');
     expect(text).toContain('脑子太笨，连这点事都搞不定');
@@ -811,6 +812,22 @@ describe('D3：evaluateBoardReferences（facts 版指板校验，不判语义）
     expect(kinds).toContain('endpoint');
     expect(kinds).toContain('edge');
     expect(r.accurate).toBe(false);
+
+    // 2026-12-27 回归：无轴板面上正常中文里的「前端/客户端/服务端/极端/终端」绝不能被 `两?端` 单字误杀为 endpoint
+    const normalProse = evaluateBoardReferences({
+      reply: '我们先看前端和服务端之间的缓存策略，在极端高并发场景下客户端也会命中强缓存。',
+      facts: genusFacts,
+      revision: 1,
+    });
+    expect(normalProse.mismatches).toEqual([]);
+
+    // 2026-12-28 E2E 回归：公式/符号方位（竖线左边/右边、等号左边）不得误杀为 side 指板错误
+    const formulaProse = evaluateBoardReferences({
+      reply: '在 P(A|B) 里，竖线左边放待求事件，竖线右边放已知条件；等号左边的分子也要对齐。',
+      facts: genusFacts,
+      revision: 1,
+    });
+    expect(formulaProse.mismatches).toEqual([]);
   });
 
   it('有 edges 的板上说「连线」合法；有 points 时「圆点」合法', () => {
@@ -830,6 +847,10 @@ describe('D3：evaluateBoardReferences（facts 版指板校验，不判语义）
     expect(mention.boardMentioned).toBe(true);
     expect(mention.accurateReferences).toBe(1);
     expect(mention.accurate).toBe(true);
+    // R-01 回归：KC_BOARD_MENTION_RE 不得带 /g 导致连续调用 .test() lastIndex 污染
+    const mention2 = evaluateBoardReferences({ reply: '板书这两条归因。', facts, revision: 2 });
+    expect(mention2.boardMentioned).toBe(true);
+    expect(mention2.accurate).toBe(true);
     const none = evaluateBoardReferences({ reply: '你先说说自己的例子。', facts, revision: 2 });
     expect(none.referencedBoard).toBe(false);
     expect(none.accurate).toBe(false);
@@ -862,7 +883,8 @@ describe('D3：evaluateBoardReferences（facts 版指板校验，不判语义）
     expect(badEval?.mismatches.length).toBeGreaterThan(0);
     expect(badEval?.revision).toBe(2);
     const softBad = teachingTurnPromptSpec.softValidateParsedOutput!(badParsed, input);
-    expect(softBad).toMatchObject({ valid: false, failureReason: 'TEACHING_TURN_BOARD_REFERENCE_MISMATCH' });
+    // 2026-12-28：指板正则退为 flagged-only 观测，不触发整轮重试
+    expect(softBad).toEqual({ valid: true });
     const goodParsed = { reply: '看第 1 条轴左端的「内在」。', analysis: {}, knowledge: { points: [] }, control: {} };
     expect(teachingTurnPromptSpec.softValidateParsedOutput!(goodParsed, input)).toEqual({ valid: true });
     expect(evaluateTeachingTurnBoardReferences(goodParsed, { ...(input as object), boardPresent: false } as TurnInput)).toBeNull();
@@ -878,7 +900,8 @@ describe('D3：evaluateBoardReferences（facts 版指板校验，不判语义）
     const parsed = { reply: '看第 1 条轴的左端。', analysis: {}, knowledge: { points: [] }, control: {} };
     expect(teachingTurnPromptSpec.softValidateParsedOutput!(parsed, input)).toEqual({ valid: true });
     const bad = { reply: '看第 5 条轴。', analysis: {}, knowledge: { points: [] }, control: {} };
-    expect(teachingTurnPromptSpec.softValidateParsedOutput!(bad, input)).toMatchObject({ valid: false, failureReason: 'TEACHING_TURN_BOARD_REFERENCE_MISMATCH' });
+    expect(evaluateTeachingTurnBoardReferences(bad, input)?.mismatches.length).toBeGreaterThan(0);
+    expect(teachingTurnPromptSpec.softValidateParsedOutput!(bad, input)).toEqual({ valid: true });
   });
 });
 
@@ -1096,7 +1119,7 @@ describe('D2 引擎接线：buildBoardEvidenceEventsFromLesson / typed board pat
       evaluation,
       teachingTurns: 1,
     });
-    const ctx1 = makeCtx(board);
+    const ctx1 = makeCtx(board) as unknown as Parameters<typeof applyTurnVisualsPipeline>[0];
     await applyTurnVisualsPipeline(ctx1);
     const nextBoard = ctx1.board as typeof board;
     expect(nextBoard.revision).toBe(board.revision + 1);
@@ -1107,7 +1130,7 @@ describe('D2 引擎接线：buildBoardEvidenceEventsFromLesson / typed board pat
     expect(nextBoard.figure?.patchHistory).toHaveLength(1);
     expect((ctx1.assistantMessage as { figures?: Array<{ boardRevision?: number }> }).figures?.[0]?.boardRevision).toBe(nextBoard.revision);
 
-    const ctx2 = makeCtx(nextBoard);
+    const ctx2 = makeCtx(nextBoard) as unknown as Parameters<typeof applyTurnVisualsPipeline>[0];
     await applyTurnVisualsPipeline(ctx2);
     const board2 = ctx2.board as typeof board;
     expect(board2.revision).toBe(nextBoard.revision);

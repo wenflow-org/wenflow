@@ -27,7 +27,7 @@ jest.mock('../../../../services/materials/material-store', () => ({
 
 import * as repo from '../virtual-learner-profile.repo'
 import * as store from '../../../../services/materials/material-store'
-import { importCards, cloneCardsToLearners, exportCards, cardOwnerKey } from '../card-import.service'
+import { importCards, cloneCardsToLearners, exportCards, cardOwnerKey, parseCardDocument } from '../card-import.service'
 
 const repoMock = repo as unknown as Record<string, jest.Mock>
 const storeMock = store as unknown as Record<string, jest.Mock>
@@ -150,6 +150,26 @@ describe('卡库=纯档案：导入', () => {
     const record = storeMock.writeMaterial.mock.calls[0][0] as Record<string, unknown>
     expect(record.userId).toBe('user-old')
   })
+
+  it('已存在卡但字段非法：update=true 也拒绝覆盖，保留库内原档案', async () => {
+    repoMock.findAllProfilesForCardIndex.mockResolvedValue([
+      { id: 'p-existing', profile: JSON.stringify({ cardKey: 't-lib-01' }), tags: JSON.stringify(['t-lib-01']), userId: null },
+    ])
+    const badDoc = JSON.stringify({
+      cards: [{
+        cardKey: 't-lib-01',
+        persona: { nameHint: '缺背景' },
+        story: { visibleOpening: '我想学函数，但不知道该从哪里开始补起，最近考试一直不太理想。' },
+        source: {},
+      }],
+    })
+
+    const result = await importCards(badDoc, 'json', { enrich: false, update: true })
+
+    expect(result.summary).toMatchObject({ failed: 1, updated: 0, created: 0 })
+    expect(repoMock.updateProfileFields).not.toHaveBeenCalled()
+    expect(repoMock.createVirtualLearnerProfile).not.toHaveBeenCalled()
+  })
 })
 
 describe('卡库=纯档案：派生仍建账号', () => {
@@ -229,5 +249,36 @@ describe('卡库=纯档案：导出回程', () => {
     expect(storeMock.readMaterial).toHaveBeenCalledWith(cardOwnerKey('p-lib'), expect.any(String))
     expect(out.content).toContain('函数讲义')
     expect(out.content).toContain('https://example.com/x')
+  })
+
+  it('多故事卡导出完整 stories[]，再解析不丢第二条故事与附加字段', async () => {
+    repoMock.findCustomCardsForExport.mockResolvedValue([
+      {
+        id: 'p-multi',
+        userId: null,
+        profile: JSON.stringify({
+          cardKey: 'multi-01',
+          personaSeed: { nickname: '多故事学习者', scenarioCard: { opening: '开场', materials: [] } },
+          storyPool: [
+            { id: 'story-1', title: '第一课', visibleOpening: '第一课开场', hiddenDetails: ['隐藏线索一'], behaviorHooks: ['先问例子'], goalSeed: { domain: '数学', budget: { dailyMinutes: 30 } } },
+            { id: 'story-2', title: '第二课', visibleOpening: '第二课开场', triggerEvent: '考试失利', goalSeed: { domain: '物理', budget: { dailyMinutes: 45 } } },
+          ],
+        }),
+        learningGoal: '数学',
+        knowledgeLevel: 'beginner',
+        tags: JSON.stringify(['multi-01']),
+        notes: null,
+      },
+    ])
+
+    const out = await exportCards()
+    const parsed = parseCardDocument(out.content, 'yaml')
+
+    expect(parsed.parseError).toBeUndefined()
+    expect(parsed.cards).toHaveLength(1)
+    expect(parsed.cards[0].stories).toHaveLength(2)
+    expect(parsed.cards[0].stories?.[0]).toMatchObject({ id: 'story-1', title: '第一课', hiddenDetails: ['隐藏线索一'], behaviorHooks: ['先问例子'] })
+    expect(parsed.cards[0].stories?.[1]).toMatchObject({ id: 'story-2', title: '第二课', triggerEvent: '考试失利' })
+    expect(parsed.cards[0].stories?.[1].goalSeed).toMatchObject({ domain: '物理' })
   })
 })

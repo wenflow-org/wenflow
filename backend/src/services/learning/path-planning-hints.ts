@@ -6,12 +6,9 @@
  * 由 coordinator / learning.service 直接调用。
  */
 
-import { paceSignalRangeConfig, timeHorizonPaceMapping, tightBudgetConfig } from '../../config/pedagogy.config';
-import { normalizePathDifficulty } from './path-difficulty';
+import { paceSignalRangeConfig, tightBudgetConfig } from '../../config/pedagogy.config';
 import { normalizeDeadlineDate } from './deadline-date';
 import { resolveCapacity, parseSessionMinutes } from './capacity-authority';
-import { normalizeSkillNature, normalizePlatformJudgment } from './goal-path-visible-summary';
-import { dayKeyOf, endOfDay, parseDayKeyStart } from '../time/day-boundary';
 
 import {
   type PlanningPaceSignal,
@@ -19,7 +16,6 @@ import {
   type SessionLengthSource,
   type LearnerLoadProfile,
   type ScopeSize,
-  type TopicGranularity,
   type PlanningHints,
   type BudgetDerivation,
   type CapacityDeficitReport,
@@ -30,9 +26,6 @@ import {
   ONE_SITTING_BOUNDS,
   ONE_SITTING_MAX_HOURS,
   normalizeString,
-  normalizeStringArray,
-  normalizeCadence,
-  normalizeSessionLengthSource,
   inferSessionLengthSource,
   positiveFinite,
   hasR8TimeShape,
@@ -44,9 +37,6 @@ import {
   inferPaceSignal,
   normalizeScopeSize,
   parseTopicGranularity,
-  deriveTriageHint,
-  clampStageTasksToHints,
-  clampHintsToOneSitting,
 } from './path-planning-hints.types';
 export * from './path-planning-hints.types';
 
@@ -133,10 +123,6 @@ export function derivePlanningHints(
   const capacity = resolveCapacity({ timeDimensions, timePerSession, timeBudget });
 
   const HARD_MILESTONE_CAP = 8;
-  // 口径（2026-10-29 收口）：**targetMilestones 存在时是强制值**（prompt 规则 46 与
-  // path-planning validator 同口径）；区间是 target 缺失时的边界，用于防压小/防撑大。
-  //   为什么仍保留区间：keyStages / 学时信号都缺失时没有可信的精确数，只能给边界让 LLM 定；
-  //   一旦有 target，就按 target 精确校验，避免「prompt 写强制、validator 按区间放行」的双源。
   // 2026-11-24 契约收窄：阶段区间只由**内容颗粒度**决定，不再由时间节奏（pace）给上界。
   // 有 scope 标签时用标签区间；无标签时给自然范围 [3,6]，硬顶 8。截止日只裁内容范围，不压阶段数。
   let milestoneRange: [number, number] = scopeConfig
@@ -337,7 +323,8 @@ export function derivePlanningHints(
   // 只收紧上界，不拍死数字（数字仍由 LLM 在区间内定）；且**不用单点区间**，
   // 与不变量 A（区间永不为单点，见下方出口收束）兼容：最坏 2 段 × 2 任务 × 15 分钟 = 60 分钟。
   // 缺失 triage 时，本分支不生效，行为与今天完全一致。
-  const isOneOff = triage?.recurrence === 'oneoff';
+  // oneoff / once 同义历史词表（TriageHint.recurrence 注释声明兼容），两者都触发一次性钳制。
+  const isOneOff = triage?.recurrence === 'oneoff' || triage?.recurrence === 'once';
   let oneSittingLocked = false;
   if (triage && triage.transferable === false && isOneOff) {
     oneSittingLocked = true;

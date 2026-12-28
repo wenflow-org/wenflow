@@ -1,7 +1,7 @@
 /**
  * 开放专题包只读路由。
  *
- * 挂载: /api/topic-packs（用户态鉴权 authMiddleware，与 /api/materials 同档）
+ * 挂载: /api/topic-packs（挂载处使用 `authWithProjectionGrant()` 生成的 fullProjectionAuth，与 /api/materials 同档；允许受 scope 约束的 access-grant 投影）
  *
  * 学习者对专题无感（2026-12-13）：会话归属由 /api/goal-conversation/start 在服务端解析，
  * C 端不再调用这两个接口；保留给入口链接核验与验收脚本（topic-pack-source-e2e）。

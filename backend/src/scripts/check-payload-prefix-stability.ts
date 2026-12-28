@@ -2,7 +2,7 @@
  * Payload 稳定前缀门禁（prompts:payload-prefix:check）
  *
  * 目的：为「稳定键前置」提供**回归护栏**——用真实遥测校验各 skill 最近 payload 的
- * 首键是否仍在声明的稳定段内（声明见 services/payload-stability.ts）。
+ * 首键是否仍在声明的稳定段内（声明见 services/ai-teaching/payload-stability.ts）。
  *
  * 判定：每条声明 skill 取最近 N 条 `prompt_call_logs.userPayload`（JSON 对象），
  * 若**最新一条**的首键不在声明内 → 记为违规；历史行仅统计占比（迁移期噪声）。

@@ -3,7 +3,7 @@ import yaml from 'js-yaml';
 import { findProfileUserIdById, findProfileJsonById, updateProfileFields } from './virtual-learner-profile.repo';
 import { writeMaterial, listMaterials, readMaterial, type MaterialRecord } from '../../../services/materials/material-store';
 import { cardOwnerKey } from './card-owner-key';
-import { CARD_KEY_RE, cleanDisplayName } from './card-display-name';
+import { CARD_KEY_RE } from './card-display-name';
 import type { DocumentAnchor } from '../../../services/materials/document-parser.types';
 import { logger } from '../../../utils/logger';
 
@@ -204,8 +204,10 @@ export function validateCard(card: LearnerCard, existing: { byKey: Map<string, s
   });
 
   const exists = key ? existing.byKey.get(key) : undefined;
-  if (exists) return { cardKey: key || null, status: 'exists', errors, warnings, existingProfileId: exists };
+  // 校验错误优先于 exists：否则同一 cardKey 的坏卡在 update=true 时会被判成 exists，
+  // 绕过 errors 检查并直接覆盖库内健康档案（A3-01）。
   if (errors.length) return { cardKey: key || null, status: 'error', errors, warnings };
+  if (exists) return { cardKey: key || null, status: 'exists', errors, warnings, existingProfileId: exists };
   return { cardKey: key || null, status: warnings.length ? 'warn' : 'ok', errors, warnings };
 }
 
@@ -264,6 +266,51 @@ function toStoryPoolEntry(
     goalSeed: materials.length ? { ...gs, materials } : gs,
     budget: storyBudget,
   };
+}
+
+/**
+ * 导出回程：storyPool 条目 → 卡文档的 LearnerCardStory。
+ *
+ * 卡库内部把故事存成 storyPool（toStoryPoolEntry），而卡文档契约是多故事 stories[]。
+ * 旧导出只取 pool[0] 拼一条 story，导致多故事卡再导入只剩第一条（A3-01）。
+ * 这里逐字段反向映射，保留 id/sourceType/storyOutline/triggerEvent/hiddenDetails/
+ * misdiagnosis/pressurePoints/behaviorHooks/problemKnowledge/disclosurePlan/goalSeed。
+ */
+export function storyPoolEntryToCardStory(entry: Record<string, unknown>): LearnerCardStory {
+  const story: LearnerCardStory = {};
+  const str = (value: unknown): string | undefined =>
+    typeof value === 'string' && value.trim().length > 0 ? value : undefined;
+  const strArray = (value: unknown): string[] | undefined => {
+    if (!Array.isArray(value)) return undefined;
+    const items = value.map((item) => (typeof item === 'string' ? item : String(item ?? ''))).filter((item) => item.trim().length > 0);
+    return items.length ? items : undefined;
+  };
+  const record = (value: unknown): Record<string, unknown> | undefined =>
+    value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : undefined;
+
+  const id = str(entry.id); if (id) story.id = id;
+  const title = str(entry.title); if (title) story.title = title;
+  const sourceType = str(entry.sourceType); if (sourceType) story.sourceType = sourceType;
+  const storyOutline = str(entry.storyOutline); if (storyOutline) story.storyOutline = storyOutline;
+  const triggerEvent = str(entry.triggerEvent); if (triggerEvent) story.triggerEvent = triggerEvent;
+  const visibleOpening = str(entry.visibleOpening); if (visibleOpening) story.visibleOpening = visibleOpening;
+  const followUps = strArray(entry.followUps); if (followUps) story.followUps = followUps;
+  const hiddenDetails = strArray(entry.hiddenDetails); if (hiddenDetails) story.hiddenDetails = hiddenDetails;
+  const misdiagnosis = str(entry.misdiagnosis); if (misdiagnosis) story.misdiagnosis = misdiagnosis;
+  const pressurePoints = strArray(entry.pressurePoints); if (pressurePoints) story.pressurePoints = pressurePoints;
+  const behaviorHooks = strArray(entry.behaviorHooks); if (behaviorHooks) story.behaviorHooks = behaviorHooks;
+  const problemKnowledge = record(entry.problemKnowledge); if (problemKnowledge) story.problemKnowledge = problemKnowledge;
+  const disclosurePlan = record(entry.disclosurePlan); if (disclosurePlan) story.disclosurePlan = disclosurePlan;
+
+  const goalSeed = record(entry.goalSeed);
+  const budget = record(entry.budget);
+  if (goalSeed) {
+    if (goalSeed.budget === undefined && budget) goalSeed.budget = budget;
+    if (Object.keys(goalSeed).length > 0) story.goalSeed = goalSeed;
+  } else if (budget) {
+    story.goalSeed = { budget };
+  }
+  return story;
 }
 
 export function cardToProfile(card: LearnerCard): Record<string, unknown> {
@@ -434,4 +481,3 @@ export async function attachMaterialsToLearner(profileId: string, materials: Lea
   await updateProfileFields(profileId, { profile: JSON.stringify(profile) });
   return written;
 }
-

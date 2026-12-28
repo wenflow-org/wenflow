@@ -111,7 +111,7 @@ function asRecord(value: unknown): Record<string, unknown> {
  *
  * 上游（DeepSeek 新版）常只回 prompt_tokens_details.cached_tokens，**不回** uncached_tokens，
  * 也不回 OpenAI 旧版的 prompt_cache_miss_tokens——实测 2305/3675 行 miss 为 NULL。
- * 若只依赖上游的 miss 值，measure-prompt-cache-rate.ts 用 hit/(hit+miss) 会把 NULL 当 0，
+ * 若只依赖上游的 miss 值，用 hit/(hit+miss) 会把 NULL 当 0，
  * 命中率虚报成 100%。故当上游缺 miss 时，用 promptTokens - cached 推导，保证分母恒成立。
  */
 export function deriveCacheMissTokens(response: unknown): number | null {

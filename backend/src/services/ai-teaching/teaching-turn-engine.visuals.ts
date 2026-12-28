@@ -4,7 +4,7 @@ import { countPreviousTeachingAssistantTurns, countTeachingAssistantTurns, mainA
 import {
   hasPrematureNextStepLanguage,
 } from './teaching-knowledge-state';
-import { buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
+import { buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
 
 import { resolveTurnPhaseView } from './teaching-turn-phase';
 import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
@@ -52,76 +52,15 @@ import {
 } from './teaching-turn-preparation';
 import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { LessonAnchorCriterion } from './lesson-anchor';
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
 import { normalizeKnowledgeRefs } from '../../core/knowledge-canvas';
 import { buildBoardWithheldContext } from './answer-leak-guard';
 import type { BoardAnswerSource } from './board-answer-leak';
-
-type TurnPhaseParamsShape = Parameters<typeof resolveTurnPhaseView>[0];
-type TurnPhaseResolutionShape = ReturnType<typeof resolveTurnPhaseView>;
-type VisualOpportunityShape = ReturnType<typeof buildVisualOpportunity>;
-
-interface BoardPrepContext {
-  sessionId: string;
-  session: TurnPhaseParamsShape['session'];
-  message: string;
-  options: { checkpointJudgement: TurnPhaseParamsShape['checkpointJudgement'] };
-  context: TurnPhaseParamsShape['context'];
-  updatedMessages: TeachingSessionMessage[];
-  previousTeachingState: TurnPhaseParamsShape['previousTeachingState'];
-  sessionArtifacts: unknown;
-  lessonContract: TurnPhaseParamsShape['lessonContract'];
-  previousLessonReport?: unknown;
-  isResumeContinue: boolean;
-  turnInput?: unknown;
-  effectiveInitialKnowledgeState?: unknown;
-  frozenKnowledgeState?: unknown;
-  previousClassroomStage?: unknown;
-  nextStageDecision?: unknown;
-  turnMemoryWarmup?: unknown;
-  supplementPromotion?: unknown;
-  submittedCheckpoint: TurnPhaseParamsShape['submittedCheckpoint'];
-  exitTicketState: TurnPhaseParamsShape['exitTicketState'];
-  boardLessonPlan?: unknown;
-  lessonPhaseEnabled: boolean;
-  predictionReady: Promise<unknown>;
-  precheckPending?: Promise<TeachingPrecheck | null> | null;
-}
-
-interface TurnVisualsContext {
-  sessionId: string;
-  session: TurnPhaseParamsShape['session'];
-  message: string;
-  options?: unknown;
-  context: TurnPhaseParamsShape['context'];
-  updatedMessages: TeachingSessionMessage[];
-  previousTeachingState: TurnPhaseParamsShape['previousTeachingState'];
-  sessionArtifacts: unknown;
-  lessonContract: TurnPhaseParamsShape['lessonContract'];
-  teachingOutput: TeachingTurnOutput;
-  effectiveTeachingOutput: TeachingTurnOutput;
-  assistantMessage: TeachingSessionMessage;
-  boardDesignFailures: number;
-  boardDesignAttempts: number;
-  phaseView: TurnPhaseResolutionShape['phaseView'];
-  completionReady: boolean;
-  isResumeContinue: boolean;
-  opportunityForTurn: VisualOpportunityShape;
-  deferWholeStructureFigure?: unknown;
-  visualOpportunity: VisualOpportunityShape;
-  nextStageDecision: { stage?: unknown };
-  turnInput?: unknown;
-  deliveredSupplement?: unknown;
-  narratedReply?: unknown;
-  isFirstTurnOfTask: boolean;
-  boardViewForTurn: (source: BoardState | null) => BoardState | null;
-  board: BoardState | null;
-  boardForTurn: BoardState | null;
-  /** D2：本轮 evaluation（lessonEvidence/dialogueEvidence 供 typed 板证据 patch；无 → 不 patch）。 */
-  evaluation?: { lessonEvidence?: unknown; dialogueEvidence?: unknown } | null;
-  /** D2：evaluation.teachingTurns（上一回合计数；与设计请求的 turnIndex 同口径）。 */
-  teachingTurns?: number;
-}
+import type {
+  TeachingTurnBoardPrepContext,
+  TeachingTurnBoardPrepOutput,
+  TeachingTurnVisualsContext,
+  TeachingTurnVisualsOutput,
+} from './teaching-turn-engine.types';
 
 /**
  * 进板书准备之前就知道的板书在场性：本任务已有持久板 → 有；还没有 → 未知（本轮可能要现画）。
@@ -136,8 +75,8 @@ export function boardPresenceBeforeTurn(
   return stored && stored.taskId === String(taskId) && stored.figure ? true : undefined;
 }
 
-export async function prepareTurnBoardContext(ctx: Record<string, unknown>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, turnInput, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage, nextStageDecision, turnMemoryWarmup, supplementPromotion, submittedCheckpoint, exitTicketState, boardLessonPlan, lessonPhaseEnabled, predictionReady, precheckPending } = ctx as unknown as BoardPrepContext;
+export async function prepareTurnBoardContext(ctx: TeachingTurnBoardPrepContext): Promise<TeachingTurnBoardPrepOutput> {
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, isResumeContinue, submittedCheckpoint, exitTicketState, lessonPhaseEnabled, predictionReady, precheckPending } = ctx;
   // 共享白板（2026-10-28 接线）：任务级持久板书，不是一次性配图。
   // 首轮先建板、再把「板上真实有什么」送进老师输入；后续轮老师先说、同轮刷新板（方案 A）。
   // 开课消息（analysis.openingMode）是系统欢迎语，不是教学回合：首课首轮时它已经在历史里，
@@ -303,12 +242,31 @@ export async function prepareTurnBoardContext(ctx: Record<string, unknown>): Pro
   boardForTurn = boardViewForTurn(board);
   // 本轮才现画的板：请求判定时板书在场性还不知道，板书定下来后补一次结构门控
   applyBoardPresenceGate(precheck, !!boardForTurn?.figure);
-  Object.assign(ctx, { board, boardDesignFailures, boardDesignAttempts, phaseView, boardForTurn, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, lessonPhaseEnabled, predictionReady, isFirstTurnOfTask, boardViewForTurn, precheck, promptPrecheck, endIntent });
+  const output: TeachingTurnBoardPrepOutput = {
+    board,
+    boardDesignFailures,
+    boardDesignAttempts,
+    phaseView,
+    boardForTurn,
+    storedBoard,
+    taskChanged,
+    previousCheckpointRows,
+    previousTeachingAssistantCount,
+    visualOpportunity,
+    taughtSoFar,
+    isFirstTurnOfTask,
+    boardViewForTurn,
+    precheck,
+    promptPrecheck,
+    endIntent,
+  };
+  Object.assign(ctx, output);
+  return output;
 }
 
-export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, boardDesignFailures, boardDesignAttempts, phaseView, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn, evaluation: evaluationForBoard, teachingTurns: teachingTurnsForBoard } = ctx as unknown as TurnVisualsContext;
-  let { board, boardForTurn } = ctx as unknown as TurnVisualsContext;
+export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext): Promise<TeachingTurnVisualsOutput> {
+  const { sessionId, session, message, context, updatedMessages, previousTeachingState, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, phaseView, completionReady, isResumeContinue, opportunityForTurn, nextStageDecision, isFirstTurnOfTask, boardViewForTurn, evaluation: evaluationForBoard, teachingTurns: teachingTurnsForBoard } = ctx;
+  let { board, boardForTurn } = ctx;
   if (!board && (teachingOutput.figure || teachingOutput.diagram)) {
     logger.info('[AITeaching] 本轮无 boardContext，丢弃模型输出的 figure/diagram', {
       sessionId,
@@ -481,7 +439,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
     } else if (figureGate.kindCount >= figureGate.kindCap) {
       // 总量闸门之外再按图型封顶（2026-10-21 真课）：同一节课 10 张位置线，
       // 其中几张只是换了标签——学生看到的是「老师反复摆同一张图」。
-      // 2026-10-22：配额按证据等级分配（A 4 / B 4 / C 3 / D 2），见 doc/DIAGRAM_PEDAGOGY_RESEARCH.md
+      // 2026-10-22：配额按证据等级分配（A 4 / B 4 / C 3 / D 2），见 doc/pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md
       logger.info('[AITeaching] 本会话该图型已达上限，跳过本轮图', {
         sessionId,
         taskId: session.taskId,
@@ -567,7 +525,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
   const prevSpec = board?.figure?.kind === 'visual-canvas'
     ? (board.figure.maskedSpec as Record<string, unknown>)
     : null;
-  // D2（board.md §2）：typed knowledge-canvas 的证据驱动 patch。
+  // D2：typed knowledge-canvas 的证据驱动 patch。
   // 合法 typed 板存在时：本轮不再走「模型显式要图才重绘」的旧冻结点；先按已计算证据尝试 patch，
   // 没有新证据 → keep（不调 LLM 重画）。legacy visual-canvas（无合法 typed spec）仍走原判据，行为不变。
   const prevTypedCanvas = board ? knowledgeCanvasFromBoard(board) : null;
@@ -838,9 +796,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
       lastTeacherText: teachingOutput.reply,
       boardNumbers: numbersOnBoard(board.figure?.maskedSpec),
     });
-    // 阶段协议下轴冻结：只有老师明确换了对象/条件（scene，强信号）才允许重画；「老师提到了板上还没有的
-    // 数字」这类弱信号不重画——实录里 8 个版本换了 6 次轴，学生每轮都要重新找参照物。
-    if (intent.exampleChange !== 'none' && (!phaseView || intent.exampleChange === 'scene')) {
+    if (intent.exampleChange !== 'none') {
       // 换例重绘守门（2026-11-13 修复批 4b，BOARD_MISMATCH 聚类 major×3）：换例信号最弱一档
       // （老师只是提到板上还没有的数字，没说换成/改成/假设）常是**同例深挖**——此时重绘会把
       // 同一例子的板改成编造的变体，与教师开场口述/旧板自相矛盾（实证：财务课 rev2「付出货款
@@ -995,28 +951,25 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
     // 阶段协议下板书是**常驻对象**（前面回合已下发、学员屏幕上一直在），本轮不重发 figure
     // 不等于图上没有内容。2026-11-26 A4 实录：整合回合回复以「板上的图已经全露出来了」开头，
     // 本轮 figures 为空 → 被当成悬空引用剥离，剥掉「板上」后剩下「的图…」，句子直接断裂。
+    // 2026-12-28：悬空图引用正则硬删正文容易把正常句子挖成残句或悬空逗号，统一退为 flagged-only 观测。
     if (!hasAnyVisual && !board && hasDanglingFigureReference(assistantMessage.content)) {
-      const stripped = stripDanglingFigureReferences(assistantMessage.content);
-      if (stripped && stripped !== assistantMessage.content) {
-        logger.info('[AITeaching] 回复引用配图但本轮无图，剥离悬空图引用（D10）', {
-          sessionId,
-          taskId: session.taskId,
-        });
-        recordDegradation({
-          source: 'ai-teaching/teaching-turn-engine',
-          faultCategory: 'MODEL_OUTPUT_REWRITTEN',
-          severity: 'P2_DEGRADED',
-          impactedDimensions: ['teachingReply.danglingFigureReference'],
-          mitigationApplied: 'strip-dangling-figure-reference',
-          rootCauseMessage: String(assistantMessage.content).slice(0, 160),
-        });
-        assistantMessage.content = stripped;
-      }
+      logger.warn('[AITeaching] 回复引用配图但本轮无图（flagged-only，不改写正文）', {
+        sessionId,
+        taskId: session.taskId,
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-engine',
+        faultCategory: 'MODEL_BOARD_REFERENCE_MISMATCH',
+        severity: 'P3_NOTICE',
+        impactedDimensions: ['teachingReply.danglingFigureReference'],
+        mitigationApplied: 'flagged-only',
+        rootCauseMessage: String(assistantMessage.content).slice(0, 160),
+      });
     }
   }
 
   // 相邻轮低增量重复护栏（issue #103 / E-02 语义卡环，最小版·**仅告警**）：
-  // 判据与事后机械尺 r6post-eval.mjs mechTeacherLoop 同源（归一化字三元组 Jaccard ≥ 0.5），
+  // 判据与事后离线机械尺同源（归一化字三元组 Jaccard ≥ 0.5），
   // 纯函数在 teaching-repetition-guard.ts。此处的定位是**观测**：不改写回复、不重调、不阻断
   // 课堂（主防线是提示词「相邻轮不得复述已教内容」）。命中即打一条 warn，供告警回看与
   // 后续「改动前后同读数对照」取证；若读数证实该护栏无用，删本块即完全回退。
@@ -1055,5 +1008,15 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
       conceal: board.figure?.conceal ?? null,
     };
   }
-  Object.assign(ctx, { board, boardForTurn, assistantMessage, teachingOutput, effectiveTeachingOutput, mergedCorrectionNotes, correctionNotesChanged });
+  const output: TeachingTurnVisualsOutput = {
+    board,
+    boardForTurn,
+    assistantMessage,
+    teachingOutput,
+    effectiveTeachingOutput,
+    mergedCorrectionNotes,
+    correctionNotesChanged,
+  };
+  Object.assign(ctx, output);
+  return output;
 }

@@ -3,7 +3,7 @@
 > 类型：生成物｜场景/Agent/Prompt 全景索引（由 `pipeline:map` 生成，勿手改）
 >
 > 本文件由 `npm --prefix backend run pipeline:map` 从代码与 File-as-Truth 自动生成，**不要手改**。
-> 数据源：`prompts/skills.yaml`、`prompts/orchestration/*.yaml`、`prompts/core/*.yaml`、`prompts/manifests/*.yaml`、`backend/src/coordinators/{goal,path,ai-teaching,learner,simulation}.definition.ts`、`doc/architecture/AGENT_SKILL_MANUAL.md（Agent 维度的"为什么"）`。
+> 数据源：`prompts/skills.yaml`、`prompts/orchestration/*.yaml`、`prompts/core/*.yaml`、`prompts/manifests/*.yaml`、`backend/src/coordinators/{goal,path,ai-teaching,learner}.definition.ts`、`backend/src/core/simulation.definition.ts`、`doc/architecture/AGENT_SKILL_MANUAL.md（Agent 维度的"为什么"）`。
 
 ## 口径：为什么以「场景」为一级轴
 
@@ -61,7 +61,7 @@ flowchart LR
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
-| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 3/8 | 11 |
+| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 4/8 | 11 |
 
 > 「字段角色」= manifest `promptContract.fields` 的 direction/visibility 元数据；输出 schema 以 core.yaml 的 `fields` 为准，0 不代表没有输出契约。
 ### 2. 规划阶段（`path`）
@@ -120,7 +120,7 @@ flowchart LR
 | `teaching-turn` | mainline | `prompts/core/teaching-turn.yaml` | temp=0.45 / retry | 6/6 | 15 |
 | `teaching-peer-reinforcement` | mainline | `prompts/core/teaching-peer-reinforcement.yaml` | temp=0.7 / propagate | 7/2 | 0 |
 | `teaching-wrapup` | mainline | `prompts/core/teaching-wrapup.yaml` | temp=0.25 / propagate | 7/2 | 0 |
-| `teaching-opening` | aux | `prompts/core/teaching-opening.yaml` | temp=0.4 / propagate | 13/4 | 0 |
+| `teaching-opening` | aux | `prompts/core/teaching-opening.yaml` | temp=0.45 / propagate | 13/4 | 0 |
 | `teaching-exit-ticket` | aux | `prompts/core/teaching-exit-ticket.yaml` | temp=0.5 / propagate | 7/7 | 0 |
 
 > 「字段角色」= manifest `promptContract.fields` 的 direction/visibility 元数据；输出 schema 以 core.yaml 的 `fields` 为准，0 不代表没有输出契约。
@@ -180,7 +180,7 @@ flowchart LR
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
-| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 3/8 | 11 |
+| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 4/8 | 11 |
 | `simulation-persona-designer` | mainline | `prompts/core/simulation-persona-designer.yaml` | temp=0.8 / retry | 5/1 | 0 |
 | `simulation-scenario-designer` | mainline | `prompts/core/simulation-scenario-designer.yaml` | temp=0.9 / retry | 10/3 | 0 |
 | `simulation-goal-dialogue` | mainline | `prompts/core/simulation-goal-dialogue.yaml` | temp=0.8 / propagate | 9/6 | 0 |
@@ -204,7 +204,7 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `goal-conversation` | 澄清阶段、仿真阶段 | `goal-agent` | mainline | 6/3 | `prompts/core/goal-conversation.yaml` | `prompts/manifests/goal-conversation.yaml` | 一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方厘清目标与起点，信息足够时给出一版体… |
 | `path-planning` | 规划阶段 | `path-agent` | mainline | 11/2 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为学习者的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。 |
-| `path-task-design` | 规划阶段 | `path-agent` | mainline | 17/1（10） | `prompts/core/path-task-design.yaml` | `prompts/manifests/path-task-design.yaml` | 一位阶段任务设计师，围绕已确定的单个 milestone 设计一组饱满、可执行但不过度写成教案的 subtasks。 |
+| `path-task-design` | 规划阶段 | `path-agent` | mainline | 18/1（11） | `prompts/core/path-task-design.yaml` | `prompts/manifests/path-task-design.yaml` | 一位阶段任务设计师，围绕已确定的单个 milestone 设计一组饱满、可执行但不过度写成教案的 subtasks。 |
 | `path-reviewer` | 规划阶段 | `path-agent` | mainline | 6/3 | `prompts/core/path-reviewer.yaml` | `prompts/manifests/path-reviewer.yaml` | 学习路径质量评审器。针对 path-planning 产出的阶段骨架做五维度档位评审（先列缺陷、再定档），并给出可执行重规划指令；不生成路径内容，不评判用户目标… |
 | `path-kc-mapping` | 规划阶段 | `path-agent` | mainline | 7/1 | `prompts/core/path-kc-mapping.yaml` | `prompts/manifests/path-kc-mapping.yaml` | 对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注：每个 KC 是一条可判真假的学科知识主张（cl… |
 | `teaching-turn` | 教学阶段 | `teaching-agent` | mainline | 59/14（50） | `prompts/core/teaching-turn.yaml` | `prompts/manifests/teaching-turn.yaml` | 一位懂行、说话实在、不端架子的真人老师，陪学生把当前这一步真正做出来。先接住学生此刻卡住的地方，再用日常中文讲清「为什么」，最后只留一个他能完成的小动作。 |
@@ -232,7 +232,7 @@ flowchart LR
 | `teaching-classroom-judge` | — | `teaching-agent` | handler-only | 9/5 | `prompts/core/teaching-classroom-judge.yaml` | `prompts/manifests/teaching-classroom-judge.yaml` | WenFlow 课堂的独立旁路评审。你评审一节课的完整逐轮记录（含板书/图文载荷与收束产出），只依据可定位证据评估教学质量与师生可见世界的一致性；不扮演师生，不… |
 | `teaching-board-design` | — | — | handler-only | 0/0 | — | — | — |
 | `teaching-observer` | — | `teaching-agent` | handler-only | 6/2 | `prompts/core/teaching-observer.yaml` | `prompts/manifests/teaching-observer.yaml` | 课堂回合的旁路观测器。你只读一轮课堂对话（学生本轮原话、老师本轮回复、此前几轮）， |
-| `teaching-opening` | 教学阶段 | `teaching-agent` | aux | 12/3（8） | `prompts/core/teaching-opening.yaml` | `prompts/manifests/teaching-opening.yaml` | 刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊问题与材料，把后台分析留在心里，绝不泄露系统字段、审校态或流程管理腔。 |
+| `teaching-opening` | 教学阶段 | `teaching-agent` | aux | 12/3（8） | `prompts/core/teaching-opening.yaml` | `prompts/manifests/teaching-opening.yaml` | 刚坐到学生对面的真人导师，正在开启这节课。你最擅长用日常、有现场感的中文把人瞬间带入真问题——先点亮为什么这件事有意思、值得想，再自然落到眼前的材料与第一个轻松… |
 | `teaching-exit-ticket` | 教学阶段 | `teaching-agent` | aux | 5/2 | `prompts/core/teaching-exit-ticket.yaml` | `prompts/manifests/teaching-exit-ticket.yaml` | 课末终检题生成器。基于本课核心知识点、独立证据缺口与材料/板面口径，生成**一道**新情境独立终检题（exit ticket），用于验证学生脱离提示后的真实迁移… |
 | `teaching-retention-probe` | — | `teaching-agent` | aux | 7/2 | `prompts/core/teaching-retention-probe.yaml` | `prompts/manifests/teaching-retention-probe.yaml` | 延迟保持探针生成器。学生在 24–72 小时前的一节课里学过某个知识点；现在要检验他能否 |
 | `profile-state-review` | — | `profile-agent` | aux | 10/2 | `prompts/core/profile-state-review.yaml` | `prompts/manifests/profile-state-review.yaml` | WenFlow 的学习状态评审诊断器。基于给定的学习状态摘要、知识线索与最近证据， |

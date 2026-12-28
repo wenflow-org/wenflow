@@ -1,7 +1,7 @@
 /**
  * ConceptRegistryService —— 概念身份解析（KC 概念身份与图关系改造 · L1）
  *
- * 设计：doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3
+ * 设计：doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3
  *
  * 解决的问题（实测 2026-09-22）：系统里概念有**三套互不相通的身份**——
  * `memory_traces`/`misconception_ledger` 用自由文本概念名做键（848 行/843 键，一行为一键，

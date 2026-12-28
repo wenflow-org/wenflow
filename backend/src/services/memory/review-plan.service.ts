@@ -551,6 +551,9 @@ export async function buildReviewPlan(
     ? Math.max(SESSION_DAILY_SHARE_FLOOR, daily.remainingLoad * SESSION_DAILY_SHARE_CAP)
     : Number.POSITIVE_INFINITY;
   const effectiveBudget = Math.round(Math.min(budget, daily.remainingLoad, sessionShareCap) * 100) / 100;
+  // 每日剩余额度是硬约束（与“会话第一项保底”的预算弹性分开）：只有成功读到当日账本时才启用。
+  // 读不到账本（fallback）时退回原有“按会话预算走”的语义，不伪装成有额度信息。
+  const dailyHardRemaining = dailyRead.ok ? daily.remainingLoad : null;
 
   // 队列（按**概念族**计，同一概念的多种说法只占一个排队位）：
   // leech 已转"回路径重学"、毕业点不再按计划间隔回捞 —— 都不算"排队中"。
@@ -581,9 +584,13 @@ export async function buildReviewPlan(
     // 当日额度已用完 → 今天不再接（顺延），本节进入正常教学
     if (effectiveBudget <= 0) break;
     const estimate = loadOf(trace);
+    // 当日剩余额度不足单项：顺延该点，绝不借“首项保底”突破每日硬额度。
+    // 用 continue 而非 break：更靠后的候选可能更轻，仍可在剩余额度内入选。
+    if (dailyHardRemaining !== null && estimate.load > dailyHardRemaining) continue;
     if (picked.length > 0 && usedLoad + estimate.load > effectiveBudget) continue;
     if (picked.length === 0 && estimate.load > effectiveBudget) {
-      // 预算再低也要接一个最急的点：这节课本来就是为它来的
+      // 会话预算/份额上限再低也要接一个最急的点：这节课本来就是为它来的。
+      // 每日剩余额度已在上面单独守住，这里只允许突破会话预算与份额上限。
       picked.push(trace);
       usedLoad = estimate.load;
       break;

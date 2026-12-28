@@ -234,8 +234,8 @@ export class APIRouter {
       }
     }
 
-    // agent_model_configs 幽灵优先级已于 2026-10-08 摘除（决定 2026-09-24 落笔，
-    // doc/MODEL_GATEWAY_DESIGN.md §422）：全库无业务写入方（仅历史迁移脚本），
+    // agent_model_configs 幽灵优先级已于 2026-10-08 摘除（决定 2026-09-24 落笔，见
+    // doc/architecture/MODEL_GATEWAY_DESIGN.md）：全库无业务写入方（仅历史迁移脚本），
     // 该 hop 让路由冷路径多一次查询且语义误导。表与迁移脚本保留，仅摘解析链。
     const platformDefault = await this.getPlatformDefault(platformCache);
     return this.withRequestTimeout(platformDefault, caller.agentId);
@@ -330,7 +330,7 @@ export class APIRouter {
           : platformResponse,
         // 2026-09-28 配置体系优化：skill 级参数覆盖（paramOverrides JSON）经路由透传；
         // temperature/maxTokens 列本身仍是 deprecated 占位。
-        // 上层字段级优先级见 services/resolve-llm-call-params.ts 头注释。
+        // 上层字段级优先级见 services/agents/resolve-llm-call-params.ts 头注释。
         skillParamOverrides: parseSkillParamOverrides(config.paramOverrides),
         // 路由仅继承上层 temperature/maxTokens，供未声明 prompt/覆盖的调用回退
         temperature: inheritedRoute.temperature,
@@ -422,7 +422,7 @@ export class APIRouter {
         return null;
       }
 
-      // user-provider 与平台同渠道时继承其思考模式/强度/结构化输出默认
+      // user-provider 无条件继承平台思考模式/强度/结构化输出默认
       // （此前硬编码 'default' → 上游预思考开启，path-gen 类长任务被烧慢超时）
       let responseFormat: 'none' | 'json_object' = 'none';
       let thinkingMode: 'default' | 'enabled' | 'disabled' = 'default';

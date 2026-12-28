@@ -134,5 +134,14 @@ describe('secret redaction', () => {
       nested: { password: '[REDACTED]', note: 'key sk-[REDACTED]' }
     })
     expect(redactSecretText('Authorization: Bearer abc.def.ghi')).toBe('Authorization: Bearer [REDACTED]')
+    // R-04 回归：合成假凭据（拼接避免触发静态密钥扫描）
+    const gh = 'ghp_' + 'a'.repeat(36)
+    const ghPat = 'github_pat_' + 'b'.repeat(24)
+    const aws = 'AKIA' + 'C'.repeat(16)
+    const pem = '-----BEGIN PRIVATE ' + 'KEY-----'
+    expect(redactSecretText(`token ${gh}`)).toBe('token [GITHUB_TOKEN REDACTED]')
+    expect(redactSecretText(`pat ${ghPat}`)).toBe('pat [GITHUB_TOKEN REDACTED]')
+    expect(redactSecretText(`aws ${aws}`)).toBe('aws [AWS_KEY REDACTED]')
+    expect(redactSecretText(`pem ${pem}`)).toBe('pem [PRIVATE_KEY REDACTED]')
   })
 })

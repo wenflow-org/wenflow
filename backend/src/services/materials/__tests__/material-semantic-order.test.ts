@@ -94,4 +94,47 @@ describe('投影侧窗口内重排（成员/数量不变）', () => {
     const out = buildPromptFriendlyMaterials(packWith(6), { ...STAGE_MATERIAL_LIMITS, maxSections: 3 }, { stageNumber: 1, stageCount: 2 }, null);
     expect(out![0].sections.map((item) => item.id)).toEqual(['s-1', 's-2', 's-3']);
   });
+
+  it('2026-12-26：多资料同号 s-1 不碰撞——低相关文档的 s-1 不会覆盖高相关文档的 s-1 排序', async () => {
+    const { collectMaterialSectionRefs } = await import('../material-prompt-projection');
+    const twoPacks = [
+      {
+        pack: {
+          title: '文档A',
+          sourceUrl: 'attachment://a.md',
+          materialId: 'mat-a',
+          tldr: 'A',
+          sections: [
+            { id: 's-1', title: 'A1无关', summary: '' },
+            { id: 's-2', title: 'A2核心', summary: '' },
+          ],
+          keyPoints: [],
+        },
+      },
+      {
+        pack: {
+          title: '文档B',
+          sourceUrl: 'attachment://b.md',
+          materialId: 'mat-b',
+          tldr: 'B',
+          sections: [
+            { id: 's-1', title: 'B1核心', summary: '' },
+            { id: 's-2', title: 'B2无关', summary: '' },
+          ],
+          keyPoints: [],
+        },
+      },
+    ];
+    const refs = collectMaterialSectionRefs({ resources: { materials: twoPacks } });
+    // query=[1,0]；A1=[0,1](差), A2=[1,0](优), B1=[0.95,0.1](优), B2=[0.1,1](差)
+    const order = await buildSectionSemanticOrder({
+      query: '核心',
+      sections: refs,
+      embed: async () => [[1, 0], [0, 1], [1, 0], [0.95, 0.1], [0.1, 1]],
+    });
+    const out = buildPromptFriendlyMaterials(twoPacks, { ...STAGE_MATERIAL_LIMITS, maxSections: 2 }, null, order);
+    // 文档A 应把 A2(s-2) 排前面；文档B 应把 B1(s-1) 排前面——互不污染！
+    expect(out![0].sections.map((s) => s.id)).toEqual(['s-2', 's-1']);
+    expect(out![1].sections.map((s) => s.id)).toEqual(['s-1', 's-2']);
+  });
 });

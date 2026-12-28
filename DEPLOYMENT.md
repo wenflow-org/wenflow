@@ -115,7 +115,7 @@ Compose 默认发布到 `127.0.0.1`，适合本机试用。远程访问请在宿
 
 Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app/data/prompts`。后续容器重建会保留管理台已发布的文件，镜像附带的新文件会补入，新版本的已有文件需要通过提示词发布流程合入。
 
-路径质量评审在后台运行，不影响正常路径交付。仅在隔离实验环境设置 `VIRTUAL_PATH_REVIEW_EXPERIMENT=1`，用于比较虚拟学员路径的原版和一次返工版；返工版不会覆盖已交付路径。
+路径质量评审在后台独立泳道运行，不影响正常路径交付（事件类型与消费者见 `backend/src/bootstrap/schedulers.ts`）。原隔离实验开关已退役，当前没有单独的比较/返工开关。
 
 ### 局域网调试（Windows）
 
@@ -146,7 +146,7 @@ npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 | 初始管理员 | 开发环境不配 `INIT_ADMIN_PASSWORD` 时用内置默认 `ChangeMe_2026_Admin`；生产必须显式设置（≥12 位含大小写与数字） | 生产留空则跳过创建，无管理员可登录 |
 | 数据库 | 默认 `DATABASE_URL=file:./dev.db` + `SYSTEM_DATABASE_URL=file:../system.db`，SQLite 零外部依赖；`npm run dev` 内置迁移部署 | — |
 
-首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建；内置 **100 张**金标学习者卡（golden 53 张 + frontier 47 张）不随启动自动播种，改为在卡库页按需点击「加载卡库」导入。
+首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建；内置 **60 张**学习者源卡（36 golden + 24 frontier，其中 4 张 triage 守门哨兵），**56 张可运行卡**不随启动自动播种，改为在卡库页按需点击「加载卡库」导入。
 
 **第 2 档：按需增强（不配 → 对应能力整体降级，fail-open，不报错）**
 
@@ -156,8 +156,7 @@ npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 | 基础设施模型 · Rerank | `RERANK_API_URL/KEY/MODEL`（默认 `BAAI/bge-reranker-v2-m3`；密钥留空沿用 Embedding 的） | 召回后语义重排 | 同上 |
 | 决策模型（decision-gate） | `DECISION_PROVIDER`（默认 `startlux`；也支持 `custom`）+ `STARTLUX_DECISION_API_KEY`（或 `DECISION_CUSTOM_*`） | 资料质量闸门的判定 | 闸门自动按放行处理，不阻塞路径生成 |
 | 联网搜索 / 抓取 | `SEARCH_*` / `FETCH_*`（TinyFish 免费） | 目标资料采集（找 URL + 取正文） | 资料采集外挂不可用，其余流程正常 |
-| 生图 | `IMAGE_PROVIDER/URL/KEY/MODEL` | 仅环境变量配置的后端生图能力（无管理界面；产品面已下线） | 不配置则不可用 |
-| 离线质量评审 | `OFFLINE_EVAL_*` | 课堂/路径质量离线评审 | 评审不可用，不影响在线教学 |
+| 生图 | `TEACHING_VISUAL_ENABLED=1` + `IMAGE_PROVIDER/URL/KEY/MODEL` | 课堂配图（默认关闭；仅显式开启的视觉实验通道；无管理界面，产品面已下线） | 不配置或未开启则不可用 |
 
 **第 3 档：访问拓扑（本机玩可全部默认；远程/反代必改）**
 
@@ -209,14 +208,15 @@ node scripts/setup-env.mjs --auto
 cp backend/.env.example backend/.env
 ```
 
-至少填写以下四项（`JWT_SECRET` 不少于 32 位随机字符，加密密钥为 32 字节 Base64）：
+至少填写以下三项（`JWT_SECRET` 不少于 32 位随机字符，加密密钥为 32 字节 Base64）；AI 配置可留空，启动后进 `/admin` 配置，不阻塞启动：
 
 ```env
 JWT_SECRET=<至少 32 位随机串>
 SECRET_ENCRYPTION_CURRENT_KEY_ID=v1
 SECRET_ENCRYPTION_KEYS=v1:<32 字节 Base64>
-AI_API_KEY=<真实 API Key>
 ```
+
+`AI_API_URL` / `AI_API_KEY` / `AI_MODEL` 为可选项，见上表。
 
 随机值生成命令：
 
@@ -246,7 +246,7 @@ node -e "console.log('v1:'+require('crypto').randomBytes(32).toString('base64'))
 | `TRUST_PROXY` | 直接连接后端的受信代理 IP/CIDR（或逗号分隔列表 / 非负跳数）；生产禁止 `true`（启动拒绝），非法值启动失败；`ADMIN_ACCESS_MODE` 非 `any` 时 `true`/跳数会被判为可伪造管理端白名单 | `127.0.0.1` |
 | `SHUTDOWN_DEADLINE_MS` | SIGTERM 后 HTTP drain 和后台组件停止的总时限 | `25000` |
 | `INIT_ADMIN_NAME` | 初始管理员用户名 | `admin` |
-| `INIT_ADMIN_PASSWORD` | 初始管理员密码，至少 12 位且包含大小写字母和数字 | 无默认值 |
+| `INIT_ADMIN_PASSWORD` | 初始管理员密码，至少 12 位且包含大小写字母和数字；开发/测试未设置时回退内置默认 `ChangeMe_2026_Admin` | 生产无默认值，留空则跳过创建 |
 
 部署示例：
 
@@ -339,7 +339,7 @@ docker compose start backend
 
 独立的 `docker-compose.operations.yml` 不影响常规 `docker compose up`。两个 compose 文件的默认项目名都已固定为 `wenflow`，主数据卷默认名因此是 `wenflow_wenflow_data`，与 operations 外部卷默认值一致；若自定义 `COMPOSE_PROJECT_NAME`，备份/还原命令必须使用同一个值。若此前是从非 `wenflow` 目录启动的旧部署，请继续用当时的目录名作为 `COMPOSE_PROJECT_NAME`（否则会指向新卷），或先确认数据已迁移再切换。`backup` service 在 `stop backend` 后以读写方式短时挂载现有主数据卷（SQLite 主库/系统库固定为 WAL 模式，需要可写目录创建 `-shm`；备份程序只用只读连接读库），并将备份写入独立宿主目录。不要把 `/app/backups` 映射回 `wenflow_data`。
 
-不要在数据卷仍保留时删除/重建 `backend/.env`：`docker-start.sh` 会为新 `.env` 生成新的 `SECRET_ENCRYPTION_KEYS`（`v1`），旧库里的加密密钥将无法解密且不会在启动时被阻止。先备份 `.env` 或至少保留旧 `SECRET_ENCRYPTION_KEYS`。
+不要在数据卷仍保留时删除/重建 `backend/.env`：`docker-start.sh` 会为新 `.env` 生成新的 `SECRET_ENCRYPTION_KEYS`（`v1`），旧库里的加密密钥将无法解密；此时启动会被上文的 Keyring 连续性校验拦截并列出缺失 keyId。请先用备份中的旧 `SECRET_ENCRYPTION_KEYS`（或旧 `.env`）恢复；若确认旧密文与备份都不再需要，才按上文删除标记文件或使用一次性放行开关。
 
 #### 从备份还原（停写窗口）
 
@@ -380,7 +380,7 @@ npm run security:scan:current
 npm run security:scan:history
 ```
 
-仓库历史中已确认存在两枚疑似真实的旧 API Key，指纹记录在 `SECURITY.md`。扫描基线只避免重复报告，不代表凭据仍可安全使用；必须在 Provider 后台撤销或轮换，并检查调用日志、来源 IP 和账单。不要通过发送测试请求验证泄露 Key 是否仍有效。
+仓库历史中已确认存在五个需撤销/轮换的历史凭据指纹（记录在 `SECURITY.md`，与 `.secret-scan-baseline.json` 的历史放行清单一致；并非全部是 AI Provider 的 API Key）。扫描基线只避免重复报告，不代表凭据仍可安全使用；请按 `SECURITY.md` 清单逐项到对应签发方撤销或轮换，并检查调用日志、来源 IP 和账单。不要通过发送测试请求验证泄露 Key 是否仍有效。
 
 本地 SQLite 开发环境请保持：
 
@@ -396,7 +396,7 @@ SYSTEM_DATABASE_URL=file:../system.db
 - 主库历史：`backend/prisma/migrations/`
 - System DB 历史：`backend/prisma/system/migrations/`
 - 旧混合 SQL 仅归档于 `backend/prisma/legacy-migrations/`，不能用于 deploy。
-- `npm run prisma:migrate:verify-clean` 会在两个临时空库上验证 deploy、幂等、无 drift、表归属和 SQLite 完整性。
+- `npm run prisma:migrate:verify-clean` 会在临时空库上验证 deploy、幂等、无 drift、表归属和 SQLite 完整性；当前回放会创建主库、System 库与遥测库（三个库）。
 
 已有数据库不能直接运行 baseline migration。先备份并执行只读审计：
 
@@ -550,7 +550,7 @@ curl http://127.0.0.1/readyz
 
 `migrations` 检查除核对 `_prisma_migrations` 存在且无未完成/已回滚行外，还会把磁盘迁移目录（`prisma/migrations`、`prisma/system/migrations`，拆分遥测时含 `prisma/telemetry/migrations`）中的迁移名与已应用集合比对：磁盘有而 DB 未应用的迁移判失败（503）；迁移目录缺失/不可读时降级为只校验 DB 行状态。`aiConfiguration` 仍为 warning-only，不计入 ready。
 
-收到 `SIGTERM` 或 `SIGINT` 后，后端会立即进入 drain，`/readyz` 返回 503，并停止接受新连接。Background Task Tracker 会先拒绝新后台生成或刷新任务，并等待已经启动的路径生成、阶段补全、Dashboard/学习者快照和启动回填完成。随后依次停止 HTTP 活跃请求、Teaching/协作、Outbox、Gateway/EventBus 和双 Prisma 连接。默认总时限为 25 秒；超时会强制关闭 HTTP 连接并以非零状态退出。Docker `stop_grace_period` 为 35 秒，应始终大于 `SHUTDOWN_DEADLINE_MS`。
+收到 `SIGTERM` 或 `SIGINT` 后，后端会立即进入 drain，`/readyz` 返回 503，并停止接受新连接。Background Task Tracker 会先拒绝新后台生成或刷新任务，并等待已经启动的路径生成、阶段补全、Dashboard/学习者快照和启动回填完成。随后依次停止 HTTP 活跃请求、Teaching/协作、Outbox、Gateway/EventBus 和 Prisma 连接（主库 + System，拆分遥测时含遥测库）。默认总时限为 25 秒；超时会强制关闭 HTTP 连接并以非零状态退出。Docker `stop_grace_period` 为 35 秒，应始终大于 `SHUTDOWN_DEADLINE_MS`。
 
 ---
 

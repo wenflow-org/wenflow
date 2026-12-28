@@ -1,11 +1,7 @@
 /**
- * 教学回合引擎（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
- *
- * 职责：开场生成（generateOpening：模式决策 + LLM + 确定性兜底 + 超时护栏）与
- * 学生消息处理主回路（processStudentMessage：输入围栏 → 教学回合 LLM → 阶段推进 →
- * 检查点出题/判分挂载 → 知识增量与暖场合并 → 状态与事件落库）。
- * 两函数不触及 orchestrator 实例状态（纯数据进出 + 仓储/服务协作），按普通函数迁出；
- * facade 保留同名委托，行为与拆分前逐一等价。
+ * 教学回合引擎 · 阶段 3（invokeTeachingSkill）：
+ * 装配教学回合输入并调用 teaching-turn（含学生链接/补充材料围栏与同轮复调），
+ * 产出原始模型输出、运行时信封与补充材料同步结果。
  */
 import { logger } from '../../utils/logger';
 import { executeSkill } from '../../skills';
@@ -44,57 +40,15 @@ import {
   extractTeachingPromptDebug,
 } from './teaching-turn-shared';
 import { emitSupplementProgress } from './teaching-turn-engine.progress';
-import type { TeachingKnowledgePointState, TeachingSessionMessage, TeachingSessionRecord } from './TeachingSessionRepository';
-import type { TeachingTurnContext } from './teaching-turn-engine.context';
-import type { TeachingScenarioContext } from './TeachingContextBuilder';
-import type { SessionArtifacts } from './checkpoint-shared';
-import type { LessonContract, LessonReport } from './lesson-contract';
-import type { LessonPhaseTurnView } from './lesson-phase';
-import type { TeachingCheckpoint } from './teaching-checkpoint';
-import type { TeachingPrecheck } from './teaching-precheck.service';
-import type { VisualOpportunity } from './teaching-visual.cues';
-import type { BoardState } from './board-state';
-import type { AnchorProbePlan } from '../learner/anchor-probe';
-import type { StudentLinkOutcome, StudentLinkPlan } from './teaching-supplement.service';
+import { recallTopicPackExcerptsForTurn } from './teaching-context-materials';
+import type { TeachingKnowledgePointState } from './TeachingSessionRepository';
+import type {
+  TeachingTurnInvokedState,
+  TeachingTurnPhaseState,
+} from './teaching-turn-engine.types';
 
-interface InvokeTeachingSkillContext extends TeachingTurnContext {
-  session: TeachingSessionRecord;
-  context: TeachingScenarioContext;
-  updatedMessages: TeachingSessionMessage[];
-  previousTeachingState: Record<string, unknown> & {
-    classroomEventHistory?: unknown;
-    pendingCheckpoint?: unknown;
-  };
-  sessionArtifacts: SessionArtifacts;
-  lessonContract: LessonContract;
-  previousLessonReport: LessonReport | undefined;
-  isResumeContinue: boolean;
-  effectiveInitialKnowledgeState: unknown;
-  frozenKnowledgeState: TeachingKnowledgePointState[];
-  submittedCheckpoint: TeachingCheckpoint | null;
-  submittedCheckpointAttempts: number;
-  checkpointCorrectAnswer: string | null;
-  exitTicketVerdict: { passed: boolean; detail: string | null } | null;
-  exitTicketAttempts: number;
-  exitTicketCorrectAnswer: string | null;
-  phaseView: LessonPhaseTurnView | null;
-  promptPrecheck: TeachingPrecheck | null;
-  precheck: TeachingPrecheck | null;
-  schemaHypothesis: { active: boolean; sinceMessages?: number };
-  independentGapKcs: string[];
-  previousTeachingAssistantCount: number;
-  supplementPromotion: { slot: SupplementSlot | null; payload: ReturnType<typeof buildSupplementPayload> };
-  resumedEvent: unknown;
-  visualOpportunity: VisualOpportunity | null;
-  boardForTurn: BoardState | null;
-  anchorTarget: AnchorProbePlan | null;
-  linkPlan: StudentLinkPlan;
-  studentLinkOutcome: StudentLinkOutcome | null;
-}
-
-export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<void> {
-  const c = ctx as unknown as InvokeTeachingSkillContext;
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketVerdict, exitTicketAttempts, exitTicketCorrectAnswer, phaseView, promptPrecheck, precheck, schemaHypothesis, independentGapKcs, previousTeachingAssistantCount, supplementPromotion, resumedEvent, visualOpportunity, boardForTurn, anchorTarget, linkPlan, studentLinkOutcome } = c;
+export async function invokeTeachingSkill(ctx: TeachingTurnPhaseState): Promise<TeachingTurnInvokedState> {
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, previousLessonReport, frozenKnowledgeState, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketVerdict, exitTicketAttempts, exitTicketCorrectAnswer, phaseView, promptPrecheck, precheck, schemaHypothesis, independentGapKcs, previousTeachingAssistantCount, supplementPromotion, resumedEvent, visualOpportunity, boardForTurn, anchorTarget, linkPlan, studentLinkOutcome } = ctx;
   const turnInput = await buildTeachingTurnInput({
     ...session,
     // 断线续讲：把 session-resumed 追加进本轮可见事件（非续讲回合不带该键，行为不变）。
@@ -187,6 +141,21 @@ export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<voi
   if (supplementPromotion.payload) {
     // T7-01：网页采集的补充材料是外部文本（数据不是指令）——命中注入信号时包 UNTRUSTED 边界。
     (turnInput.scenario as Record<string, unknown>).supplementaryMaterial = fenceUntrustedValue(supplementPromotion.payload);
+  } else if (context.topicPackId && message) {
+    // 2026-12-26 Topic Pack v2：专题路径在学生实质追问时，按需从包内已有缓存向量的其它资料补充检索 ≤2 段，
+    // 复用 supplementaryMaterial 动态尾部槽位（不击穿 KV 前缀缓存；非专题路径零执行）。
+    const topicRag = await recallTopicPackExcerptsForTurn({
+      topicPackId: context.topicPackId,
+      query: message,
+      excludeMaterialIds: (context.activeTaskMaterialExcerpts || []).map((item) => item.materialId),
+    });
+    if (topicRag) {
+      (turnInput.scenario as Record<string, unknown>).supplementaryMaterial = fenceUntrustedValue({
+        topic: topicRag.topic,
+        source: topicRag.source,
+        excerpt: topicRag.excerpt,
+      });
+    }
   }
   const supplementStatus = supplementStatusForScenario(
     supplementPromotion,
@@ -266,7 +235,7 @@ export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<voi
   if (studentLinkStatus) {
     (turnInput.scenario as Record<string, unknown>).linkStatus = studentLinkStatus;
   }
-  // 教学回合 wall-clock 超时兜底：LLM 挂起时避免操作租约（30min）被占导致会话内所有操作 409 BUSY；
+  // 教学回合 wall-clock 超时兜底：LLM 挂起时避免操作租约（2min + 30s 心跳续租）被占导致会话内所有操作 409 BUSY；
   // 超时走 releaseOperation + 客户端重试路径（revision 未递增，重试安全）。
   // 阈值对齐 platform_settings.aiReliability.defaultRequestTimeoutMs（300s）：
   // 旧值 90s 会误杀正常回合——教学回合含 2 次 LLM 调用（模拟器 + teaching-turn），上游慢时单次即可超 90s。
@@ -383,5 +352,5 @@ export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<voi
       });
     }
   }
-  Object.assign(ctx, { turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload });
+  return Object.assign(ctx, { turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload });
 }

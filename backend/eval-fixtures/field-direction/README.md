@@ -1,7 +1,8 @@
 # 字段方向评测夹具
 
-一个夹具 = 一个 skill 的一次真实业务场景。评测脚本 `tools/experiments/eval-field-direction.ts`
-用它跑真实模型，验证「给这段上下文 + 该 skill 的 core 编译产物，字段能否稳定产出、方向是否对」。
+一个夹具 = 一个 skill 的一次真实业务场景。
+
+> **状态（2026-12-28）**：评测脚本 `tools/experiments/eval-field-direction.ts` 已随 detached experiments 套件移除，本目录仅保留夹具格式与历史事故场景；下文的历史命令均不可再执行。
 
 ## 为什么是行为评测
 
@@ -35,32 +36,15 @@
 - 嵌套子字段用点路径，如 `confirmedProposal.scope_size`、`learnerState.readyToProceed`；
 - 夹具里的字段必须能在 `prompts/core/<skillId>.yaml` 的字段表里找到，`--dry` 会先校验。
 
-## 跑法
+## 跑法（已退役）
 
-```bash
-# 只校验夹具与 core 字段对齐（不调模型）
-npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --dry
-
-# 实跑（默认 runs=2、判官开启）
-npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --runs=2
-
-# 单轮超时保护（默认 360s）：provider 卡住时该轮直接判失败，继续下一轮
-npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --timeout-ms=120000
-
-# 有字段不稳定时退出码 1
-npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=goal-conversation --strict
-
-# 清理评测写入的遥测（按 traceId 精确删除，不碰业务行）
-npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --clean
-```
+原评测 CLI 支持 `--dry`（只校验夹具与 core 字段对齐）、`--runs`（实跑轮数）、`--timeout-ms`、`--strict`（不稳定时退出码 1）与 `--clean`（按 traceId 清理评测遥测）；这些入口已随脚本删除。当前行为验收请在测试/预发环境用真实网关按夹具场景人工抽样，或先确认新的评测入口维护归属后再自动化。
 
 判据：同一个字段在**每一次 run** 都通过（结构核对 + 判官语义判定）才算 `STABLE`。
 只在部分 run 通过 → `UNSTABLE`，说明提示词或上下文还不足以让模型稳定走对方向，应改提示词，
 而不是加门禁拦截输出。
 
-默认温度与 maxTokens 取自 core 的 `params`（与线上同一预算）；夹具里写 `temperature` / `maxTokens`
-才覆盖。评测调用统一带 `traceId=eval-field-direction` 落遥测，`--clean` 按该标记整批删除；
-不清理会污染 `payload-prefix` 稳定性门禁（它读最近 30 条真实调用的键序）。
+历史实现中，默认温度与 maxTokens 取自 core 的 `params`（与线上同一预算）；夹具里写 `temperature` / `maxTokens` 才覆盖。评测调用统一带 `traceId=eval-field-direction` 落遥测，`--clean` 按该标记整批删除；不清理会污染 `payload-prefix` 稳定性门禁（它读最近 30 条真实调用的键序）。
 
 ## 历史翻车 case（2026-12-07 迁移）
 
@@ -76,14 +60,7 @@ npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --clean
 | `goal-conversation.work-background.json` | 把「后端开发想搞懂大模型幻觉」改写成做一个产品方案 |
 | `goal-conversation.offline-deliverable.json` | 把每天打卡/拍照发群/线下买材料当成 `first_deliverable` |
 
-跑法（发版前或大改提示词后，按需挑几条）：
-
-```bash
-npx ts-node --transpile-only tools/experiments/eval-field-direction.ts \
-  --skill=goal-conversation \
-  --fixture=eval-fixtures/field-direction/goal-conversation.exit-signal.json \
-  --runs=3 --strict
-```
+发版前或大改提示词后，可按上表场景用真实网关人工抽样（原 `--fixture=... --runs=3 --strict` 入口已退役）。
 
 **清理口径**：静态测试只查编译器与接线（YAML/字段/枚举/条件表达式引用/编排注入），
-不再查自然语言文案；行为正确性由确定性代码单测与这里的真实模型评测负责。
+不再查自然语言文案；行为正确性由确定性代码单测与真实模型行为验收负责（当前仓库内无评测 CLI，见文首状态说明）。

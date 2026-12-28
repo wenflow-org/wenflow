@@ -250,16 +250,12 @@ describe('#252 无板指代两次改写均失败：整轮不 500、学生输入�
     expect(turnInput.boardContext).toBe(describeBoardForTeacher(null))
     expect(turnInput.boardContext).toContain('本任务暂无板书')
 
-    // ② 不再抛错（旧行为：buildTeachingOutcome 抛 TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD → 路由 500）
+    // ② 不再抛错，也不再触发无板指代重试（2026-12-28 退为 flagged-only 观测）
     expect(result.aiResponse).toBe(DEIXIS_REPLY)
-    // ③ 改写重试真的发生过：两次模型调用，第 2 次带上点名改写的重试指令
-    expect(mockGatewayExecute).toHaveBeenCalledTimes(2)
-    const secondCall = JSON.stringify(mockGatewayExecute.mock.calls[1][0])
-    expect(secondCall).toContain('TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD')
-    expect(secondCall).toContain('本轮不要输出 figure/diagram')
+    expect(mockGatewayExecute).toHaveBeenCalledTimes(1)
   })
 
-  it('学生这一轮的 user 消息随回合一起落库（旧行为：整轮 throw → 该消息不进库）', async () => {
+  it('学生这一轮的 user 消息随回合一起落库（且正文不再被正则硬挖改写）', async () => {
     const session = boardlessSession()
     mockClaimOperation.mockResolvedValue(claim(session))
 
@@ -275,12 +271,10 @@ describe('#252 无板指代两次改写均失败：整轮不 500、学生输入�
     // ③ 学生原文落库（原文而非围栏后的文本）
     const lastUser = [...messages].reverse().find((message) => message.role === 'user')
     expect(lastUser?.content).toBe(STUDENT_MESSAGE)
-    // ④ 老师这一轮也落了库（回合整体提交，不是空提交）；正文里指向「板/图」的那截
-    // 会被引擎既有的悬空引用剥离器（D10）删掉，故只断言非空且板指代已被剥。
+    // ④ 老师这一轮原文落库（2026-12-28：D10 退为 flagged-only，不再正则硬挖正文）
     const assistant = messages[messages.length - 1]
     expect(assistant.role).toBe('assistant')
-    expect(assistant.content.length).toBeGreaterThan(0)
-    expect(assistant.content).not.toContain('白板上')
+    expect(assistant.content).toBe(DEIXIS_REPLY)
     // ⑤ revision 正常推进（旧行为：整轮 500 时 revision 停在上一轮）
     expect(result.revision).toBe(session.revision + 1)
   })

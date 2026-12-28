@@ -11,6 +11,7 @@
 import { getCurrentInstance, watch, type Ref } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { consumePageSizeRestore } from '@/utils/pageSizeMemory'
+import { detailPathOf } from './admin-shell/detailPaths'
 
 /**
  * 测试/审计账号命名前缀（**唯一出处**，勿内联到别处）。
@@ -208,7 +209,7 @@ export function normalizeLearnerTab(tab: unknown): LearnerTab {
  * 归并凭据/回滚意图）落「记忆调度」页签。
  */
 export function memoryReviewUrl(userId: string): string {
-  return `/admin/learner-state?view=learner&id=${encodeURIComponent(String(userId || ''))}&tab=memory-ops`
+  return `${detailPathOf('learner-state', 'learner', String(userId || ''))}?tab=memory-ops`
 }
 
 /* ================= 列表筛选 / 页码 ↔ URL query 双向同步 ================= */

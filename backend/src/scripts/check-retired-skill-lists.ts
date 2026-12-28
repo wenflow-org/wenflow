@@ -8,7 +8,7 @@
  * 2. 活跃守卫：ALL_RETIRED_SKILLS ∩ 注册集（allSkillDefinitions 名称，含 v4-aux） = ∅。
  *    仍在注册中的 skill 由此守卫保护——把注册中 skill 放入退役名单会在此被拒绝（须先摘注册）。
  *    说明：静态检查只能覆盖注册集；"零生产调用"判定需调用点审计，见
- *    services/skill-output-validator.ts 排除名单注释（自述口径）。
+ *    services/skill-registry/skill-output-validator.ts 排除名单注释（自述口径）。
  * 3. manifest 状态一致性：退役 skill 不得存在 prompts/core/<id>.yaml（core 文件=活跃证据），
  *    也不得存在 prompts/manifests/<id>.yaml（2026-12-06 起残留 manifest 已清理，不再放行白名单）。
  *
@@ -67,7 +67,7 @@ function main() {
     `[retired:check] 活跃注册集 ${activeNames.size} 项；不在退役名单的受保护项: ${protectedActive.join(', ')}`,
   );
   console.log(
-    '[retired:check] 零生产调用判定说明：静态检查仅覆盖注册集；调用点审计口径见 services/skill-output-validator.ts 排除名单注释',
+    '[retired:check] 零生产调用判定说明：静态检查仅覆盖注册集；调用点审计口径见 services/skill-registry/skill-output-validator.ts 排除名单注释',
   );
 
   if (errors.length > 0) {

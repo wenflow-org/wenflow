@@ -1,5 +1,5 @@
 /**
- * Autopilot 全自动模式：一次启动，以「整个 Goal 的 Path 全部完成」为唯一终点。
+ * Autopilot 全自动模式：一次启动，默认以「整个 Goal 的 Path 全部完成」为终点（target=final）；也可指定 target=stage 只推进当前阶段。
  *
  * 与「一键全流程」(run-full) 的区别：
  *  - 脱离 HTTP 请求上下文执行（runWithContext 无 abortSignal），浏览器切走/超时不会取消 LLM；
@@ -19,7 +19,7 @@ import simulationCoordinator from './coordinators/simulation.coordinator'
 import blackboxVirtualLearnerRunner from './blackbox-runner'
 import { safeJsonParse } from '../../utils/safe-json'
 import { resolveSessionBudget, computeLearnProgressSignature } from './session-budget'
-import { getRuntimeVirtualLabSettings, DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT } from './services/virtual-lab-settings.service'
+import { getRuntimeVirtualLabSettings } from './services/virtual-lab-settings.service'
 import { resolveSessionSimulatedNow } from './services/simulation-clock-resolver'
 import { runWithSimulatedClock } from './services/simulation-clock-context'
 import type { VirtualSessionWithProfile } from './vlab-types'
@@ -28,9 +28,6 @@ import {
   AUTOPILOT_GOAL_MAX_ROUNDS,
   AUTOPILOT_GOAL_RETRIES,
   AUTOPILOT_LESSON_RECOVERY_LIMIT,
-  AUTOPILOT_BLACKBOX_STEP_RETRIES,
-  AUTOPILOT_PATH_WAIT_LIMIT_MS,
-  AUTOPILOT_OBSERVE_REFRESH_INTERVAL_MS,
   AUTOPILOT_LOOP_PAUSE_MS,
   AUTOPILOT_CONCURRENCY_LIMIT_FALLBACK,
   AutopilotMode,
@@ -38,15 +35,12 @@ import {
   AutopilotState,
   AutopilotConflictError,
   AutopilotTerminalError,
-  AutopilotQueueFullError,
   TERMINAL_STATUSES,
   AUTOPILOT_RECONCILE_INTERVAL_MS,
-  AUTOPILOT_STALE_RUN_FRESHNESS_MS,
   isStaleAutopilotRun,
   autopilotStatusForTerminalSession,
   isRecoverableLearnError,
   parseStageResults,
-  StageResults,
 } from './autopilot.types';
 export * from './autopilot.types';
 import {
@@ -106,23 +100,6 @@ export class AutopilotService {
   }
 
   /**
-   * 写入 `stageResults.autopilot`（#171 实例 2）。
-   *
-   * 此前是**租约外的整列读改写**：`findUnique` 拿整份 stageResults → 只改 autopilot 子键 →
-   * 整列 `update` 写回。会话租约（`runLeasedExclusive`）只保证同一会话的 autopilot 循环互斥，
-   * **不阻挡其它写者**——`assisted-shared` 的 `mergeSessionStageResults` / `clearSessionStageResultsKey`、
-   * `simulation.coordinator` 的事务写、教学回合写 `teaching` 都可以在两步之间落地，
-   * 于是这里用**旧快照**把它们的写入整列回滚掉：可复现的受害者是 `hold` / `path_review` /
-   * `runtimeStats` 等其它子键被抹回旧快照，管理端表现为「刚保存的状态莫名消失」。
-   * （复核注记：教学 revision 存于 `teaching_sessions` 而非 `stageResults`，本函数也不触碰 revision，
-   * 故「revision 回滚触发 STALE 终局」是此前不实的描述，已在此更正。）
-   *
-   * 现改为与同族一致的**事务内读改写**（范式见 `modules/virtual-lab/routes/virtual-learners.assisted-shared.ts`
-   * 的 `mergeSessionStageResults`）：读与写在同一事务里，别的写者要么在之前（本次读到新值）、
-   * 要么在之后（覆盖本键之外的内容不受影响）。注意只替换 `autopilot` 这一个顶层键，
-   * 其它键一律沿用事务内读到的最新值。
-   */
-  /**
    * 往会话日志追加一条自动驾驶生命周期记录（2026-12-04 座舱盲盒修复）。
    *
    * 为什么由 autopilot 写：创建会话只写了「已创建」一条，真正的推进循环在后台，
@@ -147,6 +124,23 @@ export class AutopilotService {
     })
   }
 
+  /**
+   * 写入 `stageResults.autopilot`（#171 实例 2）。
+   *
+   * 此前是**租约外的整列读改写**：`findUnique` 拿整份 stageResults → 只改 autopilot 子键 →
+   * 整列 `update` 写回。会话租约（`runLeasedExclusive`）只保证同一会话的 autopilot 循环互斥，
+   * **不阻挡其它写者**——`assisted-shared` 的 `mergeSessionStageResults` / `clearSessionStageResultsKey`、
+   * `simulation.coordinator` 的事务写、教学回合写 `teaching` 都可以在两步之间落地，
+   * 于是这里用**旧快照**把它们的写入整列回滚掉：可复现的受害者是 `hold` / `path_review` /
+   * `runtimeStats` 等其它子键被抹回旧快照，管理端表现为「刚保存的状态莫名消失」。
+   * （复核注记：教学 revision 存于 `teaching_sessions` 而非 `stageResults`，本函数也不触碰 revision，
+   * 故「revision 回滚触发 STALE 终局」是此前不实的描述，已在此更正。）
+   *
+   * 现改为与同族一致的**事务内读改写**（范式见 `modules/virtual-lab/routes/virtual-learners.assisted-shared.ts`
+   * 的 `mergeSessionStageResults`）：读与写在同一事务里，别的写者要么在之前（本次读到新值）、
+   * 要么在之后（覆盖本键之外的内容不受影响）。注意只替换 `autopilot` 这一个顶层键，
+   * 其它键一律沿用事务内读到的最新值。
+   */
   private async writeState(
     sessionId: string,
     patch: Partial<AutopilotState>,
@@ -270,12 +264,21 @@ export class AutopilotService {
     if (!session) throw new Error('模拟会话不存在')
     const target = options.target
     const mode = this.resolveMode(session)
-    const current = AutopilotService.readState(session)
 
-    // 每课回合上限：驾驶舱「回合上限」透传（1-100）；未传时沿用上次状态或默认 50
-    const lessonTurnCap = Number.isInteger(options.maxTurns)
+    // 每课回合上限：驾驶舱显式传入（1-100）才落库；未传时按会话预算解析
+    // （故事级 > 画像级 > 默认），不得用写死的 50 覆盖 turnChunkPerLesson（A3-05）。
+    const explicitMaxTurns = Number.isInteger(options.maxTurns)
       ? Math.min(100, Math.max(1, options.maxTurns as number))
-      : (typeof current.maxTurns === 'number' ? current.maxTurns : 50)
+      : undefined
+    const profileData = safeJsonParse<Record<string, unknown>>(
+      (session as { virtual_learner_profiles?: { profile?: string } }).virtual_learner_profiles?.profile,
+      {}
+    )
+    const sessionBudget = resolveSessionBudget({
+      stageResults: parseStageResults(session.stageResults),
+      profileData
+    })
+    const lessonTurnCap = explicitMaxTurns ?? sessionBudget.turnChunkPerLesson
 
     const runId = `autopilot_${sessionId.slice(0, 8)}_${Date.now()}`
     this.runningSessions.add(sessionId)
@@ -283,7 +286,8 @@ export class AutopilotService {
       status: 'running',
       mode,
       target,
-      maxTurns: lessonTurnCap,
+      // 未显式传入时清除旧值，避免上一轮持久化的 maxTurns 反过来覆盖本次预算解析
+      maxTurns: explicitMaxTurns,
       queuePosition: null,
       completedStage: null,
       startedAt: new Date().toISOString(),
@@ -929,10 +933,26 @@ await this.writeState(sessionId, {
   private async executeAssistedStageLoop(sessionId: string, runId: string): Promise<void> { return executeAssistedStageLoopImpl.call(this, sessionId, runId); }
   private async executeBlackboxStageLoop(sessionId: string, runId: string): Promise<void> { return executeBlackboxStageLoopImpl.call(this, sessionId, runId); }
   private async countStep(sessionId: string) {
-    const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
-    if (!session) return
-    const state = AutopilotService.readState(session)
-    await this.writeState(sessionId, { steps: (state.steps || 0) + 1 }, state)
+    // 事务内读最新 state 再 +1：不得带旧 base 回写，否则会覆盖并发写入的 stopRequested
+    // 等字段（A3-P2-05），也可能丢失并发步骤计数。
+    await withTransaction(async (tx) => {
+      const session = await tx.virtual_sessions.findUnique({
+        where: { id: sessionId },
+        select: { stageResults: true }
+      })
+      if (!session) return
+      const stageResults = parseStageResults(session.stageResults)
+      const state = (stageResults.autopilot as AutopilotState | undefined) || { status: 'idle' }
+      stageResults.autopilot = {
+        ...state,
+        steps: (state.steps || 0) + 1,
+        heartbeatAt: new Date().toISOString()
+      }
+      await tx.virtual_sessions.update({
+        where: { id: sessionId },
+        data: { stageResults: JSON.stringify(stageResults), updatedAt: new Date() }
+      })
+    }, { label: 'virtual-lab.autopilot.countStep' })
   }
 
   /** 到达最终目标的落点日志（供驾驶舱/审计可见） */

@@ -183,7 +183,7 @@ export const adminApiConfigApi = {
 
   /**
    * 模型配置总览（只读）：能力注册表 / 别名映射 / 默认解析 / 配置漂移告警。
-   * 模型目录的唯一写源 = File-as-Truth 配置文件 llm-providers.json（doc/MODEL_GATEWAY_DESIGN.md §4.2）。
+   * 模型目录的唯一写源 = File-as-Truth 配置文件 llm-providers.json（doc/architecture/MODEL_GATEWAY_DESIGN.md §4.2）。
    * 2026-11-04 用户「去掉降级这个功能，不要」：降级链 / 部署冷却两项已随降级整条下线。
    */
   getModelRegistry: async () => {

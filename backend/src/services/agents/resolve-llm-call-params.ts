@@ -155,7 +155,7 @@ export function resolveLlmGenerationParams(
   // 模型绑定只来自「模型/路由层」：runtimeOverride > route > codeDefaults。
   // `agent_prompts.model`（active-prompt）是历史遗留的**绑定副本**，已废弃，仅作最后兜底——
   // 否则它会抢走 route 的权威，导致「改平台默认模型对已 seed 的 skill 不生效」
-  // （2026-09 实测：30/30 ACTIVE prompt 带 model 副本；见 doc/MODEL_GATEWAY_DESIGN.md §4.9）。
+  // （2026-09 实测：30/30 ACTIVE prompt 带 model 副本；见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.9）。
   // skill_model_configs.model 经 router.getSkillConfig 进 ResolvedRoute.model（modelExplicit 标记）。
   const model = pickString([
     { value: override.model, source: 'runtime-override' },
@@ -201,7 +201,7 @@ export function resolveLlmGenerationParams(
     }
   }
 
-  // 输出预算策略（2026-09 修正，见 doc/MODEL_GATEWAY_DESIGN.md §4.3）：
+  // 输出预算策略（2026-09 修正，见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.3）：
   //   `maxOutputTokens` 是**模型能力上限**，不是请求参数。
   //   - 调用方声明（prompt/code/route）即权威意图，只做上下界 clamp
   //   - 未声明 → 模型 defaultMaxTokens，其次全局兜底

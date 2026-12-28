@@ -322,6 +322,18 @@ describe('记忆回写不把任务标题当概念名（画像先验卫生）', (
     const arg = mockWriteProfileConcepts.mock.calls[0][2] as WriteProfileArg
     expect(arg.selfState.conceptName).toBe('设置一页宽缩放')
   })
+
+  it('真实任务行字段 linkedConceptName / coreConcept 生效（旧代码读不存在的 linkedConcept）', async () => {
+    mockExecuteSkill.mockResolvedValue(null)
+    await persistAssistedLearnerMemory('vs1', assistedSession(), {
+      id: 't1',
+      title: '把任务标题当概念的反例',
+      linkedConceptName: '真实链接概念',
+      coreConcept: '核心概念',
+    })
+    const arg = mockWriteProfileConcepts.mock.calls[0][2] as WriteProfileArg
+    expect(arg.selfState.conceptName).toBe('真实链接概念')
+  })
 })
 
 describe('结算回写使用最新 learningState（独立评审 P1）', () => {

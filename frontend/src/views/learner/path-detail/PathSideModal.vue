@@ -17,7 +17,9 @@
         @keydown.esc="emit('close')"
       >
         <header class="detail-note__head">
-          <h2 id="sideModalTitle" class="detail-note__title">路径说明</h2>
+          <div class="detail-note__head-copy">
+            <h2 id="sideModalTitle" class="detail-note__title">路径说明</h2>
+          </div>
           <button type="button" class="adjust-dialog__close" aria-label="关闭" @click="emit('close')">
             <svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"></path></svg>
           </button>
@@ -28,17 +30,19 @@
             <p class="detail-note__outcome">{{ finalDeliverable }}</p>
           </section>
 
-          <section v-if="sceneSummaryTitle" class="detail-note__section">
-            <h3 class="detail-note__label">你最初的问题</h3>
-            <p class="detail-note__text detail-note__text--lead">{{ sceneSummaryTitle }}</p>
-          </section>
+          <div v-if="sceneSummaryTitle || sceneProblemBackground" class="detail-note__panel">
+            <section v-if="sceneSummaryTitle" class="detail-note__section detail-note__section--in-panel">
+              <h3 class="detail-note__label">你最初的问题</h3>
+              <p class="detail-note__text detail-note__text--lead">{{ sceneSummaryTitle }}</p>
+            </section>
 
-          <section v-if="sceneProblemBackground" class="detail-note__section">
-            <h3 class="detail-note__label">为什么这样安排</h3>
-            <p class="detail-note__text">{{ sceneProblemBackground }}</p>
-          </section>
+            <section v-if="sceneProblemBackground" class="detail-note__section detail-note__section--in-panel">
+              <h3 class="detail-note__label">为什么这样安排</h3>
+              <p class="detail-note__text">{{ sceneProblemBackground }}</p>
+            </section>
+          </div>
 
-          <section v-if="sceneRows.length" class="detail-note__section">
+          <section v-if="sceneRows.length" class="detail-note__section detail-note__panel">
             <h3 class="detail-note__label">学习节奏</h3>
             <dl class="detail-note__meta">
               <div v-for="row in sceneRows" :key="row.label" class="detail-note__meta-item">
@@ -48,7 +52,7 @@
             </dl>
           </section>
 
-          <section v-if="pathMaterials.length" class="detail-note__section">
+          <section v-if="pathMaterials.length" class="detail-note__section detail-note__panel">
             <h3 class="detail-note__label">学习资料</h3>
             <ul class="detail-note__materials">
               <li v-for="(material, mi) in pathMaterials" :key="mi" class="detail-note__material">
@@ -84,7 +88,7 @@
             </div>
           </section>
 
-          <section v-if="lineageHasAdjustment || latestReplanSnapshot" class="detail-note__section">
+          <section v-if="lineageHasAdjustment || latestReplanSnapshot" class="detail-note__section detail-note__panel">
             <h3 class="detail-note__label">调整记录</h3>
             <dl v-if="lineageRows.length" class="detail-note__meta detail-note__meta--block">
               <div v-for="row in lineageRows" :key="row.label" class="detail-note__meta-item">

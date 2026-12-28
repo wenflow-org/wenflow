@@ -111,30 +111,44 @@
 
 ---
 
-## 5. 图型 × 证据分级（本仓库 15 个 kind + compare 的链路形态）
+## 5. 图型 × 证据分级（本仓库现行 16 个有效图型 + 4 个已退役图型）
 
 > "图型级实证"指有研究直接比较该图型 vs 文本/其他图型；"大类证据"指只能借概念图/图形组织者元分析外推。
+>
+> 现行实现（2026-12-28 核对）：`backend/src/skills/teaching-turn/figure-normalizer.primitives.ts` 的 `FIGURE_KINDS` 含 20 项；其中 `grid` / `compare` / `bins` / `ladder` 已列入 `RETIRED_FIGURE_KINDS`，新出图一律拒绝（历史消息仍可由渲染器显示），现行有效图型 16 个。`FIGURE_KIND_EVIDENCE`（`backend/src/services/ai-teaching/teaching-visual.cues.ts`）未登记的图型在 `figureKindCap()` 中按缺省 D 处理。
+
+### 5.1 现行有效图型
 
 | 图型 | 图型级实证 | 代表研究 | 等级 | 备注 |
 |---|---|---|---|---|
 | position-line（位置线/时间轴） | 有（数轴强、时间轴弱） | Siegler & Ramani 2009；Boroditsky 2000（时间轴方向受语言影响） | **A（数轴）/ B（时间轴）** | 本项目唯一有强证据的图型；方向惯例需按语言/读写习惯 |
 | matrix（矩阵） | 有（矩阵笔记） | Kiewra et al. 1988/1991；Robinson & Kiewra 1995 | **B** | 行列顺序影响学习；适合"命中/归属"类关系 |
-| grid（网格） | 有（邻近矩阵笔记，弱一级） | Kiewra 系列；Colliot et al. 2022（完整组织者优于部分） | B/C | 与 matrix 共用证据，单独实验少 |
 | tree（树） | 有（领域特定：系统发育/分类） | Novick & Hurley 2001；Catley & Novick 2008；Eddy et al. 2013 | **B** | 树会暗示"单一父节点 + 排他层级"，交叉分类会误导 |
-| compare（对照） | 无图型级；借对比表/矩阵证据 | Robinson & Kiewra 1995 | **C（大类 B）** | 效果取决于任务是否要求用表做关系判断；纯展示等于冗余 |
-| compare.chain（链路形态） | 无 | — | **D** | 拓扑本身可读（跳数/边界），但无教学实验 |
 | cycle（闭环） | 弱 | 系统图/因果环探索性研究（待核） | **C** | 循环布局可能暗示"同一/不死"；线性有时更准 |
 | venn（交集） | 弱（小样本、常与合作学习混淆） | Bauer & Johnson-Laird 1993；Stenning & Oberlander 1995 | **C** | 几何只给包含/交叠骨架；非空/为空需阴影或 X |
 | bipartite（二分连线） | 未找到 | 可归入 node-link/概念图大类 | **D** | 概念图元分析不能直接外推；但任务可判定，适合探索 |
-| bins（归类） | 未找到 | — | **D** | "分类边界"是难点时才有价值；否则等于列表 |
-| ladder（阶梯） | 未找到 | — | **D** | 无连线时几何只反映步数 |
 | balance（权衡） | 未找到（平衡秤是测评任务不是教学图） | Inhelder & Piaget 1958；Siegler 1976 | **D** | 隐喻直观，但无教学效果证据 |
 | range-bar（区间条） | 未找到 | 条形图知觉研究可外推 | **D** | 适合"包住/不重叠"这类量级关系 |
 | quadrant（象限） | 未找到 | — | **D** | 2×2 是决策工具，非学习图型 |
 | bullseye（靶盘） | 未找到 | — | **D** | 同心圆有讨论结构实践，非靶盘教学证据 |
 | board（棋盘） | 未找到 | — | **D** | 领域专用（棋类已被排除出测试范围） |
+| cartesian-plot（二维科学坐标图） | 未找到 | — | **D（代码缺省）** | 函数曲线/实验数据点/轨迹；未在 `FIGURE_KIND_EVIDENCE` 登记，按缺省 D |
+| concept-map（概念图） | 无图型级直接比较；属概念图大类 | Nesbit & Adesope 2006；Schroeder et al. 2018（§2） | **D（代码缺省）** | 代码未在证据表登记，按缺省 D；大类证据见 §2 |
+| split-compare（正误对比） | 未找到 | — | **D（代码缺省）** | 左右并排易错/正确做法；无直接教学实验 |
+| state-strip（状态条带） | 未找到 | — | **D（代码缺省）** | 过程类知识多帧速写；无直接教学实验 |
+| visual-canvas（生成式画布） | 未找到 | — | **D（代码缺省）** | 模型生成 SVG/HTML 画布；无直接教学实验 |
 
-> 注：上表共列 16 项，包含渲染器 15 个图型（14 个基础 kind + `position-line` 模板）以及 `compare` 的 `chain` 链路子形态。
+### 5.2 已退役图型（仅保留历史渲染）
+
+| 图型 | 图型级实证 | 代表研究 | 原等级 | 现状 |
+|---|---|---|---|---|
+| grid（网格） | 有（邻近矩阵笔记，弱一级） | Kiewra 系列；Colliot et al. 2022（完整组织者优于部分） | B/C | 已退役；新出图拒绝 |
+| compare（对照） | 无图型级；借对比表/矩阵证据 | Robinson & Kiewra 1995 | **C（大类 B）** | 已退役；新出图拒绝 |
+| compare.chain（链路形态） | 无 | — | **D** | 旧 compare 的链路子形态，随 compare 退役 |
+| bins（归类） | 未找到 | — | **D** | 已退役；新出图拒绝 |
+| ladder（阶梯） | 未找到 | — | **D** | 已退役；新出图拒绝 |
+
+> 注：现行有效图型 16 个；`grid`、`compare`、`bins`、`ladder` 仍保留在类型、渲染器与 `FIGURE_KIND_EVIDENCE` 中用于历史消息 / 兼容，但 `normalizeFigure` 会以 `retired-kind` 拒绝新出图。
 
 ---
 
@@ -161,8 +175,8 @@
 ### 7.1 证据支持的做法（含实现状态）
 
 1. **图后一问**：每张图配一个必须用图回答的问题（排序、找反例、预测、翻译回符号）。依据：生成性学习/自我解释与 §2、§6 的"整合"结论。｜**未实现**（会改变教学回合句式，待单独验证）。
-2. **图型配额按证据分级**：A/B 级（position-line、matrix、grid、tree）优先；C 级（compare、venn、cycle）须配惯例标记；D 级（balance、bins、ladder、bipartite、range-bar、quadrant、bullseye、board）标注"假设待验"，不作为已验证手段对外宣传。｜**已实现**：`figureKindCap()`，A 4 / B 4 / C 3 / D 2。
-3. **不定"逐字冗余"闸门，按等级配额出图**：spec 里没有数值/方向/包含/连接字段的 compare/ladder/bins 不应出图（依据：§1 与 §3 的冗余、无计算优势）。逐字冗余判据经实测不采用：487 张有上下文正文的图中，只有 0.2% 的图其标签 ≥80% 逐字出现在正文里——"文字重排"是**改写与再排版**，不是逐字复制，该闸门几乎不会触发。
+2. **图型配额按证据分级**：A/B 级（position-line、matrix、tree）优先；C 级（venn、cycle）须配惯例标记；D 级（balance、bipartite、range-bar、quadrant、bullseye、board，以及 `FIGURE_KIND_EVIDENCE` 未登记、按缺省 D 处理的 cartesian-plot、concept-map、split-compare、state-strip、visual-canvas）标注"假设待验"，不作为已验证手段对外宣传。｜**已实现**：`figureKindCap()`，A 4 / B 4 / C 3 / D 2。
+3. **不定"逐字冗余"闸门，按等级配额出图**：spec 里没有数值/方向/包含/连接等结构字段时不应出图（依据：§1 与 §3 的冗余、无计算优势）；已退役的 compare/ladder/bins 等图型对新出图一律拒绝。逐字冗余判据经实测不采用：487 张有上下文正文的图中，只有 0.2% 的图其标签 ≥80% 逐字出现在正文里——"文字重排"是**改写与再排版**，不是逐字复制，该闸门几乎不会触发。
 4. **评审改成标签移除任务**：§4；不再用"眯眼通过/不通过"当门槛。｜**实现边界**：只有按 spec 字段的"几何承载"粗判（§8）；标签移除截图任务不在实现内。
 
 ### 7.2 不能声称的（负面清单）

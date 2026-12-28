@@ -6,8 +6,8 @@
  * - `POST /api/admin/presets`：一键加载（幂等同步定义 → 实例；语义 = seeder 的
  *   `runBuiltinVirtualLearnersSeed`，保留运行时产物、绝不删实例），返回同步结果 + 新快照。
  *
- * 为什么单独一个路由文件而没挂进 `admin/virtual-learners.ts`：
- * 该文件正在被并发拆分（纯搬移），本端点属独立域（预置定义同步），
+ * 为什么单独一个路由文件而没挂进 `modules/virtual-lab/routes/virtual-learners.ts`：
+ * 本端点属独立域（预置定义同步），不随虚拟学习者路由簇拆分；
  * 装配点统一留在 `bootstrap/routers.ts`（`/api/admin/presets`）。
  *
  * 分层：本文件不得 import 数据库客户端（`scripts/check-route-db-boundary.mjs` 棘轮），

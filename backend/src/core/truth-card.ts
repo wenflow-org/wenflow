@@ -1,5 +1,5 @@
 /**
- * truthCard v1 core (P1, frozen by plan/pedagogy.md §1).
+ * truthCard v1 core (P1, frozen contract).
  *
  * This module is the single structural contract for `truthCard/v1` objects:
  *   - `validateTruthCard(raw)` checks shape/enums/ranges/uniqueness/references only;

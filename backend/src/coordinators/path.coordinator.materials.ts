@@ -1,14 +1,9 @@
 import { logger } from '../utils/logger';
-import prisma from '../config/database';
 import { enqueueBackgroundJob } from '../services/jobs/background-job.service';
 import { captureBackgroundJobContext, runWithBackgroundJobContext, type BackgroundJobTraceContext } from '../services/jobs/background-job.context';
 import { registerBackgroundJobHandler, type BackgroundJobHandler } from '../services/jobs/background-job.worker';
-import learningService from '../services/learning/learning.service';
-import { resolvePathTopologyPolicy } from '../services/learning/path-topology-policy';
 import { buildFramedNormalizedInput, type LearnerLoadProfile, type TriageHint } from '../services/learning/path-planning-hints';
 import {
-  buildUploadedMaterialPacks,
-  buildUploadedMaterialPacksAsync,
   buildPackFromMaterial,
   buildPackFromMaterialAsync,
   MAX_UPLOAD_MATERIAL_PACKS,
@@ -17,7 +12,6 @@ import {
 import {
   listMaterials,
   readMaterial,
-  readRecord,
   readRecordFromOwners,
   type MaterialRecord,
 } from '../services/materials/material-store';
@@ -26,36 +20,22 @@ import { ensureMaterialQualityVerdicts } from '../services/materials/material-qu
 import { materialRecordHasPhraseHit, selectMaterialsRanked } from '../services/materials/material-selection.service';
 import { applyMaterialRerankGate } from '../services/materials/material-rerank.service';
 import { applyMaterialFitGate } from '../services/materials/material-fit.service';
+import { rankMaterialsForQuery } from '../services/materials/material-doc-retrieval.service';
 import { partitionMaterialNeeds } from '../services/materials/material-need-origin';
 import { findWebRecordByTitle, normalizeTitleForMatch } from '../services/materials/material-web-ingest.service';
 import { isPluginEnabledSync } from '../services/plugins/plugin-states.service';
 import { patchPathsWithAsyncMaterials, type AsyncMaterialPatch } from '../services/materials/material-async-collect.service';
 import { collectBriefsWithDeadline } from '../services/materials/path-material-brief.service';
 import {
-  assertPathGenerationAllowed,
-  evaluateGoalTriageEvidence,
-  PathGenerationBlockedError,
-  type GoalTriageEvidence,
-} from '../services/learning/path-generation-gate';
-import { resolveGoalTriageEvidenceForPathId } from '../services/learning/goal-triage-evidence';
-import { parsePathPromptTemplate } from '../services/learning/learning.helpers';
-import type { ResponseTriage } from '../services/learning/response-triage';
-import {
-  assertClarificationReadyForPath,
-  auditMilestoneRationales,
-  ClarificationRequiredError,
-  isClarificationEnforceEnabled,
   type ClarificationContract,
 } from '../services/learning/goal-clarification-contract';
 import {
-  getPathAgentInputConfig,
-  type PathAgentInputConfig
+  type PathAgentInputConfig,
 } from '../services/agents/agent-config.service';
-import type { GoalPathTimeBudgetCadence, GoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
-import { normalizeSchoolAnchorShape, normalizeSkillNature, normalizePlatformJudgment } from '../services/learning/goal-path-visible-summary';
+import type { GoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
 import { normalizeDeadlineDate } from '../services/learning/deadline-date';
 import { isDeadlineExplicitlyUnspecified, deriveRelativeDeadline, parseAbsoluteDeadline } from '../services/learning/deadline-text';
-import { resolveCapacity, clampSessionLength } from '../services/learning/capacity-authority';
+import { resolveCapacity } from '../services/learning/capacity-authority';
 import type { MaterialNeed, MaterialPackResult } from '../skills/path-material-collect/types';
 import type { PathSceneFramingNormalizedInput } from '../services/learning/learning.types';
 
@@ -103,9 +83,9 @@ export function isSemanticMaterialPackEnabled(): boolean {
 
 /**
  * 总超时上限（毫秒）：到点即 fail-open 跳过，避免 path 生成被检索拖死。env 可覆盖，封顶 180s。
- * 默认 90s（2026-09-26 多案例实测对齐 async）：阶段实测 = 搜索 ~4s + 抓取 ~8s（4/5 成功）
+ * 默认 150s（2026-09-26 多案例实测对齐 async）：阶段实测 = 搜索 ~4s + 抓取 ~8s（4/5 成功）
  * + 抽取 22-30s/**条候选串行**——60s 只够"第一条抽取一次成功"，第一条 not_found 再试
- * 第二条必爆（五案例 E2E 中 3/5 超时即此因）。90s 容纳"抓取顺利 + 两条候选"；
+ * 第二条必爆（五案例 E2E 中 3/5 超时即此因）。90s 曾容纳"抓取顺利 + 两条候选"，后于 2026-10-28 提到 150s；
  * 生产 async 本就走同一预算（后台），不阻塞 path 生成。
  */
 export function resolveMaterialCollectionTimeoutMs(): number {
@@ -230,8 +210,8 @@ export async function widenCollectedWebPackImpl(this: unknown, userId: string, r
    *   - 开关：`MATERIAL_COLLECTION_DISABLED=1` 关闭；未声明 needsMaterial 时**零调用**（连模块都不 import）；
    *   - 库优先（活的 path 批次 A）：need 对应的联网资料已在用户库（标题归一匹配）→ 直接用库打包，
    *     **跳过本次采集**——path 重建零联网消费；未命中的 need 才走采集；
-   *   - 模式（活的 path 批次 B）：sync=等待采集完成（preview 诊断口径）；async=生产链路
-   *     **path 不等联网**——立即返回 pending 占位，真实采集进后台（预算放宽 90s），
+   *   - 模式（活的 path 批次 B）：sync=默认生产链路（等待采集完成）；async=旧行为回滚口
+   *     **path 不等联网**——立即返回 pending 占位，真实采集进后台（预算 150s），
    *     完成后等活跃 generation run 清空，再按 marker 回填 template（幂等）；
    *   - 依赖：动态 import path-material-collect，避免把 search/fetch/prompt 依赖注入 path.coordinator 的静态图；
    *   - 超时/失败：fail-open，绝不阻塞路径生成。
@@ -361,11 +341,11 @@ export async function resolveMaterialPacksImpl(this: unknown,
   }
 
   /**
-   * 后台采集（批次 B）：预算放宽 90s（脱离 20s 关键路径）；采集（含入库，批次 A）完成后，
+   * 后台采集（批次 B）：预算 150s（脱离 20s 关键路径）；采集（含入库，批次 A）完成后，
    * 等活跃 generation run 清空（不与生成事务竞争 template 写），再按 marker 把近期路径里的
-   * pending 占位**原位替换**为真实 pack。重启丢任务=可接受（下次生成库优先命中，资料不丢）。
+   * pending 占位**原位替换**为真实 pack。
    *
-   * Phase 2.4：改为 durable 队列（material.web-collect），重启后可恢复；handler 见本文件底部。
+   * Phase 2.4：已改为 durable 队列（material.web-collect），重启后可恢复；handler 见本文件底部。
    * 每次 path 生成请求都是独立业务动作（库优先只按“本次是否已入库”跳过），因此**不设 dedupeKey**——
    * 用固定 key 会把后续生成对同一标题的再次采集永久挡掉。
    */
@@ -534,6 +514,12 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
       clarification: input.clarification || null,
       // goal→path 配置式值流转（routings 表抽取；装配时优先于 visibleSummary）
       goalHandoffFields: input.goalHandoffFields || undefined,
+      // 2026-12-28（A2-02）：结构化画像/负荷/分诊四项随 goalFinalPayload 持久化，
+      // 重生成、重试与整条重建才能按首次生成同一口径回灌。
+      structuredData: input.structuredData ?? null,
+      learnerLoadProfile: input.learnerLoadProfile ?? null,
+      triageHint: input.triageHint ?? null,
+      responseTriage: input.responseTriage ?? null,
     };
 
     const source: Record<string, unknown> = {
@@ -627,7 +613,7 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
       .join(' ');
     // 显式挂载分支（资料跟路径生成走）：请求携带 materialIds 数组（含 []）时只按给定 id
     // 直取记录建 pack——顺序保留、所有权随 readRecord 校验、缺失/非上传来源忽略，
-    // **不做**资料库排序与 rerank 闸；[] 表示用户显式不挂载，零扫描零注入。
+    // 不超过 packLimit 时**不做**资料库排序与 rerank 闸；专题显式挂载超过 packLimit 时会走文档级 RAG 收窄；[] 表示用户显式不挂载，零扫描零注入。
     // undefined（存量会话 / VL / 直连 POST /paths/generate）=沿用资料库自动扫库语义。
     const explicitMaterialIds = Array.isArray(input.materialIds)
       ? input.materialIds.map((id) => String(id || '').trim()).filter(Boolean)
@@ -643,7 +629,7 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
       : topicOwner
         ? [topicOwner]
         : [];
-    // 专题档位：12 份；普通请求仍 3 份。
+    // 专题在线规划窗口：12 份（与 100 份资料池上限解耦）；普通请求仍 3 份。
     const packLimit = topicPackId ? MAX_TOPIC_PACK_MATERIALS : MAX_UPLOAD_MATERIAL_PACKS;
     let gatedSelected: MaterialRecord[];
     if (explicitMaterialIds !== null) {
@@ -655,12 +641,38 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
         if (record && record.origin !== 'web') picked.push(record);
         else missing.push(id);
       }
-      gatedSelected = picked;
+      if (picked.length > packLimit) {
+        // 2026-12-26 Topic Pack v2：大规模专题包（如 48–100 份）在 Path Planning 阶段用文档级 RAG
+        // 选出最契合当前收敛目标的 Top-12 份（个人资料优先保留 ≤3 份），避免 82k 超大 Prompt 与 429；
+        // 各阶段任务设计会在 Stage 层再对全池做二次按里程碑召回。
+        const personalDocs = uploadUserId
+          ? picked.filter((record) => record.userId === uploadUserId).slice(0, MAX_UPLOAD_MATERIAL_PACKS)
+          : [];
+        const personalSet = new Set(personalDocs.map((record) => record.id));
+        const poolDocs = picked.filter((record) => !personalSet.has(record.id));
+        const slots = Math.max(1, packLimit - personalDocs.length);
+        const ranked = await rankMaterialsForQuery({
+          records: poolDocs,
+          query: materialSelectionQuery,
+          topK: slots,
+          rerank: true,
+        });
+        gatedSelected = [...personalDocs, ...ranked.map((hit) => hit.record)];
+        logger.info('[path-coordinator] 大规模专题包文档级 RAG 选材（Path 窗口收窄）', {
+          topicPackId: topicPackId || undefined,
+          poolSize: picked.length,
+          selectedCount: gatedSelected.length,
+          selected: gatedSelected.map((record) => record.name),
+          query: materialSelectionQuery.slice(0, 120),
+        });
+      } else {
+        gatedSelected = picked;
+      }
       if (uploadUserId || topicOwner) {
         logger.info('[path-coordinator] 资料挂载', {
           mode: explicitMaterialIds.length === 0 ? 'explicit-empty' : 'explicit',
-          requested: explicitMaterialIds,
-          selected: picked.map((record) => record.name),
+          requested: explicitMaterialIds.length,
+          selected: gatedSelected.map((record) => record.name),
           missing,
           topicPackId: topicPackId || undefined,
           query: materialSelectionQuery.slice(0, 120),
@@ -706,7 +718,7 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
         records: rerankGate.kept,
       });
       gatedSelected = fitGate.kept;
-      // 2026-10-21 离线对比裁决（doc/local/RESOURCE-LIBRARY-OPT-2026-10-20/INJECTION-GATE-COMPARISON.md）：
+      // 2026-10-21 离线对比裁决（原评测文档已不在当前树）：
       // 片段闸门拿去过滤注入会误杀"学科相关但措辞无 4 字重叠"的真引用资料（60 条真实路径里 9/15），
       // 故这里只记录不过滤——无片段命中的名单进日志供观测。
       const noPhraseHit = gatedSelected.filter(
@@ -732,32 +744,33 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
       }
     }
 
-    // 附件 brief 惰性就绪（两条分支同需求）：到点未就绪的照常以 pack 进路径（brief=null）。
-    if (gatedSelected.length > 0) {
-      try {
-        await collectBriefsWithDeadline(gatedSelected, 90_000);
-      } catch (error) {
-        logger.warn('[path-coordinator] 附件 brief 就绪失败（fail-open）', {
-          error: error instanceof Error ? error.message : String(error),
-        });
+    // 2026-12-26 提速优化：附件（Brief 预热 + 语义打包）与公网资料采集互相独立，
+    // 在允许公网采集时并发执行，避免「等 90s Brief → 再等 150s 联网」串行叠加。
+    const webCollectionAllowed = explicitMaterialIds === null || explicitMaterialIds.length === 0;
+    const uploadedPacksPromise = (async (): Promise<MaterialPackResult[]> => {
+      if (gatedSelected.length > 0) {
+        try {
+          await collectBriefsWithDeadline(gatedSelected, 90_000);
+        } catch (error) {
+          logger.warn('[path-coordinator] 附件 brief 就绪失败（fail-open）', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
-    }
+      return host.resolveUploadedMaterialPacks(input.userId, gatedSelected, packLimit);
+    })();
+    const rawCollectedPacksPromise = webCollectionAllowed
+      ? host.resolveMaterialPacks(input.userId, needsMaterial, collectionMode).then((res) => res || [])
+      : Promise.resolve([] as MaterialPackResult[]);
 
-    // 附件是主线：用户上传的资料优先进入路径（本地读盘，无网络、无 LLM）
-    const uploadedPacks = await host.resolveUploadedMaterialPacks(input.userId, gatedSelected, packLimit);
+    const [uploadedPacks, rawCollectedPacks] = await Promise.all([
+      uploadedPacksPromise,
+      rawCollectedPacksPromise,
+    ]);
     const uploadedMaterialIds = new Set(
       uploadedPacks.map((pack: MaterialPackResult) => pack.pack?.materialId).filter((id: string | null | undefined): id is string => !!id)
     );
-    // 联网采集只用于补信息（goal 声明 needsMaterial 才触发）。
-    // 显式**非空**挂载（materialIds 列表）时**不触发联网采集**：列表即本次路径的资料全集，
-    // 否则用户明确“只学这两章”仍会被外部检索结果顶掉/混入（2026-11-24 真数据回测实证）。
-    // 显式空数组（C 端新对话默认）只表示「不注入本地资料」：goal 若声明了 public needsMaterial，
-    // 仍应联网补公开资料。旧逻辑把 [] 也当资料全集锁死，导致 C 端新目标永远不触发联网采料
-    // （2026-12-12 走查：needsMaterial 已声明，库中 0 条联网资料，路径无任何资料引用）。
-    const webCollectionAllowed = explicitMaterialIds === null || explicitMaterialIds.length === 0;
-    const collectedPacks = (webCollectionAllowed
-      ? (await host.resolveMaterialPacks(input.userId, needsMaterial, collectionMode) || [])
-      : []).filter(
+    const collectedPacks = rawCollectedPacks.filter(
       (pack: MaterialPackResult) => !(pack.pack?.materialId && uploadedMaterialIds.has(pack.pack.materialId))
     );
     const materialPacks = [...uploadedPacks, ...collectedPacks];
@@ -917,8 +930,11 @@ export async function buildNormalizedGoalInputImpl(this: unknown,
           clarification: goalFinalPayload.clarification || null,
           // 持久化 handoff 字段，支持异步生成/重试/重生成时仍走配置式装配
           goalHandoffFields: goalFinalPayload.goalHandoffFields || null,
+          structuredData: goalFinalPayload.structuredData ?? null,
+          learnerLoadProfile: goalFinalPayload.learnerLoadProfile ?? null,
+          triageHint: goalFinalPayload.triageHint ?? null,
+          responseTriage: goalFinalPayload.responseTriage ?? null,
         },
       }
     };
   }
-

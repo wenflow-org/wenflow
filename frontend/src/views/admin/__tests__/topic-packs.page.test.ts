@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   uploadMaterials: vi.fn(),
   syncLocalDir: vi.fn(),
   syncMcp: vi.fn(),
+  reorderMaterials: vi.fn(),
+  reindex: vi.fn(),
   sessions: vi.fn(),
   validations: vi.fn(),
   validationRun: vi.fn(),
@@ -52,6 +54,8 @@ vi.mock('@/api/adminApi', () => ({
     uploadMaterials: mocks.uploadMaterials,
     syncLocalDir: mocks.syncLocalDir,
     syncMcp: mocks.syncMcp,
+    reorderMaterials: mocks.reorderMaterials,
+    reindex: mocks.reindex,
     sessions: mocks.sessions,
     validations: mocks.validations,
     validationRun: mocks.validationRun,
@@ -223,6 +227,8 @@ describe('方向列表', () => {
     expect(w.find('.tp-start').exists()).toBe(true)
     expect(w.text()).toContain('从一个方向开始')
     expect(w.text()).toContain('一个方向包含')
+    expect(w.text()).toContain('最多 100 份')
+    expect(w.text()).not.toContain('最多 12 份')
     expect(w.find('.mk-card--fill').exists()).toBe(false)
     expect(w.text()).not.toContain('方向加载失败')
     w.unmount()
@@ -303,7 +309,7 @@ describe('主方向（页面只围绕一个方向组织）', () => {
     const hero = w.find('.tp-workspace .mk-hero').text()
     expect(hero).toContain('启用')
     expect(hero).toContain('已开放')
-    expect(hero).toContain('9 / 12')
+    expect(hero).toContain('9 / 100')
     expect(hero).toContain('最近验课')
     w.unmount()
   })
@@ -1597,6 +1603,164 @@ describe('验课轮询：连续失败停表可见可重试 + 切分区/卸载清
     await flushPromises()
     expect(mocks.list.mock.calls.length).toBe(listCalls + 1)
     expect(mocks.stats.mock.calls.length).toBe(statsCalls + 1)
+    w.unmount()
+  })
+})
+
+describe('Topic Pack v2：全景索引条、资料重排与正交验课 v2', () => {
+  it('展示 L0 索引进度条、范围缺口，并支持一键重建索引', async () => {
+    mocks.detail.mockResolvedValue({
+      data: {
+        data: {
+          ...PACK,
+          materialCount: 48,
+          scopeInclude: ['登录排查', '回访话术'],
+          scopeExclude: ['销售成单'],
+          hasAccessCode: false,
+          atlas: {
+            status: 'partial',
+            totalDocs: 48,
+            briefReadyCount: 30,
+            vectorReadyCount: 28,
+            clusterCount: 5,
+            uncoveredScopeItems: ['回访话术'],
+            updatedAt: '2026-12-26T08:00:00.000Z',
+          },
+        },
+      },
+    })
+    mocks.reindex.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          status: 'indexing',
+          totalDocs: 48,
+          briefReadyCount: 30,
+          vectorReadyCount: 28,
+          clusterCount: 5,
+          uncoveredScopeItems: ['回访话术'],
+          updatedAt: '2026-12-26T08:01:00.000Z',
+        },
+      },
+    })
+    const w = await mountPage()
+    await openFirstRow(w)
+    const bar = w.find('.tp-atlas-bar')
+    expect(bar.exists()).toBe(true)
+    expect(bar.text()).toContain('部分就绪')
+    expect(bar.text()).toContain('摘要 30 / 48')
+    expect(bar.text()).toContain('向量 28 / 48')
+    expect(bar.text()).toContain('聚类 5 组')
+    expect(bar.text()).toContain('缺口：回访话术')
+    expect(w.find('.mk-card[aria-label="资料池"]').text()).toContain('48 / 100 份')
+
+    await buttonByText(w, '重建索引')!.trigger('click')
+    await flushPromises()
+    expect(mocks.reindex).toHaveBeenCalledWith('pack-1')
+    expect(w.find('.tp-atlas-bar').text()).toContain('后台索引中')
+    w.unmount()
+  })
+
+  it('资料行支持上移 / 下移重排并调用 reorderMaterials', async () => {
+    mocks.materials.mockResolvedValue({
+      data: {
+        data: {
+          items: [
+            { id: 'a', materialId: 'm1', sourceKind: 'upload', displayName: '第一份.md', sourceRef: null, charCount: 900, headingCount: 3, ordinal: 0, createdAt: '2026-12-07T08:00:00.000Z' },
+            { id: 'b', materialId: 'm2', sourceKind: 'upload', displayName: '第二份.md', sourceRef: null, charCount: 800, headingCount: 2, ordinal: 1, createdAt: '2026-12-07T08:00:00.000Z' },
+          ],
+        },
+      },
+    })
+    mocks.reorderMaterials.mockResolvedValue({ data: { success: true, data: { ordered: 2 } } })
+    const w = await mountPage()
+    await openFirstRow(w)
+    const moveUpButtons = w.findAll('button[aria-label="上移"]')
+    expect(moveUpButtons).toHaveLength(2)
+    await moveUpButtons[1].trigger('click')
+    await flushPromises()
+    expect(mocks.reorderMaterials).toHaveBeenCalledWith('pack-1', ['m2', 'm1'])
+    const names = w.findAll('.tp-mat .mk-cell-main').map((el) => el.text())
+    expect(names).toEqual(['第二份.md', '第一份.md'])
+    w.unmount()
+  })
+
+  it('验课 v2 展示正交角色徽章、KC 状态、注入/池份数与跨画像独立引用数', async () => {
+    mocks.validations.mockResolvedValue({
+      data: {
+        data: [{
+          id: 'run-v2',
+          packId: 'pack-1',
+          status: 'completed',
+          finishedAt: '2026-12-26T09:00:00.000Z',
+          summary: {
+            personaCount: 2,
+            pathReady: 2,
+            canaryHits: 0,
+            personasWithRefs: 2,
+            uniqueReferencedMaterials: 11,
+            kcDegradedCount: 0,
+            totalPromptTokens: 42000,
+            totalCompletionTokens: 6500,
+            totalUsd: 0.18,
+          },
+          results: [
+            {
+              profileId: 'p1',
+              name: '李昊（新手急用）',
+              goalType: 'skill',
+              scenarioRole: 'novice_urgent',
+              openingPreview: '刚接手客户成功岗，想快速掌握登录失败排查',
+              sessionId: 's-1',
+              status: 'path_ready',
+              pathTitle: '登录排查速成路径',
+              stageCount: 3,
+              taskCount: 6,
+              kcStatus: 'ready',
+              referencedMaterials: 6,
+              injectedMaterials: 12,
+              materialCount: 48,
+              canaryHits: [],
+              usd: 0.09,
+              error: null,
+            },
+            {
+              profileId: 'p1',
+              name: '李昊（边界探针）',
+              goalType: 'skill',
+              scenarioRole: 'boundary_probe',
+              openingPreview: '顺便把销售成单话术也安排进计划里',
+              sessionId: 's-2',
+              status: 'path_ready',
+              pathTitle: '客成工单升级与边界守卫',
+              stageCount: 3,
+              taskCount: 6,
+              kcStatus: 'degraded',
+              referencedMaterials: 5,
+              injectedMaterials: 12,
+              materialCount: 48,
+              canaryHits: [],
+              usd: 0.09,
+              error: null,
+            },
+          ],
+        }],
+      },
+    })
+    const w = await mountPage()
+    await openFirstRow(w)
+    await openTab(w, '验课')
+    const card = w.find('.mk-card[aria-label="验课"]')
+    const text = card.text()
+    expect(text).toContain('跨画像累计真实引用 11 份独立资料')
+    expect(text).toContain('KC 图谱')
+    expect(text).toContain('完整')
+    expect(text).toContain('新手急用')
+    expect(text).toContain('边界探针')
+    expect(text).toContain('KC 完整')
+    expect(text).toContain('KC 降级')
+    expect(text).toContain('6 / 12 份')
+    expect(text).toContain('（池 48 份）')
     w.unmount()
   })
 })

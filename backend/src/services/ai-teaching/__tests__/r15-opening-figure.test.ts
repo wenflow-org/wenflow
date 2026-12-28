@@ -70,17 +70,26 @@ describe('R15 开场可视化抓手 · teaching-opening', () => {
     });
   });
 
-  it('模型漏给 figure 时，A/B/C 材料确定性补 state-strip（只摆原话、不剧透）', async () => {
-    const opening = await generateOpening(makeContext());
-    expect(opening.figure?.kind).toBe('state-strip');
-    const spec = opening.figure?.spec as { title: string; frames: Array<{ label: string; items: string[] }>; note: string };
+  it('无独立材料卡且模型漏给 figure 时，A/B/C 材料确定性补 state-strip；已有独立材料卡时不重复强画 state-strip', async () => {
+    // 1) 无独立材料卡时（如模型未挂载 material）仍由 ensureOpeningFigure 兜底
+    const withoutCard = ensureOpeningFigure(
+      { message: '先看这三段闲聊，哪一段接不下去了？', question: '', quickReplies: [], mode: 'example-first' },
+      makeContext(),
+    );
+    expect(withoutCard.figure?.kind).toBe('state-strip');
+    const spec = withoutCard.figure?.spec as { title: string; frames: Array<{ label: string; items: string[] }>; note: string };
     expect(spec.frames.map((f) => f.label)).toEqual(['片段A', '片段B', '片段C']);
-    // 三段共同的开场句不重复占帧；差异原话入帧且不写结论
     expect(spec.frames[0].items).toContain('乙：哦，好吃吗？');
     expect(spec.frames[1].items).toContain('乙：我最近在减肥，都不敢吃面。');
     expect(JSON.stringify(spec)).not.toContain('我昨天去试了那家新开的面馆');
-    expect(spec.note).toContain('结论留给你判断');
+    expect(spec.note).toBeUndefined();
+    expect(withoutCard.figure?.caption).toBeNull();
     expect(spec.frames.every((f) => f.items.every((item) => item.length <= 18))).toBe(true);
+
+    // 2) generateOpening 已挂载左栏「本课材料」卡且模型未主动给 figure → 不再把同段文字强画成带箭头 state-strip
+    const opening = await generateOpening(makeContext());
+    expect(opening.material?.text).toContain('片段A');
+    expect(opening.figure).toBeUndefined();
   });
 
   it('模型给出合法 figure 时保留，不被兜底覆盖', async () => {
@@ -135,13 +144,13 @@ describe('R15 开场可视化抓手 · teaching-opening', () => {
 
 describe('R15 teaching-opening prompt 契约', () => {
   const yaml = readFileSync(resolve(__dirname, '../../../../../prompts/core/teaching-opening.yaml'), 'utf8');
-  it('声明 figure 字段、A/B/C 对比材料规则，并明确 singleBoardPlanned 不互斥', () => {
+  it('声明 figure 字段、结构增值开场图规则，并明确 singleBoardPlanned 不互斥', () => {
     expect(yaml).toMatch(/- name: figure\r?\n\s+type: object\?/);
     expect(yaml).toMatch(/- name: estimatedMinutes\r?\n\s+type: number\?/);
-    expect(yaml).toContain('A/B/C 型对比材料');
+    expect(yaml).toContain('A/B/C 型对比或时间线材料');
     expect(yaml).toContain('matrix');
     expect(yaml).toContain('state-strip');
     expect(yaml).toContain('不剧透');
-    expect(yaml).toContain('即使 `singleBoardPlanned=true`，这张图也只是开场内联的材料抓手');
+    expect(yaml).toContain('即使 `singleBoardPlanned=true`，这张图也只是开场内联的结构抓手');
   });
 });

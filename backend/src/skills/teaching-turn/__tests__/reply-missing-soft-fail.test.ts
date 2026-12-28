@@ -59,6 +59,28 @@ describe('reply 缺失：validator 照旧识别，spec 降为软失败', () => {
     expect(result.failureReason).toBe('TEACHING_TURN_REQUIRED_BLOCK_MISSING');
   });
 
+  it('2026-12-27：reply 非空且至少给出部分结构块（或平铺 analysis/control 子字段）时安全补齐，不再触发整轮重调', () => {
+    const missingControl = {
+      reply: '对，这一步你把条件边界找准了。下一步试试换个分母。',
+      analysis: { understanding: 0.8, studentNeed: 'answer', emotionalState: 'positive', loadBand: 'flow' },
+      knowledge: { currentPoint: '条件概率边界', points: [] },
+    };
+    const coerced = teachingTurnPromptSpec.coerceParsedForContract!(missingControl as never, input) as Record<string, unknown>;
+    expect(coerced.control).toEqual({ isCompletionCandidate: false, shouldTriggerPeer: false });
+    expect(teachingTurnPromptSpec.validateParsedOutput!(coerced as never, input)).toEqual({ valid: true });
+
+    const flatBlocks = {
+      reply: '我们再看一个边界例子。',
+      studentNeed: 'clarify',
+      emotionalState: 'neutral',
+      isCompletionCandidate: false,
+    };
+    const coercedFlat = teachingTurnPromptSpec.coerceParsedForContract!(flatBlocks as never, input) as Record<string, unknown>;
+    expect(coercedFlat.analysis).toMatchObject({ studentNeed: 'clarify', emotionalState: 'neutral' });
+    expect(coercedFlat.control).toMatchObject({ isCompletionCandidate: false });
+    expect(teachingTurnPromptSpec.validateParsedOutput!(coercedFlat as never, input)).toEqual({ valid: true });
+  });
+
   it('兜底：最后一次仍缺 reply 时 normalizeOutput 给出中性承接句（回合可提交）', () => {
     const normalized = normalizeOutput(parsedWithoutReply(), input);
     expect(typeof normalized.reply).toBe('string');

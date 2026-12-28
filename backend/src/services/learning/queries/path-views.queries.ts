@@ -6,7 +6,6 @@
  * 场景摘要 / 实际投入分钟等视图组装件。行为与拆分前 learning.service 同名方法逐一等价。
  */
 import prisma from '../../../config/database';
-import telemetryPrisma from '../../../config/telemetry-database';
 import { resolvePathTopologyPolicy } from '../path-topology-policy';
 import { loadTeachingMessagesForIds } from '../../ai-teaching/teaching-session-message-store';
 import { logger } from '../../../utils/logger';
@@ -26,41 +25,31 @@ import { getActiveGenerationRun } from '../generation/run-lifecycle';
 import { sortPathsPinnedFirst } from './path-list-order';
 import { dayKeyOf } from '../../time/day-boundary';
 import {
-  buildSceneSummaryFromFraming,
   getSceneFramingNormalizedInput,
-  isSuspiciousCognitiveDomain,
-  isSuspiciousCoreConceptName,
-  normalizeConceptText,
   normalizePathHoursFromTasks,
   normalizeSessionDurationMinutes,
-  normalizeStageTracePhase,
-  normalizeStageTraceStatus,
-  normalizeStringArray,
-  parseJsonSafe,
   parsePathAdjustmentEvidence,
   parsePathAdjustmentPolicy,
   parsePathCognitiveDesign,
   parsePathGenerationStatus,
-  parsePathMilestoneConceptBindings,
   parsePathPromptTemplate,
   parsePathSummary,
-  parseTaskLearningObjectives,
-  buildConceptMap,
-  resolveMilestoneConcept,
-  resolveNormalizedInputSnapshot,
   resolvePersistedNormalizedInput,
-  resolveTaskConcept,
 } from '../learning.helpers';
-import { extractPromptMaterials, PATH_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
-import { readRecord } from '../../materials/material-store';
+import {
+  buildLightweightExtraTeachingMaterial,
+  extractPathExtraMaterialIds,
+  extractPromptMaterials,
+  extractTopicPackId,
+  PATH_MATERIAL_LIMITS,
+} from '../../materials/material-prompt-projection';
+import { readMaterial } from '../../materials/material-store';
 import { resolvePathKcStatus } from '../path-kc-status';
-import type { PathSceneFraming, PathStageTraceItem } from '../learning.types';
 
 import {
   attachMaterialChapterHeadings,
   buildPathProcessDetail,
   getPathStageTraces,
-  PathLearningProgress,
   buildPathLearningProgress,
   getPathLearningAccessState,
   getPathSceneSummary,
@@ -253,9 +242,41 @@ export async function getLearningPath(pathId: string) {
 
     // 「预计投入」以任务分钟汇总为准（LLM 骨架期粗估仅作内部参考，见 normalizePathHoursFromTasks 说明）
     const normalized = normalizePathHoursFromTasks(pathWithActualMinutes);
+    const baseMaterials = extractPromptMaterials(pathMaterialsNormalizedInput, PATH_MATERIAL_LIMITS);
+    // 2026-12-27 审计修复：GET /paths/:id 与 GET /paths/:id/materials 统一读口径，
+    // 把中途挂载的 aiPromptTemplate.extraMaterials 并入路径详情 materials（不破坏无追加路径的 null/数组形态）。
+    const extraMaterialIds = extractPathExtraMaterialIds(pathTemplate);
+    const mergedMaterials = (() => {
+      if (extraMaterialIds.length === 0) return baseMaterials;
+      const extraSet = new Set(extraMaterialIds);
+      const existing = (baseMaterials || []).map((item) => (
+        item.materialId && extraSet.has(item.materialId)
+          ? { ...item, materialRole: 'learner_extra' as const, addedMidPath: true }
+          : item
+      ));
+      const existingIds = new Set(
+        existing
+          .map((item) => (typeof item.materialId === 'string' ? item.materialId.trim() : ''))
+          .filter(Boolean)
+      );
+      const midPathAppended: Array<NonNullable<typeof baseMaterials>[number] & { addedMidPath?: boolean }> = [];
+      for (const id of extraMaterialIds) {
+        if (existingIds.has(id)) continue;
+        const loaded = readMaterial(path.userId, id);
+        if (!loaded || loaded.record.origin === 'web' || loaded.record.archivedAt) continue;
+        const projected = buildLightweightExtraTeachingMaterial(loaded.record, loaded.markdown, PATH_MATERIAL_LIMITS);
+        if (projected) {
+          midPathAppended.push({ ...projected, addedMidPath: true });
+          existingIds.add(id);
+        }
+      }
+      const combined = [...midPathAppended, ...existing];
+      return combined.length > 0 ? combined : baseMaterials;
+    })();
     const materials = attachMaterialChapterHeadings(
-      extractPromptMaterials(pathMaterialsNormalizedInput, PATH_MATERIAL_LIMITS),
-      path.userId
+      mergedMaterials,
+      path.userId,
+      extractTopicPackId(pathMaterialsNormalizedInput)
     );
 
     return {

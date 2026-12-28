@@ -12,8 +12,6 @@ import {
   AgentInput,
   AgentOutput,
   AgentContext,
-  AgentExecutionRequest,
-  AgentExecutionResult
 } from '../../agents/protocol';
 
 // Agent 匹配规则

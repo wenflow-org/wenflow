@@ -319,6 +319,8 @@ describe('Goal 确认单通道（仅 UI 按钮 confirmProposal flag，不走打�
     expect(mockExecuteSkill).toHaveBeenCalledTimes(1);
     expect(first.internal.core.stage).toBe('proposing');
     expect(JSON.parse(conversationRecord.collectedData).answerOnlyNudges).toBe(1);
+    // 首次拦截时不得把 confirmProposal=true 传给模型（否则 parser 强制 ready 再被回落）
+    expect((mockExecuteSkill.mock.calls[0][1] as { confirmProposal?: boolean }).confirmProposal).toBe(false);
 
     const second = await goalConversationService.continueConversation('conv-1', '确认并生成路径', 'user-1', { confirmProposal: true });
     expect(mockRunGoalAsync).toHaveBeenCalledTimes(1);

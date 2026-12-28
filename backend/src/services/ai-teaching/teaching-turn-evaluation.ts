@@ -2,7 +2,8 @@
  * 教学回合的知识/支线/完成判定（2026-11-27 从 teaching-turn-engine.ts 拆出）。
  *
  * 输入是本轮模型产出与课堂上下文，输出本轮合并后的知识、支线判定、契约证据、
- * 完成信号与终检处理结果。所有判定仍是确定性代码，不含 LLM 调用。
+ * 完成信号与终检处理结果。除按需生成课末终检题（generateExitTicketForLesson 会调
+ * executeSkill / LLM）外，其余判定均为确定性代码。
  */
 import { logger } from '../../utils/logger';
 import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
@@ -27,7 +28,6 @@ import {
   dialogueMasteryPassed,
   collectLessonEvidence,
   evaluateLessonContract,
-  evaluateOverloadRelaxedContract,
   isOverloadRelaxedLessonPhase,
   MAX_EXIT_TICKET_ATTEMPTS,
   normalizeBranchState,
@@ -199,7 +199,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   );
   // #48 P-22：掌握下降事件计数——负证据降级分支是否真的可达，必须有可观测读数
   // （只升不降若仍是常态，难度控制与完课判定的输入不可信）。累加进 teachingState，
-  // 由 `npm run mastery:degrade-audit` 汇总「每百课下降事件数」。
+  // 由离线审计汇总「每百课下降事件数」。
   const masteryDegrade = knowledgeStateService.diffMastery(existingPoints, mergedKnowledge);
   // 收束判定锚定「冻结目标集」而非每轮合并后的膨胀集合：
   // 目标集在开课（有种子）或首个教学回合冻结，之后模型新增/改名的点不再抬高门槛；
@@ -292,7 +292,14 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   // 2026-12-18：删除 oralMasteryClaim 对 dialogueEvidence 的一票否决。它来自 precheck 的语义分类；
   // 真实课堂里一句 32 字实质总结被标成“掌握宣称”，整轮 evidence 被丢掉（kc-2a 0.78 → 误判缺 KC）。
   // 口头掌握仍由 turn-move.lockMasteryPromotion 锁“掌握状态晋升”，不再用第二个语义判断吞课堂证据。
-  if (isDialogueLesson && substantiveStudentTurn && !evidenceV2) {
+  // 2026-12-27 审计修复（先修支线锁死独立证据）：
+  // 1) patch（先修微补）与 park（入停车区）支线回合属于前置补课/插曲，不得往主线 KC 记入 dialogueEvidence，
+  //    否则会在支线里提前消耗掉该 KC 的首答计数（attemptsForKc=1 + hinted=true），导致学生回到主线
+  //    真正独立答对时被 attempts<=1 永久判为 independent=false；
+  // 2) 若某 KC 此前只有 hinted 态记录（从未有过无提示通过），随后学生在新追问中无提示通过且通过
+  //    depthCheck 边界/反例验证，允许其按本次无提示深度验证计入独立首答（priorUnaidedAttempts=0）。
+  const inSideBranch = branchDecision.branch === 'patch' || branchDecision.branch === 'park';
+  if (isDialogueLesson && substantiveStudentTurn && !evidenceV2 && !inSideBranch) {
     const rawConceptMastery = teachingOutput.analysis?.ktEstimate?.conceptMastery;
     const conceptMastery = Array.isArray(rawConceptMastery) ? rawConceptMastery : [];
     const nowIso = new Date().toISOString();
@@ -320,7 +327,12 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
         const answerRevealed = rawIndependence === 'answer_revealed';
         const hinted = rawIndependence === 'hinted' || answerRevealed;
         const kcKey = kcName.trim().toLowerCase();
-        const priorAttempts = dialogueEvidence.filter((existing) => existing.kcName.trim().toLowerCase() === kcKey).length;
+        const priorForKc = dialogueEvidence.filter((existing) => existing.kcName.trim().toLowerCase() === kcKey);
+        const priorUnaidedCount = priorForKc.filter((existing) => existing.hinted !== true && existing.answerRevealed !== true).length;
+        // 仅当本次为无提示 + 通过深度边界验证、且此前从未有过无提示记录（先前仅受提示/补课影响）时，不继承旧提示轮次
+        const priorAttempts = (!hinted && depthChecked && priorUnaidedCount === 0)
+          ? 0
+          : priorForKc.length;
         dialogueEvidence.push({
           kcId: typeof item.kcId === 'string' && item.kcId.trim() ? item.kcId.trim() : null,
           kcName,
@@ -402,9 +414,8 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     && persistedContract.coreKcs?.length > 0
     && process.env.LESSON_CONTRACT_ENFORCE !== '0'
     && !evidenceV2;
-  // 2026-12-18（用户口径）：契约 met 只做报告，不再拦完成/收束。
-  // 证据是否“够”是语义判断；用它当硬门会在真实课堂造成 close 后无法下课的僵局（尤其无题卡的 dialogue）。
-  // contractEvaluation / overload 放宽仍如实写入 lessonReport；完成由教师完成提议 + 学员确认。
+  // 回合内契约 met 只写入 lessonReport，不拦对话收束；但 SessionFinalizationService
+  // 在 complete_task 结算时仍按硬契约门校验（未达标抛 HTTP 409 LESSON_CONTRACT_NOT_MET）。
 
   // 课末独立终检（2026-11-19）：收束信号出现时，先过一道与课内检查点分离的终检题；
   // - 未发过/上一题失败 → 生成新题（每题都是新情境），本轮不完成；
@@ -478,7 +489,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   // 2026-12-17 晚：**只留一个机械 hold**——老师本轮 control.awaitingLearnerResponse === true
   // 时，不把收束卡和未答问题贴在同一轮。它不是语义判断，不能证明学会/想结束；
   // 上一版试过用关键词/studentNeed 猜语义，已撤回（用户口径：代码不做第二语义法官）。
-  // 真正的「课是否成立」由 criteria 证据/独立 judge 决定，见 REVERSE-AUDIT-20261217.md。
+  // 真正的「课是否成立」由 criteria 证据/独立 judge 决定。
   // 收束卡点 = close 且 phaseTurns>=CLOSE_TURN_CAP；该轮若仍 awaiting 就再压一轮，到 cap+1 放行（liveness）。
   // 学员是否仍在求助/困惑：只认结构化信号（precheck 判定 + 模型本轮 analysis），不再用
   // 「消息里有没有问号 / 有没有祈使句」猜。旧口径会把「我还是不懂」「卡住了」当成没有新问题，
@@ -514,7 +525,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   // 收尾循环打断（2026-11-13 u07 实证）：内容讲完后老师连续多轮重发近同构收尾话术、
   // 学员只会「好/收到/回去练」，完成信号却因软进度地板/模型信号未齐而永不落地——
   // 10 分钟被同义重复占满，黑盒侧 confirm_complete 一直可点但实验被循环拖到 abandon。
-  // 循环信号 = 老师连续收尾（收尾话术或模型自报完成候选）且学员无新问题；连续 ≥3 轮
+  // 循环信号 = 模型连续自报完成候选（结构化）且学员无新问题；连续 ≥3 轮
   // 且知识面已冻结、无 pending 检查点时，绕过软条件强制放行完成信号，让完成确认面板
   // 出现。finalize 门禁按 closureLoopBreakReleased 同步放行（#164 两门禁同源纪律）。
   const priorClosureRepeatStreak = Number(previousTeachingState.closureRepeatStreak) || 0;

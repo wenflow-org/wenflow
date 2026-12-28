@@ -91,7 +91,7 @@
 
 | 路径 | 入口 | 产出 | 备注 |
 |---|---|---|---|
-| A. 内置 preset | 启动时 `builtin-learners/seeder.ts` 读 `virtual-learners/presets.yaml` | 人设 + 手写故事 | 带 `presetVersion` 与 drift 检测 |
+| A. 内置 preset | 管理台「学习者卡库」一键加载 / `POST /api/admin/presets`（服务 `loadBuiltinVirtualLearners`）读 `virtual-learners/presets.yaml`；启动不自动同步 | 人设 + 手写故事 | 带 `presetVersion` 与 drift 检测；未实例化属预期状态 |
 | B. 手动创建 | `POST /api/admin/virtual-learners` | 人设（必填 `name`） | `learningGoal` 可选 |
 | C. LLM 生成人设 | `POST /generate-persona`、`POST /:id/draft-profile` | `personaSeed` | skill `simulation-persona-designer`；代码会为缺失字段补默认值以保成功率 |
 | D. LLM 生成故事 | `POST /:id/draft-stories` | 1 个故事（追加进 `storyPool`） | skill `simulation-scenario-designer`；注入最近场景提示与学习者记忆摘要，`sampleType='student'` 时额外注入学生情境 |
@@ -157,10 +157,11 @@ learnerMemory: ← 长期记忆注入（见 §7）
 
 | 入口 | 用途 |
 |---|---|
-| `scripts/vl-preset-run.mjs` | **基准语料跑批**（内置 preset）。支持 `--only=姓名,presetKey`、`--concurrency`（默认 1）、`--retries`（3）、`--backoff`（60s 起翻倍）、`--gap`（5s）、`--dry-run`；在学习者粒度做退避重试以应对网关限流 |
+| 管理台「虚拟学习者」 | 批量/单例调度、运行监控与卡死回收（底层模块 `backend/src/modules/virtual-lab/`）；不再有脱离平台的 CLI 跑批脚本 |
+| `npm run vl:e2e` | 单人端到端烟测（`backend/src/scripts/simulate-learner-e2e.ts`：可丢弃学习者、等就绪、断点续跑、自动清理） |
 | `POST /:id/start-session` + `POST /sessions/:id/run-full` | 单例运行（`maxRounds` / `maxMilestones` / `autoAdvanceToPath`） |
 | 黑盒接口 | `start-blackbox-session` / `blackbox-step` / `blackbox-observe` / `blackbox-rerun`（评估独立走 `POST /api/admin/session-audits/sessions/:id/evaluations`） |
-| 结果落盘 | `backend/vlab-runs/preset-run-<ts>.json`（已 gitignore）+ 数据库表 |
+| 结果落盘 | 会话、教学与执行日志等数据库表；旧 `backend/vlab-runs/preset-run-<ts>.json` 随 `vl-preset-run.mjs` 退役，不再产生 |
 
 **网关限流注意**：批量跑批建议保持并发 1 + 退避间隔，避免与其它高并发请求并行触发 429。
 

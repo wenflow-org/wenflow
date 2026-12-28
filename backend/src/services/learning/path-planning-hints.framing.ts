@@ -6,48 +6,22 @@
  * 由 coordinator / learning.service 直接调用。
  */
 
-import { paceSignalRangeConfig, timeHorizonPaceMapping, tightBudgetConfig } from '../../config/pedagogy.config';
 import { normalizePathDifficulty } from './path-difficulty';
 import { normalizeDeadlineDate } from './deadline-date';
-import { resolveCapacity, parseSessionMinutes } from './capacity-authority';
 import { normalizeSkillNature, normalizePlatformJudgment } from './goal-path-visible-summary';
-import { dayKeyOf, endOfDay, parseDayKeyStart } from '../time/day-boundary';
 import type { PathSceneFramingNormalizedInput } from './learning.types';
 
 import {
-  type PlanningPaceSignal,
   type TimeBudgetCadence,
-  type SessionLengthSource,
   type LearnerLoadProfile,
-  type ScopeSize,
-  type TopicGranularity,
   type PlanningHints,
-  type BudgetDerivation,
-  type CapacityDeficitReport,
   type TriageHint,
-  MAX_OBJECTIVE_SCOPE_HOURS,
-  SCOPE_SIZE_RANGES,
   TOPIC_GRANULARITY_BOUNDS,
-  ONE_SITTING_BOUNDS,
-  ONE_SITTING_MAX_HOURS,
   normalizeString,
   normalizeStringArray,
   normalizeCadence,
-  normalizeSessionLengthSource,
-  inferSessionLengthSource,
-  positiveFinite,
-  hasR8TimeShape,
-  inferWeeksUntilDeadline,
-  isMinimalAvailabilitySignal,
-  isLowLoadToleranceSignal,
-  inferMaxWeeksFromTimeHorizon,
-  parseBudgetMinutes,
-  inferPaceSignal,
   normalizeScopeSize,
   parseTopicGranularity,
-  deriveTriageHint,
-  clampStageTasksToHints,
-  clampHintsToOneSitting,
 } from './path-planning-hints.types';
 export * from './path-planning-hints.types';
 import { derivePlanningHints } from './path-planning-hints';
@@ -300,7 +274,7 @@ export function buildFramedNormalizedInput(input: unknown): FramedNormalizedInpu
   const narrowScopeSignal = /(只(?:攻|练|学)|单方向|一个方向|这一件事|这件事就够|不展开|专门(?:攻|练|学)|仅(?:攻|练|学))/
     .test([surfaceGoal, explicitProblem, ...keyStages].join(' '));
   const planningHints = derivePlanningHints(timeHorizon, timePerSession, timeBudget, timeBudgetCadence, keyStages, timeDimensions, typeof scopeSizeRaw === 'string' ? scopeSizeRaw : scopeSize, learnerLoadProfile, triage, narrowScopeSignal);
-  // #242：读**内层 learnerProfile**（producer path.coordinator.ts:398-430 写的这层，顶层为旧快照兜底）；
+  // #242：读**内层 learnerProfile**（producer 为 coordinators/path.coordinator.ts 的 buildNormalizedInputV1 链路，顶层为旧快照兜底）；
   // 此前只读顶层 ⇒ 读不到，再由下方 else 整键删除，该字段从未通过定帧层。值无法归一也留痕。
   const rawSkillNature = learnerProfile.skillNature ?? inputRecord.skillNature;
   const rawPlatformJudgment = learnerProfile.platformJudgment ?? inputRecord.platformJudgment;

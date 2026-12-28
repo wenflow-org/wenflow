@@ -1,11 +1,14 @@
-import { CallerInfo } from '../../gateway/api-gateway';
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
-import { fenceUntrustedText, fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
-import { buildDefaultRuntimeContract } from '../../services/prompt-lab/runtime-contract';
-import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { fenceUntrustedText, fenceUntrustedValue } from '../../core/input-fence';
+import { buildDefaultRuntimeContract } from '../../core/runtime-contract';
+import { adaptToRuntimeEnvelope } from '../../core/envelope-adapter';
 import { PromptCallSpec } from '../../composers/types';
 import { logger } from '../../utils/logger';
+import {
+  runTransformHooksSync,
+  type SyncTransformHook,
+} from '../../core/lifecycle-hooks';
 import type { AgentDefinition, AgentOutput } from '../../agents/protocol';
 import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
@@ -74,7 +77,7 @@ export interface SessionWrapupInput {
     };
     /**
      * FSRS 记忆保持率提示（P1-10 断链修复）：编排层 `loadRetrievabilityHints`
-     * （teaching-session-lifecycle.ts:1137）产出、随 `knowledgeContext` 注入；
+     * （services/ai-teaching/retention-hints.ts 的 loadRetrievabilityHints，teaching-session-lifecycle 再导出）产出、随 `knowledgeContext` 注入；
      * 每项 { concept, retrievability 0-1 }，仅含 <0.8 的即将遗忘点（≤5 条）。
      * 缺失/空 = 无数据：模型不得提及记忆保持率（yaml 规则 9），输出侧另有确定性校验兜底。
      */
@@ -284,11 +287,8 @@ export const sessionWrapupAgentDefinition: AgentDefinition = {
 import {
   parseContent,
   hasReviewHints,
-  findUnsupportedRetentionClaims,
   stripUnsupportedRetentionClaims,
   verifyKnowledgeEvidence,
-  downgradeMasteredOnNegativeEvidence,
-  capMasteredOnInsufficientEvidence,
   stripArithmeticMismatchItems,
   isSummary,
   normalizeSummaryConstants,
@@ -702,12 +702,12 @@ const sessionWrapupPromptSpec: PromptCallSpec<SessionWrapupInput, Record<string,
       hasEvaluation: !!(output && typeof output === 'object' && output.evaluation),
     },
   }),
-    retryStrategy: {
+  retryStrategy: {
     maxAttempts: 2,
-    onValidationFail: ({ failureReason }) => failureReason.startsWith('SESSION_WRAPUP_UNSUPPORTED_RETENTION_CLAIM')
-      // P1-11 纠偏语：只改这一件事，避免模型把 summary/evaluation 整体重写跑偏
-      ? '本次输入未提供记忆保持率数据（reviewHints 为空/缺失），summary 中不得出现"保持率""记得几成/记得百分之几"这类带数值的记忆断言（含 metricInterpretation）。请仅删除该类表述，重新输出完整 JSON（同时包含符合规格的 summary 与 evaluation）。'
-      : `请只输出完整的课后总结 JSON，必须同时包含符合规格的 summary 和 evaluation。上次失败原因：${failureReason}`,
+    // 保持率数值断言已由后处理 stripUnsupportedRetentionClaims 手术式剥离，
+    // validateSessionWrapupParsedOutput 不再产出 SESSION_WRAPUP_UNSUPPORTED_RETENTION_CLAIM；
+    // 这里只保留结构校验失败时的整份重出提示。
+    onValidationFail: ({ failureReason }) => `请只输出完整的课后总结 JSON，必须同时包含符合规格的 summary 和 evaluation。上次失败原因：${failureReason}`,
   },
 };
 
@@ -755,6 +755,90 @@ export function toWrapupSkillOutcome(
   });
 }
 
+export interface WrapupSummaryHookContext {
+  input: SessionWrapupInput;
+  evidenceV2: boolean;
+  hasReviewHints: boolean;
+}
+
+export type WrapupSummaryHook = SyncTransformHook<WrapupSummaryHookContext, SessionWrapupSummary>;
+
+export const WRAPUP_SUMMARY_HOOKS: readonly WrapupSummaryHook[] = [
+  {
+    id: 'wrapup.summary.arithmetic-strip',
+    stage: 'wrapup',
+    phase: 'afterModel',
+    role: 'rewrite',
+    priority: 10,
+    failMode: 'open',
+    run: (_ctx, summary) => {
+      const arithmeticStripped = stripArithmeticMismatchItems(summary);
+      if (arithmeticStripped.removed.length === 0) return { action: 'pass' };
+      logger.warn('[SessionWrapupAgent] 剥离含算式错误的文本要点（内容正确性自检）', {
+        removedCount: arithmeticStripped.removed.length,
+        samples: arithmeticStripped.removed.slice(0, 3),
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-wrapup',
+        faultCategory: 'MODEL_ARITHMETIC_MISMATCH',
+        severity: 'P2_DEGRADED',
+        impactedDimensions: ['sessionWrapup.summary.items'],
+        mitigationApplied: 'strip-mismatched-items',
+        rootCauseMessage: arithmeticStripped.removed.slice(0, 3).join(' ｜ '),
+      });
+      return {
+        action: 'rewrite',
+        value: arithmeticStripped.summary,
+        reason: `removed=${arithmeticStripped.removed.length}`,
+      };
+    },
+  },
+  {
+    id: 'wrapup.summary.retention-claim-strip',
+    stage: 'wrapup',
+    phase: 'afterModel',
+    role: 'rewrite',
+    priority: 20,
+    failMode: 'open',
+    enabled: (ctx) => !ctx.evidenceV2 && !ctx.hasReviewHints,
+    run: (_ctx, summary) => {
+      const stripped = stripUnsupportedRetentionClaims(summary, false);
+      if (stripped.removed.length === 0) return { action: 'pass' };
+      logger.warn('[SessionWrapupAgent] 剥离无数据支撑的记忆保持率断言（P1-11 输出保真）', {
+        removedCount: stripped.removed.length,
+        samples: stripped.removed.slice(0, 3),
+      });
+      return {
+        action: 'rewrite',
+        value: stripped.summary,
+        reason: `removed=${stripped.removed.length}`,
+      };
+    },
+  },
+  {
+    id: 'wrapup.summary.evidence-verify',
+    stage: 'wrapup',
+    phase: 'afterModel',
+    role: 'rewrite',
+    priority: 30,
+    failMode: 'open',
+    enabled: (ctx) => !ctx.evidenceV2,
+    run: (ctx, summary) => {
+      const verified = verifyKnowledgeEvidence(summary, ctx.input.messages);
+      if (verified.unverified <= 0) return { action: 'pass' };
+      logger.warn('[SessionWrapupAgent] 知识点证据未回链到学员原话，已标记并降级', {
+        unverified: verified.unverified,
+        teacherSupplied: verified.teacherSupplied,
+      });
+      return {
+        action: 'rewrite',
+        value: verified.summary,
+        reason: `unverified=${verified.unverified}`,
+      };
+    },
+  },
+];
+
 export class SessionWrapupAgent {
   async generate(input: SessionWrapupInput): Promise<SessionWrapupResult> {
     const startTime = Date.now();
@@ -788,52 +872,26 @@ export class SessionWrapupAgent {
       const rawSummary = isSummary(parsedSummary)
         ? parsedSummary
         : buildFallbackSummary(input);
-      // P1-11 确定性剥离兜底：corrective retry 用尽后仍带无数据支撑的保持率断言时，
-      // 按小句剥离（不落回 fallback，尽量保住其余内容），保证"编造量化记忆状态"不渲染给学生。
-      let summary = rawSummary;
+      // P1-11 确定性剥离兜底 + 内容算式复算 + 证据回链：统一经 core/lifecycle-hooks 执行
       const evidenceV2 = input.sessionInfo.evidenceMode === 'v2';
-      // 内容正确性第二刀：文本要点算式复算，命中要点剔除（其余保留），只打标不阻塞结课。
-      {
-        const arithmeticStripped = stripArithmeticMismatchItems(rawSummary);
-        if (arithmeticStripped.removed.length > 0) {
-          summary = arithmeticStripped.summary;
-          logger.warn('[SessionWrapupAgent] 剥离含算式错误的文本要点（内容正确性自检）', {
-            removedCount: arithmeticStripped.removed.length,
-            samples: arithmeticStripped.removed.slice(0, 3),
-          });
-          recordDegradation({
-            source: 'ai-teaching/teaching-wrapup',
-            faultCategory: 'MODEL_ARITHMETIC_MISMATCH',
-            severity: 'P2_DEGRADED',
-            impactedDimensions: ['sessionWrapup.summary.items'],
-            mitigationApplied: 'strip-mismatched-items',
-            rootCauseMessage: arithmeticStripped.removed.slice(0, 3).join(' ｜ '),
-          });
-        }
-      }
-      if (!evidenceV2 && !hasReviewHints(input)) {
-        const stripped = stripUnsupportedRetentionClaims(summary, false);
-        if (stripped.removed.length > 0) {
-          summary = stripped.summary;
-          logger.warn('[SessionWrapupAgent] 剥离无数据支撑的记忆保持率断言（P1-11 输出保真）', {
-            removedCount: stripped.removed.length,
-            samples: stripped.removed.slice(0, 3),
-          });
-        }
-      }
-      // #52 第④例：证据回链——编造的学习证据不得把点推到 mastered
-      // evidence-v2：这是典型的「代码按原话子串再判 LLM 语义」，v2 跳过；baseline 仍保留。
-      if (!evidenceV2) {
-        const verified = verifyKnowledgeEvidence(summary, input.messages);
-        if (verified.unverified > 0) {
-          summary = verified.summary;
-          logger.warn('[SessionWrapupAgent] 知识点证据未回链到学员原话，已标记并降级', {
-            unverified: verified.unverified,
-            // 教师口径整句逐字（修复批 11-③）：「教师给的记成学员自查」形态的单列计数
-            teacherSupplied: verified.teacherSupplied,
-          });
-        }
-      }
+      const wrapupHookCtx: WrapupSummaryHookContext = {
+        input,
+        evidenceV2,
+        hasReviewHints: hasReviewHints(input),
+      };
+      const { value: summary } = runTransformHooksSync(
+        WRAPUP_SUMMARY_HOOKS,
+        wrapupHookCtx,
+        rawSummary,
+        {
+          onError: (hook, hookError) => {
+            logger.warn('[SessionWrapupAgent] 总结后置 Hook 执行失败（按放行处理）', {
+              hookId: hook.id,
+              error: hookError instanceof Error ? hookError.message : String(hookError),
+            });
+          },
+        },
+      );
       // 纯重试+明确失败：主 prompt 重试后仍缺 evaluation → 不补全、不保守评分，
       // 直接 evaluation=null + evaluationSource='unavailable'（下游全链 null 容忍，与 M1 兜底同形态）。
       const parsedEvaluationResult = extractEvaluation(parsedEvaluation);

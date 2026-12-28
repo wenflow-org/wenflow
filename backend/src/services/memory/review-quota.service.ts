@@ -52,9 +52,17 @@ export interface ReviewDailyState {
   reservedKeys: string[];
 }
 
-export interface ReviewQuotaDeps {
+export interface ReviewQuotaStore {
   read: (projectionKey: string) => Promise<{ payload: string } | null>;
   write: (args: Record<string, unknown>) => Promise<unknown>;
+}
+
+export interface ReviewQuotaDeps extends ReviewQuotaStore {
+  /**
+   * 交互式事务执行器：读-改-写必须在同一事务内完成，避免并发开课各自读旧账本后整包覆盖。
+   * 测试可注入内存实现；生产默认走 Prisma 交互式事务。
+   */
+  transaction: <T>(work: (tx: ReviewQuotaStore) => Promise<T>) => Promise<T>;
 }
 
 type LearnerProjectionUpsertArgs = Parameters<typeof prisma.learner_projections.upsert>[0];
@@ -65,6 +73,13 @@ const defaultDeps: ReviewQuotaDeps = {
     select: { payload: true },
   }),
   write: (args) => prisma.learner_projections.upsert(args as unknown as LearnerProjectionUpsertArgs),
+  transaction: (work) => prisma.$transaction(async (tx) => work({
+    read: (projectionKey) => tx.learner_projections.findUnique({
+      where: { projectionKey },
+      select: { payload: true },
+    }),
+    write: (args) => tx.learner_projections.upsert(args as unknown as LearnerProjectionUpsertArgs),
+  }), { maxWait: 5000, timeout: 10000 }),
 };
 
 /** 当日额度上限：env 可覆盖（`REVIEW_DAILY_LOAD_LIMIT`），非法值回落默认 */
@@ -94,13 +109,29 @@ export function reviewDailyQuotaKey(userId: string, date: string): string {
 async function readQuotaRow(
   userId: string,
   date: string,
-  deps: ReviewQuotaDeps,
+  deps: ReviewQuotaStore,
 ): Promise<{ payload?: string } | null | undefined> {
   return deps.read(reviewDailyQuotaKey(userId, date));
 }
 
 function emptyState(date: string, limitLoad: number): ReviewDailyState {
   return { date, limitLoad, usedLoad: 0, usedCount: 0, remainingLoad: limitLoad, reservedKeys: [] };
+}
+
+function stateFromPayload(
+  parsed: ReviewDailyQuotaPayload,
+  date: string,
+  limitLoad: number,
+): ReviewDailyState {
+  const usedLoad = Number(parsed?.usedLoad) || 0;
+  return {
+    date,
+    limitLoad: Number(parsed?.limitLoad) || limitLoad,
+    usedLoad: Math.round(usedLoad * 100) / 100,
+    usedCount: Number(parsed?.usedCount) || 0,
+    remainingLoad: Math.max(0, Math.round((limitLoad - usedLoad) * 100) / 100),
+    reservedKeys: (parsed?.sessions ?? []).flatMap((session) => session.keys ?? []),
+  };
 }
 
 /** 读当日额度状态（读不到即"今天还没接过"）。失败也不抛错——配额读不到就退回"按会话预算走"。 */
@@ -116,15 +147,7 @@ export async function getDailyState(
     const row = await readQuotaRow(userId, date, deps);
     if (!row?.payload) return emptyState(date, limitLoad);
     const parsed = JSON.parse(row.payload) as ReviewDailyQuotaPayload;
-    const usedLoad = Number(parsed?.usedLoad) || 0;
-    return {
-      date,
-      limitLoad: Number(parsed?.limitLoad) || limitLoad,
-      usedLoad: Math.round(usedLoad * 100) / 100,
-      usedCount: Number(parsed?.usedCount) || 0,
-      remainingLoad: Math.max(0, Math.round((limitLoad - usedLoad) * 100) / 100),
-      reservedKeys: (parsed?.sessions ?? []).flatMap((session) => session.keys ?? []),
-    };
+    return stateFromPayload(parsed, date, limitLoad);
   } catch {
     return emptyState(date, limitLoad);
   }
@@ -146,72 +169,67 @@ export async function reserveDailyQuota(
   if (!input.keys.length || !(input.load > 0)) return getDailyState(userId, { now, deps, limitLoad });
 
   try {
-    const row = await readQuotaRow(userId, date, deps);
-    const existing: ReviewDailyQuotaPayload = row?.payload
-      ? JSON.parse(row.payload) as ReviewDailyQuotaPayload
-      : {
-          schemaVersion: 'review-daily-quota-v1',
-          date,
+    return await deps.transaction(async (txDeps) => {
+      const row = await readQuotaRow(userId, date, txDeps);
+      const existing: ReviewDailyQuotaPayload = row?.payload
+        ? JSON.parse(row.payload) as ReviewDailyQuotaPayload
+        : {
+            schemaVersion: 'review-daily-quota-v1',
+            date,
+            userId,
+            limitLoad,
+            usedLoad: 0,
+            usedCount: 0,
+            sessions: [],
+          };
+      // 幂等：同一会话重复开课/重试不重复计数
+      if (existing.sessions.some((session) => session.sessionId === input.sessionId)) {
+        return stateFromPayload(existing, date, limitLoad);
+      }
+
+      const next: ReviewDailyQuotaPayload = {
+        ...existing,
+        limitLoad,
+        usedLoad: Math.round((Number(existing.usedLoad) + input.load) * 100) / 100,
+        usedCount: (Number(existing.usedCount) || 0) + input.keys.length,
+        sessions: [
+          ...(existing.sessions ?? []),
+          {
+            sessionId: input.sessionId,
+            load: input.load,
+            count: input.keys.length,
+            keys: input.keys,
+            at: now.toISOString(),
+          },
+        ].slice(-40),
+      };
+
+      await txDeps.write({
+        where: { projectionKey: reviewDailyQuotaKey(userId, date) },
+        create: {
+          id: `rdq_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+          projectionKey: reviewDailyQuotaKey(userId, date),
           userId,
-          limitLoad,
-          usedLoad: 0,
-          usedCount: 0,
-          sessions: [],
-        };
-    // 幂等：同一会话重复开课/重试不重复计数
-    if (existing.sessions.some((session) => session.sessionId === input.sessionId)) {
-      return getDailyState(userId, { now, deps, limitLoad });
-    }
-
-    const next: ReviewDailyQuotaPayload = {
-      ...existing,
-      limitLoad,
-      usedLoad: Math.round((Number(existing.usedLoad) + input.load) * 100) / 100,
-      usedCount: (Number(existing.usedCount) || 0) + input.keys.length,
-      sessions: [
-        ...(existing.sessions ?? []),
-        {
-          sessionId: input.sessionId,
-          load: input.load,
-          count: input.keys.length,
-          keys: input.keys,
-          at: now.toISOString(),
+          scope: REVIEW_DAILY_QUOTA_SCOPE,
+          version: 1,
+          payload: JSON.stringify(next),
+          generatedAt: now,
         },
-      ].slice(-40),
-    };
+        update: { version: { increment: 1 }, payload: JSON.stringify(next), generatedAt: now },
+      });
 
-    await deps.write({
-      where: { projectionKey: reviewDailyQuotaKey(userId, date) },
-      create: {
-        id: `rdq_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
-        projectionKey: reviewDailyQuotaKey(userId, date),
+      logger.info('[review-quota] 当日温故额度记账', {
         userId,
-        scope: REVIEW_DAILY_QUOTA_SCOPE,
-        version: 1,
-        payload: JSON.stringify(next),
-        generatedAt: now,
-      },
-      update: { version: { increment: 1 }, payload: JSON.stringify(next), generatedAt: now },
-    });
+        date,
+        sessionId: input.sessionId,
+        load: input.load,
+        count: input.keys.length,
+        usedLoad: next.usedLoad,
+        limitLoad,
+      });
 
-    logger.info('[review-quota] 当日温故额度记账', {
-      userId,
-      date,
-      sessionId: input.sessionId,
-      load: input.load,
-      count: input.keys.length,
-      usedLoad: next.usedLoad,
-      limitLoad,
+      return stateFromPayload(next, date, limitLoad);
     });
-
-    return {
-      date,
-      limitLoad,
-      usedLoad: next.usedLoad,
-      usedCount: next.usedCount,
-      remainingLoad: Math.max(0, Math.round((limitLoad - next.usedLoad) * 100) / 100),
-      reservedKeys: next.sessions.flatMap((session) => session.keys ?? []),
-    };
   } catch (error) {
     logger.warn('[review-quota] 额度记账失败（不影响开课）', {
       userId,

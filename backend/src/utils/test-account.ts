@@ -15,12 +15,12 @@ import prisma from '../config/database';
  * （ad-hoc 开发/验证账号）、qa_delete_test_（删除链路回归，含软删测试）；
  * 2026-10-07 补：uitest / uxtest / ui_audit_ / audit_ / eval / simb_ / vqa_ / vizcheck /
  * logocheck / pe-finalverify（「仅真实」311 行里仍混进的 25 行明显测试/仿真账号，
- * 见 F3-4 复核探针 rev-f3-4-probe*.mjs）。分类口径与 backend/scripts/data-governance/
+ * 见 F3-4 复核记录）。分类口径与 backend/scripts/data-governance/
  * provenance-rules.mjs 的 mechanical 规则表对齐（该表是来源治理单一事实源，本清单只取
  * 其中「账号身份」前缀，不含 s?r1-/f1-r3-/seq-r2- 等「本轮实测批次」规则——那类仍是真人驱动）。
  *
  * ⚠ 不能扩到 pe-* / ev2_* / e2e* / ld*_* 等通用机械前缀：用户侧登录守卫（auth.service.ts:170）
- * 复用本单点拒绝登录，而 scripts/paradigm-eval/drive.mjs:105 的探针账号正是 pe-<persona>
+ * 复用本单点拒绝登录，而历史测量探针使用的探针账号正是 pe-<persona>
  * （注册后立刻登录，34 个 persona 批量跑）。扩到 pe- 会把整条测量探针链路锁死；
  * 本组只收 F3-4 点名的这一批，通用机械前缀留给来源治理口径（synthetic_student）处理。
  *

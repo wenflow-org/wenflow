@@ -37,14 +37,17 @@ export function normalizeSectionTitle(title: string): string {
 /**
  * anchors → 全篇章节坐标。
  * 同一标题只保留首次出现（后续同名锚点归入同一章）。
+ * 2026-12-26 真实压测修复：当 `stratified=true` 且章节数超过 `limit`（如 MDN 40 节 > 24 节上限）时，
+ * 先按全文分配规范坐标 `s-1..s-M`，再均匀分层抽样保留首/中/尾 `limit` 个章节，
+ * 避免后半文档（如 ETag / 304 / Validation）在 path-planning 阶段彻底不可见。
  */
 export function buildSectionCoordinate(
   anchors: readonly DocumentAnchor[] | null | undefined,
-  options: { limit?: number } = {}
+  options: { limit?: number; stratified?: boolean } = {}
 ): MaterialSectionCoordinateEntry[] {
   const limit = Math.max(0, Math.floor(Number(options.limit ?? Number.POSITIVE_INFINITY)));
   if (limit === 0) return [];
-  const out: MaterialSectionCoordinateEntry[] = [];
+  const all: MaterialSectionCoordinateEntry[] = [];
   const seen = new Set<string>();
   for (const anchor of anchors ?? []) {
     const title = String(anchor?.heading || '').trim();
@@ -52,12 +55,23 @@ export function buildSectionCoordinate(
     const key = normalizeSectionTitle(title);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    out.push({
-      id: `s-${out.length + 1}`,
+    all.push({
+      id: `s-${all.length + 1}`,
       title,
       preview: String(anchor?.preview || '').trim(),
     });
-    if (out.length >= limit) break;
+    if (!options.stratified && all.length >= limit) break;
   }
-  return out;
+  if (!options.stratified || all.length <= limit) return all;
+  if (limit === 1) return [all[0]];
+  const sampled: MaterialSectionCoordinateEntry[] = [];
+  const pickedIndexes = new Set<number>();
+  for (let i = 0; i < limit; i += 1) {
+    const idx = Math.round((i * (all.length - 1)) / (limit - 1));
+    if (!pickedIndexes.has(idx)) {
+      pickedIndexes.add(idx);
+      sampled.push(all[idx]);
+    }
+  }
+  return sampled;
 }

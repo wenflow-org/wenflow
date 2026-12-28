@@ -1,4 +1,3 @@
-import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
 import type { DurableDomainEvent } from '../../events/contracts';
 

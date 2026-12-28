@@ -35,6 +35,7 @@ import {
   setProviderSecret
 } from '../security/provider-secrets.service';
 import { logger } from '../../utils/logger';
+import { getAPIGateway } from '../../gateway/api-gateway';
 
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 /* 模型 ID 允许上游原样标识（OpenRouter 式 `meta/muse-ember-1.1:free` 也合法）：
@@ -372,6 +373,9 @@ function saveRegistry(root: Root, warnings: string[]): string[] {
     }
     throw new RegistryEditError(`新配置无法生效（已回滚到写前内容）：${reload.error}`, 400, 'invalid', warnings);
   }
+  // 强制 reload 已把注册表 mtime 更新为当前值；网关下次请求看到 reloaded=false 不会再清 route cache，
+  // 必须在这里显式失效，否则供应商端点/密钥变更后最长仍会命中 60s 的旧路由（2026-12-28）。
+  getAPIGateway().invalidateCache();
   return warnings;
 }
 

@@ -1,6 +1,6 @@
 // 模拟协调器 - 模块级常量（自 simulation.coordinator.ts 抽离，行为保持不变）
 
-// #106：租约 TTL/续租/退避单源化到 virtual-lab/lease-protocol（与黑盒命令租约同一份值）
+// #106：租约 TTL/续租/退避单源化到 core/lease-protocol（与黑盒命令租约同一份值）
 export {
   VIRTUAL_SESSION_LEASE_TTL_MS as ASSISTED_SESSION_LEASE_MS,
   VIRTUAL_SESSION_LEASE_RENEW_MS as ASSISTED_SESSION_LEASE_RENEW_MS,

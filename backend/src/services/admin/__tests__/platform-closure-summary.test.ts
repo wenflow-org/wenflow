@@ -3,8 +3,8 @@
  *
  * 数据 = learner_evidence 的已投影收束事件（task:completed / path:completed）。
  * 锁定：
- *  - 完课量主值 total 走**非虚拟口径**（与同文件调用统计同判据 findNonVirtualUserIds）；
- *  - byTrack/bySource 与主值**同源同口径（非虚拟）**：三项轨道相加恒等于 total（卡面自证）；
+ *  - 完课量主值 total 走**真实账号口径**（findRealUserIds：排除虚拟学习者与测试/审计账号）；
+ *  - byTrack/bySource 与主值**同源同口径（真实账号）**：三项轨道相加恒等于 total（卡面自证）；
  *  - 虚拟学习者任务数单列 virtualCount、明确不计入 total/byTrack/bySource（#186 口径对齐）；
  *  - path:completed 单位不同，只作 pathCompletions 披露，不进 total；
  *  - 2026-10-18 前无 track 的历史行如实归 legacy，不回填不猜（口径单点 closure-observability.ts）；
@@ -98,10 +98,11 @@ const taskRow = (overrides: Record<string, unknown>, userId = 'u-real') => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  // 非虚拟口径判据的数据源：u-real 计入主值，u-vl 只进 byTrack/bySource 披露
+  // 真实账号口径判据的数据源：u-real 计入主值，u-vl 只进 virtualCount，u-test 任务/路径均不进读数
   mockUsersFindMany.mockResolvedValue([
     { id: 'u-real', isVirtualLearner: false },
     { id: 'u-vl', isVirtualLearner: true },
+    { id: 'u-test', name: 'e2e_ms0fz3yx', email: 'e2e_ms0fz3yx@example.com', isVirtualLearner: false },
   ]);
 });
 
@@ -112,12 +113,15 @@ describe('computeClosureCompletionSummary（完课量轨道/通道拆分）', ()
       taskRow({ taskId: 't2', track: 'human', completionSource: 'teaching-finalize' }),
       taskRow({ taskId: 't3', track: 'virtual-learner', completionSource: 'vl-blackbox' }, 'u-vl'),
       taskRow({ taskId: 't4', actualMinutes: 30 }), // 2026-10-18 前的历史行：无 track
+      taskRow({ taskId: 't5', track: 'human', completionSource: 'human-ui' }, 'u-test'),
       { evidenceType: 'path:completed', payload: JSON.stringify({ pathId: 'p1', track: 'human', completionSource: 'human-ui' }), userId: 'u-real' },
+      { evidenceType: 'path:completed', payload: JSON.stringify({ pathId: 'p2', track: 'virtual-learner', completionSource: 'vl-blackbox' }), userId: 'u-vl' },
+      { evidenceType: 'path:completed', payload: JSON.stringify({ pathId: 'p3', track: 'human', completionSource: 'human-ui' }), userId: 'u-test' },
     ]);
 
     const summary = await computeClosureCompletionSummary();
 
-    // 主值：t1/t2/t4 属真实用户；t3(u-vl) 不进主值，只计 virtualCount
+    // 主值：t1/t2/t4 属真实用户；t3(u-vl) 不进主值，只计 virtualCount；t5(u-test) 不进任何读数
     expect(summary.total).toBe(3);
     // byTrack/bySource 与主值同口径（非虚拟）：轨道三项相加恒等于 total，卡面数值行内自证
     expect(summary.byTrack.human).toBe(2);
@@ -126,9 +130,10 @@ describe('computeClosureCompletionSummary（完课量轨道/通道拆分）', ()
     expect(summary.byTrack.human + summary.byTrack.unknown + summary.byTrack.legacy).toBe(summary.total);
     expect(summary.bySource['vl-blackbox']).toBeUndefined(); // VL 通道不进入主口径
     expect(summary.bySource.unknown).toBe(1); // legacy 行无通道 → unknown
-    // 虚拟学习者单列披露、明确不计入主值
+    // 虚拟学习者单列披露、明确不计入主值；测试账号不冒充虚拟
     expect(summary.virtualCount).toBe(1);
-    expect(summary.pathCompletions).toBe(1); // 单位不同：不进 total，仅披露
+    // 路径完成：只计真实账号（p1）；p2 虚拟、p3 测试均不计入
+    expect(summary.pathCompletions).toBe(1);
   });
 
   it('坏 payload 仍计入样本（track=legacy / source=unknown），不静默丢行', async () => {

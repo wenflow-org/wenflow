@@ -1,23 +1,16 @@
 import { logger } from '../../../utils/logger';
 import prisma from '../../../config/database';
-import learningService from '../../../services/learning/learning.service';
 import goalConversationService from '../../../services/learning/goal-conversation.service';
-import { getSimulationAgentConfig } from '../../../services/agents/agent-config.service';
 import { safeJsonParse } from '../../../utils/safe-json';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
-import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../../../modules/virtual-lab/vlab-types';
+import type { StageResults } from '../../../modules/virtual-lab/vlab-types';
 import type {
-  AutoLoopOptions,
   LearnerLatentState,
-  RunFullOptions,
   SimulationLogEntry,
   SimulationOrchestratorInput,
   SimulationStepResult,
 } from './simulation.types';
 import {
-  boundTaskCompletionError,
-  findTaskInPath,
-  countTaskProgress,
   parseProfileData,
   parseStoryContextFromStageResults,
   getSessionFrictionBudget,
@@ -28,14 +21,9 @@ import {
   mapGoalStageToLearnerPhase,
   inferDisclosedGoalConcerns,
   getSessionPromptOverrides,
-  buildProgressAfterTaskCompletion,
-  findNextPendingMilestone,
-  parseStageResultsPayload,
   resolveScenarioBudget,
   buildLearnerBudgetLine,
   resolveExpectPlan,
-  willEmitLessonCompletedOnEnd,
-  isAbortLikeLearnError,
 } from './simulation.helpers';
 import {
   parseGoalConversationHistory,
@@ -43,10 +31,6 @@ import {
   buildGoalStepResult,
   isRepetitiveLearnerReply,
 } from './simulation.goal.steps';
-import { persistAssistedLearnerMemory } from './simulation.memory';
-import aiTeachingOrchestrator from '../../../services/ai-teaching/AITeachingCoordinator';
-import { teachingSessionRepository } from '../../../services/ai-teaching/TeachingSessionRepository';
-import { applyWarmupExtractionForSession } from '../../../services/ai-teaching/warmup-writeback';
 import { resolveStorySessionDemand } from '../../../modules/virtual-lab/story-demand';
 import type { SimulationOrchestrator } from './simulation.coordinator';
 

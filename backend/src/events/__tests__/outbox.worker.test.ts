@@ -455,6 +455,13 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
     expect(records.every(record => record.status === 'published')).toBe(true)
   })
 
+  it('#145：并发泳道即使只传 excludeEventTypes，也会拒绝仍会拾取到的有序事件', () => {
+    expect(() => new DurableOutboxWorker({ dispatch: jest.fn() } as unknown as WorkerRegistry, {
+      excludeEventTypes: new Set<DurableEventType>(['lesson:knowledge-enrichment']),
+      concurrency: 3
+    })).toThrow(/并发泳道不得承载有序事件类型/);
+  });
+
   it('#145：并发泳道不允许承载有序事件（构造期拒绝，避免绕过同用户队首保护）', () => {
     expect(() => new DurableOutboxWorker({ dispatch: jest.fn() } as unknown as WorkerRegistry, {
       includeEventTypes: new Set<DurableEventType>(['lesson:knowledge-enrichment', 'lesson:completed']),

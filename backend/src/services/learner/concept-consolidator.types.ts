@@ -150,6 +150,11 @@ export interface AppliedConceptAliasMerge {
   canonical: string;
   canonicalConceptId: string;
   aliases: string[];
+  /**
+   * 本次执行**实际新登记**的别名（registerAlias 返回 registered=true）。
+   * 回滚只删这些，避免把合并前就已存在的别名一并删除；旧凭据缺该字段时回退 aliases。
+   */
+  registeredAliases?: string[];
   /** 回填前的 conceptId（回滚凭据）；表名区分痕迹与误解台账 */
   touchedRows: Array<{ table: 'memory_traces' | 'misconception_ledger'; id: string; previousConceptId: string | null }>;
   appliedAt: string;

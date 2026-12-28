@@ -109,6 +109,21 @@ export function verifyKeyringContinuity(options: { env?: NodeJS.ProcessEnv; mark
   return result;
 }
 
+/**
+ * 一次性放行开关的残留提醒：当前 Keyring 已无历史密钥缺失，但 WENFLOW_ALLOW_KEYRING_KEY_REMOVAL=1
+ * 仍留在环境里。该开关只应在 secrets:migrate 后启动一次用于重写标记，完成后必须移除；
+ * 否则它会长期放行未来再次出现的密钥缺失，且不会被启动硬门拦截（它属于行为开关而非撤防开关）。
+ */
+export function warnUnusedKeyringRemovalOverride(
+  result: Pick<KeyringContinuityResult, 'missingKeyIds'>,
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  if (result.missingKeyIds.length > 0) return false;
+  if (String(env.WENFLOW_ALLOW_KEYRING_KEY_REMOVAL || '').trim() !== '1') return false;
+  logger.warn('[keyring] WENFLOW_ALLOW_KEYRING_KEY_REMOVAL=1 仍在环境中，但当前 Keyring 无历史密钥缺失；该一次性放行开关已无作用，请从 .env / 环境变量中移除');
+  return true;
+}
+
 export function bootstrapEnvironment(): void {
   // 加载环境变量
   dotenv.config();
@@ -182,6 +197,8 @@ export function bootstrapEnvironment(): void {
       console.error(`  标记文件: ${keyringContinuity.markerPath}`);
       process.exit(1);
     }
+  } else {
+    warnUnusedKeyringRemovalOverride(keyringContinuity, process.env);
   }
   validateSafeHttpConfig();
   validateRuntimeDatabaseUrls(process.env.DATABASE_URL, process.env.SYSTEM_DATABASE_URL);

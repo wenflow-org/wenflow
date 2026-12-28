@@ -2,13 +2,6 @@ import { createHash, randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
 import { now as clockNow } from '../../core/clock';
-import {
-  commitTeachingMessages,
-  hydrateTeachingSessionMessages,
-  appendTeachingMessages,
-  TeachingMessageBaseStaleError,
-  type TeachingMessageStoreClient
-} from './teaching-session-message-store';
 import type { DurableDomainEvent } from '../../events/contracts';
 import { enqueueDomainEvent } from '../../events/outbox.repository';
 import {
@@ -22,16 +15,14 @@ import {
   TEACHING_OPERATION_LEASE_MS,
   TEACHING_OPERATION_RENEW_MS,
 } from '../../core/lease-protocol';
-import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
 import { recordSessionEvent } from './session-events.service';
-import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
 
 /**
  * 课堂操作租约（P2）：原为 30 分钟且无心跳——进程重启/请求挂起会把这个会话锁死很久
  * （实测 BUSY 卡住 10+ 分钟）。改为「短租期 + 心跳续租」：在途回合由
  * TeachingOperationLeaseGuard 每 30s 续一次，最长孤儿窗口从 30 分钟降到 2 分钟。
  *
- * #106：TTL/续租值的权威在 virtual-lab/lease-protocol.ts（本模块只转出，不再自定义字面量）。
+ * #106：TTL/续租值的权威在 core/lease-protocol.ts（本模块只转出，不再自定义字面量）。
  */
 export {
   TEACHING_OPERATION_LEASE_MS,
@@ -44,23 +35,13 @@ const RECOVERABLE_SESSION_STATUSES = ['active', 'paused', 'timeout'] as const;
 import {
   TeachingSessionConflictError,
   FinalizationOperationError,
-  isTeachingSessionConflictError,
   type TeachingSessionMessage,
-  type TeachingImage,
-  type TeachingDiagram,
-  type TeachingFigure,
   type TeachingKnowledgePointState,
   type TeachingSessionRecord,
-  type TeachingSessionOperationClaim,
   type TeachingLearningStateCommit,
   type TeachingFinalizationClaim,
-  type CreateTeachingSessionInput,
   parseJsonSafe,
-  mergeSupplementMaterialId,
-  mapRecord,
-  buildOpenKey,
   mapRecordHydrated,
-  isUniqueConstraintError,
 } from './teaching-session-repository.types';
 
 interface FinalizationImplThis {
@@ -97,7 +78,7 @@ export async function claimFinalizationImpl(
     return withTransaction(async (tx) => {
       const currentRecord = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!currentRecord) throw new Error('会话不存在或已结束');
-      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx });
       const existingOperation = await tx.session_finalization_operations.findUnique({
         where: { sessionId_idempotencyKey: { sessionId, idempotencyKey } }
       });
@@ -295,7 +276,7 @@ export async function claimFinalizationImpl(
         status: 'claimed' as const,
         operationId: idempotencyKey,
         leaseOwner,
-        session: await mapRecordHydrated(claimedRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient })
+        session: await mapRecordHydrated(claimedRecord, { lazy: true, db: tx })
       };
     });
   }
@@ -351,7 +332,7 @@ export async function failFinalizationImpl(
     await withTransaction(async (tx) => {
       const currentRecord = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!currentRecord || currentRecord.operationId !== leaseOwner) return;
-      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx });
       const step = action === 'complete_task'
         ? 'taskCompletion'
         : action === 'complete_review' ? 'reviewCompletion' : 'sessionClosure';
@@ -438,7 +419,7 @@ export async function completeFinalizationStepImpl(
       ) {
         throw new FinalizationOperationError('课堂完成执行租约已失效', 'FINALIZATION_LEASE_LOST', 409, true, 'lease');
       }
-      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx });
       const step = action === 'complete_task' ? 'taskCompletion' : 'reviewCompletion';
       const teachingState = updateSessionFinalizationState(
         current.teachingState,
@@ -490,7 +471,7 @@ export async function completeFinalizationStepImpl(
       }
       const updatedSession = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!updatedSession) throw new Error('会话不存在');
-      return mapRecordHydrated(updatedSession, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
+      return mapRecordHydrated(updatedSession, { lazy: true, db: tx });
     });
   }
 
@@ -709,7 +690,7 @@ export async function recoverExpiredFinalizationsImpl(
         if (claimed.count !== 1) return false;
         const sessionRecord = await tx.teaching_sessions.findUnique({ where: { id: operation.sessionId } });
         if (!sessionRecord || sessionRecord.operationId !== operation.leaseOwner) return true;
-        const session = await mapRecordHydrated(sessionRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
+        const session = await mapRecordHydrated(sessionRecord, { lazy: true, db: tx });
         const step = operation.action === 'complete_task'
           ? 'taskCompletion'
           : operation.action === 'complete_review' ? 'reviewCompletion' : 'sessionClosure';

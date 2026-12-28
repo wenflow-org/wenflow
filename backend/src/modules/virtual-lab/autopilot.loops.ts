@@ -1,40 +1,22 @@
 import prisma from '../../config/database'
 import { logger } from '../../utils/logger'
-import { withTransaction } from '../../utils/with-transaction'
-import { runWithContext } from '../../gateway/api-gateway/context'
+import { safeJsonParse } from '../../utils/safe-json'
 import { asErrorLike } from './vlab-types'
 import simulationCoordinator from './coordinators/simulation.coordinator'
 import blackboxVirtualLearnerRunner from './blackbox-runner'
-import { safeJsonParse } from '../../utils/safe-json'
-import { resolveSessionBudget, computeLearnProgressSignature } from './session-budget'
-import { getRuntimeVirtualLabSettings, DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT } from './services/virtual-lab-settings.service'
-import { resolveSessionSimulatedNow } from './services/simulation-clock-resolver'
-import { runWithSimulatedClock } from './services/simulation-clock-context'
-import type { VirtualSessionWithProfile } from './vlab-types'
 import { AutopilotService } from './autopilot.service'
+import { resolveSessionBudget } from './session-budget'
 import {
-  AUTOPILOT_GOAL_MAX_ROUNDS,
   AUTOPILOT_GOAL_RETRIES,
   AUTOPILOT_LESSON_RECOVERY_LIMIT,
   AUTOPILOT_BLACKBOX_STEP_RETRIES,
   AUTOPILOT_PATH_WAIT_LIMIT_MS,
   AUTOPILOT_OBSERVE_REFRESH_INTERVAL_MS,
-  AUTOPILOT_LOOP_PAUSE_MS,
-  AUTOPILOT_CONCURRENCY_LIMIT_FALLBACK,
   AutopilotMode,
-  AutopilotTarget,
   AutopilotState,
-  AutopilotConflictError,
-  AutopilotTerminalError,
-  AutopilotQueueFullError,
   TERMINAL_STATUSES,
-  AUTOPILOT_RECONCILE_INTERVAL_MS,
-  AUTOPILOT_STALE_RUN_FRESHNESS_MS,
-  isStaleAutopilotRun,
-  autopilotStatusForTerminalSession,
   isRecoverableLearnError,
   parseStageResults,
-  StageResults,
 } from './autopilot.types';
 
 type BlackboxControlSnapshot = {
@@ -375,9 +357,20 @@ export async function executeAssistedStageLoopImpl(this: unknown, sessionId: str
         return
       }
 
-      // ---- Teaching：完成本课即停（executeAutoLearning 以课界为终点；回合上限跟随状态 maxTurns） ----
+      // ---- Teaching：完成本课即停（executeAutoLearning 以课界为终点；显式 maxTurns 优先，否则会话预算） ----
+      const stageState = AutopilotService.readState(session)
+      const stageBudget = resolveSessionBudget({
+        stageResults: parseStageResults(session.stageResults),
+        profileData: safeJsonParse<Record<string, unknown>>(
+          (session as { virtual_learner_profiles?: { profile?: string } }).virtual_learner_profiles?.profile,
+          {}
+        )
+      })
       const learnResult = await simulationCoordinator.runLeasedExclusive(sessionId, () =>
-        simulationCoordinator.executeAutoLearning(sessionId, { maxMilestones: 20, maxTurns: AutopilotService.readState(session).maxTurns ?? 50 })
+        simulationCoordinator.executeAutoLearning(sessionId, {
+          maxMilestones: 20,
+          maxTurns: stageState.maxTurns ?? stageBudget.turnChunkPerLesson
+        })
       )
       const after = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
       if (after) {
@@ -546,4 +539,3 @@ export async function executeBlackboxStageLoopImpl(this: unknown, sessionId: str
       await host.pause()
     }
   }
-

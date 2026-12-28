@@ -9,8 +9,6 @@ import type { SkillHandler } from '../../skills/executor';
 import {
   SkillDefinition,
   SkillCategory,
-  SkillExecutionRequest,
-  SkillExecutionResult
 } from '../../skills/protocol';
 
 // Skill 匹配规则
@@ -224,8 +222,8 @@ export class SkillRegistry {
    * 2026-12-07：此前 DB 里所有行都会进注册表——包括代码已改名/已退役的旧 ID
    * （stage-designer、kc-mapper、virtual-learner-* 等 28 行），管理端 Skill 目录
    * 因此显示 ~60 个，而代码实际只注册 35 个。DB 行是历史快照，不能当"存在"的判据：
-   * **只有本次进程真正 import 过、带 handler 的 Skill 才算存在**，DB 只用于回填统计。
-   * 无 handler 的残留行跳过并汇总成一条告警，交给 skills-maintenance --mode=orphans 清理。
+   * **只有本次进程真正 import 并 register 过的 Skill 才算存在**（loadFromDatabase 只查 skills Map 是否已登记，不检查 handler），DB 只用于回填统计。
+   * DB 中未登记的残留行跳过并汇总成一条告警，交给 skills-maintenance --mode=orphans 清理。
    */
   async loadFromDatabase(): Promise<void> {
     const records = await this.prisma.skill_registrations.findMany();

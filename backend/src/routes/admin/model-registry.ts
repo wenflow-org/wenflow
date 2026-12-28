@@ -7,7 +7,7 @@ const router = Router();
 /**
  * GET /api/admin/model-registry — 模型配置总览（**只读**）
  *
- * 设计：doc/MODEL_GATEWAY_DESIGN.md §4.1/§4.2/§4.5（P2⑤ 方案 B：读模型统一，不做写入口）。
+ * 设计：doc/architecture/MODEL_GATEWAY_DESIGN.md §4.1/§4.2/§4.5（P2⑤ 方案 B：读模型统一，不做写入口）。
  * 汇总「代码能力注册表 + platform_api_configs 别名覆盖」的生效状态：
  * - models：每个模型的能力（思考/推理档）与限额（输出上限、缺省、推理预留、并发）
  * - aliases：别名成员、DB 覆盖声明、默认选中项、requireThinking 下的选中项与降级标记

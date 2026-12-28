@@ -13,28 +13,14 @@
  * 兼容（双读 + 惰性播种）：侧表有行即权威；旧会话回退解析 messages 列；
  * 首次写把列内容搬入侧表后置 null（原地回收）。
  */
+import type { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import type { TeachingSessionMessage } from './TeachingSessionRepository';
 
-export interface TeachingMessageStoreClient {
-  teaching_sessions: {
-    findUnique(args: {
-      where: { id: string };
-      select: { messages: true };
-    }): Promise<{ messages: string | null } | null>;
-    update(args: { where: { id: string }; data: { messages: string | null } }): Promise<unknown>;
-  };
-  teaching_session_messages: {
-    findMany(args: {
-      where: { sessionId: string } | { sessionId: { in: string[] } };
-      orderBy?: { id: 'asc' };
-      take?: number;
-      select: { id: true; payload?: true } | { sessionId: true; payload?: true };
-    }): Promise<Array<{ id: number; payload?: string; sessionId?: string }>>;
-    count(args: { where: { sessionId: string } }): Promise<number>;
-    createMany(args: { data: Array<{ sessionId: string; payload: string }> }): Promise<unknown>;
-  };
-}
+export type TeachingMessageStoreClient = Pick<
+  Prisma.TransactionClient,
+  'teaching_sessions' | 'teaching_session_messages'
+>;
 
 /** commit 基线与侧表行数不一致：快照漂移，调用方应按可重试冲突处理 */
 export class TeachingMessageBaseStaleError extends Error {
@@ -81,7 +67,7 @@ function parseLegacyColumn(raw: string | null | undefined): TeachingSessionMessa
  */
 export async function loadTeachingMessages(
   sessionId: string,
-  db: TeachingMessageStoreClient = prisma as unknown as TeachingMessageStoreClient
+  db: TeachingMessageStoreClient = prisma
 ): Promise<TeachingSessionMessage[] | null> {
   const rows = await db.teaching_session_messages.findMany({
     where: { sessionId },
@@ -108,7 +94,7 @@ export interface TeachingMessageWithId {
 
 export async function loadTeachingMessagesWithIds(
   sessionId: string,
-  db: TeachingMessageStoreClient = prisma as unknown as TeachingMessageStoreClient
+  db: TeachingMessageStoreClient = prisma
 ): Promise<TeachingMessageWithId[]> {
   const rows = await db.teaching_session_messages.findMany({
     where: { sessionId },
@@ -136,7 +122,7 @@ export async function loadTeachingMessagesWithIds(
  */
 export async function loadTeachingMessagesForIds(
   sessionIds: string[],
-  db: TeachingMessageStoreClient = prisma as unknown as TeachingMessageStoreClient
+  db: TeachingMessageStoreClient = prisma
 ): Promise<Map<string, TeachingSessionMessage[] | null>> {
   const result = new Map<string, TeachingSessionMessage[] | null>();
   if (sessionIds.length === 0) return result;
@@ -165,7 +151,7 @@ export async function loadTeachingMessagesForIds(
 export async function hydrateTeachingSessionMessages(
   // record.messages 进来时是热表旧列的原值（JSON 文本或空），水合后被就地覆写成解析好的数组
   record: { id: string; messages: TeachingSessionMessage[] | string | null },
-  db: TeachingMessageStoreClient = prisma as unknown as TeachingMessageStoreClient
+  db: TeachingMessageStoreClient = prisma
 ): Promise<void> {
   const messages = await loadTeachingMessages(record.id, db);
   if (messages !== null) record.messages = messages;
@@ -177,7 +163,7 @@ export async function hydrateTeachingSessionMessages(
  */
 export async function ensureTeachingMessagesSeeded(
   sessionId: string,
-  db: TeachingMessageStoreClient = prisma as unknown as TeachingMessageStoreClient
+  db: TeachingMessageStoreClient = prisma
 ): Promise<boolean> {
   const existing = await db.teaching_session_messages.findMany({
     where: { sessionId },
@@ -205,7 +191,7 @@ export async function commitTeachingMessages(
   sessionId: string,
   baseCount: number,
   fullMessages: TeachingSessionMessage[],
-  db: TeachingMessageStoreClient = prisma as unknown as TeachingMessageStoreClient
+  db: TeachingMessageStoreClient = prisma
 ): Promise<number> {
   if (!Number.isInteger(baseCount) || baseCount < 0) {
     throw new TeachingMessageBaseStaleError(sessionId, baseCount, -1);
@@ -226,7 +212,7 @@ export async function commitTeachingMessages(
 export async function appendTeachingMessages(
   sessionId: string,
   messages: TeachingSessionMessage[],
-  db: TeachingMessageStoreClient = prisma as unknown as TeachingMessageStoreClient
+  db: TeachingMessageStoreClient = prisma
 ): Promise<void> {
   const rows = toRows(sessionId, messages);
   if (rows.length === 0) return;

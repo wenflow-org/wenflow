@@ -9,43 +9,30 @@
 
 import { type Router, type Request } from 'express';
 import { z } from 'zod';
-import type { goal_conversations } from '../../../services/db/prisma-client-types';
 import { validateBody } from '../../../core/validation';
 import { randomUUID as uuidv4 } from 'crypto';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
-import { findProfileById, findProfileDetail, findProfileForProjectionToken, updateProfileFields, updateUserName, createVirtualLearnerUser, createVirtualLearnerProfile, listProfilesWithSessionSamples, countProfiles, groupPathCountsByProfile, findLearningPathTitles } from '../services/virtual-learner-profile.repo';
+import { findProfileById, findProfileDetail, updateProfileFields, updateUserName, createVirtualLearnerUser, createVirtualLearnerProfile, listProfilesWithSessionSamples, countProfiles, groupPathCountsByProfile, findLearningPathTitles } from '../services/virtual-learner-profile.repo';
 import { deriveActiveRuns, deriveRecentRuns, deriveRunProgress } from '../services/virtual-run-progress';
-import { findSessionWithProfileAndUser, findGoalConversationById, getSessionStatusAggregates, getPerProfileStatusAggregates, findStaleSessionsByProfiles, findStaleSessionCandidates, findStaleSessionsForStats, findLiveSessionsByProfiles, findLiveSessionsAll, findTerminalSessions, countTodayVirtualAgentCalls } from '../services/virtual-session.repo';
+import { getSessionStatusAggregates, getPerProfileStatusAggregates, findStaleSessionCandidates, findStaleSessionsForStats, findLiveSessionsByProfiles, findLiveSessionsAll, findTerminalSessions, countTodayVirtualAgentCalls } from '../services/virtual-session.repo';
 import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../../../services/platform/virtual-session-log-store';
 import { logger } from '../../../utils/logger';
 import { withKeyedLock } from '../../../utils/keyed-lock';
-import { teachingSessionRepository } from '../../../services/ai-teaching/TeachingSessionRepository';
-import { findTeachingSessionsByPathId } from '../../../services/admin/session-console.repo';
-import { teachingSessionHistoryOf } from '../../../services/admin/session-console.history';
-import { signProjectionToken } from '../../../utils/projection-token';
 import { autopilotService } from '../../../modules/virtual-lab/autopilot.service';
 import { parseSessionAutopilotOption, startSessionAutopilot } from '../../../modules/virtual-lab/session-autopilot';
 import { classifySessionRunPhase, collectAutopilotErrors } from '../services/session-run-phase';
 import { virtualSessionReclaimService } from '../../../modules/virtual-lab/session-reclaim.service';
-import { simulatedDayService } from '../services/simulated-day.service';
-import { resolveSessionBudget } from '../../../modules/virtual-lab/session-budget';
 import { getVirtualLabSettings, updateVirtualLabSettings } from '../services/virtual-lab-settings.service';
 import { applyRpmLimitsFromSettings, getRpmLimitStats } from '../../../services/agents/rpm-limit-config.service';
 import { virtualCleanupService } from '../services/virtual-cleanup.service';
 import { stopLiveRunsForProfile } from './virtual-learners.assisted-shared';
 import { ensureCardKey } from '../services/card-import.service';
-import { safeJsonParse } from '../../../utils/safe-json';
-import type { SimulationLogEntry } from '../coordinators/simulation.types';
-import type { StageResults, VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types';
+import type { VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../../modules/virtual-lab/session-factory';
 import { AppError, BadRequestError, NotFoundError, isAppError } from '../../../core/app-error';
 import {
-  parseStoryContext,
-  buildSessionConversations,
-  buildSessionBindings,
-  buildSessionRuntime,
   buildSessionSummary,
 } from './virtual-learners.projections';
 
@@ -449,7 +436,7 @@ router.get('/', async (req: Request, res, next) => {
       completed: countByStatus('completed'),
       total: statusAgg.reduce((a, s) => a + (s._count?._all ?? 0), 0)
     };
-    // 自动驾驶全局并发（配额条数据：used=内存运行中会话数，limit=env 可配上限）
+    // 自动驾驶全局并发（配额条数据：used=内存运行中会话数，limit=平台设置（未配置回落 env）的运营可配上限）
     const autopilotConcurrency = autopilotService.getConcurrencyStats();
 
     res.json({
@@ -559,10 +546,6 @@ router.get('/stats', async (req: Request, res, next) => {
 });
 
 /**
- * 获取虚拟用户详情
- * GET /api/admin/virtual-learners/:id
- */
-/**
  * 虚拟学习者专属运行设置（RPM 等）。必须定义在 `/:id` 之前，否则会被当作画像 id。
  * GET 返回设置 + 当前限流器运行态；PUT 更新并即时生效；与「平台全局 RPM」相互独立。
  */
@@ -602,6 +585,10 @@ router.put('/settings', validateBody(virtualLabSettingsBodySchema), async (req: 
   }
 });
 
+/**
+ * 获取虚拟用户详情
+ * GET /api/admin/virtual-learners/:id
+ */
 router.get('/:id', async (req: Request, res, next) => {
   try {
     const { id } = req.params;

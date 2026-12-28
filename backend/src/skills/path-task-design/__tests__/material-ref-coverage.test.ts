@@ -214,13 +214,33 @@ describe('path-task-design 材料语义判定（生成流程里的模型判定 +
 
     expect(sys).toContain('【路径稳定上下文】');
     expect(sys).toContain('"cognitiveCore"');
-    expect(sys).toContain('"materials"');
+    // 2026-12-28 KV 优化：materials 按阶段切片变化，移出 system 稳定块避免击穿 M1→M2→M3→M4 前缀缓存。
+    expect(sys).not.toContain('"materials"');
     expect(sys).toContain('【本路径常驻适用规则】');
     expect(sys).toContain('materialRefs');
 
     expect(userJson.cognitiveCore).toBeUndefined();
-    expect(userJson.materials).toBeUndefined();
+    expect(userJson.materials).toBeDefined();
     expect(userJson.milestone).toBeDefined();
     expect(String(userJson.conditionalRules || '')).toContain('跨阶段去重');
+  });
+
+  it('2026-12-26 KV 缓存：跨里程碑 M1→M2 抽离 currentStageNumber，system 前缀保持逐字节一致', async () => {
+    const m1Input = stageInput({
+      milestone: { stageNumber: 1, title: '阶段1', goal: '目标1' },
+      pathStageMap: { stageCount: 2, currentStageNumber: 1, stages: [{ stageNumber: 1, title: '阶段1' }, { stageNumber: 2, title: '阶段2' }] },
+    });
+    const m2Input = stageInput({
+      milestone: { stageNumber: 2, title: '阶段2', goal: '目标2' },
+      pathStageMap: { stageCount: 2, currentStageNumber: 2, stages: [{ stageNumber: 1, title: '阶段1' }, { stageNumber: 2, title: '阶段2' }] },
+    });
+    const spec = await capturedSpec(m1Input);
+    const msg1 = spec.buildMessages({ input: m1Input, systemPrompt: 'PATH-SYS', userPayload: JSON.stringify(spec.buildUserPayload(m1Input)), retryMessage: null });
+    const msg2 = spec.buildMessages({ input: m2Input, systemPrompt: 'PATH-SYS', userPayload: JSON.stringify(spec.buildUserPayload(m2Input)), retryMessage: null });
+
+    expect(String(msg1[0].content)).toBe(String(msg2[0].content));
+    expect(String(msg1[0].content)).not.toContain('"currentStageNumber"');
+    expect(JSON.parse(String(msg1[1].content)).currentStageNumber).toBe(1);
+    expect(JSON.parse(String(msg2[1].content)).currentStageNumber).toBe(2);
   });
 });

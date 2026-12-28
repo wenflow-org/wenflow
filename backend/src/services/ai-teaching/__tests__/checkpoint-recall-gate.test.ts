@@ -287,6 +287,17 @@ const TRANSFER_CANDIDATE = {
   expectedKeywords: ['六十日内付款没有对应验收节点，属于无法指认的新情形'],
 };
 
+/** 锚题探针必须走可代码裁决的选择题（2026-12-28） */
+const ANCHOR_CHOICE_CANDIDATE = {
+  type: 'single_choice' as const,
+  question: '刚才说的无法指认，属于下面哪一种情形？',
+  options: [
+    { id: 'A', text: '条款写明了履行期限' },
+    { id: 'B', text: '没有指明履行期限也没有约定验收节点' },
+  ],
+  correctOptionIds: ['B'],
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockCommitTurnState.mockResolvedValue(undefined);
@@ -402,7 +413,7 @@ describe('检查点连续复述问抑制（2026-11-13 修复批 4）', () => {
         classroomContext: { stage: { current: 'teaching' } },
         sessionArtifacts: {},
       },
-      RECALL_CANDIDATE,
+      ANCHOR_CHOICE_CANDIDATE,
     );
 
     expect(committed.pendingCheckpoint).toEqual(expect.objectContaining({
@@ -411,6 +422,24 @@ describe('检查点连续复述问抑制（2026-11-13 修复批 4）', () => {
     }));
     expect(committed.pendingCheckpoint.answerAlreadyGiven).toBeUndefined();
     expect(mockRecordDegradation).not.toHaveBeenCalled();
+  });
+
+  it('锚题探针强制选择题：模型仍给简答 → 抑制出题并留遥测，绝不当锚题投放', async () => {
+    mockResolveAnchorTarget.mockResolvedValueOnce({
+      conceptKey: 'cpt_anchor', conceptName: '无法指认口径', expected: 'mastered' as const,
+    });
+    const { committed, result } = await emitCandidate(
+      { checkpointHistory: [], classroomContext: { stage: { current: 'teaching' } }, sessionArtifacts: {} },
+      RECALL_CANDIDATE,
+    );
+
+    expect(committed.pendingCheckpoint).toBeUndefined();
+    expect(result.checkpoint).toBeNull();
+    expect(mockRecordDegradation).toHaveBeenCalledWith(expect.objectContaining({
+      source: 'ai-teaching/teaching-turn-checkpoint',
+      faultCategory: 'ANCHOR_CANDIDATE_SKIPPED',
+      mitigationApplied: 'suppress-non-choice-anchor-checkpoint',
+    }));
   });
 
   it('全链路真值：发射打标 → 作答落 history（标记随行）→ 下一题连击被抑制', async () => {

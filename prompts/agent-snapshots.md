@@ -90,6 +90,7 @@ sandbox:goal-agent.collectedData.confirmedProposal
 sandbox:goal-agent.collectedData.history
 sandbox:goal-agent.collectedData.latestMessage
 sandbox:goal-agent.collectedData.state
+sandbox:goal-agent.collectedData.topicScope
 sandbox:goal-agent.collectedData.understanding
 sandbox:goal-agent.confirmedProposal.first_deliverable
 sandbox:goal-agent.confirmedProposal.key_stages

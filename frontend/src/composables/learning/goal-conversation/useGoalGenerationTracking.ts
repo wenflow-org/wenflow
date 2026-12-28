@@ -31,7 +31,7 @@ export function buildDoneGenNote(lc: GenerationLifecycleDTO | null | undefined):
     }
     return '生成完成。';
   }
-  return '阶段与课时仍在生成';
+  return '正在后台生成阶段与课程，可先进入查看进度';
 }
 
 export function useGoalGenerationTracking(

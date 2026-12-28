@@ -28,6 +28,7 @@ const mockParseDocument = jest.fn();
 jest.mock('../../../config/database', () => ({ __esModule: true, default: mockPrisma }));
 jest.mock('../../materials/material-store', () => ({
   writeMaterial: jest.fn(),
+  archiveMaterial: jest.fn(),
   deleteMaterial: jest.fn(),
   readRecord: jest.fn(() => undefined),
   readRecordFromOwners: jest.fn(() => null),
@@ -43,7 +44,7 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-import { deleteMaterial, writeMaterial } from '../../materials/material-store';
+import { archiveMaterial, writeMaterial } from '../../materials/material-store';
 import { mcpGateway } from '../../../core/mcp/McpGateway';
 import {
   LOCAL_DIR_MAX_FILES,
@@ -51,6 +52,7 @@ import {
   syncFromMcp,
   syncFromUpload,
 } from '../topic-pack-sync.service';
+import { TOPIC_PACK_MATERIAL_LIMIT } from '../topic-pack.contract';
 
 const PACK_ID = 'pack-1';
 
@@ -142,16 +144,16 @@ function names(): string[] {
 describe('syncFromLocalDir：重扫不丢资料', () => {
   it('资料池满员时重扫：目录里还在的文件一份不摘，新文件如实报满额', async () => {
     const kb = await makeDir('kb');
-    for (let i = 1; i <= 12; i += 1) await writeFile(kb, `${i}.md`, `正文 ${i}`);
-    expect((await sync(kb)).added).toHaveLength(12);
+    for (let i = 1; i <= TOPIC_PACK_MATERIAL_LIMIT; i += 1) await writeFile(kb, `${i}.md`, `正文 ${i}`);
+    expect((await sync(kb)).added).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
 
-    await writeFile(kb, '13.md', '目录里新增的文件');
+    await writeFile(kb, 'overflow.md', '目录里新增的文件');
     const again = await sync(kb);
     expect(again.removed).toEqual([]);
     expect(again.added).toEqual([]);
-    expect(rows).toHaveLength(12);
-    expect(again.failed).toEqual([{ name: '13.md', reason: '已达到 12 份上限' }]);
-    expect(deleteMaterial).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
+    expect(again.failed).toEqual([{ name: 'overflow.md', reason: `已达到 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限` }]);
+    expect(archiveMaterial).not.toHaveBeenCalled();
   });
 
   it('换扫另一个子目录：上一个目录挂进来的资料不动', async () => {
@@ -165,7 +167,7 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
     expect(second.added).toEqual(['y.md']);
     expect(second.removed).toEqual([]);
     expect(names()).toEqual(['x.md', 'y.md']);
-    expect(deleteMaterial).not.toHaveBeenCalled();
+    expect(archiveMaterial).not.toHaveBeenCalled();
   });
 
   it('扫回同一个目录、文件确实不在了才摘除', async () => {
@@ -179,7 +181,7 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
     const again = await sync(a);
     expect(again.removed).toEqual(['y.md']);
     expect(names()).toEqual(['x.md']);
-    expect(deleteMaterial).toHaveBeenCalledWith(expect.any(String), yId);
+    expect(archiveMaterial).toHaveBeenCalledWith(expect.any(String), yId);
   });
 
   it('文件解析不过：这一轮不更新，原记录留着并报失败', async () => {
@@ -198,7 +200,7 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
 
   it('满员时有文件内容变了：直接更新，不占新名额', async () => {
     const kb = await makeDir('kb');
-    for (let i = 1; i <= 12; i += 1) await writeFile(kb, `${i}.md`, `正文 ${i}`);
+    for (let i = 1; i <= TOPIC_PACK_MATERIAL_LIMIT; i += 1) await writeFile(kb, `${i}.md`, `正文 ${i}`);
     await sync(kb);
     const before = rows.find((row) => row.displayName === '5.md')?.contentHash;
 
@@ -206,7 +208,7 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
     const again = await sync(kb);
     expect(again.updated).toEqual(['5.md']);
     expect(again.removed).toEqual([]);
-    expect(rows).toHaveLength(12);
+    expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
     expect(rows.find((row) => row.displayName === '5.md')?.contentHash).not.toBe(before);
   });
 
@@ -223,7 +225,7 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
     const again = await sync(a);
     expect(again.removed).toEqual([]);
     expect(names()).toContain('y.md');
-    expect(deleteMaterial).not.toHaveBeenCalled();
+    expect(archiveMaterial).not.toHaveBeenCalled();
     expect(again.failed).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: '消失检测', reason: expect.stringContaining('清单不完整') })])
     );
@@ -231,15 +233,15 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
 });
 
 describe('满员时更新已有资料（upload / mcp）：不占新名额，不误报上限', () => {
-  it('upload：12 份满员后上传同名修订版 → updated，不新增第 13 行', async () => {
-    for (let i = 1; i <= 12; i += 1) {
+  it('upload：满员后上传同名修订版 → updated，不新增超额行', async () => {
+    for (let i = 1; i <= TOPIC_PACK_MATERIAL_LIMIT; i += 1) {
       const result = await syncFromUpload(PACK_ID, [{
         originalName: `${i}.md`,
         buffer: Buffer.from(`# ${i}\n\n正文 ${i}`),
       }]);
       expect(result.added).toEqual([`${i}.md`]);
     }
-    expect(rows).toHaveLength(12);
+    expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
 
     const revision = await syncFromUpload(PACK_ID, [{
       originalName: '1.md',
@@ -249,28 +251,28 @@ describe('满员时更新已有资料（upload / mcp）：不占新名额，不�
     expect(revision.failed).toEqual([]);
     expect(revision.updated).toEqual(['1.md']);
     expect(revision.added).toEqual([]);
-    expect(rows).toHaveLength(12);
+    expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
   });
 
-  it('mcp：12 份满员后重同步同一标题快照 → updated，新标题仍如实报满额', async () => {
+  it('mcp：满员后重同步同一标题快照 → updated，新标题仍如实报满额', async () => {
     const callTool = mcpGateway.callTool as jest.Mock;
-    for (let i = 1; i <= 12; i += 1) {
+    for (let i = 1; i <= TOPIC_PACK_MATERIAL_LIMIT; i += 1) {
       callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: `# 文档${i}\n\n正文 ${i}` }] });
       const result = await syncFromMcp(PACK_ID, { toolId: 'kb:search' });
       expect(result.added).toEqual([`文档${i}.md`]);
     }
-    expect(rows).toHaveLength(12);
+    expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
 
     callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: '# 文档1\n\n更新后的快照' }] });
     const updated = await syncFromMcp(PACK_ID, { toolId: 'kb:search' });
     expect(updated.updated).toEqual(['文档1.md']);
     expect(updated.failed).toEqual([]);
-    expect(rows).toHaveLength(12);
+    expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
 
     callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: '# 新文档\n\n不占新名额' }] });
     const blocked = await syncFromMcp(PACK_ID, { toolId: 'kb:search' });
     expect(blocked.added).toEqual([]);
-    expect(blocked.failed).toEqual([{ name: '新文档.md', reason: '已达到 12 份上限' }]);
+    expect(blocked.failed).toEqual([{ name: '新文档.md', reason: `已达到 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限` }]);
   });
 });
 

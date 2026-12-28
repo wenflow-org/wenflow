@@ -8,9 +8,10 @@
  * 重启不丢失、跨实例生效。
  *
  * 配置（2026-09 起由 Admin 后台热控）：
- *  - 开关默认【关】：未在后台启用时不做数量限制（QUOTA_DISABLED=0），兼容未配置的新部署；
- *    旧 env REGISTER_IP_DAILY_QUOTA 仅在已显式设置时作为启动默认回填，不再隐式开启限制。
- *  - 启用后限额默认 5 个/天/IP（平台设置 registerIpDailyQuota 可调，0-100）。
+ *  - 后台开关 registerIpQuotaEnabled 开启时使用平台配额 registerIpDailyQuota（正数 1-100），
+ *    默认 5 个/天/IP；读取点为 routes/auth.ts。
+ *  - 后台开关关闭时：旧 env REGISTER_IP_DAILY_QUOTA > 0 仍按 env 值兜底，否则不限制；
+ *    env 为 0/未设置视为关闭。路由处有同样的兜底口径，修改前请保持一致。
  *
  * 权衡（不自动打测试标记）：用户名命中 TEST_ACCOUNT_PREFIXES 不自动标记——
  * isVirtualLearner 语义是"无凭据虚拟学习者"，错位；新增 isTestAccount 列需 SQLite

@@ -7,7 +7,7 @@
  */
 import { GOAL_TOPIC_MATERIAL_ATTACH_LIMIT, mergeLearnerMaterialIds } from '../goal-conversation.helpers';
 
-const TWELVE = Array.from({ length: 12 }, (_, i) => `pk-${i + 1}`);
+const FULL_POOL = Array.from({ length: GOAL_TOPIC_MATERIAL_ATTACH_LIMIT }, (_, i) => `pk-${i + 1}`);
 
 describe('mergeLearnerMaterialIds', () => {
   it('个人资料在前，包内资料补足', () => {
@@ -24,11 +24,11 @@ describe('mergeLearnerMaterialIds', () => {
     expect(mergeLearnerMaterialIds(['p-1', 'pk-2', 'pk-1'], ['pk-1', 'pk-2'])).toEqual(['p-1', 'pk-2', 'pk-1']);
   });
 
-  it('合计超过上限：截到 12 份，个人资料不被挤掉，包内按排序从尾部让位', () => {
-    const merged = mergeLearnerMaterialIds(['p-1', 'p-2', 'p-3'], TWELVE);
-    expect(merged).toHaveLength(12);
+  it('合计超过上限：截到 GOAL_TOPIC_MATERIAL_ATTACH_LIMIT 份，个人资料不被挤掉，包内按排序从尾部让位', () => {
+    const merged = mergeLearnerMaterialIds(['p-1', 'p-2', 'p-3'], FULL_POOL);
+    expect(merged).toHaveLength(GOAL_TOPIC_MATERIAL_ATTACH_LIMIT);
     expect(merged.slice(0, 3)).toEqual(['p-1', 'p-2', 'p-3']);
-    expect(merged[11]).toBe('pk-9');
+    expect(merged[GOAL_TOPIC_MATERIAL_ATTACH_LIMIT - 1]).toBe(`pk-${GOAL_TOPIC_MATERIAL_ATTACH_LIMIT - 3}`);
   });
 
   it('包内没有资料：个人资料原样返回', () => {
@@ -36,8 +36,8 @@ describe('mergeLearnerMaterialIds', () => {
     expect(mergeLearnerMaterialIds([], [])).toEqual([]);
   });
 
-  it('上限与专题挂载上限同数（12），否则路径层会再截一次', () => {
-    expect(GOAL_TOPIC_MATERIAL_ATTACH_LIMIT).toBe(12);
-    expect(mergeLearnerMaterialIds([], TWELVE)).toHaveLength(12);
+  it('上限与大型专题资料池上限同数（100），完整承接 48–100 份专题包', () => {
+    expect(GOAL_TOPIC_MATERIAL_ATTACH_LIMIT).toBe(100);
+    expect(mergeLearnerMaterialIds([], FULL_POOL)).toHaveLength(100);
   });
 });

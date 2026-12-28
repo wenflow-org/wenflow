@@ -18,7 +18,12 @@ jest.mock('../../../skills/degradation-telemetry', () => ({
   degradationCause: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 
-import { runTeachingReplyGuards, type TeachingReplyGuardParams } from '../teaching-turn-reply-guards';
+import {
+  TEACHING_REPLY_GUARD_HOOKS,
+  runTeachingReplyGuards,
+  runTeachingReplyGuardsWithTrace,
+  type TeachingReplyGuardParams,
+} from '../teaching-turn-reply-guards';
 import { isCheckpointVerdictTrustedForReplyGate, type CheckpointCodeJudgement, type TeachingCheckpoint } from '../teaching-checkpoint';
 import type { TeachingTurnOutput } from '../../../skills/teaching-turn/types';
 import { recordDegradation } from '../../../skills/degradation-telemetry';
@@ -188,5 +193,42 @@ describe('语义检测器只打遥测，不再触发修复重调', () => {
     expect(recordedFaults()).toContain('MODEL_BOARD_REFERENCE_MISMATCH');
     expect(result?.reply).toBe(reply);
     expect(mockExecuteSkill).not.toHaveBeenCalled();
+  });
+});
+
+describe('Teaching 回复守卫统一 Hook 契约与故障隔离', () => {
+  it('TEACHING_REPLY_GUARD_HOOKS ID 唯一、全部归属 teaching/afterModel，且观察组全部先于改写组', () => {
+    const ids = TEACHING_REPLY_GUARD_HOOKS.map((h) => h.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(TEACHING_REPLY_GUARD_HOOKS.every((h) => h.stage === 'teaching' && h.phase === 'afterModel')).toBe(true);
+    const maxObserve = Math.max(...TEACHING_REPLY_GUARD_HOOKS.filter((h) => h.role === 'observe').map((h) => h.priority));
+    const minRewrite = Math.min(...TEACHING_REPLY_GUARD_HOOKS.filter((h) => h.role === 'rewrite').map((h) => h.priority));
+    expect(maxObserve).toBeLessThan(minRewrite);
+  });
+
+  it('单条 Hook 抛错被 failMode=open 隔离，不影响后续守卫执行', async () => {
+    const hooks = [
+      {
+        id: 'teaching.reply.broken-observer',
+        stage: 'teaching' as const,
+        phase: 'afterModel' as const,
+        role: 'observe' as const,
+        priority: 1,
+        failMode: 'open' as const,
+        run: () => {
+          throw new Error('unexpected guard error');
+        },
+      },
+      ...TEACHING_REPLY_GUARD_HOOKS,
+    ];
+    const { output, traces } = await runTeachingReplyGuardsWithTrace(
+      buildParams({
+        submittedCheckpoint: choiceQuestion,
+        checkpointJudgement: { judgedBy: 'code', passed: false, detail: '选项集合不一致' },
+      }),
+      hooks,
+    );
+    expect(traces[0]).toMatchObject({ id: 'teaching.reply.broken-observer', action: 'error' });
+    expect(output?.reply).not.toContain('答对了');
   });
 });

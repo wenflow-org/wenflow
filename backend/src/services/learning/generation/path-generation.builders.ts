@@ -1,41 +1,17 @@
-import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
-import { ownerContextOverride } from './owner-context';
-import { withTransaction } from '../../../utils/with-transaction';
-import { executeSkill } from '../../../skills';
-import { runWithContext } from '../../../gateway/api-gateway/context';
-import { buildPathGenerationContext } from './generation-request-context';
-import { pathAgentDefinition } from '../../../skills/path-planning';
+import { recordDegradation } from '../../../skills/degradation-telemetry';
 import type { AgentInput } from '../../../agents/protocol';
-import { normalizeAgentOutput } from '../../../agents/output-normalizer';
-import { buildFramedNormalizedInput } from '../path-planning-hints';
-import { normalizePathDifficulty } from '../path-difficulty';
-import { sanitizeUserFacingText, detectBoilerplateClause } from '../user-facing-text';
 import {
   auditMilestoneRationales,
   isClarificationEnforceEnabled,
 } from '../goal-clarification-contract';
-import { buildPathReviewSnapshot, type PathReviewAnalysis } from './path-review-replan';
-import { buildPathReviewConfig } from './path-review-config';
+import { type PathReviewAnalysis } from './path-review-replan';
 import {
-  assertGenerationRunFence,
-  PATH_GENERATION_LEASE_MS,
-  type PathGenerationRollbackSnapshotV1,
-} from '../path-generation-status';
-import { assertPathMutationSafe, isPathMutationConflictError } from '../path-mutation-safety';
-import {
-  buildGoalToPathHandoffSnapshot,
-  buildNormalizedPathInputSnapshot,
-  buildSceneSummaryFromFraming,
-  cleanPathTitle,
   getSceneFramingFallbackDomain,
   getSceneFramingNormalizedInput,
   inferMilestoneConceptFromTasks,
   normalizePathTaskType,
   normalizeStringArray,
-  parsePathPromptTemplate,
-  resolveMilestoneConcept,
-  resolvePathSubject,
   slugifyConceptId,
 } from '../learning.helpers';
 import type {
@@ -49,28 +25,6 @@ import type {
   NormalizedPathTask,
   NormalizedPathMilestone,
 } from '../learning.types';
-import { createDomainEvent } from '../../../events/contracts';
-import { enqueueDomainEvent } from '../../../events/outbox.repository';
-import { enqueuePathQualityReviewEvent, hashPathReviewSnapshot, PATH_REVIEW_REVIEWER_KIND } from '../../../events/path-quality-review-event';
-import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
-import { resolvePathTopologyPolicy } from '../path-topology-policy';
-import { learnerProjectionService } from '../../learner/LearnerProjectionService';
-import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
-import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
-import { getLearningPath } from '../queries/path-views.queries';
-import {
-  createAndClaimGenerationRun,
-  createGenerationId,
-  failGenerationRun,
-  getActiveGenerationRun,
-  heartbeatGenerationRun,
-  recordPathGenerationStageLog,
-  restorePathAfterMutationConflict,
-  startGenerationHeartbeat,
-  updatePathGenerationStatus,
-} from './run-lifecycle';
-import { enrichLearningPathWithAnderson } from './stage-enrichment';
-import { isProgressiveStageDesignEnabled } from './progressive-design';
 
 
 type RawMilestoneTask = {
@@ -487,28 +441,42 @@ export function buildSuggestedMilestoneSnapshot(rawMilestone: unknown, idx: numb
 }
 
 /**
- * Phase 3：落库前的 MilestoneRationale 硬闸门。
+ * 落库前的 MilestoneRationale 非阻断观测（2026-12-27 起）。
  *
- * 与 path-planning 的校验重试形成两级：
- * 1) 首次输出缺 rationale → 校验失败，带反馈重试一次（重规划）；
- * 2) 重试后仍缺失 → 这里在**事务/落库之前**抛出，路径被标记 failed，不会以 active 形态
- *    进入学习（旧行为是落库后只附带回执，学习者会拿到一条不可追溯的路径）。
+ * 与 path-planning 输出校验、path.coordinator 回读审计同口径：缺 rationale 只记
+ * logger.warn + recordDegradation 遥测，不重试、不抛 CLARIFICATION_REQUIRED、不把路径标 failed。
+ * 路径仍照常落库，语义级「是否真的服务契约」交给 path-reviewer。
  */
-export function assertClarificationRationalesReadyForPersistence(
+export function observeClarificationRationalesForPersistence(
   milestones: unknown,
   clarification: unknown,
   options?: { requireStopping?: boolean },
-): void {
-  if (!clarification || !isClarificationEnforceEnabled()) return;
+): ReturnType<typeof auditMilestoneRationales> | null {
+  if (!clarification || !isClarificationEnforceEnabled()) return null;
   const audit = auditMilestoneRationales(milestones, clarification, options);
-  if (audit.ok) return;
-  const error = new Error(
-    `CLARIFICATION_REQUIRED: 里程碑 rationale 审计未通过：${audit.reasons.join('；')}`
-  );
-  (error as Error & { code?: string; audit?: unknown }).code = 'CLARIFICATION_REQUIRED';
-  (error as Error & { code?: string; audit?: unknown }).audit = audit;
-  throw error;
+  if (audit.ok) return audit;
+  logger.warn('[path-generation] 里程碑澄清依据缺失（flagged-only，不重试、不阻断落库）', {
+    reasons: audit.reasons,
+    missingRationale: audit.missingRationale,
+    invalidServes: audit.invalidServes,
+    stoppingCovered: audit.stoppingCovered,
+  });
+  recordDegradation({
+    source: 'learning/path-generation',
+    faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+    severity: 'P3_NOTICE',
+    impactedDimensions: ['path.milestoneRationale'],
+    mitigationApplied: 'flagged-only',
+    rootCauseMessage: `CLARIFICATION_RATIONALE_NOT_SATISFIED: ${audit.reasons.join('；')}`.slice(0, 300),
+  });
+  return audit;
 }
+
+/**
+ * @deprecated 名称保留仅兼容旧调用；行为已改为非阻断观测，请使用
+ * observeClarificationRationalesForPersistence。
+ */
+export const assertClarificationRationalesReadyForPersistence = observeClarificationRationalesForPersistence;
 
 export function readPathClarification(data: GeneratePathData): unknown {
   return (data.userProfile?.normalizedInput as { clarification?: unknown } | undefined)?.clarification

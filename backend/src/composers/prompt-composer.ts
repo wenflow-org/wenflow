@@ -235,8 +235,8 @@ export async function callPrompt<TInput, TOutput>(
   // 请求形态层（默认全流）：所有 LLM 调用一律以流式请求发出（上游 SSE，更早收到首字节），
   // 网关在流结束时合成完整 ChatResponse，JSON 整体校验、逻辑重试与遥测语义不变。
   // 可通过 context.stream === false 显式禁用（如连通性探测等不需要的场景）。
-  // delta 逐字透传层：仅当调用方注入流式意向（context.stream=true 或请求级 streamRequest.enabled）
-  // 且输出 media 为 markdown/text 时，才挂 onStreamChunk 把增量转发给客户端；
+  // delta 逐字透传层：仅当调用方注入流式意向且 !deferReplyStream，输出 media 为 markdown/text 或启用了
+  // json 字段流（isJsonFieldStreaming）时，才挂 onStreamChunk 把增量转发给客户端；
   // 同请求内首个 delta 调用消费 streamRequest.consumed，后续调用自动降级为整包。
   const streamRequest = requestContext.streamRequest;
   const streamOnStream = context.onStream ?? streamRequest?.onStream;
@@ -287,8 +287,8 @@ export async function callPrompt<TInput, TOutput>(
     },
   });
   const currentMaxTokens = generationResolution.maxTokens;
-  // max_tokens 已由 resolve-llm-call-params 统一抬到 128k 全局下限（2026-09-03 定案）；
-  // 重试时不再将 maxTokens ×2 放大（见 validation_failed 分支注释），故无需 tokenCeiling 上界。
+  // max_tokens 由 resolve-llm-call-params 统一解析（全局默认 GLOBAL_DEFAULT_MAX_TOKENS=8192，
+  // 尊重 prompt maxTokens，不再强制 128k 下限）；重试时不再放大 maxTokens。
   // 最大尝试次数：skill 级 maxAttempts（admin 可配）优先；未配时 json 媒介默认 2，其余 1。
   // 再受平台/技能逻辑重试预算与 5 次硬上限夹一次——admin 调小立即生效，调大也不会越过预算。
   const codeMaxAttempts = spec.retryStrategy?.maxAttempts
@@ -568,7 +568,7 @@ export async function callPrompt<TInput, TOutput>(
       break;
     }
 
-    // P3 试点：core fields 声明契约校验（skill 领域校验通过后追加；
+    // core fields 声明契约校验（默认全部 LLM skill 启用，仅排除名单例外；skill 领域校验通过后追加；
     // delta 语义按 core 文件 deltaOutput 判定，File-as-Truth，不受 ACTIVE metadata 影响）。
     // 校验前先做 skill 提供的容错归一（模型把 object[] 写成 string[] 等等价变体），
     // 避免因表述差异整轮失败——最终业务形态仍由 normalizeOutput 决定。

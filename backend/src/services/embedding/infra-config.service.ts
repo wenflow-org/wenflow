@@ -327,6 +327,16 @@ export async function loadInfraModelConfig(): Promise<InfraModelsRuntimeConfig> 
   return runtimeCache;
 }
 
+/**
+ * 使进程内基础设施模型快照失效（2026-12-28）。
+ * 平台 API 配置变更后，inherit 模式解析出的 embedding/rerank 端点与密钥必须重新水合，
+ * 否则业务侧 readBgeConfig 会继续命中旧 runtimeCache。
+ */
+export function invalidateInfraModelConfigCache(): void {
+  runtimeCache = null;
+  lastConfigErrors = [];
+}
+
 /** 同步读取运行时快照；尚未水合时按环境变量兜底（保持 readBgeConfig 同步契约） */
 export function getInfraModelConfigSync(): InfraModelsRuntimeConfig {
   if (runtimeCache) return runtimeCache;
@@ -462,6 +472,5 @@ export async function saveInfraModels(input: InfraModelsUpdateInput): Promise<In
 
 /** 测试用：清掉进程内快照，让下一次读取重新按 env 兜底 */
 export function resetInfraModelConfigCacheForTests(): void {
-  runtimeCache = null;
-  lastConfigErrors = [];
+  invalidateInfraModelConfigCache();
 }

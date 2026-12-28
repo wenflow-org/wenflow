@@ -1,6 +1,4 @@
 import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios';
-import { randomUUID } from 'crypto';
-import type { LearnerAction, LearnerObservation, PlatformInteractionResult } from './contracts';
 
 export type PlatformUserCredential =
   | { kind: 'projection'; token: string }

@@ -6,8 +6,9 @@
  * - 已执行历史（mode=apply 审计）一个入口可见：卡头开关 + alias 式归并凭据渲染
  * （原「碎片率 KPI 行」随独立页列表态退役——碎片率是跨用户口径，页签内无承载）
  *
- * 接口形状假设（outlet 路由并行开发未落地，见 adminApi.ts 注释）：本套测试 mock API 层，
- * 钉的是前端契约（调用参数与渲染），不依赖后端实现。
+ * 接口形状依据已落地的后端路由（GET candidates / POST apply / POST reject；三组名单 canonicals /
+ * ambiguous / drops 见 backend/src/routes/admin/memory-review.ts 与 memory-review.schemas.ts）。
+ * 本套测试 mock API 层，钉的是前端契约（调用参数与渲染），不依赖后端实现。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';

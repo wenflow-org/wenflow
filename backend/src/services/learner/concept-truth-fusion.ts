@@ -8,7 +8,7 @@
  *
  * 纪律：
  * - **代码裁决优先**：LLM/自评只作为带权主张进入融合，绝不直接覆盖代码裁决值
- *   （`code_judged` 0.95 一条即压过 `self_report` 0.20，见 `DEFAULT_SOURCE_WEIGHTS`）。
+ *   （单条 `code_judged` 0.95 权重高于单条 `self_report` 0.20；但融合无来源封顶，多条自评可凭数量影响结果，见 `DEFAULT_SOURCE_WEIGHTS`）。
  * - **单源行为不变**：只有一个来源时融合值 = 该来源原值，`observed` 阈值化后与原二值判定一致。
  * - **不静默降级**：读取失败经 `sourceStatus` 显式标注（`read_failed`），无证据标 `missing`，
  *   不把"读不到"混同为"没有证据"。

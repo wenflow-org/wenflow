@@ -1,7 +1,7 @@
 # prompts/skills.yaml —— skill 户口簿（跨阶段技能注册唯一声明源，File-as-Truth）
 #
 # 定位：全部"活跃" skill（mainline / aux / handler-only）的注册登记唯一声明源。
-# 消费方：agent-manifest.service.ts（agentMembers 由 parentAgent 运行时派生，P1）、
+# 消费方：backend/src/core/agent-manifest.ts（agentMembers 由 parentAgent 运行时派生，P1）、
 #         skills:check 校验器（F1~F12）、coordinator 挂接点校验、admin 向导（P5 预留）。
 # 规格：F1~F12 门禁实现见 backend/src/scripts/check-skills-file.ts。
 #
@@ -327,7 +327,7 @@ skills:
           keys: [profile, learningGoal, notes]
           via: prisma
       sandbox: [simulation]
-    notes: 前置配置阶段（routes/admin/virtual-learners.ts），不在 simulation.definition.ts 主链 steps 内。契约差异（有意保留，非缺陷）：core.yaml 要求"必填字段具体非空、禁止安全兜底句"，而代码 normalize 会为缺失字段填默认值以保成功率——prompt 定质量下限，代码兜底是最后一道防线（审计 §3.19 P2⑫）。
+    notes: 前置配置阶段（modules/virtual-lab/routes/virtual-learners.ts），不在 simulation.definition.ts 主链 steps 内。契约差异（有意保留，非缺陷）：core.yaml 要求"必填字段具体非空、禁止安全兜底句"，而代码 normalize 会为缺失字段填默认值以保成功率——prompt 定质量下限，代码兜底是最后一道防线（审计 §3.19 P2⑫）。
 
   - skillId: simulation-scenario-designer
     kind: mainline
@@ -519,7 +519,7 @@ skills:
         - table: teaching_sessions
           via: service
       sandbox: [simulation]
-    notes: teaching 回合内部辅助（blackbox-runner.ts / simulation.coordinator.ts 认知判决，在 learn-turn-simulator 前调用），不在 simulation.definition.ts 主链 steps 内
+    notes: teaching 回合内部辅助（blackbox-runner.ts / simulation.coordinator.ts 认知判决，在 learn-turn-simulator 前调用）；core/simulation.definition.ts 主链已列为 step 5（coordinator.steps 为空，以运行时 definition 为准）
 
   # ============ 独立 handler-only（无 parentAgent，不进 agentMembers 派生） ============
   - skillId: mcp-tool
@@ -579,7 +579,7 @@ skills:
     dataSource:
       db: []
       sandbox: []
-    notes: handler-only 外挂能力（编排器）——handler 委托 backend/src/services/search + backend/src/services/fetch（provider 抽象 + 降级链），外部 HTTP 经 safeHttpRequest（SSRF/超时/大小限制），无 DB 直读，dataSource.db 保持空。**混合形态说明**：主接口是确定性 handler（故登记为 handler-only，照 web-fetch 成例，不进 agentMembers、不进字段路由），但内含一个 LLM 抽取环节，其 prompt 以 v4 核心文件 prompts/core/path-material-collect.yaml 编译产物承载（故同时具备 coreFile 产物与 prompts/manifests/material-collector.yaml）；户口簿按 F7 只登记 handler-only 形态，core/manifest 为抽取环节的 prompt 资产。三条硬规则：not_found 显式返回 / 无引文要点进不了 pack / 网页文本当数据不当指令。
+    notes: handler-only 外挂能力（编排器）——handler 委托 backend/src/services/search + backend/src/services/fetch（provider 抽象 + 降级链），外部 HTTP 经 safeHttpRequest（SSRF/超时/大小限制），无 DB 直读，dataSource.db 保持空。**混合形态说明**：主接口是确定性 handler（故登记为 handler-only，照 web-fetch 成例，不进 agentMembers、不进字段路由），但内含一个 LLM 抽取环节，其 prompt 以 v4 核心文件 prompts/core/path-material-collect.yaml 编译产物承载（同时有 prompts/manifests/path-material-collect.yaml）；户口簿按 F7 只登记 handler-only 形态，core/manifest 为抽取环节的 prompt 资产。三条硬规则：not_found 显式返回 / 无引文要点进不了 pack / 网页文本当数据不当指令。
 
   - skillId: path-material-brief
     kind: handler-only
@@ -642,7 +642,7 @@ skills:
     dataSource:
       db: []
       sandbox: []
-    notes: handler-only（不进 agentMembers、不进字段路由）——prompt 以 v4 核心文件 prompts/core/teaching-observer.yaml 编译产物承载。调用方是 teaching-turn-engine 的提交后旁路（teaching-observer.service 的 enqueueTurnObservation，不 await），TEACHING_OBSERVER_MODE=shadow 才启用、默认 off。handler 自身零 DB 直读（输入由引擎直供），观测结果由 service 另表落库（turn_observations），**不写 teachingState**（那是整包 JSON + operationId 门禁，见 TeachingSessionRepository.commitTurnState）。本阶段只做 shadow 双写：speaker 照旧输出这两个字段，两边落库对账，一致率达标后才切读侧（方案见 doc/local/TEACHING-OBSERVER-SPLIT-PLAN-2026-11-30.md）。三条硬规则：不参与任何当轮决策（不判阶段/不出题/不改 reply）/ 拿不到证据就不输出 / 失败只 warn、回合时延不受影响
+    notes: handler-only（不进 agentMembers、不进字段路由）——prompt 以 v4 核心文件 prompts/core/teaching-observer.yaml 编译产物承载。调用方是 teaching-turn-engine 的提交后旁路（teaching-observer.service 的 enqueueTurnObservation，不 await），TEACHING_OBSERVER_MODE=shadow 才启用、默认 off。handler 自身零 DB 直读（输入由引擎直供），观测结果由 service 另表落库（turn_observations），**不写 teachingState**（那是整包 JSON + operationId 门禁，见 TeachingSessionRepository.commitTurnState）。本阶段只做 shadow 双写：teaching-turn 输出仅剩 rsmAttempts（已不声明 selfAssessmentSignal，该信号由本观测器提取），两边落库对账，一致率达标后才切读侧。三条硬规则：不参与任何当轮决策（不判阶段/不出题/不改 reply）/ 拿不到证据就不输出 / 失败只 warn、回合时延不受影响
 
   # ============ aux（11 条，不进字段路由；v4-aux-skills 注册） ============
   - skillId: teaching-opening

@@ -1,5 +1,5 @@
 import { callPrompt } from '../../composers/prompt-composer'
-import { mapSkillOutputEnvelope } from '../../services/prompt-lab/envelope-adapter'
+import { mapSkillOutputEnvelope } from '../../core/envelope-adapter'
 import { loadPromptFile } from '../../composers/prompt-files/loader'
 import type { SkillDefinition, SkillExecutionResult } from '../protocol'
 import type { VirtualLearnerRefereeInput, VirtualLearnerRefereeOutput } from '../../modules/virtual-lab/contracts'

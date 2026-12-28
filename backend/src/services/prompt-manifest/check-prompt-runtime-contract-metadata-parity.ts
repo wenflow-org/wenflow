@@ -18,6 +18,7 @@ import {
 } from '../skill-registry/skill-prompt-contract';
 import {
   ensureCoreAgentPrompts,
+  mapPromptFileToCoreAgentPromptSeed,
   normalizeDeclaredPromptRuntimeContract,
   type DeclaredPromptRuntimeContractIdentity,
 } from './seed-core-agent-prompts';
@@ -737,11 +738,6 @@ export async function main(): Promise<void> {
  */
 async function directSeedFromPromptFiles(prisma: typeof systemPrisma): Promise<void> {
   const files = loadAllPromptFiles().filter((f) => f.archetype !== 'code-only');
-  const config = await prisma.platform_api_configs.findUnique({
-    where: { id: 'platform' },
-    select: { defaultModel: true },
-  });
-  const defaultModel = String(config?.defaultModel || process.env.AI_MODEL || '').trim() || null;
 
   for (const file of files) {
     const existingActive = await prisma.agent_prompts.findFirst({
@@ -756,21 +752,27 @@ async function directSeedFromPromptFiles(prisma: typeof systemPrisma): Promise<v
       select: { version: true },
     });
     const nextVersion = (latest?.version ?? 0) + 1;
+    // 与正常 seed 同源：提示词工件不承载模型绑定，且必须带完整 metadata/coreHash/coreVersion，
+    // 否则兜底写入的 ACTIVE 行会破坏 v4 锚点对账（2026-12-28）。
+    const seed = mapPromptFileToCoreAgentPromptSeed(file);
 
     await prisma.agent_prompts.create({
       data: {
         id: `ap_seed_${file.agentId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         agentId: file.agentId,
         version: nextVersion,
-        name: `v${nextVersion}-${file.name}`,
-        description: file.description || `从文件 ${file.agentId}.md 加载`,
-        systemPrompt: file.systemPrompt,
-        temperature: file.temperature ?? 0.7,
-        maxTokens: file.maxTokens ?? 4000,
-        model: defaultModel,
+        name: `v${nextVersion}-${seed.name}`,
+        description: seed.description,
+        systemPrompt: seed.systemPrompt,
+        temperature: seed.temperature,
+        maxTokens: seed.maxTokens,
+        model: null,
         status: 'ACTIVE',
         createdBy: 'runtime-contract-check',
         publishedAt: new Date(),
+        ...(seed.metadata === undefined ? {} : { metadata: seed.metadata }),
+        ...(seed.coreHash === undefined ? {} : { coreHash: seed.coreHash }),
+        ...(seed.coreVersion === undefined ? {} : { coreVersion: seed.coreVersion }),
       },
     });
   }

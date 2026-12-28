@@ -547,6 +547,37 @@ describe('buildReviewPlan（课内温故计划）', () => {
     expect(plan.relearnSuggestions).toHaveLength(1);
   });
 
+  it('当日剩余额度不足单项 → 不借首项保底突破日额度，空计划顺延', async () => {
+    const deps = buildDeps({
+      getDailyState: jest.fn().mockResolvedValue({
+        date: '2026-09-15', limitLoad: 6, usedLoad: 5.5, usedCount: 4, remainingLoad: 0.5, reservedKeys: [],
+      }),
+      getDueTraces: jest.fn().mockResolvedValue([
+        trace({ conceptKey: 'A', label: 'A', retention: 0.4 }),
+      ]),
+    });
+    const plan = await buildReviewPlan('u1', { deps, now: new Date('2026-09-15') });
+    expect(plan.budget).toBe(0.5);
+    expect(plan.items).toEqual([]);
+    expect(plan.usedLoad).toBe(0);
+    expect(plan.backlogCount).toBe(1);
+  });
+
+  it('日额度足够但会话份额上限更低 → 仍保留首项保底（不突破日额度）', async () => {
+    const deps = buildDeps({
+      getDailyState: jest.fn().mockResolvedValue({
+        date: '2026-09-15', limitLoad: 6, usedLoad: 4.5, usedCount: 3, remainingLoad: 1.5, reservedKeys: [],
+      }),
+      getDueTraces: jest.fn().mockResolvedValue([
+        trace({ conceptKey: 'A与B', label: 'A与B', retention: 0.4 }),
+      ]),
+    });
+    const plan = await buildReviewPlan('u1', { deps, now: new Date('2026-09-15') });
+    expect(plan.budget).toBe(1);
+    expect(plan.items).toHaveLength(1);
+    expect(plan.usedLoad).toBe(1.5);
+  });
+
   it('今天已接过的概念顺延到明天（不在同一天重复占额度）', async () => {
     const deps = buildDeps({
       getDailyState: jest.fn().mockResolvedValue({

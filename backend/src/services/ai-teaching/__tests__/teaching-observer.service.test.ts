@@ -137,6 +137,9 @@ describe('跳过判据（退化回合不观测）', () => {
     expect(resolveObservationSkip(params(), 'shadow', { failureCount: TEACHING_OBSERVER_MAX_FAILURES, inFlight: false })).toBe('failure-budget');
     expect(resolveObservationSkip(params(), 'shadow', { failureCount: 0, inFlight: true })).toBe('duplicate-turn');
     expect(resolveObservationSkip(params(), 'shadow', { failureCount: TEACHING_OBSERVER_MAX_FAILURES - 1, inFlight: false })).toBeNull();
+    // 预算可由 deps.maxFailures 覆盖（不再写死全局常量）
+    expect(resolveObservationSkip(params(), 'shadow', { failureCount: 1, inFlight: false }, 1)).toBe('failure-budget');
+    expect(resolveObservationSkip(params(), 'shadow', { failureCount: 0, inFlight: false }, 1)).toBeNull();
   });
 });
 
@@ -327,6 +330,13 @@ describe('TurnObserver.enqueue：失败不外溢', () => {
     await observer.flush('sess-a');
     expect(observer.enqueue(params({ sessionId: 'sess-a', revision: 9 }))).toEqual({ status: 'skipped', reason: 'failure-budget' });
     expect(observer.enqueue(params({ sessionId: 'sess-b', revision: 1 }))).toEqual({ status: 'scheduled' });
+  });
+
+  it('注入的 maxFailures 真正生效：连续失败达到自定义预算即停用', async () => {
+    const { observer } = buildObserver({ observe: failingObserve(new Error('boom')), maxFailures: 1 });
+    expect(observer.enqueue(params({ revision: 6 }))).toEqual({ status: 'scheduled' });
+    await observer.flush('sess-1');
+    expect(observer.enqueue(params({ revision: 7 }))).toEqual({ status: 'skipped', reason: 'failure-budget' });
   });
 });
 

@@ -94,8 +94,17 @@ export function compactOpeningChip(text: string, max = 18): string {
 }
 
 
+const DIRECT_INVITATION_RE = /(?:说说|挑一|选一|写下|判断|猜一|试试|想想|谈谈|讲讲|找一|指一|你觉得|你怎么看|你会|换作你|换成你)/;
+
 export function hasDirectQuestionInMessage(message: string): boolean {
-  return /[?？]/.test(String(message || ''));
+  const text = String(message || '').trim();
+  if (!text) return false;
+  if (/[?？]/.test(text)) return true;
+  if (text.length < 20) return false;
+  // 识别自然祈使句式开口邀请（如「先挑一段，说说你的看法。」），避免误判为未提问而硬塞万能模板按钮。
+  const sentences = text.split(/(?<=[。！!？?\n])/).map((s) => s.trim()).filter(Boolean);
+  const tail = sentences[sentences.length - 1] || text;
+  return tail.length >= 10 && DIRECT_INVITATION_RE.test(tail);
 }
 
 /**
@@ -276,6 +285,19 @@ export function materialExcerptPresent(text: string, excerpt: string): boolean {
  */
 export const OPENING_TASK_MATERIAL_REF_RE = /(材料|表格|表里|(?:这|那)张表|对比表|读数|数据|样本|曲线|片段|原文|选段|清单|示例|转述|小段|两段|三段|这段|那段|段话|例句|语录|对话|台词)/;
 
+/** 清理面向 AI 的制作纪律括注（如「（只列原始条件，不先归类）」）与生硬免责抬头，让桌面材料区直接面向学习者阅读。 */
+function cleanLearnerMaterialText(text: string): string {
+  return String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line
+      .replace(/[（(][^）)\n]{2,24}(?:不先归类|不给结论|不写结论|不剧透|先不归类|先不下判断|不是原文|非原文)[^）)\n]{0,16}[）)]/g, '')
+      .replace(/^给本课准备的练习材料\s*[:：]?\s*$/, '')
+      .replace(/\s+([:：])/g, '$1'))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /** 把已经写进开场气泡的材料行剥出来：只有材料内容行 ≥60% 在气泡里时才剥（避免把「先看一条典型目标」的引用例子删掉）。 */
 function stripInlineTaskMaterial(message: string, excerpt: string): string | null {
   const materialLines = excerpt.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('（') && !line.startsWith('…') && !/^示例材料/.test(line));
@@ -290,9 +312,20 @@ function stripInlineTaskMaterial(message: string, excerpt: string): string | nul
     return /^\s*(?:>\s*|[-*•]\s*|\d{1,2}\s*[.、)]\s*)/.test(line) && labels.some((label) => n.startsWith(label));
   };
   const messageLines = message.split(/\r?\n/);
-  const matched = messageLines.filter(isMaterialLine).length;
+  const matchedFlags = messageLines.map(isMaterialLine);
+  const matched = matchedFlags.filter(Boolean).length;
   if (matched < Math.ceil(materialLines.length * 0.6)) return null;
-  const remaining = messageLines.filter((line) => !isMaterialLine(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  // 若被剥离材料块正上方紧邻一行以冒号结尾的纯引入句（如「先直接摆出来：」），同步移除以免留下悬空冒号残句。
+  const dropFlags = [...matchedFlags];
+  for (let i = 0; i < messageLines.length; i += 1) {
+    if (dropFlags[i] || !/[:：]\s*$/.test(messageLines[i].trim())) continue;
+    let nextNonEmpty = i + 1;
+    while (nextNonEmpty < messageLines.length && !messageLines[nextNonEmpty].trim()) nextNonEmpty += 1;
+    if (nextNonEmpty < messageLines.length && matchedFlags[nextNonEmpty]) {
+      dropFlags[i] = true;
+    }
+  }
+  const remaining = messageLines.filter((_, idx) => !dropFlags[idx]).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return remaining || null;
 }
 
@@ -333,7 +366,7 @@ export function ensureOpeningTaskMaterial(
   const note = noteMatch
     ? noteMatch[1].trim()
     : (/^（([^）]{4,80})）\s*\n?/.exec(excerpt)?.[1].trim() ?? '');
-  const body = (noteMatch ? shown.slice(noteMatch[0].length) : shown).trim();
+  const body = cleanLearnerMaterialText(noteMatch ? shown.slice(noteMatch[0].length) : shown);
 
   // 2026-12-22：编号材料即使模型把全文写进气泡，也统一收成材料卡；全文都在气泡里时从 message 剥掉，避免同一段看两遍。
   if (materialMustShow) {
@@ -491,9 +524,3 @@ export function composeWelcome(opening: TeachingOpening): string {
     .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
     .join('\n\n');
 }
-
-/**
- * 确定性开场兜底：generateOpening（LLM）失败/无有效结构时使用，
- * 保证开课链路在模型不可用时仍可用（此前直接抛错导致开课整体不可用）。
- * 结构对齐 TeachingOpening 契约（message/question/quickReplies/mode）。
- */

@@ -18,8 +18,9 @@ import {
  * background_jobs Worker（Phase 2.4）。
  *
  * 单实例、串行执行：每个 tick 最多领取 `batchSize` 条任务，逐条执行并在执行期间续租。
- * 不在此处做业务编排——各 jobType 由调用方 `register()` 注册，未注册的 jobType 直接落 failed
- * （部署漏注册时宁可显式失败，也不要静默重试 5 次）。
+ * 不在此处做业务编排——各 jobType 由调用方 `register()` 注册。主泳道未注册的 jobType 直接落 failed
+ * （部署漏注册时宁可显式失败，也不要静默重试 5 次）；followup 泳道显式设置
+ * filterJobTypesByRegisteredHandlers=true，未注册类型不会被领取、保持 pending。
  *
  * 启动/停止由 `bootstrap/schedulers.ts` 接管；无注册 handler 时 `start()` 不启定时器。
  */

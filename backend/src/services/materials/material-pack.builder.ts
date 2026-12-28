@@ -73,7 +73,7 @@ function clamp(text: string, max: number): string {
 /** 由章节锚点（officeparser chunks）建 sections：坐标由 `buildSectionCoordinate` 统一编号。
  * 该函数与向量切块（`material-chunker`）共用同一套 s-N，不再各自编号。 */
 function buildSections(markdown: string, anchors: MaterialRecord['anchors']): MaterialSection[] {
-  const sections: MaterialSection[] = buildSectionCoordinate(anchors, { limit: MAX_PACK_SECTIONS })
+  const sections: MaterialSection[] = buildSectionCoordinate(anchors, { limit: MAX_PACK_SECTIONS, stratified: true })
     .map((entry) => ({
       id: entry.id,
       title: clamp(entry.title, 60),
@@ -153,6 +153,7 @@ export function buildPackFromMaterial(record: MaterialRecord, markdown: string):
     ? String(record.sourceUrl || '') || attachmentSourceUrl(record.name)
     : attachmentSourceUrl(record.name);
 
+  const isTopicPackRecord = String(record.userId || '').startsWith('topic-');
   const pack: MaterialPack = {
     title: String(record.name || '').replace(/\.[^.]+$/, '') || record.name,
     publisher: null,
@@ -160,6 +161,8 @@ export function buildPackFromMaterial(record: MaterialRecord, markdown: string):
     sourceUrl,
     // 来源权威分级（2026-11-23）：上传/挂载=权威锚定，联网=参考补充
     origin: isWeb ? 'web' : 'upload',
+    // 融合角色（2026-12-27）：确定性区分方向包权威、C 端个人额外资料与联网参考
+    materialRole: isWeb ? 'web_reference' : isTopicPackRecord ? 'topic_pack' : 'learner_extra',
     // 附件正文可回溯（学习者侧「点开看原文」）
     materialId: record.id,
     version: null,
@@ -382,7 +385,9 @@ export function buildUploadedMaterialPacks(
   return packs;
 }
 
-/** 同 `buildUploadedMaterialPacks`，但走语义化口径（path 生成用这个）。 */
+const PACK_BUILD_CONCURRENCY = 4;
+
+/** 同 `buildUploadedMaterialPacks`，但走语义化口径（path 生成用这个；受控并发消除 12 份专题包串行冷启动）。 */
 export async function buildUploadedMaterialPacksAsync(
   userId: string,
   options: UploadedMaterialPackOptions = {}
@@ -391,15 +396,24 @@ export async function buildUploadedMaterialPacksAsync(
   if (!isUploadMaterialInjectionEnabled()) return [];
 
   const records = resolveUploadedRecords(userId, options);
-  const packs: MaterialPackResult[] = [];
-  for (const record of records) {
-    try {
-      const found = readMaterial(options.ownerKeyOf?.(record)?.trim() || userId, record.id);
-      if (!found) continue;
-      packs.push(await buildPackFromMaterialAsync(found.record, found.markdown));
-    } catch {
-      // 单份失败不影响其余
+  if (records.length === 0) return [];
+  const results: Array<MaterialPackResult | null> = new Array(records.length).fill(null);
+  let cursor = 0;
+  const workerCount = Math.min(PACK_BUILD_CONCURRENCY, records.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= records.length) break;
+      const record = records[idx];
+      try {
+        const found = readMaterial(options.ownerKeyOf?.(record)?.trim() || userId, record.id);
+        if (!found) continue;
+        results[idx] = await buildPackFromMaterialAsync(found.record, found.markdown);
+      } catch {
+        // 单份失败不影响其余
+      }
     }
-  }
-  return packs;
+  }));
+  return results.filter((pack): pack is MaterialPackResult => pack !== null);
 }

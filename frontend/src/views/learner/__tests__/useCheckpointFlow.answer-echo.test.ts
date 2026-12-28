@@ -33,7 +33,7 @@ describe('useCheckpointFlow：作答回显文本与后端落库同形', () => {
     vi.useRealTimers();
   });
 
-  function makeFlow(checkpoint: Record<string, unknown>) {
+  function makeFlow(checkpoint: Parameters<typeof useCheckpointFlow>[0] extends never ? never : NonNullable<ReturnType<typeof useCheckpointFlow>['checkpoint']['value']>) {
     const session = ref({ sessionId: 's1', revision: 0 });
     const flow = useCheckpointFlow(session, ref(false), ref(false));
     flow.checkpoint.value = checkpoint;

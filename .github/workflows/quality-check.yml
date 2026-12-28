@@ -57,6 +57,40 @@ jobs:
       - name: Run quality checks
         run: npm run check:quality
 
+  # 非阻断审计（2026-12-28 门禁分层修订）：
+  # 阻断层只保留运行时安全 / 类型构建 / 核心契约 / 安全边界；
+  # 历史文件体积、耦合棘轮、文档格式与重型 prompts 审计统一留在本 job 观测，
+  # 不再因存量债务阻塞新功能迭代。
+  advisory-audit:
+    name: Advisory audit (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            packages/contracts/package-lock.json
+      - name: Install contracts dependencies
+        run: npm ci
+        working-directory: packages/contracts
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+      - name: Generate Prisma clients
+        run: npm run prisma:generate
+        working-directory: backend
+      - name: Run advisory audits
+        run: npm run audit:advisory
+
   # 全新部署门禁（2026-12-13）：本地健康中心绿可能只是历史库攒出来的。
   # 这里从空库迁移 + 冷启动，断言健康中心 0 异常、四向对账 0 缺口、有技能达到 live。
   fresh-deploy-health:

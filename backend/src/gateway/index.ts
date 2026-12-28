@@ -10,22 +10,17 @@ import systemPrisma from '../config/system-database';
 import { AgentRegistry } from './registries/agent-registry';
 import { SkillRegistry } from './registries/skill-registry';
 import { getAPIGateway } from './api-gateway';
-import { getRequestContext, runWithContext } from './api-gateway/context';
-import { logger } from '../utils/logger';
 import {
   AgentDefinition,
   AgentInput,
   AgentOutput,
   AgentContext,
-  AgentExecutionRequest,
-  AgentExecutionResult
 } from '../agents/protocol';
 import type { SkillDefinition, SkillExecutionOptions, SkillExecutionResult } from '../skills/protocol';
 import type { SkillHandler } from '../skills/executor';
 import type { AgentMatchRule, AgentRegistration } from './registries/agent-registry';
 import type { SkillMatchRule, SkillRegistration } from './registries/skill-registry';
 import type { ChatRequest } from './api-gateway/types';
-import { normalizeAgentOutput } from '../agents/output-normalizer';
 import { executeSkillHandler } from '../skills/executor';
 import { assertSkillPluginEnabled } from '../skills/plugin-gate';
 import { mcpGateway } from '../core/mcp/McpGateway';
@@ -35,7 +30,7 @@ export interface GatewayConfig {
   ai: {
     baseUrl: string;
     apiKey: string;
-    /** 平台默认模型：没单独指定模型的 Skill 都走它（平台只有这一个默认） */
+    /** 历史遗留字段：当前 APIGateway 的 Skill 路由不读取本配置（平台默认模型来自 platform_api_configs.defaultModel，另有模型级/技能级覆盖）；仅保留构造兼容。 */
     defaultModel: string;
   };
 }

@@ -10,8 +10,7 @@ import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { executeSkill, peerAgentDefinition } from '../../skills';
 import { now } from '../../core/clock';
-import { teachingSessionRepository, TeachingSessionConflictError, type TeachingFigure, type TeachingKnowledgePointState, type TeachingSessionRecord, type TeachingSessionMessage } from './TeachingSessionRepository';
-import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
+import { teachingSessionRepository, TeachingSessionConflictError, type TeachingFigure, type TeachingKnowledgePointState, type TeachingSessionMessage } from './TeachingSessionRepository';
 import { applyWarmupExtractionForSession } from './warmup-writeback';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { recordSessionEvent } from './session-events.service';
@@ -39,7 +38,6 @@ import { processStudentMessage } from './teaching-turn-engine';
 import learningStateService from '../learning/learning-state.service';
 import { classifyLoad } from '../learning/learning-load-verdict';
 import type { ReplanAdvisory } from './ReplanAdvisoryService';
-import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
 
 /**
  * 检查点提交的对外结果（提交路由与幂等重放共用）：

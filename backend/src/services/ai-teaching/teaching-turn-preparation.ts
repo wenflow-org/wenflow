@@ -227,11 +227,6 @@ export function hasUnverifiablePriorClaim(opening: { message?: unknown; question
     OPENING_PRIOR_NEGATIVE_PATTERN.test(sentence) && !OPENING_CONDITIONAL_MARKERS.test(sentence));
 }
 
-const OPENING_PRIOR_CLAIM_CONSTRAINT = '本课没有任何可核验的上一课记录。不得断言上一课/上次/上一阶段的经历或成果'
-  + '（如「你上一课判完了…」「上一阶段已经走稳」「你说过要的是…」），也**不得反向假定**学习者'
-  + '的过往（「你之前没细看过这类合同」「你肯定没接触过」——断言学习者没做过某事同样是编造'
-  + '经历）；如需衔接，改用条件式表述（「如果你之前接触过/没接触过…」），或直接锚定本课材料开场。';
-
 /**
  * 开场模式判定（2026-12-07 抽出为纯函数，便于钉住 lessonPhase 下的对齐行为）：
  * - lessonPhase 的 orient 指令要求「点名部件 + 一个聚焦的开放式思考问题」，并禁止二选一送分；
@@ -370,7 +365,19 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
           ? OPENING_GENERATION_TIMEOUT_MS
           : Math.min(OPENING_GENERATION_TIMEOUT_MS, 30_000);
         const result = await withTimeoutSignal(
-          (signal) => executeSkillWithResult(auxSkillDefinitionMap['teaching-opening'], openingInput, { abortSignal: signal }),
+          (signal) => executeSkillWithResult(auxSkillDefinitionMap['teaching-opening'], openingInput, {
+            abortSignal: signal,
+            contextEnvelope: {
+              schemaVersion: 'context-envelope/v1',
+              principal: { userId: context.userId },
+              session: {
+                sessionId: `${context.userId}:${context.taskId}`,
+                conversationId: `${context.userId}:${context.taskId}`,
+                pathId: context.learningPathId,
+                taskId: context.taskId,
+              },
+            },
+          }),
           attemptTimeoutMs,
           'OPENING_GENERATION_TIMEOUT'
         );
@@ -404,53 +411,24 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
     // question 里还会写"也可以直接往下走"这种没有控件的动作承诺。这里统一收口。
     // 材料落地护栏（2026-11-12）：模型说「这段对话」却不摆本体时整块补挂（见 ensureOpeningMaterialGrounding）。
     // 示例口径护栏（2026-11-12）：描述标「示例」而开场说成「你大概见过」时改回示例口径。
-    let opening = groundOpening(
+    const opening = groundOpening(
       ensureOpeningActionLine(parsed as Partial<TeachingOpening>, context),
     );
-    // 开场「上一课经历」接地守卫（修复批 8，OPENING_ASSUME_EXPERIENCE 聚类 4/5）：
-    // lastLessonRecap 缺席 = 无可核验的上一课记录，开场文本却断言上一课经历
-    // → 按接地约束重生成一次（条件式表述或锚定本课材料）；重生成结果始终采用（带指令的
-    // 即便仍违例也优于原版），并打遥测。fail-open：重生成失败保留原开场，绝不阻塞开课。
+    // 开场「上一课经历」接地守卫（2026-12-28 退为 flagged-only 观测）：
+    // lastLessonRecap 缺席时不再用中文正则触发整轮重生成，仅留遥测供离线评估与提示词迭代。
     if (!context.lastLessonRecap && hasUnverifiablePriorClaim(opening)) {
-      try {
-        const retry = await withTimeoutSignal(
-          (signal) => executeSkillWithResult(auxSkillDefinitionMap['teaching-opening'], {
-            ...openingInput,
-            priorClaimConstraint: OPENING_PRIOR_CLAIM_CONSTRAINT,
-            __prompt: {
-              userId: context.userId,
-              taskId: context.taskId,
-              requestPath: '/services/ai-teaching/generate-opening',
-              callerAgentId: AI_TEACHING_AGENT_ID,
-            },
-          }, { abortSignal: signal }),
-          OPENING_GENERATION_TIMEOUT_MS,
-          'OPENING_GENERATION_TIMEOUT'
-        );
-        const reparsed = retry.success && retry.output ? retry.output : null;
-        if (reparsed) {
-          opening = groundOpening(
-            ensureOpeningActionLine(reparsed as Partial<TeachingOpening>, context),
-          );
-          logger.warn('[AITeaching] 开场断言了不可核验的上一课经历，已按接地约束重生成', {
-            userId: context.userId,
-            taskId: context.taskId,
-            stillViolating: hasUnverifiablePriorClaim(opening),
-          });
-          recordDegradation({
-            source: 'ai-teaching/generate-opening',
-            faultCategory: 'MODEL_OUTPUT_REWRITTEN',
-            severity: 'P2_DEGRADED',
-            impactedDimensions: ['opening.message'],
-            mitigationApplied: 'regenerate-opening-prior-claim-grounded',
-            rootCauseMessage: 'opening asserted prior-lesson experience without verifiable recap; regenerated with grounding constraint',
-          });
-        }
-      } catch (retryError) {
-        logger.warn('[AITeaching] 开场接地重生成失败，保留原开场（fail-open）', {
-          error: retryError instanceof Error ? retryError.message : String(retryError),
-        });
-      }
+      logger.warn('[AITeaching] 开场断言了不可核验的上一课经历（flagged-only，不重生成）', {
+        userId: context.userId,
+        taskId: context.taskId,
+      });
+      recordDegradation({
+        source: 'ai-teaching/generate-opening',
+        faultCategory: 'MODEL_OUTPUT_REWRITTEN',
+        severity: 'P3_NOTICE',
+        impactedDimensions: ['opening.message'],
+        mitigationApplied: 'flagged-only',
+        rootCauseMessage: 'opening asserted prior-lesson experience without verifiable recap; flagged-only',
+      });
     }
     return opening;
   }

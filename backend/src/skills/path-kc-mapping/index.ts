@@ -1,6 +1,6 @@
 import { SkillDefinition, SkillExecutionResult } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
-import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { adaptToRuntimeEnvelope } from '../../core/envelope-adapter';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { logger } from '../../utils/logger';
 import { normalizeTruthCard, type TruthCardV1 } from '../../core/truth-card';

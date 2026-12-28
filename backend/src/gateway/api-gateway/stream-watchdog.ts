@@ -18,7 +18,7 @@ import { truncate } from './executor-types';
 /**
  * 单次上游 attempt 的超时硬上限。
  * 与平台可靠性配置（`RETRY_BUDGET_HARD_LIMITS.maxRequestTimeoutMs`）保持**单一来源**，
- * 避免出现「配置宣称 600s、执行器截断 300s」的口径矛盾（见 doc/MODEL_GATEWAY_DESIGN.md §4.5）。
+ * 避免出现「配置宣称 600s、执行器截断 300s」的口径矛盾（见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.5）。
  */
 export const MAX_SINGLE_ATTEMPT_TIMEOUT_MS = RETRY_BUDGET_HARD_LIMITS.maxRequestTimeoutMs;
 /**
@@ -108,7 +108,7 @@ export function resolveStreamWatchdogTimeouts(effectiveTimeoutMs: number): {
   };
 }
 
-/** 超时文案：报实测耗时 + 真正生效的限流器（三者互不相等，混为一谈即误导排查） */
+/** 超时文案：报实测耗时 + 命中的限流器类别；stream-watchdog 分支打印本次实际生效（可能被 effectiveTimeoutMs 收紧）的 idle/total，per-attempt 分支打印 effectiveTimeoutMs */
 export function describeTimeout(
   origin: TimeoutOrigin | undefined,
   effectiveTimeoutMs: number
@@ -118,7 +118,8 @@ export function describeTimeout(
     : undefined;
   const elapsed = elapsedMs === undefined ? '' : ` after ${elapsedMs}ms`;
   if (origin?.limiter === 'stream-watchdog') {
-    return `API request timed out${elapsed} (stream watchdog: idle ${STREAM_IDLE_TIMEOUT_MS}ms / total ${STREAM_TOTAL_TIMEOUT_MS}ms)`;
+    const { idleTimeoutMs, totalTimeoutMs } = resolveStreamWatchdogTimeouts(effectiveTimeoutMs);
+    return `API request timed out${elapsed} (stream watchdog: idle ${idleTimeoutMs}ms / total ${totalTimeoutMs}ms)`;
   }
   return `API request timed out${elapsed} (per-attempt cap ${effectiveTimeoutMs}ms)`;
 }

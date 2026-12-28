@@ -69,3 +69,18 @@ export function listMilestonesWithTaskIds(learningPathId: string) {
     orderBy: { stageNumber: 'asc' }
   });
 }
+
+/** 更新用户自有学习路径的模板快照（如中途挂载/移除 C 端额外资料，同步推进 updatedAt 供缓存刷新）。 */
+export function updateOwnedLearningPathPromptTemplate(
+  pathId: string,
+  userId: string,
+  aiPromptTemplate: string
+) {
+  return prisma.learning_paths.updateMany({
+    where: { id: pathId, userId },
+    data: {
+      aiPromptTemplate,
+      updatedAt: new Date(),
+    },
+  });
+}

@@ -967,6 +967,29 @@ describe('lesson-phase 三课型矩阵（full / compact / dialogue）：阶段�
     }
   });
 
+  it('dialogue 模式连续多轮停在同一段或触发过 segment_cap / 证据缺口累积时，指令显式注入防原地打转提醒', () => {
+    const plain = { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false };
+    let view = resolveLessonPhaseTurn(null, baseContext({ dialogueMode: true }))!;
+    let state = settle(view, plain);
+    // build 第 1 轮：无防打转提醒
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, teachingTurns: state.totalTurns }))!;
+    expect(view.state.phase).toBe('build');
+    expect(view.directive).not.toContain('防原地打转');
+    // build 第 2 轮（phaseTurns=1）：仍无
+    state = settle(view, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, teachingTurns: state.totalTurns }))!;
+    expect(view.directive).not.toContain('防原地打转');
+    // build 第 3 轮（phaseTurns=2）：触发防原地打转提醒
+    state = settle(view, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, teachingTurns: state.totalTurns }))!;
+    expect(view.directive).toContain('防原地打转');
+    // segment_cap 推进到第 2 段：即使第 2 段首轮，因前段已被 cap 推走，仍带防打转提醒
+    state = settle(view, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, teachingTurns: state.totalTurns }))!;
+    expect(view.state.segment).toBe(2);
+    expect(view.directive).toContain('防原地打转');
+  });
+
   it('课型由入口决定：非 exam 是 dialogue；exam 按 KC 段数分 compact / full', () => {
     expect(resolveLessonPhaseTurn(null, baseContext({ dialogueMode: true }))!.state.profile).toBe('dialogue');
     expect(resolveLessonPhaseTurn(null, baseContext({ segments: [SEGMENTS[0]] }))!.state.profile).toBe('compact');

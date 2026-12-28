@@ -228,7 +228,7 @@ export class PathGenerationRunConflictError extends Error {
   }
 }
 
-// #106：TTL 权威在 virtual-lab/lease-protocol.ts（本模块只转出，不再自定义字面量）
+// #106：TTL 权威在 core/lease-protocol.ts（本模块只转出，不再自定义字面量）
 export { PATH_GENERATION_LEASE_MS };
 export const PATH_GENERATION_LEASE_OWNER = process.env.INSTANCE_ID || `process-${process.pid}`;
 const STALE_STAGE_DESIGN_MINUTES = 4;

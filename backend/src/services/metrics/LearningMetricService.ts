@@ -10,7 +10,6 @@
  * - LSB (Learning State Balance) = KTL - LF: 学习状态平衡值
  */
 
-import prisma from '../../config/database';
 import { now } from '../../core/clock';
 import learningStateService, {
   toInternalTenScale,

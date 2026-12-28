@@ -403,3 +403,21 @@ describe('默认值合并：目标对话缺子字段时不得变成 undefined（
     expect(profile.emotional.motivationTrigger).toBe('interest');
   });
 });
+
+describe('inferSessionLength 单位解析（A1-P2-15）', () => {
+  const infer = (value?: string) =>
+    (new ProfileAggregator() as unknown as { inferSessionLength(v?: string): string }).inferSessionLength(value);
+
+  it('"1小时" → 60 分钟 → long（此前误当 1 分钟 → short）', () => {
+    expect(infer('1小时')).toBe('long');
+    expect(infer('每天 1.5 小时')).toBe('long');
+    expect(infer('1小时30分钟')).toBe('long');
+  });
+
+  it('分钟与无单位回落', () => {
+    expect(infer('每天 15 分钟')).toBe('short');
+    expect(infer('每天 30 分钟')).toBe('medium');
+    expect(infer('30')).toBe('medium');
+    expect(infer('没写时长')).toBe('medium');
+  });
+});

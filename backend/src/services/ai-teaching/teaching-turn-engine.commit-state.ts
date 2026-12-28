@@ -6,7 +6,6 @@ import {
   buildLessonReport,
   isOverloadRelaxedLessonPhase,
 } from './lesson-contract';
-import type { LessonPhaseTurnView } from './lesson-phase';
 import { judgeWarmupRecallByDecisionModel } from './teaching-turn-decision.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { lastMainAssistantMessage } from './teaching-main-transcript';
@@ -26,89 +25,18 @@ import {
   buildPathBackgroundContext,
   extractTeachingStateMetrics,
 } from './teaching-classroom-flow';
-import type { TeachingScenarioContext } from './TeachingContextBuilder';
-import type { TeachingSessionMessage, TeachingSessionRecord } from './TeachingSessionRepository';
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
-import type {
-  BranchDecision,
-  ExitTicket,
-  LessonContract,
-  LessonContractEvaluation,
-  LessonEvidence,
-} from './lesson-contract';
-import type { ClosureGateDecision } from './teaching-closure';
-import type { EndIntentVerdict } from './student-intent';
-import type { BoardState } from './board-state';
 import type { TeachingTurnEvaluation } from './teaching-turn-evaluation';
+import type {
+  TeachingTurnCommitInput,
+  TeachingTurnPreparedCommitState,
+  TeachingTurnStateBag,
+} from './teaching-turn-engine.types';
 
 import { normalizeTaskTypeForMetrics } from './AITeachingCoordinator';
 import { learningStateService } from '../learning/learning-state.service';
 
-interface RawTeachingOutputLike {
-  control?: {
-    warmupOutcomes?: unknown[];
-    supplement?: { topic?: string | null; query?: string | null } | null;
-  } | null;
-}
-
-interface CommitStateContext {
-  sessionId: string;
-  session: TeachingSessionRecord;
-  message: string;
-  context: TeachingScenarioContext;
-  updatedMessages: TeachingSessionMessage[];
-  previousTeachingState: Record<string, unknown>;
-  /** 本轮阶段视图（resolveTurnPhaseView 的产出；过载降级标记随本轮 state 一起下发） */
-  phaseView: LessonPhaseTurnView | null;
-  sessionArtifacts: ReturnType<typeof parseSessionArtifacts>;
-  lessonContract: LessonContract;
-  exitTicketState: ExitTicket | null;
-  exitTicketHistory: ExitTicket[];
-  supplementPromotion: { slot: SupplementSlot | null };
-  effectiveInitialKnowledgeState: unknown;
-  studentLinkReadAttempted: boolean;
-  turnRuntimeEnvelope: { businessState?: { phase?: string | null } | null } | null | undefined;
-  rawTeachingOutput: RawTeachingOutputLike | null | undefined;
-  supplementSyncSlot: SupplementSlot | null;
-  evaluation: { dialogueEvidence: unknown };
-  peerTriggered: boolean;
-  effectiveLearnerMessage: string;
-  peerRuntimeEnvelope: unknown;
-  learnerStateContext: unknown;
-  classroomContext: unknown;
-  classroomEvents: unknown[];
-  stageHistory: unknown;
-  teachingControlContext: unknown;
-  assistantMessage: TeachingSessionMessage;
-  teachingOutput: TeachingTurnOutput;
-  effectiveTeachingOutput: TeachingTurnOutput;
-  board: BoardState | null;
-  boardDesignFailures: unknown;
-  completionReady: boolean;
-  lastCorrectionNotes: unknown;
-  contractEvaluation: LessonContractEvaluation;
-  lessonEvidence: LessonEvidence[];
-  branchDecision: BranchDecision;
-  teachingTurns: number;
-  envelopeCompletionSignal: boolean;
-  completionAlignment: TeachingTurnEvaluation['completionAlignment'];
-  lessonPhaseEnabled: boolean;
-  rawPoints: TeachingTurnOutput['knowledge']['points'];
-  warmupOutcomes: TeachingTurnEvaluation['warmupOutcomes'];
-  pendingItems: number;
-  completionTargets: unknown;
-  endIntent: EndIntentVerdict;
-  correctionNotesChanged: boolean;
-  mergedCorrectionNotes: unknown;
-  closureGate: ClosureGateDecision;
-  closureRepeatStreak: number;
-  forcedCompletionLoopBreak: boolean;
-  masteryDegrade: TeachingTurnEvaluation['masteryDegrade'];
-}
-
-export async function prepareCommitState(ctx: Record<string, unknown>): Promise<void> {
-  const typedCtx = ctx as unknown as CommitStateContext;
-  const { sessionId, session, message, context, updatedMessages, previousTeachingState, phaseView, sessionArtifacts, lessonContract, exitTicketState, exitTicketHistory, supplementPromotion, effectiveInitialKnowledgeState, studentLinkReadAttempted, turnRuntimeEnvelope, rawTeachingOutput, supplementSyncSlot, evaluation, peerTriggered, effectiveLearnerMessage, peerRuntimeEnvelope, learnerStateContext, classroomContext, classroomEvents, stageHistory, teachingControlContext, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, completionReady, lastCorrectionNotes, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade } = typedCtx;
+export async function prepareCommitState(ctx: TeachingTurnCommitInput): Promise<TeachingTurnPreparedCommitState> {
+  const { sessionId, session, message, context, updatedMessages, previousTeachingState, phaseView, sessionArtifacts, lessonContract, exitTicketState, exitTicketHistory, supplementPromotion, effectiveInitialKnowledgeState, studentLinkReadAttempted, turnRuntimeEnvelope, rawTeachingOutput, supplementSyncSlot, evaluation, peerTriggered, effectiveLearnerMessage, peerRuntimeEnvelope, learnerStateContext, classroomContext, classroomEvents, stageHistory, teachingControlContext, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, completionReady, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade } = ctx;
   // 2026-12-16 契约联动：过载降级（本轮刚触发或前轮已落库）是系统主动放宽负荷的合法信号，
   // 报告 met 按放宽口径落库；否则 lessonReport.met=false 会继续让 finalize 契约门 409。
   const overloadDowngraded = isOverloadRelaxedLessonPhase(phaseView?.state)
@@ -342,6 +270,7 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
           temporalGap: context.temporalGap ?? null,
           taskKcs: context.taskKcs ?? [],
           verifiedFacts: context.verifiedFacts ?? [],
+          priorMisconceptions: context.priorMisconceptions ?? [],
         };
       })(),
       endReason: endIntent.isEndIntent
@@ -353,7 +282,7 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
     };
     // 继承上一回合顶层状态后再覆盖本回合字段：否则 pendingCheckpoint / lastCheckpointTurn /
     // checkpointHistory 会在每次重建时丢失（18 号报告 N2）。
-    const teachingState: Record<string, unknown> = inheritTeachingState(previousTeachingState, turnState);
+    const teachingState: TeachingTurnStateBag = inheritTeachingState(previousTeachingState, turnState);
     // 纠正语境持久化（修复批 7）：teachingState 本体在此才构建，误解假设名单在此落
     if (correctionNotesChanged) {
       teachingState.lastCorrectionNotes = mergedCorrectionNotes;
@@ -387,9 +316,8 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
     // 结构化「本轮在等学员作答」声明（2026-12-07）：收束入口只认它 + pendingCheckpoint 这类
     // 结构化状态，不扫回复正文里的问号/祈使句（反问、寒暄会误触 409）。
     //
-    // 2026-12-10：模型声明就是唯一裁决——代码不再用正文二次纠正它（旧实现「采纳了作答且正文
-    // 没有新请求就清掉」本身又是一道关键词门）。模型侧的一致性由提示词硬约束承担：
-    // 已采纳作答且不再索取新产出时必须置 false，仍在等作答时必须置 true。
+    // 结构化声明（上游 teaching-turn-evaluation 在 completionReady && !extensionMode 时
+    // 会经 stripTrailingAskForCompletion 显式置 false，此处落库最终值）。
     teachingState.awaitingLearnerResponse = teachingOutput.control?.awaitingLearnerResponse === true;
 
     // #48 P-22：掌握下降计数跨回合累加（本轮 0 次也保留上一轮计数，不清零）
@@ -398,5 +326,5 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
         (Number(previousTeachingState.masteryDegradeCount) || 0) + masteryDegrade.count;
       teachingState.lastMasteryDegrades = masteryDegrade.concepts.slice(0, 5);
     }
-  Object.assign(ctx, { lessonReport, persistedMessages, currentState, teachingState, effectiveWarmupOutcomes });
+  return Object.assign(ctx, { lessonReport, persistedMessages, currentState, teachingState, effectiveWarmupOutcomes });
 }

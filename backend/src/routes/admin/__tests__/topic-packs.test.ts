@@ -60,6 +60,7 @@ const mockGetValidationRun = jest.fn();
 const mockListValidations = jest.fn();
 const mockExport = jest.fn();
 const mockImport = jest.fn();
+const mockReindex = jest.fn();
 const mockAuditLog = jest.fn();
 
 jest.mock('../../../services/topic-pack/topic-pack-validation.service', () => ({
@@ -73,6 +74,11 @@ jest.mock('../../../services/topic-pack/topic-pack-transfer.service', () => ({
   __esModule: true,
   exportTopicPack: (...args: unknown[]) => mockExport(...args),
   importTopicPack: (...args: unknown[]) => mockImport(...args),
+}));
+
+jest.mock('../../../services/topic-pack/topic-pack-atlas.service', () => ({
+  __esModule: true,
+  triggerTopicPackReindex: (...args: unknown[]) => mockReindex(...args),
 }));
 
 jest.mock('../../../services/platform/audit-log.service', () => ({
@@ -347,8 +353,8 @@ mockAuditLog.mockResolvedValue({});
     expect(requestJson).not.toContain('SECRET BODY CONTENT');
   });
 
-  it('导入路由在鉴权链后按 20mb 单独解析 JSON，且 validateBody 仍在 handler 前', () => {
-    expect(TOPIC_PACK_IMPORT_BODY_LIMIT).toBe('20mb');
+  it('导入路由在鉴权链后按 50mb 单独解析 JSON，且 validateBody 仍在 handler 前', () => {
+    expect(TOPIC_PACK_IMPORT_BODY_LIMIT).toBe('50mb');
     expect(isTopicPackImportRequest('POST', '/api/admin/topic-packs/import')).toBe(true);
     expect(isTopicPackImportRequest('POST', '/api/admin/topic-packs/import/')).toBe(true);
     expect(isTopicPackImportRequest('POST', '/api/admin/topic-packs/import-extra')).toBe(false);
@@ -366,6 +372,26 @@ mockAuditLog.mockResolvedValue({});
     expect(errorResponse(next)).toEqual({
       status: 400,
       body: { success: false, error: { message: '导入内容不是专题包格式', code: 'BAD_REQUEST', status: 400 } },
+    });
+  });
+
+  it('重建索引：POST /:id/reindex 返回最新 AtlasSummary，非管理员 403', async () => {
+    mockReindex.mockResolvedValue({
+      status: 'indexing',
+      totalDocs: 48,
+      briefReadyCount: 12,
+      vectorReadyCount: 10,
+      clusterCount: 4,
+      uncoveredScopeItems: [],
+      updatedAt: '2026-12-26T08:00:00.000Z',
+    });
+    const handler = getRouteHandler(router as unknown as RouterLike, '/:id/reindex', 'post');
+    const res = createResponse();
+    await handler(createRequest({ params: { id: 'p1' } }), res, createNext());
+    expect(mockReindex).toHaveBeenCalledWith('p1');
+    expect(res.json).toHaveBeenCalledWith({
+      success: true,
+      data: expect.objectContaining({ status: 'indexing', totalDocs: 48 }),
     });
   });
 });

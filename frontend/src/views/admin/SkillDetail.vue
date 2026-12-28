@@ -383,8 +383,9 @@
  * 技能详情二级页（newui 原型 renderSkillDetail 的落点，2026-10-01 新建）。
  *
  * 原型口径：hero（S 头像 + 技能名 + 归属副文 + 状态/版本/路由 pills + 动作）
- * → 单张卡内 6 个 subtab（运行时 / 协议 / 试跑 / 版本 / 工程 / 字段路由；2026-10 可读性批把运行时置首：
- *   健康+证据先于配置；页签写/读 ?tab=，深链/刷新可寻址）
+ * → 单张卡内 4 个 subtab（运行概览 / 指令与字段 / 在线试跑 / 版本与信息；2026-11-08 由原 6 个合并；
+ *   2026-10 可读性批把运行概览置首：健康+证据先于配置；页签写/读 ?skdTab=，深链/刷新可寻址，
+ *   ?tab= 与旧键 protocol/versions/engineering/routing/fields 仅作旧深链兼容）
  * → Prompt 编辑是弹层（openPromptModal：modal modal--wide），不是页签。
  * 数据口径：全部来自现有接口的真实字段——live 注册表档案 + workbench meta +
  * effective-prompt + skill_model_configs + model-probe + 字段路由 + Prompt 版本 + core YAML；
@@ -394,8 +395,8 @@
  *    当前 CoreFile schema 无这些字段 → 空态；
  *  - 执行链路 / 试跑对比：testSkill 仅回 output/success/duration → 执行链路空态、试跑对比整卡省略；
  *  - 四段发布流：后端无阶段状态接口 → 空态；
- * 功能口径：SkillDrawer 的四页签能力全部迁入对应页签（概览→运行时指标+最近调用、
- * Prompt→协议页签 System Prompt 卡、模型配置/模型测试→运行时页签）。
+ * 功能口径：SkillDrawer 的四页签能力全部迁入对应页签（概览→运行概览指标+最近调用、
+ * Prompt→指令与字段页签 System Prompt 卡、模型配置/模型测试→运行概览页签）。
  * 2026-10-15：独立「Skill 设计页」退役，其可编辑六页签内容**平铺进本页**——
  * 每个页签 = 上方只读概览（本页原有区块）+ 下方设计区块（skill-design/*-tab 子组件），
  * 重复暂留（用户拍板「先平铺」）；脏态守卫（协议编辑器 / 运行时 / 试跑 / 版本）见文件尾。
@@ -439,7 +440,6 @@ import VersionsTab from './skill-design/versions-tab.vue'
 import RuntimeTab from './skill-design/runtime-tab.vue'
 import EngineeringTab from './skill-design/engineering-tab.vue'
 import ExecLogDetailDrawer from './ExecLogDetailDrawer.vue'
-
 
 /* ===== 4 页签（2026-11-08 用户「6 个重叠晦涩的页签合并为 4 个」）=====
    原 6 档里两对在自己抄自己：
@@ -775,7 +775,7 @@ const detail = `${statsRangeLabel.value}窗口 ${stat.value.calls} 次调用 · 
   return { cls: 'mk-badge--ok', text: '健康', title: detail }
 })
 
-/* ===== 生效 Prompt（协议页签 System Prompt 卡 + hero 版本 pill + 弹层预填） ===== */
+/* ===== 生效 Prompt（指令与字段页签 System Prompt 卡 + hero 版本 pill + 弹层预填） ===== */
 interface EffectivePrompt {
   /** db-active = 线上生效的 DB 版本；code-fallback / generated-default = 无 DB 版本 */
   source?: string
@@ -814,7 +814,7 @@ const promptStateText = computed(() => {
   return '暂无生效版本'
 })
 const systemPromptText = computed(() => String(prompt.value?.prompt?.systemPrompt || ''))
-/* 截断与来源文案随只读卡下沉进协议页签的查看态（2026-11-06），宿主只传全文。 */
+/* 截断与来源文案随只读卡下沉进指令与字段页签的查看态（2026-11-06），宿主只传全文。 */
 
 /* ===== 生效模型（运行时「生效值」单点展示；hero 不再重复徽标） ===== */
 
@@ -827,7 +827,7 @@ const successRate = computed(() => successRateText(stat.value.calls, stat.value.
 
 const fmtMs = (ms: number | null | undefined) => (ms == null || ms === undefined ? '—' : ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`)
 
-/* ===== 字段路由（协议页签输入/输出契约 + 字段路由页签表格） ===== */
+/* ===== 字段路由（指令与字段页签的输入/输出契约 + 字段流向表格） ===== */
 interface FieldRow { fieldId: string; promptRole?: string; valueType?: string; description?: string; masked?: boolean; persistKey?: string }
 interface RoutingRow { agentId: string; fieldId: string; render: string; handoff: string[]; internal: boolean; accumulate: boolean; notes?: string }
 interface RoleMeta { id: string; label: string; hint?: string }
@@ -1021,7 +1021,7 @@ async function load(force = false) {
         if (guard(true)) meta.value = null
       }
     })(),
-    // 生效 Prompt（协议页签 + hero 版本 pill）
+    // 生效 Prompt（指令与字段页签 + hero 版本 pill）
     (async () => {
       promptFailed.value = false
       promptError.value = ''

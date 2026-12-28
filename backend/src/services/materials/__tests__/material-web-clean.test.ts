@@ -88,6 +88,17 @@ describe('sanitizeWebMaterialText：不误伤正常正文', () => {
     expect(result.text).toContain('第一条 内容');
   });
 
+  it('中文标记「正文（中文）」也能正确切掉抓取头（R-02 词边界回归）', () => {
+    const result = sanitizeWebMaterialText([
+      'Issued:',
+      'State Council',
+      '正文（中文）',
+      '第一条 为了统一公文处理工作，制定本条例。',
+    ].join('\n'));
+    expect(result.text.startsWith('第一条')).toBe(true);
+    expect(result.text).not.toContain('正文（中文）');
+  });
+
   it('空文本不炸', () => {
     expect(sanitizeWebMaterialText('')).toEqual({ text: '', strippedHeaderLines: 0, clauseBreaks: 0 });
     expect(sanitizeWebMaterialText('   \n  ').text).toBe('');

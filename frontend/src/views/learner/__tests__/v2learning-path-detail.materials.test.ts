@@ -121,8 +121,11 @@ describe('学习资料卡：只讲一条引用，全文去弹窗读', () => {
     expect(source).toContain('openMaterialReader');
     expect(source).toContain('normalizeMaterialMarkdown(material?.markdown');
     expect(source, '弹窗正文必须走清洗 + markdown 渲染').toContain('plainMessageHtml(normalized)');
-    const readers = nodesWithTag(root, 'div').filter((n) => classOf(n) === 'reader');
+    const readers = nodesWithTag(root, 'div').filter((n) => classOf(n).split(/\s+/).includes('reader'));
     expect(readers.length, '缺全文阅读弹窗').toBe(1);
+    expect(classOf(readers[0]).split(/\s+/)).toContain('v2-portal');
+    const readerRule = ruleOf('.reader');
+    expect(decl(readerRule, 'z-index'), '全文阅读弹窗层级必须高于路径说明弹层（--mk-z-modal）').toContain('--mk-z-modal');
   });
 });
 

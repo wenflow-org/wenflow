@@ -4,7 +4,7 @@
  * 复用 `model-cost.ts` 的既有口径，不重复造换算：
  * - 金额由 `computeCallCostUsd` 计算；
  * - 单价未知 ⇒ `usd: null / pricingKnown: false`，**绝不用 0 冒充**；
- * - `agent_call_logs` 无缓存命中明细，`cachedTokens` 缺省 0，缓存命中部分按输入全价计（保守高估）。
+ * - 调用行可带 `cachedTokens`（成本明细来自 llm_execution_attempts.promptCacheHitTokens 等）；缺省 0 时按输入全价计（保守高估）。
  *
  * 本模块只做「多行调用 → 分桶」的纯函数；数据库读取与时间范围过滤留在路由层
  * （与 `/api/admin/token-cost/*` 现有 days/includeTest 口径一致）。

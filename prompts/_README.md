@@ -1,6 +1,6 @@
 # Prompts 目录
 
-这是 WenFlow 平台所有核心 skill prompt 的 **File-as-Truth** 目录（SKILL_PROTOCOL_V4，机制详见 `doc/SKILL_PROTOCOL_V4.md`）。
+这是 WenFlow 平台所有核心 skill prompt 的 **File-as-Truth** 目录（SKILL_PROTOCOL_V4，机制详见 `doc/architecture/SKILL_PROTOCOL_V4.md`）。
 
 ## 两级模型（2026-12-01 起无产物层）
 
@@ -30,7 +30,7 @@ prompts/
 
 ## 如何修改 Prompt
 
-> 完整调整指引（管理台动线 / CLI 流 / 参数与模型 / 字段契约调整 / 验证清单 / 已知坑）见 **`doc/PROMPT_ADJUSTMENT_GUIDE.md`**。
+ > 完整调整指引（管理台动线 / CLI 流 / 参数与模型 / 字段契约调整 / 验证清单 / 已知坑）见 **`doc/guides/PROMPT_ADJUSTMENT_GUIDE.md`**。
 
 1. **编辑核心文件**：修改 `prompts/core/<skillId>.yaml`（这是唯一编辑入口；不再有编译产物可改）。
 2. **校验**：`cd backend && npm run prompts:lint`，或经管理端「Prompt 设计台」调用 compile-core（dry-run 预览 + 守门三查：结构合法 / 字段冻结 / 含义冻结）。编译是纯函数、内存执行，不落盘。

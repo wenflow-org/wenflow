@@ -21,6 +21,11 @@ jest.mock('../../../utils/logger', () => ({
    mock 同步换名——原 mock 只有 buildNonVirtualUserWhere，改口径后解得 undefined → 500。 */
 jest.mock('../../../utils/test-account', () => ({
   buildRealUserWhere: jest.fn(async (extra: Record<string, unknown>) => ({ ...extra })),
+  buildListScopeWhere: jest.fn(async (query: Record<string, unknown>, extra: Record<string, unknown>) => ({
+    scope: query.scope ?? 'real',
+    isVirtualLearner: false,
+    ...extra,
+  })),
 }));
 
 jest.mock('../../../services/admin/export.repo', () => ({
@@ -35,6 +40,12 @@ jest.mock('../../../services/admin/export.repo', () => ({
 import express from 'express';
 import exportRouter from '../export';
 import { createAuditLog } from '../../../services/platform/audit-log.service';
+import { buildListScopeWhere } from '../../../utils/test-account';
+import {
+  listExportTeachingSessions,
+  listExportFeedback,
+  listExportGoalConversations,
+} from '../../../services/admin/export.repo';
 
 function getRouteHandler(path: string) {
   const stack = (exportRouter as unknown as {
@@ -132,5 +143,31 @@ describe('admin export 敏感导出审计闭环', () => {
 
     expect(res.statusCode).toBe(200);
     expect(createAuditLog).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['/teaching-sessions', listExportTeachingSessions, { scope: 'test' }],
+    ['/feedback', listExportFeedback, { scope: 'test' }],
+    ['/goal-conversations', listExportGoalConversations, { scope: 'test' }],
+  ] as const)('GET %s 按 scope 口径过滤（默认/透传 real|test|all）', async (routePath, repoFn, query) => {
+    const handler = getRouteHandler(routePath);
+    const req = {
+      method: 'GET',
+      originalUrl: `/api/admin/export${routePath}?scope=test`,
+      query,
+      headers: { 'user-agent': 'jest-test' },
+      ip: '127.0.0.1',
+      user: { userId: 'admin-1', email: 'admin@example.com' },
+    };
+    const res = createMockRes();
+
+    await handler(req, res as unknown as express.Response);
+
+    expect(res.statusCode).toBe(200);
+    expect(buildListScopeWhere).toHaveBeenCalledWith(query, { deletedAt: null });
+    expect(repoFn).toHaveBeenCalledWith(
+      expect.objectContaining({ users: expect.objectContaining({ scope: 'test', isVirtualLearner: false }) }),
+      20000
+    );
   });
 });

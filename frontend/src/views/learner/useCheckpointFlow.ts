@@ -5,7 +5,12 @@
  */
 import { nextTick, ref, watch, type Ref } from 'vue';
 import { toast } from '@/utils/toast';
-import { aiTeachingAPI, type LessonContract, type LessonReport, type ExitTicket, type LessonPhaseSummary, type MessageResult } from '@/api/aiTeaching';
+import {
+  aiTeachingAPI, type Checkpoint, type CheckpointOption, type CheckpointSubmitPayload,
+  type CheckpointSubmitResult, type LessonContract, type LessonReport, type ExitTicket,
+  type LessonPhaseSummary, type MessageResult, type StudentBoardPayload,
+} from '@/api/aiTeaching';
+import { extractApiError } from '@/utils/apiError';
 import { isCheckpointAlreadyHandled } from '@/utils/checkpoint';
 import { sessionStorageSafe } from '@/utils/storage';
 
@@ -16,19 +21,12 @@ function createCheckpointKey(checkpointId: string): string {
   return `cp-${checkpointId}:${uuid}`;
 }
 
-/**
- * 讲解的落点（2026-11-02 用户定调：讲解是教学正文，归对话区）。
- *
- * 此前讲解用 delta 逐段填进**小测卡**（checkpointFeedback），答对后再整段归档进聊天流——
- * 同一段文字先在卡里播一遍、收起后又完整出现一遍；而卡片操作行里的「导师正在讲解…」读起来
- * 像"讲解会留在这个面板"。现在：卡片只报判定（短暂显示后收起），讲解直接由页面在对话区
- * 建一条流式导师气泡（与正常发送路径同一套机制），无 delta 的非流式回退也走 settle 落全文。
- */
 export interface ExplanationSink {
   append(delta: string): void;
-  /** 收尾：以整段正文补齐/落定（流式被截断、或根本没走流式时都靠它） */
   settle(fullText: string): void;
 }
+
+export type CheckpointState = Omit<Checkpoint, 'type' | 'title'> & { type?: Checkpoint['type'] | string; title?: string };
 
 export function useCheckpointFlow(
   session: Ref<{ sessionId: string; revision: number } | null>,
@@ -44,7 +42,7 @@ export function useCheckpointFlow(
     /** 课堂阶段摘要（课堂阶段协议，2026-11-26）：提交回合也要推进顶部阶段条 */
     lessonPhase?: LessonPhaseSummary | null;
     /** 板书/结构图/配图、知识点进度、伴学触发与完课信号 */
-    board?: import('@/api/aiTeaching').StudentBoardPayload | null;
+    board?: StudentBoardPayload | null;
     figures?: MessageResult['figures'];
     diagrams?: MessageResult['diagrams'];
     images?: MessageResult['images'];
@@ -68,7 +66,7 @@ export function useCheckpointFlow(
    */
   onStallReconcile?: () => Promise<boolean>
 ) {
-  const checkpoint = ref<Record<string, any> | null>(null);
+  const checkpoint = ref<CheckpointState | null>(null);
   const selectedOptions = ref<string[]>([]);
   const answerText = ref('');
   const checkpointFeedback = ref('');
@@ -134,7 +132,7 @@ export function useCheckpointFlow(
     try { sessionStorageSafe.removeItem(key); } catch { /* 同上 */ }
   }
   let restoredDraftFor: string | null = null;
-  function restoreDraftFor(cp: Record<string, any> | null) {
+  function restoreDraftFor(cp: CheckpointState | null) {
     const key = draftKey();
     if (!key || !cp?.id || restoredDraftFor === cp.id) return;
     restoredDraftFor = cp.id;
@@ -146,7 +144,7 @@ export function useCheckpointFlow(
         sessionStorageSafe.removeItem(key);
         return;
       }
-      const validIds = new Set((Array.isArray(cp.options) ? cp.options : []).map((o: any) => String(o?.id ?? '')));
+      const validIds = new Set((Array.isArray(cp.options) ? cp.options : []).map((o: CheckpointOption) => String(o?.id ?? '')));
       if (Array.isArray(draft.selectedOptions)) {
         selectedOptions.value = draft.selectedOptions
           .map((v: unknown) => String(v))
@@ -160,7 +158,7 @@ export function useCheckpointFlow(
   }
 
   // 检查点从详情/回合结果挂上来时恢复草稿（同一 id 只恢复一次，避免重复 toast）
-  watch(checkpoint, (cp) => restoreDraftFor(cp as Record<string, any> | null));
+  watch(checkpoint, (cp) => restoreDraftFor(cp));
 
   function toggleOption(id: string) {
     if (!checkpoint.value) return;
@@ -216,14 +214,14 @@ export function useCheckpointFlow(
       checkpointFeedback.value = '请先写下你的回答';
       return;
     }
-    const payload: Record<string, any> = {};
-    const options = Array.isArray(checkpoint.value.options) ? checkpoint.value.options : [];
+    const payload: CheckpointSubmitPayload = {};
+    const options: CheckpointOption[] = Array.isArray(checkpoint.value.options) ? checkpoint.value.options : [];
     if (options.length) {
       payload.selectedOptionIds = selectedOptions.value;
       // 兼容旧后端：short_answer 却带选项时后端只认 answerText；补上选中项文本，
       // 至少不会因空 answerText 抛“缺少作答内容”。新后端会按形状归一成选择题。
       if (checkpoint.value.type === 'short_answer') {
-        const byId = new Map(options.map((o: any) => [String(o?.id ?? ''), String(o?.text ?? '')]));
+        const byId = new Map(options.map((o) => [String(o?.id ?? ''), String(o?.text ?? '')]));
         payload.answerText = selectedOptions.value.map((id) => byId.get(id) || id).join('；');
       }
     } else {
@@ -237,7 +235,7 @@ export function useCheckpointFlow(
       ? `我的答案：${payload.answerText}`
       : `我的答案：${selectedOptions.value
           .map((id) => {
-            const option = options.find((o: any) => String(o?.id ?? '') === String(id));
+            const option = options.find((o) => String(o?.id ?? '') === String(id));
             return option ? `${option.id}. ${option.text}` : String(id);
           })
           .join('；')}`;
@@ -256,7 +254,7 @@ export function useCheckpointFlow(
       const sessionId = session.value.sessionId;
       const revision = session.value.revision;
       const checkpointIdempotencyKey = createCheckpointKey(checkpointId);
-      let r: Record<string, any>;
+      let r: CheckpointSubmitResult;
       // 讲解流停滞看门狗（#113）：90s 内没有 judgement/delta 就中止，别让卡片永远停在
       // 「导师正在讲解…」。判定已到的情况会被外层 catch 保留（只丢讲解，不丢对错）。
       const submitCtrl = new AbortController();
@@ -316,12 +314,12 @@ export function useCheckpointFlow(
             // 会话已被替换（重新开课）时不再往新会话的对话流里写旧回合的讲解
             if (session.value === sessionAtSubmit) explanation?.append(t);
           },
-        }) as unknown as Record<string, any>;
-      } catch (streamError: any) {
+        });
+      } catch (streamError: unknown) {
         // 连接层失败且**未收到任何内容**时才安全回退（收到过 judgement/delta 就不能重发：
         // 服务端可能已经消费了检查点）；回退请求与流式请求共用同一幂等键
-        if (!streamError?.transport) throw streamError;
-        r = await aiTeachingAPI.submitCheckpoint(sessionId, checkpointId, payload, revision, checkpointIdempotencyKey) as unknown as Record<string, any>;
+        if (!extractApiError(streamError).transport) throw streamError;
+        r = await aiTeachingAPI.submitCheckpoint(sessionId, checkpointId, payload, revision, checkpointIdempotencyKey);
       } finally {
         window.clearTimeout(submitWatchdog);
       }
@@ -411,7 +409,7 @@ export function useCheckpointFlow(
       } else if (!judgementArrived && r.passed === true) {
         scheduleCardCollapse();
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (isCheckpointAlreadyHandled(e)) {
         // 服务端已消费 / 已作废 / 响应丢失后重试（「理解检查不存在或已处理」= 404 语义）：
         // 不算失败——受控收卡 + 向前同步 revision，用一句「翻篇」把状态说清，不弹错。
@@ -436,9 +434,9 @@ export function useCheckpointFlow(
              只是最后一段流丢了。对上了就直接展示已落库的答案与判词，不再让用户
              「刷新一下才看得到」；没对上才落回可重试的失败态。 */
           // 服务端带内 error（已即时拒绝）保留原文，别把真实原因吞成通用「再试一次」。
-          const serverMessage = (e as { serverError?: boolean; message?: string })?.serverError === true
-            && typeof e?.message === 'string' && e.message.trim()
-            ? e.message.trim()
+          const errInfo = extractApiError(e);
+          const serverMessage = errInfo.serverError && errInfo.message.trim()
+            ? errInfo.message.trim()
             : '';
           checkpointFeedback.value = '正在同步判分结果…';
           const recovered = await onStallReconcile?.();
@@ -468,13 +466,13 @@ export function useCheckpointFlow(
     checkpoint.value = null;
     checkpointPending.value = true;
     try {
-      const r = await aiTeachingAPI.submitCheckpoint(session.value.sessionId, cp.id, { skip: true }, session.value.revision) as unknown as Record<string, any>;
+      const r = await aiTeachingAPI.submitCheckpoint(session.value.sessionId, cp.id, { skip: true }, session.value.revision);
       // 会话已被替换（重新开课）时不再回写：旧会话的 revision 写到新会话上必 409
       if (session.value === sessionAtSkip) {
         session.value.revision = typeof r?.revision === 'number' ? r.revision : session.value.revision + 1;
       }
-    } catch (e: any) {
-      toast.error(e?.message || e?.response?.data?.error?.message || '跳过检查点失败');
+    } catch (e: unknown) {
+      toast.error(extractApiError(e, '跳过检查点失败').message);
       // 失败恢复检查点，允许用户重试或改作答
       checkpoint.value = cp;
     } finally {

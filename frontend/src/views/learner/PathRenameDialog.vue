@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div v-if="open" class="rename-mask" @mousedown.self="onCancel">
+    <div v-if="open" class="v2-portal rename-mask" @mousedown.self="onCancel">
       <form
         ref="dialogEl"
         class="rename-dialog"
@@ -130,10 +130,11 @@ function onDialogKeydown(event: KeyboardEvent) {
 
 <style scoped>
 .rename-mask {
-  position: fixed; inset: 0; z-index: 70;
+  position: fixed; inset: 0; z-index: calc(var(--mk-z-modal, 300) + 10);
   display: grid; place-items: center;
   padding: 16px;
-  background: color-mix(in srgb, var(--ink) 45%, transparent);
+  background: var(--wf-overlay, rgba(15, 23, 42, 0.56));
+  backdrop-filter: blur(2px);
 }
 @media (prefers-reduced-motion: no-preference) {
   .rename-mask { animation: rename-mask-in 0.16s ease both; }

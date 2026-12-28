@@ -75,6 +75,18 @@ describe('resolveSessionSimulatedNow（会话执行入口绑钟）', () => {
 
     expect(asOf).not.toBeNull()
   })
+
+  it('黑盒会话即使全局/画像钟开启也强制返回 null（不绑模拟钟，A3-06）', async () => {
+    const asOf = await resolveSessionSimulatedNow({
+      stageResults: JSON.stringify({
+        experiment: { mode: 'blackbox-api' },
+        simulationClock: { enabled: true, baseDate: '2026-10-01', dayIndex: 2, simulatedNow: '2026-10-03T15:59:59.999Z' },
+      }),
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+    }, { profile: JSON.stringify({ simulationClock: { enabled: true, startDate: '2026-10-01' } }) });
+
+    expect(asOf).toBeNull()
+  })
 })
 
 describe('resolveUserSimulatedNow（后台消费者按实例绑钟）', () => {

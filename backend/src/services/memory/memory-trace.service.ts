@@ -2,7 +2,7 @@
  * 记忆痕迹服务（记忆引擎 M2）
  *
  * 持久化层：memory_traces 表（userId × conceptKey 唯一）承载 ACT-R 幂律衰减模型。
- * - recordExtraction：每次提取/复习/课后评估更新痕迹（extractionCount+1、lastSeenAt、masteryScore）
+ * - recordExtraction：提取/复习/课后评估写入痕迹（masteryScore、lastSeenAt；countExtraction 为 true 时 extractionCount+1）
  * - recordSessionOutcome：endSession 后按知识看板状态确定性回写内化强度（零 LLM）
  * - getDueTraces：惰性检查到期复习点（保留率阈值 / 计划间隔）
  * - getRetentionSnapshot：读取时计算保留率快照
@@ -38,7 +38,7 @@ import {
  * 零 LLM、零 LIKE 扫描：解析是 O(1) 唯一索引点查 + 进程内 LRU（concept-registry.service），
  * 不构成大表聚合查询（Admin 性能批次的 AVG 无索引教训在此路径不存在）。
  *
- * 落库契约（本文件所有写入路径共用；设计：doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4）：
+ * 落库契约（本文件所有写入路径共用；设计：doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4）：
  * - **解析成功 → conceptId 必填**：未命中按设计新建身份（createIfMissing=true，write_time 源），
  *   所以"成功"覆盖命中与新建两种情形；create 直接落，update 只在成功时写入——这既是
  *   「未挂靠 → 锚定」的增量补全通道，也是 alias 归并后把旧锚重指到新 canonical 的唯一通道。
@@ -204,7 +204,7 @@ export interface MemoryTraceInput {
   /**
    * 是否把本次写入计入 extractionCount（默认 true）。
    * 教学回合内每轮都会回写同一会话的看板状态；若每轮都 +1，提取次数会变成「回合数」而非
-   * 「被评估/复习过的次数」。按会话去重后的增量写传 false，只更新掌握度与到期时间。
+   * 「被评估/复习过的次数」。按会话去重后的增量写传 false，只更新掌握度，不推进 lastSeenAt 与提取次数。
    */
   countExtraction?: boolean;
   /**
@@ -386,6 +386,8 @@ class MemoryTraceService {
     // outcome / 证据落库失败）时 update 不推进 lastSeenAt，旧 dueAt 即便已过期也是对的
     // （它就是还没到复习期），必须原样保留。只看 now 会把这种「尚未到期」误判成
     // 「排期作废」而白白重排一次。
+    // 2026-12-28：此前 update 分支仍无条件写 lastSeenAt=now，导致该不变量被破坏；
+    // 现与 staleSchedule 同一判据（advancesLastSeen）决定是否推进 lastSeenAt。
     const advancesLastSeen = input.countExtraction !== false;
     const existingDueAtMs = existing?.dueAt ? new Date(existing.dueAt).getTime() : null;
     const staleSchedule = input.fsrsGrade === undefined
@@ -428,6 +430,7 @@ class MemoryTraceService {
         label: input.label ?? null,
         masteryScore,
         stability,
+        // 首次创建始终写 now，保证新行有合法的 lastSeenAt（即便 countExtraction=false）。
         lastSeenAt: now,
         extractionCount: countExtraction ? 1 : 0,
         source: input.source ?? 'derived',
@@ -443,7 +446,8 @@ class MemoryTraceService {
         label: input.label ?? undefined,
         masteryScore,
         stability,
-        lastSeenAt: now,
+        // countExtraction=false 的既有行不推进 lastSeenAt（与 staleSchedule 判据一致）。
+        ...(advancesLastSeen ? { lastSeenAt: now } : {}),
         ...(countExtraction ? { extractionCount: { increment: 1 } } : {}),
         source: input.source ?? undefined,
         // 补齐身份：已解析出 conceptId 才覆盖（解析失败时保留原值，不回退为 null）
@@ -657,8 +661,8 @@ class MemoryTraceService {
           ...(sessionId && resolvedConceptIds.has(normKey)
             ? { resolvedConceptId: resolvedConceptIds.get(normKey)! }
             : {}),
-          // 键存在性即语义：无证据或重复 outcome 时不写 fsrsGrade 键（preserveDueAt=true）
-          ...(fsrsGrade !== null ? { fsrsGrade } : { preserveDueAt: true }),
+          // 键存在性即语义：无证据或重复 outcome 时不写 fsrsGrade 键（保留既有 FSRS 排期）
+          ...(fsrsGrade !== null ? { fsrsGrade } : {}),
         }, db);
         count += 1;
       }

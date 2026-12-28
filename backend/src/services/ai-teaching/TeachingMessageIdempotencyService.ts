@@ -15,6 +15,7 @@
  * 重放时前端拿到的 revision 与首次一致。
  */
 import { createHash, randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 
 /** Prisma 唯一索引冲突（并发同 key 由它兜底）。 */
@@ -179,14 +180,10 @@ async function takeover(
 }
 
 /** 幂等账本的写入面（真 prisma 与事务客户端同形）。 */
-export interface TeachingOperationLedgerClient {
-  teaching_message_operations: {
-    updateMany(args: {
-      where: { sessionId: string; idempotencyKey: string; status: string; updatedAt?: Date };
-      data: Record<string, unknown>;
-    }): Promise<{ count: number }>;
-  };
-}
+export type TeachingOperationLedgerClient = Pick<
+  Prisma.TransactionClient,
+  'teaching_message_operations'
+>;
 
 /**
  * 成功收尾：写入对外结果，供同 key 重放。
@@ -202,7 +199,7 @@ export async function completeTeachingOperation(input: {
   /** 占位/接管时返回的 fencing token；提供后旧 attempt 的迟到结算写 0 行。 */
   attemptToken?: string;
 }, db?: TeachingOperationLedgerClient): Promise<void> {
-  const client = db ?? (prisma as unknown as TeachingOperationLedgerClient);
+  const client = db ?? prisma;
   await client.teaching_message_operations.updateMany({
     where: {
       sessionId: input.sessionId,

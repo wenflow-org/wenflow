@@ -683,7 +683,7 @@ export function useLearnerDetail() {
     const stale = () => seq !== detailLoadSeq || subPage.value?.id !== id
     // 用户记录先查一步（单行主键查询）：详情页是**用户作用域**页面，虚拟/测试口径从账号自身
     // 身份来，不取决于入口。
-    let accountIsTest = !!base?.isVirtualLearner || /^virtual_/.test(id)
+    let accountIsTest = !!base?.isVirtualLearner || !!base?.isTestAccount || /^virtual_/.test(id)
     let accountIsVirtual = !!base?.isVirtualLearner
     let accountName = ''
     let userRow: Record<string, unknown> | null = null
@@ -703,6 +703,11 @@ export function useLearnerDetail() {
       if (userRow && (userRow as Record<string, unknown>).isVirtualLearner === true) {
         accountIsTest = true
         accountIsVirtual = true
+      }
+      // 后端详情已回传 isTestAccount（与列表/导出同一判据）：深链进入非虚拟测试账号时，
+      // 同样把 includeTest 带上，否则默认 real 口径会把会话/目标对话过滤成空。
+      if (userRow && (userRow as Record<string, unknown>).isTestAccount === true) {
+        accountIsTest = true
       }
       accountName = String((userRow as Record<string, unknown> | null)?.name || '')
       const includeTest = subPage.value?.includeTest || accountIsTest

@@ -2,8 +2,8 @@
  * path-material-collect 共享类型（资料采集编排器）。
  *
  * 分层：
- * - 编排（index.ts）：确定性 search → 选源 → fetch → 组装 pack（无 LLM）。
- * - 抽取（extractor.ts）：唯一 LLM 环节，从**已抓取正文**抽取带逐字引文的要点。
+ * - 编排（index.ts）：确定性 search → 选源 → fetch → 组装 pack（本身不生成；质量闸门可选调决策模型）。
+ * - 抽取（extractor.ts）：生成式 LLM 抽取环节，从**已抓取正文**抽取带逐字引文的要点。
  *
  * Material Pack = 落盘的「资料包」：status / pack / provenance / coverage / notes。
  * 三条硬规则由类型 + 代码共同保证：
@@ -27,6 +27,14 @@ export type MaterialStatus = 'ok' | 'partial' | 'not_found' | 'pending';
  * 由编排器按域名确定性分级；抽取侧判断不了时可给 null（以编排器为准）。
  */
 export type SourceTier = 'official' | 'standard' | 'textbook' | 'authority' | 'community' | 'unknown';
+
+/**
+ * 资料在融合架构中的显式角色（2026-12-27 方向包 × C 端额外资料 × 渐进式 Path 融合）：
+ * - topic_pack: 方向包/专题包内的组织级权威标准与方法论资料；
+ * - learner_extra: 学习者在 C 端上传/追加的个人案例、工作场景或补充材料；
+ * - web_reference: 联网自动检索的外部参考补充资料。
+ */
+export type MaterialRole = 'topic_pack' | 'learner_extra' | 'web_reference';
 
 /** goal 层声明的「外部资料需求」（needsMaterial） */
 export interface MaterialNeed {
@@ -81,6 +89,8 @@ export interface MaterialPack {
    * web=联网采集（参考/补充，不得反客为主把学科主线绑架成资料摘要）。缺省按 sourceUrl 推断。
    */
   origin?: 'upload' | 'web' | null;
+  /** 融合角色：topic_pack（方向包标准） / learner_extra（C端个人额外资料） / web_reference（联网补充）。 */
+  materialRole?: MaterialRole | null;
   /** 抓取/组装时间（ISO 8601） */
   fetchedAt: string;
   /**
@@ -155,4 +165,7 @@ export interface MaterialExtractionDraft {
 }
 
 /** 可 mock 的抽取边界：默认实现见 extractor.ts（callPrompt） */
-export type MaterialExtractor = (input: MaterialExtractionRequest) => Promise<MaterialExtractionDraft | null>;
+export type MaterialExtractor = (
+  input: MaterialExtractionRequest,
+  options?: { signal?: AbortSignal }
+) => Promise<MaterialExtractionDraft | null>;

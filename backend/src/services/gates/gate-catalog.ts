@@ -172,7 +172,7 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
     stage: 'teaching',
     kind: 'code-gate',
     label: '检查点代码裁决',
-    description: '选择题集合比对与简答关键词确定性判分。',
+    description: '选择题按选项集合确定性判分；简答字面匹配已停用，改由 rubric 模型语义复核。',
   },
   {
     // 2026-12-09 补登：board-answer-leak 一直在发遥测，但目录里没有它。

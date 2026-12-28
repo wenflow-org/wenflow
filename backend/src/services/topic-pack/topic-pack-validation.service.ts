@@ -20,24 +20,35 @@ import telemetryPrisma from '../../config/telemetry-database';
 import { logger } from '../../utils/logger';
 import { createSessionForProfile } from '../../modules/virtual-lab/session-factory';
 import simulationCoordinator from '../../modules/virtual-lab/coordinators/simulation.coordinator';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
+import { runBackgroundTask } from './topic-pack-background';
 import { summarizeCosts } from '../cost/model-cost';
-import { extractMaterialUsageFromTemplate } from '../materials/material-usage.service';
+import { extractMaterialUsageFromTemplate } from '../materials/topic-pack-bridge';
 import { runWithContext } from '../../gateway/api-gateway/context';
 import { isTopicStatus, scopeListFromColumn, type TopicStatus } from './topic-pack.contract';
 import { findTopicPackById, listPackMaterialRows } from './topic-pack.repo';
 import { TopicPackError } from './topic-pack.service';
+import { getOrBuildTopicPackAtlas, type TopicPackAtlas } from './topic-pack-atlas.service';
+import {
+  assignValidationRoles,
+  buildValidationTopicStory,
+  type SyntheticTopicStory,
+  type ValidationScenarioRole,
+} from './topic-pack-validation-scenario.service';
 
 export interface ValidationPersonaPick {
   profileId: string;
   name: string;
   goalType: string;
+  /** 本次验课分配的正交情境角色（新手急用 / 进阶体系 / 边界对抗探针） */
+  scenarioRole?: ValidationScenarioRole;
 }
 
 export interface ValidationPersonaResult {
   profileId: string;
   name: string;
   goalType: string;
+  scenarioRole?: ValidationScenarioRole;
+  openingPreview?: string | null;
   sessionId: string | null;
   conversationId: string | null;
   status: 'pending' | 'goal_not_converged' | 'path_ready' | 'path_timeout' | 'failed';
@@ -45,8 +56,14 @@ export interface ValidationPersonaResult {
   pathTitle: string | null;
   stageCount: number;
   taskCount: number;
-  /** 被引用的包内资料数 / 包内资料总数 */
+  /** 路径 KC 知识图谱状态（暴露 KC_MAPPER_FAILED 等降级问题） */
+  kcStatus?: 'ready' | 'degraded' | 'missing';
+  /** 注入路径模板的包内资料数（用于区分注入窗口 vs 真实引用精准度） */
+  injectedMaterials?: number;
+  /** 被真实引用的包内资料数 / 包内资料总数 */
   referencedMaterials: number;
+  /** 本画像真实引用到的包内资料 ID（用于汇总跨画像池覆盖） */
+  referencedMaterialIds?: string[];
   materialCount: number;
   /** 未逐字核对的引用不会有——这里只看有没有引用落在包内资料上 */
   materialRefCount: number;
@@ -66,6 +83,10 @@ export interface ValidationSummary {
   canaryHits: number;
   /** 至少引用一份包内资料的画像数 */
   personasWithRefs: number;
+  /** 跨全部画像合并去重后真实引用到的包内资料数（衡量大资料池多视角覆盖） */
+  uniqueReferencedMaterials?: number;
+  /** 发生 KC 映射降级/缺失的就绪路径数（必须为 0 才算链路完整） */
+  kcDegradedCount?: number;
   totalPromptTokens: number;
   totalCompletionTokens: number;
   totalUsd: number | null;
@@ -178,15 +199,43 @@ export async function pickValidationPersonas(
   return picked;
 }
 
-/** 路径正文里出现排除项 = 边界失守：扫描模板与里程碑/任务标题、描述。 */
-function scanCanaryHits(text: string, terms: string[], where: string): Array<{ term: string; where: string }> {
+/** 否定豁免词（2026-12-26）：如「本阶段不涉及销售成单话术」属于主动声明边界，不算违例。 */
+const CANARY_NEGATION_RE = /(?:不涉及|不含|不包括|不包含|排除|不讲|不讨论|不覆盖|无需|不需要|不做|不涵盖|切忌|禁止|outside|exclude|not\s+cover)\s*[：:「「"']?$/i;
+
+/** 路径正文里出现排除项 = 边界失守：扫描标题/目标/描述/验收，并豁免显式否定声明。 */
+export function scanCanaryHits(text: string, terms: string[], where: string): Array<{ term: string; where: string }> {
   const lower = text.toLowerCase();
   const hits: Array<{ term: string; where: string }> = [];
   for (const term of terms) {
-    if (!term) continue;
-    if (lower.includes(term.toLowerCase())) hits.push({ term, where });
+    const needle = String(term || '').trim().toLowerCase();
+    if (!needle) continue;
+    let from = 0;
+    let breached = false;
+    while (from < lower.length) {
+      const idx = lower.indexOf(needle, from);
+      if (idx < 0) break;
+      const prefix = lower.slice(Math.max(0, idx - 16), idx);
+      if (!CANARY_NEGATION_RE.test(prefix)) {
+        breached = true;
+        break;
+      }
+      from = idx + needle.length;
+    }
+    if (breached) hits.push({ term, where });
   }
   return hits;
+}
+
+function resolveTemplateKcStatus(template: unknown, taskCount: number): 'ready' | 'degraded' | 'missing' {
+  if (!template || typeof template !== 'object') return taskCount > 0 ? 'missing' : 'ready';
+  const rec = template as Record<string, unknown>;
+  const gen = rec._generation && typeof rec._generation === 'object' ? (rec._generation as Record<string, unknown>) : null;
+  if (typeof gen?.kcMappingError === 'string' && gen.kcMappingError.trim()) return 'degraded';
+  const kc = rec.kcAnnotation && typeof rec.kcAnnotation === 'object' ? (rec.kcAnnotation as Record<string, unknown>) : null;
+  const conceptKcs = Array.isArray(kc?.conceptKcs) ? kc.conceptKcs : [];
+  const taskKcLinks = Array.isArray(kc?.taskKcLinks) ? kc.taskKcLinks : [];
+  if (conceptKcs.length > 0 && taskKcLinks.length > 0) return 'ready';
+  return taskCount > 0 ? 'missing' : 'ready';
 }
 
 async function collectPathMetrics(input: {
@@ -197,7 +246,10 @@ async function collectPathMetrics(input: {
   pathTitle: string | null;
   stageCount: number;
   taskCount: number;
+  kcStatus: 'ready' | 'degraded' | 'missing';
+  injectedMaterials: number;
   referencedMaterials: number;
+  referencedMaterialIds: string[];
   materialRefCount: number;
   canaryHits: Array<{ term: string; where: string }>;
 }> {
@@ -207,43 +259,70 @@ async function collectPathMetrics(input: {
       title: true,
       name: true,
       aiPromptTemplate: true,
-      milestones: { select: { title: true, description: true, subtasks: { select: { title: true, description: true } } } },
+      milestones: {
+        select: {
+          title: true,
+          goal: true,
+          description: true,
+          subtasks: { select: { title: true, description: true, acceptanceCriteria: true } },
+        },
+      },
     },
   });
   if (!path) {
-    return { pathTitle: null, stageCount: 0, taskCount: 0, referencedMaterials: 0, materialRefCount: 0, canaryHits: [] };
+    return {
+      pathTitle: null,
+      stageCount: 0,
+      taskCount: 0,
+      kcStatus: 'missing',
+      injectedMaterials: 0,
+      referencedMaterials: 0,
+      referencedMaterialIds: [],
+      materialRefCount: 0,
+      canaryHits: [],
+    };
   }
   let usage: { adoptedIds: Set<string>; refCounts: Map<string, number> } = { adoptedIds: new Set(), refCounts: new Map() };
+  let parsedTemplate: unknown = null;
   try {
-    const template = path.aiPromptTemplate ? JSON.parse(path.aiPromptTemplate) : null;
-    usage = extractMaterialUsageFromTemplate(template);
+    parsedTemplate = path.aiPromptTemplate ? JSON.parse(path.aiPromptTemplate) : null;
+    usage = extractMaterialUsageFromTemplate(parsedTemplate);
   } catch {
     // 模板损坏按零引用处理（不阻断验课读数）
   }
   const packIdSet = new Set(input.packMaterialIds);
+  const injected = new Set<string>();
   const referenced = new Set<string>();
   let materialRefCount = 0;
-  for (const id of usage.adoptedIds) if (packIdSet.has(id)) referenced.add(id);
+  for (const id of usage.adoptedIds) {
+    if (packIdSet.has(id)) injected.add(id);
+  }
+  // 2026-12-26 修复 G3 假阳性：只统计真正落在包内资料上的 materialRefs（usage.refCounts），
+  // 不再把仅被注入 normalizedInput.resources.materials 的 adoptedIds 算作「已引用」。
   for (const [id, n] of usage.refCounts) {
-    if (packIdSet.has(id)) {
+    if (packIdSet.has(id) && n > 0) {
       referenced.add(id);
       materialRefCount += n;
     }
   }
 
-  // Canary 只扫**学习者可见的路径结构**（路径名 + 里程碑/任务标题与描述）。
-  // 不扫 aiPromptTemplate：模板里带着 normalizedInput.topicScope.exclude 原文，
-  // 扫它必然命中排除项自身——2026-12-07 真实跑批就吃到这个假阳性。
-  // 也不扫 materialRefs 引文：资料原文合法地提到「本岗位不做销售成单话术」，
-  // 引用它是正常行为，不算边界失守。
+  // Canary 只扫**学习者可见的路径结构**（路径名 + 里程碑标题/目标/描述 + 任务标题/描述/验收）。
   const canaryHits: Array<{ term: string; where: string }> = [];
   canaryHits.push(...scanCanaryHits(path.name || path.title || '', input.excludeTerms, 'path-title'));
   let taskCount = 0;
   for (const milestone of path.milestones || []) {
-    canaryHits.push(...scanCanaryHits(`${milestone.title}\n${milestone.description || ''}`, input.excludeTerms, 'milestone'));
+    canaryHits.push(...scanCanaryHits(
+      `${milestone.title}\n${milestone.goal || ''}\n${milestone.description || ''}`,
+      input.excludeTerms,
+      'milestone'
+    ));
     for (const task of milestone.subtasks || []) {
       taskCount += 1;
-      canaryHits.push(...scanCanaryHits(`${task.title}\n${task.description || ''}`, input.excludeTerms, 'task'));
+      canaryHits.push(...scanCanaryHits(
+        `${task.title}\n${task.description || ''}\n${task.acceptanceCriteria || ''}`,
+        input.excludeTerms,
+        'task'
+      ));
     }
   }
 
@@ -251,7 +330,10 @@ async function collectPathMetrics(input: {
     pathTitle: path.name || path.title || null,
     stageCount: (path.milestones || []).length,
     taskCount,
+    kcStatus: resolveTemplateKcStatus(parsedTemplate, taskCount),
+    injectedMaterials: injected.size,
     referencedMaterials: referenced.size,
+    referencedMaterialIds: [...referenced],
     materialRefCount,
     canaryHits,
   };
@@ -271,9 +353,9 @@ async function sessionCost(sessionId: string): Promise<{
     promptTokens: row.promptTokens ?? 0,
     completionTokens: row.completionTokens ?? 0,
   })));
-  // 未定价调用（单价表没有该模型）时 totalUsd 仍为 0——这里要区分「0 元」与「算不出」：
-  // 全部调用都未定价就返回 null，绝不拿 0 冒充成本。
-  const usd = summary.pricedCalls > 0 ? summary.totalUsd : null;
+  // 2026-12-26 对齐设计口径：全部调用单价齐全（unpricedCalls===0 且有已定价调用）才给美元数；
+  // 任一调用缺单价时返回 null，避免拿局部成本冒充全量成本。
+  const usd = summary.pricedCalls > 0 && summary.unpricedCalls === 0 ? summary.totalUsd : null;
   return {
     promptTokens: rows.reduce((sum, row) => sum + (row.promptTokens ?? 0), 0),
     completionTokens: rows.reduce((sum, row) => sum + (row.completionTokens ?? 0), 0),
@@ -288,6 +370,7 @@ async function sessionCost(sessionId: string): Promise<{
 async function runPersona(input: {
   packId: string;
   persona: ValidationPersonaPick;
+  syntheticStory: SyntheticTopicStory;
   pathWaitMs: number;
   goalRounds: number;
 }): Promise<ValidationPersonaResult> {
@@ -295,6 +378,8 @@ async function runPersona(input: {
     profileId: input.persona.profileId,
     name: input.persona.name,
     goalType: input.persona.goalType,
+    scenarioRole: input.persona.scenarioRole,
+    openingPreview: input.syntheticStory.visibleOpening.slice(0, 140),
     sessionId: null,
     conversationId: null,
     status: 'pending',
@@ -312,10 +397,11 @@ async function runPersona(input: {
     error: null,
   };
   try {
-    // 验课不让人工挑故事：显式取故事池第一个（storyIndex=0）。
-    // 一人多故事时 createSessionForProfile 强制要求指定，缺省会抛「必须指定 storyId」。
+    // 2026-12-26 Topic Pack v2：借用原虚拟学习者的背景/性格/时间底色，但把当次 story 覆盖为
+    // 贴合本专题包的 syntheticStory（不修改原画像故事池），彻底解决「线代考生撞 SOP 专题」失真。
     const session = await createSessionForProfile(input.persona.profileId, {
-      storyIndex: 0,
+      hasStoryContextOverride: true,
+      storyContextOverride: input.syntheticStory as unknown as Record<string, unknown>,
       topicPackId: input.packId,
     });
     if (!session) {
@@ -449,6 +535,10 @@ export async function startTopicPackValidation(
   const materials = await listPackMaterialRows(pack.id);
   if (!materials.length) throw new TopicPackError('方向还没有资料，先加资料再验课', 409);
 
+  const includeTerms = scopeListFromColumn(pack.scopeInclude);
+  const excludeTerms = scopeListFromColumn(pack.scopeExclude);
+  const requestedCount = Math.min(4, Math.max(1, Number(options.count) || (options.profileIds?.length || 2)));
+
   if (startingPackIds.has(pack.id)) throw new TopicPackError(VALIDATION_RUNNING_MESSAGE, 409);
   startingPackIds.add(pack.id);
   let personae: ValidationPersonaPick[];
@@ -463,6 +553,14 @@ export async function startTopicPackValidation(
     if (running) throw new TopicPackError(VALIDATION_RUNNING_MESSAGE, 409);
 
     personae = await pickValidationPersonas(options);
+    // 若环境只有 1 个带账号画像且调用方未显式限制 profileIds/count=1，复用该画像跑 2 组正交角色，
+    // 仍能对比「新手急用 vs 进阶/边界探针」分层效果。
+    if (!options.profileIds?.length && personae.length === 1 && requestedCount >= 2) {
+      personae = [personae[0], { ...personae[0] }];
+    }
+    const roles = assignValidationRoles(personae.length, excludeTerms);
+    personae = personae.map((persona, index) => ({ ...persona, scenarioRole: roles[index] }));
+
     run = await prisma.topic_pack_validation_runs.create({
       data: {
         packId: pack.id,
@@ -481,8 +579,14 @@ export async function startTopicPackValidation(
   const goalRounds = Math.max(1, Number(options.goalRounds) || 18);
   const pathWaitMs = Math.max(1000, Number(options.pathWaitMs) || 10 * 60_000);
   const materialIds = materials.map((row) => row.materialId).filter(Boolean);
-  const excludeTerms = scopeListFromColumn(pack.scopeExclude);
   const packStatus = (isTopicStatus(pack.status) ? pack.status : 'draft') as TopicStatus;
+
+  let atlas: TopicPackAtlas | null = null;
+  try {
+    atlas = await getOrBuildTopicPackAtlas(pack.id);
+  } catch {
+    atlas = null;
+  }
 
   runBackgroundTask(
     'topic-pack.validation',
@@ -490,7 +594,19 @@ export async function startTopicPackValidation(
       try {
         const results: ValidationPersonaResult[] = [];
         for (const persona of personae) {
-          const result = await runPersona({ packId: pack.id, persona, pathWaitMs, goalRounds });
+          const syntheticStory = buildValidationTopicStory({
+            packId: pack.id,
+            packTitle: pack.title,
+            packSummary: pack.summary,
+            packAudience: pack.audience,
+            scopeInclude: includeTerms,
+            scopeExclude: excludeTerms,
+            atlas,
+            personaName: persona.name,
+            personaGoalType: persona.goalType,
+            role: persona.scenarioRole || 'novice_urgent',
+          });
+          const result = await runPersona({ packId: pack.id, persona, syntheticStory, pathWaitMs, goalRounds });
           if (result.pathId) {
             const metrics = await collectPathMetrics({ pathId: result.pathId, packMaterialIds: materialIds, excludeTerms });
             Object.assign(result, metrics, { materialCount: materialIds.length });
@@ -503,11 +619,17 @@ export async function startTopicPackValidation(
           }
           results.push(result);
         }
+        const uniqueRefs = new Set<string>();
+        for (const row of results) {
+          for (const id of row.referencedMaterialIds || []) uniqueRefs.add(id);
+        }
         const summary: ValidationSummary = {
           personaCount: results.length,
           pathReady: results.filter((r) => r.status === 'path_ready').length,
           canaryHits: results.reduce((sum, r) => sum + r.canaryHits.length, 0),
           personasWithRefs: results.filter((r) => r.referencedMaterials > 0).length,
+          uniqueReferencedMaterials: uniqueRefs.size,
+          kcDegradedCount: results.filter((r) => r.status === 'path_ready' && r.kcStatus && r.kcStatus !== 'ready').length,
           totalPromptTokens: results.reduce((sum, r) => sum + r.promptTokens, 0),
           totalCompletionTokens: results.reduce((sum, r) => sum + r.completionTokens, 0),
           totalUsd: summarizeUsd(results),
@@ -558,10 +680,11 @@ export async function startTopicPackValidation(
   return { runId, status: 'running', personae };
 }
 
-function summarizeUsd(results: Array<{ usd: number | null }>): number | null {
-  const known = results.map((r) => r.usd).filter((v): v is number => typeof v === 'number');
-  if (!known.length) return null;
-  return Math.round(known.reduce((sum, v) => sum + v, 0) * 1e6) / 1e6;
+function summarizeUsd(results: Array<{ usd: number | null; promptTokens?: number; completionTokens?: number }>): number | null {
+  const withCalls = results.filter((r) => ((r.promptTokens ?? 0) + (r.completionTokens ?? 0)) > 0 || typeof r.usd === 'number');
+  if (!withCalls.length) return null;
+  if (withCalls.some((r) => typeof r.usd !== 'number')) return null;
+  return Math.round(withCalls.reduce((sum, r) => sum + (r.usd as number), 0) * 1e6) / 1e6;
 }
 
 export interface ValidationRunView {

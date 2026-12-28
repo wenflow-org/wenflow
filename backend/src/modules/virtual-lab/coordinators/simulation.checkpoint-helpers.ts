@@ -1,101 +1,6 @@
-import { AsyncLocalStorage } from 'async_hooks';
-import { randomUUID as uuidv4 } from 'crypto';
-import { logger } from '../../../utils/logger';
-import prisma from '../../../config/database';
-import { withTransaction } from '../../../utils/with-transaction';
-import { type GoalPathRequest } from '../../../coordinators/path.coordinator';
 import aiTeachingOrchestrator from '../../../services/ai-teaching/AITeachingCoordinator';
-import { executeSkill, virtualLearnerGoalDialogueSimulatorDefinition } from '../../../skills';
-import { type FrictionBudget } from '../../../skills/virtual-learner-shared';
 import {
 } from '../../../modules/virtual-lab/story-demand';
-import { safeJsonParse } from '../../../utils/safe-json';
-import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
-import { resolveSessionBudget } from '../../../modules/virtual-lab/session-budget';
-import { boundSimulationLog } from '../../../services/platform/simulation-log-buffer';
-import {
-  appendSessionLogs,
-  loadSessionLogs,
-  replaceSessionLogs
-} from '../../../services/platform/virtual-session-log-store';
-import type { LeaseClientLike } from '../../../modules/virtual-lab/vlab-types';
-import type {
-  SimulationMilestone,
-  StageResults,
-  StuckClosureAttributionRecord,
-  VirtualSessionWithProfile
-} from '../../../modules/virtual-lab/vlab-types';
-import type { 
-  SimulationContext,
-  SimulationStepResult,
-  SimulationLogEntry,
-  VirtualLearnerProfile,
-  VirtualLearnerProfileData,
-  LearnerLatentState,
-  AssistedLeaseContext,
-  SimulationOrchestratorInput,
-  AutoLoopOptions,
-  RunFullOptions,
-  ConversationHistoryItem
-} from './simulation.types';
-import {
-  COORDINATOR_ID,
-  ASSISTED_SESSION_LEASE_MS,
-  ASSISTED_SESSION_LEASE_RENEW_MS,
-  LEARN_UPSTREAM_RETRY_ATTEMPTS,
-  LEARN_UPSTREAM_RETRY_DELAY_MS,
-  WORK_SETTLE_TIMEOUT_MS
-} from './simulation.constants';
-import {
-  buildProgressAfterTaskCompletion,
-  isRetryableLearnUpstreamError,
-  isAbortLikeLearnError,
-  isRequestAborted,
-  isTeachingSessionStaleError,
-  isTerminalTeachingSessionConflictError,
-  attachStaleRetryContext,
-  boundTaskCompletionError,
-  parseStageResultsPayload,
-  buildGoalVisibleContext,
-  buildLessonOpeningHistory
-} from './simulation.helpers';
-import {
-  detectStaleRunningSession,
-  renewSessionLease,
-  acquireSessionLease,
-  releaseSessionLease
-} from './simulation.lease';
-import { buildAssistedLearnerMemory } from './simulation.memory';
-import {
-  waitForPathReady as pathPhaseWaitForPathReady,
-  buildGoalPathRequest as pathPhaseBuildGoalPathRequest,
-  advanceToPathGeneration as pathPhaseAdvanceToPathGeneration,
-  retryPathGeneration as pathPhaseRetryPathGeneration,
-  reviewPathProposal as pathPhaseReviewPathProposal,
-  acceptPathReview as pathPhaseAcceptPathReview,
-  replanPathFromReview as pathPhaseReplanPathFromReview,
-  resolvePathReview as pathPhaseResolvePathReview,
-} from './simulation.path-phase';
-import {
-  startLearningPhase as learnPhaseStartLearningPhase,
-  finalizePathCompletion as learnPhaseFinalizePathCompletion,
-  executeLearningStep as learnPhaseExecuteLearningStep,
-  executeAutoLearning as learnPhaseExecuteAutoLearning,
-  emergencyStopLearning as learnPhaseEmergencyStopLearning,
-  requestStopLearning as learnPhaseRequestStopLearning,
-  restartPathPhase as learnPhaseRestartPathPhase,
-  restartLearningPhase as learnPhaseRestartLearningPhase,
-  findFirstRunnableTaskId as learnPhaseFindFirstRunnableTaskId,
-  generateWrapupForSession as learnPhaseGenerateWrapupForSession,
-} from './simulation.learn-phase';
-import { isTeachingTurnHiccupError } from './simulation.learn-phase';
-import { appendStuckAttributionEntry } from './simulation.learn.steps';
-import {
-  completeCheckpointedSimulationTask as execPhaseCompleteCheckpointedSimulationTask,
-  executeSingleStep as execPhaseExecuteSingleStep,
-  executeAutoLoop as execPhaseExecuteAutoLoop,
-  executeFullSession as execPhaseExecuteFullSession,
-} from './simulation.execution';
 
 type ProcessTeachingTurnResult = Awaited<ReturnType<typeof aiTeachingOrchestrator.processStudentMessage>>;
 type CheckpointSubmitOutcome = Awaited<ReturnType<typeof aiTeachingOrchestrator.submitCheckpoint>>;
@@ -319,8 +224,9 @@ export function buildCheckpointLearnerVisibleMessage(
   if (!canonical) return simulatorReply;
   const reply = String(simulatorReply || '').trim();
   if (!reply) return canonical;
+  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const mentionsSelection = labels.some((label) => reply.includes(label))
-    || selected.some((id) => new RegExp(`(^|[^A-Za-z0-9])${id}([^A-Za-z0-9]|$)`).test(reply))
+    || selected.some((id) => new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(id)}([^A-Za-z0-9]|$)`).test(reply))
     || (answerText.length >= 2 && reply.includes(answerText));
   return mentionsSelection ? reply : canonical;
 }

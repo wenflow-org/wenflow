@@ -332,7 +332,6 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 /* Eye 与 EyeOff 成对使用（密钥显隐两态）：此前只导入了 EyeOff，
    点「显示密钥」后切到 <Eye> 是空白图标（f66cd78d 漏了孪生图标，2026-09-29 补） */
 import { Eye, EyeOff } from 'lucide-vue-next'
-import { dump as dumpYaml, load as loadYaml } from 'js-yaml'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { dataSource, isLive } from './store'
 import ModelProvidersPanel from './ModelProvidersPanel.vue'
@@ -348,13 +347,13 @@ import {
   liveLoading,
   loadLiveData
 } from './live'
-import { adminPlatformSettingsApi, adminApiConfigApi, adminModelProvidersApi, adminInfraModelsApi } from '@/api/adminApi'
+import { adminPlatformSettingsApi, adminApiConfigApi } from '@/api/adminApi'
+import { useApiConfigYaml } from './api-config/useApiConfigYaml'
 import { askConfirm } from './useConfirm'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
 import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
-import { copyText } from '@/utils/clipboard'
 import { toast } from '@/utils/toast'
 
 /* ---------- 宿主：单页（2026-10-26 用户「我不知为啥还要有默认设置。不就是配置的模型吗，
@@ -492,10 +491,7 @@ function onDefaultCandidates(ids: string[]): void {
   void seedDefaultModel()
 }
 
-/* 2026-11-05 用户「连接设置和添加模型合并到一起吧，只保留添加模型」：
-   连接不再有自己的入口与弹层，它成了「添加模型」弹窗的第一段。
-   因此这里不再有「先开连接设置填地址」的分支——地址空着也直接发拉取，
-   拉取前的校验在 fetchModels 里（地址为空 / 换了地址没重填密钥，都先给一句人话）。 */
+/* 拉取模型清单：地址为空 / 换了地址没重填密钥时的校验都在 fetchModels 里处理。 */
 function onFetchClick(source: 'open' | 'refetch' = 'refetch') {
   void fetchModels(source)
 }
@@ -560,7 +556,7 @@ const pullStale = computed(
 )
 
 /** 宿主（系统设置）的页头「刷新注册表」/「YAML 配置」经此转发，不必去摸供应商面板的子 ref */
-defineExpose({ refresh: () => retryAll(), openConfigText, runFullSelfCheck })
+defineExpose({ refresh: () => retryAll(), openConfigText: () => openConfigText(), runFullSelfCheck })
 
 /** 注册表读数（只读总览回传）：上游清单与「已添加」的对照只用 models 这一段。
     与生成参数页签的别名映射是同一份接口，不重复请求。
@@ -940,488 +936,34 @@ function closeConnDialog(): void {
   })()
 }
 
-/* ---------- YAML 快速配置（可编辑 + 实时校验 + 一键应用，2026-12-13） ----------
-   打开时把当前生效配置（主通道地址/重试策略、默认模型、对话模型、向量/重排/决策模型）
-   序列化成精简干净的 YAML；回显与复制均不含密钥，粘贴时支持可选写入 apiKey 留空沿用原密钥。 */
-const CONFIG_TEXT_EMPTY = ''
-
-interface YamlModel extends Record<string, unknown> {
-  id: string
-}
-interface YamlInfra {
-  mode: 'inherit' | 'own'
-  endpoint?: string
-  model: string
-  models: string[]
-  labels?: Record<string, string>
-  timeoutMs?: number
-  batchSize?: number | null
-  dimensions?: number | null
-}
-interface ProviderModelView extends Record<string, unknown> {
-  id: string
-  label?: string
-  tier?: string
-  supportsThinking?: boolean
-  vision?: boolean
-  reasoningEfforts?: string[]
-  description?: string | null
-}
-interface ProviderView extends Record<string, unknown> {
-  id: string
-  models?: ProviderModelView[]
-}
-interface InfraEntryView extends Record<string, unknown> {
-  provider?: string
-  connectionMode?: 'inherit' | 'own'
-  endpoint?: string
-  model?: string
-  models?: string[]
-  labels?: Record<string, string>
-  timeoutMs?: number
-  batchSize?: number | null
-  dimensions?: number | null
-  authStyle?: string
-}
-interface YamlSnapshot {
-  text: string
-  apiUrl: string
-  maxUpstreamAttempts: number | null
-  retryBaseDelayMs: number | null
-  platformRpmLimit: number | null
-  defaultModel: string
-  defaultEvaluationModel: string
-  platformModels: ProviderModelView[]
-  infra: { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView }
-}
-interface ParsedYamlDoc {
-  connection?: {
-    baseUrl?: string
-    apiKey?: string
-    maxUpstreamAttempts?: number
-    retryBaseDelayMs?: number
-    platformRpmLimit?: number
-  }
-  defaultModel?: string
-  defaultEvaluationModel?: string
-  models?: YamlModel[]
-  embedding?: Record<string, unknown>
-  rerank?: Record<string, unknown>
-  decision?: Record<string, unknown>
-}
-
-const configTextOpen = ref(false)
-const configTextDraft = ref('')
-const configTextOriginal = ref('')
-const configTextSnapshot = ref<YamlSnapshot | null>(null)
-const configTextError = ref('')
-const configTextLoading = ref(false)
-const configTextSaving = ref(false)
-
-function responseBody(res: { data?: unknown }): Record<string, unknown> {
-  const outer = (res.data ?? {}) as Record<string, unknown>
-  const inner = (outer.data ?? outer) as Record<string, unknown>
-  return inner ?? {}
-}
-
-function parseProviderRows(res: { data?: unknown }): ProviderView[] {
-  const body = responseBody(res)
-  return Array.isArray(body.providers) ? body.providers as ProviderView[] : []
-}
-function parseInfraView(res: { data?: unknown }): { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView } {
-  return responseBody(res) as { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView }
-}
-
-function yamlModelFromView(m: ProviderModelView): YamlModel {
-  const out: YamlModel = {
-    id: m.id,
-    tier: m.tier ?? 'chat',
-    supportsThinking: Boolean(m.supportsThinking),
-    vision: Boolean(m.vision),
-  }
-  if (Array.isArray(m.reasoningEfforts) && m.reasoningEfforts.length) {
-    out.reasoningEfforts = [...m.reasoningEfforts]
-  }
-  if (m.label && m.label !== m.id) out.label = m.label
-  for (const key of ['defaultThinkingMode', 'defaultReasoningEffort', 'defaultResponseFormat', 'maxOutputTokens', 'defaultMaxTokens', 'reasoningReserveTokens', 'maxParallelRequests'] as const) {
-    const value = m[key]
-    if (value !== null && value !== undefined) out[key] = value
-  }
-  if (m.pricing && typeof m.pricing === 'object') out.pricing = { ...(m.pricing as Record<string, unknown>) }
-  return out
-}
-function yamlInfraFromView(e: InfraEntryView | undefined): YamlInfra {
-  const mode = e?.connectionMode === 'own' ? 'own' : 'inherit'
-  const out: YamlInfra = {
-    mode,
-    model: e?.model ?? '',
-    models: Array.isArray(e?.models) ? [...e.models] : [],
-  }
-  if (e?.labels && Object.keys(e.labels).length) out.labels = { ...e.labels }
-  if (mode === 'own') out.endpoint = e?.endpoint ?? ''
-  if (e?.timeoutMs != null) out.timeoutMs = e.timeoutMs
-  if (e?.batchSize != null) out.batchSize = e.batchSize
-  if (e?.dimensions != null) out.dimensions = e.dimensions
-  return out
-}
-
-function yamlDecisionFromView(e: InfraEntryView | undefined): Record<string, unknown> {
-  const out: Record<string, unknown> = {
-    provider: e?.provider ?? 'startlux',
-    endpoint: e?.endpoint ?? '',
-    model: e?.model ?? '',
-  }
-  if (e?.authStyle) out.authStyle = e.authStyle
-  if (e?.timeoutMs != null) out.timeoutMs = e.timeoutMs
-  return out
-}
-
-function serializeConfigText(platform: ProviderView | undefined, infra: { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView }): string {
-  const current = cfg.value
-  const rel = reliability.value
-  const connDoc: Record<string, unknown> = {
-    baseUrl: current?.apiUrl ?? form.apiUrl ?? '',
-  }
-  if (rel) {
-    connDoc.maxUpstreamAttempts = rel.maxUpstreamAttempts
-    connDoc.retryBaseDelayMs = rel.retryBaseDelayMs
-    connDoc.platformRpmLimit = rel.platformRpmLimit
-  }
-  const doc: Record<string, unknown> = {
-    connection: connDoc,
-    defaultModel: current?.defaultModel ?? '',
-    ...(current?.defaultEvaluationModel && current.defaultEvaluationModel !== current.defaultModel
-      ? { defaultEvaluationModel: current.defaultEvaluationModel }
-      : {}),
-    models: (platform?.models ?? []).map(yamlModelFromView),
-    embedding: yamlInfraFromView(infra.embedding),
-    rerank: yamlInfraFromView(infra.rerank),
-    decision: yamlDecisionFromView(infra.decision),
-  }
-  const body = dumpYaml(doc, { lineWidth: 88, noRefs: true })
-  return `# 纯文本快速配置：修改后点击「应用配置」即时生效。\n# 回显默认不含密钥；如需更新密钥，可在对应段内补充 apiKey 字段（留空沿用原密钥）。\n${body}`
-}
-
-function validateYamlText(text: string): { ok: true; doc: ParsedYamlDoc } | { ok: false; error: string } {
-  const trimmed = text.trim()
-  if (!trimmed) return { ok: false, error: '配置内容不能为空' }
-  let parsed: unknown
-  try {
-    parsed = loadYaml(trimmed)
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    return { ok: false, error: `YAML 语法错误：${msg.split('\n')[0]}` }
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, error: '根节点必须是 YAML 对象（键值对）' }
-  }
-  const doc = parsed as ParsedYamlDoc
-  if (doc.connection !== undefined && (!doc.connection || typeof doc.connection !== 'object' || Array.isArray(doc.connection))) {
-    return { ok: false, error: 'connection 必须是对象' }
-  }
-  if (doc.models !== undefined) {
-    if (!Array.isArray(doc.models) || !doc.models.length) {
-      return { ok: false, error: 'models 必须是非空数组' }
-    }
-    const seen = new Set<string>()
-    for (let i = 0; i < doc.models.length; i++) {
-      const m = doc.models[i]
-      if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.id !== 'string' || !m.id.trim()) {
-        return { ok: false, error: `models[${i}] 必须包含非空字符串 id` }
-      }
-      const id = m.id.trim()
-      if (seen.has(id)) return { ok: false, error: `models 中存在重复模型 ID：${id}` }
-      seen.add(id)
-      const pricing = m.pricing
-      if (pricing !== undefined && pricing !== null) {
-        if (typeof pricing !== 'object' || Array.isArray(pricing)) {
-          return { ok: false, error: `模型 ${id} 的 pricing 必须是对象` }
-        }
-        for (const k of ['inputPer1M', 'cachedInputPer1M', 'outputPer1M'] as const) {
-          const v = (pricing as Record<string, unknown>)[k]
-          if (v !== undefined && v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v <= 0)) {
-            return { ok: false, error: `模型 ${id} 的 pricing.${k} 必须是正数` }
-          }
-        }
-      }
-    }
-    if (typeof doc.defaultModel === 'string' && doc.defaultModel.trim() && !seen.has(doc.defaultModel.trim())) {
-      return { ok: false, error: `defaultModel「${doc.defaultModel}」不在 models 清单内` }
-    }
-  }
-  for (const k of ['embedding', 'rerank', 'decision'] as const) {
-    const sec = doc[k]
-    if (sec !== undefined && (!sec || typeof sec !== 'object' || Array.isArray(sec))) {
-      return { ok: false, error: `${k} 必须是对象` }
-    }
-  }
-  return { ok: true, doc }
-}
-
-const configTextDirty = computed(() => configTextDraft.value !== configTextOriginal.value)
-const yamlValidation = computed(() => (configTextLoading.value ? null : validateYamlText(configTextDraft.value)))
-const yamlStatusClass = computed(() => {
-  if (configTextLoading.value) return 'ac-yaml-status--muted'
-  if (yamlValidation.value && !yamlValidation.value.ok) return 'ac-yaml-status--bad'
-  return configTextDirty.value ? 'ac-yaml-status--dirty' : 'ac-yaml-status--ok'
+/* ---------- YAML 快速配置（已拆至 api-config/apiConfigYaml.ts + useApiConfigYaml.ts） ---------- */
+const {
+  configTextOpen,
+  configTextDraft,
+  configTextError,
+  configTextLoading,
+  configTextSaving,
+  configTextDirty,
+  yamlStatusClass,
+  yamlStatusText,
+  canApplyConfigText,
+  configTextDrawerRef,
+  onYamlTab,
+  resetConfigText,
+  openConfigText,
+  applyConfigText,
+  closeConfigText,
+  copyConfigText,
+} = useApiConfigYaml({
+  cfg,
+  formApiUrl: () => form.apiUrl,
+  reliability,
+  saving,
+  connDirty,
+  loadReliability,
+  refreshProviders: () => providersRef.value?.refresh?.(true),
+  refreshInfra: () => infraRef.value?.load?.(),
 })
-const yamlStatusText = computed(() => {
-  if (configTextLoading.value) return '读取中…'
-  if (yamlValidation.value && !yamlValidation.value.ok) return yamlValidation.value.error
-  return configTextDirty.value ? '已修改 · 语法校验通过' : '语法校验通过 · 未修改'
-})
-const canApplyConfigText = computed(
-  () => !configTextLoading.value && !configTextSaving.value && configTextDirty.value && Boolean(yamlValidation.value?.ok),
-)
-
-function onYamlTab(e: KeyboardEvent): void {
-  const el = e.target as HTMLTextAreaElement | null
-  if (!el) return
-  const start = el.selectionStart
-  const end = el.selectionEnd
-  configTextDraft.value = `${configTextDraft.value.slice(0, start)}  ${configTextDraft.value.slice(end)}`
-  void nextTick(() => {
-    el.selectionStart = el.selectionEnd = start + 2
-  })
-}
-
-function resetConfigText(): void {
-  configTextDraft.value = configTextOriginal.value
-  configTextError.value = ''
-}
-
-function normalizeModelPayload(m: YamlModel, existing?: ProviderModelView): Record<string, unknown> {
-  const payload: Record<string, unknown> = {
-    id: String(m.id).trim(),
-    label: typeof m.label === 'string' && m.label.trim() ? m.label.trim() : String(m.id).trim(),
-    tier: m.tier === 'reasoning' ? 'reasoning' : 'chat',
-    supportsThinking: Boolean(m.supportsThinking),
-    vision: Boolean(m.vision),
-    reasoningEfforts: Array.isArray(m.reasoningEfforts) ? m.reasoningEfforts.map(String) : [],
-  }
-  for (const key of ['defaultThinkingMode', 'defaultReasoningEffort', 'defaultResponseFormat', 'maxOutputTokens', 'defaultMaxTokens', 'reasoningReserveTokens', 'maxParallelRequests'] as const) {
-    if (m[key] !== undefined) payload[key] = m[key]
-  }
-  if (m.pricing && typeof m.pricing === 'object') payload.pricing = m.pricing
-  if (typeof m.description === 'string') payload.description = m.description
-  else if (existing?.description) payload.description = existing.description
-  return payload
-}
-
-function normalizeInfraPatch(kind: 'embedding' | 'rerank' | 'decision', raw: Record<string, unknown>): Record<string, unknown> {
-  const patch: Record<string, unknown> = {}
-  if (kind === 'decision') {
-    if (typeof raw.provider === 'string') patch.provider = raw.provider
-    patch.connectionMode = 'own'
-    if (typeof raw.endpoint === 'string') patch.endpoint = raw.endpoint.trim()
-    if (typeof raw.model === 'string') {
-      const model = raw.model.trim()
-      patch.model = model
-      patch.models = model ? [model] : []
-    }
-    if (typeof raw.authStyle === 'string') patch.authStyle = raw.authStyle
-    if (typeof raw.timeoutMs === 'number') patch.timeoutMs = raw.timeoutMs
-  } else {
-    const mode = raw.mode === 'own' ? 'own' : 'inherit'
-    patch.connectionMode = mode
-    if (mode === 'own' && typeof raw.endpoint === 'string') patch.endpoint = raw.endpoint.trim()
-    if (typeof raw.model === 'string') patch.model = raw.model.trim()
-    if (Array.isArray(raw.models)) patch.models = raw.models.map((x) => String(x).trim()).filter(Boolean)
-    if (raw.labels && typeof raw.labels === 'object' && !Array.isArray(raw.labels)) patch.labels = raw.labels
-    if (typeof raw.timeoutMs === 'number') patch.timeoutMs = raw.timeoutMs
-    if (raw.batchSize !== undefined) patch.batchSize = raw.batchSize
-    if (raw.dimensions !== undefined) patch.dimensions = raw.dimensions
-  }
-  if (typeof raw.apiKey === 'string' && raw.apiKey.trim()) patch.apiKey = raw.apiKey.trim()
-  return patch
-}
-
-async function loadConfigTextSnapshot(): Promise<void> {
-  const [providersRes, infraRes] = await Promise.all([
-    adminModelProvidersApi.get(),
-    adminInfraModelsApi.get(),
-  ])
-  const platform = parseProviderRows(providersRes).find((p) => p.id === 'platform')
-  if (!platform) throw new Error('模型注册表缺少平台通道')
-  const infra = parseInfraView(infraRes)
-  const text = serializeConfigText(platform, infra)
-  configTextDraft.value = text
-  configTextOriginal.value = text
-  configTextSnapshot.value = {
-    text,
-    apiUrl: cfg.value?.apiUrl ?? form.apiUrl ?? '',
-    maxUpstreamAttempts: reliability.value?.maxUpstreamAttempts ?? null,
-    retryBaseDelayMs: reliability.value?.retryBaseDelayMs ?? null,
-    platformRpmLimit: reliability.value?.platformRpmLimit ?? null,
-    defaultModel: cfg.value?.defaultModel ?? '',
-    defaultEvaluationModel: cfg.value?.defaultEvaluationModel ?? '',
-    platformModels: [...(platform.models ?? [])],
-    infra,
-  }
-}
-
-async function openConfigText(): Promise<void> {
-  if (saving.value || configTextLoading.value) return
-  if (connDirty.value) {
-    toast.error('连接设置还有未保存的改动，先保存再用 YAML 配置')
-    return
-  }
-  configTextOpen.value = true
-  configTextError.value = ''
-  configTextDraft.value = CONFIG_TEXT_EMPTY
-  configTextOriginal.value = CONFIG_TEXT_EMPTY
-  configTextLoading.value = true
-  try {
-    await loadConfigTextSnapshot()
-  } catch (e) {
-    configTextError.value = `读取当前配置失败：${errMsg(e)}`
-  } finally {
-    configTextLoading.value = false
-  }
-}
-
-async function applyConfigText(): Promise<void> {
-  if (!canApplyConfigText.value || !configTextSnapshot.value) return
-  const check = validateYamlText(configTextDraft.value)
-  if (!check.ok) {
-    configTextError.value = check.error
-    return
-  }
-  const doc = check.doc
-  const snap = configTextSnapshot.value
-  configTextSaving.value = true
-  configTextError.value = ''
-  const applied: string[] = []
-  try {
-    // 1. 平台对话模型增删改（先写模型库，再设默认模型，避免默认模型指向尚未登记的新 ID）
-    if (Array.isArray(doc.models)) {
-      const prevById = new Map(snap.platformModels.map((m) => [m.id, m]))
-      const nextById = new Map(doc.models.map((m) => [String(m.id).trim(), m]))
-      const toAdd: Array<Record<string, unknown>> = []
-      const toUpdate: Array<{ id: string; payload: Record<string, unknown> }> = []
-      const toRemove: string[] = []
-      for (const [id, nextModel] of nextById.entries()) {
-        const prev = prevById.get(id)
-        if (!prev) {
-          toAdd.push(normalizeModelPayload(nextModel))
-        } else {
-          const prevCanon = JSON.stringify(yamlModelFromView(prev))
-          const nextCanon = JSON.stringify(nextModel)
-          if (prevCanon !== nextCanon) {
-            toUpdate.push({ id, payload: normalizeModelPayload(nextModel, prev) })
-          }
-        }
-      }
-      for (const id of prevById.keys()) {
-        if (!nextById.has(id)) toRemove.push(id)
-      }
-      if (toAdd.length) await adminModelProvidersApi.addModels('platform', toAdd)
-      for (const item of toUpdate) {
-        const rest = { ...item.payload }
-        delete rest.id
-        await adminModelProvidersApi.updateModel('platform', item.id, rest)
-      }
-      for (const id of toRemove) {
-        await adminModelProvidersApi.removeModel('platform', id)
-      }
-      const totalModelChanges = toAdd.length + toUpdate.length + toRemove.length
-      if (totalModelChanges > 0) applied.push(`对话模型 ${totalModelChanges} 项`)
-    }
-
-    // 2. 主通道连接（地址 / 可选密钥）与默认模型
-    const conn = doc.connection ?? {}
-    const nextUrl = typeof conn.baseUrl === 'string' ? conn.baseUrl.trim() : snap.apiUrl
-    const nextKey = typeof conn.apiKey === 'string' ? conn.apiKey.trim() : ''
-    const nextDefault = typeof doc.defaultModel === 'string' && doc.defaultModel.trim() ? doc.defaultModel.trim() : snap.defaultModel
-    const nextEval = typeof doc.defaultEvaluationModel === 'string' && doc.defaultEvaluationModel.trim()
-      ? doc.defaultEvaluationModel.trim()
-      : nextDefault
-    const connChanged = nextUrl !== snap.apiUrl || Boolean(nextKey)
-    const defaultChanged = nextDefault !== snap.defaultModel || nextEval !== snap.defaultEvaluationModel
-    if (connChanged) {
-      await liveSaveApiConfig({
-        apiUrl: nextUrl,
-        apiKey: nextKey,
-        defaultModel: nextDefault,
-        defaultEvaluationModel: nextEval,
-      } as Parameters<typeof liveSaveApiConfig>[0])
-      applied.push('主通道连接')
-    } else if (defaultChanged) {
-      await liveSetDefaultModel({ defaultModel: nextDefault })
-      applied.push('默认模型')
-    }
-
-    // 3. 调用策略（重试 / 间隔 / RPM）
-    const rel = reliability.value
-    const nextAttempts = typeof conn.maxUpstreamAttempts === 'number' ? conn.maxUpstreamAttempts : snap.maxUpstreamAttempts
-    const nextDelay = typeof conn.retryBaseDelayMs === 'number' ? conn.retryBaseDelayMs : snap.retryBaseDelayMs
-    const nextRpm = typeof conn.platformRpmLimit === 'number' ? conn.platformRpmLimit : snap.platformRpmLimit
-    if (
-      rel
-      && nextAttempts !== null
-      && nextDelay !== null
-      && nextRpm !== null
-      && (nextAttempts !== snap.maxUpstreamAttempts || nextDelay !== snap.retryBaseDelayMs || nextRpm !== snap.platformRpmLimit)
-    ) {
-      const nextRel = {
-        ...rel,
-        maxUpstreamAttempts: nextAttempts,
-        retryBaseDelayMs: nextDelay,
-        platformRpmLimit: nextRpm,
-      }
-      await adminPlatformSettingsApi.updateReliabilitySettings(nextRel)
-      applied.push('调用策略')
-    }
-
-    // 4. 基础设施模型（embedding / rerank / decision）
-    const infraPatch: Record<string, unknown> = {}
-    for (const kind of ['embedding', 'rerank', 'decision'] as const) {
-      const nextSec = doc[kind]
-      if (!nextSec) continue
-      const prevSec = kind === 'decision' ? yamlDecisionFromView(snap.infra.decision) : yamlInfraFromView(snap.infra[kind])
-      if (JSON.stringify(nextSec) !== JSON.stringify(prevSec)) {
-        infraPatch[kind] = normalizeInfraPatch(kind, nextSec)
-      }
-    }
-    if (Object.keys(infraPatch).length) {
-      await adminInfraModelsApi.update(infraPatch)
-      applied.push('向量/重排/决策配置')
-    }
-
-    await Promise.all([
-      loadLiveData(),
-      loadReliability(),
-      providersRef.value?.refresh?.(true),
-      infraRef.value?.load?.(),
-    ])
-    await loadConfigTextSnapshot()
-    toast.success(applied.length ? `YAML 配置已应用（${applied.join('、')}）` : '配置已是最新，无需更新')
-  } catch (e) {
-    configTextError.value = `应用失败：${errMsg(e)}`
-    toast.error(`YAML 应用失败：${errMsg(e)}`)
-  } finally {
-    configTextSaving.value = false
-  }
-}
-
-function closeConfigText(): void {
-  if (configTextSaving.value) return
-  configTextOpen.value = false
-  configTextError.value = ''
-}
-useEscape(() => configTextOpen.value, closeConfigText)
-/* 模态预览的焦点/滚动（2026-12-08）：本抽屉没有独立的遮罩层可挂 useMaskClose，
-   但既是模态就该有焦点陷阱与背景锁滚。面板节点由 AdminDetailDrawer 暴露，这里取它。 */
-const configTextDrawerRef = ref<{ panelEl?: HTMLElement | null } | null>(null)
-const configTextPanelEl = computed<HTMLElement | null>(() => configTextDrawerRef.value?.panelEl ?? null)
-useOverlay(configTextOpen, configTextPanelEl)
-
-async function copyConfigText(): Promise<void> {
-  if (!configTextDraft.value.trim()) return
-  const ok = await copyText(configTextDraft.value)
-  if (ok) toast.success('YAML 已复制')
-  else toast.error('复制失败，请手动选中文本复制')
-}
 
 /** 测试连接：只探活，不落盘、不改「上次获取模型」读数 */
 async function testConn(): Promise<void> {
@@ -1643,9 +1185,6 @@ async function resetConfig() {
   overflow-y: auto;
   overflow-x: hidden;
 }
-/* 置顶告警（接入域读取失败）横跨全部列，不占卡位把卡片挤换行 */
-.ac-conn-body > .mk-alert { grid-column: 1 / -1; }
-
 /* 知识检索与辅助模型：一张 mk-card，三列槽位在卡内由 InfraModelsPanel 用竖线分区 */
 .ac-infra__id {
   display: flex;
@@ -1763,8 +1302,7 @@ async function resetConfig() {
 .ac-conn-dlg__head { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .ac-conn-dlg__body { display: grid; gap: var(--wf-space-3); }
 
-/* 右侧抽屉（2026-12-03）：连接与 YAML 共用 AdminDetailDrawer 的头部/底栏，
-   页面只补内容节奏。 */
+/* YAML 快速配置抽屉（AdminDetailDrawer）内部节奏；连接弹窗使用 .mk-modal / .ac-conn-dlg。 */
 .ac-drawer-eyebrow {
   font-size: var(--mk-fs-micro);
   font-weight: 600;

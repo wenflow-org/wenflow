@@ -75,49 +75,24 @@ import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { enqueueProfileConceptConsolidateJob } from '../jobs/followup-tasks';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
-import { normalizeConceptKey } from '../memory/memory-trace.service';
 import { conceptRegistryService } from './concept-registry.service';
 import {
-  ALIAS_RECORD_EVIDENCE_KEY,
-  ALIAS_RECORD_EVIDENCE_TYPE,
-  buildAliasMergeId,
-  buildMergeId,
   casWriteProjectionWithDelegate,
-  CONSOLIDATION_AUDIT_KEY_PREFIX,
-  CONSOLIDATION_AUDIT_PROJECTION_SCOPE,
   consolidationAuditKey,
-  KEY_DROP_EVIDENCE_TYPE,
-  KEY_MERGE_EVIDENCE_TYPE,
-  MAX_ALIAS_ROLLBACK_ROWS,
   MAX_AUDIT_PROPOSALS,
   MAX_CANDIDATES,
-  MERGE_RECORD_EVIDENCE_KEY,
-  MERGE_RECORD_EVIDENCE_TYPE,
-  parseMergeRecord,
   THROTTLE_HOURS,
   type AppliedConceptAliasMerge,
   type AppliedConceptMerge,
-  type AppliedKeyDrop,
   type BeliefProjectionCasWriteArgs,
   type ConceptCandidate,
   type ConceptConsolidationAudit,
-  type ConceptMergeProposal,
-  type RejectedConsolidationItem,
 } from './concept-consolidator.types';
 import {
-  buildKeyMergeFields,
   candidateFingerprint,
-  classifyProposals,
   conceptFormKey,
   findSameFormGroups,
-  maxDateOf,
-  mergeBeliefEntries,
-  minDateOf,
-  pickDeterministicWinner,
-  planMerge,
   validateConsolidation,
-  type ProposalTrack,
-  type TraceRow,
 } from './concept-consolidator.rules';
 
 export * from './concept-consolidator.types';
@@ -236,6 +211,8 @@ export interface ConceptConsolidatorDeps {
   resolveConcept: (userId: string, text: string, opts?: { createIfMissing?: boolean }) => Promise<{ conceptId: string } | null>;
   /** alias 策略：登记别名（非破坏） */
   registerAlias: (args: { userId: string; conceptId: string; aliasRaw: string; source: string }) => Promise<{ conceptId: string; registered: boolean }>;
+  /** alias 策略：撤销别名（回滚/失败补偿；缺省走 conceptRegistryService.removeAliases） */
+  removeAliases?: (userId: string, aliasRaws: string[]) => Promise<unknown>;
   /** alias 策略：批量改指 conceptId（回填/回滚） */
   updateTraceMany: (args: Record<string, unknown>) => Promise<unknown>;
   findMisconceptionRows: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
@@ -276,6 +253,7 @@ export const defaultDeps: ConceptConsolidatorDeps = {
   registerAlias: (args) => conceptRegistryService.registerAlias({
     userId: args.userId, conceptId: args.conceptId, aliasRaw: args.aliasRaw, source: 'consolidator',
   }),
+  removeAliases: (userId, aliasRaws) => conceptRegistryService.removeAliases(userId, aliasRaws),
   updateTraceMany: (args) => prisma.memory_traces.updateMany(args as Prisma.memory_tracesUpdateManyArgs),
   findMisconceptionRows: (args) => prisma.misconception_ledger.findMany(args as Prisma.misconception_ledgerFindManyArgs),
   updateMisconceptionMany: (args) => prisma.misconception_ledger.updateMany(args as Prisma.misconception_ledgerUpdateManyArgs),
@@ -537,7 +515,7 @@ class ConceptConsolidatorService {
         autoApplicable: validated.proposals.filter((item) => item.autoApplicable).length,
         applied: applied.length + appliedAlias.length,
         deleted: applied.reduce((sum, item) => sum + item.deletedRows.length, 0),
-        aliasesRegistered: appliedAlias.reduce((sum, item) => sum + item.aliases.length, 0),
+        aliasesRegistered: appliedAlias.reduce((sum, item) => sum + (item.registeredAliases?.length ?? item.aliases.length), 0),
         rowsRepointed: appliedAlias.reduce((sum, item) => sum + item.touchedRows.length, 0),
         dropped: previous?.stats?.dropped ?? 0,
         rejected: rejected.length,
@@ -604,18 +582,23 @@ class ConceptConsolidatorService {
     const applied: AppliedConceptMerge[] = strategy === 'merge'
       ? await this.executeMerges(userId, executable, { includeNeedsReview: options.includeNeedsReview === true })
       : [];
+    // 只移除本次**实际执行成功**的 canonical；失败项保留在待办里，允许修正后重试。
+    const appliedCanonicals = new Set([...applied, ...appliedAlias].map((item) => item.canonical));
+    for (const proposal of executable) {
+      if (!appliedCanonicals.has(proposal.canonical)) skipped.push(proposal.canonical);
+    }
     const next: ConceptConsolidationAudit = {
       ...audit,
       mode: 'apply',
       generatedAt: new Date().toISOString(),
       appliedMerges: [...applied, ...audit.appliedMerges].slice(0, 100),
       appliedAliasMerges: [...appliedAlias, ...(audit.appliedAliasMerges ?? [])].slice(0, 100),
-      proposals: audit.proposals.filter((proposal) => !executable.some((item) => item.canonical === proposal.canonical)),
+      proposals: audit.proposals.filter((proposal) => !appliedCanonicals.has(proposal.canonical)),
       stats: {
         ...audit.stats,
         applied: audit.stats.applied + applied.length + appliedAlias.length,
         deleted: audit.stats.deleted + applied.reduce((sum, item) => sum + item.deletedRows.length, 0),
-        aliasesRegistered: (audit.stats.aliasesRegistered ?? 0) + appliedAlias.reduce((sum, item) => sum + item.aliases.length, 0),
+        aliasesRegistered: (audit.stats.aliasesRegistered ?? 0) + appliedAlias.reduce((sum, item) => sum + (item.registeredAliases?.length ?? item.aliases.length), 0),
         rowsRepointed: (audit.stats.rowsRepointed ?? 0) + appliedAlias.reduce((sum, item) => sum + item.touchedRows.length, 0),
       },
     };

@@ -1,16 +1,5 @@
-import prisma from '../../config/database'
-import { logger } from '../../utils/logger'
-import { withTransaction } from '../../utils/with-transaction'
-import { runWithContext } from '../../gateway/api-gateway/context'
-import { asErrorLike } from './vlab-types'
-import simulationCoordinator from './coordinators/simulation.coordinator'
-import blackboxVirtualLearnerRunner from './blackbox-runner'
 import { safeJsonParse } from '../../utils/safe-json'
-import { resolveSessionBudget, computeLearnProgressSignature } from './session-budget'
-import { getRuntimeVirtualLabSettings, DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT } from './services/virtual-lab-settings.service'
-import { resolveSessionSimulatedNow } from './services/simulation-clock-resolver'
-import { runWithSimulatedClock } from './services/simulation-clock-context'
-import type { VirtualSessionWithProfile } from './vlab-types'
+import { DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT } from './services/virtual-lab-settings.service'
 
 export const AUTOPILOT_GOAL_MAX_ROUNDS = 20
 /** Goal 阶段反复不收敛的自动重试上限 */
@@ -61,7 +50,7 @@ export type AutopilotState = {
   mode?: AutopilotMode
   /** 本次运行目标：stage（阶段级） / final（全局级） */
   target?: AutopilotTarget
-  /** 每课回合上限（自动推进单课预算；前端驾驶舱「回合上限」透传，默认 50） */
+  /** 每课回合上限（仅显式启动参数写入；缺省由 resolveSessionBudget 的 turnChunkPerLesson 解析） */
   maxTurns?: number
   /** 排队位次（仅 status='queued' 时有意义，1 为队首） */
   queuePosition?: number | null
@@ -107,7 +96,7 @@ export class AutopilotTerminalError extends Error {
   }
 }
 
-/** 自动驾驶并发上限已满：拒绝新启动（前端展示「并发已满，请先暂停/等待」） */
+/** 历史遗留的并发满拒绝错误：现行实现不再抛出（启动请求会进入 FIFO 队列，见 autopilot.service）；保留定义仅作兼容/审计痕迹 */
 export class AutopilotQueueFullError extends Error {
   readonly code = 'AUTOPILOT_QUEUE_FULL'
   readonly statusCode = 409
@@ -176,4 +165,3 @@ export type StageResults = {
   teaching?: Record<string, unknown>
   [key: string]: unknown
 }
-

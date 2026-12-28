@@ -53,8 +53,8 @@ export type VisibilityPreset = (typeof VISIBILITY_PRESETS)[number];
  * 产出仅经人工/外部入口可达，不会被仿真核等自动链调用。
  *   - manual：人工入口（如 assisted 座舱按钮）
  *   - external：独立面 / 外部端点入口（如 session-audits API）
- * 消费方：audit-topology --mode=field-hit（死边候选）与 audit-topology --mode=handoff（声明边零命中）——非 auto
- * 的声明边不计入死边口径；入口细节仍写在 routing.notes 与 skills.yaml。
+ * 消费方：services/field-routing/routing-reachability（纯函数）与 scripts/check-routing-reachability
+ * （静态门禁）；入口细节仍写在 routing.notes 与 skills.yaml。
  */
 export const ROUTING_REACHABILITY = ['manual', 'external'] as const;
 export type RoutingReachability = (typeof ROUTING_REACHABILITY)[number];

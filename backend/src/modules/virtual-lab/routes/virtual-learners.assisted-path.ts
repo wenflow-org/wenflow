@@ -70,7 +70,7 @@ router.post('/sessions/:sessionId/replan-path', async (req: Request, res) => {
 
 /**
  * 查询路径生成状态（前端轮询用）
- * GET /api/admin/virtual-sessions/:sessionId/path-status
+ * GET /api/admin/virtual-learners/:sessionId/path-status
  */
 router.get('/sessions/:sessionId/path-status', async (req: Request, res, next) => {
   try {

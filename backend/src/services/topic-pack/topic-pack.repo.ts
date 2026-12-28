@@ -139,3 +139,22 @@ export async function countMaterialsByPackIds(packIds: string[]): Promise<Map<st
   }
   return map;
 }
+
+/** 按 materialId 反查所属专题包 ID（跨目录授权读取用）。 */
+export async function findPackIdsByMaterialId(materialId: string): Promise<string[]> {
+  const rows = await prisma.topic_pack_materials.findMany({
+    where: { materialId },
+    select: { packId: true },
+    take: 5,
+  });
+  return rows.map((row) => row.packId);
+}
+
+/** 判断学习者是否已有绑定到某专题包的目标对话。 */
+export async function hasUserGoalConversationForPack(userId: string, packId: string): Promise<boolean> {
+  const row = await prisma.goal_conversations.findFirst({
+    where: { userId, topicPackId: packId },
+    select: { id: true },
+  });
+  return Boolean(row);
+}

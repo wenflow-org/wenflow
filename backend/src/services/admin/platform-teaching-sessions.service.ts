@@ -134,7 +134,10 @@ export async function listTeachingSessionsDebug(params: {
         ],
       }
     : {};
-  const userWhere = includeTest
+  // 按 userId 直查且未显式指定 scope：学习者详情深链的逃生口（虚拟/测试账号默认不在 real 视角），
+  // 不叠加页面三档口径；页面列表始终带 scope，不受影响。
+  const explicitUserEscape = !!userId && params.scope === undefined;
+  const userWhere = includeTest || explicitUserEscape
     ? undefined
     : params.scope
       ? await buildScopeUserWhere(params.scope)

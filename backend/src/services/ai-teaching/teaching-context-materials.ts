@@ -2,11 +2,20 @@
  * 教学上下文 · 策略指引 / 学校锚 / 资料投影与原文窗口（2026-10-24 架构优化批 1 迁出，逐字未改）。
  */
 import { getSceneFramingNormalizedInput, resolveNormalizedInputSnapshot, resolvePersistedNormalizedInput } from '../learning/learning.helpers';
-import { extractPromptMaterials, TEACHING_MATERIAL_LIMITS, type PromptMaterial } from '../materials/material-prompt-projection';
+import {
+  buildLightweightExtraTeachingMaterial,
+  extractPathExtraMaterialIds,
+  extractPromptMaterials,
+  extractTopicPackId,
+  resolvePromptMaterialPacks,
+  TEACHING_MATERIAL_LIMITS,
+  topicMaterialOwnerKey,
+  type PromptMaterial,
+} from '../materials/material-prompt-projection';
 import { extractSectionWindow, type ActiveTaskMaterialExcerpt } from '../materials/material-sections';
-import { isMaterialSemanticEnabled, recallMaterialChunks } from '../materials/material-semantic.service';
+import { isMaterialSemanticEnabled, readVectorIndex, recallMaterialChunks } from '../materials/material-semantic.service';
 import { findWebRecordBySourceUrl } from '../materials/material-web-ingest.service';
-import { readMaterial } from '../materials/material-store';
+import { listMaterials, readMaterial } from '../materials/material-store';
 import { teachingStrategyConfig } from '../../config/pedagogy.config';
 import { logger } from '../../utils/logger';
 import { parsePathPromptTemplate } from './teaching-context-knowledge';
@@ -147,7 +156,35 @@ export function resolvePathTopologyForTeaching(
  * 数据位置：`sceneFraming.normalizedInput.resources.materials`（优先），回退持久化快照。
  * 无资料 → null（提示词里不出现该键，课堂行为与原先完全一致）。
  */
-export function resolvePathMaterialsForTeaching(aiPromptTemplate: string | null | undefined): PromptMaterial[] | null {
+export interface TeachingTopicScope {
+  title: string;
+  audience: string | null;
+  exclude: string[];
+}
+
+/** 从路径模板解析专题包边界声明（供课堂遵守 exclude 硬边界；无专题包返回 null）。 */
+export function resolveTopicScopeForTeaching(aiPromptTemplate: string | null | undefined): TeachingTopicScope | null {
+  const parsed = parsePathPromptTemplate(aiPromptTemplate || null);
+  if (!parsed) return null;
+  const candidate = getSceneFramingNormalizedInput(parsed.sceneFraming)
+    || resolveNormalizedInputSnapshot(parsed)
+    || resolvePersistedNormalizedInput(parsed);
+  const rawScope = (candidate as { topicScope?: unknown } | null | undefined)?.topicScope;
+  if (!rawScope || typeof rawScope !== 'object') return null;
+  const record = rawScope as Record<string, unknown>;
+  const title = typeof record.title === 'string' && record.title.trim() ? record.title.trim() : '';
+  const audience = typeof record.audience === 'string' && record.audience.trim() ? record.audience.trim() : null;
+  const exclude = Array.isArray(record.exclude)
+    ? record.exclude.map((item) => String(item ?? '').trim()).filter(Boolean).slice(0, 20)
+    : [];
+  if (!title && exclude.length === 0) return null;
+  return { title, audience, exclude };
+}
+
+export function resolvePathMaterialsForTeaching(
+  aiPromptTemplate: string | null | undefined,
+  userId?: string | null
+): PromptMaterial[] | null {
   const parsed = parsePathPromptTemplate(aiPromptTemplate || null);
   if (!parsed) return null;
   // 持久化形态有三种（历史演进）：sceneFraming.normalizedInput / 顶层 normalizedInput /
@@ -159,11 +196,40 @@ export function resolvePathMaterialsForTeaching(aiPromptTemplate: string | null 
     snapshot,
     snapshot?.normalizedInput,
   ];
+  let baseMaterials: PromptMaterial[] | null = null;
   for (const candidate of candidates) {
     const materials = extractPromptMaterials({ normalizedInput: candidate }, TEACHING_MATERIAL_LIMITS);
-    if (materials) return materials;
+    if (materials) {
+      baseMaterials = materials;
+      break;
+    }
   }
-  return null;
+
+  // 2026-12-27：并入路径中途追加的 C 端个人额外资料（保底置顶，确保课堂能直接结合学习者个人资料讲解）
+  const extraIds = extractPathExtraMaterialIds(parsed);
+  const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+  if (!cleanUserId || extraIds.length === 0) return baseMaterials;
+
+  const existingIds = new Set(
+    (baseMaterials || [])
+      .map((item) => (typeof item.materialId === 'string' ? item.materialId.trim() : ''))
+      .filter(Boolean)
+  );
+  const appended: PromptMaterial[] = [];
+  for (const id of extraIds) {
+    if (existingIds.has(id)) continue;
+    const loaded = readMaterial(cleanUserId, id);
+    if (!loaded || loaded.record.origin === 'web' || loaded.record.archivedAt) continue;
+    const projected = buildLightweightExtraTeachingMaterial(loaded.record, loaded.markdown, TEACHING_MATERIAL_LIMITS);
+    if (projected) {
+      appended.push(projected);
+      existingIds.add(id);
+    }
+    if (appended.length >= 2) break;
+  }
+  if (appended.length === 0) return baseMaterials;
+  const maxTotal = extractTopicPackId(parsed) ? 12 : Math.max(TEACHING_MATERIAL_LIMITS.maxMaterials, appended.length + 1);
+  return [...appended, ...(baseMaterials || [])].slice(0, maxTotal);
 }
 
 /**
@@ -234,6 +300,36 @@ export function buildPlannedMisconceptionRows(
   }));
 }
 
+const SEMANTIC_EXCERPT_MIN_RERANK = 0.25;
+const SEMANTIC_EXCERPT_MIN_COSINE = 0.35;
+
+function readMaterialAcrossOwners(userId: string, topicOwner: string | null, materialId: string) {
+  return readMaterial(userId, materialId) ?? (topicOwner ? readMaterial(topicOwner, materialId) : null);
+}
+
+function resolvePathBoundMaterials(parsed: Record<string, unknown> | null): {
+  explicitEmpty: boolean;
+  materialIds: string[];
+} {
+  if (!parsed) return { explicitEmpty: false, materialIds: [] };
+  const extraIds = extractPathExtraMaterialIds(parsed);
+  const candidate = (parsed.sceneFraming as { normalizedInput?: unknown } | undefined)?.normalizedInput
+    ?? parsed.normalizedInput
+    ?? null;
+  const resources = (candidate as { resources?: { materials?: unknown } } | null | undefined)?.resources;
+  if (resources && Array.isArray(resources.materials)) {
+    const ids = resolvePromptMaterialPacks(candidate)
+      .map((item) => {
+        const id = (item as { pack?: { materialId?: unknown } } | null | undefined)?.pack?.materialId;
+        return typeof id === 'string' && id.trim() ? id.trim() : '';
+      })
+      .filter(Boolean);
+    const merged = [...new Set([...extraIds, ...ids])];
+    return { explicitEmpty: resources.materials.length === 0 && extraIds.length === 0, materialIds: merged };
+  }
+  return { explicitEmpty: false, materialIds: extraIds };
+}
+
 export async function resolveActiveTaskMaterialExcerpts(params: {
   aiPromptTemplate: string | null | undefined;
   taskId: string;
@@ -247,6 +343,8 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
   const maxCharsPerExcerpt = params.maxCharsPerExcerpt ?? 4000;
   try {
     const parsed = parsePathPromptTemplate(params.aiPromptTemplate || null);
+    const topicPackId = extractTopicPackId(parsed);
+    const topicOwner = topicPackId ? topicMaterialOwnerKey(topicPackId) : null;
     const byTask = parsed?.materialRefs && typeof parsed.materialRefs === 'object'
       ? (parsed.materialRefs as Record<string, unknown>).byTask
       : null;
@@ -255,10 +353,15 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
       : [];
     const refs: unknown[] = Array.isArray(refsValue) ? refsValue : [];
 
-    // 无任何结构化引用：交给语义召回兜底（仅当启用 + 有查询词），否则维持旧行为返回 null
+    // 无任何结构化引用：交给语义召回兜底（2026-12-26：显式零资料路径不再全库串味；
+    // 路径已绑定资料时仅在路径资料集内召回，且一律过相关性最低阈值）。
     if (!Array.isArray(refs) || refs.length === 0) {
+      const bound = resolvePathBoundMaterials(parsed as Record<string, unknown> | null);
+      if (bound.explicitEmpty) return null;
       return await resolveSemanticExcerpts({
         userId: params.userId,
+        topicOwner,
+        allowedMaterialIds: bound.materialIds.length > 0 ? bound.materialIds : undefined,
         query: params.query,
         maxExcerpts,
         maxCharsPerExcerpt,
@@ -283,7 +386,7 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
       }
       if (!materialId || seenMaterials.has(materialId)) continue;
       seenMaterials.add(materialId);
-      const found = readMaterial(params.userId, materialId);
+      const found = readMaterialAcrossOwners(params.userId, topicOwner, materialId);
       if (!found) continue;
       let window = extractSectionWindow(
         found.markdown,
@@ -295,7 +398,7 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
       if (window.anchor === 'none' && params.query && isMaterialSemanticEnabled()) {
         try {
           const semantic = await recallMaterialChunks({
-            userId: params.userId,
+            userId: found.record.userId || params.userId,
             query: params.query,
             materialIds: [materialId],
             topK: 1,
@@ -348,25 +451,44 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
  */
 async function resolveSemanticExcerpts(params: {
   userId: string;
+  topicOwner?: string | null;
+  allowedMaterialIds?: string[];
   query?: string | null;
   maxExcerpts: number;
   maxCharsPerExcerpt: number;
 }): Promise<ActiveTaskMaterialExcerpt[] | null> {
   const query = String(params.query || '').trim();
   if (!query || !isMaterialSemanticEnabled()) return null;
-  const hits = await recallMaterialChunks({
-    userId: params.userId,
+  const topK = params.maxExcerpts * 2;
+  const owners = params.topicOwner && params.topicOwner !== params.userId
+    ? [params.userId, params.topicOwner]
+    : [params.userId];
+  const hitBatches = await Promise.all(owners.map((owner) => recallMaterialChunks({
+    userId: owner,
     query,
-    topK: params.maxExcerpts * 2,
+    ...(params.allowedMaterialIds?.length ? { materialIds: params.allowedMaterialIds } : {}),
+    topK,
     // 跨资料候选池较大（≤8 份资料 × 若干块），精排在此有实质增益：
     // 真机抽样 40 份长文档自检，余弦 top3 命中 108/111 → rerank top3 命中 111/111（2026-10-16）
     rerank: true,
+  })));
+  const rawHits = hitBatches.flat().sort((left, right) => {
+    const lr = typeof left.rerankScore === 'number' ? left.rerankScore : left.score;
+    const rr = typeof right.rerankScore === 'number' ? right.rerankScore : right.score;
+    return rr - lr;
   });
+  const hits = rawHits.filter((hit) => (
+    typeof hit.rerankScore === 'number'
+      ? hit.rerankScore >= SEMANTIC_EXCERPT_MIN_RERANK
+      : hit.score >= SEMANTIC_EXCERPT_MIN_COSINE
+  ));
   // 可观测性（2026-10-21 research 分支补分数/章节）：只记 hits 条数无法校准语义兜底
-  // 的 0.01 工作点，因此把候选块的余弦分/重排分/章节标题一起留痕。
+  // 的工作点，因此把候选块的余弦分/重排分/章节标题一起留痕。
   logger.info('[teaching-context] 跨资料语义兜底', {
     userId: params.userId,
+    rawHits: rawHits.length,
     hits: hits.length,
+    scoped: Boolean(params.allowedMaterialIds?.length),
     candidates: hits.map((hit) => ({
       materialId: hit.materialId,
       chunkId: hit.chunkId,
@@ -483,4 +605,98 @@ export function resolveKcCriteriaForTeaching(
     .filter((item: { text: string }) => item.text)
     .slice(0, 8);
   return criteria.length ? criteria : null;
+}
+
+const TOPIC_TURN_RAG_QUESTION_CUE_RE = /[?？]|怎么|如何|为什么|什么|区别|规则|流程|标准|sop|sla|工单|排查|处理|案例|模板|文档|资料|依据|政策|条件|上限|限制|升级|权限|报错|故障|对比|步骤|指标|话术|清单/i;
+const TOPIC_TURN_RAG_MIN_RERANK = 0.30;
+const TOPIC_TURN_RAG_MIN_COSINE = 0.45;
+
+/** 判断学习者本轮消息是否值得触发一次专题包跨资料按需检索（简单应答直接短路，零网络开销）。 */
+export function shouldTriggerTopicPackTurnRag(message: string): boolean {
+  const trimmed = String(message || '').trim();
+  if (!trimmed) return false;
+  const meaningful = trimmed.replace(/[^\p{L}\p{N}]/gu, '');
+  if (meaningful.length < 8) return false;
+  return TOPIC_TURN_RAG_QUESTION_CUE_RE.test(trimmed);
+}
+
+/**
+ * 课内专题包按需跨资料检索（2026-12-26 Topic Pack v2）：
+ * 仅在专题路径 + 语义召回开启 + 学生提出实质追问 + 专题包已有离线缓存向量索引时触发；
+ * 只检索已有缓存向量的资料（不在课堂关键路径上现算 embedding），排除本课已注入的原文窗口，
+ * 命中后以动态 `supplementaryMaterial` 形式附着在回合尾部（不击穿 KV 前缀缓存）。
+ * 非专题路径直接返回 null，零开销。
+ */
+export async function recallTopicPackExcerptsForTurn(params: {
+  topicPackId: string | null | undefined;
+  query: string;
+  excludeMaterialIds?: string[];
+  maxExcerpts?: number;
+  maxChars?: number;
+}): Promise<{ topic: string; source: string; excerpt: string; materialIds: string[] } | null> {
+  const topicPackId = typeof params.topicPackId === 'string' ? params.topicPackId.trim() : '';
+  if (!topicPackId || !isMaterialSemanticEnabled()) return null;
+  if (!shouldTriggerTopicPackTurnRag(params.query)) return null;
+
+  try {
+    const owner = topicMaterialOwnerKey(topicPackId);
+    const excluded = new Set((params.excludeMaterialIds || []).filter(Boolean));
+    const records = listMaterials(owner).filter((record) => {
+      if (record.origin === 'web' || excluded.has(record.id)) return false;
+      const vec = readVectorIndex(owner, record.id);
+      return Boolean(vec && Array.isArray(vec.chunks) && vec.chunks.length > 0);
+    });
+    if (records.length === 0) return null;
+
+    const maxExcerpts = params.maxExcerpts ?? 2;
+    const maxChars = params.maxChars ?? 1200;
+    const hits = await recallMaterialChunks({
+      userId: owner,
+      query: params.query.trim().slice(0, 400),
+      materialIds: records.map((r) => r.id),
+      records,
+      topK: maxExcerpts * 2,
+      rerank: true,
+    });
+    const qualified = hits.filter((hit) => (
+      typeof hit.rerankScore === 'number'
+        ? hit.rerankScore >= TOPIC_TURN_RAG_MIN_RERANK
+        : hit.score >= TOPIC_TURN_RAG_MIN_COSINE
+    ));
+    if (qualified.length === 0) return null;
+
+    const selected: typeof qualified = [];
+    const seenMaterials = new Set<string>();
+    for (const hit of qualified) {
+      if (selected.length >= maxExcerpts) break;
+      if (seenMaterials.has(hit.materialId)) continue;
+      seenMaterials.add(hit.materialId);
+      selected.push(hit);
+    }
+    if (selected.length === 0) return null;
+
+    const perBlockMax = Math.max(240, Math.floor(maxChars / selected.length) - 40);
+    const blocks = selected.map((hit) => {
+      const header = hit.title ? `《${hit.materialName}》· ${hit.title}` : `《${hit.materialName}》`;
+      return `${header}\n${String(hit.text || '').trim().slice(0, perBlockMax)}`;
+    });
+    const excerpt = blocks.join('\n\n').slice(0, maxChars);
+    logger.info('[teaching-context] 课内专题包跨资料按需检索命中', {
+      topicPackId,
+      hits: selected.length,
+      materials: selected.map((h) => h.materialId),
+    });
+    return {
+      topic: '专题包跨资料补充检索',
+      source: selected.map((h) => h.materialName).join('、'),
+      excerpt,
+      materialIds: selected.map((h) => h.materialId),
+    };
+  } catch (error) {
+    logger.warn('[teaching-context] 课内专题包跨资料按需检索失败（fail-open）', {
+      topicPackId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
 }

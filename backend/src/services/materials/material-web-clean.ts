@@ -18,7 +18,7 @@
  */
 
 /** 网页抓取器给正文打的标记：`Body (Chinese)` / `正文（中文）` */
-const BODY_MARKER = /\b(?:body|正文)\s*(?:\(\s*chinese\s*\)|（\s*中文\s*）)/i;
+const BODY_MARKER = /(?:\bbody\b|正文)\s*(?:\(\s*chinese\s*\)|（\s*中文\s*）)/i;
 /** 抓取元数据的键名行（`Issued:` / `Issuer:` / `Major Law` / `Institutions of…` …） */
 const CRAWL_KEY =
   /^\s*(?:institutions?|major\s+law|additional\s+laws?|issued|issuer|source|url|retrieved|publisher|jurisdiction|language|title|body|date|status|citation|document|about)\b/i;
@@ -45,12 +45,33 @@ export interface WebTextSanitization {
  * 只处理「看起来确实是抓取页」的文本（有 Body 标记或开头有无中文元数据块）；
  * 正常中文正文原样返回，避免误伤。
  */
+/** 控制字符（PDF 文本层抓取常夹带 0x00-0x1F，会打断逐字引用匹配） */
+function stripControlChars(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if ((code <= 0x08) || code === 0x0b || code === 0x0c || (code >= 0x0e && code <= 0x1f) || code === 0x7f) {
+      continue;
+    }
+    out += text[i];
+  }
+  return out;
+}
+/** 目录行（含全角空格 \u3000 隔开页码，如 `（一）身心状况   4`） */
+const WEB_TOC_LINE_RE = /^.{1,40}(?:\.{3,}|…{2,}|·{3,}|[\u3000 ]{3,})\d{1,4}\s*$/;
+
 export function sanitizeWebMaterialText(raw: string): WebTextSanitization {
-  const source = String(raw || '').replace(/\r\n?/g, '\n');
+  const source = stripControlChars(String(raw || '').replace(/\r\n?/g, '\n'));
   if (!source.trim()) return { text: '', strippedHeaderLines: 0, clauseBreaks: 0 };
 
   const { body, strippedHeaderLines } = stripHeader(source);
-  const { text, clauseBreaks } = breakClauses(body);
+  // 剥离整页目录行（含全角空格连页码）与多余全角空格，防止目录挤占首个引文要点
+  const withoutToc = body
+    .split('\n')
+    .filter((line) => !WEB_TOC_LINE_RE.test(line.trim()))
+    .map((line) => line.replace(/[\u3000]{2,}/g, ' '))
+    .join('\n');
+  const { text, clauseBreaks } = breakClauses(withoutToc);
   return { text, strippedHeaderLines, clauseBreaks };
 }
 

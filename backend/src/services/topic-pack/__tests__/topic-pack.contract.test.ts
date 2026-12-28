@@ -110,7 +110,7 @@ describe('topic-pack 契约', () => {
     });
   });
 
-  it('份数上限与路径投影档位一致（12）', () => {
-    expect(TOPIC_PACK_MATERIAL_LIMIT).toBe(12);
+  it('单包资料池上限支持大型专题知识库（100 份，与在线 12 份投影窗口解耦）', () => {
+    expect(TOPIC_PACK_MATERIAL_LIMIT).toBe(100);
   });
 });

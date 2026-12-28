@@ -1,4 +1,3 @@
-import prisma from '../../../config/database';
 import { withTransaction } from '../../../utils/with-transaction';
 import { logger } from '../../../utils/logger';
 import { executeSkill } from '../../../skills';
@@ -8,15 +7,14 @@ import { assertGenerationRunFence, assertStageTasksPresent } from '../path-gener
 import { clampStageTasksToHints, withPlanningHintsForPrompt } from '../path-planning-hints';
 import { buildPreviousStageOutcome, listAcceptedCandidatesForReplan } from '../generation/progressive-design';
 import type { CandidateKcMappingInput } from '../../learner/emergent-kc-promotion';
-import { extractPromptMaterials, STAGE_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
+import {
+  extractPathExtraMaterialIds,
+  resolveStageMaterialsForMilestone,
+} from '../../materials/stage-materials-resolver';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import {
   assertPathMutationSafe,
-  buildPathReplanSnapshot,
   claimPathReplanSnapshot,
-  createPathVersioningUnsupportedError,
-  isPathMutationConflictError,
-  PathMutationConflictError,
   type PathReplanSnapshot,
 } from '../path-mutation-safety';
 import {
@@ -31,17 +29,11 @@ import {
 import {
   appendReplanSnapshot,
   buildReplanContentSnapshot,
-  buildRollbackPlan,
-  latestReplanSnapshot,
-  readReplanSnapshots,
 } from './path-replan-snapshot';
 import { appendReplanAfterSnapshot } from './path-replan-history';
 import type { PathReplanRequest } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
-import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
-import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
-import { learnerProjectionService } from '../../learner/LearnerProjectionService';
 import {
   buildReplanKcAnnotationPatch,
   materializeReplanConceptGraph,
@@ -50,15 +42,8 @@ import {
   resetReplanSyncCollectors,
   resolveReplanCanonicalConceptId,
 } from './path-replan.kc-sync';
-import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
 import {
-  createAndClaimGenerationRun,
-  failGenerationRun,
-  heartbeatGenerationRun,
-  restorePathAfterMutationConflict,
   restorePathStatusAfterRunSettled,
-  startGenerationHeartbeat,
-  updatePathGenerationStatus,
 } from '../generation/run-lifecycle';
 
 
@@ -281,15 +266,7 @@ export async function redesignMilestoneTasks(
     .filter((task) => resolveTaskAdjustability(task, adjustabilityByTask) === 'core')
     .slice(0, 6)
     .map((task) => ({ id: task.id, title: task.title, taskType: task.taskType || null }));
-  // 资料投影（2026-10-17）：重排此前完全不传 materials —— path-task-design 的
-  // 「任务必须长在资料上」规则拿不到输入，重排出来的任务全部丢失 materialRefs。
-  // 与生成链同口径：按阶段位次切章节窗口，末阶段才能引用到资料后部。
-  const stageMaterials = extractPromptMaterials(normalizedInput, STAGE_MATERIAL_LIMITS, {
-    stageNumber: milestone.stageNumber,
-    stageCount: (path.milestones || []).length || 1,
-  });
-
-  // 重排与渐进生成同口径：把上一阶段的真实学习结果交给任务设计器。
+  // 重排与渐进生成同口径：先提炼上一阶段的真实学习结果，同时驱动三轨资料融合（方向包补缺路 RAG）与任务设计器。
   // 2026-12-10 实测：重排只传 repairHints（比例 + 保留清单）时，提示词里
   // 「学习信号驱动」的整块规则（strugglingConcepts 安排补强任务、accelerate 压缩）
   // 因 previousStageOutcome 为空而永不注入；slow_down 被模型当成等量重排，
@@ -297,6 +274,18 @@ export async function redesignMilestoneTasks(
   const previousStageOutcome = milestone.stageNumber > 1
     ? await buildPreviousStageOutcome(path.id, path.userId, milestone.stageNumber - 1)
     : null;
+
+  // 资料投影（2026-12-27 三轨融合）：保底 C 端个人额外资料（含中途新挂）+ 方向包主/补缺双路 RAG + 自适应切片。
+  const stageMaterials = await resolveStageMaterialsForMilestone({
+    normalizedInput,
+    milestone,
+    stageCount: (path.milestones || []).length || 1,
+    userId: path.userId,
+    pathExtraMaterialIds: extractPathExtraMaterialIds(parsedTemplate),
+    previousStageOutcome,
+    logPrefix: '[path-replan]',
+    logContext: { pathId: path.id },
+  });
 
   // A10（学习者决定版）：只带学习者本人已采纳的课堂补充发现；失败不阻断重排。
   let acceptedEmergentCandidateKcs: CandidateKcMappingInput[] = [];

@@ -243,7 +243,7 @@ export function collectPersistentBoardVisibleText(board: BoardState | unknown): 
 export { shouldDeferTeachingReplyStream } from '../../core/teaching-turn/reply-stream-gating';
 
 const OPENING_FIGURE_SPOILER_RE =
-  /(?:正确答案|标准答案|答案是|结论是|原因[:：]|错在[:：]|错误在于|所以(?:应|该)?选|应该?选|接不下去的是|断掉的是|正确选项)/;
+  /(?:正确答案|标准答案|答案是|结论是|原因[:：]|错在[:：]|错误在于|所以(?:应|该)?选|应该?选|正确选项)/;
 
 /**
  * 开场可视化抓手防剧透清洗（Phase 2）：
@@ -271,7 +271,7 @@ export function sanitizeOpeningFigureAgainstSpoilers<
   const nextSpec: Record<string, unknown> = { ...rawSpec };
   if (typeof nextSpec.note === 'string' && OPENING_FIGURE_SPOILER_RE.test(nextSpec.note)) {
     sanitized.push(`spec.note:${nextSpec.note.slice(0, 40)}`);
-    nextSpec.note = '只摆材料原话，结论留给你判断。';
+    delete nextSpec.note;
   }
   if (
     typeof nextSpec.title === 'string'

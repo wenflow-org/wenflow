@@ -36,12 +36,12 @@ const PROVIDER_ENTRIES: CapabilityConsumerEntry[] = [
   },
   {
     field: 'provider.baseUrl',
-    kind: 'derived',
+    kind: 'runtime',
     consumers: [
       'config/models.config.ts#endpointSource',
       'gateway/api-gateway/router.ts#resolveBaseRoute',
     ],
-    note: 'endpointSource 由 baseUrl 是否存在推导，文件里不直接写 endpointSource',
+    note: '文件字段：读取 baseUrl 并参与 provider 路由；endpointSource 由 baseUrl 是否存在推导，不直接写在文件里',
   },
   {
     field: 'provider.apiKeyEnv',
@@ -85,7 +85,7 @@ const MODEL_ENTRIES: CapabilityConsumerEntry[] = [
   {
     field: 'model.vision',
     kind: 'runtime',
-    consumers: ['gateway/api-gateway/executor.ts#supportsVision', 'composers/prompt-composer.ts#supportsVision'],
+    consumers: ['gateway/api-gateway/request-body-builder.ts#supportsVision', 'composers/prompt-composer.helpers.ts#supportsVision'],
   },
   {
     field: 'model.maxOutputTokens',
@@ -138,9 +138,14 @@ const ROOT_ENTRIES: CapabilityConsumerEntry[] = [
   { field: 'root.aliases', kind: 'runtime', consumers: ['config/models.config.ts#MODEL_ALIASES'] },
   {
     field: 'root.defaults',
-    kind: 'display',
-    consumers: ['services/agents/model-registry.service.ts#getModelDefaults', 'routes/config.ts#defaults'],
-    note: '仅状态投影；真实默认模型来自 platform DB 配置，不由这里驱动',
+    kind: 'runtime',
+    consumers: [
+      'services/agents/model-registry.service.ts#getModelDefaults',
+      'routes/config.ts#defaults',
+      'services/skill-registry/seed-skill-model-configs.ts#getModelDefaults',
+      'routes/user-api-config.ts#getModelDefaults',
+    ],
+    note: '运行时默认模型来源（getModelDefaults）；平台显式配置优先，未配置时回落此处',
   },
   { field: 'root.$header', kind: 'display', consumers: [], note: '文件注释头，不参与解析' },
   { field: 'root.$rules', kind: 'display', consumers: [], note: '文件注释块，不参与解析' },

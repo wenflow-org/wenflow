@@ -22,7 +22,7 @@ import crypto from 'crypto';
 import { logger } from '../../utils/logger';
 import { parseDocument } from './document-parser';
 import { MAX_MATERIAL_CHUNKS, chunkMaterialMarkdown } from './material-chunker';
-import { listMaterials, updateRecord, writeMaterial, type MaterialRecord } from './material-store';
+import { listMaterials, readMaterial, updateRecord, writeMaterial, type MaterialRecord } from './material-store';
 import type { MaterialGateVerdict } from './material-quality-gate';
 import { warmMaterialVectorIndex } from './material-semantic.service';
 import { normalizeWebTextStructure } from './material-web-structure';
@@ -106,17 +106,27 @@ export function findWebRecordBySourceUrl(userId: string, url: string): MaterialR
 
 /**
  * 库优先查找（path 重建零重采）：按 need 标题在用户库里找已入库的联网资料。
- * 归一后互相包含即视为同一资料；命中返回记录（调用方据此跳过采集、直接用库打包）。
+ * 归一后完全相等，或较长标题包含较短标题且长度覆盖率 ≥ 0.55（防 `"HTTP"` / `"线代"` 短词误命中不相关网页）。
  */
 export function findWebRecordByTitle(userId: string, title: string): MaterialRecord | null {
   const userIdTrimmed = String(userId || '').trim();
   const needle = normalizeTitleForMatch(title);
   if (!userIdTrimmed || !needle) return null;
-  return listMaterials(userIdTrimmed).find((record) => {
-    if (record.origin !== 'web') return false;
+  let best: { record: MaterialRecord; ratio: number } | null = null;
+  for (const record of listMaterials(userIdTrimmed)) {
+    if (record.origin !== 'web') continue;
     const haystack = normalizeTitleForMatch(record.name);
-    return !!haystack && (haystack.includes(needle) || needle.includes(haystack));
-  }) || null;
+    if (!haystack) continue;
+    if (haystack === needle) return record;
+    const minLen = Math.min(haystack.length, needle.length);
+    const maxLen = Math.max(haystack.length, needle.length);
+    if (minLen < 4) continue;
+    if (!haystack.includes(needle) && !needle.includes(haystack)) continue;
+    const ratio = minLen / maxLen;
+    if (ratio < 0.55) continue;
+    if (!best || ratio > best.ratio) best = { record, ratio };
+  }
+  return best?.record ?? null;
 }
 
 /**
@@ -212,4 +222,12 @@ export async function ingestWebMaterial(input: IngestWebMaterialInput): Promise<
   // 后台预热向量索引（失败静默；联网资料与附件同享语义召回）
   warmMaterialVectorIndex(record, parsed.markdown);
   return { record, deduped: false };
+}
+
+/** 供采集快速直入库通道复用：按入库记录直接构建确定性资料包，免去重复 LLM 抽取。 */
+export async function buildFastWebMaterialPack(userId: string, recordId: string) {
+  const stored = readMaterial(userId, recordId);
+  if (!stored) return null;
+  const { buildPackFromMaterial } = await import('./material-pack.builder');
+  return buildPackFromMaterial(stored.record, stored.markdown);
 }

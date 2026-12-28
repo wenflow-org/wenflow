@@ -17,8 +17,6 @@ import {
 } from './path-generation-status';
 import type { PathMutationKind, PathMutationScope } from './path-mutation-safety';
 
-// Path 任务画像 Skills
-
 // 模块级类型 / 常量 / 纯工具函数已抽离到同目录下的 learning.types / learning.constants / learning.helpers
 import {
   type CreateGoalData,

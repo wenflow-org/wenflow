@@ -44,12 +44,13 @@ describe('goal-conversation inputs 声明与装配一致性', () => {
     // inputs 声明在 core.fields 中不出现，直接从 core 文件读取声明
     const { loadCoreFile } = await import('../../../services/prompt-lab/core-file-loader')
     const core = loadCoreFile('goal-conversation')?.core
-    expect(core?.inputs?.length).toBe(3)
+    expect(core?.inputs?.length).toBe(4)
 
     const refs = (core?.inputs || []).map((input) => input.ref).sort()
     expect(refs).toEqual([
       'sandbox:goal.collectedData.history',
       'sandbox:goal.collectedData.state',
+      'sandbox:goal.collectedData.topicScope',
       'user:latestMessage',
     ])
     expect(core?.inputs?.every((input) => input.name && input.type)).toBe(true)
@@ -59,5 +60,6 @@ describe('goal-conversation inputs 声明与装配一致性', () => {
     const { validateSandboxPath } = await import('../../../services/agents/agent-contract-view')
     expect(await validateSandboxPath('goal.collectedData.state')).toBeNull()
     expect(await validateSandboxPath('goal.collectedData.history')).toBeNull()
+    expect(await validateSandboxPath('goal.collectedData.topicScope')).toBeNull()
   })
 })

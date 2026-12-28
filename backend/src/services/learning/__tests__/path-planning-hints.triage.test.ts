@@ -53,6 +53,15 @@ describe('分流钳制（出口不变量 B）· Goal 层 triage 触发', () => {
     expect(worstMinutes(h)).toBeLessThanOrEqual(60);
   });
 
+  it('低可迁移 × once（历史同义词表）→ 同样压到一节量级', () => {
+    const h = hintsWith({ transferable: false, recurrence: 'once' });
+    expect(h.milestoneRange[1]).toBeLessThanOrEqual(2);
+    expect(h.subtasksPerStageRange[1]).toBeLessThanOrEqual(2);
+    expect(h.subtaskMinutesRange[1]).toBeLessThanOrEqual(15);
+    expect(h.maxWeeks).toBeLessThanOrEqual(1);
+    expect(worstMinutes(h)).toBeLessThanOrEqual(60);
+  });
+
   it('可迁移 → 不钳制（capability 类必须保持原样）', () => {
     const base = hintsWith(null);
     const h = hintsWith({ transferable: true, recurrence: 'once' });

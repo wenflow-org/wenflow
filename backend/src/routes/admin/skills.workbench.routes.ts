@@ -1,5 +1,4 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } from '../../services/agents/agent-manifest.service';
 import {
   getUnifiedSkillStats,
   resolveEffectiveSkillRuntimeConfig,

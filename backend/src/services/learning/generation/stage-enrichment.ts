@@ -3,69 +3,43 @@ import { persistStageEnrichmentTx } from './stage-enrichment.persist';
 /**
  * 阶段任务设计（Anderson enrichment）执行体（架构审计 §5 行动 #2：learning.service.ts 拆分——生成域）
  *
- * 职责：认领 stageDesign run → 并发（限 2 路）逐阶段 path-task-design 生成任务 →
+ * 职责：认领 stageDesign run → 串行（STAGE_DESIGN_CONCURRENCY=1，保证后阶段可见前阶段任务）逐阶段 path-task-design 生成任务 →
  * KC 映射（path-kc-mapping，best-effort）→ 事务落库子任务与估时回写 → 事件发出。
- * 追加模式（appendOnly）只对空白阶段生成，不删除/覆盖既有任务。
- * 行为与拆分前 learning.service 同名私有方法逐一等价（P1-8 事务事故即发生在此链路，
- * 事务统一走 withTransaction 封装）。
+ * 追加模式（appendOnly）只对空白阶段生成，不删除/覆盖既有任务（事务封装见 stage-enrichment.persist.ts）。
  */
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
-import { withTransaction } from '../../../utils/with-transaction';
-import { executeSkill } from '../../../skills';
 import { recordKcMappingDegradation } from './kc-mapping-degradation';
 import { runWithPathGenerationContext } from './generation-request-context';
 import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
 import { applyTruthCardCriteriaToStageOutputs } from './truth-card-acceptance';
-import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import {
   applyGranularityBoundsToHints,
   clampHintsToOneSitting,
-  clampStageTasksToHints,
   ONE_SITTING_MAX_HOURS,
-  orderStageTasksByTopology,
-  remapStageTaskReferences,
-  repairForwardReferences,
   type PlanningHints,
 } from '../path-planning-hints';
-import {
-  appendDescriptionNote,
-  reconcileDeliveryConservation,
-} from './path-fill-note';
-import { auditStageBudget } from './stage-budget-invariant';
-import { auditGeneratedPath, reorderStageTasks } from './path-structure-integration';
-import { sanitizeUserFacingText } from '../user-facing-text';
-import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
-import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
+import { reorderStageTasks } from './path-structure-integration';
+import { detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
 import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
 import {
-  supplementZeroRefStage,
   createZeroRefSupplementGate,
   type ZeroRefSupplementAudit,
 } from './stage-material-supplement';
-import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
-import { buildAnchorGoalNote } from './school-anchor-goal';
-import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, extractExistingKcsFromTemplate, type KcAnnotation } from './kc-annotation';
-import { assembleStageDesignerChannels } from '../../field-dispatcher';
-import { extractPromptMaterials, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
-import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
-import { summarizeSectionRefPositions } from '../../materials/material-refs';
+import { type PathSchoolAnchor } from './school-anchor';
+import { executeKcMapperWithRetry, mapAndPersistKcAnnotation, mergeKcStageAnnotation, extractExistingKcsFromTemplate, type KcAnnotation } from './kc-annotation';
+import { extractPromptMaterials, hasTopicPackScope, STAGE_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
 import { auditStageMaterialCoverage } from './stage-material-coverage-audit';
 import type { PreviousStageOutcome } from './progressive-design';
 import {
   assertGenerationRunFence,
-  assertStageTasksPresent,
-  calculateStageProgress,
 } from '../path-generation-status';
 import { assertPathMutationSafe, isPathMutationConflictError } from '../path-mutation-safety';
 import { conceptRegistryService } from '../../learner/concept-registry.service';
 import { conceptGraphService } from '../../learner/concept-graph.service';
-import { normalizeConceptKey } from '../../memory/concept-key';
 import {
   buildConceptMap,
-  generateDisplayLabel,
   getSceneFramingNormalizedInput,
-  normalizePathTaskType,
   parsePathCognitiveDesign,
   parsePathPromptTemplate,
   resolveMilestoneConcept,
@@ -73,8 +47,6 @@ import {
   resolveTaskConcept,
 } from '../learning.helpers';
 import type { GeneratePathData, PathSceneFramingNormalizedInput } from '../learning.types';
-import { createDomainEvent } from '../../../events/contracts';
-import { enqueueDomainEvent } from '../../../events/outbox.repository';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import {
   claimQueuedGenerationRun,
@@ -83,10 +55,8 @@ import {
   heartbeatGenerationRun,
   recordPathGenerationStageLog,
   restorePathAfterMutationConflict,
-  restorePathStatusAfterRunSettled,
   startGenerationHeartbeat,
   updatePathGenerationStatus,
-  createGenerationId,
 } from './run-lifecycle';
 import { listEmptyMilestoneIds } from './retry-policy';
 
@@ -219,7 +189,6 @@ export async function pruneSupersededStageItems(
   return Number(count) || 0;
 }
 
-import { detectUnjudgeableAcceptance, type UnjudgeableAcceptanceViolation } from './stage-acceptance-guard';
 export { detectUnjudgeableAcceptance, type UnjudgeableAcceptanceViolation } from './stage-acceptance-guard';
 
 /**
@@ -247,7 +216,7 @@ export function collectPlanningMaterialIds(template: unknown): Set<string> {
 }
 
 /**
- * 把落地输入里的资料包收口到「规划引用过的」范围（原地过滤）。
+ * 把落地输入里的资料包收口到「规划引用过的」范围（原地过滤；专题包资料经 hasTopicPackScope 豁免）。
  * 规划零引用 = 这份资料没有被路径使用（例如附件与目标学科无关）→ 下游不再注入。
  * 物理教材路径的规划逐阶段引用了 s-4..s-10，因此不受影响；经济/英语路径规划零引用 → 清空。
  */
@@ -255,6 +224,14 @@ export function applyPlanningMaterialScope(normalizedInput: unknown, template: u
   const input = normalizedInput as { resources?: { materials?: unknown[] } } | null | undefined;
   const materials = input?.resources?.materials;
   if (!Array.isArray(materials) || materials.length === 0) return;
+  // 2026-12-26：专题包可挂多达 12 份受控资料，而 path-planning 每阶段最多引 3 条 materialRefs；
+  // 按规划点名硬裁会把未在骨架期逐一点名的专题资料静默清掉，导致后续阶段与课堂缺料。
+  if (hasTopicPackScope(normalizedInput)) {
+    logger.info('[stage-enrichment] 专题包资料免按规划点名裁剪，保留全量受控资料池', {
+      count: materials.length,
+    });
+    return;
+  }
   const referenced = collectPlanningMaterialIds(template);
   const kept = materials.filter((item: unknown) => {
     const itemLike = item as { pack?: { materialId?: unknown } } | null | undefined;
@@ -485,9 +462,9 @@ async function enrichLearningPathWithAndersonInner(
       );
       if (afterHints && afterHints !== beforeHints) {
         normalizedInput.planningHints = afterHints;
-        // 2026-12-05：这里此前只要进函数就报「生效」——`applyGranularityBoundsToHints` 恒返回
-        // 新对象（`{...hints}`），所以 `afterHints !== beforeHints` 永远为真，329 条路径、
-        // 377 条日志里大量其实一个字段都没变。日志说「生效」而实际零改动，会让人误判
+        // 2026-12-05：这里此前只要进函数就报「生效」——`applyGranularityBoundsToHints` 进入钳制
+        // 分支时构造新对象（`{...hints}`），所以 `afterHints !== beforeHints` 并不能说明字段真的变了，
+        // 329 条路径、377 条日志里大量其实一个字段都没变。日志说「生效」而实际零改动，会让人误判
         // 「模型产出一直在被代码压」——真实的覆写量反而查不出来。现在只记**真的变了**的字段。
         const changedKeys: string[] = [];
         const beforeRecord = beforeHints as unknown as Record<string, unknown>;
@@ -569,8 +546,7 @@ async function enrichLearningPathWithAndersonInner(
       materialSupplement?: ZeroRefSupplementAudit;
     }> = [];
     // 零引用补课闸（#119 优化项 1）：run 作用域共享，本次路径生成最多 1 次补课调用
-    //（阶段设计并发 2 路，取闸是同步 check-and-set，先到先得——闸是路径级预算；
-    // 全量生成=每路径 1 次；渐进/追加每次 run 各有一份额度）。
+    //（当前串行执行 STAGE_DESIGN_CONCURRENCY=1，取闸为同步 check-and-set）。
     const zeroRefSupplementGate = createZeroRefSupplementGate();
     const stageDesignOutputs: Array<{
       milestoneId: string;
@@ -618,7 +594,7 @@ async function enrichLearningPathWithAndersonInner(
      * 注入 planningHints.targetSubtasksForStage（path-task-design 规则 8 优先采用）。
      * 全局 targetSubtasksPerStage 按总学时均摊，配合「恰好 N 课」强规则会把路径切成
      * 5×10 式等分（真实案例：90h 预算 → 5×10，且单课分钟被扩容块顶穿会话档）。
-     * 锚分钟取 targetMinutesPerTask（已被会话档钳过），缺省退分钟上界 / 60。
+     * 锚分钟取 targetMinutesPerTask（已被会话档钳过），缺省退分钟上界（subtaskMinutesRange[1]）或 60。
      */
     const buildStageHints = (milestone: { estimatedHours: number | null }): StagePlanningHints | null => {
       const baseHints = normalizedInput?.planningHints || null;
@@ -630,11 +606,11 @@ async function enrichLearningPathWithAndersonInner(
         || 60;
       const cap = Number(baseHints.subtasksPerStageRange?.[1]) || 14;
       const stageAnchorMinutes = Math.round(stageHours * 60);
-      // 阶段分钟上界（2026-10-25 方向改造：uqcit3l 实证承诺为顶把 target 压到 2h 后，
-      // 阶段锚 0.6h/36 分钟仍被 max(2,...) 抬成 2 个任务 × 30 分钟 = 60 分钟（1.67×），
-      // 四阶段累计 227 分钟 vs 计划 132 分钟，承诺在 stageDesign 层二次违约）。
-      // 传给 path-task-design 一个显式上限：本阶段任务分钟总和不得超过阶段锚的 1.25 倍
-      // （超出部分说明该阶段装不下，应减任务/缩分钟，而不是把承诺撑破）。
+      // 阶段分钟预算（2026-10-25 方向改造；2026-12-05 起不再是交给 path-task-design 的硬上限）：
+      // 历史背景：uqcit3l 实证承诺为顶把 target 压到 2h 后，阶段锚 0.6h/36 分钟仍被 max(2,...)
+      // 抬成 2 个任务 × 30 分钟 = 60 分钟（1.67×），四阶段累计 227 分钟 vs 计划 132 分钟。
+      // 现行实现只在代码侧供零引用补课判据使用（needsLessonSupplement 以「任务分钟 ≥ 75% 预算」
+      // 判饱和度）；本值不进入提示词，也不再据此裁任务数或压缩单课分钟。
       // 下限 1（2026-12-05，此前 max(2)）：一节课量级的阶段锚不再被抬成 2 个任务——
       // 该值只剩一个行为出口（exam 路径的补课判据），而补课对 <2 的锚本就不触发。
       const targetSubtasks = Math.max(1, Math.min(cap, Math.round(stageAnchorMinutes / anchorMinutes)));
@@ -807,13 +783,16 @@ async function enrichLearningPathWithAndersonInner(
         );
         // P1-1：渐进/追加 Stage 2+ 必须把前序阶段已建 KC 清单下发给 path-kc-mapping，
         // 否则 prompt 的 existingKcs 复用规则永不生效，跨阶段 linkedKCs/prerequisiteKCs 被当悬空裁掉。
-        const kcResult = await executeSkillWithResult(kcMapperDefinition, buildStageKcMappingInput({
-          cognitiveCore: scopedCore,
-          milestones: currentMilestones,
-          subtasks: kcParams.subtasks,
-          prerequisiteTree: scopedPrerequisiteTree,
-          template: latestKcTemplate,
-        }));
+        const kcResult = await executeKcMapperWithRetry(
+          () => executeSkillWithResult(kcMapperDefinition, buildStageKcMappingInput({
+            cognitiveCore: scopedCore,
+            milestones: currentMilestones,
+            subtasks: kcParams.subtasks,
+            prerequisiteTree: scopedPrerequisiteTree,
+            template: latestKcTemplate,
+          })),
+          { pathId }
+        );
         stageKc = kcResult?.success && kcResult?.output ? kcResult.output as KcAnnotation : null;
       } catch (kcError) {
         kcMappingError = kcError instanceof Error ? kcError.message : String(kcError);
@@ -900,7 +879,7 @@ async function enrichLearningPathWithAndersonInner(
     const kcCriteriaByTask: Record<string, Array<{ id: string; text: string }>> = {};
 
     // 概念身份预解析（canonical，best-effort）：**必须在事务外**——SQLite 下事务持有写锁，
-    // 事务内再写 concepts/aliases 会撞锁。设计：doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4
+    // 事务内再写 concepts/aliases 会撞锁。设计：doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4
     //
     // 概念 Map 建一次，供本函数全部 resolveTaskConcept 调用复用（旧口径每任务重建整张 Map）
     const taskConceptMap = buildConceptMap(pathCognitiveDesign);

@@ -4,7 +4,6 @@ import { isPluginConfigId } from '../../config/plugin-providers';
 import { getPluginStates, setPluginEnabled } from '../../services/plugins/plugin-states.service';
 import {
   PluginProviderConfigError,
-  getPluginProviderConfig,
   getPluginProviderConfigs,
   savePluginProviderConfig,
 } from '../../services/plugins/plugin-providers.service';

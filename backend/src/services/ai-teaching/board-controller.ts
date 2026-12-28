@@ -180,7 +180,7 @@ function collectSpecText(value: unknown, depth = 0): string {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 证据驱动 board patch（board.md §2 / TODO-REMINDING D2）
+// 证据驱动 board patch（板书设计约束 / TODO-REMINDING D2）
 //
 // 触发事件只读**已提交的 DB 行**（transfer:evidence / misconception ledger / stage / 任务切换），
 // 不读 LLM 文本；patch 决策是纯函数（无关键词/语义规则），不调 LLM；语义字段（落哪条轴、哪一侧、

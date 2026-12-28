@@ -180,10 +180,12 @@
 /**
  * 课堂页装配层（2026-12-15 脚本拆分后，原 2,839 行 SFC 的逻辑按域外迁）。
  *
- * 六个模块的分工：
+ * 八个模块的分工：
  *  - `learningPageRuntime`：全页**唯一**的可变状态容器（ref / 跨模块 `let` / 跨模块出口 `links`）；
+ *  - `useLearningPageFrame`：页头、面板切换、滚动与视图框架；
  *  - `useLearningPageStage`：阶段条、契约缺口、检查点抬头、开场构图等读投影 + 检查点流；
- *  - `useLearningPageSession`：续课分流、发送/恢复链路、开课 `boot`；
+ *  - `useLearningPageResume`：续课分流与断线续讲（`resumeDispatch` / `dispatchResume`）；
+ *  - `useLearningPageSession`：发送/恢复链路、开课 `boot`；
  *  - `useLearningPageTurn`：回合应用、消息操作、停止生成；
  *  - `useLearningPageSettlement`：结算 / 结束 / 重开 / 导航；
  *  - `useLearningPageLifecycle`：页面级事件、切标签页 pause/resume、卸载清理。

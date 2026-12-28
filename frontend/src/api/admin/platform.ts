@@ -223,20 +223,19 @@ export const adminMemoryReviewApi = {
     return adminAxios.post(`/admin/memory-review/${userId}/recompute`, {}, { timeout: 180_000 });
   },
   /**
-   * 待审建议读取（R7 outlet 域契约「GET 候选，复用现有 proposal 读取」）。
-   * ⚠ 假设（outlet 路由本批并行开发、尚未落地）：路径 = GET /admin/memory-review/:userId/candidates，
+   * 待审建议读取（GET /admin/memory-review/:userId/candidates，后端已落地）。
    * data 形状与 detail().audit 同源——proposals / ambiguous / dropCandidates 三组（ConceptConsolidationAudit）。
-   * 页面当前消费 detail().audit（同源数据，后端已有），此绑定供候选独立刷新位使用。
+   * 页面当前消费 detail().audit（同源数据），此绑定供候选独立刷新位使用。
    */
   candidates: async (userId: string) => {
     return adminAxios.get(`/admin/memory-review/${userId}/candidates`);
   },
   /**
    * 执行选中的建议（服务端按建议留快照/凭据，可回滚）。
-   * R7 outlet 域契约「POST apply（批量，body 带确认列表）」：确认列表 = 勾选的归并规范键
-   * + 确认的 ambiguous 对 + 确认清理的散键。
-   * ⚠ 假设：outlet 扩展同一 POST /:userId/apply 承载 ambiguous / drops 两类确认项
-   * （现有后端只处理 canonicals，多传字段会被忽略并落 skipped，不会误执行）。
+   * POST /admin/memory-review/:userId/apply（批量，body 带确认列表，后端已落地）：
+   * 确认列表 = canonicals（勾选的归并规范键）+ ambiguous（确认的需人工看对）
+   * + drops（确认清理的散键）；三组均由服务端校验，只执行审计里真实存在的建议，
+   * 其余落 skipped。includeNeedsReview 为旧契约参数，兼容保留。
    */
   apply: async (
     userId: string,
@@ -251,9 +250,8 @@ export const adminMemoryReviewApi = {
     });
   },
   /**
-   * 驳回建议（R7 outlet 域契约「POST reject」）：服务端留痕，之后不再重复给出同一条建议。
-   * ⚠ 假设（outlet 路由未落地）：路径 = POST /admin/memory-review/:userId/reject，
-   * body 按三组建议各自的主键可选携带（一次可驳一组或多组）。
+   * 驳回建议（POST /admin/memory-review/:userId/reject，后端已落地）：服务端留痕，
+   * 之后不再重复给出同一条建议。body 按三组建议各自的主键可选携带（一次可驳一组或多组）。
    */
   reject: async (
     userId: string,

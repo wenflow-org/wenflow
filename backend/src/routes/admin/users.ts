@@ -193,7 +193,12 @@ router.get('/:id', async (req, res, next) => {
 
     res.json({
       success: true,
-      data: user
+      data: {
+        ...user,
+        // 学习者详情深链用：与列表/导出同一判据，前端据此带上 includeTest，避免测试账号
+        // 的会话/目标对话被默认 real 口径滤空。
+        isTestAccount: isTestAccountUser(user),
+      }
     });
   } catch (error) {
     next(error);

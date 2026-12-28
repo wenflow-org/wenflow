@@ -211,12 +211,14 @@ describe('teaching-turn payload snapshot parity', () => {
     expect(keys.indexOf('behavioralProfile')).toBeGreaterThan(keys.indexOf('learner'))
     expect(keys.indexOf('checkpointHistory')).toBeGreaterThan(keys.indexOf('learner'))
     expect(keys.indexOf('taskDifficulty')).toBeGreaterThan(keys.indexOf('learner'))
-    expect(keys.indexOf('priorMisconceptions')).toBeGreaterThan(keys.indexOf('learner'))
+    // 2026-12-28 KV 优化：priorMisconceptions 已纳入 frozenTeachingPrefix（课内恒定），
+    // 留在 scenario 稳定块内并入 systemContent 可缓存前缀。
+    expect(payload.scenario).toHaveProperty('priorMisconceptions')
+    expect(payload).not.toHaveProperty('priorMisconceptions')
     // scenario/learner 体内不再携带这些动态子键（消除载荷内发散点）
     expect(payload.scenario).not.toHaveProperty('behavioralProfile')
     expect(payload.scenario).not.toHaveProperty('checkpointHistory')
     expect(payload.scenario).not.toHaveProperty('supplementaryMaterial')
-    expect(payload.scenario).not.toHaveProperty('priorMisconceptions')
     expect(payload.learner).not.toHaveProperty('taskDifficulty')
     // 稳定子键保留原位
     expect(payload.scenario).toHaveProperty('pathBackgroundContext')

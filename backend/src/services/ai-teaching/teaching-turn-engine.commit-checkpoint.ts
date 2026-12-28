@@ -1,61 +1,7 @@
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
-import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
-import type { TeachingCheckpoint } from './teaching-checkpoint';
-import type { LessonContract } from './lesson-contract';
-import type { LessonPhaseTurnView } from './lesson-phase';
-import type { EndIntentVerdict } from './student-intent';
-import type { AnchorProbePlan } from '../learner/anchor-probe';
-import type { TeachingSessionRecord } from './TeachingSessionRepository';
-import type { ArbitratedTeachingKnowledgePointState } from './KnowledgeStateService';
 import { mainAssistantMessages } from './teaching-main-transcript';
-
-type TeachingStateContext = {
-  pendingCheckpoint?: TeachingCheckpoint;
-  checkpointHistory?: Array<Record<string, unknown>>;
-  classroomEventHistory?: Array<Record<string, unknown>>;
-  sessionArtifacts?: Record<string, unknown>;
-  lastCheckpointTurn?: number;
-  lastCheckpointConcept?: string;
-  lessonPhase?: unknown;
-  [key: string]: unknown;
-};
-
-type CheckpointLifecycleContext = {
-  sessionId: string;
-  session: TeachingSessionRecord;
-  options: ProcessStudentMessageOptions;
-  deferredEvidence: Array<{ kind: string; write: () => Promise<unknown> }>;
-  updatedMessages: TeachingSessionMessage[];
-  previousTeachingState: TeachingStateContext;
-  lessonContract: LessonContract;
-  submittedCheckpoint: TeachingCheckpoint | null;
-  turnInput: { controls?: { emitCheckpoint?: boolean } };
-  assistantMessage: TeachingSessionMessage;
-  teachingOutput: TeachingTurnOutput;
-  effectiveTeachingOutput: TeachingTurnOutput;
-  phaseView: LessonPhaseTurnView | null;
-  completionReady: boolean;
-  endIntent: EndIntentVerdict;
-  contractEvaluation: { met: boolean; independentKcs?: string[] };
-  mergedKnowledge: ArbitratedTeachingKnowledgePointState[];
-  checkpointAttempt: {
-    checkpointId?: string;
-    submittedAt?: string;
-    attempts: number;
-    conceptName?: string;
-    conceptKey?: string;
-    answerAlreadyGiven?: true;
-  } | null;
-  anchorTarget: AnchorProbePlan | null;
-  teachingState: TeachingStateContext;
-  [key: string]: unknown;
-};
-
 import { logger } from '../../utils/logger';
-import { } from './KnowledgeStateService';
-import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveUnderstandingReading } from './checkpoint-shared';
+import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveUnderstandingReading, normalizeForKeywordMatch } from './checkpoint-shared';
 import { applyVoidPendingCheckpoint } from './checkpoint-void';
-import { normalizeForKeywordMatch } from './checkpoint-shared';
 import {
   isCheckpointAnswerAlreadyGiven,
   isDuplicateCheckpointQuestion,
@@ -83,12 +29,37 @@ import { recordDegradation } from '../../skills/degradation-telemetry';
 import {
   ensureCheckpointQuestionVisible,
 } from './teaching-turn-preparation';
-import type { TeachingSessionMessage } from './TeachingSessionRepository';
+import type {
+  TeachingTurnCheckpointedCommitState,
+  TeachingTurnCheckpointResolution,
+  TeachingTurnPreparedCommitState,
+} from './teaching-turn-engine.types';
 
-export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void {
-  const { sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, completionReady, visualIntent, boardAttached, boardAttachmentReason, figureGateResult, boardReachesStudent, lastCorrectionNotes, storedBoard, taskChanged, boardLessonPlan, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade, mergedKnowledge, studentNeed, recovered, checkpointAttempt, completionPath, avgTargetProgress, anchorTarget } = ctx;
-  const { boardForTurn } = ctx;
-  const { teachingState } = ctx;
+export function applyCheckpointLifecycle(ctx: TeachingTurnPreparedCommitState): TeachingTurnCheckpointedCommitState {
+  const {
+    sessionId,
+    session,
+    options,
+    deferredEvidence,
+    updatedMessages,
+    previousTeachingState,
+    lessonContract,
+    previousLessonReport,
+    submittedCheckpoint,
+    turnInput,
+    assistantMessage,
+    teachingOutput,
+    effectiveTeachingOutput,
+    phaseView,
+    completionReady,
+    contractEvaluation,
+    endIntent,
+    mergedKnowledge,
+    checkpointAttempt,
+    anchorTarget,
+    boardForTurn,
+    teachingState,
+  } = ctx;
     // 检查点产生：teaching-turn 可选输出 control.checkpoint，按规则落库为 pendingCheckpoint
     const checkpointCandidate = teachingOutput.control.checkpoint;
     // 题面可见性（外部审计 P0-4）：检查点题面只存在 pendingCheckpoint，不写进教师回复时，
@@ -180,13 +151,36 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
     // 同题复问抑制（TONIGHT-BROAD-2026-10-07 宽域 C 轨缺陷②）：候选题面与本会话**已出过**的题面
     // 归一后同文（学生已答过/跳过这道题）→ 本回合抑制该检查点，只打遥测；课堂照常继续、绝不阻塞。
     // 与「答错保留、答对消费」既有语义兼容：只少问第二遍同题，pendingCheckpoint 消费/重答链路不动。
+    // 独立锚题探针必须使用可精确代码裁决的选择题（2026-12-28）：锚题身份只对 code 裁决留痕，
+    // 简答题走 model-rubric 会静默丢失 anchor:result。提示词已强制选择题；这里做路由侧兜底，
+    // 模型仍给出简答时整轮抑制出题并留遥测，下一轮可重试，绝不把无法测准的题当锚题投放。
+    const anchorCheckpointInvalid = Boolean(
+      anchorTarget && checkpointCandidate && checkpointCandidate.type === 'short_answer',
+    );
+    if (anchorCheckpointInvalid) {
+      logger.warn('[AITeaching] 锚题探针要求选择题，模型却给出简答，本回合抑制该锚题', {
+        sessionId: session.id,
+        taskId: session.taskId,
+        anchorConceptKey: anchorTarget?.conceptKey ?? null,
+        question: String(checkpointCandidate?.question ?? '').slice(0, 120),
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-checkpoint',
+        faultCategory: 'ANCHOR_CANDIDATE_SKIPPED',
+        severity: 'P2_DEGRADED',
+        impactedDimensions: ['anchorProbe.checkpointType'],
+        mitigationApplied: 'suppress-non-choice-anchor-checkpoint',
+        rootCauseMessage: 'anchor probe requires choice checkpoint, got short_answer (concept=' + (anchorTarget?.conceptKey ?? 'unknown') + ')',
+      });
+    }
     const checkpointEmissionEligible = !submittedCheckpoint
       && !completionReady
       && !endIntent.isEndIntent
       && !!checkpointCandidate
-      // 出题时机**只有一个权威**：编排层的 controls.emitCheckpoint（由 shouldEmitCheckpoint 按
-      // 单焦点收口条件算出，teaching-turn-shared.ts 注入本轮模型输入）。为 false 时本轮**任何**
-      // checkpoint 都不落库——引擎不再自带节奏旁路，作废回合也不例外。
+      && !anchorCheckpointInvalid
+      // 新出题的时机**只有一个权威**：编排层的 controls.emitCheckpoint（由 shouldEmitCheckpoint 按
+      // 单焦点收口条件算出，teaching-turn-shared.ts 注入本轮模型输入）。为 false 时本轮不新落
+      // checkpoint（旧非阶段协议课堂的“答错就地换题面”路径见上方，属于既有 pending 的就地替换，不是新出题）。
       && turnInput.controls?.emitCheckpoint === true
       // 待答票：本轮若已有待答检查点（作废被撤销前它就在），不得再落新题。
       && !previousTeachingState.pendingCheckpoint;
@@ -330,7 +324,7 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
       applyCheckpointQuestionVisibility(checkpointCandidate.question);
     }
 
-    let checkpointResolution: { passed: boolean; understanding: number | null; judgedBy: 'code' | 'model-rubric' | 'model-reference' } | undefined;
+    let checkpointResolution: TeachingTurnCheckpointResolution | undefined;
     if (submittedCheckpoint) {
       const rawUnderstanding = teachingOutput.analysis?.understanding;
       // 无读数记 null，不记 0（2026-11-01）：`Number(null ?? 0)` 会把「不可观测」写成「理解度 0」，
@@ -403,11 +397,29 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
 
       // 独立锚题探针（Q13/B4）：仅对带 purpose='anchor' 的检查点、且**代码裁决**（纪律 1）时
       // 另写一行 anchor:result 作为"待复核"信号；只标记、不改写掌握/难度/BKT（纪律 2）。
-      if (submittedCheckpoint.purpose === 'anchor' && judgedBy === 'code') {
-        deferredEvidence.push({
-          kind: `anchor:result:${submittedCheckpoint.id}`,
-          write: () => recordAnchorProbeResult(session, submittedCheckpoint, passed),
-        });
+      if (submittedCheckpoint.purpose === 'anchor') {
+        if (judgedBy === 'code') {
+          deferredEvidence.push({
+            kind: 'anchor:result:' + submittedCheckpoint.id,
+            write: () => recordAnchorProbeResult(session, submittedCheckpoint, passed),
+          });
+        } else {
+          // 历史存量简答锚题/异常路由：仍不写 anchor:result（纪律 1），但绝不能静默吞掉身份。
+          logger.warn('[AITeaching] 锚题探针得到非 code 裁决，跳过 anchor:result 并留遥测', {
+            sessionId: session.id,
+            checkpointId: submittedCheckpoint.id,
+            judgedBy,
+            anchorConceptKey: submittedCheckpoint.anchorConceptKey ?? null,
+          });
+          recordDegradation({
+            source: 'ai-teaching/teaching-turn-checkpoint',
+            faultCategory: 'ANCHOR_CANDIDATE_SKIPPED',
+            severity: 'P2_DEGRADED',
+            impactedDimensions: ['anchorProbe.verdict'],
+            mitigationApplied: 'skip-anchor-result-non-code-verdict',
+            rootCauseMessage: 'anchor checkpoint judged by ' + judgedBy + ', expected code (cp=' + submittedCheckpoint.id + ', concept=' + (submittedCheckpoint.anchorConceptKey ?? 'unknown') + ')',
+          });
+        }
       }
 
       // 仅答对时消费检查点；答错保留 pendingCheckpoint（同一 cpId 可重答，
@@ -490,8 +502,8 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
         : '';
       // 2026-12-19 证据缺口收束：按“独立证据数是否增长”记连续无进展轮次；
       // dialogue profile 连续 EVIDENCE_GAP_CLOSE_TURNS 轮无新独立证据时，下一回合由
-      // resolveLessonPhaseTurn 转入 close（到 close 上限后走普通完成确认/待验证收口，
-      // 不伪造 lessonReport.met，也不把证据当硬完成闸门）。
+      // resolveLessonPhaseTurn 转入 close（到 close 上限后不伪造 lessonReport.met；
+      // 回合内不拦 close，但 SessionFinalizationService 在 complete_task 结算时按硬契约门返回 409）。
       const previousReport = previousLessonReport as { independentKcs?: unknown } | null | undefined;
       const previousIndependentCount = Array.isArray(previousReport?.independentKcs) ? previousReport.independentKcs.length : 0;
       const currentIndependentCount = Array.isArray(contractEvaluation?.independentKcs) ? contractEvaluation.independentKcs.length : 0;
@@ -517,5 +529,5 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
         evidenceGapTurns,
       };
     }
-  Object.assign(ctx, { checkpointEmittedThisTurn, checkpointResolution, voidedPendingCheckpoint, pendingBeforeTurn, checkpointCandidate });
+  return Object.assign(ctx, { checkpointEmittedThisTurn, checkpointResolution, voidedPendingCheckpoint, pendingBeforeTurn, checkpointCandidate });
 }

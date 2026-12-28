@@ -5,7 +5,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { randomBytes } from 'crypto';
-import { resolveKeyringMarkerPath, verifyKeyringContinuity } from '../env';
+import { resolveKeyringMarkerPath, verifyKeyringContinuity, warnUnusedKeyringRemovalOverride } from '../env';
+import { logger } from '../../utils/logger';
 
 const KEY_V1 = randomBytes(32).toString('base64');
 const KEY_V2 = randomBytes(32).toString('base64');
@@ -101,5 +102,18 @@ describe('T9-03：Keyring 连续性', () => {
     const result = verifyKeyringContinuity({ markerPath });
     expect(result.created).toBe(false);
     expect(fs.existsSync(markerPath)).toBe(false);
+  });
+
+  it('无历史密钥缺失时仍保留一次性放行开关 → 启动告警提醒移除', () => {
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(warnUnusedKeyringRemovalOverride({ missingKeyIds: [] }, { WENFLOW_ALLOW_KEYRING_KEY_REMOVAL: '1' })).toBe(true);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('WENFLOW_ALLOW_KEYRING_KEY_REMOVAL=1'));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('移除'));
+      expect(warnUnusedKeyringRemovalOverride({ missingKeyIds: [] }, { WENFLOW_ALLOW_KEYRING_KEY_REMOVAL: '0' })).toBe(false);
+      expect(warnUnusedKeyringRemovalOverride({ missingKeyIds: ['v1'] }, { WENFLOW_ALLOW_KEYRING_KEY_REMOVAL: '1' })).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

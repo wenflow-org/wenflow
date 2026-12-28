@@ -16,7 +16,7 @@ import { JSON_OUTPUT_RETRY_STRATEGY } from '../json-output-retry';
 import { parseAssessmentQuestion, type AssessmentQuestion } from '../../utils/assessment-question';
 import { currentTeachingSessionId } from '../../services/ai-teaching/teaching-session-context';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
-import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
+import { fenceUntrustedValue } from '../../core/input-fence';
 import type { PromptCallContext, PromptRetryStrategy, PromptValidationResult } from '../../composers/types';
 import type { SkillDefinition, SkillExecutionResult } from '../protocol';
 import { agentConfigService } from '../../services/agents/agent-config.service';

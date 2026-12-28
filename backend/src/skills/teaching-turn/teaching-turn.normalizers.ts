@@ -1,6 +1,6 @@
 import { logger } from '../../utils/logger';
 import { getFallbackStrategies, normalizeStrategy } from './teaching-strategy';
-import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
+import { findArithmeticMismatches, type ArithmeticMismatch } from '../../core/teaching-arithmetic-guard';
 import { normalizeForKeywordMatch, resolveCheckpointStemGap, resolveUnderstandingReading } from '../../services/ai-teaching/checkpoint-shared';
 import { enforceMasteryPromotionLock } from '../../services/ai-teaching/teaching-precheck-arbiter';
 import { LOAD_BAND_INDEX, isLoadBand, resolveLoadBand } from '../../services/learning/load-band';
@@ -9,7 +9,6 @@ import { normalizeDiagram, normalizeFigureOrLog, normalizeSupplement, normalizeV
 import { scrubAnswerBearingFigure } from './figure-normalizer.primitives';
 import { applyObservableEvidenceGate, detectObservableEvidence } from './observable-evidence';
 import { ALLOWED_HELP_SEEKING_TYPES, ALLOWED_STUDENT_NEEDS, type TeachingHelpSeekingType, type TeachingTurnInput, type TeachingTurnKnowledgePoint, type TeachingTurnOutput } from './types';
-import { evaluateAcceptanceCriteriaEvidence, evaluateCompletionByTaskProfile } from './index';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -24,6 +23,31 @@ export const ALLOWED_LOAD_BASIS = ['semantic', 'structure', 'pacing', 'combined'
 
 /** knowledge 对象的子字段：Q9 契约漂移容错时按此名单从顶层回填（见 resolveKnowledgeBlock） */
 export const KNOWLEDGE_SUBFIELD_KEYS = ['currentPoint', 'points', 'confirmCheck'] as const;
+/** analysis 对象的子字段：与 knowledge 对称的平铺回收（2026-12-27 消除高频 REQUIRED_BLOCK_MISSING 重调） */
+export const ANALYSIS_SUBFIELD_KEYS = [
+  'cognitiveLevel',
+  'levelScore',
+  'understanding',
+  'engagement',
+  'misconceptions',
+  'rsmAttempts',
+  'helpSeekingType',
+  'studentNeed',
+  'emotionalState',
+  'loadBand',
+  'ktEstimate',
+] as const;
+/** control 对象的子字段：与 knowledge 对称的平铺回收 */
+export const CONTROL_SUBFIELD_KEYS = [
+  'isCompletionCandidate',
+  'shouldTriggerPeer',
+  'awaitingLearnerResponse',
+  'segmentDone',
+  'voidCheckpoint',
+  'checkpoint',
+  'warmupOutcomes',
+  'supplement',
+] as const;
 
 /** kcId 归一（透传而非改写）：去空白、限长；空/非字符串 → undefined（不得伪造） */
 export function normalizeKcId(value: unknown): string | undefined {
@@ -70,11 +94,6 @@ function acceptDeclaredKcId(value: unknown, declared: DeclaredKc[] | null, rawNa
 }
 
 
-/**
- * Phase 2 internal canonical sidecar.
- * Coordinator 仍负责知识状态合并和持久化，所以不在此阶段声明 transition。
- */
-
 export function normalizeConceptName(value: string | null | undefined): string {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
 }
@@ -115,6 +134,32 @@ export function resolveKnowledgeBlock(parsed: Record<string, unknown>): Record<s
   return block;
 }
 
+export function resolveAnalysisBlock(parsed: Record<string, unknown>): Record<string, unknown> | null {
+  const hasNested = !!parsed.analysis && typeof parsed.analysis === 'object' && !Array.isArray(parsed.analysis);
+  const block: Record<string, unknown> = hasNested ? { ...(parsed.analysis as Record<string, unknown>) } : {};
+  let recovered = false;
+  for (const key of ANALYSIS_SUBFIELD_KEYS) {
+    if (block[key] === undefined && parsed[key] !== undefined) {
+      block[key] = parsed[key];
+      recovered = true;
+    }
+  }
+  return hasNested || recovered ? block : null;
+}
+
+export function resolveControlBlock(parsed: Record<string, unknown>): Record<string, unknown> | null {
+  const hasNested = !!parsed.control && typeof parsed.control === 'object' && !Array.isArray(parsed.control);
+  const block: Record<string, unknown> = hasNested ? { ...(parsed.control as Record<string, unknown>) } : {};
+  let recovered = false;
+  for (const key of CONTROL_SUBFIELD_KEYS) {
+    if (block[key] === undefined && parsed[key] !== undefined) {
+      block[key] = parsed[key];
+      recovered = true;
+    }
+  }
+  return hasNested || recovered ? block : null;
+}
+
 /**
  * reply 缺失软降级占位符（内部契约桥接）：
  * validateParsedOutput 已把「缺 reply 但其余结构块齐备」降为软失败，
@@ -137,11 +182,6 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
   const points = Array.isArray(knowledge.points) ? knowledge.points : [];
   const declaredKcs = declaredKcList(input);
   const fallbackStrategies = deriveFallbackStrategies(input);
-  // acceptance-evidence-evaluator（44 条正则）已退役且生产零消费；仅在显式开启
-  // ENABLE_RETIRED_ACCEPTANCE_EVIDENCE=1 时计算观测信号，默认不再每轮空跑 44 条正则。
-  const runRetiredEvaluator = process.env.ENABLE_RETIRED_ACCEPTANCE_EVIDENCE === '1';
-  const acceptanceEvidence = runRetiredEvaluator ? evaluateAcceptanceCriteriaEvidence(input) : null;
-  const taskCompletionEvidence = runRetiredEvaluator ? evaluateCompletionByTaskProfile(input) : null;
   const normalizedStrategies = Array.isArray(pedagogy.strategies)
     ? Array.from(new Set(pedagogy.strategies
         .map((item: unknown) => normalizeAllowedStrategy(item))
@@ -231,26 +271,6 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
     && !observableEvidence.offlineAction
     && observableEvidence.substantiveUserTurn;
 
-  // 观测信号：规则判定（关键词匹配）结果，仅用于与 LLM 判定对比，不参与完成门禁
-  if (acceptanceEvidence && taskCompletionEvidence) {
-    const completionEvidenceSatisfied = acceptanceEvidence.hasCriteria
-      ? acceptanceEvidence.matched
-      : taskCompletionEvidence.matched;
-
-    // 观测：LLM 语义判定与规则判定（关键词匹配）的分歧，用于评估"LLM 判定方案"的收敛质量
-    if (requestedCompletionCandidate && !completionEvidenceSatisfied) {
-      logger.warn('[TeachingTurnAgent] completionCandidate 与规则证据判定分歧（观测信号，不再拦截）', {
-        taskTitle: input.scenario.taskTitle,
-        taskType: input.scenario.taskType,
-        acceptanceCriteria: acceptanceEvidence.acceptanceCriteria,
-        acceptanceMatched: acceptanceEvidence.matched,
-        acceptanceDecision: acceptanceEvidence.decision,
-        taskCompletionMatched: taskCompletionEvidence.matched,
-        taskCompletionReason: taskCompletionEvidence.reason,
-      });
-    }
-  }
-
   // 最近一条用户消息：误解台账的逐字核对窗（confusionPoints 现在与之同源，见 resolveConfusionPoints）
   const lastLearnerMessage = [...(input.messages || [])].reverse().find((message) => message?.role === 'user')?.content || '';
 
@@ -337,22 +357,6 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
       // 结构化「本轮在等学员作答」（2026-12-07）：收束入口 409 只认这个声明 + pendingCheckpoint，
       // 不再扫正文问号。缺省 false（不声明 = 不等待）。
       ...(control.awaitingLearnerResponse === true ? { awaitingLearnerResponse: true } : {}),
-      ...(acceptanceEvidence && taskCompletionEvidence
-        ? {
-            completionCandidateEvidence: acceptanceEvidence.hasCriteria
-              ? acceptanceEvidence
-              : {
-                  hasCriteria: false,
-                  acceptanceCriteria: null,
-                  anchorTokens: [],
-                  matchedTokens: [],
-                  matchedRatio: taskCompletionEvidence.matched ? 1 : 0,
-                  learnerEvidenceExcerpt: taskCompletionEvidence.learnerEvidenceExcerpt,
-                  decision: taskCompletionEvidence.matched ? 'accepted' : 'rejected',
-                  reason: taskCompletionEvidence.reason,
-                },
-          }
-        : {}),
       ...(screenedCheckpoint ? { checkpoint: screenedCheckpoint } : {}),
       ...(normalizeWarmupOutcomes(control.warmupOutcomes) ?? {}),
       ...(normalizeSupplement(control.supplement) ?? {}),
@@ -494,10 +498,8 @@ export function normalizeCheckpoint(value: Record<string, unknown>): NonNullable
  * 宽域 A 轨 3/10 课 P0 的**可确定性检出**形态扩到检查点出口：
  * ① 题面/选项算式复算（findArithmeticMismatches）——带错题放行会让学生长期记住错误算式，
  *   伤害大于本轮回退为不出题（与「绝不阻塞课堂」纪律一致：丢检查点，课堂照常）；
- * ② 简答答案键泄漏（filterAnswerLeakingKeywords）——判分口径（normalizeForKeywordMatch
- *   + 同义组任一写法包含即命中）下，要点写法出现在作答前可见文本（题干/选项/hint/reply）里
- *   = 照抄即可骗过代码裁决（全量测试报告 14/15 号结论的病根），该要点剔除；全空则降级为
- *   无标准键（expectedKeywords 整字段省略 → judgeCheckpointAnswer 返回 null → model-reference）。
+ * ② 简答答案键泄漏（filterAnswerLeakingKeywords）——当前仅作遥测记录（不剔除或降级 expectedKeywords，
+ *   因为简答已停用字面要点匹配，改由 rubric 语义复核）。
  * 豁免：考点即概念名（每个写法归一后都等于当前教学点名）——「说出概念名」型简答的合法形态。
  */
 
@@ -792,7 +794,7 @@ type NormalizedMisconception = NonNullable<TeachingTurnOutput['analysis']['misco
   evidenceParaphrased?: boolean;
 };
 
-/** 归一化结构化误解台账（G-R-R Phase 1）：过滤缺证据项 + **evidence 逐字核对**，置信度收敛到 0|25|50|75|100 五档 */
+/** 归一化结构化误解台账：过滤缺证据项，evidence 走逐字或 8 字滑窗复核（转述项标 evidenceParaphrased），置信度收敛到五档 */
 export function normalizeMisconceptions(value: unknown, learnerMessage = ''): { misconceptions?: NonNullable<TeachingTurnOutput['analysis']['misconceptions']> } {
   if (!Array.isArray(value) || value.length === 0) return {};
   const mapped: NormalizedMisconception[] = value
@@ -1026,17 +1028,3 @@ export function normalizeHelpSeekingType(value: unknown): { helpSeekingType?: Te
   if (/instrumental/.test(lower)) return { helpSeekingType: 'instrumental' };
   return {};
 }
-
-/**
- * 上线载荷里的对话历史：只保留 角色 / 内容 / 时间（走查 B-3）。
- *
- * 此前每条消息的 `analysis`（理解度/困惑点/情绪/负荷…）随历史一起进载荷，但
- * **teaching-turn 的规则与代码都不读历史消息的 analysis** —— 规则里的
- * `analysis.*`（第 87/104/108/109 条）指的是**本轮要产出的** analysis，
- * 上一轮的分析另走 `analysisStage`（双引擎试点）单独字段。
- * 而 `teaching-wrapup` 的输入是**另处组装**且明确声明"含 analysis 标注"，
- * 因此不受此处影响。
- * 收益：逐条 analysis 让单轮 prompt 多出约 1–2k tokens（首轮实测 ~14.5k），
- * 裁掉可降 TTFT；不影响模型可见的对话文本。
- * 时间戳同样不发：skill 的输入契约就是 `{ role, content }`，且 prompt 未引用消息时间。
- */

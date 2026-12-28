@@ -73,8 +73,25 @@ export function parseBlackboxAction(body: Record<string, unknown>): LearnerActio
     return { type, text } as LearnerAction;
   }
   if (type === 'submit_answer') {
-    if (!answer.trim()) throw new BadRequestError('submit_answer 动作缺少 answer');
-    return { type, answer };
+    const checkpointId = typeof body?.checkpointId === 'string' && body.checkpointId.trim()
+      ? body.checkpointId.trim()
+      : undefined;
+    const selectedOptionIds = Array.isArray(body?.selectedOptionIds)
+      ? body.selectedOptionIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+    const skip = body?.skip === true ? true : undefined;
+    // 手工黑盒动作此前只保留 answer，丢弃 checkpointId/selectedOptionIds/skip，
+    // 导致 adapter 永远报「缺少 checkpointId」；选择/跳过检查点也可能没有自由文本 answer。
+    if (!answer.trim() && selectedOptionIds.length === 0 && skip !== true) {
+      throw new BadRequestError('submit_answer 动作缺少 answer（或 selectedOptionIds / skip）');
+    }
+    return {
+      type,
+      answer,
+      ...(checkpointId ? { checkpointId } : {}),
+      ...(selectedOptionIds.length ? { selectedOptionIds } : {}),
+      ...(skip ? { skip } : {}),
+    };
   }
   if (type === 'submit_code') {
     if (!code.trim()) throw new BadRequestError('submit_code 动作缺少 code');
@@ -116,8 +133,7 @@ export async function runAssistedSessionMutation<T>(
  * 已有会话的「模拟钟」包装（对齐本文件 advance-day 分支的现成模式：
  * resolveSimulationClock 解析会话钟 + runWithSimulatedClock 包住执行）：
  * 在该会话当前模拟时刻（clock.simulatedNow）的上下文内执行 work —— 使学习执行链内的
- * 「今天/now」（温故计划 buildReviewPlan、温故额度记账 daily.date 等）与写入侧同钟
- * （FIX-REPORT-2026-10-06 §5-2 / ROUND2-REVIEW-2026-10-06.md:202）。
+ * 「今天/now」（温故计划 buildReviewPlan、温故额度记账 daily.date 等）与写入侧同钟。
  * 时钟来源 = resolveSimulationClock 的完整口径（session 级 clock > profile 级 > 全局 settings），
  * 与 advance-day / simulated-day.service 完全一致；无任何来源启用时原样直调、不建上下文
  * （现网行为零变化）。

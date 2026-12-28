@@ -1,7 +1,7 @@
 /**
  * 别名解析（逻辑名 → 具体部署）。
  *
- * 设计依据：doc/MODEL_GATEWAY_DESIGN.md §4.2 / §4.4
+ * 设计依据：doc/architecture/MODEL_GATEWAY_DESIGN.md §4.2 / §4.4
  * - 业务只认别名（chat / reasoning / light），绑定由模型层决定 → 「一处切模型」
  * - `requireThinking` 时按能力过滤（`require_parameters` 思路）：只选支持思考的成员；
  *   若没有成员支持，则降级为第一位成员并标记 `degraded`

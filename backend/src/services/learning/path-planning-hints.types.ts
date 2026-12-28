@@ -1,5 +1,4 @@
-import { paceSignalRangeConfig, timeHorizonPaceMapping, tightBudgetConfig } from '../../config/pedagogy.config';
-import { normalizePathDifficulty } from './path-difficulty';
+import { timeHorizonPaceMapping } from '../../config/pedagogy.config';
 import { normalizeDeadlineDate } from './deadline-date';
 import { parseSessionMinutes } from './capacity-authority';
 import { dayKeyOf, endOfDay, parseDayKeyStart } from '../time/day-boundary';
@@ -138,8 +137,8 @@ export function isLowLoadToleranceSignal(value: string): boolean {
 
 /**
  * 中文数字/时间短语 → 周数的确定性兜底解析。
- * 仅用于 timeDimensions.totalWeeks 缺失时钳制 maxWeeks（紧迫场景兜底），
- * 不改变 pace 档位。解析不出返回 null（保持 pace 默认值）。
+ * 用于：① timeDimensions.totalWeeks 缺失时钳制 maxWeeks（紧迫场景兜底）；
+ * ② inferPaceSignal 在映射表未命中时兜底分档。解析不出返回 null（由调用方保持默认）。
  */
 export function inferMaxWeeksFromTimeHorizon(timeHorizon: string | null, now: Date = new Date()): number | null {
   if (!timeHorizon) return null;
@@ -325,17 +324,18 @@ export interface PlanningHints {
   maxWeeksSource: 'deadline_date' | 'legacy_total_weeks' | 'legacy_time_horizon' | 'hard_cap';
   /** 问题规模（goal 层 scope_size 透传，未提供为 null） */
   scopeSize: ScopeSize | null;
-  /** 强制里程碑目标数量（由 scope_size 与 keyStages 共同决定，path LLM 必须精确输出该值，不增减） */
+  /** 内部里程碑目标数量（由 scope_size 与 keyStages 共同决定；仅作容量/预算护栏，不投影提示词、不作为精确校验契约） */
   targetMilestones: number | null;
-  /** 强制每阶段子任务目标数量（由总学时/里程碑数推导，path-task-design 必须精确输出该值） */
+  /** 内部每阶段子任务目标数量（由总学时/里程碑数推导；不投影提示词，不作为 path-task-design 的精确契约） */
   targetSubtasksPerStage: number | null;
   /**
    * 本阶段任务锚（2026-09-28 去等分）：stage-enrichment 逐阶段按该 milestone 实际学时反推，
    * 存在时优先于 targetSubtasksPerStage（全局锚是按总学时均摊的，会合法化 5×10 式等分）。
-   * 仅 path-task-design 逐阶段调用时被注入，path-planning 主生成时为 null。
+   * 当前仅用于代码侧补课判据（不投影进提示词——见 PLANNING_HINT_KEYS_HIDDEN_FROM_PROMPT），
+   * path-planning 主生成时为 null。
    */
   targetSubtasksForStage: number | null;
-  /** 锚定总学时（课次×单次时长/goal 直接推断；存在时 path-planning 须把各阶段学时之和分配到 ±50% 内） */
+  /** 锚定总学时（课次×单次时长/goal 直接推断；仅供内部预算与只读对账，不作为提示词配额或 ±50% 硬校验） */
   targetTotalHours: number | null;
   /** 每阶段学时锚（= targetTotalHours / targetMilestones；存在时各 milestone estimatedHours 应向它收敛，防大预算被模型惯性压回 ~10h/阶段） */
   targetHoursPerMilestone: number | null;
@@ -551,11 +551,11 @@ export function clampStageTasksToHints<T extends { estimatedMinutes?: number }>(
   hints?: { subtasksPerStageRange?: [number, number]; subtaskMinutesRange?: [number, number] } | null,
   options?: {
     /**
-     * 跳过任务数上界裁剪（subject 教材路径专用，2026-11-25）。
-     * 实证：数学/高数阶段描述列了 5-6 个小节，模型也产出了 6-7 节课并逐节点名；
-     * 时间预算推导出的 subtasksPerStageRange 上界=4 把它们裁成 4 节，1.5 量词、
-     * 1.6/1.8 连续性整节消失——内容覆盖被时间锚吃掉。教材路径以覆盖优先（与 prompt 同口径），
-     * 只保留单课分钟上界钳制。
+     * 跳过任务数上界裁剪（当前生成链与重排链对全部路径传入 true，并非仅教材路径；
+     * 2026-11-26 起生效）。实证：数学/高数阶段描述列了 5-6 个小节，模型也产出了 6-7 节课
+     * 并逐节点名；时间预算推导出的 subtasksPerStageRange 上界=4 把它们裁成 4 节，1.5 量词、
+     * 1.6/1.8 连续性整节消失——内容覆盖被时间锚吃掉。课数由模型认知闭环决定，只保留单课
+     * 分钟上界钳制。
      */
     skipCountCap?: boolean;
   },

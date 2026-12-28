@@ -1,15 +1,9 @@
 import prisma from '../../config/database';
 import { loadTeachingMessagesForIds } from './teaching-session-message-store';
 import learningStateService from '../learning/learning-state.service';
-import { getSceneFramingNormalizedInput, resolveNormalizedInputSnapshot, resolvePersistedNormalizedInput } from '../learning/learning.helpers';
-import { extractPromptMaterials, TEACHING_MATERIAL_LIMITS, type PromptMaterial } from '../materials/material-prompt-projection';
-import { extractSectionWindow, type ActiveTaskMaterialExcerpt } from '../materials/material-sections';
-import { isMaterialSemanticEnabled, recallMaterialChunks } from '../materials/material-semantic.service';
-import { findWebRecordBySourceUrl } from '../materials/material-web-ingest.service';
-import { readMaterial } from '../materials/material-store';
+import { extractTopicPackId } from '../materials/material-prompt-projection';
 import { learnerSnapshotRefreshService, type LearnerSnapshotRefreshInput } from '../learner/LearnerSnapshotRefreshService';
-import { teachingStrategyConfig } from '../../config/pedagogy.config';
-import type { TeachingKnowledgePointState, TeachingSessionRecord } from './TeachingSessionRepository';
+import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import { learnerProjectionService } from '../learner/LearnerProjectionService';
 import { decideTaskDifficulty, resolveBaselineLevel } from '../learner/TaskDifficultyAdjustmentService';
 import { classifyLoadWithSafety } from '../learning/learning-load-verdict';
@@ -22,13 +16,10 @@ import { AI_TEACHING_AGENT_ID } from './teaching-turn-shared';
 import { predictionCalibrationService, isColdStartPrediction } from '../learner/PredictionCalibrationService';
 import { loadRetrievabilityHints } from './retention-hints';
 import { getActiveForConcepts } from '../learner/misconception-ledger.service';
-import type { ReviewPlan } from '../memory/review-plan.service';
 import { buildMasteredLastSeenAtMap } from './anchor-probe-emit';
 import { logger } from '../../utils/logger';
 import { buildEmergentCandidateFeed, selectEmergentCandidatesForFeedFromRows, EMERGENT_KC_CANDIDATE_EVIDENCE_KEY } from '../../utils/emergent-kc-candidate-feed';
 import { applyEmergentFeedGate, logEmergentCaptureRaceMetric, resolveEmergentFeedGateMode } from '../../utils/emergent-kc-feed-gate-feed';
-import { conceptRegistryService } from '../learner/concept-registry.service';
-import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 // 2026-10-24 架构优化批 1 拆分：类型与纯助手迁至 teaching-context-* 四模块；此处再导出保持既有导入路径
 import {
   buildCognitiveFrame,
@@ -37,6 +28,7 @@ import {
   determineTaskMode,
   fetchGraphNeighbors,
   normalizeConcept,
+  parsePathPromptTemplate,
   parsePathSummary,
   pickPrerequisiteConcepts,
   resolvePathAnchorFromPath,
@@ -58,6 +50,7 @@ import {
   resolveActiveTaskMaterialExcerpts,
   resolveEntryStateForTeaching,
   resolvePathMaterialsForTeaching,
+  resolveTopicScopeForTeaching,
   resolvePathTopologyForTeaching,
   resolveSchoolAnchorForTeaching,
   resolveTaskMaterialPayloadForTeaching,
@@ -365,7 +358,13 @@ async function buildTeachingScenarioContextImpl(
   // 误解台账（G-R-R Phase 2）：拉取当前任务相关概念的活跃误解，注入教学上下文
   // 2026-09-26 课前注入：任务设计期的迷思预判（source='planned'）合成进同一通道，
   // teaching-turn 按 source 区分话术（预判→诊断性提问；已观察→可引用过往错误）
-  const priorMisconceptions = await getActiveForConcepts(userId, dedupeConcepts([
+  // 2026-12-28 KV 优化：同课后续回合优先复用 frozenTeachingPrefix.priorMisconceptions，
+  // 使该字段稳定留在 systemContent 前缀内（避免每回合在动态尾全价重发）。
+  const priorMisconceptions = frozenTeachingPrefix
+    && 'priorMisconceptions' in frozenTeachingPrefix
+    && Array.isArray(frozenTeachingPrefix.priorMisconceptions)
+    ? frozenTeachingPrefix.priorMisconceptions as TeachingScenarioContext['priorMisconceptions']
+    : await getActiveForConcepts(userId, dedupeConcepts([
     ...primaryConcepts,
     ...prerequisiteConcepts,
     ...supportingConcepts,
@@ -627,10 +626,13 @@ async function buildTeachingScenarioContextImpl(
       pathSummary: parsePathSummary(path.aiPromptTemplate),
       subject: path.subject,
     },
-    // 资料 → 课堂：从路径模板里取回资料包并投影（Turn 2+ 优先复用冻结前缀）
+    // 专题归属与边界 → 课堂：从路径模板解析 topicPackId（仅供按需跨包 RAG）与 title/audience/exclude（非专题路径均为 null，零额外载荷）
+    topicPackId: extractTopicPackId(parsePathPromptTemplate(path.aiPromptTemplate || null)),
+    topicScope: resolveTopicScopeForTeaching(path.aiPromptTemplate),
+    // 资料 → 课堂：从路径模板里取回资料包并投影（含中途追加的 C 端个人资料；Turn 2+ 优先复用冻结前缀）
     materials: frozenTeachingPrefix && 'materials' in frozenTeachingPrefix
       ? (frozenTeachingPrefix.materials ?? null)
-      : resolvePathMaterialsForTeaching(path.aiPromptTemplate),
+      : resolvePathMaterialsForTeaching(path.aiPromptTemplate, userId),
     // 章节 → 课堂：当前任务引用的章节原文窗口（Turn 2+ 复用冻结前缀，避免向量重召回波动击穿 KV 缓存）
     activeTaskMaterialExcerpts: frozenTeachingPrefix && 'activeTaskMaterialExcerpts' in frozenTeachingPrefix
       ? (frozenTeachingPrefix.activeTaskMaterialExcerpts ?? null)
@@ -674,7 +676,7 @@ async function buildTeachingScenarioContextImpl(
     retentionHints: retentionHints.length > 0 ? retentionHints : undefined,
     paceMode: (learnerSnapshot.learningControlState as { paceMode?: 'recover' | 'push' | 'steady' } | null | undefined)?.paceMode,
   };
-  const predictionCall = () => buildLearnerPrediction(userId, path.id, task.id, milestone?.id, previousSession?.id, {
+  const predictionCall = (detachFromRequestAbort = false) => buildLearnerPrediction(userId, path.id, task.id, milestone?.id, previousSession?.id, {
     fatigueSignal: learningState ? classifyLoadWithSafety({ ktl: learningState.ktl, lf: learningState.lf }).fatigueRisk : undefined,
     // issue #194：摘要取自本次教学上下文已加载的画像快照，与 conceptLedger 等同一数据源；
     // 预测器不再自己查 learner_evidence（旧行为见 fetchLatestKnowledgeSummary 已删除）。
@@ -685,6 +687,7 @@ async function buildTeachingScenarioContextImpl(
       learningObjectives: primaryConcepts,
     },
     hardEvidence,
+    detachFromRequestAbort,
   });
   if (frozenTeachingPrefix && 'learnerPrediction' in frozenTeachingPrefix) {
     context.learnerPrediction = frozenTeachingPrefix.learnerPrediction ?? null;
@@ -694,13 +697,14 @@ async function buildTeachingScenarioContextImpl(
     }
   } else if (options?.deferPrediction) {
     // 并行模式：先把上下文交回去，预测结果由调用方在合适的时点 await（引擎与板书设计并行）。
-    // buildLearnerPrediction 内部吞掉全部异常、只会 resolve，这里不会产生无人接住的 rejection。
+    // 2026-12-27：脱离短命 HTTP 请求的 abortSignal（仅受自身 PREDICTION_TIMEOUT_MS 约束），
+    // 防止开课/读会话请求返回后立刻把在途预测在 0–48ms 掐死导致 64% CALLER_ABORTED。
     (context as typeof context & { pendingLearnerPrediction?: Promise<void> }).pendingLearnerPrediction =
-      predictionCall().then((prediction) => {
+      predictionCall(true).then((prediction) => {
         context.learnerPrediction = prediction;
       });
   } else {
-    context.learnerPrediction = await predictionCall();
+    context.learnerPrediction = await predictionCall(false);
   }
 
   return context;
@@ -724,6 +728,8 @@ const PREDICTION_FAILURE_COOLDOWN_MS = 60 * 1000;
 const PREDICTION_TIMEOUT_COOLDOWN_MS = 10 * 60 * 1000;
 /** 失败冷却登记（进程内，`userId:taskId` → 冷却截止时刻；多实例各自维护，最坏只是多试几次） */
 const predictionFailureCooldown = new Map<string, number>();
+/** 进程内单飞去重（2026-12-27）：同 `userId:taskId` 在途预测共用同一次调用，杜绝并发踩踏与连环 CALLER_ABORTED */
+const predictionInFlight = new Map<string, Promise<LearnerPredictionContext | null>>();
 
 function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
   const controller = new AbortController();
@@ -796,9 +802,46 @@ export async function buildLearnerPrediction(
       retentionHints?: Array<{ concept: string; retrievability: number }>;
       paceMode?: 'recover' | 'push' | 'steady';
     };
+    /**
+     * 并行延迟预热场景为 true：不绑定外层 HTTP 请求的 abortSignal，仅受本地 PREDICTION_TIMEOUT_MS 约束，
+     * 避免短命请求结束时把已发出的预测在 0–48ms 内掐断。
+     */
+    detachFromRequestAbort?: boolean;
   },
 ): Promise<LearnerPredictionContext | null> {
   const cooldownKey = `${userId}:${taskId}`;
+  const existingInFlight = predictionInFlight.get(cooldownKey);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+
+  const runPromise = runBuildLearnerPrediction(
+    userId,
+    pathId,
+    taskId,
+    milestoneId,
+    sessionId,
+    opts,
+    cooldownKey,
+  );
+  predictionInFlight.set(cooldownKey, runPromise);
+  void runPromise.finally(() => {
+    if (predictionInFlight.get(cooldownKey) === runPromise) {
+      predictionInFlight.delete(cooldownKey);
+    }
+  });
+  return runPromise;
+}
+
+async function runBuildLearnerPrediction(
+  userId: string,
+  pathId: string,
+  taskId: string,
+  milestoneId: string | undefined,
+  sessionId: string | undefined,
+  opts: Parameters<typeof buildLearnerPrediction>[5],
+  cooldownKey: string,
+): Promise<LearnerPredictionContext | null> {
   // 超时后用于真正中止底层请求（executor 硬超时本身只是「不再等待」，不取消 handler）
   let llmController: AbortController | null = null;
   let predictionStartedAt = 0;
@@ -846,9 +889,9 @@ export async function buildLearnerPrediction(
     if (he.paceMode !== undefined) evidencePayload.paceMode = he.paceMode;
     const controller = new AbortController();
     llmController = controller;
-    // issue #182 ④：executor 以 options.abortSignal 覆盖请求级信号（skills/executor.ts:241-242），
-    // 故把客户端断开信号并入，否则「切页/断开即时取消」在本调用点会退化为仅守住本地超时。
-    const parentSignal = getRequestContext().abortSignal;
+    // issue #182 ④：同步调用合并客户端断开信号；deferPrediction 后台预热（detachFromRequestAbort=true）
+    // 脱离短命请求信号，只受本地超时控制器约束，避免开课返回后把在途预测掐死。
+    const parentSignal = opts.detachFromRequestAbort ? undefined : getRequestContext().abortSignal;
     const abortSignal = parentSignal
       ? combineAbortSignals([parentSignal, controller.signal])
       : controller.signal;
@@ -870,6 +913,16 @@ export async function buildLearnerPrediction(
       // 原 Promise.race 版本超时记为成功、从失败率里消失，监控看不见预测器故障。
       timeout: PREDICTION_TIMEOUT_MS,
       abortSignal,
+      contextEnvelope: {
+        schemaVersion: 'context-envelope/v1',
+        principal: { userId },
+        session: {
+          sessionId: sessionId || pathId,
+          conversationId: sessionId || pathId,
+          pathId,
+          taskId,
+        },
+      },
     })) as LearningPredictorOutput | null;
 
     if (!prediction) {

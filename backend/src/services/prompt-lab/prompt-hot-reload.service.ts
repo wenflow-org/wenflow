@@ -18,6 +18,8 @@ import {
   type CoreAgentPromptEnsureResult,
 } from '../prompt-manifest/seed-core-agent-prompts';
 import { clearYamlFileCache } from './yaml-file-cache';
+import { resetPromptContractCache } from './resolve-prompt-contract';
+import { resetRuntimeContractCache } from './resolve-runtime-contract';
 
 export type PromptHotReloadTrigger = 'watcher' | 'manual';
 
@@ -60,6 +62,8 @@ export interface PromptHotReloadDeps {
   clearPromptCache: (agentId: string) => void;
   clearAllPromptCaches: () => void;
   clearRoutingCache: () => void;
+  /** 清掉 promptContract / runtimeContract 的 manifest 解析缓存（无 TTL，必须显式失效） */
+  resetContractCaches: () => void;
 }
 
 function createDefaultDeps(): PromptHotReloadDeps {
@@ -75,6 +79,10 @@ function createDefaultDeps(): PromptHotReloadDeps {
       agentConfigService.clearAllCachedPrompts();
     },
     clearRoutingCache: () => clearRoutingCache(),
+    resetContractCaches: () => {
+      resetPromptContractCache();
+      resetRuntimeContractCache();
+    },
   };
 }
 
@@ -345,6 +353,12 @@ export class PromptHotReloadService {
         if (isFull) {
           this.deps.clearAllPromptCaches();
         }
+      }
+
+      // manifests/*.yaml 的 promptContract / runtimeContract 解析缓存没有 TTL；只清 yaml 文件缓存
+      // 不足以让新契约生效。全量 reload 与任意 manifest 变更都必须显式重置（2026-12-28）。
+      if (isFull || changedFiles.some((file) => file.startsWith('manifests/'))) {
+        this.deps.resetContractCaches();
       }
 
       if (shouldSyncOrchestration) {

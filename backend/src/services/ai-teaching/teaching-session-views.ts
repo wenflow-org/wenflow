@@ -30,7 +30,6 @@ import { countEvidencedConfusions, resolveUnderstandingReading } from './checkpo
 import { now } from '../../core/clock';
 import { cloneKnowledgePoints } from './teaching-knowledge-state';
 import { parseSessionArtifacts } from './checkpoint-shared';
-import { extractTaskMaterialExcerpt, looksLikeNumericTaskMaterial } from './teaching-material-shape';
 import type { TeachingOpening } from './AITeachingCoordinator';
 import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import type { TeachingScenarioContext } from './TeachingContextBuilder';
@@ -154,12 +153,6 @@ export function buildRecoveredOpening(session: TeachingSessionRecord): TeachingO
  */
 import {
   buildOpeningActionChips,
-  ensureOpeningActionLine,
-  ensureOpeningMaterialGrounding,
-  ensureOpeningTaskMaterial,
-  ensureConfusionMaterialOnScreen,
-  ensureOpeningSampleHonesty,
-  composeWelcome,
 } from './teaching-opening-guards';
 export * from './teaching-opening-guards';
 

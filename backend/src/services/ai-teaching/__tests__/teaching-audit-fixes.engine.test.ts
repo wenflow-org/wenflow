@@ -90,6 +90,7 @@ jest.mock('../../memory/memory-trace.service', () => ({
 }))
 jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
+  rerouteMisconceptionConceptKey: (key: string) => key,
 }))
 /* 测试不得依赖本机是否配置了判定模型网关：CI 没有 judge 配置（precheck=null），
    本地有配置时会真的调模型（P0-6 的 endIntent 此前只在本地碰巧为 true）。
@@ -808,5 +809,108 @@ describe('三课型结课 & 终检矩阵（full / compact / dialogue，真实 pr
     expect(exitResult.knowledgePoints).toEqual([
       expect.objectContaining({ name: kcName, status: 'mastered', progress: 100 }),
     ]);
+  });
+
+  it('2026-12-27 审计修复：dialogue 课先修支线（patch）回合不消耗主线 KC 首答次数，回到主线独立答对后可正常拿到 independent=true', async () => {
+    const kcLabel = '从纪要中区分事实与推断';
+    const dialogueContract: LessonContract = {
+      ...contract,
+      coreKcs: [{ kcId: 'kc-1', name: kcLabel }],
+      minIndependentEvidence: 1,
+      minTurns: 2,
+      requireDepthCheck: true,
+    };
+
+    // 第 1 轮：学生提出先修缺口 → 进入 patch 支线，即便模型顺手输出了 hinted 的 conceptMastery 也不得写入 dialogueEvidence
+    mockTurnSkill.mockReset();
+    mockTurnSkill.mockResolvedValueOnce({
+      success: true,
+      internal: { ext: { teachingTurnOutcome: { artifact: {
+        reply: '先快速补一下：一手来源是原始出处，转述来源是二手摘要。回到主线，你怎么区分下面这两句？',
+        analysis: {
+          understanding: 0.7,
+          engagement: 0.9,
+          confusionPoints: [],
+          studentNeed: 'prerequisite_gap',
+          ktEstimate: {
+            conceptMastery: [{
+              kcId: 'kc-1',
+              conceptKey: kcLabel,
+              mastery: 0.8,
+              independence: 'hinted',
+              evidence: '学生问了什么是一手来源和转述来源',
+            }],
+          },
+        },
+        knowledge: { currentPoint: kcLabel, points: [{ name: kcLabel, status: 'learning', progress: 65 }] },
+        control: { isCompletionCandidate: false },
+        pedagogy: { strategies: ['scaffolding'] },
+      } } } },
+    });
+    const patchSession = sessionRecord({
+      messages: MESSAGES_WITH_ANALYSIS,
+      knowledgeState: [{ name: kcLabel, status: 'learning', progress: 40 }],
+      teachingState: {
+        classroomContext: { stage: { current: 'teaching' } },
+        lessonPhase: phaseState('build', { profile: 'dialogue', segments: [SEGMENTS[0]], phaseTurns: 1, totalTurns: 3 }),
+        sessionArtifacts: { lessonContract: dialogueContract },
+      },
+    });
+    mockClaimOperation.mockResolvedValueOnce(claim(patchSession));
+    await processStudentMessage('sess-1', '请先补一下，什么是一手来源和转述来源的区别？', {
+      operationClaim: claim(patchSession) as never,
+    });
+    const patchCommit = committedAt(0);
+    const patchDialogueEvidence = (patchCommit.teachingState as { sessionArtifacts?: { dialogueEvidence?: unknown[] } })
+      .sessionArtifacts?.dialogueEvidence ?? [];
+    expect(patchDialogueEvidence).toHaveLength(0);
+
+    // 第 2 轮：回到主线（answer），学生无提示答对并通过 depthCheck → 正常获得 independent=true 与 met=true
+    mockTurnSkill.mockResolvedValueOnce({
+      success: true,
+      internal: { ext: { teachingTurnOutcome: { artifact: {
+        reply: '判断非常准确，连反例边界也识别出来了。',
+        analysis: {
+          understanding: 0.92,
+          engagement: 0.95,
+          confusionPoints: [],
+          studentNeed: 'answer',
+          ktEstimate: {
+            conceptMastery: [{
+              kcId: 'kc-1',
+              conceptKey: kcLabel,
+              mastery: 0.92,
+              independence: 'unaided',
+              evidence: '第一句有原始数据与时间属于可核验事实，第二句“下季度必涨”是无依据推断',
+              depthCheck: { passed: true, evidence: '把二手转发截图当成一手证据会误判事实边界' },
+            }],
+          },
+        },
+        knowledge: { currentPoint: kcLabel, points: [{ name: kcLabel, status: 'mastered', progress: 92 }] },
+        control: { isCompletionCandidate: true },
+        pedagogy: { strategies: ['feedback'] },
+      } } } },
+    });
+    const spineSession = sessionRecord({
+      messages: MESSAGES_WITH_ANALYSIS,
+      knowledgeState: [{ name: kcLabel, status: 'learning', progress: 65 }],
+      teachingState: {
+        classroomContext: { stage: { current: 'teaching' } },
+        lessonPhase: phaseState('close', { profile: 'dialogue', segments: [SEGMENTS[0]], phaseTurns: 2, totalTurns: 5, passedPhases: ['transfer'], checksInPhase: 1 }),
+        sessionArtifacts: {
+          lessonContract: dialogueContract,
+          dialogueEvidence: patchDialogueEvidence,
+        },
+      },
+    });
+    mockClaimOperation.mockResolvedValueOnce(claim(spineSession));
+    await processStudentMessage('sess-1', '第一句有原始数据和时间属于事实，第二句下季度必涨是推断，二手转发截图不能当一手证据。', {
+      operationClaim: claim(spineSession) as never,
+    });
+    const spineCommit = committedAt(1);
+    const spineReport = (spineCommit.teachingState as { sessionArtifacts?: { lessonReport?: { met?: boolean; independentKcs?: string[] } } })
+      .sessionArtifacts?.lessonReport;
+    expect(spineReport?.met).toBe(true);
+    expect(spineReport?.independentKcs).toEqual([kcLabel]);
   });
 });

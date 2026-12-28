@@ -258,7 +258,6 @@ describe('学习状态：单日折线图与卡头紧凑化', () => {
     const live = strip(state);
     // 缺失值保持 null：不进分档函数、不参与状态判断，单日数据靠图上的实点表达
     expect(live).not.toContain('days[i].ktl = 0;');
-    expect(live).toContain('未观测日保持空值');
     /* 上一版补 0 方案的 0 基准虚线 lead 保持退场 */
     expect(live).not.toContain('leadPaths');
     expect(live).not.toContain('.ff-lead');

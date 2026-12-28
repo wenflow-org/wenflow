@@ -484,7 +484,7 @@ router.get('/protocol-view', (_req: Request, res: Response) => {
       ],
       notes: [
         '本视图为静态摘要，反映当前代码 V3.6 时的协议形态。',
-        '改造路线：详见 doc/AGENT_IO_DESIGN_V3.md（Phase 2 计划：Path 阶段字段路由化 → 替换 aiPromptTemplate JSON blob）。',
+        '改造路线：Phase 2 计划为 Path 阶段字段路由化 → 替换 aiPromptTemplate JSON blob（原设计文档已不在当前仓库）。',
         '修改这两份协议涉及多 service 重构，不在 Prompt 运营中心范围内。',
       ],
     },

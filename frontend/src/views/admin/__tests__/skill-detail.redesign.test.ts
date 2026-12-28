@@ -171,7 +171,7 @@ versionsMock.mockResolvedValue({
 overviewMock.mockResolvedValue({
   data: { data: { items: [{ agentId: 'skill:skill-a', kind: 'skill', displayName: '教学回合', health: 'good', file: { path: 'prompts/skill.teaching.md' } }] } }
 })
-/* core YAML（协议页签：输入契约 = inputs 声明 + 输出字段/规则表单的同一份数据） */
+/* core YAML（指令与字段页签：输入契约 = inputs 声明 + 输出字段/规则表单的同一份数据） */
 const CORE_MOCK = {
   data: {
     core: {
@@ -470,7 +470,7 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
   it('Prompt 查看弹层（modal--wide）：只读展示生效内容，关闭/Esc 可收', async () => {
     const w = mountDetail()
     await settle()
-    await w.findAll('.mk-subtab')[1].trigger('click') // 协议页签（运行时置首后非默认）
+    await w.findAll('.mk-subtab')[1].trigger('click') // 指令与字段页签（运行概览置首后非默认）
     await nextTick()
 
     // 2026-12-05：入口随 System Prompt 一起收进源码卡（原先是独立卡头的主按钮）

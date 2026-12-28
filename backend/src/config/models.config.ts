@@ -16,7 +16,7 @@
  *   供应商且 modelId 在其目录内才按限定式解析，否则整体按裸 id / 字面量处理——
  *   聚合网关的模型 id 自带 `/`（如 openrouter 风格）不会被误伤）。
  *
- * 规则与示例见 `config/llm-providers.json` 的 $header/$rules 与 doc/MODEL_GATEWAY_DESIGN.md §4.2。
+ * 规则与示例见 `config/llm-providers.json` 的 $header/$rules 与 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.2。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,8 +30,7 @@ import path from 'node:path';
  *   成本计算器会返回 `usd: null / pricingKnown: false`，**不会**用 0 冒充成本。
  * - 字段**出现即必须是正有限数**（> 0：非有限数 / 负数 / 0 一律按配置非法拒绝加载，
  *   见 `asPricing`）——负值或 Infinity 会静默产出负成本 / 无穷金额，比"未知"更危险。
- * - 仅改价时才更新此表；首版不含 `effectiveFrom`，调价历史见
- *   `doc/UPGRADE_DIRECTION_20Q.md` §2 Q20 / §7（后续可增量迁到系统库 `model_pricing`）。
+ * - 仅改价时才更新此表；首版不含 `effectiveFrom`（后续可增量迁到系统库 `model_pricing`）。
  */
 export interface ModelPricing {
   /** 未命中缓存的输入 token 单价（USD / 1M tokens） */
@@ -135,7 +134,7 @@ export interface ModelDefinition {
   vision?: boolean;
   /**
    * 输出 token 硬上限（上游限制）。语义 = **能力上限**，不是请求参数：
-   * 只在调用方声明值越界时用于封顶（见 doc/MODEL_GATEWAY_DESIGN.md §4.3）。
+   * 只在调用方声明值越界时用于封顶（见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.3）。
    */
   maxOutputTokens?: number;
   /**
@@ -153,12 +152,12 @@ export interface ModelDefinition {
    * 上游是否真的执行 `thinking:{type:'disabled'}`（默认 true = 标准 OpenAI 行为）。
    * 2026-12-15 实测 newapi 上 agnes-2.5-flash / muse-ember-1.1 接受该字段但仍默认思考
    * （reasoning tokens 照烧、小预算下正文仍为空）——这类模型声明 false 后，
-   * thinking-retry-policy 不再把「关思考重试」当兜底（见 doc/MODEL_GATEWAY_DESIGN.md §4.5）。
+   * thinking-retry-policy 不再把「关思考重试」当兜底（见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.5）。
    */
   canDisableThinking?: boolean;
   /**
    * 本地并发上限（同模型同时进行的上游请求数）。未配置 = 不限（默认）。
-   * 超限与上游 429 同构，交回统一退避链路；见 doc/MODEL_GATEWAY_DESIGN.md §4.6。
+   * 超限与上游 429 同构，交回统一退避链路；见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.6。
    */
   maxParallelRequests?: number;
   /**

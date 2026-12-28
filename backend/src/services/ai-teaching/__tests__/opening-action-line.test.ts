@@ -376,4 +376,15 @@ describe('ensureOpeningActionLine：message 与 question 不重复承载同一�
     expect(result.question).toBe('');
     expect(result.quickReplies).toEqual([]);
   });
+
+  it('message 以自然祈使句式直接邀请开口（句号收尾）时，也不再强塞万能模板兜底按钮', () => {
+    const result = ensureOpeningActionLine({
+      message: '1938 年抗战刚打快一年，社会上对前途吵成了一锅粥。先挑一段你最有感触的说法，说说它把结局押在了哪些条件上。',
+      question: '',
+      quickReplies: [],
+      mode: 'example-first',
+    }, context);
+    expect(result.question).toBe('');
+    expect(result.quickReplies).toEqual([]);
+  });
 });

@@ -130,7 +130,7 @@ export function auditCapabilityConsumers(
       }
       if (symbol && !source.includes(symbol)) {
         issues.push({
-          level: 'warning',
+          level: 'error',
           code: 'CONSUMER_SYMBOL_MISSING',
           field: entry.field,
           detail: `src/${file} 中找不到符号「${symbol}」（消费点可能已重构，账本需同步）`,

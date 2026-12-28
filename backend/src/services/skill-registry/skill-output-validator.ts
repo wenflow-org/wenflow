@@ -19,7 +19,7 @@
  *   **不会**用空 `{}` 的严格 object 误拒，也不改动现存 skill 行为。
  *
  * 与 skill 自有 validateParsedOutput（领域校验）互补：领域校验先行，
- * 本校验器作为"字段声明契约"层兜底（试点 skill 白名单启用）。
+ * 本校验器作为"字段声明契约"层兜底（默认全部 LLM skill 启用，仅 FIELD_VALIDATION_EXCLUDED_SKILLS 例外）。
  * 类型词表单一来源：yaml-vocabulary CORE_FIELD_TYPES（2026-08 词表统一）；
  * 严格编译器单一来源：prompt-lab/json-schema-compiler（纯函数，无 IO）。
  */
@@ -527,7 +527,7 @@ export function validateCoreFieldDeclarations(fields: CoreFieldDeclaration[]): s
  * 排除名单：默认全部 LLM skill 启用 fields 契约校验，
  * 以下场景排除（按原因分类）：
  * - 平台守门直调：semantic-freeze-judge（发布门禁，失败后果重，不走常规重试语义）
- * - 模拟器家族：virtual-learner-*（turn 字段多、fallback 路径特殊、referee 旁路通道）
+ * - 模拟器家族：simulation-*（turn 字段多、fallback 路径特殊、referee 旁路通道；部分旧别名为 virtual-learner-*）
  */
 const FIELD_VALIDATION_EXCLUDED_SKILLS = new Set([
   'skill:semantic-freeze-judge',

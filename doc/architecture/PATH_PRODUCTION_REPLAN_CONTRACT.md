@@ -67,7 +67,7 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 |---|---|---|
 | `regenerate`（无学习进度） | 支持 | 整路径覆盖重建（replace-path）：删除旧 milestones 重建 |
 | `regenerate`（有 `completed`、无 `in_progress`） | 支持 | 收敛为 replan-stage：重设计当前活动阶段、保留已完成；带 `fromStageNumber` 时转为从该阶段起的多阶段重排 |
-| `regenerate` + `mode=rebuild-all` | 支持 | 显式「整条重来」：即使有 `completed` 也走 replace-path 整建（旧课堂/记录孤儿化保留在库）；有 `in_progress` → 409 `PATH_MUTATION_HAS_IN_PROGRESS` |
+| `regenerate` + `mode=rebuild-all` | 支持 | 显式「整条重来」：即使有 `completed` 也走 replace-path 整建（旧课堂/记录孤儿化保留在库）；入口预检：有 `in_progress` 且存在未结束课堂 → 409 `PATH_MUTATION_HAS_IN_PROGRESS`（带课堂清单）；没有挡路课堂时入口放行，但 core 的 replace-path 安全闸门仍把 `in_progress` 视为阻断状态（`PATH_MUTATION_HAS_LEARNING_PROGRESS`） |
 | `regenerate` + `adjustments` | 支持 | `adjustments` **不是分支开关**（分支由学习进度决定）；它作为 `reason` 与 `normalizedInput.understanding.adjustments` 注入，重规划时最高优先级 |
 | `replan` + `mode=overwrite` | 支持（默认模式） | 就地重设计**单个目标阶段**（resolveStageReplanTarget 定位当前活动阶段）：删除该阶段未完成任务、保留已完成（order 续排）、冻结学习证据、rollbackSnapshot 可恢复；发 `path:adjusted` 事件 |
 | `replan` + `mode=compress` | 支持（压缩模式） | 同为单阶段重设计，但把压缩意图交给模型：`REPLAN_TASK_RATIO.compress = 0.5` 经 `resolveReplanTaskRatio` 注入 **`repairHints.replanRatio`**（提示词按 `<1` 分叉：只合并同质步骤、删重复巩固，不删真实交付物与业务判断任务），压缩时保护 core 任务、优先删减 flexible。学时仅作为展示用粗估，课数由模型的认知闭环决定，代码不按学时×系数反推目标课数，也不据此裁剪课数 |
@@ -75,7 +75,7 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 
 契约字段：
 
-- `triggerSource`: `goal-conversation|learner-model-agent|ai-teaching|admin|system|api`
+- `triggerSource`: `goal-conversation|profile-learner-model-agent|ai-teaching|admin|system|api`（路由 schema 允许值；服务层类型另接受内部值 `skill:profile-learner-model`、`teaching-agent`）
 - `mode`: replan 用 `new_version|overwrite|compress`（服务端默认 `overwrite`；`new_version` 抛 `PATH_VERSIONING_NOT_SUPPORTED`；`compress` 经 `repairHints.replanRatio=0.5` 把压缩意图交给模型，不注入课数配额）；regenerate 另接受 `rebuild-all`（显式整条重建）
 - `evidence`: 自定义证据对象
 - `adjustments`（regenerate 专用）: 用户补充说明文本
@@ -116,7 +116,7 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 
 - 已学内容冻结（`completed` 任务不可改写）
 - **重调（replan-stage）的拦截条件是「范围内有未结束课堂」**（409 `PATH_MUTATION_HAS_OPEN_SESSION`，响应附课堂清单，前端据此走「一键清场 → 自动重试」闭环）。不以 `in_progress` 状态字段单独拦截——放弃收尾与超时收尾可能遗留 `in_progress` 标记，拿它拦截会导致「清场 → 重试」永久 409（`path-mutation-safety.ts`）
-- **replace-path 的拦截条件是「有学习进度（`completed`/`in_progress`）或已完成课堂证据」**（409）；用户主动整条重建（`mode=rebuild-all`）时 `allowCompleted` 放行已完成，仅拦 `in_progress`
+- **replace-path 的拦截条件是「有学习进度（`completed`/`in_progress`）或已完成课堂证据」**（409）；用户主动整条重建（`mode=rebuild-all`）时 `allowCompleted` 放行已完成与已完成课堂证据，但安全闸门仍拦 `in_progress`。入口预检会先拦有未结束课堂的 `in_progress`（409 `PATH_MUTATION_HAS_IN_PROGRESS`，带课堂清单）
 - 默认重调模式为 `overwrite`
 - **重排不静默改写学时**：阶段/路径的 `estimatedHours` 回写 = 任务分钟如实累加（1 位小数，下限 0.1），与生成链、展示口径同一换算；重排链路没有任何「按目标学时放大/压缩」或「向上取整到整小时」的逻辑。重排前后内容快照与回退（`path-replan-snapshot`）同样只按任务分钟重算。
 - **重排与生成同口径**：`normalizedInput.planningHints` 经 `planningHintsForPrompt` 剥掉学时/课数配额键后再交给模型；课数上界一律不裁（`clampStageTasksToHints(..., { skipCountCap: true })`），只钳单课分钟上界（学习者自述的单次坐姿上限）。

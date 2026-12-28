@@ -1,82 +1,40 @@
-import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
 import { withTransaction } from '../../../utils/with-transaction';
-import { executeSkill } from '../../../skills';
-import { recordKcMappingDegradation } from './kc-mapping-degradation';
-import { runWithPathGenerationContext } from './generation-request-context';
-import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
-import { stageDesignerDefinition } from '../../../skills/path-task-design';
-import {
-  applyGranularityBoundsToHints,
-  clampHintsToOneSitting,
-  clampStageTasksToHints,
-  ONE_SITTING_MAX_HOURS,
-  orderStageTasksByTopology,
-  remapStageTaskReferences,
-  repairForwardReferences,
-} from '../path-planning-hints';
 import {
   appendDescriptionNote,
   reconcileDeliveryConservation,
 } from './path-fill-note';
 import { auditStageBudget } from './stage-budget-invariant';
-import { auditGeneratedPath, reorderStageTasks } from './path-structure-integration';
+import { auditGeneratedPath } from './path-structure-integration';
 import { sanitizeUserFacingText } from '../user-facing-text';
-import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
-import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
-import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
+import { detectStageFiller, isStageFiller } from './stage-filler';
 import {
-  supplementZeroRefStage,
-  createZeroRefSupplementGate,
   type ZeroRefSupplementAudit,
 } from './stage-material-supplement';
-import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
+import { type PathSchoolAnchor } from './school-anchor';
 import { buildAnchorGoalNote } from './school-anchor-goal';
-import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
-import { assembleStageDesignerChannels } from '../../field-dispatcher';
-import { extractPromptMaterials, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
-import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
-import { summarizeSectionRefPositions } from '../../materials/material-refs';
-import { auditStageMaterialCoverage } from './stage-material-coverage-audit';
-import type { PreviousStageOutcome } from './progressive-design';
+import { bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
 import {
   assertGenerationRunFence,
-  assertStageTasksPresent,
-  calculateStageProgress,
 } from '../path-generation-status';
-import { assertPathMutationSafe, isPathMutationConflictError } from '../path-mutation-safety';
-import { conceptRegistryService } from '../../learner/concept-registry.service';
-import { conceptGraphService } from '../../learner/concept-graph.service';
+import { assertPathMutationSafe } from '../path-mutation-safety';
 import { normalizeConceptKey } from '../../memory/concept-key';
 import {
   buildConceptMap,
   generateDisplayLabel,
-  getSceneFramingNormalizedInput,
   normalizePathTaskType,
   parsePathCognitiveDesign,
   parsePathPromptTemplate,
   resolveMilestoneConcept,
-  resolvePersistedNormalizedInput,
   resolveTaskConcept,
   taskMinutesToDisplayHours,
 } from '../learning.helpers';
 import type { GeneratePathData } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
-import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import {
-  claimQueuedGenerationRun,
-  failGenerationRun,
-  getActiveGenerationRun,
-  heartbeatGenerationRun,
-  recordPathGenerationStageLog,
-  restorePathAfterMutationConflict,
   restorePathStatusAfterRunSettled,
-  startGenerationHeartbeat,
-  updatePathGenerationStatus,
-  createGenerationId,
 } from './run-lifecycle';
-import { listEmptyMilestoneIds } from './retry-policy';
 import { buildStageMutationScope } from './stage-enrichment';
 import { resolveTaskCognitiveLoad } from './task-cognitive-load';
 
@@ -654,9 +612,10 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
 
       // 结构确定性审计（2026-10-24）：前置缺口 / 重复任务 / 课时偏差。只记录不重排，
       // 写入 aiPromptTemplate.pathAudit 供离线评审与后续生成修复消费。
-      // 2026-10-25 排序修复：stageDesignOutputs 按批次并发完成序 push（并发=2），
-      // 直接喂审计会把 stage-1 任务编到 stage-2 之后，制造虚假 lateCrossStage 告警
-      // （离线评审实证：uqcit3l/yng73ae/n9qzgpm 的「前置 KC 第 N 个」编号全部错位）。
+      // 2026-10-25 排序修复：stageDesignOutputs 原先按批次并发完成序 push（当时并发=2；
+      // 现行已固定串行，见 stage-enrichment.ts 的 STAGE_DESIGN_CONCURRENCY=1），直接喂审计会把
+      // stage-1 任务编到 stage-2 之后，制造虚假 lateCrossStage 告警（离线评审实证：uqcit3l/
+      // yng73ae/n9qzgpm 的「前置 KC 第 N 个」编号全部错位）。
       // 审计与消费方一律按 stageNumber 排序，DB 里程碑顺序不受影响。
       const stagesInOrder = [...stageDesignOutputs].sort((a, b) => a.stageNumber - b.stageNumber);
       const structureAudit = ctxState.kcAnnotation

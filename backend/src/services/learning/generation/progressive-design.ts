@@ -6,8 +6,8 @@
  * 先修缺口、上一阶段 wrapup 里仍未掌握的点），让「上一阶段学得怎么样」
  * 机制化进入「下一阶段怎么设计」。
  *
- * 灰度：`PROGRESSIVE_STAGE_DESIGN=1|true` 开启；默认关——关闭时全部生成链路
- * 与改造前逐一等价（eager 全量设计）。
+ * 开关：默认开启（未设置 env 即开启）；显式 `PROGRESSIVE_STAGE_DESIGN=0|false` 时回到
+ * 一次性全量设计（eager，与改造前逐一等价）。
  *
  * 复用地基：append-only 子集设计（只设计空白阶段、不删既有任务）+ per-stage
  * kc 合并契约（kc-annotation.mergeKcStageAnnotation，v2 顶层与 v1 同形，读侧零改）。
@@ -170,12 +170,32 @@ export function extractLessonReportSignals(
     }
     for (const item of Array.isArray(report.parkingLot) ? report.parkingLot : []) {
       const topic = typeof item?.topic === 'string' ? item.topic.trim() : '';
-      if (!topic) continue;
+      const studentWords = typeof (item as { studentWords?: unknown })?.studentWords === 'string'
+        ? String((item as { studentWords?: string }).studentWords).trim()
+        : '';
+      if (!topic && !studentWords) continue;
       // 先修补丁只认系统写入的固定标记（prerequisite_gap 支线在补课额度用尽时写下
-      // 「先修缺口（本课补课额度已用完）」；兼容旧数据的「先修：」前缀），
-      // 不对学生原话做关键词分类——停车区里学生问题可能恰好含「先修」二字。
-      if (topic.startsWith('先修缺口') || topic.startsWith('先修：')) pushUnique(prerequisitePatchSet, topic);
-      else pushUnique(parkingLotSet, topic);
+      // 「先修缺口（本课补课额度已用完）」并把学习者真正缺失的概念放在 studentWords；
+      // 兼容旧数据的「先修：」前缀）。2026-12-27 审计修复：必须把 studentWords 一并带出，
+      // 否则下游 Stage N+1 提示词与补缺 RAG 只能看到空泛的固定标签。
+      if (topic.startsWith('先修缺口') || topic.startsWith('先修：')) {
+        const cleanTopic = topic
+          .replace(/^先修缺口(?:（[^）]*）|\([^)]*\))?[：:\s]*/, '')
+          .replace(/^先修[：:\s]*/, '')
+          .trim();
+        let patchEntry: string;
+        if (cleanTopic && studentWords && !studentWords.includes(cleanTopic)) {
+          patchEntry = `先修：${cleanTopic}（${studentWords}）`;
+        } else if (studentWords) {
+          patchEntry = `先修：${studentWords}`;
+        } else {
+          patchEntry = topic;
+        }
+        pushUnique(prerequisitePatchSet, patchEntry);
+      } else {
+        const isGenericParking = topic === '主线外问题' || topic === '学生提出的主线外问题';
+        pushUnique(parkingLotSet, (isGenericParking && studentWords) ? studentWords : (topic || studentWords));
+      }
     }
   }
   return {
@@ -388,7 +408,7 @@ export async function triggerNextStageDesign(
   };
   try {
     // 幂等键 = 路径 × 目标阶段：同一 stage 的在途/成功任务只设计一次。
-    // 终态 failed 的旧行不会锁死重试（enqueueBackgroundJob 对 failed 幂等键会新建重试行）。
+    // 终态 failed 的旧行不会锁死重试（enqueueBackgroundJob 会把 failed 行原位复活并重置 attempts）。
     await enqueueBackgroundJob({
       jobType: 'learning.path.stage-design-next',
       dedupeKey: `learning.path.stage-design-next:${pathId}:${nextMilestoneId}`,

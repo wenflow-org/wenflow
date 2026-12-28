@@ -19,7 +19,7 @@ import {
 import { CallerInfo } from '../../gateway/api-gateway';
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
-import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { adaptToRuntimeEnvelope } from '../../core/envelope-adapter';
 import { assessPlanningSourceHonesty } from '../../services/learning/generation/stage-subtask-quality';
 import { recordDegradation } from '../degradation-telemetry';
 import { resolvePathTopologyPolicy } from '../../services/learning/path-topology-policy';
@@ -42,8 +42,7 @@ import {
 import { logger } from '../../utils/logger';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import { normalizeMaterialRefs } from '../../services/materials/material-refs';
-import type { PromptMaterial } from '../../services/materials/material-prompt-projection';
-import { resolveSubjectScope, formatScopeForPrompt, measureScopeCoverage } from '../../services/learning/subject-scopes';
+import { resolveSubjectScope, formatScopeForPrompt } from '../../services/learning/subject-scopes';
 import type { SubjectScope } from '../../services/learning/subject-scopes';
 
 const AGENT_ID = 'skill:path-planning';
@@ -820,18 +819,28 @@ ${replan ? renderReplanSection(replan) : ''}
       if (!base.valid) return base;
       // 离线评测要单独看 prompt 质量，不能被代码层的范围门挡住（正常运行时不受影响）
       if (process.env.PATH_EVAL_BYPASS_GATES === '1') return base;
-      // Phase 3：有澄清契约时，rationale 缺失直接作为校验失败 → 带反馈重试一次。
+      // 2026-12-27：milestone.rationale 缺漏降为非阻断观测（与下方 validateScopeBinding 同口径）。
+      // 实测 2026-12-26 两次因单个 milestone 漏写 rationale.serves/evidence，把跑了 245s/389s 的
+      // 合法路径骨架整包硬打回（最慢 450s，其中 1 次整条路径生成直接失败）；path.coordinator 已有
+      // 独立审计落账，不再为局部溯源元数据整包作废路径。
       const clarification = readClarificationFromPathInput(input);
       if (clarification && isClarificationEnforceEnabled()) {
         const audit = auditMilestoneRationales(readMilestonesForRationaleAudit(parsed), clarification, {
-          // 拓扑策略：没有单一收口作品的拓扑（教材/多单元）不强制末阶段 serves=stopping。
           requireStopping: resolvePathTopologyPolicy(parsedRecord.topology).requiresStoppingRationale,
         });
         if (!audit.ok) {
-          return {
-            valid: false,
-            failureReason: `CLARIFICATION_RATIONALE_NOT_SATISFIED: ${audit.reasons.join('；')}`,
-          };
+          logger.warn('[path-planning] 里程碑澄清依据缺失（flagged-only，不重调、不阻断）', {
+            reasons: audit.reasons,
+            milestones: Array.isArray(parsedRecord.milestones) ? parsedRecord.milestones.length : 0,
+          });
+          recordDegradation({
+            source: 'skills/path-planning',
+            faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+            severity: 'P3_NOTICE',
+            impactedDimensions: ['path.milestoneRationale'],
+            mitigationApplied: 'flagged-only',
+            rootCauseMessage: `CLARIFICATION_RATIONALE_NOT_SATISFIED: ${audit.reasons.join('；')}`.slice(0, 300),
+          });
         }
       }
       const scoped = validateScopeBinding(parsed, learningScope, { blocking: false });
@@ -880,20 +889,23 @@ ${replan ? renderReplanSection(replan) : ''}
           rootCauseMessage: [honesty.failureReason, ...(honesty.violations || [])].filter(Boolean).join(' | ').slice(0, 300),
         });
       }
-      // R15：阶段 2/3/4 的 description 反复套同一句「回到/沿着…主线」模板。
-      // 确定性检测只触发一次带反馈的重写（softValidate 语义：最后一次仍命中按当前输出继续，
-      // 不阻断整条路径生成）；不在这里改文案，避免伪造内容或删掉阶段递进逻辑。
+      // R15（2026-12-28 退为 flagged-only 观测）：中文词表判阶段简介模板重复不再触发整条路径重生成，
+      // 统一与来源诚实 / 伪课 / 题面叙事对齐，只落遥测供离线评审。
       const stageCopy = assessStageDescriptionCopy(plan.milestones);
       if (!stageCopy.valid) {
-        logger.warn('[path-planning] 阶段简介模板重复（触发一次带反馈重写）', {
+        const violations = stageCopy.issues.map((issue) => `${issue.code}: stages=${issue.stageNumbers.join(',')}; sample=${issue.sample}`);
+        logger.warn('[path-planning] 阶段简介模板重复（flagged-only，不重调）', {
           failureReason: stageCopy.failureReason,
           issues: stageCopy.issues,
         });
-        return {
-          valid: false as const,
-          failureReason: stageCopy.failureReason,
-          violations: stageCopy.issues.map((issue) => `${issue.code}: stages=${issue.stageNumbers.join(',')}; sample=${issue.sample}`),
-        };
+        recordDegradation({
+          source: 'skills/path-planning',
+          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+          severity: 'P3_NOTICE',
+          impactedDimensions: ['path.stageDescriptionCopy'],
+          mitigationApplied: 'flagged-only',
+          rootCauseMessage: [stageCopy.failureReason, ...violations].filter(Boolean).join(' | ').slice(0, 300),
+        });
       }
       return { valid: true as const };
     },
@@ -908,14 +920,9 @@ ${replan ? renderReplanSection(replan) : ''}
     }),
     retryStrategy: {
       maxAttempts: 2,
+      // SCOPE_UNBOUND（validateScopeBinding 以 blocking:false 调用）与 rationale 审计
+      // 都已改为 flagged-only，不再产生可重试的 failureReason；这里只保留真正的结构/语义校验重试提示。
       onValidationFail: ({ failureReason }) => `${buildPathValidationRepairNotice(failureReason)}`
-        + (failureReason.includes('SCOPE_UNBOUND') && learningScope ? String.fromCharCode(10) + formatScopeForPrompt(learningScope) + String.fromCharCode(10) : '')
-        + (failureReason.includes('CLARIFICATION_RATIONALE_NOT_SATISFIED')
-          ? String.fromCharCode(10) + '每个 milestone 必须补 rationale：'
-            + '{ "serves": "core|baseline|stopping|constraint", "evidence": "引用澄清契约的哪一条", "assumes": "可选" }；'
-            + '最后一个 milestone 的 rationale.serves 必须是 stopping，且 evidence 要对上 stopping.statement（subject 拓扑除外）。'
-            + '缺 rationale 或终点不服务 stopping（非 subject 拓扑）会被拒绝落库。' + String.fromCharCode(10)
-          : '')
         + `上次失败原因：${failureReason}`,
     },
   }, input, { userId, ...(systemPromptOverride ? { systemPromptOverride } : {}) });

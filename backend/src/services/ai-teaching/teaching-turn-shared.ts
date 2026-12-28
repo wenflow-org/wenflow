@@ -25,7 +25,7 @@ import type { TeachingScenarioContext, TeachingTemporalGap } from './TeachingCon
 import type { TeachingTurnInput } from '../../skills/teaching-turn';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
 import { buildAnchorPromptTarget, type AnchorPromptTarget } from './anchor-probe-emit';
-import { deriveTurnMoveSignals, logTurnMoveShadow, resolveTurnMove, resolveTurnMoveMode } from './turn-move';
+import { deriveTurnMoveSignals, resolveTurnMove } from './turn-move';
 import { buildMaterialCoverage, buildRecentTeachingContext } from './teaching-recent-context';
 import type { TeachingPrecheck, TeachingTurnOutput } from '../../skills/teaching-turn';
 
@@ -64,6 +64,39 @@ export function appendTimestamp<T extends { role: string; content: string; times
     content: message.content,
     timestamp: message.timestamp || new Date().toISOString(),
   }) as TeachingSessionMessage);
+}
+
+/**
+ * 面向模型的近期课堂事件紧凑视图（仅瘦身发给 LLM 的动态尾部，不改落库 history）：
+ * 1) 连续重复的例行 `teaching-turn` 事件（同 type + summary）折叠为最新一条；
+ * 2) 去掉模型不消费的 ISO `occurredAt` 时间戳与 null/undefined 占位键；
+ * 3) 保留 `session-resumed` 等实质事件及 `instruction` 等非空业务字段，最多取最近 4 条。
+ */
+export function compactRecentClassroomEvents(events: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(events) || events.length === 0) return [];
+  const compact: Array<Record<string, unknown>> = [];
+  for (const raw of events) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const rec = raw as Record<string, unknown>;
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(rec)) {
+      if (key === 'occurredAt') continue;
+      if (value === null || value === undefined || value === '') continue;
+      cleaned[key] = value;
+    }
+    const prev = compact[compact.length - 1];
+    if (
+      prev
+      && cleaned.type === 'teaching-turn'
+      && prev.type === 'teaching-turn'
+      && cleaned.summary === prev.summary
+    ) {
+      compact[compact.length - 1] = cleaned;
+      continue;
+    }
+    compact.push(cleaned);
+  }
+  return compact.slice(-4);
 }
 
 export async function buildTeachingTurnInput(
@@ -119,9 +152,7 @@ export async function buildTeachingTurnInput(
     parseSessionArtifacts(teachingState),
   );
   const classroomEventContext = {
-    recentEvents: Array.isArray(teachingState.classroomEventHistory)
-      ? teachingState.classroomEventHistory.slice(-5)
-      : [],
+    recentEvents: compactRecentClassroomEvents(teachingState.classroomEventHistory),
   };
 
   // P1-13：profile-learning-predict 的自由描述原文透传（toneDetail/depthDetail）。
@@ -188,12 +219,6 @@ export async function buildTeachingTurnInput(
   });
   const { hardGates, primaryDirective } = turnDecision;
 
-  // 姿态日志：TURN_MOVE_MODE=off 时不写。rescue/yield_check 的检查点让位已生效（走 hardGates），
-// demonstrate/yield_pace 仍只判定、无落点。
-  if (resolveTurnMoveMode() !== 'off') {
-    logTurnMoveShadow(turnDecision, { sessionId: session.id, taskId: session.taskId });
-  }
-
   const scenario: TeachingTurnInput['scenario'] = {
     subject: context.subject,
     topic: context.topic,
@@ -213,6 +238,7 @@ export async function buildTeachingTurnInput(
     currentTaskContext: context.currentTaskContext,
     cognitiveFrame: context.cognitiveFrame,
     teachingStrategyGuidance: context.teachingStrategyGuidance,
+    ...(context.topicScope ? { topicScope: context.topicScope } : {}),
     materials: context.materials ?? null,
     // 章节 → 课堂：当前任务引用的章节原文窗口（material-sections 取回；无引用时为 null）
     activeTaskMaterialExcerpts: context.activeTaskMaterialExcerpts ?? null,

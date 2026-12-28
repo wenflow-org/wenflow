@@ -12,7 +12,7 @@ import {
 } from '../../../modules/virtual-lab/learner-memory';
 import { executeSkill, virtualLearnerMemoryCuratorDefinition } from '../../../skills';
 import { safeJsonParse } from '../../../utils/safe-json';
-import { parseStageResultsPayload } from './simulation.helpers';
+import { parseStageResultsPayload, resolveTaskConceptName } from './simulation.helpers';
 import { buildMemoryRecallHints, buildSimulatedRecallReviewEvent, type MemoryRecallHint } from '../../../modules/virtual-lab/memory-recall';
 import { reviewCompletedConsumer } from '../../../services/learner/ReviewCompletedConsumer';
 import type { SimulationMilestone, SimulationTask, VirtualSessionWithProfile } from '../../../modules/virtual-lab/vlab-types';
@@ -159,7 +159,7 @@ export function buildAssistedKnowledgeSnapshot(
   currentMilestone: SimulationMilestone | null,
   lessonKnowledgePoints: Array<{ name: string; status: string; progress: number }> = []
 ): Array<{ name: string; status: string; progress: number }> {
-  const anchor = currentTask?.linkedConcept || currentMilestone?.coreConceptId
+  const anchor = resolveTaskConceptName(currentTask) || currentMilestone?.coreConceptId
     || currentTask?.title || currentMilestone?.title || '当前任务概念';
   const lessonItems = lessonKnowledgePoints.filter(
     (item) => item && typeof item.name === 'string' && item.name.trim()
@@ -215,9 +215,9 @@ export async function persistAssistedLearnerMemory(
     const feedback = (learningState.latestLearnerFeedback && typeof learningState.latestLearnerFeedback === 'object'
       ? learningState.latestLearnerFeedback : {}) as Record<string, unknown>;
     const selfState: SelfReportedLearnerState | null = {
-      // 概念名只认 linkedConcept（真正的知识点身份）。任务标题是动作句/整句目标，
+      // 概念名只认真实任务概念列（linkedConceptName/coreConcept；真正的知识点身份）。任务标题是动作句/整句目标，
       // 写进 knownConcepts 会把画像先验污染成"任务名列表"，判决器与受控错误都会误用。
-      conceptName: task.linkedConcept || null,
+      conceptName: resolveTaskConceptName(task),
       conceptualMastery: typeof learnerState.conceptualMastery === 'number' ? learnerState.conceptualMastery : null,
       taskUnderstanding: typeof learnerState.taskUnderstanding === 'number' ? learnerState.taskUnderstanding : null,
       proceduralMastery: typeof learnerState.proceduralMastery === 'number' ? learnerState.proceduralMastery : null,
@@ -234,7 +234,7 @@ export async function persistAssistedLearnerMemory(
       ? deriveCuratedSelfState(selfState, {
           mastered: curated.masteredConcepts,
           struggle: curated.struggleConcepts,
-          fallbackConcept: task.linkedConcept || null,
+          fallbackConcept: resolveTaskConceptName(task),
         })
       : selfState;
     await writeProfileConceptsAfterLesson(session.userId, knowledgePoints, {
@@ -315,7 +315,7 @@ export async function runAssistedMemoryCurator(
     // 只会让它凭空编造掌握证据，反而污染画像。
     if (window.length === 0) return null;
     // P2-32：assisted 链的 learningState.conversationHistory 上游已被 trimLearningConversationHistory
-    // 截到 ≤6 条（simulation.helpers.ts:561-566），**没有绝对轮号可用**——这里的 turn 就是
+    // 截到 ≤6 条（simulation.helpers.ts 的 trimLearningConversationHistory），**没有绝对轮号可用**——这里的 turn 就是
     // 所提供窗口内的序号（从 1 起）。yaml 输入契约已声明该语义，模型不得当作跨课绝对轮次。
     const turnSequence = window.map((m: Record<string, unknown>, index: number) => {
       // 收束轮 = 学习者最后一条发言（不是窗口最后一条消息）
@@ -343,13 +343,13 @@ export async function runAssistedMemoryCurator(
       turnSequence,
       currentTask: {
         title: task.title || null,
-        linkedConcept: task.linkedConcept || null,
+        linkedConcept: resolveTaskConceptName(task),
         acceptanceCriteria: typeof task.acceptanceCriteria === 'string' ? task.acceptanceCriteria : null,
       },
       existingKnown: existing?.mastered.map((m) => m.name) || [],
       existingStruggle: existing?.struggling.map((m) => m.name) || [],
     });
-    // P1-1：executeSkill 已解包（skills/index.ts:296-301 return result.output），
+    // P1-1：executeSkill 已解包（skills/index.ts 的 executeSkill 直接 return result.output），
     // 返回值就是 output 本身——不能再检查 result.success（恒 undefined → 恒 return null）。
     const output = result as Record<string, unknown> | null | undefined;
     if (!output || typeof output !== 'object') return null;

@@ -226,7 +226,7 @@ export function conceptIdentityKey(item: { conceptKey?: string | null; label?: s
 }
 
 /**
- * 台账聚合分组（读取侧 conceptId 优先 · 设计 doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4 #8
+ * 台账聚合分组（读取侧 conceptId 优先 · 设计 doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4 #8
  * 「按 conceptId 聚合，label 保留展示」）。
  *
  * 分组键（kcid 域，2026-10-07）：

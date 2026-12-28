@@ -18,7 +18,6 @@ import {
 } from './goal-conversation.queries';
 // 对话式学习目标收集服务 - 问题穿透模式 V2
 // 核心理念：穿透表象，找到真问题，渐进式收集信息
-import { createHash } from 'crypto';
 import {
   GOAL_MATERIAL_ATTACH_LIMIT,
   GOAL_TOPIC_MATERIAL_ATTACH_LIMIT,
@@ -27,82 +26,53 @@ import {
   parseConversationMaterialIds,
   sanitizeVisibleContent,
   hasAiReplyInCollectedData,
-  getCore,
   getGoalExt,
   getStructuredOutputValid,
   resolveStageFromResponse,
   resolveConfidenceFromResponse,
-  buildPreviousState,
   withConversationId,
   toServiceResult,
-  stripTrailingUserInput,
-  normalizeQuickReplies,
-  resolveUserTurnAppend,
   writeProposalTriageSnapshot,
 } from './goal-conversation.helpers';
 export { GOAL_MATERIAL_ATTACH_LIMIT, GOAL_TOPIC_MATERIAL_ATTACH_LIMIT, sanitizeMaterialIdsInput, parseConversationMaterialIds, writeProposalTriageSnapshot };
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { withTransaction } from '../../utils/with-transaction';
-import { executeSkill } from '../../skills';
-import { goalConversationAgentDefinition } from '../../skills/goal-conversation';
-import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from './goal-material-summaries.service';
-import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
-import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
-import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
-import { resolveEntryTopicPack, resolveTopicPackMaterialIds, resolveTopicPackForValidation } from '../topic-pack/topic-pack.service';
+import { clearGoalMaterialRankCache } from './goal-material-summaries.service';
+import { type LearnerLoadProfile } from './path-planning-hints';
+import { resolveEntryTopicPack, resolveTopicPackMaterialIds, resolveTopicPackForValidation } from './goal-conversation.topic-bridge';
 import {
   normalizeLearnerLoadProfile,
-  resolveLearnerLoadProfileFromCollectedData,
-  resolvePrerequisiteCheckResultsFromUnderstanding,
 } from './learner-load-profile';
-import { selectGoalHistory, RECENT_CONTEXT_LIMIT } from './goal-conversation.context';
 import { hasConfirmableProposal } from './goal-proposal-guard';
 import { applyConversationLifecycle, type ConversationLifecycleDb } from './goal-conversation.lifecycle';
 // stage 权威源收口（172-1）：读只认持久化值，降级时三处副本同步（见模块头）
-import { resolveAuthoritativeGoalStage, syncDegradedGoalStage } from './goal-conversation.stage-authority';
+import { syncDegradedGoalStage } from './goal-conversation.stage-authority';
 import systemPrisma from '../../config/system-database';
 import {
   DEFAULT_RESPONSE_TRIAGE_ENFORCEMENT,
   RESPONSE_TRIAGE_KEY,
-  RESPONSE_TRIAGE_PENDING_KEY,
   RESPONSE_TRIAGE_SETTING_KEY,
-  buildTriageAdvisoryLine,
-  isHardBlockResponseTriage,
   normalizeResponseTriageEnforcementMode,
   resolveResponseTriageFromCollectedData,
-  triageGoalResponse,
-  type ResponseTriage,
   type ResponseTriageEnforcementMode,
 } from './response-triage';
-import { assembleGoalHandoff } from '../../services/field-dispatcher';
 import {
   buildCompletedConversationResult,
-  buildHardBlockMessage,
-  buildHardBlockResult,
-  clearGoalTerminal,
   isReopenableGoalTerminal,
   markGoalTerminal,
   PATH_COMPLETED_USER_VISIBLE,
   PATH_GENERATING_USER_VISIBLE,
-  resolveConversationUserVisible,
   resolveGoalTerminalKind,
   resolvePathCompletionUserVisible,
-  type GoalTerminalKind,
 } from './goal-conversation.exit';
 import { getPathCompletionProjection } from './goal-conversation.path-projection';
 import { buildGoalConversationExt } from './goal-conversation.ext';
-import { buildClarificationShadowObservation } from './goal-clarification-contract';
 import {
   adjudicateGoalTriageByDecisionModel,
   applyDecisionTriageOverlay,
-  enforceClarificationConfirmationGate,
   enforceClarificationGate,
 } from './goal-clarification-gate';
-import learningService from './learning.service';
-import { bindGeneratingPath, kickPathGeneration, rejudgeHardBlockedCompletion, type GoalConversationRejudgeDeps } from './goal-conversation-rejudge';
-import { createDomainEvent } from '../../events/contracts';
-import { enqueueDomainEvent } from '../../events/outbox.repository';
+import { rejudgeHardBlockedCompletion, type GoalConversationRejudgeDeps } from './goal-conversation-rejudge';
 
 interface GoalConversationOptions {
   contextMode?: 'recent' | 'full';
@@ -640,6 +610,10 @@ async continueConversation(
         // 「坚持 ≥2 次」按**累计 UI 确认意图**计数（含本次）：第一次仍先直答，第二次才放行。
         const persistedConfirmCount = answerOnlyNudges + (confirmIntentArrived ? 1 : 0);
         const confirmAllowed = !answerOnlyGate || persistedConfirmCount >= 2;
+        // 首次点确认被 answer-only 门拦下时，本轮不能把 confirmProposal=true 传给模型：
+        // parser 会因 previousStage='proposing' + confirmProposal 强制 ready，service 又回落
+        // proposing，造成日志/置信度与实际直答口径不一致。
+        const answerOnlyIntercepted = confirmIntentArrived && answerOnlyGate;
         if (confirmIntentArrived && confirmAllowed) {
           if (answerOnlyGate) {
             logger.info('[goal-conversation] answer-only：用户坚持 ≥2 次，放行排路径', { conversationId, userId });
@@ -680,7 +654,7 @@ async continueConversation(
       // 没有可用提案时同样不能把 flag 传给模型。
       const guardVetoedFlag = options?.confirmProposal === true
         && !proposalConfirmable;
-      const aiOptions = guardVetoedFlag
+      const aiOptions = guardVetoedFlag || answerOnlyIntercepted
         ? { ...options, confirmProposal: false }
         : options;
       const aiResponse = await this.callAI(conversation.id, userReply, false, userId, aiOptions, {

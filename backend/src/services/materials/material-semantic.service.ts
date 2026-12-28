@@ -33,6 +33,7 @@ import {
   writeVectorIndex,
   type MaterialVectorIndex,
 } from './material-vector-store';
+export { cosineSimilarity, embedTexts, readVectorIndex, rerankDocuments };
 import { selectMaterials } from './material-selection.service';
 
 /** 召回默认最多考察几份资料（防一次查询把整个库都嵌入）。 */
@@ -122,6 +123,9 @@ export async function buildMaterialVectorIndex(
   };
 }
 
+/** 进程内向量索引单飞去重表：避免 warmMaterialVectorIndex 与 widen/打包并发重复嵌入同一份文档。 */
+const vectorIndexInflight = new Map<string, Promise<MaterialVectorIndex | null>>();
+
 /**
  * 取（必要时建）某资料的向量索引：命中且新鲜直接返回，否则嵌入 + 落侧车。
  * 未启用 / 空正文 / 任何异常 → null（fail-open）。
@@ -140,23 +144,38 @@ export async function ensureMaterialVectorIndex(
     if (isVectorIndexFresh(cached, markdown, model)) return cached;
   }
 
-  try {
-    const index = await buildMaterialVectorIndex(markdown, {
-      timeoutMs: options.timeoutMs,
-      signal: options.signal,
-      sectionCoordinate: buildSectionCoordinate(record.anchors),
-    });
-    if (!index) return null;
-    if (options.persist !== false) writeVectorIndex(record.userId, record.id, index);
-    return index;
-  } catch (error) {
-    logger.warn('[material-semantic] 建索引失败（fail-open）', {
-      userId: record.userId,
-      materialId: record.id,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return null;
+  const inflightKey = !options.force && options.persist !== false
+    ? `${record.userId}::${record.id}::${model}::${hashMaterialMarkdown(markdown)}`
+    : '';
+  if (inflightKey) {
+    const existing = vectorIndexInflight.get(inflightKey);
+    if (existing) return existing;
   }
+
+  const task = (async (): Promise<MaterialVectorIndex | null> => {
+    try {
+      const index = await buildMaterialVectorIndex(markdown, {
+        timeoutMs: options.timeoutMs,
+        signal: options.signal,
+        sectionCoordinate: buildSectionCoordinate(record.anchors),
+      });
+      if (!index) return null;
+      if (options.persist !== false) writeVectorIndex(record.userId, record.id, index);
+      return index;
+    } catch (error) {
+      logger.warn('[material-semantic] 建索引失败（fail-open）', {
+        userId: record.userId,
+        materialId: record.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    } finally {
+      if (inflightKey) vectorIndexInflight.delete(inflightKey);
+    }
+  })();
+
+  if (inflightKey) vectorIndexInflight.set(inflightKey, task);
+  return task;
 }
 
 /** 后台预热：不 await，失败静默。写路径（上传/入库）调用，让首次检索无需等嵌入。 */

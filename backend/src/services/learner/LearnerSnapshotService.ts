@@ -266,8 +266,18 @@ export function deriveReplanSignal(input: {
   const progress = knowledgeMemory.currentPath?.progress;
   const totalTasks = progress?.totalTasks ?? 0;
   const completedTasks = progress?.completedTasks ?? 0;
-  const pathFullyComplete = totalTasks > 0 && completedTasks >= totalTasks;
-  const completionRatio = totalTasks > 0 ? completedTasks / totalTasks : 0;
+  const totalMilestones = progress?.totalMilestones ?? 0;
+  const completedMilestones = progress?.completedMilestones ?? 0;
+  // 2026-12-27 审计修复（渐进式 Path 误报 path_completed）：
+  // 渐进式路径在 Stage 1 刚完成、Stage 2 尚未展开时，DB 里仅存在 Stage 1 的子任务（如 2/2），
+  // 但 totalMilestones=6, completedMilestones=1。此前仅凭 completedTasks >= totalTasks 就判
+  // pathFullyComplete=true / completionRatio=1.0，不仅误塞 path_completed，还会把 fatigue_high /
+  // structuralRisk 的降速与重排建议一并吞掉。只有全部里程碑均已完成才算路径完成。
+  const hasPendingMilestones = totalMilestones > 0 && completedMilestones < totalMilestones;
+  const pathFullyComplete = totalTasks > 0 && completedTasks >= totalTasks && !hasPendingMilestones;
+  const completionRatio = hasPendingMilestones
+    ? Math.min(completedMilestones / totalMilestones, totalTasks > 0 ? completedTasks / totalTasks : 0)
+    : (totalTasks > 0 ? completedTasks / totalTasks : 0);
   // 结构性风险（**一跳直接前置缺口**）才是「重排后续」的正当理由；单纯脆弱的点属于课内补强，不构成重排。
   // 判据与 ReplanAdvisoryService 的 highRisk 口径对齐：只有 severity==='high'（一跳直接阻塞当前任务）算结构性，
   // 契约见 ai-teaching/__tests__/replan-prerequisite-severity.test.ts。

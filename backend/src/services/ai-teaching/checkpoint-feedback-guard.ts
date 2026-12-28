@@ -17,8 +17,10 @@
  *
  * 返回 { reply, stripped, applied }：stripped=命中句子（遥测样本），applied=是否实际改写。
  * 遥测口径（切口2 判分-反馈一致性落库计数）：stripped.length>0 即记一次
- * MODEL_AFFIRMATION_MISMATCH——分子=该事件数，分母=learner_evidence 里 judgedBy='code'
- * 且 passed=false 的 checkpoint:result 行（audit-judge-agreement 同源口径）。
+ * MODEL_AFFIRMATION_MISMATCH——分子=该事件数，分母=learner_evidence 里
+ * judgedBy in ('code', 'model-rubric') 且 passed=false 的 checkpoint:result 行。
+ * 口径分离（2026-12-28）：回复改写硬门仍只对 code 选择题生效（简答的细致分析不能被正则改写）；
+ * model-rubric 只进观测分母，用来发现「简答判错但反馈仍肯定」的盲区，不参与改写。
  */
 
 /** 剥离后回复的最短存活长度（字符）：低于它宁可整句不剥，只打遥测 */

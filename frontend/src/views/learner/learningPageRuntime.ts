@@ -253,7 +253,7 @@ export interface AppRequestError {
   };
 }
 
-/** 开课时固化的模式标记：URL 上 `?mode=extension` 即延伸课 */
+/** 是否允许课中联网补充的会话偏好键（localStorage） */
 export const WEB_SUPPLEMENT_KEY = 'wenflow_allow_web_supplement';
 
 export function createLearningPageRuntime(input: {

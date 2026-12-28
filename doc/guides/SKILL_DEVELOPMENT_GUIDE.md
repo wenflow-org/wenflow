@@ -30,7 +30,7 @@
 | 注册点 | `skillHandlers`（skills/index.ts）+ manifest（F12） | `v4-aux-skills/index.ts` 的 META 表 + `auxSkillHandlers` | `skillHandlers` + manifest（F12） |
 | 运行时 prompt | 发布 core → agent_prompts ACTIVE | 发布 core → agent_prompts ACTIVE | 无（豁免） |
 
-> 注：表中 `prompts/skills.yaml` 为 Skill 注册表；文中 `F1~F12` 为 `npm run prompts:skills:check` 的校验规则编号。
+> 注：表中 `prompts/skills.yaml` 为 Skill 注册表；文中 `F1~F12` 为 `npm --prefix backend run prompts:skills:check` 的校验规则编号。
 
 **选择建议**：
 - 是阶段主链的决策/产出节点（需要字段路由参与跨阶段流转）→ **mainline**。
@@ -95,7 +95,7 @@ curl -X POST http://localhost:3000/api/admin/skills/scaffold \
 
 状态 = 最大连续满足前缀：条件回退即状态回退。**从零到 live 的推进路径**：
 scaffold（draft）→ 实现 handler + 粘贴注册片段（handler-ready）→ 填 core（core-ready）→
-字段路由 tab 加字段 / 手工登记编排（fields-synced）→ 发布（live）。
+「指令与字段」页签的字段子视图加字段 / 手工登记编排（fields-synced）→ 发布（live）。
 
 ---
 
@@ -106,7 +106,7 @@ scaffold（draft）→ 实现 handler + 粘贴注册片段（handler-ready）→
 
 ### 4.1 manifest 登记（F12：mainline/handler-only 必须登记，kind=skill）
 
-`backend/src/services/agents/agent-manifest.service.ts` 的 `AGENT_MANIFEST` 数组追加（对照既有 skill 条目）：
+`backend/src/core/agent-manifest.ts` 的 `AGENT_MANIFEST` 数组追加（`services/agents/agent-manifest.service.ts` 仅为兼容 re-export，勿在那里新增；对照既有 skill 条目）：
 
 ```ts
 {
@@ -177,7 +177,7 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 改字段可改：`type`（core）/`desc`/`role`/`render`/`handoff`/`internal`/`accumulate`/`turn`/
 `visibilityPreset`/`locked`/`persistKey`/`pathInRawOutput`；可选声明传 `''`/`null` 即清除。
 
-**平台 UI 入口**：`/admin/skills/:skillId` 的「字段路由」tab（SkillDesignPage 第 6 tab）——
+**平台 UI 入口**：`/admin/skills/:skillId` 的「指令与字段」页签内字段子视图（SkillDesignPage 现行四页签：运行概览 / 指令与字段 / 在线试跑 / 版本与信息；旧独立「字段路由」页签已并入）——
 产出字段表行级「编辑」「删除」+ 「＋加字段」向导。字段名不可改（= 身份标识）。
 
 **保护规则**：systemLocked 字段禁改禁删（只读，走编排文件）；删除前做消费检查——编排文件内
@@ -186,25 +186,32 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 
 ---
 
-## 6. 门禁：prompts:check:all 全链
+## 6. 门禁：prompts:check:all（7 项）与 prompts:audit:advisory（8 项）
 
-`npm run prompts:check:all`（backend），新增/修改 skill 与字段后必须全绿：
+`npm --prefix backend run prompts:check:all`（7 项运行时安全校验），新增/修改 skill 与字段后必须全绿：
 
 | 子门禁 | 校验什么 | 违规等级 |
 |---|---|---|
 | `prompts:lint` | prompts 目录 lint | error |
-| `prompts:check-handoff:strict` | core inputs 与 handoff 路由表对账（strict） | error |
-| `prompts:snapshots:check` | agent prompt 快照一致 | error |
 | `prompts:drift-check` | 编排文件声明 与 DB 漂移 | error |
 | `retired:check` | 活跃集 ∩ 退役名单 = ∅ | error |
 | `prompts:skills:check` | Skill 注册表校验规则 F1~F12（含 F3 contracts 双向、F5 handler 存在、F11 注册、F12 manifest 双向） | error |
-| `prompts:data-source:check` | dataSource 声明 与 模型/API | error |
 | `prompts:yaml:check` | 词表一致性（类型/角色/render 拼写） | error |
 | `prompts:yaml-scalar:check` | `prompts/core/*.yaml` 裸列表标量是否含 ` #`（防 YAML 将规则后半截误判为注释） | error |
-| `prompts:reachability:check` | 编排文件 routing 可达性静态声明与基线一致（`manual`/`external` 或 `auto` 入口登记） | error |
 | `prompts:fields-sync:check` | core fields 与 编排产出行：缺项（error）/ 孤儿（warn）/ 类型不一致（error） | 见上 |
+
+重型基线与快照审计另在 `npm --prefix backend run prompts:audit:advisory`（8 项）中执行，**不包含在 `prompts:check:all` 内**：
+
+| 子门禁 | 校验什么 | 违规等级 |
+|---|---|---|
+| `prompts:check-handoff:strict` | core inputs 与 handoff 路由表对账（strict） | error |
+| `prompts:snapshots:check` | agent prompt 快照一致 | error |
+| `prompts:data-source:check` | dataSource 声明 与 模型/API | error |
+| `prompts:reachability:check` | 编排文件 routing 可达性静态声明与基线一致（`manual`/`external` 或 `auto` 入口登记） | error |
 | `prompts:threshold-coupling:check` | 提示词文本 与 代码常量阈值耦合（memory-curator 阈值、teaching-wrapup 档位锚点等） | error |
 | `prompts:lineage:check` | `prompts/field-lineage.yaml` 真源与 TS 内置兜底表一致，且 skillId 均在活跃清单 | error |
+
+> `prompts:audit:advisory` 的 8 项为：上表 6 项 + `prompts:strict-activation:check` + `prompts:core-schema:check`。发布前如需全量基线审计，应显式同时运行 `prompts:check:all` 与 `prompts:audit:advisory`；只跑前者不会覆盖这 8 项（在仓库根执行时均加 `npm --prefix backend run` 前缀）。
 
 > `prompts:payload-prefix:check:strict` 依赖真实调用遥测（`prompt_call_logs`），不在干净空库的 `prompts:check:all` 中执行。发布后或本地已有实际对话/课堂样本时，单独在 `backend/` 运行；任一已声明 skill 没有可解析样本或最新载荷的稳定段键序违规，都会非零退出。无遥测环境可用报告模式 `npm run prompts:payload-prefix:check` 查看覆盖率。
 
@@ -215,7 +222,7 @@ field-sync 的缺项/孤儿不应由平台操作产生；若门禁报缺项/孤�
 
 ## 7. 发布流程（core 发布管线 + developerApproval）
 
-SkillDesignPage「协议」tab：编辑 core（表单/源码双模式）→ **编译预览**（dry run，不触发语义
+SkillDesignPage「指令与字段」页签：编辑 core（表单/源码双模式）→ **编译预览**（dry run，不触发语义
 judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 
 发布管线（`backend/src/routes/prompt-lab.ts` 的 `POST /publish-core`，配合 `backend/src/services/prompt-lab/publish-flow.ts`）：
@@ -224,8 +231,8 @@ judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 3. **语义门**：`decideSemanticGate` → 语义不确定 → 409 `SEMANTIC_UNCERTAIN`（前端可人工确认强制发布）。
 4. **事务 + 原子写盘**：发布写 agent_prompts ACTIVE + 备份；失败自动回滚。
 
-**加/改字段后的发布**：字段路由 tab 的保存动作**不并入发布**（发布有审批/语义门，且发布前应
-先编译预览）。向导完成后 → 协议 tab → 编译预览 → 发布（新增/修改字段通常触发 restricted →
+**加/改字段后的发布**：「指令与字段」页签内字段子视图的保存动作**不并入发布**（发布有审批/语义门，且发布前应
+先编译预览）。向导完成后 → 「指令与字段」页签 → 编译预览 → 发布（新增/修改字段通常触发 restricted →
 需 developerApproval 引用）。
 
 ---
@@ -237,7 +244,7 @@ judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 | 后端单测 | `npx jest --runInBand`（backend） | 字段 API：`prompt-lab.field-add.test.ts` / `prompt-lab.field-edit.test.ts`（PATCH 改 / DELETE 保护检查 / 双写回滚 / 落库 update 语义 / 幂等） |
 | 类型检查 | `npm run typecheck`（backend）/ `npm run typecheck`（frontend），均带增量缓存 | 全量 |
 | 前端构建 | `npm run build`（frontend） | 产物可部署 |
-| 门禁 | `npm run prompts:check:all` | 第 6 节全链 |
+| 门禁 | `npm --prefix backend run prompts:check:all`（7 项）；重型基线审计另跑 `npm --prefix backend run prompts:audit:advisory`（8 项） | 第 6 节 |
 | 全链 | `npm run check`（仓库根） | security:scan + prisma + typecheck + llm:calls + prompts:check + 全量测试 + 双端构建 |
 
 测试字段 API 的约定（隔离真实 prompts/）：jest 内设置 `CORE_FILES_DIR` / `ORCHESTRATION_DIR` /
@@ -252,14 +259,14 @@ judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 [ ] 1. 选型：mainline / aux / handler-only（第 1 节）
 [ ] 2. POST /api/admin/skills/scaffold（第 2 节）→ 生成物 + snippets 落本地
 [ ] 3. 三处接线（第 4 节）：
-       [ ] a. agent-manifest.service.ts AGENT_MANIFEST（F12；aux 跳过）
+       [ ] a. backend/src/core/agent-manifest.ts AGENT_MANIFEST（F12；aux 跳过）
        [ ] b. skills/index.ts 注册（F11；aux → v4-aux-skills 4 处）
        [ ] c. Skill 注册表 coordinator steps（可选，mainline）
 [ ] 4. 实现 backend/src/skills/<skillId>/index.ts（替换占位 handler；aux 用 runAux 模板）
 [ ] 5. 填 core.yaml：identity/channels/rules/inputs/fields/constraints/params（消除 TODO）
-[ ] 6. 字段路由 tab：＋加字段 登记产出字段（或手工写编排 fields/routings）→ fields-synced 过档
-[ ] 7. 试跑：SkillDesignPage「试跑」tab（最近调用 + 真实输入重跑）验证输出
-[ ] 8. 门禁：npm run prompts:check:all 全绿（第 6 节）
+[ ] 6. 「指令与字段」页签的字段子视图：＋加字段 登记产出字段（或手工写编排 fields/routings）→ fields-synced 过档
+[ ] 7. 在线试跑：SkillDesignPage「在线试跑」页签（最近调用 + 真实输入重跑）验证输出
+[ ] 8. 门禁：npm --prefix backend run prompts:check:all（7 项）全绿；发布前按需运行 npm --prefix backend run prompts:audit:advisory（8 项）
 [ ] 9. 发布：编译预览 → publish-core（非 safe 填 developerApproval 引用；语义门 409 需人工确认）
 [ ] 10. 验证完成度 = live（workbench-meta completion）
 [ ] 11. 回归：npm run check（全链）

@@ -10,24 +10,18 @@ import {
   timeoutIfIdleImpl,
   timeoutIfPausedImpl,
 } from './teaching-session-repository.finalization';
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
 import { simulatedNowOr } from '../../core/clock';
 import {
   commitTeachingMessages,
-  hydrateTeachingSessionMessages,
   loadTeachingMessagesForIds,
   appendTeachingMessages,
   TeachingMessageBaseStaleError,
-  type TeachingMessageStoreClient
 } from './teaching-session-message-store';
-import type { DurableDomainEvent } from '../../events/contracts';
-import { enqueueDomainEvent } from '../../events/outbox.repository';
 import {
-  type FinalizeAction,
   getSessionFinalizationState,
-  updateSessionFinalizationState
 } from './SessionFinalizationPolicy';
 import {
   FINALIZATION_LEASE_MS,
@@ -36,7 +30,7 @@ import {
   TEACHING_OPERATION_RENEW_MS,
 } from '../../core/lease-protocol';
 import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
-import { recordSessionEvent, type SessionEventClient } from './session-events.service';
+import { recordSessionEvent } from './session-events.service';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
 
 /**
@@ -44,7 +38,7 @@ import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
  * （实测 BUSY 卡住 10+ 分钟）。改为「短租期 + 心跳续租」：在途回合由
  * TeachingOperationLeaseGuard 每 30s 续一次，最长孤儿窗口从 30 分钟降到 2 分钟。
  *
- * #106：TTL/续租值的权威在 virtual-lab/lease-protocol.ts（本模块只转出，不再自定义字面量）。
+ * #106：TTL/续租值的权威在 core/lease-protocol.ts（本模块只转出，不再自定义字面量）。
  */
 export {
   TEACHING_OPERATION_LEASE_MS,
@@ -85,17 +79,11 @@ function readTeachingStatePatch(value: unknown): TeachingSessionStatePatch | nul
 
 import {
   TeachingSessionConflictError,
-  FinalizationOperationError,
-  isTeachingSessionConflictError,
   type TeachingSessionMessage,
-  type TeachingImage,
-  type TeachingDiagram,
   type TeachingFigure,
   type TeachingKnowledgePointState,
   type TeachingSessionRecord,
   type TeachingSessionOperationClaim,
-  type TeachingLearningStateCommit,
-  type TeachingFinalizationClaim,
   type CreateTeachingSessionInput,
   parseJsonSafe,
   mergeSupplementMaterialId,
@@ -284,7 +272,7 @@ export class TeachingSessionRepository {
         await appendTeachingMessages(
           sessionId,
           payload.messages,
-          tx as unknown as TeachingMessageStoreClient
+          tx
         );
       }
 
@@ -302,7 +290,7 @@ export class TeachingSessionRepository {
           openingMessages: payload.messages.length,
           knowledgePoints: payload.knowledgeState.length,
         },
-      }, tx as unknown as SessionEventClient);
+      }, tx);
     }, { label: 'teaching.completeInitialization' });
 
     const session = await this.getById(sessionId);
@@ -907,7 +895,7 @@ export class TeachingSessionRepository {
           sessionId,
           payload.messagesBaseCount,
           payload.messages,
-          tx as unknown as TeachingMessageStoreClient
+          tx
         );
       } catch (error) {
         if (error instanceof TeachingMessageBaseStaleError) {
@@ -938,7 +926,7 @@ export class TeachingSessionRepository {
           attemptToken: payload.settlement.attemptToken,
           result: payload.settlement.result,
           revision: payload.settlement.revision ?? null,
-        }, tx as unknown as import('./TeachingMessageIdempotencyService').TeachingOperationLedgerClient);
+        }, tx);
       }
 
       // 事件行 revision：有结算用结算 revision（回合对外 revision）；复用开课无结算时取
@@ -964,7 +952,7 @@ export class TeachingSessionRepository {
           operationId,
           idempotencyKey: payload.settlement?.idempotencyKey ?? null,
         },
-      }, tx as unknown as SessionEventClient);
+      }, tx);
     });
   }
 
@@ -1071,7 +1059,7 @@ export class TeachingSessionRepository {
       throw new TeachingSessionConflictError('教学回合进行中，伴学消息稍后重试', 'TEACHING_TURN_IN_PROGRESS');
     }
     await withTransaction(async (tx) => {
-      await appendTeachingMessages(sessionId, messages, tx as unknown as TeachingMessageStoreClient);
+      await appendTeachingMessages(sessionId, messages, tx);
       const updated = await tx.teaching_sessions.updateMany({
         where: { id: sessionId, revision: session.revision, status: { in: ['active', 'timeout'] } },
         data: {

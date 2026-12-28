@@ -3,7 +3,7 @@ import {
   SkillExecutionResult,
 } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
-import { adaptToRuntimeEnvelope, type RuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { adaptToRuntimeEnvelope, type RuntimeEnvelope } from '../../core/envelope-adapter';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { normalizeMaterialRefs, type MaterialRef } from '../../services/materials/material-refs';
 import {
@@ -119,7 +119,6 @@ const STAGE_DESIGNER_CONDITIONAL_RULES = splitConditionalRules(STAGE_DESIGNER_PR
 
 /** 整条路径级恒定的条件路径（legacy fallback；core.yaml 显式声明 `scope: path | turn` 时优先按 scope 分桶） */
 const PATH_STABLE_RULE_PREFIXES = [
-  'materials',
   'normalizedInput',
   'pathStageMap',
   'schoolAnchor',
@@ -138,7 +137,6 @@ function isPathTaskDesignStableRulePath(path: string): boolean {
 const PATH_STABLE_PAYLOAD_KEYS = new Set([
   'cognitiveCore',
   'normalizedInput',
-  'materials',
   'pathStageMap',
   'schoolAnchor',
   'firstDeliverable',
@@ -572,6 +570,16 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
               const stable: Record<string, unknown> = {};
               const dynamic: Record<string, unknown> = {};
               for (const [key, val] of Object.entries(parsed)) {
+                if (key === 'pathStageMap' && val && typeof val === 'object' && !Array.isArray(val)) {
+                  // 2026-12-26 KV 缓存修复：currentStageNumber 每阶段都会变，抽进 dynamic；
+                  // 其余全路径阶段骨架放进 stable，保证 M1→M2→M3→M4 跨里程碑前缀恒定。
+                  const { currentStageNumber, ...immutableStageMap } = val as Record<string, unknown>;
+                  stable.pathStageMap = immutableStageMap;
+                  if (currentStageNumber !== undefined) {
+                    dynamic.currentStageNumber = currentStageNumber;
+                  }
+                  continue;
+                }
                 (PATH_STABLE_PAYLOAD_KEYS.has(key) ? stable : dynamic)[key] = val;
               }
               let pathStableRulesBlock = '';
@@ -594,7 +602,7 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
                     : null;
                 }
               }
-              systemContent = `${systemPrompt}\n\n【路径稳定上下文】以下是整条学习路径各阶段共享的固定上下文，全程有效：\n${JSON.stringify(stable)}${pathStableRulesBlock}`;
+              systemContent = `${systemPrompt}${pathStableRulesBlock}\n\n【路径稳定上下文】以下是整条学习路径各阶段共享的固定上下文，全程有效：\n${JSON.stringify(stable)}`;
               userText = JSON.stringify(dynamic);
             }
           } catch {
@@ -605,6 +613,37 @@ export async function stageDesigner(input: unknown): Promise<SkillExecutionResul
           { role: 'system' as const, content: systemContent },
           { role: 'user' as const, content: retryMessage ? `${userText}\n\n${retryMessage}` : userText },
         ];
+      },
+      // 2026-12-27：补齐 subtasks 项级保守默认，避免单课漏写 description/acceptanceHint 等小字段
+      // 在 fields 契约校验处把跑了 200+ 秒的整阶段产出硬打回（与 raw-validator「留给 normalizer 兜底」同口径）。
+      coerceParsedForContract: (parsed: unknown) => {
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
+        const record = parsed as Record<string, unknown>;
+        if (!Array.isArray(record.subtasks)) return parsed;
+        const subtasks = record.subtasks.map((raw) => {
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+          const item = raw as Record<string, unknown>;
+          const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim() : '';
+          if (!title) return raw;
+          const estimated = Number(item.estimatedMinutes);
+          return {
+            ...item,
+            title,
+            type: typeof item.type === 'string' && item.type.trim() ? item.type : 'acquire',
+            estimatedMinutes: Number.isFinite(estimated) && estimated > 0 ? estimated : 20,
+            description: typeof item.description === 'string' && item.description.trim() ? item.description : title,
+            acceptanceHint: typeof item.acceptanceHint === 'string' && item.acceptanceHint.trim()
+              ? item.acceptanceHint
+              : `能围绕「${title}」完成核心判断或应用`,
+            cognitiveLevel: typeof item.cognitiveLevel === 'string' && item.cognitiveLevel.trim()
+              ? item.cognitiveLevel
+              : 'apply',
+            adjustability: typeof item.adjustability === 'string' && item.adjustability.trim()
+              ? item.adjustability
+              : 'core',
+          };
+        });
+        return { ...record, subtasks };
       },
       normalizeOutput: (parsed: unknown, payload) => {
         const parsedRecord = asRecord(parsed);

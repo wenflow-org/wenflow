@@ -273,18 +273,26 @@ export async function partitionSimulatedEvalCases<TCase extends {
   return { keptCases, keptSimConfigs, keptSimInputs, skipped };
 }
 
-/** goal-conversation 的字段检查（既有逻辑提取，供单轮/多轮共用） */
-export function computeGoalChecks(result: unknown, expectations: unknown): Record<string, boolean> {
+/** 单轮/终轮都成立的结构检查（多轮逐轮只保留这两项，内容断言改到全局判定）。 */
+export function computeGoalStructuralChecks(result: unknown): Record<string, boolean> {
   const resultRecord = isRecord(result) ? result : {};
-  const expectationsRecord = isRecord(expectations) ? expectations : {};
   const debug = isRecord(resultRecord.debug) ? resultRecord.debug : null;
   const internal = isRecord(resultRecord.internal) ? resultRecord.internal : null;
   const core = internal && isRecord(internal.core) ? internal.core : null;
-  const userVisible = String(resultRecord.userVisible || '');
-  const checks: Record<string, boolean> = {
+  return {
     structuredOutputValid: debug?.structuredOutputValid === true,
     stageValid: !!core?.stage,
   };
+}
+
+/** goal-conversation 的字段检查（既有逻辑提取，供单轮/终轮共用） */
+export function computeGoalChecks(result: unknown, expectations: unknown): Record<string, boolean> {
+  const resultRecord = isRecord(result) ? result : {};
+  const expectationsRecord = isRecord(expectations) ? expectations : {};
+  const internal = isRecord(resultRecord.internal) ? resultRecord.internal : null;
+  const core = internal && isRecord(internal.core) ? internal.core : null;
+  const userVisible = String(resultRecord.userVisible || '');
+  const checks: Record<string, boolean> = computeGoalStructuralChecks(result);
   if (Array.isArray(expectationsRecord.mustIncludeFields)) {
     for (const field of asUnknownArray(expectationsRecord.mustIncludeFields)) {
       checks[`mustInclude:${field}`] = JSON.stringify(result).includes(String(field));
@@ -313,6 +321,55 @@ export function deriveGoalSimPhase(
   if (round <= 1) return 'opening';
   if (round < totalRounds) return 'understanding';
   return 'proposal_evaluation';
+}
+
+/**
+ * 多轮 goal 模拟的最终检查汇总（纯函数，2026-12-28）：
+ * - 逐轮只保留结构诊断（roundN:structuredOutputValid / roundN:stageValid），可定位坏轮次；
+ * - mustIncludeFields / expectedStage 只在最终一轮判定，mustContainText / mustNotInclude 按 allTurns 全局判定；
+ * - 配置 convergeRequires 时，converged 一并进入 checks，未收敛不得 passed。
+ */
+export function buildMultiTurnGoalChecks(input: {
+  transcript: Array<{ role: string; round: number; content: string; checks?: Record<string, boolean> }>;
+  finalResult: unknown;
+  expectations: unknown;
+  convergeRequires: string[];
+  converged: boolean;
+}): Record<string, boolean> {
+  const checks: Record<string, boolean> = {};
+  for (const t of input.transcript) {
+    if (t.role !== 'goal_agent') continue;
+    for (const [k, v] of Object.entries<boolean>(t.checks || {})) {
+      checks[`round${t.round}:${k}`] = v;
+    }
+  }
+  const expectationsRecord = isRecord(input.expectations) ? input.expectations : {};
+  const finalChecks = computeGoalChecks(input.finalResult, expectationsRecord);
+  for (const [k, v] of Object.entries(finalChecks)) {
+    if (k.startsWith('mustContain:') || k.startsWith('mustNotInclude:')) continue;
+    checks[k] = v;
+  }
+  const joined = input.transcript
+    .filter((t) => t.role === 'goal_agent')
+    .map((t) => String(t.content || ''))
+    .join('\n');
+  if (Array.isArray(expectationsRecord.mustContainText)) {
+    for (const phrase of asUnknownArray(expectationsRecord.mustContainText)) {
+      checks[`allTurns:mustContain:${phrase}`] = joined.includes(String(phrase));
+    }
+  }
+  if (Array.isArray(expectationsRecord.mustNotInclude)) {
+    for (const phrase of asUnknownArray(expectationsRecord.mustNotInclude)) {
+      checks[`allTurns:mustNotInclude:${phrase}`] = !joined.includes(String(phrase));
+    }
+  }
+  if (input.convergeRequires.length) {
+    for (const field of input.convergeRequires) {
+      checks[`converge:${field}`] = joined.includes(String(field));
+    }
+    checks.converged = input.converged;
+  }
+  return checks;
 }
 
 /** 提取 goal 输出的结构化字段明细（评估核心），只保留展示所需键 */
@@ -362,8 +419,6 @@ export async function runSimulatedGoalLoop(params: {
   const { dialogueRounds, frictionBudget, convergeRequires } = simConfig;
 
   const transcript: SimTranscriptEntry[] = [];
-  const allAgentReplies: string[] = [];
-  const checks: Record<string, boolean> = {};
   let previousLearnerState: unknown = null;
   let finalResult: SkillEvalResult | null = null;
   let finalParsed: unknown | null = null;
@@ -383,12 +438,13 @@ export async function runSimulatedGoalLoop(params: {
     finalResult = adapter.result;
     finalParsed = adapter.parsed;
     const userVisible = String(finalResult?.userVisible || '');
-    allAgentReplies.push(userVisible);
     transcript.push({
       round,
       role: 'goal_agent',
       content: userVisible,
-      checks: computeGoalChecks(finalResult, expectations),
+      // 逐轮只记结构诊断；内容/字段/阶段断言挪到终轮与全局判定，避免把「首轮还没说出末轮话术」
+      // 判成失败（此前每轮都跑 mustContainText/expectedStage，与 allTurns 语义自相矛盾）。
+      checks: computeGoalStructuralChecks(finalResult),
       stage: finalResult?.internal?.core?.stage || null,
       // 结构化字段明细：评估的核心（stage/need/real_problem/confirmedProposal 等）
       fields: pickGoalCoreFields(finalResult?.internal?.core),
@@ -440,34 +496,18 @@ export async function runSimulatedGoalLoop(params: {
     currentMessages = [...currentMessages, { role: 'user' as const, content: learnerReply }];
   }
 
-  // 逐轮结构检查（round 前缀，可定位第几轮失败）
-  for (const t of transcript) {
-    if (t.role !== 'goal_agent') continue;
-    for (const [k, v] of Object.entries<boolean>(t.checks || {})) {
-      checks[`round${t.round}:${k}`] = v;
-    }
-  }
-  // 全局文字期望：任意助手回复命中即过（多轮对话语义）
-  const joined = allAgentReplies.join('\n');
-  if (Array.isArray(expectations.mustContainText)) {
-    for (const phrase of asUnknownArray(expectations.mustContainText)) {
-      checks[`allTurns:mustContain:${phrase}`] = joined.includes(String(phrase));
-    }
-  }
-  if (Array.isArray(expectations.mustNotInclude)) {
-    for (const phrase of asUnknownArray(expectations.mustNotInclude)) {
-      checks[`allTurns:mustNotInclude:${phrase}`] = !joined.includes(String(phrase));
-    }
-  }
   // 收敛门禁（仅配置时参与）
   const converged =
     hasReadyToProceed(previousLearnerState) ||
     (finalResult?.internal?.core?.stage === 'confirmed' && dialogueRounds > 1);
-  if (convergeRequires.length) {
-    for (const field of convergeRequires) {
-      checks[`converge:${field}`] = joined.includes(String(field));
-    }
-  }
+  // 逐轮结构诊断 + 终轮/全局内容断言 + 收敛门禁（要求收敛时 converged 参与 passed）。
+  const checks = buildMultiTurnGoalChecks({
+    transcript,
+    finalResult,
+    expectations,
+    convergeRequires,
+    converged,
+  });
 
   const passed = Object.values(checks).every(Boolean);
   return { transcript, result: finalResult, parsed: finalParsed, checks, passed, studentTurns, converged };
@@ -795,4 +835,3 @@ export function safeParse<T>(value: string | null | undefined, fallback: T): T {
     return fallback;
   }
 }
-

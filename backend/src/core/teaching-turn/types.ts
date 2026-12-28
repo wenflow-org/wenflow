@@ -69,7 +69,7 @@ export interface TeachingPrecheck {
   schemaChangeConfidence?: number;
   /**
    * 学生话术的三道流程意图（2026-12-06）：跳过讲解直接练/考、结束本次课、表示不会需要帮助。
-   * 由阶段机 / 伴学触发取用；可选：没有该字段表示「这次没有判定」，消费方退回词面匹配。
+   * 由阶段机 / 伴学触发取用；可选：没有该字段表示「这次没有判定」，消费方按无该意图处理（不做词面匹配回退）。
    */
   skipExplanationRequest?: boolean;
   skipExplanationConfidence?: number;
@@ -415,7 +415,7 @@ export interface TeachingTurnInput {
     mode?: 'tutor' | 'peer' | 'debate';
     teachingControlContext?: Record<string, unknown>;
     /**
-     * 课堂前置决策信号（TEACHING_PRECHECK_DECISION=1 时由编排层注入；缺省不出现）：
+     * 课堂前置决策信号（TEACHING_PRECHECK_MODE=on（默认）且决策网关已接入时由编排层注入；off/observe/shadow 不出现）：
      * 供 `〔when:controls.precheck.*〕` 当轮裁剪条件规则。它是辅助传感器，不是最终裁决；
      * 学生诉求仍以课堂实况与 LLM analysis 为准。
      */
@@ -459,7 +459,6 @@ export interface TeachingTurnInput {
   classroomContext?: Record<string, unknown>;
   classroomEventContext?: Record<string, unknown>;
   /** 双引擎试点（内部透传）：第一段 analysis-only 的产出，注入第二段作为约束 */
-  _analysisStage?: Record<string, unknown> | null;
   /**
    * 教学配图时机信号（**代码裁决**后显式送进来的，见 `teaching-visual.service.ts#buildVisualOpportunity`）。
    *
@@ -632,7 +631,8 @@ export interface TeachingTurnOutput {
       /**
        * 答案键（2026-09-17，审计 §7 P1-1）：有了它，作答对错由**代码裁决**（独立于模型自评的传感器）。
        * - 选择题：`correctOptionIds`（必须是 options 里真实存在的 id；单选只留一个）
-       * - 简答：`expectedKeywords`（1-4 条、每条 ≤40 字，须能在学生作答里直接检出的要点）
+       * - 简答：`expectedKeywords`（1-4 条、每条 ≤40 字，作为“考察焦点”提示喂给 rubric 模型，
+       *   不再做字面包含匹配；语义与事实由 rubric 模型复核）
        * **绝不把答案键呈现给学生**（reply / options.text / hint 里都不得出现答案或"正确选项是…"）。
        */
       correctOptionIds?: string[];

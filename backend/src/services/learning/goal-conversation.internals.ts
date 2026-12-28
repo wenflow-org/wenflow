@@ -1,22 +1,15 @@
-import { createHash } from 'crypto';
 import {
-  GOAL_MATERIAL_ATTACH_LIMIT,
-  sanitizeMaterialIdsInput,
   parseConversationMaterialIds,
   sanitizeVisibleContent,
-  hasAiReplyInCollectedData,
   getCore,
   getGoalExt,
   getStructuredOutputValid,
   resolveStageFromResponse,
   resolveConfidenceFromResponse,
   buildPreviousState,
-  withConversationId,
-  toServiceResult,
   stripTrailingUserInput,
   normalizeQuickReplies,
   resolveUserTurnAppend,
-  writeProposalTriageSnapshot,
 } from './goal-conversation.helpers';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
@@ -24,30 +17,22 @@ import { withTransaction } from '../../utils/with-transaction';
 import { executeSkill } from '../../skills';
 import { goalConversationAgentDefinition } from '../../skills/goal-conversation';
 import type { GoalConversationAgentResult } from '../../skills/goal-conversation';
-import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from './goal-material-summaries.service';
-import { topicOwnerKey, type TopicScopeDeclaration } from '../topic-pack/topic-pack.contract';
+import { collectGoalUploadedMaterialSummaries, GOAL_EXPLICIT_DETAILED_BRIEF_LIMIT } from './goal-material-summaries.service';
+import { formatTopicAtlasForPrompt, getOrBuildTopicPackAtlas, topicOwnerKey, type TopicScopeDeclaration } from './goal-conversation.topic-bridge';
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
-import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
+import { deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
 import {
-  normalizeLearnerLoadProfile,
   resolveLearnerLoadProfileFromCollectedData,
   resolvePrerequisiteCheckResultsFromUnderstanding,
 } from './learner-load-profile';
 import { selectGoalHistory, RECENT_CONTEXT_LIMIT } from './goal-conversation.context';
-import { hasConfirmableProposal } from './goal-proposal-guard';
-import { applyConversationLifecycle, type ConversationLifecycleDb } from './goal-conversation.lifecycle';
 // stage 权威源收口（172-1）：读只认持久化值，降级时三处副本同步（见模块头）
-import { resolveAuthoritativeGoalStage, syncDegradedGoalStage } from './goal-conversation.stage-authority';
-import systemPrisma from '../../config/system-database';
 import {
-  DEFAULT_RESPONSE_TRIAGE_ENFORCEMENT,
   RESPONSE_TRIAGE_KEY,
   RESPONSE_TRIAGE_PENDING_KEY,
-  RESPONSE_TRIAGE_SETTING_KEY,
   buildTriageAdvisoryLine,
   isHardBlockResponseTriage,
-  normalizeResponseTriageEnforcementMode,
   resolveResponseTriageFromCollectedData,
   triageGoalResponse,
   type ResponseTriage,
@@ -55,25 +40,17 @@ import {
 } from './response-triage';
 
 import {
-  buildCompletedConversationResult,
   buildHardBlockMessage,
   buildHardBlockResult,
   clearGoalTerminal,
-  isReopenableGoalTerminal,
   markGoalTerminal,
-  PATH_COMPLETED_USER_VISIBLE,
   PATH_GENERATING_USER_VISIBLE,
-  resolveConversationUserVisible,
-  resolveGoalTerminalKind,
-  resolvePathCompletionUserVisible,
-  type GoalTerminalKind,
 } from './goal-conversation.exit';
 import { getPathCompletionProjection } from './goal-conversation.path-projection';
-import { buildGoalConversationExt } from './goal-conversation.ext';
-import { buildClarificationShadowObservation, type ClarificationContract } from './goal-clarification-contract';
-import { enforceClarificationConfirmationGate, enforceClarificationGate, type GoalGateResponse } from './goal-clarification-gate';
+import { type ClarificationContract } from './goal-clarification-contract';
+import { enforceClarificationConfirmationGate, type GoalGateResponse } from './goal-clarification-gate';
 import learningService from './learning.service';
-import { bindGeneratingPath, kickPathGeneration, rejudgeHardBlockedCompletion, type GoalConversationRejudgeDeps } from './goal-conversation-rejudge';
+import { bindGeneratingPath, kickPathGeneration, type GoalConversationRejudgeDeps } from './goal-conversation-rejudge';
 import { createDomainEvent } from '../../events/contracts';
 import { enqueueDomainEvent } from '../../events/outbox.repository';
 
@@ -511,8 +488,6 @@ export async function createGeneratingPlaceholderPathImpl(this: unknown, convers
   }
 
   /**
-
-  /**
    * 调用AI生成回复
    */
 export async function callAIImpl(this: unknown,
@@ -601,6 +576,19 @@ export async function callAIImpl(this: unknown,
           ...(explicitMaterialIds !== null ? { materialIds: explicitMaterialIds } : {}),
           ...(conversation.topicPackId ? { topicOwnerKey: topicOwnerKey(conversation.topicPackId) } : {})
         }),
+        // L0 专题全景地图（2026-12-26 Topic Pack v2）：大规模专题包（>8 份）提供完整目录卡片，
+        // 避免在 Goal 阶段遗漏未入选 Top-8 详细 Brief 的主题域，且跨轮/跨学习者逐字节稳定复用 KV 缓存。
+        topicAtlas: await (async () => {
+          if (!conversation.topicPackId) return null;
+          try {
+            const atlas = await getOrBuildTopicPackAtlas(conversation.topicPackId);
+            if (!atlas || atlas.totalDocs <= GOAL_EXPLICIT_DETAILED_BRIEF_LIMIT) return null;
+            const title = (data.topicScope as TopicScopeDeclaration | undefined)?.title || '当前专题';
+            return formatTopicAtlasForPrompt(atlas, title);
+          } catch {
+            return null;
+          }
+        })(),
         // 专题边界（2026-12-07）：会话创建时快照在 collectedData.topicScope，供模型跳过泛化澄清。
         topicScope: data.topicScope || null
       }, {

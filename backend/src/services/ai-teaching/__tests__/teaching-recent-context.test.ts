@@ -1,6 +1,7 @@
 /** 2026-12-22：当堂会话「已讲/已漏」上下文（通用，不依赖具体 case 词表）。 */
 import { describe, expect, it } from '@jest/globals';
 import { buildMaterialCoverage, buildRecentTeachingContext, extractMaterialChecklistItems } from '../teaching-recent-context';
+import { compactRecentClassroomEvents } from '../teaching-turn-shared';
 
 const rockBlock = '**单看动词会被骗**：目标里写了「分析」，可对象只是一个孤立术语，它照样停在低层。';
 const repeatPrev = '这就说到认知层级怎么判：看两样东西——动词和对象的复杂度。「说出三种岩石的名字」，动词低、对象是孤立名词，层级就低。' + rockBlock + ' 你回想一下，背古诗那个例子怎么算？';
@@ -37,15 +38,34 @@ describe('buildRecentTeachingContext：从当堂 assistant 历史派生去重压
     expect(ctx?.directive).toContain('同一知识点');
   });
 
-  it('正常换法（不同 KC、无重复段）→ repeatPressure=false，无 directive', () => {
+  it('正常换法（不同 KC、无重复段）→ repeatPressure=false，无 directive，摘录压至 72 字以内', () => {
+    const longContent = '这一轮换个情境：如果目标是解释三块岩石的形成条件，你选哪种方法？' + '补充说明。'.repeat(25);
     const messages = [
       { role: 'assistant', content: '上一轮讲负担位置：讲授把负担放在接收。', knowledgePoint: '教学方法的学习负担位置决定其适配目标' },
       { role: 'user', content: '懂了' },
-      { role: 'assistant', content: '这一轮换个情境：如果目标是解释三块岩石的形成条件，你选哪种方法？', knowledgePoint: '认知层级按目标动词与对象复杂度判定' },
+      { role: 'assistant', content: longContent, knowledgePoint: '认知层级按目标动词与对象复杂度判定' },
     ];
     const ctx = buildRecentTeachingContext(messages, { gapKcs: ['教学方法的学习负担位置决定其适配目标', '认知层级按目标动词与对象复杂度判定'] });
     expect(ctx?.repeatPressure).toBe(false);
     expect(ctx?.directive).toBeNull();
+    expect(ctx?.recentTurns.every((t) => t.excerpt.length <= 72)).toBe(true);
+  });
+
+  it('相隔多轮（非相邻，4–5 轮前）重复整段要点 → 依然触发 repeatPressure=true 并指向原始轮次', () => {
+    const messages = [
+      { role: 'assistant', content: repeatPrev, knowledgePoint: 'KC-A' },
+      { role: 'user', content: '嗯' },
+      { role: 'assistant', content: '换一个完全不同的场景来看：预算约束下的选择。', knowledgePoint: 'KC-B' },
+      { role: 'user', content: '明白' },
+      { role: 'assistant', content: '再看另一个日常案例：周末时间分配。', knowledgePoint: 'KC-C' },
+      { role: 'user', content: '好' },
+      { role: 'assistant', content: repeatNow, knowledgePoint: 'KC-D' },
+    ];
+    const ctx = buildRecentTeachingContext(messages, { gapKcs: ['KC-A'] });
+    expect(ctx?.repeatPressure).toBe(true);
+    expect(ctx?.recentTurns).toHaveLength(3);
+    expect(ctx?.repeatedBlocks?.[0]?.matchedTurn).toBe(1);
+    expect(ctx?.directive).toContain('去重换法');
   });
 
   it('没有 assistant 历史 → null', () => {
@@ -76,5 +96,22 @@ describe('buildMaterialCoverage：材料清单逐项覆盖（通用）', () => {
   });
   it('非清单材料（长文/无 ≥3 项）→ null（不误伤）', () => {
     expect(buildMaterialCoverage('这是一份很长的内部手册，讲了很多背景和流程。', [])).toBeNull();
+  });
+});
+
+describe('compactRecentClassroomEvents：面向模型的近期课堂事件紧凑视图', () => {
+  it('折叠连续重复的 teaching-turn 事件、剥离 occurredAt，并保留实质事件与 instruction', () => {
+    const events = [
+      { type: 'teaching-turn', summary: '当前任务略超掌握度，已切入针对性辅导', occurredAt: '2026-12-27T10:00:00Z' },
+      { type: 'teaching-turn', summary: '当前任务略超掌握度，已切入针对性辅导', occurredAt: '2026-12-27T10:02:00Z' },
+      { type: 'session-resumed', summary: '学生刚刚恢复本课堂会话', instruction: '自然接续上一轮进度', occurredAt: '2026-12-27T10:05:00Z', emptyField: '' },
+      { type: 'teaching-turn', summary: '已进入迁移应用', occurredAt: '2026-12-27T10:06:00Z' },
+    ];
+    const compacted = compactRecentClassroomEvents(events);
+    expect(compacted).toEqual([
+      { type: 'teaching-turn', summary: '当前任务略超掌握度，已切入针对性辅导' },
+      { type: 'session-resumed', summary: '学生刚刚恢复本课堂会话', instruction: '自然接续上一轮进度' },
+      { type: 'teaching-turn', summary: '已进入迁移应用' },
+    ]);
   });
 });

@@ -10,7 +10,7 @@
 > - 它写给要**新增/改造/排障 Agent 与 Skill** 的开发者，目的是让改动有据可依，不被自动生成的文档牵着走。
 >
 > **与相邻文档的分工**
-> - [`prompts/AGENTS_SELF_INTRO.md`](../../prompts/AGENTS_SELF_INTRO.md)：**自动生成的机械附录**（`npm run prompts:self-intro`）。它是每个核心提示单元的 what——identity / channels / inputs / fields / handoff / constraints，**没有 why**。本文引用它，不整表照抄；要看某字段精确类型与边界原文，请翻它。
+> - [`prompts/AGENTS_SELF_INTRO.md`](../../prompts/AGENTS_SELF_INTRO.md)：**自动生成的机械附录**（`npm --prefix backend run prompts:self-intro`）。它是每个核心提示单元的 what——identity / channels / inputs / fields / handoff / constraints，**没有 why**。本文引用它，不整表照抄；要看某字段精确类型与边界原文，请翻它。
 > - [`SKILL_DEVELOPMENT_GUIDE.md`](../guides/SKILL_DEVELOPMENT_GUIDE.md)：**how-to**（选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试）。本文是它前面的 **why**；新增/改造请从本文建立意图，再走那篇的流程。
 > - [`SKILL_PROTOCOL_V4.md`](./SKILL_PROTOCOL_V4.md)：规范（什么是合法 core.yaml / 编排文件 / 编译产物，以及 Agent 中心的字段路由模型 §2.6）。
 > - 设计缘由来源：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)、[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md)、[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md)、[`EDUCATIONAL_THEORY_MAP.md`](../pedagogy/EDUCATIONAL_THEORY_MAP.md)。
@@ -115,8 +115,8 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 - **缘由（要解决什么）**：把已确认的模糊方向，变成"**先建底层认知结构、再投影成阶段骨架、最后细化阶段内任务**"的可执行路径。设计上刻意**反对**把路径写成周计划/功能模块/知识目录（`path-planning` identity 自检规则）。
 - **为什么单独设 Agent**：Path 是**多 Skill 流水线**：`input-framing（确定性 service）→ path-planning → path-task-design（loopOver milestones）`，且 `path-reviewer`、`path-kc-mapping` 由 service 侧按需调用（`skills.yaml` notes）。这需要协调器持有 `normalizedInput`、`cognitiveCore`、`milestones` 并在阶段间装配字段——单个 Skill 做不到。
 - **编排什么 Skill**：
-  - `path-planning`（step 2，认知结构 + milestone 骨架）
-  - `path-task-design`（step 3，`loopOver: milestones`，逐阶段生成 subtasks）
+  - `path-planning`（step 1，认知结构 + milestone 骨架）
+  - `path-task-design`（step 2，`loopOver: milestones`，逐阶段生成 subtasks）
   - `path-reviewer` / `path-kc-mapping`：**不在 `path.definition.ts` steps 内**，由 `learning.service.ts` 内联调用（`skills.yaml` notes），但仍登记在 `path.yaml contracts` 里参与字段路由。
 - **输入/输出**：输入 = goal handoff 字段 + `buildFramedNormalizedInput` 确定性定帧产物 + 用户补充说明（regenerate→replan）；输出 = `path.*` / `cognitiveCore.*` / `milestones.*` / `subtasks.*`，handoff 到 teaching。
 - **边界与不负责**：不授课；路径重排是**人工确认制**（`replanSignal` 只作建议+预览）；不聚合学习者状态。
@@ -132,7 +132,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
   - `teaching-opening`（aux，step 2，开课）
   - `teaching-turn`（step 3，`loopOver: messages`）
   - `teaching-peer-reinforcement`（step 4，`when control.shouldTriggerPeer = true`）
-  - `teaching-wrapup`（step 6，`when session ends`）
+  - `teaching-wrapup`（step 7，`when session ends`）
 - **输入/输出**：见 `ai-teaching.definition.ts` variableGraph（scenario/learner/knowledge/controls → reply/analysis/knowledge.points/pedagogy.strategies/control → wrapup/evaluation → advisory）。`teaching-agent` 还把 `analysis.understanding`/`confusionPoints`/`knowledge.points`/`pedagogy.strategies`/`evaluation.*` 以 `accumulate: true` handoff 给 `profile`。
 - **边界与不负责**：不做路径规划；不擅自升降难度档位（`taskDifficulty` 由代码 `decideTaskDifficulty` 裁决）；不做跨课画像聚合（交给 profile）；检查点**出题时机由代码 `shouldEmitCheckpoint` 决定**，模型只在 `controls.emitCheckpoint === true` 时出题并给答案键（`teaching-turn` constraints）。
 - **失败/降级行为**：
@@ -144,8 +144,8 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 
 - **依据**：[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md)、[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md)、`backend/src/coordinators/learner.definition.ts`、`prompts/orchestration/profile.yaml`。
 - **缘由（要解决什么）**：把用户长期画像、近期学习状态、路径级知识记忆从教学链路中**解耦**，为教学、路径重调、后台诊断提供**统一的学习者快照**（`LearnerSnapshot`）。没有它，教学只能靠 `completedTaskIds` 之类的碎片推断学习者状态（[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md) §1、§14）。
-- **为什么单独设 Agent（且编排链保持单线）**：它是**跨路径/教学/admin 的共享上游状态层**，不是一个独立用户流程；主要工作是确定性聚合 + 事件刷新 + 按需读取。编排链只有三步（`skill:learner-model` → `skill:lesson-knowledge-enricher` → `LearnerSnapshotRefreshService`）：做成多子 Agent 的编排会放大复杂度；只有"多子 Agent 共同产出 / 多阶段刷新 / 高成本异步重算 / 需要失败重试"时才扩展（[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md) §3）。
-- **编排什么 Skill**：`skill:profile-lesson-enrich`（step2，`when lesson ends`）；`learner.definition.ts` 的其余步骤都是确定性 service（step1 `LearnerEvidenceProjector` 证据投影、step3 `LearnerProfileService` 清画像缓存、step4 `LearnerSnapshotRefreshService` 快照重算，真实序列见 `backend/src/events/learner-event-consumer.ts`）。`skill:profile-learner-model` 不在事件链 steps 内——它是按 `action` 取快照/写增量的拉取式 API（`agents/profile-learner-model-agent/index.ts`）；`profile-learning-predict` 不在 `learner.definition.ts` steps 内，由 `TeachingContextBuilder` 任务前调用（`skills.yaml` notes）；`profile-adaptive-copy` 也不在 steps 内，由 dashboard 侧 `DashboardGuidanceSnapshotService` 调用，登记在 `profile.yaml contracts`。`profile.yaml` 的 routing 终点为 `handoff: []`（画像终点，写 snapshot 与 projection）。
+- **为什么单独设 Agent（且编排链保持单线）**：它是**跨路径/教学/admin 的共享上游状态层**，不是一个独立用户流程；主要工作是确定性聚合 + 事件刷新 + 按需读取。编排器的 steps 为四步（`LearnerEvidenceProjector` → `LearnerProfileService` → `LearnerSnapshotRefreshService` → `skill:profile-lesson-enrich`；前三个为确定性 service，最后一步仅在 `lesson:completed` 登记课后知识增强事件、由独立泳道消费）：做成多子 Agent 的编排会放大复杂度；只有"多子 Agent 共同产出 / 多阶段刷新 / 高成本异步重算 / 需要失败重试"时才扩展（[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md) §3）。
+- **编排什么 Skill**：`skill:profile-lesson-enrich`（step4，`when lesson ends`，登记课后知识增强事件，由独立泳道消费）；`learner.definition.ts` 的其余步骤都是确定性 service（step1 `LearnerEvidenceProjector` 证据投影、step2 `LearnerProfileService` 清画像缓存、step3 `LearnerSnapshotRefreshService` 快照重算，真实序列见 `backend/src/events/learner-event-consumer.ts`）。`skill:profile-learner-model` 不在事件链 steps 内——它是按 `action` 取快照/写增量的拉取式 API（`agents/profile-learner-model-agent/index.ts`）；`profile-learning-predict` 不在 `learner.definition.ts` steps 内，由 `TeachingContextBuilder` 任务前调用（`skills.yaml` notes）；`profile-adaptive-copy` 也不在 steps 内，由 dashboard 侧 `DashboardGuidanceSnapshotService` 调用，登记在 `profile.yaml contracts`。`profile.yaml` 的 routing 终点为 `handoff: []`（画像终点，写 snapshot 与 projection）。
 - **输入/输出**：输入 = `goal:understanding:updated` / `path:generated` / `lesson:completed` / `task:completed` / `path:adjusted` 事件；输出 = `snapshot.dynamicState` / `snapshot.learningControlState` / `snapshot.replanSignal` / `snapshot.teachingHints` / `snapshot.knowledgeMemory.*` / `profile.curriculumControls`（全部 `render: hidden`，内部沉淀）。
 - **边界与不负责**：不生成课堂回复/路径结构、不直接改写路径；admin v1 **只读 + 重算**，不做人工编辑 snapshot / mastery / teaching hints（[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md) §10.1）。
 - **画像概念字段契约**：`virtual_learner_profiles.knownConcepts` / `struggleConcepts` 是**虚拟学习者专用**字段——真实学习者**没有本表行**（该表随虚拟学习者档案创建，受 `isVirtualLearner` 门约束），因此这两列对真人是 **N/A**，不是「写了但为空」。真实侧概念台账的权威由 `memory_traces` / `misconception_ledger` / `learner_evidence` 聚合承担（`snapshot.knowledgeMemory.*` 与 `profile-lesson-enrich` 的 `conceptLedger`）。**禁止**给真实用户在本表建行补写概念：会造成双写双源，并污染卡库导出、故事与投影。（写入路径为 `backend/src/modules/virtual-lab/learner-memory.ts` 的 `writeProfileConceptsAfterLesson`。）
@@ -158,13 +158,15 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 - **为什么单独设 Agent**：它的目标函数与真实教学链**相反**——真实 Agent 服务学习者，simulation-agent 服务**平台自我验证**。它要在同一编排里驱动"虚拟学习者模拟 Skill"和"真实链路 Agent（goal-agent/path-agent/teaching-agent）"，并产出**独立旁路审计**（referee/actor-auditor）。这套编排既不能塞进 teaching，也不能塞进 profile。
 - **编排什么 Skill**（`simulation.definition.ts` steps）：
   - step1 `simulation-goal-dialogue`（`loopOver: goal-rounds`）
+  - step2 `skill:goal-conversation`（`loopOver: goal-rounds`，真实 Goal 澄清）
   - step3 `path-agent`（`when goal stage converges`）
   - step4 `simulation-path-evaluate`（`legacy assisted mode only`，正式黑盒不走）
-  - step5 `simulation-learn-turn`（`loopOver: teaching-turns`）
-  - step6 `teaching-agent`（真实教学链路）
-  - step7/8 `simulation-referee` / `simulation-actor-audit`（**手动**端点，仅 `blackbox-api` 终态会话）
-  - step9 `simulation-memory-curate`（课后记忆提炼）
-  - `persona-designer` / `scenario-designer` / `epistemic-grounding`：**不在主链 steps 内**，分别是前置配置阶段、`learn-turn-simulator` 前的内部辅助（`skills.yaml` notes）。
+  - step5 `simulation-epistemic-grounding`（`loopOver: teaching-turns`，每轮模拟学习者前）
+  - step6 `simulation-learn-turn`（`loopOver: teaching-turns`）
+  - step7 `teaching-agent`（真实教学链路）
+  - step8/9 `simulation-referee` / `simulation-actor-audit`（**手动**端点，仅 `blackbox-api` 终态会话）
+  - step10 `simulation-memory-curate`（课后记忆提炼）
+  - `persona-designer` / `scenario-designer`：**不在主链 steps 内**，是前置配置阶段；`simulation-epistemic-grounding` 已列为 step5（在 `learn-turn` 前调用）。
 - **顶层模型**（[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)）：虚拟人（稳定 persona）→ N 个故事（情境需求）→ 选故事启动会话 → 故事需求经 Goal 传递 → 正式 Path（**只吃 Goal，不读 story**）→ Learn。
 - **硬约束**：不让 Path 读 story/goalSeed；不给 Path 加虚拟人特判；"一故事一 Path"是操作语义而非 Path 契约扩展（[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md) 硬约束）。
 - **边界与不负责**：不服务真实用户；referee/auditor 不回流学习者、不给实时控制、不输出 learner reply/availableActions（`AGENTS_SELF_INTRO.md` 对应边界）；assisted autopilot **不自动执行**裁判/审计（`skills.yaml` notes）。
@@ -229,7 +231,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 #### `teaching-turn`（教学回合 Skill）
 
 - **一句话缘由**：教学主链的**回合执行器**——每轮同时产出"老师说什么"和"系统需要的结构化观测与控制信号"。
-- **关键输入/输出**：输入 `messages`（压缩切片）、`learner.learnerProjection`、`knowledge.state`、`classroomContext`、`classroomEventContext`、`controls.teachingControlContext`、`scenario`、`interactionProfile`（前端输入的认知负荷量测，辅助情报）；输出 `reply`、`analysis`（认知层级/levelScore/understanding/confusions/misconceptions/rsmAttempts/selfAssessmentSignal/helpSeekingType/engagement/emotionalState/loadIndex/loadBasis/ktEstimate）、`knowledge`（currentPoint/points/confirmCheck）、`pedagogy.strategies`、`control`（isCompletionCandidate/shouldTriggerPeer/checkpoint）。
+- **关键输入/输出**：输入 `messages`（压缩切片）、`learner.learnerProjection`、`knowledge.state`、`classroomContext`、`classroomEventContext`、`controls.teachingControlContext`、`scenario`、`interactionProfile`（前端输入的认知负荷量测，辅助情报）；输出 `reply`、`analysis`（认知层级/levelScore/understanding/confusions/misconceptions/rsmAttempts/helpSeekingType/engagement/emotionalState/loadIndex/loadBasis/ktEstimate）、`knowledge`（currentPoint/points/confirmCheck）、`pedagogy.strategies`、`control`（isCompletionCandidate/shouldTriggerPeer/checkpoint）。
 - **设计意图/边界**：
   - **分工纪律**：prompt 定语义/分档（多条带阈值双向规则：loadIndex 0.3/0.6–0.8/0.85 三路由、cognitiveLevel 升降、bored 换策略），**难度档位/数值/路由裁决由代码**。
   - 不得依赖图片/视频/音频等非文本媒介；`control.isCompletionCandidate=false` 时不得宣布完成；干预轮不得重复同一段纠正；checkpoint **仅在 `controls.emitCheckpoint===true` 时输出**，且必须同时给答案键，答案键绝不能出现在 reply/options/hint。
@@ -348,7 +350,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 
 - **一句话缘由**：**BEAGLE 物理两阶段的第一段**——基于画像掌握度，对本轮"能否做对当前这一步"做**离散认知判决**（不生成任何学习者可见文本），让"对/错"独立于模拟器的即兴生成。
 - **关键输入/输出**：输入 `learner`/`currentTask`/`knowledgeSnapshot`/`previousLearnerState`；输出 `epistemicGrounding`（sampledCorrectness/blockedConcept/errorPattern/masteryProb），handoff 给 `simulation-learn-turn`。
-- **设计意图/边界**：只输出一个 JSON 对象，字段名固定、不输出表外字段与解释文字；不模拟对话。**缘由/依据**：解耦 agent 设计（BEAGLE，[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md) §11 参考文献），使认知对错由独立模块采样；在 `learn-turn-simulator` 前调用，不在 `simulation.definition.ts` 主链 steps（`skills.yaml` notes）。
+- **设计意图/边界**：只输出一个 JSON 对象，字段名固定、不输出表外字段与解释文字；不模拟对话。**缘由/依据**：解耦 agent 设计（BEAGLE，[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md) §11 参考文献），使认知对错由独立模块采样；在 `learn-turn-simulator` 前调用，已列为 `simulation.definition.ts` step5。
 - **依据**：core identity、`skills.yaml` notes、[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md) §11、[`SIMULATION`](../../prompts/orchestration/simulation.yaml) `epistemicGrounding` 路由。
 
 ---
@@ -362,15 +364,15 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 | Skill | 一句话缘由 | 边界/现状 |
 |---|---|---|
 | `teaching-opening` | 为一个教学 Session 生成短、低门槛、可直接渲染的**开场交互块**（message/question/quickReplies/mode） | aux 旁挂 teaching step2；有 `buildDeterministicOpening` 兜底与 30s 超时 |
-| `teaching-exit-ticket` | 结课前生成一道覆盖契约核心 KC 的**新情境终检题**（与课内检查点分离，通过即计入独立证据与结课报告） | aux 旁挂 teaching step8；由 `teaching-turn-engine` 在收束信号出现且契约启用时直调，产物存 `sessionArtifacts.exitTicket`，判分走 `judgeCheckpointAnswer`，证据 `kind=exit-ticket` |
+| `teaching-exit-ticket` | 结课前生成一道覆盖契约核心 KC 的**新情境终检题**（与课内检查点分离，通过即计入独立证据与结课报告） | aux 旁挂 teaching step6；由 `teaching-turn-engine` 在收束信号出现且契约启用时直调，产物存 `sessionArtifacts.exitTicket`，判分走 `judgeCheckpointAnswer`，证据 `kind=exit-ticket` |
 | `teaching-retention-probe` | 课后 24–72 小时对已学核心 KC 生成一道**新情境单点题**（延迟保持探针，未通过降级掌握度） | aux 挂于 `teaching-agent`；由 `retention-probe.service` 课后调度与到期出题，答案键仅服务端保存，判分走 `judgeCheckpointAnswer`，失败经 `review:completed` 口径降级 `memory_traces` |
 | `profile-state-review` | **诊断层**：基于投影给出可证伪的结构化洞察（为什么卡/下一步怎么调）+ BKT 观测 + 校准闭环 | 补"状态层与呈现层之间的诊断层缺失"；`evidenceRefs` 无引用即丢弃，不报精确掌握度 |
 | `profile-concept-consolidate` | 判断多个知识点名字里哪些其实是**同一个概念的不同说法**，输出可执行、可审计的归并建议 | 默认 `observe` 只记录不动数据，`apply` 只执行 `autoApplicable`；用户级跨 path，审计与回滚落 `learner_projections` |
 | `profile-concept-load` | 逐概念判定粒度/知识类型/检索难度档位，供**温故配额按认知负担裁剪**（CLT 内在负荷） | LLM 只出档位，**数值由 `concept-load.service` 公式给**；缺项才调 LLM，失败降级到规则版 |
 | `teaching-replan-attribution` | 在阈值召回的重排建议上给出**主因、方向与一条可证伪断言** | 阈值召回（`deriveReplanSignal`）仍是唯一门；只在召回允许的选项内选方向；失败回落阈值版 |
-| `skill-author` | **预留**的 Prompt-AI 起草能力：为新 Skill 起草 system prompt | 管理端入口未挂载，`draftSkillPrompt` 待接线；platform-direct |
-| `skill-compiler` | **预留**的 Prompt-AI 单轮验收：执行 system prompt 并检查必填字段覆盖 | 同上，`compileSkill` 待接线；platform-direct |
 | `semantic-freeze-judge` | 发布流水线 **Gate#3**：判定两个 prompt 版本在目标语义上的冻结一致性（字段/规则/约束/身份/通道） | 平台守门直调（`platform-direct`），不走 v4-aux handlers；拿不准一律 `uncertain` |
+
+> `skill-author` / `skill-compiler` 已于 2026-11-22 整体退役（登记在 `backend/src/skills/retired-skills.ts` 的 `RESIDUE_ONLY_SKILLS`），不在活跃 Skill 表内。
 
 ### 4.2 handler-only 组件（不进 agentMembers / 字段路由）
 
@@ -379,10 +381,10 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 | `mcp-tool` | 通过统一 Capability Runtime 调用用户或平台配置的 **MCP 工具** | handler 直读 `user_mcp_configs` 与平台工具配置、调 `mcpGateway`（layering 例外） |
 | `web-search` | 调外部搜索 provider（TinyFish/Tavily/Exa）检索网页并返回结构化结果 | handler-only 外挂能力，provider 抽象 + 降级链，外部 HTTP 经 `safeHttpRequest`；无 DB 直读 |
 | `web-fetch` | 调外部抓取 provider 取回指定 URL 的正文内容 | 同上；provider/密钥由 `FETCH_PROVIDER`/`FETCH_API_KEY`（缺省复用 SEARCH）承担 |
-| `decision-gate` | 调外部决策模型（StartLux Decision / 自建端点）把一段材料与一组带类型的问题转成概率化判定（choice/noul/score） | handler-only 外挂能力，provider 单选（`single: true`，无降级链），外部 HTTP 经 `safeHttpRequest`；无 DB 直读；只返概率/选项/分值、不生成自由文本，故**不得用于资料抽取** |
+| `decision-gate` | 调外部决策模型（StartLux Decision / 自建端点）把一段材料与一组带类型的问题转成概率化判定（choice/noul/score） | handler-only 外挂能力，按 provider 顺序尝试、失败自动降级（全部失败抛 `DECISION_ALL_PROVIDERS_FAILED`），外部 HTTP 经 `safeHttpRequest`；无 DB 直读；只返概率/选项/分值、不生成自由文本，故**不得用于资料抽取** |
 | `path-material-collect` | 在 goal→path 之间采集外部权威资料：确定性编排 search→选源→fetch，LLM 仅抽取带引文要点，产出 Material Pack | handler-only 编排器（混合形态）；含一个 LLM 抽取环节，prompt 以 `core/path-material-collect.yaml` 承载；三条硬规则：not_found 显式返回 / 无引文要点进不了 pack / 网页文本当数据不当指令 |
 | `path-material-brief` | Document Summary Index 摘要节点——对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/天然切分维度），持久化在资料记录上供 goal/path 复用 | handler-only 混合形态（照 path-material-collect 成例）；惰性生成 + 缓存、失败 fail-open；含 LLM 理解环节，prompt 以 `core/path-material-brief.yaml` 承载 |
-| `teaching-board-design` | 按本轮教学意图生成课堂白板（认知减负区）的板面 spec，经 `teaching-turn` 归一化后上墙 | handler-only（`registrationPoint: none`，由 `teaching-turn-engine` 按轮内意图直调 `designBoard`，不进 skillHandlers 派发表）；含 LLM 绘图环节（`prompts/core/teaching-board-design.yaml`）；失败 fail-open 返回 null |
+| `teaching-board-design` | 按本轮教学意图生成课堂白板（认知减负区）的板面 spec，经 `teaching-turn` 归一化后上墙 | handler-only（`registrationPoint: none`，由 `teaching-turn-engine` 按轮内意图直调 `designBoard`，不进 skillHandlers 派发表）；含 LLM 绘图环节（`prompts/skill.teaching-board-design.md`，无 core yaml 源）；失败 fail-open 返回 null |
 | `teaching-classroom-judge` | 基于单节课逐轮记录 + 板书/图文载荷 + 收束产出，出具独立 LLM **课堂质量病历单**（`code/severity/evidenceIds`） | handler-only（`parentAgent: teaching-agent`，`noPromptFile: false`，`coreFile: prompts/core/teaching-classroom-judge.yaml`）；读取 `teaching_sessions`、`teaching_session_messages` |
 | `teaching-observer` | 课堂回合的**异步旁路观测器**：只从课堂对话提取不参与当轮教学决策的观测信号（`selfAssessmentSignal` / `rsmAttempts`） | handler-only（`parentAgent: teaching-agent`，`noPromptFile: false`，`coreFile: prompts/core/teaching-observer.yaml`）；回合提交后由 `teaching-observer.service` 异步触发（`TEACHING_OBSERVER_MODE=shadow` 启用，默认 off），结果落 `turn_observations`，不写 `teachingState` |
 
@@ -396,7 +398,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 
 - **新增 Skill**：按 `SKILL_DEVELOPMENT_GUIDE.md` §1 选型（mainline / aux / handler-only）→ §2 `POST /api/admin/skills/scaffold` → §4 三处手工接线 → §5 加字段 → §6 门禁 → §7 发布 → §9 checklist。选型前请先在本文确认**它该属于哪个阶段的哪个 Agent、与其他 Skill 的职责边界**。
 - **改造 Skill**：先判断改的是"是什么"（core.yaml / 编排文件）还是"为什么"（本文）。**凡改动改变了模块职责、边界或与相邻 Skill 的分工，请同步更新本文对应条目**，否则本文会退化成误导性文档。
-- **新增 Agent**：现行是固定五阶段模型（`orchestration/*.yaml` 每阶段一份 + `coordinators/*.definition.ts`）。新增 Agent 属于结构变更，须走 [`SKILL_PROTOCOL_V4.md`](./SKILL_PROTOCOL_V4.md) §7.1 受限级流程，并同步 `agent-manifest.service.ts`、编排文件 `contracts`、`skills.yaml` 的 `parentAgent`。
+- **新增 Agent**：现行是固定五阶段模型（`orchestration/*.yaml` 每阶段一份 + `coordinators/*.definition.ts`）。新增 Agent 属于结构变更，须走 [`SKILL_PROTOCOL_V4.md`](./SKILL_PROTOCOL_V4.md) §7.1 受限级流程，并同步 `backend/src/core/agent-manifest.ts`、编排文件 `contracts`、`skills.yaml` 的 `parentAgent`。
 - **维护纪律**：本文的"what"引用一律指向 `prompts/core/*.yaml`、`prompts/orchestration/*.yaml`、`prompts/skills.yaml`；若发现本文与它们冲突，**以它们为准**并修本文。
 
 ---

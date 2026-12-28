@@ -31,8 +31,9 @@ export function listExportAgentLogs(limit: number) {
   });
 }
 
-export function listExportTeachingSessions(take: number) {
+export function listExportTeachingSessions(where: Record<string, unknown>, take: number) {
   return prisma.teaching_sessions.findMany({
+    where: where as Prisma.teaching_sessionsWhereInput,
     orderBy: { startTime: 'desc' },
     take,
     select: {
@@ -42,8 +43,9 @@ export function listExportTeachingSessions(take: number) {
   });
 }
 
-export function listExportFeedback(take: number) {
+export function listExportFeedback(where: Record<string, unknown>, take: number) {
   return prisma.content_feedback.findMany({
+    where: where as Prisma.content_feedbackWhereInput,
     orderBy: { createdAt: 'desc' },
     take,
     select: {
@@ -53,8 +55,9 @@ export function listExportFeedback(take: number) {
   });
 }
 
-export function listExportGoalConversations(take: number) {
+export function listExportGoalConversations(where: Record<string, unknown>, take: number) {
   return prisma.goal_conversations.findMany({
+    where: where as Prisma.goal_conversationsWhereInput,
     orderBy: { createdAt: 'desc' },
     take,
     select: { id: true, userId: true, status: true, stage: true, description: true, createdAt: true, updatedAt: true },

@@ -518,12 +518,6 @@ export function resolutionEnteredLearn(
 }
 
 /**
- * 「推进并上课」当天成果汇总：**只有至少一节课成功**才算这天被真正用掉。
- *
- * 反例（实测）：会话已 failed/停止时 `executeAutoLearning` 立即返回失败，旧实现仍
- * `started:true, chunks:1` → 时钟照推、当天没有任何教学产物（白烧一个模拟日）。
- */
-/**
  * 是否推进模拟时钟（跑数观察 #4）。
  *
  * 规则：`runTasks=false`（纯记账）→ 推进；`runTasks=true` → **只有当天确实上了课（started=true）才推进**。
@@ -549,6 +543,12 @@ export function isAutoAdvancePaced(clock: SimulationClockView, indexes: number[]
   return resolveDayWindow(clock.baseDate, last, clock.timezone).dayStart.getTime() <= now.getTime();
 }
 
+/**
+ * 「推进并上课」当天成果汇总：**只有至少一节课成功**才算这天被真正用掉。
+ *
+ * 反例（实测）：会话已 failed/停止时 `executeAutoLearning` 立即返回失败，旧实现仍
+ * `started:true, chunks:1` → 时钟照推、当天没有任何教学产物（白烧一个模拟日）。
+ */
 export function summarizeDayLearning(
   attempts: Array<{ success?: boolean; error?: string | null } | null | undefined>,
 ): { started: boolean; chunks: number; error?: string } {

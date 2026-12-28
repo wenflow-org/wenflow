@@ -23,6 +23,8 @@ interface MockResponseBody {
     items: Array<{ isVirtualLearner?: boolean; isTestAccount?: boolean; [key: string]: unknown }>;
     conversations: Array<{ isVirtualLearner?: boolean; isTestAccount?: boolean; [key: string]: unknown }>;
     users: Array<{ isTestAccount?: boolean; [key: string]: unknown }>;
+    isTestAccount?: boolean;
+    isVirtualLearner?: boolean;
   };
   error: { code?: string; message?: string };
 }
@@ -44,6 +46,7 @@ const gcCount = jest.fn()
 const gcFindMany = jest.fn()
 const usersCount = jest.fn()
 const usersFindMany = jest.fn()
+const usersFindFirst = jest.fn()
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
@@ -60,6 +63,7 @@ jest.mock('../../../config/database', () => ({
     goal_conversations: { count: gcCount, findMany: gcFindMany },
     users: {
       count: (...args: unknown[]) => usersCount(...args),
+      findFirst: (...args: unknown[]) => usersFindFirst(...args),
       findMany: (args: { select?: { isVirtualLearner?: boolean }; where?: unknown } | undefined) =>
         args?.select?.isVirtualLearner === true && !args?.where
           ? Promise.resolve(mockTestAccountRows)
@@ -204,6 +208,18 @@ describe('数据隔离（A3）：教学会话列表 GET /teaching-sessions', () 
     expect(items[1].isVirtualLearner).toBe(false);
     expect(items[1].isTestAccount).toBe(true);
   });
+
+  it('按 userId 直查且未传 scope：不附加用户过滤（详情页深链逃生口）；显式 scope 仍生效', async () => {
+    const handler = getRouteHandler(platformRouter, '/teaching-sessions', 'get');
+    tsFindMany.mockResolvedValue([sessionRow({ userId: 'u-test' })]);
+    await run(handler, { query: { limit: '100', userId: 'u-test' } });
+    expect(tsFindMany.mock.calls[0][0].where.users).toBeUndefined();
+
+    tsFindMany.mockClear();
+    await run(handler, { query: { limit: '100', userId: 'u-test', scope: 'real' } });
+    expect(tsFindMany.mock.calls[0][0].where.users).toBeDefined();
+    expect(tsFindMany.mock.calls[0][0].where.users.isVirtualLearner).toBe(false);
+  });
 });
 
 describe('数据隔离（A3）：目标对话列表 GET /goal-conversations', () => {
@@ -259,6 +275,18 @@ describe('数据隔离（A3）：目标对话列表 GET /goal-conversations', ()
     expect(conv.isVirtualLearner).toBe(true);
     expect(conv.isTestAccount).toBe(true);
   });
+
+  it('按 userId 直查且未传 scope：不附加用户过滤（详情页深链逃生口）；显式 scope 仍生效', async () => {
+    const handler = getRouteHandler(goalConversationsRouter, '/', 'get');
+    gcFindMany.mockResolvedValue([convRow({ userId: 'u-test' })]);
+    await run(handler, { query: { userId: 'u-test' } });
+    expect(gcFindMany.mock.calls[0][0].where.users).toBeUndefined();
+
+    gcFindMany.mockClear();
+    await run(handler, { query: { userId: 'u-test', scope: 'real' } });
+    expect(gcFindMany.mock.calls[0][0].where.users).toBeDefined();
+    expect(gcFindMany.mock.calls[0][0].where.users.isVirtualLearner).toBe(false);
+  });
 });
 
 describe('数据隔离（A3）：用户列表 GET /users', () => {
@@ -310,5 +338,24 @@ describe('数据隔离（A3）：用户列表 GET /users', () => {
     expect(where.deletedAt).toEqual({ not: null });
     expect(where.isVirtualLearner).toBeUndefined();
     expect(where.id).toBeUndefined();
+  });
+
+  it('用户详情回传 isTestAccount：深链非虚拟测试账号时前端据此带 includeTest', async () => {
+    const handler = getRouteHandler(usersRouter, '/:id', 'get');
+    usersFindFirst.mockResolvedValue({
+      id: 'u-test',
+      name: 'e2e_deep',
+      email: 'e2e_deep@example.com',
+      isVirtualLearner: false,
+      isAdmin: false,
+      role: 'user',
+      currentLevel: 'beginner',
+      xp: 0,
+      createdAt: new Date(),
+      deletedAt: null,
+      _count: { learning_paths: 0, goal_conversations: 0 },
+    });
+    const res = await run(handler, { params: { id: 'u-test' }, query: {} });
+    expect(res.body.data.isTestAccount).toBe(true);
   });
 });

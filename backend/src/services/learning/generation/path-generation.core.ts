@@ -1,9 +1,8 @@
 /**
  * 路径生成主流程（core）（架构审计 §5 行动 #2：learning.service.ts 拆分——生成域）
  *
- * 职责：path-agent 分析（含定帧输入与学习者证据注入）→ 路径评审（path-reviewer，
- * best-effort 含一次自动重规划）→ 骨架落库（persistGeneratedPath，建 stageDesign 排队 run）
- * → generateLearningPath 入口（占位路径 + core run + 后台 enrichment 派发），
+ * 职责：path-agent 分析（含定帧输入与学习者证据注入）→ 骨架落库（persistGeneratedPath，建 stageDesign 排队 run
+ * 与异步 outbox path-reviewer 观察事件）→ generateLearningPath 入口（占位路径 + core run + 后台 enrichment 派发），
  * 以及 core 重试的原子认领（claimPathCoreGeneration）与主动失败标记（markActiveGenerationFailed）。
  * 行为与拆分前 learning.service 同名方法逐一等价。
  */
@@ -21,10 +20,6 @@ import { normalizeAgentOutput } from '../../../agents/output-normalizer';
 import { buildFramedNormalizedInput } from '../path-planning-hints';
 import { normalizePathDifficulty, type PathDifficulty } from '../path-difficulty';
 import { sanitizeUserFacingText, detectBoilerplateClause } from '../user-facing-text';
-import {
-  auditMilestoneRationales,
-  isClarificationEnforceEnabled,
-} from '../goal-clarification-contract';
 import { buildPathReviewSnapshot, type PathReviewAnalysis } from './path-review-replan';
 import { buildPathReviewConfig } from './path-review-config';
 import {
@@ -37,28 +32,15 @@ import {
   buildGoalToPathHandoffSnapshot,
   buildNormalizedPathInputSnapshot,
   buildSceneSummaryFromFraming,
-  cleanPathTitle,
   cleanPathTitleDetailed,
-  getSceneFramingFallbackDomain,
-  getSceneFramingNormalizedInput,
-  inferMilestoneConceptFromTasks,
-  normalizePathTaskType,
-  normalizeStringArray,
   parsePathPromptTemplate,
   resolveMilestoneConcept,
   resolvePathSubject,
-  slugifyConceptId,
 } from '../learning.helpers';
 import type {
   GeneratePathData,
-  PathAdjustmentEvidence,
-  PathAdjustmentPolicy,
-  PathCognitiveConcept,
-  PathCognitiveDesign,
-  PathSceneFraming,
   PathSceneFramingNormalizedInput,
   PathTopology,
-  NormalizedPathTask,
   NormalizedPathMilestone,
 } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
@@ -86,20 +68,15 @@ import {
 import { isProgressiveStageDesignEnabled } from './progressive-design';
 
 import {
-  PATH_TOPOLOGIES,
   normalizePathTopology,
   stripSubjectBookAnchor,
-  bookMarkers,
-  normalizeDomainAnchors,
-  normalizeCognitiveDesign,
-  normalizeMilestoneTasks,
   normalizeMilestonesWithConcepts,
   buildPathCognitiveDesign,
   buildPathAdjustmentPolicy,
   buildPathAdjustmentEvidence,
   buildPathAgentInput,
   buildSuggestedMilestoneSnapshot,
-  assertClarificationRationalesReadyForPersistence,
+  observeClarificationRationalesForPersistence,
   readPathClarification,
   readPathSchoolAnchor,
 } from './path-generation.builders';
@@ -110,6 +87,7 @@ export {
   normalizeMilestonesWithConcepts,
   buildPathAgentInput,
   buildSuggestedMilestoneSnapshot,
+  observeClarificationRationalesForPersistence,
   assertClarificationRationalesReadyForPersistence,
 } from './path-generation.builders';
 
@@ -353,9 +331,10 @@ async function persistGeneratedPath(
   const persistedMilestones: PersistedMilestoneInput[] = normalizedMilestonesData;
   const topology = normalizePathTopology(analysis.topology);
   const topologyPolicy = resolvePathTopologyPolicy(topology);
-  // Phase 3：有澄清契约时，rationale 不闭环不得落库（重试已在 skill 校验层做过一次）。
+  // 2026-12-27：有澄清契约时，rationale 缺漏只作非阻断观测（flagged-only），
+  // 不重试、不阻断落库；语义评审交给 path-reviewer。
   // 拓扑策略决定末阶段是否必须 serves=stopping（教材/多单元无单一收口作品）。
-  assertClarificationRationalesReadyForPersistence(
+  observeClarificationRationalesForPersistence(
     normalizedMilestonesData,
     readPathClarification(data),
     { requireStopping: topologyPolicy.requiresStoppingRationale },
@@ -389,9 +368,8 @@ async function persistGeneratedPath(
     : null;
   const reviewConfig = runId ? buildPathReviewConfig() : null;
   const explicitReviewExperiment = runId && (
-    process.env.VIRTUAL_PATH_REVIEW_EXPERIMENT === '1'
-    || (data.userProfile?.pathReviewExperiment?.enabled === true
-      && data.userProfile?.pathReviewExperiment?.requestedBy === 'virtual-lab')
+    data.userProfile?.pathReviewExperiment?.enabled === true
+    && data.userProfile?.pathReviewExperiment?.requestedBy === 'virtual-lab'
   );
   const reviewExperimentRequested = explicitReviewExperiment
     ? await prisma.users.findUnique({ where: { id: data.userId }, select: { isVirtualLearner: true } })
@@ -954,8 +932,8 @@ export async function generateLearningPath(data: GeneratePathData) {
     };
   }
 
-  // #248：把正在生成的 pathId 注入请求上下文再跑 core。api-gateway 的调用日志只从
-  // context.pathId 取 metadata.pathId（gateway/api-gateway/executor.ts:1059），而
+  // #248：把正在生成的 pathId 注入请求上下文再跑 core。api-gateway 的调用日志从
+  // context.pathId 写入 metadata.pathId（gateway/api-gateway/attempt-telemetry.ts），而
   // POST /paths/generate 在占位路径创建前就进了 withPathContext(req)（pathId 为空）——
   // 结果是同一次生成里 path-agent 阶段流水带 pathId、path-planning/path-reviewer 的
   // 网关行却是 null，path: 折叠组无法按 pathId 关联到模型名（#248 的写侧缺口）。
@@ -1068,5 +1046,3 @@ export async function markActiveGenerationFailed(pathId: string, error: unknown,
     if (!(fenceError instanceof Error) || fenceError.message !== 'GENERATION_RUN_FENCED') throw fenceError;
   }
 }
-
-

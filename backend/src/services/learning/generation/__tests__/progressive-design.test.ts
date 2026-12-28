@@ -134,4 +134,26 @@ describe('extractLessonReportSignals（课堂契约回流路径层）', () => {
     };
     expect(extractLessonReportSignals([session]).contractGaps).toEqual(['A']);
   });
+
+  it('2026-12-27 审计修复：先修补课额度用尽写入固定标签时，必须携带 studentWords 中的真实缺口概念', () => {
+    const signals = extractLessonReportSignals([
+      stateWith({
+        met: true,
+        missingKcs: [],
+        independentKcs: ['事实核验步骤'],
+        parkingLot: [
+          {
+            topic: '先修缺口（本课补课额度已用完）',
+            studentWords: '“一手来源”和“转述来源”有什么区别',
+          },
+          {
+            topic: '主线外问题',
+            studentWords: '怎么给 PDF 做批量 OCR',
+          },
+        ],
+      }),
+    ]);
+    expect(signals.prerequisitePatches).toEqual(['先修：“一手来源”和“转述来源”有什么区别']);
+    expect(signals.parkingLotTopics).toEqual(['怎么给 PDF 做批量 OCR']);
+  });
 });

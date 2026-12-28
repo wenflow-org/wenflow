@@ -7,9 +7,10 @@
  * 口径（已确认的默认口径）：
  * - **主指标**：下一条同路径状态**不再触发同类降档理由** = `relieved`；
  * - **辅指标**：`lsb` 是否回升、`lf` 是否回落（数值直接给出，不做判定）；
- * - **诚实边界**：知识类理由（fragile/struggling/prerequisite_gaps）需要学习者快照才能复算，
- *   这里只度量**可由指标复算**的三条（`METRIC_BASED_REASONS`），其余标注 `not_measurable`
- *   而不是假装度量过。
+ * - **诚实边界**：知识类理由（fragile/struggling/prerequisite_gaps）需要学习者快照才能复算；
+ *   连续受挫（`frustration_streak`）来自 LLM 软传感器，本台账也没有下一会话的受挫轮数可复算。
+ *   因此只度量**可由指标复算**的四条（`METRIC_BASED_REASONS`），其余标注 `not_measurable`
+ *   而不是假装度量过（否则仅受挫触发的锚点会因“下一条状态没再报受挫”被误判为 relieved）。
  *
  * 留痕落在 `learner_evidence`（`evidenceType=task:difficulty:adjustment`），
  * 以 `(taskId, evidenceKey)` 幂等：同一任务反复判定不会产生重复锚点。
@@ -24,8 +25,10 @@ import { classifyLoad, isAbsoluteFatigueHigh } from '../learning/learning-load-v
 export const ADJUSTMENT_EVIDENCE_TYPE = 'task:difficulty:adjustment';
 export const ADJUSTMENT_EVIDENCE_KEY = 'difficulty-adjustment';
 
-/** 可由指标复算的降档理由（= 判定器里的负荷类理由；单一事实源在 TaskDifficultyAdjustmentService） */
-export const METRIC_BASED_REASONS = LOAD_BASED_DECREASE_REASONS;
+/** 可由指标复算的降档理由（负荷类里剔除软传感器 frustration_streak；单一事实源在 TaskDifficultyAdjustmentService） */
+export const METRIC_BASED_REASONS = LOAD_BASED_DECREASE_REASONS.filter(
+  (reason) => reason !== 'frustration_streak',
+);
 
 export interface TaskDifficultyMetricsSnapshot {
   lss: number;

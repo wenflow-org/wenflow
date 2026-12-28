@@ -1,4 +1,4 @@
-import type { RuntimeEnvelope } from '../services/prompt-lab/envelope-adapter';
+import type { RuntimeEnvelope } from '../core/envelope-adapter';
 
 /**
  * 统一 Skill 内部协议（Phase 2 起步脚手架）。

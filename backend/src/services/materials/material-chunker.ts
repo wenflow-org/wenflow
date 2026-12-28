@@ -54,6 +54,7 @@ export interface ChunkOptions {
 }
 
 export const DEFAULT_CHUNK_CHARS = 900;
+export const ADAPTIVE_MAX_CHUNK_CHARS = 2000;
 export const DEFAULT_CHUNK_OVERLAP = 120;
 export const MAX_MATERIAL_CHUNKS = 200;
 
@@ -141,9 +142,17 @@ function packParagraphs(paragraphs: string[], maxChars: number, overlapChars: nu
  * 空/纯空白正文返回 []；超 maxChunks 截断（保头部语义，尾部丢弃）。
  */
 export function chunkMaterialMarkdown(markdown: string, options: ChunkOptions = {}): MaterialChunk[] {
-  const maxChars = Math.max(200, options.maxChars ?? DEFAULT_CHUNK_CHARS);
-  const overlapChars = Math.max(0, Math.min(options.overlapChars ?? DEFAULT_CHUNK_OVERLAP, Math.floor(maxChars / 3)));
   const maxChunks = Math.max(1, options.maxChunks ?? MAX_MATERIAL_CHUNKS);
+  const text = String(markdown || '').replace(/\r\n?/g, '\n');
+  if (!text.trim()) return [];
+  // 2026-12-26 超长文档自适应块大小：存储上限 400K 字，默认 900×200 仅覆前 ~180K 字；
+  // 未显式指定 maxChars 且正文超过容量的 90% 时，按需平滑放大单块预算（上限 2000 字），
+  // 让 200 块完整覆盖 360K–400K 长书而不再静默截断后半本。普通文档（≤160K）保持 900 字不变。
+  const baseMaxChars = Math.max(200, options.maxChars ?? DEFAULT_CHUNK_CHARS);
+  const maxChars = options.maxChars === undefined && text.length > baseMaxChars * maxChunks * 0.9
+    ? Math.min(ADAPTIVE_MAX_CHUNK_CHARS, Math.max(baseMaxChars, Math.ceil(text.length / (maxChunks * 0.85))))
+    : baseMaxChars;
+  const overlapChars = Math.max(0, Math.min(options.overlapChars ?? DEFAULT_CHUNK_OVERLAP, Math.floor(maxChars / 3)));
   const coordinate = options.sectionCoordinate ?? [];
   /** 顺序游标：只能向后推进，同名重复标题不重复推进（避免错配到前一次出现）。 */
   let sectionCursor = -1;
@@ -174,9 +183,6 @@ export function chunkMaterialMarkdown(markdown: string, options: ChunkOptions = 
     // 未在坐标里的标题：归入当前已命中的章节（正文仍属于该章），不推进游标。
     return sectionCursor >= 0 ? coordinate[sectionCursor]?.id : undefined;
   };
-
-  const text = String(markdown || '').replace(/\r\n?/g, '\n');
-  if (!text.trim()) return [];
 
   // 切成「节」：标题行开新节，其余行归入当前节
   interface Section { title: string; lines: string[]; sectionId?: string; }

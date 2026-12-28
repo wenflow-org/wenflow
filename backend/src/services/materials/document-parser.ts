@@ -25,6 +25,7 @@ import {
   PARSE_TIMEOUT_MS,
   PLAIN_TEXT_EXTS,
   classifyDocumentExtension,
+  cleanPdfExtractedMarkdown,
   decodePlainTextBuffer,
   detectDocumentFormatMismatch,
   resolveMaxUncompressedBytes,
@@ -38,6 +39,7 @@ import {
   type DocumentStructure,
   type ParsedDocument,
 } from './document-parser.types';
+import { normalizeWebTextStructure } from './material-web-structure';
 
 export * from './document-parser.types';
 
@@ -110,7 +112,37 @@ export function resolveAnchorLocation(
   ).trim();
 }
 
-/** 章节锚点：officeparser chunks 带 closestHeading + 页码/幻灯片号/工作表名。 */
+/** 统计 PDF 每页的字符数，供文本层闸门区分「扫描件」与「PPT 导出的课件 PDF」。 */
+export function collectPdfPageCharCounts(astContent: unknown): number[] {
+  const counts: number[] = [];
+  const textChars = (node: unknown): number => {
+    if (!node || typeof node !== 'object') return 0;
+    if (Array.isArray(node)) return node.reduce((sum, child) => sum + textChars(child), 0);
+    const record = node as Record<string, unknown>;
+    let total = typeof record.text === 'string' ? record.text.trim().length : 0;
+    if (Array.isArray(record.children)) total += textChars(record.children);
+    return total;
+  };
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child);
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    if (record.type === 'page') {
+      counts.push(textChars(record.children));
+      return;
+    }
+    if (record.children) walk(record.children);
+  };
+  walk(astContent);
+  return counts;
+}
+
+/** 章节锚点：officeparser chunks 带 closestHeading + 页码/幻灯片号/工作表名。
+ * 2026-12-26：按 (heading, location) 归并相邻同节块，避免百页教材前 40 页就把 MAX_ANCHORS=500 打满；
+ * 同节预览优先挑通过 isProseTextLine 的正文行。 */
 function extractAnchors(chunks: unknown, pageLabels?: ReadonlyMap<number, string>): DocumentAnchor[] {
   if (!Array.isArray(chunks)) return [];
   const anchors: DocumentAnchor[] = [];
@@ -120,15 +152,20 @@ function extractAnchors(chunks: unknown, pageLabels?: ReadonlyMap<number, string
     const meta = (record.metadata && typeof record.metadata === 'object')
       ? (record.metadata as Record<string, unknown>)
       : {};
-    const heading = String(meta.closestHeading || '').trim();
-    const location = resolveAnchorLocation(meta, pageLabels);
+    const heading = String(meta.closestHeading || '').trim() || '（无标题）';
+    const location = resolveAnchorLocation(meta, pageLabels) || '';
     const text = String(record.text || '').trim();
     if (!text) continue;
-    anchors.push({
-      heading: heading || '（无标题）',
-      location: location || '',
-      preview: text.slice(0, 80),
-    });
+    const proseLine = text.split(/\r?\n/).map((line) => line.trim()).find((line) => isProseTextLine(line));
+    const preview = (proseLine || text).slice(0, 80);
+    const prev = anchors.length > 0 ? anchors[anchors.length - 1] : null;
+    if (prev && prev.heading === heading && prev.location === location) {
+      if (!isProseTextLine(prev.preview) && proseLine) {
+        prev.preview = proseLine.slice(0, 80);
+      }
+      continue;
+    }
+    anchors.push({ heading, location, preview });
     if (anchors.length >= MAX_ANCHORS) break;
   }
   return anchors;
@@ -264,8 +301,18 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
     const text = Buffer.isBuffer(file) ? decodePlainTextBuffer(file) : '';
     const evaluated = evaluateTextLayer({ charCount: text.length, pageCount: null });
     if (!evaluated.ok) return reject(ext, evaluated.reason as DocumentRejectReason, 'text');
-    // Markdown 从 ATX 标题建锚点；其余纯文本保持无锚点（下游 pack 回退到正文行）
-    const anchors = isMarkdownExt(ext) ? extractMarkdownAnchors(text) : [];
+    // Markdown 从 ATX 标题建锚点；.txt 不把 `# 注释` 当标题，仅识别保守中文/编号章节结构（第X章/一、/1.2）
+    let anchors: DocumentAnchor[] = [];
+    if (isMarkdownExt(ext)) {
+      anchors = extractMarkdownAnchors(text);
+    } else {
+      const sanitizedNoAtx = text
+        .split(/\r?\n/)
+        .map((line) => (MARKDOWN_HEADING_RE.test(line.trim()) ? '' : line))
+        .join('\n');
+      const recovered = normalizeWebTextStructure(sanitizedNoAtx);
+      if (recovered.headings > 0) anchors = extractMarkdownAnchors(recovered.markdown);
+    }
     const stored = text.slice(0, MAX_STORED_MARKDOWN_CHARS);
     return {
       status: 'ok',
@@ -281,7 +328,10 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
   }
 
   const warnings: string[] = [];
-  // S-6：ZIP 解压上限 + 超时主动 abort（officeparser v8 在解压/页间检查 abortSignal）。
+  // S-6 + 2026-12-26：parseOffice / to('md') / to('chunks') 共用单份总截止时间（20s），
+  // 避免三步各开 20s 定时器导致最坏阻塞 60s。
+  const deadlineAt = Date.now() + PARSE_TIMEOUT_MS;
+  const remainingTimeoutMs = () => Math.max(500, deadlineAt - Date.now());
   const abortController = new AbortController();
   const parseConfig = {
     // 扩展名已由 classifyDocumentExtension + 魔数双重确认：显式给 fileType 跳过 file-type 自动探测，
@@ -296,7 +346,7 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
   };
   let ast: AstLike;
   try {
-    ast = (await withTimeout(parseOffice(file, parseConfig), PARSE_TIMEOUT_MS, abortController)) as AstLike;
+    ast = (await withTimeout(parseOffice(file, parseConfig), remainingTimeoutMs(), abortController)) as AstLike;
   } catch (error) {
     const reason: DocumentRejectReason = error instanceof Error && error.message === 'PARSE_TIMEOUT'
       ? 'timeout'
@@ -312,29 +362,52 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
     counts = {};
   }
 
-  let markdown = '';
-  try {
-    markdown = unwrapToResult(await withTimeout(Promise.resolve(ast?.to?.('md')), PARSE_TIMEOUT_MS, abortController));
-  } catch {
-    markdown = '';
-  }
+  const [mdRes, chunksRes] = await Promise.all([
+    withTimeout(Promise.resolve(ast?.to?.('md')), remainingTimeoutMs(), abortController)
+      .then((val) => unwrapToResult(val))
+      .catch(() => ''),
+    withTimeout(Promise.resolve(ast?.to?.('chunks')), remainingTimeoutMs(), abortController)
+      .catch(() => null),
+  ]);
+
+  let markdown = mdRes;
   if (!markdown) {
     try {
-      markdown = unwrapToResult(await withTimeout(Promise.resolve(ast?.to?.('text')), PARSE_TIMEOUT_MS, abortController));
+      markdown = unwrapToResult(await withTimeout(Promise.resolve(ast?.to?.('text')), remainingTimeoutMs(), abortController));
     } catch {
       markdown = '';
     }
   }
 
+  if (format === 'pdf' && markdown) {
+    const cleaned = cleanPdfExtractedMarkdown(markdown);
+    if (cleaned.text) markdown = cleaned.text;
+  }
+
   let anchors: DocumentAnchor[] = [];
-  try {
-    const chunks = await withTimeout(Promise.resolve(ast?.to?.('chunks')), PARSE_TIMEOUT_MS, abortController);
-    anchors = extractAnchors(
-      (chunks as Record<string, unknown>)?.value ?? chunks,
-      collectPdfPageLabels(ast?.content)
-    );
-  } catch {
-    anchors = [];
+  if (chunksRes) {
+    try {
+      anchors = extractAnchors(
+        (chunksRes as Record<string, unknown>)?.value ?? chunksRes,
+        collectPdfPageLabels(ast?.content)
+      );
+    } catch {
+      anchors = [];
+    }
+  }
+
+  // 无样式 Word / 扁平 PDF 结构恢复：当 AST 未识别到标题且锚点均无标题时，用保守规则补出章节锚点
+  const hasRealHeading = anchors.some((anchor) => anchor.heading && anchor.heading !== '（无标题）');
+  let derivedHeadingCount = counts.heading || 0;
+  if (derivedHeadingCount === 0 && !hasRealHeading && markdown) {
+    const recovered = normalizeWebTextStructure(markdown);
+    if (recovered.headings > 0) {
+      const derivedAnchors = extractMarkdownAnchors(recovered.markdown);
+      if (derivedAnchors.length > 0) {
+        anchors = derivedAnchors;
+        derivedHeadingCount = derivedAnchors.length;
+      }
+    }
   }
 
   if (Array.isArray(ast?.warnings) && ast.warnings.length) {
@@ -347,27 +420,30 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
   }
 
   const pageCount = format === 'pdf' ? (counts.page || null) : null;
+  const pageCharCounts = format === 'pdf' ? collectPdfPageCharCounts(ast?.content) : null;
   const structure: DocumentStructure = {
     pageCount,
     slideCount: counts.slide || 0,
     sheetCount: counts.sheet || 0,
-    headingCount: counts.heading || 0,
+    headingCount: derivedHeadingCount,
     tableCount: counts.table || 0,
     listCount: counts.list || 0,
     paragraphCount: counts.paragraph || 0,
     chunkCount: anchors.length,
   };
 
-  // 文本层闸门格式分档（2026-11-22 外部评审切口 A）：页均 ≥100 只对 PDF 生效——扫描件误判的
-  // 痛点在图片型 PDF；教学 pptx 一页常只有标题+3~5 个短要点（页均 40~80 字）、xlsx 工作表密度
-  // 更低，拿「页均」卡它们会成批误杀合法课件。pptx/xlsx/docx/txt 统一只按整篇 ≥MIN_TOTAL_CHARS
-  // 判；slide/sheet 数仍进 structure 供展示与锚点，不参与闸门。
+  // 文本层闸门格式分档（2026-11-22 切口 A + 2026-12-26 课件型 PDF 识别）：
+  // 仅 PDF 走页均闸门；提供每页字数时自动放行 PPT 导出的课件型 PDF（多数页 40-95 字），仍拒收扫描件。
   const evaluated = evaluateTextLayer({
     charCount: markdown.length,
     pageCount: gatePageCountForFormat({ ext, pageCount, slideCount: structure.slideCount, sheetCount: structure.sheetCount }),
+    pageCharCounts,
   });
   if (!evaluated.ok) {
     return { ...reject(ext, evaluated.reason as DocumentRejectReason, format), warnings };
+  }
+  if (evaluated.isSlidePdf) {
+    warnings.push('检测到课件型 PDF（每页文字较精简），已按课件放行');
   }
 
   let stored = markdown;

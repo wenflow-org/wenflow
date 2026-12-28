@@ -237,7 +237,7 @@ export function registerPlatformOverviewRoutes(router: express.Router): void {
          依据：range=all 全历史 groupBy + 字段命中率 payload 解析实测 9s+，是编排页最重的一笔；
          而调用量本身不是编排图的判读对象（健康与用量在执行日志 / 成本分析有更对口的口径）。
          拓扑回归纯定义视图：Agent/Skill 清单 + 隶属边 + 生效模型配置。
-         聚合实现保留在 services/topology/*（audit-topology --mode=handoff 等 CLI 仍在用），只是本路由不再调。 */
+         聚合实现保留在 services/topology/*（纯计算函数与单测保留；原 audit-topology CLI 已不在当前代码树），只是本路由不再调。 */
 
       const summary = {
         agentCount: topAgents.length,

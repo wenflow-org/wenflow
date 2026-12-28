@@ -3,7 +3,7 @@ import type { Prisma, content_feedback } from '@prisma/client';
 import prisma from '../../config/database';
 import { loadTeachingMessages } from '../ai-teaching/teaching-session-message-store';
 import { logger } from '../../utils/logger';
-import { buildRealUserWhere, buildNonVirtualUserWhere } from '../../utils/test-account';
+import { buildNonVirtualUserWhere } from '../../utils/test-account';
 import { dayKeyOf } from '../time/day-boundary';
 
 export type FeedbackStatus = 'new' | 'triaged' | 'resolved' | 'dismissed';

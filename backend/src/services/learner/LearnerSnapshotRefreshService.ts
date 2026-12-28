@@ -531,7 +531,7 @@ export class LearnerSnapshotRefreshService {
         email: user.email,
         /** 虚拟学习者（审核 #11）：前端按 Users.vue 同款三元区分「虚拟 / 测试」两类身份 */
         isVirtualLearner: user.isVirtualLearner,
-        /** 测试/虚拟账号标记（excludeTest 未开启时供前端灰标签展示；开启后恒为 false） */
+        /** 测试/虚拟账号标记（按账号本身判定 isTestAccountUser(user)；是否出现在列表由 where/scope 决定，不由此字段控制） */
         isTestAccount: isTestAccountUser(user),
         /** pathId 必须与行的快照口径键一致（前端重算带它，见 LearnerCenter.vue:390/741）：
             只认 active 锚点；无 active 路径时保持 null，避免重算写 path 键而本行读 global 键。 */

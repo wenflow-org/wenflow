@@ -2,7 +2,7 @@
  * Exa Contents adapter。
  *
  * POST https://api.exa.ai/contents，认证请求头 x-api-key。
- * 也可指向 Exa 兼容代理（EXA_API_URL 换成 .../contents 即可）。
+ * 也可指向 Exa 兼容代理：抓取端点由 `EXA_CONTENTS_URL` 覆盖、搜索端点由 `EXA_API_URL` 覆盖（平台配置优先，环境变量回落）。
  * 文档：https://docs.exa.ai/reference/get-contents
  *
  * 能力差异（相对统一 FetchRequest）：

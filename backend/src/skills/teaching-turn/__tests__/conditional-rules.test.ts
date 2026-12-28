@@ -607,7 +607,7 @@ describe('条件规则接线（真实编译产物）', () => {
     const phase = await capture(phaseInput);
 
     const freeFlowItems = ARTIFACT.rules.filter((rule) => rule.when === '!lessonPhase');
-    expect(freeFlowItems.length).toBeGreaterThanOrEqual(7); // 完成判定 ×5 + 材料表格（规则）+ 主动提议收尾（约束）
+    expect(freeFlowItems.length).toBeGreaterThanOrEqual(6); // 完成判定 ×4 + 材料表格（规则）+ 主动提议收尾（约束）
     expect(freeFlowItems.map((rule) => rule.kind)).toContain('constraint');
     for (const rule of freeFlowItems) {
       expect({

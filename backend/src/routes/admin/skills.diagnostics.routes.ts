@@ -6,15 +6,6 @@ import { AppError, BadRequestError, NotFoundError, isAppError } from '../../core
 import { APIRouter } from '../../gateway/api-gateway/router';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
 import { AgentConfigService } from '../../services/agents/agent-config.service';
-import { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } from '../../services/agents/agent-manifest.service';
-import {
-  getUnifiedSkillStats,
-  getSkillSampleInput,
-  resolveEffectiveSkillRuntimeConfig,
-  toLegacySkillRuntimeStats,
-  type SkillStatsRange,
-} from '../../services/skill-registry/skill-runtime-contract.service';
-import { STAGE_DESIGNER_PROMPT } from '../../skills/path-task-design';
 import { buildThinkingPolicy, type ReasoningEffort, type ThinkingMode } from '../../gateway/api-gateway/thinking-policy';
 import {
   SafeHttpBodyLimitError,
@@ -23,35 +14,6 @@ import {
   validateExternalUrl,
 } from '../../utils/safe-http';
 import { GLOBAL_DEFAULT_MAX_TOKENS } from '../../services/agents/resolve-llm-call-params';
-import { ADAPTIVE_GUIDANCE_COPY_PROMPT } from '../../skills/profile-adaptive-copy';
-import { VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT } from '../../skills/simulation-persona-designer';
-import { VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT } from '../../skills/simulation-scenario-designer';
-import { VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT } from '../../skills/simulation-goal-dialogue';
-import { VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT } from '../../skills/simulation-path-evaluate';
-import { VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT } from '../../skills/simulation-learn-turn';
-import { VIRTUAL_LEARNER_REFEREE_PROMPT } from '../../skills/simulation-referee';
-import { VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT } from '../../skills/simulation-actor-audit';
-import { checkSkillsReadinessFromSystemDb } from '../../services/skill-registry/skills-readiness.service';
-import { analyzeW2, isRetiredSkill } from '../../services/skill-registry/skills-readiness.service';
-import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
-import { getSkillCompletion } from '../../services/skill-registry/skill-completion.service';
-import { listSkillRegistrationNames } from '../../services/skill-registry/skill-registration.service';
-import {
-  listAgentPromptVersions,
-  findAgentContract,
-  listActiveAgentPromptAgentIds,
-  listActiveAgentPrompts,
-  pickActivePromptPerAgent,
-} from '../../services/agents/agent-prompt.service';
-import {
-  scaffoldSkill,
-  getScaffoldMeta,
-  ScaffoldInputError,
-  ScaffoldConflictError,
-} from '../../services/skill-registry/skill-scaffold.service';
-import { listRawManifestEntries } from '../../services/agents/agent-manifest.service';
-import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
-import { writeNodeConfigChangeToSystemDb } from '../../services/platform/node-config-change-audit';
 
 import {
   SKILL_FALLBACK_PROMPTS,
@@ -135,7 +97,7 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
     const timeoutMs = Math.min(180_000, Math.max(10_000, Number(body.timeoutMs) || 180_000));
 
     // 与运行时同源：输出预算取 ACTIVE prompt 声明值（不再硬编码 131072），
-    // 思考字段按模型能力 + 预算分离构造（见 doc/MODEL_GATEWAY_DESIGN.md §4.3/§4.4）。
+    // 思考字段按模型能力 + 预算分离构造（见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.3/§4.4）。
     const declaredMaxTokens = typeof active?.maxTokens === 'number' ? active.maxTokens : undefined;
     const thinkingPolicy = buildThinkingPolicy({
       modelId: route.model,

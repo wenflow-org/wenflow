@@ -1,6 +1,5 @@
 import { hydrateTeachingSessionMessages } from './teaching-session-message-store';
 import type { TeachingMessageStoreClient } from './teaching-session-message-store';
-import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
 
 export class TeachingSessionConflictError extends Error {
   readonly status = 409;

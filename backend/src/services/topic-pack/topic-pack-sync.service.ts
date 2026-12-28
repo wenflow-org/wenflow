@@ -12,14 +12,16 @@ import { createHash } from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { logger } from '../../utils/logger';
-import { MAX_UPLOAD_BYTES, parseDocument } from '../materials/document-parser';
 import {
+  MAX_UPLOAD_BYTES,
+  archiveMaterial,
+  parseDocument,
   writeMaterial,
-  deleteMaterial,
   readRecord,
   purgeOwnerMaterials,
+  warmMaterialVectorIndex,
   type MaterialRecord,
-} from '../materials/material-store';
+} from '../materials/topic-pack-bridge';
 import { mcpGateway } from '../../core/mcp/McpGateway';import {
   TOPIC_PACK_MATERIAL_LIMIT,
   emptySyncResult,
@@ -38,13 +40,15 @@ import {
   upsertPackMaterialRow,
 } from './topic-pack.repo';
 import { TopicPackError } from './topic-pack.service';
+import { enqueueTopicPackIndex } from './topic-pack-atlas.service';
 
-/** 允许挂载的本地目录白名单（逗号分隔绝对路径）。未配置 ⇒ 本地目录源 fail-closed 禁用。 */
-export function resolveAllowedLocalRoots(): string[] {
+/** 允许挂载的本地目录白名单（支持逗号/换行/平台 path.delimiter，Linux 下兼容 `:`）。未配置 ⇒ 本地目录源 fail-closed 禁用。 */
+export function resolveAllowedLocalRoots(delimiter: string = path.delimiter): string[] {
   const raw = String(process.env.TOPIC_PACK_ALLOWED_ROOTS || '').trim();
   if (!raw) return [];
+  const pattern = delimiter === ':' ? /[,;:\n]/ : /[,;\n]/;
   return raw
-    .split(/[,;\n]/)
+    .split(pattern)
     .map((item) => item.trim())
     .filter(Boolean);
 }
@@ -56,8 +60,8 @@ export function isLocalDirSourceEnabled(): boolean {
 /** 本地目录可接受的文本型扩展名（与上传口径一致）。 */
 const LOCAL_DIR_EXTS = ['.md', '.markdown', '.txt', '.pdf', '.docx', '.pptx', '.xlsx', '.csv'] as const;
 
-/** 单次同步最多处理多少文件（防误挂一个巨型目录）。 */
-export const LOCAL_DIR_MAX_FILES = 40;
+/** 单次同步最多处理多少文件（2026-12-26 随单包 100 份上限提档，防误挂巨型目录）。 */
+export const LOCAL_DIR_MAX_FILES = 120;
 
 /** 稳定 materialId：同 packId + 同来源标识 ⇒ 同 id，重扫天然幂等。 */
 function stableMaterialId(packId: string, sourceKey: string): string {
@@ -75,7 +79,7 @@ async function requirePack(packId: string) {
   return pack;
 }
 
-/** 剩余可挂份数（12 份上限）。 */
+/** 剩余可挂份数（TOPIC_PACK_MATERIAL_LIMIT 份上限）。 */
 async function remainingSlots(packId: string): Promise<number> {
   const used = await countPackMaterials(packId);
   return Math.max(0, TOPIC_PACK_MATERIAL_LIMIT - used);
@@ -100,11 +104,15 @@ interface WriteMaterialInput {
   sizeBytes: number;
 }
 
-/** 写正文 + 索引；已存在则覆盖正文、更新索引（幂等）。 */
+/** 写正文 + 索引；已存在则覆盖正文、更新索引（幂等）。
+ *  2026-12-26：正文哈希未变时保留既有 brief/quality/fitScores（避免重传/重扫毁掉摘要缓存）；
+ *  新增或正文变化时后台触发向量预热，消除首名学习者面对整包资料（最多 100 份）的冷启动卡顿。 */
 async function writeOne(input: WriteMaterialInput, ordinal: number): Promise<'added' | 'updated'> {
   const owner = topicOwnerKey(input.packId);
   const contentHash = hashText(input.markdown);
   const existing = await findPackMaterialRow(input.packId, input.materialId);
+  const prevRecord = readRecord(owner, input.materialId);
+  const unchangedBody = Boolean(prevRecord && prevRecord.contentHash && prevRecord.contentHash === contentHash);
   const record: MaterialRecord = {
     id: input.materialId,
     userId: owner,
@@ -116,12 +124,19 @@ async function writeOne(input: WriteMaterialInput, ordinal: number): Promise<'ad
     structure: input.structure,
     anchors: input.anchors,
     warnings: input.warnings,
-    createdAt: new Date().toISOString(),
+    createdAt: prevRecord?.createdAt || new Date().toISOString(),
     contentHash,
     origin: 'upload',
     sourceUrl: input.sourceRef,
+    ...(unchangedBody && prevRecord?.brief ? { brief: prevRecord.brief } : {}),
+    ...(unchangedBody && prevRecord?.briefGeneratedAt ? { briefGeneratedAt: prevRecord.briefGeneratedAt } : {}),
+    ...(unchangedBody && prevRecord?.quality ? { quality: prevRecord.quality } : {}),
+    ...(unchangedBody && prevRecord?.fitScores ? { fitScores: prevRecord.fitScores } : {}),
   };
   writeMaterial(record, input.markdown);
+  if (!unchangedBody) {
+    warmMaterialVectorIndex(record, input.markdown);
+  }
   await upsertPackMaterialRow(input.packId, {
     packId: input.packId,
     materialId: input.materialId,
@@ -195,6 +210,7 @@ export async function syncFromUpload(
 
   if (result.added.length || result.updated.length) {
     await touchTopicPackSyncedAt(packId, new Date());
+    enqueueTopicPackIndex(packId);
   }
   return result;
 }
@@ -370,7 +386,8 @@ export async function syncFromLocalDir(
       .map((row) => row.materialId);
   for (const materialId of staleMaterialIds) {
     const row = existingRows.find((item) => item.materialId === materialId);
-    deleteMaterial(topicOwnerKey(packId), materialId);
+    // 2026-12-27：软归档（退出活跃索引/RAG，保留历史正文防进行中渐进路径引用 404）
+    archiveMaterial(topicOwnerKey(packId), materialId);
     await deletePackMaterialRow(packId, materialId);
     if (row) result.removed.push(row.displayName);
   }
@@ -383,6 +400,7 @@ export async function syncFromLocalDir(
 
   if (result.added.length || result.updated.length || result.removed.length) {
     await touchTopicPackSyncedAt(packId, new Date());
+    enqueueTopicPackIndex(packId);
   }
   return result;
 }
@@ -556,17 +574,19 @@ export async function syncFromMcp(packId: string, input: McpSyncInput): Promise<
 
   if (result.added.length || result.updated.length) {
     await touchTopicPackSyncedAt(packId, new Date());
+    enqueueTopicPackIndex(packId);
   }
   return result;
 }
 
-/** 摘除单份资料（索引 + 磁盘）。 */
+/** 摘除单份资料（DB 行移除 + 磁盘软归档，保留历史原文供在学路径引用回看）。 */
 export async function detachPackMaterial(packId: string, materialId: string): Promise<void> {
   await requirePack(packId);
   const row = await findPackMaterialRow(packId, materialId);
   if (!row) throw new TopicPackError('资料不存在', 404);
   await deletePackMaterialRow(packId, materialId);
-  deleteMaterial(topicOwnerKey(packId), materialId);
+  archiveMaterial(topicOwnerKey(packId), materialId);
+  enqueueTopicPackIndex(packId);
 }
 
 /** 批量重排（按传入 materialId 顺序写 ordinal）。 */
@@ -591,6 +611,7 @@ export async function reorderPackMaterials(packId: string, orderedMaterialIds: s
     await updatePackMaterialOrdinal(packId, materialId, ordinal);
     ordinal += 1;
   }
+  enqueueTopicPackIndex(packId);
 }
 
 /** 删除专题包时清理其资料目录（DB 行由外键级联删除）。 */

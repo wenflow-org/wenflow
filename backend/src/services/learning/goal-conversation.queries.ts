@@ -1,79 +1,23 @@
-import { createHash } from 'crypto';
 import {
-  GOAL_MATERIAL_ATTACH_LIMIT,
-  sanitizeMaterialIdsInput,
   parseConversationMaterialIds,
-  sanitizeVisibleContent,
-  hasAiReplyInCollectedData,
-  getCore,
-  getGoalExt,
-  getStructuredOutputValid,
-  resolveStageFromResponse,
-  resolveConfidenceFromResponse,
-  buildPreviousState,
-  withConversationId,
-  toServiceResult,
-  stripTrailingUserInput,
-  normalizeQuickReplies,
-  resolveUserTurnAppend,
-  writeProposalTriageSnapshot,
 } from './goal-conversation.helpers';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { withTransaction } from '../../utils/with-transaction';
-import { executeSkill } from '../../skills';
-import { goalConversationAgentDefinition } from '../../skills/goal-conversation';
-import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from './goal-material-summaries.service';
-import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
-import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
-import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
-import {
-  normalizeLearnerLoadProfile,
-  resolveLearnerLoadProfileFromCollectedData,
-  resolvePrerequisiteCheckResultsFromUnderstanding,
-} from './learner-load-profile';
-import { selectGoalHistory, RECENT_CONTEXT_LIMIT } from './goal-conversation.context';
-import { hasConfirmableProposal } from './goal-proposal-guard';
-import { applyConversationLifecycle, type ConversationLifecycleDb } from './goal-conversation.lifecycle';
+import { clearGoalMaterialRankCache } from './goal-material-summaries.service';
+import { resolveTopicPackMaterialIds } from './goal-conversation.topic-bridge';
+import { type LearnerLoadProfile } from './path-planning-hints';
 // stage 权威源收口（172-1）：读只认持久化值，降级时三处副本同步（见模块头）
-import { resolveAuthoritativeGoalStage, syncDegradedGoalStage } from './goal-conversation.stage-authority';
-import systemPrisma from '../../config/system-database';
 import {
-  DEFAULT_RESPONSE_TRIAGE_ENFORCEMENT,
-  RESPONSE_TRIAGE_KEY,
-  RESPONSE_TRIAGE_PENDING_KEY,
-  RESPONSE_TRIAGE_SETTING_KEY,
-  buildTriageAdvisoryLine,
   isHardBlockResponseTriage,
-  normalizeResponseTriageEnforcementMode,
   resolveResponseTriageFromCollectedData,
-  triageGoalResponse,
-  type ResponseTriage,
-  type ResponseTriageEnforcementMode,
 } from './response-triage';
-import { assembleGoalHandoff } from '../../services/field-dispatcher';
 import {
-  buildCompletedConversationResult,
-  buildHardBlockMessage,
-  buildHardBlockResult,
-  clearGoalTerminal,
-  isReopenableGoalTerminal,
   markGoalTerminal,
-  PATH_COMPLETED_USER_VISIBLE,
-  PATH_GENERATING_USER_VISIBLE,
   resolveConversationUserVisible,
   resolveGoalTerminalKind,
-  resolvePathCompletionUserVisible,
-  type GoalTerminalKind,
 } from './goal-conversation.exit';
 import { getPathCompletionProjection } from './goal-conversation.path-projection';
 import { buildGoalConversationExt } from './goal-conversation.ext';
-import { buildClarificationShadowObservation } from './goal-clarification-contract';
-import { enforceClarificationConfirmationGate, enforceClarificationGate } from './goal-clarification-gate';
-import learningService from './learning.service';
-import { bindGeneratingPath, kickPathGeneration, rejudgeHardBlockedCompletion, type GoalConversationRejudgeDeps } from './goal-conversation-rejudge';
-import { createDomainEvent } from '../../events/contracts';
-import { enqueueDomainEvent } from '../../events/outbox.repository';
 
 interface GoalConversationOptions {
   contextMode?: 'recent' | 'full';
@@ -364,10 +308,20 @@ export async function getConversationImpl(this: unknown, conversationId: string,
         status: conversation.status,
       }),
       confidence: data.confidence || 0,
-      // 显式挂载列表与专题归属（2026-12-07 修既有缺口）：此前 GET 不透出 materialIds，
-      // 前端恢复会话时读不到挂载状态、只能把挂载重置成 undefined；专题入口重进也无法还原归属。
-      // null 保持「未声明」语义（自动扫库），不回显为空数组。
-      materialIds: parseConversationMaterialIds(conversation.materialIds),
+      // 显式挂载列表与专题归属（2026-12-07 / 2026-12-26 Topic Pack v2）：
+      // 专题会话在持久化列里合并了包内全池（最多 100 份）与学习者个人资料；恢复会话给前端时
+      // 剔除当前包内资料 ID，只回显学习者个人挂载（后续 reply 会自动补回最新包底座，避免包更新后
+      // 前端把旧包 ID 当个人上传原样回传）。非专题会话直接透传，零额外查询。
+      materialIds: await (async () => {
+        const persisted = parseConversationMaterialIds(conversation.materialIds);
+        if (!persisted || !conversation.topicPackId) return persisted;
+        try {
+          const packIds = new Set(await resolveTopicPackMaterialIds(conversation.topicPackId));
+          return packIds.size > 0 ? persisted.filter((id) => !packIds.has(id)) : persisted;
+        } catch {
+          return persisted;
+        }
+      })(),
       topicPackId: conversation.topicPackId ?? null,
       createdAt: conversation.createdAt,
       completedAt: conversation.completedAt

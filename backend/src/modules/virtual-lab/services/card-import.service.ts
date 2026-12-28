@@ -3,14 +3,13 @@
  *
  * 设计口径：卡=数据，结构化导入即用，不经过任何 prompt 编译链。2026-10-29 用户拍板修正：
  * 卡库不是账号，只是档案——导入一张卡 = 一份档案 + 故事池（userId 为空），随卡资料落在
- * 卡归属键目录 `card-<profileId>`；只有派生（cloneCardsToLearners）才建虚拟账号。
- * 预置卡（presetKey 非空）与派生实例仍保留账号。
+ * 卡归属键目录 `card-<profileId>`；普通导入不建虚拟账号。派生实例（cloneCardsToLearners）与
+ * 预置卡（presetKey 非空）仍保留账号。
  * 校验规则源自 2026-10-01 实测教训：来源诚实性（假来源 authored 事故）、预算自洽
  * （18 张虚高）、followUps 数量、同源重复预警（563 张里 60 张重复）。
  * 语义级去重（同场景改写）不在校验器内做——由 LLM 判读流程负责；校验器只做确定性检查。
  */
-import path from 'node:path';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import yaml from 'js-yaml';
 import { executeSkill } from '../../../skills';
@@ -23,16 +22,14 @@ import {
   findProfilesForCardWall,
   findCustomCardsForExport,
   findProfileUserIdById,
-  findProfileJsonById,
 } from './virtual-learner-profile.repo';
-import { writeMaterial, listMaterials, readMaterial, type MaterialRecord } from '../../../services/materials/material-store';
+import { writeMaterial, readMaterial } from '../../../services/materials/material-store';
 import { cardOwnerKey } from './card-owner-key';
 import { CARD_KEY_RE, cleanDisplayName } from './card-display-name';
 import { buildPersonaFacts } from './card-persona-facts';
 
 export { cardOwnerKey } from './card-owner-key';
 export { cleanDisplayName, deriveCardNickname, stripWaveTags } from './card-display-name';
-import type { DocumentAnchor } from '../../../services/materials/document-parser.types';
 import { logger } from '../../../utils/logger';
 
 import {
@@ -43,10 +40,9 @@ import {
   findMaterialByTitle,
   parseCardDocument,
   validateCard,
-  normalizeProfileShape,
   cardToProfile,
+  storyPoolEntryToCardStory,
   writeCardMaterials,
-  attachMaterialsToLearner,
 } from './card-import.helpers';
 export * from './card-import.helpers';
 
@@ -365,7 +361,7 @@ export async function getCardWallIndex() {
    users(isVirtualLearner) + virtual_learner_profiles + 随卡资料。 */
 
 /** 运行期累积状态：克隆身份时必须剥掉，否则派生实例带着模板的学习痕迹起跑
-    （recentCompleted 由跑批证据写回档案，见 virtual-lab/learner-memory.ts:653）。 */
+    （recentCompleted 由跑批证据写回档案，见 virtual-lab/learner-memory.ts 的 recentCompleted 写回路径）。 */
 const RUNTIME_PROFILE_KEYS = ['recentCompleted'] as const;
 
 /** 派生单次上限（与批量新建 batch-create 的 20 人同档，超限由路由拒绝而非静默截断） */
@@ -885,6 +881,24 @@ export async function exportCards(): Promise<{ format: 'yaml'; content: string; 
         }
       } catch { /* 资料库读取失败不影响卡导出 */ }
     }
+    const fallbackGoalSeed = (pool[0]?.goalSeed as Record<string, unknown> | undefined)
+      || { domain: scenario.domain, intentType: scenario.intentType, budget: scenario.budget, schoolAnchor: scenario.schoolAnchor };
+    const fallbackStory = {
+      title: (pool[0]?.title as string) || (scenario.domain as string) || undefined,
+      visibleOpening: String(scenario.opening || pool[0]?.visibleOpening || ''),
+      followUps: (scenario.followUps as string[]) || (pool[0]?.behaviorHooks as string[]) || [],
+      goalSeed: fallbackGoalSeed,
+    };
+    // 多故事卡完整回程：pool 每一条都映射为 stories[]，不再只导出 pool[0]（A3-01）。
+    // 单故事/旧卡也写入 stories[]，保证 hiddenDetails 等附加字段不因只读 legacy story 而丢失。
+    const stories = pool.map((entry) => storyPoolEntryToCardStory(entry));
+    if (!stories.length) stories.push(fallbackStory);
+    else {
+      if (!stories[0].visibleOpening) stories[0].visibleOpening = fallbackStory.visibleOpening;
+      if (!stories[0].title) stories[0].title = fallbackStory.title;
+      if (!stories[0].followUps) stories[0].followUps = fallbackStory.followUps;
+      if (!stories[0].goalSeed) stories[0].goalSeed = fallbackStory.goalSeed;
+    }
     cards.push({
       cardKey,
       version: (p.cardVersion as number) || 1,
@@ -893,11 +907,12 @@ export async function exportCards(): Promise<{ format: 'yaml'; content: string; 
       ...(seed.nickname ? { nickname: String(seed.nickname) } : {}),
       persona: { ...seed, scenarioCard: undefined } as Record<string, unknown>,
       story: {
-        title: (pool[0]?.title as string) || (scenario.domain as string) || undefined,
-        visibleOpening: String(scenario.opening || pool[0]?.visibleOpening || ''),
-        followUps: (scenario.followUps as string[]) || (pool[0]?.behaviorHooks as string[]) || [],
-        goalSeed: (pool[0]?.goalSeed as Record<string, unknown>) || { domain: scenario.domain, intentType: scenario.intentType, budget: scenario.budget, schoolAnchor: scenario.schoolAnchor },
+        title: stories[0].title || (scenario.domain as string) || undefined,
+        visibleOpening: String(scenario.opening || stories[0].visibleOpening || ''),
+        followUps: (scenario.followUps as string[]) || stories[0].followUps || [],
+        goalSeed: stories[0].goalSeed || fallbackGoalSeed,
       },
+      stories,
       source: { kind, ref },
       ...(materials.length ? { materials } : {}),
       tags: tags.filter((t) => t !== cardKey && !/^w\d+$/i.test(t)),

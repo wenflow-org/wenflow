@@ -9,7 +9,7 @@ import { SkillDefinition, SkillExecutionResult } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
 import { JSON_OUTPUT_RETRY_STRATEGY } from '../json-output-retry';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
-import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
+import { fenceUntrustedValue } from '../../core/input-fence';
 
 // File-as-Truth：从编译产物加载 systemPrompt，避免代码内嵌第二份 prompt 导致双源漂移
 const LESSON_KNOWLEDGE_ENRICHER_PROMPT = loadPromptFile('skill:profile-lesson-enrich')?.systemPrompt || '';

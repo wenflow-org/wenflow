@@ -3,7 +3,7 @@ import {
   SkillExecutionResult,
 } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
-import { mapSkillOutputEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { mapSkillOutputEnvelope } from '../../core/envelope-adapter';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 
 export const VIRTUAL_LEARNER_PERSONA_DESIGNER_MAX_TOKENS = 8000;

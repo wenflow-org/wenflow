@@ -10,8 +10,6 @@
  * 本模块把上述判定固化为纯函数；HTTP/落库粘合见 `scripts/simulate-learner-e2e.ts`。
  */
 import {
-  buildFunctionalEvidence,
-  classifyRunTerminal,
   normalizeStageScope,
   normalizeStageScopeName,
   type FunctionalEvidence,

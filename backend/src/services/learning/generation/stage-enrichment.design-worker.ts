@@ -1,33 +1,14 @@
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
-import { withTransaction } from '../../../utils/with-transaction';
 import { executeSkill } from '../../../skills';
-import { recordKcMappingDegradation } from './kc-mapping-degradation';
-import { runWithPathGenerationContext } from './generation-request-context';
-import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
 import { stageDesignerDefinition, type StageDesignerExecutionOutput, type StageDesignerSubtask } from '../../../skills/path-task-design';
 import {
-  applyGranularityBoundsToHints,
-  clampHintsToOneSitting,
   clampStageTasksToHints,
-  ONE_SITTING_MAX_HOURS,
   planningHintsForPrompt,
   type PlanningHints,
-  orderStageTasksByTopology,
-  remapStageTaskReferences,
-  repairForwardReferences,
 } from '../path-planning-hints';
-import {
-  appendDescriptionNote,
-  reconcileDeliveryConservation,
-} from './path-fill-note';
-import { auditStageBudget } from './stage-budget-invariant';
-import { auditGeneratedPath, reorderStageTasks } from './path-structure-integration';
-import { sanitizeUserFacingText } from '../user-facing-text';
-import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
 import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
-import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
-import { detectCrossStageActionRepeat, type ActionTaskLike } from './stage-cross-stage-action';
+import { runPathStageDesignHooks } from './stage-design-hooks';
 // 2026-12-05：删除 stage-lead-analysis / stage-intra-action 两道确定性闸。
 // 它们的判据是「第 1 课是不是只做对照」「相邻两课是不是同动作换材料」——纯语义判断，
 // 靠中文词表实现，正是要收回的那类断言。同批规则已在 path-task-design 提示词里立好
@@ -39,55 +20,21 @@ import {
   type ZeroRefSupplementAudit,
 } from './stage-material-supplement';
 import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
-import { buildAnchorGoalNote } from './school-anchor-goal';
-import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
 
-import { extractPromptMaterials, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
-import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
+import {
+  extractPathExtraMaterialIds,
+  resolveStageMaterialsForMilestone,
+} from '../../materials/stage-materials-resolver';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
-import { auditStageMaterialCoverage } from './stage-material-coverage-audit';
 import type { PreviousStageOutcome } from './progressive-design';
 import {
-  assertGenerationRunFence,
   assertStageTasksPresent,
   calculateStageProgress,
 } from '../path-generation-status';
-import { assertPathMutationSafe, isPathMutationConflictError } from '../path-mutation-safety';
-import { conceptRegistryService } from '../../learner/concept-registry.service';
-import { conceptGraphService } from '../../learner/concept-graph.service';
-import { normalizeConceptKey } from '../../memory/concept-key';
 import {
-  buildConceptMap,
-  generateDisplayLabel,
-  getSceneFramingNormalizedInput,
-  normalizePathTaskType,
-  parsePathCognitiveDesign,
-  parsePathPromptTemplate,
-  resolveMilestoneConcept,
-  resolvePersistedNormalizedInput,
-  resolveTaskConcept,
-} from '../learning.helpers';
-import type { GeneratePathData } from '../learning.types';
-import { createDomainEvent } from '../../../events/contracts';
-import { enqueueDomainEvent } from '../../../events/outbox.repository';
-import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
-import {
-  claimQueuedGenerationRun,
-  failGenerationRun,
-  getActiveGenerationRun,
   heartbeatGenerationRun,
-  recordPathGenerationStageLog,
-  restorePathAfterMutationConflict,
-  restorePathStatusAfterRunSettled,
-  startGenerationHeartbeat,
-  updatePathGenerationStatus,
   createGenerationId,
 } from './run-lifecycle';
-import { listEmptyMilestoneIds } from './retry-policy';
-import { applyPlanningMaterialScope, scopePrerequisiteTreeToStage } from './stage-enrichment';
-import { detectUnjudgeableAcceptance } from './stage-acceptance-guard';
-import { detectArtifactProductionTasks, looksLikeCraftSubject } from './stage-artifact-guard';
-import { recordDegradation } from '../../../skills/degradation-telemetry';
 
 type StageTask = {
   title?: string;
@@ -164,7 +111,7 @@ interface StageDesignWorkerContext {
   appendOnly: unknown;
   appendMilestoneIds: unknown;
   restrictMilestoneIds: unknown;
-  learningPath: { id: string; milestones: StageMilestone[] };
+  learningPath: { id: string; userId?: string | null; milestones: StageMilestone[] };
   allMilestones: StageMilestone[];
   existingStageTitles: unknown;
   parsedTemplate: ParsedTemplateLike;
@@ -245,50 +192,17 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
       const stageNormalizedInput = promptHints && normalizedInput
         ? { ...normalizedInput, planningHints: promptHints }
         : normalizedInput;
-      // 资料章节按阶段位次分配（2026-10-17）：任务层每阶段只带 8 段，此前恒取前 8 段 ⇒
-      // 24 章节的包里后 2/3 永远不可见，路径引用恒落原文前部（20 goal A/B：后半引用 9%）。
-      // 按阶段位次切连续窗口：首阶段看头、末阶段看尾，整条路径才有机会覆盖全文。
-      const materialWindow = {
-        stageNumber: milestone.stageNumber,
-        stageCount: allMilestones.length,
-      };
-      // 窗口内语义排序（#119 优化项 2）：只重排同一窗口里的顺序（成员/数量不变），
-      // 实证依据=现有引用语义分位 0.54–0.69、模型偏爱先出现的资料。
-      // fail-open：embedding 不可用/报错/章节不足时返回 null，按原顺序喂（生成链不受影响）。
-      // kill switch：STAGE_MATERIAL_SEMANTIC_ORDER=0。
-      let stageSectionOrder: Map<string, number> | null = null;
-      if (process.env.STAGE_MATERIAL_SEMANTIC_ORDER !== '0') {
-        try {
-          const refs = collectMaterialSectionRefs(normalizedInput);
-          if (refs.length >= 2) {
-            stageSectionOrder = await buildSectionSemanticOrder({
-              query: [milestone.title, milestone.goal, milestone.description]
-                .map((part) => String(part || '').trim())
-                .filter(Boolean)
-                .join('；'),
-              sections: refs,
-            });
-          }
-        } catch (error) {
-          // buildSectionSemanticOrder 自身已 fail-open；这里兜底防将来改动把异常抛出来打断生成
-          logger.warn('[path-generation] 阶段资料语义排序失败（按原位次继续）', {
-            runId,
-            milestoneId: milestone.id,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
-      const stageMaterials = extractPromptMaterials(
+      // 2026-12-27 三轨融合解析器（保底 C 端个人额外资料 + 方向包主/补缺双路 RAG + 自适应切片）
+      const stageMaterials = await resolveStageMaterialsForMilestone({
         normalizedInput,
-        STAGE_MATERIAL_LIMITS,
-        materialWindow,
-        stageSectionOrder,
-        // 覆盖约束的语义重排（#119 优化项 3，2026-10-19）：候选放开到全文、
-        // 按「窗口分布三分位配额（前/中/后各≥1）+ 语义名次」选节——引用语义分位向窗口内上限
-        // 靠拢的同时，后半覆盖不低于窗口方案。fail-open：无名次映射（embedding 不可用）时
-        // 自动退回窗口切片路径。kill switch：STAGE_MATERIAL_QUOTA_RERANK=0。
-        process.env.STAGE_MATERIAL_QUOTA_RERANK !== '0'
-      );
+        milestone,
+        stageCount: allMilestones.length,
+        userId: learningPath.userId ?? null,
+        pathExtraMaterialIds: extractPathExtraMaterialIds(parsedTemplate),
+        previousStageOutcome: progressive ? (options.previousStageOutcome ?? null) : null,
+        logPrefix: '[path-generation]',
+        logContext: { runId },
+      });
       const previousStageTaskSummary = previousMilestone
         ? (stageTaskSummaries.get(previousMilestone.id)
           ?? (Array.isArray(previousMilestone.subtasks) && previousMilestone.subtasks.length
@@ -379,7 +293,13 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
         ...(pathSchoolAnchor ? { schoolAnchor: pathSchoolAnchor } : {}),
       };
       if (!ctxState.stageSandboxSample) ctxState.stageSandboxSample = stageDesignerInput;
-      const stageResult = (await executeSkill(stageDesignerDefinition, stageDesignerInput)) as StageDesignerExecutionOutput | null | undefined;
+      const stageResult = (await executeSkill(stageDesignerDefinition, stageDesignerInput, {
+        contextEnvelope: {
+          schemaVersion: 'context-envelope/v1',
+          ...(learningPath.userId ? { principal: { userId: learningPath.userId } } : {}),
+          session: { pathId, conversationId: pathId },
+        },
+      })) as StageDesignerExecutionOutput | null | undefined;
 
       const rawStageTasks = Array.isArray(stageResult?.subtasks) ? stageResult.subtasks : [];
       // hints 执行：这里只钳**单课分钟上界**（subtaskMinutesRange[1]）。任务数上界裁剪自 2026-11-26 起
@@ -475,9 +395,6 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
         }
       }
       assertStageTasksPresent(milestone.stageNumber, stageTasks);
-            // 跨阶段动作族复读拦截（2026-11-18 外评）：标题相似度闸抓不到「换材料重做同一动作」。
-      // 阶段 2 若只把阶段 1 的「指认组件 / 抽掉组件看露馅」换一段记录再做一遍，带修复提示重调一次；
-      // 重调仍重复则保留原产出并留痕（宁可留痕，不静默清空阶段）。
       const priorTasks: Array<Record<string, unknown>> = globalStageIndex > 0
         ? [
             ...allMilestones
@@ -496,17 +413,6 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
               .flatMap((stage: { stageNumber: number; subtasks: Array<Record<string, unknown>> }) => stage.subtasks as Array<Record<string, unknown>>),
           ]
         : [];
-      const actionRepeat = globalStageIndex > 0
-        ? detectCrossStageActionRepeat(
-            stageTasks as unknown as readonly ActionTaskLike[],
-            priorTasks as unknown as readonly ActionTaskLike[],
-          )
-        : null;
-
-      const stagePlatformJudgment = stageNormalizedInput?.learnerProfile?.platformJudgment;
-      const stageTasksForGuard = stageTasks as unknown as Array<Record<string, unknown>>;
-      const judgeabilityViolations = detectUnjudgeableAcceptance(stageTasksForGuard);
-
       const artifactCraftText = [
         normalizedInput?.problemSpace?.realProblem,
         normalizedInput?.problemSpace?.scenario,
@@ -515,93 +421,20 @@ export function createStageDesignWorker(ctx: StageDesignWorkerContext): (stageIn
         normalizedInput?.subject,
         normalizedInput?.goal,
       ].filter((v) => typeof v === 'string' && v.trim()).join(' ');
-      const isCraftSubject = looksLikeCraftSubject(artifactCraftText);
-      const artifactViolations = !isCraftSubject
-        ? detectArtifactProductionTasks(stageTasksForGuard)
-        : [];
-
-      // 跨阶段动作族重复 / 文书生产课 / 验收越界：都是中文词表猜语义，线上只打遥测，
-      // 不再触发 64k 重调。同类判定由 eval-task-design-fields 的 SOFT Judge 在发版前离线覆盖。
-      if (actionRepeat?.repeated) {
-        logger.warn('[stage-action-diversity] 检出跨阶段动作族重复（flagged-only，不重调）', {
+      const designHookResult = runPathStageDesignHooks(
+        {
           pathId: learningPath.id,
           stageNumber: milestone.stageNumber,
-          repeatedFamilies: actionRepeat.repeatedFamilies,
-          previousExamples: actionRepeat.previousExamples,
-        });
-        recordDegradation({
-          source: 'learning/stage-enrichment',
-          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
-          severity: 'P3_NOTICE',
-          impactedDimensions: ['stage.actionFamilies'],
-          mitigationApplied: 'flagged-only',
-          rootCauseMessage: `repeatedFamilies=${actionRepeat.repeatedFamilies.join(',')}`.slice(0, 300),
-        });
-      }
-      if (judgeabilityViolations.length > 0) {
-        logger.warn('[stage-judgeability] 验收越界（音视频/身体动作类，flagged-only，不重调）', {
-          pathId: learningPath.id,
-          stageNumber: milestone.stageNumber,
-          platformJudgment: stagePlatformJudgment ?? null,
-          violations: judgeabilityViolations.map((v) => v.taskTitle),
-        });
-        recordDegradation({
-          source: 'learning/stage-enrichment',
-          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
-          severity: 'P3_NOTICE',
-          impactedDimensions: ['stage.judgeability'],
-          mitigationApplied: 'flagged-only',
-          rootCauseMessage: judgeabilityViolations.map((v) => `${v.taskTitle}:${v.matchedTerms.join('/')}`).join(' | ').slice(0, 300),
-        });
-      }
-      if (artifactViolations.length > 0) {
-        logger.warn('[stage-artifact] 非创作类路径检出文书生产课（flagged-only，不重调）', {
-          pathId: learningPath.id,
-          stageNumber: milestone.stageNumber,
-          violations: artifactViolations.map((v) => v.taskTitle),
-        });
-        recordDegradation({
-          source: 'learning/stage-enrichment',
-          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
-          severity: 'P3_NOTICE',
-          impactedDimensions: ['stage.artifactProduction'],
-          mitigationApplied: 'flagged-only',
-          rootCauseMessage: artifactViolations.map((v) => `${v.taskTitle}:${v.matchedSnippet}`).join(' | ').slice(0, 300),
-        });
-      }
-
-      // 阶段内认知动作拓扑序（2026-10-25 外部评审实证）：prompt 规则 65 要求
-      // 「建立 → 应用 → 收束」，但只是软约束。实证倒挂：py-clean S5 先 refine(复查脚本)
-      // 后 model(写脚本)、eng-syntax S4 先 consolidate(产出流程卡) 后 model(才练嵌套句)、
-      // power-train S1 先 execute(踩五档功率) 后 diagnose(定恢复放行判据，用户腿酸未恢复)。
-      // 稳定排序，同档内保留模型给的相对顺序；已是正序时恒等变换（零行为变化）。
-      const orderedTasks = orderStageTasksByTopology(stageTasks);
-      const movedCount = orderedTasks.filter((task, index) => task !== stageTasks[index]).length;
-      if (movedCount > 0) {
-        const typeSequence = (tasks: unknown[]): string[] => tasks.map((task) => String((task as { type?: unknown } | null)?.type || '?'));
-        const typesBefore = typeSequence(stageTasks);
-        const typesAfter = typeSequence(orderedTasks);
-        logger.warn('[stage-topology] 阶段内认知动作顺序倒挂，已确定性重排', {
-          pathId: learningPath.id,
-          stageNumber: milestone.stageNumber,
-          before: typesBefore,
-          after: typesAfter,
-        });
-        codeOverrides.topology = { before: typesBefore, after: typesAfter, moved: movedCount };
-        // 重排必须同步改写描述里的「任务 N」引用，否则原「沿用任务 1」会变成自指
-        // （2026-10-26 实测：重排后 5/10 条路径被判 prerequisiteGap，根因全是编号失配）。
-        stageTasks = remapStageTaskReferences(stageTasks, orderedTasks);
-      }
-      // 拓扑重排只改编号，语义上的「T3 基于任务4」仍会指向后面的任务：
-      // acquire 安全前移；其余跨档前向引用改写为标题，避免留下会再次失配的数字指针。
-      const forwardRepair = repairForwardReferences(stageTasks);
-      if (forwardRepair.repaired.length > 0) {
-        logger.warn('[stage-topology] 前向任务引用已修复', {
-          pathId: learningPath.id,
-          stageNumber: milestone.stageNumber,
-          repaired: forwardRepair.repaired,
-        });
-        stageTasks = forwardRepair.tasks;
+          globalStageIndex,
+          priorTasks,
+          stagePlatformJudgment: stageNormalizedInput?.learnerProfile?.platformJudgment,
+          artifactCraftText,
+        },
+        stageTasks,
+      );
+      stageTasks = designHookResult.tasks;
+      if (designHookResult.topologyOverride) {
+        codeOverrides.topology = designHookResult.topologyOverride;
       }
       // 阶段分钟预算夹已退役（2026-12-05）：此前按「阶段学时 × 1.25」给每节课的分钟等比压缩，
       // 压不动时还会从尾部删课。学时是展示用粗估，不再反过来约束模型拆出的课；单课分钟上界

@@ -20,6 +20,7 @@ import { learnerEvidenceProjector } from '../services/learner/LearnerEvidencePro
 import { enqueueLessonEnrichmentEvent } from './lesson-enrichment-event';
 import { learnerProfileService } from '../services/learner/LearnerProfileService';
 import { learnerSnapshotRefreshService } from '../services/learner/LearnerSnapshotRefreshService';
+import { runSideEffectHooks, type SideEffectHook } from '../core/lifecycle-hooks';
 import type { DurableDomainEvent, DurableEventType } from './contracts';
 
 /**
@@ -45,30 +46,61 @@ export const LEARNER_EVENT_TYPES: DurableEventType[] = [
   'path:completed',
 ];
 
-export async function handleLearnerEvent(event: DurableDomainEvent): Promise<void> {
-  await learnerEvidenceProjector.handle(event);
+export type ProfileEventHook = SideEffectHook<DurableDomainEvent>;
 
-  if (event.userId) {
-    learnerProfileService.clear(event.userId);
-    // #176-2：画像缓存清了，由旧画像算出的快照缓存也必须一起失效，否则读路径继续返回旧画像拼出的快照。
-    learnerSnapshotRefreshService.invalidate(event.userId);
-    const data = event.data || {};
-    // #147：教学的 task:completed 带 sessionId（见 task-completion.service 的 completionContext）。
-    // 它的投影键（teaching:path:milestone:task）与同一节课的 lesson:completed 完全相同，本次刷新
-    // 由 lesson:completed 的消费承担——该事件在两条链路上都会刷新同一个 projectionKey（真人 finalize
-    // 的 auto-end 在 completeTask 之前入队；VL 仿真 completeTask→endSession 反序），故这里与消费顺序
-    // 无关地按 sessionId 跳过，避免同一键重复重算。
-    // 例外（回归 #204）：本次结算前会话已闭合（end_only 补结算 / complete_task 重试）时不会再产出
-    // lesson:completed，刷新改由 completeTask 的 eager 路径补做（sessionClosedBeforeCompletion），
-    // 否则该次收尾对投影键 0 次刷新、快照静默陈旧。
-    // 证据投影仍照做（幂等）；纯路径任务（无 sessionId）不在此列，仍由本消费者刷新。
-    const isTeachingTaskCompletion = event.type === 'task:completed' && !!data.sessionId;
-    if (!isTeachingTaskCompletion && !PROFILE_ONLY_EVENT_TYPES.has(event.type)) {
+/**
+ * Profile 阶段事件消费统一 Hook 管线（stage: 'profile', phase: 'afterCommit', role: 'effect'）。
+ *
+ * 严格声明 `failMode: 'closed'`：任一快路径步骤失败必须上抛以触发 outbox 重投（见文件头 #144/#146），
+ * 绝不静默吞掉证据投影或快照刷新失败。
+ */
+export const PROFILE_EVENT_HOOKS: readonly ProfileEventHook[] = [
+  {
+    id: 'profile.event.evidence-project',
+    stage: 'profile',
+    phase: 'afterCommit',
+    role: 'effect',
+    priority: 10,
+    failMode: 'closed',
+    run: async (event) => {
+      await learnerEvidenceProjector.handle(event);
+    },
+  },
+  {
+    id: 'profile.event.cache-invalidate',
+    stage: 'profile',
+    phase: 'afterCommit',
+    role: 'effect',
+    priority: 20,
+    failMode: 'closed',
+    enabled: (event) => Boolean(event.userId),
+    run: (event) => {
+      learnerProfileService.clear(event.userId!);
+      // #176-2：画像缓存清了，由旧画像算出的快照缓存也必须一起失效，否则读路径继续返回旧画像拼出的快照。
+      learnerSnapshotRefreshService.invalidate(event.userId!);
+    },
+  },
+  {
+    id: 'profile.event.snapshot-refresh',
+    stage: 'profile',
+    phase: 'afterCommit',
+    role: 'effect',
+    priority: 30,
+    failMode: 'closed',
+    enabled: (event) => {
+      if (!event.userId) return false;
+      const data = event.data || {};
+      // #147 / #148 / #204：教学 task:completed 与 goal:understanding:updated 跳过此处快照重算
+      const isTeachingTaskCompletion = event.type === 'task:completed' && !!data.sessionId;
+      return !isTeachingTaskCompletion && !PROFILE_ONLY_EVENT_TYPES.has(event.type);
+    },
+    run: async (event) => {
+      const data = event.data || {};
       const pathId = typeof data.pathId === 'string' && data.pathId ? data.pathId : undefined;
       const milestoneId = typeof data.milestoneId === 'string' && data.milestoneId ? data.milestoneId : undefined;
       const taskId = typeof data.taskId === 'string' && data.taskId ? data.taskId : undefined;
       await learnerSnapshotRefreshService.refresh({
-        userId: event.userId,
+        userId: event.userId!,
         pathId,
         milestoneId,
         taskId,
@@ -76,10 +108,23 @@ export async function handleLearnerEvent(event: DurableDomainEvent): Promise<voi
         lastEventId: event.id,
         lastEventAt: event.occurredAt,
       });
-    }
-  }
+    },
+  },
+  {
+    id: 'profile.event.enqueue-lesson-enrichment',
+    stage: 'profile',
+    phase: 'afterCommit',
+    role: 'effect',
+    priority: 40,
+    failMode: 'closed',
+    run: async (event) => {
+      // 快路径落定后再登记课后增强（#144）：登记本身只是一次 outbox upsert（幂等 id），
+      // LLM 在独立泳道执行——本事件不必等它，也不会因它失败而重投。
+      await enqueueLessonEnrichmentEvent(event);
+    },
+  },
+];
 
-  // 快路径落定后再登记课后增强（#144）：登记本身只是一次 outbox upsert（幂等 id），
-  // LLM 在独立泳道执行——本事件不必等它，也不会因它失败而重投。
-  await enqueueLessonEnrichmentEvent(event);
+export async function handleLearnerEvent(event: DurableDomainEvent): Promise<void> {
+  await runSideEffectHooks(PROFILE_EVENT_HOOKS, event);
 }

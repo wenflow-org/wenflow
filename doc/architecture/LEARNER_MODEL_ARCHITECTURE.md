@@ -50,7 +50,7 @@
 
 ## 3. 是否需要编排器
 
-学习者模型场景的 orchestrator 已在编排层注册：`learnerAgentRuntimeDefinition`（id `profile-agent`、`managedByCode: true`），三步链路 `profile-learner-model` → `profile-lesson-enrich` → `LearnerSnapshotRefreshService`（`backend/src/coordinators/learner.definition.ts`；已列入 `ORCHESTRATOR_RUNTIME_DEFINITIONS`）。
+学习者模型场景的 orchestrator 已在编排层注册：`learnerAgentRuntimeDefinition`（id `profile-agent`、`managedByCode: true`）。实际 steps 为 `LearnerEvidenceProjector` → `LearnerProfileService` → `LearnerSnapshotRefreshService` → `skill:profile-lesson-enrich`（前三个为确定性 service；最后一步只在 `lesson:completed` 登记课后知识增强事件，由独立泳道消费）；`profile-learner-model` 是拉取式 API，不在 steps 内（`backend/src/coordinators/learner.definition.ts`；已列入 `ORCHESTRATOR_RUNTIME_DEFINITIONS`）。
 
 判断是否需要独立编排层的口径：
 
@@ -197,7 +197,9 @@ type LearnerKnowledgeMemory = {
     masteredConcepts: string[]
     fragileConcepts: string[]
     strugglingConcepts: string[]
+    severeStrugglingConcepts: string[]
   }
+  globalBackground: LearnerGlobalBackgroundKnowledge
 }
 ```
 
@@ -251,7 +253,7 @@ type PathKnowledgeMemory = {
   conceptStates: Array<{
     conceptKey: string
     label: string
-    sourceType: 'task-label' | 'session-knowledge' | 'derived'
+    sourceType: 'task-label' | 'session-knowledge' | 'derived' | 'memory-trace'
     masteryScore: number
     stability: 'unknown' | 'fragile' | 'developing' | 'stable'
     status: 'pending' | 'learning' | 'mastered' | 'review'
@@ -389,9 +391,9 @@ type TeachingLearnerProjection = {
 
 ## 9. AI 介入时机
 
-不建议在每轮消息后重算完整 learner snapshot。
+不建议在每轮消息后重算完整 learner snapshot。现行事件链由 `LearnerEvidenceProjector` / `LearnerProfileService` / `LearnerSnapshotRefreshService` 等确定性服务处理（见 `backend/src/events/learner-event-consumer.ts`），不会在事件里调用拉取式的 `profile-learner-model`；`profile-learner-model` 按 `action` 拉取快照/写增量。
 
-### 9.1 强介入节点（调用 profile-learner-model）
+### 9.1 事件刷新节点（确定性投影 + 快照刷新）
 
 1. `goal:understanding:updated`
 
@@ -650,7 +652,7 @@ replan 消费：milestone/path replan 从 learner memory 读状态，而不是�
 
 1. `profile-learner-model` 是 canonical id。
 2. 输出命名空间使用 `internal.ext.learner`。
-3. 学习者模型主链 orchestrator 已在编排层注册（id `profile-agent`、`managedByCode: true`；链路 `profile-learner-model` → `profile-lesson-enrich` → `LearnerSnapshotRefreshService`）。
+3. 学习者模型主链 orchestrator 已在编排层注册（id `profile-agent`、`managedByCode: true`；实际 steps：`LearnerEvidenceProjector` → `LearnerProfileService` → `LearnerSnapshotRefreshService` → `skill:profile-lesson-enrich`；`profile-learner-model` 是拉取式 API，不在 steps 内）。
 4. learner snapshot 采用“事件刷新 + 按需读取”模型。
 5. admin v1 只做“只读 + 重算”，不做人工编辑。
 

@@ -56,7 +56,7 @@
             <div class="mk-facts mk-facts--rows sdp-adv__body">
               <div><span title="agentId">Agent 标识</span><strong class="mono">{{ overview.agentId }}</strong></div>
               <!-- 2026-11-02 评审：这一行是 core 编译出来的 Prompt 文件（agent-overview 的 file.path），
-                   不是可编辑的核心文件；标签写「文件路径」会与协议页签的 prompts/core/<id>.yaml 撞名。 -->
+                   不是可编辑的核心文件；标签写「文件路径」会与指令与字段页签的 prompts/core/<id>.yaml 撞名。 -->
               <div v-if="overview.file">
                 <span title="file.path">Prompt 文件</span>
                 <strong class="mono" :title="overview.file.path">{{ overview.file.path }}</strong>
@@ -152,7 +152,7 @@
       <div class="mk-card__head">
         <h3 class="mk-card__title">Skill 规则总览</h3>
         <!-- 口径拆开说（2026-10-31 四轮评审）：本块是 R-XX-NN 登记表（Agent 提示词规则注册表），
-             与本 Skill core YAML 里的执行规则（协议页签那份）是两个来源；登记表为空时
+             与本 Skill core YAML 里的执行规则（指令与字段页签那份）是两个来源；登记表为空时
              不再裸显「0 规则 · 0 前缀」跟协议页的 83 条规则打架 -->
         <span class="mk-card__meta" v-if="rulesOverview?.summary && (rulesOverview.summary.totalRules ?? 0) > 0">
           {{ rulesOverview.summary.totalRules ?? 0 }} 规则 · {{ rulesOverview.summary.totalPrefixes ?? 0 }} 前缀
@@ -370,7 +370,7 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
 }
 .sdp-ok { color: var(--mk-green); }
 .sdp-warn { color: var(--mk-amber); }
-/* 卡身：与协议页签、运行时页签同一档内边距 */
+/* 卡身：与指令与字段页签、运行概览页签同一档内边距 */
 .sdp-eng__body { display: grid; gap: 10px; align-content: start; padding: 12px 16px; }
 /* 开发者底层工程元数据抽屉（2026-11-08）：默认收起，展开后与原 kv 表同形 */
 .sdp-adv { border-top: 1px solid var(--mk-line); padding-top: 8px; }

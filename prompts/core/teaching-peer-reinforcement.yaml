@@ -1,5 +1,5 @@
 # v4 核心文件：teaching-peer-reinforcement（SKILL_PROTOCOL_V4 §2）
-# 由 prompts/skill.teaching-peer-reinforcement.md 基准 v1 反向提取（M1 块映射）
+# 由历史基准 v1 反向提取（M1 块映射）
 # 说明：failurePolicy 由 v2 契约 deterministic-fallback 归一为 fallback（运行时契约以 manifest 为准）；2026-08-11 纯重试+明确失败改造后改为 propagate（manifest blocking）
 skillId: teaching-peer-reinforcement
 baseVersion: 1

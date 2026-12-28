@@ -28,20 +28,22 @@ module.exports = {
     '!src/**/*.test.ts',
     '!tools/**'
   ],
-  // 防劣化门槛（2026-09 审计接入）：按当时实测 49.69/37.91/48.3/50.45 略降设置，
-  // 只允许上调、不允许为过 CI 下调。
+  // 防劣化门槛（2026-09 审计接入；2026-12-28 起按“留开发缓冲”原则校准）：
+  // 本次全量分片实测 76.80/63.33/74.50/78.47（statements/branches/functions/lines）；
+  // 阈值留出约 8–9pp 缓冲，避免新增数十行未覆盖代码即卡死正常功能迭代；
+  // 阈值仍来自全量分片合并读数，后续应按实测逐步回收，而不是长期贴脸。
   // COVERAGE_THRESHOLDS_OFF=1：CI 矩阵分片跑（quality-check.yml test-backend）时置位——
-  // 分片只含 1/3 套件，自身覆盖率天然低于全局阈值（实证 shard1=34% vs 阈值 45%），
+  // 分片只含 1/3 套件，自身覆盖率天然低于全局阈值，
   // jest 的分片末自验必须关闭；阈值由 coverage-merge 合并三分片后统一验收
   // （scripts/merge-coverage.mjs require 本配置同一份阈值，单一真相源不变）。
   coverageThreshold: process.env.COVERAGE_THRESHOLDS_OFF === '1'
     ? { global: { statements: 0, branches: 0, functions: 0, lines: 0 } }
     : {
         global: {
-          statements: 45,
-          branches: 33,
-          functions: 43,
-          lines: 45
+          statements: 68,
+          branches: 55,
+          functions: 66,
+          lines: 69
         }
       },
   coverageDirectory: 'coverage',

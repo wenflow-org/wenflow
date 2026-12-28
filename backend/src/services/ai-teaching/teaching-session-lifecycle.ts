@@ -9,35 +9,15 @@
  * 行为不变；coordinator re-export 维持既有 import 路径。
  */
 import { createHash, randomUUID } from 'crypto';
-import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
-import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
 import type { LearnerReplanProjection } from '../../agents/profile-learner-model-agent/types';
-import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence, stripUnfoundedProblemAdvice } from '../../skills/teaching-wrapup';
 import type { ReviewPlan } from '../memory/review-plan.service';
-import { createDomainEvent } from '../../events/contracts';
-import { enqueueDomainEvent } from '../../events/outbox.repository';
 import { now } from '../../core/clock';
-import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
-import { classifyFinalizationError } from './FinalizationErrors';
-import { hasReliableSessionEvaluation, getSessionFinalizationState, mergeFinalTeachingState } from './SessionFinalizationPolicy';
-import { getPendingCheckpoint, recordCheckpointAttemptEvidence } from './teaching-checkpoint';
-import { appendClosureFollowUp, buildClosureAudit } from './teaching-closure';
-import {
-  aggregateSessionEvaluationFromMessages,
-  buildSessionEvaluationShadow,
-  type SessionHardSignals,
-} from '../learning/session-evaluation-aggregate';
-import { isCalibratableDirection, replanAttributionService, type ReplanAttributionEvidence } from './ReplanAttributionService';
-import { replanAdvisoryService, shouldBuildReplanAdvisory, toAttributionRecall, NO_ADVISORY, type ReplanAdvisory } from './ReplanAdvisoryService';
-import { loadPathConceptNames } from './path-concept-names';
+import { type ReplanAttributionEvidence } from './ReplanAttributionService';
 import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
-import { teachingSessionRepository, TeachingSessionConflictError, type TeachingSessionRecord, type TeachingSessionMessage } from './TeachingSessionRepository';
-import { runWithTeachingSession } from './teaching-session-context';
+import { teachingSessionRepository, TeachingSessionConflictError, type TeachingSessionMessage } from './TeachingSessionRepository';
 import { buildTeachingScenarioContext, type TeachingScenarioContext } from './TeachingContextBuilder';
-import { flushPendingObservations } from './teaching-observer.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import {
   buildClassroomEvent,
@@ -45,49 +25,25 @@ import {
   buildPathBackgroundContext,
   buildTeachingControlContext,
   buildTeachingStateWithArtifacts,
-  deriveTeachingRuntimeSignals,
   initialClassroomStage,
 } from './teaching-classroom-flow';
 import {
   KnowledgePointStatus,
   cloneKnowledgePoints,
-  computeKnowledgeDelta,
   normalizeFrozenKnowledgeState,
   normalizeKnowledgePoints,
 } from './teaching-knowledge-state';
 import {
-  buildEndWrapupFallback,
   buildRecoveredOpening,
-  commitSessionLoadMetric,
   composeWelcome,
-  computeEffectiveDurationMinutes,
-  computeSessionEvidence,
-  hasLearnerTurn,
 } from './teaching-session-views';
 import { generateOpening } from './teaching-turn-engine';
 import { resolvePredictionWaitMs, waitWithinBudget } from './prediction-budget';
-import { buildLessonContract, type LessonContract, type LessonReport } from './lesson-contract';
-import { AI_TEACHING_AGENT_ID, requireTeachingRevision } from './teaching-turn-shared';
-import { conceptConsolidatorService } from '../learner/ConceptConsolidatorService';
-import { lessonPrepService } from './lesson-prep.service';
-import { resolveWrapupLearnerGoal } from './wrapup-learner-goal';
-import { conceptLoadService } from '../memory/concept-load.service';
-import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
-import { insightCalibrationService } from '../learner/insight-calibration.service';
-import { markMisconceptionsAddressed } from '../learner/misconception-ledger.service';
-import { recordChurnRiskAtFinalize } from '../learner/churn-evidence.service';
-import { recordDistressAbandonEvidence } from '../learner/distress-signal';
+import { buildLessonContract, type LessonContract } from './lesson-contract';
 import { learnerExitService } from '../learner/LearnerExitService';
-import { learnerProjectionService } from '../learner/LearnerProjectionService';
-import { learnerSnapshotService } from '../learner/LearnerSnapshotService';
-import { learnerStateReviewService } from '../learner/LearnerStateReviewService';
 import { recordTaskDifficultyAdjustment } from '../learner/TaskDifficultyAdjustmentLedger';
-import { retentionProbeService } from '../learner/retention-probe.service';
-import { memoryTraceService } from '../memory/memory-trace.service';
 import { reviewQuotaService } from '../memory/review-quota.service';
 import { reviewPlanService } from '../memory/review-plan.service';
-import { dashboardGuidanceSnapshotService } from '../learner/DashboardGuidanceSnapshotService';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import type {
   SessionOpeningScene,
   SessionResumeMode,
@@ -173,7 +129,6 @@ export function buildEndSessionRequestIdentity(endReason: string) {
 }
 
 /** 收束口径谓词已独立成模块（2026-11-03 超大文件棘轮：本文件只许缩短）。导出签名不变。 */
-import { ABNORMAL_CLOSURE_STATUSES, GHOST_SESSION_MAX_SECONDS, GHOST_SESSION_MAX_USER_TURNS, isAbnormalSessionClosure } from './session-closure-predicates';
 export { ABNORMAL_CLOSURE_STATUSES, GHOST_SESSION_MAX_SECONDS, GHOST_SESSION_MAX_USER_TURNS, isAbnormalSessionClosure } from './session-closure-predicates';
 
 /**
@@ -392,15 +347,22 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
   }, RECOVERY_WINDOW_MS);
 
   // 当日温故额度记账（跨会话共享：一天多节课不会把温故量放大；超额部分顺延到明天）。
-  // fire-and-forget：记账失败只 warn，不阻断开课。
+  // 必须 await 到事务提交再开课：否则紧接的下一节课可能读到旧日额度，导致同一天超记。
+  // 记账失败仍不阻断开课（reserveDailyQuota 自身 catch 返回 null；这里再兜一层异常）。
   if (reservation.created && memoryWarmup && memoryWarmup.items.length > 0) {
-    void reviewQuotaService
-      .reserveDailyQuota(input.userId, {
+    try {
+      await reviewQuotaService.reserveDailyQuota(input.userId, {
         sessionId: reservation.session.id,
         load: memoryWarmup.usedLoad,
         keys: memoryWarmup.items.map((item) => item.conceptKey),
-      })
-      .catch(() => null);
+      });
+    } catch (error) {
+      logger.warn('[teaching-session] 当日温故额度记账失败（不阻断开课）', {
+        userId: input.userId,
+        sessionId: reservation.session.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   if (!reservation.created) {
@@ -626,11 +588,6 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
     initLeaseGuard.stop();
   }
 }
-
-/**
- * 从 lessonReport 提取影子层的代码裁决硬事件（P1-1）。
- * 只认 checkpoint / exit-ticket 证据行；没有证据则返回 null（影子退回纯逐轮聚合）。
- */
 
 export { endSession } from './teaching-session-end';
 

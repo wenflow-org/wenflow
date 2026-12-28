@@ -2,7 +2,7 @@
  * 运营可观测读侧（2026-10-21）：把两个原本只在 CLI/日志里的指标接到管理端。
  *
  * - GET /api/admin/ops/throughput?window=60&minRpm=20
- *   批量吞吐 rpm 与「连续低于下限」告警（口径与 scripts/audit-batch-throughput.ts 同一纯函数）。
+ *   批量吞吐 rpm 与「连续低于下限」告警（口径与 `services/ops/throughput` 的 `summarizeThroughput` 同一纯函数）。
  * - GET /api/admin/ops/insight-reliability?userId=...&pathId=...
  *   建议归因/状态评审的可证伪断言命中率（insight-calibration 单源，n<5 时 hitRate=null）。
  * - GET /api/admin/ops/answer-exposure-logs?userId=&pathId=&sessionId=&limit=

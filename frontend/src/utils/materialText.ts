@@ -13,7 +13,7 @@
  */
 
 /** 网页抓取器给正文打的标记：`Body (Chinese)` / `正文（中文）`（可带冒号） */
-const BODY_MARKER = /\b(?:body|正文)\s*(?:\(\s*chinese\s*\)|（\s*中文\s*）)/i;
+const BODY_MARKER = /(?:\bbody\b|正文)\s*(?:\(\s*chinese\s*\)|（\s*中文\s*）)/i;
 /** 抓取元数据的键名（整行只有「键 + 值」且不含中文句读，才算元数据） */
 const CRAWL_KEY = /^\s*(?:institutions?|major\s+law|issued|issuer|source|url|retrieved|publisher|jurisdiction|language|title|body|date|status|citation|document|about)\b/i;
 /** 抓取器自己写的那句说明 */

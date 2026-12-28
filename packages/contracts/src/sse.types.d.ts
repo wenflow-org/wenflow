@@ -14,6 +14,8 @@
  * 消费方必须先从 `unknown` 收窄，不能假定统一信封。
  */
 
+import type { StudentBoardPayload } from './ai-teaching.types';
+
 /** 已识别的 SSE 事件名（后端还可能下发未列出的自定义事件，按 `message` 兜底）。 */
 export type SseEventName =
   | 'delta'
@@ -72,6 +74,9 @@ export interface SseFinalEventPayload<T = unknown> {
   [key: string]: unknown;
 }
 
+/** 兼容 `{ data: T }` 包装与裸包 `T` 两种端点形状（ai-teaching 裸包，goal-conversation 包装）。 */
+export type SseFinalEnvelope<T = unknown> = SseFinalEventPayload<T> | T;
+
 /** error 事件载荷（HTTP 已提交后的带内错误；422 恢复信封随 `data` 下发）。 */
 export interface SseErrorEventPayload {
   status?: number;
@@ -83,7 +88,7 @@ export interface SseErrorEventPayload {
 
 /** 异步生成式白板就绪事件（ai-teaching 首轮/增量白板在 final 解锁输入框后异步推送）。 */
 export interface SseBoardEventPayload {
-  board: unknown;
+  board: StudentBoardPayload | null;
   sessionId?: string;
   taskId?: string;
 }

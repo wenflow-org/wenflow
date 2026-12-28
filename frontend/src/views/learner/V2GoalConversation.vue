@@ -81,14 +81,8 @@
       <section class="chat">
         <div class="chat__head">
           <ol class="stage-nav">
-            <!-- 第 1 步与左栏 7 项清单的对应关系：澄清期在此直接给出「已收集 N/7」，
-                 否则步骤条只说「澄清问题」、面板只说「继续澄清中」，读不出两者是同一步
-                 （2026-10-08 用户侧走查）。窄屏该行与右上「目标」按钮共处一行、余量紧张，
-                 ≤1100 隐藏（见文件末样式块），移动端计数由面板角标承担。 -->
-            <!-- 极简面包屑（2026-11-05 屏效比）：胶囊叠胶囊退役——步标 i 由 stageMark
-                 给出（已完成=✓ / 进行中=呼吸蓝点 / 未开始=序号），步骤间 CSS「›」连接 -->
-            <!-- 随行「已收集 N/7」已撤（2026-11-06 走查）：PC 左栏画像卡常驻同一读数，
-                 同屏两处计数是重复；移动端计数由面板角标承担（2026-10-08 判例随之退役） -->
+            <!-- 极简面包屑：步标由 stageMark 给出（已完成=✓ / 进行中=呼吸蓝点 / 未开始=序号），步骤间 CSS「›」连接；
+                 移动端计数由面板角标承担 -->
             <li class="stage-nav__item" :class="stageCls(1)"><i>{{ stageMark(1) }}</i>澄清问题</li>
             <li class="stage-nav__item" :class="stageCls(2)"><i>{{ stageMark(2) }}</i>确认方案</li>
             <li class="stage-nav__item" :class="stageCls(3)"><i>{{ stageMark(3) }}</i>生成路径</li>
@@ -260,12 +254,8 @@
           </div>
           <button type="button" class="btn-primary proposal-invite__btn" @click="openProposalReview">{{ entryCopy.button }}</button>
         </div>
-        <!-- 输入区：对话卡内的底条（2026-10-06 归位）——回形针资料入口内置输入框，
-             已传资料 chips 浮在输入框上方；输入框本身是拖放目标。
-             它是 .chat 的最后一个 flex 子项（flex:0 0 auto），宽度天然等于对话列：
-             与上方气泡同宽同左右缘，不再需要复刻 .work 栅格的 .composer__inner 壳。
-             v-if 与 main.work 同条件：初始态/未登录态各有自己的 .composer--entry
-             （两者共用 uploadRef，同时挂载会撞 ref；且会出双输入条） -->
+        <!-- 输入区（位于 .chat__dock 内）：回形针资料入口内置输入框，已传资料 chips 浮在上方；
+             v-if 与 main.work 同条件（共用 uploadRef，避免双挂载撞 ref）。 -->
         <div
           v-if="loggedIn && live.started"
           class="composer"
@@ -381,12 +371,7 @@
       :cancel-auto-enter="cancelAutoEnter"
     />
 
-    <!-- AI 生成提示已并入输入框下方那行（2026-11-07 用户走查 图2）：初始态原先在这里
-         沉底（margin-top:auto），1440p 下与输入框相隔数百像素；现在与「Enter 发送」同行。
-         页脚只在入口态出（见上方 main.entry 末尾的 V2Footer）：对话工作台本身仍满视口、
-         零文档滚动（2026-09-27 用户反馈「窗口为什么还滚动了，页脚还得往下滑」）——
-         入口态没有 chat 锁高，是一张读完就走的落地页，其余六个主 Tab 都有页脚，
-         这一页独缺会在切页时少一条地标（2026-12-05 走查）。 -->
+    <!-- V2Footer 位于 main.work 之后、仅在入口态显示（对话工作台满视口无文档滚动）。 -->
   </div>
 </template>
 

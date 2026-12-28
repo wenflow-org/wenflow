@@ -1,7 +1,7 @@
 import prisma from '../../config/database';
 import telemetryPrisma from '../../config/telemetry-database';
 import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay, recentDaysStart, getAppTimeZone } from '../time/day-boundary';
-import { buildNonVirtualUserWhere, buildRealUserWhere, findNonVirtualUserIds, findRealUserIds, parseExcludeTest } from '../../utils/test-account';
+import { buildNonVirtualUserWhere, buildRealUserWhere, findNonVirtualUserIds, findRealUserIds } from '../../utils/test-account';
 import { classifyFailureCategory, classifyFailureKind, isTimeoutLog } from './failure-classification';
 import { isUpstreamFailureCategory } from '../../gateway/api-gateway/upstream-failure';
 import { accumulateCost, createCostBucket } from '../cost/call-cost-aggregation';
@@ -895,9 +895,9 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       .map(([model, v]) => ({ model, calls: v.calls, tokens: v.tokens }))
       .sort((a, b) => b.tokens - a.tokens)
       .slice(0, 5);
-    // 失败归因（调用级：与「失败 N」同源行，分类见 classifyFailureCategory，
-    // 有效失败归因之和恒等于 failed7d；被剔除的 caller_abort / 上游失败单列 excludedFailures7d，
-    // 两者相加等于原始失败行数 rawFailed7d，保证归因不丢行、失败不被中止污染。)
+    // 失败归因（调用级：与「失败 N」同源行，分类见 classifyFailureCategory；
+    // 全量分组中有效失败类别之和等于 failed7d，caller_abort / 上游失败之和等于 aborted7d + upstreamFailed7d，
+    // 与 rawFailed7d 相等；但下面返回的 failures7d / excludedFailures7d 是 Top5 截断列表，不保证求和仍等于全量。）
     const failureCategoryCounts = new Map<string, number>();
     const excludedFailureCategoryCounts = new Map<string, number>();
     for (const row of realFailureRows) {
@@ -1054,32 +1054,33 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
  * 由 LearnerEvidenceProjector 从 domain_event_outbox 投影；事件统一由
  * learningService.completeTask 发出，payload 带 track / completionSource）。
  * 口径纪律（2026-11-04 口径对齐，闭合 #186「同屏口径自相矛盾」）：
- * - 「完课量」主值 total 只数 task:completed（一次完整课次结算 = 一条），且与**同文件
- *   computeOverviewStats 的调用统计同一套非虚拟口径**（findNonVirtualUserIds：虚拟学习者
- *   归自己的域，不进主值）——修复前同屏上半屏按非虚拟、下半屏混合 VL，两半口径分叉；
- * - byTrack / bySource 与 total **同源同口径（非虚拟）**：三项轨道相加恒等于 total，
- *   卡面「数值 vs 行内分解」自证、不再各算各的；虚拟学习者不混进这三项；
+ * - 「完课量」主值 total 只数 task:completed（一次完整课次结算 = 一条），口径为**真实账号**
+ *   （findRealUserIds：排除虚拟学习者与测试/审计账号，与卡面「只统计当前真实账号」一致）；
+ * - byTrack / bySource 与 total **同源同口径（真实账号）**：三项轨道相加恒等于 total，
+ *   卡面「数值 vs 行内分解」自证、不再各算各的；虚拟/测试账号不混进这三项；
  * - 虚拟学习者的任务完成数单列 virtualCount（明确不计入 total/byTrack/bySource），
  *   供前端行内注「虚拟 Y 不计入」披露——既保住 VL 可见，又不让注与主值打架；
  * - path:completed 是路径里程碑、单位不同，单独给 pathCompletions 只作披露，不并入 total；
+ *   同样只计真实账号（测试/虚拟路径完成不混入运营读数）；
  * - 2026-10-18 之前的记录没有 track，closure-observability 统一标 legacy——如实透传，
  *   不用 users.isVirtualLearner 回填、不猜测；
  * - 读数以「已投影」事件为准：outbox 消费滞后时本读数会暂时偏小，不冒充实时。 */
 export interface ClosureCompletionSummary {
-  /** 任务完成事件总数（完课量主值）——非虚拟口径：只计真实用户 */
+  /** 任务完成事件总数（完课量主值）——真实账号口径：排除虚拟学习者与测试/审计账号 */
   total: number;
-  /** 与主值同口径的轨道分解（非虚拟）：human + unknown + legacy 恒等于 total */
+  /** 与主值同口径的轨道分解（真实账号）：human + unknown + legacy 恒等于 total */
   byTrack: Record<ClosureTrack, number>;
-  /** 与主值同口径的通道分解（非虚拟） */
+  /** 与主值同口径的通道分解（真实账号） */
   bySource: Record<string, number>;
   /** 虚拟学习者任务完成数——单列披露，明确不计入 total/byTrack/bySource */
   virtualCount: number;
-  /** 另有路径完成事件数（单位不同，不计入 total，仅披露） */
+  /** 另有路径完成事件数（真实账号；单位不同，不计入 total，仅披露） */
   pathCompletions: number;
 }
 
 export async function computeClosureCompletionSummary(): Promise<ClosureCompletionSummary> {
-  // 非虚拟口径（与同文件 computeOverviewStats 的调用统计同源单点）：虚拟学习者归自己的域，不进主值。
+  // 真实账号口径（排除虚拟学习者与测试/审计账号），同时保留非虚拟集合用于区分「虚拟」与「测试」。
+  const realUserIds = new Set(await findRealUserIds());
   const nonVirtualUserIds = new Set(await findNonVirtualUserIds());
   const rows = await prisma.learner_evidence.findMany({
     where: { evidenceType: { in: ['task:completed', 'path:completed'] } },
@@ -1092,13 +1093,14 @@ export async function computeClosureCompletionSummary(): Promise<ClosureCompleti
     const observed = parseClosureObservation(row.evidenceType, row.payload);
     if (!observed) continue;
     if (observed.eventType === 'task:completed') {
-      if (nonVirtualUserIds.has(row.userId)) nonVirtualTasks.push(observed);
-      else virtualCount += 1;
-    } else {
+      if (realUserIds.has(row.userId)) nonVirtualTasks.push(observed);
+      else if (!nonVirtualUserIds.has(row.userId)) virtualCount += 1;
+      // 测试/审计账号（非虚拟但非真实）的任务完成不进入主值，也不冒充「虚拟」披露。
+    } else if (realUserIds.has(row.userId)) {
       pathCompletions += 1;
     }
   }
-  // total 与 byTrack/bySource 同源同口径（非虚拟）：三项轨道相加恒等于 total，卡面自证；
+  // total 与 byTrack/bySource 同源同口径（真实账号）：三项轨道相加恒等于 total，卡面自证；
   // 虚拟学习者单列 virtualCount，明确不入主值。
   const summary = summarizeClosureObservations(nonVirtualTasks);
   return {

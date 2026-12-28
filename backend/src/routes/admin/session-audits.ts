@@ -72,7 +72,9 @@ router.post('/sessions/:sessionId/evaluations', async (req: Request, res: Respon
 
 /**
  * GET /api/admin/session-audits/sessions/:sessionId/evaluations/status
- * 后台生成状态：running / done / failed / idle（进程重启后回落到报告是否已落库）。
+ * 后台生成状态：running / done / failed / idle。
+ * 进程重启后回落到报告是否已落库：platform 或 actor 任一存在即 done
+ * （注意：POST 只有两份齐全才同步复用；只有一份时仍会启动补齐任务）。
  */
 router.get('/sessions/:sessionId/evaluations/status', async (req: Request, res: Response) => {
   const sessionId = req.params.sessionId;

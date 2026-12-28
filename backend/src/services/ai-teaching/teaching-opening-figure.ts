@@ -89,23 +89,49 @@ export function buildOpeningMaterialFigure(material: string): NonNullable<Teachi
     spec: {
       title,
       frames: segments.map((seg, i) => ({ label: seg.label, items: items[i], tone: 'neutral' })),
-      note: '只摆材料原话，结论留给你判断。',
     },
   };
 }
 
-/** 开场出参收口：已有（经白名单归一化的）figure 过防剧透清洗后保留，否则对 A/B/C 材料补确定性 state-strip。 */
+/** 移除开场内联图底部的图注与附注字段（caption / spec.note），保持图面只呈现结构化材料本身。 */
+function stripOpeningFigureMetaText(
+  figure: TeachingOpening['figure']
+): TeachingOpening['figure'] {
+  if (!figure) return figure;
+  const spec = figure.spec && typeof figure.spec === 'object'
+    ? (() => {
+        const { note: _dropped, ...rest } = figure.spec as Record<string, unknown>;
+        return rest;
+      })()
+    : figure.spec;
+  return {
+    ...figure,
+    caption: null,
+    ...(spec !== undefined ? { spec } : {}),
+  } as TeachingOpening['figure'];
+}
+
+/**
+ * 开场出参收口：
+ * - 模型主动给出了结构增值的 figure（如 matrix 或真实时序 state-strip）→ 过防剧透清洗与去冗余图注后保留；
+ * - 模型未给 figure 时，若本课已挂载独立「本课材料」区（opening.material?.text），不再把同段文字强塞成带箭头的
+ *   state-strip 重复展示；仅在无独立材料区且为 A/B/C 多段结构时才启用确定性兜底。
+ */
 export function ensureOpeningFigure(opening: TeachingOpening, context: TeachingScenarioContext): TeachingOpening {
   if (opening.figure) {
     const cleaned = sanitizeOpeningFigureAgainstSpoilers(
       opening.figure as { caption?: string | null; spec?: Record<string, unknown> },
       { openingMode: opening.mode },
     );
-    return cleaned.sanitized.length > 0
-      ? { ...opening, figure: cleaned.figure as TeachingOpening['figure'] }
-      : opening;
+    const nextFigure = stripOpeningFigureMetaText(
+      (cleaned.sanitized.length > 0 ? cleaned.figure : opening.figure) as TeachingOpening['figure']
+    );
+    return { ...opening, figure: nextFigure };
   }
-  const material = String(opening.material?.text || context.taskMaterialPayload || '');
+  if (opening.material?.text && opening.material.text.trim().length > 0) {
+    return opening;
+  }
+  const material = String(context.taskMaterialPayload || '');
   const figure = buildOpeningMaterialFigure(material);
   return figure ? { ...opening, figure } : opening;
 }

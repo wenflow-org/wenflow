@@ -39,13 +39,20 @@ describe('scanDangerSwitches', () => {
     const scan = scanDangerSwitches({
       SKIP_PERMISSIONS_AUDIT: '1',
       WENFLOW_ALLOW_MULTI_INSTANCE: '1',
-      WENFLOW_TWO_STAGE_TEACHING: '1',
+      TEACHING_VISUAL_ENABLED: '1',
     });
     expect(scan.blocking.map((item) => item.name)).toEqual([
       'SKIP_PERMISSIONS_AUDIT',
       'WENFLOW_ALLOW_MULTI_INSTANCE',
     ]);
-    expect(scan.behavioral.map((item) => item.name)).toEqual(['WENFLOW_TWO_STAGE_TEACHING']);
+    expect(scan.behavioral.map((item) => item.name)).toEqual(['TEACHING_VISUAL_ENABLED']);
+  });
+
+  it('WENFLOW_ALLOW_KEYRING_KEY_REMOVAL 是行为开关，绝不能进入生产阻断档', () => {
+    const scan = scanDangerSwitches({ WENFLOW_ALLOW_KEYRING_KEY_REMOVAL: '1' });
+    expect(scan.blocking).toEqual([]);
+    expect(scan.behavioral.map((item) => item.name)).toEqual(['WENFLOW_ALLOW_KEYRING_KEY_REMOVAL']);
+    expect(() => assertDangerSwitchesSafe({ WENFLOW_ALLOW_KEYRING_KEY_REMOVAL: '1' }, 'production')).not.toThrow();
   });
 
   it('模板空占位（= 空字符串）不算开启', () => {
@@ -64,13 +71,13 @@ describe('assertDangerSwitchesSafe', () => {
 
   it('生产环境 + 仅行为开关 → 不抛错，原样返回供日志输出', () => {
     const scan = assertDangerSwitchesSafe(
-      { WENFLOW_TWO_STAGE_TEACHING: '1', TEACHING_PRECHECK_DECISION: '1' },
+      { TEACHING_VISUAL_ENABLED: '1', TEACHING_PRECHECK_DECISION: '1' },
       'production'
     );
     expect(scan.blocking).toEqual([]);
     expect(scan.behavioral.map((item) => item.name)).toEqual([
-      'WENFLOW_TWO_STAGE_TEACHING',
       'TEACHING_PRECHECK_DECISION',
+      'TEACHING_VISUAL_ENABLED',
     ]);
   });
 

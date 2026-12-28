@@ -8,9 +8,9 @@
  *   - 编号双兼容：旧 R-<PREFIX>-<NN> 与新 <BLOCK>-<NN>（RULE/OUT/STATE/CON/QC/IN）
  *   - 保真往返：parse → compose 对未改动部分等价
  *
- * 真相源仍是 prompts/*.md；本工具只在内存里拆/拼，便于运营按块编辑与可视化。
- *
- * 详见 SKILL_PROTOCOL_V4。
+ * 历史定位：本解析器是 v2 md 语法的解析/拼装工具（8 块、json fence）；当前 v4 真源是
+ * prompts/core/*.yaml（core-compiler 内存编译为五块），不再以 prompts/*.md 为真相源。
+ * 新改动请走 core.yaml；本工具只保留给 legacy v2 文本与迁移面。详见 SKILL_PROTOCOL_V4。
  *
  * ⚠️ 向后兼容：保留 v1 的 PromptSchema 字段（title/identity/rulesRaw/rules/output/
  *    extras/conformant/warnings）+ parsePromptSchema/composePromptSchema/parseRuleItems/
@@ -218,8 +218,8 @@ export function isCanonicalHeading(heading: string): boolean {
 // ============================================================
 // Prompt 语法规范（机器可验证的契约 / 真相源）
 // ============================================================
-// 这是“什么是一个合法的 skill prompt”的唯一定义。
-// 解析器按这张表归类（不靠正则猜），编辑器渲染按这张表，校验器按这张表判合规。
+// 这是 v2 八块 md 语法的规范表，不是 v4 core.yaml 的当前/唯一定义。
+// 解析器/编辑器/legacy 校验按这张表运行；v4 的合规判定以 core-compiler 与 prompts:check:all 为准。
 // 详见 SKILL_PROTOCOL_V4「强制契约」章节。
 
 export interface ArchetypeSpec {
@@ -364,7 +364,7 @@ export function lintPromptSchema(
     }
   }
 
-  // 3) 输出规格必须含 JSON schema（字段真相源）
+  // 3) v2 输出规格必须含 JSON schema（v2 字段声明；v4 字段定义在 core.yaml）
   if (spec.requireJsonOutput && (options.outputMedia || 'json') === 'json') {
     if (!presentSections.has('output')) {
       // 已由 MISSING_SECTION 覆盖
