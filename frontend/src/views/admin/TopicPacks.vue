@@ -1003,7 +1003,6 @@ function closeForm() {
   formError.value = ''
 }
 
-useEscape(() => formOpen.value, closeForm)
 const panelRef = ref<HTMLElement | null>(null)
 const maskRef = ref<HTMLElement | null>(null)
 useOverlay(computed(() => formOpen.value), panelRef)
@@ -1583,51 +1582,5 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
 .tp-modal {
   width: min(560px, 92vw);
   max-height: calc(100vh - 64px);
-}
-.tp-danger {
-  color: var(--mk-red);
-}
-.tp-validate-error {
-  margin: 0 0 var(--wf-space-3);
-  font-size: var(--mk-admin-fs-body, 13px);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-/* 轮询连续失败停表：明确告诉用户在等什么、后台还在跑，并给唯一明确恢复动作 */
-.tp-poll-stopped {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--wf-space-2) var(--wf-space-3);
-  margin-top: var(--wf-space-2);
-  padding: 9px 11px;
-  border: 1px solid color-mix(in srgb, var(--mk-red) 28%, transparent);
-  border-radius: var(--wf-radius-lg);
-  background: color-mix(in srgb, var(--mk-red) 5%, transparent);
-}
-.tp-poll-stopped p {
-  margin: 0;
-  font-size: var(--mk-admin-fs-body, 13px);
-  line-height: 1.5;
-}
-/* Token 明细跟在读数行下面，与第一格读数左对齐 */
-.tp-validate-tokens {
-  margin: var(--wf-space-2) 0 0;
-}
-/* 验课结果逐画像列表：一行读完，长标题截断不撑破卡片 */
-.tp-validate-list {
-  display: grid;
-  gap: 6px;
-  margin: var(--wf-space-3) 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--mk-admin-fs-aux, 12px);
-}
-.tp-validate-list li {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
 }
 </style>

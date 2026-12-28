@@ -220,4 +220,37 @@ const validationStats = computed<MkStatItem[]>(() => {
 .tp-val-kc {
   margin-left: 6px;
 }
+.tp-sec__meta {
+  font-size: var(--mk-admin-fs-aux, 12px);
+  color: var(--mk-muted);
+}
+.tp-danger {
+  color: var(--mk-red);
+}
+.tp-validate-error {
+  margin: 0 0 var(--wf-space-3);
+  font-size: var(--mk-admin-fs-body, 13px);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+/* 轮询连续失败停表：明确告诉用户在等什么、后台还在跑，并给唯一明确恢复动作 */
+.tp-poll-stopped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wf-space-2) var(--wf-space-3);
+  margin-top: var(--wf-space-2);
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--mk-red) 28%, transparent);
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--mk-red) 5%, transparent);
+}
+.tp-poll-stopped p {
+  margin: 0;
+  font-size: var(--mk-admin-fs-body, 13px);
+  line-height: 1.5;
+}
+.tp-validate-tokens {
+  margin: var(--wf-space-2) 0 0;
+}
 </style>
