@@ -237,17 +237,15 @@ export async function executeSimulatorSkill(runner: BlackboxRunnerHost, definiti
     return (await runWithContext({
       ...parentContext,
       promptRuntimeOverride
-    }, () => executeSkill(
-      definition,
-      input,
+    }, () => (
       affinityId
-        ? {
+        ? executeSkill(definition, input, {
             contextEnvelope: {
               schemaVersion: 'context-envelope/v1',
               session: { sessionId: affinityId, conversationId: affinityId },
             },
-          }
-        : undefined
+          })
+        : executeSkill(definition, input)
     ))) as SimulatorSkillOutput
   }
 

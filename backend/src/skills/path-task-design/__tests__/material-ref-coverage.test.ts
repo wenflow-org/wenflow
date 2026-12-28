@@ -214,12 +214,13 @@ describe('path-task-design 材料语义判定（生成流程里的模型判定 +
 
     expect(sys).toContain('【路径稳定上下文】');
     expect(sys).toContain('"cognitiveCore"');
-    expect(sys).toContain('"materials"');
+    // 2026-12-28 KV 优化：materials 按阶段切片变化，移出 system 稳定块避免击穿 M1→M2→M3→M4 前缀缓存。
+    expect(sys).not.toContain('"materials"');
     expect(sys).toContain('【本路径常驻适用规则】');
     expect(sys).toContain('materialRefs');
 
     expect(userJson.cognitiveCore).toBeUndefined();
-    expect(userJson.materials).toBeUndefined();
+    expect(userJson.materials).toBeDefined();
     expect(userJson.milestone).toBeDefined();
     expect(String(userJson.conditionalRules || '')).toContain('跨阶段去重');
   });
