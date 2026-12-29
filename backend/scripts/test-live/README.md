@@ -24,15 +24,15 @@ npm --prefix backend run test:live:plan
 
 # 真正调用上游（产生少量费用）
 npm --prefix backend run test:live
-npm --prefix backend run test:live -- --model=deepseek-v4.1-flash --max-tokens=32
+npm --prefix backend run test:live -- --model=deepseek-chat --max-tokens=32
 ```
 
-要求：`backend/.env` 里 `AI_API_URL` / `AI_API_KEY` 可用，且模型已在
-`backend/config/llm-providers.json` 注册。
+要求：凭据与运行时同源——`backend/.env` 的 `AI_API_URL` / `AI_API_KEY`，或管理台已保存的平台配置（DB 密文）；
+模型已在 `backend/config/llm-providers.json` 注册（平台默认模型可走 DB 配置）。
 
 ## 成本
 
-- 默认模型优先选注册表里最便宜的 chat 模型（当前是 `agnes-3.0-flash`）；
+- 默认模型优先选注册表里最便宜的 chat 模型（当前是 `deepseek-chat`）；
 - 每次请求声明的 `max_tokens ≤ 256`（默认 32），共 5 次；`--max-tokens` 同时作用于 4 个 gateway 用例与 composer 用例；
 - 推理模型的 gateway 用例实际发出的 `max_tokens` 会叠加 `reasoningReserveTokens`（受模型硬上限约束），报告逐条记录 `sentMaxTokens` / `sentThinking`（来自 `onWireRequest`）；
 - 整轮通常数百至数千 tokens（取决于模型的思考量），按当前价目远低于 $0.01。

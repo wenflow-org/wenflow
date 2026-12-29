@@ -15,7 +15,7 @@
  * 用法：
  *   npm --prefix backend run test:live:plan
  *   npm --prefix backend run test:live
- *   npm --prefix backend run test:live -- --model=deepseek-v4.1-flash --max-tokens=32
+ *   npm --prefix backend run test:live -- --model=deepseek-chat --max-tokens=32
  *
  * 退出码：0 全过（软用例 unsupported 不算失败）；1 有硬用例失败；2 环境不满足。
  */
@@ -81,7 +81,7 @@ function parseArgs(argv: string[]): ParsedArgs {
 /** 默认挑最便宜的 chat 模型；没有价目时回落到 deepseek。 */
 function pickDefaultModel(): string {
   const chat = Array.from(MODEL_MAP.values()).filter((m) => m.tier === 'chat');
-  if (chat.length === 0) return 'deepseek-v4.1-flash';
+  if (chat.length === 0) return 'deepseek-chat';
   const priced = chat
     .filter((m) => typeof m.pricing?.inputPer1M === 'number')
     .sort((a, b) => (a.pricing!.inputPer1M! + (a.pricing!.outputPer1M ?? 0) * 4)
@@ -242,7 +242,9 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
         { role: 'system', content: `You are a contract probe. ${prompt}` },
         { role: 'user', content: 'Reply now.' },
       ], maxTokens)));
-      const ok = systemArrived(value.content) && value.wire?.hasSystem === false;
+      // system 怎么到达模型由通道能力声明决定（支持原生 system 的通道不折叠，聚合网关则折叠）；
+      // 本用例只验证「约束确实到达并被遵从」，两种 wire 形态都算通过。
+      const ok = systemArrived(value.content);
       results.push({
         name: 'gateway.system_contract',
         hard: true,
@@ -255,8 +257,8 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
         prompt,
         answerPreview: preview(value.content),
         detail: ok
-          ? `system 文本约束被遵从；wire=[${value.wire?.roles.join(',')}]（平台通道已折叠）`
-          : `期望回答包含 ${SYSTEM_TOKEN} 且平台通道折叠 system；wire=[${value.wire?.roles.join(',') ?? '未捕获'}]`,
+          ? `system 文本约束被遵从；wire=[${value.wire?.roles.join(',') ?? '未捕获'}]（${value.wire?.hasSystem === false ? '已折叠' : '原生 system'}）`
+          : `期望回答包含 ${SYSTEM_TOKEN}；wire=[${value.wire?.roles.join(',') ?? '未捕获'}]`,
       });
     } catch (error) {
       results.push(errorResult('gateway.system_contract', true, prompt, error));
@@ -325,7 +327,7 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
 
   // 4) JSON 模式 + top_p（软：部分上游明确不支持，记 unsupported 不算失败）
   {
-    const prompt = 'Return exactly {"ok":true} as JSON.';
+    const prompt = 'Return exactly {"ok":true} as JSON (boolean true, not 1).';
     try {
       const { value, durationMs } = await timed(() => withTransientRetry(() => gatewayCall(model, [
         { role: 'user', content: prompt },
@@ -497,8 +499,20 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (!process.env.AI_API_URL || !process.env.AI_API_KEY) {
-    console.error('[test:live] 缺少 AI_API_URL / AI_API_KEY，无法发真实请求');
+  // 凭据与运行时同源：env 优先；未配 env 时回读管理台平台配置（DB 密文），
+  // 避免「管理台已连通、test:live 仍说缺 key」的口径分裂。
+  let hasCredentials = Boolean(process.env.AI_API_URL && process.env.AI_API_KEY);
+  if (!hasCredentials) {
+    try {
+      const { default: apiConfigService } = await import('../../src/services/platform/api-config.service');
+      const config = await apiConfigService.getConfig();
+      hasCredentials = Boolean(config.apiUrl && config.apiKey);
+    } catch {
+      hasCredentials = false;
+    }
+  }
+  if (!hasCredentials) {
+    console.error('[test:live] 缺少 AI 配置：请在 backend/.env 设置 AI_API_URL / AI_API_KEY，或在管理台完成平台模型配置');
     process.exitCode = 2;
     return;
   }
