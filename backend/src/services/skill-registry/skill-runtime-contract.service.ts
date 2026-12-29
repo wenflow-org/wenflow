@@ -110,8 +110,18 @@ export interface EffectiveSkillRuntimeConfig {
   llmRequest: {
     model: string | null;
     temperature: number | null;
+    topP: number | null;
     maxTokens: number | null;
+    responseFormat: 'none' | 'json_object';
     source: 'active-prompt' | 'route' | 'none';
+    /** 逐字段来源（与运行时 resolveLlmGenerationParams 同源，供管理端徽标展示） */
+    sources: {
+      model: string;
+      temperature: string;
+      topP: string;
+      maxTokens: string;
+      responseFormat: string;
+    };
     /** 历史遗留：ACTIVE prompt 上的 model 副本已废弃（运行时仅作最后兜底）。非 null = 建议清理 */
     deprecatedPromptModel?: string | null;
     activePrompt: {
@@ -680,22 +690,14 @@ export async function resolveEffectiveSkillRuntimeConfig(
   const parentAgent = getAgentOfSkill(canonicalId);
   const manifest = getAgentManifest(canonicalId);
 
-  const [override, activePrompt, reliability, resolvedRoute] = await Promise.all([
+  // 提示词选行复用运行时唯一入口（ACTIVE-only + version 基线 + A/B 分流都在 agentConfigService 内）。
+  // 旧实现直接查 ACTIVE/published + publishedAt，可能与真实 callPrompt 用的行不是同一条。
+  // 只动态导入一次（域耦合守卫按 import 出现次数计数）：同一模块同时提供 prompt 选行与参数解析。
+  const { loadRuntimeActivePrompt, resolveLlmGenerationParams } = await import('../agents/resolve-llm-call-params');
+
+  const [override, runtimePrompt, reliability, resolvedRoute] = await Promise.all([
     skillModelConfigService.get(short).catch(() => null),
-    systemPrisma.agent_prompts.findFirst({
-      where: {
-        agentId: { in: Array.from(new Set([canonicalId, short, `skill:${short}`])) },
-        status: { in: ['ACTIVE', 'published'] },
-      },
-      orderBy: [{ publishedAt: 'desc' }, { version: 'desc' }],
-      select: {
-        id: true,
-        version: true,
-        model: true,
-        temperature: true,
-        maxTokens: true,
-      },
-    }),
+    loadRuntimeActivePrompt({ skillId: short, agentId: parentAgent?.id }).catch(() => null),
     getPlatformReliabilitySettings(),
     getAPIGateway()
       .resolveRoute({
@@ -704,6 +706,7 @@ export async function resolveEffectiveSkillRuntimeConfig(
       })
       .catch(() => null),
   ]);
+  const activePrompt = runtimePrompt?.row ?? null;
 
   const hasSkillOverride = !!(override?.enabled);
   const routeSource: EffectiveSkillRuntimeConfig['route']['source'] = hasSkillOverride
@@ -730,17 +733,20 @@ export async function resolveEffectiveSkillRuntimeConfig(
     null;
 
   // 与运行时 resolveLlmGenerationParams 同源
-  const { resolveLlmGenerationParams } = await import('../agents/resolve-llm-call-params');
   const llmResolved = resolveLlmGenerationParams({
     promptConfig: activePrompt,
+    // skill 级 paramOverrides 经路由透传（与 callPrompt 路径一致；旧实现漏传导致覆盖不生效）
+    skillOverrides: resolvedRoute?.skillParamOverrides ?? null,
     routeFallback: {
       model: routeModel,
       temperature: routeTemperature,
       maxTokens: routeMaxTokens,
+      responseFormat: resolvedRoute?.responseFormat ?? null,
     },
   });
   const llmModel = llmResolved.model ?? null;
   const llmTemperature = llmResolved.temperature ?? null;
+  const llmTopP = llmResolved.topP ?? null;
   const llmMaxTokens = llmResolved.maxTokens ?? null;
   const mapSource = (
     s: string
@@ -778,8 +784,11 @@ export async function resolveEffectiveSkillRuntimeConfig(
     llmRequest: {
       model: llmModel,
       temperature: llmTemperature,
+      topP: llmTopP,
       maxTokens: llmMaxTokens,
+      responseFormat: llmResolved.responseFormat ?? 'none',
       source: llmSource,
+      sources: llmResolved.sources,
       deprecatedPromptModel: typeof activePrompt?.model === 'string' && activePrompt.model.trim()
         ? activePrompt.model.trim()
         : null,

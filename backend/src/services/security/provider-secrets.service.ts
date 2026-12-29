@@ -1,6 +1,7 @@
 import systemPrisma from '../../config/system-database';
 import { decryptSecret, encryptSecret } from '../../utils/secret-crypto';
 import { logger } from '../../utils/logger';
+import { configuredApiKeyOrEmpty } from '../../utils/api-key-placeholder';
 
 /**
  * 供应商级密钥（BYOK，2026-10-18）。
@@ -48,7 +49,10 @@ export async function resolveProviderApiKey(
   let fromDb: string | null = null;
   try {
     const row = await systemPrisma.provider_secrets.findUnique({ where: { providerId } });
-    if (row?.apiKey) fromDb = decryptSecret(row.apiKey, PROVIDER_SECRET_AAD) || null;
+    if (row?.apiKey) {
+      // 占位值按未配置处理并继续回落 env（与平台 key / 管理端展示同口径）
+      fromDb = configuredApiKeyOrEmpty(decryptSecret(row.apiKey, PROVIDER_SECRET_AAD)) || null;
+    }
   } catch (e) {
     if (!warnedStorageUnavailable) {
       warnedStorageUnavailable = true;
@@ -58,7 +62,7 @@ export async function resolveProviderApiKey(
     }
   }
 
-  const envKey = apiKeyEnv ? String(process.env[apiKeyEnv] || '').trim() : '';
+  const envKey = apiKeyEnv ? configuredApiKeyOrEmpty(process.env[apiKeyEnv]) : '';
   const resolved = fromDb
     ? { apiKey: fromDb, source: 'db' as const }
     : envKey
@@ -86,18 +90,6 @@ export async function setProviderSecret(providerId: string, apiKey: string, apiK
 export async function deleteProviderSecret(providerId: string): Promise<void> {
   await systemPrisma.provider_secrets.deleteMany({ where: { providerId } });
   invalidateProviderSecretCache(providerId);
-}
-
-/** 密钥来源一览（GET 视图用；只报来源，不回显任何密钥内容） */
-export async function providerSecretSources(): Promise<Record<string, 'db'>> {
-  try {
-    const rows = await systemPrisma.provider_secrets.findMany({ select: { providerId: true } });
-    return Object.fromEntries(rows.map((r) => [r.providerId, 'db' as const]));
-  } catch (error) {
-    // 读不到与「没有配置」在 GET 视图里必须可区分：失败留痕，回退空表但不静默
-    logger.error('[provider-secrets] 密钥来源读取失败，已回退空表', error);
-    return {};
-  }
 }
 
 /**

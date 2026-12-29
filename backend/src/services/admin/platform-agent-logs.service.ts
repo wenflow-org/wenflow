@@ -1,6 +1,6 @@
 import type { Prisma, agent_call_logs, llm_execution_attempts } from '@prisma/client';
 import telemetryPrisma from '../../config/telemetry-database';
-import { timeoutErrorSignals } from './failure-classification';
+import { isTimeoutSignal } from './failure-classification';
 
 /**
  * Agent 执行日志查询（GET /api/admin/agents/logs 与 /agents/logs/:id 的数据层）。
@@ -237,15 +237,11 @@ export async function fetchAgentLogPage(params: {
 }
 
 /**
- * buildTimeoutCondition（Prisma where）的端内镜像：errorCode 含 timeout 字样，
- * 或 error 文本含任一超时信号（SQLite LIKE 对 ASCII 不分大小写，此处 toLowerCase 对齐）。
+ * 与 buildTimeoutCondition / 路由状态标签共用 isTimeoutSignal（errorCode/error 文本超时信号）；
  * 注意与 isTimeoutLog 并不等价（后者优先看 errorCategory 列）——计数口径必须跟随筛选条件。
  */
 function matchesTimeoutCondition(log: { errorCode: string | null; errorCategory?: string | null; error: string | null }): boolean {
-  const errorCode = String(log.errorCode || '').toLowerCase();
-  if (errorCode.includes('timeout')) return true;
-  const errorText = String(log.error || '').toLowerCase();
-  return timeoutErrorSignals.some((signal) => errorText.includes(signal));
+  return isTimeoutSignal(log);
 }
 
 export async function fetchAgentLogWithAttempts(id: string): Promise<{ log: agent_call_logs; attempts: llm_execution_attempts[] } | null> {

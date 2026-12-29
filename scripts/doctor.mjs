@@ -97,7 +97,8 @@ async function main() {
     // AI 网关（缺失只降级 WARN：纯前端调试可以不配）
     const aiUrl = env.get('AI_API_URL') || '';
     const aiKey = env.get('AI_API_KEY') || '';
-    const aiPlaceholder = /^(your[-_].*|changeme|sk-xxx|\$\{.*\})$/i.test(aiKey);
+    // 口径与 backend/src/utils/api-key-placeholder.ts 对齐（文档占位 + 模板前缀）
+    const aiPlaceholder = /^(replace-with-.*|sk-your-.*|your[-_].*|changeme|sk-xxx|\$\{.*\})$/i.test(aiKey);
     if (!aiUrl || !aiKey || aiPlaceholder) {
       warn('AI 网关尚未配置', `AI_API_URL=${aiUrl || '(空)'}，AI_API_KEY=${aiKey ? '(已填)' : '(空)'}`,
         '无 Key 启动不受影响；如未在管理后台配置，请登录后打开 /admin 系统设置完成配置');

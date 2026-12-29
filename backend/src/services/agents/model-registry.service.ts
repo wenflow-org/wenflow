@@ -15,7 +15,7 @@ import {
   resolvesToRegisteredModel
 } from '../../config/models.config';
 import { selectModelForAlias } from '../../gateway/api-gateway/model-alias';
-import { providerSecretSources } from '../security/provider-secrets.service';
+import { resolveProviderApiKey } from '../security/provider-secrets.service';
 import { getInfraModelStatus } from '../embedding/infra-config.service';
 import { parsePlatformAliasOverrides } from '../../config/platform-alias-overrides';
 
@@ -109,15 +109,15 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
 
   const dbLists = parsePlatformAliasOverrides(platform);
 
-  // 密钥来源：BYOK 表单填的密钥落 system.db 密文（provider_secrets），apiKeyEnv 环境变量只是兜底。
-  // 只看 env 会与「模型与接入」面板打架（面板说已配置、总览说未配置），所以两处取「或」。
-  const dbSecretProviders = await providerSecretSources();
-  const keyConfiguredOf = (apiKeyEnv?: string | null, providerId?: string): boolean | null => {
+  // 密钥判定复用运行时解析（BYOK 密文 → apiKeyEnv，占位值按未配置），不再只看行是否存在；
+  // 否则会出现「总览已配置、运行时因空/占位/解密失败报未配置」的口径分裂。
+  const keyConfiguredOf = async (apiKeyEnv?: string | null, providerId?: string): Promise<boolean | null> => {
     if (!apiKeyEnv) return null;
-    return Boolean(providerId && dbSecretProviders[providerId]) || Boolean((process.env[apiKeyEnv] || '').trim());
+    if (!providerId) return false;
+    return (await resolveProviderApiKey(providerId, apiKeyEnv)) !== null;
   };
 
-  const providers = getProviderCatalog().map((p) => ({
+  const providers = await Promise.all(getProviderCatalog().map(async (p) => ({
     id: p.id,
     name: p.name,
     ...(p.description ? { description: p.description } : {}),
@@ -126,9 +126,9 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
     endpointSource: p.endpointSource,
     baseUrl: p.baseUrl ?? null,
     apiKeyEnv: p.apiKeyEnv ?? null,
-    keyConfigured: keyConfiguredOf(p.apiKeyEnv, p.id),
+    keyConfigured: await keyConfiguredOf(p.apiKeyEnv, p.id),
     modelIds: p.models.map((m) => m.id)
-  }));
+  })));
   const registryStatus = getLlmRegistryStatus();
 
   const warnings: string[] = [];
@@ -217,7 +217,7 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
     }
   }
 
-  const models = AVAILABLE_MODELS.map((model) => ({
+  const models = await Promise.all(AVAILABLE_MODELS.map(async (model) => ({
     id: model.id,
     label: model.label,
     tier: model.tier,
@@ -226,7 +226,7 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
     ...(model.providerName ? { providerName: model.providerName } : {}),
     hasOwnEndpoint: Boolean(model.providerEndpoint),
     keyConfigured: model.providerEndpoint
-      ? keyConfiguredOf(model.providerEndpoint.apiKeyEnv, model.providerId)
+      ? await keyConfiguredOf(model.providerEndpoint.apiKeyEnv, model.providerId)
       : null,
     capabilities: {
       supportsThinking: model.supportsThinking === true,
@@ -240,7 +240,7 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
     },
     pricingConfigured: Boolean(model.pricing && Object.values(model.pricing).some((value) => typeof value === 'number')),
     description: model.description
-  }));
+  })));
 
   // agent_model_configs 遗留提示已于 2026-12-08 删除：该表已摘出解析链（2026-10-08），
   // 现网恒 0 行，唯一"用途"是让这条告警和迁移脚本维护它自己。

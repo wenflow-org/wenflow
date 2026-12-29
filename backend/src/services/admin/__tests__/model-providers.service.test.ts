@@ -67,7 +67,7 @@ import {
   updateProvider
 } from '../model-providers.service';
 import * as modelsConfig from '../../../config/models.config';
-import { invalidateProviderSecretCache, resolveProviderApiKey } from '../../security/provider-secrets.service';
+import { invalidateProviderSecretCache, resolveProviderApiKey, setProviderSecret } from '../../security/provider-secrets.service';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-providers-test-'));
 const tempConfig = path.join(tmpDir, 'llm-providers.json');
@@ -573,6 +573,16 @@ describe('运行时密钥解析（DB 密文 → 环境变量回落）', () => {
     await expect(resolveProviderApiKey('custom', 'CUSTOM_KEY')).resolves.toEqual({ apiKey: 'env-key-abcdefgh', source: 'env' });
     delete process.env.CUSTOM_KEY;
     // 进程内 60s 缓存：环境变量在真实部署里靠重启改，测试里显式失效
+    invalidateProviderSecretCache();
+    await expect(resolveProviderApiKey('custom', 'CUSTOM_KEY')).resolves.toBeNull();
+  });
+
+  it('占位值按未配置处理：DB 占位回落 env；env 占位返回 null', async () => {
+    process.env.CUSTOM_KEY = 'env-key-abcdefgh';
+    await setProviderSecret('custom', 'sk-your-api-key', 'CUSTOM_KEY');
+    await expect(resolveProviderApiKey('custom', 'CUSTOM_KEY')).resolves.toEqual({ apiKey: 'env-key-abcdefgh', source: 'env' });
+
+    process.env.CUSTOM_KEY = 'sk-your-api-key';
     invalidateProviderSecretCache();
     await expect(resolveProviderApiKey('custom', 'CUSTOM_KEY')).resolves.toBeNull();
   });

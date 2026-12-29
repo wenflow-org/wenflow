@@ -361,6 +361,7 @@ router.get('/:skillId', async (req, res, next) => {
               temperature: llm.temperature ?? null,
               topP: llm.topP ?? null,
               maxTokens: llm.maxTokens ?? null,
+              responseFormat: llm.responseFormat ?? 'none',
               sources: llm.sources,
               owner: '合并链：runtime-override > skill-override > ACTIVE Prompt > code > route',
             }
@@ -476,6 +477,7 @@ router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (r
               temperature: llm.temperature ?? null,
               topP: llm.topP ?? null,
               maxTokens: llm.maxTokens ?? null,
+              responseFormat: llm.responseFormat ?? 'none',
               sources: llm.sources,
               owner: '合并链：runtime-override > skill-override > ACTIVE Prompt > code > route',
             }

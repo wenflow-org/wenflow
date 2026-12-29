@@ -259,6 +259,36 @@ describe('APIRouter Agent/Skill 路由叠加', () => {
     }
   })
 
+  it('平台占位 key 视同未配置：DB 占位回落 env 真实 key，env 占位返回空串', async () => {
+    const originalUrl = process.env.AI_API_URL
+    const originalKey = process.env.AI_API_KEY
+    const endpoint = 'https://platform.example/v1'
+    process.env.AI_API_URL = endpoint
+    process.env.AI_API_KEY = 'environment-key'
+    platformConfigFindFirst.mockResolvedValue({
+      apiUrl: endpoint,
+      apiKey: 'sk-your-api-key',
+      defaultModel: 'platform-model',
+      defaultReasoningModel: 'platform-reasoning',
+      defaultTemperature: 0.7,
+      defaultMaxTokens: 2000,
+      reasoningEndpoint: null
+    })
+    try {
+      const fallback = await new APIRouter().resolve({})
+      expect(fallback.apiKey).toBe('environment-key')
+
+      process.env.AI_API_KEY = 'sk-your-api-key'
+      const placeholder = await new APIRouter().resolve({})
+      expect(placeholder.apiKey).toBe('')
+    } finally {
+      if (originalUrl === undefined) delete process.env.AI_API_URL
+      else process.env.AI_API_URL = originalUrl
+      if (originalKey === undefined) delete process.env.AI_API_KEY
+      else process.env.AI_API_KEY = originalKey
+    }
+  })
+
   it('平台未配置 defaultMaxTokens 时兜底 64000，不再退回 2000（回归 2026-12-09）', async () => {
     // 2000 是历史遗留兜底：网关把 finish_reason=length 改判 TRUNCATED_OUTPUT 失败后，
     // 兜底预算过小会把「本来写得完的回复」变成整轮失败（实测 2000/2047/2048 三档都踩到）。

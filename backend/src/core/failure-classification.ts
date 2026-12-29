@@ -36,6 +36,17 @@ export const isTimeoutLog = (log: { errorCode?: string | null; errorCategory?: s
 };
 
 /**
+ * 日志行级超时信号：errorCode 或 error 文本含任一超时信号。
+ * `/agents/logs` 的 where 筛选（buildTimeoutCondition）、列表状态标签、计数拆分共用此谓词，
+ * 避免「筛选能查到但状态标签不是超时」或列表与计数对不上的口径分裂。
+ */
+export function isTimeoutSignal(log: { errorCode?: string | null; error?: string | null }): boolean {
+  const errorCode = String(log.errorCode || '').toLowerCase();
+  const errorText = String(log.error || '').toLowerCase();
+  return timeoutErrorSignals.some(signal => errorCode.includes(signal) || errorText.includes(signal));
+}
+
+/**
  * 失败归因分类（调用级，agent_call_logs）：
  * - 现代 gateway 行带 errorCategory 列 → 直接采用；
  * - 老平台/skill 行 errorCategory 为空 → 由 errorCode/error 文本启发式归并
@@ -131,6 +142,7 @@ const CALLER_ABORT_CONDITION = {
 const TIMEOUT_CONDITION = {
   OR: [
     { errorCode: { contains: 'TIMEOUT' } },
+    ...timeoutErrorSignals.filter(signal => signal !== 'timeout').map(signal => ({ errorCode: { contains: signal } })),
     ...timeoutErrorSignals.map(signal => ({ error: { contains: signal } })),
   ],
 };

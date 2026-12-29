@@ -7,7 +7,7 @@ import {
 import { logger } from '../../utils/logger';
 import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import {
-  timeoutErrorSignals,
+  isTimeoutSignal,
   buildErrorCategoryWhere,
   buildTimeoutCondition,
   classifyFailureCategory
@@ -291,14 +291,7 @@ router.get('/agents/logs', async (req: Request, res: Response, next: NextFunctio
 
     const buildStatusLabel = (log: { success: boolean; errorCode: string | null; error: string | null }) => {
       if (log.success) return 'success';
-
-      const errorCode = String(log.errorCode || '').toLowerCase();
-      const errorMessage = String(log.error || '').toLowerCase();
-      const isTimeout = timeoutErrorSignals.some(signal =>
-        errorCode.includes(signal) || errorMessage.includes(signal)
-      );
-
-      return isTimeout ? 'timeout' : 'error';
+      return isTimeoutSignal(log) ? 'timeout' : 'error';
     };
 
     const extractSessionIdFromMetadata = (metadata: string | null) => {

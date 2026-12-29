@@ -298,6 +298,34 @@ function toPromptAgentIds(skillId?: string | null, agentId?: string | null): str
   return Array.from(new Set(ids.filter(Boolean)));
 }
 
+export interface LoadedActivePrompt {
+  id: string;
+  version: number;
+  variant?: string | null;
+  model?: string | null;
+  temperature?: number | null;
+  topP?: number | null;
+  maxTokens?: number | null;
+  [key: string]: unknown;
+}
+
+/**
+ * 运行时 ACTIVE prompt 选行唯一入口（按 skill:short → short → agentId 顺序）。
+ * 供 `resolveLlmCallParams` 与「生效配置」预览共用，确保两边看到的是同一条 prompt
+ * （ACTIVE-only、version 取基线、A/B 分流规则均由 agentConfigService 统一决定）。
+ */
+export async function loadRuntimeActivePrompt(input: {
+  skillId?: string | null;
+  agentId?: string | null;
+}): Promise<{ row: LoadedActivePrompt | null; promptAgentId: string | null }> {
+  const { agentConfigService } = await import('./agent-config.service');
+  for (const id of toPromptAgentIds(input.skillId, input.agentId)) {
+    const row = await agentConfigService.getActivePrompt(id);
+    if (row) return { row: row as unknown as LoadedActivePrompt, promptAgentId: id };
+  }
+  return { row: null, promptAgentId: null };
+}
+
 /**
  * 异步入口：可自动加载 ACTIVE prompt 与 route fallback。
  * 运行时 callPrompt / aiService / 直接 gateway 调用应优先使用本函数或纯函数 + 已有 prompt。
@@ -312,14 +340,10 @@ export async function resolveLlmCallParams(
   let promptAgentId: string | null = null;
 
   if (promptConfig === undefined) {
-    const { agentConfigService } = await import('./agent-config.service');
-    for (const id of toPromptAgentIds(input.skillId, input.agentId)) {
-      const row = await agentConfigService.getActivePrompt(id);
-      if (row) {
-        promptConfig = row;
-        promptAgentId = id;
-        break;
-      }
+    const loaded = await loadRuntimeActivePrompt({ skillId: input.skillId, agentId: input.agentId });
+    if (loaded.row) {
+      promptConfig = loaded.row;
+      promptAgentId = loaded.promptAgentId;
     }
   }
 

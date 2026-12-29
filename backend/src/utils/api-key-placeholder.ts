@@ -38,3 +38,13 @@ export function isPlaceholderApiKey(value: unknown): boolean {
 export function isConfiguredApiKey(value: unknown): boolean {
   return !isPlaceholderApiKey(value);
 }
+
+/**
+ * 运行时取用 key 的唯一归一：占位值/空值 → 空串（视为未配置），真实值去首尾空白。
+ * 调用方据此再走「DB → env」回落，避免某层填了占位值反而遮住下一层真实 key。
+ * 绝不用于日志输出。
+ */
+export function configuredApiKeyOrEmpty(value: unknown): string {
+  if (isPlaceholderApiKey(value)) return '';
+  return String(value).trim();
+}

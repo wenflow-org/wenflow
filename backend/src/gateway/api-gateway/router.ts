@@ -11,6 +11,7 @@ import { parsePlatformAliasOverrides } from '../../config/platform-alias-overrid
 import { resolveProviderApiKey } from '../../services/security/provider-secrets.service';
 import { getSkillReliabilityProfile } from '../../config/skill-reliability-profiles';
 import { shouldPreferUserModel } from '../../config/routing-policy';
+import { configuredApiKeyOrEmpty } from '../../utils/api-key-placeholder';
 
 const PLATFORM_KEY_CONTEXT = 'system.platform_api_configs.apiKey';
 const SKILL_KEY_CONTEXT = 'system.skill_model_configs.apiKey';
@@ -484,7 +485,8 @@ export class APIRouter {
     } | null,
     targetEndpoint?: string | null
   ): string {
-    const configuredApiKey = decryptSecret(config?.apiKey, PLATFORM_KEY_CONTEXT) || '';
+    // 占位值按未配置处理：DB 占位不能遮住 env 真实 key，env 占位也不能被当作已配置去发请求
+    const configuredApiKey = configuredApiKeyOrEmpty(decryptSecret(config?.apiKey, PLATFORM_KEY_CONTEXT));
     const configuredEndpoint = (config?.apiUrl || '').trim();
     const target = (targetEndpoint || configuredEndpoint || this.resolveBaseEndpoint()).trim();
     const configuredTargets = [
@@ -497,7 +499,7 @@ export class APIRouter {
       && configuredTargets.some(endpoint => endpointsMatch(endpoint, target))) {
       return configuredApiKey;
     }
-    return endpointsMatch(target, this.resolveBaseEndpoint()) ? process.env.AI_API_KEY || '' : '';
+    return endpointsMatch(target, this.resolveBaseEndpoint()) ? configuredApiKeyOrEmpty(process.env.AI_API_KEY) : '';
   }
 
   private normalizeThinkingMode(value?: string | null): 'default' | 'enabled' | 'disabled' {
@@ -578,7 +580,7 @@ export class APIRouter {
     return {
       providerId: 'env-default',
       endpoint: this.resolveBaseEndpoint(),
-      apiKey: process.env.AI_API_KEY || '',
+      apiKey: configuredApiKeyOrEmpty(process.env.AI_API_KEY),
       model: fallbackModel,
       vision: supportsVision(fallbackModel),
       thinkingMode: 'default',

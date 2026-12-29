@@ -52,6 +52,10 @@ jest.mock('../skill-registry/skill-model-config.service', () => ({
   default: { get: (...args: unknown[]) => mockSkillConfigGet(...args) },
 }))
 
+jest.mock('../agents/agent-config.service', () => ({
+  agentConfigService: { getActivePrompt: (...args: unknown[]) => mockPromptFindFirst(...args) },
+}))
+
 jest.mock('../agents/agent-manifest.service', () => ({
   getCanonicalAgentId: (id: string) =>
     String(id || '').startsWith('skill:') ? id : `skill:${String(id || '').replace(/^skill:/, '')}`,
@@ -369,6 +373,41 @@ describe('skill-runtime-contract.service', () => {
     )
     expect(effective.reliability.maxLogicalRetries).toBe(1)
     expect(effective.reliability.logicalRetrySource).toBe('skill-override')
+  })
+
+  it('skill 级 paramOverrides / responseFormat 与运行时同源；prompt 按运行时顺序选行', async () => {
+    mockSkillConfigGet.mockResolvedValue({
+      enabled: true, model: 'skill-override-model', maxLogicalRetries: 1, requestTimeoutMs: 60000,
+      thinkingMode: 'default', reasoningEffort: 'default',
+    })
+    mockResolveRoute.mockResolvedValue({
+      model: 'route-model', temperature: 0.2, maxTokens: 2000, timeoutMs: 60000,
+      thinkingMode: 'default', reasoningEffort: 'default', responseFormat: 'none',
+      skillParamOverrides: { temperature: 0.33, topP: 0.95, maxTokens: 1500, maxAttempts: 3, responseFormat: 'json_object' },
+    })
+    // skill: 前缀行缺失时，按运行时顺序回落到裸 skill id 行
+    mockPromptFindFirst.mockImplementation(async (id: string) => (
+      id === 'skill:goal-conversation'
+        ? null
+        : { id: 'ap_2', version: 4, model: null, temperature: 0.7, maxTokens: 8000 }
+    ))
+
+    const effective = await resolveEffectiveSkillRuntimeConfig('goal-conversation')
+
+    expect(mockPromptFindFirst.mock.calls.map((c) => c[0])).toEqual(['skill:goal-conversation', 'goal-conversation'])
+    expect(effective.llmRequest).toMatchObject({
+      model: 'route-model',
+      temperature: 0.33,
+      topP: 0.95,
+      maxTokens: 1500,
+      responseFormat: 'json_object',
+      sources: {
+        temperature: 'skill-override',
+        topP: 'skill-override',
+        maxTokens: 'skill-override',
+        responseFormat: 'skill-override',
+      },
+    })
   })
 
   /* #177 / R18：展示用成功率口径剔除上游/基础设施失败与调用方取消（与 executor / 总览同口径）。 */

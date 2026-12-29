@@ -153,4 +153,18 @@ describe('model-registry.service（只读总览）', () => {
     expect(overview.deprecatedPromptModelCount).toBe(30)
     expect(overview.warnings.some((w) => w.includes('30 条 ACTIVE prompt'))).toBe(true)
   })
+
+  it('供应商 keyConfigured 与运行时同口径：占位 env 视为未配置', async () => {
+    const previous = process.env.OPENAI_API_KEY
+    process.env.OPENAI_API_KEY = 'sk-your-api-key'
+    try {
+      const overview = await getModelRegistryOverview()
+      const provider = overview.providers.find((p) => p.id === 'custom-provider-example')!
+      expect(provider.apiKeyEnv).toBe('OPENAI_API_KEY')
+      expect(provider.keyConfigured).toBe(false)
+    } finally {
+      if (previous === undefined) delete process.env.OPENAI_API_KEY
+      else process.env.OPENAI_API_KEY = previous
+    }
+  })
 })
