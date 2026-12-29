@@ -374,33 +374,6 @@ skills:
           via: prisma
       sandbox: [simulation]
 
-  - skillId: simulation-path-evaluate
-    kind: mainline
-    stage: simulation
-    parentAgent: simulation-agent
-    handlerRef: backend/src/skills/simulation-path-evaluate/index.ts
-    coreFile: prompts/core/simulation-path-evaluate.yaml
-    aliases: [virtual-learner-path-evaluator]
-    displayName: 虚拟学习者路径评估 Skill
-    description: 模拟虚拟学习者对 Path 的反馈与评估
-    coordinator:
-      agentId: simulation-agent
-      steps:
-        - { step: 4, role: legacy-assisted-path-review, condition: legacy assisted mode only }
-    dataSource:
-      db:
-        - table: virtual_sessions
-          keys: [stageResults]
-          via: prisma
-        - table: virtual_learner_profiles
-          via: prisma
-        - table: learning_paths
-          via: prisma
-        - table: milestones
-          via: prisma
-      sandbox: [simulation]
-    notes: 仅 legacy assisted 调试使用，正式黑盒链路不走
-
   - skillId: simulation-learn-turn
     kind: mainline
     stage: simulation

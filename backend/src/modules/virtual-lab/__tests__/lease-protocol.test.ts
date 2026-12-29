@@ -52,7 +52,7 @@ describe('isLeaseDatabaseBusyError', () => {
 
 describe('#106 单源化守卫（源码）', () => {
   const blackbox = readFileSync('src/modules/virtual-lab/blackbox-runner.ts', 'utf8');
-  const constants = readFileSync('src/modules/virtual-lab/coordinators/simulation.constants.ts', 'utf8');
+  const sessionLease = readFileSync('src/modules/virtual-lab/services/session-lease.service.ts', 'utf8');
 
   it('黑盒 runner 不再复制租约常量与 DB_BUSY 判定', () => {
     expect(blackbox).not.toContain('const COMMAND_LEASE_MS = 10 * 60 * 1000');
@@ -62,9 +62,11 @@ describe('#106 单源化守卫（源码）', () => {
     expect(blackbox).toContain("from '../../core/lease-protocol'");
   });
 
-  it('assisted 常量改为 re-export（不再写字面量）', () => {
-    expect(constants).not.toContain('ASSISTED_SESSION_LEASE_MS = 10 * 60 * 1000');
-    expect(constants).toContain('VIRTUAL_SESSION_LEASE_TTL_MS as ASSISTED_SESSION_LEASE_MS');
+  it('共享会话租约服务消费 core/lease-protocol 单源常量', () => {
+    expect(sessionLease).toContain("from '../../../core/lease-protocol'");
+    expect(sessionLease).toContain('VIRTUAL_SESSION_LEASE_TTL_MS');
+    expect(sessionLease).toContain('VIRTUAL_SESSION_LEASE_RENEW_MS');
+    expect(sessionLease).not.toMatch(/LEASE_TTL_MS\s*=\s*[\d_]/);
   });
 });
 

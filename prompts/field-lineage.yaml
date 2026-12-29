@@ -50,9 +50,8 @@ entries:
   - { skillId: path-planning, field: '*', consumers: ['backend: learning.service persistGeneratedPath（learning_paths/milestones 表）', 'frontend: LearningPaths.vue / LearningPathDetail.vue（间接）'] }
   - { skillId: path-task-design, field: subtasks, consumers: ['backend: learning.service（subtasks.create / replan 重建）', 'frontend: LearningPathDetail.vue（间接）'] }
   # virtual-learner 家族（现名 simulation-*）
-  - { skillId: simulation-goal-dialogue, field: '*', consumers: ['backend: simulation.coordinator（stageResults.goal）'] }
-  - { skillId: simulation-learn-turn, field: '*', consumers: ['backend: simulation.coordinator / quick-learn.service（transcript/report）'] }
-  - { skillId: simulation-path-evaluate, field: '*', consumers: ['backend: simulation.coordinator（stageResults.path_review）'] }
+  - { skillId: simulation-goal-dialogue, field: '*', consumers: ['backend: blackbox-runner（stageResults.blackbox）'] }
+  - { skillId: simulation-learn-turn, field: '*', consumers: ['backend: blackbox-runner（stageResults.blackbox）'] }
   - { skillId: simulation-persona-designer, field: personaSeed, consumers: ['backend: admin virtual-learners 路由（persona 持久化）'] }
   - { skillId: simulation-scenario-designer, field: '*', consumers: ['backend: admin virtual-learners 路由'] }
   - { skillId: simulation-referee, field: '*', consumers: ['backend: blackbox-runner（refereeReports）', 'frontend: SessionCockpit.vue / MockSessionCockpit.vue'] }

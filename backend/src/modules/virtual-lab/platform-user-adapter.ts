@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import { getSimulatedAsOf } from '../../core/clock'
 import type {
   LearnerAction,
   LearnerObservation,
@@ -194,10 +195,12 @@ export class PlatformUserAdapter {
 
   private async headers() {
     const credential = await this.options.credentialProvider()
+    const simAsOf = getSimulatedAsOf()
     return {
       'Content-Type': 'application/json; charset=utf-8',
       'X-Source-Entry': 'simulation',
       'X-Caller-Agent': 'virtual-learner-lab',
+      ...(simAsOf ? { 'X-Simulation-Clock-AsOf': simAsOf.toISOString() } : {}),
       ...(credential.kind === 'projection'
         ? { 'X-Projection-Token': credential.token }
         : { Authorization: `Bearer ${credential.token}` })
@@ -219,11 +222,18 @@ export class PlatformUserAdapter {
     return Number(revisionValue)
   }
 
-  async startGoal(text: string): Promise<PlatformInteractionResult> {
+  async startGoal(text: string, options?: { topicPackId?: string }): Promise<PlatformInteractionResult> {
+    const topicPackId = typeof options?.topicPackId === 'string' && options.topicPackId.trim()
+      ? options.topicPackId.trim()
+      : undefined
     const response = await this.transport.request<unknown>({
       method: 'POST',
       url: '/goal-conversation/start',
-      data: { input: { text }, contextMode: 'recent' },
+      data: {
+        input: { text },
+        contextMode: 'recent',
+        ...(topicPackId ? { topicPackId } : {}),
+      },
       headers: await this.headers()
     })
     return this.goalResult(unwrap<GoalConversationEnvelope | null | undefined>(response), text, traceIdFrom(response.headers))

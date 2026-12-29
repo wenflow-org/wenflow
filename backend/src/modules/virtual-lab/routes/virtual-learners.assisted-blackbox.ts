@@ -20,8 +20,10 @@ import { AppError, BadRequestError, ConflictError, NotFoundError } from '../../.
 import {
   blackboxActionBodySchema,
   blackboxCommandBodySchema,
+  clearSessionStageResultsKey,
   getBlackboxCommandId,
   getExpectedBlackboxTraceCount,
+  mergeSessionStageResults,
   parseBlackboxAction,
   terminateSession,
 } from './virtual-learners.assisted-shared';
@@ -61,6 +63,12 @@ const autopilotStartBodySchema = z.object({
 const reclaimStaleBodySchema = z.object({
   dryRun: z.boolean().optional(),
   profileIds: z.array(z.unknown()).optional(),
+}).passthrough().prefault({});
+
+/** POST /sessions/:sessionId/hold 请求体：reason 截断 200 字、until 非法时间静默忽略均由 handler 处理。 */
+const holdBodySchema = z.object({
+  reason: z.string().optional(),
+  until: z.string().optional(),
 }).passthrough().prefault({});
 
 /** POST /sessions/terminate：sessionIds/profileIds 至少一个由 handler 校验，dryRun 缺省 true。 */
@@ -325,6 +333,57 @@ router.post('/sessions/terminate', validateBody(terminateSessionsBodySchema), as
   } catch (error) {
     logger.error('批量终止虚拟会话失败:', error);
     next(new AppError(asErrorLike(error).message || '批量终止虚拟会话失败', { status: 500, expose: true }));
+  }
+});
+
+/**
+ * 声明 hold（外部驱动/运维的「故意停留」申报）
+ * 阶段无关的回收豁免申报——僵尸回收器跳过带 hold 的会话，防「故意停留」被误判真死。
+ * POST /api/admin/virtual-learners/sessions/:sessionId/hold
+ */
+router.post('/sessions/:sessionId/hold', validateBody(holdBodySchema), async (req: Request, res, next) => {
+  try {
+    const { sessionId } = req.params;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 200) : 'external-driver-hold';
+    const until = typeof req.body?.until === 'string' && !Number.isNaN(new Date(req.body.until).getTime())
+      ? new Date(req.body.until).toISOString()
+      : undefined;
+    const session = await findSessionById(sessionId);
+    if (!session) {
+      return next(new NotFoundError('会话不存在'));
+    }
+    if (session.status !== 'running' && session.status !== 'created') {
+      return next(new ConflictError(`会话状态为 ${session.status}，仅运行中/创建中可 hold`));
+    }
+    const hold = { by: 'admin', reason, ...(until ? { until } : {}), at: new Date().toISOString() };
+    await mergeSessionStageResults(sessionId, { hold });
+
+    logger.info('[admin] 会话已声明 hold', { sessionId, reason, until: until || null });
+    res.json({ success: true, data: { sessionId, status: session.status, hold } });
+  } catch (error) {
+    logger.error('声明 hold 失败:', error);
+    sendVirtualSessionError(res, error, '声明 hold 失败');
+  }
+});
+
+/**
+ * 解除 hold
+ * POST /api/admin/virtual-learners/sessions/:sessionId/unhold
+ */
+router.post('/sessions/:sessionId/unhold', async (req: Request, res, next) => {
+  try {
+    const { sessionId } = req.params;
+    const session = await findSessionById(sessionId);
+    if (!session) {
+      return next(new NotFoundError('会话不存在'));
+    }
+    await clearSessionStageResultsKey(sessionId, 'hold');
+
+    logger.info('[admin] 会话已解除 hold', { sessionId });
+    res.json({ success: true, data: { sessionId, hold: null } });
+  } catch (error) {
+    logger.error('解除 hold 失败:', error);
+    sendVirtualSessionError(res, error, '解除 hold 失败');
   }
 });
 }

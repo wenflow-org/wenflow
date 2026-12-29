@@ -541,7 +541,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
   });
 
   it.each(['timeout', 'finalization_failed', 'discarded', 'superseded'])(
-    '异常终态 %s 也按终态处理：当前阶段读数挂「中断」，自动运行按钮禁用（D8 扩展）',
+    '异常终态 %s 也按终态处理：当前阶段读数挂「中断」（D8 扩展）',
     async (status) => {
       const payload = virtualLearningPayload();
       payload.data.status = status;
@@ -555,9 +555,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
       const steps = w.findAll('.cp-steptab');
       expect(steps[1].classes()).toContain('cp-steptab--active');
       expect(steps[1].find('.cp-steptab__num').text()).toContain('中断');
-      const ap = w.findAll('button').find((b) => b.text() === '自动运行');
-      expect(ap, '终态会话不再提供可点的自动运行').toBeTruthy();
-      expect(ap!.attributes('disabled')).toBeDefined();
+      expect(w.find('.cp-console').text()).toContain('历史辅助模式会话 · 仅支持只读回看');
       w.unmount();
     }
   );
@@ -591,40 +589,12 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('自动运行启动前二次确认：说清终点/回合上限/预算，取消则不调用后端（D9）', async () => {
+  it('单轨 blackbox-api：历史辅助模式会话仅显示只读回看提示，不再展示手动操作按钮', async () => {
     stableVirtualApi.getVirtualSession.mockResolvedValue(virtualLearningPayload());
     const w = await mountCockpit('session', 'vs_1');
-    const btn = w.findAll('.cp-console__actions button').find((b) => b.text() === '自动运行')!;
-    expect(btn).toBeTruthy();
-    await btn.trigger('click');
-    await settle();
-    expect(confirmState.open).toBe(true);
-    expect(confirmState.title).toBe('启动自动运行');
-    expect(confirmState.message).toContain('路径全部完成');
-    expect(confirmState.message).toContain('成本护栏');
-    expect(stableVirtualApi.autopilotStart).not.toHaveBeenCalled();
-    settleConfirm(false);
-    await settle();
-    expect(stableVirtualApi.autopilotStart).not.toHaveBeenCalled();
-    await btn.trigger('click');
-    await settle();
-    settleConfirm(true);
-    await settle();
-    expect(stableVirtualApi.autopilotStart).toHaveBeenCalledWith('vs_1', { maxTurns: expect.any(Number) });
-    w.unmount();
-  });
-
-  it('「每课回合上限」只声明本屏临时值与越界处理（不再解释机制、不再指路画像）', async () => {
-    stableVirtualApi.getVirtualSession.mockResolvedValue(virtualLearningPayload());
-    const w = await mountCockpit('session', 'vs_1');
-    await w.findAll('.cp-steptab')[2].trigger('click'); // Learn 页签（回合上限只在这一页出现）
-    await settle();
-    const cap = w.find('.cp-turn-cap');
-    expect(cap.exists()).toBe(true);
-    expect(cap.attributes('title')).not.toContain('保存');
-    expect(cap.attributes('title')).toContain('本屏临时值');
-    expect(cap.attributes('title')).not.toContain('运行预算');
-    expect(w.find('.cp-turn-cap-label').attributes('title')).toContain('只作用于接下来这一次推进');
+    expect(w.find('.cp-console').text()).toContain('历史辅助模式会话 · 仅支持只读回看');
+    expect(w.find('.cp-turn-cap').exists()).toBe(false);
+    expect(w.findAll('.cp-console__actions button').some((b) => b.text() === '自动运行')).toBe(false);
     w.unmount();
   });
 
@@ -657,9 +627,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('辅助模式暂停：徽章与运行状态卡同读「已暂停」，主操作改「继续运行」', async () => {
-    // 2026-12-10 启停走查：会话 status 仍是 running、autopilot.status=stopped 时，
-    // 修前 hero 写「进行中」、卡 meta 也写「进行中」，与右栏「已停止自动运行」互相打架。
+  it('辅助模式暂停：历史会话徽章与运行状态卡同读「已暂停」，操作栏只读回看', async () => {
     const payload = virtualLearningPayload();
     payload.data.status = 'running';
     payload.data.runtime.status = 'running';
@@ -669,22 +637,18 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(w.find('.mk-hero__pills .mk-badge').text()).toBe('已暂停');
     const cardMeta = w.findAll('.mk-card__meta').map((n) => n.text());
     expect(cardMeta).toContain('已暂停');
-    const actionTexts = w.findAll('.cp-console__actions button').map((b) => b.text());
-    expect(actionTexts).toContain('继续运行');
-    expect(actionTexts).not.toContain('自动运行');
+    expect(w.find('.cp-console').text()).toContain('历史辅助模式会话 · 仅支持只读回看');
     w.unmount();
   });
 
-  it('辅助模式运行中：主操作写「暂停」而不是「停止自动运行」', async () => {
+  it('辅助模式运行中：操作栏只读回看', async () => {
     const payload = virtualLearningPayload();
     payload.data.status = 'running';
     payload.data.runtime.status = 'running';
     payload.data.stageResults.autopilot = { status: 'running', steps: 2 };
     stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
     const w = await mountCockpit('session', 'vs_1');
-    const actionTexts = w.findAll('.cp-console__actions button').map((b) => b.text());
-    expect(actionTexts).toContain('暂停');
-    expect(actionTexts).not.toContain('停止自动运行');
+    expect(w.find('.cp-console').text()).toContain('历史辅助模式会话 · 仅支持只读回看');
     w.unmount();
   });
 
@@ -1095,10 +1059,12 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     payload.data.status = 'running';
     payload.data.currentStage = 'goal';
     payload.data.stageResults = {
+      experiment: { mode: 'blackbox-api', experimentId: 'e1', runId: 'r1' },
       goal: { stage: 'in-progress', ready: false },
       path: null,
       teaching: {},
-      autopilot: { status: 'running', steps: 0, mode: 'assisted' }
+      autopilot: { status: 'running', steps: 0, mode: 'blackbox' },
+      blackbox: { control: {}, publicTrace: [] }
     };
     payload.data.runtime = {
       status: 'running',
@@ -1141,6 +1107,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
 
 describe('SessionCockpit 首载失败错误态（state-matrix P2-2）', () => {
   it('全失败只显示 role=alert 错误态，不露截断 ID/加载中/页签/骨架；重试一次恢复', async () => {
+    stableVirtualApi.getRealSessionConsole.mockClear();
     stableVirtualApi.getRealSessionConsole
       .mockRejectedValueOnce(new Error('service down'))
       .mockResolvedValueOnce(realTeachingPayload());

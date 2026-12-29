@@ -1,21 +1,14 @@
 import prisma from '../../config/database'
 import { logger } from '../../utils/logger'
-import { safeJsonParse } from '../../utils/safe-json'
 import { asErrorLike } from './vlab-types'
-import simulationCoordinator from './coordinators/simulation.coordinator'
 import blackboxVirtualLearnerRunner from './blackbox-runner'
-import { AutopilotService } from './autopilot.service'
-import { resolveSessionBudget } from './session-budget'
 import {
-  AUTOPILOT_GOAL_RETRIES,
-  AUTOPILOT_LESSON_RECOVERY_LIMIT,
   AUTOPILOT_BLACKBOX_STEP_RETRIES,
   AUTOPILOT_PATH_WAIT_LIMIT_MS,
   AUTOPILOT_OBSERVE_REFRESH_INTERVAL_MS,
   AutopilotMode,
   AutopilotState,
   TERMINAL_STATUSES,
-  isRecoverableLearnError,
   parseStageResults,
 } from './autopilot.types';
 
@@ -48,7 +41,6 @@ type AutopilotLoopHost = {
   pause: () => Promise<void>
   countStep: (sessionId: string) => Promise<void>
   notifyGoalReached: (sessionId: string, mode: AutopilotMode) => Promise<void>
-  advanceGoalRoundByRound: (sessionId: string, userId: string) => Promise<{ converged: boolean; stopped: boolean; lastError?: string }>
 }
 
 export async function readBlackboxControlSnapshotImpl(this: unknown, sessionId: string) {
@@ -285,151 +277,6 @@ export async function markStageReachedImpl(this: unknown, sessionId: string, sta
       lastError: null
     })
     logger.info('[autopilot] 阶段级目标达成', { sessionId, stage })
-  }
-
-export async function executeAssistedStageLoopImpl(this: unknown, sessionId: string, runId: string): Promise<void> {
-  const host = this as AutopilotLoopHost
-    let goalRetries = 0
-    let lessonRecoveries = 0
-
-    // eslint-disable-next-line no-constant-condition
-    while (true) {
-      if (await host.isStopRequested(sessionId)) {
-        await host.markStopped(sessionId, 'stopRequested / 已暂停 / 手动停止')
-        return
-      }
-      const session = await prisma.virtual_sessions.findUnique({
-        where: { id: sessionId },
-        include: { virtual_learner_profiles: true }
-      })
-      if (!session) return
-
-      if (TERMINAL_STATUSES.has(session.status)) {
-        const completed = session.status === 'completed'
-        if (completed) await host.notifyGoalReached(sessionId, 'assisted')
-        await host.writeState(sessionId, {
-          status: completed ? 'completed' : 'failed',
-          completedStage: completed ? 'teaching' : null,
-          completedAt: new Date().toISOString(),
-          lastStage: session.currentStage,
-          lastError: completed ? null : `会话进入终态：${session.status}`
-        })
-        logger.info('[autopilot] 阶段级结束（终态）', { sessionId, runId, status: session.status })
-        return
-      }
-
-      const stage = session.currentStage
-      await host.writeState(sessionId, { lastStage: stage })
-
-      // ---- Goal：逐单步推进到收敛（轮间可停止）即停 ----
-      if (stage === 'goal') {
-        const result = await host.advanceGoalRoundByRound(sessionId, session.userId)
-        if (result.stopped) return
-        if (result.converged) {
-          await host.markStageReached(sessionId, 'goal')
-          return
-        }
-        goalRetries += 1
-        if (goalRetries >= AUTOPILOT_GOAL_RETRIES) {
-          await host.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: result.lastError || `Goal 阶段 ${AUTOPILOT_GOAL_RETRIES} 次尝试后仍未收敛`
-          })
-          return
-        }
-        await host.pause()
-        continue
-      }
-
-      // ---- Path：等待生成就绪即停（不自动进入 Learn） ----
-      if (stage === 'path') {
-        const waitResult = await simulationCoordinator.waitForPathReady(sessionId, session.learningPathId)
-        if (!waitResult.ready) {
-          await host.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: waitResult.reason || 'Path 未就绪'
-          })
-          return
-        }
-        await host.markStageReached(sessionId, 'path')
-        return
-      }
-
-      // ---- Teaching：完成本课即停（executeAutoLearning 以课界为终点；显式 maxTurns 优先，否则会话预算） ----
-      const stageState = AutopilotService.readState(session)
-      const stageBudget = resolveSessionBudget({
-        stageResults: parseStageResults(session.stageResults),
-        profileData: safeJsonParse<Record<string, unknown>>(
-          (session as { virtual_learner_profiles?: { profile?: string } }).virtual_learner_profiles?.profile,
-          {}
-        )
-      })
-      const learnResult = await simulationCoordinator.runLeasedExclusive(sessionId, () =>
-        simulationCoordinator.executeAutoLearning(sessionId, {
-          maxMilestones: 20,
-          maxTurns: stageState.maxTurns ?? stageBudget.turnChunkPerLesson
-        })
-      )
-      const after = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
-      if (after) {
-        if (after.status === 'completed') {
-          await host.notifyGoalReached(sessionId, 'assisted')
-          await host.writeState(sessionId, {
-            status: 'completed',
-            completedStage: 'teaching',
-            completedAt: new Date().toISOString(),
-            lastStage: after.currentStage,
-            lastError: null
-          })
-          logger.info('[autopilot] 阶段级完成（恰为本课即最后一课）', { sessionId, runId })
-          return
-        }
-        if (TERMINAL_STATUSES.has(after.status)) {
-          await host.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: learnResult.error || `会话进入终态：${after.status}`
-          })
-          return
-        }
-      }
-
-      if (!learnResult.success) {
-        const errMsg = String(learnResult.error || '').toLowerCase()
-        const recoverable = isRecoverableLearnError(errMsg)
-        if (!recoverable || lessonRecoveries >= AUTOPILOT_LESSON_RECOVERY_LIMIT) {
-          await host.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: learnResult.error || `自动学习失败（恢复上限 ${lessonRecoveries}/${AUTOPILOT_LESSON_RECOVERY_LIMIT}）`
-          })
-          return
-        }
-        lessonRecoveries += 1
-        logger.warn('[autopilot] 阶段级单课失败，restart-learning 续跑', { sessionId, lessonRecoveries, error: learnResult.error })
-        await host.writeState(sessionId, { lessonRecoveries })
-        try {
-          await simulationCoordinator.runLeasedExclusive(sessionId, () =>
-            simulationCoordinator.restartLearningPhase(sessionId)
-          )
-        } catch (error: unknown) {
-          await host.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: `重启 Learn 失败：${asErrorLike(error).message || '未知'}`
-          })
-          return
-        }
-        await host.pause()
-        continue
-      }
-
-      // 一课完成（或已收束）→ 阶段级目标达成
-      await host.markStageReached(sessionId, 'teaching')
-      return
-    }
   }
 
 export async function executeBlackboxStageLoopImpl(this: unknown, sessionId: string, runId: string): Promise<void> {

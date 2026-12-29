@@ -67,25 +67,12 @@ export async function resumeAutopilotOf(profileId: string): Promise<RunControlRe
       out.skipped++
       continue
     }
-    let resumed = false
     try {
-      /* 先清课堂内暂停标志，再启自动运行（2026-11-09 运营流程核查）：
-         teaching.paused 是自动循环的停止信号——只调 autopilotStart 时，循环第一轮就
-         markStopped，界面报「已继续」但一行不动。非教学阶段（goal/path 的 created 会话）
-         没有这个标志，resume 会 409「仅运行中可恢复」，按「无需清理」吞掉。 */
-      await adminVirtualLearnersApi.resumeVirtualSession(run.sessionId)
-        .then(() => { resumed = true })
-        .catch((e) => {
-          if (!String(errMsg(e)).includes('仅运行中可恢复')) throw e
-        })
       await adminVirtualLearnersApi.autopilotStart(run.sessionId, { target: 'final' })
       out.done++
     } catch (e) {
-      /* 已有全自动运行不算白做：paused 已清时循环会自行接着跑（算「已继续」），
-         否则这条本来就在跑，无需动作（算「跳过」）。 */
       if (String(errMsg(e)).includes('已有全自动运行')) {
-        if (resumed) out.done++
-        else out.skipped++
+        out.skipped++
         continue
       }
       out.failed++

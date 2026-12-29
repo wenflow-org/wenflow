@@ -29,13 +29,29 @@ jest.mock('../../../modules/virtual-lab/services/virtual-learner-profile.repo', 
   __esModule: true,
   findProfileJsonById: (...args: unknown[]) => mockFindProfileJsonById(...args),
 }))
-// 路由层依赖的共享 helper：本次只测入口护栏，不给它拖整条学习链
+// 路由层依赖的共享 helper：本次只测入口护栏与时钟注入，不给它拖整条学习链
+jest.mock('../../../modules/virtual-lab/services/session-lease.service', () => ({
+  __esModule: true,
+  runWithSessionLease: async (_id: string, work: (assertLeaseOwned: () => Promise<void>) => unknown) => work(async () => undefined),
+}))
+jest.mock('../../../middleware/require-user', () => ({
+  __esModule: true,
+  requireUser: () => ({ userId: 'admin-1' }),
+}))
 jest.mock('../../../modules/virtual-lab/routes/virtual-learners.assisted-shared', () => ({
   __esModule: true,
-  // assisted-shared 是重模块（会拉起 coordinator/学习链）；只补路由注册所需的 schema
   assistedCommandBodySchema: require('zod').z.object({}).passthrough(),
-  runAssistedSessionMutation: (...args: unknown[]) => mockRunAssistedSessionMutation(...args),
-  runDayLearning: (...args: unknown[]) => mockRunDayLearning(...args),
+  requireBlackboxSession: async (id: string) => {
+    const found = await mockFindSessionById(id)
+    if (!found) throw Object.assign(new Error('模拟会话不存在'), { statusCode: 404 })
+    const sr = JSON.parse(found.stageResults || '{}')
+    if (sr?.experiment?.mode !== 'blackbox-api') {
+      throw Object.assign(new Error('当前会话不是 blackbox-api 实验（历史辅助模式会话仅支持只读回看）'), { statusCode: 409 })
+    }
+    return found
+  },
+  runBlackboxSessionMutation: (...args: unknown[]) => mockRunAssistedSessionMutation(...args),
+  runBlackboxDayLearning: (...args: unknown[]) => mockRunDayLearning(...args),
   mergeSessionStageResults: (...args: unknown[]) => mockMergeSessionStageResults(...args),
 }))
 // session-factory 会拉起 blackbox-runner 等重模块；这里只需 parseJson / 预算枚举
@@ -194,6 +210,7 @@ describe('#172-5 (a) 模拟日内注入的 dayIndex 必须是推进后的值', (
       userId: 'u1',
       createdAt: new Date('2026-09-14T00:00:00Z'),
       stageResults: JSON.stringify({
+        experiment: { mode: 'blackbox-api', experimentId: 'e1', runId: 'r1' },
         simulationClock: { enabled: true, baseDate: BASE_DATE, dayIndex: 2, timezone: 'Asia/Shanghai' },
       }),
     }
@@ -203,17 +220,16 @@ describe('#172-5 (a) 模拟日内注入的 dayIndex 必须是推进后的值', (
     )
     jest.spyOn(simulatedDayService, 'getSimulationClock').mockResolvedValue(null)
 
-    // 捕获容器用属性而非局部 let：赋值发生在回调内，局部变量会被 CFA 收窄成初始的 null，
-    // 属性访问不会跨调用收窄，断言处才能拿到声明的联合类型。
     const captured: {
       injected: Awaited<ReturnType<typeof simulatedDayService.getTemporalContext>>;
       boundAsOf: Date | null;
     } = { injected: null, boundAsOf: null }
-    mockRunDayLearning.mockImplementation(async () => {
-      captured.boundAsOf = getSimulatedAsOf()
-      // 还原 learn-phase 的注入点：模拟日上下文内、用库内（未落库推进）的 session 派生
-      captured.injected = await simulatedDayService.getTemporalContext(sessionRow)
-      return { started: true, chunks: 1 }
+    mockRunDayLearning.mockImplementation(async (_sid: string, opts: { asOf: Date }) => {
+      return runWithSimulatedClock(opts.asOf, async () => {
+        captured.boundAsOf = getSimulatedAsOf()
+        captured.injected = await simulatedDayService.getTemporalContext(sessionRow)
+        return { started: true, chunks: 1 }
+      })
     })
 
     const handler = routeHandlers().get('POST /sessions/:sessionId/advance-day')!
@@ -271,36 +287,52 @@ describe('#172-5 (a) 模拟日内注入的 dayIndex 必须是推进后的值', (
   })
 })
 
-describe('#172-5 (b) 黑盒会话 + 日期模拟在入口显式拒绝', () => {
+describe('单轨 blackbox-api：日期模拟已开放给 blackbox，拒绝历史 assisted', () => {
   const blackbox = {
     id: 's1',
     createdAt: new Date('2026-09-14T00:00:00Z'),
-    stageResults: JSON.stringify({ experiment: { mode: 'blackbox-api', experimentId: 'e1', runId: 'r1' } }),
+    stageResults: JSON.stringify({
+      experiment: { mode: 'blackbox-api', experimentId: 'e1', runId: 'r1' },
+      simulationClock: { enabled: true, baseDate: BASE_DATE, dayIndex: 0, timezone: 'Asia/Shanghai' },
+    }),
   }
 
-  it('PUT simulation-config 给黑盒会话开启日期模拟 → 409 + 可读错误，且不落库', async () => {
+  it('PUT simulation-config 给 blackbox 会话开启日期模拟 → 200', async () => {
     mockFindSessionById.mockResolvedValue(blackbox)
+    mockRunAssistedSessionMutation.mockResolvedValue({ simulationConfig: {}, simulationClock: { enabled: true, baseDate: BASE_DATE } })
     const handler = routeHandlers().get('PUT /sessions/:sessionId/simulation-config')!
-    expect(handler).toBeDefined()
 
     const res = await call(handler, {
       params: { sessionId: 's1' },
       body: { simulationClock: { enabled: true, baseDate: BASE_DATE } },
     })
 
-    expect(res.statusCode).toBe(409)
-    expect(res.body.success).toBe(false)
-    expect(String(res.body.error)).toContain('不支持日期模拟')
-    expect(String(res.body.error)).toContain('真实墙钟')
-    expect(res.body.code).toBe('SIM_DATE_BLACKBOX_UNSUPPORTED')
-    expect(mockRunAssistedSessionMutation).not.toHaveBeenCalled()
-    expect(mockUpdateSessionStageResults).not.toHaveBeenCalled()
+    expect(res.statusCode).toBe(200)
+    expect(mockRunAssistedSessionMutation).toHaveBeenCalledTimes(1)
   })
 
-  it('POST advance-day 对黑盒会话 → 409 + 可读错误，不进入推进/跑课', async () => {
+  it('POST advance-day 对 blackbox 会话 → 200 并推进模拟钟（不持外层租约跑课）', async () => {
     mockFindSessionById.mockResolvedValue(blackbox)
+    mockRunDayLearning.mockResolvedValue({ started: true, chunks: 1 })
     const handler = routeHandlers().get('POST /sessions/:sessionId/advance-day')!
-    expect(handler).toBeDefined()
+
+    const res = await call(handler, {
+      params: { sessionId: 's1' },
+      body: { days: 1, runTasks: true },
+    })
+
+    expect(res.statusCode).toBe(200)
+    expect(mockRunDayLearning).toHaveBeenCalledTimes(1)
+    expect(mockRunAssistedSessionMutation).not.toHaveBeenCalled()
+  })
+
+  it('历史 assisted 会话调用 advance-day → 409 只读拒绝', async () => {
+    mockFindSessionById.mockResolvedValue({
+      id: 's1',
+      createdAt: new Date('2026-09-14T00:00:00Z'),
+      stageResults: JSON.stringify({}),
+    })
+    const handler = routeHandlers().get('POST /sessions/:sessionId/advance-day')!
 
     const res = await call(handler, {
       params: { sessionId: 's1' },
@@ -309,35 +341,6 @@ describe('#172-5 (b) 黑盒会话 + 日期模拟在入口显式拒绝', () => {
 
     expect(res.statusCode).toBe(409)
     expect(res.body.success).toBe(false)
-    expect(String(res.body.error)).toContain('不支持日期模拟')
-    expect(mockRunAssistedSessionMutation).not.toHaveBeenCalled()
-    expect(mockRunDayLearning).not.toHaveBeenCalled()
-  })
-
-  it('边界不误伤：assisted 会话开启日期模拟仍照旧走 mutation；黑盒关闭日期模拟不触发本护栏', async () => {
-    const assisted = {
-      id: 's1',
-      createdAt: new Date('2026-09-14T00:00:00Z'),
-      stageResults: JSON.stringify({}),
-    }
-    mockFindSessionById.mockResolvedValue(assisted)
-    mockRunAssistedSessionMutation.mockResolvedValue({ simulationConfig: {}, simulationClock: null })
-    const handler = routeHandlers().get('PUT /sessions/:sessionId/simulation-config')!
-
-    const res = await call(handler, {
-      params: { sessionId: 's1' },
-      body: { simulationClock: { enabled: true, baseDate: BASE_DATE } },
-    })
-    expect(res.statusCode).toBe(200)
-    expect(mockRunAssistedSessionMutation).toHaveBeenCalledTimes(1)
-
-    // enabled=false（清理历史脏配置）不触发护栏
-    mockFindSessionById.mockResolvedValue(blackbox)
-    const offRes = await call(handler, {
-      params: { sessionId: 's1' },
-      body: { simulationClock: { enabled: false } },
-    })
-    expect(offRes.statusCode).toBe(200)
-    expect(mockRunAssistedSessionMutation).toHaveBeenCalledTimes(2)
+    expect(String(res.body.error)).toContain('只读')
   })
 })

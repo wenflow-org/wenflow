@@ -56,7 +56,6 @@ describe('payload 稳定前缀 SSOT', () => {
       'profile-adaptive-copy',
       'simulation-learn-turn',
       'simulation-goal-dialogue',
-      'simulation-path-evaluate',
       'simulation-persona-designer',
       'teaching-opening',
       'profile-learning-predict',

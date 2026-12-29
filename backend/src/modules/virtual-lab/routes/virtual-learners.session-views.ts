@@ -16,7 +16,7 @@ import { virtualSessionReclaimService } from '../../../modules/virtual-lab/sessi
 import { simulatedDayService } from '../services/simulated-day.service';
 import { resolveSessionBudget } from '../../../modules/virtual-lab/session-budget';
 import { safeJsonParse } from '../../../utils/safe-json';
-import type { SimulationLogEntry } from '../coordinators/simulation.types';
+import type { SimulationLogEntry } from '../../../core/simulation-log-entry';
 import type { StageResults } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import {

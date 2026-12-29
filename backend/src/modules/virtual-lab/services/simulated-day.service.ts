@@ -8,8 +8,8 @@
  *
  * 只读：本模块不写任何业务表；推进（写）属 P2，由系统层负责。
  *
- * 边界（#172-5b）：**黑盒轨不参与日期模拟**——`blackbox-runner` 不绑模拟钟、时间戳一律
- * 取真实墙钟；入口用 `assertDateSimulationAllowedForSession` 拒绝「黑盒会话 + 日期模拟」。
+ * 边界：黑盒轨（`blackbox-api`）通过 `synthetic-projection.middleware.ts` 与 `core/clock`
+ * （AsyncLocalStorage）绑定模拟时钟，读写侧共用同一份 `simulatedNow`。
  */
 import prisma from '../../../config/database';
 import type { Prisma } from '@prisma/client';
@@ -237,44 +237,11 @@ export function temporalContextFromClock(
   };
 }
 
-/* ============ 黑盒轨边界（#172-5b：日期模拟与黑盒轨互斥） ============ */
-
-/**
- * 黑盒轨（`blackbox-api`，见 virtual-lab/blackbox-runner）**从不绑定模拟钟**：
- * 它的轨迹 / 结算 / 证据时间戳一律取真实墙钟（`new Date()`），也不经
- * `runWithSimulatedClock` / `simulatedNowOr()`。
- *
- * 因此「黑盒会话 + 日期模拟」是**明确禁止**的组合：一旦开启，同一会话会出现两套时间口径
- * （模拟钟说「第 N 天」、黑盒证据却落在真实当天），既不可复盘也不可比较。
- * 入口（`PUT /sessions/:id/simulation-config`、`POST /sessions/:id/advance-day`）用
- * `assertDateSimulationAllowedForSession` 显式拒绝，并给出可读错误。
- *
- * 将来若确实要给黑盒轨加日期模拟，必须先在 blackbox-runner 的写入点接入
- * `simulatedNowOr()` 并由调用方绑钟——只把时钟写进 stageResults 是不够的。
- */
-export const BLACKBOX_DATE_SIMULATION_MESSAGE =
-  '黑盒轨（blackbox-api）不支持日期模拟：blackbox-runner 的时间戳一律写真实墙钟（new Date()），'
-  + '开启模拟日会让同一会话出现「模拟日 / 真实日」两套口径。请改用 assisted 会话做日期模拟。';
-
-export class DateSimulationTrackError extends Error {
-  readonly code = 'SIM_DATE_BLACKBOX_UNSUPPORTED';
-  readonly statusCode = 409;
-  readonly retryable = false;
-
-  constructor(message: string = BLACKBOX_DATE_SIMULATION_MESSAGE) {
-    super(message);
-    this.name = 'DateSimulationTrackError';
-  }
-}
+/* ============ 会话模式判定 ============ */
 
 /** 会话是否属于黑盒实验轨（`stageResults.experiment.mode === 'blackbox-api'`）。 */
 export function isBlackboxExperimentSession(stageResults: unknown): boolean {
   return getVirtualSessionMode(stageResults) === 'blackbox-api';
-}
-
-/** 日期模拟入口护栏：黑盒会话一律拒绝（抛可读错误，路由层映射为 409）。 */
-export function assertDateSimulationAllowedForSession(stageResults: unknown): void {
-  if (isBlackboxExperimentSession(stageResults)) throw new DateSimulationTrackError();
 }
 
 /** 单日聚合（注入 deps，便于单测）。 */

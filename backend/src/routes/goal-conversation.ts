@@ -427,8 +427,12 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(
 
     const idempotencyKey = readGoalIdempotencyKey(req.headers?.['idempotency-key']);
     // 专题归属由服务端决定（学习者对专题无感）：前端只原样透传 URL 上的 ?topic=/?code=，
-    // 解析不出专题 = 普通会话，不向学习者报错。只挂在 HTTP 入口——虚拟学习者与验课直调
-    // service，不经过这里，行为不变。
+    // 解析不出专题 = 普通会话，不向学习者报错。
+    // 合成用户（验课/黑盒）由 synthetic-projection.middleware 从 DB virtual_sessions 校验注入
+    // syntheticTopicPackId，绕过发布态/口令校验以支持草稿包验课。
+    const syntheticTopicPackId = req.user?.projection?.grantSource === 'synthetic'
+      ? (req as Request & { syntheticTopicPackId?: string }).syntheticTopicPackId
+      : undefined;
     const topicRef = {
       topicPackId: getTopicPackId(req.body),
       topicSlug: getTopicSlug(req.body),
@@ -437,11 +441,11 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(
     const runStart = () => runIdempotentGoalTask(
       { userId, action: 'start', idempotencyKey },
       async () => {
-        const entryPack = await resolveLearnerTopicPack(topicRef);
+        const effectiveTopicPackId = syntheticTopicPackId || (await resolveLearnerTopicPack(topicRef))?.scope.id;
         return requirementOrchestrator.start(userId, goal, {
           contextMode: getContextMode(req.body),
           materialIds: getMaterialIds(req.body),
-          topicPackId: entryPack?.scope.id,
+          topicPackId: effectiveTopicPackId,
           ...(idempotencyKey ? { idempotencyKey } : {}),
           // start 在落完用户消息后立刻回推会话 id：前端拿到即写 URL，刷新/断网也能回到
           // 本会话（随后 GET 快照识别 pending 回合提供「继续回复」），不再停在无 URL 的入口态。

@@ -154,8 +154,8 @@ export function useVirtualProfileSessions(deps: UseVirtualProfileSessionsDeps) {
     if (!activeSessionId.value) return
     sessionBusy.value = true
     try {
-      await adminVirtualLearnersApi.pauseVirtualSession(activeSessionId.value)
-      toast.success('会话已暂停')
+      await adminVirtualLearnersApi.autopilotStop(activeSessionId.value)
+      toast.success('已请求暂停：当前回合结束后停住')
       void loadDetail(subPage.value?.id, true)
     } catch (e) { toast.error(`暂停失败：${errMsg(e)}`) }
     finally { sessionBusy.value = false }
@@ -164,8 +164,8 @@ export function useVirtualProfileSessions(deps: UseVirtualProfileSessionsDeps) {
     if (!activeSessionId.value) return
     sessionBusy.value = true
     try {
-      await adminVirtualLearnersApi.resumeVirtualSession(activeSessionId.value)
-      toast.success('会话已恢复 · 再次触发自动学习后继续推进')
+      await adminVirtualLearnersApi.autopilotStart(activeSessionId.value, { target: 'final' })
+      toast.success('已继续自动运行')
       void loadDetail(subPage.value?.id, true)
     } catch (e) { toast.error(`恢复失败：${errMsg(e)}`) }
     finally { sessionBusy.value = false }
@@ -188,13 +188,12 @@ export function useVirtualProfileSessions(deps: UseVirtualProfileSessionsDeps) {
   }
   async function retrySession() {
     if (!activeSessionId.value) return
-    // 确认由统一模型执行（vlab-controls retry.confirm），此处只执行动作
     sessionBusy.value = true
     try {
-      await adminVirtualLearnersApi.restartVirtualLearning(activeSessionId.value)
-      toast.success('学习已重启')
+      await adminVirtualLearnersApi.autopilotStart(activeSessionId.value, { target: 'final' })
+      toast.success('已继续自动运行')
       void loadDetail(subPage.value?.id, true)
-    } catch (e) { toast.error(`重启失败：${errMsg(e)}`) }
+    } catch (e) { toast.error(`继续运行失败：${errMsg(e)}`) }
     finally { sessionBusy.value = false }
   }
   async function removeSession(sessionId: string) {

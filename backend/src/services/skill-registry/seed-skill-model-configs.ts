@@ -103,7 +103,6 @@ export const SKILL_MODEL_SEED: SkillModelSeedEntry[] = [
   { skillId: 'simulation-goal-dialogue',    model: '', thinkingMode: 'disabled' },
   { skillId: 'simulation-learn-turn',       model: '', thinkingMode: 'disabled' },
   { skillId: 'simulation-memory-curate',             model: '', thinkingMode: 'disabled' },
-  { skillId: 'simulation-path-evaluate',             model: '', thinkingMode: 'disabled' },
   { skillId: 'simulation-scenario-designer',          model: '', thinkingMode: 'disabled' },
 
   // semantic-freeze-judge（守门 skill，必须关闭思考，实测中强制 disabled）

@@ -154,7 +154,7 @@ async function batchLaunchAllStories() {
         const storyId = String(st.storyId || st.id || st.key || '')
         if (!storyId) continue
         try {
-          const sres = await adminVirtualLearnersApi.startVirtualSession(id, { storyId, frictionBudget: 'normal' })
+          const sres = await adminVirtualLearnersApi.startBlackboxVirtualSession(id, { storyId, frictionBudget: 'normal', autopilot: 'off' })
           const session = sres.data?.data ?? sres.data ?? {}
           const sid = String(session.id || session.sessionId || '')
           if (sid) {

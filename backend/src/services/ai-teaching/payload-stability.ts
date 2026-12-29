@@ -65,13 +65,6 @@ export const PAYLOAD_STABILITY: Readonly<Record<string, PayloadStabilitySpec>> =
     retiredStable: ['personaAnchorHint', 'task', 'learner', 'story'],
     note: '人设锚点/画像/故事稳定；可见对话与回合状态后置',
   },
-  'simulation-path-evaluate': {
-    // 2026-11-22 字段联动审查：删掉零声明键 task（yaml inputs 从未声明，只装 legacy
-    // requirements），稳定前缀由四键收窄为三键。
-    stable: ['personaAnchorHint', 'goalState', 'learner'],
-    retiredStable: ['task', 'personaAnchorHint', 'goalState', 'learner'],
-    note: '锚点/目标态/画像稳定；路径提案与回合状态后置',
-  },
   'simulation-persona-designer': {
     stable: ['candidatePersonas', 'preferredLevels', 'recentPersonaHints', 'existingPersonaSeed'],
     note: '候选池/偏好/提示稳定；已有种子后置',

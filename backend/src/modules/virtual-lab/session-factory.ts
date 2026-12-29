@@ -429,17 +429,16 @@ export async function createSessionForProfile(
     struggleConcepts: parseJson<unknown[]>(profile.struggleConcepts, []),
     personalityTraits: parseJson<Record<string, unknown>>(profile.personalityTraits, {})
   };
-  const blackboxState = options.blackboxOperatorId
-    ? await blackboxVirtualLearnerRunner.createExperimentState({
-        operatorId: options.blackboxOperatorId,
-        actorProfile,
-        story: storyContext ?? null,
-        frictionBudget,
-        experimentId: options.experimentId || null,
-        parentRunId: options.parentRunId || null,
-        experimentSnapshotOverride: options.experimentSnapshotOverride || null
-      })
-    : {};
+  // 单轨 blackbox-api：所有新建虚拟会话一律创建黑盒实验状态与快照
+  const blackboxState = await blackboxVirtualLearnerRunner.createExperimentState({
+    operatorId: options.blackboxOperatorId || 'system',
+    actorProfile,
+    story: storyContext ?? null,
+    frictionBudget,
+    experimentId: options.experimentId || null,
+    parentRunId: options.parentRunId || null,
+    experimentSnapshotOverride: options.experimentSnapshotOverride || null
+  });
   const stageResultsObject: StageResults = {
     ...(storyContext ? {
       story: storyContext,

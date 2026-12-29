@@ -151,45 +151,7 @@
       <div class="cp-console__actions">
 
         <template v-if="!isRealMode && !isBlackbox">
-          <template v-if="autopilotQueued">
-            <button type="button" class="mk-btn" :disabled="busy" title="自动运行运行名额已满，正在排队等待" @click="act('autopilotStop')">取消排队（第 {{ autopilot.queuePosition || 1 }} 位）</button>
-          </template>
-          <template v-else-if="!autopilotRunning">
-            <button v-if="!autopilotStopping" type="button" class="mk-btn mk-btn--primary" :disabled="autopilotStartDisabled" :title="autopilotStartTitle" @click="act('autopilotStart')">{{ assistedAutopilotLabel }}</button>
-            <button v-else type="button" class="mk-btn" disabled title="已请求暂停：等当前回合返回后停住，进度与对话保留" @click="act('autopilotStart')">正在暂停（等待当前回合返回）…</button>
-          </template>
-          <button v-else type="button" class="mk-btn" :disabled="busy" title="当前回合结束后暂停，进度与对话保留；点「继续运行」从断点续跑" @click="act('autopilotStop')">暂停</button>
-          <span class="cp-console__sep"></span>
-        </template>
-
-        <template v-if="!isRealMode && !isBlackbox && activeTab === 'goal'">
-          <button type="button" class="mk-btn" :disabled="goalStepDisabled" :title="goalStepTitle" @click="act('step')">推进一步</button>
-          <button type="button" class="mk-btn" :disabled="goalAutoDisabled" :title="goalAutoTitle" @click="act('auto')">自动推进目标</button>
-          <button type="button" class="mk-btn" :disabled="advancePathDisabled" :title="advancePathTitle" @click="act('advancePath')">生成路径</button>
-          <button v-if="goalConverged" type="button" class="mk-btn" @click="selectStageTab('path')">前往路径 →</button>
-        </template>
-        <template v-if="!isRealMode && !isBlackbox && activeTab === 'path'">
-          <button type="button" class="mk-btn" :disabled="advancePathDisabled" :title="advancePathTitle" @click="act('advancePath')">生成路径</button>
-
-          <button v-if="hasLearningProgress" type="button" class="mk-btn mk-btn--primary" title="教学已在「学习」页签进行中" @click="selectStageTab('learning')">进入课堂 →</button>
-          <button v-else type="button" class="mk-btn mk-btn--primary" :disabled="startLearningDisabled" :title="startLearningTitle" @click="act('startLearning')">启动教学</button>
-          <button type="button" class="mk-btn" :disabled="resetPathDisabled" :title="resetPathTitle" @click="act('resetPath')">重建路径</button>
-        </template>
-        <template v-if="!isRealMode && !isBlackbox && activeTab === 'learning'">
-          <button v-if="!hasLearningProgress" type="button" class="mk-btn mk-btn--primary" :disabled="startLearningDisabled" :title="startLearningTitle" @click="act('startLearning')">启动教学</button>
-          <template v-else>
-            <button type="button" class="mk-btn" :disabled="learnStepDisabled" :title="learnStepTitle" @click="act('step')">推进一步</button>
-            <button type="button" class="mk-btn mk-btn--primary" :disabled="learnAutoDisabled" :title="learnAutoTitle" @click="act('auto')">自动推进本课</button>
-            <label class="cp-turn-cap-label" title="本屏临时值，只作用于接下来这一次推进">
-              每课回合上限
-              <input v-model.number="learnAutoTurnCap" type="number" min="1" max="100" class="cp-turn-cap" title="本屏临时值，超出 1–100 时按 1 或 100 处理" aria-label="每课回合上限" @change="learnAutoTurnCap = clampLearnAutoTurnCap()" />
-            </label>
-
-            <button v-if="!isInterruptedTerminal" type="button" class="mk-btn" :disabled="resetLearningDisabled" :title="resetLearningTitle" @click="act('resetLearn')">重开本课</button>
-          </template>
-        </template>
-        <template v-if="!isRealMode && !isBlackbox && activeTab === 'wrapup'">
-          <button v-if="!hasWrapup" type="button" class="mk-btn" :disabled="wrapupDisabled" :title="wrapupTitle" @click="act('wrapup')">生成终局总结</button>
+          <span class="mk-badge mk-badge--muted">历史辅助模式会话 · 仅支持只读回看</span>
         </template>
 
 <template v-if="!isRealMode && isBlackbox">
@@ -783,16 +745,16 @@ const d = useSessionDerivations(ws, tl)
 const cmp = useSessionComposer(ws)
 
 const {
-   activeTab, advisoryResponse, assistedAutopilotLabel, autopilot, autopilotDriver, autopilotHealth,
-   autopilotQueued, autopilotResultText, autopilotRunning, autopilotStartDisabled, autopilotStartTitle,
-   autopilotStopping, blackboxCanStart, blackboxControlNote, blackboxElapsedText, blackboxEndedText, blackboxFailureText,
+   activeTab, advisoryResponse, autopilot, autopilotDriver, autopilotHealth,
+   autopilotResultText, autopilotRunning,
+   blackboxCanStart, blackboxControlNote, blackboxElapsedText, blackboxEndedText, blackboxFailureText,
    blackboxHeartbeatText, blackboxIdleHint, blackboxOutcomeText, blackboxRerunTitle, blackboxRunPhase, blackboxRunStageText,
    blackboxRunTone, blackboxStalled, blackboxStartLabel, blackboxStartTitle, blackboxStepText,
    blackboxTraceCount, budgetBadgeCls, budgetUsage, busy, closeLogsDrawer, closeMaterialView,
    closeRaw, copyRawJson, experimentArm, extensionProbe, filteredLogs, frictionBudget,
    frictionSaving, goExecLogs, goSessionAudit, goalConverged, goalConversationMessages, goalRoundText,
-   hasLearningProgress, hasPath, hasTraceFlows, hasWrapup, isBlackbox, isInterruptedTerminal, isRealMode,
-   isTerminal, learnAutoTurnCap, learnEmptyHint, learnLessonDisabled, lessonActionTitle,
+   hasPath, hasTraceFlows, hasWrapup, isBlackbox, isRealMode,
+   isTerminal, learnEmptyHint, learnLessonDisabled, lessonActionTitle,
    lessonNumber, lessonTree, lifeControlsDanger, lifeControlsNormal, liveApiConfig, loadLogs, loadPathStatus,
    loadTeachingDetail, logBox, logFollowsBottom, logPhaseFilter, logPhases, logsDrawerOpen,
    logsDrawerTab, logsFailed, materialView, modeText, onDrawerTabKeydown, onLessonSelect,
@@ -842,12 +804,9 @@ const {
 } = d
 
 const {
-   acceptPathDisabled, acceptPathTitle, acceptPathVisible, act, advancePathDisabled, advancePathTitle,
-   clampLearnAutoTurnCap, goalAutoDisabled, goalAutoTitle, goalStepDisabled, goalStepTitle, learnAutoDisabled,
-   learnAutoTitle, learnStepDisabled, learnStepTitle, replanPathDisabled, replanPathTitle, replanPathVisible,
-   resetLearningDisabled, resetLearningTitle, resetPathDisabled, resetPathTitle, reviewPathDisabled,
-   saveFriction, saveModel,
-   reviewPathTitle, startLearningDisabled, startLearningTitle, wrapupDisabled, wrapupTitle,
+   acceptPathDisabled, acceptPathTitle, acceptPathVisible, act,
+   replanPathDisabled, replanPathTitle, replanPathVisible,
+   reviewPathDisabled, saveFriction, saveModel, reviewPathTitle,
 } = cmp
 
 const retrying = ref(false)

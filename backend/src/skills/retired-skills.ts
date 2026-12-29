@@ -109,6 +109,9 @@ export const PURGED_SKILLS: readonly string[] = [
   // 2026-11-08 起确认链路只认 UI 按钮 confirmProposal flag，打字一律走正常 goal 回合；
   // 该 skill 生产零调用（仅自身注册/导出与测试 mock 残留），故四同步注销并清理历史行。
   'goal-confirm-adjudicator',
+  // 2026-12-29 正式退役：simulation-path-evaluate（虚拟学习者双轨收口为 blackbox-api 单轨，
+  // legacy assisted 路径评审 skill 随 assisted 协调器一并退役）。
+  'simulation-path-evaluate',
 ] as const;
 
 /**

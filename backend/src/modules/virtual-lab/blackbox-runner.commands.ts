@@ -1,4 +1,5 @@
 import prisma from '../../config/database'
+import { now as clockNow } from '../../core/clock'
 import type {
   LearnerAction,
   LearnerObservation,
@@ -102,7 +103,7 @@ export async function persistImpl(this: unknown,
       ?? (previousTraceSequence === 0 && retainedTrace.length === 0 ? 'full-trace' : 'retained-window')
     const stage = normalizeObservedStage(result.observation.stage)
     if (stage) stageObservationCounts[stage] += 1
-    const observedAt = new Date().toISOString()
+    const observedAt = clockNow().toISOString()
     // 写入侧归一化（#176-1）：存 sanitize 后的观测（读侧历史数据仍会在读时再 sanitize），
     // 并把两条轨迹压到首尾保留上限，避免整行随命令数无界增长。
     const publicTrace = host.compactTrace([...(latestState.blackbox?.publicTrace || []), {
@@ -169,7 +170,7 @@ export async function persistImpl(this: unknown,
         visibleSignal: completedTaskTrace?.visibleSignal || null,
         stateChangeReason: completedTaskTrace?.stateChangeReason || null,
         transition: 'task_completed',
-        generatedAt: new Date().toISOString()
+        generatedAt: clockNow().toISOString()
       }]).slice(-120)
       const { teaching: _completedTaskState, ...remainingPrivateState } = nextState.blackbox.learnerPrivateState
       nextState.blackbox.learnerPrivateState = remainingPrivateState
@@ -491,7 +492,7 @@ export async function markSessionLostCommandImpl(this: unknown, sessionId: strin
     blackbox.refereeTrace = [
       ...refereeTrace,
       {
-        timestamp: new Date().toISOString(),
+        timestamp: clockNow().toISOString(),
         traceId: null,
         diagnostic: { code: 'command-lost', commandId, detail: 'missing platform projection receipt' }
       }

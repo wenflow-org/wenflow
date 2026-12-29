@@ -25,7 +25,7 @@ flowchart LR
   T -.->|"lesson 事件"| F["画像阶段<br/>profile-agent<br/>profile-lesson-enrich"]
   F -.->|"LearnerSnapshot / hints"| P
   F -.->|"LearnerSnapshot / hints"| T
-  S["仿真阶段<br/>simulation-agent<br/>simulation-goal-dialogue → goal-conversation → simulation-path-evaluate → simulation-epistemic-grounding"] --> G
+  S["仿真阶段<br/>simulation-agent<br/>simulation-goal-dialogue → goal-conversation → simulation-epistemic-grounding → simulation-learn-turn"] --> G
   S --> P
   S --> T
   S -.->|"旁路：只读审计"| R["referee / actor-auditor"]
@@ -39,7 +39,7 @@ flowchart LR
 | 2 | 规划阶段 | `path-agent` | `path-planning` → `path-task-design` | 49 / 52 | `prompts/orchestration/path.yaml` |
 | 3 | 教学阶段 | `teaching-agent` | `teaching-opening` → `teaching-turn` → `teaching-peer-reinforcement` → `teaching-exit-ticket` → `teaching-wrapup` | 57 / 57 | `prompts/orchestration/teaching.yaml` |
 | 4 | 画像阶段 | `profile-agent` | `profile-lesson-enrich` | 27 / 39 | `prompts/orchestration/profile.yaml` |
-| 5 | 仿真阶段 | `simulation-agent` | `simulation-goal-dialogue` → `goal-conversation` → `simulation-path-evaluate` → `simulation-epistemic-grounding` → `simulation-learn-turn` → `simulation-referee` → `simulation-actor-audit` → `simulation-memory-curate` | 22 / 32 | `prompts/orchestration/simulation.yaml` |
+| 5 | 仿真阶段 | `simulation-agent` | `simulation-goal-dialogue` → `goal-conversation` → `simulation-epistemic-grounding` → `simulation-learn-turn` → `simulation-referee` → `simulation-actor-audit` → `simulation-memory-curate` | 20 / 29 | `prompts/orchestration/simulation.yaml` |
 
 > Goal/Path/Teaching 是纵向主链；Profile 是横切状态层（事件驱动）；Simulation 是目标函数相反的验证旁路。
 
@@ -159,9 +159,9 @@ flowchart LR
 虚拟学习者实验：样本设计 → 模拟器 → 旁路审计（服务端注入输入，无阶段间 handoff）
 
 - **Agent**：`simulation-agent` — Virtual Learner Simulation Agent
-- **编排声明**：`prompts/orchestration/simulation.yaml`（22 字段 / 32 条路由）
+- **编排声明**：`prompts/orchestration/simulation.yaml`（20 字段 / 29 条路由）
 - **代码入口**：
-  - 仿真执行体（Goal/Path/Learn 驱动）：`backend/src/modules/virtual-lab/coordinators/simulation.execution.ts`
+  - 仿真执行体（blackbox-api 单轨）：`backend/src/modules/virtual-lab/blackbox-runner.ts`
   - 自动驾驶（后台长任务/并发/恢复）：`backend/src/modules/virtual-lab/autopilot.service.ts`
   - 旁路裁判/保真审计入口：`backend/src/routes/admin/session-audits.ts`
 
@@ -170,13 +170,12 @@ flowchart LR
 | 1 | `skill:simulation-goal-dialogue` | skill | goal-stage-learner-turn-simulation | — | goal-rounds |
 | 2 | `skill:goal-conversation` | skill | goal-clarification-and-convergence | — | goal-rounds |
 | 3 | `path-agent` | service | teaching-path-generation | when goal stage converges | — |
-| 4 | `skill:simulation-path-evaluate` | skill | legacy-assisted-path-review | legacy assisted mode only | — |
-| 5 | `skill:simulation-epistemic-grounding` | skill | epistemic-correctness-grounding | before every simulated learner turn | teaching-turns |
-| 6 | `skill:simulation-learn-turn` | skill | teaching-stage-learner-turn-simulation | when teaching phase starts | teaching-turns |
-| 7 | `teaching-agent` | service | teaching-session-execution | when teaching phase starts | teaching-turns |
-| 8 | `skill:simulation-referee` | skill | platform-quality-referee | external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only） | — |
-| 9 | `skill:simulation-actor-audit` | skill | synthetic-learner-fidelity-audit | external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only） | — |
-| 10 | `skill:simulation-memory-curate` | skill | after-lesson-memory-curation | after a lesson/task completes in any chain | — |
+| 4 | `skill:simulation-epistemic-grounding` | skill | epistemic-correctness-grounding | before every simulated learner turn | teaching-turns |
+| 5 | `skill:simulation-learn-turn` | skill | teaching-stage-learner-turn-simulation | when teaching phase starts | teaching-turns |
+| 6 | `teaching-agent` | service | teaching-session-execution | when teaching phase starts | teaching-turns |
+| 7 | `skill:simulation-referee` | skill | platform-quality-referee | external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only） | — |
+| 8 | `skill:simulation-actor-audit` | skill | synthetic-learner-fidelity-audit | external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only） | — |
+| 9 | `skill:simulation-memory-curate` | skill | after-lesson-memory-curation | after a lesson/task completes in any chain | — |
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
@@ -184,7 +183,6 @@ flowchart LR
 | `simulation-persona-designer` | mainline | `prompts/core/simulation-persona-designer.yaml` | temp=0.8 / retry | 5/1 | 0 |
 | `simulation-scenario-designer` | mainline | `prompts/core/simulation-scenario-designer.yaml` | temp=0.9 / retry | 10/3 | 0 |
 | `simulation-goal-dialogue` | mainline | `prompts/core/simulation-goal-dialogue.yaml` | temp=0.8 / propagate | 9/6 | 0 |
-| `simulation-path-evaluate` | mainline | `prompts/core/simulation-path-evaluate.yaml` | temp=0.7 / propagate | 9/5 | 0 |
 | `simulation-learn-turn` | mainline | `prompts/core/simulation-learn-turn.yaml` | temp=0.7 / propagate | 20/9 | 0 |
 | `simulation-referee` | mainline | `prompts/core/simulation-referee.yaml` | temp=0.2 / retry | 6/5 | 0 |
 | `simulation-memory-curate` | mainline | `prompts/core/simulation-memory-curate.yaml` | temp=0.3 / propagate | 5/6 | 0 |
@@ -198,7 +196,7 @@ flowchart LR
 
 ## 3. Prompt 全量清单
 
-共 41 个已登记 Skill（mainline 20 / aux 8 / handler-only 13），其中 35 个有 LLM 提示词正文。
+共 40 个已登记 Skill（mainline 19 / aux 8 / handler-only 13），其中 34 个有 LLM 提示词正文。
 
 | Skill | 所属阶段（含复用） | Agent | 类型 | 规则/约束（条件） | 正文 | Manifest | 身份（首行） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -217,7 +215,6 @@ flowchart LR
 | `simulation-persona-designer` | 仿真阶段 | `simulation-agent` | mainline | 7/0 | `prompts/core/simulation-persona-designer.yaml` | `prompts/manifests/simulation-persona-designer.yaml` | 一位"虚拟学习者身份设计师"。 |
 | `simulation-scenario-designer` | 仿真阶段 | `simulation-agent` | mainline | 5/0 | `prompts/core/simulation-scenario-designer.yaml` | `prompts/manifests/simulation-scenario-designer.yaml` | 一位"虚拟学习者实验样本设计师"。 |
 | `simulation-goal-dialogue` | 仿真阶段 | `simulation-agent` | mainline | 5/2 | `prompts/core/simulation-goal-dialogue.yaml` | `prompts/manifests/simulation-goal-dialogue.yaml` | Goal 阶段虚拟学习者对话模拟器。 |
-| `simulation-path-evaluate` | 仿真阶段 | `simulation-agent` | mainline | 11/4 | `prompts/core/simulation-path-evaluate.yaml` | `prompts/manifests/simulation-path-evaluate.yaml` | 虚拟学习者 Path 评估器。 |
 | `simulation-learn-turn` | 仿真阶段 | `simulation-agent` | mainline | 7/3 | `prompts/core/simulation-learn-turn.yaml` | `prompts/manifests/simulation-learn-turn.yaml` | Learn 阶段虚拟学习者回合模拟器。 |
 | `simulation-referee` | 仿真阶段 | `simulation-agent` | mainline | 5/3 | `prompts/core/simulation-referee.yaml` | `prompts/manifests/simulation-referee.yaml` | WenFlow Blackbox Virtual Lab 的独立旁路裁判。你不扮演学习者、教师或编排器，只依据可定位证据评估一次实验运行的质量、控制一致性和边界… |
 | `simulation-memory-curate` | 仿真阶段 | `simulation-agent` | mainline | 15/4 | `prompts/core/simulation-memory-curate.yaml` | `prompts/manifests/simulation-memory-curate.yaml` | 虚拟学习者课后记忆提炼器。一节课结束后，你以虚拟学习者本人的视角， |

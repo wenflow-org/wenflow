@@ -266,12 +266,16 @@ async function driveGoalPhase(args: HarnessArgs, state: RunState, statePath: str
       log(`[goal] 离开 goal（第 ${step - 1} 步后）→ ${currentStage}/${status}`);
       return 'advanced';
     }
+    const data = asRecord(detail.body?.data);
+    const stageResults = asRecord(data.stageResults);
+    const blackbox = asRecord(stageResults.blackbox);
+    const trace = Array.isArray(blackbox.publicTrace) ? blackbox.publicTrace : [];
     const started = Date.now();
     const response = await makeApi(
       args.baseUrl,
       'POST',
-      `/api/admin/virtual-learners/sessions/${state.sessionId}/step`,
-      {},
+      `/api/admin/virtual-learners/sessions/${state.sessionId}/blackbox-step`,
+      { expectedTraceCount: trace.length },
       `${state.runId}:goal:${step}`,
     );
     const after = await makeApi(args.baseUrl, 'GET', `/api/admin/virtual-learners/sessions/${state.sessionId}`);

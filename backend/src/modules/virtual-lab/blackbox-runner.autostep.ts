@@ -1,5 +1,6 @@
 import { randomUUID as uuidv4 } from 'crypto'
 import prisma from '../../config/database'
+import { now as clockNow } from '../../core/clock'
 import { recordDegradation } from '../../skills/degradation-telemetry';
 import { isExtensionSourceSettled } from './contracts';
 import { signProjectionToken, SYNTHETIC_CAPABILITIES } from '../../utils/projection-token'
@@ -237,7 +238,7 @@ export async function refereeImpl(this: unknown, sessionId: string, operatorId: 
       experimentConfig,
       status: 'completed',
       triggeredBy: operatorId,
-      evaluatedAt: new Date().toISOString(),
+      evaluatedAt: clockNow().toISOString(),
       traceCounts: {
         publicTrace: input.publicTrace.length,
         refereeTrace: input.refereeTrace.length
@@ -308,7 +309,7 @@ export async function actorAuditImpl(this: unknown, sessionId: string, operatorI
       experimentConfig,
       status: 'completed',
       triggeredBy: operatorId,
-      evaluatedAt: new Date().toISOString(),
+      evaluatedAt: clockNow().toISOString(),
       traceCounts: { publicTrace: input.publicTrace.length },
       report
     }
@@ -399,7 +400,10 @@ export async function actImpl(this: unknown, sessionId: string, operatorId: stri
           userId: session.userId,
           virtualProfileId: session.virtualProfileId,
         })
-        result = await adapter.startGoal(action.text)
+        const topicPackId = typeof state.simulationConfig?.topicPackId === 'string' && state.simulationConfig.topicPackId.trim()
+          ? state.simulationConfig.topicPackId.trim()
+          : undefined
+        result = await adapter.startGoal(action.text, topicPackId ? { topicPackId } : undefined)
       } else if (!control.learningPathId && (action.type === 'chat' || action.type === 'confirm_proposal')) {
         result = await adapter.replyGoal(control.conversationId, action)
       } else if (action.type === 'start_learning') {

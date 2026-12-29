@@ -31,12 +31,12 @@ export function useWorkspaceLifecycle(deps: {
     runLifecycleState, autopilot, refresh, pollingActive, startPolling, goBack
   } = deps
 
-  /* 会话状态控制：暂停/恢复/停止/重启（独立于 act()，走专用 API） */
+  /* 会话状态控制（单轨 blackbox-api）：暂停/继续/终止统一走 autopilot 与 terminate */
   async function pauseSession() {
     if (busy.value || !sessionId.value) return
     busy.value = true
     try {
-      await adminVirtualLearnersApi.pauseVirtualSession(sessionId.value)
+      await adminVirtualLearnersApi.autopilotStop(sessionId.value)
       toast.success('已请求暂停：当前回合结束后生效')
       void refresh()
     } catch (e) {
@@ -47,8 +47,9 @@ export function useWorkspaceLifecycle(deps: {
     if (busy.value || !sessionId.value) return
     busy.value = true
     try {
-      await adminVirtualLearnersApi.resumeVirtualSession(sessionId.value)
-      toast.success('已恢复自动学习')
+      await adminVirtualLearnersApi.autopilotStart(sessionId.value, { target: 'final' })
+      toast.success('已恢复自动运行')
+      if (!pollingActive.value && !isTerminal.value) startPolling()
       void refresh()
     } catch (e) {
       toast.error(`恢复失败：${errMsg(e)}`)
@@ -73,17 +74,15 @@ export function useWorkspaceLifecycle(deps: {
     } finally { busy.value = false }
   }
   async function restartLearning() {
-    if (busy.value) return
-    // 语义与文案由统一模型提供（vlab-controls retry：保留进度续传），此处只执行动作
+    if (busy.value || !sessionId.value) return
     busy.value = true
     try {
-      await adminVirtualLearnersApi.restartVirtualLearning(sessionId.value)
-      toast.success('已重启学习阶段')
-      // 失败会话的轮询定时器此前已自毁，sessionId 未变、watch 不触发，必须显式拉起
+      await adminVirtualLearnersApi.autopilotStart(sessionId.value, { target: 'final' })
+      toast.success('已继续自动运行')
       if (!pollingActive.value && !isTerminal.value) startPolling()
       void refresh()
     } catch (e) {
-      toast.error(`重启失败：${errMsg(e)}`)
+      toast.error(`继续运行失败：${errMsg(e)}`)
     } finally { busy.value = false }
   }
 

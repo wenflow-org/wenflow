@@ -1141,7 +1141,6 @@
         "skill:simulation-persona-designer",
         "skill:simulation-scenario-designer",
         "skill:simulation-goal-dialogue",
-        "skill:simulation-path-evaluate",
         "skill:simulation-learn-turn",
         "skill:simulation-epistemic-grounding",
         "skill:simulation-referee",
@@ -1149,12 +1148,12 @@
         "skill:simulation-memory-curate",
         "simulation-agent"
       ],
-      "fieldCount": 22,
-      "routingCount": 32,
+      "fieldCount": 20,
+      "routingCount": 29,
       "codeEntry": [
         {
-          "label": "仿真执行体（Goal/Path/Learn 驱动）",
-          "file": "backend/src/modules/virtual-lab/coordinators/simulation.execution.ts"
+          "label": "仿真执行体（blackbox-api 单轨）",
+          "file": "backend/src/modules/virtual-lab/blackbox-runner.ts"
         },
         {
           "label": "自动驾驶（后台长任务/并发/恢复）",
@@ -1188,11 +1187,6 @@
               "learningPathId",
               "pathSummary",
               "milestones"
-            ],
-            "legacyAssistedPathReview": [
-              "review.decision",
-              "review.reasons",
-              "review.biggestConcern"
             ],
             "aiTeaching": [
               "teachingSessionId",
@@ -1244,13 +1238,6 @@
             },
             {
               "step": 4,
-              "agentId": "skill:simulation-path-evaluate",
-              "phase": "plan",
-              "role": "legacy-assisted-path-review",
-              "condition": "legacy assisted mode only"
-            },
-            {
-              "step": 5,
               "agentId": "skill:simulation-epistemic-grounding",
               "phase": "teach",
               "role": "epistemic-correctness-grounding",
@@ -1258,7 +1245,7 @@
               "loopOver": "teaching-turns"
             },
             {
-              "step": 6,
+              "step": 5,
               "agentId": "skill:simulation-learn-turn",
               "phase": "teach",
               "role": "teaching-stage-learner-turn-simulation",
@@ -1266,7 +1253,7 @@
               "loopOver": "teaching-turns"
             },
             {
-              "step": 7,
+              "step": 6,
               "agentId": "teaching-agent",
               "phase": "teach",
               "role": "teaching-session-execution",
@@ -1274,21 +1261,21 @@
               "loopOver": "teaching-turns"
             },
             {
-              "step": 8,
+              "step": 7,
               "agentId": "skill:simulation-referee",
               "phase": "grade",
               "role": "platform-quality-referee",
               "condition": "external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）"
             },
             {
-              "step": 9,
+              "step": 8,
               "agentId": "skill:simulation-actor-audit",
               "phase": "grade",
               "role": "synthetic-learner-fidelity-audit",
               "condition": "external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）"
             },
             {
-              "step": 10,
+              "step": 9,
               "agentId": "skill:simulation-memory-curate",
               "phase": "grade",
               "role": "after-lesson-memory-curation",
@@ -1299,7 +1286,6 @@
             "simulation-persona-designer",
             "simulation-scenario-designer",
             "simulation-goal-dialogue",
-            "simulation-path-evaluate",
             "simulation-learn-turn",
             "simulation-referee",
             "simulation-memory-curate",
@@ -1366,20 +1352,6 @@
           "callSite": "agent steps"
         },
         {
-          "skillId": "simulation-path-evaluate",
-          "kind": "mainline",
-          "parentAgent": "simulation-agent",
-          "displayName": "虚拟学习者路径评估 Skill",
-          "description": "模拟虚拟学习者对 Path 的反馈与评估",
-          "coreFile": "prompts/core/simulation-path-evaluate.yaml",
-          "inAgentSteps": true,
-          "step": 4,
-          "role": "legacy-assisted-path-review",
-          "condition": "legacy assisted mode only",
-          "loopOver": null,
-          "callSite": "agent steps"
-        },
-        {
           "skillId": "simulation-learn-turn",
           "kind": "mainline",
           "parentAgent": "simulation-agent",
@@ -1387,7 +1359,7 @@
           "description": "模拟虚拟学习者在 Learn 阶段的单轮回复",
           "coreFile": "prompts/core/simulation-learn-turn.yaml",
           "inAgentSteps": true,
-          "step": 6,
+          "step": 5,
           "role": "teaching-stage-learner-turn-simulation",
           "condition": "when teaching phase starts",
           "loopOver": "teaching-turns",
@@ -1401,7 +1373,7 @@
           "description": "基于 Blackbox 公开轨迹、旁路诊断和控制回执生成独立实验裁判报告",
           "coreFile": "prompts/core/simulation-referee.yaml",
           "inAgentSteps": true,
-          "step": 8,
+          "step": 7,
           "role": "platform-quality-referee",
           "condition": "external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）",
           "loopOver": null,
@@ -1415,7 +1387,7 @@
           "description": "以虚拟学习者本人视角，从课堂回合中提炼\"自己觉得学会了什么、卡在哪\"，产出可沉淀的记忆增量",
           "coreFile": "prompts/core/simulation-memory-curate.yaml",
           "inAgentSteps": true,
-          "step": 10,
+          "step": 9,
           "role": "after-lesson-memory-curation",
           "condition": "after a lesson/task completes in any chain",
           "loopOver": null,
@@ -1429,7 +1401,7 @@
           "description": "基于画像、故事、摩擦预算、私有状态和公开行为评估合成学习者可信度",
           "coreFile": "prompts/core/simulation-actor-audit.yaml",
           "inAgentSteps": true,
-          "step": 9,
+          "step": 8,
           "role": "synthetic-learner-fidelity-audit",
           "condition": "external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）",
           "loopOver": null,
@@ -1443,7 +1415,7 @@
           "description": "基于画像掌握度对当前步骤能否做对做离散认知判决（BEAGLE 物理两阶段第一段）",
           "coreFile": "prompts/core/simulation-epistemic-grounding.yaml",
           "inAgentSteps": true,
-          "step": 5,
+          "step": 4,
           "role": "epistemic-correctness-grounding",
           "condition": "before every simulated learner turn",
           "loopOver": "teaching-turns",
@@ -1600,45 +1572,6 @@
           "contractFields": 0,
           "ruleCount": 5,
           "constraintCount": 2,
-          "conditionalRuleCount": 0,
-          "phases": [
-            "simulation-step-completed"
-          ],
-          "contextMode": "simulation-refresh",
-          "usedInStages": []
-        },
-        {
-          "skillId": "simulation-path-evaluate",
-          "stage": "simulation",
-          "agentId": "simulation-agent",
-          "kind": "mainline",
-          "displayName": "虚拟学习者路径评估 Skill",
-          "description": "模拟虚拟学习者对 Path 的反馈与评估",
-          "coreFile": "prompts/core/simulation-path-evaluate.yaml",
-          "manifestFile": "prompts/manifests/simulation-path-evaluate.yaml",
-          "hasCore": true,
-          "hasManifest": true,
-          "baseVersion": 1,
-          "channels": [
-            "learner",
-            "path",
-            "state",
-            "task"
-          ],
-          "identity": "虚拟学习者 Path 评估器。",
-          "inputs": 9,
-          "outputs": 5,
-          "params": {
-            "temperature": 0.7,
-            "maxTokens": 64000,
-            "failurePolicy": "propagate"
-          },
-          "executionMode": "llm",
-          "artifactKind": "extraction",
-          "interactionMode": "snapshot",
-          "contractFields": 0,
-          "ruleCount": 11,
-          "constraintCount": 4,
           "conditionalRuleCount": 0,
           "phases": [
             "simulation-step-completed"
@@ -2441,47 +2374,6 @@
       "contractFields": 0,
       "ruleCount": 5,
       "constraintCount": 2,
-      "conditionalRuleCount": 0,
-      "phases": [
-        "simulation-step-completed"
-      ],
-      "contextMode": "simulation-refresh",
-      "usedInStages": [
-        "仿真阶段"
-      ]
-    },
-    {
-      "skillId": "simulation-path-evaluate",
-      "stage": "simulation",
-      "agentId": "simulation-agent",
-      "kind": "mainline",
-      "displayName": "虚拟学习者路径评估 Skill",
-      "description": "模拟虚拟学习者对 Path 的反馈与评估",
-      "coreFile": "prompts/core/simulation-path-evaluate.yaml",
-      "manifestFile": "prompts/manifests/simulation-path-evaluate.yaml",
-      "hasCore": true,
-      "hasManifest": true,
-      "baseVersion": 1,
-      "channels": [
-        "learner",
-        "path",
-        "state",
-        "task"
-      ],
-      "identity": "虚拟学习者 Path 评估器。",
-      "inputs": 9,
-      "outputs": 5,
-      "params": {
-        "temperature": 0.7,
-        "maxTokens": 64000,
-        "failurePolicy": "propagate"
-      },
-      "executionMode": "llm",
-      "artifactKind": "extraction",
-      "interactionMode": "snapshot",
-      "contractFields": 0,
-      "ruleCount": 11,
-      "constraintCount": 4,
       "conditionalRuleCount": 0,
       "phases": [
         "simulation-step-completed"
@@ -3447,14 +3339,14 @@
     }
   ],
   "counts": {
-    "skills": 41,
+    "skills": 40,
     "byKind": {
-      "mainline": 20,
+      "mainline": 19,
       "handler-only": 13,
       "aux": 8
     },
-    "prompts": 35,
-    "mainline": 20,
+    "prompts": 34,
+    "mainline": 19,
     "aux": 8,
     "handlerOnly": 13
   }

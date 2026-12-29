@@ -533,7 +533,6 @@ const FIELD_VALIDATION_EXCLUDED_SKILLS = new Set([
   'skill:semantic-freeze-judge',
   'skill:simulation-goal-dialogue',
   'skill:simulation-learn-turn',
-  'skill:simulation-path-evaluate',
   'skill:simulation-persona-designer',
   'skill:simulation-referee',
   'skill:simulation-actor-audit',

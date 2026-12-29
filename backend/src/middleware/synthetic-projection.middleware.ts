@@ -2,6 +2,21 @@ import { Request, Response, NextFunction } from 'express'
 import { logger } from '../utils/logger'
 import type { SyntheticCapability } from '../utils/projection-token'
 import prisma from '../config/database'
+import { runWithSimulatedClock } from '../core/clock'
+import { resolveSessionSimulatedNow } from '../core/simulation-clock-resolver'
+
+export interface SyntheticAugmentedRequest extends Request {
+  /** 从 DB virtual_sessions.stageResults.simulationConfig.topicPackId 校验透传的可信专题包 ID */
+  syntheticTopicPackId?: string
+}
+
+function parseSimulationClockHeader(raw: unknown): Date | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed || !/(Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) return null
+  const parsed = new Date(trimmed)
+  return Number.isFinite(parsed.getTime()) ? parsed : null
+}
 
 type RouteRule = {
   method: string
@@ -128,6 +143,34 @@ export async function enforceSyntheticProjectionAccess(req: Request, res: Respon
 
     if (mismatched) {
       res.status(403).json({ success: false, error: { message: '合成用户不能访问当前实验之外的资源' } })
+      return
+    }
+
+    const topicPackId = typeof state.simulationConfig?.topicPackId === 'string' && state.simulationConfig.topicPackId.trim()
+      ? state.simulationConfig.topicPackId.trim()
+      : undefined
+    if (topicPackId) {
+      (req as SyntheticAugmentedRequest).syntheticTopicPackId = topicPackId
+    }
+
+    const rawClockHeader = req.headers?.['x-simulation-clock-asof']
+    const headerAsOf = parseSimulationClockHeader(Array.isArray(rawClockHeader) ? rawClockHeader[0] : rawClockHeader)
+    const sessionClockEnabled = state.simulationClock?.enabled === true
+    let effectiveAsOf: Date | null = null
+    if (sessionClockEnabled || headerAsOf) {
+      const profile = await prisma.virtual_learner_profiles
+        .findUnique({ where: { id: session.virtualProfileId }, select: { profile: true } })
+        .catch(() => null)
+      const resolvedAsOf = await resolveSessionSimulatedNow(session, profile)
+      if (headerAsOf && (resolvedAsOf !== null || sessionClockEnabled)) {
+        effectiveAsOf = headerAsOf
+      } else {
+        effectiveAsOf = resolvedAsOf
+      }
+    }
+
+    if (effectiveAsOf) {
+      runWithSimulatedClock(effectiveAsOf, () => next())
       return
     }
 

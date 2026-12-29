@@ -264,69 +264,36 @@ export function useSessionComposer(ws: SessionWorkspace) {
         if (!ok) return
       }
       const id = sessionId.value
-      const stage = currentStage.value
       switch (kind) {
-        case 'step':
-          // 黑盒模式无 step 入口（仅 abandon/referee/rerun），此分支只服务辅助模式
-          if (stage === 'learning') {
-            await adminVirtualLearnersApi.virtualSessionLearningStep(id)
-          } else {
-            await adminVirtualLearnersApi.virtualSessionStep(id)
-          }
-          break
-        case 'auto':
-          if (stage === 'learning') {
-            await adminVirtualLearnersApi.virtualSessionAutoLearning(id, { maxMilestones: 1, maxTurns: clampLearnAutoTurnCap() })
-          } else {
-            await adminVirtualLearnersApi.virtualSessionAuto(id, { maxRounds: 10 })
-          }
-          break
         case 'autopilotStart': {
           const resp = await adminVirtualLearnersApi.autopilotStart(id, { maxTurns: clampLearnAutoTurnCap() })
-          // 从暂停/未运行拉起后，若轮询此前因终态或停止而停了，这里要重新拉起（座舱心跳靠它）
           if (!pollingActive.value) startPolling()
           const payload = (resp as { data?: { data?: { queued?: boolean; position?: number } } })?.data?.data
           if (payload?.queued) {
             toast.info(`运行名额已满，已排队（第 ${payload.position ?? 1} 位），有空位会自动启动`)
-          } else if (isBlackbox.value) {
-            toast.success('已开始运行：后台按 目标 → 路径 → 课堂 推进，可随时暂停或终止')
           } else {
-            toast.info('全自动模式已启动：将以最终目标（路径全部完成）为终点持续运行，每课推进轮数按「每课回合上限」设置')
+            toast.success('已开始运行：后台按 目标 → 路径 → 课堂 推进，可随时暂停或终止')
           }
           break
         }
         case 'autopilotStop':
           await adminVirtualLearnersApi.autopilotStop(id)
-          toast.info(isBlackbox.value ? '已请求暂停：当前回合一结束就停住，可随时继续' : '已请求停止全自动')
-          break
-        case 'advancePath':
-          await adminVirtualLearnersApi.virtualSessionAdvancePath(id)
-          break
-        case 'reviewPath':
-          await adminVirtualLearnersApi.reviewVirtualSessionPath(id)
-          break
-        case 'acceptPath':
-          await adminVirtualLearnersApi.acceptVirtualSessionPath(id, {
-            force: pathReviewDecision.value !== 'accept',
-          })
-          break
-        case 'replanPath':
-          await adminVirtualLearnersApi.replanVirtualSessionPath(id)
-          break
-        case 'startLearning':
-          await adminVirtualLearnersApi.startVirtualLearning(id)
-          break
-        case 'wrapup':
-          await adminVirtualLearnersApi.virtualSessionWrapup(id)
+          toast.info('已请求暂停：当前回合一结束就停住，可随时继续')
           break
         case 'stop':
-          await adminVirtualLearnersApi.stopVirtualLearning(id)
+          await adminVirtualLearnersApi.terminateVirtualSessions({ sessionIds: [id], dryRun: false })
           break
+        case 'step':
+        case 'auto':
+        case 'advancePath':
+        case 'reviewPath':
+        case 'acceptPath':
+        case 'replanPath':
+        case 'startLearning':
+        case 'wrapup':
         case 'resetPath':
-          await adminVirtualLearnersApi.restartVirtualSessionPath(id)
-          break
         case 'resetLearn':
-          await adminVirtualLearnersApi.restartVirtualLearning(id)
+          toast.info('辅助模式手动步骤已退役，请使用自动运行控制')
           break
         case 'abandon':
           /* 2026-12-12 走查：自动运行单步 2–5 分钟，终止请求会排在当前步之后；

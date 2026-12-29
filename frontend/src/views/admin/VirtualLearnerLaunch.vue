@@ -54,24 +54,7 @@
 
         <details class="vl-launch-more">
           <summary>更多设置</summary>
-          <!-- 单列：两列时短字段（运行模式）与长说明并排，另一列只剩一个下拉，
-               上下永远对不齐（2026-12-05 走查）。 -->
           <div class="vl-launch-more__body">
-            <label class="mk-field">
-              <span class="mk-field__label">运行模式</span>
-              <MkSelect
-                v-model="launchForm.mode"
-                :options="MODE_OPTIONS"
-                aria-label="运行模式"
-                block
-              />
-              <!-- 2026-12-10 起跑走查：评审报告只对全流程（blackbox-api）生成；
-                   快速模拟跑完去报告页会 409「当前会话不是 blackbox-api 实验」。
-                   在选档处直接写明报告可用性，避免跑完才发现入口是死的。 -->
-              <span class="vl-launch-mode-hint">{{ launchForm.mode === 'assisted'
-                ? '只跑目标 → 路径 → 课堂，不生成评审报告'
-                : '含学习状态与复习；跑完可生成评审报告' }}</span>
-            </label>
             <label class="mk-field">
               <span class="mk-field__label">对抗度</span>
               <MkSelect
@@ -119,11 +102,6 @@ import type { LaunchStory } from './virtualLearnersTypes'
 
 type LaunchAction = 'cockpit' | 'background'
 
-const MODE_OPTIONS = [
-  { value: 'blackbox', label: '全流程模拟（推荐）' },
-  { value: 'assisted', label: '快速模拟（单条路径）' }
-] as const
-
 /* render=false 时不渲染 Teleport（保持与拆分前一致的 tab 条件渲染语义），弹窗状态仍常驻 */
 withDefaults(defineProps<{ render?: boolean }>(), { render: true })
 
@@ -149,7 +127,6 @@ function isRunnableStory(st: Record<string, unknown>): boolean {
 }
 const launchForm = ref({
   storyId: '',
-  mode: 'blackbox' as 'assisted' | 'blackbox',
   friction: 'normal' as FrictionBudget
 })
 const launchBusy = ref(false)
@@ -174,11 +151,8 @@ const launchStoryPlaceholder = computed(() => {
   return launchStories.value.length ? '请选择故事' : '暂无故事，请先在画像页生成'
 })
 
-/** 本次运行流程：与运行模式的执行范围同词，收起「更多设置」时也能看到将发生什么。 */
-const planStepsText = computed(() =>
-  launchForm.value.mode === 'assisted'
-    ? '目标对话 → 路径规划 → 教学课堂（快速模拟，不生成评审报告）'
-    : '目标对话 → 路径规划 → 教学课堂 → 课后评估 → 复习')
+/** 本次运行流程（单轨 blackbox-api 全流程模拟）。 */
+const planStepsText = computed(() => '目标对话 → 路径规划 → 教学课堂 → 课后评估 → 复习')
 
 const launchPanelRef = ref<HTMLElement | null>(null)
 const launchMaskRef = ref<HTMLElement | null>(null)
@@ -194,7 +168,7 @@ async function open(s: LaunchTarget, presetStoryId = '') {
     return
   }
   launchTarget.value = s
-  launchForm.value = { storyId: '', mode: 'blackbox', friction: 'normal' }
+  launchForm.value = { storyId: '', friction: 'normal' }
   launchStories.value = []
   launchStoriesLoading.value = true
   try {
@@ -254,10 +228,7 @@ async function startLaunch(action: LaunchAction) {
          想先看初始条件再手动启动的，用「后台自动运行」旁的手动入口。 */
       autopilot: 'final' as const
     }
-    const res =
-      launchForm.value.mode === 'blackbox'
-        ? await adminVirtualLearnersApi.startBlackboxVirtualSession(target.id, payload)
-        : await adminVirtualLearnersApi.startVirtualSession(target.id, payload)
+    const res = await adminVirtualLearnersApi.startBlackboxVirtualSession(target.id, payload)
     const session = res.data?.data ?? res.data ?? {}
     const storyTitle = launchStories.value.find((x) => x.id === launchForm.value.storyId)?.title || '故事'
     const autopilotState = String(session.autopilot || '')

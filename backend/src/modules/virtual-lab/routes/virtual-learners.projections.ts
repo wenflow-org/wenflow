@@ -18,7 +18,7 @@ import { buildRetentionSeriesForConcepts, type RetentionConceptInput } from '../
 import { now as clockNow } from '../../../core/clock';
 import { resolveSimulationClock } from '../services/simulated-day.service';
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../services/virtual-lab-settings.service';
-import type { SimulationLogEntry } from '../coordinators/simulation.types';
+import type { SimulationLogEntry } from '../../../core/simulation-log-entry';
 import type { StageResults, VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { parseJson, ensureProfileStoryPool, isSameStory } from '../../../modules/virtual-lab/session-factory';

@@ -51,7 +51,6 @@ export {
 export {
   simulationOrchestratorAgentDefinition,
   simulationOrchestratorAgentHandler,
-  simulationOrchestrator
 } from './simulation-agent';
 
 // 所有 Agent 定义

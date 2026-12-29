@@ -3,6 +3,7 @@ import { persistImpl, currentTraceSequenceImpl, serializeBoundedStageResultsImpl
 import { assertActionAllowedImpl, startExtensionSessionImpl, endExtensionSessionImpl, completeCurrentTaskImpl } from './blackbox-runner.completion';
 import { randomUUID as uuidv4 } from 'crypto'
 import prisma from '../../config/database'
+import { now as clockNow } from '../../core/clock'
 import type { ResolvedRoute } from '../../gateway/api-gateway'
 import type {
   BlackboxRefereeTraceEntry,
@@ -362,7 +363,7 @@ export class BlackboxVirtualLearnerRunner {
         runId,
         mode: 'blackbox-api',
         operatorId,
-        createdAt: stageResults.experiment?.createdAt || new Date().toISOString()
+        createdAt: stageResults.experiment?.createdAt || clockNow().toISOString()
       },
       experimentSnapshot: snapshot,
       blackbox: stageResults.blackbox || {
@@ -393,7 +394,7 @@ export class BlackboxVirtualLearnerRunner {
   }) {
     const experimentId = input.experimentId || `exp_${uuidv4()}`
     const runId = `run_${uuidv4()}`
-    const createdAt = new Date().toISOString()
+    const createdAt = clockNow().toISOString()
     const experimentSnapshot = input.experimentSnapshotOverride
       ? this.cloneExperimentSnapshot(input.experimentSnapshotOverride, createdAt, input)
       : await this.captureSimulatorExperimentSnapshot(input.operatorId, createdAt, input)
@@ -708,7 +709,7 @@ export class BlackboxVirtualLearnerRunner {
         degraded: metadata.degraded === true,
         visibleSignal: this.timelineText(metadata.visibleSignal, 240),
         stateChangeReason: this.timelineText(metadata.stateChangeReason, 320),
-        generatedAt: new Date().toISOString()
+        generatedAt: clockNow().toISOString()
       }].slice(-120)
     }
     patchFresh?.(latestState)

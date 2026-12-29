@@ -3,71 +3,14 @@
  * 处理器逐字未改）。由 assisted-runtime.ts 在同一个 router 实例上按原顺序调用注册。
  */
 import type { Router, Request } from 'express';
-import { z } from 'zod';
 import { logger } from '../../../utils/logger';
-import { validateBody } from '../../../core/validation';
-import simulationCoordinator from '../coordinators/simulation.coordinator';
 import learningService from '../../../services/learning/learning.service';
 import { findSessionById } from '../services/virtual-session.repo';
-import { sendVirtualSessionError } from '../../../core/virtual-session-http';
-import { runAssistedSessionMutation } from './virtual-learners.assisted-shared';
 import { parseLearningProgress, parseStoryContext } from './virtual-learners.projections';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { AppError, NotFoundError, isAppError } from '../../../core/app-error';
 
-/** POST /sessions/:sessionId/accept-path 请求体：force=true 才强制接受（缺省/其他值保持原行为）。 */
-const acceptPathBodySchema = z.object({
-  force: z.boolean().optional(),
-}).passthrough().prefault({});
-
 export function registerAssistedPathRoutes(router: Router): void {
-// ===== 原 virtual-learners.ts L2696–L3164 =====
-router.post('/sessions/:sessionId/review-path', async (req: Request, res) => {
-  try {
-    const result = await runAssistedSessionMutation(req.params.sessionId, () =>
-      simulationCoordinator.reviewPathProposal(req.params.sessionId)
-    );
-    res.json({ success: result.success, data: result, error: result.error });
-  } catch (error) {
-    logger.error('Path 评审失败:', error);
-    sendVirtualSessionError(res, error, 'Path 评审失败');
-  }
-});
-
-/**
- * 人工确认接受评审结论（decision=accept 且评审对应当前 Path）。只改评审状态，不启动 Learn。
- * POST /api/admin/virtual-learners/sessions/:sessionId/accept-path
- */
-router.post('/sessions/:sessionId/accept-path', validateBody(acceptPathBodySchema), async (req: Request, res) => {
-  try {
-    // force=true：运维强制接受当前 Path（评审为旁路，modify/reject 时不得堵死后续学习）
-    const force = req.body?.force === true;
-    const result = await runAssistedSessionMutation(req.params.sessionId, () =>
-      simulationCoordinator.acceptPathReview(req.params.sessionId, { force })
-    );
-    res.json({ success: result.success, data: result, error: result.error });
-  } catch (error) {
-    logger.error('接受 Path 失败:', error);
-    sendVirtualSessionError(res, error, '接受 Path 失败');
-  }
-});
-
-/**
- * 人工触发：按评审意见重规划 Path（评审保持 pending 直到人工决定）。
- * POST /api/admin/virtual-learners/sessions/:sessionId/replan-path
- */
-router.post('/sessions/:sessionId/replan-path', async (req: Request, res) => {
-  try {
-    const result = await runAssistedSessionMutation(req.params.sessionId, () =>
-      simulationCoordinator.replanPathFromReview(req.params.sessionId)
-    );
-    res.json({ success: result.success, data: result, error: result.error });
-  } catch (error) {
-    logger.error('重规划 Path 失败:', error);
-    sendVirtualSessionError(res, error, '重规划 Path 失败');
-  }
-});
-
 /**
  * 查询路径生成状态（前端轮询用）
  * GET /api/admin/virtual-learners/:sessionId/path-status
@@ -244,26 +187,6 @@ router.get('/sessions/:sessionId/path-status', async (req: Request, res, next) =
     }
     logger.error('查询路径状态失败:', error);
     next(new AppError(asErrorLike(error).message || '查询路径状态失败', { status: 500, expose: true }));
-  }
-});
-
-/**
- * 触发失败的路径生成重试（虚拟实验室自愈入口）。
- * POST /api/admin/virtual-learners/sessions/:sessionId/retry-path-generation
- *
- * 平台既有用户侧重试（PATCH /paths/:pathId/retry）要求 path 属主本人令牌；harness 持管理员
- * 会话，故此处用**模拟会话自身的 userId** 复用同一 learningService 重试逻辑（core / stageDesign）。
- * 有界次数由调用方（harness）控制；单次是否可重试仍由 getPathGenerationRetry 守卫。
- */
-router.post('/sessions/:sessionId/retry-path-generation', async (req: Request, res) => {
-  try {
-    const result = await runAssistedSessionMutation(req.params.sessionId, () =>
-      simulationCoordinator.retryPathGeneration(req.params.sessionId)
-    );
-    res.json({ success: result.success, data: result, error: result.error });
-  } catch (error) {
-    logger.error('重试路径生成失败:', error);
-    sendVirtualSessionError(res, error, '重试路径生成失败');
   }
 });
 }

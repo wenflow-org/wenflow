@@ -436,19 +436,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     defaultModelConfig: { temperature: 0.8, maxTokens: 64000 }
   },
   {
-    id: 'skill:simulation-path-evaluate',
-    aliases: ['virtual-learner-path-evaluator', 'skill:virtual-learner-path-evaluator'],
-    name: '虚拟学习者路径评估 Skill',
-    description: '模拟虚拟学习者对 Path 的反馈与评估',
-    category: 'simulation',
-    kind: 'skill',
-    runtimeEnabled: true,
-    userVisible: false,
-    monitoringGroup: 'Simulation',
-    ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.8, maxTokens: 64000 }
-  },
-  {
     id: 'skill:simulation-learn-turn',
     aliases: ['virtual-learner-learn-turn-simulator', 'skill:virtual-learner-learn-turn-simulator'],
     name: '虚拟学习者教学回合模拟 Skill',

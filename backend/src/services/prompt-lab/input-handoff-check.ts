@@ -279,21 +279,14 @@ export const RULE_KEY_SOURCES: Readonly<Record<string, readonly RuleKeySource[]>
     {
       key: 'friction',
       owner: 'frictionBudget',
-      evidence: 'backend/src/modules/virtual-lab/coordinators/simulation.helpers.ts:895（getSessionFrictionBudget 装配）',
+      evidence: 'backend/src/modules/virtual-lab/blackbox-runner.autostep.ts（frictionBudget 装配）',
     },
   ],
   'simulation-learn-turn': [
     {
       key: 'friction',
       owner: 'frictionBudget',
-      evidence: 'backend/src/modules/virtual-lab/coordinators/simulation.helpers.ts:895（getSessionFrictionBudget 装配）',
-    },
-  ],
-  'simulation-path-evaluate': [
-    {
-      key: 'friction',
-      owner: 'frictionBudget',
-      evidence: 'backend/src/modules/virtual-lab/coordinators/simulation.helpers.ts:895（getSessionFrictionBudget 装配）',
+      evidence: 'backend/src/modules/virtual-lab/blackbox-runner.autostep.ts（frictionBudget 装配）',
     },
   ],
 };

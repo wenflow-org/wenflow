@@ -87,7 +87,7 @@ const CODE_ENTRY: Record<string, Array<{ label: string; file: string }>> = {
     { label: '长期记忆写回', file: 'backend/src/modules/virtual-lab/learner-memory.ts' },
   ],
   simulation: [
-    { label: '仿真执行体（Goal/Path/Learn 驱动）', file: 'backend/src/modules/virtual-lab/coordinators/simulation.execution.ts' },
+    { label: '仿真执行体（blackbox-api 单轨）', file: 'backend/src/modules/virtual-lab/blackbox-runner.ts' },
     { label: '自动驾驶（后台长任务/并发/恢复）', file: 'backend/src/modules/virtual-lab/autopilot.service.ts' },
     { label: '旁路裁判/保真审计入口', file: 'backend/src/routes/admin/session-audits.ts' },
   ],

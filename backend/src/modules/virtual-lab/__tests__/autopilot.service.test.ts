@@ -4,12 +4,6 @@ const mockSessionFindMany = jest.fn()
 const mockSessionUpdate = jest.fn()
 const mockLeaseFindMany = jest.fn()
 const mockLeaseDeleteMany = jest.fn()
-const mockRunLeasedExclusive = jest.fn(async (_sessionId: string, work: () => Promise<unknown>) => work())
-const mockExecuteSingleStep = jest.fn()
-const mockWaitForPathReady = jest.fn()
-const mockResolvePathReview = jest.fn()
-const mockExecuteAutoLearning = jest.fn()
-const mockRestartLearningPhase = jest.fn()
 const mockRunCommand = jest.fn()
 const mockAutoStep = jest.fn()
 
@@ -44,17 +38,6 @@ jest.mock('../../../config/database', () => ({
       deleteMany: (...args: unknown[]) => mockLeaseDeleteMany(...args)
     },
     $transaction: (fn: (client: TransactionClient) => unknown, opts?: unknown) => mockTransaction(fn, opts)
-  }
-}))
-jest.mock('../coordinators/simulation.coordinator', () => ({
-  __esModule: true,
-  default: {
-    runLeasedExclusive: mockRunLeasedExclusive,
-    executeSingleStep: mockExecuteSingleStep,
-    waitForPathReady: mockWaitForPathReady,
-    resolvePathReview: mockResolvePathReview,
-    executeAutoLearning: mockExecuteAutoLearning,
-    restartLearningPhase: mockRestartLearningPhase
   }
 }))
 jest.mock('../blackbox-runner', () => ({
@@ -132,7 +115,11 @@ describe('AutopilotService 全自动模式', () => {
     status,
     currentStage: stage,
     learningPathId: stage === 'teaching' ? 'p1' : null,
-    stageResults: JSON.stringify(extraStageResults),
+    stageResults: JSON.stringify({
+      experiment: { mode: 'blackbox-api', experimentId: 'exp-1', runId: 'run-1' },
+      blackbox: { control: {}, publicTrace: [{ observation: { stage, availableActions: ['chat'] } }] },
+      ...extraStageResults,
+    }),
     logs: '[]',
     virtual_learner_profiles: {
       id: 'vp1',
@@ -420,212 +407,10 @@ describe('AutopilotService 全自动模式', () => {
     expect(autopilotOf().status).toBe('stopped')
   })
 
-  it('assisted 全链路：goal → path → 逐课 → 达到最终目标（completed）', async () => {
-    mockExecuteSingleStep.mockImplementation(async () => {
-      sessionRecord.currentStage = 'path'
-      return { success: true, goalReady: true }
-    })
-    mockWaitForPathReady.mockResolvedValue({ ready: true })
-    mockResolvePathReview.mockImplementation(async () => {
-      sessionRecord.currentStage = 'teaching'
-      return { success: true }
-    })
-    mockExecuteAutoLearning.mockImplementation(async () => {
-      sessionRecord.status = 'completed'
-      sessionRecord.currentStage = 'teaching'
-      return { success: true, totalSteps: 6 }
-    })
-
-    await service.start('s1')
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('completed')
-    expect(mockExecuteSingleStep).toHaveBeenCalledTimes(1)
-    expect(mockWaitForPathReady).toHaveBeenCalled()
-    expect(mockResolvePathReview).toHaveBeenCalledWith('s1', expect.objectContaining({ startLearning: true }))
-    expect(mockExecuteAutoLearning).toHaveBeenCalledTimes(1)
-    expect(final.steps).toBeGreaterThanOrEqual(3)
-  })
-
-  it('assisted：Goal 三次尝试仍不收敛 → failed', async () => {
-    mockExecuteSingleStep.mockResolvedValue({ success: true, goalReady: false, error: '未收敛' })
-
-    await service.start('s1')
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('failed')
-    expect(mockExecuteSingleStep).toHaveBeenCalledTimes(60)
-    expect(String(final.lastError)).toContain('未收敛')
-  })
-
-  it('assisted：学习者在 Goal 离场 → 自动驾驶立即停止，不再重跑告别回合', async () => {
-    mockExecuteSingleStep.mockResolvedValue({
-      success: true,
-      goalReady: false,
-      learnerEnded: true,
-      learnerEndReason: 'leaving',
-    })
-
-    await service.start('s1')
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('stopped')
-    expect(mockExecuteSingleStep).toHaveBeenCalledTimes(1)
-    expect(String(final.lastError)).toContain('离场')
-  })
-
-  it('assisted：Goal 正常终局且不排课（answer-only/referral）→ 自动驾驶 completed', async () => {
-    mockExecuteSingleStep.mockResolvedValue({
-      success: true,
-      goalReady: false,
-      noPath: true,
-    })
-
-    await service.start('s1')
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('completed')
-    expect(mockExecuteSingleStep).toHaveBeenCalledTimes(1)
-  })
-
-  it('assisted：单课可恢复失败自动 restart-learning 续跑，恢复上限后失败', async () => {
-    mockExecuteSingleStep.mockImplementation(async () => {
-      sessionRecord.currentStage = 'path'
-      return { success: true, goalReady: true }
-    })
-    mockWaitForPathReady.mockResolvedValue({ ready: true })
-    mockResolvePathReview.mockImplementation(async () => {
-      sessionRecord.currentStage = 'teaching'
-      return { success: true }
-    })
-    // 每次 executeAutoLearning 都报可恢复 provider 失败（会话保持 running）
-    mockExecuteAutoLearning.mockResolvedValue({ success: false, error: 'provider timeout: upstream 503' })
-    mockRestartLearningPhase.mockResolvedValue({ success: true })
-
-    await service.start('s1')
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('failed')
-    expect(mockRestartLearningPhase).toHaveBeenCalledTimes(3)
-    expect(String(final.lastError)).toContain('恢复上限')
-  })
-
-  it('assisted：#154 解绑课堂（LEARN_CLASSROOM_UNBOUND）被识别为可恢复 → restart-learning 续跑，而非首发即失败', async () => {
-    mockExecuteSingleStep.mockImplementation(async () => {
-      sessionRecord.currentStage = 'path'
-      return { success: true, goalReady: true }
-    })
-    mockWaitForPathReady.mockResolvedValue({ ready: true })
-    mockResolvePathReview.mockImplementation(async () => {
-      sessionRecord.currentStage = 'teaching'
-      return { success: true }
-    })
-    // 协调层无绑定课堂时返回该 code（含「没有绑定教学会话」原文）
-    mockExecuteAutoLearning.mockResolvedValue({ success: false, error: 'LEARN_CLASSROOM_UNBOUND: 当前 Learn 没有绑定教学会话' })
-    mockRestartLearningPhase.mockResolvedValue({ success: true })
-
-    await service.start('s1')
-    const final = await waitTerminal()
-
-    // 关键：被当成可恢复 → 走了 restart-learning；若仍不可恢复则一次都不会调用（对照下方 fatal 用例）
-    expect(mockRestartLearningPhase).toHaveBeenCalled()
-    expect(mockRestartLearningPhase.mock.calls.length).toBeGreaterThanOrEqual(1)
-    // 达到恢复上限后按 autopilot 既有策略收口（bounded，非无界重启）
-    expect(final.status).toBe('failed')
-    expect(String(final.lastError)).toContain('恢复上限')
-  })
-
-  it('assisted：回合上限=分片边界，连续无进展触发看门狗（不重启）', async () => {
-    mockExecuteSingleStep.mockImplementation(async () => {
-      sessionRecord.currentStage = 'path'
-      return { success: true, goalReady: true }
-    })
-    mockWaitForPathReady.mockResolvedValue({ ready: true })
-    mockResolvePathReview.mockImplementation(async () => {
-      sessionRecord.currentStage = 'teaching'
-      return { success: true }
-    })
-    // 每片都跑满回合上限且无净进展 → 看门狗判定卡死
-    mockExecuteAutoLearning.mockResolvedValue({ success: false, error: 'auto_turn_cap_exhausted：已自动推进 40 回合' })
-
-    await service.start('s1')
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('incomplete')
-    expect(mockRestartLearningPhase).not.toHaveBeenCalled()
-    expect(String(final.lastError)).toContain('no_progress_watchdog')
-  })
-
-  it('assisted：分片有净进展则继续下一片，不判失败', async () => {
-    mockExecuteSingleStep.mockImplementation(async () => {
-      sessionRecord.currentStage = 'path'
-      return { success: true, goalReady: true }
-    })
-    mockWaitForPathReady.mockResolvedValue({ ready: true })
-    mockResolvePathReview.mockImplementation(async () => {
-      sessionRecord.currentStage = 'teaching'
-      return { success: true }
-    })
-    // 第一片跑满但任务推进（completedTasks 递增）→ 有进展，继续；第二片直接完成
-    let chunk = 0
-    mockExecuteAutoLearning.mockImplementation(async () => {
-      chunk += 1
-      if (chunk === 1) {
-        sessionRecord.completedTasks = 1
-        return { success: false, error: 'auto_turn_cap_exhausted：已自动推进 40 回合' }
-      }
-      sessionRecord.status = 'completed'
-      return { success: true, totalSteps: 3 }
-    })
-
-    await service.start('s1')
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('completed')
-    expect(mockRestartLearningPhase).not.toHaveBeenCalled()
-  })
-
-  it('assisted：单课不可恢复错误直接失败，不重启', async () => {
-    mockExecuteSingleStep.mockImplementation(async () => {
-      sessionRecord.currentStage = 'path'
-      return { success: true, goalReady: true }
-    })
-    mockWaitForPathReady.mockResolvedValue({ ready: true })
-    mockResolvePathReview.mockImplementation(async () => {
-      sessionRecord.currentStage = 'teaching'
-      return { success: true }
-    })
-    mockExecuteAutoLearning.mockResolvedValue({ success: false, error: 'fatal：教学设计不可恢复的结构错误' })
-
-    await service.start('s1')
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('failed')
-    expect(mockRestartLearningPhase).not.toHaveBeenCalled()
-    expect(String(final.lastError)).toContain('不可恢复')
-  })
-
-  it('stop：运行中请求停止 → stopped 并保留会话可继续', async () => {
-    mockExecuteSingleStep.mockImplementation(async () => {
-      sessionRecord.currentStage = 'path'
-      return { success: true, goalReady: true }
-    })
-    mockWaitForPathReady.mockResolvedValue({ ready: true, reason: '等待中' })
-    mockResolvePathReview.mockImplementation(async () => {
-      sessionRecord.currentStage = 'teaching'
-      return { success: true }
-    })
-    mockExecuteAutoLearning.mockImplementation(async () => ({ success: true, totalSteps: 5 }))
-
-    await service.start('s1')
-    // 等待循环真正跑起来（至少写过 running 状态）
-    const deadline = Date.now() + 2000
-    while (Date.now() < deadline && autopilotOf()?.status !== 'running') await wait(10)
-    const stopped = await service.stop('s1')
-    expect(stopped.accepted).toBe(true)
-
-    const final = await waitTerminal()
-    expect(final.status).toBe('stopped')
+  it('历史辅助模式会话（非 blackbox-api）拒绝启动自动运行（409 只读）', async () => {
+    sessionRecord = { ...buildSession('goal', 'running'), stageResults: JSON.stringify({}) }
+    await expect(service.start('s1')).rejects.toThrow('历史辅助模式会话仅支持只读回看')
+    expect(mockSessionUpdate).not.toHaveBeenCalled()
   })
 
   it('blackbox：created 会话经 final 真正执行 autoStep，并可停止后重新启动', async () => {
@@ -744,60 +529,7 @@ describe('AutopilotService 全自动模式', () => {
     expect(String(final.lastError)).toContain('不允许')
   })
 
-  // ===== 阶段级（target=stage）：推进完当前阶段即停 =====
-
-  it('assisted 阶段级：Goal 收敛即停（completedStage=goal，不再进入 Path）', async () => {
-    mockExecuteSingleStep.mockResolvedValue({ success: true, goalReady: true })
-    // 阶段级不调用后续阶段的方法
-    mockWaitForPathReady.mockResolvedValue({ ready: true })
-    mockResolvePathReview.mockResolvedValue({ success: true })
-
-    await service.start('s1', { target: 'stage' })
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('completed')
-    expect(final.target).toBe('stage')
-    expect(final.completedStage).toBe('goal')
-    expect(mockExecuteSingleStep).toHaveBeenCalledTimes(1)
-    expect(mockResolvePathReview).not.toHaveBeenCalled()
-  })
-
-  it('assisted 阶段级：Teaching 完成本课即停（completedStage=teaching）', async () => {
-    sessionRecord = buildSession('teaching', 'running')
-    mockExecuteAutoLearning.mockResolvedValue({ success: true, totalSteps: 6 })
-
-    await service.start('s1', { target: 'stage' })
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('completed')
-    expect(final.completedStage).toBe('teaching')
-    expect(mockExecuteAutoLearning).toHaveBeenCalledTimes(1)
-  })
-
-  it('A3-05：未显式传 maxTurns 时不落库默认 50，阶段级按画像预算 turnChunkPerLesson 透传', async () => {
-    sessionRecord = buildSession('teaching', 'running')
-    sessionRecord.virtual_learner_profiles.profile = JSON.stringify({ simulationBudget: { turnChunkPerLesson: 7 } })
-    mockExecuteAutoLearning.mockResolvedValue({ success: true, totalSteps: 1 })
-
-    await service.start('s1', { target: 'stage' })
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('completed')
-    expect(autopilotOf().maxTurns).toBeUndefined()
-    expect(mockExecuteAutoLearning).toHaveBeenCalledWith('s1', expect.objectContaining({ maxTurns: 7 }))
-  })
-
-  it('A3-05：显式 maxTurns 仍持久化并透传给本课', async () => {
-    sessionRecord = buildSession('teaching', 'running')
-    mockExecuteAutoLearning.mockResolvedValue({ success: true, totalSteps: 1 })
-
-    await service.start('s1', { target: 'stage', maxTurns: 12 })
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('completed')
-    expect(autopilotOf().maxTurns).toBe(12)
-    expect(mockExecuteAutoLearning).toHaveBeenCalledWith('s1', expect.objectContaining({ maxTurns: 12 }))
-  })
+  // ===== 阶段级（target=stage）：推进完当前阶段即停（单轨 blackbox-api） =====
 
   it('A3-P2-05：countStep 事务内读最新状态递增，不覆盖并发写入的 stopRequested', async () => {
     sessionRecord = buildSession('teaching', 'running', {
@@ -807,16 +539,6 @@ describe('AutopilotService 全自动模式', () => {
     await serviceInternals(service).countStep('s1')
 
     expect(autopilotOf()).toMatchObject({ status: 'running', steps: 3, stopRequested: true })
-  })
-
-  it('assisted 阶段级：Goal 三次不收敛 → failed', async () => {
-    mockExecuteSingleStep.mockResolvedValue({ success: true, goalReady: false, error: '未收敛' })
-
-    await service.start('s1', { target: 'stage' })
-    const final = await waitTerminal()
-
-    expect(final.status).toBe('failed')
-    expect(mockExecuteSingleStep).toHaveBeenCalledTimes(60)
   })
 
   it('blackbox 阶段级：Goal 阶段推进到 Path 即停（completedStage=goal）', async () => {
@@ -880,23 +602,20 @@ describe('AutopilotService 全自动模式', () => {
   // 模拟钟解析在 autopilot 测试里整体 mock（真实实现会连带拉起 settings/repo 依赖，
   // 其解析链由 simulation-clock-resolver.test.ts 专测）；本组只钉 wiring：
   // 解析出模拟时刻 → 整条执行链包进 runWithSimulatedClock；解析不出 → 行为零变化。
-  it('M-15：实例启用日期模拟 → 执行链内读到模拟钟上下文', async () => {
+  it('M-15：实例启用日期模拟 → blackbox 执行链内读到模拟钟上下文', async () => {
     const { getSimulatedAsOf } = await import('../services/simulation-clock-context')
     mockResolveSessionSimulatedNow.mockResolvedValue(new Date('2026-10-03T15:59:59.999Z'))
-    mockExecuteSingleStep.mockResolvedValue({ success: true, goalReady: true })
     const seen: Array<Date | null> = []
-    const passthrough = mockRunLeasedExclusive.getMockImplementation()
-    mockRunLeasedExclusive.mockImplementation(async (sessionId: string, work: () => Promise<unknown>) => {
+    mockRunCommand.mockImplementation(async () => {
       seen.push(getSimulatedAsOf())
-      return passthrough!(sessionId, work)
+      const sr = JSON.parse(sessionRecord.stageResults)
+      sr.blackbox.publicTrace.push({ observation: { stage: 'path', availableActions: ['abandon'] } })
+      sessionRecord.stageResults = JSON.stringify(sr)
+      return { result: { stage: 'path' }, reused: false }
     })
 
-    try {
-      await service.start('s1', { target: 'stage' })
-      await waitTerminal()
-    } finally {
-      mockRunLeasedExclusive.mockImplementation(passthrough!)
-    }
+    await service.start('s1', { target: 'stage' })
+    await waitTerminal()
 
     expect(mockResolveSessionSimulatedNow).toHaveBeenCalledWith(
       sessionRecord,
@@ -908,24 +627,21 @@ describe('AutopilotService 全自动模式', () => {
     }
   })
 
-  it('M-15：未启用日期模拟（解析 null）→ 执行链无模拟钟上下文（行为零变化）', async () => {
+  it('M-15：未启用日期模拟（解析 null）→ blackbox 执行链无模拟钟上下文（行为零变化）', async () => {
     const { getSimulatedAsOf } = await import('../services/simulation-clock-context')
     mockResolveSessionSimulatedNow.mockResolvedValue(null)
-    mockExecuteSingleStep.mockResolvedValue({ success: true, goalReady: true })
     const seen: Array<Date | null> = []
-    const passthrough = mockRunLeasedExclusive.getMockImplementation()
-    mockRunLeasedExclusive.mockImplementation(async (sessionId: string, work: () => Promise<unknown>) => {
+    mockRunCommand.mockImplementation(async () => {
       seen.push(getSimulatedAsOf())
-      return passthrough!(sessionId, work)
+      const sr = JSON.parse(sessionRecord.stageResults)
+      sr.blackbox.publicTrace.push({ observation: { stage: 'path', availableActions: ['abandon'] } })
+      sessionRecord.stageResults = JSON.stringify(sr)
+      return { result: { stage: 'path' }, reused: false }
     })
 
-    try {
-      await service.start('s1', { target: 'stage' })
-      const final = await waitTerminal()
-      expect(final.status).toBe('completed')
-    } finally {
-      mockRunLeasedExclusive.mockImplementation(passthrough!)
-    }
+    await service.start('s1', { target: 'stage' })
+    const final = await waitTerminal()
+    expect(final.status).toBe('completed')
 
     expect(seen.length).toBeGreaterThan(0)
     for (const asOf of seen) {

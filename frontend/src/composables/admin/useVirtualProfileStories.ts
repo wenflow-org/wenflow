@@ -168,7 +168,7 @@ export function useVirtualProfileStories(deps: UseVirtualProfileStoriesDeps) {
     for (const { s, i } of targets) {
       try {
         const payload = storyPayload(s, i)
-        const res = await adminVirtualLearnersApi.startVirtualSession(id, payload)
+        const res = await adminVirtualLearnersApi.startBlackboxVirtualSession(id, { ...payload, autopilot: 'final' })
         const session = res.data?.data ?? res.data ?? {}
         toast.success(`已按「${s.title || '故事'}」启动：${String(session.id || session.sessionId || '').slice(0, 14)}…`)
         okCount++

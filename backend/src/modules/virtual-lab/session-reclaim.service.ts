@@ -530,12 +530,7 @@ export class VirtualSessionReclaimService {
 }
 
 export const virtualSessionReclaimService = new VirtualSessionReclaimService({
-  reviveStuckSession: async (sessionId) => {
-    // 懒加载避免模块加载期拉起 coordinator 全链；startLearning:true 与 autopilot/一键全流程同口径
-    const { default: simulationCoordinator } = await import('./coordinators/simulation.coordinator');
-    const review = await simulationCoordinator.resolvePathReview(sessionId, { startLearning: true });
-    return review.success === true;
-  },
+  reviveStuckSession: async () => false,
   // 进程代际活性：登记表是「确证孤儿」判据的底座。登记失败 → floor=null → 快档本轮跳过（宁可漏收）
   resolveActiveBootFloor: (now) => backendBootRegistry.oldestLiveBoot(now, RECLAIM_LIVENESS_MS),
   bootHeartbeat: (now) => heartbeatSafely(now)

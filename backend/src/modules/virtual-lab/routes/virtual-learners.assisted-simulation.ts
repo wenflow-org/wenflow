@@ -16,19 +16,20 @@ import {
   explainPlanFailure,
   resolveDayWindow,
   shouldAdvanceSimulationClock,
-  assertDateSimulationAllowedForSession,
   type SimulationClockInput,
 } from '../services/simulated-day.service';
-import { runWithSimulatedClock } from '../services/simulation-clock-context';
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../services/virtual-lab-settings.service';
 import { SIMULATION_FRICTION_BUDGETS, parseJson } from '../../../modules/virtual-lab/session-factory';
 import type { StageResults } from '../../../modules/virtual-lab/vlab-types';
 import { sendVirtualSessionError } from '../../../core/virtual-session-http';
+import { runWithSessionLease } from '../services/session-lease.service';
+import { requireUser } from '../../../middleware/require-user';
 import {
   assistedCommandBodySchema,
   mergeSessionStageResults,
-  runAssistedSessionMutation,
-  runDayLearning,
+  requireBlackboxSession,
+  runBlackboxDayLearning,
+  runBlackboxSessionMutation,
 } from './virtual-learners.assisted-shared';
 import {
   completeOperationReceipt,
@@ -159,18 +160,7 @@ router.put('/sessions/:sessionId/simulation-config', validateBody(simulationConf
         return next(new BadRequestError('simulationClock.autoAdvance 必须是布尔值'));
       }
     }
-    // 黑盒轨边界（#172-5b）：blackbox-runner 全程不绑模拟钟、时间戳一律取真实墙钟，
-    // 「黑盒会话 + 开启日期模拟」会让同一会话出现两套时间口径（见
-    // simulated-day.service 的 assertDateSimulationAllowedForSession 注释）。
-    // 显式拒绝而不是静默一半生效；关闭（enabled=false）不拦，便于清掉历史脏配置。
-    if (simulationClock && simulationClock.enabled === true) {
-      const target = await findSessionById(sessionId);
-      if (target) {
-        assertDateSimulationAllowedForSession(parseJson<StageResults>(target.stageResults, {}));
-      }
-    }
-
-    const result = await runAssistedSessionMutation(sessionId, async (session, assertLeaseOwned) => {
+    const result = await runBlackboxSessionMutation(sessionId, async (session, assertLeaseOwned) => {
       const stageResults = parseJson<StageResults>(session.stageResults, {});
       const stageClock = (stageResults.simulationClock || {}) as Record<string, unknown>;
       const nextStageResults = {
@@ -237,7 +227,7 @@ router.post('/sessions/:sessionId/simulation-clock/reset', validateBody(simulati
       return next(new BadRequestError('baseDate 必须是 YYYY-MM-DD'));
     }
 
-    await runAssistedSessionMutation(sessionId, async (session, assertLeaseOwned) => {
+    await runBlackboxSessionMutation(sessionId, async (session, assertLeaseOwned) => {
       const stageResults = parseJson<StageResults>(session.stageResults, {});
       const prevClock = (stageResults.simulationClock || {}) as Record<string, unknown>;
       const nextClock: Record<string, unknown> = {
@@ -284,160 +274,156 @@ router.post('/sessions/:sessionId/advance-day', validateBody(advanceDayBodySchem
     if (runTasks && days > 1) {
       return next(new BadRequestError('runTasks 模式一次只能推进 1 天；如需一次推进多天请用 runTasks=false（仅推进时钟）'));
     }
-    // 黑盒轨边界（#172-5b）：黑盒会话不参与日期模拟（blackbox-runner 不绑模拟钟、
-    // 一律写真实墙钟），推进模拟日对它只是造出双钟数据。这里先给出专门的可读报错
-    // （比「辅助模式接口」的通用 409 更明确），再走后面的租约/推进逻辑。
-    const targetSession = await findSessionById(sessionId);
-    if (targetSession) {
-      assertDateSimulationAllowedForSession(parseJson<StageResults>(targetSession.stageResults, {}));
+    const session = await requireBlackboxSession(sessionId);
+    const settings = await getVirtualLabSettings().catch(() => ({ ...DEFAULT_VIRTUAL_LAB_SETTINGS }));
+    const stageResults = parseJson<StageResults>(session.stageResults, {});
+    const rawClock = (stageResults.simulationClock || {}) as Record<string, unknown>;
+    const profile = await findProfileJsonById(session.virtualProfileId).catch(() => null);
+    const profileData = parseJson<Record<string, unknown>>(profile?.profile, {});
+    const clock = resolveSimulationClock({
+      stageResultsClock: rawClock as unknown as SimulationClockInput['stageResultsClock'],
+      profileClock: (profileData.simulationClock ?? null) as unknown as SimulationClockInput['profileClock'],
+      settings: settings.dateSimulation,
+      sessionCreatedAt: session.createdAt,
+    });
+    if (!clock.enabled) {
+      throw Object.assign(new Error('日期模拟未开启，请先在「日期模拟」设置中开启'), { statusCode: 409 });
     }
-
-    const result = await runAssistedSessionMutation(sessionId, async (session, assertLeaseOwned) => {
-      const settings = await getVirtualLabSettings().catch(() => ({ ...DEFAULT_VIRTUAL_LAB_SETTINGS }));
-      const stageResults = parseJson<StageResults>(session.stageResults, {});
-      const rawClock = (stageResults.simulationClock || {}) as Record<string, unknown>;
-      const profile = await findProfileJsonById(session.virtualProfileId)
-        .catch(() => null);
-      const profileData = parseJson<Record<string, unknown>>(profile?.profile, {});
-      const clock = resolveSimulationClock({
-        stageResultsClock: rawClock as unknown as SimulationClockInput['stageResultsClock'],
-        profileClock: (profileData.simulationClock ?? null) as unknown as SimulationClockInput['profileClock'],
-        settings: settings.dateSimulation,
-        sessionCreatedAt: session.createdAt,
-      });
-      if (!clock.enabled) {
-        throw Object.assign(new Error('日期模拟未开启，请先在「日期模拟」设置中开启'), { statusCode: 409 });
+    const commandId = getAdvanceDayCommandId(req);
+    const receiptKey = {
+      scope: 'assisted-session', scopeId: sessionId, kind: 'advance-day', requestKey: commandId,
+    };
+    if (commandId) {
+      const existing = await getOperationReceipt(receiptKey);
+      if (existing && existing.requestHash !== operationReceiptRequestHash({ days, runTasks })) {
+        throw new OperationReceiptKeyReusedError();
       }
-      const commandId = getAdvanceDayCommandId(req);
-      const receiptKey = {
-        scope: 'assisted-session', scopeId: sessionId, kind: 'advance-day', requestKey: commandId,
-      };
-      // 回放不依赖下一天是否可推进：最后一天的成功结果也必须能安全重取。
-      if (commandId) {
-        const existing = await getOperationReceipt(receiptKey);
-        if (existing && existing.requestHash !== operationReceiptRequestHash({ days, runTasks })) {
-          throw new OperationReceiptKeyReusedError();
+      if (existing?.status === 'completed' && existing.resultJson) {
+        const replayed = { ...JSON.parse(existing.resultJson), reused: true };
+        const replayedClock = await simulatedDayService.getSimulationClock(sessionId);
+        res.json({ success: true, data: { ...replayed, clock: replayedClock } });
+        return;
+      }
+      if (existing && !existing.resultJson) {
+        const prior = reconcileAdvanceDayFromArtifacts(clock, parseJson(existing.contextJson, {}));
+        if (prior && await completeOperationReceipt({ ...receiptKey, result: prior, allowFailed: true, expectedUpdatedAt: existing.updatedAt })) {
+          const replayedClock = await simulatedDayService.getSimulationClock(sessionId);
+          res.json({ success: true, data: { ...prior, reused: true, clock: replayedClock } });
+          return;
         }
-        if (existing?.status === 'completed' && existing.resultJson) {
-          return { ...JSON.parse(existing.resultJson), reused: true };
-        }
-        if (existing && !existing.resultJson) {
-          const prior = reconcileAdvanceDayFromArtifacts(clock, parseJson(existing.contextJson, {}));
-          if (prior && await completeOperationReceipt({ ...receiptKey, result: prior, allowFailed: true, expectedUpdatedAt: existing.updatedAt })) {
-            return { ...prior, reused: true };
+      }
+    }
+    const plan = planClockAdvance(clock, rawClock, days);
+    if (!plan) {
+      const why = explainPlanFailure(clock, days);
+      throw Object.assign(new Error(why.message), {
+        statusCode: 409,
+        code: `SIM_DAY_${why.reason.toUpperCase()}`,
+      });
+    }
+    const lastIndex = plan.indexes[plan.indexes.length - 1];
+    const dayWindow = resolveDayWindow(clock.baseDate, lastIndex, clock.timezone);
+    const nextClock = { ...(rawClock || {}), enabled: true, ...plan.nextClock };
+
+    const receiptContext = {
+      preDayIndex: clock.dayIndex,
+      plannedIndexes: plan.indexes,
+      simulatedDay: dayWindow.simulatedDay,
+      runTasks,
+    };
+    let receiptActive = false;
+    if (commandId) {
+      let reservation: OperationReceiptReservation = await reserveOperationReceipt({
+        ...receiptKey,
+        request: { days, runTasks },
+        context: receiptContext,
+      });
+      if (reservation.kind === 'replay') {
+        const replayedClock = await simulatedDayService.getSimulationClock(sessionId);
+        res.json({ success: true, data: { ...(reservation.result as Record<string, unknown>), reused: true, clock: replayedClock } });
+        return;
+      }
+      if (reservation.kind === 'in_flight') {
+        throw new OperationReceiptInFlightError(reservation.startedAt);
+      }
+      if (reservation.kind === 'stale') {
+        const reconciled = reconcileAdvanceDayFromArtifacts(clock, reservation.context);
+        if (reconciled) {
+          const completed = await completeOperationReceipt({
+            ...receiptKey,
+            result: reconciled,
+            allowFailed: true,
+            expectedUpdatedAt: reservation.updatedAt,
+          });
+          if (completed) {
+            const replayedClock = await simulatedDayService.getSimulationClock(sessionId);
+            res.json({ success: true, data: { ...reconciled, reused: true, clock: replayedClock } });
+            return;
           }
         }
-      }
-      const plan = planClockAdvance(clock, rawClock, days);
-      if (!plan) {
-        const why = explainPlanFailure(clock, days);
-        throw Object.assign(new Error(why.message), {
-          statusCode: 409,
-          code: `SIM_DAY_${why.reason.toUpperCase()}`,
-        });
-      }
-      const lastIndex = plan.indexes[plan.indexes.length - 1];
-      const dayWindow = resolveDayWindow(clock.baseDate, lastIndex, clock.timezone);
-      const nextClock = { ...(rawClock || {}), enabled: true, ...plan.nextClock };
-      const nextStageResults = { ...stageResults, simulationClock: nextClock };
-
-      // durable request receipt（2026-11-21）：同 Idempotency-Key 同请求回放；
-      // stale processing 先按库内模拟钟对账（时钟只在学习成功后原子合并，见下方），
-      // 已推进 → 不重跑；未推进 → 接管重试同一天。
-      const receiptContext = {
-        preDayIndex: clock.dayIndex,
-        plannedIndexes: plan.indexes,
-        simulatedDay: dayWindow.simulatedDay,
-        runTasks,
-      };
-      let receiptActive = false;
-      if (commandId) {
-        let reservation: OperationReceiptReservation = await reserveOperationReceipt({
+        const taken = await takeoverOperationReceipt({
           ...receiptKey,
-          request: { days, runTasks },
+          previousStatus: reservation.previousStatus,
+          expectedUpdatedAt: reservation.updatedAt,
           context: receiptContext,
         });
-        if (reservation.kind === 'replay') {
-          return { ...(reservation.result as Record<string, unknown>), reused: true };
-        }
-        if (reservation.kind === 'in_flight') {
-          throw new OperationReceiptInFlightError(reservation.startedAt);
-        }
-        if (reservation.kind === 'stale') {
-          const reconciled = reconcileAdvanceDayFromArtifacts(clock, reservation.context);
-          if (reconciled) {
-            const completed = await completeOperationReceipt({
-              ...receiptKey,
-              result: reconciled,
-              allowFailed: true,
-              expectedUpdatedAt: reservation.updatedAt,
-            });
-            if (completed) return { ...reconciled, reused: true };
-          }
-          const taken = await takeoverOperationReceipt({
+        if (!taken) {
+          reservation = await reserveOperationReceipt({
             ...receiptKey,
-            previousStatus: reservation.previousStatus,
-            expectedUpdatedAt: reservation.updatedAt,
+            request: { days, runTasks },
             context: receiptContext,
           });
-          if (!taken) {
-            reservation = await reserveOperationReceipt({
-              ...receiptKey,
-              request: { days, runTasks },
-              context: receiptContext,
-            });
-            if (reservation.kind === 'replay') {
-              return { ...(reservation.result as Record<string, unknown>), reused: true };
-            }
-            if (reservation.kind === 'in_flight') {
-              throw new OperationReceiptInFlightError(reservation.startedAt);
-            }
+          if (reservation.kind === 'replay') {
+            const replayedClock = await simulatedDayService.getSimulationClock(sessionId);
+            res.json({ success: true, data: { ...(reservation.result as Record<string, unknown>), reused: true, clock: replayedClock } });
+            return;
+          }
+          if (reservation.kind === 'in_flight') {
+            throw new OperationReceiptInFlightError(reservation.startedAt);
           }
         }
-        receiptActive = true;
       }
+      receiptActive = true;
+    }
 
-      try {
-        let learning: { started: boolean; chunks: number; error?: string } | null = null;
-        if (runTasks) {
-          // 模拟日窗口内跑当天学习：写入点（课堂/记忆/指标）用该 asOf，落在模拟日。
-          // 这条绑定同时是**注入侧**的 asOf 来源（#172-5）：时钟要在运行块之后才
-          // mergeSessionStageResults 落库，`getTemporalContext` 若只读库内 clock 会把
-          // 「推进前」的 dayIndex 注入当天课堂。它由模拟钟上下文取本绑定，读侧与写侧同钟。
-          learning = await runWithSimulatedClock(dayWindow.asOf, () =>
-            runDayLearning(sessionId, {
-              lessonsPerDay: clock.lessonsPerDay,
-              stageResults: nextStageResults as unknown as Record<string, unknown>,
-              profileData: profileData as Record<string, unknown>,
-            }),
-          );
+    let result: Record<string, unknown>;
+    try {
+      let learning: { started: boolean; chunks: number; error?: string } | null = null;
+      if (runTasks) {
+        // 关键：runBlackboxDayLearning 必须在 runWithSessionLease 之外执行，
+        // 避免与 blackboxVirtualLearnerRunner.runCommand 内部租约自死锁。
+        learning = await runBlackboxDayLearning(sessionId, {
+          lessonsPerDay: clock.lessonsPerDay,
+          operatorId: requireUser(req).userId,
+          asOf: dayWindow.asOf,
+          simulatedDay: dayWindow.simulatedDay,
+        });
+      }
+      if (!shouldAdvanceSimulationClock({ runTasks, learning })) {
+        const reverted = { advancedDayIndexes: [], simulatedDay: dayWindow.simulatedDay, learning, reverted: true };
+        if (receiptActive) {
+          await failOperationReceipt({ ...receiptKey, error: learning?.error || '当天未推进，模拟日未消耗' });
         }
-        // 只有当天确实上了课（或纯记账 runTasks=false）才推进模拟时钟；未推进 = 该模拟日不被消耗、可重试。
-        // 不再"先推进再回滚"（跑数观察 #4：回滚只回滚时钟、回滚不了当天已写入的课堂/记忆/锚点）。
-        if (!shouldAdvanceSimulationClock({ runTasks, learning })) {
-          const reverted = { advancedDayIndexes: [], simulatedDay: dayWindow.simulatedDay, learning, reverted: true };
-          if (receiptActive) {
-            await failOperationReceipt({ ...receiptKey, error: learning?.error || '当天未推进，模拟日未消耗' });
-          }
-          return reverted;
-        }
-        await assertLeaseOwned();
-        // 只有当天确实上了课（或纯记账 runTasks=false）才推进模拟时钟；原子合并，不整列覆盖。
-        await mergeSessionStageResults(sessionId, { simulationClock: nextClock });
-        await assertLeaseOwned();
+        result = reverted;
+      } else {
+        await runWithSessionLease(sessionId, async (assertLeaseOwned) => {
+          await assertLeaseOwned();
+          await mergeSessionStageResults(sessionId, { simulationClock: nextClock });
+          await assertLeaseOwned();
+        });
         const completed = { advancedDayIndexes: plan.indexes, simulatedDay: dayWindow.simulatedDay, learning };
         if (receiptActive) {
           await completeOperationReceipt({ ...receiptKey, result: completed });
         }
-        return completed;
-      } catch (error) {
-        if (receiptActive) await failOperationReceipt({ ...receiptKey, error });
-        throw error;
+        result = completed;
       }
-    });
+    } catch (error) {
+      if (receiptActive) await failOperationReceipt({ ...receiptKey, error });
+      throw error;
+    }
 
-    const clock = await simulatedDayService.getSimulationClock(sessionId);
-    res.json({ success: true, data: { ...result, clock } });
+    const updatedClock = await simulatedDayService.getSimulationClock(sessionId);
+    res.json({ success: true, data: { ...result, clock: updatedClock } });
   } catch (error) {
     logger.error('推进日期模拟失败:', error);
     sendVirtualSessionError(res, error, '推进日期模拟失败');

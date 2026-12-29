@@ -76,10 +76,6 @@ import { virtualLearnerPersonaDesigner as virtualLearnerPersonaDesignerFn } from
 export { virtualLearnerGoalDialogueSimulatorDefinition, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_TEMPERATURE } from './simulation-goal-dialogue';
 import { virtualLearnerGoalDialogueSimulator as virtualLearnerGoalDialogueSimulatorFn } from './simulation-goal-dialogue';
 
-// 虚拟学习者 Path 评估
-export { virtualLearnerPathEvaluatorDefinition, VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT, VIRTUAL_LEARNER_PATH_EVALUATOR_MAX_TOKENS, VIRTUAL_LEARNER_PATH_EVALUATOR_TEMPERATURE } from './simulation-path-evaluate';
-import { virtualLearnerPathEvaluator as virtualLearnerPathEvaluatorFn } from './simulation-path-evaluate';
-
 // 虚拟学习者 Learn 回合模拟
 export { virtualLearnerLearnTurnSimulatorDefinition, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_TEMPERATURE } from './simulation-learn-turn';
 import { virtualLearnerLearnTurnSimulator as virtualLearnerLearnTurnSimulatorFn } from './simulation-learn-turn';
@@ -126,7 +122,6 @@ import { learningPredictorDefinition } from './profile-learning-predict';
 import { virtualLearnerScenarioDesignerDefinition } from './simulation-scenario-designer';
 import { virtualLearnerPersonaDesignerDefinition } from './simulation-persona-designer';
 import { virtualLearnerGoalDialogueSimulatorDefinition } from './simulation-goal-dialogue';
-import { virtualLearnerPathEvaluatorDefinition } from './simulation-path-evaluate';
 import { virtualLearnerLearnTurnSimulatorDefinition } from './simulation-learn-turn';
 import { virtualLearnerEpistemicGroundingDefinition } from './simulation-epistemic-grounding';
 import { virtualLearnerRefereeDefinition } from './simulation-referee';
@@ -147,7 +142,6 @@ export const allSkillDefinitions: SkillDefinition[] = [
   virtualLearnerPersonaDesignerDefinition,
   virtualLearnerScenarioDesignerDefinition,
   virtualLearnerGoalDialogueSimulatorDefinition,
-  virtualLearnerPathEvaluatorDefinition,
   virtualLearnerLearnTurnSimulatorDefinition,
   virtualLearnerEpistemicGroundingDefinition,
   virtualLearnerRefereeDefinition,
@@ -247,7 +241,6 @@ export const skillHandlers: Record<string, SkillHandler> = {
   'simulation-persona-designer': virtualLearnerPersonaDesignerFn,
   'simulation-scenario-designer': virtualLearnerScenarioDesignerFn,
   'simulation-goal-dialogue': virtualLearnerGoalDialogueSimulatorFn,
-  'simulation-path-evaluate': virtualLearnerPathEvaluatorFn,
   'simulation-learn-turn': virtualLearnerLearnTurnSimulatorFn,
   'simulation-epistemic-grounding': virtualLearnerEpistemicGroundingFn,
   'simulation-referee': virtualLearnerRefereeFn,

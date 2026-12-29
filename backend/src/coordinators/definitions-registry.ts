@@ -19,7 +19,6 @@ import { stageDesignerRuntimeDefinition } from '../skills/path-task-design/defin
 import { virtualLearnerPersonaDesignerRuntimeDefinition } from '../skills/simulation-persona-designer/definition';
 import { virtualLearnerScenarioDesignerRuntimeDefinition } from '../skills/simulation-scenario-designer/definition';
 import { virtualLearnerGoalDialogueSimulatorRuntimeDefinition } from '../skills/simulation-goal-dialogue/definition';
-import { virtualLearnerPathEvaluatorRuntimeDefinition } from '../skills/simulation-path-evaluate/definition';
 import { virtualLearnerLearnTurnSimulatorRuntimeDefinition } from '../skills/simulation-learn-turn/definition';
 import { virtualLearnerRefereeRuntimeDefinition } from '../skills/simulation-referee/definition';
 import { virtualLearnerActorAuditorRuntimeDefinition } from '../skills/simulation-actor-audit/definition';
@@ -47,7 +46,6 @@ export const SKILL_RUNTIME_DEFINITIONS = [
   virtualLearnerPersonaDesignerRuntimeDefinition,
   virtualLearnerScenarioDesignerRuntimeDefinition,
   virtualLearnerGoalDialogueSimulatorRuntimeDefinition,
-  virtualLearnerPathEvaluatorRuntimeDefinition,
   virtualLearnerLearnTurnSimulatorRuntimeDefinition,
   virtualLearnerRefereeRuntimeDefinition,
   virtualLearnerActorAuditorRuntimeDefinition,

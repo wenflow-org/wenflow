@@ -1,4 +1,5 @@
 import prisma from '../../config/database';
+import { now as clockNow } from '../../core/clock';
 import { logger } from '../../utils/logger';
 import { safeJsonParse } from '../../utils/safe-json';
 import { executeSkill, virtualLearnerMemoryCuratorDefinition } from '../../skills';
@@ -21,7 +22,7 @@ import {
 
 export function degradedFlowHome(runner: BlackboxRunnerHost, message: string): FlowHomeSnapshot {
     return {
-      capturedAt: new Date().toISOString(),
+      capturedAt: clockNow().toISOString(),
       primaryPathId: null,
       nextTask: null,
       stats: null,

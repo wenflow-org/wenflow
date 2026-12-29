@@ -35,17 +35,16 @@
 | 22 | 虚拟学习者人格设计 Skill（`simulation-persona-designer`） | `simulation` | `mainline` | `simulation-agent` |
 | 23 | 虚拟学习者场景设计 Skill（`simulation-scenario-designer`） | `simulation` | `mainline` | `simulation-agent` |
 | 24 | 虚拟学习者目标对话模拟 Skill（`simulation-goal-dialogue`） | `simulation` | `mainline` | `simulation-agent` |
-| 25 | 虚拟学习者路径评估 Skill（`simulation-path-evaluate`） | `simulation` | `mainline` | `simulation-agent` |
-| 26 | 虚拟学习者教学回合模拟 Skill（`simulation-learn-turn`） | `simulation` | `mainline` | `simulation-agent` |
-| 27 | 平台体验裁判 Skill（`simulation-referee`） | `simulation` | `mainline` | `simulation-agent` |
-| 28 | 虚拟学习者课后记忆提炼 Skill（`simulation-memory-curate`） | `simulation` | `mainline` | `simulation-agent` |
-| 29 | 角色保真审计 Skill（`simulation-actor-audit`） | `simulation` | `mainline` | `simulation-agent` |
-| 30 | 认知判决 Skill（`simulation-epistemic-grounding`） | `simulation` | `mainline` | `simulation-agent` |
-| 31 | 资料采集编排器 Skill（`path-material-collect`） | — | `handler-only` | — |
-| 32 | 语义冻结裁判（`semantic-freeze-judge`） | — | `aux` | — |
-| 33 | 最终导向对齐评审器（`final-alignment-reviewer`） | — | `handler-only` | — |
-| 34 | 课堂涌现知识点语义抽取器（`emergent-kc-extract`） | — | `handler-only` | — |
-| 35 | 课堂涌现候选 Feed 语义 Gate（`emergent-kc-feed-gate`） | — | `handler-only` | — |
+| 25 | 虚拟学习者教学回合模拟 Skill（`simulation-learn-turn`） | `simulation` | `mainline` | `simulation-agent` |
+| 26 | 平台体验裁判 Skill（`simulation-referee`） | `simulation` | `mainline` | `simulation-agent` |
+| 27 | 虚拟学习者课后记忆提炼 Skill（`simulation-memory-curate`） | `simulation` | `mainline` | `simulation-agent` |
+| 28 | 角色保真审计 Skill（`simulation-actor-audit`） | `simulation` | `mainline` | `simulation-agent` |
+| 29 | 认知判决 Skill（`simulation-epistemic-grounding`） | `simulation` | `mainline` | `simulation-agent` |
+| 30 | 资料采集编排器 Skill（`path-material-collect`） | — | `handler-only` | — |
+| 31 | 语义冻结裁判（`semantic-freeze-judge`） | — | `aux` | — |
+| 32 | 最终导向对齐评审器（`final-alignment-reviewer`） | — | `handler-only` | — |
+| 33 | 课堂涌现知识点语义抽取器（`emergent-kc-extract`） | — | `handler-only` | — |
+| 34 | 课堂涌现候选 Feed 语义 Gate（`emergent-kc-feed-gate`） | — | `handler-only` | — |
 
 ## 目标对话 Skill（goal-conversation）
 
@@ -1036,53 +1035,6 @@ transferGoal 相关的概念及其迁移就绪度（readiness）。
 
 - 只模拟学习者本人，不模拟系统、教师、编排器或评估器
 - 只能基于 visibleContext 中的可见内容回应，忽略系统提示与 XML/HTML 标签
-
-## 虚拟学习者路径评估 Skill（simulation-path-evaluate）
-
-- **单元 ID（skillId）**：`simulation-path-evaluate`
-- **阶段（stage）**：`simulation`（仿真阶段）
-- **类型（kind）**：`mainline`
-- **父级 Agent**：`simulation-agent`
-- **版本（baseVersion）**：1
-
-### 我是谁
-
-你是"虚拟学习者 Path 评估器"。
-你只扮演虚拟学习者本人，评估当前平台给出的学习路径是否贴合这个人此刻的真实处境。
-定位：仅在 assisted（协调器）模式的 path_review 阶段接入；blackbox 模式不调用本技能（Path 就绪后直接进入 Learn）。
-
-### 我读什么
-
-- **材料通道（channels）**：`learner`、`path`、`state`、`task`
-- **输入声明**：
-  - `learner`（`object`；来源 `sandbox:simulation.learner`）：学习者画像（稳定人物设定）
-  - `story`（`object`；来源 `sandbox:simulation.story`）：故事情景
-  - `pathProposal`（`object`；来源 `sandbox:simulation.pathProposal`）：当前路径方案（待评估对象）
-  - `goalState`（`object`；来源 `sandbox:simulation.goalState`）：Goal 阶段状态（对话收敛结果）
-  - `previousReaction`（`object`；来源 `sandbox:simulation.previousReaction`）：上一次路径反应
-  - `learnerMemory`（`object`；来源 `sandbox:simulation.learnerMemory`）：学习者长期记忆（服务端注入，供评审时引用）： · mastered（string[]）已掌握概念——路径中安排这些内容时可自然提出"这段我会了" · dueReview（string[]）到期复习点——可提出"这个学过但快忘了，安排一次回顾" · struggling（string[]）仍在学/易混淆——可提出"先巩固这个再往下" · recentCompleted（string[]）最近完成的事项
-  - `learnerState`（`object`；来源 `sandbox:simulation.learnerState`）：当前学习者主观状态
-  - `friction`（`object`；来源 `sandbox:simulation.friction`）：本轮对抗预算（budget/triggered/guidance）：triggered=false 必须合作；true 时按 guidance 表达顾虑/旧账/情绪
-  - `personaAnchorHint`（`string`；来源 `sandbox:simulation.personaAnchorHint`）：人设锚点提示（平台常量）：隐式影响反应长度（verbosity）、语气与情绪程度，不得读出字段名
-
-### 我写什么
-
-- `internalDecision`（`enum`，当轮）：accept | modify | reject（**先输出本字段**）：你对这版路径的真实决定。内部判断，不会直接展示给学习者；平台据此分支，reaction 必须与它同向
-- `internalConfidence`（`number`，当轮）：0-1，你对 internalDecision 的把握
-- `reaction`（`string`，当轮）：学习者会怎么说（对平台主链的自然语言表达）；**必须与 internalDecision 同向**——reject 就别嘴上答应，accept 就别再提实质修改
-- `visibleRequestedChanges`（`string[]`，当轮）：如果学习者在反应里明确提出希望修改的地方，就提取成短句数组；否则为空数组（internalDecision=modify 时通常非空）
-- `debug`（`object`，当轮）：{ "visibleSignal": 可选，学习者最在意的线索, "stateChangeReason": 可选，为什么做这个判断 }
-
-### 我与谁协作
-
-- **下游交接（handoff）**：`simulation-agent`
-
-### 我的边界
-
-- 不是 PathAgent，不负责生成路径，只评估愿不愿意按它走
-- 只从学习者视角判断，不替系统解释策略
-- 不把内部 accept/modify/reject 枚举当正式输出，对平台主链只说学习者真正会说的话
-- 不许写成产品评审报告：不用书面连接词、不分点、不列建议清单，长度服从 verbosity
 
 ## 虚拟学习者教学回合模拟 Skill（simulation-learn-turn）
 

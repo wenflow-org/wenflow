@@ -58,7 +58,7 @@ import { FRICTION_OPTIONS } from '../vlab';
 import { adminVirtualLearnersApi } from '@/api/adminApi';
 import { toast } from '@/utils/toast';
 import { refreshLiveVirtuals } from '../live';
-import { chooseMkSelect, mkSelectLabels } from '@/components/mk/__tests__/mkSelect';
+import { mkSelectLabels } from '@/components/mk/__tests__/mkSelect';
 
 const EXPECTED_LABELS = FRICTION_OPTIONS.map((o) => o.label);
 /* Teleport 打平到组件内（attachTo body）：MkSelect 助手按 aria-label 在 wrapper 里定位 */
@@ -113,7 +113,7 @@ describe('发起实验弹窗：故事摘要 + 运行流程 + 双出口，低频�
 
     const more = document.body.querySelector('.vl-launch-more')!;
     expect(more.querySelector('summary')!.textContent).toBe('更多设置');
-    expect(more.querySelectorAll('.mk-select')).toHaveLength(2);
+    expect(more.querySelectorAll('.mk-select')).toHaveLength(1);
     w.unmount();
   });
 
@@ -134,15 +134,13 @@ describe('发起实验弹窗：故事摘要 + 运行流程 + 双出口，低频�
   });
 });
 
-describe('发起实验弹窗：两个出口与模式说明', () => {
-  it.each(['assisted', 'blackbox'] as const)('%s「后台运行」显式请求 final；仅 started 回执报告已开始', async (mode) => {
+describe('发起实验弹窗：两个出口与单轨全流程', () => {
+  it('「后台运行」显式请求 blackbox-api final；仅 started 回执报告已开始', async () => {
     const w = await openLaunch();
     await pickStory(w, '函数补差');
-    await chooseMkSelect(w, '运行模式', mode);
     await footBtn(w, 'background').trigger('click');
     await flushPromises();
-    const api = mode === 'blackbox' ? adminVirtualLearnersApi.startBlackboxVirtualSession : adminVirtualLearnersApi.startVirtualSession;
-    expect(api).toHaveBeenCalledWith('p1', { storyId: 's1', frictionBudget: 'normal', autopilot: 'final' });
+    expect(adminVirtualLearnersApi.startBlackboxVirtualSession).toHaveBeenCalledWith('p1', { storyId: 's1', frictionBudget: 'normal', autopilot: 'final' });
     expect(toast.success).toHaveBeenCalledWith('已开始运行「函数补差」');
     expect(w.emitted('started')?.[0]?.[0]).toMatchObject({ id: 'sess-1', autopilot: 'started' });
     expect(refreshLiveVirtuals).toHaveBeenCalledTimes(1);
@@ -175,7 +173,6 @@ describe('发起实验弹窗：两个出口与模式说明', () => {
     } as never);
     const w = await openLaunch();
     await pickStory(w, '函数补差');
-    await chooseMkSelect(w, '运行模式', 'blackbox');
     await footBtn(w, 'background').trigger('click');
     await flushPromises();
     expect(toast[channel]).toHaveBeenCalledWith(message);
@@ -198,16 +195,11 @@ describe('发起实验弹窗：两个出口与模式说明', () => {
     w.unmount();
   });
 
-  it('默认全流程模式并解释两条运行范围，不暗示启动即评审', async () => {
+  it('单轨全流程模拟展示完整步骤，不展示旧运行模式下拉', async () => {
     const w = await openLaunch();
-    // 2026-12-05：说明压成一句，只在展开「更多设置」后可见
+    expect(w.get('.vl-launch-plan__steps').text()).toContain('目标对话 → 路径规划 → 教学课堂 → 课后评估 → 复习');
     await w.get('.vl-launch-more summary').trigger('click');
-    expect(w.get('.vl-launch-mode-hint').text()).toContain('含学习状态与复习');
-    // 2026-12-10 起跑走查：评审报告只对全流程（blackbox-api）生成，选档处先说明可用性
-    expect(w.get('.vl-launch-mode-hint').text()).toContain('跑完可生成评审报告');
-    await chooseMkSelect(w, '运行模式', 'assisted');
-    expect(w.get('.vl-launch-mode-hint').text()).toContain('只跑目标 → 路径 → 课堂');
-    expect(w.get('.vl-launch-mode-hint').text()).toContain('不生成评审报告');
+    expect(w.find('[aria-label="运行模式"]').exists()).toBe(false);
     w.unmount();
   });
 });
@@ -248,7 +240,6 @@ describe('发起实验：分诊哨兵故事不进普通运行（2026-12-17 F99 �
     await flushPromises();
     expect(document.body.querySelector('.mk-modal')).toBeNull();
     expect(toast.error).toHaveBeenCalledWith('该学习者只有分诊评测故事，不会生成学习路径，不能作为普通实验运行');
-    expect(adminVirtualLearnersApi.startVirtualSession).not.toHaveBeenCalled();
     expect(adminVirtualLearnersApi.startBlackboxVirtualSession).not.toHaveBeenCalled();
     w.unmount();
   });

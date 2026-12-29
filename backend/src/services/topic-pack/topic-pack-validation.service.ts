@@ -19,7 +19,7 @@ import prisma from '../../config/database';
 import telemetryPrisma from '../../config/telemetry-database';
 import { logger } from '../../utils/logger';
 import { createSessionForProfile } from '../../modules/virtual-lab/session-factory';
-import simulationCoordinator from '../../modules/virtual-lab/coordinators/simulation.coordinator';
+import blackboxVirtualLearnerRunner from '../../modules/virtual-lab/blackbox-runner';
 import { runBackgroundTask } from './topic-pack-background';
 import { summarizeCosts } from '../cost/model-cost';
 import { extractMaterialUsageFromTemplate } from '../materials/topic-pack-bridge';
@@ -403,6 +403,7 @@ async function runPersona(input: {
       hasStoryContextOverride: true,
       storyContextOverride: input.syntheticStory as unknown as Record<string, unknown>,
       topicPackId: input.packId,
+      blackboxOperatorId: 'topic-pack-validator',
     });
     if (!session) {
       return { ...base, status: 'failed', error: '虚拟学习者不存在或故事池为空' };
@@ -438,58 +439,102 @@ async function drivePersonaSession(
   session: { id: string; userId: string },
   base: ValidationPersonaResult
 ): Promise<ValidationPersonaResult> {
-  // Goal 逐轮推进（与 autopilot 的 assisted 语义一致：收敛即停，不越过路径生成）
-  let converged = false;
+  // 单轨 blackbox-api：通过真实 C 端 HTTP 栈驱动 Goal 逐轮推进 → 等 Path 就绪
+  const operatorId = 'topic-pack-validator';
+  let pathId: string | null = null;
   let lastError: string | null = null;
+  let lastObservation: { stage?: string; availableActions?: string[] } | undefined;
+  let stepCounter = 0;
+
+  const readTraceCount = async (): Promise<number> => {
+    const row = await prisma.virtual_sessions.findUnique({
+      where: { id: session.id },
+      select: { stageResults: true },
+    });
+    const parsed = row?.stageResults ? (() => { try { return JSON.parse(row.stageResults) as Record<string, unknown>; } catch { return {}; } })() : {};
+    const blackbox = (parsed.blackbox || {}) as { publicTrace?: unknown[] };
+    return Array.isArray(blackbox.publicTrace) ? blackbox.publicTrace.length : 0;
+  };
+
   for (let round = 0; round < input.goalRounds; round += 1) {
-    const step = await simulationCoordinator.runLeasedExclusive(session.id, () =>
-      simulationCoordinator.executeSingleStep({ sessionId: session.id, userId: session.userId, mode: 'auto-loop' })
+    stepCounter += 1;
+    const expectedTraceCount = await readTraceCount();
+    const command = await blackboxVirtualLearnerRunner.runCommand(
+      {
+        sessionId: session.id,
+        operatorId,
+        commandId: `tp-val-goal-${input.packId}-${session.id}-${stepCounter}`,
+        kind: 'step',
+        request: {},
+        expectedTraceCount,
+      },
+      () => blackboxVirtualLearnerRunner.autoStep(session.id, operatorId)
     );
-    if (step.goalReady) {
-      converged = true;
+    const interaction = (command.result as { result?: { control?: Record<string, unknown>; observation?: { stage?: string; availableActions?: string[] } } } | undefined)?.result;
+    const control = (interaction?.control || {}) as Record<string, unknown>;
+    lastObservation = interaction?.observation;
+    if (typeof control.conversationId === 'string' && control.conversationId) {
+      base.conversationId = control.conversationId;
+    }
+    if (control.terminalCode === 'GOAL_ENDED_WITHOUT_PATH') {
+      return { ...base, status: 'goal_not_converged', error: '平台分诊为不排课，未生成路径' };
+    }
+    if (control.learnerExitReason || lastObservation?.stage === 'abandoned') {
+      return { ...base, status: 'goal_not_converged', error: '学习者在 Goal 阶段离场' };
+    }
+    if (typeof control.learningPathId === 'string' && control.learningPathId) {
+      pathId = control.learningPathId;
       break;
     }
-    if (step.learnerEnded || step.noPath) {
-      return {
-        ...base,
-        status: 'goal_not_converged',
-        error: step.learnerEnded ? '学习者在 Goal 阶段离场' : '平台分诊为不排课，未生成路径',
-      };
-    }
-    if (!step.success) {
-      lastError = step.error || 'Goal 推进失败';
+    if (lastObservation?.stage === 'error') {
+      lastError = 'Goal 推进失败';
       break;
     }
   }
-  if (!converged) {
+
+  if (!pathId) {
+    const afterGoal = await prisma.virtual_sessions.findUnique({
+      where: { id: session.id },
+      select: { goalConversationId: true, learningPathId: true },
+    });
+    base.conversationId = base.conversationId ?? afterGoal?.goalConversationId ?? null;
+    pathId = afterGoal?.learningPathId ?? null;
+  }
+  if (!pathId) {
     return { ...base, status: 'goal_not_converged', error: lastError || `Goal 在 ${input.goalRounds} 轮内未收敛` };
   }
-
-  // 会话 id 由首次推进后落库的 goalConversationId 提供（step 结果不直接回传它）
-  const afterGoal = await prisma.virtual_sessions.findUnique({
-    where: { id: session.id },
-    select: { goalConversationId: true },
-  });
-  base.conversationId = afterGoal?.goalConversationId ?? null;
-
-  // 触发路径生成并等就绪
-  await simulationCoordinator.runLeasedExclusive(session.id, async () => {
-    await simulationCoordinator.advanceToPathGeneration(session.id);
-  });
-  const fresh = await prisma.virtual_sessions.findUnique({
-    where: { id: session.id },
-    select: { learningPathId: true },
-  });
-  const pathId = fresh?.learningPathId ?? null;
-  if (!pathId) {
-    return { ...base, status: 'path_timeout', error: '路径未生成（learningPathId 为空）' };
-  }
   base.pathId = pathId;
-  const wait = await simulationCoordinator.waitForPathReady(session.id, pathId, input.pathWaitMs);
-  if (!wait.ready) {
-    return { ...base, status: 'path_timeout', error: wait.reason || '路径未在时限内就绪' };
+
+  if (lastObservation?.availableActions?.includes('start_learning')) {
+    return { ...base, status: 'path_ready' };
   }
-  return { ...base, status: 'path_ready' };
+
+  const deadline = Date.now() + Math.max(0, input.pathWaitMs);
+  let obsCounter = 0;
+  while (Date.now() <= deadline) {
+    obsCounter += 1;
+    const expectedTraceCount = await readTraceCount();
+    const observed = await blackboxVirtualLearnerRunner.runCommand(
+      {
+        sessionId: session.id,
+        operatorId,
+        commandId: `tp-val-obs-${input.packId}-${session.id}-${obsCounter}`,
+        kind: 'observe',
+        request: {},
+        expectedTraceCount,
+      },
+      () => blackboxVirtualLearnerRunner.observe(session.id, operatorId)
+    );
+    const obs = observed.result?.observation as { stage?: string; availableActions?: string[] } | undefined;
+    if (obs?.availableActions?.includes('start_learning')) {
+      return { ...base, status: 'path_ready' };
+    }
+    if (obs?.stage === 'error') {
+      return { ...base, status: 'path_timeout', error: '路径生成失败' };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  return { ...base, status: 'path_timeout', error: '路径未在时限内就绪' };
 }
 
 export interface StartValidationResult {

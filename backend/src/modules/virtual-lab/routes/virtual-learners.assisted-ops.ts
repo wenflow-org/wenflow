@@ -9,10 +9,10 @@ import { logger } from '../../../utils/logger';
 import { validateBody } from '../../../core/validation';
 import { AppError, BadRequestError, ConflictError, isAppError, NotFoundError, UnauthorizedError } from '../../../core/app-error';
 import { withTransaction } from '../../../utils/with-transaction';
-import simulationCoordinator from '../coordinators/simulation.coordinator';
+import { runWithSessionLease } from '../services/session-lease.service';
 import { assertPathMutationSafe } from '../../../services/learning/path-mutation-safety';
 import { findProfileById, countAllInstances, listCleanupCandidatesBefore } from '../services/virtual-learner-profile.repo';
-import { findSessionById, findSessionsByIdPair, overwriteSessionStageResults, createAdminAuditLog, findLiveSessionsByProfiles } from '../services/virtual-session.repo';
+import { findSessionById, findSessionsByIdPair, createAdminAuditLog, findLiveSessionsByProfiles } from '../services/virtual-session.repo';
 import { selectCleanupCandidates } from '../services/cleanup-candidates';
 import { virtualSessionReclaimService } from '../../../modules/virtual-lab/session-reclaim.service';
 import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../../../services/platform/virtual-session-log-store';
@@ -23,21 +23,10 @@ import { cardLibraryAdminService, CardDeleteError, type CardCleanupScope } from 
 import { sendVirtualSessionError } from '../../../core/virtual-session-http';
 import type { LeaseClientLike, VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
-import { createSessionForProfile, parseJson } from '../../../modules/virtual-lab/session-factory';
+import { parseJson } from '../../../modules/virtual-lab/session-factory';
 import { regenerateWrapup } from '../../../services/ai-teaching/teaching-wrapup-regen';
 import { parseLearningProgress, parseStageResults } from './virtual-learners.projections';
-import { parseSimulationLimit, runAssistedSessionMutation, stopLiveRunsForProfile } from './virtual-learners.assisted-shared';
-
-/** POST /:profileId/regression-run：故事选择 + maxGoalRounds（缺省 20，1..50 由 handler 校验）+ 提示词覆盖。 */
-const regressionRunBodySchema = z.object({
-  storyId: z.string().optional(),
-  storyIndex: z.number().optional(),
-  maxGoalRounds: z.coerce.number().default(20),
-  systemPromptOverrides: z.object({
-    goalAgent: z.string().optional(),
-    pathAgent: z.string().optional(),
-  }).passthrough().nullish(),
-}).passthrough().prefault({});
+import { stopLiveRunsForProfile } from './virtual-learners.assisted-shared';
 
 /** POST /batch-delete：profileIds 至少一个/单批上限由 handler 校验（元素按 String 映射）。 */
 const batchDeleteBodySchema = z.object({
@@ -130,7 +119,7 @@ router.delete('/sessions/:sessionId', async (req: Request, res, next) => {
       throw new NotFoundError('模拟会话不存在');
     }
 
-    const session = await simulationCoordinator.runLeasedExclusive(sessionId, async assertLeaseOwned => {
+    const session = await runWithSessionLease(sessionId, async assertLeaseOwned => {
       const leasedSession = await findSessionById(sessionId);
       if (!leasedSession) throw new NotFoundError('模拟会话不存在');
 
@@ -230,7 +219,7 @@ router.delete('/sessions/:sessionId', async (req: Request, res, next) => {
       }, { label: 'virtual-learners.cascadeDeleteSession' });
 
       return { session: leasedSession, deletedTeachingCount, deletedEvidenceCount, deletedPredictionCount };
-    }, { skipFinalLeaseCheck: true });
+    });
 
     if (session.deletedTeachingCount > 0 || session.deletedEvidenceCount > 0 || session.deletedPredictionCount > 0) {
       try {
@@ -297,75 +286,6 @@ router.delete('/sessions/:sessionId', async (req: Request, res, next) => {
     }
     logger.error('删除模拟会话失败:', error);
     sendVirtualSessionError(res, error, '删除模拟会话失败');
-  }
-});
-
-/**
- * 回归测试: 跑一个完整的 Goal→Path 流程, 可指定 prompt 版本 override
- * POST /api/admin/virtual-learners/:profileId/regression-run
- */
-router.post('/:profileId/regression-run', validateBody(regressionRunBodySchema), async (req: Request, res, next) => {
-  try {
-    const userId = req.user?.userId;
-    if (!userId) {
-      throw new UnauthorizedError('未登录');
-    }
-
-    const { profileId } = req.params;
-    const { storyId, storyIndex, maxGoalRounds: requestedMaxGoalRounds, systemPromptOverrides } = req.body || {};
-    const maxGoalRounds = parseSimulationLimit(requestedMaxGoalRounds, 20, 50, 'maxGoalRounds');
-
-    const profile = await findProfileById(profileId);
-    if (!profile) {
-      throw new NotFoundError('虚拟用户不存在');
-    }
-
-    // 1. 创建新 session
-    const session = await createSessionForProfile(profileId, { storyId, storyIndex });
-    if (!session) {
-      throw new NotFoundError('虚拟用户不存在或故事池为空');
-    }
-    const sessionId = session.id;
-
-    // 2. 执行全自动 (Goal→Path→Learn 一条龙, 受 maxGoalRounds 限制)
-    const result = await runAssistedSessionMutation(sessionId, async (leasedSession, assertLeaseOwned) => {
-      if (systemPromptOverrides && typeof systemPromptOverrides === 'object') {
-        const goalAgent = typeof systemPromptOverrides.goalAgent === 'string' ? systemPromptOverrides.goalAgent.trim() : '';
-        const pathAgent = typeof systemPromptOverrides.pathAgent === 'string' ? systemPromptOverrides.pathAgent.trim() : '';
-        if (goalAgent || pathAgent) {
-          await assertLeaseOwned();
-          await overwriteSessionStageResults(sessionId, JSON.stringify({
-            ...parseJson(leasedSession.stageResults, {}),
-            systemPromptOverrides: { goalAgent: goalAgent || undefined, pathAgent: pathAgent || undefined }
-          }));
-          await assertLeaseOwned();
-        }
-      }
-
-      return simulationCoordinator.executeFullSession(sessionId, {
-        maxRounds: maxGoalRounds,
-        maxMilestones: 5,
-        continueOnTaskComplete: false, // 回归测试只跑首个 task
-        autoAdvanceToPath: true,
-        autoAdvanceToLearning: false  // 回归测试主要看 Goal+Path, 不跑完整 Learn
-      });
-    });
-
-    res.json({
-      success: result.success,
-      data: {
-        sessionId,
-        ...result,
-      },
-      error: result.error
-    });
-  } catch (error) {
-    if (isAppError(error)) {
-      next(error);
-      return;
-    }
-    logger.error('回归测试失败:', error);
-    sendVirtualSessionError(res, error, '回归测试失败');
   }
 });
 

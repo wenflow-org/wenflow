@@ -32,6 +32,7 @@ import type { VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types'
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../../modules/virtual-lab/session-factory';
 import { AppError, BadRequestError, NotFoundError, isAppError } from '../../../core/app-error';
+import { requireUser } from '../../../middleware/require-user';
 import {
   buildSessionSummary,
 } from './virtual-learners.projections';
@@ -816,6 +817,7 @@ router.post('/:id/start-session', validateBody(startSessionBodySchema), async (r
       storyId,
       storyIndex,
       frictionBudget,
+      blackboxOperatorId: requireUser(req).userId,
       ...(allowTriageStory === true ? { allowTriageStory: true } : {}),
     });
     if (!session) {

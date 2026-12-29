@@ -1147,33 +1147,6 @@
       "enumValues": null
     }
   },
-  "simulation-path-evaluate": {
-    "debug": {
-      "type": "object",
-      "optional": false,
-      "enumValues": null
-    },
-    "internalConfidence": {
-      "type": "number",
-      "optional": false,
-      "enumValues": null
-    },
-    "internalDecision": {
-      "type": "enum",
-      "optional": false,
-      "enumValues": null
-    },
-    "reaction": {
-      "type": "string",
-      "optional": false,
-      "enumValues": null
-    },
-    "visibleRequestedChanges": {
-      "type": "string[]",
-      "optional": false,
-      "enumValues": null
-    }
-  },
   "simulation-persona-designer": {
     "personaSeed": {
       "type": "object",

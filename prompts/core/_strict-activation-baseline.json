@@ -122,12 +122,6 @@
       "no-structured-declaration"
     ]
   },
-  "simulation-path-evaluate": {
-    "active": false,
-    "blocking": [
-      "no-structured-declaration"
-    ]
-  },
   "simulation-persona-designer": {
     "active": false,
     "blocking": [

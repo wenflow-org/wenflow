@@ -18,10 +18,7 @@ import type {
   UpdateVirtualLabSettingsRequest,
   CreateVirtualLearnerRequest,
   StartVirtualSessionRequest,
-  VirtualSessionAutoRequest,
   VirtualSessionDayTimelineQuery,
-  StartVirtualLearningRequest,
-  VirtualSessionAutoLearningRequest,
   AutopilotStartRequest,
   UpdateSessionSimulationConfigRequest,
   ResetVirtualSessionClockRequest,
@@ -59,10 +56,7 @@ export type {
   VirtualLearnerPersonalityTraits,
   CreateVirtualLearnerRequest,
   StartVirtualSessionRequest,
-  VirtualSessionAutoRequest,
   VirtualSessionDayTimelineQuery,
-  StartVirtualLearningRequest,
-  VirtualSessionAutoLearningRequest,
   AutopilotStartRequest,
   SimulationClockConfig,
   UpdateSessionSimulationConfigRequest,
@@ -179,10 +173,6 @@ export const adminVirtualLearnersApi = {
     return adminAxios.delete(`/admin/virtual-learners/${id}`);
   },
 
-  startVirtualSession: async (profileId: string, data?: StartVirtualSessionRequest) => {
-    return adminAxios.post(`/admin/virtual-learners/${profileId}/start-session`, data || {});
-  },
-
   startBlackboxVirtualSession: async (profileId: string, data?: StartVirtualSessionRequest) => {
     return adminAxios.post(`/admin/virtual-learners/${profileId}/start-blackbox-session`, data || {});
   },
@@ -209,10 +199,6 @@ export const adminVirtualLearnersApi = {
     });
   },
 
-  virtualSessionStep: async (sessionId: string) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/step`);
-  },
-
   executeBlackboxVirtualAction: async (sessionId: string, action: Record<string, unknown>, expectedTraceCount: number) => {
     return sendBlackboxCommand(
       `/admin/virtual-learners/sessions/${sessionId}/blackbox-action`,
@@ -225,28 +211,6 @@ export const adminVirtualLearnersApi = {
 
   rerunBlackboxVirtualSession: async (sessionId: string) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/blackbox-rerun`, {});
-  },
-
-  virtualSessionAuto: async (sessionId: string, data?: VirtualSessionAutoRequest) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/auto`, data);
-  },
-
-  virtualSessionAdvancePath: async (sessionId: string) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/advance-path`);
-  },
-
-  reviewVirtualSessionPath: async (sessionId: string) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/review-path`);
-  },
-
-  acceptVirtualSessionPath: async (sessionId: string, options: { force?: boolean } = {}) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/accept-path`, {
-      force: options.force === true,
-    });
-  },
-
-  replanVirtualSessionPath: async (sessionId: string) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/replan-path`);
   },
 
   getVirtualSessionPathStatus: async (sessionId: string) => {
@@ -266,18 +230,6 @@ export const adminVirtualLearnersApi = {
     return adminAxios.get(`/admin/virtual-learners/sessions/${sessionId}/day-timeline`, { params });
   },
 
-  startVirtualLearning: async (sessionId: string, data?: StartVirtualLearningRequest) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/start-learning`, data);
-  },
-
-  virtualSessionLearningStep: async (sessionId: string) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/teaching-step`);
-  },
-
-  virtualSessionAutoLearning: async (sessionId: string, data?: VirtualSessionAutoLearningRequest) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/auto-learning`, data);
-  },
-
   /** 全自动模式：target='stage' 阶段级（推进完当前阶段即停）/ 'final' 全局级（直达 Path 全部完成，默认） */
   autopilotStart: async (sessionId: string, data?: AutopilotStartRequest) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/autopilot/start`, data || {});
@@ -287,10 +239,6 @@ export const adminVirtualLearnersApi = {
   },
   autopilotStatus: async (sessionId: string) => {
     return adminAxios.get(`/admin/virtual-learners/sessions/${sessionId}/autopilot`);
-  },
-
-  virtualSessionWrapup: async (sessionId: string) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/wrapup`);
   },
 
   /* 批量新建（服务端队列）2026-10-25 退役：建号只在卡库（导入卡 / 平台生产 / 预置一键加载），
@@ -311,28 +259,6 @@ export const adminVirtualLearnersApi = {
   /** 推进日期模拟：按课表向前推进 days 个"上课日"（跳过非上课日）；runTasks=true 时在该模拟日真实跑课 */
   advanceVirtualSessionDay: async (sessionId: string, data: AdvanceVirtualSessionDayRequest = {}) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/advance-day`, data);
-  },
-
-  restartVirtualSessionPath: async (sessionId: string) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/restart-path`);
-  },
-
-  restartVirtualLearning: async (sessionId: string, data?: StartVirtualLearningRequest) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/restart-learning`, data);
-  },
-
-  stopVirtualLearning: async (sessionId: string) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/stop-learning`);
-  },
-
-  /** 暂停会话（温和暂停，非紧急停止） */
-  pauseVirtualSession: async (sessionId: string) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/pause`);
-  },
-
-  /** 恢复暂停的会话 */
-  resumeVirtualSession: async (sessionId: string) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/resume`);
   },
 
   getVirtualSessionLogs: async (sessionId: string) => {

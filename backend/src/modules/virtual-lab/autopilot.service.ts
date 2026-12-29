@@ -15,19 +15,16 @@ import { logger } from '../../utils/logger'
 import { withTransaction } from '../../utils/with-transaction'
 import { runWithContext } from '../../gateway/api-gateway/context'
 import { asErrorLike } from './vlab-types'
-import simulationCoordinator from './coordinators/simulation.coordinator'
-import blackboxVirtualLearnerRunner from './blackbox-runner'
+import { assertBlackboxSessionMode } from './session-mode'
 import { safeJsonParse } from '../../utils/safe-json'
-import { resolveSessionBudget, computeLearnProgressSignature } from './session-budget'
+import { resolveSessionBudget } from './session-budget'
+import blackboxVirtualLearnerRunner from './blackbox-runner'
 import { getRuntimeVirtualLabSettings } from './services/virtual-lab-settings.service'
 import { resolveSessionSimulatedNow } from './services/simulation-clock-resolver'
 import { runWithSimulatedClock } from './services/simulation-clock-context'
 import type { VirtualSessionWithProfile } from './vlab-types'
 
 import {
-  AUTOPILOT_GOAL_MAX_ROUNDS,
-  AUTOPILOT_GOAL_RETRIES,
-  AUTOPILOT_LESSON_RECOVERY_LIMIT,
   AUTOPILOT_LOOP_PAUSE_MS,
   AUTOPILOT_CONCURRENCY_LIMIT_FALLBACK,
   AutopilotMode,
@@ -39,7 +36,6 @@ import {
   AUTOPILOT_RECONCILE_INTERVAL_MS,
   isStaleAutopilotRun,
   autopilotStatusForTerminalSession,
-  isRecoverableLearnError,
   parseStageResults,
 } from './autopilot.types';
 export * from './autopilot.types';
@@ -51,7 +47,6 @@ import {
   settleBlackboxTerminalImpl,
   executeBlackboxLoopImpl,
   markStageReachedImpl,
-  executeAssistedStageLoopImpl,
   executeBlackboxStageLoopImpl,
 } from './autopilot.loops';
 
@@ -188,6 +183,7 @@ export class AutopilotService {
     })
     if (!session) throw new Error('模拟会话不存在')
     if (TERMINAL_STATUSES.has(session.status)) throw new AutopilotTerminalError()
+    assertBlackboxSessionMode(parseStageResults(session.stageResults))
 
     const mode = this.resolveMode(session)
     const current = AutopilotService.readState(session)
@@ -583,21 +579,11 @@ await this.writeState(sessionId, {
           runId
         },
         async () => {
-          const drive = () => {
-            if (target === 'stage') {
-              return mode === 'blackbox'
-                ? this.executeBlackboxStageLoop(sessionId, runId)
-                : this.executeAssistedStageLoop(sessionId, runId)
-            }
-            return mode === 'blackbox'
-              ? this.executeBlackboxLoop(sessionId, runId)
-              : this.executeAssistedLoop(sessionId, runId)
-          }
-          // M-15（夜间审计）：autopilot 后台链此前无模拟钟 ALS，链内学习步 finalize 的
-          // simulatedNowOr()（memory_traces 回写、review:completed 事件 occurredAt 入队）
-          // 全部落真实墙钟 → memory_traces 同表双钟。这里按当前会话/画像解析模拟时刻，
-          // 与 assisted-shared / advance-day runTasks 同式叠绑上下文；未启用日期模拟的
-          // 实例解析为 null → 不建上下文，行为零变化。
+          const drive = () => (target === 'stage'
+            ? this.executeBlackboxStageLoop(sessionId, runId)
+            : this.executeBlackboxLoop(sessionId, runId))
+          // M-15（夜间审计）：按当前会话/画像解析模拟时刻，绑定 AsyncLocalStorage；
+          // 未启用日期模拟的实例解析为 null → 不建上下文，行为零变化。
           const asOf = await resolveSessionSimulatedNow(session, session.virtual_learner_profiles)
           if (!asOf) return drive()
           logger.info('[autopilot] 已绑定实例模拟钟', { sessionId, runId, asOf: asOf.toISOString() })
@@ -630,298 +616,9 @@ await this.writeState(sessionId, {
   }
 
   // ---------------------------------------------------------------------------
-  // assisted 循环：goal → path(等待生成) → 逐课推进，直至 session=completed
+  // blackbox 循环（单轨）：逐 autoStep 推进（commandId 单调递增，可恢复失败同 key 续跑）
   // ---------------------------------------------------------------------------
 
-  /** 逐单步推进 Goal 阶段（轮间检查停止，可随时安全退出）；返回是否收敛 */
-  private async advanceGoalRoundByRound(sessionId: string, userId: string): Promise<{
-    converged: boolean
-    stopped: boolean
-    lastError?: string
-  }> {
-    for (let round = 0; round < AUTOPILOT_GOAL_MAX_ROUNDS; round += 1) {
-      if (await this.isStopRequested(sessionId)) {
-        await this.markStopped(sessionId, 'stopRequested / 已暂停 / 手动停止')
-        return { converged: false, stopped: true }
-      }
-      const step = await simulationCoordinator.runLeasedExclusive(sessionId, () =>
-        simulationCoordinator.executeSingleStep({ sessionId, userId, mode: 'auto-loop' })
-      )
-      await this.countStep(sessionId)
-      if (step.goalReady) return { converged: true, stopped: false }
-      if (!step.success) return { converged: false, stopped: false, lastError: step.error }
-      // 2026-11-11：学习者在 Goal 阶段离场（去忙/已得到答案）或平台按分诊不排课。
-      // 两种都是**正常收尾**，不能再让自动驾驶把同一个告别回合重跑几十轮。
-      if (step.noPath) {
-        await this.writeState(sessionId, {
-          status: 'completed',
-          completedAt: new Date().toISOString(),
-          lastError: null
-        })
-        logger.info('[autopilot] Goal 正常终局且不排课，自动驾驶收尾', { sessionId })
-        return { converged: false, stopped: true }
-      }
-      if (step.learnerEnded) {
-        await this.markStopped(
-          sessionId,
-          `学习者在 Goal 阶段离场（${step.learnerEndReason || 'learner-ended'}），自动驾驶停止追问`
-        )
-        return { converged: false, stopped: true }
-      }
-      await this.pause()
-    }
-    return { converged: false, stopped: false }
-  }
-
-  private async executeAssistedLoop(sessionId: string, runId: string): Promise<void> {
-    let lessonRecoveries = 0
-    let goalRetries = 0
-    // 无进展看门狗：跨「分片」比较学习进度指纹
-    let noProgressChunks = 0
-    let lastProgressSignature: string | null = null
-
-    // eslint-disable-next-line no-constant-condition
-    while (true) {
-      if (await this.isStopRequested(sessionId)) {
-        await this.markStopped(sessionId, 'stopRequested / 已暂停 / 手动停止')
-        return
-      }
-      const session = await prisma.virtual_sessions.findUnique({
-        where: { id: sessionId },
-        include: { virtual_learner_profiles: true }
-      })
-      if (!session) return
-      if (TERMINAL_STATUSES.has(session.status)) {
-        const completed = session.status === 'completed'
-        if (completed) await this.notifyGoalReached(sessionId, 'assisted')
-        await this.writeState(sessionId, {
-          status: completed ? 'completed' : 'failed',
-          completedAt: new Date().toISOString(),
-          lastStage: session.currentStage,
-          lastError: completed ? null : `会话进入终态：${session.status}`
-        })
-        logger.info('[autopilot] 全自动结束', { sessionId, runId, status: session.status })
-        return
-      }
-
-      const stage = session.currentStage
-      logger.info('[autopilot] assisted 循环推进', { sessionId, runId, stage, steps: AutopilotService.readState(session).steps })
-      await this.writeState(sessionId, { lastStage: stage })
-
-      // ---- Goal 阶段：跑到收敛（自动转 Path）----
-      if (stage === 'goal') {
-        const result = await this.advanceGoalRoundByRound(sessionId, session.userId)
-        if (result.stopped) return
-        if (result.converged) {
-          goalRetries = 0
-          // 关键：Goal 收敛后必须触发 Path 生成并推进阶段（currentStage: goal → path），
-          // 否则主循环下次迭代仍在 goal 阶段，永远不进入 Path/Learn（"Goal 跑完就不跑"根因）
-          try {
-            await simulationCoordinator.runLeasedExclusive(sessionId, async () => {
-              await simulationCoordinator.advanceToPathGeneration(sessionId)
-            })
-          } catch (error: unknown) {
-            logger.warn('[autopilot] Goal 收敛后触发 Path 生成失败', {
-              sessionId,
-              error: asErrorLike(error).message || String(error)
-            })
-          }
-          continue
-        }
-        goalRetries += 1
-        if (goalRetries >= AUTOPILOT_GOAL_RETRIES) {
-          await this.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: result.lastError || `Goal 阶段 ${AUTOPILOT_GOAL_RETRIES} 次尝试后仍未收敛`
-          })
-          return
-        }
-        logger.warn('[autopilot] Goal 未收敛，自动重试', { sessionId, goalRetries })
-        await this.pause()
-        continue
-      }
-
-      // ---- Path 阶段：等待生成就绪并启动 Learn ----
-      if (stage === 'path') {
-        const waitResult = await simulationCoordinator.waitForPathReady(sessionId, session.learningPathId)
-        if (!waitResult.ready) {
-          await this.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: waitResult.reason || 'Path 未就绪'
-          })
-          return
-        }
-        try {
-          const review = await simulationCoordinator.runLeasedExclusive(sessionId, async () =>
-            simulationCoordinator.resolvePathReview(sessionId, { startLearning: true })
-          )
-          if (!review.success) {
-            await this.writeState(sessionId, {
-              status: 'failed',
-              completedAt: new Date().toISOString(),
-              lastError: review.error || '启动 Learn 失败'
-            })
-            return
-          }
-        } catch (error: unknown) {
-          await this.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: `启动 Learn 失败：${asErrorLike(error).message || '未知'}`
-          })
-          return
-        }
-        await this.countStep(sessionId)
-        continue
-      }
-
-      // ---- Teaching 阶段：逐课「分片」推进 ----
-      // 每片 = turnChunkPerLesson 个回合。跑满一片不代表失败，只代表一片结束；
-      // 未收敛则继续下一片，直到收敛 / 撞成本护栏 / 无进展看门狗判定卡死。
-      const currentState = AutopilotService.readState(session)
-      const profileData = safeJsonParse<Record<string, unknown>>(
-        (session as { virtual_learner_profiles?: { profile?: string } }).virtual_learner_profiles?.profile,
-        {}
-      )
-      const budget = resolveSessionBudget({
-        stageResults: parseStageResults(session.stageResults),
-        profileData
-      })
-      const learnResult = await simulationCoordinator.runLeasedExclusive(sessionId, () =>
-        simulationCoordinator.executeAutoLearning(sessionId, {
-          maxMilestones: 20,
-          // 分片大小：本次运行显式回合上限优先，其次画像/故事预算，最后默认
-          maxTurns: currentState.maxTurns ?? budget.turnChunkPerLesson
-        })
-      )
-      await this.countStep(sessionId)
-
-      const after = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
-      if (after) {
-        if (after.status === 'completed') {
-          await this.notifyGoalReached(sessionId, 'assisted')
-          await this.writeState(sessionId, {
-            status: 'completed',
-            completedAt: new Date().toISOString(),
-            lastStage: after.currentStage,
-            lastError: null
-          })
-          logger.info('[autopilot] 目标达成：Path 全部完成', { sessionId, runId })
-          return
-        }
-        if (TERMINAL_STATUSES.has(after.status)) {
-          await this.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: learnResult.error || `会话进入终态：${after.status}`
-          })
-          return
-        }
-      }
-
-      // 分片边界（回合上限）：不是失败。用进度指纹判断这一片是否真的推进了东西，
-      // 有进展 → 继续下一片；连续 N 片零净进展 → 判定卡死（疑似教学死循环）才停止。
-      if (!learnResult.success && String(learnResult.error || '').includes('auto_turn_cap_exhausted')) {
-        // 指纹不含 currentTaskId：任务间打转（A,B,A,B）时每片都换任务但零净进展，
-        // 含「当前任务」会让看门狗被永久绕过（2026-10-24 修正，见 session-budget.ts）
-        const signature = computeLearnProgressSignature(
-          after ? parseStageResults(after.stageResults) : null,
-          { completedTasks: after?.completedTasks }
-        )
-        if (signature !== lastProgressSignature) {
-          lastProgressSignature = signature
-          noProgressChunks = 0
-        } else {
-          noProgressChunks += 1
-        }
-        await this.writeState(sessionId, { noProgressChunks, lastProgressSignature })
-        if (noProgressChunks >= budget.noProgressChunkLimit) {
-          await this.writeState(sessionId, {
-            status: 'incomplete',
-            completedAt: new Date().toISOString(),
-            lastError: `no_progress_watchdog：连续 ${noProgressChunks} 个回合分片（每片 ${budget.turnChunkPerLesson} 回合）无净进展，疑似教学卡死。可检查该课教学设计或手动单步推进`
-          })
-          logger.warn('[autopilot] 无进展看门狗触发，停止（标记 incomplete，非基础设施失败）', {
-            sessionId,
-            noProgressChunks,
-            signature
-          })
-          return
-        }
-        logger.info('[autopilot] 分片边界：本片未收敛，继续下一片', {
-          sessionId,
-          noProgressChunks,
-          chunkTurns: budget.turnChunkPerLesson
-        })
-        await this.pause()
-        continue
-      }
-
-      // 单课失败：可恢复（provider 瞬时）→ restart-learning 续跑，有上限
-      if (!learnResult.success) {
-        const errMsg = String(learnResult.error || '').toLowerCase()
-        // 成本护栏（retry/budget）是终止信号：restart 只会再次耗尽，不可恢复续跑。
-        // 若本课已完成（taskCompleted）只是下一课启动失败：进度保留，直接终态化 failed，
-        // 文案明确「调高预算后可续传」，避免误报为「学习失败」或空转恢复次数。
-        if (learnResult.taskCompleted || errMsg.includes('budget_exhausted')) {
-          await this.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: learnResult.error || '自动学习失败'
-          })
-          return
-        }
-        const recoverable = isRecoverableLearnError(errMsg)
-        if (!recoverable) {
-          await this.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: learnResult.error || '自动学习失败'
-          })
-          return
-        }
-        if (lessonRecoveries >= AUTOPILOT_LESSON_RECOVERY_LIMIT) {
-          await this.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: `单课恢复上限（${AUTOPILOT_LESSON_RECOVERY_LIMIT} 次）已达：${learnResult.error || '未知'}`
-          })
-          return
-        }
-        lessonRecoveries += 1
-        logger.warn('[autopilot] 单课失败，restart-learning 续跑', {
-          sessionId,
-          lessonRecoveries,
-          error: learnResult.error
-        })
-        await this.writeState(sessionId, { lessonRecoveries })
-        try {
-          await simulationCoordinator.runLeasedExclusive(sessionId, () =>
-            simulationCoordinator.restartLearningPhase(sessionId)
-          )
-        } catch (error: unknown) {
-          await this.writeState(sessionId, {
-            status: 'failed',
-            completedAt: new Date().toISOString(),
-            lastError: `重启 Learn 失败：${asErrorLike(error).message || '未知'}`
-          })
-          return
-        }
-        await this.pause()
-        continue
-      }
-
-      await this.pause()
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // blackbox 循环：逐 autoStep 推进（commandId 单调递增，可恢复失败同 key 续跑）
-  // ---------------------------------------------------------------------------
-
-  /** 黑盒推进一步（含可恢复失败同 key 续跑）；返回该步观察的 stage，失败时返回 null */
   /** step 超时对账用的控制面指纹：任一变化即「平台副作用已生效」 */
   private async readBlackboxControlSnapshot(sessionId: string) { return readBlackboxControlSnapshotImpl.call(this, sessionId); }
   private async blackboxAdvance(sessionId: string, stepIndex: number): Promise<{ stage?: string } | null> { return blackboxAdvanceImpl.call(this, sessionId, stepIndex); }
@@ -930,7 +627,6 @@ await this.writeState(sessionId, {
   private async settleBlackboxTerminal(sessionId: string, runId: string, completedStage?: string | null) { return settleBlackboxTerminalImpl.call(this, sessionId, runId, completedStage); }
   private async executeBlackboxLoop(sessionId: string, runId: string): Promise<void> { return executeBlackboxLoopImpl.call(this, sessionId, runId); }
   private async markStageReached(sessionId: string, stage: string) { return markStageReachedImpl.call(this, sessionId, stage); }
-  private async executeAssistedStageLoop(sessionId: string, runId: string): Promise<void> { return executeAssistedStageLoopImpl.call(this, sessionId, runId); }
   private async executeBlackboxStageLoop(sessionId: string, runId: string): Promise<void> { return executeBlackboxStageLoopImpl.call(this, sessionId, runId); }
   private async countStep(sessionId: string) {
     // 事务内读最新 state 再 +1：不得带旧 base 回写，否则会覆盖并发写入的 stopRequested

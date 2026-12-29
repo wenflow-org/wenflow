@@ -108,17 +108,29 @@ const mockMergeStageResults: jest.Mock = jest.fn(async (_sessionId: string, patc
   const stageResults = JSON.parse(session.stageResults || '{}');
   session.stageResults = JSON.stringify({ ...stageResults, ...patch });
 });
+jest.mock('../../../modules/virtual-lab/services/session-lease.service', () => ({
+  __esModule: true,
+  runWithSessionLease: async (
+    _sessionId: string,
+    work: (assertLeaseOwned: () => Promise<void>) => unknown
+  ) => work(async () => undefined),
+}));
+jest.mock('../../../middleware/require-user', () => ({
+  __esModule: true,
+  requireUser: () => ({ userId: 'admin-1' }),
+}));
 jest.mock('../../../modules/virtual-lab/routes/virtual-learners.assisted-shared', () => ({
   __esModule: true,
-  // assisted-shared 是重模块（会拉起 coordinator/学习链）；只补路由注册所需的 schema
   assistedCommandBodySchema: require('zod').z.object({}).passthrough(),
-  getAssistedCommandId: (req: { get?: (name: string) => string | undefined; body?: { commandId?: string } }) =>
-    String(req.get?.('Idempotency-Key') || req.body?.commandId || '').trim(),
-  runAssistedSessionMutation: async (
+  requireBlackboxSession: async () => {
+    if (!mockSessionState.session) throw Object.assign(new Error('模拟会话不存在'), { statusCode: 404 });
+    return mockSessionState.session;
+  },
+  runBlackboxSessionMutation: async (
     _sessionId: string,
     work: (session: ReturnType<typeof makeSession> | null, assertLeaseOwned: () => Promise<void>) => unknown
   ) => work(mockSessionState.session, async () => undefined),
-  runDayLearning: (...args: unknown[]) => mockRunDayLearning(...args),
+  runBlackboxDayLearning: (...args: unknown[]) => mockRunDayLearning(...args),
   mergeSessionStageResults: (...args: unknown[]) => mockMergeStageResults(...args),
 }));
 
@@ -151,6 +163,7 @@ function makeSession(dayIndex: number) {
     currentStage: 'teaching',
     createdAt: new Date('2026-09-14T00:00:00Z'),
     stageResults: JSON.stringify({
+      experiment: { mode: 'blackbox-api', experimentId: 'exp-1', runId: 'run-1', operatorId: 'admin-1', createdAt: '2026-09-14T00:00:00Z' },
       simulationClock: {
         enabled: true,
         baseDate: BASE_DATE,

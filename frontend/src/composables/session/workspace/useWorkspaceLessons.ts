@@ -5,10 +5,7 @@
  * 消费工作区/路径/加载域的只读投影与动作，不自行发请求。
  */
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
-import { askConfirm } from '@/views/admin/useConfirm'
-import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { toast } from '@/utils/toast'
-import { errMsg } from '@/views/admin/live'
 import {
   asRecord, firstText, normalized, numberValue, formatTime
 } from '@/views/admin/cockpitFormat'
@@ -61,13 +58,13 @@ export function useWorkspaceLessons(deps: {
   startPolling: () => void
 }) {
   const {
-    session, sessionId, busy, activeTab, isRealMode, isBlackbox, isTerminal, isFailedTerminal,
+    session, busy, activeTab, isRealMode, isBlackbox, isTerminal, isFailedTerminal,
     terminalStatus, currentStage, bindings, stageResults, stageStatus, teachingDetail,
     teachingDetailFailed, teachingTimedOut, interruptedTerminalStatuses,
     hasPath, goalConverged, pathStatusPath, pathStatusFailed, pathMilestones, pathMilestonesView,
     learningBlockedReason, pathStartable, pathGenerationFailed, pathGenerationInProgress,
     pathReviewAccepted, teachingSessionHistory, learningResult, selectedTeachingSessionId,
-    showCurrentTeaching, showArchivedTeaching, refresh, pollingActive, startPolling
+    showCurrentTeaching, showArchivedTeaching
   } = deps
 
   const learningConversation = computed(() => {
@@ -137,24 +134,7 @@ export function useWorkspaceLessons(deps: {
       return
     }
     if (isRealMode.value) return
-    const id = sessionId.value
-    if (!id || busy.value) return
-    const ok = await askConfirm({
-      title: '从该课开始学习',
-      message: `将从「第 ${lessonNumber(l.taskId)} 课 · ${l.title}」开始学习（跳过当前卡住的课）。\n已完成课程进度保留，未开始课程不会受影响。`,
-      confirmText: '开始学习',
-      danger: false
-    })
-    if (!ok) return
-    busy.value = true
-    try {
-      await adminVirtualLearnersApi.startVirtualLearning(id, { taskId: l.taskId })
-      toast.success(`已从「第 ${lessonNumber(l.taskId)} 课」开始学习`)
-      if (!pollingActive.value && !isTerminal.value) startPolling()
-      void refresh()
-    } catch (e) {
-      toast.error(`启动失败：${errMsg(e)}`)
-    } finally { busy.value = false }
+    toast.info(`「第 ${lessonNumber(l.taskId)} 课 · ${l.title}」尚未开课，请通过自动运行推进`)
   }
 
   /* Learn 空态只反映 Learn 自身状态，不写跨阶段操作引导（解耦：引导在各页操作区与按钮 tooltip） */

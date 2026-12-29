@@ -1,63 +1,40 @@
 /**
- * Simulation Orchestrator Agent - 编排器代理
+ * Simulation Orchestrator Agent - 编排器代理（单轨 blackbox-api）
  *
- * 这个 Agent 是 SimulationOrchestrator 在 Agent Registry 中的代理。
- * 它让 SimulationOrchestrator 能够在 Admin "编排器管理" 页面中可见和可配置。
- *
- * 真正的编排逻辑在 modules/virtual-lab/coordinators/simulation.coordinator.ts
+ * 真正的编排逻辑在 modules/virtual-lab/blackbox-runner.ts。
  */
 
 import { randomUUID as uuidv4 } from 'crypto';
+import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { AgentDefinition, AgentContext, AgentInput, AgentOutput } from '../protocol';
-import simulationOrchestrator from '../../modules/virtual-lab/coordinators/simulation.coordinator';
-
-interface SimulationOperationResult {
-  success?: boolean;
-  error?: string;
-  currentStage?: string;
-  totalRounds?: number;
-  lastResult?: unknown;
-}
-
-async function runLeasedSimulationMutation<T>(
-  sessionId: string,
-  work: () => Promise<T>
-): Promise<T> {
-  return simulationOrchestrator.runLeasedExclusive(sessionId, async () => {
-    const result = await work();
-    return result;
-  });
-}
+import blackboxVirtualLearnerRunner from '../../modules/virtual-lab/blackbox-runner';
 
 export const simulationOrchestratorAgentDefinition: AgentDefinition = {
   id: 'simulation-agent',
   name: '虚拟用户模拟编排器',
-  version: '1.0.0',
+  version: '2.0.0',
   type: 'custom',
   category: 'simulation',
-  description: '编排虚拟用户模拟流程：Goal对话 → Path生成 → Learning阶段。用于测试和验证平台功能。',
+  description: '编排虚拟用户黑盒模拟流程：Goal对话 → Path生成 → Learning阶段 → 课后评估与复习。',
   capabilities: [
     'goal-simulation',
     'path-simulation',
     'learning-simulation',
     'evaluation'
   ],
-  // 文档性元数据，不参与运行时分发/发布（语义见 agents/protocol.ts 的 AgentDefinition.subscribes）：
-  // 下列 publishes 事件名均为描述性说明，全仓无对应 dispatch 调用点，请勿据此排查真实订阅关系。
   subscribes: [],
   publishes: ['simulation:completed', 'simulation:failed'],
   inputSchema: {
     type: 'object',
     properties: {
-      type: { type: 'string', enum: ['single-step', 'auto-loop', 'advance-path'] },
+      type: { type: 'string', enum: ['single-step', 'observe'] },
       goal: { type: 'string', description: '模拟目标' },
       metadata: {
         type: 'object',
         properties: {
           sessionId: { type: 'string', description: '模拟会话ID' },
-          userId: { type: 'string', description: '虚拟用户ID' },
-          maxRounds: { type: 'number', description: '自动循环最大轮次' }
+          userId: { type: 'string', description: '虚拟用户ID' }
         }
       }
     },
@@ -84,6 +61,20 @@ export const simulationOrchestratorAgentDefinition: AgentDefinition = {
   }
 };
 
+async function readExpectedTraceCount(sessionId: string): Promise<number> {
+  const row = await prisma.virtual_sessions.findUnique({
+    where: { id: sessionId },
+    select: { stageResults: true },
+  });
+  if (!row?.stageResults) return 0;
+  try {
+    const parsed = JSON.parse(row.stageResults) as { blackbox?: { publicTrace?: unknown[] } };
+    return Array.isArray(parsed.blackbox?.publicTrace) ? parsed.blackbox.publicTrace.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export async function simulationOrchestratorAgentHandler(
   input: AgentInput,
   context: AgentContext
@@ -94,14 +85,9 @@ export async function simulationOrchestratorAgentHandler(
   try {
     const operationType = input.type as string;
     const sessionId = input.metadata?.sessionId as string;
-    const userId = input.metadata?.userId || context.userId;
+    const operatorId = (input.metadata?.userId || context.userId || 'simulation-agent') as string;
 
-    logger.info('[simulation-agent] 开始执行', {
-      traceId,
-      operationType,
-      sessionId,
-      userId
-    });
+    logger.info('[simulation-agent] 开始执行', { traceId, operationType, sessionId, operatorId });
 
     if (!sessionId) {
       return {
@@ -117,33 +103,25 @@ export async function simulationOrchestratorAgentHandler(
       };
     }
 
-    let result: SimulationOperationResult;
+    const expectedTraceCount = await readExpectedTraceCount(sessionId);
+    const commandId = `sim-agent-${operationType}-${Date.now()}-${uuidv4().slice(0, 8)}`;
+    let stage = 'unknown';
+    let result: unknown;
 
     if (operationType === 'single-step') {
-      result = await runLeasedSimulationMutation(sessionId, () =>
-        simulationOrchestrator.executeSingleStep({
-          sessionId,
-          userId,
-          mode: 'single-step'
-        })
+      const cmd = await blackboxVirtualLearnerRunner.runCommand(
+        { sessionId, operatorId, commandId, kind: 'step', request: {}, expectedTraceCount },
+        () => blackboxVirtualLearnerRunner.autoStep(sessionId, operatorId)
       );
-    } else if (operationType === 'auto-loop') {
-      const maxRounds = input.metadata?.maxRounds || 20;
-      const rounds = await runLeasedSimulationMutation(sessionId, () =>
-        simulationOrchestrator.executeAutoLoop(
-          { sessionId, userId, mode: 'auto-loop' },
-          { maxRounds }
-        )
+      result = cmd.result;
+      stage = (cmd.result as { result?: { observation?: { stage?: string } } } | undefined)?.result?.observation?.stage || 'unknown';
+    } else if (operationType === 'observe') {
+      const cmd = await blackboxVirtualLearnerRunner.runCommand(
+        { sessionId, operatorId, commandId, kind: 'observe', request: {}, expectedTraceCount },
+        () => blackboxVirtualLearnerRunner.observe(sessionId, operatorId)
       );
-      result = {
-        success: true,
-        totalRounds: rounds.length,
-        lastResult: rounds[rounds.length - 1]
-      };
-    } else if (operationType === 'advance-path') {
-      result = await runLeasedSimulationMutation(sessionId, () =>
-        simulationOrchestrator.advanceToPathGeneration(sessionId)
-      );
+      result = cmd.result;
+      stage = (cmd.result as { observation?: { stage?: string } } | undefined)?.observation?.stage || 'unknown';
     } else {
       return {
         success: false,
@@ -159,23 +137,16 @@ export async function simulationOrchestratorAgentHandler(
     }
 
     const duration = Date.now() - startTime;
-    logger.info('[simulation-agent] 执行完成', {
-      traceId,
-      operationType,
-      duration,
-      success: result?.success
-    });
+    logger.info('[simulation-agent] 执行完成', { traceId, operationType, duration, stage });
 
     return {
-      success: result?.success ?? true,
-      userVisible: result?.success
-        ? `模拟操作 ${operationType} 执行成功`
-        : `模拟操作 ${operationType} 执行失败: ${String(result?.error || '未知错误')}`,
+      success: true,
+      userVisible: `模拟操作 ${operationType} 执行成功`,
       internal: {
         core: {
-          stage: result?.currentStage || 'unknown',
-          confidence: result?.success ? 0.9 : 0,
-          isCompleted: operationType === 'advance-path' && result?.success
+          stage,
+          confidence: 0.9,
+          isCompleted: false
         },
         result
       },
@@ -184,7 +155,7 @@ export async function simulationOrchestratorAgentHandler(
         agentId: 'simulation-agent',
         agentName: '虚拟用户模拟编排器',
         agentType: 'custom',
-        confidence: result?.success ? 0.9 : 0,
+        confidence: 0.9,
         generatedAt: new Date().toISOString()
       }
     };
@@ -194,11 +165,7 @@ export async function simulationOrchestratorAgentHandler(
       && typeof (error as { message?: unknown }).message === 'string'
       ? (error as { message: string }).message
       : String(error);
-    logger.error('[simulation-agent] 执行失败', {
-      traceId,
-      error: message,
-      duration
-    });
+    logger.error('[simulation-agent] 执行失败', { traceId, error: message, duration });
 
     return {
       success: false,
@@ -214,5 +181,3 @@ export async function simulationOrchestratorAgentHandler(
     };
   }
 }
-
-export { simulationOrchestrator };

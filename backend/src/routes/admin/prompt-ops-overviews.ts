@@ -26,7 +26,6 @@ const SKILL_DISPLAY_NAMES: Record<string, string> = {
   'skill:path-task-design': '阶段设计师',
   'skill:simulation-goal-dialogue': '虚拟学员·目标对话模拟',
   'skill:simulation-learn-turn': '虚拟学员·教学回合模拟',
-  'skill:simulation-path-evaluate': '虚拟学员·路径评估',
   'skill:simulation-persona-designer': '虚拟学员·人设设计',
   'skill:simulation-scenario-designer': '虚拟学员·场景设计',
 };

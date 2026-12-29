@@ -18,7 +18,6 @@ contracts:
   - agentId: skill:simulation-persona-designer
   - agentId: skill:simulation-scenario-designer
   - agentId: skill:simulation-goal-dialogue
-  - agentId: skill:simulation-path-evaluate
   - agentId: skill:simulation-learn-turn
   - agentId: skill:simulation-epistemic-grounding
   - agentId: skill:simulation-referee
@@ -71,16 +70,6 @@ fields:
     valueType: object
     description: 待答检查点的作答草案（selectedOptionIds/answerText/confidence；仅 pendingCheckpoint 存在时输出）
     notes: internal — 编排层消费后提交检查点，不直接展示
-
-  # === path-evaluator 输出 ===
-  - fieldId: reaction
-    promptRole: public-reply
-    valueType: string
-    description: 学习者对路径的自然反应（accept/modify/reject）
-  - fieldId: visibleRequestedChanges
-    promptRole: proposal-output
-    valueType: array<string>
-    description: 学习者明确提出的可见修改项
 
   # === referee / actor-auditor 共享输出（词汇统一批次：actor* 并入 referee 语义） ===
   - fieldId: verdict
@@ -187,34 +176,6 @@ routings:
     internal: true
     accumulate: false
     notes: internal — 仅调试；auto — 仿真核主链 goal-rounds 回合内自动调用（simulation.coordinator.ts:942）
-
-  # === path-evaluator ===
-  # manual（#184）— 唯一人工入口是 assisted 座舱「路径评审」（SessionCockpit.vue:801，!isBlackbox）；
-  # 自动入口 PATH_DISLIKE_ENABLED=false 已关闭（simulation.path-phase.ts:650），黑盒链路不走。
-  - agentId: skill:simulation-path-evaluate
-    fieldId: reaction
-    render: visible
-    handoff: [simulation-agent]
-    internal: false
-    accumulate: false
-    reachability: manual
-    notes: manual — 仅 assisted 座舱手动评审触发（自动入口 PATH_DISLIKE_ENABLED=false）
-  - agentId: skill:simulation-path-evaluate
-    fieldId: visibleRequestedChanges
-    render: visible
-    handoff: [simulation-agent]
-    internal: false
-    accumulate: false
-    reachability: manual
-    notes: manual — 仅 assisted 座舱手动评审触发（自动入口 PATH_DISLIKE_ENABLED=false）
-  - agentId: skill:simulation-path-evaluate
-    fieldId: debug
-    render: hidden
-    handoff: [simulation-agent]
-    internal: true
-    accumulate: false
-    reachability: manual
-    notes: internal — 仅调试；manual — 仅 assisted 座舱手动评审触发（自动入口 PATH_DISLIKE_ENABLED=false）
 
   # === epistemic-grounding（物理两阶段第一段） ===
   # 调用边（#185）：本 skill 与全部 VL 技能一样由仿真编排层（simulation-agent）在同一

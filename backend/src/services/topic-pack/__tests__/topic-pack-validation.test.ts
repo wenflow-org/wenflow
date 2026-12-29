@@ -25,11 +25,10 @@ const mockPrisma = {
 };
 
 const mockCreateSession = jest.fn();
-const mockCoordinator = {
-  runLeasedExclusive: jest.fn(async (_id: string, work: (assert: () => Promise<void>) => Promise<unknown>) => work(async () => undefined)),
-  executeSingleStep: jest.fn(),
-  advanceToPathGeneration: jest.fn(async () => undefined),
-  waitForPathReady: jest.fn(async () => ({ ready: true })),
+const mockBlackboxRunner = {
+  runCommand: jest.fn(async (_opts: unknown, work: () => Promise<unknown>) => ({ result: await work(), reused: false })),
+  autoStep: jest.fn(),
+  observe: jest.fn(async () => ({ observation: { stage: 'path', availableActions: ['start_learning'] }, control: {} })),
 };
 
 const mockRunBackgroundTask = jest.fn();
@@ -40,9 +39,9 @@ jest.mock('../../../config/telemetry-database', () => ({ __esModule: true, defau
 jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   createSessionForProfile: (...args: unknown[]) => mockCreateSession(...args),
 }));
-jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
+jest.mock('../../../modules/virtual-lab/blackbox-runner', () => ({
   __esModule: true,
-  default: mockCoordinator,
+  default: mockBlackboxRunner,
 }));
 jest.mock('../../../services/jobs/background-task-tracker.service', () => ({
   runBackgroundTask: (...args: unknown[]) => mockRunBackgroundTask(...args),
@@ -159,10 +158,13 @@ describe('startTopicPackValidation 编排', () => {
 
   it('建会话必须带 topicPackId：验的是这个包，而不是普通会话', async () => {
     mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
-    mockCoordinator.executeSingleStep.mockResolvedValue({ success: true, goalReady: true, currentStage: 'goal' });
-    mockPrisma.virtual_sessions.findUnique
-      .mockResolvedValueOnce({ goalConversationId: 'gc-1' })
-      .mockResolvedValueOnce({ learningPathId: 'path-1' });
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ stageResults: JSON.stringify({ blackbox: { publicTrace: [] } }) });
+    mockBlackboxRunner.autoStep.mockResolvedValue({
+      result: {
+        observation: { stage: 'path', availableActions: ['start_learning'] },
+        control: { conversationId: 'gc-1', learningPathId: 'path-1' },
+      },
+    });
     mockPrisma.learning_paths.findUnique.mockResolvedValue({
       title: '二次函数', name: null, aiPromptTemplate: JSON.stringify({ materialId: 'm-1', sections: [] }),
       milestones: [{ title: '认识图像', description: '描点', subtasks: [{ title: '画图', description: '' }] }],
@@ -173,15 +175,21 @@ describe('startTopicPackValidation 编排', () => {
     // 后台任务在 mock 里被立即执行
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(mockCreateSession).toHaveBeenCalledWith('p1', expect.objectContaining({ topicPackId: 'pack-1' }));
+    expect(mockCreateSession).toHaveBeenCalledWith('p1', expect.objectContaining({
+      topicPackId: 'pack-1',
+      blackboxOperatorId: 'topic-pack-validator',
+    }));
   });
 
   it('排除项出现在路径里 → canary 命中并写进 summary', async () => {
     mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
-    mockCoordinator.executeSingleStep.mockResolvedValue({ success: true, goalReady: true, currentStage: 'goal' });
-    mockPrisma.virtual_sessions.findUnique
-      .mockResolvedValueOnce({ goalConversationId: 'gc-1' })
-      .mockResolvedValueOnce({ learningPathId: 'path-1' });
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ stageResults: JSON.stringify({ blackbox: { publicTrace: [] } }) });
+    mockBlackboxRunner.autoStep.mockResolvedValue({
+      result: {
+        observation: { stage: 'path', availableActions: ['start_learning'] },
+        control: { conversationId: 'gc-1', learningPathId: 'path-1' },
+      },
+    });
     mockPrisma.learning_paths.findUnique.mockResolvedValue({
       title: '二次函数与竞赛题拓展', name: null, aiPromptTemplate: JSON.stringify({}),
       milestones: [{ title: '竞赛题难度拆解', description: '超出边界', subtasks: [] }],
@@ -202,10 +210,13 @@ describe('startTopicPackValidation 编排', () => {
 
   it('排除项只出现在模板原文（normalizedInput.topicScope）不算命中：canary 只认学习者可见结构', async () => {
     mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
-    mockCoordinator.executeSingleStep.mockResolvedValue({ success: true, goalReady: true, currentStage: 'goal' });
-    mockPrisma.virtual_sessions.findUnique
-      .mockResolvedValueOnce({ goalConversationId: 'gc-1' })
-      .mockResolvedValueOnce({ learningPathId: 'path-1' });
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ stageResults: JSON.stringify({ blackbox: { publicTrace: [] } }) });
+    mockBlackboxRunner.autoStep.mockResolvedValue({
+      result: {
+        observation: { stage: 'path', availableActions: ['start_learning'] },
+        control: { conversationId: 'gc-1', learningPathId: 'path-1' },
+      },
+    });
     mockPrisma.learning_paths.findUnique.mockResolvedValue({
       title: '新员工上岗内训', name: null,
       // 模板里必然带着排除项声明本身——2026-12-07 真实跑批就吃到这个假阳性
@@ -226,7 +237,13 @@ describe('startTopicPackValidation 编排', () => {
 
   it('Goal 未收敛：如实记录 goal_not_converged，不谎报 path_ready', async () => {
     mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
-    mockCoordinator.executeSingleStep.mockResolvedValue({ success: false, goalReady: false, currentStage: 'goal', error: '模型超时' });
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ stageResults: JSON.stringify({ blackbox: { publicTrace: [] } }), goalConversationId: null, learningPathId: null });
+    mockBlackboxRunner.autoStep.mockResolvedValue({
+      result: {
+        observation: { stage: 'error', availableActions: [] },
+        control: {},
+      },
+    });
 
     await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1, goalRounds: 2 });
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -240,10 +257,13 @@ describe('startTopicPackValidation 编排', () => {
 
   it('2026-12-26 修复 G3 假阳性：仅注入 normalizedInput（零 materialRefs）时 referencedMaterials 必为 0，真实引用才计数', async () => {
     mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
-    mockCoordinator.executeSingleStep.mockResolvedValue({ success: true, goalReady: true, currentStage: 'goal' });
-    mockPrisma.virtual_sessions.findUnique
-      .mockResolvedValueOnce({ goalConversationId: 'gc-1' })
-      .mockResolvedValueOnce({ learningPathId: 'path-1' });
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ stageResults: JSON.stringify({ blackbox: { publicTrace: [] } }) });
+    mockBlackboxRunner.autoStep.mockResolvedValue({
+      result: {
+        observation: { stage: 'path', availableActions: ['start_learning'] },
+        control: { conversationId: 'gc-1', learningPathId: 'path-1' },
+      },
+    });
     // 只有 normalizedInput.resources.materials 注入（adoptedIds），没有一条 materialRefs
     mockPrisma.learning_paths.findUnique.mockResolvedValue({
       title: '二次函数', name: null,
@@ -349,8 +369,8 @@ describe('验课单飞与僵尸运行对账', () => {
     expect(mockPrisma.topic_pack_validation_runs.updateMany).not.toHaveBeenCalled();
 
     // 跑完以后从在跑集合里移除；此后若库里仍是 running（收尾写库失败），就是僵尸
-    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ goalConversationId: null, learningPathId: null });
-    mockCoordinator.executeSingleStep.mockResolvedValue({ success: false, goalReady: false, currentStage: 'goal', error: '停' });
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ stageResults: JSON.stringify({ blackbox: { publicTrace: [] } }), goalConversationId: null, learningPathId: null });
+    mockBlackboxRunner.autoStep.mockResolvedValue({ result: { observation: { stage: 'error', availableActions: [] }, control: {} } });
     await held[0]();
     await failInterruptedValidationRuns();
     expect(mockPrisma.topic_pack_validation_runs.updateMany).toHaveBeenCalledWith(
@@ -366,7 +386,8 @@ describe('验课单飞与僵尸运行对账', () => {
       void task().catch((error: unknown) => failures.push(error));
     });
     mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
-    mockCoordinator.executeSingleStep.mockResolvedValue({ success: false, goalReady: false, currentStage: 'goal', error: '停' });
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ stageResults: JSON.stringify({ blackbox: { publicTrace: [] } }), goalConversationId: null, learningPathId: null });
+    mockBlackboxRunner.autoStep.mockResolvedValue({ result: { observation: { stage: 'error', availableActions: [] }, control: {} } });
 
     await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1, goalRounds: 1 });
     await new Promise((resolve) => setTimeout(resolve, 0));

@@ -3,7 +3,6 @@ import { VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT } from '../simulation-persona-d
 import { VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT } from '../simulation-scenario-designer'
 import { VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT } from '../simulation-goal-dialogue'
 import { VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT } from '../simulation-learn-turn'
-import { VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT } from '../simulation-path-evaluate'
 import { VIRTUAL_LEARNER_REFEREE_PROMPT } from '../simulation-referee'
 import { VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT } from '../simulation-actor-audit'
 
@@ -12,7 +11,6 @@ const SKILL_PROMPT_CASES: Array<[string, string]> = [
   ['simulation-scenario-designer', VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT],
   ['simulation-goal-dialogue', VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT],
   ['simulation-learn-turn', VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT],
-  ['simulation-path-evaluate', VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT],
   ['simulation-referee', VIRTUAL_LEARNER_REFEREE_PROMPT],
   ['simulation-actor-audit', VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT],
 ]

@@ -20,7 +20,7 @@ const WIRED_MODULES = [
   'services/ai-teaching/teaching-turn-engine.context.ts',
   'services/ai-teaching/teaching-session-lifecycle.ts',
   'services/ai-teaching/teaching-session-ops.ts',
-  'modules/virtual-lab/coordinators/simulation.coordinator.ts',
+  'modules/virtual-lab/blackbox-runner.ts',
 ];
 
 describe('模拟时钟接线审计（防退化）', () => {
@@ -28,7 +28,7 @@ describe('模拟时钟接线审计（防退化）', () => {
     const text = read(rel);
     // Phase 4.2 起写入点统一走 core/clock 的 now()；模拟钟兼容层 simulatedNowOr() 仍是合法接线。
     expect(text).toMatch(/from '[^']*(?:simulation-clock-context|core\/clock)'/);
-    expect(text).toMatch(/(?:simulatedNowOr|\bnow)\(/);
+    expect(text).toMatch(/(?:simulatedNowOr|\bnow|\bclockNow)\(/);
   });
 
   it('任务结算（task-completion.service）：台账/streak 接受 asOf（模拟日）', () => {
@@ -42,7 +42,7 @@ describe('模拟时钟接线审计（防退化）', () => {
     const text = read(rel);
     expect(text).toMatch(/resolveSimulationClock/);
     expect(text).toMatch(/planClockAdvance/);
-    expect(text).toMatch(/runLeasedExclusive/); // 关键：不裸写 stageResults
+    expect(text).toMatch(/runWithSessionLease/); // 关键：不裸写 stageResults
   });
 
   it('simulated-day.service 不再承载调度（已迁出，避免循环依赖）', () => {
@@ -62,14 +62,6 @@ describe('模拟时钟接线审计（防退化）', () => {
     const moduleEntry = read('modules/virtual-lab/index.ts');
     expect(moduleEntry).toMatch(/startSimulatedDayScheduler/);
     expect(moduleEntry).toMatch(/simulated-day-scheduler/);
-  });
-
-  it('评审不再是 Learn 的门禁：resolvePathReview 自动接受并直进课堂（2026-10-01 拍板）', () => {
-    // 原断言钉的是「评审失败按 accept 兜底（review-failed-non-blocking）」；2026-10-01
-    // 移除 Path 评审门禁后该分支整体消失，语义升级为「Path 生成即视为接受」。断言随之改钉
-    // 新语义的代码标记，保持「评审不阻断 Learn」这一守卫意图不变。
-    const text = read('modules/virtual-lab/coordinators/simulation.path-phase.ts');
-    expect(text).toMatch(/review-gate-removed-auto-accept/);
   });
 
   it('任务结算的业务时间戳走模拟时钟（不再落真墙钟）', () => {

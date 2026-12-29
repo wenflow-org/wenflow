@@ -24,12 +24,6 @@ export type BlackboxStageResults = StageResults & { experiment: NonNullable<Stag
 // 断言签名：调用方在断言之后读 state.experiment 不必再判空（断言不通过就抛错）
 export function assertBlackboxSessionMode(stageResults: unknown): asserts stageResults is BlackboxStageResults {
   if (getVirtualSessionMode(stageResults) !== 'blackbox-api') {
-    throw new VirtualSessionModeError('当前会话不是 blackbox-api 实验')
-  }
-}
-
-export function assertAssistedSessionMode(stageResults: unknown) {
-  if (getVirtualSessionMode(stageResults) === 'blackbox-api') {
-    throw new VirtualSessionModeError('blackbox-api 实验不能使用辅助模式接口')
+    throw new VirtualSessionModeError('当前会话不是 blackbox-api 实验（历史辅助模式会话仅支持只读回看）')
   }
 }
