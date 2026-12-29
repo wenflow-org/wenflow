@@ -10,21 +10,21 @@
  * EMBEDDING_PROVIDER 逗号分隔顺序逐级降级。
  */
 
+import { resolveEmbeddingModelId as resolveCoreEmbeddingModelId } from '../../../core/embedding-model';
 import { EmbeddingError } from '../types';
 import type { EmbeddingProvider, EmbeddingProviderId, RerankProvider, RerankProviderId } from '../types';
-import { BgeProvider, readBgeConfig } from './bge';
+import { BgeProvider } from './bge';
 
 export const KNOWN_PROVIDERS: readonly EmbeddingProviderId[] = ['bge'];
 
 export const IMPLEMENTED_PROVIDERS: readonly EmbeddingProviderId[] = ['bge'];
 
 /**
- * 主 provider 的向量模型 id（EMBEDDING_MODEL，缺省=BGE 默认）。
- * 供消费方在建索引时做**模型失效判定**——换模型即索引作废，避免跨模型向量混算。
- * 与 provider 实际使用的模型**同源**（都走 readBgeConfig），不会两处漂移。
+ * 主 provider 的向量模型 id（实现已下沉到 `core/embedding-model.ts`）。
+ * 保留函数包装，兼容既有 `jest.spyOn(embeddingService, 'resolveEmbeddingModelId')`。
  */
 export function resolveEmbeddingModelId(): string {
-  return readBgeConfig().model;
+  return resolveCoreEmbeddingModelId();
 }
 
 /** 实例化已实现的 provider；未配置 endpoint/key 的 provider 由 service 依据 isConfigured() 跳过 */

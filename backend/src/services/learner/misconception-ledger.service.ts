@@ -18,7 +18,7 @@ import prisma from '../../config/database';
 import { createHash } from 'crypto';
 import { logger } from '../../utils/logger';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
-import { normalizeConceptKey } from '../memory/concept-key';
+import { normalizeConceptKey } from '../../core/concept-key';
 import { conceptRegistryService } from './concept-registry.service';
 import { mergeMisconceptionStatuses } from './concept-consolidator.rules';
 import { isPlaceholderConceptKey, type CheckpointConceptAttribution } from '../ai-teaching/checkpoint-shared';

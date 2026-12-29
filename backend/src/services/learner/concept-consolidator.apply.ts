@@ -23,7 +23,7 @@ import {
   minDateOf,
   type TraceRow,
 } from './concept-consolidator.rules';
-import { normalizeConceptKey } from '../memory/concept-key';
+import { normalizeConceptKey } from '../../core/concept-key';
 
 
 export type ConsolidationRow = {

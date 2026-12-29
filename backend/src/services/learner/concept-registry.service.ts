@@ -23,7 +23,7 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { isPlaceholderConceptKey, normalizeConceptKey } from '../memory/concept-key';
+import { isPlaceholderConceptKey, normalizeConceptKey } from '../../core/concept-key';
 
 export type ConceptLevel = 'concept' | 'kc';
 export type AliasSource = 'write_time' | 'consolidator' | 'human' | 'backfill' | 'kc-promotion';

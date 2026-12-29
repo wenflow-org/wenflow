@@ -24,6 +24,7 @@ import {
 import { requireUser } from '../middleware/require-user';
 import { validateBody } from '../core/validation';
 import { AppError, BadRequestError, NotFoundError } from '../core/app-error';
+import { MCP_EXECUTION_ERROR_MAP } from '../core/mcp/mcp-error-map';
 
 const PROVIDERS_CONTEXT = USER_MCP_SECRET_CONTEXTS.providers;
 const TOOLS_CONTEXT = USER_MCP_SECRET_CONTEXTS.tools;
@@ -36,7 +37,6 @@ const USER_MCP_VALIDATION_CODES = new Set([
   'MCP_TOOL_CONFIG_INVALID',
   'MCP_USER_LOCAL_TOOL_FORBIDDEN'
 ]);
-import { MCP_EXECUTION_ERROR_MAP } from '../skills/mcp-tool';
 
 type UserMcpConfigUpdateData = Parameters<typeof updateUserMcpConfig>[0]['data'];
 type UserMcpConfigCreateData = Parameters<typeof createUserMcpConfig>[0]['data'];

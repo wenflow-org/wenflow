@@ -116,8 +116,8 @@ export function parseSessionArtifacts(teachingState: Record<string, unknown> | n
  * （同名跨课同键），标注 source='derived'；确实无点名 → null（宁缺勿挂占位键）。
  */
 
-/** 路径生成骨架的 concept-N 序列占位形态（唯一定义点已迁到 memory/concept-key，registry 侧同用） */
-export { isPlaceholderConceptKey } from '../memory/concept-key';
+/** 路径生成骨架的 concept-N 序列占位形态（唯一定义点已下沉到 core/concept-key） */
+export { isPlaceholderConceptKey } from '../../core/concept-key';
 
 /** 概念名归一（键派生口径）：剔除全部空白 + 小写，同名异写派生同键 */
 export function normalizeConceptName(name: unknown): string {

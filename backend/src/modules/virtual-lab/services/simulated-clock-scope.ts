@@ -12,7 +12,7 @@
  * 复用会把别的模拟日算出来的结果带出来。
  */
 import { runWithSimulatedClock } from './simulation-clock-context';
-import { resolveUserSimulatedNow } from './simulation-clock-resolver';
+import { resolveUserSimulatedNow } from '../../../core/simulation-clock-resolver';
 import { learnerProfileService } from '../../../services/learner/LearnerProfileService';
 
 export async function withUserSimulatedClock<T>(

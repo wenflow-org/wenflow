@@ -2,12 +2,13 @@
  * 专题离线索引队列的向量新鲜度判定（D5-02）。
  * 回归点：期望模型必须取「当前 embedding 模型」，不能用侧车自带的 existingVec.model 自比恒真。
  */
-jest.mock('../../embedding', () => ({
+jest.mock('../../../core/embedding-model', () => ({
   __esModule: true,
+  DEFAULT_EMBEDDING_MODEL: 'BAAI/bge-m3',
   resolveEmbeddingModelId: jest.fn(() => 'bge-m3'),
 }));
 
-import { resolveEmbeddingModelId } from '../../embedding';
+import { resolveEmbeddingModelId } from '../../../core/embedding-model';
 import { hashMaterialMarkdown } from '../../materials/material-vector-store';
 import { isTopicPackVectorIndexFresh } from '../topic-pack-atlas.service';
 

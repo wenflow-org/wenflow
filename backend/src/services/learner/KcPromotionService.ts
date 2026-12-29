@@ -31,7 +31,7 @@ import {
 import type { JudgeDefinition } from '../decision';
 import { fallbackOf, gateVerdict, recordGateTelemetry, type GateFallback } from '../gates';
 import { conceptRegistryService } from './concept-registry.service';
-import { normalizeConceptKey } from '../memory/concept-key';
+import { normalizeConceptKey } from '../../core/concept-key';
 import { EMERGENT_CANDIDATE_REVIEW_MIN_QUOTE_LENGTH, isValidReviewerId, listEmergentCandidateBoard } from './emergent-kc-promotion';
 
 export type KcPromotionAction = 'promote' | 'attach' | 'hold' | 'skip';

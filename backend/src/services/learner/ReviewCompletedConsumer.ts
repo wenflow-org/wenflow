@@ -37,7 +37,7 @@ import { logger } from '../../utils/logger';
 import { clamp01 } from '../memory/actr';
 import { fsrsSchedule, fsrsStateFromLegacy, FSRS_MIN_STABILITY, type FsrsGradeCode, type FsrsMemoryState } from '../memory/fsrs';
 import { resolveConceptIdSafe, mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
-import { isPlaceholderConceptKey, normalizeConceptKey } from '../memory/concept-key';
+import { isPlaceholderConceptKey, normalizeConceptKey } from '../../core/concept-key';
 import { getActiveForConcepts, type ActiveMisconceptionLookupClient } from './misconception-ledger.service';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { getSimulatedAsOf, runWithSimulatedClock } from '../../core/clock';

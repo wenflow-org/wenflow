@@ -29,9 +29,9 @@ import type {
   RerankedDocument,
 } from '../types';
 import { asNumber, asString, normalizeVectors, toUpstreamError } from './shared';
+import { DEFAULT_EMBEDDING_MODEL } from '../../../core/embedding-model';
 import { getInfraModelConfigSync } from '../infra-config.service';
 
-const DEFAULT_MODEL = 'BAAI/bge-m3';
 const DEFAULT_RERANK_MODEL = 'BAAI/bge-reranker-v2-m3';
 /** 向量化是「一次一批」的短请求，超时预算与 search 同档 */
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -61,7 +61,7 @@ export function readBgeConfig(): BgeEmbeddingConfig {
     rerankEndpoint: runtime.rerank.endpoint,
     apiKey: runtime.embedding.apiKey,
     rerankApiKey: runtime.rerank.apiKey || runtime.embedding.apiKey,
-    model: runtime.embedding.model || DEFAULT_MODEL,
+    model: runtime.embedding.model || DEFAULT_EMBEDDING_MODEL,
     rerankModel: runtime.rerank.model || DEFAULT_RERANK_MODEL,
     timeoutMs: runtime.embedding.timeoutMs || DEFAULT_TIMEOUT_MS,
     rerankTimeoutMs: runtime.rerank.timeoutMs || DEFAULT_TIMEOUT_MS,

@@ -2,7 +2,6 @@ const mockGateway = {
   getConfig: jest.fn(),
   getStatus: jest.fn(),
   getTool: jest.fn(),
-  updateConfig: jest.fn(),
   upsertTool: jest.fn(),
   deleteTool: jest.fn(),
   callTool: jest.fn(),

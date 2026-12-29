@@ -52,7 +52,7 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 // M-15：模拟钟解析整体 mock（真实实现会连带拉起 settings/repo 依赖，解析链由
-// modules/virtual-lab/services/__tests__/simulation-clock-resolver.test.ts 专测）。
+// core/__tests__/simulation-clock-resolver.test.ts 专测）。
 // D1-P1-01：autopilot 直接引用 core 解析器（不再走对 blackbox 恒返回 null 的兼容层），
 // 真实解析链 + blackbox 绑钟的行为测试见 autopilot.simulation-clock.test.ts。
 const mockResolveSessionSimulatedNow = jest.fn()
@@ -602,7 +602,7 @@ describe('AutopilotService 全自动模式', () => {
 
   // ===== M-15（2026-10-29 夜间审计）：执行链绑实例模拟钟 =====
   // 模拟钟解析在 autopilot 测试里整体 mock（真实实现会连带拉起 settings/repo 依赖，
-  // 其解析链由 simulation-clock-resolver.test.ts 专测）；本组只钉 wiring：
+  // 其解析链由 core/__tests__/simulation-clock-resolver.test.ts 专测）；本组只钉 wiring：
   // 解析出模拟时刻 → 整条执行链包进 runWithSimulatedClock；解析不出 → 行为零变化。
   it('M-15：实例启用日期模拟 → blackbox 执行链内读到模拟钟上下文', async () => {
     const { getSimulatedAsOf } = await import('../services/simulation-clock-context')

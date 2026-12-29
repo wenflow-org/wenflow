@@ -7,7 +7,7 @@ import { now } from '../../core/clock';
 // 查别名表必须用它，否则会 miss——helpers 里的本地版只做 trim+空白压缩。
 import { isKtGhostTrace } from '../memory/kt-ghost';
 import { resolveMasteryScore } from './concept-mastery';
-import { normalizeConceptKey as normalizeConceptKeyCanonical } from '../memory/concept-key';
+import { normalizeConceptKey as normalizeConceptKeyCanonical } from '../../core/concept-key';
 import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
 import type {
   LearnerBackgroundConceptLedgerItem,

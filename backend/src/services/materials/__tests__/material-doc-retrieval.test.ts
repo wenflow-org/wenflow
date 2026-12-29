@@ -1,9 +1,14 @@
+jest.mock('../../../core/embedding-model', () => ({
+  __esModule: true,
+  DEFAULT_EMBEDDING_MODEL: 'BAAI/bge-m3',
+  resolveEmbeddingModelId: jest.fn(() => 'bge-m3'),
+}));
+
 jest.mock('../../embedding', () => ({
   __esModule: true,
   cosineSimilarity: jest.fn((a: number[], b: number[]) => a[0] * b[0] + (a[1] || 0) * (b[1] || 0)),
   embedTexts: jest.fn(),
   rerankDocuments: jest.fn(),
-  resolveEmbeddingModelId: jest.fn(() => 'bge-m3'),
 }));
 
 jest.mock('../material-vector-store', () => {
@@ -31,7 +36,8 @@ jest.mock('../material-semantic.service', () => {
   };
 });
 
-import { embedTexts, rerankDocuments, resolveEmbeddingModelId } from '../../embedding';
+import { resolveEmbeddingModelId } from '../../../core/embedding-model';
+import { embedTexts, rerankDocuments } from '../../embedding';
 import { hashMaterialMarkdown, readVectorIndex } from '../material-vector-store';
 import { readMaterial } from '../material-store';
 import type { MaterialRecord } from '../material-store';

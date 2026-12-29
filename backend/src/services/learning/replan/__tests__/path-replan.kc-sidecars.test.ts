@@ -97,7 +97,7 @@ jest.mock('../../path-generation-status', () => {
 });
 
 import { requestPathReplan } from '../path-replan.service';
-import { normalizeConceptKey } from '../../../memory/concept-key';
+import { normalizeConceptKey } from '../../../../core/concept-key';
 import { resolveTaskKcsFromPath } from '../../../ai-teaching/teaching-context-knowledge';
 
 const OLD_TEMPLATE = {

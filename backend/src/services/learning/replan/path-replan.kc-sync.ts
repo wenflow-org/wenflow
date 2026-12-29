@@ -21,7 +21,7 @@ import { resolveTaskConcept } from '../learning.helpers';
 import { conceptRegistryService } from '../../learner/concept-registry.service';
 import { conceptGraphService, type CognitiveCoreLike } from '../../learner/concept-graph.service';
 import { auditPathStageAgentsSandboxRefs } from '../generation/stage-sandbox-ref-audit';
-import { normalizeConceptKey } from '../../memory/concept-key';
+import { normalizeConceptKey } from '../../../core/concept-key';
 import type { CandidateKcMappingInput } from '../../learner/emergent-kc-promotion';
 import type { PathCognitiveDesign } from '../learning.types';
 import {

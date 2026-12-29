@@ -15,7 +15,7 @@ import fs from 'fs';
 import path from 'path';
 import { NotFoundError } from '../../core/app-error';
 import { logger } from '../../utils/logger';
-import { resolveEmbeddingModelId } from '../embedding';
+import { resolveEmbeddingModelId } from '../../core/embedding-model';
 import { runBackgroundTask } from './topic-pack-background';
 import {
   ensureMaterialVectorIndex,

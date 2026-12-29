@@ -6,7 +6,7 @@
  */
 const resolveUserSimulatedNow = jest.fn();
 
-jest.mock('../simulation-clock-resolver', () => ({
+jest.mock('../../../../core/simulation-clock-resolver', () => ({
   resolveUserSimulatedNow: (...args: unknown[]) => resolveUserSimulatedNow(...args),
 }));
 

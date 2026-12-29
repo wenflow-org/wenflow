@@ -1,7 +1,7 @@
 import { logger } from '../../utils/logger';
 import { conceptRegistryService } from './concept-registry.service';
 import { conceptGraphService } from './concept-graph.service';
-import { normalizeConceptKey as normalizeConceptKeyCanonical } from '../memory/concept-key';
+import { normalizeConceptKey as normalizeConceptKeyCanonical } from '../../core/concept-key';
 import type {
   LearnerConceptState,
   LearnerRecentEvidence,

@@ -4,6 +4,7 @@ import {
 } from '../../core/mcp/McpGateway';
 import { parseMcpToolRef, isPrefixedMcpToolRef } from '../../core/mcp/mcp-tool-ref';
 import { isMcpToolAllowed } from '../../core/mcp/mcp-tool-allowlist';
+import { MCP_EXECUTION_ERROR_MAP } from '../../core/mcp/mcp-error-map';
 import { getRequestContext } from '../../gateway/api-gateway/context';
 import { getUserMcpRuntimeConfig, isLocalMcpTool } from '../../services/mcp/user-mcp-config.service';
 import { SkillDefinition, SkillExecutionResult } from '../protocol';
@@ -46,33 +47,7 @@ export const mcpToolDefinition: SkillDefinition = {
   stats: { callCount: 0, successRate: 1, avgLatency: 0 },
 };
 
-export const MCP_EXECUTION_ERROR_MAP: Record<string, { status: number; message: string }> = {
-  MCP_TOOL_ID_REQUIRED: { status: 400, message: 'MCP toolId 不能为空' },
-  MCP_TOOL_PARAMS_INVALID: { status: 400, message: 'MCP params 必须是对象' },
-  MCP_TOOL_NOT_FOUND: { status: 404, message: 'MCP 工具不存在' },
-  MCP_TOOL_DISABLED: { status: 403, message: 'MCP 工具已禁用' },
-  MCP_USER_LOCAL_TOOL_FORBIDDEN: { status: 403, message: '用户 MCP 配置不允许声明服务器本地工具' },
-  MCP_LOCAL_TOOL_RETIRED: { status: 403, message: '本机 MCP 文件读取通道已下线' },
-  MCP_TOOL_ENDPOINT_FORBIDDEN: { status: 403, message: 'MCP 工具地址不允许访问' },
-  MCP_TOOL_CONFIG_INVALID: { status: 400, message: 'MCP 工具配置无效' },
-  MCP_UPSTREAM_HTTP_ERROR: { status: 502, message: 'MCP 上游工具返回错误' },
-  MCP_UPSTREAM_UNAVAILABLE: { status: 502, message: 'MCP 上游工具暂时不可用' },
-  MCP_UPSTREAM_TIMEOUT: { status: 504, message: 'MCP 上游工具响应超时' },
-  // 真 MCP server（transport='mcp'）
-  MCP_SERVER_NOT_FOUND: { status: 404, message: 'MCP server 不存在或未启用' },
-  MCP_SERVER_TRANSPORT_MISMATCH: { status: 400, message: '该配置不是 MCP server' },
-  MCP_TOOL_NAME_REQUIRED: { status: 400, message: '调用 MCP server 需指定工具名（形如 serverId:toolName）' },
-  MCP_UPSTREAM_TOOL_ERROR: { status: 502, message: 'MCP 工具返回错误' },
-  MCP_JSONRPC_ERROR: { status: 502, message: 'MCP 协议错误' },
-  MCP_TRANSPORT_ERROR: { status: 502, message: 'MCP 传输失败' },
-  MCP_UNAUTHORIZED: { status: 502, message: 'MCP server 鉴权失败' },
-  MCP_EMPTY_RESPONSE: { status: 502, message: 'MCP server 返回空响应' },
-  MCP_ENDPOINT_REQUIRED: { status: 400, message: 'MCP endpoint 不能为空' },
-  // D5-07：传输/鉴权扩展类型
-  MCP_TRANSPORT_UNSUPPORTED: { status: 400, message: 'MCP 传输类型暂不支持' },
-  MCP_AUTH_UNSUPPORTED: { status: 400, message: 'MCP OAuth 鉴权暂未实现' },
-  MCP_AUTH_HEADER_INVALID: { status: 400, message: 'MCP 自定义鉴权 header 名无效' },
-};
+export { MCP_EXECUTION_ERROR_MAP };
 
 const MCP_ERROR_MESSAGES: Record<string, string> = Object.fromEntries(
   Object.entries(MCP_EXECUTION_ERROR_MAP).map(([code, entry]) => [code, entry.message])

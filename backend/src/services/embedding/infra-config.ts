@@ -82,7 +82,8 @@ export interface InfraModelsConfig {
   required: boolean;
 }
 
-export const DEFAULT_EMBEDDING_MODEL = 'BAAI/bge-m3';
+import { DEFAULT_EMBEDDING_MODEL } from '../../core/embedding-model';
+export { DEFAULT_EMBEDDING_MODEL };
 export const DEFAULT_RERANK_MODEL = 'BAAI/bge-reranker-v2-m3';
 export const DEFAULT_DECISION_MODEL = 'startlux-decision-27b-autothink';
 export const DEFAULT_DECISION_URL = 'https://decision.startlux.com/v1/systemone';

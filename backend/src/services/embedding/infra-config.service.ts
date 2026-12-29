@@ -9,6 +9,7 @@
  * 三者都按平台模型能力管理（provider/endpoint/key/model/timeout），不是独立插件流程。
  */
 import systemPrisma from '../../config/system-database';
+import { setRuntimeEmbeddingModelId } from '../../core/embedding-model';
 import apiConfigService from '../platform/api-config.service';
 import { logger } from '../../utils/logger';
 import {
@@ -314,6 +315,7 @@ export async function loadInfraModelConfig(): Promise<InfraModelsRuntimeConfig> 
   const decisionKey = decisionSecret?.apiKey || envKey(config.decision.apiKeyEnv);
 
   runtimeCache = buildRuntime(runtimeConfig, source, embeddingKey, rerankKey, decisionKey);
+  setRuntimeEmbeddingModelId(runtimeCache.embedding.model);
   if (config.required) {
     const missing = missingOf(runtimeCache);
     if (missing.length) {
@@ -334,6 +336,7 @@ export async function loadInfraModelConfig(): Promise<InfraModelsRuntimeConfig> 
  */
 export function invalidateInfraModelConfigCache(): void {
   runtimeCache = null;
+  setRuntimeEmbeddingModelId(null);
   lastConfigErrors = [];
 }
 
@@ -358,6 +361,7 @@ export async function reloadInfraModelConfig(): Promise<InfraModelsRuntimeConfig
     return next;
   } catch (error) {
     runtimeCache = prevCache;
+    setRuntimeEmbeddingModelId(prevCache?.embedding.model ?? null);
     lastConfigErrors = prevErrors;
     logger.warn('[infra-config] reload failed, keeping previous runtime snapshot', {
       errorMessage: error instanceof Error ? error.message : String(error),

@@ -18,7 +18,7 @@ import {
   assertGenerationRunFence,
 } from '../path-generation-status';
 import { assertPathMutationSafe } from '../path-mutation-safety';
-import { normalizeConceptKey } from '../../memory/concept-key';
+import { normalizeConceptKey } from '../../../core/concept-key';
 import {
   buildConceptMap,
   generateDisplayLabel,

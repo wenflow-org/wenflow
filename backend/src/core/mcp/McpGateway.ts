@@ -196,53 +196,6 @@ export class McpGateway {
     return this.config;
   }
 
-  /**
-   * 更新配置并原子写回 mcp.json（保留 $schema/routing 等字段，只替换 providers/tools；
-   * apiKey 落盘前加密，环境变量模板 ${VAR} 保持原样）
-   */
-  async updateConfig(next: Partial<Pick<IMcpConfig, 'providers' | 'tools'>>): Promise<void> {
-    const raw = fs.readFileSync(this.configPath, 'utf-8').replace(/^\uFEFF/, '');
-    // 读原始 JSON（不能用 loadConfig：它会做环境变量替换，写回会把 ${VAR} 模板固化为实际值）
-    const onDisk = JSON.parse(raw) as IMcpConfig & Record<string, unknown>;
-    // 旧字段名归一到 providers，并清除旧键（避免写回后两者同存）
-    if (onDisk.providers === undefined && Array.isArray(onDisk[LEGACY_PROVIDERS_KEY])) {
-      onDisk.providers = onDisk[LEGACY_PROVIDERS_KEY] as IMcpProviderConfig[];
-    }
-    delete onDisk[LEGACY_PROVIDERS_KEY];
-    if (!Array.isArray(onDisk.providers)) {
-      onDisk.providers = [];
-    }
-
-    if (next.providers !== undefined && !Array.isArray(next.providers)) {
-      throw new Error('providers 必须是数组');
-    }
-    if (next.tools !== undefined && !Array.isArray(next.tools)) {
-      throw new Error('tools 必须是数组');
-    }
-    const merged: IMcpConfig = {
-      ...onDisk,
-      ...(next.providers !== undefined
-        ? { providers: next.providers.map(provider => ({ ...provider, apiKey: encryptStoredApiKey(provider.apiKey) })) }
-        : {}),
-      ...(next.tools !== undefined
-        ? { tools: next.tools.map(tool => (
-            {
-              ...tool,
-              ...(tool.apiKey !== undefined ? { apiKey: encryptStoredApiKey(tool.apiKey) } : {}),
-              ...(tool.auth !== undefined ? { auth: encryptStoredAuth(tool.auth) } : {}),
-            }
-          )) }
-        : {}),
-    };
-    const tmpPath = `${this.configPath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(merged, null, 2), 'utf-8');
-    fs.renameSync(tmpPath, this.configPath);
-    this.config = this.loadConfig(this.configPath);
-    this.providerStatus.clear();
-    this.mcpToolsCache.clear();
-    this.closeAllMcpSessions();
-  }
-
   private runSerializedWrite<T>(fn: () => Promise<T> | T): Promise<T> {
     const task = this.writeChain.then(() => fn(), () => fn());
     this.writeChain = task.then(() => undefined, () => undefined);
