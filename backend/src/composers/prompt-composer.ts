@@ -10,6 +10,8 @@ import {
   getEffectiveLogicalRetryLimit
 } from '../services/agents/reliability-settings.service';
 import { detectPromptDrift } from './drift-detector';
+import { compileCoreFile } from '../services/prompt-lab/core-compiler';
+import { loadCoreFile } from '../services/prompt-lab/core-file-loader';
 import { JsonStringFieldStreamer, isJsonFieldStreamEnabled } from './json-field-streamer';
 import {
   PromptCallContext,
@@ -220,9 +222,20 @@ export async function callPrompt<TInput, TOutput>(
   // 请求——此时再拿 `spec.defaultSystemPrompt` 去比 DB，只会产出一条结构上恒假的漂移记录。
   // 实证：teaching-board-design 的默认 prompt 是「DB 正文剥掉 mode 标记 + 拼图型契约」的派生版，
   // 与 DB 原文永远不相等，于是 107 次调用全部被记成 drift，健康中心「运行时漂移」长期挂着它。
+  const liveBaselinePrompt = !systemPromptOverride
+    ? (() => {
+        try {
+          const id = (spec.caller?.skillId || spec.agentId || '').replace(/^skill:/, '');
+          const loaded = id ? loadCoreFile(id) : null;
+          return loaded?.core ? compileCoreFile(loaded.core).body : spec.defaultSystemPrompt;
+        } catch {
+          return spec.defaultSystemPrompt;
+        }
+      })()
+    : spec.defaultSystemPrompt;
   const promptDrift = systemPromptOverride
     ? null
-    : detectPromptDrift(spec.defaultSystemPrompt, promptConfig?.systemPrompt || null);
+    : detectPromptDrift(liveBaselinePrompt, promptConfig?.systemPrompt || null);
   const systemPromptHash = hashPrompt(systemPrompt);
   // 路由表快照指纹：admin 改 routings 后 hash 变化（≤30s），让按 version/coreHash 归因的分析
   // 能识别"prompt 变了但版本没变"的场景（版本追踪盲区补强）

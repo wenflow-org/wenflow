@@ -33,7 +33,7 @@ import {
 import { allSkillDefinitions, skillHandlers } from '../skills';
 import { auxSkillDefinitions } from '../skills/v4-aux-skills';
 import { agentHandlers } from '../agents';
-import { listRawManifestEntries, LEGACY_AGENT_MEMBERS, getAgentMembersOfAgent } from '../services/agents/agent-manifest.service';
+import { listRawManifestEntries } from '../services/agents/agent-manifest.service';
 import { ALL_RETIRED_SKILLS, PURGED_SKILLS } from '../skills/retired-skills';
 
 function main() {
@@ -99,20 +99,6 @@ function main() {
     errors.push(`F12 户口簿登记缺 manifest 条目（mainline/handler-only 必须登记）: ${illegalBookOnly.map((item) => item.skillId).join(', ')}`);
   }
 
-  // ---- P1 派生等价：派生 agentMembers vs LEGACY 手写镜像（逐项、保序相等） ----
-  const agents = listRawManifestEntries().filter((item) => item.kind === 'agent').map((item) => item.id);
-  const equivalenceFailures: string[] = [];
-  for (const agentId of agents) {
-    const legacy = LEGACY_AGENT_MEMBERS[agentId] || [];
-    const derived = getAgentMembersOfAgent(agentId);
-    if (JSON.stringify(legacy) !== JSON.stringify(derived)) {
-      equivalenceFailures.push(`${agentId}: 手写=${JSON.stringify(legacy)} 派生=${JSON.stringify(derived)}`);
-    }
-  }
-  if (equivalenceFailures.length > 0) {
-    errors.push(`P1 派生等价失败（agentMembers 与手写镜像不一致）:\n${equivalenceFailures.map((line) => `    ${line}`).join('\n')}`);
-  }
-
   // ---- 汇总输出 ----
   const kindCounts: Record<string, number> = {};
   const stageCounts: Record<string, number> = {};
@@ -131,7 +117,8 @@ function main() {
   console.log(`[skills:check] F11 注册存在性: ${book.skills.length - unregistered.length}/${book.skills.length} 通过（豁免: platform-direct/none 共 ${book.skills.filter((entry) => ['platform-direct', 'none'].includes(resolveRegistrationPoint(entry))).length} 条）`);
   console.log(`[skills:check] aux 集合: v4-aux AuxSkillId ${auxDefinitionNames.size} 条与户口簿双向一致`);
   console.log(`[skills:check] F12 差额: manifest ${listRawManifestEntries().filter((item) => item.kind === 'skill').length} 条全部登记；户口簿未登 manifest ${diff.bookWithoutManifest.length} 条（aux=${diff.bookWithoutManifest.filter((item) => item.kind === 'aux').length}，合法不登 manifest）`);
-  console.log(`[skills:check] P1 派生等价: agentMembers ${agents.length}/${agents.length} 个顶层 Agent 与手写镜像一致（diff 为空）`);
+  const agentCount = listRawManifestEntries().filter((item) => item.kind === 'agent').length;
+  console.log(`[skills:check] P1 单真源: agentMembers 由 skills.yaml parentAgent 派生（${agentCount} 个顶层 Agent，旧手写镜像已退役）`);
 
   if (errors.length > 0) {
     for (const message of errors) console.error(`[skills:check] FAIL ${message}`);

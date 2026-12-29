@@ -44,7 +44,7 @@ import {
 } from '../../services/cost/token-cost.service';
 import { logger } from '../../utils/logger';
 import { dayKeyOf, addDaysToDayKey, parseDayKeyStart, recentDaysStart, getAppTimeZone } from '../../services/time/day-boundary';
-import { getLlmRegistryStatus } from '../../config/models.config';
+import { getLlmRegistryStatus, reloadLlmProvidersIfChanged } from '../../config/models.config';
 import type { TokenCostScope } from '@wenflow/contracts';
 
 const router = express.Router();
@@ -164,6 +164,7 @@ const tokenInflight = new Map<string, Promise<TokenDataResult>>();
  * 仍显示「金额未知」，把刚做完的动作读成没生效。
  */
 function cacheKey(days: number, scope: CostScope): string {
+  reloadLlmProvidersIfChanged();
   const version = getLlmRegistryStatus().mtimeMs ?? 0;
   return `${days}:${scope}:${version}`;
 }

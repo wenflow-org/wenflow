@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import apiConfigService from '../../services/platform/api-config.service';
-import { invalidateInfraModelConfigCache } from '../../services/embedding/infra-config.service';
+import { reloadInfraModelConfig } from '../../services/embedding/infra-config.service';
 import { resolvesToRegisteredModel } from '../../config/models.config';
 import { getAPIGateway } from '../../gateway/api-gateway';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
@@ -18,6 +18,7 @@ import {
 } from '../../services/security/runtime-network-policy.service';
 import { endpointsMatch, resolveEndpointBoundSecret } from '../../utils/endpoint-identity';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
+import { logger } from '../../utils/logger';
 
 const router = Router();
 
@@ -318,10 +319,11 @@ router.put('/', async (req, res, next) => {
     setAuditAfter(res, updatedConfig);
 
     getAPIGateway().invalidateCache();
-    // 平台连接是 infra（embedding / rerank / decision）inherit 模式的上游：保存后一并失效
-    // infra 运行时快照，否则同步读取会继续用旧端点/旧 key。放路由层调用，避免
-    // platform -> embedding 的服务域循环依赖（embedding 已依赖 platform）。
-    invalidateInfraModelConfigCache();
+    // 平台连接是 infra（embedding / rerank / decision）inherit 模式的上游：保存后重新水合
+    // infra 运行时快照（避免置 null 后同步读退回纯 env 默认值）。
+    await reloadInfraModelConfig().catch((err) => {
+      logger.warn('[api-config] reload infra models failed', { error: err instanceof Error ? err.message : String(err) });
+    });
     res.json({
       success: true,
       data: {
@@ -478,7 +480,9 @@ router.post('/reset', async (req, res, next) => {
   try {
     await apiConfigService.resetConfig();
     getAPIGateway().invalidateCache();
-    invalidateInfraModelConfigCache();
+    await reloadInfraModelConfig().catch((err) => {
+      logger.warn('[api-config] reload infra models failed', { error: err instanceof Error ? err.message : String(err) });
+    });
     res.json({
       success: true,
       message: '配置已重置为默认值'

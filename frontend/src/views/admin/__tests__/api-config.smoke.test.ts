@@ -572,9 +572,9 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.ac-topbar').exists()).toBe(true);
     expect(wrapper.find('.ac-conn').exists()).toBe(false);
     expect(wrapper.find('#mpp-platform-panel-conn').exists()).toBe(false);
-    // 四段是并列 mk-card 子卡：接口 / 教学对话模型 / 知识检索与辅助模型 / 联网查资料
+    // 五段是并列 mk-card 子卡：接口 / 教学对话模型 / 知识检索与辅助模型 / 联网查资料 / MCP 与外部工具
     expect(wrapper.findAll('.ac-step-num, .xsp__step')).toHaveLength(0);
-    expect(wrapper.findAll('.ac-conn-body > .mk-card')).toHaveLength(4);
+    expect(wrapper.findAll('.ac-conn-body > .mk-card')).toHaveLength(5);
     expect(wrapper.find('.ac-slot-card').exists()).toBe(false);
     // 03 的节头在卡内，三列槽位是同一张卡的分区，不再各自起 mk-card
     expect(wrapper.find('.ac-infra > .mk-card__head').text()).toContain('知识检索与辅助模型');

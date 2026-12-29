@@ -124,6 +124,7 @@ export class McpGateway {
   private configPath: string;
   /** 真 MCP server 的 tools/list 结果缓存（key = serverId） */
   private mcpToolsCache: Map<string, IMcpToolsCacheEntry> = new Map();
+  private writeChain: Promise<void> = Promise.resolve();
 
   constructor(configPath?: string) {
     this.configPath = configPath || path.join(__dirname, '../../../config/mcp.json');
@@ -170,12 +171,91 @@ export class McpGateway {
           )) }
         : {}),
     };
-    const tmpPath = `${this.configPath}.tmp`;
+    const tmpPath = `${this.configPath}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(merged, null, 2), 'utf-8');
     fs.renameSync(tmpPath, this.configPath);
     this.config = this.loadConfig(this.configPath);
     this.providerStatus.clear();
     this.mcpToolsCache.clear();
+  }
+
+  private runSerializedWrite<T>(fn: () => Promise<T> | T): Promise<T> {
+    const task = this.writeChain.then(() => fn(), () => fn());
+    this.writeChain = task.then(() => undefined, () => undefined);
+    return task;
+  }
+
+  private readRawOnDisk(): IMcpConfig & Record<string, unknown> {
+    const raw = fs.readFileSync(this.configPath, 'utf-8').replace(/^\uFEFF/, '');
+    const onDisk = JSON.parse(raw) as IMcpConfig & Record<string, unknown>;
+    if (onDisk.providers === undefined && Array.isArray(onDisk[LEGACY_PROVIDERS_KEY])) {
+      onDisk.providers = onDisk[LEGACY_PROVIDERS_KEY] as IMcpProviderConfig[];
+    }
+    delete onDisk[LEGACY_PROVIDERS_KEY];
+    if (!Array.isArray(onDisk.providers)) onDisk.providers = [];
+    if (!Array.isArray(onDisk.tools)) onDisk.tools = [];
+    return onDisk;
+  }
+
+  private writeRawOnDisk(onDisk: IMcpConfig & Record<string, unknown>): void {
+    const tmpPath = `${this.configPath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(onDisk, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, this.configPath);
+    this.config = this.loadConfig(this.configPath);
+    this.providerStatus.clear();
+    this.mcpToolsCache.clear();
+  }
+
+  /**
+   * 新增或更新单个工具（读原始文件，保留其他条目与 providers[] 上的 ${ENV_VAR} 模板）。
+   * 序列化写入，避免并发编辑覆盖 .tmp 或丢失更新。
+   */
+  async upsertTool(
+    tool: IMcpToolConfig,
+    opts: { preserveExistingApiKey?: boolean; clearApiKey?: boolean; expectMode?: 'create' | 'update' } = {}
+  ): Promise<{ before: IMcpToolConfig | null; after: IMcpToolConfig }> {
+    return this.runSerializedWrite(() => {
+      const onDisk = this.readRawOnDisk();
+      const idx = onDisk.tools.findIndex((t) => t.id === tool.id);
+      if (opts.expectMode === 'create' && idx >= 0) {
+        throw Object.assign(new Error(`工具 ${tool.id} 已存在`), { code: 'MCP_TOOL_EXISTS' });
+      }
+      if (opts.expectMode === 'update' && idx < 0) {
+        throw Object.assign(new Error('工具不存在'), { code: 'MCP_TOOL_NOT_FOUND' });
+      }
+      const before = idx >= 0 ? { ...onDisk.tools[idx] } : null;
+      const next: IMcpToolConfig = { ...tool };
+      if (opts.clearApiKey) {
+        delete next.apiKey;
+      } else if (opts.preserveExistingApiKey && before?.apiKey !== undefined) {
+        next.apiKey = before.apiKey;
+      } else if (next.apiKey !== undefined) {
+        next.apiKey = encryptStoredApiKey(next.apiKey);
+      } else {
+        delete next.apiKey;
+      }
+      if (idx >= 0) {
+        onDisk.tools[idx] = next;
+      } else {
+        onDisk.tools.push(next);
+      }
+      this.writeRawOnDisk(onDisk);
+      return { before, after: next };
+    });
+  }
+
+  /** 删除单个工具（读原始文件，保留其余条目与 providers[] 的 ${ENV_VAR} 模板）。 */
+  async deleteTool(id: string): Promise<IMcpToolConfig> {
+    return this.runSerializedWrite(() => {
+      const onDisk = this.readRawOnDisk();
+      const idx = onDisk.tools.findIndex((t) => t.id === id);
+      if (idx < 0) {
+        throw Object.assign(new Error('工具不存在'), { code: 'MCP_TOOL_NOT_FOUND' });
+      }
+      const [removed] = onDisk.tools.splice(idx, 1);
+      this.writeRawOnDisk(onDisk);
+      return removed;
+    });
   }
 
   /**
@@ -309,7 +389,7 @@ export class McpGateway {
         },
         body: params,
         timeoutMs: tool.config?.timeout,
-        privateNetworkPolicy: options.privateNetworkPolicy,
+        privateNetworkPolicy: options.privateNetworkPolicy ?? 'runtime',
         signal: options.signal,
       });
 
@@ -392,8 +472,9 @@ export class McpGateway {
       return cached.tools;
     }
 
+    let client: McpClient | null = null;
     try {
-      const client = this.createMcpClient(server, options);
+      client = this.createMcpClient(server, options);
       await client.initialize();
       const tools = await client.listTools();
       this.mcpToolsCache.set(server.id, { tools, fetchedAt: Date.now() });
@@ -403,6 +484,8 @@ export class McpGateway {
       throw Object.assign(new Error(`MCP server ${serverId} 工具发现失败`), {
         code: 'MCP_UPSTREAM_UNAVAILABLE'
       });
+    } finally {
+      await client?.close();
     }
   }
 
@@ -419,15 +502,33 @@ export class McpGateway {
         { code: 'MCP_TOOL_NAME_REQUIRED' }
       );
     }
-    this.requireMcpServer(server.id);
+    if (!server.enabled) {
+      throw Object.assign(new Error(`MCP server ${server.id} 未启用`), {
+        code: 'MCP_TOOL_DISABLED'
+      });
+    }
+    if (!isMcpTransport(server)) {
+      throw Object.assign(new Error(`${server.id} 不是 MCP server（transport != 'mcp'）`), {
+        code: 'MCP_SERVER_TRANSPORT_MISMATCH'
+      });
+    }
+    if (typeof server.endpoint === 'string' && server.endpoint.trim().toLowerCase() === 'local') {
+      this.rejectLocalTool(server);
+    }
+    if (!server.endpoint || !server.endpoint.trim()) {
+      throw Object.assign(new Error(`MCP server ${server.id} 未配置 endpoint`), {
+        code: 'MCP_TOOL_CONFIG_INVALID'
+      });
+    }
 
     const args = params && typeof params === 'object' && !Array.isArray(params)
       ? (params as Record<string, unknown>)
       : {};
 
     let result;
+    let client: McpClient | null = null;
     try {
-      const client = this.createMcpClient(server, options);
+      client = this.createMcpClient(server, options);
       await client.initialize();
       result = await client.callTool(toolName.trim(), args);
     } catch (error: unknown) {
@@ -446,6 +547,8 @@ export class McpGateway {
       throw Object.assign(new Error('MCP 上游工具暂时不可用'), {
         code: 'MCP_UPSTREAM_UNAVAILABLE'
       });
+    } finally {
+      await client?.close();
     }
 
     if (result.isError) {

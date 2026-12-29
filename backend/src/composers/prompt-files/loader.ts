@@ -66,14 +66,8 @@ export interface PromptFileScanResult {
   diagnostics: PromptFileScanDiagnostic[];
 }
 
-/**
- * prompts 目录解析
- * - 位于仓库根目录 wenflow/prompts/（与 wenflow/backend, wenflow/frontend 同级）
- * - 可通过环境变量 PROMPTS_DIR 覆盖
- */
-export const PROMPTS_DIR = process.env.PROMPTS_DIR
-  ? path.resolve(process.env.PROMPTS_DIR)
-  : path.resolve(__dirname, '../../../../prompts');
+import { PROMPTS_ROOT as PROMPTS_DIR } from '../../services/prompt-lab/prompt-paths';
+export { PROMPTS_DIR };
 
 /** 「编译产物缺失」告警去重（每个 agentId 每进程只告警一次） */
 const warnedMissingPromptFiles = new Set<string>();

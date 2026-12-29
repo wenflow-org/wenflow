@@ -10,13 +10,16 @@ import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
 import { BadRequestError, isAppError, NotFoundError } from '../../core/app-error';
+import { RETRY_BUDGET_HARD_LIMITS } from '../../gateway/api-gateway/retry-budget';
 import type { SkillModelConfig } from '../../services/skill-registry/skill-model-config.service';
 
 const router = Router();
 
+const MAX_SKILL_REQUEST_TIMEOUT_MS = 600_000;
+const MAX_SKILL_LOGICAL_RETRIES = RETRY_BUDGET_HARD_LIMITS.maxLogicalRetries;
 const SKILL_IDS_EMPTY_MESSAGE = 'skillIds 不能为空';
-const REQUEST_TIMEOUT_MESSAGE = 'requestTimeoutMs 必须是 10000 到 300000 的整数或 null';
-const MAX_LOGICAL_RETRIES_MESSAGE = 'maxLogicalRetries 必须是 0 到 2 的整数或 null';
+const REQUEST_TIMEOUT_MESSAGE = `requestTimeoutMs 必须是 10000 到 ${MAX_SKILL_REQUEST_TIMEOUT_MS} 的整数或 null`;
+const MAX_LOGICAL_RETRIES_MESSAGE = `maxLogicalRetries 必须是 0 到 ${MAX_SKILL_LOGICAL_RETRIES} 的整数或 null`;
 const ENDPOINT_TYPE_MESSAGE = 'endpoint 必须是字符串或 null';
 
 /**
@@ -59,13 +62,13 @@ const updateSkillModelConfigBodySchema = z.object({
   requestTimeoutMs: z.number({ error: REQUEST_TIMEOUT_MESSAGE })
     .int(REQUEST_TIMEOUT_MESSAGE)
     .min(10_000, REQUEST_TIMEOUT_MESSAGE)
-    .max(300_000, REQUEST_TIMEOUT_MESSAGE)
+    .max(MAX_SKILL_REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MESSAGE)
     .nullable()
     .optional(),
   maxLogicalRetries: z.number({ error: MAX_LOGICAL_RETRIES_MESSAGE })
     .int(MAX_LOGICAL_RETRIES_MESSAGE)
     .min(0, MAX_LOGICAL_RETRIES_MESSAGE)
-    .max(2, MAX_LOGICAL_RETRIES_MESSAGE)
+    .max(MAX_SKILL_LOGICAL_RETRIES, MAX_LOGICAL_RETRIES_MESSAGE)
     .nullable()
     .optional(),
   enabled: z.unknown().optional(),
@@ -387,16 +390,16 @@ router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (r
     if (
       body.requestTimeoutMs !== undefined
       && body.requestTimeoutMs !== null
-      && (!Number.isInteger(body.requestTimeoutMs) || body.requestTimeoutMs < 10_000 || body.requestTimeoutMs > 300_000)
+      && (!Number.isInteger(body.requestTimeoutMs) || body.requestTimeoutMs < 10_000 || body.requestTimeoutMs > MAX_SKILL_REQUEST_TIMEOUT_MS)
     ) {
-      throw new BadRequestError('requestTimeoutMs 必须是 10000 到 300000 的整数或 null');
+      throw new BadRequestError(REQUEST_TIMEOUT_MESSAGE);
     }
     if (
       body.maxLogicalRetries !== undefined
       && body.maxLogicalRetries !== null
-      && (!Number.isInteger(body.maxLogicalRetries) || body.maxLogicalRetries < 0 || body.maxLogicalRetries > 2)
+      && (!Number.isInteger(body.maxLogicalRetries) || body.maxLogicalRetries < 0 || body.maxLogicalRetries > MAX_SKILL_LOGICAL_RETRIES)
     ) {
-      throw new BadRequestError('maxLogicalRetries 必须是 0 到 2 的整数或 null');
+      throw new BadRequestError(MAX_LOGICAL_RETRIES_MESSAGE);
     }
     if (body.maxLogicalRetries != null) {
       const reliabilitySettings = await getPlatformReliabilitySettings();

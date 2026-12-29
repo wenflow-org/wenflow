@@ -32,6 +32,7 @@ export const PLUGIN_GROUPS: readonly PluginGroup[] = [
     members: [
       { id: 'web-search', name: '网页搜索' },
       { id: 'web-fetch', name: '网页抓取' },
+      { id: 'decision-gate', name: '决策门禁' },
       { id: 'path-material-collect', name: '资料采集' },
     ],
     fallback: '检索或抓取失败时资料包标为未找到，不用模型记忆冒充资料。路径按无外部资料继续生成。',

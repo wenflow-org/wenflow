@@ -137,7 +137,7 @@ describe('Admin Skill 模型配置 Secret 绑定', () => {
     get.mockResolvedValue({ skillId: 'path-planning', endpoint: null, apiKey: null })
     const req: MockRequest = {
       params: { skillId: 'path-planning' },
-      body: { requestTimeoutMs: 600000 }
+      body: { requestTimeoutMs: 600001 }
     }
     const res = createResponse()
 
@@ -145,6 +145,21 @@ describe('Admin Skill 模型配置 Secret 绑定', () => {
 
     expect(res.statusCode).toBe(400)
     expect(upsert).not.toHaveBeenCalled()
+  })
+
+  it('允许配置平台硬上限内的 600s Skill 超时', async () => {
+    get.mockResolvedValue({ skillId: 'path-planning', endpoint: null, apiKey: null })
+    upsert.mockResolvedValue({ skillId: 'path-planning', requestTimeoutMs: 600000, apiKey: null })
+    const req: MockRequest = {
+      params: { skillId: 'path-planning' },
+      body: { requestTimeoutMs: 600000 }
+    }
+    const res = createResponse()
+
+    await routes['PUT /:skillId'](req, res)
+
+    expect(res.statusCode).toBe(200)
+    expect(upsert).toHaveBeenCalledWith('path-planning', expect.objectContaining({ requestTimeoutMs: 600000 }))
   })
 
   it('Skill 不能提高平台 Logical Retry 上限', async () => {

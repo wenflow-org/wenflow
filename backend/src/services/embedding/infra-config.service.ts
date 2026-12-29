@@ -337,6 +337,36 @@ export function invalidateInfraModelConfigCache(): void {
   lastConfigErrors = [];
 }
 
+/**
+ * 重新水合基础设施模型快照；失败时保留旧快照，避免退回纯 env 默认值。
+ * 若 embedding 的端点或模型发生变更，惰性清空 embedding LRU 缓存，防止混用不同维度向量。
+ */
+export async function reloadInfraModelConfig(): Promise<InfraModelsRuntimeConfig> {
+  const prevEmbeddingEndpoint = runtimeCache?.embedding.endpoint;
+  const prevEmbeddingModel = runtimeCache?.embedding.model;
+  const prevCache = runtimeCache;
+  const prevErrors = [...lastConfigErrors];
+  try {
+    const next = await loadInfraModelConfig();
+    if (
+      prevCache
+      && (prevEmbeddingEndpoint !== next.embedding.endpoint || prevEmbeddingModel !== next.embedding.model)
+    ) {
+      const { clearEmbeddingCache } = await import('./embedding.service');
+      clearEmbeddingCache();
+    }
+    return next;
+  } catch (error) {
+    runtimeCache = prevCache;
+    lastConfigErrors = prevErrors;
+    logger.warn('[infra-config] reload failed, keeping previous runtime snapshot', {
+      errorMessage: error instanceof Error ? error.message : String(error),
+    });
+    if (prevCache) return prevCache;
+    return getInfraModelConfigSync();
+  }
+}
+
 /** 同步读取运行时快照；尚未水合时按环境变量兜底（保持 readBgeConfig 同步契约） */
 export function getInfraModelConfigSync(): InfraModelsRuntimeConfig {
   if (runtimeCache) return runtimeCache;
@@ -461,13 +491,24 @@ export async function saveInfraModels(input: InfraModelsUpdateInput): Promise<In
     }
   }
 
+  const prevEmbeddingEndpoint = runtimeCache?.embedding.endpoint;
+  const prevEmbeddingModel = runtimeCache?.embedding.model;
+
   await systemPrisma.platform_settings.upsert({
     where: { key: INFRA_SETTING_KEY },
     update: { value: JSON.stringify(toPersistedInfraModelsConfig(merged)) },
     create: { key: INFRA_SETTING_KEY, value: JSON.stringify(toPersistedInfraModelsConfig(merged)) },
   });
 
-  return getInfraModelsView();
+  const view = await getInfraModelsView();
+  if (
+    runtimeCache
+    && (prevEmbeddingEndpoint !== runtimeCache.embedding.endpoint || prevEmbeddingModel !== runtimeCache.embedding.model)
+  ) {
+    const { clearEmbeddingCache } = await import('./embedding.service');
+    clearEmbeddingCache();
+  }
+  return view;
 }
 
 /** 测试用：清掉进程内快照，让下一次读取重新按 env 兜底 */

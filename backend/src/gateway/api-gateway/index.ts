@@ -84,14 +84,21 @@ export class APIGateway {
       this.cache.invalidate?.();
     }
 
-    let route = this.cache.getRoute(normalizedCaller, executionContext.userId);
+    const routeUserId = executionContext.routeScope === 'platform' ? undefined : executionContext.userId;
+    const routeCaller = executionContext.routeScope === 'platform'
+      ? { ...normalizedCaller, userId: undefined }
+      : normalizedCaller;
+
+    let route = this.cache.getRoute(routeCaller, routeUserId);
     
     if (!route) {
-      route = await this.router.resolve(normalizedCaller, executionContext.userId);
-      this.cache.setRoute(normalizedCaller, executionContext.userId, route);
+      route = await this.router.resolve(routeCaller, routeUserId);
+      this.cache.setRoute(routeCaller, routeUserId, route);
       logger.debug('[api-gateway] route resolved', {
         traceId: executionContext.traceId,
         userId: executionContext.userId,
+        routeUserId,
+        routeScope: executionContext.routeScope || 'default',
         agentId: normalizedCaller.agentId,
         skillId: normalizedCaller.skillId,
         source: route.source,

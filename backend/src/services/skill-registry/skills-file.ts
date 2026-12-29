@@ -54,10 +54,9 @@ export function handlerFileExists(handlerRef: string): boolean {
   return compiled !== null && fs.existsSync(compiled);
 }
 
-/** 户口簿文件：默认仓库根 prompts/skills.yaml，可用 SKILLS_FILE 覆盖（对齐 ORCHESTRATION_DIR 模式） */
-export const SKILLS_FILE_PATH = process.env.SKILLS_FILE
-  ? path.resolve(process.env.SKILLS_FILE)
-  : path.resolve(REPO_ROOT, 'prompts/skills.yaml');
+/** 户口簿文件：统一走 prompt-paths（支持 SKILLS_FILE 与 PROMPTS_DIR） */
+import { SKILLS_FILE_PATH } from '../prompt-lab/prompt-paths';
+export { SKILLS_FILE_PATH };
 
 export const SKILL_KINDS = ['mainline', 'aux', 'handler-only'] as const;
 export type SkillKind = (typeof SKILL_KINDS)[number];

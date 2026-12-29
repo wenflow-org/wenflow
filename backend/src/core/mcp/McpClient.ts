@@ -180,7 +180,7 @@ export class McpClient {
     this.clientVersion = options.clientVersion || '1.0.0';
     this.protocolVersion = options.protocolVersion || DEFAULT_MCP_PROTOCOL_VERSION;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
-    this.privateNetworkPolicy = options.privateNetworkPolicy || 'public-only';
+    this.privateNetworkPolicy = options.privateNetworkPolicy || 'runtime';
     this.signal = options.signal;
   }
 
@@ -220,15 +220,52 @@ export class McpClient {
   }
 
   async listTools(): Promise<McpToolDescriptor[]> {
-    const response = await this.post({
-      jsonrpc: '2.0',
-      id: this.nextId++,
-      method: 'tools/list',
-      params: {},
-    });
-    const result = this.expectResult(response);
-    const tools = result.tools;
-    return Array.isArray(tools) ? (tools as McpToolDescriptor[]) : [];
+    const tools: McpToolDescriptor[] = [];
+    let cursor: string | undefined;
+    const seenCursors = new Set<string>();
+    const MAX_PAGES = 20;
+
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const response = await this.post({
+        jsonrpc: '2.0',
+        id: this.nextId++,
+        method: 'tools/list',
+        params: cursor ? { cursor } : {},
+      });
+      const result = this.expectResult(response);
+      if (Array.isArray(result.tools)) {
+        tools.push(...(result.tools as McpToolDescriptor[]));
+      }
+      const nextCursor = asOptionalString(result.nextCursor);
+      if (!nextCursor || seenCursors.has(nextCursor)) break;
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
+    }
+    return tools;
+  }
+
+  /** Best-effort session teardown (HTTP DELETE with mcp-session-id). */
+  async close(): Promise<void> {
+    const session = this.sessionId;
+    if (!session) return;
+    this.sessionId = undefined;
+    const headers: Record<string, string> = {
+      'MCP-Protocol-Version': this.negotiatedProtocolVersion || this.protocolVersion,
+      'mcp-session-id': session,
+    };
+    if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
+    try {
+      await safeHttpRequest<unknown>(this.endpoint, {
+        method: 'DELETE',
+        headers,
+        responseType: 'text',
+        timeoutMs: Math.min(this.timeoutMs, 10_000),
+        privateNetworkPolicy: this.privateNetworkPolicy,
+        signal: this.signal,
+      });
+    } catch {
+      // Many stateless/SSE MCP servers return 405 or close early; teardown is best-effort.
+    }
   }
 
   async callTool(name: string, args: Record<string, unknown> = {}): Promise<McpToolCallResult> {

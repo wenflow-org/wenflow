@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { mcpGateway, type IMcpToolConfig } from '../../core/mcp/McpGateway';
 import { logger } from '../../utils/logger';
 import { setAuditAction, setAuditAfter, setAuditBefore } from '../../middleware/audit-context';
+import { endpointsMatch } from '../../utils/endpoint-identity';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
 import { AppError, BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
@@ -131,10 +132,6 @@ router.post('/tools', validateBody(createMcpToolBodySchema), async (req: Request
     if (endpointError) {
       throw new BadRequestError(endpointError);
     }
-    const cfg = mcpGateway.getConfig();
-    if (cfg.tools.some((t) => t.id === id)) {
-      throw new BadRequestError(`工具 ${id} 已存在`);
-    }
     if (transport !== 'http' && transport !== 'mcp') {
       throw new BadRequestError('transport 只能是 http 或 mcp');
     }
@@ -149,11 +146,20 @@ router.post('/tools', validateBody(createMcpToolBodySchema), async (req: Request
       enabled: enabled !== false,
       ...(userAccessible ? { userAccessible: true } : {}),
     };
-    await mcpGateway.updateConfig({ tools: [...cfg.tools, next] });
+    let saved: IMcpToolConfig;
+    try {
+      const outcome = await mcpGateway.upsertTool(next, { expectMode: 'create' });
+      saved = outcome.after;
+    } catch (err) {
+      if (readErrorField(err, 'code') === 'MCP_TOOL_EXISTS') {
+        throw new BadRequestError(`工具 ${id} 已存在`);
+      }
+      throw err;
+    }
     // 操作审计：新建快照新工具（apiKey 等敏感字段由审计中间件统一脱敏）
     setAuditAction(res, 'mcp-tool-create', { targetType: 'mcp-tool', targetId: id });
-    setAuditAfter(res, next);
-    res.json({ success: true, data: sanitizeToolResponse(next) });
+    setAuditAfter(res, saved);
+    res.json({ success: true, data: sanitizeToolResponse(saved) });
   } catch (error) {
     if (isAppError(error)) {
       next(error);
@@ -183,25 +189,34 @@ router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Requ
         throw new BadRequestError(endpointError);
       }
     }
+    const nextEndpoint = endpoint !== undefined ? String(endpoint).trim() : cur.endpoint;
+    const endpointChanged = endpoint !== undefined && !endpointsMatch(nextEndpoint, cur.endpoint);
+    const hasNewApiKey = typeof apiKey === 'string' && apiKey.length > 0;
+    const clearApiKey = apiKey === '' || (endpointChanged && !hasNewApiKey);
     const next: IMcpToolConfig = {
       ...cur,
       ...(name !== undefined ? { name: String(name).trim() } : {}),
       ...(type !== undefined ? { type: String(type) } : {}),
       ...(transport !== undefined ? { transport: transport === 'mcp' ? 'mcp' : 'http' } : {}),
-      ...(endpoint !== undefined ? { endpoint: String(endpoint).trim() } : {}),
+      ...(endpoint !== undefined ? { endpoint: nextEndpoint } : {}),
       ...(description !== undefined ? { description: String(description) } : {}),
       ...(enabled !== undefined ? { enabled: enabled !== false } : {}),
       ...(userAccessible !== undefined ? { userAccessible: !!userAccessible } : {}),
-      ...(apiKey ? { apiKey: String(apiKey) } : apiKey === '' ? { apiKey: undefined as unknown as string } : {}),
+      ...(hasNewApiKey ? { apiKey: String(apiKey) } : {}),
     };
-    const tools = [...cfg.tools];
-    tools[idx] = next;
-    await mcpGateway.updateConfig({ tools });
+    if (!hasNewApiKey) {
+      delete next.apiKey;
+    }
+    const outcome = await mcpGateway.upsertTool(next, {
+      expectMode: 'update',
+      preserveExistingApiKey: !hasNewApiKey && !clearApiKey,
+      clearApiKey,
+    });
     // 操作审计：更新前快照旧工具、更新后快照新工具
     setAuditAction(res, 'mcp-tool-update', { targetType: 'mcp-tool', targetId: req.params.id });
-    setAuditBefore(res, cur);
-    setAuditAfter(res, next);
-    res.json({ success: true, data: sanitizeToolResponse(next) });
+    setAuditBefore(res, outcome.before ?? cur);
+    setAuditAfter(res, outcome.after);
+    res.json({ success: true, data: sanitizeToolResponse(outcome.after) });
   } catch (error) {
     if (isAppError(error)) {
       next(error);
@@ -215,13 +230,15 @@ router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Requ
 /** DELETE /tools/:id — 删除平台 MCP 工具 */
 router.delete('/tools/:id', async (req: Request, res: Response, next) => {
   try {
-    const cfg = mcpGateway.getConfig();
-    const removed = cfg.tools.find((t) => t.id === req.params.id);
-    if (!removed) {
-      throw new NotFoundError('工具不存在');
+    let removed: IMcpToolConfig;
+    try {
+      removed = await mcpGateway.deleteTool(req.params.id);
+    } catch (err) {
+      if (readErrorField(err, 'code') === 'MCP_TOOL_NOT_FOUND') {
+        throw new NotFoundError('工具不存在');
+      }
+      throw err;
     }
-    const tools = cfg.tools.filter((t) => t.id !== req.params.id);
-    await mcpGateway.updateConfig({ tools });
     // 操作审计：删除前快照被删工具（apiKey 等敏感字段由审计中间件统一脱敏）
     setAuditAction(res, 'mcp-tool-delete', { targetType: 'mcp-tool', targetId: req.params.id });
     setAuditBefore(res, removed);

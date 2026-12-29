@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'crypto';
 import { logger } from '../../utils/logger';
-import { redactLogValue } from '../../utils/secret-redaction';
+import { redactLogValue, redactSecretText } from '../../utils/secret-redaction';
 import { telemetryWriter } from '../../services/metrics/telemetry-writer.service';
 import { MAX_SINGLE_ATTEMPT_TIMEOUT_MS } from './stream-watchdog';
 import { truncate } from './provider-error-classifier';
@@ -298,7 +298,7 @@ export async function logExecution(params: LogExecutionParams): Promise<void> {
     success,
     durationMs,
     tokensUsed: (promptTokens + completionTokens) || null,
-    error: errorMessage || null,
+    error: errorMessage ? redactSecretText(errorMessage) : null,
     errorCode: success ? null : (finalError?.code || 'API_GATEWAY_EXECUTION_FAILED'),
     executionLayer: 'api-gateway',
     actorType: context.skillId ? 'skill' : context.agentId ? 'agent' : 'system',

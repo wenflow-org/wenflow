@@ -3,6 +3,8 @@ const mockGateway = {
   getStatus: jest.fn(),
   getTool: jest.fn(),
   updateConfig: jest.fn(),
+  upsertTool: jest.fn(),
+  deleteTool: jest.fn(),
   callTool: jest.fn(),
 };
 
@@ -71,6 +73,28 @@ describe('admin MCP routes', () => {
       ],
     });
     mockGateway.getStatus.mockReturnValue({ servers: [], tools: {} });
+    mockGateway.upsertTool.mockImplementation(async (tool: ToolView, opts?: { expectMode?: string; preserveExistingApiKey?: boolean; clearApiKey?: boolean }) => {
+      const currentTools = (mockGateway.getConfig()?.tools || []) as ToolView[];
+      const existing = currentTools.find((t) => t.id === tool.id) || null;
+      if (opts?.expectMode === 'create' && existing) {
+        throw Object.assign(new Error(`工具 ${tool.id} 已存在`), { code: 'MCP_TOOL_EXISTS' });
+      }
+      if (opts?.expectMode === 'update' && !existing) {
+        throw Object.assign(new Error('工具不存在'), { code: 'MCP_TOOL_NOT_FOUND' });
+      }
+      const after = { ...tool };
+      if (opts?.clearApiKey) delete after.apiKey;
+      else if (opts?.preserveExistingApiKey && existing?.apiKey !== undefined) after.apiKey = existing.apiKey;
+      return { before: existing, after };
+    });
+    mockGateway.deleteTool.mockImplementation(async (id: string) => {
+      const currentTools = (mockGateway.getConfig()?.tools || []) as ToolView[];
+      const existing = currentTools.find((t) => t.id === id);
+      if (!existing) {
+        throw Object.assign(new Error('工具不存在'), { code: 'MCP_TOOL_NOT_FOUND' });
+      }
+      return existing;
+    });
   });
 
   it('GET / 列表脱敏：不返回 apiKey 明文，仅 hasApiKey', async () => {
@@ -101,7 +125,7 @@ describe('admin MCP routes', () => {
     res = createResponse();
     await handler({ body: { id: 'ok-id', name: 'x', endpoint: '' } }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(mockGateway.updateConfig).not.toHaveBeenCalled();
+    expect(mockGateway.upsertTool).not.toHaveBeenCalled();
   });
 
   it('POST /tools 拒绝重复 ID', async () => {
@@ -121,9 +145,10 @@ describe('admin MCP routes', () => {
       body: { id: 'new-tool', name: '新工具', type: 'http', endpoint: 'https://mcp.example.com', apiKey: 'k', userAccessible: true },
     }, res, res.next);
 
-    expect(mockGateway.updateConfig).toHaveBeenCalledWith(expect.objectContaining({
-      tools: expect.arrayContaining([expect.objectContaining({ id: 'new-tool', endpoint: 'https://mcp.example.com' })]),
-    }));
+    expect(mockGateway.upsertTool).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'new-tool', endpoint: 'https://mcp.example.com' }),
+      expect.objectContaining({ expectMode: 'create' })
+    );
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
   });
 
@@ -132,9 +157,9 @@ describe('admin MCP routes', () => {
     const res = createResponse();
     await handler({ params: { id: 'remote-http' }, body: { name: '改名', apiKey: '' } }, res, res.next);
 
-    const { tools } = mockGateway.updateConfig.mock.calls[0][0] as { tools: ToolView[] };
-    const updated = tools.find((t) => t.id === 'remote-http');
+    const [updated, opts] = mockGateway.upsertTool.mock.calls[0] as [ToolView, { clearApiKey?: boolean }];
     expect(updated.name).toBe('改名');
+    expect(opts.clearApiKey).toBe(true);
     expect(updated.apiKey).toBeUndefined();
   });
 
@@ -167,7 +192,7 @@ describe('admin MCP routes', () => {
         message: expect.stringContaining('本机文件读取已收回系统原生能力'),
       }),
     }));
-    expect(mockGateway.updateConfig).not.toHaveBeenCalled();
+    expect(mockGateway.upsertTool).not.toHaveBeenCalled();
   });
 
   it('PUT 也不能把已有工具改成 local', async () => {
@@ -178,7 +203,7 @@ describe('admin MCP routes', () => {
       body: { endpoint: 'local' },
     }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(mockGateway.updateConfig).not.toHaveBeenCalled();
+    expect(mockGateway.upsertTool).not.toHaveBeenCalled();
   });
 
   it('PUT /tools/:id 不存在返回 404', async () => {
@@ -186,16 +211,14 @@ describe('admin MCP routes', () => {
     const res = createResponse();
     await handler({ params: { id: 'missing' }, body: { name: 'x' } }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(mockGateway.updateConfig).not.toHaveBeenCalled();
+    expect(mockGateway.upsertTool).not.toHaveBeenCalled();
   });
 
   it('DELETE /tools/:id 删除并落盘', async () => {
     const handler = getRouteHandler('/tools/:id', 'delete');
     const res = createResponse();
     await handler({ params: { id: 'local-bus' } }, res, res.next);
-    expect(mockGateway.updateConfig).toHaveBeenCalled();
-    const { tools } = mockGateway.updateConfig.mock.calls[0][0] as { tools: ToolView[] };
-    expect(tools.find((t) => t.id === 'local-bus')).toBeUndefined();
+    expect(mockGateway.deleteTool).toHaveBeenCalledWith('local-bus');
     expect(res.json).toHaveBeenCalledWith({ success: true });
   });
 

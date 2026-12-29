@@ -4,39 +4,53 @@ import {
   listTopLevelAgents,
   listAgentManifest,
   getAgentRelations,
-  LEGACY_AGENT_MEMBERS,
+  invalidateDerivedAgentMembersCache,
   validateManifest,
 } from '../agents/agent-manifest.service';
+import { loadSkillsBookRaw } from '../skill-registry/skills-file';
 
-describe('agentMembers 派生等价（P1 迁移红线：与旧手写值逐项相等）', () => {
-  const agentIds = Object.keys(LEGACY_AGENT_MEMBERS);
+describe('agentMembers 派生自 prompts/skills.yaml（单真源）', () => {
+  const expectedByAgent: Record<string, string[]> = {};
+  for (const agent of listTopLevelAgents()) {
+    expectedByAgent[agent.id] = [];
+  }
+  for (const entry of loadSkillsBookRaw().skills) {
+    if (!entry.parentAgent) continue;
+    if (!expectedByAgent[entry.parentAgent]) expectedByAgent[entry.parentAgent] = [];
+    expectedByAgent[entry.parentAgent].push(`skill:${entry.skillId}`);
+  }
+  const agentIds = Object.keys(expectedByAgent);
 
-  it('getAgentMembersOfAgent 与 LEGACY 手写镜像逐项相等（保序）', () => {
+  beforeEach(() => {
+    invalidateDerivedAgentMembersCache();
+  });
+
+  it('getAgentMembersOfAgent 与 prompts/skills.yaml parentAgent 逐项相等（保序）', () => {
     for (const agentId of agentIds) {
-      expect(getAgentMembersOfAgent(agentId)).toEqual(LEGACY_AGENT_MEMBERS[agentId]);
+      expect(getAgentMembersOfAgent(agentId)).toEqual(expectedByAgent[agentId]);
     }
   });
 
-  it('getAgentManifest / listAgentManifest / listTopLevelAgents 返回的 agentMembers 与手写一致', () => {
+  it('getAgentManifest / listAgentManifest / listTopLevelAgents 返回的 agentMembers 与 skills.yaml 一致', () => {
     for (const agentId of agentIds) {
-      expect(getAgentManifest(agentId)?.agentMembers).toEqual(LEGACY_AGENT_MEMBERS[agentId]);
+      expect(getAgentManifest(agentId)?.agentMembers).toEqual(expectedByAgent[agentId]);
     }
     const fromList = listAgentManifest().filter((item) => item.kind === 'agent');
     for (const agent of fromList) {
-      expect(agent.agentMembers).toEqual(LEGACY_AGENT_MEMBERS[agent.id]);
+      expect(agent.agentMembers).toEqual(expectedByAgent[agent.id]);
     }
     const topAgents = listTopLevelAgents();
     expect(topAgents).toHaveLength(agentIds.length);
     for (const agent of topAgents) {
-      expect(agent.agentMembers).toEqual(LEGACY_AGENT_MEMBERS[agent.id]);
+      expect(agent.agentMembers).toEqual(expectedByAgent[agent.id]);
     }
   });
 
-  it('getAgentRelations members 与手写一致（拓扑消费方依赖）', () => {
+  it('getAgentRelations members 与 skills.yaml 一致（拓扑消费方依赖）', () => {
     const relations = getAgentRelations();
     expect(relations.map((relation) => relation.agentId).sort()).toEqual([...agentIds].sort());
     for (const relation of relations) {
-      expect(relation.members).toEqual(LEGACY_AGENT_MEMBERS[relation.agentId]);
+      expect(relation.members).toEqual(expectedByAgent[relation.agentId]);
     }
   });
 

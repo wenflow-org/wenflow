@@ -73,7 +73,7 @@ function pickOne<T extends string>(value: unknown, allowed: readonly T[], fallba
 function inferContextMode(skillId: string, archetype: string): RuntimeContextMode {
   if (skillId === 'goal-conversation') return 'state-refresh';
   if (['teaching-turn', 'teaching-peer-reinforcement', 'teaching-wrapup'].includes(skillId)) return 'thread-context';
-  if (/^virtual-learner-(goal-dialogue|learn-turn|path-evaluator)/.test(skillId)) return 'simulation-refresh';
+  if (/^(?:simulation|virtual-learner)-(goal-dialogue|learn-turn|path-evaluate)/.test(skillId)) return 'simulation-refresh';
   if (archetype === 'conversational') return 'thread-context';
   return 'snapshot-context';
 }
@@ -96,7 +96,7 @@ function inferDomain(skillId: string): string {
   if (skillId === 'goal-conversation') return 'goal-conversation';
   if (['teaching-turn', 'teaching-peer-reinforcement', 'teaching-wrapup'].includes(skillId)) return 'teaching';
   if (['path-planning', 'path-task-design'].includes(skillId)) return 'path-generation';
-  if (skillId.startsWith('virtual-learner-')) return 'virtual-learner';
+  if (skillId.startsWith('simulation-') || skillId.startsWith('virtual-learner-')) return 'virtual-learner';
   if (skillId.includes('knowledge') || skillId.includes('pattern') || skillId.includes('profile') || skillId.includes('concept')) return 'profile-learner-model';
   if (skillId.includes('guidance')) return 'guidance';
   if (skillId.includes('label')) return 'labeling';

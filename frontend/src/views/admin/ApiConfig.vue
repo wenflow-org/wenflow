@@ -323,6 +323,9 @@
       <!-- 联网查资料：单行紧凑卡，标准卡头 -->
       <ExternalSearchPanel ref="searchRef" />
 
+      <!-- 平台 MCP 与外部工具管理 -->
+      <McpServersSection ref="mcpRef" />
+
     </div>
   </div>
 </template>
@@ -337,6 +340,7 @@ import { dataSource, isLive } from './store'
 import ModelProvidersPanel from './ModelProvidersPanel.vue'
 import InfraModelsPanel, { type InfraSlotSummary } from './InfraModelsPanel.vue'
 import ExternalSearchPanel from './ExternalSearchPanel.vue'
+import McpServersSection from './McpServersSection.vue'
 import {
   liveApiConfig as cfg,
   liveFetchModels,
@@ -394,6 +398,7 @@ const infraRef = ref<{
 } | null>(null)
 /** 外部检索（联网搜索）：页面级重试与顶栏刷新一并重拉 */
 const searchRef = ref<{ refresh?: () => void | Promise<void> } | null>(null)
+const mcpRef = ref<{ refresh?: () => void | Promise<void> } | null>(null)
 
 const llmModels = ref<Array<{ id: string; label?: string }>>([])
 const llmTestResults = ref<Record<string, { ok: boolean; latency: string; reason?: string; text: string }>>({})
@@ -589,6 +594,7 @@ function retryAll() {
   providersRef.value?.refresh?.(true)
   infraRef.value?.load?.()
   void searchRef.value?.refresh?.()
+  void mcpRef.value?.refresh?.()
 }
 /* 2026-10-28 用户「这一块彻底不要了」：平台默认与别名（思考模式 / 思考强度 / 输出格式 /
    别名映射）整块撤出。模型级生成参数仍在模型编辑里，平台不再提供一份兜底默认。 */

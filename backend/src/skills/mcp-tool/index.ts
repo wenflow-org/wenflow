@@ -41,28 +41,33 @@ export const mcpToolDefinition: SkillDefinition = {
   stats: { callCount: 0, successRate: 1, avgLatency: 0 },
 };
 
-const MCP_ERROR_MESSAGES: Record<string, string> = {
-  MCP_TOOL_ID_REQUIRED: 'MCP toolId 不能为空',
-  MCP_TOOL_PARAMS_INVALID: 'MCP params 必须是对象',
-  MCP_TOOL_NOT_FOUND: 'MCP 工具不存在',
-  MCP_TOOL_DISABLED: 'MCP 工具已禁用',
-  MCP_USER_LOCAL_TOOL_FORBIDDEN: '用户 MCP 配置不允许声明服务器本地工具',
-  MCP_TOOL_ENDPOINT_FORBIDDEN: 'MCP 工具地址不允许访问',
-  MCP_TOOL_CONFIG_INVALID: 'MCP 工具配置无效',
-  MCP_UPSTREAM_HTTP_ERROR: 'MCP 上游工具返回错误',
-  MCP_UPSTREAM_UNAVAILABLE: 'MCP 上游工具暂时不可用',
-  MCP_UPSTREAM_TIMEOUT: 'MCP 上游工具响应超时',
+export const MCP_EXECUTION_ERROR_MAP: Record<string, { status: number; message: string }> = {
+  MCP_TOOL_ID_REQUIRED: { status: 400, message: 'MCP toolId 不能为空' },
+  MCP_TOOL_PARAMS_INVALID: { status: 400, message: 'MCP params 必须是对象' },
+  MCP_TOOL_NOT_FOUND: { status: 404, message: 'MCP 工具不存在' },
+  MCP_TOOL_DISABLED: { status: 403, message: 'MCP 工具已禁用' },
+  MCP_USER_LOCAL_TOOL_FORBIDDEN: { status: 403, message: '用户 MCP 配置不允许声明服务器本地工具' },
+  MCP_LOCAL_TOOL_RETIRED: { status: 403, message: '本机 MCP 文件读取通道已下线' },
+  MCP_TOOL_ENDPOINT_FORBIDDEN: { status: 403, message: 'MCP 工具地址不允许访问' },
+  MCP_TOOL_CONFIG_INVALID: { status: 400, message: 'MCP 工具配置无效' },
+  MCP_UPSTREAM_HTTP_ERROR: { status: 502, message: 'MCP 上游工具返回错误' },
+  MCP_UPSTREAM_UNAVAILABLE: { status: 502, message: 'MCP 上游工具暂时不可用' },
+  MCP_UPSTREAM_TIMEOUT: { status: 504, message: 'MCP 上游工具响应超时' },
   // 真 MCP server（transport='mcp'）
-  MCP_SERVER_NOT_FOUND: 'MCP server 不存在或未启用',
-  MCP_SERVER_TRANSPORT_MISMATCH: '该配置不是 MCP server',
-  MCP_TOOL_NAME_REQUIRED: '调用 MCP server 需指定工具名（形如 serverId:toolName）',
-  MCP_UPSTREAM_TOOL_ERROR: 'MCP 工具返回错误',
-  MCP_JSONRPC_ERROR: 'MCP 协议错误',
-  MCP_TRANSPORT_ERROR: 'MCP 传输失败',
-  MCP_UNAUTHORIZED: 'MCP server 鉴权失败',
-  MCP_EMPTY_RESPONSE: 'MCP server 返回空响应',
-  MCP_ENDPOINT_REQUIRED: 'MCP endpoint 不能为空',
+  MCP_SERVER_NOT_FOUND: { status: 404, message: 'MCP server 不存在或未启用' },
+  MCP_SERVER_TRANSPORT_MISMATCH: { status: 400, message: '该配置不是 MCP server' },
+  MCP_TOOL_NAME_REQUIRED: { status: 400, message: '调用 MCP server 需指定工具名（形如 serverId:toolName）' },
+  MCP_UPSTREAM_TOOL_ERROR: { status: 502, message: 'MCP 工具返回错误' },
+  MCP_JSONRPC_ERROR: { status: 502, message: 'MCP 协议错误' },
+  MCP_TRANSPORT_ERROR: { status: 502, message: 'MCP 传输失败' },
+  MCP_UNAUTHORIZED: { status: 502, message: 'MCP server 鉴权失败' },
+  MCP_EMPTY_RESPONSE: { status: 502, message: 'MCP server 返回空响应' },
+  MCP_ENDPOINT_REQUIRED: { status: 400, message: 'MCP endpoint 不能为空' },
 };
+
+const MCP_ERROR_MESSAGES: Record<string, string> = Object.fromEntries(
+  Object.entries(MCP_EXECUTION_ERROR_MAP).map(([code, entry]) => [code, entry.message])
+);
 
 /** 解析 `<serverId>:<toolName>` 引用（与 McpGateway 同一寻址约定） */
 function splitMcpToolRef(toolId: string): { serverId: string; toolName: string } | null {
@@ -73,14 +78,20 @@ function splitMcpToolRef(toolId: string): { serverId: string; toolName: string }
 
 export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutionResult<McpToolOutput>> {
   const startedAt = Date.now();
-  const toolId = typeof input?.toolId === 'string' ? input.toolId.trim().toLowerCase() : '';
-  if (!toolId) {
+  const rawToolId = typeof input?.toolId === 'string' ? input.toolId.trim() : '';
+  if (!rawToolId) {
     return {
       success: false,
       error: { code: 'MCP_TOOL_ID_REQUIRED', message: 'MCP toolId 不能为空' },
       duration: Date.now() - startedAt,
     };
   }
+  const refRaw = splitMcpToolRef(rawToolId);
+  const ref = refRaw
+    ? { serverId: refRaw.serverId.toLowerCase(), toolName: refRaw.toolName }
+    : null;
+  const toolId = ref ? `${ref.serverId}:${ref.toolName}` : rawToolId.toLowerCase();
+  const lowerToolId = rawToolId.toLowerCase();
   if (input.params !== undefined
     && (!input.params || typeof input.params !== 'object' || Array.isArray(input.params))) {
     return {
@@ -94,11 +105,10 @@ export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutio
     const requestContext = getRequestContext();
     const userId = requestContext.userId;
     const privilegedCaller = requestContext.userRole === 'admin' || userId === 'system';
-    const ref = splitMcpToolRef(toolId);
 
     if (userId && userId !== 'system') {
       const userConfig = await getUserMcpRuntimeConfig(userId);
-      const userTool = userConfig?.tools.find((tool) => tool.id.toLowerCase() === toolId);
+      const userTool = userConfig?.tools.find((tool) => tool.id.toLowerCase() === lowerToolId);
 
       if (userTool) {
         if (!userTool.enabled) {
@@ -152,7 +162,7 @@ export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutio
         }
       }
 
-      if (userConfig?.invalidToolIds?.includes(toolId)) {
+      if (userConfig?.invalidToolIds?.includes(lowerToolId) || (ref && userConfig?.invalidToolIds?.includes(ref.serverId))) {
         throw Object.assign(new Error(`用户 MCP 工具 ${toolId} 配置无效`), {
           code: 'MCP_TOOL_CONFIG_INVALID',
         });
@@ -171,7 +181,7 @@ export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutio
       }
     }
 
-    const platformTool = mcpGateway.getTool(toolId);
+    const platformTool = mcpGateway.getTool(rawToolId) || mcpGateway.getTool(lowerToolId);
     if (platformTool) {
       if (!privilegedCaller && (platformTool.userAccessible !== true || isLocalMcpTool(platformTool))) {
         throw Object.assign(new Error(`平台 MCP 配置中不存在工具 ${toolId}`), {
@@ -180,7 +190,7 @@ export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutio
       }
 
       const result = privilegedCaller
-        ? await mcpGateway.callTool(toolId, input.params || {}, { signal: input.signal })
+        ? await mcpGateway.callTool(platformTool.id, input.params || {}, { signal: input.signal })
         : await mcpGateway.callConfiguredTool(platformTool, input.params || {}, {
             privateNetworkPolicy: 'public-only',
             signal: input.signal,
@@ -193,16 +203,17 @@ export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutio
     }
 
     // 平台侧 MCP server 的 `<serverId>:<toolName>` 引用
-    if (ref) {
-      const platformServer = mcpGateway.getTool(ref.serverId);
+    if (ref && refRaw) {
+      const platformServer = mcpGateway.getTool(refRaw.serverId) || mcpGateway.getTool(ref.serverId);
       if (platformServer && platformServer.transport === 'mcp') {
         if (!privilegedCaller && platformServer.userAccessible !== true) {
           throw Object.assign(new Error(`平台 MCP 配置中不存在工具 ${toolId}`), {
             code: 'MCP_TOOL_NOT_FOUND',
           });
         }
+        const resolvedRef = `${platformServer.id}:${ref.toolName}`;
         const result = privilegedCaller
-          ? await mcpGateway.callTool(toolId, input.params || {}, { signal: input.signal })
+          ? await mcpGateway.callTool(resolvedRef, input.params || {}, { signal: input.signal })
           : await mcpGateway.callConfiguredTool(platformServer, input.params || {}, {
               privateNetworkPolicy: 'public-only',
               mcpToolName: ref.toolName,

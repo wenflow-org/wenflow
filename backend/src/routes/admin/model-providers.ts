@@ -41,6 +41,7 @@ const providerFieldsSchema = {
   apiKeyEnv: z.string().trim().max(200).nullish(),
   apiKey: z.string().max(8192).nullish(),
   supportsSystemRole: z.boolean().nullish(),
+  promptCacheMode: z.enum(['implicit', 'openai_key', 'anthropic_breakpoints']).nullish(),
 };
 
 const createProviderBodySchema = z.object(providerFieldsSchema).passthrough().prefault({});
@@ -51,6 +52,8 @@ const modelFieldsSchema = {
   label: z.string().trim().max(200).optional(),
   tier: z.enum(['chat', 'reasoning']).optional(),
   supportsThinking: z.boolean().optional(),
+  canDisableThinking: z.boolean().nullish(),
+  promptCacheMode: z.enum(['implicit', 'openai_key', 'anthropic_breakpoints']).nullish(),
   reasoningEfforts: z.array(z.string().trim().max(64)).max(30).optional(),
   supportsReasoningEffort: z.boolean().optional(),
   vision: z.boolean().optional(),

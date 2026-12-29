@@ -102,8 +102,10 @@ export class APIExecutor {
     let streamStarted = false;
     const streamDeltaHandler = streamRequested
       ? (delta: string) => {
-          streamStarted = true;
-          context.onStreamChunk?.(delta);
+          if (context.onStreamChunk) {
+            streamStarted = true;
+            context.onStreamChunk(delta);
+          }
         }
       : undefined;
 
@@ -129,19 +131,20 @@ export class APIExecutor {
     let currentRequest: ChatRequest = request;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      if (!consumeUpstreamAttempt(retryBudget, attempt > 1)) {
+      // 本地 per-模型 并发闸门先于 RetryBudget 扣减：
+      // 并发满槽属于本地限流，退避重试不应提前烧光上游重试预算（2026-12-29）。
+      const concurrencyKey = resolveConcurrencyKey(route, currentRequest.model);
+      const concurrencyLimit = getModelMaxParallelRequests(currentRequest.model || route.model);
+      const slotAcquired = tryAcquireSlot(concurrencyKey, concurrencyLimit);
+      if (slotAcquired && !consumeUpstreamAttempt(retryBudget, attempt > 1)) {
+        releaseSlot(concurrencyKey);
         lastError = buildRetryBudgetError(lastError as GatewayExecutionError | null);
         break;
       }
       attemptsMade = attempt;
       const attemptStartedAt = new Date();
       try {
-        // 本地 per-模型 并发闸门（未配置上限时不生效，零行为变化）：
-        // 超限与上游 429 同构，交回统一退避链路（见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.6）。
-        // 按模型真实归属的 canonical provider 拼键，避免 skill:<id> 覆盖导致每技能各占一份并发额。
-        const concurrencyKey = resolveConcurrencyKey(route, currentRequest.model);
-        const concurrencyLimit = getModelMaxParallelRequests(currentRequest.model || route.model);
-        if (!tryAcquireSlot(concurrencyKey, concurrencyLimit)) {
+        if (!slotAcquired) {
           throw new GatewayExecutionError(
             `本地并发已达上限（${concurrencyLimit}），暂缓发起上游请求`,
             {

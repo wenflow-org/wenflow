@@ -70,8 +70,11 @@ function buildEmbeddingCacheKey(
   order: EmbeddingProviderId[],
   model?: string
 ): string {
+  const embCfg = getInfraModelConfigSync().embedding;
+  const effectiveModel = model || embCfg.model || '';
+  const effectiveEndpoint = embCfg.endpoint || '';
   const digest = createHash('sha256').update(text).digest('hex');
-  return `${order.join(',')}|${model || ''}|${digest}`;
+  return `${order.join(',')}|${effectiveEndpoint}|${effectiveModel}|${digest}`;
 }
 
 function getCachedEmbedding(key: string): CachedEmbeddingEntry | null {

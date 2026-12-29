@@ -18,6 +18,8 @@ import {
   type CoreAgentPromptEnsureResult,
 } from '../prompt-manifest/seed-core-agent-prompts';
 import { clearYamlFileCache } from './yaml-file-cache';
+import { clearCoreFieldsCache } from '../skill-registry/skill-output-validator';
+import { invalidateDerivedAgentMembersCache } from '../../core/agent-manifest';
 import { resetPromptContractCache } from './resolve-prompt-contract';
 import { resetRuntimeContractCache } from './resolve-runtime-contract';
 
@@ -64,6 +66,10 @@ export interface PromptHotReloadDeps {
   clearRoutingCache: () => void;
   /** 清掉 promptContract / runtimeContract 的 manifest 解析缓存（无 TTL，必须显式失效） */
   resetContractCaches: () => void;
+  /** 清掉 core.yaml fields 校验声明缓存（60s TTL） */
+  clearCoreFieldsCache: () => void;
+  /** 清掉由 skills.yaml 派生的 parentAgent 成员缓存 */
+  invalidateDerivedAgentMembersCache: () => void;
 }
 
 function createDefaultDeps(): PromptHotReloadDeps {
@@ -82,6 +88,12 @@ function createDefaultDeps(): PromptHotReloadDeps {
     resetContractCaches: () => {
       resetPromptContractCache();
       resetRuntimeContractCache();
+    },
+    clearCoreFieldsCache: () => {
+      clearCoreFieldsCache();
+    },
+    invalidateDerivedAgentMembersCache: () => {
+      invalidateDerivedAgentMembersCache();
     },
   };
 }
@@ -359,6 +371,12 @@ export class PromptHotReloadService {
       // 不足以让新契约生效。全量 reload 与任意 manifest 变更都必须显式重置（2026-12-28）。
       if (isFull || changedFiles.some((file) => file.startsWith('manifests/'))) {
         this.deps.resetContractCaches();
+      }
+      if (isFull || changedFiles.some((file) => file.startsWith('core/'))) {
+        this.deps.clearCoreFieldsCache();
+      }
+      if (isFull || changedFiles.some((file) => path.basename(file) === 'skills.yaml')) {
+        this.deps.invalidateDerivedAgentMembersCache();
       }
 
       if (shouldSyncOrchestration) {

@@ -143,7 +143,7 @@ export class BgeProvider implements EmbeddingProvider, RerankProvider {
         body: buildEmbeddingBody(request, model),
         timeoutMs: options.timeoutMs ?? this.config.timeoutMs,
         maxResponseBytes: MAX_RESPONSE_BYTES,
-        privateNetworkPolicy: 'public-only',
+        privateNetworkPolicy: 'runtime',
         signal: options.signal,
       });
     } catch (error) {
@@ -182,7 +182,7 @@ export class BgeProvider implements EmbeddingProvider, RerankProvider {
         body: buildRerankBody(request, model),
         timeoutMs: options.timeoutMs ?? this.config.rerankTimeoutMs,
         maxResponseBytes: MAX_RESPONSE_BYTES,
-        privateNetworkPolicy: 'public-only',
+        privateNetworkPolicy: 'runtime',
         signal: options.signal,
       });
     } catch (error) {

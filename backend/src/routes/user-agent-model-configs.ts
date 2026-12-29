@@ -15,11 +15,15 @@ const router = Router();
  * 请求体本身可缺省（handler 内 `req.body || {}`），用 default({}) 保持空体可继续。
  */
 const agentModelConfigBodySchema = z.object({
-  endpoint: z.union([z.string(), z.null()], {
+  model: z.string().trim().max(200).nullable().optional(),
+  endpoint: z.union([z.string().trim().max(2048), z.null()], {
     error: 'endpoint 必须是字符串或 null'
   }).optional(),
-  apiKey: z.string().nullable().optional()
-}).passthrough().prefault({});
+  apiKey: z.string().max(8192).nullable().optional(),
+  temperature: z.number().min(0).max(2).nullable().optional(),
+  maxTokens: z.number().int().min(1).max(131072).nullable().optional(),
+  enabled: z.boolean().optional(),
+}).strict().prefault({});
 
 router.get('/', async (req, res, next) => {
   try {

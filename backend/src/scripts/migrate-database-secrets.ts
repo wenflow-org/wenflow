@@ -43,28 +43,32 @@ export function migrateMcpSecrets(apply: boolean, configPath = MCP_CONFIG_PATH):
     providers?: Array<{ id: string; apiKey?: string }>;
     /** 旧字段名（历史配置） */
     servers?: Array<{ id: string; apiKey?: string }>;
+    tools?: Array<{ id: string; apiKey?: string }>;
   };
   // 兼容旧字段名：历史配置用 servers 表示外挂服务/供应商
   const providers = Array.isArray(config.providers)
     ? config.providers
     : (Array.isArray(config.servers) ? config.servers : []);
+  const tools = Array.isArray(config.tools) ? config.tools : [];
 
   let changed = false;
-  for (const provider of providers) {
-    const apiKey = provider.apiKey;
-    if (!apiKey || ENV_TEMPLATE_PATTERN.test(apiKey)) continue;
-    stats.scanned++;
-    // 明文 → 首次加密；旧 key 密文 → 轮换到 current key（与 DB 标量列同语义）。
-    if (!needsSecretMigration(apiKey, MCP_SECRET_CONTEXT)) continue;
-    stats.pending++;
-    if (apply) {
-      try {
-        provider.apiKey = reencryptSecret(apiKey, MCP_SECRET_CONTEXT) ?? apiKey;
-        changed = true;
-        stats.migrated++;
-      } catch (error) {
-        stats.failed++;
-        console.error(`[secret-migration:mcp] provider id=${provider.id} failed: ${error instanceof Error ? error.message : String(error)}`);
+  for (const [kind, list] of [['provider', providers], ['tool', tools]] as const) {
+    for (const entry of list) {
+      const apiKey = entry.apiKey;
+      if (!apiKey || ENV_TEMPLATE_PATTERN.test(apiKey)) continue;
+      stats.scanned++;
+      // 明文 → 首次加密；旧 key 密文 → 轮换到 current key（与 DB 标量列同语义）。
+      if (!needsSecretMigration(apiKey, MCP_SECRET_CONTEXT)) continue;
+      stats.pending++;
+      if (apply) {
+        try {
+          entry.apiKey = reencryptSecret(apiKey, MCP_SECRET_CONTEXT) ?? apiKey;
+          changed = true;
+          stats.migrated++;
+        } catch (error) {
+          stats.failed++;
+          console.error(`[secret-migration:mcp] ${kind} id=${entry.id} failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
     }
   }

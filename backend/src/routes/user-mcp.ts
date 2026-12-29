@@ -36,20 +36,7 @@ const USER_MCP_VALIDATION_CODES = new Set([
   'MCP_TOOL_CONFIG_INVALID',
   'MCP_USER_LOCAL_TOOL_FORBIDDEN'
 ]);
-const MCP_EXECUTION_ERROR_MESSAGES: Record<string, string> = {
-  MCP_TOOL_ID_REQUIRED: 'MCP toolId 不能为空',
-  MCP_TOOL_PARAMS_INVALID: 'MCP params 必须是对象',
-  MCP_TOOL_NOT_FOUND: 'MCP 工具不存在',
-  MCP_TOOL_DISABLED: 'MCP 工具已禁用',
-  MCP_USER_LOCAL_TOOL_FORBIDDEN: '用户 MCP 配置不允许声明服务器本地工具',
-  MCP_TOOL_ENDPOINT_FORBIDDEN: 'MCP 工具地址不允许访问',
-  MCP_TOOL_CONFIG_INVALID: 'MCP 工具配置无效',
-  MCP_UPSTREAM_HTTP_ERROR: 'MCP 上游工具返回错误',
-  MCP_UPSTREAM_UNAVAILABLE: 'MCP 上游工具暂时不可用',
-  MCP_UPSTREAM_TIMEOUT: 'MCP 上游工具响应超时',
-  MCP_TOOL_EXECUTION_FAILED: 'MCP 工具执行失败',
-  SKILL_DISABLED: '该能力已被当前用户禁用'
-};
+import { MCP_EXECUTION_ERROR_MAP } from '../skills/mcp-tool';
 
 type UserMcpConfigUpdateData = Parameters<typeof updateUserMcpConfig>[0]['data'];
 type UserMcpConfigCreateData = Parameters<typeof createUserMcpConfig>[0]['data'];
@@ -387,30 +374,18 @@ router.post('/tools/:id/execute', validateBody(userMcpToolExecuteBodySchema), as
   } catch (error) {
     if (req.aborted || res.destroyed) return;
     const rawCode = readErrorCode(error);
-    const code = Object.prototype.hasOwnProperty.call(MCP_EXECUTION_ERROR_MESSAGES, rawCode)
-      ? rawCode
-      : 'MCP_TOOL_EXECUTION_FAILED';
-    const status = code === 'MCP_USER_LOCAL_TOOL_FORBIDDEN'
-      || code === 'MCP_TOOL_ENDPOINT_FORBIDDEN'
-      || code === 'MCP_TOOL_DISABLED'
-      || code === 'SKILL_DISABLED'
-      ? 403
-      : code === 'MCP_TOOL_NOT_FOUND'
-        ? 404
-        : code === 'MCP_UPSTREAM_TIMEOUT'
-          ? 504
-          : code === 'MCP_UPSTREAM_HTTP_ERROR' || code === 'MCP_UPSTREAM_UNAVAILABLE'
-            ? 502
-            : code === 'MCP_TOOL_ID_REQUIRED'
-              || code === 'MCP_TOOL_PARAMS_INVALID'
-              || code === 'MCP_TOOL_CONFIG_INVALID'
-              ? 400
-              : 500;
+    const mapped = rawCode === 'SKILL_DISABLED'
+      ? { status: 403, message: '该能力已被当前用户禁用' }
+      : Object.prototype.hasOwnProperty.call(MCP_EXECUTION_ERROR_MAP, rawCode)
+        ? MCP_EXECUTION_ERROR_MAP[rawCode]
+        : null;
+    const code = mapped ? rawCode : 'MCP_TOOL_EXECUTION_FAILED';
+    const status = mapped ? mapped.status : 500;
     res.status(status).json({
       success: false,
       error: {
         code,
-        message: MCP_EXECUTION_ERROR_MESSAGES[code] || 'MCP 工具执行失败',
+        message: mapped ? mapped.message : 'MCP 工具执行失败',
       },
     });
   } finally {

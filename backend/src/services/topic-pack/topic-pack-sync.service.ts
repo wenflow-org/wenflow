@@ -449,8 +449,10 @@ export function extractMcpText(payload: unknown): string {
     return record.content
       .map((block) => {
         if (typeof block === 'string') return block;
-        const text = (block as { text?: unknown })?.text;
-        return typeof text === 'string' ? text : '';
+        const b = block as { type?: unknown; text?: unknown; resource?: { text?: unknown } };
+        if (typeof b?.text === 'string') return b.text;
+        if (b?.type === 'resource' && typeof b.resource?.text === 'string') return b.resource.text;
+        return '';
       })
       .filter(Boolean)
       .join('\n\n');

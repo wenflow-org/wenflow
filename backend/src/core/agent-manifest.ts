@@ -373,11 +373,11 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     aliases: ['replan-attribution', 'skill:replan-attribution'],
     name: '重排归因 Skill',
     description: '在给定证据里找出路径值得重排的主因、在候选方向里选一个并留下可检验断言',
-    category: 'profile',
+    category: 'teaching',
     kind: 'skill',
     runtimeEnabled: true,
     userVisible: false,
-    monitoringGroup: 'Profile',
+    monitoringGroup: 'Teaching',
     ioContractVersion: 'agent-output-v1',
     defaultModelConfig: { temperature: 0.3, maxTokens: 4000 }
   },
@@ -568,7 +568,9 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     runtimeEnabled: true,
     userVisible: false,
     monitoringGroup: 'Tool',
-    noPromptFile: true
+    noPromptFile: false,
+    ioContractVersion: 'agent-output-v1',
+    defaultModelConfig: { temperature: 0.3, maxTokens: 4000 }
   },
   {
     id: 'skill:path-material-brief',
@@ -580,19 +582,23 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     runtimeEnabled: true,
     userVisible: false,
     monitoringGroup: 'Tool',
-    noPromptFile: true
+    noPromptFile: false,
+    ioContractVersion: 'agent-output-v1',
+    defaultModelConfig: { temperature: 0.2, maxTokens: 4000 }
   },
   {
     id: 'skill:teaching-classroom-judge',
     aliases: ['classroom-quality-judge', 'skill:classroom-quality-judge'],
     name: '课堂质量独立评审 Skill',
     description: '课堂级独立 LLM 病历单：单节课逐轮记录 + 学习者真实可见的板书/图文载荷 + 收束产出，产出 code/severity/evidenceIds 结构化发现（2026-11-13 mini-batch，referee 看不到课堂内部证据的补位面）',
-    category: 'tool',
+    category: 'teaching',
     kind: 'skill',
     runtimeEnabled: true,
     userVisible: false,
-    monitoringGroup: 'Tool',
-    noPromptFile: true
+    monitoringGroup: 'Teaching',
+    noPromptFile: false,
+    ioContractVersion: 'agent-output-v1',
+    defaultModelConfig: { temperature: 0.2, maxTokens: 4000 }
   },
   {
     id: 'skill:final-alignment-reviewer',
@@ -692,64 +698,22 @@ for (const item of AGENT_MANIFEST) {
 // agentMembers 派生（P1）
 // ============================================================
 
-/**
- * 旧手写 agentMembers 过渡镜像（deprecated）：
- * - 用途 1：SKILLS_FILE_DISABLED=1 过渡回滚点（规格 §5.3，仅限一版发布窗口）；
- * - 用途 2：P1 验收"派生结果与手写逐项相等"的 diff 基准（check-skills-file.ts / 单测断言）。
- * 正常路径不读取本表；agentMembers 唯一来源 = prompts/skills.yaml parentAgent。
- */
-export const LEGACY_AGENT_MEMBERS: Record<string, string[]> = {
-  'goal-agent': ['skill:goal-conversation'],
-  // 2026-12-07：path-material-brief 补齐归属（调用方 path.coordinator.materials.ts）
-  'path-agent': ['skill:path-planning', 'skill:path-task-design', 'skill:path-reviewer', 'skill:path-kc-mapping', 'skill:path-material-brief'],
-  // 2026-12-07：此前只有 3 个 mainline 成员，handler-only / aux 那 6 个 Skill 一直没归属，
-  // 在 Skill 目录里显示为「未归属」。归属依据见各 Skill 的调用方注释。
-  'teaching-agent': [
-    'skill:teaching-turn',
-    'skill:teaching-peer-reinforcement',
-    'skill:teaching-wrapup',
-    'skill:teaching-classroom-judge',
-    'skill:teaching-observer',
-    'skill:teaching-opening',
-    'skill:teaching-exit-ticket',
-    'skill:teaching-retention-probe',
-    'skill:teaching-replan-attribution'
-  ],
-  // profile-adaptive-copy 2026-10-14 由 teaching-agent 迁入（产出=学习者页面文案，见 skills.yaml 注释）。
-  // 顺序 = skills.yaml 文件顺序（P1 派生等价校验按文件序比对，不能随意排）
-  'profile-agent': [
-    'skill:profile-adaptive-copy',
-    'skill:profile-learner-model',
-    'skill:profile-lesson-enrich',
-    'skill:profile-learning-predict',
-    // 2026-12-07：状态复盘 / 概念归并 / 概念负担三个 aux Skill 补齐归属
-    'skill:profile-state-review',
-    'skill:profile-concept-consolidate',
-    'skill:profile-concept-load'
-  ],
-  'simulation-agent': [
-    'skill:simulation-persona-designer',
-    'skill:simulation-scenario-designer',
-    'skill:simulation-goal-dialogue',
-    'skill:simulation-path-evaluate',
-    'skill:simulation-learn-turn',
-    'skill:simulation-referee',
-    'skill:simulation-memory-curate',
-    'skill:simulation-actor-audit',
-    'skill:simulation-epistemic-grounding'
-  ]
-};
-
 let derivedParentAgentMembers: Map<string, string[]> | null = null;
+
+/** 热重载 / 测试用：清空由 prompts/skills.yaml 派生的 parentAgent 成员缓存 */
+export function invalidateDerivedAgentMembersCache(): void {
+  derivedParentAgentMembers = null;
+}
 
 /**
  * 读取某顶层 Agent 下辖的成员 skill id 列表（含 skill: 前缀，顺序 = skills.yaml 文件顺序）。
+ * 唯一真源 = prompts/skills.yaml 的 parentAgent。
  * 惰性加载：首次调用时 require skills-file（绝不在模块顶部静态 import，避免循环依赖），
- * 结果进程级缓存。SKILLS_FILE_DISABLED=1 时回退 LEGACY_AGENT_MEMBERS。
+ * 结果进程级缓存。SKILLS_FILE_DISABLED=1 时返回空列表（不再保留过期手写镜像）。
  */
 export function getAgentMembersOfAgent(agentId: string): string[] {
   if (process.env.SKILLS_FILE_DISABLED === '1') {
-    return [...(LEGACY_AGENT_MEMBERS[agentId] || [])];
+    return [];
   }
   if (!derivedParentAgentMembers) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports

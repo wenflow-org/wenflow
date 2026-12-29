@@ -77,6 +77,7 @@ export interface ProviderViewModel {
    * （inherit 折叠、own 保留）。见 models.config.ts:providerAcceptsSystemRole。
    */
   supportsSystemRole: boolean | null;
+  promptCacheMode: 'implicit' | 'openai_key' | 'anthropic_breakpoints' | null;
   models: ModelViewModel[];
 }
 
@@ -85,6 +86,8 @@ export interface ModelViewModel {
   label: string;
   tier: 'chat' | 'reasoning';
   supportsThinking: boolean;
+  canDisableThinking: boolean | null;
+  promptCacheMode: 'implicit' | 'openai_key' | 'anthropic_breakpoints' | null;
   /** 这台模型接受哪几档 reasoning_effort；空数组 = 不支持该字段。
    *  数组里的每个词就是请求体里的取值（上游定义的词，平台不翻译），
    *  管理台据此渲染挡位列表，运行时据此裁剪请求（见 gateway/api-gateway/thinking-policy.ts）。 */
@@ -126,6 +129,7 @@ export interface ProviderInput {
   apiKey?: string | null;
   /** true/false = 显式声明；null = 清除声明，回到按端点来源推导 */
   supportsSystemRole?: boolean | null;
+  promptCacheMode?: 'implicit' | 'openai_key' | 'anthropic_breakpoints' | null;
 }
 
 export interface ModelInput {
@@ -133,6 +137,8 @@ export interface ModelInput {
   label?: string;
   tier?: string;
   supportsThinking?: boolean;
+  canDisableThinking?: boolean | null;
+  promptCacheMode?: 'implicit' | 'openai_key' | 'anthropic_breakpoints' | null;
   /** 挡位数组（每项就是请求体里的 reasoning_effort 取值）：传空数组 = 关掉这个能力；不传 = 不改动 */
   reasoningEfforts?: string[];
   /** 历史入参（布尔）：true 折算成 low/high/max，保留只为兼容旧调用方。 */
@@ -383,12 +389,32 @@ function saveRegistry(root: Root, warnings: string[]): string[] {
 // 视图
 // ---------------------------------------------------------------------------
 
+const PROMPT_CACHE_MODES = ['implicit', 'openai_key', 'anthropic_breakpoints'] as const;
+
+function parsePromptCacheModeView(value: unknown): 'implicit' | 'openai_key' | 'anthropic_breakpoints' | null {
+  return typeof value === 'string' && (PROMPT_CACHE_MODES as readonly string[]).includes(value)
+    ? (value as 'implicit' | 'openai_key' | 'anthropic_breakpoints')
+    : null;
+}
+
+function normalizePromptCacheModeInput(value: unknown): 'implicit' | 'openai_key' | 'anthropic_breakpoints' | null {
+  if (value === null || value === '') return null;
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return null;
+  if (!(PROMPT_CACHE_MODES as readonly string[]).includes(raw)) {
+    throw new RegistryEditError(`promptCacheMode 只能是 ${PROMPT_CACHE_MODES.join(' / ')}。`, 400, 'invalid');
+  }
+  return raw as 'implicit' | 'openai_key' | 'anthropic_breakpoints';
+}
+
 function toModelView(raw: Record<string, unknown>, id: string): ModelViewModel {
   return {
     id,
     label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : id,
     tier: raw.tier === 'reasoning' ? 'reasoning' : 'chat',
     supportsThinking: raw.supportsThinking === true,
+    canDisableThinking: typeof raw.canDisableThinking === 'boolean' ? raw.canDisableThinking : null,
+    promptCacheMode: parsePromptCacheModeView(raw.promptCacheMode),
     reasoningEfforts: parseReasoningEfforts(raw.reasoningEfforts, raw.supportsReasoningEffort, id),
     vision: raw.vision === true,
     defaultThinkingMode: raw.defaultThinkingMode === 'enabled' || raw.defaultThinkingMode === 'disabled'
@@ -437,6 +463,7 @@ export async function buildProvidersView(): Promise<ProviderRegistryView> {
       keyHint: summary.keyHint,
       status: !enabled ? 'disabled' : !baseUrl ? 'inherit' : summary.keySource === 'none' ? 'unconfigured' : 'ready',
       supportsSystemRole: typeof raw.supportsSystemRole === 'boolean' ? raw.supportsSystemRole : null,
+      promptCacheMode: parsePromptCacheModeView(raw.promptCacheMode),
       models: Object.entries(modelsRaw).map(([modelId, m]) => toModelView(m ?? {}, modelId))
     });
   }
@@ -531,7 +558,8 @@ function positiveNumberOrNull(value: unknown, field: string): number | null {
 
 /** 模型条目的规范字段顺序（写回文件的可读性靠它，而不是靠碰巧的插入顺序） */
 const MODEL_KEY_ORDER = [
-  'label', 'tier', 'supportsThinking', 'reasoningEfforts', 'vision',
+  'label', 'tier', 'supportsThinking', 'canDisableThinking', 'reasoningEfforts', 'vision',
+  'promptCacheMode',
   'defaultThinkingMode', 'defaultReasoningEffort', 'defaultResponseFormat',
   'maxOutputTokens', 'defaultMaxTokens',
   'reasoningReserveTokens', 'maxParallelRequests', 'pricing', 'description'
@@ -559,6 +587,15 @@ function buildModelEntry(input: ModelInput, existing: Record<string, unknown> | 
     merged.tier = input.tier;
   }
   if (input.supportsThinking !== undefined) merged.supportsThinking = input.supportsThinking === true;
+  if (input.canDisableThinking !== undefined) {
+    if (typeof input.canDisableThinking === 'boolean') merged.canDisableThinking = input.canDisableThinking;
+    else delete merged.canDisableThinking;
+  }
+  if (input.promptCacheMode !== undefined) {
+    const mode = normalizePromptCacheModeInput(input.promptCacheMode);
+    if (mode === null) delete merged.promptCacheMode;
+    else merged.promptCacheMode = mode;
+  }
   // 挡位：数组即支持集，先按词表归一（未知词拒），再和 supportsThinking 对账。
   // 旧的布尔键在这里就地删除——它是**读**兼容字段，写回只产出数组。
   if (input.reasoningEfforts !== undefined) {
@@ -680,11 +717,17 @@ export async function createProvider(input: ProviderInput): Promise<EditOutcome 
     baseUrl,
     apiKeyEnv,
     ...(typeof input.supportsSystemRole === 'boolean' ? { supportsSystemRole: input.supportsSystemRole } : {}),
+    ...(input.promptCacheMode !== undefined && normalizePromptCacheModeInput(input.promptCacheMode) !== null
+      ? { promptCacheMode: normalizePromptCacheModeInput(input.promptCacheMode) }
+      : {}),
     models: {}
   };
   const warnings = saveRegistry(next, []);
   const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : '';
-  if (apiKey) await setProviderSecret(id, apiKey, apiKeyEnv);
+  if (apiKey) {
+    await setProviderSecret(id, apiKey, apiKeyEnv);
+    getAPIGateway().invalidateCache();
+  }
   return { id, warnings };
 }
 
@@ -709,6 +752,11 @@ export async function updateProvider(providerId: string, input: ProviderInput): 
     if (typeof input.supportsSystemRole === 'boolean') target.supportsSystemRole = input.supportsSystemRole;
     else delete target.supportsSystemRole;
   }
+  if (input.promptCacheMode !== undefined) {
+    const mode = normalizePromptCacheModeInput(input.promptCacheMode);
+    if (mode === null) delete target.promptCacheMode;
+    else target.promptCacheMode = mode;
+  }
   if (input.baseUrl !== undefined) {
     const baseUrl = normalizeBaseUrl(input.baseUrl);
     if (!baseUrl) throw new RegistryEditError('服务地址不能清空（要停用请用「启用」开关）。', 400, 'invalid');
@@ -728,6 +776,7 @@ export async function updateProvider(providerId: string, input: ProviderInput): 
   if (apiKey) {
     const env = typeof target.apiKeyEnv === 'string' ? target.apiKeyEnv : null;
     await setProviderSecret(providerId, apiKey, env);
+    getAPIGateway().invalidateCache();
   }
   return { warnings };
 }
@@ -749,6 +798,7 @@ export async function deleteProvider(providerId: string): Promise<EditOutcome> {
   const finalWarnings = saveRegistry(next, []);
   try {
     await deleteProviderSecret(providerId);
+    getAPIGateway().invalidateCache();
   } catch (e) {
     logger.warn('[model-providers] 删除供应商后清理密钥失败', {
       providerId,
@@ -763,6 +813,7 @@ export async function clearProviderKey(providerId: string): Promise<void> {
   const { root } = readRegistryFile();
   requireProvider(root, providerId);
   await deleteProviderSecret(providerId);
+  getAPIGateway().invalidateCache();
 }
 
 // ---------------------------------------------------------------------------

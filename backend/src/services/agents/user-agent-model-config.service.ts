@@ -43,13 +43,18 @@ class UserAgentModelConfigService {
 
   async upsert(userId: string, agentId: string, config: Partial<UserAgentModelConfig>): Promise<UserAgentModelConfig> {
     try {
-      const data = config.apiKey === undefined
-        ? config
-        : { ...config, apiKey: encryptSecret(config.apiKey, SECRET_CONTEXT) };
+      const safeData: Partial<Pick<UserAgentModelConfig, 'model' | 'endpoint' | 'apiKey' | 'temperature' | 'maxTokens' | 'enabled'>> = {};
+      if (config.model !== undefined) safeData.model = config.model;
+      if (config.endpoint !== undefined) safeData.endpoint = config.endpoint;
+      if (config.apiKey !== undefined) safeData.apiKey = encryptSecret(config.apiKey, SECRET_CONTEXT);
+      if (config.temperature !== undefined) safeData.temperature = config.temperature;
+      if (config.maxTokens !== undefined) safeData.maxTokens = config.maxTokens;
+      if (config.enabled !== undefined) safeData.enabled = config.enabled;
+      const now = new Date();
       const result = await prisma.user_agent_model_configs.upsert({
         where: { userId_agentId: { userId, agentId } },
-        update: { ...data, updatedAt: new Date() },
-        create: { id: uuidv4(), userId, agentId, ...data, updatedAt: new Date() }
+        update: { ...safeData, updatedAt: now },
+        create: { id: uuidv4(), userId, agentId, ...safeData, updatedAt: now }
       });
       getAPIGateway().invalidateCache(userId, agentId);
       return { ...result, apiKey: decryptSecret(result.apiKey, SECRET_CONTEXT) };

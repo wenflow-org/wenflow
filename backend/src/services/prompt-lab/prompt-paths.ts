@@ -17,3 +17,12 @@ export const PROMPTS_ROOT = (() => {
 })();
 
 export const MANIFESTS_DIR = path.join(PROMPTS_ROOT, 'manifests');
+export const CORE_FILES_DIR = process.env.CORE_FILES_DIR
+  ? path.resolve(process.env.CORE_FILES_DIR)
+  : path.join(PROMPTS_ROOT, 'core');
+export const ORCHESTRATION_DIR = process.env.ORCHESTRATION_DIR
+  ? path.resolve(process.env.ORCHESTRATION_DIR)
+  : path.join(PROMPTS_ROOT, 'orchestration');
+export const SKILLS_FILE_PATH = process.env.SKILLS_FILE
+  ? path.resolve(process.env.SKILLS_FILE)
+  : path.join(PROMPTS_ROOT, 'skills.yaml');

@@ -220,6 +220,7 @@ export async function decideByChatModel(
       { skillId: 'decision-gate', agentId: 'skill:decision-gate' },
       {
         requestPath: 'services/decision/chat-structured-judge',
+        routeScope: 'platform',
         abortSignal: options.signal,
       }
     );

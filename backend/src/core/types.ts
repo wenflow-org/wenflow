@@ -163,6 +163,8 @@ export interface ExecutionContext {
   experimentId?: string;
   runId?: string;
   requestPath?: string;
+  /** 路由作用域：'platform' 时强制忽略 userId 的 BYOK/agent 覆盖（内部裁判等平台能力使用），仍保留 userId 供审计归因 */
+  routeScope?: 'default' | 'platform';
   abortSignal?: AbortSignal;
   /** 流式模式下逐段透传内容增量；与 request.stream 配合启用流式执行路径 */
   onStreamChunk?: (delta: string) => void;

@@ -61,18 +61,10 @@ export class GatewayCache {
     
     for (const key of this.routeCache.keys()) {
       const [cachedUserId, cachedAgentId, cachedSkillId] = this.parseKey(key);
-      
-      if (userId && cachedUserId === userId) {
-        keysToDelete.push(key);
-        continue;
-      }
-      
-      if (agentId && cachedAgentId === agentId) {
-        keysToDelete.push(key);
-        continue;
-      }
-
-      if (skillId && cachedSkillId === skillId) {
+      const userMatch = !userId || cachedUserId === userId;
+      const agentMatch = !agentId || cachedAgentId === agentId;
+      const skillMatch = !skillId || cachedSkillId === skillId;
+      if (userMatch && agentMatch && skillMatch) {
         keysToDelete.push(key);
       }
     }

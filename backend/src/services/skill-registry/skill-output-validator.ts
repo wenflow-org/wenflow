@@ -553,6 +553,11 @@ interface CoreFieldsCacheEntry {
 const CORE_FIELDS_CACHE_TTL_MS = 60 * 1000;
 const coreFieldsCache = new Map<string, CoreFieldsCacheEntry>();
 
+/** 热重载 / 测试用：清空 core 字段声明缓存 */
+export function clearCoreFieldsCache(): void {
+  coreFieldsCache.clear();
+}
+
 /**
  * CoreFieldSpec → CoreFieldDeclaration：递归保留结构化 enumValues / properties（Q11b 严格层所需）。
  * 缺省时与旧版映射完全一致（向后兼容）。

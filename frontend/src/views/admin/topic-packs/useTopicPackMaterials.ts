@@ -116,12 +116,27 @@ export function useTopicPackMaterials(options: UseTopicPackMaterialsOptions) {
     if (!detail.value) return
     const toolId = mcpToolId.value.trim()
     if (!toolId) return
-    const params: Record<string, unknown> = {}
+    let params: Record<string, unknown> = {}
     const query = mcpQuery.value.trim()
     if (query) {
-      const eq = query.indexOf('=')
-      if (eq > 0) params[query.slice(0, eq).trim()] = query.slice(eq + 1).trim()
-      else params.query = query
+      if (query.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(query)
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            params = parsed as Record<string, unknown>
+          } else {
+            toast.error('MCP JSON 参数必须是对象（例如 {"q":"关键词"}）')
+            return
+          }
+        } catch {
+          toast.error('MCP JSON 参数格式不正确')
+          return
+        }
+      } else {
+        const eq = query.indexOf('=')
+        if (eq > 0) params[query.slice(0, eq).trim()] = query.slice(eq + 1).trim()
+        else params.query = query
+      }
     }
     syncing.value = true
     syncMessage.value = ''
