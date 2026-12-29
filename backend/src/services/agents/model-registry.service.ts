@@ -17,6 +17,7 @@ import {
 import { selectModelForAlias } from '../../gateway/api-gateway/model-alias';
 import { providerSecretSources } from '../security/provider-secrets.service';
 import { getInfraModelStatus } from '../embedding/infra-config.service';
+import { parsePlatformAliasOverrides } from '../../config/platform-alias-overrides';
 
 export interface ModelRegistryOverview {
   generatedAt: string;
@@ -99,16 +100,6 @@ export interface ModelRegistryOverview {
   deprecatedPromptModelCount: number;
 }
 
-function parseModelList(raw?: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map((item) => String(item)) : [];
-  } catch {
-    return [];
-  }
-}
-
 export async function getModelRegistryOverview(): Promise<ModelRegistryOverview> {
   // 诊断页读最新目录：热重载检查后，热重载失败信息会如实进入 registry.lastError/warnings
   reloadLlmProvidersIfChanged();
@@ -116,11 +107,7 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
     .findFirst({ where: { id: 'platform' } })
     .catch(() => null);
 
-  const dbLists: Record<string, string[]> = {
-    chat: parseModelList(platform?.chatModels),
-    reasoning: parseModelList(platform?.reasoningModels),
-    light: parseModelList(platform?.lightModels)
-  };
+  const dbLists = parsePlatformAliasOverrides(platform);
 
   // 密钥来源：BYOK 表单填的密钥落 system.db 密文（provider_secrets），apiKeyEnv 环境变量只是兜底。
   // 只看 env 会与「模型与接入」面板打架（面板说已配置、总览说未配置），所以两处取「或」。

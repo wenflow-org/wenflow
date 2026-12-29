@@ -7,6 +7,7 @@ import { decryptSecret, encryptSecret, SecretCryptoError } from '../../utils/sec
 import { endpointsMatch, resolveEndpointBoundSecret } from '../../utils/endpoint-identity';
 import { isPlaceholderApiKey } from '../../utils/api-key-placeholder';
 import { inferModelType } from '../../config/model-type';
+import { parsePlatformAliasOverrides } from '../../config/platform-alias-overrides';
 
 const prisma = systemPrisma;
 
@@ -60,19 +61,6 @@ const defaultConfig: APIConfig = {
   lightModels: [],
 };
 
-function safeParseStringArray(raw: string | null | undefined, field: string): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-  } catch (error) {
-    logger.warn(`[apiConfig] ${field} JSON 解析失败，已忽略该列避免整份配置回退`, {
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return [];
-  }
-}
-
 /**
  * #142：文档占位 key（sk-your-api-key 等）按「未配置」处理——返回空串，
  * 使 apiKeyConfigured:false、/readyz 报 warning、真实调用走「未配置」失败而非神秘 401。
@@ -110,6 +98,11 @@ class APIConfigService {
           ? configuredApiKey
             || (endpointsMatch(configuredEndpoint, defaultConfig.apiUrl) ? defaultConfig.apiKey : '')
           : defaultConfig.apiKey;
+        const aliasOverrides = parsePlatformAliasOverrides(dbConfig, (column, _raw, error) => {
+          logger.warn(`[apiConfig] ${column} JSON 解析失败，已忽略该列避免整份配置回退`, {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
         return {
           apiUrl,
           apiKey: normalizeConfiguredApiKey(resolvedApiKey),
@@ -125,9 +118,9 @@ class APIConfigService {
           defaultResponseFormat: dbConfig.defaultResponseFormat === 'json_object' ? 'json_object' : 'none',
           reasoningEndpoint: dbConfig.reasoningEndpoint || undefined,
           lightEndpoint: dbConfig.lightEndpoint || undefined,
-          chatModels: safeParseStringArray(dbConfig.chatModels, 'chatModels'),
-          reasoningModels: safeParseStringArray(dbConfig.reasoningModels, 'reasoningModels'),
-          lightModels: safeParseStringArray(dbConfig.lightModels, 'lightModels'),
+          chatModels: aliasOverrides.chat,
+          reasoningModels: aliasOverrides.reasoning,
+          lightModels: aliasOverrides.light,
         };
       }
 

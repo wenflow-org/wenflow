@@ -19,6 +19,7 @@
 
 import { logger } from '../../utils/logger';
 import { getModelDefaults, getProviderCatalog, resolvesToRegisteredModel } from '../../config/models.config';
+import { parsePlatformAliasOverrides } from '../../config/platform-alias-overrides';
 
 
 interface PlatformApiConfigSeedRow {
@@ -198,17 +199,6 @@ export async function seedSkillModelConfigsIfEmpty(
   return { seeded, platformUpdated };
 }
 
-/** 解析 platform_api_configs 的别名覆盖 JSON（chatModels/reasoningModels/lightModels）。坏值视为未声明。 */
-function parseAliasMembers(raw: unknown): string[] {
-  if (typeof raw !== 'string' || !raw.trim()) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map((item) => String(item)) : [];
-  } catch {
-    return [];
-  }
-}
-
 /**
  * 目录内首个可用模型（优先 tier 命中，否则退回第一个）——文件 `defaults` 自身也可能被手改到
  * 目录外（`parseLlmProvidersConfig` 只校验结构、不校验 defaults 是否注册），归一化目标必须是
@@ -226,8 +216,8 @@ function firstRegisteredModelId(tier: 'chat' | 'reasoning'): string | null {
  * 无可用渠道 → transport 失败 → skill 静默规则兜底）。空值不算漂移（交给 env/下游兜底）。
  * 只改「确实解析不到目录」的字段，不覆盖合法配置。
  *
- * 运行期同样会调用本函数：目录热重载（手改 llm-providers.json、供应商删/停用）后由
- * api-gateway 在解析前重跑，见 router.ts resolve()。
+ * 仅在启动 seed 时调用；目录热重载后 api-gateway 只刷新注册表，不会重跑本归一化。
+ * （#177 下线目录外默认门禁后，DB 默认值原样参与路由；本函数只负责启动期修复。）
  */
 export async function normalizePlatformModelDefaults(systemPrisma: SkillModelSeedPrisma): Promise<number> {
   try {
@@ -244,11 +234,7 @@ export async function normalizePlatformModelDefaults(systemPrisma: SkillModelSee
     });
     if (!platform) return 0;
 
-    const overrides = {
-      chat: parseAliasMembers(platform.chatModels),
-      reasoning: parseAliasMembers(platform.reasoningModels),
-      light: parseAliasMembers(platform.lightModels),
-    };
+    const overrides = parsePlatformAliasOverrides(platform);
     const { chat, reasoning } = getModelDefaults();
     const chatTarget = resolvesToRegisteredModel(chat, overrides)
       ? chat
@@ -257,12 +243,12 @@ export async function normalizePlatformModelDefaults(systemPrisma: SkillModelSee
       ? reasoning
       : (firstRegisteredModelId('reasoning') ?? chatTarget);
 
-    // #177：env 兜底（DB 未配默认时的最后来源）指向目录外时启动期告警；运行期由 api-gateway
-    // 护栏兜住（目录外 env 值不生效，回落文件默认，见 router.guardEnvFallbackModel）。
+    // #177 已下线：env 兜底（DB 未配默认时的最后来源）指向目录外时仅启动期告警；
+    // 运行期 env 值即使不在目录内也原样生效（不再回落到文件默认）。
     for (const [envKey, tier] of [['AI_MODEL', 'chat'], ['AI_MODEL_REASONING', 'reasoning']] as const) {
       const value = String(process.env[envKey] || '').trim();
       if (value && !resolvesToRegisteredModel(value, overrides)) {
-        logger.warn('[seed-skill-model] env 默认模型不在已注册目录（运行期会回落文件默认）', {
+        logger.warn('[seed-skill-model] env 默认模型不在已注册目录（运行期仍会原样生效）', {
           envKey,
           value,
           tier,

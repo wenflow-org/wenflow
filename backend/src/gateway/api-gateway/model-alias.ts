@@ -10,9 +10,10 @@
  * 纯函数，不访问 DB。
  */
 import { getModelAliasMembers, getModelDefinition, isModelAlias } from '../../config/models.config';
+import { PLATFORM_ALIAS_NAMES } from '../../config/platform-alias-overrides';
 
 /** 平台约定的逻辑别名名（即使注册表里没有声明，也应按「别名」处理，而不是当作字面模型 id）。 */
-export const PLATFORM_MODEL_ALIASES = ['chat', 'reasoning', 'light'] as const;
+export const PLATFORM_MODEL_ALIASES = PLATFORM_ALIAS_NAMES;
 
 /** 值是否为平台逻辑别名（大小写不敏感）；用于别名缺失时回落默认模型。 */
 export function isPlatformModelAlias(value: string): boolean {

@@ -145,7 +145,7 @@ const ROOT_ENTRIES: CapabilityConsumerEntry[] = [
       'services/skill-registry/seed-skill-model-configs.ts#getModelDefaults',
       'routes/user-api-config.ts#getModelDefaults',
     ],
-    note: '运行时默认模型来源（getModelDefaults）；平台显式配置优先，未配置时回落此处',
+    note: '模型目录声明的默认模型（getModelDefaults）；总览/公开配置/seed 归一化/用户配置回显读取，运行期路由默认仍以平台配置或 AI_MODEL 为准',
   },
   { field: 'root.$header', kind: 'display', consumers: [], note: '文件注释头，不参与解析' },
   { field: 'root.$rules', kind: 'display', consumers: [], note: '文件注释块，不参与解析' },

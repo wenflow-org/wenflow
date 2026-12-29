@@ -579,14 +579,17 @@ export async function pruneStageFieldRoutings(
   };
 
   // 全局声明集（防止把其他 stage 文件仍声明的行当孤儿删掉）
+  // 必须每次现读编排文件：模块加载时的 ORCHESTRATION_STAGES 是旧快照，热重载/刚 PUT 的新声明
+  // 会被误判为孤儿删除（与 detectFieldRoutingDrift 的「现读」口径对齐）。
+  const declaredStages = loadOrchestrationFiles();
   const declaredContractAgentIds = new Set(
-    ORCHESTRATION_STAGES.flatMap((s) => s.contracts.map((c) => c.agentId)),
+    declaredStages.flatMap((s) => s.contracts.map((c) => c.agentId)),
   );
   const declaredFieldKeys = new Set(
-    ORCHESTRATION_STAGES.flatMap((s) => s.fields.map((f) => `${s.stage}\0${f.fieldId}`)),
+    declaredStages.flatMap((s) => s.fields.map((f) => `${s.stage}\0${f.fieldId}`)),
   );
   const declaredRoutingKeys = new Set(
-    ORCHESTRATION_STAGES.flatMap((s) => s.routings.map((r) => `${r.agentId}\0${r.fieldId}`)),
+    declaredStages.flatMap((s) => s.routings.map((r) => `${r.agentId}\0${r.fieldId}`)),
   );
   const stageContractIds = new Set(stage.contracts.map((c) => c.agentId));
   const stageFieldIds = new Set(stage.fields.map((f) => f.fieldId));

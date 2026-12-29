@@ -12,6 +12,7 @@
  */
 import * as service from '../field-routing/field-routing-bootstrap.service';
 import { loadOrchestrationFiles, type OrchestrationStage } from '../field-routing/orchestration-file';
+import * as orchestrationFile from '../field-routing/orchestration-file';
 
 // 真实 simulation 编排文件的第一个契约/字段/路由（用于"声明中存在 → 不删"用例）
 const realSimulation = loadOrchestrationFiles().find((s) => s.stage === 'simulation')!;
@@ -179,5 +180,49 @@ describe('pruneStageFieldRoutings：孤儿行清理', () => {
     expect(report.deletedCount).toBe(0);
     expect(db.agent_contracts.delete).not.toHaveBeenCalled();
     expect(db.node_config_changes.create).not.toHaveBeenCalled();
+  });
+
+  it('模块加载后新增的声明：prune 现读编排文件，不把新声明行误判为孤儿', async () => {
+    const freshSimulation: OrchestrationStage = {
+      ...realSimulation,
+      contracts: [
+        ...realSimulation.contracts,
+        { agentId: 'fresh-contract', displayName: 'Fresh Contract', description: 'just added' },
+      ],
+      fields: [
+        ...realSimulation.fields,
+        { ...realSimulation.fields[0], fieldId: 'fresh-field' },
+      ],
+      routings: [
+        ...realSimulation.routings,
+        { ...realSimulation.routings[0], agentId: 'fresh-contract', fieldId: 'fresh-field' },
+      ],
+    };
+    const spy = jest.spyOn(orchestrationFile, 'loadOrchestrationFiles').mockReturnValue([freshSimulation]);
+    try {
+      const db = {
+        agent_contracts: {
+          findMany: jest.fn(async () => [
+            { id: 'c-new', agentId: 'fresh-contract', stage: 'simulation', managedByCode: true },
+            { id: 'c-ghost', agentId: 'ghost-contract', stage: 'simulation', managedByCode: true },
+          ]),
+        },
+        field_definitions: {
+          findMany: jest.fn(async () => [
+            { id: 'f-new', stage: 'simulation', fieldId: 'fresh-field', managedByCode: true },
+          ]),
+        },
+        agent_field_routings: {
+          findMany: jest.fn(async () => [
+            { id: 'r-new', agentId: 'fresh-contract', fieldId: 'fresh-field', managedByCode: true },
+          ]),
+        },
+        node_config_changes: { create: jest.fn() },
+      };
+      const report = await service.pruneStageFieldRoutings(db as unknown as PruneDb, freshSimulation, {});
+      expect(candidateKeys(report)).toEqual(['agent_contracts:ghost-contract']);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

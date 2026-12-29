@@ -7,6 +7,7 @@ import { decryptSecret, SecretCryptoError } from '../../utils/secret-crypto';
 import { endpointsMatch } from '../../utils/endpoint-identity';
 import { resolveConfiguredModel, selectModelForAlias } from './model-alias';
 import { reloadLlmProvidersIfChanged, resolveModelRef, supportsVision, getModelGenerationDefaults } from '../../config/models.config';
+import { parsePlatformAliasOverrides } from '../../config/platform-alias-overrides';
 import { resolveProviderApiKey } from '../../services/security/provider-secrets.service';
 import { getSkillReliabilityProfile } from '../../config/skill-reliability-profiles';
 import { shouldPreferUserModel } from '../../config/routing-policy';
@@ -154,20 +155,7 @@ export class APIRouter {
     reasoningModels?: string | null;
     lightModels?: string | null;
   }): Record<string, string[]> {
-    const parse = (raw?: string | null): string[] => {
-      if (!raw) return [];
-      try {
-        const parsed = JSON.parse(raw);
-        return Array.isArray(parsed) ? parsed.map((item) => String(item)) : [];
-      } catch {
-        return [];
-      }
-    };
-    return {
-      chat: parse(config.chatModels),
-      reasoning: parse(config.reasoningModels),
-      light: parse(config.lightModels)
-    };
+    return parsePlatformAliasOverrides(config);
   }
 
   async resolve(caller: CallerInfo, userId?: string): Promise<ResolvedRoute> {
