@@ -47,6 +47,12 @@ import { registerPathGenerationBackgroundJobHandlers } from '../coordinators/pat
 import { registerCoreRecoveryBackgroundJobHandlers } from '../services/learning/generation/core-recovery.jobs';
 import { registerDownstreamReplanBackgroundJobHandlers } from '../services/learning/replan/path-replan.service';
 import { backgroundTaskTracker, runBackgroundTask } from '../services/jobs/background-task-tracker.service';
+import {
+  enqueueLessonPrepNextLessonJob,
+  enqueueRetentionProbeScheduleJob,
+  enqueueStoryChapterJob,
+} from '../services/jobs/followup-tasks';
+import { installTeachingFollowupEnqueue } from '../core/teaching-followup-enqueue';
 import type { ApplicationLifecycle } from '../services/platform/application-lifecycle.service';
 import type { AssertActive } from './seeds';
 
@@ -66,6 +72,13 @@ export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): voi
   registerDownstreamReplanBackgroundJobHandlers();
   registerVirtualLabBackgroundJobHandlers();
   installLearningPathJobDependencies();
+  // ai-teaching 收束后的课后跟进入队经 core 端口反转：教学域不直接 import jobs，
+  // 由组合根在此注入三个 enqueue 实现（生产启动必经此处）。
+  installTeachingFollowupEnqueue({
+    enqueueRetentionProbeScheduleJob,
+    enqueueLessonPrepNextLessonJob,
+    enqueueStoryChapterJob,
+  });
   installFollowupJobActions();
   registerFollowupBackgroundJobHandlers();
   // P1-8：队列 worker 不能在初始化前启动（Prompt seed/网关未就绪），改由 startOutboxWorker()

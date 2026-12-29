@@ -1,6 +1,17 @@
 import { isUpstreamFailureCategory } from '../gateway/api-gateway/upstream-failure';
 
 /**
+ * Skill 成功率口径剔除清单的 errorCode 真源（与 gateway 的 UPSTREAM_FAILURE_CATEGORIES 同口径，
+ * 供只有 errorCode、没有 errorCategory 的旧行/表回退判定）。
+ * - 命中上游/基础设施失败码，或 errorCode 含调用方中止片段 → 不计入 skill 成功率分子/分母。
+ * - skill-runtime-contract.service.ts 保留同名兼容重导出；prompt-lab 版本仓储直接引用此处。
+ */
+/** 上游/基础设施失败错误码（重试预算耗尽 / 尝试超时 / 网络瞬断 / 上游限流） */
+export const UPSTREAM_FAILURE_CODES = ['RETRY_BUDGET_EXHAUSTED', 'ATTEMPT_TIMEOUT', 'NETWORK_TRANSIENT', 'RATE_LIMITED'] as const;
+/** 调用方中止（caller_abort）错误码片段：errorCode 含该片段即视为调用方取消 */
+export const CALLER_ABORT_CODE_FRAGMENT = 'CALLER_ABORTED';
+
+/**
  * Agent 调用失败归因分类（调用级，agent_call_logs）。
  * 由 routes/admin/platform.ts 下沉：概览失败归因 / 活动流异常事件 / /agents/logs 类别筛选
  * 三处消费，口径必须同源（归因计数 ↔ 日志列表闭环一致）。

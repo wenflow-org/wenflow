@@ -66,7 +66,7 @@ export interface PromptFileScanResult {
   diagnostics: PromptFileScanDiagnostic[];
 }
 
-import { PROMPTS_ROOT as PROMPTS_DIR } from '../../services/prompt-lab/prompt-paths';
+import { PROMPTS_ROOT as PROMPTS_DIR } from '../../core/prompt-paths';
 export { PROMPTS_DIR };
 
 /** 「编译产物缺失」告警去重（每个 agentId 每进程只告警一次） */

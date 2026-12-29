@@ -1,5 +1,5 @@
 /**
- * #218 契约守卫：用户侧 AgentLogs.vue 的本地字典必须与 agent manifest 对齐。
+ * #218 契约守卫：用户侧 AgentLogs 的本地字典必须与 agent manifest 对齐。
  *
  * 背景：前端没有自动化门禁，字典写死在后端的镜像表里，已两次与 manifest 脱节
  * （旧 id teaching-agent / ai-teaching-agent / profile-learner-model-agent 线上 0 行；
@@ -7,7 +7,8 @@
  * 服务端 capabilityType 已改为按 manifest 派生，前端必须在同一 id 集合上映射，
  * 否则服务端筛出的行会在 displayLogs 的客户端二次过滤里被丢掉。
  *
- * 这里用后端 jest 读取 .vue 源码做文本解析（不构建前端）：
+ * 这里用后端 jest 读取前端源码做文本解析（不构建前端）；字典已从 AgentLogs.vue
+ * 抽到 agentLogFormatters.ts，结构性空态文案仍在 AgentLogs.vue，两处合并读取：
  *   - 能力类型映射 / 展示名字典覆盖 manifest 四个能力组的全部 id；
  *   - 能力类型映射的**值**等于 manifest 声明的分组（只锁键集合挡不住 id 换组）；
  *   - 字典键与 Agent 下拉的 id 都必须是 manifest 已知 id 或 alias（防再挂废弃 id）。
@@ -17,13 +18,14 @@ import path from 'path';
 
 import { listAgentManifest } from '../../services/agents/agent-manifest.service';
 
+const FORMATTERS_PATH = path.resolve(__dirname, '../../../../frontend/src/views/user/agentLogFormatters.ts');
 const VUE_PATH = path.resolve(__dirname, '../../../../frontend/src/views/user/AgentLogs.vue');
 const CAPABILITY_GROUPS = ['Goal', 'Path', 'Teaching', 'Profile'];
 // 不在 manifest 中但有日志写入/历史兼容的 id
 const NON_MANIFEST_IDS = ['unknown', 'system-call', 'ai-tutor'];
 
 function readSource(): string {
-  return fs.readFileSync(VUE_PATH, 'utf8');
+  return [FORMATTERS_PATH, VUE_PATH].map((file) => fs.readFileSync(file, 'utf8')).join('\n');
 }
 
 /** 取以 `marker` 开头的对象字面量块（到下一处两空格缩进的 `};` 为止） */
@@ -50,7 +52,7 @@ function objectEntries(source: string, marker: string): Array<[string, string]> 
   );
 }
 
-describe('#218 用户侧 AgentLogs.vue 字典与 manifest 对齐', () => {
+describe('#218 用户侧 AgentLogs 字典与 manifest 对齐', () => {
   const source = readSource();
   const manifest = listAgentManifest();
   const manifestIds = new Set<string>();

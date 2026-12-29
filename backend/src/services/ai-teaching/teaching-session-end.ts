@@ -10,6 +10,7 @@ import { createDomainEvent } from '../../events/contracts';
 import { now } from '../../core/clock';
 import { getRequestContext, runWithContext } from '../../core/request-context';
 import { resolveEvidenceV2Assignment } from '../../core/evidence-v2';
+import { getTeachingFollowupEnqueue } from '../../core/teaching-followup-enqueue';
 import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
 import { classifyFinalizationError } from './FinalizationErrors';
 import { hasReliableSessionEvaluation, getSessionFinalizationState, mergeFinalTeachingState } from './SessionFinalizationPolicy';
@@ -61,7 +62,6 @@ import { learnerSnapshotService } from '../learner/LearnerSnapshotService';
 import { learnerStateReviewService } from '../learner/LearnerStateReviewService';
 import { memoryTraceService } from '../memory/memory-trace.service';
 import { dashboardGuidanceSnapshotService } from '../learner/DashboardGuidanceSnapshotService';
-import { enqueueLessonPrepNextLessonJob, enqueueRetentionProbeScheduleJob, enqueueStoryChapterJob } from '../jobs/followup-tasks';
 import {
   buildEndSessionRequestIdentity,
   buildReplanAttributionEvidence,
@@ -1043,65 +1043,76 @@ export async function endSession(
         error: error instanceof Error ? error.message : String(error),
       });
     });
-    // 延迟保持探针（2026-11-19）：课后 24–72h 对已有独立证据的核心 KC 排单点提取题。
-    // 只对正课排期：复习课/延伸课不产生新的保持窗口（否则复习本身会再排一轮探针）。
-    // best-effort 且不阻塞收束；排期只读本节契约/看板，不依赖上面的记忆回写完成。
-    if (session.mode !== 'review' && session.mode !== 'extension') {
-      void enqueueRetentionProbeScheduleJob({
-        userId: session.userId,
+    // 课后跟进任务经 core 端口入队（实现由 bootstrap/schedulers.ts 注入 jobs/followup-tasks），
+    // 教学域不再直接 import jobs。端口未安装（单测/脚本绕过 bootstrap 直接调 endSession）时
+    // 安全跳过并 warn，不阻断收束；生产启动必须安装。
+    const followupEnqueue = getTeachingFollowupEnqueue();
+    if (!followupEnqueue) {
+      logger.warn('[AITeaching] 课后跟进入队端口未安装，跳过三类课后跟进入队（fail-open）', {
         sessionId,
-        pathId: session.learningPathId ?? null,
-        taskId: session.taskId ?? null,
-        subject: session.subject,
-        topic: session.topic,
-        taskTitle: context?.taskTitle || session.topic,
-        lessonReport: sessionArtifacts.lessonReport || null,
-        knowledgeState: session.knowledgeState,
-        // 背景任务不继承模拟时钟 ALS：在收束请求内先取时刻，避免把窗口算到墙钟上
-        lessonAt: now(),
+        userId: session.userId,
+      });
+    } else {
+      // 延迟保持探针（2026-11-19）：课后 24–72h 对已有独立证据的核心 KC 排单点提取题。
+      // 只对正课排期：复习课/延伸课不产生新的保持窗口（否则复习本身会再排一轮探针）。
+      // best-effort 且不阻塞收束；排期只读本节契约/看板，不依赖上面的记忆回写完成。
+      if (session.mode !== 'review' && session.mode !== 'extension') {
+        void followupEnqueue.enqueueRetentionProbeScheduleJob({
+          userId: session.userId,
+          sessionId,
+          pathId: session.learningPathId ?? null,
+          taskId: session.taskId ?? null,
+          subject: session.subject,
+          topic: session.topic,
+          taskTitle: context?.taskTitle || session.topic,
+          lessonReport: sessionArtifacts.lessonReport || null,
+          knowledgeState: session.knowledgeState,
+          // 背景任务不继承模拟时钟 ALS：在收束请求内先取时刻，避免把窗口算到墙钟上
+          lessonAt: now(),
+        }).catch((error) => {
+          logger.warn('[AITeaching] 保持探针排期入队失败（fail-open）', {
+            sessionId,
+            userId: session.userId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      }
+      // n+1 备课·资料腿（活的 path 批次 C）：下一任务引用的联网来源定向补采入库。
+      // 认知腿（概念负荷预热/快照刷新/insights）已由上方 refreshInBackground 链承担，不重复触发。
+      // 迁移前是裸调用（无 tracker/drain，重启即丢）；现在随 payload 落库，由课后跟进泳道执行。
+      void followupEnqueue.enqueueLessonPrepNextLessonJob({
+        userId: session.userId,
+        pathId: session.learningPathId ?? undefined,
+        completedTaskId: session.taskId ?? undefined,
+        sessionId,
       }).catch((error) => {
-        logger.warn('[AITeaching] 保持探针排期入队失败（fail-open）', {
+        logger.warn('[AITeaching] n+1 备课入队失败（fail-open）', {
           sessionId,
           userId: session.userId,
           error: error instanceof Error ? error.message : String(error),
         });
       });
-    }
-    // n+1 备课·资料腿（活的 path 批次 C）：下一任务引用的联网来源定向补采入库。
-    // 认知腿（概念负荷预热/快照刷新/insights）已由上方 refreshInBackground 链承担，不重复触发。
-    // 迁移前是裸调用（无 tracker/drain，重启即丢）；现在随 payload 落库，由课后跟进泳道执行。
-    void enqueueLessonPrepNextLessonJob({
-      userId: session.userId,
-      pathId: session.learningPathId ?? undefined,
-      completedTaskId: session.taskId ?? undefined,
-      sessionId,
-    }).catch((error) => {
-      logger.warn('[AITeaching] n+1 备课入队失败（fail-open）', {
-        sessionId,
-        userId: session.userId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-    // 多故事续章：本节真课完课 → 为当前故事生成下一章；best-effort（通过静态导入的 followup worker 入队），
-    // M-18：续章是课后跟进语义，迁入 durability 队列的独立泳道（followup worker）——
-    // 不再继承请求 abortSignal（acp-context 把 res('close') 接到 abort，HTTP 响应一结束还在跑的
-    // scenario-designer LLM 调用就被连带取消），重启后 pending 行可继续恢复。
-    // P1-9：ENABLE_VIRTUAL_LAB=false 时 virtual-lab 域整体不可用，连入队都不做——
-    // 否则每节真课都会写一行永远不会执行的 story-chapter（关闭态下也不该产生 VL 域数据）。
-    if (isVirtualLabEnabled()) {
-      const wrapupReliable = finalWrapup.summarySource === 'model';
-      void enqueueStoryChapterJob({
-        userId: session.userId,
-        learningPathId: session.learningPathId ?? null,
-        wrapupReliable,
-        sessionId,
-      }).catch((error) => {
-        logger.warn('[AITeaching] 故事续章入队失败（fail-open）', {
-          sessionId,
+      // 多故事续章：本节真课完课 → 为当前故事生成下一章；best-effort（通过注入的 followup enqueue 入队），
+      // M-18：续章是课后跟进语义，迁入 durability 队列的独立泳道（followup worker）——
+      // 不再继承请求 abortSignal（acp-context 把 res('close') 接到 abort，HTTP 响应一结束还在跑的
+      // scenario-designer LLM 调用就被连带取消），重启后 pending 行可继续恢复。
+      // P1-9：ENABLE_VIRTUAL_LAB=false 时 virtual-lab 域整体不可用，连入队都不做——
+      // 否则每节真课都会写一行永远不会执行的 story-chapter（关闭态下也不该产生 VL 域数据）。
+      if (isVirtualLabEnabled()) {
+        const wrapupReliable = finalWrapup.summarySource === 'model';
+        void followupEnqueue.enqueueStoryChapterJob({
           userId: session.userId,
-          error: error instanceof Error ? error.message : String(error),
+          learningPathId: session.learningPathId ?? null,
+          wrapupReliable,
+          sessionId,
+        }).catch((error) => {
+          logger.warn('[AITeaching] 故事续章入队失败（fail-open）', {
+            sessionId,
+            userId: session.userId,
+            error: error instanceof Error ? error.message : String(error),
+          });
         });
-      });
+      }
     }
     return {
       status: 'completed',

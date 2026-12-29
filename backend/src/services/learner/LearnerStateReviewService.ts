@@ -38,7 +38,7 @@ import {
 } from './concept-truth-fusion';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
-import { isJobAbortedOrError, throwIfJobAborted } from './job-abort';
+import { isJobAbortedOrError, throwIfJobAborted } from '../../core/job-abort';
 
 export const REVIEW_PROJECTION_SCOPE = 'review';
 

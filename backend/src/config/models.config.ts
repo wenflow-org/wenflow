@@ -11,7 +11,7 @@
  *    解析失败的文件保留上一次好目录并在 status 里带 error）。
  *
  * 模型引用两种写法：
- * - 裸 id（`deepseek-v4.1-flash`）：全局唯一，历史 DB 配置全部是这种，天然兼容；
+ * - 裸 id（例如 `deepseek-chat`）：全局唯一，历史 DB 配置全部是这种，天然兼容；
  * - 限定式 `providerId/modelId`：需要精确指到某通道时使用（仅当 providerId 命中已注册
  *   供应商且 modelId 在其目录内才按限定式解析，否则整体按裸 id / 字面量处理——
  *   聚合网关的模型 id 自带 `/`（如 openrouter 风格）不会被误伤）。
@@ -240,8 +240,8 @@ export const MODEL_MAP = new Map<string, ModelDefinition>();
  * 运行时生效值走 `getModelDefaults()`（跟随配置文件）；此处仅为兼容保留的初始快照。
  */
 export const DEFAULT_MODELS = {
-  chat: 'deepseek-v4.1-flash',
-  reasoning: 'deepseek-v4.1-flash'
+  chat: 'deepseek-chat',
+  reasoning: 'deepseek-reasoner'
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -270,42 +270,38 @@ let lastMtimeMs: number | null = null;
 let lastReloadError: string | null = null;
 
 function buildEmbeddedFallback(): RegistrySnapshot {
-  /* 与 config/llm-providers.json 的平台通道保持一致：2026-10-18 上游已不再提供
-     deepseek-v4-flash / deepseek-v4-pro，兜底目录不得把已下线的模型再复活。 */
+  /* 与 config/llm-providers.json 的平台通道保持一致：公开默认目录使用官方通用模型；
+     内部中转/私有模型由部署方通过 LLM_PROVIDERS_CONFIG 或卷内配置覆盖，不写进公开兜底。 */
   const models: ModelDefinition[] = [
     {
-      id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', tier: 'chat', provider: 'deepseek', providerId: 'platform',
-      supportsThinking: true, reasoningEfforts: ['low', 'high', 'max'],
-      maxOutputTokens: 131072, defaultMaxTokens: 32768,
-      reasoningReserveTokens: 8192,
-      description: 'V4.1 Flash：标准运行模型（字面 id，2026-09-28 起全链统一）'
+      id: 'deepseek-chat', label: 'DeepSeek Chat', tier: 'chat', provider: 'deepseek', providerId: 'platform',
+      supportsThinking: false,
+      maxOutputTokens: 8192, defaultMaxTokens: 8192,
+      pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
+      description: 'DeepSeek 官方对话模型（默认）'
     },
     {
-      id: 'agnes-3.0-flash', label: 'Agnes 3.0 Flash', tier: 'chat', provider: 'agnes', providerId: 'platform',
-      supportsThinking: false, maxOutputTokens: 65536, defaultMaxTokens: 32768,
-      description: '轻量快速模型，TPS 高，适合 skill 高频调用'
-    },
-    {
-      id: 'agnes-2.5-flash', label: 'Agnes 2.5 Flash', tier: 'chat', provider: 'agnes', providerId: 'platform',
-      supportsThinking: true, reasoningEfforts: ['low', 'medium', 'high'],
+      id: 'deepseek-reasoner', label: 'DeepSeek Reasoner', tier: 'reasoning', provider: 'deepseek', providerId: 'platform',
+      supportsThinking: true, canDisableThinking: false,
       maxOutputTokens: 65536, defaultMaxTokens: 32768,
-      reasoningReserveTokens: 8192, canDisableThinking: false,
-      description: '轻量快速模型（同族旧档）'
+      reasoningReserveTokens: 8192,
+      pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
+      description: 'DeepSeek 官方推理模型'
     }
   ];
   const platform: ProviderDefinition = {
-    // 内置兜底与文件默认一致：平台继承通道历史上是会静默丢弃 system 的聚合网关
-    id: 'platform', name: '平台', enabled: true, recommended: true, endpointSource: 'inherit', supportsSystemRole: false, models
+    // 官方通道支持 system role；显式声明，避免继承通道默认折叠 system 的消息
+    id: 'platform', name: '平台', enabled: true, recommended: true, endpointSource: 'inherit', supportsSystemRole: true, models
   };
   return {
     models,
     providers: [platform],
     aliases: {
-      chat: ['deepseek-v4.1-flash', 'agnes-3.0-flash'],
-      reasoning: ['deepseek-v4.1-flash'],
-      light: ['agnes-3.0-flash']
+      chat: ['deepseek-chat'],
+      reasoning: ['deepseek-reasoner'],
+      light: ['deepseek-chat']
     },
-    defaults: { chat: 'deepseek-v4.1-flash', reasoning: 'deepseek-v4.1-flash' },
+    defaults: { chat: 'deepseek-chat', reasoning: 'deepseek-reasoner' },
     source: 'embedded-fallback'
   };
 }

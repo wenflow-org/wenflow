@@ -29,6 +29,8 @@ const mockRefreshConceptConsolidator = jest.fn();
 const mockWarmConceptLoad = jest.fn();
 const mockPrepareNextLesson = jest.fn();
 const mockEnqueueLessonPrep = jest.fn((_input?: unknown) => Promise.resolve({}));
+const mockEnqueueRetentionProbe = jest.fn(async (_input?: unknown) => ({}));
+const mockEnqueueStoryChapter = jest.fn(async (_input?: unknown) => ({}));
 const mockRecordSessionOutcome = jest.fn();
 const mockMarkMisconceptionsAddressed = jest.fn();
 const mockRecordChurnRiskAtFinalize = jest.fn();
@@ -128,11 +130,6 @@ jest.mock('../../memory/concept-load.service', () => ({
 jest.mock('../lesson-prep.service', () => ({
   lessonPrepService: { prepareNextLesson: mockPrepareNextLesson },
 }));
-jest.mock('../../jobs/followup-tasks', () => ({
-  enqueueRetentionProbeScheduleJob: jest.fn(async () => ({})),
-  enqueueStoryChapterJob: jest.fn(async () => ({})),
-  enqueueLessonPrepNextLessonJob: (input: unknown) => mockEnqueueLessonPrep(input),
-}));
 jest.mock('../../memory/memory-trace.service', () => ({
   memoryTraceService: { recordSessionOutcome: mockRecordSessionOutcome },
 }));
@@ -153,6 +150,11 @@ jest.mock('../teaching-checkpoint', () => {
 
 import { endSession, isAbnormalSessionClosure } from '../teaching-session-lifecycle';
 import { getPendingCheckpoint } from '../teaching-checkpoint';
+import {
+  installTeachingFollowupEnqueue,
+  resetTeachingFollowupEnqueue,
+} from '../../../core/teaching-followup-enqueue';
+import { logger } from '../../../utils/logger';
 
 function snapshot() {
   return {
@@ -222,6 +224,12 @@ function primeWrapupLlm() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // teaching-session-end 不再直接 import jobs：课后跟进入队经 core 端口注入，测试在此安装替身。
+  installTeachingFollowupEnqueue({
+    enqueueRetentionProbeScheduleJob: (input) => mockEnqueueRetentionProbe(input),
+    enqueueLessonPrepNextLessonJob: (input) => mockEnqueueLessonPrep(input),
+    enqueueStoryChapterJob: (input) => mockEnqueueStoryChapter(input),
+  });
   primeWrapupLlm();
   mockClaimFinalization.mockResolvedValue({
     status: 'claimed',
@@ -397,6 +405,8 @@ describe('弃跑/非正常终态收束：只闭合状态机，不写正式轨', 
     expect(mockRefreshLearnerStateReview).toHaveBeenCalledTimes(1);
     expect(mockRefreshLearnerStateReview).toHaveBeenCalledWith('user-1', 'path-1');
     expect(mockEnqueueLessonPrep).toHaveBeenCalledTimes(1);
+    // 三类课后跟进均经 core 端口入队（正常收束）：保持探针只对正课排期。
+    expect(mockEnqueueRetentionProbe).toHaveBeenCalledTimes(1);
   });
 
   it('status=discarded 的防御分支同样不写正式轨', async () => {
@@ -460,6 +470,21 @@ describe('弃跑/非正常终态收束：只闭合状态机，不写正式轨', 
       impactedDimensions: ['wrapup.summary', 'wrapup.evaluation'],
       mitigationApplied: 'summary-only-fallback',
     }));
+  });
+
+  it('端口未安装（单测/脚本直调 endSession）：安全跳过三类入队并 warn，收束仍 completed', async () => {
+    resetTeachingFollowupEnqueue();
+
+    const result = await endSession('sess-abandon-1', 'manual-end', 7, 'end-op-no-port');
+
+    expect(result.status).toBe('completed');
+    expect(mockEnqueueRetentionProbe).not.toHaveBeenCalled();
+    expect(mockEnqueueLessonPrep).not.toHaveBeenCalled();
+    expect(mockEnqueueStoryChapter).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(
+      '[AITeaching] 课后跟进入队端口未安装，跳过三类课后跟进入队（fail-open）',
+      expect.objectContaining({ sessionId: 'sess-abandon-1', userId: 'user-1' })
+    );
   });
 });
 /**

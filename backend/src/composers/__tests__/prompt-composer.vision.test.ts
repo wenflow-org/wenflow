@@ -9,6 +9,11 @@ const mockGetActivePrompt = jest.fn();
 const mockGatewayExecute = jest.fn();
 const mockPromptCallCreate = jest.fn();
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { reloadLlmProvidersIfChanged } from '../../config/models.config';
+
 jest.mock('../../services/agents/agent-config.service', () => ({
   agentConfigService: { getActivePrompt: mockGetActivePrompt },
 }));
@@ -22,6 +27,34 @@ jest.mock('../../config/database', () => ({
 
 import { callPrompt } from '../prompt-composer';
 import { runWithContext } from '../../gateway/api-gateway/context';
+
+/** 视觉能力测试用的显式注册表夹具：不依赖公开默认目录里恰好有 vision 模型。 */
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prompt-composer-vision-'));
+const tmpConfig = path.join(tmpDir, 'llm-providers.json');
+const previousConfig = process.env.LLM_PROVIDERS_CONFIG;
+
+beforeAll(() => {
+  fs.writeFileSync(tmpConfig, JSON.stringify({
+    providers: {
+      platform: {
+        name: '平台',
+        models: {
+          'plain-chat': { tier: 'chat' },
+          'vision-chat': { tier: 'chat', vision: true },
+        },
+      },
+    },
+  }));
+  process.env.LLM_PROVIDERS_CONFIG = tmpConfig;
+  reloadLlmProvidersIfChanged(true);
+});
+
+afterAll(() => {
+  if (previousConfig === undefined) delete process.env.LLM_PROVIDERS_CONFIG;
+  else process.env.LLM_PROVIDERS_CONFIG = previousConfig;
+  reloadLlmProvidersIfChanged(true);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
 
 interface CapturedMessage { role: string; content: unknown }
 
@@ -72,7 +105,7 @@ describe('callPrompt × 视觉能力（#123）', () => {
         { role: 'user' as const, content: [{ type: 'text' as const, text: '看这张图' }, IMAGE_PART] },
       ],
     };
-    const result = await invoke(spec, undefined, 'deepseek-v4-pro');
+    const result = await invoke(spec, undefined, 'plain-chat');
     expect(result.success).toBe(true);
     expect(lastGatewayMessages()).toEqual([
       { role: 'system', content: 'sys' },
@@ -88,7 +121,7 @@ describe('callPrompt × 视觉能力（#123）', () => {
         { role: 'user' as const, content: [{ type: 'text' as const, text: '看这张图' }, IMAGE_PART] },
       ],
     };
-    const result = await invoke(spec, undefined, 'deepseek-v4.1-flash');
+    const result = await invoke(spec, undefined, 'vision-chat');
     expect(result.success).toBe(true);
     expect(lastGatewayMessages()).toEqual([
       { role: 'system', content: 'sys' },
@@ -97,7 +130,7 @@ describe('callPrompt × 视觉能力（#123）', () => {
   });
 
   it('context.images 显式输入：声明 vision 的模型收到文本+图片内容块', async () => {
-    const result = await invoke(baseSpec, { images: [{ url: IMAGE_DATA_URL }] }, 'deepseek-v4.1-flash');
+    const result = await invoke(baseSpec, { images: [{ url: IMAGE_DATA_URL }] }, 'vision-chat');
     expect(result.success).toBe(true);
     const userMessage = lastGatewayMessages().at(-1)!;
     expect(userMessage.role).toBe('user');
@@ -108,7 +141,7 @@ describe('callPrompt × 视觉能力（#123）', () => {
   });
 
   it('context.images 显式输入：未声明 vision 的模型回退纯文本（不丢正文）', async () => {
-    const result = await invoke(baseSpec, { images: [{ url: IMAGE_DATA_URL }] }, 'deepseek-v4-pro');
+    const result = await invoke(baseSpec, { images: [{ url: IMAGE_DATA_URL }] }, 'plain-chat');
     expect(result.success).toBe(true);
     const userMessage = lastGatewayMessages().at(-1)!;
     expect(typeof userMessage.content).toBe('string');
@@ -117,7 +150,7 @@ describe('callPrompt × 视觉能力（#123）', () => {
   });
 
   it('非法图片 URL 不进请求（正文照常发送）', async () => {
-    const result = await invoke(baseSpec, { images: [{ url: 'javascript:alert(1)' }] }, 'deepseek-v4.1-flash');
+    const result = await invoke(baseSpec, { images: [{ url: 'javascript:alert(1)' }] }, 'vision-chat');
     expect(result.success).toBe(true);
     const userMessage = lastGatewayMessages().at(-1)!;
     expect(typeof userMessage.content).toBe('string');

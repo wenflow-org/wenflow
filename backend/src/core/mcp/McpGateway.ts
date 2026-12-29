@@ -21,6 +21,22 @@ const DEFAULT_MCP_TOOLS_TTL_MS = 5 * 60_000;
 const DEFAULT_MCP_SESSION_TTL_MS = 5 * 60_000;
 /** 会话缓存条目上限（防长期运行无限增长；超限按最久未用淘汰） */
 const MCP_SESSION_MAX_ENTRIES = 32;
+/** 默认 MCP 配置文件路径（容器内为 /app/config/mcp.json；本地为 backend/config/mcp.json） */
+const DEFAULT_MCP_CONFIG_PATH = path.join(__dirname, '../../../config/mcp.json');
+
+/**
+ * 解析 MCP 配置文件路径，优先级：显式 configPath > 环境变量 MCP_CONFIG_PATH（trim 后非空）> 默认路径。
+ *
+ * 容器以 uid 10001 运行，镜像内 /app/config 归 root 不可写；镜像默认把 MCP_CONFIG_PATH
+ * 指向数据卷 /app/data/config/mcp.json（compose 的 env_file 可覆盖）。构造函数与 loadConfig
+ * 共用本函数，避免两处默认路径各自漂移。
+ */
+export function resolveMcpConfigPath(configPath?: string): string {
+  if (configPath) return configPath;
+  const envPath = process.env.MCP_CONFIG_PATH?.trim();
+  if (envPath) return envPath;
+  return DEFAULT_MCP_CONFIG_PATH;
+}
 
 function encryptStoredApiKey(value: string | undefined): string | undefined {
   if (!value) return value;
@@ -186,7 +202,7 @@ export class McpGateway {
   private writeChain: Promise<void> = Promise.resolve();
 
   constructor(configPath?: string) {
-    this.configPath = configPath || path.join(__dirname, '../../../config/mcp.json');
+    this.configPath = resolveMcpConfigPath(configPath);
     this.config = this.loadConfig(this.configPath);
     this.initHealthCheck();
   }
@@ -333,8 +349,7 @@ export class McpGateway {
    * 加载 MCP 配置
    */
   private loadConfig(configPath?: string): IMcpConfig {
-    const defaultPath = path.join(__dirname, '../../../config/mcp.json');
-    const filePath = configPath || defaultPath;
+    const filePath = resolveMcpConfigPath(configPath);
 
     if (!fs.existsSync(filePath)) {
       throw new Error(`MCP 配置文件不存在: ${filePath}`);

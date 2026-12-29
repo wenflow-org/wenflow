@@ -14,7 +14,7 @@ import path from 'path';
 import { SANDBOX_AGENT_IDS, SANDBOX_EXTRA_KEYS } from '../agents/agent-contract-view';
 import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
 import { loadCoreFieldDeclarations } from '../skill-registry/skill-output-validator';
-import { PROMPTS_ROOT } from '../prompt-lab/prompt-paths';
+import { PROMPTS_ROOT } from '../../core/prompt-paths';
 
 interface SeedRoutingLike {
   agentId: string;

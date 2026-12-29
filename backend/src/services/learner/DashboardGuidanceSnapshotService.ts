@@ -11,7 +11,7 @@ import { logger } from '../../utils/logger';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { buildNonVirtualUserWhere } from '../../utils/test-account';
 import { enqueueDashboardGuidanceRefreshJob, type DashboardGuidanceRefreshJobOptions } from '../jobs/followup-tasks';
-import { isJobAbortedOrError, throwIfJobAborted } from './job-abort';
+import { isJobAbortedOrError, throwIfJobAborted } from '../../core/job-abort';
 
 export type DashboardGuidanceTrigger =
   | 'path-created'

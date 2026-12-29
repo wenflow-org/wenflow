@@ -16,7 +16,7 @@ import {
   isJobAbortError,
   isJobSignalAborted,
   throwIfJobSignalAborted,
-} from './job-abort';
+} from '../../../core/job-abort';
 
 /**
  * 教师补充槽的后台采集任务（Phase 2.4）。

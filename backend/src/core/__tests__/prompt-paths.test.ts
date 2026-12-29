@@ -2,7 +2,7 @@
  * prompts 路径解析（2026-12-11 全新 Docker 部署体检）。
  *
  * 回归点：容器镜像把 backend 内容摊平到 /app，编译产物位于
- * /app/dist/services/prompt-lab，写死 `../../../../prompts` 会解析到 `/prompts`。
+ * /app/dist/core，写死 `../../../prompts` 会解析到 `/prompts`。
  * health-center/summary 因此报 "manifest 目录不存在：/prompts/manifests" 并 500。
  * 这里锁定：PROMPTS_DIR 优先、CORE_FILES_DIR 兜底、仓库内回退仍指向 prompts/。
  */

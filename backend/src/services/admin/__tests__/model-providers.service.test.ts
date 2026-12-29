@@ -364,7 +364,8 @@ describe('模型', () => {
     await addModels(PLATFORM_PROVIDER_ID, [
       { id: 'gpt-4o' },
       { id: 'o3-mini' },
-      { id: 'deepseek-v4.1-flash' },
+      { id: 'deepseek-chat' },
+      { id: 'deepseek-reasoner' },
     ]);
     const models = readFile().providers.platform.models;
     expect(models['gpt-4o']).toMatchObject({
@@ -376,13 +377,19 @@ describe('模型', () => {
       supportsThinking: true,
       reasoningEfforts: ['low', 'medium', 'high'],
     });
-    // 平台自有模型：限额与已核对价格都来自预设
-    expect(models['deepseek-v4.1-flash']).toMatchObject({
+    // 公开默认目录的 DeepSeek 官方模型：限额与思考能力来自预设
+    expect(models['deepseek-chat']).toMatchObject({
+      supportsThinking: false,
+      maxOutputTokens: 8192,
+      defaultMaxTokens: 8192,
+      pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
+    });
+    expect(models['deepseek-reasoner']).toMatchObject({
       supportsThinking: true,
-      reasoningEfforts: ['low', 'high', 'max'],
-      vision: true,
-      maxOutputTokens: 131072,
-      maxParallelRequests: 30,
+      canDisableThinking: false,
+      maxOutputTokens: 65536,
+      defaultMaxTokens: 32768,
+      reasoningReserveTokens: 8192,
       pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
     });
   });

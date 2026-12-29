@@ -33,7 +33,7 @@ import {
   type ProposalTrack,
   type TraceRow,
 } from './concept-consolidator.rules';
-import { isJobAbortedOrError, throwIfJobAborted } from './job-abort';
+import { isJobAbortedOrError, throwIfJobAborted } from '../../core/job-abort';
 
 
 type ConsolidationRow = Record<string, unknown>;

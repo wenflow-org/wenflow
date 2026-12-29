@@ -1,7 +1,7 @@
 import systemPrisma from '../../config/system-database';
 import telemetryPrisma from '../../config/telemetry-database';
 import type { SystemTransactionClient } from '../../utils/with-transaction';
-import { UPSTREAM_FAILURE_CODES, CALLER_ABORT_CODE_FRAGMENT } from '../skill-registry/skill-runtime-contract.service';
+import { UPSTREAM_FAILURE_CODES, CALLER_ABORT_CODE_FRAGMENT } from '../../core/failure-classification';
 
 
 /**

@@ -54,8 +54,8 @@ export function handlerFileExists(handlerRef: string): boolean {
   return compiled !== null && fs.existsSync(compiled);
 }
 
-/** 户口簿文件：统一走 prompt-paths（支持 SKILLS_FILE 与 PROMPTS_DIR） */
-import { SKILLS_FILE_PATH } from '../prompt-lab/prompt-paths';
+/** 户口簿文件：统一走 core/prompt-paths（支持 SKILLS_FILE 与 PROMPTS_DIR） */
+import { SKILLS_FILE_PATH } from '../../core/prompt-paths';
 export { SKILLS_FILE_PATH };
 
 export const SKILL_KINDS = ['mainline', 'aux', 'handler-only'] as const;

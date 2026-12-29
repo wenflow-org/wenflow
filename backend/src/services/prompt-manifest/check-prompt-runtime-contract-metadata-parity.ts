@@ -16,7 +16,7 @@ import {
   normalizeSkillPromptContract,
   type SkillPromptContract,
 } from '../skill-registry/skill-prompt-contract';
-import { MANIFESTS_DIR } from '../prompt-lab/prompt-paths';
+import { MANIFESTS_DIR } from '../../core/prompt-paths';
 import {
   ensureCoreAgentPrompts,
   mapPromptFileToCoreAgentPromptSeed,
@@ -25,7 +25,7 @@ import {
 } from './seed-core-agent-prompts';
 
 // 契约 manifest 目录与 PROMPTS_DIR 同源（容器内为 /app/data/prompts/manifests）；
-// 不能再写死 __dirname 向上四级：Docker 编译产物位于 /app/dist，会解析到 /prompts。
+// 不能再写死 __dirname 相对层级：Docker 编译产物位于 /app/dist/core，向上三级会解析到 /prompts。
 
 export interface ActivePromptRuntimeContractMetadataRow {
   id: string;

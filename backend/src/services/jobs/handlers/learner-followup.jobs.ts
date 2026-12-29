@@ -35,7 +35,7 @@ import {
   isJobAbortError,
   isJobSignalAborted,
   throwIfJobSignalAborted,
-} from './job-abort';
+} from '../../../core/job-abort';
 
 /**
  * 课后跟进泳道的 handler（Phase 2.4 收尾）。
@@ -85,14 +85,11 @@ const handleStoryChapter: BackgroundJobHandler<StoryChapterJobPayload> = async (
     attachJobAbortSignal(context.signal);
     throwIfJobSignalAborted(context.signal);
     try {
-      const { onTeachingSessionCompleted } = await import(
-        '../../../modules/virtual-lab/services/story-chapter.service'
-      );
-      await onTeachingSessionCompleted({
-        userId: payload.userId,
-        learningPathId: payload.learningPathId,
-        wrapupReliable: payload.wrapupReliable,
-      });
+      // 续章实现属 virtual-lab 域：经 bootstrap 注入的 action 调用（动态 import 在
+      // bootstrap/followup-job-actions.ts 内），jobs 不再直接依赖 modules/virtual-lab。
+      const action = getFollowupJobAction('storyChapter');
+      if (!action) throw new Error('storyChapter 动作未注入（bootstrap 未安装）');
+      await action(payload);
       throwIfJobSignalAborted(context.signal);
     } catch (error) {
       if (isJobSignalAborted(context.signal) || isJobAbortError(error)) throw error;
@@ -315,7 +312,8 @@ const handleTransferEvidenceRetry: BackgroundJobHandler<TransferEvidenceRetryJob
 /** 由 bootstrap 调用。注意：followup 泳道按已注册 handler 过滤（filterJobTypesByRegisteredHandlers=true），未注册的 jobType 不会被领取、保持 pending；只有主泳道未注册类型才会落 failed。 */
 export function registerFollowupBackgroundJobHandlers(): void {
   registerFollowupBackgroundJobHandler(RETENTION_PROBE_SCHEDULE_JOB_TYPE, handleRetentionProbeSchedule);
-  // P1-9：virtual-lab 域的 handler 注册纳入开关；关闭时连 import 都不触发（handler 内动态 import）。
+  // P1-9：virtual-lab 域的 handler 注册纳入开关；关闭时连 handler 都不注册（续章服务的动态 import
+  // 在 bootstrap/followup-job-actions.ts 的 storyChapter action 内，同样不会提前加载）。
   // 存量 pending 行由 followup worker 的 includeJobTypes 过滤保护，不会被领成 NO_HANDLER。
   if (isVirtualLabEnabled()) {
     registerFollowupBackgroundJobHandler(STORY_CHAPTER_JOB_TYPE, handleStoryChapter);

@@ -22,13 +22,45 @@ jest.mock('../../../config/database', () => ({
 import { teachingTurnAgentHandler } from '../index';
 import { runWithContext } from '../../../gateway/api-gateway/context';
 import type { ChatMessageContent } from '../../../gateway/api-gateway/types';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { reloadLlmProvidersIfChanged } from '../../../config/models.config';
+
+/** 视觉组装路径的显式注册表夹具：公开默认目录本身不声明 vision 模型。 */
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vision-request-assembly-'));
+const tmpConfig = path.join(tmpDir, 'llm-providers.json');
+const previousConfig = process.env.LLM_PROVIDERS_CONFIG;
+
+beforeAll(() => {
+  fs.writeFileSync(tmpConfig, JSON.stringify({
+    providers: {
+      platform: {
+        name: '平台',
+        models: {
+          'vision-chat': { tier: 'chat', vision: true },
+          'plain-chat': { tier: 'chat' },
+        },
+      },
+    },
+  }));
+  process.env.LLM_PROVIDERS_CONFIG = tmpConfig;
+  reloadLlmProvidersIfChanged(true);
+});
+
+afterAll(() => {
+  if (previousConfig === undefined) delete process.env.LLM_PROVIDERS_CONFIG;
+  else process.env.LLM_PROVIDERS_CONFIG = previousConfig;
+  reloadLlmProvidersIfChanged(true);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
 
 const png = (n: number) => `data:image/png;base64,${'G'.repeat(n)}`;
 
 /** 锁定生效模型为声明了 vision 的模型（视觉组装路径需要它，避免被能力护栏降级为纯文本） */
 function withVisionModel<T>(fn: () => Promise<T>): Promise<T> {
   return runWithContext(
-    { promptRuntimeOverride: { modelOverride: 'deepseek-v4.1-flash' } },
+    { promptRuntimeOverride: { modelOverride: 'vision-chat' } },
     fn
   ) as Promise<T>;
 }

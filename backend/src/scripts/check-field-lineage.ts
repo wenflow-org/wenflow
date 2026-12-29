@@ -8,7 +8,7 @@ import fs from 'fs';
 import path from 'path';
 import yaml from 'js-yaml';
 import { FIELD_LINEAGE, type FieldLineageEntry } from '../services/prompt-lab/field-lineage';
-import { PROMPTS_ROOT } from '../services/prompt-lab/prompt-paths';
+import { PROMPTS_ROOT } from '../core/prompt-paths';
 
 interface RawLineageFile {
   entries?: unknown;

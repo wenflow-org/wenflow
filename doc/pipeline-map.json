@@ -1168,7 +1168,7 @@
         {
           "id": "simulation-agent",
           "displayName": "Virtual Learner Simulation Agent",
-          "description": "正式黑盒链路为 Virtual Learner -> Goal Conversation -> Path Result -> AI Teaching；Path Review 仅用于 legacy assisted 调试。persona/scenario 设计为前置配置阶段（modules/virtual-lab/routes/virtual-learners.ts），不在主链 steps 内；referee/auditor 已独立出仿真系统（2026-09-27 拍板）：评估走 routes/admin/session-audits.ts 独立面（POST /api/admin/session-audits/sessions/:id/evaluations，仅 mode=blackbox-api 实验会话），仿真核不调用、assisted autopilot 不自动执行。",
+          "description": "正式链路为 blackbox-api 单轨：Virtual Learner -> Goal Conversation -> Path Result -> AI Teaching；主链共 9 步（simulation-goal-dialogue → goal-conversation → path-agent → simulation-epistemic-grounding → simulation-learn-turn → teaching-agent → simulation-referee → simulation-actor-audit → simulation-memory-curate）。persona/scenario 设计为前置配置阶段（modules/virtual-lab/routes/virtual-learners.ts），不在主链 steps 内；referee/actor-audit 评估走 routes/admin/session-audits.ts 独立面（POST /api/admin/session-audits/sessions/:id/evaluations，仅 mode=blackbox-api 终态会话），手动触发、autopilot 不自动执行；历史 assisted 辅助模式会话仅支持只读回看，不再产生新链路。",
           "variableGraph": {
             "virtualLearnerSimulation": [
               "persona",

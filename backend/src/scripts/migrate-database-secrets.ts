@@ -29,16 +29,29 @@ export interface McpSecretMigrationStats {
 
 const OPAQUE_SECRET_CONTAINERS = new Set(['headers', 'env']);
 
-const MCP_CONFIG_PATH = path.join(__dirname, '../../config/mcp.json');
+/** 默认 MCP 配置路径（本地为 backend/config/mcp.json；容器内由 MCP_CONFIG_PATH 指向数据卷） */
+const DEFAULT_MCP_CONFIG_PATH = path.join(__dirname, '../../config/mcp.json');
 const MCP_SECRET_CONTEXT = 'system.mcp_config.apiKey';
 const ENV_TEMPLATE_PATTERN = /^\$\{[\s\S]*\}$/;
 
+/**
+ * 解析 MCP 配置路径，优先级：显式 --file/configPath > 环境变量 MCP_CONFIG_PATH（trim 后非空）> 默认路径。
+ * 与 McpGateway 的解析语义保持一致，避免迁移脚本与管理台读写到不同文件。
+ */
+function resolveMcpConfigPath(configPath?: string): string {
+  if (configPath) return configPath;
+  const envPath = process.env.MCP_CONFIG_PATH?.trim();
+  if (envPath) return envPath;
+  return DEFAULT_MCP_CONFIG_PATH;
+}
+
 /** `--mode=mcp`：迁移 `config/mcp.json` 里的明文 apiKey（JSON 文件，非数据库）。 */
-export function migrateMcpSecrets(apply: boolean, configPath = MCP_CONFIG_PATH): McpSecretMigrationStats {
+export function migrateMcpSecrets(apply: boolean, configPath?: string): McpSecretMigrationStats {
+  const resolvedConfigPath = resolveMcpConfigPath(configPath);
   const stats: McpSecretMigrationStats = { scanned: 0, pending: 0, migrated: 0, failed: 0 };
   validateSecretEncryptionConfig(true);
 
-  const content = fs.readFileSync(configPath, 'utf-8').replace(/^\uFEFF/, '');
+  const content = fs.readFileSync(resolvedConfigPath, 'utf-8').replace(/^\uFEFF/, '');
   const config = JSON.parse(content) as {
     providers?: Array<{ id: string; apiKey?: string }>;
     /** 旧字段名（历史配置） */
@@ -74,9 +87,9 @@ export function migrateMcpSecrets(apply: boolean, configPath = MCP_CONFIG_PATH):
   }
 
   if (apply && changed) {
-    const tmpPath = `${configPath}.tmp`;
+    const tmpPath = `${resolvedConfigPath}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(config, null, 2), 'utf-8');
-    fs.renameSync(tmpPath, configPath);
+    fs.renameSync(tmpPath, resolvedConfigPath);
   }
 
   return stats;
@@ -230,9 +243,10 @@ async function main() {
   if (mode === 'mcp') {
     const fileEq = process.argv.find((item) => item.startsWith('--file='))?.slice('--file='.length);
     const fileArgIndex = process.argv.indexOf('--file');
-    const configPath = fileEq || (fileArgIndex >= 0 ? process.argv[fileArgIndex + 1] : MCP_CONFIG_PATH);
-    const stats = migrateMcpSecrets(apply, configPath);
-    console.log(JSON.stringify({ mode: apply ? 'apply' : 'audit', file: configPath, ...stats }));
+    // 显式 --file 仍优先；未提供时由 migrateMcpSecrets 按 MCP_CONFIG_PATH > 默认路径解析
+    const fileArg = fileEq || (fileArgIndex >= 0 ? process.argv[fileArgIndex + 1] : undefined);
+    const stats = migrateMcpSecrets(apply, fileArg);
+    console.log(JSON.stringify({ mode: apply ? 'apply' : 'audit', file: resolveMcpConfigPath(fileArg), ...stats }));
     if (stats.failed > 0) process.exitCode = 1;
     return;
   }

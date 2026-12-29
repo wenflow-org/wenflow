@@ -228,8 +228,8 @@ describe('用户 API 配置连接测试', () => {
     await routes['GET /'](req, res, jest.fn())
 
     expect(res.statusCode).toBe(200)
-    expect(res.body.data.chatModel).toBe('deepseek-v4.1-flash')
-    expect(res.body.data.reasoningModel).toBe('deepseek-v4.1-flash')
+    expect(res.body.data.chatModel).toBe('deepseek-chat')
+    expect(res.body.data.reasoningModel).toBe('deepseek-reasoner')
   })
 
   it('已下线模型禁止写回：PUT 提交 v4-flash 直接 400', async () => {

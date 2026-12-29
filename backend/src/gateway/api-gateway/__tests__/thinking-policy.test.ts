@@ -1,10 +1,71 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { buildThinkingPolicy } from '../thinking-policy'
 import type { ThinkingPolicyInput } from '../thinking-policy'
+import { reloadLlmProvidersIfChanged } from '../../../config/models.config'
+
+/** 思考策略测试用的显式能力夹具：不依赖公开默认目录里恰好有哪些模型。 */
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thinking-policy-'));
+const tmpConfig = path.join(tmpDir, 'llm-providers.json');
+const previousConfig = process.env.LLM_PROVIDERS_CONFIG;
+
+beforeAll(() => {
+  fs.writeFileSync(tmpConfig, JSON.stringify({
+    providers: {
+      platform: {
+        name: '平台',
+        models: {
+          'plain-chat': { tier: 'chat', supportsThinking: false },
+          'flex-think': {
+            tier: 'reasoning',
+            supportsThinking: true,
+            canDisableThinking: true,
+            reasoningEfforts: ['low', 'high', 'max'],
+            maxOutputTokens: 131072,
+            defaultMaxTokens: 32768,
+            reasoningReserveTokens: 8192,
+          },
+          'fixed-think': {
+            tier: 'reasoning',
+            supportsThinking: true,
+            canDisableThinking: false,
+            maxOutputTokens: 65536,
+            reasoningReserveTokens: 8192,
+          },
+          'muse-ember-1.1': {
+            tier: 'reasoning',
+            supportsThinking: true,
+            canDisableThinking: false,
+            reasoningEfforts: ['low', 'medium', 'high'],
+            reasoningReserveTokens: 8192,
+          },
+          'meta/muse-ember-1.1:free': {
+            tier: 'reasoning',
+            supportsThinking: true,
+            canDisableThinking: false,
+            reasoningReserveTokens: 16384,
+            maxOutputTokens: 131072,
+          },
+        },
+      },
+    },
+  }));
+  process.env.LLM_PROVIDERS_CONFIG = tmpConfig;
+  reloadLlmProvidersIfChanged(true);
+});
+
+afterAll(() => {
+  if (previousConfig === undefined) delete process.env.LLM_PROVIDERS_CONFIG;
+  else process.env.LLM_PROVIDERS_CONFIG = previousConfig;
+  reloadLlmProvidersIfChanged(true);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
 
 describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
   it('模型不支持思考时一律不发 thinking / reasoning_effort', () => {
     expect(
-      buildThinkingPolicy({ modelId: 'agnes-3.0-flash', thinkingMode: 'enabled', reasoningEffort: 'high', maxTokens: 4000 })
+      buildThinkingPolicy({ modelId: 'plain-chat', thinkingMode: 'enabled', reasoningEffort: 'high', maxTokens: 4000 })
     ).toEqual({})
   })
 
@@ -13,82 +74,80 @@ describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
   })
 
   it('支持思考的模型按 thinkingMode 发 thinking:{type}', () => {
-    expect(buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'disabled' }))
+    expect(buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'disabled' }))
       .toEqual({ thinking: { type: 'disabled' } })
-    expect(buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled' }))
+    expect(buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'enabled' }))
       .toEqual({ thinking: { type: 'enabled' } })
   })
 
   it('thinkingMode 非 enabled/disabled（如 default）时不显式发 thinking', () => {
-    const policy = buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'default' } as unknown as ThinkingPolicyInput)
+    const policy = buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'default' } as unknown as ThinkingPolicyInput)
     expect(policy.thinking).toBeUndefined()
   })
 
   it('只有支持 reasoning_effort 的模型、且未关闭思考时才发 effort', () => {
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', reasoningEffort: 'high' }).reasoningEffort
+      buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'enabled', reasoningEffort: 'high' }).reasoningEffort
     ).toBe('high')
     // 显式关闭思考时不发 effort
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'disabled', reasoningEffort: 'high' }).reasoningEffort
+      buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'disabled', reasoningEffort: 'high' }).reasoningEffort
     ).toBeUndefined()
     // 非法 effort 值不发
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', reasoningEffort: 'maxx' }).reasoningEffort
+      buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'enabled', reasoningEffort: 'maxx' }).reasoningEffort
     ).toBeUndefined()
   })
 
-  it('逐模型挡位：模型没声明的档位不发（deepseek 只声明 low/high/max）', () => {
+  it('逐模型挡位：模型没声明的档位不发（只声明 low/high/max）', () => {
     for (const level of ['low', 'high', 'max'] as const) {
       expect(
-        buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', reasoningEffort: level }).reasoningEffort
+        buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'enabled', reasoningEffort: level }).reasoningEffort
       ).toBe(level)
     }
     // medium / minimal 是词表里的合法挡位，但这台模型没声明 → 不发（上游不认的挡位发了也没用）
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', reasoningEffort: 'medium' }).reasoningEffort
+      buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'enabled', reasoningEffort: 'medium' }).reasoningEffort
     ).toBeUndefined()
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', reasoningEffort: 'minimal' }).reasoningEffort
+      buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'enabled', reasoningEffort: 'minimal' }).reasoningEffort
     ).toBeUndefined()
   })
 
   it('预算分离：开启思考时 max_tokens = 声明输出 + 推理预留', () => {
-    // flash reasoningReserveTokens = 8192
-    const policy = buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', maxTokens: 8000 })
+    const policy = buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'enabled', maxTokens: 8000 })
     expect(policy.maxTokens).toBe(8000 + 8192)
   })
 
   it('预算分离后不超过模型硬上限', () => {
-    const policy = buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', maxTokens: 131072 })
+    const policy = buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'enabled', maxTokens: 131072 })
     expect(policy.maxTokens).toBe(131072)
   })
 
   it('关闭思考 / 未传预算时不改 max_tokens', () => {
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'disabled', maxTokens: 8000 }).maxTokens
+      buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'disabled', maxTokens: 8000 }).maxTokens
     ).toBeUndefined()
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled' }).maxTokens
+      buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'enabled' }).maxTokens
     ).toBeUndefined()
   })
 
   /* ---------- 2026-12-15 LP-1 / LP-2 / LP-5（live LLM 协议实测） ---------- */
 
-  it('LP-1：agnes-2.5-flash 已声明支持思考，低预算同样预留推理预算', () => {
-    // 实测会返回 reasoning_content；默认模式 32 token 预算下必须叠加 reserve
-    expect(buildThinkingPolicy({ modelId: 'agnes-2.5-flash', maxTokens: 32 }))
+  it('LP-1：canDisableThinking=false 的思考模型，低预算同样预留推理预算', () => {
+    expect(buildThinkingPolicy({ modelId: 'fixed-think', maxTokens: 32 }))
       .toEqual({ maxTokens: 32 + 8192 })
-    expect(buildThinkingPolicy({ modelId: 'agnes-2.5-flash', thinkingMode: 'enabled', maxTokens: 32 }))
+    expect(buildThinkingPolicy({ modelId: 'fixed-think', thinkingMode: 'enabled', maxTokens: 32 }))
       .toEqual({ thinking: { type: 'enabled' }, maxTokens: 32 + 8192 })
   })
 
   it('LP-2：default 模式的思考模型也预留推理预算（不显式发 thinking）', () => {
-    const deepseekDefault = buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'default', maxTokens: 8000 })
-    expect(deepseekDefault).toEqual({ maxTokens: 8000 + 8192 })
-    expect(deepseekDefault.thinking).toBeUndefined()
+    const thinkingDefault = buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'default', maxTokens: 8000 })
+    expect(thinkingDefault).toEqual({ maxTokens: 8000 + 8192 })
+    expect(thinkingDefault.thinking).toBeUndefined()
 
-    // muse 默认就思考：default 模式下 32 token 预算 → wire 8224
+    // 默认就思考：default 模式下 32 token 预算 → wire 8224
     const museDefault = buildThinkingPolicy({ modelId: 'muse-ember-1.1', thinkingMode: 'default', maxTokens: 32 })
     expect(museDefault).toEqual({ maxTokens: 32 + 8192 })
     expect(museDefault.thinking).toBeUndefined()
@@ -101,7 +160,7 @@ describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
 
   it('LP-2：default 模式的预留同样受模型输出硬上限约束', () => {
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'default', maxTokens: 131072 }).maxTokens
+      buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'default', maxTokens: 131072 }).maxTokens
     ).toBe(131072)
     expect(
       buildThinkingPolicy({ modelId: 'meta/muse-ember-1.1:free', thinkingMode: 'default', maxTokens: 131072 }).maxTokens
@@ -109,8 +168,7 @@ describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
   })
 
   it('LP-5：canDisableThinking:false 的模型显式 disabled 时不发无效的 thinking 字段，但仍预留推理预算', () => {
-    // 实测 newapi 的 agnes-2.5 / muse 收到 thinking:{type:disabled} 仍会推理（reasoning 吃满预算、正文为空）
-    for (const modelId of ['agnes-2.5-flash', 'muse-ember-1.1', 'meta/muse-ember-1.1:free']) {
+    for (const modelId of ['fixed-think', 'muse-ember-1.1', 'meta/muse-ember-1.1:free']) {
       const policy = buildThinkingPolicy({ modelId, thinkingMode: 'disabled', reasoningEffort: 'high', maxTokens: 32 })
       expect(policy.thinking).toBeUndefined()
       expect(policy.reasoningEffort).toBeUndefined()
@@ -119,9 +177,8 @@ describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
   })
 
   it('LP-5：能真正关闭思考的模型（未声明 canDisableThinking 或为 true）行为不变', () => {
-    // deepseek 未声明该字段 → 默认 true：disabled 发 thinking:{disabled}、不预留、不发 effort
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'disabled', reasoningEffort: 'high', maxTokens: 8000 })
+      buildThinkingPolicy({ modelId: 'flex-think', thinkingMode: 'disabled', reasoningEffort: 'high', maxTokens: 8000 })
     ).toEqual({ thinking: { type: 'disabled' } })
   })
 

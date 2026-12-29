@@ -7,6 +7,7 @@ import type {
   ProfileConceptConsolidateJobPayload,
   ProfileStateReviewRefreshJobPayload,
   RetentionProbeScheduleJobPayload,
+  StoryChapterJobPayload,
 } from '../services/jobs/followup-tasks';
 import { retentionProbeService } from '../services/learner/retention-probe.service';
 import { learnerSnapshotRefreshService } from '../services/learner/LearnerSnapshotRefreshService';
@@ -55,5 +56,18 @@ export function installFollowupJobActions(): void {
   registerFollowupJobAction('profileConceptConsolidate', async (payload) => {
     const p = payload as ProfileConceptConsolidateJobPayload;
     await conceptConsolidatorService.consolidate(p.userId, { mode: 'observe' });
+  });
+  // 多故事续章：实现仍属 virtual-lab 域，用动态 import 保持 ENABLE_VIRTUAL_LAB=false 时
+  // 启动阶段不提前加载 VL 服务（handler 端已有开关检查，这里只做动作转发）。
+  registerFollowupJobAction('storyChapter', async (payload) => {
+    const p = payload as StoryChapterJobPayload;
+    const { onTeachingSessionCompleted } = await import(
+      '../modules/virtual-lab/services/story-chapter.service'
+    );
+    await onTeachingSessionCompleted({
+      userId: p.userId,
+      learningPathId: p.learningPathId,
+      wrapupReliable: p.wrapupReliable,
+    });
   });
 }

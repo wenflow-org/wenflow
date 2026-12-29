@@ -156,4 +156,46 @@ describe('数据库 Secret 迁移', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('--mode=mcp 未显式指定路径时默认读取 MCP_CONFIG_PATH 指向的配置', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wf-mcp-env-'))
+    const envConfigPath = join(dir, 'env-mcp.json')
+    writeFileSync(envConfigPath, JSON.stringify({ providers: [{ id: 'env', apiKey: 'env-plain-key' }] }), 'utf8')
+    const previous = process.env.MCP_CONFIG_PATH
+    process.env.MCP_CONFIG_PATH = `  ${envConfigPath}  `
+    try {
+      const stats = migrateMcpSecrets(true)
+      expect(stats).toEqual({ scanned: 1, pending: 1, migrated: 1, failed: 0 })
+      const saved = JSON.parse(readFileSync(envConfigPath, 'utf8'))
+      expect(saved.providers[0].apiKey).toMatch(/^wfsec:v1:current:/)
+      expect(decryptSecret(saved.providers[0].apiKey, 'system.mcp_config.apiKey')).toBe('env-plain-key')
+    } finally {
+      if (previous === undefined) delete process.env.MCP_CONFIG_PATH
+      else process.env.MCP_CONFIG_PATH = previous
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('显式 configPath 优先于 MCP_CONFIG_PATH', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wf-mcp-explicit-'))
+    const envConfigPath = join(dir, 'env-mcp.json')
+    const explicitConfigPath = join(dir, 'explicit-mcp.json')
+    writeFileSync(envConfigPath, JSON.stringify({ providers: [{ id: 'env', apiKey: 'env-plain-key' }] }), 'utf8')
+    writeFileSync(explicitConfigPath, JSON.stringify({ providers: [{ id: 'explicit', apiKey: 'explicit-plain-key' }] }), 'utf8')
+    const previous = process.env.MCP_CONFIG_PATH
+    process.env.MCP_CONFIG_PATH = envConfigPath
+    try {
+      const stats = migrateMcpSecrets(true, explicitConfigPath)
+      expect(stats).toEqual({ scanned: 1, pending: 1, migrated: 1, failed: 0 })
+      const savedExplicit = JSON.parse(readFileSync(explicitConfigPath, 'utf8'))
+      expect(savedExplicit.providers[0].apiKey).toMatch(/^wfsec:v1:current:/)
+      // 显式路径优先：环境变量指向的文件不应被改写
+      const savedEnv = JSON.parse(readFileSync(envConfigPath, 'utf8'))
+      expect(savedEnv.providers[0].apiKey).toBe('env-plain-key')
+    } finally {
+      if (previous === undefined) delete process.env.MCP_CONFIG_PATH
+      else process.env.MCP_CONFIG_PATH = previous
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

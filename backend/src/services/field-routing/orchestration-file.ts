@@ -31,8 +31,8 @@ import { cachedFileParse } from '../../core/yaml-file-cache';
 export { PROMPT_ROLES, RENDER_VALUES } from '../../core/yaml-vocabulary';
 export type { PromptRole, RenderValue } from '../../core/yaml-vocabulary';
 
-/** 编排文件目录：统一走 prompt-paths（支持 ORCHESTRATION_DIR 与 PROMPTS_DIR） */
-import { ORCHESTRATION_DIR } from '../prompt-lab/prompt-paths';
+/** 编排文件目录：统一走 core/prompt-paths（支持 ORCHESTRATION_DIR 与 PROMPTS_DIR） */
+import { ORCHESTRATION_DIR } from '../../core/prompt-paths';
 export { ORCHESTRATION_DIR };
 
 export interface OrchestrationContract {

@@ -5,7 +5,7 @@ import { CallerInfo, ResolvedRoute } from './types';
 import { getAgentRequestTimeoutInfo } from '../../services/agents/agent-request-timeout.service';
 import { decryptSecret, SecretCryptoError } from '../../utils/secret-crypto';
 import { endpointsMatch } from '../../utils/endpoint-identity';
-import { selectModelForAlias } from './model-alias';
+import { resolveConfiguredModel, selectModelForAlias } from './model-alias';
 import { reloadLlmProvidersIfChanged, resolveModelRef, supportsVision, getModelGenerationDefaults } from '../../config/models.config';
 import { resolveProviderApiKey } from '../../services/security/provider-secrets.service';
 import { getSkillReliabilityProfile } from '../../config/skill-reliability-profiles';
@@ -297,11 +297,9 @@ export class APIRouter {
          （最终落到平台那一个默认模型）；要不要长思考由 thinkingMode / reasoningEffort 决定。
          此前这里还有一条「tier=reasoning 且未配模型 → 走平台推理默认」的继承分支，已随
          「默认推理模型」这个概念一并撤除。 */
-      const model = userModelWins
-        ? inheritedRoute.model
-        : config.model
-          ? this.resolveModel(config.model, overrides)
-          : inheritedRoute.model;
+      const resolution = resolveConfiguredModel(userModelWins ? null : config.model, inheritedRoute.model, overrides);
+      const model = resolution.model;
+      if (resolution.unresolvedAlias) logger.warn('[api-gateway] Skill 模型别名无法解析，已回落当前默认路由', { skillId, configuredModel: resolution.unresolvedAlias, fallbackModel: model });
       // 生成参数优先级（2026-10-24）：Skill 显式配置 > 最终模型的模型默认 > 平台默认。
       // 平台默认这里直接读平台行，不再用 inheritedRoute——后者可能带着「平台默认模型」的
       // 模型级默认，技能换过模型时会张冠李戴。

@@ -66,13 +66,11 @@ afterAll(() => {
 
 describe('llm-providers.json 加载器', () => {
   it('种子文件加载：平台模型逐个入表 + 平台继承通道 + 停用示例条目可见', () => {
-    /* 不钉死模型个数：种子文件会随实际接入增减（2026-10-18 补 agnes-2.5-flash），
+    /* 公开默认目录使用官方通用模型（deepseek-chat / deepseek-reasoner），
        这里守的是「启用通道的模型 1:1 进运行时表、停用示例不进」 */
     const seedPlatform = getProviderCatalog().find((p) => p.id === 'platform');
     expect(MODEL_MAP.size).toBe(seedPlatform?.models.length);
-    /* 下界只守「非空」：2026-11-05 核对时平台通道只有 deepseek-v4.1-flash 与
-       agnes-2.5-flash 两条（v4-flash / v4-pro 已下线、agnes-3.0-flash 只留在示例里），
-       原先的 >=3 是下线前的读数，留着会变成一条与真实数据脱节的假闸门。 */
+    /* 下界只守「非空」：官方默认目录至少提供 chat 与 reasoning 两条模型。 */
     expect(MODEL_MAP.size).toBeGreaterThanOrEqual(2);
     expect(getLlmRegistryStatus().source).toBe('file');
     const platform = getProviderCatalog().find((p) => p.id === 'platform');
@@ -82,14 +80,17 @@ describe('llm-providers.json 加载器', () => {
     const example = getProviderCatalog().find((p) => p.id === 'custom-provider-example');
     expect(example?.enabled).toBe(false);
     expect(example?.endpointSource).toBe('own');
-    expect(MODEL_MAP.has('deepseek-chat')).toBe(false);
+    expect(MODEL_MAP.has('deepseek-chat')).toBe(true);
+    // 停用示例 provider 的模型即使与官方同名（或为 gpt-4o）也不进运行时注册表
+    expect(MODEL_MAP.has('gpt-4o')).toBe(false);
   });
 
   it('resolveModelRef：裸 id / 限定式 / 未知识别（含带斜杠的字面量不误伤）', () => {
-    expect(resolveModelRef('deepseek-v4.1-flash')?.definition.id).toBe('deepseek-v4.1-flash');
-    expect(resolveModelRef('platform/deepseek-v4.1-flash')?.providerId).toBe('platform');
+    expect(resolveModelRef('deepseek-chat')?.definition.id).toBe('deepseek-chat');
+    expect(resolveModelRef('platform/deepseek-chat')?.providerId).toBe('platform');
+    expect(resolveModelRef('platform/deepseek-reasoner')?.definition.tier).toBe('reasoning');
     // 未注册 provider → 不按限定式解析，也无同名裸 id → null（调用方按字面量透传）
-    expect(resolveModelRef('custom-provider-example/deepseek-chat')).toBeNull();
+    expect(resolveModelRef('custom-provider-example/gpt-4o')).toBeNull();
     expect(resolveModelRef('totally-unknown')).toBeNull();
   });
 

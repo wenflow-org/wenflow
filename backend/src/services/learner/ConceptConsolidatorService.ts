@@ -94,7 +94,7 @@ import {
   findSameFormGroups,
   validateConsolidation,
 } from './concept-consolidator.rules';
-import { isJobAbortedOrError, throwIfJobAborted } from './job-abort';
+import { isJobAbortedOrError, throwIfJobAborted } from '../../core/job-abort';
 
 export * from './concept-consolidator.types';
 export * from './concept-consolidator.rules';

@@ -4,6 +4,7 @@ const userOverrideFindFirst = jest.fn()
 const userProviderFindUnique = jest.fn()
 const skillConfigFindFirst = jest.fn()
 const platformConfigFindFirst = jest.fn()
+const mockLoggerWarn = jest.fn()
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
@@ -22,7 +23,7 @@ jest.mock('../../../config/system-database', () => ({
 }))
 
 jest.mock('../../../utils/logger', () => ({
-  logger: { error: jest.fn() }
+  logger: { error: jest.fn(), warn: mockLoggerWarn }
 }))
 
 import { APIRouter } from '../router'
@@ -51,23 +52,22 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
 
   it('平台 defaultModel 为别名 chat → 展开为第一位部署', async () => {
     const route = await new APIRouter().resolve({})
-    expect(route.model).toBe('deepseek-v4.1-flash')
+    expect(route.model).toBe('deepseek-chat')
   })
 
   it('DB 覆盖（chatModels）优先于代码注册表', async () => {
     platformConfigFindFirst.mockResolvedValue({
       ...BASE_PLATFORM,
-      chatModels: JSON.stringify(['agnes-2.5-flash'])
+      chatModels: JSON.stringify(['deepseek-reasoner'])
     })
     const route = await new APIRouter().resolve({})
-    expect(route.model).toBe('agnes-2.5-flash')
+    expect(route.model).toBe('deepseek-reasoner')
   })
 
-  it('skill 级 model 为别名 light → 展开为 agnes', async () => {
-    // 夹具改用注册表内 enabled 的模型：agnes-3.0-flash 只在停用的示例 provider 里。
+  it('skill 级 model 为别名 light → 按 light 成员展开', async () => {
     platformConfigFindFirst.mockResolvedValue({
       ...BASE_PLATFORM,
-      lightModels: JSON.stringify(['agnes-2.5-flash'])
+      lightModels: JSON.stringify(['deepseek-reasoner'])
     })
     skillConfigFindFirst.mockResolvedValue({
       endpoint: null,
@@ -81,10 +81,32 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
       requestTimeoutMs: 45000
     })
     const route = await new APIRouter().resolve({ skillId: 'some-skill' })
-    expect(route.model).toBe('agnes-2.5-flash')
+    expect(route.model).toBe('deepseek-reasoner')
   })
 
-  it('tier=reasoning + model 为别名 reasoning → 按能力选支持思考的 v4.1-flash', async () => {
+  it('skill 指定的别名在当前目录解析不到时回落到平台默认模型', async () => {
+    platformConfigFindFirst.mockResolvedValue({
+      ...BASE_PLATFORM,
+      defaultModel: 'deepseek-chat',
+      lightModels: JSON.stringify(['not-registered'])
+    })
+    skillConfigFindFirst.mockResolvedValue({
+      endpoint: null,
+      apiKey: null,
+      model: 'light',
+      tier: 'chat',
+      thinkingMode: null,
+      reasoningEffort: null,
+      temperature: 0.2,
+      maxTokens: 5000,
+      requestTimeoutMs: 45000
+    })
+    const route = await new APIRouter().resolve({ skillId: 'legacy-light-skill' })
+    expect(route.model).toBe('deepseek-chat')
+    expect(mockLoggerWarn).toHaveBeenCalled()
+  })
+
+  it('tier=reasoning + model 为别名 reasoning → 按能力选支持思考的 deepseek-reasoner', async () => {
     skillConfigFindFirst.mockResolvedValue({
       endpoint: null,
       apiKey: null,
@@ -97,13 +119,13 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
       requestTimeoutMs: 45000
     })
     const route = await new APIRouter().resolve({ skillId: 'reasoning-skill' })
-    expect(route.model).toBe('deepseek-v4.1-flash')
+    expect(route.model).toBe('deepseek-reasoner')
   })
 
   it('具体模型 id 不受别名逻辑影响（向后兼容）', async () => {
-    platformConfigFindFirst.mockResolvedValue({ ...BASE_PLATFORM, defaultModel: 'deepseek-v4.1-flash' })
+    platformConfigFindFirst.mockResolvedValue({ ...BASE_PLATFORM, defaultModel: 'deepseek-chat' })
     const route = await new APIRouter().resolve({})
-    expect(route.model).toBe('deepseek-v4.1-flash')
+    expect(route.model).toBe('deepseek-chat')
   })
 
   /* 2026-10-24：推理档此前只在技能自己写了模型时生效；未写模型退回平台默认。
@@ -113,7 +135,7 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
   it('tier=reasoning 且未配模型 → 沿用平台默认（档位不再换模型）', async () => {
     platformConfigFindFirst.mockResolvedValue({
       ...BASE_PLATFORM,
-      defaultModel: 'deepseek-v4.1-flash',
+      defaultModel: 'deepseek-chat',
       // 库里可能还留着历史值，但后端已不再读它（这一行就是来钉住「读了也不算数」）
       defaultReasoningModel: 'agnes-3.0-flash'
     })
@@ -127,15 +149,15 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
       requestTimeoutMs: null
     })
     const route = await new APIRouter().resolve({ skillId: 'reasoning-skill' })
-    expect(route.model).toBe('deepseek-v4.1-flash')
+    expect(route.model).toBe('deepseek-chat')
     expect(route.modelExplicit).toBe(false)
   })
 
   it('tier=chat 且未配模型 → 仍走平台对话默认', async () => {
     platformConfigFindFirst.mockResolvedValue({
       ...BASE_PLATFORM,
-      defaultModel: 'agnes-3.0-flash',
-      defaultReasoningModel: 'deepseek-v4.1-flash'
+      defaultModel: 'deepseek-reasoner',
+      defaultReasoningModel: 'deepseek-chat'
     })
     skillConfigFindFirst.mockResolvedValue({
       endpoint: null,
@@ -147,13 +169,13 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
       requestTimeoutMs: null
     })
     const route = await new APIRouter().resolve({ skillId: 'chat-skill' })
-    expect(route.model).toBe('agnes-3.0-flash')
+    expect(route.model).toBe('deepseek-reasoner')
   })
 
   it('平台没配推理默认 → 推理档沿用基础路由，不凭空改模型', async () => {
     platformConfigFindFirst.mockResolvedValue({
       ...BASE_PLATFORM,
-      defaultModel: 'agnes-3.0-flash',
+      defaultModel: 'deepseek-chat',
       defaultReasoningModel: null
     })
     skillConfigFindFirst.mockResolvedValue({
@@ -166,6 +188,6 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
       requestTimeoutMs: null
     })
     const route = await new APIRouter().resolve({ skillId: 'reasoning-skill' })
-    expect(route.model).toBe('agnes-3.0-flash')
+    expect(route.model).toBe('deepseek-chat')
   })
 })

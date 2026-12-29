@@ -63,11 +63,11 @@
 
 | 变量 | 读取点 |
 | --- | --- |
-| `CORE_FILES_DIR` | backend/src/services/prompt-lab/core-file-loader.ts<br>backend/src/services/prompt-lab/prompt-paths.ts |
+| `CORE_FILES_DIR` | backend/src/services/prompt-lab/core-file-loader.ts<br>backend/src/core/prompt-paths.ts |
 | `INSTANCE_ID` | backend/src/events/outbox.worker.ts<br>backend/src/services/learning/path-generation-status.ts |
 | `MCP_CONFIG_PATH` | backend/src/core/mcp/McpGateway.ts（未设置时默认 `backend/config/mcp.json`；容器内指向 `/app/data/config/mcp.json`） |
 | `ORCHESTRATION_DIR` | backend/src/services/field-routing/orchestration-file.ts |
-| `PROMPTS_DIR` | backend/src/composers/prompt-files/loader.ts<br>backend/src/services/prompt-lab/prompt-paths.ts |
+| `PROMPTS_DIR` | backend/src/composers/prompt-files/loader.ts<br>backend/src/core/prompt-paths.ts |
 | `SAFE_HTTP_DNS_CACHE` | backend/src/utils/safe-http.ts |
 | `SKILLS_FILE` | backend/src/services/skill-registry/skills-file.ts |
 | `SKILLS_FILE_DISABLED` | backend/src/bootstrap/gateway.ts<br>backend/src/routes/admin/skills.catalog.routes.ts<br>backend/src/core/agent-manifest.ts |
@@ -169,7 +169,7 @@
 | `JUDGE_PROVIDERS` | backend/src/services/decision/judge.service.ts |
 | `JSON_FIELD_STREAM_DISABLED` | backend/src/composers/json-field-streamer.ts |
 | `LLM_GENERATE_MAX_PER_HOUR` | backend/src/routes/learning.helpers.ts |
-| `LLM_PROVIDERS_CONFIG` | backend/src/config/models.config.ts |
+| `LLM_PROVIDERS_CONFIG` | backend/src/config/models.config.ts（未设置时默认 `backend/config/llm-providers.json`；容器内指向 `/app/data/config/llm-providers.json`） |
 | `LLM_STREAM_IDLE_TIMEOUT_MS` | backend/src/gateway/api-gateway/stream-watchdog.ts |
 | `LLM_STREAM_TOTAL_TIMEOUT_MS` | backend/src/gateway/api-gateway/stream-watchdog.ts |
 | `LOG_LEVEL` | backend/src/utils/logger.ts |

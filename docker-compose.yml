@@ -23,7 +23,13 @@ services:
       - SKILLS_FILE=/app/data/prompts/skills.yaml
       - ORCHESTRATION_DIR=/app/data/prompts/orchestration
     user: "0:0"
-    entrypoint: ["sh", "-ec", "umask 077; mkdir -p /app/data/prompts; cp -Rn /app/prompts/. /app/data/prompts/; npm run prisma:migrate:deploy:all; chown -R 10001:10001 /app/data"]
+    # 零 Key 配置可写（task-36）：首次启动仅在数据卷内目标文件不存在时，把镜像内 /app/config
+    # 的默认 llm-providers.json / mcp.json 种子化到 /app/data/config；已有文件绝不覆盖。
+    # 现有部署在 backend/.env 自定义的 LLM_PROVIDERS_CONFIG / MCP_CONFIG_PATH，或卷内已有配置，
+    # 都不受影响。只种子化这两份可写配置，不复制 mcp-schema.json 等只读资源。
+    # 顺序保持：umask 077 → prompts 种子化 → 可写配置种子化 → 数据库迁移 → chown 数据卷。
+    # 注意：两个文件逐个显式处理，不用 shell 变量（Compose 会把 $f 当插值变量替换为空）。
+    entrypoint: ["sh", "-ec", "umask 077; mkdir -p /app/data/prompts; cp -Rn /app/prompts/. /app/data/prompts/; mkdir -p /app/data/config; [ -f /app/data/config/llm-providers.json ] || cp /app/config/llm-providers.json /app/data/config/llm-providers.json; [ -f /app/data/config/mcp.json ] || cp /app/config/mcp.json /app/data/config/mcp.json; npm run prisma:migrate:deploy:all; chown -R 10001:10001 /app/data"]
     restart: "no"
 
   backend:

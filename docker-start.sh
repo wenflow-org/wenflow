@@ -223,7 +223,9 @@ AI_KEY_FINAL=$(get_env "AI_API_KEY")
 if is_placeholder "$AI_KEY_FINAL"; then
     echo -e "${YELLOW}> AI_API_KEY: 未配置（将无 Key 启动，请在 /admin 管理后台配置模型）${NC}"
     # 清理未配置时的示例默认值，让后台界面直接进入引导配置态
-    [ "$(get_env "AI_MODEL")" = "deepseek-v4.1-flash" ] && set_env "AI_MODEL" ""
+    case "$(get_env "AI_MODEL")" in
+        deepseek-v4.1-flash|deepseek-chat) set_env "AI_MODEL" "" ;;
+    esac
     [ "$(get_env "AI_API_URL")" = "https://api.deepseek.com" ] && set_env "AI_API_URL" ""
 else
     echo -e "${GREEN}> AI_API_KEY: 已配置${NC}"

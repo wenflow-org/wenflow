@@ -58,6 +58,21 @@ function jobSummary(result: TransferEvidenceWriteResult): NonNullable<TransferEv
   return { written: result.written, active: result.active, needsReview: result.needsReview, capped: result.capped, exposed: result.exposed, reasons: result.reasons };
 }
 
+/**
+ * 惰性桥接到 jobs 域的 transfer-evidence 重试入队（仍用动态 import，避免 ai-teaching <-> jobs 新增静态环；
+ * 入队失败 fail-open）。两个失败分支共用本 helper，保持 ai-teaching -> jobs 仅一条 import 边。
+ */
+function scheduleTransferEvidenceRetry(input: {
+  sessionId: string;
+  userId: string;
+  pathId: string | null;
+  nextRunAt: Date;
+}): void {
+  void import('../../jobs/followup-tasks')
+    .then(({ enqueueTransferEvidenceRetryJob }) => enqueueTransferEvidenceRetryJob(input))
+    .catch(() => undefined);
+}
+
 async function persistTransferEvidenceJob(job: TransferEvidenceJobPayload): Promise<boolean> {
   const db = jobProjectionDb();
   if (!db || typeof db.upsert !== 'function') return false;
@@ -358,16 +373,12 @@ export async function emitTransferEvidenceForSession(args: {
       };
       const saved = await persistTransferEvidenceJob(updated);
       if (saved && willRetry && updated.nextRunAt) {
-        void import('../../jobs/followup-tasks')
-          .then(({ enqueueTransferEvidenceRetryJob }) =>
-            enqueueTransferEvidenceRetryJob({
-              sessionId: session.id,
-              userId: session.userId,
-              pathId: session.learningPathId ?? null,
-              nextRunAt: new Date(updated.nextRunAt!),
-            })
-          )
-          .catch(() => undefined);
+        scheduleTransferEvidenceRetry({
+          sessionId: session.id,
+          userId: session.userId,
+          pathId: session.learningPathId ?? null,
+          nextRunAt: new Date(updated.nextRunAt!),
+        });
       }
       return { ...result, evidenceUnavailable: true, ...(saved ? { jobId, jobStatus: updated.status, retryScheduled: willRetry } : {}) };
     }
@@ -390,16 +401,12 @@ export async function emitTransferEvidenceForSession(args: {
     };
     const saved = await persistTransferEvidenceJob(updated);
     if (saved && willRetry && updated.nextRunAt) {
-      void import('../../jobs/followup-tasks')
-        .then(({ enqueueTransferEvidenceRetryJob }) =>
-          enqueueTransferEvidenceRetryJob({
-            sessionId: session.id,
-            userId: session.userId,
-            pathId: session.learningPathId ?? null,
-            nextRunAt: new Date(updated.nextRunAt!),
-          })
-        )
-        .catch(() => undefined);
+      scheduleTransferEvidenceRetry({
+        sessionId: session.id,
+        userId: session.userId,
+        pathId: session.learningPathId ?? null,
+        nextRunAt: new Date(updated.nextRunAt!),
+      });
     }
     return { ...empty, reasons: ['emit-failed:' + code], evidenceUnavailable: true, ...(saved ? { jobId, jobStatus: updated.status, retryScheduled: willRetry } : {}) };
   }

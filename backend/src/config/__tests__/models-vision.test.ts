@@ -6,12 +6,47 @@
  *  2. 未声明/未知模型一律 false（保守拒绝，不猜）；
  *  3. parseLlmProvidersConfig 对 vision 的解析是显式布尔（true/false 解析、其他值忽略）。
  */
-import { MODEL_MAP, parseLlmProvidersConfig, supportsVision } from '../models.config';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { MODEL_MAP, parseLlmProvidersConfig, reloadLlmProvidersIfChanged, supportsVision } from '../models.config';
+
+/** 在临时注册表（含 vision 声明）下执行断言，结束后恢复真实目录。 */
+function withVisionRegistry<T>(run: () => T): T {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'models-vision-'));
+  const tmpConfig = path.join(tmpDir, 'llm-providers.json');
+  fs.writeFileSync(tmpConfig, JSON.stringify({
+    providers: {
+      platform: {
+        name: '平台',
+        models: {
+          'vision-yes': { tier: 'chat', vision: true },
+          'vision-no': { tier: 'chat', vision: false },
+          'vision-none': { tier: 'chat' },
+        },
+      },
+    },
+  }));
+  const previous = process.env.LLM_PROVIDERS_CONFIG;
+  process.env.LLM_PROVIDERS_CONFIG = tmpConfig;
+  try {
+    reloadLlmProvidersIfChanged(true);
+    return run();
+  } finally {
+    if (previous === undefined) delete process.env.LLM_PROVIDERS_CONFIG;
+    else process.env.LLM_PROVIDERS_CONFIG = previous;
+    reloadLlmProvidersIfChanged(true);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
 
 describe('supportsVision（注册表声明是唯一事实源）', () => {
-  it('实测可用视觉的平台模型已声明', () => {
-    expect(supportsVision('deepseek-v4.1-flash')).toBe(true);
-    expect(supportsVision('agnes-3.0-flash')).toBe(true);
+  it('注册表声明 vision: true 的模型才可用视觉', () => {
+    withVisionRegistry(() => {
+      expect(supportsVision('vision-yes')).toBe(true);
+      expect(supportsVision('vision-no')).toBe(false);
+      expect(supportsVision('vision-none')).toBe(false);
+    });
   });
 
   it('未声明 / 未知 / 空值一律 false（保守拒绝，不猜能力）', () => {
@@ -23,7 +58,9 @@ describe('supportsVision（注册表声明是唯一事实源）', () => {
   });
 
   it('模型 id 两侧空白容错（与其它 registry 查询同口径）', () => {
-    expect(supportsVision(' deepseek-v4.1-flash ')).toBe(true);
+    withVisionRegistry(() => {
+      expect(supportsVision(' vision-yes ')).toBe(true);
+    });
   });
 });
 
@@ -52,7 +89,9 @@ describe('parseLlmProvidersConfig × vision', () => {
 
   it('真实配置里 MODEL_MAP 与 supportsVision 同源（读的是同一份注册表）', () => {
     const declared = Array.from(MODEL_MAP.values()).filter((model) => model.vision === true).map((model) => model.id);
-    expect(declared).toEqual(expect.arrayContaining(['deepseek-v4.1-flash', 'agnes-3.0-flash']));
     for (const id of declared) expect(supportsVision(id)).toBe(true);
+    // 公开默认目录的官方 chat 模型不虚报视觉能力（未声明 = false）
+    expect(declared).not.toContain('deepseek-chat');
+    expect(supportsVision('deepseek-chat')).toBe(false);
   });
 });

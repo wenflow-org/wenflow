@@ -286,11 +286,11 @@ describe('GET /token-cost/summary', () => {
   it('趋势带逐日成本：按当天 model 行计价的 usd 随 trend 下发', async () => {
     mockWindow();
     mockAggregateTokenGroups.mockResolvedValue([
-      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 1000 }),
+      group('teaching-turn', 'u1', 'deepseek-chat', { tokens: 1000 }),
     ]);
     const today = dayKeyOf(new Date());
     mockDailyGroups.mockResolvedValue([
-      { day: today, model: 'deepseek-v4.1-flash', calls: 1, promptTokens: 800, completionTokens: 200 },
+      { day: today, model: 'deepseek-chat', calls: 1, promptTokens: 800, completionTokens: 200 },
     ]);
 
     const handler = getRouteHandler('/summary', 'get');
@@ -301,7 +301,7 @@ describe('GET /token-cost/summary', () => {
     const trend = body.data.trend as TrendPoint[];
     const todayRow = trend.find((t: TrendPoint) => t.date === today);
     expect(todayRow).toBeTruthy();
-    // deepseek-v4-flash 在仓库单价表里有配置 → 当天金额是数字而非 null
+    // deepseek-chat 在仓库单价表里有配置 → 当天金额是数字而非 null
     expect(typeof todayRow.usd).toBe('number');
     expect(todayRow.pricingKnown).toBe(true);
   });
@@ -311,8 +311,8 @@ describe('GET /token-cost/summary', () => {
   it('调用构成同型 214/42/87/85：nonTokenCalls=127、nonTokenFailed=42、无 Token 成功=85', async () => {
     mockWindow({ calls: 214, failed: 42, tokens: 1500 });
     mockAggregateTokenGroups.mockResolvedValue([
-      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 1000, calls: 50 }),
-      group('goal-conversation', 'u2', 'deepseek-v4.1-flash', { tokens: 500, calls: 37 }),
+      group('teaching-turn', 'u1', 'deepseek-chat', { tokens: 1000, calls: 50 }),
+      group('goal-conversation', 'u2', 'deepseek-chat', { tokens: 500, calls: 37 }),
     ]);
 
     const handler = getRouteHandler('/summary', 'get');
@@ -337,7 +337,7 @@ describe('GET /token-cost/summary', () => {
   it('真实形态 3100/319：已定价 1500 + 未定价 167 + 无 Token 1433，失败 319 均无 Token', async () => {
     mockWindow({ calls: 3100, failed: 319, tokens: 1_100_000 });
     mockAggregateTokenGroups.mockResolvedValue([
-      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 1_000_000, calls: 1500 }),
+      group('teaching-turn', 'u1', 'deepseek-chat', { tokens: 1_000_000, calls: 1500 }),
       group('goal-conversation', 'u2', 'model-without-price-r12', { tokens: 100_000, calls: 167 }),
     ]);
 
@@ -358,7 +358,7 @@ describe('GET /token-cost/summary', () => {
   it('零差额（1d/virtual 形态 9/0/9/0）：nonTokenCalls=0，不虚报缺口', async () => {
     mockWindow({ calls: 9, failed: 0, tokens: 900 });
     mockAggregateTokenGroups.mockResolvedValue([
-      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 900, calls: 9 }),
+      group('teaching-turn', 'u1', 'deepseek-chat', { tokens: 900, calls: 9 }),
     ]);
 
     const handler = getRouteHandler('/summary', 'get');
@@ -374,7 +374,7 @@ describe('GET /token-cost/summary', () => {
   it('失败中既有带 Token 也有无 Token：nonTokenFailed = failed − tokenFailed，不把带 Token 失败算进无 Token', async () => {
     mockWindow({ calls: 10, failed: 3, tokens: 500 });
     mockAggregateTokenGroups.mockResolvedValue([
-      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 400, calls: 4, failed: 1 }),
+      group('teaching-turn', 'u1', 'deepseek-chat', { tokens: 400, calls: 4, failed: 1 }),
       group('goal-conversation', 'u2', 'model-without-price-r12', { tokens: 100, calls: 1, failed: 0 }),
     ]);
 
@@ -567,10 +567,10 @@ describe('GET /token-cost · 成本字段与 pricingStatus', () => {
   it('by-model 条目：带 cachedPromptTokens / 三段金额 / 当前生效单价', async () => {
     mockWindow();
     mockAggregateTokenGroups.mockResolvedValue([
-      // 定价模型（deepseek-v4.1-flash：输入 0.3 / 缓存 0.006 / 输出 1.2 USD per 1M）
-      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 1000, promptTokens: 800, completionTokens: 200 }),
+      // 定价模型（deepseek-chat：输入 0.3 / 缓存 0.006 / 输出 1.2 USD per 1M）
+      group('teaching-turn', 'u1', 'deepseek-chat', { tokens: 1000, promptTokens: 800, completionTokens: 200 }),
     ]);
-    mockAggregateCached.mockResolvedValue([{ userId: 'u1', model: 'deepseek-v4.1-flash', cachedTokens: 400 }]);
+    mockAggregateCached.mockResolvedValue([{ userId: 'u1', model: 'deepseek-chat', cachedTokens: 400 }]);
 
     const handler = getRouteHandler('/by-model', 'get');
     const res = createResponse();

@@ -30,7 +30,7 @@ import { reviewCompletedConsumer, type ReviewApplySummary } from './ReviewComple
 import { resolveActorTypeForUser } from './evidence-provenance';
 import { refreshLearnerViewsAfterReview } from './review-result-cache-refresh';
 import type { DurableDomainEvent } from '../../events/contracts';
-import { isJobAbortedOrError, throwIfJobAborted } from './job-abort';
+import { isJobAbortedOrError, throwIfJobAborted } from '../../core/job-abort';
 
 export type RetentionProbeMode = 'observation' | 'intervention';
 export const DEFAULT_RETENTION_PROBE_MODE: RetentionProbeMode = 'observation';

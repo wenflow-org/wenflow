@@ -17,7 +17,7 @@ import {
   isJobAbortError,
   isJobSignalAborted,
   throwIfJobSignalAborted,
-} from './job-abort';
+} from '../../../core/job-abort';
 
 /** 取 bootstrap 组合根注入的领域依赖（未安装即抛错；workers 在 bootstrap 安装后才启动）。 */
 function requireJobDependency<T extends (...args: never[]) => unknown>(name: string): T {

@@ -67,7 +67,7 @@ interface SkillModelSeedEntry {
  * 「行为差异」定稿（2026-09-05 双模型×流式实测结论）
  *
  * thinkingMode 全 disabled：实测思考档是纯负担（TTFT 30-120s / 524 限流 / 输出更短）。
- * 模型一律留空：2026-09 的 flash/pro 分工与 09-15 的 agnes 切换都已失效，
+ * 除下方明确绑定 light 别名的后台抽取节点外，模型一律留空（继承平台默认）：
  * 要换模型应在「Skill 运行时」里显式选择（覆盖矩阵会标成「技能覆盖」）。
  *
  * - aux/handler-only skill 不在此表（未在此配置即沿用平台默认）
@@ -80,15 +80,14 @@ export const SKILL_MODEL_SEED: SkillModelSeedEntry[] = [
   /**
    * 资料预处理两节点（2026-12-07）：只做 JSON 抽取/语义摘要，不参与对话与教学判断。
    * 绑定逻辑别名 `light`（由模型层展开为具体部署，见 gateway/api-gateway/model-alias.ts），
-   * 不写死模型 id——换供应商/换模型只改 llm-providers.json 的别名成员即可。
+   * 不写死模型 id——换供应商/换模型只改 llm-providers.json 的别名成员即可；
+   * 别名在当前目录缺失时路由层会回落到平台默认模型。
    */
   { skillId: 'path-material-brief',              model: 'light', thinkingMode: 'disabled' },
   { skillId: 'path-material-collect',            model: 'light', thinkingMode: 'disabled' },
   /**
    * 课后知识增强（2026-12-07）：纯后台异步结构化抽取，不参与对话/教学判断。
-   * golden timeline（false-mastery-enrich）实测：light 别名当前成员 agnes-3.0-flash
-   * 通过全部契约断言，耗时 2.8s / 2121 tokens；平台默认 deepseek-v4.1-flash 为
-   * 17.2s / 2335 tokens。故绑 `light`，与资料预处理同口径。
+   * 绑定 `light` 别名以走部署方选择的轻量成员；目录未声明 light 时回落平台默认模型。
    */
   { skillId: 'profile-lesson-enrich',            model: 'light', thinkingMode: 'disabled' },
   { skillId: 'simulation-persona-designer', model: '', thinkingMode: 'disabled' },

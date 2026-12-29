@@ -59,7 +59,7 @@ COPY backend/scripts/deploy-telemetry-schema.js ./scripts/deploy-telemetry-schem
 
 RUN groupadd --system --gid 10001 wenflow \
   && useradd --system --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin wenflow \
-  && mkdir -p /app/data/logs /app/data/.runtime \
+  && mkdir -p /app/data/logs /app/data/.runtime /app/data/config \
   && chown -R wenflow:wenflow /app/data
 
 # #141：单实例锁目录可被 WENFLOW_RUNTIME_DIR 覆盖（src/utils/instance-lock.ts）。
@@ -67,6 +67,15 @@ RUN groupadd --system --gid 10001 wenflow \
 # 指到非 root 可写的数据卷子目录（/app/data 已挂 wenflow_data 卷并 chown）。
 # 本地开发不设该变量，行为完全不变（backend/.runtime）。
 ENV WENFLOW_RUNTIME_DIR=/app/data/.runtime
+
+# 零 Key 配置可写（task-36）：管理台写入的 llm-providers.json / mcp.json 默认落在数据卷
+# /app/data/config。镜像内 /app/config 由 root 拥有，uid 10001 运行时不可写，故把可写配置
+# 指向已挂载 wenflow_data 卷且 chown 给 wenflow 的 /app/data/config。
+# 这里只是镜像默认值：compose 的 env_file（backend/.env）或显式 environment 均可覆盖，
+# 已有部署在 .env 中自定义的 LLM_PROVIDERS_CONFIG / MCP_CONFIG_PATH 不受影响。
+# 因此 docker-compose.yml 的 environment 不硬编码这两个变量。
+ENV LLM_PROVIDERS_CONFIG=/app/data/config/llm-providers.json
+ENV MCP_CONFIG_PATH=/app/data/config/mcp.json
 
 COPY backend/docker-entrypoint.sh ./
 RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh

@@ -29,8 +29,8 @@ import {
   manifestFailurePolicyOf,
   valueTypeToCoreType,
 } from '../../core/yaml-vocabulary';
-// 路径解析统一走 prompt-paths：容器内 backend 摊平到 /app，不能写死四级相对路径
-import { MANIFESTS_DIR } from '../../services/prompt-lab/prompt-paths';
+// 路径解析统一走 core/prompt-paths：容器内 backend 摊平到 /app，不能写死仓库相对层级
+import { MANIFESTS_DIR } from '../../core/prompt-paths';
 
 interface RawManifest {
   skillId?: unknown;

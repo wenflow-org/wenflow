@@ -11,6 +11,14 @@
  */
 import { getModelAliasMembers, getModelDefinition, isModelAlias } from '../../config/models.config';
 
+/** 平台约定的逻辑别名名（即使注册表里没有声明，也应按「别名」处理，而不是当作字面模型 id）。 */
+export const PLATFORM_MODEL_ALIASES = ['chat', 'reasoning', 'light'] as const;
+
+/** 值是否为平台逻辑别名（大小写不敏感）；用于别名缺失时回落默认模型。 */
+export function isPlatformModelAlias(value: string): boolean {
+  return (PLATFORM_MODEL_ALIASES as readonly string[]).includes(String(value || '').trim().toLowerCase());
+}
+
 export interface AliasSelection {
   alias: string;
   /** 选中的具体模型 id */
@@ -26,6 +34,32 @@ export interface SelectModelForAliasOptions {
   overrides?: Record<string, string[] | null | undefined> | null;
   /** 本次请求是否必须支持思考 */
   requireThinking?: boolean;
+}
+
+export interface ResolveConfiguredModelResult {
+  model: string;
+  /** 配置值是无法解析的平台别名时为原值（调用方据此告警；model 已回落 inheritedModel）。 */
+  unresolvedAlias?: string;
+}
+
+/**
+ * 把 Skill 配置里的模型值落到最终模型：
+ * - 空值 → 继承当前默认路由；
+ * - 别名可解析 → 用展开后的成员；
+ * - 别名在当前目录缺失/成员全部失效 → 回落 inheritedModel，并标记 unresolvedAlias；
+ * - 非别名（含未注册的字面 id）→ 原样透传，由上游/护栏给出明确错误。
+ */
+export function resolveConfiguredModel(
+  configured: string | null | undefined,
+  inheritedModel: string,
+  overrides?: Record<string, string[] | null | undefined> | null
+): ResolveConfiguredModelResult {
+  const value = String(configured || '').trim();
+  if (!value) return { model: inheritedModel };
+  const selected = selectModelForAlias(value, { overrides });
+  if (selected) return { model: selected.model };
+  if (isPlatformModelAlias(value)) return { model: inheritedModel, unresolvedAlias: value };
+  return { model: value };
 }
 
 /**

@@ -5,7 +5,7 @@ import { logger } from '../../utils/logger';
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
 import { listLearnerAcceptedCandidateKcs } from './learner-emergent-candidate-adoption.service';
 import type { CandidateKcMappingInput } from './emergent-kc-promotion';
-import { throwIfJobAborted } from './job-abort';
+import { throwIfJobAborted } from '../../core/job-abort';
 
 /**
  * 内存快照缓存条数上限（#176-2）。

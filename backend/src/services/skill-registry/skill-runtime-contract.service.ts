@@ -13,7 +13,11 @@ import {
   type PlatformReliabilitySettings,
 } from '../agents/reliability-settings.service';
 import { UPSTREAM_FAILURE_CATEGORIES } from '../../gateway/api-gateway/upstream-failure';
-import { classifyFailureKind } from '../../core/failure-classification';
+import {
+  CALLER_ABORT_CODE_FRAGMENT,
+  UPSTREAM_FAILURE_CODES,
+  classifyFailureKind,
+} from '../../core/failure-classification';
 import { findNonVirtualUserIds } from '../../utils/test-account';
 import { recentDaysStart } from '../../utils/app-time-boundary';
 import skillModelConfigService from './skill-model-config.service';
@@ -35,8 +39,8 @@ export type SkillStatsRange = '24h' | '7d' | '30d' | 'all';
  *   避免把 category='protocol' 但耗尽预算（TRUNCATED_EMPTY_OUTPUT 反复重试）的真实失败静默化。
  * - prompt_call_logs 无 errorCategory 列 → 只能按 errorCode 判（transport 阶段 catch 里写的是网关
  *   终止码，无法再区分底层 category；该类行本身就是 transport 失败）。 */
-export const UPSTREAM_FAILURE_CODES = ['RETRY_BUDGET_EXHAUSTED', 'ATTEMPT_TIMEOUT', 'NETWORK_TRANSIENT', 'RATE_LIMITED'] as const;
-export const CALLER_ABORT_CODE_FRAGMENT = 'CALLER_ABORTED';
+/** 兼容重导出：错误码清单真源已下沉至 `core/failure-classification.ts`，保留旧导出名供既有消费方使用。 */
+export { UPSTREAM_FAILURE_CODES, CALLER_ABORT_CODE_FRAGMENT };
 
 /** prompt_call_logs 的「计入成功率」条件（Prisma where，镜像 agent_call_logs 的 SQL 口径）。
  *  写成「保留」而非「NOT(排除)」：errorCode 为空的失败无法判定类别，必须保留（SQL 三值逻辑下

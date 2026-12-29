@@ -1,5 +1,5 @@
 import type { Archetype } from '../services/prompt-schema';
-import type { RuntimeContract } from '../services/prompt-lab/runtime-contract';
+import type { RuntimeContract } from './runtime-contract';
 
 export type SkillPromptExecutionMode = 'llm' | 'code-only';
 

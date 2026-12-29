@@ -71,6 +71,23 @@ const PRESETS: readonly PresetEntry[] = [
     pricing: { inputPer1M: 0.03, outputPer1M: 0.15 },
   },
   {
+    // 公开默认目录的 DeepSeek 官方模型（保守上限；实际以官方文档/探针为准）
+    match: /^deepseek-chat$/i,
+    supportsThinking: false,
+    maxOutputTokens: 8192,
+    defaultMaxTokens: 8192,
+    pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
+  },
+  {
+    match: /^deepseek-reasoner$/i,
+    supportsThinking: true,
+    canDisableThinking: false,
+    maxOutputTokens: 65536,
+    defaultMaxTokens: 32768,
+    reasoningReserveTokens: 8192,
+    pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
+  },
+  {
     // GPT-4o 系列不吃 reasoning_effort，但能读图；输出上限按 OpenAI 文档的 16K
     match: /^gpt-4o(?:-mini)?(?:$|[-.])/i,
     supportsThinking: false,

@@ -272,7 +272,7 @@ describe('handlers', () => {
     );
   });
 
-  it('故事续章 handler 动态调用完课钩子', async () => {
+  it('故事续章 handler 经注入 action 调用完课钩子', async () => {
     await registerFollowupBackgroundJobHandlers();
     const handler = mockRegisterFollowup.mock.calls.find(
       (call) => call[0] === STORY_CHAPTER_JOB_TYPE
@@ -292,6 +292,32 @@ describe('handlers', () => {
       learningPathId: 'p1',
       wrapupReliable: true,
     });
+  });
+
+  it('故事续章 handler 失败只 warn（fail-open）', async () => {
+    mockStoryCompleted.mockRejectedValue(new Error('scenario designer timeout'));
+    await registerFollowupBackgroundJobHandlers();
+    const handler = mockRegisterFollowup.mock.calls.find(
+      (call) => call[0] === STORY_CHAPTER_JOB_TYPE
+    )?.[1] as (payload: StoryChapterJobPayload, ctx: typeof CONTEXT) => Promise<void>;
+    expect(handler).toBeTruthy();
+
+    await expect(
+      handler(
+        {
+          userId: 'u1',
+          learningPathId: 'p1',
+          wrapupReliable: true,
+          sessionId: 's1',
+          context: { userId: 'u1' },
+        },
+        CONTEXT
+      )
+    ).resolves.toBeUndefined();
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      '[background-jobs] 故事续章生成失败（fail-open）',
+      expect.objectContaining({ userId: 'u1', sessionId: 's1' })
+    );
   });
 
   it('P1-9：ENABLE_VIRTUAL_LAB=false 时不注册故事续章 handler（8 个其余 followup 照常）', async () => {

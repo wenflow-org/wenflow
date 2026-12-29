@@ -47,8 +47,8 @@ export function coreRuleToCompiledText(entry: CoreRuleEntry): string {
 /** 兼容 re-export：既有 import 路径（core-yaml-writer 等）保持不变，定义单一化到 yaml-vocabulary */
 export { CORE_FIELD_TYPES, FAILURE_POLICY_CORE } from './yaml-vocabulary';
 
-/** 核心文件目录解析：统一走 prompt-paths（支持 CORE_FILES_DIR 与 PROMPTS_DIR） */
-import { CORE_FILES_DIR } from './prompt-paths';
+/** 核心文件目录解析：统一走 core/prompt-paths（支持 CORE_FILES_DIR 与 PROMPTS_DIR） */
+import { CORE_FILES_DIR } from '../../core/prompt-paths';
 export { CORE_FILES_DIR };
 
 /** 核心文件大小上限（1MB）：超过视为异常，跳过并记录诊断，防止超大文件拖垮目录扫描 */
