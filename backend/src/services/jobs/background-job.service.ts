@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
+import { notifyBackgroundJobActivity } from './background-job-wake';
 
 /**
  * 重型后台任务队列（Phase 2.4）。
@@ -96,7 +97,9 @@ export async function enqueueBackgroundJob(input: EnqueueBackgroundJobInput) {
   };
 
   try {
-    return await prisma.background_jobs.create({ data });
+    const created = await prisma.background_jobs.create({ data });
+    notifyBackgroundJobActivity();
+    return created;
   } catch (error) {
     if (!dedupeKey || !isUniqueViolation(error)) throw error;
     const existing = await prisma.background_jobs.findUnique({ where: { dedupeKey } });
@@ -122,6 +125,7 @@ export async function enqueueBackgroundJob(input: EnqueueBackgroundJobInput) {
         lastError: null,
       },
     });
+    notifyBackgroundJobActivity();
     return (await prisma.background_jobs.findUnique({ where: { id: existing.id } })) ?? existing;
   }
 }

@@ -39,6 +39,19 @@ export interface PathLearningDataCleanupResult {
 }
 
 /**
+ * 所有按 pathId 归属的 learner_projections scope（删除路径时必须一并清理，
+ * 避免 beliefs / review / teaching / transfer-evidence-job 成为孤儿行）。
+ * retention-probe 单独计数以保持既有返回字段兼容。
+ */
+export const PATH_SCOPED_PROJECTION_SCOPES = [
+  'path',
+  'teaching',
+  'beliefs',
+  'review',
+  'transfer-evidence-job',
+] as const;
+
+/**
  * 在**已有事务**内清理一条学习路径的学习事实。
  *
  * 调用方负责事务边界（两个删路径入口都在 `withTransaction` 里调它，且必须在删除
@@ -59,9 +72,9 @@ export async function cleanupPathLearningData(
     where: { pathId, scope: 'path' }
   });
 
-  // learner_projections：只删 path 级投影；用户级（global 等）投影不随单条路径消失
+  // learner_projections：清掉所有 path 级投影；用户级（global 等）投影不随单条路径消失
   const projections = await tx.learner_projections.deleteMany({
-    where: { pathId, scope: 'path' }
+    where: { pathId, scope: { in: [...PATH_SCOPED_PROJECTION_SCOPES] } }
   });
   // 延迟保持探针虽然按用户列出，但每条 pathId 指向来源路径；路径删了还留着，
   // 就会以「孤儿题」占到期清单前排（2026-12-19 学习台走查）。随路径一并清理。

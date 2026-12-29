@@ -1,4 +1,6 @@
 import prisma from '../../config/database';
+import { withTransaction } from '../../utils/with-transaction';
+import { parsePathPromptTemplate } from './learning.helpers';
 
 /**
  * 学习路由前置查询仓储（routes/learning.ts 的取数层）。
@@ -82,5 +84,33 @@ export function updateOwnedLearningPathPromptTemplate(
       aiPromptTemplate,
       updatedAt: new Date(),
     },
+  });
+}
+
+/**
+ * 在事务内读取最新 aiPromptTemplate 并按局部 mutator 合并写回，
+ * 避免与 stageDesign / replan / pathReview 并发整包覆写造成丢更新。
+ */
+export async function patchOwnedLearningPathPromptTemplate<T>(
+  pathId: string,
+  userId: string,
+  mutator: (current: Record<string, unknown>) => { nextTemplate: Record<string, unknown>; value: T }
+): Promise<T | null> {
+  return withTransaction(async (tx) => {
+    const row = await tx.learning_paths.findFirst({
+      where: { id: pathId, userId },
+      select: { aiPromptTemplate: true },
+    });
+    if (!row) return null;
+    const current = (parsePathPromptTemplate(row.aiPromptTemplate || null) || {}) as Record<string, unknown>;
+    const { nextTemplate, value } = mutator(current);
+    await tx.learning_paths.updateMany({
+      where: { id: pathId, userId },
+      data: {
+        aiPromptTemplate: JSON.stringify(nextTemplate),
+        updatedAt: new Date(),
+      },
+    });
+    return value;
   });
 }

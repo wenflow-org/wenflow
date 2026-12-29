@@ -6,7 +6,7 @@ import {
   findLearningPathWithMilestones,
   findLearningPathOwner,
   listMilestonesWithTaskIds,
-  updateOwnedLearningPathPromptTemplate,
+  patchOwnedLearningPathPromptTemplate,
 } from '../services/learning/learning-routes.repo';
 import {
   extractPathExtraMaterialIds,
@@ -738,17 +738,21 @@ router.post('/paths/:pathId/materials', validateBody(attachPathExtraMaterialsBod
       throw new BadRequestError('未找到可挂载的个人资料（仅支持已上传的文本资料）', { invalidIds });
     }
 
-    const parsed = (parsePromptTemplate(path.aiPromptTemplate || null) || {}) as Record<string, unknown>;
-    const existingExtraIds = extractPathExtraMaterialIds(parsed);
-    const mergedExtraIds = Array.from(new Set([...validIds, ...existingExtraIds])).slice(0, MAX_PATH_EXTRA_MATERIALS);
-    const nextTemplate = {
-      ...parsed,
-      extraMaterials: {
-        materialIds: mergedExtraIds,
-        updatedAt: new Date().toISOString(),
-      },
-    };
-    await updateOwnedLearningPathPromptTemplate(pathId, userId, JSON.stringify(nextTemplate));
+    const mergedExtraIds = await patchOwnedLearningPathPromptTemplate(pathId, userId, (parsed) => {
+      const existingExtraIds = extractPathExtraMaterialIds(parsed);
+      const nextIds = Array.from(new Set([...validIds, ...existingExtraIds])).slice(0, MAX_PATH_EXTRA_MATERIALS);
+      return {
+        nextTemplate: {
+          ...parsed,
+          extraMaterials: {
+            materialIds: nextIds,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+        value: nextIds,
+      };
+    });
+    if (!mergedExtraIds) throw new NotFoundError('学习路径不存在');
 
     // 后台预热新挂资料的向量索引与 Brief（fail-open，加速下一阶段渐进设计与课堂召回）
     for (const id of validIds) {
@@ -786,17 +790,21 @@ router.delete('/paths/:pathId/materials/:materialId', async (req, res, next) => 
     const path = await findOwnedLearningPathById(pathId, userId);
     if (!path) throw new NotFoundError('学习路径不存在');
 
-    const parsed = (parsePromptTemplate(path.aiPromptTemplate || null) || {}) as Record<string, unknown>;
-    const existingExtraIds = extractPathExtraMaterialIds(parsed);
-    const nextExtraIds = existingExtraIds.filter((id) => id !== cleanMaterialId);
-    const nextTemplate = {
-      ...parsed,
-      extraMaterials: {
-        materialIds: nextExtraIds,
-        updatedAt: new Date().toISOString(),
-      },
-    };
-    await updateOwnedLearningPathPromptTemplate(pathId, userId, JSON.stringify(nextTemplate));
+    const nextExtraIds = await patchOwnedLearningPathPromptTemplate(pathId, userId, (parsed) => {
+      const existingExtraIds = extractPathExtraMaterialIds(parsed);
+      const nextIds = existingExtraIds.filter((id) => id !== cleanMaterialId);
+      return {
+        nextTemplate: {
+          ...parsed,
+          extraMaterials: {
+            materialIds: nextIds,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+        value: nextIds,
+      };
+    });
+    if (!nextExtraIds) throw new NotFoundError('学习路径不存在');
 
     res.json({
       success: true,

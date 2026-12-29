@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { logger } from '../../utils/logger';
 import { BACKGROUND_JOB_FOLLOWUP_TYPES } from './background-job.constants';
 import { resolveFollowupJobTypes } from './background-job.lanes';
+import { addBackgroundJobWakeListener, removeBackgroundJobWakeListener } from './background-job-wake';
 import {
   BACKGROUND_JOB_DEFAULT_LEASE_MS,
   NonRetryableBackgroundJobError,
@@ -75,6 +76,9 @@ export class BackgroundJobWorker {
   private ticking = false;
   private stopped = true;
   private shuttingDown = false;
+  private readonly wakeHandler = () => {
+    this.kick();
+  };
 
   constructor(options: BackgroundJobWorkerOptions = {}) {
     this.workerId = options.workerId ?? `jobs-${process.pid}-${randomUUID().slice(0, 8)}`;
@@ -119,12 +123,14 @@ export class BackgroundJobWorker {
     }, this.tickMs);
     // 后台队列不应阻止进程正常退出（HTTP server 关闭后由 stop() 负责收尾）
     this.timer.unref?.();
+    addBackgroundJobWakeListener(this.wakeHandler);
     this.kick();
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
     this.shuttingDown = true;
+    removeBackgroundJobWakeListener(this.wakeHandler);
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
@@ -136,6 +142,7 @@ export class BackgroundJobWorker {
   async tick(): Promise<void> {
     if (this.ticking) return;
     this.ticking = true;
+    let processed = 0;
     try {
       await recoverExpiredBackgroundJobLeases();
       for (let i = 0; i < this.batchSize; i += 1) {
@@ -148,11 +155,18 @@ export class BackgroundJobWorker {
         });
         if (!job) break;
         await this.runJob(job.id, job.jobType, job.attempts, job.maxAttempts, job.payloadJson);
+        processed += 1;
       }
     } catch (error) {
       logger.error('[background-jobs] tick 失败:', error);
     } finally {
       this.ticking = false;
+    }
+    if (processed === this.batchSize && !this.shuttingDown && !this.stopped) {
+      const immediate = setImmediate(() => {
+        this.kick();
+      });
+      immediate.unref?.();
     }
   }
 
@@ -231,7 +245,7 @@ export const backgroundJobFollowupWorker = new BackgroundJobWorker({
   includeJobTypes: () => resolveFollowupJobTypes(),
   // P1-9：再与已注册 handler 求交集——运行期开启但未注册 VL handler 时保留 pending，不领取成 NO_HANDLER。
   filterJobTypesByRegisteredHandlers: true,
-  batchSize: 1,
+  batchSize: 5,
 });
 
 export function registerBackgroundJobHandler<T = unknown>(

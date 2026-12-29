@@ -4,6 +4,7 @@
  */
 import {
   cleanupPathLearningData,
+  PATH_SCOPED_PROJECTION_SCOPES,
   REVIEW_HISTORY_EVIDENCE_TYPES,
 } from '../path-learning-data-cleanup';
 
@@ -59,6 +60,12 @@ describe('cleanupPathLearningData：复习历史保留（P1-10）', () => {
       where: { pathId: 'lp-1', evidenceType: { notIn: [...REVIEW_HISTORY_EVIDENCE_TYPES] } },
     });
 
+    expect(tx.learner_projections.deleteMany).toHaveBeenCalledWith({
+      where: { pathId: 'lp-1', scope: { in: [...PATH_SCOPED_PROJECTION_SCOPES] } },
+    });
+    expect(PATH_SCOPED_PROJECTION_SCOPES).toEqual(
+      expect.arrayContaining(['path', 'teaching', 'beliefs', 'review', 'transfer-evidence-job']),
+    );
     expect(tx.learner_projections.deleteMany).toHaveBeenCalledWith({
       where: { pathId: 'lp-1', scope: 'retention-probe' },
     });

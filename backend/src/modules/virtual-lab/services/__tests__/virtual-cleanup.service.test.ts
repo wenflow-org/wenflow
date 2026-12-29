@@ -49,6 +49,21 @@ jest.mock('../../../../services/materials/material-store', () => ({
   purgeOwnerMaterials: (ownerKey: string) => mockPurgeOwnerMaterials(ownerKey),
 }))
 
+const mockTelemetryAgentDelete = jest.fn()
+const mockTelemetryPromptDelete = jest.fn()
+const mockTelemetryAttemptDelete = jest.fn()
+let mockTelemetrySplit = false
+
+jest.mock('../../../../config/telemetry-database', () => ({
+  __esModule: true,
+  isTelemetryDatabaseSplit: () => mockTelemetrySplit,
+  default: {
+    agent_call_logs: { deleteMany: (...args: unknown[]) => mockTelemetryAgentDelete(...args) },
+    prompt_call_logs: { deleteMany: (...args: unknown[]) => mockTelemetryPromptDelete(...args) },
+    llm_execution_attempts: { deleteMany: (...args: unknown[]) => mockTelemetryAttemptDelete(...args) },
+  },
+}))
+
 jest.mock('../../../../config/database', () => ({
   __esModule: true,
   default: {
@@ -89,6 +104,10 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     mockUserDelete.mockResolvedValue({ id: 'user-1' })
     mockAuditCreate.mockResolvedValue({ id: 'audit-1' })
     mockPurgeOwnerMaterials.mockReturnValue(0)
+    mockTelemetrySplit = false
+    mockTelemetryAgentDelete.mockResolvedValue({ count: 0 })
+    mockTelemetryPromptDelete.mockResolvedValue({ count: 0 })
+    mockTelemetryAttemptDelete.mockResolvedValue({ count: 0 })
     for (const table of tables) {
       db[table].deleteMany.mockResolvedValue({ count: 0 })
     }
@@ -132,6 +151,25 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     expect(db.llm_execution_attempts.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(mockProfileDelete).toHaveBeenCalledWith({ where: { id: 'profile-1' } })
     expect(mockUserDelete).toHaveBeenCalledWith({ where: { id: 'user-1' } })
+  })
+
+  it('分库部署（TELEMETRY_DATABASE_URL 已配置）时改用 telemetryPrisma 清理遥测表', async () => {
+    mockTelemetrySplit = true
+    mockTelemetryAgentDelete.mockResolvedValue({ count: 11 })
+    mockTelemetryPromptDelete.mockResolvedValue({ count: 12 })
+    mockTelemetryAttemptDelete.mockResolvedValue({ count: 13 })
+
+    const manifest = await service.cascadeDeleteProfile('profile-1', { adminId: 'admin-1' })
+
+    expect(db.agent_call_logs.deleteMany).not.toHaveBeenCalled()
+    expect(db.prompt_call_logs.deleteMany).not.toHaveBeenCalled()
+    expect(db.llm_execution_attempts.deleteMany).not.toHaveBeenCalled()
+    expect(mockTelemetryAgentDelete).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(mockTelemetryPromptDelete).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(mockTelemetryAttemptDelete).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(manifest.agentCallLogs).toBe(11)
+    expect(manifest.promptCallLogs).toBe(12)
+    expect(manifest.llmExecutionAttempts).toBe(13)
   })
 
   it('写 admin_audit_logs 级联审计（before=清理范围，after=删除清单）', async () => {

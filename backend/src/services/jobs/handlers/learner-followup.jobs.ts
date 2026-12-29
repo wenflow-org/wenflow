@@ -41,8 +41,13 @@ import { getFollowupJobAction } from '../../../core/followup-job-actions';
  * - 有教学会话归属的任务在 `runWithTeachingSession` 里执行，LLM 成本仍归到那节课。
  */
 
+function shouldRetryFollowup(context?: { attempts: number; maxAttempts: number }): boolean {
+  return Boolean(context && context.attempts < context.maxAttempts);
+}
+
 const handleRetentionProbeSchedule: BackgroundJobHandler<RetentionProbeScheduleJobPayload> = async (
-  payload
+  payload,
+  context
 ) => {
   await runWithBackgroundJobContext(payload.context, async () => {
     try {
@@ -50,6 +55,7 @@ const handleRetentionProbeSchedule: BackgroundJobHandler<RetentionProbeScheduleJ
       if (!action) throw new Error('retentionProbeSchedule 动作未注入（bootstrap 未安装）');
       await action(payload);
     } catch (error) {
+      if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 保持探针排期失败（fail-open）', {
         sessionId: payload.sessionId,
         error: error instanceof Error ? error.message : String(error),
@@ -58,7 +64,7 @@ const handleRetentionProbeSchedule: BackgroundJobHandler<RetentionProbeScheduleJ
   });
 };
 
-const handleStoryChapter: BackgroundJobHandler<StoryChapterJobPayload> = async (payload) => {
+const handleStoryChapter: BackgroundJobHandler<StoryChapterJobPayload> = async (payload, context) => {
   // P1-9：开关关闭时安全跳过（即使 handler 因历史注册/运行时切换仍被调用，也不加载 VL 服务）。
   if (!isVirtualLabEnabled()) return;
   await runWithBackgroundJobContext(payload.context, async () => {
@@ -72,6 +78,7 @@ const handleStoryChapter: BackgroundJobHandler<StoryChapterJobPayload> = async (
         wrapupReliable: payload.wrapupReliable,
       });
     } catch (error) {
+      if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 故事续章生成失败（fail-open）', {
         userId: payload.userId,
         sessionId: payload.sessionId,
@@ -83,13 +90,14 @@ const handleStoryChapter: BackgroundJobHandler<StoryChapterJobPayload> = async (
 
 const handleLearnerSnapshotTaskCompleted: BackgroundJobHandler<
   LearnerSnapshotTaskCompletedJobPayload
-> = async (payload) => {
+> = async (payload, context) => {
   await runWithBackgroundJobContext(payload.context, async () => {
     try {
       const action = getFollowupJobAction('learnerSnapshotRefresh');
       if (!action) throw new Error('learnerSnapshotRefresh 动作未注入（bootstrap 未安装）');
       await action(payload);
     } catch (error) {
+      if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 教学快照刷新失败（fail-open）', {
         userId: payload.userId,
         taskId: payload.taskId,
@@ -100,7 +108,8 @@ const handleLearnerSnapshotTaskCompleted: BackgroundJobHandler<
 };
 
 const handleDashboardGuidanceRefresh: BackgroundJobHandler<DashboardGuidanceRefreshJobPayload> = async (
-  payload
+  payload,
+  context
 ) => {
   await runWithBackgroundJobContext(payload.context, async () => {
     const run = async () => {
@@ -115,6 +124,7 @@ const handleDashboardGuidanceRefresh: BackgroundJobHandler<DashboardGuidanceRefr
         await run();
       }
     } catch (error) {
+      if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 首页引导快照刷新失败（fail-open）', {
         userId: payload.userId,
         trigger: payload.trigger,
@@ -125,7 +135,8 @@ const handleDashboardGuidanceRefresh: BackgroundJobHandler<DashboardGuidanceRefr
 };
 
 const handleProfileStateReviewRefresh: BackgroundJobHandler<ProfileStateReviewRefreshJobPayload> = async (
-  payload
+  payload,
+  context
 ) => {
   await runWithBackgroundJobContext(payload.context, async () => {
     const run = async () => {
@@ -140,6 +151,7 @@ const handleProfileStateReviewRefresh: BackgroundJobHandler<ProfileStateReviewRe
         await run();
       }
     } catch (error) {
+      if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 学习者状态评审刷新失败（fail-open）', {
         userId: payload.userId,
         pathId: payload.pathId ?? null,
@@ -150,7 +162,8 @@ const handleProfileStateReviewRefresh: BackgroundJobHandler<ProfileStateReviewRe
 };
 
 const handleProfileConceptConsolidate: BackgroundJobHandler<ProfileConceptConsolidateJobPayload> = async (
-  payload
+  payload,
+  context
 ) => {
   await runWithBackgroundJobContext(payload.context, async () => {
     const run = async () => {
@@ -165,6 +178,7 @@ const handleProfileConceptConsolidate: BackgroundJobHandler<ProfileConceptConsol
         await run();
       }
     } catch (error) {
+      if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 概念身份归并观察失败（fail-open）', {
         userId: payload.userId,
         error: error instanceof Error ? error.message : String(error),
@@ -174,7 +188,8 @@ const handleProfileConceptConsolidate: BackgroundJobHandler<ProfileConceptConsol
 };
 
 const handleLessonPrepNextLesson: BackgroundJobHandler<LessonPrepNextLessonJobPayload> = async (
-  payload
+  payload,
+  context
 ) => {
   await runWithBackgroundJobContext(payload.context, async () => {
     const run = () =>
@@ -190,6 +205,7 @@ const handleLessonPrepNextLesson: BackgroundJobHandler<LessonPrepNextLessonJobPa
         await run();
       }
     } catch (error) {
+      if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] n+1 备课资料腿失败（fail-open）', {
         userId: payload.userId,
         completedTaskId: payload.completedTaskId,

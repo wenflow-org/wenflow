@@ -18,6 +18,7 @@
  */
 
 import prisma from '../../../config/database';
+import telemetryPrisma, { isTelemetryDatabaseSplit } from '../../../config/telemetry-database';
 import type { PrismaClient } from '@prisma/client';
 import { logger } from '../../../utils/logger';
 import { runWithTransaction } from '../../../utils/with-transaction';
@@ -217,9 +218,11 @@ export class VirtualCleanupService {
         result.loginAttempts = (await tx.login_attempts.deleteMany({ where: { userId } })).count;
         result.goalSchedulingLedger = (await tx.goal_scheduling_ledger.deleteMany({ where: { userId } })).count;
         result.domainEventOutbox = (await tx.domain_event_outbox.deleteMany({ where: { userId } })).count;
-        result.agentCallLogs = (await tx.agent_call_logs.deleteMany({ where: { userId } })).count;
-        result.promptCallLogs = (await tx.prompt_call_logs.deleteMany({ where: { userId } })).count;
-        result.llmExecutionAttempts = (await tx.llm_execution_attempts.deleteMany({ where: { userId } })).count;
+        if (!isTelemetryDatabaseSplit()) {
+          result.agentCallLogs = (await tx.agent_call_logs.deleteMany({ where: { userId } })).count;
+          result.promptCallLogs = (await tx.prompt_call_logs.deleteMany({ where: { userId } })).count;
+          result.llmExecutionAttempts = (await tx.llm_execution_attempts.deleteMany({ where: { userId } })).count;
+        }
       }
 
       // 2) 虚拟会话（按 profileId；实验租约/命令经 FK 级联一并清除）——有账号/无账号都要清
@@ -250,6 +253,21 @@ export class VirtualCleanupService {
 
       return result;
     });
+
+    // 6.5) 独立遥测库清理（事务外，分库部署下 main DB 事务不会触及 telemetry.db）
+    if (userId && isTelemetryDatabaseSplit()) {
+      try {
+        manifest.agentCallLogs = (await telemetryPrisma.agent_call_logs.deleteMany({ where: { userId } })).count;
+        manifest.promptCallLogs = (await telemetryPrisma.prompt_call_logs.deleteMany({ where: { userId } })).count;
+        manifest.llmExecutionAttempts = (await telemetryPrisma.llm_execution_attempts.deleteMany({ where: { userId } })).count;
+      } catch (err) {
+        logger.warn('[virtual-cleanup] 独立遥测库清理失败（主库已删，不阻断）', {
+          profileId,
+          userId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
 
     // 7) 资料目录（文件系统，事务外）：有账号清理账号目录；纯档案卡清理卡归属键目录
     try {

@@ -521,14 +521,29 @@ export async function requestPathReplan(data: PathReplanRequest) {
       learnerReplanProjection: rangeLearnerReplanProjection,
       runId: rangeRun.id,
     };
-        try {
+    try {
       await enqueueDownstreamReplanJob(rangeContext);
     } catch (error) {
-      logger.error('[replan] 多阶段重排入队失败（run 交给过期扫描回收）', {
+      logger.error('[replan] 多阶段重排入队失败，立即标记 run 失败并复位路径状态', {
         pathId: data.pathId,
         runId: rangeRun.id,
         error: error instanceof Error ? error.message : String(error),
       });
+      await failGenerationRun(
+        data.pathId,
+        rangeRun.id,
+        error,
+        'PATH_REPLAN_ENQUEUE_FAILED',
+        'stageDesign',
+        'active',
+      ).catch((failErr) => {
+        logger.error('[replan] 入队失败后 failGenerationRun 也失败（交给过期扫描回收）', {
+          pathId: data.pathId,
+          runId: rangeRun.id,
+          error: failErr instanceof Error ? failErr.message : String(failErr),
+        });
+      });
+      throw error;
     }
 
     dashboardGuidanceSnapshotService.refreshInBackground(data.userId, 'path-replanned');
@@ -804,12 +819,17 @@ export async function rollbackPathReplan(data: {
       });
     }
 
-    // 快照出栈：移除被回退的这条（更早的快照仍可回退）
-    const remaining = readReplanSnapshots(parsedTemplate).filter((s) => s.id !== snapshot.id);
+    // 快照出栈：事务内重新读取最新 aiPromptTemplate 再合并，避免覆盖并发写入的无关字段
+    const freshPath = await tx.learning_paths.findUnique({
+      where: { id: path.id },
+      select: { aiPromptTemplate: true },
+    });
+    const freshTemplate = parsePathPromptTemplate(freshPath?.aiPromptTemplate || null) || parsedTemplate;
+    const remaining = readReplanSnapshots(freshTemplate).filter((s) => s.id !== snapshot.id);
     await tx.learning_paths.update({
       where: { id: path.id },
       data: {
-        aiPromptTemplate: JSON.stringify({ ...parsedTemplate, replanSnapshots: remaining }),
+        aiPromptTemplate: JSON.stringify({ ...freshTemplate, replanSnapshots: remaining }),
         ...(plan.pathEstimatedHoursAfter !== null ? { estimatedHours: plan.pathEstimatedHoursAfter } : {}),
         updatedAt: new Date(),
       },

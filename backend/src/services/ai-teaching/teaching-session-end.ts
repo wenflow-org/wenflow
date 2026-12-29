@@ -34,6 +34,7 @@ import { captureEmergentKcCandidatesForSession } from './emergent-kc-candidates'
 import { countTeachingAssistantTurns } from './teaching-main-transcript';
 import {
   deriveTeachingRuntimeSignals,
+  withTimeoutSignal,
 } from './teaching-classroom-flow';
 import {
   computeKnowledgeDelta,
@@ -276,8 +277,8 @@ export async function endSession(
     // 直接 fallback 会把一节真课的总结退化成占位文案（实测 2026-10-09 两节 completed 课中招）。
     // 首试 360s、重试 120s（与 WRAPUP_FIRST_ATTEMPT_TIMEOUT_MS / WRAPUP_RETRY_TIMEOUT_MS 一致）；
     // 超时后旧 promise 不再 await（悬挂侧由 executeSkill 自身的流生命周期收尾）。
-    const runWrapupAttempt = (timeoutMs: number): Promise<WrapupSkillOutput | null> => Promise.race([
-      executeSkill(sessionWrapupAgentDefinition, {
+    const runWrapupAttempt = (timeoutMs: number): Promise<WrapupSkillOutput | null> => withTimeoutSignal(
+      (signal) => executeSkill(sessionWrapupAgentDefinition, {
     input: {
       messages: session.messages.map((message: TeachingSessionMessage) => ({
         role: message.role,
@@ -332,12 +333,11 @@ export async function endSession(
       principal: { userId: session.userId },
       session: { sessionId: session.id, conversationId: session.id, taskId: session.taskId },
     },
+    abortSignal: signal,
       }) as Promise<WrapupSkillOutput | null>,
-      new Promise<never>((_, reject) => {
-        const timer = setTimeout(() => reject(new Error(`SESSION_WRAPUP_TIMEOUT_${Math.round(timeoutMs / 1000)}S`)), timeoutMs);
-        if (timer && typeof timer === 'object' && 'unref' in timer) timer.unref();
-      }),
-    ]);
+      timeoutMs,
+      `SESSION_WRAPUP_TIMEOUT_${Math.round(timeoutMs / 1000)}S`,
+    );
     try {
       try {
         wrapupOutput = await runWrapupAttempt(WRAPUP_FIRST_ATTEMPT_TIMEOUT_MS);
@@ -746,19 +746,20 @@ export async function endSession(
       advisory = attribution
         ? replanAdvisoryService.applyAttribution(thresholdAdvisory, attribution)
         : thresholdAdvisory;
-      if (advisory.attribution?.claim && isCalibratableDirection(advisory.recommendation) && !abnormalClosure) {
-        // 可证伪断言单独成列（insightType=replan_attribution），不与状态评审的可靠性混算
-        await insightCalibrationService.recordInsights(session.userId, session.learningPathId || null, [{
+    }
+    const pendingAttributionInsight = (
+      advisory.attribution?.claim && isCalibratableDirection(advisory.recommendation) && !abnormalClosure
+    )
+      ? {
           claim: advisory.attribution.claim,
-          insightType: 'replan_attribution',
+          insightType: 'replan_attribution' as const,
           conceptKeys: [
             ...(learnerReplanProjection?.mastery?.fragileConcepts ?? []).slice(0, 2),
             ...(learnerReplanProjection?.mastery?.strugglingConcepts ?? []).slice(0, 2),
           ],
           predictedAt: new Date().toISOString(),
-        }]).catch(() => []);
-      }
-    }
+        }
+      : null;
     const finalWrapup = {
       ...persistedWrapup,
       learner: {
@@ -806,36 +807,6 @@ export async function endSession(
     });
 
 
-    // 误解结算（G-R-R 三态补全，2026-09-26；2026-12-26 补本课掌握与独立证据概念）：
-    // 本课已展示掌握（wrapup mastered + 未被负证据推翻的独立证据 KC + 画像稳定掌握）的活跃误解 → addressed。
-    // 非正常终态：误解台账属正式轨（R2 §3-a3 追问二 泄漏⑤），弃跑课不结算。
-    const downgradedKeySet = new Set(wrapupNegativeDowngraded.map((name) => name.trim().toLowerCase()));
-    const lessonReportSnapshot = sessionArtifacts.lessonReport as LessonReport | undefined;
-    const lessonIndependentMastered = (lessonReportSnapshot?.independentKcs ?? [])
-      .filter((name) => !downgradedKeySet.has(String(name || '').trim().toLowerCase()));
-    const wrapupMastered = (wrapupResult.summary?.knowledgeItems ?? [])
-      .filter((item) => item?.status === 'mastered' && typeof item.name === 'string' && item.name.trim())
-      .map((item) => item.name.trim());
-    const masteredConcepts: string[] = [...new Set([
-      ...(learnerReplanProjection?.mastery?.stableConcepts ?? []),
-      ...wrapupMastered,
-      ...lessonIndependentMastered,
-    ])];
-    if (masteredConcepts.length > 0 && !abnormalClosure) {
-      void markMisconceptionsAddressed(session.userId, masteredConcepts, { source: 'lesson:mastery' });
-    }
-
-    // 休眠信号（疲劳→干预闭环第一刀，2026-09-26）：结算「开课时距上次活跃」的档位——
-    // 非 active 写证据、cooling/dormant 发站内轻提醒（详见 churn-evidence.service）；fail-open
-    // 非正常终态：写证据/发提醒都在正式轨之外，弃跑课不结算。
-    if (!abnormalClosure) {
-      void recordChurnRiskAtFinalize({
-        userId: session.userId,
-        sessionId: session.id,
-        sessionStartAt: session.startTime,
-      });
-    }
-
     // H1 失败留痕：收尾时仍挂起的检查点＝「被聊天绕过」的未作答收场（下面的 mergeFinalTeachingState
     // 会静默清掉 pending）。在只读态先捕获，收尾成功后再写证据（幂等键防收尾重试重复计数）。
     const pendingCheckpointAtClose = getPendingCheckpoint(session.teachingState);
@@ -880,6 +851,38 @@ export async function endSession(
           sessionId,
           error: error instanceof Error ? error.message : String(error),
         });
+      });
+
+      // 重试安全：以下三个副作用统一挪到 completeWithEvent 成功之后执行一次，
+      // 避免 TEACHING_LEARNING_STATE_STALE 乐观锁重试导致提前写入或重复写入。
+      if (pendingAttributionInsight) {
+        await insightCalibrationService.recordInsights(
+          session.userId,
+          session.learningPathId || null,
+          [pendingAttributionInsight],
+        ).catch(() => []);
+      }
+
+      const downgradedKeySet = new Set(wrapupNegativeDowngraded.map((name) => name.trim().toLowerCase()));
+      const lessonReportSnapshot = sessionArtifacts.lessonReport as LessonReport | undefined;
+      const lessonIndependentMastered = (lessonReportSnapshot?.independentKcs ?? [])
+        .filter((name) => !downgradedKeySet.has(String(name || '').trim().toLowerCase()));
+      const wrapupMastered = (wrapupResult.summary?.knowledgeItems ?? [])
+        .filter((item) => item?.status === 'mastered' && typeof item.name === 'string' && item.name.trim())
+        .map((item) => item.name.trim());
+      const masteredConcepts: string[] = [...new Set([
+        ...(learnerReplanProjection?.mastery?.stableConcepts ?? []),
+        ...wrapupMastered,
+        ...lessonIndependentMastered,
+      ])];
+      if (masteredConcepts.length > 0) {
+        void markMisconceptionsAddressed(session.userId, masteredConcepts, { source: 'lesson:mastery' });
+      }
+
+      void recordChurnRiskAtFinalize({
+        userId: session.userId,
+        sessionId: session.id,
+        sessionStartAt: session.startTime,
       });
     }
 

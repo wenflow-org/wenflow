@@ -11,6 +11,7 @@ function makeRoute(providerId: string): ResolvedRoute {
     temperature: 0.7,
     maxTokens: 1000,
     source: 'platform',
+    privateNetworkPolicy: 'runtime',
   };
 }
 
