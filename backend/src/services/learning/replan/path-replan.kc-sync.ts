@@ -26,10 +26,17 @@ import type { CandidateKcMappingInput } from '../../learner/emergent-kc-promotio
 import type { PathCognitiveDesign } from '../learning.types';
 import {
   bindKcLinksToSubtaskIds,
+  executeKcMapperWithRetry,
   extractExistingKcsFromTemplate,
   mergeKcStageAnnotation,
   type KcAnnotation,
 } from '../generation/kc-annotation';
+import {
+  buildStageScopeText,
+  scopeCognitiveCoreToStage,
+  scopePrerequisiteTreeToStage,
+} from '../generation/stage-kc-sync.shared';
+import { applyTruthCardCriteriaToStageOutputs } from '../generation/truth-card-acceptance';
 
 /**
  * 重排新任务的运行时输入：service 侧 ReplanTaskDraft 的读取超集——
@@ -52,6 +59,8 @@ interface ReplanTemplateSnapshot {
   misconceptionHints?: Record<string, unknown> | null;
   /** 课堂材料本体（byTask 的值是 string） */
   taskMaterials?: Record<string, unknown> | null;
+  /** 内部判分判据 sidecar（truthCard.criteria） */
+  kcCriteria?: Record<string, unknown> | null;
   kcAnnotation?: KcAnnotation | null;
 }
 
@@ -67,6 +76,8 @@ export interface ReplanKcSync {
   misconceptionHintsByTask: Record<string, unknown[]>;
   /** 任务级课堂材料本体（materialPayload；2026-11-18） */
   materialPayloadsByTask: Record<string, string>;
+  /** 内部判分判据 sidecar（truthCard.criteria；2026-12-29 对齐 stage-enrichment） */
+  kcCriteriaByTask: Record<string, Array<{ id: string; text: string }>>;
   /** 仅在本次真的合并了新 KC 输出时非空，供事务提交后重物化概念图 */
   kcAnnotationForGraph: KcAnnotation | null;
 }
@@ -140,11 +151,26 @@ export async function prepareReplanKcSync(input: {
   // 与渐进生成链同口径（2026-12-11）：前序阶段已建好的 KC 清单随输入下发，
   // 让模型直接复用既有 kcId，避免重排新任务再造成近义新 KC。
   const existingKcs = extractExistingKcsFromTemplate(input.parsedTemplate);
+  const currentMilestones = input.sortedMilestones.filter((m) => Number(m.stageNumber) === Number(input.stageNumber));
+  const scopedMilestones = currentMilestones.length > 0 ? currentMilestones : input.sortedMilestones;
+  const { scopedCore } = scopeCognitiveCoreToStage(
+    replanCognitiveCore as Record<string, unknown> | null,
+    scopedMilestones,
+    input.newTasks,
+  );
+  const stageScopeText = buildStageScopeText(
+    scopedMilestones,
+    input.newTasks as Array<{ title?: unknown; description?: unknown; acceptanceHint?: unknown; acceptanceCriteria?: unknown }>,
+  );
+  const scopedPrerequisiteTree = scopePrerequisiteTreeToStage(
+    replanCognitiveCore?.prerequisiteTree || null,
+    stageScopeText,
+  );
   let stageKcAnnotation: KcAnnotation | null = null;
   const baseKcMapperInput = {
-    cognitiveCore: replanCognitiveCore,
+    cognitiveCore: scopedCore,
     ...(existingKcs.length > 0 ? { existingKcs } : {}),
-    milestones: input.sortedMilestones.map((m) => ({
+    milestones: scopedMilestones.map((m) => ({
       stageNumber: m.stageNumber,
       title: m.title,
       coreConcept: m.coreConceptName || m.coreConceptId,
@@ -168,14 +194,17 @@ export async function prepareReplanKcSync(input: {
           : {}),
       };
     }),
-    prerequisiteTree: replanCognitiveCore?.prerequisiteTree || null,
+    prerequisiteTree: scopedPrerequisiteTree,
   };
   // A10：学习者已采纳候选随输入下发；空数组时不改变旧载荷（buildUserPayload 也不会发空 candidateKcs）。
   const kcMapperInput = input.acceptedEmergentCandidateKcs && input.acceptedEmergentCandidateKcs.length > 0
     ? { ...baseKcMapperInput, candidateKcs: input.acceptedEmergentCandidateKcs }
     : baseKcMapperInput;
   try {
-    const kcResult = await executeSkillWithResult(kcMapperDefinition, kcMapperInput);
+    const kcResult = await executeKcMapperWithRetry(
+      () => executeSkillWithResult(kcMapperDefinition, kcMapperInput),
+      { pathId: input.pathId },
+    );
     stageKcAnnotation = kcResult?.success && kcResult?.output ? (kcResult.output as KcAnnotation) : null;
   } catch (error) {
     logger.warn('[path-replan] KC 映射失败（best-effort）', {
@@ -189,6 +218,22 @@ export async function prepareReplanKcSync(input: {
       pathId: input.pathId,
       stageNumber: input.stageNumber,
     });
+  } else {
+    // 与 stage-enrichment 对齐：补写内部判分判据 kcCriteria 到任务草稿，供 recordReplanTaskSidecars 落 sidecar。
+    const syntheticOutputs = [{
+      stageNumber: input.stageNumber,
+      subtasks: input.newTasks.map((taskData, index) => ({
+        ...(taskData as Record<string, unknown>),
+        title: typeof taskData.title === 'string' ? taskData.title : taskKeyOf(index),
+      })),
+    }];
+    applyTruthCardCriteriaToStageOutputs(syntheticOutputs, stageKcAnnotation);
+    for (let i = 0; i < input.newTasks.length; i += 1) {
+      const updated = syntheticOutputs[0].subtasks[i] as { kcCriteria?: unknown };
+      if (Array.isArray(updated?.kcCriteria) && updated.kcCriteria.length > 0) {
+        (input.newTasks[i] as { kcCriteria?: unknown }).kcCriteria = updated.kcCriteria;
+      }
+    }
   }
 
   // #192：path-task-design / path-kc-mapping 纳入沙盘 ref 运行期对账（真实载荷即池）。
@@ -214,6 +259,7 @@ export async function prepareReplanKcSync(input: {
     materialRefsByTask: {},
     misconceptionHintsByTask: {},
     materialPayloadsByTask: {},
+    kcCriteriaByTask: {},
     kcAnnotationForGraph: null,
   };
 }
@@ -223,6 +269,7 @@ export function resetReplanSyncCollectors(sync: ReplanKcSync): void {
   for (const key of Object.keys(sync.materialRefsByTask)) delete sync.materialRefsByTask[key];
   for (const key of Object.keys(sync.misconceptionHintsByTask)) delete sync.misconceptionHintsByTask[key];
   for (const key of Object.keys(sync.materialPayloadsByTask)) delete sync.materialPayloadsByTask[key];
+  for (const key of Object.keys(sync.kcCriteriaByTask)) delete sync.kcCriteriaByTask[key];
   sync.subtaskIdByTaskKey.clear();
   sync.kcAnnotationForGraph = null;
 }
@@ -243,6 +290,13 @@ export function recordReplanTaskSidecars(
   const materialPayload = (taskData as { materialPayload?: unknown }).materialPayload;
   if (typeof materialPayload === 'string' && materialPayload.trim()) {
     sync.materialPayloadsByTask[subtaskId] = materialPayload.trim().slice(0, 6000);
+  }
+  // 任务 → 内部判分判据（2026-12-29 对齐 stage-enrichment）
+  const kcCriteria = (taskData as { kcCriteria?: unknown }).kcCriteria;
+  if (Array.isArray(kcCriteria) && kcCriteria.length > 0) {
+    const cleaned = kcCriteria
+      .filter((c): c is { id: string; text: string } => !!c && typeof c === 'object' && typeof (c as { id?: unknown }).id === 'string' && typeof (c as { text?: unknown }).text === 'string');
+    if (cleaned.length > 0) sync.kcCriteriaByTask[subtaskId] = cleaned;
   }
   // 任务 → 迷思预判：规范化后按 subtaskId 落进 aiPromptTemplate.misconceptionHints.byTask
   if (Array.isArray(taskData.anticipatedMisconceptions) && taskData.anticipatedMisconceptions.length) {
@@ -293,10 +347,15 @@ export function buildReplanKcAnnotationPatch(
     ...(existingByTaskMap(txParsed?.taskMaterials) as unknown as Record<string, string>),
     ...sync.materialPayloadsByTask,
   };
+  const mergedKcCriteriaByTask: Record<string, Array<{ id: string; text: string }>> = {
+    ...(existingByTaskMap(txParsed?.kcCriteria) as unknown as Record<string, Array<{ id: string; text: string }>>),
+    ...sync.kcCriteriaByTask,
+  };
   for (const staleId of staleTaskIds) {
     delete mergedMaterialRefsByTask[staleId];
     delete mergedMisconceptionHintsByTask[staleId];
     delete mergedTaskMaterialsByTask[staleId];
+    delete mergedKcCriteriaByTask[staleId];
   }
 
   // KC 标注（#168）：本阶段重映射结果按阶段增量合并（不整包替换，避免抹掉其他阶段），
@@ -349,6 +408,14 @@ export function buildReplanKcAnnotationPatch(
           taskMaterials: {
             ...(isRecord(txParsed?.taskMaterials) ? txParsed.taskMaterials : {}),
             byTask: mergedTaskMaterialsByTask,
+          },
+        }
+      : {}),
+    ...(Object.keys(mergedKcCriteriaByTask).length
+      ? {
+          kcCriteria: {
+            ...(isRecord(txParsed?.kcCriteria) ? txParsed.kcCriteria : {}),
+            byTask: mergedKcCriteriaByTask,
           },
         }
       : {}),

@@ -92,14 +92,6 @@ interface StageDesignTask {
   [key: string]: unknown;
 }
 
-/** scopePrerequisiteTreeToStage 的返回形状：原树字段透传 + 收窄后的三个概念数组。 */
-export interface StagePrerequisiteTreeScope {
-  unknownConcepts: unknown[];
-  knownConcepts: unknown[];
-  gapChain: unknown[];
-  [key: string]: unknown;
-}
-
 /** 提取抛掷值的 message（保持 `error?.message || String(error)` 的口径）。 */
 function readThrownErrorMessage(error: unknown): string {
   const isObjectish = error !== null && (typeof error === 'object' || typeof error === 'function');
@@ -114,45 +106,14 @@ function thrownErrorMessageIncludes(error: unknown, fragment: string): boolean {
   return typeof message === 'string' && message.includes(fragment);
 }
 
-/**
- * 只保留**本阶段文本里真实出现**的前置概念（2026-11-24 KC 跨阶段偷跑第二刀）。
- *
- * 为什么需要：path-kc-mapping 的规则要求「prerequisiteTree.unknownConcepts 每个前置概念
- * 都必须有完整 KC」。但渐进式只设计当前阶段，传全路径 prerequisiteTree 时，模型会为
- * 后序阶段的概念（如阶段 2 的「编码/巩固/提取」）先造 KC；又受「不得留孤岛」约束，
- * 只能硬挂到当前阶段任务上（l01 实证：阶段 1 第 3 课挂 kc-2h「区分巩固与提取线索」）。
- *
- * 口径：当前阶段 milestone 的 title/description/goal + 本阶段全部任务标题/描述/验收里
- * 出现过的概念才保留；一个都没命中就整棵不发（prerequisiteTree 本就是可选输入）。
- */
-export function scopePrerequisiteTreeToStage(tree: null | undefined, stageText: string): null;
-export function scopePrerequisiteTreeToStage(tree: unknown, stageText: string): StagePrerequisiteTreeScope;
-export function scopePrerequisiteTreeToStage(tree: unknown, stageText: string): StagePrerequisiteTreeScope | null {
-  if (!tree) return null;
-  const text = String(stageText || '');
-  const relevant = (value: unknown): boolean => {
-    const item = String(value || '').trim();
-    if (!item) return false;
-    if (text.includes(item)) return true;
-    return item
-      .split(/[、，,/／与和及]/)
-      .map((part) => part.trim())
-      .filter((part) => part.length >= 3)
-      .some((part) => text.includes(part));
-  };
-  const treeRecord = tree as Record<string, unknown>;
-  const rawUnknownConcepts: unknown[] = Array.isArray(treeRecord.unknownConcepts) ? treeRecord.unknownConcepts : [];
-  const rawKnownConcepts: unknown[] = Array.isArray(treeRecord.knownConcepts) ? treeRecord.knownConcepts : [];
-  const rawGapChain: unknown[] = Array.isArray(treeRecord.gapChain) ? treeRecord.gapChain : [];
-  const unknownConcepts = rawUnknownConcepts.filter((item: unknown) => {
-    const record = item && typeof item === 'object' ? item as Record<string, unknown> : null;
-    return relevant(record?.concept) || relevant(record?.note);
-  });
-  const knownConcepts = rawKnownConcepts.filter((item: unknown) => relevant(item));
-  const gapChain = rawGapChain.filter((item: unknown) => relevant(item));
-  if (!unknownConcepts.length && !knownConcepts.length && !gapChain.length) return null;
-  return { ...treeRecord, unknownConcepts, knownConcepts, gapChain };
-}
+import {
+  buildStageScopeText,
+  scopeCognitiveCoreToStage,
+  scopePrerequisiteTreeToStage,
+  type StagePrerequisiteTreeScope,
+} from './stage-kc-sync.shared';
+export { scopePrerequisiteTreeToStage };
+export type { StagePrerequisiteTreeScope };
 
 /** 只依赖 deleteMany 的最小客户端面（便于单测注入假实现） */
 export interface StageItemPruneClient {
@@ -735,46 +696,23 @@ async function enrichLearningPathWithAndersonInner(
         // 未来概念造 KC，又受「不得留孤岛」约束，只能硬挂到当前任务上（KC 跨阶段偷跑）。
         const currentStageNumbers = new Set(stageDesignOutputs.map((s) => s.stageNumber));
         const currentMilestones = kcParams.milestones.filter((m) => currentStageNumbers.has(m.stageNumber));
-        const referencedConcepts = new Set<string>();
-        for (const milestone of currentMilestones) {
-          if (milestone.coreConcept) referencedConcepts.add(String(milestone.coreConcept));
-        }
-        for (const task of kcParams.subtasks) {
-          if (task.linkedConcept) referencedConcepts.add(String(task.linkedConcept));
-        }
         const fullCore = parsedTemplate?.cognitiveCore || parsedTemplate?.cognitiveDesign || null;
-        const rawCoreConcepts: unknown = fullCore?.coreConcepts;
-        const scopedConcepts = Array.isArray(rawCoreConcepts)
-          ? rawCoreConcepts.filter((concept: unknown) => {
-              const record = concept && typeof concept === 'object'
-                ? concept as { id?: unknown; name?: unknown }
-                : null;
-              return referencedConcepts.has(String(record?.id ?? '')) || referencedConcepts.has(String(record?.name ?? ''));
-            })
-          : [];
-        const scopedCore = fullCore
-          ? { ...fullCore, coreConcepts: scopedConcepts.length ? scopedConcepts : fullCore.coreConcepts }
-          : null;
-        if (fullCore && !scopedConcepts.length) {
+        const { scopedCore, matchedCount, referenced } = scopeCognitiveCoreToStage(
+          fullCore as Record<string, unknown> | null,
+          currentMilestones,
+          kcParams.subtasks,
+        );
+        if (fullCore && matchedCount === 0) {
           logger.warn('[stage-enrichment] 渐进 KC 映射未匹配到当前阶段概念，回退全量 coreConcepts', {
             pathId,
             stageNumbers: [...currentStageNumbers],
-            referenced: [...referencedConcepts].slice(0, 8),
+            referenced: referenced.slice(0, 8),
           });
         }
-        // 2026-11-24 KC 跨阶段偷跑第二刀：prerequisiteTree 仍是**全路径**的，而 kc-mapping
-        // 规则要求「unknownConcepts 每个前置概念都必须有完整 KC」——于是阶段 1 被迫给后序阶段
-        // 的「巩固/提取」造 KC，再硬挂到当前任务上（l01 实证：阶段 1 第 3 课挂 kc-2h）。
-        // 只保留本阶段文本里真实出现的前置概念；一个都没命中就整棵不发（该输入本就是可选的）。
-        const stageScopeText = [
-          ...currentMilestones.flatMap((m) => [m.title, m.description, m.goal]),
-          ...kcParams.subtasks.flatMap((t) => [t.title]),
-          ...stageDesignOutputs.flatMap((s) => s.subtasks.flatMap((t: StageDesignTask) => [
-            t.title,
-            t.description,
-            t.acceptanceHint,
-          ])),
-        ].map((part) => String(part || '')).join(' ');
+        const stageScopeText = buildStageScopeText(
+          currentMilestones,
+          stageDesignOutputs.flatMap((s) => s.subtasks),
+        );
         const scopedPrerequisiteTree = scopePrerequisiteTreeToStage(
           parsedTemplate?.cognitiveCore?.prerequisiteTree
             || parsedTemplate?.cognitiveDesign?.prerequisiteTree

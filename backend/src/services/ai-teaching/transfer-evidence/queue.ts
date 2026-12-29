@@ -357,6 +357,18 @@ export async function emitTransferEvidenceForSession(args: {
         lastError: result.reasons.join(',').slice(0, 500), evidenceUnavailable: true, updatedAt: new Date().toISOString(), result: jobSummary(result),
       };
       const saved = await persistTransferEvidenceJob(updated);
+      if (saved && willRetry && updated.nextRunAt) {
+        void import('../../jobs/followup-tasks')
+          .then(({ enqueueTransferEvidenceRetryJob }) =>
+            enqueueTransferEvidenceRetryJob({
+              sessionId: session.id,
+              userId: session.userId,
+              pathId: session.learningPathId ?? null,
+              nextRunAt: new Date(updated.nextRunAt!),
+            })
+          )
+          .catch(() => undefined);
+      }
       return { ...result, evidenceUnavailable: true, ...(saved ? { jobId, jobStatus: updated.status, retryScheduled: willRetry } : {}) };
     }
     const completed: TransferEvidenceJobPayload = {
@@ -377,6 +389,18 @@ export async function emitTransferEvidenceForSession(args: {
       lastError: code.slice(0, 500), evidenceUnavailable: true, updatedAt: new Date().toISOString(),
     };
     const saved = await persistTransferEvidenceJob(updated);
+    if (saved && willRetry && updated.nextRunAt) {
+      void import('../../jobs/followup-tasks')
+        .then(({ enqueueTransferEvidenceRetryJob }) =>
+          enqueueTransferEvidenceRetryJob({
+            sessionId: session.id,
+            userId: session.userId,
+            pathId: session.learningPathId ?? null,
+            nextRunAt: new Date(updated.nextRunAt!),
+          })
+        )
+        .catch(() => undefined);
+    }
     return { ...empty, reasons: ['emit-failed:' + code], evidenceUnavailable: true, ...(saved ? { jobId, jobStatus: updated.status, retryScheduled: willRetry } : {}) };
   }
 }
@@ -466,7 +490,6 @@ export function startTransferEvidenceQueueWorker(options: { intervalMs?: number 
   return () => { if (transferEvidenceQueueTimer) { clearInterval(transferEvidenceQueueTimer); transferEvidenceQueueTimer = null; } };
 }
 
-// 进程启动即恢复 DB pending job（模块被 teaching-session-end 引入）；测试环境不自动起定时器。
-if (process.env.NODE_ENV !== 'test' && !process.env.JEST_WORKER_ID && process.env.TRANSFER_EVIDENCE_QUEUE_POLL !== '0') {
-  startTransferEvidenceQueueWorker();
-}
+// 2026-12-29：重试调度已统一迁入 background_jobs 的 followup 泳道
+// （teaching.transfer-evidence-retry），不再在模块顶层自启独立 setInterval。
+// startTransferEvidenceQueueWorker 保留供 CLI / 显式调试使用。

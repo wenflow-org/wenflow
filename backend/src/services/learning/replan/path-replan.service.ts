@@ -25,6 +25,7 @@ import {
   buildRollbackPlan,
   latestReplanSnapshot,
   readReplanSnapshots,
+  restoreSidecarsOnTemplate,
 } from './path-replan-snapshot';
 import type { PathReplanRequest } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
@@ -270,6 +271,7 @@ export async function executeDownstreamReplan(context: DownstreamReplanContext):
       mode: data.mode || 'overwrite',
       fromStageNumber,
       pathEstimatedHours: freshPath.estimatedHours ?? null,
+      template: parsePathPromptTemplate(freshPath.aiPromptTemplate || null),
     });
 
     await redesignMilestoneRange(
@@ -825,11 +827,12 @@ export async function rollbackPathReplan(data: {
       select: { aiPromptTemplate: true },
     });
     const freshTemplate = parsePathPromptTemplate(freshPath?.aiPromptTemplate || null) || parsedTemplate;
+    const restoredTemplate = restoreSidecarsOnTemplate(freshTemplate, snapshot, plan.taskIdsToDelete);
     const remaining = readReplanSnapshots(freshTemplate).filter((s) => s.id !== snapshot.id);
     await tx.learning_paths.update({
       where: { id: path.id },
       data: {
-        aiPromptTemplate: JSON.stringify({ ...freshTemplate, replanSnapshots: remaining }),
+        aiPromptTemplate: JSON.stringify({ ...restoredTemplate, replanSnapshots: remaining }),
         ...(plan.pathEstimatedHoursAfter !== null ? { estimatedHours: plan.pathEstimatedHoursAfter } : {}),
         updatedAt: new Date(),
       },

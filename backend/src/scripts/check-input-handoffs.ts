@@ -24,7 +24,6 @@
 
 import { scanCoreFiles } from '../services/prompt-lab/core-file-loader';
 import {
-  checkConfigDrivenStageHandoffCoverage,
   checkInputHandoffs,
   checkRuleInputDeclarations,
 } from '../services/prompt-lab/input-handoff-check';
@@ -50,11 +49,6 @@ async function main() {
     for (const issue of checkRuleInputDeclarations(core)) {
       issues.push({ skillId: core.skillId, issue });
     }
-  }
-
-  // 声明边 ↔ 抽取器对账（全局，非按 core 文件）
-  for (const issue of checkConfigDrivenStageHandoffCoverage(loadOrchestrationFiles())) {
-    issues.push({ skillId: '声明↔抽取器对账', issue });
   }
 
   // 契约闭环（#199）：实参↔声明、handoff 消费者存在性、产出↔消费闭环

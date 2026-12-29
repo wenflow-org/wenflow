@@ -531,14 +531,20 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   const priorClosureRepeatStreak = Number(previousTeachingState.closureRepeatStreak) || 0;
   // 循环信号：只认模型自报完成候选（结构化）。低增量重复只打遥测，不再驱动强制完成
   // （2026-12-07：它曾与 streak 相乘，把「老师换着说法重讲同一处」误判成收尾循环）。
+  const previousReplyForRepetition = findPreviousAssistantReply(updatedMessages);
   const adjacentRepetition = assessAdjacentRepetition(
-    findPreviousAssistantReply(updatedMessages),
+    previousReplyForRepetition,
     teachingOutput.reply || '',
   );
   if (adjacentRepetition.lowIncrement) {
-    logger.info('[AITeaching] 相邻回合低增量重复（遥测，不参与收束判定）', {
+    logger.warn('[AITeaching] 相邻教学轮低增量重复（换措辞未增信息，遥测不参与收束判定）', {
       sessionId: session.id,
       taskId: session.taskId,
+      jaccard: Number(adjacentRepetition.jaccard.toFixed(3)),
+      sharedTrigrams: adjacentRepetition.sharedTrigrams,
+      novelRatio: Number(adjacentRepetition.novelRatio.toFixed(3)),
+      previousExcerpt: String(previousReplyForRepetition ?? '').slice(0, 120),
+      currentExcerpt: String(teachingOutput.reply ?? '').slice(0, 120),
     });
   }
   const closureRepeatStreak = modelRequestedCompletion && !learnerNeedsTeacherResponse

@@ -7,7 +7,6 @@ import {
 import { buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
 
 import { resolveTurnPhaseView } from './teaching-turn-phase';
-import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
 import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, type BoardCorrectionNote } from './board-intent';
 import {
   applyBoardOp,
@@ -265,7 +264,7 @@ export async function prepareTurnBoardContext(ctx: TeachingTurnBoardPrepContext)
 }
 
 export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext): Promise<TeachingTurnVisualsOutput> {
-  const { sessionId, session, message, context, updatedMessages, previousTeachingState, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, phaseView, completionReady, isResumeContinue, opportunityForTurn, nextStageDecision, isFirstTurnOfTask, boardViewForTurn, evaluation: evaluationForBoard, teachingTurns: teachingTurnsForBoard } = ctx;
+  const { sessionId, session, message, context, updatedMessages, previousTeachingState, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, phaseView, completionReady, isResumeContinue, opportunityForTurn, isFirstTurnOfTask, boardViewForTurn, evaluation: evaluationForBoard, teachingTurns: teachingTurnsForBoard } = ctx;
   let { board, boardForTurn } = ctx;
   if (!board && (teachingOutput.figure || teachingOutput.diagram)) {
     logger.info('[AITeaching] 本轮无 boardContext，丢弃模型输出的 figure/diagram', {
@@ -964,28 +963,6 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
         impactedDimensions: ['teachingReply.danglingFigureReference'],
         mitigationApplied: 'flagged-only',
         rootCauseMessage: String(assistantMessage.content).slice(0, 160),
-      });
-    }
-  }
-
-  // 相邻轮低增量重复护栏（issue #103 / E-02 语义卡环，最小版·**仅告警**）：
-  // 判据与事后离线机械尺同源（归一化字三元组 Jaccard ≥ 0.5），
-  // 纯函数在 teaching-repetition-guard.ts。此处的定位是**观测**：不改写回复、不重调、不阻断
-  // 课堂（主防线是提示词「相邻轮不得复述已教内容」）。命中即打一条 warn，供告警回看与
-  // 后续「改动前后同读数对照」取证；若读数证实该护栏无用，删本块即完全回退。
-  {
-    const previousReply = findPreviousAssistantReply(updatedMessages);
-    const repetition = assessAdjacentRepetition(previousReply, assistantMessage.content);
-    if (repetition.lowIncrement) {
-      logger.warn('[AITeaching] 相邻教学轮低增量重复（换措辞未增信息）', {
-        sessionId: session.id,
-        taskId: session.taskId,
-        stage: nextStageDecision.stage,
-        jaccard: Number(repetition.jaccard.toFixed(3)),
-        sharedTrigrams: repetition.sharedTrigrams,
-        novelRatio: Number(repetition.novelRatio.toFixed(3)),
-        previousExcerpt: String(previousReply ?? '').slice(0, 120),
-        currentExcerpt: String(assistantMessage.content ?? '').slice(0, 120),
       });
     }
   }

@@ -1,16 +1,13 @@
 /**
- * AgentFieldDispatcher (V3 §5)
+ * AgentFieldDispatcher
  * ============================================================
- * 字段调度引擎：根据 agent_field_routings 表，
- * 决定某编排器视角下的 envelope 应该包含哪些字段。
+ * 字段路由元数据读取与缓存：按 agent_field_routings 与 field_definitions 表
+ * 提供 getAgentRoutings / clearRoutingCache（供 prompt-composer、agent-contract-view、
+ * input-handoff-check 与 goal-conversation.parser 消费）。
  *
- * 现有「硬编码 envelope」逻辑（envelopeGoalConversation /
- * buildGoalPathVisibleSummary）将逐步被本服务替代。
- *
- * 现行实现（2026-12-28 订正）：按 agent_field_routings 读取路由并抽取/装配字段——
- * getAgentRoutings / extractFieldsByPath / assembleGoalHandoff / assembleStageDesignerChannels /
- * assembleTeachingTurnChannels 等。历史上设想的 dispatchEnvelope()、feature flag 切换与
- * 双 envelope 漂移对比日志从未落地，勿据此寻找入口。
+ * 2026-12-29：原计划的运行时拼装器（extractFieldsByPath / assembleGoalHandoff /
+ * assembleStageDesignerChannels / assembleTeachingTurnChannels / listConfigDrivenStageHandoffs）
+ * 生产调用为零，已退役删除。
  */
 
 import systemPrisma from '../../config/system-database';
@@ -146,134 +143,4 @@ export async function getAgentRoutings(
   const routings = await loadRoutings();
   const inner = routings.byAgent.get(getCanonicalAgentId(agentId));
   return inner ? Array.from(inner.values()) : [];
-}
-
-// ============================================================
-// 配置式值抽取与组装（V3 Dispatcher 接线，P1 goal→path 试点）
-// ============================================================
-
-/**
- * 按 field_definitions.pathInRawOutput 从产出方原始 result 中抽取字段值。
- * 路径不存在/为空值时返回 null（与旧 flattenGoalResult 的"缺字段跳过"语义一致）。
- * 未登记 pathInRawOutput 的行跳过（不猜测路径）。
- */
-export function extractFieldsByPath(
-  result: unknown,
-  rows: Array<{ fieldId: string; pathInRawOutput?: string | null }>
-): Record<string, unknown> {
-  const flat: Record<string, unknown> = {};
-  for (const row of rows) {
-    const path = row.pathInRawOutput;
-    if (!path) continue;
-    const value = path.split('.').reduce<unknown>((cur, key) => (
-      cur && typeof cur === 'object' ? (cur as Record<string, unknown>)[key] : undefined
-    ), result);
-    if (value === undefined) continue;
-    flat[row.fieldId] = value;
-  }
-  return flat;
-}
-
-/**
- * goal→path 配置式交接抽取器（assembleGoalHandoff）读取的路由行归属：
- * goal 阶段编排 agent（goal-agent）及其全部成员 skill。
- * 导出供门禁 / 测试对账「声明 handoff→path 的行是否落在抽取器读取范围内」（#189）。
- */
-export function goalHandoffSourceAgentIds(): string[] {
-  const memberIds = getAgentManifest('goal-agent')?.agentMembers ?? [];
-  return ['goal-agent', ...memberIds].map(getCanonicalAgentId);
-}
-
-/**
- * 配置式跨阶段交接抽取器登记表：登记「某阶段声明 handoff→另一阶段」的行由哪个抽取器交付，
- * 以及该抽取器实际遍历的 agentId 集合。门禁据此对账：声明行必须落在读取集合内，
- * 否则该交接声明在运行时永远抽不到值（静默失效，#189）。
- * 仅登记以**阶段名**为 handoff 目标的跨阶段抽取器；skill→skill 通道
- * （path-task-design / teaching-turn）由各自在途通道承载，不在本表。
- */
-export interface ConfigDrivenStageHandoff {
-  /** 抽取器函数名（报错定位用） */
-  extractor: string;
-  /** 声明方 stage（编排文件 stage 名） */
-  sourceStage: string;
-  /** handoff 目标阶段名 */
-  targetStage: string;
-  /** 抽取器实际遍历的 agentId（canonical） */
-  sourceAgentIds: () => string[];
-}
-
-export function listConfigDrivenStageHandoffs(): ConfigDrivenStageHandoff[] {
-  return [
-    { extractor: 'assembleGoalHandoff', sourceStage: 'goal', targetStage: 'path', sourceAgentIds: goalHandoffSourceAgentIds },
-  ];
-}
-
-/**
- * 收集 goal 阶段（goal-agent 及其下辖 skill）名下的全部路由行。
- * 声明层允许 skill 行直接 handoff 到后续阶段（seed 白名单含阶段名 goal/path/…），
- * 只读 agent 名下的桥接行会让这类声明静默失效（#189）。
- */
-async function loadGoalStageRows(): Promise<FieldRoutingRow[]> {
-  const { byAgent } = await loadRoutings();
-  const rows: FieldRoutingRow[] = [];
-  for (const agentId of goalHandoffSourceAgentIds()) {
-    const inner = byAgent.get(agentId);
-    if (inner) rows.push(...inner.values());
-  }
-  return rows;
-}
-
-/**
- * goal→path 交付字段组装（V3 §5.3 getHandoffInput 的配置化实现）：
- * 读 routings 表 goal 阶段（goal-agent 及其下辖 skill）名下 handoff 含 'path' 的行，
- * 按 pathInRawOutput 从 goal skill 输出 result 抽取字段值，返回 fieldId → value 映射。
- * 仅使用路由声明，不依赖任何硬编码字段清单。
- * rowsOverride 用于测试/离线注入（缺省读 DB 路由表）。
- */
-export async function assembleGoalHandoff(
-  result: unknown,
-  rowsOverride?: Array<{ fieldId: string; handoff: string[]; pathInRawOutput?: string | null }>
-): Promise<{ fields: Record<string, unknown>; skipped: string[] }> {
-  const rows = rowsOverride ?? (await loadGoalStageRows());
-  const handingRows = rows.filter((row) => row.handoff.includes('path'));
-  const fields = extractFieldsByPath(result, handingRows);
-  const skipped = handingRows
-    .filter((row) => fields[row.fieldId] === undefined)
-    .map((row) => `${row.fieldId}(missing-or-unmapped)`);
-  return { fields, skipped };
-}
-
-/**
- * path-task-design 跨轮上下文装配（配置式流转第三条链）：
- * 按 routings 表 path-agent 名下 handoff 含 skill:path-task-design 的编排注入行，
- * 从装配源 { milestone, previousMilestone, cognitiveCore, normalizedInput } 抽值。
- * 目前聚焦跨轮上下文（previousMilestone）；未登记路径/缺失的通道跳过。
- */
-export async function assembleStageDesignerChannels(
-  source: { previousMilestone?: unknown },
-  rowsOverride?: Array<{ fieldId: string; handoff: string[]; pathInRawOutput?: string | null }>
-): Promise<{ channels: Record<string, unknown>; skipped: string[] }> {
-  const rows = rowsOverride
-    ? rowsOverride
-    : Array.from((await loadRoutings()).byAgent.get('path-agent')?.values() || []);
-  const channelRows = rows.filter((row) => row.handoff.includes('skill:path-task-design'));
-  const channels = extractFieldsByPath(source, channelRows);
-  const skipped = channelRows
-    .filter((row) => channels[row.fieldId] === undefined)
-    .map((row) => `${row.fieldId}(missing-or-unmapped)`);
-  return { channels, skipped };
-}
-export async function assembleTeachingTurnChannels(
-  source: { session: unknown; teachingState: unknown; context: unknown },
-  rowsOverride?: Array<{ fieldId: string; handoff: string[]; pathInRawOutput?: string | null }>
-): Promise<{ channels: Record<string, unknown>; skipped: string[] }> {
-  const rows = rowsOverride
-    ? rowsOverride
-    : Array.from((await loadRoutings()).byAgent.get('teaching-agent')?.values() || []);
-  const channelRows = rows.filter((row) => row.handoff.includes('skill:teaching-turn'));
-  const channels = extractFieldsByPath(source, channelRows);
-  const skipped = channelRows
-    .filter((row) => channels[row.fieldId] === undefined)
-    .map((row) => `${row.fieldId}(missing-or-unmapped)`);
-  return { channels, skipped };
 }

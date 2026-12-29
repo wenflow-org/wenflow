@@ -33,7 +33,7 @@ jest.mock('../path-mutation-safety', () => ({
 }));
 
 import { deleteLearningPath } from '../tasks/task-completion.service';
-import { REVIEW_HISTORY_EVIDENCE_TYPES } from '../path-learning-data-cleanup';
+import { PATH_SCOPED_PROJECTION_SCOPES, REVIEW_HISTORY_EVIDENCE_TYPES } from '../path-learning-data-cleanup';
 
 function makeTx() {
   return {
@@ -112,7 +112,7 @@ describe('deleteLearningPath（#90 用户侧同事务清软指针）', () => {
       where: { pathId: 'lp-1', evidenceType: { notIn: [...REVIEW_HISTORY_EVIDENCE_TYPES] } },
     });
     expect(tx.learner_projections.deleteMany).toHaveBeenCalledWith({
-      where: { pathId: 'lp-1', scope: 'path' },
+      where: { pathId: 'lp-1', scope: { in: [...PATH_SCOPED_PROJECTION_SCOPES] } },
     });
     expect(tx.concept_edges.deleteMany).toHaveBeenCalledWith({
       where: { pathId: 'lp-1', scope: 'path' },

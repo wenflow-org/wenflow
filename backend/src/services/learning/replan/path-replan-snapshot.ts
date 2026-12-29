@@ -82,6 +82,15 @@ export interface ReplanMilestoneSnapshot {
   subtasks: ReplanTaskSnapshot[];
 }
 
+export interface ReplanSidecarsSnapshot {
+  materialRefs?: Record<string, unknown[]>;
+  misconceptionHints?: Record<string, unknown[]>;
+  taskMaterials?: Record<string, string>;
+  kcCriteria?: Record<string, Array<{ id: string; text: string }>>;
+  taskAdjustability?: Record<string, string>;
+  taskKcLinks?: unknown[];
+}
+
 export interface PathReplanContentSnapshot {
   id: string;
   pathId: string;
@@ -93,6 +102,8 @@ export interface PathReplanContentSnapshot {
   stageNumbers: number[];
   /** 重排前的任务 id 全集（回退时判定「哪些是新增」的基准） */
   priorTaskIds: string[];
+  /** 重排前被覆盖任务对应的 sidecar 快照（回退时同步还原） */
+  sidecars?: ReplanSidecarsSnapshot;
   pathEstimatedHours: number | null;
   milestones: ReplanMilestoneSnapshot[];
 }
@@ -145,6 +156,107 @@ function toMilestoneSnapshot(m: LooseRow): ReplanMilestoneSnapshot {
   };
 }
 
+const SIDECAR_BY_TASK_KEYS = [
+  'materialRefs',
+  'misconceptionHints',
+  'taskMaterials',
+  'kcCriteria',
+  'taskAdjustability',
+] as const;
+
+type SidecarByTaskKey = (typeof SIDECAR_BY_TASK_KEYS)[number];
+
+function pickByTaskSubset(
+  container: unknown,
+  allowedIds: Set<string>,
+): Record<string, unknown> | undefined {
+  if (!container || typeof container !== 'object' || Array.isArray(container)) return undefined;
+  const byTask = (container as { byTask?: unknown }).byTask;
+  if (!byTask || typeof byTask !== 'object' || Array.isArray(byTask)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [id, val] of Object.entries(byTask as Record<string, unknown>)) {
+    if (allowedIds.has(id)) out[id] = val;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function captureSidecarsSnapshot(
+  template: Record<string, unknown> | null | undefined,
+  priorTaskIds: string[],
+): ReplanSidecarsSnapshot | undefined {
+  if (!template || priorTaskIds.length === 0) return undefined;
+  const idSet = new Set(priorTaskIds);
+  const sidecars: ReplanSidecarsSnapshot = {};
+  for (const key of SIDECAR_BY_TASK_KEYS) {
+    const subset = pickByTaskSubset(template[key], idSet);
+    if (subset) {
+      (sidecars as Record<string, unknown>)[key] = subset;
+    }
+  }
+  const kcAnnotation = template.kcAnnotation as { taskKcLinks?: unknown } | undefined;
+  if (kcAnnotation && Array.isArray(kcAnnotation.taskKcLinks)) {
+    const links = kcAnnotation.taskKcLinks.filter((link) => {
+      const taskId = link && typeof link === 'object' ? (link as { taskId?: unknown }).taskId : null;
+      return typeof taskId === 'string' && idSet.has(taskId);
+    });
+    if (links.length > 0) sidecars.taskKcLinks = links;
+  }
+  return Object.keys(sidecars).length > 0 ? sidecars : undefined;
+}
+
+/** 回退时清理新增任务 sidecar 并恢复快照中保存的旧任务 sidecar。 */
+export function restoreSidecarsOnTemplate(
+  freshTemplate: Record<string, unknown>,
+  snapshot: PathReplanContentSnapshot,
+  deletedTaskIds: string[],
+): Record<string, unknown> {
+  const deletedSet = new Set(deletedTaskIds);
+  const next: Record<string, unknown> = { ...freshTemplate };
+  const saved = snapshot.sidecars;
+
+  for (const key of SIDECAR_BY_TASK_KEYS) {
+    const container = next[key];
+    const savedMap = saved?.[key as SidecarByTaskKey] as Record<string, unknown> | undefined;
+    const hasContainer = !!container && typeof container === 'object' && !Array.isArray(container);
+    if (!hasContainer && !savedMap) continue;
+    const rawByTask = hasContainer ? (container as { byTask?: unknown }).byTask : undefined;
+    const merged: Record<string, unknown> =
+      rawByTask && typeof rawByTask === 'object' && !Array.isArray(rawByTask)
+        ? { ...(rawByTask as Record<string, unknown>) }
+        : {};
+    for (const delId of deletedSet) delete merged[delId];
+    if (savedMap) {
+      for (const [id, val] of Object.entries(savedMap)) merged[id] = val;
+    }
+    next[key] = {
+      ...(hasContainer ? (container as Record<string, unknown>) : {}),
+      byTask: merged,
+    };
+  }
+
+  const kcAnnotation = next.kcAnnotation;
+  if (
+    (kcAnnotation && typeof kcAnnotation === 'object' && !Array.isArray(kcAnnotation))
+    || (saved?.taskKcLinks && saved.taskKcLinks.length > 0)
+  ) {
+    const kcObj = kcAnnotation && typeof kcAnnotation === 'object' && !Array.isArray(kcAnnotation)
+      ? { ...(kcAnnotation as Record<string, unknown>) }
+      : {};
+    const existingLinks = Array.isArray(kcObj.taskKcLinks) ? kcObj.taskKcLinks : [];
+    const restoreIds = new Set(snapshot.priorTaskIds);
+    const keptLinks = existingLinks.filter((link) => {
+      const taskId = link && typeof link === 'object' ? (link as { taskId?: unknown }).taskId : null;
+      if (typeof taskId !== 'string') return true;
+      return !deletedSet.has(taskId) && !restoreIds.has(taskId);
+    });
+    const restoredLinks = Array.isArray(saved?.taskKcLinks) ? saved.taskKcLinks : [];
+    kcObj.taskKcLinks = [...keptLinks, ...restoredLinks];
+    next.kcAnnotation = kcObj;
+  }
+
+  return next;
+}
+
 /** 构建内容快照：milestones 需含 subtasks（按 order 升序读入） */
 export function buildReplanContentSnapshot(input: {
   pathId: string;
@@ -154,10 +266,13 @@ export function buildReplanContentSnapshot(input: {
   mode?: string | null;
   fromStageNumber?: number | null;
   pathEstimatedHours?: number | null;
+  template?: Record<string, unknown> | null;
   snapshotId?: string;
   now?: Date;
 }): PathReplanContentSnapshot {
   const milestones = (input.milestones || []).map(toMilestoneSnapshot);
+  const priorTaskIds = milestones.flatMap((m) => m.subtasks.map((t) => t.id)).sort();
+  const sidecars = captureSidecarsSnapshot(input.template, priorTaskIds);
   const now = input.now || new Date();
   return {
     id: input.snapshotId || `rps_${now.getTime()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -168,7 +283,8 @@ export function buildReplanContentSnapshot(input: {
     mode: input.mode || 'overwrite',
     fromStageNumber: input.fromStageNumber ?? null,
     stageNumbers: milestones.map((m) => m.stageNumber).sort((a, b) => a - b),
-    priorTaskIds: milestones.flatMap((m) => m.subtasks.map((t) => t.id)).sort(),
+    priorTaskIds,
+    ...(sidecars ? { sidecars } : {}),
     pathEstimatedHours: asNumberOrNull(input.pathEstimatedHours),
     milestones,
   };

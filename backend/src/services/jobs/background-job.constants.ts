@@ -19,6 +19,7 @@ export const BACKGROUND_JOB_FOLLOWUP_TYPES = [
   'lesson-prep.next-lesson',
   'virtual-lab.admin-generate-story',
   'path.final-alignment-review',
+  'teaching.transfer-evidence-retry',
 ] as const;
 
 export type BackgroundJobFollowupType = (typeof BACKGROUND_JOB_FOLLOWUP_TYPES)[number];
@@ -37,6 +38,8 @@ export const ADMIN_GENERATE_STORY_JOB_TYPE: BackgroundJobFollowupType =
   'virtual-lab.admin-generate-story';
 export const PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE: BackgroundJobFollowupType =
   'path.final-alignment-review';
+export const TRANSFER_EVIDENCE_RETRY_JOB_TYPE: BackgroundJobFollowupType =
+  'teaching.transfer-evidence-retry';
 
 /** 学习路径主泳道（路径生成/恢复/重排）：与阶段设计同一条串行链。 */
 export const LEARNING_PATH_CORE_RECOVERY_JOB_TYPE = 'learning.path.core-recovery';

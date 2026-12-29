@@ -151,14 +151,9 @@ const SERVICE_READ_MAP: Record<string, Record<string, string[]>> = {
     'teachingSessionRepository.': ['teaching_sessions'],
     'buildTeachingScenarioContext(': ['subtasks', 'milestones', 'learning_paths', 'teaching_sessions', 'learning_metrics', 'learner_evidence'],
     'buildTeachingTurnInput(': ['teaching_sessions', 'agent_field_routings'],
-    'assembleTeachingTurnChannels(': ['agent_field_routings'],
     'learnerSnapshotService.getSnapshot(': ['learner_evidence', 'teaching_sessions', 'subtasks', 'learning_paths'],
   },
-  'backend/src/services/learning/goal-conversation.service.ts': {
-    'assembleGoalHandoff(': ['agent_field_routings'],
-  },
   'backend/src/services/learning/learning.service.ts': {
-    'assembleStageDesignerChannels(': ['agent_field_routings'],
     'learnerProgressService.evaluateTaskCompletion(': [],
   },
   'backend/src/services/learner/assemble-learning-state.ts': {

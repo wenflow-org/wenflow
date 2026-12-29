@@ -14,6 +14,7 @@ import {
   RETENTION_PROBE_SCHEDULE_JOB_TYPE,
   STORY_CHAPTER_JOB_TYPE,
   PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE,
+  TRANSFER_EVIDENCE_RETRY_JOB_TYPE,
 } from '../background-job.constants';
 import type {
   DashboardGuidanceRefreshJobPayload,
@@ -24,6 +25,7 @@ import type {
   RetentionProbeScheduleJobPayload,
   StoryChapterJobPayload,
   PathFinalAlignmentReviewJobPayload,
+  TransferEvidenceRetryJobPayload,
 } from '../followup-tasks';
 import { lessonPrepService } from '../../ai-teaching/lesson-prep.service';
 import { runWithTeachingSession } from '../../ai-teaching/teaching-session-context';
@@ -233,6 +235,31 @@ const handlePathFinalAlignmentReview: BackgroundJobHandler<PathFinalAlignmentRev
   });
 };
 
+const handleTransferEvidenceRetry: BackgroundJobHandler<TransferEvidenceRetryJobPayload> = async (
+  payload,
+  context
+) => {
+  await runWithBackgroundJobContext(payload.context, async () => {
+    try {
+      const { drainPendingTransferEvidenceJobs } = await import(
+        '../../ai-teaching/transfer-evidence/queue'
+      );
+      await drainPendingTransferEvidenceJobs({
+        userId: payload.userId,
+        pathId: payload.pathId ?? undefined,
+        limit: 5,
+      });
+    } catch (error) {
+      if (shouldRetryFollowup(context)) throw error;
+      logger.warn('[background-jobs] transfer-evidence 重试队列消费失败（fail-open）', {
+        sessionId: payload.sessionId,
+        userId: payload.userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+};
+
 /** 由 bootstrap 调用。注意：followup 泳道按已注册 handler 过滤（filterJobTypesByRegisteredHandlers=true），未注册的 jobType 不会被领取、保持 pending；只有主泳道未注册类型才会落 failed。 */
 export function registerFollowupBackgroundJobHandlers(): void {
   registerFollowupBackgroundJobHandler(RETENTION_PROBE_SCHEDULE_JOB_TYPE, handleRetentionProbeSchedule);
@@ -259,4 +286,5 @@ export function registerFollowupBackgroundJobHandlers(): void {
   );
   registerFollowupBackgroundJobHandler(LESSON_PREP_NEXT_LESSON_JOB_TYPE, handleLessonPrepNextLesson);
   registerFollowupBackgroundJobHandler(PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE, handlePathFinalAlignmentReview);
+  registerFollowupBackgroundJobHandler(TRANSFER_EVIDENCE_RETRY_JOB_TYPE, handleTransferEvidenceRetry);
 }

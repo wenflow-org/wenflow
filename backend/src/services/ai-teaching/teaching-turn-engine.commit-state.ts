@@ -36,7 +36,7 @@ import { normalizeTaskTypeForMetrics } from './AITeachingCoordinator';
 import { learningStateService } from '../learning/learning-state.service';
 
 export async function prepareCommitState(ctx: TeachingTurnCommitInput): Promise<TeachingTurnPreparedCommitState> {
-  const { sessionId, session, message, context, updatedMessages, previousTeachingState, phaseView, sessionArtifacts, lessonContract, exitTicketState, exitTicketHistory, supplementPromotion, effectiveInitialKnowledgeState, studentLinkReadAttempted, turnRuntimeEnvelope, rawTeachingOutput, supplementSyncSlot, evaluation, peerTriggered, effectiveLearnerMessage, peerRuntimeEnvelope, learnerStateContext, classroomContext, classroomEvents, stageHistory, teachingControlContext, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, completionReady, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade } = ctx;
+  const { sessionId, session, message, context, updatedMessages, previousTeachingState, phaseView, sessionArtifacts, lessonContract, exitTicketState, exitTicketHistory, supplementPromotion, effectiveInitialKnowledgeState, studentLinkReadAttempted, turnRuntimeEnvelope, rawTeachingOutput, supplementSyncSlot, evaluation, peerTriggered, effectiveLearnerMessage, peerRuntimeEnvelope, learnerStateContext, classroomContext, classroomEvents, stageHistory, teachingControlContext, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, completionReady, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade } = ctx;
   // 2026-12-16 契约联动：过载降级（本轮刚触发或前轮已落库）是系统主动放宽负荷的合法信号，
   // 报告 met 按放宽口径落库；否则 lessonReport.met=false 会继续让 finalize 契约门 409。
   const overloadDowngraded = isOverloadRelaxedLessonPhase(phaseView?.state)
@@ -288,29 +288,11 @@ export async function prepareCommitState(ctx: TeachingTurnCommitInput): Promise<
       teachingState.lastCorrectionNotes = mergedCorrectionNotes;
     }
 
-    // 收口闭合门禁计数：延迟发生时 +1（跨回合继承）。
-    // 计数分两口：全会话累计（绝对上限）+ 同一题累计（同题重复上限）。换新题时重置同题计数，
-    // 避免早期旧题耗尽预算后，后面新抛出的末问被直接收掉（外部审计 P0-2）。
-    if (closureGate.defer) {
-      const sameQuestion = !!closureGate.questionKey
-        && closureGate.questionKey === String(previousTeachingState.completionDeferralQuestion || '');
-      teachingState.completionDeferrals = (Number(previousTeachingState.completionDeferrals) || 0) + 1;
-      teachingState.completionDeferralQuestion = closureGate.questionKey;
-      teachingState.completionDeferralQuestionCount = sameQuestion
-        ? (Number(previousTeachingState.completionDeferralQuestionCount) || 0) + 1
-        : 1;
-      if (closureGate.capGrace) teachingState.completionCapGraceUsed = true;
-    }
-
     // 收尾循环打断：streak 跨回合继承；强制放行过的课，收束入口（evaluateSessionClosable）
-    // 依 closureLoopBreakReleased 同步放行，避免「引擎放完成、confirm_task 409」的僵局。
+    // 依 closureLoopBreakReleased / completionGateRelease 同步放行，避免「引擎放完成、confirm_task 409」的僵局。
     teachingState.closureRepeatStreak = closureRepeatStreak;
     if (forcedCompletionLoopBreak) teachingState.closureLoopBreakReleased = true;
-    // P0-6(a)(b)：记录本回合引擎「为什么放行完成」——同题延迟到顶 2 次 / 全会话到顶 6 次 /
-    // 收尾循环打断。收束入口 evaluateSessionClosable 按同一释放理由认账（不再各自硬编码门槛）。
-    const completionGateRelease = forcedCompletionLoopBreak
-      ? 'forced-loop-break'
-      : (completionReady && closureGate.release ? closureGate.release : null);
+    const completionGateRelease = forcedCompletionLoopBreak ? 'forced-loop-break' : null;
     if (completionGateRelease) teachingState.completionGateRelease = completionGateRelease;
     else delete teachingState.completionGateRelease;
     // 结构化「本轮在等学员作答」声明（2026-12-07）：收束入口只认它 + pendingCheckpoint 这类

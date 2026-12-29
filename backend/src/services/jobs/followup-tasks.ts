@@ -11,6 +11,7 @@ import {
   RETENTION_PROBE_SCHEDULE_JOB_TYPE,
   STORY_CHAPTER_JOB_TYPE,
   PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE,
+  TRANSFER_EVIDENCE_RETRY_JOB_TYPE,
 } from './background-job.constants';
 import { currentTeachingSessionId } from '../ai-teaching/teaching-session-context';
 import type { ScheduleRetentionProbesInput } from '../learner/retention-probe.service';
@@ -263,5 +264,36 @@ export function enqueueAdminGenerateStoryJob(input: Omit<AdminGenerateStoryJobPa
     } as AdminGenerateStoryJobPayload,
     dedupeKey: `${ADMIN_GENERATE_STORY_JOB_TYPE}:${input.virtualProfileId}:${input.startedAt}`,
     maxAttempts: 1,
+  });
+}
+
+export interface TransferEvidenceRetryJobPayload {
+  sessionId: string;
+  userId: string;
+  pathId: string | null;
+  context?: BackgroundJobTraceContext;
+}
+
+export function enqueueTransferEvidenceRetryJob(input: {
+  sessionId: string;
+  userId: string;
+  pathId: string | null;
+  nextRunAt?: Date;
+}) {
+  return enqueueBackgroundJob({
+    jobType: TRANSFER_EVIDENCE_RETRY_JOB_TYPE,
+    payload: {
+      sessionId: input.sessionId,
+      userId: input.userId,
+      pathId: input.pathId,
+      context: captureBackgroundJobContext({
+        userId: input.userId,
+        sessionId: input.sessionId,
+        pathId: input.pathId ?? undefined,
+      }),
+    } as TransferEvidenceRetryJobPayload,
+    dedupeKey: `transfer-evidence-retry:${input.sessionId}`,
+    nextRunAt: input.nextRunAt,
+    maxAttempts: 2,
   });
 }
