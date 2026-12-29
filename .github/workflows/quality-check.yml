@@ -88,6 +88,10 @@ jobs:
       - name: Generate Prisma clients
         run: npm run prisma:generate
         working-directory: backend
+      # prompts:check-handoff:strict 会先同步字段路由表到系统库；空库直接跑会因缺表失败。
+      # 这里补齐与 Quality job 相同的迁移准备（仅 advisory 审计，不影响阻断层）。
+      - name: Prepare databases for prompts audits
+        run: npm --prefix backend run prisma:migrate:deploy:all
       - name: Run advisory audits
         run: npm run audit:advisory
 
